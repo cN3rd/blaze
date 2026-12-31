@@ -33,7 +33,6 @@ pub(super) struct Over<P> {
 
 impl<P: FrontEnd> Over<P> {
     pub(super) fn new(program: Asked<P>, builder: &Builder) -> Over<P> {
-
         Over {
             program,
             state: None,
@@ -49,7 +48,14 @@ impl<P: FrontEnd> Over<P> {
     /// `Maker::construct`).
     fn ensure(&mut self, first: ItemKey) -> Result<(), RunError> {
         if self.state.is_none() {
-            let state = MakerState::new(&self.program, first, self.isa, self.overflow, self.ub, self.panic)?;
+            let state = MakerState::new(
+                &self.program,
+                first,
+                self.isa,
+                self.overflow,
+                self.ub,
+                self.panic,
+            )?;
             self.state = Some(state);
         }
         Ok(())
@@ -57,17 +63,32 @@ impl<P: FrontEnd> Over<P> {
 
     /// Static `item`'s entry from its value as the seam lends it: its datum, or (`template`)
     /// a thread-local's template.
-    fn static_entry(&mut self, item: ItemKey, template: bool, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
+    fn static_entry(
+        &mut self,
+        item: ItemKey,
+        template: bool,
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), RunError> {
         self.ensure(item)?;
         let Some(kind) = self.program.static_item(item) else {
-            return Err(RunError::OneBody { key: item, why: "the front end names no static of this key (`FrontEnd::static_item`)" });
+            return Err(RunError::OneBody {
+                key: item,
+                why: "the front end names no static of this key (`FrontEnd::static_item`)",
+            });
         };
-        let Some((_, value)) = self.program.inner.static_records().iter().find(|(k, _)| *k == item) else {
-            return Err(RunError::OneBody { key: item, why: "the front end made no value for this static (`FrontEnd::static_records`)" });
+        let Some((_, value)) = self.program.inner.static_records().iter().find(|(k, _)| *k == item)
+        else {
+            return Err(RunError::OneBody {
+                key: item,
+                why: "the front end made no value for this static (`FrontEnd::static_records`)",
+            });
         };
         self.program.note(format_args!("static_value {item:?}"), |o| shown::data(o, value));
         let Some(state) = self.state.as_mut() else {
-            return Err(RunError::OneBody { key: item, why: "the maker's state was not made (front_equal/over.rs `ensure`)" });
+            return Err(RunError::OneBody {
+                key: item,
+                why: "the maker's state was not made (front_equal/over.rs `ensure`)",
+            });
         };
         match state.static_entry(&self.program, value, kind, template) {
             Ok(made) => {
@@ -76,7 +97,10 @@ impl<P: FrontEnd> Over<P> {
             }
             Err(error) => match self.program.inner.item_named(item) {
                 Some(static_) => Err(RunError::StaticRecord { static_, error }),
-                None => Err(RunError::OneBody { key: item, why: "the static's value made no entry (code_records.rs `statics`), and the front end names it not" }),
+                None => Err(RunError::OneBody {
+                    key: item,
+                    why: "the static's value made no entry (code_records.rs `statics`), and the front end names it not",
+                }),
             },
         }
     }
@@ -86,19 +110,46 @@ impl<P: FrontEnd> Make for Over<P> {
     type Error = RunError;
     type Grant = Fixture;
 
-    fn make(&mut self, _grant: &Fixture, tabled: ItemKey, name: &[u8], entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
+    fn make(
+        &mut self,
+        _grant: &Fixture,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), RunError> {
         self.ensure(tabled)?;
         let Some(state) = self.state.as_mut() else {
-            return Err(RunError::OneBody { key: tabled, why: "the maker's state was not made (front_equal/over.rs `ensure`)" });
+            return Err(RunError::OneBody {
+                key: tabled,
+                why: "the maker's state was not made (front_equal/over.rs `ensure`)",
+            });
         };
-        make_instance(&mut self.program, &mut SecondCheck, state, &mut self.checks, tabled, name, entry)
+        make_instance(
+            &mut self.program,
+            &mut SecondCheck,
+            state,
+            &mut self.checks,
+            tabled,
+            name,
+            entry,
+        )
     }
 
-    fn make_static(&mut self, _grant: &Fixture, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
+    fn make_static(
+        &mut self,
+        _grant: &Fixture,
+        item: ItemKey,
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), RunError> {
         self.static_entry(item, false, entry)
     }
 
-    fn make_thread_local(&mut self, _grant: &Fixture, item: ItemKey, entry: &mut EntryBuffer<'_>) -> Result<(), RunError> {
+    fn make_thread_local(
+        &mut self,
+        _grant: &Fixture,
+        item: ItemKey,
+        entry: &mut EntryBuffer<'_>,
+    ) -> Result<(), RunError> {
         self.static_entry(item, true, entry)
     }
 }

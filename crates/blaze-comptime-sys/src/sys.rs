@@ -31,7 +31,6 @@
 //!   pipes its actions put on 1 and 2 (a stream left inherited is written to the run's own
 //!   stream with `Write`); `poll`, `read` and `waitpid` are then local.
 
-
 use crate::comptime::{
     Answer, Call, ClockKind, FileKind, Guest, GuestEffect, GuestError, GuestEvent, GuestOpts,
     Nanos, Stream, SysError, Want, WireLimits, Words,

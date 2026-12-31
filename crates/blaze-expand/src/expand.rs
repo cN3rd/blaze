@@ -1,7 +1,5 @@
 //! [`expand`]: one macro call of one definition to its [`Expanded`].
 
-
-
 use crate::{
     atoms::wide,
     builtin,
@@ -89,12 +87,10 @@ fn expand_allowed(
     }
     let mut out = Out { exp: Expansion::new(), def, call };
     match def.kind() {
-        MacroKind::Rules | MacroKind::Macro2 => {
-            match prepared.rules_program() {
-                Some(program) => rules::expand(program, &mut out)?,
-                None => rules::expand(&rules::compile(def)?, &mut out)?,
-            }
-        }
+        MacroKind::Rules | MacroKind::Macro2 => match prepared.rules_program() {
+            Some(program) => rules::expand(program, &mut out)?,
+            None => rules::expand(&rules::compile(def)?, &mut out)?,
+        },
         MacroKind::BuiltinFn(which) => {
             if let builtin::Step::Needs = builtin::expand(which, &mut out, cx)? {
                 return Ok(Expanded::NeedsExpanded(out.exp.nested));
@@ -111,11 +107,7 @@ fn expand_allowed(
 }
 
 /// A proc macro's call, run by the context.
-fn proc_macro(
-    kind: ProcKind,
-    out: &mut Out<'_>,
-    cx: &impl ExpandCx,
-) -> Result<(), ExpandError> {
+fn proc_macro(kind: ProcKind, out: &mut Out<'_>, cx: &impl ExpandCx) -> Result<(), ExpandError> {
     // The call's file, for `Span::file` (D96: the same answer `file!()` gets here); a read of
     // the run only if the macro asks it.
     let file = match cx.place(PlaceOf::File) {
@@ -124,7 +116,13 @@ fn proc_macro(
         Err(error) => Err(error),
     };
     let call_path = crate::cx::CallPath::of(out.call.site.ctx);
-    let call = ProcCall { kind, input: out.call.input(), attr_args: out.call.attr_args(), file, call_path };
+    let call = ProcCall {
+        kind,
+        input: out.call.input(),
+        attr_args: out.call.attr_args(),
+        file,
+        call_path,
+    };
     let produced = cx.run_proc_macro(out.def, call)?;
     let (tokens, origins) = (produced.tokens.len(), produced.origins.len());
     let len = Table::Notes.index(produced.text.len())?;
@@ -208,7 +206,6 @@ impl Out<'_> {
         Ok(())
     }
 
-
     /// [`Out::push`] with the context already made for `origin` ([`Out::ctx_for`]), of a text
     /// proved whole ([`crate::tokens::WholeText`]): a token's text copied with no UTF-8 check.
     pub(crate) fn push_whole_ctx(
@@ -275,14 +272,19 @@ impl Out<'_> {
     ///    crate while non-`$crate` tokens (including `local_inner_macros` bare calls) keep
     ///    `def.site().krate`.
     /// 3. Otherwise returns `Ok(None)` so the caller uses [`Out::ctx_for`].
-    pub(crate) fn dollar_crate_ctx(&mut self, origin: TokenOrigin) -> Result<Option<Ctx>, ExpandError> {
+    pub(crate) fn dollar_crate_ctx(
+        &mut self,
+        origin: TokenOrigin,
+    ) -> Result<Option<Ctx>, ExpandError> {
         let (src, at) = match origin {
             TokenOrigin::Def(at) => (self.def.body(), at),
             TokenOrigin::Params(at) => match self.def.params() {
                 Some(params) => (params, at),
                 None => return Err(ExpandError::ForeignOrigin { origin }),
             },
-            TokenOrigin::Input(_) | TokenOrigin::AttrArgs(_) | TokenOrigin::Made(_) => return Ok(None),
+            TokenOrigin::Input(_) | TokenOrigin::AttrArgs(_) | TokenOrigin::Made(_) => {
+                return Ok(None);
+            }
         };
         let token = src.tokens().get(wide(at)).ok_or(ExpandError::ForeignOrigin { origin })?;
         if src.non_transparent_mark(token.ctx).is_some() {
@@ -328,8 +330,13 @@ impl Out<'_> {
                 while bytes.get(at).map_or(false, |&it| word(it)) {
                     at += 1;
                 }
-                let ident = TokenKind::Ident { raw: crate::tokens::Raw::No, spacing: Spacing::Alone };
-                self.made(ident, code.get(start..at).ok_or(StreamError::TooLarge { table: Table::Text })?, transparency)?;
+                let ident =
+                    TokenKind::Ident { raw: crate::tokens::Raw::No, spacing: Spacing::Alone };
+                self.made(
+                    ident,
+                    code.get(start..at).ok_or(StreamError::TooLarge { table: Table::Text })?,
+                    transparency,
+                )?;
                 continue;
             }
             let kind = match byte {
@@ -392,7 +399,10 @@ impl Out<'_> {
         if self.def.at().local_inner == LocalInner::Yes {
             for call in calls.iter_mut() {
                 let single = call.path.end - call.path.start == 1;
-                let from_def = matches!(self.exp.origins.get(wide(call.path.start)), Some(TokenOrigin::Def(_)));
+                let from_def = matches!(
+                    self.exp.origins.get(wide(call.path.start)),
+                    Some(TokenOrigin::Def(_))
+                );
                 if single && from_def {
                     call.scope = PathScope::DefCrate;
                 }
@@ -408,14 +418,10 @@ mod edition_policy_tests {
 
     use blaze_ids::id::{ContentId, CrateItemKey};
 
-
-
-
     use crate::{
-        BuiltinFn, Call, CallSite, DefAt, DefSite, Edition, ExpandCx,
-        Expanded, Export, GuardedVec, HostError, IncludeAs, Included,
-        LocalInner, MacroDefinition, Place, PlaceOf, ProcCall, ProcKind, Produced, Reads,
-        TokenOrigin, TokenStream, Transparency, expand, lex,
+        BuiltinFn, Call, CallSite, DefAt, DefSite, Edition, ExpandCx, Expanded, Export, GuardedVec,
+        HostError, IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf, ProcCall,
+        ProcKind, Produced, Reads, TokenOrigin, TokenStream, Transparency, expand, lex,
     };
 
     const SITE: CallSite = CallSite::root(Edition::E2024);
@@ -439,9 +445,15 @@ mod edition_policy_tests {
     }
 
     impl ExpandCx for Cx {
-        fn env(&self, _: &str) -> Result<Option<&str>, HostError> { Ok(None) }
-        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> { Ok(false) }
-        fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> { Ok(Place::Text("lib.rs")) }
+        fn env(&self, _: &str) -> Result<Option<&str>, HostError> {
+            Ok(None)
+        }
+        fn cfg(&self, _: &TokenStream) -> Result<bool, HostError> {
+            Ok(false)
+        }
+        fn place(&self, _: PlaceOf) -> Result<Place<'_>, HostError> {
+            Ok(Place::Text("lib.rs"))
+        }
 
         fn include(&self, path: &str, how: IncludeAs) -> Result<Included<'_>, HostError> {
             assert_eq!(how, IncludeAs::Tokens);
@@ -478,10 +490,13 @@ mod edition_policy_tests {
 
     #[test]
     fn cloning_macro_definitions_preserves_their_contents() {
-
         let (derive, declarative) = {
             let proc_def = crate::ok(MacroDefinition::proc_macro(
-                at().site.krate, ProcKind::Derive, "Make", &["first", "second"], at(),
+                at().site.krate,
+                ProcKind::Derive,
+                "Make",
+                &["first", "second"],
+                at(),
             ));
             let derive = proc_def.clone();
             assert_eq!(derive.content(), proc_def.content());
@@ -513,7 +528,11 @@ mod edition_policy_tests {
             let location = DefAt { edition, ..at() };
             let body = crate::ok(lex("() => { again!() }", edition));
             for (def, name, args) in [
-                (MacroDefinition::builtin_fn(BuiltinFn::Include, location), "include", r#""cycle.rs""#),
+                (
+                    MacroDefinition::builtin_fn(BuiltinFn::Include, location),
+                    "include",
+                    r#""cycle.rs""#,
+                ),
                 (MacroDefinition::rules(body, location), "again", ""),
             ] {
                 let mut input = crate::ok(lex(args, edition));
@@ -538,5 +557,4 @@ mod edition_policy_tests {
         let max = RecursionLimit { most: u32::MAX };
         assert_eq!(Depth(u32::MAX).deeper(max), Err(LimitReached { limit: max }));
     }
-
 }

@@ -28,9 +28,9 @@ use core::fmt;
 use std::{collections::BTreeSet, path::Path, time::Instant};
 use tempfile::TempDir;
 
-use blaze_core::FileName;
 use crate::storage::StoreIo;
-use crate::storage::{Faults, FaultIo as Sim};
+use crate::storage::{FaultIo as Sim, Faults};
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag},
@@ -84,18 +84,42 @@ enum SnapBroken {
 impl fmt::Display for SnapBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SnapBroken::OtherBytes { key, through } => write!(f, "{through:?}: key {key} read another key's bytes, or bytes no key was put with"),
+            SnapBroken::OtherBytes { key, through } => write!(
+                f,
+                "{through:?}: key {key} read another key's bytes, or bytes no key was put with"
+            ),
             SnapBroken::Uncommitted { key, generation, segments } => {
-                write!(f, "a key not committed when the snapshot was taken read through it (key {key}, snapshot of generation {generation}, {segments} segments)")
+                write!(
+                    f,
+                    "a key not committed when the snapshot was taken read through it (key {key}, snapshot of generation {generation}, {segments} segments)"
+                )
             }
-            SnapBroken::Absent { key, generation, segments } => write!(f, "a committed key was absent through the snapshot (key {key}, snapshot of generation {generation}, {segments} segments)"),
-            SnapBroken::CutPartial { kept, of } => write!(f, "a cut commit left {kept} of its {of} records: a commit is all or nothing"),
-            SnapBroken::ReturnedLost { of } => write!(f, "a commit that returned lost its {of} records to a power cut (durable)"),
-            SnapBroken::Open { process, why } => write!(f, "the store did not open in process {process}: {why}"),
-            SnapBroken::Refused { doing, key: None, why } => write!(f, "{doing} was refused: {why}"),
-            SnapBroken::Refused { doing, key: Some(key), why } => write!(f, "{doing} of key {key} was refused: {why}"),
-            SnapBroken::Snapshot { key: None, why } => write!(f, "a snapshot could not be taken: {why}"),
-            SnapBroken::Snapshot { key: Some(key), why } => write!(f, "a snapshot read of key {key} was refused: {why}"),
+            SnapBroken::Absent { key, generation, segments } => write!(
+                f,
+                "a committed key was absent through the snapshot (key {key}, snapshot of generation {generation}, {segments} segments)"
+            ),
+            SnapBroken::CutPartial { kept, of } => write!(
+                f,
+                "a cut commit left {kept} of its {of} records: a commit is all or nothing"
+            ),
+            SnapBroken::ReturnedLost { of } => {
+                write!(f, "a commit that returned lost its {of} records to a power cut (durable)")
+            }
+            SnapBroken::Open { process, why } => {
+                write!(f, "the store did not open in process {process}: {why}")
+            }
+            SnapBroken::Refused { doing, key: None, why } => {
+                write!(f, "{doing} was refused: {why}")
+            }
+            SnapBroken::Refused { doing, key: Some(key), why } => {
+                write!(f, "{doing} of key {key} was refused: {why}")
+            }
+            SnapBroken::Snapshot { key: None, why } => {
+                write!(f, "a snapshot could not be taken: {why}")
+            }
+            SnapBroken::Snapshot { key: Some(key), why } => {
+                write!(f, "a snapshot read of key {key} was refused: {why}")
+            }
         }
     }
 }
@@ -128,7 +152,8 @@ enum SnapPlant {
 }
 
 impl SnapPlant {
-    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::CommitsFirst, Self::ShortPrefix, Self::SkipsMapAll]);
+    const CASES: (Self, &'static [Self]) =
+        (Self::None, &[Self::CommitsFirst, Self::ShortPrefix, Self::SkipsMapAll]);
 
     fn catches(self, error: &SnapBroken) -> bool {
         match self {
@@ -211,7 +236,10 @@ fn key(n: u32) -> Key {
 /// 303 bytes, some ending inside a block.
 fn value(n: u32) -> Vec<u8> {
     let mut bytes = n.to_le_bytes().to_vec();
-    bytes.extend((0..((n as usize) * 37) % 300).map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]));
+    bytes.extend(
+        (0..((n as usize) * 37) % 300)
+            .map(|i| (n as usize).wrapping_mul(29).wrapping_add(i).to_le_bytes()[0]),
+    );
     bytes
 }
 
@@ -236,7 +264,9 @@ enum Op {
     Fill,
     Compact,
     /// The process ends: by its death alone, or by a power cut.
-    Crash { power: bool },
+    Crash {
+        power: bool,
+    },
     /// A commit cut after this many completions, then a power cut.
     CutCommit(u32),
 }
@@ -269,12 +299,19 @@ struct Reader<'f> {
 /// absent. `now`: what is committed now, to mark a key committed since that it does not see.
 fn sweep(tape: &Tape, reader: &Reader<'_>, now: &BTreeSet<u32>) -> Result<(), Broke> {
     for n in 0..=ALL {
-        let got = reader.snapshot.get(&key(n)).map_err(|why| oracle(SnapBroken::Snapshot { key: Some(n), why }))?;
+        let got = reader
+            .snapshot
+            .get(&key(n))
+            .map_err(|why| oracle(SnapBroken::Snapshot { key: Some(n), why }))?;
         let was = reader.committed.contains(&n);
         let (generation, segments) = (reader.snapshot.generation(), reader.snapshot.segments());
         match got {
-            Some(bytes) if bytes != value(n).as_slice() => return Err(oracle(SnapBroken::OtherBytes { key: n, through: Through::Snapshot })),
-            Some(_) if !was => return Err(oracle(SnapBroken::Uncommitted { key: n, generation, segments })),
+            Some(bytes) if bytes != value(n).as_slice() => {
+                return Err(oracle(SnapBroken::OtherBytes { key: n, through: Through::Snapshot }));
+            }
+            Some(_) if !was => {
+                return Err(oracle(SnapBroken::Uncommitted { key: n, generation, segments }));
+            }
             None if was => return Err(oracle(SnapBroken::Absent { key: n, generation, segments })),
             Some(_) | None => {}
         }
@@ -322,13 +359,20 @@ fn history(tape: &Tape, plant: SnapPlant) -> Result<(), Broke> {
     let mut lent = open(Sim::new(seed, Faults::default()), process, boot, &root)?;
     let mut committed: BTreeSet<u32> = BTreeSet::new();
     let mut pending: BTreeSet<u32> = BTreeSet::new();
-    const { assert!(READERS <= 64); }
+    const {
+        assert!(READERS <= 64);
+    }
     let mut readers: [Option<Reader<'_>>; READERS] = core::array::from_fn(|_| None);
     // No commit, put or compaction since the open: the store may not be whole yet.
     let mut fresh = false;
     let mut fills = 0u32;
-    let put = |lent: &Store<'_>, n: u32, committed: &BTreeSet<u32>, pending: &mut BTreeSet<u32>| -> Result<(), Broke> {
-        lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)).map_err(|why| refused("a put", Some(n), why))?;
+    let put = |lent: &Store<'_>,
+               n: u32,
+               committed: &BTreeSet<u32>,
+               pending: &mut BTreeSet<u32>|
+     -> Result<(), Broke> {
+        lent.put(&key(n), Namespace::LOCAL, TAG, &value(n))
+            .map_err(|why| refused("a put", Some(n), why))?;
         if !committed.contains(&n) {
             pending.insert(n);
         }
@@ -358,7 +402,8 @@ fn history(tape: &Tape, plant: SnapPlant) -> Result<(), Broke> {
                     tape.reached("a snapshot was taken right after a reopen");
                 }
                 readers[at] = None;
-                readers[at] = Some(Reader { snapshot: take(&lent, plant)?, committed: committed.clone() });
+                readers[at] =
+                    Some(Reader { snapshot: take(&lent, plant)?, committed: committed.clone() });
             }
             Op::Drop(at) => readers[at] = None,
             Op::Fill if fills < FILLS_MOST => {
@@ -389,15 +434,24 @@ fn history(tape: &Tape, plant: SnapPlant) -> Result<(), Broke> {
                 readers.iter_mut().for_each(|reader| *reader = None);
                 let cut: BTreeSet<u32> = core::mem::take(&mut pending);
                 lent.cut(Some(Cut::After(after)));
-                let returned = super::super::lent::reached_or_cut(lent.commit()).map_err(|why| refused("a cut commit (by more than the cut)", None, why))?;
+                let returned = super::super::lent::reached_or_cut(lent.commit())
+                    .map_err(|why| refused("a cut commit (by more than the cut)", None, why))?;
                 lent = reopen(lent, true, &mut process, &mut boot)?;
                 fresh = true;
                 // What the store kept of the cut commit, read through the `Lent` (not a
                 // snapshot): all of it, or none, and all of it when the commit returned (durable).
                 let mut kept = 0usize;
                 for &n in &cut {
-                    match lent.get(&key(n)).map_err(|why| refused("a read after a cut commit", Some(n), why))? {
-                        Some(got) if got.bytes != value(n).as_slice() => return Err(oracle(SnapBroken::OtherBytes { key: n, through: Through::AfterCutCommit })),
+                    match lent
+                        .get(&key(n))
+                        .map_err(|why| refused("a read after a cut commit", Some(n), why))?
+                    {
+                        Some(got) if got.bytes != value(n).as_slice() => {
+                            return Err(oracle(SnapBroken::OtherBytes {
+                                key: n,
+                                through: Through::AfterCutCommit,
+                            }));
+                        }
                         Some(_) => kept += 1,
                         None => {}
                     }
@@ -484,7 +538,10 @@ fn a_snapshot_is_read_from_eight_threads_at_once() {
                             if n < 40 {
                                 assert_eq!(got, Some(value(n).as_slice()), "thread {t}, key {n}");
                             } else {
-                                assert_eq!(got, None, "thread {t}, key {n}: committed after the take, or never put");
+                                assert_eq!(
+                                    got, None,
+                                    "thread {t}, key {n}: committed after the take, or never put"
+                                );
                             }
                         }
                     }
@@ -495,7 +552,11 @@ fn a_snapshot_is_read_from_eight_threads_at_once() {
             must_ok(reader.join(), "a reader thread");
         }
     });
-    println!("snapshot: 8 threads read {} keys 64 times each through one snapshot of {} segments: every committed key's bytes, every later key absent", KEYS + 1, snapshot.segments());
+    println!(
+        "snapshot: 8 threads read {} keys 64 times each through one snapshot of {} segments: every committed key's bytes, every later key absent",
+        KEYS + 1,
+        snapshot.segments()
+    );
 }
 
 fn host_store<'f>(
@@ -537,12 +598,16 @@ fn snapshot_rejects_same_boot_entries_pointing_into_framing() {
         let file = write_segments(&dir, &root, &[&[0]]);
         let mut bytes = must_ok(std::fs::read(&file), "read segment");
         let index = bytes.len() - FOOTER - ENTRY;
-        let place = if into_index { must_ok(u64::try_from(index), "index fits u64") / ALIGN } else { 0 };
+        let place =
+            if into_index { must_ok(u64::try_from(index), "index fits u64") / ALIGN } else { 0 };
         bytes[index + 32..index + 37].copy_from_slice(&place.to_le_bytes()[..5]);
         must_ok(std::fs::write(file, bytes), "damage just the place");
         let reader = Lent::new(host_store(&dir, 2, 1, &root), &root);
         let snap = must_ok(reader.open_lazy_snapshot_in(&root), "same boot");
-        assert!(matches!(snap.get(&key(0)), Err(SnapshotError::LazyMap { why: StoreError::Layout { .. }, .. })));
+        assert!(matches!(
+            snap.get(&key(0)),
+            Err(SnapshotError::LazyMap { why: StoreError::Layout { .. }, .. })
+        ));
     }
 }
 
@@ -566,7 +631,10 @@ fn lazy_snapshot_skips_missing_and_corrupt_earlier_boot_tails() {
         // Force the larger row to be probed even on the older key's Ribbon miss.
         snap.listed[0].sidecar = None;
         for _ in 0..2 {
-            assert_eq!(must_ok(snap.get(&key(0)), "probe past the tail"), Some(value(0).as_slice()));
+            assert_eq!(
+                must_ok(snap.get(&key(0)), "probe past the tail"),
+                Some(value(0).as_slice())
+            );
             assert_eq!(must_ok(snap.get(&key(1)), "lost key"), None);
             assert_eq!(snap.mapped_segments(), 1);
         }
@@ -611,9 +679,14 @@ fn lazy_grace_applies_only_to_the_first_unpinned_map() {
             wall_ns: opened,
         });
         if map_first {
-            assert_eq!(must_ok(snap.get(&key(0)), "mapping survives grace"), Some(value(0).as_slice()));
+            assert_eq!(
+                must_ok(snap.get(&key(0)), "mapping survives grace"),
+                Some(value(0).as_slice())
+            );
         } else {
-            assert!(matches!(snap.get(&key(0)), Err(SnapshotError::LazyMap { why, .. }) if why == lost));
+            assert!(
+                matches!(snap.get(&key(0)), Err(SnapshotError::LazyMap { why, .. }) if why == lost)
+            );
             assert_eq!(snap.mapped_segments(), 0);
         }
     }
@@ -623,7 +696,8 @@ fn lazy_grace_applies_only_to_the_first_unpinned_map() {
     assert_eq!(must_ok(pinned.get(&key(0)), "pinned map"), Some(value(0).as_slice()));
     reader.set_session_pinned(false);
     must_ok(reader.map_all_for_maintenance(), "map in the owner");
-    let mapped = must_ok(Snapshot::of_lazy(reader.core(), dir.path(), late, &root), "already mapped");
+    let mapped =
+        must_ok(Snapshot::of_lazy(reader.core(), dir.path(), late, &root), "already mapped");
     assert_eq!(mapped.mapped_segments(), 1);
 }
 
@@ -640,7 +714,10 @@ fn snapshot_refuses_broken_and_busy_owners_before_sealing() {
                 Snapshot::of_lazy(reader.core(), dir.path(), reader.core().opened_ns(), &root),
                 "same boot",
             );
-            assert!(matches!(snap.get(&key(0)), Err(SnapshotError::LazyMap { why: StoreError::Os { .. }, .. })));
+            assert!(matches!(
+                snap.get(&key(0)),
+                Err(SnapshotError::LazyMap { why: StoreError::Os { .. }, .. })
+            ));
             assert_eq!(snap.mapped_segments(), 0);
             let why = must_err(reader.get(&key(0)), "missing same-boot file must break the owner");
             assert_eq!(reader.core().broken(), Some(&why));
@@ -654,7 +731,8 @@ fn snapshot_refuses_broken_and_busy_owners_before_sealing() {
             assert!(store.core_mut().compact(&mut Vec::new()));
             StoreError::Busy { phase: store.core().what() }
         };
-        let lent = Lent::with_visibility(store, &root, Visibility::InArena { shared: std::alloc::Global });
+        let lent =
+            Lent::with_visibility(store, &root, Visibility::InArena { shared: std::alloc::Global });
         // The empty-store batch path can stage in the shared arena during the pending listing.
         let stage = |n| {
             let bytes = value(n);
@@ -669,10 +747,14 @@ fn snapshot_refuses_broken_and_busy_owners_before_sealing() {
         }
         for result in [
             lent.store_with(|s| Snapshot::of(s.core(), &root, SnapshotPlant::None)),
-            lent.store_with(|s| Snapshot::of_lazy(s.core(), dir.path(), s.core().opened_ns(), &root)),
+            lent.store_with(|s| {
+                Snapshot::of_lazy(s.core(), dir.path(), s.core().opened_ns(), &root)
+            }),
             lent.open_lazy_snapshot_in(&root),
         ] {
-            assert!(matches!(result, Err(SnapshotError::Lent { why: LentError::Store { why, .. }, .. }) if why == expected));
+            assert!(
+                matches!(result, Err(SnapshotError::Lent { why: LentError::Store { why, .. }, .. }) if why == expected)
+            );
         }
         if !broken {
             stage(2);

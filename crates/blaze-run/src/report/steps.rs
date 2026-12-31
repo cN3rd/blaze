@@ -36,10 +36,9 @@
 //! `accept` (`fd`, `port`), `child` (`pid`, `name`), `lock` (`name`), `futex` (`address`),
 //! `file` (`fd`, `path`), `fd` (`fd`), `sleep`.
 
-
 use core::fmt::{self, Write};
 
-use super::{Format, ReportError, Style, hex, json_str, lossy, paint, RED};
+use super::{Format, RED, ReportError, Style, hex, json_str, lossy, paint};
 use crate::{Nanos, TestId};
 
 /// The most lines of one process's output a step trace shows.
@@ -74,9 +73,14 @@ impl fmt::Display for StepsError {
 impl core::error::Error for StepsError {}
 
 impl<'r> Steps<'r> {
-    pub const fn new(entered: &'r [&'r str], inside: Option<usize>) -> Result<Steps<'r>, StepsError> {
+    pub const fn new(
+        entered: &'r [&'r str],
+        inside: Option<usize>,
+    ) -> Result<Steps<'r>, StepsError> {
         match inside {
-            Some(at) if at >= entered.len() => Err(StepsError::Inside { inside: at, entered: entered.len() }),
+            Some(at) if at >= entered.len() => {
+                Err(StepsError::Inside { inside: at, entered: entered.len() })
+            }
             Some(_) | None => Ok(Steps { entered, inside }),
         }
     }
@@ -187,7 +191,11 @@ pub struct StepTrace<'r> {
 
 /// Writes a timed-out test's report: in text, the `FAILED <path>: deadline <time>` line and
 /// the trace; in JSON, the trace's one object.
-pub fn timed_out(out: &mut dyn Write, style: Style, trace: &StepTrace<'_>) -> Result<(), ReportError> {
+pub fn timed_out(
+    out: &mut dyn Write,
+    style: Style,
+    trace: &StepTrace<'_>,
+) -> Result<(), ReportError> {
     match style.format {
         Format::Text => {
             paint(out, style, RED, "FAILED")?;
@@ -203,7 +211,11 @@ pub fn timed_out(out: &mut dyn Write, style: Style, trace: &StepTrace<'_>) -> Re
 
 /// Writes the trace alone (its indented lines; in JSON its object): what follows a failed
 /// end-to-end test's `FAILED` line from [`super::failure`].
-pub fn step_trace(out: &mut dyn Write, style: Style, trace: &StepTrace<'_>) -> Result<(), ReportError> {
+pub fn step_trace(
+    out: &mut dyn Write,
+    style: Style,
+    trace: &StepTrace<'_>,
+) -> Result<(), ReportError> {
     match style.format {
         Format::Text => trace_text(out, trace)?,
         Format::Json => trace_json(out, trace)?,
@@ -226,19 +238,30 @@ fn section(out: &mut dyn Write, word: &str, first: &mut bool) -> fmt::Result {
 
 /// A thread as the trace names it: alone in the test's process, after the program's name in a
 /// launched one. Returns the width written.
-fn thread_label(out: &mut dyn Write, process: &Process<'_>, own: bool, thread: &Thread<'_>) -> Result<usize, fmt::Error> {
+fn thread_label(
+    out: &mut dyn Write,
+    process: &Process<'_>,
+    own: bool,
+    thread: &Thread<'_>,
+) -> Result<usize, fmt::Error> {
     if own {
         write!(out, "{}: ", thread.name)?;
         Ok(thread.name.chars().count() + 2)
     } else {
         write!(out, "{} {}: ", process.name, thread.name)?;
-        process.name.chars().count().checked_add(thread.name.chars().count())
-            .and_then(|width| width.checked_add(3)).ok_or(fmt::Error)
+        process
+            .name
+            .chars()
+            .count()
+            .checked_add(thread.name.chars().count())
+            .and_then(|width| width.checked_add(3))
+            .ok_or(fmt::Error)
     }
 }
 
 fn processes<'t, 'r>(trace: &'t StepTrace<'r>) -> impl Iterator<Item = (&'t Process<'r>, bool)> {
-    core::iter::once((&trace.own, true)).chain(trace.launched.iter().map(|process| (process, false)))
+    core::iter::once((&trace.own, true))
+        .chain(trace.launched.iter().map(|process| (process, false)))
 }
 
 fn trace_text(out: &mut dyn Write, trace: &StepTrace<'_>) -> fmt::Result {
@@ -337,7 +360,9 @@ fn trace_text(out: &mut dyn Write, trace: &StepTrace<'_>) -> fmt::Result {
 /// What a blocking call waits on, in words (inside its call's parentheses).
 fn on_text(out: &mut dyn Write, on: On<'_>) -> fmt::Result {
     match on {
-        On::Pipe { fd, from: Some(from) } => write!(out, "fd {fd}: pipe from `{}` pid {}", from.name, from.pid),
+        On::Pipe { fd, from: Some(from) } => {
+            write!(out, "fd {fd}: pipe from `{}` pid {}", from.name, from.pid)
+        }
         On::Pipe { fd, from: None } => write!(out, "fd {fd}: pipe"),
         On::Connect { fd, port } => write!(out, "fd {fd}: connect to port {port}"),
         On::Accept { fd, port } => write!(out, "fd {fd}: accept on port {port}"),
@@ -489,8 +514,12 @@ fn on_json(out: &mut dyn Write, on: On<'_>) -> fmt::Result {
             }
             out.write_char('}')
         }
-        On::Connect { fd, port } => write!(out, "{{\"kind\":\"connect\",\"fd\":{fd},\"port\":{port}}}"),
-        On::Accept { fd, port } => write!(out, "{{\"kind\":\"accept\",\"fd\":{fd},\"port\":{port}}}"),
+        On::Connect { fd, port } => {
+            write!(out, "{{\"kind\":\"connect\",\"fd\":{fd},\"port\":{port}}}")
+        }
+        On::Accept { fd, port } => {
+            write!(out, "{{\"kind\":\"accept\",\"fd\":{fd},\"port\":{port}}}")
+        }
         On::Child { child } => {
             write!(out, "{{\"kind\":\"child\",\"pid\":{},\"name\":", child.pid)?;
             json_str(out, child.name)?;

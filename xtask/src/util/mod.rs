@@ -1,15 +1,15 @@
-pub(crate) mod process;
-pub(crate) mod child;
-pub(crate) mod input;
-pub(crate) mod path;
-pub(crate) mod pyrepr;
-pub(crate) mod finding;
-pub(crate) mod json;
 pub(crate) mod atomic;
 pub(crate) mod base_list;
 pub(crate) mod checkout;
+pub(crate) mod child;
 pub(crate) mod file_chunks;
+pub(crate) mod finding;
+pub(crate) mod input;
+pub(crate) mod json;
 pub(crate) mod lock;
+pub(crate) mod path;
+pub(crate) mod process;
+pub(crate) mod pyrepr;
 pub(crate) mod slicer;
 pub(crate) mod sources;
 pub(crate) mod walk;
@@ -22,7 +22,9 @@ pub(crate) fn fail(script: &str, message: &str) -> ! {
 
 /// Check a self-test invariant and name the failing command.
 pub(crate) fn expect(script: &str, holds: bool, what: &str) {
-    if !holds { fail(&format!("{script} selftest"), what); }
+    if !holds {
+        fail(&format!("{script} selftest"), what);
+    }
 }
 
 /// Parse one bounded JSON input from an inline argument, file, or stdin.
@@ -36,9 +38,13 @@ pub(crate) fn json_input<T: serde::de::DeserializeOwned>(raw: &str, script: &str
         let source: Box<dyn std::io::Read> = if raw == "-" {
             Box::new(std::io::stdin())
         } else {
-            Box::new(std::fs::File::open(raw).unwrap_or_else(|error| fail(script, &format!("{raw}: {error}"))))
+            Box::new(
+                std::fs::File::open(raw)
+                    .unwrap_or_else(|error| fail(script, &format!("{raw}: {error}"))),
+            )
         };
-        source.take((MAX_INPUT + 1) as u64)
+        source
+            .take((MAX_INPUT + 1) as u64)
             .read_to_end(&mut bytes)
             .unwrap_or_else(|error| fail(script, &format!("input read: {error}")));
     }
@@ -61,12 +67,15 @@ pub(crate) fn read_text(path: &std::path::Path) -> Option<String> {
 }
 
 pub(crate) fn read_text_lossy(path: &std::path::Path) -> std::io::Result<String> {
-    std::fs::read(path).map(|bytes| universal_newlines(String::from_utf8_lossy(&bytes).into_owned()))
+    std::fs::read(path)
+        .map(|bytes| universal_newlines(String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// Find the workspace root from a path within it.
 pub(crate) fn repo_root_from(start: &std::path::Path) -> Option<std::path::PathBuf> {
-    start.ancestors().find(|dir| dir.join("Cargo.toml").is_file() && dir.join("crates").is_dir())
+    start
+        .ancestors()
+        .find(|dir| dir.join("Cargo.toml").is_file() && dir.join("crates").is_dir())
         .map(std::path::Path::to_path_buf)
 }
 
@@ -89,11 +98,22 @@ pub(crate) fn os_error(error: &std::io::Error, path: &str) -> String {
 pub(crate) fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
-pub(crate) fn is_word(c: char) -> bool { c.is_alphanumeric() || c == '_' }
-pub(crate) fn strip(text: &str) -> &str { text.trim_matches(is_space) }
-pub(crate) fn lstrip(text: &str) -> &str { text.trim_start_matches(is_space) }
+pub(crate) fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+pub(crate) fn strip(text: &str) -> &str {
+    text.trim_matches(is_space)
+}
+pub(crate) fn lstrip(text: &str) -> &str {
+    text.trim_start_matches(is_space)
+}
 
-pub(crate) fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T) -> R + Sync, mut emit: impl FnMut(R)) {
+pub(crate) fn fan_out<T: Sync, R: Send>(
+    jobs: usize,
+    items: &[T],
+    f: impl Fn(&T) -> R + Sync,
+    mut emit: impl FnMut(R),
+) {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let f = &f;
     let next = &next;
@@ -103,9 +123,11 @@ pub(crate) fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T)
             let tx = tx.clone();
             let worker = move || {
                 // Only index ownership is shared here. The channel publishes each result.
-                while let Ok(i) = next.try_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |i| {
-                    (i < items.len()).then(|| i + 1)
-                }) {
+                while let Ok(i) = next.try_update(
+                    std::sync::atomic::Ordering::Relaxed,
+                    std::sync::atomic::Ordering::Relaxed,
+                    |i| (i < items.len()).then(|| i + 1),
+                ) {
                     if tx.send((i, f(&items[i]))).is_err() {
                         break;
                     }
@@ -132,9 +154,10 @@ pub(crate) fn fan_out<T: Sync, R: Send>(jobs: usize, items: &[T], f: impl Fn(&T)
     });
 }
 
-
 pub(crate) fn utc_now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |it| it.as_secs());
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |it| it.as_secs());
     utc_of(secs)
 }
 
@@ -152,5 +175,10 @@ pub(crate) fn utc_of(secs: u64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
 }

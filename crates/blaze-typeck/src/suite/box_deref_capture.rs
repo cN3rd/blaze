@@ -77,10 +77,16 @@ fn box_world() -> BoxWorld {
     let dropped_ty = fx.adt(dropped, &[]);
     fx.imp("impl Drop for Dropped", 0, dropped_ty, Some((drop, &[])), &[], clauses(&[]));
 
-
     let wrapper = fx.strukt("Wrapper", 0, &[]);
     let wrapper_ty = fx.adt(wrapper, &[]);
-    fx.imp("impl Deref for Wrapper", 0, wrapper_ty, Some((deref, &[])), &[("Target", cmd_ty)], clauses(&[]));
+    fx.imp(
+        "impl Deref for Wrapper",
+        0,
+        wrapper_ty,
+        Some((deref, &[])),
+        &[("Target", cmd_ty)],
+        clauses(&[]),
+    );
     fx.imp("impl DerefMut for Wrapper", 0, wrapper_ty, Some((deref_mut, &[])), &[], clauses(&[]));
     let owned_impl = fx.imp("impl Owned", 0, owned_ty, None, &[], clauses(&[]));
     let receiver = fx.r(Mutbl::Mut, owned_ty);
@@ -95,7 +101,16 @@ fn box_world() -> BoxWorld {
     let nested_box = fx.func("nested_box", 0, &[box_box_cmd], unit, clauses(&[]));
     let move_drop_struct = fx.func("move_drop_struct", 0, &[dropped_ty], unit, clauses(&[]));
     fx.finish();
-    BoxWorld { fx, read_field, mut_field, root_box, move_box, move_non_copy_field, nested_box, move_drop_struct }
+    BoxWorld {
+        fx,
+        read_field,
+        mut_field,
+        root_box,
+        move_box,
+        move_non_copy_field,
+        nested_box,
+        move_drop_struct,
+    }
 }
 
 #[test]
@@ -118,7 +133,14 @@ fn raw_pointer_write_reads_the_index_source_and_union_fields_share_one_capture()
     let raw = fx.strukt("Raw", 0, &[]);
     let raw_ty = fx.adt(raw, &[]);
     let ptr = fx.ty(crate::portable::PNode::Ptr(Mutbl::Mut, byte));
-    fx.imp("impl Index for Raw", 0, raw_ty, Some((index, &[size])), &[("Output", ptr)], clauses(&[]));
+    fx.imp(
+        "impl Index for Raw",
+        0,
+        raw_ty,
+        Some((index, &[size])),
+        &[("Output", ptr)],
+        clauses(&[]),
+    );
     fx.imp("impl IndexMut for Raw", 0, raw_ty, Some((index_mut, &[size])), &[], clauses(&[]));
     let owner = fx.func("raw", 0, &[overlay, raw_ty], unit, clauses(&[]));
     fx.finish();
@@ -145,7 +167,8 @@ fn raw_pointer_write_reads_the_index_source_and_union_fields_share_one_capture()
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
     assert!(!c.index_is_mut(pointer));
-    let fields: Vec<_> = c.env_fields_by::<crate::Places>(cl).map(|f| (f.base, f.len, f.how)).collect();
+    let fields: Vec<_> =
+        c.env_fields_by::<crate::Places>(cl).map(|f| (f.base, f.len, f.how)).collect();
     assert_eq!(fields, [(r, 0, CaptureKind::ByRef), (u, 0, CaptureKind::ByRef)]);
 }
 
@@ -193,7 +216,8 @@ fn mutable_autoref_and_ref_mut_pattern_reach_custom_deref_base() {
         let cl = b.closure(&[], body);
         let st = b.semi(cl);
         let root = b.block(&[st], None);
-        let c = check_body(&w.fx, &b, w.fx.key_of("custom_deref"), root, Plant::None, InferPlant::None);
+        let c =
+            check_body(&w.fx, &b, w.fx.key_of("custom_deref"), root, Plant::None, InferPlant::None);
         assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
         let fields: Vec<_> = c.env_fields_by::<crate::Places>(cl).collect();
         assert_eq!(fields.len(), 1);
@@ -394,7 +418,11 @@ fn move_closure_over_box_field_of_drop_struct_captures_whole_struct() {
     assert_eq!(range.len(), 1);
     let row = range.start;
     assert_eq!(c.capture_places.column::<1>()[row], d);
-    assert_eq!(c.capture_places.column::<3>()[row], 0, "`Drop` struct moved by `move` closure must capture whole `d`");
+    assert_eq!(
+        c.capture_places.column::<3>()[row],
+        0,
+        "`Drop` struct moved by `move` closure must capture whole `d`"
+    );
     assert_eq!(c.capture_places.column::<4>()[row], CaptureKind::ByValue);
     assert_eq!(show(&w.fx, c.types.view(), c.capture_places.column::<5>()[row]), "Dropped");
 }

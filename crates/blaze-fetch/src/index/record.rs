@@ -21,7 +21,6 @@
 //!
 //! A span is an offset and a length into the strings; `u32::MAX` as the offset is "none".
 
-
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
 
@@ -448,10 +447,8 @@ impl<'r> IndexView<'r> {
         if wanted != len {
             return Err(ViewRefused::Short { len, wanted });
         }
-        let start = bytes
-            .len()
-            .checked_sub(strings as usize)
-            .ok_or(ViewRefused::Short { len, wanted })?;
+        let start =
+            bytes.len().checked_sub(strings as usize).ok_or(ViewRefused::Short { len, wanted })?;
         let pool = bytes.get(start..).ok_or(ViewRefused::Short { len, wanted })?;
         // The public refusal identifies the string pool as a whole and carries no offset.
         let text = core::str::from_utf8(pool).map_err(|_invalid_pool| ViewRefused::Utf8)?;

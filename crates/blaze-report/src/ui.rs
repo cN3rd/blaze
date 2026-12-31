@@ -27,9 +27,11 @@ fn decorated(text: &str, links: bool) -> std::borrow::Cow<'_, str> {
     let mut styled = false;
     let mut linked = false;
     for part in chunks(text) {
-        let link = links && part.strip_prefix("\x1b]8;")
-            .and_then(|s| s.strip_suffix("\x1b\\").or_else(|| s.strip_suffix('\x07')))
-            .is_some_and(|s| s.contains(';') && !s.contains(needs_escape));
+        let link = links
+            && part
+                .strip_prefix("\x1b]8;")
+                .and_then(|s| s.strip_suffix("\x1b\\").or_else(|| s.strip_suffix('\x07')))
+                .is_some_and(|s| s.contains(';') && !s.contains(needs_escape));
         if link {
             linked = !matches!(part, "\x1b]8;;\x1b\\" | "\x1b]8;;\x07");
             out.push_str(part);
@@ -127,18 +129,12 @@ pub fn fmt_delta_pct(prev: u64, cur: u64) -> String {
     }
     let baseline = display_number(prev);
     let delta = ((display_number(cur) - baseline) / baseline) * 100.0;
-    if delta >= 0.0 {
-        format!("+{delta:.1}%")
-    } else {
-        format!("{delta:.1}%")
-    }
+    if delta >= 0.0 { format!("+{delta:.1}%") } else { format!("{delta:.1}%") }
 }
 
 /// Display columns after removing CSI and OSC sequences.
 pub fn visible_width(text: &str) -> usize {
-    { 
-        crate::frame::text::columns(text)
-    }
+    { crate::frame::text::columns(text) }
 }
 
 /// Wraps `text` cleanly on word boundaries to `max_cols`, prefixing the first line with
@@ -146,9 +142,7 @@ pub fn visible_width(text: &str) -> usize {
 /// single token exceeds the available line width. If a prefix would take the entire
 /// row, put the label on its own rows and omit any full-width continuation indent.
 pub fn wrap_words(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
-    { 
-        wrap_in(text, max_cols, first_prefix, hang_prefix)
-    }
+    { wrap_in(text, max_cols, first_prefix, hang_prefix) }
 }
 
 fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -> String {
@@ -161,11 +155,8 @@ fn wrap_in(text: &str, max_cols: usize, first_prefix: &str, hang_prefix: &str) -
     let hang_prefix = &*decorated(hang_prefix, true);
     let mut out = String::with_capacity(text.len().min(4096) + 32);
     let hang_width = columns(hang_prefix);
-    let (hang_prefix, rest) = if hang_width >= max_cols {
-        ("", max_cols)
-    } else {
-        (hang_prefix, max_cols - hang_width)
-    };
+    let (hang_prefix, rest) =
+        if hang_width >= max_cols { ("", max_cols) } else { (hang_prefix, max_cols - hang_width) };
     let label_width = columns(first_prefix);
     let mut initial = label_width < max_cols;
     let first = if initial {
@@ -218,7 +209,11 @@ impl Theme {
             depth: if caps.color { Depth::True } else { Depth::None },
             ground: Ground::Dark,
             // Some terminals report zero before the first resize. Keep notices visible.
-            width: caps.width.filter(|&cols| cols != 0).map_or(Self::PLAIN.width, usize::from).min(120),
+            width: caps
+                .width
+                .filter(|&cols| cols != 0)
+                .map_or(Self::PLAIN.width, usize::from)
+                .min(120),
         }
     }
 
@@ -228,11 +223,7 @@ impl Theme {
     pub fn paint(&self, token: Token, text: &str) -> String {
         let text = safe(text);
         let code = sgr(token, self.depth, self.ground);
-        if code.is_empty() {
-            text.into_owned()
-        } else {
-            format!("\x1b[{code}m{text}\x1b[0m")
-        }
+        if code.is_empty() { text.into_owned() } else { format!("\x1b[{code}m{text}\x1b[0m") }
     }
 
     /// Renders a clean compact notice line with semantic badge + word-wrapped body.
@@ -253,13 +244,18 @@ impl Theme {
         action: Option<&str>,
     ) -> String {
         let mut out = String::new();
-        let header = format!("  {}  {}", self.paint(token, badge), self.paint(Token::Emphasis, headline));
+        let header =
+            format!("  {}  {}", self.paint(token, badge), self.paint(Token::Emphasis, headline));
         out.push_str(&header);
         out.push('\n');
 
         // A single overlong path must not add its length in spaces to every other row.
-        let max_left = items.iter().map(|(l, _)| visible_width(&safe(l)))
-            .filter(|&cols| cols <= self.width.saturating_sub(6)).max().unwrap_or(0);
+        let max_left = items
+            .iter()
+            .map(|(l, _)| visible_width(&safe(l)))
+            .filter(|&cols| cols <= self.width.saturating_sub(6))
+            .max()
+            .unwrap_or(0);
         let gutter = self.paint(Token::Dim, "│");
         for (idx, (left, right)) in items.iter().enumerate() {
             let branch = if idx + 1 == items.len() && action.is_none() {
@@ -337,7 +333,8 @@ impl Theme {
         if cols == 0 {
             return String::new();
         }
-        let mut widths: Vec<usize> = headers.iter().map(|h| visible_width(&safe(h)).min(self.width)).collect();
+        let mut widths: Vec<usize> =
+            headers.iter().map(|h| visible_width(&safe(h)).min(self.width)).collect();
         for row in rows {
             for (column, cell) in widths.iter_mut().zip(row) {
                 let width = visible_width(&self.cell(cell));
@@ -410,7 +407,10 @@ impl RunRecord {
     /// Encodes this record as 56 little-endian bytes (fixed-width for O(1) slice indexing).
     pub fn to_bytes(self) -> [u8; Self::WIRE_LEN] {
         let mut b = [0u8; Self::WIRE_LEN];
-        let fields = self.run_id.to_le_bytes().into_iter()
+        let fields = self
+            .run_id
+            .to_le_bytes()
+            .into_iter()
             .chain(self.timestamp_unix_s.to_le_bytes())
             .chain(self.duration_ns.to_le_bytes())
             .chain(self.compiled.to_le_bytes())

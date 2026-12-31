@@ -40,7 +40,6 @@ pub(crate) struct Session {
 
 impl Session {
     pub(crate) fn new(count: usize) -> Self {
-
         Self {
             store: None,
             inputs: Arc::new(Inputs {
@@ -162,11 +161,7 @@ impl Inputs {
         Ok(n)
     }
 
-    fn outline(
-        &self,
-        text: &str,
-        edition: crate::work::FileEdition,
-    ) -> Outline {
+    fn outline(&self, text: &str, edition: crate::work::FileEdition) -> Outline {
         let key = (ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()), edition.byte());
         let slot = Arc::clone(
             self.outlines
@@ -223,17 +218,14 @@ pub(crate) fn active_stats() -> Option<MultiTargetStats> {
     active().map(|inputs| inputs.stats())
 }
 
-pub(crate) fn outline(
-    text: &str,
-    edition: crate::work::FileEdition,
-) -> Outline {
+pub(crate) fn outline(text: &str, edition: crate::work::FileEdition) -> Outline {
     match active() {
         Some(inputs) => inputs.outline(text, edition),
         None => blaze_zir::file_items::outline_with_extensions(
             text,
             edition.syntax,
             blaze_zir::Bodies::Skipped,
-            edition::Extensions::NONE
+            edition::Extensions::NONE,
         ),
     }
 }

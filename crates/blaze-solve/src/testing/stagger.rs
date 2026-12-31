@@ -29,19 +29,28 @@ pub struct Staggered {
 }
 
 /// Builds the load; `wave(i)` picks obligation `i`'s wave (below `waves`).
-pub fn staggered(obligations: u32, waves: u32, mut wave: impl FnMut(u32) -> u32) -> Parsed<Staggered> {
+pub fn staggered(
+    obligations: u32,
+    waves: u32,
+    mut wave: impl FnMut(u32) -> u32,
+) -> Parsed<Staggered> {
     let prelude = parse_file(PRELUDE)?;
     let own = parse_file(DECLS)?;
     let mut decls: Vec<(u32, &DeclA)> = prelude.decls.iter().map(|(l, d)| (*l, d)).collect();
     decls.extend(own.decls.iter().map(|(l, d)| (*l, d)));
     let world = World::build(&decls)?;
     let mut tys = TestTys::new();
-    let (goals, vars) =
-        build(&mut tys, obligations, waves, &mut wave).map_err(|e| super::parse::CaseError { line: 0, what: e.to_string() })?;
+    let (goals, vars) = build(&mut tys, obligations, waves, &mut wave)
+        .map_err(|e| super::parse::CaseError { line: 0, what: e.to_string() })?;
     Ok(Staggered { world, tys, goals, vars })
 }
 
-fn build(tys: &mut TestTys, obligations: u32, waves: u32, wave: &mut dyn FnMut(u32) -> u32) -> Result<(Vec<Pred>, Vec<Ty>), SolveError> {
+fn build(
+    tys: &mut TestTys,
+    obligations: u32,
+    waves: u32,
+    wave: &mut dyn FnMut(u32) -> u32,
+) -> Result<(Vec<Pred>, Vec<Ty>), SolveError> {
     let item = def_of("assoc", "Tr::A");
     let foo = def_of("trait", "Foo");
     let w = def_of("adt", "W");

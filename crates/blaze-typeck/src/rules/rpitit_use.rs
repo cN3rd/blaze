@@ -26,13 +26,13 @@
 //! use that needs the impl's type is E0308 (a deferred obligation that projects once `Self` is
 //! known would close it).
 
-use alloc::vec::Vec;
 use crate::error::{Stop, table_alloc};
 use crate::ids::ItemKey;
 use crate::machine::Machine;
 use crate::portable::{PNode, PTy, PTys};
 use crate::ty::{Ty, TyList, TyView, TypeCtx};
 use crate::world::World;
+use alloc::vec::Vec;
 
 pub(crate) enum RpititSite {
     Impl(ItemKey),
@@ -50,12 +50,23 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         lower: impl FnOnce(&mut Self) -> Result<Ty, Stop>,
     ) -> Result<Ty, Stop> {
         let mut rows = Vec::new();
-        let mut opaques = hashbrown::HashSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut opaques = hashbrown::HashSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         let mut work = crate::selected::TypeStack::new(&[output])?;
         while let Some(t) = work.pop() {
             let node = types.node(t)?;
             if let PNode::Opaque(o, _) = node {
-                let _ = { { let table = &mut opaques; let key = o; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }.map_err(table_alloc)?;
+                let _ = {
+                    {
+                        let table = &mut opaques;
+                        let key = o;
+                        let reserved =
+                            if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                        reserved.map(|()| table.insert(key))
+                    }
+                }
+                .map_err(table_alloc)?;
             }
             work.children(types, t, node)?;
         }
@@ -69,10 +80,17 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     } else {
                         let receiver = self.ty.list_get(args, 0);
                         let receiver = self.ty.shallow_resolve(receiver);
-                        if matches!(self.ty.view(receiver),
-                            TyView::Param(_) | TyView::Alias { .. } | TyView::Opaque(..)
-                            | TyView::Infer(_) | TyView::Dynamic(_) | TyView::ExTrait(..)
-                            | TyView::ExProj { .. } | TyView::ExAuto(_) | TyView::Error
+                        if matches!(
+                            self.ty.view(receiver),
+                            TyView::Param(_)
+                                | TyView::Alias { .. }
+                                | TyView::Opaque(..)
+                                | TyView::Infer(_)
+                                | TyView::Dynamic(_)
+                                | TyView::ExTrait(..)
+                                | TyView::ExProj { .. }
+                                | TyView::ExAuto(_)
+                                | TyView::Error
                         ) {
                             None
                         } else {

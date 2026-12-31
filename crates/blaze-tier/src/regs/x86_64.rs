@@ -42,7 +42,8 @@ pub const R15: Reg = Reg(15);
 pub const XMM0: Reg = Reg(32);
 
 const X86_64_ARGS_GPR: [Reg; 6] = [RDI, RSI, RDX, RCX, R8, R9];
-const X86_64_ARGS_FPR: [Reg; 8] = [Reg(32), Reg(33), Reg(34), Reg(35), Reg(36), Reg(37), Reg(38), Reg(39)];
+const X86_64_ARGS_FPR: [Reg; 8] =
+    [Reg(32), Reg(33), Reg(34), Reg(35), Reg(36), Reg(37), Reg(38), Reg(39)];
 const X86_64_RETS_GPR: [Reg; 2] = [RAX, RDX];
 const X86_64_RETS_FPR: [Reg; 2] = [Reg(32), Reg(33)];
 const X86_64_SAVE_PAIRS: [(Reg, Reg); 3] = [(RBX, R12), (R13, R14), (R15, R15)];
@@ -108,7 +109,16 @@ mod tests {
             assert!(!d.scratch.contains(reg), "argument or result {reg:?} is scratch");
         }
         assert!(d.scratch == RegSet::EMPTY.with(Reg(10)).with(Reg(11)));
-        assert!(d.callee_saved == RegSet::EMPTY.with(Reg(3)).with(Reg(5)).with(Reg(12)).with(Reg(13)).with(Reg(14)).with(Reg(15)));
+        assert!(
+            d.callee_saved
+                == RegSet::EMPTY
+                    .with(Reg(3))
+                    .with(Reg(5))
+                    .with(Reg(12))
+                    .with(Reg(13))
+                    .with(Reg(14))
+                    .with(Reg(15))
+        );
         assert!(d.callee_saved.of(RegClass::Fpr).is_empty(), "System V saves no xmm register");
         assert!(d.run_context.is_none(), "D100 point 3: no reserved register");
         assert!(d.link.is_none(), "x86-64 returns through the stack");
@@ -121,7 +131,10 @@ mod tests {
             assert!(a != RBP && b != RBP, "rbp is saved by the frame record, not a pair");
             saved = saved.with(a).with(b);
         }
-        assert!(saved == d.callee_saved.without(RBP), "the pairs save every callee-saved register but rbp");
+        assert!(
+            saved == d.callee_saved.without(RBP),
+            "the pairs save every callee-saved register but rbp"
+        );
         assert_eq!(d.args_gpr, &[Reg(7), Reg(6), Reg(2), Reg(1), Reg(8), Reg(9)]);
         assert_eq!(d.rets_gpr, &[Reg(0), Reg(2)]);
         assert_eq!(d.args_fpr.len(), 8);

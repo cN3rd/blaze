@@ -55,7 +55,12 @@ pub(super) const SIZEDNESS_TOO_DEEP: &str = "a chain of `Sized`'s supertraits lo
 /// trait above it. A [`Why::Need`] of a sizedness trait whose members are not made yet is
 /// passed up. Never asks the heads for `key`'s own supertraits, so making a sizedness trait's
 /// members never waits on itself: the walk stops at `key` before reading what is above it.
-pub(super) fn implied_self_size<H: Heads>(heads: &H, key: LibKey, supers: &[(LibKey, List)], sized: Option<LibKey>) -> Result<Option<LibKey>, Why> {
+pub(super) fn implied_self_size<H: Heads>(
+    heads: &H,
+    key: LibKey,
+    supers: &[(LibKey, List)],
+    sized: Option<LibKey>,
+) -> Result<Option<LibKey>, Why> {
     let Some(sized) = sized else { return Ok(None) };
     let mut meta = None;
     let mut t = sized;

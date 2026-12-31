@@ -14,8 +14,8 @@ use alloc::vec::Vec as StdVec;
 
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
-    Abi as TAbi, BinOp, Expr, ExprId, FnPtrHeader, InferCtx, ItemKey, LangItem, List, Mutbl, Needs, Outcome, PNode, PTy, PTys, PatId, PortableTys,
-    Safety, StmtId, UintTy,
+    Abi as TAbi, BinOp, Expr, ExprId, FnPtrHeader, InferCtx, ItemKey, LangItem, List, Mutbl, Needs,
+    Outcome, PNode, PTy, PTys, PatId, PortableTys, Safety, StmtId, UintTy,
 };
 
 use super::{fixture_ok, run_native_with};
@@ -141,7 +141,20 @@ fn open_world() -> World {
     let s = fx.strukt("S", 0, &[("a", u8_), ("b", u64_), ("c", u8_)]);
     let st = fx.adt(s, &[]);
     let mk_s = fx.func("mk_s", 0, &[], st, Vec::new());
-    World { fx, main, methods: [call, call_mut, call_once], traits: [fn_, fn_mut, fn_once], copy, d, drop_d, mk_d, dip, drops, s, mk_s }
+    World {
+        fx,
+        main,
+        methods: [call, call_mut, call_once],
+        traits: [fn_, fn_mut, fn_once],
+        copy,
+        d,
+        drop_d,
+        mk_d,
+        dip,
+        drops,
+        s,
+        mk_s,
+    }
 }
 
 /// One fn item's body: its item, its builder, its root and its literals.
@@ -164,7 +177,8 @@ struct ClosureRows<'a> {
 fn closure_fixture(rows: ClosureRows<'_>) -> Fixture<ClosureRows<'_>> {
     Fixture {
         closure: |f, owner, ordinal| {
-            let &(_, _, kind, sig, env) = f.data.closures.iter().find(|r| r.0 == owner && r.1 == ordinal)?;
+            let &(_, _, kind, sig, env) =
+                f.data.closures.iter().find(|r| r.0 == owner && r.1 == ordinal)?;
             Some(ClosureFacts { types: f.data.table, kind, sig, env })
         },
         adt: |f, key| f.data.w.fx.adt_of(key),
@@ -185,7 +199,11 @@ fn closure_fixture(rows: ClosureRows<'_>) -> Fixture<ClosureRows<'_>> {
         lang_fn: |f, name| (name == "drop_in_place").then_some(f.data.w.dip),
         fn_trait_method: |f, which| {
             let [call, call_mut, call_once] = f.data.w.methods;
-            Some(match which { FnTrait::Fn => call, FnTrait::FnMut => call_mut, FnTrait::FnOnce => call_once })
+            Some(match which {
+                FnTrait::Fn => call,
+                FnTrait::FnMut => call_mut,
+                FnTrait::FnOnce => call_once,
+            })
         },
         ..Fixture::new(rows)
     }
@@ -262,8 +280,14 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     for ((p, c), view) in progs.iter().zip(checked.iter()).zip(views.iter()) {
         let Some(s) = w.fx.sig_of(p.item) else { panic!("the fn's signature") };
         for ordinal in 0..fixture_ok(u32::try_from(c.closures.len()), "fixture fits u32") {
-            let (kind, sig, env) = crate::layout::closure_facts(view, c, ordinal, s.parent_count + s.own_count, &mut table)
-                .unwrap_or_else(|e| panic!("closure {ordinal}'s facts: {e}"));
+            let (kind, sig, env) = crate::layout::closure_facts(
+                view,
+                c,
+                ordinal,
+                s.parent_count + s.own_count,
+                &mut table,
+            )
+            .unwrap_or_else(|e| panic!("closure {ordinal}'s facts: {e}"));
             rows.push((p.item, ordinal, kind, sig, env));
         }
     }
@@ -271,7 +295,8 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     let adts = closure_fixture(ClosureRows { w, progs, closures: &rows, table: table.view() });
     let Some(sig) = w.fx.sig_of(w.main) else { panic!("main's signature") };
     let mut subst = Subst { args: &[], ground: &mut ground };
-    let main = crate::build(&views[0], &checked[0], &sig, &mut subst, &adts).unwrap_or_else(|e| panic!("the build of main failed: {e}"));
+    let main = crate::build(&views[0], &checked[0], &sig, &mut subst, &adts)
+        .unwrap_or_else(|e| panic!("the build of main failed: {e}"));
     super::emits(&main, &[]);
     let mut bodies: StdVec<(ItemKey, List, Built)> = StdVec::new();
     let mut closures = 0;
@@ -286,7 +311,11 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     // per argument list: two instances whose keys collide would share one body here too.
     let key = |ground: &PortableTys<'_>, item: ItemKey, args: List| {
         fixture_ok(
-            crate::instance_key(blaze_ids::ContentId::of("test code", &item.0.to_le_bytes()), args, ground.view()),
+            crate::instance_key(
+                blaze_ids::ContentId::of("test code", &item.0.to_le_bytes()),
+                args,
+                ground.view(),
+            ),
             "an instance key",
         )
     };
@@ -304,23 +333,41 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
                 let Some(at) = progs.iter().position(|p| p.item == c.owner) else {
                     panic!("the closure's owner among the bodies")
                 };
-                let oargs = fixture_ok(ground.view().list(c.owner_args), "the owner's arguments").to_vec();
+                let oargs =
+                    fixture_ok(ground.view().list(c.owner_args), "the owner's arguments").to_vec();
                 let Some(sig) = w.fx.sig_of(c.owner) else { panic!("the owner's signature") };
                 let mut reference = fixture_ok(ground.fork_in(), "closure ground");
                 let mut subst = Subst { args: &oargs, ground: &mut ground };
                 crate::lowering_counts::reset();
-                let built = crate::build_closure(&views[at], &checked[at], c.ordinal, which, &sig, &mut subst, &adts)
-                    .unwrap_or_else(|e| panic!("the closure's {which:?} method failed: {e}"));
+                let built = crate::build_closure(
+                    &views[at],
+                    &checked[at],
+                    c.ordinal,
+                    which,
+                    &sig,
+                    &mut subst,
+                    &adts,
+                )
+                .unwrap_or_else(|e| panic!("the closure's {which:?} method failed: {e}"));
                 let Some(facts) = adts.closure(c.owner, c.ordinal) else { panic!("closure facts") };
                 let kind = facts.kind;
                 if which == kind {
                     super::direct_lir::assert_direct();
-                    let Some((_, expr)) = crate::closure::closures_in(&views[at]).nth(crate::u32_to_usize(c.ordinal)) else {
+                    let Some((_, expr)) =
+                        crate::closure::closures_in(&views[at]).nth(crate::u32_to_usize(c.ordinal))
+                    else {
                         panic!("closure")
                     };
                     let mut subst = Subst { args: &oargs, ground: &mut reference };
                     let air = fixture_ok(
-                        crate::lower_closure_to_air(&views[at], &checked[at], expr, which, &mut subst, &adts),
+                        crate::lower_closure_to_air(
+                            &views[at],
+                            &checked[at],
+                            expr,
+                            which,
+                            &mut subst,
+                            &adts,
+                        ),
                         "owned closure",
                     );
                     let air = air;
@@ -338,8 +385,13 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
                 built
             } else {
                 // A fn item or fn pointer as an `Fn*` value: its shim (lib.rs `build_fn_shim`).
-                let (sig, fargs) = if let PNode::FnDef(f, fa) = fixture_ok(ground.view().node(all[0]), "the callee's type") {
-                    (w.fx.sig_of(f), fixture_ok(ground.view().list(fa), "the fn item's arguments").to_vec())
+                let (sig, fargs) = if let PNode::FnDef(f, fa) =
+                    fixture_ok(ground.view().node(all[0]), "the callee's type")
+                {
+                    (
+                        w.fx.sig_of(f),
+                        fixture_ok(ground.view().list(fa), "the fn item's arguments").to_vec(),
+                    )
                 } else {
                     (None, StdVec::new())
                 };
@@ -351,12 +403,14 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
             let gargs = fixture_ok(ground.view().list(args), "the glue's argument").to_vec();
             let Some(sig) = w.fx.sig_of(w.dip) else { panic!("`drop_in_place`'s signature") };
             let mut subst = Subst { args: &gargs, ground: &mut ground };
-            crate::build_drop_glue(&gview, &gchecked, &sig, &mut subst, &adts).unwrap_or_else(|e| panic!("the glue at {gargs:?} failed: {e}"))
+            crate::build_drop_glue(&gview, &gchecked, &sig, &mut subst, &adts)
+                .unwrap_or_else(|e| panic!("the glue at {gargs:?} failed: {e}"))
         } else if let Some(at) = progs.iter().position(|p| p.item == item) {
             let gargs = fixture_ok(ground.view().list(args), "the instance's arguments").to_vec();
             let Some(sig) = w.fx.sig_of(item) else { panic!("the fn's signature") };
             let mut subst = Subst { args: &gargs, ground: &mut ground };
-            crate::build(&views[at], &checked[at], &sig, &mut subst, &adts).unwrap_or_else(|e| panic!("the build of {item:?} failed: {e}"))
+            crate::build(&views[at], &checked[at], &sig, &mut subst, &adts)
+                .unwrap_or_else(|e| panic!("the build of {item:?} failed: {e}"))
         } else {
             continue;
         };
@@ -373,7 +427,11 @@ fn run_progs(w: &World, progs: &[Prog<'_>]) -> (u64, usize) {
     for _ in 0..=bodies.len() {
         for (j, (i, a, b)) in bodies.iter().enumerate() {
             let ready = b.refs.iter().all(|r| {
-                (r.item == *i && r.args == *a) || bodies.iter().zip(&placed).all(|((ci, ca, _), &p)| p || *ci != r.item || *ca != r.args)
+                (r.item == *i && r.args == *a)
+                    || bodies
+                        .iter()
+                        .zip(&placed)
+                        .all(|((ci, ca, _), &p)| p || *ci != r.item || *ca != r.args)
             });
             if !placed[j] && ready {
                 placed[j] = true;
@@ -480,7 +538,8 @@ fn apply(w: &mut World, tr: usize, calls: usize) -> (ItemKey, Bb, ExprId) {
 fn main_applying(writes: bool) -> (Bb, ExprId, StdVec<(ExprId, u128)>) {
     let mut b = Bb::new();
     let mut lits = StdVec::new();
-    let (s0, y) = let_u64(&mut b, &mut lits, if writes { "n" } else { "y" }, if writes { 1 } else { 40 });
+    let (s0, y) =
+        let_u64(&mut b, &mut lits, if writes { "n" } else { "y" }, if writes { 1 } else { 40 });
     let x = b.bind("x");
     let (sv, xe) = param_u64(&mut b, x);
     let ye = b.local(y);
@@ -526,7 +585,13 @@ fn run_apply(tr: usize, calls: usize, writes: bool) -> (u64, usize) {
     let (item, ab, aroot) = apply(&mut w, tr, calls);
     w.fx.finish();
     let (mb, mroot, mlits) = main_applying(writes);
-    run_progs(&w, &[Prog { item: w.main, b: &mb, root: mroot, lits: &mlits }, Prog { item, b: &ab, root: aroot, lits: &[] }])
+    run_progs(
+        &w,
+        &[
+            Prog { item: w.main, b: &mb, root: mroot, lits: &mlits },
+            Prog { item, b: &ab, root: aroot, lits: &[] },
+        ],
+    )
 }
 
 /// The Reference, "Call expressions": "for closures and other types implementing the `Fn*`
@@ -793,7 +858,10 @@ fn a_closure_by_reference_to_a_generic_fn_is_called_through_its_referent() {
     let callee = b.path(&["apply"]);
     let call = b.call(callee, &[rfe, a]);
     let root = b.block(&[s0, s1], Some(call));
-    let progs = [Prog { item: w.main, b: &b, root, lits: &lits }, Prog { item, b: &ab, root: aroot, lits: &[] }];
+    let progs = [
+        Prog { item: w.main, b: &b, root, lits: &lits },
+        Prog { item, b: &ab, root: aroot, lits: &[] },
+    ];
     assert_eq!(run_progs(&w, &progs), (42, 1));
 }
 
@@ -826,7 +894,10 @@ fn a_closure_that_captures_nothing_coerces_to_a_fn_pointer() {
     let callee = b.path(&["via"]);
     let call = b.call(callee, &[a, clo]);
     let root = b.block(&[], Some(call));
-    let progs = [Prog { item: w.main, b: &b, root, lits: &lits }, Prog { item, b: &vb, root: vroot, lits: &[] }];
+    let progs = [
+        Prog { item: w.main, b: &b, root, lits: &lits },
+        Prog { item, b: &vb, root: vroot, lits: &[] },
+    ];
     assert_eq!(run_progs(&w, &progs), (42, 2));
 }
 
@@ -1357,7 +1428,9 @@ fn s_offsets(w: &World) -> [usize; 3] {
     let none = fixture_ok(ground.intern_list(&[]), "the empty list");
     let st = fixture_ok(ground.intern(PNode::Adt(w.s, none)), "`S`");
     let mut ls = Layouts::new();
-    let id = ls.of(st, &mut LayoutCx { ground: &mut ground, facts: &adts }).unwrap_or_else(|e| panic!("`S` has no layout: {e}"));
+    let id = ls
+        .of(st, &mut LayoutCx { ground: &mut ground, facts: &adts })
+        .unwrap_or_else(|e| panic!("`S` has no layout: {e}"));
     let at = |j: u32| {
         let Some(offset) = ls.field_offset(id, j) else { panic!("`S`'s field has an offset") };
         fixture_ok(usize::try_from(offset), "an offset")
@@ -1379,7 +1452,11 @@ fn s_offsets(w: &World) -> [usize; 3] {
 fn a_reordered_aggregate_is_read_by_declaration_index_in_a_closure() {
     let w = world();
     let offsets = s_offsets(&w);
-    assert_eq!(offsets, [8, 0, 9], "`S {{ a: u8, b: u64, c: u8 }}` is placed `b`, `a`, `c` (decreasing alignment)");
+    assert_eq!(
+        offsets,
+        [8, 0, 9],
+        "`S {{ a: u8, b: u64, c: u8 }}` is placed `b`, `a`, `c` (decreasing alignment)"
+    );
     S_AT.with(|s| s.set(offsets));
     for form in 0..3 {
         let mut b = Bb::new();
@@ -1389,7 +1466,11 @@ fn a_reordered_aggregate_is_read_by_declaration_index_in_a_closure() {
         let mut stmts = StdVec::new();
         let (x, y, z) = match form {
             0 => {
-                let mut put = |b: &mut Bb, lits: &mut StdVec<(ExprId, u128)>, name: &str, ty: PTy, v: u128| {
+                let mut put = |b: &mut Bb,
+                               lits: &mut StdVec<(ExprId, u128)>,
+                               name: &str,
+                               ty: PTy,
+                               v: u128| {
                     let p = b.bind(name);
                     let e = lit(b, lits, v);
                     stmts.push(b.let_(p, Some(ty), e));
@@ -1404,7 +1485,11 @@ fn a_reordered_aggregate_is_read_by_declaration_index_in_a_closure() {
                 let l = fixture_ok(b.t.intern_list(&[u8_, u64_, u8_]), "intern");
                 let tt = b.ty(PNode::Tuple(l));
                 let t = b.bind("t");
-                let (seven, forty, two) = (lit(&mut b, &mut lits, 7), lit(&mut b, &mut lits, 40), lit(&mut b, &mut lits, 2));
+                let (seven, forty, two) = (
+                    lit(&mut b, &mut lits, 7),
+                    lit(&mut b, &mut lits, 40),
+                    lit(&mut b, &mut lits, 2),
+                );
                 let tup = b.tuple(&[seven, forty, two]);
                 stmts.push(b.let_(t, Some(tt), tup));
                 let (t0, t1, t2) = (b.local(t), b.local(t), b.local(t));
@@ -1416,7 +1501,11 @@ fn a_reordered_aggregate_is_read_by_declaration_index_in_a_closure() {
                 let made = b.call(callee, &[]);
                 stmts.push(b.let_(s, None, made));
                 let (sa, sb, sc) = (b.local(s), b.local(s), b.local(s));
-                (named_field(&mut b, sa, "a"), named_field(&mut b, sb, "b"), named_field(&mut b, sc, "c"))
+                (
+                    named_field(&mut b, sa, "a"),
+                    named_field(&mut b, sb, "b"),
+                    named_field(&mut b, sc, "c"),
+                )
             }
         };
         let weighed = weigh(&mut b, &mut lits, x, y, z);
@@ -1468,10 +1557,19 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
     // Helper: check a well-typed body, then mutate `b` into a malformed use-before-binding order
     // (swapping the two statements of the block) so typeck succeeds with valid `local_ty`/`expr_ty`
     // while the builder sees the use before the binding.
-    let build_main_err = |b: &Bb, view: &blaze_typeck::BodyView<'_>, root: ExprId, checked: &blaze_typeck::Checked<'_>, lits: &[(ExprId, u128)]| {
+    let build_main_err = |b: &Bb,
+                          view: &blaze_typeck::BodyView<'_>,
+                          root: ExprId,
+                          checked: &blaze_typeck::Checked<'_>,
+                          lits: &[(ExprId, u128)]| {
         let table = PortableTys::new();
         let progs = [Prog { item: w.main, b, root, lits }];
-        let adts = closure_fixture(ClosureRows { w: &w, progs: &progs, closures: &[], table: table.view() });
+        let adts = closure_fixture(ClosureRows {
+            w: &w,
+            progs: &progs,
+            closures: &[],
+            table: table.view(),
+        });
         let mut ground = PortableTys::new();
         let mut subst = Subst { args: &[], ground: &mut ground };
         crate::build(view, checked, &sig, &mut subst, &adts)
@@ -1499,7 +1597,10 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
             Err(err) => err,
             Ok(_) => panic!("use before binding in fn must fail"),
         };
-        assert!(matches!(err, crate::BuildError::Malformed { what: "a local used before its binding" }), "got {err}");
+        assert!(
+            matches!(err, crate::BuildError::Malformed { what: "a local used before its binding" }),
+            "got {err}"
+        );
     }
 
     // Case 2: closure body reading a closure-local ZST `x: ()` before its declaration.
@@ -1535,14 +1636,23 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
         let bad_view = blaze_typeck::BodyView { stmt_lists: &bad_stmts, ..view };
         let progs = [Prog { item: w.main, b: &b, root, lits: &lits }];
         let rows = [(w.main, 0, kind, csig, env)];
-        let adts = closure_fixture(ClosureRows { w: &w, progs: &progs, closures: &rows, table: table.view() });
+        let adts = closure_fixture(ClosureRows {
+            w: &w,
+            progs: &progs,
+            closures: &rows,
+            table: table.view(),
+        });
         let mut ground = PortableTys::new();
         let mut subst = Subst { args: &[], ground: &mut ground };
-        let err = match crate::build_closure(&bad_view, &checked, 0, kind, &sig, &mut subst, &adts) {
+        let err = match crate::build_closure(&bad_view, &checked, 0, kind, &sig, &mut subst, &adts)
+        {
             Err(err) => err,
             Ok(_) => panic!("closure-local ZST use before binding must fail"),
         };
-        assert!(matches!(err, crate::BuildError::Malformed { what: "a local used before its binding" }), "got {err}");
+        assert!(
+            matches!(err, crate::BuildError::Malformed { what: "a local used before its binding" }),
+            "got {err}"
+        );
     }
 
     // Case 3: closure body reading an outer non-ZST `u64` by value when its capture rows were
@@ -1571,14 +1681,22 @@ fn malformed_local_before_binding_and_uncaptured_non_zst_read_still_fail() {
         );
         let progs = [Prog { item: w.main, b: &b, root, lits: &lits }];
         let rows = [(w.main, 0, kind, csig, env)];
-        let adts = closure_fixture(ClosureRows { w: &w, progs: &progs, closures: &rows, table: table.view() });
+        let adts = closure_fixture(ClosureRows {
+            w: &w,
+            progs: &progs,
+            closures: &rows,
+            table: table.view(),
+        });
         let mut ground = PortableTys::new();
         let mut subst = Subst { args: &[], ground: &mut ground };
         let err = match crate::build_closure(&view, &checked, 0, kind, &sig, &mut subst, &adts) {
             Err(err) => err,
             Ok(_) => panic!("uncaptured non-ZST read by value must fail"),
         };
-        assert!(matches!(err, crate::BuildError::Malformed { what: "a local used before its binding" }), "got {err}");
+        assert!(
+            matches!(err, crate::BuildError::Malformed { what: "a local used before its binding" }),
+            "got {err}"
+        );
     }
 }
 

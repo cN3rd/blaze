@@ -12,7 +12,6 @@
 //! replace these when the program runs in a child: the refusal's words are what the parent
 //! answers with.
 
-
 use core::cell::UnsafeCell;
 #[cfg(target_arch = "aarch64")]
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -50,9 +49,8 @@ pub(crate) const fn code(stub: u32) -> [u8; LEN] {
     let [e0, e1, e2, e3] = e.to_le_bytes();
     let [f0, f1, f2, f3] = f.to_le_bytes();
     [
-        a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3,
-        d0, d1, d2, d3, e0, e1, e2, e3, f0, f1, f2, f3,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, d0, d1, d2, d3, e0, e1, e2, e3, f0, f1, f2,
+        f3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]
 }
 
@@ -239,8 +237,13 @@ pub(crate) unsafe extern "C" fn stopped(stops: *const Stops, stub: u64) -> ! {
     let said = match usize::try_from(stub) {
         Ok(index) => stops.said.get(index),
         Err(_) => None,
-    }.map_or("a stub this run did not make", |s| &**s);
-    let parts: [&[u8]; 3] = [b"blaze run: the program called a function that is not built yet, on a thread it started: ", said.as_bytes(), b"\n"];
+    }
+    .map_or("a stub this run did not make", |s| &**s);
+    let parts: [&[u8]; 3] = [
+        b"blaze run: the program called a function that is not built yet, on a thread it started: ",
+        said.as_bytes(),
+        b"\n",
+    ];
     for part in parts {
         #[cfg(unix)]
         // SAFETY: a write of live bytes to descriptor 2; the process ends below whether or
@@ -255,30 +258,49 @@ pub(crate) unsafe extern "C" fn stopped(stops: *const Stops, stub: u64) -> ! {
             };
             // SAFETY: this obtains the process's standard-error handle without locking stdio.
             let stderr = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
-            if stderr.is_null() || stderr == INVALID_HANDLE_VALUE { break }
+            if stderr.is_null() || stderr == INVALID_HANDLE_VALUE {
+                break;
+            }
             let Ok(len) = u32::try_from(part.len()) else { break };
             let mut written = 0u32;
             // SAFETY: part remains live and the written output is a live local.
-            if unsafe { WriteFile(stderr, part.as_ptr(), len, &raw mut written, core::ptr::null_mut()) } == 0
-                || written != len { break }
+            if unsafe {
+                WriteFile(stderr, part.as_ptr(), len, &raw mut written, core::ptr::null_mut())
+            } == 0
+                || written != len
+            {
+                break;
+            }
         }
     }
     #[cfg(unix)]
     // SAFETY: the process's end, as a signal handler would end it: other threads may hold
     // any lock, so nothing is flushed or unwound.
-    unsafe { libc::_exit(OTHER_THREAD_STATUS) };
+    unsafe {
+        libc::_exit(OTHER_THREAD_STATUS)
+    };
     #[cfg(windows)]
-    unsafe { windows_sys::Win32::System::Threading::ExitProcess(u32::from_ne_bytes(OTHER_THREAD_STATUS.to_ne_bytes())) };
+    unsafe {
+        windows_sys::Win32::System::Threading::ExitProcess(u32::from_ne_bytes(
+            OTHER_THREAD_STATUS.to_ne_bytes(),
+        ))
+    };
 }
 
 #[cfg(target_arch = "aarch64")]
 fn thread_token() -> u64 {
     #[cfg(target_os = "macos")]
-    { ((unsafe { libc::pthread_self() } as usize) as u64) }
+    {
+        ((unsafe { libc::pthread_self() } as usize) as u64)
+    }
     #[cfg(target_os = "linux")]
-    { u64::from_ne_bytes(i64::from(rustix::thread::gettid().as_raw_pid()).to_ne_bytes()) }
+    {
+        u64::from_ne_bytes(i64::from(rustix::thread::gettid().as_raw_pid()).to_ne_bytes())
+    }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    { 0 }
+    {
+        0
+    }
 }
 
 #[cfg(test)]
@@ -286,7 +308,7 @@ mod tests {
     #[cfg(target_arch = "aarch64")]
     use core::ffi::c_void;
 
-    use super::{LEN, STOPS_AT, STOP_AT, code};
+    use super::{LEN, STOP_AT, STOPS_AT, code};
     #[cfg(target_arch = "aarch64")]
     use super::{Stops, stopped};
 
@@ -295,7 +317,9 @@ mod tests {
     #[test]
     fn a_stub_loads_its_number_and_its_two_words() {
         let bytes = code(0x0012_3456);
-        let word = |i: usize| u32::from_le_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]]);
+        let word = |i: usize| {
+            u32::from_le_bytes([bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]])
+        };
         // ldr x0: the literal is 19 bits of words from this instruction.
         assert_eq!(((word(0) >> 5) & 0x7ffff) * 4, STOPS_AT);
         assert_eq!((word(1) >> 5) & 0xffff, 0x3456);
@@ -325,10 +349,15 @@ mod tests {
         let (plain, stub) = unsafe {
             (
                 stops.run((returns as *const ()).expose_provenance(), 0, 0),
-                stops.run((stops_at_41 as *const ()).expose_provenance(), core::ptr::addr_of!(stops).expose_provenance(), 0),
+                stops.run(
+                    (stops_at_41 as *const ()).expose_provenance(),
+                    core::ptr::addr_of!(stops).expose_provenance(),
+                    0,
+                ),
             )
         };
-        let (plain, stub) = (crate::must_some(plain, "an AArch64 host"), crate::must_some(stub, "an AArch64 host"));
+        let (plain, stub) =
+            (crate::must_some(plain, "an AArch64 host"), crate::must_some(stub, "an AArch64 host"));
         assert_eq!((plain.value as i32, plain.stopped), (7, 0));
         assert_eq!((stub.value, stub.stopped), (41, 1));
         println!("STOPS: a returning entry gave 7; a stopped one gave stub 41");
@@ -346,7 +375,10 @@ mod tests {
         }
         let stops = Stops::new(Box::from([]));
         // SAFETY: a C-convention function of two integer-class parameters that calls no stub.
-        let left = crate::must_some(unsafe { stops.run((tens_and_ones as *const ()).expose_provenance(), 4, 2) }, "an AArch64 host");
+        let left = crate::must_some(
+            unsafe { stops.run((tens_and_ones as *const ()).expose_provenance(), 4, 2) },
+            "an AArch64 host",
+        );
         assert_eq!((left.value as i32, left.stopped), (42, 0));
         println!("TWO WORDS: 4 and 2 reached the entry in order: 42");
     }

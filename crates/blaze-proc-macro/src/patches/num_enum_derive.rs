@@ -18,7 +18,10 @@ pub(crate) struct NumEnumPlan {
     derive: Derive,
 }
 
-pub(crate) fn plan_num_enum(stream: &TokenStream, macro_name: &str) -> Result<NumEnumPlan, Declined> {
+pub(crate) fn plan_num_enum(
+    stream: &TokenStream,
+    macro_name: &str,
+) -> Result<NumEnumPlan, Declined> {
     let adt = parse_adt(stream).ok_or(Declined::Unparsed)?;
     adt.check_attributes()?;
     if adt.kind != AdtKind::Enum || adt.variants.is_empty() {
@@ -27,13 +30,20 @@ pub(crate) fn plan_num_enum(stream: &TokenStream, macro_name: &str) -> Result<Nu
     if !adt.generics.is_empty() {
         return Err(Declined::Generics);
     }
-    if adt.attrs.iter().any(|attr| matches!(attr.path.as_str(), "num_enum" | "catch_all" | "default")) {
+    if adt
+        .attrs
+        .iter()
+        .any(|attr| matches!(attr.path.as_str(), "num_enum" | "catch_all" | "default"))
+    {
         return Err(Declined::Attribute);
     }
 
-    let repr = bytemuck_repr(&adt.attrs).and_then(|repr| repr.integer).ok_or(Declined::Attribute)?;
+    let repr =
+        bytemuck_repr(&adt.attrs).and_then(|repr| repr.integer).ok_or(Declined::Attribute)?;
     let mut repr_attrs = adt.attrs.iter().filter(|attr| attr.path == "repr");
-    if !repr_attrs.next().map_or(false, |attr| attr.meta_items().map_or(false, |items| items.eq([repr])))
+    if !repr_attrs
+        .next()
+        .map_or(false, |attr| attr.meta_items().map_or(false, |items| items.eq([repr])))
         || repr_attrs.next().is_some()
     {
         return Err(Declined::Attribute);
@@ -43,7 +53,9 @@ pub(crate) fn plan_num_enum(stream: &TokenStream, macro_name: &str) -> Result<Nu
     for variant in adt.variants.iter() {
         for attr in variant.attrs.iter() {
             let is_default = match attr.path.as_str() {
-                "num_enum" if attr.meta_items().map_or(false, |items| items.eq(["default"])) => true,
+                "num_enum" if attr.meta_items().map_or(false, |items| items.eq(["default"])) => {
+                    true
+                }
                 "default" if attr.args.is_none() => true,
                 "num_enum" | "catch_all" | "default" => return Err(Declined::Attribute),
                 _ => false,
@@ -52,7 +64,10 @@ pub(crate) fn plan_num_enum(stream: &TokenStream, macro_name: &str) -> Result<Nu
                 return Err(Declined::Attribute);
             }
         }
-        if variant.fields.iter().flat_map(|field| field.attrs.iter())
+        if variant
+            .fields
+            .iter()
+            .flat_map(|field| field.attrs.iter())
             .any(|attr| matches!(attr.path.as_str(), "num_enum" | "catch_all" | "default"))
         {
             return Err(Declined::Attribute);
@@ -104,7 +119,8 @@ pub(crate) fn emit_num_enum(plan: &NumEnumPlan) -> String {
         let variant = &variant.name;
         match derive {
             Derive::TryFrom => {
-                let _ = writeln!(body, "__V{index} => ::core::result::Result::Ok(Self::{variant}),");
+                let _ =
+                    writeln!(body, "__V{index} => ::core::result::Result::Ok(Self::{variant}),");
             }
             Derive::From { .. } | Derive::Into => {
                 let _ = writeln!(body, "__V{index} => Self::{variant},");
@@ -154,6 +170,9 @@ pub(crate) fn emit_num_enum(plan: &NumEnumPlan) -> String {
              }}"
         ),
     };
-    let _ = writeln!(output, "#[doc(hidden)] impl ::num_enum::CannotDeriveBothFromPrimitiveAndTryFromPrimitive for {name} {{}}");
+    let _ = writeln!(
+        output,
+        "#[doc(hidden)] impl ::num_enum::CannotDeriveBothFromPrimitiveAndTryFromPrimitive for {name} {{}}"
+    );
     output
 }

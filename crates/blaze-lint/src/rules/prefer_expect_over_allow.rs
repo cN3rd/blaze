@@ -101,7 +101,10 @@ mod tests {
     #[test]
     fn nested_cfg_attr_predicates_and_sibling_scopes() {
         let src = "#[cfg_attr(any(a, b), cfg_attr(c, expect(foo)))] fn f() {}";
-        assert!(found(R, src, FILE) == [("expect-without-reason", "#[cfg_attr(any(a, b), cfg_attr(c, expect(foo)))]")]);
+        assert!(
+            found(R, src, FILE)
+                == [("expect-without-reason", "#[cfg_attr(any(a, b), cfg_attr(c, expect(foo)))]")]
+        );
         let nested = r#"fn f() {
             { #![expect(blaze::prefer_expect_over_allow, reason = "generated")] #[expect(x)] let a = 0; }
             #[expect(y)] let b = 0;

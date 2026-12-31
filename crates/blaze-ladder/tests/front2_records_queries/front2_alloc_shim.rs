@@ -48,7 +48,6 @@
 //! `0 refused` too (its call has no body, symbol or intrinsic); a binding to the defaults that
 //! ignores a `#[global_allocator]` fails the second test.
 
-
 use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
@@ -133,8 +132,14 @@ static MINE: Mine = Mine;
 fn run_refusal(text: &str) -> Option<String> {
     let files = [SourceFile { path: "src/main.rs", text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -160,15 +165,22 @@ fn a_call_of_rust_alloc_binds_the_default() {
     let text = [HEAD, DEFAULTS, MAIN].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
     let rows: Vec<(String, bool, FnKind, String)> = (0..program.fn_count())
@@ -179,19 +191,31 @@ fn a_call_of_rust_alloc_binds_the_default() {
         .collect();
     for default in ["__rdl_alloc", "__rdl_dealloc"] {
         let row = rows.iter().find(|(path, ..)| path.ends_with(default));
-        assert!(matches!(row, Some((_, true, FnKind::Free, _))), "`{default}` tabled with its body: {rows:?}");
+        assert!(
+            matches!(row, Some((_, true, FnKind::Free, _))),
+            "`{default}` tabled with its body: {rows:?}"
+        );
     }
-    let shims: Vec<&(String, bool, FnKind, String)> = rows.iter().filter(|(_, _, _, symbol)| symbol.starts_with("__rust_")).collect();
+    let shims: Vec<&(String, bool, FnKind, String)> =
+        rows.iter().filter(|(_, _, _, symbol)| symbol.starts_with("__rust_")).collect();
     assert!(shims.is_empty(), "no row is the symbol of a `__rust_*` declaration: {shims:?}");
-    let mut foreign: Vec<&str> = rows.iter().filter(|(_, _, kind, _)| *kind == FnKind::Foreign).map(|(_, _, _, symbol)| symbol.as_str()).collect();
+    let mut foreign: Vec<&str> = rows
+        .iter()
+        .filter(|(_, _, kind, _)| *kind == FnKind::Foreign)
+        .map(|(_, _, _, symbol)| symbol.as_str())
+        .collect();
     foreign.sort_unstable();
     assert_eq!(foreign, ["free", "malloc"], "only the C allocator is foreign: {rows:?}");
     let with_body = rows.iter().filter(|(_, body, ..)| *body).count();
     assert_eq!(with_body, 3, "`main`, `__rdl_alloc` and `__rdl_dealloc` have bodies: {rows:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    assert!(refusals.is_empty(), "every body builds, each `__rust_*` call bound or built in place: {refusals:?}");
+    assert!(
+        refusals.is_empty(),
+        "every body builds, each `__rust_*` call bound or built in place: {refusals:?}"
+    );
     assert_eq!((counts.built, counts.tried), (3, 3), "`main`, `__rdl_alloc`, `__rdl_dealloc`");
     println!(
         "ALLOC SHIM: `__rdl_alloc` and `__rdl_dealloc` tabled with their bodies; no foreign symbol `__rust_*`; BUILDS: {} of {} instances ({} refused)",
@@ -208,7 +232,8 @@ fn a_call_of_rust_alloc_binds_the_default() {
 /// static..): ..` and `test a_global_allocator_is_refused_by_name ... ok`
 #[test]
 fn a_global_allocator_is_refused_by_name() {
-    let refusal = run_refusal(&[HEAD, DEFAULTS, OWN, MAIN].concat()).must("a program with its own global allocator is refused");
+    let refusal = run_refusal(&[HEAD, DEFAULTS, OWN, MAIN].concat())
+        .must("a program with its own global allocator is refused");
     println!("OWN ALLOCATOR: {refusal}");
     assert!(refusal.contains("`#[global_allocator]` static"), "{refusal}");
     assert!(refusal.contains("MINE"), "the static is named: {refusal}");
@@ -359,17 +384,27 @@ fn a_global_allocator_binds_its_expansion() {
     let text = [OWN_HEAD, OWN_MAIN].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    assert!(left.is_empty(), "front2 tables every fn the walk reaches, the expansion's included; left out: {left:?}");
+    assert!(
+        left.is_empty(),
+        "front2 tables every fn the walk reaches, the expansion's included; left out: {left:?}"
+    );
     let rows: Vec<(String, bool, FnKind, String)> = (0..program.fn_count())
         .map(|i| {
             let f = program.function(i).must("indexed function row");
@@ -377,24 +412,43 @@ fn a_global_allocator_binds_its_expansion() {
         })
         .collect();
     for shim in ["__rust_alloc", "__rust_dealloc"] {
-        let written = rows.iter().any(|(path, body, kind, _)| path.ends_with(shim) && *body && *kind == FnKind::Free);
+        let written = rows
+            .iter()
+            .any(|(path, body, kind, _)| path.ends_with(shim) && *body && *kind == FnKind::Free);
         assert!(written, "`{shim}` of the expansion tabled with its body: {rows:?}");
     }
     // front2 tables every fn with a body as `FnKind::Free` (program/tabled.rs `row`), an impl's
     // member too: the member is told by its path, `<.. for Counting>::alloc`, never by the
     // trait's declaration `GlobalAlloc::alloc` (no body, `Trait`).
     for method in ["::alloc", "::dealloc"] {
-        let reached = rows.iter().any(|(path, body, kind, _)| path.ends_with(method) && path.contains("for Counting>") && *body && *kind == FnKind::Free);
+        let reached = rows.iter().any(|(path, body, kind, _)| {
+            path.ends_with(method)
+                && path.contains("for Counting>")
+                && *body
+                && *kind == FnKind::Free
+        });
         assert!(reached, "`Counting`'s `{method}` reached through the expansion: {rows:?}");
     }
-    let defaults: Vec<&String> = rows.iter().map(|(path, ..)| path).filter(|path| path.contains("__rdl_")).collect();
+    let defaults: Vec<&String> =
+        rows.iter().map(|(path, ..)| path).filter(|path| path.contains("__rdl_")).collect();
     assert!(defaults.is_empty(), "no default is reached: {defaults:?}");
-    let foreign_shims: Vec<&String> = rows.iter().filter(|(_, _, kind, symbol)| *kind == FnKind::Foreign && symbol.starts_with("__rust_")).map(|(_, _, _, symbol)| symbol).collect();
-    assert!(foreign_shims.is_empty(), "no `__rust_*` declaration is asked of the process: {foreign_shims:?}");
+    let foreign_shims: Vec<&String> = rows
+        .iter()
+        .filter(|(_, _, kind, symbol)| *kind == FnKind::Foreign && symbol.starts_with("__rust_"))
+        .map(|(_, _, _, symbol)| symbol)
+        .collect();
+    assert!(
+        foreign_shims.is_empty(),
+        "no `__rust_*` declaration is asked of the process: {foreign_shims:?}"
+    );
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    assert!(refusals.is_empty(), "every body builds, each `__rust_*` call bound to the expansion or built in place: {refusals:?}");
+    assert!(
+        refusals.is_empty(),
+        "every body builds, each `__rust_*` call bound to the expansion or built in place: {refusals:?}"
+    );
     assert_eq!(counts.built, counts.tried, "every instance built");
     println!(
         "OWN ALLOCATOR SHIM: `__rust_alloc` and `__rust_dealloc` of the `#[global_allocator]` expansion tabled with their bodies, `Counting`'s `alloc` and `dealloc` reached; no `__rdl_*`; BUILDS: {} of {} instances ({} refused)",

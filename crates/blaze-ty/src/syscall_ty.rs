@@ -17,7 +17,6 @@
 //! `pre_exec` hooks never allocate, block, suspend, or step outside
 //! [`SyscallSet::ASYNC_SIGNAL_SAFE`].
 
-
 use core::fmt;
 
 use crate::policy::{EffectSet, LoweringMode};

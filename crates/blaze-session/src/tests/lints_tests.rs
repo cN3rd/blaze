@@ -8,8 +8,8 @@
 //! by name. `down` does; `up` does not. The dependency `dep` (excluded from the members, reached
 //! by path) holds the same `down`: linted, it would be a second finding.
 
-use super::{Checked, View, check, engine_check_tests, write};
 use super::engine_check_tests::TestWorld;
+use super::{Checked, View, check, engine_check_tests, write};
 
 /// The workspace root: one member, `app`; `dep` outside the members; the `suggest` step.
 const LINTED: &str = "[workspace]\nmembers = [\"app\"]\nexclude = [\"dep\"]\nresolver = \"2\"\n\n[workspace.metadata.blaze]\nlints = \"suggest\"\n";
@@ -55,8 +55,16 @@ fn a_member_item_trips_a_rule_and_check_prints_it_as_a_warning() {
     let checked = check(checkout.root());
     let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
-    assert_eq!(recursions(&checked), 1, "one finding, `down` in app/src/a.rs:\n{:?}\n{out}", checked.ids);
-    assert!(out.contains("app/src/a.rs:1:8: warning[recursion]: `down` calls itself (at `down`)"), "the finding is placed at the function's name, naming the call:\n{out}");
+    assert_eq!(
+        recursions(&checked),
+        1,
+        "one finding, `down` in app/src/a.rs:\n{:?}\n{out}",
+        checked.ids
+    );
+    assert!(
+        out.contains("app/src/a.rs:1:8: warning[recursion]: `down` calls itself (at `down`)"),
+        "the finding is placed at the function's name, naming the call:\n{out}"
+    );
     assert!(out.contains("recursion"), "the finding is named by its rule:\n{out}");
     assert_eq!(checked.errors, 0, "a lint is advice, never an error:\n{out}");
     let plain = workspace(UNLINTED);
@@ -65,9 +73,18 @@ fn a_member_item_trips_a_rule_and_check_prints_it_as_a_warning() {
     // (a file's marks may add rules the plan cannot see), so no step named still enters the
     // tasks of `app`'s 3 files (its 7 lint units listed in their records, no row a unit); they
     // find nothing.
-    assert_eq!((recursions(&unlinted), unlinted.entered(blaze_engine::Stage::Lints)), (0, 3), "no step, no rule: no finding, and a Lint task each of app's 3 files (engine_lints.rs `plan`: whatever the step's rule set):\n{}", unlinted.profile);
+    assert_eq!(
+        (recursions(&unlinted), unlinted.entered(blaze_engine::Stage::Lints)),
+        (0, 3),
+        "no step, no rule: no finding, and a Lint task each of app's 3 files (engine_lints.rs `plan`: whatever the step's rule set):\n{}",
+        unlinted.profile
+    );
     assert_eq!(checked.status, unlinted.status, "a lint leaves the exit status as it was");
-    std::println!("lints: one recursion warning at app/src/a.rs:1:8, {} errors, status {:?} as unlinted", checked.errors, checked.status);
+    std::println!(
+        "lints: one recursion warning at app/src/a.rs:1:8, {} errors, status {:?} as unlinted",
+        checked.errors,
+        checked.status
+    );
 }
 
 /// An unchanged repeat runs no `Lint` task and prints the finding again (from its record). An
@@ -82,11 +99,26 @@ fn a_repeat_lints_nothing_and_an_edit_relints_its_unit_alone() {
     let cold_made = cold.entered(blaze_engine::Stage::Lints);
     assert!(cold_made > 0, "the cold check lints:\n{}", cold.profile);
     let repeat = check(root);
-    assert_eq!(repeat.entered(blaze_engine::Stage::Lints), 0, "an unchanged repeat runs no lint task:\n{}", repeat.profile);
-    assert_eq!(recursions(&repeat), 1, "the repeat prints the finding from its record: {:?}", repeat.ids);
+    assert_eq!(
+        repeat.entered(blaze_engine::Stage::Lints),
+        0,
+        "an unchanged repeat runs no lint task:\n{}",
+        repeat.profile
+    );
+    assert_eq!(
+        recursions(&repeat),
+        1,
+        "the repeat prints the finding from its record: {:?}",
+        repeat.ids
+    );
     write(root, "app/src/b.rs", OTHER_EDITED);
     let edited = check(root);
-    assert_eq!(edited.entered(blaze_engine::Stage::Lints), 1, "an edit of `up` relints `up` alone:\n{}", edited.profile);
+    assert_eq!(
+        edited.entered(blaze_engine::Stage::Lints),
+        1,
+        "an edit of `up` relints `up` alone:\n{}",
+        edited.profile
+    );
     assert_eq!(recursions(&edited), 1, "`down`'s finding stands: {:?}", edited.ids);
     std::println!("lints: cold made {cold_made}, repeat made 0, other item's edit made 1");
 }
@@ -133,7 +165,12 @@ fn skip_lints_omits_stage_lints_and_never_certifies_for_blaze_check() {
 
     // 2. Repeat with `skip_lints = true`: hits fast certificate path (0 tasks entered).
     let start_repeat = check_with_skip(true);
-    assert_eq!(start_repeat.engine().entered, 0, "repeat skip_lints=true must hit certificate:\n{}", start_repeat.profile);
+    assert_eq!(
+        start_repeat.engine().entered,
+        0,
+        "repeat skip_lints=true must hit certificate:\n{}",
+        start_repeat.profile
+    );
     assert_eq!(start_repeat.entered(blaze_engine::Stage::Lints), 0);
 
     // 3. Subsequent `blaze check` (`skip_lints = false`) on the SAME workspace & store MUST NOT

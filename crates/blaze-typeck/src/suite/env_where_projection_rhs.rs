@@ -90,7 +90,11 @@ fn codes(clause: Clause) -> Vec<DiagCode> {
 /// Prints: `test suite::env_where_projection_rhs::the_where_clause_fixes_rhs_before_the_coercion ... ok`
 #[test]
 fn the_where_clause_fixes_rhs_before_the_coercion() {
-    assert_eq!(codes(Clause::OtherRhs), Vec::<DiagCode>::new(), "`P::Target: PartialOrd<Q::Target>` decides `Rhs`");
+    assert_eq!(
+        codes(Clause::OtherRhs),
+        Vec::<DiagCode>::new(),
+        "`P::Target: PartialOrd<Q::Target>` decides `Rhs`"
+    );
 }
 
 /// The control: no where-clause, no candidate: the goal fails (E0277; what else is reported
@@ -100,7 +104,10 @@ fn the_where_clause_fixes_rhs_before_the_coercion() {
 #[test]
 fn control_without_the_clause_is_e0277() {
     let c = codes(Clause::Nothing);
-    assert!(c.contains(&DiagCode::Unsatisfied), "no clause makes `P::Target` a `PartialOrd`: {c:?}");
+    assert!(
+        c.contains(&DiagCode::Unsatisfied),
+        "no clause makes `P::Target` a `PartialOrd`: {c:?}"
+    );
 }
 
 /// The control: the clause names `P::Target` as `Rhs`, so the second argument must be a
@@ -109,5 +116,9 @@ fn control_without_the_clause_is_e0277() {
 /// Prints: `test suite::env_where_projection_rhs::control_the_clause_decides_rhs ... ok`
 #[test]
 fn control_the_clause_decides_rhs() {
-    assert_eq!(codes(Clause::SameRhs), std::vec![DiagCode::Mismatch], "`Rhs` is the clause's `P::Target`");
+    assert_eq!(
+        codes(Clause::SameRhs),
+        std::vec![DiagCode::Mismatch],
+        "`Rhs` is the clause's `P::Target`"
+    );
 }

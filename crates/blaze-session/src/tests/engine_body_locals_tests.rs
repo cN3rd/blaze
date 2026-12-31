@@ -9,8 +9,10 @@
 //! task/lower.rs `make_key` clears in every names-record key). The body's own store lowers it now.
 //! A child of main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
+use super::engine_check_tests::{
+    TestWorld, engine_opts, error_lines, opts, stdout_world as stdout, write_world as write,
+};
 use super::{MANIFEST, engine_check};
-use super::engine_check_tests::{TestWorld, engine_opts, error_lines, opts, stdout_world as stdout, write_world as write};
 use blaze_ladder::front2::tables::seeds::BodyLocals;
 
 /// A macro that writes a fn whose body declares a struct, its inherent impl and an impl of the
@@ -24,7 +26,11 @@ const LOCALS_WRONG: &str = "pub trait Tr {\n    fn get(&self) -> u8;\n}\n\nmacro
 
 /// One fresh request on `workers` with a body's own items made `locals`' way: what it printed
 /// and its counts. Its text is the existing helpers' (`stdout`, `engine_opts`).
-fn run(io: &TestWorld, workers: u32, locals: BodyLocals) -> (std::string::String, engine_check::Checked) {
+fn run(
+    io: &TestWorld,
+    workers: u32,
+    locals: BodyLocals,
+) -> (std::string::String, engine_check::Checked) {
     let mut opts = opts(io, workers, true);
     opts.body_locals = locals;
     let before = stdout(io).len();
@@ -45,21 +51,38 @@ fn engine_check_makes_a_bodys_own_items_in_its_own_store() {
             write(&io, "src/lib.rs", text);
             let (said, checked) = run(&io, workers, BodyLocals::Lowered);
             let (notes, clean) = &checked.bodies;
-            println!("a body's own items (wrong {wrong}, {workers} worker(s)): {clean} clean, notes {notes:?}\n{said}");
-            assert!(!said.contains("holds no text") && notes.iter().all(|note| !note.contains("holds no text")), "a body's own item's head is never asked of a store without its rows (wrong {wrong}, {workers} worker(s)): notes {notes:?}\n{said}");
+            println!(
+                "a body's own items (wrong {wrong}, {workers} worker(s)): {clean} clean, notes {notes:?}\n{said}"
+            );
+            assert!(
+                !said.contains("holds no text")
+                    && notes.iter().all(|note| !note.contains("holds no text")),
+                "a body's own item's head is never asked of a store without its rows (wrong {wrong}, {workers} worker(s)): notes {notes:?}\n{said}"
+            );
             // The borrow check's own note is this fixture's (its core has no `Copy` lang item:
             // "borrows not checked: a trait fact of an ADT is not known"), not a body left
             // unchecked for a head: every OTHER note would be one.
             // (Since lane SW1 the note reads "types checked; borrows not checked: ..".)
-            let refused: std::vec::Vec<&std::string::String> = notes.iter().filter(|note| !note.contains("borrows not checked: ")).collect();
-            assert!(refused.is_empty(), "every body checked (wrong {wrong}, {workers} worker(s)): {refused:?}");
+            let refused: std::vec::Vec<&std::string::String> =
+                notes.iter().filter(|note| !note.contains("borrows not checked: ")).collect();
+            assert!(
+                refused.is_empty(),
+                "every body checked (wrong {wrong}, {workers} worker(s)): {refused:?}"
+            );
             // What is right, not what the old path printed (it answered status 4, incomplete, for
             // the wrong variant where the engine finds the one error: status 1): the old path was
             // no oracle (rule 7) and went on 2026-11-19.
             if wrong {
-                assert_eq!(checked.status, 1, "the wrong local fn's error fails the check (wrong {wrong}, {workers} worker(s)):\n{said}");
+                assert_eq!(
+                    checked.status, 1,
+                    "the wrong local fn's error fails the check (wrong {wrong}, {workers} worker(s)):\n{said}"
+                );
             }
-            assert_eq!(error_lines(&said).len(), usize::from(wrong), "the wrong local fn's one error and nothing else (wrong {wrong}, {workers} worker(s)):\n{said}");
+            assert_eq!(
+                error_lines(&said).len(),
+                usize::from(wrong),
+                "the wrong local fn's one error and nothing else (wrong {wrong}, {workers} worker(s)):\n{said}"
+            );
             // NOT asserted: "types checked whole". The engine prints `NOT checked: types` when any
             // body carries a note, a `borrows not checked` one included (this fixture's two: its
             // core has no `Copy` lang item), though such a body's types WERE checked: an OPEN
@@ -83,10 +106,22 @@ fn engine_check_refuses_a_bodys_own_items_asked_of_the_request() {
     write(&io, "src/lib.rs", LOCALS);
     let (said, planted) = run(&io, 2, BodyLocals::AskTheRequest);
     let (notes, clean) = &planted.bodies;
-    println!("a body's own items asked of the request (the plant): {clean} clean, notes {notes:?}\n{said}");
-    assert!(notes.iter().any(|note| note.contains("not checked")), "the plant takes: a body that declares items is not checked when its items are asked of the request: notes {notes:?}\n{said}");
-    assert!(!said.contains("the item of key") && notes.iter().all(|note| !note.contains("the item of key")), "a head is named by what it is, never by a bare key (rule 19): notes {notes:?}\n{said}");
+    println!(
+        "a body's own items asked of the request (the plant): {clean} clean, notes {notes:?}\n{said}"
+    );
+    assert!(
+        notes.iter().any(|note| note.contains("not checked")),
+        "the plant takes: a body that declares items is not checked when its items are asked of the request: notes {notes:?}\n{said}"
+    );
+    assert!(
+        !said.contains("the item of key")
+            && notes.iter().all(|note| !note.contains("the item of key")),
+        "a head is named by what it is, never by a bare key (rule 19): notes {notes:?}\n{said}"
+    );
     let (said, kept) = run(&io, 2, BodyLocals::Lowered);
     let (notes, _) = &kept.bodies;
-    assert!(notes.is_empty(), "CONTROL: the rule checks the same text whole: notes {notes:?}\n{said}");
+    assert!(
+        notes.is_empty(),
+        "CONTROL: the rule checks the same text whole: notes {notes:?}\n{said}"
+    );
 }

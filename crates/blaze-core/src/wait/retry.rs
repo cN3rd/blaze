@@ -98,15 +98,10 @@ pub(super) enum Why {
     /// refusal). Its OS error side lives with the drivers (`wait.rs`).
     Io(CallError),
     /// This many calls in a row returned not ready with the clock still at `at`.
-    Stuck {
-        calls: u32,
-        at: Duration,
-    },
+    Stuck { calls: u32, at: Duration },
     /// The wait for process `pid`'s exit said it exited, and the reap after it found the
     /// child running (`wait/reaping.rs`).
-    Ran {
-        pid: i32,
-    },
+    Ran { pid: i32 },
 }
 
 impl WaitError {
@@ -418,7 +413,8 @@ fn waits(
     late: Duration,
     answers: Vec<Answer>,
 ) -> bool {
-    let mut kernel = Answers { world: Blocking { now: start, event, late }, answers, next: 0, stopped: false };
+    let mut kernel =
+        Answers { world: Blocking { now: start, event, late }, answers, next: 0, stopped: false };
     let waited = drive(retry, &mut kernel);
     if kernel.stopped {
         return true;
@@ -482,7 +478,6 @@ pub(crate) fn a_wait_ends_by_its_deadline(
 
 #[cfg(test)]
 mod theorems {
-
 
     use blaze_sim::{Broke, Config, Tape, check};
 
@@ -561,7 +556,10 @@ mod theorems {
         for _ in 0..tape.int_in(0..=24u64, "answers") {
             if tape.one_in(12, "an answer from nowhere") {
                 answers.push(Answer {
-                    ended: *tape.one_of(&[Ended::Ready, Ended::Interrupted, Ended::Spurious, Ended::TimedOut], "ended"),
+                    ended: *tape.one_of(
+                        &[Ended::Ready, Ended::Interrupted, Ended::Spurious, Ended::TimedOut],
+                        "ended",
+                    ),
                     at: ns(tape.int_in(0..=3_000u64, "at")),
                     after: ns(tape.int_in(0..=30u64, "after")),
                 });
@@ -604,14 +602,22 @@ mod theorems {
         };
         check(config, |tape| {
             let (start, wait, event, late, answers) = drawn(tape);
-            tape.note(format_args!("start {start:?} wait {wait:?} event {event:?} late {late:?} answers {answers:?}"));
+            tape.note(format_args!(
+                "start {start:?} wait {wait:?} event {event:?} late {late:?} answers {answers:?}"
+            ));
             // The same run, to see how it ended.
             let deadline = wait.map(|wait| Deadline::after(start, wait));
-            let mut kernel =
-                Answers { world: Blocking { now: start, event, late }, answers: answers.clone(), next: 0, stopped: false };
+            let mut kernel = Answers {
+                world: Blocking { now: start, event, late },
+                answers: answers.clone(),
+                next: 0,
+                stopped: false,
+            };
             let waited = drive(Retry::new("a wait", deadline, start), &mut kernel);
             match (kernel.stopped, &waited) {
-                (true, _) if kernel.next < answers.len() => tape.reached("a run the world does not allow"),
+                (true, _) if kernel.next < answers.len() => {
+                    tape.reached("a run the world does not allow")
+                }
                 (true, _) | (false, Err(_)) => {}
                 (false, Ok(Waited::Ready(()))) => tape.reached("a wait that ended ready"),
                 (false, Ok(Waited::Deadline)) => tape.reached("a wait that ended at its deadline"),
@@ -621,7 +627,10 @@ mod theorems {
             }
             match a_wait_ends_by_its_deadline(start, wait, event, late, answers) {
                 true => Ok(()),
-                false => Err(Broke::Oracle(format!("the wait ended {waited:?} at {:?}", kernel.world.now))),
+                false => Err(Broke::Oracle(format!(
+                    "the wait ended {waited:?} at {:?}",
+                    kernel.world.now
+                ))),
             }
         });
     }

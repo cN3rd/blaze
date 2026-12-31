@@ -48,21 +48,42 @@ fn a_frozen_adt_s_field_defaults_lower_in_the_store_it_is_filed_into() {
         let lib = lib.unwrap_or_else(|| panic!("`{adt}` in the fixture"));
         let mut maker = Store::new(sized, frame);
         let mut maker_keys = Keys::new_in();
-        maker.ensure(names, &mut maker_keys, Want::Adt(lib)).unwrap_or_else(|e| panic!("`{adt}`'s head: {e}"));
-        let bytes = export(names, &maker_keys, &mut maker, Want::Adt(lib), Plant::None).unwrap_or_else(|e| panic!("export `{adt}`: {e}"));
+        maker
+            .ensure(names, &mut maker_keys, Want::Adt(lib))
+            .unwrap_or_else(|e| panic!("`{adt}`'s head: {e}"));
+        let bytes = export(names, &maker_keys, &mut maker, Want::Adt(lib), Plant::None)
+            .unwrap_or_else(|e| panic!("export `{adt}`: {e}"));
         let frozen = FrozenHead::read(&bytes).unwrap_or_else(|e| panic!("read `{adt}`: {e}"));
         let mut seeded = Store::new(sized, frame);
         let mut seeded_keys = Keys::new_in();
-        file_frozen(names, Want::Adt(lib), frozen, &seeded, &seeded_keys).unwrap_or_else(|e| panic!("file `{adt}`: {e}"));
+        file_frozen(names, Want::Adt(lib), frozen, &seeded, &seeded_keys)
+            .unwrap_or_else(|e| panic!("file `{adt}`: {e}"));
         let _alloc = a();
         let (made, filed) = {
             let mut made = Vec::new();
-            made.extend(crate::must_some(maker.field_defaults.get(&checker_of(lib)), "the maker's defaults").iter().flatten().copied());
+            made.extend(
+                crate::must_some(
+                    maker.field_defaults.get(&checker_of(lib)),
+                    "the maker's defaults",
+                )
+                .iter()
+                .flatten()
+                .copied(),
+            );
             let mut filed = Vec::new();
-            filed.extend(crate::must_some(seeded.field_defaults.get(&checker_of(lib)), "the filed defaults").iter().flatten().copied());
+            filed.extend(
+                crate::must_some(seeded.field_defaults.get(&checker_of(lib)), "the filed defaults")
+                    .iter()
+                    .flatten()
+                    .copied(),
+            );
             (made, filed)
         };
-        assert_eq!(made.as_slice(), filed.as_slice(), "`{adt}`: the record's default keys are the maker's");
+        assert_eq!(
+            made.as_slice(),
+            filed.as_slice(),
+            "`{adt}`: the record's default keys are the maker's"
+        );
         assert!(!filed.is_empty(), "`{adt}` has field defaults");
         for &dk in filed.iter() {
             let origin = seeded_keys.origin(dk).cloned();
@@ -70,7 +91,11 @@ fn a_frozen_adt_s_field_defaults_lower_in_the_store_it_is_filed_into() {
                 matches!(&origin, Some(Origin::Member { container, kind: MemberKind::Anon, .. }) if *container == checker_of(lib)),
                 "`{adt}`: the default {dk:?} has no `Anon` origin in the store filed from its record: {origin:?}"
             );
-            assert_eq!(origin.as_ref(), maker_keys.origin(dk), "`{adt}`: the default {dk:?}'s origin is the maker's");
+            assert_eq!(
+                origin.as_ref(),
+                maker_keys.origin(dk),
+                "`{adt}`: the default {dk:?}'s origin is the maker's"
+            );
             let prepared = blaze_scope::body_macros::Prepares::new();
             if let Err(e) = lower_member(names, &prepared, &mut seeded_keys, &mut seeded, dk) {
                 panic!("`{adt}`: the default {dk:?} does not lower in the filed store: {e}");

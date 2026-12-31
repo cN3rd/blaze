@@ -22,11 +22,9 @@
 
 use core::fmt;
 
-
-
-use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
+use alloc::vec::Vec as CapVec;
 
 use blaze_format::zero_copy::align_up;
 use blaze_tokens::{OpenError, Tokens};
@@ -147,7 +145,10 @@ pub struct Asked {
 
 impl core::fmt::Debug for Asked {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Asked").field("bytes", &self.bytes.as_slice()).field("count", &self.count).finish()
+        f.debug_struct("Asked")
+            .field("bytes", &self.bytes.as_slice())
+            .field("count", &self.count)
+            .finish()
     }
 }
 
@@ -159,9 +160,10 @@ impl Asked {
     /// The atom `name` (with `value`) was asked and answered `answer`.
     pub fn push(&mut self, name: &str, value: Option<&str>, answer: bool) -> Result<(), KeptError> {
         let name_len = u16::try_from(name.len()).map_err(|_| KeptError::AtomTooLong)?;
-        let value_len = u16::try_from(value.map_or(0, str::len)).map_err(|_| KeptError::AtomTooLong)?;
+        let value_len =
+            u16::try_from(value.map_or(0, str::len)).map_err(|_| KeptError::AtomTooLong)?;
         let count = self.count.checked_add(1).ok_or(KeptError::TooLarge)?;
-        { 
+        {
             let bytes = &mut self.bytes;
             let additional = ATOM_HEAD + usize::from(name_len) + usize::from(value_len);
             narrow(bytes.len() + additional)?;
@@ -233,8 +235,11 @@ impl<'e> AskedIter<'e> {
         if answer > 1 || present > 1 || (present == 0 && value_len != 0) {
             return Err(invalid);
         }
-        let text = |field, part: &'e [u8]| core::str::from_utf8(part).map_err(|error| KeptError::AskedUtf8 { field, error });
-        let name = text("name", bytes.get(ATOM_HEAD..ATOM_HEAD + name_len).ok_or(invalid.clone())?)?;
+        let text = |field, part: &'e [u8]| {
+            core::str::from_utf8(part).map_err(|error| KeptError::AskedUtf8 { field, error })
+        };
+        let name =
+            text("name", bytes.get(ATOM_HEAD..ATOM_HEAD + name_len).ok_or(invalid.clone())?)?;
         let value = text("value", bytes.get(ATOM_HEAD + name_len..end).ok_or(invalid.clone())?)?;
         self.bytes = bytes.get(end..).ok_or(invalid)?;
         self.left -= 1;
@@ -276,18 +281,31 @@ impl<'e> KeptEntry<'e> {
         let tokens_len_at = lens_at.checked_add(COLUMNS * 4).ok_or(KeptError::TooLarge)?;
         let mut at = tokens_len_at.checked_add(4).ok_or(KeptError::TooLarge)?;
         if bytes.len() < at {
-            return Err(KeptError::Short { what: "an entry's asked atoms, column lengths or token record length" });
+            return Err(KeptError::Short {
+                what: "an entry's asked atoms, column lengths or token record length",
+            });
         }
-        let asked = AskedIter::checked(bytes.get(ENTRY_HEAD..lens_at).ok_or(KeptError::Short { what: "an entry's asked atoms" })?, count)?;
+        let asked = AskedIter::checked(
+            bytes
+                .get(ENTRY_HEAD..lens_at)
+                .ok_or(KeptError::Short { what: "an entry's asked atoms" })?,
+            count,
+        )?;
         let mut columns: [&'e [u8]; COLUMNS] = [&[]; COLUMNS];
         for (column, place) in columns.iter_mut().enumerate() {
-            let end = at.checked_add(wide(u32_at(bytes, lens_at + column * 4)?)).ok_or(KeptError::TooLarge)?;
+            let end = at
+                .checked_add(wide(u32_at(bytes, lens_at + column * 4)?))
+                .ok_or(KeptError::TooLarge)?;
             *place = bytes.get(at..end).ok_or(KeptError::Short { what: "an entry's columns" })?;
             at = end;
         }
         let tokens_at = align_up(at, TOKENS_ALIGN).map_err(KeptError::TokenAlignment)?;
-        let tokens_end = tokens_at.checked_add(wide(u32_at(bytes, tokens_len_at)?)).ok_or(KeptError::TooLarge)?;
-        let tokens = bytes.get(tokens_at..tokens_end).ok_or(KeptError::Short { what: "an entry's token record" })?;
+        let tokens_end = tokens_at
+            .checked_add(wide(u32_at(bytes, tokens_len_at)?))
+            .ok_or(KeptError::TooLarge)?;
+        let tokens = bytes
+            .get(tokens_at..tokens_end)
+            .ok_or(KeptError::Short { what: "an entry's token record" })?;
         if bytes.get(at..tokens_at).ok_or(KeptError::TokenPad)?.iter().any(|&b| b != 0) {
             return Err(KeptError::TokenPad);
         }
@@ -335,7 +353,11 @@ impl<'e> KeptEntry<'e> {
 /// fallible), its token record made with the origin maps `maps` of the call's sources
 /// ([`crate::SourceIndexes::of`]`(def, call).maps()`). Equal values give equal bytes. No
 /// record root is built: the set keeps columns.
-pub fn write_entry(asked: &Asked, expansion: &Expansion, maps: &OriginMaps<'_>) -> Result<GuardedVec<u8>, KeptError> {
+pub fn write_entry(
+    asked: &Asked,
+    expansion: &Expansion,
+    maps: &OriginMaps<'_>,
+) -> Result<GuardedVec<u8>, KeptError> {
     let columns = expansion.write_columns();
     let tokens = expansion.token_record(maps).map_err(|error| KeptError::TokenRecord { error })?;
     let asked_len = narrow(asked.bytes.len())?;
@@ -350,7 +372,7 @@ pub fn write_entry(asked: &Asked, expansion: &Expansion, maps: &OriginMaps<'_>) 
     let total = tokens_at.checked_add(tokens.len()).ok_or(KeptError::TooLarge)?;
     {
         let mut storage = CapVec::<u8>::new();
-    storage.try_reserve_exact(total).map_err(KeptError::OutOfMemory)?;
+        storage.try_reserve_exact(total).map_err(KeptError::OutOfMemory)?;
         let out = &mut storage;
         out.extend_from_slice(&asked.count.to_le_bytes());
         out.extend_from_slice(&asked_len.to_le_bytes());

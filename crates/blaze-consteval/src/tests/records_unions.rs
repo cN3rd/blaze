@@ -6,9 +6,10 @@
 use blaze_ids::ContentId;
 use blaze_typeck::fixture::Fx;
 use blaze_typeck::{
-    Adt, Arm, BindAnn, BodyPath, BodyView, CheckError, Checked, Edition, Expr, ExprId, Fetch, InferCtx,
-    IntSuffix, IntTy, ItemKey, List, Lit, Mutbl, Name, Needs, Outcome, PNode, PTy, PTys, Pat, PatId, PathIdx,
-    PortableTys, Range, RecordSchema, ScopeId, Segment, Stmt, StmtId, UintTy, UnOp, check,
+    Adt, Arm, BindAnn, BodyPath, BodyView, CheckError, Checked, Edition, Expr, ExprId, Fetch,
+    InferCtx, IntSuffix, IntTy, ItemKey, List, Lit, Mutbl, Name, Needs, Outcome, PNode, PTy, PTys,
+    Pat, PatId, PathIdx, PortableTys, Range, RecordSchema, ScopeId, Segment, Stmt, StmtId, UintTy,
+    UnOp, check,
 };
 
 use crate::layout::{LayoutFacts, Layouts, Missing, ReprAttrs, ValidRange};
@@ -113,11 +114,7 @@ impl ConstWorld for OneBodyWorld<'_> {
     }
 
     fn body(&self, item: ItemKey) -> Fetch<Option<Typed<'_>>> {
-        if item == self.item {
-            Ok(Some(self.typed))
-        } else {
-            Ok(None)
-        }
+        if item == self.item { Ok(Some(self.typed)) } else { Ok(None) }
     }
 
     fn fn_kind(&self, item: ItemKey) -> FnKind {
@@ -144,7 +141,13 @@ impl ConstWorld for OneBodyWorld<'_> {
     }
 }
 
-fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str, lit_exprs: (&[ExprId], &[Range])) -> u32 {
+fn check_and_eval_u32(
+    fx: &Fx,
+    bv: &BodyView<'_>,
+    owner: ItemKey,
+    lit_text: &str,
+    lit_exprs: (&[ExprId], &[Range]),
+) -> u32 {
     heap();
     let mut cx = InferCtx::new();
     let checked: Checked<'static> = match check(bv, fx, &mut cx, &Needs::new()) {
@@ -156,12 +159,21 @@ fn check_and_eval_u32(fx: &Fx, bv: &BodyView<'_>, owner: ItemKey, lit_text: &str
         Err(e) => panic!("check error: {e:?}"),
     };
     let lits = Lits { text: lit_text, exprs: lit_exprs, pats: (&[], &[]) };
-    let typed = Typed::new(*bv, &checked, lit_text, lits, ContentId::of("test-body", lit_text.as_bytes()));
+    let typed =
+        Typed::new(*bv, &checked, lit_text, lits, ContentId::of("test-body", lit_text.as_bytes()));
     let world = OneBodyWorld { item: owner, typed, fx: None, intrinsics: &[] };
     let mut ground = PortableTys::new();
     let mut layouts = Layouts::new();
     let mut codes = Codes::new();
-    let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT) {
+    let rec = match value_of(
+        &world,
+        &mut layouts,
+        &mut codes,
+        owner,
+        List::EMPTY,
+        &mut ground,
+        Limits::DEFAULT,
+    ) {
         Ok(Answer::Done(r)) => r,
         Ok(Answer::Need(n)) => panic!("unexpected need: {n:?}"),
         Err(e) => panic!("consteval refused: {:?}", e.refusal),
@@ -203,25 +215,29 @@ fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
         let u_ty = body_tys.intern(PNode::Union(u_l))?;
 
         let pats = [
-            bind("v", None),             // 0: 42u32
-            bind("u", None),             // 1: &u32 | ()
-            bind("r", Some(b_ref_u32)),  // 2: Variant(0)
-            bind("z", Some(b_unit)),     // 3: Variant(1)
+            bind("v", None),            // 0: 42u32
+            bind("u", None),            // 1: &u32 | ()
+            bind("r", Some(b_ref_u32)), // 2: Variant(0)
+            bind("z", Some(b_unit)),    // 3: Variant(1)
         ];
         let pat_ranges = ranges_for(pats.len());
 
         let lit_text = "42u32999u32";
         if take_ref {
             let exprs = [
-                Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))),                // 0: 42u32
-                Expr::Local(PatId(0)),                                                  // 1: v
-                Expr::Ref { mutbl: Mutbl::Not, operand: ExprId(1) },                    // 2: &v (UnionInject(0))
-                Expr::Local(PatId(1)),                                                  // 3: u
-                Expr::Local(PatId(2)),                                                  // 4: r
-                Expr::Unary { op: UnOp::Deref, operand: ExprId(4) },                    // 5: *r
-                Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))),                // 6: 999u32
-                Expr::Match { scrutinee: ExprId(3), arms: List { start: 0, len: 2 } },  // 7
-                Expr::Block { stmts: List { start: 0, len: 2 }, tail: Some(ExprId(7)), scope: ScopeId(0) }, // 8
+                Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))), // 0: 42u32
+                Expr::Local(PatId(0)),                                   // 1: v
+                Expr::Ref { mutbl: Mutbl::Not, operand: ExprId(1) },     // 2: &v (UnionInject(0))
+                Expr::Local(PatId(1)),                                   // 3: u
+                Expr::Local(PatId(2)),                                   // 4: r
+                Expr::Unary { op: UnOp::Deref, operand: ExprId(4) },     // 5: *r
+                Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))), // 6: 999u32
+                Expr::Match { scrutinee: ExprId(3), arms: List { start: 0, len: 2 } }, // 7
+                Expr::Block {
+                    stmts: List { start: 0, len: 2 },
+                    tail: Some(ExprId(7)),
+                    scope: ScopeId(0),
+                }, // 8
             ];
             let expr_ranges = ranges_for(exprs.len());
             let arms = [
@@ -248,14 +264,18 @@ fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
             return Ok(check_and_eval_u32(&fx, &bv, owner, lit_text, (&lit_ids, &lit_ranges)));
         }
         let exprs = [
-            Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))),                // 0: 42u32
-            Expr::Tuple { elems: List::EMPTY },                                     // 1: () (UnionInject(1))
-            Expr::Local(PatId(1)),                                                  // 2: u
-            Expr::Local(PatId(2)),                                                  // 3: r
-            Expr::Unary { op: UnOp::Deref, operand: ExprId(3) },                    // 4: *r
-            Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))),                // 5: 999u32
-            Expr::Match { scrutinee: ExprId(2), arms: List { start: 0, len: 2 } },  // 6
-            Expr::Block { stmts: List { start: 0, len: 2 }, tail: Some(ExprId(6)), scope: ScopeId(0) }, // 7
+            Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))), // 0: 42u32
+            Expr::Tuple { elems: List::EMPTY },                      // 1: () (UnionInject(1))
+            Expr::Local(PatId(1)),                                   // 2: u
+            Expr::Local(PatId(2)),                                   // 3: r
+            Expr::Unary { op: UnOp::Deref, operand: ExprId(3) },     // 4: *r
+            Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))), // 5: 999u32
+            Expr::Match { scrutinee: ExprId(2), arms: List { start: 0, len: 2 } }, // 6
+            Expr::Block {
+                stmts: List { start: 0, len: 2 },
+                tail: Some(ExprId(6)),
+                scope: ScopeId(0),
+            }, // 7
         ];
         let expr_ranges = ranges_for(exprs.len());
         let arms = [
@@ -299,10 +319,10 @@ fn union_niche_ref_unit_and_single_member() -> Result<(), CheckError> {
     let pats = [bind("u", None), bind("x", Some(b_u32))];
     let pat_ranges = ranges_for(pats.len());
     let exprs = [
-        Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))),                // 0: 55u32
-        Expr::Local(PatId(0)),                                                  // 1: u
-        Expr::Local(PatId(1)),                                                  // 2: x
-        Expr::Match { scrutinee: ExprId(1), arms: List { start: 0, len: 1 } },  // 3
+        Expr::Lit(Lit::Int(Some(IntSuffix::Uint(UintTy::U32)))), // 0: 55u32
+        Expr::Local(PatId(0)),                                   // 1: u
+        Expr::Local(PatId(1)),                                   // 2: x
+        Expr::Match { scrutinee: ExprId(1), arms: List { start: 0, len: 1 } }, // 3
         Expr::Block { stmts: List { start: 0, len: 1 }, tail: Some(ExprId(3)), scope: ScopeId(0) }, // 4
     ];
     let expr_ranges = ranges_for(exprs.len());
@@ -333,7 +353,13 @@ fn eval_reflect_call(
     type_args: &[PTy],
 ) -> u64 {
     heap();
-    let paths = [BodyPath { scope: ScopeId(0), segments: List { start: 0, len: 1 }, lang: None, anchor: None, inferred_enum: false }];
+    let paths = [BodyPath {
+        scope: ScopeId(0),
+        segments: List { start: 0, len: 1 },
+        lang: None,
+        anchor: None,
+        inferred_enum: false,
+    }];
     let segments = [Segment {
         name: Name::of(fn_name),
         generic_args: List { start: 0, len: u32::try_from(type_args.len()).unwrap_or(0) },
@@ -341,10 +367,7 @@ fn eval_reflect_call(
     }];
     let segment_ranges = [Range { start: 0, end: 1 }];
     let type_list_ranges = ranges_for(type_args.len());
-    let exprs = [
-        Expr::Path(PathIdx(0)),
-        Expr::Call { callee: ExprId(0), args: List::EMPTY },
-    ];
+    let exprs = [Expr::Path(PathIdx(0)), Expr::Call { callee: ExprId(0), args: List::EMPTY }];
     let expr_ranges = [Range { start: 0, end: 1 }, Range { start: 1, end: 2 }];
 
     let mut bv = empty_body(owner, body_tys, ExprId(1));
@@ -366,12 +389,21 @@ fn eval_reflect_call(
         Err(e) => panic!("check error: {e:?}"),
     };
     let lits = Lits { text: "", exprs: (&[], &[]), pats: (&[], &[]) };
-    let typed = Typed::new(bv, &checked, "", lits, ContentId::of("test-reflect", fn_name.as_bytes()));
+    let typed =
+        Typed::new(bv, &checked, "", lits, ContentId::of("test-reflect", fn_name.as_bytes()));
     let world = OneBodyWorld { item: owner, typed, fx: Some(fx), intrinsics };
     let mut ground = PortableTys::new();
     let mut layouts = Layouts::new();
     let mut codes = Codes::new();
-    let rec = match value_of(&world, &mut layouts, &mut codes, owner, List::EMPTY, &mut ground, Limits::DEFAULT) {
+    let rec = match value_of(
+        &world,
+        &mut layouts,
+        &mut codes,
+        owner,
+        List::EMPTY,
+        &mut ground,
+        Limits::DEFAULT,
+    ) {
         Ok(Answer::Done(r)) => r,
         Ok(Answer::Need(n)) => panic!("unexpected need: {n:?}"),
         Err(e) => panic!("consteval refused `{fn_name}`: {:?}", e.refusal),
@@ -488,7 +520,8 @@ fn structural_record_reflection_intrinsics_in_consteval() -> Result<(), CheckErr
     let view = body_tys.view();
 
     // 1. `blaze_field_count::<T>() -> usize`
-    let count_of = |t: PTy| eval_reflect_call(&fx, view, c_usize, &intrinsics, "blaze_field_count", &[t]);
+    let count_of =
+        |t: PTy| eval_reflect_call(&fx, view, c_usize, &intrinsics, "blaze_field_count", &[t]);
     assert_eq!(count_of(rec_empty), 0, "empty record");
     assert_eq!(count_of(rec_pos), 2, "2-field record");
     assert_eq!(count_of(rec_tri), 3, "3-field record");
@@ -504,7 +537,9 @@ fn structural_record_reflection_intrinsics_in_consteval() -> Result<(), CheckErr
     assert_eq!(count_of(b_bool), 0, "primitive bool");
 
     // 2. `blaze_records_disjoint::<A, B>() -> bool`
-    let disjoint = |a: PTy, b: PTy| eval_reflect_call(&fx, view, c_bool, &intrinsics, "blaze_records_disjoint", &[a, b]);
+    let disjoint = |a: PTy, b: PTy| {
+        eval_reflect_call(&fx, view, c_bool, &intrinsics, "blaze_records_disjoint", &[a, b])
+    };
     assert_eq!(disjoint(rec_pos, rec_vel), 1, "{{ x, y }} vs {{ vx, vy }} are disjoint");
     assert_eq!(disjoint(rec_hpa, rec_hpb), 0, "{{ hp, x }} vs {{ hp, shield }} overlap on `hp`");
     assert_eq!(disjoint(rec_pos, rec_hpa), 0, "{{ x, y }} vs {{ hp, x }} overlap on `x`");
@@ -519,12 +554,25 @@ fn structural_record_reflection_intrinsics_in_consteval() -> Result<(), CheckErr
     assert_eq!(disjoint(rec_pos, b_u32), 1, "record vs non-record are disjoint");
 
     // 3. `blaze_record_schema_id::<T>() -> u64`
-    let schema_id = |t: PTy| eval_reflect_call(&fx, view, c_u64, &intrinsics, "blaze_record_schema_id", &[t]);
+    let schema_id =
+        |t: PTy| eval_reflect_call(&fx, view, c_u64, &intrinsics, "blaze_record_schema_id", &[t]);
     assert_eq!(schema_id(rec_pos), pos_schema.0, "record returns its canonical schema hash");
-    assert_eq!(schema_id(rec_pos_reordered), pos_schema.0, "reordered fields share identical schema ID");
-    assert_ne!(schema_id(rec_pos), schema_id(rec_vel), "different field sets have distinct schema IDs");
+    assert_eq!(
+        schema_id(rec_pos_reordered),
+        pos_schema.0,
+        "reordered fields share identical schema ID"
+    );
+    assert_ne!(
+        schema_id(rec_pos),
+        schema_id(rec_vel),
+        "different field sets have distinct schema IDs"
+    );
     assert_ne!(schema_id(rec_pos), 0, "record schema ID is non-zero");
-    assert_eq!(schema_id(rec_empty), RecordSchema::EMPTY.0, "empty record returns RecordSchema::EMPTY.0");
+    assert_eq!(
+        schema_id(rec_empty),
+        RecordSchema::EMPTY.0,
+        "empty record returns RecordSchema::EMPTY.0"
+    );
     assert_eq!(schema_id(b_u32), 0, "primitive returns 0");
     assert_eq!(schema_id(b_pair), 0, "tuple returns 0");
     assert_eq!(schema_id(b_braced_struct), 0, "nominal struct returns 0");

@@ -4,14 +4,19 @@
 //! form itself: without it there is no `index_of`, no row per index, no `create_key` with an
 //! ender: the tests cannot pass.
 
-
 use blaze_build::data::{DataAlloc, DataError, DataRecord, DataReloc, DataTarget};
-#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 use blaze_build::tls::index;
 use blaze_build::tls::{SelfPointer, TlsError};
 use blaze_typeck::ItemKey;
 
-#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 use super::create_key;
 use super::{TlsVars, template_key};
 use crate::run::RunError;
@@ -55,7 +60,8 @@ fn the_descriptor_has_a_32_byte_row_per_index() {
     crate::must_ok(vars.index_of(B), "assign TLS index");
     let a = record(&40u64.to_le_bytes(), 3, &[]);
     let b = record(&[7], 0, &[]);
-    let (desc, templates) = crate::must_ok(vars.parts_of(&[(A, &a), (B, &b)]), "build TLS descriptor and templates");
+    let (desc, templates) =
+        crate::must_ok(vars.parts_of(&[(A, &a), (B, &b)]), "build TLS descriptor and templates");
     let head = &desc.allocs[0];
     assert_eq!(head.bytes.len(), 40);
     assert!(head.mutable, "the key and root words are written at load");
@@ -64,8 +70,16 @@ fn the_descriptor_has_a_32_byte_row_per_index() {
     assert_eq!(head.relocs.as_slice(), [DataReloc { offset: 32, target: DataTarget::Local(1) }]);
     let rows = &desc.allocs[1];
     assert_eq!(((rows.bytes.len()) as u64), cap * 32, "cap rows of 32 bytes each");
-    assert_eq!([word(&rows.bytes, 0), word(&rows.bytes, 8), word(&rows.bytes, 24)], [8, 8, 8], "row 0: size, align, init_len");
-    assert_eq!([word(&rows.bytes, 32), word(&rows.bytes, 40), word(&rows.bytes, 56)], [1, 8, 1], "row 1: size, align, init_len");
+    assert_eq!(
+        [word(&rows.bytes, 0), word(&rows.bytes, 8), word(&rows.bytes, 24)],
+        [8, 8, 8],
+        "row 0: size, align, init_len"
+    );
+    assert_eq!(
+        [word(&rows.bytes, 32), word(&rows.bytes, 40), word(&rows.bytes, 56)],
+        [1, 8, 1],
+        "row 1: size, align, init_len"
+    );
     assert_eq!(
         rows.relocs.as_slice(),
         [
@@ -93,16 +107,26 @@ fn a_missing_record_and_a_self_pointer_are_refused_by_name() {
     crate::must_ok(vars.index_of(B), "assign TLS index");
     let a = record(&40u64.to_le_bytes(), 3, &[]);
     let missing = vars.parts_of(&[(A, &a)]);
-    assert!(matches!(missing, Err(RunError::Tls { error: TlsError::Data(DataError::NoStatic { static_: B }) })));
+    assert!(matches!(
+        missing,
+        Err(RunError::Tls { error: TlsError::Data(DataError::NoStatic { static_: B }) })
+    ));
     let mut only_a = TlsVars::new();
     crate::must_ok(only_a.index_of(A), "assign TLS index");
-    let selfish = record(&0u64.to_le_bytes(), 3, &[DataReloc { offset: 0, target: DataTarget::Local(0) }]);
+    let selfish =
+        record(&0u64.to_le_bytes(), 3, &[DataReloc { offset: 0, target: DataTarget::Local(0) }]);
     let refused = only_a.parts_of(&[(A, &selfish)]);
-    assert!(matches!(refused, Err(RunError::Tls { error: TlsError::SelfPointer(SelfPointer { static_: A }) })));
+    assert!(matches!(
+        refused,
+        Err(RunError::Tls { error: TlsError::SelfPointer(SelfPointer { static_: A }) })
+    ));
     println!("refused: no record for {:#x}; A points into itself", B.0);
 }
 
-#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 extern "C" fn no_op_ender(_table: *mut core::ffi::c_void) {}
 
 /// `create_key` makes the key in the descriptor's first word and writes `root`: macOS the key's
@@ -110,7 +134,10 @@ extern "C" fn no_op_ender(_table: *mut core::ffi::c_void) {}
 /// `tpidrro_el0 & !7`"); Linux an offset from `tpidr_el0` with `ROOT_OWN` set. Without an
 /// ender's address it refuses (`PlaceError::NoEnder`).
 /// Prints: "create_key: key <k>, root <hex>".
-#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))))]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
+))]
 #[test]
 fn create_key_writes_the_key_and_the_root() {
     let mut desc = [0u64; 5];
@@ -132,7 +159,8 @@ fn create_key_writes_the_key_and_the_root() {
         assert_ne!(root & index::ROOT_OWN, 0, "Linux: the getter stores the root itself");
     }
     println!("create_key: key {key}, root {root:#x}");
-    let native_key = crate::must_ok(libc::pthread_key_t::try_from(key), "the entire key word was initialized");
+    let native_key =
+        crate::must_ok(libc::pthread_key_t::try_from(key), "the entire key word was initialized");
     assert_eq!(
         // SAFETY: the key was made above and no thread holds a value under it.
         unsafe { libc::pthread_key_delete(native_key) },

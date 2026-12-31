@@ -1574,10 +1574,7 @@ mod codec_tests {
     fn framing_and_budgets() {
         let mut bytes = sample();
         for n in 0..bytes.len() {
-            assert!(
-                unpack_lir_in(&bytes[..n]).is_err(),
-                "accepted {n} bytes"
-            );
+            assert!(unpack_lir_in(&bytes[..n]).is_err(), "accepted {n} bytes");
         }
         {
             bytes.push(0)

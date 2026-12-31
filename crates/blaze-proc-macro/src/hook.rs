@@ -28,8 +28,8 @@ use std::{
 };
 
 use blaze_expand::{
-    Edition, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, MacroKind, Place, PlaceOf, ProcCall, ProcKind,
-    Produced, TokenStream,
+    Edition, ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition,
+    MacroKind, Place, PlaceOf, ProcCall, ProcKind, Produced, TokenStream,
 };
 use blaze_ids::id::{ContentId, CrateItemKey};
 use std::sync::OnceLock as PublishOnce;
@@ -79,7 +79,11 @@ pub enum AddWhy {
 impl core::fmt::Display for AddError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match &self.why {
-            AddWhy::Closure(e) => write!(f, "macro crate {} {}: its dependency closure: {e:?}", self.name, self.version),
+            AddWhy::Closure(e) => write!(
+                f,
+                "macro crate {} {}: its dependency closure: {e:?}",
+                self.name, self.version
+            ),
             AddWhy::Module(e) => write!(f, "macro crate {} {}: {e}", self.name, self.version),
         }
     }
@@ -119,10 +123,18 @@ impl core::fmt::Display for Finding {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Finding::MissingModule { why, .. } => write!(f, "{why}"),
-            Finding::Unloadable { krate, error } => write!(f, "the proc-macro module of {krate} does not load: {error}"),
+            Finding::Unloadable { krate, error } => {
+                write!(f, "the proc-macro module of {krate} does not load: {error}")
+            }
             Finding::Compiled(finding) => write!(f, "{finding}"),
-            Finding::UnknownCrate { krate } => write!(f, "a proc macro of the crate {:x}, which this build did not register", krate.0),
-            Finding::NoSuchMacro { krate, name, kind } => write!(f, "{krate} exports no {kind:?} macro `{name}`"),
+            Finding::UnknownCrate { krate } => write!(
+                f,
+                "a proc macro of the crate {:x}, which this build did not register",
+                krate.0
+            ),
+            Finding::NoSuchMacro { krate, name, kind } => {
+                write!(f, "{krate} exports no {kind:?} macro `{name}`")
+            }
             Finding::Call { base, error } => write!(f, "{error} (call {base:x})"),
             Finding::Record { base, error } => write!(f, "{error} (call {base:x})"),
             Finding::PatchBug(bug) => write!(f, "{bug}"),
@@ -141,9 +153,16 @@ enum PatchProvenance {
 impl PatchProvenance {
     fn reached(locked: &crate::module::LockedPackages<'_>, reached: &Reached<'_>) -> Self {
         match reached.source {
-            Source::Registry { checksum } if !checksum.is_empty()
-                && locked.has_registry_checksum(reached.name, reached.version, checksum)
-                && crate::patches::supports_proc_macro_version(reached.name, reached.version) => Self::VerifiedRegistry,
+            Source::Registry { checksum }
+                if !checksum.is_empty()
+                    && locked.has_registry_checksum(reached.name, reached.version, checksum)
+                    && crate::patches::supports_proc_macro_version(
+                        reached.name,
+                        reached.version,
+                    ) =>
+            {
+                Self::VerifiedRegistry
+            }
             Source::Registry { .. } | Source::Path { .. } | Source::Git { .. } => Self::Unverified,
         }
     }
@@ -189,8 +208,11 @@ impl MacroCrate {
                 if let Some(module) = self.published.iter().next() {
                     return module.as_ref();
                 }
-                if let (Some(store), ModuleError::Missing { name, version, key }) = (&self.module_store, error) {
-                    let record = crate::module::read_module_by_key(store, key.clone(), name, version);
+                if let (Some(store), ModuleError::Missing { name, version, key }) =
+                    (&self.module_store, error)
+                {
+                    let record =
+                        crate::module::read_module_by_key(store, key.clone(), name, version);
                     if matches!(record, Err(ModuleError::Missing { .. })) {
                         return match self.published.iter().next() {
                             Some(module) => module.as_ref(),
@@ -208,7 +230,11 @@ impl MacroCrate {
     }
 
     /// See [`MacroCrate::loaded`].
-    fn loaded(&self, runtime: &Runtime, module: &ModuleRecord) -> Result<Arc<Loaded>, RuntimeError> {
+    fn loaded(
+        &self,
+        runtime: &Runtime,
+        module: &ModuleRecord,
+    ) -> Result<Arc<Loaded>, RuntimeError> {
         if let Some(loaded) = self.loaded.get() {
             // clone: the handle, a refcount.
             return Ok(Arc::clone(loaded));
@@ -244,7 +270,8 @@ impl<T> AtomicStack<T> {
         loop {
             // SAFETY: `node` is exclusively owned by this thread until the CAS below publishes it.
             unsafe { (*node).next = head };
-            match self.head.compare_exchange_weak(head, node, Ordering::Release, Ordering::Relaxed) {
+            match self.head.compare_exchange_weak(head, node, Ordering::Release, Ordering::Relaxed)
+            {
                 Ok(_) => return,
                 Err(seen) => head = seen,
             }
@@ -324,8 +351,13 @@ impl<T> AtomicList<T> {
     }
 
     /// Inserts `value` if no existing entry matches `same`, returning `(&entry, inserted_here)`.
-    pub(crate) fn insert_if_absent(&self, value: T, mut same: impl FnMut(&T, &T) -> bool) -> (&T, bool) {
-        let (entry, matched) = self.insert_checked(value, |existing, candidate| same(existing, candidate).then_some(()));
+    pub(crate) fn insert_if_absent(
+        &self,
+        value: T,
+        mut same: impl FnMut(&T, &T) -> bool,
+    ) -> (&T, bool) {
+        let (entry, matched) = self
+            .insert_checked(value, |existing, candidate| same(existing, candidate).then_some(()));
         (entry, matched.is_none())
     }
 
@@ -340,7 +372,11 @@ impl<T> AtomicList<T> {
     }
 
     /// Return the matching entry and check result, or the newly published entry and None.
-    fn insert_checked<R>(&self, value: T, mut check: impl FnMut(&T, &T) -> Option<R>) -> (&T, Option<R>) {
+    fn insert_checked<R>(
+        &self,
+        value: T,
+        mut check: impl FnMut(&T, &T) -> Option<R>,
+    ) -> (&T, Option<R>) {
         let node = AtomicNode::allocate(value);
         let mut checked_to: *mut AtomicNode<T> = ptr::null_mut();
         loop {
@@ -379,7 +415,8 @@ impl<T> AtomicList<T> {
         loop {
             // SAFETY: `node` is unlinked and exclusively owned here.
             unsafe { (*node).next = head };
-            match self.head.compare_exchange_weak(head, node, Ordering::Release, Ordering::Relaxed) {
+            match self.head.compare_exchange_weak(head, node, Ordering::Release, Ordering::Relaxed)
+            {
                 Ok(_) => {
                     if count_as_new {
                         self.count.fetch_add(1, Ordering::Release);
@@ -392,7 +429,10 @@ impl<T> AtomicList<T> {
     }
 
     pub(crate) fn iter(&self) -> AtomicListIter<'_, T> {
-        AtomicListIter { cur: self.head.load(Ordering::Acquire), _marker: core::marker::PhantomData }
+        AtomicListIter {
+            cur: self.head.load(Ordering::Acquire),
+            _marker: core::marker::PhantomData,
+        }
     }
 }
 
@@ -594,7 +634,13 @@ impl<'r> ProcMacros<'r> {
     /// Registers a macro crate `name version` with its module (as [`crate::module::read_module`]
     /// gave it) under `key`, the crate key its definitions carry. A crate with no module is
     /// registered all the same: its calls are refused, and it is reported once.
-    pub fn add_crate(&mut self, key: CrateItemKey, name: &str, version: &str, module: Result<ModuleRecord, ModuleError>) {
+    pub fn add_crate(
+        &mut self,
+        key: CrateItemKey,
+        name: &str,
+        version: &str,
+        module: Result<ModuleRecord, ModuleError>,
+    ) {
         self.add_crate_in(None, key, name, version, module, PatchProvenance::Unverified);
     }
 
@@ -627,11 +673,33 @@ impl<'r> ProcMacros<'r> {
     /// Registers a macro crate backed by `store` so that if its module is initially `Missing`
     /// (because a `MacroModule` task is still self-compiling it on demand in the same command),
     /// the first consumer call after `MacroModule` finishes picks up the published module cleanly.
-    pub fn add_crate_from_store(&mut self, store: &Path, key: CrateItemKey, name: &str, version: &str, module: Result<ModuleRecord, ModuleError>) {
-        self.add_crate_in(Some(store.to_path_buf()), key, name, version, module, PatchProvenance::Unverified);
+    pub fn add_crate_from_store(
+        &mut self,
+        store: &Path,
+        key: CrateItemKey,
+        name: &str,
+        version: &str,
+        module: Result<ModuleRecord, ModuleError>,
+    ) {
+        self.add_crate_in(
+            Some(store.to_path_buf()),
+            key,
+            name,
+            version,
+            module,
+            PatchProvenance::Unverified,
+        );
     }
 
-    fn add_crate_in(&mut self, module_store: Option<std::path::PathBuf>, key: CrateItemKey, name: &str, version: &str, module: Result<ModuleRecord, ModuleError>, provenance: PatchProvenance) {
+    fn add_crate_in(
+        &mut self,
+        module_store: Option<std::path::PathBuf>,
+        key: CrateItemKey,
+        name: &str,
+        version: &str,
+        module: Result<ModuleRecord, ModuleError>,
+        provenance: PatchProvenance,
+    ) {
         let krate = MacroCrate {
             key,
             label: format!("{name} {version}"),
@@ -642,7 +710,7 @@ impl<'r> ProcMacros<'r> {
             reported: AtomicBool::new(false),
             loaded: PublishOnce::new(),
         };
-        { 
+        {
             self.crates.push(krate);
         }
     }
@@ -653,9 +721,19 @@ impl<'r> ProcMacros<'r> {
     /// read once) and its host features. Gives the crate key its definitions must carry. A
     /// missing module is registered all the same (one finding at its first call); a crate the
     /// lock does not hold, or a module that cannot be read, is an error naming it.
-    pub fn add_reached(&mut self, store: &std::path::Path, locked: &crate::module::LockedPackages<'_>, reached: &Reached<'_>) -> Result<CrateItemKey, AddError> {
-        let named = |why| AddError { name: reached.name.to_owned(), version: reached.version.to_owned(), why };
-        let deps = locked.closure(reached.name, reached.version).map_err(|e| named(AddWhy::Closure(e)))?;
+    pub fn add_reached(
+        &mut self,
+        store: &std::path::Path,
+        locked: &crate::module::LockedPackages<'_>,
+        reached: &Reached<'_>,
+    ) -> Result<CrateItemKey, AddError> {
+        let named = |why| AddError {
+            name: reached.name.to_owned(),
+            version: reached.version.to_owned(),
+            why,
+        };
+        let deps =
+            locked.closure(reached.name, reached.version).map_err(|e| named(AddWhy::Closure(e)))?;
         let id = crate::module::CrateId {
             name: reached.name,
             version: reached.version,
@@ -668,7 +746,14 @@ impl<'r> ProcMacros<'r> {
         match crate::module::read_module(store, &id) {
             Err(e) if !matches!(e, ModuleError::Missing { .. }) => Err(named(AddWhy::Module(e))),
             module => {
-                self.add_crate_in(Some(store.to_path_buf()), key, reached.name, reached.version, module, PatchProvenance::reached(locked, reached));
+                self.add_crate_in(
+                    Some(store.to_path_buf()),
+                    key,
+                    reached.name,
+                    reached.version,
+                    module,
+                    PatchProvenance::reached(locked, reached),
+                );
                 Ok(key)
             }
         }
@@ -702,7 +787,7 @@ impl<'r> ProcMacros<'r> {
     pub fn take_findings(&self) -> Vec<Finding> {
         let mut findings = Vec::new();
         let keyed = |finding: Finding| (finding.to_string(), finding);
-        self.findings.drain_into(|finding| { findings.push(keyed(finding)) });
+        self.findings.drain_into(|finding| findings.push(keyed(finding)));
         for finding in self.runtime.take_findings() {
             findings.push(keyed(Finding::Compiled(finding)));
         }
@@ -721,7 +806,7 @@ impl<'r> ProcMacros<'r> {
     /// load is reported once, as its first call would. Gives how many modules were compiled
     /// (the rest came from their compiled records).
     pub fn load_all(&self, workers: usize) -> Result<u64, RuntimeError> {
-        let mut modules = {  blaze_expand::GuardedVec::empty() };
+        let mut modules = { blaze_expand::GuardedVec::empty() };
         for krate in self.crates.iter() {
             if let Ok(module) = &krate.module {
                 modules.push(module);
@@ -761,7 +846,14 @@ impl<'r> ProcMacros<'r> {
     /// `Some`, the patch's expansion; `None`, declined (the real macro's call, which the
     /// caller runs); `Err`, the patch accepted and failed: a bug, reported, the call failed,
     /// the real macro never run after it.
-    fn patch_route(&self, macro_crate: &MacroCrate, kind: ProcKind, name: &str, call: &ProcCall<'_>, edition: Edition) -> Result<Option<Produced>, RunRefused> {
+    fn patch_route(
+        &self,
+        macro_crate: &MacroCrate,
+        kind: ProcKind,
+        name: &str,
+        call: &ProcCall<'_>,
+        edition: Edition,
+    ) -> Result<Option<Produced>, RunRefused> {
         match crate::comptime_patch::route(&macro_crate.label, kind, name, call, edition) {
             Ok(crate::comptime_patch::Route::Patch(produced)) => {
                 self.patch_hits.fetch_add(1, Ordering::Relaxed);
@@ -789,20 +881,33 @@ impl<'r> ProcMacros<'r> {
     /// the runtime's kept answer.
     pub fn refusal_of(&self, def: &MacroDefinition) -> Option<Finding> {
         let MacroKind::ProcMacro { krate, kind } = def.kind() else { return None };
-        let Some(macro_crate) = self.crates.iter().find(|it| it.key == krate) else { return Some(Finding::UnknownCrate { krate }) };
+        let Some(macro_crate) = self.crates.iter().find(|it| it.key == krate) else {
+            return Some(Finding::UnknownCrate { krate });
+        };
         let name = def.proc_name().unwrap_or("");
         let module = match macro_crate.resolve_module() {
             Ok(module) => module,
             Err(error) => {
-                if matches!(error, ModuleError::Missing { .. }) && self.patched(macro_crate, kind, name) {
+                if matches!(error, ModuleError::Missing { .. })
+                    && self.patched(macro_crate, kind, name)
+                {
                     return None;
                 }
-                let (name, version) = macro_crate.label.split_once(' ').unwrap_or((&macro_crate.label, ""));
-                return Some(Finding::MissingModule { name: name.to_owned(), version: version.to_owned(), why: error.to_string() });
+                let (name, version) =
+                    macro_crate.label.split_once(' ').unwrap_or((&macro_crate.label, ""));
+                return Some(Finding::MissingModule {
+                    name: name.to_owned(),
+                    version: version.to_owned(),
+                    why: error.to_string(),
+                });
             }
         };
         if module.find(kind, name).is_none() {
-            return Some(Finding::NoSuchMacro { krate: macro_crate.label.clone(), name: name.to_owned(), kind });
+            return Some(Finding::NoSuchMacro {
+                krate: macro_crate.label.clone(),
+                name: name.to_owned(),
+                kind,
+            });
         }
         match macro_crate.loaded(self.runtime, module) {
             Ok(_) => None,
@@ -812,21 +917,31 @@ impl<'r> ProcMacros<'r> {
 
     /// Runs the proc macro `def` on `call`, expanded in `package` at `edition`: from its record,
     /// or run and kept. Its error is what blaze-expand takes; the finding it made is kept.
-    pub fn run(&self, def: &MacroDefinition, call: &ProcCall<'_>, edition: Edition, package: &Arc<Package>) -> Result<Produced, HostError> {
+    pub fn run(
+        &self,
+        def: &MacroDefinition,
+        call: &ProcCall<'_>,
+        edition: Edition,
+        package: &Arc<Package>,
+    ) -> Result<Produced, HostError> {
         self.run_why(def, call, edition, package).map_err(|refused| refused.host)
     }
 
     /// [`ProcMacros::run`], whose error also holds, when the run itself stopped, why
     /// ([`RunRefused::call`]): what a caller that keeps a refused call's reason (blaze-cli's
     /// names jobs, into the names record's row) names it by (rule 19).
-    pub fn run_why(&self, def: &MacroDefinition, call: &ProcCall<'_>, edition: Edition, package: &Arc<Package>) -> Result<Produced, RunRefused> {
+    pub fn run_why(
+        &self,
+        def: &MacroDefinition,
+        call: &ProcCall<'_>,
+        edition: Edition,
+        package: &Arc<Package>,
+    ) -> Result<Produced, RunRefused> {
         let refused = RunRefused::bare(HostWhy::Refused);
         let failed = RunRefused::bare(HostWhy::Failed);
         let MacroKind::ProcMacro { krate, kind } = def.kind() else { return Err(refused) };
-        CallError::check_kind(kind, call).map_err(|error| RunRefused {
-            host: error.host_error(),
-            call: Some(error),
-        })?;
+        CallError::check_kind(kind, call)
+            .map_err(|error| RunRefused { host: error.host_error(), call: Some(error) })?;
         let Some(macro_crate) = self.crates.iter().find(|it| it.key == krate) else {
             self.report(Finding::UnknownCrate { krate });
             return Err(refused);
@@ -838,21 +953,34 @@ impl<'r> ProcMacros<'r> {
                 // The comptime patch: patched crates (`serde_derive`, `bytemuck_derive`,
                 // `thiserror-impl`, `derive_more`, `strum_macros`, `paste`) expand in-process
                 // even when no wasm module has been compiled.
-                if matches!(error, ModuleError::Missing { .. }) && self.patched(macro_crate, kind, name) {
+                if matches!(error, ModuleError::Missing { .. })
+                    && self.patched(macro_crate, kind, name)
+                {
                     // Declined: the real macro's call, and it has no module (below).
-                    if let Some(produced) = self.patch_route(macro_crate, kind, name, call, edition)? {
+                    if let Some(produced) =
+                        self.patch_route(macro_crate, kind, name, call, edition)?
+                    {
                         return Ok(produced);
                     }
                 }
                 if !macro_crate.reported.swap(true, Ordering::Relaxed) {
-                    let (name, version) = macro_crate.label.split_once(' ').unwrap_or((&macro_crate.label, ""));
-                    self.report(Finding::MissingModule { name: name.to_owned(), version: version.to_owned(), why: error.to_string() });
+                    let (name, version) =
+                        macro_crate.label.split_once(' ').unwrap_or((&macro_crate.label, ""));
+                    self.report(Finding::MissingModule {
+                        name: name.to_owned(),
+                        version: version.to_owned(),
+                        why: error.to_string(),
+                    });
                 }
                 return Err(refused);
             }
         };
         let Some(export) = module.find(kind, name) else {
-            self.report(Finding::NoSuchMacro { krate: macro_crate.label.clone(), name: name.to_owned(), kind });
+            self.report(Finding::NoSuchMacro {
+                krate: macro_crate.label.clone(),
+                name: name.to_owned(),
+                kind,
+            });
             return Err(refused);
         };
         // Default built-in comptime patch: the patch's predicate decides the call's one route
@@ -861,7 +989,9 @@ impl<'r> ProcMacros<'r> {
         // the real macro (its record, or its wasm module) runs it. Accepted and then failed:
         // the call fails as a patch bug; the real macro is not run after it (rule 3).
         if self.patched(macro_crate, kind, &export.name) {
-            if let Some(produced) = self.patch_route(macro_crate, kind, &export.name, call, edition)? {
+            if let Some(produced) =
+                self.patch_route(macro_crate, kind, &export.name, call, edition)?
+            {
                 return Ok(produced);
             }
         }
@@ -869,7 +999,9 @@ impl<'r> ProcMacros<'r> {
         let mut mark = parts.start();
         let base = base_key(&module.wasm_sha256, export, edition, call);
         mark.lap(Part::Key);
-        let found = self.slot(package).and_then(|slot| Ok((slot.results.find(&base, package, &slot.verdicts, call.file.ok(), edition)?, slot)));
+        let found = self.slot(package).and_then(|slot| {
+            Ok((slot.results.find(&base, package, &slot.verdicts, call.file.ok(), edition)?, slot))
+        });
         mark.lap(Part::Find);
         let slot = match found {
             Ok((Some(produced), _)) => return Ok(produced),
@@ -893,7 +1025,8 @@ impl<'r> ProcMacros<'r> {
             }
         };
         use crate::ShareArc as _;
-        match self.runtime.expand(&loaded, export, call, edition, package.share_arc(), self.limits) {
+        match self.runtime.expand(&loaded, export, call, edition, package.share_arc(), self.limits)
+        {
             Ok(ran) => {
                 let mut mark = parts.start();
                 let kept = slot.results.insert(base, &ran.produced);
@@ -904,7 +1037,8 @@ impl<'r> ProcMacros<'r> {
                 Ok(ran.produced)
             }
             Err(error) => {
-                let refused = RunRefused { host: error.error.host_error(), call: Some(error.error.clone()) };
+                let refused =
+                    RunRefused { host: error.error.host_error(), call: Some(error.error.clone()) };
                 self.report(Finding::Call { base, error });
                 Err(refused)
             }
@@ -943,8 +1077,12 @@ pub fn cause(error: &CallError) -> HostWhy {
 /// folder's sorted listing, or the kind and length. A kept answer is today's exactly when
 /// each of its reads is answered now as its list says. `Err`: a subject of no known form,
 /// which no run records.
-pub fn read_now(package: &Package, subject: &str) -> Result<blaze_expand::ReadAnswer, crate::sandbox::UnknownSubject> {
-    crate::sandbox::answer_now(package, subject).map(|now| now.map_or(blaze_expand::ReadAnswer::Absent, blaze_expand::ReadAnswer::Digest))
+pub fn read_now(
+    package: &Package,
+    subject: &str,
+) -> Result<blaze_expand::ReadAnswer, crate::sandbox::UnknownSubject> {
+    crate::sandbox::answer_now(package, subject)
+        .map(|now| now.map_or(blaze_expand::ReadAnswer::Absent, blaze_expand::ReadAnswer::Digest))
 }
 
 /// An expansion's outside for one crate: `inner`'s environment, cfg, includes and places, and
@@ -983,7 +1121,11 @@ impl<C: ExpandCx> ExpandCx for ProcCx<'_, '_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         self.procs.run(def, &call, self.edition, &self.package)
     }
 }
@@ -1005,7 +1147,12 @@ mod exports_tests {
         let runtime = Runtime::new().required("runtime");
         let home = std::env::temp_dir().join(format!("blaze-hook-{}", std::process::id()));
         let store = DirStore::expansions(&home);
-        let mut procs = super::ProcMacros::new(super::ProcMacrosOpts { runtime: &runtime, store: &store, limits: Limits::STANDARD, comptime_patch: super::ComptimePatch::Off });
+        let mut procs = super::ProcMacros::new(super::ProcMacrosOpts {
+            runtime: &runtime,
+            store: &store,
+            limits: Limits::STANDARD,
+            comptime_patch: super::ComptimePatch::Off,
+        });
 
         let key_with = CrateItemKey(ContentId([1; 32]));
         let key_empty = CrateItemKey(ContentId([2; 32]));
@@ -1022,17 +1169,33 @@ mod exports_tests {
             dir: PathBuf::new(),
             compiled: PathBuf::new(),
         };
-        let exported = vec![Exported { index: 0, kind: ProcKind::Derive, name: "Template".into(), helpers: vec!["template".into()] }];
-        procs.add_crate(key_with, "askama_macros", "0.15.6", Ok(mk("askama_macros", exported.clone())));
+        let exported = vec![Exported {
+            index: 0,
+            kind: ProcKind::Derive,
+            name: "Template".into(),
+            helpers: vec!["template".into()],
+        }];
+        procs.add_crate(
+            key_with,
+            "askama_macros",
+            "0.15.6",
+            Ok(mk("askama_macros", exported.clone())),
+        );
         procs.add_crate(key_empty, "empty_macros", "0.1.0", Ok(mk("empty_macros", [].into())));
         procs.add_crate(
             key_missing,
             "missing_macros",
             "0.1.0",
-            Err(ModuleError::Missing { name: "missing_macros".into(), version: "0.1.0".into(), key: "missing".into() }),
+            Err(ModuleError::Missing {
+                name: "missing_macros".into(),
+                version: "0.1.0".into(),
+                key: "missing".into(),
+            }),
         );
 
-        assert!(matches!(procs.exports(key_with), Ok(Some(macros)) if macros == exported.as_slice()));
+        assert!(
+            matches!(procs.exports(key_with), Ok(Some(macros)) if macros == exported.as_slice())
+        );
         assert!(matches!(procs.exports(key_empty), Ok(Some(macros)) if macros.is_empty()));
         assert!(
             matches!(procs.exports(key_missing), Err(ModuleError::Missing { .. })),

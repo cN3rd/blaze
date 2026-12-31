@@ -4,17 +4,19 @@
 //! terminal's capabilities.
 
 use crate::terminal::{self, Config, Notifier, Progress};
-use crate::{Blocks, Caps, Fix, PatchEdit, Report, Roots, Text, WitnessChain, WitnessStep, json, render, rules, script};
+use crate::{
+    Blocks, Caps, Fix, PatchEdit, Report, Roots, Text, WitnessChain, WitnessStep, json, render,
+    rules, script,
+};
 
 const ROOTS: Roots<'static> = Roots { workspace: Some("/w"), home: Some("/home/u") };
 
-fn decode_json<T: serde::de::DeserializeOwned>(
-    bytes: &[u8],
-) -> Result<T, String> {
+fn decode_json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
     if bytes.len() > 256 << 20 {
         return Err("JSON report exceeds 256 MiB".to_owned());
     }
-    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(|e| e.to_string())?;
+    serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)
+        .map_err(|e| e.to_string())?;
     serde_json::from_slice(bytes).map_err(|e| e.to_string())
 }
 
@@ -134,7 +136,8 @@ fn wraps_words_and_spans_of_multi_byte_characters_by_columns() {
         .words(" fin");
     let report = Report::error(Text::plain("x")).at(text);
     let caps = Caps { color: false, links: false, width: Some(24) };
-    let expected = "error: x\n  ─ caf\u{e9}  na\u{ef}ve \u{1f980} crab\n    `\u{e9}\u{1f980}` fin\n";
+    let expected =
+        "error: x\n  ─ caf\u{e9}  na\u{ef}ve \u{1f980} crab\n    `\u{e9}\u{1f980}` fin\n";
     assert_eq!(render(&report, caps, &ROOTS), expected);
 }
 
@@ -178,7 +181,9 @@ fn direct_report_decode_bounds_malformed_cause_chains() {
 
     let mut too_deep = open.repeat(levels + 1);
     too_deep.push_str(&r#"],"headline":[],"severity":"Note"}"#.repeat(levels + 1));
-    let Err(error) = decode_json::<Report>(too_deep.as_bytes()) else { panic!("accepted deep report") };
+    let Err(error) = decode_json::<Report>(too_deep.as_bytes()) else {
+        panic!("accepted deep report")
+    };
     assert_eq!(error.matches("causes[0]").count(), levels);
     assert!(error.contains("cause nesting"));
 }
@@ -221,13 +226,21 @@ fn narrow_box_counts_visible_control_pictures() {
 fn fields_cannot_write_terminal_instructions() {
     use crate::ui::{Theme, wrap_words};
     let field = "界\x1b]52;;x\x07\x1b[2J\u{9b}\u{202e}";
-    let report = Report::error(Text::plain(field)).rule(field)
+    let report = Report::error(Text::plain(field))
+        .rule(field)
         .at(Text::new().command(field).path(field))
-        .fix(Fix::run(&[field])).log(field);
+        .fix(Fix::run(&[field]))
+        .log(field);
     for output in [
         render(&report, Caps::PLAIN, &ROOTS),
         Theme::PLAIN.table(&[field], &[vec![field.to_owned()]], &[]),
-        Theme::PLAIN.notice_group(field, crate::palette::Token::Warning, field, &[(field, field)], Some(field)),
+        Theme::PLAIN.notice_group(
+            field,
+            crate::palette::Token::Warning,
+            field,
+            &[(field, field)],
+            Some(field),
+        ),
         wrap_words(field, 80, field, field),
     ] {
         assert!(output.contains("界"));
@@ -274,7 +287,9 @@ fn witnessed() -> Report {
         .counterexample("idx=0, len=0", None)
         .capability("requires using alloc: Alloc<'_>", None)
         .step(WitnessStep::origin("introduced here", Some("src/lib.rs:42:5")));
-    let Ok(fix) = PatchEdit::new("src/lib.rs", 2, 5, "old", "new", "pass alloc").and_then(Fix::patch) else {
+    let Ok(fix) =
+        PatchEdit::new("src/lib.rs", 2, 5, "old", "new", "pass alloc").and_then(Fix::patch)
+    else {
         panic!("the golden patch must be valid");
     };
     Report::text("failed", None)
@@ -323,8 +338,7 @@ fn agent_and_flat_separate_alternative_fixes_from_joint_patches() -> Result<(), 
             "  patch[2]: f [1..2]: delete `b`",
         )
     );
-    let joint = Report::text("issue", None)
-        .fix(Fix::run(&["both"]).with_patch(a)?.with_patch(b)?);
+    let joint = Report::text("issue", None).fix(Fix::run(&["both"]).with_patch(a)?.with_patch(b)?);
     assert_eq!(
         crate::render_agent(&joint, &Roots::NONE),
         concat!(
@@ -465,7 +479,9 @@ fn script_says_its_report() {
         "cargo:blaze-report=fix+=export A=b\n",
         "cargo:blaze-report=bogus=1\n",
         "cargo::error=blaze links only the LLVM\n",
-    )) else { panic!("missing script report") };
+    )) else {
+        panic!("missing script report")
+    };
     assert_eq!(said.headline, Some(Text::plain("llvm-sys can't find LLVM")));
     assert_eq!(said.rule.as_deref(), Some("llvm:pin"));
     assert_eq!(said.facts.len(), 1);
@@ -511,7 +527,10 @@ fn terminals() {
         (&[("TERM", "dumb")][..], true),
     ] {
         let it = terminal::detect(&config, env(vars), terminal, Some(80));
-        assert!(!it.caps.color && !it.caps.links && !it.progress && it.notifier.is_none(), "{vars:?}");
+        assert!(
+            !it.caps.color && !it.caps.links && !it.progress && it.notifier.is_none(),
+            "{vars:?}"
+        );
     }
     assert!(terminal::detect(&config, env(&[("CI", "0")]), true, None).caps.color);
     assert!(!terminal::detect(&config, env(&[("CLICOLOR_FORCE", "")]), false, None).caps.color);
@@ -556,7 +575,8 @@ fn escapes() {
         "\x1b]9;4;2;100\x07\x1b]9;4;0\x07\x1b]777;notify;blaze test  failed;1 failed \x07"
     );
     out.clear();
-    let iterm = terminal::detect(&Config::DEFAULT, env(&[("TERM_PROGRAM", "iTerm.app")]), true, None);
+    let iterm =
+        terminal::detect(&Config::DEFAULT, env(&[("TERM_PROGRAM", "iTerm.app")]), true, None);
     iterm.notify_into(&mut out, "4;1;100", "done");
     assert_eq!(out, "\x1b]9;4 1 100: done\x07");
     assert!(ghostty.notifies(true, 0));
@@ -572,11 +592,15 @@ fn config() {
     assert_eq!(Config::from_toml("[update]\nchannel = \"main\"\n"), Ok(Config::DEFAULT));
     let Ok(config) = Config::from_toml(
         "[terminal]\ncolor = \"never\"\nnotify = \"off\"\nnotify_after_secs = 30\n",
-    ) else { panic!("valid terminal config rejected") };
+    ) else {
+        panic!("valid terminal config rejected")
+    };
     assert_eq!(config.color, terminal::Color::Never);
     assert_eq!(config.notify, terminal::Notify::Off);
     assert_eq!(config.notify_after_secs, 30);
-    let Err(color) = Config::from_toml("[terminal]\ncolor = \"blue\"\n") else { panic!("accepted blue") };
+    let Err(color) = Config::from_toml("[terminal]\ncolor = \"blue\"\n") else {
+        panic!("accepted blue")
+    };
     assert!(color.to_string().contains("terminal.color` (line 2, column 9) takes"));
     let Err(beep) = Config::from_toml("[terminal]\nbeep = true\n") else { panic!("accepted beep") };
     assert!(beep.to_string().contains("`beep`"));
@@ -617,7 +641,10 @@ fn ui_formatting_wrapping_notice_group_and_run_history() {
         "note",
         crate::palette::Token::Warning,
         "2 old stores (3.68 GiB)",
-        &[(store_home.as_str(), "8 files · 705.8 MiB"), (store_sub.as_str(), "239 files · 2.97 GiB")],
+        &[
+            (store_home.as_str(), "8 files · 705.8 MiB"),
+            (store_sub.as_str(), "239 files · 2.97 GiB"),
+        ],
         Some("run `blaze clean` to remove (auto-expires after 30 days)"),
     );
     assert!(block.contains("705.8 MiB"));
@@ -625,7 +652,11 @@ fn ui_formatting_wrapping_notice_group_and_run_history() {
     assert!(block.contains("blaze clean"));
     let long = "x".repeat(1024);
     let group = Theme::PLAIN.notice_group(
-        "note", crate::palette::Token::Warning, "paths", &[(&long, "first"), ("a", "second")], None,
+        "note",
+        crate::palette::Token::Warning,
+        "paths",
+        &[(&long, "first"), ("a", "second")],
+        None,
     );
     assert!(group.contains(&long));
     assert!(group.contains("a  second"));

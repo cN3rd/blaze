@@ -6,13 +6,13 @@
 use blaze_format::{FormatError, Record, Slice, open_as};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{DefSite, Edition, Transparency};
-use std::{string::String as Text, vec::Vec as List};
 use parser::SyntaxKind;
+use std::{string::String as Text, vec::Vec as List};
 
 use crate::form::TokensRoot;
 use crate::{
-    BuildError, Column, Ctx, CtxNode, Mark, MarkOf, NewToken, OpenError, Origin, TOKENS_SCHEMA, TokenRange,
-    Tokens, TokensBuilder,
+    BuildError, Column, Ctx, CtxNode, Mark, MarkOf, NewToken, OpenError, Origin, TOKENS_SCHEMA,
+    TokenRange, Tokens, TokensBuilder,
 };
 
 const ED: parser::Edition = parser::Edition::Edition2021;
@@ -40,8 +40,17 @@ fn site(module: bool) -> DefSite {
     }
 }
 
-fn node(parent: Ctx, of: MarkOf, transparency: Transparency, edition: Edition, module: bool) -> CtxNode {
-    CtxNode { parent, mark: Mark { of, transparency, edition, site: site(module), local_inner: false } }
+fn node(
+    parent: Ctx,
+    of: MarkOf,
+    transparency: Transparency,
+    edition: Edition,
+    module: bool,
+) -> CtxNode {
+    CtxNode {
+        parent,
+        mark: Mark { of, transparency, edition, site: site(module), local_inner: false },
+    }
 }
 
 /// One token of the round trip: its word, its lexeme, joined, which context (0 the root, 1 and
@@ -60,13 +69,22 @@ fn wanted() -> List<Want> {
     let shapes: [(u32, Option<&'static str>); 9] = [
         (ident(), Some("a")),
         (parser::word(SyntaxKind::DOT, SyntaxKind::EOF, parser::Edition::Edition2018), None),
-        (parser::word(SyntaxKind::IDENT, SyntaxKind::EOF, parser::Edition::Edition2024), Some("r#fn")),
+        (
+            parser::word(SyntaxKind::IDENT, SyntaxKind::EOF, parser::Edition::Edition2024),
+            Some("r#fn"),
+        ),
         (parser::word(SyntaxKind::LIFETIME_IDENT, SyntaxKind::EOF, ED), Some("'a")),
         (parser::word(SyntaxKind::L_PAREN, SyntaxKind::EOF, parser::Edition::Edition2018), None),
-        (parser::word(SyntaxKind::INT_NUMBER, SyntaxKind::EOF, parser::Edition::Edition2024), Some("1u8")),
+        (
+            parser::word(SyntaxKind::INT_NUMBER, SyntaxKind::EOF, parser::Edition::Edition2024),
+            Some("1u8"),
+        ),
         (parser::word(SyntaxKind::FLOAT_NUMBER, SyntaxKind::EOF, ED) | parser::JOINT, Some("1.5")),
         (parser::word(SyntaxKind::R_PAREN, SyntaxKind::EOF, parser::Edition::Edition2018), None),
-        (parser::word(SyntaxKind::IDENT, SyntaxKind::IDENT, parser::Edition::Edition2024), Some("a")),
+        (
+            parser::word(SyntaxKind::IDENT, SyntaxKind::IDENT, parser::Edition::Edition2024),
+            Some("a"),
+        ),
     ];
     (0..75u32)
         .map(|i| {
@@ -128,7 +146,6 @@ fn round_trip_builder() -> Result<(TokensBuilder, [Ctx; 3]), BuildError> {
 
 #[test]
 fn rejected_context_does_not_intern_a_lexeme() -> Result<(), BuildError> {
-
     let mut builder = TokensBuilder::new();
     let mut token = NewToken {
         word: ident(),
@@ -264,7 +281,9 @@ fn two_builders_write_equal_bytes() -> Result<(), BuildError> {
 /// The byte offset in `bytes` of entry `row` of a column's slice.
 #[track_caller]
 fn offset_in<T: Record>(bytes: &[u8], field: fn(&TokensRoot) -> &Slice<T>, row: usize) -> usize {
-    let column = match open_as::<TokensRoot>(bytes, TOKENS_SCHEMA).and_then(|root| field(root).follow(bytes)) {
+    let column = match open_as::<TokensRoot>(bytes, TOKENS_SCHEMA)
+        .and_then(|root| field(root).follow(bytes))
+    {
         Ok(column) => column,
         Err(error) => panic!("invalid column in test record: {error:?}"),
     };
@@ -274,13 +293,20 @@ fn offset_in<T: Record>(bytes: &[u8], field: fn(&TokensRoot) -> &Slice<T>, row: 
 
 #[test]
 fn word_and_context_must_agree_on_edition() -> Result<(), BuildError> {
-
     let mut builder = TokensBuilder::new();
     let ctx = builder.context(node(
-        Ctx::root(Edition::E2021), MarkOf::This, Transparency::Transparent, Edition::E2015, false,
+        Ctx::root(Edition::E2021),
+        MarkOf::This,
+        Transparency::Transparent,
+        Edition::E2015,
+        false,
     ))?;
     let mut token = NewToken {
-        word: ident(), lexeme: Some("async"), joined: false, ctx, origin: Origin::Input(0),
+        word: ident(),
+        lexeme: Some("async"),
+        joined: false,
+        ctx,
+        origin: Origin::Input(0),
     };
     assert!(matches!(builder.push(token), Err(BuildError::Word { token: 0, .. })));
     token.word = parser::word(SyntaxKind::IDENT, SyntaxKind::IDENT, parser::Edition::Edition2015);
@@ -289,17 +315,22 @@ fn word_and_context_must_agree_on_edition() -> Result<(), BuildError> {
     assert_eq!(open_record(&bytes).edition(0), Edition::E2015);
     let at = offset_in(&bytes, |root| &root.words, 0);
     bytes[at..at + 4].copy_from_slice(&ident().to_le_bytes());
-    assert!(matches!(Tokens::open(&bytes), Err(OpenError::Invalid { column: Column::Words, row: 0, .. })));
+    assert!(matches!(
+        Tokens::open(&bytes),
+        Err(OpenError::Invalid { column: Column::Words, row: 0, .. })
+    ));
     Ok(())
 }
 
 #[test]
 fn expansion_words_must_be_raw_parser_input() -> Result<(), BuildError> {
-
     let mut builder = TokensBuilder::new();
     let mut token = NewToken {
-        word: plain(SyntaxKind::R_ANGLE), lexeme: None, joined: false,
-        ctx: Ctx::root(Edition::E2021), origin: Origin::Input(0),
+        word: plain(SyntaxKind::R_ANGLE),
+        lexeme: None,
+        joined: false,
+        ctx: Ctx::root(Edition::E2021),
+        origin: Origin::Input(0),
     };
     for kind in [SyntaxKind::SHR, SyntaxKind::DOT2EQ, SyntaxKind::NEWLINE, SyntaxKind::GEN_KW] {
         token.word = plain(kind);
@@ -317,7 +348,10 @@ fn expansion_words_must_be_raw_parser_input() -> Result<(), BuildError> {
     assert_eq!(open_record(&bytes).text(1), "dyn");
     let at = offset_in(&bytes, |root| &root.words, 0);
     bytes[at..at + 4].copy_from_slice(&plain(SyntaxKind::SHR).to_le_bytes());
-    assert!(matches!(Tokens::open(&bytes), Err(OpenError::Invalid { column: Column::Words, row: 0, .. })));
+    assert!(matches!(
+        Tokens::open(&bytes),
+        Err(OpenError::Invalid { column: Column::Words, row: 0, .. })
+    ));
     Ok(())
 }
 
@@ -335,13 +369,15 @@ fn open_refuses_a_lexeme_split_inside_utf8() -> Result<(), BuildError> {
     let mut bytes = idents(&[("é", false), ("x", false)], Transparency::Opaque)?;
     let at = offset_in(&bytes, |root| &root.lexeme_ends, 0);
     bytes[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
-    assert!(matches!(Tokens::open(&bytes), Err(OpenError::Invalid { column: Column::LexemeEnds, row: 0, .. })));
+    assert!(matches!(
+        Tokens::open(&bytes),
+        Err(OpenError::Invalid { column: Column::LexemeEnds, row: 0, .. })
+    ));
     Ok(())
 }
 
 #[test]
 fn invisible_groups_must_balance_visible_pairs() -> Result<(), BuildError> {
-
     let mut empty = TokensBuilder::new();
     empty.group(TokenRange::new(0, 0))?;
     let bytes = empty.finish()?;
@@ -355,7 +391,10 @@ fn invisible_groups_must_balance_visible_pairs() -> Result<(), BuildError> {
             let kind = if i % 2 == 0 { SyntaxKind::L_PAREN } else { SyntaxKind::R_PAREN };
             builder.push(NewToken {
                 word: plain(kind) | if i == range.start { parser::FRAGMENT } else { 0 },
-                lexeme: None, joined: false, ctx: Ctx::root(Edition::E2021), origin: Origin::Input(i),
+                lexeme: None,
+                joined: false,
+                ctx: Ctx::root(Edition::E2021),
+                origin: Origin::Input(i),
             })?;
         }
         builder.group(range)?;
@@ -365,13 +404,15 @@ fn invisible_groups_must_balance_visible_pairs() -> Result<(), BuildError> {
     let at = offset_in(&bytes, |root| &root.groups, 1) + 4;
     // Move the end past the opening paren at token 4.
     bytes[at..at + 4].copy_from_slice(&5u32.to_le_bytes());
-    assert!(matches!(Tokens::open(&bytes), Err(OpenError::Invalid { column: Column::Groups, row: 1, .. })));
+    assert!(matches!(
+        Tokens::open(&bytes),
+        Err(OpenError::Invalid { column: Column::Groups, row: 1, .. })
+    ));
     Ok(())
 }
 
 #[test]
 fn unmarked_tokens_survive_both_parser_views() -> Result<(), BuildError> {
-
     let mut source = parser::Input::with_capacity(128);
     for i in 0..128 {
         source.push_ident(SyntaxKind::IDENT, ED);
@@ -381,7 +422,11 @@ fn unmarked_tokens_survive_both_parser_views() -> Result<(), BuildError> {
     let mut builder = TokensBuilder::new();
     for &word in &words[..128] {
         builder.push(NewToken {
-            word, lexeme: Some("é"), joined: false, ctx: Ctx::root(Edition::E2021), origin: Origin::Input(0),
+            word,
+            lexeme: Some("é"),
+            joined: false,
+            ctx: Ctx::root(Edition::E2021),
+            origin: Origin::Input(0),
         })?;
     }
     let bytes = builder.finish()?;
@@ -400,19 +445,24 @@ fn unmarked_tokens_survive_both_parser_views() -> Result<(), BuildError> {
 
 #[test]
 fn fragment_bits_match_invisible_openers_even_for_empty_groups() -> Result<(), BuildError> {
-
     for marked in [false, true] {
         let mut builder = TokensBuilder::new();
         builder.push(NewToken {
             word: ident() | if marked { parser::FRAGMENT } else { 0 },
-            lexeme: Some("x"), joined: false, ctx: Ctx::root(Edition::E2021), origin: Origin::Input(0),
+            lexeme: Some("x"),
+            joined: false,
+            ctx: Ctx::root(Edition::E2021),
+            origin: Origin::Input(0),
         })?;
         builder.group(TokenRange::new(0, 0))?;
         if marked {
             let mut bytes = builder.finish()?;
             let at = offset_in(&bytes, |root| &root.words, 0);
             bytes[at..at + 4].copy_from_slice(&ident().to_le_bytes());
-            assert!(matches!(Tokens::open(&bytes), Err(OpenError::Invalid { column: Column::Words, row: 0, .. })));
+            assert!(matches!(
+                Tokens::open(&bytes),
+                Err(OpenError::Invalid { column: Column::Words, row: 0, .. })
+            ));
         } else {
             assert!(matches!(builder.finish(), Err(BuildError::Word { token: 0, .. })));
         }
@@ -470,7 +520,8 @@ fn open_refuses_a_range_past_the_end() -> Result<(), BuildError> {
     let mut bytes = two_idents()?;
     let at = offset_in(&bytes, |root| &root.groups, 0) + 4;
     bytes[at..at + 4].copy_from_slice(&9u32.to_le_bytes());
-    let expected = Err(OpenError::RangePastEnd { column: Column::Groups, row: 0, end: 9, tokens: 2 });
+    let expected =
+        Err(OpenError::RangePastEnd { column: Column::Groups, row: 0, end: 9, tokens: 2 });
     assert_eq!(Tokens::open(&bytes).map(|_| ()), expected);
     // Moving the entire group past EOF also leaves a stale fragment bit at token 0.
     // The malformed range must still be reported at its own row.
@@ -480,15 +531,18 @@ fn open_refuses_a_range_past_the_end() -> Result<(), BuildError> {
 }
 
 /// A record of identifiers `(text, joined)`, each in one context of `transparency`.
-fn idents(
-    tokens: &[(&str, bool)],
-    transparency: Transparency,
-) -> Result<List<u8>, BuildError> {
+fn idents(tokens: &[(&str, bool)], transparency: Transparency) -> Result<List<u8>, BuildError> {
     let mut b = TokensBuilder::new();
     let root = Ctx::root(Edition::E2021);
     let ctx = b.context(node(root, MarkOf::This, transparency, Edition::E2021, false))?;
     for (index, &(text, joined)) in (0u32..).zip(tokens) {
-        b.push(NewToken { word: ident(), lexeme: Some(text), joined, ctx, origin: Origin::Input(index) })?;
+        b.push(NewToken {
+            word: ident(),
+            lexeme: Some(text),
+            joined,
+            ctx,
+            origin: Origin::Input(index),
+        })?;
     }
     b.finish()
 }
@@ -499,7 +553,6 @@ fn idents(
 /// `test tests::digest_is_of_the_tokens_alone ... ok`.
 #[test]
 fn digest_is_of_the_tokens_alone() -> Result<(), BuildError> {
-
     let semi = Transparency::SemiOpaque;
     let a_bytes = idents(&[("x", true), ("y", false), ("x", false)], semi)?;
     let b_bytes = idents(&[("y", false), ("x", true), ("y", false), ("x", true)], semi)?;
@@ -541,7 +594,6 @@ fn digest_is_of_the_tokens_alone() -> Result<(), BuildError> {
 
 #[test]
 fn pipe_spacing_survives_token_storage() -> Result<(), BuildError> {
-
     for (joint, expected) in [(true, "|>"), (false, "| >")] {
         let mut builder = TokensBuilder::new();
         let pipe = plain(SyntaxKind::PIPE) | if joint { parser::JOINT } else { 0 };
@@ -570,7 +622,6 @@ fn pipe_spacing_survives_token_storage() -> Result<(), BuildError> {
 /// `test tests::an_integer_and_a_dot_stay_two_tokens ... ok`.
 #[test]
 fn an_integer_and_a_dot_stay_two_tokens() -> Result<(), BuildError> {
-
     for (dot_joined, wanted) in [(true, "999 .try_into()"), (false, "999 . try_into()")] {
         let mut b = TokensBuilder::new();
         let tokens: [(u32, Option<&str>, bool); 5] = [

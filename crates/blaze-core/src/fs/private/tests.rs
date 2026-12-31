@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::private;
-use crate::{FileName, temp::TempDir, some};
+use crate::{FileName, some, temp::TempDir};
 
 /// A root of its own (the guard that removes it; hold it for the test), and the store under
 /// it, not made yet.
@@ -58,11 +58,7 @@ mod unix {
             let (_root, dir, name) = store(&format!("open-{refused:o}"));
             std::fs::create_dir(&dir)?;
             chmod(&dir, refused)?;
-            assert_eq!(
-                private(&dir, &name)?,
-                Some((name, Access::OthersWrite)),
-                "{refused:o}"
-            );
+            assert_eq!(private(&dir, &name)?, Some((name, Access::OthersWrite)), "{refused:o}");
             assert_eq!(mode(&dir)?, refused);
         }
         Ok(())
@@ -130,10 +126,7 @@ mod unix {
         assert_eq!(private(&dir, &name)?, Some((name.clone(), Access::ExtendedAcl)));
 
         // Stripping the ACL with `chmod -N` makes it pass again.
-        let cleared = std::process::Command::new("/bin/chmod")
-            .arg("-N")
-            .arg(&dir)
-            .status()?;
+        let cleared = std::process::Command::new("/bin/chmod").arg("-N").arg(&dir).status()?;
         assert!(cleared.success(), "/bin/chmod -N failed: {cleared}");
         assert_eq!(check_dir_private(&dir)?, Access::Alone);
         assert_eq!(private(&dir, &name)?, None);

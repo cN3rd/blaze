@@ -47,10 +47,12 @@ use crate::resolve::{Ns, Paths, ResolveError, Target};
 
 /// A written type whose first segment a block's named import binds, where the import's path
 /// does not resolve where it is written, or names nothing past its own segments.
-pub(crate) const NAMED_TYPE_TARGET: &str = "a written type through a use in a block whose path does not resolve";
+pub(crate) const NAMED_TYPE_TARGET: &str =
+    "a written type through a use in a block whose path does not resolve";
 
 /// The blocks around a written type nest deeper than [`MAX_STEPS`].
-pub(crate) const TOO_DEEP: &str = "a written type through a use in a block under more blocks than the lookup walks";
+pub(crate) const TOO_DEEP: &str =
+    "a written type through a use in a block under more blocks than the lookup walks";
 
 /// The body a written type stands in, as the type builder asks its blocks' names: the items
 /// and imports kept for the command (super::locals), whose body this is, the body's module,
@@ -61,13 +63,16 @@ pub(crate) struct BodyScope<'e> {
     pub(crate) locals: &'e Locals<'e>,
     pub(crate) owner: ItemKey,
     pub(crate) module: LibKey,
-
 }
 
 /// Whether two rows are the one kept row (a `use` tree of several leaves is several rows at
 /// one range: the name tells them apart).
 fn same(a: &Row<'_>, b: &Row<'_>) -> bool {
-    a.scope == b.scope && a.kind == b.kind && a.name == b.name && a.key == b.key && a.range == b.range
+    a.scope == b.scope
+        && a.kind == b.kind
+        && a.name == b.name
+        && a.key == b.key
+        && a.range == b.range
 }
 
 /// Whether a glob of a block between scope `scope` of the body `owner` and the block that
@@ -75,7 +80,12 @@ fn same(a: &Row<'_>, b: &Row<'_>) -> bool {
 /// name first: then the type is refused by name ([`TYPE_THROUGH_GLOB`]), as the builder reads
 /// no glob. The walk is glob_uses.rs `before`'s: out of a local item's body into the blocks
 /// around its declaration.
-pub(super) fn glob_nearer(locals: &Locals<'_>, owner: ItemKey, scope: u32, named: &Row<'_>) -> Result<(), &'static str> {
+pub(super) fn glob_nearer(
+    locals: &Locals<'_>,
+    owner: ItemKey,
+    scope: u32,
+    named: &Row<'_>,
+) -> Result<(), &'static str> {
     let mut body = owner;
     let mut at = Some(scope);
     for _ in 0..MAX_STEPS {
@@ -112,7 +122,10 @@ pub(super) fn glob_nearer(locals: &Locals<'_>, owner: ItemKey, scope: u32, named
 /// ([`super::item_site::written_site`]). `scope`: the block of `body` the path stands in, as
 /// super::scope_table `written` decides it (a local item's signature path: its declaring
 /// block, in its enclosing body).
-#[expect(clippy::too_many_arguments, reason = "one resolve of one path: the path, its view, its marks and the body")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one resolve of one path: the path, its view, its marks and the body"
+)]
 pub(crate) fn through_use<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     marks: Option<TextMarks<'_>>,
@@ -128,10 +141,15 @@ pub(crate) fn through_use<'n, S: NamesSource<'n>>(
     let Some((&first, rest)) = texts.split_first() else { return Ok(None) };
     // A path from the root, or one whose first segment is a path head, names no block's
     // import (`self`, `super` and `crate` are the module's; `Self` the builder's).
-    if abs || matches!(first, "self" | "super" | "crate" | "Self" | "<qualified>") || first.starts_with('$') {
+    if abs
+        || matches!(first, "self" | "super" | "crate" | "Self" | "<qualified>")
+        || first.starts_with('$')
+    {
         return Ok(None);
     }
-    let Some(row) = body.locals.find(body.owner, Some(scope), first, LocalNs::Type) else { return Ok(None) };
+    let Some(row) = body.locals.find(body.owner, Some(scope), first, LocalNs::Type) else {
+        return Ok(None);
+    };
     if row.kind != LocalKind::Use {
         return Ok(None);
     }
@@ -143,7 +161,11 @@ pub(crate) fn through_use<'n, S: NamesSource<'n>>(
     let mut at_module = site.module;
     if let Some(&head) = row.path.first() {
         if !row.abs {
-            if let Some(item) = body.locals.find(body.owner, Some(row.scope), head, LocalNs::Type).filter(|i| i.kind.in_block_module()) {
+            if let Some(item) = body
+                .locals
+                .find(body.owner, Some(row.scope), head, LocalNs::Type)
+                .filter(|i| i.kind.in_block_module())
+            {
                 at_module = item.module.ok_or(Why::Unsupported(item.kind.unplaced(), r))?;
             }
         }
@@ -159,7 +181,12 @@ pub(crate) fn through_use<'n, S: NamesSource<'n>>(
     };
     // The import's segments stand for the written first one: a resolution that stops inside
     // them names no item by the binding.
-    let lead = u32::try_from(row.path.len().saturating_sub(1)).map_err(|_| Why::Unsupported(NAMED_TYPE_TARGET, r))?;
-    let consumed = target.consumed.checked_sub(lead).filter(|c| *c > 0).ok_or(Why::Unsupported(NAMED_TYPE_TARGET, r))?;
+    let lead = u32::try_from(row.path.len().saturating_sub(1))
+        .map_err(|_| Why::Unsupported(NAMED_TYPE_TARGET, r))?;
+    let consumed = target
+        .consumed
+        .checked_sub(lead)
+        .filter(|c| *c > 0)
+        .ok_or(Why::Unsupported(NAMED_TYPE_TARGET, r))?;
     Ok(Some(Target { consumed, ..target }))
 }

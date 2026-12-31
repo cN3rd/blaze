@@ -1,13 +1,23 @@
 //! Source syntax and stable token-place queries shared by ZIR and its consumers.
 
-use blaze_surface::Edition;
 use alloc::vec::Vec;
+use blaze_surface::Edition;
 use parser::{Extensions, SyntaxKind, VerificationEnabled};
 
 pub(crate) fn item_tokens<'t>(
-    words: &'t [u32], fragments: bool, extensions: Extensions, scratch: &'t mut Vec<u32>,
+    words: &'t [u32],
+    fragments: bool,
+    extensions: Extensions,
+    scratch: &'t mut Vec<u32>,
 ) -> parser::Tokens<'t> {
-    metatype_tokens(parser::Tokens::new(words, fragments), words, fragments, extensions, false, scratch)
+    metatype_tokens(
+        parser::Tokens::new(words, fragments),
+        words,
+        fragments,
+        extensions,
+        false,
+        scratch,
+    )
 }
 
 pub(crate) fn metatype_tokens<'t>(
@@ -21,7 +31,6 @@ pub(crate) fn metatype_tokens<'t>(
     scratch.clear();
     tokens.with_extensions(extensions)
 }
-
 
 /// Convert a ZIR offset to a slice index without wrapping on narrower targets.
 pub(crate) fn wide(at: u32) -> usize {
@@ -41,10 +50,14 @@ pub(super) fn after_shebang(text: &str) -> &str {
     // A script's shebang is absent when the first non-trivia token after #! is [.
     if let Some(tail) = source.strip_prefix("#!") {
         if !tail.starts_with('[') {
-            let first = tokenize(tail, FrontmatterAllowed::No).find(|t| !matches!(
-                t.kind, K::Whitespace | K::LineComment { doc_style: None }
-                    | K::BlockComment { doc_style: None, .. }
-            ));
+            let first = tokenize(tail, FrontmatterAllowed::No).find(|t| {
+                !matches!(
+                    t.kind,
+                    K::Whitespace
+                        | K::LineComment { doc_style: None }
+                        | K::BlockComment { doc_style: None, .. }
+                )
+            });
             if !first.is_some_and(|t| t.kind == K::OpenBracket) {
                 return tail.split_once('\n').map_or("", |(_, rest)| rest);
             }
@@ -58,7 +71,9 @@ pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
     use rustc_lexer::{DocStyle, FrontmatterAllowed, TokenKind as K, tokenize};
 
     let mut verification = VerificationEnabled::Disabled;
-    if u32::try_from(text.len()).is_err() { return (Extensions::NONE, verification); }
+    if u32::try_from(text.len()).is_err() {
+        return (Extensions::NONE, verification);
+    }
     let source = after_shebang(text);
     // The usual item slice starts directly with a declaration.
     if !matches!(source.trim_start().as_bytes().first(), Some(b'#' | b'/' | b'-')) {
@@ -88,14 +103,17 @@ pub fn syntax_settings(text: &str) -> (Extensions, VerificationEnabled) {
         && matches!(words.next(), Some((K::OpenBracket, _)))
     {
         let mut depth = 1usize;
-        let mut attr = words.by_ref().take_while(|(kind, _)| {
-            if *kind == K::OpenBracket {
-                depth = depth.saturating_add(1);
-            } else if *kind == K::CloseBracket {
-                depth = depth.saturating_sub(1);
-            }
-            depth != 0
-        }).fuse();
+        let mut attr = words
+            .by_ref()
+            .take_while(|(kind, _)| {
+                if *kind == K::OpenBracket {
+                    depth = depth.saturating_add(1);
+                } else if *kind == K::CloseBracket {
+                    depth = depth.saturating_sub(1);
+                }
+                depth != 0
+            })
+            .fuse();
         let mut enable = false;
         if let Some((K::Ident, name)) = attr.next() {
             if name == "feature" && matches!(attr.next(), Some((K::OpenParen, _))) {
@@ -179,7 +197,9 @@ pub fn parser_edition(edition: Edition) -> parser::Edition {
 /// The parser's `SyntaxKind` of an [`ItemDetail::Unhandled`](blaze_surface::ItemDetail::Unhandled)
 /// entry, whose number is this crate's parser's. Unknown discriminants denote a syntax error.
 pub fn syntax_kind(syntax: u16) -> SyntaxKind {
-    if syntax >= u16::from(SyntaxKind::__LAST) { return SyntaxKind::ERROR; }
+    if syntax >= u16::from(SyntaxKind::__LAST) {
+        return SyntaxKind::ERROR;
+    }
     SyntaxKind::from(syntax)
 }
 

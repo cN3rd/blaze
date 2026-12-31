@@ -40,7 +40,8 @@ impl TestStore {
     fn new(tag: &str) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let parent = std::env::temp_dir();
-        std::fs::create_dir_all(&parent).unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
+        std::fs::create_dir_all(&parent)
+            .unwrap_or_else(|error| panic!("making {}: {error}", parent.display()));
         loop {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             let dir = parent.join(format!("blaze-launcher-{tag}-{}-{id}", std::process::id()));
@@ -83,7 +84,8 @@ fn spawn_launcher(
     // Keep the source clear of stdio setup and fd 3. If a concurrent close lets
     // the socket take fd 3, dup2(3, 3) would leave it close-on-exec.
     let spare = (theirs.as_raw_fd() <= 3).then(|| {
-        rustix::io::fcntl_dupfd_cloexec(theirs.as_fd(), 4).expect("duplicate launch socket above fd 3")
+        rustix::io::fcntl_dupfd_cloexec(theirs.as_fd(), 4)
+            .expect("duplicate launch socket above fd 3")
     });
     let theirs_fd = spare.as_ref().map_or(theirs.as_raw_fd(), |fd| fd.as_raw_fd());
     let mut command = Command::new(env!("CARGO_BIN_EXE_blaze-launcher"));
@@ -99,11 +101,7 @@ fn spawn_launcher(
     // SAFETY: between fork and exec only `dup2`, which is async-signal-safe.
     unsafe {
         command.pre_exec(move || {
-            if libc::dup2(theirs_fd, 3) < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
+            if libc::dup2(theirs_fd, 3) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
         });
     }
     let child = command.spawn().expect("spawn blaze-launcher");
@@ -161,11 +159,7 @@ fn restricted_launcher_rejects_a_non_socket_before_reading_launch_settings() {
     // SAFETY: only async-signal-safe dup2 runs between fork and exec.
     unsafe {
         command.pre_exec(|| {
-            if libc::dup2(0, 3) < 0 {
-                Err(std::io::Error::last_os_error())
-            } else {
-                Ok(())
-            }
+            if libc::dup2(0, 3) < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
         });
     }
     let output = command.output().expect("run launcher with invalid descriptor");
@@ -191,7 +185,8 @@ fn restricted_launcher_reads_only_its_adjacent_configuration() {
     assert!(error.starts_with("error: missing `socket`"), "{error}");
     assert!(!error.contains("--grant") && !error.contains("sidecar") && !error.contains('\x1b'));
 
-    std::fs::write(&config, vec![b' '; blaze_launch::STUB_SLOT_SIZE + 1]).expect("write oversized configuration");
+    std::fs::write(&config, vec![b' '; blaze_launch::STUB_SLOT_SIZE + 1])
+        .expect("write oversized configuration");
     let output = Command::new(exe)
         .env_clear()
         .env("__BLAZE_GRANTS", "1:")
@@ -252,10 +247,14 @@ impl Parent {
     fn answer<O: blaze_launch::sink::Bytes>(&mut self, need: Needed, out: &mut O) {
         let symbol = match need {
             Needed::Symbol(symbol) => symbol.0,
-            Needed::Slot(slot) => *self.by_slot.get(&slot.0).expect("a need of a slot this parent declared"),
+            Needed::Slot(slot) => {
+                *self.by_slot.get(&slot.0).expect("a need of a slot this parent declared")
+            }
         };
         let Some(&record) = self.records.get(&symbol) else {
-            Down::Failed { need, why: Failure::Unresolved }.encode(self.next_id, out).expect("Failed encodes");
+            Down::Failed { need, why: Failure::Unresolved }
+                .encode(self.next_id, out)
+                .expect("Failed encodes");
             self.next_id += 1;
             return;
         };
@@ -263,7 +262,9 @@ impl Parent {
         let slot = *self.slots.entry(symbol).or_insert(next);
         self.by_slot.insert(slot, symbol);
         let pairs = [Declared { symbol: Symbol(symbol), slot: Slot(slot) }];
-        Down::Declare { pairs: List::of(&pairs) }.encode(self.next_id, out).expect("Declare encodes");
+        Down::Declare { pairs: List::of(&pairs) }
+            .encode(self.next_id, out)
+            .expect("Declare encodes");
         Down::Publish { slot: Slot(slot), tier: Tier::Zero, record: RecordId(record) }
             .encode(self.next_id + 1, out)
             .expect("Publish encodes");
@@ -276,13 +277,19 @@ impl Parent {
 #[test]
 #[ignore = "needs BLAZE_RUN_MODE_RECORDS, a folder of the hello-world rung's code records (pieces 3 and 7)"]
 fn hello_world_runs_from_first_calls() {
-    let folder = PathBuf::from(std::env::var_os("BLAZE_RUN_MODE_RECORDS").expect("BLAZE_RUN_MODE_RECORDS names the records folder"));
+    let folder = PathBuf::from(
+        std::env::var_os("BLAZE_RUN_MODE_RECORDS")
+            .expect("BLAZE_RUN_MODE_RECORDS names the records folder"),
+    );
     let entry = std::fs::read_to_string(folder.join("entry")).expect("the folder's `entry`");
     let index = std::fs::read_to_string(folder.join("index")).expect("the folder's `index`");
     let mut parent = Parent::new(&[]);
     for line in index.lines().filter(|line| !line.is_empty()) {
         let (symbol, record) = line.split_once(' ').expect("`<symbol hex> <record hex>`");
-        let hex32 = |text: &str| const_hex::decode_to_array::<_, 32>(text.as_bytes()).unwrap_or_else(|e| panic!("`{text}`: {e}"));
+        let hex32 = |text: &str| {
+            const_hex::decode_to_array::<_, 32>(text.as_bytes())
+                .unwrap_or_else(|e| panic!("`{text}`: {e}"))
+        };
         parent.records.insert(hex32(symbol), hex32(record));
     }
 
@@ -293,7 +300,9 @@ fn hello_world_runs_from_first_calls() {
     loop {
         let got = match ours.read(&mut buffer) {
             Ok(got) => got,
-            Err(why) => panic!("the launcher said nothing within the deadline, or the read failed: {why}"),
+            Err(why) => {
+                panic!("the launcher said nothing within the deadline, or the read failed: {why}")
+            }
         };
         if got == 0 {
             break;
@@ -367,23 +376,23 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     // `main`: calls `work()` twice, then `malloc(256)` and `free(ptr)`
     let mut main_rec = Emitted::new_in();
     let insts: [u32; 17] = [
-        STP_FP_LR_PRE32, // 0
-        MOV_FP_SP,       // 4
-        ADRP_X16,        // 8  (call work #1)
-        LDR_X16,         // 12
-        BLR_X16,         // 16
-        ADRP_X16,        // 20 (call work #2)
-        LDR_X16,         // 24
-        BLR_X16,         // 28
-        MOVZ_X0_256,     // 32
-        ADRP_X16,        // 36 (call malloc(256))
-        LDR_X16,         // 40
-        BLR_X16,         // 44
-        ADRP_X16,        // 48 (call free(x0))
-        LDR_X16,         // 52
-        BLR_X16,         // 56
-        LDP_FP_LR_POST32,// 60
-        RET,             // 64
+        STP_FP_LR_PRE32,  // 0
+        MOV_FP_SP,        // 4
+        ADRP_X16,         // 8  (call work #1)
+        LDR_X16,          // 12
+        BLR_X16,          // 16
+        ADRP_X16,         // 20 (call work #2)
+        LDR_X16,          // 24
+        BLR_X16,          // 28
+        MOVZ_X0_256,      // 32
+        ADRP_X16,         // 36 (call malloc(256))
+        LDR_X16,          // 40
+        BLR_X16,          // 44
+        ADRP_X16,         // 48 (call free(x0))
+        LDR_X16,          // 52
+        BLR_X16,          // 56
+        LDP_FP_LR_POST32, // 60
+        RET,              // 64
     ];
     for inst in insts {
         main_rec.code.extend_from_slice(&inst.to_le_bytes());
@@ -394,8 +403,20 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     assert_eq!(malloc_sym, CodeSymbol::of_name("malloc"));
     assert_eq!(free_sym, CodeSymbol::of_name("free"));
     for (at, target) in [(8u32, t_work), (20, t_work), (36, t_malloc), (48, t_free)] {
-        main_rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-        main_rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+        main_rec.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target,
+            addend: 0,
+        });
+        main_rec.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target,
+            addend: 0,
+        });
     }
     main_rec.unwind_frame = Some(Frame::PLAIN);
     declare(&mut main_rec, &BasicDeclares).expect("main declares");
@@ -433,9 +454,7 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     Down::Publish { slot: Slot(1), tier: Tier::Zero, record: RecordId(work_id) }
         .encode(2, &mut ahead)
         .expect("Publish work");
-    Down::Hooks { slot: Slot(1), kind: HookKind::Span }
-        .encode(3, &mut ahead)
-        .expect("Hooks work");
+    Down::Hooks { slot: Slot(1), kind: HookKind::Span }.encode(3, &mut ahead).expect("Hooks work");
     Down::Publish { slot: Slot(0), tier: Tier::Zero, record: RecordId(main_id) }
         .encode(4, &mut ahead)
         .expect("Publish main");
@@ -458,21 +477,38 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     let mut events = Vec::new();
     ring.ring().drain(256, |e| events.push(e));
 
-    let span_enters: Vec<_> = events.iter().filter(|e| e.event_kind() == Some(EventKind::SpanEnter)).collect();
-    let span_exits: Vec<_> = events.iter().filter(|e| e.event_kind() == Some(EventKind::SpanExit)).collect();
+    let span_enters: Vec<_> =
+        events.iter().filter(|e| e.event_kind() == Some(EventKind::SpanEnter)).collect();
+    let span_exits: Vec<_> =
+        events.iter().filter(|e| e.event_kind() == Some(EventKind::SpanExit)).collect();
     let allocs: Vec<_> = events
         .iter()
-        .filter(|e| e.event_kind() == Some(EventKind::Alloc) && e.slot_or_op == AllocOp::Malloc as u32 && e.b == 256)
+        .filter(|e| {
+            e.event_kind() == Some(EventKind::Alloc)
+                && e.slot_or_op == AllocOp::Malloc as u32
+                && e.b == 256
+        })
         .collect();
     let frees: Vec<_> = events.iter().filter(|e| e.event_kind() == Some(EventKind::Free)).collect();
 
-    assert_eq!(span_enters.len(), 2, "work() called twice must emit 2 SpanEnter events; got {events:?}");
-    assert_eq!(span_exits.len(), 2, "work() called twice must emit 2 SpanExit events; got {events:?}");
+    assert_eq!(
+        span_enters.len(),
+        2,
+        "work() called twice must emit 2 SpanEnter events; got {events:?}"
+    );
+    assert_eq!(
+        span_exits.len(),
+        2,
+        "work() called twice must emit 2 SpanExit events; got {events:?}"
+    );
     assert_eq!(span_enters[0].b, span_exits[0].b, "matching SpanId for call 1");
     assert_eq!(span_enters[1].b, span_exits[1].b, "matching SpanId for call 2");
     assert_eq!(allocs.len(), 1, "malloc(256) must emit 1 Alloc(Malloc, 256) event; got {events:?}");
     assert_ne!(allocs[0].a, 0, "malloc returned non-null ptr");
-    assert_ne!(allocs[0].c, 0, "malloc captured caller return address for YourKit-style attribution");
+    assert_ne!(
+        allocs[0].c, 0,
+        "malloc captured caller return address for YourKit-style attribution"
+    );
     assert!(
         frees.iter().any(|f| f.a == allocs[0].a),
         "free(ptr) must emit Free matching malloc ptr {:#x}; got {frees:?}",
@@ -480,7 +516,9 @@ fn real_launcher_emits_zero_touch_spans_and_alloc_telemetry_over_shared_memory()
     );
 
     drop(ring);
-    println!("real launcher e2e: 2 zero-touch SpanEnter/SpanExit + 1 Malloc(256)+Free over shared memory");
+    println!(
+        "real launcher e2e: 2 zero-touch SpanEnter/SpanExit + 1 Malloc(256)+Free over shared memory"
+    );
 }
 
 /// On Linux, `blaze-launcher` must carry `DT_NEEDED libm.so.6` so `dlsym(RTLD_DEFAULT, ...)`
@@ -494,10 +532,14 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     use blaze_tier::record::{Emitted, Reloc, RelocKind, encode, seal};
 
     // 1. Verify the built `blaze-launcher` ELF binary itself has `DT_NEEDED libm.so.6`.
-    let launcher_bytes = std::fs::read(env!("CARGO_BIN_EXE_blaze-launcher")).expect("read blaze-launcher binary");
-    let u16_at = |at: usize| u16::from_le_bytes(launcher_bytes[at..at + 2].try_into().expect("u16"));
-    let u32_at = |at: usize| u32::from_le_bytes(launcher_bytes[at..at + 4].try_into().expect("u32"));
-    let u64_at = |at: usize| u64::from_le_bytes(launcher_bytes[at..at + 8].try_into().expect("u64"));
+    let launcher_bytes =
+        std::fs::read(env!("CARGO_BIN_EXE_blaze-launcher")).expect("read blaze-launcher binary");
+    let u16_at =
+        |at: usize| u16::from_le_bytes(launcher_bytes[at..at + 2].try_into().expect("u16"));
+    let u32_at =
+        |at: usize| u32::from_le_bytes(launcher_bytes[at..at + 4].try_into().expect("u32"));
+    let u64_at =
+        |at: usize| u64::from_le_bytes(launcher_bytes[at..at + 8].try_into().expect("u64"));
     let phoff = usize::try_from(u64_at(32)).expect("phoff");
     let phnum = usize::from(u16_at(56));
     let mut loads = Vec::new();
@@ -510,7 +552,12 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
         let filesz = u64_at(p + 32);
         match kind {
             1 => loads.push((off, va, filesz)),
-            2 => dyn_ph = Some((usize::try_from(off).expect("dyn off"), usize::try_from(filesz).expect("dyn len"))),
+            2 => {
+                dyn_ph = Some((
+                    usize::try_from(off).expect("dyn off"),
+                    usize::try_from(filesz).expect("dyn len"),
+                ))
+            }
             _ => {}
         }
     }
@@ -582,27 +629,40 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
         // FMOV D<reg>, X<reg>
         emit(rec, 0x9E67_0000 | (reg << 5) | reg);
     };
-    let emit_check_f64 = |rec: &mut Emitted<'_>, name: &str, args: &[f64], want: f64, fail_code: u32| {
-        for (i, &arg) in args.iter().enumerate() {
-            let reg = u32::try_from(i).expect("arg reg");
-            emit_f64_arg(rec, reg, arg);
-        }
-        let call_at = u32::try_from(rec.code.len()).expect("site offset");
-        let target = rec.outside(name);
-        emit(rec, ADRP_X16);
-        emit(rec, LDR_X16);
-        emit(rec, BLR_X16);
-        rec.relocs.push(Reloc { at: call_at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-        rec.relocs.push(Reloc { at: call_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
-        // FMOV X0, D0; load want into X1; CMP X0, X1; B.EQ +16; MOVZ W0, #fail_code; LDP; RET
-        emit(rec, 0x9E66_0000);
-        emit_u64(rec, 1, want.to_bits());
-        emit(rec, CMP_X0_X1);
-        emit(rec, B_EQ_PLUS16);
-        emit(rec, 0x5280_0000 | (fail_code << 5));
-        emit(rec, LDP_FP_LR_POST16);
-        emit(rec, RET);
-    };
+    let emit_check_f64 =
+        |rec: &mut Emitted<'_>, name: &str, args: &[f64], want: f64, fail_code: u32| {
+            for (i, &arg) in args.iter().enumerate() {
+                let reg = u32::try_from(i).expect("arg reg");
+                emit_f64_arg(rec, reg, arg);
+            }
+            let call_at = u32::try_from(rec.code.len()).expect("site offset");
+            let target = rec.outside(name);
+            emit(rec, ADRP_X16);
+            emit(rec, LDR_X16);
+            emit(rec, BLR_X16);
+            rec.relocs.push(Reloc {
+                at: call_at,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: call_at + 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target,
+                addend: 0,
+            });
+            // FMOV X0, D0; load want into X1; CMP X0, X1; B.EQ +16; MOVZ W0, #fail_code; LDP; RET
+            emit(rec, 0x9E66_0000);
+            emit_u64(rec, 1, want.to_bits());
+            emit(rec, CMP_X0_X1);
+            emit(rec, B_EQ_PLUS16);
+            emit(rec, 0x5280_0000 | (fail_code << 5));
+            emit(rec, LDP_FP_LR_POST16);
+            emit(rec, RET);
+        };
 
     let main_sym = CodeSymbol([0x44; 32]);
     let mut main_rec = Emitted::new_in();
@@ -629,8 +689,20 @@ fn real_launcher_resolves_linux_libm_math_symbols() {
     emit(&mut main_rec, ADRP_X16);
     emit(&mut main_rec, LDR_X16);
     emit(&mut main_rec, BLR_X16);
-    main_rec.relocs.push(Reloc { at: call_at, in_relro: false, kind: RelocKind::GotPage21, target: t_log2f, addend: 0 });
-    main_rec.relocs.push(Reloc { at: call_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_log2f, addend: 0 });
+    main_rec.relocs.push(Reloc {
+        at: call_at,
+        in_relro: false,
+        kind: RelocKind::GotPage21,
+        target: t_log2f,
+        addend: 0,
+    });
+    main_rec.relocs.push(Reloc {
+        at: call_at + 4,
+        in_relro: false,
+        kind: RelocKind::GotPageOff12,
+        target: t_log2f,
+        addend: 0,
+    });
     emit(&mut main_rec, 0x1E26_0000); // FMOV W0, S0
     emit_u64(&mut main_rec, 1, u64::from(3.0f32.to_bits()));
     emit(&mut main_rec, CMP_W0_W1);
@@ -755,7 +827,8 @@ fn linux_teardown_with_concurrent_publishes_never_corrupts_heap() {
 
     let entry_line = format!("c-main:{}", hex_of(&sym_of(0).0));
     for iter in 0..ITERS {
-        let (child, mut ours) = spawn_launcher(store.path(), &entry_line, Duration::from_secs(15), &[]);
+        let (child, mut ours) =
+            spawn_launcher(store.path(), &entry_line, Duration::from_secs(15), &[]);
 
         let mut need_buf = [0u8; 512];
         let _ = ours.read(&mut need_buf);
@@ -845,8 +918,20 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     emit(&mut cb_rec, ADRP_X16);
     emit(&mut cb_rec, LDR_X16);
     emit(&mut cb_rec, BLR_X16);
-    cb_rec.relocs.push(Reloc { at: write_call_at, in_relro: false, kind: RelocKind::GotPage21, target: t_write, addend: 0 });
-    cb_rec.relocs.push(Reloc { at: write_call_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_write, addend: 0 });
+    cb_rec.relocs.push(Reloc {
+        at: write_call_at,
+        in_relro: false,
+        kind: RelocKind::GotPage21,
+        target: t_write,
+        addend: 0,
+    });
+    cb_rec.relocs.push(Reloc {
+        at: write_call_at + 4,
+        in_relro: false,
+        kind: RelocKind::GotPageOff12,
+        target: t_write,
+        addend: 0,
+    });
     emit(&mut cb_rec, LDP_FP_LR_POST32);
     emit(&mut cb_rec, RET);
     cb_rec.unwind_frame = Some(Frame::PLAIN);
@@ -864,15 +949,39 @@ fn linux_guest_atexit_resolves_lazy_jit_slot_before_quiesce() {
     let t_cb = main_rec.target(Target { space: Space::Func, symbol: cb_sym });
     emit(&mut main_rec, ADRP_X0);
     emit(&mut main_rec, LDR_X0_X0);
-    main_rec.relocs.push(Reloc { at: cb_addr_at, in_relro: false, kind: RelocKind::GotPage21, target: t_cb, addend: 0 });
-    main_rec.relocs.push(Reloc { at: cb_addr_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_cb, addend: 0 });
+    main_rec.relocs.push(Reloc {
+        at: cb_addr_at,
+        in_relro: false,
+        kind: RelocKind::GotPage21,
+        target: t_cb,
+        addend: 0,
+    });
+    main_rec.relocs.push(Reloc {
+        at: cb_addr_at + 4,
+        in_relro: false,
+        kind: RelocKind::GotPageOff12,
+        target: t_cb,
+        addend: 0,
+    });
     let atexit_at = u32::try_from(main_rec.code.len()).expect("site offset");
     let t_atexit = main_rec.outside("atexit");
     emit(&mut main_rec, ADRP_X16);
     emit(&mut main_rec, LDR_X16);
     emit(&mut main_rec, BLR_X16);
-    main_rec.relocs.push(Reloc { at: atexit_at, in_relro: false, kind: RelocKind::GotPage21, target: t_atexit, addend: 0 });
-    main_rec.relocs.push(Reloc { at: atexit_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: t_atexit, addend: 0 });
+    main_rec.relocs.push(Reloc {
+        at: atexit_at,
+        in_relro: false,
+        kind: RelocKind::GotPage21,
+        target: t_atexit,
+        addend: 0,
+    });
+    main_rec.relocs.push(Reloc {
+        at: atexit_at + 4,
+        in_relro: false,
+        kind: RelocKind::GotPageOff12,
+        target: t_atexit,
+        addend: 0,
+    });
     emit(&mut main_rec, MOVZ_W0_0);
     emit(&mut main_rec, LDP_FP_LR_POST32);
     emit(&mut main_rec, RET);
@@ -969,8 +1078,10 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
         rec.code.extend_from_slice(&inst.to_le_bytes());
     };
     let mov_rr = |rd: u32, rm: u32| -> u32 { 0xAA00_03E0 | (rm << 16) | rd };
-    let ldr_off = |rd: u32, rn: u32, off: u32| -> u32 { 0xF940_0000 | ((off / 8) << 10) | (rn << 5) | rd };
-    let str_off = |rd: u32, rn: u32, off: u32| -> u32 { 0xF900_0000 | ((off / 8) << 10) | (rn << 5) | rd };
+    let ldr_off =
+        |rd: u32, rn: u32, off: u32| -> u32 { 0xF940_0000 | ((off / 8) << 10) | (rn << 5) | rd };
+    let str_off =
+        |rd: u32, rn: u32, off: u32| -> u32 { 0xF900_0000 | ((off / 8) << 10) | (rn << 5) | rd };
     let cmp_rr = |rn: u32, rm: u32| -> u32 { 0xEB00_001F | (rm << 16) | (rn << 5) };
     let cbz = |rt: u32, words: u32| -> u32 { 0xB400_0000 | (words << 5) | rt };
     let cbnz = |rt: u32, words: u32| -> u32 { 0xB500_0000 | (words << 5) | rt };
@@ -990,8 +1101,20 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
         let at = u32::try_from(rec.code.len()).expect("site offset");
         emit(rec, 0x9000_0000 | reg);
         emit(rec, 0xF940_0000 | (reg << 5) | reg);
-        rec.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-        rec.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+        rec.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target,
+            addend: 0,
+        });
+        rec.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target,
+            addend: 0,
+        });
     };
 
     let main_sym = CodeSymbol([0x81; 32]);
@@ -1288,11 +1411,21 @@ fn linux_aarch64_hosted_thread_local_runs_across_threads_without_exit_125() {
     Down::ThreadLocals { descriptor: Symbol(desc_sym.0), ender: Symbol(ender_sym.0) }
         .encode(3, &mut ahead)
         .expect("ThreadLocals");
-    Down::Publish { slot: Slot(4), tier: Tier::Zero, record: RecordId(ender_id) }.encode(4, &mut ahead).expect("Publish ender");
-    Down::Publish { slot: Slot(3), tier: Tier::Zero, record: RecordId(getter_id) }.encode(5, &mut ahead).expect("Publish getter");
-    Down::Publish { slot: Slot(2), tier: Tier::Zero, record: RecordId(access_id) }.encode(6, &mut ahead).expect("Publish access");
-    Down::Publish { slot: Slot(1), tier: Tier::Zero, record: RecordId(worker_id) }.encode(7, &mut ahead).expect("Publish worker");
-    Down::Publish { slot: Slot(0), tier: Tier::Zero, record: RecordId(main_id) }.encode(8, &mut ahead).expect("Publish main");
+    Down::Publish { slot: Slot(4), tier: Tier::Zero, record: RecordId(ender_id) }
+        .encode(4, &mut ahead)
+        .expect("Publish ender");
+    Down::Publish { slot: Slot(3), tier: Tier::Zero, record: RecordId(getter_id) }
+        .encode(5, &mut ahead)
+        .expect("Publish getter");
+    Down::Publish { slot: Slot(2), tier: Tier::Zero, record: RecordId(access_id) }
+        .encode(6, &mut ahead)
+        .expect("Publish access");
+    Down::Publish { slot: Slot(1), tier: Tier::Zero, record: RecordId(worker_id) }
+        .encode(7, &mut ahead)
+        .expect("Publish worker");
+    Down::Publish { slot: Slot(0), tier: Tier::Zero, record: RecordId(main_id) }
+        .encode(8, &mut ahead)
+        .expect("Publish main");
     ours.write_all(&ahead).expect("write ahead frames");
 
     let mut buf = [0u8; 4096];

@@ -21,17 +21,19 @@
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallRole, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
 use super::entry::input;
+use crate::CallShape;
 use crate::graph::Sysroot;
 use crate::names::Written;
 use crate::resolve::{CrateNames, SourceTexts, resolve_crates};
 use crate::task::Serial;
-use crate::CallShape;
 
 /// derive-where's three exports, declared as the crate declares them.
 const MACROS: &str = "#![no_core]
@@ -88,7 +90,12 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Attr, Some("derive_where")) => BY_ATTR,
@@ -100,11 +107,19 @@ impl SourceTexts<'static> for WithRunner {
     }
 }
 
-static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", ROOT), ("/user/account.rs", ACCOUNT), ("/user/stack.rs", STACK)], &[("/derive_where/lib.rs", MACROS)]]);
+static FILES: WithRunner = WithRunner(&[
+    &[("/user/lib.rs", ROOT), ("/user/account.rs", ACCOUNT), ("/user/stack.rs", STACK)],
+    &[("/derive_where/lib.rs", MACROS)],
+]);
 
 /// Every module's scope errors, as text, sorted.
 fn errors(names: &CrateNames<'_>) -> Vec<String> {
-    let mut out: Vec<String> = names.done.values().flat_map(|d| d.scope.errors.iter()).map(|e| std::format!("{e:?}")).collect();
+    let mut out: Vec<String> = names
+        .done
+        .values()
+        .flat_map(|d| d.scope.errors.iter())
+        .map(|e| std::format!("{e:?}"))
+        .collect();
     out.sort();
     out
 }
@@ -124,39 +139,71 @@ fn errors(names: &CrateNames<'_>) -> Vec<String> {
 fn derive_where_s_struct_is_declared_through_its_two_expansions() {
     let bump = crate::tests::retained();
     let macros = input("derive_where", "/derive_where/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("derive_where", 1)]), crate::resolve::CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates = [
+        input("user", "/user/lib.rs", &[("derive_where", 1)]),
+        crate::resolve::CrateInput { implicit, ..macros },
+    ];
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
     // The calls the first expansion (the attribute macro's, one deep) files, in order.
     let first: Vec<(CallShape, String, CallRole)> = user
         .expansions
         .iter()
         .filter(|&(k, _)| user.tables.calls.get(k).map_or(false, |c| c.depth == 0))
-        .flat_map(|(_, e)| e.decls().into_iter().flat_map(|d| d.calls.iter()).map(|c| (c.kind, c.path.segments.join("::"), c.role)))
+        .flat_map(|(_, e)| {
+            e.decls()
+                .into_iter()
+                .flat_map(|d| d.calls.iter())
+                .map(|c| (c.kind, c.path.segments.join("::"), c.role))
+        })
         .collect();
     // The `derive_where` attribute calls that made text: run as the macro, not inert as the helper.
     let attr_runs = user
         .tables
         .calls
         .iter()
-        .filter(|&(k, c)| c.kind == CallShape::Attr && c.name.trim() == "derive_where" && user.expansions.get(k).map_or(false, |e| e.made.is_some()))
+        .filter(|&(k, c)| {
+            c.kind == CallShape::Attr
+                && c.name.trim() == "derive_where"
+                && user.expansions.get(k).map_or(false, |e| e.made.is_some())
+        })
         .count();
     assert_eq!(
         first,
         [
             (CallShape::Derive, String::from("derive_where::DeriveWhere"), CallRole::Call),
             (CallShape::Attr, String::from("derive_where"), CallRole::AfterDerive),
-            (CallShape::Attr, String::from("derive_where::derive_where_visited"), CallRole::AfterDerive),
+            (
+                CallShape::Attr,
+                String::from("derive_where::derive_where_visited"),
+                CallRole::AfterDerive
+            ),
             (CallShape::Attr, String::from("derive"), CallRole::Keep),
         ],
         "the first output's calls; `derive_where` attribute calls filed in all: {attr_runs}; errors {:?}",
         errors(user)
     );
-    let at = |segments: &'static [&'static str]| names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments });
+    let at = |segments: &'static [&'static str]| {
+        names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments })
+    };
     let account = at(&["account"]).unwrap_or_else(|e| panic!("`account`: {e}")).def.key;
-    let handle = names.path(account, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Handle"] });
-    assert!(handle.is_ok(), "`Handle` resolves in `account` (the impl header's path): {:?}; errors {:?}", handle.err(), errors(user));
+    let handle = names.path(
+        account,
+        Namespace::Types,
+        Written { kind: PathKind::Plain, segments: &["Handle"] },
+    );
+    assert!(
+        handle.is_ok(),
+        "`Handle` resolves in `account` (the impl header's path): {:?}; errors {:?}",
+        handle.err(),
+        errors(user)
+    );
     assert_eq!(attr_runs, 1, "the attribute macro `derive_where` runs once");
     assert_eq!(errors(user), Vec::<String>::new(), "no call in error");
     assert_eq!(user.tables.impls.len(), 2, "the derive's impl and the written one");

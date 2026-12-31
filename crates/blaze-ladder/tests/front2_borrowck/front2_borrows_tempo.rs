@@ -5,7 +5,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (edition 2024: Rust's std).
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowVerdict;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -526,14 +525,30 @@ const EXPECTED: &[(&str, &[&str])] = &[
 ];
 
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} {} at {:?}", d.code, d.text, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} {} at {:?}",
+                d.code,
+                d.text,
+                item.get(
+                    crate::must_ok(usize::try_from(d.start), "source offset")
+                        ..crate::must_ok(usize::try_from(d.end), "source offset")
+                )
+                .unwrap_or("<out of range>")
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?}", v.refused)
 }
 
 fn open_toolchain() -> Toolchain {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 #[test]
@@ -541,14 +556,22 @@ fn tempo_classes_and_controls() {
     let tc = open_toolchain();
     let files = [("/bw/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "bw", dir: "/bw/", root: "/bw/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "bw",
+        dir: "/bw/",
+        root: "/bw/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -582,21 +605,31 @@ fn tempo_classes_and_controls() {
             && match want {
                 [] => v.refused.is_none() && v.findings.is_empty(),
                 codes => {
-                    (v.refused.is_none() && codes.iter().all(|c| v.findings.iter().any(|d| d.code == *c)))
-                        || matches!(v.refused, Some(blaze_ladder::front2::borrows::BorrowRefused::Stricter(_)))
+                    (v.refused.is_none()
+                        && codes.iter().all(|c| v.findings.iter().any(|d| d.code == *c)))
+                        || matches!(
+                            v.refused,
+                            Some(blaze_ladder::front2::borrows::BorrowRefused::Stricter(_))
+                        )
                 }
             };
         if !ok {
             // One line per wrong body first (the runner keeps a failure's first lines), then
             // each one's facts and flow, to reduce it from.
-            wrong.push(format!("{n}: want {want:?}, types clean {}: {}", types.is_clean(), shown(item, &v)));
+            wrong.push(format!(
+                "{n}: want {want:?}, types clean {}: {}",
+                types.is_clean(),
+                shown(item, &v)
+            ));
             // Its flow, statements joined into long lines: the runner keeps 30 lines of a
             // failure, each up to 1200 bytes.
             let flow = flows.find("flow of").map_or(flows.as_str(), |i| &flows[i..]);
             let mut line = format!("=== {n}:");
             let fact = |s: &&str| {
                 let t = s.trim_start();
-                ["object trait", "head ", "sig ", "shape ", "no shape", "bounds ", "no call bounds"].iter().any(|p| t.starts_with(p))
+                ["object trait", "head ", "sig ", "shape ", "no shape", "bounds ", "no call bounds"]
+                    .iter()
+                    .any(|p| t.starts_with(p))
             };
             for s in flows.lines().filter(fact).chain(flow.lines()) {
                 if line.len() + s.len() > 1100 {
@@ -611,7 +644,13 @@ fn tempo_classes_and_controls() {
     for (e, _) in EXPECTED {
         assert!(seen.iter().any(|s| s == e), "an expected body was not checked: {e}");
     }
-    assert!(wrong.is_empty(), "{} bodies not as Rust has them:\n{}\n{}", wrong.len(), wrong.join("\n"), flows_of_wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} bodies not as Rust has them:\n{}\n{}",
+        wrong.len(),
+        wrong.join("\n"),
+        flows_of_wrong.join("\n")
+    );
 }
 
 #[test]
@@ -1997,7 +2036,8 @@ fn repro_manually_drop_private_value_autoderef<T, F: FnMut(&mut T)>(guard: Repro
 
 #[test]
 fn iterator_blankets_on_alias_and_opaque() {
-    check_one_rule(r#"
+    check_one_rule(
+        r#"
 fn main() {}
 trait Last {
     type Reads<'a>: Iterator<Item = &'a u8> where Self: 'a;
@@ -2030,20 +2070,30 @@ fn exact(xs: &[u8]) -> Option<&u8> {
 fn control_exact(xs: &[u8]) -> Option<&'static u8> {
     first(prefix(xs))
 }
-"#, &["alias", "control_alias", "opaque", "control_opaque", "exact", "control_exact"]);
+"#,
+        &["alias", "control_alias", "opaque", "control_opaque", "exact", "control_exact"],
+    );
 }
 
 fn check_one_rule(src: &str, expected: &[&str]) {
     let tc = open_toolchain();
     let files = [("/or/src/main.rs".to_string(), src.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "or", dir: "/or/", root: "/or/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "or",
+        dir: "/or/",
+        root: "/or/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: src }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     use core::fmt::Write as _;
     let mut report = std::string::String::new();
@@ -2061,10 +2111,28 @@ fn check_one_rule(src: &str, expected: &[&str]) {
         let (types, v) = world.check_borrows_shown(*b, &mut flows);
         if name.starts_with("control_") {
             if !types.is_clean() || v.refused.is_some() || v.findings.is_empty() {
-                crate::must_ok(writeln!(report, "{name} (control): types_clean={} findings={:?} refused={:?}", types.is_clean(), v.findings, v.refused), "control report");
+                crate::must_ok(
+                    writeln!(
+                        report,
+                        "{name} (control): types_clean={} findings={:?} refused={:?}",
+                        types.is_clean(),
+                        v.findings,
+                        v.refused
+                    ),
+                    "control report",
+                );
             }
         } else if !types.is_clean() || v.refused.is_some() || !v.findings.is_empty() {
-            crate::must_ok(writeln!(report, "{name}: types_clean={} findings={:?} refused={:?}", types.is_clean(), v.findings, v.refused), "borrow report");
+            crate::must_ok(
+                writeln!(
+                    report,
+                    "{name}: types_clean={} findings={:?} refused={:?}",
+                    types.is_clean(),
+                    v.findings,
+                    v.refused
+                ),
+                "borrow report",
+            );
         }
     }
     assert!(missing.is_empty(), "unchecked bodies: {missing:?}");

@@ -19,9 +19,11 @@ use crate::format_core::declared::{
     ByteEnum, Declared, Fields, FromByte, Layout, Reflected, Verdict, assert_declared,
 };
 use crate::format_core::planted::{self, Plant};
-use crate::format_core::{ColumnError, FormatError, HEADER_LEN, Offset, Part, Record, Rel, SchemaHash, Slice, Text,
-Unfit, Verified, WordTable, Writer, WriterOpts, bytes_of_slice, must_ok, must_some, open,
-schema, schema_of,};
+use crate::format_core::{
+    ColumnError, FormatError, HEADER_LEN, Offset, Part, Record, Rel, SchemaHash, Slice, Text,
+    Unfit, Verified, WordTable, Writer, WriterOpts, bytes_of_slice, must_ok, must_some, open,
+    schema, schema_of,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -451,8 +453,9 @@ fn a_zero_sized_root_still_needs_a_position_inside_the_buffer() {
     let at = out.push(&[0u64; 0]);
     let mut buffer = Aligned::of(out.finish(at).as_slice());
     let end = must_ok(i64::try_from(buffer.len), "small test buffer");
-    const ROOT: usize =
-        Reflected::<crate::format_core::Header>::checked_offset::<{ Reflected::<crate::format_core::Header>::COUNT }>("root");
+    const ROOT: usize = Reflected::<crate::format_core::Header>::checked_offset::<
+        { Reflected::<crate::format_core::Header>::COUNT },
+    >("root");
     buffer.set_int(ROOT, 8, end);
     let end = crate::format_core::wire_size(buffer.len);
     let error = FormatError::OutOfBounds { at: end };
@@ -569,7 +572,8 @@ fn cached_text_still_requires_both_utf8_boundaries() {
             .get(begin..end)
             .ok_or(FormatError::Invalid { at: target, what: "text that is not UTF-8" })
             .err();
-        let _scope = must_ok(crate::format_core::check_ctx::enter(buffer.bytes(), at), "outer walk");
+        let _scope =
+            must_ok(crate::format_core::check_ctx::enter(buffer.bytes(), at), "outer walk");
         for _ in 0..2 {
             assert_eq!(open::<Slice<Text>>(buffer.bytes()).err(), expected);
         }
@@ -616,7 +620,10 @@ fn a_long_reference_chain_exhausts_depth_before_the_stack() {
         open::<DagNode>(buffer.bytes()),
         Err(FormatError::Invalid { what: "too many active record checks on one buffer", .. })
     ));
-    must_ok(crate::format_core::record_at::<DagNode>(buffer.bytes(), leaf), "failed walk released its guards");
+    must_ok(
+        crate::format_core::record_at::<DagNode>(buffer.bytes(), leaf),
+        "failed walk released its guards",
+    );
 }
 
 #[repr(C)]
@@ -718,7 +725,11 @@ fn column_walk_preserves_aliases() {
     let at = out.next::<Pair>();
     let root = out.push(&[
         Slice::<u32>::between(at, words, 2),
-        Slice::<u32>::between(at + crate::format_core::wire_size(size_of::<Slice<u32>>()), words, 2),
+        Slice::<u32>::between(
+            at + crate::format_core::wire_size(size_of::<Slice<u32>>()),
+            words,
+            2,
+        ),
     ]);
     let buffer = Aligned::of(out.finish(root).as_slice());
     let pair = must_ok(open::<Pair>(buffer.bytes()), "two aliases of the same words");

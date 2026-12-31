@@ -21,7 +21,7 @@
 //! head, and so the dominance rule above, unchanged, is what refuses in its output any value
 //! that would cross a poll outside the state.
 
-use core::{fmt};
+use core::fmt;
 
 use alloc::vec::Vec;
 
@@ -184,10 +184,7 @@ impl VerifiedFunc {
 
 /// Checks `view` all the way: [`structure`], then what it means, using `alloc` for scratch.
 /// The answer is the proof ([`Verified`]) every emitter takes.
-pub fn verify_in(
-    view: View<'_>,
-) -> core::result::Result<Verified<'_>, VerifyError> {
-
+pub fn verify_in(view: View<'_>) -> core::result::Result<Verified<'_>, VerifyError> {
     structure(view)?;
     semantics(&view)?;
     Ok(Verified { view })
@@ -918,7 +915,6 @@ fn block_id(b: usize) -> Result<u32> {
 
 /// The block of each instruction, by layout.
 fn block_of(view: &View<'_>) -> Result<GuardedVec<u32>> {
-
     let mut of = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, view.len())) });
     for b in 0..view.blocks() {
         let id = block_id(b)?;
@@ -1024,7 +1020,6 @@ fn block_shapes(view: &View<'_>) -> Result {
 
 /// Checks what `view`, whose [`structure`] holds, means.
 fn semantics(view: &View<'_>) -> Result {
-
     let own = view.sig(SigId(view.head.sig));
     let cfg = CfgAnalysis::build(view);
     if !cfg.dom_settled {
@@ -1038,9 +1033,8 @@ fn semantics(view: &View<'_>) -> Result {
         Ordinary,
         Return,
     }
-    let mut incoming = guard_vec(
-        { Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) },
-    );
+    let mut incoming =
+        guard_vec({ Vec::from_iter(core::iter::repeat_n(Incoming::Empty, view.blocks())) });
     for b in 0..view.blocks() {
         let b_u32 = block_id(b)?;
         let mut bad = None;
@@ -1142,14 +1136,12 @@ pub(crate) fn verify_gpu_function(
     of: &[u32],
     skip_convergence_plant: bool,
 ) -> Result {
-
     if !cfg.dom_settled || of.len() != view.len() {
         return Err(func("incomplete GPU control-flow analysis"));
     }
     let is_fragment = own_conv == Some(Conv::GpuFragment);
     let is_device_helper = own_conv == Some(Conv::GpuDevice);
-    let mut val_level =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) });
+    let mut val_level = guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.len())) });
     let mut required = guard_vec(Vec::new());
     // Classify stage legality, result uniformity floors and convergence in one exhaustive pass.
     for (at, level) in val_level.iter_mut().enumerate() {
@@ -1406,8 +1398,7 @@ pub(crate) fn verify_gpu_function(
     if skip_convergence_plant || required.is_empty() {
         return Ok(());
     }
-    let mut blk_level =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) });
+    let mut blk_level = guard_vec({ Vec::from_iter(core::iter::repeat_n(UNIFORM, view.blocks())) });
     verify_gpu_convergence(view, cfg, of, &mut val_level, &mut blk_level)?;
     for &(at, req) in required.iter() {
         let b = *of.get(at).ok_or_else(|| func("missing instruction block"))?;
@@ -1455,9 +1446,7 @@ fn verify_gpu_convergence(
     val_level: &mut [u8],
     blk_level: &mut [u8],
 ) -> Result {
-
-    let mut first =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) });
+    let mut first = guard_vec({ Vec::from_iter(core::iter::repeat_n(usize::MAX, view.len())) });
     let mut uses = guard_vec(Vec::new());
     let mut invalid_link = false;
     let mut link = |def: usize, user: usize| {
@@ -1812,7 +1801,6 @@ fn types(
     ty: Ty,
     own: &crate::func::Sig<'_>,
 ) -> core::result::Result<(), &'static str> {
-
     let t = |v: Value| view.ty(v);
     let need = |ok: bool, rule: &'static str| if ok { Ok(()) } else { Err(rule) };
     let ptr_bits = view.head.ptr_bits;
@@ -2548,10 +2536,7 @@ mod tests {
         let mut missing = begin_void(Conv::BlazeResult);
         missing.ret(&[]);
         let f = must_ok(missing.finish_unverified());
-        assert!(matches!(
-            must_err(verify_in(f.view())).at,
-            At::Row { table: "sigs", .. }
-        ));
+        assert!(matches!(must_err(verify_in(f.view())).at, At::Row { table: "sigs", .. }));
 
         let tag: &[Param] = &[Param::of(Ty::I1)];
         let signed = [Param { ext: Ext::Sext, ..Param::of(Ty::I8) }, Param::of(Ty::I1)];

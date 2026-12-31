@@ -25,7 +25,10 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         let rhs = self.view(rhs);
         if enabled(mask, Rule::AmbiguousWidePointerComparisons) {
             if let (TyView::Ptr(_, pointee), TyView::Ptr(..)) = (lhs, rhs) {
-                if matches!(self.machine.view(pointee), TyView::Str | TyView::Slice(_) | TyView::Dynamic(_)) {
+                if matches!(
+                    self.machine.view(pointee),
+                    TyView::Str | TyView::Slice(_) | TyView::Dynamic(_)
+                ) {
                     self.report_expr(Rule::AmbiguousWidePointerComparisons, expr);
                 }
             }
@@ -46,7 +49,9 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         }
         if enabled(mask, Rule::PathStatements) {
             if let Stmt::Expr { expr, semi: true } = stmt {
-                if matches!(self.machine.body.expr(expr)?, Expr::Local(_) | Expr::Path(_)) && !matches!(self.view(expr), TyView::Error | TyView::Never) {
+                if matches!(self.machine.body.expr(expr)?, Expr::Local(_) | Expr::Path(_))
+                    && !matches!(self.view(expr), TyView::Error | TyView::Never)
+                {
                     self.report_expr(Rule::PathStatements, expr);
                 }
             }
@@ -60,7 +65,8 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         }
         let at = self.machine.body.pat_range(id);
         let Some(text) = self.text(at) else { return };
-        let Some(name) = text.split_whitespace().find(|&token| !matches!(token, "ref" | "mut")) else {
+        let Some(name) = text.split_whitespace().find(|&token| !matches!(token, "ref" | "mut"))
+        else {
             return;
         };
         let name = name.strip_prefix("r#").unwrap_or(name);
@@ -73,7 +79,12 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         }
     }
 
-    pub(super) fn lint_block(&mut self, stmts: List, tail: Option<ExprId>, mask: u128) -> Result<(), Stop> {
+    pub(super) fn lint_block(
+        &mut self,
+        stmts: List,
+        tail: Option<ExprId>,
+        mask: u128,
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
         let mut diverged = false;
         let mut reported = false;
@@ -103,8 +114,13 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                 }
                 previous_assignment = current;
             }
-            diverged = matches!(body.expr(expr)?, Expr::Return { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Become { .. })
-                || matches!(self.view(expr), TyView::Never);
+            diverged = matches!(
+                body.expr(expr)?,
+                Expr::Return { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Become { .. }
+            ) || matches!(self.view(expr), TyView::Never);
         }
         if diverged && !reported && enabled(mask, Rule::UnreachableCode) {
             if let Some(expr) = tail {
@@ -120,7 +136,16 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         let body = self.machine.body;
         if let Expr::Assign { lhs, rhs } = body.expr(expr)? {
             if let Expr::Local(binding) = body.expr(lhs)? {
-                if matches!(body.expr(rhs)?, Expr::Lit(_)) && matches!(self.view(lhs), TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_)) {
+                if matches!(body.expr(rhs)?, Expr::Lit(_))
+                    && matches!(
+                        self.view(lhs),
+                        TyView::Bool
+                            | TyView::Char
+                            | TyView::Int(_)
+                            | TyView::Uint(_)
+                            | TyView::Float(_)
+                    )
+                {
                     return Ok(Some((expr, binding)));
                 }
             }

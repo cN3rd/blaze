@@ -97,7 +97,8 @@ pub enum RunChecked {
 
 impl RunChecked {
     /// Every kind, in index order ([`RunChecked::index`]).
-    pub(crate) const ALL: [RunChecked; 4] = [RunChecked::Toolchain, RunChecked::Dependency, RunChecked::Local, RunChecked::Unrecorded];
+    pub(crate) const ALL: [RunChecked; 4] =
+        [RunChecked::Toolchain, RunChecked::Dependency, RunChecked::Local, RunChecked::Unrecorded];
 
     pub fn index(self) -> usize {
         match self {
@@ -183,11 +184,27 @@ pub enum TypedGap {
 impl core::fmt::Display for TypedGap {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            TypedGap::NoRecord { key } => write!(f, "no typed record of the body {:032x} is kept (front2/program/lazy/typed.rs, D163)", key.0),
-            TypedGap::NoBody { key } => write!(f, "the typed records hold no body for {:032x}, which the run lowered", key.0),
-            TypedGap::Refused { key, why } => write!(f, "the second check of the body {:032x} refused: {why}", key.0),
-            TypedGap::Record { key, why } => write!(f, "the typed record of the body {:032x}: {why} (blaze-typeck checked_record.rs)", key.0),
-            TypedGap::Read { key, why } => write!(f, "the typed record of the body {:032x} was not read: {why}", key.0),
+            TypedGap::NoRecord { key } => write!(
+                f,
+                "no typed record of the body {:032x} is kept (front2/program/lazy/typed.rs, D163)",
+                key.0
+            ),
+            TypedGap::NoBody { key } => write!(
+                f,
+                "the typed records hold no body for {:032x}, which the run lowered",
+                key.0
+            ),
+            TypedGap::Refused { key, why } => {
+                write!(f, "the second check of the body {:032x} refused: {why}", key.0)
+            }
+            TypedGap::Record { key, why } => write!(
+                f,
+                "the typed record of the body {:032x}: {why} (blaze-typeck checked_record.rs)",
+                key.0
+            ),
+            TypedGap::Read { key, why } => {
+                write!(f, "the typed record of the body {:032x} was not read: {why}", key.0)
+            }
         }
     }
 }
@@ -199,14 +216,12 @@ impl std::error::Error for TypedGap {}
 /// typed record will hold, until the check keeps one (the module doc).
 pub struct Rechecked<'n, S: PositionSource<'n>> {
     program: LazyProgram<'n, S>,
-
 }
 
 impl<'n, S: PositionSource<'n>> Rechecked<'n, S> {
     /// The double over `program`: a lazy program no body was checked in yet, its start decided
     /// as the run's is. Each body's record is written and read back in `alloc`.
     pub(crate) fn new(program: LazyProgram<'n, S>) -> Rechecked<'n, S> {
-
         Rechecked { program }
     }
 }
@@ -221,7 +236,8 @@ impl<'n, S: PositionSource<'n>> TypedRecords for Rechecked<'n, S> {
             Ok(None) => return Err(TypedGap::NoBody { key }),
             Err(why) => return Err(TypedGap::Refused { key, why: Box::new(why) }),
         };
-        let bytes = checked_record::encode(&checked).map_err(|why| TypedGap::Record { key, why })?;
+        let bytes =
+            checked_record::encode(&checked).map_err(|why| TypedGap::Record { key, why })?;
         checked_record::decode(&bytes).map_err(|why| TypedGap::Record { key, why })
     }
 }
@@ -234,9 +250,9 @@ impl<'n, S: PositionSource<'n>> KeptBodies for Rechecked<'n, S> {
 }
 
 use super::shared::{SharedBytes, SharedLazyFront};
-use std::sync::OnceLock;
 use crate::run::make_one::{Typing, TypingCounts};
 use crate::seam::FrontEnd;
+use std::sync::OnceLock;
 
 /// The only constructors are a full owned copy and a checked record decode.
 /// Keep the columns private. A worker gets its own mutable copy, never a
@@ -265,8 +281,8 @@ pub(super) struct Decoded(OnceLock<Result<Frozen, CheckedRecordError>>);
 #[test]
 fn malformed_world_row_is_decoded_only_once() {
     let row = Decoded::default();
-    let first = crate::must_some(row.copy(|| &[], ).err(), "empty record");
-    let second = row.copy(|| panic!("decoded the same row twice"), );
+    let first = crate::must_some(row.copy(|| &[]).err(), "empty record");
+    let second = row.copy(|| panic!("decoded the same row twice"));
     assert_eq!(second.err(), Some(first));
 }
 
@@ -285,13 +301,17 @@ fn prefetch_does_not_decode_or_count_a_staged_read() {
 }
 
 impl Decoded {
-    pub(super) fn copy<'b>(&self, bytes: impl FnOnce() -> &'b [u8], )
-        -> Result<Checked<'static>, CheckedRecordError>
-    {
-        let body = self.0.get_or_init(|| {
-            checked_record::decode(bytes())
-                .map(|body| Frozen(std::boxed::Box::new(body)))
-        }).as_ref().map_err(|why| *why)?;
+    pub(super) fn copy<'b>(
+        &self,
+        bytes: impl FnOnce() -> &'b [u8],
+    ) -> Result<Checked<'static>, CheckedRecordError> {
+        let body = self
+            .0
+            .get_or_init(|| {
+                checked_record::decode(bytes()).map(|body| Frozen(std::boxed::Box::new(body)))
+            })
+            .as_ref()
+            .map_err(|why| *why)?;
         body.0.copy_in().map_err(CheckedRecordError::Types)
     }
 }
@@ -314,7 +334,6 @@ impl Slot {
     }
 
     pub(super) fn live(body: &Checked<'_>) -> Result<Self, CheckedRecordError> {
-
         let mut copy = body.copy_in().map_err(CheckedRecordError::Types)?;
         // Match CheckedRecord::checked_in: analysis-only columns are not
         // part of the portable answer delivered to a sibling worker.
@@ -336,8 +355,8 @@ impl Slot {
         self.bytes.clone()
     }
 
-    fn copy(&self, ) -> Result<Checked<'static>, CheckedRecordError> {
-        self.checked.copy(|| self.bytes.as_slice(), )
+    fn copy(&self) -> Result<Checked<'static>, CheckedRecordError> {
+        self.checked.copy(|| self.bytes.as_slice())
     }
 }
 
@@ -365,11 +384,16 @@ fn failed_producer_releases_the_slot_before_a_sibling_retries() {
         assert_eq!(result.is_err(), unwind);
         // A retry on the same thread could succeed even with a leaked claim.
         std::thread::scope(|scope| {
-            crate::must_ok(scope.spawn(|| {
-                let (hit, claimed) = shared.claim_slot(key);
-                assert!(claimed && hit.is_none());
-                shared.abandon_typed_claim(key);
-            }).join(), "sibling retry");
+            crate::must_ok(
+                scope
+                    .spawn(|| {
+                        let (hit, claimed) = shared.claim_slot(key);
+                        assert!(claimed && hit.is_none());
+                        shared.abandon_typed_claim(key);
+                    })
+                    .join(),
+                "sibling retry",
+            );
         });
     }
 }
@@ -392,15 +416,16 @@ impl<'n, K> TileTyping<'n, K> {
     }
 
     pub fn new(kept: K, shared: &super::SharedLazyFrontHandle) -> Self {
-
         Self { index: None, kept, shared: shared.clone(), counts: TypingCounts::default() }
     }
 }
 
 impl<'n, S: PositionSource<'n>, K: KeptBodies> Typing<LazyProgram<'n, S>> for TileTyping<'n, K> {
-    fn check_one(&mut self, program: &mut LazyProgram<'n, S>, key: ItemKey)
-        -> Result<Option<(usize, Checked<'static>)>, crate::run::RunError>
-    {
+    fn check_one(
+        &mut self,
+        program: &mut LazyProgram<'n, S>,
+        key: ItemKey,
+    ) -> Result<Option<(usize, Checked<'static>)>, crate::run::RunError> {
         if let Some(index) = self.index.take() {
             let mut borrowed = index.borrow();
             borrowed.impls.clone_from(&program.front.index.impls);
@@ -409,7 +434,11 @@ impl<'n, S: PositionSource<'n>, K: KeptBodies> Typing<LazyProgram<'n, S>> for Ti
         program.attach_shared(&self.shared);
         // Like ByKind, use the resident image first. A staged body under
         // the same item key cannot supply the image's extra edges.
-        if program.world().and_then(|world| world.checked_row(key)).is_some_and(|row| row.body_len != 0) {
+        if program
+            .world()
+            .and_then(|world| world.checked_row(key))
+            .is_some_and(|row| row.body_len != 0)
+        {
             let made = program.check_one(key)?;
             if made.is_some() {
                 self.counts.read += 1;
@@ -426,8 +455,9 @@ impl<'n, S: PositionSource<'n>, K: KeptBodies> Typing<LazyProgram<'n, S>> for Ti
             cached = slot;
         }
         let source = match cached.as_ref() {
-            Some(slot) => slot.copy()
-                .map(BodySource::Read).map_err(|why| TypedGap::Record { key, why }),
+            Some(slot) => {
+                slot.copy().map(BodySource::Read).map_err(|why| TypedGap::Record { key, why })
+            }
             None => self.kept.source(key),
         };
         let (made, kind) = match source {
@@ -436,18 +466,26 @@ impl<'n, S: PositionSource<'n>, K: KeptBodies> Typing<LazyProgram<'n, S>> for Ti
                 let mut given = Given { key, got: Some(Ok(body)) };
                 (program.check_one_typed(key, &mut given)?, None)
             }
-            Err(gap) => return program.check_one_typed(key, &mut Given { key, got: Some(Err(gap)) }),
+            Err(gap) => {
+                return program.check_one_typed(key, &mut Given { key, got: Some(Err(gap)) });
+            }
         };
         if let Some((_, body)) = &made {
-            let share = !is_local(key) && cached.is_none()
+            let share = !is_local(key)
+                && cached.is_none()
                 && matches!(kind, None | Some(RunChecked::Dependency | RunChecked::Toolchain))
-                && body.diags.is_empty() && body.why.is_empty() && body.stalled.is_empty() && body.undecided.is_empty();
+                && body.diags.is_empty()
+                && body.why.is_empty()
+                && body.stalled.is_empty()
+                && body.undecided.is_empty();
             let persist = if share {
                 let slot = Slot::live(body).map_err(|error| {
-                    crate::run::RunError::Front2(crate::front2::program::Front2Refusal::Lazy(LazyRefusal::Typed {
-                        function: program.shown(key).into_boxed_str(),
-                        gap: TypedGap::Record { key, why: error },
-                    }))
+                    crate::run::RunError::Front2(crate::front2::program::Front2Refusal::Lazy(
+                        LazyRefusal::Typed {
+                            function: program.shown(key).into_boxed_str(),
+                            gap: TypedGap::Record { key, why: error },
+                        },
+                    ))
                 })?;
                 self.shared.put_slot(key, || slot) || !self.shared.has_slot(key)
             } else {

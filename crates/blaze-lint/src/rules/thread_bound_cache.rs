@@ -118,7 +118,12 @@ fn fields(view: &View<'_, '_>, open: usize, close: usize, braced: bool, sink: &m
 
 /// The first top-level field separator, or `to`. Refuse malformed groups so
 /// autofixes never infer publicity when a field boundary is uncertain.
-pub(crate) fn field_separator(view: &View<'_, '_>, from: usize, to: usize, sep: u8) -> Option<usize> {
+pub(crate) fn field_separator(
+    view: &View<'_, '_>,
+    from: usize,
+    to: usize,
+    sep: u8,
+) -> Option<usize> {
     let mut k = from;
     let mut angles = 0usize;
     let mut default_expr = false;
@@ -129,10 +134,13 @@ pub(crate) fn field_separator(view: &View<'_, '_>, from: usize, to: usize, sep: 
         }
         if view.punct(k, b'=') && angles == 0 {
             default_expr = true;
-        } else if view.punct(k, b'<') && (!default_expr || angles > 0 || (k >= 2 && view.colons(k - 2))) {
+        } else if view.punct(k, b'<')
+            && (!default_expr || angles > 0 || (k >= 2 && view.colons(k - 2)))
+        {
             // A comparison or shift in a default is not a generic argument.
             angles += 1;
-        } else if view.punct(k, b'>') && !view.after_pipe(k + 1)
+        } else if view.punct(k, b'>')
+            && !view.after_pipe(k + 1)
             && !(k > 0 && (view.pair(k - 1, b'-', b'>') || view.pair(k - 1, b'=', b'>')))
         {
             angles = angles.saturating_sub(1);
@@ -156,7 +164,9 @@ fn skip_attributes_and_visibility(view: &View<'_, '_>, from: usize, to: usize) -
     }
     if view.is_ident(k, "pub") {
         k += 1;
-        if view.punct(k, b'(') && matches!(view.ident(k + 1), Some("in" | "self" | "super" | "crate")) {
+        if view.punct(k, b'(')
+            && matches!(view.ident(k + 1), Some("in" | "self" | "super" | "crate"))
+        {
             k = view.closing(k).map_or(to, |shut| shut + 1);
         }
     }
@@ -187,7 +197,11 @@ fn cell_around_container(view: &View<'_, '_>, from: usize, to: usize) -> Option<
 
 /// A map, a set, a vec or an option, by its type's name.
 fn container(name: &str) -> bool {
-    name == "Option" || name == "VecDeque" || name.ends_with("Map") || name.ends_with("Set") || name.ends_with("Vec")
+    name == "Option"
+        || name == "VecDeque"
+        || name.ends_with("Map")
+        || name.ends_with("Set")
+        || name.ends_with("Vec")
 }
 
 #[cfg(test)]
@@ -199,43 +213,74 @@ mod tests {
 
     #[test]
     fn a_cell_around_a_container_is_reported() {
-        assert_eq!(kinds(R, "#[blaze::reflect] struct S { a: bool = X < Y, b: Cell<Option<u8>> }"), ["cell-field"]);
-        assert_eq!(kinds(R, "struct S { a: Pair<fn() -> T, U>, b: Cell<Option<u8>> }"), ["cell-field"]);
         assert_eq!(
-            found(R, "pub struct Records {\n    beginnings: RefCell<bstd::cap::Map<[u8; 16], Option<ItemKey>>>,\n}", FILE),
+            kinds(R, "#[blaze::reflect] struct S { a: bool = X < Y, b: Cell<Option<u8>> }"),
+            ["cell-field"]
+        );
+        assert_eq!(
+            kinds(R, "struct S { a: Pair<fn() -> T, U>, b: Cell<Option<u8>> }"),
+            ["cell-field"]
+        );
+        assert_eq!(
+            found(
+                R,
+                "pub struct Records {\n    beginnings: RefCell<bstd::cap::Map<[u8; 16], Option<ItemKey>>>,\n}",
+                FILE
+            ),
             [("cell-field", "beginnings: RefCell<bstd::cap::Map")]
         );
-        assert_eq!(kinds(R, "struct S { #[doc = \"x\"] pub(crate) seen: core::cell::Cell<Option<u32>> }"), ["cell-field"]);
-        assert_eq!(kinds(R, "struct S { errors: RefCell<blaze_own::cap::Vec<u32>>, rows: UnsafeCell<hashbrown::HashSet<u32, foldhash::fast::FixedState>> }"), [
-            "cell-field",
-            "cell-field"
-        ]);
+        assert_eq!(
+            kinds(R, "struct S { #[doc = \"x\"] pub(crate) seen: core::cell::Cell<Option<u32>> }"),
+            ["cell-field"]
+        );
+        assert_eq!(
+            kinds(
+                R,
+                "struct S { errors: RefCell<blaze_own::cap::Vec<u32>>, rows: UnsafeCell<hashbrown::HashSet<u32, foldhash::fast::FixedState>> }"
+            ),
+            ["cell-field", "cell-field"]
+        );
         // A tuple struct; a field after one whose type has a comma inside its angles.
         assert_eq!(kinds(R, "struct S(Vec<u8>, RefCell<VecDeque<u8>>);"), ["cell-field"]);
-        assert_eq!(kinds(R, "struct S { a: HashMap<u8, u8>, b: Cell<Option<u8>> }"), ["cell-field"]);
+        assert_eq!(
+            kinds(R, "struct S { a: HashMap<u8, u8>, b: Cell<Option<u8>> }"),
+            ["cell-field"]
+        );
         // A `where` clause's parentheses are not a tuple body.
-        assert_eq!(kinds(R, "struct S<F> where F: Fn(u32) { f: F, c: RefCell<Vec<u32>> }"), ["cell-field"]);
+        assert_eq!(
+            kinds(R, "struct S<F> where F: Fn(u32) { f: F, c: RefCell<Vec<u32>> }"),
+            ["cell-field"]
+        );
         assert_eq!(kinds(R, "struct S<F: Fn(u32)>(F, RefCell<Vec<u32>>);"), ["cell-field"]);
-        assert_eq!(kinds(R, "struct S { r#type: ::core::cell::Cell<::core::option::Option<u8>> }"), ["cell-field"]);
+        assert_eq!(
+            kinds(R, "struct S { r#type: ::core::cell::Cell<::core::option::Option<u8>> }"),
+            ["cell-field"]
+        );
     }
 
     #[test]
     fn other_cells_and_the_shared_forms_are_not() {
-        none(R, &[
-            // A counter, not a cache: its removal from `CELLS`' match would not flip this.
-            "struct S { n: Cell<u32> }",
-            // The shared form.
-            "struct S { beginnings: Memo<[u8; 16], Option<ItemKey>, Alloc<'static>> }",
-            // A container of cells, a cell in a local, an enum's field.
-            "struct S { slots: Vec<Cell<u8>> }",
-            "fn f() { let seen: RefCell<Vec<u8>> = RefCell::new(Vec::new()); }",
-            "enum E { A { c: RefCell<Vec<u8>> } }",
-            // A unit struct, and a path that is not a field (`a::b` is not `a: b`).
-            "struct S;",
-            "struct S { a: u8 } fn g() { x::RefCell::<Vec<u8>>::new(); }",
-        ]);
+        none(
+            R,
+            &[
+                // A counter, not a cache: its removal from `CELLS`' match would not flip this.
+                "struct S { n: Cell<u32> }",
+                // The shared form.
+                "struct S { beginnings: Memo<[u8; 16], Option<ItemKey>, Alloc<'static>> }",
+                // A container of cells, a cell in a local, an enum's field.
+                "struct S { slots: Vec<Cell<u8>> }",
+                "fn f() { let seen: RefCell<Vec<u8>> = RefCell::new(Vec::new()); }",
+                "enum E { A { c: RefCell<Vec<u8>> } }",
+                // A unit struct, and a path that is not a field (`a::b` is not `a: b`).
+                "struct S;",
+                "struct S { a: u8 } fn g() { x::RefCell::<Vec<u8>>::new(); }",
+            ],
+        );
         // Test code: `exempt: TestBits::ANY` (set NONE and this flips).
-        assert!(found(R, "struct S { c: RefCell<Vec<u8>> }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(R, "struct S { c: RefCell<Vec<u8>> }", Scope::file(TestBits::CFG, false, false))
+                .is_empty()
+        );
         // The control for the container test: `container` answering true for every name flips
         // the counter above; the cell list without `Cell` flips the second reported case.
     }

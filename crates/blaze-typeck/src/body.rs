@@ -12,7 +12,8 @@ use crate::error::table_alloc;
 
 use crate::error::{CheckError, Malformed};
 use crate::ids::{
-    Edition, ExprId, FloatTy, ItemKey, LangItem, List, Mutbl, Name, PatId, PathIdx, Range, ScopeId, StmtId,
+    Edition, ExprId, FloatTy, ItemKey, LangItem, List, Mutbl, Name, PatId, PathIdx, Range, ScopeId,
+    StmtId,
 };
 use crate::portable::{PTy, PTys};
 
@@ -102,59 +103,147 @@ pub enum Expr {
     Path(PathIdx),
     Paren(ExprId),
     /// `{ stmts; tail }`; `stmts` in `BodyView::stmt_lists`.
-    Block { stmts: List, tail: Option<ExprId>, scope: ScopeId },
-    If { cond: ExprId, then: ExprId, else_: Option<ExprId> },
+    Block {
+        stmts: List,
+        tail: Option<ExprId>,
+        scope: ScopeId,
+    },
+    If {
+        cond: ExprId,
+        then: ExprId,
+        else_: Option<ExprId>,
+    },
     /// `let pat = init` in a condition (`if let`, `while let`, a let chain's operand): `bool`,
     /// `pat`'s bindings in scope in the branch the condition guards (rustc's `ExprKind::Let`).
-    Let { pat: PatId, init: ExprId },
+    Let {
+        pat: PatId,
+        init: ExprId,
+    },
     /// `arms` in `BodyView::arms`.
-    Match { scrutinee: ExprId, arms: List },
-    Loop { body: ExprId },
+    Match {
+        scrutinee: ExprId,
+        arms: List,
+    },
+    Loop {
+        body: ExprId,
+    },
     /// `target` is the loop or labelled block it leaves.
-    Break { value: Option<ExprId>, target: ExprId },
-    Continue { target: ExprId },
-    Return { value: Option<ExprId> },
+    Break {
+        value: Option<ExprId>,
+        target: ExprId,
+    },
+    Continue {
+        target: ExprId,
+    },
+    Return {
+        value: Option<ExprId>,
+    },
     /// `become value` (RFC 3407 explicit tail call): type-checks `value` against the enclosing
     /// function's return type and diverges (`!`).
-    Become { value: ExprId },
+    Become {
+        value: ExprId,
+    },
     /// `args` in `BodyView::expr_lists`.
-    Call { callee: ExprId, args: List },
+    Call {
+        callee: ExprId,
+        args: List,
+    },
     /// `generic_args` in `BodyView::type_lists`, `args` in `expr_lists`.
-    MethodCall { receiver: ExprId, name: Name, generic_args: List, args: List, scope: ScopeId },
-    Field { base: ExprId, name: Name },
-    TupleField { base: ExprId, index: u32 },
-    Unary { op: UnOp, operand: ExprId },
-    Binary { op: BinOp, lhs: ExprId, rhs: ExprId },
-    Assign { lhs: ExprId, rhs: ExprId },
-    AssignOp { op: BinOp, lhs: ExprId, rhs: ExprId },
-    Ref { mutbl: Mutbl, operand: ExprId },
+    MethodCall {
+        receiver: ExprId,
+        name: Name,
+        generic_args: List,
+        args: List,
+        scope: ScopeId,
+    },
+    Field {
+        base: ExprId,
+        name: Name,
+    },
+    TupleField {
+        base: ExprId,
+        index: u32,
+    },
+    Unary {
+        op: UnOp,
+        operand: ExprId,
+    },
+    Binary {
+        op: BinOp,
+        lhs: ExprId,
+        rhs: ExprId,
+    },
+    Assign {
+        lhs: ExprId,
+        rhs: ExprId,
+    },
+    AssignOp {
+        op: BinOp,
+        lhs: ExprId,
+        rhs: ExprId,
+    },
+    Ref {
+        mutbl: Mutbl,
+        operand: ExprId,
+    },
     /// `ty` in `BodyView::types`.
-    Cast { operand: ExprId, ty: PTy },
-    Tuple { elems: List },
-    Array { elems: List },
+    Cast {
+        operand: ExprId,
+        ty: PTy,
+    },
+    Tuple {
+        elems: List,
+    },
+    Array {
+        elems: List,
+    },
     /// `[elem; len]`: `len` in `BodyView::types`, a const term of `usize` (a `ConstValue`, a
     /// `ConstParam`, or an `Infer` hole for `_`). `count` is the length's own expression when
     /// the body holds one (`[0; HELD]`'s `HELD`, `[0; 4]`'s `4`; none for `_`): it is checked
     /// as an expression of type `usize` (the Reference, "Array expressions": "`len` ... a
     /// constant expression ... of type `usize`") and its type recorded like any other's. It is
     /// a constant context: it captures nothing.
-    Repeat { elem: ExprId, len: PTy, count: Option<ExprId> },
+    Repeat {
+        elem: ExprId,
+        len: PTy,
+        count: Option<ExprId>,
+    },
     /// `fields` in `BodyView::field_inits`; what the fields it does not write are taken from
     /// in `base` ([`StructBase`]).
-    Struct { path: PathIdx, fields: List, base: StructBase },
+    Struct {
+        path: PathIdx,
+        fields: List,
+        base: StructBase,
+    },
     /// Anonymous structural record literal `{ a: 1, b: 2 }` or `{ a: 9, ..base }`.
     /// `fields` in `BodyView::field_inits` in written order.
-    Record { fields: List, base: StructBase },
-    Index { base: ExprId, index: ExprId },
+    Record {
+        fields: List,
+        base: StructBase,
+    },
+    Index {
+        base: ExprId,
+        index: ExprId,
+    },
     /// `params` in `pat_lists`; `param_tys` in `BodyView::opt_types`, one per param.
     /// `is_async`: `async |..| body`, whose call returns a future of `body` (and `ret`, when
     /// written, is that future's output).
     /// `is_move`: written `move` (every capture by value: the Reference, "Capture modes").
-    Closure { params: List, param_tys: List, ret: Option<PTy>, body: ExprId, is_async: bool, is_move: bool },
+    Closure {
+        params: List,
+        param_tys: List,
+        ret: Option<PTy>,
+        body: ExprId,
+        is_async: bool,
+        is_move: bool,
+    },
     /// `format_args!(..)`, not desugared: `core::fmt::Arguments`. `args` in `expr_lists`;
     /// `uses` in `BodyView::fmt_uses`, one per placeholder that reads an argument (an argument
     /// used twice has two).
-    FormatArgs { args: List, uses: List },
+    FormatArgs {
+        args: List,
+        uses: List,
+    },
     /// `operand.await`: `<T as IntoFuture>::Output`; only in an async body.
     Await(ExprId),
     /// `operand.do`: `<T as Request>::Answer`; one-shot lexical algebraic effect suspension.
@@ -162,26 +251,47 @@ pub enum Expr {
     /// `defer { body }`: lexical scope-exit cleanup block, type `()`.
     Defer(ExprId),
     /// `async { body }` / `async move { body }`.
-    AsyncBlock { body: ExprId, capture: Capture },
+    AsyncBlock {
+        body: ExprId,
+        capture: Capture,
+    },
     /// `_`: only the left side of an assignment (`_ = f()`), where it discards the value.
     Underscore,
     /// `builtin # offset_of(ty, a.0.b)` (`core::mem::offset_of!`): a `usize`, each step of the
     /// field path (in `BodyView::segments`, no arguments) a field of the type before it; a
     /// tuple's or a tuple struct's field named by its digits ([`Name::of_index`]); an enum's step names a variant, the next one its field
     /// (`offset_of_enum`). Its value is the layout's, not this crate's.
-    OffsetOf { ty: PTy, fields: List },
+    OffsetOf {
+        ty: PTy,
+        fields: List,
+    },
     /// `&raw const place` / `&raw mut place`: `*const T` / `*mut T`, no reference made.
-    RawRef { mutbl: Mutbl, operand: ExprId },
+    RawRef {
+        mutbl: Mutbl,
+        operand: ExprId,
+    },
     /// `&out place`: write-only definite-initialization output reference borrow.
-    OutRef { operand: ExprId },
+    OutRef {
+        operand: ExprId,
+    },
     /// `const { stmts; tail }`: an inline constant, a block typed in this body's inference (as
     /// rustc types it with its typeck root) that sees no local of the body.
-    ConstBlock { stmts: List, tail: Option<ExprId>, scope: ScopeId },
+    ConstBlock {
+        stmts: List,
+        tail: Option<ExprId>,
+        scope: ScopeId,
+    },
     /// `asm!` (blaze-zir's `AsmForm`, body/asm.rs): `pieces` in `BodyView::asm_pieces`,
     /// `operands` in `asm_operands`, `clobber_abis` in `asm_clobbers` (ranges of `asm_text`),
     /// `options` the `AsmForm` bits (`ASM_NORETURN` ..), `arch` the target's, which the
     /// lowering read as `cfg` atoms at the `asm!`. `()`, or `!` with `noreturn`.
-    Asm { pieces: List, operands: List, options: u16, clobber_abis: List, arch: crate::asm::AsmArch },
+    Asm {
+        pieces: List,
+        operands: List,
+        options: u16,
+        clobber_abis: List,
+        arch: crate::asm::AsmArch,
+    },
 }
 
 /// How a closure or an async block captures what it names.
@@ -248,27 +358,61 @@ impl FmtTrait {
 pub enum Pat {
     Missing,
     Wild,
-    Bind { ann: BindAnn, name: Name, sub: Option<PatId>, ty: Option<PTy> },
+    Bind {
+        ann: BindAnn,
+        name: Name,
+        sub: Option<PatId>,
+        ty: Option<PTy>,
+    },
     /// `rest` is the position of `..`, if any.
-    Tuple { elems: List, rest: Option<u32> },
-    Ref { mutbl: Mutbl, inner: PatId },
+    Tuple {
+        elems: List,
+        rest: Option<u32>,
+    },
+    Ref {
+        mutbl: Mutbl,
+        inner: PatId,
+    },
     Lit(Lit),
     /// `-lit`.
     NegLit(Lit),
     /// A unit struct, unit variant or const.
     Path(PathIdx),
-    TupleStruct { path: PathIdx, elems: List, rest: Option<u32> },
+    TupleStruct {
+        path: PathIdx,
+        elems: List,
+        rest: Option<u32>,
+    },
     /// `fields` in `BodyView::field_pats`.
-    Struct { path: PathIdx, fields: List, rest: bool },
+    Struct {
+        path: PathIdx,
+        fields: List,
+        rest: bool,
+    },
     /// Structural record pattern `{ a, b: p, .. }`; `fields` in `BodyView::field_pats`.
-    Record { fields: List, rest: bool },
-    Or { alts: List },
+    Record {
+        fields: List,
+        rest: bool,
+    },
+    Or {
+        alts: List,
+    },
     /// `elems` holds the `..` (a `Wild`, or `x @ ..`) at `rest`, if any.
-    Slice { elems: List, rest: Option<u32> },
+    Slice {
+        elems: List,
+        rest: Option<u32>,
+    },
     /// `lo..=hi`, `lo..hi`, `lo..`, `..=hi`: each end a `Lit`, `NegLit` or `Path` pattern.
-    Range { lo: Option<PatId>, hi: Option<PatId>, inclusive: bool },
+    Range {
+        lo: Option<PatId>,
+        hi: Option<PatId>,
+        inclusive: bool,
+    },
     /// `re"..."` / `re#"..."#`: raw regex pattern bytes stored at `asm_text[first..first + len]`.
-    Regex { first: u32, len: u32 },
+    Regex {
+        first: u32,
+        len: u32,
+    },
 }
 
 /// A statement.
@@ -579,8 +723,13 @@ fn edition_in<I: Ord + Copy>(runs: &[(I, Edition)], id: I, body: Edition) -> Edi
     }
 }
 
-pub(crate) fn slice<'b, T>(column: &'static str, all: &'b [T], l: List) -> Result<&'b [T], CheckError> {
-    l.start.checked_add(l.len)
+pub(crate) fn slice<'b, T>(
+    column: &'static str,
+    all: &'b [T],
+    l: List,
+) -> Result<&'b [T], CheckError> {
+    l.start
+        .checked_add(l.len)
         .and_then(|end| all.get((l.start as usize)..(end as usize)))
         .ok_or(CheckError::Malformed(Malformed::List { column, start: l.start, len: l.len }))
 }
@@ -622,9 +771,14 @@ impl<'b> BodyView<'b> {
 
     /// Whether the body contains logical syntax, independently of its owner's mode.
     pub(crate) fn needs_erasure(&self) -> bool {
-        !self.ghost_lets.is_empty() || !self.ghost_blocks.is_empty() || !self.proof_blocks.is_empty()
-            || !self.requires.is_empty() || !self.ensures.is_empty() || self.ensures_ret.is_some()
-            || !self.decreases.is_empty() || !self.recommends.is_empty()
+        !self.ghost_lets.is_empty()
+            || !self.ghost_blocks.is_empty()
+            || !self.proof_blocks.is_empty()
+            || !self.requires.is_empty()
+            || !self.ensures.is_empty()
+            || self.ensures_ret.is_some()
+            || !self.decreases.is_empty()
+            || !self.recommends.is_empty()
     }
 
     pub(crate) fn verification_block(&self, e: ExprId) -> bool {
@@ -646,7 +800,13 @@ impl<'b> BodyView<'b> {
     }
 
     /// The written non-elided lifetime at `(closure, param, path, own)`, if any.
-    pub fn closure_param_region(&self, closure: ExprId, param: u32, path: u64, own: u32) -> Option<WrittenRegion> {
+    pub fn closure_param_region(
+        &self,
+        closure: ExprId,
+        param: u32,
+        path: u64,
+        own: u32,
+    ) -> Option<WrittenRegion> {
         let key = (closure.0, param, path, own);
         let at = self
             .closure_param_regions
@@ -675,18 +835,18 @@ impl<'b> BodyView<'b> {
         slice("fmt_uses", self.fmt_uses, l)
     }
 
-    pub(crate) fn asm_operand_list(&self, l: List) -> Result<&'b [crate::asm::AsmOperand], CheckError> {
+    pub(crate) fn asm_operand_list(
+        &self,
+        l: List,
+    ) -> Result<&'b [crate::asm::AsmOperand], CheckError> {
         slice("asm_operands", self.asm_operands, l)
     }
 
     /// The `len` bytes of `asm_text` at `first`.
     pub(crate) fn asm_text_at(&self, first: u32, len: u32) -> Result<&'b str, CheckError> {
         let end = first.checked_add(len);
-        end.and_then(|end| self.asm_text.get((first as usize)..(end as usize))).ok_or(CheckError::Malformed(Malformed::List {
-            column: "asm_text",
-            start: first,
-            len,
-        }))
+        end.and_then(|end| self.asm_text.get((first as usize)..(end as usize)))
+            .ok_or(CheckError::Malformed(Malformed::List { column: "asm_text", start: first, len }))
     }
 
     /// The `len` bytes of a `Pat::Regex` pattern at `first` in the body's text buffer.
@@ -780,9 +940,6 @@ impl<'b> BodyView<'b> {
         self.unsafe_blocks.binary_search(&e).is_ok()
     }
 
-
-
-
     /// Whether statement `s` was written `region [mut] r = expr;`.
     #[inline]
     pub fn is_region_stmt(&self, s: StmtId) -> bool {
@@ -838,7 +995,11 @@ impl<'b> BodyView<'b> {
     /// statements' initialisers and `else`s and its tail, a match's guards and arm bodies, a
     /// struct literal's field values and base, an `asm!`'s operand expressions. Patterns,
     /// types and items are not expressions and are not pushed.
-    pub(crate) fn children(&self, e: Expr, out: &mut alloc::vec::Vec<ExprId>) -> Result<(), CheckError> {
+    pub(crate) fn children(
+        &self,
+        e: Expr,
+        out: &mut alloc::vec::Vec<ExprId>,
+    ) -> Result<(), CheckError> {
         match e {
             Expr::Missing
             | Expr::Lit(_)
@@ -889,11 +1050,15 @@ impl<'b> BodyView<'b> {
                 out.push(receiver);
                 crate::error::extend(&mut *out, self.expr_list(args)?).map_err(table_alloc)?;
             }
-            Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
+            Expr::Binary { lhs, rhs, .. }
+            | Expr::Assign { lhs, rhs }
+            | Expr::AssignOp { lhs, rhs, .. } => {
                 out.extend([lhs, rhs]);
             }
             Expr::Index { base, index } => out.extend([base, index]),
-            Expr::Tuple { elems } | Expr::Array { elems } | Expr::FormatArgs { args: elems, .. } => {
+            Expr::Tuple { elems }
+            | Expr::Array { elems }
+            | Expr::FormatArgs { args: elems, .. } => {
                 crate::error::extend(&mut *out, self.expr_list(elems)?).map_err(table_alloc)?;
             }
             Expr::Asm { operands, .. } => {

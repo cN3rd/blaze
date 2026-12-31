@@ -158,7 +158,12 @@ struct Rank {
 /// uses ranks first (a name with a leading `_` is unused on purpose and never counts); (3)
 /// spelling: edit distance with transposition, at most `max(len, 3) / 3` for a candidate that (2)
 /// does not rank; (4) nearness of declaration. Two best equal on every count: [`Pick::Tied`].
-pub fn pick(s: &Suggests, hole: &Hole, text: &dyn NameText, rules: Rules) -> Result<Pick, PickError> {
+pub fn pick(
+    s: &Suggests,
+    hole: &Hole,
+    text: &dyn NameText,
+    rules: Rules,
+) -> Result<Pick, PickError> {
     let written = text.bytes(hole.at).ok_or(PickError::NotInText(hole.at))?;
     let limit = written.len().max(3) / 3;
     // A partial ranking is unsafe for automatic fixes. Decline the entire pick if the
@@ -203,7 +208,11 @@ pub fn pick(s: &Suggests, hole: &Hole, text: &dyn NameText, rules: Rules) -> Res
     Ok(match (best, second) {
         (None, _) => Pick::Nothing,
         (Some((b, x)), Some((s2, y))) if b == s2 => {
-            if x.name.start <= y.name.start { Pick::Tied(x, y) } else { Pick::Tied(y, x) }
+            if x.name.start <= y.name.start {
+                Pick::Tied(x, y)
+            } else {
+                Pick::Tied(y, x)
+            }
         }
         (Some((b, c)), _) if b.used == 0 => Pick::Unused(c),
         (Some((_, c)), _) => Pick::Spelled(c),
@@ -235,8 +244,12 @@ fn binding_name(pattern: &[u8]) -> Option<(usize, &[u8])> {
 /// Edit distance with adjacent transposition (optimal string alignment), over bytes.
 /// Three rows of the shorter operand suffice. Charging the full grid first bounds
 /// both work and scratch space, including the empty-string case.
-fn distance(a: &[u8], b: &[u8], row: &mut alloc::vec::Vec<u32>, cells: &mut usize) -> Result<u32, Limit>
-{
+fn distance(
+    a: &[u8],
+    b: &[u8],
+    row: &mut alloc::vec::Vec<u32>,
+    cells: &mut usize,
+) -> Result<u32, Limit> {
     let (a, b) = if a.len() < b.len() { (b, a) } else { (a, b) };
     let w = b.len().checked_add(1).ok_or(Limit::Steps)?;
     let cost = a.len().checked_add(1).and_then(|n| n.checked_mul(w)).ok_or(Limit::Steps)?;
@@ -257,7 +270,11 @@ fn distance(a: &[u8], b: &[u8], row: &mut alloc::vec::Vec<u32>, cells: &mut usiz
             let mut d = (*row.get(prev + j + 1).ok_or(Limit::Table)? + 1)
                 .min(*row.get(cur + j).ok_or(Limit::Table)? + 1)
                 .min(*row.get(prev + j).ok_or(Limit::Table)? + cost);
-            if i > 0 && j > 0 && x == *b.get(j - 1).ok_or(Limit::Table)? && *a.get(i - 1).ok_or(Limit::Table)? == y {
+            if i > 0
+                && j > 0
+                && x == *b.get(j - 1).ok_or(Limit::Table)?
+                && *a.get(i - 1).ok_or(Limit::Table)? == y
+            {
                 d = d.min(*row.get(before + j - 1).ok_or(Limit::Table)? + 1);
             }
             *row.get_mut(cur + j + 1).ok_or(Limit::Table)? = d;
@@ -301,7 +318,11 @@ fn operand_type(f: &Facts<'_>, parent: &[u32], e: ExprId) -> Result<Option<PTy>,
     }
     let other = if lhs == e { rhs } else { lhs };
     let Some(&t) = f.expr_ty.get(other.ix()) else { return Ok(None) };
-    Ok(matches!(f.types.node(t)?, PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)).then_some(t))
+    Ok(matches!(
+        f.types.node(t)?,
+        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
+    )
+    .then_some(t))
 }
 
 /// Whether a candidate of type `t` fits `expected`: equal, or either side unknown.
@@ -336,9 +357,9 @@ pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
     // These dense columns require exactly one slot per input row. No reservation
     // is based on an expression or pattern id from the body.
     let mut parent = Vec::<u32>::new();
-    ({  crate::error::resize(&mut parent, n, NONE) }).map_err(table_alloc)?;
+    ({ crate::error::resize(&mut parent, n, NONE) }).map_err(table_alloc)?;
     let mut used = Vec::<bool>::new();
-    ({  crate::error::resize(&mut used, f.body.pats.len(), false) }).map_err(table_alloc)?;
+    ({ crate::error::resize(&mut used, f.body.pats.len(), false) }).map_err(table_alloc)?;
     let mut kids = Vec::<ExprId>::new();
     for (i, &e) in f.body.exprs.iter().enumerate() {
         steps = steps.checked_add(1).ok_or(step_limit)?;
@@ -378,8 +399,7 @@ pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
         loop {
             remaining = remaining.checked_sub(1).ok_or(step_limit)?;
             steps = steps.checked_add(1).ok_or(step_limit)?;
-            let &p = parent.get(child.ix())
-                .ok_or(CheckError::Malformed(Malformed::Expr(child)))?;
+            let &p = parent.get(child.ix()).ok_or(CheckError::Malformed(Malformed::Expr(child)))?;
             if p == NONE {
                 break;
             }
@@ -391,7 +411,9 @@ pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
                     let mut k = list.len();
                     for (j, &s) in list.iter().enumerate() {
                         let holds = match f.body.stmt(s)? {
-                            Stmt::Let { init, else_, .. } => init == Some(child) || else_ == Some(child),
+                            Stmt::Let { init, else_, .. } => {
+                                init == Some(child) || else_ == Some(child)
+                            }
                             Stmt::Expr { expr, .. } => expr == child,
                             Stmt::Item => false,
                         };
@@ -416,20 +438,50 @@ pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
                     }
                 }
                 Expr::Closure { params, body, .. } if body == child => {
-                    ({  crate::error::extend(&mut pats, f.body.pat_list(params)?) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut pats, f.body.pat_list(params)?) })
+                        .map_err(table_alloc)?;
                 }
                 Expr::If { cond, then, .. } if then == child => lets.push(cond),
                 Expr::Binary { op: BinOp::And, lhs, rhs } if rhs == child => lets.push(lhs),
-                Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
-                | Expr::If { .. } | Expr::Let { .. } | Expr::Loop { .. } | Expr::Break { .. }
-                | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-                | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-                | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                | Expr::OutRef { .. } | Expr::Asm { .. } => {}
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local(..)
+                | Expr::Path(..)
+                | Expr::Paren(..)
+                | Expr::If { .. }
+                | Expr::Let { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::Closure { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::Asm { .. } => {}
             }
             // `let` operands of a condition (a let chain): their patterns.
             while let Some(c) = lets.pop() {
@@ -437,18 +489,50 @@ pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
                 steps = steps.checked_add(1).ok_or(step_limit)?;
                 match f.body.expr(c)? {
                     Expr::Let { pat, .. } => pats.push(pat),
-                    Expr::Binary { op: BinOp::And, lhs, rhs } => {  crate::error::extend(&mut lets, &[rhs, lhs]) }.map_err(table_alloc)?,
+                    Expr::Binary { op: BinOp::And, lhs, rhs } => {
+                        { crate::error::extend(&mut lets, &[rhs, lhs]) }.map_err(table_alloc)?
+                    }
                     Expr::Paren(x) => lets.push(x),
-                    Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
-                    | Expr::If { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
-                    | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-                    | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-                    | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                    | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                    | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                    | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                    | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                    | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {}
+                    Expr::Missing
+                    | Expr::Lit(..)
+                    | Expr::Local(..)
+                    | Expr::Path(..)
+                    | Expr::Block { .. }
+                    | Expr::If { .. }
+                    | Expr::Match { .. }
+                    | Expr::Loop { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Return { .. }
+                    | Expr::Become { .. }
+                    | Expr::Call { .. }
+                    | Expr::MethodCall { .. }
+                    | Expr::Field { .. }
+                    | Expr::TupleField { .. }
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+                    | Expr::Assign { .. }
+                    | Expr::AssignOp { .. }
+                    | Expr::Ref { .. }
+                    | Expr::Cast { .. }
+                    | Expr::Tuple { .. }
+                    | Expr::Array { .. }
+                    | Expr::Repeat { .. }
+                    | Expr::Struct { .. }
+                    | Expr::Record { .. }
+                    | Expr::Index { .. }
+                    | Expr::Closure { .. }
+                    | Expr::FormatArgs { .. }
+                    | Expr::Await(..)
+                    | Expr::Do(..)
+                    | Expr::Defer(..)
+                    | Expr::AsyncBlock { .. }
+                    | Expr::Underscore
+                    | Expr::OffsetOf { .. }
+                    | Expr::RawRef { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::ConstBlock { .. }
+                    | Expr::Asm { .. } => {}
                 }
             }
             if !pats.is_empty() {
@@ -462,7 +546,7 @@ pub(crate) fn collect(f: &Facts<'_>) -> Result<Suggests, CheckError> {
         }
         if !locals_end {
             pats.clear();
-            ({  crate::error::extend(&mut pats, f.body.params) }).map_err(table_alloc)?;
+            ({ crate::error::extend(&mut pats, f.body.params) }).map_err(table_alloc)?;
             add_bindings(f, &pats, depth, expected, &used, &mut seen, &mut out, &mut steps)?;
         }
         let len = crate::table_index(out.cands.len())?.checked_sub(first).ok_or(table_limit)?;
@@ -499,13 +583,26 @@ fn add_bindings(
                     if !seen.insert(name.0) {
                         continue;
                     }
-                    let ty = f.local_ty.get(p.ix()).copied().ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
+                    let ty = f
+                        .local_ty
+                        .get(p.ix())
+                        .copied()
+                        .ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
                     if fits(f.types, ty, expected)? {
-                        let unused = !*used.get(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
-                        out.cands.push(Cand { taken: Taken::Local(p), name: f.body.pat_range(p), ty, unused, depth });
+                        let unused =
+                            !*used.get(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
+                        out.cands.push(Cand {
+                            taken: Taken::Local(p),
+                            name: f.body.pat_range(p),
+                            ty,
+                            unused,
+                            depth,
+                        });
                     }
                 }
-                Pat::Tuple { elems, .. } | Pat::Slice { elems, .. } | Pat::TupleStruct { elems, .. } => {
+                Pat::Tuple { elems, .. }
+                | Pat::Slice { elems, .. }
+                | Pat::TupleStruct { elems, .. } => {
                     // Reversed, so the stack pops them as written.
                     let children = f.body.pat_list(elems)?;
                     if children.len() > remaining.saturating_sub(stack.len()) {
@@ -523,7 +620,13 @@ fn add_bindings(
                 }
                 // Every alternative binds the same names: the first says them.
                 Pat::Or { alts } => stack.extend(f.body.pat_list(alts)?.first().copied()),
-                Pat::Missing | Pat::Wild | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Regex { .. } => {}
+                Pat::Missing
+                | Pat::Wild
+                | Pat::Lit(_)
+                | Pat::NegLit(_)
+                | Pat::Path(_)
+                | Pat::Range { .. }
+                | Pat::Regex { .. } => {}
             }
         }
     }

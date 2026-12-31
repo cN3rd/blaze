@@ -3,7 +3,9 @@
 //! module. The library's kind of the item it found picks the checker's [`Def`]; a struct or
 //! variant named as a value needs its ADT's record (its constructor kind).
 
-use blaze_typeck::{Def, Fetch, MissWhy, Name, PNode, PTy, PathAnswer, PathIdx, PathMiss, PathRes, Prim, ScopeId};
+use blaze_typeck::{
+    Def, Fetch, MissWhy, Name, PNode, PTy, PathAnswer, PathIdx, PathMiss, PathRes, Prim, ScopeId,
+};
 
 use super::locals::{LocalGap, LocalKind, LocalNs};
 
@@ -90,7 +92,8 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                     // read: there a built-in `Self` is the built-in type itself, as
                     // `i128::MAX_STR_LEN` names it.
                     Some(n) => {
-                        let no_impl = self.store.fns.get(&self.owner).is_some_and(|f| f.container.is_none());
+                        let no_impl =
+                            self.store.fns.get(&self.owner).is_some_and(|f| f.container.is_none());
                         match prim_of(*n) {
                             Some(p) if no_impl => Ok(PathRes { def: Def::Prim(p), consumed: 1 }),
                             Some(_) | None => Ok(PathRes { def: Def::SelfTy, consumed: 1 }),
@@ -111,27 +114,47 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         // token keeps its mark"; the one rule, blaze-zir `mark_site::site_of`): a `macro`
         // item's name at its definition's module, `$crate` as its mark's crate, every other
         // path (a `macro_rules!` item name too) at the call, the body's module.
-        let Ok(path) = usize::try_from(p.0) else { return self.gap(Gap::Site { path: p.0, why: None }) };
+        let Ok(path) = usize::try_from(p.0) else {
+            return self.gap(Gap::Site { path: p.0, why: None });
+        };
         let block = Some(scope.0);
         let (marks, namespaces, scope_owner) = (self.path_marks, self.path_ns, self.owner);
-        let Some(&mark) = marks.get(path) else { return self.gap(Gap::Site { path: p.0, why: None }) };
+        let Some(&mark) = marks.get(path) else {
+            return self.gap(Gap::Site { path: p.0, why: None });
+        };
         // The namespace the path's site resolves it in, parallel to its mark (blaze-zir
         // `TypeckBody::path_ns`): a struct expression's or pattern's path is a type's
         // (rustc `PathSource::Struct`), so `libc::flock { .. }` is `struct flock` beside
         // `fn flock`.
-        let Some(&ns) = namespaces.get(path) else { return self.gap(Gap::Site { path: p.0, why: None }) };
+        let Some(&ns) = namespaces.get(path) else {
+            return self.gap(Gap::Site { path: p.0, why: None });
+        };
         let ns = match ns {
             blaze_typeck::zir::PathNs::Type => Ns::Type,
             blaze_typeck::zir::PathNs::Value => Ns::Value,
         };
-        let site = match super::item_site::site_in(self.names, mark, first, first == "{{root}}", self.module) {
+        let site = match super::item_site::site_in(
+            self.names,
+            mark,
+            first,
+            first == "{{root}}",
+            self.module,
+        ) {
             Ok(site) => site,
             Err(why) => return self.gap(Gap::Site { path: p.0, why: Some(why) }),
         };
         let mut at_module = site.module;
         let mut local_type = None;
         let (found, via_glob) = match super::scope_table::value_prefix(
-            &self.resolver(), &self.store.locals, scope_owner, self.module, block, first, written.len() == 1, ns, mark
+            &self.resolver(),
+            &self.store.locals,
+            scope_owner,
+            self.module,
+            block,
+            first,
+            written.len() == 1,
+            ns,
+            mark,
         ) {
             Ok(prefix) => prefix,
             Err(gap) => return self.gap(Gap::Local(gap)),
@@ -154,31 +177,58 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                 // `Write::write_fmt`): the path to it is read at its block's module. A block's
                 // `mod` and `extern crate` the same: `util::Mask`, `c::cmp::max` continue into
                 // the module's items or the crate's root, which the solver reads there.
-                LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::TypeAlias | LocalKind::Trait | LocalKind::Mod | LocalKind::ExternCrate => match row.module {
+                LocalKind::Struct
+                | LocalKind::Enum
+                | LocalKind::Union
+                | LocalKind::TypeAlias
+                | LocalKind::Trait
+                | LocalKind::Mod
+                | LocalKind::ExternCrate => match row.module {
                     Some(m) => {
                         at_module = m;
                         local_type = Some(row);
                         None
                     }
-                    None => return self.gap(Gap::Local(LocalGap { item: row.key, form: row.kind.unplaced(), range: row.range })),
+                    None => {
+                        return self.gap(Gap::Local(LocalGap {
+                            item: row.key,
+                            form: row.kind.unplaced(),
+                            range: row.range,
+                        }));
+                    }
                 },
-                LocalKind::Fn | LocalKind::Const if self.store.fns.contains_key(&k) => Some(if row.kind == LocalKind::Fn { Def::Fn(k) } else { Def::Const(k) }),
-                LocalKind::Fn | LocalKind::Const | LocalKind::Static if !self.store.fns.contains_key(&k) => return self.fill(Fill::Store(Want::Fn(row.key))),
+                LocalKind::Fn | LocalKind::Const if self.store.fns.contains_key(&k) => {
+                    Some(if row.kind == LocalKind::Fn { Def::Fn(k) } else { Def::Const(k) })
+                }
+                LocalKind::Fn | LocalKind::Const | LocalKind::Static
+                    if !self.store.fns.contains_key(&k) =>
+                {
+                    return self.fill(Fill::Store(Want::Fn(row.key)));
+                }
                 LocalKind::Static => match self.store.statics.get(&k) {
                     Some(&m) => Some(Def::Static(k, m)),
                     None => return self.want(k),
                 },
-                LocalKind::Fn | LocalKind::Const | LocalKind::Impl | LocalKind::ExternBlock | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other => return self.gap(Gap::Local(LocalGap { item: row.key, form: row.kind.form(), range: row.range })),
+                LocalKind::Fn
+                | LocalKind::Const
+                | LocalKind::Impl
+                | LocalKind::ExternBlock
+                | LocalKind::MacroRules
+                | LocalKind::MacroDef
+                | LocalKind::Other => {
+                    return self.gap(Gap::Local(LocalGap {
+                        item: row.key,
+                        form: row.kind.form(),
+                        range: row.range,
+                    }));
+                }
             };
             if let Some(def) = def {
                 return Ok(Ok(PathRes { def, consumed: 1 }));
             }
         }
         let mut shadowed_ty_param = None;
-        if via_use.is_none()
-            && via_glob.is_none()
-            && local_type.is_none()
-        {
+        if via_use.is_none() && via_glob.is_none() && local_type.is_none() {
             let Some(&head) = segments.first() else { return Ok(Err(PathMiss::Whole)) };
             if let Some(&(_, i)) = self.params.iter().find(|(n, _)| *n == head) {
                 // Type parameters live only in the type namespace, while const parameters live in the
@@ -201,7 +251,11 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         // Whether the path is read at the body's module exactly as written (no item of a
         // block, no local `use`, no `$crate`): the one case the body's conversion expands an
         // alias in ([`AliasPaths::expand`], which asks the same way).
-        let plain = via_use.is_none() && via_glob.is_none() && local_type.is_none() && site.module == self.module && !written.iter().any(|t| *t == "$crate");
+        let plain = via_use.is_none()
+            && via_glob.is_none()
+            && local_type.is_none()
+            && site.module == self.module
+            && !written.iter().any(|t| *t == "$crate");
         let mut shift = 0u32;
         if let Some(hit) = &via_glob {
             let mut through = SmallPathBuf::with_capacity(hit.path.len() + written.len() + 1);
@@ -223,11 +277,19 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         }
         let mut use_dollar = None;
         if let Some(row) = via_use {
-            let expanded = match expand_local_use(self.names, &self.store.locals, scope_owner, self.module, row, written.get(1..).unwrap_or(&[])) {
+            let expanded = match expand_local_use(
+                self.names,
+                &self.store.locals,
+                scope_owner,
+                self.module,
+                row,
+                written.get(1..).unwrap_or(&[]),
+            ) {
                 Ok(e) => e,
                 Err(gap) => return self.gap(Gap::Local(gap)),
             };
-            let mut through = SmallPathBuf::with_capacity(expanded.segments.len() + usize::from(expanded.abs));
+            let mut through =
+                SmallPathBuf::with_capacity(expanded.segments.len() + usize::from(expanded.abs));
             if expanded.abs {
                 through.push("{{root}}");
             }
@@ -278,11 +340,30 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                     && via_glob.is_none()
                     && local_type.is_none()
                 {
-                    if let Some(row) = self.store.locals.find(scope_owner, block, first, LocalNs::Value) {
+                    if let Some(row) =
+                        self.store.locals.find(scope_owner, block, first, LocalNs::Value)
+                    {
                         if row.kind == LocalKind::Use {
-                            if let Ok(expanded) = expand_local_use(self.names, &self.store.locals, scope_owner, self.module, row, &[]) {
-                                if let Ok(t) = self.resolver().path_with(expanded.module, expanded.dollar, expanded.abs, &expanded.segments, Ns::Type) {
-                                    return Ok(Err(PathMiss::At { segment: 0, after: None, why: MissWhy::NotAValue(checker_of(t.key)) }));
+                            if let Ok(expanded) = expand_local_use(
+                                self.names,
+                                &self.store.locals,
+                                scope_owner,
+                                self.module,
+                                row,
+                                &[],
+                            ) {
+                                if let Ok(t) = self.resolver().path_with(
+                                    expanded.module,
+                                    expanded.dollar,
+                                    expanded.abs,
+                                    &expanded.segments,
+                                    Ns::Type,
+                                ) {
+                                    return Ok(Err(PathMiss::At {
+                                        segment: 0,
+                                        after: None,
+                                        why: MissWhy::NotAValue(checker_of(t.key)),
+                                    }));
                                 }
                             }
                         }
@@ -295,18 +376,24 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                 // turso's `value.map(str::to_owned)`) and when `use std::u8;` is in a block
                 // (`shift > 0`, termcolor's `fn parse_number { use std::u8; u8::from_str_radix }`),
                 // as long as the written path itself did not start with `::` and had >= 2 segments.
-                if first != "{{root}}"
-                    && segments.len() > 1
-                {
+                if first != "{{root}}" && segments.len() > 1 {
                     if let Some(p) = builtin_first(&[first]) {
                         return Ok(Ok(PathRes { def: Def::Prim(p), consumed: 1 }));
                     }
                 }
                 match local_type {
-                    Some(row) if written.len() == 1 => return self.gap(Gap::Local(LocalGap { item: row.key, form: row.kind.unplaced(), range: row.range })),
+                    Some(row) if written.len() == 1 => {
+                        return self.gap(Gap::Local(LocalGap {
+                            item: row.key,
+                            form: row.kind.unplaced(),
+                            range: row.range,
+                        }));
+                    }
                     // The program names nothing: the checker's own diagnostic, naming the segment
                     // the library stopped at (world_path_miss.rs).
-                    Some(_) | None => return self.path_miss(at_module, dollar, abs, rest, lead, shift, e),
+                    Some(_) | None => {
+                        return self.path_miss(at_module, dollar, abs, rest, lead, shift, e);
+                    }
                 }
             }
             Err(e @ ResolveError::NoText { .. }) => return self.gap(Gap::Resolve(e)),
@@ -317,7 +404,9 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         let Some(consumed) = read.checked_sub(shift) else {
             return Ok(Err(PathMiss::At { segment: 0, after: None, why: MissWhy::ThroughUse }));
         };
-        let Some(written) = usize::try_from(shift).ok().and_then(|n| written.get(n..)) else { return Ok(Err(PathMiss::Whole)) };
+        let Some(written) = usize::try_from(shift).ok().and_then(|n| written.get(n..)) else {
+            return Ok(Err(PathMiss::Whole));
+        };
         let Ok(count) = usize::try_from(consumed) else { return Ok(Err(PathMiss::Whole)) };
         let all = count == written.len();
         let k = match self.keys.item(target.key) {
@@ -325,7 +414,9 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
             Err(error) => return self.gap(Gap::Key(Box::new(error))),
         };
         if let Kind::Variant { adt, .. } = target.kind {
-            if let Err(error) = self.keys.item(adt) { return self.gap(Gap::Key(Box::new(error))) }
+            if let Err(error) = self.keys.item(adt) {
+                return self.gap(Gap::Key(Box::new(error)));
+            }
         }
         let def = match target.kind {
             Kind::Fn => Def::Fn(k),
@@ -334,7 +425,9 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                 Some(&m) => Def::Static(k, m),
                 None => return self.want(k),
             },
-            Kind::Struct if all && super::source::NamesSource::is_ctor(self.names, target.key) => self.ctor(target.key, 0)?,
+            Kind::Struct if all && super::source::NamesSource::is_ctor(self.names, target.key) => {
+                self.ctor(target.key, 0)?
+            }
             Kind::Struct | Kind::Enum | Kind::Union => Def::Adt(k),
             Kind::Variant { adt, index } => self.ctor(adt, index)?,
             Kind::Trait => {
@@ -344,7 +437,9 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
                         return self.store_want(Want::Head(target.key));
                     };
                     if let Some(&(_, f)) = t.fns.iter().find(|(n, _)| *n == next) {
-                        let Some(consumed) = consumed.checked_add(1) else { return Ok(Err(PathMiss::Whole)) };
+                        let Some(consumed) = consumed.checked_add(1) else {
+                            return Ok(Err(PathMiss::Whole));
+                        };
                         return Ok(Ok(PathRes { def: Def::Fn(f), consumed }));
                     }
                 }
@@ -361,7 +456,10 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
             Kind::TypeAlias => match self.store.maps.aliases.get(&target.key) {
                 None => return self.store_want(Want::Head(target.key)),
                 Some(None) => {
-                    let why = self.store.maps.alias_gaps.get(&target.key).map_or_else(|| "(no why recorded)".into(), |w| format!("{w:?}").into_boxed_str());
+                    let why = self.store.maps.alias_gaps.get(&target.key).map_or_else(
+                        || "(no why recorded)".into(),
+                        |w| format!("{w:?}").into_boxed_str(),
+                    );
                     return self.gap(Gap::AliasHead(target.key, why));
                 }
                 Some(&Some((generics, ty))) => match self.alias_def(generics, ty) {
@@ -382,14 +480,24 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
             // A built-in type in a body path (`u8::MAX`, `str::len`): the names library's
             // answer mapped through the one table (`PRIMS`); the checker looks the next segment
             // up on it. blaze's wide ints have no checker type yet.
-            Kind::Builtin(name) => match super::types::PRIMS.iter().find(|(p, _)| *p == name).and_then(|(_, n)| prim_of(*n)) {
+            Kind::Builtin(name) => match super::types::PRIMS
+                .iter()
+                .find(|(p, _)| *p == name)
+                .and_then(|(_, n)| prim_of(*n))
+            {
                 Some(p) => Def::Prim(p),
                 None => return self.gap(Gap::BuiltinTypePath(written.join("::").into_boxed_str())),
             },
-            Kind::WideInt { .. } => return self.gap(Gap::BuiltinTypePath(written.join("::").into_boxed_str())),
+            Kind::WideInt { .. } => {
+                return self.gap(Gap::BuiltinTypePath(written.join("::").into_boxed_str()));
+            }
             // The whole path names an item that is no value: the segment that named it.
             Kind::Module | Kind::Macro | Kind::TraitAlias | Kind::Other(_) => {
-                return Ok(Err(PathMiss::At { segment: consumed.saturating_sub(1), after: None, why: MissWhy::NotAValue(k) }));
+                return Ok(Err(PathMiss::At {
+                    segment: consumed.saturating_sub(1),
+                    after: None,
+                    why: MissWhy::NotAValue(k),
+                }));
             }
         };
         Ok(Ok(PathRes { def, consumed }))
@@ -405,7 +513,8 @@ impl<'n, S: super::source::NamesSource<'n>> BodyWorld<'_, 'n, S> {
         if let PNode::Adt(k, args) = node {
             let args = view.list(args).ok()?;
             let own = |(i, a): (usize, &PTy)| matches!(view.get(*a), Some(PNode::Param(p) | PNode::ConstParam(p)) if usize::try_from(*p).ok() == Some(i));
-            (args.len() == usize::try_from(generics).ok()? && args.iter().enumerate().all(own)).then_some(Def::Adt(k))
+            (args.len() == usize::try_from(generics).ok()? && args.iter().enumerate().all(own))
+                .then_some(Def::Adt(k))
         } else if generics == 0 {
             prim_of(node).map(Def::Prim)
         } else {
@@ -429,7 +538,11 @@ const MOST_ALIAS_NODES: u32 = 4096;
 /// `lower_holes`, so several holes in one argument stay apart). An alias of an alias is already its aliased type here: the head
 /// of an alias is made with every alias in it substituted (types.rs `path_ty`). `None`: any
 /// other aliased type (a tuple, a reference, a projection), or one past [`MOST_ALIAS_NODES`].
-pub(super) fn fixed_alias(view: blaze_typeck::PTys<'_>, generics: u32, ty: PTy) -> Option<(blaze_typeck::ItemKey, Vec<PTy>)> {
+pub(super) fn fixed_alias(
+    view: blaze_typeck::PTys<'_>,
+    generics: u32,
+    ty: PTy,
+) -> Option<(blaze_typeck::ItemKey, Vec<PTy>)> {
     let PNode::Adt(adt, args) = *view.get(ty)? else { return None };
     let args = view.list(args).ok()?;
     // Unused const parameters contribute no nodes. Keep large indices sparse.
@@ -538,7 +651,13 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
                     local_type = Some(item);
                     break;
                 }
-                None => return Err(LocalGap { item: item.key, form: item.kind.unplaced(), range: item.range }),
+                None => {
+                    return Err(LocalGap {
+                        item: item.key,
+                        form: item.kind.unplaced(),
+                        range: item.range,
+                    });
+                }
             }
         } else if item.kind == LocalKind::Use && !item.path.is_empty() {
             let next_id = (item.key, item.scope, item.range, item.name);
@@ -574,10 +693,16 @@ pub(super) fn expand_local_use<'n, 'a, 'r, 'l: 'a, S: super::source::NamesSource
     }
     let (module, dollar) = if local_type.is_some() {
         (module, None)
-    } else if let Some(Ok(site)) = prefix.first().map(|&head| super::item_site::site_in(names, first_mark, head, abs, module)) {
+    } else if let Some(Ok(site)) =
+        prefix.first().map(|&head| super::item_site::site_in(names, first_mark, head, abs, module))
+    {
         (site.module, site.dollar_crate)
     } else {
-        let dollar = if abs { None } else { super::glob_uses::dollar_of(prefix.first().copied(), first_mark) };
+        let dollar = if abs {
+            None
+        } else {
+            super::glob_uses::dollar_of(prefix.first().copied(), first_mark)
+        };
         (module, dollar)
     };
     Ok(ExpandedLocalUse { abs, segments: prefix, module, dollar, local_type })
@@ -600,7 +725,10 @@ pub(super) struct ResolvedBodyPath {
 /// value-only item (`fn`/`const`/`static`), a shadowing generic parameter, or fails to resolve.
 /// `Err` is [`super::scope_table::value_prefix`]'s gap (a block `use` whose namespaces were not
 /// told): the caller's refusal, never "converted as written" (which lost the gap).
-#[expect(clippy::too_many_arguments, reason = "body path resolution mirrors BodyWorld::path inputs")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "body path resolution mirrors BodyWorld::path inputs"
+)]
 pub(super) fn resolve_body_path<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     resolver: &crate::resolve::Paths<S>,
     locals: &super::locals::Locals<'l>,
@@ -618,19 +746,34 @@ where
     'l: 'a,
 {
     let Some(&first) = texts.first() else { return Ok(None) };
-    let Ok(site) = super::item_site::site_in(resolver.names, mark, first, abs, module) else { return Ok(None) };
+    let Ok(site) = super::item_site::site_in(resolver.names, mark, first, abs, module) else {
+        return Ok(None);
+    };
     let prefix = match scope {
-        Some(scope) if !abs && first != "Self" => {
-            Some(super::scope_table::value_prefix(resolver, locals, owner, module, Some(scope), first, texts.len() == 1, ns, mark)?)
-        }
+        Some(scope) if !abs && first != "Self" => Some(super::scope_table::value_prefix(
+            resolver,
+            locals,
+            owner,
+            module,
+            Some(scope),
+            first,
+            texts.len() == 1,
+            ns,
+            mark,
+        )?),
         Some(_) | None => None,
     };
-    Ok(resolve_body_path_at(resolver, locals, owner, module, params, consts, abs, texts, ns, site, prefix))
+    Ok(resolve_body_path_at(
+        resolver, locals, owner, module, params, consts, abs, texts, ns, site, prefix,
+    ))
 }
 
 /// [`resolve_body_path`] past its first word's site and its block prefix (`prefix`, read only
 /// for a relative path that is not `Self` in a scope).
-#[expect(clippy::too_many_arguments, reason = "body path resolution mirrors BodyWorld::path inputs")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "body path resolution mirrors BodyWorld::path inputs"
+)]
 fn resolve_body_path_at<'n, 'l, 'a, S: super::source::NamesSource<'n>>(
     resolver: &crate::resolve::Paths<S>,
     locals: &super::locals::Locals<'l>,
@@ -673,16 +816,21 @@ where
                         at_module = row.module?;
                         local_type = Some(row);
                     }
-                    LocalKind::Fn | LocalKind::Const | LocalKind::Impl | LocalKind::ExternBlock | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other | LocalKind::Static => return None,
+                    LocalKind::Fn
+                    | LocalKind::Const
+                    | LocalKind::Impl
+                    | LocalKind::ExternBlock
+                    | LocalKind::MacroRules
+                    | LocalKind::MacroDef
+                    | LocalKind::Other
+                    | LocalKind::Static => return None,
                 }
             }
         }
-        if via_use.is_none()
-            && via_glob.is_none()
-            && local_type.is_none()
-        {
+        if via_use.is_none() && via_glob.is_none() && local_type.is_none() {
             if let Some(&(_, i)) = params.iter().find(|(n, _)| *n == Name::of(first)) {
-                let is_type_only_in_value = texts.len() == 1 && ns == Ns::Value && !consts.iter().any(|&(c, _)| c == i);
+                let is_type_only_in_value =
+                    texts.len() == 1 && ns == Ns::Value && !consts.iter().any(|&(c, _)| c == i);
                 if !is_type_only_in_value {
                     return None;
                 }
@@ -710,7 +858,15 @@ where
         dollar = hit.dollar;
         resolver.path_with(at_module, dollar, resolved_abs, &through, ns).ok()?
     } else if let Some(row) = via_use {
-        let expanded = expand_local_use(resolver.names, locals, owner, module, row, texts.get(1..).unwrap_or(&[])).ok()?;
+        let expanded = expand_local_use(
+            resolver.names,
+            locals,
+            owner,
+            module,
+            row,
+            texts.get(1..).unwrap_or(&[]),
+        )
+        .ok()?;
         shift = u32::try_from(expanded.segments.len().saturating_sub(texts.len())).ok()?;
         at_module = expanded.module;
         resolved_abs = expanded.abs;
@@ -799,7 +955,15 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             let Ok(at_ix) = usize::try_from(at) else { return Ok(None) };
             let Some(&shown) = texts.get(at_ix) else { return Ok(None) };
             let own = written.get(at_ix).copied().unwrap_or(&[]);
-            let filled = super::adt_paths::adt_segment_defaults(self.builder.heads, target.key, own, tys, shown, r, out)?;
+            let filled = super::adt_paths::adt_segment_defaults(
+                self.builder.heads,
+                target.key,
+                own,
+                tys,
+                shown,
+                r,
+                out,
+            )?;
             return Ok(filled.then_some(at));
         }
         // `FilterChanges::<T>::Logs(x)`, `E::V::<T>`: a variant's path, the enum's arguments
@@ -810,7 +974,9 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
         // writes no arguments, so it is never the one taken.
         if let Kind::Variant { adt, .. } = target.kind {
             let Some(v_at) = resolved.consumed.checked_sub(1) else { return Ok(None) };
-            let on = |i: u32| usize::try_from(i).ok().and_then(|ix| written.get(ix)).copied().unwrap_or(&[]);
+            let on = |i: u32| {
+                usize::try_from(i).ok().and_then(|ix| written.get(ix)).copied().unwrap_or(&[])
+            };
             let on_enum = v_at.checked_sub(1).filter(|&e| !on(e).is_empty());
             let on_variant = Some(v_at).filter(|&v| !on(v).is_empty());
             let at = match (on_enum, on_variant) {
@@ -821,7 +987,15 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             };
             let Ok(at_ix) = usize::try_from(at) else { return Ok(None) };
             let Some(&shown) = texts.get(at_ix) else { return Ok(None) };
-            let filled = super::adt_paths::adt_segment_defaults(self.builder.heads, adt, on(at), tys, shown, r, out)?;
+            let filled = super::adt_paths::adt_segment_defaults(
+                self.builder.heads,
+                adt,
+                on(at),
+                tys,
+                shown,
+                r,
+                out,
+            )?;
             return Ok(filled.then_some(at));
         }
         if !matches!(target.kind, Kind::TypeAlias) {
@@ -830,15 +1004,17 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
         let Some(at) = resolved.consumed.checked_sub(1) else { return Ok(None) };
         let Ok(at_ix) = usize::try_from(at) else { return Ok(None) };
         let Some(&shown) = texts.get(at_ix) else { return Ok(None) };
-        let made = super::types::Heads::alias(self.builder.heads, target.key).ok_or(Why::Need(target.key))?;
+        let made = super::types::Heads::alias(self.builder.heads, target.key)
+            .ok_or(Why::Need(target.key))?;
         // A refused alias head is the world's gap naming it (`Gap::AliasHead`).
         let Some((generics, ty)) = made else { return Ok(None) };
         let Some((_, of)) = fixed_alias(tys.view(), generics, ty) else { return Ok(None) };
         let Ok(generics_len) = usize::try_from(generics) else { return Ok(None) };
-        let same = of.len() == generics_len && {
-            let v = tys.view();
-            of.iter().enumerate().all(|(i, a)| matches!(v.get(*a), Some(PNode::Param(p) | PNode::ConstParam(p)) if usize::try_from(*p).ok() == Some(i)))
-        };
+        let same = of.len() == generics_len
+            && {
+                let v = tys.view();
+                of.iter().enumerate().all(|(i, a)| matches!(v.get(*a), Some(PNode::Param(p) | PNode::ConstParam(p)) if usize::try_from(*p).ok() == Some(i)))
+            };
         let own = written.get(at_ix).copied().unwrap_or(&[]);
         if same {
             // `BodyWorld::alias_def` maps a pass-through alias to `Def::Adt` regardless of `plain`.
@@ -855,7 +1031,8 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             // and are expanded (including defaults) by `blaze-typeck` (`rules/alias_path.rs`).
             return Ok(None);
         }
-        let consts = super::types::Heads::const_params(self.builder.heads, target.key).ok_or(Why::Need(target.key))?;
+        let consts = super::types::Heads::const_params(self.builder.heads, target.key)
+            .ok_or(Why::Need(target.key))?;
         let mut stamped = Vec::new();
         let own_in: &[PTy] = if own.is_empty() || consts.is_empty() {
             own
@@ -863,7 +1040,9 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             stamped.reserve(own.len());
             for (idx, &a) in own.iter().enumerate() {
                 let mut a = a;
-                if let Some(&(_, want_ty)) = consts.iter().find(|&&(ci, _)| usize::try_from(ci).ok() == Some(idx)) {
+                if let Some(&(_, want_ty)) =
+                    consts.iter().find(|&&(ci, _)| usize::try_from(ci).ok() == Some(idx))
+                {
                     if let Some(&PNode::ConstValue { ty, bits }) = tys.view().get(a) {
                         if matches!(tys.view().get(ty), Some(PNode::Infer)) {
                             a = super::types::intern(tys, PNode::ConstValue { ty: want_ty, bits })?;
@@ -880,7 +1059,14 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
             holes.resize(generics_len, hole);
             holes
         } else {
-            super::types::with_defaults(tys, own_in, generics, super::types::Heads::alias_defaults(self.builder.heads, target.key), shown, r)?
+            super::types::with_defaults(
+                tys,
+                own_in,
+                generics,
+                super::types::Heads::alias_defaults(self.builder.heads, target.key),
+                shown,
+                r,
+            )?
         };
         if !consts.is_empty() {
             for &(ci, want_ty) in consts {
@@ -888,7 +1074,10 @@ impl<'n, H: super::types::Heads, S: super::source::NamesSource<'n>> AliasPaths<'
                     if let Some(slot) = args.as_mut_slice().get_mut(idx) {
                         if let Some(&PNode::ConstValue { ty, bits }) = tys.view().get(*slot) {
                             if matches!(tys.view().get(ty), Some(PNode::Infer)) {
-                                *slot = super::types::intern(tys, PNode::ConstValue { ty: want_ty, bits })?;
+                                *slot = super::types::intern(
+                                    tys,
+                                    PNode::ConstValue { ty: want_ty, bits },
+                                )?;
                             }
                         }
                     }
@@ -911,13 +1100,34 @@ fn prim_of(n: PNode) -> Option<Prim> {
         PNode::Int(i) => Some(Prim::Int(i)),
         PNode::Uint(u) => Some(Prim::Uint(u)),
         PNode::Float(f) => Some(Prim::Float(f)),
-        PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..)
-        | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..)
-        | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-        | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. }
-        | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-        | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
-        | PNode::ExAuto(_) | PNode::Foreign(_) => None,
+        PNode::Never
+        | PNode::Tuple(_)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::Dynamic(_)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_)
+        | PNode::Foreign(_) => None,
     }
 }
 

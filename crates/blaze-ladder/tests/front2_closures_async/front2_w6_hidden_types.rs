@@ -71,12 +71,19 @@ fn main() {}
 #[test]
 fn hidden_types_answer_auto_traits_and_only_them() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/w6/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "w6", dir: "/w6/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "w6",
+        dir: "/w6/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture and standard library");
     let crates = inputs.crates();
@@ -93,11 +100,17 @@ fn hidden_types_answer_auto_traits_and_only_them() {
         ("pending_receiver", false),
         ("later_receiver", true),
     ] {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| {
-            (names.item_text(key)?.name == Some(name)).then_some(key)
-        }), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let v = world.check(BodyRef::Free(key));
-        assert!(v.refused.is_none() && v.gaps.is_empty() && v.undecided.is_empty(), "{name}: {v:?}");
+        assert!(
+            v.refused.is_none() && v.gaps.is_empty() && v.undecided.is_empty(),
+            "{name}: {v:?}"
+        );
         assert!(v.reads.is_some(), "{name}: a finished check has a read list: {v:?}");
         if clean {
             assert!(v.is_clean(), "{name}: {v:?}");

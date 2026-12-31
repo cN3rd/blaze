@@ -9,20 +9,32 @@
 //! The crates are `#![no_core]` and declare `include_str!` as core does, so the names step
 //! expands the calls (statement calls in a body, where tempo's are).
 
-use super::{Checked, View};
 use super::engine_check_tests::{self, TestWorld, check_world as check, stdout, write};
+use super::{Checked, View};
 
 #[derive(Clone, Copy)]
-struct Checkout { dir: &'static str,  }
-const EXT_WS: Checkout = Checkout { dir: "a/ws",  };
+struct Checkout {
+    dir: &'static str,
+}
+const EXT_WS: Checkout = Checkout { dir: "a/ws" };
 
 /// A member at `crates/a` whose body reads `text` (statement calls), beside `other-dir/file.txt`
 /// at the workspace root and `crates/a/assets/own.json` in its package.
 fn workspace(_seed: u64, body: &str) -> TestWorld {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"crates/a\"]\nresolver = \"2\"\n");
-    write(&io, "crates/a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "crates/a/src/lib.rs", &format!("#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include_str {{ () => {{}} }}\npub fn f() {{\n{body}}}\n"));
+    write(
+        &io,
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        &io,
+        "crates/a/src/lib.rs",
+        &format!(
+            "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include_str {{ () => {{}} }}\npub fn f() {{\n{body}}}\n"
+        ),
+    );
     write(&io, "crates/a/assets/own.json", "{\"own\": true}\n");
     write(&io, "other-dir/file.txt", "outside the package, inside the workspace\n");
     io
@@ -47,7 +59,12 @@ fn a_member_reading_outside_its_package_inside_the_workspace_is_allowed_and_warn
     assert_eq!(first.errors, 0, "a warning is no error:\n{out}");
     assert_eq!(out.matches(WARNED).count(), 1, "exactly one finding:\n{out}");
     let line = out.lines().find(|line| line.contains(WARNED)).unwrap_or("");
-    assert!(line.contains("include_str!") && line.contains("other-dir/file.txt") && line.contains("crates/a"), "{line}");
+    assert!(
+        line.contains("include_str!")
+            && line.contains("other-dir/file.txt")
+            && line.contains("crates/a"),
+        "{line}"
+    );
     let seen = out.len();
     let repeat = check(&io);
     let again = &stdout(&io)[seen..];
@@ -81,20 +98,25 @@ fn an_include_leaving_the_workspace_is_refused_by_name() {
     assert!(checked.errors > 0, "a missing external path is an error:\n{out}\n{}", checked.profile);
     assert!(!out.contains("this read was not served"), "must not fail with UnseenFile:\n{out}");
     assert_eq!(out.matches(WARNED).count(), 0, "{out}");
-    let line = out.lines().find(|line| line.contains("x.txt")).unwrap_or_else(|| panic!("no line names the path:\n{out}"));
+    let line = out
+        .lines()
+        .find(|line| line.contains("x.txt"))
+        .unwrap_or_else(|| panic!("no line names the path:\n{out}"));
     println!("refused: {line}");
 }
 
 /// Writes `bytes` at `path` relative to the fixture's top-level root (outside `ws/`).
 fn write_outside(io: &TestWorld, path: &str, bytes: &[u8]) {
     let destination = io.dir().join(path);
-    std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create outside fixture directory");
+    std::fs::create_dir_all(destination.parent().expect("a file has a parent"))
+        .expect("create outside fixture directory");
     std::fs::write(destination, bytes).expect("write outside");
 }
 
 fn write_in(io: &TestWorld, checkout: Checkout, path: &str, text: &str) {
     let destination = io.dir().join(checkout.dir).join(path);
-    std::fs::create_dir_all(destination.parent().expect("a file has a parent")).expect("create checkout fixture directory");
+    std::fs::create_dir_all(destination.parent().expect("a file has a parent"))
+        .expect("create checkout fixture directory");
     std::fs::write(destination, text).expect("write checkout");
 }
 
@@ -102,8 +124,10 @@ fn check_at(io: &TestWorld, checkout: Checkout) -> Checked {
     let root = io.dir().join(checkout.dir);
     let checked = engine_check_tests::with_opts_at(&root, 1, false, |mut opts| {
         opts.toolchain = super::shelf(io.home());
-        opts.place.home = Some(opts.frame.text(io.home().to_str().expect("fixture home").to_owned()));
-        opts.place.start = Some(opts.frame.text(io.dir().to_str().expect("fixture root").to_owned()));
+        opts.place.home =
+            Some(opts.frame.text(io.home().to_str().expect("fixture home").to_owned()));
+        opts.place.start =
+            Some(opts.frame.text(io.dir().to_str().expect("fixture root").to_owned()));
         opts.place.checkout = checkout.dir;
         super::check_with_opts(&root, opts, View::Person)
     });
@@ -118,7 +142,12 @@ fn check_at(io: &TestWorld, checkout: Checkout) -> Checked {
 #[test]
 fn include_outside_workspace_root_compiles_and_invalidates_on_edit() {
     let io = TestWorld::new();
-    write_in(&io, EXT_WS, "Cargo.toml", "[package]\nname = \"i1638\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_in(
+        &io,
+        EXT_WS,
+        "Cargo.toml",
+        "[package]\nname = \"i1638\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_in(
         &io,
         EXT_WS,
@@ -129,13 +158,21 @@ fn include_outside_workspace_root_compiles_and_invalidates_on_edit() {
 
     let first = check_at(&io, EXT_WS);
     let out = stdout(&io);
-    assert_eq!(first.failures, 0, "external include! must not fail tasks:\n{out}\n{}", first.profile);
+    assert_eq!(
+        first.failures, 0,
+        "external include! must not fail tasks:\n{out}\n{}",
+        first.profile
+    );
     assert_eq!(first.errors, 0, "external include! must check cleanly:\n{out}");
     assert!(!out.contains("this read was not served"), "{out}");
 
     // Repeat with unchanged external file stands on its certificate.
     let repeat = check_at(&io, EXT_WS);
-    assert!(repeat.stood(), "unchanged external include! must hit certificate:\n{}", repeat.profile);
+    assert!(
+        repeat.stood(),
+        "unchanged external include! must hit certificate:\n{}",
+        repeat.profile
+    );
 
     // Edit external file to return the wrong type -> cache invalidates and catches the type error.
     let seen = stdout(&io).len();
@@ -143,15 +180,27 @@ fn include_outside_workspace_root_compiles_and_invalidates_on_edit() {
     let broken = check_at(&io, EXT_WS);
     let broken_out = &stdout(&io)[seen..];
     assert!(!broken.stood(), "editing external file must invalidate certificate");
-    assert_eq!(broken.failures, 0, "type error must be a clean diagnostic, not a task failure:\n{broken_out}\n{}", broken.profile);
-    assert!(broken.errors > 0, "type mismatch after editing external file must error:\n{broken_out}");
+    assert_eq!(
+        broken.failures, 0,
+        "type error must be a clean diagnostic, not a task failure:\n{broken_out}\n{}",
+        broken.profile
+    );
+    assert!(
+        broken.errors > 0,
+        "type mismatch after editing external file must error:\n{broken_out}"
+    );
 
     // Fix external file -> recovers cleanly.
     let seen = stdout(&io).len();
     write_outside(&io, "far/code.rs", b"pub fn from_far() -> u32 { 99 }\n");
     let fixed = check_at(&io, EXT_WS);
     let fixed_out = &stdout(&io)[seen..];
-    assert_eq!((fixed.failures, fixed.errors), (0, 0), "fixed external file must pass:\n{fixed_out}\n{}", fixed.profile);
+    assert_eq!(
+        (fixed.failures, fixed.errors),
+        (0, 0),
+        "fixed external file must pass:\n{fixed_out}\n{}",
+        fixed.profile
+    );
 }
 
 /// Issue #1638 (rule 54: entire `include*!` class): `include_str!`, `include_bytes!` (with
@@ -161,7 +210,12 @@ fn include_outside_workspace_root_compiles_and_invalidates_on_edit() {
 #[test]
 fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
     let io = TestWorld::new();
-    write_in(&io, EXT_WS, "Cargo.toml", "[package]\nname = \"i1638_all\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_in(
+        &io,
+        EXT_WS,
+        "Cargo.toml",
+        "[package]\nname = \"i1638_all\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_in(
         &io,
         EXT_WS,
@@ -190,7 +244,12 @@ fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
 
     let first = check_at(&io, EXT_WS);
     let out = stdout(&io);
-    assert_eq!((first.failures, first.errors), (0, 0), "all external include*! forms must pass:\n{out}\n{}", first.profile);
+    assert_eq!(
+        (first.failures, first.errors),
+        (0, 0),
+        "all external include*! forms must pass:\n{out}\n{}",
+        first.profile
+    );
 
     // Unchanged repeat hits certificate.
     let repeat = check_at(&io, EXT_WS);
@@ -202,7 +261,10 @@ fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
     let bad_len = check_at(&io, EXT_WS);
     let bad_out = &stdout(&io)[seen..];
     assert!(!bad_len.stood(), "editing external include_bytes! file must invalidate certificate");
-    assert!(bad_len.errors > 0, "length mismatch in external include_bytes! must error:\n{bad_out}");
+    assert!(
+        bad_len.errors > 0,
+        "length mismatch in external include_bytes! must error:\n{bad_out}"
+    );
     write_outside(&io, "far/raw.bin", &[0xff, 0x00, 0xfe, 0x01]);
 
     // Writing invalid UTF-8 to text.txt breaks include_str! -> proves invalidation for include_str!.
@@ -219,8 +281,14 @@ fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
     write_outside(&io, "far/dyn.txt", &[0xff, 0xfe]);
     let bad_dyn = check_at(&io, EXT_WS);
     let bad_dyn_out = &stdout(&io)[seen..];
-    assert!(!bad_dyn.stood(), "editing external computed include_str! file must invalidate certificate");
-    assert!(bad_dyn.errors > 0, "non-UTF-8 external computed include_str! must error:\n{bad_dyn_out}");
+    assert!(
+        !bad_dyn.stood(),
+        "editing external computed include_str! file must invalidate certificate"
+    );
+    assert!(
+        bad_dyn.errors > 0,
+        "non-UTF-8 external computed include_str! must error:\n{bad_dyn_out}"
+    );
     write_outside(&io, "far/dyn.txt", b"dynamic external\n");
 
     // Editing body-level include! expression to wrong type breaks `v: u32`.
@@ -229,12 +297,20 @@ fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
     let bad_expr = check_at(&io, EXT_WS);
     let bad_expr_out = &stdout(&io)[seen..];
     assert!(!bad_expr.stood(), "editing external body include! file must invalidate certificate");
-    assert!(bad_expr.errors > 0, "wrong type in external body include! must error:\n{bad_expr_out}");
+    assert!(
+        bad_expr.errors > 0,
+        "wrong type in external body include! must error:\n{bad_expr_out}"
+    );
     write_outside(&io, "far/expr.in", b"123u32\n");
 
     // Restoring all files checks cleanly again.
     let restored = check_at(&io, EXT_WS);
-    assert_eq!((restored.failures, restored.errors), (0, 0), "restored files must pass:\n{}", restored.profile);
+    assert_eq!(
+        (restored.failures, restored.errors),
+        (0, 0),
+        "restored files must pass:\n{}",
+        restored.profile
+    );
 }
 
 /// Issue #1638: missing external `include!` fails cleanly with a diagnostic naming the missing
@@ -243,7 +319,12 @@ fn include_str_bytes_and_body_include_outside_workspace_invalidate_on_edit() {
 #[test]
 fn missing_external_include_errors_cleanly_and_recovers_when_created() {
     let io = TestWorld::new();
-    write_in(&io, EXT_WS, "Cargo.toml", "[package]\nname = \"i1638_missing\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_in(
+        &io,
+        EXT_WS,
+        "Cargo.toml",
+        "[package]\nname = \"i1638_missing\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_in(
         &io,
         EXT_WS,
@@ -253,7 +334,11 @@ fn missing_external_include_errors_cleanly_and_recovers_when_created() {
 
     let missing = check_at(&io, EXT_WS);
     let out = stdout(&io);
-    assert_eq!(missing.failures, 0, "missing external include! must not abort phase Names:\n{out}\n{}", missing.profile);
+    assert_eq!(
+        missing.failures, 0,
+        "missing external include! must not abort phase Names:\n{out}\n{}",
+        missing.profile
+    );
     assert!(missing.errors > 0, "missing external include! must report an error:\n{out}");
     assert!(!out.contains("this read was not served"), "must not fail with UnseenFile:\n{out}");
     assert!(out.contains("later.rs"), "diagnostic must name the missing file:\n{out}");
@@ -263,7 +348,12 @@ fn missing_external_include_errors_cleanly_and_recovers_when_created() {
     write_outside(&io, "far/later.rs", b"pub fn later() -> u32 { 7 }\n");
     let created = check_at(&io, EXT_WS);
     let created_out = &stdout(&io)[seen..];
-    assert_eq!((created.failures, created.errors), (0, 0), "creating external include! file must pass:\n{created_out}\n{}", created.profile);
+    assert_eq!(
+        (created.failures, created.errors),
+        (0, 0),
+        "creating external include! file must pass:\n{created_out}\n{}",
+        created.profile
+    );
 }
 
 /// Rule 25 (zero machine-path leakage): two checkouts at DIFFERENT paths sharing one home
@@ -272,8 +362,8 @@ fn missing_external_include_errors_cleanly_and_recovers_when_created() {
 #[test]
 fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
     let io = TestWorld::new();
-    const WS1: Checkout = Checkout { dir: "p1/a/ws",  };
-    const WS2: Checkout = Checkout { dir: "p2/b/ws",  };
+    const WS1: Checkout = Checkout { dir: "p1/a/ws" };
+    const WS2: Checkout = Checkout { dir: "p2/b/ws" };
     let manifest = "[package]\nname = \"i1638_share\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
     let lib = "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"../../../far/code.rs\");\npub fn caller() -> u32 { shared() }\n";
     let ext = b"pub fn shared() -> u32 { 55 }\n";
@@ -287,12 +377,28 @@ fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
     write_outside(&io, "p2/far/code.rs", ext);
 
     let first = check_at(&io, WS1);
-    assert_eq!((first.failures, first.errors), (0, 0), "first checkout must pass:\n{}", first.profile);
+    assert_eq!(
+        (first.failures, first.errors),
+        (0, 0),
+        "first checkout must pass:\n{}",
+        first.profile
+    );
     assert!(first.engine().entered > 0, "first checkout must enter tasks:\n{}", first.profile);
 
     let second = check_at(&io, WS2);
-    assert_eq!((second.failures, second.errors), (0, 0), "second checkout must pass:\n{}", second.profile);
-    assert_eq!(second.engine().entered, 0, "second checkout must reuse store records (zero machine-path leakage):\n{}\n--- first:\n{}", second.profile, first.profile);
+    assert_eq!(
+        (second.failures, second.errors),
+        (0, 0),
+        "second checkout must pass:\n{}",
+        second.profile
+    );
+    assert_eq!(
+        second.engine().entered,
+        0,
+        "second checkout must reuse store records (zero machine-path leakage):\n{}\n--- first:\n{}",
+        second.profile,
+        first.profile
+    );
     assert_eq!(&second.ids, &first.ids, "second checkout's record IDs must match first's");
 }
 
@@ -305,8 +411,8 @@ fn external_include_keys_have_no_machine_path_and_share_across_checkouts() {
 #[test]
 fn sibling_path_deps_and_repo_internal_path_attr_check_end_to_end_and_refuse_escape() {
     let io = TestWorld::new();
-    const REPO_A: Checkout = Checkout { dir: "repo_a",  };
-    const REPO_B: Checkout = Checkout { dir: "repo_b",  };
+    const REPO_A: Checkout = Checkout { dir: "repo_a" };
+    const REPO_B: Checkout = Checkout { dir: "repo_b" };
     let coord_v2_toml = "\
 [package]
 name = \"coordinator-v2\"
@@ -359,23 +465,33 @@ pub fn sum() -> u32 {
     populate(&io, REPO_B);
 
     let check_widened = |io: &TestWorld, repo: Checkout, manifest: &str| -> Checked {
-        let _manifest_guard = crate::units::ActiveManifestGuard::enter(
-            Some(manifest)
-        );
+        let _manifest_guard = crate::units::ActiveManifestGuard::enter(Some(manifest));
         check_at(io, repo)
     };
 
     let first = check_widened(&io, REPO_A, "coordinator-v2/Cargo.toml");
     let out = stdout(&io);
-    assert!((first.failures, first.errors) == (0, 0), "sibling path deps + #[path] must check cleanly:\n{out}\n{}", first.profile);
+    assert!(
+        (first.failures, first.errors) == (0, 0),
+        "sibling path deps + #[path] must check cleanly:\n{out}\n{}",
+        first.profile
+    );
 
     // Repeat with unchanged files hits certificate.
     let repeat = check_widened(&io, REPO_A, "coordinator-v2/Cargo.toml");
-    assert!(repeat.stood(), "unchanged sibling path deps + #[path] must hit certificate:\n{}", repeat.profile);
+    assert!(
+        repeat.stood(),
+        "unchanged sibling path deps + #[path] must hit certificate:\n{}",
+        repeat.profile
+    );
 
     // Rule 25: identical repo at a different checkout path (`repo_b`) shares store records (0 tasks entered).
     let second_checkout = check_widened(&io, REPO_B, "coordinator-v2/Cargo.toml");
-    assert!((second_checkout.failures, second_checkout.errors) == (0, 0), "second checkout must pass:\n{}", second_checkout.profile);
+    assert!(
+        (second_checkout.failures, second_checkout.errors) == (0, 0),
+        "second checkout must pass:\n{}",
+        second_checkout.profile
+    );
     assert!(
         second_checkout.engine().entered == 0,
         "second checkout must reuse store records (zero machine-path leakage):\n{}\n--- first:\n{}",
@@ -390,7 +506,10 @@ pub fn sum() -> u32 {
     let broken_dep_out = &stdout(&io)[seen..];
     assert!(!broken_dep.stood(), "editing transitive sibling dep must invalidate certificate");
     assert!(broken_dep.failures == 0, "type error must not fail tasks:\n{broken_dep_out}");
-    assert!(broken_dep.errors > 0, "type mismatch in transitive sibling dep must error:\n{broken_dep_out}");
+    assert!(
+        broken_dep.errors > 0,
+        "type mismatch in transitive sibling dep must error:\n{broken_dep_out}"
+    );
     write_in(&io, REPO_A, "reencode/v5/src/lib.rs", v5_lib);
 
     // Editing `#[path = "../../coordinator/src/credentials.rs"]` target invalidates and catches error.
@@ -400,22 +519,44 @@ pub fn sum() -> u32 {
     let broken_attr_out = &stdout(&io)[seen..];
     assert!(!broken_attr.stood(), "editing #[path] sibling file must invalidate certificate");
     assert!(broken_attr.failures == 0, "type error must not fail tasks:\n{broken_attr_out}");
-    assert!(broken_attr.errors > 0, "type mismatch in #[path] sibling file must error:\n{broken_attr_out}");
+    assert!(
+        broken_attr.errors > 0,
+        "type mismatch in #[path] sibling file must error:\n{broken_attr_out}"
+    );
     write_in(&io, REPO_A, "coordinator/src/credentials.rs", creds_v1);
 
     let recovered = check_widened(&io, REPO_A, "coordinator-v2/Cargo.toml");
-    assert!((recovered.failures, recovered.errors) == (0, 0), "recovered sibling repo must pass cleanly:\n{}", recovered.profile);
+    assert!(
+        (recovered.failures, recovered.errors) == (0, 0),
+        "recovered sibling repo must pass cleanly:\n{}",
+        recovered.profile
+    );
 
     // Negative security control: escaping `#[path = "../../../../../../etc/passwd"]` is refused cleanly.
-    const EVIL: Checkout = Checkout { dir: "sec/evil",  };
-    write_in(&io, EVIL, "Cargo.toml", "[package]\nname = \"evil\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_in(&io, EVIL, "src/lib.rs", "#![no_core]\n#[path = \"../../../../../../etc/passwd\"]\nmod passwd;\n");
+    const EVIL: Checkout = Checkout { dir: "sec/evil" };
+    write_in(
+        &io,
+        EVIL,
+        "Cargo.toml",
+        "[package]\nname = \"evil\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write_in(
+        &io,
+        EVIL,
+        "src/lib.rs",
+        "#![no_core]\n#[path = \"../../../../../../etc/passwd\"]\nmod passwd;\n",
+    );
     let seen = stdout(&io).len();
     let sec = check_at(&io, EVIL);
     let sec_out = &stdout(&io)[seen..];
-    assert!(sec.failures > 0 || sec.errors > 0, "escaping #[path] must be refused:\n{sec_out}\n{}", sec.profile);
     assert!(
-        sec_out.contains("climbs out of the checkout") || sec.profile.contains("climbs out of the checkout"),
+        sec.failures > 0 || sec.errors > 0,
+        "escaping #[path] must be refused:\n{sec_out}\n{}",
+        sec.profile
+    );
+    assert!(
+        sec_out.contains("climbs out of the checkout")
+            || sec.profile.contains("climbs out of the checkout"),
         "refusal must name climbing out of checkout:\n{sec_out}\n{}",
         sec.profile
     );

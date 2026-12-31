@@ -64,7 +64,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// impl's `N`, never `C` at fresh arguments (those are for a written name, `C::H`, through
     /// `explicit_args`). `None` after `UnresolvedPath` naming `Self`: the body is in no impl,
     /// or the impl's self type is not `adt`.
-    pub(crate) fn impl_self_adt_args(&mut self, at: At, cause: Cause, adt: ItemKey) -> Result<Option<TyList>, Stop> {
+    pub(crate) fn impl_self_adt_args(
+        &mut self,
+        at: At,
+        cause: Cause,
+        adt: ItemKey,
+    ) -> Result<Option<TyList>, Stop> {
         let self_name = Some(crate::ids::Name::of("Self"));
         let Some(self_ty) = self.impl_self_ty(cause)? else {
             self.diag(DiagCode::UnresolvedPath, at, About::path(self_name));
@@ -85,7 +90,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// (`K::MapStorage::empty()`) are inferred with fresh inference variables. `None`: refused
     /// and reported, naming `assoc` (E0220: no candidate declares it; E0221: two do; E0223: the
     /// prefix has no candidate traits at all).
-    pub(crate) fn assoc_ty_of_prefix(&mut self, at: At, cause: Cause, prefix: AssocPrefix, assoc: Segment) -> Result<Option<Ty>, Stop> {
+    pub(crate) fn assoc_ty_of_prefix(
+        &mut self,
+        at: At,
+        cause: Cause,
+        prefix: AssocPrefix,
+        assoc: Segment,
+    ) -> Result<Option<Ty>, Stop> {
         let name = Some(assoc.name);
         let mut cands = alloc::vec::Vec::<ItemKey>::new();
         // The impl's own trait at the arguments its header writes.
@@ -107,12 +118,18 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 };
                 let self_ty = self.lower(h.types, h.self_ty, Lower::Body, cause)?;
                 let Some(tr) = h.trait_ else {
-                    self.diag(DiagCode::AmbiguousAssocTy, at, About::found_maybe_named(self_ty, name));
+                    self.diag(
+                        DiagCode::AmbiguousAssocTy,
+                        at,
+                        About::found_maybe_named(self_ty, name),
+                    );
                     return Ok(None);
                 };
                 let rest = h.types.list(h.trait_args.list())?;
                 let mut args = alloc::vec::Vec::<Ty>::new();
-                ({  args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+                ({ args.try_reserve(rest.len().min(super::MAX_INITIAL_CAPACITY) + 1) })
+                    .map_err(crate::AllocationCause::from)
+                    .map_err(table_alloc)?;
                 args.push(self_ty);
                 for &p in rest {
                     args.push(self.lower(h.types, p, Lower::Body, cause)?);
@@ -150,7 +167,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 return Ok(None);
             }
             (_, Some(_)) => {
-                self.diag(DiagCode::AmbiguousAssocTyInBounds, at, About::found_maybe_named(self_ty, name));
+                self.diag(
+                    DiagCode::AmbiguousAssocTyInBounds,
+                    at,
+                    About::found_maybe_named(self_ty, name),
+                );
                 return Ok(None);
             }
         };
@@ -166,7 +187,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         };
         let projection_args = if assoc.has_args {
             let own_len = assoc.generic_args.len;
-            let written = self.ty.list_len(trait_args).checked_add(own_len)
+            let written = self
+                .ty
+                .list_len(trait_args)
+                .checked_add(own_len)
                 .ok_or(CheckError::Limit(crate::error::Limit::Table))?;
             if !self.alias_arity(tr, assoc.name, written, cause)? {
                 return Ok(None);

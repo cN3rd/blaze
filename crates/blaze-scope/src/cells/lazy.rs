@@ -26,9 +26,8 @@
 //! [`MemberRefusal::NoRecord`] and so demanded like a scope read; one whose record does not
 //! give the sequence the walk needs stays [`MemberRefusal::Textual`].
 
-
-use hashbrown::HashMap;
 use blaze_ids::id::ItemKey;
+use hashbrown::HashMap;
 
 use super::edit::{GroupRecords, GroupRef, GroupSolver, MemberRefusal, MemberRefusalOf};
 use super::groups::NameGroup;
@@ -49,8 +48,12 @@ impl MemberRefusalOf for Unwritten {
     fn member_refusal(&self) -> Option<MemberRefusal> {
         match self {
             Unwritten::Member(r) => Some(r.clone()),
-            Unwritten::TextualLimit { .. } | Unwritten::Load(_) | Unwritten::Run(_)
-            | Unwritten::Unknown { .. } | Unwritten::Rounds | Unwritten::Decide(_)
+            Unwritten::TextualLimit { .. }
+            | Unwritten::Load(_)
+            | Unwritten::Run(_)
+            | Unwritten::Unknown { .. }
+            | Unwritten::Rounds
+            | Unwritten::Decide(_)
             | Unwritten::Groups(_) => None,
         }
     }
@@ -61,12 +64,23 @@ impl MemberRefusalOf for crate::resolve::NamesError<'_> {
         use crate::resolve::NamesError;
         match self {
             NamesError::Cells { error, .. } => error.member_refusal(),
-            NamesError::Graph(_) | NamesError::CratePrefix { .. } | NamesError::NoSuchDep { .. }
-            | NamesError::RootNotRead { .. } | NamesError::SourceUnread { .. } | NamesError::WalkUnbounded { .. }
-            | NamesError::DirModules { .. } | NamesError::ClaimCycle { .. }
-            | NamesError::OutlineWorker { .. } | NamesError::OutlineCount { .. } | NamesError::RootRecord { .. }
-            | NamesError::NotResolved { .. } | NamesError::DepNotFinished { .. } | NamesError::TreeRecord { .. }
-            | NamesError::InvalidRecursionLimit { .. } | NamesError::ProcExports { .. } | NamesError::KeyBeginning { .. } => None,
+            NamesError::Graph(_)
+            | NamesError::CratePrefix { .. }
+            | NamesError::NoSuchDep { .. }
+            | NamesError::RootNotRead { .. }
+            | NamesError::SourceUnread { .. }
+            | NamesError::WalkUnbounded { .. }
+            | NamesError::DirModules { .. }
+            | NamesError::ClaimCycle { .. }
+            | NamesError::OutlineWorker { .. }
+            | NamesError::OutlineCount { .. }
+            | NamesError::RootRecord { .. }
+            | NamesError::NotResolved { .. }
+            | NamesError::DepNotFinished { .. }
+            | NamesError::TreeRecord { .. }
+            | NamesError::InvalidRecursionLimit { .. }
+            | NamesError::ProcExports { .. }
+            | NamesError::KeyBeginning { .. } => None,
         }
     }
 }
@@ -76,9 +90,14 @@ impl MemberRefusalOf for crate::crate_scope::CrateScopeError<'_> {
         use crate::crate_scope::CrateScopeError;
         match self {
             CrateScopeError::Names(e) => e.member_refusal(),
-            CrateScopeError::Need(_) | CrateScopeError::Record { .. } | CrateScopeError::NoSuchDep { .. }
-            | CrateScopeError::NeedNotWaitedOn { .. } | CrateScopeError::Stalled { .. }
-            | CrateScopeError::Write { .. } | CrateScopeError::OwnRecord { .. } | CrateScopeError::ReadList { .. } => None,
+            CrateScopeError::Need(_)
+            | CrateScopeError::Record { .. }
+            | CrateScopeError::NoSuchDep { .. }
+            | CrateScopeError::NeedNotWaitedOn { .. }
+            | CrateScopeError::Stalled { .. }
+            | CrateScopeError::Write { .. }
+            | CrateScopeError::OwnRecord { .. }
+            | CrateScopeError::ReadList { .. } => None,
         }
     }
 }
@@ -96,12 +115,16 @@ pub struct Demanded {
 }
 
 /// Options of [`Demanded::new`] (rule 83).
-pub struct DemandedOpts {
-}
+pub struct DemandedOpts {}
 
 impl Demanded {
     pub fn new() -> Demanded {
-        Demanded { groups: Vec::new(), by_module: HashMap::with_hasher(foldhash::fast::FixedState::default()), solves: 0, deepest: 0 }
+        Demanded {
+            groups: Vec::new(),
+            by_module: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            solves: 0,
+            deepest: 0,
+        }
     }
 
     /// Whether `module` is in a group solved here.
@@ -136,7 +159,11 @@ pub enum DemandError<R> {
 
 /// Solves the groups of `asked` and of every module their reads reach with no record yet,
 /// into `into`, through `solver`. Asked modules already held are skipped. Scratch in `alloc`.
-pub fn demand<'a, S>(asked: &[ItemKey], solver: &mut S, into: &mut Demanded) -> Result<(), DemandError<S::Refusal>>
+pub fn demand<'a, S>(
+    asked: &[ItemKey],
+    solver: &mut S,
+    into: &mut Demanded,
+) -> Result<(), DemandError<S::Refusal>>
 where
     S: GroupSolver<'a>,
 {
@@ -205,7 +232,11 @@ fn keep<R>(into: &mut Demanded, g: NameGroup) -> Result<(), DemandError<R>> {
     let Some(&first) = g.members.first() else { return Ok(()) };
     if let Some(&i) = into.by_module.get(&first) {
         let held = into.groups.get(i).ok_or(DemandError::Recut { module: first })?;
-        return if held.members[..] == g.members[..] && held.bytes[..] == g.bytes[..] { Ok(()) } else { Err(DemandError::Recut { module: first }) };
+        return if held.members[..] == g.members[..] && held.bytes[..] == g.bytes[..] {
+            Ok(())
+        } else {
+            Err(DemandError::Recut { module: first })
+        };
     }
     if let Some(&m) = g.members.iter().find(|m| into.by_module.contains_key(*m)) {
         return Err(DemandError::Recut { module: m });

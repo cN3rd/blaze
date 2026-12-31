@@ -45,7 +45,9 @@ impl StagingFile {
 
 impl Drop for StagingFile {
     fn drop(&mut self) {
-        if self.0.as_os_str().is_empty() { return; }
+        if self.0.as_os_str().is_empty() {
+            return;
+        }
         match std::fs::remove_file(&self.0) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -157,19 +159,10 @@ pub(crate) fn sync_mirror(
             "https://static.crates.io/crates/{}/{}-{}.crate",
             spec.name, spec.name, spec.version
         );
-        let part_str = part_path.to_str().ok_or_else(|| format!("non-UTF8 path {}", part_path.display()))?;
+        let part_str =
+            part_path.to_str().ok_or_else(|| format!("non-UTF8 path {}", part_path.display()))?;
         let ran = run_within(
-            &[
-                "curl",
-                "-fsSL",
-                "--max-time",
-                "30",
-                "-A",
-                USER_AGENT,
-                "-o",
-                part_str,
-                &url,
-            ],
+            &["curl", "-fsSL", "--max-time", "30", "-A", USER_AGENT, "-o", part_str, &url],
             work_dir,
             CURL_TIMEOUT,
         );

@@ -1,6 +1,5 @@
 //! Plain BLAKE3 digest for files, tree listings, and pack records.
 
-
 use core::fmt;
 
 use arrayvec::ArrayString;
@@ -24,7 +23,9 @@ impl Blake3 {
     pub fn hex(&self) -> ArrayString<64> {
         let mut digits = [0; 64];
         let mut out = ArrayString::new();
-        out.push_str(const_hex::encode_to_str(&self.0, &mut digits).expect("32 bytes take 64 hex digits"));
+        out.push_str(
+            const_hex::encode_to_str(&self.0, &mut digits).expect("32 bytes take 64 hex digits"),
+        );
         out
     }
 }

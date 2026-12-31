@@ -14,12 +14,14 @@ use std::string::String;
 
 use blaze_drive::Input;
 use blaze_ids::id::CrateItemKey;
-use blaze_scope::crate_env::EnvLent;
 use blaze_scope::body_scope::BlocksTally;
+use blaze_scope::crate_env::EnvLent;
 use blaze_scope::crate_scope::{CrateScopeError, resolve_crate_verified_with};
 use blaze_scope::graph::Sysroot;
 use blaze_scope::prepares::Prepares;
-use blaze_scope::resolve::{CrateInput, ProcExport, ProcUnusable, ResolveOpts, ScopeStorage, SourceTexts, Unread};
+use blaze_scope::resolve::{
+    CrateInput, ProcExport, ProcUnusable, ResolveOpts, ScopeStorage, SourceTexts, Unread,
+};
 use blaze_scope::scope_record::Verified;
 use blaze_scope::task::Par;
 use std::path::Path;
@@ -105,7 +107,12 @@ impl ScopeJob<'_> {
 /// dependency's bytes. `krate` names the dependency for the names tests' watch (sections.rs
 /// `watch`).
 pub(crate) trait DepExports<'j, 's> {
-    fn exports(&mut self, store: &mut dyn Store<'s>, input: &Input, krate: &str) -> Result<&'j [u8], ReadError>;
+    fn exports(
+        &mut self,
+        store: &mut dyn Store<'s>,
+        input: &Input,
+        krate: &str,
+    ) -> Result<&'j [u8], ReadError>;
 }
 
 /// A crate's resolution as its job made it, owned: what the engine's names stage files.
@@ -137,7 +144,12 @@ pub(crate) enum Resolution {
 /// names as real dependencies: blaze_toolchain::implied), read here and nowhere else. A crate of
 /// the program: every one the world holds (which `std` it names is its `Implicit`'s; what its
 /// root's `#![no_std]` drops is blaze-scope graph.rs `externs`'). Never the crate itself.
-pub(crate) fn sysroot_given(toolchain: bool, at: usize, all: [Option<usize>; 4], own: &[(&str, usize)]) -> [bool; 4] {
+pub(crate) fn sysroot_given(
+    toolchain: bool,
+    at: usize,
+    all: [Option<usize>; 4],
+    own: &[(&str, usize)],
+) -> [bool; 4] {
     let mut given = [false; 4];
     for (slot, s) in given.iter_mut().zip(all) {
         let Some(s) = s else { continue };
@@ -159,20 +171,22 @@ impl SharedPrepares {
     pub(crate) fn with_outlines(
         outlines: crate::engine_names::engine_outlines::PreparsedOutlines,
     ) -> Self {
-        Self {
-            inner: std::sync::Arc::new(Prepares::new()),
-            outlines: Some(outlines),
-        }
+        Self { inner: std::sync::Arc::new(Prepares::new()), outlines: Some(outlines) }
     }
 
     pub(crate) fn share(&self) -> Self {
         Self {
             inner: self.inner.clone(),
-            outlines: self.outlines.as_ref().map(crate::engine_names::engine_outlines::PreparsedOutlines::share),
+            outlines: self
+                .outlines
+                .as_ref()
+                .map(crate::engine_names::engine_outlines::PreparsedOutlines::share),
         }
     }
 
-    pub(crate) fn outlines(&self) -> Option<&crate::engine_names::engine_outlines::PreparsedOutlines> {
+    pub(crate) fn outlines(
+        &self,
+    ) -> Option<&crate::engine_names::engine_outlines::PreparsedOutlines> {
         self.outlines.as_ref()
     }
 
@@ -217,7 +231,12 @@ impl<'t, 'n> SourceTexts<'n> for ParTexts<'t, 'n> {
         self.inner.read_data(krate, from, path)
     }
 
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&'n [u8]>, Unread<'n>> {
+    fn source_data(
+        &self,
+        krate: usize,
+        from: &str,
+        path: &str,
+    ) -> Result<Option<&'n [u8]>, Unread<'n>> {
         self.inner.source_data(krate, from, path)
     }
 
@@ -242,7 +261,11 @@ impl<'t, 'n> SourceTexts<'n> for ParTexts<'t, 'n> {
         self.inner.run_proc_macro(krate, def, call)
     }
 
-    fn proc_macro_unusable(&self, krate: usize, def: &blaze_expand::MacroDefinition) -> Option<ProcUnusable<'n>> {
+    fn proc_macro_unusable(
+        &self,
+        krate: usize,
+        def: &blaze_expand::MacroDefinition,
+    ) -> Option<ProcUnusable<'n>> {
         self.inner.proc_macro_unusable(krate, def)
     }
 
@@ -267,7 +290,10 @@ impl<'t, 'n> SourceTexts<'n> for ParTexts<'t, 'n> {
             return;
         }
         let crate::job_texts::Procs::Made(procs) = self.inner.procs else { return };
-        if !matches!(self.inner.packs, crate::job_texts::Packs::Open(_) | crate::job_texts::Packs::SyncLazy(_)) {
+        if !matches!(
+            self.inner.packs,
+            crate::job_texts::Packs::Open(_) | crate::job_texts::Packs::SyncLazy(_)
+        ) {
             return;
         }
         if let Some(&(_, world_at, _)) = self.inner.callers.iter().find(|&&(k, _, _)| k == krate) {
@@ -289,7 +315,10 @@ impl<'t, 'n> SourceTexts<'n> for ParTexts<'t, 'n> {
         let crate::job_texts::Procs::Made(procs) = self.inner.procs else {
             return None;
         };
-        if !matches!(self.inner.packs, crate::job_texts::Packs::Open(_) | crate::job_texts::Packs::SyncLazy(_)) {
+        if !matches!(
+            self.inner.packs,
+            crate::job_texts::Packs::Open(_) | crate::job_texts::Packs::SyncLazy(_)
+        ) {
             return None;
         }
         let &(_, world_at, edition) = self.inner.callers.iter().find(|&&(k, _, _)| k == krate)?;
@@ -329,7 +358,11 @@ struct SeenDifference {
 
 enum SeenLinks {
     NotRun,
-    Agreed { modules: u64, names: u64, capped: u64 },
+    Agreed {
+        modules: u64,
+        names: u64,
+        capped: u64,
+    },
     /// agree.rs's first disagreement, as its `Display` says it.
     Differ(String),
 }
@@ -342,14 +375,34 @@ impl Par for FilePar<'_> {
     fn decided(&self, _krate: &str, check: &blaze_scope::DecideCheck<&str>) {
         let mut examples = std::vec::Vec::with_capacity(check.examples.len());
         for d in check.examples.iter() {
-            examples.push(SeenDifference { module: d.module, ns: d.ns, name: String::from(d.name), layer: d.layer, whole: d.whole, decided: d.decided });
+            examples.push(SeenDifference {
+                module: d.module,
+                ns: d.ns,
+                name: String::from(d.name),
+                layer: d.layer,
+                whole: d.whole,
+                decided: d.decided,
+            });
         }
         let links = match check.links() {
             None => SeenLinks::NotRun,
-            Some(Ok(agreed)) => SeenLinks::Agreed { modules: agreed.modules, names: agreed.names, capped: agreed.capped },
-            Some(Err(differ)) => SeenLinks::Differ(std::fmt::format(core::format_args!("{differ}"))),
+            Some(Ok(agreed)) => SeenLinks::Agreed {
+                modules: agreed.modules,
+                names: agreed.names,
+                capped: agreed.capped,
+            },
+            Some(Err(differ)) => {
+                SeenLinks::Differ(std::fmt::format(core::format_args!("{differ}")))
+            }
         };
-        *self.seen.borrow_mut() = Some(Seen { cells: check.cells, differences: check.differences, waits: check.waits, hops: check.hops, examples, links });
+        *self.seen.borrow_mut() = Some(Seen {
+            cells: check.cells,
+            differences: check.differences,
+            waits: check.waits,
+            hops: check.hops,
+            examples,
+            links,
+        });
     }
 
     fn decide_plant(&self) -> blaze_scope::task::DecidePlant {
@@ -359,8 +412,6 @@ impl Par for FilePar<'_> {
     fn map<T, F: Fn(usize) -> T>(&self, n: usize, f: F, out: &mut Vec<T>) {
         out.extend((0..n).map(f));
     }
-
-
 
     fn track_by_place(&self) -> bool {
         false
@@ -386,7 +437,9 @@ impl Par for FilePar<'_> {
                 if let Some(hit) = cache.get_key_into(&key) {
                     out.push(hit);
                 } else {
-                    let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(text, edition, defaults);
+                    let parsed = blaze_scope::resolve::SharedOutline::parse_with_defaults(
+                        text, edition, defaults,
+                    );
                     out.push(parsed.copy_into());
                     cache.insert_key(key, parsed);
                 }
@@ -447,8 +500,21 @@ fn blocks_differential(
             let storage = ScopeStorage::default();
             let text_storage = JobTextStorage::default();
             let texts = job.texts(root, &text_storage, env, callers);
-            blaze_scope::crate_scope::block_scopes_modules_side(&job.input, &deps, job.sysroot, &texts, job.at, &par, &Prepares::new(), &storage)
-                .map_err(|error| std::fmt::format(core::format_args!("block scopes differential: crate `{crate_name}`: DID NOT RUN: {error}")))
+            blaze_scope::crate_scope::block_scopes_modules_side(
+                &job.input,
+                &deps,
+                job.sysroot,
+                &texts,
+                job.at,
+                &par,
+                &Prepares::new(),
+                &storage,
+            )
+            .map_err(|error| {
+                std::fmt::format(core::format_args!(
+                    "block scopes differential: crate `{crate_name}`: DID NOT RUN: {error}"
+                ))
+            })
         });
         match ran {
             Ok(Ok(side)) => side,
@@ -456,7 +522,9 @@ fn blocks_differential(
             Err(crate::work::Panicked) => {
                 return (
                     BlocksTally::failed(),
-                    Some(std::format!("block scopes differential: crate `{crate_name}`: DID NOT RUN: the `Modules` solve panicked")),
+                    Some(std::format!(
+                        "block scopes differential: crate `{crate_name}`: DID NOT RUN: the `Modules` solve panicked"
+                    )),
                 );
             }
         }
@@ -466,17 +534,36 @@ fn blocks_differential(
         let storage = ScopeStorage::default();
         let text_storage = JobTextStorage::default();
         let texts = job.texts(root, &text_storage, env, callers);
-        match blaze_scope::crate_scope::block_scopes_bodies_side(&modules, &job.input, &deps, job.sysroot, &texts, job.at, &par, &Prepares::new(), &storage) {
+        match blaze_scope::crate_scope::block_scopes_bodies_side(
+            &modules,
+            &job.input,
+            &deps,
+            job.sysroot,
+            &texts,
+            job.at,
+            &par,
+            &Prepares::new(),
+            &storage,
+        ) {
             Ok(verdict) if verdict.agrees() => (BlocksTally::of(&verdict), None),
-            Ok(verdict) => (BlocksTally::of(&verdict), Some(std::fmt::format(core::format_args!("{verdict}")))),
-            Err(error) => (BlocksTally::failed(), Some(std::fmt::format(core::format_args!("block scopes differential: crate `{crate_name}`: DID NOT RUN: {error}")))),
+            Ok(verdict) => {
+                (BlocksTally::of(&verdict), Some(std::fmt::format(core::format_args!("{verdict}"))))
+            }
+            Err(error) => (
+                BlocksTally::failed(),
+                Some(std::fmt::format(core::format_args!(
+                    "block scopes differential: crate `{crate_name}`: DID NOT RUN: {error}"
+                ))),
+            ),
         }
     });
     match ran {
         Ok(out) => out,
         Err(crate::work::Panicked) => (
             BlocksTally::failed(),
-            Some(std::format!("block scopes differential: crate `{crate_name}`: DID NOT RUN: the `Bodies` solve panicked")),
+            Some(std::format!(
+                "block scopes differential: crate `{crate_name}`: DID NOT RUN: the `Bodies` solve panicked"
+            )),
         ),
     }
 }
@@ -495,18 +582,22 @@ pub(crate) fn resolve_with_prepares(
             // blaze_scope::resolve::blocks_of either holds a body (D189) or enters its items
             // into the crate's scopes (Sections 2/3). Later body jobs can read the held scopes, but
             // omitting those items from the primary records would change their bytes and cells.
-            match resolve_single_pass(root, job, blaze_scope::surface::BlockScopes::Modules, shared_prepares) {
+            match resolve_single_pass(
+                root,
+                job,
+                blaze_scope::surface::BlockScopes::Modules,
+                shared_prepares,
+            ) {
                 SinglePass::Done(mut resolution) => {
                     if let Resolution::Record { d189: slot, .. } = &mut resolution {
                         *slot = d189;
                     }
                     resolution
                 }
-                SinglePass::NeedModulesSections { .. } => {
-                    failed_scope(
-                        std::format!("crate `{}`: `BlockScopes::Modules` pass unexpectedly requested module sections", job.input.name),
-                    )
-                }
+                SinglePass::NeedModulesSections { .. } => failed_scope(std::format!(
+                    "crate `{}`: `BlockScopes::Modules` pass unexpectedly requested module sections",
+                    job.input.name
+                )),
             }
         }
     }
@@ -532,7 +623,11 @@ fn resolve_single_pass(
         None => None,
         Some(lent) => match lent.copy_in(&storage) {
             Ok(env) => Some(env),
-            Err(error) => return failed_with(std::format!("crate `{crate_name}`: its environment's build-script record did not open again: {error:?}")),
+            Err(error) => {
+                return failed_with(std::format!(
+                    "crate `{crate_name}`: its environment's build-script record did not open again: {error:?}"
+                ));
+            }
         },
     };
     let callers = [(job.at, job.at, job.input.edition)];
@@ -551,16 +646,37 @@ fn resolve_single_pass(
         #[cfg(test)]
         tests::SOLVES.with(|count| count.set(count.get() + 1));
         let solved = crate::work::unwinding_msg(|| match shared_prepares {
-            Some(shared) => resolve_crate_verified_with(&job.input, job.deps, job.sysroot, &par_texts, job.at, &par, shared.prepares(), resolve_opts, &storage),
+            Some(shared) => resolve_crate_verified_with(
+                &job.input,
+                job.deps,
+                job.sysroot,
+                &par_texts,
+                job.at,
+                &par,
+                shared.prepares(),
+                resolve_opts,
+                &storage,
+            ),
             None => {
                 let local_prepares = Prepares::new();
-                resolve_crate_verified_with(&job.input, job.deps, job.sysroot, &par_texts, job.at, &par, &local_prepares, resolve_opts, &storage)
+                resolve_crate_verified_with(
+                    &job.input,
+                    job.deps,
+                    job.sysroot,
+                    &par_texts,
+                    job.at,
+                    &par,
+                    &local_prepares,
+                    resolve_opts,
+                    &storage,
+                )
             }
         });
         let done = match solved {
             Ok(done) => done,
             Err(message) => {
-                let words = std::format!("crate `{crate_name}`: resolving its names panicked: {message}");
+                let words =
+                    std::format!("crate `{crate_name}`: resolving its names panicked: {message}");
                 return SinglePass::Done(Resolution::Panicked { words });
             }
         };
@@ -577,7 +693,9 @@ fn resolve_single_pass(
     }
     // Single-pass D189 sidecar encoding (`BZHB` v2, `BZMT` v5, and `ItemsRecord` v21 with
     // `MacroEffect`s) directly from this `BlockScopes::Bodies` solve.
-    let d189 = if let (blaze_scope::surface::BlockScopes::Bodies, Ok(done_ok)) = (block_scopes, done.as_ref()) {
+    let d189 = if let (blaze_scope::surface::BlockScopes::Bodies, Ok(done_ok)) =
+        (block_scopes, done.as_ref())
+    {
         let sidecar = crate::engine_names::encode_d189_sidecar(done_ok.names);
         if !done_ok.names.bodies.is_empty() {
             return SinglePass::NeedModulesSections { d189: sidecar };
@@ -588,7 +706,9 @@ fn resolve_single_pass(
     };
     // The crate's comparison, its items named by path while its names are at hand.
     let oracle = match (job.oracle.on(), seen) {
-        (true, Some(seen)) => Some(oracle_crate(crate_name, seen, done.as_ref().ok().map(|done| done.names))),
+        (true, Some(seen)) => {
+            Some(oracle_crate(crate_name, seen, done.as_ref().ok().map(|done| done.names)))
+        }
         (false, _) | (true, None) => None,
     };
     // `--block-scopes=bodies` (D189 step 4, proof 3): the crate solved again under each
@@ -609,7 +729,11 @@ fn resolve_single_pass(
     // Each include that left its package inside the workspace (D111): a warning finding at
     // its call, placed in the crate's own files (none when the crate failed or is external).
     let left_package = match (job.member, &done) {
-        (true, Ok(done)) => crate::names::include_outside::findings(done.names, &texts.left.borrow(), job.input.shown_from),
+        (true, Ok(done)) => crate::names::include_outside::findings(
+            done.names,
+            &texts.left.borrow(),
+            job.input.shown_from,
+        ),
         (false, _) | (true, Err(_)) => std::vec::Vec::new(),
     };
     // The out of a resolved crate: its names record here, its files below ([`OUT_DOMAIN`]);
@@ -633,7 +757,8 @@ fn resolve_single_pass(
     let failed_deps = {
         let mut failed_deps = std::vec::Vec::new();
         failed_deps.extend(job.input.deps.iter().filter_map(|(called, at)| {
-            let (key, name) = blaze_scope::crate_scope::error_record_crate(job.deps.get(*at)?.bytes())?;
+            let (key, name) =
+                blaze_scope::crate_scope::error_record_crate(job.deps.get(*at)?.bytes())?;
             Some(blaze_scope::waits_on::FailedDep { called: Some(*called), name, key })
         }));
         failed_deps
@@ -644,17 +769,34 @@ fn resolve_single_pass(
         (false, _) | (true, Err(_)) => None,
     };
     let (out, payload, findings, failed, ok, unresolved, test_marks, expansions) = match done {
-        Ok(done) => match scope_record(job.workers, &done, crate_name, job.member, has_surface, &blaze_scope::waits_on::WaitsOn::of(done.names, &failed_deps)) {
+        Ok(done) => match scope_record(
+            job.workers,
+            &done,
+            crate_name,
+            job.member,
+            has_surface,
+            &blaze_scope::waits_on::WaitsOn::of(done.names, &failed_deps),
+        ) {
             Ok(record) => {
                 // Exports + Section 2 (`names_record`) + Section 3 (`items_record`) + expansion
                 // directory digest (rule 21): replaces the dead `done.inner` serialization while
                 // covering every public and private name, item, and expansion of the crate.
                 let mut out = blaze_ids::Hasher::new(OUT_DOMAIN);
-                out.update(&u64::try_from(done.record.len()).unwrap_or(u64::MAX).to_le_bytes()).update(&done.record);
+                out.update(&u64::try_from(done.record.len()).unwrap_or(u64::MAX).to_le_bytes())
+                    .update(&done.record);
                 out.id(&record.names_out);
                 out.id(&record.items_out);
                 out.id(&record.expansions_out);
-                (Some(out), record.payload, record.findings, record.tests_refused, true, record.unresolved, record.test_marks, record.expansions)
+                (
+                    Some(out),
+                    record.payload,
+                    record.findings,
+                    record.tests_refused,
+                    true,
+                    record.unresolved,
+                    record.test_marks,
+                    record.expansions,
+                )
             }
             Err(unwritten) => (
                 None,
@@ -667,7 +809,9 @@ fn resolve_single_pass(
                 crate::work::Extras::none(),
             ),
         },
-        Err(CrateScopeError::Need(keys)) => return SinglePass::Done(Resolution::Need(keys.iter().copied().collect())),
+        Err(CrateScopeError::Need(keys)) => {
+            return SinglePass::Done(Resolution::Need(keys.iter().copied().collect()));
+        }
         // The crate's typed failure is its answer: a record whose out
         // says failed, with the files it read so far as its read list, so it stands until
         // one of them moves and a reader of it fails `Waited` on it.
@@ -684,7 +828,8 @@ fn resolve_single_pass(
     };
     // The drive names a module file by its slot (`x.rs` for `x/mod.rs` too, sweep.rs): a
     // read of either place is a read of the slot's `Surface`.
-    let (mut read, mut lacked): (std::vec::Vec<String>, std::vec::Vec<String>) = (std::vec::Vec::new(), std::vec::Vec::new());
+    let (mut read, mut lacked): (std::vec::Vec<String>, std::vec::Vec<String>) =
+        (std::vec::Vec::new(), std::vec::Vec::new());
     for (path, text) in texts.read.into_inner() {
         match text {
             Some(_) => read.push(String::from(path)),
@@ -699,7 +844,11 @@ fn resolve_single_pass(
     read.sort_unstable();
     lacked.sort_unstable();
     let (mut files, mut absent) = (read.clone(), lacked.clone());
-    let looked = |slot: &str| [&read, &lacked].iter().any(|list| list.binary_search_by(|path| path.as_str().cmp(slot)).is_ok());
+    let looked = |slot: &str| {
+        [&read, &lacked]
+            .iter()
+            .any(|list| list.binary_search_by(|path| path.as_str().cmp(slot)).is_ok())
+    };
     for path in files.iter_mut().chain(absent.iter_mut()) {
         *path = slot_of(core::mem::take(path), looked);
     }
@@ -710,8 +859,12 @@ fn resolve_single_pass(
     absent.retain(|path| files.binary_search(path).is_err());
     // Each file read as data, with the slot of the file whose call read it: that file's
     // outline lists it as a data part, so it is the home its want names.
-    let mut data: std::vec::Vec<(String, String)> =
-        texts.data.into_inner().into_iter().map(|(path, from, _)| (String::from(path), slot_of(String::from(from), looked))).collect();
+    let mut data: std::vec::Vec<(String, String)> = texts
+        .data
+        .into_inner()
+        .into_iter()
+        .map(|(path, from, _)| (String::from(path), slot_of(String::from(from), looked)))
+        .collect();
     data.sort_unstable();
     data.dedup();
     // The checkout files the crate holds, each at its own place (`x/mod.rs`, not its slot:
@@ -721,14 +874,30 @@ fn resolve_single_pass(
         Some(mut hasher) => {
             hasher.update(&(u64::try_from(read.len()).unwrap_or(u64::MAX)).to_le_bytes());
             for path in read.iter() {
-                hasher.update(&(u64::try_from(path.len()).unwrap_or(u64::MAX)).to_le_bytes()).update(path.as_bytes());
+                hasher
+                    .update(&(u64::try_from(path.len()).unwrap_or(u64::MAX)).to_le_bytes())
+                    .update(path.as_bytes());
             }
             hasher.finish()
         }
         None => crate::work::failed_out(),
     };
     SinglePass::Done(Resolution::Record {
-        resolved: Resolved { out, payload, files, absent, data, findings, left_package, failed, failed_calls, module_missing, test_marks, expansions, used_dep_prefixes: if ok { used_dep_prefixes } else { None } },
+        resolved: Resolved {
+            out,
+            payload,
+            files,
+            absent,
+            data,
+            findings,
+            left_package,
+            failed,
+            failed_calls,
+            module_missing,
+            test_marks,
+            expansions,
+            used_dep_prefixes: if ok { used_dep_prefixes } else { None },
+        },
         ok,
         unresolved,
         oracle,
@@ -739,7 +908,11 @@ fn resolve_single_pass(
 /// The crate's comparison, owned on `kept`: its counts, and a line for each disagreement its
 /// check kept naming the crate, the module by path, the namespace, the name and both answers,
 /// each found item by its path where `names` declares it (else its key).
-fn oracle_crate(krate: &str, seen: Seen, names: Option<&blaze_scope::resolve::CrateNames<'_>>) -> OracleCrate {
+fn oracle_crate(
+    krate: &str,
+    seen: Seen,
+    names: Option<&blaze_scope::resolve::CrateNames<'_>>,
+) -> OracleCrate {
     let mut lines = std::vec::Vec::with_capacity(seen.examples.len() + 1);
     for d in seen.examples.iter() {
         let module = Module { key: d.module, names };
@@ -749,14 +922,31 @@ fn oracle_crate(krate: &str, seen: Seen, names: Option<&blaze_scope::resolve::Cr
     }
     let links = match seen.links {
         SeenLinks::NotRun => OracleLinks::NotRun,
-        SeenLinks::Agreed { modules, names, capped } => OracleLinks::Agreed { modules, names, capped },
+        SeenLinks::Agreed { modules, names, capped } => {
+            OracleLinks::Agreed { modules, names, capped }
+        }
         SeenLinks::Differ(words) => {
-            lines.push(std::fmt::format(core::format_args!("crate `{krate}` names records: {words}")));
+            lines.push(std::fmt::format(core::format_args!(
+                "crate `{krate}` names records: {words}"
+            )));
             OracleLinks::Differ
         }
     };
-    let modules = names.map_or(0, |names| u64::try_from(names.tree.modules.len() + names.made.len()).unwrap_or(u64::MAX));
-    OracleCrate { krate: String::from(krate), cells: seen.cells, differences: seen.differences, waits: seen.waits, hops: seen.hops, modules, links, lines, blocks: None, blocks_line: None }
+    let modules = names.map_or(0, |names| {
+        u64::try_from(names.tree.modules.len() + names.made.len()).unwrap_or(u64::MAX)
+    });
+    OracleCrate {
+        krate: String::from(krate),
+        cells: seen.cells,
+        differences: seen.differences,
+        waits: seen.waits,
+        hops: seen.hops,
+        modules,
+        links,
+        lines,
+        blocks: None,
+        blocks_line: None,
+    }
 }
 
 /// A module, printed by its path (`krate::a::b`) where the crate's names hold it, else its key.
@@ -783,13 +973,14 @@ struct Answer<'n, 'a> {
 impl core::fmt::Display for Answer<'_, '_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         use blaze_scope::CellValue;
-        let item = |f: &mut core::fmt::Formatter<'_>, def: blaze_surface::Def| -> core::fmt::Result {
-            match self.names.and_then(|names| item_path(names, def)) {
-                Some((path, "")) => write!(f, "`{path}` ({:?})", def.kind),
-                Some((module, name)) => write!(f, "`{module}::{name}` ({:?})", def.kind),
-                None => write!(f, "{:?} {:x}", def.kind, def.key),
-            }
-        };
+        let item =
+            |f: &mut core::fmt::Formatter<'_>, def: blaze_surface::Def| -> core::fmt::Result {
+                match self.names.and_then(|names| item_path(names, def)) {
+                    Some((path, "")) => write!(f, "`{path}` ({:?})", def.kind),
+                    Some((module, name)) => write!(f, "`{module}::{name}` ({:?})", def.kind),
+                    None => write!(f, "{:?} {:x}", def.kind, def.key),
+                }
+            };
         match self.value {
             None => write!(f, "undecided"),
             Some(CellValue::NotFound) => write!(f, "not found"),
@@ -809,12 +1000,19 @@ impl core::fmt::Display for Answer<'_, '_> {
 
 /// Where `def` is declared among the crate's modules and calls: its module's path and its name
 /// (a module: its own path and no name); an item a macro call wrote, by the call's module.
-fn item_path<'n, 'a: 'n>(names: &'n blaze_scope::resolve::CrateNames<'a>, def: blaze_surface::Def) -> Option<(&'n str, &'n str)> {
+fn item_path<'n, 'a: 'n>(
+    names: &'n blaze_scope::resolve::CrateNames<'a>,
+    def: blaze_surface::Def,
+) -> Option<(&'n str, &'n str)> {
     if def.kind == blaze_surface::DefKind::Module {
         return Some((names.path_of(def.key)?, ""));
     }
     let declares = |decls: &blaze_surface::DeclsBuilder<&'a str>| -> Option<&'a str> {
-        decls.items.iter().find(|item| item.def.key == def.key).map(|item| item.name)
+        decls
+            .items
+            .iter()
+            .find(|item| item.def.key == def.key)
+            .map(|item| item.name)
             .or_else(|| decls.macro_rules.iter().find(|m| m.def == def.key).map(|m| m.name))
     };
     for (module, (_, decls)) in names.decls.iter() {
@@ -837,8 +1035,13 @@ fn item_path<'n, 'a: 'n>(names: &'n blaze_scope::resolve::CrateNames<'a>, def: b
 
 /// The module whose text, or whose call's expansion, holds macro call `call` (expansions
 /// nest at most [`blaze_scope::MAX_EXPANSIONS`] deep: the walk is bounded by it, rule 18).
-fn call_module<'a>(names: &blaze_scope::resolve::CrateNames<'a>, mut call: blaze_ids::id::ItemKey) -> Option<blaze_ids::id::ItemKey> {
-    let holds = |decls: &blaze_surface::DeclsBuilder<&'a str>, call: blaze_ids::id::ItemKey| decls.calls.iter().any(|c| c.call == call);
+fn call_module<'a>(
+    names: &blaze_scope::resolve::CrateNames<'a>,
+    mut call: blaze_ids::id::ItemKey,
+) -> Option<blaze_ids::id::ItemKey> {
+    let holds = |decls: &blaze_surface::DeclsBuilder<&'a str>, call: blaze_ids::id::ItemKey| {
+        decls.calls.iter().any(|c| c.call == call)
+    };
     for _ in 0..blaze_scope::MAX_EXPANSIONS {
         if let Some((module, _)) = names.decls.iter().find(|(_, (_, decls))| holds(decls, call)) {
             return Some(*module);
@@ -846,7 +1049,11 @@ fn call_module<'a>(names: &blaze_scope::resolve::CrateNames<'a>, mut call: blaze
         if let Some((module, _)) = names.made.iter().find(|(_, made)| holds(&made.decls, call)) {
             return Some(*module);
         }
-        call = *names.expansions.iter().find(|(_, expansion)| expansion.decls().map_or(false, |d| holds(d, call)))?.0;
+        call = *names
+            .expansions
+            .iter()
+            .find(|(_, expansion)| expansion.decls().map_or(false, |d| holds(d, call)))?
+            .0;
     }
     None
 }
@@ -865,7 +1072,12 @@ impl Resolved {
             finding(*rule, f.at, &f.message, "a path's segment is not UTF-8")?;
         }
         for f in &self.failed_calls {
-            finding(super::failed_call::FAILED_CALL, f.at, &f.message, "a failed call's words are not UTF-8")?;
+            finding(
+                super::failed_call::FAILED_CALL,
+                f.at,
+                &f.message,
+                "a failed call's words are not UTF-8",
+            )?;
         }
         for f in self.module_missing.iter() {
             finding(f.rule, f.at, &f.message, "a module file's path is not UTF-8")?;
@@ -874,10 +1086,20 @@ impl Resolved {
             finding(*rule, f.at, &f.message, "a test finding's words are not UTF-8")?;
         }
         if let Some(words) = &self.failed {
-            finding(crate::work::TASK_FAILED, (0, 0), words.as_bytes(), "a crate's failure is not UTF-8")?;
+            finding(
+                crate::work::TASK_FAILED,
+                (0, 0),
+                words.as_bytes(),
+                "a crate's failure is not UTF-8",
+            )?;
         }
         for f in &self.left_package {
-            finding(super::include_outside::INCLUDE_OUTSIDE_PACKAGE, f.at, &f.message, "an included file's path is not UTF-8")?;
+            finding(
+                super::include_outside::INCLUDE_OUTSIDE_PACKAGE,
+                f.at,
+                &f.message,
+                "an included file's path is not UTF-8",
+            )?;
         }
         Ok(())
     }
@@ -892,7 +1114,9 @@ impl Resolved {
 /// first) and is refused (rule 3), never answered with an empty record.
 pub(crate) fn hand_payload(resolved: &mut Resolved, made: &mut Record) -> Result<(), CliError> {
     if resolved.payload.is_empty() {
-        return Err(CliError::Text { what: "a crate's `CrateScope` record answered twice this command: its payload went to the first answer (names/scope.rs `hand_payload`)" });
+        return Err(CliError::Text {
+            what: "a crate's `CrateScope` record answered twice this command: its payload went to the first answer (names/scope.rs `hand_payload`)",
+        });
     }
     let payload = core::mem::replace(&mut resolved.payload, std::vec::Vec::new());
     made.hand(payload)?;
@@ -926,12 +1150,17 @@ mod tests {
                     at: 0,
                     member: true,
                     input: super::CrateInput {
-                        key: super::CrateItemKey(blaze_ids::ContentId::of("d189-test-crate", b"demo")),
+                        key: super::CrateItemKey(blaze_ids::ContentId::of(
+                            "d189-test-crate",
+                            b"demo",
+                        )),
                         name: "demo",
                         root: "/0/lib.rs",
                         shown_from: "/0/",
                         edition: blaze_surface::Edition::E2021,
-                        features: &[], deps: &[], cfg: &[],
+                        features: &[],
+                        deps: &[],
+                        cfg: &[],
                         implicit: blaze_unit_graph::Implicit {
                             std: blaze_unit_graph::StdIs::Rust,
                             prelude: blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2021),
@@ -959,7 +1188,9 @@ mod tests {
                         assert!(ok, "{:?}", resolved.failed);
                         (resolved, d189)
                     }
-                    super::Resolution::Need(keys) => panic!("unexpected dependency count {}", keys.len()),
+                    super::Resolution::Need(keys) => {
+                        panic!("unexpected dependency count {}", keys.len())
+                    }
                     super::Resolution::Stale(path) => panic!("unexpected stale source {path}"),
                     super::Resolution::Panicked { words, .. } => panic!("{words}"),
                 }
@@ -1011,7 +1242,8 @@ mod tests {
     #[test]
     fn a_scope_payload_is_handed_not_copied_and_cannot_be_handed_twice() {
         const LEN: usize = 1 << 20;
-        let bytes: std::vec::Vec<u8> = (0..LEN).map(|i| u8::try_from(i * 31 % 251).expect("remainder below 251")).collect();
+        let bytes: std::vec::Vec<u8> =
+            (0..LEN).map(|i| u8::try_from(i * 31 % 251).expect("remainder below 251")).collect();
         let payload = bytes.clone();
         let at = payload.as_ptr();
         let mut resolved = super::Resolved {
@@ -1032,8 +1264,15 @@ mod tests {
         let name = blaze_drive::Name::unit_graph();
         let mut made = crate::work::Record::new(name);
         super::hand_payload(&mut resolved, &mut made).expect("the payload handed");
-        assert!(made.payload_bytes().unwrap() == &bytes[..], "the record reads the payload's exact bytes");
-        assert_eq!(made.payload_bytes().unwrap().as_ptr(), at, "the record reads the payload where it was made: it was copied");
+        assert!(
+            made.payload_bytes().unwrap() == &bytes[..],
+            "the record reads the payload's exact bytes"
+        );
+        assert_eq!(
+            made.payload_bytes().unwrap().as_ptr(),
+            at,
+            "the record reads the payload where it was made: it was copied"
+        );
         let mut again = crate::work::Record::new(name);
         match super::hand_payload(&mut resolved, &mut again) {
             Err(crate::CliError::Text { .. }) => {}

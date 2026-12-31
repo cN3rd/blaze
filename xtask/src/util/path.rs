@@ -1,6 +1,5 @@
 //! Lexical checkout paths and deterministic glob matching.
 
-
 pub(crate) fn normpath(path: &str) -> String {
     if path.is_empty() {
         return ".".to_owned();
@@ -39,8 +38,10 @@ pub(crate) fn abspath(path: &str) -> String {
     if path.starts_with('/') {
         return normpath(path);
     }
-    let here = std::env::current_dir().unwrap_or_else(|e| super::fail("abspath", &format!("working directory: {e}")));
-    let here = here.to_str().unwrap_or_else(|| super::fail("abspath", "working directory is not UTF-8"));
+    let here = std::env::current_dir()
+        .unwrap_or_else(|e| super::fail("abspath", &format!("working directory: {e}")));
+    let here =
+        here.to_str().unwrap_or_else(|| super::fail("abspath", "working directory is not UTF-8"));
     normpath(&join(here, path))
 }
 
@@ -56,14 +57,16 @@ pub(crate) fn relpath(path: &str, start: &str) -> String {
     if out.is_empty() { ".".to_owned() } else { out.join("/") }
 }
 
-
 pub(crate) fn fnmatch(name: &str, pattern: &str) -> bool {
     glob::Pattern::new(pattern).map_or(name == pattern, |pattern| {
-        pattern.matches_with(name, glob::MatchOptions {
-            case_sensitive: true,
-            require_literal_separator: false,
-            require_literal_leading_dot: false,
-        })
+        pattern.matches_with(
+            name,
+            glob::MatchOptions {
+                case_sensitive: true,
+                require_literal_separator: false,
+                require_literal_leading_dot: false,
+            },
+        )
     })
 }
 
@@ -75,12 +78,16 @@ pub(crate) fn glob(pattern: &str) -> Vec<String> {
     };
     let nonrecursive = pattern.replace("**", "*");
     let mut paths: Vec<String> = match glob::glob_with(&nonrecursive, options) {
-        Ok(matches) => matches.filter_map(Result::ok)
-            .filter_map(|path| path.to_str().map(str::to_owned)).collect(),
+        Ok(matches) => matches
+            .filter_map(Result::ok)
+            .filter_map(|path| path.to_str().map(str::to_owned))
+            .collect(),
         Err(_) => Vec::new(),
     };
     if pattern.ends_with('/') {
-        for path in &mut paths { path.push('/'); }
+        for path in &mut paths {
+            path.push('/');
+        }
     }
     paths.sort();
     paths

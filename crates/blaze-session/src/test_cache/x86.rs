@@ -35,7 +35,8 @@ pub(super) fn proves_call(
     let mut marks = [0u8; 4096];
     let code = view.code();
     let marks = marks.get_mut(..code.len())?;
-    let entries = (0..view.pads()).map(|i| view.pad(i).landing)
+    let entries = (0..view.pads())
+        .map(|i| view.pad(i).landing)
         .chain((0..view.unwind_rows()).map(|i| view.unwind_row(i).landing))
         .chain((0..view.loops()).map(|i| view.loop_header(i).at));
     for entry in entries {
@@ -65,7 +66,11 @@ pub(super) fn proves_call(
         let narrow = |value: u64| if wide { value } else { value & u64::from(u32::MAX) };
         match op {
             0xb8..=0xbf => {
-                let value = if wide { u64::from_le_bytes(take(&mut bytes)?) } else { imm32(&mut bytes, false)? };
+                let value = if wide {
+                    u64::from_le_bytes(take(&mut bytes)?)
+                } else {
+                    imm32(&mut bytes, false)?
+                };
                 let dest = base + usize::from(op & 7);
                 regs[dest] = Some(value);
                 if dest == 5 {
@@ -144,7 +149,10 @@ pub(super) fn proves_call(
                 let disp = code.len() - bytes.len();
                 let patch = patches.next()?;
                 let kind = if indirect { RelocKind::GotPc32 } else { RelocKind::Pc32 };
-                if usize::try_from(patch.at).ok()? != disp || patch.kind != kind || patch.addend != -4 {
+                if usize::try_from(patch.at).ok()? != disp
+                    || patch.kind != kind
+                    || patch.addend != -4
+                {
                     return None;
                 }
                 bytes = bytes.get(4..)?;
@@ -182,7 +190,8 @@ pub(super) fn proves_call(
         }
     }
     let start = proof?;
-    if patches.next().is_some() || marks.contains(&TARGET)
+    if patches.next().is_some()
+        || marks.contains(&TARGET)
         || marks.get(start..at + 4)?.iter().any(|&mark| mark & TARGET != 0)
     {
         return None;
@@ -193,8 +202,8 @@ pub(super) fn proves_call(
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::super::{NotKept, PurityDetail, StdPurityGrant, check_record_purity_with_grant};
-    use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
     use blaze_tier::record::{Emitted, Reloc, RelocKind, encoded, seal};
+    use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
 
     fn check(name: &str, before_disp: &[u8], after_disp: &[u8], kind: RelocKind, pure: bool) {
         {
@@ -212,8 +221,12 @@ mod tests {
                 Err(error) => panic!("invalid x86 call record for {name}: {error}"),
             };
             let bytes = encoded(&sealed);
-            let expected = if pure { Ok(()) } else { Err((NotKept::Foreign, PurityDetail::Symbol(name))) };
-            assert_eq!(check_record_purity_with_grant(bytes.as_slice(), StdPurityGrant::None), expected);
+            let expected =
+                if pure { Ok(()) } else { Err((NotKept::Foreign, PurityDetail::Symbol(name))) };
+            assert_eq!(
+                check_record_purity_with_grant(bytes.as_slice(), StdPurityGrant::None),
+                expected
+            );
         }
     }
 
@@ -224,16 +237,32 @@ mod tests {
                 panic!("sysconf selector does not fit in one byte: {selector}");
             };
             check("sysconf", &[0xbf, n, 0, 0, 0, 0xe8], &[0xc3], RelocKind::Pc32, true);
-            check("sysconf", &[0xb8, n, 0, 0, 0, 0x89, 0xc7, 0xff, 0x15], &[0xc3], RelocKind::GotPc32, true);
+            check(
+                "sysconf",
+                &[0xb8, n, 0, 0, 0, 0x89, 0xc7, 0xff, 0x15],
+                &[0xc3],
+                RelocKind::GotPc32,
+                true,
+            );
             // Single-pass selector: mov r10d, n; spill to [rbp-8]; load rdi.
-            check("sysconf", &[
-                0x41, 0xba, n, 0, 0, 0, 0x4c, 0x89, 0x55, 0xf8, 0x48, 0x8b, 0x7d, 0xf8, 0xe8,
-            ], &[0xc3], RelocKind::Pc32, true);
+            check(
+                "sysconf",
+                &[0x41, 0xba, n, 0, 0, 0, 0x4c, 0x89, 0x55, 0xf8, 0x48, 0x8b, 0x7d, 0xf8, 0xe8],
+                &[0xc3],
+                RelocKind::Pc32,
+                true,
+            );
             // Forward edge skips the mov. Backward edge re-enters at the call.
             check("sysconf", &[0x74, 5, 0xbf, n, 0, 0, 0, 0xe8], &[], RelocKind::Pc32, false);
             check("sysconf", &[0xbf, n, 0, 0, 0, 0xe8], &[0xeb, 0xf9], RelocKind::Pc32, false);
             // A fake mov edi,n embedded in the immediate of movabs rax,imm64.
-            check("sysconf", &[0x48, 0xb8, 0, 0, 0, 0xbf, n, 0, 0, 0, 0xe8], &[], RelocKind::Pc32, false);
+            check(
+                "sysconf",
+                &[0x48, 0xb8, 0, 0, 0, 0xbf, n, 0, 0, 0, 0xe8],
+                &[],
+                RelocKind::Pc32,
+                false,
+            );
         }
         check("sysconf", &[0x89, 0xc7, 0xe8], &[], RelocKind::Pc32, false);
         check("sysconf", &[0xbf, 99, 0, 0, 0, 0xe8], &[], RelocKind::Pc32, false);
@@ -242,12 +271,27 @@ mod tests {
     #[test]
     fn mmap_requires_minus_one_and_the_full_offset_zero() {
         // mov r8,-1; xor r9d,r9d; call [rip+disp32]
-        check("mmap", &[0x49, 0xc7, 0xc0, 255, 255, 255, 255, 0x45, 0x31, 0xc9, 0xff, 0x15],
-            &[0xc3], RelocKind::GotPc32, true);
+        check(
+            "mmap",
+            &[0x49, 0xc7, 0xc0, 255, 255, 255, 255, 0x45, 0x31, 0xc9, 0xff, 0x15],
+            &[0xc3],
+            RelocKind::GotPc32,
+            true,
+        );
         check("mmap", &[0x45, 0x31, 0xc9, 0xe8], &[], RelocKind::Pc32, false);
-        check("mmap", &[0x41, 0xb8, 3, 0, 0, 0, 0x45, 0x31, 0xc9, 0xe8], &[], RelocKind::Pc32, false);
-        check("mmap", &[
-            0x41, 0xb8, 255, 255, 255, 255, 0x49, 0xb9, 0, 0, 0, 0, 1, 0, 0, 0, 0xe8,
-        ], &[], RelocKind::Pc32, false);
+        check(
+            "mmap",
+            &[0x41, 0xb8, 3, 0, 0, 0, 0x45, 0x31, 0xc9, 0xe8],
+            &[],
+            RelocKind::Pc32,
+            false,
+        );
+        check(
+            "mmap",
+            &[0x41, 0xb8, 255, 255, 255, 255, 0x49, 0xb9, 0, 0, 0, 0, 1, 0, 0, 0, 0xe8],
+            &[],
+            RelocKind::Pc32,
+            false,
+        );
     }
 }

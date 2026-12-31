@@ -20,13 +20,17 @@
 //! The programs are `#![no_core]` (no toolchain), built and run in this process; the statuses
 //! are the arithmetic the comments give.
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
 /// Overflow wraps: a `no_core` program declares no `panic_const_add_overflow`, and no sum here
 /// overflows.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The lang items, a struct and an enum with tuple ctors, and the readers of their values.
 const HEAD: &str = "#![feature(no_core, lang_items, unboxed_closures, rustc_attrs)]
@@ -285,23 +289,39 @@ fn a_ctor_with_a_drop_field_builds_in_the_census_survey() {
 
     let files = [SourceFile { path: "src/main.rs", text: DROP_PROGRAM }];
     let tc = Toolchain::none();
-    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let segments: &[&str] = &["main"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments },
+    )
+    .unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program =
+        Front2Program::survey_from(&names, &frame, &files, &[main], &mut left_out, None)
+            .unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = blaze_ladder::run::build_survey(&mut program, &mut refused, NEW.overflow)
+        .unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("CTOR SURVEY: built {} of {} ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
+    println!(
+        "CTOR SURVEY: built {} of {} ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        rows.join("; ")
+    );
     assert!(rows.is_empty(), "no instance refused: {rows:?}");
     assert!(counts.tried > 0 && counts.built == counts.tried, "every instance built: {rows:?}");
 }
@@ -324,12 +344,20 @@ impl blaze_ladder::front2::source::Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
     /// The program writes no macro call: no expansion is asked.
-    fn expansion(&self, _krate: usize, _call: blaze_ids::id::ItemKey) -> Option<blaze_ladder::front2::source::LoadedExpansion<'static>> {
+    fn expansion(
+        &self,
+        _krate: usize,
+        _call: blaze_ids::id::ItemKey,
+    ) -> Option<blaze_ladder::front2::source::LoadedExpansion<'static>> {
         None
     }
 }
@@ -337,11 +365,20 @@ impl blaze_ladder::front2::source::Load<'static> for Kept {
 /// A BodyCheck key for every item, a digest of its key (tests/d106_records.rs `EveryItem`).
 struct EveryItem;
 
-const READS: [blaze_ladder::body_ids::Read; 1] = [blaze_ladder::body_ids::Read { fact: [3; 32], digest: [4; 32] }];
+const READS: [blaze_ladder::body_ids::Read; 1] =
+    [blaze_ladder::body_ids::Read { fact: [3; 32], digest: [4; 32] }];
 
 impl blaze_ladder::body_ids::BodyIds for EveryItem {
-    fn body_check(&self, item: blaze_typeck::ItemKey) -> Option<blaze_ladder::body_ids::BodyId<'_>> {
-        Some(blaze_ladder::body_ids::BodyId { key: blaze_ids::Hasher::new("ctor fn test every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+    fn body_check(
+        &self,
+        item: blaze_typeck::ItemKey,
+    ) -> Option<blaze_ladder::body_ids::BodyId<'_>> {
+        Some(blaze_ladder::body_ids::BodyId {
+            key: blaze_ids::Hasher::new("ctor fn test every item")
+                .part(&item.0.to_le_bytes()[..])
+                .finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -372,41 +409,95 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
     use blaze_ladder::front2::source::{Log, Records};
     use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
     let panic = blaze_build::Panic::Abort;
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
+    let edition =
+        crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
     let files = [(String::from("/ladder/src/main.rs"), String::from(DROP_PROGRAM))];
-    let user = UserCrate { name: "ladder", dir: "/ladder/", root: "/ladder/src/main.rs", files: &files, edition, panic };
+    let user = UserCrate {
+        name: "ladder",
+        dir: "/ladder/",
+        root: "/ladder/src/main.rs",
+        files: &files,
+        edition,
+        panic,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let keys: &'static [blaze_ids::id::CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let keys: &'static [blaze_ids::id::CrateItemKey] =
+        Vec::leak(crates.iter().map(|c| c.key).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let mut kept = Kept::default();
     let main = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the one solve: {e}"));
         for c in names.crates().iter() {
-            kept.names.push(blaze_scope::resolve::aligned(&blaze_scope::names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(blaze_scope::resolve::aligned(&blaze_scope::items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+            kept.names.push(blaze_scope::resolve::aligned(
+                &blaze_scope::names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(blaze_scope::resolve::aligned(
+                &blaze_scope::items_record::encode_with(c, &names)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
         }
         let segments: &[&str] = &["main"];
-        let written = blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments };
-        let found = blaze_scope::names::path(&names, names.root(0), blaze_surface::Namespace::Values, written).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
-        blaze_ladder::front2::keys::checker_of(found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key)
+        let written =
+            blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments };
+        let found = blaze_scope::names::path(
+            &names,
+            names.root(0),
+            blaze_surface::Namespace::Values,
+            written,
+        )
+        .unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
+        blaze_ladder::front2::keys::checker_of(
+            found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key,
+        )
     };
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
-    let reader = NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None };
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
+    let reader = NamesRecords {
+        records,
+        frame,
+        lang_crates: &LANG_CRATES,
+        body_sources: None,
+        impl_shelf: None,
+    };
     let builder = Builder {
-        isa: blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs },
+        isa: blaze_emit::Isa {
+            arch: blaze_emit::Arch::Arm64,
+            lse: true,
+            os: blaze_emit::Os::MacOs,
+        },
         tier: TierName::Reference,
         settings: Settings::baseline(NEW.overflow, panic),
         toolchain: blaze_toolchain::ToolchainId([7; 32]),
-        producer: blaze_ids::producer::Producers::for_tests(b"ctor fn over records").get::<blaze_ids::producer::CodeBuilder>(),
+        producer: blaze_ids::producer::Producers::for_tests(b"ctor fn over records")
+            .get::<blaze_ids::producer::CodeBuilder>(),
         edition,
     };
-    let producer = blaze_ids::producer::Producers::for_tests(b"ctor fn over records").get::<blaze_ids::producer::CodeBuilder>();
+    let producer = blaze_ids::producer::Producers::for_tests(b"ctor fn over records")
+        .get::<blaze_ids::producer::CodeBuilder>();
     let mut store = MemoryStore::new();
     let mut maker = Maker::new(reader, Some(main), &builder);
     let walked = walk_records(main, &EveryItem, &mut store, &builder, &producer, &mut maker);
@@ -415,10 +506,16 @@ fn a_ctor_with_a_drop_field_is_made_over_records() {
         Ok((_, counts)) => counts,
         Err(e) => {
             let said = format!("{e}").replace('\n', " ");
-            panic!("the record walk: {}", said.char_indices().nth(600).map_or(said.clone(), |(i, _)| said[..i].to_string()));
+            panic!(
+                "the record walk: {}",
+                said.char_indices().nth(600).map_or(said.clone(), |(i, _)| said[..i].to_string())
+            );
         }
     };
     println!("CTOR OVER RECORDS: {counts}");
     assert!(logged.is_empty(), "the records filed {logged:?}");
-    assert!(counts.reached > 0 && counts.made == counts.reached, "every reached instance made: {counts}");
+    assert!(
+        counts.reached > 0 && counts.made == counts.reached,
+        "every reached instance made: {counts}"
+    );
 }

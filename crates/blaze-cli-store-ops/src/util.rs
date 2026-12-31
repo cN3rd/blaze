@@ -14,10 +14,13 @@ pub fn adjacent_runs<'a, T>(
 ) -> impl Iterator<Item = &'a [T]> + 'a {
     core::iter::from_fn(move || {
         rest.first()?;
-        let end = rest.windows(2).position(|pair| {
-            let [a, b] = pair else { return false };
-            !same(a, b)
-        }).map_or(rest.len(), |i| i + 1);
+        let end = rest
+            .windows(2)
+            .position(|pair| {
+                let [a, b] = pair else { return false };
+                !same(a, b)
+            })
+            .map_or(rest.len(), |i| i + 1);
         let run = rest.get(..end)?;
         rest = rest.get(end..)?;
         Some(run)

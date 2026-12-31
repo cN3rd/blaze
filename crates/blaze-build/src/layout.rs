@@ -104,16 +104,18 @@ use core::fmt;
 pub use crate::normalize::NormStep;
 
 use alloc::vec::Vec as CapVec;
-use blaze_typeck::{Adt, AdtKind, ExprId, FloatTy, IntTy, ItemKey, Name, PNode, PTy, PortableTys, UintTy};
+use blaze_typeck::{
+    Adt, AdtKind, ExprId, FloatTy, IntTy, ItemKey, Name, PNode, PTy, PortableTys, UintTy,
+};
 
 use crate::{BuildError, ground};
 
+#[cfg(test)]
+mod niche_table;
 pub mod simd;
 mod simd_rule;
 #[cfg(test)]
 pub(crate) mod tests;
-#[cfg(test)]
-mod niche_table;
 
 /// The default ABI's pointer size in bytes.
 pub const PTR_BYTES: u64 = Prim::Ptr.size();
@@ -177,7 +179,11 @@ impl ReprAttrs {
     }
 
     /// Both layout and AIR pattern constants must advance in the representation's domain.
-    pub(crate) fn next_discriminant(self, prev: Option<i128>, written: Option<i128>) -> Result<i128, &'static str> {
+    pub(crate) fn next_discriminant(
+        self,
+        prev: Option<i128>,
+        written: Option<i128>,
+    ) -> Result<i128, &'static str> {
         if let Some(d) = written {
             return Ok(d);
         }
@@ -239,7 +245,12 @@ pub trait LayoutFacts {
     fn discriminant(&self, key: ItemKey, variant: u32) -> Result<Option<i128>, Missing>;
     /// Evaluated heads already carry their target's value. Worlds that look up
     /// records by target must select the record for the requesting layout.
-    fn discriminant_for_target(&self, key: ItemKey, variant: u32, _ptr_bytes: u64) -> Result<Option<i128>, Missing> {
+    fn discriminant_for_target(
+        &self,
+        key: ItemKey,
+        variant: u32,
+        _ptr_bytes: u64,
+    ) -> Result<Option<i128>, Missing> {
         self.discriminant(key, variant)
     }
     /// ADT `key`'s `rustc_layout_scalar_valid_range_*` bounds; `Err(Missing)` as [`Self::repr`].
@@ -253,7 +264,13 @@ pub trait LayoutFacts {
     /// naming it. The Reference, "Associated Items", "Associated types". Here, not on `Adts`,
     /// because layout grounds a field of projection type too and reads only these facts; the
     /// walk reaches it through `Adts::facts`.
-    fn normalize(&self, trait_: ItemKey, name: Name, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<NormStep, crate::BuildError> {
+    fn normalize(
+        &self,
+        trait_: ItemKey,
+        name: Name,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<NormStep, crate::BuildError> {
         let _ = (args, ground);
         Err(crate::BuildError::Projection { trait_, name })
     }
@@ -282,7 +299,13 @@ pub trait LayoutFacts {
     /// not answered, refused by name. `Err(Missing)`: that body is not built and split yet;
     /// the layout refuses with [`Refusal::Missing`] and caches nothing, and is asked again
     /// once the record exists.
-    fn coroutine_state(&self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: blaze_typeck::PTys<'_>) -> Result<Option<crate::StateShape>, Missing> {
+    fn coroutine_state(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: blaze_typeck::PTys<'_>,
+    ) -> Result<Option<crate::StateShape>, Missing> {
         let _ = (owner, ordinal, args, ground);
         Ok(None)
     }
@@ -293,7 +316,13 @@ pub trait LayoutFacts {
     /// D-A7). `Ok(None)`: not answered; the state then offers no niche. `Err(Missing)`: as
     /// `coroutine_state`. A world answers both from one record or neither, so one type has one
     /// layout in a build.
-    fn coroutine_niche(&self, owner: ItemKey, ordinal: u32, args: &[PTy], ground: blaze_typeck::PTys<'_>) -> Result<Option<crate::StateNiche>, Missing> {
+    fn coroutine_niche(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        ground: blaze_typeck::PTys<'_>,
+    ) -> Result<Option<crate::StateNiche>, Missing> {
         let _ = (owner, ordinal, args, ground);
         Ok(None)
     }
@@ -307,9 +336,16 @@ pub trait LayoutFacts {
     /// ([`crate::coroutines_in`]: not 0 when the body holds other `async` blocks) with these
     /// arguments (the Reference, "Async functions"). The default, and an opaque the world
     /// cannot answer: refused naming the form.
-    fn opaque_hidden(&self, opaque: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<PTy, crate::BuildError> {
+    fn opaque_hidden(
+        &self,
+        opaque: ItemKey,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<PTy, crate::BuildError> {
         let _ = (opaque, args, ground);
-        Err(crate::BuildError::UnsupportedSig { what: "an `impl Trait` type in an instance (the world's `opaque_hidden` did not answer)" })
+        Err(crate::BuildError::UnsupportedSig {
+            what: "an `impl Trait` type in an instance (the world's `opaque_hidden` did not answer)",
+        })
     }
 }
 
@@ -342,12 +378,12 @@ pub fn closure_facts(
 ) -> Result<(crate::FnTrait, PTy, PTy), BuildError> {
     let row = crate::u32_to_usize(ordinal);
     let rows = &checked.closures;
-    let (Some(&e), Some(&kind), Some(&sig)) = (
-        rows.column::<0>().get(row),
-        rows.column::<1>().get(row),
-        rows.column::<2>().get(row),
-    ) else {
-        return Err(BuildError::Malformed { what: "a closure ordinal past its owner's `Checked::closures`" });
+    let (Some(&e), Some(&kind), Some(&sig)) =
+        (rows.column::<0>().get(row), rows.column::<1>().get(row), rows.column::<2>().get(row))
+    else {
+        return Err(BuildError::Malformed {
+            what: "a closure ordinal past its owner's `Checked::closures`",
+        });
     };
     let from = checked.types.view();
     let malformed = BuildError::Malformed {
@@ -356,20 +392,25 @@ pub fn closure_facts(
     let Some(&ty) = checked.expr_ty.get(e.ix()) else {
         return Err(malformed);
     };
-    let PNode::Closure { owner, ordinal: which, args } = from.node(ty).map_err(BuildError::Erasure)? else {
+    let PNode::Closure { owner, ordinal: which, args } =
+        from.node(ty).map_err(BuildError::Erasure)?
+    else {
         return Err(malformed);
     };
     if owner != body.owner || which != ordinal || args.len != generics {
         return Err(malformed);
     }
     let identity = from.list(args).map_err(BuildError::Erasure)?;
-    let mut params = {  CapVec::with_capacity(identity.len()) };
+    let mut params = { CapVec::with_capacity(identity.len()) };
     for (index, &arg) in identity.iter().enumerate() {
         let node = from.node(arg).map_err(BuildError::Erasure)?;
-        if !matches!(node, PNode::Param(i) | PNode::ConstParam(i) if crate::u32_to_usize(i) == index) {
+        if !matches!(node, PNode::Param(i) | PNode::ConstParam(i) if crate::u32_to_usize(i) == index)
+        {
             return Err(malformed);
         }
-        {  params.push(out.intern(node).map_err(BuildError::Erasure)?); }
+        {
+            params.push(out.intern(node).map_err(BuildError::Erasure)?);
+        }
     }
     let sig = crate::copy_written(checked.types.view(), sig, &params, body, out)?;
     let env = environment(body, checked, e, &params, out)?;
@@ -388,9 +429,13 @@ pub fn closure_facts(
 /// both read, so the two cannot disagree on a count or an order; these rows equal those fields
 /// under `WholeBindings` only. Kept for the ladder's `reach_capture_copy` (front2/check.rs),
 /// which moves to `env_fields` at the switch.
-pub fn captures<'c>(checked: &'c blaze_typeck::Checked<'_>, e: ExprId) -> impl Iterator<Item = (blaze_typeck::PatId, blaze_typeck::CaptureKind)> + 'c {
+pub fn captures<'c>(
+    checked: &'c blaze_typeck::Checked<'_>,
+    e: ExprId,
+) -> impl Iterator<Item = (blaze_typeck::PatId, blaze_typeck::CaptureKind)> + 'c {
     let caps = &checked.captures;
-    caps.column::<0>().iter()
+    caps.column::<0>()
+        .iter()
         .zip(caps.column::<1>())
         .zip(caps.column::<2>())
         .filter_map(move |((&owner, &binding), &kind)| (owner == e).then_some((binding, kind)))
@@ -433,17 +478,28 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
     let mut fields = CapVec::new();
     for f in checked.env_fields_by::<R>(e) {
         if let Some(stored) = f.stored {
-            {  fields.push(crate::copy_written(from, stored, params, body, out)?); }
+            {
+                fields.push(crate::copy_written(from, stored, params, body, out)?);
+            }
             continue;
         }
-        let lt = *checked.local_ty.get(f.base.ix()).ok_or(BuildError::Malformed { what: "a captured binding without a type" })?;
+        let lt = *checked
+            .local_ty
+            .get(f.base.ix())
+            .ok_or(BuildError::Malformed { what: "a captured binding without a type" })?;
         let t = crate::copy_written(from, lt, params, body, out)?;
         let ty = match f.how {
-            blaze_typeck::CaptureKind::ByRef => out.intern(PNode::Ref(blaze_typeck::Mutbl::Not, t)).map_err(BuildError::Erasure)?,
-            blaze_typeck::CaptureKind::ByMutRef => out.intern(PNode::Ref(blaze_typeck::Mutbl::Mut, t)).map_err(BuildError::Erasure)?,
+            blaze_typeck::CaptureKind::ByRef => {
+                out.intern(PNode::Ref(blaze_typeck::Mutbl::Not, t)).map_err(BuildError::Erasure)?
+            }
+            blaze_typeck::CaptureKind::ByMutRef => {
+                out.intern(PNode::Ref(blaze_typeck::Mutbl::Mut, t)).map_err(BuildError::Erasure)?
+            }
             blaze_typeck::CaptureKind::ByValue => t,
         };
-        {  fields.push(ty); }
+        {
+            fields.push(ty);
+        }
     }
     let l = out.intern_list(&fields).map_err(BuildError::Erasure)?;
     out.intern(PNode::Tuple(l)).map_err(BuildError::Erasure)
@@ -453,7 +509,6 @@ pub(crate) fn environment_by<R: blaze_typeck::EnvRule>(
 pub struct LayoutCx<'g, 't> {
     pub ground: &'g mut PortableTys<'t>,
     pub facts: &'g dyn LayoutFacts,
-
 }
 
 /// A primitive's kind and width.
@@ -607,7 +662,9 @@ impl WrappingRange {
     /// Character ranges may span the surrogate gap, but neither endpoint may lie in it.
     pub(crate) fn is_char_range(self) -> bool {
         self.start <= self.end
-            && [self.start, self.end].into_iter().all(|bits| u32::try_from(bits).is_ok_and(|n| char::from_u32(n).is_some()))
+            && [self.start, self.end]
+                .into_iter()
+                .all(|bits| u32::try_from(bits).is_ok_and(|n| char::from_u32(n).is_some()))
     }
 
     /// How many values lie outside the range.
@@ -749,7 +806,9 @@ pub enum Variants {
 pub enum Tail {
     Sized,
     /// A slice of elements `stride` bytes apart (`str`: 1), after the sized prefix.
-    Slice { stride: u64 },
+    Slice {
+        stride: u64,
+    },
     /// A trait object (`dyn Tr`, codegen.md "Trait objects"): its size and alignment are not
     /// the type's but the value's, words 1 and 2 of the vtable its pointer carries.
     Dyn,
@@ -863,20 +922,33 @@ impl Layout {
             return Ok(Pass::Ignore);
         }
         let base = ground.node(self.call_ty).map_err(Refusal::checked_type)?;
-        if let (PNode::Ptr(..) | PNode::Ref(..) | PNode::OutRef(_), Some((_, metadata))) = (base, self.pair) {
+        if let (PNode::Ptr(..) | PNode::Ref(..) | PNode::OutRef(_), Some((_, metadata))) =
+            (base, self.pair)
+        {
             return Ok(Pass::Wide { metadata: crate::intrinsics::lir(metadata.prim).0 });
         }
-        if matches!(base,
-            PNode::Ptr(..) | PNode::Ref(..) | PNode::OutRef(_) | PNode::FnPtr(..) | PNode::Bool | PNode::Char
-            | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-        ) || self.niche_scalar {
+        if matches!(
+            base,
+            PNode::Ptr(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::FnPtr(..)
+                | PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+        ) || self.niche_scalar
+        {
             // A single-scalar enum (such as niche-encoded `Result<(), Error>` where
             // `struct Error(NonZeroI32)` is a plain newtype without `#[repr(transparent)]`, as
             // in `getrandom 0.3/0.4`'s `extern "Rust"` backend linked against `wasi_rt`'s
             // `Result<(), NonZeroI32>`, or `Option<FieldlessEnum>`, and any `#[repr(transparent)]`
             // wrapper around one such as `ManuallyDrop<E>`) crosses Rust calls as its one scalar
             // register, matching rustc's `BackendRepr::Scalar` ABI.
-            let s = self.scalar.ok_or(Refusal::Malformed("a scalar ABI field without a scalar layout"))?;
+            let s = self
+                .scalar
+                .ok_or(Refusal::Malformed("a scalar ABI field without a scalar layout"))?;
             let (ty, signed) = crate::intrinsics::lir(s.prim);
             return Ok(rust_scalar(ty, signed, self.fields != Fields::Primitive));
         }
@@ -913,7 +985,8 @@ fn transparent_calls_inherit_only_the_abi_fields_convention() {
     let transparent = ReprAttrs { transparent: true, ..ReprAttrs::RUST };
     let mut w = World::default();
     let wrapper = w.strukt(1, &[F::P(0)], transparent);
-    let single = w.def(AdtKind::Enum, 1, &[&[F::Leaf(PNode::Tuple(List::EMPTY)), F::P(0)]], transparent);
+    let single =
+        w.def(AdtKind::Enum, 1, &[&[F::Leaf(PNode::Tuple(List::EMPTY)), F::P(0)]], transparent);
     let plain = w.strukt(1, &[F::P(0)], ReprAttrs::RUST);
     let union = w.def(AdtKind::Union, 1, &[&[F::P(0)]], transparent);
     let option = w.option();
@@ -922,7 +995,9 @@ fn transparent_calls_inherit_only_the_abi_fields_convention() {
     let s = g.n(PNode::Str);
     let wide = g.r(s);
     let principal = g.n(PNode::ExTrait(ItemKey(0x77), List::EMPTY));
-    let Ok(predicates) = g.t.intern_list(&[principal]) else { panic!("failed to intern {:?}", &[principal]) };
+    let Ok(predicates) = g.t.intern_list(&[principal]) else {
+        panic!("failed to intern {:?}", &[principal])
+    };
     let object = g.n(PNode::Dynamic(predicates));
     let receiver = g.r(object);
     let raw = g.n(PNode::Ptr(Mutbl::Not, u));
@@ -953,15 +1028,21 @@ fn transparent_calls_inherit_only_the_abi_fields_convention() {
         (g.adt(wrapper, &[aggregate]), Pass::Ref),
         (g.adt(union, &[u]), Pass::Ref),
     ] {
-        let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
-        let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for {ty:?}") };
+        let Ok(row) = lay(&w, &mut g, &mut ls, ty) else {
+            panic!("expected a layout for {:?}", ty)
+        };
+        let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else {
+            panic!("expected a Rust ABI class for {ty:?}")
+        };
         assert_eq!(pass, want, "ground type {ty:?}");
     }
     // Plant the old classification for the erased formatter's argument only. The
     // same pointer bytes now cross as the address of their storage.
     let Ok(row) = lay(&w, &mut g, &mut ls, nn) else { panic!("expected a layout for {:?}", nn) };
     let old = Layout { call_ty: nn, ..*ls.get(row) };
-    let Ok(pass) = old.rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for the old layout") };
+    let Ok(pass) = old.rust_pass(g.t.view()) else {
+        panic!("expected a Rust ABI class for the old layout")
+    };
     assert_eq!(pass, Pass::Ref);
     println!("transparent scalar, nullable pointer, two-word and indirect ABI classes verified");
 }
@@ -984,8 +1065,12 @@ fn niche_single_scalar_enum_over_plain_newtype_matches_underlying_scalar_rust_pa
     let u32_t = g.n(PNode::Uint(UintTy::U32));
     let unit = g.tuple(&[]);
     let nonzero = &[(1, u128::from(u32::MAX))];
-    let Ok(nz_i32_pat) = g.t.pattern(i32_t, i32_t, 32, nonzero) else { panic!("failed to intern nonzero i32 pattern") };
-    let Ok(nz_u32_pat) = g.t.pattern(u32_t, u32_t, 32, nonzero) else { panic!("failed to intern nonzero u32 pattern") };
+    let Ok(nz_i32_pat) = g.t.pattern(i32_t, i32_t, 32, nonzero) else {
+        panic!("failed to intern nonzero i32 pattern")
+    };
+    let Ok(nz_u32_pat) = g.t.pattern(u32_t, u32_t, 32, nonzero) else {
+        panic!("failed to intern nonzero u32 pattern")
+    };
     let non_zero_i32 = g.adt(nz_wrapper, &[nz_i32_pat]);
     let non_zero_u32 = g.adt(nz_wrapper, &[nz_u32_pat]);
     let error_i32 = g.adt(plain_err, &[non_zero_i32]);
@@ -998,19 +1083,51 @@ fn niche_single_scalar_enum_over_plain_newtype_matches_underlying_scalar_rust_pa
     let mut ls = Layouts::new();
     let want = Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true };
     for ty in [res_nz_i32, res_err_i32, res_err_u32] {
-        let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
-        let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for {ty:?}") };
+        let Ok(row) = lay(&w, &mut g, &mut ls, ty) else {
+            panic!("expected a layout for {:?}", ty)
+        };
+        let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else {
+            panic!("expected a Rust ABI class for {ty:?}")
+        };
         assert_eq!(pass, want);
     }
     // Control: the plain newtype struct itself stays indirect (`Pass::Ref`).
-    let Ok(err_row) = lay(&w, &mut g, &mut ls, error_i32) else { panic!("expected a layout for {:?}", error_i32) };
-    let Ok(pass) = ls.get(err_row).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for the plain newtype") };
+    let Ok(err_row) = lay(&w, &mut g, &mut ls, error_i32) else {
+        panic!("expected a layout for {:?}", error_i32)
+    };
+    let Ok(pass) = ls.get(err_row).rust_pass(g.t.view()) else {
+        panic!("expected a Rust ABI class for the plain newtype")
+    };
     assert_eq!(pass, Pass::Ref);
 }
 
 #[cfg(test)]
 #[test]
-fn repr_wire_declaration_order() { use self::tests::{F, G, World, lay}; let wire_repr = ReprAttrs { wire_version: Some(1), ..ReprAttrs::RUST }; let mut w = World::default(); let plain = w.strukt(0, &[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U64))], ReprAttrs::RUST); let wire_pkt = w.strukt(0, &[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U64))], wire_repr); let mut g = G::new(); let plain_ty = g.adt(plain, &[]); let wire_ty = g.adt(wire_pkt, &[]); let mut ls = Layouts::new(); let wire_row = lay(&w, &mut g, &mut ls, wire_ty).unwrap(); assert_eq!(ls.field_offset(wire_row, 0), Some(0)); assert_eq!(ls.field_offset(wire_row, 1), Some(8)); let rust_row = lay(&w, &mut g, &mut ls, plain_ty).unwrap(); assert_eq!(ls.field_offset(rust_row, 1), Some(0)); assert_eq!(ls.field_offset(rust_row, 0), Some(8)); }
+fn repr_wire_declaration_order() {
+    use self::tests::{F, G, World, lay};
+    let wire_repr = ReprAttrs { wire_version: Some(1), ..ReprAttrs::RUST };
+    let mut w = World::default();
+    let plain = w.strukt(
+        0,
+        &[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U64))],
+        ReprAttrs::RUST,
+    );
+    let wire_pkt = w.strukt(
+        0,
+        &[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U64))],
+        wire_repr,
+    );
+    let mut g = G::new();
+    let plain_ty = g.adt(plain, &[]);
+    let wire_ty = g.adt(wire_pkt, &[]);
+    let mut ls = Layouts::new();
+    let wire_row = lay(&w, &mut g, &mut ls, wire_ty).unwrap();
+    assert_eq!(ls.field_offset(wire_row, 0), Some(0));
+    assert_eq!(ls.field_offset(wire_row, 1), Some(8));
+    let rust_row = lay(&w, &mut g, &mut ls, plain_ty).unwrap();
+    assert_eq!(ls.field_offset(rust_row, 1), Some(0));
+    assert_eq!(ls.field_offset(rust_row, 0), Some(8));
+}
 
 #[cfg(test)]
 #[test]
@@ -1043,8 +1160,10 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
     // Transparent wrappers: ManuallyDrop<T>, nested Outer((), ManuallyDrop<T>),
     // 1-variant transparent enum, and UnsafeCell<T> (transparent + hide_niche).
     let manually_drop = w.strukt(1, &[F::P(0)], transparent);
-    let nested_outer = w.strukt(1, &[F::Leaf(PNode::Tuple(List::EMPTY)), F::AdtP(manually_drop, 0)], transparent);
-    let single_enum = w.def(AdtKind::Enum, 1, &[&[F::Leaf(PNode::Tuple(List::EMPTY)), F::P(0)]], transparent);
+    let nested_outer =
+        w.strukt(1, &[F::Leaf(PNode::Tuple(List::EMPTY)), F::AdtP(manually_drop, 0)], transparent);
+    let single_enum =
+        w.def(AdtKind::Enum, 1, &[&[F::Leaf(PNode::Tuple(List::EMPTY)), F::P(0)]], transparent);
     let unsafe_cell = w.strukt(1, &[F::P(0)], transparent_cell);
 
     // Negative controls: plain non-transparent struct, #[repr(transparent)] union (MaybeUninit<T>),
@@ -1056,7 +1175,8 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
         &[&[F::Leaf(PNode::Tuple(List::EMPTY)), F::AdtP(manually_drop, 0)]],
         transparent,
     );
-    let multi_union = w.def(AdtKind::Union, 1, &[&[F::P(0), F::Leaf(PNode::Uint(UintTy::U64))]], ReprAttrs::RUST);
+    let multi_union =
+        w.def(AdtKind::Union, 1, &[&[F::P(0), F::Leaf(PNode::Uint(UintTy::U64))]], ReprAttrs::RUST);
 
     let mut g = G::new();
     let i32_t = g.n(PNode::Int(IntTy::I32));
@@ -1078,10 +1198,26 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
 
     let mut ls = Layouts::new();
     let cases = [
-        ("Result<(), PlainNewtype(NonZeroI32)>", res_err_i32, Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true }),
-        ("Option<FieldlessU8>", opt_fieldless_u8, Pass::Scalar { ty: Ty::I8, ext: Ext::Zext, agg: true }),
-        ("Option<FieldlessI8>", opt_fieldless_i8, Pass::Scalar { ty: Ty::I8, ext: Ext::Sext, agg: true }),
-        ("ZstPlusNiche<NonZeroI32>", zst_niche_i32, Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true }),
+        (
+            "Result<(), PlainNewtype(NonZeroI32)>",
+            res_err_i32,
+            Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true },
+        ),
+        (
+            "Option<FieldlessU8>",
+            opt_fieldless_u8,
+            Pass::Scalar { ty: Ty::I8, ext: Ext::Zext, agg: true },
+        ),
+        (
+            "Option<FieldlessI8>",
+            opt_fieldless_i8,
+            Pass::Scalar { ty: Ty::I8, ext: Ext::Sext, agg: true },
+        ),
+        (
+            "ZstPlusNiche<NonZeroI32>",
+            zst_niche_i32,
+            Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true },
+        ),
     ];
 
     for (label, inner_enum, want) in cases {
@@ -1089,7 +1225,9 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
         let nested = g.adt(nested_outer, &[inner_enum]);
         let one_var = g.adt(single_enum, &[inner_enum]);
         let cell = g.adt(unsafe_cell, &[inner_enum]);
-        let Ok(single_arm_list) = g.t.intern_list(&[inner_enum]) else { panic!("failed to intern {:?}", &[inner_enum]) };
+        let Ok(single_arm_list) = g.t.intern_list(&[inner_enum]) else {
+            panic!("failed to intern {:?}", &[inner_enum])
+        };
         let single_arm_union = g.n(PNode::Union(single_arm_list));
 
         for (kind, ty) in [
@@ -1100,13 +1238,13 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
             ("UnsafeCell<E>", cell),
             ("PNode::Union([E])", single_arm_union),
         ] {
-            let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
-            let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for {kind} over {label}") };
-            assert_eq!(
-                pass,
-                want,
-                "{kind} over {label} must preserve niche-scalar Rust pass"
-            );
+            let Ok(row) = lay(&w, &mut g, &mut ls, ty) else {
+                panic!("expected a layout for {:?}", ty)
+            };
+            let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else {
+                panic!("expected a Rust ABI class for {kind} over {label}")
+            };
+            assert_eq!(pass, want, "{kind} over {label} must preserve niche-scalar Rust pass");
         }
 
         // Negative controls: non-transparent struct, Rust `union` (including #[repr(transparent)]
@@ -1114,7 +1252,9 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
         let plain = g.adt(plain_wrap, &[inner_enum]);
         let mu = g.adt(maybe_uninit, &[inner_enum]);
         let u_adt = g.adt(multi_union, &[inner_enum]);
-        let Ok(multi_arm_list) = g.t.intern_list(&[inner_enum, u64_t]) else { panic!("failed to intern {:?}", &[inner_enum, u64_t]) };
+        let Ok(multi_arm_list) = g.t.intern_list(&[inner_enum, u64_t]) else {
+            panic!("failed to intern {:?}", &[inner_enum, u64_t])
+        };
         let multi_arm_union = g.n(PNode::Union(multi_arm_list));
         for (kind, ty) in [
             ("Plain(E)", plain),
@@ -1122,25 +1262,33 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
             ("MultiUnion<E>", u_adt),
             ("PNode::Union([E, u64])", multi_arm_union),
         ] {
-            let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
-            let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for {kind} over {label}") };
-            assert_eq!(
-                pass,
-                Pass::Ref,
-                "{kind} over {label} must stay indirect (Pass::Ref)"
-            );
+            let Ok(row) = lay(&w, &mut g, &mut ls, ty) else {
+                panic!("expected a layout for {:?}", ty)
+            };
+            let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else {
+                panic!("expected a Rust ABI class for {kind} over {label}")
+            };
+            assert_eq!(pass, Pass::Ref, "{kind} over {label} must stay indirect (Pass::Ref)");
         }
     }
 
     // Confirm `MaybeUninit<u32>` agrees with `MaybeUninit<E>` (`Pass::Ref`), while
     // `ManuallyDrop<u32>` agrees with `ManuallyDrop<Result<(), Error>>` (`Pass::Scalar(I32)`).
     let mu_u32_ty = g.adt(maybe_uninit, &[u32_t]);
-    let Ok(mu_u32) = lay(&w, &mut g, &mut ls, mu_u32_ty) else { panic!("expected a layout for {:?}", mu_u32_ty) };
-    let Ok(pass) = ls.get(mu_u32).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for MaybeUninit<u32>") };
+    let Ok(mu_u32) = lay(&w, &mut g, &mut ls, mu_u32_ty) else {
+        panic!("expected a layout for {:?}", mu_u32_ty)
+    };
+    let Ok(pass) = ls.get(mu_u32).rust_pass(g.t.view()) else {
+        panic!("expected a Rust ABI class for MaybeUninit<u32>")
+    };
     assert_eq!(pass, Pass::Ref);
     let md_u32_ty = g.adt(manually_drop, &[u32_t]);
-    let Ok(md_u32) = lay(&w, &mut g, &mut ls, md_u32_ty) else { panic!("expected a layout for {:?}", md_u32_ty) };
-    let Ok(pass) = ls.get(md_u32).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for ManuallyDrop<u32>") };
+    let Ok(md_u32) = lay(&w, &mut g, &mut ls, md_u32_ty) else {
+        panic!("expected a layout for {:?}", md_u32_ty)
+    };
+    let Ok(pass) = ls.get(md_u32).rust_pass(g.t.view()) else {
+        panic!("expected a Rust ABI class for ManuallyDrop<u32>")
+    };
     assert_eq!(pass, Pass::Scalar { ty: Ty::I32, ext: Ext::None, agg: true });
 
     // Multi-word niche enum (`Option<(u64, NonZeroI32)>`) has no single scalar and stays `Pass::Ref`,
@@ -1149,8 +1297,12 @@ fn transparent_wrappers_preserve_niche_single_scalar_enum_rust_pass() {
     let pair_niche = g.adt(option, &[pair_ty]);
     let md_pair_niche = g.adt(manually_drop, &[pair_niche]);
     for ty in [pair_niche, md_pair_niche] {
-        let Ok(row) = lay(&w, &mut g, &mut ls, ty) else { panic!("expected a layout for {:?}", ty) };
-        let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else { panic!("expected a Rust ABI class for {ty:?}") };
+        let Ok(row) = lay(&w, &mut g, &mut ls, ty) else {
+            panic!("expected a layout for {:?}", ty)
+        };
+        let Ok(pass) = ls.get(row).rust_pass(g.t.view()) else {
+            panic!("expected a Rust ABI class for {ty:?}")
+        };
         assert_eq!(pass, Pass::Ref);
     }
 }
@@ -1227,7 +1379,9 @@ impl fmt::Display for LayoutError {
         let t = self.ty.0;
         match &self.why {
             Refusal::Unsupported(what) => write!(f, "type {t}: {what} is not laid out yet"),
-            Refusal::Malformed(what) => write!(f, "type {t}: a malformed type or definition: {what}"),
+            Refusal::Malformed(what) => {
+                write!(f, "type {t}: a malformed type or definition: {what}")
+            }
             Refusal::Recursive => write!(f, "type {t} holds itself by value (an infinite size)"),
             Refusal::TooLarge => write!(f, "type {t} is larger than `isize::MAX` bytes"),
             Refusal::UnsizeTailsPast { limit } => write!(
@@ -1235,14 +1389,32 @@ impl fmt::Display for LayoutError {
                 "type {t}: a struct whose last field nests more than {limit} structs by their last fields: whether its tail may be unsized is not decided past that bound"
             ),
             Refusal::NoAdt(key) => write!(f, "type {t}: the world does not know ADT {:#x}", key.0),
-            Refusal::NoClosure { owner, ordinal } => write!(f, "type {t}: closure #{ordinal} needs owner fn {:#x} checked", owner.0),
-            Refusal::NoCoroutine { owner, ordinal } => write!(f, "type {t}: coroutine #{ordinal} needs owner fn {:#x} checked", owner.0),
-            Refusal::Ground(error) => write!(f, "type {t}: reading or grounding a checked type: {error}"),
-            Refusal::FieldGround { adt, field, name, error } => {
-                write!(f, "type {t}: field {field} (name {:#x}) of ADT {:#x}: grounding its type: {error}", name.0, adt.0)
+            Refusal::NoClosure { owner, ordinal } => {
+                write!(f, "type {t}: closure #{ordinal} needs owner fn {:#x} checked", owner.0)
             }
-            Refusal::Missing(m) => write!(f, "type {t}: the record of item {:#x} (an explicit discriminant) is not made yet", m.item.0),
-            Refusal::NoSize(key) => write!(f, "type {t}: the extern type {:#x} has no size or alignment: it is never laid out by value", key.0),
+            Refusal::NoCoroutine { owner, ordinal } => {
+                write!(f, "type {t}: coroutine #{ordinal} needs owner fn {:#x} checked", owner.0)
+            }
+            Refusal::Ground(error) => {
+                write!(f, "type {t}: reading or grounding a checked type: {error}")
+            }
+            Refusal::FieldGround { adt, field, name, error } => {
+                write!(
+                    f,
+                    "type {t}: field {field} (name {:#x}) of ADT {:#x}: grounding its type: {error}",
+                    name.0, adt.0
+                )
+            }
+            Refusal::Missing(m) => write!(
+                f,
+                "type {t}: the record of item {:#x} (an explicit discriminant) is not made yet",
+                m.item.0
+            ),
+            Refusal::NoSize(key) => write!(
+                f,
+                "type {t}: the extern type {:#x} has no size or alignment: it is never laid out by value",
+                key.0
+            ),
         }
     }
 }
@@ -1321,7 +1493,11 @@ const MOST_UNSIZE_TAILS: u8 = 16;
 /// A type it cannot read, an ADT the world does not know, or a nest past
 /// [`MOST_UNSIZE_TAILS`] is refused by name: answering "may unsize" there would pin a tail
 /// field last on a guess, a layout that disagrees with any reader that answered.
-fn ty_may_unsize<'a>(mut ty: PTy, mut tys: blaze_typeck::PTys<'a>, facts: &'a dyn LayoutFacts) -> Result<bool, Refusal> {
+fn ty_may_unsize<'a>(
+    mut ty: PTy,
+    mut tys: blaze_typeck::PTys<'a>,
+    facts: &'a dyn LayoutFacts,
+) -> Result<bool, Refusal> {
     let mut budget = MOST_UNSIZE_TAILS;
     loop {
         if budget == 0 {
@@ -1351,18 +1527,41 @@ fn ty_may_unsize<'a>(mut ty: PTy, mut tys: blaze_typeck::PTys<'a>, facts: &'a dy
                 if let PNode::Param(p) = field {
                     let args = tys.list(inner_args).map_err(Refusal::checked_type)?;
                     let pi = usize::try_from(p).map_err(|_| Refusal::TooLarge)?;
-                    ty = *args.get(pi).ok_or(Refusal::Malformed("a struct's last field names a parameter past its generic arguments"))?;
+                    ty = *args.get(pi).ok_or(Refusal::Malformed(
+                        "a struct's last field names a parameter past its generic arguments",
+                    ))?;
                 } else {
                     ty = last.ty;
                     tys = inner.types;
                 }
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Never
-            | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_)
-            | PNode::Ptr(..) | PNode::Array(..) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-            | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Opaque(..)
-            | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-            | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => return Ok(false),
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Never
+            | PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Pat(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_) => return Ok(false),
         }
     }
 }
@@ -1404,7 +1603,9 @@ struct Probe {
 impl Probe {
     fn is_tbi_ptr(self) -> bool {
         // Full-range raw pointers can carry arbitrary top bytes.
-        self.size == PTR_BYTES && self.align == PTR_ALIGN && self.tail == Tail::Sized
+        self.size == PTR_BYTES
+            && self.align == PTR_ALIGN
+            && self.tail == Tail::Sized
             && self.thin_data_ptr
             && matches!(self.scalar, Some(Scalar { prim: Prim::Ptr, valid }) if valid.start >= 1 && valid.start <= valid.end)
     }
@@ -1482,13 +1683,19 @@ pub struct Layouts {
 
 impl Drop for Layouts {
     fn drop(&mut self) {
-        { 
-            self.rows.clear(); self.rows.shrink_to_fit();
-            self.offsets.clear(); self.offsets.shrink_to_fit();
-            self.bit_fields.clear(); self.bit_fields.shrink_to_fit();
-            self.variant_rows.clear(); self.variant_rows.shrink_to_fit();
-            self.discrs.clear(); self.discrs.shrink_to_fit();
-            self.dyn_inner.clear(); self.dyn_inner.shrink_to_fit();
+        {
+            self.rows.clear();
+            self.rows.shrink_to_fit();
+            self.offsets.clear();
+            self.offsets.shrink_to_fit();
+            self.bit_fields.clear();
+            self.bit_fields.shrink_to_fit();
+            self.variant_rows.clear();
+            self.variant_rows.shrink_to_fit();
+            self.discrs.clear();
+            self.discrs.shrink_to_fit();
+            self.dyn_inner.clear();
+            self.dyn_inner.shrink_to_fit();
         }
     }
 }
@@ -1513,7 +1720,8 @@ fn column_span(first: usize, len: usize) -> Result<(u32, u32), Refusal> {
 }
 
 fn align_up(at: u64, align: u8) -> Result<u64, Refusal> {
-    let a = 1u64.checked_shl(u32::from(align)).filter(|&a| a <= MAX_SIZE).ok_or(Refusal::TooLarge)?;
+    let a =
+        1u64.checked_shl(u32::from(align)).filter(|&a| a <= MAX_SIZE).ok_or(Refusal::TooLarge)?;
     at.checked_add(a - 1).map(|v| v & !(a - 1)).filter(|&v| v <= MAX_SIZE).ok_or(Refusal::TooLarge)
 }
 
@@ -1591,7 +1799,9 @@ fn fits(repr: IntRepr, ptr_bits: u8, v: i128) -> bool {
             let max = i128::from_le_bytes(mask(u32::from(i.bit_width(ptr_bits)) - 1).to_le_bytes());
             v >= !max && v <= max
         }
-        IntRepr::Unsigned(u) => u128::from_le_bytes(v.to_le_bytes()) <= mask(u32::from(u.bit_width(ptr_bits))),
+        IntRepr::Unsigned(u) => {
+            u128::from_le_bytes(v.to_le_bytes()) <= mask(u32::from(u.bit_width(ptr_bits)))
+        }
     }
 }
 
@@ -1601,11 +1811,7 @@ fn better(a: Option<Niche>, b: Option<Niche>, ptr_bytes: u8) -> Option<Niche> {
         (Some(x), Some(y)) => {
             let left = x.available(ptr_bytes);
             let right = y.available(ptr_bytes);
-            if right > left || (right == left && y.offset < x.offset) {
-                Some(y)
-            } else {
-                Some(x)
-            }
+            if right > left || (right == left && y.offset < x.offset) { Some(y) } else { Some(x) }
         }
         (x, None) => x,
         (None, y) => y,
@@ -1629,11 +1835,13 @@ impl Layouts {
     }
 
     pub fn with_target_in(ptr_bytes: u8, arch: LayoutArch) -> Layouts {
-        Self::from_target(PtrBytes::from_bytes(ptr_bytes).map(TargetLayout::new).ok_or(ptr_bytes), arch)
+        Self::from_target(
+            PtrBytes::from_bytes(ptr_bytes).map(TargetLayout::new).ok_or(ptr_bytes),
+            arch,
+        )
     }
 
     fn from_target(target: Result<TargetLayout, u8>, arch: LayoutArch) -> Layouts {
-
         Layouts {
             rows: CapVec::new(),
             by_ty: crate::instance::PtyMap::new(),
@@ -1710,8 +1918,13 @@ impl Layouts {
                 self.offsets.get(slot).copied()
             }
             Fields::Union { count } if field < count => Some(0),
-            Fields::Array { stride, count, .. } if u64::from(field) < count => stride.checked_mul(u64::from(field)),
-            Fields::Primitive | Fields::Struct { .. } | Fields::Union { .. } | Fields::Array { .. } => None,
+            Fields::Array { stride, count, .. } if u64::from(field) < count => {
+                stride.checked_mul(u64::from(field))
+            }
+            Fields::Primitive
+            | Fields::Struct { .. }
+            | Fields::Union { .. }
+            | Fields::Array { .. } => None,
         }
     }
 
@@ -1749,17 +1962,25 @@ impl Layouts {
     }
 
     pub fn is_tbi_top_byte(&self, id: LayoutId) -> bool {
-        self.try_get(id).map_or(false, |l| matches!(l.variants, Variants::Multiple { encoding: TagEncoding::TbiTopByte, .. }))
+        self.try_get(id).map_or(false, |l| {
+            matches!(l.variants, Variants::Multiple { encoding: TagEncoding::TbiTopByte, .. })
+        })
     }
 
     pub fn is_tbi_ptr_variant(&self, id: LayoutId, variant: u32) -> bool {
-        self.is_tbi_top_byte(id) && self.variant(id, variant).and_then(|v| self.try_get(v)).map_or(false, |l| l.thin_data_ptr)
+        self.is_tbi_top_byte(id)
+            && self
+                .variant(id, variant)
+                .and_then(|v| self.try_get(v))
+                .map_or(false, |l| l.thin_data_ptr)
     }
 
     /// The discriminant of variant `v`, carrying raw bits for `repr(u128)`.
     pub fn discriminant(&self, id: LayoutId, v: u32) -> Option<i128> {
         let (first, len) = self.try_get(id)?.discrs;
-        if v >= len { return None; }
+        if v >= len {
+            return None;
+        }
         self.discrs.get(crate::u32_to_usize(first.checked_add(v)?)).copied()
     }
 
@@ -1767,7 +1988,9 @@ impl Layouts {
     /// niche encoding's untagged variant, whose own fields hold valid values there).
     pub fn tag_write(&self, id: LayoutId, v: u32) -> Option<TagWrite> {
         let l = self.try_get(id)?;
-        let Variants::Multiple { tag, tag_offset, encoding, count, .. } = l.variants else { return None };
+        let Variants::Multiple { tag, tag_offset, encoding, count, .. } = l.variants else {
+            return None;
+        };
         let m = mask(tag.prim.bits_for(self.ptr_bytes())?);
         let value = match encoding {
             TagEncoding::Direct => u128::from_le_bytes(self.discriminant(id, v)?.to_le_bytes()) & m,
@@ -1783,9 +2006,17 @@ impl Layouts {
                 }
                 let value = u128::from(v);
                 return Some(if self.is_tbi_ptr_variant(id, v) {
-                    TagWrite { offset: 7, scalar: Scalar::full(Prim::Int { bytes: 1, signed: false }), value }
+                    TagWrite {
+                        offset: 7,
+                        scalar: Scalar::full(Prim::Int { bytes: 1, signed: false }),
+                        value,
+                    }
                 } else {
-                    TagWrite { offset: 0, scalar: Scalar::full(TBI_WORD), value: value << TBI_TAG_SHIFT }
+                    TagWrite {
+                        offset: 0,
+                        scalar: Scalar::full(TBI_WORD),
+                        value: value << TBI_TAG_SHIFT,
+                    }
                 });
             }
         };
@@ -1828,7 +2059,9 @@ impl Layouts {
                         first.checked_add(delta)
                     }
                     TagEncoding::TbiTopByte => {
-                        let Ok(index) = u32::try_from((bits >> TBI_TAG_SHIFT) & 0xff) else { return None };
+                        let Ok(index) = u32::try_from((bits >> TBI_TAG_SHIFT) & 0xff) else {
+                            return None;
+                        };
                         (index < count).then_some(index)
                     }
                 }
@@ -1871,7 +2104,9 @@ impl Layouts {
         }
         let tail_at = match l.fields {
             Fields::Struct { len: 0, .. } => 0,
-            Fields::Struct { first, len } => *self.offsets.get(crate::u32_to_usize(first + len - 1))?,
+            Fields::Struct { first, len } => {
+                *self.offsets.get(crate::u32_to_usize(first + len - 1))?
+            }
             Fields::Primitive | Fields::Union { .. } | Fields::Array { .. } => return None,
         };
         Some(DynPrefix { tail_at, align: l.align })
@@ -1886,7 +2121,9 @@ impl Layouts {
         let mut at = id;
         loop {
             let Fields::Struct { first, len: 1.. } = self.try_get(at)?.fields else { break };
-            let Some(&(_, inner)) = self.dyn_inner.iter().rev().find(|(f, _)| *f == first) else { break };
+            let Some(&(_, inner)) = self.dyn_inner.iter().rev().find(|(f, _)| *f == first) else {
+                break;
+            };
             let level = chain.levels.get_mut(usize::from(chain.depth))?;
             *level = self.dyn_prefix(inner)?;
             chain.depth += 1;
@@ -1919,7 +2156,12 @@ impl Layouts {
     /// Fold the children's cached placements after final field reordering and
     /// niche shifts. The layout stack visits each type once, even in a shared DAG.
     fn placed_ptrs(
-        &self, id: LayoutId, node: PNode, parts: &[PTy], has_ptrs: bool, facts: &dyn LayoutFacts,
+        &self,
+        id: LayoutId,
+        node: PNode,
+        parts: &[PTy],
+        has_ptrs: bool,
+        facts: &dyn LayoutFacts,
     ) -> Result<PtrPlacement, Refusal> {
         let row = self.get(id);
         if row.is_zst() {
@@ -1953,21 +2195,31 @@ impl Layouts {
         };
         let indices = match row.variants {
             Variants::Single { index } => index..=index,
-            Variants::Multiple { count, .. } => 0..=count.checked_sub(1).ok_or(Refusal::Malformed("no variant rows"))?,
+            Variants::Multiple { count, .. } => {
+                0..=count.checked_sub(1).ok_or(Refusal::Malformed("no variant rows"))?
+            }
         };
         let mut ptrs = PtrPlacement::Absent;
         for index in indices {
-            let variant = self.variant(id, index).ok_or(Refusal::Malformed("missing pointer placement variant"))?;
+            let variant = self
+                .variant(id, index)
+                .ok_or(Refusal::Malformed("missing pointer placement variant"))?;
             let v = crate::u32_to_usize(index);
             let fields = if let Some(def) = &adt {
                 if def.kind == AdtKind::Union {
                     parts
                 } else {
-                    let case = def.variants.get(v).ok_or(Refusal::Malformed("a variant past its column"))?;
-                    crate::checked_lookup::list(parts, case.fields).ok_or(Refusal::Malformed("variant fields past their column"))?
+                    let case = def
+                        .variants
+                        .get(v)
+                        .ok_or(Refusal::Malformed("a variant past its column"))?;
+                    crate::checked_lookup::list(parts, case.fields)
+                        .ok_or(Refusal::Malformed("variant fields past their column"))?
                 }
             } else if matches!(node, PNode::Union(_)) {
-                core::slice::from_ref(parts.get(v).ok_or(Refusal::Malformed("a union variant past its parts"))?)
+                core::slice::from_ref(
+                    parts.get(v).ok_or(Refusal::Malformed("a union variant past its parts"))?,
+                )
             } else {
                 parts
             };
@@ -1975,9 +2227,12 @@ impl Layouts {
                 let mut placement = child(ty)?;
                 if let PtrPlacement::Offset(inner) = placement {
                     let field = u32::try_from(i).map_err(|_| Refusal::TooLarge)?;
-                    let offset = self.field_offset(variant, field).ok_or(Refusal::Malformed("missing pointer field offset"))?;
+                    let offset = self
+                        .field_offset(variant, field)
+                        .ok_or(Refusal::Malformed("missing pointer field offset"))?;
                     let residue = (offset % word + u64::from(inner)) % word;
-                    placement = PtrPlacement::Offset(u8::try_from(residue).map_err(|_| Refusal::TooLarge)?);
+                    placement =
+                        PtrPlacement::Offset(u8::try_from(residue).map_err(|_| Refusal::TooLarge)?);
                 }
                 ptrs = ptrs.merge(placement);
             }
@@ -1988,35 +2243,64 @@ impl Layouts {
     /// Ground indices are table-local. A pattern or niche can change the valid
     /// range, so check integer widths against the original call row.
     pub(crate) fn matches_call_type(&self, layout: &Layout, node: PNode) -> bool {
-        let Some(LayoutState::Done { id, kind, .. }) = self.by_ty.get(layout.call_ty) else { return false };
+        let Some(LayoutState::Done { id, kind, .. }) = self.by_ty.get(layout.call_ty) else {
+            return false;
+        };
         if kind != core::mem::discriminant(&node) {
             return false;
         }
-        let scalar = |prim| layout.scalar.map_or(false, |s| s.prim == prim) && layout.pair.is_none();
+        let scalar =
+            |prim| layout.scalar.map_or(false, |s| s.prim == prim) && layout.pair.is_none();
         let integer = |prim: Prim, valid: Option<WrappingRange>| {
-            scalar(prim) && self.get(id).scalar == Some(Scalar {
-                prim, valid: valid.unwrap_or(WrappingRange::full(prim.bits())),
-            })
+            scalar(prim)
+                && self.get(id).scalar
+                    == Some(Scalar {
+                        prim,
+                        valid: valid.unwrap_or(WrappingRange::full(prim.bits())),
+                    })
         };
         match node {
-            PNode::Int(i) => integer(int_prim_for(i, self.ptr_bytes()), int_valid_range(i, self.ptr_bytes())),
+            PNode::Int(i) => {
+                integer(int_prim_for(i, self.ptr_bytes()), int_valid_range(i, self.ptr_bytes()))
+            }
             PNode::Uint(u) => integer(uint_prim_for(u, self.ptr_bytes()), uint_valid_range(u)),
             PNode::Float(f) => scalar(float_prim(f)),
             PNode::Bool => scalar(Prim::Int { bytes: 1, signed: false }),
             PNode::Char => scalar(Prim::Int { bytes: 4, signed: false }),
             PNode::FnPtr(..) => layout.fn_ptr && !layout.thin_data_ptr && scalar(Prim::Ptr),
             PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) => {
-                !layout.fn_ptr && (scalar(Prim::Ptr) || (!layout.thin_data_ptr && layout.scalar.is_none()
-                    && layout.pair.map_or(false, |(data, _)| data.prim == Prim::Ptr)))
+                !layout.fn_ptr
+                    && (scalar(Prim::Ptr)
+                        || (!layout.thin_data_ptr
+                            && layout.scalar.is_none()
+                            && layout.pair.map_or(false, |(data, _)| data.prim == Prim::Ptr)))
             }
             // Aggregates can contain a single pointer without using its call ABI.
-            PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Array(..)
-            | PNode::Slice(_) | PNode::Pat(..) | PNode::Closure { .. } | PNode::Coroutine { .. }
-            | PNode::Adt(..) | PNode::Str | PNode::Never | PNode::FnDef(..) | PNode::Dynamic(_)
+            PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::Closure { .. }
+            | PNode::Coroutine { .. }
+            | PNode::Adt(..)
+            | PNode::Str
+            | PNode::Never
+            | PNode::FnDef(..)
+            | PNode::Dynamic(_)
             | PNode::Foreign(_) => true,
-            PNode::Future(..) | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..)
-            | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-            | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => false,
+            PNode::Future(..)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_) => false,
         }
     }
 
@@ -2026,8 +2310,12 @@ impl Layouts {
             return Err(Refusal::TooLarge);
         }
         let id = u32::try_from(self.rows.len()).map_err(|_| Refusal::TooLarge)?;
-        if id == NONE { return Err(Refusal::TooLarge); }
-        {  self.rows.push(l); }
+        if id == NONE {
+            return Err(Refusal::TooLarge);
+        }
+        {
+            self.rows.push(l);
+        }
         Ok(LayoutId(id))
     }
 
@@ -2035,7 +2323,9 @@ impl Layouts {
     /// rolls back both columns if a later variant fails.
     fn push_variant(&mut self, row: Layout) -> Result<(), Refusal> {
         let id = self.push(row)?;
-        {  self.variant_rows.push(id); }
+        {
+            self.variant_rows.push(id);
+        }
         Ok(())
     }
 
@@ -2045,7 +2335,7 @@ impl Layouts {
         if let Some(id) = self.done(ty) {
             return Ok(id);
         }
-        let mut todo = { 
+        let mut todo = {
             let mut todo = CapVec::new();
             todo.push((ty, None));
             todo
@@ -2061,12 +2351,17 @@ impl Layouts {
             }
         }
         walked?;
-        self.done(ty).ok_or(LayoutError { ty, why: Refusal::Malformed("a layout that was not made") })
+        self.done(ty)
+            .ok_or(LayoutError { ty, why: Refusal::Malformed("a layout that was not made") })
     }
 
     /// `of`'s work stack: lays out the top of `todo` until it is empty, or stops at a refusal
     /// with the types being laid out still on it.
-    fn of_stack(&mut self, todo: &mut CapVec<(PTy, Option<(usize, usize, bool)>)>, cx: &mut LayoutCx<'_, '_>) -> Result<(), LayoutError> {
+    fn of_stack(
+        &mut self,
+        todo: &mut CapVec<(PTy, Option<(usize, usize, bool)>)>,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<(), LayoutError> {
         let mut parts = CapVec::new();
         while let Some(frame) = todo.last_mut() {
             let (t, cursor) = *frame;
@@ -2078,7 +2373,7 @@ impl Layouts {
                 None => {
                     self.by_ty.set(t, LayoutState::Busy);
                     let first = parts.len();
-                    self.parts(t, cx, |p| {  parts.push(p) }).map_err(err)?;
+                    self.parts(t, cx, |p| parts.push(p)).map_err(err)?;
                     (first, first, false)
                 }
             };
@@ -2093,18 +2388,23 @@ impl Layouts {
                 }
                 // Resume on this child to pick up its pointer information once it is laid out.
                 frame.1 = Some((first, next, has_ptrs));
-                { 
+                {
                     todo.push((p, None));
                 }
                 continue;
             }
-            let fields = parts.get(first..).ok_or_else(|| err(Refusal::Malformed("layout parts past the work stack")))?;
+            let fields = parts
+                .get(first..)
+                .ok_or_else(|| err(Refusal::Malformed("layout parts past the work stack")))?;
             let node = cx.ground.view().node(t).map_err(|e| err(Refusal::checked_type(e)))?;
             // Completed children precede the mark. Publish this type only after
             // both its checked layout and its pointer placement succeed.
             let mark = self.mark();
-            let (id, ptrs) = self.compute(t, node, cx, fields)
-                .and_then(|id| self.placed_ptrs(id, node, fields, has_ptrs, cx.facts).map(|ptrs| (id, ptrs)))
+            let (id, ptrs) = self
+                .compute(t, node, cx, fields)
+                .and_then(|id| {
+                    self.placed_ptrs(id, node, fields, has_ptrs, cx.facts).map(|ptrs| (id, ptrs))
+                })
                 .map_err(|why| {
                     self.rollback(mark);
                     err(why)
@@ -2127,10 +2427,14 @@ impl Layouts {
     ///
     /// A coroutine is answered by its upvars alone (its saved locals are not parts here):
     /// TO BUILD when a static holds one.
-    pub fn interior_mut(&mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+    pub fn interior_mut(
+        &mut self,
+        ty: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<bool, LayoutError> {
         let mut todo = CapVec::new();
         let mut seen = crate::instance::PtyMap::new();
-        { 
+        {
             todo.push(ty);
         }
         while let Some(t) = todo.pop() {
@@ -2141,13 +2445,18 @@ impl Layouts {
                 return Err(LayoutError { ty, why: Refusal::TooLarge });
             }
             seen.set(t, ());
-            let node = cx.ground.view().node(t).map_err(|e| LayoutError { ty: t, why: Refusal::checked_type(e) })?;
+            let node = cx
+                .ground
+                .view()
+                .node(t)
+                .map_err(|e| LayoutError { ty: t, why: Refusal::checked_type(e) })?;
             if let PNode::Adt(key, _) = node {
-                if cx.facts.repr(key).map_err(|m| LayoutError { ty: t, why: m.head() })?.hide_niche {
+                if cx.facts.repr(key).map_err(|m| LayoutError { ty: t, why: m.head() })?.hide_niche
+                {
                     return Ok(true);
                 }
             }
-            self.parts(t, cx, |p| {  todo.push(p) }).map_err(|why| LayoutError { ty: t, why })?;
+            self.parts(t, cx, |p| todo.push(p)).map_err(|why| LayoutError { ty: t, why })?;
         }
         Ok(false)
     }
@@ -2156,10 +2465,13 @@ impl Layouts {
     /// union's fields by declaration index, an array's or slice's element once, an enum's
     /// variants' fields one variant after another; nothing for a primitive.
     pub fn field_types(
-        &mut self, ty: PTy, cx: &mut LayoutCx<'_, '_>, out: &mut CapVec<PTy>
+        &mut self,
+        ty: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+        out: &mut CapVec<PTy>,
     ) -> Result<(), LayoutError> {
         let from = out.len();
-        self.parts(ty, cx, |p| { out.push(p) }).map_err(|why| LayoutError { ty, why })?;
+        self.parts(ty, cx, |p| out.push(p)).map_err(|why| LayoutError { ty, why })?;
         for &field in out.iter().skip(from) {
             self.of(field, cx)?;
         }
@@ -2168,7 +2480,12 @@ impl Layouts {
 
     /// The types `t` holds by value, whose layouts its own needs: in declaration order, an
     /// enum's variants one after another.
-    fn parts(&mut self, t: PTy, cx: &mut LayoutCx<'_, '_>, mut out: impl FnMut(PTy)) -> Result<(), Refusal> {
+    fn parts(
+        &mut self,
+        t: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+        mut out: impl FnMut(PTy),
+    ) -> Result<(), Refusal> {
         let view = cx.ground.view();
         let node = view.node(t).map_err(Refusal::checked_type)?;
         match node {
@@ -2182,51 +2499,80 @@ impl Layouts {
             // environment, a fact of its identity grounded at the owner's arguments.
             PNode::Closure { owner, ordinal, args: l } => {
                 let facts = cx.facts;
-                let c = facts.closure(owner, ordinal).ok_or(Refusal::NoClosure { owner, ordinal })?;
+                let c =
+                    facts.closure(owner, ordinal).ok_or(Refusal::NoClosure { owner, ordinal })?;
                 let args = view.list(l).map_err(Refusal::checked_type)?;
-                let args = { 
-                    <[_]>::to_vec(args)
-                };
-                out(ground(c.types, c.env, args.as_slice(), cx.ground, facts).map_err(Refusal::Ground)?);
+                let args = { <[_]>::to_vec(args) };
+                out(ground(c.types, c.env, args.as_slice(), cx.ground, facts)
+                    .map_err(Refusal::Ground)?);
             }
             // A coroutine's state (coroutine.rs): its upvars' tuple first, a fact of its
             // identity grounded at the owner's arguments; the rest is the pass's (`compute`).
             PNode::Coroutine { .. } => {
                 let facts = cx.facts;
-                let of = crate::coroutine_of(view, t).ok_or(Refusal::Malformed("a coroutine node `coroutine_of` does not read"))?;
-                let c = facts.coroutine(of.owner, of.ordinal).ok_or(Refusal::NoCoroutine { owner: of.owner, ordinal: of.ordinal })?;
+                let of = crate::coroutine_of(view, t)
+                    .ok_or(Refusal::Malformed("a coroutine node `coroutine_of` does not read"))?;
+                let c = facts
+                    .coroutine(of.owner, of.ordinal)
+                    .ok_or(Refusal::NoCoroutine { owner: of.owner, ordinal: of.ordinal })?;
                 let args = view.list(of.owner_args).map_err(Refusal::checked_type)?;
-                let args = { 
-                    <[_]>::to_vec(args)
-                };
-                out(ground(c.types, c.env, args.as_slice(), cx.ground, facts).map_err(Refusal::Ground)?);
+                let args = { <[_]>::to_vec(args) };
+                out(ground(c.types, c.env, args.as_slice(), cx.ground, facts)
+                    .map_err(Refusal::Ground)?);
             }
             PNode::Adt(key, l) => {
                 let facts = cx.facts;
                 let adt = facts.adt(key).ok_or(Refusal::NoAdt(key))?;
                 let args = view.list(l).map_err(Refusal::checked_type)?;
-                let args = { 
-                    <[_]>::to_vec(args)
-                };
+                let args = { <[_]>::to_vec(args) };
                 if crate::u32_to_usize(adt.generics) != args.len() {
-                    return Err(Refusal::Malformed("an ADT type whose argument count is not its generic count"));
+                    return Err(Refusal::Malformed(
+                        "an ADT type whose argument count is not its generic count",
+                    ));
                 }
                 for (i, f) in adt.fields.iter().enumerate() {
                     let field = u32::try_from(i).map_err(|_| Refusal::TooLarge)?;
-                    let named = |error| Refusal::FieldGround { adt: key, field, name: f.name, error };
+                    let named =
+                        |error| Refusal::FieldGround { adt: key, field, name: f.name, error };
                     out(ground(adt.types, f.ty, &args, cx.ground, cx.facts).map_err(named)?);
                 }
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-            | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::FnDef(..)
-            | PNode::FnPtr(..) | PNode::Future(..) | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..)
-            | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_)
-            | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Future(..)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {}
         }
         Ok(())
     }
 
-    fn compute(&mut self, t: PTy, node: PNode, cx: &mut LayoutCx<'_, '_>, parts: &[PTy]) -> Result<LayoutId, Refusal> {
+    fn compute(
+        &mut self,
+        t: PTy,
+        node: PNode,
+        cx: &mut LayoutCx<'_, '_>,
+        parts: &[PTy],
+    ) -> Result<LayoutId, Refusal> {
         let target = self.checked_target()?;
         let width = target.ptr_bytes;
         let ptr_bytes_u8 = width.bytes();
@@ -2271,7 +2617,8 @@ impl Layouts {
         };
         let ptr_bytes = width.bytes_u64();
         let ptr_bits = width.bits();
-        let ptr_align = u8::try_from(ptr_bytes_u8.trailing_zeros()).map_err(|_| Refusal::TooLarge)?;
+        let ptr_align =
+            u8::try_from(ptr_bytes_u8.trailing_zeros()).map_err(|_| Refusal::TooLarge)?;
         let nonnull = Some(WrappingRange { start: 1, end: mask(ptr_bits) });
         let thin_ptr = |valid: WrappingRange, thin_data_ptr| {
             let scalar = Scalar { prim: Prim::Ptr, valid };
@@ -2295,8 +2642,14 @@ impl Layouts {
             }
         };
         let layout = match node {
-            PNode::Bool => prim(Prim::Int { bytes: 1, signed: false }, Some(WrappingRange { start: 0, end: 1 })),
-            PNode::Char => prim(Prim::Int { bytes: 4, signed: false }, Some(WrappingRange { start: 0, end: 0x10FFFF })),
+            PNode::Bool => prim(
+                Prim::Int { bytes: 1, signed: false },
+                Some(WrappingRange { start: 0, end: 1 }),
+            ),
+            PNode::Char => prim(
+                Prim::Int { bytes: 4, signed: false },
+                Some(WrappingRange { start: 0, end: 0x10FFFF }),
+            ),
             PNode::Int(i) => prim(int_prim_for(i, ptr_bytes_u8), int_valid_range(i, ptr_bytes_u8)),
             PNode::Uint(u) => prim(uint_prim_for(u, ptr_bytes_u8), uint_valid_range(u)),
             PNode::Float(f) => prim(float_prim(f), None),
@@ -2310,7 +2663,12 @@ impl Layouts {
             PNode::FnPtr(..) => thin_ptr(nonnull.unwrap_or(WrappingRange::full(ptr_bits)), false),
             // Only a concrete range contributes a niche (`Option<NonZero<u32>>` is 4 bytes).
             PNode::Pat(base_ty, l) => {
-                let base = *self.get(parts.first().and_then(|&part| self.done(part)).ok_or(Refusal::Malformed("a pattern type's base not laid out"))?);
+                let base = *self.get(
+                    parts
+                        .first()
+                        .and_then(|&part| self.done(part))
+                        .ok_or(Refusal::Malformed("a pattern type's base not laid out"))?,
+                );
                 let view = cx.ground.view();
                 // Structural digests identify members but convey no scalar validity bounds.
                 if view.const_set_parts(t).is_some() {
@@ -2320,29 +2678,47 @@ impl Layouts {
                 // Match typeck's decode_len_refined_idx. The u32 names a symbolic
                 // length, so its bits say nothing about the index's valid values.
                 if let [symbol] = values {
-                    let PNode::ConstValue { ty, bits } = view.node(*symbol).map_err(Refusal::checked_type)? else {
-                        return Err(Refusal::Malformed("a symbolic index bound without a constant length ID"));
+                    let PNode::ConstValue { ty, bits } =
+                        view.node(*symbol).map_err(Refusal::checked_type)?
+                    else {
+                        return Err(Refusal::Malformed(
+                            "a symbolic index bound without a constant length ID",
+                        ));
                     };
                     let index = view.node(base_ty).map_err(Refusal::checked_type)?;
                     if !matches!(index, PNode::Int(_) | PNode::Uint(_))
-                        || matches!(index, PNode::Int(IntTy::Bits(_)) | PNode::Uint(UintTy::Bits(_)))
-                        || !matches!(view.node(ty).map_err(Refusal::checked_type)?, PNode::Uint(UintTy::U32))
+                        || matches!(
+                            index,
+                            PNode::Int(IntTy::Bits(_)) | PNode::Uint(UintTy::Bits(_))
+                        )
+                        || !matches!(
+                            view.node(ty).map_err(Refusal::checked_type)?,
+                            PNode::Uint(UintTy::U32)
+                        )
                         || u32::try_from(bits).is_err()
                     {
-                        return Err(Refusal::Malformed("a symbolic index requires an integer base and a u32 length ID"));
+                        return Err(Refusal::Malformed(
+                            "a symbolic index requires an integer base and a u32 length ID",
+                        ));
                     }
                     return self.push(Layout { ty: t, ..base });
                 }
-                if values.is_empty() || values.len() % 2 != 0 || values.len() > 2 * blaze_typeck::MAX_PATTERN_RANGES {
-                    return Err(Refusal::Malformed("a pattern type without a bounded list of range pairs"));
+                if values.is_empty()
+                    || values.len() % 2 != 0
+                    || values.len() > 2 * blaze_typeck::MAX_PATTERN_RANGES
+                {
+                    return Err(Refusal::Malformed(
+                        "a pattern type without a bounded list of range pairs",
+                    ));
                 }
                 let base_node = view.node(base_ty).map_err(Refusal::checked_type)?;
                 let disjoint = values.len() > 2;
-                let logical_width = if let PNode::Int(IntTy::Bits(w)) | PNode::Uint(UintTy::Bits(w)) = base_node {
-                    Some(u32::from(w.get()))
-                } else {
-                    None
-                };
+                let logical_width =
+                    if let PNode::Int(IntTy::Bits(w)) | PNode::Uint(UintTy::Bits(w)) = base_node {
+                        Some(u32::from(w.get()))
+                    } else {
+                        None
+                    };
                 // The range replaces the base's (rustc's `layout_of_uncached` for `ty::Pat`), so
                 // `char is '\u{1}'..` (core's `NonZeroCharInner`) is `1..=0x10FFFF`. Its ends are
                 // kept to the scalar's width (a signed bound may arrive sign-extended).
@@ -2351,30 +2727,47 @@ impl Layouts {
                     let [start, end] = pair else {
                         return Err(Refusal::Malformed("an unpaired pattern range bound"));
                     };
-                    let bits = s.prim.bits_for(ptr_bytes_u8).ok_or(Refusal::Malformed("invalid target pointer width"))?;
+                    let bits = s
+                        .prim
+                        .bits_for(ptr_bytes_u8)
+                        .ok_or(Refusal::Malformed("invalid target pointer width"))?;
                     let m = mask(bits);
                     let width = logical_width.unwrap_or(bits);
                     let bound_mask = mask(width);
                     let bound = |v: PTy| {
-                        let PNode::ConstValue { ty, bits } = view.node(v).map_err(Refusal::checked_type)? else {
-                            return Err(Refusal::Malformed("a pattern type's range end that is not a value"));
+                        let PNode::ConstValue { ty, bits } =
+                            view.node(v).map_err(Refusal::checked_type)?
+                        else {
+                            return Err(Refusal::Malformed(
+                                "a pattern type's range end that is not a value",
+                            ));
                         };
                         let bits = if matches!(base_node, PNode::Int(_)) && bits > bound_mask {
                             if sign_extend(bits, width) != i128::from_le_bytes(bits.to_le_bytes()) {
-                                return Err(Refusal::Malformed("a signed pattern bound with invalid sign extension"));
+                                return Err(Refusal::Malformed(
+                                    "a signed pattern bound with invalid sign extension",
+                                ));
                             }
                             bits & bound_mask
                         } else {
                             bits
                         };
                         // Typeck encodes `!null` as a range of usize addresses.
-                        let valid_type = if matches!(base_node, PNode::Ptr(..) | PNode::Ref(..) | PNode::OutRef(_)) {
-                            matches!(view.node(ty).map_err(Refusal::checked_type)?, PNode::Uint(UintTy::Usize))
+                        let valid_type = if matches!(
+                            base_node,
+                            PNode::Ptr(..) | PNode::Ref(..) | PNode::OutRef(_)
+                        ) {
+                            matches!(
+                                view.node(ty).map_err(Refusal::checked_type)?,
+                                PNode::Uint(UintTy::Usize)
+                            )
                         } else {
                             ty == base_ty
                         };
                         if !valid_type || bits > bound_mask {
-                            return Err(Refusal::Malformed("a pattern bound that does not fit its base"));
+                            return Err(Refusal::Malformed(
+                                "a pattern bound that does not fit its base",
+                            ));
                         }
                         if matches!(base_node, PNode::Char) {
                             // Keep the full endpoint for Unicode scalar validation.
@@ -2382,30 +2775,42 @@ impl Layouts {
                         }
                         // Constants use logical bits, but scalar validity uses storage bits.
                         if let PNode::Int(IntTy::Bits(w)) = base_node {
-                            return Ok(u128::from_le_bytes(sign_extend(bits, u32::from(w.get())).to_le_bytes()) & m);
+                            return Ok(u128::from_le_bytes(
+                                sign_extend(bits, u32::from(w.get())).to_le_bytes(),
+                            ) & m);
                         }
                         Ok(bits & m)
                     };
                     let r = WrappingRange { start: bound(*start)?, end: bound(*end)? };
                     if matches!(base_node, PNode::Char) && !r.is_char_range() {
-                        return Err(Refusal::Malformed("a char range without ordered Unicode scalar endpoints"));
+                        return Err(Refusal::Malformed(
+                            "a char range without ordered Unicode scalar endpoints",
+                        ));
                     }
                     let rel = |v: u128| v.wrapping_sub(s.valid.start) & m;
-                    if s.valid.invalid(bits) != 0 && (rel(r.start) > rel(r.end) || rel(r.end) > rel(s.valid.end)) {
+                    if s.valid.invalid(bits) != 0
+                        && (rel(r.start) > rel(r.end) || rel(r.end) > rel(s.valid.end))
+                    {
                         // Both endpoints fit the logical width. A canonical run can cross
                         // the storage gap, so only the base niche is safe to advertise.
                         if logical_width.is_some() {
                             return Ok(s);
                         }
-                        return Err(Refusal::Malformed("a pattern type whose range reaches outside its base's valid values"));
+                        return Err(Refusal::Malformed(
+                            "a pattern type whose range reaches outside its base's valid values",
+                        ));
                     }
                     Ok(Scalar { prim: s.prim, valid: r })
                 };
                 if disjoint {
                     if !matches!(base_node, PNode::Int(_) | PNode::Uint(_) | PNode::Char) {
-                        return Err(Refusal::Unsupported("disjoint ranges require an integer or char base"));
+                        return Err(Refusal::Unsupported(
+                            "disjoint ranges require an integer or char base",
+                        ));
                     }
-                    let scalar = base.scalar.ok_or(Refusal::Malformed("a disjoint pattern base without a scalar layout"))?;
+                    let scalar = base.scalar.ok_or(Refusal::Malformed(
+                        "a disjoint pattern base without a scalar layout",
+                    ))?;
                     for pair in values.chunks_exact(2) {
                         let _ = narrowed(scalar, pair)?;
                     }
@@ -2416,29 +2821,59 @@ impl Layouts {
                     (Some(s), _) => {
                         let scalar = narrowed(s, values)?;
                         // Core's `NonNull` uses the non-null pattern over its raw pointer.
-                        let thin_data_ptr = base.thin_data_ptr && scalar.valid.start == 1 && scalar.valid.end == mask(ptr_bits);
-                        Layout { ty: t, thin_data_ptr, scalar: Some(scalar), niche: Niche::of(0, scalar, ptr_bytes_u8), ..base }
+                        let thin_data_ptr = base.thin_data_ptr
+                            && scalar.valid.start == 1
+                            && scalar.valid.end == mask(ptr_bits);
+                        Layout {
+                            ty: t,
+                            thin_data_ptr,
+                            scalar: Some(scalar),
+                            niche: Niche::of(0, scalar, ptr_bytes_u8),
+                            ..base
+                        }
                     }
                     (None, Some((addr, len))) => {
                         let addr = narrowed(addr, values)?;
-                        Layout { ty: t, pair: Some((addr, len)), niche: Niche::of(0, addr, ptr_bytes_u8), ..base }
+                        Layout {
+                            ty: t,
+                            pair: Some((addr, len)),
+                            niche: Niche::of(0, addr, ptr_bytes_u8),
+                            ..base
+                        }
                     }
-                    (None, None) => return Err(Refusal::Unsupported("a pattern type over a base that is not a scalar")),
+                    (None, None) => {
+                        return Err(Refusal::Unsupported(
+                            "a pattern type over a base that is not a scalar",
+                        ));
+                    }
                 }
             }
             PNode::Ref(_, p) | PNode::OutRef(p) | PNode::Ptr(_, p) => {
                 let is_ref = matches!(node, PNode::Ref(..) | PNode::OutRef(_));
-                let addr = Scalar { prim: Prim::Ptr, valid: if is_ref { nonnull.unwrap_or(WrappingRange::full(ptr_bits)) } else { WrappingRange::full(ptr_bits) } };
+                let addr = Scalar {
+                    prim: Prim::Ptr,
+                    valid: if is_ref {
+                        nonnull.unwrap_or(WrappingRange::full(ptr_bits))
+                    } else {
+                        WrappingRange::full(ptr_bits)
+                    },
+                };
                 let pointee = self.pointee_layout(p, cx)?;
                 if let PointeeLayout::Wide(tail) = pointee {
                     // The metadata: a length, or a trait object's vtable address (codegen.md,
                     // "Trait objects"); the niche stays in the data word, as a thin pointer's.
                     let len = match tail {
-                        Tail::Dyn => Scalar { prim: Prim::Ptr, valid: WrappingRange::full(ptr_bits) },
-                        Tail::Slice { .. } | Tail::Sized => Scalar::full(Prim::Int { bytes: ptr_bytes_u8, signed: false }),
+                        Tail::Dyn => {
+                            Scalar { prim: Prim::Ptr, valid: WrappingRange::full(ptr_bits) }
+                        }
+                        Tail::Slice { .. } | Tail::Sized => {
+                            Scalar::full(Prim::Int { bytes: ptr_bytes_u8, signed: false })
+                        }
                     };
                     let (first, _) = column_span(self.offsets.len(), 2)?;
-                    {  self.offsets.extend_from_slice(&[0, ptr_bytes]); }
+                    {
+                        self.offsets.extend_from_slice(&[0, ptr_bytes]);
+                    }
                     Layout {
                         ty: t,
                         call_ty: t,
@@ -2463,7 +2898,10 @@ impl Layouts {
             }
             PNode::Str | PNode::Slice(_) => {
                 let (stride, align, elem) = if let PNode::Slice(_) = node {
-                    let e = parts.first().and_then(|&part| self.done(part)).ok_or(Refusal::Malformed("an element not laid out"))?;
+                    let e = parts
+                        .first()
+                        .and_then(|&part| self.done(part))
+                        .ok_or(Refusal::Malformed("an element not laid out"))?;
                     let el = self.get(e);
                     if el.tail != Tail::Sized {
                         return Err(Refusal::Malformed("a slice of an unsized element"));
@@ -2492,16 +2930,29 @@ impl Layouts {
                 }
             }
             PNode::Array(_, n) => {
-                let n = cx.ground.view().value_u64(n).ok_or(Refusal::Malformed("an array length that is not a value"))?;
+                let n = cx
+                    .ground
+                    .view()
+                    .value_u64(n)
+                    .ok_or(Refusal::Malformed("an array length that is not a value"))?;
                 if n > target.max_usize() {
-                    return Err(Refusal::Malformed("an array length larger than target `usize::MAX`"));
+                    return Err(Refusal::Malformed(
+                        "an array length larger than target `usize::MAX`",
+                    ));
                 }
-                let e = parts.first().and_then(|&part| self.done(part)).ok_or(Refusal::Malformed("an element not laid out"))?;
+                let e = parts
+                    .first()
+                    .and_then(|&part| self.done(part))
+                    .ok_or(Refusal::Malformed("an element not laid out"))?;
                 let el = *self.get(e);
                 if el.tail != Tail::Sized {
                     return Err(Refusal::Malformed("an array of an unsized element"));
                 }
-                let size = el.size.checked_mul(n).filter(|&s| s <= target.max_size()).ok_or(Refusal::TooLarge)?;
+                let size = el
+                    .size
+                    .checked_mul(n)
+                    .filter(|&s| s <= target.max_size())
+                    .ok_or(Refusal::TooLarge)?;
                 Layout {
                     ty: t,
                     call_ty: t,
@@ -2522,41 +2973,65 @@ impl Layouts {
                 }
             }
             PNode::Tuple(_) | PNode::Record(..) | PNode::Closure { .. } => {
-                let mut u = self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
+                let mut u =
+                    self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
                 u.thin_data_ptr &= !matches!(node, PNode::Closure { .. });
                 self.struct_row(t, u)
             }
             PNode::Union(_) => {
                 for &p in parts {
-                    let lid = self.done(p).ok_or(Refusal::Malformed("a union member not laid out"))?;
+                    let lid =
+                        self.done(p).ok_or(Refusal::Malformed("a union member not laid out"))?;
                     if self.get(lid).tail != Tail::Sized {
                         return Err(Refusal::Malformed("a union of an unsized member"));
                     }
                 }
-                return self.with_discriminants(parts.len(), |v| Ok(i128::from(v)), |layouts, discrs| {
-                    if parts.is_empty() {
-                        let mut l = layouts.zst_row(t, true);
-                        l.discrs = discrs;
-                        return layouts.push(l);
-                    }
-                    if let [only] = parts {
-                        let inner = *layouts.get(layouts.done(*only).ok_or(Refusal::Malformed("a union member not laid out"))?);
-                        let u = layouts.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
-                        let mut row = layouts.struct_row(t, u);
-                        row.call_ty = inner.call_ty;
-                        row.niche_scalar = inner.niche_scalar;
-                        row.thin_data_ptr = false;
-                        row.variants = Variants::Single { index: 0 };
-                        row.discrs = discrs;
-                        return layouts.push(row);
-                    }
-                    let fields_of = |v: usize| {
-                        v.checked_add(1)
-                            .and_then(|end| parts.get(v..end))
-                            .ok_or(Refusal::Malformed("a union variant past its parts"))
-                    };
-                    layouts.repr_rust_variants(t, parts.len(), ReprAttrs::RUST, &fields_of, discrs, false)
-                });
+                return self.with_discriminants(
+                    parts.len(),
+                    |v| Ok(i128::from(v)),
+                    |layouts, discrs| {
+                        if parts.is_empty() {
+                            let mut l = layouts.zst_row(t, true);
+                            l.discrs = discrs;
+                            return layouts.push(l);
+                        }
+                        if let [only] = parts {
+                            let inner = *layouts.get(
+                                layouts
+                                    .done(*only)
+                                    .ok_or(Refusal::Malformed("a union member not laid out"))?,
+                            );
+                            let u = layouts.univariant(
+                                parts,
+                                Order::Decreasing,
+                                ReprAttrs::RUST,
+                                0,
+                                0,
+                                false,
+                            )?;
+                            let mut row = layouts.struct_row(t, u);
+                            row.call_ty = inner.call_ty;
+                            row.niche_scalar = inner.niche_scalar;
+                            row.thin_data_ptr = false;
+                            row.variants = Variants::Single { index: 0 };
+                            row.discrs = discrs;
+                            return layouts.push(row);
+                        }
+                        let fields_of = |v: usize| {
+                            v.checked_add(1)
+                                .and_then(|end| parts.get(v..end))
+                                .ok_or(Refusal::Malformed("a union variant past its parts"))
+                        };
+                        layouts.repr_rust_variants(
+                            t,
+                            parts.len(),
+                            ReprAttrs::RUST,
+                            &fields_of,
+                            discrs,
+                            false,
+                        )
+                    },
+                );
             }
             PNode::Adt(key, _) => return self.adt(t, key, cx, parts),
             // A coroutine's state (coroutine.rs): a struct of one field, its upvars' tuple at
@@ -2565,25 +3040,37 @@ impl Layouts {
             // invalid values (coroutine_niche.rs), when the world answers the tag's range.
             PNode::Coroutine { .. } => {
                 let view = cx.ground.view();
-                let of = crate::coroutine_of(view, t).ok_or(Refusal::Malformed("a coroutine node `coroutine_of` does not read"))?;
+                let of = crate::coroutine_of(view, t)
+                    .ok_or(Refusal::Malformed("a coroutine node `coroutine_of` does not read"))?;
                 let args = view.list(of.owner_args).map_err(Refusal::checked_type)?;
                 let state = match cx.facts.coroutine_state(of.owner, of.ordinal, args, view) {
                     Err(missing) => return Err(Refusal::Missing(missing)),
-                    Ok(None) => return Err(Refusal::Unsupported("a coroutine whose state the world did not answer")),
+                    Ok(None) => {
+                        return Err(Refusal::Unsupported(
+                            "a coroutine whose state the world did not answer",
+                        ));
+                    }
                     Ok(Some(state)) => state,
                 };
                 let u = self.univariant(parts, Order::Decreasing, ReprAttrs::RUST, 0, 0, false)?;
-                if u64::from(state.size) < u.size || state.align < u.align || u64::from(state.tag_offset) < u.size {
+                if u64::from(state.size) < u.size
+                    || state.align < u.align
+                    || u64::from(state.tag_offset) < u.size
+                {
                     return Err(Refusal::Malformed("a coroutine's state smaller than its upvars"));
                 }
                 let mut row = self.struct_row(t, u);
                 let size = u64::from(state.size);
                 let tag = crate::coroutine_niche::tag_prim(state.tag_ty)
                     .map_err(|refused| Refusal::Malformed(refused.what()))?;
-                if align_up(size, state.align)? != size || state.align < tag.align()
-                    || u64::from(state.tag_offset) % tag.size() != 0 || u64::from(state.tag_offset) + tag.size() > size
+                if align_up(size, state.align)? != size
+                    || state.align < tag.align()
+                    || u64::from(state.tag_offset) % tag.size() != 0
+                    || u64::from(state.tag_offset) + tag.size() > size
                 {
-                    return Err(Refusal::Malformed("a misaligned coroutine state or out-of-bounds tag"));
+                    return Err(Refusal::Malformed(
+                        "a misaligned coroutine state or out-of-bounds tag",
+                    ));
                 }
                 row.size = size;
                 row.align = state.align;
@@ -2614,7 +3101,10 @@ impl Layouts {
                 fn_ptr: false,
                 scalar: None,
                 pair: None,
-                fields: Fields::Struct { first: u32::try_from(self.offsets.len()).map_err(|_| Refusal::TooLarge)?, len: 0 },
+                fields: Fields::Struct {
+                    first: u32::try_from(self.offsets.len()).map_err(|_| Refusal::TooLarge)?,
+                    len: 0,
+                },
                 variants: Variants::Single { index: 0 },
                 niche: None,
                 discrs: (0, 0),
@@ -2623,11 +3113,17 @@ impl Layouts {
                 return Err(Refusal::Malformed("a trait object's predicate row as a type"));
             }
             PNode::Foreign(key) => return Err(Refusal::NoSize(key)),
-            PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error => {
+            PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error => {
                 return Err(Refusal::Malformed("a type with no ground form"));
             }
             PNode::ConstValue { .. } | PNode::ConstParam(_) => {
-                return Err(Refusal::Malformed("a const generic argument where a type is laid out"));
+                return Err(Refusal::Malformed(
+                    "a const generic argument where a type is laid out",
+                ));
             }
         };
         self.push(layout)
@@ -2657,7 +3153,11 @@ impl Layouts {
     /// Whether a pointer to `p` is wide, and with which metadata: its pointee is a slice or
     /// `str` (a length) or a trait object (a vtable), or ends in one.
     /// Only the kind is read: a slice's stride here is a placeholder, its row has the real one.
-    fn pointee_layout(&mut self, mut p: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<PointeeLayout, Refusal> {
+    fn pointee_layout(
+        &mut self,
+        mut p: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<PointeeLayout, Refusal> {
         // Each step grounds the last field of a struct into `cx.ground`, which can grow `cx.ground`
         // beyond its initial length (e.g. a small const-eval table starting with only a few types
         // while walking a deep struct chain like `crossbeam_epoch::Local`). Track visited `PTy`s
@@ -2675,39 +3175,65 @@ impl Layouts {
                 PNode::Slice(_) => return Ok(PointeeLayout::Wide(Tail::Slice { stride: 0 })),
                 PNode::Dynamic(_) => return Ok(PointeeLayout::Wide(Tail::Dyn)),
                 PNode::Foreign(_) => return Ok(PointeeLayout::Foreign),
-                PNode::Tuple(l) | PNode::Record(_, l) => match view.list(l).map_err(Refusal::checked_type)?.last() {
-                    Some(&last) => p = last,
-                    None => return Ok(PointeeLayout::Sized),
-                },
+                PNode::Tuple(l) | PNode::Record(_, l) => {
+                    match view.list(l).map_err(Refusal::checked_type)?.last() {
+                        Some(&last) => p = last,
+                        None => return Ok(PointeeLayout::Sized),
+                    }
+                }
                 PNode::Adt(key, l) => {
                     let facts = cx.facts;
                     let adt = facts.adt(key).ok_or(Refusal::NoAdt(key))?;
                     if adt.kind != AdtKind::Struct {
                         return Ok(PointeeLayout::Sized);
                     }
-                    let [variant] = adt.variants else { return Err(Refusal::Malformed("a struct without exactly one variant")) };
+                    let [variant] = adt.variants else {
+                        return Err(Refusal::Malformed("a struct without exactly one variant"));
+                    };
                     let fields = crate::checked_lookup::list(adt.fields, variant.fields)
                         .ok_or(Refusal::Malformed("a struct's fields past their column"))?;
                     let args = view.list(l).map_err(Refusal::checked_type)?;
                     if args.len() != crate::u32_to_usize(adt.generics) {
-                        return Err(Refusal::Malformed("an ADT type whose argument count is not its generic count"));
+                        return Err(Refusal::Malformed(
+                            "an ADT type whose argument count is not its generic count",
+                        ));
                     }
                     let Some(last) = fields.last() else { return Ok(PointeeLayout::Sized) };
-                    let args = { 
-                        <[_]>::to_vec(args)
-                    };
+                    let args = { <[_]>::to_vec(args) };
                     let field = variant.fields.start + (variant.fields.len - 1);
-                    let named = |error| Refusal::FieldGround { adt: key, field, name: last.name, error };
+                    let named =
+                        |error| Refusal::FieldGround { adt: key, field, name: last.name, error };
                     p = ground(adt.types, last.ty, &args, cx.ground, cx.facts).map_err(named)?;
                 }
-                PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error => {
+                PNode::Param(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error => {
                     return Err(Refusal::Malformed("a pointee with no ground form"));
                 }
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Never
-                | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-                | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-                | PNode::Future(..) | PNode::Coroutine { .. } | PNode::ConstValue { .. } | PNode::ConstParam(_)
-                | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => return Ok(PointeeLayout::Sized),
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Never
+                | PNode::Union(_)
+                | PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Pat(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_) => return Ok(PointeeLayout::Sized),
             }
         }
         Err(Refusal::Malformed("a pointee tail that does not end"))
@@ -2716,15 +3242,25 @@ impl Layouts {
     /// Fields `parts` (by declaration) placed in `order` from offset `start`, the alignment at
     /// least `min_align`, with `attrs`' packing and alignment. A sized result's size is rounded
     /// up to the alignment; an unsized one's is its tail's offset, unrounded.
-    fn univariant(&mut self, parts: &[PTy], order: Order, attrs: ReprAttrs, start: u64, min_align: u8, fix_last: bool) -> Result<Uni, Refusal> {
+    fn univariant(
+        &mut self,
+        parts: &[PTy],
+        order: Order,
+        attrs: ReprAttrs,
+        start: u64,
+        min_align: u8,
+        fix_last: bool,
+    ) -> Result<Uni, Refusal> {
         let (first, len) = column_span(self.offsets.len(), parts.len())?;
-        let mut place = {  CapVec::with_capacity(parts.len()) };
+        let mut place = { CapVec::with_capacity(parts.len()) };
         for (i, &p) in (0..len).zip(parts) {
             let id = self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?;
             if self.get(id).tail != Tail::Sized && i + 1 != len {
                 return Err(Refusal::Malformed("an unsized field that is not the last"));
             }
-            {  place.push((i, id)); }
+            {
+                place.push((i, id));
+            }
         }
         let field_align = |l: &Layout| match attrs.packed {
             Some(pack) => l.align.min(pack),
@@ -2735,7 +3271,9 @@ impl Layouts {
             Some(&(_, last)) if fix_last || self.get(last).tail != Tail::Sized => place.len() - 1,
             Some(_) | None => place.len(),
         };
-        let prefix = place.get_mut(..sortable).ok_or(Refusal::Malformed("a sortable prefix past the fields"))?;
+        let prefix = place
+            .get_mut(..sortable)
+            .ok_or(Refusal::Malformed("a sortable prefix past the fields"))?;
         let order = if attrs.c || attrs.packed.is_some() || attrs.wire_version.is_some() {
             Order::Declaration
         } else {
@@ -2743,10 +3281,14 @@ impl Layouts {
         };
         match order {
             Order::Declaration => {}
-            Order::Decreasing => prefix.sort_by_key(|&(_, id)| core::cmp::Reverse(field_align(self.get(id)))),
+            Order::Decreasing => {
+                prefix.sort_by_key(|&(_, id)| core::cmp::Reverse(field_align(self.get(id))))
+            }
             Order::Increasing => prefix.sort_by_key(|&(_, id)| field_align(self.get(id))),
         }
-        {  self.offsets.resize(crate::u32_to_usize(first + len), 0); }
+        {
+            self.offsets.resize(crate::u32_to_usize(first + len), 0);
+        }
         let mut at = start;
         let max_size = self.checked_target()?.max_size();
         let mut align = min_align;
@@ -2766,26 +3308,39 @@ impl Layouts {
                     // and the vtable's): its row here is placed at `S`'s static alignment, and
                     // the run-time rounding of each level is `dyn_chain`'s (crate::dyn_tail).
                     if self.dyn_depth(id) + 1 > DYN_DEPTH {
-                        return Err(Refusal::Unsupported("a trait object (`dyn`) at the end of more than eight nested structs"));
+                        return Err(Refusal::Unsupported(
+                            "a trait object (`dyn`) at the end of more than eight nested structs",
+                        ));
                     }
-                    {  self.dyn_inner.push((first, id)); }
+                    {
+                        self.dyn_inner.push((first, id));
+                    }
                 }
                 if attrs.packed.is_some() {
                     // The Reference, `[layout.repr.alignment.packed-fields]`: the vtable's
                     // alignment would be capped by the packing, which `dyn_tail` does not read.
-                    return Err(Refusal::Unsupported("a `repr(packed)` struct ending in a trait object (`dyn`)"));
+                    return Err(Refusal::Unsupported(
+                        "a `repr(packed)` struct ending in a trait object (`dyn`)",
+                    ));
                 }
             }
             let a = field_align(&l);
             let off = align_up(at, a)?;
-            *self.offsets.get_mut(crate::u32_to_usize(first + i)).ok_or(Refusal::Malformed("a field offset past its column"))? = off;
+            *self
+                .offsets
+                .get_mut(crate::u32_to_usize(first + i))
+                .ok_or(Refusal::Malformed("a field offset past its column"))? = off;
             at = off.checked_add(l.size).filter(|&s| s <= max_size).ok_or(Refusal::TooLarge)?;
             align = align.max(a);
             uninhabited |= l.uninhabited;
             if l.tail != Tail::Sized {
                 tail = l.tail;
             }
-            niche = better(niche, l.niche.map(|n| Niche { offset: n.offset + off, scalar: n.scalar }), self.ptr_bytes());
+            niche = better(
+                niche,
+                l.niche.map(|n| Niche { offset: n.offset + off, scalar: n.scalar }),
+                self.ptr_bytes(),
+            );
         }
         if let Some(pack) = attrs.packed {
             align = align.min(pack);
@@ -2814,7 +3369,10 @@ impl Layouts {
         let mut big = place.iter().filter(|&&(_, id)| !self.get(id).is_zst());
         if let (Some(&(only, id)), None) = (big.next(), big.next()) {
             let l = self.get(id);
-            let offset = self.offsets.get(crate::u32_to_usize(first + only)).ok_or(Refusal::Malformed("a field offset past its column"))?;
+            let offset = self
+                .offsets
+                .get(crate::u32_to_usize(first + only))
+                .ok_or(Refusal::Malformed("a field offset past its column"))?;
             if *offset == 0 && l.size == size && l.tail == Tail::Sized {
                 scalar = l.scalar;
                 pair = l.pair;
@@ -2822,10 +3380,30 @@ impl Layouts {
                 fn_ptr = l.fn_ptr;
             }
         }
-        Ok(Uni { call_ty: None, niche_scalar: false, thin_data_ptr, fn_ptr, first, len, size, align, tail, uninhabited, niche, scalar, pair })
+        Ok(Uni {
+            call_ty: None,
+            niche_scalar: false,
+            thin_data_ptr,
+            fn_ptr,
+            first,
+            len,
+            size,
+            align,
+            tail,
+            uninhabited,
+            niche,
+            scalar,
+            pair,
+        })
     }
 
-    fn adt(&mut self, t: PTy, key: ItemKey, cx: &mut LayoutCx<'_, '_>, parts: &[PTy]) -> Result<LayoutId, Refusal> {
+    fn adt(
+        &mut self,
+        t: PTy,
+        key: ItemKey,
+        cx: &mut LayoutCx<'_, '_>,
+        parts: &[PTy],
+    ) -> Result<LayoutId, Refusal> {
         let facts = cx.facts;
         let adt = facts.adt(key).ok_or(Refusal::NoAdt(key))?;
         let attrs = facts.repr(key).map_err(Missing::head)?;
@@ -2835,8 +3413,11 @@ impl Layouts {
         }
         match adt.kind {
             AdtKind::Struct => {
-                let [variant] = adt.variants else { return Err(Refusal::Malformed("a struct without exactly one variant")) };
-                let fields = crate::checked_lookup::list(parts, variant.fields).ok_or(Refusal::Malformed("a struct's fields past their column"))?;
+                let [variant] = adt.variants else {
+                    return Err(Refusal::Malformed("a struct without exactly one variant"));
+                };
+                let fields = crate::checked_lookup::list(parts, variant.fields)
+                    .ok_or(Refusal::Malformed("a struct's fields past their column"))?;
                 let fix_last = struct_tail_may_unsize(&adt, facts)?;
                 let bit_packed = !attrs.transparent
                     && (attrs.packed == Some(0) || attrs.wire_version.is_some())
@@ -2856,8 +3437,18 @@ impl Layouts {
                 let range = facts.valid_range(key).map_err(Missing::head)?;
                 if range.start.is_some() || range.end.is_some() {
                     let narrow = |s: Scalar| -> Result<Scalar, Refusal> {
-                        let m = mask(s.prim.bits_for(self.ptr_bytes()).ok_or(Refusal::Malformed("invalid target pointer width"))?);
-                        Ok(Scalar { prim: s.prim, valid: WrappingRange { start: range.start.unwrap_or(s.valid.start) & m, end: range.end.unwrap_or(s.valid.end) & m } })
+                        let m = mask(
+                            s.prim
+                                .bits_for(self.ptr_bytes())
+                                .ok_or(Refusal::Malformed("invalid target pointer width"))?,
+                        );
+                        Ok(Scalar {
+                            prim: s.prim,
+                            valid: WrappingRange {
+                                start: range.start.unwrap_or(s.valid.start) & m,
+                                end: range.end.unwrap_or(s.valid.end) & m,
+                            },
+                        })
                     };
                     if let Some(s) = u.scalar {
                         let s = narrow(s)?;
@@ -2868,14 +3459,19 @@ impl Layouts {
                         u.pair = Some((a, b));
                         u.niche = Niche::of(0, a, self.ptr_bytes());
                     } else {
-                        return Err(Refusal::Unsupported("a valid-range attribute on a struct that is not one scalar or one wide pointer"));
+                        return Err(Refusal::Unsupported(
+                            "a valid-range attribute on a struct that is not one scalar or one wide pointer",
+                        ));
                     }
                 }
                 if attrs.hide_niche {
                     u.niche = None;
                     u.thin_data_ptr = false;
                     let full = |s: Scalar| -> Result<Scalar, Refusal> {
-                        let bits = s.prim.bits_for(self.ptr_bytes()).ok_or(Refusal::Malformed("invalid target pointer width"))?;
+                        let bits = s
+                            .prim
+                            .bits_for(self.ptr_bytes())
+                            .ok_or(Refusal::Malformed("invalid target pointer width"))?;
                         Ok(Scalar { prim: s.prim, valid: WrappingRange::full(bits) })
                     };
                     u.scalar = u.scalar.map(full).transpose()?;
@@ -2921,7 +3517,9 @@ impl Layouts {
                     fn_ptr: false,
                     scalar: None,
                     pair: None,
-                    fields: Fields::Union { count: u32::try_from(parts.len()).map_err(|_| Refusal::TooLarge)? },
+                    fields: Fields::Union {
+                        count: u32::try_from(parts.len()).map_err(|_| Refusal::TooLarge)?,
+                    },
                     variants: Variants::Single { index: 0 },
                     niche: None,
                     discrs: (0, 0),
@@ -2933,9 +3531,16 @@ impl Layouts {
 
     /// Exact LSB-first bit-packed struct layout for `#[repr(packed)]` / `#[repr(wire)]` structs
     /// carrying arbitrary bit-width integer fields (`u1`..`u127` / `i1`..`i127`).
-    fn bit_packed_struct(&mut self, parts: &[PTy], attrs: ReprAttrs, cx: &LayoutCx<'_, '_>) -> Result<Uni, Refusal> {
+    fn bit_packed_struct(
+        &mut self,
+        parts: &[PTy],
+        attrs: ReprAttrs,
+        cx: &LayoutCx<'_, '_>,
+    ) -> Result<Uni, Refusal> {
         let (first, len) = column_span(self.offsets.len(), parts.len())?;
-        {  self.offsets.resize(crate::u32_to_usize(first + len), 0); }
+        {
+            self.offsets.resize(crate::u32_to_usize(first + len), 0);
+        }
         let ptr_bits = self.ptr_bytes() * 8;
         let view = cx.ground.view();
         let mut bit_cursor: u32 = 0;
@@ -2948,18 +3553,45 @@ impl Layouts {
             }
             uninhabited |= l.uninhabited;
             let slot = first + u32::try_from(i).map_err(|_| Refusal::TooLarge)?;
-            let offset = self.offsets.get_mut(crate::u32_to_usize(slot)).ok_or(Refusal::Malformed("a bit-packed field offset past its column"))?;
+            let offset = self
+                .offsets
+                .get_mut(crate::u32_to_usize(slot))
+                .ok_or(Refusal::Malformed("a bit-packed field offset past its column"))?;
             let (bit_width, signed) = match view.node(p).map_err(Refusal::checked_type)? {
                 PNode::Bool => (1, false),
                 PNode::Int(int_ty) => (u16::from(int_ty.bit_width(ptr_bits)), true),
                 PNode::Uint(uint_ty) => (u16::from(uint_ty.bit_width(ptr_bits)), false),
-                PNode::Char | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..)
-                | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-                | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-                | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_)
-                | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
-                | PNode::ExAuto(_) | PNode::Foreign(_) => {
+                PNode::Char
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(_)
+                | PNode::Record(..)
+                | PNode::Union(_)
+                | PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(_)
+                | PNode::Pat(..)
+                | PNode::Adt(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::Dynamic(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_) => {
                     bit_cursor = bit_cursor.checked_add(7).ok_or(Refusal::TooLarge)? & !7;
                     *offset = u64::from(bit_cursor / 8);
                     let field_bits = u32::try_from(l.size)
@@ -2973,7 +3605,9 @@ impl Layouts {
             *offset = u64::from(bit_cursor / 8);
             let span = BitFieldSpan { bit_offset: bit_cursor, bit_width, signed };
             bit_cursor = bit_cursor.checked_add(u32::from(bit_width)).ok_or(Refusal::TooLarge)?;
-            {  self.bit_fields.push((slot, span)); }
+            {
+                self.bit_fields.push((slot, span));
+            }
         }
         let raw_bytes = u64::from(bit_cursor.checked_add(7).ok_or(Refusal::TooLarge)? / 8);
         let align = attrs.align.unwrap_or(0);
@@ -3010,21 +3644,33 @@ impl Layouts {
             uninhabited |= l.uninhabited;
             if !l.is_zst() || l.align != 0 {
                 if inner.is_some() {
-                    return Err(Refusal::Malformed("a transparent type with two fields other than size zero and alignment one"));
+                    return Err(Refusal::Malformed(
+                        "a transparent type with two fields other than size zero and alignment one",
+                    ));
                 }
                 inner = Some(l);
             }
         }
         let (first, len) = column_span(self.offsets.len(), fields.len())?;
-        {  self.offsets.resize(crate::u32_to_usize(first + len), 0); }
+        {
+            self.offsets.resize(crate::u32_to_usize(first + len), 0);
+        }
         // A wrapper of a struct ending in a trait object is one more level of it (`dyn_chain`).
-        if inner.map_or(false, |l| l.tail == Tail::Dyn && !matches!(l.fields, Fields::Struct { len: 0, .. })) {
-            let &last = fields.last().ok_or(Refusal::Malformed("a transparent dyn wrapper without a field"))?;
+        if inner.map_or(false, |l| {
+            l.tail == Tail::Dyn && !matches!(l.fields, Fields::Struct { len: 0, .. })
+        }) {
+            let &last = fields
+                .last()
+                .ok_or(Refusal::Malformed("a transparent dyn wrapper without a field"))?;
             let id = self.done(last).ok_or(Refusal::Malformed("a field not laid out"))?;
             if self.dyn_depth(id) + 1 > DYN_DEPTH {
-                return Err(Refusal::Unsupported("a trait object (`dyn`) at the end of more than eight nested structs"));
+                return Err(Refusal::Unsupported(
+                    "a trait object (`dyn`) at the end of more than eight nested structs",
+                ));
             }
-            {  self.dyn_inner.push((first, id)); }
+            {
+                self.dyn_inner.push((first, id));
+            }
         }
         Ok(match inner {
             Some(l) => Uni {
@@ -3042,7 +3688,21 @@ impl Layouts {
                 scalar: l.scalar,
                 pair: l.pair,
             },
-            None => Uni { call_ty: None, niche_scalar: false, thin_data_ptr: false, fn_ptr: false, first, len, size: 0, align, tail: Tail::Sized, uninhabited, niche: None, scalar: None, pair: None },
+            None => Uni {
+                call_ty: None,
+                niche_scalar: false,
+                thin_data_ptr: false,
+                fn_ptr: false,
+                first,
+                len,
+                size: 0,
+                align,
+                tail: Tail::Sized,
+                uninhabited,
+                niche: None,
+                scalar: None,
+                pair: None,
+            },
         })
     }
 
@@ -3075,7 +3735,7 @@ impl Layouts {
     ) -> Result<LayoutId, Refusal> {
         let (discr_first, count) = column_span(self.discrs.len(), len)?;
         {
-            { 
+            {
                 for v in 0..count {
                     self.discrs.push(next(v)?);
                 }
@@ -3084,13 +3744,25 @@ impl Layouts {
         build(self, (discr_first, count))
     }
 
-    fn enum_(&mut self, t: PTy, key: ItemKey, adt: &Adt<'_>, attrs: ReprAttrs, facts: &dyn LayoutFacts, parts: &[PTy]) -> Result<LayoutId, Refusal> {
+    fn enum_(
+        &mut self,
+        t: PTy,
+        key: ItemKey,
+        adt: &Adt<'_>,
+        attrs: ReprAttrs,
+        facts: &dyn LayoutFacts,
+        parts: &[PTy],
+    ) -> Result<LayoutId, Refusal> {
         let mut prev = None;
-        let ptr_bytes = self.ptr_bytes_typed().ok_or(Refusal::Malformed("invalid target pointer width"))?.bytes_u64();
+        let ptr_bytes = self
+            .ptr_bytes_typed()
+            .ok_or(Refusal::Malformed("invalid target pointer width"))?
+            .bytes_u64();
         self.with_discriminants(
             adt.variants.len(),
             |v| {
-                let written = facts.discriminant_for_target(key, v, ptr_bytes).map_err(Refusal::Missing)?;
+                let written =
+                    facts.discriminant_for_target(key, v, ptr_bytes).map_err(Refusal::Missing)?;
                 let d = attrs.next_discriminant(prev, written).map_err(Refusal::Malformed)?;
                 prev = Some(d);
                 Ok(d)
@@ -3099,11 +3771,19 @@ impl Layouts {
         )
     }
 
-    fn enum_layout(&mut self, t: PTy, adt: &Adt<'_>, attrs: ReprAttrs, parts: &[PTy], discrs: (u32, u32)) -> Result<LayoutId, Refusal> {
+    fn enum_layout(
+        &mut self,
+        t: PTy,
+        adt: &Adt<'_>,
+        attrs: ReprAttrs,
+        parts: &[PTy],
+        discrs: (u32, u32),
+    ) -> Result<LayoutId, Refusal> {
         let n = adt.variants.len();
         let discr_first = discrs.0;
         let fields_of = |v: usize| {
-            let variant = adt.variants.get(v).ok_or(Refusal::Malformed("a variant past its column"))?;
+            let variant =
+                adt.variants.get(v).ok_or(Refusal::Malformed("a variant past its column"))?;
             crate::checked_lookup::list(parts, variant.fields)
                 .ok_or(Refusal::Malformed("a variant's fields past their column"))
         };
@@ -3127,7 +3807,10 @@ impl Layouts {
         // repr(C) and repr(<int>): explicit tagged layouts (RFC 2195).
         if attrs.c || attrs.int.is_some() {
             let first = usize::try_from(discr_first).map_err(|_| Refusal::TooLarge)?;
-            let ds = self.discrs.get(first..).ok_or(Refusal::Malformed("an enum's discriminants past their column"))?;
+            let ds = self
+                .discrs
+                .get(first..)
+                .ok_or(Refusal::Malformed("an enum's discriminants past their column"))?;
             let repr = attrs.int.unwrap_or(IntRepr::Signed(IntTy::I32));
             let prim = match repr {
                 IntRepr::Signed(i) => int_prim_for(i, self.ptr_bytes()),
@@ -3141,9 +3824,12 @@ impl Layouts {
             } else {
                 let min = ds.iter().copied().min().unwrap_or(0);
                 let max = ds.iter().copied().max().unwrap_or(0);
-                if !fits(repr, self.ptr_bytes() * 8, min) || !fits(repr, self.ptr_bytes() * 8, max) {
+                if !fits(repr, self.ptr_bytes() * 8, min) || !fits(repr, self.ptr_bytes() * 8, max)
+                {
                     return Err(if attrs.int.is_none() {
-                        Refusal::Unsupported("a `repr(C)` enum whose discriminant does not fit C's `int`")
+                        Refusal::Unsupported(
+                            "a `repr(C)` enum whose discriminant does not fit C's `int`",
+                        )
                     } else {
                         Refusal::Malformed("a discriminant past its `repr` integer")
                     });
@@ -3163,7 +3849,14 @@ impl Layouts {
                 let mut union_align = 0u8;
                 let mark = self.mark();
                 for v in 0..n {
-                    let u = self.univariant(fields_of(v)?, Order::Declaration, ReprAttrs { c: true, ..ReprAttrs::RUST }, 0, 0, false)?;
+                    let u = self.univariant(
+                        fields_of(v)?,
+                        Order::Declaration,
+                        ReprAttrs { c: true, ..ReprAttrs::RUST },
+                        0,
+                        0,
+                        false,
+                    )?;
                     union_align = union_align.max(u.align);
                     self.rollback(mark);
                 }
@@ -3172,7 +3865,17 @@ impl Layouts {
                 tag_size
             };
             let c_attrs = ReprAttrs { c: true, align: attrs.align, ..ReprAttrs::RUST };
-            return self.tagged(t, n, tag, 0, start, c_attrs, Order::Declaration, &fields_of, discrs);
+            return self.tagged(
+                t,
+                n,
+                tag,
+                0,
+                start,
+                c_attrs,
+                Order::Declaration,
+                &fields_of,
+                discrs,
+            );
         }
 
         self.repr_rust_variants(t, n, attrs, &fields_of, discrs, true)
@@ -3192,7 +3895,7 @@ impl Layouts {
         let discr_first = discrs.0;
         // repr(Rust): rustc's `layout_of_enum` (crates/rustc_abi/src/layout.rs, the pinned
         // toolchain's), each step named there. Each variant alone, as a struct.
-        let mut probes = {  CapVec::with_capacity(n) };
+        let mut probes = { CapVec::with_capacity(n) };
         let mark = self.mark();
         for v in 0..n {
             let fs = fields_of(v)?;
@@ -3206,10 +3909,17 @@ impl Layouts {
             // `absent`: uninhabited and every field a 1-ZST (size 0 AND alignment 1: a variant
             // holding `([u64; 0], !)` keeps the enum's alignment, so it is laid out).
             let absent = u.uninhabited && one_zst;
-            { 
+            {
                 probes.push(Probe {
-                    size: u.size, align: u.align, niche: u.niche, uninhabited: u.uninhabited, absent,
-                    scalar: u.scalar, pair: u.pair, tail: u.tail, thin_data_ptr: u.thin_data_ptr,
+                    size: u.size,
+                    align: u.align,
+                    niche: u.niche,
+                    uninhabited: u.uninhabited,
+                    absent,
+                    scalar: u.scalar,
+                    pair: u.pair,
+                    tail: u.tail,
+                    thin_data_ptr: u.thin_data_ptr,
                 });
             }
         }
@@ -3220,10 +3930,14 @@ impl Layouts {
             return self.push(l);
         }
         if present_count == 1 {
-            let v = probes.iter().position(|p| !p.absent).ok_or(Refusal::Malformed("an enum's one present variant not found"))?;
+            let v = probes
+                .iter()
+                .position(|p| !p.absent)
+                .ok_or(Refusal::Malformed("an enum's one present variant not found"))?;
             let u = self.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false)?;
             let mut l = self.struct_row(t, u);
-            l.variants = Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? };
+            l.variants =
+                Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? };
             l.thin_data_ptr = false;
             l.discrs = discrs;
             return self.push(l);
@@ -3236,15 +3950,21 @@ impl Layouts {
             // uninhabited field (`necessary_discriminants`; the others are never built): the
             // smallest integer of at least 8 bits holding `min(0, ..)..=max(0, ..)` of them, signed
             // when one is negative (`discr_range_of_repr`).
-            let mut values = {  CapVec::with_capacity(n) };
+            let mut values = { CapVec::with_capacity(n) };
             let (mut lo, mut hi) = (0i128, 0i128);
             for (v, p) in probes.iter().enumerate() {
                 if !p.uninhabited {
-                    let slot = crate::u32_to_usize(discr_first).checked_add(v).ok_or(Refusal::TooLarge)?;
-                    let d = *self.discrs.get(slot).ok_or(Refusal::Malformed("a discriminant past its column"))?;
+                    let slot =
+                        crate::u32_to_usize(discr_first).checked_add(v).ok_or(Refusal::TooLarge)?;
+                    let d = *self
+                        .discrs
+                        .get(slot)
+                        .ok_or(Refusal::Malformed("a discriminant past its column"))?;
                     lo = lo.min(d);
                     hi = hi.max(d);
-                    {  values.push(u128::from_le_bytes(d.to_le_bytes())); }
+                    {
+                        values.push(u128::from_le_bytes(d.to_le_bytes()));
+                    }
                 }
             }
             let min_prim = fit_int(lo, hi);
@@ -3257,15 +3977,27 @@ impl Layouts {
             let mut start_align: Option<u8> = None;
             for v in 0..n {
                 let fs = fields_of(v)?;
-                let u = self.univariant(fs, Order::Increasing, ReprAttrs { align: None, ..attrs }, min_prim.size(), min_prim.align(), false)?;
+                let u = self.univariant(
+                    fs,
+                    Order::Increasing,
+                    ReprAttrs { align: None, ..attrs },
+                    min_prim.size(),
+                    min_prim.align(),
+                    false,
+                )?;
                 let mut lowest: Option<(u64, u8)> = None;
                 for (i, &p) in fs.iter().enumerate() {
-                    let l = *self.get(self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?);
+                    let l =
+                        *self.get(self.done(p).ok_or(Refusal::Malformed("a field not laid out"))?);
                     if l.is_zst() && l.align == 0 {
                         continue;
                     }
-                    let slot = crate::u32_to_usize(u.first).checked_add(i).ok_or(Refusal::TooLarge)?;
-                    let off = *self.offsets.get(slot).ok_or(Refusal::Malformed("a field offset past its column"))?;
+                    let slot =
+                        crate::u32_to_usize(u.first).checked_add(i).ok_or(Refusal::TooLarge)?;
+                    let off = *self
+                        .offsets
+                        .get(slot)
+                        .ok_or(Refusal::Malformed("a field offset past its column"))?;
                     if lowest.map_or(true, |(o, _)| off < o) {
                         lowest = Some((off, l.align));
                     }
@@ -3276,7 +4008,9 @@ impl Layouts {
                 }
             }
             let tag_prim = match start_align {
-                Some(a) if a <= 4 && (1u8 << a) > min_bytes => Prim::Int { bytes: 1u8 << a, signed },
+                Some(a) if a <= 4 && (1u8 << a) > min_bytes => {
+                    Prim::Int { bytes: 1u8 << a, signed }
+                }
                 Some(_) | None => min_prim,
             };
             // Its valid values: the smallest wrapping range holding every necessary discriminant at
@@ -3304,9 +4038,16 @@ impl Layouts {
         // When these variants fit a standard niche layout, it already fits in one word.
         // Only the direct candidate may need replacing, after the niche candidate is rejected.
         let tbi_or_tagged = |layouts: &mut Self| {
-            if !data_enum || !layouts.tbi_top_byte() || tagged.is_some_and(|id| layouts.get(id).size <= PTR_BYTES)
-                || n > TBI_MAX_VARIANTS || !probes.iter().any(|p| p.is_tbi_ptr())
-                || !probes.iter().all(|p| p.absent || p.is_tbi_ptr() || (p.size == 0 && p.align <= PTR_ALIGN && p.tail == Tail::Sized))
+            if !data_enum
+                || !layouts.tbi_top_byte()
+                || tagged.is_some_and(|id| layouts.get(id).size <= PTR_BYTES)
+                || n > TBI_MAX_VARIANTS
+                || !probes.iter().any(|p| p.is_tbi_ptr())
+                || !probes.iter().all(|p| {
+                    p.absent
+                        || p.is_tbi_ptr()
+                        || (p.size == 0 && p.align <= PTR_ALIGN && p.tail == Tail::Sized)
+                })
             {
                 return tagged.ok_or(Refusal::TooLarge);
             }
@@ -3317,10 +4058,16 @@ impl Layouts {
                 let mut row = layouts.struct_row(t, u);
                 row.size = PTR_BYTES;
                 row.align = PTR_ALIGN;
-                row.variants = Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? };
+                row.variants =
+                    Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? };
                 layouts.push_variant(row)?;
             }
-            let start = u128::from(probes.first().ok_or(Refusal::Malformed("a TBI enum without variants"))?.is_tbi_ptr());
+            let start = u128::from(
+                probes
+                    .first()
+                    .ok_or(Refusal::Malformed("a TBI enum without variants"))?
+                    .is_tbi_ptr(),
+            );
             let end = (u128::from(count) << TBI_TAG_SHIFT) - 1;
             let tag = Scalar { prim: TBI_WORD, valid: WrappingRange { start, end } };
             layouts.push(Layout {
@@ -3337,7 +4084,13 @@ impl Layouts {
                 scalar: Some(tag),
                 pair: None,
                 fields: Fields::Struct { first: 0, len: 0 },
-                variants: Variants::Multiple { tag, tag_offset: 0, encoding: TagEncoding::TbiTopByte, first, count },
+                variants: Variants::Multiple {
+                    tag,
+                    tag_offset: 0,
+                    encoding: TagEncoding::TbiTopByte,
+                    first,
+                    count,
+                },
                 niche: Niche::of(0, tag, layouts.ptr_bytes()),
                 discrs,
             })
@@ -3348,7 +4101,8 @@ impl Layouts {
         // first and last variants that are neither it nor absent; their count of values is
         // reserved next to its largest niche's valid range.
         let mut largest = 0usize;
-        let mut largest_probe = probes.first().ok_or(Refusal::Malformed("an enum without variants"))?;
+        let mut largest_probe =
+            probes.first().ok_or(Refusal::Malformed("an enum without variants"))?;
         let mut align = largest_probe.align;
         for (v, p) in probes.iter().enumerate().skip(1) {
             align = align.max(p.align);
@@ -3357,39 +4111,54 @@ impl Layouts {
                 largest_probe = p;
             }
         }
-        let mut tagged_variants = probes.iter().enumerate().filter(|&(v, p)| v != largest && !p.absent);
-        let (first_v, _) = tagged_variants.next().ok_or(Refusal::Malformed("an enum of two present variants with none to tag"))?;
+        let mut tagged_variants =
+            probes.iter().enumerate().filter(|&(v, p)| v != largest && !p.absent);
+        let (first_v, _) = tagged_variants
+            .next()
+            .ok_or(Refusal::Malformed("an enum of two present variants with none to tag"))?;
         let last_v = tagged_variants.next_back().map_or(first_v, |(v, _)| v);
         let Some(niche) = largest_probe.niche else { return tbi_or_tagged(self) };
         let needed = u128::try_from(last_v - first_v + 1).map_err(|_| Refusal::TooLarge)?;
-        let Some((start, reserved)) = niche.reserve(needed, self.ptr_bytes()) else { return tbi_or_tagged(self) };
+        let Some((start, reserved)) = niche.reserve(needed, self.ptr_bytes()) else {
+            return tbi_or_tagged(self);
+        };
         let size = align_up(largest_probe.size, align)?;
         // Every other variant fits before the niche (it ends at or before the niche's offset) or
         // after it (from the niche's end rounded up to its own alignment), or there is no niche
         // layout; one placed after has all its fields moved by that offset.
-        let niche_size = reserved.prim.size_for(self.ptr_bytes()).ok_or(Refusal::Malformed("invalid target pointer width"))?;
+        let niche_size = reserved
+            .prim
+            .size_for(self.ptr_bytes())
+            .ok_or(Refusal::Malformed("invalid target pointer width"))?;
         let niche_end = niche.offset.checked_add(niche_size).ok_or(Refusal::TooLarge)?;
         if niche_end > largest_probe.size {
             return Err(Refusal::Malformed("an enum niche outside its payload"));
         }
-        let mut shift = {  CapVec::with_capacity(n) };
+        let mut shift = { CapVec::with_capacity(n) };
         for (v, p) in probes.iter().enumerate() {
             if v == largest || p.size <= niche.offset {
-                {  shift.push(0); }
+                {
+                    shift.push(0);
+                }
                 continue;
             }
             let at = align_up(niche_end, p.align)?;
             if at.checked_add(p.size).map_or(true, |end| end > size) {
                 return tbi_or_tagged(self);
             }
-            {  shift.push(at); }
+            {
+                shift.push(at);
+            }
         }
         let enum_niche = Niche::of(niche.offset, reserved, self.ptr_bytes());
         // The smaller layout; at equal sizes the one with the larger niche; else the tagged one.
         if let Some(id) = tagged {
             let direct = self.get(id);
             let available = |x: Niche| x.available(self.ptr_bytes());
-            if direct.size < size || (direct.size == size && direct.niche.map_or(0, available) >= enum_niche.map_or(0, available)) {
+            if direct.size < size
+                || (direct.size == size
+                    && direct.niche.map_or(0, available) >= enum_niche.map_or(0, available))
+            {
                 return tbi_or_tagged(self);
             }
         }
@@ -3400,7 +4169,11 @@ impl Layouts {
         for (v, (probe, &delta)) in probes.iter().zip(shift.iter()).enumerate() {
             let u = self.univariant(fields_of(v)?, Order::Decreasing, attrs, 0, 0, false)?;
             let slots = crate::u32_to_usize(u.first)..crate::u32_to_usize(u.first + u.len);
-            for off in self.offsets.get_mut(slots).ok_or(Refusal::Malformed("variant offsets past their column"))? {
+            for off in self
+                .offsets
+                .get_mut(slots)
+                .ok_or(Refusal::Malformed("variant offsets past their column"))?
+            {
                 *off += delta;
             }
             self.push_variant(Layout {
@@ -3417,7 +4190,9 @@ impl Layouts {
                 scalar: None,
                 pair: None,
                 fields: Fields::Struct { first: u.first, len: u.len },
-                variants: Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? },
+                variants: Variants::Single {
+                    index: u32::try_from(v).map_err(|_| Refusal::TooLarge)?,
+                },
                 niche: if v == largest { enum_niche } else { None },
                 discrs: (0, 0),
             })?;
@@ -3430,13 +4205,16 @@ impl Layouts {
         let with_reserved = |s: Scalar| Scalar { valid: reserved.valid, ..s };
         let scalar = largest_probe.scalar.filter(|_| whole && niche.offset == 0).map(with_reserved);
         // Both words of a wide pointer use the target width, including a dyn vtable pointer.
-        let width = self.ptr_bytes_typed().ok_or(Refusal::Malformed("invalid target pointer width"))?;
+        let width =
+            self.ptr_bytes_typed().ok_or(Refusal::Malformed("invalid target pointer width"))?;
         let full_word = WrappingRange::full(width.bits());
         let pair = match largest_probe.pair {
             Some((a, b)) if whole && niche.offset == 0 && a.prim == reserved.prim => {
                 Some((with_reserved(a), Scalar { valid: full_word, ..b }))
             }
-            Some((a, b)) if whole && niche.offset == width.bytes_u64() && b.prim == reserved.prim => {
+            Some((a, b))
+                if whole && niche.offset == width.bytes_u64() && b.prim == reserved.prim =>
+            {
                 Some((Scalar { valid: full_word, ..a }, with_reserved(b)))
             }
             Some(_) | None => None,
@@ -3445,7 +4223,10 @@ impl Layouts {
         // payload's ABI. A wide payload can leave its metadata uninitialized in
         // the empty variant. Do not read that word as a live pointer or length.
         let (call_ty, fn_ptr) = if let (Some(_), [field]) = (scalar, fields_of(largest)?) {
-            let payload = self.get(self.done(*field).ok_or(Refusal::Malformed("an enum payload without its layout"))?);
+            let payload = self.get(
+                self.done(*field)
+                    .ok_or(Refusal::Malformed("an enum payload without its layout"))?,
+            );
             (payload.call_ty, payload.fn_ptr)
         } else {
             (t, false)
@@ -3504,7 +4285,10 @@ impl Layouts {
 
     /// A tagged layout: the tag at `tag_offset`, each variant's fields placed from `start` in
     /// `order`.
-    #[expect(clippy::too_many_arguments, reason = "tagged enum layout takes tag, start, attrs, order, fields and scratch")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "tagged enum layout takes tag, start, attrs, order, fields and scratch"
+    )]
     fn tagged<'p>(
         &mut self,
         t: PTy,
@@ -3518,16 +4302,25 @@ impl Layouts {
         discrs: (u32, u32),
     ) -> Result<LayoutId, Refusal> {
         let tag_align = tag.prim.align();
-        let mut unis = {  CapVec::with_capacity(n) };
+        let mut unis = { CapVec::with_capacity(n) };
         let mut size = 0u64;
         let mut align = tag_align;
         let mut uninhabited = true;
         for v in 0..n {
-            let u = self.univariant(fields_of(v)?, order, ReprAttrs { align: None, ..attrs }, start, tag_align, false)?;
+            let u = self.univariant(
+                fields_of(v)?,
+                order,
+                ReprAttrs { align: None, ..attrs },
+                start,
+                tag_align,
+                false,
+            )?;
             size = size.max(u.size);
             align = align.max(u.align);
             uninhabited &= u.uninhabited;
-            {  unis.push(u); }
+            {
+                unis.push(u);
+            }
         }
         if let Some(raise) = attrs.align {
             align = align.max(raise);
@@ -3549,7 +4342,9 @@ impl Layouts {
                 scalar: None,
                 pair: None,
                 fields: Fields::Struct { first: u.first, len: u.len },
-                variants: Variants::Single { index: u32::try_from(v).map_err(|_| Refusal::TooLarge)? },
+                variants: Variants::Single {
+                    index: u32::try_from(v).map_err(|_| Refusal::TooLarge)?,
+                },
                 niche: None,
                 discrs: (0, 0),
             })?;
@@ -3569,7 +4364,13 @@ impl Layouts {
             scalar,
             pair: None,
             fields: Fields::Struct { first: 0, len: 0 },
-            variants: Variants::Multiple { tag, tag_offset, encoding: TagEncoding::Direct, first, count },
+            variants: Variants::Multiple {
+                tag,
+                tag_offset,
+                encoding: TagEncoding::Direct,
+                first,
+                count,
+            },
             niche: Niche::of(tag_offset, tag, self.ptr_bytes()),
             discrs,
         })

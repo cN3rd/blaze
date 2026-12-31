@@ -106,10 +106,7 @@ pub fn split_in(
 /// cancel target reaches a read of the slot before any full-slot overwrite or `slot_dead`.
 /// Thus a non-dropping loop local written and read only before `.await` — and overwritten on
 /// the next iteration after resume — is not falsely treated as live across the suspension.
-pub(super) fn reached_after(
-    body: &Body<'_>,
-) -> Result<GuardedVec<bool>, CoroutineError> {
-
+pub(super) fn reached_after(body: &Body<'_>) -> Result<GuardedVec<bool>, CoroutineError> {
     let view = &body.view;
     let blocks = view.blocks();
     let slots = view.slots.len();
@@ -413,10 +410,7 @@ pub(super) fn kept_by_name(
 }
 
 /// The offsets of the kept slots in slot order (what `overlap::offsets` gives without a region).
-pub(super) fn placed(
-    kept: &[bool],
-    at: &[u32],
-) -> Result<GuardedVec<u32>, CoroutineError> {
+pub(super) fn placed(kept: &[bool], at: &[u32]) -> Result<GuardedVec<u32>, CoroutineError> {
     let mut out = super::try_scratch_vec(kept.iter().filter(|&&keep| keep).count())?;
     out.extend_from_iter(kept.iter().zip(at.iter()).filter(|it| *it.0).map(|it| *it.1));
     Ok(out)

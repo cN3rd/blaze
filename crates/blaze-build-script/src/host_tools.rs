@@ -44,7 +44,8 @@ pub fn spawn_receipt(subject: &str) -> Option<(bool, &str)> {
     } else {
         (false, subject.strip_prefix(SPAWN_ANSWER)?)
     };
-    (key.len() == 64 && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).then_some((grant, key))
+    (key.len() == 64 && key.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .then_some((grant, key))
 }
 
 /// The kind word a build-script run's read list is filed under (`crate::record::write_list`).
@@ -143,41 +144,68 @@ impl<'t> HostTool<'t> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HostToolError<'t> {
     /// No `host_tools` row for the target.
-    NoRow { target: &'t str },
+    NoRow {
+        target: &'t str,
+    },
     /// `names` lists a tool with no object, or a field is missing.
-    Malformed { target: &'t str, tool: &'t str, field: &'static str },
-    Invalid { target: &'t str, tool: &'t str, field: &'static str, source: PinWhy },
+    Malformed {
+        target: &'t str,
+        tool: &'t str,
+        field: &'static str,
+    },
+    Invalid {
+        target: &'t str,
+        tool: &'t str,
+        field: &'static str,
+        source: PinWhy,
+    },
     /// `names` is not sorted, or holds a name twice.
-    Unsorted { target: &'t str },
+    Unsorted {
+        target: &'t str,
+    },
 }
 
 impl core::fmt::Display for HostToolError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            HostToolError::NoRow { target } => write!(f, "{CLANG_PATH}: no `host_tools` row for {target} (D71)"),
-            HostToolError::Malformed { target, tool, field } => write!(f, "{CLANG_PATH}: {target}'s host tool `{tool}` has no `{field}` of its form (D71)"),
-            HostToolError::Invalid { target, tool, field, source } => write!(f, "{CLANG_PATH}: {target}'s host tool `{tool}` field `{field}`: {source}"),
-            HostToolError::Unsorted { target } => write!(f, "{CLANG_PATH}: {target}'s host tool `names` are not sorted and unique (D71)"),
+            HostToolError::NoRow { target } => {
+                write!(f, "{CLANG_PATH}: no `host_tools` row for {target} (D71)")
+            }
+            HostToolError::Malformed { target, tool, field } => write!(
+                f,
+                "{CLANG_PATH}: {target}'s host tool `{tool}` has no `{field}` of its form (D71)"
+            ),
+            HostToolError::Invalid { target, tool, field, source } => {
+                write!(f, "{CLANG_PATH}: {target}'s host tool `{tool}` field `{field}`: {source}")
+            }
+            HostToolError::Unsorted { target } => write!(
+                f,
+                "{CLANG_PATH}: {target}'s host tool `names` are not sorted and unique (D71)"
+            ),
         }
     }
 }
 
 /// `target`'s host tools in the table `text`, in `names`' (sorted) order.
-pub fn host_tools<'t>(text: &'t str, target: &'t str) -> Result<Vec<HostTool<'t>>, HostToolError<'t>> {
-    parse_tools(text, target)
-}
-
-fn parse_tools<'t>(
+pub fn host_tools<'t>(
     text: &'t str,
     target: &'t str,
 ) -> Result<Vec<HostTool<'t>>, HostToolError<'t>> {
+    parse_tools(text, target)
+}
+
+fn parse_tools<'t>(text: &'t str, target: &'t str) -> Result<Vec<HostTool<'t>>, HostToolError<'t>> {
     let (rows, _) = object(text, "host_tools", 0)
         .map_err(|source| HostToolError::Invalid { target, tool: "", field: "host_tools", source })?
         .ok_or(HostToolError::NoRow { target })?;
     let (row, _) = object(rows, target, 0)
         .map_err(|source| HostToolError::Invalid { target, tool: "", field: "target", source })?
         .ok_or(HostToolError::NoRow { target })?;
-    let names = scalar(row, "names").ok_or(HostToolError::Malformed { target, tool: "", field: "names" })?;
+    let names = scalar(row, "names").ok_or(HostToolError::Malformed {
+        target,
+        tool: "",
+        field: "names",
+    })?;
     let mut out = Vec::new();
     let mut last: Option<&str> = None;
     // The same spelling is both a grant and a key input. Never grant the
@@ -194,26 +222,35 @@ fn parse_tools<'t>(
         last = Some(name);
         let malformed = |field| HostToolError::Malformed { target, tool: name, field };
         let (body, _) = object(row, name, 0)
-            .map_err(|source| HostToolError::Invalid { target, tool: name, field: "object", source })?
+            .map_err(|source| HostToolError::Invalid {
+                target,
+                tool: name,
+                field: "object",
+                source,
+            })?
             .ok_or(malformed("object"))?;
         // nm-row: the machine's program by its real path, or a program of the shelf; never both.
         // shelf-pins: the shelf program is named by its pinned row, which gives its shelf path;
         // no row (or a row that is not a program under `bin/`), no grant.
-        let optional = |field: &'static str| optional_string(body, field).map_err(|source| {
-            if source == PinWhy::Shape {
-                malformed(field)
-            } else {
-                HostToolError::Invalid { target, tool: name, field, source }
-            }
-        });
+        let optional = |field: &'static str| {
+            optional_string(body, field).map_err(|source| {
+                if source == PinWhy::Shape {
+                    malformed(field)
+                } else {
+                    HostToolError::Invalid { target, tool: name, field, source }
+                }
+            })
+        };
         let machine = optional("path")?;
         let shelf = optional("shelf")?;
         let (path, place) = match (machine, shelf) {
             (Some(path), None) if grant_path(path) => (path, Place::Machine),
-            (None, Some(program)) => match crate::shelf_pins::shelf_program(text, target, program) {
-                Ok(row) if row.shelf_path.starts_with("bin/") => (row.shelf_path, Place::Shelf),
-                Ok(_) | Err(_) => return Err(malformed("shelf")),
-            },
+            (None, Some(program)) => {
+                match crate::shelf_pins::shelf_program(text, target, program) {
+                    Ok(row) if row.shelf_path.starts_with("bin/") => (row.shelf_path, Place::Shelf),
+                    Ok(_) | Err(_) => return Err(malformed("shelf")),
+                }
+            }
             (Some(_), Some(_)) => return Err(malformed("shelf")),
             (Some(_) | None, None) => return Err(malformed("path")),
         };
@@ -224,7 +261,9 @@ fn parse_tools<'t>(
             None => place == Place::Machine,
             Some(var) => {
                 !var.is_empty()
-                    && var.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                    && var
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
                     && !out.iter().any(|other: &HostTool<'t>| other.env == Some(var))
             }
         };
@@ -375,8 +414,11 @@ pub fn missing_for_target<'t: 'h, 'h>(
 
 #[cfg(test)]
 mod tests {
+    use super::{
+        HostToolError, MARK, RUN_KIND, RUN_KIND_HOST_TOOL, granted, host_tools, marked, run_kind,
+        runs_out_dir,
+    };
     use crate::tests::Required;
-    use super::{HostToolError, MARK, RUN_KIND, RUN_KIND_HOST_TOOL, granted, host_tools, marked, run_kind, runs_out_dir};
     use blaze_pins::CLANG_JSON as PIN;
 
     /// The checked-in table grants perl, at its real path with the system's Perl folders, to
@@ -386,19 +428,34 @@ mod tests {
     #[test]
     fn the_pin_table_grants_perl_to_sha3_asm_only() {
         let mac = host_tools(PIN, "aarch64-apple-darwin").required("the macOS row");
-        assert_eq!(mac.iter().map(|t| t.name).collect::<std::vec::Vec<_>>(), ["hostname", "make", "nm", "perl", "sh", "uname"]);
+        assert_eq!(
+            mac.iter().map(|t| t.name).collect::<std::vec::Vec<_>>(),
+            ["hostname", "make", "nm", "perl", "sh", "uname"]
+        );
         let perl = *mac.iter().find(|t| t.name == "perl").required("perl's row");
         assert_eq!((perl.name, perl.path), ("perl", "/usr/bin/perl"));
         assert!(!perl.runs_out_dir);
-        assert_eq!(perl.read_folders().collect::<std::vec::Vec<_>>(), ["/System/Library/Perl", "/private/var/select/sh"]);
-        assert_eq!(perl.programs_in("/shelf").iter().map(|p| p.as_str()).collect::<std::vec::Vec<_>>(), ["/usr/bin/perl", "/bin/bash", "/bin/sh"]);
+        assert_eq!(
+            perl.read_folders().collect::<std::vec::Vec<_>>(),
+            ["/System/Library/Perl", "/private/var/select/sh"]
+        );
+        assert_eq!(
+            perl.programs_in("/shelf").iter().map(|p| p.as_str()).collect::<std::vec::Vec<_>>(),
+            ["/usr/bin/perl", "/bin/bash", "/bin/sh"]
+        );
         assert_eq!(granted(&mac, "sha3-asm").len(), 1);
         assert_eq!(granted(&mac, "zstd-sys").len(), 0);
         // A prefix of a listed package is not the package.
         assert_eq!(granted(&mac, "sha3").len(), 0);
         assert_eq!(host_tools(PIN, "aarch64-unknown-linux-gnu").required("the Linux row").len(), 0);
-        assert_eq!(host_tools(PIN, "x86_64-pc-windows-msvc").err(), Some(HostToolError::NoRow { target: "x86_64-pc-windows-msvc" }));
-        println!("host tools: {} {} reads {} for {}", perl.name, perl.path, perl.reads, perl.needed_by);
+        assert_eq!(
+            host_tools(PIN, "x86_64-pc-windows-msvc").err(),
+            Some(HostToolError::NoRow { target: "x86_64-pc-windows-msvc" })
+        );
+        println!(
+            "host tools: {} {} reads {} for {}",
+            perl.name, perl.path, perl.reads, perl.needed_by
+        );
     }
 
     /// The mark: a run granted a tool is filed under its own kind word, which `marked` tells
@@ -425,7 +482,8 @@ mod tests {
     fn a_row_must_say_whether_it_runs_out_dir() {
         let missing = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x"}, "names": "sh"}}}"#;
         let maybe = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "maybe"}, "names": "sh"}}}"#;
-        let want = Some(HostToolError::Malformed { target: "t", tool: "sh", field: "runs_out_dir" });
+        let want =
+            Some(HostToolError::Malformed { target: "t", tool: "sh", field: "runs_out_dir" });
         assert_eq!(host_tools(missing, "t").err(), want);
         assert_eq!(host_tools(maybe, "t").err(), want);
         let yes = r#"{"host_tools": {"t": {"sh": {"path": "/bin/sh", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "yes"}, "names": "sh"}}}"#;
@@ -441,13 +499,23 @@ mod tests {
     #[test]
     fn a_row_that_runs_out_dir_says_it_is_d112_interim() {
         let mac = host_tools(PIN, "aarch64-apple-darwin").required("the macOS row");
-        let (rows, _) = crate::toolchain::object(PIN, "host_tools", 0).expect("valid pin").required("the table");
-        let (row, _) = crate::toolchain::object(rows, "aarch64-apple-darwin", 0).expect("valid pin").required("the macOS row");
+        let (rows, _) = crate::toolchain::object(PIN, "host_tools", 0)
+            .expect("valid pin")
+            .required("the table");
+        let (row, _) = crate::toolchain::object(rows, "aarch64-apple-darwin", 0)
+            .expect("valid pin")
+            .required("the macOS row");
         let mut said: std::vec::Vec<&str> = std::vec::Vec::new();
         for tool in mac.iter().filter(|t| t.runs_out_dir) {
-            let (body, _) = crate::toolchain::object(row, tool.name, 0).expect("valid pin").required("the tool's row");
+            let (body, _) = crate::toolchain::object(row, tool.name, 0)
+                .expect("valid pin")
+                .required("the tool's row");
             let interim = crate::toolchain::scalar(body, "interim").unwrap_or("");
-            assert!(interim.starts_with("D112 interim:") && interim.contains("local"), "{}: a runs_out_dir row says it is D112's interim, records local", tool.name);
+            assert!(
+                interim.starts_with("D112 interim:") && interim.contains("local"),
+                "{}: a runs_out_dir row says it is D112's interim, records local",
+                tool.name
+            );
             said.push(tool.name);
         }
         assert_eq!(said, ["sh"]);
@@ -472,7 +540,9 @@ mod tests {
         assert_eq!(row("uname").path, "/usr/bin/uname");
         for tool in jemalloc.iter() {
             assert!(
-                tool.programs_in("/shelf").iter().all(|p| p.as_str() != "/usr/bin/make" && !p.as_str().ends_with("/xcrun")),
+                tool.programs_in("/shelf")
+                    .iter()
+                    .all(|p| p.as_str() != "/usr/bin/make" && !p.as_str().ends_with("/xcrun")),
                 "{}: no shim, no xcrun",
                 tool.name
             );
@@ -483,11 +553,22 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(runs, sorted, "sh's runs are sorted and unique");
-        for program in ["/bin/bash", "/bin/mkdir", "/bin/rm", "/usr/bin/sed", "/usr/bin/install", "/usr/bin/awk"] {
+        for program in [
+            "/bin/bash",
+            "/bin/mkdir",
+            "/bin/rm",
+            "/usr/bin/sed",
+            "/usr/bin/install",
+            "/usr/bin/awk",
+        ] {
             assert!(runs.contains(&program), "sh runs {program}");
         }
-        assert!(row("make").run_paths().any(|p| p == "/bin/sh"), "make's recipes run under /bin/sh");
-        let out_dir: std::vec::Vec<&str> = jemalloc.iter().filter(|t| t.runs_out_dir).map(|t| t.name).collect();
+        assert!(
+            row("make").run_paths().any(|p| p == "/bin/sh"),
+            "make's recipes run under /bin/sh"
+        );
+        let out_dir: std::vec::Vec<&str> =
+            jemalloc.iter().filter(|t| t.runs_out_dir).map(|t| t.name).collect();
         assert_eq!(out_dir, ["sh"]);
         assert!(runs_out_dir(&jemalloc));
         let sha3 = granted(&mac, "sha3-asm");
@@ -512,10 +593,7 @@ mod tests {
             super::missing_for_target(PIN, "aarch64-apple-darwin", "tikv-jemalloc-sys"),
             Ok(None)
         );
-        assert_eq!(
-            super::missing_for_target(PIN, "aarch64-apple-darwin", "sha3-asm"),
-            Ok(None)
-        );
+        assert_eq!(super::missing_for_target(PIN, "aarch64-apple-darwin", "sha3-asm"), Ok(None));
         // Control: crates with no `needed_by` entry need no extra host tools on either platform.
         assert_eq!(
             super::missing_for_target(PIN, "aarch64-unknown-linux-gnu", "zstd-sys"),

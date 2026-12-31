@@ -23,11 +23,11 @@ use core::marker::PhantomData;
 use core::num::NonZeroU32;
 #[cfg(test)]
 use core::ops::Range;
-use core::sync::atomic::{Ordering, AtomicUsize};
+use core::sync::atomic::{AtomicUsize, Ordering};
 
 use blaze_engine::{Buffer, Pool, Stage, Task};
-use std::vec::Vec;
 use std::time::Instant as Clock;
+use std::vec::Vec;
 
 use crate::engine_status::Label;
 
@@ -147,7 +147,8 @@ pub(crate) struct Piece {
 impl Piece {
     #[cfg(test)]
     /// A chunk no claimer took (a stop came first): it added nothing.
-    pub(crate) const UNCLAIMED: Piece = Piece { claimer: usize::MAX, ran: 0, done: 0, made: 0, owed: 0 };
+    pub(crate) const UNCLAIMED: Piece =
+        Piece { claimer: usize::MAX, ran: 0, done: 0, made: 0, owed: 0 };
 }
 
 /// The bugs a control plants in [`in_chunk_order`] (`tests/engine_pool_tests.rs`).
@@ -241,8 +242,11 @@ impl Balance {
         self.busy_ns = self.busy_ns.saturating_add(phase.busy_ns);
         let per_worker = phase.busy_ns / workers + u64::from(phase.busy_ns % workers != 0);
         self.floor_ns = self.floor_ns.saturating_add(per_worker.max(phase.longest_ns));
-        self.idle_ns = self.idle_ns.saturating_add(workers.saturating_mul(phase.wall_ns).saturating_sub(phase.busy_ns));
-        self.tail_ns = self.tail_ns.saturating_add(phase.wall_ns.saturating_sub(phase.first_out_ns));
+        self.idle_ns = self
+            .idle_ns
+            .saturating_add(workers.saturating_mul(phase.wall_ns).saturating_sub(phase.busy_ns));
+        self.tail_ns =
+            self.tail_ns.saturating_add(phase.wall_ns.saturating_sub(phase.first_out_ns));
         self.longest_ns = self.longest_ns.max(phase.longest_ns);
     }
 
@@ -319,7 +323,6 @@ impl<'c, S: Schedule> Workers<'c, S> {
         &self.times
     }
 
-
     /// The profile's pool line, for the phases so far.
     pub(crate) fn balance_line(&self, into: &mut impl fmt::Write) -> fmt::Result {
         self.balance.line(S::NAME, into)
@@ -341,7 +344,12 @@ impl<'c, S: Schedule> Workers<'c, S> {
 impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
     type Cx = ();
 
-    fn run(&mut self, tasks: &[Task], buffers: &mut [Buffer], work: &(dyn Fn(&(), &Task, &mut Buffer) + Sync)) {
+    fn run(
+        &mut self,
+        tasks: &[Task],
+        buffers: &mut [Buffer],
+        work: &(dyn Fn(&(), &Task, &mut Buffer) + Sync),
+    ) {
         self.times.clear();
         if tasks.is_empty() || buffers.is_empty() {
             return;
@@ -352,9 +360,21 @@ impl<'a, S: Schedule> Pool<'a> for Workers<'_, S> {
         let chunks = starts.len().saturating_sub(1);
         self.times.resize(tasks.len(), 0);
         let began = Clock::now();
-        let mut phase = PhaseBalance { tasks: (tasks.len() as u64), chunks: (chunks as u64), workers: 1, ..PhaseBalance::default() };
+        let mut phase = PhaseBalance {
+            tasks: (tasks.len() as u64),
+            chunks: (chunks as u64),
+            workers: 1,
+            ..PhaseBalance::default()
+        };
         for (at, task) in tasks.iter().enumerate() {
-            let Some(running) = self.board.start(Stage::Outlines, || Label::debug(&task.planned.name), 0, self.board.now(self.clock)) else { break };
+            let Some(running) = self.board.start(
+                Stage::Outlines,
+                || Label::debug(&task.planned.name),
+                0,
+                self.board.now(self.clock),
+            ) else {
+                break;
+            };
             let task_began = Clock::now();
             work(&(), task, &mut buffers[0]);
             let time = crate::engine_times::ns(task_began.elapsed());

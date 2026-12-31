@@ -22,7 +22,6 @@
 //! /target/debug/build/lz4-sys-0123456789abcdef/out/include; the virtual path passed through:
 //! 'lz4.h' file not found".
 
-
 use std::{path::Path, sync::Arc, time::Duration};
 
 use blaze_build_script::{
@@ -51,7 +50,9 @@ fn main() {
     }
     // A harness-less test's panic is not a libtest block: it is said on one `error:` line, so a
     // runner that keeps error lines shows why.
-    std::panic::set_hook(std::boxed::Box::new(|info| eprintln!("error: native_dep_tree: {}", info.to_string().replace('\n', " | "))));
+    std::panic::set_hook(std::boxed::Box::new(|info| {
+        eprintln!("error: native_dep_tree: {}", info.to_string().replace('\n', " | "))
+    }));
     a_native_script_reads_a_wasm_producers_header();
 }
 
@@ -72,13 +73,18 @@ fn child() {
     let other = search("DEP_LZ4_ROOT", "b.h");
     std::fs::write(format!("{out_dir}/lz4.h.seen"), header)
         .unwrap_or_else(|e| panic!("OUT_DIR/lz4.h.seen: {e:?}"));
-    std::fs::write(format!("{out_dir}/b.h.seen"), other).unwrap_or_else(|e| panic!("OUT_DIR/b.h.seen: {e:?}"));
+    std::fs::write(format!("{out_dir}/b.h.seen"), other)
+        .unwrap_or_else(|e| panic!("OUT_DIR/b.h.seen: {e:?}"));
     println!("cargo::metadata=include={}", std::env::var("DEP_LZ4_INCLUDE").unwrap_or_default());
 }
 
 fn producer() -> DepProducer {
     DepProducer {
-        tree: Tree::Mem { files: Arc::new(vec![("inc/b.h".to_owned(), b"int b;\n".to_vec())]), submodules: Arc::from([]), git: None },
+        tree: Tree::Mem {
+            files: Arc::new(vec![("inc/b.h".to_owned(), b"int b;\n".to_vec())]),
+            submodules: Arc::from([]),
+            git: None,
+        },
         root: ScriptRoot::package(),
         out_dir: LZ4_OUT.to_owned(),
         out: Arc::new(vec![("include/lz4.h".to_owned(), HEADER.to_vec())]),
@@ -90,15 +96,24 @@ fn producer() -> DepProducer {
 
 /// One confined run: `resolved` lays the trees and gives the run's values; else the record's
 /// values are passed as written (the control).
-fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::String, std::string::String, std::vec::Vec<u8>)>, NativeScriptError> {
+fn run_once(
+    name: &str,
+    resolved: bool,
+) -> Result<
+    std::vec::Vec<(std::string::String, std::string::String, std::vec::Vec<u8>)>,
+    NativeScriptError,
+> {
     let root = std::env::temp_dir().join(format!("blaze-n8-{}-{name}", std::process::id()));
     _ = std::fs::remove_dir_all(&root);
     for dir in ["package", "out", "shelf", "sdk/include", "work", "files"] {
         std::fs::create_dir_all(root.join(dir)).unwrap_or_else(|e| panic!("a test folder: {e:?}"));
     }
     let root = root.canonicalize().unwrap_or_else(|e| panic!("the folder's real path: {e:?}"));
-    let text = |dir: &str| root.join(dir).to_str().unwrap_or_else(|| panic!("a UTF-8 temp path")).to_owned();
-    let (package, out, shelf, sdk, work, files) = (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
+    let text = |dir: &str| {
+        root.join(dir).to_str().unwrap_or_else(|| panic!("a UTF-8 temp path")).to_owned()
+    };
+    let (package, out, shelf, sdk, work, files) =
+        (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
     let exe = std::env::current_exe()
         .unwrap_or_else(|e| panic!("the test binary: {e:?}"))
         .canonicalize()
@@ -113,15 +128,27 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
     ];
     let fs_root = Path::new("/");
     let work_dir = Path::new(&work);
-    let (values, reads, shown): (std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>, std::vec::Vec<(std::string::String, std::string::String)>) = if resolved {
-        let laid = lay(&work_dir, &work, "deps/k", &producers, &deps).unwrap_or_else(|e| panic!("{e}"));
+    let (values, reads, shown): (
+        std::vec::Vec<std::string::String>,
+        std::vec::Vec<std::string::String>,
+        std::vec::Vec<(std::string::String, std::string::String)>,
+    ) = if resolved {
+        let laid =
+            lay(&work_dir, &work, "deps/k", &producers, &deps).unwrap_or_else(|e| panic!("{e}"));
         (
             laid.values.iter().map(|v| v.as_str().to_owned()).collect(),
             laid.folders.iter().map(|f| f.as_str().to_owned()).collect(),
-            laid.shown.iter().map(|(r, s)| (r.as_str().to_owned(), s.as_str().to_owned())).collect(),
+            laid.shown
+                .iter()
+                .map(|(r, s)| (r.as_str().to_owned(), s.as_str().to_owned()))
+                .collect(),
         )
     } else {
-        (deps.iter().map(|d| d.value.to_owned()).collect(), std::vec::Vec::new(), std::vec::Vec::new())
+        (
+            deps.iter().map(|d| d.value.to_owned()).collect(),
+            std::vec::Vec::new(),
+            std::vec::Vec::new(),
+        )
     };
     if resolved {
         // Each value is a real folder under the run's own root, at the record's place inside.
@@ -156,7 +183,8 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
         macos_min: "11.0",
     };
     let read_refs: std::vec::Vec<&str> = reads.iter().map(|r| r.as_str()).collect();
-    let shown_refs: std::vec::Vec<(&str, &str)> = shown.iter().map(|(r, s)| (r.as_str(), s.as_str())).collect();
+    let shown_refs: std::vec::Vec<(&str, &str)> =
+        shown.iter().map(|(r, s)| (r.as_str(), s.as_str())).collect();
     let script = NativeScript {
         // A test's run: no record is kept, so any key names its trees.
         key: blaze_ids::ContentId([7; 32]),
@@ -178,10 +206,14 @@ fn run_once(name: &str, resolved: bool) -> Result<std::vec::Vec<(std::string::St
     // The file the script left is a stored file of the record: its bytes are in the file area
     // under its digest, read here (before the folder goes) as a reader of the record would.
     let file = match &ran {
-        Ok(ran) => ran.outputs.stored_file("lz4.h.seen").map(|stored| {
-            std::fs::read(format!("{files}/{}", const_hex::display(&stored.sha256)))
-                .unwrap_or_else(|e| panic!("the stored file in the area: {e:?}"))
-        }).unwrap_or_default(),
+        Ok(ran) => ran
+            .outputs
+            .stored_file("lz4.h.seen")
+            .map(|stored| {
+                std::fs::read(format!("{files}/{}", const_hex::display(&stored.sha256)))
+                    .unwrap_or_else(|e| panic!("the stored file in the area: {e:?}"))
+            })
+            .unwrap_or_default(),
         Err(_) => std::vec::Vec::new(),
     };
     _ = std::fs::remove_dir_all(&root);
@@ -199,12 +231,17 @@ fn a_native_script_reads_a_wasm_producers_header() {
     // form: no path of this run (rule 25).
     assert_eq!(seen.len(), 1, "{seen:?}");
     assert_eq!(seen[0].0, "include");
-    assert_eq!(seen[0].1, LZ4_INCLUDE, "the record holds the wasm sight's path, never the laid folder");
+    assert_eq!(
+        seen[0].1, LZ4_INCLUDE,
+        "the record holds the wasm sight's path, never the laid folder"
+    );
     assert_eq!(seen[0].2, HEADER);
 
     // Control: the virtual path given as written (before N8).
     let control = run_once("virtual", false);
-    let Err(NativeScriptError::Failed { stderr, .. }) = control else { panic!("the virtual path must fail the script: {control:?}") };
+    let Err(NativeScriptError::Failed { stderr, .. }) = control else {
+        panic!("the virtual path must fail the script: {control:?}")
+    };
     assert!(stderr.contains("'lz4.h' file not found"), "{stderr}");
     println!(
         "native dep tree: lz4.h and b.h read from the laid trees, the record keeps {LZ4_INCLUDE}; the virtual path passed through: 'lz4.h' file not found"

@@ -50,7 +50,10 @@ const BODIES: [&str; 5] = ["escapes", "stays", "passes", "escapes_ref", "passes_
 #[test]
 fn a_borrow_returned_through_self_name_is_found_by_the_borrow_check() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/selfname/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -67,7 +70,14 @@ fn a_borrow_returned_through_self_name_is_found_by_the_borrow_check() {
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        )
+    };
 
     // Under the one call rule (production): every verdict printed first.
     let mut got: Vec<(&str, Vec<&str>, Option<BorrowRefused>)> = Vec::new();
@@ -75,7 +85,10 @@ fn a_borrow_returned_through_self_name_is_found_by_the_borrow_check() {
         let (types, borrows) = world.check_borrows(BodyRef::Free(key_of(name)));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         let codes: Vec<&str> = borrows.findings.iter().map(|d| d.code).collect();
-        std::println!("one rule: {name}: codes {codes:?}, refused {:?}", borrows.refused.as_ref().map(|r| std::format!("{r}")));
+        std::println!(
+            "one rule: {name}: codes {codes:?}, refused {:?}",
+            borrows.refused.as_ref().map(|r| std::format!("{r}"))
+        );
         got.push((name, codes, borrows.refused));
     }
     let of = |n: &str| crate::must_some(got.iter().find(|r| r.0 == n), "checked above");
@@ -83,13 +96,20 @@ fn a_borrow_returned_through_self_name_is_found_by_the_borrow_check() {
     // The oracle: rustc's E0515, checked whole.
     for n in ["escapes", "escapes_ref"] {
         let (_, codes, refused) = of(n);
-        assert_eq!(codes.as_slice(), ["E0515"], "`{n}`: the borrow of `n` returned through `Self::Value` (rustc E0515); refused {refused:?}");
+        assert_eq!(
+            codes.as_slice(),
+            ["E0515"],
+            "`{n}`: the borrow of `n` returned through `Self::Value` (rustc E0515); refused {refused:?}"
+        );
         assert!(refused.is_none(), "`{n}` checked whole: {refused:?}");
     }
     // TWINS: the same call on a `&'static u8`, a `'de`-borrowed value returned as itself, and
     // `&self` receiver with local receiver + borrowed argument: all clean and checked whole.
     for n in ["stays", "passes", "passes_ref"] {
         let (_, codes, refused) = of(n);
-        assert!(codes.is_empty() && refused.is_none(), "TWIN `{n}`: rustc accepts it; checked clean: {codes:?} {refused:?}");
+        assert!(
+            codes.is_empty() && refused.is_none(),
+            "TWIN `{n}`: rustc accepts it; checked clean: {codes:?} {refused:?}"
+        );
     }
 }

@@ -345,7 +345,10 @@ type Verdict = (Vec<&'static str>, Option<BorrowRefused>);
 
 fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Vec<(&'static str, Verdict)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/temps/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -364,7 +367,12 @@ fn verdicts(names_wanted: impl Iterator<Item = &'static str>) -> Vec<(&'static s
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for name in names_wanted {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let (types, borrows) = world.check_borrows(BodyRef::Free(key));
         assert!(types.is_clean(), "{name}'s types: {types:?}");
         {
@@ -423,10 +431,16 @@ fn temporaries_live_and_die_where_rust_says() {
     let rows = verdicts(oracles.into_iter().chain(twins));
     for n in oracles {
         let (codes, refused) = of(&rows, n);
-        assert!(codes.is_empty() && refused.is_none(), "ORACLE `{n}`: rustc accepts it; checked clean: {codes:?} {refused:?}");
+        assert!(
+            codes.is_empty() && refused.is_none(),
+            "ORACLE `{n}`: rustc accepts it; checked clean: {codes:?} {refused:?}"
+        );
     }
     for n in twins {
         let (codes, refused) = of(&rows, n);
-        assert!(!codes.is_empty(), "TWIN `{n}`: rustc refuses it; a finding must be reported: {codes:?} {refused:?}");
+        assert!(
+            !codes.is_empty(),
+            "TWIN `{n}`: rustc refuses it; a finding must be reported: {codes:?} {refused:?}"
+        );
     }
 }

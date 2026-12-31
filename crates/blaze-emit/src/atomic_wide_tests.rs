@@ -74,8 +74,11 @@ const VALUES: [u128; 7] = [
 #[test]
 fn wide_loads_and_stores_run() {
     for ordering in [Ordering::Relaxed, Ordering::Acquire, Ordering::SeqCst] {
-        let load = one(&[Ty::PTR], Ty::I128, |b, v| b.atomic_load(Ty::I128, Flags::NONE.with_ordering(ordering), v[0], wide()));
-        let code = emitted_for(load.view(), &[], isa(true)).unwrap_or_else(|e| panic!("an i128 load emits: {e}"));
+        let load = one(&[Ty::PTR], Ty::I128, |b, v| {
+            b.atomic_load(Ty::I128, Flags::NONE.with_ordering(ordering), v[0], wide())
+        });
+        let code = emitted_for(load.view(), &[], isa(true))
+            .unwrap_or_else(|e| panic!("an i128 load emits: {e}"));
         println!("atomic_load i128 {ordering:?}: {} bytes", code.bytes.len());
         let exec = run::place(&code, |_| unreachable!("no literal word"));
         // SAFETY: an emitted C function of a pointer returning an `i128` in x0:x1 (AAPCS64
@@ -83,15 +86,23 @@ fn wide_loads_and_stores_run() {
         let f = unsafe { exec.as_fn::<unsafe extern "C" fn(*mut Cell16) -> u128>() };
         let mut cell = Cell16(0x1111_2222_3333_4444_5555_6666_7777_8888);
         // SAFETY: the exclusive load loop can write back to this aligned cell.
-        assert_eq!(unsafe { f(&mut cell) }, 0x1111_2222_3333_4444_5555_6666_7777_8888, "a {ordering:?} load of i128");
-        assert_eq!(cell.0, 0x1111_2222_3333_4444_5555_6666_7777_8888, "a load leaves the cell as it was");
+        assert_eq!(
+            unsafe { f(&mut cell) },
+            0x1111_2222_3333_4444_5555_6666_7777_8888,
+            "a {ordering:?} load of i128"
+        );
+        assert_eq!(
+            cell.0, 0x1111_2222_3333_4444_5555_6666_7777_8888,
+            "a load leaves the cell as it was"
+        );
     }
     for ordering in [Ordering::Relaxed, Ordering::Release, Ordering::SeqCst] {
         let store = one(&[Ty::PTR, Ty::I128], Ty::I64, |b, v| {
             b.atomic_store(Flags::NONE.with_ordering(ordering), v[1], v[0], wide());
             b.iconst(Ty::I64, 0)
         });
-        let code = emitted_for(store.view(), &[], isa(true)).unwrap_or_else(|e| panic!("an i128 store emits: {e}"));
+        let code = emitted_for(store.view(), &[], isa(true))
+            .unwrap_or_else(|e| panic!("an i128 store emits: {e}"));
         println!("atomic_store i128 {ordering:?}: {} bytes", code.bytes.len());
         let exec = run::place(&code, |_| unreachable!("no literal word"));
         // SAFETY: the C store takes a pointer and u128 (x1:x2 on macOS, x2:x3 on Linux).
@@ -99,8 +110,15 @@ fn wide_loads_and_stores_run() {
         let mut cells = [Cell16(u128::MAX), Cell16(u128::MAX), Cell16(u128::MAX)];
         // SAFETY: the middle cell is exclusively borrowed and 16-aligned.
         unsafe { f(&mut cells[1], 0xaaaa_bbbb_cccc_dddd_0000_1111_2222_3333) };
-        assert_eq!(cells[1].0, 0xaaaa_bbbb_cccc_dddd_0000_1111_2222_3333, "a {ordering:?} store of i128: both halves");
-        assert_eq!((cells[0].0, cells[2].0), (u128::MAX, u128::MAX), "a {ordering:?} store of i128: nothing beside it");
+        assert_eq!(
+            cells[1].0, 0xaaaa_bbbb_cccc_dddd_0000_1111_2222_3333,
+            "a {ordering:?} store of i128: both halves"
+        );
+        assert_eq!(
+            (cells[0].0, cells[2].0),
+            (u128::MAX, u128::MAX),
+            "a {ordering:?} store of i128: nothing beside it"
+        );
     }
 }
 
@@ -116,7 +134,8 @@ fn every_wide_rmw_kind_stores_what_rust_computes() {
                 let func = one(&[Ty::PTR, Ty::I128], Ty::I128, |b, v| {
                     b.atomic_rmw(rmw, Flags::NONE.with_ordering(ordering), v[0], v[1], wide())
                 });
-                let code = emitted_for(func.view(), &[], isa(lse)).unwrap_or_else(|e| panic!("{rmw:?} {ordering:?}: {e}"));
+                let code = emitted_for(func.view(), &[], isa(lse))
+                    .unwrap_or_else(|e| panic!("{rmw:?} {ordering:?}: {e}"));
                 let exec = run::place(&code, |_| unreachable!("no literal word"));
                 // SAFETY: the live C fixture takes a pointer and u128 and returns u128.
                 let f = unsafe { exec.as_fn::<unsafe extern "C" fn(*mut Cell16, u128) -> u128>() };
@@ -125,7 +144,8 @@ fn every_wide_rmw_kind_stores_what_rust_computes() {
                         let mut cell = Cell16(old);
                         // SAFETY: the entire aligned cell is available for read and write.
                         let got = unsafe { f(&mut cell, v) };
-                        let what = format!("{rmw:?} {ordering:?} lse {lse}: old {old:#x}, operand {v:#x}");
+                        let what =
+                            format!("{rmw:?} {ordering:?} lse {lse}: old {old:#x}, operand {v:#x}");
                         assert_eq!(got, old, "{what}: the returned old value");
                         assert_eq!(cell.0, apply(rmw, old, v), "{what}: the stored value");
                     }
@@ -173,7 +193,8 @@ fn wide_cmpxchg_compares_both_halves() {
         for (i, (success, failure)) in pairs.into_iter().enumerate() {
             let flags = Flags::NONE.with_ordering(success).with_failure(failure);
             let func = exchanger(flags);
-            let code = emitted_for(func.view(), &[], isa(lse)).unwrap_or_else(|e| panic!("an i128 cmpxchg emits: {e}"));
+            let code = emitted_for(func.view(), &[], isa(lse))
+                .unwrap_or_else(|e| panic!("an i128 cmpxchg emits: {e}"));
             // Still exercise emission on ARMv8.0, but CASP requires FEAT_LSE.
             if lse && !crate::atomic_tests::host_lse() {
                 continue;
@@ -204,7 +225,11 @@ fn wide_cmpxchg_compares_both_halves() {
 /// `f(ptr, n)`: `n` `fetch_add(1)`s of an `i128` at `ptr`, in a loop.
 fn wide_adder(ordering: Ordering) -> blaze_lir::func::Func {
     one(&[Ty::PTR, Ty::I64], Ty::I64, |b, v| {
-        let (head, body, exit) = (b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal), b.create_block(BlockKind::Normal));
+        let (head, body, exit) = (
+            b.create_block(BlockKind::Normal),
+            b.create_block(BlockKind::Normal),
+            b.create_block(BlockKind::Normal),
+        );
         let zero = b.iconst(Ty::I64, 0);
         b.jump((head, &[zero]));
         b.begin(head);
@@ -233,7 +258,8 @@ fn two_threads_racing_wide_fetch_adds_cross_the_carry() {
     for lse in [true, false] {
         for ordering in [Ordering::Relaxed, Ordering::SeqCst] {
             let func = wide_adder(ordering);
-            let code = emitted_for(func.view(), &[], isa(lse)).unwrap_or_else(|e| panic!("the i128 adder emits: {e}"));
+            let code = emitted_for(func.view(), &[], isa(lse))
+                .unwrap_or_else(|e| panic!("the i128 adder emits: {e}"));
             let exec = run::place(&code, |_| unreachable!("no literal word"));
             let mut counter = Cell16((1u128 << 64) - u128::from(N));
             let at = std::sync::atomic::AtomicPtr::new(&raw mut counter);
@@ -264,7 +290,12 @@ fn two_threads_racing_wide_fetch_adds_cross_the_carry() {
 fn the_wide_path_off_refuses_by_name() {
     const OLD: &str = "a value that is not an integer or pointer of at most 64 bits (i128, a float, a vector, a compound)";
     let funcs = [
-        (Op::AtomicLoad, one(&[Ty::PTR], Ty::I128, |b, v| b.atomic_load(Ty::I128, Flags::NONE.with_ordering(Ordering::SeqCst), v[0], wide()))),
+        (
+            Op::AtomicLoad,
+            one(&[Ty::PTR], Ty::I128, |b, v| {
+                b.atomic_load(Ty::I128, Flags::NONE.with_ordering(Ordering::SeqCst), v[0], wide())
+            }),
+        ),
         (
             Op::AtomicStore,
             one(&[Ty::PTR, Ty::I128], Ty::I64, |b, v| {
@@ -275,7 +306,13 @@ fn the_wide_path_off_refuses_by_name() {
         (
             Op::AtomicRmw,
             one(&[Ty::PTR, Ty::I128], Ty::I128, |b, v| {
-                b.atomic_rmw(AtomicRmw::Add, Flags::NONE.with_ordering(Ordering::SeqCst), v[0], v[1], wide())
+                b.atomic_rmw(
+                    AtomicRmw::Add,
+                    Flags::NONE.with_ordering(Ordering::SeqCst),
+                    v[0],
+                    v[1],
+                    wide(),
+                )
             }),
         ),
     ];
@@ -296,7 +333,11 @@ fn the_wide_path_off_refuses_by_name() {
             );
         }
     }
-    let cmpxchg = exchanger(Flags::NONE.with_ordering(Ordering::SeqCst).with_failure(Ordering::SeqCst));
+    let cmpxchg =
+        exchanger(Flags::NONE.with_ordering(Ordering::SeqCst).with_failure(Ordering::SeqCst));
     let got = emitted_for(cmpxchg.view(), &[], isa(true)).map(|_| ());
-    assert!(matches!(got, Err(EmitError::Unsupported { op: Op::Cmpxchg, why, .. }) if why == OLD), "cmpxchg with the wide path off: {got:?}");
+    assert!(
+        matches!(got, Err(EmitError::Unsupported { op: Op::Cmpxchg, why, .. }) if why == OLD),
+        "cmpxchg with the wide path off: {got:?}"
+    );
 }

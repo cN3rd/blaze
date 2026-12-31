@@ -1,7 +1,6 @@
 //! The bugs a control can plant in the host machine (D165, rule 78). Shipped code passes
 //! `NoPlant`, so every check compiles to `false`.
 
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HostPlant {
     /// The machine as it is.

@@ -55,7 +55,8 @@ pub(crate) fn keep<'f>(
         return Err(refused);
     };
     let file = file.unwrap_or("<no file>");
-    into.try_reserve(1).map_err(|_| CliError::Text { what: "cannot keep another item not checked" })?;
+    into.try_reserve(1)
+        .map_err(|_| CliError::Text { what: "cannot keep another item not checked" })?;
     into.push(Unchecked { cause, file, item });
     Ok(())
 }
@@ -65,23 +66,26 @@ pub(crate) fn keep<'f>(
 /// lines under the failures). Every item not checked is in its count, so it never reads better
 /// than the truth: tempo's said 1,061 while 28,678 more were not checked under one failure.
 /// `None` when every item was checked.
-pub(crate) fn summary(
-    own: u32,
-    behind: super::Behind,
-) -> Option<String> {
+pub(crate) fn summary(own: u32, behind: super::Behind) -> Option<String> {
     let items = |n: u32| if n == 1 { "item" } else { "items" };
     let all = own.saturating_add(behind.items);
     if all == 0 {
         return None;
     }
-    let mut words = std::fmt::format(core::format_args!("the check is incomplete: blaze could not check {all} {}", items(all)));
+    let mut words = std::fmt::format(core::format_args!(
+        "the check is incomplete: blaze could not check {all} {}",
+        items(all)
+    ));
     if behind.items > 0 {
         let failures = if behind.failures == 1 { "failure" } else { "failures" };
-        let more = std::fmt::format(core::format_args!(": {} behind {} {failures}", behind.items, behind.failures));
+        let more = std::fmt::format(core::format_args!(
+            ": {} behind {} {failures}",
+            behind.items,
+            behind.failures
+        ));
         words.push_str(more.as_str());
         if own > 0 {
-            let more =
-                std::fmt::format(core::format_args!(", {own} for the reasons above"));
+            let more = std::fmt::format(core::format_args!(", {own} for the reasons above"));
             words.push_str(more.as_str());
         }
     }

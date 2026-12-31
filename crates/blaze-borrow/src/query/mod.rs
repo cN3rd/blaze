@@ -89,7 +89,7 @@ pub struct Needed<Q> {
 impl<Q> Needed<Q> {
     /// What must be made, as data: the driver's (or a stop reason's `From`) one way to take a
     /// need apart. A caller that is neither makes or parks nothing and must not call this.
-    
+
     #[inline]
     pub fn hand_up(self) -> Q {
         self.need
@@ -102,7 +102,7 @@ impl<Q> Needed<Q> {
     }
 
     /// The need in another world's words: still a need.
-    
+
     #[inline]
     pub fn map<R>(self, f: impl FnOnce(Q) -> R) -> Needed<R> {
         Needed { need: f(self.need) }
@@ -111,7 +111,7 @@ impl<Q> Needed<Q> {
     /// The first of two needs, when an answer needs both: the driver makes this one and enters
     /// again, where the later one is met again if it is still not made. Consumes the later one
     /// on purpose (the one place a need is set aside, and why).
-    
+
     #[inline]
     pub fn before(self, later: Needed<Q>) -> Needed<Q> {
         let Needed { need: _ } = later;
@@ -168,8 +168,11 @@ impl<T, Q> Answer<T, Q> {
         match (self.0, other.0) {
             (Form::Have(t), Form::Have(u)) => Answer(Form::Have((t, u))),
             (Form::Need(n), Form::Need(later)) => Answer(Form::Need(n.before(later))),
-            (Form::Need(n), Form::Have(_) | Form::Absent) | (Form::Have(_) | Form::Absent, Form::Need(n)) => Answer(Form::Need(n)),
-            (Form::Absent, Form::Have(_) | Form::Absent) | (Form::Have(_), Form::Absent) => Answer(Form::Absent),
+            (Form::Need(n), Form::Have(_) | Form::Absent)
+            | (Form::Have(_) | Form::Absent, Form::Need(n)) => Answer(Form::Need(n)),
+            (Form::Absent, Form::Have(_) | Form::Absent) | (Form::Have(_), Form::Absent) => {
+                Answer(Form::Absent)
+            }
         }
     }
 
@@ -179,7 +182,7 @@ impl<T, Q> Answer<T, Q> {
     /// need is set aside. For a caller that reads several fallible facts and meets an error
     /// after an answer (blaze-borrow's `lower::one_call::and_head`), where `?` dropped the answer
     /// it held, need and all.
-    
+
     #[inline]
     pub fn outranked_by<E>(self, error: E) -> E {
         match self.0 {
@@ -224,7 +227,11 @@ impl<T, Q> Answer<T, Q> {
             Form::Absent => Ok(None),
             Form::Need(n) => {
                 let need = n.hand_up();
-                Err(if proof.covers(&need) { GateGap::Contradicted(need) } else { GateGap::Uncovered(need) })
+                Err(if proof.covers(&need) {
+                    GateGap::Contradicted(need)
+                } else {
+                    GateGap::Uncovered(need)
+                })
             }
         }
     }

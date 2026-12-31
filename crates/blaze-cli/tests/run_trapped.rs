@@ -2,7 +2,6 @@
 //! its path and the trap by its reason (blaze-cli run_fault.rs, from the child's `Up::Fault`
 //! and the record's own instruction at the pc), never only ids.
 
-
 pub mod support;
 
 use std::path::Path;
@@ -40,10 +39,19 @@ fn a_trap_is_said_by_the_function_s_path_and_its_reason() -> std::io::Result<()>
     let output = run_with_deadline(command, module_path!(), DEADLINE);
     let said = String::from_utf8_lossy(&output.stderr);
     assert_exited_code(output.status.code(), 128 + 5, &said);
-    let line = said.lines().find(|line| line.contains("it struck at")).unwrap_or_else(|| panic!("no named line: {said}"));
+    let line = said
+        .lines()
+        .find(|line| line.contains("it struck at"))
+        .unwrap_or_else(|| panic!("no named line: {said}"));
     assert!(line.contains("killed by SIGTRAP"), "{line}");
-    assert!(line.contains("in fn `") && line.contains("give_up`"), "the function is not named by its path: {line}");
-    assert!(line.contains("`brk #0xfe00`") && line.contains("an abort"), "the trap's reason is not said: {line}");
+    assert!(
+        line.contains("in fn `") && line.contains("give_up`"),
+        "the function is not named by its path: {line}"
+    );
+    assert!(
+        line.contains("`brk #0xfe00`") && line.contains("an abort"),
+        "the trap's reason is not said: {line}"
+    );
     println!("run trapped: {line}");
     Ok(())
 }

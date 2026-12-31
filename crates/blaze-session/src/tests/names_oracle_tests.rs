@@ -4,8 +4,8 @@
 //! on a disagreement (engine_names.rs `OracleFinding`). A child of main.rs's tests: its helpers
 //! are theirs.
 
-use super::{MANIFEST, engine_check, write};
 use super::engine_check_tests::TestWorld;
+use super::{MANIFEST, engine_check, write};
 use crate::engine_names::NamesOracle;
 
 /// One crate with the shapes the oracle must agree on: a glob cycle (`a` globs `b` and `d`,
@@ -37,7 +37,10 @@ fn workspace(world: &TestWorld) {
 
 /// The command on the checkout under `oracle`, answered in full: what it printed and did.
 fn run(world: &TestWorld, oracle: NamesOracle) -> (std::string::String, engine_check::Checked) {
-    let opts = engine_check::Opts { names_oracle: oracle, ..super::engine_check_tests::opts(world, 2, true) };
+    let opts = engine_check::Opts {
+        names_oracle: oracle,
+        ..super::engine_check_tests::opts(world, 2, true)
+    };
     let before = world.stdout().len();
     let (_, checked) = super::engine_check_tests::engine_opts(world, opts);
     (world.stdout().split_off(before), checked)
@@ -53,10 +56,22 @@ fn the_names_oracle_agrees() {
     let (said, checked) = run(&world, NamesOracle::On);
     let t = checked.names_oracle.expect("the oracle's sums under --names-oracle");
     assert!(t.crates > 0 && t.cells > 0, "the oracle compared cells: {t:?}\n{said}");
-    assert_eq!(t.disagreements(), 0, "the whole solve and the on-demand decision agree: {t:?}\n{said}");
+    assert_eq!(
+        t.disagreements(),
+        0,
+        "the whole solve and the on-demand decision agree: {t:?}\n{said}"
+    );
     assert!(t.link_names > 0, "the names records were compared too: {t:?}\n{said}");
     assert!(said.contains("names oracle: "), "the oracle's line is printed:\n{said}");
     assert!(!said.contains("names oracle disagreement"), "no disagreement is listed:\n{said}");
     assert_ne!(checked.status, 1, "a clean oracle run is the check's own status:\n{said}");
-    println!("names oracle clean: {} cell(s) in {} crate(s), {} disagreement(s); {} wait(s), {} hop(s), {} name(s) against the records", t.cells, t.crates, t.disagreements(), t.waits, t.hops, t.link_names);
+    println!(
+        "names oracle clean: {} cell(s) in {} crate(s), {} disagreement(s); {} wait(s), {} hop(s), {} name(s) against the records",
+        t.cells,
+        t.crates,
+        t.disagreements(),
+        t.waits,
+        t.hops,
+        t.link_names
+    );
 }

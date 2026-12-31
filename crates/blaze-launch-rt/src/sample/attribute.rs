@@ -37,9 +37,8 @@
 use core::fmt;
 
 use blaze_code::record::Symbol;
-use std::collections::TryReserveError;
 use blaze_tier::sample::{EdgeRow, Profile, ProfileRow, SampleEntry, Startup};
-
+use std::collections::TryReserveError;
 
 /// The bytes from a function's entry in which x29 still names the caller's frame: the prologue's
 /// `stp x29, x30, [sp, #-n]!` and `mov x29, sp` (blaze-emit's prologue, every tier's).
@@ -75,11 +74,19 @@ impl<'a> Placed<'a> {
         let mut last: Option<Range> = None;
         for &range in ranges.iter() {
             if range.high <= range.low {
-                return Err(AttributeError::EmptyRange { symbol: range.symbol, low: range.low, high: range.high });
+                return Err(AttributeError::EmptyRange {
+                    symbol: range.symbol,
+                    low: range.low,
+                    high: range.high,
+                });
             }
             if let Some(before) = last {
                 if range.low < before.high {
-                    return Err(AttributeError::Overlap { first: before.symbol, second: range.symbol, at: range.low });
+                    return Err(AttributeError::Overlap {
+                        first: before.symbol,
+                        second: range.symbol,
+                        at: range.low,
+                    });
                 }
             }
             last = Some(range);
@@ -110,7 +117,13 @@ pub(crate) enum Plant {
     None,
     /// The link register taken as the caller everywhere (D100 point 3 as first written): in a
     /// non-leaf body it names the function itself.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the attribution's planted-bug control (sample/attribute_tests.rs)"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the attribution's planted-bug control (sample/attribute_tests.rs)"
+        )
+    )]
     LrAlways,
 }
 
@@ -128,12 +141,19 @@ pub const fn caller_from(entry: &SampleEntry, leaf: &Range) -> CallerFrom {
     caller_from_with(entry, leaf, Plant::None)
 }
 
-pub(crate) const fn caller_from_with(entry: &SampleEntry, leaf: &Range, plant: Plant) -> CallerFrom {
+pub(crate) const fn caller_from_with(
+    entry: &SampleEntry,
+    leaf: &Range,
+    plant: Plant,
+) -> CallerFrom {
     if matches!(plant, Plant::LrAlways) {
         return CallerFrom::Lr;
     }
     // Public callers can supply a mismatched range. Only trust a frame after its prologue.
-    if entry.pc >= leaf.high || entry.pc.saturating_sub(leaf.low) < PROLOGUE_BYTES || is_ret(entry.word) {
+    if entry.pc >= leaf.high
+        || entry.pc.saturating_sub(leaf.low) < PROLOGUE_BYTES
+        || is_ret(entry.word)
+    {
         CallerFrom::Lr
     } else {
         CallerFrom::Frame
@@ -172,54 +192,58 @@ pub(crate) fn attribute_with(
     plant: Plant,
 ) -> Result<(Profile, Summary), AttributeError> {
     {
-    let mut summary = Summary::default();
-    let mut leaves = Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?;
-    let mut pairs = Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?;
-    for entry in entries {
-        let Some(leaf) = placed.find(entry.pc) else {
-            summary.outside += 1;
-            continue;
-        };
-        summary.attributed += 1;
-        leaves.push(leaf.symbol);
-        let ret = match caller_from_with(entry, leaf, plant) {
-            CallerFrom::Lr => entry.lr,
-            CallerFrom::Frame => entry.frame_ret,
-        };
-        if ret == 0 {
-            summary.no_caller += 1;
-            continue;
-        }
-        match ret.checked_sub(WORD).and_then(|pc| placed.find(pc)) {
-            Some(caller) => {
-                summary.edges += 1;
-                pairs.push((caller.symbol, leaf.symbol));
+        let mut summary = Summary::default();
+        let mut leaves = Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?;
+        let mut pairs = Vec::try_with_capacity(entries.len()).map_err(AttributeError::Alloc)?;
+        for entry in entries {
+            let Some(leaf) = placed.find(entry.pc) else {
+                summary.outside += 1;
+                continue;
+            };
+            summary.attributed += 1;
+            leaves.push(leaf.symbol);
+            let ret = match caller_from_with(entry, leaf, plant) {
+                CallerFrom::Lr => entry.lr,
+                CallerFrom::Frame => entry.frame_ret,
+            };
+            if ret == 0 {
+                summary.no_caller += 1;
+                continue;
             }
-            None => summary.caller_outside += 1,
+            match ret.checked_sub(WORD).and_then(|pc| placed.find(pc)) {
+                Some(caller) => {
+                    summary.edges += 1;
+                    pairs.push((caller.symbol, leaf.symbol));
+                }
+                None => summary.caller_outside += 1,
+            }
         }
-    }
-    let mut profile = Profile::new();
-    leaves.as_mut_slice().sort_unstable();
-    for run in leaves.as_slice().chunk_by(|a, b| a == b) {
-        if let Some(&symbol) = run.first() {
-            let samples = count(run.len(), symbol, None)?;
-            profile.rows.push(ProfileRow { symbol, samples });
+        let mut profile = Profile::new();
+        leaves.as_mut_slice().sort_unstable();
+        for run in leaves.as_slice().chunk_by(|a, b| a == b) {
+            if let Some(&symbol) = run.first() {
+                let samples = count(run.len(), symbol, None)?;
+                profile.rows.push(ProfileRow { symbol, samples });
+            }
         }
-    }
-    pairs.as_mut_slice().sort_unstable();
-    for run in pairs.as_slice().chunk_by(|a, b| a == b) {
-        if let Some(&(caller, callee)) = run.first() {
-            let samples = count(run.len(), callee, Some(caller))?;
-            profile.edges.push(EdgeRow { caller, callee, samples });
+        pairs.as_mut_slice().sort_unstable();
+        for run in pairs.as_slice().chunk_by(|a, b| a == b) {
+            if let Some(&(caller, callee)) = run.first() {
+                let samples = count(run.len(), callee, Some(caller))?;
+                profile.edges.push(EdgeRow { caller, callee, samples });
+            }
         }
-    }
-    Ok((profile, summary))
+        Ok((profile, summary))
     }
 }
 
 /// A row's count as the record's `u32`, refused by name past it.
 fn count(len: usize, symbol: Symbol, caller: Option<Symbol>) -> Result<u32, AttributeError> {
-    u32::try_from(len).map_err(|_| AttributeError::TooMany { symbol, caller, samples: crate::wide(len) })
+    u32::try_from(len).map_err(|_| AttributeError::TooMany {
+        symbol,
+        caller,
+        samples: crate::wide(len),
+    })
 }
 
 /// The startup record as the parent's first-call machine sees calls come: each symbol's first
@@ -233,7 +257,11 @@ pub struct FirstCalls {
 
 impl FirstCalls {
     pub fn new() -> FirstCalls {
-        FirstCalls { startup: Startup::new(), seen: std::collections::BTreeMap::new(), closed: false }
+        FirstCalls {
+            startup: Startup::new(),
+            seen: std::collections::BTreeMap::new(),
+            closed: false,
+        }
     }
 
     /// `symbol` was called for the first time in this run, as far as the caller knows; a symbol
@@ -266,17 +294,31 @@ impl FirstCalls {
 pub enum AttributeError {
     Alloc(TryReserveError),
     /// A placed range of no bytes.
-    EmptyRange { symbol: Symbol, low: u64, high: u64 },
+    EmptyRange {
+        symbol: Symbol,
+        low: u64,
+        high: u64,
+    },
     /// Two placed ranges overlap: `second` begins at `at`, inside `first`.
-    Overlap { first: Symbol, second: Symbol, at: u64 },
+    Overlap {
+        first: Symbol,
+        second: Symbol,
+        at: u64,
+    },
     /// One row or edge holds more samples than its record's `u32`.
-    TooMany { symbol: Symbol, caller: Option<Symbol>, samples: u64 },
+    TooMany {
+        symbol: Symbol,
+        caller: Option<Symbol>,
+        samples: u64,
+    },
 }
 
 impl fmt::Display for AttributeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            AttributeError::Alloc(ref error) => write!(f, "sample attribution allocation failed: {error}"),
+            AttributeError::Alloc(ref error) => {
+                write!(f, "sample attribution allocation failed: {error}")
+            }
             AttributeError::EmptyRange { symbol, low, high } => write!(
                 f,
                 "attribution (D100 point 4): the placed range of {:02x?} is empty ({low:#x}..{high:#x})",

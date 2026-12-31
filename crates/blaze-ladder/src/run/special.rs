@@ -43,12 +43,13 @@ use blaze_code::record::Symbol;
 use blaze_emit::Isa;
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::func::RefKind;
-use std::vec::Vec as CapVec;
 use blaze_typeck::{ItemKey, List, PTys};
+use std::vec::Vec as CapVec;
 
 use crate::body_ids::DeclaredList;
 use crate::code_records::{
-    Builder, Callee, CodeClass, CodeKey, CodeRecordError, CodeStore, Declared, EncodedRecord, GETTER_NAME, InstanceNames, KeyParts, code_key, getter_parts, make_entry, make_getter_entry,
+    Builder, Callee, CodeClass, CodeKey, CodeRecordError, CodeStore, Declared, EncodedRecord,
+    GETTER_NAME, InstanceNames, KeyParts, code_key, getter_parts, make_entry, make_getter_entry,
 };
 use crate::front2::heads::Store;
 use crate::front2::keys::{Keys, checker_of};
@@ -167,8 +168,12 @@ impl fmt::Display for RootsError {
         match self {
             RootsError::Start(refusal) => write!(f, "the run's roots: {refusal}"),
             RootsError::Entry(refusal) => write!(f, "the run's roots: {refusal}"),
-            RootsError::Symbol { what, error } => write!(f, "the run's roots: {what}'s instance name: {error}"),
-            RootsError::Types(error) => write!(f, "the run's roots: `lang_start`'s argument list `[T]`: {error:?}"),
+            RootsError::Symbol { what, error } => {
+                write!(f, "the run's roots: {what}'s instance name: {error}")
+            }
+            RootsError::Types(error) => {
+                write!(f, "the run's roots: `lang_start`'s argument list `[T]`: {error:?}")
+            }
             RootsError::Personality(error) => write!(f, "the run's roots: {error}"),
             RootsError::Test(refusal) => write!(f, "the run's roots: {refusal}"),
         }
@@ -282,7 +287,8 @@ impl Roots {
     /// Root instance `i` with its symbol.
     pub fn root(&self, i: usize) -> RootRow<'_> {
         let (tabled, name) = self.rows.row(i);
-        let symbol = self.symbols.as_slice().get(i).copied().unwrap_or_else(|| fn_symbol_of_name(name));
+        let symbol =
+            self.symbols.as_slice().get(i).copied().unwrap_or_else(|| fn_symbol_of_name(name));
         RootRow { tabled, name, symbol }
     }
 
@@ -305,8 +311,11 @@ impl Roots {
 ///
 /// The start alone: no personality row ([`Roots::head`] names none). `blaze run`'s parent
 /// takes [`run_roots`].
-pub fn roots<'n, S: NamesSource<'n>>(names: S, frame: &'n crate::front2::locals::LocalSources, ) -> Result<Roots, RootsError> {
-    roots_with(names, None, &[], frame, )
+pub fn roots<'n, S: NamesSource<'n>>(
+    names: S,
+    frame: &'n crate::front2::locals::LocalSources,
+) -> Result<Roots, RootsError> {
+    roots_with(names, None, &[], frame)
 }
 
 /// THE RUN'S ROOTS as `blaze run`'s parent takes them: [`roots`], and for a program built
@@ -326,7 +335,7 @@ pub fn run_roots<'n, S: NamesSource<'n>>(
     exports: &[blaze_ids::id::ItemKey],
     frame: &'n crate::front2::locals::LocalSources,
 ) -> Result<Roots, RootsError> {
-    roots_with(names, Some((lang_crates, panic)), exports, frame, )
+    roots_with(names, Some((lang_crates, panic)), exports, frame)
 }
 
 /// Each Rust fn the program's C calls as a root row: no Rust record need call it, so the walk
@@ -335,7 +344,11 @@ pub fn run_roots<'n, S: NamesSource<'n>>(
 /// generic), so the row's symbol is the word's (engine_native.rs `send_of`: `fn_symbol` of
 /// `checker_of` the item, no arguments). An item already a row (an exported entry C also
 /// names) is not pushed twice.
-fn push_exports(table: &mut RootTable, exports: &[blaze_ids::id::ItemKey], ground: PTys<'_>) -> Result<(), RootsError> {
+fn push_exports(
+    table: &mut RootTable,
+    exports: &[blaze_ids::id::ItemKey],
+    ground: PTys<'_>,
+) -> Result<(), RootsError> {
     for &export in exports {
         let item = checker_of(export);
         if (0..table.rows.len()).any(|i| table.rows.row(i).0 == item) {
@@ -360,30 +373,66 @@ fn roots_with<'n, S: NamesSource<'n>>(
     let mut store = Store::new(None, frame);
     let mut table = RootTable::new();
     let (form, entry, shim) = match start {
-        StartOf::Exported(Entry2::Hosted(lib)) => (EntryForm::Hosted, table.push("the hosted entry", checker_of(lib), List::EMPTY, store.tys.view())?, false),
-        StartOf::Exported(Entry2::CMain(lib)) => (EntryForm::CMain, table.push("the exported `main`", checker_of(lib), List::EMPTY, store.tys.view())?, false),
+        StartOf::Exported(Entry2::Hosted(lib)) => (
+            EntryForm::Hosted,
+            table.push("the hosted entry", checker_of(lib), List::EMPTY, store.tys.view())?,
+            false,
+        ),
+        StartOf::Exported(Entry2::CMain(lib)) => (
+            EntryForm::CMain,
+            table.push("the exported `main`", checker_of(lib), List::EMPTY, store.tys.view())?,
+            false,
+        ),
         // `exported_entry` answers only the two exported arms; the other two are read as what
         // they mean, so no arm is a guess.
-        StartOf::Exported(Entry2::Direct(main)) => (EntryForm::Unit, table.push("`main`", checker_of(main), List::EMPTY, store.tys.view())?, false),
-        StartOf::Exported(Entry2::Rust(s)) => (EntryForm::CMain, table.rust(names, s.lang_start, s.main, &mut store)?, true),
+        StartOf::Exported(Entry2::Direct(main)) => (
+            EntryForm::Unit,
+            table.push("`main`", checker_of(main), List::EMPTY, store.tys.view())?,
+            false,
+        ),
+        StartOf::Exported(Entry2::Rust(s)) => {
+            (EntryForm::CMain, table.rust(names, s.lang_start, s.main, &mut store)?, true)
+        }
         StartOf::LangStart(lang_start) => {
             let main = root_main(names).map_err(RootsError::Entry)?;
             (EntryForm::CMain, table.rust(names, lang_start, main, &mut store)?, true)
         }
         StartOf::Direct => {
             let main = root_main(names).map_err(RootsError::Entry)?;
-            (EntryForm::Unit, table.push("`main`", checker_of(main), List::EMPTY, store.tys.view())?, false)
+            (
+                EntryForm::Unit,
+                table.push("`main`", checker_of(main), List::EMPTY, store.tys.view())?,
+                false,
+            )
         }
     };
     push_exports(&mut table, exports, store.tys.view())?;
     let personality = match unwinding {
         None => None,
-        Some((lang_crates, panic)) => match crate::personality::personality_of(names, lang_crates, panic).map_err(RootsError::Personality)? {
-            None => None,
-            Some(routine) => Some(table.push("the personality routine", checker_of(routine), List::EMPTY, store.tys.view())?),
-        },
+        Some((lang_crates, panic)) => {
+            match crate::personality::personality_of(names, lang_crates, panic)
+                .map_err(RootsError::Personality)?
+            {
+                None => None,
+                Some(routine) => Some(table.push(
+                    "the personality routine",
+                    checker_of(routine),
+                    List::EMPTY,
+                    store.tys.view(),
+                )?),
+            }
+        }
     };
-    Ok(Roots { start, maker_start: MakerStart::ByRule, form, entry, rows: table.rows, symbols: table.symbols, shim, personality })
+    Ok(Roots {
+        start,
+        maker_start: MakerStart::ByRule,
+        form,
+        entry,
+        rows: table.rows,
+        symbols: table.symbols,
+        shim,
+        personality,
+    })
 }
 
 /// The root rows as [`roots`] fills them.
@@ -392,31 +441,39 @@ struct RootTable {
     symbols: CapVec<Symbol>,
     /// The instance name being encoded, reused.
     name: CapVec<u8>,
-
 }
 
 impl RootTable {
     fn new() -> Self {
-
-        Self {
-            rows: DeclaredList::new(),
-            symbols: CapVec::new(),
-            name: CapVec::new(),
-        }
+        Self { rows: DeclaredList::new(), symbols: CapVec::new(), name: CapVec::new() }
     }
 
     /// The instance `item` at `args` (ground in `ground`) as the next row: its symbol. `what`
     /// names it in a refusal.
-    fn push(&mut self, what: &'static str, item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, RootsError> {
+    fn push(
+        &mut self,
+        what: &'static str,
+        item: ItemKey,
+        args: List,
+        ground: PTys<'_>,
+    ) -> Result<Symbol, RootsError> {
         self.push_as(what, item, item, args, ground)
     }
 
     /// The instance `item` at `args` (ground in `ground`), tabled under `tabled`, as the next
     /// row: its symbol. Used for synthetic shim roots such as the test report shim.
-    fn push_as(&mut self, what: &'static str, tabled: ItemKey, item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, RootsError> {
+    fn push_as(
+        &mut self,
+        what: &'static str,
+        tabled: ItemKey,
+        item: ItemKey,
+        args: List,
+        ground: PTys<'_>,
+    ) -> Result<Symbol, RootsError> {
         self.name.clear();
         {
-            encode_instance_into(item, args, ground, &mut self.name).map_err(|error| RootsError::Symbol { what, error })?;
+            encode_instance_into(item, args, ground, &mut self.name)
+                .map_err(|error| RootsError::Symbol { what, error })?;
             let symbol = fn_symbol_of_name(&self.name);
             self.rows.push(tabled, &self.name);
             self.symbols.push(symbol);
@@ -426,11 +483,19 @@ impl RootTable {
 
     /// The roots of a Rust start: `lang_start::<T>` (row 0) and `main` (row 1), `T` from
     /// `main`'s head, lowered in `store`; the shim's symbol.
-    fn rust<'n, S: NamesSource<'n>>(&mut self, names: S, lang_start: blaze_ids::id::ItemKey, main: blaze_ids::id::ItemKey, store: &mut Store<'n>) -> Result<Symbol, RootsError> {
+    fn rust<'n, S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        lang_start: blaze_ids::id::ItemKey,
+        main: blaze_ids::id::ItemKey,
+        store: &mut Store<'n>,
+    ) -> Result<Symbol, RootsError> {
         let mut keys = Keys::new_in();
-        let start = rust_start(names, lang_start, main, store, &mut keys).map_err(RootsError::Start)?;
+        let start =
+            rust_start(names, lang_start, main, store, &mut keys).map_err(RootsError::Start)?;
         let args = store.tys.intern_list(&[start.returns]).map_err(RootsError::Types)?;
-        let lang_start = self.push("`lang_start::<T>`", checker_of(start.lang_start), args, store.tys.view())?;
+        let lang_start =
+            self.push("`lang_start::<T>`", checker_of(start.lang_start), args, store.tys.view())?;
         let main = self.push("`main`", checker_of(start.main), List::EMPTY, store.tys.view())?;
         Ok(shim_symbol(lang_start, main))
     }
@@ -518,7 +583,11 @@ pub struct SpecialMade {
 /// `which`'s entry for `builder`: found in `store` under its key, or made and put there as a
 /// plain entry (made once: a repeat run finds it). `alloc` is the scratch for the entry until it
 /// is put. The parent files and publishes the entry under `key`.
-pub fn make_special(which: Special<'_>, builder: &Builder, store: &mut dyn CodeStore) -> Result<SpecialMade, CodeRecordError> {
+pub fn make_special(
+    which: Special<'_>,
+    builder: &Builder,
+    store: &mut dyn CodeStore,
+) -> Result<SpecialMade, CodeRecordError> {
     let parts = which.parts();
     let key = code_key(&parts, builder);
     let found = store.get(key).map_err(CodeRecordError::Store)?.is_some();
@@ -543,26 +612,38 @@ fn shim_parts(shim: &Shim<'_>) -> KeyParts {
     }
     let mut ground = Hasher::new(SHIM_DOMAIN);
     ground.part(b"no ground facts");
-    KeyParts { symbol: shim_symbol(shim.lang_start.symbol, shim.main.symbol), body: body.finish(), ground: ground.finish() }
+    KeyParts {
+        symbol: shim_symbol(shim.lang_start.symbol, shim.main.symbol),
+        body: body.finish(),
+        ground: ground.finish(),
+    }
 }
 
 /// The shim's entry: blaze-build's `start::c_main_shim` built at [`PTR_BITS`], its two calls
 /// named by the callees' symbols, declaring both callees (so the walk reaches them from it).
 fn make_shim_entry<'a>(shim: &Shim<'_>, isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
-
     let mut b = blaze_lir::Builder::<blaze_lir::Full>::new(PTR_BITS);
     let lang_start = b.reference(RefKind::Func, LANG_START_PLACE);
     let main = b.reference(RefKind::Func, MAIN_PLACE);
     blaze_build::start::c_main_shim(&mut b, lang_start, main).map_err(CodeRecordError::Shim)?;
-    let func = b.finish_verified().map_err(|error| CodeRecordError::Shim(blaze_build::BuildError::Lir(error)))?;
+    let func = b
+        .finish_verified()
+        .map_err(|error| CodeRecordError::Shim(blaze_build::BuildError::Lir(error)))?;
     // By place: `lang_start::<T>` at 0, `main` at 1.
     let funcs = [Callee::Symbol(shim.lang_start.symbol), Callee::Symbol(shim.main.symbol)];
-    let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+    let names =
+        InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = {
         <[_]>::to_vec(&[
             Declared { tabled: shim.lang_start.tabled, name: shim.lang_start.name },
             Declared { tabled: shim.main.tabled, name: shim.main.name },
         ])
     };
-    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa)
+    make_entry(
+        func.verified(),
+        &names,
+        crate::front2::builtins_shim::Routines::NONE,
+        &mut declared,
+        isa,
+    )
 }

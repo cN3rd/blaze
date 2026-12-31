@@ -33,18 +33,18 @@ use std::{
     path::Path,
 };
 
-use crate::util::{fail, checkout::git};
+use crate::util::{checkout::git, fail};
 use regex::Regex;
 
 use self::archive::untar;
 pub(crate) use self::archive::{BaseTree, base_tree};
-#[cfg(test)]
-use self::workspace::{Members, glob_matches};
 pub(crate) use self::diff::{Since, since, since_of};
 pub(crate) use self::workspace::{
-    APPS_MANIFEST, CrateScope, Workspaces, crate_dir_of, crate_of,
-    module_files, package_of, test_path, walk, walk_with,
+    APPS_MANIFEST, CrateScope, Workspaces, crate_dir_of, crate_of, module_files, package_of,
+    test_path, walk, walk_with,
 };
+#[cfg(test)]
+use self::workspace::{Members, glob_matches};
 
 /// The patterns that find test code, compiled once.
 pub(crate) struct Tests {
@@ -73,9 +73,9 @@ impl Tests {
         Tests::make(script, true)
     }
 
-
     fn make(script: &str, test_fns: bool) -> Tests {
-        let re = |pattern: &str| Regex::new(pattern).unwrap_or_else(|e| fail(script, &e.to_string()));
+        let re =
+            |pattern: &str| Regex::new(pattern).unwrap_or_else(|e| fail(script, &e.to_string()));
         Tests {
             cfg_test: re(r"\A\s*#\[cfg\((?:test|all\(test\b[^\]]*)\)\]"),
             // To the attribute's `]`, so that the item read after it starts after the attribute.
@@ -98,7 +98,9 @@ impl Tests {
             // A marker inside a multiline literal or comment is data, not an attribute.
             while cursor < start {
                 cursor = match bytes[cursor] {
-                    b'/' if bytes.get(cursor + 1) == Some(&b'/') => text[cursor..].find('\n').map_or(bytes.len(), |n| cursor + n),
+                    b'/' if bytes.get(cursor + 1) == Some(&b'/') => {
+                        text[cursor..].find('\n').map_or(bytes.len(), |n| cursor + n)
+                    }
                     b'/' if bytes.get(cursor + 1) == Some(&b'*') => comment_end(bytes, cursor),
                     b'"' => string_end(bytes, cursor + 1),
                     b'\'' => quote_end(text, cursor),
@@ -110,12 +112,16 @@ impl Tests {
                 start += line.len() + 1;
                 continue;
             }
-            if trimmed.starts_with("#![cfg(") && trimmed.contains("test") && self.inner_cfg_test.is_match(line) {
+            if trimmed.starts_with("#![cfg(")
+                && trimmed.contains("test")
+                && self.inner_cfg_test.is_match(line)
+            {
                 out.whole = true;
             }
             if !out.test[at] && trimmed.starts_with("#[") && trimmed.contains("test") {
-                let found = if trimmed.starts_with("#[cfg(") { self.cfg_test.find(line) } else { None }
-                    .or_else(|| self.test_fn.as_ref().and_then(|re| re.find(line)));
+                let found =
+                    if trimmed.starts_with("#[cfg(") { self.cfg_test.find(line) } else { None }
+                        .or_else(|| self.test_fn.as_ref().and_then(|re| re.find(line)));
                 if let Some(found) = found {
                     // The item runs from after the attribute to its `}` or `;`, on the line of that byte.
                     let last = match item_end(text, start + found.end()) {
@@ -127,7 +133,9 @@ impl Tests {
                     }
                 }
             }
-            if (trimmed.starts_with("mod") || trimmed.starts_with("pub") || trimmed.starts_with("#["))
+            if (trimmed.starts_with("mod")
+                || trimmed.starts_with("pub")
+                || trimmed.starts_with("#["))
                 && trimmed.contains("mod")
                 && trimmed.contains(';')
             {
@@ -196,7 +204,6 @@ pub(crate) fn item_end(text: &str, from: usize) -> Option<usize> {
     }
     None
 }
-
 
 /// The byte after the block comment that opens at `from`, comments nested in it included.
 pub(crate) fn comment_end(bytes: &[u8], from: usize) -> usize {
@@ -285,7 +292,9 @@ pub(crate) fn raw_end(bytes: &[u8], from: usize) -> usize {
     }
     let mut at = open + 1;
     while at < bytes.len() {
-        if bytes[at] == b'"' && bytes[at + 1..].iter().take_while(|b| **b == b'#').take(hashes).count() == hashes {
+        if bytes[at] == b'"'
+            && bytes[at + 1..].iter().take_while(|b| **b == b'#').take(hashes).count() == hashes
+        {
             return at + 1 + hashes;
         }
         at += 1;
@@ -305,8 +314,12 @@ pub(crate) enum ListError {
 impl fmt::Display for ListError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ListError::NotARow { list, line, text } => write!(f, "{list}:{line}: {text:?} is not `<crate><TAB><count>`"),
-            ListError::TwoRows { list, line, krate } => write!(f, "{list}:{line}: `{krate}` has two rows"),
+            ListError::NotARow { list, line, text } => {
+                write!(f, "{list}:{line}: {text:?} is not `<crate><TAB><count>`")
+            }
+            ListError::TwoRows { list, line, krate } => {
+                write!(f, "{list}:{line}: `{krate}` has two rows")
+            }
         }
     }
 }
@@ -335,16 +348,31 @@ pub(crate) enum BaseError {
 impl fmt::Display for BaseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BaseError::NoCommit { base, why } => write!(f, "the base {base} is no commit here (fetch it): {why}"),
-            BaseError::Git { base, what, why } => write!(f, "git could not {what} at the base {base}: {why}"),
-            BaseError::List { base, error } => write!(f, "at the base {base}: {error}"),
-            BaseError::Hunk { text } => write!(f, "git diff's hunk {text:?} is not `@@ -<line>[,<n>] +<line>[,<n>] @@`"),
-            BaseError::Quoted { text } => {
-                write!(f, "git diff quoted the path {text}: a path under crates/ with a byte git does not print bare is not read; rename it")
+            BaseError::NoCommit { base, why } => {
+                write!(f, "the base {base} is no commit here (fetch it): {why}")
             }
-            BaseError::Rename { text } => write!(f, "git diff's {text:?} has no `rename from` line before it"),
-            BaseError::Source { path, why } => write!(f, "cannot check rename source {path}: {why}"),
-            BaseError::Archive { base, why } => write!(f, "the tree of the base {base}, archived, is not written out: {why}"),
+            BaseError::Git { base, what, why } => {
+                write!(f, "git could not {what} at the base {base}: {why}")
+            }
+            BaseError::List { base, error } => write!(f, "at the base {base}: {error}"),
+            BaseError::Hunk { text } => {
+                write!(f, "git diff's hunk {text:?} is not `@@ -<line>[,<n>] +<line>[,<n>] @@`")
+            }
+            BaseError::Quoted { text } => {
+                write!(
+                    f,
+                    "git diff quoted the path {text}: a path under crates/ with a byte git does not print bare is not read; rename it"
+                )
+            }
+            BaseError::Rename { text } => {
+                write!(f, "git diff's {text:?} has no `rename from` line before it")
+            }
+            BaseError::Source { path, why } => {
+                write!(f, "cannot check rename source {path}: {why}")
+            }
+            BaseError::Archive { base, why } => {
+                write!(f, "the tree of the base {base}, archived, is not written out: {why}")
+            }
         }
     }
 }
@@ -354,9 +382,16 @@ impl std::error::Error for BaseError {}
 
 /// The list as `write` writes it: `header`, then `<crate><TAB><count>` for each crate with a
 /// site, sorted, less the crates of `at_zero` (held at 0, so never given a row).
-pub(crate) fn render<T>(header: &str, counts: &BTreeMap<String, Vec<Hit<T>>>, at_zero: &[&str]) -> String {
+pub(crate) fn render<T>(
+    header: &str,
+    counts: &BTreeMap<String, Vec<Hit<T>>>,
+    at_zero: &[&str],
+) -> String {
     let mut out = header.to_owned();
-    for (krate, sites) in counts.iter().filter(|(krate, sites)| !sites.is_empty() && !at_zero.contains(&krate.as_str())) {
+    for (krate, sites) in counts
+        .iter()
+        .filter(|(krate, sites)| !sites.is_empty() && !at_zero.contains(&krate.as_str()))
+    {
         out.push_str(&format!("{krate}\t{}\n", sites.len()));
     }
     out
@@ -374,10 +409,18 @@ pub(crate) fn parse_rows(list: &str, text: &str) -> Result<BTreeMap<String, usiz
             _ => None,
         };
         let Some((krate, n)) = row else {
-            return Err(ListError::NotARow { list: list.to_owned(), line: at + 1, text: line.to_owned() });
+            return Err(ListError::NotARow {
+                list: list.to_owned(),
+                line: at + 1,
+                text: line.to_owned(),
+            });
         };
         if rows.insert(krate.to_owned(), n).is_some() {
-            return Err(ListError::TwoRows { list: list.to_owned(), line: at + 1, krate: krate.to_owned() });
+            return Err(ListError::TwoRows {
+                list: list.to_owned(),
+                line: at + 1,
+                krate: krate.to_owned(),
+            });
         }
     }
     Ok(rows)
@@ -405,7 +448,10 @@ pub(crate) struct Moved {
 pub(crate) type FileCounts<const N: usize> = BTreeMap<String, [usize; N]>;
 
 /// [`FileCounts`] of a ratchet's sites, `column` giving each site's column.
-pub(crate) fn by_file<T, const N: usize>(counts: &Counts<T>, column: impl Fn(&T) -> usize) -> FileCounts<N> {
+pub(crate) fn by_file<T, const N: usize>(
+    counts: &Counts<T>,
+    column: impl Fn(&T) -> usize,
+) -> FileCounts<N> {
     let mut out: FileCounts<N> = BTreeMap::new();
     for it in counts.values().flatten() {
         out.entry(it.path.clone()).or_insert([0; N])[column(&it.what)] += 1;
@@ -453,13 +499,17 @@ impl<const N: usize> Moves<N> {
     fn transfers(&self) -> BTreeMap<&str, [Transfer; N]> {
         let mut totals = BTreeMap::new();
         for it in &self.files {
-            let incoming = totals.entry(it.moved.to_crate.as_str()).or_insert([Transfer::default(); N]);
+            let incoming =
+                totals.entry(it.moved.to_crate.as_str()).or_insert([Transfer::default(); N]);
             for (slot, count) in incoming.iter_mut().zip(it.then) {
-                slot.incoming = slot.incoming.checked_add(count).expect("incoming site count overflow");
+                slot.incoming =
+                    slot.incoming.checked_add(count).expect("incoming site count overflow");
             }
-            let outgoing = totals.entry(it.moved.from_crate.as_str()).or_insert([Transfer::default(); N]);
+            let outgoing =
+                totals.entry(it.moved.from_crate.as_str()).or_insert([Transfer::default(); N]);
             for (slot, count) in outgoing.iter_mut().zip(it.then) {
-                slot.outgoing = slot.outgoing.checked_add(count).expect("outgoing site count overflow");
+                slot.outgoing =
+                    slot.outgoing.checked_add(count).expect("outgoing site count overflow");
             }
         }
         totals
@@ -488,31 +538,59 @@ impl<const N: usize> Moves<N> {
 
     /// What the files moved into `krate` held in `column` at the base.
     pub(crate) fn into(&self, krate: &str, column: usize) -> usize {
-        self.files.iter().filter(|it| it.moved.to_crate == krate).map(|it| it.then[column])
-            .try_fold(0usize, usize::checked_add).expect("moved site count overflow")
+        self.files
+            .iter()
+            .filter(|it| it.moved.to_crate == krate)
+            .map(|it| it.then[column])
+            .try_fold(0usize, usize::checked_add)
+            .expect("moved site count overflow")
     }
 
     /// What the files moved out of `krate` held in `column` at the base.
     pub(crate) fn out_of(&self, krate: &str, column: usize) -> usize {
-        self.files.iter().filter(|it| it.moved.from_crate == krate).map(|it| it.then[column])
-            .try_fold(0usize, usize::checked_add).expect("moved site count overflow")
+        self.files
+            .iter()
+            .filter(|it| it.moved.from_crate == krate)
+            .map(|it| it.then[column])
+            .try_fold(0usize, usize::checked_add)
+            .expect("moved site count overflow")
     }
 
     /// Every crate a move left or reached.
     pub(crate) fn crates(&self) -> BTreeSet<String> {
-        self.files.iter().flat_map(|it| [it.moved.from_crate.clone(), it.moved.to_crate.clone()]).collect()
+        self.files
+            .iter()
+            .flat_map(|it| [it.moved.from_crate.clone(), it.moved.to_crate.clone()])
+            .collect()
     }
-
 
     /// The refusal of the row of `krate` (`now` in `column`, named `name` for a list of more
     /// than one column) over what its base's row `then` and the moves allow, or none: a line of
     /// `list`, the rule `rule` named.
-    pub(crate) fn rise(&self, list: &str, krate: &str, column: usize, name: Option<&str>, now: usize, then: usize, rule: &str) -> Option<String> {
-        let transfer = Transfer { incoming: self.into(krate, column), outgoing: self.out_of(krate, column) };
+    pub(crate) fn rise(
+        &self,
+        list: &str,
+        krate: &str,
+        column: usize,
+        name: Option<&str>,
+        now: usize,
+        then: usize,
+        rule: &str,
+    ) -> Option<String> {
+        let transfer =
+            Transfer { incoming: self.into(krate, column), outgoing: self.out_of(krate, column) };
         Self::rise_with(transfer, list, krate, name, now, then, rule)
     }
 
-    fn rise_with(transfer: Transfer, list: &str, krate: &str, name: Option<&str>, now: usize, then: usize, rule: &str) -> Option<String> {
+    fn rise_with(
+        transfer: Transfer,
+        list: &str,
+        krate: &str,
+        name: Option<&str>,
+        now: usize,
+        then: usize,
+        rule: &str,
+    ) -> Option<String> {
         let allowed = transfer.allowed(then);
         if allowed.is_some_and(|most| now <= most) {
             return None;
@@ -527,7 +605,9 @@ impl<const N: usize> Moves<N> {
             Some(most) => format!(
                 ", {into} moved in and {out} moved out with whole files between crates (as each stood at the base), so it may be {most}"
             ),
-            None if then.checked_add(into).is_none() => format!(", and adding {into} incoming sites overflows the base count"),
+            None if then.checked_add(into).is_none() => {
+                format!(", and adding {into} incoming sites overflows the base count")
+            }
             None => format!(
                 ", and files moved out of it held {out} at the base, more than its {then} and the {into} moved in: their sites were \
                  not counted in it there (test code then, or a crate not counted)"
@@ -560,7 +640,6 @@ impl<const N: usize> Moves<N> {
         }
         out
     }
-
 }
 
 /// The files moved whole between crates since `base` ([`Moved`]), with what each held then and
@@ -580,15 +659,24 @@ pub(crate) fn moves_since<const N: usize>(
     for (from, to) in &since.renamed {
         // Breaking rewrites also lets git pick a rewritten source. Only transfer
         // a file's counts when its old path actually disappeared.
-        if root.join(from).try_exists().map_err(|e| BaseError::Source { path: from.to_owned(), why: e.to_string() })? {
+        if root
+            .join(from)
+            .try_exists()
+            .map_err(|e| BaseError::Source { path: from.to_owned(), why: e.to_string() })?
+        {
             continue;
         }
         let to_parts = split(to);
         let to_crate = crate_of(root, &to_parts, &mut manifests);
         let to_dir = crate_dir_of(root, &to_parts, &mut manifests);
         let inside = match to_dir {
-            Some(ref dir) => from.strip_prefix(dir.as_str()).is_some_and(|rest| rest.starts_with('/')),
-            None => from.strip_prefix("crates/").and_then(|rest| rest.strip_prefix(to_crate.as_str())).is_some_and(|rest| rest.starts_with('/')),
+            Some(ref dir) => {
+                from.strip_prefix(dir.as_str()).is_some_and(|rest| rest.starts_with('/'))
+            }
+            None => from
+                .strip_prefix("crates/")
+                .and_then(|rest| rest.strip_prefix(to_crate.as_str()))
+                .is_some_and(|rest| rest.starts_with('/')),
         };
         if !inside {
             leaving.push((from.clone(), to.clone(), to_crate));
@@ -625,42 +713,75 @@ pub(crate) fn moves_since<const N: usize>(
 ///   - moved into a crate of `policy.at_zero` (when it has one): refused, held at 0.
 pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> {
     let mut failed = Vec::new();
-    let hits = |path: &str, n: usize| -> Vec<Hit<T>> { (1..=n).map(|line| Hit { path: path.to_owned(), line, what: what.clone() }).collect() };
+    let hits = |path: &str, n: usize| -> Vec<Hit<T>> {
+        (1..=n).map(|line| Hit { path: path.to_owned(), line, what: what.clone() }).collect()
+    };
     let (from, to) = ("crates/a/src/m.rs", "crates/b/src/m.rs");
-    let moved = |to: &str, to_crate: &str| vec![Moved { from: from.to_owned(), from_crate: "a".to_owned(), to: to.to_owned(), to_crate: to_crate.to_owned() }];
+    let moved = |to: &str, to_crate: &str| {
+        vec![Moved {
+            from: from.to_owned(),
+            from_crate: "a".to_owned(),
+            to: to.to_owned(),
+            to_crate: to_crate.to_owned(),
+        }]
+    };
     let base = BTreeMap::from([("a".to_owned(), 5)]);
     let then: FileCounts<1> = BTreeMap::from([(from.to_owned(), [3])]);
     let named = |it: &Hit<T>| format!("{}:{}", it.path, it.line);
     let check = |counts: &Counts<T>, moves: &Moves<1>| -> Vec<String> {
-        let rows: BTreeMap<String, usize> =
-            counts.iter().filter(|(krate, _)| !policy.at_zero.contains(&krate.as_str())).map(|(krate, sites)| (krate.clone(), sites.len())).collect();
+        let rows: BTreeMap<String, usize> = counts
+            .iter()
+            .filter(|(krate, _)| !policy.at_zero.contains(&krate.as_str()))
+            .map(|(krate, sites)| (krate.clone(), sites.len()))
+            .collect();
         problems(policy, counts, &rows, Some(&base), None, moves, named)
     };
-    let moves_of = |counts: &Counts<T>, to: &str, to_crate: &str| Moves::of(moved(to, to_crate), &then, &by_file(counts, |_| 0));
+    let moves_of = |counts: &Counts<T>, to: &str, to_crate: &str| {
+        Moves::of(moved(to, to_crate), &then, &by_file(counts, |_| 0))
+    };
 
-    let counts = BTreeMap::from([("a".to_owned(), hits("crates/a/src/lib.rs", 2)), ("b".to_owned(), hits(to, 3))]);
+    let counts = BTreeMap::from([
+        ("a".to_owned(), hits("crates/a/src/lib.rs", 2)),
+        ("b".to_owned(), hits(to, 3)),
+    ]);
     let said = check(&counts, &moves_of(&counts, to, "b"));
     if !said.is_empty() {
         failed.push(format!("a file moved whole from `a` to `b` unchanged is refused: {said:?}"));
     }
     let said = check(&counts, &Moves::none());
     if !said.iter().any(|it| it.contains("the row `b` is 3 and was 0 at the base")) {
-        failed.push(format!("the move taken away, `b`'s 3 are not refused as a rise from 0: {said:?}"));
+        failed.push(format!(
+            "the move taken away, `b`'s 3 are not refused as a rise from 0: {said:?}"
+        ));
     }
 
-    let counts = BTreeMap::from([("a".to_owned(), hits("crates/a/src/lib.rs", 2)), ("b".to_owned(), hits(to, 4))]);
+    let counts = BTreeMap::from([
+        ("a".to_owned(), hits("crates/a/src/lib.rs", 2)),
+        ("b".to_owned(), hits(to, 4)),
+    ]);
     let said = check(&counts, &moves_of(&counts, to, "b"));
-    if !said.iter().any(|it| it.contains("crates/b/src/m.rs, moved whole from `a` (crates/a/src/m.rs)") && it.contains("1 over")) {
+    if !said.iter().any(|it| {
+        it.contains("crates/b/src/m.rs, moved whole from `a` (crates/a/src/m.rs)")
+            && it.contains("1 over")
+    }) {
         failed.push(format!("a file moved and grown by one is not refused by name: {said:?}"));
     }
 
-    let counts = BTreeMap::from([("a".to_owned(), hits("crates/a/src/lib.rs", 3)), ("b".to_owned(), hits(to, 3))]);
+    let counts = BTreeMap::from([
+        ("a".to_owned(), hits("crates/a/src/lib.rs", 3)),
+        ("b".to_owned(), hits(to, 3)),
+    ]);
     let said = check(&counts, &moves_of(&counts, to, "b"));
-    if !said.iter().any(|it| it.contains("the row `a` is 3 and was 5 at the base") && it.contains("so it may be 2")) {
+    if !said.iter().any(|it| {
+        it.contains("the row `a` is 3 and was 5 at the base") && it.contains("so it may be 2")
+    }) {
         failed.push(format!("a site added where a moved file left is not refused: {said:?}"));
     }
 
-    let counts = BTreeMap::from([("a".to_owned(), hits("crates/a/src/lib.rs", 5)), ("b".to_owned(), hits("crates/b/src/new.rs", 2))]);
+    let counts = BTreeMap::from([
+        ("a".to_owned(), hits("crates/a/src/lib.rs", 5)),
+        ("b".to_owned(), hits("crates/b/src/new.rs", 2)),
+    ]);
     let said = check(&counts, &Moves::none());
     if !said.iter().any(|it| it.contains("the row `b` is 2 and was 0 at the base")) {
         failed.push(format!("a new crate's new file with 2 sites is not refused: {said:?}"));
@@ -668,7 +789,10 @@ pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> 
 
     if let Some(zero) = policy.at_zero.first() {
         let into = format!("crates/{zero}/src/m.rs");
-        let counts = BTreeMap::from([("a".to_owned(), hits("crates/a/src/lib.rs", 2)), ((*zero).to_owned(), hits(&into, 3))]);
+        let counts = BTreeMap::from([
+            ("a".to_owned(), hits("crates/a/src/lib.rs", 2)),
+            ((*zero).to_owned(), hits(&into, 3)),
+        ]);
         let said = check(&counts, &moves_of(&counts, &into, zero));
         if !said.iter().any(|it| it.contains(&format!("`{zero}` is held at 0"))) {
             failed.push(format!("a file moved into `{zero}`, held at 0, is not refused: {said:?}"));
@@ -681,13 +805,18 @@ pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> 
         diff --git a/crates/a/src/n.rs b/crates/c/src/n.rs\nsimilarity index 100%\nrename from crates/a/src/n.rs\nrename to crates/c/src/n.rs\n";
     let want = Since {
         added: BTreeMap::from([("crates/b/src/m.rs".to_owned(), BTreeSet::from([4]))]),
-        renamed: vec![("crates/a/src/m.rs".to_owned(), "crates/b/src/m.rs".to_owned()), ("crates/a/src/n.rs".to_owned(), "crates/c/src/n.rs".to_owned())],
+        renamed: vec![
+            ("crates/a/src/m.rs".to_owned(), "crates/b/src/m.rs".to_owned()),
+            ("crates/a/src/n.rs".to_owned(), "crates/c/src/n.rs".to_owned()),
+        ],
     };
     match since_of(diff) {
         Ok(found) if found == want => {}
         other => failed.push(format!("git's diff of two renames reads as {other:?}, not {want:?}")),
     }
-    if !since_of("rename from \"crates/a\\tb.rs\"\n").is_err_and(|e| matches!(e, BaseError::Quoted { .. })) {
+    if !since_of("rename from \"crates/a\\tb.rs\"\n")
+        .is_err_and(|e| matches!(e, BaseError::Quoted { .. }))
+    {
         failed.push("a path git quoted is not refused".to_owned());
     }
 
@@ -722,7 +851,10 @@ pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> 
         let path = tree.dir.path().join("t.tar");
         std::fs::write(&path, &tar).map_err(|e| e.to_string())?;
         untar(&path, &tree.dir.path().join("out"))?;
-        let text = |at: &str| std::fs::read_to_string(tree.dir.path().join("out").join(at)).map_err(|e| format!("{at}: {e}"));
+        let text = |at: &str| {
+            std::fs::read_to_string(tree.dir.path().join("out").join(at))
+                .map_err(|e| format!("{at}: {e}"))
+        };
         Ok((text("crates/long/src/lib.rs")?, text("crates/b/src/lib.rs")?))
     });
     if read != Ok(("one".to_owned(), "two".to_owned())) {
@@ -730,7 +862,6 @@ pub(crate) fn move_cases<T: Clone>(policy: &Policy<'_>, what: T) -> Vec<String> 
     }
     failed
 }
-
 
 /// How a ratchet's list is held: the list's path, what a site is (plural, for a message), what
 /// to write instead and the rule, and the crates held at 0 whatever the list says.
@@ -765,7 +896,10 @@ pub(crate) fn problems<T>(
         if at_zero.contains(&krate.as_str()) {
             if now > 0 {
                 let each: Vec<String> = sites.iter().map(&named).collect();
-                out.push(format!("`{krate}` is held at 0 {noun} and has {now}: {}: {instead} ({rule})", each.join(", ")));
+                out.push(format!(
+                    "`{krate}` is held at 0 {noun} and has {now}: {}: {instead} ({rule})",
+                    each.join(", ")
+                ));
             }
             if rows.contains_key(krate) {
                 out.push(format!("{list}: `{krate}` is held at 0 and has no row: remove it"));
@@ -781,36 +915,48 @@ pub(crate) fn problems<T>(
             };
             let new = match added {
                 Some(added) => {
-                    let new: Vec<String> =
-                        sites.iter().filter(|it| added.get(&it.path).is_some_and(|lines| lines.contains(&it.line))).map(&named).collect();
+                    let new: Vec<String> = sites
+                        .iter()
+                        .filter(|it| {
+                            added.get(&it.path).is_some_and(|lines| lines.contains(&it.line))
+                        })
+                        .map(&named)
+                        .collect();
                     if new.is_empty() {
                         "none is on a line added since the base: a site moved in from another crate, or a file git does not track".to_owned()
                     } else {
                         format!("new: {}", new.join(", "))
                     }
                 }
-                None => "give `base`, the commit the change is against, to have the new ones named".to_owned(),
+                None => "give `base`, the commit the change is against, to have the new ones named"
+                    .to_owned(),
             };
             out.push(format!("`{krate}` has {now} {noun} outside tests, over {shown} in {list} ({new}): {instead} ({rule})"));
         } else if now < held {
-            let lower = if now == 0 { "remove the row".to_owned() } else { format!("lower it to {now}") };
+            let lower =
+                if now == 0 { "remove the row".to_owned() } else { format!("lower it to {now}") };
             out.push(format!("`{krate}` has {now} {noun} outside tests, under its row's {held} in {list}: {lower} (command `write`); the list only shrinks"));
         }
     }
     if let Some(base) = base_rows {
         let transfers = moves.transfers();
-        let crates: BTreeSet<String> = rows.keys().cloned().chain(moves.crates()).filter(|it| !at_zero.contains(&it.as_str())).collect();
+        let crates: BTreeSet<String> = rows
+            .keys()
+            .cloned()
+            .chain(moves.crates())
+            .filter(|it| !at_zero.contains(&it.as_str()))
+            .collect();
         for krate in &crates {
             let now = rows.get(krate).copied().unwrap_or(0);
             let then = base.get(krate).copied().unwrap_or(0);
-            let transfer = transfers.get(krate.as_str()).map_or(Transfer::default(), |columns| columns[0]);
+            let transfer =
+                transfers.get(krate.as_str()).map_or(Transfer::default(), |columns| columns[0]);
             out.extend(Moves::<1>::rise_with(transfer, list, krate, None, now, then, rule));
         }
         out.extend(moves.grown(list, &[], rule));
     }
     out
 }
-
 
 #[cfg(test)]
 mod tests;

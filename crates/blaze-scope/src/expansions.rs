@@ -24,12 +24,12 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use parking_lot::Mutex;
-use blaze_expand::{Call, CallKey, Expansion, MacroDefinition, SourceIndexes};
+use alloc::vec::Vec;
 use blaze_expand::kept::{KeptError, KeptSet, SetEntry, SetSource, write_set};
+use blaze_expand::{Call, CallKey, Expansion, MacroDefinition, SourceIndexes};
 use blaze_ids::id::ContentId;
 use blaze_ids::producer::{Expander, ProducerId};
-use alloc::vec::Vec;
+use parking_lot::Mutex;
 
 /// One of this solve's expansions: found in the earlier set (its index there), or made now
 /// (its entry's bytes, [`blaze_expand::kept::write_entry`]'s).
@@ -52,9 +52,18 @@ pub(crate) enum KeptPar {
     #[default]
     None,
     Moved,
-    Found { key: CallKey, earlier_idx: usize },
-    Made { key: CallKey, entry_bytes: blaze_expand::GuardedVec<u8>, moved: bool },
-    Unkept { moved: bool },
+    Found {
+        key: CallKey,
+        earlier_idx: usize,
+    },
+    Made {
+        key: CallKey,
+        entry_bytes: blaze_expand::GuardedVec<u8>,
+        moved: bool,
+    },
+    Unkept {
+        moved: bool,
+    },
 }
 
 pub(crate) fn encode(
@@ -135,7 +144,10 @@ impl<'k> KeptExpansions<'k> {
     /// A solve that keeps the expansions `expander` makes, with the crate's `earlier` set when
     /// one was kept (aligned to [`blaze_expand::kept::ALIGN`] bytes; its table is checked here,
     /// once). An earlier set made by another expander finds nothing: its keys hold that one.
-    pub fn open(expander: ProducerId<Expander>, earlier: Option<&'k [u8]>) -> Result<KeptExpansions<'k>, KeptError> {
+    pub fn open(
+        expander: ProducerId<Expander>,
+        earlier: Option<&'k [u8]>,
+    ) -> Result<KeptExpansions<'k>, KeptError> {
         // A set of an earlier layout is detected by its magic and rebuilt by this solve (an old
         // home after an upgrade), never read as this one.
         let earlier = match earlier.map(KeptSet::open) {
@@ -157,7 +169,9 @@ impl<'k> KeptExpansions<'k> {
 
     /// The key `call`'s expansion is kept under: the call's key and this set's expander.
     fn kept(&self, call: CallKey) -> Result<CallKey, KeptError> {
-        let expander = self.expander.ok_or(KeptError::Table { what: "a key without an expander", index: 0 })?;
+        let expander = self
+            .expander
+            .ok_or(KeptError::Table { what: "a key without an expander", index: 0 })?;
         Ok(blaze_expand::kept_key(expander, call))
     }
 
@@ -289,8 +303,12 @@ impl<'k> KeptExpansions<'k> {
         for (key, now) in list.iter() {
             let source = match (now, self.earlier) {
                 (Now::Made(bytes), _) => SetSource::Entry(bytes),
-                (Now::Found(index), Some(set)) if *index < set.len() => SetSource::Kept(set.entry(*index)?),
-                (Now::Found(index), Some(_) | None) => return Err(KeptError::EntryEnd { index: *index }),
+                (Now::Found(index), Some(set)) if *index < set.len() => {
+                    SetSource::Kept(set.entry(*index)?)
+                }
+                (Now::Found(index), Some(_) | None) => {
+                    return Err(KeptError::EntryEnd { index: *index });
+                }
             };
             entries.push((*key, source));
         }
@@ -317,10 +335,10 @@ fn a_missing_expander_refuses_the_whole_pending_set() {
 #[cfg(all(feature = "records", feature = "parallel"))]
 pub mod verification {
     use super::{ContentId, Mutex};
+    use alloc::string::String;
+    use alloc::sync::Arc;
     use core::sync::atomic::{AtomicUsize, Ordering};
     use parking_lot::RwLock;
-    use alloc::sync::Arc;
-    use alloc::string::String;
 
     struct Proofs {
         entries: papaya::HashMap<ContentId, Mutex<Option<String>>, foldhash::fast::FixedState>,
@@ -335,8 +353,7 @@ pub mod verification {
     // Items readers are created independently of the head importer and can ask for
     // text before the first import. Overlapping requests can share exact byte proofs.
     // The last request detaches the table, even if a reader is finishing a lookup.
-    static ACTIVE: RwLock<Option<(usize, Arc<Proofs>)>> =
-        RwLock::new(None);
+    static ACTIVE: RwLock<Option<(usize, Arc<Proofs>)>> = RwLock::new(None);
 
     /// Keep expansion proofs available across the request's independent stretches.
     #[must_use]
@@ -397,7 +414,12 @@ pub mod verification {
                     }
                     return hash();
                 }
-                match proofs.slots.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+                match proofs.slots.compare_exchange_weak(
+                    count,
+                    count + 1,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                ) {
                     Ok(_) => {
                         let inserted = entries.try_insert(saw, Mutex::new(None));
                         break match inserted {

@@ -27,7 +27,7 @@
 //! [`Builder::finish`] returns it, naming the operation and block. In debug builds `finish`
 //! also runs the verifier.
 
-use alloc::{vec::Vec};
+use alloc::vec::Vec;
 use core::hash::BuildHasher;
 
 use blaze_format::SpanRef;
@@ -182,12 +182,10 @@ pub struct RequestsOnly;
 struct BlockScratch {
     tags: alloc::vec::Vec<u8>,
     indices: alloc::vec::Vec<u32>,
-
 }
 
 impl BlockScratch {
     fn new() -> Self {
-
         Self { tags: alloc::vec::Vec::new(), indices: alloc::vec::Vec::new() }
     }
 
@@ -2484,7 +2482,6 @@ impl<const N: usize> WordBuf<N> {
 
     #[inline]
     fn push(&mut self, word: u32) {
-
         match self {
             Self::Inline(words) => {
                 if let Err(value) = words.try_push(word) {
@@ -2505,13 +2502,11 @@ struct Words {
     extra: WordBuf<INLINE_EXTRA_CAP>,
     fixups: WordBuf<INLINE_FIXUP_CAP>,
     error: Option<BuildError>,
-
 }
 
 impl Words {
     #[inline]
     fn new() -> Self {
-
         Self {
             extra: WordBuf::Inline(arrayvec::ArrayVec::new()),
             fixups: WordBuf::Inline(arrayvec::ArrayVec::new()),

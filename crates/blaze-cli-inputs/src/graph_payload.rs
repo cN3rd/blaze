@@ -32,7 +32,10 @@ const _: () = assert!(core::mem::size_of::<Sections<'_>>() == 32);
 pub enum PayloadError {
     /// No trailer: what was wrong, by name.
     Form(&'static str),
-    GraphLength { bytes: u64, why: core::num::TryFromIntError },
+    GraphLength {
+        bytes: u64,
+        why: core::num::TryFromIntError,
+    },
     /// The list's own check refused it.
     List(ListError),
 }
@@ -40,9 +43,15 @@ pub enum PayloadError {
 impl core::fmt::Display for PayloadError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            PayloadError::Form(what) => write!(f, "a `UnitGraph` payload not of this form (graph_payload.rs): {what}"),
-            PayloadError::GraphLength { bytes, why } => write!(f, "a `UnitGraph` graph length of {bytes} exceeds the address space: {why}"),
-            PayloadError::List(error) => write!(f, "the `UnitGraph` payload's crate list (graph_payload.rs): {error}"),
+            PayloadError::Form(what) => {
+                write!(f, "a `UnitGraph` payload not of this form (graph_payload.rs): {what}")
+            }
+            PayloadError::GraphLength { bytes, why } => {
+                write!(f, "a `UnitGraph` graph length of {bytes} exceeds the address space: {why}")
+            }
+            PayloadError::List(error) => {
+                write!(f, "the `UnitGraph` payload's crate list (graph_payload.rs): {error}")
+            }
         }
     }
 }
@@ -66,9 +75,15 @@ const OUT_DOMAIN: &str = "blaze-cli unit graph payload out 3";
 /// place, in the record's own allocator. Returns the record's out ([`OUT_DOMAIN`]) or
 /// leaves the graph bytes unchanged on a size or allocation error.
 pub fn seal(payload: &mut Vec<u8>, list: &[u8]) -> Result<blaze_ids::ContentId, &'static str> {
-    let graph = u64::try_from(payload.len()).map_err(|_| "UnitGraph graph length exceeds the 64-bit trailer field")?;
-    let additional = list.len().checked_add(TRAILER).ok_or("UnitGraph crate list and trailer length overflow")?;
-    payload.try_reserve(additional).map_err(|_| "cannot reserve space for the UnitGraph crate list and trailer")?;
+    let graph = u64::try_from(payload.len())
+        .map_err(|_| "UnitGraph graph length exceeds the 64-bit trailer field")?;
+    let additional = list
+        .len()
+        .checked_add(TRAILER)
+        .ok_or("UnitGraph crate list and trailer length overflow")?;
+    payload
+        .try_reserve(additional)
+        .map_err(|_| "cannot reserve space for the UnitGraph crate list and trailer")?;
     payload.extend_from_slice(list);
     payload.extend_from_slice(&graph.to_le_bytes());
     payload.extend_from_slice(MAGIC);
@@ -77,7 +92,9 @@ pub fn seal(payload: &mut Vec<u8>, list: &[u8]) -> Result<blaze_ids::ContentId, 
 
 /// The two parts of `payload`.
 pub fn sections(payload: &[u8]) -> Result<Sections<'_>, PayloadError> {
-    let Some(at) = payload.len().checked_sub(TRAILER) else { return Err(PayloadError::Form("shorter than its trailer")) };
+    let Some(at) = payload.len().checked_sub(TRAILER) else {
+        return Err(PayloadError::Form("shorter than its trailer"));
+    };
     if payload.get(at + 8..) != Some(MAGIC.as_slice()) {
         return Err(PayloadError::Form("no trailer mark"));
     }
@@ -91,7 +108,8 @@ pub fn sections(payload: &[u8]) -> Result<Sections<'_>, PayloadError> {
     if graph > at {
         return Err(PayloadError::Form("a graph length past the payload"));
     }
-    let (Some(graph_slice), Some(list_slice)) = (payload.get(..graph), payload.get(graph..at)) else {
+    let (Some(graph_slice), Some(list_slice)) = (payload.get(..graph), payload.get(graph..at))
+    else {
         return Err(PayloadError::Form("a graph length past the payload"));
     };
     Ok(Sections { graph: graph_slice, list: list_slice })
@@ -121,7 +139,11 @@ mod tests {
         let read = sections(&joined).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!((read.graph, read.list), (graph, list));
         let Err(older) = sections(graph) else { panic!("the older form was accepted") };
-        std::println!("graph payload: {} + {} bytes read back; the older form refused: {older}", graph.len(), list.len());
+        std::println!(
+            "graph payload: {} + {} bytes read back; the older form refused: {older}",
+            graph.len(),
+            list.len()
+        );
     }
 
     /// A payload carrying the previous `BZG2` trailer mark is refused with

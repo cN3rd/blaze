@@ -81,8 +81,10 @@ fn same_match(make: fn(&mut Bb) -> (PatId, PatId)) -> (Vec<Finding>, [PatId; 4])
 #[test]
 fn a_name_missing_from_an_alternative_is_e0408_there() {
     let (diags, [alt1, alt2, _, _]) = same_match(|b| (b.bind("x"), b.bind("y")));
-    let x_at_alt2: Finding = (DiagCode::OrPatternUnbound, Some(Node::Pat(alt2)), Some(Name::of("x")));
-    let y_at_alt1: Finding = (DiagCode::OrPatternUnbound, Some(Node::Pat(alt1)), Some(Name::of("y")));
+    let x_at_alt2: Finding =
+        (DiagCode::OrPatternUnbound, Some(Node::Pat(alt2)), Some(Name::of("x")));
+    let y_at_alt1: Finding =
+        (DiagCode::OrPatternUnbound, Some(Node::Pat(alt1)), Some(Name::of("y")));
     assert_eq!(diags.len(), 2, "{diags:?}");
     assert!(diags.contains(&x_at_alt2), "`x` is not bound in `Res::Err(y)`: {diags:?}");
     assert!(diags.contains(&y_at_alt1), "`y` is not bound in `Res::Ok(x)`: {diags:?}");
@@ -96,7 +98,10 @@ fn a_name_missing_from_an_alternative_is_e0408_there() {
 #[test]
 fn a_name_bound_with_another_annotation_is_e0409() {
     let (diags, [_, _, _, second_x]) = same_match(|b| (b.bind_mut("x"), b.bind("x")));
-    assert_eq!(diags, std::vec![(DiagCode::OrPatternBindingMode, Some(Node::Pat(second_x)), Some(Name::of("x")))]);
+    assert_eq!(
+        diags,
+        std::vec![(DiagCode::OrPatternBindingMode, Some(Node::Pat(second_x)), Some(Name::of("x")))]
+    );
     assert_eq!(DiagCode::OrPatternBindingMode.code(), "E0409");
 }
 

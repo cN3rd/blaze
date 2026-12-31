@@ -242,7 +242,10 @@ impl<'r> Waits<'r> {
     /// The bytes a region needs for `rows` rows.
     pub const fn bytes_for(rows: u32) -> usize {
         const {
-            assert!(u32::MAX as usize <= (isize::MAX.cast_unsigned() - size_of::<Header>()) / size_of::<RawRow>());
+            assert!(
+                u32::MAX as usize
+                    <= (isize::MAX.cast_unsigned() - size_of::<Header>()) / size_of::<RawRow>()
+            );
         }
         size_of::<Header>() + (rows as usize) * size_of::<RawRow>()
     }
@@ -267,7 +270,8 @@ impl<'r> Waits<'r> {
         // atomics, valid at every bit pattern once written, so writing each in place before
         // any reference to it exists makes them valid. Nothing else uses the memory meanwhile.
         unsafe {
-            header.write(Header { magic: AtomicU64::new(0), rows: AtomicU64::new(u64::from(count)) });
+            header
+                .write(Header { magic: AtomicU64::new(0), rows: AtomicU64::new(u64::from(count)) });
             for i in 0..rows {
                 first.add(i).write(RawRow {
                     seq: AtomicU64::new(0),
@@ -308,12 +312,17 @@ impl<'r> Waits<'r> {
         let rows = header.rows.load(Ordering::Relaxed);
         let count = match u32::try_from(rows) {
             Ok(count) if count <= room => count,
-            Ok(_) | Err(_) => return Err(RegionError::RowsPastEnd { base: base.addr().get(), rows, bytes }),
+            Ok(_) | Err(_) => {
+                return Err(RegionError::RowsPastEnd { base: base.addr().get(), rows, bytes });
+            }
         };
         // SAFETY: `rows` rows fit after the header (just checked), aligned, readable for `'r`,
         // atomics valid at any bits.
         let rows = unsafe {
-            core::slice::from_raw_parts(base.add(size_of::<Header>()).cast::<RawRow>().as_ptr(), count as usize)
+            core::slice::from_raw_parts(
+                base.add(size_of::<Header>()).cast::<RawRow>().as_ptr(),
+                count as usize,
+            )
         };
         Ok(Self { rows, count })
     }

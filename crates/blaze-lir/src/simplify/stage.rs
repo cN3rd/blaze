@@ -3,7 +3,6 @@
 //! replacement ([`scalar_replace`]), copy and constant propagation ([`propagate`]) and dead
 //! code and trivial branch removal ([`dead`]), in that order, each once.
 
-
 use super::{
     AegraphOpts, AlgebraicLawTable, SimplifyError, aegraph_optimize_with_laws, coalesce_cfg, dead,
     propagate, scalar_replace,
@@ -92,9 +91,7 @@ pub fn restore_traps(
 /// Linear intra-procedural simplification (`scalar_replace -> propagate -> dead -> coalesce_cfg`),
 /// without inlining or quadratic CFG transforms. Shrinks straight-line `ColdFast` helpers and
 /// `InlineBody`s before emission and persistence.
-pub fn simplify_linear(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
+pub fn simplify_linear(view: View<'_>) -> Result<Func, SimplifyError> {
     let replaced = scalar_replace(view)?;
     let propagated = propagate(replaced.view())?;
     let dced = dead(propagated.view())?;
@@ -121,12 +118,10 @@ pub fn simplify_with_laws(
     bound: Bound,
     laws: AlgebraicLawTable<'_>,
 ) -> Result<Inlined, SimplifyError> {
-
     let laws = laws.for_body(view, root, bodies);
     let optimized;
     let input = if !laws.is_empty() && (0..view.len()).any(|i| laws.binary(&view, i).is_some()) {
-        optimized =
-            aegraph_optimize_with_laws(view, AegraphOpts::new(false), laws)?;
+        optimized = aegraph_optimize_with_laws(view, AegraphOpts::new(false), laws)?;
         optimized.func.view()
     } else {
         view

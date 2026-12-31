@@ -680,7 +680,9 @@ impl<'a> Cursor<'a> {
                 Literal { kind, suffix_start }
             }
             // Identifier starting with an emoji. Only lexed for graceful error recovery.
-            c if !c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c) => self.invalid_ident(),
+            c if !c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c) => {
+                self.invalid_ident()
+            }
             _ => Unknown,
         };
         if matches!(self.frontmatter_allowed, FrontmatterAllowed::Yes)
@@ -771,7 +773,10 @@ impl<'a> Cursor<'a> {
                     let line = before.rsplit_once('\n').map_or(before, |(_, line)| line);
                     if line.chars().all(is_horizontal_whitespace) {
                         // candidate found
-                        potential_closing = self.as_str().len().checked_sub(rest.len())
+                        potential_closing = self
+                            .as_str()
+                            .len()
+                            .checked_sub(rest.len())
                             .and_then(|base| base.checked_add(before.len()));
                         break;
                     } else {
@@ -856,7 +861,9 @@ impl<'a> Cursor<'a> {
         // we see a prefix here, it is definitely an unknown prefix.
         match self.first() {
             '#' | '"' | '\'' => UnknownPrefix,
-            c if !c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c) => self.invalid_ident(),
+            c if !c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c) => {
+                self.invalid_ident()
+            }
             _ => Ident,
         }
     }
@@ -865,7 +872,9 @@ impl<'a> Cursor<'a> {
         // Start is already eaten, eat the rest of identifier.
         self.eat_while(|c| {
             const ZERO_WIDTH_JOINER: char = '\u{200d}';
-            is_id_continue(c) || (!c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c)) || c == ZERO_WIDTH_JOINER
+            is_id_continue(c)
+                || (!c.is_ascii() && unicode_properties::UnicodeEmoji::is_emoji_char(c))
+                || c == ZERO_WIDTH_JOINER
         });
         // An invalid identifier followed by '#' or '"' or '\'' could be
         // interpreted as an invalid literal prefix. We don't bother doing that
@@ -1222,7 +1231,9 @@ impl<'a> Cursor<'a> {
             } else if n_end_hashes > max_hashes {
                 // Keep track of possible terminators to give a hint about
                 // where there might be a missing terminator
-                possible_terminator_offset = self.pos_within_token().checked_sub(start_pos)
+                possible_terminator_offset = self
+                    .pos_within_token()
+                    .checked_sub(start_pos)
                     .and_then(|offset| offset.checked_sub(n_end_hashes))
                     .and_then(|offset| u32::try_from(offset).ok())
                     .and_then(|offset| offset.checked_add(prefix_len));

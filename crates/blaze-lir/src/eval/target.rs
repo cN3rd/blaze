@@ -8,7 +8,6 @@
 //! the evaluator in observable results, and none of the four changes a value or a byte of
 //! memory. So each runs as no effect. Any other name is refused, never guessed.
 
-
 use super::{EvalError, Outcome, Run, Val};
 use crate::Op;
 

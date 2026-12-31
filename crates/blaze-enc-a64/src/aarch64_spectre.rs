@@ -191,60 +191,42 @@ pub const fn encode_str_uxtw_base(rt: u8, rm: u8) -> u32 {
 #[inline]
 pub const fn encode_ldur_base(rt: u8, imm8: u8) -> u32 {
     assert!(tenant_reg(rt));
-    0xF840_0000
-        | (u32_of(imm8) << 12)
-        | (u32_of(SFI_SLICE_BASE_REG) << 5)
-        | u32_of(rt)
+    0xF840_0000 | (u32_of(imm8) << 12) | (u32_of(SFI_SLICE_BASE_REG) << 5) | u32_of(rt)
 }
 
 /// Encodes a non-negative 64-bit unscaled-immediate store `stur Xt, [x26, #imm8]` (`0 <= imm8 <= 255`).
 #[inline]
 pub const fn encode_stur_base(rt: u8, imm8: u8) -> u32 {
     assert!(rt < 32);
-    0xF800_0000
-        | (u32_of(imm8) << 12)
-        | (u32_of(SFI_SLICE_BASE_REG) << 5)
-        | u32_of(rt)
+    0xF800_0000 | (u32_of(imm8) << 12) | (u32_of(SFI_SLICE_BASE_REG) << 5) | u32_of(rt)
 }
 
 /// Encodes Monocle `AndMaskPht` data-flow index mask `and Xd, Xn, x25` (64-bit, `LSL #0`).
 #[inline]
 pub const fn encode_and_mask_x(rd: u8, rn: u8) -> u32 {
     assert!(tenant_reg(rd) && rd != 31 && rn < 32);
-    0x8A00_0000
-        | (u32_of(SFI_SLICE_MASK_REG) << 16)
-        | (u32_of(rn) << 5)
-        | u32_of(rd)
+    0x8A00_0000 | (u32_of(SFI_SLICE_MASK_REG) << 16) | (u32_of(rn) << 5) | u32_of(rd)
 }
 
 /// Encodes a 64-bit tenant slice register-offset load `ldr Xt, [x26, Xm]` (`option = 0b011` LSL, `S = 0`).
 #[inline]
 pub const fn encode_ldr_reg64_base(rt: u8, rm: u8) -> u32 {
     assert!(tenant_reg(rt) && tenant_reg(rm) && rm != 31);
-    0xF860_6800
-        | (u32_of(rm) << 16)
-        | (u32_of(SFI_SLICE_BASE_REG) << 5)
-        | u32_of(rt)
+    0xF860_6800 | (u32_of(rm) << 16) | (u32_of(SFI_SLICE_BASE_REG) << 5) | u32_of(rt)
 }
 
 /// Encodes a 64-bit tenant slice register-offset store `str Xt, [x26, Xm]` (`option = 0b011` LSL, `S = 0`).
 #[inline]
 pub const fn encode_str_reg64_base(rt: u8, rm: u8) -> u32 {
     assert!(rt < 32 && tenant_reg(rm) && rm != 31);
-    0xF820_6800
-        | (u32_of(rm) << 16)
-        | (u32_of(SFI_SLICE_BASE_REG) << 5)
-        | u32_of(rt)
+    0xF820_6800 | (u32_of(rm) << 16) | (u32_of(SFI_SLICE_BASE_REG) << 5) | u32_of(rt)
 }
 
 /// Encodes a Monocle (ASIA CCS '25) 2-word Spectre-PHT masked load:
 /// `and X<masked_reg>, X<idx_reg>, x25; ldr X<rt>, [x26, X<masked_reg>]`.
 #[inline]
 pub const fn encode_and_mask_pht_load(rt: u8, masked_reg: u8, idx_reg: u8) -> [u32; 2] {
-    [
-        encode_and_mask_x(masked_reg, idx_reg),
-        encode_ldr_reg64_base(rt, masked_reg),
-    ]
+    [encode_and_mask_x(masked_reg, idx_reg), encode_ldr_reg64_base(rt, masked_reg)]
 }
 
 /// Encodes a Monocle (ASIA CCS '25) 2-word Spectre-PHT masked store:
@@ -252,20 +234,14 @@ pub const fn encode_and_mask_pht_load(rt: u8, masked_reg: u8, idx_reg: u8) -> [u
 #[inline]
 pub const fn encode_and_mask_pht_store(rt: u8, masked_reg: u8, idx_reg: u8) -> [u32; 2] {
     assert!(rt != masked_reg, "AND would overwrite the store value");
-    [
-        encode_and_mask_x(masked_reg, idx_reg),
-        encode_str_reg64_base(rt, masked_reg),
-    ]
+    [encode_and_mask_x(masked_reg, idx_reg), encode_str_reg64_base(rt, masked_reg)]
 }
 
 /// Encodes 64-bit `cmp Xn, x24` (`subs xzr, Xn, x24`) for `CselSlh` slice length check.
 #[inline]
 pub const fn encode_cmp_slice_len(rn: u8) -> u32 {
     assert!(rn < 32);
-    0xEB00_0000
-        | (u32_of(SFI_SLICE_LEN_REG) << 16)
-        | (u32_of(rn) << 5)
-        | 31
+    0xEB00_0000 | (u32_of(SFI_SLICE_LEN_REG) << 16) | (u32_of(rn) << 5) | 31
 }
 
 /// Encodes conditional branch `b.<cond> #imm19` (PC-relative word delta in `-262144..=262143`).
@@ -283,11 +259,7 @@ pub const fn encode_b_cond(cond: u8, imm19: i32) -> u32 {
 #[inline]
 pub const fn encode_csel_x(rd: u8, rn: u8, rm: u8, cond: u8) -> u32 {
     assert!(rd < 32 && rn < 32 && rm < 32 && cond < 16);
-    0x9A80_0000
-        | (u32_of(rm) << 16)
-        | (u32_of(cond) << 12)
-        | (u32_of(rn) << 5)
-        | u32_of(rd)
+    0x9A80_0000 | (u32_of(rm) << 16) | (u32_of(cond) << 12) | (u32_of(rn) << 5) | u32_of(rd)
 }
 
 /// Appends one 32-bit ARM64 instruction word in little-endian order into `code`.

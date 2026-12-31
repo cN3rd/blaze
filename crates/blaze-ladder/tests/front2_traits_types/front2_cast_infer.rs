@@ -49,14 +49,13 @@
 //! expansions of the solve kept as the loader serves them (tests/const_fn_pointers.rs `Kept`),
 //! in that frame. The walk makes every body's code records but does not run `main`.
 
-
 use crate::test_assert::Must;
 use core::fmt::Write as _;
 
 use blaze_emit::{Isa, Os};
+use blaze_ids::Hasher;
 use blaze_ids::id::CrateItemKey;
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_ids::Hasher;
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -65,14 +64,14 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::run::OverflowChecks;
 use blaze_ladder::run::make_one::{Maker, NamesRecords, walk_records};
-use std::string::String as CapString;
-use std::vec::Vec as CapVec;
 use blaze_scope::expansion_origins::OriginsError;
 use blaze_scope::resolve::aligned;
 use blaze_scope::{items_record, names_record};
 use blaze_surface::ItemKind;
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::ItemKey;
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 
 const DIR: &str = "/ladder/";
 const ROOT: &str = "/ladder/src/main.rs";
@@ -192,7 +191,8 @@ enum Want {
 /// core's own declarations, for the rows that ask whether a form of core's breaks the goal
 /// (lane RF11, 2026-11-17): `PartialEq` as cmp.rs writes it (`const trait`, `Rhs: PointeeSized =
 /// Self`, the supertrait `PointeeSized`), and the fieldless enum.
-const HEAD_CORE_FORM: &str = "#![feature(no_core, lang_items, unboxed_closures, rustc_attrs, const_trait_impl)]
+const HEAD_CORE_FORM: &str =
+    "#![feature(no_core, lang_items, unboxed_closures, rustc_attrs, const_trait_impl)]
 #![no_core]
 #![no_main]
 #![allow(internal_features)]
@@ -621,7 +621,11 @@ impl Load<'static> for Kept {
         (krate == 0).then_some(self.items)
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         (krate == 0 && path.as_str() == self.path).then_some(self.text)
     }
 
@@ -636,7 +640,8 @@ impl Load<'static> for Kept {
         let origins = if bytes.is_empty() {
             (&[][..], &[][..])
         } else {
-            blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+            blaze_scope::expansion_origins::split(bytes)
+                .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
         };
         Some(LoadedExpansion { text: row.1, origins: Some(origins) })
     }
@@ -655,18 +660,34 @@ fn fixture(text: &str) -> Fixture {
     // `UserCrate` takes its files as std strings.
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "ladder",
+        dir: DIR,
+        root: ROOT,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let [krate] = crates.as_slice() else { panic!("{} crates (a no_core program is one)", crates.len()) };
+    let [krate] = crates.as_slice() else {
+        panic!("{} crates (a no_core program is one)", crates.len())
+    };
     let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&[krate.key]).to_vec());
-    let name: &'static str = &*std::boxed::Box::leak(std::string::String::from(krate.name).into_boxed_str());
+    let name: &'static str =
+        &*std::boxed::Box::leak(std::string::String::from(krate.name).into_boxed_str());
     let crate_names: &'static [&'static str] = &*std::vec::Vec::leak((&[name]).to_vec());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let [c] = names.crates() else { panic!("{} solved crates (one wanted)", names.crates().len()) };
-    let names_bytes = aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
-    let items_bytes = aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+    let names_bytes = aligned(
+        &names_record::encode(c).unwrap_or_else(|e| panic!("the names record: {e:?}")),
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())),
+    );
+    let items_bytes = aligned(
+        &items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record: {e:?}")),
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())),
+    );
     let [file] = c.files.as_slice() else { panic!("{} files (one wanted)", c.files.len()) };
     // Each call's made text and origins (tests/const_fn_pointers.rs `made_origins`: a text the
     // solve rewrote or could not place keeps no origins).
@@ -678,15 +699,21 @@ fn fixture(text: &str) -> Fixture {
             Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => &[],
             Err(err) => panic!("the origins of expansion {call:x}: {err:?}"),
         };
-        { 
-            made.push((*call, &*std::boxed::Box::leak(std::string::String::from(m.text).into_boxed_str()), origins));
+        {
+            made.push((
+                *call,
+                &*std::boxed::Box::leak(std::string::String::from(m.text).into_boxed_str()),
+                origins,
+            ));
         }
     }
     let expansions: &'static [Made] = &*std::vec::Vec::leak((made.as_slice()).to_vec());
     let kept: &'static Kept = &*std::boxed::Box::leak(std::boxed::Box::new(Kept {
         names: names_bytes,
         items: items_bytes,
-        path: &*std::boxed::Box::leak(std::string::String::from(file.package.as_str()).into_boxed_str()),
+        path: &*std::boxed::Box::leak(
+            std::string::String::from(file.package.as_str()).into_boxed_str(),
+        ),
         text: &*std::boxed::Box::leak(std::string::String::from(file.text).into_boxed_str()),
         expansions,
     }));
@@ -694,9 +721,21 @@ fn fixture(text: &str) -> Fixture {
 }
 
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it, in `frame`.
-fn reader(frame: &'static blaze_ladder::front2::locals::LocalSources, f: &Fixture) -> NamesRecords<'static> {
-    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names)));
-    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(f.keys, f.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+fn reader(
+    frame: &'static blaze_ladder::front2::locals::LocalSources,
+    f: &Fixture,
+) -> NamesRecords<'static> {
+    let log: &'static Log<'static> =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names)));
+    let records: &'static Records<'static> =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(
+            f.keys,
+            f.kept,
+            log,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::source::RecordsStorage::default(),
+            )),
+        )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -708,7 +747,10 @@ struct EveryItem;
 
 impl BodyIds for EveryItem {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId { key: Hasher::new("cast infer every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("cast infer every item").part(&item.0.to_le_bytes()[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -725,10 +767,15 @@ fn fn_named(records: &'static Records<'static>, name: &str) -> ItemKey {
     let mut found = None;
     let mut count = 0usize;
     assert!(
-        records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-            found = Some(key);
-            count += 1;
-        }),
+        records.each_item(
+            0,
+            &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function)
+                && records.name_of(key) == Some(name)
+            {
+                found = Some(key);
+                count += 1;
+            }
+        ),
         "the program's items record lists its items"
     );
     assert_eq!(count, 1, "fns named `{name}` (one wanted)");
@@ -743,12 +790,14 @@ fn casts_to_inferred_targets_check_over_records() {
     // The test's one allocator, made at its top: a frame, its memory from the OS. The record
     // walk takes `Alloc<'static>` (run/make_one.rs `walk_records`), so the frame is kept for
     // the process (as tests/front2_block_use_types.rs keeps it).
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let b = builder();
     let mut failed = 0usize;
     for row in ROWS {
         let mut text = CapString::new();
-        { 
+        {
             text.push_str(row.head);
             text.push_str(row.impls);
             text.push_str(row.items);
@@ -763,18 +812,28 @@ fn casts_to_inferred_targets_check_over_records() {
         let errors = names.records.errors();
         match (walked, row.want) {
             (Ok((_, counts)), Want::Clean(status)) if errors.is_empty() => {
-                println!("cast infer {}: clean ({counts}); main returns {status} when run", row.name);
+                println!(
+                    "cast infer {}: clean ({counts}); main returns {status} when run",
+                    row.name
+                );
             }
             (Ok((_, counts)), Want::Clean(_)) => {
                 failed += 1;
-                println!("cast infer {}: FAILED: the walk ({counts}) left {} errors in the records' log", row.name, errors.len());
+                println!(
+                    "cast infer {}: FAILED: the walk ({counts}) left {} errors in the records' log",
+                    row.name,
+                    errors.len()
+                );
                 for e in errors.iter() {
                     println!("  logged: {e}");
                 }
             }
             (Ok((_, counts)), Want::Refused(code)) => {
                 failed += 1;
-                println!("cast infer {}: FAILED: the walk ({counts}) was not refused (wanted {code})", row.name);
+                println!(
+                    "cast infer {}: FAILED: the walk ({counts}) was not refused (wanted {code})",
+                    row.name
+                );
             }
             (Err(e), Want::Refused(code)) => {
                 let mut said = CapString::new();
@@ -783,7 +842,11 @@ fn casts_to_inferred_targets_check_over_records() {
                     println!("cast infer {}: refused as wanted ({code})", row.name);
                 } else {
                     failed += 1;
-                    println!("cast infer {}: FAILED: refused, but not with {code}: {}", row.name, said.as_str());
+                    println!(
+                        "cast infer {}: FAILED: refused, but not with {code}: {}",
+                        row.name,
+                        said.as_str()
+                    );
                 }
             }
             (Err(e), Want::Clean(_)) => {
@@ -795,5 +858,8 @@ fn casts_to_inferred_targets_check_over_records() {
             }
         }
     }
-    assert_eq!(failed, 0, "rows whose walk was not as wanted (each printed above with its refusal)");
+    assert_eq!(
+        failed, 0,
+        "rows whose walk was not as wanted (each printed above with its refusal)"
+    );
 }

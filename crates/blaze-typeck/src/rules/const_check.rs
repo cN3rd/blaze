@@ -17,7 +17,6 @@
 //! - Bodies marked `#[rustc_do_not_const_check]` (`core::panicking::panic_fmt`, intrinsic
 //!   fallbacks) skip const-checking, matching rustc.
 
-
 use crate::body::Expr;
 use crate::diag::{About, At, ConstCallOp, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
@@ -36,7 +35,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // Earlier effect or inference errors do not make an inline capture legal.
         let check_calls = self.errors == 0;
         let verify_try = !self.const_try_discharges().is_empty();
-        if !verify_try && !check_calls && !body.exprs.iter().any(|x| matches!(x, Expr::ConstBlock { .. })) {
+        if !verify_try
+            && !check_calls
+            && !body.exprs.iter().any(|x| matches!(x, Expr::ConstBlock { .. }))
+        {
             return Ok(());
         }
         let owner_attrs = self.reads.attrs(body.owner)?;
@@ -46,7 +48,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let check_calls = check_calls && !owner_attrs.do_not_const_check();
         let initializer = verify_try && self.owner_discharges_const_try()?;
         let owner_is_const = owner_attrs.is_const_body() || owner_attrs.is_const_initializer();
-        if !verify_try && !owner_is_const
+        if !verify_try
+            && !owner_is_const
             && !body
                 .exprs
                 .iter()
@@ -59,15 +62,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // when ordinary call diagnostics are suppressed.
         let mut pending = alloc::vec::Vec::<bool>::new();
         if verify_try {
-            ({ crate::error::resize(&mut pending, body.exprs.len(), false) }).map_err(table_alloc)?;
+            ({ crate::error::resize(&mut pending, body.exprs.len(), false) })
+                .map_err(table_alloc)?;
             for record in self.const_try_discharges() {
                 let e = ExprId(record.expr_index);
                 let malformed = CheckError::Malformed(Malformed::Expr(e));
                 let mark = pending.get_mut(e.ix()).ok_or(malformed)?;
-                let site = super::const_try::detect_desugared_try_match(&body, e).ok_or(malformed)?;
+                let site =
+                    super::const_try::detect_desugared_try_match(&body, e).ok_or(malformed)?;
                 let residual = site.residual_operand(&body).ok_or(malformed)?;
-                if *mark || self.has_callee(site.residual_call)
-                    || [residual, site.break_body, site.residual_call].into_iter()
+                if *mark
+                    || self.has_callee(site.residual_call)
+                    || [residual, site.break_body, site.residual_call]
+                        .into_iter()
                         .any(|id| self.reached.get(id.ix()) != Some(&true))
                     || self.checked_expr_ty(site.break_body)? != self.common.never
                     || self.checked_expr_ty(site.residual_call)? != self.common.never
@@ -92,7 +99,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut overloaded = alloc::vec::Vec::<ExprId>::new();
         if check_calls {
             for &(e, tr, name, _) in self.projected.iter() {
-                if name == Some(Name::of("Output")) && matches!(body.expr(e)?, Expr::Index { .. })
+                if name == Some(Name::of("Output"))
+                    && matches!(body.expr(e)?, Expr::Index { .. })
                     && self.reads.lang_item(LangItem::Index)? == Some(tr)
                 {
                     overloaded.push(e);
@@ -120,7 +128,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 continue;
             }
             let inline = matches!(x, Expr::ConstBlock { .. });
-            if let Some(mark) = pending.get_mut(e.ix()) && *mark {
+            if let Some(mark) = pending.get_mut(e.ix())
+                && *mark
+            {
                 if !can_discharge {
                     return Err(CheckError::Malformed(Malformed::Expr(e)).into());
                 }
@@ -129,12 +139,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if inline {
                 boundary = Some(e);
                 if bound_in.is_empty() {
-                    ({ crate::error::resize(&mut bound_in, body.pats.len(), None) }).map_err(table_alloc)?;
+                    ({ crate::error::resize(&mut bound_in, body.pats.len(), None) })
+                        .map_err(table_alloc)?;
                 }
             }
-            if !logical && !owner_attrs.do_not_const_check()
+            if !logical
+                && !owner_attrs.do_not_const_check()
                 && let (Some(block), Expr::Local(p)) = (boundary, x)
-                && *bound_in.get(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? != Some(block)
+                && *bound_in.get(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))?
+                    != Some(block)
             {
                 let ty = self.checked_expr_ty(e)?;
                 self.diag(DiagCode::ConstBlockRuntimeLocal, At::Expr(e), About::found(ty));
@@ -163,15 +176,25 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         (LangItem::Index, Name::of("index"))
                     };
                     if let Some(tr) = self.need_lang(lang, At::Expr(e))? {
-                        if let Some(item) = self.reads.assoc_item(tr, name)?.map(|method| method.item) {
+                        if let Some(item) =
+                            self.reads.assoc_item(tr, name)?.map(|method| method.item)
+                        {
                             self.check_const_callee(e, item)?;
                         } else {
                             self.diag(DiagCode::NoMethod, At::Expr(e), About::name(name));
                         }
                     }
-                } else if matches!(x, Expr::MethodCall { .. } | Expr::Binary { .. } | Expr::Unary { .. } | Expr::AssignOp { .. }) {
+                } else if matches!(
+                    x,
+                    Expr::MethodCall { .. }
+                        | Expr::Binary { .. }
+                        | Expr::Unary { .. }
+                        | Expr::AssignOp { .. }
+                ) {
                     if let Some((k, args)) = self.last_callee(e) {
-                        if matches!(x, Expr::MethodCall { .. }) || !self.operator_settled_builtin(e, args)? {
+                        if matches!(x, Expr::MethodCall { .. })
+                            || !self.operator_settled_builtin(e, args)?
+                        {
                             self.check_const_callee(e, k)?;
                         }
                     }
@@ -190,8 +213,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     // children, including each leaf of destructuring and arm patterns.
                     self.collect_expr_children(e, &mut kids, &mut pats, true)?;
                     while let Some(p) = pats.pop() {
-                        remaining = remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
-                        *bound_in.get_mut(p.ix()).ok_or(CheckError::Malformed(Malformed::Pat(p)))? = Some(block);
+                        remaining =
+                            remaining.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
+                        *bound_in
+                            .get_mut(p.ix())
+                            .ok_or(CheckError::Malformed(Malformed::Pat(p)))? = Some(block);
                         self.pat_children(p, &mut pats)?;
                         if pats.len() > remaining {
                             return Err(CheckError::Limit(Limit::Steps).into());
@@ -246,7 +272,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if let TyView::Ref(_, inner) | TyView::OutRef(inner) = view {
                 ty = inner;
             } else {
-                return Ok(matches!(view, TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. }));
+                return Ok(matches!(
+                    view,
+                    TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. }
+                ));
             }
         }
         Err(CheckError::Limit(Limit::Table).into())
@@ -281,7 +310,14 @@ fn const_index_checks_the_selected_place_method_and_skips_builtin_access() {
     let array = fx.array(word, 1);
     let table = fx.strukt("Table", 0, &[("cells", array)]);
     let ty = crate::fixture::Fx::adt(&mut fx, table, &[]);
-    fx.imp("Index for Table", 0, ty, Some((index, &[size])), &[("Output", word)], Default::default());
+    fx.imp(
+        "Index for Table",
+        0,
+        ty,
+        Some((index, &[size])),
+        &[("Output", word)],
+        Default::default(),
+    );
     fx.imp("IndexMut for Table", 0, ty, Some((index_mut, &[size])), &[], Default::default());
     let owner = fx.func("f", 0, &[ty, array], word, Default::default());
     fx.set_const_fn(owner);
@@ -301,7 +337,8 @@ fn const_index_checks_the_selected_place_method_and_skips_builtin_access() {
     let stmt = b.semi(assign);
     let tail = at(&mut b, t);
     let root = b.block(&[stmt], Some(tail));
-    let (checked, _) = crate::suite::check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
+    let (checked, _) =
+        crate::suite::check_body_by(&fx, &b, owner, root, Plant::None, InferPlant::None, false);
     assert_eq!(checked.diags.len(), 2, "{:?}", checked.diags);
     for (expr, method) in [(lhs, write), (tail, read)] {
         assert!(checked.diags.iter().any(|d| d.code == DiagCode::NonConstCall

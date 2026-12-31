@@ -117,8 +117,22 @@ fn deref_coercion_normalizes_source_alias_before_borrow_coercion() {
     let holder_ok_ty = fx.adt(holder_ok, &[]);
     let holder_bad = fx.strukt("HolderBad", 0, &[]);
     let holder_bad_ty = fx.adt(holder_bad, &[]);
-    fx.imp("impl Index<usize> for HolderOk", 0, holder_ok_ty, Some((idx_tr, &[usize_])), &[("Output", rr_str)], Default::default());
-    fx.imp("impl Index<usize> for HolderBad", 0, holder_bad_ty, Some((idx_tr, &[usize_])), &[("Output", r_u8)], Default::default());
+    fx.imp(
+        "impl Index<usize> for HolderOk",
+        0,
+        holder_ok_ty,
+        Some((idx_tr, &[usize_])),
+        &[("Output", rr_str)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Index<usize> for HolderBad",
+        0,
+        holder_bad_ty,
+        Some((idx_tr, &[usize_])),
+        &[("Output", r_u8)],
+        Default::default(),
+    );
     fx.func("words", 0, &[r_str], unit, Default::default());
     let f_ok = fx.func("f_ok", 0, &[holder_ok_ty, usize_], unit, Default::default());
     let f_bad = fx.func("f_bad", 0, &[holder_bad_ty, usize_], unit, Default::default());

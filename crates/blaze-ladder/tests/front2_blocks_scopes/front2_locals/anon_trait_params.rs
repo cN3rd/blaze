@@ -29,7 +29,8 @@ use super::PRELUDE;
 /// `#[allow(unused)] u8`, `self: &Self`), lifetime elision (`fn(&u8) -> &u8`,
 /// `fn(&self, &u8) -> &u8`), default trait methods (calling anonymous-param methods and using
 /// tuple / `ref` patterns in 2015), and dyn dispatch on an anonymous-param trait.
-const RUST_2015_PROGRAM: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, arbitrary_self_types)]
+const RUST_2015_PROGRAM: &str =
+    "#![feature(no_core, lang_items, intrinsics, rustc_attrs, arbitrary_self_types)]
 #![no_core]
 #![no_main]
 #![allow(internal_features)]
@@ -316,9 +317,20 @@ fn with_crate(
     ];
     let files: &[SourceFile<'_>] = if with_prelude { &files_two } else { &files_one };
     let tc = Toolchain::none();
-    let new = NewFront { package: "anon_trait", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts({edition}): {e}"));
+    let new = NewFront {
+        package: "anon_trait",
+        edition,
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts({edition}): {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs({edition}): {e}"));
     let crates = inputs.crates();
@@ -326,7 +338,11 @@ fn with_crate(
     f(&names, files);
 }
 
-fn lib_key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static str) -> blaze_ids::id::ItemKey {
+fn lib_key_of(
+    names: &blaze_scope::resolve::Names<'_>,
+    ns: Namespace,
+    name: &'static str,
+) -> blaze_ids::id::ItemKey {
     let segments: &[&str] = &[name];
     let written = Written { kind: PathKind::Plain, segments };
     let found = names::path(names, names.root(0), ns, written)
@@ -338,7 +354,12 @@ fn lib_key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'st
 /// complex anonymous parameter types, lifetime elision, default trait methods, and dyn dispatch.
 #[test]
 fn rust_2015_anonymous_trait_params_run_end_to_end() {
-    let new = NewFront { package: "anon_2015", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront {
+        package: "anon_2015",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
     let files = [
         SourceFile { path: "src/main.rs", text: RUST_2015_PROGRAM },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
@@ -363,7 +384,10 @@ fn rust_2015_heads_lifetimes_dyn_and_lazy_program_succeed() {
         let main = checker_of(lib_key_of(names, Namespace::Values, "main"));
         let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
             .unwrap_or_else(|e| panic!("LazyProgram (2015): {e}"));
-        crate::must_some(lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")), "main has a body");
+        crate::must_some(
+            lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")),
+            "main has a body",
+        );
 
         // `DynAnon` (anonymous `u8`) is dyn-compatible; `HashWord` (anonymous `Self`) is not.
         let dyn_anon = checker_of(lib_key_of(names, Namespace::Types, "DynAnon"));
@@ -378,8 +402,12 @@ fn rust_2015_heads_lifetimes_dyn_and_lazy_program_succeed() {
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         let elide_lib = lib_key_of(names, Namespace::Types, "Elide");
         let elide = checker_of(elide_lib);
-        store.ensure(names, &mut front.keys, Want::Members(hash_word_lib)).unwrap_or_else(|e| panic!("HashWord members: {e:?}"));
-        store.ensure(names, &mut front.keys, Want::Members(elide_lib)).unwrap_or_else(|e| panic!("Elide members: {e:?}"));
+        store
+            .ensure(names, &mut front.keys, Want::Members(hash_word_lib))
+            .unwrap_or_else(|e| panic!("HashWord members: {e:?}"));
+        store
+            .ensure(names, &mut front.keys, Want::Members(elide_lib))
+            .unwrap_or_else(|e| panic!("Elide members: {e:?}"));
 
         let hw_fn = member_key_of(hash_word, MemberKind::Fn, "hash_word");
         let echo_fn = member_key_of(elide, MemberKind::Fn, "echo");
@@ -392,20 +420,41 @@ fn rust_2015_heads_lifetimes_dyn_and_lazy_program_succeed() {
             ("Elide::with_self", with_self_fn),
             ("Elide::explicit", explicit_fn),
         ] {
-            assert!(store.fns.contains_key(&k), "{label} head missing; gap={:?}", store.fn_gaps.get(&k));
-            assert!(!store.fn_gaps.contains_key(&k), "{label} unexpected gap: {:?}", store.fn_gaps.get(&k));
-            assert!(store.regions.made(k).is_some(), "{label} regions unread: {:?}", store.regions.unread(k));
+            assert!(
+                store.fns.contains_key(&k),
+                "{label} head missing; gap={:?}",
+                store.fn_gaps.get(&k)
+            );
+            assert!(
+                !store.fn_gaps.contains_key(&k),
+                "{label} unexpected gap: {:?}",
+                store.fn_gaps.get(&k)
+            );
+            assert!(
+                store.regions.made(k).is_some(),
+                "{label} regions unread: {:?}",
+                store.regions.unread(k)
+            );
         }
 
         // Lifetime elision checks via `fn_life`:
         // `fn echo(&u8) -> &u8`: input 0 and output share `Anon(0)`.
-        let echo_life = store.fn_life(names, &front.keys, echo_fn).unwrap_or_else(|e| panic!("echo fn_life: {e:?}"));
+        let echo_life = store
+            .fn_life(names, &front.keys, echo_fn)
+            .unwrap_or_else(|e| panic!("echo fn_life: {e:?}"));
         assert_eq!(echo_life.regions.as_slice(), &[Region::Anon(0), Region::Anon(0)]);
         // `fn with_self(&self, &u8) -> &u8`: receiver `Anon(0)`, arg 1 `Anon(1)`, output `Anon(0)`.
-        let ws_life = store.fn_life(names, &front.keys, with_self_fn).unwrap_or_else(|e| panic!("with_self fn_life: {e:?}"));
-        assert_eq!(ws_life.regions.as_slice(), &[Region::Anon(0), Region::Anon(1), Region::Anon(0)]);
+        let ws_life = store
+            .fn_life(names, &front.keys, with_self_fn)
+            .unwrap_or_else(|e| panic!("with_self fn_life: {e:?}"));
+        assert_eq!(
+            ws_life.regions.as_slice(),
+            &[Region::Anon(0), Region::Anon(1), Region::Anon(0)]
+        );
         // `fn hash_word(&mut self, Self)`: receiver `Anon(0)` only.
-        let hw_life = store.fn_life(names, &front.keys, hw_fn).unwrap_or_else(|e| panic!("hash_word fn_life: {e:?}"));
+        let hw_life = store
+            .fn_life(names, &front.keys, hw_fn)
+            .unwrap_or_else(|e| panic!("hash_word fn_life: {e:?}"));
         assert_eq!(hw_life.regions.as_slice(), &[Region::Anon(0)]);
     });
 }
@@ -424,7 +473,8 @@ fn rust_2018_2021_2024_reject_anonymous_trait_params() {
                 "edition {edition}: anonymous trait parameter must be rejected by Front2Program",
             );
 
-            let mut front = Front2::new(names, &hf, files).unwrap_or_else(|e| panic!("front2 ({edition}): {e}"));
+            let mut front = Front2::new(names, &hf, files)
+                .unwrap_or_else(|e| panic!("front2 ({edition}): {e}"));
             let mut store = Store::new(front.index.lang("sized"), front.frame);
             let hash_word_lib = lib_key_of(names, Namespace::Types, "HashWord");
             let hw_fn = member_key_of(checker_of(hash_word_lib), MemberKind::Fn, "hash_word");

@@ -3,12 +3,11 @@
 use blaze_lir::cfg::CfgAnalysis;
 use blaze_tier::CallClobbers;
 
-use crate::scalar::{at, set_at, vec_filled};
 use super::mfunc::{
-    MBlock, MCond, MFunc, MInstFlags, MNoteKind, MOp, MReg, NO_NOTE, NO_VFLAG, PReg,
-    a64_abi,
+    MBlock, MCond, MFunc, MInstFlags, MNoteKind, MOp, MReg, NO_NOTE, NO_VFLAG, PReg, a64_abi,
 };
 use super::mra::{to_idx, visit_op_defs, visit_op_uses};
+use crate::scalar::{at, set_at, vec_filled};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct EdgeCselStats {
@@ -237,8 +236,10 @@ impl Replacement {
 }
 
 fn hoist(func: &MFunc, br: &Branch, live: &[(u64, u64)]) -> Option<Replacement> {
-    let tested = if let MOp::Cbz { rt, .. } | MOp::Cbnz { rt, .. }
-        | MOp::Tbz { rt, .. } | MOp::Tbnz { rt, .. } = br.op
+    let tested = if let MOp::Cbz { rt, .. }
+    | MOp::Cbnz { rt, .. }
+    | MOp::Tbz { rt, .. }
+    | MOp::Tbnz { rt, .. } = br.op
     {
         reg_mask(rt)
     } else {
@@ -383,7 +384,8 @@ fn rewrite(func: &mut MFunc, br: &Branch, replacement: &Replacement) -> Option<(
                         out.copy_inst_from(func, mov.inst)?;
                     }
                     if taken != other {
-                        let inst = out.try_push_inst(retarget(br.op, *taken), flags(func, br.inst))?;
+                        let inst =
+                            out.try_push_inst(retarget(br.op, *taken), flags(func, br.inst))?;
                         out.set_vflag_use(inst, use_flag);
                     }
                     if Some(*other) != next || (taken != other && br.has_b) {
@@ -458,15 +460,11 @@ pub fn optimize_edge_csel_post_ra(func: &mut MFunc) -> EdgeCselStats {
             return false;
         }
         let cfg = dominators.get_or_insert_with(|| {
-            CfgAnalysis::build_from_edges(
-                func.block_insts.len(),
-                entry.0,
-                |b, emit| {
-                    for succ in func.block_succs(MBlock(b)) {
-                        emit(succ.0);
-                    }
-                },
-            )
+            CfgAnalysis::build_from_edges(func.block_insts.len(), entry.0, |b, emit| {
+                for succ in func.block_succs(MBlock(b)) {
+                    emit(succ.0);
+                }
+            })
         });
         cfg.dominates(join.0, block.0)
     };
@@ -530,19 +528,21 @@ pub(super) fn explicit_phys_masks(op: &MOp, copy_pairs: &[(MReg, MReg)]) -> (u64
 }
 
 #[cfg(all(test, target_arch = "aarch64", target_os = "macos"))]
-pub(super) fn test_executable<'a>(
-    func: &MFunc,
-) -> blaze_launch_rt::exec::Executable {
+pub(super) fn test_executable<'a>(func: &MFunc) -> blaze_launch_rt::exec::Executable {
     use super::mfunc::{mencode_preverified, mverify};
     use blaze_launch_rt::exec::Executable;
 
     assert_eq!(mverify(func), Ok(()));
-    let encoded = crate::test_support::must_ok_msg(mencode_preverified(func), "encode verified fixture");
-    crate::test_support::must_ok_msg(Executable::written(encoded.words.len() * 4, 0, |code, _| {
-        for (out, word) in code.chunks_exact_mut(4).zip(encoded.words.as_slice()) {
-            out.copy_from_slice(&word.to_le_bytes());
-        }
-    }), "map fixture executable")
+    let encoded =
+        crate::test_support::must_ok_msg(mencode_preverified(func), "encode verified fixture");
+    crate::test_support::must_ok_msg(
+        Executable::written(encoded.words.len() * 4, 0, |code, _| {
+            for (out, word) in code.chunks_exact_mut(4).zip(encoded.words.as_slice()) {
+                out.copy_from_slice(&word.to_le_bytes());
+            }
+        }),
+        "map fixture executable",
+    )
 }
 
 #[cfg(test)]
@@ -568,11 +568,7 @@ mod tests {
     const VFLAG: u32 = 7;
 
     fn new_func() -> MFunc {
-        MFunc::new(MFuncOpts {
-            os: Os::MacOs,
-            is_ssa: false,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     fn mov(dst: MReg, src: MReg) -> MOp {
@@ -583,11 +579,7 @@ mod tests {
         MOp::MovImm { dst, imm, wide: true }
     }
 
-    fn trampoline(
-        dst: MReg,
-        tested: MReg,
-        separate_exit: bool,
-    ) -> MFunc {
+    fn trampoline(dst: MReg, tested: MReg, separate_exit: bool) -> MFunc {
         let mut func = new_func();
         let entry = func.new_block(false);
         let edge = func.new_block(false);
@@ -614,12 +606,7 @@ mod tests {
         func
     }
 
-    fn diamond_fixture(
-        taken: &[MOp],
-        other: &[MOp],
-        compare: bool,
-        vuse: u32,
-    ) -> MFunc {
+    fn diamond_fixture(taken: &[MOp], other: &[MOp], compare: bool, vuse: u32) -> MFunc {
         let mut func = new_func();
         let entry = func.new_block(false);
         let true_edge = func.new_block(false);
@@ -681,12 +668,15 @@ mod tests {
         let live = super::live_in(&func);
         let before_setup: u64 = (1 << 1) | (1 << 2);
         let in_loop: u64 = (1 << 2) | (1 << 9);
-        assert_eq!(live.as_slice(), &[
-            (before_setup, before_setup),
-            (before_setup, in_loop),
-            (in_loop, in_loop),
-            (in_loop, in_loop),
-        ]);
+        assert_eq!(
+            live.as_slice(),
+            &[
+                (before_setup, before_setup),
+                (before_setup, in_loop),
+                (in_loop, in_loop),
+                (in_loop, in_loop),
+            ]
+        );
     }
 
     #[test]
@@ -792,12 +782,8 @@ mod tests {
 
     #[test]
     fn edge_csel_refuses_aliasing_and_missing_live_flags() {
-        let mut alias = diamond_fixture(
-            &[mov(X0, X1), mov(X1, X2)],
-            &[mov(X1, X0), mov(X0, X3)],
-            true,
-            VFLAG,
-        );
+        let mut alias =
+            diamond_fixture(&[mov(X0, X1), mov(X1, X2)], &[mov(X1, X0), mov(X0, X3)], true, VFLAG);
         let mut no_flags = diamond_fixture(&[mov(X0, X1)], &[mov(X0, X2)], false, NO_VFLAG);
         assert_eq!(mverify(&alias), Ok(()));
         assert_eq!(optimize_edge_csel_post_ra(&mut alias), EdgeCselStats::default());
@@ -869,91 +855,94 @@ mod tests {
                     MOp::B { target: next } => target = Some(next),
                     MOp::Ret => return reg[0],
                     op @ (MOp::Mov { .. }
-                        | MOp::MovImm { .. }
-                        | MOp::MovSp { .. }
-                        | MOp::AddImm { .. }
-                        | MOp::SubImm { .. }
-                        | MOp::AddReg { .. }
-                        | MOp::SubReg { .. }
-                        | MOp::AddExt { .. }
-                        | MOp::SubExt { .. }
-                        | MOp::LogicalImm { .. }
-                        | MOp::LogicalReg { .. }
-                        | MOp::Mvn { .. }
-                        | MOp::ShiftVar { .. }
-                        | MOp::Ubfm { .. }
-                        | MOp::Sbfm { .. }
-                        | MOp::Bfxil { .. }
-                        | MOp::Extr { .. }
-                        | MOp::Rbit { .. }
-                        | MOp::Clz { .. }
-                        | MOp::Rev { .. }
-                        | MOp::Mul { .. }
-                        | MOp::Madd { .. }
-                        | MOp::Msub { .. }
-                        | MOp::Umulh { .. }
-                        | MOp::Smulh { .. }
-                        | MOp::CarryAddSub { .. }
-                        | MOp::Udiv { .. }
-                        | MOp::Sdiv { .. }
-                        | MOp::Umin { .. }
-                        | MOp::Umax { .. }
-                        | MOp::Smin { .. }
-                        | MOp::Smax { .. }
-                        | MOp::CmpImm { .. }
-                        | MOp::CmpReg { .. }
-                        | MOp::TstImm { .. }
-                        | MOp::TstReg { .. }
-                        | MOp::CcmpImm { .. }
-                        | MOp::CcmpReg { .. }
-                        | MOp::Csel { .. }
-                        | MOp::Csinc { .. }
-                        | MOp::Csinv { .. }
-                        | MOp::Csneg { .. }
-                        | MOp::Ldr { .. }
-                        | MOp::Str { .. }
-                        | MOp::Ldp { .. }
-                        | MOp::Stp { .. }
-                        | MOp::FpAlu { .. }
-                        | MOp::FpCmp { .. }
-                        | MOp::Fcsel { .. }
-                        | MOp::VecAlu { .. }
-                        | MOp::Adrp { .. }
-                        | MOp::AddLo12 { .. }
-                        | MOp::AdrTable { .. }
-                        | MOp::Bl
-                        | MOp::BExt
-                        | MOp::Blr { .. }
-                        | MOp::Br { .. }
-                        | MOp::BCond { .. }
-                        | MOp::Cbz { .. }
-                        | MOp::Cbnz { .. }
-                        | MOp::Tbz { .. }
-                        | MOp::Tbnz { .. }
-                        | MOp::Brk { .. }
-                        | MOp::Prfm { .. }
-                        | MOp::Crc32 { .. }
-                        | MOp::Sha256H { .. }
-                        | MOp::Sha256H2 { .. }
-                        | MOp::Sha256Su0 { .. }
-                        | MOp::Sha256Su1 { .. }
-                        | MOp::Ldar { .. }
-                        | MOp::Stlr { .. }
-                        | MOp::LseRmw { .. }
-                        | MOp::LseCas { .. }
-                        | MOp::Ldxr { .. }
-                        | MOp::Stxr { .. }
-                        | MOp::Udf
-                        | MOp::Nop
-                        | MOp::ParallelCopy { .. }
-                        | MOp::RawWord { .. }) => panic!("unexpected fixture instruction {op:?}"),
+                    | MOp::MovImm { .. }
+                    | MOp::MovSp { .. }
+                    | MOp::AddImm { .. }
+                    | MOp::SubImm { .. }
+                    | MOp::AddReg { .. }
+                    | MOp::SubReg { .. }
+                    | MOp::AddExt { .. }
+                    | MOp::SubExt { .. }
+                    | MOp::LogicalImm { .. }
+                    | MOp::LogicalReg { .. }
+                    | MOp::Mvn { .. }
+                    | MOp::ShiftVar { .. }
+                    | MOp::Ubfm { .. }
+                    | MOp::Sbfm { .. }
+                    | MOp::Bfxil { .. }
+                    | MOp::Extr { .. }
+                    | MOp::Rbit { .. }
+                    | MOp::Clz { .. }
+                    | MOp::Rev { .. }
+                    | MOp::Mul { .. }
+                    | MOp::Madd { .. }
+                    | MOp::Msub { .. }
+                    | MOp::Umulh { .. }
+                    | MOp::Smulh { .. }
+                    | MOp::CarryAddSub { .. }
+                    | MOp::Udiv { .. }
+                    | MOp::Sdiv { .. }
+                    | MOp::Umin { .. }
+                    | MOp::Umax { .. }
+                    | MOp::Smin { .. }
+                    | MOp::Smax { .. }
+                    | MOp::CmpImm { .. }
+                    | MOp::CmpReg { .. }
+                    | MOp::TstImm { .. }
+                    | MOp::TstReg { .. }
+                    | MOp::CcmpImm { .. }
+                    | MOp::CcmpReg { .. }
+                    | MOp::Csel { .. }
+                    | MOp::Csinc { .. }
+                    | MOp::Csinv { .. }
+                    | MOp::Csneg { .. }
+                    | MOp::Ldr { .. }
+                    | MOp::Str { .. }
+                    | MOp::Ldp { .. }
+                    | MOp::Stp { .. }
+                    | MOp::FpAlu { .. }
+                    | MOp::FpCmp { .. }
+                    | MOp::Fcsel { .. }
+                    | MOp::VecAlu { .. }
+                    | MOp::Adrp { .. }
+                    | MOp::AddLo12 { .. }
+                    | MOp::AdrTable { .. }
+                    | MOp::Bl
+                    | MOp::BExt
+                    | MOp::Blr { .. }
+                    | MOp::Br { .. }
+                    | MOp::BCond { .. }
+                    | MOp::Cbz { .. }
+                    | MOp::Cbnz { .. }
+                    | MOp::Tbz { .. }
+                    | MOp::Tbnz { .. }
+                    | MOp::Brk { .. }
+                    | MOp::Prfm { .. }
+                    | MOp::Crc32 { .. }
+                    | MOp::Sha256H { .. }
+                    | MOp::Sha256H2 { .. }
+                    | MOp::Sha256Su0 { .. }
+                    | MOp::Sha256Su1 { .. }
+                    | MOp::Ldar { .. }
+                    | MOp::Stlr { .. }
+                    | MOp::LseRmw { .. }
+                    | MOp::LseCas { .. }
+                    | MOp::Ldxr { .. }
+                    | MOp::Stxr { .. }
+                    | MOp::Udf
+                    | MOp::Nop
+                    | MOp::ParallelCopy { .. }
+                    | MOp::RawWord { .. }) => panic!("unexpected fixture instruction {op:?}"),
                 }
                 if target.is_some() {
                     break;
                 }
             }
             block = target.unwrap_or_else(|| {
-                *must_some_msg(func.block_order.iter().skip_while(|&&id| id != block).nth(1), "fallthrough")
+                *must_some_msg(
+                    func.block_order.iter().skip_while(|&&id| id != block).nth(1),
+                    "fallthrough",
+                )
             });
         }
         panic!("fixture did not return");
@@ -976,9 +965,7 @@ mod tests {
                     match select_form {
                         0 => diamond_fixture(&[mov(X0, X1)], &[mov(X0, src)], true, VFLAG),
                         1 => diamond_fixture(&[imm(X0, 0)], &[imm(X0, 1)], true, VFLAG),
-                        2 => {
-                            diamond_fixture(&[imm(X0, 0)], &[imm(X0, u64::MAX)], true, VFLAG)
-                        }
+                        2 => diamond_fixture(&[imm(X0, 0)], &[imm(X0, u64::MAX)], true, VFLAG),
                         _ => diamond_fixture(&[mov(X0, X1)], &[], true, NO_VFLAG),
                     }
                 } else {
@@ -1006,10 +993,9 @@ mod tests {
 
     #[test]
     fn edge_hoist_preserves_internal_fast_call_and_tailcall_args() {
-        for (call_op, call_flags, is_tail) in [
-            (MOp::Bl, MInstFlags::CALL, false),
-            (MOp::BExt, MInstFlags::TERMINATOR, true),
-        ] {
+        for (call_op, call_flags, is_tail) in
+            [(MOp::Bl, MInstFlags::CALL, false), (MOp::BExt, MInstFlags::TERMINATOR, true)]
+        {
             let mut func = new_func();
             let entry = func.new_block(false);
             let taken = func.new_block(false);
@@ -1058,13 +1044,8 @@ mod tests {
 
     #[test]
     fn edge_csel_rewrite_verifies_after_eliminating_trampoline() {
-
         let mut func = MFunc::with_capacity(
-            MFuncOpts {
-                os: Os::MacOs,
-                is_ssa: false,
-                ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            },
+            MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS },
             16,
             4,
             0,

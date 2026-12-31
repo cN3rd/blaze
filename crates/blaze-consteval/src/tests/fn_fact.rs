@@ -31,7 +31,11 @@ fn a_missing_fact_is_a_pending_typed_refusal() {
     );
     // The world reads the fact: `unread` is a `const fn`.
     w.set_kind("unread", FnKind::Const);
-    assert_eq!(eval_int(&mut w, "M2"), Ok(1), "`g`'s code waited for the fact: compiled again, it calls `unread`");
+    assert_eq!(
+        eval_int(&mut w, "M2"),
+        Ok(1),
+        "`g`'s code waited for the fact: compiled again, it calls `unread`"
+    );
 }
 
 /// Control, the old form: a callee whose head was read and has no `const` is refused as not

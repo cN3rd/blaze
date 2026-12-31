@@ -2,8 +2,8 @@
 
 use super::super::{CheckDemand, CheckLints, stats_line};
 use super::{
-    CheckScope, Fixture, install_test_shelf, run_check_in, run_check_opts,
-    write_file, write_file_in,
+    CheckScope, Fixture, install_test_shelf, run_check_in, run_check_opts, write_file,
+    write_file_in,
 };
 
 /// Rule 23 causal test for demand-driven reachable-only body checking:
@@ -21,7 +21,8 @@ use super::{
 ///    `dep_lib::dead_0` does NOT enter `dep_lib` bodies during `CheckScope::Bin` start,
 ///    while `blaze check` (`CheckScope::Whole`) catches it eagerly.
 #[test]
-fn demand_driven_dep_bodies_skips_dep_stage_bodies_catches_target_errors_and_preserves_blaze_check() {
+fn demand_driven_dep_bodies_skips_dep_stage_bodies_catches_target_errors_and_preserves_blaze_check()
+{
     let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
 
@@ -91,7 +92,8 @@ fn main() { let _ = dep_lib::used(); }
         "bodies_skipped_unreachable must sum dep (11) + unreachable target (1)"
     );
     assert_eq!(
-        bin_cold.stages[blaze_engine::Stage::Bodies.index()].entered, 1,
+        bin_cold.stages[blaze_engine::Stage::Bodies.index()].entered,
+        1,
         "only main may enter eager Stage::Bodies"
     );
     assert!(
@@ -108,11 +110,18 @@ fn main() { let _ = dep_lib::used(); }
     // 3. `blaze check` (`CheckScope::Whole`, `skip_lints = false`) is 100% thorough:
     //    never certifies from `CheckScope::Bin`, skips 0 bodies, reuses `main` by identical
     //    per-item store key, and checks all 12 previously unvisited bodies!
-    let (whole_errs, whole_checked) = run_check_opts(&io, toolchain, CheckScope::Whole, false, None);
+    let (whole_errs, whole_checked) =
+        run_check_opts(&io, toolchain, CheckScope::Whole, false, None);
     assert_eq!((whole_errs, whole_checked.failures), (0, 0));
-    assert!(!whole_checked.certified, "blaze check must never certify from a narrower Bin start answer");
+    assert!(
+        !whole_checked.certified,
+        "blaze check must never certify from a narrower Bin start answer"
+    );
     assert_eq!(whole_checked.eager_dep_bodies_skipped, 0, "blaze check must skip 0 dep bodies");
-    assert_eq!(whole_checked.bodies_skipped_unreachable, 0, "blaze check must skip 0 unreachable bodies");
+    assert_eq!(
+        whole_checked.bodies_skipped_unreachable, 0,
+        "blaze check must skip 0 unreachable bodies"
+    );
     assert!(
         whole_checked.stages[blaze_engine::Stage::Bodies.index()].entered >= 12,
         "blaze check must eagerly check app_unused + all 11 dep_lib bodies (entered={})",
@@ -221,7 +230,10 @@ test = false
 
     let bin_scope = CheckScope::Bin { package: "app", root: "src/main.rs" };
     assert!(CheckDemand::from_scope(bin_scope, CheckLints::Skip).is_reachable_only());
-    assert_eq!(CheckDemand::from_scope(CheckScope::Whole, CheckLints::Run), CheckDemand::AllWorkspaceBodies);
+    assert_eq!(
+        CheckDemand::from_scope(CheckScope::Whole, CheckLints::Run),
+        CheckDemand::AllWorkspaceBodies
+    );
 
     let (bin_errs, bin_checked) = run_check_in(&io, "wt_build", toolchain, bin_scope, true, None);
     assert_eq!((bin_errs, bin_checked.failures), (0, 0), "reachable-only bin check must be clean");
@@ -250,8 +262,13 @@ test = false
     // Immediately run `blaze check` (`AllWorkspaceBodies`) on the same checkout:
     // `main` and `app::used` MUST hit cache via identical per-item store keys, so ONLY the
     // 200 remaining unvisited functions enter `Stage::Bodies`!
-    let (whole_after_errs, whole_after) = run_check_in(&io, "wt_build", toolchain, CheckScope::Whole, false, None);
-    assert_eq!((whole_after_errs, whole_after.failures), (0, 0), "blaze check after build must be clean");
+    let (whole_after_errs, whole_after) =
+        run_check_in(&io, "wt_build", toolchain, CheckScope::Whole, false, None);
+    assert_eq!(
+        (whole_after_errs, whole_after.failures),
+        (0, 0),
+        "blaze check after build must be clean"
+    );
     assert_eq!(whole_after.bodies_skipped_unreachable, 0, "AllWorkspaceBodies must skip 0 bodies");
     assert_eq!(
         whole_after.bodies_checked, 200,
@@ -267,7 +284,8 @@ test = false
     write_file_in(&io_cold, "wt_cold", "src/lib.rs", &lib_src);
     write_file_in(&io_cold, "wt_cold", "src/main.rs", main_src);
 
-    let (cold_errs, cold_whole) = run_check_in(&io_cold, "wt_cold", tc_cold, CheckScope::Whole, false, None);
+    let (cold_errs, cold_whole) =
+        run_check_in(&io_cold, "wt_cold", tc_cold, CheckScope::Whole, false, None);
     assert_eq!((cold_errs, cold_whole.failures), (0, 0));
     assert_eq!(cold_whole.bodies_skipped_unreachable, 0);
     assert_eq!(
@@ -321,26 +339,43 @@ fn main() {
     assert_eq!((errs, checked.failures), (0, 0));
     // Reachable: main, Drop::drop, cleanup, real_helper, exported_symbol, KEPT_STATIC = 6.
     // Skipped: dead_0, dead_1 = 2.
-    assert_eq!(checked.bodies_checked, 6, "main + Drop::drop + cleanup + aliased real_helper + #[no_mangle] + #[used] must all be checked");
+    assert_eq!(
+        checked.bodies_checked, 6,
+        "main + Drop::drop + cleanup + aliased real_helper + #[no_mangle] + #[used] must all be checked"
+    );
     assert_eq!(checked.bodies_skipped_unreachable, 2, "dead_0 and dead_1 must remain skipped");
 
     // Plant a type error in `cleanup()` (only reachable via implicit Drop glue — `"drop"` never
     // appears in `main`!): `CheckScope::Bin` MUST catch it eagerly!
-    write_file(&io, "src/lib.rs", &lib_src.replace("fn cleanup() -> u32 { 1 }", "fn cleanup() -> u32 { true }"));
+    write_file(
+        &io,
+        "src/lib.rs",
+        &lib_src.replace("fn cleanup() -> u32 { 1 }", "fn cleanup() -> u32 { true }"),
+    );
     let (drop_errs, _) = run_check_opts(&io, toolchain, bin_scope, true, None);
-    assert!(drop_errs > 0, "type error in helper reached via implicit Drop glue must be caught eagerly");
+    assert!(
+        drop_errs > 0,
+        "type error in helper reached via implicit Drop glue must be caught eagerly"
+    );
 
     // Plant a type error in `#[unsafe(no_mangle)] exported_symbol`: MUST be caught eagerly!
     write_file(
         &io,
         "src/lib.rs",
-        &lib_src.replace("pub extern \"C\" fn exported_symbol() -> u32 { 3 }", "pub extern \"C\" fn exported_symbol() -> u32 { true }"),
+        &lib_src.replace(
+            "pub extern \"C\" fn exported_symbol() -> u32 { 3 }",
+            "pub extern \"C\" fn exported_symbol() -> u32 { true }",
+        ),
     );
     let (export_errs, _) = run_check_opts(&io, toolchain, bin_scope, true, None);
     assert!(export_errs > 0, "type error in #[unsafe(no_mangle)] root must be caught eagerly");
 
     // Plant a type error in `#[used] static KEPT_STATIC`: MUST be caught eagerly!
-    write_file(&io, "src/lib.rs", &lib_src.replace("static KEPT_STATIC: u32 = 4;", "static KEPT_STATIC: u32 = true;"));
+    write_file(
+        &io,
+        "src/lib.rs",
+        &lib_src.replace("static KEPT_STATIC: u32 = 4;", "static KEPT_STATIC: u32 = true;"),
+    );
     let (used_errs, _) = run_check_opts(&io, toolchain, bin_scope, true, None);
     assert!(used_errs > 0, "type error in #[used] static root must be caught eagerly");
 }
@@ -436,11 +471,12 @@ fn custom_derive_and_required_signatures_keep_their_dependencies() {
 
 fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: &[&str]) {
     use super::super::{Name, ReachableSourceFile, compute_reachable_body_names};
-    use hashbrown::HashSet;
     use blaze_surface::{Edition, FileItemsView, ItemIndex};
+    use hashbrown::HashSet;
 
     let outline = blaze_zir::file_items::outline(text, Edition::E2024);
-    let bytes = outline.to_file_items(text, blaze_ids::ContentId::of("foreign callbacks", text.as_bytes()))
+    let bytes = outline
+        .to_file_items(text, blaze_ids::ContentId::of("foreign callbacks", text.as_bytes()))
         .expect("serialize outline");
     let view = FileItemsView::read(&bytes).expect("open outline");
     let path = "src/main.rs";
@@ -452,7 +488,10 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
         if crate::work::checked_body_view(view, &entry.item).is_some()
             || crate::work::expansion_entry_view(view, &entry.item, text)
         {
-            let chain = crate::signature::stored_chain(view, ItemIndex(u32::try_from(index).expect("index")));
+            let chain = crate::signature::stored_chain(
+                view,
+                ItemIndex(u32::try_from(index).expect("index")),
+            );
             let part = crate::work::body_name_from_chain(name, chain);
             parts.push(part);
             bodies.push((entry.name, part));
@@ -463,13 +502,18 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
     let plan = compute_reachable_body_names(&[file], path, &["main"]).expect("demand plan");
     assert_eq!(plan.mapped_bases.len(), roots.len() + transitive.len() + cold.len());
     let root_names: HashSet<_, foldhash::fast::FixedState> = roots.iter().copied().collect();
-    let transitive_names: HashSet<_, foldhash::fast::FixedState> = transitive.iter().copied().collect();
+    let transitive_names: HashSet<_, foldhash::fast::FixedState> =
+        transitive.iter().copied().collect();
     let cold_names: HashSet<_, foldhash::fast::FixedState> = cold.iter().copied().collect();
     for &(item, part) in &bodies {
         let root = root_names.contains(&item);
         assert_eq!(plan.root_bases.binary_search(&part).is_ok(), root, "{item}");
         let reachable = root || transitive_names.contains(&item);
-        assert_ne!(reachable, cold_names.contains(&item), "unclassified or conflicting fixture item {item}");
+        assert_ne!(
+            reachable,
+            cold_names.contains(&item),
+            "unclassified or conflicting fixture item {item}"
+        );
         assert_eq!(plan.reachable_bases.binary_search(&part).is_ok(), reachable, "{item}");
     }
 }
@@ -478,10 +522,21 @@ fn assert_outline_demand(text: &str, roots: &[&str], transitive: &[&str], cold: 
 fn reachable_calls_keep_primitive_named_inherent_methods_and_imports() {
     let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
-    write_file(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_file(&io, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    write_file(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write_file(
+        &io,
+        "Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
     // No primitive type annotations can accidentally introduce the called names.
-    write_file(&io, "src/main.rs", "
+    write_file(
+        &io,
+        "src/main.rs",
+        "
 struct Reader;
 impl Reader {
     fn u32(&self) { self.bool(); }
@@ -494,7 +549,8 @@ fn main() {
     Reader.u32();
     usize();
 }
-");
+",
+    );
     let scope = CheckScope::Bin { package: "app", root: "src/main.rs" };
     let (errs, checked) = run_check_opts(&io, toolchain, scope, true, None);
     assert_eq!((errs, checked.failures), (0, 0));
@@ -519,30 +575,50 @@ fn demand_driven_multifile_edit_discovers_newly_reachable_lib_fn() {
     for i in 0..20u32 {
         let _ = writeln!(lib_src, "pub fn unused_{i}() -> u32 {{ {i} }}");
     }
-    write_file(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_file(&io, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    write_file(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write_file(
+        &io,
+        "Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
     write_file(&io, "src/lib.rs", &lib_src);
     write_file(&io, "src/main.rs", "fn main() { let _ = app::used(); }\n");
 
     let bin_scope = CheckScope::Bin { package: "app", root: "src/main.rs" };
     let (cold_errs, cold) = run_check_opts(&io, toolchain, bin_scope, true, None);
-    assert_eq!((cold_errs, cold.failures), (0, 0), "uncalled later_used with type error must be skipped initially");
+    assert_eq!(
+        (cold_errs, cold.failures),
+        (0, 0),
+        "uncalled later_used with type error must be skipped initially"
+    );
     assert_eq!(cold.bodies_checked, 2);
     assert_eq!(cold.bodies_skipped_unreachable, 21);
 
     // Edit `src/main.rs` to call `app::later_used()` (leaving `src/lib.rs` untouched):
     // must discover and check `later_used` and report its type error!
-    write_file(&io, "src/main.rs", "fn main() { let _ = app::used(); let _ = app::later_used(); }\n");
+    write_file(
+        &io,
+        "src/main.rs",
+        "fn main() { let _ = app::used(); let _ = app::later_used(); }\n",
+    );
     let (edit_errs, edited) = run_check_opts(&io, toolchain, bin_scope, true, None);
     assert!(edit_errs > 0, "newly reachable app::later_used type error must be caught on edit");
-    assert_eq!(edited.bodies_skipped_unreachable, 20, "remaining 20 unused functions must stay skipped");
+    assert_eq!(
+        edited.bodies_skipped_unreachable, 20,
+        "remaining 20 unused functions must stay skipped"
+    );
 }
 
 const BIN: CheckScope<'static> = CheckScope::Bin { package: "app", root: "src/main.rs" };
 
 #[test]
 fn scope_demand_matrix_is_exhaustive() {
-    let test = CheckScope::Test { packages: &["app"], bin: Some("app"), bin_roots: &["src/main.rs"] };
+    let test =
+        CheckScope::Test { packages: &["app"], bin: Some("app"), bin_roots: &["src/main.rs"] };
     let export = CheckScope::Export { package: "app", root: "src/main.rs" };
     let entry = CheckDemand::ReachableFromEntry {
         entry_crate: "app",
@@ -552,8 +628,13 @@ fn scope_demand_matrix_is_exhaustive() {
     for scope in [CheckScope::Whole, test, BIN, export] {
         for lints in [CheckLints::Run, CheckLints::Skip] {
             let expected = match (scope, lints) {
-                (CheckScope::Whole | CheckScope::Test { .. }, CheckLints::Run | CheckLints::Skip)
-                | (CheckScope::Bin { .. } | CheckScope::Export { .. }, CheckLints::Run) => CheckDemand::AllWorkspaceBodies,
+                (
+                    CheckScope::Whole | CheckScope::Test { .. },
+                    CheckLints::Run | CheckLints::Skip,
+                )
+                | (CheckScope::Bin { .. } | CheckScope::Export { .. }, CheckLints::Run) => {
+                    CheckDemand::AllWorkspaceBodies
+                }
                 (CheckScope::Bin { .. } | CheckScope::Export { .. }, CheckLints::Skip) => entry,
             };
             assert_eq!(CheckDemand::from_scope(scope, lints), expected, "{scope:?} with {lints:?}");
@@ -569,7 +650,11 @@ fn single_bin(source: &str) -> (Fixture, blaze_toolchain::ToolchainId) {
         "Cargo.toml",
         "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"app\"\npath = \"src/main.rs\"\ntest = false\n",
     );
-    write_file(&io, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    write_file(
+        &io,
+        "Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
     write_file(&io, "src/main.rs", source);
     (io, toolchain)
 }
@@ -603,15 +688,23 @@ fn check_chain(observe: Observe) {
 }
 
 fn chain_names(planned: &[blaze_engine::Planned]) -> [(blaze_drive::Name, blaze_drive::Name); 5] {
-    let file = planned.iter().find(|p| p.name.kind == blaze_drive::Kind::BodyCheck).expect("chain body").file;
+    let file = planned
+        .iter()
+        .find(|p| p.name.kind == blaze_drive::Kind::BodyCheck)
+        .expect("chain body")
+        .file;
     let signatures = crate::signature::SignatureFile::new(b"src/main.rs");
     let outline = blaze_zir::file_items::outline(CHAIN, blaze_surface::Edition::E2024);
     ["main", "helper", "leaf", "unused", "other"].map(|name| {
-        let item = outline.items().iter().find(|item| {
-            item.kind() == blaze_surface::ItemKind::Function
-                && item.name.is_some_and(|range| item.text(CHAIN, range) == name)
-                && crate::work::checked_body(&outline, item).is_some()
-        }).expect("named function with a body task");
+        let item = outline
+            .items()
+            .iter()
+            .find(|item| {
+                item.kind() == blaze_surface::ItemKind::Function
+                    && item.name.is_some_and(|range| item.text(CHAIN, range) == name)
+                    && crate::work::checked_body(&outline, item).is_some()
+            })
+            .expect("named function with a body task");
         (
             crate::work::body_name(file, &outline, item, CHAIN),
             signatures.entry(&outline, item, CHAIN),
@@ -623,7 +716,9 @@ pub(in crate::engine_check) fn observe_schedule(
     schedule: &super::super::schedule::Schedule<'_>,
     planned: &[blaze_engine::Planned],
 ) {
-    if OBSERVE.get() != Some(Observe::Schedule) || !planned.iter().any(|p| p.name.kind == blaze_drive::Kind::BodyCheck) {
+    if OBSERVE.get() != Some(Observe::Schedule)
+        || !planned.iter().any(|p| p.name.kind == blaze_drive::Kind::BodyCheck)
+    {
         return;
     }
     OBSERVE.set(None);
@@ -632,7 +727,10 @@ pub(in crate::engine_check) fn observe_schedule(
         assert_eq!(schedule.reachable(signature), at < 3, "signature {at}");
     }
     for kind in [blaze_drive::Kind::CrateScope, blaze_drive::Kind::ImplBucket] {
-        assert!(planned.iter().any(|p| p.name.kind == kind && schedule.reachable(p.name)), "missing {kind:?}");
+        assert!(
+            planned.iter().any(|p| p.name.kind == kind && schedule.reachable(p.name)),
+            "missing {kind:?}"
+        );
     }
 }
 
@@ -647,7 +745,9 @@ pub(in crate::engine_check) fn observe_plan(
 ) {
     use super::super::demand::{BodySlotState, DeferredReason};
 
-    if OBSERVE.get() != Some(Observe::Plan) || !planned.iter().any(|p| p.name.kind == blaze_drive::Kind::BodyCheck) {
+    if OBSERVE.get() != Some(Observe::Plan)
+        || !planned.iter().any(|p| p.name.kind == blaze_drive::Kind::BodyCheck)
+    {
         return;
     }
     OBSERVE.set(None);
@@ -658,14 +758,18 @@ pub(in crate::engine_check) fn observe_plan(
     assert_eq!(slots.len(), chain.len());
     assert!(plan.reachable.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(slots.windows(2).all(|pair| pair[0].name < pair[1].name));
-    let mut originals = hashbrown::HashMap::with_capacity_and_hasher(chain.len(), foldhash::fast::FixedState::default());
+    let mut originals = hashbrown::HashMap::with_capacity_and_hasher(
+        chain.len(),
+        foldhash::fast::FixedState::default(),
+    );
     for task in planned.iter().filter(|p| p.name.kind == blaze_drive::Kind::BodyCheck) {
         assert!(originals.insert(task.name, task).is_none(), "duplicate planned body");
     }
     assert_eq!(originals.len(), chain.len());
     for (at, (body, _)) in chain.into_iter().enumerate() {
         let original = originals.get(&body).expect("planned body");
-        let slot = &slots[slots.binary_search_by_key(&body, |slot| slot.name).expect("catalog body")];
+        let slot =
+            &slots[slots.binary_search_by_key(&body, |slot| slot.name).expect("catalog body")];
         assert_eq!((slot.file, slot.source), (original.file, original.source));
         assert_eq!(plan.reachable.binary_search(&body).is_ok(), at < 3);
         let expected = if at == 0 {
@@ -701,7 +805,11 @@ fn reachable_reports_newly_live_error_after_edit() {
     let (io, toolchain) = single_bin(DEAD_ERROR);
     let (errors, start) = run_check_opts(&io, toolchain, BIN, true, None);
     assert_eq!((errors, start.failures, start.bodies_skipped_unreachable), (0, 0, 1));
-    write_file(&io, "src/main.rs", &DEAD_ERROR.replace("main() {}", "main() { let _ = broken(); }"));
+    write_file(
+        &io,
+        "src/main.rs",
+        &DEAD_ERROR.replace("main() {}", "main() { let _ = broken(); }"),
+    );
     let (errors, edited) = run_check_opts(&io, toolchain, BIN, true, None);
     assert!(!edited.certified);
     assert!(errors > 0, "adding only the call must expose broken's return type");

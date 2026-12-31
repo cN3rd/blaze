@@ -9,8 +9,8 @@
 
 use core::fmt;
 
-use alloc::{string::String, vec::Vec};
 use alloc::collections::TryReserveError;
+use alloc::{string::String, vec::Vec};
 use blaze_typeck::StableHasher;
 
 use crate::instance::IndexSlots;
@@ -117,7 +117,6 @@ impl Resolved {
 
 impl Imports {
     pub fn new() -> Imports {
-
         Imports { text: String::new(), rows: Vec::new(), index: IndexSlots::new() }
     }
 
@@ -148,9 +147,10 @@ impl Imports {
             return Err(BadName::Nul);
         }
         let hash = StableHasher::new("blaze-build import").bytes(name.as_bytes()).finish();
-        if let Some(i) = self.index.find_by(&self.rows, hash, |row| {
-            row.hash == hash && row.name(&self.text) == Some(name)
-        }) {
+        if let Some(i) = self
+            .index
+            .find_by(&self.rows, hash, |row| row.hash == hash && row.name(&self.text) == Some(name))
+        {
             return u32::try_from(i).map(SymbolId).map_err(|_| BadName::TooMany);
         }
         let start = u32::try_from(self.text.len()).map_err(|_| BadName::TooMany)?;
@@ -158,9 +158,10 @@ impl Imports {
         let end = start.checked_add(len).ok_or(BadName::TooMany)?;
         let i = self.rows.len();
         let id = SymbolId(u32::try_from(i).map_err(|_| BadName::TooMany)?);
-        { 
+        {
             self.rows.try_reserve(1).map_err(BadName::Memory)?;
-            Ok::<_, alloc::collections::TryReserveError>(self.text.push_str(name)).map_err(BadName::Memory)?;
+            Ok::<_, alloc::collections::TryReserveError>(self.text.push_str(name))
+                .map_err(BadName::Memory)?;
             self.rows.push(ImportRow { start, end, hash });
         }
         self.index.record_push(&self.rows, i, hash, |row| row.hash);
@@ -168,10 +169,11 @@ impl Imports {
     }
 
     /// Every symbol's address, `lookup` asked once per symbol in id order; the absent named.
-    pub fn resolve(&self, mut lookup: impl FnMut(&str) -> Option<u64>) -> Result<Resolved, ResolveError<'_>> {
-        let mut addrs = {
-            crate::reserve::exact(self.rows.len()).map_err(ResolveError::Memory)?
-        };
+    pub fn resolve(
+        &self,
+        mut lookup: impl FnMut(&str) -> Option<u64>,
+    ) -> Result<Resolved, ResolveError<'_>> {
+        let mut addrs = { crate::reserve::exact(self.rows.len()).map_err(ResolveError::Memory)? };
         let mut absent: Option<Absent<'_>> = None;
         for i in (0..=u32::MAX).take(self.rows.len()) {
             let name = self.name(SymbolId(i));
@@ -181,7 +183,7 @@ impl Imports {
                     Some(a) => a.others += 1,
                     None => absent = Some(Absent { name, others: 0 }),
                 },
-                Some(addr) => { addrs.push(addr) },
+                Some(addr) => addrs.push(addr),
             }
         }
         match absent {
@@ -194,7 +196,6 @@ impl Imports {
 #[cfg(test)]
 mod tests {
     use core::cell::Cell;
-
 
     use super::{Absent, BadName, Imports, ResolveError, SymbolId};
 
@@ -227,22 +228,22 @@ mod tests {
         assert_eq!(i.intern("write"), Ok(write), "a name named twice is one symbol");
         assert_eq!((write, exit, i.len()), (SymbolId(0), SymbolId(1), 2));
         let asked = Cell::new(0);
-        let r = match i
-            .resolve(
-                |n| {
-                    asked.set(asked.get() + 1);
-                    match n {
-                        "write" => Some(0x1000),
-                        "exit" => Some(0x2000),
-                        _ => None,
-                    }
-                },
-            )
-        {
+        let r = match i.resolve(|n| {
+            asked.set(asked.get() + 1);
+            match n {
+                "write" => Some(0x1000),
+                "exit" => Some(0x2000),
+                _ => None,
+            }
+        }) {
             Ok(resolved) => resolved,
             Err(err) => panic!("symbol resolution failed: {err:?}"),
         };
-        assert_eq!((r.get(write), r.get(exit), asked.get()), (0x1000, 0x2000, 2), "one lookup per symbol");
+        assert_eq!(
+            (r.get(write), r.get(exit), asked.get()),
+            (0x1000, 0x2000, 2),
+            "one lookup per symbol"
+        );
         let Ok(symbol) = i.intern("café") else { panic!("failed to intern café") };
         assert_eq!(i.name(symbol), "café");
         assert_eq!(i.intern("café"), Ok(symbol));
@@ -258,8 +259,13 @@ mod tests {
                 panic!("failed to intern {n}: {err:?}");
             }
         }
-        let Err(ResolveError::Absent(e)) = i.resolve(|n| (n == "write").then_some(8)) else { panic!("resolved") };
+        let Err(ResolveError::Absent(e)) = i.resolve(|n| (n == "write").then_some(8)) else {
+            panic!("resolved")
+        };
         assert_eq!(e, Absent { name: "blaze_absent_one", others: 1 });
-        assert_eq!(e.to_string(), "the program imports `blaze_absent_one`, which no loaded library defines (1 more imported symbols are absent)");
+        assert_eq!(
+            e.to_string(),
+            "the program imports `blaze_absent_one`, which no loaded library defines (1 more imported symbols are absent)"
+        );
     }
 }

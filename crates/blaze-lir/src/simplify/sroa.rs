@@ -35,7 +35,7 @@
 //! Owed: a replaced named local's debug row (its `variables` row goes with its slot, as the
 //! coroutine pass drops an unkept slot's).
 
-use core::{convert::Infallible};
+use core::convert::Infallible;
 
 use crate::GuardedVec;
 use alloc::vec::Vec;
@@ -61,18 +61,12 @@ pub enum Plant {
 /// Replaces eligible scalar accesses before escape by values, every buffer in
 /// `alloc`. `view` must be verified (`crate::verify`): the stage's inliner hands on a verified
 /// function, and the pass relies on its dominance. The output is verified in debug builds.
-pub fn scalar_replace(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
+pub fn scalar_replace(view: View<'_>) -> Result<Func, SimplifyError> {
     scalar_replace_planted(view, Plant::None)
 }
 
 /// [`scalar_replace`] with a planted bug, which only test builds act on.
-pub fn scalar_replace_planted(
-    view: View<'_>,
-    plant: Plant,
-) -> Result<Func, SimplifyError> {
-
+pub fn scalar_replace_planted(view: View<'_>, plant: Plant) -> Result<Func, SimplifyError> {
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     // Reaching definitions span entire dominance subtrees, and pointer-phi
     // promotion can move a read onto predecessor edges. Neither models an
@@ -229,7 +223,6 @@ fn each_edge(
 /// blocks can use pointers in arbitrary order or contain cycles. Mark a path
 /// before following it so a cycle resolves to NONE, then compress the path.
 fn pointer_roots(view: &View<'_>) -> GuardedVec<u32> {
-
     let mut roots = super::scratch_filled(view.len(), NONE);
     let mut seen = super::scratch_filled(view.len(), false);
     let mut path = super::scratch_vec(0);
@@ -352,11 +345,7 @@ struct Cfg {
 }
 
 impl Cfg {
-    fn of(
-        view: &View<'_>,
-    ) -> Result<Cfg, SimplifyError> {
-
-
+    fn of(view: &View<'_>) -> Result<Cfg, SimplifyError> {
         let blocks = view.blocks();
         let inner = CfgAnalysis::build(view);
         if !inner.dom_settled {
@@ -699,9 +688,7 @@ struct SlotUse {
 /// Iterative pre-pass (up to [`MAX_SLOT_PHI_ROUNDS`]) that promotes read-only `Ty::PTR` block
 /// parameters receiving `SlotAddr` / constant-`PtrAdd(SlotAddr)` arguments into direct scalar
 /// field parameters loaded at each predecessor edge, unblocking SROA on the incoming slots.
-fn promote_slot_addr_phis(
-    view: View<'_>,
-) -> Result<Option<Func>, SimplifyError> {
+fn promote_slot_addr_phis(view: View<'_>) -> Result<Option<Func>, SimplifyError> {
     let mut current: Option<Func> = None;
     for _ in 0..MAX_SLOT_PHI_ROUNDS {
         let cur_view = match current.as_ref() {
@@ -716,10 +703,7 @@ fn promote_slot_addr_phis(
     Ok(current)
 }
 
-fn promote_slot_addr_phis_round(
-    view: &View<'_>,
-) -> Result<Option<Func>, SimplifyError> {
-
+fn promote_slot_addr_phis_round(view: &View<'_>) -> Result<Option<Func>, SimplifyError> {
     let blocks = view.blocks();
     let n = view.len();
     let nslots = view.slots.len();
@@ -1009,10 +993,8 @@ fn promote_slot_addr_phis_round(
     let in_edge_start = in_edge_counts;
     let total_in_edges = to_idx(at_u32(&in_edge_start, blocks));
     let mut in_edge_fill = super::scratch_filled(blocks, 0u32);
-    let mut in_edge_data = super::scratch_filled(
-        total_in_edges,
-        PlainInEdge { args_start: 0, args_len: 0 },
-    );
+    let mut in_edge_data =
+        super::scratch_filled(total_in_edges, PlainInEdge { args_start: 0, args_len: 0 });
 
     for s in 0..nslots {
         let prev = at_u32(&slot_use_counts, s);
@@ -1023,10 +1005,8 @@ fn promote_slot_addr_phis_round(
     let slot_use_start = slot_use_counts;
     let total_slot_uses = to_idx(at_u32(&slot_use_start, nslots));
     let mut slot_use_fill = super::scratch_filled(nslots, 0u32);
-    let mut slot_use_data = super::scratch_filled(
-        total_slot_uses,
-        SlotUse { inst: 0, block: 0, op_k: 0, val: 0 },
-    );
+    let mut slot_use_data =
+        super::scratch_filled(total_slot_uses, SlotUse { inst: 0, block: 0, op_k: 0, val: 0 });
 
     for &b in cfg.inner.rpo.iter() {
         for inst in view.block(Block(b)) {
@@ -1955,11 +1935,7 @@ impl Walk<'_> {
 
 /// Copy partners form undirected components. Resolve them once, then propagate
 /// each round's additional vetoes by marking their representative.
-fn copy_components(
-    slots: usize,
-    accesses: &[Access],
-) -> GuardedVec<u32> {
-
+fn copy_components(slots: usize, accesses: &[Access]) -> GuardedVec<u32> {
     let mut sets = super::mach_egraph::UnionFind::new(slots);
     for _ in 0..slots {
         sets.make_set();
@@ -2064,11 +2040,7 @@ const MAX_COPY_PROP_ROUNDS: usize = 64;
 const MAX_PROP_FIELDS: usize = 16_384;
 
 /// Walk reachable blocks in reverse postorder (definitions before uses), then unreachable ones.
-fn scan<'v>(
-    view: View<'v>,
-    cfg: &Cfg,
-) -> Result<Walk<'v>, SimplifyError> {
-
+fn scan<'v>(view: View<'v>, cfg: &Cfg) -> Result<Walk<'v>, SimplifyError> {
     let (n, blocks, slots) = (view.len(), view.blocks(), view.slots.len());
     let mut w = Walk {
         view,
@@ -2122,12 +2094,7 @@ enum Split {
     FloatPair,
 }
 
-fn split_accesses(
-    scan: &Walk<'_>,
-    cfg: &Cfg,
-) -> Result<Option<Func>, SimplifyError> {
-
-
+fn split_accesses(scan: &Walk<'_>, cfg: &Cfg) -> Result<Option<Func>, SimplifyError> {
     let view = scan.view;
     let mut cuts = super::scratch_filled(view.slots.len(), Cuts::default());
     for a in scan.accesses.iter() {
@@ -2224,10 +2191,7 @@ fn split_accesses(
         }
         if split_variable(a, layout) {
             let facts = defined.get_or_insert_with(|| {
-                super::stream_fusion::known_defined(
-                    &view,
-                    |b| !cfg.preds_of(to_u32(b)).is_empty(),
-                )
+                super::stream_fusion::known_defined(&view, |b| !cfg.preds_of(to_u32(b)).is_empty())
             });
             if facts.get(to_idx(value)) != Some(&true) {
                 layout.skip = true;
@@ -2344,11 +2308,7 @@ fn split_accesses(
     emit_splits(&view, &plan).map(Some)
 }
 
-fn find(
-    w: Walk<'_>,
-    cfg: &Cfg,
-) -> Result<Found, SimplifyError> {
-
+fn find(w: Walk<'_>, cfg: &Cfg) -> Result<Found, SimplifyError> {
     let input = w.view;
     let view = &input;
     let slots = view.slots.len();
@@ -2627,7 +2587,6 @@ impl Found {
         cfg: &Cfg,
         escapes: &[(u32, u32)],
     ) -> Result<(), SimplifyError> {
-
         let mut candidates = super::scratch_filled(view.slots.len(), false);
         // RPO starts at entry. Let its escapes veto every later candidate.
         for &(slot, b) in escapes.iter().rev() {
@@ -2754,7 +2713,6 @@ impl Found {
         cfg: &Cfg,
         r: &Region,
     ) -> Option<GuardedVec<FieldRec>> {
-
         let slot = r.slot;
         let size = i128::from(view.slots.get(to_idx(slot))?.size);
         let mut fields: GuardedVec<FieldRec> = super::scratch_vec(0);
@@ -2855,12 +2813,7 @@ impl Phis {
 /// Places each field's parameters at the iterated dominance frontier of its defining blocks,
 /// where the field is live; keeps the slot of a field that would need one where an edge
 /// carries no arguments.
-fn place(
-    view: &View<'_>,
-    cfg: &Cfg,
-    found: &mut Found,
-) -> Result<Phis, SimplifyError> {
-
+fn place(view: &View<'_>, cfg: &Cfg, found: &mut Found) -> Result<Phis, SimplifyError> {
     let blocks = view.blocks();
     let nfields = found.fields.len();
     // Defining blocks and blocks reading a field before writing it, as (field, block).
@@ -2976,10 +2929,8 @@ fn place(
     // live-in block is popped once, so these indices fit the CFG's u32 edge space.
     let mut live = super::scratch_filled(blocks, (NONE, NONE));
     let mut edges = { alloc::vec::Vec::new() };
-    let (mut work_mark, mut phi_mark) = (
-        super::scratch_filled(blocks, NONE),
-        super::scratch_filled(blocks, NONE),
-    );
+    let (mut work_mark, mut phi_mark) =
+        (super::scratch_filled(blocks, NONE), super::scratch_filled(blocks, NONE));
     let mut work = { alloc::vec::Vec::new() };
     let mut placed: GuardedVec<(u32, u32)> = super::scratch_vec(0);
     let (mut d, mut u) = (0, 0);
@@ -3169,7 +3120,6 @@ fn rename(
     phis: &Phis,
     plant: Plant,
 ) -> Result<Renamed, SimplifyError> {
-
     let blocks = view.blocks();
     let mut cur = Reaching {
         fields: super::scratch_filled(found.fields.len(), (0, Def::Undef)),
@@ -3300,11 +3250,7 @@ fn rename(
 /// Emit pieces in place, without moving a load across a possibly aliasing store.
 /// LIR targets are little-endian. Discard the original range/alignment promises,
 /// which need not hold for a sub-access. Atomic and volatile ops never enter the plan.
-fn emit_splits(
-    view: &View<'_>,
-    plan: &[Split],
-) -> Result<Func, SimplifyError> {
-
+fn emit_splits(view: &View<'_>, plan: &[Split]) -> Result<Func, SimplifyError> {
     let n = view.len();
     // Reserve a second ID for the high f32 of each copy. A store block may come
     // before its dominating load in layout order, so both halves use normal fixups.
@@ -3420,8 +3366,6 @@ struct Out {
 
 impl Out {
     fn rewrite(view: &View<'_>) -> Self {
-
-
         let mut func = view.to_func_in();
         func.ops.clear();
         func.flags.clear();
@@ -3484,7 +3428,6 @@ impl Out {
         map: &[u32],
         n: usize,
     ) -> Result<(), SimplifyError> {
-
         let mut targets = super::scratch_vec(0);
         let mut writes = renamed.writebacks.as_slice();
         while let Some(&(source, ..)) = writes.first() {
@@ -4054,7 +3997,6 @@ fn emit(
     phis: &Phis,
     renamed: &Renamed,
 ) -> Result<Func, SimplifyError> {
-
     let (n, blocks) = (view.len(), view.blocks());
     let mut out = Out::rewrite(view);
     let func = &mut out.func;
@@ -4438,14 +4380,10 @@ mod copy_tests {
                 print(out.view())
             );
         }
-        let before = must_ok_msg(
-            run_in(func.view(), &[Val::Int(3), Val::Int(11)], FUEL),
-            "eval input",
-        );
-        let after = must_ok_msg(
-            run_in(out.view(), &[Val::Int(3), Val::Int(11)], FUEL),
-            "eval output",
-        );
+        let before =
+            must_ok_msg(run_in(func.view(), &[Val::Int(3), Val::Int(11)], FUEL), "eval input");
+        let after =
+            must_ok_msg(run_in(out.view(), &[Val::Int(3), Val::Int(11)], FUEL), "eval output");
         assert_eq!(before, after);
         assert!(matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(8)]));
     }
@@ -4477,10 +4415,8 @@ mod copy_tests {
         let out = must_ok_msg(scalar_replace(func.view()), "sroa succeeds");
         must_ok_msg(verify(out.view()), "output verifies");
         assert_eq!(out.slots.len(), 0, "inbounds slot must be promoted:\n{}", print(out.view()));
-        let after = must_ok_msg(
-            run_in(out.view(), &[Val::Int(3), Val::Int(11)], FUEL),
-            "eval output",
-        );
+        let after =
+            must_ok_msg(run_in(out.view(), &[Val::Int(3), Val::Int(11)], FUEL), "eval output");
         assert!(matches!(after, Outcome::Returned(ref vals) if vals[..] == [Val::Int(8)]));
     }
 
@@ -4806,10 +4742,7 @@ mod copy_tests {
 
         let func = must_ok_msg(b.finish_checked(), "valid input");
         let after_mem = must_some_msg(
-            must_ok_msg(
-                scalarize_small_memops(func.view()),
-                "scalarize_small_memops succeeds",
-            ),
+            must_ok_msg(scalarize_small_memops(func.view()), "scalarize_small_memops succeeds"),
             "64B vec128 slot copy must scalarize",
         );
         let out = must_ok_msg(scalar_replace(after_mem.view()), "sroa succeeds");
@@ -4952,10 +4885,7 @@ mod copy_tests {
 
         let func = must_ok_msg(b.finish_checked(), "valid input");
         let after_mem = must_some_msg(
-            must_ok_msg(
-                scalarize_small_memops(func.view()),
-                "scalarize_small_memops succeeds",
-            ),
+            must_ok_msg(scalarize_small_memops(func.view()), "scalarize_small_memops succeeds"),
             "interleaved temp copies and dead rodata copy must simplify",
         );
         let out = must_ok_msg(scalar_replace(after_mem.view()), "sroa succeeds");

@@ -5,7 +5,6 @@
 //! work-stealing deque per worker; a frame per worker, reset between tasks and never unmapped;
 //! counters per worker, merged when a task ends; nothing shared and mutable touched per item.
 
-
 use crate::machine::Qos;
 
 /// The number an effect is answered by.
@@ -36,7 +35,10 @@ pub trait Pool {
 
     fn submit(&self, ticket: Ticket, task: Self::Task) -> Result<(), PoolFull>;
 
-    fn submit_batch<I: Iterator<Item = (Ticket, Self::Task)>>(&self, tasks: I) -> Result<(), PoolFull>;
+    fn submit_batch<I: Iterator<Item = (Ticket, Self::Task)>>(
+        &self,
+        tasks: I,
+    ) -> Result<(), PoolFull>;
 
     /// A finished task, if one is: the host waits on the pool's completion with a deadline
     /// (`blaze_core::wait`), under a span naming the tickets it waits for.

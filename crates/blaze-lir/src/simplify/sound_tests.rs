@@ -194,13 +194,7 @@ fn same_meaning(
         Val::Int(u128::from(tape.next_u64("drawn y") & 0xffff_ffff)),
     ];
     for args in random::pass_args().into_iter().chain([drawn]) {
-        let a = match eval::run_calls_in(
-            before.0,
-            random::ROOT,
-            &args,
-            BEFORE_FUEL,
-            before.1,
-        ) {
+        let a = match eval::run_calls_in(before.0, random::ROOT, &args, BEFORE_FUEL, before.1) {
             Ok(Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 Tally::bump(&tally.skipped);
                 continue;
@@ -213,13 +207,7 @@ fn same_meaning(
                 )));
             }
         };
-        let b = match eval::run_calls_in(
-            after.0,
-            random::ROOT,
-            &args,
-            AFTER_FUEL,
-            after.1,
-        ) {
+        let b = match eval::run_calls_in(after.0, random::ROOT, &args, AFTER_FUEL, after.1) {
             Ok(b) => b,
             Err(EvalError::Unsupported { .. }) => {
                 Tally::bump(&tally.unjudged);
@@ -349,17 +337,13 @@ fn the_simplify_stage_is_sound() {
 
 #[test]
 fn rotate_loops_is_sound() {
-    pass_is_sound("rotate_loops", FIRES, |v, _| {
-        rotate_loops(v).map(|out| out.func)
-    });
+    pass_is_sound("rotate_loops", FIRES, |v, _| rotate_loops(v).map(|out| out.func));
 }
 
 /// On rotated loops too, the form `unroll_scalar_loops` meets after the loop stage's rotation.
 #[test]
 fn unroll_scalar_loops_is_sound() {
-    pass_is_sound("unroll_scalar_loops", RUNS, |v, _| {
-        unroll_scalar_loops(v).map(|out| out.func)
-    });
+    pass_is_sound("unroll_scalar_loops", RUNS, |v, _| unroll_scalar_loops(v).map(|out| out.func));
     pass_is_sound("rotate_loops + unroll_scalar_loops", RUNS, |v, _| {
         let rotated = rotate_loops(v)?.func;
         unroll_scalar_loops(rotated.view()).map(|out| out.func)
@@ -369,20 +353,16 @@ fn unroll_scalar_loops_is_sound() {
 #[test]
 fn swing_modulo_schedule_is_sound() {
     pass_is_sound("swing_modulo_schedule(apple_m5)", RUNS, |v, _| {
-        swing_modulo_schedule(v, ModuloSchedOpts::apple_m5())
-            .map(|out| out.func)
+        swing_modulo_schedule(v, ModuloSchedOpts::apple_m5()).map(|out| out.func)
     });
     pass_is_sound("swing_modulo_schedule(default)", RUNS, |v, _| {
-        swing_modulo_schedule(v, ModuloSchedOpts::default())
-            .map(|out| out.func)
+        swing_modulo_schedule(v, ModuloSchedOpts::default()).map(|out| out.func)
     });
 }
 
 #[test]
 fn auto_vectorize_loops_is_sound() {
-    pass_is_sound("auto_vectorize_loops", RUNS, |v, _| {
-        auto_vectorize_loops(v).map(|out| out.func)
-    });
+    pass_is_sound("auto_vectorize_loops", RUNS, |v, _| auto_vectorize_loops(v).map(|out| out.func));
     pass_is_sound("auto_vectorize_loops_with_width(16)", RUNS, |v, _| {
         auto_vectorize_loops_with_width(v, 16).map(|out| out.func)
     });
@@ -400,23 +380,17 @@ fn vectorize_iv_div_loops_is_sound() {
 
 #[test]
 fn unswitch_loops_is_sound() {
-    pass_is_sound("unswitch_loops(1)", RUNS, |v, _| {
-        unswitch_loops(v, 1).map(|out| out.func)
-    });
-    pass_is_sound("unswitch_loops(4)", RUNS, |v, _| {
-        unswitch_loops(v, 4).map(|out| out.func)
-    });
+    pass_is_sound("unswitch_loops(1)", RUNS, |v, _| unswitch_loops(v, 1).map(|out| out.func));
+    pass_is_sound("unswitch_loops(4)", RUNS, |v, _| unswitch_loops(v, 4).map(|out| out.func));
 }
 
 #[test]
 fn hoist_loop_bounds_checks_is_sound() {
     pass_is_sound("hoist_loop_bounds_checks(default_opt)", RUNS, |v, _| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt())
-            .map(|out| out.func)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt()).map(|out| out.func)
     });
     pass_is_sound("hoist_loop_bounds_checks(default)", RUNS, |v, _| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default())
-            .map(|out| out.func)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default()).map(|out| out.func)
     });
 }
 
@@ -434,9 +408,7 @@ fn interleave_amac_loops_is_sound() {
         ("interleave_amac_loops(apple_silicon)", AmacOpts::apple_silicon()),
         ("interleave_amac_loops(wide_8)", AmacOpts::wide_8()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| {
-            interleave_amac_loops(v, opts).map(|out| out.func)
-        });
+        pass_is_sound(name, RUNS, move |v, _| interleave_amac_loops(v, opts).map(|out| out.func));
     }
 }
 
@@ -446,19 +418,13 @@ fn lower_simd_idioms_is_sound() {
         ("lower_simd_idioms(apple_silicon)", SimdIdiomOpts::apple_silicon()),
         ("lower_simd_idioms(default)", SimdIdiomOpts::default()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| {
-            lower_simd_idioms(v, opts).map(|out| out.func)
-        });
+        pass_is_sound(name, RUNS, move |v, _| lower_simd_idioms(v, opts).map(|out| out.func));
     }
-    pass_is_sound("lower_byte_lut_loops", RUNS, |v, _| {
-        lower_byte_lut_loops(v).map(|out| out.func)
-    });
+    pass_is_sound("lower_byte_lut_loops", RUNS, |v, _| lower_byte_lut_loops(v).map(|out| out.func));
     pass_is_sound("lower_crc32_table_loops", RUNS, |v, _| {
         lower_crc32_table_loops(v).map(|out| out.func)
     });
-    pass_is_sound("lower_dotprod_loops", RUNS, |v, _| {
-        lower_dotprod_loops(v).map(|out| out.func)
-    });
+    pass_is_sound("lower_dotprod_loops", RUNS, |v, _| lower_dotprod_loops(v).map(|out| out.func));
     pass_is_sound("lower_sorting_networks", RUNS, |v, _| {
         lower_sorting_networks(v).map(|out| out.func)
     });
@@ -466,19 +432,13 @@ fn lower_simd_idioms_is_sound() {
 
 #[test]
 fn if_convert_is_sound() {
-    pass_is_sound("if_convert(1)", RUNS, |v, _| {
-        if_convert(v, 1).map(|out| out.func)
-    });
-    pass_is_sound("if_convert(4)", FIRES, |v, _| {
-        if_convert(v, 4).map(|out| out.func)
-    });
+    pass_is_sound("if_convert(1)", RUNS, |v, _| if_convert(v, 1).map(|out| out.func));
+    pass_is_sound("if_convert(4)", FIRES, |v, _| if_convert(v, 4).map(|out| out.func));
 }
 
 #[test]
 fn loop_nest_passes_are_sound() {
-    pass_is_sound("fuse_adjacent_loops", RUNS, |v, _| {
-        fuse_adjacent_loops(v).map(|out| out.func)
-    });
+    pass_is_sound("fuse_adjacent_loops", RUNS, |v, _| fuse_adjacent_loops(v).map(|out| out.func));
     for (name, tile) in [
         ("interchange_and_tile_loops(2)", 2),
         ("interchange_and_tile_loops(8)", 8),
@@ -510,9 +470,7 @@ fn optimize_gemm_loops_is_sound() {
         ("optimize_gemm_loops(sme2)", GemmOpts::sme2()),
         ("optimize_gemm_loops(default)", GemmOpts::default()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| {
-            optimize_gemm_loops(v, opts).map(|out| out.func)
-        });
+        pass_is_sound(name, RUNS, move |v, _| optimize_gemm_loops(v, opts).map(|out| out.func));
     }
 }
 
@@ -523,8 +481,7 @@ fn aegraph_passes_are_sound() {
         ("aegraph_optimize(fma=false)", AegraphOpts::new(false)),
     ] {
         pass_is_sound(name, FIRES, move |v, _| {
-            aegraph_optimize(v, opts)
-                .map(|out| out.func.view().to_func_in())
+            aegraph_optimize(v, opts).map(|out| out.func.view().to_func_in())
         });
     }
     pass_is_sound("hoist_loop_invariants", RUNS, |v, _| {
@@ -548,12 +505,9 @@ fn eliminate_partial_redundancies_is_sound() {
 
 #[test]
 fn memory_passes_are_sound() {
-    pass_is_sound("optimize_memssa", RUNS, |v, _| {
-        optimize_memssa(v).map(|out| out.func)
-    });
+    pass_is_sound("optimize_memssa", RUNS, |v, _| optimize_memssa(v).map(|out| out.func));
     pass_is_sound("memssa::scalarize_small_memops", RUNS, |v, _| {
-        super::memssa::scalarize_small_memops(v)
-            .map(|out| out.unwrap_or_else(|| unchanged(v)))
+        super::memssa::scalarize_small_memops(v).map(|out| out.unwrap_or_else(|| unchanged(v)))
     });
     pass_is_sound("promote_heap_to_stack", RUNS, |v, _| {
         let classify = |r: u32| match r == PURE_REF.0 {
@@ -575,8 +529,7 @@ fn block_placement_is_sound() {
         partition_cold_blocks(v, |r| r == LOG_REF.0).map(|out| out.func)
     });
     pass_is_sound("reorder_blocks_rpo", FIRES, |v, _| {
-        reorder_blocks_rpo(v)
-            .map(|out| out.map_or_else(|| unchanged(v), |out| out.into_func()))
+        reorder_blocks_rpo(v).map(|out| out.map_or_else(|| unchanged(v), |out| out.into_func()))
     });
     pass_is_sound("tail_duplicate_dispatch", RUNS, |v, _| {
         tail_duplicate_dispatch(v).map(|out| out.func)
@@ -585,9 +538,7 @@ fn block_placement_is_sound() {
 
 #[test]
 fn slp_passes_are_sound() {
-    pass_is_sound("slp_vectorize", RUNS, |v, _| {
-        slp_vectorize(v).map(|out| out.func)
-    });
+    pass_is_sound("slp_vectorize", RUNS, |v, _| slp_vectorize(v).map(|out| out.func));
     pass_is_sound("vectorize_memchr_loops", RUNS, |v, _| {
         vectorize_memchr_loops(v).map(|out| out.func)
     });
@@ -600,9 +551,7 @@ fn co_optimize_regions_is_sound() {
         ("co_optimize_regions(apple_silicon)", PortCostModel::apple_silicon()),
         ("co_optimize_regions(x86_64_zen5)", PortCostModel::x86_64_zen5()),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| {
-            co_optimize_regions(v, model).map(|out| out.func)
-        });
+        pass_is_sound(name, RUNS, move |v, _| co_optimize_regions(v, model).map(|out| out.func));
     }
 }
 
@@ -648,9 +597,7 @@ fn apply_semantic_proofs_is_sound() {
 
 #[test]
 fn schedule_dag_is_sound() {
-    pass_is_sound("schedule_dag", FIRES, |v, _| {
-        schedule_dag(v).map(|out| out.func)
-    });
+    pass_is_sound("schedule_dag", FIRES, |v, _| schedule_dag(v).map(|out| out.func));
 }
 
 /// Without a cache, and with one cache shared by every case (a rewrite cached from one
@@ -663,8 +610,7 @@ fn optimize_mach_egraph_is_sound() {
     });
     let cache = RefCell::new(SuperoptCache::new());
     pass_is_sound("optimize_mach_egraph(shared cache)", RUNS, |v, _| {
-        optimize_mach_egraph(v, opts, Some(&mut *cache.borrow_mut()))
-            .map(|out| out.func)
+        optimize_mach_egraph(v, opts, Some(&mut *cache.borrow_mut())).map(|out| out.func)
     });
 }
 
@@ -678,9 +624,7 @@ fn superopt_a64_is_sound() {
         ("superopt_a64(x86_64_zen5, cold)", SuperoptOpts::x86_64_zen5(), false),
         ("superopt_a64(x86_64_zen5, hot)", SuperoptOpts::x86_64_zen5(), true),
     ] {
-        pass_is_sound(name, RUNS, move |v, _| {
-            superopt_a64(v, opts, |_| hot).map(|out| out.func)
-        });
+        pass_is_sound(name, RUNS, move |v, _| superopt_a64(v, opts, |_| hot).map(|out| out.func));
     }
 }
 
@@ -702,15 +646,10 @@ fn lto_optimize_module_is_sound() {
         {
             module.push(ModuleBody { id, func: unchanged(func.view()) });
         }
-        let out = lto_optimize_module(
-            module,
-            &callees,
-            &NoWeights,
-            InlinePolicy::default(),
-        )
-        .map_err(|error| {
-            Broken::Oracle(Unsound::Errored { pass: PASS, error, before: print(before) })
-        })?;
+        let out = lto_optimize_module(module, &callees, &NoWeights, InlinePolicy::default())
+            .map_err(|error| {
+                Broken::Oracle(Unsound::Errored { pass: PASS, error, before: print(before) })
+            })?;
         let [root, pure, log] = &out.bodies[..] else {
             return Err(Broken::Harness(format!(
                 "LTO gave {} bodies for a module of 3",
@@ -751,11 +690,8 @@ fn egraph_strength_reduction_preserves_i1_self_add() {
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "valid i1 self-add function");
 
-    let ae_func = must_ok_msg(
-        aegraph_optimize(func.view(), AegraphOpts::new(true)),
-        "aegraph_optimize",
-    )
-    .func;
+    let ae_func =
+        must_ok_msg(aegraph_optimize(func.view(), AegraphOpts::new(true)), "aegraph_optimize").func;
 
     for (name, after) in [("original", func.view()), ("aegraph_optimize", ae_func.view())] {
         verify(after).unwrap_or_else(|e| panic!("{name} failed verify: {e}\n{}", print(after)));
@@ -932,85 +868,45 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
 
     let outputs: [(&str, Func); 17] = [
         ("aegraph_optimize", {
-            must_ok_msg(
-                aegraph_optimize(v, AegraphOpts::new(true)),
-                "aegraph",
-            )
-            .func
-            .view()
-            .to_func_in()
+            must_ok_msg(aegraph_optimize(v, AegraphOpts::new(true)), "aegraph")
+                .func
+                .view()
+                .to_func_in()
         }),
-        (
-            "eliminate_partial_redundancies",
-            must_ok_msg(eliminate_partial_redundancies(v), "pre").0,
-        ),
+        ("eliminate_partial_redundancies", must_ok_msg(eliminate_partial_redundancies(v), "pre").0),
         ("schedule_dag", must_ok_msg(schedule_dag(v), "schedule_dag").func),
         (
             "optimize_mach_egraph",
-            must_ok_msg(
-                optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None),
-                "mach_egraph",
-            )
-            .func,
+            must_ok_msg(optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None), "mach_egraph")
+                .func,
         ),
         (
             "superopt_a64",
-            must_ok_msg(
-                superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true),
-                "superopt_a64",
-            )
-            .func,
-        ),
-        ("if_convert", must_ok_msg(if_convert(v, 4), "if_convert").func),
-        (
-            "tail_duplicate_dispatch",
-            must_ok_msg(tail_duplicate_dispatch(v), "taildup").func,
-        ),
-        (
-            "speculative_devirt",
-            must_ok_msg(speculative_devirt(v, &devirt_targets, 50), "devirt")
+            must_ok_msg(superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true), "superopt_a64")
                 .func,
         ),
-        ("rotate_loops", must_ok_msg(rotate_loops(v), "rotate_loops").func),
+        ("if_convert", must_ok_msg(if_convert(v, 4), "if_convert").func),
+        ("tail_duplicate_dispatch", must_ok_msg(tail_duplicate_dispatch(v), "taildup").func),
         (
-            "unroll_scalar_loops",
-            must_ok_msg(unroll_scalar_loops(v), "unroll").func,
+            "speculative_devirt",
+            must_ok_msg(speculative_devirt(v, &devirt_targets, 50), "devirt").func,
         ),
+        ("rotate_loops", must_ok_msg(rotate_loops(v), "rotate_loops").func),
+        ("unroll_scalar_loops", must_ok_msg(unroll_scalar_loops(v), "unroll").func),
         (
             "swing_modulo_schedule",
-            must_ok_msg(
-                swing_modulo_schedule(v, ModuloSchedOpts::apple_m5()),
-                "modulo_sched",
-            )
-            .func,
+            must_ok_msg(swing_modulo_schedule(v, ModuloSchedOpts::apple_m5()), "modulo_sched").func,
         ),
-        (
-            "auto_vectorize_loops",
-            must_ok_msg(auto_vectorize_loops(v), "vectorize").func,
-        ),
-        (
-            "unswitch_loops",
-            must_ok_msg(unswitch_loops(v, 4), "unswitch").func,
-        ),
-        (
-            "insert_software_prefetch",
-            must_ok_msg(insert_software_prefetch(v, 8), "prefetch").func,
-        ),
+        ("auto_vectorize_loops", must_ok_msg(auto_vectorize_loops(v), "vectorize").func),
+        ("unswitch_loops", must_ok_msg(unswitch_loops(v, 4), "unswitch").func),
+        ("insert_software_prefetch", must_ok_msg(insert_software_prefetch(v, 8), "prefetch").func),
         (
             "lower_simd_idioms",
-            must_ok_msg(
-                lower_simd_idioms(v, SimdIdiomOpts::apple_silicon()),
-                "simd_idioms",
-            )
-            .func,
+            must_ok_msg(lower_simd_idioms(v, SimdIdiomOpts::apple_silicon()), "simd_idioms").func,
         ),
         (
             "interleave_amac_loops",
-            must_ok_msg(
-                interleave_amac_loops(v, AmacOpts::apple_silicon()),
-                "amac",
-            )
-            .func,
+            must_ok_msg(interleave_amac_loops(v, AmacOpts::apple_silicon()), "amac").func,
         ),
         ("fuse_and_tile", {
             let f1 = must_ok_msg(fuse_adjacent_loops(v), "fuse").func;
@@ -1027,24 +923,12 @@ fn non_rpo_layout_survives_full_opt_pipeline() {
             [Val::Int(3), Val::Int(0x1234), Val::Int(7)],
             [Val::Int(6), Val::Int(u128::from(u64::MAX)), Val::Int(0x8000_0000)],
         ] {
-            let want = eval::run_calls_in(
-                v,
-                random::ROOT,
-                &args,
-                BEFORE_FUEL,
-                &callees,
-            )
-            .unwrap_or_else(|e| panic!("fixture failed eval at {args:?}: {e}"));
-            let got = eval::run_calls_in(
-                out.view(),
-                random::ROOT,
-                &args,
-                AFTER_FUEL,
-                &callees,
-            )
-            .unwrap_or_else(|e| {
-                panic!("{name} failed eval at {args:?}: {e}\n{}", print(out.view()))
-            });
+            let want = eval::run_calls_in(v, random::ROOT, &args, BEFORE_FUEL, &callees)
+                .unwrap_or_else(|e| panic!("fixture failed eval at {args:?}: {e}"));
+            let got = eval::run_calls_in(out.view(), random::ROOT, &args, AFTER_FUEL, &callees)
+                .unwrap_or_else(|e| {
+                    panic!("{name} failed eval at {args:?}: {e}\n{}", print(out.view()))
+                });
             assert_eq!(got, want, "{name} changed semantics on non-RPO fixture at {args:?}");
         }
     }

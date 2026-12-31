@@ -1,9 +1,11 @@
 //! Check the bodies twice. The second front end reads the serialized scope, item and
 //! expansion records, including the token origins returned by the attribute runner.
 
-
 use crate::test_assert::Must;
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, TokenOrigin, TokenStream, Transparency, lex};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, TokenOrigin,
+    TokenStream, Transparency, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::{Body, lower_fn};
@@ -67,60 +69,92 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
         (krate == 2).then(|| CrateItemKey(ContentId::of("fixture proc macro", identity.as_bytes())))
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if Some(def.site().krate) != self.proc_macro_key(2) {
             return Err(refused);
         }
         let count = call.input.tokens().len();
-        let mut produced = crate::proc_macro_fixture::produced(TokenStream::new(), Transparency::Transparent);
+        let mut produced =
+            crate::proc_macro_fixture::produced(TokenStream::new(), Transparency::Transparent);
         let tokens = &mut produced.tokens;
         let origins = &mut produced.origins;
         if (call.kind, def.proc_name()) == (ProcKind::Attr, Some("layout")) {
             // One named field per fixture. The slot name derives from the field spelling.
-            let field = call.input.tokens().windows(2).find_map(|pair| {
-                matches!(pair[1].kind, blaze_expand::TokenKind::Punct { char: ':', .. }).then(|| call.input.text_of(&pair[0]))
-            }).ok_or(refused)?;
+            let field = call
+                .input
+                .tokens()
+                .windows(2)
+                .find_map(|pair| {
+                    matches!(pair[1].kind, blaze_expand::TokenKind::Punct { char: ':', .. })
+                        .then(|| call.input.text_of(&pair[0]))
+                })
+                .ok_or(refused)?;
             let slot = field.to_uppercase();
             // contract emits an unwrapped pub mod first. quote! gives these tokens
             // call-site spans, including the name constructed by format_ident!.
             if self.guest != Guest::WithoutSlots {
                 // The cfg surrounds the generator in the guest. Its output contains
                 // either an unconditional declaration or no declaration at all.
-                let bytes = if self.guest == Guest::Dev { format!("pub const {slot}_BYTES: usize = 1;") } else { String::new() };
-                let module = format!("pub mod slots {{ use super::*; pub const {slot}: u8 = 1; pub const {slot}_OFFSET: usize = 0; {bytes} }}");
+                let bytes = if self.guest == Guest::Dev {
+                    format!("pub const {slot}_BYTES: usize = 1;")
+                } else {
+                    String::new()
+                };
+                let module = format!(
+                    "pub mod slots {{ use super::*; pub const {slot}: u8 = 1; pub const {slot}_OFFSET: usize = 0; {bytes} }}"
+                );
                 let slots = lex(&module, Edition::E2021).map_err(|_| refused)?;
                 for i in 0..slots.len() {
                     tokens.push_from(&slots, i).map_err(|_| refused)?;
                     origins.push(TokenOrigin::Made(Transparency::Transparent));
                 }
             }
-            let transformed = format!("pub struct Layout {{ pub {field}: u8 }}
+            let transformed = format!(
+                "pub struct Layout {{ pub {field}: u8 }}
                 impl Layout {{ fn __new() -> Self {{ Self {{ {field}: slots::{slot} }} }} }}
-                impl crate::ContractStorage for Layout {{}}");
+                impl crate::ContractStorage for Layout {{}}"
+            );
             let layout = lex(&transformed, Edition::E2021).map_err(|_| refused)?;
             for i in 0..layout.len() {
                 let word = layout.text_at(i);
                 if i == 0 || word == field || matches!(word, "Layout" | "u8") {
-                    let from = (0..count).find(|&j| call.input.text_at(j) == word).ok_or(refused)?;
+                    let from =
+                        (0..count).find(|&j| call.input.text_at(j) == word).ok_or(refused)?;
                     tokens.push_from(call.input, from).map_err(|_| refused)?;
-                    origins.push(TokenOrigin::Input(u32::try_from(from).must("TokenOrigin::Input index")));
+                    origins.push(TokenOrigin::Input(
+                        u32::try_from(from).must("TokenOrigin::Input index"),
+                    ));
                 } else {
                     tokens.push_from(&layout, i).map_err(|_| refused)?;
                     origins.push(TokenOrigin::Made(Transparency::Transparent));
                 }
             }
-        } else if (call.kind, def.proc_name()) == (ProcKind::FnLike, Some("layout_fields")) && count == 1 {
+        } else if (call.kind, def.proc_name()) == (ProcKind::FnLike, Some("layout_fields"))
+            && count == 1
+        {
             // gen_test_fields_layout constructs these three idents using ident.span().
             let slot = call.input.text_at(0).to_uppercase();
             // The real helper returns vec![RustStorageField::new(...)]. Forward the
             // three slot paths through one more macro in the consumer, as vec! does.
-            let fields = format!("one_field![(slots::{slot}, slots::{slot}_OFFSET, slots::{slot}_BYTES)]");
+            let fields =
+                format!("one_field![(slots::{slot}, slots::{slot}_OFFSET, slots::{slot}_BYTES)]");
             *tokens = lex(&fields, Edition::E2021).map_err(|_| refused)?;
             for i in 0..tokens.len() {
-                origins.push(if tokens.text_at(i).starts_with(slot.as_str()) { TokenOrigin::Input(0) } else { TokenOrigin::Made(Transparency::Transparent) });
+                origins.push(if tokens.text_at(i).starts_with(slot.as_str()) {
+                    TokenOrigin::Input(0)
+                } else {
+                    TokenOrigin::Made(Transparency::Transparent)
+                });
             }
-        } else if call.kind == ProcKind::Attr && matches!(def.proc_name(), Some("again" | "test_case")) {
+        } else if call.kind == ProcKind::Attr
+            && matches!(def.proc_name(), Some("again" | "test_case"))
+        {
             for i in 0..count {
                 tokens.push_from(call.input, i).map_err(|_| refused)?;
                 origins.push(TokenOrigin::Input(u32::try_from(i).must("TokenOrigin::Input index")));
@@ -128,10 +162,14 @@ impl<'s, 't: 's> SourceTexts<'s> for Files<'t> {
             if def.proc_name() == Some("test_case") {
                 // test-case re-emits the original async helper and puts its generated
                 // cases in a sibling module. Tokio wraps the cases' bodies in async.
-                let case = lex("#[cfg(test)] mod record_gas {
+                let case = lex(
+                    "#[cfg(test)] mod record_gas {
                     use super::*;
                     fn t7() { let _body = async { super::record_gas(1u8, 2u8).await }; }
-                }", Edition::E2021).map_err(|_| refused)?;
+                }",
+                    Edition::E2021,
+                )
+                .map_err(|_| refused)?;
                 for i in 0..case.len() {
                     tokens.push_from(&case, i).map_err(|_| refused)?;
                     origins.push(TokenOrigin::Made(Transparency::Transparent));
@@ -153,10 +191,19 @@ struct Held<'a> {
 }
 
 impl<'a> Held<'a> {
-    fn expansion(&self, key: ItemKey) -> Option<(expansion_records::Entry<'a>, ExpansionRecord<'a>)> {
-        let directory = Directory::open(&self.expansions.directory).must("open the expansion directory");
+    fn expansion(
+        &self,
+        key: ItemKey,
+    ) -> Option<(expansion_records::Entry<'a>, ExpansionRecord<'a>)> {
+        let directory =
+            Directory::open(&self.expansions.directory).must("open the expansion directory");
         let entry = directory.entry(key).must("read the expansion entry")?;
-        let row = self.expansions.records.iter().find(|r| r.key == entry.record).must("stored expansion bytes");
+        let row = self
+            .expansions
+            .records
+            .iter()
+            .find(|r| r.key == entry.record)
+            .must("stored expansion bytes");
         let payload = ExpansionRecord::open(&row.bytes).must("open the expansion record");
         Some((entry, self.payloads.push_get(Box::new(payload)).as_record()))
     }
@@ -165,8 +212,12 @@ impl<'a> Held<'a> {
 struct Kept<'a>(Vec<Held<'a>>);
 
 impl<'a> Load<'a> for Kept<'a> {
-    fn names(&self, krate: usize) -> Option<&'a [u8]> { Some(self.0.get(krate)?.names) }
-    fn items(&self, krate: usize) -> Option<&'a [u8]> { Some(self.0.get(krate)?.items) }
+    fn names(&self, krate: usize) -> Option<&'a [u8]> {
+        Some(self.0.get(krate)?.names)
+    }
+    fn items(&self, krate: usize) -> Option<&'a [u8]> {
+        Some(self.0.get(krate)?.items)
+    }
     fn file(&self, krate: usize, path: PackagePath<'_>) -> Option<&'a str> {
         (path.as_str() == "lib.rs").then_some(self.0.get(krate)?.file)
     }
@@ -174,7 +225,10 @@ impl<'a> Load<'a> for Kept<'a> {
     /// loader reads it (blaze-cli front_load.rs `StoreLoad::expansion_read`).
     fn expansion(&self, krate: usize, call: ItemKey) -> Option<LoadedExpansion<'a>> {
         let (entry, record) = self.0.get(krate)?.expansion(call)?;
-        Some(LoadedExpansion { text: entry.text(&record).must("text extent"), origins: Some((entry.call_part, record.column)) })
+        Some(LoadedExpansion {
+            text: entry.text(&record).must("text extent"),
+            origins: Some((entry.call_part, record.column)),
+        })
     }
 }
 
@@ -206,15 +260,27 @@ fn check_recording_captures(body: &Body<'_>) {
         let args = formats.next().must("the recording step formats both credit balances");
         assert_eq!(args.len(), positional + captures.len());
         for (expr, &word) in args[positional..].iter().zip(captures) {
-            let Expr::Local(pat) = lowered.exprs[usize::try_from(expr.0).must("expr.0 fits usize")] else { panic!("{{{word}}} lost its local binding") };
-            let Pat::Bind { name, .. } = lowered.pats[usize::try_from(pat.0).must("pat.0 fits usize")] else { panic!("{{{word}}} must refer to a let binding") };
+            let Expr::Local(pat) = lowered.exprs[usize::try_from(expr.0).must("expr.0 fits usize")]
+            else {
+                panic!("{{{word}}} lost its local binding")
+            };
+            let Pat::Bind { name, .. } =
+                lowered.pats[usize::try_from(pat.0).must("pat.0 fits usize")]
+            else {
+                panic!("{{{word}}} must refer to a let binding")
+            };
             assert_eq!(name, Name::of(word), "{{{word}}} selects its own binding");
         }
     }
     assert!(formats.next().is_none());
 }
 
-fn check<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, cases: &[Case], source: &str, host: &'n dyn BodySources) {
+fn check<'n, S: NamesSource<'n>>(
+    front: &mut Front2<'n, S>,
+    cases: &[Case],
+    source: &str,
+    host: &'n dyn BodySources,
+) {
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     store.sources = Some(host);
@@ -222,11 +288,19 @@ fn check<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, cases: &[Case], sour
         let name = case.name;
         let origin = if case.emitted { " (re-emitted)" } else { "" };
         let root = front.names.root_module(0).must("the consumer root");
-        let key = front.resolver.path(root, false, &[name], Ns::Value).must("the fixture function").key;
+        let key =
+            front.resolver.path(root, false, &[name], Ns::Value).must("the fixture function").key;
         let place = front.names.place_of(key).must("the fixture function's place");
-        assert_eq!(matches!(place.at, At::Expansion(_)), case.emitted, "{source} {name}: body origin");
-        store.ensure(front.names, &mut front.keys, Want::Fn(key)).must("the fixture function's head");
-        let body = lower_fn(front.names, prepared, &mut front.keys, &mut store, key).unwrap_or_else(|e| panic!("{source} {name}: {e}"));
+        assert_eq!(
+            matches!(place.at, At::Expansion(_)),
+            case.emitted,
+            "{source} {name}: body origin"
+        );
+        store
+            .ensure(front.names, &mut front.keys, Want::Fn(key))
+            .must("the fixture function's head");
+        let body = lower_fn(front.names, prepared, &mut front.keys, &mut store, key)
+            .unwrap_or_else(|e| panic!("{source} {name}: {e}"));
         if name == "record_gas" {
             check_recording_captures(&body);
         }
@@ -234,14 +308,24 @@ fn check<'n, S: NamesSource<'n>>(front: &mut Front2<'n, S>, cases: &[Case], sour
         let spell = Spelling::of(&view).must("body spelling");
         let scope = body.scope(&spell);
         let mut buckets = None;
-        let mut check = Check { names: front.names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut check = Check {
+            names: front.names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut check, &body, &scope), case.error) {
             (Ok(done), None) => {
                 assert!(done.diags.is_empty(), "{source} {name}: {:?}", done.diags);
                 println!("{source} {name}{origin}: clean");
             }
             (Err(CheckFail::Diags { diags, .. }), Some((code, words))) => {
-                let [(got, _, message)] = diags.as_slice() else { panic!("{source} {name}: {diags:?}") };
+                let [(got, _, message)] = diags.as_slice() else {
+                    panic!("{source} {name}: {diags:?}")
+                };
                 assert_eq!(got.code(), code, "{source} {name}: {message}");
                 assert!(message.contains(words), "{source} {name}: {message}");
                 println!("{source} {name}{origin}: {code}");
@@ -257,17 +341,34 @@ fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
     let host = Sourced::new(&files);
     let input = |i: usize| CrateInput {
         name: ["app", "dep", "macros"][i],
-        key: CrateItemKey(ContentId::of(if feature { "macro written names fixture with fields" } else { "macro written names fixture" }, ROOTS[i].as_bytes())),
+        key: CrateItemKey(ContentId::of(
+            if feature {
+                "macro written names fixture with fields"
+            } else {
+                "macro written names fixture"
+            },
+            ROOTS[i].as_bytes(),
+        )),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: i == 2 },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: i == 2,
+        },
         root: ROOTS[i],
         shown_from: ["/app/", "/dep/", "/macros/"][i],
         features: if feature && i == 1 { &["fields"] } else { &[] },
-        deps: match i { 0 => &[("dep", 1), ("macros", 2)], 1 => &[("macros", 2)], _ => &[] },
+        deps: match i {
+            0 => &[("dep", 1), ("macros", 2)],
+            1 => &[("macros", 2)],
+            _ => &[],
+        },
         cfg: match i {
             0 => &[("debug_assertions", None), ("test", None)],
             1 if feature => &[("feature", Some("fields"))],
-            2 if files.guest != Guest::WithoutDebugAssertions => &[("debug_assertions", None), ("proc_macro", None)],
+            2 if files.guest != Guest::WithoutDebugAssertions => {
+                &[("debug_assertions", None), ("proc_macro", None)]
+            }
             2 => &[("proc_macro", None)],
             _ => &[],
         },
@@ -275,36 +376,54 @@ fn both(files: Files<'_>, feature: bool, cases: &[Case]) {
     };
     let inputs = [input(0), input(1), input(2)];
     let records_frame = blaze_ladder::front2::locals::LocalSources::default();
-    let names = resolve_crates(&inputs, Sysroot::default(), &files, &Serial, &scope_storage).must("solve the fixture");
+    let names = resolve_crates(&inputs, Sysroot::default(), &files, &Serial, &scope_storage)
+        .must("solve the fixture");
     {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut front = Front2::new(&names, &frame, &[]).must("front end over solved names");
         check(&mut front, cases, "names", &host);
     }
-    let splits: Vec<_> = names.crates().iter().map(|c| expansion_records::write(c).must("encode expansions")).collect();
+    let splits: Vec<_> = names
+        .crates()
+        .iter()
+        .map(|c| expansion_records::write(c).must("encode expansions"))
+        .collect();
     let payloads = elsa::FrozenVec::new();
-    let kept = Kept(names.crates().iter().zip(&splits).map(|(c, expansions)| {
-        let [file] = c.files.as_slice() else { panic!("expected one file in {}", c.name) };
-        Held {
-            names: aligned(&names_record::encode(c).must("encode names"), &scope_storage),
-            items: aligned(&items_record::encode_with(c, &names).must("encode items"), &scope_storage),
-            file: file.text,
-            expansions,
-            payloads: &payloads,
-        }
-    }).collect());
+    let kept = Kept(
+        names
+            .crates()
+            .iter()
+            .zip(&splits)
+            .map(|(c, expansions)| {
+                let [file] = c.files.as_slice() else { panic!("expected one file in {}", c.name) };
+                Held {
+                    names: aligned(&names_record::encode(c).must("encode names"), &scope_storage),
+                    items: aligned(
+                        &items_record::encode_with(c, &names).must("encode items"),
+                        &scope_storage,
+                    ),
+                    file: file.text,
+                    expansions,
+                    payloads: &payloads,
+                }
+            })
+            .collect(),
+    );
     let keys = &(inputs.map(|c| c.key));
     let log = &(Log::new(&["app", "dep", "macros"]));
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
     let records = &Records::new(keys, &kept, log, &reader_storage);
-    let mut front = Front2::from_records(records, &records_frame, &[0, 1]).must("front end over records");
+    let mut front =
+        Front2::from_records(records, &records_frame, &[0, 1]).must("front end over records");
     check(&mut front, cases, "records", &host);
     assert!(records.errors().is_empty(), "{:?}", records.errors());
 }
 
 #[test]
 fn a_local_attribute_adds_a_sibling_module() {
-    let app = [HEADER, "
+    let app = [
+        HEADER,
+        "
 pub trait ContractStorage {}
 macro_rules! one_field { ($field:expr) => { $field }; }
 mod slots { pub const FIELD_A: bool = false; }
@@ -319,7 +438,9 @@ fn layout() -> (u8, bool) {
 fn layout_in_closure() -> (u8, usize, usize) {
     #[macros::layout] pub struct Layout { field_a: u8 }
     (|| macros::layout_fields!(field_a))()
-}"].concat();
+}",
+    ]
+    .concat();
     for guest in [Guest::Dev, Guest::WithoutSlots] {
         let error = (guest == Guest::WithoutSlots).then_some(("E0308", "bool"));
         let mut cases = vec![Case { name: "layout", emitted: false, error }];
@@ -349,19 +470,27 @@ fn a_dependency_exports_the_enabled_constants_of_a_generated_module() {
 }
 #[crate::layout] pub struct Layout;
 "#;
-    let app = [HEADER, "
+    let app = [
+        HEADER,
+        "
 use dep::m;
 fn direct() -> u8 { m::DIRECT }
 fn nested() -> u8 { m::NESTED_BYTES }
 fn pasted() -> u8 { m::PASTED_BYTES }
 fn gated() -> u8 { m::FIELD_BYTES }
-"].concat();
+",
+    ]
+    .concat();
     for feature in [true, false] {
         let cases = [
             Case { name: "direct", emitted: false, error: None },
             Case { name: "nested", emitted: false, error: None },
             Case { name: "pasted", emitted: false, error: None },
-            Case { name: "gated", emitted: false, error: (!feature).then_some(("E0425", "FIELD_BYTES")) },
+            Case {
+                name: "gated",
+                emitted: false,
+                error: (!feature).then_some(("E0425", "FIELD_BYTES")),
+            },
         ];
         both(Files { app: &app, dep, guest: Guest::Dev }, feature, &cases);
     }
@@ -374,15 +503,24 @@ pub trait ContractStorage {}
 pub mod tip_fee_manager {
     #[macros::layout] pub struct Layout { user_tokens: u8 }
 }";
-    let app = [HEADER, "
+    let app = [
+        HEADER,
+        "
 macro_rules! one_field { ($field:expr) => { $field }; }
 fn user_tokens() -> (u8, usize, usize) {
     use dep::tip_fee_manager::slots;
     macros::layout_fields!(user_tokens)
-}"].concat();
+}",
+    ]
+    .concat();
     for guest in [Guest::Dev, Guest::WithoutDebugAssertions] {
-        let error = (guest == Guest::WithoutDebugAssertions).then_some(("E0425", "USER_TOKENS_BYTES"));
-        both(Files { app: &app, dep, guest }, false, &[Case { name: "user_tokens", emitted: false, error }]);
+        let error =
+            (guest == Guest::WithoutDebugAssertions).then_some(("E0425", "USER_TOKENS_BYTES"));
+        both(
+            Files { app: &app, dep, guest },
+            false,
+            &[Case { name: "user_tokens", emitted: false, error }],
+        );
     }
 }
 
@@ -460,7 +598,9 @@ pub mod future {
     for emitted in [false, true] {
         let attr = if emitted { "#[macros::again]" } else { "" };
         let gas_attr = if emitted { "#[macros::test_case]" } else { "" };
-        let app = format!("{HEADER}{LIBRARY}\n{attr}\n{GOOD}\n{attr}\n{FORWARDED}\n{gas_attr}\n{GAS}\n{attr}\n{CALLER_LITERAL}\n{attr}\n{BAD}");
+        let app = format!(
+            "{HEADER}{LIBRARY}\n{attr}\n{GOOD}\n{attr}\n{FORWARDED}\n{gas_attr}\n{GAS}\n{attr}\n{CALLER_LITERAL}\n{attr}\n{BAD}"
+        );
         let cases = [
             Case { name: "f", emitted, error: None },
             Case { name: "forwarded", emitted, error: None },

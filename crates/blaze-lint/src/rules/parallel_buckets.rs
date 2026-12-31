@@ -9,8 +9,8 @@
 //! Exempt in test code (`TestBits::ANY`).
 
 use crate::rules::parallel_maps::{
-    MIN_PARALLEL, TypeGroupCollector, extract_container_first_type_arg,
-    for_each_struct_field_type, scan_struct_header,
+    MIN_PARALLEL, TypeGroupCollector, extract_container_first_type_arg, for_each_struct_field_type,
+    scan_struct_header,
 };
 use crate::rules::{Kind, Module, Sink, View};
 use crate::sequences::BUCKET_VEC_TYPES;
@@ -37,7 +37,8 @@ pub(crate) fn check_struct_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize
     let (span, open, close, braced) = scan_struct_header(view, i)?;
     let mut collector = TypeGroupCollector::new();
     for_each_struct_field_type(view, open, close, braced, |ty_from, ty_to| {
-        if let Some(elem) = extract_container_first_type_arg(view, ty_from, ty_to, BUCKET_VEC_TYPES) {
+        if let Some(elem) = extract_container_first_type_arg(view, ty_from, ty_to, BUCKET_VEC_TYPES)
+        {
             collector.push(view, elem.0, elem.1);
         }
     });

@@ -7,13 +7,14 @@
 use alloc::vec::Vec;
 use core::cell::OnceCell;
 
-use crate::{
-    Arg, Ask, Bad, Callee, ClauseIn, Columns, Constraints, Cx, FactRefused, GenericArgs, HeadNeed, ImplHead, ImplValue, Kind, NotSelected,
-    Owner, Refused, RegionTypes, Selected, Selection, Sig, Slot, SlotCount, SlotRange, Typed, Variances, head_read,
-};
+use crate::inst::{AskArgs, ImplWhere, Keyed, SelfHead, Unkeyed};
 use crate::query::Answer;
 use crate::relate::MOST_WALK_STEPS;
-use crate::inst::{AskArgs, ImplWhere, Keyed, SelfHead, Unkeyed};
+use crate::{
+    Arg, Ask, Bad, Callee, ClauseIn, Columns, Constraints, Cx, FactRefused, GenericArgs, HeadNeed,
+    ImplHead, ImplValue, Kind, NotSelected, Owner, Refused, RegionTypes, Selected, Selection, Sig,
+    Slot, SlotCount, SlotRange, Typed, Variances, head_read,
+};
 use blaze_flow::flow::{FlowBuilder, Origin, Place};
 
 use alloc::collections::BTreeMap;
@@ -275,7 +276,8 @@ pub enum CountAt {
 }
 
 impl CountAt {
-    pub const ALL: [CountAt; 5] = [CountAt::TypeArg, CountAt::Value, CountAt::HeadClause, CountAt::Contract, CountAt::Place];
+    pub const ALL: [CountAt; 5] =
+        [CountAt::TypeArg, CountAt::Value, CountAt::HeadClause, CountAt::Contract, CountAt::Place];
 
     pub const fn index(self) -> usize {
         match self {
@@ -422,7 +424,9 @@ impl MalformedWhy {
             MalformedWhy::NotOfKind => "a node of another kind than expected",
             MalformedWhy::HeaderKids => "an alias and its impl's header, children not one for one",
             MalformedWhy::StepBound => "the walk's step bound",
-            MalformedWhy::ClosureArgCount => "adapter: generic arguments not the rule's type arguments",
+            MalformedWhy::ClosureArgCount => {
+                "adapter: generic arguments not the rule's type arguments"
+            }
             MalformedWhy::ClosureArgSlots => "adapter: a type argument's positions not its slots",
             MalformedWhy::EarlyLifetimeSlot => "adapter: an early-bound lifetime with no slot",
             MalformedWhy::FreshSlots => "adapter: fresh slots past u32",
@@ -498,8 +502,12 @@ impl OneRuleWhy {
             Refused::Count { unknown, .. } => OneRuleWhy::counted(unknown, CountAt::Contract),
             Refused::Shape { a, b, why, .. } => OneRuleWhy::Shape { a, b, why },
             Refused::HigherRanked { node, binder, .. } => OneRuleWhy::HigherRanked { node, binder },
-            Refused::Unselected { node, trait_, why, .. } => OneRuleWhy::Unselected { node, trait_, why: Unselected::of(why) },
-            Refused::Malformed { node, what, .. } => OneRuleWhy::Malformed { node, why: MalformedWhy::of(what), cause: Some(what) },
+            Refused::Unselected { node, trait_, why, .. } => {
+                OneRuleWhy::Unselected { node, trait_, why: Unselected::of(why) }
+            }
+            Refused::Malformed { node, what, .. } => {
+                OneRuleWhy::Malformed { node, why: MalformedWhy::of(what), cause: Some(what) }
+            }
             Refused::Unmade(need) => OneRuleWhy::HeadUnmade { item: need.item },
             Refused::Fact(why) => OneRuleWhy::FactRefused(crate::lower::LowerCause::Fact(why)),
         }
@@ -630,7 +638,8 @@ fn push_closure_sig_regs(
 /// same `imp` (e.g. filed before and after alias normalization with different `List` IDs) select
 /// the exact same impl and are not conflicting sources.
 fn same_selected(a: blaze_typeck::Selected, b: blaze_typeck::Selected) -> bool {
-    a == b || matches!((a, b), (blaze_typeck::Selected::Impl { imp: i1, .. }, blaze_typeck::Selected::Impl { imp: i2, .. }) if i1 == i2)
+    a == b
+        || matches!((a, b), (blaze_typeck::Selected::Impl { imp: i1, .. }, blaze_typeck::Selected::Impl { imp: i2, .. }) if i1 == i2)
 }
 
 /// A named projection can use another associated item's impl at a matching
@@ -767,8 +776,15 @@ impl<'s, F: Facts> CallSel<'s, F> {
         index
     }
 
-    fn candidates(&self, tr: ItemKey, args: &dyn AskArgs, prefix: Option<u32>, body: bool) -> Candidates<'_> {
-        let (rows, cache) = if body { (self.body_rows, self.by_trait) } else { (self.rows, &self.local) };
+    fn candidates(
+        &self,
+        tr: ItemKey,
+        args: &dyn AskArgs,
+        prefix: Option<u32>,
+        body: bool,
+    ) -> Candidates<'_> {
+        let (rows, cache) =
+            if body { (self.body_rows, self.by_trait) } else { (self.rows, &self.local) };
         let mut result = Candidates { rows, direct: 0..0, buckets: [&[]; 3], deferred: &[] };
         // A small call-local scan is bounded and needs no arena storage.
         if !body && rows.len() <= 4 {
@@ -787,7 +803,9 @@ impl<'s, F: Facts> CallSel<'s, F> {
         // Short RPITIT rows use match_row at the ask's full arity.
         let count = args.count();
         let n = prefix.or(count);
-        let keyed = n.filter(|&n| count.map_or(false, |c| c >= n)).and_then(|n| args.prefix_key(n).map(|key| (n, key)));
+        let keyed = n
+            .filter(|&n| count.map_or(false, |c| c >= n))
+            .and_then(|n| args.prefix_key(n).map(|key| (n, key)));
         if let Some((n, (hash, open))) = keyed {
             result.buckets[0] = get(RowKey::Exact(n, hash));
             result.buckets[1] = get(RowKey::Unread);
@@ -807,14 +825,21 @@ impl<'s, F: Facts> CallSel<'s, F> {
     /// How row `r`'s arguments compare against the ask's: `Differ` if any differs, `Same` if
     /// every argument matches structurally, `Unknown` otherwise.
     fn match_row(&self, r: &Projected, args: &dyn AskArgs, last: &mut LastMatch<'s>) -> Keyed {
-        let (Ok(list), Some(n)) = (self.tys.list(r.args), args.count()) else { return Keyed::Unknown };
+        let (Ok(list), Some(n)) = (self.tys.list(r.args), args.count()) else {
+            return Keyed::Unknown;
+        };
         if u32::try_from(list.len()).ok() != Some(n) {
             return Keyed::Differ;
         }
         last.compare(list, args)
     }
 
-    fn match_prefix_exact(&self, r: &Projected, args: &dyn AskArgs, last: &mut LastMatch<'s>) -> bool {
+    fn match_prefix_exact(
+        &self,
+        r: &Projected,
+        args: &dyn AskArgs,
+        last: &mut LastMatch<'s>,
+    ) -> bool {
         let (Ok(list), Some(n)) = (self.tys.list(r.args), args.count()) else { return false };
         let Ok(n) = usize::try_from(n) else { return false };
         n != 0 && list.get(..n).map_or(false, |prefix| last.same(prefix, args))
@@ -822,19 +847,46 @@ impl<'s, F: Facts> CallSel<'s, F> {
 
     /// The head of row `r`'s `Self` argument (its first).
     fn self_head(&self, r: &Projected) -> SelfHead {
-        let Some(&s) = self.tys.list(r.args).ok().and_then(|l| l.first()) else { return SelfHead::Unread };
+        let Some(&s) = self.tys.list(r.args).ok().and_then(|l| l.first()) else {
+            return SelfHead::Unread;
+        };
         match self.tys.node(s) {
             Ok(PNode::Param(_)) => SelfHead::Param,
             Ok(PNode::Opaque(..)) => SelfHead::Opaque,
             Ok(PNode::Dynamic(_)) => SelfHead::Object,
-            Ok(PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }) => SelfHead::Closure,
+            Ok(PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }) => {
+                SelfHead::Closure
+            }
             Ok(PNode::Alias { .. }) => SelfHead::Alias,
-            Ok(PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-               | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..)
-               | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..)
-               | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-               | PNode::ConstParam(..) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(..)
-               | PNode::Foreign(..)) => SelfHead::Other,
+            Ok(
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Record(..)
+                | PNode::Union(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::Adt(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..),
+            ) => SelfHead::Other,
             Err(_) => SelfHead::Unread,
         }
     }
@@ -842,7 +894,9 @@ impl<'s, F: Facts> CallSel<'s, F> {
     /// The selected impl `imp` with `ntypes` type parameters, its header and asked value read.
     fn impl_at_count(&self, ask: Ask, imp: ItemKey, ntypes: u32) -> Selection<'_> {
         let regions = self.facts.regions();
-        let (Ok((_, Some(trait_col))), Ok(params)) = (regions.impl_header(imp), regions.lifetime_params(imp)) else {
+        let (Ok((_, Some(trait_col))), Ok(params)) =
+            (regions.impl_header(imp), regions.lifetime_params(imp))
+        else {
             return Selection::Not(NotSelected::HeadUnread);
         };
         // The header's trait column is subject-first (blaze-ladder heads_regions.rs
@@ -856,11 +910,18 @@ impl<'s, F: Facts> CallSel<'s, F> {
         let value = match ask.name {
             None => None,
             Some(name) => {
-                let Ok(v) = regions.impl_assoc(imp, name) else { return Selection::Not(NotSelected::HeadUnread) };
-                let (Some(alias), Some(tr)) = (self.facts.alias_lifetimes(ask.trait_, name), self.facts.trait_lifetimes(ask.trait_)) else {
+                let Ok(v) = regions.impl_assoc(imp, name) else {
                     return Selection::Not(NotSelected::HeadUnread);
                 };
-                let Some(gat_lifetimes) = alias.checked_sub(tr) else { return Selection::Not(NotSelected::HeadUnread) };
+                let (Some(alias), Some(tr)) = (
+                    self.facts.alias_lifetimes(ask.trait_, name),
+                    self.facts.trait_lifetimes(ask.trait_),
+                ) else {
+                    return Selection::Not(NotSelected::HeadUnread);
+                };
+                let Some(gat_lifetimes) = alias.checked_sub(tr) else {
+                    return Selection::Not(NotSelected::HeadUnread);
+                };
                 Some(ImplValue { value: Typed { ty: v.ty(), col: v.as_slice() }, gat_lifetimes })
             }
         };
@@ -870,7 +931,9 @@ impl<'s, F: Facts> CallSel<'s, F> {
     /// The selected impl `imp` at its arguments `args`, its header and the asked value read.
     fn impl_at(&self, ask: Ask, imp: ItemKey, args: List) -> Selection<'_> {
         let Ok(types) = self.tys.list(args) else { return Selection::Not(NotSelected::HeadUnread) };
-        let Ok(n) = u32::try_from(types.len()) else { return Selection::Not(NotSelected::HeadUnread) };
+        let Ok(n) = u32::try_from(types.len()) else {
+            return Selection::Not(NotSelected::HeadUnread);
+        };
         self.impl_at_count(ask, imp, n)
     }
 
@@ -888,7 +951,10 @@ impl<'s, F: Facts> CallSel<'s, F> {
 /// [`Answer::zip`]ped (the first need kept), or a refused `next` that outranks `answer` and its
 /// need ([`Answer::outranked_by`]). In order, as `?` on each read was, but the answer already
 /// read is not dropped on the refusal's exit (it may hold a linear `Needed`).
-fn and_head<T, U>(answer: Answer<T, HeadNeed>, next: Result<U, RegionsUnread>) -> Result<Answer<(T, U), HeadNeed>, FactRefused> {
+fn and_head<T, U>(
+    answer: Answer<T, HeadNeed>,
+    next: Result<U, RegionsUnread>,
+) -> Result<Answer<(T, U), HeadNeed>, FactRefused> {
     match head_read(next) {
         Ok(next) => Ok(answer.zip(next)),
         Err(refused) => Err(answer.outranked_by(refused)),
@@ -928,7 +994,17 @@ impl<F: Facts> Selected for CallSel<'_, F> {
     fn is_from_trait(&self, trait_: ItemKey) -> bool {
         self.from_trait == Some(trait_)
     }
-    fn fn_def_sig(&self, item: ItemKey) -> Result<(blaze_typeck::region_facts::ParamsView<'_>, blaze_typeck::region_facts::ColView<'_>, ImplWhere<'_>), NotSelected> {
+    fn fn_def_sig(
+        &self,
+        item: ItemKey,
+    ) -> Result<
+        (
+            blaze_typeck::region_facts::ParamsView<'_>,
+            blaze_typeck::region_facts::ColView<'_>,
+            ImplWhere<'_>,
+        ),
+        NotSelected,
+    > {
         // Not read: `HeadUnread`, passed up by blaze-borrow (relate.rs `builtin_fn_trait`).
         // Never an empty where-clause list: its outlives bounds are enforced at the proof, and
         // dropping them would accept a call that breaks one.
@@ -948,7 +1024,9 @@ impl<F: Facts> Selected for CallSel<'_, F> {
     /// `None` is "no such item" and "not known" at once until `Facts` is ported
     /// (tools/switches.txt), so this one absence is as good as that answer.
     fn assoc_clauses(&self, trait_: ItemKey, name: Name) -> crate::Clauses<'_> {
-        let Some(assoc_item) = self.facts.assoc_item(trait_, name) else { return Ok(Answer::absent()) };
+        let Some(assoc_item) = self.facts.assoc_item(trait_, name) else {
+            return Ok(Answer::absent());
+        };
         if let Ok(i) = self.extra_assoc.binary_search_by_key(&assoc_item, |row| row.0) {
             let (_, lts, views) = self.extra_assoc[i];
             return Ok(Answer::have((lts, views)));
@@ -965,13 +1043,18 @@ impl<F: Facts> Selected for CallSel<'_, F> {
         let Some(info) = self.facts.rpitit_opaque(opaque) else { return Ok(Answer::absent()) };
         let answers = |r: &&Projected| {
             r.trait_ == info.trait_
-                && (r.name == Some(info.name) || (r.name.is_none() && matches!(r.selected, blaze_typeck::Selected::Impl { .. })))
+                && (r.name == Some(info.name)
+                    || (r.name.is_none()
+                        && matches!(r.selected, blaze_typeck::Selected::Impl { .. })))
         };
         let mut exact: Option<&Projected> = None;
         let mut loose: Option<&Projected> = None;
         let mut last = LastMatch::default();
         let prefix = usize::try_from(info.trait_types);
-        for (_, r) in self.candidates(info.trait_, args, Some(info.trait_types), false).filter(|(_, r)| answers(r)) {
+        for (_, r) in self
+            .candidates(info.trait_, args, Some(info.trait_types), false)
+            .filter(|(_, r)| answers(r))
+        {
             let keyed = match self.tys.list(r.args) {
                 Ok(list) => match prefix.ok().and_then(|n| list.get(..n)) {
                     Some(short) => last.compare(short, args),
@@ -1004,8 +1087,12 @@ impl<F: Facts> Selected for CallSel<'_, F> {
                 None => Answer::absent(),
             });
         };
-        let Ok(types) = self.tys.list(imp_args) else { return Err(FactRefused::Malformed { item: imp }) };
-        let Ok(ntypes) = u32::try_from(types.len()) else { return Err(FactRefused::Malformed { item: imp }) };
+        let Ok(types) = self.tys.list(imp_args) else {
+            return Err(FactRefused::Malformed { item: imp });
+        };
+        let Ok(ntypes) = u32::try_from(types.len()) else {
+            return Err(FactRefused::Malformed { item: imp });
+        };
         let regions = self.facts.regions();
         // Every head read first, each an error or an answer; the first not filed is the need.
         // Each read zipped into the one answer as it is read (`and_head`): a later refusal
@@ -1017,7 +1104,9 @@ impl<F: Facts> Selected for CallSel<'_, F> {
         header
             .map(|((((_, trait_col), params), impl_sig), trait_sig)| {
                 // A selected TRAIT impl whose header has no trait reference: malformed.
-                let Some(trait_col) = trait_col else { return Err(FactRefused::Malformed { item: imp }) };
+                let Some(trait_col) = trait_col else {
+                    return Err(FactRefused::Malformed { item: imp });
+                };
                 let head = ImplHead {
                     imp,
                     lifetimes: params.count(),
@@ -1038,7 +1127,9 @@ impl<F: Facts> Selected for CallSel<'_, F> {
     }
 
     fn is_rpitit_alias(&self, opaque: ItemKey, trait_: ItemKey, name: Name) -> bool {
-        self.facts.rpitit_opaque(opaque).map_or(false, |info| info.trait_ == trait_ && info.name == name)
+        self.facts
+            .rpitit_opaque(opaque)
+            .map_or(false, |info| info.trait_ == trait_ && info.name == name)
     }
 
     fn select_keyed(&self, ask: Ask, args: &dyn AskArgs) -> Selection<'_> {
@@ -1046,7 +1137,8 @@ impl<F: Facts> Selected for CallSel<'_, F> {
             r.trait_ == ask.trait_
                 && (ask.name.is_none()
                     || r.name == ask.name
-                    || (r.name.is_none() && matches!(r.selected, blaze_typeck::Selected::Impl { .. })))
+                    || (r.name.is_none()
+                        && matches!(r.selected, blaze_typeck::Selected::Impl { .. })))
         };
         // By Rust coherence, a `Selected::Impl` row for another associated item of the same trait
         // (e.g. a trait method's RPITIT row on `Bytes::from_request(req, state).await`) names the
@@ -1097,7 +1189,11 @@ impl<F: Facts> Selected for CallSel<'_, F> {
         if exact.is_none() {
             for &(_, _, i) in deferred {
                 let r = &self.rows[i];
-                if !answers(&r) || checked.iter().any(|bucket| bucket.binary_search_by_key(&i, |row| row.2).is_ok()) {
+                if !answers(&r)
+                    || checked
+                        .iter()
+                        .any(|bucket| bucket.binary_search_by_key(&i, |row| row.2).is_ok())
+                {
                     continue;
                 }
                 // Hash mismatch forbids Same, but an alias or hole can still
@@ -1113,7 +1209,8 @@ impl<F: Facts> Selected for CallSel<'_, F> {
                 }
             }
         }
-        let loose_is_impl = loose.map_or(false, |r| matches!(r.selected, blaze_typeck::Selected::Impl { .. }));
+        let loose_is_impl =
+            loose.map_or(false, |r| matches!(r.selected, blaze_typeck::Selected::Impl { .. }));
         let found = if exact_conflict {
             return Selection::Not(NotSelected::TwoSources);
         } else if exact.is_some() {
@@ -1145,7 +1242,11 @@ impl<F: Facts> Selected for CallSel<'_, F> {
             }
             if body_exact.is_some() {
                 body_exact
-            } else if let Some(oti) = self.facts.owner_trait_impl(ask.trait_).filter(|oti| args.self_shape() == Some(oti.self_shape)) {
+            } else if let Some(oti) = self
+                .facts
+                .owner_trait_impl(ask.trait_)
+                .filter(|oti| args.self_shape() == Some(oti.self_shape))
+            {
                 return self.impl_at_count(ask, oti.imp, oti.generics);
             } else if loose_conflict {
                 return Selection::Not(NotSelected::TwoSources);
@@ -1161,23 +1262,35 @@ impl<F: Facts> Selected for CallSel<'_, F> {
             // If no call row answers, check the body owner's own enclosing trait impl (and its
             // supertrait impls for the same `SelfTy`, e.g. `Cloned<I>: Iterator` inside
             // `impl DoubleEndedIterator for Cloned<I>`).
-            if let Some(oti) = self.facts.owner_trait_impl(ask.trait_).filter(|oti| args.self_shape() == Some(oti.self_shape)) {
+            if let Some(oti) = self
+                .facts
+                .owner_trait_impl(ask.trait_)
+                .filter(|oti| args.self_shape() == Some(oti.self_shape))
+            {
                 return self.impl_at_count(ask, oti.imp, oti.generics);
             }
             return Selection::Not(NotSelected::Unanswered);
         };
         match r.selected {
             blaze_typeck::Selected::Impl { imp, args } => self.impl_at(ask, imp, args),
-            blaze_typeck::Selected::Generic => Selection::Not(NotSelected::GenericSelf(self.self_head(r))),
+            blaze_typeck::Selected::Generic => {
+                Selection::Not(NotSelected::GenericSelf(self.self_head(r)))
+            }
             // Ground, no impl, no where-clause past `Sized` in the caller: a builtin rule.
             blaze_typeck::Selected::NotImpl if r.global_env => Selection::Not(NotSelected::Builtin),
             blaze_typeck::Selected::NotImpl => Selection::Not(NotSelected::NotImpl),
             blaze_typeck::Selected::Unanswered => Selection::Not(NotSelected::Unanswered),
             // The source is named; the rule does not relate through it yet (the caller's own
             // `P: Tr<..>` subject is tied through `Owner::bound` before any row is asked).
-            blaze_typeck::Selected::ParamEnv { .. } => Selection::Not(NotSelected::GenericSelf(SelfHead::Param)),
-            blaze_typeck::Selected::OpaqueBound => Selection::Not(NotSelected::GenericSelf(SelfHead::Opaque)),
-            blaze_typeck::Selected::ObjectBound => Selection::Not(NotSelected::GenericSelf(SelfHead::Object)),
+            blaze_typeck::Selected::ParamEnv { .. } => {
+                Selection::Not(NotSelected::GenericSelf(SelfHead::Param))
+            }
+            blaze_typeck::Selected::OpaqueBound => {
+                Selection::Not(NotSelected::GenericSelf(SelfHead::Opaque))
+            }
+            blaze_typeck::Selected::ObjectBound => {
+                Selection::Not(NotSelected::GenericSelf(SelfHead::Object))
+            }
             blaze_typeck::Selected::Builtin => Selection::Not(NotSelected::Builtin),
         }
     }
@@ -1187,7 +1300,9 @@ impl<F: Facts> Selected for CallSel<'_, F> {
     /// numbering).
     fn impl_where(&self, imp: ItemKey) -> Result<ImplWhere<'_>, NotSelected> {
         let regions = self.facts.regions();
-        let (Ok(views), Ok(outlives), Ok(params)) = (regions.clauses(imp), regions.outlives(imp), regions.lifetime_params(imp)) else {
+        let (Ok(views), Ok(outlives), Ok(params)) =
+            (regions.clauses(imp), regions.outlives(imp), regions.lifetime_params(imp))
+        else {
             return Err(NotSelected::HeadUnread);
         };
         Ok(ImplWhere { params: params.outlives(), outlives, views })
@@ -1204,7 +1319,9 @@ impl<'s> ClosureSigs<'s> {
     fn of(&self, ordinal: u32) -> Option<crate::ClosureSig<'s>> {
         let i = self.rows.binary_search_by_key(&ordinal, |r| r.0).ok()?;
         let (_, sig_ty, ncap, nsig, start, len) = self.rows[i];
-        let col = self.regs.get(usize::try_from(start).ok()?..usize::try_from(start.checked_add(len)?).ok()?)?;
+        let col = self
+            .regs
+            .get(usize::try_from(start).ok()?..usize::try_from(start.checked_add(len)?).ok()?)?;
         Some(crate::ClosureSig { sig_ty, ncap, nsig, col })
     }
 }
@@ -1233,10 +1350,12 @@ impl Owner for CallOwner<'_> {
         self.params.get(&p).copied()
     }
     fn bound(&self, p: u32, trait_: ItemKey) -> Option<Typed<'_>> {
-        clause_of(self.heads, self.bounds, p, trait_).map(|cv| Typed { ty: cv.col.ty(), col: cv.col.as_slice() })
+        clause_of(self.heads, self.bounds, p, trait_)
+            .map(|cv| Typed { ty: cv.col.ty(), col: cv.col.as_slice() })
     }
     fn proj_bound(&self, p: u32, trait_: ItemKey, name: Name) -> Option<Typed<'_>> {
-        proj_clause_of(self.heads, self.bounds, p, trait_, name).map(|cv| Typed { ty: cv.col.ty(), col: cv.col.as_slice() })
+        proj_clause_of(self.heads, self.bounds, p, trait_, name)
+            .map(|cv| Typed { ty: cv.col.ty(), col: cv.col.as_slice() })
     }
     fn clauses(&self) -> &[ClauseView<'_>] {
         self.bounds
@@ -1254,7 +1373,12 @@ impl Owner for CallOwner<'_> {
 
 /// The clause `Param(p): trait_<..>` among `views` (subject-first, `ExTrait(trait_, [Param(p),
 /// ..])`, read in the heads' table `heads`).
-fn clause_of<'v>(heads: &dyn RegionTypes, views: &'v [ClauseView<'v>], p: u32, trait_: ItemKey) -> Option<&'v ClauseView<'v>> {
+fn clause_of<'v>(
+    heads: &dyn RegionTypes,
+    views: &'v [ClauseView<'v>],
+    p: u32,
+    trait_: ItemKey,
+) -> Option<&'v ClauseView<'v>> {
     views.iter().find(|cv| {
         let t = cv.col.ty();
         let Ok(PNode::ExTrait(k, _)) = heads.node(t) else { return false };
@@ -1264,7 +1388,13 @@ fn clause_of<'v>(heads: &dyn RegionTypes, views: &'v [ClauseView<'v>], p: u32, t
 }
 
 /// The projection clause `Param(p): trait_<.., name = U>` among `views` (`ExProj`, subject-first).
-fn proj_clause_of<'v>(heads: &dyn RegionTypes, views: &'v [ClauseView<'v>], p: u32, trait_: ItemKey, name: Name) -> Option<&'v ClauseView<'v>> {
+fn proj_clause_of<'v>(
+    heads: &dyn RegionTypes,
+    views: &'v [ClauseView<'v>],
+    p: u32,
+    trait_: ItemKey,
+    name: Name,
+) -> Option<&'v ClauseView<'v>> {
     views.iter().find(|cv| {
         let t = cv.col.ty();
         let Ok(PNode::ExProj { trait_: k, name: n, .. }) = heads.node(t) else { return false };
@@ -1275,7 +1405,6 @@ fn proj_clause_of<'v>(heads: &dyn RegionTypes, views: &'v [ClauseView<'v>], p: u
         matches!(heads.node(subject), Ok(PNode::Param(q)) if q == p)
     })
 }
-
 
 /// Synthetic subject-first projection node built from an existential `dyn` `ExProj` predicate
 /// (`args` holds `[subject, orig_args...]`) so `blaze-borrow`'s `Clause::ProjOf` proves it through
@@ -1383,14 +1512,21 @@ impl Constraints for Sink<'_> {
 }
 
 impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
-    fn nested_body_slots(&self, bodies: &mut Vec<(PTy, SlotCount)>, seen: &mut BTreeSet<PTy>, e: ExprId) -> Result<(), Refusal> {
+    fn nested_body_slots(
+        &self,
+        bodies: &mut Vec<(PTy, SlotCount)>,
+        seen: &mut BTreeSet<PTy>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         let mut next = 0;
         while let Some(&(ty, _)) = bodies.get(next) {
             let node = self.node(ty, e)?;
             next += 1;
             if let PNode::Closure { owner, ordinal, .. } = node {
                 if owner == self.body.owner {
-                    let Ok(row) = usize::try_from(ordinal) else { return self.refuse(Form::Bound, e) };
+                    let Ok(row) = usize::try_from(ordinal) else {
+                        return self.refuse(Form::Bound, e);
+                    };
                     let Some(&sig) = self.ck.closures.column::<2>().get(row) else {
                         return self.refuse(Form::Malformed, e);
                     };
@@ -1421,7 +1557,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             if !matches!(mode, BodyMode::Untied) {
                 self.walk_params(self.tys, t, e, &mut sc.one, true)?;
             }
-            let (Ok(start), Ok(len)) = (u32::try_from(sc.held.len()), u32::try_from(sc.one.order.len())) else {
+            let (Ok(start), Ok(len)) =
+                (u32::try_from(sc.held.len()), u32::try_from(sc.one.order.len()))
+            else {
                 return Ok(None);
             };
             if start.checked_add(len).is_none() {
@@ -1448,10 +1586,13 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 all_laid = false;
                 continue;
             }
-            let Some((nsig, start, len)) = push_closure_sig_regs(&sc.sslots, &mut sc.closure_regs) else {
+            let Some((nsig, start, len)) = push_closure_sig_regs(&sc.sslots, &mut sc.closure_regs)
+            else {
                 return Ok(None);
             };
-            let Some(ncap) = total.get().checked_sub(nsig) else { return self.refuse(Form::Malformed, e) };
+            let Some(ncap) = total.get().checked_sub(nsig) else {
+                return self.refuse(Form::Malformed, e);
+            };
             sc.closure_rows.push((ordinal, sig, ncap, nsig, start, len));
             sc.laid.insert(ordinal);
         }
@@ -1471,7 +1612,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let owner = self.body.owner;
         let own = match facts.sig(owner) {
             Ok(own) => own,
-            Err(unread) => return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e),
+            Err(unread) => {
+                return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e);
+            }
         };
         let count = own.params().count();
         if count > MOST_WALK_STEPS {
@@ -1483,7 +1626,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let heads = facts.region_tys().unwrap_or(self.tys);
         let bounds = match facts.regions().clauses(owner) {
             Ok(b) => b,
-            Err(unread) => return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e),
+            Err(unread) => {
+                return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e);
+            }
         };
         self.seed_owner_params(heads, Some(own.regions().col.ty()), bounds, rows, seen, e)?;
         Ok((static_, own, bounds))
@@ -1491,7 +1636,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
 
     /// Typeck selects a place operator by impl, without a method callee.
     /// Supply its actual Self and remaining trait arguments in caller-slot order.
-    pub(super) fn prove_operator_impl(&mut self, imp: ItemKey, operands: &[(TyD, Option<PInfo>)], e: ExprId) -> Result<(), Refusal> {
+    pub(super) fn prove_operator_impl(
+        &mut self,
+        imp: ItemKey,
+        operands: &[(TyD, Option<PInfo>)],
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         if !R::RELATES {
             return Ok(());
         }
@@ -1521,17 +1671,38 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 Some(_) => return self.refuse(Form::Bound, e),
                 None => 0,
             };
-            let head = ImplHead { imp, lifetimes, types, trait_ref: Typed { ty: tc.ty(), col: tc.as_slice() } };
+            let head = ImplHead {
+                imp,
+                lifetimes,
+                types,
+                trait_ref: Typed { ty: tc.ty(), col: tc.as_slice() },
+            };
             for &(ty, _) in operands {
                 self.body_slots_indexed(ty.ty, &mut sc.bodies, &mut sc.body_seen, e)?;
             }
             self.nested_body_slots(&mut sc.bodies, &mut sc.body_seen, e)?;
             if self.call_body_rows(&mut sc, BodyMode::Signatures, e)? != Some(true) {
-                return self.one_refuse(imp, OneRuleWhy::Malformed { node: tc.ty(), why: MalformedWhy::BodyParamsUnread, cause: None }, e);
+                return self.one_refuse(
+                    imp,
+                    OneRuleWhy::Malformed {
+                        node: tc.ty(),
+                        why: MalformedWhy::BodyParamsUnread,
+                        cause: None,
+                    },
+                    e,
+                );
             }
             let caller = BodyTypes::new(Columns::new(self.tys, &arity, &arity), &sc.bodies);
             for &(ty, at) in operands {
-                sc.args.push(self.value_slots(ty, at, &caller, &mut sc.col, &mut sc.seen, imp, e)?);
+                sc.args.push(self.value_slots(
+                    ty,
+                    at,
+                    &caller,
+                    &mut sc.col,
+                    &mut sc.seen,
+                    imp,
+                    e,
+                )?);
             }
             let (static_, own, bounds) = self.owner_regions(&sc.closure_rows, &mut sc.seen, e)?;
             let sel = CallSel {
@@ -1557,8 +1728,22 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 bodies: BodyParams { rows: &sc.body_rows, held: &sc.held },
                 closures: ClosureSigs { rows: &sc.closure_rows, regs: &sc.closure_regs },
             };
-            let mut sink = Sink { b: &mut self.b, static_, dyn_ph: &mut self.dyn_bound_placeholders, subsets: None, created_existentials: None, drop_next: false };
-            let mut cx = Cx { types: &caller, sig_types: &heads, selected: &sel, owner: &who, origins: &sc.col, out: &mut sink };
+            let mut sink = Sink {
+                b: &mut self.b,
+                static_,
+                dyn_ph: &mut self.dyn_bound_placeholders,
+                subsets: None,
+                created_existentials: None,
+                drop_next: false,
+            };
+            let mut cx = Cx {
+                types: &caller,
+                sig_types: &heads,
+                selected: &sel,
+                owner: &who,
+                origins: &sc.col,
+                out: &mut sink,
+            };
             match crate::relate::prove_operator_impl(&mut cx, head, &sc.args) {
                 Ok(()) => Ok(()),
                 Err(r) => self.one_refuse(imp, OneRuleWhy::of(r), e),
@@ -1587,10 +1772,17 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     ///
     /// `closures_related`: `false` only under the census's control ([`OneRuleUntied`]): no
     /// closure-argument tie, and every body type taken to hold no type parameter.
-    pub(crate) fn call_one(&mut self, site: &CallSite<'_>, output_override: Option<Typed<'b>>, drop_first: bool, closures_related: bool) -> Result<(), Refusal> {
+    pub(crate) fn call_one(
+        &mut self,
+        site: &CallSite<'_>,
+        output_override: Option<Typed<'b>>,
+        drop_first: bool,
+        closures_related: bool,
+    ) -> Result<(), Refusal> {
         let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
         sc.clear();
-        let res = self.call_one_in(site, output_override, drop_first, closures_related, None, &mut sc);
+        let res =
+            self.call_one_in(site, output_override, drop_first, closures_related, None, &mut sc);
         self.call_scratch = Some(sc);
         res
     }
@@ -1598,14 +1790,28 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// Prove that *every* call through this pointer satisfies the item's contract.
     /// The aggregate statement already exists. Only the relation runs here, with
     /// the pointer's inputs as arguments and its output as the destination.
-    pub(super) fn reify_fn_def_to_fn_ptr(&mut self, v: Val, tp: Place, ty: TyD, e: ExprId) -> Result<bool, Refusal> {
+    pub(super) fn reify_fn_def_to_fn_ptr(
+        &mut self,
+        v: Val,
+        tp: Place,
+        ty: TyD,
+        e: ExprId,
+    ) -> Result<bool, Refusal> {
         if v.ty.wrap.is_some() || ty.wrap.is_some() {
             return Ok(false);
         }
         let PNode::FnDef(item, g) = self.node(v.ty.ty, e)? else { return Ok(false) };
         let PNode::FnPtr(..) = self.node(ty.ty, e)? else { return Ok(false) };
         if R::RELATES {
-            let site = CallSite { e, vs: &[], ins: &[], tp, ty, out: self.info(tp), callee: Some((item, g)) };
+            let site = CallSite {
+                e,
+                vs: &[],
+                ins: &[],
+                tp,
+                ty,
+                out: self.info(tp),
+                callee: Some((item, g)),
+            };
             let mut sc = self.call_scratch.take().unwrap_or_else(|| CallOneScratch::new());
             sc.clear();
             let res = self.call_one_in(&site, None, false, true, Some(v), &mut sc);
@@ -1628,17 +1834,28 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         rigid.extend_from_slice(origins);
         let record = (e, blaze_typeck::ClosureParamRegion::WRITTEN_CALLABLE);
         let mut regions = Vec::new();
-        let Some(n_inputs) = kids.len().checked_sub(1) else { return self.refuse(Form::Malformed, e) };
+        let Some(n_inputs) = kids.len().checked_sub(1) else {
+            return self.refuse(Form::Malformed, e);
+        };
         if !self.written_regions(record).is_empty()
-            && (!self.written_callable_slots(record, kids, n_inputs, false, true, &mut regions, e)?
-                || regions.len() != target.count().len())
+            && (!self.written_callable_slots(
+                record,
+                kids,
+                n_inputs,
+                false,
+                true,
+                &mut regions,
+                e,
+            )? || regions.len() != target.count().len())
         {
             return self.refuse(Form::Malformed, e);
         }
         let mut bound = BTreeMap::new();
         let static_ = self.universal(Region::Static);
         for (i, slot) in target.slots().enumerate() {
-            let Some(o) = rigid.get_mut(slot.index()) else { return self.refuse(Form::Malformed, e) };
+            let Some(o) = rigid.get_mut(slot.index()) else {
+                return self.refuse(Form::Malformed, e);
+            };
             // A bare portable FnPtr carries no lifetime identities. Without a
             // written column, prove the stronger contract for independent slots.
             let key = match regions.get(i).copied() {
@@ -1685,13 +1902,31 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     stack.push(c)?;
                     continue;
                 }
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..)
-                | PNode::Str | PNode::Never | PNode::ConstValue { .. } | PNode::Foreign(_) => continue,
-                PNode::Ref(..) | PNode::OutRef(_) | PNode::Param(_) | PNode::ConstParam(_)
-                | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Dynamic(_) | PNode::FnDef(..)
-                | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
-                | PNode::Infer | PNode::Error => return Ok(false),
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::ConstValue { .. }
+                | PNode::Foreign(_) => continue,
+                PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::Param(_)
+                | PNode::ConstParam(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Dynamic(_)
+                | PNode::FnDef(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Infer
+                | PNode::Error => return Ok(false),
             };
             stack.extend(self.list(list, e)?)?;
         }
@@ -1710,11 +1945,17 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let e = site.e;
         let facts: &'b F = self.facts;
         let missing = |form| {
-            if reify.is_some() || output_override.is_some() || site.out.len != 0 || !self.closed_call_type(site.ty, e)? {
+            if reify.is_some()
+                || output_override.is_some()
+                || site.out.len != 0
+                || !self.closed_call_type(site.ty, e)?
+            {
                 return self.refuse(form, e);
             }
             for v in site.vs {
-                if !self.closed_call_type(v.ty, e)? || matches!(v.at, At::Place(p) if self.info(p).len != 0) {
+                if !self.closed_call_type(v.ty, e)?
+                    || matches!(v.at, At::Place(p) if self.info(p).len != 0)
+                {
                     return self.refuse(form, e);
                 }
             }
@@ -1730,7 +1971,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let Some((item, g)) = site.callee else { return missing(Form::CalleeUnknown) };
         let life = match facts.sig(item) {
             Ok(l) => l,
-            Err(unread) => return missing(Form::RegionsUnread { item: unread.item, why: unread.why }),
+            Err(unread) => {
+                return missing(Form::RegionsUnread { item: unread.item, why: unread.why });
+            }
         };
         let arity = FactsArity { facts };
         // The caller's types counted in the rule's grain: under the slot grain each body type
@@ -1785,7 +2028,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         };
         let mut generic_slots = |this: &mut Self, col: &mut Vec<Origin>, n| {
             if let Some(rest) = placed {
-                let Some((at, tail)) = rest.split(SlotCount::new(n)) else { return this.refuse(Form::Malformed, e) };
+                let Some((at, tail)) = rest.split(SlotCount::new(n)) else {
+                    return this.refuse(Form::Malformed, e);
+                };
                 placed = Some(tail);
                 Ok(at)
             } else {
@@ -1795,7 +2040,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         for &t in self.list(g, e)? {
             let n = match caller.count(t) {
                 Ok(n) => n.get(),
-                Err(u) => return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::TypeArg), e),
+                Err(u) => {
+                    return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::TypeArg), e);
+                }
             };
             self.note_params(t, e, &mut sc.seen)?;
             let at = generic_slots(self, &mut sc.col, n)?;
@@ -1821,7 +2068,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 let n = match caller.count(v.ty.ty) {
                     Ok(n) if n.get() < u32::MAX => n.get() + 1,
                     Ok(_) => return self.refuse(Form::Bound, e),
-                    Err(u) => return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::Value), e),
+                    Err(u) => {
+                        return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::Value), e);
+                    }
                 };
                 let Some(pi) = at else { return self.refuse(Form::Malformed, e) };
                 self.place_slots(synthetic, n, pi, &mut sc.col, item, e)?
@@ -1830,18 +2079,27 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             };
             sc.args.push(a);
         }
-        let dest = self.value_slots(site.ty, Some(site.out), &caller, &mut sc.col, &mut sc.seen, item, e)?;
+        let dest =
+            self.value_slots(site.ty, Some(site.out), &caller, &mut sc.col, &mut sc.seen, item, e)?;
         let (dest, rigid) = if reify.is_some() {
-            let PNode::FnPtr(list, _) = self.node(dest.ty, e)? else { return self.refuse(Form::Malformed, e) };
+            let PNode::FnPtr(list, _) = self.node(dest.ty, e)? else {
+                return self.refuse(Form::Malformed, e);
+            };
             let kids = self.list(list, e)?;
-            let Some((&output, inputs)) = kids.split_last() else { return self.refuse(Form::Malformed, e) };
+            let Some((&output, inputs)) = kids.split_last() else {
+                return self.refuse(Form::Malformed, e);
+            };
             let mut rest = dest.at;
             for &ty in inputs {
                 let count = match caller.count(ty) {
                     Ok(n) => n,
-                    Err(u) => return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::Value), e),
+                    Err(u) => {
+                        return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::Value), e);
+                    }
                 };
-                let Some((at, tail)) = rest.split(count) else { return self.refuse(Form::Malformed, e) };
+                let Some((at, tail)) = rest.split(count) else {
+                    return self.refuse(Form::Malformed, e);
+                };
                 sc.args.push(Arg { ty, at });
                 rest = tail;
             }
@@ -1853,11 +2111,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 // binder. Two independent instantiations expose any path
                 // through that argument from one placeholder to another,
                 // even when the input and output share a bound variable.
-                let second = if early != 0 || sc.types.iter().any(|a| a.at.count() != SlotCount::ZERO) {
-                    Some(self.reification_origins(kids, dest.at, &sc.col, e)?)
-                } else {
-                    None
-                };
+                let second =
+                    if early != 0 || sc.types.iter().any(|a| a.at.count() != SlotCount::ZERO) {
+                        Some(self.reification_origins(kids, dest.at, &sc.col, e)?)
+                    } else {
+                        None
+                    };
                 Some((first, second))
             };
             (Arg { ty: output, at: rest }, rigid)
@@ -1871,18 +2130,27 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let caller = BodyTypes::new(Columns::new(self.tys, &arity, &arity), &sc.bodies);
 
         // The callee's signature and clauses, in the heads' table.
-        let sig_output = match crate::inst::split_fn_col_into(&heads, item, life.regions().col, &mut sc.inputs) {
+        let sig_output = match crate::inst::split_fn_col_into(
+            &heads,
+            item,
+            life.regions().col,
+            &mut sc.inputs,
+        ) {
             Ok(out) => out,
             Err(r) => return self.one_refuse(item, OneRuleWhy::of(r), e),
         };
         let output = output_override.unwrap_or(sig_output);
         let views: &[ClauseView<'_>] = match regions.clauses(item) {
             Ok(v) => v,
-            Err(unread) => return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e),
+            Err(unread) => {
+                return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e);
+            }
         };
         let outs: &[Outlives] = match regions.outlives(item) {
             Ok(o) => o,
-            Err(unread) => return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e),
+            Err(unread) => {
+                return self.refuse(Form::RegionsUnread { item: unread.item, why: unread.why }, e);
+            }
         };
         if !outs.is_empty() {
             for (i, cv) in views.iter().enumerate() {
@@ -1896,12 +2164,18 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             match *o {
                 Outlives::Type { clause, region } => {
                     let lo = sc.clause_index.partition_point(|&(nth, _)| nth < clause);
-                    let Some(&(_, i)) = sc.clause_index.get(lo).filter(|row| row.0 == clause) else {
+                    let Some(&(_, i)) = sc.clause_index.get(lo).filter(|row| row.0 == clause)
+                    else {
                         return self.one_refuse(item, OneRuleWhy::ClauseUnlaid { clause }, e);
                     };
-                    let Some(cv) = views.get(i) else { return self.one_refuse(item, OneRuleWhy::ClauseUnlaid { clause }, e) };
+                    let Some(cv) = views.get(i) else {
+                        return self.one_refuse(item, OneRuleWhy::ClauseUnlaid { clause }, e);
+                    };
                     sc.subjects.push(clause);
-                    sc.clauses.push(ClauseIn::TypeOutlives { subject: Typed { ty: cv.col.ty(), col: cv.col.as_slice() }, region });
+                    sc.clauses.push(ClauseIn::TypeOutlives {
+                        subject: Typed { ty: cv.col.ty(), col: cv.col.as_slice() },
+                        region,
+                    });
                 }
                 Outlives::Region { long, short } => {
                     if sc.declared.binary_search(&(long, short)).is_err() {
@@ -1930,7 +2204,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             }
             need_coarse_closure_tie = true;
             let Ok(row) = usize::try_from(ordinal) else { return self.refuse(Form::Bound, e) };
-            if let Some(&blaze_typeck::SigFrom::Clause { nth, output, output_trait, .. }) = self.ck.closures.column::<4>().get(row)
+            if let Some(&blaze_typeck::SigFrom::Clause { nth, output, output_trait, .. }) =
+                self.ck.closures.column::<4>().get(row)
             {
                 if !self.sig_from_call(row, e)? {
                     continue;
@@ -1955,16 +2230,49 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             }
             let clause = Typed { ty: cv.col.ty(), col: cv.col.as_slice() };
             match heads.node(cv.col.ty()) {
-                Ok(PNode::ExTrait(..)) => sc.clauses.push(ClauseIn::TraitOf { trait_ref: clause, binders: cv.binders }),
-                Ok(PNode::ExProj { .. }) => sc.clauses.push(ClauseIn::ProjOf { proj: clause, binders: cv.binders }),
-                Ok(PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-                   | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-                   | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..)
-                   | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-                   | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Alias { .. }
-                   | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                   | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExAuto(..) | PNode::Foreign(..)) => {}
-                Err(u) => return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::HeadClause), e),
+                Ok(PNode::ExTrait(..)) => {
+                    sc.clauses.push(ClauseIn::TraitOf { trait_ref: clause, binders: cv.binders })
+                }
+                Ok(PNode::ExProj { .. }) => {
+                    sc.clauses.push(ClauseIn::ProjOf { proj: clause, binders: cv.binders })
+                }
+                Ok(
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(..)
+                    | PNode::Uint(..)
+                    | PNode::Float(..)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(..)
+                    | PNode::Record(..)
+                    | PNode::Union(..)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(..)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(..)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Param(..)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(..)
+                    | PNode::Dynamic(..)
+                    | PNode::ExAuto(..)
+                    | PNode::Foreign(..),
+                ) => {}
+                Err(u) => {
+                    return self.one_refuse(item, OneRuleWhy::counted(u, CountAt::HeadClause), e);
+                }
             }
         }
         // Every tie the head files (the old model) is a clause it lays (the one model). Where
@@ -1973,7 +2281,11 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         if let Some(ties) = facts.ties(item) {
             for row in ties.rows.iter().filter(|r| r.hi > r.lo) {
                 if clause_of(&heads, views, row.param, row.trait_).is_none() {
-                    return self.one_refuse(item, OneRuleWhy::TieUnlaid { param: row.param, trait_: row.trait_ }, e);
+                    return self.one_refuse(
+                        item,
+                        OneRuleWhy::TieUnlaid { param: row.param, trait_: row.trait_ },
+                        e,
+                    );
                 }
             }
         }
@@ -1983,21 +2295,36 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let (static_, own, bounds) = self.owner_regions(&sc.closure_rows, &mut sc.seen, e)?;
         let head_tys = facts.region_tys().unwrap_or(self.tys);
         let c_variadic = facts.callee(item).map_or(false, |c| c.c_variadic);
-        let use_filtered = reify.is_none() && !c_variadic
+        let use_filtered = reify.is_none()
+            && !c_variadic
             && sc.args.len() > sc.inputs.len()
-            && self.strip_legacy_const_args(e, g, &heads, &sc.args, &sc.inputs, &mut sc.filtered_args)?;
+            && self.strip_legacy_const_args(
+                e,
+                g,
+                &heads,
+                &sc.args,
+                &sc.inputs,
+                &mut sc.filtered_args,
+            )?;
         // Keep operands and their synthetic autoref IDs in evaluation order. Select the
         // corresponding formal columns *after* splitting the full signature, so a default
         // contributes no caller place and cannot shift a later input or the result.
         let supplied = sc.args.len();
         let formal = sc.inputs.len();
-        let inputs = if reify.is_none() && !c_variadic && supplied <= formal
-            && matches!(self.expr(e)?, blaze_typeck::Expr::Call { .. } | blaze_typeck::Expr::MethodCall { .. })
+        let inputs = if reify.is_none()
+            && !c_variadic
+            && supplied <= formal
+            && matches!(
+                self.expr(e)?,
+                blaze_typeck::Expr::Call { .. } | blaze_typeck::Expr::MethodCall { .. }
+            )
             && self.validate_call_slots(e, supplied, formal)?
         {
             for source in 0..supplied {
                 let slot = self.call_param_slot(e, source, supplied, formal)?;
-                let Some(&input) = sc.inputs.get(slot) else { return self.refuse(Form::Malformed, e) };
+                let Some(&input) = sc.inputs.get(slot) else {
+                    return self.refuse(Form::Malformed, e);
+                };
                 sc.supplied_inputs.push(input);
             }
             &sc.supplied_inputs[..]
@@ -2006,25 +2333,45 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         };
         let sig = Sig { item, params, inputs, output, clauses: &sc.clauses };
         if !self.in_nested && self.sig_alias_outlives.is_none() {
-            let collected = self.collect_sig_alias_outlives(head_tys, own.regions().col, own.params().outlives(), e)?;
+            let collected = self.collect_sig_alias_outlives(
+                head_tys,
+                own.regions().col,
+                own.params().outlives(),
+                e,
+            )?;
             self.sig_alias_outlives = Some(collected);
         }
         let mut extra_assoc_cols: Vec<RegionCol> = Vec::new();
         let mut extra_assoc_meta: Vec<(ItemKey, u32, &[ClauseView<'_>], usize)> = Vec::new();
-        self.collect_assoc_supertrait_static(g, head_tys, &mut extra_assoc_cols, &mut extra_assoc_meta, e)?;
+        self.collect_assoc_supertrait_static(
+            g,
+            head_tys,
+            &mut extra_assoc_cols,
+            &mut extra_assoc_meta,
+            e,
+        )?;
         let mut extra_assoc_views: Vec<ClauseView<'_>> = Vec::new();
         let mut extra_assoc_ranges: Vec<(ItemKey, u32, usize, usize)> = Vec::new();
         for &(assoc_item, lts, orig_views, col_idx) in extra_assoc_meta.iter() {
-            let Some(rc) = extra_assoc_cols.get(col_idx) else { return self.refuse(Form::Malformed, e) };
+            let Some(rc) = extra_assoc_cols.get(col_idx) else {
+                return self.refuse(Form::Malformed, e);
+            };
             let lo = extra_assoc_views.len();
             extra_assoc_views.extend_from_slice(orig_views);
-            extra_assoc_views.push(ClauseView { nth: u32::MAX, binders: 0, col: ColView::of(rc), outlives: Some(Region::Static) });
+            extra_assoc_views.push(ClauseView {
+                nth: u32::MAX,
+                binders: 0,
+                col: ColView::of(rc),
+                outlives: Some(Region::Static),
+            });
             let hi = extra_assoc_views.len();
             extra_assoc_ranges.push((assoc_item, lts, lo, hi));
         }
         let mut extra_assoc_slices: Vec<(ItemKey, u32, &[ClauseView<'_>])> = Vec::new();
         for &(assoc_item, lts, lo, hi) in extra_assoc_ranges.iter() {
-            let Some(slice) = extra_assoc_views.get(lo..hi) else { return self.refuse(Form::Malformed, e) };
+            let Some(slice) = extra_assoc_views.get(lo..hi) else {
+                return self.refuse(Form::Malformed, e);
+            };
             extra_assoc_slices.push((assoc_item, lts, slice));
         }
         extra_assoc_slices.sort_unstable_by_key(|row| row.0);
@@ -2040,12 +2387,20 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         };
         let res = {
             let mut all_bounds: Vec<ClauseView<'_>> = Vec::new();
-            let override_bounds = self.sig_alias_outlives.as_ref().filter(|extra| !self.in_nested && !extra.is_empty());
+            let override_bounds = self
+                .sig_alias_outlives
+                .as_ref()
+                .filter(|extra| !self.in_nested && !extra.is_empty());
             let has_sig_alias_override = override_bounds.is_some();
             let effective_bounds: &[ClauseView<'_>] = if let Some(extra) = override_bounds {
                 all_bounds.extend_from_slice(bounds);
                 for (rc, rhs) in extra.iter() {
-                    all_bounds.push(ClauseView { nth: u32::MAX, binders: 0, col: ColView::of(rc), outlives: Some(*rhs) });
+                    all_bounds.push(ClauseView {
+                        nth: u32::MAX,
+                        binders: 0,
+                        col: ColView::of(rc),
+                        outlives: Some(*rhs),
+                    });
                 }
                 &all_bounds[..]
             } else {
@@ -2064,10 +2419,24 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 bodies: BodyParams { rows: &sc.body_rows, held: &sc.held },
                 closures: ClosureSigs { rows: &sc.closure_rows, regs: &sc.closure_regs },
             };
-            let mut sink = Sink { b: &mut self.b, static_, dyn_ph: &mut self.dyn_bound_placeholders, subsets: None, created_existentials: None, drop_next: drop_first };
+            let mut sink = Sink {
+                b: &mut self.b,
+                static_,
+                dyn_ph: &mut self.dyn_bound_placeholders,
+                subsets: None,
+                created_existentials: None,
+                drop_next: drop_first,
+            };
             let types = ExtendedTypes { inner: caller, projs: &[], operands: site.vs };
             let types: &dyn RegionTypes = if has_autoref { &types } else { &types.inner };
-            let mut cx = Cx { types, sig_types: &heads, selected: &sel, owner: &who, origins: &sc.col, out: &mut sink };
+            let mut cx = Cx {
+                types,
+                sig_types: &heads,
+                selected: &sel,
+                owner: &who,
+                origins: &sc.col,
+                out: &mut sink,
+            };
             let call_args = if use_filtered {
                 &sc.filtered_args[..]
             } else {
@@ -2081,11 +2450,21 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 }
             };
             let generics = GenericArgs { lifetimes, types: &sc.types };
-            let mut result = crate::call_in(&mut cx, Callee::Fn(sig), generics, call_args, dest, &mut sc.borrow);
+            let mut result =
+                crate::call_in(&mut cx, Callee::Fn(sig), generics, call_args, dest, &mut sc.borrow);
             if let Some((first, second)) = &rigid {
                 for instance in core::iter::once(first).chain(second.iter()) {
                     cx.origins = instance;
-                    result = result.and_then(|()| crate::call_in(&mut cx, Callee::Fn(sig), generics, call_args, dest, &mut sc.borrow));
+                    result = result.and_then(|()| {
+                        crate::call_in(
+                            &mut cx,
+                            Callee::Fn(sig),
+                            generics,
+                            call_args,
+                            dest,
+                            &mut sc.borrow,
+                        )
+                    });
                 }
             }
             result
@@ -2154,7 +2533,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let Ok(seg_len) = usize::try_from(path.segments.len) else {
             return Ok(false);
         };
-        let Some(segs) = seg_start.checked_add(seg_len).and_then(|end| self.body.segments.get(seg_start..end)) else {
+        let Some(segs) =
+            seg_start.checked_add(seg_len).and_then(|end| self.body.segments.get(seg_start..end))
+        else {
             return Ok(false);
         };
         if !segs.last().map_or(false, |last| !last.has_args) {
@@ -2166,7 +2547,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let Ok(arg_len) = usize::try_from(ast_args_list.len) else {
             return Ok(false);
         };
-        let Some(ast_args) = arg_start.checked_add(arg_len).and_then(|end| self.body.expr_lists.get(arg_start..end)) else {
+        let Some(ast_args) =
+            arg_start.checked_add(arg_len).and_then(|end| self.body.expr_lists.get(arg_start..end))
+        else {
             return Ok(false);
         };
         if ast_args.len() != n {
@@ -2202,10 +2585,13 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 return Ok(matches!(self.unparen(operand)?.1, Expr::Lit(Lit::Int(_))));
             }
             Ok(matches!(expr, Expr::Lit(Lit::Int(_) | Lit::Bool(_) | Lit::Char))
-                || (matches!(expr, Expr::Path(_)) && matches!(self.expr_def(id), Some(Def::Const(_) | Def::TyParam(_)))))
+                || (matches!(expr, Expr::Path(_))
+                    && matches!(self.expr_def(id), Some(Def::Const(_) | Def::TyParam(_)))))
         };
         let mut can_drop_mask: [u32; MAX_ARGS] = [0; MAX_ARGS];
-        for ((arg, &ast_arg), mask_slot) in args.iter().zip(ast_args.iter()).zip(can_drop_mask.iter_mut()) {
+        for ((arg, &ast_arg), mask_slot) in
+            args.iter().zip(ast_args.iter()).zip(can_drop_mask.iter_mut())
+        {
             if arg.at.count().get() != 0 {
                 continue;
             }
@@ -2235,7 +2621,10 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             let Ok(inode) = heads.node(input.ty) else {
                 return Ok(false);
             };
-            if matches!(inode, PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer) {
+            if matches!(
+                inode,
+                PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
+            ) {
                 return Ok(true);
             }
             if arg.at.count().get() < in_count.get() {
@@ -2243,8 +2632,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             }
             let anode = self.node(arg.ty, e)?;
             Ok(match inode {
-                PNode::Bool | PNode::Char | PNode::Str | PNode::Never | PNode::Int(_) | PNode::Uint(_)
-                | PNode::Float(_) | PNode::Foreign(_) => anode == inode,
+                PNode::Bool
+                | PNode::Char
+                | PNode::Str
+                | PNode::Never
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Foreign(_) => anode == inode,
                 PNode::OutRef(_) => matches!(anode, PNode::OutRef(_)),
                 PNode::Slice(_) => matches!(anode, PNode::Slice(_)),
                 PNode::Array(..) => matches!(anode, PNode::Array(..)),
@@ -2257,9 +2652,19 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 PNode::Ref(m, _) => matches!(anode, PNode::Ref(other, _) if other == m),
                 PNode::Ptr(m, _) => matches!(anode, PNode::Ptr(other, _) if other == m),
                 PNode::Adt(k, _) => matches!(anode, PNode::Adt(other, _) if other == k),
-                PNode::FnDef(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-                | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
+                PNode::FnDef(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
                 | PNode::ExAuto(..) => false,
             })
         };
@@ -2340,15 +2745,28 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 return self.refuse(Form::Bound, e);
             }
             let Ok(node) = head_tys.node(t) else { return self.refuse(Form::SigColumnType, e) };
-            let Ok(own_u32) = blaze_typeck::regions::region_arity(t, node, &arity) else { return self.refuse(Form::SigColumnType, e) };
-            let Ok(own_len) = usize::try_from(own_u32) else { return self.refuse(Form::SigColumnType, e) };
-            let Some(end) = cursor.checked_add(own_len) else { return self.refuse(Form::SigColumnType, e) };
-            let Some(own_slots) = slots.get(cursor..end) else { return self.refuse(Form::SigColumnType, e) };
+            let Ok(own_u32) = blaze_typeck::regions::region_arity(t, node, &arity) else {
+                return self.refuse(Form::SigColumnType, e);
+            };
+            let Ok(own_len) = usize::try_from(own_u32) else {
+                return self.refuse(Form::SigColumnType, e);
+            };
+            let Some(end) = cursor.checked_add(own_len) else {
+                return self.refuse(Form::SigColumnType, e);
+            };
+            let Some(own_slots) = slots.get(cursor..end) else {
+                return self.refuse(Form::SigColumnType, e);
+            };
             let node_start = cursor;
             cursor = end;
             // Only structural outlives components contribute an edge. In
             // particular an alias bound says nothing about its GAT arguments.
-            if let Some(u) = under.filter(|_| matches!(node, PNode::Ref(..) | PNode::OutRef(_) | PNode::Adt(..) | PNode::Dynamic(_))) {
+            if let Some(u) = under.filter(|_| {
+                matches!(
+                    node,
+                    PNode::Ref(..) | PNode::OutRef(_) | PNode::Adt(..) | PNode::Dynamic(_)
+                )
+            }) {
                 for &r in own_slots {
                     if matches!(r, Region::Param(_) | Region::Static) && r != u {
                         successors.entry(r).or_insert_with(|| Vec::new()).push(u);
@@ -2358,20 +2776,34 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             match node {
                 PNode::Alias { args: l, .. } => {
                     if let Some(u) = under {
-                        let Ok(count) = blaze_typeck::regions::slots(head_tys, t, &arity) else { return self.refuse(Form::SigColumnType, e) };
-                        let Ok(width) = usize::try_from(count) else { return self.refuse(Form::Bound, e) };
-                        let Some(end) = node_start.checked_add(width) else { return self.refuse(Form::Bound, e) };
-                        let Some(slice) = slots.get(node_start..end) else { return self.refuse(Form::SigUnaligned, e) };
-                        let Ok(rc) = RegionCol::lay(&head_tys, t, &arity, slice) else { return self.refuse(Form::SigColumnType, e) };
+                        let Ok(count) = blaze_typeck::regions::slots(head_tys, t, &arity) else {
+                            return self.refuse(Form::SigColumnType, e);
+                        };
+                        let Ok(width) = usize::try_from(count) else {
+                            return self.refuse(Form::Bound, e);
+                        };
+                        let Some(end) = node_start.checked_add(width) else {
+                            return self.refuse(Form::Bound, e);
+                        };
+                        let Some(slice) = slots.get(node_start..end) else {
+                            return self.refuse(Form::SigUnaligned, e);
+                        };
+                        let Ok(rc) = RegionCol::lay(&head_tys, t, &arity, slice) else {
+                            return self.refuse(Form::SigColumnType, e);
+                        };
                         raw.push((rc, u));
                     }
-                    let Ok(xs) = head_tys.list(l) else { return self.refuse(Form::SigColumnType, e) };
+                    let Ok(xs) = head_tys.list(l) else {
+                        return self.refuse(Form::SigColumnType, e);
+                    };
                     for &c in xs.iter().rev() {
                         stack.push((c, None));
                     }
                 }
                 PNode::Adt(adt_key, args_list) => {
-                    let Ok(args) = head_tys.list(args_list) else { return self.refuse(Form::SigColumnType, e) };
+                    let Ok(args) = head_tys.list(args_list) else {
+                        return self.refuse(Form::SigColumnType, e);
+                    };
                     // A zero-lifetime ADT can still require T: 'static.
                     let adt = facts.adt(adt_key);
                     let mut has_alias = false;
@@ -2386,7 +2818,11 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     if let Some(af) = adt.filter(|_| has_alias) {
                         extracted.clear();
                         if let Err(form) = super::param_outlives::extract_adt_param_outlives(
-                            facts, head_tys, adt_key, af.is_enum, &mut extracted,
+                            facts,
+                            head_tys,
+                            adt_key,
+                            af.is_enum,
+                            &mut extracted,
                         ) {
                             return self.refuse(form, e);
                         }
@@ -2395,7 +2831,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             arg_spans.clear();
                             let mut cur_off = cursor;
                             for &a in args.iter() {
-                                let Ok(ac) = blaze_typeck::regions::slots(head_tys, a, &arity) else {
+                                let Ok(ac) = blaze_typeck::regions::slots(head_tys, a, &arity)
+                                else {
                                     return self.refuse(Form::SigUnaligned, e);
                                 };
                                 let Ok(ac_usize) = usize::try_from(ac) else {
@@ -2412,7 +2849,11 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             }
                             for &(p, r) in extracted.iter() {
                                 let Ok(p_ix) = usize::try_from(p) else { continue };
-                                let (Some(&arg_ty), Some(&(alo, ahi))) = (args.get(p_ix), arg_spans.get(p_ix)) else { continue };
+                                let (Some(&arg_ty), Some(&(alo, ahi))) =
+                                    (args.get(p_ix), arg_spans.get(p_ix))
+                                else {
+                                    continue;
+                                };
                                 if !matches!(head_tys.node(arg_ty), Ok(PNode::Alias { .. })) {
                                     continue;
                                 }
@@ -2429,7 +2870,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                                     Region::Late { .. } => continue,
                                 };
                                 let Some(arg_slots) = slots.get(alo..ahi) else { continue };
-                                let Ok(rc) = RegionCol::lay(&head_tys, arg_ty, &arity, arg_slots) else {
+                                let Ok(rc) = RegionCol::lay(&head_tys, arg_ty, &arity, arg_slots)
+                                else {
                                     continue;
                                 };
                                 has_adt_alias = true;
@@ -2442,14 +2884,19 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     }
                 }
                 PNode::Ref(_, c) | PNode::OutRef(c) => {
-                    let next_under = own_slots.first().copied().filter(|r| matches!(r, Region::Param(_) | Region::Static));
+                    let next_under = own_slots
+                        .first()
+                        .copied()
+                        .filter(|r| matches!(r, Region::Param(_) | Region::Static));
                     stack.push((c, next_under));
                 }
                 PNode::Ptr(_, c) | PNode::Slice(c) | PNode::Array(c, _) | PNode::Pat(c, _) => {
                     stack.push((c, under));
                 }
                 PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
-                    let Ok(xs) = head_tys.list(l) else { return self.refuse(Form::SigColumnType, e) };
+                    let Ok(xs) = head_tys.list(l) else {
+                        return self.refuse(Form::SigColumnType, e);
+                    };
                     for &c in xs.iter().rev() {
                         stack.push((c, under));
                     }
@@ -2459,22 +2906,39 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 | PNode::Opaque(_, l)
                 | PNode::Dynamic(l)
                 | PNode::ExTrait(_, l) => {
-                    let Ok(xs) = head_tys.list(l) else { return self.refuse(Form::SigColumnType, e) };
+                    let Ok(xs) = head_tys.list(l) else {
+                        return self.refuse(Form::SigColumnType, e);
+                    };
                     for &c in xs.iter().rev() {
                         stack.push((c, None));
                     }
                 }
                 PNode::ExProj { args, term, .. } => {
                     stack.push((term, None));
-                    let Ok(xs) = head_tys.list(args) else { return self.refuse(Form::SigColumnType, e) };
+                    let Ok(xs) = head_tys.list(args) else {
+                        return self.refuse(Form::SigColumnType, e);
+                    };
                     for &c in xs.iter().rev() {
                         stack.push((c, None));
                     }
                 }
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-                | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-                | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(..)
-                | PNode::ExAuto(..) | PNode::Foreign(..) => {}
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..) => {}
             }
         }
         if cursor != slots.len() {
@@ -2489,7 +2953,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         {
             let mut groups = BTreeMap::new();
             for (i, (rc, rhs)) in raw.iter().enumerate() {
-                let bounds = groups.entry((rc.ty(), rc.as_slice())).or_insert_with(|| BTreeMap::new());
+                let bounds =
+                    groups.entry((rc.ty(), rc.as_slice())).or_insert_with(|| BTreeMap::new());
                 bounds.entry(*rhs).or_insert(i);
             }
             let mut roots = Vec::new();
@@ -2595,10 +3060,17 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         if cv.binders != 0 || cv.outlives.is_some() {
                             continue;
                         }
-                        let Ok(PNode::ExTrait(bound_tr, tr_args_list)) = head_tys.node(cv.col.ty()) else { continue };
+                        let Ok(PNode::ExTrait(bound_tr, tr_args_list)) = head_tys.node(cv.col.ty())
+                        else {
+                            continue;
+                        };
                         let Ok(tr_args) = head_tys.list(tr_args_list) else { continue };
                         let Some(&self_ty) = tr_args.first() else { continue };
-                        let Ok(PNode::Alias { trait_: st_tr, name: st_name, .. }) = head_tys.node(self_ty) else { continue };
+                        let Ok(PNode::Alias { trait_: st_tr, name: st_name, .. }) =
+                            head_tys.node(self_ty)
+                        else {
+                            continue;
+                        };
                         if st_tr != trait_ || st_name != name {
                             continue;
                         }
@@ -2624,17 +3096,43 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         break;
                     }
                 }
-                PNode::Ref(_, c) | PNode::OutRef(c) | PNode::Ptr(_, c) | PNode::Slice(c) | PNode::Array(c, _) | PNode::Pat(c, _) => {
+                PNode::Ref(_, c)
+                | PNode::OutRef(c)
+                | PNode::Ptr(_, c)
+                | PNode::Slice(c)
+                | PNode::Array(c, _)
+                | PNode::Pat(c, _) => {
                     work.push(c);
                 }
-                PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) | PNode::Adt(_, l) | PNode::Opaque(_, l) => {
+                PNode::Tuple(l)
+                | PNode::Record(_, l)
+                | PNode::Union(l)
+                | PNode::Adt(_, l)
+                | PNode::Opaque(_, l) => {
                     work.extend_from_slice(self.list(l, e)?);
                 }
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-                | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..)
-                | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Infer | PNode::Error
-                | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..)
-                | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..) => {}
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::Dynamic(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..) => {}
             }
         }
         Ok(())
@@ -2648,7 +3146,10 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// foreign declaration (e.g. a struct field) and must be supplied in `seed` from the callee
     /// place's own origins. Returns `Ok(true)` when handled cleanly, `Ok(false)` to let the caller
     /// fall back or refuse.
-    #[expect(clippy::too_many_arguments, reason = "laid callable signature, call operands, destination and site")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "laid callable signature, call operands, destination and site"
+    )]
     pub(crate) fn call_value_one(
         &mut self,
         args_tup: PTy,
@@ -2669,7 +3170,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let facts: &'b F = self.facts;
         let arity = FactsArity { facts };
         let heads = Columns::new(facts.region_tys().unwrap_or(self.tys), &arity, &arity);
-        let Ok(tkids) = heads.kids(args_tup) else { return self.refuse(Form::CalleeValueUnknown, e) };
+        let Ok(tkids) = heads.kids(args_tup) else {
+            return self.refuse(Form::CalleeValueUnknown, e);
+        };
         if usize::try_from(tkids.len()).ok() != Some(args.len()) {
             return self.refuse(Form::CalleeValueUnknown, e);
         }
@@ -2716,7 +3219,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     parent: u32::MAX,
                     local: u32::MAX,
                 });
-                let Ok(a) = self.value_slots(TyD::of(ty), at, &caller, &mut sc.col, &mut sc.seen, owner, e) else {
+                let Ok(a) =
+                    self.value_slots(TyD::of(ty), at, &caller, &mut sc.col, &mut sc.seen, owner, e)
+                else {
                     return Ok(false);
                 };
                 sc.types.push(a);
@@ -2726,13 +3231,23 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     At::Place(p) => Some(self.info(p)),
                     At::Const => None,
                 };
-                let Ok(a) = self.value_slots(v.ty, at, &caller, &mut sc.col, &mut sc.seen, owner, e) else {
+                let Ok(a) =
+                    self.value_slots(v.ty, at, &caller, &mut sc.col, &mut sc.seen, owner, e)
+                else {
                     return Ok(false);
                 };
                 sc.args.push(a);
             }
             let dest_info = self.info(dest);
-            let Ok(dest_arg) = self.value_slots(dest_ty, Some(dest_info), &caller, &mut sc.col, &mut sc.seen, owner, e) else {
+            let Ok(dest_arg) = self.value_slots(
+                dest_ty,
+                Some(dest_info),
+                &caller,
+                &mut sc.col,
+                &mut sc.seen,
+                owner,
+                e,
+            ) else {
                 return Ok(false);
             };
             if self.call_body_rows(&mut sc, BodyMode::Captures, e)?.is_none() {
@@ -2762,7 +3277,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 (None, &[])
             };
             let head_tys = facts.region_tys().unwrap_or(self.tys);
-            self.seed_owner_params(head_tys, own_opt.map(|own| own.regions().col.ty()), bounds, &[], &mut sc.seen, e)?;
+            self.seed_owner_params(
+                head_tys,
+                own_opt.map(|own| own.regions().col.ty()),
+                bounds,
+                &[],
+                &mut sc.seen,
+                e,
+            )?;
             let sel = CallSel {
                 rows: self.ck.call_selections(e),
                 body_rows: &self.ck.selected,
@@ -2779,7 +3301,13 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 // `args_tup` so `well_formed` stays valid and skip relating `output` to `dest`.
                 None => Typed { ty: args_tup, col: args_slots },
             };
-            let callee = Callee::Value { kind: crate::ValueKind::Bound, owner, binder, inputs: &inputs, output };
+            let callee = Callee::Value {
+                kind: crate::ValueKind::Bound,
+                owner,
+                binder,
+                inputs: &inputs,
+                output,
+            };
             let uni = if owner_numbered { &self.uni_index } else { &seeded_uni };
             let who = CallOwner {
                 item: owner,
@@ -2794,19 +3322,42 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 bodies: BodyParams { rows: &sc.body_rows, held: &sc.held },
                 closures: ClosureSigs { rows: &[], regs: &[] },
             };
-            let mut sink = Sink { b: &mut self.b, static_, dyn_ph: &mut self.dyn_bound_placeholders, subsets: None, created_existentials: None, drop_next: false };
-            let mut cx = Cx { types: &caller, sig_types: &heads, selected: &sel, owner: &who, origins: &sc.col, out: &mut sink };
+            let mut sink = Sink {
+                b: &mut self.b,
+                static_,
+                dyn_ph: &mut self.dyn_bound_placeholders,
+                subsets: None,
+                created_existentials: None,
+                drop_next: false,
+            };
+            let mut cx = Cx {
+                types: &caller,
+                sig_types: &heads,
+                selected: &sel,
+                owner: &who,
+                origins: &sc.col,
+                out: &mut sink,
+            };
             let generics = GenericArgs { lifetimes, types: &sc.types };
             let call_res = if out_match.is_some() {
                 crate::call_in(&mut cx, callee, generics, &sc.args, dest_arg, &mut sc.borrow)
             } else {
-                let mut inst = match crate::instantiate(callee, generics, &mut |_| cx.out.fresh(Kind::Existential)) {
+                let mut inst = match crate::instantiate(callee, generics, &mut |_| {
+                    cx.out.fresh(Kind::Existential)
+                }) {
                     Ok(i) => i,
                     Err(r) => return self.one_refuse(owner, OneRuleWhy::of(r), e),
                 };
                 let mut ok = Ok(());
                 for (a, &input) in sc.args.iter().zip(inst.inputs.iter()) {
-                    if let Err(err) = crate::relate_sides(&mut cx, &mut inst.envs, owner, crate::Side::caller(*a), input, Variance::Co) {
+                    if let Err(err) = crate::relate_sides(
+                        &mut cx,
+                        &mut inst.envs,
+                        owner,
+                        crate::Side::caller(*a),
+                        input,
+                        Variance::Co,
+                    ) {
                         ok = Err(err);
                         break;
                     }
@@ -2848,7 +3399,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         structural_auto: bool,
         e: ExprId,
     ) -> Result<super::UnsizeDone, Refusal> {
-        let unlaid = |lower: &Self| lower.one_refuse(lower.body.owner, OneRuleWhy::PositionsNotSlots { node: obj }, e);
+        let unlaid = |lower: &Self| {
+            lower.one_refuse(lower.body.owner, OneRuleWhy::PositionsNotSlots { node: obj }, e)
+        };
         if !<R::Grain as Grain>::SLOTS || !s.exact || !d.exact || d.len == 0 {
             return unlaid(self);
         }
@@ -2862,7 +3415,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let Some(mut pred_at) = d.start.checked_add(1) else { return unlaid(self) };
         for &pred in self.list(preds, e)? {
             let pn = self.npos(pred, e)?;
-            let Some(end) = pred_at.checked_add(pn).filter(|&end| end <= dest_end) else { return unlaid(self) };
+            let Some(end) = pred_at.checked_add(pn).filter(|&end| end <= dest_end) else {
+                return unlaid(self);
+            };
             pred_spans.push((pred, pred_at, pn));
             pred_at = end;
         }
@@ -2883,11 +3438,16 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             }
             self.note_params(from_inner, e, &mut sc.seen)?;
             self.note_params(obj, e, &mut sc.seen)?;
-            let Some(all_closures_laid) = self.call_body_rows(&mut sc, BodyMode::Signatures, e)? else {
+            let Some(all_closures_laid) = self.call_body_rows(&mut sc, BodyMode::Signatures, e)?
+            else {
                 return unlaid(self);
             };
             let caller_base = BodyTypes::new(Columns::new(self.tys, &arity, &arity), &sc.bodies);
-            let push_origs = |origs: &[Origin], col: &mut Vec<Origin>, start: u32, len: u32| -> Option<SlotRange> {
+            let push_origs = |origs: &[Origin],
+                              col: &mut Vec<Origin>,
+                              start: u32,
+                              len: u32|
+             -> Option<SlotRange> {
                 let lo = usize::try_from(start).ok()?;
                 let hi = lo.checked_add(usize::try_from(len).ok()?)?;
                 let slice = origs.get(lo..hi)?;
@@ -2895,7 +3455,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 col.extend_from_slice(slice);
                 SlotRange::new(Slot::new(col_start), SlotCount::new(len))
             };
-            let Some(from_range) = push_origs(&self.origs, &mut sc.col, from_start, from_len) else {
+            let Some(from_range) = push_origs(&self.origs, &mut sc.col, from_start, from_len)
+            else {
                 return unlaid(self);
             };
             let from_arg = Arg { ty: from_inner, at: from_range };
@@ -2932,7 +3493,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         if caller_base.count(pred) != Ok(SlotCount::new(pred_len)) {
                             return unlaid(self);
                         }
-                        let Some(pred_range) = push_origs(&self.origs, &mut sc.col, pred_start, pred_len) else {
+                        let Some(pred_range) =
+                            push_origs(&self.origs, &mut sc.col, pred_start, pred_len)
+                        else {
                             return unlaid(self);
                         };
                         let pred_arg = Arg { ty: pred, at: pred_range };
@@ -2945,7 +3508,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         let Some(own) = facts.alias_lifetimes(k, name) else {
                             return unlaid(self);
                         };
-                        if own > pred_len || caller_base.count(pred) != Ok(SlotCount::new(pred_len)) {
+                        if own > pred_len || caller_base.count(pred) != Ok(SlotCount::new(pred_len))
+                        {
                             return unlaid(self);
                         }
                         let Some(meta_idx) = u32::try_from(ex_proj_meta.len()).ok() else {
@@ -2966,14 +3530,22 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         };
                         if push_origs(&self.origs, &mut sc.col, pred_start, own).is_none()
                             || push_origs(&self.origs, &mut sc.col, from_start, from_len).is_none()
-                            || push_origs(&self.origs, &mut sc.col, pred_start + own, pred_len - own).is_none()
+                            || push_origs(
+                                &self.origs,
+                                &mut sc.col,
+                                pred_start + own,
+                                pred_len - own,
+                            )
+                            .is_none()
                         {
                             return unlaid(self);
                         }
                         let Some(total_proj_len) = from_len.checked_add(pred_len) else {
                             return unlaid(self);
                         };
-                        let Some(synth_range) = SlotRange::new(Slot::new(col_start), SlotCount::new(total_proj_len)) else {
+                        let Some(synth_range) =
+                            SlotRange::new(Slot::new(col_start), SlotCount::new(total_proj_len))
+                        else {
                             return unlaid(self);
                         };
                         clauses.push(crate::Clause::ProjOf {
@@ -2989,8 +3561,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             }
                             for i in 0..tl {
                                 let (Some(&a), Some(&b)) = (
-                                    usize::try_from(tr_start + i).ok().and_then(|ix| self.origs.get(ix)),
-                                    usize::try_from(pred_start + i).ok().and_then(|ix| self.origs.get(ix)),
+                                    usize::try_from(tr_start + i)
+                                        .ok()
+                                        .and_then(|ix| self.origs.get(ix)),
+                                    usize::try_from(pred_start + i)
+                                        .ok()
+                                        .and_then(|ix| self.origs.get(ix)),
                                 ) else {
                                     return unlaid(self);
                                 };
@@ -2999,13 +3575,37 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             }
                         }
                     }
-                    PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-                    | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-                    | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..)
-                    | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-                    | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Alias { .. }
-                    | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                    | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::Foreign(..) => return unlaid(self),
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(..)
+                    | PNode::Uint(..)
+                    | PNode::Float(..)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(..)
+                    | PNode::Record(..)
+                    | PNode::Union(..)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(..)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(..)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Param(..)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(..)
+                    | PNode::Dynamic(..)
+                    | PNode::Foreign(..) => return unlaid(self),
                 }
             }
 
@@ -3014,7 +3614,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 let Some(args) = ex_proj_args_buf.get(lo..hi) else { return unlaid(self) };
                 unsize_projs.push(UnsizeProj { synth, orig, args, term });
             }
-            let unsize_types = ExtendedTypes { inner: caller_base, projs: &unsize_projs, operands: &[] };
+            let unsize_types =
+                ExtendedTypes { inner: caller_base, projs: &unsize_projs, operands: &[] };
             let heads = Columns::new(facts.region_tys().unwrap_or(self.tys), &arity, &arity);
             let owner = self.body.owner;
             let (static_, own, bounds) = self.owner_regions(&sc.closure_rows, &mut sc.seen, e)?;
@@ -3052,7 +3653,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     subsets: Some(&mut buffered_subsets),
                     created_existentials: None,
                 };
-                let mut cx = Cx { types: &unsize_types, sig_types: &heads, selected: &sel, owner: &who, origins: &sc.col, out: &mut sink };
+                let mut cx = Cx {
+                    types: &unsize_types,
+                    sig_types: &heads,
+                    selected: &sel,
+                    owner: &who,
+                    origins: &sc.col,
+                    out: &mut sink,
+                };
                 let mut inst = crate::Inst {
                     item: owner,
                     inputs: Vec::new(),
@@ -3071,7 +3679,11 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             for &(a, b) in extra_eqs.iter() {
                 self.b.subset(a, b);
             }
-            Ok(if all_closures_laid { super::UnsizeDone::ClosureSigTied } else { super::UnsizeDone::Handled })
+            Ok(if all_closures_laid {
+                super::UnsizeDone::ClosureSigTied
+            } else {
+                super::UnsizeDone::Handled
+            })
         })();
         self.call_scratch = Some(sc);
         res
@@ -3155,7 +3767,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             let caller = BodyTypes::new(Columns::new(self.tys, &arity, &arity), &sc.bodies);
             let start = self.origin_start(want, e)?;
             let Ok(field_col_start) = u32::try_from(sc.col.len()) else { return Ok(None) };
-            let Some(actual_range) = SlotRange::new(Slot::new(field_col_start), SlotCount::new(want)) else {
+            let Some(actual_range) =
+                SlotRange::new(Slot::new(field_col_start), SlotCount::new(want))
+            else {
                 return Ok(None);
             };
             let Ok(probe_count) = usize::try_from(want) else { return Ok(None) };
@@ -3184,7 +3798,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             };
             let field_typed = Typed { ty: col.ty(), col: col.as_slice() };
             let fields = [field_typed];
-            let callee = Callee::Ctor { adt, variant, lifetimes, fields: &fields, output: field_typed };
+            let callee =
+                Callee::Ctor { adt, variant, lifetimes, fields: &fields, output: field_typed };
             let generics = GenericArgs { lifetimes: lt_range, types: &sc.types };
             let mut buffered_subsets: Vec<(Origin, Origin)> = Vec::new();
             let ok = {
@@ -3209,8 +3824,16 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     subsets: Some(&mut buffered_subsets),
                     created_existentials: Some(&mut created_existentials),
                 };
-                let mut cx = Cx { types: &caller, sig_types: &heads, selected: &sel, owner: &who, origins: &sc.col, out: &mut sink };
-                match crate::instantiate(callee, generics, &mut |_| cx.out.fresh(Kind::Existential)) {
+                let mut cx = Cx {
+                    types: &caller,
+                    sig_types: &heads,
+                    selected: &sel,
+                    owner: &who,
+                    origins: &sc.col,
+                    out: &mut sink,
+                };
+                match crate::instantiate(callee, generics, &mut |_| cx.out.fresh(Kind::Existential))
+                {
                     Ok(mut inst) => match inst.inputs.first().copied() {
                         Some(declared) => crate::relate_sides(
                             &mut cx,
@@ -3344,7 +3967,16 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// (LOOSER than Rust). Tied here: never looser; more demanded than the equation where two
     /// or more positions meet (noted, `Unified::ClosureSigTies`).
 
-    fn tie_closure_args(&mut self, item: ItemKey, g: List, params: blaze_typeck::region_facts::ParamsView<'_>, lifetimes: SlotRange, types: &[Arg], col: &[Origin], e: ExprId) -> Result<(), Refusal> {
+    fn tie_closure_args(
+        &mut self,
+        item: ItemKey,
+        g: List,
+        params: blaze_typeck::region_facts::ParamsView<'_>,
+        lifetimes: SlotRange,
+        types: &[Arg],
+        col: &[Origin],
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         let gl = self.list(g, e)?;
         let mut any = false;
         for &t in gl {
@@ -3354,13 +3986,25 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
             return Ok(());
         }
         if gl.len() != types.len() {
-            return self.one_refuse(item, OneRuleWhy::Malformed { node: PTy(0), why: MalformedWhy::ClosureArgCount, cause: None }, e);
+            return self.one_refuse(
+                item,
+                OneRuleWhy::Malformed {
+                    node: PTy(0),
+                    why: MalformedWhy::ClosureArgCount,
+                    cause: None,
+                },
+                e,
+            );
         }
         // Each type argument's slots are its positions in this grain (`npos` and the count the
         // rule laid agree), so `origin(p, k)` below is position `k` of argument `p`.
         for (&node, a) in gl.iter().zip(types) {
             if self.npos(node, e)? != a.at.count().get() {
-                return self.one_refuse(item, OneRuleWhy::Malformed { node, why: MalformedWhy::ClosureArgSlots, cause: None }, e);
+                return self.one_refuse(
+                    item,
+                    OneRuleWhy::Malformed { node, why: MalformedWhy::ClosureArgSlots, cause: None },
+                    e,
+                );
             }
         }
         // The callee's early-bound lifetimes as the rule instanced them (the `lifetimes` run of
@@ -3378,22 +4022,46 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 continue;
             }
             let Some(o) = lifetimes.nth(j).and_then(|s| col.get(s.index())) else {
-                return self.one_refuse(item, OneRuleWhy::Malformed { node: PTy(0), why: MalformedWhy::EarlyLifetimeSlot, cause: None }, e);
+                return self.one_refuse(
+                    item,
+                    OneRuleWhy::Malformed {
+                        node: PTy(0),
+                        why: MalformedWhy::EarlyLifetimeSlot,
+                        cause: None,
+                    },
+                    e,
+                );
             };
             let _ = inst.insert(Region::Param(i), Some(*o));
             j += 1;
         }
-        self.tie_closure_sigs(item, gl, &mut inst, |_, p, k| {
-            let arg = types.get(usize::try_from(p).ok()?)?;
-            col.get(arg.at.nth(k)?.index()).copied()
-        }, e)
+        self.tie_closure_sigs(
+            item,
+            gl,
+            &mut inst,
+            |_, p, k| {
+                let arg = types.get(usize::try_from(p).ok()?)?;
+                col.get(arg.at.nth(k)?.index()).copied()
+            },
+            e,
+        )
     }
 
     /// `n` fresh origins appended to `col`: their slot range.
-    fn fresh_slots(&mut self, col: &mut Vec<Origin>, n: u32, item: ItemKey, e: ExprId) -> Result<SlotRange, Refusal> {
+    fn fresh_slots(
+        &mut self,
+        col: &mut Vec<Origin>,
+        n: u32,
+        item: ItemKey,
+        e: ExprId,
+    ) -> Result<SlotRange, Refusal> {
         let Ok(start) = u32::try_from(col.len()) else { return self.refuse(Form::Bound, e) };
         let Some(range) = SlotRange::new(Slot::new(start), SlotCount::new(n)) else {
-            return self.one_refuse(item, OneRuleWhy::Malformed { node: PTy(0), why: MalformedWhy::FreshSlots, cause: None }, e);
+            return self.one_refuse(
+                item,
+                OneRuleWhy::Malformed { node: PTy(0), why: MalformedWhy::FreshSlots, cause: None },
+                e,
+            );
         };
         // A short generic argument list can repeat a type with a large scalar arity.
         // Bound the expanded column before issuing any origins for this argument.
@@ -3409,7 +4077,16 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// A value's slots in `col`: a place's own origins when they are its type's slots, laid
     /// exactly; a constant's fresh. Refused by name where the flow's origins are not the slots.
 
-    fn value_slots(&mut self, ty: TyD, at: Option<PInfo>, caller: &BodyTypes<'_>, col: &mut Vec<Origin>, seen: &mut Params, item: ItemKey, e: ExprId) -> Result<Arg, Refusal> {
+    fn value_slots(
+        &mut self,
+        ty: TyD,
+        at: Option<PInfo>,
+        caller: &BodyTypes<'_>,
+        col: &mut Vec<Origin>,
+        seen: &mut Params,
+        item: ItemKey,
+        e: ExprId,
+    ) -> Result<Arg, Refusal> {
         if ty.wrap.is_some() {
             return self.one_refuse(item, OneRuleWhy::Wrapped, e);
         }
@@ -3432,13 +4109,25 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         self.place_slots(ty.ty, n, pi, col, item, e)
     }
 
-    fn place_slots(&self, ty: PTy, n: u32, pi: PInfo, col: &mut Vec<Origin>, item: ItemKey, e: ExprId) -> Result<Arg, Refusal> {
+    fn place_slots(
+        &self,
+        ty: PTy,
+        n: u32,
+        pi: PInfo,
+        col: &mut Vec<Origin>,
+        item: ItemKey,
+        e: ExprId,
+    ) -> Result<Arg, Refusal> {
         if !pi.exact || pi.len != n {
             return self.one_refuse(item, OneRuleWhy::PositionsNotSlots { node: ty }, e);
         }
         let Ok(start) = u32::try_from(col.len()) else { return self.refuse(Form::Bound, e) };
         let Some(at) = SlotRange::new(Slot::new(start), SlotCount::new(n)) else {
-            return self.one_refuse(item, OneRuleWhy::Malformed { node: ty, why: MalformedWhy::ValueSlots, cause: None }, e);
+            return self.one_refuse(
+                item,
+                OneRuleWhy::Malformed { node: ty, why: MalformedWhy::ValueSlots, cause: None },
+                e,
+            );
         };
         let Ok(width) = usize::try_from(n) else { return self.refuse(Form::Bound, e) };
         let origins = &self.origs[self.origin_range(pi.start, width, e)?];
@@ -3449,15 +4138,29 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// The first node of `t` where the flow's positions (`npos`) and the type's slots
     /// (`Columns`) part: an opaque type, an alias, a fn item with argument slots, a trait
     /// object with predicate slots, a body's type, an inference leftover.
-    fn positions_differ(&self, t: PTy, caller: &BodyTypes<'_>, e: ExprId) -> Result<Option<PTy>, Refusal> {
+    fn positions_differ(
+        &self,
+        t: PTy,
+        caller: &BodyTypes<'_>,
+        e: ExprId,
+    ) -> Result<Option<PTy>, Refusal> {
         let mut stack = TypeWalk::new(t, super::range_of(self.body, e));
         while let Some(t) = stack.pop() {
             let list = match self.node(t, e)? {
-                PNode::Ref(_, c) | PNode::OutRef(c) | PNode::Ptr(_, c) | PNode::Slice(c) | PNode::Array(c, _) | PNode::Pat(c, _) => {
+                PNode::Ref(_, c)
+                | PNode::OutRef(c)
+                | PNode::Ptr(_, c)
+                | PNode::Slice(c)
+                | PNode::Array(c, _)
+                | PNode::Pat(c, _) => {
                     stack.push(c)?;
                     None
                 }
-                PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) | PNode::Adt(_, l) | PNode::FnPtr(l, _) => Some(l),
+                PNode::Tuple(l)
+                | PNode::Record(_, l)
+                | PNode::Union(l)
+                | PNode::Adt(_, l)
+                | PNode::FnPtr(l, _) => Some(l),
                 PNode::Dynamic(_) => match caller.count(t) {
                     Ok(c) if c.get() == 1 => None,
                     Ok(_) | Err(_) => return Ok(Some(t)),
@@ -3475,8 +4178,17 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 | PNode::ExProj { .. }
                 | PNode::Infer
                 | PNode::Error => return Ok(Some(t)),
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-                | PNode::Param(..) | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::ExAuto(..)
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Param(..)
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::ExAuto(..)
                 | PNode::Foreign(..) => None,
             };
             if let Some(l) = list {
@@ -3522,7 +4234,14 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
 
     /// A closure holds the parameters of its captured values. When
     /// collecting captures, follow nested environments as well.
-    fn walk_params(&self, tys: PTys<'_>, t: PTy, e: ExprId, seen: &mut Params, captures: bool) -> Result<(), Refusal> {
+    fn walk_params(
+        &self,
+        tys: PTys<'_>,
+        t: PTy,
+        e: ExprId,
+        seen: &mut Params,
+        captures: bool,
+    ) -> Result<(), Refusal> {
         let mut stack = TypeWalk::new(t, super::range_of(self.body, e));
         while let Some(t) = stack.pop() {
             let Ok(node) = tys.node(t) else { return self.refuse(Form::Malformed, e) };
@@ -3531,7 +4250,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     if owner != self.body.owner {
                         continue;
                     }
-                    let Ok(row) = usize::try_from(ordinal) else { return self.refuse(Form::Bound, e) };
+                    let Ok(row) = usize::try_from(ordinal) else {
+                        return self.refuse(Form::Bound, e);
+                    };
                     let Some(&ce) = self.ck.closures.column::<0>().get(row) else {
                         return self.refuse(Form::Malformed, e);
                     };
@@ -3543,7 +4264,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 };
                 if let Some(expr) = expr {
                     for field in crate::lower::grain::capture_fields(self.ck, expr) {
-                        let Some(ty) = field.place_ty(self.ck) else { return self.refuse(Form::Malformed, e) };
+                        let Some(ty) = field.place_ty(self.ck) else {
+                            return self.refuse(Form::Malformed, e);
+                        };
                         stack.push(ty)?;
                     }
                     continue;
@@ -3554,7 +4277,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     seen.insert(p);
                     None
                 }
-                PNode::Ref(_, c) | PNode::OutRef(c) | PNode::Ptr(_, c) | PNode::Slice(c) | PNode::Array(c, _) | PNode::Pat(c, _) => {
+                PNode::Ref(_, c)
+                | PNode::OutRef(c)
+                | PNode::Ptr(_, c)
+                | PNode::Slice(c)
+                | PNode::Array(c, _)
+                | PNode::Pat(c, _) => {
                     stack.push(c)?;
                     None
                 }
@@ -3572,10 +4300,22 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     stack.push(term)?;
                     Some(args)
                 }
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-                | PNode::Never | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-                | PNode::ExAuto(_) | PNode::Foreign(_) => None,
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_) => None,
             };
             if let Some(l) = list {
                 let Ok(items) = tys.list(l) else { return self.refuse(Form::Malformed, e) };
@@ -3604,21 +4344,33 @@ impl<'s> BodyParams<'s> {
 
 #[cfg(test)]
 mod wave26c_select_keyed_tests {
-    use blaze_typeck::region_facts::{ClauseView, ColView, HeadRegions, Outlives, ParamsView, RegionFacts, RegionsUnread, SigRegions, UnreadWhy};
+    use blaze_typeck::region_facts::{
+        ClauseView, ColView, HeadRegions, Outlives, ParamsView, RegionFacts, RegionsUnread,
+        SigRegions, UnreadWhy,
+    };
     use blaze_typeck::regions::{Arity, Count, LifetimeParams, RegionCol};
-    use blaze_typeck::{ExprId, ItemKey, Name, PNode, PTy, PortableTys, Projected, Selected as TcSelected};
+    use blaze_typeck::{
+        ExprId, ItemKey, Name, PNode, PTy, PortableTys, Projected, Selected as TcSelected,
+    };
 
     use super::{
-        Ask, AskArgs, CallSel, Facts, Keyed, LastMatch, List, NotSelected, OnceCell, Region, Selected, Selection, Unkeyed, Variance,
+        Ask, AskArgs, CallSel, Facts, Keyed, LastMatch, List, NotSelected, OnceCell, Region,
+        Selected, Selection, Unkeyed, Variance,
     };
 
     const TEST_TR: ItemKey = ItemKey(0x26c3_01);
 
     struct TestArity(ItemKey);
     impl Arity for TestArity {
-        fn adt_lifetimes(&self, _: ItemKey) -> Count { Count::Known(0) }
-        fn opaque_captures(&self, _: ItemKey) -> Count { Count::Known(0) }
-        fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count { Count::Known(0) }
+        fn adt_lifetimes(&self, _: ItemKey) -> Count {
+            Count::Known(0)
+        }
+        fn opaque_captures(&self, _: ItemKey) -> Count {
+            Count::Known(0)
+        }
+        fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Count {
+            Count::Known(0)
+        }
         fn trait_lifetimes(&self, tr: ItemKey) -> Count {
             if tr == self.0 { Count::Known(0) } else { Count::NotKnown }
         }
@@ -3643,7 +4395,10 @@ mod wave26c_select_keyed_tests {
         fn field(&self, adt: ItemKey, _: u32, _: u32) -> Result<ColView<'_>, RegionsUnread> {
             Err(RegionsUnread { item: adt, why: UnreadWhy::NoHead })
         }
-        fn impl_header(&self, item: ItemKey) -> Result<(ColView<'_>, Option<ColView<'_>>), RegionsUnread> {
+        fn impl_header(
+            &self,
+            item: ItemKey,
+        ) -> Result<(ColView<'_>, Option<ColView<'_>>), RegionsUnread> {
             if let Some((s, t)) = self.head.impl_header.as_ref().filter(|_| item == self.imp) {
                 Ok((ColView::of(s), t.as_ref().map(ColView::of)))
             } else {
@@ -3671,39 +4426,103 @@ mod wave26c_select_keyed_tests {
 
     struct TestFacts<'a>(&'a TestRegions<'a>);
     impl Facts for TestFacts<'_> {
-        fn regions(&self) -> &dyn RegionFacts { self.0 }
-        fn field(&self, _: ItemKey, _: u32, _: Name) -> Option<u32> { None }
-        fn field_count(&self, _: ItemKey, _: u32) -> Option<u32> { None }
-        fn copy_args(&self, _: ItemKey) -> Option<&[bool]> { None }
-        fn param_copy(&self, _: u32) -> bool { false }
-        fn region_tys(&self) -> Option<blaze_typeck::PTys<'_>> { None }
-        fn adt_variances(&self, _: ItemKey) -> Option<&[Variance]> { None }
-        fn implied_bounds(&self) -> Option<(&[(u32, Region)], &[(Region, Region)])> { None }
-        fn constant_initializer(&self) -> bool { false }
-        fn fn_binders(&self) -> bool { true }
-        fn closure_bodies_checked(&self) -> bool { false }
-        fn closure_requirements(&self, _: ExprId) -> &[blaze_typeck::borrow_air::Requirement] { &[] }
-        fn async_bodies_checked(&self) -> bool { false }
-        fn is_future(&self, _: PTy) -> Option<bool> { None }
-        fn shape(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::Shape<'_>> { None }
-        fn object_trait_lifetimes(&self, _: ItemKey) -> Option<bool> { None }
-        fn call_bounds(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::CallBounds<'_>> { None }
-        fn trait_lifetimes(&self, _: ItemKey) -> Option<u32> { Some(0) }
-        fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Option<u32> { Some(0) }
-        fn ties(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::Ties<'_>> { None }
-        fn field_param(&self, _: ItemKey, _: u32, _: u32) -> Option<u32> { None }
-        fn field_lead(&self, _: ItemKey, _: u32, _: u32) -> Option<blaze_typeck::borrow_air::FieldLead> { None }
-        fn field_regions(&self, _: ItemKey, _: u32, _: u32) -> Option<&[blaze_typeck::borrow_air::FieldRegion]> { None }
-        fn adt(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::AdtFacts> { None }
-        fn callee(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::CalleeFacts> { None }
+        fn regions(&self) -> &dyn RegionFacts {
+            self.0
+        }
+        fn field(&self, _: ItemKey, _: u32, _: Name) -> Option<u32> {
+            None
+        }
+        fn field_count(&self, _: ItemKey, _: u32) -> Option<u32> {
+            None
+        }
+        fn copy_args(&self, _: ItemKey) -> Option<&[bool]> {
+            None
+        }
+        fn param_copy(&self, _: u32) -> bool {
+            false
+        }
+        fn region_tys(&self) -> Option<blaze_typeck::PTys<'_>> {
+            None
+        }
+        fn adt_variances(&self, _: ItemKey) -> Option<&[Variance]> {
+            None
+        }
+        fn implied_bounds(&self) -> Option<(&[(u32, Region)], &[(Region, Region)])> {
+            None
+        }
+        fn constant_initializer(&self) -> bool {
+            false
+        }
+        fn fn_binders(&self) -> bool {
+            true
+        }
+        fn closure_bodies_checked(&self) -> bool {
+            false
+        }
+        fn closure_requirements(&self, _: ExprId) -> &[blaze_typeck::borrow_air::Requirement] {
+            &[]
+        }
+        fn async_bodies_checked(&self) -> bool {
+            false
+        }
+        fn is_future(&self, _: PTy) -> Option<bool> {
+            None
+        }
+        fn shape(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::Shape<'_>> {
+            None
+        }
+        fn object_trait_lifetimes(&self, _: ItemKey) -> Option<bool> {
+            None
+        }
+        fn call_bounds(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::CallBounds<'_>> {
+            None
+        }
+        fn trait_lifetimes(&self, _: ItemKey) -> Option<u32> {
+            Some(0)
+        }
+        fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Option<u32> {
+            Some(0)
+        }
+        fn ties(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::Ties<'_>> {
+            None
+        }
+        fn field_param(&self, _: ItemKey, _: u32, _: u32) -> Option<u32> {
+            None
+        }
+        fn field_lead(
+            &self,
+            _: ItemKey,
+            _: u32,
+            _: u32,
+        ) -> Option<blaze_typeck::borrow_air::FieldLead> {
+            None
+        }
+        fn field_regions(
+            &self,
+            _: ItemKey,
+            _: u32,
+            _: u32,
+        ) -> Option<&[blaze_typeck::borrow_air::FieldRegion]> {
+            None
+        }
+        fn adt(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::AdtFacts> {
+            None
+        }
+        fn callee(&self, _: ItemKey) -> Option<blaze_typeck::borrow_air::CalleeFacts> {
+            None
+        }
     }
 
     #[test]
     fn structural_fuel_is_shared_within_each_row_only() {
         struct OneStep(core::cell::Cell<bool>);
         impl AskArgs for OneStep {
-            fn count(&self) -> Option<u32> { Some(2) }
-            fn begin_row(&self) { self.0.set(true); }
+            fn count(&self) -> Option<u32> {
+                Some(2)
+            }
+            fn begin_row(&self) {
+                self.0.set(true);
+            }
             fn compare(&self, _: u32, ty: PTy) -> Keyed {
                 if !self.0.replace(false) {
                     Keyed::Unknown
@@ -3724,7 +4543,9 @@ mod wave26c_select_keyed_tests {
 
     struct ExactArgs<'a>(&'a [PTy]);
     impl AskArgs for ExactArgs<'_> {
-        fn count(&self) -> Option<u32> { Some(crate::must_ok(u32::try_from(self.0.len()), "argument count fits u32")) }
+        fn count(&self) -> Option<u32> {
+            Some(crate::must_ok(u32::try_from(self.0.len()), "argument count fits u32"))
+        }
         fn compare(&self, k: u32, row_arg: PTy) -> Keyed {
             match self.0.get(crate::index32(k)) {
                 Some(&want) if want == row_arg => Keyed::Same,
@@ -3754,15 +4575,21 @@ mod wave26c_select_keyed_tests {
         let marker_ty = crate::must_ok(tys.intern(PNode::Bool), "intern");
         let extra_ty = crate::must_ok(tys.intern(PNode::Char), "intern");
         let rej_ty = crate::must_ok(tys.intern(PNode::Tuple(List::EMPTY)), "intern");
-        let impl_tr_list = crate::must_ok(tys.intern_list(&[bytes_ty, state_ty, marker_ty]), "intern_list");
+        let impl_tr_list =
+            crate::must_ok(tys.intern_list(&[bytes_ty, state_ty, marker_ty]), "intern_list");
         let impl_tr_ty = crate::must_ok(tys.intern(PNode::ExTrait(TR, impl_tr_list)), "intern");
-        let rpitit_args = crate::must_ok(tys.intern_list(&[bytes_ty, state_ty, marker_ty, extra_ty]), "intern_list");
+        let rpitit_args = crate::must_ok(
+            tys.intern_list(&[bytes_ty, state_ty, marker_ty, extra_ty]),
+            "intern_list",
+        );
         let impl_args = crate::must_ok(tys.intern_list(&[state_ty]), "intern_list");
 
         let arity = TestArity(TR);
         let mut head = HeadRegions::new_in(LifetimeParams::new_in(0));
-        let self_col = crate::must_ok(RegionCol::lay(&tys.view(), bytes_ty, &arity, &[]), "lay self_col");
-        let trait_col = crate::must_ok(RegionCol::lay(&tys.view(), impl_tr_ty, &arity, &[]), "lay trait_col");
+        let self_col =
+            crate::must_ok(RegionCol::lay(&tys.view(), bytes_ty, &arity, &[]), "lay self_col");
+        let trait_col =
+            crate::must_ok(RegionCol::lay(&tys.view(), impl_tr_ty, &arity, &[]), "lay trait_col");
         head.impl_header = Some((self_col, Some(trait_col)));
         let assoc = crate::must_ok(RegionCol::lay(&tys.view(), rej_ty, &arity, &[]), "lay assoc");
         let regions = TestRegions { imp: IMP, rej: REJ, head: &head, assoc: &assoc };

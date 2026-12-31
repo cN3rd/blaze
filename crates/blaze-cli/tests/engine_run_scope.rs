@@ -41,7 +41,8 @@ const BROKEN: &str = "pub fn broken() -> u8 {\n    \"not a number\"\n}\n";
 /// [`BROKEN`] fixed: the control.
 const FIXED: &str = "pub fn broken() -> u8 {\n    7\n}\n";
 const OK: &str = "fn main() {\n    println!(\"ok ran\");\n}\n";
-const BAD: &str = "fn main() {\n    let n = two::broken();\n    println!(\"bad ran past the call: {n}\");\n}\n";
+const BAD: &str =
+    "fn main() {\n    let n = two::broken();\n    println!(\"bad ran past the call: {n}\");\n}\n";
 
 struct Said {
     stdout: String,
@@ -51,7 +52,10 @@ struct Said {
 
 impl Said {
     fn evidence(&self, why: &str) -> String {
-        format!("--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}", self.code, self.stderr, self.stdout)
+        format!(
+            "--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}",
+            self.code, self.stderr, self.stdout
+        )
     }
 
     /// Standard output and error together: where a refusal is printed is the command's choice.
@@ -76,7 +80,8 @@ fn fixture<T>(name: &str, files: &[(&str, &str)], check: impl FnOnce(&Path, &Pat
 
 fn write(dir: &Path, name: &str, source: &str) {
     let path = dir.join(name);
-    std::fs::create_dir_all(path.parent().expect("a file in the fixture")).unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
+    std::fs::create_dir_all(path.parent().expect("a file in the fixture"))
+        .unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
     std::fs::write(&path, source).unwrap_or_else(|error| panic!("writing {name}: {error}"));
 }
 
@@ -105,13 +110,19 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
         if started.elapsed() > DEADLINE {
             child.kill().expect("stop the timed-out command");
             let _ = child.wait();
-            panic!("`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)", dir.display());
+            panic!(
+                "`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)",
+                dir.display()
+            );
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     Said {
         stdout: std::fs::read_to_string(stdout).expect("read blaze's standard output"),
-        stderr: String::from_utf8_lossy(&std::fs::read(stderr).expect("read blaze's standard error")).into_owned(),
+        stderr: String::from_utf8_lossy(
+            &std::fs::read(stderr).expect("read blaze's standard error"),
+        )
+        .into_owned(),
         code: status.code(),
     }
 }
@@ -124,28 +135,63 @@ fn broken_error_printed(said: &Said) -> bool {
 
 #[test]
 fn run_compiles_only_what_its_program_calls() {
-    let files = [("Cargo.toml", MANIFEST), ("src/lib.rs", BROKEN), ("src/bin/ok.rs", OK), ("src/bin/bad.rs", BAD)];
+    let files = [
+        ("Cargo.toml", MANIFEST),
+        ("src/lib.rs", BROKEN),
+        ("src/bin/ok.rs", OK),
+        ("src/bin/bad.rs", BAD),
+    ];
     fixture("engine_run_scope", &files, |dir, home| {
         // `ok` never calls `broken`: it runs, the check's error printed before it.
         let ok = blaze(dir, home, "run", &["--bin", "ok"]);
-        assert!(broken_error_printed(&ok), "{}", ok.evidence("the check's error for `broken` is printed"));
+        assert!(
+            broken_error_printed(&ok),
+            "{}",
+            ok.evidence("the check's error for `broken` is printed")
+        );
         assert!(ok.stdout.lines().any(|line| line == "ok ran"), "{}", ok.evidence("`ok` ran"));
-        assert_eq!(ok.code, Some(0), "{}", ok.evidence("a program that calls no erroneous body exits 0"));
+        assert_eq!(
+            ok.code,
+            Some(0),
+            "{}",
+            ok.evidence("a program that calls no erroneous body exits 0")
+        );
 
         // `bad` calls `broken`: refused at the call with that body's check.
         let bad = blaze(dir, home, "run", &["--bin", "bad"]);
-        assert!(broken_error_printed(&bad), "{}", bad.evidence("the check's error for `broken` is printed"));
-        assert!(!bad.stdout.contains("bad ran past the call"), "{}", bad.evidence("nothing after the refused call ran"));
+        assert!(
+            broken_error_printed(&bad),
+            "{}",
+            bad.evidence("the check's error for `broken` is printed")
+        );
+        assert!(
+            !bad.stdout.contains("bad ran past the call"),
+            "{}",
+            bad.evidence("nothing after the refused call ran")
+        );
         let both = bad.both();
-        assert!(both.contains("the program called fn") && both.contains("whose check today is Errors"), "{}", bad.evidence("the refusal names the called body and its check"));
+        assert!(
+            both.contains("the program called fn") && both.contains("whose check today is Errors"),
+            "{}",
+            bad.evidence("the refusal names the called body and its check")
+        );
         support::assert_exited_nonzero(bad.code, &bad.evidence("a refused call fails the command"));
     });
     // Control: `broken` fixed, `bad` runs past the call and exits 0: the refusal was the error's.
-    let fixed = [("Cargo.toml", MANIFEST), ("src/lib.rs", FIXED), ("src/bin/ok.rs", OK), ("src/bin/bad.rs", BAD)];
+    let fixed = [
+        ("Cargo.toml", MANIFEST),
+        ("src/lib.rs", FIXED),
+        ("src/bin/ok.rs", OK),
+        ("src/bin/bad.rs", BAD),
+    ];
     fixture("engine_run_scope_fixed", &fixed, |dir, home| {
         let bad = blaze(dir, home, "run", &["--bin", "bad"]);
         assert!(!bad.both().contains("error["), "{}", bad.evidence("no error is printed"));
-        assert!(bad.stdout.lines().any(|line| line == "bad ran past the call: 7"), "{}", bad.evidence("`bad` ran to its end"));
+        assert!(
+            bad.stdout.lines().any(|line| line == "bad ran past the call: 7"),
+            "{}",
+            bad.evidence("`bad` ran to its end")
+        );
         assert_eq!(bad.code, Some(0), "{}", bad.evidence("a clean program exits 0"));
     });
 }

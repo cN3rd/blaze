@@ -18,14 +18,11 @@
 use crate::engine::K;
 use crate::loop_tokens::{constructor_target, terminal_target};
 use crate::rules::func_scan::{
-    find_stmt_semi, is_inside_move_closure, parse_let_binding_name,
-    skip_let_type_to_eq,
+    find_stmt_semi, is_inside_move_closure, parse_let_binding_name, skip_let_type_to_eq,
 };
 use crate::rules::scope_track::{is_locally_allowed, path_start};
 use crate::rules::{Kind, Module, Sink, View, nested_item_end};
-use crate::sequences::{
-    W_FORMAT, W_TO_OWNED, W_TO_STRING, W_TO_VEC, W_WITH_CAPACITY,
-};
+use crate::sequences::{W_FORMAT, W_TO_OWNED, W_TO_STRING, W_TO_VEC, W_WITH_CAPACITY};
 use crate::{Rule, Template, TestBits};
 
 pub(crate) const RULE: Module = Module {
@@ -82,7 +79,11 @@ const BORROWING_MACROS: [&str; 13] = [
 /// `tok.in_loop() && !tok.in_attr()`.
 #[inline]
 pub(crate) fn check_at(
-    view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16, capability: bool,
+    view: &View<'_, '_>,
+    sink: &mut Sink<'_>,
+    i: usize,
+    word_id: u16,
+    capability: bool,
     block_close: Option<usize>,
 ) {
     let Some(tok) = view.tok(i) else { return };
@@ -94,8 +95,12 @@ pub(crate) fn check_at(
         let end = if view.punct(i + 1, b'(') {
             let Some(close) = view.closing(i + 1) else { return };
             close
-        } else { i };
-        if !escapes_loop(view, start, end, block_close) && !is_locally_allowed(view, i, "alloc_in_loop") {
+        } else {
+            i
+        };
+        if !escapes_loop(view, start, end, block_close)
+            && !is_locally_allowed(view, i, "alloc_in_loop")
+        {
             sink.report(view.span(i, end), TO_OWNED_ALLOC);
         }
     } else if tok.after_dot() {
@@ -114,8 +119,7 @@ pub(crate) fn check_at(
         }
     } else if !tok.is_decl_name() {
         if word_id == W_FORMAT {
-            if view.punct(i + 1, b'!')
-                && matches!(view.kind(i + 2), Some(K::P(b'(' | b'[' | b'{')))
+            if view.punct(i + 1, b'!') && matches!(view.kind(i + 2), Some(K::P(b'(' | b'[' | b'{')))
             {
                 let Some(expr_end) = view.closing(i + 2) else { return };
                 let start = path_start(view, i);
@@ -131,18 +135,26 @@ pub(crate) fn check_at(
             let target = if start >= 2 && view.colons(start - 2) { start - 2 } else { start };
             let piped = view.after_pipe(target);
             let expr_start = if piped {
-                let Some(input) = target.checked_sub(3).and_then(|at| view.pipe_input_start(at)) else { return };
+                let Some(input) = target.checked_sub(3).and_then(|at| view.pipe_input_start(at))
+                else {
+                    return;
+                };
                 input
-            } else { target };
+            } else {
+                target
+            };
             // The empty capability container is just a header. Reserving a
             // capacity, even with an explicit allocator, can still allocate.
             let expr_end = if view.punct(end + 1, b'(') {
                 let Some(close) = view.closing(end + 1) else { return };
                 close
-            } else { end };
+            } else {
+                end
+            };
             if !piped && view.is_ident(end, "new") && expr_end == end + 2 {
                 let shared = i >= 3 && view.colons(i - 2) && view.is_ident(i - 3, "shared");
-                let map_or_set = matches!(view.ident(i), Some("Map" | "Set" | "OrderMap" | "OrderSet"));
+                let map_or_set =
+                    matches!(view.ident(i), Some("Map" | "Set" | "OrderMap" | "OrderSet"));
                 if !shared && (capability || map_or_set) {
                     return;
                 }
@@ -162,9 +174,15 @@ const MAX_ESCAPE_TOKENS: usize = 4096;
 /// Returns `true` when the allocated value may escape the current loop iteration (returned, pushed
 /// into an outer collection, stored in a struct/enum, assigned to an outer variable, or moved into
 /// a closure), suppressing false positives.
-fn escapes_loop(view: &View<'_, '_>, expr_start: usize, expr_end: usize, block_close: Option<usize>) -> bool {
+fn escapes_loop(
+    view: &View<'_, '_>,
+    expr_start: usize,
+    expr_end: usize,
+    block_close: Option<usize>,
+) -> bool {
     // Case 1: direct RHS of `let [mut] <name> [: <ty>] = <alloc_expr>;`.
-    let binding = view.punct(expr_end + 1, b';').then(|| direct_let_binding(view, expr_start)).flatten();
+    let binding =
+        view.punct(expr_end + 1, b';').then(|| direct_let_binding(view, expr_start)).flatten();
     if let Some((let_idx, name)) = binding {
         // `let _ = <alloc>;` is immediately discarded: never escapes.
         if name == "_" {
@@ -241,7 +259,12 @@ fn direct_let_binding<'u>(view: &View<'u, '_>, expr_start: usize) -> Option<(usi
             K::P(b'>') => angle_depth = angle_depth.saturating_add(1),
             K::P(b'<') => angle_depth = angle_depth.saturating_sub(1),
             K::P(b'(' | b'[' | b'{' | b';') if angle_depth == 0 => return None,
-            K::Ident if angle_depth == 0 && !tok.after_dot() && !tok.after_colons() && view.is_ident(q, "let") => {
+            K::Ident
+                if angle_depth == 0
+                    && !tok.after_dot()
+                    && !tok.after_colons()
+                    && view.is_ident(q, "let") =>
+            {
                 let name_idx = if view.is_ident(q + 1, "mut") { q + 2 } else { q + 1 };
                 let name = view.ident(name_idx)?;
                 if skip_let_type_to_eq(view, name_idx + 1) == Some(eq) {
@@ -249,7 +272,15 @@ fn direct_let_binding<'u>(view: &View<'u, '_>, expr_start: usize) -> Option<(usi
                 }
                 return None;
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
     None
@@ -282,7 +313,9 @@ fn binding_escapes_block(view: &View<'_, '_>, from: usize, block_close: usize, n
                     // Check the shadowing `let`'s initializer before the shadow takes effect.
                     let after_name = if view.is_ident(k + 1, "mut") { k + 3 } else { k + 2 };
                     let Some(eq) = skip_let_type_to_eq(view, after_name) else { return false };
-                    let Some(semi) = find_stmt_semi(view, eq + 1, block_close) else { return false };
+                    let Some(semi) = find_stmt_semi(view, eq + 1, block_close) else {
+                        return false;
+                    };
                     let mut r = eq + 1;
                     while r < semi {
                         let Some(rtok) = view.tok(r) else { break };
@@ -303,7 +336,15 @@ fn binding_escapes_block(view: &View<'_, '_>, from: usize, block_close: usize, n
                     return true;
                 }
             }
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
         k += 1;
     }
@@ -427,7 +468,9 @@ fn is_immediately_borrowed(view: &View<'_, '_>, start: usize) -> bool {
     if view.punct(start - 1, b'&') {
         return true;
     }
-    start >= 2 && view.punct(start - 2, b'&') && matches!(view.ident(start - 1), Some("mut" | "uniq"))
+    start >= 2
+        && view.punct(start - 2, b'&')
+        && matches!(view.ident(start - 1), Some("mut" | "uniq"))
 }
 
 #[inline]
@@ -481,7 +524,15 @@ fn is_in_borrowing_macro_arg(view: &View<'_, '_>, pos: usize) -> bool {
                     && view.ident(p - 2).is_some_and(|m| BORROWING_MACROS.contains(&m));
             }
             K::P(b';') => return false,
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
     false
@@ -490,7 +541,9 @@ fn is_in_borrowing_macro_arg(view: &View<'_, '_>, pos: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::AllocInLoop;
 
@@ -519,24 +572,34 @@ mod tests {
             let _ = n |> bstd::cap::Vec::<u8>::with_capacity;
             let _ = a |> Vec::new; let s = x |> to_owned(); use_str(&s);
         } }";
-        assert_eq!(found(R, text, FILE), [
-            ("alloc-ctor", "bstd::cap::Vec::<u8>::with_capacity"),
-            ("alloc-ctor", "Vec::new"), ("to-owned-alloc", "to_owned()")
-        ]);
-        none(R, &[
-            "fn f() { loop { return n |> Vec::with_capacity; } }",
-            "fn f() { loop { let v = x |> to_vec; out.push(v); } }",
-            "fn f() { loop { let f = Vec::new; x |> to_owned::other; } }",
-            "fn f() { loop { comptime { let _ = x |> to_owned; } } }",
-            "fn f() { loop { x.to_owned().match { v => out.push(v) } } }",
-        ]);
+        assert_eq!(
+            found(R, text, FILE),
+            [
+                ("alloc-ctor", "bstd::cap::Vec::<u8>::with_capacity"),
+                ("alloc-ctor", "Vec::new"),
+                ("to-owned-alloc", "to_owned()")
+            ]
+        );
+        none(
+            R,
+            &[
+                "fn f() { loop { return n |> Vec::with_capacity; } }",
+                "fn f() { loop { let v = x |> to_vec; out.push(v); } }",
+                "fn f() { loop { let f = Vec::new; x |> to_owned::other; } }",
+                "fn f() { loop { comptime { let _ = x |> to_owned; } } }",
+                "fn f() { loop { x.to_owned().match { v => out.push(v) } } }",
+            ],
+        );
     }
 
     #[test]
     fn flags_non_escaping_heap_allocations_inside_all_loop_kinds() {
         assert!(
-            found(R, "fn f(xs: &[u32]) { for _ in xs { let mut v = Vec::new(); v.push(1); } }", FILE)
-                == [("alloc-ctor", "Vec::new")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { for _ in xs { let mut v = Vec::new(); v.push(1); } }",
+                FILE
+            ) == [("alloc-ctor", "Vec::new")]
         );
         assert!(
             found(R, "fn f() { while cond() { let s = String::new(); use_s(&s); } }", FILE)
@@ -547,20 +610,29 @@ mod tests {
                 == [("alloc-ctor", "HashMap::new")]
         );
         assert!(
-            found(R, "fn f(xs: &[u32]) { for _ in xs { let m = std::collections::BTreeMap::<u32, u32>::new(); } }", FILE)
-                == [("alloc-ctor", "std::collections::BTreeMap::<u32, u32>::new")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { for _ in xs { let m = std::collections::BTreeMap::<u32, u32>::new(); } }",
+                FILE
+            ) == [("alloc-ctor", "std::collections::BTreeMap::<u32, u32>::new")]
         );
         assert!(
             found(R, "fn f(xs: &[u32]) { for x in xs { let s = format!(\"{x}\"); } }", FILE)
                 == [("format-macro", "format!")]
         );
         assert!(
-            found(R, "fn f(xs: &[&str]) { for x in xs { let _ = x.to_string(); let _ = x.to_owned(); } }", FILE)
-                == [("to-owned-alloc", ".to_string()"), ("to-owned-alloc", ".to_owned()")]
+            found(
+                R,
+                "fn f(xs: &[&str]) { for x in xs { let _ = x.to_string(); let _ = x.to_owned(); } }",
+                FILE
+            ) == [("to-owned-alloc", ".to_string()"), ("to-owned-alloc", ".to_owned()")]
         );
         assert!(
-            found(R, "fn f(xs: &[&[u8]]) { for x in xs { let b = x.to_vec(); use_slice(&b); } }", FILE)
-                == [("to-owned-alloc", ".to_vec()")]
+            found(
+                R,
+                "fn f(xs: &[&[u8]]) { for x in xs { let b = x.to_vec(); use_slice(&b); } }",
+                FILE
+            ) == [("to-owned-alloc", ".to_vec()")]
         );
         assert!(
             found(R, "fn f(xs: &[u32]) { for _ in xs { let _ = Vec::with_capacity(16); } }", FILE)
@@ -571,30 +643,50 @@ mod tests {
                 == [("format-macro", "format!")]
         );
         assert!(
-            found(R, "fn f(xs: &[&str]) { for x in xs { if x.to_string().starts_with(\"a\") { hit(); } } }", FILE)
-                == [("to-owned-alloc", ".to_string()")]
+            found(
+                R,
+                "fn f(xs: &[&str]) { for x in xs { if x.to_string().starts_with(\"a\") { hit(); } } }",
+                FILE
+            ) == [("to-owned-alloc", ".to_string()")]
         );
         assert!(
-            found(R, "fn f(xs: &[u32]) { for x in xs { let mut v = Vec::new(); v.push(*x); for y in v { emit(y); } } }", FILE)
-                == [("alloc-ctor", "Vec::new")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { for x in xs { let mut v = Vec::new(); v.push(*x); for y in v { emit(y); } } }",
+                FILE
+            ) == [("alloc-ctor", "Vec::new")]
         );
         assert!(
-            found(R, "fn f(xs: &[u32]) { for x in xs { let s = format!(\"{x}\"); write!(out, \"{}\", s); } }", FILE)
-                == [("format-macro", "format!")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { for x in xs { let s = format!(\"{x}\"); write!(out, \"{}\", s); } }",
+                FILE
+            ) == [("format-macro", "format!")]
         );
         // Unrelated earlier `move ||` closure does NOT mask a later non-escaping buffer.
         assert!(
-            found(R, "fn f(xs: &[u32]) { for x in xs { let v = Vec::new(); let _cb = move || 42; use_v(&v); } }", FILE)
-                == [("alloc-ctor", "Vec::new")]
+            found(
+                R,
+                "fn f(xs: &[u32]) { for x in xs { let v = Vec::new(); let _cb = move || 42; use_v(&v); } }",
+                FILE
+            ) == [("alloc-ctor", "Vec::new")]
         );
 
         assert_eq!(
-            found(R, "fn f() using alloc: Alloc<'_> { loop { let _ = bstd::cap::Vec::<u8>::with_capacity(32); } }", FILE),
+            found(
+                R,
+                "fn f() using alloc: Alloc<'_> { loop { let _ = bstd::cap::Vec::<u8>::with_capacity(32); } }",
+                FILE
+            ),
             [("alloc-ctor", "bstd::cap::Vec::<u8>::with_capacity")]
         );
 
         assert_eq!(
-            found(R, "fn f() using alloc: Alloc<'_> { loop { let _ = bstd::cap::Set::<u8>::with_capacity(8); } }", FILE),
+            found(
+                R,
+                "fn f() using alloc: Alloc<'_> { loop { let _ = bstd::cap::Set::<u8>::with_capacity(8); } }",
+                FILE
+            ),
             [("alloc-ctor", "bstd::cap::Set::<u8>::with_capacity")]
         );
 
@@ -674,6 +766,13 @@ mod tests {
         // Statement-level allow suppresses only the annotated statement.
         let partial = "fn f(xs: &[&str]) { for x in xs { #[allow(blaze::alloc_in_loop)] let _ = x.to_string(); let _ = x.to_owned(); } }";
         assert!(found(R, partial, FILE) == [("to-owned-alloc", ".to_owned()")]);
-        assert!(found(R, "fn f() { loop { let _ = Vec::new(); break; } }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(
+                R,
+                "fn f() { loop { let _ = Vec::new(); break; } }",
+                Scope::file(TestBits::CFG, false, false)
+            )
+            .is_empty()
+        );
     }
 }

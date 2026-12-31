@@ -63,7 +63,8 @@ fn stack_adjust_inverse(op: MOp) -> Option<MOp> {
         shift12,
         wide: true,
         sets_flags: false,
-    } = op else {
+    } = op
+    else {
         return None;
     };
     let bytes = u32::from(imm12) << if shift12 { 12 } else { 0 };
@@ -105,10 +106,7 @@ fn save_pair_mask(a: MReg, b: MReg, size: MemSize) -> Option<u64> {
     Some(save_bit(a, size)? | save_bit(b, size)?)
 }
 
-fn prologue(
-    func: &MFunc,
-    entry: MBlock,
-) -> Option<(Range<usize>, alloc::vec::Vec<MOp>, u64)> {
+fn prologue(func: &MFunc, entry: MBlock) -> Option<(Range<usize>, alloc::vec::Vec<MOp>, u64)> {
     let bounds = func.block_inst_range(entry);
     let mut pos = bounds.start;
     let at = |i| (i < bounds.end).then(|| pinned_op(func, i)).flatten();
@@ -181,7 +179,8 @@ fn prologue(
                 size,
                 post_idx: false,
                 pre_idx: false,
-            } = op {
+            } = op
+            {
                 super::mopt::legal_pair_offset(i32::from(off), size)?;
                 (
                     restore_pair(src0, src1, off, size, false),
@@ -189,7 +188,9 @@ fn prologue(
                     i32::from(off),
                     2 * size.byte_size(),
                 )
-            } else if let MOp::Str { src, addr: AddrMode::BaseOff { base: MReg::SP, off }, size } = op {
+            } else if let MOp::Str { src, addr: AddrMode::BaseOff { base: MReg::SP, off }, size } =
+                op
+            {
                 super::misel::fits_base_off_checked(i64::from(off), size)?;
                 (
                     MOp::Ldr {
@@ -283,7 +284,8 @@ impl EntryCopies {
             dst: MReg::P(PReg::Gpr(dst)),
             src: MReg::P(PReg::Gpr(src @ 0..=15)),
             ..
-        }) = func.ops.get(i) else {
+        }) = func.ops.get(i)
+        else {
             return false;
         };
         if !a64_abi::is_callee_saved_gpr(dst, false)
@@ -312,7 +314,8 @@ impl EntryCopies {
     fn rewrite(&self, func: &MFunc, op: &mut MOp, clobbered: u64) -> bool {
         let replace = |reg: &mut MReg, wide: bool| {
             for &i in self.insts() {
-                let Some(&MOp::Mov { dst, src: MReg::P(PReg::Gpr(src)), wide: full }) = func.ops.get(i)
+                let Some(&MOp::Mov { dst, src: MReg::P(PReg::Gpr(src)), wide: full }) =
+                    func.ops.get(i)
                 else {
                     return false;
                 };
@@ -489,7 +492,8 @@ fn try_shrink_wrap(func: &mut MFunc) -> Option<ShrinkWrapStats> {
             let clean = skip.contains(&i)
                 || clean_inst(func, i, saved, before_branch.then_some(&mut copies));
             let Some(op) = func.ops.get(i) else { return false };
-            before_branch = before_branch && op.branch_target().is_none() && !op.is_unconditional_terminator();
+            before_branch =
+                before_branch && op.branch_target().is_none() && !op.is_unconditional_terminator();
             clean
         });
     }
@@ -669,7 +673,9 @@ fn try_shrink_wrap(func: &mut MFunc) -> Option<ShrinkWrapStats> {
         rebuilt.end_block(block);
     }
     for &target in preheader_targets.as_slice() {
-        let BlockVisit::Preheader(preheader) = blocks.get(index(target))?.visit else { return None };
+        let BlockVisit::Preheader(preheader) = blocks.get(index(target))?.visit else {
+            return None;
+        };
         rebuilt.begin_block(preheader);
         for i in prologue_insts() {
             rebuilt.copy_inst_from(func, i)?;
@@ -687,7 +693,6 @@ mod tests {
     use crate::test_support::{must_ok_msg, must_some_msg};
     use blaze_sim::{Broke, Config, Tape};
     use blaze_tier::Os;
-
 
     use super::{
         BRANCH, FP, LR, ShrinkWrapStats, frame_flags, frame_record, restore_pair,
@@ -759,11 +764,7 @@ mod tests {
         MOp::Mov { dst, src, wide: true }
     }
 
-    fn fixture(
-        frame: Frame,
-        path: SlowPath,
-        entry_op: Option<MOp>,
-    ) -> MFunc {
+    fn fixture(frame: Frame, path: SlowPath, entry_op: Option<MOp>) -> MFunc {
         guard_fixture(frame, path, entry_op.as_slice(), X0, &[])
     }
 
@@ -808,7 +809,12 @@ mod tests {
             SlowPath::UseCopies => {
                 func.push_inst(
                     MOp::AddReg {
-                        dst: X19, rn: X19, rm: X20, shift: None, wide: true, sets_flags: false,
+                        dst: X19,
+                        rn: X19,
+                        rm: X20,
+                        shift: None,
+                        wide: true,
+                        sets_flags: false,
                     },
                     PLAIN,
                 );
@@ -984,9 +990,7 @@ mod tests {
     fn shrink_wrap_defers_guard_copies_after_saves_and_forwards_early_reads() {
         let copies = [mov(X19, X0), mov(X20, X1)];
         for frame in [Frame::Canonical, Frame::Leaf] {
-            let mut func = guard_fixture(
-                frame, SlowPath::UseCopies, &copies, X19, &[mov(X0, X20)],
-            );
+            let mut func = guard_fixture(frame, SlowPath::UseCopies, &copies, X19, &[mov(X0, X20)]);
             let entry = func.block_order[0];
             let slow = func.block_order[1];
             let early = func.block_order[2];
@@ -1012,9 +1016,8 @@ mod tests {
 
     #[test]
     fn shrink_wrap_defers_copy_once_before_loop_and_drops_identity_return() {
-        let mut func = guard_fixture(
-            Frame::Leaf, SlowPath::Loop, &[mov(X19, X0)], X19, &[mov(X0, X19)],
-        );
+        let mut func =
+            guard_fixture(Frame::Leaf, SlowPath::Loop, &[mov(X19, X0)], X19, &[mov(X0, X19)]);
         let header = func.block_order[1];
         let early = *must_some_msg(func.block_order.last(), "early return");
         assert_eq!(shrink_wrap_mfunc(&mut func).preheaders_inserted, 1);
@@ -1033,18 +1036,15 @@ mod tests {
     fn shrink_wrap_preserves_pre_copy_reads_and_rejects_bypassed_copies() {
         let before = mov(X2, X19);
         let copy = mov(X19, X0);
-        let mut func = guard_fixture(
-            Frame::Leaf, SlowPath::Clobber, &[before, copy], X19, &[mov(X0, X2)],
-        );
+        let mut func =
+            guard_fixture(Frame::Leaf, SlowPath::Clobber, &[before, copy], X19, &[mov(X0, X2)]);
         let entry = func.block_order[0];
         let early = func.block_order[2];
         assert_eq!(shrink_wrap_mfunc(&mut func).shrink_wrapped_fns, 1);
         assert_eq!(ops_in(&func, entry), &[before, MOp::Cbz { rt: X0, target: early, wide: true }]);
         assert_eq!(run_fixture(&func, 0, 0, 0), !0u64);
 
-        let mut bypass = guard_fixture(
-            Frame::Leaf, SlowPath::Clobber, &[MOp::Nop, copy], X19, &[],
-        );
+        let mut bypass = guard_fixture(Frame::Leaf, SlowPath::Clobber, &[MOp::Nop, copy], X19, &[]);
         let guard = bypass.block_inst_range(bypass.block_order[0]).start + 2;
         bypass.ops[guard] = MOp::Cbz { rt: X1, target: bypass.block_order[2], wide: true };
         bypass.flags[guard] = BRANCH;
@@ -1055,18 +1055,13 @@ mod tests {
     fn shrink_wrap_forwards_word_copy_to_word_reads_only() {
         let copy = MOp::Mov { dst: X19, src: X0, wide: false };
         let read = MOp::Mov { dst: X0, src: X19, wide: false };
-        let mut func = guard_fixture(
-            Frame::Leaf, SlowPath::Clobber, &[copy], X1, &[read],
-        );
+        let mut func = guard_fixture(Frame::Leaf, SlowPath::Clobber, &[copy], X1, &[read]);
         let slow = func.block_order[1];
         let early = func.block_order[2];
         assert_eq!(shrink_wrap_mfunc(&mut func).shrink_wrapped_fns, 1);
         assert!(ops_in(&func, slow).starts_with(&[SUB_SP, LEAF_SAVE, copy]));
         // mov w0, w0 still zero-extends the result.
-        assert_eq!(
-            ops_in(&func, early),
-            &[MOp::Mov { dst: X0, src: X0, wide: false }, MOp::Ret],
-        );
+        assert_eq!(ops_in(&func, early), &[MOp::Mov { dst: X0, src: X0, wide: false }, MOp::Ret],);
         assert_eq!(mverify(&func), Ok(()));
     }
 
@@ -1084,9 +1079,7 @@ mod tests {
             (&[narrow], &[]),
         ];
         for &(guard, early) in cases {
-            let mut func = guard_fixture(
-                Frame::Leaf, SlowPath::Clobber, guard, X19, early,
-            );
+            let mut func = guard_fixture(Frame::Leaf, SlowPath::Clobber, guard, X19, early);
             assert_eq!(mverify(&func), Ok(()));
             assert_eq!(shrink_wrap_mfunc(&mut func), ShrinkWrapStats::default());
             assert!(func.ops.starts_with(&[SUB_SP, LEAF_SAVE]));
@@ -1178,7 +1171,8 @@ mod tests {
                         let at = if post_idx { regs[31] } else { adjusted };
                         let slot = must_ok_msg(usize::try_from(at / 8), "fixture stack offset");
                         assert_eq!(at % 16, 0);
-                        regs[reg(dst0)] = must_some_msg(stack[slot].take(), "restore first saved register");
+                        regs[reg(dst0)] =
+                            must_some_msg(stack[slot].take(), "restore first saved register");
                         regs[reg(dst1)] =
                             must_some_msg(stack[slot + 1].take(), "restore second saved register");
                         if post_idx {
@@ -1219,28 +1213,85 @@ mod tests {
                         assert_eq!(stack, [None; 6]);
                         return regs[0];
                     }
-                    MOp::Mov { .. } | MOp::MovImm { .. } | MOp::MovSp { .. } | MOp::AddImm { .. }
-                    | MOp::SubImm { .. } | MOp::AddReg { .. } | MOp::SubReg { .. }
-                    | MOp::AddExt { .. } | MOp::SubExt { .. } | MOp::LogicalImm { .. }
-                    | MOp::LogicalReg { .. } | MOp::Mvn { .. } | MOp::ShiftVar { .. }
-                    | MOp::Ubfm { .. } | MOp::Sbfm { .. } | MOp::Bfxil { .. } | MOp::Extr { .. }
-                    | MOp::Rbit { .. } | MOp::Clz { .. } | MOp::Rev { .. } | MOp::Mul { .. }
-                    | MOp::Madd { .. } | MOp::Msub { .. } | MOp::Umulh { .. } | MOp::Smulh { .. }
-                    | MOp::CarryAddSub { .. } | MOp::Udiv { .. } | MOp::Sdiv { .. }
-                    | MOp::Umin { .. } | MOp::Umax { .. } | MOp::Smin { .. } | MOp::Smax { .. }
-                    | MOp::CmpImm { .. } | MOp::CmpReg { .. } | MOp::TstImm { .. }
-                    | MOp::TstReg { .. } | MOp::CcmpImm { .. } | MOp::CcmpReg { .. }
-                    | MOp::Csel { .. } | MOp::Csinc { .. } | MOp::Csinv { .. } | MOp::Csneg { .. }
-                    | MOp::Ldr { .. } | MOp::Str { .. } | MOp::Ldp { .. } | MOp::Stp { .. }
-                    | MOp::FpAlu { .. } | MOp::FpCmp { .. } | MOp::Fcsel { .. }
-                    | MOp::VecAlu { .. } | MOp::Adrp { .. } | MOp::AddLo12 { .. }
-                    | MOp::AdrTable { .. } | MOp::Bl | MOp::BExt | MOp::Blr { .. } | MOp::Br { .. }
-                    | MOp::BCond { .. } | MOp::Cbz { .. } | MOp::Cbnz { .. } | MOp::Tbz { .. }
-                    | MOp::Tbnz { .. } | MOp::Brk { .. } | MOp::Prfm { .. } | MOp::Crc32 { .. }
-                    | MOp::Sha256H { .. } | MOp::Sha256H2 { .. } | MOp::Sha256Su0 { .. }
-                    | MOp::Sha256Su1 { .. } | MOp::Ldar { .. } | MOp::Stlr { .. }
-                    | MOp::LseRmw { .. } | MOp::LseCas { .. } | MOp::Ldxr { .. } | MOp::Stxr { .. }
-                    | MOp::Udf | MOp::Nop | MOp::ParallelCopy { .. } | MOp::RawWord { .. } => {
+                    MOp::Mov { .. }
+                    | MOp::MovImm { .. }
+                    | MOp::MovSp { .. }
+                    | MOp::AddImm { .. }
+                    | MOp::SubImm { .. }
+                    | MOp::AddReg { .. }
+                    | MOp::SubReg { .. }
+                    | MOp::AddExt { .. }
+                    | MOp::SubExt { .. }
+                    | MOp::LogicalImm { .. }
+                    | MOp::LogicalReg { .. }
+                    | MOp::Mvn { .. }
+                    | MOp::ShiftVar { .. }
+                    | MOp::Ubfm { .. }
+                    | MOp::Sbfm { .. }
+                    | MOp::Bfxil { .. }
+                    | MOp::Extr { .. }
+                    | MOp::Rbit { .. }
+                    | MOp::Clz { .. }
+                    | MOp::Rev { .. }
+                    | MOp::Mul { .. }
+                    | MOp::Madd { .. }
+                    | MOp::Msub { .. }
+                    | MOp::Umulh { .. }
+                    | MOp::Smulh { .. }
+                    | MOp::CarryAddSub { .. }
+                    | MOp::Udiv { .. }
+                    | MOp::Sdiv { .. }
+                    | MOp::Umin { .. }
+                    | MOp::Umax { .. }
+                    | MOp::Smin { .. }
+                    | MOp::Smax { .. }
+                    | MOp::CmpImm { .. }
+                    | MOp::CmpReg { .. }
+                    | MOp::TstImm { .. }
+                    | MOp::TstReg { .. }
+                    | MOp::CcmpImm { .. }
+                    | MOp::CcmpReg { .. }
+                    | MOp::Csel { .. }
+                    | MOp::Csinc { .. }
+                    | MOp::Csinv { .. }
+                    | MOp::Csneg { .. }
+                    | MOp::Ldr { .. }
+                    | MOp::Str { .. }
+                    | MOp::Ldp { .. }
+                    | MOp::Stp { .. }
+                    | MOp::FpAlu { .. }
+                    | MOp::FpCmp { .. }
+                    | MOp::Fcsel { .. }
+                    | MOp::VecAlu { .. }
+                    | MOp::Adrp { .. }
+                    | MOp::AddLo12 { .. }
+                    | MOp::AdrTable { .. }
+                    | MOp::Bl
+                    | MOp::BExt
+                    | MOp::Blr { .. }
+                    | MOp::Br { .. }
+                    | MOp::BCond { .. }
+                    | MOp::Cbz { .. }
+                    | MOp::Cbnz { .. }
+                    | MOp::Tbz { .. }
+                    | MOp::Tbnz { .. }
+                    | MOp::Brk { .. }
+                    | MOp::Prfm { .. }
+                    | MOp::Crc32 { .. }
+                    | MOp::Sha256H { .. }
+                    | MOp::Sha256H2 { .. }
+                    | MOp::Sha256Su0 { .. }
+                    | MOp::Sha256Su1 { .. }
+                    | MOp::Ldar { .. }
+                    | MOp::Stlr { .. }
+                    | MOp::LseRmw { .. }
+                    | MOp::LseCas { .. }
+                    | MOp::Ldxr { .. }
+                    | MOp::Stxr { .. }
+                    | MOp::Udf
+                    | MOp::Nop
+                    | MOp::ParallelCopy { .. }
+                    | MOp::RawWord { .. } => {
                         panic!("unexpected fixture instruction {op:?}")
                     }
                 }
@@ -1249,7 +1300,10 @@ mod tests {
                 }
             }
             block = target.unwrap_or_else(|| {
-                *must_some_msg(func.block_order.iter().skip_while(|&&id| id != block).nth(1), "fallthrough")
+                *must_some_msg(
+                    func.block_order.iter().skip_while(|&&id| id != block).nth(1),
+                    "fallthrough",
+                )
             });
         }
         panic!("fixture did not return");
@@ -1326,7 +1380,8 @@ mod tests {
                 // RX mappings outlive every call below.
                 let (baseline_fn, optimized_fn) = unsafe { (before.as_fn(), after.as_fn()) };
                 for (input, expected) in cases {
-                    let baseline = call_with_saved_registers(baseline_fn, input, iterations, addend);
+                    let baseline =
+                        call_with_saved_registers(baseline_fn, input, iterations, addend);
                     assert_eq!(baseline, expected);
                     assert_eq!(
                         call_with_saved_registers(optimized_fn, input, iterations, addend),
@@ -1340,13 +1395,8 @@ mod tests {
 
     #[test]
     fn shrink_wrap_rebuild_verifies_with_an_early_return() {
-
         let mut func = MFunc::with_capacity(
-            MFuncOpts {
-                os: Os::MacOs,
-                is_ssa: false,
-                ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-            },
+            MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS },
             32,
             4,
             0,

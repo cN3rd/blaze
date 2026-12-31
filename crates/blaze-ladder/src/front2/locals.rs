@@ -27,15 +27,15 @@
 
 #![forbid(unsafe_code)]
 
-use hashbrown::HashMap as Map;
-use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{Range, RowIdx, ScopeId, ZirBodyView};
-use std::vec::Vec;
-use blaze_scope::crate_roots::TextMarks;
 use super::source::NamesSource;
+use blaze_ids::id::ItemKey as LibKey;
+use blaze_scope::crate_roots::TextMarks;
 use blaze_surface::{ItemDetail, Rename, UseForm};
 use blaze_typeck::ItemKey;
+use blaze_zir::body::{Range, RowIdx, ScopeId, ZirBodyView};
+use hashbrown::HashMap as Map;
 use parser::SyntaxKind as K;
+use std::vec::Vec;
 
 use super::foreign_locals::{ForeignKind, LocalForeign};
 use super::heads::HeadError;
@@ -82,69 +82,374 @@ impl LocalKind {
             K::EXTERN_CRATE => LocalKind::ExternCrate,
             K::MACRO_RULES => LocalKind::MacroRules,
             K::MACRO_DEF => LocalKind::MacroDef,
-            K::TOMBSTONE | K::EOF | K::DOLLAR | K::SEMICOLON | K::COMMA | K::L_PAREN
-            | K::R_PAREN | K::L_CURLY | K::R_CURLY | K::L_BRACK | K::R_BRACK | K::L_ANGLE
-            | K::R_ANGLE | K::AT | K::POUND | K::TILDE | K::QUESTION | K::AMP
-            | K::PIPE | K::PLUS | K::STAR | K::SLASH | K::CARET | K::PERCENT
-            | K::UNDERSCORE | K::DOT | K::DOT2 | K::DOT3 | K::DOT2EQ | K::COLON
-            | K::COLON2 | K::EQ | K::EQ2 | K::FAT_ARROW | K::BANG | K::NEQ
-            | K::MINUS | K::THIN_ARROW | K::LTEQ | K::GTEQ | K::PLUSEQ | K::MINUSEQ
-            | K::PIPEEQ | K::AMPEQ | K::CARETEQ | K::SLASHEQ | K::STAREQ | K::PERCENTEQ
-            | K::AMP2 | K::PIPE2 | K::SHL | K::SHR | K::SHLEQ | K::SHREQ => LocalKind::Other,
-            K::SELF_TYPE_KW | K::ABSTRACT_KW | K::AS_KW | K::BECOME_KW | K::BOX_KW | K::BREAK_KW
-            | K::CONST_KW | K::CONTINUE_KW | K::CRATE_KW | K::DO_KW | K::ELSE_KW | K::ENUM_KW
-            | K::EXTERN_KW | K::FALSE_KW | K::FINAL_KW | K::FN_KW | K::FOR_KW | K::IF_KW
-            | K::IMPL_KW | K::IN_KW | K::LET_KW | K::LOOP_KW | K::MACRO_KW | K::MATCH_KW
-            | K::MOD_KW | K::MOVE_KW | K::MUT_KW | K::OVERRIDE_KW | K::PRIV_KW | K::PUB_KW
-            | K::REF_KW | K::RETURN_KW | K::SELF_KW | K::STATIC_KW | K::STRUCT_KW | K::SUPER_KW
-            | K::TRAIT_KW | K::TRUE_KW | K::TYPE_KW | K::TYPEOF_KW | K::UNSAFE_KW | K::UNSIZED_KW
-            | K::USE_KW | K::VIRTUAL_KW | K::WHERE_KW | K::WHILE_KW | K::YIELD_KW | K::ASM_KW
-            | K::ASYNC_KW | K::ATT_SYNTAX_KW | K::AUTO_KW | K::AWAIT_KW | K::BIKESHED_KW | K::BUILTIN_KW
-            | K::CFG_ATTR_KW | K::CFG_KW | K::CLOBBER_ABI_KW | K::DEFAULT_KW | K::DEREF_KW | K::DYN_KW
-            | K::FORMAT_ARGS_KW | K::GEN_KW | K::GLOBAL_ASM_KW | K::INCLUDE_BYTES_KW | K::INLATEOUT_KW | K::INOUT_KW
-            | K::IS_KW | K::LABEL_KW | K::LATEOUT_KW | K::MACRO_RULES_KW | K::MAY_UNWIND_KW | K::NAKED_ASM_KW
-            | K::NOMEM_KW | K::NORETURN_KW | K::NOSTACK_KW | K::NULL_KW | K::OFFSET_OF_KW | K::OPTIONS_KW
-            | K::OUT_KW | K::PATTERN_TYPE_KW | K::PIN_KW | K::PRESERVES_FLAGS_KW | K::PURE_KW | K::RAW_KW
-            | K::READONLY_KW | K::SAFE_KW | K::SYM_KW | K::TRY_KW | K::UNION_KW | K::YEET_KW => LocalKind::Other,
-            K::BYTE | K::BYTE_STRING | K::CHAR | K::C_STRING | K::FLOAT_NUMBER | K::INT_NUMBER
-            | K::STRING | K::COMMENT | K::ERROR | K::FRONTMATTER | K::IDENT | K::INNER_DOC_COMMENT
-            | K::LIFETIME_IDENT | K::NEWLINE | K::OUTER_DOC_COMMENT | K::SHEBANG | K::WHITESPACE => LocalKind::Other,
-            K::ABI | K::ARG_LIST | K::ARRAY_EXPR | K::ARRAY_TYPE | K::ASM_CLOBBER_ABI | K::ASM_CONST | K::ASM_DIR_SPEC
-            | K::ASM_EXPR | K::ASM_LABEL | K::ASM_OPERAND_EXPR | K::ASM_OPERAND_NAMED | K::ASM_OPTION | K::ASM_OPTIONS
-            | K::ASM_REG_OPERAND | K::ASM_REG_SPEC | K::ASM_SYM | K::ASSOC_ITEM_LIST | K::ASSOC_TYPE_ARG | K::ATTR
-            | K::AWAIT_EXPR | K::BECOME_EXPR | K::BIN_EXPR | K::BLOCK_EXPR | K::BOX_PAT | K::BREAK_EXPR
-            | K::CALL_EXPR | K::CAST_EXPR | K::CFG_ATOM | K::CFG_ATTR_META | K::CFG_COMPOSITE | K::CFG_META
-            | K::CFG_PRED_EXPR | K::CFG_PRED_PAT | K::CLOSURE_EXPR | K::CONST_ARG | K::CONST_BLOCK_PAT | K::CONST_PARAM
-            | K::CONTINUE_EXPR | K::DEREF_PAT | K::DOC_COMMENT | K::DYN_TRAIT_TYPE | K::EXPR_STMT | K::EXTERN_ITEM_LIST
-            | K::FIELD_EXPR | K::FN_PTR_TYPE | K::FORMAT_ARGS_ARG | K::FORMAT_ARGS_EXPR | K::FOR_BINDER | K::FOR_EXPR
-            | K::FOR_TYPE | K::GENERIC_ARG_LIST | K::GENERIC_PARAM_LIST | K::GUARD_PAT | K::IDENT_PAT | K::IF_EXPR
-            | K::IMPL_RESTRICTION | K::IMPL_TRAIT_TYPE | K::INCLUDE_BYTES_EXPR | K::INDEX_EXPR | K::INFER_TYPE | K::ITEM_LIST
-            | K::KEY_VALUE_META | K::LABEL | K::LET_ELSE | K::LET_EXPR | K::LET_STMT | K::LIFETIME
-            | K::LIFETIME_ARG | K::LIFETIME_PARAM | K::LITERAL | K::LITERAL_PAT | K::LOOP_EXPR | K::MACRO_CALL
-            | K::MACRO_EXPR | K::MACRO_ITEMS | K::MACRO_PAT | K::MACRO_STMTS | K::MACRO_TYPE => LocalKind::Other,
-            K::MATCH_ARM | K::MATCH_ARM_LIST | K::MATCH_EXPR | K::MATCH_GUARD | K::METHOD_CALL_EXPR | K::MUT_RESTRICTION | K::NAME
-            | K::NAME_REF | K::NEVER_TYPE | K::NOT_NULL | K::OFFSET_OF_EXPR | K::OR_PAT | K::PARAM
-            | K::PARAM_LIST | K::PARENTHESIZED_ARG_LIST | K::PAREN_EXPR | K::PAREN_PAT | K::PAREN_TYPE | K::PATH
-            | K::PATH_EXPR | K::PATH_META | K::PATH_PAT | K::PATH_SEGMENT | K::PATH_TYPE | K::PATTERN_TYPE
-            | K::PREFIX_EXPR | K::PTR_TYPE | K::RANGE_EXPR | K::RANGE_PAT | K::RECORD_EXPR | K::RECORD_EXPR_FIELD
-            | K::RECORD_EXPR_FIELD_LIST | K::RECORD_FIELD | K::RECORD_FIELD_LIST | K::RECORD_PAT | K::RECORD_PAT_FIELD | K::RECORD_PAT_FIELD_LIST
-            | K::REF_EXPR | K::REF_PAT | K::REF_TYPE | K::RENAME | K::REST_PAT | K::RETURN_EXPR
-            | K::RETURN_TYPE_SYNTAX | K::RET_TYPE | K::SELF_PARAM | K::SLICE_PAT | K::SLICE_TYPE | K::SOURCE_FILE
-            | K::STMT_LIST | K::TOKEN_TREE | K::TOKEN_TREE_META | K::TRY_BLOCK_MODIFIER | K::TRY_EXPR | K::TUPLE_EXPR
-            | K::TUPLE_FIELD | K::TUPLE_FIELD_LIST | K::TUPLE_PAT | K::TUPLE_STRUCT_PAT | K::TUPLE_TYPE | K::TYPE_ANCHOR
-            | K::TYPE_ARG | K::TYPE_BOUND | K::TYPE_BOUND_LIST | K::TYPE_PARAM | K::UNDERSCORE_EXPR | K::UNSAFE_META
-            | K::USE_BOUND_GENERIC_ARGS | K::USE_TREE | K::USE_TREE_LIST | K::VARIANT | K::VARIANT_LIST | K::VISIBILITY
-            | K::VISIBILITY_INNER | K::WHERE_CLAUSE | K::WHERE_PRED | K::WHILE_EXPR | K::WILDCARD_PAT | K::YEET_EXPR
+            K::TOMBSTONE
+            | K::EOF
+            | K::DOLLAR
+            | K::SEMICOLON
+            | K::COMMA
+            | K::L_PAREN
+            | K::R_PAREN
+            | K::L_CURLY
+            | K::R_CURLY
+            | K::L_BRACK
+            | K::R_BRACK
+            | K::L_ANGLE
+            | K::R_ANGLE
+            | K::AT
+            | K::POUND
+            | K::TILDE
+            | K::QUESTION
+            | K::AMP
+            | K::PIPE
+            | K::PLUS
+            | K::STAR
+            | K::SLASH
+            | K::CARET
+            | K::PERCENT
+            | K::UNDERSCORE
+            | K::DOT
+            | K::DOT2
+            | K::DOT3
+            | K::DOT2EQ
+            | K::COLON
+            | K::COLON2
+            | K::EQ
+            | K::EQ2
+            | K::FAT_ARROW
+            | K::BANG
+            | K::NEQ
+            | K::MINUS
+            | K::THIN_ARROW
+            | K::LTEQ
+            | K::GTEQ
+            | K::PLUSEQ
+            | K::MINUSEQ
+            | K::PIPEEQ
+            | K::AMPEQ
+            | K::CARETEQ
+            | K::SLASHEQ
+            | K::STAREQ
+            | K::PERCENTEQ
+            | K::AMP2
+            | K::PIPE2
+            | K::SHL
+            | K::SHR
+            | K::SHLEQ
+            | K::SHREQ => LocalKind::Other,
+            K::SELF_TYPE_KW
+            | K::ABSTRACT_KW
+            | K::AS_KW
+            | K::BECOME_KW
+            | K::BOX_KW
+            | K::BREAK_KW
+            | K::CONST_KW
+            | K::CONTINUE_KW
+            | K::CRATE_KW
+            | K::DO_KW
+            | K::ELSE_KW
+            | K::ENUM_KW
+            | K::EXTERN_KW
+            | K::FALSE_KW
+            | K::FINAL_KW
+            | K::FN_KW
+            | K::FOR_KW
+            | K::IF_KW
+            | K::IMPL_KW
+            | K::IN_KW
+            | K::LET_KW
+            | K::LOOP_KW
+            | K::MACRO_KW
+            | K::MATCH_KW
+            | K::MOD_KW
+            | K::MOVE_KW
+            | K::MUT_KW
+            | K::OVERRIDE_KW
+            | K::PRIV_KW
+            | K::PUB_KW
+            | K::REF_KW
+            | K::RETURN_KW
+            | K::SELF_KW
+            | K::STATIC_KW
+            | K::STRUCT_KW
+            | K::SUPER_KW
+            | K::TRAIT_KW
+            | K::TRUE_KW
+            | K::TYPE_KW
+            | K::TYPEOF_KW
+            | K::UNSAFE_KW
+            | K::UNSIZED_KW
+            | K::USE_KW
+            | K::VIRTUAL_KW
+            | K::WHERE_KW
+            | K::WHILE_KW
+            | K::YIELD_KW
+            | K::ASM_KW
+            | K::ASYNC_KW
+            | K::ATT_SYNTAX_KW
+            | K::AUTO_KW
+            | K::AWAIT_KW
+            | K::BIKESHED_KW
+            | K::BUILTIN_KW
+            | K::CFG_ATTR_KW
+            | K::CFG_KW
+            | K::CLOBBER_ABI_KW
+            | K::DEFAULT_KW
+            | K::DEREF_KW
+            | K::DYN_KW
+            | K::FORMAT_ARGS_KW
+            | K::GEN_KW
+            | K::GLOBAL_ASM_KW
+            | K::INCLUDE_BYTES_KW
+            | K::INLATEOUT_KW
+            | K::INOUT_KW
+            | K::IS_KW
+            | K::LABEL_KW
+            | K::LATEOUT_KW
+            | K::MACRO_RULES_KW
+            | K::MAY_UNWIND_KW
+            | K::NAKED_ASM_KW
+            | K::NOMEM_KW
+            | K::NORETURN_KW
+            | K::NOSTACK_KW
+            | K::NULL_KW
+            | K::OFFSET_OF_KW
+            | K::OPTIONS_KW
+            | K::OUT_KW
+            | K::PATTERN_TYPE_KW
+            | K::PIN_KW
+            | K::PRESERVES_FLAGS_KW
+            | K::PURE_KW
+            | K::RAW_KW
+            | K::READONLY_KW
+            | K::SAFE_KW
+            | K::SYM_KW
+            | K::TRY_KW
+            | K::UNION_KW
+            | K::YEET_KW => LocalKind::Other,
+            K::BYTE
+            | K::BYTE_STRING
+            | K::CHAR
+            | K::C_STRING
+            | K::FLOAT_NUMBER
+            | K::INT_NUMBER
+            | K::STRING
+            | K::COMMENT
+            | K::ERROR
+            | K::FRONTMATTER
+            | K::IDENT
+            | K::INNER_DOC_COMMENT
+            | K::LIFETIME_IDENT
+            | K::NEWLINE
+            | K::OUTER_DOC_COMMENT
+            | K::SHEBANG
+            | K::WHITESPACE => LocalKind::Other,
+            K::ABI
+            | K::ARG_LIST
+            | K::ARRAY_EXPR
+            | K::ARRAY_TYPE
+            | K::ASM_CLOBBER_ABI
+            | K::ASM_CONST
+            | K::ASM_DIR_SPEC
+            | K::ASM_EXPR
+            | K::ASM_LABEL
+            | K::ASM_OPERAND_EXPR
+            | K::ASM_OPERAND_NAMED
+            | K::ASM_OPTION
+            | K::ASM_OPTIONS
+            | K::ASM_REG_OPERAND
+            | K::ASM_REG_SPEC
+            | K::ASM_SYM
+            | K::ASSOC_ITEM_LIST
+            | K::ASSOC_TYPE_ARG
+            | K::ATTR
+            | K::AWAIT_EXPR
+            | K::BECOME_EXPR
+            | K::BIN_EXPR
+            | K::BLOCK_EXPR
+            | K::BOX_PAT
+            | K::BREAK_EXPR
+            | K::CALL_EXPR
+            | K::CAST_EXPR
+            | K::CFG_ATOM
+            | K::CFG_ATTR_META
+            | K::CFG_COMPOSITE
+            | K::CFG_META
+            | K::CFG_PRED_EXPR
+            | K::CFG_PRED_PAT
+            | K::CLOSURE_EXPR
+            | K::CONST_ARG
+            | K::CONST_BLOCK_PAT
+            | K::CONST_PARAM
+            | K::CONTINUE_EXPR
+            | K::DEREF_PAT
+            | K::DOC_COMMENT
+            | K::DYN_TRAIT_TYPE
+            | K::EXPR_STMT
+            | K::EXTERN_ITEM_LIST
+            | K::FIELD_EXPR
+            | K::FN_PTR_TYPE
+            | K::FORMAT_ARGS_ARG
+            | K::FORMAT_ARGS_EXPR
+            | K::FOR_BINDER
+            | K::FOR_EXPR
+            | K::FOR_TYPE
+            | K::GENERIC_ARG_LIST
+            | K::GENERIC_PARAM_LIST
+            | K::GUARD_PAT
+            | K::IDENT_PAT
+            | K::IF_EXPR
+            | K::IMPL_RESTRICTION
+            | K::IMPL_TRAIT_TYPE
+            | K::INCLUDE_BYTES_EXPR
+            | K::INDEX_EXPR
+            | K::INFER_TYPE
+            | K::ITEM_LIST
+            | K::KEY_VALUE_META
+            | K::LABEL
+            | K::LET_ELSE
+            | K::LET_EXPR
+            | K::LET_STMT
+            | K::LIFETIME
+            | K::LIFETIME_ARG
+            | K::LIFETIME_PARAM
+            | K::LITERAL
+            | K::LITERAL_PAT
+            | K::LOOP_EXPR
+            | K::MACRO_CALL
+            | K::MACRO_EXPR
+            | K::MACRO_ITEMS
+            | K::MACRO_PAT
+            | K::MACRO_STMTS
+            | K::MACRO_TYPE => LocalKind::Other,
+            K::MATCH_ARM
+            | K::MATCH_ARM_LIST
+            | K::MATCH_EXPR
+            | K::MATCH_GUARD
+            | K::METHOD_CALL_EXPR
+            | K::MUT_RESTRICTION
+            | K::NAME
+            | K::NAME_REF
+            | K::NEVER_TYPE
+            | K::NOT_NULL
+            | K::OFFSET_OF_EXPR
+            | K::OR_PAT
+            | K::PARAM
+            | K::PARAM_LIST
+            | K::PARENTHESIZED_ARG_LIST
+            | K::PAREN_EXPR
+            | K::PAREN_PAT
+            | K::PAREN_TYPE
+            | K::PATH
+            | K::PATH_EXPR
+            | K::PATH_META
+            | K::PATH_PAT
+            | K::PATH_SEGMENT
+            | K::PATH_TYPE
+            | K::PATTERN_TYPE
+            | K::PREFIX_EXPR
+            | K::PTR_TYPE
+            | K::RANGE_EXPR
+            | K::RANGE_PAT
+            | K::RECORD_EXPR
+            | K::RECORD_EXPR_FIELD
+            | K::RECORD_EXPR_FIELD_LIST
+            | K::RECORD_FIELD
+            | K::RECORD_FIELD_LIST
+            | K::RECORD_PAT
+            | K::RECORD_PAT_FIELD
+            | K::RECORD_PAT_FIELD_LIST
+            | K::REF_EXPR
+            | K::REF_PAT
+            | K::REF_TYPE
+            | K::RENAME
+            | K::REST_PAT
+            | K::RETURN_EXPR
+            | K::RETURN_TYPE_SYNTAX
+            | K::RET_TYPE
+            | K::SELF_PARAM
+            | K::SLICE_PAT
+            | K::SLICE_TYPE
+            | K::SOURCE_FILE
+            | K::STMT_LIST
+            | K::TOKEN_TREE
+            | K::TOKEN_TREE_META
+            | K::TRY_BLOCK_MODIFIER
+            | K::TRY_EXPR
+            | K::TUPLE_EXPR
+            | K::TUPLE_FIELD
+            | K::TUPLE_FIELD_LIST
+            | K::TUPLE_PAT
+            | K::TUPLE_STRUCT_PAT
+            | K::TUPLE_TYPE
+            | K::TYPE_ANCHOR
+            | K::TYPE_ARG
+            | K::TYPE_BOUND
+            | K::TYPE_BOUND_LIST
+            | K::TYPE_PARAM
+            | K::UNDERSCORE_EXPR
+            | K::UNSAFE_META
+            | K::USE_BOUND_GENERIC_ARGS
+            | K::USE_TREE
+            | K::USE_TREE_LIST
+            | K::VARIANT
+            | K::VARIANT_LIST
+            | K::VISIBILITY
+            | K::VISIBILITY_INNER
+            | K::WHERE_CLAUSE
+            | K::WHERE_PRED
+            | K::WHILE_EXPR
+            | K::WILDCARD_PAT
+            | K::YEET_EXPR
             | K::YIELD_EXPR => LocalKind::Other,
-            K::UNWRAP_BINDER_KW | K::WRAP_BINDER_KW | K::UNSAFE_BINDER_CAST_EXPR | K::UNSAFE_BINDER_TYPE | K::DECREASES_KW
-            | K::ENSURES_KW | K::INVARIANT_KW | K::RECOMMENDS_KW | K::REQUIRES_KW | K::SPEC_CLAUSE | K::UNIQ_KW
-            | K::UNION_TYPE | K::RECORD_TYPE | K::LAZY_BODY | K::INLINE_KW | K::DO_EXPR | K::DEFER_EXPR
-            | K::DEFER_KW | K::USING_CLAUSE | K::USING_PARAM | K::WITH_EXPR | K::WITH_BINDING | K::REGION_STMT
-            | K::IN_REGION_TYPE | K::USING_KW | K::WITH_KW | K::REGION_KW | K::COMPTIME_KW | K::MACHINE_KW
-            | K::STATE_KW | K::ON_KW | K::EFFECT_ROW | K::REFINED_TYPE | K::MACHINE_DEF | K::MACHINE_STATE
-            | K::MACHINE_TRANSITION | K::REGEX_STRING | K::REGEX_PAT | K::QUESTION_COLON | K::PIPE_GT | K::BY_KW
-            | K::ERRDEFER_KW | K::ERRDEFER_EXPR | K::IMPL_DELEGATE | K::F_STRING | K::SPEC_KW | K::PROOF_KW
-            | K::GHOST_KW | K::__LAST => LocalKind::Other,
+            K::UNWRAP_BINDER_KW
+            | K::WRAP_BINDER_KW
+            | K::UNSAFE_BINDER_CAST_EXPR
+            | K::UNSAFE_BINDER_TYPE
+            | K::DECREASES_KW
+            | K::ENSURES_KW
+            | K::INVARIANT_KW
+            | K::RECOMMENDS_KW
+            | K::REQUIRES_KW
+            | K::SPEC_CLAUSE
+            | K::UNIQ_KW
+            | K::UNION_TYPE
+            | K::RECORD_TYPE
+            | K::LAZY_BODY
+            | K::INLINE_KW
+            | K::DO_EXPR
+            | K::DEFER_EXPR
+            | K::DEFER_KW
+            | K::USING_CLAUSE
+            | K::USING_PARAM
+            | K::WITH_EXPR
+            | K::WITH_BINDING
+            | K::REGION_STMT
+            | K::IN_REGION_TYPE
+            | K::USING_KW
+            | K::WITH_KW
+            | K::REGION_KW
+            | K::COMPTIME_KW
+            | K::MACHINE_KW
+            | K::STATE_KW
+            | K::ON_KW
+            | K::EFFECT_ROW
+            | K::REFINED_TYPE
+            | K::MACHINE_DEF
+            | K::MACHINE_STATE
+            | K::MACHINE_TRANSITION
+            | K::REGEX_STRING
+            | K::REGEX_PAT
+            | K::QUESTION_COLON
+            | K::PIPE_GT
+            | K::BY_KW
+            | K::ERRDEFER_KW
+            | K::ERRDEFER_EXPR
+            | K::IMPL_DELEGATE
+            | K::F_STRING
+            | K::SPEC_KW
+            | K::PROOF_KW
+            | K::GHOST_KW
+            | K::__LAST => LocalKind::Other,
         }
     }
 
@@ -196,14 +501,31 @@ impl LocalKind {
     /// Whether a name of this kind is in the value namespace (the Reference, "Names",
     /// "Namespaces": functions, constants, statics, and a tuple or unit struct's constructor).
     fn in_values(self) -> bool {
-        matches!(self, LocalKind::Fn | LocalKind::Const | LocalKind::Static | LocalKind::Struct | LocalKind::Use)
+        matches!(
+            self,
+            LocalKind::Fn
+                | LocalKind::Const
+                | LocalKind::Static
+                | LocalKind::Struct
+                | LocalKind::Use
+        )
     }
 
     /// Whether a name of this kind is in the type namespace (types, traits, modules, and the
     /// name an `extern crate` binds: the Reference, "Extern crate declarations": "bound into
     /// the declaring scope as the given identifier in the type namespace").
     fn in_types(self) -> bool {
-        matches!(self, LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::Trait | LocalKind::TypeAlias | LocalKind::Mod | LocalKind::ExternCrate | LocalKind::Use)
+        matches!(
+            self,
+            LocalKind::Struct
+                | LocalKind::Enum
+                | LocalKind::Union
+                | LocalKind::Trait
+                | LocalKind::TypeAlias
+                | LocalKind::Mod
+                | LocalKind::ExternCrate
+                | LocalKind::Use
+        )
     }
 
     /// Whether an item of this kind is an item of its block's MODULE in the names library
@@ -216,7 +538,16 @@ impl LocalKind {
     /// segment names one is read at the block's module, where the solver continues into the
     /// module's items or the crate's root.
     pub(crate) fn in_block_module(self) -> bool {
-        matches!(self, LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::TypeAlias | LocalKind::Trait | LocalKind::Mod | LocalKind::ExternCrate)
+        matches!(
+            self,
+            LocalKind::Struct
+                | LocalKind::Enum
+                | LocalKind::Union
+                | LocalKind::TypeAlias
+                | LocalKind::Trait
+                | LocalKind::Mod
+                | LocalKind::ExternCrate
+        )
     }
 
     /// The gap's words for a struct, enum, union or alias whose block has no module in the
@@ -225,16 +556,36 @@ impl LocalKind {
     /// has front2's derived key, not the library's; owed).
     pub(crate) fn unplaced(self) -> &'static str {
         match self {
-            LocalKind::Struct => "a struct in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::Enum => "an enum in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::Union => "a union in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::TypeAlias => "a type alias in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::Trait => "a trait in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::Mod => "a mod in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::ExternCrate => "an extern crate in a block that a macro call wrote or that is in a local item's body",
-            LocalKind::Fn | LocalKind::Const | LocalKind::Static | LocalKind::Impl
-            | LocalKind::Use | LocalKind::ExternBlock | LocalKind::MacroRules
-            | LocalKind::MacroDef | LocalKind::Other => self.form(),
+            LocalKind::Struct => {
+                "a struct in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::Enum => {
+                "an enum in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::Union => {
+                "a union in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::TypeAlias => {
+                "a type alias in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::Trait => {
+                "a trait in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::Mod => {
+                "a mod in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::ExternCrate => {
+                "an extern crate in a block that a macro call wrote or that is in a local item's body"
+            }
+            LocalKind::Fn
+            | LocalKind::Const
+            | LocalKind::Static
+            | LocalKind::Impl
+            | LocalKind::Use
+            | LocalKind::ExternBlock
+            | LocalKind::MacroRules
+            | LocalKind::MacroDef
+            | LocalKind::Other => self.form(),
         }
     }
 
@@ -245,10 +596,19 @@ impl LocalKind {
             LocalKind::Fn => ItemDetail::Fn { body_holds_items: true },
             LocalKind::Const => ItemDetail::Const { body_holds_items: true },
             LocalKind::Static => ItemDetail::Static { body_holds_items: true },
-            LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::Trait
-            | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Use | LocalKind::Mod
-            | LocalKind::ExternBlock | LocalKind::ExternCrate | LocalKind::MacroRules
-            | LocalKind::MacroDef | LocalKind::Other => return None,
+            LocalKind::Struct
+            | LocalKind::Enum
+            | LocalKind::Union
+            | LocalKind::Trait
+            | LocalKind::TypeAlias
+            | LocalKind::Impl
+            | LocalKind::Use
+            | LocalKind::Mod
+            | LocalKind::ExternBlock
+            | LocalKind::ExternCrate
+            | LocalKind::MacroRules
+            | LocalKind::MacroDef
+            | LocalKind::Other => return None,
         })
     }
 }
@@ -361,13 +721,27 @@ impl NoBodyScope {
     /// The refusal's words, naming the cause (the body is named by the refusal's item).
     pub(crate) fn form(self) -> &'static str {
         match self {
-            NoBodyScope::NoLibraryBody => "a body the names library holds no item for, under --block-scopes=bodies (D189 S3)",
-            NoBodyScope::NotHeld => "a body its crate's solve did not hold, under --block-scopes=bodies (D189 S3)",
-            NoBodyScope::NotStored => "a surface body whose BodyScope record the store does not hold, under --block-scopes=bodies (D189 S3)",
-            NoBodyScope::NoTreeRecord => "a body whose crate's tree record did not read, under --block-scopes=bodies (D189 S3)",
-            NoBodyScope::Refused => "a body whose BodyScope solve was refused, under --block-scopes=bodies (D189 S3)",
-            NoBodyScope::Unwritable => "a body whose BodyScope record could not be written, under --block-scopes=bodies (D189 S3)",
-            NoBodyScope::Unreadable => "a body whose BodyScope record did not read back, under --block-scopes=bodies (D189 S3)",
+            NoBodyScope::NoLibraryBody => {
+                "a body the names library holds no item for, under --block-scopes=bodies (D189 S3)"
+            }
+            NoBodyScope::NotHeld => {
+                "a body its crate's solve did not hold, under --block-scopes=bodies (D189 S3)"
+            }
+            NoBodyScope::NotStored => {
+                "a surface body whose BodyScope record the store does not hold, under --block-scopes=bodies (D189 S3)"
+            }
+            NoBodyScope::NoTreeRecord => {
+                "a body whose crate's tree record did not read, under --block-scopes=bodies (D189 S3)"
+            }
+            NoBodyScope::Refused => {
+                "a body whose BodyScope solve was refused, under --block-scopes=bodies (D189 S3)"
+            }
+            NoBodyScope::Unwritable => {
+                "a body whose BodyScope record could not be written, under --block-scopes=bodies (D189 S3)"
+            }
+            NoBodyScope::Unreadable => {
+                "a body whose BodyScope record did not read back, under --block-scopes=bodies (D189 S3)"
+            }
         }
     }
 }
@@ -422,7 +796,11 @@ pub struct LocalGap {
 
 impl core::fmt::Display for LocalGap {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{} ({:x}, at {}..{} of its enclosing item) has no record yet", self.form, self.item, self.range.start, self.range.end)
+        write!(
+            f,
+            "{} ({:x}, at {}..{} of its enclosing item) has no record yet",
+            self.form, self.item, self.range.start, self.range.end
+        )
     }
 }
 
@@ -456,7 +834,13 @@ pub(crate) struct Enclosing<'n> {
 /// test found none, and a method's body had no place and no block modules (tempo rt-loop
 /// a2210: `line!()` refused in 167 methods; blaze-cli engine_check_tests.rs
 /// `engine_check_checks_a_tracing_event_in_a_method`, `engine_check_reads_a_block_import_in_a_method`).
-pub(super) fn library_item_or_member<'n, S: NamesSource<'n>>(names: S, keys: &Keys, item: LibKey, owner: ItemKey, text: &str) -> Option<LibKey> {
+pub(super) fn library_item_or_member<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    item: LibKey,
+    owner: ItemKey,
+    text: &str,
+) -> Option<LibKey> {
     let same = |t: &str| core::ptr::eq(t.as_ptr(), text.as_ptr()) && t.len() == text.len();
     if names.seeded_text_of(item).is_some_and(|it| same(it.text)) {
         return Some(item);
@@ -477,7 +861,10 @@ pub(super) fn library_item_or_member<'n, S: NamesSource<'n>>(names: S, keys: &Ke
 /// The exact text `blaze-scope::blocks` scanned for `owner_item` (top-level item or associated
 /// member): `impl_header` for `Impl`, `trait_head` for `Trait`, whole text for all other items
 /// and associated members (`NamesSource::member_owner`).
-pub(super) fn owner_scanned_text<'n, S: NamesSource<'n>>(names: S, owner_item: LibKey) -> Option<&'n str> {
+pub(super) fn owner_scanned_text<'n, S: NamesSource<'n>>(
+    names: S,
+    owner_item: LibKey,
+) -> Option<&'n str> {
     if let Some(it) = names.seeded_text_of(owner_item) {
         return Some(if let Some(header) = it.impl_header {
             header
@@ -591,7 +978,17 @@ impl<'n> Locals<'n> {
     }
 
     pub(crate) fn clear(&mut self) {
-        let Locals { sources: _, bodies, heads, foreign, anons, head_anons, block_owners, planted, body_scopes } = self;
+        let Locals {
+            sources: _,
+            bodies,
+            heads,
+            foreign,
+            anons,
+            head_anons,
+            block_owners,
+            planted,
+            body_scopes,
+        } = self;
         bodies.clear();
         heads.clear();
         foreign.clear();
@@ -676,14 +1073,32 @@ impl<'n> Locals<'n> {
 
     /// Files the head-level anonymous constant `key` as originating from `owner` in its enclosing
     /// library item, wrapped with a `prefix`-byte synthetic `"const _: TY = { "` header.
-    pub(super) fn file_head_anon(&mut self, key: ItemKey, owner: super::anon::HeadOwner, exp_text: Option<&str>, edits: &[super::anon::TextEdit], prefix: u32) {
-        let edits: &'n [super::anon::TextEdit] = if edits.is_empty() { &[] } else { self.sources.anon_edits.push_get(edits.to_vec()) };
+    pub(super) fn file_head_anon(
+        &mut self,
+        key: ItemKey,
+        owner: super::anon::HeadOwner,
+        exp_text: Option<&str>,
+        edits: &[super::anon::TextEdit],
+        prefix: u32,
+    ) {
+        let edits: &'n [super::anon::TextEdit] =
+            if edits.is_empty() { &[] } else { self.sources.anon_edits.push_get(edits.to_vec()) };
         let expansion = match (owner.expansion, exp_text) {
             (Some(exp), Some(t)) => Some((exp.call, self.keep_text(t), exp.root_call_offset)),
             (None, _) | (Some(_), None) => None,
         };
         {
-            self.head_anons.insert(key, HeadAnon { owner_item: owner.item, expr_offset: owner.offset, expr_len: owner.len, prefix, expansion, edits });
+            self.head_anons.insert(
+                key,
+                HeadAnon {
+                    owner_item: owner.item,
+                    expr_offset: owner.offset,
+                    expr_len: owner.len,
+                    prefix,
+                    expansion,
+                    edits,
+                },
+            );
         }
     }
 
@@ -705,7 +1120,11 @@ impl<'n> Locals<'n> {
 
     /// Where the names written in block `scope` of the body `owner` are read
     /// (super::scope_table); `None` when the body kept no local items.
-    pub(crate) fn scope_at(&self, owner: ItemKey, scope: u32) -> Option<super::scope_table::ScopeAt> {
+    pub(crate) fn scope_at(
+        &self,
+        owner: ItemKey,
+        scope: u32,
+    ) -> Option<super::scope_table::ScopeAt> {
         self.bodies.get(&owner)?.scopes.get(usize::try_from(scope).ok()?).copied()
     }
 
@@ -748,8 +1167,14 @@ impl<'n> Locals<'n> {
     /// 19), never for a check. One body's rows hold its own key: the answer is the one match
     /// (a `use` tree of several leaves is several rows at one range: the first).
     pub(crate) fn row_of_gap(&self, gap: &LocalGap) -> Option<(ItemKey, &Row<'n>)> {
-        self.bodies.iter()
-            .filter_map(|(&owner, b)| b.rows.iter().find(|r| r.key == gap.item && r.range == gap.range).map(|r| (owner, r)))
+        self.bodies
+            .iter()
+            .filter_map(|(&owner, b)| {
+                b.rows
+                    .iter()
+                    .find(|r| r.key == gap.item && r.range == gap.range)
+                    .map(|r| (owner, r))
+            })
             .min_by_key(|(owner, _)| *owner)
     }
 
@@ -762,15 +1187,21 @@ impl<'n> Locals<'n> {
     /// Keeps the local items of the body `at` lowered to `view`, once per body: their rows in
     /// the frame, their keys filed in `keys`. A body with none keeps nothing. `alloc` holds
     /// the `use` trees' scratch.
-    pub(crate) fn keep<S: NamesSource<'n>>(&mut self, names: S, keys: &mut Keys, at: Enclosing<'n>, view: &ZirBodyView<'_>) -> Result<(), HeadError> {
-
+    pub(crate) fn keep<S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        keys: &mut Keys,
+        at: Enclosing<'n>,
+        view: &ZirBodyView<'_>,
+    ) -> Result<(), HeadError> {
         if self.bodies.contains_key(&at.owner) {
             return Ok(());
         }
         let bad = |why: Why| HeadError::item(at.item, why);
         let scopes = view.scopes.len();
-        let count = u32::try_from(scopes)
-            .map_err(|_| bad(Why::Unsupported("too many block scopes for a scope id", Range::new(0, 0))))?;
+        let count = u32::try_from(scopes).map_err(|_| {
+            bad(Why::Unsupported("too many block scopes for a scope id", Range::new(0, 0)))
+        })?;
         let mut has_items = false;
         for s in 0..count {
             if view.scope(ScopeId(s)).map_err(|b| bad(Why::from(b)))?.items.len != 0 {
@@ -790,16 +1221,25 @@ impl<'n> Locals<'n> {
         // or static's own body is the library's item of its block's module when its blocks
         // are written (`Self::library_twin`). A head-level anonymous constant maps its blocks
         // back to its enclosing library item's block modules (`self.head_anons`).
-        let text_len = u32::try_from(at.text.len())
-            .map_err(|_| bad(Why::Unsupported("a body too large for item-relative ranges", Range::new(0, 0))))?;
+        let text_len = u32::try_from(at.text.len()).map_err(|_| {
+            bad(Why::Unsupported("a body too large for item-relative ranges", Range::new(0, 0)))
+        })?;
         let nested = { blaze_zir::nested::scan(at.text) };
-        let (modules, scope_body) = self.body_block_modules(names, keys, crate_key, at.item, at.owner, at.text, &nested);
+        let (modules, scope_body) =
+            self.body_block_modules(names, keys, crate_key, at.item, at.owner, at.text, &nested);
         // The module of each block scope of the body, by the scope (super::scope_table): built
         // once, here, and kept with the body. A refusal names the whole item: the table is the
         // body's.
         let whole = Range::new(0, text_len);
-        let table = super::scope_table::build(crate_key, at.module, view, &nested, modules.as_ref().map(super::scope_table::OwnedHandBlocks::as_ref), self.planted)
-            .map_err(|r| bad(Why::Unsupported(r.form(), whole)))?;
+        let table = super::scope_table::build(
+            crate_key,
+            at.module,
+            view,
+            &nested,
+            modules.as_ref().map(super::scope_table::OwnedHandBlocks::as_ref),
+            self.planted,
+        )
+        .map_err(|r| bad(Why::Unsupported(r.form(), whole)))?;
         // The blocks whose module is known to exist: one that binds a kept item's name, and
         // the blocks around it.
         let mut known = Vec::new();
@@ -812,12 +1252,16 @@ impl<'n> Locals<'n> {
             // Where a head written in this block reads its names: the block's module (its own
             // items, then the blocks around it through that module's `use super::*`, then the
             // body's module), the scope table's one answer for the scope ([`LocalHead::names_at`]).
-            let names_at = table
-                .at(s)
-                .map(super::scope_table::ScopeAt::module)
-                .ok_or_else(|| bad(Why::Unsupported("a block scope of a body that its scope table does not hold", whole)))?;
-            let end = scope.items.start.checked_add(scope.items.len)
-                .ok_or_else(|| bad(Why::Unsupported("a block scope whose local item range overflows", whole)))?;
+            let names_at =
+                table.at(s).map(super::scope_table::ScopeAt::module).ok_or_else(|| {
+                    bad(Why::Unsupported(
+                        "a block scope of a body that its scope table does not hold",
+                        whole,
+                    ))
+                })?;
+            let end = scope.items.start.checked_add(scope.items.len).ok_or_else(|| {
+                bad(Why::Unsupported("a block scope whose local item range overflows", whole))
+            })?;
             for i in scope.items.start..end {
                 let row = view.row(RowIdx(i)).map_err(|b| bad(Why::from(b)))?;
                 let it = view.local_item(row).map_err(|b| bad(Why::from(b)))?;
@@ -830,23 +1274,37 @@ impl<'n> Locals<'n> {
                 // marks of the expansion words it copies (`ZirBodyView::marks_in`), since no column
                 // reaches from the copy back to a marked text.
                 let copied = view.item_relative(it.range).is_none();
-                let (text, marks): (&'n str, Option<TextMarks<'n>>) = match view.item_relative(it.range) {
+                let (text, marks): (&'n str, Option<TextMarks<'n>>) = match view
+                    .item_relative(it.range)
+                {
                     Some(r) => {
-                        let invalid = || bad(Why::from(blaze_zir::body::TextAt::Malformed(it.range)));
+                        let invalid =
+                            || bad(Why::from(blaze_zir::body::TextAt::Malformed(it.range)));
                         let start = usize::try_from(r.start).map_err(|_| invalid())?;
                         let end = usize::try_from(r.end).map_err(|_| invalid())?;
                         (at.text.get(start..end).ok_or_else(invalid)?, at.marks)
                     }
                     None => {
-                        let copy = self.keep_text(view.text_at(it.range).map_err(|t| bad(Why::from(t)))?);
+                        let copy =
+                            self.keep_text(view.text_at(it.range).map_err(|t| bad(Why::from(t)))?);
                         let marked = { view.marks_in(it.range) }.map_err(|t| bad(Why::from(t)))?;
                         let marks = match marked.is_empty() {
                             true => None,
                             false => {
-                                let unwritten = |_| bad(Why::Unsupported("a local item's copied text whose marks' column cannot be written", range));
-                                let bytes = { blaze_zir::body::mark_site::column_of_copy(copy, &marked).map_err(unwritten)? };
+                                let unwritten = |_| {
+                                    bad(Why::Unsupported(
+                                        "a local item's copied text whose marks' column cannot be written",
+                                        range,
+                                    ))
+                                };
+                                let bytes = {
+                                    blaze_zir::body::mark_site::column_of_copy(copy, &marked)
+                                        .map_err(unwritten)?
+                                };
                                 let bytes: &'n [u8] = self.sources.origins.push_get(bytes);
-                                let (column, _) = blaze_expand::origin_column::OriginsRef::open(bytes).map_err(unwritten)?;
+                                let (column, _) =
+                                    blaze_expand::origin_column::OriginsRef::open(bytes)
+                                        .map_err(unwritten)?;
                                 Some(TextMarks { text: copy, column })
                             }
                         };
@@ -873,16 +1331,23 @@ impl<'n> Locals<'n> {
                     // A `use` binds one name per leaf; each is a row of its own.
                     let tree = use_tree(text);
                     let Some(leaves) = blaze_scope::task::use_leaves(tree) else {
-                        return Err(bad(Why::Unsupported("a use tree in a block that does not read", range)));
+                        return Err(bad(Why::Unsupported(
+                            "a use tree in a block that does not read",
+                            range,
+                        )));
                     };
                     for leaf in leaves {
                         let bound = match leaf.form {
-                            UseForm::Named { rename: Rename::Same, .. } => leaf.segments.last().copied().unwrap_or(""),
+                            UseForm::Named { rename: Rename::Same, .. } => {
+                                leaf.segments.last().copied().unwrap_or("")
+                            }
                             UseForm::Named { rename: Rename::To(n), .. } => n,
                             // `as _` binds no name, but a trait it names is in scope for
                             // method calls in the block (super::block_traits): its row is kept
                             // under a name no identifier is, never found by `find`.
-                            UseForm::Named { rename: Rename::Underscore, .. } => super::block_traits::UNDERSCORE,
+                            UseForm::Named { rename: Rename::Underscore, .. } => {
+                                super::block_traits::UNDERSCORE
+                            }
                             // A glob's row is kept under a name no identifier is, with the
                             // path before its `*`: a name of the body is looked up through it
                             // lazily, after the block's own items (super::glob_uses).
@@ -897,7 +1362,17 @@ impl<'n> Locals<'n> {
                             (None, _) | (Some(_), None) => None,
                         };
                         let path = leaf.segments;
-                        rows.push(Row { scope: s, kind, name: bound, key: parent, range, path, abs: leaf.abs, first_mark, module: None });
+                        rows.push(Row {
+                            scope: s,
+                            kind,
+                            name: bound,
+                            key: parent,
+                            range,
+                            path,
+                            abs: leaf.abs,
+                            first_mark,
+                            module: None,
+                        });
                     }
                     continue;
                 }
@@ -911,7 +1386,11 @@ impl<'n> Locals<'n> {
                     let edition = names.edition_of(at.krate).ok_or(HeadError::NoText(at.item))?;
                     // Which declarations exist is the crate's cfg's to say (`cfg`, `cfg_attr`).
                     let atoms = names.cfg_atoms(at.krate).ok_or(HeadError::NoText(at.item))?;
-                    let (abi, decls) = match super::foreign_locals::declared(text, edition, &mut super::heads::CrateCfg::of(names, at.krate, atoms)) {
+                    let (abi, decls) = match super::foreign_locals::declared(
+                        text,
+                        edition,
+                        &mut super::heads::CrateCfg::of(names, at.krate, atoms),
+                    ) {
                         Ok(read) => read,
                         // A macro call inside the block (ring 0.17.14's `prefixed_extern!` in a
                         // body writes `extern "C" { prefixed_item! { .. } }`): what it declares
@@ -923,7 +1402,11 @@ impl<'n> Locals<'n> {
                         // The body's paths reach them through that module (scope_table.rs
                         // `direct_name_in`): nothing is kept here, nothing is expanded again
                         // (rule 77). A block the library made no module for stays refused.
-                        Err(super::foreign_locals::Refused::MacroCall) if table.at(s).and_then(|a| a.own()).is_some() => continue,
+                        Err(super::foreign_locals::Refused::MacroCall)
+                            if table.at(s).and_then(|a| a.own()).is_some() =>
+                        {
+                            continue;
+                        }
                         Err(r) => return Err(bad(Why::Unsupported(r.form(), range))),
                     };
                     let from = view.item_relative(it.range).map(|r| r.start);
@@ -938,16 +1421,61 @@ impl<'n> Locals<'n> {
                             Some(start) => Range::new(start + d.at.start, start + d.at.end),
                             None => range,
                         };
-                        let ordinal = u32::try_from(rows.iter().filter(|r| r.kind == kind && r.name == d.name).count())
-                            .map_err(|_| bad(Why::Unsupported("too many local items with the same name and kind", range)))?;
-                        let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), d.name, ordinal);
-                        rows.push(Row { scope: s, kind, name: d.name, key, range, path: Vec::new(), abs: false, first_mark: None, module: None });
+                        let ordinal = u32::try_from(
+                            rows.iter().filter(|r| r.kind == kind && r.name == d.name).count(),
+                        )
+                        .map_err(|_| {
+                            bad(Why::Unsupported(
+                                "too many local items with the same name and kind",
+                                range,
+                            ))
+                        })?;
+                        let key = super::nested_exports::local_key(
+                            crate_key,
+                            parent,
+                            kind.tag(),
+                            d.name,
+                            ordinal,
+                        );
+                        rows.push(Row {
+                            scope: s,
+                            kind,
+                            name: d.name,
+                            key,
+                            range,
+                            path: Vec::new(),
+                            abs: false,
+                            first_mark: None,
+                            module: None,
+                        });
                         let ck = keys.local(key, kind).map_err(HeadError::key)?;
                         {
-                            self.heads.insert(ck, LocalHead { lib: key, kind, text: d.text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied: from.is_none(), marks });
+                            self.heads.insert(
+                                ck,
+                                LocalHead {
+                                    lib: key,
+                                    kind,
+                                    text: d.text,
+                                    module: at.module,
+                                    names_at,
+                                    enclosing: at.owner,
+                                    scope: s,
+                                    range,
+                                    copied: from.is_none(),
+                                    marks,
+                                },
+                            );
                         }
                         {
-                            self.foreign.insert(ck, LocalForeign { kind: d.kind, abi, safe: d.safe, wasm_import: d.wasm_import });
+                            self.foreign.insert(
+                                ck,
+                                LocalForeign {
+                                    kind: d.kind,
+                                    abi,
+                                    safe: d.safe,
+                                    wasm_import: d.wasm_import,
+                                },
+                            );
                         }
                     }
                     continue;
@@ -960,7 +1488,10 @@ impl<'n> Locals<'n> {
                 // the item is refused by name (`LocalKind::unplaced`), never read at another
                 // block.
                 let in_module = if kind.in_block_module() {
-                    table.at(s).and_then(|a| a.own()).filter(|&m| names.binds(m, blaze_surface::Namespace::Types, name))
+                    table
+                        .at(s)
+                        .and_then(|a| a.own())
+                        .filter(|&m| names.binds(m, blaze_surface::Namespace::Types, name))
                 } else {
                     None
                 };
@@ -972,16 +1503,30 @@ impl<'n> Locals<'n> {
                     let mut b = None;
                     for _ in 0..=scopes {
                         let Some(here) = sc else { break };
-                        if let Some(hb) = usize::try_from(here).ok().and_then(|i| table.hand_blocks.as_slice().get(i)).copied().flatten() {
+                        if let Some(hb) = usize::try_from(here)
+                            .ok()
+                            .and_then(|i| table.hand_blocks.as_slice().get(i))
+                            .copied()
+                            .flatten()
+                        {
                             b = Some(hb);
                             break;
                         }
-                        sc = view.scope(ScopeId(here)).map_err(|b| bad(Why::from(b)))?.parent.map(|p| p.0);
+                        sc = view
+                            .scope(ScopeId(here))
+                            .map_err(|b| bad(Why::from(b)))?
+                            .parent
+                            .map(|p| p.0);
                     }
                     // A chain is at most as long as the body's blocks.
                     for _ in 0..nested.blocks.len() {
                         let Some(here) = b else { break };
-                        let invalid = || bad(Why::Unsupported("a local item with an invalid enclosing block", range));
+                        let invalid = || {
+                            bad(Why::Unsupported(
+                                "a local item with an invalid enclosing block",
+                                range,
+                            ))
+                        };
                         let index = usize::try_from(here).map_err(|_| invalid())?;
                         let seen = known.as_mut_slice().get_mut(index).ok_or_else(invalid)?;
                         if core::mem::replace(seen, true) {
@@ -993,20 +1538,53 @@ impl<'n> Locals<'n> {
                 // The key: derived from the body's, by kind, name and ordinal among the rows
                 // before it of the same kind and name (text order: no dependence on which body
                 // was checked first).
-                let ordinal = u32::try_from(rows.iter().filter(|r| r.kind == kind && r.name == name).count())
-                    .map_err(|_| bad(Why::Unsupported("too many local items with the same name and kind", range)))?;
-                let key = super::nested_exports::local_key(crate_key, parent, kind.tag(), name, ordinal);
-                rows.push(Row { scope: s, kind, name, key, range, path: Vec::new(), abs: false, first_mark: None, module: in_module });
+                let ordinal =
+                    u32::try_from(rows.iter().filter(|r| r.kind == kind && r.name == name).count())
+                        .map_err(|_| {
+                            bad(Why::Unsupported(
+                                "too many local items with the same name and kind",
+                                range,
+                            ))
+                        })?;
+                let key =
+                    super::nested_exports::local_key(crate_key, parent, kind.tag(), name, ordinal);
+                rows.push(Row {
+                    scope: s,
+                    kind,
+                    name,
+                    key,
+                    range,
+                    path: Vec::new(),
+                    abs: false,
+                    first_mark: None,
+                    module: in_module,
+                });
                 let ck = keys.local(key, kind).map_err(HeadError::key)?;
                 {
-                    self.heads.insert(ck, LocalHead { lib: key, kind, text, module: at.module, names_at, enclosing: at.owner, scope: s, range, copied, marks });
+                    self.heads.insert(
+                        ck,
+                        LocalHead {
+                            lib: key,
+                            kind,
+                            text,
+                            module: at.module,
+                            names_at,
+                            enclosing: at.owner,
+                            scope: s,
+                            range,
+                            copied,
+                            marks,
+                        },
+                    );
                 }
             }
         }
         let mut blocks = Vec::new();
         if let Some(ms) = modules.as_ref() {
             for (b, block) in nested.blocks.iter().enumerate() {
-                if let (Some(true), Some(module)) = (known.get(b).copied(), ms.as_ref().modules.get(b).copied().flatten()) {
+                if let (Some(true), Some(module)) =
+                    (known.get(b).copied(), ms.as_ref().modules.get(b).copied().flatten())
+                {
                     blocks.push(BlockModule { open: block.open, close: block.close, module });
                 }
             }
@@ -1038,7 +1616,8 @@ impl<'n> Locals<'n> {
             },
         };
         {
-            self.bodies.insert(at.owner, BodyLocals { parents, rows, blocks, scopes, names_of_blocks });
+            self.bodies
+                .insert(at.owner, BodyLocals { parents, rows, blocks, scopes, names_of_blocks });
         }
         Ok(())
     }
@@ -1051,7 +1630,10 @@ impl<'n> Locals<'n> {
     /// via `blaze_scope::blocks::block_modules`. For a synthetic head-level anonymous constant
     /// (`"const _: TY = { <expr> };"`), maps each block back to the enclosing library item's
     /// `blaze-scope` block modules (`self.head_anons`).
-    #[expect(clippy::too_many_arguments, reason = "one shared lookup of a body's block modules across keep, body_blocks, and PatternBlocks")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one shared lookup of a body's block modules across keep, body_blocks, and PatternBlocks"
+    )]
     pub(super) fn body_block_modules<S: NamesSource<'n>>(
         &self,
         names: S,
@@ -1083,11 +1665,16 @@ impl<'n> Locals<'n> {
                 let Some(ordinal) = exp_blocks.ordinals.get(b).copied().flatten() else { continue };
                 let outer = match block.parent {
                     None | Some(0) => Some(call_key),
-                    Some(p) => usize::try_from(p).ok().and_then(|idx| exp_modules.get(idx)).copied().flatten(),
+                    Some(p) => usize::try_from(p)
+                        .ok()
+                        .and_then(|idx| exp_modules.get(idx))
+                        .copied()
+                        .flatten(),
                 };
                 let name = blaze_scope::expanded_blocks::expansion_block_name(call_key, ordinal);
                 let Some(slot) = exp_modules.as_mut_slice().get_mut(b) else { return (None, None) };
-                *slot = outer.map(|o| blaze_scope::task::key_of(crate_key, o, "mod", name.as_str(), 0));
+                *slot =
+                    outer.map(|o| blaze_scope::task::key_of(crate_key, o, "mod", name.as_str(), 0));
             }
             let wrap = blaze_scope::expanded_blocks::WRAP_OPEN;
             let wrapped_offset = wrap.saturating_add(ha.expr_offset);
@@ -1101,13 +1688,20 @@ impl<'n> Locals<'n> {
                 .rev()
                 .find(|(_, b)| b.open < wrapped_offset && wrapped_end < b.close)
                 .and_then(|(idx, _)| exp_modules.get(idx).copied().flatten());
-            let mut mapped: Vec<Option<LibKey>> = { Vec::with_capacity(nested.blocks.len().min(4096)) };
+            let mut mapped: Vec<Option<LibKey>> =
+                { Vec::with_capacity(nested.blocks.len().min(4096)) };
             let mut any = false;
             for blk in nested.blocks.iter() {
                 let module = if blk.open >= ha.prefix {
                     super::anon::orig_offset(ha.edits, blk.open - ha.prefix)
                         .and_then(|rel| wrapped_offset.checked_add(rel))
-                        .and_then(|target_open| exp_blocks.nested.blocks.binary_search_by_key(&target_open, |b| b.open).ok())
+                        .and_then(|target_open| {
+                            exp_blocks
+                                .nested
+                                .blocks
+                                .binary_search_by_key(&target_open, |b| b.open)
+                                .ok()
+                        })
                         .and_then(|idx| exp_modules.get(idx).copied().flatten())
                 } else {
                     enclosing_module
@@ -1118,17 +1712,25 @@ impl<'n> Locals<'n> {
             let mut call_keys: Vec<(u32, LibKey)> = Vec::new();
             let lookup_exp_call = |start: u32| -> Option<LibKey> {
                 let rel = start.checked_sub(ha.prefix)?;
-                let owner_start = wrapped_offset.checked_add(super::anon::orig_offset(ha.edits, rel)?)?;
-                let (block, n) = super::scope_table::statement_call(&exp_blocks.nested, owner_start)?;
+                let owner_start =
+                    wrapped_offset.checked_add(super::anon::orig_offset(ha.edits, rel)?)?;
+                let (block, n) =
+                    super::scope_table::statement_call(&exp_blocks.nested, owner_start)?;
                 let owner_mod = if block == 0 {
                     call_key
                 } else {
-                    usize::try_from(block).ok().and_then(|idx| exp_modules.get(idx)).copied().flatten()?
+                    usize::try_from(block)
+                        .ok()
+                        .and_then(|idx| exp_modules.get(idx))
+                        .copied()
+                        .flatten()?
                 };
                 Some(blaze_scope::task::key_of(crate_key, owner_mod, "MacroCall", "", n))
             };
             for c in nested.calls.iter().chain(nested.head_calls.iter()) {
-                if let Some(ck) = lookup_exp_call(c.range.start).or_else(|| lookup_exp_call(c.path.start)) {
+                if let Some(ck) =
+                    lookup_exp_call(c.range.start).or_else(|| lookup_exp_call(c.path.start))
+                {
                     call_keys.push((c.range.start, ck));
                     if c.path.start != c.range.start {
                         call_keys.push((c.path.start, ck));
@@ -1137,7 +1739,10 @@ impl<'n> Locals<'n> {
             }
             return if any || !call_keys.is_empty() {
                 (
-                    Some(super::scope_table::OwnedHandBlocks::Mapped { modules: mapped, call_keys }),
+                    Some(super::scope_table::OwnedHandBlocks::Mapped {
+                        modules: mapped,
+                        call_keys,
+                    }),
                     Some(ha.owner_item),
                 )
             } else {
@@ -1151,8 +1756,10 @@ impl<'n> Locals<'n> {
         if owner_nested.end != blaze_zir::nested::NestedEnd::Whole {
             return (None, None);
         }
-        let owner_modules = blaze_scope::blocks::block_modules(crate_key, ha.owner_item, &owner_nested);
-        let owner_head_mod = (!owner_nested.head_calls.is_empty()).then(|| blaze_scope::blocks::head_call_module(crate_key, ha.owner_item));
+        let owner_modules =
+            blaze_scope::blocks::block_modules(crate_key, ha.owner_item, &owner_nested);
+        let owner_head_mod = (!owner_nested.head_calls.is_empty())
+            .then(|| blaze_scope::blocks::head_call_module(crate_key, ha.owner_item));
         let expr_end = ha.expr_offset.saturating_add(ha.expr_len);
         // When `const_term` stripped the outer `{ ... }` of a const generic argument, the
         // synthetic outer wrapper `{` (`open < prefix`) stands for the innermost block of
@@ -1170,7 +1777,9 @@ impl<'n> Locals<'n> {
             let module = if blk.open >= ha.prefix {
                 super::anon::orig_offset(ha.edits, blk.open - ha.prefix)
                     .and_then(|rel| ha.expr_offset.checked_add(rel))
-                    .and_then(|target_open| owner_nested.blocks.binary_search_by_key(&target_open, |b| b.open).ok())
+                    .and_then(|target_open| {
+                        owner_nested.blocks.binary_search_by_key(&target_open, |b| b.open).ok()
+                    })
                     .and_then(|idx| owner_modules.get(idx).copied().flatten())
             } else {
                 enclosing_module
@@ -1184,9 +1793,15 @@ impl<'n> Locals<'n> {
         let mut call_keys: Vec<(u32, LibKey)> = Vec::new();
         let lookup_owner_call = |start: u32| -> Option<LibKey> {
             let rel = start.checked_sub(ha.prefix)?;
-            let owner_start = ha.expr_offset.checked_add(super::anon::orig_offset(ha.edits, rel)?)?;
-            if let Some((block, n)) = super::scope_table::statement_call(&owner_nested, owner_start) {
-                let owner_mod = usize::try_from(block).ok().and_then(|idx| owner_modules.get(idx)).copied().flatten()?;
+            let owner_start =
+                ha.expr_offset.checked_add(super::anon::orig_offset(ha.edits, rel)?)?;
+            if let Some((block, n)) = super::scope_table::statement_call(&owner_nested, owner_start)
+            {
+                let owner_mod = usize::try_from(block)
+                    .ok()
+                    .and_then(|idx| owner_modules.get(idx))
+                    .copied()
+                    .flatten()?;
                 return Some(blaze_scope::task::key_of(crate_key, owner_mod, "MacroCall", "", n));
             }
             let head_mod = owner_head_mod?;
@@ -1194,7 +1809,9 @@ impl<'n> Locals<'n> {
             Some(blaze_scope::task::key_of(crate_key, head_mod, "MacroCall", "", n))
         };
         for c in nested.calls.iter().chain(nested.head_calls.iter()) {
-            if let Some(ck) = lookup_owner_call(c.range.start).or_else(|| lookup_owner_call(c.path.start)) {
+            if let Some(ck) =
+                lookup_owner_call(c.range.start).or_else(|| lookup_owner_call(c.path.start))
+            {
                 call_keys.push((c.range.start, ck));
                 if c.path.start != c.range.start {
                     call_keys.push((c.path.start, ck));
@@ -1218,14 +1835,26 @@ impl<'n> Locals<'n> {
     /// item its block's module declares for it. `None`: a body whose blocks the library made
     /// no modules for. The one answer for every reader of a body's block modules
     /// (`Locals::keep`, glob_uses.rs `PatternBlocks::of`).
-    pub(super) fn library_body<S: NamesSource<'n>>(&self, names: S, keys: &Keys, item: LibKey, owner: ItemKey, text: &str) -> Option<LibKey> {
+    pub(super) fn library_body<S: NamesSource<'n>>(
+        &self,
+        names: S,
+        keys: &Keys,
+        item: LibKey,
+        owner: ItemKey,
+        text: &str,
+    ) -> Option<LibKey> {
         let same = |t: &str| core::ptr::eq(t.as_ptr(), text.as_ptr()) && t.len() == text.len();
         if names.seeded_text_of(item).is_some_and(|it| same(it.text)) {
             return Some(item);
         }
         // A parameter default has independent scope IDs, but its source ranges
         // still index the declaration scanned by the names library.
-        if let Some(super::keys::Origin::Member { container, kind: super::keys::MemberKind::Anon, .. }) = keys.origin(owner) {
+        if let Some(super::keys::Origin::Member {
+            container,
+            kind: super::keys::MemberKind::Anon,
+            ..
+        }) = keys.origin(owner)
+        {
             if let Some((_, member)) = keys.source_member(names, *container, text) {
                 if member.text == text {
                     return Some(member.key);
@@ -1242,7 +1871,12 @@ impl<'n> Locals<'n> {
     /// its block's names-library module via `NestedItem::body_writes`), returns its names-library
     /// twin key and the subslice of `text` aligned with that twin's scanned text (with leading
     /// comments/whitespace adjusted to match `blaze_zir::nested::scan`).
-    pub(super) fn local_head_owner<S: NamesSource<'n>>(&self, names: S, key: ItemKey, text: &'n str) -> Option<(LibKey, &'n str)> {
+    pub(super) fn local_head_owner<S: NamesSource<'n>>(
+        &self,
+        names: S,
+        key: ItemKey,
+        text: &'n str,
+    ) -> Option<(LibKey, &'n str)> {
         let h = self.heads.get(&key)?;
         let twin = self.library_twin(names, h, text)?;
         let stripped = strip_leading_trivia(text);
@@ -1265,19 +1899,29 @@ impl<'n> Locals<'n> {
     /// `blaze_scope::blocks::block_modules` derives from it. `None` when the block is no
     /// module of the library or the module's item of that name is another text (one of two
     /// `cfg`'d fns of one name: the other's).
-    fn library_twin<S: NamesSource<'n>>(&self, names: S, h: &LocalHead<'n>, text: &str) -> Option<LibKey> {
+    fn library_twin<S: NamesSource<'n>>(
+        &self,
+        names: S,
+        h: &LocalHead<'n>,
+        text: &str,
+    ) -> Option<LibKey> {
         if !matches!(h.kind, LocalKind::Fn | LocalKind::Const | LocalKind::Static) {
             return None;
         }
         let name = self.bodies.get(&h.enclosing)?.rows.iter().find(|r| r.key == h.lib)?.name;
         let segments = [name];
-        let written = blaze_scope::names::Written { kind: blaze_surface::PathKind::Plain, segments: &segments };
-        let found = names.walk(h.names_at, blaze_surface::Namespace::Values, written).ok()?.whole(1)?;
+        let written = blaze_scope::names::Written {
+            kind: blaze_surface::PathKind::Plain,
+            segments: &segments,
+        };
+        let found =
+            names.walk(h.names_at, blaze_surface::Namespace::Values, written).ok()?.whole(1)?;
         let it = names.text_of(found.key)?;
         // `blaze_zir::nested::scan` skips leading comments (`///`, `/**`, `//`, `/*`) when
         // slicing `NestedItem::range`, whereas `blaze-zir`'s parser `FN`/`CONST`/`STATIC` node
         // includes leading doc comments (e.g. `std::sys::process::unix::<impl Command>::posix_spawn::get_posix_spawn_addchdir`).
-        (it.module == h.names_at && strip_leading_trivia(it.text) == strip_leading_trivia(text)).then_some(found.key)
+        (it.module == h.names_at && strip_leading_trivia(it.text) == strip_leading_trivia(text))
+            .then_some(found.key)
     }
 
     /// The `(body, scope)` at which an AST node of `owner` with lowered block scope `scope` stands:
@@ -1285,7 +1929,11 @@ impl<'n> Locals<'n> {
     /// signature or unblocked initializer, which has no enclosing `Expr::Block` in its own view)—at
     /// the declaring block `(h.enclosing, h.scope)` of that local item (`LocalHead`). `None` for a
     /// non-local item's signature.
-    pub(crate) fn scope_or_declared(&self, owner: ItemKey, scope: Option<u32>) -> Option<(ItemKey, u32)> {
+    pub(crate) fn scope_or_declared(
+        &self,
+        owner: ItemKey,
+        scope: Option<u32>,
+    ) -> Option<(ItemKey, u32)> {
         match scope {
             Some(s) => Some((owner, s)),
             None => self.head(owner).map(|h| (h.enclosing, h.scope)),
@@ -1295,12 +1943,25 @@ impl<'n> Locals<'n> {
     /// The local item `name` names in `ns`, written in block `scope` of the body `owner`: the
     /// block's items, then each enclosing block's (innermost first); where the body is itself
     /// a local item's, then the blocks around its declaration. `None`: the module's names.
-    pub(crate) fn find(&self, owner: ItemKey, scope: Option<u32>, name: &str, ns: LocalNs) -> Option<&Row<'n>> {
+    pub(crate) fn find(
+        &self,
+        owner: ItemKey,
+        scope: Option<u32>,
+        name: &str,
+        ns: LocalNs,
+    ) -> Option<&Row<'n>> {
         self.find_matching(owner, scope, name, ns, |_| true)
     }
 
     /// Like [`Self::find`], returning the innermost matching row for which `accept` returns `true`.
-    pub(crate) fn find_matching(&self, owner: ItemKey, scope: Option<u32>, name: &str, ns: LocalNs, mut accept: impl FnMut(&Row<'n>) -> bool) -> Option<&Row<'n>> {
+    pub(crate) fn find_matching(
+        &self,
+        owner: ItemKey,
+        scope: Option<u32>,
+        name: &str,
+        ns: LocalNs,
+        mut accept: impl FnMut(&Row<'n>) -> bool,
+    ) -> Option<&Row<'n>> {
         let mut body = owner;
         let mut at = scope;
         // Each step out leaves a local item's body or a body's anonymous constant: at most as
@@ -1314,13 +1975,21 @@ impl<'n> Locals<'n> {
                     let wanted = |r: &&Row<'n>| {
                         r.scope == here
                             && r.name == name
-                            && if ns == LocalNs::Value { r.kind.in_values() } else { r.kind.in_types() }
+                            && if ns == LocalNs::Value {
+                                r.kind.in_values()
+                            } else {
+                                r.kind.in_types()
+                            }
                             && accept(r)
                     };
                     if let Some(r) = b.rows.iter().find(wanted) {
                         return Some(r);
                     }
-                    s = usize::try_from(here).ok().and_then(|i| b.parents.get(i)).copied().flatten();
+                    s = usize::try_from(here)
+                        .ok()
+                        .and_then(|i| b.parents.get(i))
+                        .copied()
+                        .flatten();
                 }
             }
             let (enclosing, scope) = self.enclosing_scope(body)?;
@@ -1332,7 +2001,10 @@ impl<'n> Locals<'n> {
 
     /// The local item's head, if `key` is one: its kind's outline entry, text and the module
     /// its head's names are read at ([`LocalHead::names_at`]: its block's).
-    pub(crate) fn head_of(&self, key: LibKey) -> Option<Result<(ItemDetail, &'n str, LibKey), HeadError>> {
+    pub(crate) fn head_of(
+        &self,
+        key: LibKey,
+    ) -> Option<Result<(ItemDetail, &'n str, LibKey), HeadError>> {
         let h = self.heads.get(&checker_of(key))?;
         Some(match h.kind.detail() {
             Some(d) => Ok((d, h.text, h.names_at)),
@@ -1353,7 +2025,9 @@ fn strip_leading_trivia(mut s: &str) -> &str {
         } else if let Some(mut rest) = s.strip_prefix("/*") {
             let mut depth = 1usize;
             while depth > 0 {
-                let Some(i) = rest.as_bytes().windows(2).position(|pair| pair == b"/*" || pair == b"*/") else {
+                let Some(i) =
+                    rest.as_bytes().windows(2).position(|pair| pair == b"/*" || pair == b"*/")
+                else {
                     return "";
                 };
                 if rest.as_bytes().get(i) == Some(&b'/') {

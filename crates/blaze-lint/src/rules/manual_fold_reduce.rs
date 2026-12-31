@@ -43,9 +43,8 @@ const MANUAL_FOLD_REDUCE: u8 = 0;
 pub(super) const MAX_FLOAT_PARAMS: usize = 16;
 
 const FLOAT_TYPES: [&str; 4] = ["f16", "f32", "f64", "f128"];
-const INT_TYPES: [&str; 12] = [
-    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
-];
+const INT_TYPES: [&str; 12] =
+    ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"];
 const FOLD_METHODS: [&str; 9] = [
     "max",
     "min",
@@ -236,8 +235,11 @@ fn matches_if_fold_stmt(view: &View<'_, '_>, from: usize, to: usize, acc: &str) 
     if view.is_ident(from + 1, "let") {
         return false;
     }
-    let Some((_, _, then_open, then_close)) = super::manual_any_all_find::match_sole_if_no_else(view, from, to)
-    else { return false };
+    let Some((_, _, then_open, then_close)) =
+        super::manual_any_all_find::match_sole_if_no_else(view, from, to)
+    else {
+        return false;
+    };
     if range_has_early_exit(view, from + 1, then_open)
         || range_has_assignment(view, from + 1, then_open)
         || range_mentions_ident(view, from + 1, then_open, acc)
@@ -250,19 +252,29 @@ fn matches_if_fold_stmt(view: &View<'_, '_>, from: usize, to: usize, acc: &str) 
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::ManualFoldReduce;
 
     #[test]
     fn annotated_float_seed_and_comptime_are_excluded() {
-        assert_eq!(found(R,
-            "fn f(seed: u64) using alloc: Alloc<'_> { let mut n = seed; for x in xs { n += x |> size; } }",
-            FILE), [("manual-fold-reduce", "for x in xs")]);
-        none(R, &[
-            "fn f(#[hint] seed: f32) using alloc: Alloc<'_> { let mut n = seed; for x in xs { n += x; } }",
-            "pub comptime fn f() -> type { let mut n = 0; for x in xs { n += x; } Array<n> }",
-        ]);
+        assert_eq!(
+            found(
+                R,
+                "fn f(seed: u64) using alloc: Alloc<'_> { let mut n = seed; for x in xs { n += x |> size; } }",
+                FILE
+            ),
+            [("manual-fold-reduce", "for x in xs")]
+        );
+        none(
+            R,
+            &[
+                "fn f(#[hint] seed: f32) using alloc: Alloc<'_> { let mut n = seed; for x in xs { n += x; } }",
+                "pub comptime fn f() -> type { let mut n = 0; for x in xs { n += x; } Array<n> }",
+            ],
+        );
     }
 
     #[test]

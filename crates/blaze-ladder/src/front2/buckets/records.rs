@@ -45,17 +45,28 @@ use std::sync::OnceLock;
 use blaze_drive as drive;
 use blaze_format::zero_copy::{ZeroCopySlice, ZeroCopyTable, align_up};
 use blaze_ids::Hasher;
-use blaze_surface::impls::{ImplLookupError, ImplRead, ImplRecords, Probe, RecordKind, candidates_in, inherent_candidates_in};
 use blaze_scope::items_record::SelfHead;
-use blaze_surface::{self as surface, ContentId, CrateImpls, CrateItemKey, FloatWidth, ImplIndexError, IntWidth, Mutability, SelfShape, UintWidth};
+use blaze_surface::impls::{
+    ImplLookupError, ImplRead, ImplRecords, Probe, RecordKind, candidates_in,
+    inherent_candidates_in,
+};
+use blaze_surface::{
+    self as surface, ContentId, CrateImpls, CrateItemKey, FloatWidth, ImplIndexError, IntWidth,
+    Mutability, SelfShape, UintWidth,
+};
 use blaze_typeck::{FloatTy, IntTy, UintTy};
 
-use super::{Ask, Box, BucketIndex, BucketRead, Buckets, CapVec, FileCounts, Filed, Filing, Global, Home, Homes, INCOHERENT_FACT, ImplRow, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, OnceCell, PathSelf, PrimShape, Shape, ShapeHead, Unread, Vec, arbitrary_widths, asked, checker_of, classify_shape_head, file_rows, fits};
-use crate::sorted::{dedup_sorted, dedup_sorted_by};
+use super::{
+    Ask, Box, BucketIndex, BucketRead, Buckets, CapVec, FileCounts, Filed, Filing, Global, Home,
+    Homes, INCOHERENT_FACT, ImplRow, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, OnceCell,
+    PathSelf, PrimShape, Shape, ShapeHead, Unread, Vec, arbitrary_widths, asked, checker_of,
+    classify_shape_head, file_rows, fits,
+};
 use crate::front2::source::Records;
 use crate::front2::tables::recorder::{PlacedCell, ReadsFull, Recorder, TableRead};
 use crate::front2::tables::task::{ReadKeyer, TaskError};
 use crate::front2::tables::view::{Tables, TablesOpts};
+use crate::sorted::{dedup_sorted, dedup_sorted_by};
 
 /// The domain of [`row_digest`].
 const ROW_DOMAIN: &str = "blaze-ladder impl table row 1";
@@ -68,7 +79,6 @@ const PROBE_BUCKET_DOMAIN: &str = "blaze-ladder impl table bucket probe 1";
 
 /// One crate's impl tables as [`write_impl_tables`] made them.
 pub struct ImplTables {
-
     pub krate: CrateItemKey,
     /// What the tables are found by: the digest of the crate's key and its impl rows' digests
     /// ([`row_digest`]), sorted by impl key. From text, before the work; the names the filing
@@ -144,7 +154,9 @@ pub fn cell_read(read: &ImplRead) -> Option<[u8; 16]> {
 /// (rule 21).
 pub fn cells_of(read: &ImplRead) -> Option<TableRead> {
     let krate = match read {
-        ImplRead::Filter { krate, .. } | ImplRead::Directory { krate, .. } | ImplRead::Bucket { krate, .. } => *krate,
+        ImplRead::Filter { krate, .. }
+        | ImplRead::Directory { krate, .. }
+        | ImplRead::Bucket { krate, .. } => *krate,
     };
     let k = krate.0.fingerprint().0.to_le_bytes();
     cell_read(read).map(|bucket| TableRead::Impls { krate: k, bucket })
@@ -204,8 +216,11 @@ fn tables_digest(directory: &[u8], no_impls_of: &[u8]) -> ContentId {
 /// THE TASK: crate `krate`'s impl tables from its impl rows `rows` (the task's input, which its
 /// key covers), each name the filing asks answered through the read-only view over `records`
 /// with its cells recorded, its buffers in `alloc`. Pure in (rows, records, alloc).
-pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[ImplRow<'n>]) -> ImplTablesDone {
-
+pub fn impl_tables_task<'n>(
+    records: &'n Records<'n>,
+    krate: usize,
+    rows: &[ImplRow<'n>],
+) -> ImplTablesDone {
     let recorder = Recorder::new();
     // The writer asks no impl question and names no lang item: no tables, no lang crates.
     let view = Tables::new(TablesOpts { records, impls: None, lang_crates: &[], reads: &recorder });
@@ -216,13 +231,22 @@ pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[Impl
             let out = impl_tables_out(&t.records);
             let mut defines = { CapVec::with_capacity(t.defines.len()) };
             defines.extend(t.defines.iter().map(|(cell, digest)| (drive::Cell(*cell), *digest)));
-            return ImplTablesDone { name: impl_tables_name(t.krate), key: drive::Key(t.key), out, records: Some(t.records), defines, reads,  failed: None };
+            return ImplTablesDone {
+                name: impl_tables_name(t.krate),
+                key: drive::Key(t.key),
+                out,
+                records: Some(t.records),
+                defines,
+                reads,
+                failed: None,
+            };
         }
         (Err(e), _) => ImplTablesFailed::Tables(e),
         (Ok(_), Err(e)) => ImplTablesFailed::Reads(e),
     };
     // A crate with no key fails as `NoCrateKey`; its row is named by the all-zero key.
-    let crate_key = NamesSource::crate_key(records, krate).unwrap_or(CrateItemKey(ContentId([0; 32])));
+    let crate_key =
+        NamesSource::crate_key(records, krate).unwrap_or(CrateItemKey(ContentId([0; 32])));
     ImplTablesDone {
         name: impl_tables_name(crate_key),
         key: drive::Key(rows_key(crate_key, rows)),
@@ -239,18 +263,34 @@ pub fn impl_tables_task<'n>(records: &'n Records<'n>, krate: usize, rows: &[Impl
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TablesError {
     /// The source names no key for the crate.
-    NoCrateKey { krate: usize },
+    NoCrateKey {
+        krate: usize,
+    },
     /// A filing names an impl that is none of the crate's rows.
-    NoRow { impl_: LibKey },
+    NoRow {
+        impl_: LibKey,
+    },
     /// A checker key the filing of `impl_` named begins no library key the source holds.
-    LibKey { impl_: LibKey, key: ItemKey },
+    LibKey {
+        impl_: LibKey,
+        key: ItemKey,
+    },
     /// A self type's shape no impl row is written at (a fn item, an opaque type, a parameter,
     /// `{integer}`): the filing gave one the writer has no form for.
-    Shape { impl_: LibKey, shape: Shape },
+    Shape {
+        impl_: LibKey,
+        shape: Shape,
+    },
     /// A blanket impl by its tokens filed at a shape: the two readings of one header disagree.
-    BlanketAtShape { impl_: LibKey, shape: Shape },
+    BlanketAtShape {
+        impl_: LibKey,
+        shape: Shape,
+    },
     /// The definition's key is refused as a shape.
-    SelfShape { impl_: LibKey, error: surface::ShapeError },
+    SelfShape {
+        impl_: LibKey,
+        error: surface::ShapeError,
+    },
     /// blaze-surface refused the index as a whole.
     Index(ImplIndexError),
     PreviousFrame(ShelfError),
@@ -260,15 +300,35 @@ pub enum TablesError {
 impl fmt::Display for TablesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TablesError::NoCrateKey { krate } => write!(f, "the crate {krate} has no key in the source; its impl tables are not written"),
-            TablesError::NoRow { impl_ } => write!(f, "the impl {impl_:x} was filed but is none of its crate's impl rows"),
-            TablesError::LibKey { impl_, key } => write!(f, "the impl {impl_:x} names the checker key {key:?}, which begins no library key of the records"),
-            TablesError::Shape { impl_, shape } => write!(f, "the impl {impl_:x} was filed at {shape:?}, a shape no impl row is written at"),
-            TablesError::BlanketAtShape { impl_, shape } => write!(f, "the impl {impl_:x} is a blanket impl by its header's tokens but was filed at {shape:?}"),
-            TablesError::SelfShape { impl_, error } => write!(f, "the self shape of the impl {impl_:x}: {error}"),
+            TablesError::NoCrateKey { krate } => write!(
+                f,
+                "the crate {krate} has no key in the source; its impl tables are not written"
+            ),
+            TablesError::NoRow { impl_ } => {
+                write!(f, "the impl {impl_:x} was filed but is none of its crate's impl rows")
+            }
+            TablesError::LibKey { impl_, key } => write!(
+                f,
+                "the impl {impl_:x} names the checker key {key:?}, which begins no library key of the records"
+            ),
+            TablesError::Shape { impl_, shape } => write!(
+                f,
+                "the impl {impl_:x} was filed at {shape:?}, a shape no impl row is written at"
+            ),
+            TablesError::BlanketAtShape { impl_, shape } => write!(
+                f,
+                "the impl {impl_:x} is a blanket impl by its header's tokens but was filed at {shape:?}"
+            ),
+            TablesError::SelfShape { impl_, error } => {
+                write!(f, "the self shape of the impl {impl_:x}: {error}")
+            }
             TablesError::Index(error) => write!(f, "the impl index: {error}"),
-            TablesError::PreviousFrame(error) => write!(f, "previous impl frame failed validation ({error})"),
-            TablesError::PreviousRecord(error) => write!(f, "previous impl record failed validation ({error})"),
+            TablesError::PreviousFrame(error) => {
+                write!(f, "previous impl frame failed validation ({error})")
+            }
+            TablesError::PreviousRecord(error) => {
+                write!(f, "previous impl record failed validation ({error})")
+            }
         }
     }
 }
@@ -283,7 +343,13 @@ pub fn row_digest(row: &ImplRow<'_>) -> ContentId {
     h.update(&row.key.0.0).update(&row.module.0.0);
     h.opt_part(row.trait_path).opt_part(row.self_path);
     h.update(&row.flags.bits().to_le_bytes());
-    h.update(&[u8::from(row.has_trait), u8::from(row.bare), u8::from(row.header_unread), u8::from(row.trait_unread), u8::from(row.refused_call)]);
+    h.update(&[
+        u8::from(row.has_trait),
+        u8::from(row.bare),
+        u8::from(row.header_unread),
+        u8::from(row.trait_unread),
+        u8::from(row.refused_call),
+    ]);
     let (head, n) = match row.head {
         SelfHead::Path => (1u8, 0u16),
         SelfHead::Param => (2, 0),
@@ -336,9 +402,16 @@ pub struct ImplChunk {
 
 /// Files one contiguous slice `rows` of crate `krate`'s impl rows against `names`, returning its
 /// filed rows and row digests for [`finish_impl_tables`].
-pub fn file_impl_rows_chunk<'n, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>]) -> Result<ImplChunk, TablesError> {
+pub fn file_impl_rows_chunk<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    rows: &[ImplRow<'n>],
+) -> Result<ImplChunk, TablesError> {
     let mut by_key = Vec::with_capacity(rows.len());
-    by_key.extend(rows.iter().map(|row| (row.key, row_digest(row), row.flags.intersect(surface::ImplFlags::HEADER))));
+    by_key
+        .extend(rows.iter().map(|row| {
+            (row.key, row_digest(row), row.flags.intersect(surface::ImplFlags::HEADER))
+        }));
     by_key.sort_unstable_by_key(|it| it.0);
     let mut chunk = ImplChunk {
         key_digests: Vec::with_capacity(rows.len()),
@@ -349,7 +422,9 @@ pub fn file_impl_rows_chunk<'n, S: NamesSource<'n>>(names: S, krate: usize, rows
     };
     chunk.key_digests.extend(by_key.iter().map(|it| (it.0, it.1)));
     let (counts, no_checker_type) = file_indexed_rows(
-        names, krate, rows,
+        names,
+        krate,
+        rows,
         |key| {
             let at = by_key.binary_search_by_key(&key, |it| it.0).ok()?;
             let &(_, header, flags) = by_key.as_slice().get(at)?;
@@ -366,7 +441,9 @@ pub fn file_impl_rows_chunk<'n, S: NamesSource<'n>>(names: S, krate: usize, rows
 /// Resolve each filing against its caller's sorted index. The delta path can carry
 /// the module through the lookup and emit directly into its final buffers.
 fn file_indexed_rows<'n, S: NamesSource<'n>, M>(
-    names: S, krate: usize, rows: &[ImplRow<'n>],
+    names: S,
+    krate: usize,
+    rows: &[ImplRow<'n>],
     lookup: impl Fn(LibKey) -> Option<(ContentId, surface::ImplFlags, M)>,
     mut named: impl FnMut(CrateItemKey),
     mut emit: impl FnMut(surface::ImplRow, M),
@@ -402,8 +479,10 @@ fn file_indexed_rows<'n, S: NamesSource<'n>, M>(
 
 /// Combines filed chunks ([`file_impl_rows_chunk`]) of crate `crate_key` into deterministic
 /// [`ImplTables`] (order-independent across chunk splits).
-pub fn finish_impl_tables(crate_key: CrateItemKey, chunks: &[ImplChunk]) -> Result<ImplTables, TablesError> {
-
+pub fn finish_impl_tables(
+    crate_key: CrateItemKey,
+    chunks: &[ImplChunk],
+) -> Result<ImplTables, TablesError> {
     let total_digests: usize = chunks.iter().map(|c| c.key_digests.len()).sum();
     let mut all_digests = { CapVec::with_capacity(total_digests) };
     for c in chunks.iter() {
@@ -437,8 +516,11 @@ pub fn finish_impl_tables(crate_key: CrateItemKey, chunks: &[ImplChunk]) -> Resu
 /// and the names `names` resolves them by: a pure function of the two, its buffers in
 /// `alloc`. Every row is filed once ([`file_rows`]); a row blaze-surface refuses is in
 /// [`CrateImpls::refused`], named.
-pub fn write_impl_tables<'n, S: NamesSource<'n>>(names: S, krate: usize, rows: &[ImplRow<'n>]) -> Result<ImplTables, TablesError> {
-
+pub fn write_impl_tables<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    rows: &[ImplRow<'n>],
+) -> Result<ImplTables, TablesError> {
     let crate_key = names.crate_key(krate).ok_or(TablesError::NoCrateKey { krate })?;
     let chunk = file_impl_rows_chunk(names, krate, rows)?;
     finish_impl_tables(crate_key, &[chunk])
@@ -449,7 +531,9 @@ pub fn write_impl_tables<'n, S: NamesSource<'n>>(names: S, krate: usize, rows: &
 fn defines_of(records: &CrateImpls) -> CapVec<([u8; 16], ContentId)> {
     let mut defines = { CapVec::with_capacity(records.buckets.len().saturating_mul(2) + 1) };
     defines.extend(records.buckets.iter().map(|b| (bucket_cell(b.hash), b.id)));
-    defines.extend(records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)));
+    defines.extend(
+        records.buckets.iter().filter_map(|b| b.key.trait_()).map(|t| (trait_cell(t), TRAIT_HELD)),
+    );
     if records.buckets.iter().any(|b| b.key.is_unread()) {
         defines.push((UNREAD_TRAIT_CELL, TRAIT_HELD));
     }
@@ -469,7 +553,9 @@ const _: () = assert!(core::mem::align_of::<FramedBlock>() == FRAMED_ALIGN);
 fn framed_bytes_of(blocks: &[FramedBlock]) -> &[u8] {
     // SAFETY: FramedBlock is exactly one initialized byte array without padding.
     // The slice covers only these blocks and borrows them for the same lifetime.
-    unsafe { core::slice::from_raw_parts(blocks.as_ptr().cast::<u8>(), core::mem::size_of_val(blocks)) }
+    unsafe {
+        core::slice::from_raw_parts(blocks.as_ptr().cast::<u8>(), core::mem::size_of_val(blocks))
+    }
 }
 
 fn align_16<'b>(bytes: &'b [u8], scratch: &'b mut CapVec<FramedBlock>) -> &'b [u8] {
@@ -477,7 +563,7 @@ fn align_16<'b>(bytes: &'b [u8], scratch: &'b mut CapVec<FramedBlock>) -> &'b [u
         return bytes;
     }
     scratch.clear();
-    { 
+    {
         scratch.extend(bytes.chunks(FRAMED_ALIGN).map(|chunk| {
             let mut block = FramedBlock([0; FRAMED_ALIGN]);
             for (dst, &src) in block.0.iter_mut().zip(chunk) {
@@ -505,14 +591,18 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
     prev_framed: &[u8],
     changed_modules: &[LibKey],
 ) -> Result<(ImplTables, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError> {
-
     let crate_key = names.crate_key(krate).ok_or(TablesError::NoCrateKey { krate })?;
     let mut prev_align = CapVec::new();
     let prev_bytes = align_16(prev_framed, &mut prev_align);
-    let prev = SharedPages::open_buckets(crate_key, prev_bytes).map_err(TablesError::PreviousFrame)?;
-    let prev_dir = surface::DirectoryView::read(prev.directory()).map_err(TablesError::PreviousRecord)?;
-    let filter = surface::NoImplsOfView::read(prev.no_impls_of()).map_err(TablesError::PreviousRecord)?;
-    let invalid = |what: &'static str| TablesError::PreviousRecord(blaze_format::FormatError::Invalid { at: 0, what });
+    let prev =
+        SharedPages::open_buckets(crate_key, prev_bytes).map_err(TablesError::PreviousFrame)?;
+    let prev_dir =
+        surface::DirectoryView::read(prev.directory()).map_err(TablesError::PreviousRecord)?;
+    let filter =
+        surface::NoImplsOfView::read(prev.no_impls_of()).map_err(TablesError::PreviousRecord)?;
+    let invalid = |what: &'static str| {
+        TablesError::PreviousRecord(blaze_format::FormatError::Invalid { at: 0, what })
+    };
     if prev_dir.krate() != crate_key || filter.krate() != crate_key {
         return Err(invalid("impl directory or filter belongs to another crate"));
     }
@@ -559,7 +649,10 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
                 let mod_changed = row.module != pm || changed_mods.binary_search(&pm).is_ok();
                 // A duplicate must be refused as a group, even if the first
                 // occurrence is byte-identical to a previously accepted row.
-                if mod_changed || cd != pd || curr.as_slice().get(ci + 1).is_some_and(|next| next.0 == ck) {
+                if mod_changed
+                    || cd != pd
+                    || curr.as_slice().get(ci + 1).is_some_and(|next| next.0 == ck)
+                {
                     dirty_buckets.push(pb);
                     dirty_inputs.push(row);
                 } else {
@@ -587,14 +680,16 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
     let mut final_row_index = unchanged;
     let unchanged_count = final_row_index.len();
     let (counts, _) = file_indexed_rows(
-        names, krate, &dirty_inputs,
+        names,
+        krate,
+        &dirty_inputs,
         |key| {
             let at = curr.binary_search_by_key(&key, |entry| entry.0).ok()?;
             let &(_, header, idx) = curr.as_slice().get(at)?;
             let row = rows.get(idx)?;
             Some((header, row.flags.intersect(surface::ImplFlags::HEADER), row.module))
         },
-        |c| { named.push(c) },
+        |c| named.push(c),
         |srow, module| {
             let bhash = surface::BucketKey::of(&srow).hash();
             dirty_buckets.push(bhash);
@@ -611,7 +706,10 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
     let mut reused = { CapVec::with_capacity(reserve) };
     let mut traits = CapVec::new();
     let mut marks = { CapVec::with_capacity(reserve) };
-    let unchanged_rows = final_row_index.as_slice().get(..unchanged_count).ok_or_else(|| invalid("missing unchanged impl rows"))?;
+    let unchanged_rows = final_row_index
+        .as_slice()
+        .get(..unchanged_count)
+        .ok_or_else(|| invalid("missing unchanged impl rows"))?;
     let mut unread = (0u32, 0u32);
     let mut previous_hash = None;
     let mut seen = 0usize;
@@ -626,32 +724,52 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
         }
         let bucket = surface::BucketView::read(bytes).map_err(TablesError::PreviousRecord)?;
         let key = bucket.key();
-        if bucket.hash() != hit.hash || key.hash() != hit.hash || usize::try_from(hit.rows) != Ok(bucket.len()) {
+        if bucket.hash() != hit.hash
+            || key.hash() != hit.hash
+            || usize::try_from(hit.rows) != Ok(bucket.len())
+        {
             return Err(invalid("impl bucket disagrees with directory"));
         }
-        { marks.push(hit.hash.mark()); }
+        {
+            marks.push(hit.hash.mark());
+        }
         match key {
             surface::BucketKey::Trait { trait_, .. } | surface::BucketKey::Blanket { trait_ } => {
                 traits.push(blaze_surface::impls::trait_mark(trait_));
             }
-            surface::BucketKey::UnreadTrait { .. } => unread.0 = unread.0.checked_add(hit.rows).ok_or_else(|| invalid("unread count overflow"))?,
-            surface::BucketKey::Blind => unread.1 = unread.1.checked_add(hit.rows).ok_or_else(|| invalid("blind count overflow"))?,
+            surface::BucketKey::UnreadTrait { .. } => {
+                unread.0 = unread
+                    .0
+                    .checked_add(hit.rows)
+                    .ok_or_else(|| invalid("unread count overflow"))?
+            }
+            surface::BucketKey::Blind => {
+                unread.1 =
+                    unread.1.checked_add(hit.rows).ok_or_else(|| invalid("blind count overflow"))?
+            }
             surface::BucketKey::Inherent { .. } => {}
         }
         let reuse = prev_n != 0 && dirty_buckets.binary_search(&hit.hash).is_err();
         let mut retained = false;
         let mut previous_key = None;
         for i in 0..bucket.len() {
-            let row = bucket.row(i).ok_or_else(|| invalid("missing impl row"))?
+            let row = bucket
+                .row(i)
+                .ok_or_else(|| invalid("missing impl row"))?
                 .map_err(TablesError::PreviousRecord)?;
-            if !row.impl_.is_of(crate_key) || previous_key.is_some_and(|k| k >= row.impl_) || surface::BucketKey::of(&row) != key {
+            if !row.impl_.is_of(crate_key)
+                || previous_key.is_some_and(|k| k >= row.impl_)
+                || surface::BucketKey::of(&row) != key
+            {
                 return Err(invalid("impl row has wrong crate, order or bucket"));
             }
             previous_key = Some(row.impl_);
             if prev_n == 0 {
                 continue;
             }
-            let (header, hash, _) = prev.find_row_index(row.impl_).ok_or_else(|| invalid("missing impl row index entry"))?;
+            let (header, hash, _) = prev
+                .find_row_index(row.impl_)
+                .ok_or_else(|| invalid("missing impl row index entry"))?;
             if header != row.header || hash != hit.hash {
                 return Err(invalid("impl row index disagrees with bucket"));
             }
@@ -679,12 +797,16 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
     dedup_sorted(&mut traits);
     marks.sort_unstable();
     dedup_sorted(&mut marks);
-    if filter.trait_marks() != traits.as_slice() || filter.bucket_marks() != marks.as_slice() || filter.unread() != unread {
+    if filter.trait_marks() != traits.as_slice()
+        || filter.bucket_marks() != marks.as_slice()
+        || filter.unread() != unread
+    {
         return Err(invalid("impl filter disagrees with directory"));
     }
 
-    let records = CrateImpls::build_with_reuse(crate_key, &dirty_surface_rows, &reused, &dirty_buckets)
-        .map_err(TablesError::Index)?;
+    let records =
+        CrateImpls::build_with_reuse(crate_key, &dirty_surface_rows, &reused, &dirty_buckets)
+            .map_err(TablesError::Index)?;
     let defines = defines_of(&records);
 
     named.sort_unstable();
@@ -699,8 +821,12 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
                 | ImplIndexError::PlaceholderSelf { impl_ }
                 | ImplIndexError::InherentBlanket { impl_ }
                 | ImplIndexError::InherentFlags { impl_, .. }
-                | ImplIndexError::ReadFlags { impl_, .. } => { refused.push(impl_); },
-                ImplIndexError::TooManyRows { .. } | ImplIndexError::BucketHashClash { .. } => return Err(TablesError::Index(error)),
+                | ImplIndexError::ReadFlags { impl_, .. } => {
+                    refused.push(impl_);
+                }
+                ImplIndexError::TooManyRows { .. } | ImplIndexError::BucketHashClash { .. } => {
+                    return Err(TablesError::Index(error));
+                }
             }
         }
         refused.sort_unstable();
@@ -710,14 +836,7 @@ fn delta_impl_tables<'n, S: NamesSource<'n>>(
         final_row_index.sort_unstable_by_key(|entry| entry.0);
     }
 
-    let tables = ImplTables {
-        krate: crate_key,
-        key,
-        records,
-        named,
-        counts,
-        defines,
-    };
+    let tables = ImplTables { krate: crate_key, key, records, named, counts, defines };
     Ok((tables, final_row_index))
 }
 
@@ -768,13 +887,19 @@ impl ImplTables {
         rows: &[ImplRow<'n>],
         prev_framed: &[u8],
         changed_modules: &[LibKey],
-    ) -> Result<(ImplTables, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError> {
+    ) -> Result<(ImplTables, CapVec<(LibKey, ContentId, surface::BucketHash, LibKey)>), TablesError>
+    {
         delta_impl_tables(names, krate, rows, prev_framed, changed_modules)
     }
 }
 
 /// The table row of one filing (module docs' table); `None` for an impl filed nowhere.
-fn table_row<'n, S: NamesSource<'n>>(names: S, f: &Filing, header: ContentId, header_flags: surface::ImplFlags) -> Result<Option<surface::ImplRow>, TablesError> {
+fn table_row<'n, S: NamesSource<'n>>(
+    names: S,
+    f: &Filing,
+    header: ContentId,
+    header_flags: surface::ImplFlags,
+) -> Result<Option<surface::ImplRow>, TablesError> {
     use surface::ImplFlags as F;
     let impl_ = f.key;
     let begun = |k: ItemKey| names.key_beginning(k.0.to_be_bytes());
@@ -805,11 +930,21 @@ fn table_row<'n, S: NamesSource<'n>>(names: S, f: &Filing, header: ContentId, he
         Filed::Trait(t, s, b) => (Some(lib(*t)?), at(*s)?, bare(*b)),
         Filed::Negative(t, s) => (Some(lib(*t)?), at(*s)?, F::NEGATIVE),
         Filed::Inherent(s) => (None, at(*s)?, F::NONE),
-        Filed::Unread(why, s) if why.is_trait_impl() => (None, at(*s)?, F::TRAIT_UNREAD.union(bare(f.unread_bare)).with_why(why.why_byte())),
+        Filed::Unread(why, s) if why.is_trait_impl() => {
+            (None, at(*s)?, F::TRAIT_UNREAD.union(bare(f.unread_bare)).with_why(why.why_byte()))
+        }
         // Not read far enough to tell trait from inherent: blind, its self type unread.
-        Filed::Unread(why, _) => (None, (SelfShape::BLANKET, F::SELF_UNREAD), F::BLIND.with_why(why.why_byte())),
+        Filed::Unread(why, _) => {
+            (None, (SelfShape::BLANKET, F::SELF_UNREAD), F::BLIND.with_why(why.why_byte()))
+        }
     };
-    Ok(Some(surface::ImplRow { impl_: f.key, trait_, shape, flags: header_flags.union(read).union(flags), header }))
+    Ok(Some(surface::ImplRow {
+        impl_: f.key,
+        trait_,
+        shape,
+        flags: header_flags.union(read).union(flags),
+        header,
+    }))
 }
 
 /// Why a checker shape has no row shape ([`self_shape`]).
@@ -824,7 +959,10 @@ pub(super) enum Unwritten {
 
 /// A checker shape as an impl row's, its definition's library key from `lib`, using the
 /// canonical [`classify_shape_head`] classification shared with `buckets/asked.rs`.
-pub(super) fn self_shape(shape: Shape, lib: &dyn Fn(ItemKey) -> Option<LibKey>) -> Result<SelfShape, Unwritten> {
+pub(super) fn self_shape(
+    shape: Shape,
+    lib: &dyn Fn(ItemKey) -> Option<LibKey>,
+) -> Result<SelfShape, Unwritten> {
     use surface::Shape as S;
     let lib = |k: ItemKey| lib(k).ok_or(Unwritten::Lib(k));
     let mutability = |m: Mutbl| match m {
@@ -841,13 +979,16 @@ pub(super) fn self_shape(shape: Shape, lib: &dyn Fn(ItemKey) -> Option<LibKey>) 
         ShapeHead::Slice => S::Slice,
         ShapeHead::Def(k) => S::Def(lib(k)?),
         ShapeHead::TableOnly(t) => t.surface_shape(),
-        ShapeHead::AnyInt | ShapeHead::AnyFloat | ShapeHead::Placeholder => return Err(Unwritten::Shape),
+        ShapeHead::AnyInt | ShapeHead::AnyFloat | ShapeHead::Placeholder => {
+            return Err(Unwritten::Shape);
+        }
     };
     SelfShape::new(written).map_err(Unwritten::Refused)
 }
 
 const INTS: [IntTy; 6] = [IntTy::Isize, IntTy::I8, IntTy::I16, IntTy::I32, IntTy::I64, IntTy::I128];
-const UINTS: [UintTy; 6] = [UintTy::Usize, UintTy::U8, UintTy::U16, UintTy::U32, UintTy::U64, UintTy::U128];
+const UINTS: [UintTy; 6] =
+    [UintTy::Usize, UintTy::U8, UintTy::U16, UintTy::U32, UintTy::U64, UintTy::U128];
 const FLOATS: [FloatTy; 4] = [FloatTy::F16, FloatTy::F32, FloatTy::F64, FloatTy::F128];
 
 /// A table row's shape as the checker's: `None` for [`SelfShape::BLANKET`]; `Err` for a shape
@@ -864,11 +1005,17 @@ fn checker_shape(shape: SelfShape) -> Result<Option<Shape>, ()> {
         S::Def(k) => Shape::Adt(checker_of(k)),
         S::Bool => Shape::Bool,
         S::Char => Shape::Char,
-        S::Int(w) => Shape::Int(*INTS.get(INT_WIDTHS.iter().position(|x| *x == w).ok_or(())?).ok_or(())?),
-        S::Uint(w) => Shape::Uint(*UINTS.get(UINT_WIDTHS.iter().position(|x| *x == w).ok_or(())?).ok_or(())?),
+        S::Int(w) => {
+            Shape::Int(*INTS.get(INT_WIDTHS.iter().position(|x| *x == w).ok_or(())?).ok_or(())?)
+        }
+        S::Uint(w) => {
+            Shape::Uint(*UINTS.get(UINT_WIDTHS.iter().position(|x| *x == w).ok_or(())?).ok_or(())?)
+        }
         S::IntBits(w) => Shape::Int(IntTy::Bits(w)),
         S::UintBits(w) => Shape::Uint(UintTy::Bits(w)),
-        S::Float(w) => Shape::Float(*FLOATS.get(FLOAT_WIDTHS.iter().position(|x| *x == w).ok_or(())?).ok_or(())?),
+        S::Float(w) => Shape::Float(
+            *FLOATS.get(FLOAT_WIDTHS.iter().position(|x| *x == w).ok_or(())?).ok_or(())?,
+        ),
         S::Str => Shape::Str,
         S::Array => Shape::Array,
         S::Slice => Shape::Slice,
@@ -895,9 +1042,18 @@ pub fn row_answers(shape: SelfShape, asked: Shape) -> bool {
     }
 }
 
-const INT_WIDTHS: [IntWidth; 6] = [IntWidth::Isize, IntWidth::I8, IntWidth::I16, IntWidth::I32, IntWidth::I64, IntWidth::I128];
-const UINT_WIDTHS: [UintWidth; 6] = [UintWidth::Usize, UintWidth::U8, UintWidth::U16, UintWidth::U32, UintWidth::U64, UintWidth::U128];
-const FLOAT_WIDTHS: [FloatWidth; 4] = [FloatWidth::F16, FloatWidth::F32, FloatWidth::F64, FloatWidth::F128];
+const INT_WIDTHS: [IntWidth; 6] =
+    [IntWidth::Isize, IntWidth::I8, IntWidth::I16, IntWidth::I32, IntWidth::I64, IntWidth::I128];
+const UINT_WIDTHS: [UintWidth; 6] = [
+    UintWidth::Usize,
+    UintWidth::U8,
+    UintWidth::U16,
+    UintWidth::U32,
+    UintWidth::U64,
+    UintWidth::U128,
+];
+const FLOAT_WIDTHS: [FloatWidth; 4] =
+    [FloatWidth::F16, FloatWidth::F32, FloatWidth::F64, FloatWidth::F128];
 
 /// The row shapes a question at the checker's `shape` reads: one, but every width for
 /// `{integer}` and `{float}`, and [`SelfShape::PLACEHOLDER`] (the blanket and unread buckets
@@ -912,7 +1068,10 @@ pub(super) fn asked_shapes_with_lib(
     let mut out = CapVec::new();
     let mut put = |s: Shape| -> Result<(), ImplQuestionError> {
         let written = self_shape(s, lib).map_err(|why| match why {
-            Unwritten::Lib(key) => ImplQuestionError::NoLibraryKey { of: "the nominal type an impl question is about", key },
+            Unwritten::Lib(key) => ImplQuestionError::NoLibraryKey {
+                of: "the nominal type an impl question is about",
+                key,
+            },
             Unwritten::Shape => ImplQuestionError::AskedShape { shape: s },
             Unwritten::Refused(error) => ImplQuestionError::AskedShapeRefused { shape: s, error },
         })?;
@@ -934,7 +1093,9 @@ pub(super) fn asked_shapes_with_lib(
                 put(prim.checker_shape())?;
             }
         }
-        ShapeHead::Placeholder => { out.push(SelfShape::PLACEHOLDER); },
+        ShapeHead::Placeholder => {
+            out.push(SelfShape::PLACEHOLDER);
+        }
         ShapeHead::Primitive(_)
         | ShapeHead::Never
         | ShapeHead::Tuple(_)
@@ -948,7 +1109,11 @@ pub(super) fn asked_shapes_with_lib(
     Ok(out)
 }
 
-fn asked_shapes<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape) -> Result<CapVec<SelfShape>, ImplQuestionError> {
+fn asked_shapes<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    shape: Shape,
+) -> Result<CapVec<SelfShape>, ImplQuestionError> {
     asked_shapes_with_lib(shape, &|k| keys.library_in(names, k))
 }
 
@@ -966,7 +1131,11 @@ impl fmt::Display for NoTables {
         if let Some(error) = self.frame {
             return error.fmt(f);
         }
-        write!(f, "no {} of the crate {:x} is held: its impl tables were not written", self.record, self.krate)
+        write!(
+            f,
+            "no {} of the crate {:x} is held: its impl tables were not written",
+            self.record, self.krate
+        )
     }
 }
 
@@ -978,22 +1147,37 @@ impl fmt::Display for NoTables {
 pub enum TablesReadError {
     Lookup(ImplLookupError<NoTables>),
     /// A row at a shape the writer never writes.
-    Shape { impl_: LibKey, shape: SelfShape },
+    Shape {
+        impl_: LibKey,
+        shape: SelfShape,
+    },
     /// A row of a crate the question did not ask.
-    Crate { impl_: LibKey },
+    Crate {
+        impl_: LibKey,
+    },
     /// A crate the question's home admits has no key in the source, so its tables cannot be
     /// asked: its impls are unknown, never none (D193 point 5). Over the records the key is
     /// the crate list's, so this is a crate index past the list: the engine's fault.
-    NoCrateKey { krate: usize },
+    NoCrateKey {
+        krate: usize,
+    },
 }
 
 impl fmt::Display for TablesReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TablesReadError::Lookup(error) => write!(f, "an impl table lookup: {error}"),
-            TablesReadError::Shape { impl_, shape } => write!(f, "the impl table row of {impl_:x} is at {shape:?}, which no table writer writes"),
-            TablesReadError::Crate { impl_ } => write!(f, "the impl table row of {impl_:x} is of no crate the question asked"),
-            TablesReadError::NoCrateKey { krate } => write!(f, "crate {krate} may hold impls of the question, and the source names no key for it, so its impl tables cannot be asked"),
+            TablesReadError::Shape { impl_, shape } => write!(
+                f,
+                "the impl table row of {impl_:x} is at {shape:?}, which no table writer writes"
+            ),
+            TablesReadError::Crate { impl_ } => {
+                write!(f, "the impl table row of {impl_:x} is of no crate the question asked")
+            }
+            TablesReadError::NoCrateKey { krate } => write!(
+                f,
+                "crate {krate} may hold impls of the question, and the source names no key for it, so its impl tables cannot be asked"
+            ),
         }
     }
 }
@@ -1018,9 +1202,18 @@ pub enum ImplQuestionError {
 impl fmt::Display for ImplQuestionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ImplQuestionError::NoLibraryKey { of, key } => write!(f, "{of} ({:x}) has no library key in the key map or the records, so no impl of it can be asked for", key.0),
-            ImplQuestionError::AskedShape { shape } => write!(f, "an impl question at {shape:?}, a shape no impl table row is written at"),
-            ImplQuestionError::AskedShapeRefused { shape, error } => write!(f, "an impl question at {shape:?}, which is no impl table row shape: {error}"),
+            ImplQuestionError::NoLibraryKey { of, key } => write!(
+                f,
+                "{of} ({:x}) has no library key in the key map or the records, so no impl of it can be asked for",
+                key.0
+            ),
+            ImplQuestionError::AskedShape { shape } => {
+                write!(f, "an impl question at {shape:?}, a shape no impl table row is written at")
+            }
+            ImplQuestionError::AskedShapeRefused { shape, error } => write!(
+                f,
+                "an impl question at {shape:?}, which is no impl table row shape: {error}"
+            ),
         }
     }
 }
@@ -1152,7 +1345,8 @@ impl PageLayout {
     }
 
     fn open(krate: CrateItemKey, bytes: &[u8], missing: NoTables) -> Result<Self, NoTables> {
-        let view = FramedView::open_header(krate, bytes).map_err(|error| NoTables { frame: Some(error), ..missing })?;
+        let view = FramedView::open_header(krate, bytes)
+            .map_err(|error| NoTables { frame: Some(error), ..missing })?;
         Ok(Self::new(&view))
     }
 }
@@ -1181,7 +1375,11 @@ impl ImplShelf {
     /// Encodes `(impl_kind, foreign_limit, own_limit)` into a [`PlacedCell`] reply for
     /// [`Self::WIDEN_PROBE`] (`kind == 0`, `subject == [0; 32]`).
     #[inline]
-    pub const fn encode_widen_limits(impl_kind: u8, foreign_limit: u32, own_limit: u32) -> PlacedCell {
+    pub const fn encode_widen_limits(
+        impl_kind: u8,
+        foreign_limit: u32,
+        own_limit: u32,
+    ) -> PlacedCell {
         let [m0, m1, m2, m3, m4, m5, m6] = WIDEN_REPLY_MAGIC;
         let [f0, f1, f2, f3] = foreign_limit.to_le_bytes();
         let [o0, o1, o2, o3] = own_limit.to_le_bytes();
@@ -1197,7 +1395,10 @@ impl ImplShelf {
     #[inline]
     pub fn decode_widen_limits(placed: PlacedCell) -> Option<(u8, u32, u32)> {
         let [m0, m1, m2, m3, m4, m5, m6, impl_kind, f0, f1, f2, f3, o0, o1, o2, o3] = placed.cell;
-        if placed.kind != 0 || placed.subject != [0; 32] || [m0, m1, m2, m3, m4, m5, m6] != WIDEN_REPLY_MAGIC {
+        if placed.kind != 0
+            || placed.subject != [0; 32]
+            || [m0, m1, m2, m3, m4, m5, m6] != WIDEN_REPLY_MAGIC
+        {
             return None;
         }
         let foreign = u32::from_le_bytes([f0, f1, f2, f3]);
@@ -1214,7 +1415,11 @@ pub struct ShelvedTwice {
 
 impl fmt::Display for ShelvedTwice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "crate {:x}'s impl tables were already on the shelf or could not be framed (front2 buckets/records.rs `ImplShelf::put`)", self.krate.0)
+        write!(
+            f,
+            "crate {:x}'s impl tables were already on the shelf or could not be framed (front2 buckets/records.rs `ImplShelf::put`)",
+            self.krate.0
+        )
     }
 }
 
@@ -1226,18 +1431,31 @@ pub enum ShelfError {
     Twice(ShelvedTwice),
     /// The bytes are not [`framed`]'s form: cut short, not its magic, or padding that is not
     /// zeros, at byte `at`.
-    Malformed { krate: CrateItemKey, at: usize },
+    Malformed {
+        krate: CrateItemKey,
+        at: usize,
+    },
     /// The form, but at an address not aligned to [`FRAMED_ALIGN`]: its parts cannot be read in
     /// place ([`check_framed`]; a store payload is aligned, blaze-drive record.rs
     /// `PAYLOAD_ALIGN`).
-    Unaligned { krate: CrateItemKey },
+    Unaligned {
+        krate: CrateItemKey,
+    },
 }
 
 impl fmt::Display for ShelfError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ShelfError::Twice(twice) => write!(f, "crate {:x}'s impl tables were put on the request's shelf twice (front2 buckets/records.rs `ImplShelf::put`)", twice.krate.0),
-            ShelfError::Malformed { krate, at } => write!(f, "crate {:x}'s framed impl tables are malformed at byte {at} (front2 buckets/records.rs `framed`)", krate.0),
+            ShelfError::Twice(twice) => write!(
+                f,
+                "crate {:x}'s impl tables were put on the request's shelf twice (front2 buckets/records.rs `ImplShelf::put`)",
+                twice.krate.0
+            ),
+            ShelfError::Malformed { krate, at } => write!(
+                f,
+                "crate {:x}'s framed impl tables are malformed at byte {at} (front2 buckets/records.rs `framed`)",
+                krate.0
+            ),
             ShelfError::Unaligned { krate } => write!(
                 f,
                 "crate {:x}'s framed impl tables are not at an address aligned to {FRAMED_ALIGN} bytes, so their records cannot be read in place (front2 buckets/records.rs `check_framed`)",
@@ -1264,8 +1482,10 @@ pub trait ShelfSource: Sync {
     }
 }
 
-type PageChecks = hashbrown::HashMap<(usize, usize, u8), (), foldhash::fast::FixedState, ShelfAlloc>;
-type PageLayouts = hashbrown::HashMap<(usize, usize), usize, foldhash::fast::FixedState, ShelfAlloc>;
+type PageChecks =
+    hashbrown::HashMap<(usize, usize, u8), (), foldhash::fast::FixedState, ShelfAlloc>;
+type PageLayouts =
+    hashbrown::HashMap<(usize, usize), usize, foldhash::fast::FixedState, ShelfAlloc>;
 
 /// The source borrow pins all of its immutable ranges until the last reader is done.
 /// Checks never cross a source or phase boundary, even if an address is recycled.
@@ -1281,22 +1501,31 @@ impl<'a> SharedPages<'a> {
     /// Admit independent mapped payloads at their own granularity. The
     /// source's bzimpl3 frame contains only buckets, never file or solver
     /// state. Returned views borrow the caller's page for its entire lifetime.
-    pub(crate) fn open_zir(bytes: &'a [u8]) -> Result<blaze_zir::ZirFlatView<'a>, blaze_zir::ZirRecordError> {
+    pub(crate) fn open_zir(
+        bytes: &'a [u8],
+    ) -> Result<blaze_zir::ZirFlatView<'a>, blaze_zir::ZirRecordError> {
         blaze_zir::ZirFlatView::from_bytes(bytes)
     }
 
     #[cfg(test)]
-    pub(crate) fn open_pool(bytes: &'a [u8]) -> Result<blaze_ty::InternPoolView<'a>, blaze_ty::PoolSnapshotError> {
+    pub(crate) fn open_pool(
+        bytes: &'a [u8],
+    ) -> Result<blaze_ty::InternPoolView<'a>, blaze_ty::PoolSnapshotError> {
         blaze_ty::InternPoolView::open_verified(bytes)
     }
 
     #[cfg(test)]
-    pub(crate) fn open_impl_index(bytes: &'a [u8]) -> Result<blaze_ty::TraitImplIndexView<'a>, blaze_ty::ImplIndexError> {
+    pub(crate) fn open_impl_index(
+        bytes: &'a [u8],
+    ) -> Result<blaze_ty::TraitImplIndexView<'a>, blaze_ty::ImplIndexError> {
         blaze_ty::TraitImplIndexView::open_verified(bytes)
     }
 
     /// Keep the result for repeated lookups on this immutable page.
-    pub(crate) fn open_buckets(krate: CrateItemKey, bytes: &'a [u8]) -> Result<FramedView<'a>, ShelfError> {
+    pub(crate) fn open_buckets(
+        krate: CrateItemKey,
+        bytes: &'a [u8],
+    ) -> Result<FramedView<'a>, ShelfError> {
         let view = FramedView::open_header_unaligned(krate, bytes)?;
         view.check_full()?;
         if bytes.as_ptr().align_offset(FRAMED_ALIGN) != 0 {
@@ -1309,8 +1538,14 @@ impl<'a> SharedPages<'a> {
         Self {
             source,
             descriptors: elsa::sync::FrozenVec::new(),
-            layouts: parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default())),
-            checks: core::array::from_fn(|_| parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default()))),
+            layouts: parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(
+                foldhash::fast::FixedState::default(),
+            )),
+            checks: core::array::from_fn(|_| {
+                parking_lot::Mutex::new(hashbrown::HashMap::with_hasher(
+                    foldhash::fast::FixedState::default(),
+                ))
+            }),
         }
     }
 
@@ -1377,7 +1612,10 @@ const FRAMED_TOC_OFF: usize = FRAMED_PREFIX_OFF + FRAMED_PREFIX_PADDED;
 
 const _: () = assert!(FRAMED_ALIGN == 16, "bzimpl3 layout assumes 16-byte alignment");
 const _: () = assert!(FRAMED_HEADER_LEN % FRAMED_ALIGN == 0, "bzimpl3 header aligned to 16");
-const _: () = assert!(FRAMED_PREFIX_PADDED == 1040 && FRAMED_PREFIX_PADDED % FRAMED_ALIGN == 0, "bzimpl3 prefix aligned to 16");
+const _: () = assert!(
+    FRAMED_PREFIX_PADDED == 1040 && FRAMED_PREFIX_PADDED % FRAMED_ALIGN == 0,
+    "bzimpl3 prefix aligned to 16"
+);
 const _: () = assert!(FRAMED_TOC_OFF % FRAMED_ALIGN == 0, "bzimpl3 toc aligned to 16");
 
 /// The first bytes of `bzimpl3`'s form, one aligned word. Form 3 replaces `bzimpl2` with a
@@ -1445,7 +1683,10 @@ pub(crate) struct FramedView<'a> {
 impl<'a> FramedView<'a> {
     /// Opens a `bzimpl3` payload in O(1) with zero allocation, checking magic, alignment, header
     /// offsets, and section bounds without scanning bucket payloads.
-    pub(crate) fn open_header(krate: CrateItemKey, bytes: &'a [u8]) -> Result<FramedView<'a>, ShelfError> {
+    pub(crate) fn open_header(
+        krate: CrateItemKey,
+        bytes: &'a [u8],
+    ) -> Result<FramedView<'a>, ShelfError> {
         let view = Self::open_header_unaligned(krate, bytes)?;
         if bytes.as_ptr().align_offset(FRAMED_ALIGN) != 0 {
             return Err(ShelfError::Unaligned { krate });
@@ -1453,14 +1694,19 @@ impl<'a> FramedView<'a> {
         Ok(view)
     }
 
-    fn open_header_unaligned(krate: CrateItemKey, bytes: &'a [u8]) -> Result<FramedView<'a>, ShelfError> {
+    fn open_header_unaligned(
+        krate: CrateItemKey,
+        bytes: &'a [u8],
+    ) -> Result<FramedView<'a>, ShelfError> {
         if !bytes.starts_with(FRAMED_MAGIC) {
             return Err(ShelfError::Malformed { krate, at: 0 });
         }
         if bytes.len() < FRAMED_TOC_OFF {
             return Err(ShelfError::Malformed { krate, at: bytes.len() });
         }
-        let field = |at| usize::try_from(read_u32_le(bytes, at)).map_err(|_| ShelfError::Malformed { krate, at });
+        let field = |at| {
+            usize::try_from(read_u32_le(bytes, at)).map_err(|_| ShelfError::Malformed { krate, at })
+        };
         let dir_off = field(16)?;
         let dir_len = field(20)?;
         let no_impls_off = field(24)?;
@@ -1478,19 +1724,28 @@ impl<'a> FramedView<'a> {
             return Err(ShelfError::Malformed { krate, at: 52 });
         }
         if !all_zeros(bytes, FRAMED_PREFIX_OFF + FRAMED_PREFIX_BYTES, FRAMED_TOC_OFF) {
-            return Err(ShelfError::Malformed { krate, at: FRAMED_PREFIX_OFF + FRAMED_PREFIX_BYTES });
+            return Err(ShelfError::Malformed {
+                krate,
+                at: FRAMED_PREFIX_OFF + FRAMED_PREFIX_BYTES,
+            });
         }
         if buckets_toc_off != FRAMED_TOC_OFF {
             return Err(ShelfError::Malformed { krate, at: 36 });
         }
-        let ids_len = bucket_count.checked_mul(32).ok_or(ShelfError::Malformed { krate, at: 32 })?;
-        let u32_arr_len = bucket_count.checked_mul(4).ok_or(ShelfError::Malformed { krate, at: 32 })?;
+        let ids_len =
+            bucket_count.checked_mul(32).ok_or(ShelfError::Malformed { krate, at: 32 })?;
+        let u32_arr_len =
+            bucket_count.checked_mul(4).ok_or(ShelfError::Malformed { krate, at: 32 })?;
         let u32_arr_padded = align_up(u32_arr_len, FRAMED_ALIGN)
             .map_err(|_| ShelfError::Malformed { krate, at: 32 })?;
         let ids_off = buckets_toc_off;
-        let offsets_off = ids_off.checked_add(ids_len).ok_or(ShelfError::Malformed { krate, at: 32 })?;
-        let lens_off = offsets_off.checked_add(u32_arr_padded).ok_or(ShelfError::Malformed { krate, at: 32 })?;
-        let expected_row_index_off = lens_off.checked_add(u32_arr_padded).ok_or(ShelfError::Malformed { krate, at: 32 })?;
+        let offsets_off =
+            ids_off.checked_add(ids_len).ok_or(ShelfError::Malformed { krate, at: 32 })?;
+        let lens_off = offsets_off
+            .checked_add(u32_arr_padded)
+            .ok_or(ShelfError::Malformed { krate, at: 32 })?;
+        let expected_row_index_off =
+            lens_off.checked_add(u32_arr_padded).ok_or(ShelfError::Malformed { krate, at: 32 })?;
         if row_index_off != expected_row_index_off || row_index_off > bytes.len() {
             return Err(ShelfError::Malformed { krate, at: 44 });
         }
@@ -1504,10 +1759,14 @@ impl<'a> FramedView<'a> {
         let r32 = row_count.checked_mul(32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
         let r16 = row_count.checked_mul(16).ok_or(ShelfError::Malformed { krate, at: 40 })?;
         let row_keys_off = row_index_off;
-        let row_digests_off = row_keys_off.checked_add(r32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
-        let row_buckets_off = row_digests_off.checked_add(r32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
-        let row_modules_off = row_buckets_off.checked_add(r16).ok_or(ShelfError::Malformed { krate, at: 40 })?;
-        let expected_payloads_off = row_modules_off.checked_add(r32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
+        let row_digests_off =
+            row_keys_off.checked_add(r32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
+        let row_buckets_off =
+            row_digests_off.checked_add(r32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
+        let row_modules_off =
+            row_buckets_off.checked_add(r16).ok_or(ShelfError::Malformed { krate, at: 40 })?;
+        let expected_payloads_off =
+            row_modules_off.checked_add(r32).ok_or(ShelfError::Malformed { krate, at: 40 })?;
         if payloads_off != expected_payloads_off || payloads_off > bytes.len() {
             return Err(ShelfError::Malformed { krate, at: 48 });
         }
@@ -1518,8 +1777,12 @@ impl<'a> FramedView<'a> {
         if dir_len < blaze_format::HEADER_LEN {
             return Err(ShelfError::Malformed { krate, at: 20 });
         }
-        let dir_end = dir_off.checked_add(dir_len).filter(|&e| e <= bytes.len()).ok_or(ShelfError::Malformed { krate, at: 20 })?;
-        let dir_padded_end = align_up(dir_end, FRAMED_ALIGN).map_err(|_| ShelfError::Malformed { krate, at: dir_end })?;
+        let dir_end = dir_off
+            .checked_add(dir_len)
+            .filter(|&e| e <= bytes.len())
+            .ok_or(ShelfError::Malformed { krate, at: 20 })?;
+        let dir_padded_end = align_up(dir_end, FRAMED_ALIGN)
+            .map_err(|_| ShelfError::Malformed { krate, at: dir_end })?;
         if dir_padded_end > bytes.len() || !all_zeros(bytes, dir_end, dir_padded_end) {
             return Err(ShelfError::Malformed { krate, at: dir_end });
         }
@@ -1529,8 +1792,12 @@ impl<'a> FramedView<'a> {
         if no_impls_len < blaze_format::HEADER_LEN {
             return Err(ShelfError::Malformed { krate, at: 28 });
         }
-        let no_end = no_impls_off.checked_add(no_impls_len).filter(|&e| e <= bytes.len()).ok_or(ShelfError::Malformed { krate, at: 28 })?;
-        let no_padded_end = align_up(no_end, FRAMED_ALIGN).map_err(|_| ShelfError::Malformed { krate, at: no_end })?;
+        let no_end = no_impls_off
+            .checked_add(no_impls_len)
+            .filter(|&e| e <= bytes.len())
+            .ok_or(ShelfError::Malformed { krate, at: 28 })?;
+        let no_padded_end = align_up(no_end, FRAMED_ALIGN)
+            .map_err(|_| ShelfError::Malformed { krate, at: no_end })?;
         if no_padded_end > bytes.len() || !all_zeros(bytes, no_end, no_padded_end) {
             return Err(ShelfError::Malformed { krate, at: no_end });
         }
@@ -1559,7 +1826,9 @@ impl<'a> FramedView<'a> {
     pub(crate) fn check_full(&self) -> Result<(), ShelfError> {
         let krate = self.krate;
         let bytes = self.bytes;
-        let field = |at| usize::try_from(read_u32_le(bytes, at)).map_err(|_| ShelfError::Malformed { krate, at });
+        let field = |at| {
+            usize::try_from(read_u32_le(bytes, at)).map_err(|_| ShelfError::Malformed { krate, at })
+        };
         let mut prev_p = 0usize;
         for slot in 0..=256usize {
             let p = field(FRAMED_PREFIX_OFF + slot * 4)?;
@@ -1575,8 +1844,12 @@ impl<'a> FramedView<'a> {
             return Err(ShelfError::Malformed { krate, at: FRAMED_PREFIX_OFF + 256 * 4 });
         }
         let ids = self.toc.ids(bytes).ok_or(ShelfError::Malformed { krate, at: FRAMED_TOC_OFF })?;
-        let no_end = self.no_impls_off.checked_add(self.no_impls_len).ok_or(ShelfError::Malformed { krate, at: 28 })?;
-        let mut cursor = align_up(no_end, FRAMED_ALIGN).map_err(|_| ShelfError::Malformed { krate, at: no_end })?;
+        let no_end = self
+            .no_impls_off
+            .checked_add(self.no_impls_len)
+            .ok_or(ShelfError::Malformed { krate, at: 28 })?;
+        let mut cursor = align_up(no_end, FRAMED_ALIGN)
+            .map_err(|_| ShelfError::Malformed { krate, at: no_end })?;
         let mut previous = None;
         for (i, id) in ids.iter().enumerate() {
             if previous.is_some_and(|prev| prev >= id) {
@@ -1598,8 +1871,12 @@ impl<'a> FramedView<'a> {
             if len < blaze_format::HEADER_LEN {
                 return Err(ShelfError::Malformed { krate, at: self.toc.lengths + i * 4 });
             }
-            let end = off.checked_add(len).filter(|&e| e <= bytes.len()).ok_or(ShelfError::Malformed { krate, at: self.toc.lengths + i * 4 })?;
-            let padded = align_up(end, FRAMED_ALIGN).map_err(|_| ShelfError::Malformed { krate, at: end })?;
+            let end = off
+                .checked_add(len)
+                .filter(|&e| e <= bytes.len())
+                .ok_or(ShelfError::Malformed { krate, at: self.toc.lengths + i * 4 })?;
+            let padded = align_up(end, FRAMED_ALIGN)
+                .map_err(|_| ShelfError::Malformed { krate, at: end })?;
             if padded > bytes.len() || !all_zeros(bytes, end, padded) {
                 return Err(ShelfError::Malformed { krate, at: end });
             }
@@ -1640,7 +1917,10 @@ impl<'a> FramedView<'a> {
     }
 
     /// Read only the requested row. All four columns borrow the same page.
-    pub(crate) fn row_index_entry(&self, idx: usize) -> Option<(LibKey, ContentId, surface::BucketHash, LibKey)> {
+    pub(crate) fn row_index_entry(
+        &self,
+        idx: usize,
+    ) -> Option<(LibKey, ContentId, surface::BucketHash, LibKey)> {
         Some((
             LibKey(ContentId(self.keys.get(idx)?)),
             ContentId(self.digests.get(idx)?),
@@ -1649,7 +1929,10 @@ impl<'a> FramedView<'a> {
         ))
     }
 
-    pub(crate) fn find_row_index(&self, impl_key: LibKey) -> Option<(ContentId, surface::BucketHash, LibKey)> {
+    pub(crate) fn find_row_index(
+        &self,
+        impl_key: LibKey,
+    ) -> Option<(ContentId, surface::BucketHash, LibKey)> {
         let (keys, tail) = self.keys.as_bytes().as_chunks::<32>();
         if !tail.is_empty() {
             return None;
@@ -1685,7 +1968,9 @@ fn framed_with_rows(
 
         let bucket_count = order.len();
         let row_count = rows.len();
-        let prefix = prefix_index(bucket_count, |i| order.as_slice().get(i).and_then(|b| b.id.0.first()).copied().unwrap_or(0));
+        let prefix = prefix_index(bucket_count, |i| {
+            order.as_slice().get(i).and_then(|b| b.id.0.first()).copied().unwrap_or(0)
+        });
 
         // The public writer returns bytes directly. Reject unrepresentable
         // sections before reserving output or emitting a truncated offset.
@@ -1715,9 +2000,16 @@ fn framed_with_rows(
         }
         let total_len = cursor;
         let header = [
-            field(dir_off)?, field(dir_len)?, field(no_impls_off)?, field(no_impls_len)?,
-            field(bucket_count)?, field(FRAMED_TOC_OFF)?, field(row_count)?,
-            field(row_index_off)?, field(payloads_off)?, field(total_len)?,
+            field(dir_off)?,
+            field(dir_len)?,
+            field(no_impls_off)?,
+            field(no_impls_len)?,
+            field(bucket_count)?,
+            field(FRAMED_TOC_OFF)?,
+            field(row_count)?,
+            field(row_index_off)?,
+            field(payloads_off)?,
+            field(total_len)?,
         ];
         out.try_reserve_exact(total_len).ok()?;
 
@@ -1798,7 +2090,9 @@ impl ImplShelf {
         match res {
             Ok(()) => Ok(()),
             Err(ShelfError::Twice(twice)) => Err(twice),
-            Err(ShelfError::Malformed { krate, .. } | ShelfError::Unaligned { krate }) => Err(ShelvedTwice { krate }),
+            Err(ShelfError::Malformed { krate, .. } | ShelfError::Unaligned { krate }) => {
+                Err(ShelvedTwice { krate })
+            }
         }
     }
 
@@ -1845,7 +2139,9 @@ impl ImplShelf {
         };
         let entry = self.append_framed(krate, bytes)?;
         self.tables.insert(at, entry);
-        self.prefix = prefix_index(self.tables.len(), |i| self.tables.get(i).and_then(|t| t.krate.0.0.first()).copied().unwrap_or(0));
+        self.prefix = prefix_index(self.tables.len(), |i| {
+            self.tables.get(i).and_then(|t| t.krate.0.0.first()).copied().unwrap_or(0)
+        });
         Ok(())
     }
 
@@ -1861,7 +2157,9 @@ impl ImplShelf {
             }
             Err(at) => {
                 self.tables.insert(at, entry);
-                self.prefix = prefix_index(self.tables.len(), |i| self.tables.get(i).and_then(|t| t.krate.0.0.first()).copied().unwrap_or(0));
+                self.prefix = prefix_index(self.tables.len(), |i| {
+                    self.tables.get(i).and_then(|t| t.krate.0.0.first()).copied().unwrap_or(0)
+                });
             }
         }
         Ok(())
@@ -1876,7 +2174,9 @@ impl ImplShelf {
     pub fn holds(&self, krate: CrateItemKey) -> bool {
         let [lead, ..] = krate.0.0;
         let range = prefix_range(&self.prefix, lead, self.tables.len());
-        self.tables.get(range).is_some_and(|slice| slice.binary_search_by_key(&krate, |t| t.krate).is_ok())
+        self.tables
+            .get(range)
+            .is_some_and(|slice| slice.binary_search_by_key(&krate, |t| t.krate).is_ok())
     }
 
     /// How many crates' tables it holds.
@@ -2012,27 +2312,19 @@ impl SharedAnyFilter {
         source: Option<&dyn ShelfSource>,
         linked: &[(CrateItemKey, usize)],
     ) -> Result<Self, TablesReadError> {
-
         let tables = match source {
             Some(src) => TableSet::paged(shelf, src),
             None => TableSet::lent(shelf),
         };
-        let mut linked_copy: Vec<(CrateItemKey, usize)> =
-            Vec::with_capacity(linked.len());
+        let mut linked_copy: Vec<(CrateItemKey, usize)> = Vec::with_capacity(linked.len());
         linked_copy.extend_from_slice(linked);
-        let mut krate_ids: Vec<(u128, [u8; 16])> =
-            Vec::with_capacity(linked.len());
-        let mut all_unread_reads: Vec<BucketRead> =
-            Vec::with_capacity(linked.len());
+        let mut krate_ids: Vec<(u128, [u8; 16])> = Vec::with_capacity(linked.len());
+        let mut all_unread_reads: Vec<BucketRead> = Vec::with_capacity(linked.len());
         let mut unread_positions: Vec<usize> = Vec::new();
-        let mut by_trait_mark: hashbrown::HashMap<
-            u64,
-            Vec<usize>,
-            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
-        let mut by_bucket_mark: hashbrown::HashMap<
-            u64,
-            Vec<usize>,
-            foldhash::fast::FixedState> = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut by_trait_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState> =
+            hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut by_bucket_mark: hashbrown::HashMap<u64, Vec<usize>, foldhash::fast::FixedState> =
+            hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::default());
 
         for (pos, &(key, _)) in linked.iter().enumerate() {
             let filter = read_no_impls_of(&tables, key)?;
@@ -2048,17 +2340,11 @@ impl SharedAnyFilter {
                 unread_positions.push(pos);
             } else {
                 for &mark in filter.trait_marks() {
-                    by_trait_mark
-                        .entry(mark)
-                        .or_insert_with(|| Vec::new())
-                        .push(pos);
+                    by_trait_mark.entry(mark).or_insert_with(|| Vec::new()).push(pos);
                 }
             }
             for &bmark in filter.bucket_marks() {
-                by_bucket_mark
-                    .entry(bmark)
-                    .or_insert_with(|| Vec::new())
-                    .push(pos);
+                by_bucket_mark.entry(bmark).or_insert_with(|| Vec::new()).push(pos);
             }
         }
         Ok(Self {
@@ -2109,7 +2395,6 @@ pub struct TableSet<'a> {
     any_cache: RefCell<Option<AnyFilterCache>>,
     shared_any: Option<&'a SharedAnyFilter>,
     shared_traits: RefCell<Map<LibKey, CachedTraitAny, foldhash::fast::FixedState>>,
-
 }
 
 /// The marks used for an in-memory probe. Equality still compares the complete key,
@@ -2158,7 +2443,9 @@ impl<'a> TableSet<'a> {
     /// The directory commits to every bucket, including blanket and inherent rows.
     pub fn content_id(&self, krate: CrateItemKey) -> Result<ContentId, NoTables> {
         match &self.held {
-            Held::Refused(key) => Err(NoTables { krate: *key, record: RecordKind::Directory, frame: None }),
+            Held::Refused(key) => {
+                Err(NoTables { krate: *key, record: RecordKind::Directory, frame: None })
+            }
             Held::Own { tables, ids } => {
                 let missing = NoTables { krate, record: RecordKind::Directory, frame: None };
                 let at = tables.binary_search_by_key(&krate, |t| t.krate).map_err(|_| missing)?;
@@ -2169,7 +2456,9 @@ impl<'a> TableSet<'a> {
             Held::Lent(shelf) => Ok(shelf.of(krate, RecordKind::Directory)?.content_id()),
             Held::Paged { shelf, source, opened } => match shelf.of(krate, RecordKind::Directory) {
                 Ok(row) => Ok(row.content_id()),
-                Err(missing) => self.with_page(*source, opened, krate, missing, |page| Ok(page.content_id())),
+                Err(missing) => {
+                    self.with_page(*source, opened, krate, missing, |page| Ok(page.content_id()))
+                }
             },
         }
     }
@@ -2221,7 +2510,14 @@ impl<'a> TableSet<'a> {
     /// Crate `krate`'s directory and `NoImplsOf` from the source, opened in O(1) once a reader, and
     /// with `bucket`, that bucket's bytes. `missing` when the source has no tables for it or the
     /// bucket is not among them. A malformed header identifies the frame error.
-    fn paged_of(&self, source: &'a dyn ShelfSource, opened: &OpenPages<'a>, krate: CrateItemKey, bucket: Option<ContentId>, missing: NoTables) -> Result<(&'a [u8], &'a [u8], Option<&'a [u8]>), NoTables> {
+    fn paged_of(
+        &self,
+        source: &'a dyn ShelfSource,
+        opened: &OpenPages<'a>,
+        krate: CrateItemKey,
+        bucket: Option<ContentId>,
+        missing: NoTables,
+    ) -> Result<(&'a [u8], &'a [u8], Option<&'a [u8]>), NoTables> {
         self.with_page(source, opened, krate, missing, |page| {
             let layout = page.layout();
             let found = match bucket {
@@ -2240,7 +2536,6 @@ impl<'a> TableSet<'a> {
     }
 
     fn reader(held: Held<'a>) -> Self {
-
         Self {
             held,
             pages: None,
@@ -2259,7 +2554,11 @@ impl<'a> TableSet<'a> {
         if let Held::Refused(krate) = &self.held {
             let record = RecordKind::NoImplsOf;
             let error = NoTables { krate: *krate, record, frame: None };
-            return Err(TablesReadError::Lookup(ImplLookupError::Records { krate: *krate, record, error }));
+            return Err(TablesReadError::Lookup(ImplLookupError::Records {
+                krate: *krate,
+                record,
+                error,
+            }));
         }
         Ok(())
     }
@@ -2268,9 +2567,7 @@ impl<'a> TableSet<'a> {
         if self.any_cache.borrow().as_ref().is_some_and(|c| c.linked.as_slice() == linked) {
             return Ok(());
         }
-        let linked_copy = {
-            <[_]>::to_vec(linked)
-        };
+        let linked_copy = { <[_]>::to_vec(linked) };
         let mut krate_ids = { CapVec::with_capacity(linked.len()) };
         let mut all_unread_reads = { CapVec::with_capacity(linked.len()) };
         let mut unread_positions = CapVec::new();
@@ -2325,12 +2622,16 @@ impl<'a> TableSet<'a> {
         let cell = bucket_cell(hash);
         if let Some(shared) = self.shared_any.filter(|shared| shared.linked.as_slice() == linked) {
             for &(_, krate_bytes) in shared.krate_ids.iter() {
-                {  out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
+                {
+                    out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell });
+                }
             }
             if let Some(positions) = shared.by_bucket_mark.get(&hash.mark()) {
                 for &pos in positions.iter() {
                     if let Some(&pair) = shared.linked.as_slice().get(pos) {
-                        {  out_holders.push(pair); }
+                        {
+                            out_holders.push(pair);
+                        }
                     }
                 }
             }
@@ -2342,12 +2643,16 @@ impl<'a> TableSet<'a> {
             return Err(TablesReadError::NoCrateKey { krate: 0 });
         };
         for &(_, krate_bytes) in cache.krate_ids.iter() {
-            {  out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell }); }
+            {
+                out_reads.push(TableRead::Impls { krate: krate_bytes, bucket: cell });
+            }
         }
         if let Some(positions) = cache.by_bucket_mark.get(&hash.mark()) {
             for &pos in positions.iter() {
                 if let Some(&pair) = cache.linked.as_slice().get(pos) {
-                    {  out_holders.push(pair); }
+                    {
+                        out_holders.push(pair);
+                    }
                 }
             }
         }
@@ -2387,7 +2692,8 @@ impl<'a> TableSet<'a> {
                 for &(krate_id, _) in shared.krate_ids.iter() {
                     reads.push(BucketRead { krate: krate_id, bucket: name.fact, answer: 0 });
                 }
-                let marked: &[usize] = shared.by_trait_mark.get(&mark).map_or(&[], |v| v.as_slice());
+                let marked: &[usize] =
+                    shared.by_trait_mark.get(&mark).map_or(&[], |v| v.as_slice());
                 let unread: &[usize] = shared.unread_positions.as_slice();
                 let capacity = unread.len().saturating_add(marked.len()).min(shared.linked.len());
                 let mut crates = { CapVec::with_capacity(capacity) };
@@ -2395,11 +2701,27 @@ impl<'a> TableSet<'a> {
                 let (mut ui, mut mi) = (0usize, 0usize);
                 while ui < unread.len() || mi < marked.len() {
                     let pos = match (unread.get(ui), marked.get(mi)) {
-                        (Some(&u), Some(&m)) if u < m => { ui += 1; u }
-                        (Some(&u), Some(&m)) if m < u => { mi += 1; m }
-                        (Some(&u), Some(_)) => { ui += 1; mi += 1; u }
-                        (Some(&u), None) => { ui += 1; u }
-                        (None, Some(&m)) => { mi += 1; m }
+                        (Some(&u), Some(&m)) if u < m => {
+                            ui += 1;
+                            u
+                        }
+                        (Some(&u), Some(&m)) if m < u => {
+                            mi += 1;
+                            m
+                        }
+                        (Some(&u), Some(_)) => {
+                            ui += 1;
+                            mi += 1;
+                            u
+                        }
+                        (Some(&u), None) => {
+                            ui += 1;
+                            u
+                        }
+                        (None, Some(&m)) => {
+                            mi += 1;
+                            m
+                        }
                         (None, None) => break,
                     };
                     if let Some(row) = reads.as_mut_slice().get_mut(pos) {
@@ -2417,10 +2739,17 @@ impl<'a> TableSet<'a> {
             let Some(entry) = guard.get(&lib_trait) else {
                 return Err(TablesReadError::NoCrateKey { krate: 0 });
             };
-            return Ok(f(shared.krate_ids.as_slice(), entry.name, &entry.crates, &entry.indexes, &entry.reads));
+            return Ok(f(
+                shared.krate_ids.as_slice(),
+                entry.name,
+                &entry.crates,
+                &entry.indexes,
+                &entry.reads,
+            ));
         }
         self.ensure_any_cache(linked)?;
-        let need_build = self.any_cache.borrow().as_ref().is_some_and(|c| !c.traits.contains_key(&lib_trait));
+        let need_build =
+            self.any_cache.borrow().as_ref().is_some_and(|c| !c.traits.contains_key(&lib_trait));
         if need_build {
             let name = self.probe(Probe::Trait(lib_trait));
             let mark = blaze_surface::impls::trait_mark(lib_trait);
@@ -2518,23 +2847,31 @@ impl<'a> TableSet<'a> {
         let Held::Own { tables: held, ids: held_ids } = &mut self.held else {
             return self.refuse_put(tables);
         };
-        let mut ids = {  CapVec::with_capacity(tables.records.buckets.len()) };
-        {  ids.extend(tables.records.buckets.iter().enumerate().map(|(at, b)| (b.id, at))); }
+        let mut ids = { CapVec::with_capacity(tables.records.buckets.len()) };
+        {
+            ids.extend(tables.records.buckets.iter().enumerate().map(|(at, b)| (b.id, at)));
+        }
         ids.sort_unstable();
         match held.binary_search_by_key(&tables.krate, |t| t.krate) {
             Ok(at) => {
                 // The record retains its writer's allocator, which need not be
                 // the allocator of the table set.
                 if let (Some(slot), Some(index)) = (held.get_mut(at), held_ids.get_mut(at)) {
-                    { *slot = tables; }
+                    {
+                        *slot = tables;
+                    }
                     *index = (ids, OnceCell::new());
                 } else {
                     self.refuse_put(tables);
                 }
             }
             Err(at) => {
-                {  held.insert(at, tables); }
-                {  held_ids.insert(at, (ids, OnceCell::new())); }
+                {
+                    held.insert(at, tables);
+                }
+                {
+                    held_ids.insert(at, (ids, OnceCell::new()));
+                }
             }
         }
     }
@@ -2581,10 +2918,13 @@ impl<'a> TableSet<'a> {
             let (bytes, proof) = match part {
                 ImplPart::Filter => (one.no_impls_of(), &table.filter),
                 ImplPart::Directory => (one.directory(), &table.directory),
-                ImplPart::Bucket(id) => one.bucket_with_proof(id).ok_or_else(|| missing(NoTables { krate, record, frame: None }))?,
+                ImplPart::Bucket(id) => one
+                    .bucket_with_proof(id)
+                    .ok_or_else(|| missing(NoTables { krate, record, frame: None }))?,
             };
             let mut initial = None;
-            let result = proof.get_or_init(|| check(bytes).map(|view| initial = Some(view)).map_err(Box::new));
+            let result = proof
+                .get_or_init(|| check(bytes).map(|view| initial = Some(view)).map_err(Box::new));
             if let Err(error) = result {
                 return Err(invalid((**error).clone()));
             }
@@ -2597,7 +2937,8 @@ impl<'a> TableSet<'a> {
             ImplPart::Filter => self.no_impls_of(krate),
             ImplPart::Directory => self.directory(krate),
             ImplPart::Bucket(id) => self.bucket(krate, id),
-        }.map_err(missing)?;
+        }
+        .map_err(missing)?;
         let key = (bytes.as_ptr().addr(), bytes.len(), tag);
         if self.local_checks.borrow().contains_key(&key) {
             return verified(bytes).map_err(invalid);
@@ -2606,7 +2947,11 @@ impl<'a> TableSet<'a> {
         // record checks inspect fixed-size roots and never reenter the reader.
         let view = if let Some(pages) = self.pages {
             let shard = (key.0 >> 4) % pages.checks.len();
-            let mut checked = pages.checks.get(shard).ok_or_else(|| missing(NoTables { krate, record, frame: None }))?.lock();
+            let mut checked = pages
+                .checks
+                .get(shard)
+                .ok_or_else(|| missing(NoTables { krate, record, frame: None }))?
+                .lock();
             if checked.contains_key(&key) {
                 verified(bytes).map_err(invalid)?
             } else {
@@ -2637,27 +2982,43 @@ enum ImplPart {
 impl<'a> ImplRecords for TableSet<'a> {
     type Error = NoTables;
 
-    fn filter_view(&self, krate: CrateItemKey) -> Result<surface::NoImplsOfView<'_>, ImplLookupError<NoTables>> {
+    fn filter_view(
+        &self,
+        krate: CrateItemKey,
+    ) -> Result<surface::NoImplsOfView<'_>, ImplLookupError<NoTables>> {
         // SAFETY: the filter slot runs NoImplsOfView::read and only serves trusted
         // reads of that same immutable filter range at the same address.
         unsafe {
-            self.open_impl(krate, ImplPart::Filter, surface::NoImplsOfView::read, |bytes| Ok(surface::NoImplsOfView::trusted(bytes)))
+            self.open_impl(krate, ImplPart::Filter, surface::NoImplsOfView::read, |bytes| {
+                Ok(surface::NoImplsOfView::trusted(bytes))
+            })
         }
     }
 
-    fn directory_view(&self, krate: CrateItemKey) -> Result<surface::DirectoryView<'_>, ImplLookupError<NoTables>> {
+    fn directory_view(
+        &self,
+        krate: CrateItemKey,
+    ) -> Result<surface::DirectoryView<'_>, ImplLookupError<NoTables>> {
         // SAFETY: the directory slot runs DirectoryView::read and only serves trusted
         // reads of that same immutable directory range at the same address.
         unsafe {
-            self.open_impl(krate, ImplPart::Directory, surface::DirectoryView::read, |bytes| Ok(surface::DirectoryView::trusted(bytes)))
+            self.open_impl(krate, ImplPart::Directory, surface::DirectoryView::read, |bytes| {
+                Ok(surface::DirectoryView::trusted(bytes))
+            })
         }
     }
 
-    fn bucket_view(&self, krate: CrateItemKey, id: ContentId) -> Result<surface::BucketView<'_>, ImplLookupError<NoTables>> {
+    fn bucket_view(
+        &self,
+        krate: CrateItemKey,
+        id: ContentId,
+    ) -> Result<surface::BucketView<'_>, ImplLookupError<NoTables>> {
         // SAFETY: each bucket slot runs BucketView::read and only serves trusted
         // reads of that same immutable bucket range at the same address.
         unsafe {
-            self.open_impl(krate, ImplPart::Bucket(id), surface::BucketView::read, |bytes| surface::BucketView::trusted(bytes))
+            self.open_impl(krate, ImplPart::Bucket(id), surface::BucketView::read, |bytes| {
+                surface::BucketView::trusted(bytes)
+            })
         }
     }
 
@@ -2669,11 +3030,16 @@ impl<'a> ImplRecords for TableSet<'a> {
         let record = RecordKind::NoImplsOf;
         match &self.held {
             Held::Refused(key) => Err(NoTables { krate: *key, record, frame: None }),
-            Held::Own { .. } => self.of(krate).map(|t| t.records.no_impls_of.as_slice()).ok_or(NoTables { krate, record, frame: None }),
+            Held::Own { .. } => self
+                .of(krate)
+                .map(|t| t.records.no_impls_of.as_slice())
+                .ok_or(NoTables { krate, record, frame: None }),
             Held::Lent(shelf) => Ok(shelf.of(krate, record)?.no_impls_of()),
             Held::Paged { shelf, source, opened } => match shelf.of(krate, record) {
                 Ok(one) => Ok(one.no_impls_of()),
-                Err(missing) => self.paged_of(*source, opened, krate, None, missing).map(|(_, no_impls_of, _)| no_impls_of),
+                Err(missing) => self
+                    .paged_of(*source, opened, krate, None, missing)
+                    .map(|(_, no_impls_of, _)| no_impls_of),
             },
         }
     }
@@ -2682,11 +3048,16 @@ impl<'a> ImplRecords for TableSet<'a> {
         let record = RecordKind::Directory;
         match &self.held {
             Held::Refused(key) => Err(NoTables { krate: *key, record, frame: None }),
-            Held::Own { .. } => self.of(krate).map(|t| t.records.directory.as_slice()).ok_or(NoTables { krate, record, frame: None }),
+            Held::Own { .. } => self
+                .of(krate)
+                .map(|t| t.records.directory.as_slice())
+                .ok_or(NoTables { krate, record, frame: None }),
             Held::Lent(shelf) => Ok(shelf.of(krate, record)?.directory()),
             Held::Paged { shelf, source, opened } => match shelf.of(krate, record) {
                 Ok(one) => Ok(one.directory()),
-                Err(missing) => self.paged_of(*source, opened, krate, None, missing).map(|(directory, _, _)| directory),
+                Err(missing) => self
+                    .paged_of(*source, opened, krate, None, missing)
+                    .map(|(directory, _, _)| directory),
             },
         }
     }
@@ -2707,13 +3078,17 @@ impl<'a> ImplRecords for TableSet<'a> {
             Held::Lent(shelf) => shelf.of(krate, RecordKind::Bucket)?.bucket(bucket).ok_or(missing),
             Held::Paged { shelf, source, opened } => match shelf.of(krate, RecordKind::Bucket) {
                 Ok(one) => one.bucket(bucket).ok_or(missing),
-                Err(_) => self.paged_of(*source, opened, krate, Some(bucket), missing).and_then(|(_, _, found)| found.ok_or(missing)),
+                Err(_) => self
+                    .paged_of(*source, opened, krate, Some(bucket), missing)
+                    .and_then(|(_, _, found)| found.ok_or(missing)),
             },
         }
     }
 
     fn note(&self, read: ImplRead) {
-        {  self.notes.borrow_mut().push(read); }
+        {
+            self.notes.borrow_mut().push(read);
+        }
     }
 }
 
@@ -2752,12 +3127,10 @@ pub struct BucketReadUnion {
     fast_words: Vec<u64>,
     /// Lazy overflow words per crate for probe IDs `>= 64` (empty for 99%+ of bodies).
     overflow: Vec<Vec<u64>>,
-
 }
 
 impl BucketReadUnion {
     pub(crate) fn new() -> Self {
-
         Self {
             cells: indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default()),
             crate_keys: indexmap::IndexSet::with_hasher(foldhash::fast::FixedState::default()),
@@ -2810,9 +3183,13 @@ impl BucketReadUnion {
 }
 
 /// A table row as a [`Filing`] again: the inverse of [`table_row`] on what the questions read.
-fn filing_of<'n, S: NamesSource<'n>>(names: S, row: &surface::ImplRow) -> Result<Filing, TablesReadError> {
+fn filing_of<'n, S: NamesSource<'n>>(
+    names: S,
+    row: &surface::ImplRow,
+) -> Result<Filing, TablesReadError> {
     use surface::ImplFlags as F;
-    let shape = checker_shape(row.shape).map_err(|()| TablesReadError::Shape { impl_: row.impl_, shape: row.shape })?;
+    let shape = checker_shape(row.shape)
+        .map_err(|()| TablesReadError::Shape { impl_: row.impl_, shape: row.shape })?;
     let flags = row.flags;
     let bare = flags.contains(F::BARE);
     let blanket = row.is_param_self();
@@ -2851,7 +3228,6 @@ struct WidenLimits {
 /// rescanning all linked crates and reallocating ~1,000 `BucketRead` rows on every body and
 /// every `(trait, shape)` question.
 pub(super) struct TablesCache {
-
     /// Whether `linked_crates`, `krate_bytes`, `linked_mask`, and `all_unread_reads` have been
     /// populated (false for a lazy bulk-mode shell created before the first `Home::Any` ask).
     initialized: bool,
@@ -2907,7 +3283,6 @@ struct TraitAnyFilter {
 
 impl TablesCache {
     fn empty_bulk() -> Self {
-
         Self {
             initialized: false,
             bulk_enabled: true,
@@ -2935,7 +3310,10 @@ impl TablesCache {
     }
 }
 
-fn read_no_impls_of<'a>(tables: &'a TableSet<'_>, krate: CrateItemKey) -> Result<surface::NoImplsOfView<'a>, TablesReadError> {
+fn read_no_impls_of<'a>(
+    tables: &'a TableSet<'_>,
+    krate: CrateItemKey,
+) -> Result<surface::NoImplsOfView<'a>, TablesReadError> {
     let filter = tables.filter_view(krate).map_err(TablesReadError::Lookup)?;
     if filter.krate() != krate {
         return Err(TablesReadError::Lookup(ImplLookupError::WrongCrate {
@@ -2948,9 +3326,17 @@ fn read_no_impls_of<'a>(tables: &'a TableSet<'_>, krate: CrateItemKey) -> Result
 }
 
 #[inline]
-fn normalize_impl_read(read: TableRead, placed: Option<PlacedCell>, impl_kind: Option<u8>) -> TableRead {
-    if let (TableRead::Impls { krate, bucket }, Some(cell), Some(kind)) = (read, placed, impl_kind) {
-        if bucket != ImplShelf::WHOLE_BUCKET && cell.kind == kind && cell.cell == ImplShelf::WHOLE_BUCKET {
+fn normalize_impl_read(
+    read: TableRead,
+    placed: Option<PlacedCell>,
+    impl_kind: Option<u8>,
+) -> TableRead {
+    if let (TableRead::Impls { krate, bucket }, Some(cell), Some(kind)) = (read, placed, impl_kind)
+    {
+        if bucket != ImplShelf::WHOLE_BUCKET
+            && cell.kind == kind
+            && cell.cell == ImplShelf::WHOLE_BUCKET
+        {
             return TableRead::Impls { krate, bucket: ImplShelf::WHOLE_BUCKET };
         }
     }
@@ -2982,15 +3368,17 @@ fn build_preplaced_base<'n>(
     widen_foreign: bool,
     widen_own: bool,
 ) -> Result<(CapVec<(TableRead, Option<PlacedCell>)>, CapVec<PlacedCell>), TaskError> {
-    let mut out =
-        {  CapVec::with_capacity(crate_count.saturating_add(krate_bytes.len())) };
+    let mut out = { CapVec::with_capacity(crate_count.saturating_add(krate_bytes.len())) };
     for krate in 0..crate_count {
         let Some(key) = NamesSource::crate_key(tables, krate) else {
             continue;
         };
-        let read = TableRead::Names(blaze_scope::names_cells::NameCell::Root { krate: key.prefix() });
+        let read =
+            TableRead::Names(blaze_scope::names_cells::NameCell::Root { krate: key.prefix() });
         let placed = keyer.key(tables, read)?;
-        {  out.push((read, placed)); }
+        {
+            out.push((read, placed));
+        }
     }
     for (&(_, krate_idx), &kb) in linked_crates.iter().zip(krate_bytes.iter()) {
         let widen_this = if krate_idx == 0 { widen_own } else { widen_foreign };
@@ -2998,13 +3386,17 @@ fn build_preplaced_base<'n>(
         let read = TableRead::Impls { krate: kb, bucket };
         let placed = keyer.key(tables, read)?;
         let read = normalize_impl_read(read, placed, impl_kind);
-        {  out.push((read, placed)); }
+        {
+            out.push((read, placed));
+        }
     }
     dedup_preplaced(&mut out);
-    let mut base_cells = {  CapVec::with_capacity(out.len()) };
+    let mut base_cells = { CapVec::with_capacity(out.len()) };
     for &(_, placed) in out.iter() {
         if let Some(cell) = placed {
-            {  base_cells.push(cell); }
+            {
+                base_cells.push(cell);
+            }
         }
     }
     Ok((out, base_cells))
@@ -3068,7 +3460,11 @@ impl BucketIndex {
                 let probed = keyer
                     .key(tables, probe)?
                     .and_then(ImplShelf::decode_widen_limits)
-                    .map(|(impl_kind, foreign_limit, own_limit)| WidenLimits { impl_kind, foreign_limit, own_limit });
+                    .map(|(impl_kind, foreign_limit, own_limit)| WidenLimits {
+                        impl_kind,
+                        foreign_limit,
+                        own_limit,
+                    });
                 cache.widen_limits = Some(probed);
                 probed
             }
@@ -3160,7 +3556,7 @@ impl BucketIndex {
             };
             if entry.preplaced_reads.is_none() {
                 let probe_cell = entry.probe_cell;
-                let mut out = {  CapVec::with_capacity(krate_bytes.len()) };
+                let mut out = { CapVec::with_capacity(krate_bytes.len()) };
                 for &kb in krate_bytes.iter() {
                     let read = TableRead::Impls { krate: kb, bucket: probe_cell };
                     let placed = keyer.key(tables, read)?;
@@ -3168,7 +3564,9 @@ impl BucketIndex {
                         continue;
                     }
                     let normalized = normalize_impl_read(read, placed, impl_kind);
-                    {  out.push((normalized, placed)); }
+                    {
+                        out.push((normalized, placed));
+                    }
                 }
                 dedup_preplaced(&mut out);
                 entry.preplaced_reads = Some(out);
@@ -3183,7 +3581,8 @@ impl BucketIndex {
 
     /// Replays `names.incoherent_crates()` once per body when stretch-reused.
     fn replay_incoherent<'n, S: NamesSource<'n>>(&mut self, names: S) {
-        if let Some(replay) = self.body_replay.as_mut().filter(|replay| !replay.incoherent_recorded) {
+        if let Some(replay) = self.body_replay.as_mut().filter(|replay| !replay.incoherent_recorded)
+        {
             replay.incoherent_recorded = true;
             if names.incoherent_crates().is_none() {
                 names.gap("which crates may write an incoherent inherent impl (the records were named no lang crates: `Records::name_lang_crates`)", None);
@@ -3201,7 +3600,6 @@ impl BucketIndex {
     /// Replays per-body `NameCell::Root` (`0..n`) and `Probe::UnreadTrait` reads associated with
     /// [`BucketIndex::tables_cache`], at most once per body. No-op when not stretch-reused.
     fn replay_tables_cache_reads<'n, S: NamesSource<'n>>(&mut self, names: S) {
-
         if self.tables_cache.as_ref().is_some_and(|c| c.bulk_enabled && c.initialized) {
             if let Some(r) = self.body_replay.as_mut() {
                 r.all_roots_recorded = true;
@@ -3229,12 +3627,19 @@ impl BucketIndex {
                 true
             }
         });
-        if let Some(cache) = self.tables_cache.as_ref().filter(|cache| need_unread && cache.initialized) {
+        if let Some(cache) =
+            self.tables_cache.as_ref().filter(|cache| need_unread && cache.initialized)
+        {
             let probes = self.table_reads.get_or_insert_with(|| BucketReadUnion::new());
             let unread_id = probes.id(u128::from_be_bytes(ProbeName::UNREAD.cell));
-            for (&(_, krate), &krate_bytes) in cache.linked_crates.iter().zip(cache.krate_bytes.iter()) {
+            for (&(_, krate), &krate_bytes) in
+                cache.linked_crates.iter().zip(cache.krate_bytes.iter())
+            {
                 if probes.mark(krate, unread_id) {
-                    names.impls_read(TableRead::Impls { krate: krate_bytes, bucket: ProbeName::UNREAD.cell });
+                    names.impls_read(TableRead::Impls {
+                        krate: krate_bytes,
+                        bucket: ProbeName::UNREAD.cell,
+                    });
                 }
             }
         }
@@ -3243,16 +3648,18 @@ impl BucketIndex {
     /// Replays per-body `TablesCache` and `Probe::Trait` reads for `trait_`, at most once per
     /// body/trait. No-op when not stretch-reused.
     fn replay_trait_any_filter_reads<'n, S: NamesSource<'n>>(&mut self, names: S, trait_: ItemKey) {
-
         self.replay_tables_cache_reads(names);
-        let need_trait = self.body_replay.as_mut().is_some_and(|r| r.any_traits_recorded.insert(trait_));
+        let need_trait =
+            self.body_replay.as_mut().is_some_and(|r| r.any_traits_recorded.insert(trait_));
         if !need_trait {
             return;
         }
         if let Some(cache) = self.tables_cache.as_mut().filter(|cache| {
             cache.bulk_enabled && cache.initialized && cache.trait_any_filter.contains_key(&trait_)
         }) {
-            {  cache.body_used_traits.push(trait_); }
+            {
+                cache.body_used_traits.push(trait_);
+            }
             return;
         }
         let Some(cache) = self.tables_cache.as_ref().filter(|c| c.initialized) else { return };
@@ -3260,7 +3667,8 @@ impl BucketIndex {
         let probe_cell = entry.probe_cell;
         let probes = self.table_reads.get_or_insert_with(|| BucketReadUnion::new());
         let probe_id = probes.id(u128::from_be_bytes(probe_cell));
-        for (&(_, krate), &krate_bytes) in cache.linked_crates.iter().zip(cache.krate_bytes.iter()) {
+        for (&(_, krate), &krate_bytes) in cache.linked_crates.iter().zip(cache.krate_bytes.iter())
+        {
             if probes.mark(krate, probe_id) {
                 names.impls_read(TableRead::Impls { krate: krate_bytes, bucket: probe_cell });
             }
@@ -3271,7 +3679,6 @@ impl BucketIndex {
     /// in O(K) with zero `TableSet` lookups, zero decoding, zero `ix.take` inserts, and zero
     /// sorting (rule 21).
     fn replay_cached_question<'n, S: NamesSource<'n>>(&mut self, names: S, ask: Ask) {
-
         if self.body_replay.is_none() {
             return;
         }
@@ -3325,15 +3732,18 @@ impl BucketIndex {
     /// Initializes [`BucketIndex::tables_cache`] in `self.alloc` (`HEADS_STRETCH_FRAME` under
     /// stretch reuse) on the first `Home::Any` trait question, and replays per-body
     /// `NameCell::Root` (`0..n`) + `Probe::UnreadTrait` reads on subsequent bodies in the stretch.
-    fn ensure_tables_cache<'n, S: NamesSource<'n>>(&mut self, names: S, tables: &TableSet<'_>) -> Result<(), TablesReadError> {
-
+    fn ensure_tables_cache<'n, S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        tables: &TableSet<'_>,
+    ) -> Result<(), TablesReadError> {
         if self.tables_cache.as_ref().is_some_and(|c| c.initialized) {
             self.replay_tables_cache_reads(names);
             return Ok(());
         }
         let bulk_enabled = self.tables_cache.as_ref().is_some_and(|c| c.bulk_enabled);
         let n = self.crate_state.len();
-        let mut linked_crates = {  CapVec::with_capacity(n) };
+        let mut linked_crates = { CapVec::with_capacity(n) };
         let mut linked_mask = 0u64;
         for krate in 0..n {
             if !self.crate_linked(names, krate) {
@@ -3343,25 +3753,36 @@ impl BucketIndex {
                 linked_mask |= 1u64 << krate;
             }
             let key = names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
-            {  linked_crates.push((key, krate)); }
+            {
+                linked_crates.push((key, krate));
+            }
         }
         if let Some(r) = self.body_replay.as_mut() {
             r.all_roots_recorded = true;
         }
-        let mut krate_bytes = {  CapVec::with_capacity(linked_crates.len()) };
-        let mut all_unread_reads = {  CapVec::with_capacity(linked_crates.len()) };
-        let mut probes = (!bulk_enabled).then(|| self.table_reads.get_or_insert_with(|| BucketReadUnion::new()));
-        let unread_id = probes.as_deref_mut().map(|p| p.id(u128::from_be_bytes(ProbeName::UNREAD.cell)));
+        let mut krate_bytes = { CapVec::with_capacity(linked_crates.len()) };
+        let mut all_unread_reads = { CapVec::with_capacity(linked_crates.len()) };
+        let mut probes =
+            (!bulk_enabled).then(|| self.table_reads.get_or_insert_with(|| BucketReadUnion::new()));
+        let unread_id =
+            probes.as_deref_mut().map(|p| p.id(u128::from_be_bytes(ProbeName::UNREAD.cell)));
         tables.with_any_unread(&linked_crates, |krate_ids, cached_reads| {
             for (&(_, krate), &(_, bytes)) in linked_crates.iter().zip(krate_ids.iter()) {
-                {  krate_bytes.push(bytes); }
+                {
+                    krate_bytes.push(bytes);
+                }
                 if let (Some(probes), Some(unread_id)) = (probes.as_deref_mut(), unread_id) {
                     if probes.mark(krate, unread_id) {
-                        names.impls_read(TableRead::Impls { krate: bytes, bucket: ProbeName::UNREAD.cell });
+                        names.impls_read(TableRead::Impls {
+                            krate: bytes,
+                            bucket: ProbeName::UNREAD.cell,
+                        });
                     }
                 }
             }
-            {  all_unread_reads.extend_from_slice(cached_reads); }
+            {
+                all_unread_reads.extend_from_slice(cached_reads);
+            }
         })?;
         if let Some(r) = self.body_replay.as_mut() {
             r.unread_recorded = true;
@@ -3395,7 +3816,6 @@ impl BucketIndex {
         lib_trait: LibKey,
         tables: &TableSet<'_>,
     ) -> Result<(), TablesReadError> {
-
         self.ensure_tables_cache(names, tables)?;
         if self.tables_cache.as_ref().is_some_and(|c| c.trait_any_filter.contains_key(&trait_)) {
             self.replay_trait_any_filter_reads(names, trait_);
@@ -3403,24 +3823,44 @@ impl BucketIndex {
         }
         let Some(cache) = self.tables_cache.as_mut() else { return Ok(()) };
         let bulk_enabled = cache.bulk_enabled;
-        let mut probes = (!bulk_enabled).then(|| self.table_reads.get_or_insert_with(|| BucketReadUnion::new()));
-        let entry = tables.with_any_trait(&cache.linked_crates, lib_trait, |krate_ids, name, cached_crates, cached_indexes, cached_reads| {
-            if let Some(probes) = probes.as_deref_mut() {
-                let probe_id = probes.id(u128::from_be_bytes(name.cell));
-                for (&(_, krate), &(_, krate_bytes)) in cache.linked_crates.iter().zip(krate_ids.iter()) {
-                    if probes.mark(krate, probe_id) {
-                        names.impls_read(TableRead::Impls { krate: krate_bytes, bucket: name.cell });
+        let mut probes =
+            (!bulk_enabled).then(|| self.table_reads.get_or_insert_with(|| BucketReadUnion::new()));
+        let entry = tables.with_any_trait(
+            &cache.linked_crates,
+            lib_trait,
+            |krate_ids, name, cached_crates, cached_indexes, cached_reads| {
+                if let Some(probes) = probes.as_deref_mut() {
+                    let probe_id = probes.id(u128::from_be_bytes(name.cell));
+                    for (&(_, krate), &(_, krate_bytes)) in
+                        cache.linked_crates.iter().zip(krate_ids.iter())
+                    {
+                        if probes.mark(krate, probe_id) {
+                            names.impls_read(TableRead::Impls {
+                                krate: krate_bytes,
+                                bucket: name.cell,
+                            });
+                        }
                     }
                 }
-            }
-            let crates = {  <[_]>::to_vec(cached_crates) };
-            let indexes = {  <[_]>::to_vec(cached_indexes) };
-            let reads = {  <[_]>::to_vec(cached_reads) };
-            TraitAnyFilter { probe_cell: name.cell, crates, indexes, reads, preplaced_reads: None }
-        })?;
-        { cache.trait_any_filter.insert(trait_, entry); }
+                let crates = { <[_]>::to_vec(cached_crates) };
+                let indexes = { <[_]>::to_vec(cached_indexes) };
+                let reads = { <[_]>::to_vec(cached_reads) };
+                TraitAnyFilter {
+                    probe_cell: name.cell,
+                    crates,
+                    indexes,
+                    reads,
+                    preplaced_reads: None,
+                }
+            },
+        )?;
+        {
+            cache.trait_any_filter.insert(trait_, entry);
+        }
         if bulk_enabled {
-            {  cache.body_used_traits.push(trait_); }
+            {
+                cache.body_used_traits.push(trait_);
+            }
         }
         if let Some(r) = self.body_replay.as_mut() {
             r.any_traits_recorded.insert(trait_);
@@ -3434,8 +3874,15 @@ impl BucketIndex {
     /// question asked before is not asked again; under stretch reuse its exact `Recorder` reads
     /// are replayed in O(K) via [`Self::replay_cached_question`]. Returns how many rows this call
     /// filed.
-    pub(crate) fn admit_tables<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask, tables: &TableSet<'_>) -> Result<usize, AdmitError> {
-    let alloc = std::alloc::Global;
+    pub(crate) fn admit_tables<'n, S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        keys: &Keys,
+        home: Homes,
+        ask: Ask,
+        tables: &TableSet<'_>,
+    ) -> Result<usize, AdmitError> {
+        let alloc = std::alloc::Global;
 
         tables.ensure_readable()?;
         let asked = match ask {
@@ -3462,7 +3909,9 @@ impl BucketIndex {
             used_incoherent = true;
             if let Some(digest) = self.indexed.incoherent {
                 self.replay_incoherent(names);
-                {  reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest }); }
+                {
+                    reads.push(BucketRead { krate: 0, bucket: INCOHERENT_FACT, answer: digest });
+                }
             } else {
                 if let Some(body) = self.body_replay.as_mut() {
                     body.incoherent_recorded = true;
@@ -3489,17 +3938,22 @@ impl BucketIndex {
         // a names-log gap and `Ok(0)`, so the body went on to that wrong answer.
         let shapes = asked_shapes(names, keys, shape)?;
         let lib_trait = match trait_ {
-            Some(t) => Some(keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey { of: "the trait an impl question is about", key: t })?),
+            Some(t) => Some(keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey {
+                of: "the trait an impl question is about",
+                key: t,
+            })?),
             None => None,
         };
         // When `home` admits all linked crates for a trait question, share the stretch
         // `NoImplsOf` precheck across shapes so `candidates_in` only visits matching holders.
-        let uses_any_filter = matches!((trait_, lib_trait), (Some(_), Some(_))) && [all, bare, blanket].contains(&Home::Any);
+        let uses_any_filter = matches!((trait_, lib_trait), (Some(_), Some(_)))
+            && [all, bare, blanket].contains(&Home::Any);
         let mut crates = CapVec::new();
         let mut indexes = CapVec::new();
         if let (true, Some(t), Some(lib_t)) = (uses_any_filter, trait_, lib_trait) {
             self.ensure_trait_any_filter(names, t, lib_t, tables)?;
-            if let Some(entry) = self.tables_cache.as_ref().and_then(|c| c.trait_any_filter.get(&t)) {
+            if let Some(entry) = self.tables_cache.as_ref().and_then(|c| c.trait_any_filter.get(&t))
+            {
                 crates.extend_from_slice(&entry.crates);
                 indexes.extend_from_slice(&entry.indexes);
             }
@@ -3534,7 +3988,11 @@ impl BucketIndex {
                         if record_replay {
                             replay_roots.push(krate);
                         }
-                        let cached_mask = self.tables_cache.as_ref().filter(|c| c.initialized).map(|c| c.linked_mask);
+                        let cached_mask = self
+                            .tables_cache
+                            .as_ref()
+                            .filter(|c| c.initialized)
+                            .map(|c| c.linked_mask);
                         let linked = match cached_mask {
                             Some(mask) if krate < 64 => {
                                 self.replay_root(names, krate);
@@ -3545,7 +4003,8 @@ impl BucketIndex {
                         if !linked {
                             continue;
                         }
-                        let key = names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
+                        let key =
+                            names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
                         crates.push(key);
                         indexes.push(krate);
                     }
@@ -3553,13 +4012,17 @@ impl BucketIndex {
             } else {
                 // The crates asked, in index order: those `home` admits that the program links.
                 for krate in 0..self.crate_state.len() {
-                    if !(self.admits(all, krate) || self.admits(bare, krate) || self.admits(blanket, krate)) {
+                    if !(self.admits(all, krate)
+                        || self.admits(bare, krate)
+                        || self.admits(blanket, krate))
+                    {
                         continue;
                     }
                     if record_replay {
                         replay_roots.push(krate);
                     }
-                    let cached_mask = self.tables_cache.as_ref().filter(|c| c.initialized).map(|c| c.linked_mask);
+                    let cached_mask =
+                        self.tables_cache.as_ref().filter(|c| c.initialized).map(|c| c.linked_mask);
                     let linked = match cached_mask {
                         Some(mask) if krate < 64 => {
                             self.replay_root(names, krate);
@@ -3572,7 +4035,8 @@ impl BucketIndex {
                     }
                     // Never skipped without a word: a crate the home admits whose tables are not asked
                     // would leave its impls out of the answer unseen.
-                    let key = names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
+                    let key =
+                        names.crate_key(krate).ok_or(TablesReadError::NoCrateKey { krate })?;
                     crates.push(key);
                     indexes.push(krate);
                 }
@@ -3602,7 +4066,9 @@ impl BucketIndex {
             let note = |holder: usize, slot: usize, read: ImplRead| {
                 let row = match read {
                     ImplRead::Filter { krate, probe, may_hold } => {
-                        if (uses_any_filter || width != 0) && matches!(probe, Probe::Trait(_) | Probe::UnreadTrait) {
+                        if (uses_any_filter || width != 0)
+                            && matches!(probe, Probe::Trait(_) | Probe::UnreadTrait)
+                        {
                             return;
                         }
                         let Some(&krate_idx) = indexes.as_slice().get(holder) else {
@@ -3625,7 +4091,10 @@ impl BucketIndex {
                             cells_log.borrow_mut().push((krate_idx, krate_bytes, name.cell));
                         }
                         if probes.mark(krate_idx, id) {
-                            names.impls_read(TableRead::Impls { krate: krate_bytes, bucket: name.cell });
+                            names.impls_read(TableRead::Impls {
+                                krate: krate_bytes,
+                                bucket: name.cell,
+                            });
                         }
                         BucketRead { krate, bucket: name.fact, answer: u64::from(may_hold) }
                     }
@@ -3641,7 +4110,9 @@ impl BucketIndex {
                         BucketRead { krate: first16(krate.0), bucket: digest, answer: digest }
                     }
                 };
-                {  rows.borrow_mut().push(row); }
+                {
+                    rows.borrow_mut().push(row);
+                }
             };
             let found = match lib_trait {
                 Some(t) => candidates_in(&crates, t, *s, tables),
@@ -3656,7 +4127,10 @@ impl BucketIndex {
                 if !crates.as_slice().get(at).is_some_and(|c| row.impl_.is_of(*c)) {
                     return Err(TablesReadError::Crate { impl_: row.impl_ }.into());
                 }
-                let &krate = indexes.as_slice().get(at).ok_or(TablesReadError::Crate { impl_: row.impl_ })?;
+                let &krate = indexes
+                    .as_slice()
+                    .get(at)
+                    .ok_or(TablesReadError::Crate { impl_: row.impl_ })?;
                 let filing = filing_of(names, &row)?;
                 if record_replay && matches!(filing.path_self, Some(PathSelf::Inherent)) {
                     replay_incoherent_checked.push(krate);
@@ -3671,10 +4145,22 @@ impl BucketIndex {
             if narrow {
                 let kept = remaining.into_inner();
                 for (to, &from) in kept.iter().enumerate() {
-                    let key = *crates.as_slice().get(from).ok_or(TablesReadError::NoCrateKey { krate: from })?;
-                    let index = *indexes.as_slice().get(from).ok_or(TablesReadError::NoCrateKey { krate: from })?;
-                    *crates.as_mut_slice().get_mut(to).ok_or(TablesReadError::NoCrateKey { krate: to })? = key;
-                    *indexes.as_mut_slice().get_mut(to).ok_or(TablesReadError::NoCrateKey { krate: to })? = index;
+                    let key = *crates
+                        .as_slice()
+                        .get(from)
+                        .ok_or(TablesReadError::NoCrateKey { krate: from })?;
+                    let index = *indexes
+                        .as_slice()
+                        .get(from)
+                        .ok_or(TablesReadError::NoCrateKey { krate: from })?;
+                    *crates
+                        .as_mut_slice()
+                        .get_mut(to)
+                        .ok_or(TablesReadError::NoCrateKey { krate: to })? = key;
+                    *indexes
+                        .as_mut_slice()
+                        .get_mut(to)
+                        .ok_or(TablesReadError::NoCrateKey { krate: to })? = index;
                 }
                 crates.truncate(kept.len());
                 indexes.truncate(kept.len());
@@ -3682,27 +4168,38 @@ impl BucketIndex {
         }
         self.indexed.asks += 1;
         // This diagnostic counter saturates. The exact count is returned below.
-        self.indexed.from_index = self.indexed.from_index.saturating_add(u32::try_from(filed).unwrap_or(u32::MAX));
+        self.indexed.from_index =
+            self.indexed.from_index.saturating_add(u32::try_from(filed).unwrap_or(u32::MAX));
         reads.sort_unstable();
         dedup_sorted(&mut reads);
         let (own, replay) = if record_replay {
-            let own = {  <[_]>::to_vec(&reads) };
+            let own = { <[_]>::to_vec(&reads) };
             replay_cells.sort_unstable();
             dedup_sorted(&mut replay_cells);
-            let cells = {  <[_]>::to_vec(&replay_cells) };
+            let cells = { <[_]>::to_vec(&replay_cells) };
             replay_roots.sort_unstable();
             dedup_sorted(&mut replay_roots);
-            let root_crates = {  <[_]>::to_vec(&replay_roots) };
+            let root_crates = { <[_]>::to_vec(&replay_roots) };
             replay_incoherent_checked.sort_unstable();
             dedup_sorted(&mut replay_incoherent_checked);
-            let incoherent_checked_crates = {  <[_]>::to_vec(&replay_incoherent_checked) };
-            (own, asked::ImplsCellReplay { cells, root_crates, incoherent_checked_crates, used_incoherent })
+            let incoherent_checked_crates = { <[_]>::to_vec(&replay_incoherent_checked) };
+            (
+                own,
+                asked::ImplsCellReplay {
+                    cells,
+                    root_crates,
+                    incoherent_checked_crates,
+                    used_incoherent,
+                },
+            )
         } else {
             (reads, asked::ImplsCellReplay::empty_in())
         };
         match ask {
             Ask::Trait(t, shape) => {
-                self.indexed.trait_reads.insert((t, shape), asked::TraitReads { own, uses_any_filter, replay });
+                self.indexed
+                    .trait_reads
+                    .insert((t, shape), asked::TraitReads { own, uses_any_filter, replay });
             }
             Ask::Inherent(shape) => {
                 self.indexed.inherent_reads.insert(shape, asked::InherentReads { own, replay });
@@ -3716,7 +4213,14 @@ impl BucketIndex {
 /// tables stand behind (rule 78), each tested equal (tests/front2_buckets_order.rs).
 pub trait BucketSource {
     /// Files what `ask` at `home` can be answered from; how many impls it filed.
-    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError>;
+    fn admit<'n, S: NamesSource<'n>>(
+        &self,
+        b: &mut Buckets,
+        names: S,
+        keys: &Keys,
+        home: Homes,
+        ask: Ask,
+    ) -> Result<usize, AdmitError>;
 }
 
 /// Today's index: whole crates by their rows ([`Buckets::admit`]), else the items records'
@@ -3724,32 +4228,45 @@ pub trait BucketSource {
 pub struct ItemsIndex;
 
 impl BucketSource for ItemsIndex {
-    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError> {
+    fn admit<'n, S: NamesSource<'n>>(
+        &self,
+        b: &mut Buckets,
+        names: S,
+        keys: &Keys,
+        home: Homes,
+        ask: Ask,
+    ) -> Result<usize, AdmitError> {
         let whole = b.admit(names, home);
         Ok(whole + b.admit_asked(names, keys, home, ask)?)
     }
 }
 
 impl BucketSource for TableSet<'_> {
-    fn admit<'n, S: NamesSource<'n>>(&self, b: &mut Buckets, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError> {
+    fn admit<'n, S: NamesSource<'n>>(
+        &self,
+        b: &mut Buckets,
+        names: S,
+        keys: &Keys,
+        home: Homes,
+        ask: Ask,
+    ) -> Result<usize, AdmitError> {
         b.admit_tables(names, keys, home, ask, self)
     }
 }
 
 #[cfg(test)]
 mod read_id_tests {
-    use blaze_ty::{ImplId, SelfShapeKey, TraitId};
     use super::{
-        BucketRead, BucketReadUnion, CapVec, Cell, ContentId, CrateItemKey,
-        FRAMED_ALIGN, FramedView, Held, ImplIndexError, ImplLookupError, ImplPart,
-        ImplRead, ImplRecords, ImplShelf, ImplShelfOpts, ImplTables, IntTy, ItemKey,
-        LayoutOwner, LibKey, NoTables, PlacedCell, Probe, RecordKind, SelfShape, Shape,
-        SharedPages, ShelfError, ShelfSource, TableRead, TableSet, TablesError, UintTy, Vec,
-        align_16, asked, asked_shapes_with_lib, bucket_cell, candidates_in, check_framed,
-        checker_shape, dedup_sorted, delta_impl_tables, first16, first_read, framed,
-        framed_with_rows, impl_tables_out, read_u32_le, row_answers, self_shape, surface,
-        write_impl_tables,
+        BucketRead, BucketReadUnion, CapVec, Cell, ContentId, CrateItemKey, FRAMED_ALIGN,
+        FramedView, Held, ImplIndexError, ImplLookupError, ImplPart, ImplRead, ImplRecords,
+        ImplShelf, ImplShelfOpts, ImplTables, IntTy, ItemKey, LayoutOwner, LibKey, NoTables,
+        PlacedCell, Probe, RecordKind, SelfShape, Shape, SharedPages, ShelfError, ShelfSource,
+        TableRead, TableSet, TablesError, UintTy, Vec, align_16, asked, asked_shapes_with_lib,
+        bucket_cell, candidates_in, check_framed, checker_shape, dedup_sorted, delta_impl_tables,
+        first_read, first16, framed, framed_with_rows, impl_tables_out, read_u32_le, row_answers,
+        self_shape, surface, write_impl_tables,
     };
+    use blaze_ty::{ImplId, SelfShapeKey, TraitId};
 
     #[test]
     fn arbitrary_integer_heads_match_exact_and_inferred_queries_in_both_indexes() {
@@ -3768,13 +4285,23 @@ mod read_id_tests {
             assert_eq!(checker_shape(row), Ok(Some(shape)));
             assert!(row_answers(row, shape) && row_answers(row, Shape::AnyInt));
             assert!(!row_answers(row, opposite));
-            assert_eq!(crate::must_ok(asked_shapes_with_lib(shape, &lib), "integer rows").as_slice(), &[row]);
-            let head = Head::Named(crate::must_some(blaze_scope::builtin_type_in(name, true), "integer builtin").key);
-            assert_eq!(crate::must_ok(asked::heads_of_with_lib(shape, &lib), "integer heads").as_slice(), &[(head, shape)]);
+            assert_eq!(
+                crate::must_ok(asked_shapes_with_lib(shape, &lib), "integer rows").as_slice(),
+                &[row]
+            );
+            let head = Head::Named(
+                crate::must_some(blaze_scope::builtin_type_in(name, true), "integer builtin").key,
+            );
+            assert_eq!(
+                crate::must_ok(asked::heads_of_with_lib(shape, &lib), "integer heads").as_slice(),
+                &[(head, shape)]
+            );
         }
 
-        let rows = crate::must_ok(asked_shapes_with_lib(Shape::AnyInt, &lib), "inferred integer rows");
-        let heads = crate::must_ok(asked::heads_of_with_lib(Shape::AnyInt, &lib), "inferred integer heads");
+        let rows =
+            crate::must_ok(asked_shapes_with_lib(Shape::AnyInt, &lib), "inferred integer rows");
+        let heads =
+            crate::must_ok(asked::heads_of_with_lib(Shape::AnyInt, &lib), "inferred integer heads");
         // Every width 1..=128, plus the pointer-sized type, for each sign.
         assert_eq!(rows.len(), 2 * (128 + 1));
         assert_eq!(heads.len(), rows.len());
@@ -3804,7 +4331,8 @@ mod read_id_tests {
         // bucket before marking it, exactly where an alias would lose its dependency.
         let collected = |second_slot| {
             let mut words = Vec::new();
-            [(id_a, a), (second_slot, b)].into_iter()
+            [(id_a, a), (second_slot, b)]
+                .into_iter()
                 .filter_map(|(id, cell)| first_read(&mut words, id).then_some(cell))
                 .collect::<Vec<_>>()
         };
@@ -3839,9 +4367,11 @@ mod read_id_tests {
 
     #[test]
     fn independent_pages_keep_their_own_schema_and_lifetime() {
-
         {
-            let file = crate::must_ok(blaze_zir::ZirFile::parse("fn mapped() {}"), "parse mapped function");
+            let file = crate::must_ok(
+                blaze_zir::ZirFile::parse("fn mapped() {}"),
+                "parse mapped function",
+            );
             let encoded = blaze_format::to_bytes(&file, blaze_format::Own);
             drop(file);
             let mut words = CapVec::new();
@@ -3875,11 +4405,30 @@ mod read_id_tests {
             b[16] = id;
             LibKey(ContentId(b))
         };
-        let shape = |id: u8| crate::must_ok(SelfShape::new(surface::Shape::Def(item(id))), "valid shape");
+        let shape =
+            |id: u8| crate::must_ok(SelfShape::new(surface::Shape::Def(item(id))), "valid shape");
         let rows = [
-            surface::ImplRow { impl_: item(1), trait_: Some(item(100)), shape: shape(200), flags: surface::ImplFlags::NONE, header: ContentId([1; 32]) },
-            surface::ImplRow { impl_: item(2), trait_: None, shape: shape(201), flags: surface::ImplFlags::NONE, header: ContentId([2; 32]) },
-            surface::ImplRow { impl_: item(3), trait_: Some(item(101)), shape: SelfShape::BLANKET, flags: surface::ImplFlags::NONE, header: ContentId([3; 32]) },
+            surface::ImplRow {
+                impl_: item(1),
+                trait_: Some(item(100)),
+                shape: shape(200),
+                flags: surface::ImplFlags::NONE,
+                header: ContentId([1; 32]),
+            },
+            surface::ImplRow {
+                impl_: item(2),
+                trait_: None,
+                shape: shape(201),
+                flags: surface::ImplFlags::NONE,
+                header: ContentId([2; 32]),
+            },
+            surface::ImplRow {
+                impl_: item(3),
+                trait_: Some(item(101)),
+                shape: SelfShape::BLANKET,
+                flags: surface::ImplFlags::NONE,
+                header: ContentId([3; 32]),
+            },
         ];
         let built = crate::must_ok(surface::build_impl_index(krate, &rows), "build_impl_index");
         let mut row_idx = CapVec::new();
@@ -3920,20 +4469,31 @@ mod read_id_tests {
 
         assert!(check_framed(krate, &aligned_bytes[..raw.len() - 1]).is_err());
         aligned_bytes[first_length..first_length + 4].fill(0);
-        assert_eq!(check_framed(krate, aligned_bytes), Err(ShelfError::Malformed { krate, at: first_length }));
+        assert_eq!(
+            check_framed(krate, aligned_bytes),
+            Err(ShelfError::Malformed { krate, at: first_length })
+        );
         aligned_bytes.copy_from_slice(&raw);
         let row_at = read_u32_le(aligned_bytes, 44) as usize;
         aligned_bytes.copy_within(row_at..row_at + 32, row_at + 32);
-        assert_eq!(check_framed(krate, aligned_bytes),
-            Err(ShelfError::Malformed { krate, at: row_at + 32 }));
+        assert_eq!(
+            check_framed(krate, aligned_bytes),
+            Err(ShelfError::Malformed { krate, at: row_at + 32 })
+        );
         for at in [16, 32, 40, 44, 48] {
             aligned_bytes.copy_from_slice(&raw);
             aligned_bytes[at..at + 4].fill(255);
-            assert!(matches!(check_framed(krate, aligned_bytes), Err(ShelfError::Malformed { .. })));
+            assert!(matches!(
+                check_framed(krate, aligned_bytes),
+                Err(ShelfError::Malformed { .. })
+            ));
         }
         aligned_bytes.copy_from_slice(&raw);
         aligned_bytes[52..56].reverse();
-        assert_eq!(check_framed(krate, aligned_bytes), Err(ShelfError::Malformed { krate, at: 52 }));
+        assert_eq!(
+            check_framed(krate, aligned_bytes),
+            Err(ShelfError::Malformed { krate, at: 52 })
+        );
 
         // Put onto the workspace slab and verify reads.
         let mut shelf = ImplShelf::new(ImplShelfOpts {});
@@ -3946,7 +4506,10 @@ mod read_id_tests {
         }
 
         // Old `bzimpl2` magic must be refused cleanly.
-        assert!(matches!(check_framed(krate, b"bzimpl2\0\0\0\0\0\0\0\0\0"), Err(ShelfError::Malformed { at: 0, .. })));
+        assert!(matches!(
+            check_framed(krate, b"bzimpl2\0\0\0\0\0\0\0\0\0"),
+            Err(ShelfError::Malformed { at: 0, .. })
+        ));
     }
 
     #[test]
@@ -3963,25 +4526,37 @@ mod read_id_tests {
             assert!(reader.take_notes().is_empty());
             // SAFETY: the directory checker is the real DirectoryView::read, with
             // a counter. The same slot retains the identical immutable range.
-            let view = crate::must_ok(unsafe {
-                reader.open_impl(krate, ImplPart::Directory, |bytes| {
-                    checks.set(checks.get() + 1);
-                    surface::DirectoryView::read(bytes)
-                }, |bytes| Ok(surface::DirectoryView::trusted(bytes)))
-            }, "verified directory");
+            let view = crate::must_ok(
+                unsafe {
+                    reader.open_impl(
+                        krate,
+                        ImplPart::Directory,
+                        |bytes| {
+                            checks.set(checks.get() + 1);
+                            surface::DirectoryView::read(bytes)
+                        },
+                        |bytes| Ok(surface::DirectoryView::trusted(bytes)),
+                    )
+                },
+                "verified directory",
+            );
             assert_eq!(view.krate(), krate);
         }
         assert_eq!(checks.get(), 1);
         struct Pages<'a>(&'a [u8]);
         impl ShelfSource for Pages<'_> {
-            fn framed(&self, _: CrateItemKey) -> Option<&[u8]> { Some(self.0) }
+            fn framed(&self, _: CrateItemKey) -> Option<&[u8]> {
+                Some(self.0)
+            }
         }
         let source = Pages(crate::must_some(shelf.framed_bytes(krate), "framed bytes"));
         let shared = SharedPages::new(&source);
         let empty = ImplShelf::new(ImplShelfOpts {});
         let malformed = Pages(b"cut");
-        assert!(matches!(TableSet::paged(&empty, &malformed).directory(krate),
-            Err(NoTables { frame: Some(ShelfError::Malformed { at: 0, .. }), .. })));
+        assert!(matches!(
+            TableSet::paged(&empty, &malformed).directory(krate),
+            Err(NoTables { frame: Some(ShelfError::Malformed { at: 0, .. }), .. })
+        ));
         let missing = NoTables { krate, record: RecordKind::Directory, frame: None };
         let page = crate::must_ok(shared.open(krate, missing), "pin layout");
         let LayoutOwner::Shared(descriptor) = &page.layout else { panic!("expected shared page") };
@@ -3992,15 +4567,26 @@ mod read_id_tests {
             assert_eq!(reader.content_id(krate), Ok(expected));
             assert_eq!(descriptor.digest.get(), Some(&expected));
             let Held::Paged { opened, .. } = &reader.held else { panic!("expected paged reader") };
-            assert!(core::ptr::eq(crate::must_some(opened.borrow().get(&krate), "cached page").layout(), page.layout()));
+            assert!(core::ptr::eq(
+                crate::must_some(opened.borrow().get(&krate), "cached page").layout(),
+                page.layout()
+            ));
             assert!(reader.take_notes().is_empty());
             // SAFETY: the directory check validates the exact range borrowed from source.
-            crate::must_ok(unsafe {
-                reader.open_impl(krate, ImplPart::Directory, |bytes| {
-                    checks.set(checks.get() + 1);
-                    surface::DirectoryView::read(bytes)
-                }, |bytes| Ok(surface::DirectoryView::trusted(bytes)))
-            }, "verified paged directory");
+            crate::must_ok(
+                unsafe {
+                    reader.open_impl(
+                        krate,
+                        ImplPart::Directory,
+                        |bytes| {
+                            checks.set(checks.get() + 1);
+                            surface::DirectoryView::read(bytes)
+                        },
+                        |bytes| Ok(surface::DirectoryView::trusted(bytes)),
+                    )
+                },
+                "verified paged directory",
+            );
         }
         assert_eq!(checks.get(), 2, "one check per owner across all paged readers");
         drop(shared);
@@ -4009,8 +4595,14 @@ mod read_id_tests {
         raw[table.layout.dir_off] ^= 1;
         crate::must_ok(shelf.upsert_framed(krate, &raw), "valid framing with corrupt directory");
         let reader = TableSet::lent(&shelf);
-        assert!(matches!(reader.directory_view(krate), Err(ImplLookupError::Format { record: RecordKind::Directory, .. })));
-        assert_eq!(crate::must_ok(reader.filter_view(krate), "separate valid filter").krate(), krate);
+        assert!(matches!(
+            reader.directory_view(krate),
+            Err(ImplLookupError::Format { record: RecordKind::Directory, .. })
+        ));
+        assert_eq!(
+            crate::must_ok(reader.filter_view(krate), "separate valid filter").krate(),
+            krate
+        );
     }
 
     #[test]
@@ -4022,7 +4614,8 @@ mod read_id_tests {
             bytes[16] = b;
             LibKey(ContentId(bytes))
         };
-        let shape = |id: u8| crate::must_ok(SelfShape::new(surface::Shape::Def(item(id))), "valid shape");
+        let shape =
+            |id: u8| crate::must_ok(SelfShape::new(surface::Shape::Def(item(id))), "valid shape");
         let row_v1 = [surface::ImplRow {
             impl_: item(1),
             trait_: None,
@@ -4049,8 +4642,14 @@ mod read_id_tests {
         crate::must_ok(shelf.upsert_framed(krate, &raw_v1), "wave 0 upsert");
         let before = crate::must_ok(TableSet::lent(&shelf).content_id(krate), "original snapshot");
         assert_eq!(before, impl_tables_out(&built_v1));
-        assert!(matches!(shelf.put_framed(krate, &raw_v2), Err(ShelfError::Twice(_))), "strict put_framed still refuses duplicates");
-        crate::must_ok(shelf.upsert_framed(krate, &raw_v2), "wave 1 re-entry upsert must replace instead of failing Twice");
+        assert!(
+            matches!(shelf.put_framed(krate, &raw_v2), Err(ShelfError::Twice(_))),
+            "strict put_framed still refuses duplicates"
+        );
+        crate::must_ok(
+            shelf.upsert_framed(krate, &raw_v2),
+            "wave 1 re-entry upsert must replace instead of failing Twice",
+        );
         assert_eq!(shelf.len(), 1);
         let set = TableSet::lent(&shelf);
         assert_ne!(before, crate::must_ok(set.content_id(krate), "replacement snapshot"));
@@ -4075,8 +4674,20 @@ mod read_id_tests {
         let tr = item_in(k1, 90);
         let sh1 = crate::must_ok(SelfShape::new(surface::Shape::Def(item_in(k1, 80))), "sh1");
         let sh2 = crate::must_ok(SelfShape::new(surface::Shape::Def(item_in(k2, 81))), "sh2");
-        let r1 = [surface::ImplRow { impl_: item_in(k1, 1), trait_: Some(tr), shape: sh1, flags: surface::ImplFlags::NONE, header: ContentId([1; 32]) }];
-        let r2 = [surface::ImplRow { impl_: item_in(k2, 2), trait_: Some(tr), shape: sh2, flags: surface::ImplFlags::NONE, header: ContentId([2; 32]) }];
+        let r1 = [surface::ImplRow {
+            impl_: item_in(k1, 1),
+            trait_: Some(tr),
+            shape: sh1,
+            flags: surface::ImplFlags::NONE,
+            header: ContentId([1; 32]),
+        }];
+        let r2 = [surface::ImplRow {
+            impl_: item_in(k2, 2),
+            trait_: Some(tr),
+            shape: sh2,
+            flags: surface::ImplFlags::NONE,
+            header: ContentId([2; 32]),
+        }];
         let b1 = crate::must_ok(surface::build_impl_index(k1, &r1), "b1");
         let b2 = crate::must_ok(surface::build_impl_index(k2, &r2), "b2");
 
@@ -4093,7 +4704,10 @@ mod read_id_tests {
         let set = TableSet::lent(&shelf);
         for (krate, records) in [(k1, &b1), (k2, &b2)] {
             for bucket in records.buckets.iter() {
-                assert_eq!(crate::must_ok(set.bucket(krate, bucket.id), "packed bucket"), &bucket.bytes[..]);
+                assert_eq!(
+                    crate::must_ok(set.bucket(krate, bucket.id), "packed bucket"),
+                    &bucket.bytes[..]
+                );
             }
         }
         let linked = [(k1, 0usize), (k2, 1usize)];
@@ -4108,24 +4722,43 @@ mod read_id_tests {
             }
         };
         let mut found = candidates_in(&listed, tr, sh2, &set).recording(&note);
-        assert_eq!(crate::must_ok(crate::must_some(found.next(), "shape in second crate"), "impl row").impl_, r2[0].impl_);
+        assert_eq!(
+            crate::must_ok(crate::must_some(found.next(), "shape in second crate"), "impl row")
+                .impl_,
+            r2[0].impl_
+        );
         assert_eq!(holder.get(), 1);
         assert!(found.next().is_none());
 
         let h1 = surface::BucketKey::of(&r1[0]).hash();
         let mut holders = CapVec::new();
         let mut reads = CapVec::new();
-        crate::must_ok(set.any_bucket_holders(&linked, h1, &mut holders, &mut reads), "any_bucket_holders");
+        crate::must_ok(
+            set.any_bucket_holders(&linked, h1, &mut holders, &mut reads),
+            "any_bucket_holders",
+        );
         assert_eq!(holders.as_slice(), &[(k1, 0)]);
         assert_eq!(reads.len(), 2, "Rule 21: must record TableRead::Impls for every linked crate");
-        assert_eq!(reads[0], TableRead::Impls { krate: first16(k1.0).to_be_bytes(), bucket: bucket_cell(h1) });
-        assert_eq!(reads[1], TableRead::Impls { krate: first16(k2.0).to_be_bytes(), bucket: bucket_cell(h1) });
+        assert_eq!(
+            reads[0],
+            TableRead::Impls { krate: first16(k1.0).to_be_bytes(), bucket: bucket_cell(h1) }
+        );
+        assert_eq!(
+            reads[1],
+            TableRead::Impls { krate: first16(k2.0).to_be_bytes(), bucket: bucket_cell(h1) }
+        );
 
         // Absent bucket returns 0 holders while still recording Rule-21 reads for every linked crate.
-        let absent = surface::BucketKey::Inherent { shape: crate::must_ok(SelfShape::new(surface::Shape::Bool), "bool") }.hash();
+        let absent = surface::BucketKey::Inherent {
+            shape: crate::must_ok(SelfShape::new(surface::Shape::Bool), "bool"),
+        }
+        .hash();
         holders.clear();
         reads.clear();
-        crate::must_ok(set.any_bucket_holders(&linked, absent, &mut holders, &mut reads), "absent bucket");
+        crate::must_ok(
+            set.any_bucket_holders(&linked, absent, &mut holders, &mut reads),
+            "absent bucket",
+        );
         assert!(holders.is_empty());
         assert_eq!(reads.len(), 2);
     }
@@ -4151,7 +4784,11 @@ mod read_id_tests {
             name: "demo",
             key: krate_key,
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/0/src/lib.rs",
             shown_from: "/0/",
             features: &[],
@@ -4162,20 +4799,32 @@ mod read_id_tests {
         let src_v1: &'static str = "#![no_core]\npub trait Tr {}\npub struct A;\npub struct B;\nmod m1 {\n    use super::{A, Tr};\n    impl Tr for A {}\n    impl A { pub fn f() {} }\n}\nmod m2 {\n    use super::{B, Tr};\n    impl Tr for B {}\n}\n";
         let src_v2: &'static str = "#![no_core]\npub trait Tr {}\npub struct A;\npub struct B;\npub struct C;\nmod m1 {\n    use super::{A, Tr};\n    impl Tr for A {}\n    impl A { pub fn f() {} }\n}\nmod m2 {\n    use super::{B, C, Tr};\n    impl Tr for B {}\n    impl Tr for C {}\n    impl C { pub fn g() {} }\n}\n";
 
-        let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+        let bump = std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_scope::resolve::ScopeStorage::default(),
+        ));
         let names_v1: &'static blaze_scope::resolve::Names<'static> =
-            &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v1), &Serial, bump), "v1")));
+            &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(
+                resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v1), &Serial, bump),
+                "v1",
+            )));
         let names_v2: &'static blaze_scope::resolve::Names<'static> =
-            &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v2), &Serial, bump), "v2")));
+            &*std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(
+                resolve_crates(&[make_input()], Sysroot::default(), &Single(src_v2), &Serial, bump),
+                "v2",
+            )));
 
         // Solved Names have no items-record rows. Exercise the same serialized
         // rows that the delta task receives from the records-backed source.
         let rows_of = |names: &'static blaze_scope::resolve::Names<'static>| {
             let encoded = crate::must_ok(encode_for(names.crates()[0], false), "encode impl rows");
-            let items = crate::must_ok(ItemsRecord::open(aligned(&encoded, bump)), "open impl rows");
+            let items =
+                crate::must_ok(ItemsRecord::open(aligned(&encoded, bump)), "open impl rows");
             let mut rows = { CapVec::with_capacity(items.impls()) };
             for i in 0..items.impls() {
-                rows.push(crate::must_some(crate::must_ok(items.impl_at(i), "read impl"), "impl row"));
+                rows.push(crate::must_some(
+                    crate::must_ok(items.impl_at(i), "read impl"),
+                    "impl row",
+                ));
             }
             rows
         };
@@ -4187,7 +4836,10 @@ mod read_id_tests {
         let mut framed_v1 = framed_with_rows(&full_v1.records, &idx_v1);
         // A malformed nested record must never become a deleted impl in a
         // successful delta, even when the outer frame still checks out.
-        let frame = crate::must_ok(FramedView::open_header_unaligned(krate_key, &framed_v1), "open previous frame");
+        let frame = crate::must_ok(
+            FramedView::open_header_unaligned(krate_key, &framed_v1),
+            "open previous frame",
+        );
         let first_bucket = read_u32_le(&framed_v1, frame.toc.offsets) as usize;
         let digest_at = (read_u32_le(&framed_v1, 44) as usize) + frame.row_count() * 32;
         let hash_at = digest_at + frame.row_count() * 32;
@@ -4199,13 +4851,18 @@ mod read_id_tests {
             ));
             framed_v1[at] ^= 1;
         }
-        let (same, same_index) = crate::must_ok(delta_impl_tables(names_v1, 0, &rows_v1, &framed_v1, &[]), "reuse");
+        let (same, same_index) =
+            crate::must_ok(delta_impl_tables(names_v1, 0, &rows_v1, &framed_v1, &[]), "reuse");
         assert_eq!(same.named.as_slice(), full_v1.named.as_slice());
         assert_eq!(same_index.as_slice(), idx_v1.as_slice());
         let duplicate = rows_v1[0];
         let repeated = [duplicate, duplicate];
-        let (refused, index) = crate::must_ok(delta_impl_tables(names_v1, 0, &repeated, &framed_v1, &[]), "duplicate");
-        assert_eq!(refused.records.refused.as_slice(), &[ImplIndexError::DuplicateImpl { impl_: duplicate.key }]);
+        let (refused, index) =
+            crate::must_ok(delta_impl_tables(names_v1, 0, &repeated, &framed_v1, &[]), "duplicate");
+        assert_eq!(
+            refused.records.refused.as_slice(),
+            &[ImplIndexError::DuplicateImpl { impl_: duplicate.key }]
+        );
         assert!(index.is_empty() && refused.records.buckets.is_empty());
 
         let rows_v2 = rows_of(names_v2);
@@ -4222,7 +4879,10 @@ mod read_id_tests {
         changed_mods.sort_unstable();
         dedup_sorted(&mut changed_mods);
 
-        let (delta_v2, delta_idx) = crate::must_ok(delta_impl_tables(names_v2, 0, &rows_v2, &framed_v1, &changed_mods), "delta_v2");
+        let (delta_v2, delta_idx) = crate::must_ok(
+            delta_impl_tables(names_v2, 0, &rows_v2, &framed_v1, &changed_mods),
+            "delta_v2",
+        );
         assert_eq!(delta_v2.key, full_v2.key);
         assert_eq!(delta_v2.records.directory, full_v2.records.directory);
         assert_eq!(delta_v2.records.no_impls_of, full_v2.records.no_impls_of);

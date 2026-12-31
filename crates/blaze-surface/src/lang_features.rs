@@ -195,7 +195,10 @@ mod tests {
     fn lang_features_are_sorted_and_counted() {
         assert!(LANG.windows(2).all(|it| it[0].0 < it[1].0), "the list is not sorted");
         let count = |kind: Lang| LANG.iter().filter(|it| it.1 == kind).count();
-        assert_eq!((count(Lang::Accepted), count(Lang::Unstable), count(Lang::Removed)), (214, 262, 109));
+        assert_eq!(
+            (count(Lang::Accepted), count(Lang::Unstable), count(Lang::Removed)),
+            (214, 262, 109)
+        );
         assert_eq!(lang("default_field_values"), Some(Lang::Unstable));
         assert_eq!(lang("never_type"), Some(Lang::Accepted));
         assert_eq!(lang("box_syntax"), Some(Lang::Removed));

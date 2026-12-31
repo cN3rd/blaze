@@ -75,10 +75,28 @@ mod tests {
 
     #[test]
     fn a_document_is_the_bytes_it_always_was() {
-        let kind = Kind { name: "cast", label: "bare casts", rule: "r", instead: "i \"q\"", mechanical: true };
+        let kind = Kind {
+            name: "cast",
+            label: "bare casts",
+            rule: "r",
+            instead: "i \"q\"",
+            mechanical: true,
+        };
         let found = vec![
-            Finding { krate: "b".to_owned(), file: "crates/b/x.rs".to_owned(), line: 2, kind: "cast", detail: None },
-            Finding { krate: "a".to_owned(), file: "crates/a/é.rs".to_owned(), line: 9, kind: "cast", detail: Some("d".to_owned()) },
+            Finding {
+                krate: "b".to_owned(),
+                file: "crates/b/x.rs".to_owned(),
+                line: 2,
+                kind: "cast",
+                detail: None,
+            },
+            Finding {
+                krate: "a".to_owned(),
+                file: "crates/a/é.rs".to_owned(),
+                line: 9,
+                kind: "cast",
+                detail: Some("d".to_owned()),
+            },
         ];
         assert_eq!(
             line("casts", &[kind], found),

@@ -63,7 +63,10 @@ pub(super) fn audit_jit_runnability(
         for entry in listed.iter() {
             crate::check_cancelled()?;
             let Some(key) = crate::body_types::covered::body_key(records, entry.body) else {
-                let shown = std::fmt::format(core::format_args!("JIT audit cannot resolve listed body {:?}", entry.body));
+                let shown = std::fmt::format(core::format_args!(
+                    "JIT audit cannot resolve listed body {:?}",
+                    entry.body
+                ));
                 return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
             };
             let item = blaze_ladder::front2::keys::checker_of(key);
@@ -76,17 +79,19 @@ pub(super) fn audit_jit_runnability(
                 let module =
                     records.home_of(owner).and_then(|home| records.module_path(home)).unwrap_or("");
                 let shown = std::fmt::format(core::format_args!(
-                        "JIT audit after {} runnable bodies: fn `{}::{}` ({:#x}): {why}",
-                        report.runnable,
-                        module,
-                        name,
-                        item.0,
-                    ));
+                    "JIT audit after {} runnable bodies: fn `{}::{}` ({:#x}): {why}",
+                    report.runnable,
+                    module,
+                    name,
+                    item.0,
+                ));
                 return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
             }
         }
         if let Some(why) = records.errors().first() {
-            let shown = std::fmt::format(core::format_args!("JIT audit could not list workspace functions: {why}"));
+            let shown = std::fmt::format(core::format_args!(
+                "JIT audit could not list workspace functions: {why}"
+            ));
             return Err(CliError::Start(StartError::BodyIds { shown: shown.as_str().into() }));
         }
     }
@@ -162,12 +167,13 @@ impl<'a> Drain<'a> {
     {
         let seen = TreesSeen::default();
         let names_storage = crate::run_names::NamesStorage::default();
-        let names = match names_in(self.root, self.crates, procs, &seen, self.impl_shelf, &names_storage) {
-            Ok(names) => names,
-            Err(why) => {
-                return Err(ErrorText(format!("opening names: {why}")));
-            }
-        };
+        let names =
+            match names_in(self.root, self.crates, procs, &seen, self.impl_shelf, &names_storage) {
+                Ok(names) => names,
+                Err(why) => {
+                    return Err(ErrorText(format!("opening names: {why}")));
+                }
+            };
         let target_crates = {
             let mut targets = std::vec::Vec::new();
             targets.extend(self.crates.package_crates(self.package));
@@ -224,9 +230,7 @@ fn drain_records<'n>(
             });
             for one in reached.iter() {
                 let (types, borrows) = one.got.as_ref().map_err(|(key, why)| {
-                    ErrorText::format(
-                        format_args!("decoding shared typed body {key:?}: {why}"),
-                    )
+                    ErrorText::format(format_args!("decoding shared typed body {key:?}: {why}"))
                 })?;
                 report_verdicts(err, one.listed, types, borrows, &mut stats)?;
             }
@@ -241,10 +245,7 @@ fn check_one_body<'n>(
     shared: &SharedLazyFront,
     stats: &mut Stats,
 ) -> Result<
-    (
-        blaze_ladder::front2::project::BodyVerdict,
-        blaze_ladder::front2::borrows::BorrowVerdict,
-    ),
+    (blaze_ladder::front2::project::BodyVerdict, blaze_ladder::front2::borrows::BorrowVerdict),
     (blaze_typeck::ItemKey, blaze_typeck::checked_record::CheckedRecordError),
 > {
     let key = world.body_key(body).filter(|&key| !is_local(key));
@@ -332,22 +333,13 @@ fn report_verdicts<'n>(
         )?;
     }
     if let Some(why) = &types.refused {
-        emit_line(
-            err,
-            format_args!("  type check refused: {}", why.text()),
-        )?;
+        emit_line(err, format_args!("  type check refused: {}", why.text()))?;
     }
     for gap in types.gaps.iter() {
-        emit_line(
-            err,
-            format_args!("  type check gap: {gap}"),
-        )?;
+        emit_line(err, format_args!("  type check gap: {gap}"))?;
     }
     if let Some(why) = &borrows.refused {
-        emit_line(
-            err,
-            format_args!("  borrow check refused: {why}"),
-        )?;
+        emit_line(err, format_args!("  borrow check refused: {why}"))?;
     }
     Ok(())
 }

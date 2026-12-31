@@ -104,7 +104,8 @@ fn world() -> (Fx, [ItemKey; 2]) {
     let call = fx.trait_fn(fn_, "call", true, &[r_self, p1], out);
     fx.set_header(call, rust_call);
 
-    let (u8_, u16_, unit) = (fx.ty(PNode::Uint(UintTy::U8)), fx.ty(PNode::Uint(UintTy::U16)), fx.unit());
+    let (u8_, u16_, unit) =
+        (fx.ty(PNode::Uint(UintTy::U8)), fx.ty(PNode::Uint(UintTy::U16)), fx.unit());
 
     // `trait Wid { fn wid(self) -> u16; }  impl Wid for u8`.
     let wid = fx.tr("Wid", 1, Vec::new(), &[]);
@@ -117,7 +118,14 @@ fn world() -> (Fx, [ItemKey; 2]) {
     let box_k = fx.strukt("Box", 1, &[]);
     let (box_t, box_u) = (fx.adt(box_k, &[p0]), fx.adt(box_k, &[p1]));
     let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-    let cu = fx.imp("impl CoerceUnsized<Box<U>> for Box<T>", 2, box_t, Some((coerce, &[box_u])), &[], std::vec![t_unsize_u]);
+    let cu = fx.imp(
+        "impl CoerceUnsized<Box<U>> for Box<T>",
+        2,
+        box_t,
+        Some((coerce, &[box_u])),
+        &[],
+        std::vec![t_unsize_u],
+    );
     fx.unsized_param(cu, 0);
     fx.unsized_param(cu, 1);
     fx.func("box_new", 1, &[p0], box_t, Vec::new());
@@ -128,7 +136,12 @@ fn world() -> (Fx, [ItemKey; 2]) {
     let args = fx.tuple(&[r_u8]);
     let args_l = fx.t.intern_list(&[args]).expect("list");
     let principal = fx.ty(PNode::ExTrait(fn_, args_l));
-    let output = fx.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: args_l, term: unit });
+    let output = fx.ty(PNode::ExProj {
+        trait_: fn_once,
+        name: Name::of("Output"),
+        args: args_l,
+        term: unit,
+    });
     let (ex_send, ex_sync) = (fx.ty(PNode::ExAuto(send)), fx.ty(PNode::ExAuto(sync)));
     let hook = fx.t.dynamic(&[ex_send, principal, ex_sync, output]).expect("dyn");
     let box_hook = fx.adt(box_k, &[hook]);
@@ -191,5 +204,8 @@ fn a_closure_under_an_object_with_no_fn_row_stays_e0282() {
     let root = hook_call(&mut b, "quiet");
     let c = check_body(&fx, &b, q, root, Plant::None, InferPlant::None);
     let got = codes(&c);
-    assert!(got.contains(&DiagCode::AnnotationsNeeded), "q: want E0282 (AnnotationsNeeded), got {got:?}");
+    assert!(
+        got.contains(&DiagCode::AnnotationsNeeded),
+        "q: want E0282 (AnnotationsNeeded), got {got:?}"
+    );
 }

@@ -2,16 +2,26 @@
 //! always printed (engine_head_consts.rs, engine_head_notes.rs). A child of main.rs's tests,
 //! over engine_check_tests.rs's helpers.
 
-use super::engine_check_tests::{TestWorld, engine_opts, entries, opts, said, write_world as write};
-use super::engine_heads_once_tests::{fixture_signature, frozen_runs, module_members};
 use super::engine_check;
+use super::engine_check_tests::{
+    TestWorld, engine_opts, entries, opts, said, write_world as write,
+};
+use super::engine_heads_once_tests::{fixture_signature, frozen_runs, module_members};
 use crate::engine_heads::ListingsPlant;
 
 /// One package `heads`: `takes` holds an array of `LEN` in its signature, `uses` calls it, and
 /// `LEN` is alone in `src/len.rs` (so its edit moves no other file).
 fn constant_crate(io: &TestWorld, len: &str) {
-    write(io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(io, "src/lib.rs", "mod len;\n\nuse len::LEN;\n\npub fn takes(x: [u8; LEN]) -> u8 {\n    x[0]\n}\n\npub fn uses() -> u8 {\n    takes([1; LEN])\n}\n");
+    write(
+        io,
+        "Cargo.toml",
+        "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        io,
+        "src/lib.rs",
+        "mod len;\n\nuse len::LEN;\n\npub fn takes(x: [u8; LEN]) -> u8 {\n    x[0]\n}\n\npub fn uses() -> u8 {\n    takes([1; LEN])\n}\n",
+    );
     write(io, "src/len.rs", &format!("pub const LEN: usize = {len};\n"));
 }
 
@@ -31,20 +41,48 @@ fn a_head_holding_a_constant_is_frozen_and_moves_with_its_value() {
     println!("the first request: {}\n{first_text}", entries(&first));
     assert!(!first_text.contains("could not be frozen"), "every head frozen:\n{first_text}");
     assert!(!first_text.contains("heads: "), "no head failed:\n{first_text}");
-    assert!(first.bodies.0.is_empty(), "every body checked clean: {:?}\n{first_text}", first.bodies.0);
+    assert!(
+        first.bodies.0.is_empty(),
+        "every body checked clean: {:?}\n{first_text}",
+        first.bodies.0
+    );
     constant_crate(&io, "3 + 2");
     let (_, now_lines, now) = said(&io, false);
     let now_text = now_lines.join("\n");
     println!("LEN edited: {}\n{now_text}", entries(&now));
-    assert!(now.bodies.0.is_empty(), "every body checked clean after the edit: {:?}\n{now_text}", now.bodies.0);
+    assert!(
+        now.bodies.0.is_empty(),
+        "every body checked clean after the edit: {:?}\n{now_text}",
+        now.bodies.0
+    );
     let entered = |stage: blaze_engine::Stage| now.stages[stage.index()].entered;
-    assert_eq!(entered(blaze_engine::Stage::Outlines), 1, "the outline of `len.rs` alone: {}", entries(&now));
-    assert_eq!(entered(blaze_engine::Stage::Heads), 2, "`LEN`'s head task and `takes`': {}", entries(&now));
-    assert_eq!(entered(blaze_engine::Stage::Bodies), 6, "`LEN`'s body, `takes` and `uses`, each in its 2 units' rows (D191: the library's and its test build's): {}", entries(&now));
+    assert_eq!(
+        entered(blaze_engine::Stage::Outlines),
+        1,
+        "the outline of `len.rs` alone: {}",
+        entries(&now)
+    );
+    assert_eq!(
+        entered(blaze_engine::Stage::Heads),
+        2,
+        "`LEN`'s head task and `takes`': {}",
+        entries(&now)
+    );
+    assert_eq!(
+        entered(blaze_engine::Stage::Bodies),
+        6,
+        "`LEN`'s body, `takes` and `uses`, each in its 2 units' rows (D191: the library's and its test build's): {}",
+        entries(&now)
+    );
     // The incremental answer is a fresh run's.
     let (_, fresh_lines, fresh) = said(&io, true);
     assert_eq!(now.bodies.0, fresh.bodies.0, "the incremental body notes are a fresh run's");
-    assert_eq!(now.status, fresh.status, "the incremental status is a fresh run's:\n{}", fresh_lines.join("\n"));
+    assert_eq!(
+        now.status,
+        fresh.status,
+        "the incremental status is a fresh run's:\n{}",
+        fresh_lines.join("\n")
+    );
 }
 
 const WIDTH_FILE: &str = "a/src/width.rs";
@@ -53,7 +91,9 @@ const REMOTE: &str = "pub fn remote(x: [u8; a::width::LEN]) -> u8 { x[0] }";
 const OTHER: &str = "pub fn other(x: [u8; a::width::LEN]) -> u8 { x[0] }";
 
 fn width_file(offset: u8, width: u8, comparison: &str) -> std::string::String {
-    format!("pub const fn width() -> usize {{ {width} }}\npub const LEN: usize = width() + {offset};\npub struct Book;\nimpl Book {{ pub fn is_empty(a: usize, b: usize) -> bool {{ {comparison} }} }}\n{LOCAL}\n")
+    format!(
+        "pub const fn width() -> usize {{ {width} }}\npub const LEN: usize = width() + {offset};\npub struct Book;\nimpl Book {{ pub fn is_empty(a: usize, b: usize) -> bool {{ {comparison} }} }}\n{LOCAL}\n"
+    )
 }
 
 fn length_workspace(source: &str) -> TestWorld {
@@ -70,7 +110,11 @@ fn check_lengths(io: &TestWorld, plant: ListingsPlant) -> engine_check::Checked 
 
 /// Read each unit's actual frozen array type. Bytes from a stale warm and a stale cold
 /// evaluator could agree, so the declared length is an independent oracle as well.
-fn length_heads(io: &TestWorld, width_source: &str, expected: u64) -> (bool, std::vec::Vec<std::vec::Vec<u8>>) {
+fn length_heads(
+    io: &TestWorld,
+    width_source: &str,
+    expected: u64,
+) -> (bool, std::vec::Vec<std::vec::Vec<u8>>) {
     use blaze_ladder::front2::head_record::{self, Head};
     use blaze_ladder::front2::tables::head::FrozenHead;
     use blaze_typeck::PNode;
@@ -91,13 +135,20 @@ fn length_heads(io: &TestWorld, width_source: &str, expected: u64) -> (bool, std
             let record = heads.next().expect("the function head").record;
             assert!(heads.next().is_none(), "{name} has one head in this unit");
             let tys = blaze_ladder::front2::rows::stable_tys().expect("fresh portable types");
-            let Head::Fn { head, .. } = head_record::decode(record, Some(item), &tys).expect("decode the signature") else { panic!("{name} is a function") };
+            let Head::Fn { head, .. } =
+                head_record::decode(record, Some(item), &tys).expect("decode the signature")
+            else {
+                panic!("{name} is a function")
+            };
             let [input] = &head.inputs[..] else { panic!("{name} takes one parameter") };
-            let PNode::Array(_, len) = tys.view().node(*input).expect("parameter type") else { panic!("{name} takes an array") };
+            let PNode::Array(_, len) = tys.view().node(*input).expect("parameter type") else {
+                panic!("{name} takes an array")
+            };
             let len = tys.view().value_u64(len).expect("a concrete array length");
             matches &= len == expected;
             count += 1;
-        }).expect("stored signature runs");
+        })
+        .expect("stored signature runs");
         assert!(count > 0, "no unit froze {name}");
         payloads.push(runs);
     }
@@ -106,8 +157,8 @@ fn length_heads(io: &TestWorld, width_source: &str, expected: u64) -> (bool, std
 
 #[test]
 fn an_array_head_depends_on_its_initializer_and_called_const_fn_across_members() {
-    use blaze_engine::{CellId, Stage};
     use crate::engine_scope_reads::CellKind;
+    use blaze_engine::{CellId, Stage};
 
     let initial = width_file(1, 2, "a == b");
     let unrelated = width_file(1, 2, "b == a");
@@ -117,7 +168,11 @@ fn an_array_head_depends_on_its_initializer_and_called_const_fn_across_members()
     let io = length_workspace(&initial);
     check_lengths(&io, ListingsPlant::Rule);
     assert!(length_heads(&io, &initial, 3).0);
-    for (source, length, edit) in [(&unrelated, 3, "unrelated body"), (&init_changed, 4, "initializer"), (&callee_changed, 5, "const fn body")] {
+    for (source, length, edit) in [
+        (&unrelated, 3, "unrelated body"),
+        (&init_changed, 4, "initializer"),
+        (&callee_changed, 5, "const fn body"),
+    ] {
         write(&io, WIDTH_FILE, source);
         let now = check_lengths(&io, ListingsPlant::Rule);
         assert!(now.from_last && !now.certified, "{edit} reopened the previous answer");
@@ -126,28 +181,44 @@ fn an_array_head_depends_on_its_initializer_and_called_const_fn_across_members()
         if edit == "unrelated body" {
             assert_eq!(heads, 0, "none of the array heads reads is_empty: {}", entries(&now));
         }
-        assert!(now.because.iter().all(|(group, _)| !(group.stage == Stage::Heads && group.definer.is_some_and(|name| name.kind == blaze_drive::Kind::FileItems) && group.cell == Some(CellKind::WholeRecord))), "{edit}: {:?}", now.because);
+        assert!(
+            now.because.iter().all(|(group, _)| !(group.stage == Stage::Heads
+                && group.definer.is_some_and(|name| name.kind == blaze_drive::Kind::FileItems)
+                && group.cell == Some(CellKind::WholeRecord))),
+            "{edit}: {:?}",
+            now.because
+        );
         let fresh = length_workspace(source);
         check_lengths(&fresh, ListingsPlant::Rule);
         let (correct, bytes) = length_heads(&io, source, length);
         let (fresh_correct, fresh_bytes) = length_heads(&fresh, source, length);
         assert!(correct && fresh_correct, "{edit}: local and remote arrays have length {length}");
         assert_eq!(bytes, fresh_bytes, "{edit}: per-unit frozen bytes");
-        println!("{edit}: {heads} heads entered, local and remote lengths {length}, frozen bytes equal fresh");
+        println!(
+            "{edit}: {heads} heads entered, local and remote lengths {length}, frozen bytes equal fresh"
+        );
     }
 
     let broad = length_workspace(&initial);
     check_lengths(&broad, ListingsPlant::WholeItemFile);
     write(&broad, WIDTH_FILE, &unrelated);
     let extra = check_lengths(&broad, ListingsPlant::WholeItemFile);
-    assert!(extra.stages[Stage::Heads.index()].entered > 0, "a whole-file read must break the zero-head bound");
-    assert!(extra.because.iter().any(|(group, _)| group.stage == Stage::Heads && group.definer == Some(blaze_drive::Name::file(WIDTH_FILE.as_bytes())) && group.cell == Some(CellKind::WholeRecord)));
+    assert!(
+        extra.stages[Stage::Heads.index()].entered > 0,
+        "a whole-file read must break the zero-head bound"
+    );
+    assert!(extra.because.iter().any(|(group, _)| group.stage == Stage::Heads
+        && group.definer == Some(blaze_drive::Name::file(WIDTH_FILE.as_bytes()))
+        && group.cell == Some(CellKind::WholeRecord)));
 
     // The const declaration still has type usize after its initializer changes.
     // Its frozen type alone cannot prove the value embedded in the array types.
     let missing = length_workspace(&unrelated);
     let len = fixture_signature(WIDTH_FILE, &unrelated, "LEN");
-    let id = CellId { of: blaze_drive::Name::file(WIDTH_FILE.as_bytes()), cell: crate::engine_tasks::definition_cell(len) };
+    let id = CellId {
+        of: blaze_drive::Name::file(WIDTH_FILE.as_bytes()),
+        cell: crate::engine_tasks::definition_cell(len),
+    };
     let plant = ListingsPlant::DropItemText(id);
     check_lengths(&missing, plant);
     assert!(length_heads(&missing, &unrelated, 3).0);
@@ -157,8 +228,15 @@ fn an_array_head_depends_on_its_initializer_and_called_const_fn_across_members()
     assert!(!correct, "dropping the initializer read must leave a stale length");
     let fresh = length_workspace(&init_changed);
     check_lengths(&fresh, ListingsPlant::Rule);
-    assert_ne!(stale, length_heads(&fresh, &init_changed, 4).1, "the oracle must detect different frozen bytes");
-    println!("whole-file control entered {} heads; missing initializer input left stale frozen bytes", extra.stages[Stage::Heads.index()].entered);
+    assert_ne!(
+        stale,
+        length_heads(&fresh, &init_changed, 4).1,
+        "the oracle must detect different frozen bytes"
+    );
+    println!(
+        "whole-file control entered {} heads; missing initializer input left stale frozen bytes",
+        extra.stages[Stage::Heads.index()].entered
+    );
 }
 
 #[test]
@@ -180,7 +258,10 @@ fn restored_array_heads_match_fresh_after_reordered_edits() {
             write(&io, WIDTH_FILE, &source);
             let warm = check_lengths(&io, ListingsPlant::Rule);
             if edit == 0 && warm.stages[blaze_engine::Stage::Heads.index()].entered != 0 {
-                return Err(blaze_sim::Broke::Oracle(format!("unrelated body entered a head: {}", entries(&warm))));
+                return Err(blaze_sim::Broke::Oracle(format!(
+                    "unrelated body entered a head: {}",
+                    entries(&warm)
+                )));
             }
             let fresh = length_workspace(&source);
             check_lengths(&fresh, ListingsPlant::Rule);
@@ -188,7 +269,9 @@ fn restored_array_heads_match_fresh_after_reordered_edits() {
             let (right, actual) = length_heads(&io, &source, expected);
             let (fresh_right, cold) = length_heads(&fresh, &source, expected);
             if !right || !fresh_right || actual != cold {
-                return Err(blaze_sim::Broke::Oracle(format!("edit {edit}, offset {offset}, width {width}: restored or fresh frozen lengths differ from {expected}, or their record bytes differ")));
+                return Err(blaze_sim::Broke::Oracle(format!(
+                    "edit {edit}, offset {offset}, width {width}: restored or fresh frozen lengths differ from {expected}, or their record bytes differ"
+                )));
             }
         }
         Ok(())
@@ -200,7 +283,11 @@ fn restored_array_heads_match_fresh_after_reordered_edits() {
 /// `calls_bad` names no `BAD` of its own (its argument is a parameter): a `[0; BAD]` in its body
 /// was its own lowering's refusal, before it read `bad`'s head, so its note was not `bad`'s.
 fn member_crate(io: &TestWorld) {
-    write(io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        io,
+        "Cargo.toml",
+        "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         io,
         "src/lib.rs",
@@ -226,17 +313,35 @@ fn one_member_fails_alone_and_its_reason_is_printed() {
         let (_, lines, checked) = said(&io, false);
         let text = lines.join("\n");
         println!("{round}: {}\n{text}", entries(&checked));
-        let note = lines.iter().find(|line| line.contains("body `calls_bad`")).unwrap_or_else(|| panic!("{round}: `calls_bad` is refused with a note:\n{text}"));
-        assert!(note.contains("::bad` it reads could not be frozen") && note.contains(quoted), "{round}: the note names `bad` and quotes its head's reason: {note}");
+        let note = lines
+            .iter()
+            .find(|line| line.contains("body `calls_bad`"))
+            .unwrap_or_else(|| panic!("{round}: `calls_bad` is refused with a note:\n{text}"));
+        assert!(
+            note.contains("::bad` it reads could not be frozen") && note.contains(quoted),
+            "{round}: the note names `bad` and quotes its head's reason: {note}"
+        );
         // Checked: its only note may be the borrow check's (this fixture's core has no `Copy`
         // lang item, so borrows are "not checked: a trait fact of an ADT is not known"), never
         // a refusal of the body.
-        let refused = lines.iter().any(|line| line.contains("body `calls_good`") && !line.contains("borrows not checked: "));
+        let refused = lines.iter().any(|line| {
+            line.contains("body `calls_good`") && !line.contains("borrows not checked: ")
+        });
         assert!(!refused, "{round}: `calls_good` is checked (`good`'s head is frozen):\n{text}");
-        assert!(!text.contains("kept no reason"), "{round}: every failed head kept its reason:\n{text}");
-        let grouped: std::vec::Vec<&std::string::String> = lines.iter().filter(|line| line.contains("heads: ")).collect();
+        assert!(
+            !text.contains("kept no reason"),
+            "{round}: every failed head kept its reason:\n{text}"
+        );
+        let grouped: std::vec::Vec<&std::string::String> =
+            lines.iter().filter(|line| line.contains("heads: ")).collect();
         assert_eq!(grouped.len(), 1, "{round}: one reason grouped:\n{text}");
-        assert!(grouped[0].contains("heads: 1 head(s) failed: ") && grouped[0].contains(quoted) && grouped[0].contains("::bad`"), "{round}: the group names its reason and `bad`: {}", grouped[0]);
+        assert!(
+            grouped[0].contains("heads: 1 head(s) failed: ")
+                && grouped[0].contains(quoted)
+                && grouped[0].contains("::bad`"),
+            "{round}: the group names its reason and `bad`: {}",
+            grouped[0]
+        );
         assert!(!text.contains("not printed here"), "{round}: no task stands unprinted:\n{text}");
         answers.push((note.clone(), grouped[0].clone()));
     }
@@ -254,15 +359,38 @@ fn one_member_fails_alone_and_its_reason_is_printed() {
 #[test]
 fn a_head_stopped_by_an_unresolved_path_names_the_path_and_its_module() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&io, "src/lib.rs", "pub mod inner {\n    pub struct There;\n}\n\npub struct Held {\n    pub f: inner::Missing,\n}\n\npub fn reads(h: &Held) {\n    let _ = &h.f;\n}\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        &io,
+        "src/lib.rs",
+        "pub mod inner {\n    pub struct There;\n}\n\npub struct Held {\n    pub f: inner::Missing,\n}\n\npub fn reads(h: &Held) {\n    let _ = &h.f;\n}\n",
+    );
     let (_, lines, checked) = said(&io, false);
     let text = lines.join("\n");
     println!("{}\n{text}", entries(&checked));
-    let grouped: std::vec::Vec<&std::string::String> = lines.iter().filter(|line| line.contains("heads: ") && line.contains("did not resolve")).collect();
+    let grouped: std::vec::Vec<&std::string::String> = lines
+        .iter()
+        .filter(|line| line.contains("heads: ") && line.contains("did not resolve"))
+        .collect();
     assert_eq!(grouped.len(), 1, "one unresolved path grouped:\n{text}");
-    assert!(grouped[0].contains("`inner::Missing`"), "the group quotes the path as written: {}", grouped[0]);
+    assert!(
+        grouped[0].contains("`inner::Missing`"),
+        "the group quotes the path as written: {}",
+        grouped[0]
+    );
     // The crate's root module, by its path as a finding shows it.
-    assert!(grouped[0].contains("looked up in `heads"), "the group names the module it was looked up in: {}", grouped[0]);
-    assert!(grouped[0].contains("segment 1"), "the group names the segment that did not resolve: {}", grouped[0]);
+    assert!(
+        grouped[0].contains("looked up in `heads"),
+        "the group names the module it was looked up in: {}",
+        grouped[0]
+    );
+    assert!(
+        grouped[0].contains("segment 1"),
+        "the group names the segment that did not resolve: {}",
+        grouped[0]
+    );
 }

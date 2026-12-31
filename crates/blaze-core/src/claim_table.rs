@@ -60,7 +60,6 @@
 //! Sans-IO: no clock, no thread, no allocation after `new`. Its tests passed before the
 //! linear claim (green b13ac2dcb9, 2026-11-17); the ported tests are not yet run.
 
-
 use core::fmt;
 use std::vec::Vec;
 
@@ -141,7 +140,6 @@ impl<'t> Claim<'t> {
     pub fn at(&self) -> At {
         self.owned.at
     }
-
 
     /// Publishes `value` (a record's ordinal, or a failure's): the tasks that waited are
     /// returned, to be re-entered. The claim is the proof of ownership (rule 74): nothing is
@@ -729,10 +727,19 @@ mod tests {
             let t = table(ClaimPlant::None);
             let gate = std::sync::Barrier::new(3);
             std::thread::scope(|scope| {
-                let a = scope.spawn(|| { gate.wait(); t.claim(K, TaskId(0)).map(seen_of) });
-                let b = scope.spawn(|| { gate.wait(); t.claim(K, TaskId(1)).map(seen_of) });
+                let a = scope.spawn(|| {
+                    gate.wait();
+                    t.claim(K, TaskId(0)).map(seen_of)
+                });
+                let b = scope.spawn(|| {
+                    gate.wait();
+                    t.claim(K, TaskId(1)).map(seen_of)
+                });
                 gate.wait();
-                assert_ne!(matches!(a.join().unwrap(), Ok(Seen::Mine(_))), matches!(b.join().unwrap(), Ok(Seen::Mine(_))));
+                assert_ne!(
+                    matches!(a.join().unwrap(), Ok(Seen::Mine(_))),
+                    matches!(b.join().unwrap(), Ok(Seen::Mine(_)))
+                );
             });
         }
     }

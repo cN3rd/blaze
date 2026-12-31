@@ -103,9 +103,9 @@
 //! is, and the process lookup refuses it by name).
 
 use blaze_build::Panic;
-use blaze_zir::body::head;
 use blaze_scope::resolve::Names;
 use blaze_typeck::ItemKey;
+use blaze_zir::body::head;
 use std::boxed::Box;
 
 use super::alloc_shim::Shim;
@@ -179,18 +179,30 @@ impl InternalRefused {
             InternalRefused::NoDefinition { .. } => {
                 "a call of an `extern \"Rust\"` `#[rustc_std_internal_symbol]` declaration with no fn of that name carrying the attribute in the graph"
             }
-            InternalRefused::DefinedTwice { .. } => "a `#[rustc_std_internal_symbol]` fn defined twice in the graph",
+            InternalRefused::DefinedTwice { .. } => {
+                "a `#[rustc_std_internal_symbol]` fn defined twice in the graph"
+            }
             InternalRefused::NoPanicRuntime { strategy: Panic::Unwind } => {
                 "the program is built `panic = \"unwind\"` and no `#![panic_runtime]` crate `panic_unwind` is in its graph"
             }
             InternalRefused::NoPanicRuntime { strategy: Panic::Abort } => {
                 "the program is built `panic = \"abort\"` and no `#![panic_runtime]` crate `panic_abort` is in its graph"
             }
-            InternalRefused::NotInRustBlock { .. } => "`#[rustc_std_internal_symbol]` on a declaration outside an `extern \"Rust\"` block",
-            InternalRefused::Attrs { .. } => "a `#[rustc_std_internal_symbol]` fn whose attributes do not read",
-            InternalRefused::KeyClash { .. } => "the `#[rustc_std_internal_symbol]` definition's key is another item's in the key map",
-            InternalRefused::Unplaced { .. } => "a declaration the names library does not place (its block's ABI is unknown)",
-            InternalRefused::Unread { .. } => "the names source could not answer the internal symbol lookup",
+            InternalRefused::NotInRustBlock { .. } => {
+                "`#[rustc_std_internal_symbol]` on a declaration outside an `extern \"Rust\"` block"
+            }
+            InternalRefused::Attrs { .. } => {
+                "a `#[rustc_std_internal_symbol]` fn whose attributes do not read"
+            }
+            InternalRefused::KeyClash { .. } => {
+                "the `#[rustc_std_internal_symbol]` definition's key is another item's in the key map"
+            }
+            InternalRefused::Unplaced { .. } => {
+                "a declaration the names library does not place (its block's ABI is unknown)"
+            }
+            InternalRefused::Unread { .. } => {
+                "the names source could not answer the internal symbol lookup"
+            }
         }
     }
 
@@ -208,9 +220,13 @@ impl core::fmt::Display for InternalRefused {
             | InternalRefused::Attrs { name }
             | InternalRefused::KeyClash { name }
             | InternalRefused::Unplaced { name } => write!(f, "`{name}`: {}", self.class()),
-            InternalRefused::DefinedTwice { name, first, second } => write!(f, "`{name}`: {} (`{first}` and `{second}`)", self.class()),
+            InternalRefused::DefinedTwice { name, first, second } => {
+                write!(f, "`{name}`: {} (`{first}` and `{second}`)", self.class())
+            }
             InternalRefused::NoPanicRuntime { .. } => f.write_str(self.class()),
-            InternalRefused::Unread { name, krate } => write!(f, "`{name}` in crate {krate}: {}", self.class()),
+            InternalRefused::Unread { name, krate } => {
+                write!(f, "`{name}` in crate {krate}: {}", self.class())
+            }
         }
     }
 }
@@ -222,16 +238,28 @@ enum Role {
 }
 
 /// The body flag and cfg-expanded attributes come from the same signature lowering.
-fn carries<'n, S: NamesSource<'n>>(names: S, krate: usize, text: &str, role: Role) -> Result<bool, ()> {
+fn carries<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    text: &str,
+    role: Role,
+) -> Result<bool, ()> {
     // The attribute is a word of the item's own text wherever it is written (an expansion's
     // text included): a text without it carries none, and nothing is lowered for it.
     if !text.contains(ATTR) {
         return Ok(false);
     }
     let atoms = names.cfg_atoms(krate).ok_or(())?;
-    let sig = blaze_zir::body::lower_signature(text, names.edition_of(krate).ok_or(())?, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| ())?;
+    let sig = blaze_zir::body::lower_signature(
+        text,
+        names.edition_of(krate).ok_or(())?,
+        &mut CrateCfg::of(names, krate, atoms),
+    )
+    .map_err(|_| ())?;
     let v = sig.view();
-    if role == Role::Definition && *v.head.get(head::FLAGS).ok_or(())? & blaze_zir::body::machine::sig::HAS_BODY == 0 {
+    if role == Role::Definition
+        && *v.head.get(head::FLAGS).ok_or(())? & blaze_zir::body::machine::sig::HAS_BODY == 0
+    {
         return Ok(false);
     }
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| ())? {
@@ -247,20 +275,34 @@ fn carries<'n, S: NamesSource<'n>>(names: S, krate: usize, text: &str, role: Rol
 /// `name`: such a declaration is not bound by name here. `lib` is the key holding the item's
 /// value rows (links.rs `values_key`): a value written as a macro call is the names' row of it
 /// (links.rs `symbol_of`).
-fn renamed<'n, S: NamesSource<'n>>(names: S, krate: usize, lib: LibKey, text: &str, name: &str) -> Result<bool, ()> {
+fn renamed<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    lib: LibKey,
+    text: &str,
+    name: &str,
+) -> Result<bool, ()> {
     if !text.contains("link_name") {
         return Ok(false);
     }
     let atoms = names.cfg_atoms(krate).ok_or(())?;
     let edition = names.edition_of(krate).ok_or(())?;
-    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| ())?;
+    let sig =
+        blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms))
+            .map_err(|_| ())?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| ())? {
         let a = v.attr(n).map_err(|_| ())?;
         // The value cooked as the native image reads it (links.rs `symbol_of`: a value written
         // as a macro call is the names' row of the item, as the link table's).
         if v.text_at(a.path).map_err(|_| ())?.trim() == "link_name"
-            && super::links::with_symbol_of(v.text_at(a.args).map_err(|_| ())?, Some(lib), |item| names.attr_value(item, "link_name"), edition, |res| res.map(|sym| sym != name).map_err(|_| ()))?
+            && super::links::with_symbol_of(
+                v.text_at(a.args).map_err(|_| ())?,
+                Some(lib),
+                |item| names.attr_value(item, "link_name"),
+                edition,
+                |res| res.map(|sym| sym != name).map_err(|_| ()),
+            )?
         {
             return Ok(true);
         }
@@ -282,8 +324,15 @@ fn runtime_attr(text: &str, outline: &blaze_zir::file_items::Outline) -> bool {
         if !a.inner {
             return false;
         }
-        let Some(written) = text.get((a.range.start as usize)..(a.range.end as usize)) else { return false };
-        let inside = written.trim().strip_prefix("#!").map(str::trim_start).and_then(|s| s.strip_prefix('[')).and_then(|s| s.strip_suffix(']'));
+        let Some(written) = text.get((a.range.start as usize)..(a.range.end as usize)) else {
+            return false;
+        };
+        let inside = written
+            .trim()
+            .strip_prefix("#!")
+            .map(str::trim_start)
+            .and_then(|s| s.strip_prefix('['))
+            .and_then(|s| s.strip_suffix(']'));
         inside.is_some_and(|s| s.trim() == PANIC_RUNTIME)
     })
 }
@@ -304,7 +353,11 @@ fn marked_runtime<'n, S: NamesSource<'n>>(names: S, krate: usize) -> Option<bool
 /// linked into the program and are skipped, as the index skips them. Two candidates are
 /// [`InternalRefused::DefinedTwice`] naming the two smallest keys, so the answer is the same
 /// in any order the graph is walked.
-pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic) -> Result<LibKey, InternalRefused> {
+pub fn definition<'n, S: NamesSource<'n>>(
+    names: S,
+    name: &str,
+    panic: Panic,
+) -> Result<LibKey, InternalRefused> {
     let runtime = is_runtime_name(name);
     let wanted = runtime_crate(panic);
     let mut found: Option<LibKey> = None;
@@ -362,22 +415,34 @@ pub fn definition<'n, S: NamesSource<'n>>(names: S, name: &str, panic: Panic) ->
     }
     if let (Some(first), Some(second)) = (found, second) {
         let path = |k| super::item_shown::ItemShown::of_lib(names, k).boxed();
-        return Err(InternalRefused::DefinedTwice { name: Box::from(name), first: path(first), second: path(second) });
+        return Err(InternalRefused::DefinedTwice {
+            name: Box::from(name),
+            first: path(first),
+            second: path(second),
+        });
     }
     match found {
         Some(key) => Ok(key),
-        None if runtime && !runtime_seen => Err(InternalRefused::NoPanicRuntime { strategy: panic }),
+        None if runtime && !runtime_seen => {
+            Err(InternalRefused::NoPanicRuntime { strategy: panic })
+        }
         None => Err(InternalRefused::NoDefinition { name: Box::from(name) }),
     }
 }
 
-fn candidate<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, name: &str) -> Result<bool, InternalRefused> {
+fn candidate<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    key: LibKey,
+    name: &str,
+) -> Result<bool, InternalRefused> {
     let unread = || InternalRefused::Unread { name: name.into(), krate };
     if names.kind_of_item(key).ok_or_else(unread)? != blaze_surface::ItemKind::Function {
         return Ok(false);
     }
     let text = names.text_of(key).ok_or_else(unread)?.text;
-    carries(names, krate, text, Role::Definition).map_err(|()| InternalRefused::Attrs { name: name.into() })
+    carries(names, krate, text, Role::Definition)
+        .map_err(|()| InternalRefused::Attrs { name: name.into() })
 }
 
 /// A code-cache hit can reuse the caller before instance resolution runs. File the search
@@ -385,7 +450,9 @@ fn candidate<'n, S: NamesSource<'n>>(names: S, krate: usize, key: LibKey, name: 
 /// The items section covers crate metadata, file digests and the complete set of item rows,
 /// including the absence of a competing definition in an otherwise unrelated crate.
 pub(crate) fn record_search<'n>(
-    tables: super::tables::view::Tables<'_, 'n>, store: &Store<'n>, facts: &super::reads::BodyReads,
+    tables: super::tables::view::Tables<'_, 'n>,
+    store: &Store<'n>,
+    facts: &super::reads::BodyReads,
 ) {
     use super::reads::FactKind;
     let searches = facts.rows.iter().filter(|r| r.fact.kind == FactKind::Head).any(|r| {
@@ -422,7 +489,11 @@ fn may_declare(head: &super::heads::FnHead<'_>) -> bool {
 /// `#[link_name]` naming another symbol. `Ok(None)` for every other item;
 /// [`InternalRefused::NotInRustBlock`] when the block's ABI is not `"Rust"`. `alloc` holds the
 /// signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey) -> Result<Option<Declared<'n>>, InternalRefused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(
+    names: S,
+    store: &Store<'n>,
+    key: ItemKey,
+) -> Result<Option<Declared<'n>>, InternalRefused> {
     let Some(h) = store.fns.get(&key) else { return Ok(None) };
     if !may_declare(h) {
         return Ok(None);
@@ -431,7 +502,9 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key:
     // block in a body declares, by the store (panic_entry's `local_name`, `local_abi`).
     let local_abi = super::panic_entry::local_abi(store, key);
     let name = if local_abi.is_some() {
-        super::panic_entry::local_name(store, key).map_err(|_| InternalRefused::Attrs { name: super::item_shown::ItemShown::of_lib(names, h.lib).boxed() })?
+        super::panic_entry::local_name(store, key).map_err(|_| InternalRefused::Attrs {
+            name: super::item_shown::ItemShown::of_lib(names, h.lib).boxed(),
+        })?
     } else {
         names.name_of(h.lib)
     };
@@ -441,7 +514,9 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key:
     }
     let abi = match local_abi {
         Some(local) => Some(local),
-        None => names.extern_abi(h.lib).ok_or_else(|| InternalRefused::Unplaced { name: name.into() })?,
+        None => names
+            .extern_abi(h.lib)
+            .ok_or_else(|| InternalRefused::Unplaced { name: name.into() })?,
     };
     let Some(abi) = abi else { return Ok(None) };
     let attrs = || InternalRefused::Attrs { name: Box::from(name) };
@@ -452,7 +527,9 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key:
     if abi != "Rust" {
         return Err(InternalRefused::NotInRustBlock { name: Box::from(name) });
     }
-    if renamed(names, krate, super::links::values_key(names, store, h.lib), h.text, name).map_err(|()| attrs())? {
+    if renamed(names, krate, super::links::values_key(names, store, h.lib), h.text, name)
+        .map_err(|()| attrs())?
+    {
         return Ok(None);
     }
     Ok(Some(Declared { lib: h.lib, name }))
@@ -460,7 +537,12 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'n>, key:
 
 /// The definition a call of this declaration runs. Filing the library key checks the same
 /// collision in the reach walk and when the records supply a definition for the first time.
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, keys: &Keys, d: Declared<'_>, panic: Panic) -> Result<ItemKey, InternalRefused> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    d: Declared<'_>,
+    panic: Panic,
+) -> Result<ItemKey, InternalRefused> {
     let lib = definition(names, d.name, panic)?;
     keys.item(lib).map_err(|_| InternalRefused::KeyClash { name: d.name.into() })
 }
@@ -473,7 +555,11 @@ fn failed(why: &InternalRefused) -> Reached {
 /// declaration: [`Reached::NoBody`] and its definition to queue (its key filed), or the
 /// refusal naming why there is none. `None` for every other fn: the next binding's
 /// ([`super::panic_entry::reached`]) to say.
-pub(crate) fn reached(r: &mut Records<'_, '_>, k: ItemKey, panic: Panic) -> Option<(Reached, Option<ItemKey>)> {
+pub(crate) fn reached(
+    r: &mut Records<'_, '_>,
+    k: ItemKey,
+    panic: Panic,
+) -> Option<(Reached, Option<ItemKey>)> {
     let d = match declares(r.names, r.store, k) {
         Ok(None) => return None,
         Err(why) => return Some((failed(&why), None)),

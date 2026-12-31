@@ -26,8 +26,6 @@
 //! Run: `lanecheck.sh blaze-build test '--test variadic_call'`; it prints
 //! "test blaze-build: exit 0; 1 passed, 0 failed".
 
-
-
 use blaze_build::cabi::{ArgLoc, Class, Ext, Place, Platform, assign};
 
 /// `char *`, `size_t`, `const char *`: the three declared parameters.
@@ -67,11 +65,19 @@ fn locs(platform: Platform) -> Vec<ArgLoc> {
 fn snprintf_variadic_call_puts_the_varargs_on_the_stack_on_apple_and_in_registers_on_linux() {
     // Apple: the declared three in x0..x2, the five `...` arguments in 8-byte stack slots.
     let apple = locs(Platform::Apple);
-    assert_eq!(apple[..], [gpr(0), gpr(1), gpr(2), slot(0), slot(8), slot(16), slot(24), slot(32)], "Apple arm64");
+    assert_eq!(
+        apple[..],
+        [gpr(0), gpr(1), gpr(2), slot(0), slot(8), slot(16), slot(24), slot(32)],
+        "Apple arm64"
+    );
 
     // Linux arm64 (AAPCS64 as written): variadic arguments as named ones.
     let linux = locs(Platform::Aapcs);
-    assert_eq!(linux[..], [gpr(0), gpr(1), gpr(2), gpr(3), gpr(4), gpr(5), fpr(0), gpr(6)], "Linux arm64");
+    assert_eq!(
+        linux[..],
+        [gpr(0), gpr(1), gpr(2), gpr(3), gpr(4), gpr(5), fpr(0), gpr(6)],
+        "Linux arm64"
+    );
 
     // The same call declared without `...` (a wrong `variadic_from`) puts them in registers on
     // Apple too: the flag is what moves them.

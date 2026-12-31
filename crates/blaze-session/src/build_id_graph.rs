@@ -193,12 +193,7 @@ pub(crate) const SPECS: &[StageSpec] = &[
         name: "heads",
         env_var: "BLAZE_STAGE_HEADS_DIGEST",
         domain_tag: "blaze-cli stage heads",
-        root_crates: &[
-            "blaze-ladder",
-            "blaze-surface",
-            "blaze-ty",
-            "blaze-drive",
-        ],
+        root_crates: &["blaze-ladder", "blaze-surface", "blaze-ty", "blaze-drive"],
         cli_driver_files: &[
             "crates/blaze-cli/src/engine_heads.rs",
             "crates/blaze-cli/src/engine_heads_once.rs",

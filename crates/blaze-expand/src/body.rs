@@ -19,16 +19,18 @@
 //! when their text and their local hygiene are equal: the lowering keys its locals and
 //! labels by both, nothing else changes.
 
-use blaze_ids::id::ContentId;
 use blaze_ids::Hasher;
+use blaze_ids::id::ContentId;
 
-use alloc::string::String;
-use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::origin_column::TextMark;
-use crate::tokens::{Ctx, Delim, LitKind, MarkOf, Raw, Token, TokenKind, Transparency, TokenStream};
+use crate::tokens::{
+    Ctx, Delim, LitKind, MarkOf, Raw, Token, TokenKind, TokenStream, Transparency,
+};
 
 /// What a call's position takes, and so what its expansion is parsed as.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,15 +80,17 @@ impl ParserWords {
     ) -> impl Iterator<Item = core::ops::Range<usize>> + 's {
         let tokens = stream.tokens();
         let mut quote = None;
-        self.word_at.windows(2).zip(tokens.iter()).enumerate().filter_map(move |(at, (limits, token))| {
-            if limits.first() != limits.last() {
-                return Some(quote.take().unwrap_or(at)..at + 1);
-            }
-            if matches!(token.kind, TokenKind::Punct { char: '\'', .. }) {
-                quote = Some(at);
-            }
-            None
-        })
+        self.word_at.windows(2).zip(tokens.iter()).enumerate().filter_map(
+            move |(at, (limits, token))| {
+                if limits.first() != limits.last() {
+                    return Some(quote.take().unwrap_or(at)..at + 1);
+                }
+                if matches!(token.kind, TokenKind::Punct { char: '\'', .. }) {
+                    quote = Some(at);
+                }
+                None
+            },
+        )
     }
 }
 
@@ -113,7 +117,11 @@ pub(crate) fn emit_words(
         |at| {
             let Some(token) = tokens.get(wide(at)) else {
                 // A missing word must parse as ERROR, never a valid identifier.
-                let error = TokenKind::Literal { kind: LitKind::Err, suffix_len: 0, spacing: crate::Spacing::Alone };
+                let error = TokenKind::Literal {
+                    kind: LitKind::Err,
+                    suffix_len: 0,
+                    spacing: crate::Spacing::Alone,
+                };
                 return (error, "", crate::Edition::E2024);
             };
             (token.kind, stream.text_of(token), stream.edition_of(token.ctx))
@@ -158,7 +166,11 @@ pub fn local_hygiene(stream: &TokenStream, mut ctx: Ctx, this: ContentId) -> u64
 /// the macro's definition site (0 if none). Returns `None` for tokens that did not originate
 /// from this expansion's template (e.g. call-site input tokens, including those carrying an
 /// outer or item-level mark).
-pub(crate) fn template_parent_hygiene(stream: &TokenStream, mut ctx: Ctx, this: ContentId) -> Option<u64> {
+pub(crate) fn template_parent_hygiene(
+    stream: &TokenStream,
+    mut ctx: Ctx,
+    this: ContentId,
+) -> Option<u64> {
     while let Some(node) = stream.node(ctx) {
         ctx = node.parent;
         if node.mark.transparency != Transparency::Transparent {
@@ -256,12 +268,19 @@ pub fn glued_in_text(written: TokenKind, next: TokenKind) -> bool {
     if let (TokenKind::Punct { char: '\'', spacing }, TokenKind::Ident { .. }) = (written, next) {
         return spacing == crate::tokens::Spacing::Joint;
     }
-    if let (TokenKind::Literal { kind: LitKind::Integer, suffix_len: 0, .. }, TokenKind::Punct { char: '.', .. }) = (written, next) {
+    if let (
+        TokenKind::Literal { kind: LitKind::Integer, suffix_len: 0, .. },
+        TokenKind::Punct { char: '.', .. },
+    ) = (written, next)
+    {
         return false;
     }
     if matches!(
         (written, next),
-        (TokenKind::Punct { spacing: crate::tokens::Spacing::JointHidden, .. }, TokenKind::Punct { .. })
+        (
+            TokenKind::Punct { spacing: crate::tokens::Spacing::JointHidden, .. },
+            TokenKind::Punct { .. }
+        )
     ) {
         return false;
     }
@@ -348,8 +367,11 @@ pub fn spell_token(stream: &TokenStream, token: &Token, put: &mut impl FnMut(&st
         }),
         TokenKind::Literal { kind, suffix_len, .. } => {
             let Some(split) = text.len().checked_sub(wide(suffix_len)) else { return put(text) };
-            let (Some(body), Some(suffix)) = (text.get(..split), text.get(split..)) else { return put(text) };
-            if matches!(kind, LitKind::StrRaw(n) | LitKind::DocStrRaw(n) if !raw_str_fits(n, body)) {
+            let (Some(body), Some(suffix)) = (text.get(..split), text.get(split..)) else {
+                return put(text);
+            };
+            if matches!(kind, LitKind::StrRaw(n) | LitKind::DocStrRaw(n) if !raw_str_fits(n, body))
+            {
                 put("\"");
                 for ch in body.escape_debug() {
                     put(ch.encode_utf8(&mut [0; 4]));
@@ -417,7 +439,7 @@ mod tests {
         assert_ne!(parser.words[1] & parser::FRAGMENT, 0);
         assert!(parser.source_tokens(&stream).eq([0..1, 3..5]));
         let origins = [TokenOrigin::Made(Transparency::Transparent); 5];
-        let bytes = crate::ok(crate::token_record( &stream, &origins, &OriginMaps::NONE));
+        let bytes = crate::ok(crate::token_record(&stream, &origins, &OriginMaps::NONE));
         let record = crate::ok(blaze_tokens::Tokens::open(&bytes));
         assert_eq!(record.len(), 2);
         assert_eq!(record.word(0), parser.words[0]);
@@ -434,8 +456,8 @@ mod tests {
     /// version (glued by spacing alone) fails with "the integer lexed back as Float".
     #[test]
     fn an_integer_before_a_dot_stays_an_integer() {
-
-        for text in ["999.try_into()", "1_00_00.try_into()", "0x1f.min(3)", "x.0.1", "1..2", "a.b"] {
+        for text in ["999.try_into()", "1_00_00.try_into()", "0x1f.min(3)", "x.0.1", "1..2", "a.b"]
+        {
             let stream = crate::ok(lex(text, Edition::E2024));
             let tokens = stream.tokens();
             let mut out = Buf::new();
@@ -451,14 +473,25 @@ mod tests {
             for (was, now) in tokens.iter().zip(again.tokens()) {
                 let kind = |k: TokenKind| match k {
                     TokenKind::Literal { kind, .. } => Some(kind),
-                    TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => None,
+                    TokenKind::Ident { .. }
+                    | TokenKind::Punct { .. }
+                    | TokenKind::Open(_)
+                    | TokenKind::Close(_) => None,
                 };
-                assert_eq!(kind(now.kind), kind(was.kind), "{text} written as {out}: the integer lexed back as {:?}", kind(now.kind));
+                assert_eq!(
+                    kind(now.kind),
+                    kind(was.kind),
+                    "{text} written as {out}: the integer lexed back as {:?}",
+                    kind(now.kind)
+                );
             }
         }
         // `1..2` keeps its range: the integer's next token is `.`, and a space before it
         // changes nothing.
         let stream = crate::ok(lex("1..2", Edition::E2024));
-        assert!(matches!(stream.tokens()[0].kind, TokenKind::Literal { kind: LitKind::Integer, .. }));
+        assert!(matches!(
+            stream.tokens()[0].kind,
+            TokenKind::Literal { kind: LitKind::Integer, .. }
+        ));
     }
 }

@@ -1,6 +1,5 @@
 //! Exercises cold slice emission and incremental patching against a two-file crash model.
 
-
 mod common;
 
 use common::guard_bytes;
@@ -9,19 +8,22 @@ use std::sync::Mutex;
 
 use blaze_code::record::Symbol;
 use blaze_export::{
-    BulkIoBackend, BulkSliceWriter, DeltaRefusal, Entry, ExportError, FileStamp, IncrementalLayoutConfig,
-    IncrementalPatchResult, Panic, PatchBatch, PatchCommitState, Platform, RecordFunction,
-    RecordsProgramIn, SequentialExportRunner, SliceOutputSink, SlotEntry, SlotTable, SlotTableCodecError, Tier,
-    export_records_par_into_slices_with_slots, flush_patch_batch_to_writer,
-    plan_records_par_incremental_patch,
+    BulkIoBackend, BulkSliceWriter, DeltaRefusal, Entry, ExportError, FileStamp,
+    IncrementalLayoutConfig, IncrementalPatchResult, Panic, PatchBatch, PatchCommitState, Platform,
+    RecordFunction, RecordsProgramIn, SequentialExportRunner, SliceOutputSink, SlotEntry,
+    SlotTable, SlotTableCodecError, Tier, export_records_par_into_slices_with_slots,
+    flush_patch_batch_to_writer, plan_records_par_incremental_patch,
 };
 use blaze_sim::{
-    Broken, Config, Point, StorageFault, StorageFaultPoint, StorageFaultState,
-    StorageFaultSwarm, StorageFaultTarget, Tape, TearGranularity, check,
+    Broken, Config, Point, StorageFault, StorageFaultPoint, StorageFaultState, StorageFaultSwarm,
+    StorageFaultTarget, Tape, TearGranularity, check,
 };
-use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, declare, encoded, read, seal, seal_x86_64};
+use blaze_tier::record::{
+    BasicDeclares, Emitted, RecordBytes, declare, encoded, read, seal, seal_x86_64,
+};
 
-const PLATFORMS: [Platform; 3] = [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64];
+const PLATFORMS: [Platform; 3] =
+    [Platform::MacosArm64, Platform::LinuxArm64, Platform::LinuxX86_64];
 const CONFIG: Config = Config::cases(64).must_reach_points(<StorageFaultPoint as Point>::IDS);
 const TORN_WRITE_BYTES: usize = 4;
 
@@ -60,7 +62,6 @@ enum PatchFault {
     SkipDirtyPageRehash,
 }
 
-
 fn record(platform: Platform, value: u8, min_len: usize) -> Result<RecordBytes, Violation> {
     let mut emitted = Emitted::new();
     {
@@ -69,7 +70,9 @@ fn record(platform: Platform, value: u8, min_len: usize) -> Result<RecordBytes, 
             emitted.code.resize(min_len.saturating_sub(1).max(5), 0x90);
             emitted.code.push(0xC3);
         } else {
-            emitted.code.extend_from_slice(&(0x5280_0000u32 | (u32::from(value) << 5)).to_le_bytes());
+            emitted
+                .code
+                .extend_from_slice(&(0x5280_0000u32 | (u32::from(value) << 5)).to_le_bytes());
             while emitted.code.len() + 4 < min_len {
                 emitted.code.extend_from_slice(&0xD503_201Fu32.to_le_bytes());
             }
@@ -109,9 +112,13 @@ impl BulkSliceWriter for FaultWriter<'_> {
     fn write_slice_at(&self, offset: u64, bytes: &[u8]) -> Result<(), WriteFailure> {
         let len = self.keep_bytes.map_or(bytes.len(), |keep| keep.min(bytes.len()));
         let start = usize::try_from(offset).map_err(|_| WriteFailure::Bounds)?;
-        self.image.lock().map_err(|_| WriteFailure::Poisoned)?
-            .get_mut(start..).and_then(|tail| tail.get_mut(..len))
-            .ok_or(WriteFailure::Bounds)?.copy_from_slice(&bytes[..len]);
+        self.image
+            .lock()
+            .map_err(|_| WriteFailure::Poisoned)?
+            .get_mut(start..)
+            .and_then(|tail| tail.get_mut(..len))
+            .ok_or(WriteFailure::Bounds)?
+            .copy_from_slice(&bytes[..len]);
         match self.keep_bytes {
             Some(_) => Err(WriteFailure::Torn),
             None => Ok(()),
@@ -121,7 +128,12 @@ impl BulkSliceWriter for FaultWriter<'_> {
     fn read_slice_at(&self, offset: u64, dst: &mut [u8]) -> Result<(), WriteFailure> {
         let start = usize::try_from(offset).map_err(|_| WriteFailure::Bounds)?;
         let image = self.image.lock().map_err(|_| WriteFailure::Poisoned)?;
-        dst.copy_from_slice(image.get(start..).and_then(|tail| tail.get(..dst.len())).ok_or(WriteFailure::Bounds)?);
+        dst.copy_from_slice(
+            image
+                .get(start..)
+                .and_then(|tail| tail.get(..dst.len()))
+                .ok_or(WriteFailure::Bounds)?,
+        );
         Ok(())
     }
 }
@@ -136,10 +148,13 @@ impl SliceOutputSink for StagingSink<'_> {
     type Writer<'w> = FaultWriter<'w>;
 
     fn write_slices<T>(
-        &mut self, len: usize, emit: impl FnOnce(&Self::Writer<'_>) -> Result<T, ExportError>,
+        &mut self,
+        len: usize,
+        emit: impl FnOnce(&Self::Writer<'_>) -> Result<T, ExportError>,
     ) -> Result<Result<T, ExportError>, WriteFailure> {
         let mut staging = vec![0; len];
-        let result = emit(&FaultWriter { image: Mutex::new(&mut staging), keep_bytes: self.keep_bytes });
+        let result =
+            emit(&FaultWriter { image: Mutex::new(&mut staging), keep_bytes: self.keep_bytes });
         if result.is_ok() {
             self.executable.image = staging;
         }
@@ -154,7 +169,7 @@ struct Files {
 }
 
 fn encode_slots(slots: &SlotTable) -> Result<Vec<u8>, Violation> {
-    Ok(guard_bytes({  slots.encode()? }).as_slice().to_vec())
+    Ok(guard_bytes({ slots.encode()? }).as_slice().to_vec())
 }
 
 impl Files {
@@ -165,7 +180,9 @@ impl Files {
         // A torn sidecar is a modeled fault. Allocation and planner errors are not.
         let slots = match SlotTable::decode(sidecar) {
             Ok(slots) => slots,
-            Err(SlotTableCodecError::Truncated { .. } | SlotTableCodecError::ChecksumMismatch) => return Ok(None),
+            Err(SlotTableCodecError::Truncated { .. } | SlotTableCodecError::ChecksumMismatch) => {
+                return Ok(None);
+            }
             Err(error) => return Err(error.into()),
         };
         if slots.commit_state() != PatchCommitState::Clean
@@ -176,7 +193,8 @@ impl Files {
         }
         // The production planner also verifies the native header and UUID/build ID
         // with no edits pending.
-        match plan_records_par_incremental_patch(&exe.image, &slots, &[], &SequentialExportRunner)? {
+        match plan_records_par_incremental_patch(&exe.image, &slots, &[], &SequentialExportRunner)?
+        {
             IncrementalPatchResult::Patched(_) => Ok(Some(slots)),
             IncrementalPatchResult::RequiresFullLink(_) => Ok(None),
         }
@@ -184,21 +202,44 @@ impl Files {
 }
 
 fn full_link(
-    platform: Platform, symbols: [Symbol; 3], config: IncrementalLayoutConfig, records: &[Vec<u8>; 3],
-    generation: u64, cold_keep_bytes: Option<usize>,
+    platform: Platform,
+    symbols: [Symbol; 3],
+    config: IncrementalLayoutConfig,
+    records: &[Vec<u8>; 3],
+    generation: u64,
+    cold_keep_bytes: Option<usize>,
 ) -> Result<(Files, u64), Violation> {
-    let functions = symbols.iter().zip(records).map(|(&symbol, bytes)| Ok(RecordFunction {
-        symbol, record: read(bytes)?, tier: Tier::Optimized,
-    })).collect::<Result<Vec<_>, blaze_export::FormError>>()?;
+    let functions = symbols
+        .iter()
+        .zip(records)
+        .map(|(&symbol, bytes)| {
+            Ok(RecordFunction { symbol, record: read(bytes)?, tier: Tier::Optimized })
+        })
+        .collect::<Result<Vec<_>, blaze_export::FormError>>()?;
     let program = RecordsProgramIn {
-        name: "incremental-dst", functions: &functions, data: &[], entry: Entry::CMain { main: symbols[0] },
-        panic: Panic::Abort, personality: None, tls: None, profile: None, natives: None, exports: &[],
-        inits: &[], bootstrap_init: None, symbol_names: &[], producer: None,
+        name: "incremental-dst",
+        functions: &functions,
+        data: &[],
+        entry: Entry::CMain { main: symbols[0] },
+        panic: Panic::Abort,
+        personality: None,
+        tls: None,
+        profile: None,
+        natives: None,
+        exports: &[],
+        inits: &[],
+        bootstrap_init: None,
+        symbol_names: &[],
+        producer: None,
     };
     let mut executable = Executable::default();
     let export = |executable: &mut Executable, keep_bytes| {
         export_records_par_into_slices_with_slots(
-            &program, &[], platform, config, &mut StagingSink { executable, keep_bytes },
+            &program,
+            &[],
+            platform,
+            config,
+            &mut StagingSink { executable, keep_bytes },
             &SequentialExportRunner,
         )
     };
@@ -208,23 +249,41 @@ fn full_link(
     {
         return Err(Violation::AcceptedPartialCommit);
     }
-    let (_, times, slots) = export(&mut executable, None).map_err(|failure| Violation::Fixture(format!("{failure:?}").into()))??;
+    let (_, times, slots) = export(&mut executable, None)
+        .map_err(|failure| Violation::Fixture(format!("{failure:?}").into()))??;
     assert_eq!(times.aot_full_relink_count, 1);
     assert_eq!(times.aot_io_backend, BulkIoBackend::InMemory);
     let mut slots = slots.ok_or(Violation::CausalPath)?;
-    executable.stamp = FileStamp { ino: generation, len: u64::try_from(executable.image.len())?, ..FileStamp::default() };
+    executable.stamp = FileStamp {
+        ino: generation,
+        len: u64::try_from(executable.image.len())?,
+        ..FileStamp::default()
+    };
     slots.set_file_stamp(executable.stamp);
     let files = Files { executable: Some(executable), sidecar: Some(encode_slots(&slots)?) };
     Ok((files, times.aot_full_relink_count))
 }
 
 fn link(
-    platform: Platform, symbols: [Symbol; 3], config: IncrementalLayoutConfig, cold_keep_bytes: usize,
+    platform: Platform,
+    symbols: [Symbol; 3],
+    config: IncrementalLayoutConfig,
+    cold_keep_bytes: usize,
 ) -> Result<Store, Violation> {
     let [a, b, c] = [9, 10, 11].map(|value| record(platform, value, 0));
     let records = [a?, b?, c?].map(|bytes| bytes.as_slice().to_vec());
-    let (files, aot_full_relink_count) = full_link(platform, symbols, config, &records, 1, Some(cold_keep_bytes))?;
-    let store = Store { platform, symbols, config, records, files, prior_sidecar: None, pending: None, aot_full_relink_count };
+    let (files, aot_full_relink_count) =
+        full_link(platform, symbols, config, &records, 1, Some(cold_keep_bytes))?;
+    let store = Store {
+        platform,
+        symbols,
+        config,
+        records,
+        files,
+        prior_sidecar: None,
+        pending: None,
+        aot_full_relink_count,
+    };
     store.check_reference()?;
     Ok(store)
 }
@@ -259,7 +318,10 @@ fn executable_tear_size(fault: Option<StorageFault>) -> Option<usize> {
 
 impl Store {
     fn begin(
-        &mut self, batch: &PatchBatch, fault: Option<StorageFault>, patch_fault: PatchFault,
+        &mut self,
+        batch: &PatchBatch,
+        fault: Option<StorageFault>,
+        patch_fault: PatchFault,
     ) -> Result<(), Violation> {
         let mut executable = self.files.executable.clone().ok_or(Violation::CausalPath)?;
         if self.platform == Platform::MacosArm64 {
@@ -276,7 +338,8 @@ impl Store {
         }
         let keep_bytes = executable_tear_size(fault);
         let written = flush_patch_batch_to_writer(
-            &FaultWriter { image: Mutex::new(&mut executable.image), keep_bytes }, batch,
+            &FaultWriter { image: Mutex::new(&mut executable.image), keep_bytes },
+            batch,
         );
         if !matches!((written, keep_bytes), (Err(WriteFailure::Torn), Some(_)) | (Ok(()), None)) {
             return Err(Violation::CausalPath);
@@ -293,7 +356,8 @@ impl Store {
     }
 
     fn relink(&mut self, generation: u64) -> Result<(), Violation> {
-        let (files, count) = full_link(self.platform, self.symbols, self.config, &self.records, generation, None)?;
+        let (files, count) =
+            full_link(self.platform, self.symbols, self.config, &self.records, generation, None)?;
         self.files = files;
         self.aot_full_relink_count += count;
         Ok(())
@@ -324,7 +388,8 @@ impl StorageFaultTarget for Store {
             StorageFault::TornTail { artifact_slot: 0, .. } => {
                 if self.platform.is_linux() {
                     // A partial pwrite can survive before the new file stamp is sealed.
-                    self.files.executable.as_mut().ok_or(Violation::CausalPath)?.image = pending.executable.image;
+                    self.files.executable.as_mut().ok_or(Violation::CausalPath)?.image =
+                        pending.executable.image;
                 }
                 // Mach-O staging is discarded before rename, so no partial bytes reach the name.
             }
@@ -358,7 +423,9 @@ fn validate_image(platform: Platform, image: &[u8]) -> Result<(), Violation> {
         Platform::MacosArm64 => blaze_export::check::macho(image).is_ok(),
         Platform::LinuxArm64 => blaze_export::check::elf(image).is_ok(),
         Platform::LinuxX86_64 => blaze_export::check::elf_x86_64(image).is_ok(),
-        Platform::WindowsX86_64 | Platform::WindowsArm64 => blaze_export::pe::verify_pe32plus(image).is_ok(),
+        Platform::WindowsX86_64 | Platform::WindowsArm64 => {
+            blaze_export::pe::verify_pe32plus(image).is_ok()
+        }
     };
     if valid { Ok(()) } else { Err(Violation::Signature) }
 }
@@ -377,43 +444,66 @@ fn got_offset(platform: Platform, slot: &SlotEntry) -> u64 {
 fn trampoline_target(platform: Platform, image: &[u8], slot: &SlotEntry) -> Option<u64> {
     let home = &image[range(slot.home_at, slot.home_cap)];
     if platform.is_x86_64() {
-        if home.get(..2)? != [0xFF, 0x25] { return None; }
+        if home.get(..2)? != [0xFF, 0x25] {
+            return None;
+        }
         let disp = i32::from_le_bytes(*home.get(2..)?.first_chunk::<4>()?);
         return (slot.home_at + 6).checked_add_signed(i64::from(disp));
     }
     let adrp = u32::from_le_bytes(*home.first_chunk::<4>()?);
     let ldr = u32::from_le_bytes(*home.get(4..)?.first_chunk::<4>()?);
-    if adrp & 0x9F00_001F != 0x9000_0010 || ldr & 0xFFC0_03FF != 0xF940_0210
+    if adrp & 0x9F00_001F != 0x9000_0010
+        || ldr & 0xFFC0_03FF != 0xF940_0210
         || home.get(8..12)? != 0xD61F_0200u32.to_le_bytes()
     {
         return None;
     }
     let imm = ((adrp >> 5) & 0x7_FFFF) << 2 | ((adrp >> 29) & 3);
     let pages = i32::from_le_bytes((imm << 11).to_le_bytes()) >> 11;
-    (slot.home_at & !4095).checked_add_signed(i64::from(pages) * 4096 + i64::from((ldr >> 10) & 0xFFF) * 8)
+    (slot.home_at & !4095)
+        .checked_add_signed(i64::from(pages) * 4096 + i64::from((ldr >> 10) & 0xFFF) * 8)
 }
 
 fn edit(
-    store: &mut Store, symbol: Symbol, new_record: &[u8], expected_at: Option<u64>,
-    tape: &Tape, fault: Option<StorageFault>, patch_fault: PatchFault,
+    store: &mut Store,
+    symbol: Symbol,
+    new_record: &[u8],
+    expected_at: Option<u64>,
+    tape: &Tape,
+    fault: Option<StorageFault>,
+    patch_fault: PatchFault,
 ) -> Result<(), Violation> {
     let old_files = store.files.clone();
     let old_image = &old_files.executable.as_ref().ok_or(Violation::CausalPath)?.image;
     let old_slots = old_files.clean_slots()?.ok_or(Violation::CausalPath)?;
     let old = old_slots.slot_of(symbol).ok_or(Violation::CausalPath)?;
     let record = read(new_record)?;
-    let edited = store.symbols.iter().position(|&candidate| candidate == symbol).ok_or(Violation::CausalPath)?;
+    let edited = store
+        .symbols
+        .iter()
+        .position(|&candidate| candidate == symbol)
+        .ok_or(Violation::CausalPath)?;
     let changes = [(symbol, record)];
-    let result = plan_records_par_incremental_patch(old_image, &old_slots, &changes, &SequentialExportRunner)?;
-    let IncrementalPatchResult::Patched(batch) = result else { return Err(Violation::CausalPath); };
+    let result = plan_records_par_incremental_patch(
+        old_image,
+        &old_slots,
+        &changes,
+        &SequentialExportRunner,
+    )?;
+    let IncrementalPatchResult::Patched(batch) = result else {
+        return Err(Violation::CausalPath);
+    };
     let moved = u64::try_from(record.code().len())? > old.slot_cap;
-    if batch.link_times.aot_in_place_patched_atoms != 1 || batch.link_times.aot_full_relink_count != 0
-        || batch.patched_atoms != 1 || batch.relocated_atoms != usize::from(moved)
+    if batch.link_times.aot_in_place_patched_atoms != 1
+        || batch.link_times.aot_full_relink_count != 0
+        || batch.patched_atoms != 1
+        || batch.relocated_atoms != usize::from(moved)
     {
         return Err(Violation::CausalPath);
     }
     let slot = batch.updated_slots.slot_of(symbol).ok_or(Violation::CausalPath)?;
-    if (slot.at != old.at) != moved || expected_at.is_some_and(|at| slot.at != at)
+    if (slot.at != old.at) != moved
+        || expected_at.is_some_and(|at| slot.at != at)
         || (slot.home_at, slot.home_cap, slot.got_at) != (old.home_at, old.home_cap, old.got_at)
     {
         return Err(Violation::CausalPath);
@@ -425,7 +515,9 @@ fn edit(
             store.records[edited] = new_record.to_vec();
             let count = store.aot_full_relink_count;
             // The new inode must differ from both the old name and any staged clone.
-            store.relink(old_files.executable.as_ref().ok_or(Violation::CausalPath)?.stamp.ino + 2)?;
+            store.relink(
+                old_files.executable.as_ref().ok_or(Violation::CausalPath)?.stamp.ino + 2,
+            )?;
             assert_eq!(store.aot_full_relink_count, count + 1);
             store.prior_sidecar = old_files.sidecar;
             return store.check_reference();
@@ -444,8 +536,12 @@ fn edit(
         image[range(got, 8)].copy_from_slice(&old_image[range(got, 8)]);
     }
     if patch_fault == PatchFault::CorruptNeighborByte {
-        let neighbor = old_slots.slots().iter().filter(|s| s.symbol != symbol)
-            .min_by_key(|s| s.at.abs_diff(old.at)).ok_or(Violation::CausalPath)?;
+        let neighbor = old_slots
+            .slots()
+            .iter()
+            .filter(|s| s.symbol != symbol)
+            .min_by_key(|s| s.at.abs_diff(old.at))
+            .ok_or(Violation::CausalPath)?;
         image[usize::try_from(neighbor.at)?] ^= 1;
     }
     if store.platform == Platform::MacosArm64 && patch_fault == PatchFault::SkipDirtyPageRehash {
@@ -459,7 +555,8 @@ fn edit(
         let active = range(untouched.at, untouched.slot_cap);
         let home = range(untouched.home_at, untouched.home_cap);
         if batch.updated_slots.slot_of(untouched.symbol) != Some(untouched)
-            || image[active.clone()] != old_image[active] || image[home.clone()] != old_image[home]
+            || image[active.clone()] != old_image[active]
+            || image[home.clone()] != old_image[home]
         {
             return Err(Violation::Neighbor);
         }
@@ -467,12 +564,20 @@ fn edit(
     if moved {
         let word = u64::from_le_bytes(image[range(got, 8)].try_into()?);
         let previous_word = u64::from_le_bytes(old_image[range(got, 8)].try_into()?);
-        let expected_word = if store.platform.is_linux() { slot.at } else { previous_word & !0x000F_FFFF_FFFF | slot.at };
-        if word != expected_word || trampoline_target(store.platform, image, slot) != Some(slot.got_at) {
+        let expected_word = if store.platform.is_linux() {
+            slot.at
+        } else {
+            previous_word & !0x000F_FFFF_FFFF | slot.at
+        };
+        if word != expected_word
+            || trampoline_target(store.platform, image, slot) != Some(slot.got_at)
+        {
             return Err(Violation::GotTarget);
         }
     }
-    if &image[range(slot.at, slot.code_len)] != record.code() || store.files.clean_slots()?.is_none() {
+    if &image[range(slot.at, slot.code_len)] != record.code()
+        || store.files.clean_slots()?.is_none()
+    {
         return Err(Violation::WrongBody);
     }
     store.records[edited] = new_record.to_vec();
@@ -488,29 +593,73 @@ fn exercise(tape: &Tape, patch_fault: PatchFault) -> Result<(), Violation> {
     let first_growth = min_slot_cap * 4;
     let [main, a, b] = ["main", "edit-a", "edit-b"].map(Symbol::of_name);
     for platform in PLATFORMS {
-        let config = IncrementalLayoutConfig { min_slot_cap, overflow_pool_bytes: pool, ..IncrementalLayoutConfig::PADDED };
-        let fault = swarm.draw_fault(tape, StorageFaultState {
-            artifacts: 2, unsynced_tail_bytes: 64, prior_generations: 0, pending_syncs: 2, gc_phases: 2,
-        });
+        let config = IncrementalLayoutConfig {
+            min_slot_cap,
+            overflow_pool_bytes: pool,
+            ..IncrementalLayoutConfig::PADDED
+        };
+        let fault = swarm.draw_fault(
+            tape,
+            StorageFaultState {
+                artifacts: 2,
+                unsynced_tail_bytes: 64,
+                prior_generations: 0,
+                pending_syncs: 2,
+                gc_phases: 2,
+            },
+        );
         let cold_keep_bytes = executable_tear_size(fault).unwrap_or(TORN_WRITE_BYTES);
         let mut tiny = link(platform, [main, a, b], config, cold_keep_bytes)?;
         // Include a crash after writing the first four bytes of the ELF patch in every case.
         let torn = StorageFault::TornTail {
-            artifact_slot: 0, keep_bytes: TORN_WRITE_BYTES, granularity: TearGranularity::AnyByte,
+            artifact_slot: 0,
+            keep_bytes: TORN_WRITE_BYTES,
+            granularity: TearGranularity::AnyByte,
         };
-        edit(&mut tiny, a, record(platform, 29, 0)?.as_slice(), None, tape, Some(torn), patch_fault)?;
+        edit(
+            &mut tiny,
+            a,
+            record(platform, 29, 0)?.as_slice(),
+            None,
+            tape,
+            Some(torn),
+            patch_fault,
+        )?;
         for (value, fault) in [
             StorageFault::MissingArtifact { artifact_slot: 0 },
-            StorageFault::TornTail { artifact_slot: 1, keep_bytes: TORN_WRITE_BYTES, granularity: TearGranularity::AnyByte },
+            StorageFault::TornTail {
+                artifact_slot: 1,
+                keep_bytes: TORN_WRITE_BYTES,
+                granularity: TearGranularity::AnyByte,
+            },
             StorageFault::StaleManifestRoot { lag_generations: 1 },
             StorageFault::ReorderedSync { promote_slot: 1, defer_slot: 0 },
             StorageFault::CrashMidGc { phase: 1 },
-        ].into_iter().enumerate() {
-            edit(&mut tiny, a, record(platform, 40 + u8::try_from(value)?, 0)?.as_slice(), None, tape, Some(fault), patch_fault)?;
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            edit(
+                &mut tiny,
+                a,
+                record(platform, 40 + u8::try_from(value)?, 0)?.as_slice(),
+                None,
+                tape,
+                Some(fault),
+                patch_fault,
+            )?;
         }
         edit(&mut tiny, a, record(platform, 31, 0)?.as_slice(), None, tape, fault, patch_fault)?;
         if first_growth <= pool {
-            edit(&mut tiny, a, record(platform, 32, usize::try_from(min_slot_cap)? + 4)?.as_slice(), None, tape, None, patch_fault)?;
+            edit(
+                &mut tiny,
+                a,
+                record(platform, 32, usize::try_from(min_slot_cap)? + 4)?.as_slice(),
+                None,
+                tape,
+                None,
+                patch_fault,
+            )?;
         }
         let files = &tiny.files;
         let slots = files.clean_slots()?.ok_or(Violation::CausalPath)?;
@@ -526,27 +675,71 @@ fn exercise(tape: &Tape, patch_fault: PatchFault) -> Result<(), Violation> {
 
         // A second growth needs four times the first allocation. Reserve exactly both
         // allocations so a second function can grow only by taking the retired first slot.
-        let mut reuse = link(platform, [main, a, b], IncrementalLayoutConfig {
-            overflow_pool_bytes: 5 * first_growth, ..config
-        }, cold_keep_bytes)?;
+        let mut reuse = link(
+            platform,
+            [main, a, b],
+            IncrementalLayoutConfig { overflow_pool_bytes: 5 * first_growth, ..config },
+            cold_keep_bytes,
+        )?;
         let start = reuse.files.clean_slots()?.ok_or(Violation::CausalPath)?.overflow_range().start;
-        edit(&mut reuse, a, record(platform, 33, usize::try_from(min_slot_cap)? + 4)?.as_slice(), Some(start), tape, None, patch_fault)?;
-        edit(&mut reuse, a, record(platform, 34, usize::try_from(first_growth)? + 4)?.as_slice(), Some(start + first_growth), tape, None, patch_fault)?;
-        edit(&mut reuse, b, record(platform, 35, usize::try_from(min_slot_cap)? + 4)?.as_slice(), Some(start), tape, None, patch_fault)?;
+        edit(
+            &mut reuse,
+            a,
+            record(platform, 33, usize::try_from(min_slot_cap)? + 4)?.as_slice(),
+            Some(start),
+            tape,
+            None,
+            patch_fault,
+        )?;
+        edit(
+            &mut reuse,
+            a,
+            record(platform, 34, usize::try_from(first_growth)? + 4)?.as_slice(),
+            Some(start + first_growth),
+            tape,
+            None,
+            patch_fault,
+        )?;
+        edit(
+            &mut reuse,
+            b,
+            record(platform, 35, usize::try_from(min_slot_cap)? + 4)?.as_slice(),
+            Some(start),
+            tape,
+            None,
+            patch_fault,
+        )?;
         let slots = reuse.files.clean_slots()?.ok_or(Violation::CausalPath)?;
         let image = &reuse.files.executable.as_ref().ok_or(Violation::CausalPath)?.image;
         let grow_again = record(platform, 36, usize::try_from(first_growth)? + 4)?;
         let changed = [(b, read(grow_again.as_slice())?)];
-        if slots.overflow_remaining() != 0 || !matches!(
-            plan_records_par_incremental_patch(image, &slots, &changed, &SequentialExportRunner)?,
-            IncrementalPatchResult::RequiresFullLink(DeltaRefusal::SlotOverflow { symbol, .. }) if symbol == b
-        ) {
+        if slots.overflow_remaining() != 0
+            || !matches!(
+                plan_records_par_incremental_patch(image, &slots, &changed, &SequentialExportRunner)?,
+                IncrementalPatchResult::RequiresFullLink(DeltaRefusal::SlotOverflow { symbol, .. }) if symbol == b
+            )
+        {
             return Err(Violation::CausalPath);
         }
-        let fault = swarm.draw_fault(tape, StorageFaultState {
-            artifacts: 2, unsynced_tail_bytes: 64, prior_generations: 1, pending_syncs: 2, gc_phases: 2,
-        });
-        edit(&mut reuse, b, record(platform, 37, usize::try_from(min_slot_cap)? + 4)?.as_slice(), Some(start), tape, fault, patch_fault)?;
+        let fault = swarm.draw_fault(
+            tape,
+            StorageFaultState {
+                artifacts: 2,
+                unsynced_tail_bytes: 64,
+                prior_generations: 1,
+                pending_syncs: 2,
+                gc_phases: 2,
+            },
+        );
+        edit(
+            &mut reuse,
+            b,
+            record(platform, 37, usize::try_from(min_slot_cap)? + 4)?.as_slice(),
+            Some(start),
+            tape,
+            fault,
+            patch_fault,
+        )?;
     }
     Ok(())
 }

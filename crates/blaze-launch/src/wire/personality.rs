@@ -51,7 +51,10 @@ mod tests {
         assert_eq!(id, 9);
         assert_eq!(down, Down::Personality { slot: Slot(300) });
         for cut in 0..item.len() {
-            assert!(Down::decode(&item[..cut]).is_err(), "a Personality cut to {cut} bytes was read");
+            assert!(
+                Down::decode(&item[..cut]).is_err(),
+                "a Personality cut to {cut} bytes was read"
+            );
         }
 
         // The same envelope with a body `{"Personality": {"slot": 1, "tier": 0}}`: a second key
@@ -72,7 +75,10 @@ mod tests {
             to.uint(0);
         }
         assert!(
-            matches!(Down::decode(&bad), Err(WireError::Type { want: "Personality, a map of 1", .. })),
+            matches!(
+                Down::decode(&bad),
+                Err(WireError::Type { want: "Personality, a map of 1", .. })
+            ),
             "a two-key Personality was not refused at its map's head: {:?}",
             Down::decode(&bad)
         );

@@ -32,11 +32,23 @@ impl fmt::Display for AddressWord {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "a code record holds no address (run.md, \"The code record\")";
         match *self {
-            AddressWord::Instructions { insts, code } => write!(f, "{insts} bytes of instructions in {code} bytes of code: {rule}"),
-            AddressWord::LiteralLoad { at } => write!(f, "a load of a literal word at code byte {at}: {rule}"),
-            AddressWord::AdrOutside { at, to } => write!(f, "the `adr` at code byte {at} reaches {to}, not the function's own data: {rule}"),
-            AddressWord::UnnamedPage { at } => write!(f, "an `adrp` at code byte {at} with no site row (or a site row with no `adrp`): {rule}"),
-            AddressWord::SiteForm { at, what } => write!(f, "the site at code byte {at} is not `{what}`: {rule}"),
+            AddressWord::Instructions { insts, code } => {
+                write!(f, "{insts} bytes of instructions in {code} bytes of code: {rule}")
+            }
+            AddressWord::LiteralLoad { at } => {
+                write!(f, "a load of a literal word at code byte {at}: {rule}")
+            }
+            AddressWord::AdrOutside { at, to } => write!(
+                f,
+                "the `adr` at code byte {at} reaches {to}, not the function's own data: {rule}"
+            ),
+            AddressWord::UnnamedPage { at } => write!(
+                f,
+                "an `adrp` at code byte {at} with no site row (or a site row with no `adrp`): {rule}"
+            ),
+            AddressWord::SiteForm { at, what } => {
+                write!(f, "the site at code byte {at} is not `{what}`: {rule}")
+            }
         }
     }
 }
@@ -82,7 +94,8 @@ fn adr_reaches(code: &[u8], end: usize, here: u32, word: u32) -> Option<i64> {
 pub fn no_address_word(view: &RecordView<'_>, insts: u32) -> Result<usize, AddressWord> {
     let code = view.code();
     let end = insts as usize;
-    let malformed = AddressWord::Instructions { insts, code: crate::scalar::u32_or_max(code.len()) };
+    let malformed =
+        AddressWord::Instructions { insts, code: crate::scalar::u32_or_max(code.len()) };
     if view.is_x86_64() {
         if end > code.len() {
             return Err(malformed);
@@ -93,8 +106,13 @@ pub fn no_address_word(view: &RecordView<'_>, insts: u32) -> Result<usize, Addre
             if r.in_relro {
                 continue;
             }
-            if !matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32) || insts.saturating_sub(r.at) < 4 {
-                return Err(AddressWord::SiteForm { at: r.at, what: "x86-64 Pc32 or GotPc32 inside code" });
+            if !matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32)
+                || insts.saturating_sub(r.at) < 4
+            {
+                return Err(AddressWord::SiteForm {
+                    at: r.at,
+                    what: "x86-64 Pc32 or GotPc32 inside code",
+                });
             }
             sites += 1;
         }
@@ -114,7 +132,9 @@ pub fn no_address_word(view: &RecordView<'_>, insts: u32) -> Result<usize, Addre
         }
         if word & 0x9f00_0000 == 0x1000_0000 {
             let to = adr_reaches(code, end, here, word).ok_or(malformed)?;
-            if to < i64::from(insts) || !usize::try_from(to).is_ok_and(|offset| offset <= code.len()) {
+            if to < i64::from(insts)
+                || !usize::try_from(to).is_ok_and(|offset| offset <= code.len())
+            {
                 return Err(AddressWord::AdrOutside { at: here, to });
             }
         }
@@ -147,10 +167,16 @@ pub fn no_address_word(view: &RecordView<'_>, insts: u32) -> Result<usize, Addre
             return Err(AddressWord::SiteForm { at: here, what: "low-12 relocation after adrp" });
         };
         if end - at < 8 || row2.at != here + 4 {
-            return Err(AddressWord::SiteForm { at: here, what: "a whole site inside the instructions" });
+            return Err(AddressWord::SiteForm {
+                at: here,
+                what: "a whole site inside the instructions",
+            });
         }
         if row.target != row2.target || row.addend != row2.addend {
-            return Err(AddressWord::SiteForm { at: here, what: "one target and addend for both page relocations" });
+            return Err(AddressWord::SiteForm {
+                at: here,
+                what: "one target and addend for both page relocations",
+            });
         }
         let second = inst(code, at + 4).ok_or(malformed)?;
         match row.kind {
@@ -170,13 +196,24 @@ pub fn no_address_word(view: &RecordView<'_>, insts: u32) -> Result<usize, Addre
                 if (second & !0x1f) != (0xf940_0000 | (rd << 5)) || (second & 0x1f) == 31 {
                     return Err(AddressWord::SiteForm { at: here, what: "ldr xD, [xN]" });
                 }
-                let is_call = rd == 16 && (second & 0x1f) == 16 && end - at >= 12 && inst(code, at + 8).ok_or(malformed)? == blaze_code::a64::BLR_X16;
+                let is_call = rd == 16
+                    && (second & 0x1f) == 16
+                    && end - at >= 12
+                    && inst(code, at + 8).ok_or(malformed)? == blaze_code::a64::BLR_X16;
                 at += if is_call { 12 } else { 8 };
             }
-            RelocKind::Page21 | RelocKind::GotPage21 | RelocKind::PageOff12 { .. }
-            | RelocKind::GotPageOff12 | RelocKind::Branch26 | RelocKind::Abs64
-            | RelocKind::Pc32 | RelocKind::GotPc32 => {
-                return Err(AddressWord::SiteForm { at: here, what: "Page21+PageOff12 or GotPage21+GotPageOff12" });
+            RelocKind::Page21
+            | RelocKind::GotPage21
+            | RelocKind::PageOff12 { .. }
+            | RelocKind::GotPageOff12
+            | RelocKind::Branch26
+            | RelocKind::Abs64
+            | RelocKind::Pc32
+            | RelocKind::GotPc32 => {
+                return Err(AddressWord::SiteForm {
+                    at: here,
+                    what: "Page21+PageOff12 or GotPage21+GotPageOff12",
+                });
             }
         }
         sites += 1;

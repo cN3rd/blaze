@@ -23,7 +23,9 @@ use crate::body::CoroutineKind;
 use crate::diag::{About, At, DiagCode};
 use crate::error::{CheckError, Limit, Malformed, Stop, table_alloc};
 use crate::ids::{ExprId, LangItem, List, PatId};
-use crate::machine::{BreakCtx, Expectation, Flow, Frame, Lower, Machine, PendingTry, Source, Then};
+use crate::machine::{
+    BreakCtx, Expectation, Flow, Frame, Lower, Machine, PendingTry, Source, Then,
+};
 use crate::selected::TypeStack;
 use crate::ty::{Cause, Goal, Ty, TyFlags, TyView, TypeCtx};
 use crate::world::{AssocKind, Def, PClause, Shape, World};
@@ -48,16 +50,30 @@ impl crate::BodyView<'_> {
     ) -> Result<crate::Outcome<'a>, crate::zir::ZirTypeckError> {
         use crate::zir::{Refused, ZirTypeckError, check_lowering};
         check_lowering(signature)?;
-        let verified_private_sig = self.check_result_signature(signature).map_err(ZirTypeckError::Typeck)?;
+        let verified_private_sig =
+            self.check_result_signature(signature).map_err(ZirTypeckError::Typeck)?;
         crate::infer::with_worker(|cx| {
             crate::run_with_reports(
-                self, crate::Reads::new_in(world), cx, hints, crate::Plant::None,
-                crate::stalled::Interior::Gap, None, crate::CheckExtras::default(), None, verified_private_sig,
-            ).map(|(outcome, _)| outcome)
-        }).map_err(|e| ZirTypeckError::Typeck(Refused::Check(e)))
+                self,
+                crate::Reads::new_in(world),
+                cx,
+                hints,
+                crate::Plant::None,
+                crate::stalled::Interior::Gap,
+                None,
+                crate::CheckExtras::default(),
+                None,
+                verified_private_sig,
+            )
+            .map(|(outcome, _)| outcome)
+        })
+        .map_err(|e| ZirTypeckError::Typeck(Refused::Check(e)))
     }
 
-    fn check_result_signature(&self, signature: &blaze_zir::ZirBodyView<'_>) -> Result<bool, crate::zir::Refused> {
+    fn check_result_signature(
+        &self,
+        signature: &blaze_zir::ZirBodyView<'_>,
+    ) -> Result<bool, crate::zir::Refused> {
         use blaze_zir::body::form::BadRow;
         use blaze_zir::body::view::head;
         use blaze_zir::body::{FnResultError, Vis};
@@ -153,7 +169,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     Goal::Projection { trait_, args, name, term }
                 }
                 // The body's own `where const` condition is assumed, as its other clauses are.
-                PClause::Const { cond, args } => Goal::ConstHolds { cond, args: self.lower_body_list(preds.types, args)? },
+                PClause::Const { cond, args } => {
+                    Goal::ConstHolds { cond, args: self.lower_body_list(preds.types, args)? }
+                }
                 PClause::ForFields { container, trait_, args } => Goal::ForFields {
                     container: self.lower(preds.types, container, Lower::Assumed, Cause::Body)?,
                     trait_,
@@ -162,7 +180,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 PClause::RowLacks { row, field } => {
                     let row_ty = self.lower(preds.types, row, Lower::Assumed, Cause::Body)?;
                     self.assumed_row_lacks.push((row_ty, field));
-                    Goal::ConstHolds { cond: crate::world::row_condition(field), args: self.mk_list(&[row_ty])? }
+                    Goal::ConstHolds {
+                        cond: crate::world::row_condition(field),
+                        args: self.mk_list(&[row_ty])?,
+                    }
                 }
                 // Outlives clauses are the borrow checker's (D148); the checker takes them as true.
                 PClause::TypeOutlives { .. } | PClause::RegionOutlives { .. } => continue,
@@ -175,7 +196,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         let (inputs, output, rust_call) = match self.reads.fn_sig(owner)? {
             Some(sig) => {
-                self.own_params = sig.parent_count.checked_add(sig.own_count).ok_or(CheckError::Limit(Limit::Table))?;
+                self.own_params = sig
+                    .parent_count
+                    .checked_add(sig.own_count)
+                    .ok_or(CheckError::Limit(Limit::Table))?;
                 // A projection's well-formedness at each signature type that mentions one: the
                 // type AS WRITTEN (an alias kept, not normalized: `Lower::Assumed`) is a
                 // `WellFormed` obligation of the body, its where-clauses assumed above. What it
@@ -206,12 +230,18 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                     let cause = self.sig_place(k, n_inputs);
                     #[cfg(test)]
-                    let cause = if self.plant == crate::machine::Plant::ObligationsWithoutPlace { Cause::Body } else { cause };
+                    let cause = if self.plant == crate::machine::Plant::ObligationsWithoutPlace {
+                        Cause::Body
+                    } else {
+                        cause
+                    };
                     let w = self.lower(sig.types, t, Lower::Assumed, cause)?;
                     self.ty.register(crate::ty::Obligation { goal: Goal::WellFormed(w), cause })?;
                 }
                 let mut inputs = alloc::vec::Vec::<Ty>::new();
-                ({  inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+                ({ inputs.try_reserve(n_inputs.min(MAX_INITIAL_CAPACITY)) })
+                    .map_err(crate::AllocationCause::from)
+                    .map_err(table_alloc)?;
                 // The signature's projections are rows at the body's root while it is lowered
                 // (machine.rs `sig_rows`); an early return stops the whole check.
                 self.sig_rows = true;
@@ -223,7 +253,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 let output_kind = sig.types.node(sig.output)?;
                 let is_result_err_infer = if let crate::PNode::Adt(k, args) = output_kind {
                     matches!(sig.types.list(args)?, [_, err] if matches!(sig.types.node(*err)?, crate::PNode::Infer))
-                        && matches!(self.try_candidate(k)?, Some(TryFamily::CoreResult | TryFamily::LocalResult))
+                        && matches!(
+                            self.try_candidate(k)?,
+                            Some(TryFamily::CoreResult | TryFamily::LocalResult)
+                        )
                 } else {
                     false
                 };
@@ -247,17 +280,20 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 };
                 // FnSig and BodyView erase visibility. Only the original signature
                 // can authorize a non-public hole in a legacy edition.
-                if is_result_err_infer
-                    && !(self.verified_private_sig)
-                {
+                if is_result_err_infer && !(self.verified_private_sig) {
                     let code = DiagCode::AnnotationsNeeded;
-                    self.diag(code, At::Body, About::Rule {
-                        rule: code.code(),
-                        says: "Write an explicit Result error type in this edition.",
-                    });
+                    self.diag(
+                        code,
+                        At::Body,
+                        About::Rule {
+                            rule: code.code(),
+                            says: "Write an explicit Result error type in this edition.",
+                        },
+                    );
                 } else if has_output_infer {
                     self.inferred_output_ty = Some(output);
-                    if is_result_err_infer && let TyView::Adt(_, args) = self.view(output)
+                    if is_result_err_infer
+                        && let TyView::Adt(_, args) = self.view(output)
                         && self.ty.list_len(args) == 2
                     {
                         let ev = self.ty.list_get(args, 1);
@@ -310,7 +346,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // rules/coroutine.rs `expr_async_block`); the fn's own body is then not an async site.
         let async_root = self.async_root()?;
         let output = match self.body.coroutine {
-            Some(CoroutineKind::Async { output }) if !async_root => self.lower_body_ty(output, At::Body)?,
+            Some(CoroutineKind::Async { output }) if !async_root => {
+                self.lower_body_ty(output, At::Body)?
+            }
             Some(CoroutineKind::Async { .. }) | None => output,
         };
         // The signature's projections are settled in the param env before the body runs
@@ -367,7 +405,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let ty = self.ty.resolve(expr_ty)?;
             let view = self.ty.view(ty);
             let integer = |component| {
-                let base = if let TyView::Pat(inner, _) = component { self.ty.view(inner) } else { component };
+                let base = if let TyView::Pat(inner, _) = component {
+                    self.ty.view(inner)
+                } else {
+                    component
+                };
                 matches!(base, TyView::Int(_) | TyView::Uint(_))
             };
             let valid = if let TyView::Tuple(parts) = view {
@@ -397,7 +439,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     /// Whether any node reachable from `root` in `types` is `PNode::Infer`.
-    pub(crate) fn ptys_has_infer(types: crate::portable::PTys<'_>, root: crate::PTy) -> Result<bool, Stop> {
+    pub(crate) fn ptys_has_infer(
+        types: crate::portable::PTys<'_>,
+        root: crate::PTy,
+    ) -> Result<bool, Stop> {
         let mut todo = TypeStack::new(&[root])?;
         while let Some(current) = todo.pop() {
             let n = types.node(current)?;
@@ -420,17 +465,22 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if self.reads.lang_item(LangItem::TryTraitBranch)?.is_none() {
             return Ok(None);
         }
-        let Some(Def::Fn(branch)) = self.reads.lang_path(LangItem::TryTraitBranch)? else { return Ok(None) };
+        let Some(Def::Fn(branch)) = self.reads.lang_path(LangItem::TryTraitBranch)? else {
+            return Ok(None);
+        };
         let Some(parent) = self.reads.assoc_parent(branch)? else { return Ok(None) };
         let marker = super::AdtMarker::Try(parent.container);
-        Ok(super::has_adt_marker(&mut self.reads, k, marker, super::HeaderPolicy::Exact)?.then_some(family))
+        Ok(super::has_adt_marker(&mut self.reads, k, marker, super::HeaderPolicy::Exact)?
+            .then_some(family))
     }
 
     fn try_candidate(&mut self, k: crate::ids::ItemKey) -> Result<Option<TryFamily>, Stop> {
         let mut option = None;
         for item in [LangItem::OptionSome, LangItem::OptionNone] {
             if self.reads.lang_item(item)?.is_some() {
-                let Some(Def::Ctor { adt, .. }) = self.reads.lang_path(item)? else { return Ok(None) };
+                let Some(Def::Ctor { adt, .. }) = self.reads.lang_path(item)? else {
+                    return Ok(None);
+                };
                 if option.is_some_and(|other| other != adt) {
                     return Ok(None);
                 }
@@ -444,7 +494,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let methods = self.reads.inherent(Shape::Adt(adt), crate::ids::Name::of("ok_or"))?;
             if methods.is_empty() {
                 // Option is known, but there is no core Result identity.
-                return Ok(self.try_adt_shape(k, false)?.filter(|family| matches!(family, TryFamily::LocalResult)));
+                return Ok(self
+                    .try_adt_shape(k, false)?
+                    .filter(|family| matches!(family, TryFamily::LocalResult)));
             }
             let [method] = methods else { return Ok(None) };
             if !matches!(method.kind, AssocKind::Fn { self_param: true }) {
@@ -487,7 +539,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             self.finalize_error_type(ev, &coercions)?;
         }
         for i in 0..self.deferred.try_obs.len() {
-            let &(item, fargs, cause, _) = self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
+            let &(item, fargs, cause, _) =
+                self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             self.register_item_clauses(item, fargs, cause)?;
         }
         Ok(())
@@ -496,14 +549,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Once selection and numeric fallback have settled, plan each payload conversion
     /// using the resolved error types. An unsuffixed `Err(1)` can now inject `i32`.
     pub(crate) fn check_try_adjustments(&mut self) -> Result<(), Stop> {
-        use hashbrown::HashMap;
-use hashbrown::HashSet;
         use blaze_ty::union_ty::UnionError;
+        use hashbrown::HashMap;
+        use hashbrown::HashSet;
 
         let mut batches = HashMap::with_hasher(foldhash::fast::FixedState::default());
         let mut order = alloc::vec::Vec::new();
         for i in 0..self.deferred.try_obs.len() {
-            let &(_, args, cause, site) = self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
+            let &(_, args, cause, site) =
+                self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             let Some(pending) = site else { continue };
             let Some((members, dst, src)) = self.try_error_types(pending, args)? else { continue };
             let (sites, _) = {
@@ -528,7 +582,8 @@ use hashbrown::HashSet;
         }
         // Compute each destination once, replaying interleaved sites in obligation order.
         for &(members, index, dst, callee, obligation) in order.iter() {
-            let (sites, batch) = batches.get_mut(&members).ok_or(CheckError::Limit(Limit::Table))?;
+            let (sites, batch) =
+                batches.get_mut(&members).ok_or(CheckError::Limit(Limit::Table))?;
             let results = match batch {
                 Some(results) => results,
                 None => batch.insert(self.ty.union_try_adjustments(members, sites.as_slice())?),
@@ -536,8 +591,14 @@ use hashbrown::HashSet;
             let &(expr, _, src) = sites.get(index).ok_or(CheckError::Limit(Limit::Table))?;
             match *results.get(index).ok_or(CheckError::Limit(Limit::Table))? {
                 Ok(Some(kind)) => {
-                    let &(item, args, _, _) = self.deferred.try_obs.get(obligation).ok_or(CheckError::Limit(Limit::Table))?;
-                    if !unsatisfied.contains(&callee) && self.matches_core_residual_impl(item, args)? {
+                    let &(item, args, _, _) = self
+                        .deferred
+                        .try_obs
+                        .get(obligation)
+                        .ok_or(CheckError::Limit(Limit::Table))?;
+                    if !unsatisfied.contains(&callee)
+                        && self.matches_core_residual_impl(item, args)?
+                    {
                         self.try_adjusts.push((expr, kind, dst));
                     }
                 }
@@ -555,7 +616,9 @@ use hashbrown::HashSet;
     /// After identifying core Result, require its blanket impl. A concrete
     /// conversion can have the same bounds after substitution.
     fn matches_core_residual_impl(
-        &mut self, item: crate::ids::ItemKey, args: crate::TyList,
+        &mut self,
+        item: crate::ids::ItemKey,
+        args: crate::TyList,
     ) -> Result<bool, Stop> {
         use super::await_impl::Holding;
         use crate::PNode;
@@ -565,23 +628,34 @@ use hashbrown::HashSet;
         let Some(from) = self.lang(LangItem::From)? else { return Ok(false) };
         let target = self.ty.resolve(self.ty.list_get(args, 0))?;
         let TyView::Adt(key, _) = self.view(target) else { return Ok(false) };
-        let Holding::Unique(imp) = self.holding_impl(parent.container, Shape::Adt(key), args)? else {
+        let Holding::Unique(imp) = self.holding_impl(parent.container, Shape::Adt(key), args)?
+        else {
             return Ok(false);
         };
         let Some(header) = self.reads.impl_header(imp)? else { return Ok(false) };
         let types = header.types;
         let [residual] = types.list(header.trait_args.list())? else { return Ok(false) };
         let (PNode::Adt(receiver, to), PNode::Adt(family, source)) =
-            (types.node(header.self_ty)?, types.node(*residual)?) else { return Ok(false) };
+            (types.node(header.self_ty)?, types.node(*residual)?)
+        else {
+            return Ok(false);
+        };
         if header.generics != 3 || receiver != key || family != key {
             return Ok(false);
         }
-        let ([value, dst], [never, src]) = (types.list(to)?, types.list(source)?) else { return Ok(false) };
+        let ([value, dst], [never, src]) = (types.list(to)?, types.list(source)?) else {
+            return Ok(false);
+        };
         let (PNode::Param(t), PNode::Param(f), PNode::Param(e), PNode::Adt(empty, params)) =
             (types.node(*value)?, types.node(*dst)?, types.node(*src)?, types.node(*never)?)
-        else { return Ok(false) };
+        else {
+            return Ok(false);
+        };
         if [t, e, f].iter().any(|&index| index >= header.generics)
-            || t == f || t == e || e == f || params.len != 0
+            || t == f
+            || t == e
+            || e == f
+            || params.len != 0
         {
             return Ok(false);
         }
@@ -606,7 +680,11 @@ use hashbrown::HashSet;
         Ok(false)
     }
 
-    fn finalize_error_type(&mut self, ev: Ty, coercions: &[(Option<ExprId>, Ty)]) -> Result<(), Stop> {
+    fn finalize_error_type(
+        &mut self,
+        ev: Ty,
+        coercions: &[(Option<ExprId>, Ty)],
+    ) -> Result<(), Stop> {
         let ev_res = self.ty.shallow_resolve(ev);
         let final_err_ty = if self.is_ty_var(ev_res) {
             let mut members = alloc::vec::Vec::<Ty>::new();
@@ -614,7 +692,8 @@ use hashbrown::HashSet;
                 self.collect_inferred_err_members(src_ty, &mut members)?;
             }
             for i in 0..self.deferred.try_obs.len() {
-                let &(_, fargs, _, _) = self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
+                let &(_, fargs, _, _) =
+                    self.deferred.try_obs.get(i).ok_or(CheckError::Limit(Limit::Table))?;
                 if self.ty.list_len(fargs) >= 2 {
                     let self_ty = self.ty.resolve(self.ty.list_get(fargs, 0))?;
                     if let TyView::Adt(owner, a) = self.view(self_ty)
@@ -646,14 +725,22 @@ use hashbrown::HashSet;
         };
         for &(expr_opt, src_ty) in coercions.iter() {
             if !self.coerce(expr_opt, src_ty, final_err_ty, false)? {
-                self.diag(DiagCode::Mismatch, expr_opt.map_or(At::Body, At::Expr), About::types(final_err_ty, src_ty));
+                self.diag(
+                    DiagCode::Mismatch,
+                    expr_opt.map_or(At::Body, At::Expr),
+                    About::types(final_err_ty, src_ty),
+                );
             }
         }
         Ok(())
     }
 
     /// Check the canonical variant names and parameter positions on the definition.
-    fn try_adt_shape(&mut self, key: crate::ids::ItemKey, core_result: bool) -> Result<Option<TryFamily>, Stop> {
+    fn try_adt_shape(
+        &mut self,
+        key: crate::ids::ItemKey,
+        core_result: bool,
+    ) -> Result<Option<TryFamily>, Stop> {
         use crate::ids::Name;
         use crate::world::{AdtKind, CtorKind};
 
@@ -663,21 +750,28 @@ use hashbrown::HashSet;
             return Ok(None);
         }
         if !core_result && adt.generics == 1 {
-            let (some, none) = if first.name == Name::of("Some") { (first, second) } else { (second, first) };
-            if some.name != Name::of("Some") || none.name != Name::of("None")
-                || some.ctor != CtorKind::Tuple || none.ctor != CtorKind::Unit
+            let (some, none) =
+                if first.name == Name::of("Some") { (first, second) } else { (second, first) };
+            if some.name != Name::of("Some")
+                || none.name != Name::of("None")
+                || some.ctor != CtorKind::Tuple
+                || none.ctor != CtorKind::Unit
             {
                 return Ok(None);
             }
             let ([value], []) = (adt.checked_fields(some)?, adt.checked_fields(none)?) else {
                 return Ok(None);
             };
-            return Ok(matches!(adt.types.node(value.ty)?, crate::PNode::Param(0)).then_some(TryFamily::Option));
+            return Ok(matches!(adt.types.node(value.ty)?, crate::PNode::Param(0))
+                .then_some(TryFamily::Option));
         }
-        let (ok, err) = if first.name == Name::of("Ok") { (first, second) } else { (second, first) };
+        let (ok, err) =
+            if first.name == Name::of("Ok") { (first, second) } else { (second, first) };
         if adt.generics != 2
-            || ok.name != Name::of("Ok") || err.name != Name::of("Err")
-            || ok.ctor != CtorKind::Tuple || err.ctor != CtorKind::Tuple
+            || ok.name != Name::of("Ok")
+            || err.name != Name::of("Err")
+            || ok.ctor != CtorKind::Tuple
+            || err.ctor != CtorKind::Tuple
         {
             return Ok(None);
         }
@@ -686,17 +780,25 @@ use hashbrown::HashSet;
         };
         let canonical = matches!(adt.types.node(value.ty)?, crate::PNode::Param(0))
             && matches!(adt.types.node(error.ty)?, crate::PNode::Param(1));
-        Ok(canonical.then_some(if core_result { TryFamily::CoreResult } else { TryFamily::LocalResult }))
+        Ok(canonical.then_some(if core_result {
+            TryFamily::CoreResult
+        } else {
+            TryFamily::LocalResult
+        }))
     }
 
     /// Membership keys erase lifetimes and tag order. Only trait selection
     /// can authorize the residual call independently of the payload adjustment.
     fn try_error_types(
-        &mut self, PendingTry { operand, output, .. }: PendingTry, args: crate::TyList,
+        &mut self,
+        PendingTry { operand, output, .. }: PendingTry,
+        args: crate::TyList,
     ) -> Result<Option<(crate::TyList, Ty, Ty)>, Stop> {
         let target = self.ty.resolve(output)?;
         let source_ty = self.ty.resolve(operand)?;
-        let (TyView::Adt(key, to), TyView::Adt(source, from)) = (self.view(target), self.view(source_ty)) else {
+        let (TyView::Adt(key, to), TyView::Adt(source, from)) =
+            (self.view(target), self.view(source_ty))
+        else {
             return Ok(None);
         };
         if key != source || self.ty.list_len(to) != 2 || self.ty.list_len(from) != 2 {
@@ -733,41 +835,78 @@ use hashbrown::HashSet;
     }
 
     fn diagnose_union_try(
-        &mut self, expr: ExprId, dst: Ty, src: Ty, error: blaze_ty::union_ty::UnionError,
+        &mut self,
+        expr: ExprId,
+        dst: Ty,
+        src: Ty,
+        error: blaze_ty::union_ty::UnionError,
     ) -> Result<(), Stop> {
-        use blaze_ty::union_ty::UnionError;
         use crate::diag::Because;
+        use blaze_ty::union_ty::UnionError;
 
         let member = |ty: blaze_ty::Ty| Ty(ty.node().bits());
         let rule = |rule, says| Because::Reference { rule, says };
         let (expected, found, because) = match error {
             UnionError::StepLimitExceeded => return Err(CheckError::Limit(Limit::Steps).into()),
             UnionError::TooManyMembers { count } => (
-                dst, src, Because::Count { expected: u32::from(u16::MAX) + 1, got: crate::table_index(count)? },
+                dst,
+                src,
+                Because::Count {
+                    expected: u32::from(u16::MAX) + 1,
+                    got: crate::table_index(count)?,
+                },
             ),
             UnionError::DuplicateMember { key } => (
-                dst, member(key), rule("union.duplicate-member", "Two union members are identical after lifetime erasure."),
+                dst,
+                member(key),
+                rule(
+                    "union.duplicate-member",
+                    "Two union members are identical after lifetime erasure.",
+                ),
             ),
             UnionError::ParamOverlap { lhs, rhs } => (
-                member(lhs), member(rhs), rule("union.param-overlap", "These union members may instantiate to the same type."),
+                member(lhs),
+                member(rhs),
+                rule(
+                    "union.param-overlap",
+                    "These union members may instantiate to the same type.",
+                ),
             ),
             UnionError::NotSubset { missing_member } => (
-                dst, member(missing_member), rule("union.not-subset", "The destination error union lacks this source member."),
+                dst,
+                member(missing_member),
+                rule("union.not-subset", "The destination error union lacks this source member."),
             ),
             UnionError::RefCannotWiden => (
-                dst, src, rule("union.ref-cannot-widen", "A union cannot be widened through a reference."),
+                dst,
+                src,
+                rule("union.ref-cannot-widen", "A union cannot be widened through a reference."),
             ),
             UnionError::UnknownMember { key } => (
-                dst, member(key), rule("union.unknown-member", "This type is not a member of the union."),
+                dst,
+                member(key),
+                rule("union.unknown-member", "This type is not a member of the union."),
             ),
             UnionError::RedundantArm { key } => (
-                dst, member(key), rule("union.redundant-arm", "An earlier arm already covers this union member."),
+                dst,
+                member(key),
+                rule("union.redundant-arm", "An earlier arm already covers this union member."),
             ),
             UnionError::ImplForbidden => (
-                dst, src, rule("union.impl-forbidden", "User-defined implementations on union types are forbidden."),
+                dst,
+                src,
+                rule(
+                    "union.impl-forbidden",
+                    "User-defined implementations on union types are forbidden.",
+                ),
             ),
             UnionError::NoImplicitUnion { lhs, rhs } => (
-                member(lhs), member(rhs), rule("union.no-implicit-union", "Branches of different types require an explicit union."),
+                member(lhs),
+                member(rhs),
+                rule(
+                    "union.no-implicit-union",
+                    "Branches of different types require an explicit union.",
+                ),
             ),
         };
         self.diag(DiagCode::Mismatch, At::Expr(expr), About::types(expected, found));
@@ -777,7 +916,11 @@ use hashbrown::HashSet;
         Ok(())
     }
 
-    fn collect_inferred_err_members(&mut self, root: Ty, out: &mut alloc::vec::Vec<Ty>) -> Result<(), Stop> {
+    fn collect_inferred_err_members(
+        &mut self,
+        root: Ty,
+        out: &mut alloc::vec::Vec<Ty>,
+    ) -> Result<(), Stop> {
         let mut stack = alloc::vec::Vec::<Ty>::new();
         stack.push(root);
         let mut steps = 0u32;
@@ -788,9 +931,15 @@ use hashbrown::HashSet;
             }
             let resolved = self.ty.resolve(cur)?;
             let view = self.view(resolved);
-            let resolved = if matches!(view, TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Int, .. })) {
+            let resolved = if matches!(
+                view,
+                TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Int, .. })
+            ) {
                 self.common.i32_
-            } else if matches!(view, TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Float, .. })) {
+            } else if matches!(
+                view,
+                TyView::Infer(crate::ty::Var { kind: crate::ty::VarKind::Float, .. })
+            ) {
                 self.common.f64_
             } else {
                 resolved
@@ -806,13 +955,37 @@ use hashbrown::HashSet;
                         stack.push(self.ty.list_get(list, i));
                     }
                 }
-                TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..) | TyView::Str
-                | TyView::Tuple(..) | TyView::Record(..) | TyView::Ref(..) | TyView::OutRef(..) | TyView::Ptr(..)
-                | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..) | TyView::Adt(..) | TyView::FnDef(..)
-                | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. }
-                | TyView::Future(..) | TyView::Param(..) | TyView::Alias { .. } | TyView::Opaque(..)
-                | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::Dynamic(..) | TyView::ExTrait(..)
-                | TyView::ExProj { .. } | TyView::ExAuto(..) | TyView::Foreign(..) => {
+                TyView::Bool
+                | TyView::Char
+                | TyView::Int(..)
+                | TyView::Uint(..)
+                | TyView::Float(..)
+                | TyView::Str
+                | TyView::Tuple(..)
+                | TyView::Record(..)
+                | TyView::Ref(..)
+                | TyView::OutRef(..)
+                | TyView::Ptr(..)
+                | TyView::Array(..)
+                | TyView::Slice(..)
+                | TyView::Pat(..)
+                | TyView::Adt(..)
+                | TyView::FnDef(..)
+                | TyView::FnPtr(..)
+                | TyView::Closure(..)
+                | TyView::ClosureOf { .. }
+                | TyView::CoroutineOf { .. }
+                | TyView::Future(..)
+                | TyView::Param(..)
+                | TyView::Alias { .. }
+                | TyView::Opaque(..)
+                | TyView::ConstValue { .. }
+                | TyView::ConstParam(..)
+                | TyView::Dynamic(..)
+                | TyView::ExTrait(..)
+                | TyView::ExProj { .. }
+                | TyView::ExAuto(..)
+                | TyView::Foreign(..) => {
                     let mut dup = false;
                     for &seen in out.iter() {
                         if seen == resolved || self.probe(|m| m.unify(seen, resolved))? {
@@ -829,10 +1002,16 @@ use hashbrown::HashSet;
         Ok(())
     }
 
-    fn lower_body_list(&mut self, types: crate::portable::PTys<'_>, l: List) -> Result<crate::ty::TyList, Stop> {
+    fn lower_body_list(
+        &mut self,
+        types: crate::portable::PTys<'_>,
+        l: List,
+    ) -> Result<crate::ty::TyList, Stop> {
         let src = types.list(l)?;
         let mut v = alloc::vec::Vec::<Ty>::new();
-        ({  v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ v.try_reserve(src.len().min(MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for &t in src {
             v.push(self.lower(types, t, Lower::Assumed, Cause::Body)?);
         }
@@ -844,7 +1023,12 @@ use hashbrown::HashSet;
     /// `let pat = init` as a condition (`check_expr_let`, through `check_decl`): the binding
     /// type a fresh variable, `init` coercible to it, `pat` checked against it as a `let`
     /// statement's is; the expression is `bool`.
-    pub(crate) fn expr_let(&mut self, mut f: Frame, pat: PatId, init: ExprId) -> Result<Flow, Stop> {
+    pub(crate) fn expr_let(
+        &mut self,
+        mut f: Frame,
+        pat: PatId,
+        init: ExprId,
+    ) -> Result<Flow, Stop> {
         match f.state {
             0 => {
                 f.t = self.fresh()?;
@@ -861,7 +1045,14 @@ use hashbrown::HashSet;
         }
     }
 
-    pub(crate) fn expr_if(&mut self, mut f: Frame, e: ExprId, cond: ExprId, then: ExprId, else_: Option<ExprId>) -> Result<Flow, Stop> {
+    pub(crate) fn expr_if(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        cond: ExprId,
+        then: ExprId,
+        else_: Option<ExprId>,
+    ) -> Result<Flow, Stop> {
         match f.state {
             0 => {
                 self.resume(f, 1)?;
@@ -917,9 +1108,9 @@ use hashbrown::HashSet;
         if !matches {
             self.diag(DiagCode::IfWithoutElse, At::Expr(e), About::types(merged, unit));
         }
-        let entry = self.coerce_many.get_mut(site as usize).ok_or(CheckError::Malformed(Malformed::List {
-            column: "coerce_many", start: site, len: 1,
-        }))?;
+        let entry = self.coerce_many.get_mut(site as usize).ok_or(CheckError::Malformed(
+            Malformed::List { column: "coerce_many", start: site, len: 1 },
+        ))?;
         if matches {
             entry.pushed = entry.pushed.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
             entry.final_ty = Some(unit);
@@ -972,7 +1163,10 @@ use hashbrown::HashSet;
         };
         let span = self.body.expr_range(e);
         self.record_const_try_discharge(ConstTryDischarge {
-            expr_index: e.0, is_option, span_start: span.start, span_end: span.end,
+            expr_index: e.0,
+            is_option,
+            span_start: span.start,
+            span_end: span.end,
         })?;
         for skipped in [callee, site.residual_call, site.break_body] {
             self.finish_const_residual(skipped)?;
@@ -982,7 +1176,13 @@ use hashbrown::HashSet;
 
     /// `check_match`. `f.t` is the scrutinee's type, `f.a` the arm, `f.b` the site, `f.c` bit 0
     /// the scrutinee's divergence and bit 1 "every arm so far diverges".
-    pub(crate) fn expr_match(&mut self, mut f: Frame, e: ExprId, scrutinee: ExprId, arms: List) -> Result<Flow, Stop> {
+    pub(crate) fn expr_match(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        scrutinee: ExprId,
+        arms: List,
+    ) -> Result<Flow, Stop> {
         let arm_list = self.body.arm_list(arms)?;
         match f.state {
             0 => {
@@ -1000,15 +1200,15 @@ use hashbrown::HashSet;
                 f.a = 0;
                 self.match_pats(f, e, arm_list)
             }
-            2 => {
-
-                self.match_pats(f, e, arm_list)
-            }
+            2 => self.match_pats(f, e, arm_list),
             3 => {
                 // The arm's guard is done (or there was none): its body.
-                let &arm = arm_list.get(f.a as usize).ok_or(CheckError::Malformed(Malformed::List {
-                    column: "arms", start: arms.start, len: arms.len,
-                }))?;
+                let &arm =
+                    arm_list.get(f.a as usize).ok_or(CheckError::Malformed(Malformed::List {
+                        column: "arms",
+                        start: arms.start,
+                        len: arms.len,
+                    }))?;
                 self.diverges = false;
                 self.resume(f, 4)?;
                 if matches!(self.body.expr(arm.body)?, crate::body::Expr::Return { .. }) {
@@ -1033,7 +1233,12 @@ use hashbrown::HashSet;
     }
 
     /// The patterns of every arm, in order, then the first arm.
-    fn match_pats(&mut self, mut f: Frame, _e: ExprId, arms: &[crate::body::Arm]) -> Result<Flow, Stop> {
+    fn match_pats(
+        &mut self,
+        mut f: Frame,
+        _e: ExprId,
+        arms: &[crate::body::Arm],
+    ) -> Result<Flow, Stop> {
         if let Some(arm) = arms.get(f.a as usize) {
             f.a += 1;
             self.resume(f, 2)?;
@@ -1045,7 +1250,10 @@ use hashbrown::HashSet;
         f.expect = self.adjust_for_branches(f.expect);
         let first = match f.expect {
             Expectation::HasType(t) if t != self.common.unit => t,
-            Expectation::HasType(_) | Expectation::None | Expectation::Castable(_) | Expectation::RvalueLikeUnsized(_) => self.fresh()?,
+            Expectation::HasType(_)
+            | Expectation::None
+            | Expectation::Castable(_)
+            | Expectation::RvalueLikeUnsized(_) => self.fresh()?,
         };
         f.b = self.new_coerce_many(first)?;
         f.a = 0;
@@ -1067,7 +1275,12 @@ use hashbrown::HashSet;
     }
 
     /// `check_expr_loop` for `loop`. `f.a` is the site.
-    pub(crate) fn expr_loop(&mut self, mut f: Frame, e: ExprId, body: ExprId) -> Result<Flow, Stop> {
+    pub(crate) fn expr_loop(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        body: ExprId,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             let target = self.coercion_target(f.expect)?;
             f.a = self.new_coerce_many(target)?;
@@ -1090,7 +1303,13 @@ use hashbrown::HashSet;
     }
 
     /// `check_expr_break`. `f.a` is the break context's index.
-    pub(crate) fn expr_break(&mut self, mut f: Frame, e: ExprId, value: Option<ExprId>, target: ExprId) -> Result<Flow, Stop> {
+    pub(crate) fn expr_break(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        value: Option<ExprId>,
+        target: ExprId,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             let i = self.find_break(target)?;
             f.a = crate::table_index(i)?;
@@ -1108,14 +1327,22 @@ use hashbrown::HashSet;
             }
         }
         if !self.diverges {
-            let context = self.breaks.get_mut(f.a as usize).ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
+            let context = self
+                .breaks
+                .get_mut(f.a as usize)
+                .ok_or(CheckError::Malformed(Malformed::BreakTarget(target)))?;
             context.may_break = true;
         }
         Ok(Flow::Done(self.common.never))
     }
 
     /// `check_expr_return`.
-    pub(crate) fn expr_return(&mut self, f: Frame, e: ExprId, value: Option<ExprId>) -> Result<Flow, Stop> {
+    pub(crate) fn expr_return(
+        &mut self,
+        f: Frame,
+        e: ExprId,
+        value: Option<ExprId>,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             let Some(&site) = self.ret_sites.last() else {
                 return Err(CheckError::Malformed(Malformed::BreakTarget(e)).into());
@@ -1158,17 +1385,32 @@ fn ok_or_and_option_require_their_own_try_impl_in_either_result_order() -> Resul
             // Only one of the two registered types implements Try.
             if result_has_try {
                 let res = fx.adt(result, &[t, e]);
-                fx.imp("impl<T, E> Try for Result<T, E>", 2, res, Some((tr, &[])), &[], Default::default());
+                fx.imp(
+                    "impl<T, E> Try for Result<T, E>",
+                    2,
+                    res,
+                    Some((tr, &[])),
+                    &[],
+                    Default::default(),
+                );
             } else {
                 let opt = fx.adt(option, &[t]);
-                fx.imp("impl<T> Try for Option<T>", 1, opt, Some((tr, &[])), &[], Default::default());
+                fx.imp(
+                    "impl<T> Try for Option<T>",
+                    1,
+                    opt,
+                    Some((tr, &[])),
+                    &[],
+                    Default::default(),
+                );
             }
             fx.finish();
             let mut b = Bb::new();
             let root = b.block(&[], None);
             let mut ctx = InferCtx::new();
             let reads = Reads::new_in(&*fx);
-            let mut machine = crate::machine_boxed(b.view(branch, root), reads, &mut ctx, Plant::None)?;
+            let mut machine =
+                crate::machine_boxed(b.view(branch, root), reads, &mut ctx, Plant::None)?;
             let carriers = (machine.try_kind(result)?, machine.try_kind(option)?);
             if result_has_try {
                 assert!(matches!(carriers, (Some(TryFamily::CoreResult), None)));
@@ -1204,7 +1446,8 @@ fn const_try_distinguishes_registered_types_from_variant_lookalikes() -> Result<
             ("OPTION", option, false),
             ("STATUS", custom_result, true),
             ("MAYBE", custom_option, true),
-        ].map(|(name, output, discharge)| {
+        ]
+        .map(|(name, output, discharge)| {
             let owner = fx.func(name, 0, &[], output, Default::default());
             fx.set_const_initializer(owner);
             (name, owner, discharge)
@@ -1216,7 +1459,8 @@ fn const_try_distinguishes_registered_types_from_variant_lookalikes() -> Result<
             let root = b.loop_(empty);
             let mut ctx = InferCtx::new();
             let reads = Reads::new_in(&*fx);
-            let mut machine = crate::machine_boxed(b.view(owner, root), reads, &mut ctx, Plant::None)?;
+            let mut machine =
+                crate::machine_boxed(b.view(owner, root), reads, &mut ctx, Plant::None)?;
             crate::walk(&mut *machine, None)?;
             assert_eq!(machine.owner_discharges_const_try()?, discharge, "{item:?} {name}");
         }

@@ -3,25 +3,25 @@
 //! how a visibility, a rename and an attribute are read off their tokens, and the
 //! worker's scratch the making grows in.
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 use blaze_surface::{
     AttrKind, AttrSpan, ErrorOrigin, Item, ItemDetail, ItemFlags, ItemIndex, Range, Rename,
     SyntaxError, WrittenVis,
 };
 use parser::SyntaxKind::{
-    self, ASSOC_ITEM_LIST, BANG, COLON, COLON2, CONST, CONST_KW, CRATE_KW, DOC_COMMENT, ENUM, ENUM_KW,
-    EOF, EQ, EXTERN_BLOCK, EXTERN_CRATE, EXTERN_ITEM_LIST, EXTERN_KW, FN, FN_KW, IDENT, IMPL, IMPL_KW,
-    INNER_DOC_COMMENT, ITEM_LIST, L_PAREN, MACHINE_DEF, MACHINE_KW, MACRO_CALL, MACRO_DEF,
-    MACRO_ITEMS, MACRO_KW, MACRO_RULES, MODULE, MOD_KW, NAME, NAME_REF, RECORD_FIELD_LIST, R_ANGLE,
-    SELF_KW, SELF_TYPE_KW, SOURCE_FILE, STAR, STATIC, STATIC_KW, STRING, STRUCT, STRUCT_KW,
-    SUPER_KW, TRAIT, TRAIT_KW, TUPLE_FIELD_LIST, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION, UNION_KW,
-    UNSAFE_KW, USE, USE_KW, VARIANT_LIST,
+    self, ASSOC_ITEM_LIST, BANG, COLON, COLON2, CONST, CONST_KW, CRATE_KW, DOC_COMMENT, ENUM,
+    ENUM_KW, EOF, EQ, EXTERN_BLOCK, EXTERN_CRATE, EXTERN_ITEM_LIST, EXTERN_KW, FN, FN_KW, IDENT,
+    IMPL, IMPL_KW, INNER_DOC_COMMENT, ITEM_LIST, L_PAREN, MACHINE_DEF, MACHINE_KW, MACRO_CALL,
+    MACRO_DEF, MACRO_ITEMS, MACRO_KW, MACRO_RULES, MOD_KW, MODULE, NAME, NAME_REF, R_ANGLE,
+    RECORD_FIELD_LIST, SELF_KW, SELF_TYPE_KW, SOURCE_FILE, STAR, STATIC, STATIC_KW, STRING, STRUCT,
+    STRUCT_KW, SUPER_KW, TRAIT, TRAIT_KW, TUPLE_FIELD_LIST, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION,
+    UNION_KW, UNSAFE_KW, USE, USE_KW, VARIANT_LIST,
 };
 
-use crate::lower::MAX_OPEN_NODES;
 use self::rows::is_error_entry;
 use super::{Outline, digest};
+use crate::lower::MAX_OPEN_NODES;
 
 /// What an entry is before the walk closes it.
 pub(super) const PLACEHOLDER: Item = Item {
@@ -158,8 +158,17 @@ fn may_hold_items(input: parser::Tokens<'_>, from: usize, len: usize) -> bool {
         let kind = input.kind(at);
         let item = matches!(
             kind,
-            FN_KW | STRUCT_KW | ENUM_KW | TRAIT_KW | IMPL_KW | STATIC_KW | TYPE_KW | MOD_KW
-                | USE_KW | EXTERN_KW | MACRO_KW
+            FN_KW
+                | STRUCT_KW
+                | ENUM_KW
+                | TRAIT_KW
+                | IMPL_KW
+                | STATIC_KW
+                | TYPE_KW
+                | MOD_KW
+                | USE_KW
+                | EXTERN_KW
+                | MACRO_KW
         ) || (kind == CONST_KW && prev != STAR)
             || (kind == IDENT && matches!(input.contextual_kind(at), UNION_KW | MACHINE_KW))
             || (kind == BANG
@@ -187,7 +196,7 @@ pub(super) fn push_error(
     messages: &mut Vec<u8>,
     range: Range,
     origin: ErrorOrigin,
-    message: &str
+    message: &str,
 ) {
     // Preserve the error location even if its message cannot fit the byte column.
     let message = match (u32::try_from(messages.len()), u32::try_from(message.len())) {
@@ -325,7 +334,8 @@ fn attr_of(kind: SyntaxKind, tokens: &[Tok], text: &str) -> (bool, AttrKind) {
         "cfg_attr" => AttrKind::CfgAttr,
         "doc" => AttrKind::Doc,
         "macro_export" => AttrKind::MacroExport,
-        "path" if is(at + 1, EQ) => tokens.get(at + 2)
+        "path" if is(at + 1, EQ) => tokens
+            .get(at + 2)
             .filter(|token| token.kind == STRING)
             .map_or(AttrKind::Other, |token| AttrKind::Path { literal: token.range }),
         _ => AttrKind::Other,
@@ -335,8 +345,8 @@ fn attr_of(kind: SyntaxKind, tokens: &[Tok], text: &str) -> (bool, AttrKind) {
 
 #[cfg(test)]
 mod tests {
-    use blaze_surface::{AttrKind, Edition};
     use crate::{ZirFile, ZirTag, blaze_flags, file_items, item_flags, repr_flags};
+    use blaze_surface::{AttrKind, Edition};
 
     #[test]
     fn raw_attribute_names_preserve_outline_kinds_and_qualification() -> Result<(), &'static str> {
@@ -357,7 +367,8 @@ mod tests {
     }
 
     #[test]
-    fn raw_attribute_names_lower_as_builtins_without_rewriting_tokens() -> Result<(), crate::ParseError> {
+    fn raw_attribute_names_lower_as_builtins_without_rewriting_tokens()
+    -> Result<(), crate::ParseError> {
         let text = r#"#[r#cfg(any())] #[r#cfg_attr(all(), inline)] #[r#doc = "doc"]
             #[r#repr(r#C)] #[r#blaze::r#linear] struct S;"#;
         let file = { ZirFile::parse(text) }?;

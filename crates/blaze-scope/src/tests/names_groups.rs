@@ -47,16 +47,38 @@ impl Groups {
     pub(super) fn solve(texts: &'static Texts) -> Groups {
         let g = crate::tests::retained();
         let inputs = [input("k0", "/k0/lib.rs", &[])];
-        let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Grouped, &Ready::serial(WAIT), g).unwrap_or_else(|e| panic!("solve: {e:?}"));
+        let (solved, _) = resolve_by_records(
+            &inputs,
+            Sysroot::default(),
+            texts,
+            &Grouped,
+            &Ready::serial(WAIT),
+            g,
+        )
+        .unwrap_or_else(|e| panic!("solve: {e:?}"));
         let names = solved[0].names;
         assert!(names.notes.is_empty(), "notes {:?}", names.notes);
-        let path = |k: &ItemKey| names.path_of(*k).map_or_else(|| std::format!("{k:?}"), std::string::ToString::to_string);
-        let mut groups: Vec<(Vec<std::string::String>, NameGroup)> = names.groups.iter().map(|grp| (grp.members.iter().map(path).collect(), grp.clone())).collect();
+        let path = |k: &ItemKey| {
+            names
+                .path_of(*k)
+                .map_or_else(|| std::format!("{k:?}"), std::string::ToString::to_string)
+        };
+        let mut groups: Vec<(Vec<std::string::String>, NameGroup)> = names
+            .groups
+            .iter()
+            .map(|grp| (grp.members.iter().map(path).collect(), grp.clone()))
+            .collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
         // The engine's forms: sorted, each cell once.
         for (m, grp) in groups.iter() {
-            assert!(grp.defines.windows(2).all(|w| w[0].0 < w[1].0), "{m:?}: defines not sorted by cell, each once");
-            assert!(grp.cells_read.windows(2).all(|w| (w[0].0, w[0].1) < (w[1].0, w[1].1)), "{m:?}: reads not sorted by cell, each once");
+            assert!(
+                grp.defines.windows(2).all(|w| w[0].0 < w[1].0),
+                "{m:?}: defines not sorted by cell, each once"
+            );
+            assert!(
+                grp.cells_read.windows(2).all(|w| (w[0].0, w[0].1) < (w[1].0, w[1].1)),
+                "{m:?}: reads not sorted by cell, each once"
+            );
             assert_eq!(grp.own.len(), grp.members.len(), "{m:?}: an own text per member");
         }
         Groups { groups, tree: names.tree_record }
@@ -68,25 +90,39 @@ impl Groups {
     }
 
     fn group(&self, member: &str) -> &NameGroup {
-        self.groups.iter().find(|(m, _)| m.iter().any(|p| p == member)).map(|(_, g)| g).unwrap_or_else(|| panic!("no group holds `{member}`: {:?}", self.cuts()))
+        self.groups
+            .iter()
+            .find(|(m, _)| m.iter().any(|p| p == member))
+            .map(|(_, g)| g)
+            .unwrap_or_else(|| panic!("no group holds `{member}`: {:?}", self.cuts()))
     }
 
     /// The groups whose record is not one of `before`'s, by members.
     fn rewritten(&self, before: &Groups) -> Vec<Vec<std::string::String>> {
-        self.groups.iter().filter(|(_, g)| !before.groups.iter().any(|(_, b)| b.bytes == g.bytes)).map(|(m, _)| m.clone()).collect()
+        self.groups
+            .iter()
+            .filter(|(_, g)| !before.groups.iter().any(|(_, b)| b.bytes == g.bytes))
+            .map(|(m, _)| m.clone())
+            .collect()
     }
 }
 
 /// The oracle: a group of `after` with a group of `before`'s members and reads has its bytes.
 /// `keep` filters the reads compared (the control drops the textual ones). The groups it held
 /// valid, or each one it held valid whose bytes differ.
-fn oracle(before: &Groups, after: &Groups, keep: &dyn Fn(&GroupRead) -> bool) -> Result<usize, Vec<std::string::String>> {
+fn oracle(
+    before: &Groups,
+    after: &Groups,
+    keep: &dyn Fn(&GroupRead) -> bool,
+) -> Result<usize, Vec<std::string::String>> {
     let mut wrong = Vec::new();
     let mut valid = 0;
     for (members, now) in after.groups.iter() {
         let Some((_, was)) = before.groups.iter().find(|(m, _)| m == members) else { continue };
         // From the records alone: the members' own texts and the reads.
-        let same = was.own == now.own && was.members == now.members && was.reads.iter().filter(|r| keep(r)).eq(now.reads.iter().filter(|r| keep(r)));
+        let same = was.own == now.own
+            && was.members == now.members
+            && was.reads.iter().filter(|r| keep(r)).eq(now.reads.iter().filter(|r| keep(r)));
         if same {
             valid += 1;
             if was.bytes != now.bytes {
@@ -141,13 +177,29 @@ pub(super) static PLAIN_FN_T: Texts = Texts(&[&[("/k0/lib.rs", PLAIN_FN)]]);
 
 #[test]
 fn a_private_fn_added_rewrites_its_modules_group_alone() {
-    let (before, again, after) = (Groups::solve(&PLAIN_T), Groups::solve(&PLAIN_T), Groups::solve(&PLAIN_FN_T));
+    let (before, again, after) =
+        (Groups::solve(&PLAIN_T), Groups::solve(&PLAIN_T), Groups::solve(&PLAIN_FN_T));
     assert_eq!(before.cuts(), again.cuts(), "two solves of one text cut two ways");
-    assert!(again.rewritten(&before).is_empty(), "two solves of one text wrote other bytes (rule 25)");
-    assert!(before.groups.iter().all(|(m, _)| m.len() == 1), "a crate with no cycle has a group of two: {:?}", before.cuts());
+    assert!(
+        again.rewritten(&before).is_empty(),
+        "two solves of one text wrote other bytes (rule 25)"
+    );
+    assert!(
+        before.groups.iter().all(|(m, _)| m.len() == 1),
+        "a crate with no cycle has a group of two: {:?}",
+        before.cuts()
+    );
     let rewritten = after.rewritten(&before);
-    std::println!("NAMES GROUPS: a private fn added rewrote {} of {} group record(s) (floor 1): {rewritten:?}", rewritten.len(), after.groups.len());
-    assert_eq!(rewritten, std::vec![std::vec![std::string::String::from("k0::a")]], "the records rewritten are not `a`'s group alone");
+    std::println!(
+        "NAMES GROUPS: a private fn added rewrote {} of {} group record(s) (floor 1): {rewritten:?}",
+        rewritten.len(),
+        after.groups.len()
+    );
+    assert_eq!(
+        rewritten,
+        std::vec![std::vec![std::string::String::from("k0::a")]],
+        "the records rewritten are not `a`'s group alone"
+    );
     holds(&before, &after);
 }
 
@@ -164,12 +216,18 @@ fn names_groups_record_gives_each_members_scope() {
                 let pad = buf.as_ptr().align_offset(16);
                 buf[pad..pad + bytes.len()].copy_from_slice(bytes);
                 let aligned = &buf[pad..pad + bytes.len()];
-                let view = blaze_surface::ScopeView::read(aligned).unwrap_or_else(|e| panic!("{paths:?}: the scope does not read: {e:?}"));
+                let view = blaze_surface::ScopeView::read(aligned)
+                    .unwrap_or_else(|e| panic!("{paths:?}: the scope does not read: {e:?}"));
                 assert_eq!(view.module(), m, "{paths:?}: another member's scope");
             }
-            let other = solved.groups.iter().map(|(_, o)| o.members[0]).find(|k| !g.members.contains(k));
+            let other =
+                solved.groups.iter().map(|(_, o)| o.members[0]).find(|k| !g.members.contains(k));
             if let Some(other) = other {
-                assert_eq!(g.scope_of(other), Err(crate::GroupRecordError::NotMember { module: other }), "{paths:?}: a non-member's scope");
+                assert_eq!(
+                    g.scope_of(other),
+                    Err(crate::GroupRecordError::NotMember { module: other }),
+                    "{paths:?}: a non-member's scope"
+                );
             }
         }
     }
@@ -217,8 +275,15 @@ pub(super) static USE_ADDED_T: Texts = Texts(&[&[("/k0/lib.rs", USE_ADDED)]]);
 fn a_pub_use_added_rewrites_its_readers_groups_alone() {
     let (before, after) = (Groups::solve(&USE_T), Groups::solve(&USE_ADDED_T));
     let rewritten = after.rewritten(&before);
-    std::println!("NAMES GROUPS: a pub use added rewrote {} of {} group record(s) (floor 2: its module's, its reader's): {rewritten:?}", rewritten.len(), after.groups.len());
-    let mut want = std::vec![std::vec![std::string::String::from("k0::a")], std::vec![std::string::String::from("k0::r")]];
+    std::println!(
+        "NAMES GROUPS: a pub use added rewrote {} of {} group record(s) (floor 2: its module's, its reader's): {rewritten:?}",
+        rewritten.len(),
+        after.groups.len()
+    );
+    let mut want = std::vec![
+        std::vec![std::string::String::from("k0::a")],
+        std::vec![std::string::String::from("k0::r")]
+    ];
     want.sort();
     assert_eq!(rewritten, want, "the records rewritten are not `a`'s and its reader `r`'s");
     holds(&before, &after);
@@ -268,10 +333,18 @@ pub(super) static CYCLE_EDIT_T: Texts = Texts(&[&[("/k0/lib.rs", CYCLE_EDIT)]]);
 fn a_glob_cycle_of_two_modules_is_one_group() {
     let (before, after) = (Groups::solve(&CYCLE_T), Groups::solve(&CYCLE_EDIT_T));
     let pair = std::vec![std::string::String::from("k0::a"), std::string::String::from("k0::b")];
-    assert!(before.cuts().contains(&pair), "`a` and `b` glob each other and are not one group: {:?}", before.cuts());
+    assert!(
+        before.cuts().contains(&pair),
+        "`a` and `b` glob each other and are not one group: {:?}",
+        before.cuts()
+    );
     assert_eq!(before.group("k0::a").members.len(), 2);
     let rewritten = after.rewritten(&before);
-    std::println!("NAMES GROUPS: an item added in a glob cycle rewrote {} of {} group record(s) (floor 1: the cycle's): {rewritten:?}", rewritten.len(), after.groups.len());
+    std::println!(
+        "NAMES GROUPS: an item added in a glob cycle rewrote {} of {} group record(s) (floor 1: the cycle's): {rewritten:?}",
+        rewritten.len(),
+        after.groups.len()
+    );
     assert_eq!(rewritten, std::vec![pair], "the records rewritten are not the cycle's one");
     holds(&before, &after);
 }
@@ -303,8 +376,17 @@ pub(super) static RECUT_T: Texts = Texts(&[&[("/k0/lib.rs", RECUT)]]);
 fn an_import_that_closes_a_cycle_re_cuts_the_groups() {
     let (before, after) = (Groups::solve(&CUT_T), Groups::solve(&RECUT_T));
     let (a, b) = (std::string::String::from("k0::a"), std::string::String::from("k0::b"));
-    assert!(before.cuts().contains(&std::vec![a.clone()]) && before.cuts().contains(&std::vec![b.clone()]), "before: {:?}", before.cuts());
-    assert!(after.cuts().contains(&std::vec![a, b]), "the import that closes the cycle did not re-cut: {:?}", after.cuts());
+    assert!(
+        before.cuts().contains(&std::vec![a.clone()])
+            && before.cuts().contains(&std::vec![b.clone()]),
+        "before: {:?}",
+        before.cuts()
+    );
+    assert!(
+        after.cuts().contains(&std::vec![a, b]),
+        "the import that closes the cycle did not re-cut: {:?}",
+        after.cuts()
+    );
     holds(&before, &after);
 }
 
@@ -330,7 +412,8 @@ pub(super) static RULES_ABOVE_T: Texts = Texts(&[&[("/k0/lib.rs", RULES_ABOVE)]]
 #[test]
 fn a_macro_moved_above_a_mod_line_moves_the_textual_cell() {
     let (before, after) = (Groups::solve(&RULES_BELOW_T), Groups::solve(&RULES_ABOVE_T));
-    let textual = |g: &Groups| g.group("k0::m").reads.iter().any(|r| matches!(r, GroupRead::Textual { .. }));
+    let textual =
+        |g: &Groups| g.group("k0::m").reads.iter().any(|r| matches!(r, GroupRead::Textual { .. }));
     assert!(textual(&before) && textual(&after), "`m`'s call read no textual cell of its parent");
     holds(&before, &after);
     // The control: a `macro_rules!` is named by its place, so the textual cell is equal over the

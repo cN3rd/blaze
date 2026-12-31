@@ -62,9 +62,9 @@
 
 use core::fmt;
 
+use alloc::vec::Vec;
 use blaze_drive::{Key, Name, Tool};
 use blaze_ids::ContentId;
-use alloc::vec::Vec;
 use blaze_tool_rt::guarded::{dedup_sorted, dedup_sorted_by_key};
 
 use crate::unit::Unit;
@@ -196,8 +196,12 @@ impl RefusedWhy {
     /// never stands).
     pub const fn words(self) -> Option<&'static str> {
         match self {
-            RefusedWhy::ScopeFailed => Some("its crate has no names record this command: its `CrateScope` task failed, and that failure is reported at it"),
-            RefusedWhy::NoNamesTask => Some("its crate has no `Names` task this command (engine_names.rs `plan`)"),
+            RefusedWhy::ScopeFailed => Some(
+                "its crate has no names record this command: its `CrateScope` task failed, and that failure is reported at it",
+            ),
+            RefusedWhy::NoNamesTask => {
+                Some("its crate has no `Names` task this command (engine_names.rs `plan`)")
+            }
             RefusedWhy::Unstood => None,
         }
     }
@@ -260,15 +264,41 @@ pub enum MembersRefused {
 impl fmt::Display for MembersRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MembersRefused::Magic => f.write_str("the members record is not this form or version (engine_members_record.rs `MAGIC`)"),
-            MembersRefused::Short { at, what, need } => write!(f, "the members record ends at byte {at}, where {what} needs {need} more (engine_members_record.rs)"),
-            MembersRefused::Count { at, what, count } => write!(f, "the members record's count of {what} at byte {at} is {count}, more than its bytes hold (engine_members_record.rs)"),
-            MembersRefused::Utf8 { at } => write!(f, "the members record's label at byte {at} is not UTF-8 (engine_members_record.rs)"),
-            MembersRefused::Kind { at, byte } => write!(f, "the members record's name at byte {at} has the kind byte {byte}, which no kind has (engine_members_record.rs)"),
-            MembersRefused::State { at, byte } => write!(f, "the members record's member at byte {at} has the state tag {byte}, which no state has (engine_members_record.rs)"),
-            MembersRefused::Order { at } => write!(f, "the members record's entry at byte {at} is out of sorted order (engine_members_record.rs)"),
-            MembersRefused::IndexBounds { at } => write!(f, "the members record's offset table at byte {at} is out of bounds or inconsistent (engine_members_record.rs)"),
-            MembersRefused::Trailing { at } => write!(f, "the members record has bytes after its last member, from byte {at} (engine_members_record.rs)"),
+            MembersRefused::Magic => f.write_str(
+                "the members record is not this form or version (engine_members_record.rs `MAGIC`)",
+            ),
+            MembersRefused::Short { at, what, need } => write!(
+                f,
+                "the members record ends at byte {at}, where {what} needs {need} more (engine_members_record.rs)"
+            ),
+            MembersRefused::Count { at, what, count } => write!(
+                f,
+                "the members record's count of {what} at byte {at} is {count}, more than its bytes hold (engine_members_record.rs)"
+            ),
+            MembersRefused::Utf8 { at } => write!(
+                f,
+                "the members record's label at byte {at} is not UTF-8 (engine_members_record.rs)"
+            ),
+            MembersRefused::Kind { at, byte } => write!(
+                f,
+                "the members record's name at byte {at} has the kind byte {byte}, which no kind has (engine_members_record.rs)"
+            ),
+            MembersRefused::State { at, byte } => write!(
+                f,
+                "the members record's member at byte {at} has the state tag {byte}, which no state has (engine_members_record.rs)"
+            ),
+            MembersRefused::Order { at } => write!(
+                f,
+                "the members record's entry at byte {at} is out of sorted order (engine_members_record.rs)"
+            ),
+            MembersRefused::IndexBounds { at } => write!(
+                f,
+                "the members record's offset table at byte {at} is out of bounds or inconsistent (engine_members_record.rs)"
+            ),
+            MembersRefused::Trailing { at } => write!(
+                f,
+                "the members record has bytes after its last member, from byte {at} (engine_members_record.rs)"
+            ),
         }
     }
 }
@@ -308,7 +338,9 @@ fn index_member(offsets: &mut Vec<MemberOffset>, m: &Member<'_>, span: (u32, u32
     let files: &[Held<'_>] = match &m.state {
         MemberState::Held(held) => &held.held,
         MemberState::CutScope(cut) => &cut.held,
-        MemberState::Refused(RefusedWhy::ScopeFailed | RefusedWhy::NoNamesTask | RefusedWhy::Unstood) => &[],
+        MemberState::Refused(
+            RefusedWhy::ScopeFailed | RefusedWhy::NoNamesTask | RefusedWhy::Unstood,
+        ) => &[],
     };
     for file in files {
         offsets.push(MemberOffset { key: file.slot, ..unit });
@@ -340,7 +372,10 @@ impl Writer {
     }
 
     fn write_member(&mut self, m: &Member<'_>) {
-        debug_assert!(self.last.map_or(true, |last| last < m.at), "members are written in the crate list's order");
+        debug_assert!(
+            self.last.map_or(true, |last| last < m.at),
+            "members are written in the crate list's order"
+        );
         self.last = Some(m.at);
         let rel_start = self.payloads.len();
         fn count(into: &mut Vec<u8>, n: usize) {
@@ -467,10 +502,18 @@ impl<'r> Cursor<'r> {
     fn take(&mut self, n: usize, what: &'static str) -> Result<&'r [u8], MembersRefused> {
         let left = self.bytes.len().saturating_sub(self.at);
         if left < n {
-            return Err(MembersRefused::Short { at: self.pos(), what, need: n.saturating_sub(left) });
+            return Err(MembersRefused::Short {
+                at: self.pos(),
+                what,
+                need: n.saturating_sub(left),
+            });
         }
         let end = self.at.saturating_add(n);
-        let out = self.bytes.get(self.at..end).ok_or(MembersRefused::Short { at: self.pos(), what, need: n })?;
+        let out = self.bytes.get(self.at..end).ok_or(MembersRefused::Short {
+            at: self.pos(),
+            what,
+            need: n,
+        })?;
         self.at = end;
         Ok(out)
     }
@@ -545,26 +588,46 @@ fn decode_dir_entry(dir_bytes: &[u8], idx: usize) -> Option<(u32, u32, u32)> {
 }
 
 #[inline]
-fn decode_member_offset_entry(index_bytes: &[u8], idx: usize, base: usize) -> Result<MemberOffset, MembersRefused> {
+fn decode_member_offset_entry(
+    index_bytes: &[u8],
+    idx: usize,
+    base: usize,
+) -> Result<MemberOffset, MembersRefused> {
     let off = idx.saturating_mul(MEMBER_OFFSET_ENTRY);
     let abs = base.saturating_add(off);
-    let entry = index_bytes
-        .get(off..off.saturating_add(MEMBER_OFFSET_ENTRY))
-        .ok_or(MembersRefused::Short { at: abs, what: "a member offset entry", need: MEMBER_OFFSET_ENTRY })?;
-    let kind_byte = entry.first().copied().ok_or(MembersRefused::Short { at: abs, what: "a member offset kind", need: 1 })?;
-    let kind = blaze_drive::Kind::from_u8(kind_byte).ok_or(MembersRefused::Kind { at: abs, byte: kind_byte })?;
+    let entry = index_bytes.get(off..off.saturating_add(MEMBER_OFFSET_ENTRY)).ok_or(
+        MembersRefused::Short { at: abs, what: "a member offset entry", need: MEMBER_OFFSET_ENTRY },
+    )?;
+    let kind_byte = entry.first().copied().ok_or(MembersRefused::Short {
+        at: abs,
+        what: "a member offset kind",
+        need: 1,
+    })?;
+    let kind = blaze_drive::Kind::from_u8(kind_byte)
+        .ok_or(MembersRefused::Kind { at: abs, byte: kind_byte })?;
     let mut subj = [0u8; 32];
     if let Some(src) = entry.get(1..NAME_LEN) {
         subj.copy_from_slice(src);
     } else {
         return Err(MembersRefused::Short { at: abs, what: "a member offset subject", need: 32 });
     }
-    let at = read_le_u32(entry.get(NAME_LEN..).unwrap_or(&[]))
-        .ok_or(MembersRefused::Short { at: abs.saturating_add(NAME_LEN), what: "a member offset place", need: 4 })?;
-    let offset = read_le_u32(entry.get(NAME_LEN + 4..).unwrap_or(&[]))
-        .ok_or(MembersRefused::Short { at: abs.saturating_add(NAME_LEN + 4), what: "a member offset byte offset", need: 4 })?;
-    let len = read_le_u32(entry.get(NAME_LEN + 8..).unwrap_or(&[]))
-        .ok_or(MembersRefused::Short { at: abs.saturating_add(NAME_LEN + 8), what: "a member offset length", need: 4 })?;
+    let at = read_le_u32(entry.get(NAME_LEN..).unwrap_or(&[])).ok_or(MembersRefused::Short {
+        at: abs.saturating_add(NAME_LEN),
+        what: "a member offset place",
+        need: 4,
+    })?;
+    let offset =
+        read_le_u32(entry.get(NAME_LEN + 4..).unwrap_or(&[])).ok_or(MembersRefused::Short {
+            at: abs.saturating_add(NAME_LEN + 4),
+            what: "a member offset byte offset",
+            need: 4,
+        })?;
+    let len =
+        read_le_u32(entry.get(NAME_LEN + 8..).unwrap_or(&[])).ok_or(MembersRefused::Short {
+            at: abs.saturating_add(NAME_LEN + 8),
+            what: "a member offset length",
+            need: 4,
+        })?;
     Ok(MemberOffset { key: Name::new(kind, ContentId(subj)), at, offset, len })
 }
 
@@ -613,7 +676,9 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>) -> Result<Member<'r>, MembersRefuse
             for _ in 0..labels {
                 let starts = c.pos();
                 let b = c.bytes("a label")?;
-                named.push(core::str::from_utf8(b).map_err(|_| MembersRefused::Utf8 { at: starts })?);
+                named.push(
+                    core::str::from_utf8(b).map_err(|_| MembersRefused::Utf8 { at: starts })?,
+                );
             }
             let held_n = c.count(HELD_LEAST, "a member's held files")?;
             let mut held = Vec::with_capacity(held_n);
@@ -643,7 +708,13 @@ fn decode_one_member<'r>(c: &mut Cursor<'r>) -> Result<Member<'r>, MembersRefuse
                 let entries = c.id("a held file's entries")?;
                 held.push(Held { file, slot, path, entries });
             }
-            MemberState::CutScope(CutScopeMember { names, names_out, missing, missing_failed, held })
+            MemberState::CutScope(CutScopeMember {
+                names,
+                names_out,
+                missing,
+                missing_failed,
+                held,
+            })
         }
         byte => return Err(MembersRefused::State { at: state_at, byte }),
     };
@@ -763,20 +834,32 @@ impl<'r> IndexedView<'r> {
             if raw_key != &needle[..] {
                 break;
             }
-            { out.push(decode_member_offset_entry(index_bytes, idx, self.index_start)?); }
+            {
+                out.push(decode_member_offset_entry(index_bytes, idx, self.index_start)?);
+            }
             idx += 1;
         }
         Ok(out)
     }
 
-    fn decode_slice(&self, offset: u32, len: u32, expected_at: u32) -> Result<Member<'r>, MembersRefused> {
+    fn decode_slice(
+        &self,
+        offset: u32,
+        len: u32,
+        expected_at: u32,
+    ) -> Result<Member<'r>, MembersRefused> {
         let start = usize::try_from(offset).unwrap_or(usize::MAX);
         let length = usize::try_from(len).unwrap_or(usize::MAX);
-        let end = start.checked_add(length).ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
+        let end = start
+            .checked_add(length)
+            .ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
         if start < self.payload_start || end > self.bytes.len() {
             return Err(MembersRefused::IndexBounds { at: self.index_start });
         }
-        let slice = self.bytes.get(start..end).ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
+        let slice = self
+            .bytes
+            .get(start..end)
+            .ok_or(MembersRefused::IndexBounds { at: self.index_start })?;
         let mut c = Cursor { bytes: slice, at: 0, base: start };
         let member = { decode_one_member(&mut c)? };
         if member.at != expected_at {
@@ -896,9 +979,7 @@ impl<'r> View<'r> {
         let dir_bytes = indexed.dir_bytes();
         let index_bytes = indexed.index_bytes();
 
-        let mut members = {
-            Vec::with_capacity(indexed.member_count)
-        };
+        let mut members = { Vec::with_capacity(indexed.member_count) };
         let mut expected = Vec::new();
 
         // Validate and decode the member directory: strictly ascending `at`, contiguous spans covering
@@ -919,7 +1000,8 @@ impl<'r> View<'r> {
             if off_u != expected_off {
                 return Err(MembersRefused::IndexBounds { at: entry_pos });
             }
-            expected_off = off_u.checked_add(len_u).ok_or(MembersRefused::IndexBounds { at: entry_pos })?;
+            expected_off =
+                off_u.checked_add(len_u).ok_or(MembersRefused::IndexBounds { at: entry_pos })?;
             if expected_off > bytes.len() {
                 return Err(MembersRefused::IndexBounds { at: entry_pos });
             }
@@ -939,7 +1021,8 @@ impl<'r> View<'r> {
         let mut prev_key: Option<(Name, u32)> = None;
         let mut mismatch = None;
         for (i, wanted) in expected.iter().enumerate() {
-            let entry_pos = indexed.index_start.saturating_add(i.saturating_mul(MEMBER_OFFSET_ENTRY));
+            let entry_pos =
+                indexed.index_start.saturating_add(i.saturating_mul(MEMBER_OFFSET_ENTRY));
             let entry = indexed.member_offset_at(i)?;
             if prev_key.is_some_and(|prev| prev >= (entry.key, entry.at)) {
                 return Err(MembersRefused::Order { at: entry_pos });
@@ -1070,7 +1153,13 @@ impl<'r> View<'r> {
     /// engine_member_rows.rs THE KEY; its head subjects are its files' entries), and what a visit
     /// would add is the owed files' claims alone: the caller visits it only when a decision
     /// needs them. `None`: it stands whole ([`View::standing`]) or is visited.
-    pub fn standing_below_heads(&self, at: u32, today: &Header, moved: &[Name], entries_now: impl Fn(Name) -> Option<ContentId>) -> Option<&Member<'r>> {
+    pub fn standing_below_heads(
+        &self,
+        at: u32,
+        today: &Header,
+        moved: &[Name],
+        entries_now: impl Fn(Name) -> Option<ContentId>,
+    ) -> Option<&Member<'r>> {
         if !self.header.matches(today) {
             return None;
         }
@@ -1131,43 +1220,88 @@ mod tests {
         let mut named = Vec::new();
         named.push("a body a macro wrote");
         let mut held = Vec::new();
-        held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries: ContentId([4; 32]) });
+        held.push(Held {
+            file: 0,
+            slot: held_slot,
+            path: b"c5/src/lib.rs",
+            entries: ContentId([4; 32]),
+        });
         let mut not_held = Vec::new();
         not_held.push(reached);
-        let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: false };
+        let unit =
+            Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: false };
         let names = name(blaze_drive::Kind::CrateScope, 7);
         let names_out = ContentId([9; 32]);
         let row = Key(ContentId([8; 32]));
-        let member = Member { at: 3, unit, state: MemberState::Held(HeldMember { names, names_out, row, uncovered: 1, named, held }), not_held };
+        let member = Member {
+            at: 3,
+            unit,
+            state: MemberState::Held(HeldMember {
+                names,
+                names_out,
+                row,
+                uncovered: 1,
+                named,
+                held,
+            }),
+            not_held,
+        };
         let mut writer = Writer::new(&header(9));
         writer.member(&member);
         let bytes = writer.finish();
         let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         assert_eq!(view.header, header(9));
         assert_eq!(view.len(), 1);
-        let Some(got) = view.standing(3, &header(9), &[other]) else { panic!("a member none of whose files moved stands") };
+        let Some(got) = view.standing(3, &header(9), &[other]) else {
+            panic!("a member none of whose files moved stands")
+        };
         let MemberState::Held(got_held) = &got.state else { panic!("expected a held member") };
-        assert_eq!((got.unit, got_held.names, got_held.names_out, got_held.row, got_held.uncovered), (unit, names, names_out, row, 1));
+        assert_eq!(
+            (got.unit, got_held.names, got_held.names_out, got_held.row, got_held.uncovered),
+            (unit, names, names_out, row, 1)
+        );
         assert_eq!(&got_held.named[..], &["a body a macro wrote"]);
         assert_eq!(got_held.held[0].path, b"c5/src/lib.rs");
         assert_eq!(&got.not_held[..], &[reached]);
         // Written again from what was read: the same bytes (a standing member is copied whole).
         let mut again = Writer::new(&header(9));
         again.member(got);
-        assert_eq!(&again.finish()[..], &bytes[..], "a member read and written again is the same bytes");
+        assert_eq!(
+            &again.finish()[..],
+            &bytes[..],
+            "a member read and written again is the same bytes"
+        );
         assert!(view.standing(3, &header(9), &[held_slot]).is_none(), "CONTROL: a moved held file");
-        assert!(view.standing(3, &header(9), &[reached]).is_none(), "CONTROL: a moved reached file");
+        assert!(
+            view.standing(3, &header(9), &[reached]).is_none(),
+            "CONTROL: a moved reached file"
+        );
         assert!(view.standing(3, &header(10), &[]).is_none(), "CONTROL: another answer's record");
         assert!(view.standing(4, &header(9), &[]).is_none(), "a member the record does not hold");
         // The last byte is in the last reached name: cutting it makes the member directory's
         // payload span exceed the truncated record, refused as `IndexBounds`.
-        assert!(matches!(View::open(&bytes[..bytes.len() - 1]), Err(MembersRefused::IndexBounds { .. })), "CONTROL: a cut byte");
+        assert!(
+            matches!(
+                View::open(&bytes[..bytes.len() - 1]),
+                Err(MembersRefused::IndexBounds { .. })
+            ),
+            "CONTROL: a cut byte"
+        );
         // A cut in the header is short of its field.
-        assert!(matches!(View::open(&bytes[..COUNT_AT + 2]), Err(MembersRefused::Short { what: "members", need: 2, .. })), "CONTROL: a cut header");
+        assert!(
+            matches!(
+                View::open(&bytes[..COUNT_AT + 2]),
+                Err(MembersRefused::Short { what: "members", need: 2, .. })
+            ),
+            "CONTROL: a cut header"
+        );
         let mut old = Vec::new();
         old.extend_from_slice(&bytes);
         old[7] = 3;
-        assert!(matches!(View::open(&old), Err(MembersRefused::Magic)), "CONTROL: v3 version refused");
+        assert!(
+            matches!(View::open(&old), Err(MembersRefused::Magic)),
+            "CONTROL: v3 version refused"
+        );
     }
 
     /// CUT-SCOPE MEMBERS ROUND-TRIP AND STANDING RULES: `MemberState::CutScope` round-trips
@@ -1178,10 +1312,16 @@ mod tests {
         let kind = blaze_drive::Kind::FileItems;
         let (held_slot, reached, other) = (name(kind, 30), name(kind, 31), name(kind, 32));
         let mut held = Vec::new();
-        held.push(Held { file: 0, slot: held_slot, path: b"b/src/lib.rs", entries: ContentId([7; 32]) });
+        held.push(Held {
+            file: 0,
+            slot: held_slot,
+            path: b"b/src/lib.rs",
+            entries: ContentId([7; 32]),
+        });
         let mut not_held = Vec::new();
         not_held.push(reached);
-        let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 11), prefix: [12; 8], test: false };
+        let unit =
+            Unit { name: name(blaze_drive::Kind::CrateScope, 11), prefix: [12; 8], test: false };
         let own_names = name(blaze_drive::Kind::CrateScope, 11);
         let own_out = ContentId([13; 32]);
         let missing = name(blaze_drive::Kind::CrateScope, 14);
@@ -1201,18 +1341,33 @@ mod tests {
         writer.member(&member);
         let bytes = writer.finish();
         let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
-        let Some(got) = view.standing(1, &header(5), &[other]) else { panic!("CutScope stands when no file moved") };
+        let Some(got) = view.standing(1, &header(5), &[other]) else {
+            panic!("CutScope stands when no file moved")
+        };
         let MemberState::CutScope(got_cut) = &got.state else { panic!("expected CutScope") };
-        assert_eq!((got.unit, got_cut.names, got_cut.names_out, got_cut.missing, got_cut.missing_failed), (unit, own_names, own_out, missing, true));
+        assert_eq!(
+            (got.unit, got_cut.names, got_cut.names_out, got_cut.missing, got_cut.missing_failed),
+            (unit, own_names, own_out, missing, true)
+        );
         assert_eq!(got_cut.held.len(), 1);
         assert_eq!(got_cut.held[0].slot, held_slot);
         assert_eq!(&got.not_held[..], &[reached]);
         let mut again = Writer::new(&header(5));
         again.member(got);
         assert_eq!(&again.finish()[..], &bytes[..], "CutScope round-trips byte-for-byte");
-        assert!(view.standing(1, &header(5), &[held_slot]).is_none(), "CONTROL: moved held file breaks CutScope stand");
-        assert!(view.standing(1, &header(5), &[reached]).is_none(), "CONTROL: moved reached file breaks CutScope stand");
-        assert!(view.standing_below_heads(1, &header(5), &[held_slot], |_| Some(ContentId([7; 32]))).is_none(), "CutScope never stands below heads");
+        assert!(
+            view.standing(1, &header(5), &[held_slot]).is_none(),
+            "CONTROL: moved held file breaks CutScope stand"
+        );
+        assert!(
+            view.standing(1, &header(5), &[reached]).is_none(),
+            "CONTROL: moved reached file breaks CutScope stand"
+        );
+        assert!(
+            view.standing_below_heads(1, &header(5), &[held_slot], |_| Some(ContentId([7; 32])))
+                .is_none(),
+            "CutScope never stands below heads"
+        );
     }
 
     /// REFUSED MEMBERS ROUND-TRIP AND STANDING RULES: `ScopeFailed` and `NoNamesTask` round-trip,
@@ -1223,16 +1378,35 @@ mod tests {
     fn refused_members_round_trip_and_respect_standing_rules() {
         let kind = blaze_drive::Kind::FileItems;
         let (f0, f1, f2, other) = (name(kind, 20), name(kind, 21), name(kind, 22), name(kind, 23));
-        let unit = |b: u8| Unit { name: name(blaze_drive::Kind::CrateScope, b), prefix: [b; 8], test: false };
+        let unit = |b: u8| Unit {
+            name: name(blaze_drive::Kind::CrateScope, b),
+            prefix: [b; 8],
+            test: false,
+        };
         let mut r0 = Vec::new();
         r0.push(f0);
         let mut r1 = Vec::new();
         r1.push(f1);
         let mut r2 = Vec::new();
         r2.push(f2);
-        let m0 = Member { at: 0, unit: unit(1), state: MemberState::Refused(RefusedWhy::ScopeFailed), not_held: r0 };
-        let m1 = Member { at: 1, unit: unit(2), state: MemberState::Refused(RefusedWhy::NoNamesTask), not_held: r1 };
-        let m2 = Member { at: 2, unit: unit(3), state: MemberState::Refused(RefusedWhy::Unstood), not_held: r2 };
+        let m0 = Member {
+            at: 0,
+            unit: unit(1),
+            state: MemberState::Refused(RefusedWhy::ScopeFailed),
+            not_held: r0,
+        };
+        let m1 = Member {
+            at: 1,
+            unit: unit(2),
+            state: MemberState::Refused(RefusedWhy::NoNamesTask),
+            not_held: r1,
+        };
+        let m2 = Member {
+            at: 2,
+            unit: unit(3),
+            state: MemberState::Refused(RefusedWhy::Unstood),
+            not_held: r2,
+        };
         let mut writer = Writer::new(&header(4));
         writer.member(&m0);
         writer.member(&m1);
@@ -1240,17 +1414,32 @@ mod tests {
         let bytes = writer.finish();
         let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         assert_eq!(view.len(), 3);
-        let Some(g0) = view.standing(0, &header(4), &[other]) else { panic!("ScopeFailed stands when no file moved") };
+        let Some(g0) = view.standing(0, &header(4), &[other]) else {
+            panic!("ScopeFailed stands when no file moved")
+        };
         assert!(matches!(g0.state, MemberState::Refused(RefusedWhy::ScopeFailed)));
         assert_eq!(&g0.not_held[..], &[f0]);
-        assert!(view.standing(0, &header(4), &[f0]).is_none(), "CONTROL: moved reached file breaks ScopeFailed stand");
-        let Some(g1) = view.standing(1, &header(4), &[other]) else { panic!("NoNamesTask stands when no file moved") };
+        assert!(
+            view.standing(0, &header(4), &[f0]).is_none(),
+            "CONTROL: moved reached file breaks ScopeFailed stand"
+        );
+        let Some(g1) = view.standing(1, &header(4), &[other]) else {
+            panic!("NoNamesTask stands when no file moved")
+        };
         assert!(matches!(g1.state, MemberState::Refused(RefusedWhy::NoNamesTask)));
         assert_eq!(&g1.not_held[..], &[f1]);
-        assert!(view.standing(1, &header(4), &[f1]).is_none(), "CONTROL: moved reached file breaks NoNamesTask stand");
+        assert!(
+            view.standing(1, &header(4), &[f1]).is_none(),
+            "CONTROL: moved reached file breaks NoNamesTask stand"
+        );
         assert!(view.standing(2, &header(4), &[]).is_none(), "Unstood never stands");
-        assert!(view.standing_below_heads(0, &header(4), &[f0], |_| Some(ContentId([1; 32]))).is_none(), "Refused never stands below heads");
-        let Some(g2) = view.member(2) else { panic!("Unstood is still present for Reach::of_members") };
+        assert!(
+            view.standing_below_heads(0, &header(4), &[f0], |_| Some(ContentId([1; 32]))).is_none(),
+            "Refused never stands below heads"
+        );
+        let Some(g2) = view.member(2) else {
+            panic!("Unstood is still present for Reach::of_members")
+        };
         assert!(matches!(g2.state, MemberState::Refused(RefusedWhy::Unstood)));
         assert_eq!(&g2.not_held[..], &[f2]);
         // Re-written byte-identical.
@@ -1281,7 +1470,8 @@ mod tests {
         held.push(Held { file: 0, slot: held_slot, path: b"c5/src/lib.rs", entries });
         let mut not_held = Vec::new();
         not_held.push(reached);
-        let unit = Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: true };
+        let unit =
+            Unit { name: name(blaze_drive::Kind::CrateScope, 5), prefix: [6; 8], test: true };
         let member = Member {
             at: 3,
             unit,
@@ -1300,14 +1490,33 @@ mod tests {
         let bytes = writer.finish();
         let view = View::open(&bytes).unwrap_or_else(|e| panic!("the record opens: {e}"));
         let same = |_: Name| Some(entries);
-        assert!(view.standing_below_heads(3, &header(9), &[held_slot], same).is_some(), "a held file moved below its heads");
-        assert!(view.standing_below_heads(3, &header(9), &[held_slot], |_| Some(ContentId([5; 32]))).is_none(), "CONTROL: its entries moved");
-        assert!(view.standing_below_heads(3, &header(9), &[held_slot], |_| None).is_none(), "CONTROL: no facts today");
+        assert!(
+            view.standing_below_heads(3, &header(9), &[held_slot], same).is_some(),
+            "a held file moved below its heads"
+        );
+        assert!(
+            view.standing_below_heads(3, &header(9), &[held_slot], |_| Some(ContentId([5; 32])))
+                .is_none(),
+            "CONTROL: its entries moved"
+        );
+        assert!(
+            view.standing_below_heads(3, &header(9), &[held_slot], |_| None).is_none(),
+            "CONTROL: no facts today"
+        );
         let mut both = [held_slot, reached];
         both.sort_unstable();
-        assert!(view.standing_below_heads(3, &header(9), &both, same).is_none(), "CONTROL: a moved reached file");
-        assert!(view.standing_below_heads(3, &header(10), &[held_slot], same).is_none(), "CONTROL: another answer's record");
-        assert!(view.standing_below_heads(3, &header(9), &[other], same).is_none(), "no held file moved: a whole stand, not this one");
+        assert!(
+            view.standing_below_heads(3, &header(9), &both, same).is_none(),
+            "CONTROL: a moved reached file"
+        );
+        assert!(
+            view.standing_below_heads(3, &header(10), &[held_slot], same).is_none(),
+            "CONTROL: another answer's record"
+        );
+        assert!(
+            view.standing_below_heads(3, &header(9), &[other], same).is_none(),
+            "no held file moved: a whole stand, not this one"
+        );
     }
 
     /// CONTENT-STABLE MEMBERS RECORD (`CONTENT_STABLE_SERIAL == 0`): a record written with
@@ -1322,7 +1531,11 @@ mod tests {
         held.push(Held { file: 0, slot: held_slot, path: b"c/src/lib.rs", entries });
         let member = Member {
             at: 0,
-            unit: Unit { name: name(blaze_drive::Kind::CrateScope, 1), prefix: [1; 8], test: false },
+            unit: Unit {
+                name: name(blaze_drive::Kind::CrateScope, 1),
+                prefix: [1; 8],
+                test: false,
+            },
             state: MemberState::Held(HeldMember {
                 names: name(blaze_drive::Kind::CrateScope, 1),
                 names_out: ContentId([2; 32]),
@@ -1339,12 +1552,24 @@ mod tests {
         let view = View::open(&bytes).unwrap_or_else(|e| panic!("opens: {e}"));
         assert!(view.standing(0, &header(1), &[other]).is_some(), "stands at serial 1");
         assert!(view.standing(0, &header(42), &[other]).is_some(), "stands at serial 42");
-        assert!(view.standing_below_heads(0, &header(99), &[held_slot], |_| Some(entries)).is_some(), "stands below heads at serial 99");
+        assert!(
+            view.standing_below_heads(0, &header(99), &[held_slot], |_| Some(entries)).is_some(),
+            "stands below heads at serial 99"
+        );
         let diff_graph = Header { graph_out: ContentId([99; 32]), ..header(42) };
         let diff_tool = Header { tool: Tool(ContentId([98; 32])), ..header(42) };
-        assert!(view.standing(0, &diff_graph, &[other]).is_none(), "CONTROL: changed graph_out is refused");
-        assert!(view.standing(0, &diff_tool, &[other]).is_none(), "CONTROL: changed tool is refused");
-        assert!(view.standing_below_heads(0, &diff_graph, &[held_slot], |_| Some(entries)).is_none(), "CONTROL: changed graph_out refused below heads");
+        assert!(
+            view.standing(0, &diff_graph, &[other]).is_none(),
+            "CONTROL: changed graph_out is refused"
+        );
+        assert!(
+            view.standing(0, &diff_tool, &[other]).is_none(),
+            "CONTROL: changed tool is refused"
+        );
+        assert!(
+            view.standing_below_heads(0, &diff_graph, &[held_slot], |_| Some(entries)).is_none(),
+            "CONTROL: changed graph_out refused below heads"
+        );
     }
 
     /// `BLZMEMB` v4 `O(k log M)` `MemberOffset` HEADER INDEX:
@@ -1359,18 +1584,25 @@ mod tests {
     fn indexed_view_opens_in_o1_and_looks_up_k_members_in_o_k_log_m() {
         let file_kind = blaze_drive::Kind::FileItems;
         let scope_kind = blaze_drive::Kind::CrateScope;
-        let shared_file = Name::new(file_kind, ContentId::of("test shared file", b"shared/common.rs"));
-        let reached_file = Name::new(file_kind, ContentId::of("test reached file", b"shared/reached.rs"));
-        let missing_file = Name::new(file_kind, ContentId::of("test missing file", b"no/such/file.rs"));
+        let shared_file =
+            Name::new(file_kind, ContentId::of("test shared file", b"shared/common.rs"));
+        let reached_file =
+            Name::new(file_kind, ContentId::of("test reached file", b"shared/reached.rs"));
+        let missing_file =
+            Name::new(file_kind, ContentId::of("test missing file", b"no/such/file.rs"));
 
         let total_members: u32 = 256;
         let mut writer = Writer::new(&header(CONTENT_STABLE_SERIAL));
-        let mut unique_files: Vec<Name> = { Vec::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
-        let mut unit_names: Vec<Name> = { Vec::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
+        let mut unique_files: Vec<Name> =
+            { Vec::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
+        let mut unit_names: Vec<Name> =
+            { Vec::with_capacity(usize::try_from(total_members).unwrap_or(0)) };
 
         for m in 0..total_members {
-            let file_name = Name::new(file_kind, ContentId::of("test member file", &m.to_le_bytes()));
-            let unit_name = Name::new(scope_kind, ContentId::of("test member unit", &m.to_le_bytes()));
+            let file_name =
+                Name::new(file_kind, ContentId::of("test member file", &m.to_le_bytes()));
+            let unit_name =
+                Name::new(scope_kind, ContentId::of("test member unit", &m.to_le_bytes()));
             unique_files.push(file_name);
             unit_names.push(unit_name);
 
@@ -1414,7 +1646,8 @@ mod tests {
 
         let bytes = writer.finish();
         let full = View::open(&bytes).unwrap_or_else(|e| panic!("full view opens: {e}"));
-        let indexed = IndexedView::open(&bytes).unwrap_or_else(|e| panic!("indexed view opens in O(1): {e}"));
+        let indexed =
+            IndexedView::open(&bytes).unwrap_or_else(|e| panic!("indexed view opens in O(1): {e}"));
         assert_eq!(full.len(), 256);
         assert_eq!(indexed.len(), 256);
         assert_eq!(full.index_len(), indexed.index_len());
@@ -1425,19 +1658,31 @@ mod tests {
         let Some(by_file) = indexed
             .lookup_member_by_key(unique_files[target_at])
             .unwrap_or_else(|e| panic!("indexed file lookup: {e}"))
-        else { panic!("missing member 193") };
+        else {
+            panic!("missing member 193")
+        };
         assert_eq!(by_file.at, 193);
         assert_eq!(full.lookup_member_by_key(unique_files[target_at]).map(|m| m.at), Some(193));
         assert_eq!(
-            indexed.lookup_member_by_key(unit_names[42]).unwrap_or_else(|e| panic!("unit lookup: {e}")).map(|m| m.at),
+            indexed
+                .lookup_member_by_key(unit_names[42])
+                .unwrap_or_else(|e| panic!("unit lookup: {e}"))
+                .map(|m| m.at),
             Some(42)
         );
         assert_eq!(full.lookup_member_by_key(unit_names[42]).map(|m| m.at), Some(42));
-        assert!(indexed.lookup_member_by_key(missing_file).unwrap_or_else(|e| panic!("missing lookup: {e}")).is_none());
+        assert!(
+            indexed
+                .lookup_member_by_key(missing_file)
+                .unwrap_or_else(|e| panic!("missing lookup: {e}"))
+                .is_none()
+        );
         assert!(full.lookup_member_by_key(missing_file).is_none());
 
         // Multi-holder file lookup returns both owning members in sorted `at` order.
-        let shared_members = indexed.lookup_members_by_key(shared_file).unwrap_or_else(|e| panic!("multi-holder lookup: {e}"));
+        let shared_members = indexed
+            .lookup_members_by_key(shared_file)
+            .unwrap_or_else(|e| panic!("multi-holder lookup: {e}"));
         assert_eq!(shared_members.len(), 2);
         assert_eq!((shared_members[0].at, shared_members[1].at), (17, 211));
         let full_shared = full.lookup_members_by_key(shared_file);
@@ -1448,7 +1693,9 @@ mod tests {
         let Some(reached_member) = indexed
             .lookup_member_by_key(reached_file)
             .unwrap_or_else(|e| panic!("reached lookup: {e}"))
-        else { panic!("missing member 99") };
+        else {
+            panic!("missing member 99")
+        };
         assert_eq!(reached_member.at, 99);
 
         // Batch `O(k log M)` lookup deduplicates overlapping keys cleanly.
@@ -1459,24 +1706,35 @@ mod tests {
         assert_eq!((batch[0].at, batch[1].at, batch[2].at), (17, 99, 211));
 
         // Direct `decode_member_at` in `O(log M)`.
-        let Some(decoded_200) = indexed.decode_member_at(200).unwrap_or_else(|e| panic!("at 200: {e}")) else { panic!("missing member 200") };
+        let Some(decoded_200) =
+            indexed.decode_member_at(200).unwrap_or_else(|e| panic!("at 200: {e}"))
+        else {
+            panic!("missing member 200")
+        };
         assert_eq!(decoded_200.at, 200);
-        assert!(indexed.decode_member_at(999).unwrap_or_else(|e| panic!("missing at: {e}")).is_none());
+        assert!(
+            indexed.decode_member_at(999).unwrap_or_else(|e| panic!("missing at: {e}")).is_none()
+        );
 
         // CONTROL (rule 23): corrupt member 5's state tag byte. Full `View::open` catches it,
         // while `IndexedView::lookup_member_by_key` for member 193's file NEVER decodes member 5.
         let mut damaged = Vec::new();
         damaged.extend_from_slice(&bytes);
-        let m5_offsets = indexed.lookup_offsets_by_key(unit_names[5]).unwrap_or_else(|e| panic!("m5 offset: {e}"));
+        let m5_offsets = indexed
+            .lookup_offsets_by_key(unit_names[5])
+            .unwrap_or_else(|e| panic!("m5 offset: {e}"));
         assert_eq!(m5_offsets.len(), 1);
         let m5_state_tag = usize::try_from(m5_offsets[0].offset).unwrap_or(0) + 4 + 33 + 8 + 1;
         damaged[m5_state_tag] = 77;
         assert!(matches!(View::open(&damaged), Err(MembersRefused::State { byte: 77, .. })));
-        let damaged_indexed = IndexedView::open(&damaged).unwrap_or_else(|e| panic!("header still valid in O(1): {e}"));
+        let damaged_indexed = IndexedView::open(&damaged)
+            .unwrap_or_else(|e| panic!("header still valid in O(1): {e}"));
         let Some(ok_193) = damaged_indexed
             .lookup_member_by_key(unique_files[193])
             .unwrap_or_else(|e| panic!("unaffected member 193 still decodes cleanly: {e}"))
-        else { panic!("missing unaffected member 193") };
+        else {
+            panic!("missing unaffected member 193")
+        };
         assert_eq!(ok_193.at, 193);
         assert!(matches!(
             damaged_indexed.lookup_member_by_key(unit_names[5]),
@@ -1501,7 +1759,11 @@ mod tests {
             });
             writer.member(&Member {
                 at: m,
-                unit: Unit { name: name(scope_kind, u8::try_from(1 + m).unwrap_or(0)), prefix: [u8::try_from(m).unwrap_or(0); 8], test: false },
+                unit: Unit {
+                    name: name(scope_kind, u8::try_from(1 + m).unwrap_or(0)),
+                    prefix: [u8::try_from(m).unwrap_or(0); 8],
+                    test: false,
+                },
                 state: MemberState::Held(HeldMember {
                     names: name(scope_kind, u8::try_from(1 + m).unwrap_or(0)),
                     names_out: ContentId([3; 32]),

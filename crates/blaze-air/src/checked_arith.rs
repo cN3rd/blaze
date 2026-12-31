@@ -2,17 +2,31 @@
 //! A proof concerns one operation on the supplied ranges, including every pair
 //! of operands, even when the two operands are correlated at run time.
 
-use core::fmt;
 use alloc::vec::Vec;
+use core::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TargetPtrBits { Bits32, Bits64 }
+pub enum TargetPtrBits {
+    Bits32,
+    Bits64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum IntKind {
-    I8, I16, I32, I64, I128, Isize,
-    U8, U16, U32, U64, U128, Usize,
-    SignedBits(u16), UnsignedBits(u16),
+    I8,
+    I16,
+    I32,
+    I64,
+    I128,
+    Isize,
+    U8,
+    U16,
+    U32,
+    U64,
+    U128,
+    Usize,
+    SignedBits(u16),
+    UnsignedBits(u16),
 }
 
 impl IntKind {
@@ -22,8 +36,20 @@ impl IntKind {
 
     pub const fn is_signed(self) -> bool {
         match self {
-            Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::I128 | Self::Isize | Self::SignedBits(_) => true,
-            Self::U8 | Self::U16 | Self::U32 | Self::U64 | Self::U128 | Self::Usize | Self::UnsignedBits(_) => false,
+            Self::I8
+            | Self::I16
+            | Self::I32
+            | Self::I64
+            | Self::I128
+            | Self::Isize
+            | Self::SignedBits(_) => true,
+            Self::U8
+            | Self::U16
+            | Self::U32
+            | Self::U64
+            | Self::U128
+            | Self::Usize
+            | Self::UnsignedBits(_) => false,
         }
     }
 
@@ -41,10 +67,32 @@ impl IntKind {
 
     fn for_target(self, ptr_bits: TargetPtrBits) -> Self {
         match self {
-            Self::Isize => if ptr_bits == TargetPtrBits::Bits32 { Self::I32 } else { Self::I64 },
-            Self::Usize => if ptr_bits == TargetPtrBits::Bits32 { Self::U32 } else { Self::U64 },
-            Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::I128 | Self::SignedBits(_)
-            | Self::U8 | Self::U16 | Self::U32 | Self::U64 | Self::U128 | Self::UnsignedBits(_) => self,
+            Self::Isize => {
+                if ptr_bits == TargetPtrBits::Bits32 {
+                    Self::I32
+                } else {
+                    Self::I64
+                }
+            }
+            Self::Usize => {
+                if ptr_bits == TargetPtrBits::Bits32 {
+                    Self::U32
+                } else {
+                    Self::U64
+                }
+            }
+            Self::I8
+            | Self::I16
+            | Self::I32
+            | Self::I64
+            | Self::I128
+            | Self::SignedBits(_)
+            | Self::U8
+            | Self::U16
+            | Self::U32
+            | Self::U64
+            | Self::U128
+            | Self::UnsignedBits(_) => self,
         }
     }
 
@@ -74,16 +122,26 @@ impl fmt::Display for IntKind {
         match self {
             Self::Isize => f.write_str("isize"),
             Self::Usize => f.write_str("usize"),
-            Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::I128 | Self::SignedBits(_) =>
-                write!(f, "i{}", self.bit_width()),
-            Self::U8 | Self::U16 | Self::U32 | Self::U64 | Self::U128 | Self::UnsignedBits(_) =>
-                write!(f, "u{}", self.bit_width()),
+            Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::I128 | Self::SignedBits(_) => {
+                write!(f, "i{}", self.bit_width())
+            }
+            Self::U8 | Self::U16 | Self::U32 | Self::U64 | Self::U128 | Self::UnsignedBits(_) => {
+                write!(f, "u{}", self.bit_width())
+            }
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum CheckedArithOp { Add, Sub, Mul, Div, Rem, Shl, Shr }
+pub enum CheckedArithOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Shl,
+    Shr,
+}
 
 impl CheckedArithOp {
     pub const fn op_noun(self) -> &'static str {
@@ -113,7 +171,11 @@ impl CheckedArithOp {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArithOverflowMode {
-    CheckedByDefault, ProvenNoOverflow, ExplicitWrapping, ExplicitSaturating, ExplicitChecked,
+    CheckedByDefault,
+    ProvenNoOverflow,
+    ExplicitWrapping,
+    ExplicitSaturating,
+    ExplicitChecked,
 }
 
 pub const UNPROVED_ARITH_PANIC_WITNESS: &str = "unproved arithmetic adds / {panic}; prove bounds via IntPatTy, use .checked_* / .wrapping_* / .saturating_*, or declare / {panic}";
@@ -122,7 +184,7 @@ impl ArithOverflowMode {
     /// Wrapping and saturation still trap on a zero divisor. Only wrapping
     /// shifts handle out-of-range counts.
     fn traps_for_op(self, op: CheckedArithOp) -> bool {
-        use CheckedArithOp::{Add, Sub, Mul, Div, Rem, Shl, Shr};
+        use CheckedArithOp::{Add, Div, Mul, Rem, Shl, Shr, Sub};
         match self {
             Self::CheckedByDefault => true,
             Self::ProvenNoOverflow | Self::ExplicitChecked => false,
@@ -185,7 +247,9 @@ impl From<i128> for IntVal {
 }
 
 impl From<u128> for IntVal {
-    fn from(value: u128) -> Self { Self(Bound::Nonnegative(value)) }
+    fn from(value: u128) -> Self {
+        Self(Bound::Nonnegative(value))
+    }
 }
 
 impl IntVal {
@@ -315,8 +379,13 @@ impl fmt::Display for OverflowWitness {
 
 // Division and remainder hazards are checked over the whole rectangle before
 // evaluating corners. A signed product overflows below MIN iff signs differ.
-fn corner(op: CheckedArithOp, kind: IntKind, a: IntVal, b: IntVal) -> Result<IntVal, OverflowReason> {
-    use CheckedArithOp::{Add, Sub, Mul, Div, Rem, Shl, Shr};
+fn corner(
+    op: CheckedArithOp,
+    kind: IntKind,
+    a: IntVal,
+    b: IntVal,
+) -> Result<IntVal, OverflowReason> {
+    use CheckedArithOp::{Add, Div, Mul, Rem, Shl, Shr, Sub};
     use OverflowReason::{MayOverflowMax, MayUnderflowMin};
     let value = if kind.is_signed() {
         let (x, y) = (a.signed_bits(), b.signed_bits());
@@ -326,7 +395,11 @@ fn corner(op: CheckedArithOp, kind: IntKind, a: IntVal, b: IntVal) -> Result<Int
             Mul => (x.checked_mul(y), (x < 0) != (y < 0)),
             Div => (x.checked_div(y), false),
             Rem => (x.checked_rem(y), false),
-            Shl | Shr => return Err(OverflowReason::ShiftCountOutOfRange { max_shift: kind.bit_width() - 1 }),
+            Shl | Shr => {
+                return Err(OverflowReason::ShiftCountOutOfRange {
+                    max_shift: kind.bit_width() - 1,
+                });
+            }
         };
         IntVal::from(result.ok_or(if negative { MayUnderflowMin } else { MayOverflowMax })?)
     } else {
@@ -337,7 +410,11 @@ fn corner(op: CheckedArithOp, kind: IntKind, a: IntVal, b: IntVal) -> Result<Int
             Mul => x.checked_mul(y),
             Div => x.checked_div(y),
             Rem => x.checked_rem(y),
-            Shl | Shr => return Err(OverflowReason::ShiftCountOutOfRange { max_shift: kind.bit_width() - 1 }),
+            Shl | Shr => {
+                return Err(OverflowReason::ShiftCountOutOfRange {
+                    max_shift: kind.bit_width() - 1,
+                });
+            }
         };
         IntVal::from(result.ok_or(if op == Sub { MayUnderflowMin } else { MayOverflowMax })?)
     };
@@ -346,7 +423,11 @@ fn corner(op: CheckedArithOp, kind: IntKind, a: IntVal, b: IntVal) -> Result<Int
 
 // Truncating division makes the remainder follow the dividend's sign. Its
 // magnitude is strictly below the divisor's, even for a divisor of i128::MIN.
-fn remainder(kind: IntKind, lhs: IntInterval, rhs: IntInterval) -> Result<IntInterval, OverflowReason> {
+fn remainder(
+    kind: IntKind,
+    lhs: IntInterval,
+    rhs: IntInterval,
+) -> Result<IntInterval, OverflowReason> {
     let (a, b) = (rhs.lo.magnitude(), rhs.hi.magnitude());
     if lhs.lo.magnitude().max(lhs.hi.magnitude()) < a.min(b) {
         return Ok(lhs);
@@ -370,7 +451,12 @@ fn remainder(kind: IntKind, lhs: IntInterval, rhs: IntInterval) -> Result<IntInt
     Ok(IntInterval { lo, hi: lhs.hi.max(IntVal::ZERO).min(limit.into()) })
 }
 
-fn shift(kind: IntKind, lhs: IntInterval, rhs: IntInterval, left: bool) -> Result<IntInterval, OverflowReason> {
+fn shift(
+    kind: IntKind,
+    lhs: IntInterval,
+    rhs: IntInterval,
+    left: bool,
+) -> Result<IntInterval, OverflowReason> {
     let width = kind.bit_width();
     let invalid = OverflowReason::ShiftCountOutOfRange { max_shift: width - 1 };
     if rhs.lo > rhs.hi || rhs.lo < IntVal::ZERO || rhs.hi >= IntVal::from(u128::from(width)) {
@@ -430,20 +516,31 @@ fn shift(kind: IntKind, lhs: IntInterval, rhs: IntInterval, left: bool) -> Resul
 }
 
 pub fn prove_no_overflow(
-    op: CheckedArithOp, kind: IntKind, lhs: IntInterval, rhs: IntInterval,
+    op: CheckedArithOp,
+    kind: IntKind,
+    lhs: IntInterval,
+    rhs: IntInterval,
 ) -> Result<(ProvenNoOverflowToken, IntInterval), OverflowWitness> {
     prove_no_overflow_for_target(op, kind, None, lhs, rhs)
 }
 
 pub fn prove_no_overflow_for_target(
-    op: CheckedArithOp, kind: IntKind, ptr_bits: Option<TargetPtrBits>, lhs: IntInterval, rhs: IntInterval,
+    op: CheckedArithOp,
+    kind: IntKind,
+    ptr_bits: Option<TargetPtrBits>,
+    lhs: IntInterval,
+    rhs: IntInterval,
 ) -> Result<(ProvenNoOverflowToken, IntInterval), OverflowWitness> {
     prove_no_overflow_for_expr(0, op, kind, ptr_bits, lhs, rhs)
 }
 
 pub fn prove_no_overflow_for_expr(
-    expr_index: u32, op: CheckedArithOp, kind: IntKind, ptr_bits: Option<TargetPtrBits>,
-    lhs: IntInterval, rhs: IntInterval,
+    expr_index: u32,
+    op: CheckedArithOp,
+    kind: IntKind,
+    ptr_bits: Option<TargetPtrBits>,
+    lhs: IntInterval,
+    rhs: IntInterval,
 ) -> Result<(ProvenNoOverflowToken, IntInterval), OverflowWitness> {
     let witness = |reason| OverflowWitness { op, int_kind: kind, lhs, rhs, reason };
     if !kind.is_valid() {
@@ -456,15 +553,23 @@ pub fn prove_no_overflow_for_expr(
     output.validate(bounds).map_err(witness)?;
     // Every arithmetic result that fits 32 bits is identical at 64 bits, except
     // left shifts, which discard high bits according to the target width.
-    if ptr_bits.is_none() && op == CheckedArithOp::Shl && matches!(kind, IntKind::Isize | IntKind::Usize) {
-        let wide = shift(kind.for_target(TargetPtrBits::Bits64), lhs, rhs, true).map_err(witness)?;
+    if ptr_bits.is_none()
+        && op == CheckedArithOp::Shl
+        && matches!(kind, IntKind::Isize | IntKind::Usize)
+    {
+        let wide =
+            shift(kind.for_target(TargetPtrBits::Bits64), lhs, rhs, true).map_err(witness)?;
         output = output.hull(wide);
     }
     Ok((ProvenNoOverflowToken { expr_index, op, int_kind: kind, ptr_bits }, output))
 }
 
 fn evaluate_range(
-    op: CheckedArithOp, kind: IntKind, lhs: IntInterval, rhs: IntInterval, bounds: IntInterval,
+    op: CheckedArithOp,
+    kind: IntKind,
+    lhs: IntInterval,
+    rhs: IntInterval,
+    bounds: IntInterval,
 ) -> Result<IntInterval, OverflowReason> {
     use CheckedArithOp::{Div, Rem, Shl, Shr};
     if matches!(op, Shl | Shr) {
@@ -495,11 +600,15 @@ fn evaluate_range(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExplicitOverflowMode { Wrapping, Saturating, Checked }
+pub enum ExplicitOverflowMode {
+    Wrapping,
+    Saturating,
+    Checked,
+}
 
 impl ExplicitOverflowMode {
     pub const fn supports_op(self, op: CheckedArithOp) -> bool {
-        use CheckedArithOp::{Add, Sub, Mul, Div, Rem, Shl, Shr};
+        use CheckedArithOp::{Add, Div, Mul, Rem, Shl, Shr, Sub};
         match self {
             Self::Wrapping | Self::Checked => true,
             Self::Saturating => match op {
@@ -522,8 +631,15 @@ pub fn is_explicit_overflow_method(name: &str) -> Option<ExplicitOverflowMode> {
     } else if family == "saturating" && (basic || mixed) {
         Some(ExplicitOverflowMode::Saturating)
     } else if (matches!(family, "checked" | "overflowing" | "strict") && (regular || mixed))
-        || matches!(name, "checked_ilog" | "checked_ilog2" | "checked_ilog10"
-            | "carrying_add" | "carrying_mul" | "borrowing_sub")
+        || matches!(
+            name,
+            "checked_ilog"
+                | "checked_ilog2"
+                | "checked_ilog10"
+                | "carrying_add"
+                | "carrying_mul"
+                | "borrowing_sub"
+        )
     {
         Some(ExplicitOverflowMode::Checked)
     } else {
@@ -533,13 +649,30 @@ pub fn is_explicit_overflow_method(name: &str) -> Option<ExplicitOverflowMode> {
 
 /// Strict methods trap on overflow. A zero divisor can also trap independently of overflow.
 pub const TRAPPING_EXPLICIT_METHODS: &[&str] = &[
-    "wrapping_div", "wrapping_div_euclid", "wrapping_rem", "wrapping_rem_euclid",
+    "wrapping_div",
+    "wrapping_div_euclid",
+    "wrapping_rem",
+    "wrapping_rem_euclid",
     "saturating_div",
-    "overflowing_div", "overflowing_div_euclid", "overflowing_rem", "overflowing_rem_euclid",
-    "strict_add", "strict_sub", "strict_mul",
-    "strict_div", "strict_div_euclid", "strict_rem", "strict_rem_euclid",
-    "strict_shl", "strict_shr", "strict_neg", "strict_pow",
-    "strict_add_signed", "strict_add_unsigned", "strict_sub_signed", "strict_sub_unsigned",
+    "overflowing_div",
+    "overflowing_div_euclid",
+    "overflowing_rem",
+    "overflowing_rem_euclid",
+    "strict_add",
+    "strict_sub",
+    "strict_mul",
+    "strict_div",
+    "strict_div_euclid",
+    "strict_rem",
+    "strict_rem_euclid",
+    "strict_shl",
+    "strict_shr",
+    "strict_neg",
+    "strict_pow",
+    "strict_add_signed",
+    "strict_add_unsigned",
+    "strict_sub_signed",
+    "strict_sub_unsigned",
 ];
 
 pub fn is_trapping_explicit_method(name: &str) -> bool {
@@ -559,20 +692,39 @@ pub struct CheckedArithEntry {
 impl CheckedArithEntry {
     pub fn proven(token: ProvenNoOverflowToken) -> Self {
         let ProvenNoOverflowToken { expr_index, op, int_kind, ptr_bits } = token;
-        Self { expr_index, op, int_kind, ptr_bits, mode: ArithOverflowMode::ProvenNoOverflow, traps: false }
+        Self {
+            expr_index,
+            op,
+            int_kind,
+            ptr_bits,
+            mode: ArithOverflowMode::ProvenNoOverflow,
+            traps: false,
+        }
     }
 
-    pub fn checked_by_default(expr_index: u32, op: CheckedArithOp, int_kind: IntKind) -> Option<Self> {
+    pub fn checked_by_default(
+        expr_index: u32,
+        op: CheckedArithOp,
+        int_kind: IntKind,
+    ) -> Option<Self> {
         if !int_kind.is_valid() {
             return None;
         }
         Some(Self {
-            expr_index, op, int_kind, ptr_bits: None, mode: ArithOverflowMode::CheckedByDefault, traps: true,
+            expr_index,
+            op,
+            int_kind,
+            ptr_bits: None,
+            mode: ArithOverflowMode::CheckedByDefault,
+            traps: true,
         })
     }
 
     pub fn explicit(
-        expr_index: u32, op: CheckedArithOp, int_kind: IntKind, mode: ExplicitOverflowMode,
+        expr_index: u32,
+        op: CheckedArithOp,
+        int_kind: IntKind,
+        mode: ExplicitOverflowMode,
     ) -> Option<Self> {
         if !int_kind.is_valid() || !mode.supports_op(op) {
             return None;
@@ -582,14 +734,24 @@ impl CheckedArithEntry {
             ExplicitOverflowMode::Saturating => ArithOverflowMode::ExplicitSaturating,
             ExplicitOverflowMode::Checked => ArithOverflowMode::ExplicitChecked,
         };
-        Some(Self { expr_index, op, int_kind, ptr_bits: None, mode, traps: mode.requires_panic_for_op(op) })
+        Some(Self {
+            expr_index,
+            op,
+            int_kind,
+            ptr_bits: None,
+            mode,
+            traps: mode.requires_panic_for_op(op),
+        })
     }
 
     /// Strict, overflowing and checked methods share a mode but can differ in panic behavior.
     pub fn explicit_for_method(
-        expr_index: u32, op: CheckedArithOp, int_kind: IntKind, method: &str,
+        expr_index: u32,
+        op: CheckedArithOp,
+        int_kind: IntKind,
+        method: &str,
     ) -> Option<Self> {
-        use CheckedArithOp::{Add, Sub, Mul, Div, Rem, Shl, Shr};
+        use CheckedArithOp::{Add, Div, Mul, Rem, Shl, Shr, Sub};
         let mode = is_explicit_overflow_method(method)?;
         let (_, suffix) = method.split_once('_')?;
         let matches_op = match op {
@@ -608,14 +770,30 @@ impl CheckedArithEntry {
         Some(Self { traps: is_trapping_explicit_method(method), ..entry })
     }
 
-    pub fn expr_index(&self) -> u32 { self.expr_index }
-    pub fn op(&self) -> CheckedArithOp { self.op }
-    pub fn int_kind(&self) -> IntKind { self.int_kind }
-    pub fn ptr_bits(&self) -> Option<TargetPtrBits> { self.ptr_bits }
-    pub fn mode(&self) -> ArithOverflowMode { self.mode }
-    pub const fn traps_in_all_builds(&self) -> bool { self.traps }
-    pub const fn requires_panic_effect(&self) -> bool { self.traps }
-    pub fn proven_no_overflow(&self) -> bool { matches!(self.mode, ArithOverflowMode::ProvenNoOverflow) }
+    pub fn expr_index(&self) -> u32 {
+        self.expr_index
+    }
+    pub fn op(&self) -> CheckedArithOp {
+        self.op
+    }
+    pub fn int_kind(&self) -> IntKind {
+        self.int_kind
+    }
+    pub fn ptr_bits(&self) -> Option<TargetPtrBits> {
+        self.ptr_bits
+    }
+    pub fn mode(&self) -> ArithOverflowMode {
+        self.mode
+    }
+    pub const fn traps_in_all_builds(&self) -> bool {
+        self.traps
+    }
+    pub const fn requires_panic_effect(&self) -> bool {
+        self.traps
+    }
+    pub fn proven_no_overflow(&self) -> bool {
+        matches!(self.mode, ArithOverflowMode::ProvenNoOverflow)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -631,13 +809,17 @@ pub struct CheckedArithTable {
 }
 
 impl CheckedArithTable {
-    pub const fn new() -> Self { Self::new_for_target(None) }
+    pub const fn new() -> Self {
+        Self::new_for_target(None)
+    }
 
     pub const fn new_for_target(target_ptr_bits: Option<TargetPtrBits>) -> Self {
         Self { target_ptr_bits, entries: Vec::new() }
     }
 
-    pub fn entries(&self) -> &[CheckedArithEntry] { self.entries.as_slice() }
+    pub fn entries(&self) -> &[CheckedArithEntry] {
+        self.entries.as_slice()
+    }
 
     pub fn requires_panic_effect(&self) -> bool {
         self.entries().iter().any(CheckedArithEntry::requires_panic_effect)
@@ -648,8 +830,11 @@ impl CheckedArithTable {
     }
 
     pub fn lookup(&self, expr_index: u32) -> Option<CheckedArithEntry> {
-        self.entries.as_slice().get(self.position(expr_index))
-            .filter(|row| row.expr_index == expr_index).copied()
+        self.entries
+            .as_slice()
+            .get(self.position(expr_index))
+            .filter(|row| row.expr_index == expr_index)
+            .copied()
     }
 
     /// Replace a previous analysis of the same expression.
@@ -658,7 +843,10 @@ impl CheckedArithTable {
             return Err(CheckedArithInsertError::TargetMismatch);
         }
         let index = self.position(entry.expr_index);
-        if let Some(slot) = self.entries.as_mut_slice().get_mut(index)
+        if let Some(slot) = self
+            .entries
+            .as_mut_slice()
+            .get_mut(index)
             .filter(|row| row.expr_index == entry.expr_index)
         {
             *slot = entry;
@@ -676,20 +864,28 @@ mod tests {
         ArithOverflowMode, CheckedArithEntry, CheckedArithInsertError, CheckedArithOp,
         CheckedArithTable, ExplicitOverflowMode, IntInterval, IntKind, IntVal, OverflowReason,
         OverflowWitness, ProvenNoOverflowToken, TargetPtrBits, is_explicit_overflow_method,
-        is_trapping_explicit_method, prove_no_overflow, prove_no_overflow_for_expr, prove_no_overflow_for_target,
+        is_trapping_explicit_method, prove_no_overflow, prove_no_overflow_for_expr,
+        prove_no_overflow_for_target,
     };
-    use core::fmt;
+    use CheckedArithOp::{Add, Div, Mul, Rem, Shl, Shr, Sub};
     use ExplicitOverflowMode::{Checked, Saturating, Wrapping};
-    use CheckedArithOp::{Add, Sub, Mul, Div, Rem, Shl, Shr};
     use IntKind::{I8, I32, I128, U8, U32, U128};
     use OverflowReason::{MayOverflowMax, MayUnderflowMin, SignedMinDivNegOne};
+    use core::fmt;
     use core::fmt::Write;
 
-    fn s(a: i128, b: i128) -> IntInterval { IntInterval::signed(a, b) }
-    fn u(a: u128, b: u128) -> IntInterval { IntInterval::unsigned(a, b) }
+    fn s(a: i128, b: i128) -> IntInterval {
+        IntInterval::signed(a, b)
+    }
+    fn u(a: u128, b: u128) -> IntInterval {
+        IntInterval::unsigned(a, b)
+    }
 
     fn proof(
-        op: CheckedArithOp, kind: IntKind, lhs: IntInterval, rhs: IntInterval,
+        op: CheckedArithOp,
+        kind: IntKind,
+        lhs: IntInterval,
+        rhs: IntInterval,
     ) -> Result<IntInterval, OverflowReason> {
         prove_no_overflow(op, kind, lhs, rhs).map(|(_, output)| output).map_err(|w| w.reason)
     }
@@ -697,8 +893,18 @@ mod tests {
     #[test]
     fn propagate_across_all_widths() {
         for kind in [
-            I8, IntKind::I16, I32, IntKind::I64, I128, IntKind::SignedBits(24),
-            U8, IntKind::U16, U32, IntKind::U64, U128, IntKind::UnsignedBits(24),
+            I8,
+            IntKind::I16,
+            I32,
+            IntKind::I64,
+            I128,
+            IntKind::SignedBits(24),
+            U8,
+            IntKind::U16,
+            U32,
+            IntKind::U64,
+            U128,
+            IntKind::UnsignedBits(24),
         ] {
             let full = IntInterval::full(kind);
             assert_eq!(proof(Add, kind, full, s(0, 0)), Ok(full));
@@ -706,10 +912,10 @@ mod tests {
             assert_eq!(proof(Sub, kind, full, s(1, 1)), Err(MayUnderflowMin));
             let half = proof(Shr, kind, full, s(1, 1));
             let doubled = half.and_then(|range| proof(Mul, kind, range, s(2, 2)));
-            assert_eq!(doubled, Ok(IntInterval {
-                lo: full.lo,
-                hi: IntVal::from(kind.max_u128() - 1),
-            }));
+            assert_eq!(
+                doubled,
+                Ok(IntInterval { lo: full.lo, hi: IntVal::from(kind.max_u128() - 1) })
+            );
         }
     }
 
@@ -759,8 +965,14 @@ mod tests {
                     assert_eq!(CheckedArithEntry::explicit(0, Add, invalid, mode), None);
                 }
                 let range = IntInterval::full(invalid);
-                assert_eq!(proof(Shl, invalid, range, u(0, 0)), Err(OverflowReason::InvalidBitWidth));
-                assert_eq!(proof(Add, invalid, u(0, 0), u(0, 0)), Err(OverflowReason::InvalidBitWidth));
+                assert_eq!(
+                    proof(Shl, invalid, range, u(0, 0)),
+                    Err(OverflowReason::InvalidBitWidth)
+                );
+                assert_eq!(
+                    proof(Add, invalid, u(0, 0), u(0, 0)),
+                    Err(OverflowReason::InvalidBitWidth)
+                );
             }
         }
     }
@@ -794,7 +1006,10 @@ mod tests {
     #[test]
     fn quotient_and_remainder() {
         for op in [Div, Rem] {
-            assert_eq!(proof(op, I128, IntInterval::full(I128), s(-2, -1)), Err(SignedMinDivNegOne));
+            assert_eq!(
+                proof(op, I128, IntInterval::full(I128), s(-2, -1)),
+                Err(SignedMinDivNegOne)
+            );
             assert_eq!(proof(op, I8, s(-3, 4), s(-2, 1)), Err(OverflowReason::MayDivideByZero));
         }
         assert_eq!(proof(Div, I8, s(-9, 7), s(-3, -2)), Ok(s(-3, 4)));
@@ -812,8 +1027,10 @@ mod tests {
     fn shift_counts_and_wrapping_images() {
         for op in [Shl, Shr] {
             for counts in [s(-1, 1), s(0, 8), u(0, u128::MAX)] {
-                assert_eq!(proof(op, U8, s(1, 2), counts),
-                    Err(OverflowReason::ShiftCountOutOfRange { max_shift: 7 }));
+                assert_eq!(
+                    proof(op, U8, s(1, 2), counts),
+                    Err(OverflowReason::ShiftCountOutOfRange { max_shift: 7 })
+                );
             }
         }
         assert_eq!(proof(Shl, U8, s(127, 128), s(1, 1)), Ok(s(0, 254)));
@@ -839,7 +1056,9 @@ mod tests {
         let Err(witness) = prove_no_overflow(Add, U32, IntInterval::full(U32), u(1, 1)) else {
             panic!("expected an unproved addition");
         };
-        let mut expected = Expected("lhs in 0..=u32::MAX, rhs in 1..=1 -> sum may overflow u32::MAX: unproved arithmetic adds / {panic}; prove bounds via IntPatTy, use .checked_* / .wrapping_* / .saturating_*, or declare / {panic}");
+        let mut expected = Expected(
+            "lhs in 0..=u32::MAX, rhs in 1..=1 -> sum may overflow u32::MAX: unproved arithmetic adds / {panic}; prove bounds via IntPatTy, use .checked_* / .wrapping_* / .saturating_*, or declare / {panic}",
+        );
         write!(&mut expected, "{}", witness.panic_effect_witness())?;
         assert!(expected.0.is_empty());
         Ok(())
@@ -873,17 +1092,28 @@ mod tests {
     #[test]
     fn explicit_method_panic_effects() -> Result<(), &'static str> {
         for (name, op, traps) in [
-            ("strict_mul", Mul, true), ("strict_sub_signed", Sub, true),
-            ("overflowing_div", Div, true), ("overflowing_div_euclid", Div, true),
-            ("overflowing_rem", Rem, true), ("overflowing_rem_euclid", Rem, true),
-            ("overflowing_mul", Mul, false), ("carrying_mul", Mul, false),
-            ("carrying_add", Add, false), ("borrowing_sub", Sub, false),
-            ("wrapping_add_signed", Add, false), ("checked_sub_unsigned", Sub, false),
-            ("wrapping_div", Div, true), ("wrapping_div_euclid", Div, true),
-            ("wrapping_rem", Rem, true), ("wrapping_rem_euclid", Rem, true),
-            ("saturating_div", Div, true), ("checked_div", Div, false),
-            ("wrapping_add", Add, false), ("saturating_add", Add, false),
-            ("wrapping_shl", Shl, false), ("wrapping_shr", Shr, false),
+            ("strict_mul", Mul, true),
+            ("strict_sub_signed", Sub, true),
+            ("overflowing_div", Div, true),
+            ("overflowing_div_euclid", Div, true),
+            ("overflowing_rem", Rem, true),
+            ("overflowing_rem_euclid", Rem, true),
+            ("overflowing_mul", Mul, false),
+            ("carrying_mul", Mul, false),
+            ("carrying_add", Add, false),
+            ("borrowing_sub", Sub, false),
+            ("wrapping_add_signed", Add, false),
+            ("checked_sub_unsigned", Sub, false),
+            ("wrapping_div", Div, true),
+            ("wrapping_div_euclid", Div, true),
+            ("wrapping_rem", Rem, true),
+            ("wrapping_rem_euclid", Rem, true),
+            ("saturating_div", Div, true),
+            ("checked_div", Div, false),
+            ("wrapping_add", Add, false),
+            ("saturating_add", Add, false),
+            ("wrapping_shl", Shl, false),
+            ("wrapping_shr", Shr, false),
         ] {
             let entry = CheckedArithEntry::explicit_for_method(0, op, U32, name).ok_or(name)?;
             assert_eq!(is_trapping_explicit_method(name), traps, "{name}");
@@ -896,7 +1126,9 @@ mod tests {
                 drop(table);
             }
         }
-        for name in ["strict_mul", "strict_rem_euclid", "overflowing_mul", "carrying_add", "borrowing_sub"] {
+        for name in
+            ["strict_mul", "strict_rem_euclid", "overflowing_mul", "carrying_add", "borrowing_sub"]
+        {
             assert_eq!(is_explicit_overflow_method(name), Some(Checked));
             assert_eq!(is_trapping_explicit_method(name), name.starts_with("strict_"), "{name}");
         }
@@ -906,20 +1138,55 @@ mod tests {
     #[test]
     fn exact_witnesses() -> fmt::Result {
         for (op, kind, lhs, rhs, text) in [
-            (Add, IntKind::UnsignedBits(24), u(0, 0xff_ffff), u(1, 1),
-             "lhs in 0..=u24::MAX, rhs in 1..=1 -> sum may overflow u24::MAX"),
-            (Sub, IntKind::SignedBits(24), s(-8388608, 0), s(1, 1),
-             "lhs in i24::MIN..=0, rhs in 1..=1 -> difference may underflow i24::MIN"),
-            (Add, U32, IntInterval::full(U32), s(1, 10),
-             "lhs in 0..=u32::MAX, rhs in 1..=10 -> sum may overflow u32::MAX"),
-            (Sub, I32, s(i128::from(i32::MIN), 0), s(1, 10),
-             "lhs in i32::MIN..=0, rhs in 1..=10 -> difference may underflow i32::MIN"),
-            (Div, U32, s(0, 100), s(0, 5),
-             "lhs in 0..=100, rhs in 0..=5 -> quotient may divide by zero"),
-            (Div, I32, IntInterval::full(I32), s(-1, -1),
-             "lhs in i32::MIN..=i32::MAX, rhs in -1..=-1 -> quotient may overflow (i32::MIN / -1)"),
-            (Shl, U32, IntInterval::full(U32), s(0, 64),
-             "lhs in 0..=u32::MAX, rhs in 0..=64 -> left shift count may exceed 31"),
+            (
+                Add,
+                IntKind::UnsignedBits(24),
+                u(0, 0xff_ffff),
+                u(1, 1),
+                "lhs in 0..=u24::MAX, rhs in 1..=1 -> sum may overflow u24::MAX",
+            ),
+            (
+                Sub,
+                IntKind::SignedBits(24),
+                s(-8388608, 0),
+                s(1, 1),
+                "lhs in i24::MIN..=0, rhs in 1..=1 -> difference may underflow i24::MIN",
+            ),
+            (
+                Add,
+                U32,
+                IntInterval::full(U32),
+                s(1, 10),
+                "lhs in 0..=u32::MAX, rhs in 1..=10 -> sum may overflow u32::MAX",
+            ),
+            (
+                Sub,
+                I32,
+                s(i128::from(i32::MIN), 0),
+                s(1, 10),
+                "lhs in i32::MIN..=0, rhs in 1..=10 -> difference may underflow i32::MIN",
+            ),
+            (
+                Div,
+                U32,
+                s(0, 100),
+                s(0, 5),
+                "lhs in 0..=100, rhs in 0..=5 -> quotient may divide by zero",
+            ),
+            (
+                Div,
+                I32,
+                IntInterval::full(I32),
+                s(-1, -1),
+                "lhs in i32::MIN..=i32::MAX, rhs in -1..=-1 -> quotient may overflow (i32::MIN / -1)",
+            ),
+            (
+                Shl,
+                U32,
+                IntInterval::full(U32),
+                s(0, 64),
+                "lhs in 0..=u32::MAX, rhs in 0..=64 -> left shift count may exceed 31",
+            ),
         ] {
             let Err(witness) = prove_no_overflow(op, kind, lhs, rhs) else {
                 panic!("unexpected proof for {op:?}");
@@ -933,29 +1200,87 @@ mod tests {
 
     #[test]
     fn explicit_methods() {
-        for name in ["wrapping_add", "wrapping_sub", "wrapping_mul", "wrapping_div",
-                     "wrapping_rem", "wrapping_shl", "wrapping_shr", "wrapping_neg",
-                     "wrapping_div_euclid", "wrapping_rem_euclid", "wrapping_pow",
-                     "wrapping_add_signed", "wrapping_add_unsigned", "wrapping_sub_signed", "wrapping_sub_unsigned"] {
+        for name in [
+            "wrapping_add",
+            "wrapping_sub",
+            "wrapping_mul",
+            "wrapping_div",
+            "wrapping_rem",
+            "wrapping_shl",
+            "wrapping_shr",
+            "wrapping_neg",
+            "wrapping_div_euclid",
+            "wrapping_rem_euclid",
+            "wrapping_pow",
+            "wrapping_add_signed",
+            "wrapping_add_unsigned",
+            "wrapping_sub_signed",
+            "wrapping_sub_unsigned",
+        ] {
             assert_eq!(is_explicit_overflow_method(name), Some(Wrapping));
         }
-        for name in ["saturating_add", "saturating_sub", "saturating_mul", "saturating_div", "saturating_neg",
-                     "saturating_pow", "saturating_add_signed", "saturating_add_unsigned",
-                     "saturating_sub_signed", "saturating_sub_unsigned"] {
+        for name in [
+            "saturating_add",
+            "saturating_sub",
+            "saturating_mul",
+            "saturating_div",
+            "saturating_neg",
+            "saturating_pow",
+            "saturating_add_signed",
+            "saturating_add_unsigned",
+            "saturating_sub_signed",
+            "saturating_sub_unsigned",
+        ] {
             assert_eq!(is_explicit_overflow_method(name), Some(Saturating));
         }
-        for name in ["checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem",
-                     "checked_shl", "checked_shr", "checked_neg", "overflowing_sub", "strict_mul",
-                     "checked_div_euclid", "checked_rem_euclid", "checked_pow", "checked_add_signed",
-                     "checked_add_unsigned", "checked_sub_signed", "checked_sub_unsigned", "checked_ilog", "checked_ilog2",
-                     "checked_ilog10", "overflowing_pow", "strict_rem_euclid", "overflowing_add_signed",
-                     "overflowing_sub_signed", "strict_sub_signed", "strict_sub_unsigned",
-                     "borrowing_sub", "carrying_add", "carrying_mul"] {
+        for name in [
+            "checked_add",
+            "checked_sub",
+            "checked_mul",
+            "checked_div",
+            "checked_rem",
+            "checked_shl",
+            "checked_shr",
+            "checked_neg",
+            "overflowing_sub",
+            "strict_mul",
+            "checked_div_euclid",
+            "checked_rem_euclid",
+            "checked_pow",
+            "checked_add_signed",
+            "checked_add_unsigned",
+            "checked_sub_signed",
+            "checked_sub_unsigned",
+            "checked_ilog",
+            "checked_ilog2",
+            "checked_ilog10",
+            "overflowing_pow",
+            "strict_rem_euclid",
+            "overflowing_add_signed",
+            "overflowing_sub_signed",
+            "strict_sub_signed",
+            "strict_sub_unsigned",
+            "borrowing_sub",
+            "carrying_add",
+            "carrying_mul",
+        ] {
             assert_eq!(is_explicit_overflow_method(name), Some(Checked));
         }
-        for name in ["add", "unchecked_add", "checked_cast", "saturating_rem", "strict_",
-                     "strict_bogus", "overflowing_ilog", "strict_ilog2", "carrying_sub", "borrowing_mul",
-                     "saturating_div_euclid", "checked_add_extra", "checked_ilog3"] {
+        for name in [
+            "add",
+            "unchecked_add",
+            "checked_cast",
+            "saturating_rem",
+            "strict_",
+            "strict_bogus",
+            "overflowing_ilog",
+            "strict_ilog2",
+            "carrying_sub",
+            "borrowing_mul",
+            "saturating_div_euclid",
+            "checked_add_extra",
+            "checked_ilog3",
+        ] {
             assert_eq!(is_explicit_overflow_method(name), None);
             assert!(!is_trapping_explicit_method(name), "{name}");
             assert_eq!(CheckedArithEntry::explicit_for_method(0, Add, U32, name), None);
@@ -1012,8 +1337,11 @@ mod tests {
         assert_eq!(ProvenNoOverflowToken::combine_union(&[]), None);
         assert_eq!(ProvenNoOverflowToken::combine_union(&[a, b]), Some(a));
         for (index, op, kind, bits) in [
-            (4, Add, U32, target), (3, Sub, U32, target), (3, Add, I32, target),
-            (3, Add, U32, Some(Bits32)), (3, Add, U32, None),
+            (4, Add, U32, target),
+            (3, Sub, U32, target),
+            (3, Add, I32, target),
+            (3, Add, U32, Some(Bits32)),
+            (3, Add, U32, None),
         ] {
             let (other, _) = prove_no_overflow_for_expr(index, op, kind, bits, one, one)?;
             assert_eq!(ProvenNoOverflowToken::combine_union(&[a, b, other]), None);
@@ -1042,7 +1370,10 @@ mod tests {
                         assert_eq!(table.try_push(entry), Ok(()));
                         assert_eq!(table.lookup(0), Some(entry));
                     } else {
-                        assert_eq!(table.try_push(entry), Err(CheckedArithInsertError::TargetMismatch));
+                        assert_eq!(
+                            table.try_push(entry),
+                            Err(CheckedArithInsertError::TargetMismatch)
+                        );
                         assert_eq!(table.lookup(0), Some(baseline));
                     }
                     drop(table);

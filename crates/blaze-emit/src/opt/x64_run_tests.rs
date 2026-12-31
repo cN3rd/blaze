@@ -3,6 +3,7 @@
 //! `blaze_launch_rt::exec::Executable`, executes them on native x86-64 hardware, and compares
 //! results against `blaze_lir::eval` and architecture models.
 
+use alloc::vec::Vec;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol};
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::{
@@ -12,7 +13,6 @@ use blaze_lir::{
     func::{BlockKind, Conv},
     verify,
 };
-use alloc::vec::Vec;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_tier::{Arch, Emitted, Machine, Names, Os, Outside, RelocKind, RoutinePlaces, Tier};
 
@@ -72,76 +72,93 @@ fn place_x64(e: &Emitted) -> Option<Executable> {
     // need external bindings here, since words below must be local.
     let targets_ok = e.relocs.iter().all(|r| match r.target {
         OWN_CODE | OWN_RELRO => r.kind != RelocKind::GotPc32,
-        index => e.targets.get(must_ok_msg(usize::try_from(index), "target index fits usize"))
+        index => e
+            .targets
+            .get(must_ok_msg(usize::try_from(index), "target index fits usize"))
             .is_some_and(|t| t.space == Space::Outside && outside(t.symbol, 0).is_some()),
     });
     let kinds_ok = e.relocs.iter().all(|r| {
-        r.kind == RelocKind::Abs64 || (!r.in_relro && matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32))
+        r.kind == RelocKind::Abs64
+            || (!r.in_relro && matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32))
     });
     let words_ok = e.words.iter().all(|w| w.target == OWN_CODE || w.target == OWN_RELRO);
     if !(targets_ok && kinds_ok && words_ok) {
         return None;
     }
     assert!(!e.code.is_empty(), "cannot execute an empty code record");
-    let relro_align = 8usize.max(must_some_msg(1usize.checked_shl(u32::from(e.relro_align)), "relro alignment"));
+    let relro_align =
+        8usize.max(must_some_msg(1usize.checked_shl(u32::from(e.relro_align)), "relro alignment"));
     let got_bytes = must_some_msg(8usize.checked_mul(e.targets.len()), "GOT size");
-    let data_len = must_some_msg((2 * 4096 + 8usize).checked_add(relro_align)
-        .and_then(|n| n.checked_add(e.relro.len()))
-        .and_then(|n| n.checked_add(got_bytes)), "poll page, relro and GOT layout");
+    let data_len = must_some_msg(
+        (2 * 4096 + 8usize)
+            .checked_add(relro_align)
+            .and_then(|n| n.checked_add(e.relro.len()))
+            .and_then(|n| n.checked_add(got_bytes)),
+        "poll page, relro and GOT layout",
+    );
     // Executable owns the mapping through unwinding and sealing failures. Relocate
     // while RW, then let written seal the code RX and synchronize the icache.
-    let exec = must_ok_msg(Executable::written(e.code.len(), data_len, |code, data| {
-        code.copy_from_slice(&e.code);
-        let code_at = addr_u64(code.as_mut_ptr());
-        let poll_skip = (4096 - data.as_ptr().addr() % 4096) % 4096;
-        let (poll_and_pad, after_poll) = data.split_at_mut(poll_skip + 4096);
-        let poll = &mut poll_and_pad[poll_skip..];
-        poll.fill(0);
-        let poll_at = addr_u64(poll.as_ptr());
-        let relro_skip = (relro_align - after_poll.as_ptr().addr() % relro_align) % relro_align;
-        let (relro, rest) = after_poll[relro_skip..].split_at_mut(e.relro.len());
-        relro.copy_from_slice(&e.relro);
-        let relro_at = addr_u64(relro.as_mut_ptr());
-        let got_skip = (8 - rest.as_ptr().addr() % 8) % 8;
-        let got = &mut rest[got_skip..got_skip + got_bytes];
-        let got_at = addr_u64(got.as_mut_ptr());
-        let addr = |target: u32| match target {
-            OWN_CODE => code_at,
-            OWN_RELRO => relro_at,
-            t => {
-                let index = must_ok_msg(usize::try_from(t), "target index fits usize");
-                let target = must_some_msg(e.targets.get(index), "checked target");
-                must_some_msg(outside(target.symbol, poll_at), "checked outside symbol")
-            }
-        };
-        for w in e.words.iter() {
-            let at = must_ok_msg(usize::try_from(w.at), "word offset fits usize");
-            relro[at..at + 8].copy_from_slice(&addr(w.target).wrapping_add_signed(w.addend).to_le_bytes());
-        }
-        for r in e.relocs.iter() {
-            let symbol_at = addr(r.target);
-            let target_at = if r.kind == RelocKind::GotPc32 {
-                let index = must_ok_msg(usize::try_from(r.target), "target index fits usize");
-                got[8 * index..8 * index + 8].copy_from_slice(&symbol_at.to_le_bytes());
-                got_at + 8 * u64::from(r.target)
-            } else {
-                symbol_at
-            };
-            let at = must_ok_msg(usize::try_from(r.at), "reloc offset fits usize");
-            if r.kind == RelocKind::Abs64 {
-                let v = target_at.wrapping_add_signed(r.addend).to_le_bytes();
-                if r.in_relro {
-                    relro[at..at + 8].copy_from_slice(&v);
-                } else {
-                    code[at..at + 8].copy_from_slice(&v);
+    let exec = must_ok_msg(
+        Executable::written(e.code.len(), data_len, |code, data| {
+            code.copy_from_slice(&e.code);
+            let code_at = addr_u64(code.as_mut_ptr());
+            let poll_skip = (4096 - data.as_ptr().addr() % 4096) % 4096;
+            let (poll_and_pad, after_poll) = data.split_at_mut(poll_skip + 4096);
+            let poll = &mut poll_and_pad[poll_skip..];
+            poll.fill(0);
+            let poll_at = addr_u64(poll.as_ptr());
+            let relro_skip = (relro_align - after_poll.as_ptr().addr() % relro_align) % relro_align;
+            let (relro, rest) = after_poll[relro_skip..].split_at_mut(e.relro.len());
+            relro.copy_from_slice(&e.relro);
+            let relro_at = addr_u64(relro.as_mut_ptr());
+            let got_skip = (8 - rest.as_ptr().addr() % 8) % 8;
+            let got = &mut rest[got_skip..got_skip + got_bytes];
+            let got_at = addr_u64(got.as_mut_ptr());
+            let addr = |target: u32| match target {
+                OWN_CODE => code_at,
+                OWN_RELRO => relro_at,
+                t => {
+                    let index = must_ok_msg(usize::try_from(t), "target index fits usize");
+                    let target = must_some_msg(e.targets.get(index), "checked target");
+                    must_some_msg(outside(target.symbol, poll_at), "checked outside symbol")
                 }
-            } else {
-                let field_at = code_at + u64::from(r.at);
-                let disp = target_at.wrapping_add_signed(r.addend).wrapping_sub(field_at).cast_signed();
-                code[at..at + 4].copy_from_slice(&must_ok_msg(i32::try_from(disp), "rel32 reach").to_le_bytes());
+            };
+            for w in e.words.iter() {
+                let at = must_ok_msg(usize::try_from(w.at), "word offset fits usize");
+                relro[at..at + 8]
+                    .copy_from_slice(&addr(w.target).wrapping_add_signed(w.addend).to_le_bytes());
             }
-        }
-    }), "exec mapping");
+            for r in e.relocs.iter() {
+                let symbol_at = addr(r.target);
+                let target_at = if r.kind == RelocKind::GotPc32 {
+                    let index = must_ok_msg(usize::try_from(r.target), "target index fits usize");
+                    got[8 * index..8 * index + 8].copy_from_slice(&symbol_at.to_le_bytes());
+                    got_at + 8 * u64::from(r.target)
+                } else {
+                    symbol_at
+                };
+                let at = must_ok_msg(usize::try_from(r.at), "reloc offset fits usize");
+                if r.kind == RelocKind::Abs64 {
+                    let v = target_at.wrapping_add_signed(r.addend).to_le_bytes();
+                    if r.in_relro {
+                        relro[at..at + 8].copy_from_slice(&v);
+                    } else {
+                        code[at..at + 8].copy_from_slice(&v);
+                    }
+                } else {
+                    let field_at = code_at + u64::from(r.at);
+                    let disp = target_at
+                        .wrapping_add_signed(r.addend)
+                        .wrapping_sub(field_at)
+                        .cast_signed();
+                    code[at..at + 4].copy_from_slice(
+                        &must_ok_msg(i32::try_from(disp), "rel32 reach").to_le_bytes(),
+                    );
+                }
+            }
+        }),
+        "exec mapping",
+    );
     Some(exec)
 }
 
@@ -172,7 +189,12 @@ unsafe fn call_regs(exec: &Executable, regs: [u64; 4]) -> u64 {
 fn x64_add_runs_on_hardware() {
     test_alloc();
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -181,7 +203,10 @@ fn x64_add_runs_on_hardware() {
     let s = b.binary(Op::Add, Flags::NONE, x, y);
     b.ret(&[s]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64), "emit");
+    let emitted = must_ok_msg(
+        Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64),
+        "emit",
+    );
     let exec = must_some_msg(place_x64(&emitted), "place");
     // SAFETY: the live add fixture takes two i64s and returns an i64.
     let run: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
@@ -217,7 +242,11 @@ fn x64_fast_tier_streams_parallel_phi_swaps() {
     let f = must_ok(b.finish_checked());
     for tier in [OptTier::FastDev, OptTier::Balanced, OptTier::Release] {
         let (code, stats) = must_ok(emit_with_opt_tier(
-            must_ok(verify(f.view())), &NoNames, LINUX_X64, tier, CallMode::GotSlot,
+            must_ok(verify(f.view())),
+            &NoNames,
+            LINUX_X64,
+            tier,
+            CallMode::GotSlot,
         ));
         assert_eq!(stats.tpde_stream, tier == OptTier::FastDev);
         if stats.tpde_stream {
@@ -256,7 +285,11 @@ fn x64_fast_switch_selects_edge_arguments_and_exact_bulk_tails() {
     b.ret(&[result]);
     let func = must_ok(b.finish_verified());
     let (body, stats) = must_ok(emit_with_opt_tier(
-        func.verified(), &NoNames, LINUX_X64, OptTier::FastDev, CallMode::GotSlot,
+        func.verified(),
+        &NoNames,
+        LINUX_X64,
+        OptTier::FastDev,
+        CallMode::GotSlot,
     ));
     assert!(stats.tpde_stream);
     let exec = must_some(place_x64(&body));
@@ -278,7 +311,12 @@ fn x64_ptr_add_sign_extends_after_narrow_shifts() {
     use blaze_lir::builder::MemAttrs;
     test_alloc();
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I8)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::SysV64,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::I8)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -303,9 +341,8 @@ fn x64_ptr_add_sign_extends_after_narrow_shifts() {
     data[0] = 4;
     data[192] = 8;
     for tier in [OptTier::FastDev, OptTier::Release] {
-        let (code, stats) = must_ok(emit_with_opt_tier(
-            f.verified(), &NoNames, LINUX_X64, tier, CallMode::GotSlot,
-        ));
+        let (code, stats) =
+            must_ok(emit_with_opt_tier(f.verified(), &NoNames, LINUX_X64, tier, CallMode::GotSlot));
         assert_eq!(stats.tpde_stream, tier == OptTier::FastDev);
         let exec = must_some(place_x64(&code));
         // SAFETY: SysV pointer and byte parameters, with every indexed load in data.
@@ -324,7 +361,8 @@ fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
     test_alloc();
     for mask in [15u128, 63] {
         let mut b = Builder::<Full>::new(64);
-        let params = [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
+        let params =
+            [Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)];
         let sig = b.sig(Conv::C, Variadic::No, &params, &[]);
         b.set_signature(sig);
         let [entry, header, body, exit] = [(); 4].map(|_| b.create_block(BlockKind::Normal));
@@ -357,8 +395,12 @@ fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
         let f = must_ok(b.finish_checked());
         for features in [0, Machine::FMA, Machine::AVX2] {
             let machine = Machine { features, ..LINUX_X64 };
-            assert_eq!(super::enable_tbl(machine, f.view()), features == Machine::AVX2 && mask == 15);
-            let code = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
+            assert_eq!(
+                super::enable_tbl(machine, f.view()),
+                features == Machine::AVX2 && mask == 15
+            );
+            let code =
+                must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
             if (features == Machine::AVX2 && !host_has_avx2())
                 || (features == Machine::FMA && !is_x86_feature_detected!("fma"))
             {
@@ -367,7 +409,8 @@ fn x64_tbl_idioms_require_byte_shuffle_and_a_single_table() {
             let exec = must_some(place_x64(&code));
             // SAFETY: matches the generated C signature. Buffers are disjoint and in bounds
             // for one full 64-byte group followed by a scalar tail.
-            let run: unsafe extern "C" fn(*mut u8, *const u8, *const u8, u64) = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*mut u8, *const u8, *const u8, u64) =
+                unsafe { exec.as_fn() };
             let input: [u8; 67] = core::array::from_fn(|i| must_ok(u8::try_from(i)) ^ 0xab);
             let lut: [u8; 64] = core::array::from_fn(|i| must_ok(u8::try_from(i)).wrapping_mul(7));
             let mut output = [0u8; 67];
@@ -401,12 +444,17 @@ fn x64_leaf_guard_returns_before_saving_registers() {
     let p = b.slot_addr(slot);
     b.store(Flags::VOLATILE, x, p, 0, MemAttrs::aligned(3));
     // Force values live simultaneously in the slow arm, including nonvolatile registers.
-    let loads: [Value; 10] = core::array::from_fn(|_| b.load(Ty::I64, Flags::VOLATILE, p, 0, MemAttrs::aligned(3)));
+    let loads: [Value; 10] =
+        core::array::from_fn(|_| b.load(Ty::I64, Flags::VOLATILE, p, 0, MemAttrs::aligned(3)));
     let sum = must_some(loads.into_iter().reduce(|a, v| b.binary(Op::Add, Flags::NONE, a, v)));
     b.ret(&[sum]);
     let f = must_ok(b.finish_checked());
-    let code = must_ok(super::x86_64::emit_opt_x64(f.view(), &NoNames, CallMode::GotSlot, 0, false));
-    let prologue = must_some_msg(code.code.windows(4).position(|w| w == [0x55, 0x48, 0x89, 0xe5]), "slow frame");
+    let code =
+        must_ok(super::x86_64::emit_opt_x64(f.view(), &NoNames, CallMode::GotSlot, 0, false));
+    let prologue = must_some_msg(
+        code.code.windows(4).position(|w| w == [0x55, 0x48, 0x89, 0xe5]),
+        "slow frame",
+    );
     assert!(code.code[..prologue].contains(&0xc3), "ret before push rbp");
     assert_eq!(code.code[prologue + 4], 0x53, "slow path saves rbx");
     assert!(code.frame > 0);
@@ -441,7 +489,11 @@ fn x64_float_predicates_match_lir_on_ordered_and_unordered_inputs() {
         let f = must_ok(b.finish_verified());
         for tier in [OptTier::FastDev, OptTier::Release] {
             let (code, stats) = must_ok(emit_with_opt_tier(
-                f.verified(), &NoNames, LINUX_X64, tier, CallMode::GotSlot,
+                f.verified(),
+                &NoNames,
+                LINUX_X64,
+                tier,
+                CallMode::GotSlot,
             ));
             assert_eq!(stats.tpde_stream, tier == OptTier::FastDev);
             let exec = must_some(place_x64(&code));
@@ -459,8 +511,14 @@ fn x64_float_predicates_match_lir_on_ordered_and_unordered_inputs() {
                         (run(x, y), [x, y].map(|v| Val::Int(u128::from(v.to_bits()))))
                     };
                     let Outcome::Returned(vals) = must_ok(eval::run_in(f.view(), &args, FUEL))
-                    else { panic!("expected comparison result") };
-                    assert_eq!(vals.as_slice(), &[Val::Int(u128::from(got))], "{tier:?} {ty:?} {x:?} {y:?}");
+                    else {
+                        panic!("expected comparison result")
+                    };
+                    assert_eq!(
+                        vals.as_slice(),
+                        &[Val::Int(u128::from(got))],
+                        "{tier:?} {ty:?} {x:?} {y:?}"
+                    );
                 }
             }
         }
@@ -510,18 +568,34 @@ fn x64_scalar_minmax_quiets_signaling_nans() {
             let f = must_ok(b.finish_verified());
             for tier in [OptTier::FastDev, OptTier::Release] {
                 let (code, _) = must_ok(emit_with_opt_tier(
-                    f.verified(), &NoNames, LINUX_X64, tier, CallMode::GotSlot,
+                    f.verified(),
+                    &NoNames,
+                    LINUX_X64,
+                    tier,
+                    CallMode::GotSlot,
                 ));
                 let exec = must_some(place_x64(&code));
                 // SAFETY: the SysV signature has two parameters and a result of exactly ty.
                 if ty == Ty::F32 {
                     let run: extern "C" fn(f32, f32) -> f32 = unsafe { exec.as_fn() };
-                    exercise(run, op, tier, f32::from_bits(f32::INFINITY.to_bits() | 1),
-                        f32::to_bits, |v| v.is_nan() && v.to_bits() & (1 << 22) != 0);
+                    exercise(
+                        run,
+                        op,
+                        tier,
+                        f32::from_bits(f32::INFINITY.to_bits() | 1),
+                        f32::to_bits,
+                        |v| v.is_nan() && v.to_bits() & (1 << 22) != 0,
+                    );
                 } else {
                     let run: extern "C" fn(f64, f64) -> f64 = unsafe { exec.as_fn() };
-                    exercise(run, op, tier, f64::from_bits(f64::INFINITY.to_bits() | 1),
-                        f64::to_bits, |v| v.is_nan() && v.to_bits() & (1 << 51) != 0);
+                    exercise(
+                        run,
+                        op,
+                        tier,
+                        f64::from_bits(f64::INFINITY.to_bits() | 1),
+                        f64::to_bits,
+                        |v| v.is_nan() && v.to_bits() & (1 << 51) != 0,
+                    );
                 }
             }
         }
@@ -575,7 +649,11 @@ fn x64_unary_rounding_matches_ieee_at_ties_and_adjacent_values() {
                 let f = must_ok(b.finish_checked());
                 for tier in [OptTier::FastDev, OptTier::Release] {
                     let (code, stats) = must_ok(emit_with_opt_tier(
-                        must_ok(verify(f.view())), &NoNames, machine, tier, CallMode::GotSlot,
+                        must_ok(verify(f.view())),
+                        &NoNames,
+                        machine,
+                        tier,
+                        CallMode::GotSlot,
                     ));
                     assert_eq!(stats.tpde_stream, tier == OptTier::FastDev);
                     let opcode = if ty == Ty::F64 { 0x0b } else { 0x0a };
@@ -590,20 +668,56 @@ fn x64_unary_rounding_matches_ieee_at_ties_and_adjacent_values() {
                         let run: extern "C" fn(f64) -> f64 = unsafe { exec.as_fn() };
                         let half = 0.5_f64;
                         let integral = 4503599627370496.0_f64;
-                        check(run, round64, op, features, f64::to_bits, f64::is_nan, [
-                            0.0, f64::from_bits(1), half.next_down(), half, half.next_up(),
-                            1.5, 2.5, 3.75, integral.next_down(), integral, f64::MAX,
-                            f64::INFINITY, f64::NAN,
-                        ]);
+                        check(
+                            run,
+                            round64,
+                            op,
+                            features,
+                            f64::to_bits,
+                            f64::is_nan,
+                            [
+                                0.0,
+                                f64::from_bits(1),
+                                half.next_down(),
+                                half,
+                                half.next_up(),
+                                1.5,
+                                2.5,
+                                3.75,
+                                integral.next_down(),
+                                integral,
+                                f64::MAX,
+                                f64::INFINITY,
+                                f64::NAN,
+                            ],
+                        );
                     } else {
                         let run: extern "C" fn(f32) -> f32 = unsafe { exec.as_fn() };
                         let half = 0.5_f32;
                         let integral = 8388608.0_f32;
-                        check(run, round32, op, features, f32::to_bits, f32::is_nan, [
-                            0.0, f32::from_bits(1), half.next_down(), half, half.next_up(),
-                            1.5, 2.5, 3.75, integral.next_down(), integral, f32::MAX,
-                            f32::INFINITY, f32::NAN,
-                        ]);
+                        check(
+                            run,
+                            round32,
+                            op,
+                            features,
+                            f32::to_bits,
+                            f32::is_nan,
+                            [
+                                0.0,
+                                f32::from_bits(1),
+                                half.next_down(),
+                                half,
+                                half.next_up(),
+                                1.5,
+                                2.5,
+                                3.75,
+                                integral.next_down(),
+                                integral,
+                                f32::MAX,
+                                f32::INFINITY,
+                                f32::NAN,
+                            ],
+                        );
                     }
                 }
             }
@@ -638,7 +752,8 @@ fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
     let mut fp = b.load(Ty::I32, Flags::NONE, va, 4, field);
     // Select the address before loading, exactly as the scalar va_arg expansion does.
     for i in 0..14 {
-        let (offset, limit, stride) = if i < 5 || i == 12 { (&mut gp, 48, 8) } else { (&mut fp, 176, 16) };
+        let (offset, limit, stride) =
+            if i < 5 || i == 12 { (&mut gp, 48, 8) } else { (&mut fp, 176, 16) };
         let end = b.iconst(Ty::I32, limit);
         let step = b.iconst(Ty::I32, stride);
         let in_reg = b.icmp(IntCond::Ult, *offset, end);
@@ -656,7 +771,11 @@ fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
     let f = must_ok(b.finish_checked());
     for tier in [OptTier::FastDev, OptTier::Release] {
         let (code, stats) = must_ok(emit_with_opt_tier(
-            must_ok(verify(f.view())), &NoNames, LINUX_X64, tier, CallMode::GotSlot,
+            must_ok(verify(f.view())),
+            &NoNames,
+            LINUX_X64,
+            tier,
+            CallMode::GotSlot,
         ));
         assert!(!stats.tpde_stream, "variadic definitions require full lowering");
         assert!(code.frame >= 176 + 24);
@@ -667,8 +786,22 @@ fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
         // SAFETY: each argument matches its consumed class, out holds all fourteen words.
         unsafe {
             run(
-                out.as_mut_ptr(), -1.0, 1u64, 2u64, 3u64, 4u64, 5u64,
-                6.0f64, 7.0f64, 8.0f64, 9.0f64, 10.0f64, 11.0f64, 12.0f64, 13u64, 14.0f64,
+                out.as_mut_ptr(),
+                -1.0,
+                1u64,
+                2u64,
+                3u64,
+                4u64,
+                5u64,
+                6.0f64,
+                7.0f64,
+                8.0f64,
+                9.0f64,
+                10.0f64,
+                11.0f64,
+                12.0f64,
+                13u64,
+                14.0f64,
             );
         }
         for (i, got) in out.into_iter().enumerate() {
@@ -685,7 +818,12 @@ fn x64_sysv_va_start_and_va_arg_cross_both_register_limits() {
 fn x64_bulk_memory_calls_match_evaluator() {
     test_alloc();
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let s1 = b.slot(16, 3, blaze_lir::func::SlotKind::Named);
     let s2 = b.slot(16, 3, blaze_lir::func::SlotKind::Named);
@@ -712,18 +850,26 @@ fn x64_bulk_memory_calls_match_evaluator() {
     let r = b.binary(Op::Add, Flags::NONE, xr, cz);
     b.ret(&[r]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64), "emit");
+    let emitted = must_ok_msg(
+        Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64),
+        "emit",
+    );
     let exec = must_some_msg(place_x64(&emitted), "place");
-    for (xv, yv, nv) in [(0x1122_3344_5566_7788u64, 0x99aa_bbcc_ddee_ff00u64, 16u64), (7, 9, 8), (1, 2, 0)] {
+    for (xv, yv, nv) in
+        [(0x1122_3344_5566_7788u64, 0x99aa_bbcc_ddee_ff00u64, 16u64), (7, 9, 8), (1, 2, 0)]
+    {
         let args = [Val::Int(u128::from(xv)), Val::Int(u128::from(yv)), Val::Int(u128::from(nv))];
         let want = match eval::run_in(f.view(), &args, FUEL) {
             Ok(Outcome::Returned(vals)) => match vals.as_slice() {
                 [Val::Int(v)] => low_u64(*v),
-                other @ ([] | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }] | [_, _, ..]) => {
+                other @ ([]
+                | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }]
+                | [_, _, ..]) => {
                     panic!("eval returned {other:?}")
                 }
             },
-            other @ (Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) | Err(_)) => {
+            other @ (Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel)
+            | Err(_)) => {
                 panic!("eval: {other:?}")
             }
         };
@@ -747,16 +893,23 @@ fn agrees_on(f: &blaze_lir::Func, what: &str, pairs: &[(u64, u64)], width: u32) 
         let want = match eval::run_in(f.view(), &args, FUEL) {
             Ok(Outcome::Returned(vals)) => match vals.as_slice() {
                 [Val::Int(v)] => low_u64(*v),
-                other @ ([] | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }] | [_, _, ..]) => {
+                other @ ([]
+                | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }]
+                | [_, _, ..]) => {
                     panic!("{what}: eval returned {other:?}")
                 }
             },
-            other @ (Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) | Err(_)) => {
+            other @ (Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel)
+            | Err(_)) => {
                 panic!("{what}: eval: {other:?}")
             }
         };
         // SAFETY: the fixture takes two integers of the selected width and returns i64.
-        assert_eq!(unsafe { call_regs(&exec, [x, y, 0, 0]) }, want, "{what} width {width} x={x:#x} y={y:#x}");
+        assert_eq!(
+            unsafe { call_regs(&exec, [x, y, 0, 0]) },
+            want,
+            "{what} width {width} x={x:#x} y={y:#x}"
+        );
     }
 }
 
@@ -779,12 +932,24 @@ fn edge_pairs(width: u32) -> alloc::vec::Vec<(u64, u64)> {
 #[test]
 fn x64_overflow_ops_match_evaluator() {
     test_alloc();
-    let ops = [Op::UaddOverflow, Op::SaddOverflow, Op::UsubOverflow, Op::SsubOverflow, Op::UmulOverflow, Op::SmulOverflow];
+    let ops = [
+        Op::UaddOverflow,
+        Op::SaddOverflow,
+        Op::UsubOverflow,
+        Op::SsubOverflow,
+        Op::UmulOverflow,
+        Op::SmulOverflow,
+    ];
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let pairs = edge_pairs(width);
         for op in ops {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(ty), Param::of(ty)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -813,7 +978,12 @@ fn x64_saturating_ops_match_evaluator() {
         let pairs = edge_pairs(width);
         for op in [Op::UaddSat, Op::SaddSat, Op::UsubSat, Op::SsubSat] {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(ty), Param::of(ty)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -847,10 +1017,14 @@ fn x64_stack_parameters_are_read() {
     }
     b.ret(&[acc]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64), "emit");
+    let emitted = must_ok_msg(
+        Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64),
+        "emit",
+    );
     let exec = must_some_msg(place_x64(&emitted), "place");
     // SAFETY: a System V function of nine integer parameters and one integer result.
-    let g: extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
+    let g: extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64 =
+        unsafe { exec.as_fn() };
     let want: u64 = (0..9u64).map(|k| (k + 1) << (4 * k)).sum();
     assert_eq!(g(1, 2, 3, 4, 5, 6, 7, 8, 9), want);
 }
@@ -868,8 +1042,20 @@ fn rmw_model(kind: blaze_lir::AtomicRmw, old: u64, v: u64, width: u32) -> u64 {
         AtomicRmw::Nand => !(old & v),
         AtomicRmw::Or => old | v,
         AtomicRmw::Xor => old ^ v,
-        AtomicRmw::Max => if sx(old) >= sx(v) { old } else { v },
-        AtomicRmw::Min => if sx(old) <= sx(v) { old } else { v },
+        AtomicRmw::Max => {
+            if sx(old) >= sx(v) {
+                old
+            } else {
+                v
+            }
+        }
+        AtomicRmw::Min => {
+            if sx(old) <= sx(v) {
+                old
+            } else {
+                v
+            }
+        }
         AtomicRmw::Umax => old.max(v),
         AtomicRmw::Umin => old.min(v),
     };
@@ -887,7 +1073,12 @@ fn x64_atomics_match_model() {
     for (width, ty) in [(1u32, Ty::I1), (8, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let attrs = blaze_lir::builder::MemAttrs::aligned(3);
         let made = |b: &mut Builder<Full>| -> (Value, Value, Value) {
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(ty), Param::of(ty)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let slot = b.slot(8, 3, blaze_lir::func::SlotKind::Named);
             let entry = b.create_block(BlockKind::Normal);
@@ -918,7 +1109,9 @@ fn x64_atomics_match_model() {
         };
         let k = 0x9e37_79b9_7f4a_7c15u64;
         let pairs = edge_pairs(width);
-        let run = |f: &blaze_lir::Func, what: &dyn core::fmt::Display, model: &dyn Fn(u64, u64) -> (u64, u64)| {
+        let run = |f: &blaze_lir::Func,
+                   what: &dyn core::fmt::Display,
+                   model: &dyn Fn(u64, u64) -> (u64, u64)| {
             let emitted = Optimizer::standalone()
                 .emit(must_ok(verify(f.view())), &NoNames, LINUX_X64)
                 .unwrap_or_else(|e| panic!("{what}: emit: {e:?}"));
@@ -927,7 +1120,11 @@ fn x64_atomics_match_model() {
                 let (got, left) = model(x & mask(width), y & mask(width));
                 let want = got ^ left.wrapping_mul(k);
                 // SAFETY: two integer arguments, one i64 result and only a private aligned stack slot.
-                assert_eq!(unsafe { call_regs(&exec, [x, y, 0, 0]) }, want, "{what} width {width} x={x:#x} y={y:#x}");
+                assert_eq!(
+                    unsafe { call_regs(&exec, [x, y, 0, 0]) },
+                    want,
+                    "{what} width {width} x={x:#x} y={y:#x}"
+                );
             }
         };
         for kind in AtomicRmw::ALL {
@@ -937,7 +1134,9 @@ fn x64_atomics_match_model() {
             let got = widen(&mut b, got);
             finish(&mut b, p, got);
             let f = must_ok(b.finish_checked());
-            run(&f, &format_args!("atomic_rmw {kind:?}"), &|x, y| (x, rmw_model(kind, x, y, width)));
+            run(&f, &format_args!("atomic_rmw {kind:?}"), &|x, y| {
+                (x, rmw_model(kind, x, y, width))
+            });
         }
         for matching in [true, false] {
             let mut b = Builder::<Full>::new(64);
@@ -978,7 +1177,9 @@ fn x64_opt_matches_evaluator_across_random_lir_programs() {
         let v = verify(view).map_err(|why| Broke::Harness(format!("verify: {why:?}")))?;
         let vals = match eval::run_in(view, args, FUEL) {
             Ok(Outcome::Returned(vals)) => vals,
-            Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => return Ok(()),
+            Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
+                return Ok(());
+            }
             Err(why) => return Err(Broke::Harness(format!("eval: {why:?}"))),
         };
         let [Val::Int(n)] = vals.as_slice() else {
@@ -1003,8 +1204,9 @@ fn x64_opt_matches_evaluator_across_random_lir_programs() {
             }
             Err(why) => return Err(Broke::Harness(format!("emit: {why:?}"))),
         };
-        let exec = place_x64(&emitted)
-            .ok_or_else(|| Broke::Harness(format!("unsupported placement: {:?}", emitted.relocs.as_slice())))?;
+        let exec = place_x64(&emitted).ok_or_else(|| {
+            Broke::Harness(format!("unsupported placement: {:?}", emitted.relocs.as_slice()))
+        })?;
         // SAFETY: BASELINE draws zero to four integers (at most 64 bits), uses private stack slots and returns i64.
         let got = unsafe { call_regs(&exec, regs) };
         if got != want {
@@ -1055,19 +1257,32 @@ fn x64_i128_ops_match_evaluator() {
         Kind::Op(Op::Rotr),
     ];
     let mut pairs = edge_pairs(64);
-    for p in [(0, 64), (u64::MAX, 63), (1, 127), (0x8000_0000_0000_0001, 65), (7, 128), (u64::MAX, 200)] {
+    for p in
+        [(0, 64), (u64::MAX, 63), (1, 127), (0x8000_0000_0000_0001, 65), (7, 128), (u64::MAX, 200)]
+    {
         pairs.push(p);
     }
     for kind in &kinds {
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::I64), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
         let (x, y) = (b.param(Ty::I64), b.param(Ty::I64));
-        let (wx, wy) = (b.convert(Op::Zext, Flags::NONE, Ty::I128, x), b.convert(Op::Zext, Flags::NONE, Ty::I128, y));
+        let (wx, wy) = (
+            b.convert(Op::Zext, Flags::NONE, Ty::I128, x),
+            b.convert(Op::Zext, Flags::NONE, Ty::I128, y),
+        );
         let sixty_four = b.iconst(Ty::I128, 64);
-        let (hx, hy) = (b.binary(Op::Shl, Flags::NONE, wx, sixty_four), b.binary(Op::Shl, Flags::NONE, wy, sixty_four));
+        let (hx, hy) = (
+            b.binary(Op::Shl, Flags::NONE, wx, sixty_four),
+            b.binary(Op::Shl, Flags::NONE, wy, sixty_four),
+        );
         let a = b.binary(Op::Or, Flags::NONE, wx, hy);
         let c = b.binary(Op::Or, Flags::NONE, wy, hx);
         let what = kind;
@@ -1077,7 +1292,11 @@ fn x64_i128_ops_match_evaluator() {
                 b.convert(Op::Zext, Flags::NONE, Ty::I64, hit)
             }
             Kind::Op(op) => {
-                let amount = if matches!(op, Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr) { wy } else { c };
+                let amount = if matches!(op, Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr) {
+                    wy
+                } else {
+                    c
+                };
                 let r = b.binary(op, Flags::NONE, a, amount);
                 let lo = b.convert(Op::Trunc, Flags::NONE, Ty::I64, r);
                 let hi = b.binary(Op::Lshr, Flags::NONE, r, sixty_four);
@@ -1098,11 +1317,18 @@ fn x64_i128_ops_match_evaluator() {
             let want = match eval::run_in(f.view(), &args, FUEL) {
                 Ok(Outcome::Returned(vals)) => match vals.as_slice() {
                     [Val::Int(v)] => low_u64(*v),
-                    other @ ([] | [Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. }] | [_, _, ..]) => {
+                    other @ ([]
+                    | [
+                        Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. },
+                    ]
+                    | [_, _, ..]) => {
                         panic!("{what}: eval returned {other:?}")
                     }
                 },
-                other @ (Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) | Err(_)) => {
+                other @ (Ok(
+                    Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel,
+                )
+                | Err(_)) => {
                     panic!("{what}: eval: {other:?}")
                 }
             };
@@ -1169,13 +1395,16 @@ fn x64_i128_switch_compares_both_words() {
         };
         b.ret(&[result]);
         let func = must_ok(b.finish_checked());
-        let emitted = must_ok_msg(super::x86_64::emit_opt_x64(
-            func.view(),
-            &NoNames,
-            super::CallMode::GotSlot,
-            LINUX_X64.features,
-            false,
-        ), "emit the switch with its original CFG");
+        let emitted = must_ok_msg(
+            super::x86_64::emit_opt_x64(
+                func.view(),
+                &NoNames,
+                super::CallMode::GotSlot,
+                LINUX_X64.features,
+                false,
+            ),
+            "emit the switch with its original CFG",
+        );
         let exec = must_some_msg(place_x64(&emitted), "place i128 switch");
         // SAFETY: this is the SysV signature declared in LIR, with `exec` held live.
         let run: extern "C" fn(u128, u128, u128, u128, u128, u128, u128) -> u64 =
@@ -1215,13 +1444,16 @@ fn x64_i128_load_store_across_disp32_limit() {
     b.store(Flags::NONE, value, dst, i32::MAX, MemAttrs::aligned(0));
     b.ret(&[]);
     let func = must_ok(b.finish_checked());
-    let emitted = must_ok_msg(super::x86_64::emit_opt_x64(
-        func.view(),
-        &NoNames,
-        super::CallMode::GotSlot,
-        LINUX_X64.features,
-        false,
-    ), "emit both i128 accesses with maximum signed displacements");
+    let emitted = must_ok_msg(
+        super::x86_64::emit_opt_x64(
+            func.view(),
+            &NoNames,
+            super::CallMode::GotSlot,
+            LINUX_X64.features,
+            false,
+        ),
+        "emit both i128 accesses with maximum signed displacements",
+    );
     let exec = must_some_msg(place_x64(&emitted), "place i128 copy");
     // SAFETY: this is the SysV signature declared in LIR, with `exec` held live.
     let run: unsafe extern "C" fn(*const u128, *mut u128) = unsafe { exec.as_fn() };
@@ -1230,7 +1462,9 @@ fn x64_i128_load_store_across_disp32_limit() {
     let bias = must_ok(usize::try_from(i32::MAX));
     // SAFETY: wrapping subtraction retains provenance. The fixture adds the
     // bias back before loading and storing disjoint, live u128 objects.
-    unsafe { run((&raw const input).wrapping_byte_sub(bias), (&raw mut output).wrapping_byte_sub(bias)) };
+    unsafe {
+        run((&raw const input).wrapping_byte_sub(bias), (&raw mut output).wrapping_byte_sub(bias))
+    };
     assert_eq!(output, input);
 }
 
@@ -1242,12 +1476,13 @@ fn x64_shuffle_matches_rule() {
     use blaze_lir::Scalar;
     use blaze_lir::builder::MemAttrs;
     test_alloc();
-    for (elem, lanes) in [(Scalar::I8, 16u32), (Scalar::I16, 8), (Scalar::I32, 4), (Scalar::I64, 2)] {
+    for (elem, lanes) in [(Scalar::I8, 16u32), (Scalar::I16, 8), (Scalar::I32, 4), (Scalar::I64, 2)]
+    {
         let ty = must_some(Ty::vector(elem, lanes));
         let n = lanes;
         let n_usize = must_ok_msg(usize::try_from(n), "lanes fit usize");
         let mut masks: [alloc::vec::Vec<u32>; 5] =
-            core::array::from_fn(|_| { Vec::with_capacity(n_usize) });
+            core::array::from_fn(|_| Vec::with_capacity(n_usize));
         for i in 0..n {
             masks[0].push(i);
             masks[1].push(1);
@@ -1257,7 +1492,12 @@ fn x64_shuffle_matches_rule() {
         }
         for mask in &masks {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -1271,13 +1511,20 @@ fn x64_shuffle_matches_rule() {
             let zero = b.iconst(Ty::I64, 0);
             b.ret(&[zero]);
             let f = must_ok(b.finish_checked());
-            let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+            let emitted = must_ok(Optimizer::standalone().emit(
+                must_ok(verify(f.view())),
+                &NoNames,
+                LINUX_X64,
+            ));
             let exec = must_some(place_x64(&emitted));
-            let a: [u8; 16] = core::array::from_fn(|i| 0x10 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
-            let bb: [u8; 16] = core::array::from_fn(|i| 0xa0 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
+            let a: [u8; 16] =
+                core::array::from_fn(|i| 0x10 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
+            let bb: [u8; 16] =
+                core::array::from_fn(|i| 0xa0 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
             let mut out = [0u8; 16];
             // SAFETY: matches the placed SysV signature.
-            let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 =
+                unsafe { exec.as_fn() };
             // SAFETY: Each input and the disjoint output hold a full 16-byte vector.
             unsafe { run(a.as_ptr(), bb.as_ptr(), out.as_mut_ptr()) };
             let w = 16 / n_usize;
@@ -1289,7 +1536,12 @@ fn x64_shuffle_matches_rule() {
                 let ki = must_ok_msg(usize::try_from(k), "lane fits usize");
                 want.extend_from_slice(&both[ki * w..(ki + 1) * w]);
             }
-            assert_eq!(out.as_slice(), want.as_slice(), "{lanes} lanes, mask {:?}", mask.as_slice());
+            assert_eq!(
+                out.as_slice(),
+                want.as_slice(),
+                "{lanes} lanes, mask {:?}",
+                mask.as_slice()
+            );
         }
     }
 }
@@ -1352,7 +1604,8 @@ fn x64_pshufd_encoding_and_byte_results() {
         let zero = b.iconst(Ty::I64, 0);
         b.ret(&[zero]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(super::x86_64::emit_opt_x64(f.view(), &NoNames, CallMode::GotSlot, 0, false));
+        let emitted =
+            must_ok(super::x86_64::emit_opt_x64(f.view(), &NoNames, CallMode::GotSlot, 0, false));
         let code = emitted.code.as_slice();
         let mut shuffles = code.windows(4).enumerate().filter(|(_, w)| w[..2] == [0x0f, 0x70]);
         let actual = shuffles.next().map(|(i, w)| {
@@ -1363,16 +1616,17 @@ fn x64_pshufd_encoding_and_byte_results() {
         assert_eq!(actual, expected, "{indices:?}, same={same}, {code:02x?}");
         assert!(shuffles.next().is_none());
         // The fallback stages both inputs with MOVDQU [rsp + disp], xmm.
-        let scratch = code.windows(5).any(|w| {
-            w[..2] == [0x0f, 0x7f] && w[2] & 0xc7 == 0x44 && w[3..] == [0x24, 0xd0]
-        });
+        let scratch = code
+            .windows(5)
+            .any(|w| w[..2] == [0x0f, 0x7f] && w[2] & 0xc7 == 0x44 && w[3..] == [0x24, 0xd0]);
         assert_eq!(scratch, expected.is_none(), "{code:02x?}");
 
         let exec = must_some(place_x64(&emitted));
         let input: [u8; 32] = core::array::from_fn(|i| must_ok(u8::try_from(i)));
         let mut out = [0u8; 16];
         // SAFETY: matches the placed SysV signature.
-        let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
+        let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 =
+            unsafe { exec.as_fn() };
         // SAFETY: Each input half holds 16 bytes and the 16-byte result is separate.
         unsafe { run(input.as_ptr(), input[16..].as_ptr(), out.as_mut_ptr()) };
         let want = indices.map(|i| input[must_ok(usize::try_from(if same { i % 16 } else { i }))]);
@@ -1391,7 +1645,12 @@ fn x64_shuffle_to_64_bit_vector_stores_8_bytes() {
     let v8 = must_some(Ty::vector(Scalar::I8, 8));
     let mask = [0u32, 17, 2, 19, 4, 21, 30, 7];
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1405,10 +1664,13 @@ fn x64_shuffle_to_64_bit_vector_stores_8_bytes() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+    let emitted =
+        must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
     let exec = must_some(place_x64(&emitted));
-    let a: [u8; 16] = core::array::from_fn(|i| 0x10 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
-    let bb: [u8; 16] = core::array::from_fn(|i| 0xa0 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
+    let a: [u8; 16] =
+        core::array::from_fn(|i| 0x10 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
+    let bb: [u8; 16] =
+        core::array::from_fn(|i| 0xa0 + must_ok_msg(u8::try_from(i), "0..16 fits u8"));
     let mut out = [0xeeu8; 16];
     // SAFETY: matches the placed SysV signature.
     let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
@@ -1433,7 +1695,12 @@ fn x64_cpuid_asm_matches_core() {
     use blaze_lir::func::{AsmOperandKind, AsmRec};
     test_alloc();
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1468,7 +1735,10 @@ fn x64_cpuid_asm_matches_core() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64), "emit");
+    let emitted = must_ok_msg(
+        Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64),
+        "emit",
+    );
     let exec = must_some_msg(place_x64(&emitted), "place");
     for (leaf, sub_leaf) in [(0u32, 0u32), (1, 0), (7, 0), (0xb, 1)] {
         let mut got = [0u32; 4];
@@ -1492,7 +1762,12 @@ fn x64_asm_moves_inputs_and_outputs() {
     use blaze_lir::func::{AsmOperandKind, AsmRec};
     test_alloc();
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1507,7 +1782,11 @@ fn x64_asm_moves_inputs_and_outputs() {
             AsmPiece::Operand { index: 0, modifier: None },
             AsmPiece::Text(", rcx"),
         ],
-        &[op(AsmOperandKind::Out, "reg", RegKind::Class), op(AsmOperandKind::In, "rax", RegKind::Reg), op(AsmOperandKind::InOut, "rcx", RegKind::Reg)],
+        &[
+            op(AsmOperandKind::Out, "reg", RegKind::Class),
+            op(AsmOperandKind::In, "rax", RegKind::Reg),
+            op(AsmOperandKind::InOut, "rcx", RegKind::Reg),
+        ],
         0,
         "",
     );
@@ -1518,8 +1797,16 @@ fn x64_asm_moves_inputs_and_outputs() {
     let y = b.project(r, 1);
     // `mov {0:e}, {1:e}` of one class input and one class output: the low half, zero-extended.
     let low = b.asm_block(
-        &[AsmPiece::Text("mov "), AsmPiece::Operand { index: 0, modifier: Some('e') }, AsmPiece::Text(", "), AsmPiece::Operand { index: 1, modifier: Some('e') }],
-        &[op(AsmOperandKind::LateOut, "reg", RegKind::Class), op(AsmOperandKind::In, "reg", RegKind::Class)],
+        &[
+            AsmPiece::Text("mov "),
+            AsmPiece::Operand { index: 0, modifier: Some('e') },
+            AsmPiece::Text(", "),
+            AsmPiece::Operand { index: 1, modifier: Some('e') },
+        ],
+        &[
+            op(AsmOperandKind::LateOut, "reg", RegKind::Class),
+            op(AsmOperandKind::In, "reg", RegKind::Class),
+        ],
         AsmRec::PURE | AsmRec::NOMEM | AsmRec::NOSTACK,
         "",
     );
@@ -1533,7 +1820,10 @@ fn x64_asm_moves_inputs_and_outputs() {
     let s = b.binary(Op::Add, Flags::NONE, s, c);
     b.ret(&[s]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64), "emit");
+    let emitted = must_ok_msg(
+        Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64),
+        "emit",
+    );
     let exec = must_some_msg(place_x64(&emitted), "place");
     for (a, c) in [(1u64, 2u64), (0x1_0000_0003, 5), (u64::MAX, 0x77)] {
         // {0} = rax = c, then xchg with rcx = a: x = a, y (rcx) = c.
@@ -1550,7 +1840,8 @@ fn x64_bitrev_matches_evaluator() {
     test_alloc();
     for (width, ty) in [(8u32, Ty::I8), (16, Ty::I16), (32, Ty::I32), (64, Ty::I64)] {
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
+        let sig =
+            b.sig(Conv::C, Variadic::No, &[Param::of(ty), Param::of(ty)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -1585,7 +1876,12 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
         let umax: &[Op] = if bits == 8 { &[Op::ReduceUmax] } else { &[] };
         for &op in [Op::ReduceAdd, Op::ReduceAnd, Op::ReduceOr, Op::ReduceXor].iter().chain(umax) {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -1598,15 +1894,25 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
             let rz = b.convert(Op::Zext, Flags::NONE, Ty::I64, r);
             b.ret(&[rz]);
             let f = must_ok(b.finish_checked());
-            let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+            let emitted = must_ok(Optimizer::standalone().emit(
+                must_ok(verify(f.view())),
+                &NoNames,
+                LINUX_X64,
+            ));
             let exec = must_some(place_x64(&emitted));
-            let a: [u8; 16] = [0x81, 0x7f, 0x13, 0xf0, 0x55, 0xaa, 0x01, 0xfe, 0x33, 0xcc, 0x0f, 0xf1, 0x80, 0x02, 0x44, 0xbb];
+            let a: [u8; 16] = [
+                0x81, 0x7f, 0x13, 0xf0, 0x55, 0xaa, 0x01, 0xfe, 0x33, 0xcc, 0x0f, 0xf1, 0x80, 0x02,
+                0x44, 0xbb,
+            ];
             let bb = [0xffu8; 16];
             let w = must_ok_msg(usize::try_from(bits / 8), "lane width fits usize");
             let mut lanes = { Vec::with_capacity(mask.len()) };
             for &k in mask.as_slice() {
                 let ki = must_ok_msg(usize::try_from(k), "lane index fits usize");
-                let val = a[ki * w..(ki + 1) * w].iter().rev().fold(0u64, |v, &x| (v << 8) | u64::from(x));
+                let val = a[ki * w..(ki + 1) * w]
+                    .iter()
+                    .rev()
+                    .fold(0u64, |v, &x| (v << 8) | u64::from(x));
                 lanes.push(val);
             }
             let m = (1u64 << bits) - 1;
@@ -1626,7 +1932,12 @@ fn x64_reduce_of_64_bit_vector_reads_its_lanes() {
             // SAFETY: matches the placed SysV signature.
             let run: unsafe extern "C" fn(*const u8, *const u8) -> u64 = unsafe { exec.as_fn() };
             // SAFETY: The reduction only reads the two live 16-byte vectors.
-            assert_eq!(unsafe { run(a.as_ptr(), bb.as_ptr()) }, want, "{} at {bits} bits", op.name());
+            assert_eq!(
+                unsafe { run(a.as_ptr(), bb.as_ptr()) },
+                want,
+                "{} at {bits} bits",
+                op.name()
+            );
         }
     }
 }
@@ -1640,7 +1951,12 @@ fn x64_vectors_past_the_machine_are_taken_to_lanes() {
     test_alloc();
     let v64 = must_some(Ty::vector(Scalar::I8, 64));
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1654,10 +1970,14 @@ fn x64_vectors_past_the_machine_are_taken_to_lanes() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+    let emitted =
+        must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
     let exec = must_some(place_x64(&emitted));
-    let a: [u8; 64] = core::array::from_fn(|i| must_ok_msg(u8::try_from((i * 7 + 3) & 0xff), "masked to u8"));
-    let bb: [u8; 64] = core::array::from_fn(|i| must_ok_msg(u8::try_from(250usize.wrapping_sub(i * 5) & 0xff), "masked to u8"));
+    let a: [u8; 64] =
+        core::array::from_fn(|i| must_ok_msg(u8::try_from((i * 7 + 3) & 0xff), "masked to u8"));
+    let bb: [u8; 64] = core::array::from_fn(|i| {
+        must_ok_msg(u8::try_from(250usize.wrapping_sub(i * 5) & 0xff), "masked to u8")
+    });
     let mut out = [0u8; 64];
     // SAFETY: matches the placed SysV signature.
     let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
@@ -1674,11 +1994,23 @@ fn x64_bitmask_of_a_compare_has_each_lanes_bit() {
     use blaze_lir::builder::MemAttrs;
     use blaze_lir::{IntCond, Scalar};
     test_alloc();
-    for (elem, lanes) in [(Scalar::I8, 16u32), (Scalar::I16, 8), (Scalar::I32, 4), (Scalar::I64, 2), (Scalar::I8, 32)] {
+    for (elem, lanes) in [
+        (Scalar::I8, 16u32),
+        (Scalar::I16, 8),
+        (Scalar::I32, 4),
+        (Scalar::I64, 2),
+        (Scalar::I8, 32),
+    ] {
         let ty = must_some(Ty::vector(elem, lanes));
-        let out = if lanes > 16 { Ty::I32 } else { must_some(Ty::int(lanes.max(8).next_power_of_two())) };
+        let out =
+            if lanes > 16 { Ty::I32 } else { must_some(Ty::int(lanes.max(8).next_power_of_two())) };
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -1692,14 +2024,18 @@ fn x64_bitmask_of_a_compare_has_each_lanes_bit() {
         b.ret(&[r]);
         let f = must_ok(b.finish_checked());
         let machine = if lanes == 32 && host_has_avx2() { LINUX_AVX2 } else { LINUX_X64 };
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
         let exec = must_some(place_x64(&emitted));
         let lanes_usize = must_ok_msg(usize::try_from(lanes), "lanes fit usize");
         let w = if lanes == 32 { 1 } else { 16 / lanes_usize };
         let a: [u8; 32] = core::array::from_fn(|i| must_ok_msg(u8::try_from(i), "0..32 fits u8"));
         // Lanes 0, 2, 3 and every fourth from 5 equal; the rest differ in their last byte.
         let equal = |k: usize| k == 0 || k == 2 || k == 3 || (k >= 5 && k % 4 == 1);
-        let bb: [u8; 32] = core::array::from_fn(|i| if equal(i / w) || i % w != w - 1 { a[i] } else { a[i] ^ 0x40 });
+        let bb: [u8; 32] =
+            core::array::from_fn(
+                |i| if equal(i / w) || i % w != w - 1 { a[i] } else { a[i] ^ 0x40 },
+            );
         let want = (0..lanes_usize).filter(|&k| equal(k)).fold(0u64, |v, k| v | (1u64 << k));
         // SAFETY: matches the placed SysV signature.
         let run: unsafe extern "C" fn(*const u8, *const u8) -> u64 = unsafe { exec.as_fn() };
@@ -1716,7 +2052,12 @@ fn x64_64_bit_vector_add_is_taken_to_lanes() {
     test_alloc();
     let v8 = must_some(Ty::vector(Scalar::I8, 8));
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1730,7 +2071,8 @@ fn x64_64_bit_vector_add_is_taken_to_lanes() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+    let emitted =
+        must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
     let exec = must_some(place_x64(&emitted));
     let a: [u8; 8] = [1, 2, 3, 250, 128, 0, 77, 255];
     let bb: [u8; 8] = [9, 254, 7, 10, 128, 0, 1, 1];
@@ -1755,7 +2097,12 @@ fn x64_vector_bitcast_keeps_the_bits() {
     test_alloc();
     let (v16, v4) = (must_some(Ty::vector(Scalar::I8, 16)), must_some(Ty::vector(Scalar::I32, 4)));
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -1768,9 +2115,11 @@ fn x64_vector_bitcast_keeps_the_bits() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+    let emitted =
+        must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
     let exec = must_some(place_x64(&emitted));
-    let a: [u8; 16] = core::array::from_fn(|i| must_ok_msg(u8::try_from((i * 37 + 11) & 0xff), "masked to u8"));
+    let a: [u8; 16] =
+        core::array::from_fn(|i| must_ok_msg(u8::try_from((i * 37 + 11) & 0xff), "masked to u8"));
     let mut out = [0u8; 16];
     // SAFETY: matches the placed SysV signature.
     let run: unsafe extern "C" fn(*const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
@@ -1822,11 +2171,13 @@ fn x64_vector_shifts_not_neg_match_oracle() {
             let zero = b.iconst(Ty::I64, 0);
             b.ret(&[zero]);
             let f = must_ok(b.finish_checked());
-            let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
+            let emitted =
+                must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
             let exec = must_some(place_x64(&emitted));
             let mut out = [0u32; 4];
             // SAFETY: matches the placed SysV signature.
-            let run: unsafe extern "C" fn(*const u32, *const u32, *mut u32) -> u64 = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*const u32, *const u32, *mut u32) -> u64 =
+                unsafe { exec.as_fn() };
             // SAFETY: The two inputs and separate result each hold four words.
             unsafe { run(a.as_ptr(), counts.as_ptr(), out.as_mut_ptr()) };
             let want: [u32; 4] = core::array::from_fn(|i| {
@@ -1844,7 +2195,12 @@ fn x64_vector_shifts_not_neg_match_oracle() {
 
         // Verify vector `Not` and `Neg` on `<4 x i32>`.
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -1857,7 +2213,8 @@ fn x64_vector_shifts_not_neg_match_oracle() {
         let zero = b.iconst(Ty::I64, 0);
         b.ret(&[zero]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, machine));
         let exec = must_some(place_x64(&emitted));
         let mut out = [0u32; 4];
         // SAFETY: matches the placed SysV signature.
@@ -1878,13 +2235,13 @@ fn x64_runs_i128_overflow_and_bitrev_oracle() {
         0,
         1,
         2,
-        u128::MAX,             // -1i128
-        u128::MAX - 1,         // -2i128
+        u128::MAX,     // -1i128
+        u128::MAX - 1, // -2i128
         1u128 << 63,
         (1u128 << 64) - 1,
         1u128 << 64,
-        1u128 << 127,          // i128::MIN
-        (1u128 << 127) - 1,    // i128::MAX
+        1u128 << 127,       // i128::MIN
+        (1u128 << 127) - 1, // i128::MAX
         0x0123_4567_89ab_cdef_fedc_ba98_7654_3210,
         0xffff_ffff_0000_0000_8000_0000_0000_0001,
     ];
@@ -1919,14 +2276,16 @@ fn x64_runs_i128_overflow_and_bitrev_oracle() {
         let ovf64 = b.convert(Op::Zext, Flags::NONE, Ty::I64, ovf);
         b.ret(&[ovf64]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
         let exec = must_some(place_x64(&emitted));
 
         for &lhs in &edges {
             for &rhs in &edges {
                 let mut out: u128 = 0;
                 // SAFETY: matches the placed SysV signature.
-                let run: unsafe extern "C" fn(*const u128, *const u128, *mut u128) -> u64 = unsafe { exec.as_fn() };
+                let run: unsafe extern "C" fn(*const u128, *const u128, *mut u128) -> u64 =
+                    unsafe { exec.as_fn() };
                 // SAFETY: The three disjoint u128 objects are 16-byte aligned.
                 let got_ovf = unsafe { run(&lhs, &rhs, &mut out) };
                 let (want_val, want_ovf) = if op == Op::UaddOverflow {
@@ -1948,7 +2307,11 @@ fn x64_runs_i128_overflow_and_bitrev_oracle() {
                     (v.cast_unsigned(), o)
                 };
                 assert_eq!(out, want_val, "{op:?} value mismatch for ({lhs:#x}, {rhs:#x})");
-                assert_eq!(got_ovf, u64::from(want_ovf), "{op:?} overflow mismatch for ({lhs:#x}, {rhs:#x})");
+                assert_eq!(
+                    got_ovf,
+                    u64::from(want_ovf),
+                    "{op:?} overflow mismatch for ({lhs:#x}, {rhs:#x})"
+                );
             }
         }
     }
@@ -1972,7 +2335,8 @@ fn x64_runs_i128_overflow_and_bitrev_oracle() {
     let zero = b.iconst(Ty::I64, 0);
     b.ret(&[zero]);
     let f = must_ok(b.finish_checked());
-    let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+    let emitted =
+        must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
     let exec = must_some(place_x64(&emitted));
     for &x in &edges {
         let mut out: u128 = 0;
@@ -2012,21 +2376,47 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
             ("llvm.x86.sse42.crc32.64.64", Ty::I64, Ty::I64, 64),
         ] {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
             let p_crc = b.param(Ty::I64);
             let p_data = b.param(Ty::I64);
-            let v_crc = if crc_ty == Ty::I64 { p_crc } else { b.convert(Op::Trunc, Flags::NONE, crc_ty, p_crc) };
-            let v_data = if data_ty == Ty::I64 { p_data } else { b.convert(Op::Trunc, Flags::NONE, data_ty, p_data) };
-            let isig = b.sig(Conv::C, Variadic::No, &[Param::of(crc_ty), Param::of(data_ty)], &[Param::of(crc_ty)]);
+            let v_crc = if crc_ty == Ty::I64 {
+                p_crc
+            } else {
+                b.convert(Op::Trunc, Flags::NONE, crc_ty, p_crc)
+            };
+            let v_data = if data_ty == Ty::I64 {
+                p_data
+            } else {
+                b.convert(Op::Trunc, Flags::NONE, data_ty, p_data)
+            };
+            let isig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(crc_ty), Param::of(data_ty)],
+                &[Param::of(crc_ty)],
+            );
             let iid = b.intrinsic(name, isig);
             let res = b.target_intrinsic(iid, &[v_crc, v_data]);
-            let out = if crc_ty == Ty::I64 { res } else { b.convert(Op::Zext, Flags::NONE, Ty::I64, res) };
+            let out = if crc_ty == Ty::I64 {
+                res
+            } else {
+                b.convert(Op::Zext, Flags::NONE, Ty::I64, res)
+            };
             b.ret(&[out]);
             let f = must_ok_msg(b.finish_checked(), "crc32 LIR");
-            let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+            let emitted = must_ok(Optimizer::standalone().emit(
+                must_ok(verify(f.view())),
+                &NoNames,
+                LINUX_X64,
+            ));
             let exec = must_some(place_x64(&emitted));
             for (crc, data) in [
                 (0u64, 0u64),
@@ -2045,7 +2435,12 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
     if is_x86_feature_detected!("ssse3") {
         let v16 = must_some(Ty::vector(Scalar::I8, 16));
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -2054,30 +2449,40 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
         let pout = b.param(Ty::PTR);
         let va = b.load(v16, Flags::NONE, pa, 0, MemAttrs::aligned(0));
         let vm = b.load(v16, Flags::NONE, pm, 0, MemAttrs::aligned(0));
-        let isig = b.sig(Conv::C, Variadic::No, &[Param::of(v16), Param::of(v16)], &[Param::of(v16)]);
+        let isig =
+            b.sig(Conv::C, Variadic::No, &[Param::of(v16), Param::of(v16)], &[Param::of(v16)]);
         let iid = b.intrinsic("llvm.x86.ssse3.pshuf.b.128", isig);
         let vr = b.target_intrinsic(iid, &[va, vm]);
         b.store(Flags::NONE, vr, pout, 0, MemAttrs::aligned(0));
         let zero = b.iconst(Ty::I64, 0);
         b.ret(&[zero]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
         let exec = must_some(place_x64(&emitted));
         let tbl: [u8; 16] = core::array::from_fn(|i| must_ok(u8::try_from(0xa0 + i)));
         let mask: [u8; 16] = [15, 0, 0x80, 7, 0x13, 0xff, 4, 2, 0x81, 14, 1, 0x25, 0x90, 8, 9, 10];
         let mut out = [0u8; 16];
         // SAFETY: matches the placed SysV signature.
-        let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
+        let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 =
+            unsafe { exec.as_fn() };
         // SAFETY: Both inputs and the separate result span 16 bytes each.
         unsafe { run(tbl.as_ptr(), mask.as_ptr(), out.as_mut_ptr()) };
-        let want: [u8; 16] = core::array::from_fn(|i| if mask[i] & 0x80 != 0 { 0 } else { tbl[usize::from(mask[i] & 0x0f)] });
+        let want: [u8; 16] = core::array::from_fn(|i| {
+            if mask[i] & 0x80 != 0 { 0 } else { tbl[usize::from(mask[i] & 0x0f)] }
+        });
         assert_eq!(out, want, "ssse3 pshufb mismatch");
     }
 
     if host_has_avx2() {
         let v32 = must_some(Ty::vector(Scalar::I8, 32));
         let mut b = Builder::<Full>::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -2086,14 +2491,16 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
         let pout = b.param(Ty::PTR);
         let va = b.load(v32, Flags::NONE, pa, 0, MemAttrs::aligned(0));
         let vm = b.load(v32, Flags::NONE, pm, 0, MemAttrs::aligned(0));
-        let isig = b.sig(Conv::C, Variadic::No, &[Param::of(v32), Param::of(v32)], &[Param::of(v32)]);
+        let isig =
+            b.sig(Conv::C, Variadic::No, &[Param::of(v32), Param::of(v32)], &[Param::of(v32)]);
         let iid = b.intrinsic("llvm.x86.avx2.pshuf.b", isig);
         let vr = b.target_intrinsic(iid, &[va, vm]);
         b.store(Flags::NONE, vr, pout, 0, MemAttrs::aligned(0));
         let zero = b.iconst(Ty::I64, 0);
         b.ret(&[zero]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_AVX2));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_AVX2));
         let exec = must_some(place_x64(&emitted));
         let tbl: [u8; 32] = core::array::from_fn(|i| must_ok(u8::try_from(0x40 + i)));
         let mask: [u8; 32] = core::array::from_fn(|i| match i % 5 {
@@ -2106,7 +2513,8 @@ fn x64_crc32_and_pshufb_match_hardware_oracle() {
         });
         let mut out = [0u8; 32];
         // SAFETY: matches the placed SysV signature.
-        let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
+        let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 =
+            unsafe { exec.as_fn() };
         // SAFETY: Both inputs and the separate result span 32 bytes each.
         unsafe { run(tbl.as_ptr(), mask.as_ptr(), out.as_mut_ptr()) };
         let want: [u8; 32] = core::array::from_fn(|i| {
@@ -2146,7 +2554,8 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
         b.asm(asm_id, Ty::NONE, &[]);
         b.unreachable();
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
         let exec = must_some(place_x64(&emitted));
         // SAFETY: both naked return paths take RDI and set RAX.
         let run: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
@@ -2163,8 +2572,18 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
         let asm_id = b.asm_block(
             &[AsmPiece::Text("rdtsc")],
             &[
-                AsmOperand { kind: AsmOperandKind::Out, reg: "eax", reg_kind: RegKind::Reg, aux: 0 },
-                AsmOperand { kind: AsmOperandKind::Out, reg: "edx", reg_kind: RegKind::Reg, aux: 0 },
+                AsmOperand {
+                    kind: AsmOperandKind::Out,
+                    reg: "eax",
+                    reg_kind: RegKind::Reg,
+                    aux: 0,
+                },
+                AsmOperand {
+                    kind: AsmOperandKind::Out,
+                    reg: "edx",
+                    reg_kind: RegKind::Reg,
+                    aux: 0,
+                },
             ],
             AsmRec::NOMEM | AsmRec::NOSTACK | AsmRec::PRESERVES_FLAGS,
             "",
@@ -2181,7 +2600,8 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
         let ts = b.binary(Op::Or, Flags::NONE, lo, hi_sh);
         b.ret(&[ts]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
         let exec = must_some(place_x64(&emitted));
         // SAFETY: the timestamp fixture has no parameters and returns i64.
         let run: extern "C" fn() -> u64 = unsafe { exec.as_fn() };
@@ -2201,7 +2621,12 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
                 AsmPiece::Operand { index: 0, modifier: None },
                 AsmPiece::Text(", qword ptr fs:[0]"),
             ],
-            &[AsmOperand { kind: AsmOperandKind::Out, reg: "reg", reg_kind: RegKind::Class, aux: 0 }],
+            &[AsmOperand {
+                kind: AsmOperandKind::Out,
+                reg: "reg",
+                reg_kind: RegKind::Class,
+                aux: 0,
+            }],
             AsmRec::NOSTACK | AsmRec::PRESERVES_FLAGS,
             "",
         );
@@ -2210,14 +2635,17 @@ fn x64_naked_asm_and_rdtsc_and_fs_zero_match_hardware() {
         let tp = b.asm(asm_id, Ty::I64, &[]);
         b.ret(&[tp]);
         let f = must_ok(b.finish_checked());
-        let emitted = must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
+        let emitted =
+            must_ok(Optimizer::standalone().emit(must_ok(verify(f.view())), &NoNames, LINUX_X64));
         let exec = must_some(place_x64(&emitted));
         // SAFETY: the TLS fixture has no parameters and returns i64.
         let run: extern "C" fn() -> u64 = unsafe { exec.as_fn() };
         let got = run();
         let want: u64;
         // SAFETY: reading `fs:[0]` on x86-64 Linux returns the current thread's TCB self-pointer.
-        unsafe { core::arch::asm!("mov {}, qword ptr fs:[0]", out(reg) want, options(nostack, preserves_flags, readonly)) };
+        unsafe {
+            core::arch::asm!("mov {}, qword ptr fs:[0]", out(reg) want, options(nostack, preserves_flags, readonly))
+        };
         assert_eq!(got, want, "fs:[0] thread pointer mismatch");
     }
 }
@@ -2271,11 +2699,19 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
         let machines = [LINUX_X64, LINUX_AVX2];
         let n_machines = if avx2_ok { 2 } else { 1 };
         for &mach in &machines[..n_machines] {
-            let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok_msg(verify(f.view()), "verify"), &NoNames, mach), "emit");
+            let emitted = must_ok_msg(
+                Optimizer::standalone().emit(
+                    must_ok_msg(verify(f.view()), "verify"),
+                    &NoNames,
+                    mach,
+                ),
+                "emit",
+            );
             let exec = must_some_msg(place_x64(&emitted), "place");
             let mut out = [0u8; 16];
             // SAFETY: matches the placed SysV signature.
-            let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*const u8, *const u8, *mut u8) -> u64 =
+                unsafe { exec.as_fn() };
             // SAFETY: Each disjoint array holds all 16 byte lanes.
             unsafe { run(a8.as_ptr(), b8.as_ptr(), out.as_mut_ptr()) };
             assert_eq!(out, want, "{op:?} mismatch on features={:#x}", mach.features);
@@ -2308,11 +2744,19 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
             let zero = b.iconst(Ty::I64, 0);
             b.ret(&[zero]);
             let f = must_ok_msg(b.finish_checked(), "sat32 verifies");
-            let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok_msg(verify(f.view()), "verify"), &NoNames, LINUX_AVX2), "emit");
+            let emitted = must_ok_msg(
+                Optimizer::standalone().emit(
+                    must_ok_msg(verify(f.view()), "verify"),
+                    &NoNames,
+                    LINUX_AVX2,
+                ),
+                "emit",
+            );
             let exec = must_some_msg(place_x64(&emitted), "place");
             let mut out = [0u32; 4];
             // SAFETY: matches the placed SysV signature.
-            let run: unsafe extern "C" fn(*const u32, *const u32, *mut u32) -> u64 = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*const u32, *const u32, *mut u32) -> u64 =
+                unsafe { exec.as_fn() };
             // SAFETY: Each disjoint array holds all four words.
             unsafe { run(a32.as_ptr(), b32.as_ptr(), out.as_mut_ptr()) };
             let want: [u32; 4] = core::array::from_fn(|i| {
@@ -2347,11 +2791,19 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
             let zero = b.iconst(Ty::I64, 0);
             b.ret(&[zero]);
             let f = must_ok_msg(b.finish_checked(), "insert verifies");
-            let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok_msg(verify(f.view()), "verify"), &NoNames, LINUX_AVX2), "emit");
+            let emitted = must_ok_msg(
+                Optimizer::standalone().emit(
+                    must_ok_msg(verify(f.view()), "verify"),
+                    &NoNames,
+                    LINUX_AVX2,
+                ),
+                "emit",
+            );
             let exec = must_some_msg(place_x64(&emitted), "place");
             let mut out = [0u32; 4];
             // SAFETY: matches the placed SysV signature.
-            let run: unsafe extern "C" fn(*const u32, u32, *mut u32) -> u64 = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*const u32, u32, *mut u32) -> u64 =
+                unsafe { exec.as_fn() };
             // SAFETY: The middle operand is i32 and both disjoint vectors span four words.
             unsafe { run(a32.as_ptr(), 0x1234_5678, out.as_mut_ptr()) };
             assert_eq!(out, [a32[0], a32[1], 0x1234_5678, a32[3]]);
@@ -2383,13 +2835,21 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
             let zero = b.iconst(Ty::I64, 0);
             b.ret(&[zero]);
             let f = must_ok_msg(b.finish_checked(), "vfp verifies");
-            let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok_msg(verify(f.view()), "verify"), &NoNames, LINUX_AVX2), "emit");
+            let emitted = must_ok_msg(
+                Optimizer::standalone().emit(
+                    must_ok_msg(verify(f.view()), "verify"),
+                    &NoNames,
+                    LINUX_AVX2,
+                ),
+                "emit",
+            );
             let exec = must_some_msg(place_x64(&emitted), "place");
             let af: [f32; 4] = [-16.0, 81.0, -100.0, 36.0];
             let bf: [f32; 4] = [4.0, -9.0, -4.0, 9.0];
             let mut out = [0.0f32; 4];
             // SAFETY: matches the placed SysV signature.
-            let run: unsafe extern "C" fn(*const f32, *const f32, *mut f32) -> u64 = unsafe { exec.as_fn() };
+            let run: unsafe extern "C" fn(*const f32, *const f32, *mut f32) -> u64 =
+                unsafe { exec.as_fn() };
             // SAFETY: The two inputs and separate output each hold four floats.
             unsafe { run(af.as_ptr(), bf.as_ptr(), out.as_mut_ptr()) };
             assert_eq!(out, [-2.0, -3.0, -5.0, -2.0]);
@@ -2414,7 +2874,14 @@ fn x64_vector_sat_insert_fp_and_reduces_match_oracle() {
             let ext = b.convert(Op::Zext, Flags::NONE, Ty::I64, red);
             b.ret(&[ext]);
             let f = must_ok_msg(b.finish_checked(), "reduce32 verifies");
-            let emitted = must_ok_msg(Optimizer::standalone().emit(must_ok_msg(verify(f.view()), "verify"), &NoNames, LINUX_AVX2), "emit");
+            let emitted = must_ok_msg(
+                Optimizer::standalone().emit(
+                    must_ok_msg(verify(f.view()), "verify"),
+                    &NoNames,
+                    LINUX_AVX2,
+                ),
+                "emit",
+            );
             let exec = must_some_msg(place_x64(&emitted), "place");
             // SAFETY: matches the placed SysV signature.
             let run: unsafe extern "C" fn(*const i32) -> u64 = unsafe { exec.as_fn() };
@@ -2440,9 +2907,15 @@ fn x64_conversion_lanes_and_aliased_spills_run_on_hardware() {
             probe.build(&mut b, Conv::SysV64);
             let function = must_ok(b.finish_verified());
             let emitted = must_ok(emit_opt_x64(
-                function.view(), &NoNames, CallMode::GotSlot, machine.features, false,
+                function.view(),
+                &NoNames,
+                CallMode::GotSlot,
+                machine.features,
+                false,
             ));
-            if let Plan::Packed(kind) = must_some(Plan::plan_op(probe.op, probe.src, probe.dst, probe.flags, wide)) {
+            if let Plan::Packed(kind) =
+                must_some(Plan::plan_op(probe.op, probe.src, probe.dst, probe.flags, wide))
+            {
                 // ModRM 0xf6 with REX.RB proves both sides used the XMM14 spill scratch.
                 let opcode: &[u8] = match kind {
                     Kind::DqToPs => &[0x45, 0x0f, 0x5b, 0xf6],
@@ -2451,7 +2924,10 @@ fn x64_conversion_lanes_and_aliased_spills_run_on_hardware() {
                     Kind::PdToPs => &[0x66, 0x45, 0x0f, 0x5a, 0xf6],
                     Kind::DqToPd => &[0xf3, 0x45, 0x0f, 0xe6, 0xf6],
                 };
-                assert!(emitted.code.windows(opcode.len()).any(|bytes| bytes == opcode), "{probe:?}");
+                assert!(
+                    emitted.code.windows(opcode.len()).any(|bytes| bytes == opcode),
+                    "{probe:?}"
+                );
             }
             let exec = must_some(place_x64(&emitted));
             // SAFETY: this mapping implements the verified SysV two-pointer probe.

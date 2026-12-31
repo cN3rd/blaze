@@ -5,7 +5,10 @@
 //! main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
 use super::MANIFEST;
-use super::engine_check_tests::{TestWorld, engine, engine_from, entries, error_lines, profile_lines, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, engine, engine_from, entries, error_lines, profile_lines, stdout_world as stdout,
+    write_world as write,
+};
 
 /// `three_crates`'s chain with one exported macro, `make!`, defined in `a`; ten inline modules
 /// a crate, each holding `make!(one)` when `calls` (`a` by the textual scope, `b` and `c` by
@@ -27,11 +30,34 @@ fn macro_chain(io: &TestWorld, calls: bool, edited: Option<usize>) {
             .collect()
     };
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(io, "a/src/lib.rs", &format!("#[macro_export]\nmacro_rules! make {{\n    ($n:ident) => {{\n        pub fn $n() -> u8 {{ 1 }}\n    }};\n}}\n\npub fn f() -> u8 {{\n    1\n}}\n{}", modules("", None)));
-    write(io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n");
-    write(io, "b/src/lib.rs", &format!("pub fn g() -> u8 {{\n    a::f()\n}}\n{}", modules("a::", edited)));
-    write(io, "c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\nb = { path = \"../b\" }\n");
-    write(io, "c/src/lib.rs", &format!("pub fn h() -> u8 {{\n    b::g() + 1\n}}\n{}", modules("a::", None)));
+    write(
+        io,
+        "a/src/lib.rs",
+        &format!(
+            "#[macro_export]\nmacro_rules! make {{\n    ($n:ident) => {{\n        pub fn $n() -> u8 {{ 1 }}\n    }};\n}}\n\npub fn f() -> u8 {{\n    1\n}}\n{}",
+            modules("", None)
+        ),
+    );
+    write(
+        io,
+        "b/Cargo.toml",
+        "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\n",
+    );
+    write(
+        io,
+        "b/src/lib.rs",
+        &format!("pub fn g() -> u8 {{\n    a::f()\n}}\n{}", modules("a::", edited)),
+    );
+    write(
+        io,
+        "c/Cargo.toml",
+        "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = { path = \"../a\" }\nb = { path = \"../b\" }\n",
+    );
+    write(
+        io,
+        "c/src/lib.rs",
+        &format!("pub fn h() -> u8 {{\n    b::g() + 1\n}}\n{}", modules("a::", None)),
+    );
 }
 
 /// EXPANSIONS ARE THEIR OWN RECORDS, PUT ONCE BY CONTENT (runtime.md B3; engine_store.rs
@@ -62,8 +88,14 @@ fn engine_check_puts_an_equal_expansion_once() {
     let at = blaze_engine::Stage::Names.index();
     let (was, now) = (baseline.records.extras[at], checked.records.extras[at]);
     let (names_was, names_now) = (baseline.records.lines[at], checked.records.lines[at]);
-    println!("expansions, baseline: {was:?}; 30 calls: {now:?}\nrecords (Names), baseline: {names_was}; 30 calls: {names_now}\n{}", profile_lines(&io));
-    assert!(ids.iter().all(|(code, _)| code != "unresolved" && !code.starts_with("unresolved-")), "the chain resolves: {ids:?}");
+    println!(
+        "expansions, baseline: {was:?}; 30 calls: {now:?}\nrecords (Names), baseline: {names_was}; 30 calls: {names_now}\n{}",
+        profile_lines(&io)
+    );
+    assert!(
+        ids.iter().all(|(code, _)| code != "unresolved" && !code.starts_with("unresolved-")),
+        "the chain resolves: {ids:?}"
+    );
     // `check` names each member twice, its lib and its test harness (blaze-unit-graph
     // resolve.rs `Kind::TestLib`): six `CrateScope` tasks, each crate's ten calls a row of each
     // of its two, 60 rows. A token's mark holds its macro's DEFINING crate key (blaze-expand
@@ -72,20 +104,47 @@ fn engine_check_puts_an_equal_expansion_once() {
     // and harness by the path `a::make!`, all `a`'s lib's macro) are ONE record, so the path as
     // written is not in it (blaze-scope tests/expansion_records.rs
     // `a_call_by_path_and_by_textual_scope_share_one_record`).
-    assert_eq!(now.puts - was.puts, 2, "thirty equal calls, one record for each crate defining `make!` (`a`'s lib, `a`'s harness): a third is the path or the calling crate in the record: baseline {was:?}, now {now:?}");
+    assert_eq!(
+        now.puts - was.puts,
+        2,
+        "thirty equal calls, one record for each crate defining `make!` (`a`'s lib, `a`'s harness): a third is the path or the calling crate in the record: baseline {was:?}, now {now:?}"
+    );
     let rows = (now.puts + now.same) - (was.puts + was.same);
-    assert_eq!(rows, 60, "the thirty calls are a row of each of their crate's two tasks: baseline {was:?}, now {now:?}");
-    assert_eq!(now.same - was.same, 58, "every other row is served by a record already put: baseline {was:?}, now {now:?}");
-    assert!(now.bytes - was.bytes <= 2 * 512, "the two expansion records are {} bytes, over 2 x 512", now.bytes - was.bytes);
+    assert_eq!(
+        rows, 60,
+        "the thirty calls are a row of each of their crate's two tasks: baseline {was:?}, now {now:?}"
+    );
+    assert_eq!(
+        now.same - was.same,
+        58,
+        "every other row is served by a record already put: baseline {was:?}, now {now:?}"
+    );
+    assert!(
+        now.bytes - was.bytes <= 2 * 512,
+        "the two expansion records are {} bytes, over 2 x 512",
+        now.bytes - was.bytes
+    );
     let grew = names_now.bytes.saturating_sub(names_was.bytes);
-    assert!(grew <= rows * 640, "the names records grew {grew} bytes for {rows} rows over the hand-written fns, over {}", rows * 640);
-    assert_eq!(names_now.results_held, 0, "nothing of a names record or its expansions is held in the stage's results after its merge: {names_now}");
+    assert!(
+        grew <= rows * 640,
+        "the names records grew {grew} bytes for {rows} rows over the hand-written fns, over {}",
+        rows * 640
+    );
+    assert_eq!(
+        names_now.results_held, 0,
+        "nothing of a names record or its expansions is held in the stage's results after its merge: {names_now}"
+    );
     // One call edited: the next request (from the stored answer) puts its one new record.
     macro_chain(&io, true, Some(3));
     let (_, edit) = engine_from(&io, 2, false);
     let line = edit.records.extras[at];
     println!("expansions after one call edited: {line:?}; {}", entries(&edit));
-    assert_eq!(line.puts, 1, "one call edited, one new expansion record: {line:?}\n{}", entries(&edit));
+    assert_eq!(
+        line.puts,
+        1,
+        "one call edited, one new expansion record: {line:?}\n{}",
+        entries(&edit)
+    );
 }
 
 /// A MISSING EXPANSION RECORD IS A TYPED REFUSAL, NEVER A RE-EXPANSION (names/expansion_texts.rs
@@ -117,7 +176,10 @@ fn engine_check_refuses_a_body_whose_expansion_record_is_missing() {
         let said = stdout(&io).split_off(before);
         let (notes, clean) = &checked.bodies;
         let extras = checked.records.extras[blaze_engine::Stage::Names.index()];
-        println!("planted {planted}: {clean} clean, notes {notes:?}, {extras}\n{}\n{said}", entries(&checked));
+        println!(
+            "planted {planted}: {clean} clean, notes {notes:?}, {extras}\n{}\n{said}",
+            entries(&checked)
+        );
         puts.push(extras.puts);
         // The plant took (asked first, so a failure below is the reader's, not the plant's).
         // `check` names the crate twice, its lib and its test harness (blaze-unit-graph
@@ -126,17 +188,33 @@ fn engine_check_refuses_a_body_whose_expansion_record_is_missing() {
         // both macros are defined in the crate itself, so each unit's two records are its own:
         // four put without the plant, two with it (each unit's `planted_p` skipped).
         if planted {
-            assert_eq!((puts[0], puts[1]), (4, 2), "the plant did not skip exactly `planted_p`'s record of each unit (engine_store.rs `put_all`)");
+            assert_eq!(
+                (puts[0], puts[1]),
+                (4, 2),
+                "the plant did not skip exactly `planted_p`'s record of each unit (engine_store.rs `put_all`)"
+            );
             assert_eq!(extras.same, 0, "a skipped record counted as served: {extras}");
         }
-        assert!(error_lines(&said).is_empty(), "no finding is printed (planted {planted}):\n{said}");
+        assert!(
+            error_lines(&said).is_empty(),
+            "no finding is printed (planted {planted}):\n{said}"
+        );
         if planted {
             assert_eq!(notes.len(), 1, "one body refused, nothing else: {notes:?}");
-            assert!(notes[0].contains("holds no expansion record") && notes[0].contains("macro call"), "the refusal names the missing record and the call: {notes:?}");
+            assert!(
+                notes[0].contains("holds no expansion record") && notes[0].contains("macro call"),
+                "the refusal names the missing record and the call: {notes:?}"
+            );
         } else {
             assert!(notes.is_empty(), "CONTROL: nothing refused without the plant: {notes:?}");
         }
         cleans.push(*clean);
     }
-    assert_eq!(cleans[1] + 1, cleans[0], "the planted body alone is not clean: clean without the plant {}, with {}", cleans[0], cleans[1]);
+    assert_eq!(
+        cleans[1] + 1,
+        cleans[0],
+        "the planted body alone is not clean: clean without the plant {}, with {}",
+        cleans[0],
+        cleans[1]
+    );
 }

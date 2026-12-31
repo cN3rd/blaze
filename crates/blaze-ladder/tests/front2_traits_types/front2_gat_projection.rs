@@ -20,11 +20,15 @@
 //! The programs are `#![no_core]` (no toolchain), built and run in this process. Each prints
 //! one line, `GAT FIELD <case>: <result>`, before any assertion.
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The lang items and core's pattern shapes, cut to what the layout reads.
 const HEAD: &str = "#![feature(no_core, lang_items, unboxed_closures, rustc_attrs, fn_traits)]
@@ -165,7 +169,8 @@ fn is_space(c: char) -> bool {
 fn run(main: &str) -> Result<u8, String> {
     let text = [HEAD, main].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
+        .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// `make(<f>, &5)` read back: the searcher's 7 plus the haystack's 5, plus 100 when `<f>`
@@ -204,7 +209,8 @@ fn a_gat_projection_field_at_a_closure() {
 /// never asked while checking. Prints `GAT FIELD generic reader: Ok(12)`.
 #[test]
 fn a_gat_projection_field_read_in_a_generic_body() {
-    let main = "fn rd<'a, F: FnMut(char) -> bool>(s: &CharPredicateSearcher<'a, F>) -> u32 { s.0.n }
+    let main =
+        "fn rd<'a, F: FnMut(char) -> bool>(s: &CharPredicateSearcher<'a, F>) -> u32 { s.0.n }
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {
     let h = 5u32;

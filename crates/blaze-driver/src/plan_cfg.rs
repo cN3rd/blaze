@@ -90,7 +90,11 @@ impl Cut {
 
     /// Both hold.
     fn and(self, other: Cut) -> Cut {
-        Cut { no: self.no.and(other.no), yes: self.yes.and(other.yes), unknown: self.unknown.and(other.unknown) }
+        Cut {
+            no: self.no.and(other.no),
+            yes: self.yes.and(other.yes),
+            unknown: self.unknown.and(other.unknown),
+        }
     }
 }
 
@@ -101,7 +105,10 @@ impl Cut {
 fn attr_cut(kind: AttrKind, written: &str, edition: Edition) -> Cut {
     let Ok(tokens) = lex(written, edition) else { return Cut::all(Tri::Unknown) };
     let list = tokens.tokens();
-    let ident = |at: usize, word: &str| matches!(list.get(at).map(|token| token.kind), Some(TokenKind::Ident { .. })) && tokens.text_at(at) == word;
+    let ident = |at: usize, word: &str| {
+        matches!(list.get(at).map(|token| token.kind), Some(TokenKind::Ident { .. }))
+            && tokens.text_at(at) == word
+    };
     if kind == AttrKind::CfgAttr {
         // Not evaluated at plan time: a `cfg` among its attributes may cut the entry.
         return match (0..list.len()).any(|at| ident(at, "cfg")) {
@@ -109,15 +116,25 @@ fn attr_cut(kind: AttrKind, written: &str, edition: Edition) -> Cut {
             false => Cut::HOLDS,
         };
     }
-    let Some(open) = (0..list.len()).find(|at| ident(*at, "cfg") && matches!(list.get(at + 1).map(|token| token.kind), Some(TokenKind::Open(Delim::Paren)))).map(|at| at + 1) else {
+    let Some(open) = (0..list.len())
+        .find(|at| {
+            ident(*at, "cfg")
+                && matches!(
+                    list.get(at + 1).map(|token| token.kind),
+                    Some(TokenKind::Open(Delim::Paren))
+                )
+        })
+        .map(|at| at + 1)
+    else {
         return Cut::all(Tri::Unknown);
     };
     let Some(close) = tokens.close_of(open) else { return Cut::all(Tri::Unknown) };
     let under = |test: Tri| {
-        let outcome = cfg_predicate_tri(&tokens, open + 1..close, &mut |name, value| match (name, value) {
-            ("test", None) => test,
-            (_, Some(_)) | (_, None) => Tri::Unknown,
-        });
+        let outcome =
+            cfg_predicate_tri(&tokens, open + 1..close, &mut |name, value| match (name, value) {
+                ("test", None) => test,
+                (_, Some(_)) | (_, None) => Tri::Unknown,
+            });
         outcome.unwrap_or(Tri::Unknown)
     };
     Cut { no: under(Tri::No), yes: under(Tri::Yes), unknown: under(Tri::Unknown) }
@@ -125,7 +142,8 @@ fn attr_cut(kind: AttrKind, written: &str, edition: Edition) -> Cut {
 
 /// The cut of the cfg attributes of `item` (the file's own, for `None`) in `view`.
 fn own_cut(view: &FileItemsView<'_>, item: Option<&Item>, edition: Edition) -> Cut {
-    view.cfgs(item).fold(Cut::HOLDS, |cut, (kind, written)| cut.and(attr_cut(kind, written, edition)))
+    view.cfgs(item)
+        .fold(Cut::HOLDS, |cut, (kind, written)| cut.and(attr_cut(kind, written, edition)))
 }
 
 /// Hashes the non-trivia Rust tokens of a `#[cfg(..)]` / `#[cfg_attr(..)]` attribute so
@@ -138,7 +156,9 @@ pub fn hash_cfg_tokens(h: &mut Hasher, written: &str) {
         end += usize::try_from(token.len).unwrap_or(usize::MAX);
         if matches!(
             token.kind,
-            rustc_lexer::TokenKind::Whitespace | rustc_lexer::TokenKind::LineComment { .. } | rustc_lexer::TokenKind::BlockComment { .. }
+            rustc_lexer::TokenKind::Whitespace
+                | rustc_lexer::TokenKind::LineComment { .. }
+                | rustc_lexer::TokenKind::BlockComment { .. }
         ) {
             continue;
         }
@@ -152,7 +172,11 @@ pub fn hash_cfg_tokens(h: &mut Hasher, written: &str) {
 
 /// Folds the `#[cfg]` / `#[cfg_attr]` attributes of `item` (or the file's `#![cfg]`s when `None`)
 /// onto `above`. Returns `None` when neither `above` nor `item` has any cfg attribute.
-fn fold_cfgs(above: Option<ContentId>, view: &FileItemsView<'_>, item: Option<&Item>) -> Option<ContentId> {
+fn fold_cfgs(
+    above: Option<ContentId>,
+    view: &FileItemsView<'_>,
+    item: Option<&Item>,
+) -> Option<ContentId> {
     let mut iter = view.cfgs(item);
     let first = iter.next();
     match (above, first) {
@@ -220,7 +244,10 @@ pub fn cuts_of_view(view: &FileItemsView<'_>, edition: Edition) -> FileCuts {
         let mut at = Vec::new();
         let mut cfgs = Vec::new();
         for entry in view.items() {
-            let (above, above_cfg) = entry.parent.and_then(|parent| chain.get(parent.at()).copied()).unwrap_or((own, own_cfg));
+            let (above, above_cfg) = entry
+                .parent
+                .and_then(|parent| chain.get(parent.at()).copied())
+                .unwrap_or((own, own_cfg));
             let cut = above.and(own_cut(view, Some(&entry.item), edition));
             let cfg = fold_cfgs(above_cfg, view, Some(&entry.item));
             chain.push((cut, cfg));
@@ -244,7 +271,9 @@ pub mod package_selectors {
     /// `@`/`/`/`:` specifiers or `[...]` character classes). Complex selectors safely fall back to
     /// unscoped workspace resolution.
     pub fn all_selectors_simple(selectors: &[&str]) -> bool {
-        selectors.iter().all(|s| !s.is_empty() && !s.bytes().any(|b| matches!(b, b'@' | b':' | b'/' | b'[')))
+        selectors
+            .iter()
+            .all(|s| !s.is_empty() && !s.bytes().any(|b| matches!(b, b'@' | b':' | b'/' | b'[')))
     }
 
     /// Matches a `-p` package selector (exact name or simple `*`/`?` glob) against a package name.
@@ -314,7 +343,8 @@ mod tests {
 
     #[test]
     fn test_atom_does_not_decide_an_unknown_feature() {
-        let cut = attr_cut(AttrKind::Cfg, r#"#[cfg(all(test, feature = "extra"))]"#, Edition::E2024);
+        let cut =
+            attr_cut(AttrKind::Cfg, r#"#[cfg(all(test, feature = "extra"))]"#, Edition::E2024);
         assert!(cut.cuts_by_test(Tri::No));
         assert_eq!(cut.under(Tri::Yes), Tri::Unknown);
         assert_eq!(cut.under(Tri::Unknown), Tri::Unknown);

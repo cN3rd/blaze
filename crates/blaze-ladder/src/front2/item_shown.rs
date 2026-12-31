@@ -82,9 +82,15 @@ impl fmt::Display for FactDefinition {
                     write!(f, " (source origin unavailable: {why:?})")?;
                 }
             }
-            Err(DefinitionLost::Record(error)) => write!(f, "definition lookup refused by its items record: {error:?}")?,
-            Err(DefinitionLost::Missing { item, what }) => write!(f, "definition lookup lacks {what} of {item:x}")?,
-            Err(why) => write!(f, "definition lookup refused ({why:?}, crate row {:?})", self.krate)?,
+            Err(DefinitionLost::Record(error)) => {
+                write!(f, "definition lookup refused by its items record: {error:?}")?
+            }
+            Err(DefinitionLost::Missing { item, what }) => {
+                write!(f, "definition lookup lacks {what} of {item:x}")?
+            }
+            Err(why) => {
+                write!(f, "definition lookup refused ({why:?}, crate row {:?})", self.krate)?
+            }
         }
         if let Some(version) = self.version {
             write!(f, " (crate version {version})")?;
@@ -94,8 +100,11 @@ impl fmt::Display for FactDefinition {
 }
 
 impl FactDefinition {
-    pub fn of<'n>(names: &'n super::source::Records<'n>, key: ItemKey, owner: Option<(ItemKey, u32)>) -> Self {
-
+    pub fn of<'n>(
+        names: &'n super::source::Records<'n>,
+        key: ItemKey,
+        owner: Option<(ItemKey, u32)>,
+    ) -> Self {
         let mut prefix = [0; 32];
         for (dst, src) in prefix.iter_mut().zip(key.0.to_be_bytes().iter()) {
             *dst = *src;
@@ -104,7 +113,8 @@ impl FactDefinition {
         let mut unresolved_in = None;
         let site = krate.ok_or(DefinitionLost::NoCrate).and_then(|krate| {
             let record = names.items_record(krate).ok_or(DefinitionLost::NoRecord)?;
-            let mut search = DefinitionSearch { names, record, key, owner, found: None, incomplete: None };
+            let mut search =
+                DefinitionSearch { names, record, key, owner, found: None, incomplete: None };
             let site = search.find();
             if site.is_err() {
                 unresolved_in = Some(record.name()?.to_owned());
@@ -141,7 +151,13 @@ impl<'n> DefinitionSearch<'n> {
             if let Some(lib) = self.names.key_beginning(owner.0.to_be_bytes()) {
                 if let Some(row) = self.record.item(lib)? {
                     if matches!(row.kind, ItemKind::Function | ItemKind::TypeAlias) {
-                        let decl = Declaration { container: lib, lib, checker: owner, kind: row.kind, member: None };
+                        let decl = Declaration {
+                            container: lib,
+                            lib,
+                            checker: owner,
+                            kind: row.kind,
+                            member: None,
+                        };
                         return self.opaque(decl)?.ok_or(DefinitionLost::NoMatch);
                     }
                 }
@@ -150,26 +166,57 @@ impl<'n> DefinitionSearch<'n> {
         if self.owner.is_none() {
             if let Some(lib) = self.names.key_beginning(self.key.0.to_be_bytes()) {
                 if let Some(row) = self.record.item(lib)? {
-                    let decl = Declaration { container: lib, lib, checker: self.key, kind: row.kind, member: None };
+                    let decl = Declaration {
+                        container: lib,
+                        lib,
+                        checker: self.key,
+                        kind: row.kind,
+                        member: None,
+                    };
                     return self.show_item(decl, row.kind.name());
                 }
                 if let Some((adt, index)) = self.record.variant_home(lib)? {
-                    let decl = Declaration { container: adt, lib, checker: self.key, kind: ItemKind::Variant, member: None };
+                    let decl = Declaration {
+                        container: adt,
+                        lib,
+                        checker: self.key,
+                        kind: ItemKind::Variant,
+                        member: None,
+                    };
                     let text = self.text(decl)?;
                     let lowered = self.lower(decl, text)?;
                     let view = lowered.view();
-                    let missing = || DefinitionLost::Missing { item: lib, what: "the variant's name range" };
-                    let rows = view.rows(view.list(blaze_zir::body::head::FIELDS)).map_err(|_| missing())?;
+                    let missing =
+                        || DefinitionLost::Missing { item: lib, what: "the variant's name range" };
+                    let rows = view
+                        .rows(view.list(blaze_zir::body::head::FIELDS))
+                        .map_err(|_| missing())?;
                     let index = usize::try_from(index).map_err(|_| missing())?;
-                    let variant = blaze_zir::body::form::Variant::decode(*rows.get(index).ok_or_else(missing)?).map_err(|_| missing())?;
+                    let variant = blaze_zir::body::form::Variant::decode(
+                        *rows.get(index).ok_or_else(missing)?,
+                    )
+                    .map_err(|_| missing())?;
                     let name = view.name_range(variant.name).map_err(|_| missing())?;
-                    return self.show(decl, "variant", None, view.site(name).map_err(|_| missing())?, view.text_at(name).map_err(|_| missing())?);
+                    return self.show(
+                        decl,
+                        "variant",
+                        None,
+                        view.site(name).map_err(|_| missing())?,
+                        view.text_at(name).map_err(|_| missing())?,
+                    );
                 }
                 if let Some(module) = self.record.module(lib)? {
-                    let path = module.path.ok_or(DefinitionLost::Missing { item: lib, what: "the module's path" })?;
+                    let path = module
+                        .path
+                        .ok_or(DefinitionLost::Missing { item: lib, what: "the module's path" })?;
                     let mut words = path.to_owned();
                     words.push_str(" (the module row has no declaration range)");
-                    return Ok(DefinitionSite { words, kind: "module", opaque: None, unmapped: None });
+                    return Ok(DefinitionSite {
+                        words,
+                        kind: "module",
+                        opaque: None,
+                        unmapped: None,
+                    });
                 }
             }
         }
@@ -186,12 +233,20 @@ impl<'n> DefinitionSearch<'n> {
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let lib = self.record.owned_key_at(mid)?.ok_or(DefinitionLost::NoRecord)?;
-            if checker_of(lib) < lookup { lo = mid + 1; } else { hi = mid; }
+            if checker_of(lib) < lookup {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
         }
         if let Some(lib) = self.record.owned_key_at(lo)? {
             if checker_of(lib) == lookup {
                 if let Some((container, _)) = self.record.member_owner(lib)? {
-                    if self.record.owned_key_at(lo + 1)?.is_some_and(|next| checker_of(next) == lookup) {
+                    if self
+                        .record
+                        .owned_key_at(lo + 1)?
+                        .is_some_and(|next| checker_of(next) == lookup)
+                    {
                         return Err(DefinitionLost::Ambiguous);
                     }
                     self.members(container, Some(lib))?;
@@ -207,15 +262,30 @@ impl<'n> DefinitionSearch<'n> {
             let decl = Declaration { container: lib, lib, checker, kind: row.kind, member: None };
             match row.kind {
                 ItemKind::Trait | ItemKind::Impl => self.members(lib, None)?,
-                ItemKind::Struct if row.ctor && member_key_of(checker, MemberKind::Ctor, "") == self.key => {
+                ItemKind::Struct
+                    if row.ctor && member_key_of(checker, MemberKind::Ctor, "") == self.key =>
+                {
                     let site = self.show_item(decl, "constructor")?;
                     self.put(site)?;
                 }
                 ItemKind::Function | ItemKind::TypeAlias => self.candidate(decl)?,
-                ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::TraitAlias
-                | ItemKind::Const | ItemKind::Static | ItemKind::Module | ItemKind::Use
-                | ItemKind::MacroRules | ItemKind::Macro2 | ItemKind::MacroCall | ItemKind::ExternBlock
-                | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Error | ItemKind::Unhandled => {}
+                ItemKind::Struct
+                | ItemKind::Enum
+                | ItemKind::Union
+                | ItemKind::TraitAlias
+                | ItemKind::Const
+                | ItemKind::Static
+                | ItemKind::Module
+                | ItemKind::Use
+                | ItemKind::MacroRules
+                | ItemKind::Macro2
+                | ItemKind::MacroCall
+                | ItemKind::ExternBlock
+                | ItemKind::ExternCrate
+                | ItemKind::Variant
+                | ItemKind::Field
+                | ItemKind::Error
+                | ItemKind::Unhandled => {}
             }
         }
         self.take()
@@ -233,42 +303,62 @@ impl<'n> DefinitionSearch<'n> {
         use super::keys::{checker_of, member_key_of, member_kind};
         let mut result = Ok(());
         self.names.each_member(container, &mut |m| {
-            if result.is_err() || only.is_some_and(|lib| m.key != lib) { return; }
+            if result.is_err() || only.is_some_and(|lib| m.key != lib) {
+                return;
+            }
             let Some(name) = m.name else { return };
             let Some(kind) = member_kind(m.kind) else { return };
             let checker = member_key_of(checker_of(container), kind, name);
-            let decl = Declaration { container, lib: m.key, checker, kind: m.kind, member: Some(m) };
+            let decl =
+                Declaration { container, lib: m.key, checker, kind: m.kind, member: Some(m) };
             result = if self.owner.is_none() && (checker == self.key || only == Some(m.key)) {
                 self.show_item(decl, m.kind.name()).and_then(|site| self.put(site))
             } else if m.kind == ItemKind::Function {
                 self.candidate(decl)
-            } else { Ok(()) };
+            } else {
+                Ok(())
+            };
         });
         result
     }
 
     fn text(&self, decl: Declaration<'n>) -> Result<&'n str, DefinitionLost> {
-        decl.member.map(|m| m.text).or_else(|| self.names.text_of(decl.container).map(|it| it.text))
+        decl.member
+            .map(|m| m.text)
+            .or_else(|| self.names.text_of(decl.container).map(|it| it.text))
             .ok_or(DefinitionLost::Missing { item: decl.lib, what: "the item text" })
     }
 
-    fn lower<'t>(&self, decl: Declaration<'_>, text: &'t str) -> Result<blaze_zir::body::ZirBody<'t>, DefinitionLost> {
+    fn lower<'t>(
+        &self,
+        decl: Declaration<'_>,
+        text: &'t str,
+    ) -> Result<blaze_zir::body::ZirBody<'t>, DefinitionLost> {
         let missing = |what| DefinitionLost::Missing { item: decl.lib, what };
         let krate = self.names.crate_of(decl.container).ok_or(DefinitionLost::NoCrate)?;
         let atoms = self.names.cfg_atoms(krate).ok_or_else(|| missing("the crate's cfg"))?;
         let context = if decl.member.is_some()
-            && matches!(self.names.detail_of(decl.container), Some(blaze_surface::ItemDetail::Trait))
-        {
+            && matches!(
+                self.names.detail_of(decl.container),
+                Some(blaze_surface::ItemDetail::Trait)
+            ) {
             blaze_zir::body::ItemContext::Trait
         } else {
             blaze_zir::body::ItemContext::TopLevel
         };
-        blaze_zir::body::lower_signature_in_context(text, self.record.edition(), context, &mut super::heads::CrateCfg::of(self.names, krate, atoms))
-            .map_err(|_| missing("a readable signature"))
+        blaze_zir::body::lower_signature_in_context(
+            text,
+            self.record.edition(),
+            context,
+            &mut super::heads::CrateCfg::of(self.names, krate, atoms),
+        )
+        .map_err(|_| missing("a readable signature"))
     }
 
     fn candidate(&mut self, decl: Declaration<'n>) -> Result<(), DefinitionLost> {
-        if self.owner.is_some_and(|(owner, _)| owner != decl.checker) { return Ok(()); }
+        if self.owner.is_some_and(|(owner, _)| owner != decl.checker) {
+            return Ok(());
+        }
         match self.opaque(decl) {
             Ok(Some(site)) => self.put(site),
             Ok(None) => Ok(()),
@@ -286,59 +376,95 @@ impl<'n> DefinitionSearch<'n> {
         use blaze_zir::body::{form::TypeId, head, machine::sig};
         let text = self.text(decl)?;
         let alias = decl.kind == ItemKind::TypeAlias;
-        let has_key = |n| self.owner.map_or(true, |(_, tagged)| super::tait::of_alias(tagged) == alias && (tagged & !super::tait::ALIAS_OPAQUE) == n)
-            && opaque_key(decl.checker, n) == self.key;
+        let has_key = |n| {
+            self.owner.map_or(true, |(_, tagged)| {
+                super::tait::of_alias(tagged) == alias && (tagged & !super::tait::ALIAS_OPAQUE) == n
+            }) && opaque_key(decl.checker, n) == self.key
+        };
         // Without a macro, each numbered opaque needs one written 'impl', apart from
         // the implicit future. This upper bound only skips impossible key matches.
         if (alias || !text.contains('!')) && self.owner.is_none() {
             let max = text.matches("impl").count() + usize::from(!alias && text.contains("async"));
-            if !(0..max).any(|n| u32::try_from(n).is_ok_and(has_key)) { return Ok(None); }
+            if !(0..max).any(|n| u32::try_from(n).is_ok_and(has_key)) {
+                return Ok(None);
+            }
         }
         let lowered = self.lower(decl, text)?;
         let view = lowered.view();
         let missing = |what| DefinitionLost::Missing { item: decl.lib, what };
-        let first = u32::from(!alias && *view.head.get(head::FLAGS).ok_or_else(|| missing("signature flags"))? & sig::ASYNC != 0);
+        let first = u32::from(
+            !alias
+                && *view.head.get(head::FLAGS).ok_or_else(|| missing("signature flags"))?
+                    & sig::ASYNC
+                    != 0,
+        );
         if first == 1 && has_key(0) {
             let end = match view.head_opt(head::FN_TEXT_PREFIX) {
-                Some(n) => usize::try_from(n).ok().and_then(|n| text.get(..n))
+                Some(n) => usize::try_from(n)
+                    .ok()
+                    .and_then(|n| text.get(..n))
                     .ok_or_else(|| missing("the async signature's prefix"))?,
                 None => text,
             };
-            let len = u32::try_from(end.len()).map_err(|_| missing("a representable async signature length"))?;
+            let len = u32::try_from(end.len())
+                .map_err(|_| missing("a representable async signature length"))?;
             return self.show(decl, "async fn", Some(0), Range::new(0, len), end).map(Some);
         }
         let Some(root) = view.head_opt(head::TY).map(TypeId) else { return Ok(None) };
         let mut ids = std::vec::Vec::new();
-        let macros = super::types::return_impls(&view, root, &mut ids).map_err(|_| missing("opaque syntax numbering"))?;
+        let macros = super::types::return_impls(&view, root, &mut ids)
+            .map_err(|_| missing("opaque syntax numbering"))?;
         let expanded;
         let mut offset = 0;
         let opaque_view = if macros && !alias {
             let at = view.type_range(root).map_err(|_| missing("the return type's range"))?;
             let range = view.site(at).map_err(|_| missing("the return type's site"))?;
             let written = view.text_at(at).map_err(|_| missing("the return type's text"))?;
-            let module = self.names.home_of(decl.container).ok_or_else(|| missing("the defining module"))?;
-            let marks = super::item_site::member_marks(self.names, decl.container, decl.member.and_then(|m| m.written_by), text)
-                .map_err(|_| missing("the defining signature's token marks"))?;
-            expanded = super::type_expand::expand_type_text(self.names, module, decl.lib, written, marks, range)
-                .map_err(|_| missing("the expanded return type"))?;
+            let module =
+                self.names.home_of(decl.container).ok_or_else(|| missing("the defining module"))?;
+            let marks = super::item_site::member_marks(
+                self.names,
+                decl.container,
+                decl.member.and_then(|m| m.written_by),
+                text,
+            )
+            .map_err(|_| missing("the defining signature's token marks"))?;
+            expanded = super::type_expand::expand_type_text(
+                self.names, module, decl.lib, written, marks, range,
+            )
+            .map_err(|_| missing("the expanded return type"))?;
             ids.clear();
-            if super::types::return_impls(&expanded.view(), expanded.root, &mut ids).map_err(|_| missing("the expanded opaque types"))? {
+            if super::types::return_impls(&expanded.view(), expanded.root, &mut ids)
+                .map_err(|_| missing("the expanded opaque types"))?
+            {
                 return Err(missing("the remaining type macro's expansion"));
             }
             offset = range.start;
             expanded.view()
-        } else { view };
+        } else {
+            view
+        };
         for (j, t) in ids.into_iter().enumerate() {
-            let n = u32::try_from(j).ok().and_then(|j| first.checked_add(j)).ok_or_else(|| missing("a representable opaque ordinal"))?;
-            if !has_key(n) { continue; }
+            let n = u32::try_from(j)
+                .ok()
+                .and_then(|j| first.checked_add(j))
+                .ok_or_else(|| missing("a representable opaque ordinal"))?;
+            if !has_key(n) {
+                continue;
+            }
             let at = opaque_view.type_range(t).map_err(|_| missing("the opaque type's range"))?;
             let site = opaque_view.site(at).map_err(|_| missing("the opaque type's source"))?;
             let snippet = opaque_view.text_at(at).map_err(|_| missing("the opaque type's text"))?;
             // For an expanded term, site() projects through the lowering's expansion_calls
             // to its outermost call in the WRITTEN return text. Only then move into the item.
-            let start = offset.checked_add(site.start).ok_or_else(|| missing("the opaque type's item-relative start"))?;
-            let end = offset.checked_add(site.end).ok_or_else(|| missing("the opaque type's item-relative end"))?;
-            let mut shown = self.show(decl, decl.kind.name(), Some(n), Range::new(start, end), snippet)?;
+            let start = offset
+                .checked_add(site.start)
+                .ok_or_else(|| missing("the opaque type's item-relative start"))?;
+            let end = offset
+                .checked_add(site.end)
+                .ok_or_else(|| missing("the opaque type's item-relative end"))?;
+            let mut shown =
+                self.show(decl, decl.kind.name(), Some(n), Range::new(start, end), snippet)?;
             if at.in_expansion() {
                 shown.words.push_str(" (range of the type macro call, text from its expansion)");
             }
@@ -347,58 +473,117 @@ impl<'n> DefinitionSearch<'n> {
         Ok(None)
     }
 
-    fn show_item(&self, decl: Declaration<'n>, kind: &'static str) -> Result<DefinitionSite, DefinitionLost> {
+    fn show_item(
+        &self,
+        decl: Declaration<'n>,
+        kind: &'static str,
+    ) -> Result<DefinitionSite, DefinitionLost> {
         let text = self.text(decl)?;
-        let len = u32::try_from(text.len()).map_err(|_| DefinitionLost::Missing { item: decl.lib, what: "a representable item length" })?;
+        let len = u32::try_from(text.len()).map_err(|_| DefinitionLost::Missing {
+            item: decl.lib,
+            what: "a representable item length",
+        })?;
         self.show(decl, kind, None, Range::new(0, len), text)
     }
 
-    fn show(&self, decl: Declaration<'n>, kind: &'static str, opaque: Option<u32>, range: Range, snippet: &str) -> Result<DefinitionSite, DefinitionLost> {
+    fn show(
+        &self,
+        decl: Declaration<'n>,
+        kind: &'static str,
+        opaque: Option<u32>,
+        range: Range,
+        snippet: &str,
+    ) -> Result<DefinitionSite, DefinitionLost> {
         use core::fmt::Write;
         let missing = |what| DefinitionLost::Missing { item: decl.lib, what };
-        let mut words = lib_path(self.names, decl.lib).ok_or_else(|| missing("the definition's path"))?;
+        let mut words =
+            lib_path(self.names, decl.lib).ok_or_else(|| missing("the definition's path"))?;
         let crate_name = self.record.name()?;
         if words.split("::").next() != Some(crate_name) {
             words.insert_str(0, "::");
             words.insert_str(0, crate_name);
         }
         let krate = self.names.crate_of(decl.container).ok_or(DefinitionLost::NoCrate)?;
-        let (at, start) = self.names.item_start(decl.container).ok_or_else(|| missing("the declaration's position"))?;
+        let (at, start) = self
+            .names
+            .item_start(decl.container)
+            .ok_or_else(|| missing("the declaration's position"))?;
         let (at, start) = if let Some(member) = decl.member {
             if let Some(call) = member.written_by {
                 let at = blaze_scope::resolve::At::Expansion(call);
-                let text = self.names.whole_text(krate, at).ok_or_else(|| missing("the expansion's text"))?;
-                (at, blaze_scope::expansion_origins::offset_in(text, member.text).ok_or_else(|| missing("the member's expansion range"))?)
+                let text = self
+                    .names
+                    .whole_text(krate, at)
+                    .ok_or_else(|| missing("the expansion's text"))?;
+                (
+                    at,
+                    blaze_scope::expansion_origins::offset_in(text, member.text)
+                        .ok_or_else(|| missing("the member's expansion range"))?,
+                )
             } else {
-                let whole = self.names.text_of(decl.container).ok_or_else(|| missing("the container text"))?;
-                let offset = blaze_scope::expansion_origins::offset_in(whole.text, member.text).ok_or_else(|| missing("the member's range"))?;
-                (at, start.checked_add(offset).ok_or_else(|| missing("the member's absolute start"))?)
+                let whole = self
+                    .names
+                    .text_of(decl.container)
+                    .ok_or_else(|| missing("the container text"))?;
+                let offset = blaze_scope::expansion_origins::offset_in(whole.text, member.text)
+                    .ok_or_else(|| missing("the member's range"))?;
+                (
+                    at,
+                    start
+                        .checked_add(offset)
+                        .ok_or_else(|| missing("the member's absolute start"))?,
+                )
             }
-        } else { (at, start) };
+        } else {
+            (at, start)
+        };
         let mut unmapped = None;
         match at {
             blaze_scope::resolve::At::File(file) => {
-                let file_name = self.names.file_shown(krate, file).ok_or_else(|| missing("the file path"))?;
-                let file_text = self.names.file_text(krate, file).ok_or_else(|| missing("the current file text"))?;
-                let position = start.checked_add(range.start).ok_or_else(|| missing("the absolute source position"))?;
-                let position = usize::try_from(position).map_err(|_| missing("the absolute source position"))?;
-                let before = file_text.get(..position).ok_or_else(|| missing("a UTF-8 source position"))?;
+                let file_name =
+                    self.names.file_shown(krate, file).ok_or_else(|| missing("the file path"))?;
+                let file_text = self
+                    .names
+                    .file_text(krate, file)
+                    .ok_or_else(|| missing("the current file text"))?;
+                let position = start
+                    .checked_add(range.start)
+                    .ok_or_else(|| missing("the absolute source position"))?;
+                let position = usize::try_from(position)
+                    .map_err(|_| missing("the absolute source position"))?;
+                let before =
+                    file_text.get(..position).ok_or_else(|| missing("a UTF-8 source position"))?;
                 let line = 1 + before.bytes().filter(|&b| b == b'\n').count();
                 let col = 1 + before.rsplit('\n').next().map_or(0, |s| s.chars().count());
-                write!(words, " at {file_name}:{line}:{col}").map_err(|_| missing("the formatted definition"))?;
+                write!(words, " at {file_name}:{line}:{col}")
+                    .map_err(|_| missing("the formatted definition"))?;
             }
             blaze_scope::resolve::At::Expansion(call) => {
                 let placed = match decl.member {
-                    Some(m) => super::expansion_origin::file_member_range(self.names, decl.container, m.text, blaze_typeck::Range { start: range.start, end: range.end }),
-                    None => super::expansion_origin::file_range(self.names, Some(decl.container), blaze_typeck::Range { start: range.start, end: range.end }),
+                    Some(m) => super::expansion_origin::file_member_range(
+                        self.names,
+                        decl.container,
+                        m.text,
+                        blaze_typeck::Range { start: range.start, end: range.end },
+                    ),
+                    None => super::expansion_origin::file_range(
+                        self.names,
+                        Some(decl.container),
+                        blaze_typeck::Range { start: range.start, end: range.end },
+                    ),
                 };
                 match placed {
                     super::expansion_origin::Filed::Unmapped(why) => {
                         unmapped = Some(why);
-                        write!(words, " in expansion {call:x}").map_err(|_| missing("the formatted definition"))?;
+                        write!(words, " in expansion {call:x}")
+                            .map_err(|_| missing("the formatted definition"))?;
                     }
-                    super::expansion_origin::Filed::Own | super::expansion_origin::Filed::Text { .. }
-                    | super::expansion_origin::Filed::Call { .. } => write!(words, " (expansion {call:x}, {placed})").map_err(|_| missing("the formatted definition"))?,
+                    super::expansion_origin::Filed::Own
+                    | super::expansion_origin::Filed::Text { .. }
+                    | super::expansion_origin::Filed::Call { .. } => {
+                        write!(words, " (expansion {call:x}, {placed})")
+                            .map_err(|_| missing("the formatted definition"))?
+                    }
                 }
             }
         }
@@ -456,7 +641,12 @@ impl ItemShown {
     /// a local item (`a::f::m`); its key is its own. The walk goes through at most 64 owners
     /// (rule 18). Past that, or at a segment no declaration names, this is [`ItemShown::of`]'s
     /// answer, never a guess.
-    pub(crate) fn of_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &super::heads::Store<'n>, k: ItemKey) -> ItemShown {
+    pub(crate) fn of_in<'n, S: NamesSource<'n>>(
+        names: S,
+        keys: &Keys,
+        store: &super::heads::Store<'n>,
+        k: ItemKey,
+    ) -> ItemShown {
         let mut idents: std::vec::Vec<String> = std::vec::Vec::new();
         let mut at = k;
         for _ in 0..64 {
@@ -466,7 +656,8 @@ impl ItemShown {
                 }
                 let outer = Self::of(names, keys, at);
                 idents.reverse();
-                let path = outer.path.map(|p| format!("{p}::{}", idents.join("::")).into_boxed_str());
+                let path =
+                    outer.path.map(|p| format!("{p}::{}", idents.join("::")).into_boxed_str());
                 return ItemShown { path, written: outer.written, key: k.0.to_be_bytes() };
             };
             match super::row_path::RowPath::of(names, keys, store, at) {
@@ -516,7 +707,11 @@ impl fmt::Display for ItemShown {
         match &self.path {
             Some(p) => {
                 write!(f, "{p} (key ")?;
-                self.key.get(TAIL).ok_or(fmt::Error)?.iter().try_for_each(|b| write!(f, "{b:02x}"))?;
+                self.key
+                    .get(TAIL)
+                    .ok_or(fmt::Error)?
+                    .iter()
+                    .try_for_each(|b| write!(f, "{b:02x}"))?;
                 write!(f, ")")
             }
             None => {
@@ -596,7 +791,9 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
         Some((owner, name)) => (owner, Some(name)),
         None => match names.variant_of(lib) {
             // A variant has no item row (no `name_of`): its name is its enum's list's.
-            Some((enum_, index)) => (enum_, Some(names.variants(enum_)?.get(usize::try_from(index).ok()?)?.name)),
+            Some((enum_, index)) => {
+                (enum_, Some(names.variants(enum_)?.get(usize::try_from(index).ok()?)?.name))
+            }
             None => (lib, None),
         },
     };
@@ -621,7 +818,8 @@ fn lib_path<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Option<String> {
             None => {
                 // Module keys (e.g. `PathError::module`) live in `T_MODULES`, not `T_ITEMS`.
                 // A block's `self` is its nearest written ancestor, never the block itself.
-                if last.is_some() || !matches!(names.written_module(owner, 0), Ok(m) if m == owner) {
+                if last.is_some() || !matches!(names.written_module(owner, 0), Ok(m) if m == owner)
+                {
                     return None;
                 }
                 return Some(shown_segments(names, owner)?.join("::"));
@@ -728,7 +926,8 @@ pub(crate) fn write_impl_shown(header: &str, out: &mut dyn fmt::Write) {
             at = string_end(bytes, at);
         } else {
             at += 1;
-            while bytes.get(at).is_some_and(|&b| !b.is_ascii_whitespace() && b != b'/' && b != b'"') {
+            while bytes.get(at).is_some_and(|&b| !b.is_ascii_whitespace() && b != b'/' && b != b'"')
+            {
                 at += 1;
             }
         }
@@ -743,7 +942,9 @@ pub(crate) fn write_impl_shown(header: &str, out: &mut dyn fmt::Write) {
 fn string_end(bytes: &[u8], at: usize) -> usize {
     let mut i = at + 1;
     while let Some(&b) = bytes.get(i) {
-        if b == b'"' { break; }
+        if b == b'"' {
+            break;
+        }
         i += if b == b'\\' { 2 } else { 1 };
     }
     (i + 1).min(bytes.len())
@@ -818,7 +1019,13 @@ fn want_shown<'n, S: NamesSource<'n>>(names: S, w: Want) -> String {
         Want::Impl(k) => ("the header of", k),
         Want::Fn(k) => ("the signature of", k),
         Want::Members(k) => ("the members' predicates and signatures of", k),
-        Want::MemberFn(k, f) => return format!("the signature of member fn (key {:032x}) of {}", f.0, ItemShown::of_lib(names, k)),
+        Want::MemberFn(k, f) => {
+            return format!(
+                "the signature of member fn (key {:032x}) of {}",
+                f.0,
+                ItemShown::of_lib(names, k)
+            );
+        }
     };
     format!("{what} {}", ItemShown::of_lib(names, k))
 }
@@ -829,7 +1036,11 @@ fn want_shown<'n, S: NamesSource<'n>>(names: S, w: Want) -> String {
 /// by its PATH (never a key or a range, so one cause of many bodies is one line); an item the
 /// names source holds no path for says so. The whole refusal, keys and all, stays in the
 /// finding's detail.
-pub(crate) fn check_fail_class<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &super::check::CheckFail) -> String {
+pub(crate) fn check_fail_class<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    e: &super::check::CheckFail,
+) -> String {
     use super::check::CheckFail;
     let path = |k: ItemKey| -> String {
         match ItemShown::of(names, keys, k).path() {
@@ -845,49 +1056,93 @@ pub(crate) fn check_fail_class<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e:
     };
     match e {
         CheckFail::Gap { gaps, .. } => match gaps.first() {
-            Some(first @ (super::world_items::Gap::Hidden(_) | super::world_items::Gap::HiddenRow { .. } | super::world_items::Gap::CoroutineRow { .. })) => first.to_string(),
-            Some(first) => format!("a question the world cannot answer yet ({})", debug_class(&format!("{first:?}"), 2)),
+            Some(
+                first @ (super::world_items::Gap::Hidden(_)
+                | super::world_items::Gap::HiddenRow { .. }
+                | super::world_items::Gap::CoroutineRow { .. }),
+            ) => first.to_string(),
+            Some(first) => format!(
+                "a question the world cannot answer yet ({})",
+                debug_class(&format!("{first:?}"), 2)
+            ),
             None => String::from("a question the world cannot answer yet"),
         },
         CheckFail::NothingToFill { questions, .. } => match questions.first() {
-            Some(q) => format!("the checker needs a record the world noted nothing to make for ({})", debug_class(&format!("{q:?}"), 1)),
+            Some(q) => format!(
+                "the checker needs a record the world noted nothing to make for ({})",
+                debug_class(&format!("{q:?}"), 1)
+            ),
             None => String::from("the checker needs a record the world noted nothing to make for"),
         },
-        CheckFail::Head { error, .. } => format!("a head the store could not make: {}", head_error_shown(names, error)),
+        CheckFail::Head { error, .. } => {
+            format!("a head the store could not make: {}", head_error_shown(names, error))
+        }
         CheckFail::Buckets { error, .. } => match error {
-            super::buckets::Unfilled::Impl(k) => format!("the candidate impl {} has no header in the store when its question is answered", lib(*k)),
-            super::buckets::Unfilled::Fn(k) => format!("the inherent impl fn {} has no `self` flag in its impl's head", path(*k)),
+            super::buckets::Unfilled::Impl(k) => format!(
+                "the candidate impl {} has no header in the store when its question is answered",
+                lib(*k)
+            ),
+            super::buckets::Unfilled::Fn(k) => {
+                format!("the inherent impl fn {} has no `self` flag in its impl's head", path(*k))
+            }
             super::buckets::Unfilled::Rows(why) => format!("filing an impl answer: {why}"),
             super::buckets::Unfilled::Sight(why) => format!("{why}"),
         },
-        CheckFail::Tables { error, .. } => format!("the impl tables could not file a question's impls: {error}"),
+        CheckFail::Tables { error, .. } => {
+            format!("the impl tables could not file a question's impls: {error}")
+        }
         // By path, never the key (one cause of many bodies is one line).
         CheckFail::ImplQuestion { error, .. } => match error {
-            super::buckets::ImplQuestionError::NoLibraryKey { of, key } => format!("{of}, {}, has no library key, so no impl of it can be asked for", path(*key)),
+            super::buckets::ImplQuestionError::NoLibraryKey { of, key } => format!(
+                "{of}, {}, has no library key, so no impl of it can be asked for",
+                path(*key)
+            ),
             other => format!("an impl question could not be asked: {other}"),
         },
-        CheckFail::Check { error, .. } => format!("the checker stopped: {}", check_error_class(&path, error)),
+        CheckFail::Check { error, .. } => {
+            format!("the checker stopped: {}", check_error_class(&path, error))
+        }
         CheckFail::Diags { .. } => String::from("the check found errors"),
         // The first hole of the last round, its item by path.
         CheckFail::Rounds { rounds, last, .. } => match last.first() {
             Some(q) => match super::body_reads::question_item(q) {
-                Some(k) => format!("still asking after {rounds} rounds ({} of {})", debug_class(&format!("{q:?}"), 1), path(k)),
-                None => format!("still asking after {rounds} rounds ({})", debug_class(&format!("{q:?}"), 1)),
+                Some(k) => format!(
+                    "still asking after {rounds} rounds ({} of {})",
+                    debug_class(&format!("{q:?}"), 1),
+                    path(k)
+                ),
+                None => format!(
+                    "still asking after {rounds} rounds ({})",
+                    debug_class(&format!("{q:?}"), 1)
+                ),
             },
             None => format!("still asking after {rounds} rounds"),
         },
-        CheckFail::Const { shown, error, .. } => format!("the constant `{shown}` an array length names has no value ({})", debug_class(&format!("{error:?}"), 2)),
+        CheckFail::Const { shown, error, .. } => format!(
+            "the constant `{shown}` an array length names has no value ({})",
+            debug_class(&format!("{error:?}"), 2)
+        ),
         CheckFail::Resolve { item, error, .. } => {
             let why = match error {
-                blaze_typeck::ResolveError::Missing(q) => format!("the world has no answer to {}", debug_class(&format!("{q:?}"), 1)),
-                blaze_typeck::ResolveError::NoImpl { trait_, .. } => format!("no impl of {} holds", path(*trait_)),
-                blaze_typeck::ResolveError::Overlap { trait_, .. } => format!("two impls of {} hold", path(*trait_)),
-                blaze_typeck::ResolveError::NotGround { .. } => String::from("an argument is not ground"),
+                blaze_typeck::ResolveError::Missing(q) => {
+                    format!("the world has no answer to {}", debug_class(&format!("{q:?}"), 1))
+                }
+                blaze_typeck::ResolveError::NoImpl { trait_, .. } => {
+                    format!("no impl of {} holds", path(*trait_))
+                }
+                blaze_typeck::ResolveError::Overlap { trait_, .. } => {
+                    format!("two impls of {} hold", path(*trait_))
+                }
+                blaze_typeck::ResolveError::NotGround { .. } => {
+                    String::from("an argument is not ground")
+                }
                 blaze_typeck::ResolveError::Check(c) => check_error_class(&path, c),
             };
             format!("instance resolution of the call of {} failed: {why}", path(*item))
         }
-        CheckFail::ReadsDiffer { .. } => String::from("checked again, the body read other answers than its first check (rule 21)"),
+        CheckFail::ReadsDiffer { .. } => String::from(
+            "checked again, the body read other answers than its first check (rule 21)",
+        ),
         CheckFail::InlineFor { why, .. } => (*why).into(),
     }
 }
@@ -897,45 +1152,85 @@ fn check_error_class(path: &dyn Fn(ItemKey) -> String, e: &blaze_typeck::CheckEr
     use blaze_typeck::CheckError as E;
     match e {
         E::Limit(l) => format!("a bound of the checker passed ({l:?})"),
-        E::Malformed(blaze_typeck::Malformed::CoroutineFactsMissing { reader, at, owner, ordinal }) => {
+        E::Malformed(blaze_typeck::Malformed::CoroutineFactsMissing {
+            reader,
+            at,
+            owner,
+            ordinal,
+        }) => {
             let mut text = path(*reader);
-            let _ = fmt::Write::write_fmt(&mut text, format_args!(
-                " at item bytes {}..{} needs the checked output and stored types of coroutine #{ordinal} of {}: the auto trait of another fn's future needs its witness record",
-                at.start, at.end, path(*owner)
-            ));
+            let _ = fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    " at item bytes {}..{} needs the checked output and stored types of coroutine #{ordinal} of {}: the auto trait of another fn's future needs its witness record",
+                    at.start,
+                    at.end,
+                    path(*owner)
+                ),
+            );
             text
         }
-        E::Malformed(blaze_typeck::Malformed::BodyTypeInRecord(blaze_typeck::Question::Coroutine(owner, ordinal))) => {
+        E::Malformed(blaze_typeck::Malformed::BodyTypeInRecord(
+            blaze_typeck::Question::Coroutine(owner, ordinal),
+        )) => {
             let mut text = path(*owner);
-            let _ = fmt::Write::write_fmt(&mut text, format_args!(
-                ", coroutine #{ordinal}: the importer cannot reconstruct its output and stored types from the defining body's record"
-            ));
+            let _ = fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    ", coroutine #{ordinal}: the importer cannot reconstruct its output and stored types from the defining body's record"
+                ),
+            );
             text
         }
         E::Malformed(blaze_typeck::Malformed::FutureIdentity { owner, block, at }) => {
             let mut text = path(*owner);
-            let _ = fmt::Write::write_fmt(&mut text, format_args!(
-                " at item bytes {}..{} has no coroutine ordinal for future expression {}", at.start, at.end, block.0
-            ));
+            let _ = fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    " at item bytes {}..{} has no coroutine ordinal for future expression {}",
+                    at.start, at.end, block.0
+                ),
+            );
             text
         }
-        E::Malformed(blaze_typeck::Malformed::NestedFutureIdentity { owner, ordinal, block, reader }) => {
+        E::Malformed(blaze_typeck::Malformed::NestedFutureIdentity {
+            owner,
+            ordinal,
+            block,
+            reader,
+        }) => {
             let mut text = path(*owner);
-            let _ = fmt::Write::write_fmt(&mut text, format_args!(
-                ", coroutine #{ordinal}: nested future expression {} needs its owner-qualified coroutine ordinal", block.0
-            ));
+            let _ = fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    ", coroutine #{ordinal}: nested future expression {} needs its owner-qualified coroutine ordinal",
+                    block.0
+                ),
+            );
             if let Some((item, range)) = reader {
-                let _ = fmt::Write::write_fmt(&mut text, format_args!(
-                    " at item bytes {}..{} of {}", range.start, range.end, path(*item)
-                ));
+                let _ = fmt::Write::write_fmt(
+                    &mut text,
+                    format_args!(
+                        " at item bytes {}..{} of {}",
+                        range.start,
+                        range.end,
+                        path(*item)
+                    ),
+                );
             }
             text
         }
-        E::Malformed(blaze_typeck::Malformed::FutureOutsideOwner { .. } | blaze_typeck::Malformed::CoroutineSubstitution { .. } | blaze_typeck::Malformed::BodyRecordCycle { .. }) => e.to_string(),
+        E::Malformed(
+            blaze_typeck::Malformed::FutureOutsideOwner { .. }
+            | blaze_typeck::Malformed::CoroutineSubstitution { .. }
+            | blaze_typeck::Malformed::BodyRecordCycle { .. },
+        ) => e.to_string(),
         E::Malformed(m) => format!("malformed input ({})", debug_class(&format!("{m:?}"), 1)),
         // Rule 19: the trait whose members the facts do not hold, by its path (the item is a
         // solver key: `assoc_def(trait, name)`, no item of the names).
-        E::Solve(blaze_solve::SolveError::Unsupported(blaze_solve::error::Unsupported::MemberNotFiled { trait_, .. })) => format!(
+        E::Solve(blaze_solve::SolveError::Unsupported(
+            blaze_solve::error::Unsupported::MemberNotFiled { trait_, .. },
+        )) => format!(
             "the trait solver needs the members of {} (an associated item of it is not filed: its bounds and default are not known)",
             path(ItemKey(trait_.0))
         ),
@@ -945,11 +1240,15 @@ fn check_error_class(path: &dyn Fn(ItemKey) -> String, e: &blaze_typeck::CheckEr
         // Rule 19: the fn whose future's record is missing, by its path.
         E::ForeignWitness { gap, item, ordinal: Some(ordinal), at } => format!(
             "{gap}: coroutine #{ordinal} of {} has only its check's superset interior (its defining body's flow was refused) at item bytes {}..{}",
-            path(*item), at.start, at.end
+            path(*item),
+            at.start,
+            at.end
         ),
         E::ForeignWitness { gap, item, ordinal: None, at } => format!(
             "{gap}: the hidden type of {} (another fn's future) has no record here at item bytes {}..{}",
-            path(*item), at.start, at.end
+            path(*item),
+            at.start,
+            at.end
         ),
         // Rule 19: the root trait and the undecided goal under it, each by its path.
         E::FutureWitnessGoal { trait_, undecided, .. } => {
@@ -959,26 +1258,53 @@ fn check_error_class(path: &dyn Fn(ItemKey) -> String, e: &blaze_typeck::CheckEr
             }
             text
         }
-        E::DynUndecided { trait_, .. } => format!("the dyn compatibility of {} is not decided", path(*trait_)),
-        E::UnknownInCleanBody { .. } => String::from("a body with no diagnostic recorded an unknown type (the checker's own invariant)"),
-        E::DiagWithoutPlace { code, .. } => format!("diagnostic {} has an empty range (the checker's own invariant)", code.code()),
-        E::ImplTraitArity { trait_, .. } => format!("an impl header of {} has the wrong number of trait arguments", path(*trait_)),
+        E::DynUndecided { trait_, .. } => {
+            format!("the dyn compatibility of {} is not decided", path(*trait_))
+        }
+        E::UnknownInCleanBody { .. } => String::from(
+            "a body with no diagnostic recorded an unknown type (the checker's own invariant)",
+        ),
+        E::DiagWithoutPlace { code, .. } => {
+            format!("diagnostic {} has an empty range (the checker's own invariant)", code.code())
+        }
+        E::ImplTraitArity { trait_, .. } => {
+            format!("an impl header of {} has the wrong number of trait arguments", path(*trait_))
+        }
         E::OpaqueHiddenUnknown { opaque, trait_ } => {
             let mut text = path(*trait_);
-            let _ = fmt::Write::write_fmt(&mut text, format_args!(" requires the defining body's hidden type for opaque {:032x}", opaque.0));
+            let _ = fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    " requires the defining body's hidden type for opaque {:032x}",
+                    opaque.0
+                ),
+            );
             text
         }
         E::OpaqueAutoUndecided { opaque, trait_, at, constituent } => {
             let mut text = path(*trait_);
-            let _ = fmt::Write::write_fmt(&mut text, format_args!(
-                " remains undecided for the supplied hidden type of opaque {:032x} at item bytes {}..{}", opaque.0, at.start, at.end
-            ));
+            let _ = fmt::Write::write_fmt(
+                &mut text,
+                format_args!(
+                    " remains undecided for the supplied hidden type of opaque {:032x} at item bytes {}..{}",
+                    opaque.0, at.start, at.end
+                ),
+            );
             if let Some((part, needed)) = constituent {
-                let _ = fmt::Write::write_fmt(&mut text, format_args!("; the stored type from {} requires {}", path(*part), path(*needed)));
+                let _ = fmt::Write::write_fmt(
+                    &mut text,
+                    format_args!(
+                        "; the stored type from {} requires {}",
+                        path(*part),
+                        path(*needed)
+                    ),
+                );
             }
             text
         }
-        E::TraitDefaultsNotKnown { trait_ } => format!("the defaults of {} were not read", path(*trait_)),
+        E::TraitDefaultsNotKnown { trait_ } => {
+            format!("the defaults of {} were not read", path(*trait_))
+        }
     }
 }
 
@@ -989,7 +1315,8 @@ fn debug_class(d: &str, depth: usize) -> String {
     let mut out = String::new();
     let mut rest = d;
     for _ in 0..depth {
-        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
+        let end =
+            rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
         let Some(name) = rest.get(..end) else { break };
         if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
             break;
@@ -1014,8 +1341,13 @@ pub(crate) fn head_error_shown<'n, S: NamesSource<'n>>(names: S, e: &HeadError) 
     let item = |k: LibKey| ItemShown::of_lib(names, k);
     match e {
         HeadError::NoText(k) => format!("the names library holds no text for item {}", item(*k)),
-        HeadError::Cfg(k) => format!("item {} could not be lowered due to malformed input or unanswered cfg atoms", item(*k)),
-        HeadError::NotAHead(k, what) => format!("item {} is {what}: no head is made for it under that want", item(*k)),
+        HeadError::Cfg(k) => format!(
+            "item {} could not be lowered due to malformed input or unanswered cfg atoms",
+            item(*k)
+        ),
+        HeadError::NotAHead(k, what) => {
+            format!("item {} is {what}: no head is made for it under that want", item(*k))
+        }
         HeadError::Cycle(ks) => {
             let mut out = String::from("these items need each other's heads in a cycle: [");
             for (i, k) in ks.iter().enumerate() {
@@ -1042,7 +1374,11 @@ pub(crate) fn head_error_shown<'n, S: NamesSource<'n>>(names: S, e: &HeadError) 
             want_shown(names, dependency.by),
             want_shown(names, dependency.need)
         ),
-        HeadError::Filed { location, what } => format!("the frozen head of {}, head {:?}: {what}", want_shown(names, location.0), location.1),
+        HeadError::Filed { location, what } => format!(
+            "the frozen head of {}, head {:?}: {what}",
+            want_shown(names, location.0),
+            location.1
+        ),
     }
 }
 
@@ -1068,9 +1404,15 @@ mod tests {
     #[test]
     fn an_impl_is_shown_from_its_first_token_on_one_line() {
         let raw_vec = "// FIXME(fee1-dead): temporary measure before rustfmt is bumped\nconst impl<T, A: [const] Allocator + [const] Destruct> RawVec<T, A>";
-        assert_eq!(impl_shown(raw_vec), "<const impl<T, A: [const] Allocator + [const] Destruct> RawVec<T, A>>");
+        assert_eq!(
+            impl_shown(raw_vec),
+            "<const impl<T, A: [const] Allocator + [const] Destruct> RawVec<T, A>>"
+        );
         let boxed = "/// docs\n#[rustc_const_unstable(feature = \"a]b\")] /* x /* y */ */ unsafe impl<#[may_dangle] T> Drop for Box<T>\nwhere\n    T: Sized, // why\n";
-        assert_eq!(impl_shown(boxed), "<unsafe impl<#[may_dangle] T> Drop for Box<T> where T: Sized,>");
+        assert_eq!(
+            impl_shown(boxed),
+            "<unsafe impl<#[may_dangle] T> Drop for Box<T> where T: Sized,>"
+        );
         assert_eq!(impl_shown("# [doc = \"//\"] impl Default for Stat"), "<impl Default for Stat>");
         assert_eq!(impl_shown("impl Default for stat"), "<impl Default for stat>");
         let raw_doc = "#[cfg_attr(feature = \"arrow\", doc = r##\"let x = \"a]b\";\"##)]\nimpl ParquetMetaDataPushDecoder";
@@ -1082,8 +1424,8 @@ mod tests {
     /// while anonymous block modules (`__blaze_block_*`) remain unnamed (`None`).
     #[test]
     fn named_module_key_is_shown_by_module_path() {
-        use super::{ItemShown, LibKey};
         use super::super::source::NamesSource;
+        use super::{ItemShown, LibKey};
         use blaze_ids::id::ContentId;
 
         #[derive(Clone, Copy)]
@@ -1099,81 +1441,283 @@ mod tests {
         }
 
         impl<'n> NamesSource<'n> for ModuleOnlySource {
-            fn solved(self) -> Option<&'n blaze_scope::resolve::Names<'n>> { None }
-            fn head_lowerings(self) -> Option<&'n super::super::heads::HeadLowerings> { None }
-            fn gap(self, _question: &'static str, _key: Option<LibKey>) {}
-            fn crate_count(self) -> usize { 1 }
-            fn crate_of(self, _key: LibKey) -> Option<usize> { Some(0) }
-            fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> { None }
-            fn root_module(self, _krate: usize) -> Option<LibKey> { Some(self.root) }
-            fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> { None }
-            fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> { None }
-            fn proc_macro(self, _krate: usize) -> Option<bool> { Some(false) }
-            fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
-            fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
-            fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-            fn linked(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
-            fn sysroot_std(self) -> Option<Option<usize>> { None }
-            fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
-            fn walk(self, module: LibKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
-                Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+            fn solved(self) -> Option<&'n blaze_scope::resolve::Names<'n>> {
+                None
             }
-            fn written_module(self, module: LibKey, n: u8) -> Result<LibKey, blaze_scope::names::PathError> {
+            fn head_lowerings(self) -> Option<&'n super::super::heads::HeadLowerings> {
+                None
+            }
+            fn gap(self, _question: &'static str, _key: Option<LibKey>) {}
+            fn crate_count(self) -> usize {
+                1
+            }
+            fn crate_of(self, _key: LibKey) -> Option<usize> {
+                Some(0)
+            }
+            fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> {
+                None
+            }
+            fn root_module(self, _krate: usize) -> Option<LibKey> {
+                Some(self.root)
+            }
+            fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> {
+                None
+            }
+            fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> {
+                None
+            }
+            fn proc_macro(self, _krate: usize) -> Option<bool> {
+                Some(false)
+            }
+            fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> {
+                None
+            }
+            fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> {
+                None
+            }
+            fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> {
+                None
+            }
+            fn linked(
+                self,
+                _roots: &[usize],
+            ) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>>
+            {
+                None
+            }
+            fn sysroot_std(self) -> Option<Option<usize>> {
+                None
+            }
+            fn may_write_incoherent(self, _krate: usize) -> Option<bool> {
+                None
+            }
+            fn walk(
+                self,
+                module: LibKey,
+                _ns: blaze_surface::Namespace,
+                _written: blaze_scope::names::Written<'_, &str>,
+            ) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
+                Err(blaze_scope::names::PathError {
+                    module,
+                    at: 0,
+                    why: blaze_scope::names::Why::NotRead {
+                        module,
+                        layer: blaze_scope::names::Unheld::Step,
+                    },
+                })
+            }
+            fn written_module(
+                self,
+                module: LibKey,
+                n: u8,
+            ) -> Result<LibKey, blaze_scope::names::PathError> {
                 use blaze_scope::names::{PathError, Unheld, Why};
-                let chain = [self.named_block, self.block_mod, self.push_decoder, self.metadata, self.file, self.root];
-                let unread = PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } };
+                let chain = [
+                    self.named_block,
+                    self.block_mod,
+                    self.push_decoder,
+                    self.metadata,
+                    self.file,
+                    self.root,
+                ];
+                let unread =
+                    PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } };
                 if self.unloaded == Some(module) {
                     return Err(unread);
                 }
                 let start = chain.iter().position(|m| *m == module).ok_or(unread)?;
-                chain[start..].iter().copied().filter(|m| *m != self.block_mod).nth(usize::from(n))
+                chain[start..]
+                    .iter()
+                    .copied()
+                    .filter(|m| *m != self.block_mod)
+                    .nth(usize::from(n))
                     .ok_or(PathError { module, at: 0, why: Why::SuperPastRoot })
             }
-            fn traits_in_scope(self, module: LibKey) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError> {
-                Err::<&'static [LibKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+            fn traits_in_scope(
+                self,
+                module: LibKey,
+            ) -> Result<impl core::ops::Deref<Target = [LibKey]>, blaze_scope::names::PathError>
+            {
+                Err::<&'static [LibKey], _>(blaze_scope::names::PathError {
+                    module,
+                    at: 0,
+                    why: blaze_scope::names::Why::NotRead {
+                        module,
+                        layer: blaze_scope::names::Unheld::Step,
+                    },
+                })
             }
-            fn traits_exported_for(self, target: LibKey, caller: LibKey) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {
-                Err(blaze_scope::names::PathError { module: caller, at: 0, why: blaze_scope::names::Why::NotRead { module: target, layer: blaze_scope::names::Unheld::Step } })
+            fn traits_exported_for(
+                self,
+                target: LibKey,
+                caller: LibKey,
+            ) -> Result<Vec<LibKey>, blaze_scope::names::PathError> {
+                Err(blaze_scope::names::PathError {
+                    module: caller,
+                    at: 0,
+                    why: blaze_scope::names::Why::NotRead {
+                        module: target,
+                        layer: blaze_scope::names::Unheld::Step,
+                    },
+                })
             }
-            fn variants(self, _owner: LibKey) -> Option<super::super::source::VariantRows<'n>> { None }
-            fn variant_of(self, _variant: LibKey) -> Option<(LibKey, u32)> { None }
-            fn has_text(self, _key: LibKey) -> bool { false }
-            fn text_of(self, _key: LibKey) -> Option<blaze_scope::task::ItemText<'n>> { None }
+            fn variants(self, _owner: LibKey) -> Option<super::super::source::VariantRows<'n>> {
+                None
+            }
+            fn variant_of(self, _variant: LibKey) -> Option<(LibKey, u32)> {
+                None
+            }
+            fn has_text(self, _key: LibKey) -> bool {
+                false
+            }
+            fn text_of(self, _key: LibKey) -> Option<blaze_scope::task::ItemText<'n>> {
+                None
+            }
             fn name_of(self, key: LibKey) -> Option<&'n str> {
                 (key == self.decoder_struct).then_some("ParquetMetaDataPushDecoder")
             }
             fn home_of(self, key: LibKey) -> Option<LibKey> {
                 (key == self.decoder_struct).then_some(self.block_mod)
             }
-            fn place_of(self, _key: LibKey) -> Option<blaze_scope::resolve::Place> { None }
-            fn item_start(self, _key: LibKey) -> Option<(blaze_scope::resolve::At, u32)> { None }
-            fn file_paths(self, _krate: usize, _file: u32) -> Option<super::super::source::FilePaths<'n>> { None }
-            fn file_text(self, _krate: usize, _file: u32) -> Option<&'n str> { None }
-            fn call_origin(self, _krate: usize, call: LibKey) -> Result<super::super::expansion_origin::CallOrigin<'n>, super::super::expansion_origin::Unmapped> {
+            fn place_of(self, _key: LibKey) -> Option<blaze_scope::resolve::Place> {
+                None
+            }
+            fn item_start(self, _key: LibKey) -> Option<(blaze_scope::resolve::At, u32)> {
+                None
+            }
+            fn file_paths(
+                self,
+                _krate: usize,
+                _file: u32,
+            ) -> Option<super::super::source::FilePaths<'n>> {
+                None
+            }
+            fn file_text(self, _krate: usize, _file: u32) -> Option<&'n str> {
+                None
+            }
+            fn call_origin(
+                self,
+                _krate: usize,
+                call: LibKey,
+            ) -> Result<
+                super::super::expansion_origin::CallOrigin<'n>,
+                super::super::expansion_origin::Unmapped,
+            > {
                 Err(super::super::expansion_origin::Unmapped::NotServed { call })
             }
-            fn member_beginning(self, _krate: usize, _item: blaze_typeck::ItemKey) -> Result<Option<LibKey>, crate::seam::PositionGap> { Ok(None) }
-            fn enclosing_keys(self, _krate: usize, _visit: impl FnMut(LibKey) -> Result<(), crate::seam::PositionGap>) -> Result<(), crate::seam::PositionGap> { Ok(()) }
-            fn expansion_text(self, _krate: usize, _call: LibKey) -> Option<&'n str> { None }
-            fn text_marks(self, _krate: usize, _call: LibKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::super::item_site::MarksLost> { Ok(None) }
-            fn extern_abi(self, _key: LibKey) -> Option<Option<&'n str>> { None }
-            fn is_wasm_import(self, _key: LibKey) -> Option<bool> { None }
-            fn attr_value(self, _key: LibKey, _attr: &'static str) -> Option<Option<blaze_scope::attr_values::RowValue<'n>>> { None }
-            fn in_sans_io_scope(self, _key: LibKey, _module: LibKey) -> bool { false }
-            fn kind_of_item(self, _key: LibKey) -> Option<blaze_surface::ItemKind> { None }
-            fn detail_of(self, _key: LibKey) -> Option<blaze_surface::ItemDetail> { None }
-            fn is_ctor(self, _key: LibKey) -> bool { false }
-            fn each_member(self, _owner: LibKey, _each: &mut dyn FnMut(super::super::source::MemberOf<'n>)) -> bool { false }
-            fn member_owner(self, _member: LibKey) -> Option<(LibKey, &'n str)> { None }
-            fn each_impl(self, _krate: usize, _each: &mut dyn FnMut(super::super::index::ImplAt<'n>)) {}
-            fn each_impl_row(self, _krate: usize, _each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>)) -> bool { false }
-            fn impl_with_header(self, _krate: usize, _key: LibKey, _module: LibKey) -> Option<super::super::index::ImplAt<'n>> { None }
-            fn each_lang(self, _krate: usize, _each: &mut dyn FnMut(&'n str, LibKey)) {}
-            fn macro_body_of(self, module: LibKey, _written: blaze_scope::names::Written<'_, &str>) -> Result<Option<blaze_scope::task::MacroBody<'n>>, blaze_scope::names::PathError> {
-                Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+            fn member_beginning(
+                self,
+                _krate: usize,
+                _item: blaze_typeck::ItemKey,
+            ) -> Result<Option<LibKey>, crate::seam::PositionGap> {
+                Ok(None)
             }
-            fn macro_at(self, module: LibKey, _written: blaze_scope::names::Written<'_, &str>) -> Result<super::super::source::MacroAt<'n>, blaze_scope::names::PathError> {
-                Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+            fn enclosing_keys(
+                self,
+                _krate: usize,
+                _visit: impl FnMut(LibKey) -> Result<(), crate::seam::PositionGap>,
+            ) -> Result<(), crate::seam::PositionGap> {
+                Ok(())
+            }
+            fn expansion_text(self, _krate: usize, _call: LibKey) -> Option<&'n str> {
+                None
+            }
+            fn text_marks(
+                self,
+                _krate: usize,
+                _call: LibKey,
+            ) -> Result<
+                Option<blaze_scope::crate_roots::TextMarks<'n>>,
+                super::super::item_site::MarksLost,
+            > {
+                Ok(None)
+            }
+            fn extern_abi(self, _key: LibKey) -> Option<Option<&'n str>> {
+                None
+            }
+            fn is_wasm_import(self, _key: LibKey) -> Option<bool> {
+                None
+            }
+            fn attr_value(
+                self,
+                _key: LibKey,
+                _attr: &'static str,
+            ) -> Option<Option<blaze_scope::attr_values::RowValue<'n>>> {
+                None
+            }
+            fn in_sans_io_scope(self, _key: LibKey, _module: LibKey) -> bool {
+                false
+            }
+            fn kind_of_item(self, _key: LibKey) -> Option<blaze_surface::ItemKind> {
+                None
+            }
+            fn detail_of(self, _key: LibKey) -> Option<blaze_surface::ItemDetail> {
+                None
+            }
+            fn is_ctor(self, _key: LibKey) -> bool {
+                false
+            }
+            fn each_member(
+                self,
+                _owner: LibKey,
+                _each: &mut dyn FnMut(super::super::source::MemberOf<'n>),
+            ) -> bool {
+                false
+            }
+            fn member_owner(self, _member: LibKey) -> Option<(LibKey, &'n str)> {
+                None
+            }
+            fn each_impl(
+                self,
+                _krate: usize,
+                _each: &mut dyn FnMut(super::super::index::ImplAt<'n>),
+            ) {
+            }
+            fn each_impl_row(
+                self,
+                _krate: usize,
+                _each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>),
+            ) -> bool {
+                false
+            }
+            fn impl_with_header(
+                self,
+                _krate: usize,
+                _key: LibKey,
+                _module: LibKey,
+            ) -> Option<super::super::index::ImplAt<'n>> {
+                None
+            }
+            fn each_lang(self, _krate: usize, _each: &mut dyn FnMut(&'n str, LibKey)) {}
+            fn macro_body_of(
+                self,
+                module: LibKey,
+                _written: blaze_scope::names::Written<'_, &str>,
+            ) -> Result<Option<blaze_scope::task::MacroBody<'n>>, blaze_scope::names::PathError>
+            {
+                Err(blaze_scope::names::PathError {
+                    module,
+                    at: 0,
+                    why: blaze_scope::names::Why::NotRead {
+                        module,
+                        layer: blaze_scope::names::Unheld::Step,
+                    },
+                })
+            }
+            fn macro_at(
+                self,
+                module: LibKey,
+                _written: blaze_scope::names::Written<'_, &str>,
+            ) -> Result<super::super::source::MacroAt<'n>, blaze_scope::names::PathError>
+            {
+                Err(blaze_scope::names::PathError {
+                    module,
+                    at: 0,
+                    why: blaze_scope::names::Why::NotRead {
+                        module,
+                        layer: blaze_scope::names::Unheld::Step,
+                    },
+                })
             }
             fn module_path(self, module: LibKey) -> Option<&'n str> {
                 if module == self.root {
@@ -1192,19 +1736,45 @@ mod tests {
                     None
                 }
             }
-            fn failed_call<'b>(self, _call: LibKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
+            fn failed_call<'b>(
+                self,
+                _call: LibKey,
+            ) -> Option<blaze_scope::names_record::FailedRow<'b>>
             where
                 'n: 'b,
             {
                 None
             }
-            fn each_item(self, _krate: usize, _each: &mut dyn FnMut(LibKey, LibKey)) -> bool { false }
-            fn each_export_candidate(self, _krate: usize, _each: &mut dyn FnMut(LibKey, Option<&'n str>, bool, bool)) -> bool { false }
-            fn block_binding(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &str) -> Option<Option<blaze_surface::Binding>> { None }
-            fn binds(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool { false }
-            fn key_beginning(self, _first: [u8; 16]) -> Option<LibKey> { None }
-            fn declared_lifetimes(self, _key: LibKey) -> Option<u32> { None }
-            fn assoc_lifetimes(self, _trait_: LibKey, _name: blaze_typeck::Name) -> Option<u32> { None }
+            fn each_item(self, _krate: usize, _each: &mut dyn FnMut(LibKey, LibKey)) -> bool {
+                false
+            }
+            fn each_export_candidate(
+                self,
+                _krate: usize,
+                _each: &mut dyn FnMut(LibKey, Option<&'n str>, bool, bool),
+            ) -> bool {
+                false
+            }
+            fn block_binding(
+                self,
+                _module: LibKey,
+                _ns: blaze_surface::Namespace,
+                _name: &str,
+            ) -> Option<Option<blaze_surface::Binding>> {
+                None
+            }
+            fn binds(self, _module: LibKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool {
+                false
+            }
+            fn key_beginning(self, _first: [u8; 16]) -> Option<LibKey> {
+                None
+            }
+            fn declared_lifetimes(self, _key: LibKey) -> Option<u32> {
+                None
+            }
+            fn assoc_lifetimes(self, _trait_: LibKey, _name: blaze_typeck::Name) -> Option<u32> {
+                None
+            }
         }
 
         let key = |b: u8| LibKey(ContentId([b; 32]));
@@ -1219,10 +1789,16 @@ mod tests {
             unloaded: None,
         };
         assert!(ItemShown::of_lib(src, src.root).path() == Some("parquet"));
-        assert!(ItemShown::of_lib(src, src.push_decoder).path() == Some("parquet::file::metadata::push_decoder"));
+        assert!(
+            ItemShown::of_lib(src, src.push_decoder).path()
+                == Some("parquet::file::metadata::push_decoder")
+        );
         assert!(ItemShown::of_lib(src, src.block_mod).path().is_none());
         // The inner module is user-written and has exactly its anonymous parent's spelling.
-        assert_eq!(ItemShown::of_lib(src, src.named_block).path(), Some("parquet::file::metadata::push_decoder::__blaze_block_0"));
+        assert_eq!(
+            ItemShown::of_lib(src, src.named_block).path(),
+            Some("parquet::file::metadata::push_decoder::__blaze_block_0")
+        );
         assert!(
             ItemShown::of_lib(src, src.decoder_struct).path()
                 == Some("parquet::file::metadata::push_decoder::ParquetMetaDataPushDecoder")

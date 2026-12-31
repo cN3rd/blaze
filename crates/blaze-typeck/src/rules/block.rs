@@ -26,7 +26,13 @@ use crate::world::World;
 
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `f.a` is the coercion site, `f.b` the next statement.
-    pub(crate) fn expr_block(&mut self, mut f: Frame, e: ExprId, stmts: List, tail: Option<ExprId>) -> Result<Flow, Stop> {
+    pub(crate) fn expr_block(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        stmts: List,
+        tail: Option<ExprId>,
+    ) -> Result<Flow, Stop> {
         let list = self.body.stmt_list(stmts)?;
         if f.state == 0 {
             let target = self.coercion_target(f.expect)?;
@@ -114,7 +120,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             };
             if let Some(init) = init {
                 self.resume(*f, 1)?;
-                if matches!(self.body.pat(pat)?, Pat::Bind { ann: BindAnn { by_ref: Some(_), .. }, .. }) {
+                if matches!(
+                    self.body.pat(pat)?,
+                    Pat::Bind { ann: BindAnn { by_ref: Some(_), .. }, .. }
+                ) {
                     self.push_has_type(init, f.t)?;
                 } else {
                     self.push_coercible(init, f.t)?;
@@ -124,8 +133,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             f.state = 1;
         }
         if f.state == 1 {
-            if self.mode == blaze_zir::FnMode::Exec {
-            }
+            if self.mode == blaze_zir::FnMode::Exec {}
             self.resume(*f, 2)?;
             self.push_pat(pat, f.t, 0)?;
             return Ok(false);

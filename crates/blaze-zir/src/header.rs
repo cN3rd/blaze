@@ -9,9 +9,9 @@
 use alloc::vec::Vec;
 use blaze_surface::{Edition, ImplFlags};
 use parser::SyntaxKind::{
-    self, COMMA, CONST_KW, ENUM_KW, FOR_KW, IDENT, IMPL_KW, IN_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN,
-    LIFETIME_IDENT, MINUS, POUND, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, STRUCT_KW,
-    TRAIT_KW, TYPE_KW, UNION_KW, UNSAFE_KW, WHERE_KW,
+    self, COMMA, CONST_KW, ENUM_KW, FOR_KW, IDENT, IMPL_KW, IN_KW, L_ANGLE, L_BRACK, L_CURLY,
+    L_PAREN, LIFETIME_IDENT, MINUS, POUND, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON,
+    STRUCT_KW, TRAIT_KW, TYPE_KW, UNION_KW, UNSAFE_KW, WHERE_KW,
 };
 
 use crate::syntax::parser_edition;
@@ -83,7 +83,8 @@ impl TopClauseState {
         matches!(
             self.prev_top_kind,
             IDENT | SELF_TYPE_KW | R_ANGLE | R_PAREN | R_BRACK | UNDERSCORE | BANG
-        ) || self.bound_lifetime || (in_where && self.prev_top_kind == COMMA)
+        ) || self.bound_lifetime
+            || (in_where && self.prev_top_kind == COMMA)
     }
 
     fn on_step(&mut self, was_top: bool, is_top: bool, kind: SyntaxKind, d: Delim) {
@@ -98,8 +99,7 @@ impl TopClauseState {
             } else {
                 self.bound_lifetime = kind == LIFETIME_IDENT
                     && matches!(self.prev_top_kind, SyntaxKind::PLUS | SyntaxKind::COLON);
-                self.prev_top_kind =
-                    if d == Delim::Arrow { SyntaxKind::THIN_ARROW } else { kind };
+                self.prev_top_kind = if d == Delim::Arrow { SyntaxKind::THIN_ARROW } else { kind };
             }
         }
     }
@@ -118,7 +118,8 @@ fn delegation_target<'t>(
     let Some(first) = suffix.next() else { return Ok(None) };
     if matches!(first.kind, COMMA | PLUS | SEMICOLON | WHERE_KW | R_ANGLE | R_PAREN | R_BRACK)
         || (after_comma && first.kind == COLON2)
-        || (first.kind == COLON && (after_comma || !text.get(first.start..).ok_or(HeaderError::Lex)?.starts_with("::")))
+        || (first.kind == COLON
+            && (after_comma || !text.get(first.start..).ok_or(HeaderError::Lex)?.starts_with("::")))
     {
         return Ok(None);
     }
@@ -135,8 +136,11 @@ fn delegation_target<'t>(
         }
         // After a comma, `by<T>: Copy` is another predicate. A qualified
         // expression such as `<T as Tr>::get(self)` has a double colon.
-        if depth.is_top() && after_comma && matches!(first.kind, L_ANGLE | L_PAREN)
-            && tok.kind == COLON && !(last.kind == COLON && last.end == tok.start)
+        if depth.is_top()
+            && after_comma
+            && matches!(first.kind, L_ANGLE | L_PAREN)
+            && tok.kind == COLON
+            && !(last.kind == COLON && last.end == tok.start)
             && !text.get(tok.start..).ok_or(HeaderError::Lex)?.starts_with("::")
         {
             return Ok(None);
@@ -277,7 +281,8 @@ fn starts_generic_list(mut prefix: impl Iterator<Item = Tok> + Clone) -> bool {
             after_name = tail.next();
         }
         if matches!(after_name.map(|tok| tok.kind), None | Some(R_ANGLE | COMMA | SyntaxKind::EQ))
-            || after_name.is_some_and(|tok| tok.kind == SyntaxKind::COLON && !is_colon_pair(tok, tail))
+            || after_name
+                .is_some_and(|tok| tok.kind == SyntaxKind::COLON && !is_colon_pair(tok, tail))
         {
             return true;
         }
@@ -298,10 +303,7 @@ fn starts_generic_list(mut prefix: impl Iterator<Item = Tok> + Clone) -> bool {
 }
 
 /// The header `text` of an impl item read in `edition`.
-pub fn impl_header<'t>(
-    text: &'t str,
-    edition: Edition,
-) -> Result<ImplHeader<'t>, HeaderError> {
+pub fn impl_header<'t>(text: &'t str, edition: Edition) -> Result<ImplHeader<'t>, HeaderError> {
     if u32::try_from(text.len()).is_err() {
         return Err(HeaderError::Lex);
     }
@@ -351,8 +353,8 @@ pub fn impl_header<'t>(
             match walk.next(tok.kind, tok_delim(&toks, i, &tok)) {
                 ParamTok::Start => {
                     let tail = toks.iter().skip(at).copied();
-                    let start = generic_start(tok.kind, word(&tok), tail)
-                        .map_err(|_| HeaderError::Lex)?;
+                    let start =
+                        generic_start(tok.kind, word(&tok), tail).map_err(|_| HeaderError::Lex)?;
                     let name = if matches!(start, GenericStart::Variance | GenericStart::Const) {
                         toks.get(i + 1).filter(|it| it.kind == IDENT).map(word)
                     } else {
@@ -392,7 +394,10 @@ pub fn impl_header<'t>(
                 && top_state.ends_type_or_bound(in_where)
             {
                 delegate_expr = delegation_target(
-                    text, &lexed, edition, top_state.prev_top_kind == COMMA,
+                    text,
+                    &lexed,
+                    edition,
+                    top_state.prev_top_kind == COMMA,
                     toks.get(i + 1..).ok_or(HeaderError::Lex)?.iter().copied(),
                 )?;
                 if delegate_expr.is_some() {
@@ -494,7 +499,13 @@ pub fn impl_delegate_expr<'t>(text: &'t str, edition: Edition) -> Option<&'t str
                     let kind = lexed.kind(j);
                     (!kind.is_trivia()).then_some(Tok { kind, start, end })
                 });
-                match delegation_target(text, &lexed, edition, top_state.prev_top_kind == COMMA, suffix) {
+                match delegation_target(
+                    text,
+                    &lexed,
+                    edition,
+                    top_state.prev_top_kind == COMMA,
+                    suffix,
+                ) {
                     Ok(Some(target)) => return Some(target),
                     Ok(None) => {}
                     Err(_) => return None,
@@ -687,7 +698,8 @@ pub fn impl_may_dangle_params(text: &str, edition: Edition) -> Result<u64, Gener
                 } else {
                     if group == 0 {
                         unsafe_impl = kind == UNSAFE_KW
-                            || (unsafe_impl && (kind == CONST_KW || (kind == IDENT && word == "default")));
+                            || (unsafe_impl
+                                && (kind == CONST_KW || (kind == IDENT && word == "default")));
                     }
                     let mut brackets = Brackets { group, angle: 0 };
                     brackets.step_group(d).map_err(|()| GenericsError::Unclosed)?;
@@ -719,7 +731,8 @@ pub fn impl_may_dangle_params(text: &str, edition: Edition) -> Result<u64, Gener
                     ParamTok::Start => {
                         let start = generic_start(kind, word, tokens_from(i + 1))?;
                         if matches!(start, GenericStart::Type | GenericStart::Variance)
-                            && has_may_dangle && param_idx < 64
+                            && has_may_dangle
+                            && param_idx < 64
                         {
                             mask |= 1u64 << param_idx;
                         }
@@ -775,7 +788,9 @@ impl Brackets {
         match d {
             Delim::OpenGroup => self.group = self.group.checked_add(1).ok_or(())?,
             Delim::CloseGroup => self.group = self.group.checked_sub(1).ok_or(())?,
-            Delim::OpenAngle if self.group == 0 => self.angle = self.angle.checked_add(1).ok_or(())?,
+            Delim::OpenAngle if self.group == 0 => {
+                self.angle = self.angle.checked_add(1).ok_or(())?
+            }
             Delim::CloseAngle if self.group == 0 => {
                 self.angle = self.angle.checked_sub(1).ok_or(())?
             }
@@ -815,7 +830,9 @@ fn delim(kind: SyntaxKind, arrow_prefix: bool) -> Delim {
 /// What token `i` does to the delimiter depth: `(` `[` `{` open groups, `<` opens an angle at
 /// `group == 0`, their pairs close, and a `>` right after a `-` is an arrow.
 fn tok_delim(toks: &[Tok], i: usize, tok: &Tok) -> Delim {
-    let prev_minus_adjacent = i.checked_sub(1).and_then(|j| toks.get(j))
+    let prev_minus_adjacent = i
+        .checked_sub(1)
+        .and_then(|j| toks.get(j))
         .is_some_and(|prev| prev.kind == MINUS && prev.end == tok.start);
     delim(tok.kind, prev_minus_adjacent)
 }
@@ -901,7 +918,8 @@ impl Params {
 #[cfg(test)]
 mod tests {
     use super::{
-        Edition, GenericsError, HeaderError, impl_delegate_expr, impl_header, impl_may_dangle_params,
+        Edition, GenericsError, HeaderError, impl_delegate_expr, impl_header,
+        impl_may_dangle_params,
     };
 
     #[test]
@@ -987,7 +1005,11 @@ mod tests {
         ] {
             let header = { impl_header(src, Edition::E2024) };
             assert_eq!(header.err(), Some(HeaderError::Lex), "{src}");
-            assert_eq!(impl_may_dangle_params(src, Edition::E2024), Err(GenericsError::Lex), "{src}");
+            assert_eq!(
+                impl_may_dangle_params(src, Edition::E2024),
+                Err(GenericsError::Lex),
+                "{src}"
+            );
         }
         for src in [
             "unsafe impl<#[may_dangle] out T> Drop for S<T>",
@@ -1018,13 +1040,17 @@ mod tests {
             assert_eq!(mask(src), Ok(0), "{src}");
         }
         assert_eq!(
-            mask("unsafe impl<#[may_dangle] const N: Align, #[may_dangle] in T, \
-                  #[may_dangle] comptime: Trait> Drop for S<N, T, comptime>"),
+            mask(
+                "unsafe impl<#[may_dangle] const N: Align, #[may_dangle] in T, \
+                  #[may_dangle] comptime: Trait> Drop for S<N, T, comptime>"
+            ),
             Ok(0b110),
         );
         assert_eq!(
-            mask("#[outer] const unsafe impl<#[may_dangle] 'a, T, const N: usize, \
-                  #[a] #[ /* x */ may_dangle /* y */ ] #[b] U, V> Drop for S<'a, T, N, U, V>"),
+            mask(
+                "#[outer] const unsafe impl<#[may_dangle] 'a, T, const N: usize, \
+                  #[a] #[ /* x */ may_dangle /* y */ ] #[b] U, V> Drop for S<'a, T, N, U, V>"
+            ),
             Ok(0b100),
         );
     }
@@ -1097,7 +1123,11 @@ mod tests {
             ("impl Tr for S where T: Clone by self.0 {}", "S", Some("self.0")),
             ("impl Tr for S where T: Clone, by self.0 {}", "S", Some("self.0")),
             ("impl Tr for S where T: 'a by self.0;", "S", Some("self.0")),
-            ("impl Tr for S where T: Clone, by <T as Tr>::get(self);", "S", Some("<T as Tr>::get(self)")),
+            (
+                "impl Tr for S where T: Clone, by <T as Tr>::get(self);",
+                "S",
+                Some("<T as Tr>::get(self)"),
+            ),
             ("impl Tr for S by { let v = self.0; v };", "S", Some("{ let v = self.0; v }")),
             ("impl Tr for S by { self.0 }", "S", Some("{ self.0 }")),
             ("impl Tr for S by { self.0 } { fn f() {} }", "S", Some("{ self.0 }")),

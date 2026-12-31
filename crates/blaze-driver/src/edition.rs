@@ -1,7 +1,7 @@
 //! Unit policy and the independent encodings of file and native records.
 
-use blaze_surface::Edition;
 pub use ::edition::{UnsafeHazard, UnsafeHazardSet};
+use blaze_surface::Edition;
 
 pub fn syntax_of(edition: edition::Edition) -> Edition {
     match edition {
@@ -42,7 +42,6 @@ impl FileEdition {
     pub const fn byte(self) -> u8 {
         self.syntax.byte()
     }
-
 }
 
 pub mod source_slot {
@@ -89,11 +88,7 @@ pub mod source_slot {
 
     /// Alternative files in sweep variant order (1, 2, 3).
     pub fn alternate_paths(slot: &str) -> [Cow<'_, str>; 3] {
-        [
-            real_path(slot, AT_MOD_RS),
-            real_path(slot, AT_BL),
-            real_path(slot, AT_MOD_RS | AT_BL),
-        ]
+        [real_path(slot, AT_MOD_RS), real_path(slot, AT_BL), real_path(slot, AT_MOD_RS | AT_BL)]
     }
 
     /// If `real` is an alternate physical path for a canonical `x.rs` module slot
@@ -127,11 +122,7 @@ pub mod source_slot {
     /// or `x/mod.bl` ([`AT_MOD_RS`] | [`AT_BL`]).
     pub fn real_path(slot: &str, flags: u8) -> Cow<'_, str> {
         let (stem, suffix) = real_path_parts(slot, flags);
-        if suffix.is_empty() {
-            Cow::Borrowed(stem)
-        } else {
-            Cow::Owned([stem, suffix].concat())
-        }
+        if suffix.is_empty() { Cow::Borrowed(stem) } else { Cow::Owned([stem, suffix].concat()) }
     }
 
     /// The same spellings feed both lookup paths and shared outline records.
@@ -164,16 +155,16 @@ pub mod source_slot {
     /// the same file must never share a CAS key).
     pub fn outline_source(source_with_edition: ContentId, flags: u8, external: bool) -> ContentId {
         let mut h = blaze_ids::Hasher::new(OUTLINE_SOURCE_DOMAIN);
-        h.update(&source_with_edition.0).update(&[
-            flags & (MODULE | AT_MOD_RS | BOTH | AT_BL),
-            u8::from(external),
-        ]);
+        h.update(&source_with_edition.0)
+            .update(&[flags & (MODULE | AT_MOD_RS | BOTH | AT_BL), u8::from(external)]);
         h.finish()
     }
 
     #[cfg(test)]
     mod tests {
-        use super::{AT_BL, AT_MOD_RS, BOTH, ContentId, MODULE, edition_source, outline_source, split_above};
+        use super::{
+            AT_BL, AT_MOD_RS, BOTH, ContentId, MODULE, edition_source, outline_source, split_above,
+        };
         use blaze_surface::Edition;
 
         #[test]
@@ -189,7 +180,10 @@ pub mod source_slot {
 
         #[test]
         fn outline_source_distinguishes_external_and_member_outlines() {
-            let src = edition_source(ContentId::of("outline external test", b"pub fn f() {}"), Edition::E2024.byte());
+            let src = edition_source(
+                ContentId::of("outline external test", b"pub fn f() {}"),
+                Edition::E2024.byte(),
+            );
             for flags in [0u8, MODULE, AT_MOD_RS, BOTH, AT_BL] {
                 let member = outline_source(src, flags, false);
                 let external = outline_source(src, flags, true);
@@ -214,9 +208,11 @@ mod tests {
         for hazard in UnsafeHazard::ALL {
             assert_eq!(UnsafeHazard::from_name(hazard.name()), Some(hazard));
             let scoped = bounds.insert(hazard);
-            assert_eq!(scoped.is_subset_of_requires_dischargeable(), hazard == UnsafeHazard::Bounds);
+            assert_eq!(
+                scoped.is_subset_of_requires_dischargeable(),
+                hazard == UnsafeHazard::Bounds
+            );
             assert_eq!(scoped.non_dischargeable_by_requires(), scoped.difference(bounds));
         }
     }
-
 }

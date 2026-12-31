@@ -1,4 +1,3 @@
-
 use blaze_sim::{Broke, Config, Tape};
 
 use crate::compiled_world::{
@@ -118,7 +117,9 @@ fn randomized_dags_match_predecessor_scan() {
 fn the_oracle_catches_a_missing_dependency() {
     let config = Config::cases(64);
     blaze_sim::check(config.clone(), |tape| exercise_dag(tape, false));
-    crate::test_fixtures::assert_oracle_failure(config, BAD_DISPATCH, |tape| exercise_dag(tape, true));
+    crate::test_fixtures::assert_oracle_failure(config, BAD_DISPATCH, |tape| {
+        exercise_dag(tape, true)
+    });
 }
 
 #[test]
@@ -132,11 +133,8 @@ fn reachable_spine_precedes_heavier_cold_work_only_in_demand_mode() -> Result<()
         dag.add_edge(leaf, middle)?;
         dag.add_edge(middle, root)?;
         let roots = [root, middle, root];
-        let mode = if all {
-            ScheduleMode::All
-        } else {
-            ScheduleMode::ReachableFirst { roots: &roots }
-        };
+        let mode =
+            if all { ScheduleMode::All } else { ScheduleMode::ReachableFirst { roots: &roots } };
         let mut scheduler = dag.build_scheduler_with_mode(PriorityMode::Lpt, mode)?;
         assert_eq!(scheduler.is_reachable(cold), all);
         assert_eq!(scheduler.reachable_remaining(), if all { 4 } else { 3 });
@@ -155,8 +153,7 @@ fn reachable_spine_precedes_heavier_cold_work_only_in_demand_mode() -> Result<()
 
 #[test]
 fn promotion_reorders_ready_work_and_counts_unfinished_prerequisites_once()
-    -> Result<(), SchedulerError>
-{
+-> Result<(), SchedulerError> {
     let mut dag = DagBuilder::new();
     let done = dag.add_node(100);
     let running = dag.add_node(90);
@@ -166,11 +163,10 @@ fn promotion_reorders_ready_work_and_counts_unfinished_prerequisites_once()
     for dep in [done, running, ready, ready] {
         dag.add_edge(dep, root)?;
     }
-    let mut scheduler = dag
-        .build_scheduler_with_mode(
-            PriorityMode::CriticalPathLpt,
-            ScheduleMode::ReachableFirst { roots: &[] },
-        )?;
+    let mut scheduler = dag.build_scheduler_with_mode(
+        PriorityMode::CriticalPathLpt,
+        ScheduleMode::ReachableFirst { roots: &[] },
+    )?;
     assert_eq!(scheduler.poll_ready(), Some(done));
     scheduler.complete(done)?;
     assert_eq!(scheduler.poll_ready(), Some(running));
@@ -195,8 +191,7 @@ fn promotion_reorders_ready_work_and_counts_unfinished_prerequisites_once()
 
 #[test]
 fn admission_reopens_finished_work_and_waits_only_for_unfinished_dependencies()
-    -> Result<(), SchedulerError>
-{
+-> Result<(), SchedulerError> {
     let mut scheduler = DagBuilder::new().build_scheduler(PriorityMode::Lpt)?;
     let done = scheduler.add_node_with_deps(1, &[], false)?;
     assert_eq!(scheduler.poll_ready(), Some(done));
@@ -231,15 +226,16 @@ fn admission_reopens_finished_work_and_waits_only_for_unfinished_dependencies()
 
 #[test]
 fn admitted_demand_promotes_only_unfinished_ancestors_across_new_edges()
-    -> Result<(), SchedulerError>
-{
+-> Result<(), SchedulerError> {
     let mut dag = DagBuilder::new();
     let done = dag.add_node(100);
     let running = dag.add_node(90);
     let cold = dag.add_node(80);
     let ready = dag.add_node(1);
-    let mut scheduler = dag
-        .build_scheduler_with_mode(PriorityMode::Lpt, ScheduleMode::ReachableFirst { roots: &[] })?;
+    let mut scheduler = dag.build_scheduler_with_mode(
+        PriorityMode::Lpt,
+        ScheduleMode::ReachableFirst { roots: &[] },
+    )?;
     assert_eq!(scheduler.poll_ready(), Some(done));
     scheduler.complete(done)?;
     assert_eq!(scheduler.poll_ready(), Some(running));
@@ -295,11 +291,10 @@ fn failed_admission_preserves_ids_edges_demand_and_priorities() -> Result<(), Sc
     let middle = dag.add_node(2);
     let peer = dag.add_node(3);
     dag.add_edge(start, middle)?;
-    let mut scheduler = dag
-        .build_scheduler_with_mode(
-            PriorityMode::CriticalPathLpt,
-            ScheduleMode::ReachableFirst { roots: &[] },
-        )?;
+    let mut scheduler = dag.build_scheduler_with_mode(
+        PriorityMode::CriticalPathLpt,
+        ScheduleMode::ReachableFirst { roots: &[] },
+    )?;
     let next = NodeId(3);
     assert_eq!(
         scheduler.add_node_with_deps(1, &[peer, next], true),
@@ -345,7 +340,8 @@ fn fast_branch_wakes_while_slow_branch_is_running() -> Result<(), SchedulerError
 }
 
 #[test]
-fn empty_graph_is_finished_and_overflowing_critical_path_is_refused() -> Result<(), SchedulerError> {
+fn empty_graph_is_finished_and_overflowing_critical_path_is_refused() -> Result<(), SchedulerError>
+{
     let mut empty = DagBuilder::new().build_scheduler(PriorityMode::Lpt)?;
     assert!(empty.is_finished());
     assert_eq!(empty.poll_ready(), None);

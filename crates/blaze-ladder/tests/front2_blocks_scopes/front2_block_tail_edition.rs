@@ -86,12 +86,19 @@ fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
 /// [`verdicts`] of the bodies `bodies`.
 fn verdicts_of(edition: &str, bodies: &[&'static str]) -> Vec<(&'static str, Option<bool>)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/bte/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "bte", dir: "/bte/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest(edition), "an edition"), panic: blaze_build::Panic::Unwind,
+        name: "bte",
+        dir: "/bte/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest(edition), "an edition"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -99,7 +106,14 @@ fn verdicts_of(edition: &str, bodies: &[&'static str]) -> Vec<(&'static str, Opt
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        )
+    };
     let mut out = Vec::new();
     for &name in bodies {
         let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
@@ -120,9 +134,17 @@ fn a_block_tails_temporaries_die_by_edition() {
     let old = verdicts("2021");
     let new = verdicts("2024");
     println!("2021: {old:?}\n2024: {new:?}");
-    let want_old = [("through_closure", Some(false)), ("through_call", Some(false)), ("no_block", Some(false))];
-    let want_new = [("through_closure", Some(true)), ("through_call", Some(true)), ("no_block", Some(false))];
-    assert_eq!(old, want_old, "2021: a block tail's temporaries live to the end of the enclosing statement");
+    let want_old = [
+        ("through_closure", Some(false)),
+        ("through_call", Some(false)),
+        ("no_block", Some(false)),
+    ];
+    let want_new =
+        [("through_closure", Some(true)), ("through_call", Some(true)), ("no_block", Some(false))];
+    assert_eq!(
+        old, want_old,
+        "2021: a block tail's temporaries live to the end of the enclosing statement"
+    );
     assert_eq!(new, want_new, "2024: a block tail's temporaries are dropped at the block's end");
 }
 
@@ -138,7 +160,8 @@ fn a_block_tails_temporaries_die_by_edition() {
 /// (E0597).
 #[test]
 fn a_borrowed_blocks_value_drops_before_its_tail_temporaries() {
-    let names = ["borrowed", "borrowed_mut", "receiver", "field", "match_scrutinee", "match_arm_binding"];
+    let names =
+        ["borrowed", "borrowed_mut", "receiver", "field", "match_scrutinee", "match_arm_binding"];
     let old = verdicts_of("2021", &names);
     let new = verdicts_of("2024", &names);
     println!("2021: {old:?}\n2024: {new:?}");

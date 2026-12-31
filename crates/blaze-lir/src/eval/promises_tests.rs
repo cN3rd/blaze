@@ -9,7 +9,6 @@
 //! "`vec.as_ptr().offset(vec.len() as isize)` (for `vec: Vec<T>`) is always safe" (one past
 //! the end is in bounds).
 
-
 use super::{EvalError, Outcome, Val, run_in};
 use crate::tests::must_ok_msg;
 use crate::{
@@ -56,16 +55,10 @@ fn integer_promises_distinguish_undefined_from_arithmetic_traps() {
         };
         b.ret(&[result]);
         let f = must_ok_msg(b.finish_checked(), "integer promise builds");
-        let out =
-            must_ok_msg(run_in(f.view(), &[], FUEL), "integer promise runs");
+        let out = must_ok_msg(run_in(f.view(), &[], FUEL), "integer promise runs");
         if flags == Flags::NSW && matches!(op, Op::Udiv | Op::Urem) {
             let expected = if op == Op::Udiv { 0 } else { 128 };
-            assert_eq!(
-                out,
-                Outcome::Returned(
-                    [Val::Int(expected)].to_vec()
-                )
-            );
+            assert_eq!(out, Outcome::Returned([Val::Int(expected)].to_vec()));
         } else if flags == Flags::EXACT && y == Some(0) {
             assert!(matches!(out, Outcome::Trapped(super::Trap::DivByZero)));
         } else if flags == Flags::EXACT && op == Op::Sdiv && y == Some(255) {
@@ -93,15 +86,9 @@ fn pointer_steps_wrap_at_target_width_only_without_inbounds() {
         let read = b.load(Ty::I32, Flags::NONE, p, 0, MemAttrs::default());
         b.ret(&[read]);
         let f = must_ok_msg(b.finish_checked(), "32-bit pointer steps build");
-        let out =
-            must_ok_msg(run_in(f.view(), &[], FUEL), "pointer steps run");
+        let out = must_ok_msg(run_in(f.view(), &[], FUEL), "pointer steps run");
         if flags == Flags::NONE {
-            assert_eq!(
-                out,
-                Outcome::Returned(
-                    [Val::Int(17)].to_vec()
-                )
-            );
+            assert_eq!(out, Outcome::Returned([Val::Int(17)].to_vec()));
         } else {
             assert!(matches!(out, Outcome::Undefined { inst, .. } if inst == p.index()));
         }
@@ -153,11 +140,7 @@ fn stepper(flags: Flags) -> (Func, Value) {
 
 fn run(f: &Func, by: i64) -> Outcome {
     must_ok_msg(
-        run_in(
-            f.view(),
-            &[Val::Int(u128::from(u64::from_ne_bytes(by.to_ne_bytes())))],
-            FUEL,
-        ),
+        run_in(f.view(), &[Val::Int(u128::from(u64::from_ne_bytes(by.to_ne_bytes())))], FUEL),
         "the evaluator models `ptr_add inbounds`",
     )
 }
@@ -176,10 +159,8 @@ fn ptr_add_inbounds_evaluates_and_a_step_beyond_its_slot_is_undefined() {
     // One past the end (byte 8) is in bounds; the step back to byte 4 is too.
     assert_eq!(run(&f, 8), read, "a step to one past the end");
     // Byte 9 and byte -1 are outside the slot: undefined at `p`, named.
-    let beyond = Outcome::Undefined {
-        inst: p.index(),
-        why: "an `inbounds` step past its slot's bounds",
-    };
+    let beyond =
+        Outcome::Undefined { inst: p.index(), why: "an `inbounds` step past its slot's bounds" };
     assert_eq!(run(&f, 9), beyond, "a step past one past the end");
     assert_eq!(run(&f, -1), beyond, "a step before the start");
 

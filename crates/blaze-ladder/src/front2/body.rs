@@ -17,17 +17,22 @@ use std::boxed::Box;
 use std::format;
 use std::vec::Vec;
 
-use blaze_expand::{ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream};
-use hashbrown::HashSet as Set;
+use blaze_expand::{
+    ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf,
+    ProcCall, Produced, TokenStream,
+};
 use blaze_ids::id::ItemKey as LibKey;
-use std::vec::Vec as CapVec;
 use blaze_scope::body_macros::Prepares;
 use blaze_surface::Range;
-use blaze_typeck::zir::{ArgAt, ConstGapWhy, ConstTerm, LetLayer, LetPeel, Refused, TypeckBody, Types, to_typeck};
+use blaze_typeck::zir::{
+    ArgAt, ConstGapWhy, ConstTerm, LetLayer, LetPeel, Refused, TypeckBody, Types, to_typeck,
+};
 use blaze_typeck::{ExprId, ItemKey, Name, OwnTys, PTy, PortableTys};
 use blaze_zir::body::by_name::{ByName, MacroNames, NoMacro, NotExpanded};
 use blaze_zir::body::expand::MacroLookupError;
 use blaze_zir::body::{TextAt, ZirBody, ZirBodyView, form as lf};
+use hashbrown::HashSet as Set;
+use std::vec::Vec as CapVec;
 
 use super::check::{BodyScope, MOST_PROGRESS_ROUNDS, MOST_ROUNDS};
 use super::const_words::identifiers;
@@ -38,7 +43,9 @@ use super::scoped::ScopedBy;
 use super::source::NamesSource;
 use super::spell::Spelling;
 use super::type_miss::TypeMiss;
-use super::types::{Bounds, Builder, ContainerParamBound, Env, HeadsArity, ParamBound, SelfGiven, SelfTy, Why};
+use super::types::{
+    Bounds, Builder, ContainerParamBound, Env, HeadsArity, ParamBound, SelfGiven, SelfTy, Why,
+};
 use crate::resolve::Paths;
 
 /// One immutable D189 input per member generation. RecordHost requires all
@@ -46,7 +53,8 @@ use crate::resolve::Paths;
 /// Its expansion memo and the current-file callbacks remain worker-local.
 #[derive(Default)]
 pub struct CrateBodyScopes<'a> {
-    files: std::sync::OnceLock<Result<&'a [&'a blaze_scope::resolve::SourceFile<'a>], &'static str>>,
+    files:
+        std::sync::OnceLock<Result<&'a [&'a blaze_scope::resolve::SourceFile<'a>], &'static str>>,
     deps: std::sync::OnceLock<Result<ScopeDeps<'a>, &'static str>>,
 }
 
@@ -71,9 +79,7 @@ impl<'a> CrateBodyScopes<'a> {
         read: impl FnMut(u32) -> Result<(&'s str, &'s str), &'static str>,
     ) -> Result<&'a [&'a blaze_scope::resolve::SourceFile<'a>], &'static str> {
         let result = self.files.get_or_init(|| {
-            blaze_scope::resolve::record_files_from_text(
-                count, edition, shown_from, storage, read,
-            )
+            blaze_scope::resolve::record_files_from_text(count, edition, shown_from, storage, read)
         });
         *result
     }
@@ -135,7 +141,11 @@ pub(crate) fn call_error(why: &blaze_zir::body::by_name::NotExpanded<'_>) -> boo
     matches!(
         why,
         NotExpanded::Failed(Failure::Diagnostic {
-            diagnostic: D::Include { why: I::Missing | I::NotUtf8 | I::DoesNotLex | I::Outside, .. } | D::CompileError { .. } | D::EnvNotDefined { .. },
+            diagnostic: D::Include {
+                why: I::Missing | I::NotUtf8 | I::DoesNotLex | I::Outside,
+                ..
+            } | D::CompileError { .. }
+                | D::EnvNotDefined { .. },
             ..
         })
     )
@@ -163,7 +173,12 @@ pub enum BodyError {
     /// A lowering with any other finding is [`BodyError::Lowered`], these among its findings.
     Calls { item: LibKey, errors: Vec<CallError> },
     /// `to_typeck` refused it; `why` is the type builder's reason when a written type did.
-    Convert { item: LibKey, refused: Refused, why: Option<Why>, expanded_type: Option<Result<Box<str>, blaze_zir::body::TextAt>> },
+    Convert {
+        item: LibKey,
+        refused: Refused,
+        why: Option<Why>,
+        expanded_type: Option<Result<Box<str>, blaze_zir::body::TextAt>>,
+    },
     /// A head the body's types need could not be made.
     Head { item: LibKey, error: HeadError },
     /// Still needing heads after [`MOST_ROUNDS`] conversions.
@@ -200,7 +215,8 @@ impl BodyError {
         if matches!(self, Self::Convert { refused: Refused::Bad(_) | Refused::Text(_), .. }) {
             return None;
         }
-        if matches!(self, Self::Convert { refused: Refused::Check(error), .. } if super::consts::table_infrastructure(error)) {
+        if matches!(self, Self::Convert { refused: Refused::Check(error), .. } if super::consts::table_infrastructure(error))
+        {
             return None;
         }
         if let Self::Convert { why: Some(Why::NeedConst(key, _)), .. } = self {
@@ -214,13 +230,30 @@ impl BodyError {
 impl core::fmt::Display for BodyError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            BodyError::Const { item, error } => write!(f, "constant {:?} required by this body: {error}", checker_of(*item)),
-            BodyError::NoText(k) => write!(f, "fn {k:x}: the names library holds no text for it (a member of a trait or an impl is lowered by `lower_member`)"),
-            BodyError::NoHead(k) => write!(f, "member fn {k:?}: its head is not in the store, and no want makes it (it is no fn or constant of a trait or impl whose head front2 made)"),
-            BodyError::NoBody(k) => write!(f, "fn {k:?}: its text has no body (a required trait method, an intrinsic or a foreign fn)"),
-            BodyError::Cfg(k) => write!(f, "fn {k:x}: lowering needs unanswered cfg atoms or found malformed input"),
-            BodyError::Generics { item, why } => write!(f, "fn {item:x}: its generic parameters: {why:?}"),
-            BodyError::Record { item, owner, why } => write!(f, "body {owner:?} (in the text of {item:x}): its lowered record: {why:?}"),
+            BodyError::Const { item, error } => {
+                write!(f, "constant {:?} required by this body: {error}", checker_of(*item))
+            }
+            BodyError::NoText(k) => write!(
+                f,
+                "fn {k:x}: the names library holds no text for it (a member of a trait or an impl is lowered by `lower_member`)"
+            ),
+            BodyError::NoHead(k) => write!(
+                f,
+                "member fn {k:?}: its head is not in the store, and no want makes it (it is no fn or constant of a trait or impl whose head front2 made)"
+            ),
+            BodyError::NoBody(k) => write!(
+                f,
+                "fn {k:?}: its text has no body (a required trait method, an intrinsic or a foreign fn)"
+            ),
+            BodyError::Cfg(k) => {
+                write!(f, "fn {k:x}: lowering needs unanswered cfg atoms or found malformed input")
+            }
+            BodyError::Generics { item, why } => {
+                write!(f, "fn {item:x}: its generic parameters: {why:?}")
+            }
+            BodyError::Record { item, owner, why } => {
+                write!(f, "body {owner:?} (in the text of {item:x}): its lowered record: {why:?}")
+            }
             BodyError::Lowered { item, findings } => {
                 // One line: a refusal carried as text into another body's gap (an auto trait
                 // of this fn's future: opaque_auto.rs) or a report's one-line row must still
@@ -243,17 +276,33 @@ impl core::fmt::Display for BodyError {
                 if let Some(text) = expanded_type {
                     match text {
                         Ok(text) => write!(f, " in expanded type `{text}`")?,
-                        Err(place) => write!(f, " in an expanded type whose source range cannot be read ({place:?})")?,
+                        Err(place) => write!(
+                            f,
+                            " in an expanded type whose source range cannot be read ({place:?})"
+                        )?,
                     }
                 }
                 write!(f, " ({why:?})")
             }
             BodyError::Head { item, error } => write!(f, "fn {item:x}: {error}"),
-            BodyError::Rounds { item, last } => write!(f, "fn {item:x}: still needs the head of {last:x} after {MOST_ROUNDS} conversions"),
-            BodyError::Made { item, need, after } => write!(f, "fn {item:x}: still needs {need:?} after {after} makes (at most {})", super::lower_made::MOST_MADE),
-            BodyError::Traits { item, error } => write!(f, "fn {item:x}: the traits in scope at its module: {error}"),
-            BodyError::Table { item, error } => write!(f, "fn {item:x}: its own type table: {error:?}"),
-            BodyError::PatternName { item, error } => write!(f, "fn {item:x}: an identifier pattern's name at its module: {error:?}"),
+            BodyError::Rounds { item, last } => write!(
+                f,
+                "fn {item:x}: still needs the head of {last:x} after {MOST_ROUNDS} conversions"
+            ),
+            BodyError::Made { item, need, after } => write!(
+                f,
+                "fn {item:x}: still needs {need:?} after {after} makes (at most {})",
+                super::lower_made::MOST_MADE
+            ),
+            BodyError::Traits { item, error } => {
+                write!(f, "fn {item:x}: the traits in scope at its module: {error}")
+            }
+            BodyError::Table { item, error } => {
+                write!(f, "fn {item:x}: its own type table: {error:?}")
+            }
+            BodyError::PatternName { item, error } => {
+                write!(f, "fn {item:x}: an identifier pattern's name at its module: {error:?}")
+            }
         }
     }
 }
@@ -288,14 +337,24 @@ struct ModuleValues<'n, 's, S> {
 
 impl<'n, S: NamesSource<'n>> ModuleValues<'n, '_, S> {
     /// The shape of `adt`'s variant `index` (0 for a struct), its head made when not yet.
-    fn shape(&mut self, adt: LibKey, index: u32, unit: blaze_zir::body::ValueName) -> Result<blaze_zir::body::ValueName, ValuesFail> {
-        use blaze_zir::body::ValueName as V;
+    fn shape(
+        &mut self,
+        adt: LibKey,
+        index: u32,
+        unit: blaze_zir::body::ValueName,
+    ) -> Result<blaze_zir::body::ValueName, ValuesFail> {
         use blaze_typeck::CtorKind;
+        use blaze_zir::body::ValueName as V;
         let k = checker_of(adt);
         if !self.store.adts.contains_key(&k) {
             self.store.ensure(self.names, self.keys, Want::Adt(adt)).map_err(ValuesFail::Head)?;
         }
-        let ctor = self.store.adts.get(&k).and_then(|a| a.variants.as_slice().get(usize::try_from(index).ok()?)).map(|v| v.ctor);
+        let ctor = self
+            .store
+            .adts
+            .get(&k)
+            .and_then(|a| a.variants.as_slice().get(usize::try_from(index).ok()?))
+            .map(|v| v.ctor);
         Ok(match ctor {
             Some(CtorKind::Unit) => unit,
             Some(CtorKind::Tuple) => V::TupleCtor,
@@ -310,10 +369,22 @@ impl<'n, S: NamesSource<'n>> ModuleValues<'n, '_, S> {
         let answer = match target.kind {
             Kind::Const => Ok(V::Const),
             Kind::Static => Ok(V::Static),
-            Kind::Struct if super::source::NamesSource::is_ctor(self.names, target.key) => self.shape(target.key, 0, V::UnitStruct),
+            Kind::Struct if super::source::NamesSource::is_ctor(self.names, target.key) => {
+                self.shape(target.key, 0, V::UnitStruct)
+            }
             Kind::Variant { adt, index } => self.shape(adt, index, V::UnitVariant),
-            Kind::Module | Kind::Fn | Kind::Struct | Kind::Enum | Kind::Union | Kind::Trait | Kind::TraitAlias | Kind::TypeAlias
-            | Kind::Macro | Kind::Builtin(..) | Kind::WideInt { .. } | Kind::Other(..) => Ok(V::Nothing),
+            Kind::Module
+            | Kind::Fn
+            | Kind::Struct
+            | Kind::Enum
+            | Kind::Union
+            | Kind::Trait
+            | Kind::TraitAlias
+            | Kind::TypeAlias
+            | Kind::Macro
+            | Kind::Builtin(..)
+            | Kind::WideInt { .. }
+            | Kind::Other(..) => Ok(V::Nothing),
         };
         answer.unwrap_or_else(|fail| {
             self.failed = Some(fail);
@@ -327,21 +398,43 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
     /// path, or a glob import's (a glob from `E` makes `A` the variant `E::A`), read by
     /// [`super::glob_uses::by_uses`], where the rules are quoted; its shape as
     /// [`Self::value_name`] gives a module's. A refusal there is the body's, by its name.
-    fn value_name_by_uses(&mut self, view: &ZirBodyView<'_>, name: &str, uses: &[blaze_zir::body::block_uses::BlockUse<'_>], locals: &[&str]) -> Option<blaze_zir::body::ValueName> {
+    fn value_name_by_uses(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        name: &str,
+        uses: &[blaze_zir::body::block_uses::BlockUse<'_>],
+        locals: &[&str],
+    ) -> Option<blaze_zir::body::ValueName> {
         use blaze_zir::body::ValueName as V;
         if self.failed.is_some() {
             return Some(V::Need);
         }
-        let (names, krate, item, owner, text) = (self.names, self.krate, self.item, self.owner, self.text);
+        let (names, krate, item, owner, text) =
+            (self.names, self.krate, self.item, self.owner, self.text);
         let planted = self.store.locals.planted();
         let kept = &self.store.locals;
         let keys: &Keys = &*self.keys;
-        let blocks = self.blocks.get_or_insert_with(|| super::glob_uses::PatternBlocks::of(names, kept, keys, krate, item, owner, text));
-        let target = match super::glob_uses::by_uses(&Paths { names }, self.module, item, blocks, view, name, uses, locals, planted) {
+        let blocks = self.blocks.get_or_insert_with(|| {
+            super::glob_uses::PatternBlocks::of(names, kept, keys, krate, item, owner, text)
+        });
+        let target = match super::glob_uses::by_uses(
+            &Paths { names },
+            self.module,
+            item,
+            blocks,
+            view,
+            name,
+            uses,
+            locals,
+            planted,
+        ) {
             Ok(Some(target)) => target,
             Ok(None) => return None,
             Err(gap) => {
-                self.failed = Some(ValuesFail::Head(HeadError::item(gap.item, Why::Unsupported(gap.form, gap.range))));
+                self.failed = Some(ValuesFail::Head(HeadError::item(
+                    gap.item,
+                    Why::Unsupported(gap.form, gap.range),
+                )));
                 return Some(V::Need);
             }
         };
@@ -360,7 +453,9 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
         // inside a nested `fn` under `use std::path::Component::{CurDir, Normal};`). Search
         // enclosing blocks (named `use`, glob `use`, local `const`/`static`/ctor/`fn`) before
         // falling back to `self.module`.
-        if let Some((enclosing, scope)) = self.store.locals.head(self.owner).map(|h| (h.enclosing, h.scope)) {
+        if let Some((enclosing, scope)) =
+            self.store.locals.head(self.owner).map(|h| (h.enclosing, h.scope))
+        {
             let prefix = super::scope_table::value_prefix(
                 &Paths { names: self.names },
                 &self.store.locals,
@@ -386,7 +481,10 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
             };
             match found {
                 Found::Gap(gap) => {
-                    self.failed = Some(ValuesFail::Head(HeadError::item(gap.item, Why::Unsupported(gap.form, gap.range))));
+                    self.failed = Some(ValuesFail::Head(HeadError::item(
+                        gap.item,
+                        Why::Unsupported(gap.form, gap.range),
+                    )));
                     return V::Need;
                 }
                 Found::Target(target) => return self.target_value_name(target),
@@ -417,7 +515,10 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
                             row,
                             &[],
                         ) {
-                            Err(gap) => Err(ValuesFail::Head(HeadError::item(gap.item, Why::Unsupported(gap.form, gap.range)))),
+                            Err(gap) => Err(ValuesFail::Head(HeadError::item(
+                                gap.item,
+                                Why::Unsupported(gap.form, gap.range),
+                            ))),
                             Ok(expanded) => match (Paths { names: self.names }).path_with(
                                 expanded.module,
                                 expanded.dollar,
@@ -425,7 +526,12 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
                                 &expanded.segments,
                                 Ns::Value,
                             ) {
-                                Ok(t) if usize::try_from(t.consumed) == Ok(expanded.segments.len()) => Ok(Some(t)),
+                                Ok(t)
+                                    if usize::try_from(t.consumed)
+                                        == Ok(expanded.segments.len()) =>
+                                {
+                                    Ok(Some(t))
+                                }
                                 Ok(_) | Err(ResolveError::Path(_)) => Ok(None),
                                 Err(e @ ResolveError::NoText { .. }) => Err(ValuesFail::Resolve(e)),
                             },
@@ -439,26 +545,34 @@ impl<'n, S: NamesSource<'n>> blaze_zir::body::ValueNames for ModuleValues<'n, '_
                             }
                         }
                     }
-                    LocalKind::Enum | LocalKind::Union | LocalKind::Trait | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Mod
-                    | LocalKind::ExternBlock | LocalKind::ExternCrate | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other => {}
+                    LocalKind::Enum
+                    | LocalKind::Union
+                    | LocalKind::Trait
+                    | LocalKind::TypeAlias
+                    | LocalKind::Impl
+                    | LocalKind::Mod
+                    | LocalKind::ExternBlock
+                    | LocalKind::ExternCrate
+                    | LocalKind::MacroRules
+                    | LocalKind::MacroDef
+                    | LocalKind::Other => {}
                 },
                 Found::None => {}
             }
         }
-        let target = match (Paths { names: self.names }).path(self.module, false, &[name], Ns::Value) {
-            Ok(t) => t,
-            // Nothing by that name: the pattern binds it.
-            Err(ResolveError::Path(_)) => return V::Nothing,
-            Err(e @ ResolveError::NoText { .. }) => {
-                self.failed = Some(ValuesFail::Resolve(e));
-                return V::Need;
-            }
-        };
+        let target =
+            match (Paths { names: self.names }).path(self.module, false, &[name], Ns::Value) {
+                Ok(t) => t,
+                // Nothing by that name: the pattern binds it.
+                Err(ResolveError::Path(_)) => return V::Nothing,
+                Err(e @ ResolveError::NoText { .. }) => {
+                    self.failed = Some(ValuesFail::Resolve(e));
+                    return V::Need;
+                }
+            };
         self.target_value_name(target)
     }
 }
-
-
 
 /// A fn's body converted for the checker, its types in the store's table.
 pub struct Body<'n> {
@@ -559,7 +673,10 @@ struct BodyNeeds {
 
 impl BodyNeeds {
     fn new() -> Self {
-        Self { order: CapVec::new(), index: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
+        Self {
+            order: CapVec::new(),
+            index: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+        }
     }
 
     fn clear(&mut self) {
@@ -568,11 +685,8 @@ impl BodyNeeds {
     }
 
     fn insert(&mut self, key: LibKey) -> bool {
-        let added = if self.index.is_empty() {
-            !self.order.contains(&key)
-        } else {
-            self.index.insert(key)
-        };
+        let added =
+            if self.index.is_empty() { !self.order.contains(&key) } else { self.index.insert(key) };
         if added {
             self.order.push(key);
             if self.order.len() == 17 {
@@ -591,7 +705,6 @@ struct BodyTypes<'b, S> {
     param_subst: Option<&'b [PTy]>,
     builder: Builder<'b, Maps, S>,
     /// The check's allocator. A constant request survives this lowering round.
-
     env: Env<'b>,
     failed: Option<Why>,
     /// The expanded spelling for a refusal whose item-relative range points to the call.
@@ -662,7 +775,12 @@ impl<'b, S> BodyTypes<'b, S> {
 }
 
 impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
-    fn ty(&mut self, view: &ZirBodyView<'_>, t: lf::TypeId, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+    fn ty(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        t: lf::TypeId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<PTy, Refused> {
         if let Some((at, out)) = self.async_ret {
             if at == t {
                 return match out {
@@ -678,7 +796,9 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
         // Each written path, including every path inside an expansion, has its own scope.
         if let Some(r) = view.item_relative(range) {
             if let Some(body) = self.locals.body(self.owner) {
-                if let Some(block) = body.blocks.iter().rev().find(|b| b.open <= r.start && r.start < b.close) {
+                if let Some(block) =
+                    body.blocks.iter().rev().find(|b| b.open <= r.start && r.start < b.close)
+                {
                     env.module = block.module;
                 }
             }
@@ -695,7 +815,9 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                 // reads at one module) does not ask. Refused by that name, never as a
                 // program that names nothing (super::glob_uses, "Owed").
                 let why = match why {
-                    Why::Resolve(_, r) if super::glob_uses::any_glob(self.locals, self.owner) => Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, r),
+                    Why::Resolve(_, r) if super::glob_uses::any_glob(self.locals, self.owner) => {
+                        Why::Unsupported(super::glob_uses::TYPE_THROUGH_GLOB, r)
+                    }
                     why => why,
                 };
                 // A path the names library decided names nothing: the program's E0412, the type
@@ -709,12 +831,19 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                         'bare: {
                             let lf::TypeRef::Path(p) = view.ty(t)? else { break 'bare None };
                             let [segment] = view.segments(view.path(p)?)? else { break 'bare None };
-                            let lf::Segment { kind: lf::SegKind::Ident, has_args: false, name: Some(n), .. } = lf::Segment::decode(*segment)? else {
+                            let lf::Segment {
+                                kind: lf::SegKind::Ident,
+                                has_args: false,
+                                name: Some(n),
+                                ..
+                            } = lf::Segment::decode(*segment)?
+                            else {
                                 break 'bare None;
                             };
                             let name = view.name_text(n)?;
                             let Ok(len) = u32::try_from(name.len()) else { break 'bare None };
-                            TypeMiss::of(names, name, *e, Range::new(0, len)).map(|miss| TypeMiss { at: *r, ..miss })
+                            TypeMiss::of(names, name, *e, Range::new(0, len))
+                                .map(|miss| TypeMiss { at: *r, ..miss })
                         }
                     } else {
                         TypeMiss::of(names, self.text, *e, *r)
@@ -752,11 +881,22 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
     /// value ([`PortableTys::variant_value`]). OWED: a variant of a generic enum, or one with
     /// fields, is taken as a unit variant of a plain enum; the checker's equality with the
     /// parameter's type is what refuses it.
-    fn const_arg(&mut self, view: &ZirBodyView<'_>, c: lf::ConstIdx, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+    fn const_arg(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: lf::ConstIdx,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<PTy, Refused> {
         self.const_arg_in(view, c, tys, None, None)
     }
 
-    fn method_const_term(&mut self, view: &ZirBodyView<'_>, c: lf::ConstIdx, scope: lf::ScopeId, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn method_const_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: lf::ConstIdx,
+        scope: lf::ScopeId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let made = self.const_arg_in(view, c, tys, None, Some(scope));
         self.arg_term(made, view, c, None)
     }
@@ -769,7 +909,13 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
     /// once, where the checker's hole took any value. A parameter whose type is not known
     /// here (a method's, an associated fn's, a path a block of the body may name) is the
     /// checker's, as before.
-    fn const_term_at(&mut self, view: &ZirBodyView<'_>, c: lf::ConstIdx, at: ArgAt, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn const_term_at(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: lf::ConstIdx,
+        at: ArgAt,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let range = view.site(view.const_range(c)?)?;
         let made = match self.arg_param(view, at) {
             Ok(want) => {
@@ -794,7 +940,14 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
     /// generics on such a fn: blaze-diagnostics checks/attrs/check.rs). A callee this does not
     /// resolve to a fn with that position listed is `None`, and the checker refuses the
     /// argument by name (blaze-typeck rules/legacy_const.rs).
-    fn legacy_term(&mut self, view: &ZirBodyView<'_>, path: blaze_typeck::PathIdx, position: u32, arg: ExprId, tys: &mut PortableTys<'_>) -> Result<Option<ConstTerm>, Refused> {
+    fn legacy_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        path: blaze_typeck::PathIdx,
+        position: u32,
+        arg: ExprId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<Option<ConstTerm>, Refused> {
         let at = view.expr_range(arg)?;
         let range = view.site(at)?;
         let callee = match self.legacy_callee(view, path) {
@@ -802,7 +955,10 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
             Ok(None) => return Ok(None),
             Err(why) => {
                 self.failed = Some(why);
-                return Err(Refused::Form { what: "the callee of a call with a legacy const generic argument", range });
+                return Err(Refused::Form {
+                    what: "the callee of a call with a legacy const generic argument",
+                    range,
+                });
             }
         };
         let callee_key = checker_of(callee);
@@ -823,23 +979,37 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
             // listed position, and its argument is an ordinary value. Reading through
             // `seeded_text_of` avoids recording a coarse `TableRead::Text` on `callee`; the
             // `Head` cell recorded above covers any attribute/signature edit on `callee`.
-            let written = self.builder.resolver.names.seeded_text_of(callee).is_some_and(|t| has_legacy_const_attr_in_prefix(t.text));
+            let written = self
+                .builder
+                .resolver
+                .names
+                .seeded_text_of(callee)
+                .is_some_and(|t| has_legacy_const_attr_in_prefix(t.text));
             if !written {
                 return Ok(None);
             }
             self.failed = Some(Why::Need(callee));
-            return Err(Refused::Form { what: "the callee of a call with a legacy const generic argument", range });
+            return Err(Refused::Form {
+                what: "the callee of a call with a legacy const generic argument",
+                range,
+            });
         };
         let Some(j) = positions.iter().position(|&p| p == position) else { return Ok(None) };
         let want = match super::types::Heads::const_params(self.builder.heads, callee) {
-            Some(consts) => consts.iter().find(|(i, _)| usize::try_from(*i) == Ok(j)).map(|&(_, t)| t),
+            Some(consts) => {
+                consts.iter().find(|(i, _)| usize::try_from(*i) == Ok(j)).map(|&(_, t)| t)
+            }
             None => {
                 self.failed = Some(Why::Need(callee));
-                return Err(Refused::Form { what: "the callee of a call with a legacy const generic argument", range });
+                return Err(Refused::Form {
+                    what: "the callee of a call with a legacy const generic argument",
+                    range,
+                });
             }
         };
         let scope = scope_within(view, at)?;
-        let made = self.const_text_in(view, at, tys, want, scope, "a legacy const generic argument");
+        let made =
+            self.const_text_in(view, at, tys, want, scope, "a legacy const generic argument");
         self.written_term(made, view, at, None).map(Some)
     }
 
@@ -847,7 +1017,12 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
     /// is converted with a hole there and goes on to its check, which reports the gap
     /// (check.rs, `Gap::BodyConst`). Every other refusal stays one (`Why::Need`,
     /// `Why::NeedConst`: the driver makes the record and converts again; a program's error).
-    fn const_term(&mut self, view: &ZirBodyView<'_>, c: lf::ConstIdx, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn const_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: lf::ConstIdx,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let made = self.const_arg(view, c, tys);
         self.arg_term(made, view, c, None)
     }
@@ -858,14 +1033,30 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
     /// value a `ConstValue` ([`Why::NeedConst`] until the driver has evaluated it), an
     /// expression naming an item of the body a constant of the body ([`BodyTypes::body_anon`]),
     /// and a gap for an expression over a generic parameter (`[0u8; N * 2]`).
-    fn repeat_term(&mut self, view: &ZirBodyView<'_>, len: ExprId, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn repeat_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        len: ExprId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let at = view.expr_range(len)?;
         let range = view.site(at)?;
         let text = view.text_at(at)?.trim();
         let usize_node = blaze_typeck::PNode::Uint(blaze_typeck::UintTy::Usize);
         // A `const` item declared in the body comes first (`const MOST: usize = ..; [x; MOST]`:
         // front2/const_open.rs `local_const`): a block's item shadows the module's name.
-        let made = match super::const_open::local_const(&self.builder.resolver, self.builder.marks, self.locals, self.owner, self.env.module, self.builder.heads, view, len, text, range) {
+        let made = match super::const_open::local_const(
+            &self.builder.resolver,
+            self.builder.marks,
+            self.locals,
+            self.owner,
+            self.env.module,
+            self.builder.heads,
+            view,
+            len,
+            text,
+            range,
+        ) {
             Ok(Some(value)) => match super::types::intern(tys, usize_node) {
                 Ok(ty) => self.builder.evaluated_term(tys, self.env.module, text, value, ty, range),
                 Err(why) => Err(why),
@@ -875,26 +1066,69 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
                 // scope is the one from which the synthetic member inherits names.
                 let scope = match view.expr(len)? {
                     lf::Expr::Block { scope, .. } => view.scope(scope)?.parent,
-                    lf::Expr::Missing | lf::Expr::Lit(..) | lf::Expr::Local { .. } | lf::Expr::Path(..) | lf::Expr::Paren(..) | lf::Expr::If { .. }
-                    | lf::Expr::Let { .. } | lf::Expr::Match { .. } | lf::Expr::Loop { .. } | lf::Expr::Break { .. } | lf::Expr::Continue { .. }
-                    | lf::Expr::Return { .. } | lf::Expr::Become { .. } | lf::Expr::Yield { .. } | lf::Expr::Call { .. } | lf::Expr::MethodCall { .. }
-                    | lf::Expr::Field { .. } | lf::Expr::TupleField { .. } | lf::Expr::Unary { .. } | lf::Expr::Binary { .. } | lf::Expr::Assign { .. }
-                    | lf::Expr::AssignOp { .. } | lf::Expr::Ref { .. } | lf::Expr::OutRef { .. } | lf::Expr::Cast { .. } | lf::Expr::Tuple { .. }
-                    | lf::Expr::Array { .. } | lf::Expr::Repeat { .. } | lf::Expr::Struct { .. } | lf::Expr::Index { .. } | lf::Expr::ReflectedField { .. }
-                    | lf::Expr::Closure { .. } | lf::Expr::FormatArgs { .. } | lf::Expr::MacroCall { .. } | lf::Expr::Asm { .. }
-                    | lf::Expr::OffsetOf { .. } | lf::Expr::Underscore | lf::Expr::Await(..) | lf::Expr::Do(..) | lf::Expr::Defer(..)
-                    | lf::Expr::Record { .. } | lf::Expr::InlineFor { .. } | lf::Expr::InferredVariant { .. } => scope_within(view, at)?,
+                    lf::Expr::Missing
+                    | lf::Expr::Lit(..)
+                    | lf::Expr::Local { .. }
+                    | lf::Expr::Path(..)
+                    | lf::Expr::Paren(..)
+                    | lf::Expr::If { .. }
+                    | lf::Expr::Let { .. }
+                    | lf::Expr::Match { .. }
+                    | lf::Expr::Loop { .. }
+                    | lf::Expr::Break { .. }
+                    | lf::Expr::Continue { .. }
+                    | lf::Expr::Return { .. }
+                    | lf::Expr::Become { .. }
+                    | lf::Expr::Yield { .. }
+                    | lf::Expr::Call { .. }
+                    | lf::Expr::MethodCall { .. }
+                    | lf::Expr::Field { .. }
+                    | lf::Expr::TupleField { .. }
+                    | lf::Expr::Unary { .. }
+                    | lf::Expr::Binary { .. }
+                    | lf::Expr::Assign { .. }
+                    | lf::Expr::AssignOp { .. }
+                    | lf::Expr::Ref { .. }
+                    | lf::Expr::OutRef { .. }
+                    | lf::Expr::Cast { .. }
+                    | lf::Expr::Tuple { .. }
+                    | lf::Expr::Array { .. }
+                    | lf::Expr::Repeat { .. }
+                    | lf::Expr::Struct { .. }
+                    | lf::Expr::Index { .. }
+                    | lf::Expr::ReflectedField { .. }
+                    | lf::Expr::Closure { .. }
+                    | lf::Expr::FormatArgs { .. }
+                    | lf::Expr::MacroCall { .. }
+                    | lf::Expr::Asm { .. }
+                    | lf::Expr::OffsetOf { .. }
+                    | lf::Expr::Underscore
+                    | lf::Expr::Await(..)
+                    | lf::Expr::Do(..)
+                    | lf::Expr::Defer(..)
+                    | lf::Expr::Record { .. }
+                    | lf::Expr::InlineFor { .. }
+                    | lf::Expr::InferredVariant { .. } => scope_within(view, at)?,
                 };
                 let local = match scope {
                     Some(scope) => {
                         let marks = { view.marks_in(at) }?;
-                        self.body_anon(view.text_at(at)?, &marks, Some(scope), usize_node, range, tys)
+                        self.body_anon(
+                            view.text_at(at)?,
+                            &marks,
+                            Some(scope),
+                            usize_node,
+                            range,
+                            tys,
+                        )
                     }
                     None => None,
                 };
                 match local {
                     Some(made) => made,
-                    None => self.builder.const_term(tys, &self.scope_env(), text, range, &|tys| super::types::intern(tys, usize_node)),
+                    None => self.builder.const_term(tys, &self.scope_env(), text, range, &|tys| {
+                        super::types::intern(tys, usize_node)
+                    }),
                 }
             }
             Err(why) => Err(why),
@@ -915,13 +1149,30 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
     /// type, then a type parameter or the module's type), and only a name that is no type is
     /// tried as a `const` of the body, before the fn's const parameters and the module's
     /// values, which a block's item shadows.
-    fn name_arg(&mut self, view: &ZirBodyView<'_>, t: lf::TypeId, name: &str, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
-        use crate::resolve::{Kind, Ns};
+    fn name_arg(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        t: lf::TypeId,
+        name: &str,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         use super::const_open::LocalArg;
+        use crate::resolve::{Kind, Ns};
         let range = view.site(view.type_range(t)?)?;
         // Its refusal (a local constant not evaluated yet, a local value that is no constant)
         // stands only once the name is known to be no type.
-        let local = super::const_open::local_arg(&self.builder.resolver, self.builder.marks, self.locals, self.owner, self.env.module, self.builder.heads, view, t, name, range);
+        let local = super::const_open::local_arg(
+            &self.builder.resolver,
+            self.builder.marks,
+            self.locals,
+            self.owner,
+            self.env.module,
+            self.builder.heads,
+            view,
+            t,
+            name,
+            range,
+        );
         if matches!(local, Ok(Some(LocalArg::Type))) {
             return Types::ty(self, view, t, tys).map(ConstTerm::Is);
         }
@@ -934,8 +1185,23 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
         let a_type = !is_const
             && (param.is_some()
                 || match self.builder.resolver.path(self.env.module, false, &[name], Ns::Type) {
-                    Ok(f) => f.consumed == 1 && matches!(f.kind, Kind::Struct | Kind::Enum | Kind::Union | Kind::TypeAlias | Kind::Builtin(_) | Kind::WideInt { .. }),
-                    Err(crate::resolve::ResolveError::Path(e)) if e.why == blaze_scope::names::Why::NotFound => false,
+                    Ok(f) => {
+                        f.consumed == 1
+                            && matches!(
+                                f.kind,
+                                Kind::Struct
+                                    | Kind::Enum
+                                    | Kind::Union
+                                    | Kind::TypeAlias
+                                    | Kind::Builtin(_)
+                                    | Kind::WideInt { .. }
+                            )
+                    }
+                    Err(crate::resolve::ResolveError::Path(e))
+                        if e.why == blaze_scope::names::Why::NotFound =>
+                    {
+                        false
+                    }
                     Err(_) => true,
                 });
         if a_type {
@@ -947,7 +1213,9 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
             Ok(Some(LocalArg::Const(bits, eval_ty))) => {
                 let node = eval_ty.unwrap_or(blaze_typeck::PNode::Infer);
                 let made = match super::types::intern(tys, node) {
-                    Ok(ty) => self.builder.intern_value(tys, self.env.module, name, ty, bits, range),
+                    Ok(ty) => {
+                        self.builder.intern_value(tys, self.env.module, name, ty, bits, range)
+                    }
                     Err(why) => Err(why),
                 };
                 return self.term(tys, made, name, "a const argument", range);
@@ -959,15 +1227,27 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
             match self.builder.resolver.path(self.env.module, false, &[name], Ns::Value) {
                 Ok(_) => {}
                 // No value either: read as a type, whose refusal names it (E0412).
-                Err(crate::resolve::ResolveError::Path(e)) if e.why == blaze_scope::names::Why::NotFound => {
+                Err(crate::resolve::ResolveError::Path(e))
+                    if e.why == blaze_scope::names::Why::NotFound =>
+                {
                     return Types::ty(self, view, t, tys).map(ConstTerm::Is);
                 }
                 // Not told (records not held, a refused call, an ambiguity): refused by that
                 // failure, never a type's "cannot find".
-                Err(error) => return self.term(tys, Err(Why::Resolve(error, range)), name, "a const argument", range),
+                Err(error) => {
+                    return self.term(
+                        tys,
+                        Err(Why::Resolve(error, range)),
+                        name,
+                        "a const argument",
+                        range,
+                    );
+                }
             }
         }
-        let made = self.builder.const_term(tys, &self.scope_env(), name, range, &|tys| super::types::intern(tys, blaze_typeck::PNode::Infer));
+        let made = self.builder.const_term(tys, &self.scope_env(), name, range, &|tys| {
+            super::types::intern(tys, blaze_typeck::PNode::Infer)
+        });
         self.term(tys, made, name, "a const argument", range)
     }
 
@@ -985,12 +1265,20 @@ impl<'n, S: NamesSource<'n>> Types for BodyTypes<'_, S> {
         tys: &mut PortableTys<'_>,
         out: &mut dyn FnMut(blaze_typeck::PTy),
     ) -> Result<Option<u32>, Refused> {
-        let paths = super::world_paths::AliasPaths { builder: &self.builder, env: &self.scope_env(), locals: self.locals, owner: self.owner };
+        let paths = super::world_paths::AliasPaths {
+            builder: &self.builder,
+            env: &self.scope_env(),
+            locals: self.locals,
+            owner: self.owner,
+        };
         match paths.expand(view, path, ns, written, tys, out) {
             Ok(at) => Ok(at),
             Err(why) => {
                 self.failed = Some(why);
-                Err(Refused::Form { what: "a path through a type alias", range: view.site(view.path_range(path)?)? })
+                Err(Refused::Form {
+                    what: "a path through a type alias",
+                    range: view.site(view.path_range(path)?)?,
+                })
             }
         }
     }
@@ -1051,14 +1339,21 @@ fn written_region_kinds<'a>(
     slots: &[super::types::Slot],
     whole_record: bool,
 ) -> impl Fn(super::types::Slot) -> Option<blaze_typeck::WrittenRegion> + 'a {
-    use hashbrown::HashMap as Map;
-    use blaze_typeck::{WrittenRegion, regions::Region};
     use super::types::SlotKind;
+    use blaze_typeck::{WrittenRegion, regions::Region};
+    use hashbrown::HashMap as Map;
 
     let group = |kind| match kind {
         SlotKind::Elided(id) => Some((false, id)),
-        SlotKind::Late { binder: 0, var } | SlotKind::Given(Region::Late { binder: 0, var }) => Some((true, var)),
-        SlotKind::Static | SlotKind::Named(..) | SlotKind::Late { .. } | SlotKind::Bound(_) | SlotKind::Given(_) | SlotKind::ObjectDefault(_) => None,
+        SlotKind::Late { binder: 0, var } | SlotKind::Given(Region::Late { binder: 0, var }) => {
+            Some((true, var))
+        }
+        SlotKind::Static
+        | SlotKind::Named(..)
+        | SlotKind::Late { .. }
+        | SlotKind::Bound(_)
+        | SlotKind::Given(_)
+        | SlotKind::ObjectDefault(_) => None,
     };
     let mut counts = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     if !whole_record && slots.len() > 1 {
@@ -1110,7 +1405,10 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     ///
     /// `false`, nothing recorded, on any failure: a head not made (asked for), a region
     /// refusal, a layer the made type does not have, or a walk out of step with the slots.
-    #[expect(clippy::too_many_arguments, reason = "the written type, its table, the closure, the parameter, the layers and the sink")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the written type, its table, the closure, the parameter, the layers and the sink"
+    )]
     fn written_regions(
         &mut self,
         view: &ZirBodyView<'_>,
@@ -1125,7 +1423,9 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let mut env = self.scope_env();
         if let Some(r) = view.item_relative(range) {
             if let Some(body) = self.locals.body(self.owner) {
-                if let Some(block) = body.blocks.iter().rev().find(|b| b.open <= r.start && r.start < b.close) {
+                if let Some(block) =
+                    body.blocks.iter().rev().find(|b| b.open <= r.start && r.start < b.close)
+                {
                     env.module = block.module;
                 }
             }
@@ -1152,8 +1452,14 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let &[frag] = sink.frags() else { return false };
         let slots = sink.slots_of(frag);
         let tys = tys.view();
-        let arity = HeadsArity { heads: self.builder.heads, opaques: &[], names: self.builder.resolver.names };
-        let slots_in = |ty: PTy| -> Option<usize> { super::types::subtree(tys, ty, &arity).ok().and_then(|s| usize::try_from(s.slots).ok()) };
+        let arity = HeadsArity {
+            heads: self.builder.heads,
+            opaques: &[],
+            names: self.builder.resolver.names,
+        };
+        let slots_in = |ty: PTy| -> Option<usize> {
+            super::types::subtree(tys, ty, &arity).ok().and_then(|s| usize::try_from(s.slots).ok())
+        };
         let root_path = blaze_typeck::ClosureParamRegion::ROOT;
         let mut cursor = 0usize;
         // Each frame: a type, its path, and whether its slots are skipped (no position of the
@@ -1176,7 +1482,9 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                             match peel.layer(i) {
                                 // `&'r T`: its one slot, then `T`'s.
                                 Some(LetLayer::Ref) => {
-                                    let blaze_typeck::PNode::Ref(_, inner) = node else { return false };
+                                    let blaze_typeck::PNode::Ref(_, inner) = node else {
+                                        return false;
+                                    };
                                     cursor += 1;
                                     root = inner;
                                 }
@@ -1228,15 +1536,38 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                                     let Some(&first) = args.first() else { return false };
                                     root = first;
                                 }
-                                blaze_typeck::PNode::Bool | blaze_typeck::PNode::Char | blaze_typeck::PNode::Int(..) | blaze_typeck::PNode::Uint(..)
-                                | blaze_typeck::PNode::Float(..) | blaze_typeck::PNode::Str | blaze_typeck::PNode::Never | blaze_typeck::PNode::Tuple(..)
-                                | blaze_typeck::PNode::Record(..) | blaze_typeck::PNode::Union(..) | blaze_typeck::PNode::OutRef(..) | blaze_typeck::PNode::Ptr(..)
-                                | blaze_typeck::PNode::Array(..) | blaze_typeck::PNode::Slice(..) | blaze_typeck::PNode::Pat(..) | blaze_typeck::PNode::FnDef(..)
-                                | blaze_typeck::PNode::FnPtr(..) | blaze_typeck::PNode::Closure { .. } | blaze_typeck::PNode::Future(..) | blaze_typeck::PNode::Coroutine { .. }
-                                | blaze_typeck::PNode::Param(..) | blaze_typeck::PNode::Alias { .. } | blaze_typeck::PNode::Opaque(..) | blaze_typeck::PNode::Infer
-                                | blaze_typeck::PNode::Error | blaze_typeck::PNode::ConstValue { .. } | blaze_typeck::PNode::ConstParam(..)
-                                | blaze_typeck::PNode::Dynamic(..) | blaze_typeck::PNode::ExTrait(..) | blaze_typeck::PNode::ExProj { .. }
-                                | blaze_typeck::PNode::ExAuto(..) | blaze_typeck::PNode::Foreign(..) => break,
+                                blaze_typeck::PNode::Bool
+                                | blaze_typeck::PNode::Char
+                                | blaze_typeck::PNode::Int(..)
+                                | blaze_typeck::PNode::Uint(..)
+                                | blaze_typeck::PNode::Float(..)
+                                | blaze_typeck::PNode::Str
+                                | blaze_typeck::PNode::Never
+                                | blaze_typeck::PNode::Tuple(..)
+                                | blaze_typeck::PNode::Record(..)
+                                | blaze_typeck::PNode::Union(..)
+                                | blaze_typeck::PNode::OutRef(..)
+                                | blaze_typeck::PNode::Ptr(..)
+                                | blaze_typeck::PNode::Array(..)
+                                | blaze_typeck::PNode::Slice(..)
+                                | blaze_typeck::PNode::Pat(..)
+                                | blaze_typeck::PNode::FnDef(..)
+                                | blaze_typeck::PNode::FnPtr(..)
+                                | blaze_typeck::PNode::Closure { .. }
+                                | blaze_typeck::PNode::Future(..)
+                                | blaze_typeck::PNode::Coroutine { .. }
+                                | blaze_typeck::PNode::Param(..)
+                                | blaze_typeck::PNode::Alias { .. }
+                                | blaze_typeck::PNode::Opaque(..)
+                                | blaze_typeck::PNode::Infer
+                                | blaze_typeck::PNode::Error
+                                | blaze_typeck::PNode::ConstValue { .. }
+                                | blaze_typeck::PNode::ConstParam(..)
+                                | blaze_typeck::PNode::Dynamic(..)
+                                | blaze_typeck::PNode::ExTrait(..)
+                                | blaze_typeck::PNode::ExProj { .. }
+                                | blaze_typeck::PNode::ExAuto(..)
+                                | blaze_typeck::PNode::Foreign(..) => break,
                             }
                         }
                     }
@@ -1286,15 +1617,26 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                                         return false;
                                     }
                                     let Ok(&[tup]) = tys.list(l) else { return false };
-                                    let Ok(blaze_typeck::PNode::Tuple(el)) = tys.node(tup) else { return false };
-                                    let (Some(whole), Some(args)) = (slots_in(p), slots_in(tup)) else { return false };
+                                    let Ok(blaze_typeck::PNode::Tuple(el)) = tys.node(tup) else {
+                                        return false;
+                                    };
+                                    let (Some(whole), Some(args)) = (slots_in(p), slots_in(tup))
+                                    else {
+                                        return false;
+                                    };
                                     if whole != args {
                                         return false;
                                     }
                                     let Ok(elems) = tys.list(el) else { return false };
                                     for (i, &elem) in elems.iter().enumerate() {
                                         let Ok(i) = u32::try_from(i) else { return false };
-                                        let Some(path) = blaze_typeck::ClosureParamRegion::push_step(root_path, i) else { return false };
+                                        let Some(path) =
+                                            blaze_typeck::ClosureParamRegion::push_step(
+                                                root_path, i,
+                                            )
+                                        else {
+                                            return false;
+                                        };
                                         if !push((elem, path, false), &mut nf) {
                                             return false;
                                         }
@@ -1304,7 +1646,9 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                                 }
                                 // `FnOnce::Output = R`: its copy of the arguments skipped, `R` the
                                 // signature's output; no own lifetime.
-                                blaze_typeck::PNode::ExProj { name, args, term, .. } if name == Name::of("Output") => {
+                                blaze_typeck::PNode::ExProj { name, args, term, .. }
+                                    if name == Name::of("Output") =>
+                                {
                                     let Some(n) = inputs else { return false };
                                     if output {
                                         return false;
@@ -1322,21 +1666,48 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                                     if slots_in(p) != Some(inner) {
                                         return false;
                                     }
-                                    let Some(path) = blaze_typeck::ClosureParamRegion::push_step(root_path, n) else { return false };
+                                    let Some(path) =
+                                        blaze_typeck::ClosureParamRegion::push_step(root_path, n)
+                                    else {
+                                        return false;
+                                    };
                                     if !push((term, path, false), &mut nf) {
                                         return false;
                                     }
                                 }
                                 blaze_typeck::PNode::ExAuto(_) => {}
-                                blaze_typeck::PNode::Bool | blaze_typeck::PNode::Char | blaze_typeck::PNode::Int(..) | blaze_typeck::PNode::Uint(..)
-                                | blaze_typeck::PNode::Float(..) | blaze_typeck::PNode::Str | blaze_typeck::PNode::Never | blaze_typeck::PNode::Tuple(..)
-                                | blaze_typeck::PNode::Record(..) | blaze_typeck::PNode::Union(..) | blaze_typeck::PNode::Ref(..) | blaze_typeck::PNode::OutRef(..)
-                                | blaze_typeck::PNode::Ptr(..) | blaze_typeck::PNode::Array(..) | blaze_typeck::PNode::Slice(..) | blaze_typeck::PNode::Pat(..)
-                                | blaze_typeck::PNode::Adt(..) | blaze_typeck::PNode::FnDef(..) | blaze_typeck::PNode::FnPtr(..) | blaze_typeck::PNode::Closure { .. }
-                                | blaze_typeck::PNode::Future(..) | blaze_typeck::PNode::Coroutine { .. } | blaze_typeck::PNode::Param(..)
-                                | blaze_typeck::PNode::Alias { .. } | blaze_typeck::PNode::Opaque(..) | blaze_typeck::PNode::Infer | blaze_typeck::PNode::Error
-                                | blaze_typeck::PNode::ConstValue { .. } | blaze_typeck::PNode::ConstParam(..) | blaze_typeck::PNode::Dynamic(..)
-                                | blaze_typeck::PNode::ExProj { .. } | blaze_typeck::PNode::Foreign(..) => return false,
+                                blaze_typeck::PNode::Bool
+                                | blaze_typeck::PNode::Char
+                                | blaze_typeck::PNode::Int(..)
+                                | blaze_typeck::PNode::Uint(..)
+                                | blaze_typeck::PNode::Float(..)
+                                | blaze_typeck::PNode::Str
+                                | blaze_typeck::PNode::Never
+                                | blaze_typeck::PNode::Tuple(..)
+                                | blaze_typeck::PNode::Record(..)
+                                | blaze_typeck::PNode::Union(..)
+                                | blaze_typeck::PNode::Ref(..)
+                                | blaze_typeck::PNode::OutRef(..)
+                                | blaze_typeck::PNode::Ptr(..)
+                                | blaze_typeck::PNode::Array(..)
+                                | blaze_typeck::PNode::Slice(..)
+                                | blaze_typeck::PNode::Pat(..)
+                                | blaze_typeck::PNode::Adt(..)
+                                | blaze_typeck::PNode::FnDef(..)
+                                | blaze_typeck::PNode::FnPtr(..)
+                                | blaze_typeck::PNode::Closure { .. }
+                                | blaze_typeck::PNode::Future(..)
+                                | blaze_typeck::PNode::Coroutine { .. }
+                                | blaze_typeck::PNode::Param(..)
+                                | blaze_typeck::PNode::Alias { .. }
+                                | blaze_typeck::PNode::Opaque(..)
+                                | blaze_typeck::PNode::Infer
+                                | blaze_typeck::PNode::Error
+                                | blaze_typeck::PNode::ConstValue { .. }
+                                | blaze_typeck::PNode::ConstParam(..)
+                                | blaze_typeck::PNode::Dynamic(..)
+                                | blaze_typeck::PNode::ExProj { .. }
+                                | blaze_typeck::PNode::Foreign(..) => return false,
                             }
                         }
                         if inputs.is_none() {
@@ -1349,15 +1720,41 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                             sp += 1;
                         }
                     }
-                    Ok(blaze_typeck::PNode::Bool | blaze_typeck::PNode::Char | blaze_typeck::PNode::Int(..) | blaze_typeck::PNode::Uint(..)
-                    | blaze_typeck::PNode::Float(..) | blaze_typeck::PNode::Str | blaze_typeck::PNode::Never | blaze_typeck::PNode::Tuple(..)
-                    | blaze_typeck::PNode::Record(..) | blaze_typeck::PNode::Union(..) | blaze_typeck::PNode::Ref(..) | blaze_typeck::PNode::OutRef(..)
-                    | blaze_typeck::PNode::Ptr(..) | blaze_typeck::PNode::Array(..) | blaze_typeck::PNode::Slice(..) | blaze_typeck::PNode::Pat(..)
-                    | blaze_typeck::PNode::Adt(..) | blaze_typeck::PNode::FnDef(..) | blaze_typeck::PNode::Closure { .. } | blaze_typeck::PNode::Future(..)
-                    | blaze_typeck::PNode::Coroutine { .. } | blaze_typeck::PNode::Param(..) | blaze_typeck::PNode::Alias { .. }
-                    | blaze_typeck::PNode::Opaque(..) | blaze_typeck::PNode::Infer | blaze_typeck::PNode::Error | blaze_typeck::PNode::ConstValue { .. }
-                    | blaze_typeck::PNode::ConstParam(..) | blaze_typeck::PNode::ExTrait(..) | blaze_typeck::PNode::ExProj { .. }
-                    | blaze_typeck::PNode::ExAuto(..) | blaze_typeck::PNode::Foreign(..)) | Err(_) => return false,
+                    Ok(
+                        blaze_typeck::PNode::Bool
+                        | blaze_typeck::PNode::Char
+                        | blaze_typeck::PNode::Int(..)
+                        | blaze_typeck::PNode::Uint(..)
+                        | blaze_typeck::PNode::Float(..)
+                        | blaze_typeck::PNode::Str
+                        | blaze_typeck::PNode::Never
+                        | blaze_typeck::PNode::Tuple(..)
+                        | blaze_typeck::PNode::Record(..)
+                        | blaze_typeck::PNode::Union(..)
+                        | blaze_typeck::PNode::Ref(..)
+                        | blaze_typeck::PNode::OutRef(..)
+                        | blaze_typeck::PNode::Ptr(..)
+                        | blaze_typeck::PNode::Array(..)
+                        | blaze_typeck::PNode::Slice(..)
+                        | blaze_typeck::PNode::Pat(..)
+                        | blaze_typeck::PNode::Adt(..)
+                        | blaze_typeck::PNode::FnDef(..)
+                        | blaze_typeck::PNode::Closure { .. }
+                        | blaze_typeck::PNode::Future(..)
+                        | blaze_typeck::PNode::Coroutine { .. }
+                        | blaze_typeck::PNode::Param(..)
+                        | blaze_typeck::PNode::Alias { .. }
+                        | blaze_typeck::PNode::Opaque(..)
+                        | blaze_typeck::PNode::Infer
+                        | blaze_typeck::PNode::Error
+                        | blaze_typeck::PNode::ConstValue { .. }
+                        | blaze_typeck::PNode::ConstParam(..)
+                        | blaze_typeck::PNode::ExTrait(..)
+                        | blaze_typeck::PNode::ExProj { .. }
+                        | blaze_typeck::PNode::ExAuto(..)
+                        | blaze_typeck::PNode::Foreign(..),
+                    )
+                    | Err(_) => return false,
                 }
                 end
             }
@@ -1383,9 +1780,17 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                     let Some(&slot) = slots.get(cursor) else { return false };
                     cursor += 1;
                     if let Some(kind) = kind_of(slot) {
-                        out(blaze_typeck::ClosureParamRegion { closure, param, path, own: 0, kind });
+                        out(blaze_typeck::ClosureParamRegion {
+                            closure,
+                            param,
+                            path,
+                            own: 0,
+                            kind,
+                        });
                     }
-                    let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, 0) else { return false };
+                    let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, 0) else {
+                        return false;
+                    };
                     let Some(dst) = stack.get_mut(sp) else { return false };
                     *dst = (inner, next, false);
                     sp += 1;
@@ -1394,7 +1799,9 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 | blaze_typeck::PNode::Slice(inner)
                 | blaze_typeck::PNode::Array(inner, _)
                 | blaze_typeck::PNode::Pat(inner, _) => {
-                    let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, 0) else { return false };
+                    let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, 0) else {
+                        return false;
+                    };
                     let Some(dst) = stack.get_mut(sp) else { return false };
                     *dst = (inner, next, false);
                     sp += 1;
@@ -1403,7 +1810,10 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                     let Ok(elems) = tys.list(l) else { return false };
                     for (ci, &child) in elems.iter().enumerate().rev() {
                         let Ok(ci_u32) = u32::try_from(ci) else { return false };
-                        let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, ci_u32) else { return false };
+                        let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, ci_u32)
+                        else {
+                            return false;
+                        };
                         let Some(dst) = stack.get_mut(sp) else { return false };
                         *dst = (child, next, false);
                         sp += 1;
@@ -1422,13 +1832,22 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                         let Some(&slot) = slots.get(cursor) else { return false };
                         cursor += 1;
                         if let Some(kind) = kind_of(slot) {
-                            out(blaze_typeck::ClosureParamRegion { closure, param, path, own, kind });
+                            out(blaze_typeck::ClosureParamRegion {
+                                closure,
+                                param,
+                                path,
+                                own,
+                                kind,
+                            });
                         }
                     }
                     let Ok(args) = tys.list(l) else { return false };
                     for (ci, &child) in args.iter().enumerate().rev() {
                         let Ok(ci_u32) = u32::try_from(ci) else { return false };
-                        let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, ci_u32) else { return false };
+                        let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, ci_u32)
+                        else {
+                            return false;
+                        };
                         let Some(dst) = stack.get_mut(sp) else { return false };
                         *dst = (child, next, false);
                         sp += 1;
@@ -1456,26 +1875,45 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                         let Some(&slot) = slots.get(cursor) else { return false };
                         cursor += 1;
                         if let Some(kind) = kind_of(slot) {
-                            out(blaze_typeck::ClosureParamRegion { closure, param, path, own, kind });
+                            out(blaze_typeck::ClosureParamRegion {
+                                closure,
+                                param,
+                                path,
+                                own,
+                                kind,
+                            });
                         }
                     }
                     let Ok(arg_list) = tys.list(args) else { return false };
                     for (ci, &child) in arg_list.iter().enumerate().rev() {
                         let Ok(ci_u32) = u32::try_from(ci) else { return false };
-                        let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, ci_u32) else { return false };
+                        let Some(next) = blaze_typeck::ClosureParamRegion::push_step(path, ci_u32)
+                        else {
+                            return false;
+                        };
                         let Some(dst) = stack.get_mut(sp) else { return false };
                         *dst = (child, next, false);
                         sp += 1;
                     }
                 }
                 blaze_typeck::PNode::Dynamic(_) => {
-                    let arity = HeadsArity { heads: self.builder.heads, opaques: &[], names: self.builder.resolver.names };
+                    let arity = HeadsArity {
+                        heads: self.builder.heads,
+                        opaques: &[],
+                        names: self.builder.resolver.names,
+                    };
                     let Ok(sub) = super::types::subtree(tys, ty, &arity) else { return false };
                     let Ok(total) = usize::try_from(sub.slots) else { return false };
                     if total > 0 {
                         let Some(&slot) = slots.get(cursor) else { return false };
                         if let Some(kind) = kind_of(slot) {
-                            out(blaze_typeck::ClosureParamRegion { closure, param, path, own: 0, kind });
+                            out(blaze_typeck::ClosureParamRegion {
+                                closure,
+                                param,
+                                path,
+                                own: 0,
+                                kind,
+                            });
                         }
                         let Some(next_cursor) = cursor.checked_add(total) else { return false };
                         if next_cursor > slots.len() {
@@ -1504,9 +1942,17 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 | blaze_typeck::PNode::ConstValue { .. }
                 | blaze_typeck::PNode::ConstParam(_)
                 | blaze_typeck::PNode::Error => {}
-                blaze_typeck::PNode::Record(..) | blaze_typeck::PNode::Union(..) | blaze_typeck::PNode::OutRef(..) | blaze_typeck::PNode::FnDef(..)
-                | blaze_typeck::PNode::Closure { .. } | blaze_typeck::PNode::Future(..) | blaze_typeck::PNode::Coroutine { .. }
-                | blaze_typeck::PNode::Opaque(..) | blaze_typeck::PNode::ExTrait(..) | blaze_typeck::PNode::ExProj { .. } | blaze_typeck::PNode::ExAuto(..)
+                blaze_typeck::PNode::Record(..)
+                | blaze_typeck::PNode::Union(..)
+                | blaze_typeck::PNode::OutRef(..)
+                | blaze_typeck::PNode::FnDef(..)
+                | blaze_typeck::PNode::Closure { .. }
+                | blaze_typeck::PNode::Future(..)
+                | blaze_typeck::PNode::Coroutine { .. }
+                | blaze_typeck::PNode::Opaque(..)
+                | blaze_typeck::PNode::ExTrait(..)
+                | blaze_typeck::PNode::ExProj { .. }
+                | blaze_typeck::PNode::ExAuto(..)
                 | blaze_typeck::PNode::Foreign(..) => return false,
             }
         }
@@ -1523,11 +1969,26 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
 /// ([`Why::ConstPath`]). A refusal carrying a cause stays a refusal.
 fn const_gap(why: &Why, written: &str) -> Option<ConstGapWhy> {
     match why {
-        Why::Unsupported(what, _) if *what == "a constant expression over a generic parameter" => Some(ConstGapWhy::OverGeneric),
-        Why::ConstPath(text, _) => blaze_typeck::zir::GapText::quote(written, text).map(ConstGapWhy::AnonInBody),
-        Why::Need(..) | Why::Unsupported(..) | Why::UnsupportedIn(..) | Why::Program(..) | Why::Resolve(..) | Why::NoCheckerType(..)
-        | Why::AssocNotFound(..) | Why::AssocAmbiguous(..) | Why::TwoPrincipals(..) | Why::TypeMacro(..) | Why::PatternType(..)
-        | Why::NeedConst(..) | Why::Regions(..) | Why::Infrastructure(..) => None,
+        Why::Unsupported(what, _) if *what == "a constant expression over a generic parameter" => {
+            Some(ConstGapWhy::OverGeneric)
+        }
+        Why::ConstPath(text, _) => {
+            blaze_typeck::zir::GapText::quote(written, text).map(ConstGapWhy::AnonInBody)
+        }
+        Why::Need(..)
+        | Why::Unsupported(..)
+        | Why::UnsupportedIn(..)
+        | Why::Program(..)
+        | Why::Resolve(..)
+        | Why::NoCheckerType(..)
+        | Why::AssocNotFound(..)
+        | Why::AssocAmbiguous(..)
+        | Why::TwoPrincipals(..)
+        | Why::TypeMacro(..)
+        | Why::PatternType(..)
+        | Why::NeedConst(..)
+        | Why::Regions(..)
+        | Why::Infrastructure(..) => None,
     }
 }
 
@@ -1543,7 +2004,14 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
 
     /// A made const term: the term, its gap ([`const_gap`]), or the refusal `what` at `range`
     /// with the builder's reason kept.
-    fn term(&mut self, tys: &mut PortableTys<'_>, made: Result<PTy, Why>, written: &str, what: &'static str, range: Range) -> Result<ConstTerm, Refused> {
+    fn term(
+        &mut self,
+        tys: &mut PortableTys<'_>,
+        made: Result<PTy, Why>,
+        written: &str,
+        what: &'static str,
+        range: Range,
+    ) -> Result<ConstTerm, Refused> {
         match made {
             Ok(t) => self.instantiate(t, tys).map(ConstTerm::Is),
             Err(why) => match const_gap(&why, written) {
@@ -1559,14 +2027,26 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     /// A made const argument as a term: the term, its gap when the builder's reason is one
     /// ([`const_gap`]), or the refusal. A GAT receiver needs its value for the projection,
     /// so a gap there retains the evaluator's reason and the argument's site.
-    fn arg_term(&mut self, made: Result<PTy, Refused>, view: &ZirBodyView<'_>, c: lf::ConstIdx, at: Option<ArgAt>) -> Result<ConstTerm, Refused> {
+    fn arg_term(
+        &mut self,
+        made: Result<PTy, Refused>,
+        view: &ZirBodyView<'_>,
+        c: lf::ConstIdx,
+        at: Option<ArgAt>,
+    ) -> Result<ConstTerm, Refused> {
         let written = view.const_range(c)?;
         self.written_term(made, view, written, at)
     }
 
     /// [`BodyTypes::arg_term`] of a constant written at `written` of the body (a const
     /// argument's text, or a legacy const generic argument's expression).
-    fn written_term(&mut self, made: Result<PTy, Refused>, view: &ZirBodyView<'_>, written: blaze_zir::body::BodyRange, at: Option<ArgAt>) -> Result<ConstTerm, Refused> {
+    fn written_term(
+        &mut self,
+        made: Result<PTy, Refused>,
+        view: &ZirBodyView<'_>,
+        written: blaze_zir::body::BodyRange,
+        at: Option<ArgAt>,
+    ) -> Result<ConstTerm, Refused> {
         let refused = match made {
             Ok(t) => return Ok(ConstTerm::Is(t)),
             Err(refused) => refused,
@@ -1574,9 +2054,20 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let Some(why) = &self.failed else { return Err(refused) };
         let text = match why {
             Why::ConstPath(..) => view.text_at(written)?,
-            Why::Need(..) | Why::Unsupported(..) | Why::UnsupportedIn(..) | Why::Program(..) | Why::Resolve(..) | Why::NoCheckerType(..)
-            | Why::AssocNotFound(..) | Why::AssocAmbiguous(..) | Why::TwoPrincipals(..) | Why::TypeMacro(..) | Why::PatternType(..)
-            | Why::NeedConst(..) | Why::Regions(..) | Why::Infrastructure(..) => "",
+            Why::Need(..)
+            | Why::Unsupported(..)
+            | Why::UnsupportedIn(..)
+            | Why::Program(..)
+            | Why::Resolve(..)
+            | Why::NoCheckerType(..)
+            | Why::AssocNotFound(..)
+            | Why::AssocAmbiguous(..)
+            | Why::TwoPrincipals(..)
+            | Why::TypeMacro(..)
+            | Why::PatternType(..)
+            | Why::NeedConst(..)
+            | Why::Regions(..)
+            | Why::Infrastructure(..) => "",
         };
         let Some(gap) = const_gap(why, text) else { return Err(refused) };
         if let Some(at) = at {
@@ -1596,7 +2087,14 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     /// a hole the checker fills), and `scope`, the block its path is written in when known
     /// (an expression naming an item of the body is then a constant of the body,
     /// [`BodyTypes::body_anon`]).
-    fn const_arg_in(&mut self, view: &ZirBodyView<'_>, c: lf::ConstIdx, tys: &mut PortableTys<'_>, want: Option<PTy>, scope: Option<lf::ScopeId>) -> Result<PTy, Refused> {
+    fn const_arg_in(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: lf::ConstIdx,
+        tys: &mut PortableTys<'_>,
+        want: Option<PTy>,
+        scope: Option<lf::ScopeId>,
+    ) -> Result<PTy, Refused> {
         self.const_text_in(view, view.const_range(c)?, tys, want, scope, "a const argument")
     }
 
@@ -1605,7 +2103,15 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     /// `what`. One home for both, so `f::<{ 32 - 12 }>(a)` and `f(a, 32 - 12)` under
     /// `#[rustc_legacy_const_generics(1)]` are valued alike, as rustc lowers the second to the
     /// first.
-    fn const_text_in(&mut self, view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange, tys: &mut PortableTys<'_>, want: Option<PTy>, scope: Option<lf::ScopeId>, what: &'static str) -> Result<PTy, Refused> {
+    fn const_text_in(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        at: blaze_zir::body::BodyRange,
+        tys: &mut PortableTys<'_>,
+        want: Option<PTy>,
+        scope: Option<lf::ScopeId>,
+        what: &'static str,
+    ) -> Result<PTy, Refused> {
         let range = view.site(at)?;
         let source = view.text_at(at)?;
         let marks = { view.marks_in(at) }?;
@@ -1619,7 +2125,9 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         };
         let made = match self.const_variant(source, text, &marks, scope, range) {
             Err(why) => Err(why),
-            Ok(Some((adt, index))) => return tys.variant_value(checker_of(adt), index).map_err(Refused::from),
+            Ok(Some((adt, index))) => {
+                return tys.variant_value(checker_of(adt), index).map_err(Refused::from);
+            }
             Ok(None) => {
                 let node = match want {
                     Some(t) => tys.view().get(t).copied(),
@@ -1631,10 +2139,15 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 // bool`), evaluate it at its own inferred type so `blaze-typeck` reports E0308
                 // while preserving target-aware overflow checking.
                 let digits = text.strip_prefix('-').map_or(text, str::trim_start);
-                let ptr_lit_mismatch = parser::LexedStr::single_token(parser::Edition::CURRENT, digits)
-                    .is_some_and(|(kind, _)| kind.is_literal())
-                    && ((text.ends_with("usize") && node != Some(blaze_typeck::PNode::Uint(blaze_typeck::UintTy::Usize)))
-                        || (text.ends_with("isize") && node != Some(blaze_typeck::PNode::Int(blaze_typeck::IntTy::Isize))));
+                let ptr_lit_mismatch =
+                    parser::LexedStr::single_token(parser::Edition::CURRENT, digits)
+                        .is_some_and(|(kind, _)| kind.is_literal())
+                        && ((text.ends_with("usize")
+                            && node
+                                != Some(blaze_typeck::PNode::Uint(blaze_typeck::UintTy::Usize)))
+                            || (text.ends_with("isize")
+                                && node
+                                    != Some(blaze_typeck::PNode::Int(blaze_typeck::IntTy::Isize))));
                 let eval_want_ty = |tys: &mut PortableTys<'_>| {
                     if ptr_lit_mismatch {
                         super::types::intern(tys, blaze_typeck::PNode::Infer)
@@ -1648,10 +2161,19 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 // type is its own (anon.rs `written_ty`: std's `Ipv4Addr` `Display`,
                 // `DisplayBuffer::<{ LONGEST_IPV4_ADDR.len() }>::new()`), else refused by its
                 // text.
-                let local = self.body_anon(source, &marks, scope, node.unwrap_or(blaze_typeck::PNode::Infer), range, tys);
+                let local = self.body_anon(
+                    source,
+                    &marks,
+                    scope,
+                    node.unwrap_or(blaze_typeck::PNode::Infer),
+                    range,
+                    tys,
+                );
                 match local {
                     Some(made) => made,
-                    None => self.builder.const_term(tys, &self.scope_env(), text, range, &eval_want_ty),
+                    None => {
+                        self.builder.const_term(tys, &self.scope_env(), text, range, &eval_want_ty)
+                    }
                 }
             }
         };
@@ -1682,27 +2204,56 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let mut segments = CapVec::new();
         for word in rest.split("::").map(str::trim) {
             let ident = word.strip_prefix("r#").unwrap_or(word);
-            if word != "$crate" && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric())) {
+            if word != "$crate"
+                && (ident.is_empty() || !ident.chars().all(|c| c == '_' || c.is_alphanumeric()))
+            {
                 return Ok(None);
             }
-            { segments.push(word); }
+            {
+                segments.push(word);
+            }
         }
         let Some((&first, rest)) = segments.as_slice().split_first() else { return Ok(None) };
-        let offset = blaze_scope::expansion_origins::offset_in(source, first)
-            .ok_or(Why::Unsupported("the first segment of an enum constant is outside the argument text", range))?;
-        let mark = marks.binary_search_by_key(&offset, |m| m.0).ok().and_then(|i| marks.get(i)).map(|m| m.1);
-        let site = super::item_site::marked_site(self.builder.resolver.names, mark, first, abs, self.env.module, range)?;
+        let offset =
+            blaze_scope::expansion_origins::offset_in(source, first).ok_or(Why::Unsupported(
+                "the first segment of an enum constant is outside the argument text",
+                range,
+            ))?;
+        let mark = marks
+            .binary_search_by_key(&offset, |m| m.0)
+            .ok()
+            .and_then(|i| marks.get(i))
+            .map(|m| m.1);
+        let site = super::item_site::marked_site(
+            self.builder.resolver.names,
+            mark,
+            first,
+            abs,
+            self.env.module,
+            range,
+        )?;
         let mut module = site.module;
         let mut dollar = site.dollar_crate;
         let mut absolute = abs;
         let mut through = None;
         if !abs {
             let (row, hit) = super::scope_table::value_prefix(
-                &self.builder.resolver, self.locals, self.owner, self.env.module, scope.map(|s| s.0), first, false, crate::resolve::Ns::Value, mark
-            ).map_err(|gap| Why::Unsupported(gap.form, range))?;
+                &self.builder.resolver,
+                self.locals,
+                self.owner,
+                self.env.module,
+                scope.map(|s| s.0),
+                first,
+                false,
+                crate::resolve::Ns::Value,
+                mark,
+            )
+            .map_err(|gap| Why::Unsupported(gap.form, range))?;
             if let Some(hit) = hit {
                 let mut path = hit.path;
-                { path.extend_from_slice(rest); }
+                {
+                    path.extend_from_slice(rest);
+                }
                 through = Some(path);
                 module = hit.at;
                 absolute = hit.abs;
@@ -1713,9 +2264,19 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             }
         }
         let segments = through.as_ref().map_or(segments.as_slice(), |path| path.as_slice());
-        let found = self.builder.resolver.path_with(module, dollar, absolute, segments, crate::resolve::Ns::Value);
+        let found = self.builder.resolver.path_with(
+            module,
+            dollar,
+            absolute,
+            segments,
+            crate::resolve::Ns::Value,
+        );
         Ok(match found {
-            Ok(crate::resolve::Target { consumed, kind: crate::resolve::Kind::Variant { adt, index }, .. }) if usize::try_from(consumed) == Ok(segments.len()) => Some((adt, index)),
+            Ok(crate::resolve::Target {
+                consumed,
+                kind: crate::resolve::Kind::Variant { adt, index },
+                ..
+            }) if usize::try_from(consumed) == Ok(segments.len()) => Some((adt, index)),
             Ok(_) | Err(_) => None,
         })
     }
@@ -1726,19 +2287,33 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     /// token, never an identifier); one that only a block's glob `use` gives is not seen.
     fn names_body_item(&self, edition: parser::Edition, text: &str, scope: u32) -> bool {
         use super::locals::LocalNs;
-        identifiers(edition, text).any(|ident| self.locals.find(self.owner, Some(scope), ident, LocalNs::Value).is_some() || self.locals.find(self.owner, Some(scope), ident, LocalNs::Type).is_some())
+        identifiers(edition, text).any(|ident| {
+            self.locals.find(self.owner, Some(scope), ident, LocalNs::Value).is_some()
+                || self.locals.find(self.owner, Some(scope), ident, LocalNs::Type).is_some()
+        })
     }
 
     /// File a constant with its enclosing scope for block items, macro calls and
     /// expansion marks. The marks start relative to `source`, including its whitespace.
-    fn body_anon(&self, source: &str, marks: &[(u32, blaze_zir::body::mark_site::TextMark)], scope: Option<lf::ScopeId>, ty: blaze_typeck::PNode, range: Range, tys: &mut PortableTys<'_>) -> Option<Result<PTy, Why>> {
-        let edition = super::const_words::module_edition(self.builder.resolver.names, self.env.module);
+    fn body_anon(
+        &self,
+        source: &str,
+        marks: &[(u32, blaze_zir::body::mark_site::TextMark)],
+        scope: Option<lf::ScopeId>,
+        ty: blaze_typeck::PNode,
+        range: Range,
+        tys: &mut PortableTys<'_>,
+    ) -> Option<Result<PTy, Why>> {
+        let edition =
+            super::const_words::module_edition(self.builder.resolver.names, self.env.module);
         let text = source.trim();
-        let inner = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map_or(text, str::trim);
+        let inner =
+            text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map_or(text, str::trim);
         // Macro names occupy neither the value nor the type namespace. Even a
         // module macro needs this body's textual cut when the call is replayed.
         let local = scope.is_some_and(|scope| {
-            blaze_zir::nested::has_macro_call(inner) || self.names_body_item(edition, inner, scope.0)
+            blaze_zir::nested::has_macro_call(inner)
+                || self.names_body_item(edition, inner, scope.0)
         });
         if !local && marks.is_empty() {
             return None;
@@ -1749,7 +2324,8 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             let digits = inner.strip_prefix('-').map_or(inner, str::trim_start);
             if matches!(inner, "_" | "true" | "false")
                 || self.env.params.iter().any(|(n, _)| *n == Name::of(inner))
-                || parser::LexedStr::single_token(edition, digits).is_some_and(|(kind, _)| kind.is_literal())
+                || parser::LexedStr::single_token(edition, digits)
+                    .is_some_and(|(kind, _)| kind.is_literal())
             {
                 return None;
             }
@@ -1764,11 +2340,19 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
             }
         }
         let Some(scope) = scope else {
-            return Some(Err(Why::Unsupported("an anonymous constant with marked tokens whose enclosing block is missing", range)));
+            return Some(Err(Why::Unsupported(
+                "an anonymous constant with marked tokens whose enclosing block is missing",
+                range,
+            )));
         };
         // Keep braces belonging to the expression: its block may declare its own items.
-        let (Ok(leading), Ok(len)) = (u32::try_from(source.len() - source.trim_start().len()), u32::try_from(text.len())) else {
-            return Some(Err(Why::Unsupported("an anonymous constant past the source offset limit", range)));
+        let (Ok(leading), Ok(len)) =
+            (u32::try_from(source.len() - source.trim_start().len()), u32::try_from(text.len()))
+        else {
+            return Some(Err(Why::Unsupported(
+                "an anonymous constant past the source offset limit",
+                range,
+            )));
         };
         let marks = trim_marks(marks, leading, len);
         // `Self` where it is a ground type (`Self::BITS` in `impl DecodeValue for u128`) is no
@@ -1776,9 +2360,20 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         // that is not ground, leaves the expression with no value here.
         let self_ = super::const_open::ground_self(tys.view(), &self.scope_env(), edition, text);
         if self_.is_none() && super::anon::named(edition, text, self.env.params).any() {
-            return Some(Err(Why::Unsupported("a constant expression over a generic parameter", range)));
+            return Some(Err(Why::Unsupported(
+                "a constant expression over a generic parameter",
+                range,
+            )));
         }
-        let Some(ask) = super::anon::Ask::in_body(self.env.module, ty, edition, text, self.owner, scope.0, self_) else {
+        let Some(ask) = super::anon::Ask::in_body(
+            self.env.module,
+            ty,
+            edition,
+            text,
+            self.owner,
+            scope.0,
+            self_,
+        ) else {
             // A type with no written name (not `bool`, `char` or an integer): no item text
             // can be made of it, refused by the expression's name.
             return Some(Err(Why::ConstPath(Box::from(text), range)));
@@ -1794,7 +2389,11 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         } else {
             ty
         };
-        Some(super::types::intern(tys, val_ty).and_then(|t| self.builder.intern_value(tys, self.env.module, text, t, bits, range)))
+        Some(
+            super::types::intern(tys, val_ty).and_then(|t| {
+                self.builder.intern_value(tys, self.env.module, text, t, bits, range)
+            }),
+        )
     }
 
     /// The free fn a call's plain-path callee `path` names, resolved as [`BodyTypes::arg_param`]
@@ -1802,11 +2401,26 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     /// any other item, a path a generic parameter or a block of the body may name, or a path
     /// the module does not resolve whole. Those are the checker's to read (blaze-typeck
     /// rules/legacy_const.rs reads its own callee).
-    fn legacy_callee(&self, view: &ZirBodyView<'_>, path: blaze_typeck::PathIdx) -> Result<Option<LibKey>, Why> {
+    fn legacy_callee(
+        &self,
+        view: &ZirBodyView<'_>,
+        path: blaze_typeck::PathIdx,
+    ) -> Result<Option<LibKey>, Why> {
         use crate::resolve::{Kind, Ns};
-        let Ok((abs, texts, segs, range)) = super::types::path_texts_of(view, path, false) else { return Ok(None) };
+        let Ok((abs, texts, segs, range)) = super::types::path_texts_of(view, path, false) else {
+            return Ok(None);
+        };
         let Some(&first) = texts.first() else { return Ok(None) };
-        if segs.iter().any(|s| !matches!(s.kind, lf::SegKind::Ident | lf::SegKind::Crate | lf::SegKind::DollarCrate | lf::SegKind::SelfMod | lf::SegKind::Super)) {
+        if segs.iter().any(|s| {
+            !matches!(
+                s.kind,
+                lf::SegKind::Ident
+                    | lf::SegKind::Crate
+                    | lf::SegKind::DollarCrate
+                    | lf::SegKind::SelfMod
+                    | lf::SegKind::Super
+            )
+        }) {
             return Ok(None);
         }
         if self.env.params.iter().any(|(n, _)| *n == Name::of(first)) {
@@ -1820,8 +2434,25 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 return Ok(None);
             }
         }
-        let site = super::item_site::written_site(&self.builder.resolver, self.builder.marks, self.env.module, view, path, abs, first, range)?;
-        let Ok(found) = self.builder.resolver.path_with(site.module, site.dollar_crate, abs, texts.as_slice(), Ns::Value) else { return Ok(None) };
+        let site = super::item_site::written_site(
+            &self.builder.resolver,
+            self.builder.marks,
+            self.env.module,
+            view,
+            path,
+            abs,
+            first,
+            range,
+        )?;
+        let Ok(found) = self.builder.resolver.path_with(
+            site.module,
+            site.dollar_crate,
+            abs,
+            texts.as_slice(),
+            Ns::Value,
+        ) else {
+            return Ok(None);
+        };
         if usize::try_from(found.consumed) != Ok(texts.len()) || !matches!(found.kind, Kind::Fn) {
             return Ok(None);
         }
@@ -1838,13 +2469,17 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
     /// item (`Ty::f::<{..}>`), or a path whose first segment a block of the body may name (a
     /// local item, a named or glob import), which the module's names do not see.
     fn arg_param(&self, view: &ZirBodyView<'_>, at: ArgAt) -> Result<Option<PTy>, Why> {
-        use crate::resolve::{Kind, Ns};
         use super::types::{Bounded, Heads};
+        use crate::resolve::{Kind, Ns};
         // Resolve the anchor's trait at its own spelling, including a macro's `$crate`.
         // Both ArgAt and the GAT head number own parameters from zero and erase lifetimes.
         if let Some((path, name)) = gat_segment(view, at)? {
             let (abs, names, _, r) = super::types::path_texts(view, path)?;
-            let Bounded::Trait(owner) = self.builder.bound_target(&self.scope_env(), view, path, abs, &names, r)? else { return Ok(None) };
+            let Bounded::Trait(owner) =
+                self.builder.bound_target(&self.scope_env(), view, path, abs, &names, r)?
+            else {
+                return Ok(None);
+            };
             let heads = self.builder.heads;
             if !heads.trait_has_assoc(owner, name).ok_or(Why::Need(owner))? {
                 return Ok(None);
@@ -1853,23 +2488,42 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
                 return if !heads.trait_members_made(owner) {
                     Err(Why::Need(owner))
                 } else {
-                    Err(Why::Unsupported("a generic associated type whose declared const parameters are missing", r))
+                    Err(Why::Unsupported(
+                        "a generic associated type whose declared const parameters are missing",
+                        r,
+                    ))
                 };
             };
             return Ok(params.iter().find(|(i, _)| *i == at.index).map(|&(_, ty)| ty));
         }
-        let Ok((abs, texts, segs, range)) = super::types::path_texts_of(view, at.path, false) else { return Ok(None) };
+        let Ok((abs, texts, segs, range)) = super::types::path_texts_of(view, at.path, false)
+        else {
+            return Ok(None);
+        };
         let Ok(seg) = usize::try_from(at.segment) else { return Ok(None) };
-        if seg >= texts.len() || segs.iter().take(seg + 1).any(|s| !matches!(s.kind, lf::SegKind::Ident | lf::SegKind::Crate | lf::SegKind::DollarCrate | lf::SegKind::SelfMod | lf::SegKind::Super)) {
+        if seg >= texts.len()
+            || segs.iter().take(seg + 1).any(|s| {
+                !matches!(
+                    s.kind,
+                    lf::SegKind::Ident
+                        | lf::SegKind::Crate
+                        | lf::SegKind::DollarCrate
+                        | lf::SegKind::SelfMod
+                        | lf::SegKind::Super
+                )
+            })
+        {
             return Ok(None);
         }
         let Some(upto) = texts.get(..=seg) else { return Ok(None) };
         let ns = if seg + 1 == texts.len() { Ns::Value } else { Ns::Type };
         let mark = super::item_site::path_mark(self.builder.marks, view, at.path, range)?;
-        let (owner, scope) = match self.locals.scope_or_declared(self.owner, view.path(at.path)?.scope.map(|s| s.0)) {
-            Some((o, s)) => (o, Some(s)),
-            None => (self.owner, None),
-        };
+        let (owner, scope) =
+            match self.locals.scope_or_declared(self.owner, view.path(at.path)?.scope.map(|s| s.0))
+            {
+                Some((o, s)) => (o, Some(s)),
+                None => (self.owner, None),
+            };
         let Some(resolved) = super::world_paths::resolve_body_path(
             &self.builder.resolver,
             self.locals,
@@ -1894,10 +2548,19 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
         let index = match found.kind {
             Kind::Trait => at.index + 1,
             Kind::Fn | Kind::Struct | Kind::Enum | Kind::Union | Kind::TypeAlias => at.index,
-            Kind::Module | Kind::Const | Kind::Static | Kind::TraitAlias | Kind::Variant { .. } | Kind::Macro | Kind::Builtin(..)
-            | Kind::WideInt { .. } | Kind::Other(..) => return Ok(None),
+            Kind::Module
+            | Kind::Const
+            | Kind::Static
+            | Kind::TraitAlias
+            | Kind::Variant { .. }
+            | Kind::Macro
+            | Kind::Builtin(..)
+            | Kind::WideInt { .. }
+            | Kind::Other(..) => return Ok(None),
         };
-        let Some(consts) = super::types::Heads::const_params(self.builder.heads, found.key) else { return Err(Why::Need(found.key)) };
+        let Some(consts) = super::types::Heads::const_params(self.builder.heads, found.key) else {
+            return Err(Why::Need(found.key));
+        };
         // No const parameter at that place: the checker's to report (E0747), with its own
         // reading of the arguments.
         Ok(consts.iter().find(|(i, _)| *i == index).map(|&(_, t)| t))
@@ -1905,10 +2568,15 @@ impl<'n, S: NamesSource<'n>> BodyTypes<'_, S> {
 }
 
 /// The trait path and associated type of an argument on `Out` in `<T as Tr>::Out::<A>::x`.
-fn gat_segment(view: &ZirBodyView<'_>, at: ArgAt) -> Result<Option<(blaze_typeck::PathIdx, Name)>, lf::BadRow> {
+fn gat_segment(
+    view: &ZirBodyView<'_>,
+    at: ArgAt,
+) -> Result<Option<(blaze_typeck::PathIdx, Name)>, lf::BadRow> {
     if at.segment == 1 {
         if let [first, assoc, _] = view.segments(view.path(at.path)?)? {
-            if let lf::Segment { kind: lf::SegKind::Anchor, trait_: Some(tr), .. } = lf::Segment::decode(*first)? {
+            if let lf::Segment { kind: lf::SegKind::Anchor, trait_: Some(tr), .. } =
+                lf::Segment::decode(*first)?
+            {
                 if let Some(name) = lf::Segment::decode(*assoc)?.name {
                     if let lf::TypeRef::Path(path) = view.ty(tr)? {
                         return Ok(Some((path, Name(view.name(name)?))));
@@ -1923,10 +2591,16 @@ fn gat_segment(view: &ZirBodyView<'_>, at: ArgAt) -> Result<Option<(blaze_typeck
 /// The block of the first path written inside `at` (an expression's range), which is the
 /// block the expression's names are read in; `None` when no path is written there (the
 /// expression names nothing).
-fn scope_within(view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange) -> Result<Option<lf::ScopeId>, Refused> {
+fn scope_within(
+    view: &ZirBodyView<'_>,
+    at: blaze_zir::body::BodyRange,
+) -> Result<Option<lf::ScopeId>, Refused> {
     for p in 0..view.paths.len() {
         let Ok(index) = u32::try_from(p) else {
-            return Err(Refused::Form { what: "a body past the path index limit", range: view.site(at)? });
+            return Err(Refused::Form {
+                what: "a body past the path index limit",
+                range: view.site(at)?,
+            });
         };
         let p = blaze_typeck::PathIdx(index);
         let r = view.path_range(p)?;
@@ -1942,7 +2616,13 @@ fn scope_within(view: &ZirBodyView<'_>, at: blaze_zir::body::BodyRange) -> Resul
 /// Lowers and converts the body of the free fn `item`, making the heads its written types need.
 /// `prepared` is the build's one set of prepared macro definitions (each kept by its item's
 /// key), shared by every body the build lowers.
-pub fn lower_fn<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, item: LibKey) -> Result<Body<'n>, BodyError> {
+pub fn lower_fn<'n, S: NamesSource<'n>>(
+    names: S,
+    prepared: &Prepares,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    item: LibKey,
+) -> Result<Body<'n>, BodyError> {
     lower_fn_into(names, prepared, keys, store, item, None)
 }
 
@@ -1961,10 +2641,27 @@ enum TypesInto<'t> {
 /// head it needs: a head it would still need is a refusal), for a driver that reads every
 /// body and record from one table (the run path's seam). The returned body's own `tys` is
 /// empty: its types are `into`'s.
-pub(crate) fn lower_again<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, body: &Body<'n>, into: &mut PortableTys<'static>) -> Result<Body<'n>, BodyError> {
+pub(crate) fn lower_again<'n, S: NamesSource<'n>>(
+    names: S,
+    prepared: &Prepares,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    body: &Body<'n>,
+    into: &mut PortableTys<'static>,
+) -> Result<Body<'n>, BodyError> {
     if let Some(text) = body.expanded_text {
         let subst = body.param_subst.as_ref().map(|(orig, args)| (*orig, args.as_slice()));
-        return lower_body_with_text(names, prepared, keys, store, body.item, body.owner, text, subst, Some(into));
+        return lower_body_with_text(
+            names,
+            prepared,
+            keys,
+            store,
+            body.item,
+            body.owner,
+            text,
+            subst,
+            Some(into),
+        );
     }
     match keys.library_in(names, body.owner) {
         Some(lib) => lower_fn_into(names, prepared, keys, store, lib, Some(into)),
@@ -2008,7 +2705,8 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     let at = Enclosing { item, owner, krate, module: head.module, text, marks: None };
     let site = Site::from_head(at, head_key, head);
     let subst_slice = param_subst.map(|(_, args)| args);
-    let mut body = lower_at(names, prepared, keys, store, site, into, subst_slice, parser::Extensions::NONE)?;
+    let mut body =
+        lower_at(names, prepared, keys, store, site, into, subst_slice, parser::Extensions::NONE)?;
     body.expanded_text = Some(text);
     if let Some((orig, args)) = param_subst {
         let kept_args = <[_]>::to_vec(args);
@@ -2022,7 +2720,14 @@ pub(crate) fn lower_body_with_text<'n, S: NamesSource<'n>>(
     Ok(body)
 }
 
-fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, item: LibKey, into: Option<&mut PortableTys<'static>>) -> Result<Body<'n>, BodyError> {
+fn lower_fn_into<'n, S: NamesSource<'n>>(
+    names: S,
+    prepared: &Prepares,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    item: LibKey,
+    into: Option<&mut PortableTys<'static>>,
+) -> Result<Body<'n>, BodyError> {
     let krate = names.crate_of(item).ok_or(BodyError::NoText(item))?;
     let owner = checker_of(item);
     // The body's tokens keep their expansion marks. Its generic names, types and bounds
@@ -2031,12 +2736,15 @@ fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &m
         Some(h) => (h.module, h.text, h.marks),
         None => {
             let it = names.text_of(item).ok_or(BodyError::NoText(item))?;
-            let marks = super::item_site::item_marks(names, item, it.text).map_err(|e| BodyError::Generics { item, why: e.why() })?;
+            let marks = super::item_site::item_marks(names, item, it.text)
+                .map_err(|e| BodyError::Generics { item, why: e.why() })?;
             (it.module, it.text, marks)
         }
     };
     if !store.fns.contains_key(&owner) && into.is_none() {
-        store.ensure(names, keys, Want::Fn(item)).map_err(|error| BodyError::Head { item, error })?;
+        store
+            .ensure(names, keys, Want::Fn(item))
+            .map_err(|error| BodyError::Head { item, error })?;
     }
     let head = store.fns.get(&owner).ok_or(BodyError::NoHead(owner))?;
     let at = Enclosing { item, owner, krate, module, text, marks };
@@ -2050,19 +2758,36 @@ fn lower_fn_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &m
 /// own; `Self` is the implementing type in an impl, and the trait's implicit type parameter,
 /// index 0, in a trait). A trait's fn's head must be made (a callee the checker picked always
 /// has one); an impl's fn's is made here when it is not yet ([`Want::MemberFn`]).
-pub fn lower_member<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, key: ItemKey) -> Result<Body<'n>, BodyError> {
+pub fn lower_member<'n, S: NamesSource<'n>>(
+    names: S,
+    prepared: &Prepares,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    key: ItemKey,
+) -> Result<Body<'n>, BodyError> {
     lower_member_into(names, prepared, keys, store, key, None)
 }
 
-fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, key: ItemKey, into: Option<&mut PortableTys<'static>>) -> Result<Body<'n>, BodyError> {
+fn lower_member_into<'n, S: NamesSource<'n>>(
+    names: S,
+    prepared: &Prepares,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    key: ItemKey,
+    into: Option<&mut PortableTys<'static>>,
+) -> Result<Body<'n>, BodyError> {
     // A member's head is made when it is used: a body asked before any check typed a call of
     // it (drop glue, an impl's fn a trait question selected, a trait's provided method) makes
     // it here, by the want that makes it (`member_head_want`), its container's head first.
     if !store.fns.contains_key(&key) && !store.fn_gaps.contains_key(&key) {
         if let Some(want) = super::heads::member_head_want(names, keys, key) {
-            store.ensure(names, keys, want).map_err(|error| BodyError::Head { item: want.key(), error })?;
+            store
+                .ensure(names, keys, want)
+                .map_err(|error| BodyError::Head { item: want.key(), error })?;
         } else if let Some(&want) = store.where_const_owners.get(&key) {
-            store.ensure_where_const_head(names, keys, key).map_err(|error| BodyError::Head { item: want.key(), error })?;
+            store
+                .ensure_where_const_head(names, keys, key)
+                .map_err(|error| BodyError::Head { item: want.key(), error })?;
         }
     }
     let (head_lib, head_text, head_text_inline, head_has_body) = match store.fns.get(&key) {
@@ -2076,7 +2801,9 @@ fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys
         return Err(BodyError::NoBody(key));
     }
     if head_text_inline {
-        store.ensure_field_default_site(names, head_lib, key, head_text).map_err(|why| BodyError::Record { item: head_lib, owner: key, why })?;
+        store
+            .ensure_field_default_site(names, head_lib, key, head_text)
+            .map_err(|why| BodyError::Record { item: head_lib, owner: key, why })?;
     }
     let head: &FnHead<'n> = match store.fns.get(&key) {
         Some(head) => head,
@@ -2091,7 +2818,9 @@ fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys
         store.anon_marks.get(&key).copied()
     } else {
         match keys.origin(key) {
-            Some(Origin::Member { kind: MemberKind::Anon, .. }) => store.anon_marks.get(&key).copied(),
+            Some(Origin::Member { kind: MemberKind::Anon, .. }) => {
+                store.anon_marks.get(&key).copied()
+            }
             Some(Origin::Member { kind, name, .. }) => {
                 let item_kind = match kind {
                     MemberKind::Fn => blaze_surface::ItemKind::Function,
@@ -2100,7 +2829,9 @@ fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys
                     // A constructor has no text of its own and no body.
                     MemberKind::Ctor | MemberKind::Anon => return Err(BodyError::NoBody(key)),
                 };
-                super::item_site::head_marks(names, head.lib, name, item_kind, head.text).map_err(|lost| BodyError::Record { item: head.lib, owner: key, why: lost.why() })?
+                super::item_site::head_marks(names, head.lib, name, item_kind, head.text).map_err(
+                    |lost| BodyError::Record { item: head.lib, owner: key, why: lost.why() },
+                )?
             }
             // A head in `store.fns` under a key front2 never filed as a member: lowered here only
             // by a caller's mistake (a free fn is `lower_fn`'s).
@@ -2110,38 +2841,73 @@ fn lower_member_into<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys
             }
         }
     };
-    let at = Enclosing { item: head.lib, owner: key, krate, module: head.module, text: head.text, marks };
+    let at = Enclosing {
+        item: head.lib,
+        owner: key,
+        krate,
+        module: head.module,
+        text: head.text,
+        marks,
+    };
     let site = Site::from_head(at, key, head);
     let container = head.container;
-    let mut body = lower_at(names, prepared, keys, store, site, into, None, parser::Extensions::NONE)?;
+    let mut body =
+        lower_at(names, prepared, keys, store, site, into, None, parser::Extensions::NONE)?;
     complete_member(names, keys, store, container, &mut body)?;
     Ok(body)
 }
 
-fn complete_member<'n, S: NamesSource<'n>>(names: S, keys: &mut Keys, store: &mut Store<'n>, container: Option<ItemKey>, body: &mut Body<'n>) -> Result<(), BodyError> {
+fn complete_member<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    container: Option<ItemKey>,
+    body: &mut Body<'n>,
+) -> Result<(), BodyError> {
     // The body's own trait is in scope in it, imported or not (own_trait.rs: `impl
     // core::hash::Hash for X { .. self.field.hash(state) .. }`); `traits` stays sorted.
     if let Some(c) = container {
-        if matches!(store.trait_defs.probe(c), super::heads::CacheHit::Unknown) && store.impl_or_provisional(c).is_none() {
+        if matches!(store.trait_defs.probe(c), super::heads::CacheHit::Unknown)
+            && store.impl_or_provisional(c).is_none()
+        {
             if let Some(lib) = keys.library_in(names, c) {
                 let parent_want = match names.detail_of(lib) {
                     Some(blaze_surface::ItemDetail::Impl) => Some(Want::Impl(lib)),
                     Some(blaze_surface::ItemDetail::Trait) => Some(Want::Head(lib)),
-                    Some(blaze_surface::ItemDetail::Fn { .. } | blaze_surface::ItemDetail::Struct | blaze_surface::ItemDetail::Enum
-                    | blaze_surface::ItemDetail::Union | blaze_surface::ItemDetail::TraitAlias | blaze_surface::ItemDetail::Const { .. }
-                    | blaze_surface::ItemDetail::Static { .. } | blaze_surface::ItemDetail::TypeAlias | blaze_surface::ItemDetail::Mod { .. }
-                    | blaze_surface::ItemDetail::Use { .. } | blaze_surface::ItemDetail::ExternCrate { .. } | blaze_surface::ItemDetail::ExternBlock { .. }
-                    | blaze_surface::ItemDetail::MacroRules { .. } | blaze_surface::ItemDetail::MacroDef | blaze_surface::ItemDetail::MacroCall { .. }
-                    | blaze_surface::ItemDetail::Variant { .. } | blaze_surface::ItemDetail::Field { .. } | blaze_surface::ItemDetail::Error
-                    | blaze_surface::ItemDetail::Unhandled { .. }) | None => None,
+                    Some(
+                        blaze_surface::ItemDetail::Fn { .. }
+                        | blaze_surface::ItemDetail::Struct
+                        | blaze_surface::ItemDetail::Enum
+                        | blaze_surface::ItemDetail::Union
+                        | blaze_surface::ItemDetail::TraitAlias
+                        | blaze_surface::ItemDetail::Const { .. }
+                        | blaze_surface::ItemDetail::Static { .. }
+                        | blaze_surface::ItemDetail::TypeAlias
+                        | blaze_surface::ItemDetail::Mod { .. }
+                        | blaze_surface::ItemDetail::Use { .. }
+                        | blaze_surface::ItemDetail::ExternCrate { .. }
+                        | blaze_surface::ItemDetail::ExternBlock { .. }
+                        | blaze_surface::ItemDetail::MacroRules { .. }
+                        | blaze_surface::ItemDetail::MacroDef
+                        | blaze_surface::ItemDetail::MacroCall { .. }
+                        | blaze_surface::ItemDetail::Variant { .. }
+                        | blaze_surface::ItemDetail::Field { .. }
+                        | blaze_surface::ItemDetail::Error
+                        | blaze_surface::ItemDetail::Unhandled { .. },
+                    )
+                    | None => None,
                 };
                 if let Some(parent_want) = parent_want {
-                    store.ensure(names, keys, parent_want).map_err(|error| BodyError::Head { item: lib, error })?;
+                    store
+                        .ensure(names, keys, parent_want)
+                        .map_err(|error| BodyError::Head { item: lib, error })?;
                 }
             }
         }
     }
-    if let Some(own) = super::own_trait::of_member(names, keys, store, container).map_err(|e| BodyError::NoHead(e.0))? {
+    if let Some(own) = super::own_trait::of_member(names, keys, store, container)
+        .map_err(|e| BodyError::NoHead(e.0))?
+    {
         if let Err(at) = body.traits.binary_search(&own) {
             body.traits.insert(at, own);
             body.blocks.add(own);
@@ -2153,15 +2919,25 @@ fn complete_member<'n, S: NamesSource<'n>>(names: S, keys: &mut Keys, store: &mu
 /// Why the member `key` has no head in the store: its head was refused (its `fn_gaps` row,
 /// named with its container: [`BodyError::Head`]), else no want made it ([`BodyError::NoHead`]:
 /// a key whose container's head was never made, or that is no trait's or impl's member).
-fn refused_head<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, key: ItemKey) -> BodyError {
+fn refused_head<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    key: ItemKey,
+) -> BodyError {
     let Some(why) = store.fn_gaps.get(&key) else { return BodyError::NoHead(key) };
     // A gap is filed only by a container's head being made, so its container has a library
     // key; one that has none is no member front2 filed, and has no head.
-    let Some(Origin::Member { container, .. }) = keys.origin(key) else { return BodyError::NoHead(key) };
+    let Some(Origin::Member { container, .. }) = keys.origin(key) else {
+        return BodyError::NoHead(key);
+    };
     let Some(lib) = keys.library_in(names, *container) else { return BodyError::NoHead(key) };
     // `Why` is no `Clone` (it holds a resolver's error): the gap's words, as world_items.rs
     // `fn_row` files a refused head.
-    let said = Why::Program(format!("member {key:?}: its head was refused: {why:?}").into_boxed_str(), Range::new(0, 0));
+    let said = Why::Program(
+        format!("member {key:?}: its head was refused: {why:?}").into_boxed_str(),
+        Range::new(0, 0),
+    );
     BodyError::Head { item: lib, error: HeadError::item(lib, said) }
 }
 
@@ -2201,21 +2977,37 @@ impl<'n> Site<'n> {
 /// in a Rust edition it needs `#![feature(default_field_values)]` at the crate root
 /// (`NamesSource::has_feature`, as front2/heads.rs `field_default_allowed`), refused without
 /// it, naming the feature, at the expression.
-fn defaults_gate<'n, S: NamesSource<'n>>(names: S, krate: usize, typeck: &TypeckBody) -> Result<(), Why> {
-    let Some(i) = typeck.exprs.iter().position(|e| matches!(e, blaze_typeck::Expr::Struct { base: blaze_typeck::StructBase::Defaults, .. })) else {
+fn defaults_gate<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+    typeck: &TypeckBody,
+) -> Result<(), Why> {
+    let Some(i) = typeck.exprs.iter().position(|e| {
+        matches!(e, blaze_typeck::Expr::Struct { base: blaze_typeck::StructBase::Defaults, .. })
+    }) else {
         return Ok(());
     };
     let range = typeck.expr_ranges.get(i).map_or(Range::new(0, 0), |r| Range::new(r.start, r.end));
     match (names.std_is(krate), names.has_feature(krate, "default_field_values")) {
         (Some(blaze_unit_graph::StdIs::Rust), Some(true)) => Ok(()),
         (Some(blaze_unit_graph::StdIs::Rust), Some(false)) => Err(Why::Program(
-            Box::from("a struct expression with `..` and no base needs `#![feature(default_field_values)]` at the crate root"),
+            Box::from(
+                "a struct expression with `..` and no base needs `#![feature(default_field_values)]` at the crate root",
+            ),
             range,
         )),
-        (Some(blaze_unit_graph::StdIs::Rust), None) => {
-            Err(Why::Program(Box::from("a struct expression with `..` and no base: the crate root's features are not answered"), range))
-        }
-        (None, _) => Err(Why::Program(Box::from("a struct expression with `..` and no base: the crate's edition (which `std` it names) is not answered"), range)),
+        (Some(blaze_unit_graph::StdIs::Rust), None) => Err(Why::Program(
+            Box::from(
+                "a struct expression with `..` and no base: the crate root's features are not answered",
+            ),
+            range,
+        )),
+        (None, _) => Err(Why::Program(
+            Box::from(
+                "a struct expression with `..` and no base: the crate's edition (which `std` it names) is not answered",
+            ),
+            range,
+        )),
     }
 }
 
@@ -2234,7 +3026,13 @@ const MOST_LOCAL_LEVELS: usize = 64;
 /// in its copy is (core `line!`: "the first macro invocation leading up to the expansion"), so
 /// the offsets inside it are dropped. `None`: no library body (an anonymous constant's
 /// rendering, a chain past [`MOST_LOCAL_LEVELS`]).
-fn body_at<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, at: Enclosing<'n>, direct: Option<LibKey>) -> Option<super::body_host::BodyAt<'n>> {
+fn body_at<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    at: Enclosing<'n>,
+    direct: Option<LibKey>,
+) -> Option<super::body_host::BodyAt<'n>> {
     if let Some(lib) = direct {
         return Some(super::body_host::BodyAt { lib, off: 0, sub: 0, fixed: false, edits: &[] });
     }
@@ -2247,23 +3045,50 @@ fn body_at<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, at:
             if let Some(ha) = store.locals.head_anon(key) {
                 let header_off = names
                     .seeded_text_of(ha.owner_item)
-                    .and_then(|it| it.impl_header.and_then(|hdr| blaze_scope::expansion_origins::offset_in(it.text, hdr)))
+                    .and_then(|it| {
+                        it.impl_header
+                            .and_then(|hdr| blaze_scope::expansion_origins::offset_in(it.text, hdr))
+                    })
                     .unwrap_or(0);
                 if let Some((_, _, root_call_offset)) = ha.expansion {
                     let base = header_off.checked_add(root_call_offset)?;
-                    return Some(super::body_host::BodyAt { lib: ha.owner_item, off: base, sub: 0, fixed: true, edits: &[] });
+                    return Some(super::body_host::BodyAt {
+                        lib: ha.owner_item,
+                        off: base,
+                        sub: 0,
+                        fixed: true,
+                        edits: &[],
+                    });
                 }
                 let base = header_off.checked_add(ha.expr_offset)?;
                 if fixed {
                     let rel = super::anon::orig_offset(ha.edits, off.checked_sub(ha.prefix)?)?;
-                    return Some(super::body_host::BodyAt { lib: ha.owner_item, off: base.checked_add(rel)?, sub: 0, fixed: true, edits: &[] });
+                    return Some(super::body_host::BodyAt {
+                        lib: ha.owner_item,
+                        off: base.checked_add(rel)?,
+                        sub: 0,
+                        fixed: true,
+                        edits: &[],
+                    });
                 }
                 if let Some(rel) = off.checked_sub(ha.prefix) {
                     let rel = super::anon::orig_offset(ha.edits, rel)?;
-                    return Some(super::body_host::BodyAt { lib: ha.owner_item, off: base.checked_add(rel)?, sub: 0, fixed: false, edits: &[] });
+                    return Some(super::body_host::BodyAt {
+                        lib: ha.owner_item,
+                        off: base.checked_add(rel)?,
+                        sub: 0,
+                        fixed: false,
+                        edits: &[],
+                    });
                 }
                 let sub = ha.prefix.checked_sub(off)?;
-                return Some(super::body_host::BodyAt { lib: ha.owner_item, off: base, sub, fixed: false, edits: ha.edits });
+                return Some(super::body_host::BodyAt {
+                    lib: ha.owner_item,
+                    off: base,
+                    sub,
+                    fixed: false,
+                    edits: ha.edits,
+                });
             }
             // A library body: the lowered body itself (a free fn: its item; a member: the member
             // whose text it is, never its container, whose first byte is not the member's), or
@@ -2277,14 +3102,18 @@ fn body_at<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, at:
             let lib = if key == owner {
                 match keys.library_in(names, owner) {
                     Some(lib) if lib == item => item,
-                    Some(_) | None => super::locals::library_item_or_member(names, keys, item, owner, text)?,
+                    Some(_) | None => {
+                        super::locals::library_item_or_member(names, keys, item, owner, text)?
+                    }
                 }
             } else {
                 match keys.library_in(names, key) {
                     Some(lib) => lib,
                     None => {
                         let head = store.fns.get(&key)?;
-                        super::locals::library_item_or_member(names, keys, head.lib, key, head.text)?
+                        super::locals::library_item_or_member(
+                            names, keys, head.lib, key, head.text,
+                        )?
                     }
                 }
             };
@@ -2302,8 +3131,18 @@ fn body_at<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, at:
 }
 
 #[expect(clippy::too_many_arguments, reason = "internal body lowering entry point")]
-fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Keys, store: &mut Store<'n>, site: Site<'n>, mut into: Option<&mut PortableTys<'static>>, param_subst: Option<&[PTy]>, extra_extensions: parser::Extensions) -> Result<Body<'n>, BodyError> {
-    let Site { at: enclosing, regions_owner, container, params, consts, bounds, self_, self_assoc } = site;
+fn lower_at<'n, S: NamesSource<'n>>(
+    names: S,
+    prepared: &Prepares,
+    keys: &mut Keys,
+    store: &mut Store<'n>,
+    site: Site<'n>,
+    mut into: Option<&mut PortableTys<'static>>,
+    param_subst: Option<&[PTy]>,
+    extra_extensions: parser::Extensions,
+) -> Result<Body<'n>, BodyError> {
+    let Site { at: enclosing, regions_owner, container, params, consts, bounds, self_, self_assoc } =
+        site;
     let Enclosing { item, owner, krate, module, text, marks } = enclosing;
     // The body's local items keep these marks for their own heads and bodies (locals.rs
     // `LocalHead::marks`).
@@ -2311,7 +3150,13 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     // Proved once that `text` is a slice of the text its marks are of (rule 74): the lowering
     // takes its text from the proof.
     let marks = match marks {
-        Some(m) => Some(blaze_zir::body::mark_site::ItemMarks::of(text, m).map_err(|miss| BodyError::Record { item, owner, why: Why::Program(format!("{miss}").into_boxed_str(), Range::new(0, 0)) })?),
+        Some(m) => Some(blaze_zir::body::mark_site::ItemMarks::of(text, m).map_err(|miss| {
+            BodyError::Record {
+                item,
+                owner,
+                why: Why::Program(format!("{miss}").into_boxed_str(), Range::new(0, 0)),
+            }
+        })?),
         None => None,
     };
     // The store's per-body work allocator: the body, its types and its block traits are kept for the check.
@@ -2325,24 +3170,37 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     // all resolve block-local items and macro imports.
     let (blocks, scope_body) = names.crate_key(krate).map_or((None, None), |crate_key| {
         let nested = { blaze_zir::nested::scan(text) };
-        let (hand, body) = store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested);
+        let (hand, body) =
+            store.locals.body_block_modules(names, keys, crate_key, item, owner, text, &nested);
         (hand.map(|hand| super::scoped::body_blocks_from(crate_key, nested, hand)), body)
     });
     // Only solved names have no read recorder or record error log. Over records, repeat
     // seeded_text_of, each_member and every candidate's read_member_body at their old sites.
     // A local twin or a head anonymous constant can own blocks at a different source offset.
     let direct = scope_body.filter(|&lib| {
-        if names.solved().is_none() || store.locals.head(owner).is_some() || store.locals.head_anon(owner).is_some() {
+        if names.solved().is_none()
+            || store.locals.head(owner).is_some()
+            || store.locals.head_anon(owner).is_some()
+        {
             return false;
         }
         match keys.origin(owner) {
             Some(Origin::Item(k)) => *k == item && lib == item,
-            Some(Origin::Member { container, kind: MemberKind::Fn | MemberKind::Const, .. }) => {
+            Some(Origin::Member {
+                container, kind: MemberKind::Fn | MemberKind::Const, ..
+            }) => {
                 matches!(keys.origin(*container), Some(Origin::Item(k)) if *k == item)
                     && store.locals.head(*container).is_none()
-                    && store.fns.get(&owner).is_some_and(|h| !h.text_inline && core::ptr::eq(h.text, text))
+                    && store
+                        .fns
+                        .get(&owner)
+                        .is_some_and(|h| !h.text_inline && core::ptr::eq(h.text, text))
             }
-            Some(Origin::Member { kind: MemberKind::Type | MemberKind::Ctor | MemberKind::Anon, .. }) | None => false,
+            Some(Origin::Member {
+                kind: MemberKind::Type | MemberKind::Ctor | MemberKind::Anon,
+                ..
+            })
+            | None => false,
         }
     });
     // The crate's host, the one item-level expansion answers from (census 13, brief 13): env,
@@ -2357,7 +3215,9 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         Some(AnonMacroContext::Block(block)) => (block, block),
         Some(AnonMacroContext::Head(lib)) => (module, lib),
         Some(AnonMacroContext::Body(outer)) => {
-            let lib = store.fns.get(&outer)
+            let lib = store
+                .fns
+                .get(&outer)
                 .and_then(|head| store.locals.library_body(names, keys, head.lib, outer, head.text))
                 .or_else(|| keys.library_in(names, outer))
                 .unwrap_or(item);
@@ -2367,20 +3227,45 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     };
     // A shared preparation may have been built by a Rust caller without a library mark.
     let scoped = ScopedBy {
-        names, module: macro_module, prepared: Some(prepared),
+        names,
+        module: macro_module,
+        prepared: Some(prepared),
         blocks: blocks.as_ref().map(super::scoped::BodyBlocks::modules),
-    }.with_owner(macro_owner);
+    }
+    .with_owner(macro_owner);
     let paths = elsa::FrozenVec::new();
     let includes = super::body_host::IncludeFiles::new(&paths);
-    let mut included_sites = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut included_sites =
+        hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let observed = store.observed_sources.clone();
-    let body_sources = observed.as_deref().map(|s| s as &dyn super::body_host::BodySources).or(store.sources);
-    let host = super::body_host::BodyHost::of_body(names, body_sources, krate, item, at, module, Some(&includes));
+    let body_sources =
+        observed.as_deref().map(|s| s as &dyn super::body_host::BodySources).or(store.sources);
+    let host = super::body_host::BodyHost::of_body(
+        names,
+        body_sources,
+        krate,
+        item,
+        at,
+        module,
+        Some(&includes),
+    );
     let record = |why: Why| BodyError::Record { item, owner, why };
     let malformed = |cause| record(Why::body_source(item, cause));
     let (lowered, mut findings, calls) = with_expander(&scoped, host, |expand| {
-        let mut values = ModuleValues { names, module, store: &mut *store, keys: &mut *keys, failed: None, krate, item, owner, text, blocks: None };
-        let extensions = super::body_host::item_extensions(names, krate, item).with(extra_extensions);
+        let mut values = ModuleValues {
+            names,
+            module,
+            store: &mut *store,
+            keys: &mut *keys,
+            failed: None,
+            krate,
+            item,
+            owner,
+            text,
+            blocks: None,
+        };
+        let extensions =
+            super::body_host::item_extensions(names, krate, item).with(extra_extensions);
         let context = if matches!(self_, SelfTy::Trait(_)) {
             blaze_zir::body::ItemContext::Trait
         } else {
@@ -2390,37 +3275,78 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         let lowered = {
             let mut tracked = includes.track(expand, &mut included_sites);
             match marks {
-                Some(marks) => blaze_zir::body::lower_body_expanding_marked_in_context_with_extensions(marks, edition, context, extensions, &mut crate_cfg, &mut values, &mut tracked),
-                None => blaze_zir::body::lower_body_expanding_in_context_with_extensions(text, edition, context, extensions, &mut crate_cfg, &mut values, &mut tracked),
+                Some(marks) => {
+                    blaze_zir::body::lower_body_expanding_marked_in_context_with_extensions(
+                        marks,
+                        edition,
+                        context,
+                        extensions,
+                        &mut crate_cfg,
+                        &mut values,
+                        &mut tracked,
+                    )
+                }
+                None => blaze_zir::body::lower_body_expanding_in_context_with_extensions(
+                    text,
+                    edition,
+                    context,
+                    extensions,
+                    &mut crate_cfg,
+                    &mut values,
+                    &mut tracked,
+                ),
             }
         };
         // D111: a body call's proc-macro read outside the member is a finding at the call, filed
         // through the item host's one filing (body_left.rs), whatever the body's own outcome.
         if let Some(sources) = body_sources {
-            let file_read = !expand.call_reads().is_empty() && expand.reads().list().iter().any(|read| {
-                use blaze_expand::{ReadAnswer, ReadKind};
-                (read.kind == ReadKind::ProcMacro && expand.reads().subject(read).starts_with("file:"))
-                    || (matches!(read.kind, ReadKind::IncludeBytes | ReadKind::IncludeStr) && matches!(read.answer, ReadAnswer::Digest(_)))
-            });
+            let file_read = !expand.call_reads().is_empty()
+                && expand.reads().list().iter().any(|read| {
+                    use blaze_expand::{ReadAnswer, ReadKind};
+                    (read.kind == ReadKind::ProcMacro
+                        && expand.reads().subject(read).starts_with("file:"))
+                        || (matches!(read.kind, ReadKind::IncludeBytes | ReadKind::IncludeStr)
+                            && matches!(read.answer, ReadAnswer::Digest(_)))
+                });
             let file = core::cell::OnceCell::new();
-            let calling = || file.get_or_init(|| {
-                let package = sources.folder(krate)?;
-                super::body_host::body_file(names, krate, item)?.package.in_package(package)
-            }).as_deref();
+            let calling = || {
+                file.get_or_init(|| {
+                    let package = sources.folder(krate)?;
+                    super::body_host::body_file(names, krate, item)?.package.in_package(package)
+                })
+                .as_deref()
+            };
             let place = if file_read {
                 super::body_left::body_place(names, krate, item, text.len(), calling)
             } else {
                 None
             };
-            super::body_left::file_body_left_reads(sources, krate, place, expand.call_reads(), expand.reads());
-            super::body_left::file_body_left_includes(sources, krate, place, calling, &included_sites, expand.call_reads(), expand.reads());
+            super::body_left::file_body_left_reads(
+                sources,
+                krate,
+                place,
+                expand.call_reads(),
+                expand.reads(),
+            );
+            super::body_left::file_body_left_includes(
+                sources,
+                krate,
+                place,
+                calling,
+                &included_sites,
+                expand.call_reads(),
+                expand.reads(),
+            );
         }
         match values.failed {
             Some(ValuesFail::Resolve(error)) => return Err(BodyError::PatternName { item, error }),
             Some(ValuesFail::Head(error)) => return Err(BodyError::Head { item, error }),
             None => {}
         }
-        let lowered = lowered.map_err(|need| BodyError::Head { item, error: HeadError::lowering(item, need.atoms.as_slice()) })?;
+        let lowered = lowered.map_err(|need| BodyError::Head {
+            item,
+            error: HeadError::lowering(item, need.atoms.as_slice()),
+        })?;
         let mut findings = Vec::new();
         // The calls whose finding is a program error ([`call_error`]): each also stays a
         // finding below, so a lowering with any other finding is refused exactly as before.
@@ -2433,16 +3359,23 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 // item's text) never equalled that site, so the note stayed a finding of its own and
                 // an unset `env!` a macro wrote printed "not checked" (check_body_env.rs, t82).
                 let at = lowered.view().call_site(m.at).map_err(malformed)?;
-                calls.push(CallError { at, path: Box::from(m.path.as_str()), why: format!("{}", m.why).into_boxed_str() });
+                calls.push(CallError {
+                    at,
+                    path: Box::from(m.path.as_str()),
+                    why: format!("{}", m.why).into_boxed_str(),
+                });
             }
             let cause = match &m.why {
-                NotExpanded::NoMacro(NoMacro::Names(MacroLookupError::Refused { category, .. })) => {
-                    format!("NoMacro(Names(Refused({category}").into_boxed_str()
-                }
+                NotExpanded::NoMacro(NoMacro::Names(MacroLookupError::Refused {
+                    category,
+                    ..
+                })) => format!("NoMacro(Names(Refused({category}").into_boxed_str(),
                 why => {
                     let debug = format!("{why:?}");
                     // The host's ask follows the variant chain when a host refused.
-                    let ask = debug.split_once("ask: ").map(|(_, rest)| crate::class_chain::class_chain(rest, 1));
+                    let ask = debug
+                        .split_once("ask: ")
+                        .map(|(_, rest)| crate::class_chain::class_chain(rest, 1));
                     let chain = crate::class_chain::class_chain(&debug, 4);
                     match ask {
                         Some(ask) => format!("{chain} {ask}").into_boxed_str(),
@@ -2450,7 +3383,12 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                     }
                 }
             };
-            findings.push(BodyFinding::Macro { at: m.at, path: Box::from(m.path.as_str()), why: format!("{}", m.why).into_boxed_str(), cause });
+            findings.push(BodyFinding::Macro {
+                at: m.at,
+                path: Box::from(m.path.as_str()),
+                why: format!("{}", m.why).into_boxed_str(),
+                cause,
+            });
         }
         Ok((lowered, findings, calls))
     })?;
@@ -2459,17 +3397,24 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     // selection see the same mode as type checking, including for ghost fn.
     let mut view = lowered.view();
     if let Some(head) = store.fns.get(&owner) {
-        let flags = view.head.get_mut(blaze_zir::body::head::FLAGS).ok_or(BodyError::NoHead(owner))?;
+        let flags =
+            view.head.get_mut(blaze_zir::body::head::FLAGS).ok_or(BodyError::NoHead(owner))?;
         *flags = blaze_zir::body::machine::sig::with_fn_mode(*flags, head.qualifiers.fn_mode());
     }
     for u in view.unhandled() {
         let range = view.site(u.range).map_err(malformed)?;
         // ZIR marks a refusal during lookup as NotExpanded and one during expansion as
         // ExpansionFailed. Drop the duplicate note only at a reported program error.
-        if matches!(u.why, lf::Why::ExpansionFailed | lf::Why::NotExpanded) && calls.iter().any(|c| c.at == range) {
+        if matches!(u.why, lf::Why::ExpansionFailed | lf::Why::NotExpanded)
+            && calls.iter().any(|c| c.at == range)
+        {
             continue;
         }
-        findings.push(BodyFinding::Unhandled { syntax: blaze_zir::syntax_kind(u.syntax), why: u.why, range });
+        findings.push(BodyFinding::Unhandled {
+            syntax: blaze_zir::syntax_kind(u.syntax),
+            why: u.why,
+            range,
+        });
     }
     for d in view.diags() {
         let d = d.map_err(|row| malformed(TextAt::Row(row)))?;
@@ -2487,7 +3432,10 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         return Err(BodyError::Lowered { item, findings });
     }
     // The items declared in the body: kept for the command (their text, keys and blocks).
-    store.locals.keep(names, keys, enclosing, &view).map_err(|error| BodyError::Head { item, error })?;
+    store
+        .locals
+        .keep(names, keys, enclosing, &view)
+        .map_err(|error| BodyError::Head { item, error })?;
 
     // An `async fn`'s coroutine output is its written return type in RETURN position (the
     // Reference, "Async functions": `async fn f() -> T` is `fn f() -> impl Future<Output = T>`;
@@ -2511,7 +3459,11 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     // `NonNull` there while its body read it at `alloc::io::error`: E0412 (ladder rungs f3-dyn,
     // x0-ref-11, x0-ref-12). Any other body: its own module.
     let types_at = store.locals.head(owner).map_or(module, |h| h.names_at);
-    note_body_record_field_names(&view, &store.maps).map_err(|why| BodyError::Record { item, owner, why })?;
+    note_body_record_field_names(&view, &store.maps).map_err(|why| BodyError::Record {
+        item,
+        owner,
+        why,
+    })?;
     let mut last = item;
     let mut typeck = None;
     let mut given_param_bounds: Vec<ContainerParamBound> = Vec::new();
@@ -2548,7 +3500,11 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 } else {
                     for pb in &cr.param_bounds {
                         let regs = <[_]>::to_vec(&pb.regions);
-                        given_param_bounds.push(ContainerParamBound { param: pb.param, trait_: pb.trait_, regions: regs });
+                        given_param_bounds.push(ContainerParamBound {
+                            param: pb.param,
+                            trait_: pb.trait_,
+                            regions: regs,
+                        });
                     }
                 }
             } else if let Some(filed) = store.regions.made(c) {
@@ -2597,7 +3553,16 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
             // Every word's mark is in the lowered record (`ZirBodyView::mark_of_path`): an expansion's
             // lowered into the body, and the item's own when a macro wrote it
             // (`lower_body_expanding_marked`), so the builder needs no second copy of them.
-            builder: Builder { resolver: Paths { names }, heads: &store.maps, marks: None, owner: None, owner_key: Some(owner), macro_owner, expanded: None, expanded_marks: None },
+            builder: Builder {
+                resolver: Paths { names },
+                heads: &store.maps,
+                marks: None,
+                owner: None,
+                owner_key: Some(owner),
+                macro_owner,
+                expanded: None,
+                expanded_marks: None,
+            },
             // A written type's first segment is asked of the blocks' named imports first
             // (super::block_type_uses): a block holding only `use`s is no module to read at.
             env: Env {
@@ -2608,7 +3573,11 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 self_assoc: &self_assoc,
                 anon: &[],
                 consts: &consts,
-                body: Some(super::block_type_uses::BodyScope { locals: &store.locals, owner, module }),
+                body: Some(super::block_type_uses::BodyScope {
+                    locals: &store.locals,
+                    owner,
+                    module,
+                }),
             },
             failed: None,
             expanded_type: None,
@@ -2640,7 +3609,7 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
             (None, true) => TypesInto::Store,
             (None, false) => TypesInto::Overlay,
         };
-        let mut convert = |tys: &mut PortableTys<'_>| { to_typeck(&view, owner, tys, &mut types) };
+        let mut convert = |tys: &mut PortableTys<'_>| to_typeck(&view, owner, tys, &mut types);
         let (converted, kept) = match target {
             TypesInto::Again(t) => (convert(t), None),
             TypesInto::Store => {
@@ -2649,7 +3618,8 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
                 (converted, kept)
             }
             TypesInto::Overlay => {
-                let mut own = PortableTys::over(&store.tys).map_err(|error| BodyError::Table { item, error })?;
+                let mut own = PortableTys::over(&store.tys)
+                    .map_err(|error| BodyError::Table { item, error })?;
                 let converted = convert(&mut own);
                 let kept = match converted {
                     Ok(_) => Some(own.keep_in().map_err(|error| BodyError::Table { item, error })?),
@@ -2663,17 +3633,40 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
         let region_needs = region_needs.order.as_slice();
         let want_of = |store: &Store<'n>, k: LibKey| match (Paths { names }).detail(k) {
             Some(blaze_surface::ItemDetail::Fn { .. }) => Want::Fn(k),
-            Some(blaze_surface::ItemDetail::Struct | blaze_surface::ItemDetail::Enum | blaze_surface::ItemDetail::Union | blaze_surface::ItemDetail::Trait
-            | blaze_surface::ItemDetail::TraitAlias | blaze_surface::ItemDetail::Impl | blaze_surface::ItemDetail::Const { .. }
-            | blaze_surface::ItemDetail::Static { .. } | blaze_surface::ItemDetail::TypeAlias | blaze_surface::ItemDetail::Mod { .. }
-            | blaze_surface::ItemDetail::Use { .. } | blaze_surface::ItemDetail::ExternCrate { .. } | blaze_surface::ItemDetail::ExternBlock { .. }
-            | blaze_surface::ItemDetail::MacroRules { .. } | blaze_surface::ItemDetail::MacroDef | blaze_surface::ItemDetail::MacroCall { .. }
-            | blaze_surface::ItemDetail::Variant { .. } | blaze_surface::ItemDetail::Field { .. } | blaze_surface::ItemDetail::Error
-            | blaze_surface::ItemDetail::Unhandled { .. }) | None => store.need(k),
+            Some(
+                blaze_surface::ItemDetail::Struct
+                | blaze_surface::ItemDetail::Enum
+                | blaze_surface::ItemDetail::Union
+                | blaze_surface::ItemDetail::Trait
+                | blaze_surface::ItemDetail::TraitAlias
+                | blaze_surface::ItemDetail::Impl
+                | blaze_surface::ItemDetail::Const { .. }
+                | blaze_surface::ItemDetail::Static { .. }
+                | blaze_surface::ItemDetail::TypeAlias
+                | blaze_surface::ItemDetail::Mod { .. }
+                | blaze_surface::ItemDetail::Use { .. }
+                | blaze_surface::ItemDetail::ExternCrate { .. }
+                | blaze_surface::ItemDetail::ExternBlock { .. }
+                | blaze_surface::ItemDetail::MacroRules { .. }
+                | blaze_surface::ItemDetail::MacroDef
+                | blaze_surface::ItemDetail::MacroCall { .. }
+                | blaze_surface::ItemDetail::Variant { .. }
+                | blaze_surface::ItemDetail::Field { .. }
+                | blaze_surface::ItemDetail::Error
+                | blaze_surface::ItemDetail::Unhandled { .. },
+            )
+            | None => store.need(k),
         };
-        let mut ensure_batch = |store: &mut Store<'n>, extra: Option<LibKey>, last: &mut LibKey| -> Result<bool, BodyError> {
+        let mut ensure_batch = |store: &mut Store<'n>,
+                                extra: Option<LibKey>,
+                                last: &mut LibKey|
+         -> Result<bool, BodyError> {
             let mut any_new = false;
-            for k in extra.into_iter().chain(head_needs.iter().copied()).chain(region_needs.iter().copied()) {
+            for k in extra
+                .into_iter()
+                .chain(head_needs.iter().copied())
+                .chain(region_needs.iter().copied())
+            {
                 *last = k;
                 any_new |= seen_needs.insert(k);
                 let need = want_of(store, k);
@@ -2690,10 +3683,17 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
             Ok(b) => {
                 if !head_needs.is_empty() || !region_needs.is_empty() {
                     if again_now {
-                        let first = head_needs.first().or_else(|| region_needs.first()).copied().unwrap_or(item);
+                        let first = head_needs
+                            .first()
+                            .or_else(|| region_needs.first())
+                            .copied()
+                            .unwrap_or(item);
                         return Err(BodyError::Convert {
                             item,
-                            refused: Refused::Form { what: "a closure parameter's regions", range: Range::new(0, 0) },
+                            refused: Refused::Form {
+                                what: "a closure parameter's regions",
+                                range: Range::new(0, 0),
+                            },
                             why: Some(Why::Need(first)),
                             expanded_type: None,
                         });
@@ -2724,12 +3724,22 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
             // before its head was made): the table's to say how it is called, never a lowering.
             Err(Refused::NoBody) => return Err(BodyError::NoBody(owner)),
             // A malformed record cannot be repaired by making a pending head.
-            Err(refused @ (Refused::Bad(_) | Refused::Text(_))) => return Err(conversion_error(refused, failed)),
-            Err(refused @ Refused::Check(error)) if super::consts::table_infrastructure(&error) =>
-                return Err(conversion_error(refused, failed)),
+            Err(refused @ (Refused::Bad(_) | Refused::Text(_))) => {
+                return Err(conversion_error(refused, failed));
+            }
+            Err(refused @ Refused::Check(error)) if super::consts::table_infrastructure(&error) => {
+                return Err(conversion_error(refused, failed));
+            }
             Err(refused) => match failed {
                 // Lowered again into a finished table: a head it lacks cannot be added there.
-                Some(why @ Why::Need(_)) if again_now => return Err(BodyError::Convert { item, refused, why: Some(why), expanded_type: None }),
+                Some(why @ Why::Need(_)) if again_now => {
+                    return Err(BodyError::Convert {
+                        item,
+                        refused,
+                        why: Some(why),
+                        expanded_type: None,
+                    });
+                }
                 Some(Why::Need(k)) => {
                     let any_new = ensure_batch(store, Some(k), &mut last)?;
                     if round + 1 >= MOST_ROUNDS && !any_new {
@@ -2750,7 +3760,8 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     }
     let Some((typeck, tys)) = typeck else { return Err(BodyError::Rounds { item, last }) };
     defaults_gate(names, krate, &typeck).map_err(|why| BodyError::Record { item, owner, why })?;
-    let in_scope = names.traits_in_scope(module).map_err(|error| BodyError::Traits { item, error })?;
+    let in_scope =
+        names.traits_in_scope(module).map_err(|error| BodyError::Traits { item, error })?;
     let mut traits = Vec::with_capacity(in_scope.len());
     for &k in in_scope.iter() {
         let _ = keys.item(k);
@@ -2763,23 +3774,55 @@ fn lower_at<'n, S: NamesSource<'n>>(names: S, prepared: &Prepares, keys: &mut Ke
     let blocks = super::block_traits::of(names, &store.locals, owner, module, krate, &traits);
 
     if Store::view_has_record_type(&view) {
-        let rec_owner = store
-            .locals
-            .local_head_owner(names, owner, text)
-            .or_else(|| direct.or_else(|| store.locals.library_body(names, keys, item, owner, text)).map(|body_lib| (body_lib, text)));
+        let rec_owner = store.locals.local_head_owner(names, owner, text).or_else(|| {
+            direct
+                .or_else(|| store.locals.library_body(names, keys, item, owner, text))
+                .map(|body_lib| (body_lib, text))
+        });
         let rec_lib = rec_owner.map_or(item, |(k, _)| k);
-        let body_env = Env { module, params: &params, bounds: Bounds::Done(&bounds), self_, self_assoc: &self_assoc, anon: &[], consts: &consts, body: None };
-        store.register_record_defaults(names, keys, rec_lib, owner, rec_owner, &body_env, text_marks, &view).map_err(|why| BodyError::Record { item, owner, why })?;
+        let body_env = Env {
+            module,
+            params: &params,
+            bounds: Bounds::Done(&bounds),
+            self_,
+            self_assoc: &self_assoc,
+            anon: &[],
+            consts: &consts,
+            body: None,
+        };
+        store
+            .register_record_defaults(
+                names, keys, rec_lib, owner, rec_owner, &body_env, text_marks, &view,
+            )
+            .map_err(|why| BodyError::Record { item, owner, why })?;
     }
 
     let _ = view;
-    Ok(Body { item, owner, module, lowered, typeck, call_plans: None, tys, params, self_, traits, blocks, type_misses, expanded_text: None, param_subst: None })
+    Ok(Body {
+        item,
+        owner,
+        module,
+        lowered,
+        typeck,
+        call_plans: None,
+        tys,
+        params,
+        self_,
+        traits,
+        blocks,
+        type_misses,
+        expanded_text: None,
+        param_subst: None,
+    })
 }
 
 /// Records the field name spellings of every structural record literal and record pattern in
 /// `view` into `maps.record_field_names` so `inline for` unrolling can spell anonymous record
 /// fields even across function boundaries.
-fn note_body_record_field_names(view: &ZirBodyView<'_>, maps: &super::heads::Maps) -> Result<(), Why> {
+fn note_body_record_field_names(
+    view: &ZirBodyView<'_>,
+    maps: &super::heads::Maps,
+) -> Result<(), Why> {
     use super::types::Heads as _;
     // ZIR form::Expr::decode and Pat::decode keep their tag numbers private. Only
     // prefilter here: the decoder still validates the flags of each candidate.
@@ -2790,7 +3833,9 @@ fn note_body_record_field_names(view: &ZirBodyView<'_>, maps: &super::heads::Map
             continue;
         }
         let Ok(idx) = u32::try_from(i) else { break };
-        let Ok(blaze_zir::body::Expr::Record { fields, .. }) = view.expr(ExprId(idx)) else { continue };
+        let Ok(blaze_zir::body::Expr::Record { fields, .. }) = view.expr(ExprId(idx)) else {
+            continue;
+        };
         let Ok(rows) = view.rows(fields) else { continue };
         for &row in rows {
             let Ok(fi) = blaze_zir::body::form::FieldInit::decode(row) else { continue };
@@ -2808,7 +3853,10 @@ fn note_body_record_field_names(view: &ZirBodyView<'_>, maps: &super::heads::Map
             continue;
         }
         let Ok(idx) = u32::try_from(i) else { break };
-        let Ok(blaze_zir::body::Pat::Record { fields, .. }) = view.pat(blaze_zir::body::PatId(idx)) else { continue };
+        let Ok(blaze_zir::body::Pat::Record { fields, .. }) = view.pat(blaze_zir::body::PatId(idx))
+        else {
+            continue;
+        };
         let Ok(rows) = view.rows(fields) else { continue };
         for &row in rows {
             let Ok(fp) = blaze_zir::body::form::FieldPat::decode(row) else { continue };
@@ -2902,7 +3950,8 @@ fn has_legacy_const_attr_in_prefix(text: &str) -> bool {
                             if bytes.get(i) == Some(&b'/') && bytes.get(i + 1) == Some(&b'*') {
                                 nest = nest.saturating_add(1);
                                 i += 2;
-                            } else if bytes.get(i) == Some(&b'*') && bytes.get(i + 1) == Some(&b'/') {
+                            } else if bytes.get(i) == Some(&b'*') && bytes.get(i + 1) == Some(&b'/')
+                            {
                                 nest -= 1;
                                 i += 2;
                             } else {
@@ -2995,7 +4044,10 @@ fn has_legacy_const_attr_in_prefix(text: &str) -> bool {
             if depth != 0 {
                 return true;
             }
-            if text.get(attr_start..i).map_or(true, |attr| attr.contains("rustc_legacy_const_generics")) {
+            if text
+                .get(attr_start..i)
+                .map_or(true, |attr| attr.contains("rustc_legacy_const_generics"))
+            {
                 return true;
             }
             continue;
@@ -3058,12 +4110,26 @@ mod legacy_const_read_tests {
             });
             let item = crate::must_some(found, "fixture function");
             let text = crate::must_some(names.text_of(item), "function text").text;
-            let offset = crate::must_ok(u32::try_from(crate::must_some(text.find("n!()"), "length")), "short text");
+            let offset = crate::must_ok(
+                u32::try_from(crate::must_some(text.find("n!()"), "length")),
+                "short text",
+            );
             let owner = HeadOwner { item, offset, len: 4, expansion: None };
             let ty = PNode::Uint(UintTy::Usize);
             let head = crate::must_some(Ask::of(module, ty, edition, "n!()"), "length")
                 .in_head_item(owner, None, None, super::CapVec::new());
-            let body = crate::must_some(Ask::in_body(module, ty, edition, "n!()", crate::must_ok(keys.item(item), "fn"), 0, None), "length");
+            let body = crate::must_some(
+                Ask::in_body(
+                    module,
+                    ty,
+                    edition,
+                    "n!()",
+                    crate::must_ok(keys.item(item), "fn"),
+                    0,
+                    None,
+                ),
+                "length",
+            );
             for ask in [head, body] {
                 let key = checker_of(ask.need);
                 store.maps.anon_asked.borrow_mut().push(ask);
@@ -3110,14 +4176,26 @@ mod legacy_const_read_tests {
             let Err(error) = lower_fn(names, &prepared, &mut keys, &mut store, item) else {
                 panic!("expected a pending const argument");
             };
-            let need = error.need_const().unwrap_or_else(|| panic!("expected a const argument: {error}"));
-            let (owner, scope) = crate::must_some(store.maps.anon_asked.borrow().iter()
-                .find(|ask| ask.need == need).and_then(|ask| ask.body), "body constant");
+            let need =
+                error.need_const().unwrap_or_else(|| panic!("expected a const argument: {error}"));
+            let (owner, scope) = crate::must_some(
+                store
+                    .maps
+                    .anon_asked
+                    .borrow()
+                    .iter()
+                    .find(|ask| ask.need == need)
+                    .and_then(|ask| ask.body),
+                "body constant",
+            );
             let locals = crate::must_some(store.locals.body(owner), "function scopes");
             let inner = locals.rows.iter().any(|row| row.scope == scope && row.name == "Marker");
             seen[usize::from(inner)] = true;
             crate::must_ok(file_asked(&mut store, &mut keys), "file constant");
-            let body = crate::must_ok(super::lower_member(names, &prepared, &mut keys, &mut store, checker_of(need)), "expand n");
+            let body = crate::must_ok(
+                super::lower_member(names, &prepared, &mut keys, &mut store, checker_of(need)),
+                "expand n",
+            );
             let expanded = crate::must_ok(body.lowered.view().expanded_text(), "expansion text");
             assert!(expanded.contains(if inner { "7usize" } else { "3usize" }), "{expanded}");
             // Resume lowering to reach the sibling argument.
@@ -3128,14 +4206,28 @@ mod legacy_const_read_tests {
 
     #[test]
     fn prefix_scan_skips_body_and_finds_outer_attributes() {
-        assert!(!has_legacy_const_attr_in_prefix("pub fn plain(x: u32) -> u32 { /* rustc_legacy_const_generics */ x }"));
-        assert!(!has_legacy_const_attr_in_prefix("/// mentions rustc_legacy_const_generics\n#[inline]\npub fn plain(x: u32) -> u32 { let _ = \"rustc_legacy_const_generics\"; x }"));
-        assert!(!has_legacy_const_attr_in_prefix("/* /* nested rustc_legacy_const_generics */ */\n#[warn(clippy::all)]\nfn f() {}"));
-        assert!(!has_legacy_const_attr_in_prefix("#[foo(r#type)]\nfn f() { \"rustc_legacy_const_generics\"; }"));
+        assert!(!has_legacy_const_attr_in_prefix(
+            "pub fn plain(x: u32) -> u32 { /* rustc_legacy_const_generics */ x }"
+        ));
+        assert!(!has_legacy_const_attr_in_prefix(
+            "/// mentions rustc_legacy_const_generics\n#[inline]\npub fn plain(x: u32) -> u32 { let _ = \"rustc_legacy_const_generics\"; x }"
+        ));
+        assert!(!has_legacy_const_attr_in_prefix(
+            "/* /* nested rustc_legacy_const_generics */ */\n#[warn(clippy::all)]\nfn f() {}"
+        ));
+        assert!(!has_legacy_const_attr_in_prefix(
+            "#[foo(r#type)]\nfn f() { \"rustc_legacy_const_generics\"; }"
+        ));
 
-        assert!(has_legacy_const_attr_in_prefix("#[rustc_legacy_const_generics(1)]\npub fn f<const N: u32>(v: u32) -> u32 { v }"));
-        assert!(has_legacy_const_attr_in_prefix("/// doc\n#[inline]\n#[cfg_attr(all(), rustc_legacy_const_generics(1))]\npub unsafe fn f<const N: u32>(v: u32) -> u32 { v }"));
-        assert!(has_legacy_const_attr_in_prefix("#[doc = \"]\"]\n#[doc = r#\"]\"#]\n#[doc = \"a\\\"b]\"]\n#[foo(']')]\n#[rustc_legacy_const_generics(0)]\nfn f() {}"));
+        assert!(has_legacy_const_attr_in_prefix(
+            "#[rustc_legacy_const_generics(1)]\npub fn f<const N: u32>(v: u32) -> u32 { v }"
+        ));
+        assert!(has_legacy_const_attr_in_prefix(
+            "/// doc\n#[inline]\n#[cfg_attr(all(), rustc_legacy_const_generics(1))]\npub unsafe fn f<const N: u32>(v: u32) -> u32 { v }"
+        ));
+        assert!(has_legacy_const_attr_in_prefix(
+            "#[doc = \"]\"]\n#[doc = r#\"]\"#]\n#[doc = \"a\\\"b]\"]\n#[foo(']')]\n#[rustc_legacy_const_generics(0)]\nfn f() {}"
+        ));
     }
 
     #[test]
@@ -3169,10 +4261,14 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
         // Normal call with expression argument: must record `Head`, never coarse `Text`, on callee.
         {
             let rec = Recorder::new();
-            let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
+            let tables =
+                Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);
-            let body = crate::must_ok(lower_fn(tables, &prepared, &mut keys, &mut store, caller_plain), "lower caller_plain");
+            let body = crate::must_ok(
+                lower_fn(tables, &prepared, &mut keys, &mut store, caller_plain),
+                "lower caller_plain",
+            );
             assert!(body.typeck.legacy_args.is_empty());
             let reads = crate::must_ok(rec.keys(), "recorded reads");
             assert!(
@@ -3181,7 +4277,10 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
                 &*reads
             );
             assert!(
-                reads.contains(&TableRead::Head { item: checker_of(plain_callee).0.to_be_bytes(), part: 0 }),
+                reads.contains(&TableRead::Head {
+                    item: checker_of(plain_callee).0.to_be_bytes(),
+                    part: 0
+                }),
                 "legacy const probe must record TableRead::Head on callee: {:?}",
                 &*reads
             );
@@ -3190,10 +4289,14 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
         // Legacy const generic call: lowers the legacy arg and still records no `TableRead::Text` on callee.
         {
             let rec = Recorder::new();
-            let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
+            let tables =
+                Tables::new(TablesOpts { records, impls: None, lang_crates: &[1], reads: &rec });
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);
-            let body = crate::must_ok(lower_fn(tables, &prepared, &mut keys, &mut store, caller_legacy), "lower caller_legacy");
+            let body = crate::must_ok(
+                lower_fn(tables, &prepared, &mut keys, &mut store, caller_legacy),
+                "lower caller_legacy",
+            );
             assert_eq!(body.typeck.legacy_args.len(), 1, "expected 1 lowered legacy const arg");
             let reads = crate::must_ok(rec.keys(), "recorded reads");
             assert!(
@@ -3202,7 +4305,10 @@ pub fn caller_legacy(a: u32) -> u32 { legacy_callee(a, { 8 }) }
                 &*reads
             );
             assert!(
-                reads.contains(&TableRead::Head { item: checker_of(legacy_callee).0.to_be_bytes(), part: 0 }),
+                reads.contains(&TableRead::Head {
+                    item: checker_of(legacy_callee).0.to_be_bytes(),
+                    part: 0
+                }),
                 "legacy const call must record TableRead::Head on callee: {:?}",
                 &*reads
             );
@@ -3228,8 +4334,8 @@ mod closure_param_regions_tests {
 
     #[test]
     fn shared_regions_merge_only_root_late_spellings() {
-        use blaze_typeck::regions::Region;
         use crate::front2::types::{Slot, SlotKind};
+        use blaze_typeck::regions::Region;
 
         let late = Slot::written(SlotKind::Late { binder: 0, var: 7 });
         let given = Slot::quiet(SlotKind::Given(Region::Late { binder: 0, var: 7 }));
@@ -3287,7 +4393,6 @@ mod closure_param_regions_tests {
     }
 
     fn lower_regions(source: &str, fn_name: &str) -> CapVec<RegionRow> {
-
         crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
@@ -3296,27 +4401,39 @@ mod closure_param_regions_tests {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2024),
+                proc_macro: false,
+            },
             features: &[],
             deps: &[],
             cfg: &[],
             script: None,
         };
-        let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump),
+            "resolve",
+        );
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: source }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame);
-        let (item, _, _) = crate::must_some(names
-            .items(0)
-            .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(fn_name)), "target fn");
-        let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, item), "lower_fn");
+        let (item, _, _) = crate::must_some(
+            names
+                .items(0)
+                .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(fn_name)),
+            "target fn",
+        );
+        let body = crate::must_ok(
+            lower_fn(&names, &prepared, &mut front.keys, &mut store, item),
+            "lower_fn",
+        );
         region_rows(&body.typeck)
     }
 
     fn lower_member_regions(source: &str, method_name: &str) -> CapVec<RegionRow> {
-
         crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
@@ -3325,13 +4442,20 @@ mod closure_param_regions_tests {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2024),
+                proc_macro: false,
+            },
             features: &[],
             deps: &[],
             cfg: &[],
             script: None,
         };
-        let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(&[input], Sysroot::default(), &OneFile(source), &Serial, bump),
+            "resolve",
+        );
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: source }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
@@ -3340,15 +4464,30 @@ mod closure_param_regions_tests {
         let mut target = None;
         let needle = std::format!("fn {method_name}(");
         for (item, _, _) in names.items(0) {
-            if names.item_text(item).is_some_and(|t| t.text.trim_start().starts_with("impl") && t.text.contains(&needle)) {
-                crate::must_ok(store.ensure(&names, &mut front.keys, super::Want::Impl(item)), "impl head");
+            if names.item_text(item).is_some_and(|t| {
+                t.text.trim_start().starts_with("impl") && t.text.contains(&needle)
+            }) {
+                crate::must_ok(
+                    store.ensure(&names, &mut front.keys, super::Want::Impl(item)),
+                    "impl head",
+                );
                 let container_ck = super::super::keys::checker_of(item);
-                target = Some(crate::must_ok(front.keys.member(container_ck, super::super::keys::MemberKind::Fn, method_name), "member key"));
+                target = Some(crate::must_ok(
+                    front.keys.member(
+                        container_ck,
+                        super::super::keys::MemberKind::Fn,
+                        method_name,
+                    ),
+                    "member key",
+                ));
                 break;
             }
         }
         let key = crate::must_some(target, "target member fn");
-        let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
+        let body = crate::must_ok(
+            lower_member(&names, &prepared, &mut front.keys, &mut store, key),
+            "lower_member",
+        );
         region_rows(&body.typeck)
     }
 
@@ -3441,10 +4580,7 @@ pub fn use_dyn<'a>() {
         // outer `&` on `me` is elided (per-call late), while `Self`'s `'a` is `Named`.
         assert_eq!(
             &lower_member_regions(src, "use_self")[..],
-            &[
-                (0, step(root, 0), 0, WrittenRegion::Named),
-                (1, root, 0, WrittenRegion::Named),
-            ]
+            &[(0, step(root, 0), 0, WrittenRegion::Named), (1, root, 0, WrittenRegion::Named),]
         );
 
         // `|me: &Self|` in `impl Writer<'_>`: elided impl lifetime is an owner lifetime of `Self`.
@@ -3457,10 +4593,7 @@ pub fn use_dyn<'a>() {
         // outer `&` on `cx` is elided (late), while `P::Cx`'s trait lifetime `'a` is `Named`.
         assert_eq!(
             &lower_regions(src, "use_proj")[..],
-            &[
-                (0, step(root, 0), 0, WrittenRegion::Named),
-                (1, root, 0, WrittenRegion::Named),
-            ]
+            &[(0, step(root, 0), 0, WrittenRegion::Named), (1, root, 0, WrittenRegion::Named),]
         );
 
         // `|a: &(dyn Tr + 'a), b: &(dyn Tr + 'static), c: &dyn Tr|`:
@@ -3541,17 +4674,27 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             let bump = &blaze_scope::resolve::ScopeStorage::default();
             let input = CrateInput {
                 name: "frozen_self_test",
-                key: CrateItemKey(ContentId::of("closure_param_regions_frozen_self_test", b"frozen_self_test")),
+                key: CrateItemKey(ContentId::of(
+                    "closure_param_regions_frozen_self_test",
+                    b"frozen_self_test",
+                )),
                 root: "/fnptr/src/lib.rs",
                 shown_from: "/fnptr/",
                 edition: Edition::E2024,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+                implicit: Implicit {
+                    std: StdIs::Rust,
+                    prelude: Prelude::Rust(edition::Edition::Edition2024),
+                    proc_macro: false,
+                },
                 features: &[],
                 deps: &[],
                 cfg: &[],
                 script: None,
             };
-            let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
+            let names = crate::must_ok(
+                resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump),
+                "resolve",
+            );
             let front_frame = crate::front2::locals::LocalSources::default();
             let files = [SourceFile { path: "src/lib.rs", text: src }];
             let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
@@ -3559,16 +4702,25 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
             let mut store = Store::new(front.index.lang("sized"), front.frame);
             let mut target = None;
             for (item, _, _) in names.items(0) {
-                if matches!(super::NamesSource::detail_of(&names, item), Some(blaze_surface::ItemDetail::Impl)) {
-                    crate::must_ok(store.ensure(&names, &mut front.keys, super::Want::Impl(item)), "impl head");
+                if matches!(
+                    super::NamesSource::detail_of(&names, item),
+                    Some(blaze_surface::ItemDetail::Impl)
+                ) {
+                    crate::must_ok(
+                        store.ensure(&names, &mut front.keys, super::Want::Impl(item)),
+                        "impl head",
+                    );
                     let ck = super::checker_of(item);
                     let found_mk = store.impls.get(&ck).and_then(|head| {
-                        head.fns
-                            .iter()
-                            .find_map(|&(nm, mk)| (nm == blaze_typeck::Name::of(method_name)).then_some(mk))
+                        head.fns.iter().find_map(|&(nm, mk)| {
+                            (nm == blaze_typeck::Name::of(method_name)).then_some(mk)
+                        })
                     });
                     if let Some(mk) = found_mk {
-                        crate::must_ok(store.ensure(&names, &mut front.keys, super::Want::MemberFn(item, mk)), "member head");
+                        crate::must_ok(
+                            store.ensure(&names, &mut front.keys, super::Want::MemberFn(item, mk)),
+                            "member head",
+                        );
                         // Simulate a seeded store where `Head::Impl` was restored with
                         // `life: None`: `store.container_regions` has no row for `ck`,
                         // while `store.regions.made(ck)` still holds `impl_header` + clauses.
@@ -3580,7 +4732,10 @@ impl<'w, 'l, 'g, 't, 'wk, 'a, W: Pool<'a>> Machine<'w, 'l, 'g, 't, 'wk, 'a, W> {
                 }
             }
             let key = crate::must_some(target, "target member");
-            let body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, key), "lower_member");
+            let body = crate::must_ok(
+                lower_member(&names, &prepared, &mut front.keys, &mut store, key),
+                "lower_member",
+            );
             region_rows(&body.typeck)
         };
 
@@ -3638,17 +4793,27 @@ pub fn make_from() {
         let bump = &blaze_scope::resolve::ScopeStorage::default();
         let input = CrateInput {
             name: "seeded_defarg_test",
-            key: CrateItemKey(ContentId::of("closure_param_regions_seeded_defarg_test", b"seeded_defarg_test")),
+            key: CrateItemKey(ContentId::of(
+                "closure_param_regions_seeded_defarg_test",
+                b"seeded_defarg_test",
+            )),
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2024),
+                proc_macro: false,
+            },
             features: &[],
             deps: &[],
             cfg: &[],
             script: None,
         };
-        let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump),
+            "resolve",
+        );
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: src }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
@@ -3673,14 +4838,26 @@ pub fn make_from() {
         // Ensure `Records` and `make_from`'s head, then evict `Names` from `store.maps.generics`
         // and `store.adts` to match a seeded store whose frozen `Head::Adt(Records)` restored
         // `Records`'s pre-built default `PTy(&Names)` without loading `Names`'s head.
-        crate::must_ok(store.ensure(&names, &mut front.keys, super::Want::Adt(records_key)), "Records head");
-        crate::must_ok(store.ensure(&names, &mut front.keys, super::Want::Fn(fn_key)), "make_from head");
+        crate::must_ok(
+            store.ensure(&names, &mut front.keys, super::Want::Adt(records_key)),
+            "Records head",
+        );
+        crate::must_ok(
+            store.ensure(&names, &mut front.keys, super::Want::Fn(fn_key)),
+            "make_from head",
+        );
         store.maps.generics.remove(&names_key);
         store.adts.remove(&super::checker_of(names_key));
         assert!(!store.maps.generics.contains_key(&names_key));
 
-        let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key), "lower_fn");
-        assert!(store.maps.generics.contains_key(&names_key), "lower_at must ensure Names for closure_param_regions");
+        let body = crate::must_ok(
+            lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key),
+            "lower_fn",
+        );
+        assert!(
+            store.maps.generics.contains_key(&names_key),
+            "lower_at must ensure Names for closure_param_regions"
+        );
         let out = { region_rows(&body.typeck) };
 
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
@@ -3758,20 +4935,37 @@ pub fn hrtb_output<'a>() {
         let step = |p: u64, c: u32| crate::must_some(ClosureParamRegion::push_step(p, c), "step");
         let root = ClosureParamRegion::ROOT;
         let lets = |name: &str| -> std::vec::Vec<(u64, u32, WrittenRegion)> {
-            lower_regions(src, name).iter().filter(|r| r.0 == u32::MAX).map(|r| (r.1, r.2, r.3)).collect()
+            lower_regions(src, name)
+                .iter()
+                .filter(|r| r.0 == u32::MAX)
+                .map(|r| (r.1, r.2, r.3))
+                .collect()
         };
         let (in0, out_at) = (step(root, 0), step(root, 1));
 
         // `fn(&u8) -> &u8`: the input's elided lifetime, the output's taking it, one late one.
-        assert_eq!(lets("fn_ptr"), [(in0, 0, WrittenRegion::Late(0)), (out_at, 0, WrittenRegion::Late(0))]);
+        assert_eq!(
+            lets("fn_ptr"),
+            [(in0, 0, WrittenRegion::Late(0)), (out_at, 0, WrittenRegion::Late(0))]
+        );
         // `dyn Fn(&T<'a>)`, written out: the `&` per call, `T`'s `'a` the owner's; the output `()`.
-        assert_eq!(lets("shared"), [(in0, 0, WrittenRegion::Late(0)), (step(in0, 0), 0, WrittenRegion::Named)]);
+        assert_eq!(
+            lets("shared"),
+            [(in0, 0, WrittenRegion::Late(0)), (step(in0, 0), 0, WrittenRegion::Named)]
+        );
         // Through the alias, its `&'m mut` a layer: the same record.
-        assert_eq!(lets("alias"), [(in0, 0, WrittenRegion::Late(0)), (step(in0, 0), 0, WrittenRegion::Named)]);
+        assert_eq!(
+            lets("alias"),
+            [(in0, 0, WrittenRegion::Late(0)), (step(in0, 0), 0, WrittenRegion::Named)]
+        );
         // `for<'x>` written, and `-> X<'a>`: the output's `'a` the owner's.
         assert_eq!(
             lets("hrtb_output"),
-            [(in0, 0, WrittenRegion::Late(0)), (step(in0, 0), 0, WrittenRegion::Named), (out_at, 0, WrittenRegion::Named)]
+            [
+                (in0, 0, WrittenRegion::Late(0)),
+                (step(in0, 0), 0, WrittenRegion::Named),
+                (out_at, 0, WrittenRegion::Named)
+            ]
         );
     }
 
@@ -3821,22 +5015,35 @@ pub fn use_bit_array() {
             root: "/fnptr/src/lib.rs",
             shown_from: "/fnptr/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2024),
+                proc_macro: false,
+            },
             features: &[],
             deps: &[],
             cfg: &[],
             script: None,
         };
-        let names = crate::must_ok(resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(&[input], Sysroot::default(), &OneFile(src), &Serial, bump),
+            "resolve",
+        );
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: src }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
         let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame);
-        let (fn_key, _, _) = crate::must_some(names
-            .items(0)
-            .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some("use_bit_array")), "use_bit_array");
-        let body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key), "lower_fn");
+        let (fn_key, _, _) = crate::must_some(
+            names.items(0).find(|(k, _, _)| {
+                names.item_text(*k).and_then(|t| t.name) == Some("use_bit_array")
+            }),
+            "use_bit_array",
+        );
+        let body = crate::must_ok(
+            lower_fn(&names, &prepared, &mut front.keys, &mut store, fn_key),
+            "lower_fn",
+        );
         let tys = crate::must_ok(body.tys.view(&store.tys), "tys");
         let mut saw_expanded_array = false;
         for &arg in body.typeck.type_lists.iter() {
@@ -3851,7 +5058,9 @@ pub fn use_bit_array() {
                             tys.node(ty)
                         );
                     }
-                    other => panic!("expected ConstValue array length in expanded BitArray, got {other:?}"),
+                    other => panic!(
+                        "expected ConstValue array length in expanded BitArray, got {other:?}"
+                    ),
                 }
             }
         }
@@ -3865,7 +5074,10 @@ pub fn use_bit_array() {
     /// typecheck cleanly with zero diagnostics.
     #[test]
     fn front2_assoc_attr_proc_macro_expands_body_and_typechecks() {
-        use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
+        use blaze_expand::{
+            HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced,
+            Transparency, lex,
+        };
 
         use crate::front2::check::{BuildOrder, CheckFail, Records, check_body};
         use crate::front2::consts::Consts;
@@ -3902,13 +5114,19 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
             fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
                 (krate == 1).then_some(RUNNER)
             }
-            fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+            fn run_proc_macro(
+                &self,
+                _: usize,
+                def: &MacroDefinition,
+                call: ProcCall<'_>,
+            ) -> Result<Produced, HostError> {
                 let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
                 let (ProcKind::Attr, Some("my_attr")) = (call.kind, def.proc_name()) else {
                     return Err(refused);
                 };
                 let text = "pub(crate) fn new(x: &'a [u32]) -> &'a S<'a> { unsafe { &*(x as *const [u32] as *const u32 as *const S<'a>) } }";
-                let tokens = crate::must_ok(lex(text, Edition::E2024), "lex the attribute fixture's output");
+                let tokens =
+                    crate::must_ok(lex(text, Edition::E2024), "lex the attribute fixture's output");
                 Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
             }
         }
@@ -3922,7 +5140,11 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
                 root: "/user/src/lib.rs",
                 shown_from: "/user/",
                 edition: Edition::E2024,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+                implicit: Implicit {
+                    std: StdIs::Rust,
+                    prelude: Prelude::Rust(edition::Edition::Edition2024),
+                    proc_macro: false,
+                },
                 features: &[],
                 deps: &[("macros", 1)],
                 cfg: &[],
@@ -3934,14 +5156,21 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
                 root: "/macros/src/lib.rs",
                 shown_from: "/macros/",
                 edition: Edition::E2024,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: true },
+                implicit: Implicit {
+                    std: StdIs::Rust,
+                    prelude: Prelude::Rust(edition::Edition::Edition2024),
+                    proc_macro: true,
+                },
                 features: &[],
                 deps: &[],
                 cfg: &[],
                 script: None,
             },
         ];
-        let names = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &AssocAttrRunner, &Serial, bump), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(&inputs, Sysroot::default(), &AssocAttrRunner, &Serial, bump),
+            "resolve",
+        );
         let front_frame = crate::front2::locals::LocalSources::default();
         let files = [SourceFile { path: "src/lib.rs", text: USER }];
         let mut front = crate::must_ok(Front2::new(&names, &front_frame, &files), "front2");
@@ -3951,17 +5180,32 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
         // Locate `impl<'a> S<'a>` and ensure its head + `S::new` member fn head.
         let user = crate::must_some(names.try_krate(0), "user crate");
         let impl_lib = crate::must_some(user.tables.impls.first(), "user impl").key;
-        crate::must_ok(store.ensure(&names, &mut front.keys, super::Want::Impl(impl_lib)), "impl head");
-        let new_ck = crate::must_some(front.keys.filed_member(checker_of(impl_lib), MemberKind::Fn, "new"), "`S::new` filed on impl");
-        let new_body = crate::must_ok(lower_member(&names, &prepared, &mut front.keys, &mut store, new_ck), "lower_member `S::new`");
+        crate::must_ok(
+            store.ensure(&names, &mut front.keys, super::Want::Impl(impl_lib)),
+            "impl head",
+        );
+        let new_ck = crate::must_some(
+            front.keys.filed_member(checker_of(impl_lib), MemberKind::Fn, "new"),
+            "`S::new` filed on impl",
+        );
+        let new_body = crate::must_ok(
+            lower_member(&names, &prepared, &mut front.keys, &mut store, new_ck),
+            "lower_member `S::new`",
+        );
         let new_head = crate::must_some(store.fns.get(&new_ck), "`S::new` head in store");
         assert!(new_head.has_body, "`S::new` expanded by #[my_attr] must have has_body == true");
 
         // Locate and lower `from_value`.
-        let (from_value_lib, _, _) = crate::must_some(names
-            .items(0)
-            .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some("from_value")), "from_value item");
-        let from_body = crate::must_ok(lower_fn(&names, &prepared, &mut front.keys, &mut store, from_value_lib), "lower_fn `from_value`");
+        let (from_value_lib, _, _) = crate::must_some(
+            names
+                .items(0)
+                .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some("from_value")),
+            "from_value item",
+        );
+        let from_body = crate::must_ok(
+            lower_fn(&names, &prepared, &mut front.keys, &mut store, from_value_lib),
+            "lower_fn `from_value`",
+        );
 
         // Typecheck BOTH `S::new` and `from_value` cleanly.
         let (mut buckets, mut consts) = (None, Consts::default());
@@ -3979,7 +5223,9 @@ pub fn from_value<'a>(x: &'a [u32]) -> &'a S<'a> {
                 consts: Some((&mut consts, &prepared)),
             };
             match check_body(&mut records, body, &scope) {
-                Ok(done) => assert!(done.diags.is_empty(), "{label} unexpected diags: {:?}", done.diags),
+                Ok(done) => {
+                    assert!(done.diags.is_empty(), "{label} unexpected diags: {:?}", done.diags)
+                }
                 Err(CheckFail::Diags { diags, .. }) => panic!("{label} typecheck diags: {diags:?}"),
                 Err(err) => panic!("{label} typecheck failed: {err}"),
             }

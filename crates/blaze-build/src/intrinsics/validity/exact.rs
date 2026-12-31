@@ -50,7 +50,6 @@
 //! item, so its pointee's alignment and size are not read (the Reference makes it UB; the
 //! assertion "does not guarantee to ever panic").
 
-
 use alloc::vec::Vec;
 use blaze_typeck::{Adt, AdtKind, List, PNode, PTy};
 
@@ -58,7 +57,12 @@ use super::Check;
 use crate::layout::{Fields, Layout, LayoutCx, LayoutError, Layouts, Refusal, Tail, Variants};
 
 /// Whether `ty` (ground) passes `check`: `true` builds nothing, `false` builds the panic.
-pub fn permits(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+pub fn permits(
+    check: Check,
+    ty: PTy,
+    layouts: &mut Layouts,
+    cx: &mut LayoutCx<'_, '_>,
+) -> Result<bool, LayoutError> {
     layouts.of(ty, cx)?;
     match check {
         Check::Inhabited => inhabited(ty, layouts, cx),
@@ -68,7 +72,11 @@ pub fn permits(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'
 
 /// `t`'s node in the ground table.
 fn node_of(t: PTy, cx: &LayoutCx<'_, '_>) -> Result<PNode, LayoutError> {
-    cx.ground.view().get(t).copied().ok_or(LayoutError { ty: t, why: Refusal::Malformed("a type past the ground table") })
+    cx.ground
+        .view()
+        .get(t)
+        .copied()
+        .ok_or(LayoutError { ty: t, why: Refusal::Malformed("a type past the ground table") })
 }
 
 /// Every scalar the record holds (one, or both halves of a pair) holds the fill.
@@ -79,11 +87,17 @@ fn scalars_hold(check: Check, l: &Layout, ptr_bytes: u8) -> bool {
 /// The narrowed scalar (a valid-range struct's or a pattern type's: the one scalar, or a
 /// pair's first half) holds the fill; the rest is its fields'.
 fn narrowed_holds(check: Check, l: &Layout, ptr_bytes: u8) -> bool {
-    l.scalar.map_or(true, |s| check.holds(s, ptr_bytes)) && l.pair.map_or(true, |(a, _)| check.holds(a, ptr_bytes))
+    l.scalar.map_or(true, |s| check.holds(s, ptr_bytes))
+        && l.pair.map_or(true, |(a, _)| check.holds(a, ptr_bytes))
 }
 
 /// The fill checks, over a work list of the types held by value (no recursion).
-fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+fn filled(
+    check: Check,
+    ty: PTy,
+    layouts: &mut Layouts,
+    cx: &mut LayoutCx<'_, '_>,
+) -> Result<bool, LayoutError> {
     let facts = cx.facts;
     let ptr_bytes = layouts.ptr_bytes();
     let mut todo = Vec::new();
@@ -95,11 +109,20 @@ fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_
         let refuse = |why| LayoutError { ty: t, why };
         let filled_variant = || match l.variants {
             Variants::Single { index } => Some(index),
-            Variants::Multiple { tag, .. } => layouts.variant_of_tag(id, check.fill(tag.prim.bits_for(ptr_bytes)?)),
+            Variants::Multiple { tag, .. } => {
+                layouts.variant_of_tag(id, check.fill(tag.prim.bits_for(ptr_bytes)?))
+            }
         };
         // `None`: every type it holds by value; `Some(r)`: those of `field_types`'s `r` only.
         let held: Option<List> = match node_of(t, cx)? {
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Never | PNode::FnDef(..) | PNode::FnPtr(..) => {
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Never
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..) => {
                 if l.uninhabited || !scalars_hold(check, &l, ptr_bytes) {
                     return Ok(false);
                 }
@@ -138,7 +161,9 @@ fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_
                     AdtKind::Union => continue,
                     AdtKind::Struct => {
                         let range = facts.valid_range(key).map_err(|m| refuse(m.head()))?;
-                        if (range.start.is_some() || range.end.is_some()) && !narrowed_holds(check, &l, ptr_bytes) {
+                        if (range.start.is_some() || range.end.is_some())
+                            && !narrowed_holds(check, &l, ptr_bytes)
+                        {
                             return Ok(false);
                         }
                         None
@@ -148,7 +173,9 @@ fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_
                         // remaining address bytes give the same null and alignment checks.
                         // No variant: an empty enum, or a direct tag no discriminant equals.
                         let Some(index) = filled_variant() else { return Ok(false) };
-                        let index = usize::try_from(index).map_err(|_| refuse(Refusal::Malformed("variant index exceeds usize")))?;
+                        let index = usize::try_from(index).map_err(|_| {
+                            refuse(Refusal::Malformed("variant index exceeds usize"))
+                        })?;
                         let Some(variant) = adt.variants.get(index) else { return Ok(false) };
                         Some(variant.fields)
                     }
@@ -156,7 +183,10 @@ fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_
             }
             PNode::Array(..) => match l.fields {
                 Fields::Array { count: 0, .. } => continue,
-                Fields::Array { .. } | Fields::Primitive | Fields::Struct { .. } | Fields::Union { .. } => None,
+                Fields::Array { .. }
+                | Fields::Primitive
+                | Fields::Struct { .. }
+                | Fields::Union { .. } => None,
             },
             PNode::Tuple(_) | PNode::Record(..) | PNode::Closure { .. } => None,
             PNode::Union(ul) => {
@@ -176,17 +206,32 @@ fn filled(check: Check, ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_
                 )));
             }
             PNode::Str | PNode::Slice(_) | PNode::Dynamic(_) => {
-                return Err(refuse(Refusal::Unsupported("the zero or 0x01 validity of an unsized type (the assertion's `T` is sized)")));
+                return Err(refuse(Refusal::Unsupported(
+                    "the zero or 0x01 validity of an unsized type (the assertion's `T` is sized)",
+                )));
             }
-            PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
-            | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return Err(refuse(Refusal::Malformed("a validity assertion's type the layout lays out but no rule names"))),
+            PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {
+                return Err(refuse(Refusal::Malformed(
+                    "a validity assertion's type the layout lays out but no rule names",
+                )));
+            }
         };
         parts.clear();
         layouts.field_types(t, cx, &mut parts)?;
         let fields = match held {
             None => parts.as_slice(),
-            Some(r) => crate::checked_lookup::list(&parts, r).ok_or(refuse(Refusal::Malformed("a variant's fields past their column")))?,
+            Some(r) => crate::checked_lookup::list(&parts, r)
+                .ok_or(refuse(Refusal::Malformed("a variant's fields past their column")))?,
         };
         todo.extend_from_slice(fields);
     }
@@ -216,7 +261,11 @@ enum Form<'w> {
 
 /// The and-or evaluation of inhabitedness: a post-order walk on a work stack, each type
 /// decided once (`state`, sparse by ground type so `O(|reachable|)` rather than `O(max_ty_index)`).
-fn inhabited(ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Result<bool, LayoutError> {
+fn inhabited(
+    ty: PTy,
+    layouts: &mut Layouts,
+    cx: &mut LayoutCx<'_, '_>,
+) -> Result<bool, LayoutError> {
     let facts = cx.facts;
     let mut state: crate::instance::PtyMap<u8> = crate::instance::PtyMap::new();
     let mut stack = Vec::new();
@@ -241,9 +290,16 @@ fn inhabited(ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Resul
             }
             PNode::Array(..) => match l.fields {
                 Fields::Array { count: 0, .. } => Form::Yes,
-                Fields::Array { .. } | Fields::Primitive | Fields::Struct { .. } | Fields::Union { .. } => Form::All,
+                Fields::Array { .. }
+                | Fields::Primitive
+                | Fields::Struct { .. }
+                | Fields::Union { .. } => Form::All,
             },
-            PNode::Tuple(_) | PNode::Record(..) | PNode::Closure { .. } | PNode::Coroutine { .. } | PNode::Pat(..) => Form::All,
+            PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Closure { .. }
+            | PNode::Coroutine { .. }
+            | PNode::Pat(..) => Form::All,
             PNode::Union(_) => Form::Any,
             PNode::Bool
             | PNode::Char
@@ -259,9 +315,25 @@ fn inhabited(ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Resul
             | PNode::FnDef(..)
             | PNode::FnPtr(..)
             | PNode::Dynamic(_) => Form::Record,
-            PNode::Future(..) | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
-            | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return Err(LayoutError { ty: t, why: Refusal::Malformed("a validity assertion's type the layout lays out but no rule names") }),
+            PNode::Future(..)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {
+                return Err(LayoutError {
+                    ty: t,
+                    why: Refusal::Malformed(
+                        "a validity assertion's type the layout lays out but no rule names",
+                    ),
+                });
+            }
         };
         parts.clear();
         if matches!(form, Form::All | Form::Any | Form::AnyVariant(_)) {
@@ -272,7 +344,7 @@ fn inhabited(ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Resul
             let before = stack.len();
             for &p in parts.iter() {
                 match state.get(p).unwrap_or(UNSEEN) {
-                    UNSEEN => { stack.push(p) },
+                    UNSEEN => stack.push(p),
                     OPEN => return Err(LayoutError { ty: p, why: Refusal::Recursive }),
                     _ => {}
                 }
@@ -290,7 +362,10 @@ fn inhabited(ty: PTy, layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>) -> Resul
             Form::AnyVariant(adt) => {
                 let mut any = false;
                 for v in adt.variants {
-                    let fs = crate::checked_lookup::list(&parts, v.fields).ok_or(LayoutError { ty: t, why: Refusal::Malformed("a variant's fields past their column") })?;
+                    let fs = crate::checked_lookup::list(&parts, v.fields).ok_or(LayoutError {
+                        ty: t,
+                        why: Refusal::Malformed("a variant's fields past their column"),
+                    })?;
                     any |= all_yes(fs);
                 }
                 any

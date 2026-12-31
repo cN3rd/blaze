@@ -25,15 +25,19 @@ pub(crate) fn readable(
             let ms = core::ffi::c_int::try_from(rounded).unwrap_or(core::ffi::c_int::MAX);
             Duration::from_millis(u64::from(ms.unsigned_abs()))
         });
-        let ms = timeout.map_or(-1, |duration| i32::try_from(duration.as_millis()).unwrap_or(i32::MAX));
+        let ms =
+            timeout.map_or(-1, |duration| i32::try_from(duration.as_millis()).unwrap_or(i32::MAX));
         match crate::raw::unix::poll_once(fds, ms) {
             Ok(0) => Ok(Once::TimedOut),
             Ok(ready) => Ok(Once::Ready(ready)),
-            Err(error) if error.raw_os_error() == Some(Errno::INTR.raw_os_error()) => Ok(Once::Interrupted),
+            Err(error) if error.raw_os_error() == Some(Errno::INTR.raw_os_error()) => {
+                Ok(Once::Interrupted)
+            }
             // The kernel could not allocate for the call this time.
-            Err(error) if error.raw_os_error() == Some(Errno::AGAIN.raw_os_error()) => Ok(Once::Spurious),
+            Err(error) if error.raw_os_error() == Some(Errno::AGAIN.raw_os_error()) => {
+                Ok(Once::Spurious)
+            }
             Err(error) => Err(error),
         }
     })
 }
-

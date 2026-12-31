@@ -233,11 +233,13 @@ const fn validate_relative_bytes(bytes: &[u8]) -> Result<(), ConstPathError> {
                 return Err(ConstPathError::Backslash);
             }
             if byte == b':' {
-                return Err(if matches!(segment, [drive, b':', ..] if drive.is_ascii_alphabetic()) {
-                    ConstPathError::Drive
-                } else {
-                    ConstPathError::Colon
-                });
+                return Err(
+                    if matches!(segment, [drive, b':', ..] if drive.is_ascii_alphabetic()) {
+                        ConstPathError::Drive
+                    } else {
+                        ConstPathError::Colon
+                    },
+                );
             }
             if byte != b'/' {
                 rest = tail;
@@ -389,7 +391,8 @@ pub mod home {
         pub const BINS_PREVIOUS: &ConstPath = &BINS.join(names::BINS_PREVIOUS);
         pub const JOURNAL: &ConstPath = &ROOT.join(names::JOURNAL);
         pub const BUILD_SCRIPT: &ConstPath = &ROOT.join(names::BUILD_SCRIPT);
-        pub const BUILD_SCRIPT_MODULES: &ConstPath = &BUILD_SCRIPT.join(names::BUILD_SCRIPT_MODULES);
+        pub const BUILD_SCRIPT_MODULES: &ConstPath =
+            &BUILD_SCRIPT.join(names::BUILD_SCRIPT_MODULES);
         pub const PROC_MACRO: &ConstPath = &ROOT.join(names::PROC_MACRO);
         pub const PROFILES: &ConstPath = &ROOT.join(names::PROFILES);
         pub const PROFILES_LIVE: &ConstPath = &PROFILES.join(names::PROFILES_LIVE);
@@ -472,7 +475,8 @@ pub const BLAZE_BIN: &str = if cfg!(windows) { "blaze.exe" } else { "blaze" };
 pub const LAUNCHER_BIN: &str = if cfg!(windows) { "blaze-launcher.exe" } else { "blaze-launcher" };
 
 /// Canonical file name of `blaze-fact-shim` on the current host.
-pub const FACT_SHIM_BIN: &str = if cfg!(windows) { "blaze-fact-shim.exe" } else { "blaze-fact-shim" };
+pub const FACT_SHIM_BIN: &str =
+    if cfg!(windows) { "blaze-fact-shim.exe" } else { "blaze-fact-shim" };
 
 /// Canonical Blaze home folder name under `%LOCALAPPDATA%` on Windows (`%LOCALAPPDATA%\blaze`).
 pub const WINDOWS_LOCAL_APP_DATA_DIR: &str = "blaze";
@@ -494,9 +498,10 @@ fn after_drive(path: &str) -> Option<&str> {
 
 fn valid_windows_tail(path: &str) -> bool {
     // Leave explicit dot segments visible to the caller for diagnostics.
-    !path.contains(':') && path.split(['/', '\\']).all(|part| {
-        matches!(part, "." | "..") || !part.ends_with(['.', ' '])
-    })
+    !path.contains(':')
+        && path
+            .split(['/', '\\'])
+            .all(|part| matches!(part, "." | "..") || !part.ends_with(['.', ' ']))
 }
 
 /// Splits a host path at its last separator, excluding that separator even at a root.
@@ -581,11 +586,7 @@ pub fn preferred_sep(path: &str) -> char {
     if !cfg!(windows) && path.starts_with('/') {
         return '/';
     }
-    if path.contains('\\') || (cfg!(windows) && !path.contains('/')) {
-        '\\'
-    } else {
-        '/'
-    }
+    if path.contains('\\') || (cfg!(windows) && !path.contains('/')) { '\\' } else { '/' }
 }
 
 #[cfg(test)]
@@ -635,7 +636,10 @@ mod tests {
         assert_eq!(full.try_join("b"), Err(ConstPathError::TooLong));
         let suffix = text.split_at(MAX_LEN - ROOT_PATH.len() - 1).0;
         assert_eq!(ROOT_PATH.try_join(suffix).map(|p| p.len()), Ok(MAX_LEN));
-        assert_eq!(ROOT_PATH.try_join(text.split_at(suffix.len() + 1).0), Err(ConstPathError::TooLong));
+        assert_eq!(
+            ROOT_PATH.try_join(text.split_at(suffix.len() + 1).0),
+            Err(ConstPathError::TooLong)
+        );
     }
 
     #[test]
@@ -646,8 +650,16 @@ mod tests {
             assert_eq!(split_parent(raw), None);
         }
         for raw in [
-            "/abs", "//server/share", r"\\server\share", r"\\?\C:\a", "x/C:/b",
-            "x/.. /b", "x/leaf.", "x/file:stream", "x/../b", "x/./b",
+            "/abs",
+            "//server/share",
+            r"\\server\share",
+            r"\\?\C:\a",
+            "x/C:/b",
+            "x/.. /b",
+            "x/leaf.",
+            "x/file:stream",
+            "x/../b",
+            "x/./b",
         ] {
             assert!(ConstPath::try_new(raw).is_err());
             assert!(ROOT_PATH.try_join(raw).is_err());
@@ -673,15 +685,24 @@ mod tests {
         assert!(strip_absolute_prefix(&deep).is_some());
         let oversized = alloc::format!("{deep}a");
         for raw in [
-            oversized.as_str(), "/a\r/b", "/a\n/b", "/a\u{85}/b", r"C:\a\D:\leaf",
-            r"C:\a\leaf:stream", r"C:\a\.. \leaf", r"C:relative\leaf",
+            oversized.as_str(),
+            "/a\r/b",
+            "/a\n/b",
+            "/a\u{85}/b",
+            r"C:\a\D:\leaf",
+            r"C:\a\leaf:stream",
+            r"C:\a\.. \leaf",
+            r"C:relative\leaf",
         ] {
             assert_eq!(split_parent(raw), None);
             assert_eq!(strip_absolute_prefix(raw), None);
         }
         for raw in [
-            r"\\server\share\..\leaf", r"\\?\UNC\server\share\D:leaf",
-            r"\\server\C:\leaf", r"C:\a\..\b", "/a/../b",
+            r"\\server\share\..\leaf",
+            r"\\?\UNC\server\share\D:leaf",
+            r"\\server\C:\leaf",
+            r"C:\a\..\b",
+            "/a/../b",
         ] {
             assert_eq!(split_parent(raw), None);
         }
@@ -742,7 +763,10 @@ mod tests {
         assert_eq!(split_parent(r"\\?\C:\"), None);
         assert_eq!(split_parent(r"\\?\C:\bin/exe"), None);
         assert_eq!(split_parent(r"\\?\UNC\server\share"), None);
-        assert_eq!(split_parent(r"\\?\UNC\server\share\exe"), Some((r"\\?\UNC\server\share", "exe")));
+        assert_eq!(
+            split_parent(r"\\?\UNC\server\share\exe"),
+            Some((r"\\?\UNC\server\share", "exe"))
+        );
         assert_eq!(split_parent(r"\\?\device\leaf"), None);
         assert_eq!(split_parent(r"\\.\device\leaf"), None);
         if cfg!(windows) {
@@ -784,7 +808,10 @@ mod tests {
             assert_eq!(strip_absolute_prefix(r"//\leaf"), Some(r"\leaf"));
         }
         assert_eq!(split_parent("/opt/blaze/bin/blaze"), Some(("/opt/blaze/bin", "blaze")));
-        assert_eq!(split_parent(r"C:\Users\alice\.blaze\bin\blaze.exe"), Some((r"C:\Users\alice\.blaze\bin", "blaze.exe")));
+        assert_eq!(
+            split_parent(r"C:\Users\alice\.blaze\bin\blaze.exe"),
+            Some((r"C:\Users\alice\.blaze\bin", "blaze.exe"))
+        );
         assert_eq!(split_parent("blaze.exe"), None);
         assert_eq!(split_parent(r"C:\Users\alice\"), None);
 

@@ -37,8 +37,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
 
-use blaze_zir::nested::{Nested, NestedEnd, scan};
 use blaze_ids::id::ItemKey;
+use blaze_zir::nested::{Nested, NestedEnd, scan};
 
 use crate::blocks::BLOCK_MODULE;
 
@@ -232,12 +232,17 @@ pub(crate) fn render(
                 // so `task::lower` identifies synthetic blocks structurally rather than
                 // by name prefix (a user or macro module legitimately named `__blaze_block_*` is
                 // not in this list).
-                let name_start = u32::try_from(out.len().saturating_add("mod ".len())).unwrap_or(u32::MAX);
+                let name_start =
+                    u32::try_from(out.len().saturating_add("mod ".len())).unwrap_or(u32::MAX);
                 synthetic_blocks.push(name_start);
                 // Writing to an own string does not fail.
                 let _ = match outer {
                     Outer::Module => writeln!(out, "mod {BLOCK_MODULE}{ordinal} {{\nuse super::*;"),
-                    Outer::Inline { call } => writeln!(out, "mod {EXPANSION_BLOCK}{:016x}_{ordinal} {{\nuse super::*;", tag(call)),
+                    Outer::Inline { call } => writeln!(
+                        out,
+                        "mod {EXPANSION_BLOCK}{:016x}_{ordinal} {{\nuse super::*;",
+                        tag(call)
+                    ),
                 };
                 ordinal += 1;
             }
@@ -246,7 +251,11 @@ pub(crate) fn render(
                 let Some(item) = nested.items.get(i as usize) else { continue };
                 let r = item.range;
                 let Some(item) = r.get(text) else { continue };
-                copied(crate::crate_roots::Copied { from: r.start, to: u32::try_from(out.len()).unwrap_or(u32::MAX), len: r.len() });
+                copied(crate::crate_roots::Copied {
+                    from: r.start,
+                    to: u32::try_from(out.len()).unwrap_or(u32::MAX),
+                    len: r.len(),
+                });
                 out.push_str(item);
                 out.push('\n');
             }
@@ -260,7 +269,11 @@ pub(crate) fn render(
                 // details = serde_json::json!(..);`). A statement call's path holds its own.
                 emit_cfg_attrs(text, c.attrs, &mut out, copied);
                 emit_cfg_attrs(text, c.elem_attrs, &mut out, copied);
-                copied(crate::crate_roots::Copied { from: r.start, to: u32::try_from(out.len()).unwrap_or(u32::MAX), len: r.len() });
+                copied(crate::crate_roots::Copied {
+                    from: r.start,
+                    to: u32::try_from(out.len()).unwrap_or(u32::MAX),
+                    len: r.len(),
+                });
                 out.push_str(call);
                 // The Reference, "Macro invocation": an item-position call with `(..)` or
                 // `[..]` ends with `;`; one with `{..}` takes none.
@@ -367,7 +380,12 @@ pub(crate) fn statements_as_items(
             &nested,
             &kept,
             Outer::Inline { call },
-            &mut |c| copies.push(crate::crate_roots::Copied { from: c.from.saturating_sub(WRAP_OPEN), ..c }),
+            &mut |c| {
+                copies.push(crate::crate_roots::Copied {
+                    from: c.from.saturating_sub(WRAP_OPEN),
+                    ..c
+                })
+            },
             &mut synthetic_blocks,
         )
     };
@@ -376,9 +394,9 @@ pub(crate) fn statements_as_items(
 
 #[cfg(test)]
 mod tests {
-    use core::fmt::Write as _;
     use super::{EXPANSION_BLOCK, StatementsRefused, String, statements_as_items, tag};
     use blaze_ids::id::{ContentId, ItemKey};
+    use core::fmt::Write as _;
 
     fn call() -> ItemKey {
         ItemKey(ContentId::of("a test call", b"expanded_blocks"))
@@ -406,7 +424,8 @@ mod tests {
     /// (no `mod` line around them); its `let` is no item. Prints nothing.
     #[test]
     fn top_level_items_are_the_calling_blocks() {
-        let got = statements_as_items("struct S; let x = S; inner!(x);", call()).unwrap_or_else(|e| panic!("read: {e}"));
+        let got = statements_as_items("struct S; let x = S; inner!(x);", call())
+            .unwrap_or_else(|e| panic!("read: {e}"));
         assert_eq!(got.as_ref().map(|(s, _, _)| s.as_str()), Some("struct S;\ninner!(x);\n"));
     }
 
@@ -423,7 +442,9 @@ mod tests {
         // Blocks: 0 the calling block, 1 `{ mod a .. }`, 2 `{ struct S; }` inside it, 3 `{ let
         // y = 1; }`, 4 `{ struct T; }` (`mod a`'s braces are its item's: not scanned).
         assert_eq!(got, &[None, Some(0), Some(1), None, Some(2)]);
-        let (rendered, _, _) = statements_as_items(text, call()).unwrap_or_else(|e| panic!("read: {e}")).expect("it declares items");
+        let (rendered, _, _) = statements_as_items(text, call())
+            .unwrap_or_else(|e| panic!("read: {e}"))
+            .expect("it declares items");
         let tag = tag(call());
         let position = |ordinal: u32| {
             let mut prefix = String::new();
@@ -444,8 +465,12 @@ mod tests {
     /// An expression with no item and no statement call declares nothing. Prints nothing.
     #[test]
     fn an_expression_declares_nothing() {
-        let got = statements_as_items("if !x { ::core::panicking::panic(\"x\") }", call()).unwrap_or_else(|e| panic!("read: {e}"));
+        let got = statements_as_items("if !x { ::core::panicking::panic(\"x\") }", call())
+            .unwrap_or_else(|e| panic!("read: {e}"));
         assert!(got.is_none());
-        assert_eq!(statements_as_items("{ mod m { }", call()).err(), Some(StatementsRefused::Unbalanced));
+        assert_eq!(
+            statements_as_items("{ mod m { }", call()).err(),
+            Some(StatementsRefused::Unbalanced)
+        );
     }
 }

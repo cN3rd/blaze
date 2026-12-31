@@ -118,10 +118,14 @@ impl NonsharedStub {
     /// The dynamic symbol in `libc.so.6`, exported alias name(s), and encoded AArch64 stub size.
     const fn info(self) -> (&'static [u8], &'static [&'static [u8]], u64) {
         match self {
-            NonsharedStub::PthreadAtfork => (b"__register_atfork", &[b"pthread_atfork", b"__pthread_atfork"], 20),
+            NonsharedStub::PthreadAtfork => {
+                (b"__register_atfork", &[b"pthread_atfork", b"__pthread_atfork"], 20)
+            }
             NonsharedStub::Atexit => (b"__cxa_atexit", &[b"atexit"], 24),
             NonsharedStub::AtQuickExit => (b"__cxa_at_quick_exit", &[b"at_quick_exit"], 20),
-            NonsharedStub::StackChkFailLocal => (b"__stack_chk_fail", &[b"__stack_chk_fail_local"], 12),
+            NonsharedStub::StackChkFailLocal => {
+                (b"__stack_chk_fail", &[b"__stack_chk_fail_local"], 12)
+            }
         }
     }
 
@@ -149,7 +153,9 @@ impl NonsharedStub {
     pub const fn len_for(self, platform: Platform) -> u64 {
         if platform.is_x86_64() {
             match self {
-                NonsharedStub::PthreadAtfork | NonsharedStub::Atexit | NonsharedStub::AtQuickExit => 16,
+                NonsharedStub::PthreadAtfork
+                | NonsharedStub::Atexit
+                | NonsharedStub::AtQuickExit => 16,
                 NonsharedStub::StackChkFailLocal => 8,
             }
         } else {
@@ -164,7 +170,8 @@ fn is_c_identifier(name: &[u8]) -> bool {
     let Some((&first, rest)) = name.split_first() else {
         return false;
     };
-    (first.is_ascii_alphabetic() || first == b'_') && rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
+    (first.is_ascii_alphabetic() || first == b'_')
+        && rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 fn elf(name: &[u8]) -> Option<Synthetic<'_>> {
@@ -173,10 +180,18 @@ fn elf(name: &[u8]) -> Option<Synthetic<'_>> {
         return Some(Synthetic::DsoHandle);
     }
     if let Some(sec) = name.strip_prefix(b"__start_") {
-        return is_c_identifier(sec).then_some(Synthetic::Section { segment: b"", section: sec, end: false });
+        return is_c_identifier(sec).then_some(Synthetic::Section {
+            segment: b"",
+            section: sec,
+            end: false,
+        });
     }
     if let Some(sec) = name.strip_prefix(b"__stop_") {
-        return is_c_identifier(sec).then_some(Synthetic::Section { segment: b"", section: sec, end: true });
+        return is_c_identifier(sec).then_some(Synthetic::Section {
+            segment: b"",
+            section: sec,
+            end: true,
+        });
     }
     None
 }
@@ -212,7 +227,11 @@ fn section(rest: &[u8], end: bool) -> Option<Synthetic<'_>> {
     let mut parts = rest.splitn(2, |&b| b == b'$');
     let segment = parts.next()?;
     let section = parts.next()?;
-    (!segment.is_empty() && !section.is_empty()).then_some(Synthetic::Section { segment, section, end })
+    (!segment.is_empty() && !section.is_empty()).then_some(Synthetic::Section {
+        segment,
+        section,
+        end,
+    })
 }
 
 /// `<segment>`, non-empty, with no `$`.
@@ -230,14 +249,42 @@ mod tests {
         let mac = |n: &'static [u8]| of(Platform::MacosArm64, n);
         assert_eq!(mac(b"___dso_handle"), Some(Synthetic::DsoHandle));
         assert_eq!(mac(b"__mh_dylib_header"), Some(Synthetic::DylibHeader));
-        assert_eq!(mac(b"__mh_execute_header"), Some(Synthetic::OtherHeader { kind: "an executable" }));
-        assert_eq!(mac(b"section$start$__DATA$__mod_init_func"), Some(Synthetic::Section { segment: b"__DATA", section: b"__mod_init_func", end: false }));
-        assert_eq!(mac(b"section$end$__TEXT$__cstring"), Some(Synthetic::Section { segment: b"__TEXT", section: b"__cstring", end: true }));
-        assert_eq!(mac(b"\x01section$start$__DATA$__linkme"), Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: false }));
-        assert_eq!(mac(b"\x01section$end$__DATA$__linkme"), Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: true }));
-        assert_eq!(mac(b"_section$start$__DATA$__linkme"), Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: false }));
-        assert_eq!(mac(b"_section$end$__DATA$__linkme"), Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: true }));
-        assert_eq!(mac(b"segment$end$__DATA"), Some(Synthetic::Segment { segment: b"__DATA", end: true }));
+        assert_eq!(
+            mac(b"__mh_execute_header"),
+            Some(Synthetic::OtherHeader { kind: "an executable" })
+        );
+        assert_eq!(
+            mac(b"section$start$__DATA$__mod_init_func"),
+            Some(Synthetic::Section {
+                segment: b"__DATA",
+                section: b"__mod_init_func",
+                end: false
+            })
+        );
+        assert_eq!(
+            mac(b"section$end$__TEXT$__cstring"),
+            Some(Synthetic::Section { segment: b"__TEXT", section: b"__cstring", end: true })
+        );
+        assert_eq!(
+            mac(b"\x01section$start$__DATA$__linkme"),
+            Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: false })
+        );
+        assert_eq!(
+            mac(b"\x01section$end$__DATA$__linkme"),
+            Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: true })
+        );
+        assert_eq!(
+            mac(b"_section$start$__DATA$__linkme"),
+            Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: false })
+        );
+        assert_eq!(
+            mac(b"_section$end$__DATA$__linkme"),
+            Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: true })
+        );
+        assert_eq!(
+            mac(b"segment$end$__DATA"),
+            Some(Synthetic::Segment { segment: b"__DATA", end: true })
+        );
         // Controls: the ELF spelling on Mach-O, a boundary with no section, a plain C name.
         assert_eq!(mac(b"__dso_handle"), None);
         assert_eq!(mac(b"__start_linkme_ITEMS"), None);
@@ -269,11 +316,23 @@ mod tests {
             Some(Synthetic::Section { segment: b"__DATA", section: b"__linkme", end: false })
         );
 
-        assert_eq!(NonsharedStub::of(Platform::LinuxArm64, b"pthread_atfork"), Some(NonsharedStub::PthreadAtfork));
-        assert_eq!(NonsharedStub::of(Platform::LinuxArm64, b"__pthread_atfork"), Some(NonsharedStub::PthreadAtfork));
+        assert_eq!(
+            NonsharedStub::of(Platform::LinuxArm64, b"pthread_atfork"),
+            Some(NonsharedStub::PthreadAtfork)
+        );
+        assert_eq!(
+            NonsharedStub::of(Platform::LinuxArm64, b"__pthread_atfork"),
+            Some(NonsharedStub::PthreadAtfork)
+        );
         assert_eq!(NonsharedStub::of(Platform::LinuxArm64, b"atexit"), Some(NonsharedStub::Atexit));
-        assert_eq!(NonsharedStub::of(Platform::LinuxArm64, b"at_quick_exit"), Some(NonsharedStub::AtQuickExit));
-        assert_eq!(NonsharedStub::of(Platform::LinuxArm64, b"__stack_chk_fail_local"), Some(NonsharedStub::StackChkFailLocal));
+        assert_eq!(
+            NonsharedStub::of(Platform::LinuxArm64, b"at_quick_exit"),
+            Some(NonsharedStub::AtQuickExit)
+        );
+        assert_eq!(
+            NonsharedStub::of(Platform::LinuxArm64, b"__stack_chk_fail_local"),
+            Some(NonsharedStub::StackChkFailLocal)
+        );
         assert_eq!(NonsharedStub::of(Platform::MacosArm64, b"pthread_atfork"), None);
         assert_eq!(NonsharedStub::of(Platform::LinuxArm64, b"puts"), None);
     }

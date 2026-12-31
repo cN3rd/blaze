@@ -3,8 +3,8 @@
 //! and every pc-relative form read back by its decoder across its whole reach.
 
 use crate::a64::{
-    ADD64, ADR, ADRP, BL, BLR_X16, BR_X16, LDP_FP_LR, LDR64, MOV_FP_SP, NOP, RET, RETAA,
-    RETAB, OutOfReach, Reg, STP_FP_LR, add_lo12, adr, adr_target, adrp_add_target, adrp_ldr_target,
+    ADD64, ADR, ADRP, BL, BLR_X16, BR_X16, LDP_FP_LR, LDR64, MOV_FP_SP, NOP, OutOfReach, RET,
+    RETAA, RETAB, Reg, STP_FP_LR, add_lo12, adr, adr_target, adrp_add_target, adrp_ldr_target,
     adrp_to, b, bl, bl_target, blr, br, branch_target, brk, brk_code, cbnz, cbz, cond_target,
     expect, is_ret, is_terminator, ldp, ldp_post, ldr_literal, ldr_lo12, lo12, mov, mov_sp,
     mov_u64_fixed, mov_u64_fixed_value, movk, movk_w, movn, movz, movz_w, ret, stp, stp_pre, up,
@@ -115,11 +115,17 @@ fn image_distances_are_linear_across_the_sign_bit() {
     let to = u64::MAX - 3;
     assert_eq!(
         bl(0, to, symbol),
-        Err(ImageError::A64Reach { symbol, cause: OutOfReach { what: "bl (128 MiB)", from: 0, to } })
+        Err(ImageError::A64Reach {
+            symbol,
+            cause: OutOfReach { what: "bl (128 MiB)", from: 0, to }
+        })
     );
     assert_eq!(
         crate::a64::adrp(ADRP.1, 0, to, symbol),
-        Err(ImageError::A64Reach { symbol, cause: OutOfReach { what: crate::a64::ADRP_REACH, from: 0, to } })
+        Err(ImageError::A64Reach {
+            symbol,
+            cause: OutOfReach { what: crate::a64::ADRP_REACH, from: 0, to }
+        })
     );
     assert!(b(u64::MAX - 3, 0).is_err());
     assert!(adr(X0, 0, u64::MAX).is_err());

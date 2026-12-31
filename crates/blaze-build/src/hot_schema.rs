@@ -20,10 +20,10 @@
 
 use core::fmt;
 
-use blaze_ids::Hasher;
 use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec as CapVec;
+use blaze_ids::Hasher;
 use blaze_typeck::{AdtKind, ItemKey, PNode, PTy, PTys};
 
 use crate::schema_hash::{SchemaFacts, SchemaHashError, hash_type_schema};
@@ -131,7 +131,6 @@ impl Eq for HotFieldSchema {}
 /// (or a reflected GPU uniform/storage buffer struct).
 #[derive(Debug)]
 pub struct HotTypeSchema {
-
     /// Canonical module-qualified item path (machine-free, span-free).
     type_path: String,
     /// Deterministic 128-bit hash of `type_path` ([`hash_type_path`]).
@@ -162,7 +161,6 @@ impl HotTypeSchema {
         self.fields.as_slice()
     }
 }
-
 
 impl PartialEq for HotTypeSchema {
     fn eq(&self, other: &Self) -> bool {
@@ -211,7 +209,10 @@ impl fmt::Display for HotSchemaError {
                 write!(f, "hot_state schema: struct has {count} fields, exceeding limit of {limit}")
             }
             HotSchemaError::InvalidOffset { field } => {
-                write!(f, "hot_state schema: field #{field} has missing or out-of-range byte offset")
+                write!(
+                    f,
+                    "hot_state schema: field #{field} has missing or out-of-range byte offset"
+                )
             }
             HotSchemaError::LayoutFailed { what } => {
                 write!(f, "hot_state schema: layout failed ({what})")
@@ -285,10 +286,10 @@ fn build_struct_schema_inner<F: HotSchemaFacts>(
     root: PTy,
     require_hot_state_attr: bool,
 ) -> Result<HotTypeSchema, HotSchemaError> {
-
-    let node = tys.get(root).copied().ok_or(SchemaHashError::FactsFailed {
-        what: "root type handle past type table",
-    })?;
+    let node = tys
+        .get(root)
+        .copied()
+        .ok_or(SchemaHashError::FactsFailed { what: "root type handle past type table" })?;
     let PNode::Adt(adt, args_list) = node else {
         return Err(HotSchemaError::NotAStruct { what: "non-ADT type" });
     };
@@ -339,9 +340,7 @@ fn build_struct_schema_inner<F: HotSchemaFacts>(
         return Err(HotSchemaError::LayoutFailed { what: "invalid struct byte alignment" });
     }
 
-    let fields = {
-        crate::reserve::exact(field_count_usize).map_err(HotSchemaError::Alloc)?
-    };
+    let fields = { crate::reserve::exact(field_count_usize).map_err(HotSchemaError::Alloc)? };
     let mut schema = HotTypeSchema {
         type_path: type_path,
         type_path_hash,
@@ -384,7 +383,9 @@ fn build_struct_schema_inner<F: HotSchemaFacts>(
             return Err(HotSchemaError::InvalidOffset { field: f_idx });
         }
         if fsize % falign != 0 {
-            return Err(HotSchemaError::LayoutFailed { what: "field size is not a multiple of its alignment" });
+            return Err(HotSchemaError::LayoutFailed {
+                what: "field size is not a multiple of its alignment",
+            });
         }
         let flags = facts.field_flags(adt, arg_slice, f_idx, finfo.ty, tys)?;
 
@@ -407,7 +408,9 @@ fn build_struct_schema_inner<F: HotSchemaFacts>(
         });
     }
     if size % align != 0 {
-        return Err(HotSchemaError::LayoutFailed { what: "struct size is not a multiple of its alignment" });
+        return Err(HotSchemaError::LayoutFailed {
+            what: "struct size is not a multiple of its alignment",
+        });
     }
     schema.state_schema_hash = state_hasher.finish().0;
     Ok(schema)
@@ -454,7 +457,6 @@ pub enum HotMigrationVerdict {
 /// Complete structural diff between two versions of a [`HotTypeSchema`].
 #[derive(Debug)]
 pub struct HotSchemaDiff<'s> {
-
     pub old_schema_hash: u128,
     pub new_schema_hash: u128,
     pub old_size: u32,
@@ -471,12 +473,9 @@ impl<'s> HotSchemaDiff<'s> {
     }
 }
 
-
 // Index full names because field IDs can collide. Keep declaration indices
 // for output ordering and validate both sides, including newly added fields.
-fn field_index<'s>(
-    schema: &'s HotTypeSchema,
-) -> Result<CapVec<(&'s str, usize)>, HotSchemaError> {
+fn field_index<'s>(schema: &'s HotTypeSchema) -> Result<CapVec<(&'s str, usize)>, HotSchemaError> {
     let mut names = CapVec::new();
     names.try_reserve(schema.fields.len()).map_err(HotSchemaError::Alloc)?;
     for (index, field) in schema.fields.as_slice().iter().enumerate() {
@@ -495,7 +494,6 @@ pub fn diff_hot_schemas<'s>(
     old: &'s HotTypeSchema,
     new: &'s HotTypeSchema,
 ) -> Result<HotSchemaDiff<'s>, HotSchemaError> {
-
     for count in [old.fields.len(), new.fields.len()] {
         if count > MAX_HOT_FIELDS {
             return Err(HotSchemaError::TooManyFields {
@@ -508,9 +506,7 @@ pub fn diff_hot_schemas<'s>(
     }
     // At most one delta for each new field and one per removed field.
     let capacity = old.fields.len() + new.fields.len();
-    let mut deltas = {
-        crate::reserve::exact(capacity).map_err(HotSchemaError::Alloc)?
-    };
+    let mut deltas = { crate::reserve::exact(capacity).map_err(HotSchemaError::Alloc)? };
 
     let mut manual_reason: Option<&'static str> = None;
     let mut any_change = old.type_path() != new.type_path()
@@ -524,11 +520,17 @@ pub fn diff_hot_schemas<'s>(
     let old_names = field_index(old)?;
     let new_names = field_index(new)?;
     for (index, nf) in new.fields.as_slice().iter().enumerate() {
-
-        if let Ok(pos) = old_names.as_slice().binary_search_by(|entry| entry.0.cmp(nf.name.as_str())) {
-            let &(_, old_index) = old_names.as_slice().get(pos)
+        if let Ok(pos) =
+            old_names.as_slice().binary_search_by(|entry| entry.0.cmp(nf.name.as_str()))
+        {
+            let &(_, old_index) = old_names
+                .as_slice()
+                .get(pos)
                 .ok_or(HotSchemaError::LayoutFailed { what: "invalid name index" })?;
-            let of = old.fields.as_slice().get(old_index)
+            let of = old
+                .fields
+                .as_slice()
+                .get(old_index)
                 .ok_or(HotSchemaError::LayoutFailed { what: "invalid field index" })?;
             any_change |= old_index != index;
             if of.field_id != nf.field_id {
@@ -617,7 +619,9 @@ pub fn diff_hot_schemas<'s>(
 
 #[cfg(test)]
 mod tests {
-    use blaze_typeck::{AdtKind, CtorKind, FloatTy, ItemKey, List, Name, PNode, PTy, PTys, PortableTys, UintTy};
+    use blaze_typeck::{
+        AdtKind, CtorKind, FloatTy, ItemKey, List, Name, PNode, PTy, PTys, PortableTys, UintTy,
+    };
 
     use super::{
         HotFieldDeltaKind, HotFieldFlags, HotMigrationVerdict, HotSchemaError, HotSchemaFacts,
@@ -660,7 +664,11 @@ mod tests {
             Ok(AdtSchemaInfo { kind: self.kind, repr: self.repr, variant_count: 1 })
         }
 
-        fn item_path(&self, adt: ItemKey, out: &mut dyn FnMut(&str)) -> Result<(), SchemaHashError> {
+        fn item_path(
+            &self,
+            adt: ItemKey,
+            out: &mut dyn FnMut(&str),
+        ) -> Result<(), SchemaHashError> {
             assert_eq!(adt, self.adt);
             out(self.path);
             Ok(())
@@ -736,7 +744,8 @@ mod tests {
             PNode::Uint(UintTy::U64),
             PNode::Float(FloatTy::F32),
             PNode::Adt(STATE_KEY, List::EMPTY),
-        ].map(|node| match g.intern(node) {
+        ]
+        .map(|node| match g.intern(node) {
             Ok(ty) => ty,
             Err(err) => panic!("intern schema fixture type: {err:?}"),
         })
@@ -757,14 +766,24 @@ mod tests {
                 name_id: Name(10),
                 offset: 0,
                 ty: u64_ty,
-                flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+                flags: HotFieldFlags {
+                    is_pod: true,
+                    has_default: true,
+                    needs_drop: false,
+                    is_immovable: false,
+                },
             },
             TestField {
                 name: "score",
                 name_id: Name(11),
                 offset: 8,
                 ty: u32_ty,
-                flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+                flags: HotFieldFlags {
+                    is_pod: true,
+                    has_default: true,
+                    needs_drop: false,
+                    is_immovable: false,
+                },
             },
         ];
         let facts = TestStructFacts {
@@ -807,17 +826,20 @@ mod tests {
         assert_eq!(s1.fields[0].size, 8);
         assert_eq!(s1.fields[0].align, 8);
         assert_eq!(s1.fields[0].field_id, state_field_id("tick"));
-        assert!(s1.fields[0].is_pod && s1.fields[0].has_default && !s1.fields[0].needs_drop && !s1.fields[0].is_immovable);
+        assert!(
+            s1.fields[0].is_pod
+                && s1.fields[0].has_default
+                && !s1.fields[0].needs_drop
+                && !s1.fields[0].is_immovable
+        );
         assert_eq!(s1.fields[1].name.as_str(), "score");
         assert_eq!(s1.fields[1].offset, 8);
         assert_eq!(s1.fields[1].size, 4);
         assert_eq!(s1.fields[1].align, 4);
 
-        let verdict = |other: &super::HotTypeSchema| {
-            match diff_hot_schemas(&s1, other) {
-                Ok(diff) => diff.verdict,
-                Err(err) => panic!("schema diff failed: {err:?}"),
-            }
+        let verdict = |other: &super::HotTypeSchema| match diff_hot_schemas(&s1, other) {
+            Ok(diff) => diff.verdict,
+            Err(err) => panic!("schema diff failed: {err:?}"),
         };
         assert_eq!(verdict(&s2), HotMigrationVerdict::Identical);
         s2.fields.as_mut_slice().swap(0, 1);
@@ -832,8 +854,10 @@ mod tests {
         s2.type_path_hash ^= 1;
         assert_ne!(verdict(&s2), HotMigrationVerdict::Identical);
         s2.type_path_hash ^= 1;
-        { 
-            if let Err(err) = Ok::<_, alloc::collections::TryReserveError>(s2.type_path.push_str("2")) {
+        {
+            if let Err(err) =
+                Ok::<_, alloc::collections::TryReserveError>(s2.type_path.push_str("2"))
+            {
                 panic!("extend type path: {err:?}");
             }
         }
@@ -876,8 +900,10 @@ mod tests {
         assert_eq!(removed.deltas()[1].name, "score");
 
         s2.fields[1].name.truncate(0);
-        { 
-            if let Err(err) = Ok::<_, alloc::collections::TryReserveError>(s2.fields[1].name.push_str("tick")) {
+        {
+            if let Err(err) =
+                Ok::<_, alloc::collections::TryReserveError>(s2.fields[1].name.push_str("tick"))
+            {
                 panic!("rename field: {err:?}");
             }
         }
@@ -908,14 +934,24 @@ mod tests {
                 name_id: Name(11),
                 offset: 0,
                 ty: u32_ty,
-                flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+                flags: HotFieldFlags {
+                    is_pod: true,
+                    has_default: true,
+                    needs_drop: false,
+                    is_immovable: false,
+                },
             },
             TestField {
                 name: "tick",
                 name_id: Name(10),
                 offset: 8,
                 ty: u64_ty,
-                flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+                flags: HotFieldFlags {
+                    is_pod: true,
+                    has_default: true,
+                    needs_drop: false,
+                    is_immovable: false,
+                },
             },
         ];
         let fields_v2_reordered = [
@@ -924,14 +960,24 @@ mod tests {
                 name_id: Name(10),
                 offset: 0,
                 ty: u64_ty,
-                flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+                flags: HotFieldFlags {
+                    is_pod: true,
+                    has_default: true,
+                    needs_drop: false,
+                    is_immovable: false,
+                },
             },
             TestField {
                 name: "score",
                 name_id: Name(11),
                 offset: 8,
                 ty: u32_ty,
-                flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+                flags: HotFieldFlags {
+                    is_pod: true,
+                    has_default: true,
+                    needs_drop: false,
+                    is_immovable: false,
+                },
             },
         ];
 
@@ -950,10 +996,11 @@ mod tests {
         };
         let f2 = TestStructFacts { fields: &fields_v2_reordered, ..f1 };
 
-        let [s1, s2] = [&f1, &f2].map(|facts| match build_hot_type_schema(facts, g.view(), state_ty) {
-            Ok(schema) => schema,
-            Err(err) => panic!("schema construction failed: {err:?}"),
-        });
+        let [s1, s2] =
+            [&f1, &f2].map(|facts| match build_hot_type_schema(facts, g.view(), state_ty) {
+                Ok(schema) => schema,
+                Err(err) => panic!("schema construction failed: {err:?}"),
+            });
 
         assert_eq!(s1.type_path_hash, s2.type_path_hash);
         assert_ne!(s1.schema_hash, s2.schema_hash, "reordering fields must update schema_hash");
@@ -974,14 +1021,8 @@ mod tests {
             Err(err) => panic!("schema diff failed: {err:?}"),
         };
         assert_eq!(diff.verdict, HotMigrationVerdict::AutoMigratable);
-        assert_eq!(
-            diff.deltas[0].kind,
-            HotFieldDeltaKind::Moved { old_offset: 8, new_offset: 0 }
-        );
-        assert_eq!(
-            diff.deltas[1].kind,
-            HotFieldDeltaKind::Moved { old_offset: 0, new_offset: 8 }
-        );
+        assert_eq!(diff.deltas[0].kind, HotFieldDeltaKind::Moved { old_offset: 8, new_offset: 0 });
+        assert_eq!(diff.deltas[1].kind, HotFieldDeltaKind::Moved { old_offset: 0, new_offset: 8 });
     }
 
     #[test]
@@ -994,14 +1035,24 @@ mod tests {
             name_id: Name(20),
             offset: 0,
             ty: u32_ty,
-            flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+            flags: HotFieldFlags {
+                is_pod: true,
+                has_default: true,
+                needs_drop: false,
+                is_immovable: false,
+            },
         }];
         let fields_v2_type_changed = [TestField {
             name: "health",
             name_id: Name(20),
             offset: 0,
             ty: f32_ty,
-            flags: HotFieldFlags { is_pod: true, has_default: true, needs_drop: false, is_immovable: false },
+            flags: HotFieldFlags {
+                is_pod: true,
+                has_default: true,
+                needs_drop: false,
+                is_immovable: false,
+            },
         }];
 
         let f1 = TestStructFacts {
@@ -1019,10 +1070,11 @@ mod tests {
         };
         let f2 = TestStructFacts { fields: &fields_v2_type_changed, ..f1 };
 
-        let [s1, s2] = [&f1, &f2].map(|facts| match build_hot_type_schema(facts, g.view(), state_ty) {
-            Ok(schema) => schema,
-            Err(err) => panic!("schema construction failed: {err:?}"),
-        });
+        let [s1, s2] =
+            [&f1, &f2].map(|facts| match build_hot_type_schema(facts, g.view(), state_ty) {
+                Ok(schema) => schema,
+                Err(err) => panic!("schema construction failed: {err:?}"),
+            });
 
         assert_ne!(s1.fields[0].field_type_hash, s2.fields[0].field_type_hash);
         assert_ne!(s1.schema_hash, s2.schema_hash);

@@ -12,7 +12,6 @@
 //! The immediate must be a constant (an `iconst`): it is a field of the instruction. A name
 //! outside the four, a non-constant immediate or one past its field is refused by name.
 
-
 use blaze_lir::Op;
 
 use super::{EmitError, Pass, VaStart, unsupported};
@@ -38,9 +37,13 @@ fn encoding(name: &[u8]) -> Option<Encoding> {
 
 /// The word of the target intrinsic named `name` with immediate `imm`.
 fn word(name: &[u8], imm: u64) -> Result<u32, &'static str> {
-    let Some(e) = encoding(name) else { return Err("a target intrinsic blaze has no encoding for") };
+    let Some(e) = encoding(name) else {
+        return Err("a target intrinsic blaze has no encoding for");
+    };
     if imm > e.most {
-        return Err("a target intrinsic's immediate past its field (4 bits for `isb`, `dmb`, `dsb`; 7 for `hint`)");
+        return Err(
+            "a target intrinsic's immediate past its field (4 bits for `isb`, `dmb`, `dsb`; 7 for `hint`)",
+        );
     }
     let Ok(field) = u32::try_from(imm) else {
         return Err("a target immediate wider than the instruction word");
@@ -85,7 +88,11 @@ impl Pass<'_, '_> {
                 return Err(unsupported(inst, op, "`blaze.va_start` with arguments"));
             }
             let Some(VaStart::Apple { stack_off }) = self.va_start else {
-                return Err(unsupported(inst, op, "`blaze.va_start` outside an Apple arm64 C-variadic function"));
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "`blaze.va_start` outside an Apple arm64 C-variadic function",
+                ));
             };
             self.emit_add_off(X9, FP, stack_off);
             self.st(X9, inst);
@@ -93,10 +100,19 @@ impl Pass<'_, '_> {
         }
         if name == b"blaze.va_start_aapcs64" {
             if args.len() != 1 {
-                return Err(unsupported(inst, op, "`blaze.va_start_aapcs64` without one pointer argument"));
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "`blaze.va_start_aapcs64` without one pointer argument",
+                ));
             }
-            let Some(VaStart::Aapcs64 { stack_off, save_at, gr_offs, vr_offs }) = self.va_start else {
-                return Err(unsupported(inst, op, "`blaze.va_start_aapcs64` outside a Linux AAPCS64 C-variadic function"));
+            let Some(VaStart::Aapcs64 { stack_off, save_at, gr_offs, vr_offs }) = self.va_start
+            else {
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "`blaze.va_start_aapcs64` outside a Linux AAPCS64 C-variadic function",
+                ));
             };
             self.ld(X11, args.get(0));
             self.emit_add_off(X9, FP, stack_off);
@@ -132,7 +148,11 @@ impl Pass<'_, '_> {
             return Ok(());
         }
         if args.len() != 1 {
-            return Err(unsupported(inst, op, "a target intrinsic of other than one immediate operand"));
+            return Err(unsupported(
+                inst,
+                op,
+                "a target intrinsic of other than one immediate operand",
+            ));
         }
         let Some(imm) = self.constant_of(args.get(0)) else {
             return Err(unsupported(inst, op, "an immediate that is not a constant"));

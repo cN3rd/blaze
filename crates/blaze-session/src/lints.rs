@@ -1,29 +1,32 @@
 //! Checkout, item identity, driver records and fixes for the CLI lint pass.
 
-use blaze_lint::cli::lints;
 use blaze_drive::Part;
 use blaze_ids::ContentId;
+use blaze_lint::cli::lints;
 use blaze_lint::{Findings, RootMarks, Rule, RuleSet, Scope, Span, TestBits};
 use std::vec::Vec;
 
 pub(crate) use blaze_lint::cli::lints::{
-    AskedUnit, Keyed, LintCounts, Lints, Splitting, UnitKey, effective_rules,
-    file_lints_name, file_part, file_scope, is_lint, level_in, lint_units_sparse,
-    marks_of, number_of, own_to_item, reads_own_heads, rule_of, unit_name_of,
+    AskedUnit, Keyed, LintCounts, Lints, Splitting, UnitKey, effective_rules, file_lints_name,
+    file_part, file_scope, is_lint, level_in, lint_units_sparse, marks_of, number_of, own_to_item,
+    reads_own_heads, rule_of, unit_name_of,
 };
 
-#[expect(unused_imports, reason = "keep the lint record codec and planning API available through crate::lints")]
+#[expect(
+    unused_imports,
+    reason = "keep the lint record codec and planning API available through crate::lints"
+)]
 pub(crate) use blaze_lint::cli::lints::{
     COST_BYTES, FileIn, LINT_BASE, SparseFound, SparseLintError, SparseUnit, cost_of,
     file_scope_in, fixes_of, marks_in, unit_name,
 };
 
 #[cfg(test)]
-pub(crate) use blaze_lint::cli::lints::{Batched, ByOffsets, Serial, Split, Structural};
+use crate::work::Record;
 #[cfg(test)]
 use blaze_drive::{Name, Why};
 #[cfg(test)]
-use crate::work::Record;
+pub(crate) use blaze_lint::cli::lints::{Batched, ByOffsets, Serial, Split, Structural};
 pub(crate) use lints::StepError;
 
 pub(crate) fn lints_of(manifest: &str) -> Result<Lints, StepError> {
@@ -36,7 +39,8 @@ pub(crate) fn of_root(root: &std::path::Path) -> Result<Lints, crate::CliError> 
     let mut manifest = std::vec::Vec::new();
     let root_manifest = crate::units::active_root_manifest();
     crate::sweep::read_checkout_file(root, &root_manifest, &mut manifest)?;
-    let text = core::str::from_utf8(manifest.as_slice()).map_err(|_| crate::CliError::Text { what: "the root `Cargo.toml` is not UTF-8" })?;
+    let text = core::str::from_utf8(manifest.as_slice())
+        .map_err(|_| crate::CliError::Text { what: "the root `Cargo.toml` is not UTF-8" })?;
     Ok(lints_of(text)?)
 }
 
@@ -45,7 +49,10 @@ pub(crate) fn marks_for_file(text: &str) -> RootMarks {
     lints::marks_for_file(text)
 }
 
-#[expect(clippy::too_many_arguments, reason = "one file's facts, each named; its one caller is the outline job")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one file's facts, each named; its one caller is the outline job"
+)]
 pub(crate) fn parts_in(
     outline: &blaze_zir::file_items::Outline,
     text: &str,
@@ -83,7 +90,17 @@ pub(crate) fn parts_with_bindings<K: UnitKey>(
     base_bindings: blaze_lint::ModuleBindings,
     push: impl FnMut(Part),
 ) -> Result<(), &'static str> {
-    lints::parts_with_bindings::<K>(outline, text, path, file, marks, rules, base_bindings, push, crate::work::item_chain)
+    lints::parts_with_bindings::<K>(
+        outline,
+        text,
+        path,
+        file,
+        marks,
+        rules,
+        base_bindings,
+        push,
+        crate::work::item_chain,
+    )
 }
 
 // The CLI's lint hole tests compare complete driver records across batch sizes.
@@ -103,7 +120,10 @@ impl lints::RecordSink for Record {
 }
 
 #[cfg(test)]
-#[expect(clippy::too_many_arguments, reason = "one file's facts, each named; a struct would be built at its one caller")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one file's facts, each named; a struct would be built at its one caller"
+)]
 pub(crate) fn lint_units_in<S: Split>(
     items: &[blaze_surface::Item],
     chain_of: &dyn Fn(usize) -> u64,
@@ -116,7 +136,9 @@ pub(crate) fn lint_units_in<S: Split>(
     counts: &mut LintCounts,
     did: &mut Vec<Result<(usize, Record), Why>>,
 ) -> Result<(), &'static str> {
-    lints::lint_units_in::<S, _>(items, chain_of, text, path, file, asked, rules, marks, counts, did)
+    lints::lint_units_in::<S, _>(
+        items, chain_of, text, path, file, asked, rules, marks, counts, did,
+    )
 }
 
 /// Mechanical single-edit fix for a lint finding at file-relative `start..end`, copied into
@@ -144,11 +166,8 @@ pub(crate) fn fix_at<'f>(
     let Some(fix) = findings.fixes_of(finding).first() else { return Ok(None) };
     let edits = findings.edits_of(fix);
     let [edit] = edits else { return Ok(None) };
-    let insert = if edit.text.is_empty() {
-        ""
-    } else {
-        storage.text(findings.text_of(edit).to_owned())
-    };
+    let insert =
+        if edit.text.is_empty() { "" } else { storage.text(findings.text_of(edit).to_owned()) };
     Ok(Some(crate::fix::Change {
         start: edit.range.start,
         end: edit.range.end,

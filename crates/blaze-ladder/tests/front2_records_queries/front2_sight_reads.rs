@@ -45,13 +45,23 @@ fn id(key: blaze_ids::id::CrateItemKey) -> u128 {
 
 #[test]
 fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/probe/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "probe",
+        dir: "/probe/",
+        root: "/probe/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -60,9 +70,14 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
     let core_id = id((&names).crate_key(core).must("core's key"));
     let program_id = id((&names).crate_key(program).must("the program's key"));
     // One read of each: the whole graph's fact, a bucket of core, a bucket of the program's crate.
-    let rows = [BucketRead { krate: 0, bucket: 2, answer: 7 }, BucketRead { krate: core_id, bucket: 11, answer: 7 }, BucketRead { krate: program_id, bucket: 11, answer: 7 }];
+    let rows = [
+        BucketRead { krate: 0, bucket: 2, answer: 7 },
+        BucketRead { krate: core_id, bucket: 11, answer: 7 },
+        BucketRead { krate: program_id, bucket: 11, answer: 7 },
+    ];
     let kept = |b: &Buckets, seen: Seen| -> usize {
-        let sight = b.sight_made(seen).unwrap_or_else(|e| panic!("{seen:?}: the sight was made: {e}"));
+        let sight =
+            b.sight_made(seen).unwrap_or_else(|e| panic!("{seen:?}: the sight was made: {e}"));
         rows.iter().filter(|r| sight.sees_read(r)).count()
     };
 
@@ -72,12 +87,24 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
         "before any trait question of core's bodies, core's sight is refused by name, never the program's"
     );
     let sight = b.sight(&names, Seen::From(core)).unwrap_or_else(|e| panic!("core's sight: {e}"));
-    assert!(sight.sees(Some(core)) && !sight.sees(Some(program)), "core sees core and not the program's crate downstream of it");
+    assert!(
+        sight.sees(Some(core)) && !sight.sees(Some(program)),
+        "core sees core and not the program's crate downstream of it"
+    );
     let core_kept = kept(&b, Seen::From(core));
-    assert!(rows.iter().filter(|r| r.krate != program_id).all(|r| b.sight_made(Seen::From(core)).is_ok_and(|s| s.sees_read(r))), "core keeps the whole graph's fact and its own bucket");
+    assert!(
+        rows.iter()
+            .filter(|r| r.krate != program_id)
+            .all(|r| b.sight_made(Seen::From(core)).is_ok_and(|s| s.sees_read(r))),
+        "core keeps the whole graph's fact and its own bucket"
+    );
     assert_eq!(core_kept, 2, "core's read rows drop the program's crate's bucket alone");
-    let sight = b.sight(&names, Seen::From(program)).unwrap_or_else(|e| panic!("the program's sight: {e}"));
-    assert!(sight.sees(Some(core)) && sight.sees(Some(program)), "the program sees core and itself");
+    let sight =
+        b.sight(&names, Seen::From(program)).unwrap_or_else(|e| panic!("the program's sight: {e}"));
+    assert!(
+        sight.sees(Some(core)) && sight.sees(Some(program)),
+        "the program sees core and itself"
+    );
     let program_kept = kept(&b, Seen::From(program));
     assert_eq!(program_kept, 3, "the program's read rows keep every row");
     assert_eq!(kept(&b, Seen::Program), 3, "a ground question's rows are the whole program's");
@@ -85,8 +112,15 @@ fn a_read_list_keeps_the_buckets_of_the_crates_its_body_sees() {
     // The control: the cause removed, core's rows keep the program's crate's bucket again.
     let mut planted = Buckets::lazy_in(&names);
     planted.plant_whole_program_sight();
-    let _ = planted.sight(&names, Seen::From(core)).unwrap_or_else(|e| panic!("core's planted sight: {e}"));
+    let _ = planted
+        .sight(&names, Seen::From(core))
+        .unwrap_or_else(|e| panic!("core's planted sight: {e}"));
     let planted_kept = kept(&planted, Seen::From(core));
-    assert_eq!(planted_kept, 3, "the control: with every crate seen, core keeps the program's crate's row (else the sight is not what dropped it)");
-    println!("sight reads: core keeps {core_kept} of 3 rows, the program {program_kept} of 3, planted {planted_kept} of 3");
+    assert_eq!(
+        planted_kept, 3,
+        "the control: with every crate seen, core keeps the program's crate's row (else the sight is not what dropped it)"
+    );
+    println!(
+        "sight reads: core keeps {core_kept} of 3 rows, the program {program_kept} of 3, planted {planted_kept} of 3"
+    );
 }

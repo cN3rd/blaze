@@ -18,13 +18,17 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     assert!(!active.is_empty(), "{name}");
     let mut syntax = Vec::new();
     let mut findings = Findings::new();
-    for (text, expected) in core::iter::once((positive, 1))
-        .chain(negative.iter().map(|&text| (text, 0)))
+    for (text, expected) in
+        core::iter::once((positive, 1)).chain(negative.iter().map(|&text| (text, 0)))
     {
         syntax.clear();
         let unit = Unit { text, holes: &[], scope: FILE };
         if let Err(error) = lint_with_wave1(
-            &RuleSet::only(&[]), &unit, Wave1Options { active }, &mut findings, &mut syntax,
+            &RuleSet::only(&[]),
+            &unit,
+            Wave1Options { active },
+            &mut findings,
+            &mut syntax,
         ) {
             panic!("{name} on {text:?} failed: {error:?}");
         }
@@ -287,10 +291,12 @@ const CASES: [Case; 38] = [
     },
     Case {
         name: "clippy::cognitive_complexity",
-        positive: concat!("fn f() {",
+        positive: concat!(
+            "fn f() {",
             "if x {} if x {} if x {} if x {} if x {} if x {} if x {} if x {} if x {}",
             "if x {} if x {} if x {} if x {} if x {} if x {} if x {} if x {} if x {}",
-            "if x {} if x {} if x {} if x {} if x {} if x {} if x {} if x {} }"),
+            "if x {} if x {} if x {} if x {} if x {} if x {} if x {} if x {} }"
+        ),
         negative: &["fn f() { if x {} }", "m!(if x {});"],
     },
     Case {
@@ -325,26 +331,40 @@ fn all_cases() {
 fn cognitive_complexity_tracks_the_body_after_using_and_both_match_forms() {
     // Each nested if scores two. The match itself brings the total to 27.
     for positive in [
-        concat!("fn f<T>(x: T) -> () using alloc: Alloc<'_> { x.match { _ => {",
+        concat!(
+            "fn f<T>(x: T) -> () using alloc: Alloc<'_> { x.match { _ => {",
             "if a {} if a {} if a {} if a {} if a {} if a {} if a {}",
-            "if a {} if a {} if a {} if a {} if a {} if a {} } } }"),
-        concat!("fn f(x: bool) { x |> match { _ => {",
+            "if a {} if a {} if a {} if a {} if a {} if a {} } } }"
+        ),
+        concat!(
+            "fn f(x: bool) { x |> match { _ => {",
             "if a {} if a {} if a {} if a {} if a {} if a {} if a {}",
-            "if a {} if a {} if a {} if a {} if a {} if a {} } } }"),
-        concat!("fn f(x: bool) { x.match { _ => {",
+            "if a {} if a {} if a {} if a {} if a {} if a {} } } }"
+        ),
+        concat!(
+            "fn f(x: bool) { x.match { _ => {",
             "if a {} if a {} if a {} if a {} if a {} if a {} if a {}",
             "fn local<T>() using alloc: Alloc<'_> { if b {} } fn empty() {}",
-            "if a {} if a {} if a {} if a {} if a {} if a {} } } }"),
+            "if a {} if a {} if a {} if a {} if a {} if a {} } } }"
+        ),
     ] {
-        check("clippy::cognitive_complexity", positive, &[
-            concat!("fn f(x: bool) { x.match { _ => {} }",
-                "if a {} if a {} if a {} if a {} if a {} if a {} if a {}",
-                "if a {} if a {} if a {} if a {} if a {} if a {} }"),
-            concat!("fn f(x: bool) { x.match { _ => {",
-                "if a {} if a {} if a {} if a {} if a {} if a {}",
-                "fn local<T>() { if b {} }",
-                "if a {} if a {} if a {} if a {} if a {} if a {} } } }"),
-        ]);
+        check(
+            "clippy::cognitive_complexity",
+            positive,
+            &[
+                concat!(
+                    "fn f(x: bool) { x.match { _ => {} }",
+                    "if a {} if a {} if a {} if a {} if a {} if a {} if a {}",
+                    "if a {} if a {} if a {} if a {} if a {} if a {} }"
+                ),
+                concat!(
+                    "fn f(x: bool) { x.match { _ => {",
+                    "if a {} if a {} if a {} if a {} if a {} if a {}",
+                    "fn local<T>() { if b {} }",
+                    "if a {} if a {} if a {} if a {} if a {} if a {} } } }"
+                ),
+            ],
+        );
     }
 }
 
@@ -377,7 +397,13 @@ fn both_waves_walk_deep_matches_and_attributes_once() -> Result<(), crate::LintE
     let variants = Variants::new();
     let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax);
     let done = crate::lint_in_scratch_with_wave1(
-        &RuleSet::only(&[]), &unit, &variants, 0, &mut scratch, &mut findings, &mut stream,
+        &RuleSet::only(&[]),
+        &unit,
+        &variants,
+        0,
+        &mut scratch,
+        &mut findings,
+        &mut stream,
     )?;
     assert_eq!(done.walk_visits, crate::index(done.tokens));
     drop(stream);
@@ -396,13 +422,20 @@ fn all_lints_share_the_walk() -> Result<(), crate::LintError> {
     let mut scratch = Scratch::new();
     let mut findings = Findings::new();
     let mut syntax = Vec::new();
-    let text = "fn Child() {} fn demo() { while true { todo!(); } println!(\"{}\", x.to_string()); }";
+    let text =
+        "fn Child() {} fn demo() { while true { todo!(); } println!(\"{}\", x.to_string()); }";
     let holes = [Span::new(0, crate::count("fn Child() {}".len())?)];
     let unit = Unit { text, holes: &holes, scope: FILE };
     let variants = Variants::new();
     let mut stream = Stream::new(ActiveLintMask::ALL, true, &mut syntax);
     let done = crate::lint_in_scratch_with_wave1(
-        &RuleSet::ALL, &unit, &variants, 0, &mut scratch, &mut findings, &mut stream,
+        &RuleSet::ALL,
+        &unit,
+        &variants,
+        0,
+        &mut scratch,
+        &mut findings,
+        &mut stream,
     )?;
     assert!(done.tokens > 0);
     assert_eq!(done.walk_visits, crate::index(done.tokens) + holes.len());
@@ -424,7 +457,13 @@ fn empty_mask_runs_no_handlers() -> Result<(), crate::LintError> {
     let variants = Variants::new();
     let mut stream = Stream::new(ActiveLintMask::EMPTY, true, &mut syntax);
     let done = crate::lint_in_scratch_with_wave1(
-        &RuleSet::ALL, &unit, &variants, 0, &mut scratch, &mut findings, &mut stream,
+        &RuleSet::ALL,
+        &unit,
+        &variants,
+        0,
+        &mut scratch,
+        &mut findings,
+        &mut stream,
     )?;
     assert_eq!(done.walk_visits, crate::index(done.tokens));
     assert!(done.tokens > 0);

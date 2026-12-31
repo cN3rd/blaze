@@ -40,13 +40,13 @@ mod types;
 
 use crate::{
     SyntaxKind::{
-        self, ABI, ASSOC_ITEM_LIST, AS_KW, BLOCK_EXPR, COLON, CRATE_KW, DEFER_EXPR, EOF,
-        ERRDEFER_EXPR, ERROR, EXTERN_ITEM_LIST, EXTERN_KW, FOR_EXPR, IDENT, IF_EXPR, INT_NUMBER,
-        IN_KW, ITEM_LIST, LAZY_BODY, LET_KW, LIFETIME, LIFETIME_IDENT, LOOP_EXPR, L_BRACK, L_CURLY,
-        L_PAREN, MATCH_ARM_LIST, MATCH_EXPR, NAME, NAME_REF, PUB_KW, RECORD_EXPR_FIELD_LIST,
-        RECORD_FIELD_LIST, RECORD_TYPE, RENAME, RET_TYPE, R_CURLY, R_PAREN, SELF_KW, SELF_TYPE_KW,
-        STRING, SUPER_KW, THIN_ARROW, TOKEN_TREE, TRAIT, UNDERSCORE, USE_TREE_LIST, VARIANT_LIST,
-        VISIBILITY, VISIBILITY_INNER, WHILE_EXPR, WITH_EXPR,
+        self, ABI, AS_KW, ASSOC_ITEM_LIST, BLOCK_EXPR, COLON, CRATE_KW, DEFER_EXPR, EOF,
+        ERRDEFER_EXPR, ERROR, EXTERN_ITEM_LIST, EXTERN_KW, FOR_EXPR, IDENT, IF_EXPR, IN_KW,
+        INT_NUMBER, ITEM_LIST, L_BRACK, L_CURLY, L_PAREN, LAZY_BODY, LET_KW, LIFETIME,
+        LIFETIME_IDENT, LOOP_EXPR, MATCH_ARM_LIST, MATCH_EXPR, NAME, NAME_REF, PUB_KW, R_CURLY,
+        R_PAREN, RECORD_EXPR_FIELD_LIST, RECORD_FIELD_LIST, RECORD_TYPE, RENAME, RET_TYPE, SELF_KW,
+        SELF_TYPE_KW, STRING, SUPER_KW, THIN_ARROW, TOKEN_TREE, TRAIT, UNDERSCORE, USE_TREE_LIST,
+        VARIANT_LIST, VISIBILITY, VISIBILITY_INNER, WHILE_EXPR, WITH_EXPR,
     },
     TokenSet,
     parser::{CompletedMarker, Marker, Parser},
@@ -103,7 +103,9 @@ pub(crate) mod entry {
             SyntaxKind::{
                 EOF, ERROR, FRONTMATTER, MACRO_ITEMS, MACRO_STMTS, R_CURLY, SHEBANG, SOURCE_FILE,
             },
-            grammar::{Parser, Sink, attributes, expressions, items, patterns, top_level_item, types},
+            grammar::{
+                Parser, Sink, attributes, expressions, items, patterns, top_level_item, types,
+            },
         };
 
         pub(crate) fn source_file<S: Sink>(p: &mut Parser<'_, S>) {
@@ -221,7 +223,6 @@ pub(crate) fn top_level_item<S: Sink>(p: &mut Parser<'_, S>) {
 
 /// One isolated associated item with the name interpolation of a `comptime for` block.
 
-
 /// One trait item in isolation, with no enclosing brace to preserve during recovery.
 pub(crate) fn trait_item<S: Sink>(p: &mut Parser<'_, S>) {
     items::trait_item(p, false);
@@ -284,7 +285,14 @@ impl BlockLike {
     fn is_blocklike(kind: SyntaxKind) -> bool {
         matches!(
             kind,
-            BLOCK_EXPR | IF_EXPR | WHILE_EXPR | FOR_EXPR | LOOP_EXPR | MATCH_EXPR | DEFER_EXPR | WITH_EXPR
+            BLOCK_EXPR
+                | IF_EXPR
+                | WHILE_EXPR
+                | FOR_EXPR
+                | LOOP_EXPR
+                | MATCH_EXPR
+                | DEFER_EXPR
+                | WITH_EXPR
         )
     }
 }
@@ -395,8 +403,8 @@ pub(crate) const TUPLE_FIELD_IS_CASES: &[(&str, &[SyntaxKind])] = {
 
 #[test]
 fn package_visibility_does_not_take_parenthesized_field_types() {
-    use SyntaxKind::{MACRO_TYPE, PAREN_TYPE, PATH_TYPE, PATTERN_TYPE};
     use crate::{Edition, LexedStr, OutlineStep, Step, TopEntryPoint};
+    use SyntaxKind::{MACRO_TYPE, PAREN_TYPE, PATH_TYPE, PATTERN_TYPE};
 
     let text = "pub(crate) fn f() {} pub(in pkg) struct S { pub(crate) a: u32 }
         struct T(pub(crate) u32, pub(crate) (u8,), pub (X), pub (pkg), pub (pkg::X),
@@ -423,7 +431,10 @@ fn package_visibility_does_not_take_parenthesized_field_types() {
         for step in output.steps() {
             match step {
                 OutlineStep::Step(Step::Enter { kind }) => {
-                    if matches!(kind, VISIBILITY_INNER | PATTERN_TYPE | PAREN_TYPE | PATH_TYPE | MACRO_TYPE) {
+                    if matches!(
+                        kind,
+                        VISIBILITY_INNER | PATTERN_TYPE | PAREN_TYPE | PATH_TYPE | MACRO_TYPE
+                    ) {
                         nodes.push(kind);
                     }
                 }

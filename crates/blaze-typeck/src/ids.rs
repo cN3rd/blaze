@@ -20,7 +20,9 @@ impl ContentHash for ItemKey {
     }
 }
 
-pub use blaze_zir::body::form::{ExprId, FloatTy, IntTy, List, Mutbl, Name, PatId, PathIdx, ScopeId, StmtId, UintTy};
+pub use blaze_zir::body::form::{
+    ExprId, FloatTy, IntTy, List, Mutbl, Name, PatId, PathIdx, ScopeId, StmtId, UintTy,
+};
 
 /// A positional field named by index is the field the world names by its decimal text (the
 /// Reference, "Struct expressions": a tuple struct's fields are named by decimal integers,
@@ -49,14 +51,12 @@ pub struct RecordSchema(pub u64);
 
 impl RecordSchema {
     /// The empty closed structural record `{}`.
-    pub const EMPTY: RecordSchema = RecordSchema(
-        StableHasher::new("record-schema").bytes(&0u64.to_le_bytes()).finish(),
-    );
+    pub const EMPTY: RecordSchema =
+        RecordSchema(StableHasher::new("record-schema").bytes(&0u64.to_le_bytes()).finish());
 
     /// The empty open row-polymorphic record `{ ..R }`.
-    pub const OPEN_EMPTY: RecordSchema = RecordSchema(
-        StableHasher::new("open-record-schema").bytes(&0u64.to_le_bytes()).finish(),
-    );
+    pub const OPEN_EMPTY: RecordSchema =
+        RecordSchema(StableHasher::new("open-record-schema").bytes(&0u64.to_le_bytes()).finish());
 
     /// Computes the closed schema hash from canonical sorted field names.
     pub fn of_sorted_names(names: &[Name]) -> RecordSchema {
@@ -120,23 +120,33 @@ impl ContentHash for RecordSchema {
 }
 
 impl ContentHash for ExprId {
-    fn hash_into(&self, h: &mut StableHasher) { h.u32(self.0); }
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.u32(self.0);
+    }
 }
 
 impl ContentHash for PatId {
-    fn hash_into(&self, h: &mut StableHasher) { h.u32(self.0); }
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.u32(self.0);
+    }
 }
 
 impl ContentHash for StmtId {
-    fn hash_into(&self, h: &mut StableHasher) { h.u32(self.0); }
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.u32(self.0);
+    }
 }
 
 impl ContentHash for PathIdx {
-    fn hash_into(&self, h: &mut StableHasher) { h.u32(self.0); }
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.u32(self.0);
+    }
 }
 
 impl ContentHash for ScopeId {
-    fn hash_into(&self, h: &mut StableHasher) { h.u32(self.0); }
+    fn hash_into(&self, h: &mut StableHasher) {
+        h.u32(self.0);
+    }
 }
 
 /// A byte range relative to the start of the body's item (rule 71): `file:line:col` exists only
@@ -371,30 +381,112 @@ impl LangItem {
             LangItem::CallRefFuture => Some((LangItem::AsyncFnMut, "CallRefFuture")),
             LangItem::Discriminant => Some((LangItem::DiscriminantKind, "Discriminant")),
             LangItem::Metadata => Some((LangItem::Pointee, "Metadata")),
-            LangItem::Sized | LangItem::Copy | LangItem::Deref | LangItem::DerefMut | LangItem::Add | LangItem::Sub
-            | LangItem::Mul | LangItem::Div | LangItem::Rem | LangItem::BitAnd | LangItem::BitOr | LangItem::BitXor
-            | LangItem::Shl | LangItem::Shr | LangItem::AddAssign | LangItem::SubAssign | LangItem::MulAssign
-            | LangItem::DivAssign | LangItem::RemAssign | LangItem::BitAndAssign | LangItem::BitOrAssign
-            | LangItem::BitXorAssign | LangItem::ShlAssign | LangItem::ShrAssign | LangItem::Neg | LangItem::Not
-            | LangItem::PartialEq | LangItem::PartialOrd | LangItem::Index | LangItem::IndexMut | LangItem::FnOnce
-            | LangItem::FnMut | LangItem::Fn | LangItem::MetaSized | LangItem::PointeeSized | LangItem::Clone
-            | LangItem::Send | LangItem::Sync | LangItem::Unpin | LangItem::Drop | LangItem::Destruct | LangItem::Tuple
-            | LangItem::Unsize | LangItem::CoerceUnsized | LangItem::DispatchFromDyn | LangItem::FnPtrTrait
-            | LangItem::Pointee | LangItem::DynMetadata | LangItem::DiscriminantKind | LangItem::PhantomData
-            | LangItem::OwnedBox | LangItem::CStr | LangItem::ManuallyDrop | LangItem::Future | LangItem::IntoFuture
-            | LangItem::FormatArguments | LangItem::FmtDisplay | LangItem::FmtDebug | LangItem::FmtLowerHex
-            | LangItem::FmtUpperHex | LangItem::FmtOctal | LangItem::FmtBinary | LangItem::FmtLowerExp
-            | LangItem::FmtUpperExp | LangItem::FmtPointer | LangItem::PanicBoundsCheck | LangItem::IntoIterIntoIter
-            | LangItem::IteratorNext | LangItem::OptionSome | LangItem::OptionNone | LangItem::TryTraitBranch
-            | LangItem::TryTraitFromResidual | LangItem::ControlFlowContinue | LangItem::ControlFlowBreak
-            | LangItem::Range | LangItem::RangeFrom | LangItem::RangeTo | LangItem::RangeFull
-            | LangItem::RangeInclusiveNew | LangItem::RangeToInclusive | LangItem::IntoFutureIntoFuture
-            | LangItem::FuturePoll | LangItem::PinNewUnchecked | LangItem::GetContext | LangItem::PollReady
-            | LangItem::PollPending | LangItem::TryTraitFromOutput | LangItem::Freeze | LangItem::AsyncFn
-            | LangItem::AsyncFnMut | LangItem::AsyncFnOnce | LangItem::From | LangItem::Enum | LangItem::UnitEnum
-            | LangItem::TryAsDyn | LangItem::VaList | LangItem::Request | LangItem::GpuUniform
-            | LangItem::GpuSubgroupUniform | LangItem::GpuVarying | LangItem::Soa | LangItem::DropWith
-            | LangItem::Provide | LangItem::MemForget | LangItem::Eq | LangItem::Hash => None,
+            LangItem::Sized
+            | LangItem::Copy
+            | LangItem::Deref
+            | LangItem::DerefMut
+            | LangItem::Add
+            | LangItem::Sub
+            | LangItem::Mul
+            | LangItem::Div
+            | LangItem::Rem
+            | LangItem::BitAnd
+            | LangItem::BitOr
+            | LangItem::BitXor
+            | LangItem::Shl
+            | LangItem::Shr
+            | LangItem::AddAssign
+            | LangItem::SubAssign
+            | LangItem::MulAssign
+            | LangItem::DivAssign
+            | LangItem::RemAssign
+            | LangItem::BitAndAssign
+            | LangItem::BitOrAssign
+            | LangItem::BitXorAssign
+            | LangItem::ShlAssign
+            | LangItem::ShrAssign
+            | LangItem::Neg
+            | LangItem::Not
+            | LangItem::PartialEq
+            | LangItem::PartialOrd
+            | LangItem::Index
+            | LangItem::IndexMut
+            | LangItem::FnOnce
+            | LangItem::FnMut
+            | LangItem::Fn
+            | LangItem::MetaSized
+            | LangItem::PointeeSized
+            | LangItem::Clone
+            | LangItem::Send
+            | LangItem::Sync
+            | LangItem::Unpin
+            | LangItem::Drop
+            | LangItem::Destruct
+            | LangItem::Tuple
+            | LangItem::Unsize
+            | LangItem::CoerceUnsized
+            | LangItem::DispatchFromDyn
+            | LangItem::FnPtrTrait
+            | LangItem::Pointee
+            | LangItem::DynMetadata
+            | LangItem::DiscriminantKind
+            | LangItem::PhantomData
+            | LangItem::OwnedBox
+            | LangItem::CStr
+            | LangItem::ManuallyDrop
+            | LangItem::Future
+            | LangItem::IntoFuture
+            | LangItem::FormatArguments
+            | LangItem::FmtDisplay
+            | LangItem::FmtDebug
+            | LangItem::FmtLowerHex
+            | LangItem::FmtUpperHex
+            | LangItem::FmtOctal
+            | LangItem::FmtBinary
+            | LangItem::FmtLowerExp
+            | LangItem::FmtUpperExp
+            | LangItem::FmtPointer
+            | LangItem::PanicBoundsCheck
+            | LangItem::IntoIterIntoIter
+            | LangItem::IteratorNext
+            | LangItem::OptionSome
+            | LangItem::OptionNone
+            | LangItem::TryTraitBranch
+            | LangItem::TryTraitFromResidual
+            | LangItem::ControlFlowContinue
+            | LangItem::ControlFlowBreak
+            | LangItem::Range
+            | LangItem::RangeFrom
+            | LangItem::RangeTo
+            | LangItem::RangeFull
+            | LangItem::RangeInclusiveNew
+            | LangItem::RangeToInclusive
+            | LangItem::IntoFutureIntoFuture
+            | LangItem::FuturePoll
+            | LangItem::PinNewUnchecked
+            | LangItem::GetContext
+            | LangItem::PollReady
+            | LangItem::PollPending
+            | LangItem::TryTraitFromOutput
+            | LangItem::Freeze
+            | LangItem::AsyncFn
+            | LangItem::AsyncFnMut
+            | LangItem::AsyncFnOnce
+            | LangItem::From
+            | LangItem::Enum
+            | LangItem::UnitEnum
+            | LangItem::TryAsDyn
+            | LangItem::VaList
+            | LangItem::Request
+            | LangItem::GpuUniform
+            | LangItem::GpuSubgroupUniform
+            | LangItem::GpuVarying
+            | LangItem::Soa
+            | LangItem::DropWith
+            | LangItem::Provide
+            | LangItem::MemForget
+            | LangItem::Eq
+            | LangItem::Hash => None,
         }
     }
 }
@@ -411,11 +503,11 @@ impl LangItem {
         use LangItem::{
             Add, AddAssign, AsyncFn, AsyncFnMut, AsyncFnOnce, AsyncFnOnceOutput, BitAnd,
             BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, CStr, CallOnceFuture,
-            CallRefFuture, Clone, CoerceUnsized, ControlFlowBreak, ControlFlowContinue, Copy, Deref,
-            DerefMut, Destruct, Discriminant, DiscriminantKind, DispatchFromDyn, Div, DivAssign,
-            Drop, DropWith, DynMetadata, Enum, Eq, FmtBinary, FmtDebug, FmtDisplay, FmtLowerExp,
-            FmtLowerHex, FmtOctal, FmtPointer, FmtUpperExp, FmtUpperHex, Fn, FnMut, FnOnce,
-            FnOnceOutput, FnPtrTrait, FormatArguments, Freeze, From, Future, FutureOutput,
+            CallRefFuture, Clone, CoerceUnsized, ControlFlowBreak, ControlFlowContinue, Copy,
+            Deref, DerefMut, Destruct, Discriminant, DiscriminantKind, DispatchFromDyn, Div,
+            DivAssign, Drop, DropWith, DynMetadata, Enum, Eq, FmtBinary, FmtDebug, FmtDisplay,
+            FmtLowerExp, FmtLowerHex, FmtOctal, FmtPointer, FmtUpperExp, FmtUpperHex, Fn, FnMut,
+            FnOnce, FnOnceOutput, FnPtrTrait, FormatArguments, Freeze, From, Future, FutureOutput,
             FuturePoll, GetContext, GpuSubgroupUniform, GpuUniform, GpuVarying, Hash, Index,
             IndexMut, IntoFuture, IntoFutureIntoFuture, IntoIterIntoIter, IteratorNext,
             ManuallyDrop, MemForget, MetaSized, Metadata, Mul, MulAssign, Neg, Not, OptionNone,
@@ -427,17 +519,119 @@ impl LangItem {
             Unpin, Unsize, VaList,
         };
         [
-            Sized, Copy, Deref, DerefMut, Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitAndAssign, BitOrAssign,
-            BitXorAssign, ShlAssign, ShrAssign, Neg, Not, PartialEq, PartialOrd, Index, IndexMut, FnOnce, FnMut, Fn, MetaSized, PointeeSized, Clone, Send, Sync, Unpin, Drop, Destruct, Tuple,
-            Unsize, CoerceUnsized, DispatchFromDyn, FnPtrTrait, FnOnceOutput, Pointee, Metadata, DynMetadata, DiscriminantKind, Discriminant, PhantomData, OwnedBox, CStr, ManuallyDrop, Future,
-            IntoFuture, FormatArguments, FmtDisplay, FmtDebug, FmtLowerHex, FmtUpperHex, FmtOctal, FmtBinary, FmtLowerExp, FmtUpperExp, FmtPointer, PanicBoundsCheck, IntoIterIntoIter,
-            IteratorNext, OptionSome, OptionNone, TryTraitBranch, TryTraitFromResidual, ControlFlowContinue, ControlFlowBreak, Range, RangeFrom, RangeTo, RangeFull, RangeInclusiveNew,
-            RangeToInclusive, IntoFutureIntoFuture, FuturePoll, PinNewUnchecked, GetContext, PollReady, PollPending, FutureOutput, TryTraitFromOutput,
+            Sized,
+            Copy,
+            Deref,
+            DerefMut,
+            Add,
+            Sub,
+            Mul,
+            Div,
+            Rem,
+            BitAnd,
+            BitOr,
+            BitXor,
+            Shl,
+            Shr,
+            AddAssign,
+            SubAssign,
+            MulAssign,
+            DivAssign,
+            RemAssign,
+            BitAndAssign,
+            BitOrAssign,
+            BitXorAssign,
+            ShlAssign,
+            ShrAssign,
+            Neg,
+            Not,
+            PartialEq,
+            PartialOrd,
+            Index,
+            IndexMut,
+            FnOnce,
+            FnMut,
+            Fn,
+            MetaSized,
+            PointeeSized,
+            Clone,
+            Send,
+            Sync,
+            Unpin,
+            Drop,
+            Destruct,
+            Tuple,
+            Unsize,
+            CoerceUnsized,
+            DispatchFromDyn,
+            FnPtrTrait,
+            FnOnceOutput,
+            Pointee,
+            Metadata,
+            DynMetadata,
+            DiscriminantKind,
+            Discriminant,
+            PhantomData,
+            OwnedBox,
+            CStr,
+            ManuallyDrop,
+            Future,
+            IntoFuture,
+            FormatArguments,
+            FmtDisplay,
+            FmtDebug,
+            FmtLowerHex,
+            FmtUpperHex,
+            FmtOctal,
+            FmtBinary,
+            FmtLowerExp,
+            FmtUpperExp,
+            FmtPointer,
+            PanicBoundsCheck,
+            IntoIterIntoIter,
+            IteratorNext,
+            OptionSome,
+            OptionNone,
+            TryTraitBranch,
+            TryTraitFromResidual,
+            ControlFlowContinue,
+            ControlFlowBreak,
+            Range,
+            RangeFrom,
+            RangeTo,
+            RangeFull,
+            RangeInclusiveNew,
+            RangeToInclusive,
+            IntoFutureIntoFuture,
+            FuturePoll,
+            PinNewUnchecked,
+            GetContext,
+            PollReady,
+            PollPending,
+            FutureOutput,
+            TryTraitFromOutput,
             Freeze,
-            AsyncFn, AsyncFnMut, AsyncFnOnce, AsyncFnOnceOutput, CallOnceFuture, CallRefFuture,
-            From, Enum, UnitEnum, TryAsDyn, VaList, Request,
-            GpuUniform, GpuSubgroupUniform, GpuVarying,
-            Soa, DropWith, Provide, MemForget, Eq, Hash,
+            AsyncFn,
+            AsyncFnMut,
+            AsyncFnOnce,
+            AsyncFnOnceOutput,
+            CallOnceFuture,
+            CallRefFuture,
+            From,
+            Enum,
+            UnitEnum,
+            TryAsDyn,
+            VaList,
+            Request,
+            GpuUniform,
+            GpuSubgroupUniform,
+            GpuVarying,
+            Soa,
+            DropWith,
+            Provide,
+            MemForget,
+            Eq,
+            Hash,
         ]
     };
 

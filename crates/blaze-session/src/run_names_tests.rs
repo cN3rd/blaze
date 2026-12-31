@@ -7,7 +7,11 @@ use blaze_ids::ContentId;
 use super::{Answered, FormError, MAGIC, Stood, encode};
 
 fn input(n: u8) -> Input {
-    Input { name: Name::new(Kind::CrateScope, ContentId([n; 32])), at: Key(ContentId([n.wrapping_add(100); 32])), out: ContentId([n.wrapping_add(200); 32]) }
+    Input {
+        name: Name::new(Kind::CrateScope, ContentId([n; 32])),
+        at: Key(ContentId([n.wrapping_add(100); 32])),
+        out: ContentId([n.wrapping_add(200); 32]),
+    }
 }
 
 fn graph() -> Input {
@@ -100,8 +104,14 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         }
     }
 
-    const IMPLICIT: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
-    let mk_input = |name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]| CrateInput {
+    const IMPLICIT: Implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: false,
+    };
+    let mk_input = |name: &'static str,
+                    root: &'static str,
+                    deps: &'static [(&'static str, usize)]| CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-cli run_names by_need test crate", name.as_bytes())),
         edition: Edition::E2021,
@@ -121,16 +131,26 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
     ];
     let sysroot = Sysroot::default();
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
-    let solved = blaze_scope::resolve::resolve_crates(&inputs, sysroot, &MemTexts, &blaze_scope::task::Serial, &scope_storage)
-        .unwrap_or_else(|e| panic!("resolve test crates: {e:?}"));
+    let solved = blaze_scope::resolve::resolve_crates(
+        &inputs,
+        sysroot,
+        &MemTexts,
+        &blaze_scope::task::Serial,
+        &scope_storage,
+    )
+    .unwrap_or_else(|e| panic!("resolve test crates: {e:?}"));
 
     let mut crate_recs = std::vec::Vec::new();
     for (idx, c) in solved.crates().iter().enumerate() {
-        let e = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition).expect("exports record");
+        let e = blaze_scope::crate_scope::error_record(c.key, c.name, c.edition)
+            .expect("exports record");
         let n = blaze_scope::names_record::encode(c).expect("names record");
         let i = blaze_scope::items_record::encode(c).expect("items record");
         let split = blaze_scope::expansion_records::write(c).expect("expansions");
-        let payload = crate::names::sections::write(0, [&e[..], &[], &n[..], &i[..], &[], &split.directory[..], &[], &[]]);
+        let payload = crate::names::sections::write(
+            0,
+            [&e[..], &[], &n[..], &i[..], &[], &split.directory[..], &[], &[]],
+        );
         let rec = crate::front_load::crate_records(
             blaze_drive::key::crate_scope_name(&inputs[idx].key),
             &payload,
@@ -147,7 +167,10 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
         opened_dep_b: AtomicUsize,
     }
     impl crate::front_load::OpenByNeed for CountingByNeed<'_> {
-        fn open<'s>(&'s self, one: &crate::front_load::Unopened) -> Result<crate::front_load::CrateRecords<'s>, &'static str> {
+        fn open<'s>(
+            &'s self,
+            one: &crate::front_load::Unopened,
+        ) -> Result<crate::front_load::CrateRecords<'s>, &'static str> {
             match one.world_at {
                 1 => {
                     self.opened_dep_a.fetch_add(1, Ordering::Relaxed);
@@ -165,8 +188,10 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
     let root = temp.path();
 
     let own = super::Crate { records: crate_recs[0], name: "app", package: "/", world_at: 0 };
-    let dep_a_crate = super::Crate { records: crate_recs[1], name: "dep_a", package: "/", world_at: 1 };
-    let dep_b_crate = super::Crate { records: crate_recs[2], name: "dep_b", package: "/", world_at: 2 };
+    let dep_a_crate =
+        super::Crate { records: crate_recs[1], name: "dep_a", package: "/", world_at: 1 };
+    let dep_b_crate =
+        super::Crate { records: crate_recs[2], name: "dep_b", package: "/", world_at: 2 };
     let opened_slice = [own, dep_a_crate, dep_b_crate];
 
     let unopened = [
@@ -192,11 +217,8 @@ fn by_need_scope_defers_dependency_opens_and_matches_opened_answers() {
     };
 
     let empty_packs = crate::job_texts::Packs::Open(&[]);
-    let by_need_scope = super::ScopeCrates::ByNeed(super::ByNeedScope {
-        own,
-        rest: &unopened,
-        records: &counter,
-    });
+    let by_need_scope =
+        super::ScopeCrates::ByNeed(super::ByNeedScope { own, rest: &unopened, records: &counter });
     let storage = super::NamesStorage::default();
     let opened_by_need = super::names_records_envs(
         root,
@@ -259,28 +281,33 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
     use blaze_unit_graph::{CfgAtom, ExtraUnit, Unit, UnitKind};
 
     let txt = |s: &str| s.to_owned();
-    let mk_unit = |kind: UnitKind, for_host: bool, crate_name: &str, root: &str, has_test: bool| -> Unit {
-        let mut cfg = Vec::new();
-        if has_test {
-            cfg.push(CfgAtom::flag("test"));
-        }
-        Unit {
-            package: LockId(0),
-            name: txt("pkg"),
-            version: txt("0.1.0"),
-            kind,
-            for_host,
-            feature_side: if for_host { blaze_unit_graph::HostFeatureSide::Host } else { blaze_unit_graph::HostFeatureSide::Target },
-            edition: edition::PackageEdition::of_manifest("2024").expect("2024 edition"),
-            crate_name: txt(crate_name),
-            root: txt(root),
-            features: Vec::new(),
-            cfg,
-            deps: Vec::new(),
-            build_script: None,
-            links: None,
-        }
-    };
+    let mk_unit =
+        |kind: UnitKind, for_host: bool, crate_name: &str, root: &str, has_test: bool| -> Unit {
+            let mut cfg = Vec::new();
+            if has_test {
+                cfg.push(CfgAtom::flag("test"));
+            }
+            Unit {
+                package: LockId(0),
+                name: txt("pkg"),
+                version: txt("0.1.0"),
+                kind,
+                for_host,
+                feature_side: if for_host {
+                    blaze_unit_graph::HostFeatureSide::Host
+                } else {
+                    blaze_unit_graph::HostFeatureSide::Target
+                },
+                edition: edition::PackageEdition::of_manifest("2024").expect("2024 edition"),
+                crate_name: txt(crate_name),
+                root: txt(root),
+                features: Vec::new(),
+                cfg,
+                deps: Vec::new(),
+                build_script: None,
+                links: None,
+            }
+        };
 
     let units = [
         // 0: Lib (src/lib.rs, test=false)
@@ -293,7 +320,12 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
         mk_unit(UnitKind::Test { bin: Some(txt("app")) }, false, "app", "src/main.rs", true),
         // 4: IntegrationTest (tests/it.rs, test=true, test_or_bench=true)
         mk_unit(
-            UnitKind::IntegrationTest(ExtraUnit { name: txt("it"), harness: true, test: true, required_features: Vec::new() }),
+            UnitKind::IntegrationTest(ExtraUnit {
+                name: txt("it"),
+                harness: true,
+                test: true,
+                required_features: Vec::new(),
+            }),
             false,
             "it",
             "tests/it.rs",
@@ -335,6 +367,11 @@ fn member_unit_index_resolves_unique_targets_and_refuses_ambiguous_or_host() {
         mk_unit(UnitKind::Lib, false, "pkg", "src/lib.rs", false),
     ];
     let one_row = [(10, super::unit_member_sig(&dup_units[0]).expect("lib sig"))];
-    let dup_unit_index = super::MemberUnitIndex::build_from_rows(&dup_units, one_row, one_row.len());
-    assert_eq!(dup_unit_index.resolve(&dup_units[0]), None, "duplicate target unit signature must fall back");
+    let dup_unit_index =
+        super::MemberUnitIndex::build_from_rows(&dup_units, one_row, one_row.len());
+    assert_eq!(
+        dup_unit_index.resolve(&dup_units[0]),
+        None,
+        "duplicate target unit signature must fall back"
+    );
 }

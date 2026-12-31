@@ -84,17 +84,38 @@ fn world() -> Fx {
     let local_k = fx.strukt("Local", 0, &[]);
     let local = fx.adt(local_k, &[]);
     let local_never = fx.bound(never, &[local]);
-    fx.imp("impl Send for Local where Local: Never", 0, local, Some((send, &[])), &[], std::vec![local_never]);
+    fx.imp(
+        "impl Send for Local where Local: Never",
+        0,
+        local,
+        Some((send, &[])),
+        &[],
+        std::vec![local_never],
+    );
 
     // `Box` and `Rc`: the pointee unsizes, and the pointer is pin safe.
     let pointer = |fx: &mut Fx, name: &str| -> ItemKey {
         let k = fx.strukt(name, 1, &[]);
         let (t, u) = (fx.adt(k, &[p0]), fx.adt(k, &[p1]));
         let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-        let cu = fx.imp(&std::format!("impl CoerceUnsized<{name}<U>> for {name}<T>"), 2, t, Some((coerce, &[u])), &[], std::vec![t_unsize_u]);
+        let cu = fx.imp(
+            &std::format!("impl CoerceUnsized<{name}<U>> for {name}<T>"),
+            2,
+            t,
+            Some((coerce, &[u])),
+            &[],
+            std::vec![t_unsize_u],
+        );
         fx.unsized_param(cu, 0);
         fx.unsized_param(cu, 1);
-        let ps = fx.imp(&std::format!("impl PinSafePointer for {name}<T>"), 1, t, Some((pin_safe, &[])), &[], Vec::new());
+        let ps = fx.imp(
+            &std::format!("impl PinSafePointer for {name}<T>"),
+            1,
+            t,
+            Some((pin_safe, &[])),
+            &[],
+            Vec::new(),
+        );
         fx.unsized_param(ps, 0);
         k
     };
@@ -118,13 +139,22 @@ fn world() -> Fx {
     let wrap_k = fx.tuple_strukt("Wrap", 1, &[p0]);
     let (wrap_p, wrap_u) = (fx.adt(wrap_k, &[p0]), fx.adt(wrap_k, &[p1]));
     let p_cu_u = fx.bound(coerce, &[p0, p1]);
-    fx.imp("impl<P: CoerceUnsized<U>, U> CoerceUnsized<Wrap<U>> for Wrap<P>", 2, wrap_p, Some((coerce, &[wrap_u])), &[], std::vec![p_cu_u]);
+    fx.imp(
+        "impl<P: CoerceUnsized<U>, U> CoerceUnsized<Wrap<U>> for Wrap<P>",
+        2,
+        wrap_p,
+        Some((coerce, &[wrap_u])),
+        &[],
+        std::vec![p_cu_u],
+    );
     let plain_k = fx.tuple_strukt("Plain", 1, &[p0]);
 
     let ex_fut = fx.ty(PNode::ExTrait(future, List::EMPTY));
     let ex_send = fx.ty(PNode::ExAuto(send));
     let ex_tr = fx.ty(PNode::ExTrait(tr, List::EMPTY));
-    let output = |fx: &mut Fx, term: PTy| fx.ty(PNode::ExProj { trait_: future, name: Name::of("Output"), args: List::EMPTY, term });
+    let output = |fx: &mut Fx, term: PTy| {
+        fx.ty(PNode::ExProj { trait_: future, name: Name::of("Output"), args: List::EMPTY, term })
+    };
     let (out_u8, out_u16) = (output(fx, u8_), output(fx, u16_));
     let dyn_fut_u8 = fx.t.dynamic(&[ex_send, ex_fut, out_u8]).expect("dyn");
     let dyn_fut_u16 = fx.t.dynamic(&[ex_send, ex_fut, out_u16]).expect("dyn");
@@ -159,7 +189,12 @@ fn async_case(fx: &Fx, owner: &str, take_local: bool) -> (ExprId, ExprId, Checke
     async_case_with_output(fx, owner, take_local, UintTy::U8)
 }
 
-fn async_case_with_output(fx: &Fx, owner: &str, take_local: bool, output: UintTy) -> (ExprId, ExprId, Checked<'static>) {
+fn async_case_with_output(
+    fx: &Fx,
+    owner: &str,
+    take_local: bool,
+    output: UintTy,
+) -> (ExprId, ExprId, Checked<'static>) {
     let mut b = Bb::new();
     let r = if take_local { Some(b.param("r")) } else { None };
     let callee = b.path(&["box_pin"]);
@@ -194,12 +229,19 @@ fn codes(c: &Checked<'_>) -> Vec<DiagCode> {
 /// An unmet goal printed: `Self: Trait<A, ..>`, or `<Self as Trait<..>>::name == Term`.
 fn goal_shown(fx: &Fx, types: PTys<'_>, g: UnmetGoal) -> String {
     let (UnmetGoal::Trait { trait_, args } | UnmetGoal::Projection { trait_, args, .. }) = g;
-    let all: Vec<String> = types.list(args).expect("in the table").iter().map(|&t| show(fx, types, t)).collect();
+    let all: Vec<String> =
+        types.list(args).expect("in the table").iter().map(|&t| show(fx, types, t)).collect();
     let (self_, rest) = all.split_first().map_or(("?", &[][..]), |(s, r)| (s.as_str(), r));
-    let tr = if rest.is_empty() { String::from(fx.name_of(trait_)) } else { std::format!("{}<{}>", fx.name_of(trait_), rest.join(", ")) };
+    let tr = if rest.is_empty() {
+        String::from(fx.name_of(trait_))
+    } else {
+        std::format!("{}<{}>", fx.name_of(trait_), rest.join(", "))
+    };
     match g {
         UnmetGoal::Trait { .. } => std::format!("{self_}: {tr}"),
-        UnmetGoal::Projection { name, term, .. } => std::format!("<{self_} as {tr}>::{name:?} == {}", show(fx, types, term)),
+        UnmetGoal::Projection { name, term, .. } => {
+            std::format!("<{self_} as {tr}>::{name:?} == {}", show(fx, types, term))
+        }
     }
 }
 
@@ -216,7 +258,10 @@ fn a_boxed_async_block_coerces_to_a_pinned_boxed_object() {
     let (call, _, c) = async_case(&fx, "a_send_future", false);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     let got = adjusts(&fx, &c, call);
-    assert!(got.starts_with("unsize -> Pin<Box<dyn ") && got.matches("unsize").count() == 1, "adjustments `{got}`");
+    assert!(
+        got.starts_with("unsize -> Pin<Box<dyn ") && got.matches("unsize").count() == 1,
+        "adjustments `{got}`"
+    );
 }
 
 /// (b) The same with an `async move` block that holds a `Local` (not `Send`): "Auto traits":
@@ -264,7 +309,11 @@ fn a_boxed_async_block_with_another_output_is_refused() {
     assert!(matches!(d.because, Some(Because::Unmet {
         goal: UnmetGoal::Projection { trait_, name, term, .. }, leaf: None,
     }) if trait_ == fx.key_of("Future") && name == Name::of("Output") && Some(term) == d.expected));
-    assert!(!c.adjusts.column::<1>().contains(&crate::columns::AdjustKind::Unsize), "{}", adjusts(&fx, &c, call));
+    assert!(
+        !c.adjusts.column::<1>().contains(&crate::columns::AdjustKind::Unsize),
+        "{}",
+        adjusts(&fx, &c, call)
+    );
 }
 
 #[test]
@@ -273,7 +322,10 @@ fn a_boxed_async_block_with_matching_output_is_accepted() {
     let (call, _, c) = async_case_with_output(&fx, "c_output_u16", false, UintTy::U16);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     let got = adjusts(&fx, &c, call);
-    assert!(got.starts_with("unsize -> Pin<Box<dyn ") && got.matches("unsize").count() == 1, "adjustments `{got}`");
+    assert!(
+        got.starts_with("unsize -> Pin<Box<dyn ") && got.matches("unsize").count() == 1,
+        "adjustments `{got}`"
+    );
 }
 
 /// (d) `fn d_pin_rc(x: Pin<Rc<Foo>>) -> Pin<Rc<dyn Tr>> { x }`: pin.rs's impl over rc.rs's

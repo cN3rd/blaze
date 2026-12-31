@@ -41,7 +41,6 @@ const NEW: NewFront<'static> =
 
 #[derive(Clone)]
 struct KeptCrate<'a> {
-
     names: &'a [u8],
     items: &'a [u8],
     path: &'a str,
@@ -85,15 +84,8 @@ fn keep<'a>(names: &Names<'a>, storage: &'a ScopeStorage<'_>) -> Kept<'a> {
         .map(|c| {
             let file = &c.files[0];
             KeptCrate {
-
-                names: aligned(
-                    &names_record::encode(c).must("names record"),
-                    storage,
-                ),
-                items: aligned(
-                    &items_record::encode_with(c, names).must("items record"),
-                    storage,
-                ),
+                names: aligned(&names_record::encode(c).must("names record"), storage),
+                items: aligned(&items_record::encode_with(c, names).must("items record"), storage),
                 path: file.package.as_str(),
                 text: file.text,
                 expansions: c
@@ -119,11 +111,7 @@ fn keep<'a>(names: &Names<'a>, storage: &'a ScopeStorage<'_>) -> Kept<'a> {
 }
 
 fn on_checker_stack<R: Send + 'static>(run: impl FnOnce() -> R + Send + 'static) -> R {
-    match std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(run)
-        .must("fixture thread")
-        .join()
+    match std::thread::Builder::new().stack_size(256 << 20).spawn(run).must("fixture thread").join()
     {
         Ok(result) => result,
         Err(panic) => std::panic::resume_unwind(panic),
@@ -173,12 +161,13 @@ fn with_programs_kept<R: Send + 'static>(
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("fixture inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs
-            .resolve(&crates)
-            .unwrap_or_else(|e| panic!("fixture names: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("fixture names: {e}"));
         let whole = Front2Program::new(&names, &frame, &files)
             .unwrap_or_else(|e| panic!("whole program: {e}"));
-        let entry = whole.function(whole.entry().must("the fixture exports main")).must("indexed function row").key;
+        let entry = whole
+            .function(whole.entry().must("the fixture exports main"))
+            .must("indexed function row")
+            .key;
         let scope_storage = ScopeStorage::default();
         let kept = keep(&names, &scope_storage);
         let dropped;
@@ -245,8 +234,10 @@ macro_rules! Other { derive() ($($t:tt)*) => {}; }
 fn line_col(text: &str, written: &str) -> (u32, u32) {
     assert_eq!(text.matches(written).count(), 1, "`{written}` stands once in the fixture");
     let prefix = &text[..text.find(written).must("written in the fixture")];
-    let line = 1 + u32::try_from(prefix.bytes().filter(|&b| b == b'\n').count()).must("source position");
-    let col = 1 + u32::try_from(prefix.rsplit('\n').next().must("a line").chars().count()).must("source position");
+    let line =
+        1 + u32::try_from(prefix.bytes().filter(|&b| b == b'\n').count()).must("source position");
+    let col = 1 + u32::try_from(prefix.rsplit('\n').next().must("a line").chars().count())
+        .must("source position");
     (line, col)
 }
 
@@ -293,15 +284,18 @@ fn check_expansion_site_calling(
         let key = body.key;
         lazy.check_one(key).must("check `sample`").must("`sample` has a body");
         let site_in = |label: &str, front: &dyn FrontEnd| {
-            let row = front.function(front.fn_index(key).must("owner row")).must("indexed function row");
+            let row =
+                front.function(front.fn_index(key).must("owner row")).must("indexed function row");
             let exprs = &row.body.must("live caller").0.exprs;
             let mut calls =
                 exprs.iter().enumerate().filter(|(_, e)| matches!(e, Expr::Call { .. }));
             let (i, _) = calls.next().must("the call of `tracked`");
             assert!(calls.next().is_none(), "only the call of `tracked` is in `sample`");
-            let s = front.caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index"))).unwrap_or_else(|gap| {
-                panic!("{label}: the call in `sample` has no source site: {gap}")
-            });
+            let s = front
+                .caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index")))
+                .unwrap_or_else(|gap| {
+                    panic!("{label}: the call in `sample` has no source site: {gap}")
+                });
             assert!(s.file.ends_with(ROOT), "{label}: shown path {}", s.file);
             let placed = front.source_position(s.item, s.offset);
             assert_eq!(placed, Ok(expected), "{label}: `{site}` is the call site");
@@ -340,7 +334,9 @@ fn check_expansion_site_calling(
             .enumerate()
             .find(|(_, e)| matches!(e, Expr::Call { .. }))
             .must("the call");
-        let s = lazy.caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index"))).must("the moved call's site");
+        let s = lazy
+            .caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index")))
+            .must("the moved call's site");
         assert_eq!(lazy.source_position(s.item, s.offset), Ok((moved_line, moved_col)));
         (s.file.to_owned(), s.item, s.offset)
     });
@@ -524,7 +520,8 @@ fn a_cfg_attr_attribute_after_a_derive_and_helper_skips_the_keep_stage() {
             .key;
         lazy.check_one(key).must("check `sample`").must("`sample` has a body");
         for (label, front) in [("whole", whole as &dyn FrontEnd), ("records", &*lazy)] {
-            let row = front.function(front.fn_index(key).must("owner row")).must("indexed function row");
+            let row =
+                front.function(front.fn_index(key).must("owner row")).must("indexed function row");
             let (i, _) = row
                 .body
                 .must("live caller")
@@ -534,9 +531,11 @@ fn a_cfg_attr_attribute_after_a_derive_and_helper_skips_the_keep_stage() {
                 .enumerate()
                 .find(|(_, e)| matches!(e, Expr::Call { .. }))
                 .must("the call of `tracked`");
-            let site = front.caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index"))).unwrap_or_else(|gap| {
-                panic!("{label}: `sample` through keep stage has no site: {gap}")
-            });
+            let site = front
+                .caller_site(row.key, ExprId(u32::try_from(i).must("ExprId index")))
+                .unwrap_or_else(|gap| {
+                    panic!("{label}: `sample` through keep stage has no site: {gap}")
+                });
             let pos = front.source_position(site.item, site.offset);
             assert_eq!(pos, Ok(expected), "{label}: placed at `add_tests(rlp)`");
             assert_ne!(pos, Ok(first_derive), "{label}: not placed at the earlier derive");
@@ -666,9 +665,7 @@ fn an_expansion_record_without_a_call_part_is_a_typed_answer_and_no_records_erro
         let user = texts.user();
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("fixture inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs
-            .resolve(&crates)
-            .unwrap_or_else(|e| panic!("fixture names: {e}"));
+        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("fixture names: {e}"));
         let calls: Vec<LibKey> = names
             .krate(0)
             .expansions
@@ -727,7 +724,8 @@ fn a_body_written_by_an_expansion_without_a_call_part_is_made_and_only_its_locat
             lazy.check_one(key)
                 .must("`sample` is checked without the call part")
                 .must("`sample` has a body");
-            let row = lazy.function(lazy.fn_index(key).must("owner row")).must("indexed function row");
+            let row =
+                lazy.function(lazy.fn_index(key).must("owner row")).must("indexed function row");
             let (i, _) = row
                 .body
                 .must("live caller")
@@ -1014,7 +1012,8 @@ fn caller_site_at_resolves_members_and_locals_via_cold_records() {
             lazy.check_one(key)
                 .unwrap_or_else(|e| panic!("check `{fn_name}`: {e:?}"))
                 .unwrap_or_else(|| panic!("`{fn_name}` has no body"));
-            let lazy_row = lazy.function(lazy.fn_index(key).must("lazy row")).must("indexed function row");
+            let lazy_row =
+                lazy.function(lazy.fn_index(key).must("lazy row")).must("indexed function row");
             let (body_view, _) = lazy_row.body.must("live body");
             let (call_idx, _) = body_view
                 .exprs

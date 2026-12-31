@@ -7,10 +7,9 @@
 //! checker identity comes from its container, kind and name ([`Keys::member`]).
 //! Its source identity is its member-row key ([`Keys::source_member`]).
 
-use hashbrown::HashMap as Map;
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::ItemKey;
-
+use hashbrown::HashMap as Map;
 
 /// What a member of a trait or impl is: what its key is made from beside its name. Ordered (in
 /// the order written) so a body that names one sorts (`project::BodyRef`).
@@ -34,11 +33,24 @@ pub(super) fn member_kind(kind: blaze_surface::ItemKind) -> Option<MemberKind> {
         ItemKind::Function => Some(MemberKind::Fn),
         ItemKind::Const => Some(MemberKind::Const),
         ItemKind::TypeAlias => Some(MemberKind::Type),
-        ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::Trait | ItemKind::Impl
-        | ItemKind::Static | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
-        | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2
-        | ItemKind::TraitAlias | ItemKind::ExternBlock | ItemKind::MacroCall
-        | ItemKind::Error | ItemKind::Unhandled => None,
+        ItemKind::Struct
+        | ItemKind::Enum
+        | ItemKind::Union
+        | ItemKind::Trait
+        | ItemKind::Impl
+        | ItemKind::Static
+        | ItemKind::Module
+        | ItemKind::MacroRules
+        | ItemKind::Use
+        | ItemKind::ExternCrate
+        | ItemKind::Variant
+        | ItemKind::Field
+        | ItemKind::Macro2
+        | ItemKind::TraitAlias
+        | ItemKind::ExternBlock
+        | ItemKind::MacroCall
+        | ItemKind::Error
+        | ItemKind::Unhandled => None,
     }
 }
 
@@ -75,8 +87,12 @@ impl KeyClash {
     pub(crate) fn reason(&self) -> &'static str {
         match &self.cause {
             KeyFailure::Conflict { .. } => "two items share a checker key",
-            KeyFailure::Rows(super::rows::RowsError::Full { .. }) => "the checker key table is full",
-            KeyFailure::Rows(super::rows::RowsError::ReentrantInsert) => "nested insertion into the checker key table",
+            KeyFailure::Rows(super::rows::RowsError::Full { .. }) => {
+                "the checker key table is full"
+            }
+            KeyFailure::Rows(super::rows::RowsError::ReentrantInsert) => {
+                "nested insertion into the checker key table"
+            }
         }
     }
 
@@ -94,17 +110,26 @@ impl core::fmt::Debug for KeyClash {
         let mut fields = f.debug_struct("KeyClash");
         fields.field("key", &self.key);
         match &self.cause {
-            KeyFailure::Conflict { first, second } => fields.field("first", first).field("second", second),
+            KeyFailure::Conflict { first, second } => {
+                fields.field("first", first).field("second", second)
+            }
             KeyFailure::Rows(error) => fields.field("rows", error),
-        }.finish()
+        }
+        .finish()
     }
 }
 
 impl core::fmt::Display for KeyClash {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match &self.cause {
-            KeyFailure::Conflict { first, second } => write!(f, "two items share the checker key {:#034x} (rule 21): {first:?} and {second:?}", self.key.0),
-            KeyFailure::Rows(error) => write!(f, "filing checker key {:#034x}: {error}", self.key.0),
+            KeyFailure::Conflict { first, second } => write!(
+                f,
+                "two items share the checker key {:#034x} (rule 21): {first:?} and {second:?}",
+                self.key.0
+            ),
+            KeyFailure::Rows(error) => {
+                write!(f, "filing checker key {:#034x}: {error}", self.key.0)
+            }
         }
     }
 }
@@ -135,14 +160,20 @@ impl Keys {
     /// crate's lane (blaze-cli engine_bodies.rs, run/special.rs, run/special/test_roots.rs);
     /// they move to [`Keys::new_in`], then this goes. No `Default`: nothing defaults an
     /// allocator (D170 C1).
-    #[expect(clippy::new_without_default, reason = "the old form over the process heap, going once its outside callers move")]
+    #[expect(
+        clippy::new_without_default,
+        reason = "the old form over the process heap, going once its outside callers move"
+    )]
     pub fn new() -> Keys {
         Keys::new_in()
     }
 
     /// Creates a key map whose backing tables live in `alloc` (e.g. a body's resettable scratch).
     pub fn new_in() -> Keys {
-        Keys { origins: super::rows::Rows::new(), locals: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
+        Keys {
+            origins: super::rows::Rows::new(),
+            locals: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+        }
     }
 
     /// Resets all filed keys to empty while retaining bounded backing allocations for reuse.
@@ -185,13 +216,24 @@ impl Keys {
     }
 
     /// The key of member `name` of kind `kind` of `container`, filed.
-    pub fn member(&self, container: ItemKey, kind: MemberKind, name: &str) -> Result<ItemKey, KeyClash> {
+    pub fn member(
+        &self,
+        container: ItemKey,
+        kind: MemberKind,
+        name: &str,
+    ) -> Result<ItemKey, KeyClash> {
         self.file_member(member_key(container, kind, name), container, kind, name)
     }
 
     /// File a key already derived by `member_key_of` for this exact triple.
     /// A frozen record's key alone is never evidence of its origin.
-    pub(super) fn file_member(&self, k: ItemKey, container: ItemKey, kind: MemberKind, name: &str) -> Result<ItemKey, KeyClash> {
+    pub(super) fn file_member(
+        &self,
+        k: ItemKey,
+        container: ItemKey,
+        kind: MemberKind,
+        name: &str,
+    ) -> Result<ItemKey, KeyClash> {
         if matches!(self.origins.get(&k),
             Some((Origin::Member { container: c, kind: mk, name: existing }, None))
                 if *c == container && *mk == kind && existing.as_ref() == name)
@@ -202,7 +244,12 @@ impl Keys {
     }
 
     /// The member `name` of `container` if it was filed (its container's head was made).
-    pub fn filed_member(&self, container: ItemKey, kind: MemberKind, name: &str) -> Option<ItemKey> {
+    pub fn filed_member(
+        &self,
+        container: ItemKey,
+        kind: MemberKind,
+        name: &str,
+    ) -> Option<ItemKey> {
         let k = member_key(container, kind, name);
         self.origins.contains_key(&k).then_some(k)
     }
@@ -212,7 +259,11 @@ impl Keys {
     /// `Coroutine::resume`), files both its container's `Origin::Item` and the member's
     /// `Origin::Member` so subsequent `resolve_instance` / `assoc_parent` queries never observe
     /// an unfiled member key and misresolve a trait method to itself.
-    pub(crate) fn file_asked_key<'n, S: super::source::NamesSource<'n>>(&self, names: S, lib: LibKey) -> Result<ItemKey, KeyClash> {
+    pub(crate) fn file_asked_key<'n, S: super::source::NamesSource<'n>>(
+        &self,
+        names: S,
+        lib: LibKey,
+    ) -> Result<ItemKey, KeyClash> {
         let Some((owner, name)) = names.member_owner(lib) else {
             return self.item(lib);
         };
@@ -237,7 +288,11 @@ impl Keys {
     /// [`Keys::local_kind`] (front2 by_origin.rs `kind_of_key`), since the names library holds
     /// no outline entry for it. The kind is a part of the key's derivation (its tag), so one
     /// key is never filed with two kinds.
-    pub(crate) fn local(&mut self, key: LibKey, kind: super::locals::LocalKind) -> Result<ItemKey, KeyClash> {
+    pub(crate) fn local(
+        &mut self,
+        key: LibKey,
+        kind: super::locals::LocalKind,
+    ) -> Result<ItemKey, KeyClash> {
         let k = self.item(key)?;
         {
             self.locals.insert(k, kind);
@@ -291,7 +346,11 @@ fn member_key(container: ItemKey, kind: MemberKind, name: &str) -> ItemKey {
     MEMBER_HASHES.with(|count| count.set(count.get() + 1));
     // The bytes `ContentId::of` hashed from one buffer, fed in three updates: BLAKE3's output is
     // a function of the bytes fed, not of how they are split, so the key is unchanged.
-    let id = blaze_ids::Hasher::new("blaze-ladder front2 member key 1").update(&container.0.to_be_bytes()).update(&[super::head_record::member_kind_byte(kind)]).update(name.as_bytes()).finish();
+    let id = blaze_ids::Hasher::new("blaze-ladder front2 member key 1")
+        .update(&container.0.to_be_bytes())
+        .update(&[super::head_record::member_kind_byte(kind)])
+        .update(name.as_bytes())
+        .finish();
     // The container's crate prefix, then 64 bits of the member's hash.
     let mut first = [0u8; 16];
     let owner = container.0.to_be_bytes();
@@ -336,7 +395,11 @@ impl Keys {
     /// expansion contributes other declarations to the checker's scope. Keep its
     /// live body for warm placement. The records reader derives the lexical key
     /// from today's declarations without expanding or checking any body.
-    pub(super) fn file_source_local(&self, local: LibKey, live: ItemKey) -> Result<ItemKey, KeyClash> {
+    pub(super) fn file_source_local(
+        &self,
+        local: LibKey,
+        live: ItemKey,
+    ) -> Result<ItemKey, KeyClash> {
         self.file_with_body(checker_of(local), Origin::Item(local), Some(live))
     }
 
@@ -344,12 +407,22 @@ impl Keys {
         self.origins.get(&key)?.1
     }
 
-    fn file_with_body(&self, k: ItemKey, origin: Origin, live: Option<ItemKey>) -> Result<ItemKey, KeyClash> {
+    fn file_with_body(
+        &self,
+        k: ItemKey,
+        origin: Origin,
+        live: Option<ItemKey>,
+    ) -> Result<ItemKey, KeyClash> {
         match self.origins.get(&k) {
             Some((first, body)) if *first == origin && *body == live => Ok(k),
-            Some((first, _)) => Err(KeyClash { key: k, cause: KeyFailure::Conflict { first: first.clone(), second: origin } }),
+            Some((first, _)) => Err(KeyClash {
+                key: k,
+                cause: KeyFailure::Conflict { first: first.clone(), second: origin },
+            }),
             None => {
-                self.origins.insert(k, (origin, live)).map_err(|error| KeyClash { key: k, cause: KeyFailure::Rows(error) })?;
+                self.origins
+                    .insert(k, (origin, live))
+                    .map_err(|error| KeyClash { key: k, cause: KeyFailure::Rows(error) })?;
                 Ok(k)
             }
         }
@@ -371,7 +444,11 @@ impl Keys {
     /// container's head is made) is in no record's table and is `None`, as over the solved
     /// names. Two library keys under one checker key are refused where the source finds them
     /// (`source::SourceError::KeysBeginAlike`).
-    pub fn library_in<'n, S: super::source::NamesSource<'n>>(&self, names: S, key: ItemKey) -> Option<LibKey> {
+    pub fn library_in<'n, S: super::source::NamesSource<'n>>(
+        &self,
+        names: S,
+        key: ItemKey,
+    ) -> Option<LibKey> {
         match self.origin(key) {
             Some(Origin::Item(k)) => Some(*k),
             Some(Origin::Member { .. }) => None,
@@ -383,7 +460,10 @@ impl Keys {
     /// container, kind and name. Its library row supplies the stable identity of its
     /// source, including for a method produced by a macro in the container.
     pub(super) fn source_member<'n, S: super::source::NamesSource<'n>>(
-        &self, names: S, key: ItemKey, text: &str,
+        &self,
+        names: S,
+        key: ItemKey,
+        text: &str,
     ) -> Option<(LibKey, super::source::MemberOf<'n>)> {
         let Origin::Member { container, kind, name } = self.origin(key)? else { return None };
         let kind = match kind {

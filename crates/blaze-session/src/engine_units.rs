@@ -59,11 +59,11 @@ use core::cell::Cell;
 use core::fmt;
 
 use blaze_drive::{Condition, Input, Key, Kind, Locate, Name, Part, Task, TaskFailure};
-use blaze_engine::{SMap, Row, Stage};
+use blaze_engine::{Row, SMap, Stage};
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
-use std::vec::Vec;
 use std::path::Path;
+use std::vec::Vec;
 
 use crate::fetch::FetchEnv;
 use crate::graph_payload::PayloadError;
@@ -216,7 +216,11 @@ fn planted(stood: Option<Stood>) -> Option<Stood> {
 #[cfg(test)]
 fn planted(stood: Option<Stood>) -> Option<Stood> {
     match PLAN_PLANT.with(Cell::get) {
-        PlanPlant::Built | PlanPlant::SealsFlipped { .. } | PlanPlant::WorldAtReadBack | PlanPlant::ReadyLaysOut | PlanPlant::ReachFromStore => stood,
+        PlanPlant::Built
+        | PlanPlant::SealsFlipped { .. }
+        | PlanPlant::WorldAtReadBack
+        | PlanPlant::ReadyLaysOut
+        | PlanPlant::ReachFromStore => stood,
         PlanPlant::Discover => None,
     }
 }
@@ -234,7 +238,9 @@ fn sealed(list: &[u8]) -> std::borrow::Cow<'_, [u8]> {
     use blaze_world::crate_list::{CrateGraph, CrateList, FLAGS_AT, HEADER_LEN, ROW};
     let PlanPlant::SealsFlipped { flag } = PLAN_PLANT.with(Cell::get) else { return list.into() };
     let opened = CrateList::open(list).expect("SealsFlipped: the list written opens");
-    let row = (0..CrateGraph::len(&opened)).find(|r| opened.member(*r)).expect("SealsFlipped: the world has a member row to plant in");
+    let row = (0..CrateGraph::len(&opened))
+        .find(|r| opened.member(*r))
+        .expect("SealsFlipped: the world has a member row to plant in");
     let mut planted = list.to_vec();
     planted[HEADER_LEN + row * ROW + FLAGS_AT] ^= flag;
     planted.into()
@@ -292,7 +298,11 @@ impl fmt::Display for PlanRows {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let read = self.units_read.saturating_add(self.files_read);
         let total = self.units_total.saturating_add(self.files_total);
-        let proof = if self.stood { "the sweep's proof held (no layout row moved)" } else { "no sweep proof (a layout row moved, or none was followed)" };
+        let proof = if self.stood {
+            "the sweep's proof held (no layout row moved)"
+        } else {
+            "no sweep proof (a layout row moved, or none was followed)"
+        };
         write!(
             f,
             "plan: rows read {read} of {total} (units {} of {}, files {} of {}; floor: the changed files and their units); sources statted {}; bytes written {}; {proof}; \
@@ -347,16 +357,36 @@ impl UnitsCause {
     /// The phase's name in the profile.
     pub(crate) fn phase(self) -> &'static str {
         match self {
-            UnitsCause::ReadBack => "plan (the units read back: the graph's record, no fetch run, no graph walk)",
-            UnitsCause::NoAnswer | UnitsCause::NoGraph => "plan (the units, the fetches and the graph)",
-            UnitsCause::NotSwept => "plan (the units, the fetches and the graph: no sweep proof, a layout row moved)",
-            UnitsCause::UnitsMoved { .. } => "plan (the units, the fetches and the graph: a units record moved)",
-            UnitsCause::GraphMoved => "plan (the units, the fetches and the graph: the graph's key moved)",
-            UnitsCause::Failed { .. } => "plan (the units, the fetches and the graph: a stored fetch or graph had failed)",
-            UnitsCause::SourceGone { .. } => "plan (the units, the fetches and the graph: a fetched source record is gone)",
-            UnitsCause::Unfetched { .. } => "plan (the units, the fetches and the graph: a fetch this build cannot make is asked again)",
-            UnitsCause::World => "plan (the units, the fetches and the graph: the stored graph's world was not made again)",
-            UnitsCause::Refused(_) => "plan (the units, the fetches and the graph: the stored graph record was refused)",
+            UnitsCause::ReadBack => {
+                "plan (the units read back: the graph's record, no fetch run, no graph walk)"
+            }
+            UnitsCause::NoAnswer | UnitsCause::NoGraph => {
+                "plan (the units, the fetches and the graph)"
+            }
+            UnitsCause::NotSwept => {
+                "plan (the units, the fetches and the graph: no sweep proof, a layout row moved)"
+            }
+            UnitsCause::UnitsMoved { .. } => {
+                "plan (the units, the fetches and the graph: a units record moved)"
+            }
+            UnitsCause::GraphMoved => {
+                "plan (the units, the fetches and the graph: the graph's key moved)"
+            }
+            UnitsCause::Failed { .. } => {
+                "plan (the units, the fetches and the graph: a stored fetch or graph had failed)"
+            }
+            UnitsCause::SourceGone { .. } => {
+                "plan (the units, the fetches and the graph: a fetched source record is gone)"
+            }
+            UnitsCause::Unfetched { .. } => {
+                "plan (the units, the fetches and the graph: a fetch this build cannot make is asked again)"
+            }
+            UnitsCause::World => {
+                "plan (the units, the fetches and the graph: the stored graph's world was not made again)"
+            }
+            UnitsCause::Refused(_) => {
+                "plan (the units, the fetches and the graph: the stored graph record was refused)"
+            }
         }
     }
 }
@@ -365,9 +395,16 @@ impl fmt::Display for UnitsCause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UnitsCause::Refused(why) => write!(f, "{why}"),
-            UnitsCause::UnitsMoved { name } | UnitsCause::Failed { name } | UnitsCause::SourceGone { name } | UnitsCause::Unfetched { name } => write!(f, "{} ({name:?})", self.phase()),
-            UnitsCause::ReadBack | UnitsCause::NoAnswer | UnitsCause::NoGraph | UnitsCause::NotSwept
-            | UnitsCause::GraphMoved | UnitsCause::World => f.write_str(self.phase()),
+            UnitsCause::UnitsMoved { name }
+            | UnitsCause::Failed { name }
+            | UnitsCause::SourceGone { name }
+            | UnitsCause::Unfetched { name } => write!(f, "{} ({name:?})", self.phase()),
+            UnitsCause::ReadBack
+            | UnitsCause::NoAnswer
+            | UnitsCause::NoGraph
+            | UnitsCause::NotSwept
+            | UnitsCause::GraphMoved
+            | UnitsCause::World => f.write_str(self.phase()),
         }
     }
 }
@@ -402,12 +439,21 @@ impl fmt::Display for BackRefused {
         match self {
             BackRefused::NoKey => f.write_str("the stored answer names no record for its row"),
             BackRefused::Missing { key } => write!(f, "the store holds no record at {key:?}"),
-            BackRefused::Unreadable { key, why } => write!(f, "the bytes at {key:?} are no whole record of it ({why:?})"),
-            BackRefused::Out { key } => write!(f, "the record at {key:?} has another out than its row"),
+            BackRefused::Unreadable { key, why } => {
+                write!(f, "the bytes at {key:?} are no whole record of it ({why:?})")
+            }
+            BackRefused::Out { key } => {
+                write!(f, "the record at {key:?} has another out than its row")
+            }
             BackRefused::Payload { key, why } => write!(f, "the record at {key:?}: {why}"),
             BackRefused::Graph { key, why } => write!(f, "the record at {key:?}: {why}"),
-            BackRefused::List { key, why } => write!(f, "the record at {key:?}: its crate list: {why}"),
-            BackRefused::ListFact { key, row, what } => write!(f, "the record at {key:?}: its crate list's row {row}: {what} (names.rs `of_list`)"),
+            BackRefused::List { key, why } => {
+                write!(f, "the record at {key:?}: its crate list: {why}")
+            }
+            BackRefused::ListFact { key, row, what } => write!(
+                f,
+                "the record at {key:?}: its crate list's row {row}: {what} (names.rs `of_list`)"
+            ),
         }
     }
 }
@@ -470,12 +516,18 @@ impl<'f> Discovered<'f> {
 impl<'f> Discovered<'f> {
     /// The record of `name`, if it was made.
     pub(crate) fn get(&self, name: Name) -> Option<&Published> {
-        self.published.binary_search_by(|one| one.name.cmp(&name)).ok().and_then(|at| self.published.get(at))
+        self.published
+            .binary_search_by(|one| one.name.cmp(&name))
+            .ok()
+            .and_then(|at| self.published.get(at))
     }
 
     /// Mutable reference to the record of `name`, if it was made.
     pub(crate) fn get_mut(&mut self, name: Name) -> Option<&mut Published> {
-        self.published.binary_search_by(|one| one.name.cmp(&name)).ok().and_then(|at| self.published.get_mut(at))
+        self.published
+            .binary_search_by(|one| one.name.cmp(&name))
+            .ok()
+            .and_then(|at| self.published.get_mut(at))
     }
 
     /// How the Units task `name`'s result stands: owed to the next command when it failed for a
@@ -490,7 +542,13 @@ impl<'f> Discovered<'f> {
 
 /// A drive task for an old function: entered once (`entry` 0), under no condition, its inputs
 /// handed whole.
-pub(crate) fn drive_task(name: Name, key: Key, source: ContentId, inputs: std::vec::Vec<Input>, failed: std::vec::Vec<Name>) -> Task {
+pub(crate) fn drive_task(
+    name: Name,
+    key: Key,
+    source: ContentId,
+    inputs: std::vec::Vec<Input>,
+    failed: std::vec::Vec<Name>,
+) -> Task {
     Task {
         name,
         base: name,
@@ -515,8 +573,14 @@ pub(crate) fn published(name: Name, did: Did) -> Result<Result<Record, Failure>,
     match did {
         Did::Done(made) => Ok(Ok(made)),
         Did::Failed(failure) => Ok(Err(Failure { failure, words: None })),
-        Did::FailedSaying(failure, words) | Did::Hole(failure, words) => Ok(Err(Failure { failure, words: Some(words) })),
-        Did::Need(wants) => Err(EngineCheckError::Unseen { task: name, read: wants.first().map_or(name, |want| want.name) }.into()),
+        Did::FailedSaying(failure, words) | Did::Hole(failure, words) => {
+            Ok(Err(Failure { failure, words: Some(words) }))
+        }
+        Did::Need(wants) => Err(EngineCheckError::Unseen {
+            task: name,
+            read: wants.first().map_or(name, |want| want.name),
+        }
+        .into()),
     }
 }
 
@@ -534,7 +598,9 @@ fn owes(name: Name, did: &Did) -> bool {
     }
     match did {
         Did::Hole(..) => true,
-        Did::Done(made) => name.kind == Kind::Fetch && made.out != name.subject && !cfg!(feature = "fetch"),
+        Did::Done(made) => {
+            name.kind == Kind::Fetch && made.out != name.subject && !cfg!(feature = "fetch")
+        }
         Did::Failed(_) | Did::FailedSaying(..) | Did::Need(_) => false,
     }
 }
@@ -555,7 +621,10 @@ struct Sources {
 /// Whether the stored `Fetch` row `row` stands for `name` (discover path: no sweep proof, so a
 /// held record is mapped once here and handed to both discovery and world construction, avoiding
 /// a separate `stat` before the `mmap`). Returns its out when it stands, or why not.
-#[expect(clippy::too_many_arguments, reason = "fetch standing helper taking lockfile and graph to map once")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "fetch standing helper taking lockfile and graph to map once"
+)]
 fn fetch_stands<'f>(
     name: Name,
     row: &Row,
@@ -585,7 +654,11 @@ enum Fetched {
 /// reader that maps it (names.rs `Folder`, the world's placing of its package), never by a stat
 /// beside it (rule 74). A record gone by hand is no mapping there, so the world is not made and
 /// the stage discovers ([`UnitsCause::World`]), where [`held_stands`] finds it gone and fetches it.
-fn fetch_row_stands(name: Name, row: &Row, tools: blaze_engine::Tools) -> Result<Fetched, UnitsCause> {
+fn fetch_row_stands(
+    name: Name,
+    row: &Row,
+    tools: blaze_engine::Tools,
+) -> Result<Fetched, UnitsCause> {
     if row.failed {
         return Err(UnitsCause::Failed { name });
     }
@@ -649,7 +722,9 @@ fn stood(
     for one in records.iter() {
         let Ok(made) = &one.made else { return Ok(Err(UnitsCause::UnitsMoved { name: one.name })) };
         match back.row(one.name)? {
-            Some(row) if !row.failed && row.key == tools.key(one.name, &units) && row.out == made.out => {}
+            Some(row)
+                if !row.failed && row.key == tools.key(one.name, &units) && row.out == made.out => {
+            }
             Some(_) | None => return Ok(Err(UnitsCause::UnitsMoved { name: one.name })),
         }
     }
@@ -660,14 +735,18 @@ fn stood(
         Some(row) => row,
         None => return Ok(Err(UnitsCause::GraphMoved)),
     };
-    let Some(graph_record) = back.record(name)? else { return Ok(Err(UnitsCause::Refused(BackRefused::NoKey))) };
+    let Some(graph_record) = back.record(name)? else {
+        return Ok(Err(UnitsCause::Refused(BackRefused::NoKey)));
+    };
     let mut graph_reads = GuardedVec::with_capacity(row.reads.len());
     graph_reads.extend(row.reads.iter().map(|(id, out)| (id.of, *out)));
     let stored_fetches = back.fetches();
     let mut fetches = GuardedVec::with_capacity(stored_fetches.len());
     for fetch in stored_fetches.iter() {
         let Some(row) = back.row(*fetch)? else {
-            return Err(crate::engine_check::EngineCheckError::MissingIndexedRow { name: *fetch }.into());
+            return Err(
+                crate::engine_check::EngineCheckError::MissingIndexedRow { name: *fetch }.into()
+            );
         };
         // No stat: a held record is looked at by its one reader, the world's map ([`fetch_row_stands`]).
         match fetch_row_stands(*fetch, &row, tools) {
@@ -685,20 +764,23 @@ fn stood(
 /// as its record, all pushed onto `records`; and the names world made from the graph section.
 /// Nothing is fetched, no level of the lock walked, no crate list written, nothing put. `Err`
 /// names why not (rule 3): nothing is pushed then, and the caller discovers in full.
-#[expect(clippy::too_many_arguments, reason = "the planner's edge: each argument one handle or fact of it")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the planner's edge: each argument one handle or fact of it"
+)]
 fn read_back<'f>(
-    #[cfg_attr(not(test), allow(unused_variables))]
-    root: &Path,
+    #[cfg_attr(not(test), allow(unused_variables))] root: &Path,
     store: &mut dyn crate::store::Store<'_>,
     standing: Standing,
     lockfile: &crate::fetch::Lockfile<'f>,
     graph: &crate::graph::Graph<'f>,
     records: &mut Vec<Published>,
-    #[cfg_attr(not(test), allow(unused_variables))]
-    env: &FetchEnv<'_>,
+    #[cfg_attr(not(test), allow(unused_variables))] env: &FetchEnv<'_>,
 ) -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> {
     let name = Name::unit_graph();
-    let refused = |why: BackRefused| -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> { Ok(Err(UnitsCause::Refused(why))) };
+    let refused = |why: BackRefused| -> Result<Result<Option<Names<'f>>, UnitsCause>, CliError> {
+        Ok(Err(UnitsCause::Refused(why)))
+    };
     let key = standing.graph_record;
     let (view, sections) = match stored_graph_at(store, key)? {
         Ok(found) => found,
@@ -725,13 +807,19 @@ fn read_back<'f>(
         Ok(made) => made,
         // Either refusal is the stored record's, said as the cause the graph is discovered again
         // (`UnitsCause::Refused`), never as "the world could not be made" (`UnitsCause::World`).
-        Err(crate::names::ListRefused::Open(why)) => return refused(BackRefused::List { key, why }),
-        Err(crate::names::ListRefused::Fact { row, what }) => return refused(BackRefused::ListFact { key, row, what }),
+        Err(crate::names::ListRefused::Open(why)) => {
+            return refused(BackRefused::List { key, why });
+        }
+        Err(crate::names::ListRefused::Fact { row, what }) => {
+            return refused(BackRefused::ListFact { key, row, what });
+        }
     };
     // The control of the tests that count the world's makes: the eager make, planted.
     #[cfg(test)]
     if PLAN_PLANT.with(Cell::get) == PlanPlant::WorldAtReadBack {
-        let _planted = made.made_or_make(root, store, env, crate::names::NeededBy::NamesTask)?.expect("WorldAtReadBack: the world is made from the record read back");
+        let _planted = made
+            .made_or_make(root, store, env, crate::names::NeededBy::NamesTask)?
+            .expect("WorldAtReadBack: the world is made from the record read back");
     }
     // The module lookups' parts, as graph.rs `run` names them from the same bytes, from the
     // list's proc-macro table: the graph section is not decoded.
@@ -740,16 +828,29 @@ fn read_back<'f>(
     for (fetch, out) in standing.fetches.iter() {
         let mut record = Record::new(*fetch);
         record.out = *out;
-        {  records.push(Published { name: *fetch, source: fetch.subject, wave: 0, made: Ok(record) }); }
+        {
+            records.push(Published {
+                name: *fetch,
+                source: fetch.subject,
+                wave: 0,
+                made: Ok(record),
+            });
+        }
     }
     let mut record = Record::new(name);
     record.out = view.out;
     // Its reads as its stored row holds them (none, for a graph made whole: `graph::run` records
     // none), so the row put again equals the row stored.
     record.reads.extend(standing.graph_reads.iter().copied());
-    record.parts.extend(parts.iter().map(|(name, source)| Part { name: *name, locate: Locate::Source(*source), place: 0 }));
+    record.parts.extend(parts.iter().map(|(name, source)| Part {
+        name: *name,
+        locate: Locate::Source(*source),
+        place: 0,
+    }));
     record.payload.extend_from_slice(view.payload);
-    {  records.push(Published { name, source: graph.source, wave: 1, made: Ok(record) }); }
+    {
+        records.push(Published { name, source: graph.source, wave: 1, made: Ok(record) });
+    }
     Ok(Ok(Some(made)))
 }
 
@@ -779,7 +880,10 @@ fn fetch_fallbacks(
     Ok(out)
 }
 
-#[expect(clippy::too_many_arguments, reason = "the planner's edge: each argument one handle or fact of it")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the planner's edge: each argument one handle or fact of it"
+)]
 pub(crate) fn discover<'f>(
     root: &Path,
     store: &mut dyn crate::store::Store<'_>,
@@ -803,16 +907,21 @@ pub(crate) fn discover<'f>(
         let name = unit.name;
         let did = crate::units::copy_units(laid, unit, units)?;
         if owes(name, &did) {
-            {  owed.push(name); }
+            {
+                owed.push(name);
+            }
         }
         let made = published(name, did)?;
-        {  records.push(Published { name, source: units, wave: 0, made }); }
+        {
+            records.push(Published { name, source: units, wave: 0, made });
+        }
     }
     let mut names = None;
     let mut cause = UnitsCause::NoGraph;
     let mut sources = Sources { statted: 0 };
     let stood_proof = planted(stood_proof);
-    let mut plan = PlanRows { units_total: back.total(), stood: stood_proof.is_some(), ..PlanRows::default() };
+    let mut plan =
+        PlanRows { units_total: back.total(), stood: stood_proof.is_some(), ..PlanRows::default() };
     if let Some((lockfile, graph)) = laid.lock.as_mut().zip(laid.graph.as_mut()) {
         let name = Name::unit_graph();
         let key = tools.key(name, &graph.source);
@@ -824,13 +933,15 @@ pub(crate) fn discover<'f>(
         };
         cause = match standing? {
             Err(why) => why,
-            Ok(standing) => match read_back(root, store, standing, lockfile, graph, &mut records, env)? {
-                Ok(world) => {
-                    names = world;
-                    UnitsCause::ReadBack
+            Ok(standing) => {
+                match read_back(root, store, standing, lockfile, graph, &mut records, env)? {
+                    Ok(world) => {
+                        names = world;
+                        UnitsCause::ReadBack
+                    }
+                    Err(why) => why,
                 }
-                Err(why) => why,
-            },
+            }
         };
         if cause == UnitsCause::ReadBack {
             counts.read_back = 1;
@@ -862,16 +973,22 @@ pub(crate) fn discover<'f>(
                 blaze_fetch::pack::PackView::open_source_put,
             ) {
                 Err(error) => {
-                    let words = std::fmt::format(core::format_args!("the dependency graph: {error}"));
+                    let words =
+                        std::fmt::format(core::format_args!("the dependency graph: {error}"));
                     let did = Did::FailedSaying(
                         TaskFailure {
                             name,
-                            why: blaze_drive::Why::Refused { what: "the dependency graph could not be resolved", rule: "unit_graph_task" },
+                            why: blaze_drive::Why::Refused {
+                                what: "the dependency graph could not be resolved",
+                                rule: "unit_graph_task",
+                            },
                         },
                         words,
                     );
                     if owes(name, &did) {
-                        {  owed.push(name); }
+                        {
+                            owed.push(name);
+                        }
                     }
                     published(name, did)?
                 }
@@ -882,13 +999,22 @@ pub(crate) fn discover<'f>(
                             return Err(EngineCheckError::Levels { levels: LEVELS }.into());
                         }
                         let task = drive_task(name, key, source, inputs.clone(), failed.clone());
-                        let did = crate::graph::run_session(lockfile, mapped, &mut session, &task, env, told)?;
+                        let did = crate::graph::run_session(
+                            lockfile,
+                            mapped,
+                            &mut session,
+                            &task,
+                            env,
+                            told,
+                        )?;
                         let wants = match did {
                             Did::Need(wants) => wants,
                             did => {
                                 // The graph whose sources were not fetched is owed with them.
                                 if owes(name, &did) {
-                                    {  owed.push(name); }
+                                    {
+                                        owed.push(name);
+                                    }
                                 }
                                 break published(name, did)?;
                             }
@@ -896,7 +1022,11 @@ pub(crate) fn discover<'f>(
                         // One level's lock entries, each fetched and handed to the next level.
                         // Standing fetches resolve immediately; outstanding packages use the
                         // canonical fetch driver for local adoption or network access.
-                        let fetch_mark = board.phase_began(blaze_engine::Stage::Units, u64::try_from(wants.len()).unwrap_or(u64::MAX), board.now(clock));
+                        let fetch_mark = board.phase_began(
+                            blaze_engine::Stage::Units,
+                            u64::try_from(wants.len()).unwrap_or(u64::MAX),
+                            board.now(clock),
+                        );
                         enum WantState {
                             Standing(ContentId),
                             NeedFetch(UnitsCause),
@@ -907,35 +1037,52 @@ pub(crate) fn discover<'f>(
                             let fetch = want.name;
                             if fetch.kind != Kind::Fetch || !requested.insert(fetch) {
                                 board.phase_ended(fetch_mark, 0, board.now(clock));
-                                return Err(EngineCheckError::Unseen { task: name, read: fetch }.into());
+                                return Err(
+                                    EngineCheckError::Unseen { task: name, read: fetch }.into()
+                                );
                             }
                             let fetch_key = tools.key(fetch, &fetch.subject);
                             // A fetch whose stored row stands is handed as it was (rule 77): only a fetch
                             // one of whose inputs moved, one never made, or one the last command owed runs.
                             let stands = match back.row(fetch)? {
-                                Some(row) => fetch_stands(fetch, &row, tools, &mut sources, lockfile, mapped, env)?,
+                                Some(row) => fetch_stands(
+                                    fetch,
+                                    &row,
+                                    tools,
+                                    &mut sources,
+                                    lockfile,
+                                    mapped,
+                                    env,
+                                )?,
                                 None => Err(UnitsCause::NoAnswer),
                             };
                             match stands {
-                                Ok(out) => {  states.push((fetch, fetch_key, WantState::Standing(out))); },
-                                Err(why) => { 
+                                Ok(out) => {
+                                    states.push((fetch, fetch_key, WantState::Standing(out)));
+                                }
+                                Err(why) => {
                                     pending_fetches.push(fetch);
                                     states.push((fetch, fetch_key, WantState::NeedFetch(why)));
-                                },
+                                }
                             }
                         }
-                        let pre_adopted = fetch_fallbacks(lockfile, &pending_fetches, env, _workers)?;
+                        let pre_adopted =
+                            fetch_fallbacks(lockfile, &pending_fetches, env, _workers)?;
                         // Queuing before verification would make the first missing unit repeat
                         // the lookups for all standing and already adopted records in this level.
-                        let pending = pending_fetches.iter().zip(pre_adopted.iter()).filter_map(|(&name, state)| {
-                            match state {
+                        let pending = pending_fetches.iter().zip(pre_adopted.iter()).filter_map(
+                            |(&name, state)| match state {
                                 PreAdopt::Fallback => Some(name),
-                            }
-                        });
+                            },
+                        );
                         lockfile.want_ahead(pending, env);
                         let mut pending_at = 0usize;
-                        {  records.reserve(states.len() + 1); }
-                        {  owed.reserve(states.len() + 1); }
+                        {
+                            records.reserve(states.len() + 1);
+                        }
+                        {
+                            owed.reserve(states.len() + 1);
+                        }
                         for (fetch, fetch_key, state) in states.into_iter() {
                             let made = match state {
                                 WantState::Standing(out) => {
@@ -944,11 +1091,18 @@ pub(crate) fn discover<'f>(
                                     Ok(record)
                                 }
                                 WantState::NeedFetch(why) => {
-                                    let adopted = pre_adopted.get(pending_at).copied().unwrap_or(PreAdopt::Fallback);
+                                    let adopted = pre_adopted
+                                        .get(pending_at)
+                                        .copied()
+                                        .unwrap_or(PreAdopt::Fallback);
                                     pending_at += 1;
                                     counts.fetches_run += 1;
-                                    let again = matches!(why, UnitsCause::Failed { .. } | UnitsCause::Unfetched { .. });
-                                    plan.owed_again = plan.owed_again.saturating_add(u32::from(again));
+                                    let again = matches!(
+                                        why,
+                                        UnitsCause::Failed { .. } | UnitsCause::Unfetched { .. }
+                                    );
+                                    plan.owed_again =
+                                        plan.owed_again.saturating_add(u32::from(again));
                                     match adopted {
                                         PreAdopt::Fallback => {
                                             let label = lockfile.display_name(fetch).map_or_else(
@@ -966,8 +1120,12 @@ pub(crate) fn discover<'f>(
                                             shown.end(board.now(clock));
                                             let did = did?;
                                             if owes(fetch, &did) {
-                                                {  owed.push(fetch); }
-                                                plan.owed_still = plan.owed_still.saturating_add(u32::from(again));
+                                                {
+                                                    owed.push(fetch);
+                                                }
+                                                plan.owed_still = plan
+                                                    .owed_still
+                                                    .saturating_add(u32::from(again));
                                             }
                                             published(fetch, did)?
                                         }
@@ -975,12 +1133,27 @@ pub(crate) fn discover<'f>(
                                 }
                             };
                             match &made {
-                                Ok(record) => inputs.push(Input { name: fetch, at: fetch_key, out: record.out }),
+                                Ok(record) => inputs.push(Input {
+                                    name: fetch,
+                                    at: fetch_key,
+                                    out: record.out,
+                                }),
                                 Err(_) => failed.push(fetch),
                             }
-                            {  records.push(Published { name: fetch, source: fetch.subject, wave: 0, made }); }
+                            {
+                                records.push(Published {
+                                    name: fetch,
+                                    source: fetch.subject,
+                                    wave: 0,
+                                    made,
+                                });
+                            }
                         }
-                        board.phase_ended(fetch_mark, u64::try_from(wants.len()).unwrap_or(u64::MAX), board.now(clock));
+                        board.phase_ended(
+                            fetch_mark,
+                            u64::try_from(wants.len()).unwrap_or(u64::MAX),
+                            board.now(clock),
+                        );
                     };
                     for (id, dir) in session.located_git_dirs() {
                         git_dirs.push((id, dir.to_owned()));
@@ -1013,7 +1186,9 @@ pub(crate) fn discover<'f>(
             }
             Err(failure) => Err(failure),
         };
-        {  records.push(Published { name, source: graph.source, wave: 1, made }); }
+        {
+            records.push(Published { name, source: graph.source, wave: 1, made });
+        }
     }
     records.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     plan.units_read = back.read.get();
@@ -1038,19 +1213,37 @@ fn seal_world<'f>(
         Err(error) => {
             match &error {
                 NamesError::List(_) | NamesError::ListFact { .. } | NamesError::ListDiffers(_) => {
-                    let words = std::fmt::format(core::format_args!("the crate list of the world could not be written: {error}"));
-                    let failure = TaskFailure { name, why: blaze_drive::Why::Refused { what: "the crate list", rule: "crate_list.rs" } };
+                    let words = std::fmt::format(core::format_args!(
+                        "the crate list of the world could not be written: {error}"
+                    ));
+                    let failure = TaskFailure {
+                        name,
+                        why: blaze_drive::Why::Refused {
+                            what: "the crate list",
+                            rule: "crate_list.rs",
+                        },
+                    };
                     return Err(Failure { failure, words: Some(words) });
                 }
                 // World also carries script and dependency file I/O errors as text. Without
                 // a typed distinction, no such failure can certify the next command.
-                NamesError::NoHome | NamesError::Shelf(_) | NamesError::Toolchain(_)
-                | NamesError::Sources(_) | NamesError::SourcesDir(_) | NamesError::World(_) => {  owed.push(name) },
-                NamesError::Graph(_) | NamesError::NoLock | NamesError::NoMembers
-                | NamesError::SharedDirectory { .. } | NamesError::PathNotMember { .. } => {}
+                NamesError::NoHome
+                | NamesError::Shelf(_)
+                | NamesError::Toolchain(_)
+                | NamesError::Sources(_)
+                | NamesError::SourcesDir(_)
+                | NamesError::World(_) => owed.push(name),
+                NamesError::Graph(_)
+                | NamesError::NoLock
+                | NamesError::NoMembers
+                | NamesError::SharedDirectory { .. }
+                | NamesError::PathNotMember { .. } => {}
             }
             let words = std::fmt::format(core::format_args!("names not resolved: {error}"));
-            let failure = TaskFailure { name, why: blaze_drive::Why::Refused { what: "the names world", rule: "names.rs" } };
+            let failure = TaskFailure {
+                name,
+                why: blaze_drive::Why::Refused { what: "the names world", rule: "names.rs" },
+            };
             return Err(Failure { failure, words: Some(words) });
         }
     };
@@ -1063,17 +1256,27 @@ fn seal_world<'f>(
 /// The graph's record the stored answer names (`records`, pages.rs), opened whole, and its two
 /// sections: its key, its view and its sections, borrowed from the store's mapping. `Err` names
 /// why not (rule 3).
-type StoredGraph<'m> = (Key, blaze_drive::record::WholeView<'m>, crate::graph_payload::Sections<'m>);
+type StoredGraph<'m> =
+    (Key, blaze_drive::record::WholeView<'m>, crate::graph_payload::Sections<'m>);
 
 #[cfg(test)]
-fn stored_graph<'m>(store: &mut dyn crate::store::Store<'m>, records: &SMap<Name, Key>) -> Result<Result<StoredGraph<'m>, BackRefused>, CliError> {
+fn stored_graph<'m>(
+    store: &mut dyn crate::store::Store<'m>,
+    records: &SMap<Name, Key>,
+) -> Result<Result<StoredGraph<'m>, BackRefused>, CliError> {
     let Some(&key) = records.get(&Name::unit_graph()) else { return Ok(Err(BackRefused::NoKey)) };
     Ok(stored_graph_at(store, key)?.map(|(view, sections)| (key, view, sections)))
 }
 
 /// The graph's record at `key`, opened whole, and its two sections, borrowed from the store's
 /// mapping. `Err` names why not (rule 3).
-pub(crate) fn stored_graph_at<'m>(store: &mut dyn crate::store::Store<'m>, key: Key) -> Result<Result<(blaze_drive::record::WholeView<'m>, crate::graph_payload::Sections<'m>), BackRefused>, CliError> {
+pub(crate) fn stored_graph_at<'m>(
+    store: &mut dyn crate::store::Store<'m>,
+    key: Key,
+) -> Result<
+    Result<(blaze_drive::record::WholeView<'m>, crate::graph_payload::Sections<'m>), BackRefused>,
+    CliError,
+> {
     let name = Name::unit_graph();
     let Some(held) = store.get(key)? else { return Ok(Err(BackRefused::Missing { key })) };
     let view = match blaze_drive::record::open(held.bytes) {
@@ -1100,7 +1303,11 @@ impl Editions {
     /// The edition of the crate whose root folder is the deepest one holding `path`; `None`
     /// when no member crate's folder holds it.
     pub(crate) fn of(&self, path: &str) -> Option<blaze_surface::Edition> {
-        self.roots.iter().filter(|(folder, _)| path.starts_with(folder.as_str())).max_by_key(|(folder, _)| folder.len()).map(|(_, edition)| *edition)
+        self.roots
+            .iter()
+            .filter(|(folder, _)| path.starts_with(folder.as_str()))
+            .max_by_key(|(folder, _)| folder.len())
+            .map(|(_, edition)| *edition)
     }
 }
 
@@ -1110,7 +1317,10 @@ impl Editions {
 /// package's name and version) joined with the graph's units of that package, whose edition it
 /// takes. A list with no rows gives none. `Err` names why the record
 /// was not read (rule 3).
-pub(crate) fn stored_editions(store: &mut dyn crate::store::Store<'_>, records: &SMap<Name, Key>) -> Result<Result<Editions, BackRefused>, CliError> {
+pub(crate) fn stored_editions(
+    store: &mut dyn crate::store::Store<'_>,
+    records: &SMap<Name, Key>,
+) -> Result<Result<Editions, BackRefused>, CliError> {
     let (key, _, sections) = match stored_graph(store, records)? {
         Ok(found) => found,
         Err(why) => return Ok(Err(why)),
@@ -1130,7 +1340,14 @@ pub(crate) fn stored_editions(store: &mut dyn crate::store::Store<'_>, records: 
             continue;
         }
         let Some((package, version)) = list.env_facts(r).package else { continue };
-        let Some(unit) = decoded.graph.units.iter().find(|unit| unit.name.as_str() == package && unit.version.as_str() == version) else { continue };
+        let Some(unit) = decoded
+            .graph
+            .units
+            .iter()
+            .find(|unit| unit.name.as_str() == package && unit.version.as_str() == version)
+        else {
+            continue;
+        };
         // `/0/a/src/lib.rs`: the checkout's tree, then the file; its folder is the crate's.
         let Some(file) = list.root(r).strip_prefix("/0/") else { continue };
         let folder = match file.rsplit_once('/') {
@@ -1168,7 +1385,8 @@ pub(crate) fn stored_editions(store: &mut dyn crate::store::Store<'_>, records: 
 /// only its whole cell): readers place a settled read at the crate's cell only where the mark
 /// is defined (engine_scope_reads.rs `ReadGrains::new`), the way a `CrateScope` task's `CELLS`
 /// mark says it defines its cell table.
-pub(crate) const CRATE_CELLS: blaze_drive::cells::Cell = blaze_drive::cells::Cell([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+pub(crate) const CRATE_CELLS: blaze_drive::cells::Cell =
+    blaze_drive::cells::Cell([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
 /// The `UnitGraph` cell of the crate keyed `key`: the first 16 bytes of a hash of the key under
 /// its own domain (never the `WHOLE`, `CRATE_CELLS` or another small constant cell: a hash
@@ -1189,7 +1407,11 @@ pub(crate) fn crate_cell_id(key: &blaze_ids::id::CrateItemKey) -> blaze_engine::
 /// the record's `out`) and each crate's ([`crate_cell`]), appended to `into` (the caller sorts
 /// its defines once, `Defines::sorted`'s rule). `payload` is the graph record's payload
 /// (graph_payload.rs `sections`). Even a zero-row crate list has a header.
-pub(crate) fn crate_cells(payload: &[u8], out: ContentId, into: &mut blaze_engine::SVec<(blaze_drive::cells::Cell, ContentId)>) -> Result<(), PayloadError> {
+pub(crate) fn crate_cells(
+    payload: &[u8],
+    out: ContentId,
+    into: &mut blaze_engine::SVec<(blaze_drive::cells::Cell, ContentId)>,
+) -> Result<(), PayloadError> {
     use blaze_world::crate_list::CrateGraph;
     let Some(list) = crate::graph_payload::sections(payload)?.crates()? else {
         return Err(PayloadError::Form("missing crate list"));
@@ -1199,7 +1421,10 @@ pub(crate) fn crate_cells(payload: &[u8], out: ContentId, into: &mut blaze_engin
         let key = list.key(at);
         let mut h = blaze_ids::Hasher::new("blaze unit graph crate cell digest 1");
         let root = list.root(at);
-        let parsed = root.strip_prefix('/').and_then(|s| s.split_once('/')).and_then(|(tree, rel)| Some((tree.parse::<usize>().ok()?, rel)));
+        let parsed = root
+            .strip_prefix('/')
+            .and_then(|s| s.split_once('/'))
+            .and_then(|(tree, rel)| Some((tree.parse::<usize>().ok()?, rel)));
         match parsed.and_then(|(k, rel)| list.tree(k).map(|row| (row, rel))) {
             Some((row, rel)) => {
                 // Hash the crate key, tree-relative root path, pack origin, and pack file tree,
@@ -1230,8 +1455,7 @@ pub(crate) fn crate_cells(payload: &[u8], out: ContentId, into: &mut blaze_engin
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, Record, Name, NamesError, PayloadError, TaskFailure, crate_cells,
-        seal_world,
+        ContentId, Name, NamesError, PayloadError, Record, TaskFailure, crate_cells, seal_world,
     };
 
     #[test]
@@ -1239,8 +1463,15 @@ mod tests {
         let mut owed = Vec::new();
         let name = Name::unit_graph();
         let error = seal_world(Record::new(name), Err(NamesError::NoMembers), &mut owed)
-            .err().expect("no record without a world");
-        assert_eq!(error.failure, TaskFailure { name, why: blaze_drive::Why::Refused { what: "the names world", rule: "names.rs" } });
+            .err()
+            .expect("no record without a world");
+        assert_eq!(
+            error.failure,
+            TaskFailure {
+                name,
+                why: blaze_drive::Why::Refused { what: "the names world", rule: "names.rs" }
+            }
+        );
         assert!(error.words.expect("diagnostic").contains("no member's directory"));
         assert!(owed.is_empty());
     }
@@ -1257,7 +1488,10 @@ mod tests {
     fn graph_cells_refuse_a_payload_without_a_crate_list() {
         let payload = crate::graph_payload::join(b"graph", &[]);
         let mut cells = blaze_engine::SVec::new();
-        assert_eq!(crate_cells(&payload, ContentId([0; 32]), &mut cells), Err(PayloadError::Form("missing crate list")));
+        assert_eq!(
+            crate_cells(&payload, ContentId([0; 32]), &mut cells),
+            Err(PayloadError::Form("missing crate list"))
+        );
         assert!(cells.is_empty());
     }
 }

@@ -4,11 +4,11 @@
 
 use std::vec::Vec;
 
-use blaze_ids::id::ItemKey;
 use super::{N, Solved, V, World, solve};
 use crate::{
-    AmbiguityKind, DefKind, Edition, CallShape, Namespace, ScopeError, Unresolved, Visibility,
+    AmbiguityKind, CallShape, DefKind, Edition, Namespace, ScopeError, Unresolved, Visibility,
 };
+use blaze_ids::id::ItemKey;
 
 fn solved(w: &World) -> Solved {
     match solve(w, None) {
@@ -26,8 +26,18 @@ fn macro_error(s: &Solved, m: ItemKey, call: ItemKey) -> Option<Unresolved> {
 
 const MODS: [N; 12] = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11"];
 const PATHS: [&str; 12] = [
-    "crate::m0", "crate::m1", "crate::m2", "crate::m3", "crate::m4", "crate::m5", "crate::m6",
-    "crate::m7", "crate::m8", "crate::m9", "crate::m10", "crate::m11",
+    "crate::m0",
+    "crate::m1",
+    "crate::m2",
+    "crate::m3",
+    "crate::m4",
+    "crate::m5",
+    "crate::m6",
+    "crate::m7",
+    "crate::m8",
+    "crate::m9",
+    "crate::m10",
+    "crate::m11",
 ];
 const FUNS: [N; 12] = ["f0", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11"];
 
@@ -78,7 +88,6 @@ fn derive_helpers_scope_the_attributes_after_them() {
     assert_eq!(macro_error(&s, root, after), None, "{:?}", s.errors(root));
     assert_eq!(macro_error(&s, root, other_item), Some(Unresolved::NotFound));
     assert_eq!(macro_error(&s, root, before), Some(Unresolved::NotFound));
-    
 }
 
 /// Rule: a built-in attribute is inert, and an attribute macro of a nearer scope with its
@@ -106,7 +115,10 @@ fn builtin_attributes_are_inert_and_shadowing_them_is_ambiguous() {
     w.use_(m, "super::inline", V::Priv);
     w.use_(m, "super::test", V::Priv);
     let s = solved(&w);
-    assert_eq!(macro_error(&s, m, shadowed), Some(Unresolved::Ambiguous(AmbiguityKind::BuiltinAttr)));
+    assert_eq!(
+        macro_error(&s, m, shadowed),
+        Some(Unresolved::Ambiguous(AmbiguityKind::BuiltinAttr))
+    );
     assert_eq!(macro_error(&s, m, test), None, "`test` is a prelude macro: {:?}", s.errors(m));
     assert_eq!(macro_error(&s, n, inline), None, "{:?}", s.errors(n));
 }
@@ -133,7 +145,12 @@ fn an_anonymous_reexport_cannot_widen_the_traits_visibility() {
     let root = w.root(1, Edition::E2021);
     let a = w.module(root, "a", V::Pub);
     w.item(a, "T", Namespace::Types, DefKind::Trait, V::Priv);
-    w.use_leaf(a, "self::T", crate::UseForm::Named { rename: crate::Rename::Underscore, types_only: false }, V::Pub);
+    w.use_leaf(
+        a,
+        "self::T",
+        crate::UseForm::Named { rename: crate::Rename::Underscore, types_only: false },
+        V::Pub,
+    );
     let s = solved(&w);
     assert!(s.errors(a).iter().any(|e| matches!(e, ScopeError::WiderReexport { .. })));
     assert_eq!(s.scope(a).traits[0].vis, Visibility::Restricted(a));
@@ -186,7 +203,13 @@ fn a_macro_path_through_a_root_import() {
     let mut w = World::new();
     let root = w.root(1, Edition::E2024);
     let macros = w.module_with(root, "macros", V::Priv, true, false);
-    let mac = w.item(macros, "cfg_select", Namespace::Macros, DefKind::Macro(crate::MacroShapes::FN_LIKE), V::Pub);
+    let mac = w.item(
+        macros,
+        "cfg_select",
+        Namespace::Macros,
+        DefKind::Macro(crate::MacroShapes::FN_LIKE),
+        V::Pub,
+    );
     let p = w.module(root, "prelude", V::Pub);
     w.glob(p, "crate::macros", V::Pub);
     w.cr(root).head.prelude = Some(p);
@@ -274,7 +297,13 @@ fn dollar_crate_visibility_requires_the_defining_crate() {
     let vis = |name: N| s.scope(b).get(Namespace::Values, name).map(|b| b.vis);
     assert_eq!(vis("local"), Some(Visibility::Restricted(a)));
     assert_eq!(vis("foreign"), Some(Visibility::Restricted(b)));
-    assert_eq!(s.errors(b).iter().filter(|e| matches!(e, ScopeError::RestrictedNotAncestor { .. })).count(), 1);
+    assert_eq!(
+        s.errors(b)
+            .iter()
+            .filter(|e| matches!(e, ScopeError::RestrictedNotAncestor { .. }))
+            .count(),
+        1
+    );
 }
 
 /// A restriction must use each ancestor’s own name, even through chains of aliases.
@@ -306,8 +335,11 @@ fn pub_in_rejects_aliases_for_every_binding_kind() {
     assert_eq!(vis("limited"), vis("g"));
     assert_eq!(s.binding(b, Namespace::Values, "from_glob").map(|p| p.vis), vis("f"));
     assert_eq!(s.scope(b).get(Namespace::Types, "this").map(|p| p.vis), vis("f"));
-    let bad: Vec<_> =
-        s.errors(b).iter().filter(|e| matches!(e, ScopeError::RestrictedNotAncestor { .. })).collect();
+    let bad: Vec<_> = s
+        .errors(b)
+        .iter()
+        .filter(|e| matches!(e, ScopeError::RestrictedNotAncestor { .. }))
+        .collect();
     assert_eq!(bad.len(), 7, "{:?}", s.errors(b));
     assert_eq!(s.errors(b).len(), bad.len(), "{:?}", s.errors(b));
 }

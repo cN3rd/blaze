@@ -156,7 +156,9 @@ pub enum NoEdition {
 impl fmt::Display for NoEdition {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NoEdition::Retired => f.write_str("a blaze edition, and the blaze editions were retired: write `edition = \"2024\"`"),
+            NoEdition::Retired => f.write_str(
+                "a blaze edition, and the blaze editions were retired: write `edition = \"2024\"`",
+            ),
             NoEdition::Unknown => f.write_str("none of `2015`, `2018`, `2021` or `2024`"),
         }
     }
@@ -369,7 +371,6 @@ impl Extensions {
     pub const fn is_none(self) -> bool {
         self.bits == 0
     }
-
 }
 
 /// Source file extensions recognized by Blaze: `.rs`.
@@ -408,13 +409,17 @@ pub fn is_root_file_name(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edition, Extensions, NoEdition, PackageEdition, ParseEditionError, UnsafeHazard, UnsafeHazardSet, VerificationEnabled};
+    use super::{
+        Edition, Extensions, NoEdition, PackageEdition, ParseEditionError, UnsafeHazard,
+        UnsafeHazardSet, VerificationEnabled,
+    };
 
     #[test]
     fn hazard_names_and_bits_are_exact() {
         const BOUNDS: Option<UnsafeHazard> = UnsafeHazard::from_name("bounds");
         assert_eq!(BOUNDS, Some(UnsafeHazard::Bounds));
-        let names = ["bounds", "ptr", "ffi", "transmute", "uninit", "union_field", "inline_asm", "sync"];
+        let names =
+            ["bounds", "ptr", "ffi", "transmute", "uninit", "union_field", "inline_asm", "sync"];
         let bits = [1, 2, 4, 8, 16, 32, 64, 128];
         for ((hazard, name), bit) in UnsafeHazard::ALL.into_iter().zip(names).zip(bits) {
             assert_eq!(hazard.name(), name);
@@ -494,8 +499,17 @@ mod tests {
     /// is an error that names it and what is known.
     #[test]
     fn a_manifest_value_is_a_rust_edition_or_an_error() {
-        for (written, syntax) in [("2015", Edition::Edition2015), ("2018", Edition::Edition2018), ("2021", Edition::Edition2021), ("2024", Edition::Edition2024)] {
-            assert_eq!(PackageEdition::of_manifest(written), Ok(PackageEdition { syntax }), "{written}");
+        for (written, syntax) in [
+            ("2015", Edition::Edition2015),
+            ("2018", Edition::Edition2018),
+            ("2021", Edition::Edition2021),
+            ("2024", Edition::Edition2024),
+        ] {
+            assert_eq!(
+                PackageEdition::of_manifest(written),
+                Ok(PackageEdition { syntax }),
+                "{written}"
+            );
         }
         for retired in ["blaze-2026.11", "blaze-2027", "blaze-"] {
             assert_eq!(PackageEdition::of_manifest(retired), Err(NoEdition::Retired), "{retired}");
@@ -506,5 +520,4 @@ mod tests {
         assert_eq!("2019".parse::<Edition>(), Err(ParseEditionError(())));
         assert_eq!("2021".parse::<Edition>(), Ok(Edition::Edition2021));
     }
-
 }

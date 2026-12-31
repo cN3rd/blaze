@@ -47,7 +47,11 @@ fn check_path(segments: &[&str]) -> (crate::Checked<'static>, ItemKey, ItemKey) 
 
 /// The E0425 findings of a check: each one's name and reason.
 fn e0425(c: &crate::Checked<'_>) -> Vec<(Option<Name>, Option<Because>)> {
-    c.diags.iter().filter(|d| d.code == DiagCode::UnresolvedPath).map(|d| (d.name, d.because)).collect()
+    c.diags
+        .iter()
+        .filter(|d| d.code == DiagCode::UnresolvedPath)
+        .map(|d| (d.name, d.because))
+        .collect()
 }
 
 /// Prints nothing; fails with "nope::new: [..]" when the finding names `new` (the last
@@ -57,7 +61,12 @@ fn a_missing_first_segment_is_the_one_named() {
     let (c, _, _) = check_path(&["nope", "new"]);
     let found = e0425(&c);
     let want = PathMiss::At { segment: 0, after: None, why: MissWhy::NotFound };
-    assert_eq!(found, [(Some(Name::of("nope")), Some(Because::Path(want)))], "nope::new: {:?}", c.diags);
+    assert_eq!(
+        found,
+        [(Some(Name::of("nope")), Some(Because::Path(want)))],
+        "nope::new: {:?}",
+        c.diags
+    );
 }
 
 /// Prints nothing; fails with "Tr::missing: [..]" when the finding does not say segment 1
@@ -67,14 +76,28 @@ fn a_missing_first_segment_is_the_one_named() {
 #[test]
 fn a_missing_last_segment_after_a_found_type_names_both() {
     let (c, tr, _) = check_path(&["Tr", "missing"]);
-    let want = PathMiss::At { segment: 1, after: Some(PathPrefix::Def(Def::Trait(tr))), why: MissWhy::NotFound };
-    assert_eq!(e0425(&c), [(Some(Name::of("missing")), Some(Because::Path(want)))], "Tr::missing: {:?}", c.diags);
+    let want = PathMiss::At {
+        segment: 1,
+        after: Some(PathPrefix::Def(Def::Trait(tr))),
+        why: MissWhy::NotFound,
+    };
+    assert_eq!(
+        e0425(&c),
+        [(Some(Name::of("missing")), Some(Because::Path(want)))],
+        "Tr::missing: {:?}",
+        c.diags
+    );
 
     let (c, _, rc) = check_path(&["Rc", "new"]);
     assert!(e0425(&c).is_empty(), "Rc::new is no E0425: {:?}", c.diags);
-    let no_method: Vec<_> = c.diags.iter().filter(|d| d.code == DiagCode::NoMethod).map(|d| d.name).collect();
+    let no_method: Vec<_> =
+        c.diags.iter().filter(|d| d.code == DiagCode::NoMethod).map(|d| d.name).collect();
     assert_eq!(no_method, [Some(Name::of("new"))], "Rc::new: {:?}", c.diags);
-    assert!(c.diags.iter().any(|d| d.code == DiagCode::NoMethod && d.found.is_some()), "Rc::new names no type: {:?} (Rc is {rc:?})", c.diags);
+    assert!(
+        c.diags.iter().any(|d| d.code == DiagCode::NoMethod && d.found.is_some()),
+        "Rc::new names no type: {:?} (Rc is {rc:?})",
+        c.diags
+    );
 }
 
 /// CONTROL: a one-segment path's failing segment is its last, so the name is the one the
@@ -83,5 +106,10 @@ fn a_missing_last_segment_after_a_found_type_names_both() {
 fn control_a_one_segment_miss_names_the_same_segment_as_before() {
     let (c, _, _) = check_path(&["missing"]);
     let want = PathMiss::At { segment: 0, after: None, why: MissWhy::NotFound };
-    assert_eq!(e0425(&c), [(Some(Name::of("missing")), Some(Because::Path(want)))], "missing: {:?}", c.diags);
+    assert_eq!(
+        e0425(&c),
+        [(Some(Name::of("missing")), Some(Because::Path(want)))],
+        "missing: {:?}",
+        c.diags
+    );
 }

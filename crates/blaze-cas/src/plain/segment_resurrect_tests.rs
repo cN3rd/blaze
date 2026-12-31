@@ -18,10 +18,10 @@
 use core::{fmt, time::Duration};
 use std::alloc::Global;
 
-use blaze_core::{FileName, wait::Deadline};
-use crate::storage::{Faults};
-use crate::instructions::{Completion, Executor, Effect};
+use crate::instructions::{Completion, Effect, Executor};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::{FileName, wait::Deadline};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     exec::RecordRef,
@@ -36,8 +36,7 @@ use super::{
         ROOT_LIFE_NS, SMALL_SEGMENT_COALESCE_BYTES, TAGS, TIER_SEGMENTS_MOST, TierPlant, Tiers,
         WINDOW,
     },
-    format,
-    test_root,
+    format, test_root,
 };
 use crate::{Key, must_ok, must_some};
 
@@ -83,7 +82,10 @@ fn key_of(id: u32) -> Key {
 fn payload_of(id: u32, len: usize) -> std::vec::Vec<u8> {
     let mut out = std::vec::Vec::with_capacity(len);
     for i in 0..len {
-        out.push(((id as usize).wrapping_mul(41).wrapping_add(i).wrapping_mul(17) ^ 0x5a).to_le_bytes()[0]);
+        out.push(
+            ((id as usize).wrapping_mul(41).wrapping_add(i).wrapping_mul(17) ^ 0x5a).to_le_bytes()
+                [0],
+        );
     }
     out
 }
@@ -152,12 +154,22 @@ enum ResurrectBroken {
 impl fmt::Display for ResurrectBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ResurrectBroken::ReaderOpenFailed { step, why } => write!(f, "{step}: fresh reader open failed: {why}"),
-            ResurrectBroken::MissingSegmentOnDisk { step, id } => write!(f, "{step}: manifest names seg-{id:016x} missing on disk"),
-            ResurrectBroken::MissingRecord { step, key } => write!(f, "{step}: committed record {key:?} missing from reader"),
-            ResurrectBroken::CorruptRecord { step, key } => write!(f, "{step}: committed record {key:?} bytes disagreed"),
+            ResurrectBroken::ReaderOpenFailed { step, why } => {
+                write!(f, "{step}: fresh reader open failed: {why}")
+            }
+            ResurrectBroken::MissingSegmentOnDisk { step, id } => {
+                write!(f, "{step}: manifest names seg-{id:016x} missing on disk")
+            }
+            ResurrectBroken::MissingRecord { step, key } => {
+                write!(f, "{step}: committed record {key:?} missing from reader")
+            }
+            ResurrectBroken::CorruptRecord { step, key } => {
+                write!(f, "{step}: committed record {key:?} bytes disagreed")
+            }
             ResurrectBroken::Store { doing, why } => write!(f, "{doing}: {why}"),
-            ResurrectBroken::Stalled { doing, phase } => write!(f, "{doing}: stalled in phase {phase}"),
+            ResurrectBroken::Stalled { doing, phase } => {
+                write!(f, "{doing}: stalled in phase {phase}")
+            }
         }
     }
 }
@@ -299,7 +311,9 @@ fn verify_reader_oracle(
     let mut reader = Plain::new(cfg(d, n, boot, false, liveness, root), root);
     let mut effects = Vec::new();
     reader.open_whole(&mut effects);
-    if let Err(Broken::Oracle(ResurrectBroken::Store { why, .. })) = settle_r(sim, &mut reader, &mut effects, step) {
+    if let Err(Broken::Oracle(ResurrectBroken::Store { why, .. })) =
+        settle_r(sim, &mut reader, &mut effects, step)
+    {
         return Err(broke_r(ResurrectBroken::ReaderOpenFailed { step, why }));
     }
     for row in reader.named_rows() {
@@ -322,7 +336,12 @@ fn verify_reader_oracle(
             match reader.find_newest(Namespace::LOCAL, k, wall, &mut fx) {
                 Ok(super::Probe::Hit(found)) => Some(reader.got(found).bytes),
                 Ok(super::Probe::Absent) => None,
-                Ok(super::Probe::Map) => return Err(broke_r(ResurrectBroken::Stalled { doing: step, phase: "eager find_newest needed map" })),
+                Ok(super::Probe::Map) => {
+                    return Err(broke_r(ResurrectBroken::Stalled {
+                        doing: step,
+                        phase: "eager find_newest needed map",
+                    }));
+                }
                 Err(why) => return Err(broke_r(ResurrectBroken::Store { doing: step, why })),
             }
         } else {
@@ -375,14 +394,21 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
 
             // Commit `seg-X` containing `(k1, k2)` rooted under `"r.x"`.
             let seg_x_id = {
-                let mut w = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
-                w.put(k1, Namespace::LOCAL, TAG, &p1).map_err(|e| broke_r(ResurrectBroken::Store { doing: "put k1", why: e.into_store(TAG) }))?;
-                w.put(k2, Namespace::LOCAL, TAG, &p2).map_err(|e| broke_r(ResurrectBroken::Store { doing: "put k2", why: e.into_store(TAG) }))?;
+                let mut w =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                w.put(k1, Namespace::LOCAL, TAG, &p1).map_err(|e| {
+                    broke_r(ResurrectBroken::Store { doing: "put k1", why: e.into_store(TAG) })
+                })?;
+                w.put(k2, Namespace::LOCAL, TAG, &p2).map_err(|e| {
+                    broke_r(ResurrectBroken::Store { doing: "put k2", why: e.into_store(TAG) })
+                })?;
                 w.release_lease();
                 let c = commit_r(&mut sim, &mut w, "commit seg-X")?;
                 let seg_id = must_some(c, "seg-X committed");
-                let mut w2 = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
-                w2.root_for("r.x", &[k1, k2], ROOT_LIFE_NS).map_err(|why| broke_r(ResurrectBroken::Store { doing: "root r.x", why }))?;
+                let mut w2 =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                w2.root_for("r.x", &[k1, k2], ROOT_LIFE_NS)
+                    .map_err(|why| broke_r(ResurrectBroken::Store { doing: "root r.x", why }))?;
                 w2.release_lease();
                 commit_r(&mut sim, &mut w2, "commit root r.x")?;
                 seg_id
@@ -391,12 +417,15 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // Age `seg-X` past `WINDOW` so `Liveness::Reached` pruning will sweep it once unrooted.
             let mut last_kg = key_of(1000);
             for g in 0..(must_ok(u32::try_from(WINDOW), "window fits u32") + 2) {
-                let mut w = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                let mut w =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
                 let kg = key_of(1000 + g);
                 last_kg = kg;
-                w.put(kg, Namespace::LOCAL, TAG, &payload_of(1000 + g, 64))
-                    .map_err(|e| broke_r(ResurrectBroken::Store { doing: "put age", why: e.into_store(TAG) }))?;
-                w.root_for("r.age", &[kg], ROOT_LIFE_NS).map_err(|why| broke_r(ResurrectBroken::Store { doing: "root age", why }))?;
+                w.put(kg, Namespace::LOCAL, TAG, &payload_of(1000 + g, 64)).map_err(|e| {
+                    broke_r(ResurrectBroken::Store { doing: "put age", why: e.into_store(TAG) })
+                })?;
+                w.root_for("r.age", &[kg], ROOT_LIFE_NS)
+                    .map_err(|why| broke_r(ResurrectBroken::Store { doing: "root age", why }))?;
                 w.release_lease();
                 commit_r(&mut sim, &mut w, "commit age")?;
             }
@@ -405,17 +434,21 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // Root `"r.a"` names `[k1, k2, last_kg]` so its own root record is brand new (written
             // upfront by A) while `last_kg` remains live under `"r.age"`, ensuring `carry()`
             // carries ONLY `(k1, k2)` — hashing to the exact unlinked `seg-X`!
-            let mut proc_a = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, plant, &root)?;
+            let mut proc_a =
+                open_r(&mut sim, d, &mut next_id, boot, durable, liveness, plant, &root)?;
             proc_a.set_stream_commits(stream_commits);
             if large_seg {
                 proc_a.set_commit_piece_bytes(4096);
             }
-            proc_a.root_for("r.a", &[k1, k2, last_kg], ROOT_LIFE_NS).map_err(|why| broke_r(ResurrectBroken::Store { doing: "root r.a", why }))?;
+            proc_a
+                .root_for("r.a", &[k1, k2, last_kg], ROOT_LIFE_NS)
+                .map_err(|why| broke_r(ResurrectBroken::Store { doing: "root r.a", why }))?;
             proc_a.release_lease();
 
             // Process B unsets `"r.x"`, sweeps & retires `seg-X`, advances past `GRACE_NS`, unlinks `seg-X`!
             {
-                let mut b = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                let mut b =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
                 b.unroot("r.x");
                 b.release_lease();
                 commit_r(&mut sim, &mut b, "unset r.x")?;
@@ -432,7 +465,10 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // `carry()` copies `(k1, k2)` from `A.maps` -> hashes to `seg-X` -> `already_named`!
             commit_r(&mut sim, &mut proc_a, "proc A commit carry->already_named")?;
             if plant == Plant::None {
-                assert!(proc_a.materialize_rounds() > 0, "carry() must trigger materialize_already_named for unlinked seg-X");
+                assert!(
+                    proc_a.materialize_rounds() > 0,
+                    "carry() must trigger materialize_already_named for unlinked seg-X"
+                );
             }
 
             tape.reached("carry_already_named_unlinked");
@@ -464,47 +500,69 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             let val2 = payload_of(502, 32);
 
             let seg_x_id = {
-                let mut w = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                let mut w =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
                 let mut batch = Batch::new(Namespace::LOCAL);
-                batch.put(pkey, ptag, &val1).map_err(|e| broke_r(ResurrectBroken::Store { doing: "put p=v1", why: e.into_store(ptag) }))?;
+                batch.put(pkey, ptag, &val1).map_err(|e| {
+                    broke_r(ResurrectBroken::Store { doing: "put p=v1", why: e.into_store(ptag) })
+                })?;
                 let c = commit_batch_r(&mut sim, &mut w, &[&batch], "commit p=v1")?;
                 must_some(c, "p=v1 committed")
             };
             {
-                let mut w = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                let mut w =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
                 let mut batch = Batch::new(Namespace::LOCAL);
-                batch.put(pkey, ptag, &val2).map_err(|e| broke_r(ResurrectBroken::Store { doing: "put p=v2", why: e.into_store(ptag) }))?;
+                batch.put(pkey, ptag, &val2).map_err(|e| {
+                    broke_r(ResurrectBroken::Store { doing: "put p=v2", why: e.into_store(ptag) })
+                })?;
                 commit_batch_r(&mut sim, &mut w, &[&batch], "commit p=v2")?;
             }
 
             // Process A opens while `seg-X` is still live (`A.by_id` has `seg-X`!).
-            let mut proc_a = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, plant, &root)?;
+            let mut proc_a =
+                open_r(&mut sim, d, &mut next_id, boot, durable, liveness, plant, &root)?;
             proc_a.set_stream_commits(stream_commits);
 
             // Add enough tier-0 segments so Process B merges and retires `seg-X`, then unlink past `GRACE_NS`.
             for i in 0..u32::try_from(TIER_SEGMENTS_MOST).expect("integer must fit") {
-                let mut w = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
-                w.put(key_of(600 + i), Namespace::LOCAL, TAG, &payload_of(600 + i, 64))
-                    .map_err(|e| broke_r(ResurrectBroken::Store { doing: "put fill", why: e.into_store(TAG) }))?;
+                let mut w =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                w.put(key_of(600 + i), Namespace::LOCAL, TAG, &payload_of(600 + i, 64)).map_err(
+                    |e| {
+                        broke_r(ResurrectBroken::Store {
+                            doing: "put fill",
+                            why: e.into_store(TAG),
+                        })
+                    },
+                )?;
                 commit_r(&mut sim, &mut w, "commit fill")?;
             }
             compact_all_r(&mut sim, d, &mut next_id, boot, durable, liveness, &root)?;
             if tape.coin("retired file lost before grace expires") {
                 // A retired row is a cleanup obligation. It can outlive the
                 // bytes, including when the name vanished outside the store.
-                let view = open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
-                assert!(view.manifest_for_test().retired.iter().any(|r| !r.log && r.id == seg_x_id));
+                let view =
+                    open_r(&mut sim, d, &mut next_id, boot, durable, liveness, Plant::None, &root)?;
+                assert!(
+                    view.manifest_for_test().retired.iter().any(|r| !r.log && r.id == seg_x_id)
+                );
                 sim.delete(&seg_file(d, seg_x_id));
             } else {
                 sim.advance(Duration::from_nanos(GRACE_NS + 2_000_000_000));
                 compact_all_r(&mut sim, d, &mut next_id, boot, durable, liveness, &root)?;
             }
 
-            assert!(!sim.exists(&seg_file(d, seg_x_id)), "setup: pointer seg-X must be unlinked before A commits");
+            assert!(
+                !sim.exists(&seg_file(d, seg_x_id)),
+                "setup: pointer seg-X must be unlinked before A commits"
+            );
 
             // Process A puts `P = val1` (newest in A's view is `val2`, so kept!) -> hashes to `seg-X`!
             let mut batch_a = Batch::new(Namespace::LOCAL);
-            batch_a.put(pkey, ptag, &val1).map_err(|e| broke_r(ResurrectBroken::Store { doing: "A put p=v1", why: e.into_store(ptag) }))?;
+            batch_a.put(pkey, ptag, &val1).map_err(|e| {
+                broke_r(ResurrectBroken::Store { doing: "A put p=v1", why: e.into_store(ptag) })
+            })?;
             commit_batch_r(&mut sim, &mut proc_a, &[&batch_a], "proc A pointer already_named")?;
 
             tape.reached("pointer_already_named_unlinked");
@@ -545,36 +603,58 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             let mut n4 = 1u64;
             let d4 = "plain-resurrect-nc-tier";
 
-            let mut w1 = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
-            let mut w2 = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
-            w1.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| broke_r(ResurrectBroken::Store { doing: "w1c put", why: e.into_store(TAG) }))?;
+            let mut w1 =
+                open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
+            let mut w2 =
+                open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
+            w1.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| {
+                broke_r(ResurrectBroken::Store { doing: "w1c put", why: e.into_store(TAG) })
+            })?;
             w1.release_lease();
-            let seg_same4 = must_some(commit_r(&mut d4_sim, &mut w1, "w1c commit")?, "seg_same4 committed"); // tier 0, dense!
+            let seg_same4 =
+                must_some(commit_r(&mut d4_sim, &mut w1, "w1c commit")?, "seg_same4 committed"); // tier 0, dense!
 
             // Commit root `"r.same"` in its own dense (>82% live) tier-0 segment BEFORE `seg_sparse4`
             // so BOTH dense tier-0 segments precede `seg_sparse4`, leaving `seg_sparse4` as the sole
             // segment swept by `gc_a`'s sparse sweep!
             {
-                let mut w3 = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
-                w3.put(k_anchor, Namespace::LOCAL, TAG, &p_anchor).map_err(|e| broke_r(ResurrectBroken::Store { doing: "w3 put anchor", why: e.into_store(TAG) }))?;
-                w3.root_for("r.same", &[k_same, k_anchor], ROOT_LIFE_NS).map_err(|why| broke_r(ResurrectBroken::Store { doing: "root same4", why }))?;
+                let mut w3 =
+                    open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
+                w3.put(k_anchor, Namespace::LOCAL, TAG, &p_anchor).map_err(|e| {
+                    broke_r(ResurrectBroken::Store {
+                        doing: "w3 put anchor",
+                        why: e.into_store(TAG),
+                    })
+                })?;
+                w3.root_for("r.same", &[k_same, k_anchor], ROOT_LIFE_NS)
+                    .map_err(|why| broke_r(ResurrectBroken::Store { doing: "root same4", why }))?;
                 w3.release_lease();
                 commit_r(&mut d4_sim, &mut w3, "w3 commit root r.same")?;
             }
 
             // Commit `seg_sparse4` (opened before `w1`, so it still writes `k_same`) containing ONLY
             // `{k_same, k_junk}` so pruning `k_junk` yields `{k_same}` == `seg_same4` byte-for-byte!
-            w2.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| broke_r(ResurrectBroken::Store { doing: "w2c put same", why: e.into_store(TAG) }))?;
-            w2.put(k_junk, Namespace::LOCAL, TAG, &p_junk_big).map_err(|e| broke_r(ResurrectBroken::Store { doing: "w2c put junk", why: e.into_store(TAG) }))?;
+            w2.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| {
+                broke_r(ResurrectBroken::Store { doing: "w2c put same", why: e.into_store(TAG) })
+            })?;
+            w2.put(k_junk, Namespace::LOCAL, TAG, &p_junk_big).map_err(|e| {
+                broke_r(ResurrectBroken::Store { doing: "w2c put junk", why: e.into_store(TAG) })
+            })?;
             w2.release_lease();
-            let seg_sparse4 = must_some(commit_r(&mut d4_sim, &mut w2, "w2c commit")?, "seg_sparse4 committed"); // tier 1, sparse!
+            let seg_sparse4 =
+                must_some(commit_r(&mut d4_sim, &mut w2, "w2c commit")?, "seg_sparse4 committed"); // tier 1, sparse!
             assert_ne!(seg_same4, seg_sparse4);
 
             // Age past `WINDOW` using root-only renewals (zero new segments!).
             for g in 0..(must_ok(u32::try_from(WINDOW), "window fits u32") + 2) {
-                let mut w = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
-                w.root_for("r.same", &[k_same, k_anchor], ROOT_LIFE_NS + u64::from(g + 1) * 1_000_000)
-                    .map_err(|why| broke_r(ResurrectBroken::Store { doing: "age renew", why }))?;
+                let mut w =
+                    open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
+                w.root_for(
+                    "r.same",
+                    &[k_same, k_anchor],
+                    ROOT_LIFE_NS + u64::from(g + 1) * 1_000_000,
+                )
+                .map_err(|why| broke_r(ResurrectBroken::Store { doing: "age renew", why }))?;
                 w.release_lease();
                 commit_r(&mut d4_sim, &mut w, "age renew commit")?;
             }
@@ -585,7 +665,14 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             let mut gc_a = {
                 let n = n4;
                 n4 += 1;
-                let mut s = Plain::tiered(cfg(d4, n, boot, durable, liveness, &root), &root, plant, small_tiers, MERGE_BUFFER, INDEX_CHUNK);
+                let mut s = Plain::tiered(
+                    cfg(d4, n, boot, durable, liveness, &root),
+                    &root,
+                    plant,
+                    small_tiers,
+                    MERGE_BUFFER,
+                    INDEX_CHUNK,
+                );
                 let mut fx = Vec::new();
                 s.open_whole(&mut fx);
                 settle_r(&mut d4_sim, &mut s, &mut fx, "open gc_a")?;
@@ -621,10 +708,13 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // `small_tiers` (`<= 2048 B`), retiring `seg_same4` WITHOUT touching tier-1 `seg_sparse4`!
             let mut keep_expected = std::vec![(k_same, p_same)];
             for i in 0..u32::try_from(TIER_SEGMENTS_MOST).expect("integer must fit") {
-                let mut wt = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
+                let mut wt =
+                    open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
                 let kt = key_of(6000 + i);
                 let pt = payload_of(6000 + i, 64);
-                wt.put(kt, Namespace::LOCAL, TAG, &pt).map_err(|e| broke_r(ResurrectBroken::Store { doing: "wt4 put", why: e.into_store(TAG) }))?;
+                wt.put(kt, Namespace::LOCAL, TAG, &pt).map_err(|e| {
+                    broke_r(ResurrectBroken::Store { doing: "wt4 put", why: e.into_store(TAG) })
+                })?;
                 wt.release_lease();
                 commit_r(&mut d4_sim, &mut wt, "wt4 commit")?;
                 keep_expected.push((kt, pt));
@@ -632,13 +722,22 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             {
                 let n = n4;
                 n4 += 1;
-                let mut b = Plain::tiered(cfg(d4, n, boot, durable, liveness, &root), &root, Plant::None, small_tiers, MERGE_BUFFER, INDEX_CHUNK);
+                let mut b = Plain::tiered(
+                    cfg(d4, n, boot, durable, liveness, &root),
+                    &root,
+                    Plant::None,
+                    small_tiers,
+                    MERGE_BUFFER,
+                    INDEX_CHUNK,
+                );
                 let mut b_fx = Vec::new();
                 b.open_whole(&mut b_fx);
                 settle_r(&mut d4_sim, &mut b, &mut b_fx, "open b tiered")?;
                 b.handed();
                 let wall = d4_sim.wall_ns();
-                let started = b.fold_tiered_slice(wall, &mut b_fx).map_err(|why| broke_r(ResurrectBroken::Store { doing: "b fold_tiered", why }))?;
+                let started = b.fold_tiered_slice(wall, &mut b_fx).map_err(|why| {
+                    broke_r(ResurrectBroken::Store { doing: "b fold_tiered", why })
+                })?;
                 assert!(started, "tier 0 must have K+1 segments for B to merge seg_same4");
                 settle_r(&mut d4_sim, &mut b, &mut b_fx, "b settle fold")?;
                 b.release_lease();
@@ -647,7 +746,8 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // Advance past `GRACE_NS` and unlink `seg_same4`!
             d4_sim.advance(Duration::from_nanos(GRACE_NS + 2_000_000_000));
             {
-                let mut b = open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
+                let mut b =
+                    open_r(&mut d4_sim, d4, &mut n4, boot, durable, liveness, Plant::None, &root)?;
                 b.set_external_reader_since(None, d4_sim.wall_ns());
                 let mut b_fx = Vec::new();
                 if b.compact(&mut b_fx) {
@@ -655,7 +755,10 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
                     let _ = b.take_sliced();
                 }
             }
-            assert!(!d4_sim.exists(&seg_file(d4, seg_same4)), "setup: seg_same4 must be unlinked before gc_a finishes named_copy");
+            assert!(
+                !d4_sim.exists(&seg_file(d4, seg_same4)),
+                "setup: seg_same4 must be unlinked before gc_a finishes named_copy"
+            );
 
             // Now resume Compactor A: A finishes streaming `seg_sparse4` -> `named_copy` computes
             // `seg_same4` (which is in `A.by_id`!) -> under Plant::None renames `temp -> seg_same4`
@@ -663,7 +766,10 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
             // resurrects the unlinked `seg_same4` into `m.segments`!
             settle_r(&mut d4_sim, &mut gc_a, &mut a_fx, "gc_a finish named_copy")?;
             let sliced = gc_a.take_sliced();
-            assert!(sliced.is_some_and(|s| !s.aborted), "gc_a slice on tier-1 seg_sparse4 must land: {sliced:?}");
+            assert!(
+                sliced.is_some_and(|s| !s.aborted),
+                "gc_a slice on tier-1 seg_sparse4 must land: {sliced:?}"
+            );
 
             tape.reached("named_copy_already_named_unlinked");
             verify_reader_oracle(
@@ -689,17 +795,21 @@ fn resurrect_history(tape: &Tape, rplant: ResurrectPlant) -> ResurrectResult<()>
 /// cleanly and reads every committed record byte-for-byte.
 #[test]
 fn already_named_never_resurrects_unlinked_segment() {
-    blaze_sim::check(
-        SimConfig::cases(48).must_reach(RESURRECT_REACH),
-        |tape| resurrect_history(tape, ResurrectPlant::None),
-    );
+    blaze_sim::check(SimConfig::cases(48).must_reach(RESURRECT_REACH), |tape| {
+        resurrect_history(tape, ResurrectPlant::None)
+    });
 }
 
 /// Planted-bug control (rules 23, 43, 53): proves the DST oracle catches `Plant::AlreadyNamedResurrects`
 /// (the pre-fix blind push of `already_named` segments into `m.segments`).
 #[test]
 fn the_oracle_catches_already_named_resurrection() {
-    crate::check_fault_oracle(SimConfig::cases(48), ResurrectPlant::CASES, resurrect_history, ResurrectPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(48),
+        ResurrectPlant::CASES,
+        resurrect_history,
+        ResurrectPlant::catches,
+    );
 }
 
 // ---- DST 2: Atomic temp-file + rename for large (> SMALL_SEGMENT_COALESCE_BYTES) segment writes ----
@@ -741,10 +851,16 @@ impl fmt::Display for LargeWriteBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LargeWriteBroken::CanonicalExistsBeforeRename { step, len } => {
-                write!(f, "step {step}: canonical seg-<id> appeared on disk ({len} bytes) before RenameUnsynced")
+                write!(
+                    f,
+                    "step {step}: canonical seg-<id> appeared on disk ({len} bytes) before RenameUnsynced"
+                )
             }
             LargeWriteBroken::PartialOrZeroCanonicalSegment { step, got_len, want_len } => {
-                write!(f, "step {step}: crash left canonical seg-<id> at {got_len} bytes instead of {want_len}")
+                write!(
+                    f,
+                    "step {step}: crash left canonical seg-<id> at {got_len} bytes instead of {want_len}"
+                )
             }
             LargeWriteBroken::CorruptCanonicalSegment { step, why } => {
                 write!(f, "step {step}: crash left canonical seg-<id> failing check_segment: {why}")
@@ -753,7 +869,9 @@ impl fmt::Display for LargeWriteBroken {
                 write!(f, "step {step}: fresh reader failed after crash: {why}")
             }
             LargeWriteBroken::Store { doing, why } => write!(f, "{doing}: {why}"),
-            LargeWriteBroken::Stalled { doing, phase } => write!(f, "{doing}: stalled in phase {phase}"),
+            LargeWriteBroken::Stalled { doing, phase } => {
+                write!(f, "{doing}: stalled in phase {phase}")
+            }
         }
     }
 }
@@ -785,26 +903,30 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
     let mut sim = Sim::new(seed, Faults::default());
     let boot = 1u64;
 
-    let (records_data, piece_cap): (std::vec::Vec<(Key, std::vec::Vec<u8>)>, Option<usize>) = if real_over_2mib {
-        let limit = must_ok(usize::try_from(SMALL_SEGMENT_COALESCE_BYTES), "coalescing limit fits usize");
-        let pay_len = (limit / 2) + 64 * 1024; // 2 records => > 2.1 MiB!
-        (
-            std::vec![
-                (key_of(7001), payload_of(7001, pay_len)),
-                (key_of(7002), payload_of(7002, pay_len)),
-            ],
-            None,
-        )
-    } else {
-        (
-            std::vec![
-                (key_of(7101), payload_of(7101, 6_000)),
-                (key_of(7102), payload_of(7102, 6_000)),
-                (key_of(7103), payload_of(7103, 6_000)),
-            ],
-            Some(4096),
-        )
-    };
+    let (records_data, piece_cap): (std::vec::Vec<(Key, std::vec::Vec<u8>)>, Option<usize>) =
+        if real_over_2mib {
+            let limit = must_ok(
+                usize::try_from(SMALL_SEGMENT_COALESCE_BYTES),
+                "coalescing limit fits usize",
+            );
+            let pay_len = (limit / 2) + 64 * 1024; // 2 records => > 2.1 MiB!
+            (
+                std::vec![
+                    (key_of(7001), payload_of(7001, pay_len)),
+                    (key_of(7002), payload_of(7002, pay_len)),
+                ],
+                None,
+            )
+        } else {
+            (
+                std::vec![
+                    (key_of(7101), payload_of(7101, 6_000)),
+                    (key_of(7102), payload_of(7102, 6_000)),
+                    (key_of(7103), payload_of(7103, 6_000)),
+                ],
+                Some(4096),
+            )
+        };
 
     // Precompute exact canonical segment id, digest, and byte length from `format::seal_segment`.
     let refs: std::vec::Vec<(RecordRef, &[u8])> = records_data
@@ -812,13 +934,19 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
         .map(|(k, b)| (RecordRef { key: k.0, tag: TAG }, b.as_slice()))
         .collect();
     let mut expected_bytes = Default::default();
-    let expected_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs, &mut expected_bytes), "seal_segment");
+    let expected_desc =
+        must_ok(format::seal_segment(Namespace::LOCAL, &refs, &mut expected_bytes), "seal_segment");
     let expected_len = expected_bytes.len() as u64;
     let expected_id = format::Segment::of(&expected_desc, expected_len).id;
     let canonical = seg_file(d, expected_id);
 
-    let check_reader = |sim: &mut Sim, next_boot: u64, step: u32, doing: &'static str, done: &mut Vec<Completion>| {
-        let mut reader = Plain::new(cfg(d, 2, next_boot, durable, Liveness::Everything, &root), &root);
+    let check_reader = |sim: &mut Sim,
+                        next_boot: u64,
+                        step: u32,
+                        doing: &'static str,
+                        done: &mut Vec<Completion>| {
+        let mut reader =
+            Plain::new(cfg(d, 2, next_boot, durable, Liveness::Everything, &root), &root);
         let mut r_fx = Vec::new();
         reader.open_whole(&mut r_fx);
         for _ in 0..20_000u32 {
@@ -842,7 +970,8 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
     };
 
     // Open writer, put records, and start commit.
-    let mut writer = Plain::planted(cfg(d, 1, boot, durable, Liveness::Everything, &root), &root, plant);
+    let mut writer =
+        Plain::planted(cfg(d, 1, boot, durable, Liveness::Everything, &root), &root, plant);
     writer.set_stream_commits(stream_commits);
     if let Some(cap) = piece_cap {
         writer.set_commit_piece_bytes(cap);
@@ -868,9 +997,9 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
         }
     }
     for (k, bytes) in &records_data {
-        writer
-            .put(*k, Namespace::LOCAL, TAG, bytes)
-            .map_err(|e| broke_l(LargeWriteBroken::Store { doing: "put large", why: e.into_store(TAG) }))?;
+        writer.put(*k, Namespace::LOCAL, TAG, bytes).map_err(|e| {
+            broke_l(LargeWriteBroken::Store { doing: "put large", why: e.into_store(TAG) })
+        })?;
     }
     if fail_sync {
         sim.fail_syncs(dir(d));
@@ -923,7 +1052,13 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
         if real_over_2mib {
             tape.reached("large_real_over_2mib");
         }
-        return check_reader(&mut sim, next_boot, step, "reader open after sync failure", &mut done);
+        return check_reader(
+            &mut sim,
+            next_boot,
+            step,
+            "reader open after sync failure",
+            &mut done,
+        );
     }
 
     // Drive commit completion-by-completion until `cut_step` (or settle), inspecting `canonical` at
@@ -943,7 +1078,10 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
             }));
         }
         if let Some(why) = writer.broken() {
-            return Err(broke_l(LargeWriteBroken::Store { doing: "commit step", why: why.clone() }));
+            return Err(broke_l(LargeWriteBroken::Store {
+                doing: "commit step",
+                why: why.clone(),
+            }));
         }
         if writer.ready() && effects.is_empty() && sim.in_flight() == 0 {
             break;
@@ -1014,7 +1152,10 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
             Ok(desc) => {
                 return Err(broke_l(LargeWriteBroken::CorruptCanonicalSegment {
                     step,
-                    why: format!("digest mismatch: got {:?}, want {:?}", desc.digest, expected_desc.digest),
+                    why: format!(
+                        "digest mismatch: got {:?}, want {:?}",
+                        desc.digest, expected_desc.digest
+                    ),
                 }));
             }
             Err(why) => {
@@ -1036,17 +1177,21 @@ fn large_write_history(tape: &Tape, lplant: LargeWritePlant) -> LargeWriteResult
 /// any step NEVER leaves a 0-byte, partial, or torn canonical `seg-<id>` on disk.
 #[test]
 fn large_segment_crash_never_leaves_partial_canonical_segment() {
-    blaze_sim::check(
-        SimConfig::cases(96).must_reach(LARGE_WRITE_REACH),
-        |tape| large_write_history(tape, LargeWritePlant::None),
-    );
+    blaze_sim::check(SimConfig::cases(96).must_reach(LARGE_WRITE_REACH), |tape| {
+        large_write_history(tape, LargeWritePlant::None)
+    });
 }
 
 /// Planted-bug control (rules 23, 43, 53): proves the DST oracle catches `Plant::DirectCanonicalWrite`
 /// (the pre-fix direct `Truncate` + `WriteAt` on canonical `seg-<id>`).
 #[test]
 fn the_oracle_catches_direct_canonical_segment_write() {
-    crate::check_fault_oracle(SimConfig::cases(96), LargeWritePlant::CASES, large_write_history, LargeWritePlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(96),
+        LargeWritePlant::CASES,
+        large_write_history,
+        LargeWritePlant::catches,
+    );
 }
 
 // ---- DST 3: Rematerialization crashes/sync-failures & Unsynced staged rename barrier ----
@@ -1062,7 +1207,10 @@ enum RematPlant {
 }
 
 impl RematPlant {
-    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::SkipDataSync, Self::DirectCanonicalWrite, Self::UnsyncedRenameSkipsBarrier]);
+    const CASES: (Self, &'static [Self]) = (
+        Self::None,
+        &[Self::SkipDataSync, Self::DirectCanonicalWrite, Self::UnsyncedRenameSkipsBarrier],
+    );
 
     fn catches(self, error: &RematBroken) -> bool {
         match self {
@@ -1113,19 +1261,36 @@ impl fmt::Display for RematBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RematBroken::CanonicalExistsBeforeRename { step, len } => {
-                write!(f, "step {step}: canonical seg-<id> appeared on disk ({len} bytes) before RenameUnsynced")
+                write!(
+                    f,
+                    "step {step}: canonical seg-<id> appeared on disk ({len} bytes) before RenameUnsynced"
+                )
             }
             RematBroken::PartialOrZeroCanonicalSegment { step, got_len, want_len } => {
-                write!(f, "step {step}: crash left canonical seg-<id> at {got_len} bytes instead of {want_len}")
+                write!(
+                    f,
+                    "step {step}: crash left canonical seg-<id> at {got_len} bytes instead of {want_len}"
+                )
             }
             RematBroken::CorruptCanonicalSegment { step, why } => {
                 write!(f, "step {step}: crash left canonical seg-<id> failing check_segment: {why}")
             }
-            RematBroken::ReaderOpenFailed { step, why } => write!(f, "{step}: fresh reader open failed: {why}"),
-            RematBroken::LostReported { step, count } => write!(f, "{step}: fresh reader reported {count} lost durable segment(s)/manifest(s)"),
-            RematBroken::MissingSegmentOnDisk { step, id } => write!(f, "{step}: manifest names seg-{id:016x} missing/corrupt on disk"),
-            RematBroken::MissingRecord { step, key } => write!(f, "{step}: committed record {key:?} missing from reader"),
-            RematBroken::CorruptRecord { step, key } => write!(f, "{step}: committed record {key:?} bytes disagreed"),
+            RematBroken::ReaderOpenFailed { step, why } => {
+                write!(f, "{step}: fresh reader open failed: {why}")
+            }
+            RematBroken::LostReported { step, count } => write!(
+                f,
+                "{step}: fresh reader reported {count} lost durable segment(s)/manifest(s)"
+            ),
+            RematBroken::MissingSegmentOnDisk { step, id } => {
+                write!(f, "{step}: manifest names seg-{id:016x} missing/corrupt on disk")
+            }
+            RematBroken::MissingRecord { step, key } => {
+                write!(f, "{step}: committed record {key:?} missing from reader")
+            }
+            RematBroken::CorruptRecord { step, key } => {
+                write!(f, "{step}: committed record {key:?} bytes disagreed")
+            }
             RematBroken::Store { doing, why } => write!(f, "{doing}: {why}"),
             RematBroken::Stalled { doing, phase } => write!(f, "{doing}: stalled in phase {phase}"),
         }
@@ -1138,18 +1303,30 @@ fn broke_m(fault: RematBroken) -> Broken<RematBroken> {
     Broken::Oracle(fault)
 }
 
-fn map_r<T>( res: ResurrectResult<T>) -> RematResult<T> {
+fn map_r<T>(res: ResurrectResult<T>) -> RematResult<T> {
     let fault = match res {
         Ok(value) => return Ok(value),
         Err(fault) => fault,
     };
     Err(match fault {
-        Broken::Oracle(ResurrectBroken::Store { doing, why }) => broke_m(RematBroken::Store { doing, why }),
-        Broken::Oracle(ResurrectBroken::Stalled { doing, phase }) => broke_m(RematBroken::Stalled { doing, phase }),
-        Broken::Oracle(ResurrectBroken::ReaderOpenFailed { step, why }) => broke_m(RematBroken::ReaderOpenFailed { step, why }),
-        Broken::Oracle(ResurrectBroken::MissingSegmentOnDisk { step, id }) => broke_m(RematBroken::MissingSegmentOnDisk { step, id }),
-        Broken::Oracle(ResurrectBroken::MissingRecord { step, key }) => broke_m(RematBroken::MissingRecord { step, key }),
-        Broken::Oracle(ResurrectBroken::CorruptRecord { step, key }) => broke_m(RematBroken::CorruptRecord { step, key }),
+        Broken::Oracle(ResurrectBroken::Store { doing, why }) => {
+            broke_m(RematBroken::Store { doing, why })
+        }
+        Broken::Oracle(ResurrectBroken::Stalled { doing, phase }) => {
+            broke_m(RematBroken::Stalled { doing, phase })
+        }
+        Broken::Oracle(ResurrectBroken::ReaderOpenFailed { step, why }) => {
+            broke_m(RematBroken::ReaderOpenFailed { step, why })
+        }
+        Broken::Oracle(ResurrectBroken::MissingSegmentOnDisk { step, id }) => {
+            broke_m(RematBroken::MissingSegmentOnDisk { step, id })
+        }
+        Broken::Oracle(ResurrectBroken::MissingRecord { step, key }) => {
+            broke_m(RematBroken::MissingRecord { step, key })
+        }
+        Broken::Oracle(ResurrectBroken::CorruptRecord { step, key }) => {
+            broke_m(RematBroken::CorruptRecord { step, key })
+        }
         Broken::Harness(why) => Broken::Harness(why),
     })
 }
@@ -1175,10 +1352,9 @@ fn check_canonical_on_disk(
             step,
             why: format!("digest mismatch: got {:?}, want {expected_digest:?}", desc.digest),
         })),
-        Err(why) => Err(broke_m(RematBroken::CorruptCanonicalSegment {
-            step,
-            why: format!("{why}"),
-        })),
+        Err(why) => {
+            Err(broke_m(RematBroken::CorruptCanonicalSegment { step, why: format!("{why}") }))
+        }
     }
 }
 
@@ -1198,7 +1374,9 @@ fn open_and_check_durable_oracle(
     let mut reader = Plain::new(cfg(d, n, boot, true, liveness, root), root);
     let mut fx = Vec::new();
     reader.open_whole(&mut fx);
-    if let Err(Broken::Oracle(ResurrectBroken::Store { why, .. })) = settle_r(sim, &mut reader, &mut fx, step) {
+    if let Err(Broken::Oracle(ResurrectBroken::Store { why, .. })) =
+        settle_r(sim, &mut reader, &mut fx, step)
+    {
         return Err(broke_m(RematBroken::ReaderOpenFailed { step, why }));
     }
     if !reader.report().lost.is_empty() {
@@ -1225,7 +1403,9 @@ fn open_and_check_durable_oracle(
             return Err(broke_m(RematBroken::CorruptRecord { step, key: k.0 }));
         }
     }
-    if let Some((_, extras)) = if_root_present.filter(|&(rname, _)| reader.root_named(rname).is_some()) {
+    if let Some((_, extras)) =
+        if_root_present.filter(|&(rname, _)| reader.root_named(rname).is_some())
+    {
         for (k, want) in extras {
             let Some(got) = reader.get(k) else {
                 return Err(broke_m(RematBroken::MissingRecord { step, key: k.0 }));
@@ -1283,29 +1463,46 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
             (RecordRef { key: k2.0, tag: TAG }, p2.as_slice()),
         ];
         let mut expected_x_bytes = Default::default();
-        let expected_x_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs_x, &mut expected_x_bytes), "seal seg-X");
+        let expected_x_desc = must_ok(
+            format::seal_segment(Namespace::LOCAL, &refs_x, &mut expected_x_bytes),
+            "seal seg-X",
+        );
         let expected_x_len = expected_x_bytes.len() as u64;
 
         // Durable setup: commit `seg-X` (`k1, k2`), durable anchor `k_anchor`, and age past `WINDOW`.
         let seg_x_id = {
-            let mut w = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
-            w.put(k1, Namespace::LOCAL, TAG, &p1).map_err(|e| broke_m(RematBroken::Store { doing: "put k1", why: e.into_store(TAG) }))?;
-            w.put(k2, Namespace::LOCAL, TAG, &p2).map_err(|e| broke_m(RematBroken::Store { doing: "put k2", why: e.into_store(TAG) }))?;
+            let mut w =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            w.put(k1, Namespace::LOCAL, TAG, &p1).map_err(|e| {
+                broke_m(RematBroken::Store { doing: "put k1", why: e.into_store(TAG) })
+            })?;
+            w.put(k2, Namespace::LOCAL, TAG, &p2).map_err(|e| {
+                broke_m(RematBroken::Store { doing: "put k2", why: e.into_store(TAG) })
+            })?;
             w.release_lease();
-            let seg_id = must_some(map_r(commit_r(&mut sim, &mut w, "commit seg-X"))?, "seg-X committed");
-            let mut w2 = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
-            w2.root_for("r.x", &[k1, k2], ROOT_LIFE_NS).map_err(|why| broke_m(RematBroken::Store { doing: "root r.x", why }))?;
+            let seg_id =
+                must_some(map_r(commit_r(&mut sim, &mut w, "commit seg-X"))?, "seg-X committed");
+            let mut w2 =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            w2.root_for("r.x", &[k1, k2], ROOT_LIFE_NS)
+                .map_err(|why| broke_m(RematBroken::Store { doing: "root r.x", why }))?;
             w2.release_lease();
             map_r(commit_r(&mut sim, &mut w2, "commit root r.x"))?;
-            let mut w_anchor = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
-            w_anchor.put(k_anchor, Namespace::LOCAL, TAG, &p_anchor).map_err(|e| broke_m(RematBroken::Store { doing: "put anchor", why: e.into_store(TAG) }))?;
-            w_anchor.root_for("r.anchor", &[k_anchor], ROOT_LIFE_NS).map_err(|why| broke_m(RematBroken::Store { doing: "root r.anchor", why }))?;
+            let mut w_anchor =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            w_anchor.put(k_anchor, Namespace::LOCAL, TAG, &p_anchor).map_err(|e| {
+                broke_m(RematBroken::Store { doing: "put anchor", why: e.into_store(TAG) })
+            })?;
+            w_anchor
+                .root_for("r.anchor", &[k_anchor], ROOT_LIFE_NS)
+                .map_err(|why| broke_m(RematBroken::Store { doing: "root r.anchor", why }))?;
             w_anchor.release_lease();
             map_r(commit_r(&mut sim, &mut w_anchor, "commit root r.anchor"))?;
             seg_id
         };
         for g in 0..(must_ok(u32::try_from(WINDOW), "window fits u32") + 2) {
-            let mut w = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            let mut w =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
             w.root_for("r.anchor", &[k_anchor], ROOT_LIFE_NS + u64::from(g + 1) * 1_000_000)
                 .map_err(|why| broke_m(RematBroken::Store { doing: "age renew", why }))?;
             w.release_lease();
@@ -1317,17 +1514,21 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         // upfront by A) while `k_anchor` remains live under `"r.anchor"`, ensuring `carry()`
         // carries ONLY `(k1, k2)` — hashing to the exact unlinked `seg-X` and entering
         // `materialize_already_named` (`materialize_rounds == 1`)!
-        let mut proc_a = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, plant, &root))?;
+        let mut proc_a =
+            map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, plant, &root))?;
         proc_a.set_stream_commits(stream_commits);
         if large_seg {
             proc_a.set_commit_piece_bytes(4096);
         }
-        proc_a.root_for("r.a", &[k1, k2, k_anchor], ROOT_LIFE_NS).map_err(|why| broke_m(RematBroken::Store { doing: "root r.a", why }))?;
+        proc_a
+            .root_for("r.a", &[k1, k2, k_anchor], ROOT_LIFE_NS)
+            .map_err(|why| broke_m(RematBroken::Store { doing: "root r.a", why }))?;
         proc_a.release_lease();
 
         // Process B unroots `"r.x"`, sweeps & retires `seg-X`, advances past `GRACE_NS`, unlinks `seg-X`.
         {
-            let mut b = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            let mut b =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
             b.unroot("r.x");
             b.release_lease();
             map_r(commit_r(&mut sim, &mut b, "unset r.x"))?;
@@ -1369,7 +1570,9 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                     if proc_a.ready() && a_fx.is_empty() && sim.in_flight() == 0 {
                         return Err(broke_m(RematBroken::Store {
                             doing: "rematerialize commit must fail when syncs fail",
-                            why: StoreError::Unfinished { what: "commit succeeded despite fail_syncs" },
+                            why: StoreError::Unfinished {
+                                what: "commit succeeded despite fail_syncs",
+                            },
                         }));
                     }
                     let wall = poll_minute(&mut sim, &mut done);
@@ -1386,7 +1589,13 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                 sim.crash();
                 let next_boot = boot + 1;
                 if sim.exists(&seg_x_path) {
-                    check_canonical_on_disk(&sim, &seg_x_path, expected_x_len, expected_x_desc.digest, step)?;
+                    check_canonical_on_disk(
+                        &sim,
+                        &seg_x_path,
+                        expected_x_len,
+                        expected_x_desc.digest,
+                        step,
+                    )?;
                 }
                 tape.reached("remat_sync_failed");
                 open_and_check_durable_oracle(
@@ -1423,7 +1632,10 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                         }));
                     }
                     if let Some(why) = proc_a.broken() {
-                        return Err(broke_m(RematBroken::Store { doing: "remat step", why: why.clone() }));
+                        return Err(broke_m(RematBroken::Store {
+                            doing: "remat step",
+                            why: why.clone(),
+                        }));
                     }
                     if (remat_started && remat_steps >= cut_step)
                         || (proc_a.ready() && a_fx.is_empty() && sim.in_flight() == 0)
@@ -1435,7 +1647,8 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                         if remat_started {
                             remat_steps = remat_steps.saturating_add(1);
                         }
-                        if matches!(c.done, crate::instructions::Done::Renamed) && rename_submitted {
+                        if matches!(c.done, crate::instructions::Done::Renamed) && rename_submitted
+                        {
                             rename_completed = true;
                         }
                         if proc_a.owns(c.tag) {
@@ -1484,7 +1697,13 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                             len: sim.contents(&seg_x_path).len(),
                         }));
                     }
-                    check_canonical_on_disk(&sim, &seg_x_path, expected_x_len, expected_x_desc.digest, remat_steps)?;
+                    check_canonical_on_disk(
+                        &sim,
+                        &seg_x_path,
+                        expected_x_len,
+                        expected_x_desc.digest,
+                        remat_steps,
+                    )?;
                 }
                 open_and_check_durable_oracle(
                     &mut sim,
@@ -1502,17 +1721,36 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
             // Fault mode 2: complete durable rematerialization commit, then hit immediate power cut.
             2.. => {
                 map_r(settle_r(&mut sim, &mut proc_a, &mut a_fx, "remat durable commit"))?;
-                assert!(proc_a.materialize_rounds() > 0, "durable remat commit must enter materialize_already_named");
+                assert!(
+                    proc_a.materialize_rounds() > 0,
+                    "durable remat commit must enter materialize_already_named"
+                );
                 match proc_a.take_committed() {
                     Some(Ok(_)) => {}
-                    Some(Err(why)) => return Err(broke_m(RematBroken::Store { doing: "remat durable commit", why })),
-                    None => return Err(broke_m(RematBroken::Stalled { doing: "remat durable commit", phase: "no outcome" })),
+                    Some(Err(why)) => {
+                        return Err(broke_m(RematBroken::Store {
+                            doing: "remat durable commit",
+                            why,
+                        }));
+                    }
+                    None => {
+                        return Err(broke_m(RematBroken::Stalled {
+                            doing: "remat durable commit",
+                            phase: "no outcome",
+                        }));
+                    }
                 }
                 drop(proc_a);
                 sim.crash();
                 let next_boot = boot + 1;
                 if sim.exists(&seg_x_path) {
-                    check_canonical_on_disk(&sim, &seg_x_path, expected_x_len, expected_x_desc.digest, 0)?;
+                    check_canonical_on_disk(
+                        &sim,
+                        &seg_x_path,
+                        expected_x_len,
+                        expected_x_desc.digest,
+                        0,
+                    )?;
                 }
                 let mut all_expected = prior_expected;
                 all_expected.extend(carry_expected);
@@ -1547,7 +1785,10 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
 
         let refs_same = [(RecordRef { key: k_same.0, tag: TAG }, p_same.as_slice())];
         let mut expected_same_bytes = Default::default();
-        let expected_same_desc = must_ok(format::seal_segment(Namespace::LOCAL, &refs_same, &mut expected_same_bytes), "seal seg_same");
+        let expected_same_desc = must_ok(
+            format::seal_segment(Namespace::LOCAL, &refs_same, &mut expected_same_bytes),
+            "seal seg_same",
+        );
         let expected_same_len = expected_same_bytes.len() as u64;
 
         let d = "plain-unsynced-rename-cut";
@@ -1555,28 +1796,46 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         let mut next_id = 1u64;
 
         // Durable setup: commit `seg_same`, root `"r.same"`, and `seg_sparse` (`{k_same, k_junk}`).
-        let mut w1 = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
-        let mut w2 = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
-        w1.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| broke_m(RematBroken::Store { doing: "w1 put", why: e.into_store(TAG) }))?;
+        let mut w1 =
+            map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+        let mut w2 =
+            map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+        w1.put(k_same, Namespace::LOCAL, TAG, &p_same)
+            .map_err(|e| broke_m(RematBroken::Store { doing: "w1 put", why: e.into_store(TAG) }))?;
         w1.release_lease();
-        let seg_same = must_some(map_r(commit_r(&mut sim, &mut w1, "w1 durable commit"))?, "seg_same committed");
+        let seg_same = must_some(
+            map_r(commit_r(&mut sim, &mut w1, "w1 durable commit"))?,
+            "seg_same committed",
+        );
 
         {
-            let mut w3 = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
-            w3.put(k_anchor, Namespace::LOCAL, TAG, &p_anchor).map_err(|e| broke_m(RematBroken::Store { doing: "w3 put", why: e.into_store(TAG) }))?;
-            w3.root_for("r.same", &[k_same, k_anchor], ROOT_LIFE_NS).map_err(|why| broke_m(RematBroken::Store { doing: "root same", why }))?;
+            let mut w3 =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            w3.put(k_anchor, Namespace::LOCAL, TAG, &p_anchor).map_err(|e| {
+                broke_m(RematBroken::Store { doing: "w3 put", why: e.into_store(TAG) })
+            })?;
+            w3.root_for("r.same", &[k_same, k_anchor], ROOT_LIFE_NS)
+                .map_err(|why| broke_m(RematBroken::Store { doing: "root same", why }))?;
             w3.release_lease();
             map_r(commit_r(&mut sim, &mut w3, "w3 durable root"))?;
         }
 
-        w2.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| broke_m(RematBroken::Store { doing: "w2 put same", why: e.into_store(TAG) }))?;
-        w2.put(k_junk, Namespace::LOCAL, TAG, &p_junk_big).map_err(|e| broke_m(RematBroken::Store { doing: "w2 put junk", why: e.into_store(TAG) }))?;
+        w2.put(k_same, Namespace::LOCAL, TAG, &p_same).map_err(|e| {
+            broke_m(RematBroken::Store { doing: "w2 put same", why: e.into_store(TAG) })
+        })?;
+        w2.put(k_junk, Namespace::LOCAL, TAG, &p_junk_big).map_err(|e| {
+            broke_m(RematBroken::Store { doing: "w2 put junk", why: e.into_store(TAG) })
+        })?;
         w2.release_lease();
-        let seg_sparse = must_some(map_r(commit_r(&mut sim, &mut w2, "w2 durable commit"))?, "seg_sparse committed");
+        let seg_sparse = must_some(
+            map_r(commit_r(&mut sim, &mut w2, "w2 durable commit"))?,
+            "seg_sparse committed",
+        );
         assert_ne!(seg_same, seg_sparse);
 
         for g in 0..(must_ok(u32::try_from(WINDOW), "window fits u32") + 2) {
-            let mut w = map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
+            let mut w =
+                map_r(open_r(&mut sim, d, &mut next_id, boot, true, liveness, Plant::None, &root))?;
             w.root_for("r.same", &[k_same, k_anchor], ROOT_LIFE_NS + u64::from(g + 1) * 1_000_000)
                 .map_err(|why| broke_m(RematBroken::Store { doing: "age renew", why }))?;
             w.release_lease();
@@ -1587,7 +1846,14 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         let mut gc_a = {
             let n = next_id;
             next_id += 1;
-            let mut s = Plain::tiered(cfg(d, n, boot, false, liveness, &root), &root, plant, small_tiers, MERGE_BUFFER, INDEX_CHUNK);
+            let mut s = Plain::tiered(
+                cfg(d, n, boot, false, liveness, &root),
+                &root,
+                plant,
+                small_tiers,
+                MERGE_BUFFER,
+                INDEX_CHUNK,
+            );
             let mut fx = Vec::new();
             s.open_whole(&mut fx);
             map_r(settle_r(&mut sim, &mut s, &mut fx, "open unsynced gc_a"))?;
@@ -1609,7 +1875,10 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
                 sim.submit(&mut a_fx);
             }
             if let Some(why) = gc_a.broken() {
-                return Err(broke_m(RematBroken::Store { doing: "unsynced gc_a", why: why.clone() }));
+                return Err(broke_m(RematBroken::Store {
+                    doing: "unsynced gc_a",
+                    why: why.clone(),
+                }));
             }
             if rename_completed || (gc_a.ready() && a_fx.is_empty() && sim.in_flight() == 0) {
                 break;
@@ -1635,7 +1904,13 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
         sim.crash();
         let next_boot = boot + 1;
 
-        check_canonical_on_disk(&sim, &seg_same_path, expected_same_len, expected_same_desc.digest, step)?;
+        check_canonical_on_disk(
+            &sim,
+            &seg_same_path,
+            expected_same_len,
+            expected_same_desc.digest,
+            step,
+        )?;
         tape.reached("unsynced_named_copy_power_cut");
         open_and_check_durable_oracle(
             &mut sim,
@@ -1659,15 +1934,19 @@ fn remat_and_unsynced_rename_history(tape: &Tape, rplant: RematPlant) -> RematRe
 /// an `Unsynced` compaction copy never corrupts an existing durable segment on power loss.
 #[test]
 fn rematerialize_and_unsynced_rename_survive_crashes_and_sync_failures() {
-    blaze_sim::check(
-        SimConfig::cases(96).must_reach(REMAT_REACH),
-        |tape| remat_and_unsynced_rename_history(tape, RematPlant::None),
-    );
+    blaze_sim::check(SimConfig::cases(96).must_reach(REMAT_REACH), |tape| {
+        remat_and_unsynced_rename_history(tape, RematPlant::None)
+    });
 }
 
 /// Planted-bug controls (rules 23, 43, 53): proves the DST oracle catches `Plant::SkipDataSync`,
 /// `Plant::DirectCanonicalWrite`, and `Plant::UnsyncedRenameSkipsBarrier`.
 #[test]
 fn the_oracle_catches_rematerialize_and_unsynced_rename_ordering_bugs() {
-    crate::check_fault_oracle(SimConfig::cases(96), RematPlant::CASES, remat_and_unsynced_rename_history, RematPlant::catches);
+    crate::check_fault_oracle(
+        SimConfig::cases(96),
+        RematPlant::CASES,
+        remat_and_unsynced_rename_history,
+        RematPlant::catches,
+    );
 }

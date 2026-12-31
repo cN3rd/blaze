@@ -28,14 +28,13 @@
 
 use core::cell::UnsafeCell;
 use core::fmt;
-use std::collections::TryReserveError;
 use core::marker::PhantomData;
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
+use std::collections::TryReserveError;
 
 use blaze_run::InstanceKey;
 use blaze_tier::{Arch, InlineFrame, OUTERMOST, Position};
-
 
 /// One placed function of a batch, as its record says.
 #[derive(Clone, Copy)]
@@ -119,23 +118,52 @@ impl fmt::Display for JitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "(blaze-launch-rt jit_debug.rs)";
         match *self {
-            JitError::Unsorted { at } => write!(f, "the placed batch is unsorted or overlaps at {at:#x} {rule}"),
-            JitError::Empty { at } => write!(f, "the placed function at {at:#x} has no code {rule}"),
-            JitError::NameNul { at } => write!(f, "the placed function at {at:#x} has a name with a NUL byte {rule}"),
-            JitError::FrameIndex { at, frame } => write!(f, "the function at {at:#x} has a position in inline frame {frame}, past its frames {rule}"),
-            JitError::ParentAfterChild { at, frame, parent } => {
-                write!(f, "the function at {at:#x} has inline frame {frame} spliced into frame {parent}, which is not before it {rule}")
+            JitError::Unsorted { at } => {
+                write!(f, "the placed batch is unsorted or overlaps at {at:#x} {rule}")
             }
-            JitError::Position { at, offset } => write!(f, "the function at {at:#x} has a position row at {offset} out of order or past its code {rule}"),
-            JitError::NoPosition { at, offset } => write!(f, "the function at {at:#x} has no position row at or before offset {offset} {rule}"),
+            JitError::Empty { at } => {
+                write!(f, "the placed function at {at:#x} has no code {rule}")
+            }
+            JitError::NameNul { at } => {
+                write!(f, "the placed function at {at:#x} has a name with a NUL byte {rule}")
+            }
+            JitError::FrameIndex { at, frame } => write!(
+                f,
+                "the function at {at:#x} has a position in inline frame {frame}, past its frames {rule}"
+            ),
+            JitError::ParentAfterChild { at, frame, parent } => {
+                write!(
+                    f,
+                    "the function at {at:#x} has inline frame {frame} spliced into frame {parent}, which is not before it {rule}"
+                )
+            }
+            JitError::Position { at, offset } => write!(
+                f,
+                "the function at {at:#x} has a position row at {offset} out of order or past its code {rule}"
+            ),
+            JitError::NoPosition { at, offset } => write!(
+                f,
+                "the function at {at:#x} has no position row at or before offset {offset} {rule}"
+            ),
             JitError::NoLine { instance, offset } => {
-                write!(f, "no item text is known for instance {:02x?}.. (offset {offset}): its lines cannot be printed (rule 71) {rule}", instance.0.split_at(4).0)
+                write!(
+                    f,
+                    "no item text is known for instance {:02x?}.. (offset {offset}): its lines cannot be printed (rule 71) {rule}",
+                    instance.0.split_at(4).0
+                )
             }
             JitError::NoFile { file } => write!(f, "no path is known for file {file} {rule}"),
-            JitError::TooLarge { what } => write!(f, "the debugger object's {what} is past what its field holds {rule}"),
+            JitError::TooLarge { what } => {
+                write!(f, "the debugger object's {what} is past what its field holds {rule}")
+            }
             JitError::Allocation(ref why) => write!(f, "JIT debug allocation failed: {why} {rule}"),
-            JitError::Taken => write!(f, "the JIT debug descriptor is claimed already: the control thread is its one writer {rule}"),
-            JitError::UnsupportedArch(arch) => write!(f, "no ELF JIT debug object for architecture {arch:?} {rule}"),
+            JitError::Taken => write!(
+                f,
+                "the JIT debug descriptor is claimed already: the control thread is its one writer {rule}"
+            ),
+            JitError::UnsupportedArch(arch) => {
+                write!(f, "no ELF JIT debug object for architecture {arch:?} {rule}")
+            }
         }
     }
 }
@@ -146,7 +174,11 @@ impl core::error::Error for JitError {}
 fn instance_of(code: &Code<'_>, frame: u32) -> Result<InstanceKey, JitError> {
     match frame {
         OUTERMOST => Ok(code.instance),
-        k => code.frames.get(k as usize).map(|f| f.instance).ok_or(JitError::FrameIndex { at: code.at, frame: k }),
+        k => code
+            .frames
+            .get(k as usize)
+            .map(|f| f.instance)
+            .ok_or(JitError::FrameIndex { at: code.at, frame: k }),
     }
 }
 
@@ -160,13 +192,24 @@ pub fn chain(code: &Code<'_>, offset: u32, out: &mut Vec<Located>) -> Result<(),
         return Err(JitError::NoPosition { at: code.at, offset });
     };
     let mut frame = position.frame;
-    out.push(Located { instance: instance_of(code, frame)?, span_lo: position.span_lo, span_hi: position.span_hi, inlined: frame != OUTERMOST });
+    out.push(Located {
+        instance: instance_of(code, frame)?,
+        span_lo: position.span_lo,
+        span_hi: position.span_hi,
+        inlined: frame != OUTERMOST,
+    });
     while frame != OUTERMOST {
-        let this = *code.frames.get(frame as usize).ok_or(JitError::FrameIndex { at: code.at, frame })?;
+        let this =
+            *code.frames.get(frame as usize).ok_or(JitError::FrameIndex { at: code.at, frame })?;
         if this.parent != OUTERMOST && this.parent >= frame {
             return Err(JitError::ParentAfterChild { at: code.at, frame, parent: this.parent });
         }
-        out.push(Located { instance: instance_of(code, this.parent)?, span_lo: this.call_lo, span_hi: this.call_hi, inlined: this.parent != OUTERMOST });
+        out.push(Located {
+            instance: instance_of(code, this.parent)?,
+            span_lo: this.call_lo,
+            span_hi: this.call_hi,
+            inlined: this.parent != OUTERMOST,
+        });
         frame = this.parent;
     }
     Ok(())
@@ -201,9 +244,11 @@ mod c {
     /// The one abbreviation: code 1, `DW_TAG_compile_unit`, no children, `DW_AT_name`
     /// string, `DW_AT_stmt_list` sec_offset, `DW_AT_low_pc` addr, `DW_AT_high_pc` data8,
     /// `DW_AT_language` data2.
-    pub(super) const ABBREV: [u8; 16] = [1, 0x11, 0, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0x13, 0x05, 0, 0, 0];
+    pub(super) const ABBREV: [u8; 16] =
+        [1, 0x11, 0, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0x13, 0x05, 0, 0, 0];
     /// The section names, in section order from 1, and the string table they are in.
-    pub(super) const SHSTRTAB: &[u8] = b"\0.text\0.symtab\0.strtab\0.debug_abbrev\0.debug_info\0.debug_line\0.shstrtab\0";
+    pub(super) const SHSTRTAB: &[u8] =
+        b"\0.text\0.symtab\0.strtab\0.debug_abbrev\0.debug_info\0.debug_line\0.shstrtab\0";
     pub(super) const NAME_AT: [u32; 8] = [0, 1, 7, 15, 23, 37, 49, 61];
 }
 
@@ -240,7 +285,8 @@ fn extend_bytes(out: &mut Vec<u8>, bytes: &[u8]) -> Result<(), TryReserveError> 
 
 fn uleb(out: &mut Vec<u8>, value: u64) -> Result<(), JitError> {
     let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    let len =
+        leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     extend_bytes(out, bytes.split_at(len).0).map_err(JitError::Allocation)
 }
 
@@ -313,7 +359,9 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<
         files.clear();
         for position in code.positions {
             let instance = instance_of(code, position.frame)?;
-            let at = lines.locate(instance, position.span_lo).ok_or(JitError::NoLine { instance, offset: position.span_lo })?;
+            let at = lines
+                .locate(instance, position.span_lo)
+                .ok_or(JitError::NoLine { instance, offset: position.span_lo })?;
             located.push((position.at, at));
             files.push(at.file);
         }
@@ -349,7 +397,9 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<
                 uleb(line, u64::from(at - pc))?;
                 pc = at;
             }
-            let file_index = files.binary_search(&place.file).map_err(|_| JitError::NoFile { file: place.file })?;
+            let file_index = files
+                .binary_search(&place.file)
+                .map_err(|_| JitError::NoFile { file: place.file })?;
             let index = crate::wide(file_index) + 1;
             if index != file {
                 line.push(c::DW_LNS_SET_FILE);
@@ -392,7 +442,14 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<
     }
 
     // Layout: the header, then each section's bytes (8-aligned), then the section headers.
-    let parts: [&[u8]; 6] = [symtab.as_slice(), strtab.as_slice(), &c::ABBREV, info.as_slice(), line.as_slice(), c::SHSTRTAB];
+    let parts: [&[u8]; 6] = [
+        symtab.as_slice(),
+        strtab.as_slice(),
+        &c::ABBREV,
+        info.as_slice(),
+        line.as_slice(),
+        c::SHSTRTAB,
+    ];
     let mut offsets = [0usize; 6];
     let mut at = c::EHDR;
     let too_large = || JitError::TooLarge { what: "ELF object" };
@@ -402,8 +459,10 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<
         at = end.checked_add(7).ok_or_else(too_large)? & !7;
     }
     let shoff = at;
-    let total = shoff.checked_add(8 * c::SHDR)
-        .filter(|&bytes| bytes <= isize::MAX.cast_unsigned()).ok_or_else(too_large)?;
+    let total = shoff
+        .checked_add(8 * c::SHDR)
+        .filter(|&bytes| bytes <= isize::MAX.cast_unsigned())
+        .ok_or_else(too_large)?;
     let em = match arch {
         Arch::Arm64 => c::EM_AARCH64,
         Arch::X86_64 => c::EM_X86_64,
@@ -434,7 +493,17 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<
     // (type, flags, addr, offset, size, link, info, align, entsize) for sections 0 to 7.
     let headers: [(u32, u64, u64, u64, u64, u32, u32, u64, u64); 8] = [
         (0, 0, 0, 0, 0, 0, 0, 0, 0),
-        (c::SHT_NOBITS, c::SHF_ALLOC | c::SHF_EXECINSTR, lo, crate::wide(c::EHDR), hi - lo, 0, 0, 4, 0),
+        (
+            c::SHT_NOBITS,
+            c::SHF_ALLOC | c::SHF_EXECINSTR,
+            lo,
+            crate::wide(c::EHDR),
+            hi - lo,
+            0,
+            0,
+            4,
+            0,
+        ),
         (c::SHT_SYMTAB, 0, 0, sym_off, crate::wide(symtab.len()), 3, 1, 8, crate::wide(c::SYM)),
         (c::SHT_STRTAB, 0, 0, str_off, crate::wide(strtab.len()), 0, 0, 1, 0),
         (c::SHT_PROGBITS, 0, 0, abbrev_off, crate::wide(c::ABBREV.len()), 0, 0, 1, 0),
@@ -442,7 +511,9 @@ pub fn object(batch: &[Code<'_>], arch: Arch, lines: &impl Lines) -> Result<Vec<
         (c::SHT_PROGBITS, 0, 0, line_off, crate::wide(line.len()), 0, 0, 1, 0),
         (c::SHT_STRTAB, 0, 0, names_off, crate::wide(c::SHSTRTAB.len()), 0, 0, 1, 0),
     ];
-    for (name, &(kind, flags, addr, offset, size, link, sh_info, align, entsize)) in c::NAME_AT.into_iter().zip(headers.iter()) {
+    for (name, &(kind, flags, addr, offset, size, link, sh_info, align, entsize)) in
+        c::NAME_AT.into_iter().zip(headers.iter())
+    {
         u32le(out, name);
         u32le(out, kind);
         u64le(out, flags);
@@ -491,8 +562,12 @@ pub const JIT_UNREGISTER_FN: u32 = 2;
 // SAFETY: The final image must reserve this symbol for the launcher's single
 // GDB descriptor. DescriptorCell transparently wraps the C-layout descriptor.
 #[unsafe(no_mangle)]
-pub static __jit_debug_descriptor: DescriptorCell =
-    DescriptorCell(UnsafeCell::new(Descriptor { version: 1, action_flag: JIT_NOACTION, relevant_entry: null_mut(), first_entry: null_mut() }));
+pub static __jit_debug_descriptor: DescriptorCell = DescriptorCell(UnsafeCell::new(Descriptor {
+    version: 1,
+    action_flag: JIT_NOACTION,
+    relevant_entry: null_mut(),
+    first_entry: null_mut(),
+}));
 
 /// The function a debugger puts its breakpoint on. Never inlined, and its body is an empty
 /// `asm!` without `nomem`, so a call is a real call and the descriptor's writes before it are
@@ -525,7 +600,12 @@ impl Jit {
     /// Tells the debugger of `object` (an [`object`]'s bytes); it is told again, to forget it,
     /// when the returned value is dropped.
     pub fn register(&self, object: Vec<u8>) -> Result<Registered<'_>, JitError> {
-        let entry = CodeEntry { next: null_mut(), prev: null_mut(), symfile_addr: object.as_slice().as_ptr(), symfile_size: crate::wide(object.as_slice().len()) };
+        let entry = CodeEntry {
+            next: null_mut(),
+            prev: null_mut(),
+            symfile_addr: object.as_slice().as_ptr(),
+            symfile_size: crate::wide(object.as_slice().len()),
+        };
         let mut entry = Box::new(entry);
         let this: *mut CodeEntry = &mut *entry;
         let descriptor = __jit_debug_descriptor.0.get();

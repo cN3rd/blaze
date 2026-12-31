@@ -70,7 +70,9 @@ impl core::fmt::Display for ProjectionRefused {
         match why {
             ProjectionWhy::Solver(Some(e)) => write!(f, "{e}"),
             ProjectionWhy::Solver(None) => write!(f, "the solver's step gave no type"),
-            ProjectionWhy::NoLibraryTrait => write!(f, "its trait is declared in a body, which this world does not read"),
+            ProjectionWhy::NoLibraryTrait => {
+                write!(f, "its trait is declared in a body, which this world does not read")
+            }
             ProjectionWhy::NotGround(n) => write!(f, "the solver's answer still holds {n:?}"),
         }
     }
@@ -98,7 +100,12 @@ impl<'w> ProjectAsk<'w> {
     /// Nothing asked yet; `buckets`: the records' impl buckets (`Records::buckets`), `None`
     /// while none is made (every impls question is then a fill).
     pub(super) fn new(buckets: Option<&'w Buckets>) -> ProjectAsk<'w> {
-        ProjectAsk { buckets, fills: RefCell::new(Vec::new()), gaps: RefCell::new(Vec::new()), refused: Cell::new(None) }
+        ProjectAsk {
+            buckets,
+            fills: RefCell::new(Vec::new()),
+            gaps: RefCell::new(Vec::new()),
+            refused: Cell::new(None),
+        }
     }
 
     /// The records' impl buckets this step's world reads (const_select.rs `select_once`, a
@@ -134,7 +141,9 @@ impl<'w> ProjectAsk<'w> {
             self.refused.set(Some(ProjectionRefused { trait_, name, self_ty, why }));
             Err(BuildError::Projection { trait_, name })
         };
-        let Some(module) = keys.library_in(names, trait_) else { return refuse(ProjectionWhy::NoLibraryTrait) };
+        let Some(module) = keys.library_in(names, trait_) else {
+            return refuse(ProjectionWhy::NoLibraryTrait);
+        };
         let spell = Spelling::fixed();
         let blocks = BlockTraits::module();
         let self_ = SelfTy::None;
@@ -226,7 +235,15 @@ fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
     work.push(t);
     while let Some(at) = work.pop() {
         let Ok(node) = view.node(at) else { return Some(tc::PNode::Error) };
-        if matches!(node, tc::PNode::Alias { .. } | tc::PNode::Opaque(..) | tc::PNode::Param(_) | tc::PNode::ConstParam(_) | tc::PNode::Infer | tc::PNode::Error) {
+        if matches!(
+            node,
+            tc::PNode::Alias { .. }
+                | tc::PNode::Opaque(..)
+                | tc::PNode::Param(_)
+                | tc::PNode::ConstParam(_)
+                | tc::PNode::Infer
+                | tc::PNode::Error
+        ) {
             return Some(node);
         }
         children.clear();
@@ -242,11 +259,19 @@ fn unground_node(ground: &PortableTys<'_>, t: PTy) -> Option<tc::PNode> {
 /// nothing (the step's own refusal stands); `Some(Ok(()))` when the fills were made and the
 /// same need is to be evaluated again (each round counts against the caller's step bound);
 /// else the constant's typed refusal.
-pub(super) fn answer<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: ItemKey, asked: Asked) -> Option<Result<(), ConstFail>> {
+pub(super) fn answer<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    item: ItemKey,
+    asked: Asked,
+) -> Option<Result<(), ConstFail>> {
     match asked {
         Asked::Nothing => None,
-        Asked::Fills(fills) => Some(make_all(r, fills, item).map_err(|error| ConstFail::Check { item, error })),
-        Asked::Gaps(gaps) => Some(Err(ConstFail::Check { item, error: CheckFail::Gap { owner: item, gaps } })),
+        Asked::Fills(fills) => {
+            Some(make_all(r, fills, item).map_err(|error| ConstFail::Check { item, error }))
+        }
+        Asked::Gaps(gaps) => {
+            Some(Err(ConstFail::Check { item, error: CheckFail::Gap { owner: item, gaps } }))
+        }
         Asked::Refused(refused) => Some(Err(ConstFail::Projection { item, refused })),
     }
 }

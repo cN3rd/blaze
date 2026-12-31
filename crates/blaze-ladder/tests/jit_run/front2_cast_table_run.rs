@@ -19,11 +19,15 @@
 //! with a box of this program's own, `Bx<T: ?Sized>(*mut T)`, unsizing as alloc's `Box` does.
 //! The programs are `#![no_core]`, built and run in this process with no toolchain.
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/twin-prelude.rs");
 
@@ -79,8 +83,12 @@ fn weigh(b: Bx<[u32]>) -> u32 {
 /// line.
 fn run(main: &str) -> Result<u8, String> {
     let text = [HEAD, main].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
+        .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// The coercion cast of a box, `vec!`'s form: `Bx<[u32; 3]> as Bx<[u32]>`, the adjusted
@@ -155,8 +163,13 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("WIDE TO INT: {wide:?}");
-    let Err(error) = wide else { panic!("a wide pointer cast to an integer must be refused: {wide:?}") };
-    assert!(error.contains("a wide pointer cast to an integer") || error.contains("E0606"), "{error}");
+    let Err(error) = wide else {
+        panic!("a wide pointer cast to an integer must be refused: {wide:?}")
+    };
+    assert!(
+        error.contains("a wide pointer cast to an integer") || error.contains("E0606"),
+        "{error}"
+    );
     let thin = run("
 #[unsafe(no_mangle)]
 pub extern \"C\" fn main() -> i32 {

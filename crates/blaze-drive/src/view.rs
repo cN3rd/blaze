@@ -22,8 +22,8 @@
 //!
 //! The one home of a view (rule 30): nothing else spells one.
 
-use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ids::Hasher;
+use blaze_ids::id::{ContentId, CrateItemKey};
 
 use crate::key::Name;
 
@@ -67,7 +67,16 @@ impl<'a> MemberView<'a> {
     /// Minimal target-side library/test member view (for tests and fixtures where only
     /// `(root, name, test)` vary).
     pub const fn simple(root: &'a [u8], name: &'a [u8], test: bool) -> MemberView<'a> {
-        MemberView { root, name, test, macro_side: false, proc_macro: false, test_or_bench: false, bin: None, package: b"" }
+        MemberView {
+            root,
+            name,
+            test,
+            macro_side: false,
+            proc_macro: false,
+            test_or_bench: false,
+            bin: None,
+            package: b"",
+        }
     }
 }
 

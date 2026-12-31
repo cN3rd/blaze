@@ -11,7 +11,6 @@
 //! identity to the tests that entered it, so [`Tests::affected`] is one lookup per changed
 //! identity, never a scan of the tests.
 
-
 use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;

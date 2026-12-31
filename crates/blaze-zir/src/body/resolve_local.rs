@@ -10,7 +10,9 @@ use super::view::{TextAt, ZirBodyView};
 /// Only declarations in the value namespace can stop a pattern's lookup. A function
 /// shadows outer values too, though its name remains a binding in a pattern.
 pub(super) fn value(
-    v: &ZirBodyView<'_>, item: LocalItem, name: NameIdx,
+    v: &ZirBodyView<'_>,
+    item: LocalItem,
+    name: NameIdx,
 ) -> Result<Option<ValueName>, TextAt> {
     let kind = item.syntax;
     Ok(if kind == u16::from(CONST) {
@@ -23,7 +25,8 @@ pub(super) fn value(
         // Start after the parsed name, so attributes, comments and raw names cannot
         // masquerade as the keyword or the beginning of the constructor.
         let end = v.name_range(name)?.raw().end;
-        let offset = end.checked_sub(item.range.raw().start).ok_or(TextAt::Malformed(item.range))?;
+        let offset =
+            end.checked_sub(item.range.raw().start).ok_or(TextAt::Malformed(item.range))?;
         let offset = crate::wide(offset);
         let tail = v.text_at(item.range)?.get(offset..).ok_or(TextAt::Malformed(item.range))?;
         struct_shape(tail)
@@ -77,12 +80,18 @@ pub(super) struct Items {
 
 impl Items {
     pub(super) fn new() -> Self {
-        Self { values: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), imports: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
+        Self {
+            values: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            imports: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+        }
     }
 
     /// Nearest value and whether any strictly inner block can shadow it by import.
     pub(super) fn lookup(
-        &mut self, v: &ZirBodyView<'_>, scope: ScopeId, name: u64,
+        &mut self,
+        v: &ZirBodyView<'_>,
+        scope: ScopeId,
+        name: u64,
     ) -> Result<(Option<(ScopeId, ValueName)>, bool), TextAt> {
         let mut at = Some(scope);
         let mut uses = false;

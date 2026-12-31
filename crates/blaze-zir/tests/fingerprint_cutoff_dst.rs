@@ -1,6 +1,5 @@
 //! Causal and planted-control checks through source lowering and persisted item records.
 
-
 mod support;
 
 use core::fmt::{self, Write};
@@ -13,13 +12,11 @@ use blaze_zir::fingerprint::{
     verify_early_cutoff_with, verify_file_items_cutoff,
 };
 use blaze_zir::{
-    Bodies, CutoffPlan, EarlyCutoffStats, Edition, ItemCutoff, ItemDecision, ItemSpan, SpanMap,
-    MAGIC, ZirFile, ZirRecord, ZirView, outline_auto_extensions,
+    Bodies, CutoffPlan, EarlyCutoffStats, Edition, ItemCutoff, ItemDecision, ItemSpan, MAGIC,
+    SpanMap, ZirFile, ZirRecord, ZirView, outline_auto_extensions,
 };
 
-fn parse(
-    text: &str,
-) -> Result<ZirFile, CutoffFailure> {
+fn parse(text: &str) -> Result<ZirFile, CutoffFailure> {
     let file = outline_auto_extensions(text, Edition::Edition2024, Bodies::Parsed)
         .map_err(|_| CutoffFailure::Source)?;
     let file = file;
@@ -106,18 +103,19 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
     assert_eq!(plan.decisions.len(), 500);
     for decision in plan.decisions.iter() {
         assert!(flags_match(decision, ItemCutoff::Unchanged));
-        let before = old.span_map()
+        let before = old
+            .span_map()
             .resolve_line_col(decision.old_item.ok_or("missing old item")?, 0)
             .ok_or("missing old location")?;
-        let after = moved.span_map()
+        let after = moved
+            .span_map()
             .resolve_line_col(decision.new_item.ok_or("missing new item")?, 0)
             .ok_or("missing moved location")?;
         assert_eq!(after, (before.0 + 100, before.1));
     }
 
-    let stored_old = stored_items(
-        ZirView::read(&old_bytes).map_err(|e| format!("reading old record: {e:?}"))?,
-    )?;
+    let stored_old =
+        stored_items(ZirView::read(&old_bytes).map_err(|e| format!("reading old record: {e:?}"))?)?;
     let stored_moved = stored_items(
         ZirView::read(&moved_bytes).map_err(|e| format!("reading moved record: {e:?}"))?,
     )?;
@@ -132,7 +130,8 @@ fn causal_500_item_file_line1_edit_and_body_only_and_exported_sig() -> Result<()
         ("LIMIT", "", "43", ItemCutoff::SignatureChanged),
         ("f_250", "pub fn f_250() -> u64", "250", ItemCutoff::SignatureChanged),
     ] {
-        let edited = causal_source(Some((name, head, body))).map_err(|e| format!("formatting source: {e}"))?;
+        let edited = causal_source(Some((name, head, body)))
+            .map_err(|e| format!("formatting source: {e}"))?;
         let file = parse(&edited).map_err(|e| format!("expected a valid edit: {e}"))?;
         let new = file.view();
         let plan = { verify_early_cutoff(old, new) };
@@ -199,18 +198,33 @@ const FUNCTIONS: &[Fixture] = &[
     Fixture { name: "never", head: "#[inline(never)] fn never() -> u32", exports: false },
     Fixture { name: "computed", head: "const fn computed() -> u32", exports: true },
     Fixture { name: "generic", head: "fn generic<T>() -> u32", exports: true },
-    Fixture { name: "maybe", head: "#[cfg_attr(unix, inline(always))] fn maybe() -> u32", exports: true },
-    Fixture { name: "nested_cfg", head: "#[cfg_attr(unix, cfg_attr(target_pointer_width = \"64\", inline))] fn nested_cfg() -> u32", exports: true },
-    Fixture { name: "maybe_never", head: "#[cfg_attr(unix, inline(never))] fn maybe_never() -> u32", exports: false },
+    Fixture {
+        name: "maybe",
+        head: "#[cfg_attr(unix, inline(always))] fn maybe() -> u32",
+        exports: true,
+    },
+    Fixture {
+        name: "nested_cfg",
+        head: "#[cfg_attr(unix, cfg_attr(target_pointer_width = \"64\", inline))] fn nested_cfg() -> u32",
+        exports: true,
+    },
+    Fixture {
+        name: "maybe_never",
+        head: "#[cfg_attr(unix, inline(never))] fn maybe_never() -> u32",
+        exports: false,
+    },
     Fixture { name: "argument", head: "fn argument(_: impl Copy) -> u32", exports: true },
 ];
 
-const OTHER_TARGETS: &[(&str, bool)] = &[
-    ("inherited", true), ("concrete", false), ("provided", true), ("LIMIT", true),
-];
+const OTHER_TARGETS: &[(&str, bool)] =
+    &[("inherited", true), ("concrete", false), ("provided", true), ("LIMIT", true)];
 
 fn generated(
-    value: u64, lines: u64, gap: &str, rotate: usize, edit: Option<&str>,
+    value: u64,
+    lines: u64,
+    gap: &str,
+    rotate: usize,
+    edit: Option<&str>,
 ) -> Result<FixedString<4096>, fmt::Error> {
     let mut source = FixedString::new();
     if lines != 0 {
@@ -224,9 +238,21 @@ fn generated(
     let edit_value = |name| value + u64::from(edit == Some(name));
     writeln!(&mut source, "struct S<T>(T); enum E {{ A = 0, B = 2 }}")?;
     writeln!(&mut source, "const LIMIT: u32 = {};", edit_value("LIMIT"))?;
-    writeln!(&mut source, "impl<T> S<T> {{ fn inherited(&self) -> u32 {{ {} }} }}", edit_value("inherited"))?;
-    writeln!(&mut source, "impl S<u32> {{ fn concrete(&self) -> u32 {{ {} }} }}", edit_value("concrete"))?;
-    writeln!(&mut source, "trait Defaulted {{ fn provided(&self) -> u32 {{ {} }} }}", edit_value("provided"))?;
+    writeln!(
+        &mut source,
+        "impl<T> S<T> {{ fn inherited(&self) -> u32 {{ {} }} }}",
+        edit_value("inherited")
+    )?;
+    writeln!(
+        &mut source,
+        "impl S<u32> {{ fn concrete(&self) -> u32 {{ {} }} }}",
+        edit_value("concrete")
+    )?;
+    writeln!(
+        &mut source,
+        "trait Defaulted {{ fn provided(&self) -> u32 {{ {} }} }}",
+        edit_value("provided")
+    )?;
     Ok(source)
 }
 
@@ -245,8 +271,12 @@ fn record_roundtrip(file: &ZirFile) -> Result<(), CutoffFailure> {
 fn raw_line_col(text: &str, byte: u32) -> (u32, u32) {
     let before = &text.as_bytes()[..(byte as usize)];
     // Both counts are bounded by the u32 byte offset.
-    let line = u32::try_from(before.iter().filter(|&&b| b == b'\n').count()).expect("fixture integer fits") + 1;
-    let column = u32::try_from(before.iter().rev().take_while(|&&b| b != b'\n').count()).expect("fixture integer fits") + 1;
+    let line = u32::try_from(before.iter().filter(|&&b| b == b'\n').count())
+        .expect("fixture integer fits")
+        + 1;
+    let column = u32::try_from(before.iter().rev().take_while(|&&b| b != b'\n').count())
+        .expect("fixture integer fits")
+        + 1;
     (line, column)
 }
 
@@ -273,7 +303,8 @@ fn check_spans(view: ZirView<'_>) -> Result<(), CutoffFailure> {
         for relative in [0, len / 2, len] {
             let abs = range.start + relative;
             let expected = raw_line_col(text, abs);
-            if borrowed.line_column(abs) != expected || owned.line_column(abs) != expected
+            if borrowed.line_column(abs) != expected
+                || owned.line_column(abs) != expected
                 || borrowed.resolve_line_col(idx, relative) != Some(expected)
                 || owned.resolve_line_col(idx, relative) != Some(expected)
             {
@@ -281,7 +312,9 @@ fn check_spans(view: ZirView<'_>) -> Result<(), CutoffFailure> {
             }
         }
         let expected = (raw_line_col(text, range.start).0, raw_line_col(text, range.end).0);
-        if borrowed.item_line_range(idx) != Some(expected) || owned.item_line_range(idx) != Some(expected) {
+        if borrowed.item_line_range(idx) != Some(expected)
+            || owned.item_line_range(idx) != Some(expected)
+        {
             return Err(CutoffFailure::SpanMap);
         }
         // Item-relative spans must never silently escape past the item's own byte range.
@@ -298,13 +331,16 @@ fn check_spans(view: ZirView<'_>) -> Result<(), CutoffFailure> {
 }
 
 fn decision_items<'a>(
-    old: ZirView<'_>, new: ZirView<'a>, decision: &ItemDecision,
+    old: ZirView<'_>,
+    new: ZirView<'a>,
+    decision: &ItemDecision,
 ) -> Result<&'a str, CutoffFailure> {
     let old_item = decision.old_item.ok_or(CutoffFailure::Identity)?.0 as usize;
     let new_item = decision.new_item.ok_or(CutoffFailure::Identity)?.0 as usize;
     let old_name = old.item_name_text(old_item);
     let new_name = new.item_name_text(new_item);
-    if old_name != new_name || old.item_kind[old_item] != new.item_kind[new_item]
+    if old_name != new_name
+        || old.item_kind[old_item] != new.item_kind[new_item]
         || old.item_identity_key(old_item) != decision.identity
         || new.item_identity_key(new_item) != decision.identity
     {
@@ -314,7 +350,11 @@ fn decision_items<'a>(
 }
 
 fn edited_decisions(
-    base: ZirView<'_>, edited: ZirView<'_>, plan: &CutoffPlan, name: &str, exports: bool,
+    base: ZirView<'_>,
+    edited: ZirView<'_>,
+    plan: &CutoffPlan,
+    name: &str,
+    exports: bool,
 ) -> Result<(), CutoffFailure> {
     let target_item = (0..edited.item_kind.len())
         .find(|&i| edited.item_name_text(i) == name)
@@ -330,11 +370,7 @@ fn edited_decisions(
         false
     };
     let mut expected = EarlyCutoffStats::default();
-    let target_verdict = if exports {
-        ItemCutoff::SignatureChanged
-    } else {
-        ItemCutoff::BodyOnly
-    };
+    let target_verdict = if exports { ItemCutoff::SignatureChanged } else { ItemCutoff::BodyOnly };
     for decision in plan.decisions.iter() {
         let _ = decision_items(base, edited, decision)?;
         let new_idx = decision.new_item.ok_or(CutoffFailure::Identity)?.0 as usize;
@@ -373,7 +409,8 @@ fn case(tape: &Tape, plant: CutoffPlant) -> Result<(), CutoffFailure> {
     let lines = tape.below(100, "prefix lines") + 1;
     let gap = *tape.one_of(&[" ", "\n\t", " /* café */ ", " // moved\n"], "body token gap");
     // The tape draws below the fixture count, which fits in usize.
-    let rotate = usize::try_from(tape.below(FUNCTIONS.len() as u64, "sibling rotation")).expect("fixture integer fits");
+    let rotate = usize::try_from(tape.below(FUNCTIONS.len() as u64, "sibling rotation"))
+        .expect("fixture integer fits");
     let old = generated(value, 0, " ", 0, None).map_err(CutoffFailure::Fixture)?;
     let old = parse(&old)?;
     let moved = generated(value, lines, gap, rotate, None).map_err(CutoffFailure::Fixture)?;
@@ -405,27 +442,36 @@ fn case(tape: &Tape, plant: CutoffPlant) -> Result<(), CutoffFailure> {
     }
 
     for fixture in FUNCTIONS {
-        let item = moved.outline().items().find(|row| row.name() == Some(fixture.name))
+        let item = moved
+            .outline()
+            .items()
+            .find(|row| row.name() == Some(fixture.name))
             .ok_or(CutoffFailure::Source)?;
         if item.exports_body() != fixture.exports {
             return Err(CutoffFailure::ExportsBody);
         }
     }
     for (name, exports) in OTHER_TARGETS.iter().copied().chain([("S", true), ("E", true)]) {
-        let item = moved.outline().items().find(|row| row.name() == Some(name))
+        let item = moved
+            .outline()
+            .items()
+            .find(|row| row.name() == Some(name))
             .ok_or(CutoffFailure::Source)?;
         if item.exports_body() != exports {
             return Err(CutoffFailure::ExportsBody);
         }
     }
     // The draw indexes the combined fixture table.
-    let target = usize::try_from(tape.below((FUNCTIONS.len() + OTHER_TARGETS.len()) as u64, "body to edit")).expect("fixture integer fits");
+    let target =
+        usize::try_from(tape.below((FUNCTIONS.len() + OTHER_TARGETS.len()) as u64, "body to edit"))
+            .expect("fixture integer fits");
     let (name, exports) = if let Some(fixture) = FUNCTIONS.get(target) {
         (fixture.name, fixture.exports)
     } else {
         OTHER_TARGETS[target - FUNCTIONS.len()]
     };
-    let edited = generated(value, lines, gap, rotate, Some(name)).map_err(CutoffFailure::Fixture)?;
+    let edited =
+        generated(value, lines, gap, rotate, Some(name)).map_err(CutoffFailure::Fixture)?;
     let edited = parse(&edited)?;
     record_roundtrip(&edited)?;
     let edited = edited.view();
@@ -448,6 +494,10 @@ fn blaze_sim_fingerprint_cutoff_dst_with_planted_controls() {
         (CutoffPlant::LeakAbsoluteSpan, CutoffFailure::SpanLeakedIntoSig),
         (CutoffPlant::OmitInlineBodyFromSig, CutoffFailure::MissedExportedBodyPropagation),
     ] {
-        support::assert_oracle_failure(config.clone(), |tape| case(tape, plant).map_err(Broken::Oracle), &expected.to_string());
+        support::assert_oracle_failure(
+            config.clone(),
+            |tape| case(tape, plant).map_err(Broken::Oracle),
+            &expected.to_string(),
+        );
     }
 }

@@ -69,15 +69,28 @@ pub struct NoRowPath {
 
 impl fmt::Display for NoRowPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "front2: no row path is built for {}: its segment for {}: {} (front2 row_path.rs)", self.item, self.at, self.why)
+        write!(
+            f,
+            "front2: no row path is built for {}: its segment for {}: {} (front2 row_path.rs)",
+            self.item, self.at, self.why
+        )
     }
 }
 
 impl RowPath {
     /// The row path of checker key `k`: its own name, then its owners' up to a module-level
     /// item, each from what declares it. `Err`: a segment no declaration names.
-    pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> Result<RowPath, NoRowPath> {
-        let refuse_at = |at: ItemKey, why: &'static str| NoRowPath { item: ItemShown::of(names, keys, k), at: ItemShown::of(names, keys, at), why };
+    pub(crate) fn of<'n, S: NamesSource<'n>>(
+        names: S,
+        keys: &Keys,
+        store: &Store<'n>,
+        k: ItemKey,
+    ) -> Result<RowPath, NoRowPath> {
+        let refuse_at = |at: ItemKey, why: &'static str| NoRowPath {
+            item: ItemShown::of(names, keys, k),
+            at: ItemShown::of(names, keys, at),
+            why,
+        };
         // The segments from the item outward.
         let mut segments: Vec<String> = Vec::new();
         let mut at = k;
@@ -86,7 +99,10 @@ impl RowPath {
             // container's segment.
             if let Some(Origin::Member { container, kind, name }) = keys.origin(at) {
                 if *kind == MemberKind::Anon {
-                    return Err(refuse_at(at, "an anonymous constant is no row: it is named by its text, not a path"));
+                    return Err(refuse_at(
+                        at,
+                        "an anonymous constant is no row: it is named by its text, not a path",
+                    ));
                 }
                 segments.push(String::from(&**name));
                 at = *container;
@@ -95,11 +111,21 @@ impl RowPath {
             // An item declared in a body: the name its declaration binds (the body's local
             // rows), then the path of the item whose body declares it.
             if let Some(local) = store.locals.head(at) {
-                let declared = store.locals.body(local.enclosing).and_then(|b| b.rows.iter().find(|r| r.key == local.lib).map(|r| r.name));
+                let declared = store
+                    .locals
+                    .body(local.enclosing)
+                    .and_then(|b| b.rows.iter().find(|r| r.key == local.lib).map(|r| r.name));
                 match declared {
                     Some(name) if !name.is_empty() => segments.push(String::from(name)),
                     // An impl declared in a body binds no name: its header as written.
-                    Some(_) | None if local.kind == LocalKind::Impl => segments.push(local_impl_segment(local.text).ok_or_else(|| refuse_at(at, "an impl declared in a body whose text has no `impl` header"))?),
+                    Some(_) | None if local.kind == LocalKind::Impl => {
+                        segments.push(local_impl_segment(local.text).ok_or_else(|| {
+                            refuse_at(
+                                at,
+                                "an impl declared in a body whose text has no `impl` header",
+                            )
+                        })?)
+                    }
                     // A nameless item declared in a body (`const _`): its kind, `{const}`.
                     Some(_) | None => segments.push(format!("{{{}}}", local_kind_word(local.kind))),
                 }
@@ -107,7 +133,9 @@ impl RowPath {
                 continue;
             }
             // A module-level item: its name in the names library, or an impl's header.
-            let lib = keys.library_in(names, at).ok_or_else(|| refuse_at(at, "the key map and the names source hold no item under its key"))?;
+            let lib = keys.library_in(names, at).ok_or_else(|| {
+                refuse_at(at, "the key map and the names source hold no item under its key")
+            })?;
             if let Some(name) = names.name_of(lib) {
                 segments.push(String::from(name));
                 return Ok(RowPath::joined(k, &segments));
@@ -184,7 +212,8 @@ fn local_impl_segment(text: &str) -> Option<String> {
     let at = head.match_indices("impl").map(|(i, _)| i).find(|&i| {
         let before = head.get(..i).and_then(|s| s.chars().next_back());
         let after = head.get(i + 4..).and_then(|s| s.chars().next());
-        before.map_or(true, |c| !(c.is_alphanumeric() || c == '_')) && after.map_or(true, |c| !(c.is_alphanumeric() || c == '_'))
+        before.map_or(true, |c| !(c.is_alphanumeric() || c == '_'))
+            && after.map_or(true, |c| !(c.is_alphanumeric() || c == '_'))
     })?;
     head.get(at..).map(impl_shown)
 }
@@ -213,14 +242,22 @@ fn local_kind_word(kind: LocalKind) -> &'static str {
 }
 
 /// [`RowPath::of`] over a body's records, as `Front2Program::make` asks it for each row.
-pub(crate) fn row_path_of<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, k: ItemKey) -> Result<RowPath, NoRowPath> {
+pub(crate) fn row_path_of<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    k: ItemKey,
+) -> Result<RowPath, NoRowPath> {
     RowPath::of(r.names, &*r.keys, &*r.store, k)
 }
 
 /// THE printer of a fn's name in a message (check.rs `item_shown`, reach.rs `fn_shown` and lazy
 /// fill.rs `shown` call it): its row path when one is built, else its [`ItemShown`] (its path
 /// or that none is known, and its key in hex). Never a key's `Debug`.
-pub(crate) fn shown_name<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
+pub(crate) fn shown_name<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    k: ItemKey,
+) -> String {
     match RowPath::of(names, keys, store, k) {
         Ok(p) => p.into_text().into_string(),
         Err(no) => no.item.to_string(),
@@ -229,7 +266,12 @@ pub(crate) fn shown_name<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &
 
 /// The item's own name in a message (a type's spelling, `Result<Out, Missing>`): its row path's
 /// identifier, else its [`ItemShown`].
-pub(crate) fn shown_ident<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
+pub(crate) fn shown_ident<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    k: ItemKey,
+) -> String {
     match RowPath::of(names, keys, store, k) {
         Ok(p) => p.ident().to_string(),
         Err(no) => no.item.to_string(),
@@ -242,12 +284,24 @@ pub fn fill_error_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &FillE
     let key = |k: ItemKey| ItemShown::of(names, keys, k);
     let lib = |k: blaze_ids::id::ItemKey| ItemShown::of_lib(names, k);
     match e {
-        FillError::UnknownKey(k) => format!("{} is in no row of the front end's key map, and its crate's records hold no item under it (gap Fill/UnknownKey)", key(*k)),
+        FillError::UnknownKey(k) => format!(
+            "{} is in no row of the front end's key map, and its crate's records hold no item under it (gap Fill/UnknownKey)",
+            key(*k)
+        ),
         FillError::NoDetail(k) => format!("the names library holds no detail for item {}", lib(*k)),
         FillError::NotAHead(q) => format!("question {q:?} is not answered from an item's head"),
-        FillError::NoHead(k, kind) => format!("the item {} is of kind `{kind}`, which has no head: no want makes its record (front2 by_origin, rule 3)", lib(*k)),
-        FillError::VariantOfNoEnum(k) => format!("the item {} is a variant by its outline kind, and no enum's table holds it (front2 by_origin)", lib(*k)),
-        FillError::AnonConst(k) => format!("the anonymous constant {} is filed with its head where a head writes it (front2 anon::file_asked); no want makes it", key(*k)),
+        FillError::NoHead(k, kind) => format!(
+            "the item {} is of kind `{kind}`, which has no head: no want makes its record (front2 by_origin, rule 3)",
+            lib(*k)
+        ),
+        FillError::VariantOfNoEnum(k) => format!(
+            "the item {} is a variant by its outline kind, and no enum's table holds it (front2 by_origin)",
+            lib(*k)
+        ),
+        FillError::AnonConst(k) => format!(
+            "the anonymous constant {} is filed with its head where a head writes it (front2 anon::file_asked); no want makes it",
+            key(*k)
+        ),
         FillError::MemberOfMember { member, container, class } => format!(
             "the member {} is filed under {}, which is itself {class} (a member of a member): no want makes it (front2 by_origin)",
             key(*member),
@@ -269,17 +323,29 @@ pub fn fill_error_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, e: &FillE
 /// `Display` prints bare keys; every other gap as its `Display` says it.
 pub(crate) fn gap_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> String {
     match g {
-        Gap::WhereConst(k) => format!("item {} has a `where const` condition, not yet a checker clause", ItemShown::of(r.names, &*r.keys, *k)),
-        Gap::CtorFn(k) => format!("the constructor fn {} is in no variant of its type's head", ItemShown::of(r.names, &*r.keys, *k)),
+        Gap::WhereConst(k) => format!(
+            "item {} has a `where const` condition, not yet a checker clause",
+            ItemShown::of(r.names, &*r.keys, *k)
+        ),
+        Gap::CtorFn(k) => format!(
+            "the constructor fn {} is in no variant of its type's head",
+            ItemShown::of(r.names, &*r.keys, *k)
+        ),
         Gap::Fill(e) => fill_error_shown(r.names, &*r.keys, e),
         Gap::RefusedImpl { impl_, place, why } => {
-            format!("the impl {} at {place}, a candidate of this question, has a refused header: {why}", ItemShown::of_lib(r.names, *impl_))
+            format!(
+                "the impl {} at {place}, a candidate of this question, has a refused header: {why}",
+                ItemShown::of_lib(r.names, *impl_)
+            )
         }
         Gap::UnreadImpl(k, why) => format!(
             "the impl {}, a candidate filed without its trait or self type (unread as written), has no header: {why}",
             ItemShown::of_lib(r.names, *k)
         ),
-        Gap::FnHead(k, why) => format!("the member fn {} has no signature: {why}", shown_name(r.names, &*r.keys, &*r.store, *k)),
+        Gap::FnHead(k, why) => format!(
+            "the member fn {} has no signature: {why}",
+            shown_name(r.names, &*r.keys, &*r.store, *k)
+        ),
         other => format!("{other}"),
     }
 }
@@ -291,9 +357,15 @@ pub(crate) fn gap_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap)
 /// its site and why (not its range or body); every other gap by [`gap_shown`].
 pub(crate) fn gap_split<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap) -> String {
     match g {
-        Gap::RefusedImpl { impl_, why, .. } => format!("the impl {}: {why}", ItemShown::of_lib(r.names, *impl_)),
-        Gap::UnreadImpl(k, why) => format!("the impl {} (unread as written): {why}", ItemShown::of_lib(r.names, *k)),
-        Gap::FnHead(k, why) => format!("the member fn {}: {why}", shown_name(r.names, &*r.keys, &*r.store, *k)),
+        Gap::RefusedImpl { impl_, why, .. } => {
+            format!("the impl {}: {why}", ItemShown::of_lib(r.names, *impl_))
+        }
+        Gap::UnreadImpl(k, why) => {
+            format!("the impl {} (unread as written): {why}", ItemShown::of_lib(r.names, *k))
+        }
+        Gap::FnHead(k, why) => {
+            format!("the member fn {}: {why}", shown_name(r.names, &*r.keys, &*r.store, *k))
+        }
         Gap::BodyConst { gap, .. } => format!("{:?}: {:?}", gap.site, gap.why),
         other => gap_shown(r, other),
     }
@@ -301,6 +373,14 @@ pub(crate) fn gap_split<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, g: &Gap)
 
 /// `CheckFail::Head`'s text with the body that needed the head and every item by path:
 /// `checking <owner>: <the head error, by paths>` (its `Display` prints both by key).
-pub(crate) fn head_fail_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, e: &HeadError) -> String {
-    format!("checking {}: {}", shown_name(r.names, &*r.keys, &*r.store, owner), head_error_shown(r.names, e))
+pub(crate) fn head_fail_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    owner: ItemKey,
+    e: &HeadError,
+) -> String {
+    format!(
+        "checking {}: {}",
+        shown_name(r.names, &*r.keys, &*r.store, owner),
+        head_error_shown(r.names, e)
+    )
 }

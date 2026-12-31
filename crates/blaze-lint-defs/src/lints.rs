@@ -4,13 +4,13 @@
 //! These are `const`s so that the registry numbers and indexes them as blaze is built; the
 //! lints with their ids are `index::ALL`'s, which is where every `&'static Lint` points.
 
-pub(super) use super::{
-    clippy::CLIPPY,
-    rustc::{BUILTIN, INTERNAL, UNREGISTERED},
-};
 use super::{
     Level::{Allow, Deny, Warn},
     Lint, ready,
+};
+pub(super) use super::{
+    clippy::CLIPPY,
+    rustc::{BUILTIN, INTERNAL, UNREGISTERED},
 };
 
 const fn l(name: &'static str, level: super::Level, desc: &'static str) -> Lint {

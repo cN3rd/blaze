@@ -33,7 +33,6 @@
 
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
-
 mod common;
 
 use common::{TestResult, guard, guard_bytes};
@@ -44,18 +43,22 @@ use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 use blaze_build_script::toolchain::clang_pin;
-use blaze_pins::CLANG_JSON as PIN;
 use blaze_code::record::{Symbol, Target};
 use blaze_code::unwind::{Action, Frame, Row};
-use blaze_export::{CExport, Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records};
-use foldhash::fast::FixedState;
+use blaze_export::{
+    CExport, Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records,
+};
 use blaze_native::Platform as NativePlatform;
 use blaze_native::image::{Image, Region};
 use blaze_native::layout::{Layout, lay};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
 use blaze_native::resolve::{Input, InputKind, Origin, Wanted, plan};
+use blaze_pins::CLANG_JSON as PIN;
+use blaze_tier::record::{
+    BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal,
+};
 use core::fmt::{Display, Write as _};
-use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read, seal};
+use foldhash::fast::FixedState;
 
 const STP: u32 = 0xA9BF_7BFD; // stp x29, x30, [sp, #-16]!
 const MOV_FP: u32 = 0x9100_03FD; // mov x29, sp
@@ -89,7 +92,11 @@ const THROW_CATCH_ROOTS: &[&[u8]] = &[b"_native_throw_catch"];
 /// `-lc++` linked as the macOS 27.2 SDK's `usr/lib/libc++.tbd` states it (blaze-native
 /// libraries.rs: a macOS library's install name is its stub's, read).
 fn throw_catch_libraries() -> [Linked<'static>; 1] {
-    let Ok(Source::Stub(at)) = source(NativePlatform::MacosArm64, Library { kind: LibraryKind::Dylib, name: "c++" }) else { panic!("`c++` is named by its stub") };
+    let Ok(Source::Stub(at)) =
+        source(NativePlatform::MacosArm64, Library { kind: LibraryKind::Dylib, name: "c++" })
+    else {
+        panic!("`c++` is named by its stub")
+    };
     let stub: &'static [u8] = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libc++.1.dylib'\n...\n";
     let linked = at.linked(stub).unwrap_or_else(|e| panic!("the stub of `c++`: {e}"));
     [linked]
@@ -107,25 +114,54 @@ extern "C" __attribute__((noinline)) int c_calls_back(void) {
 const CALLS_BACK_ROOTS: &[&[u8]] = &[b"_c_calls_back"];
 const CALLS_BACK_RUST: &[&[u8]] = &[b"_rust_panics"];
 
-
 fn sym(name: &str) -> Symbol {
     Symbol::of_name(name)
 }
 
-fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> TestResult<RecordBytes> {
+fn rec(
+    code: &[u32],
+    sites: &[(u32, Target)],
+    outside: &[(u32, &str)],
+    frame: Option<Frame>,
+    rows: &[Row],
+) -> TestResult<RecordBytes> {
     let mut r = Emitted::new();
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
     }
     for &(at, target) in sites {
         let index = r.target(target);
-        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+        r.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: index,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: index,
+            addend: 0,
+        });
     }
     for &(at, name) in outside {
         let index = r.outside(name);
-        r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target: index, addend: 0 });
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: index, addend: 0 });
+        r.relocs.push(Reloc {
+            at,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: index,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: index,
+            addend: 0,
+        });
     }
     if let Some(frame) = frame {
         r.unwind_frame = Some(frame);
@@ -167,7 +203,11 @@ fn clangxx() -> TestResult<PathBuf> {
     let mut digest = [0; 64];
     let hex = const_hex::encode_to_str(&pin.sha256, &mut digest)?;
     let home = std::env::var_os("HOME").ok_or("HOME names the home the shelf is under")?;
-    let path = Path::new(&home).join(blaze_paths::home::TOOLCHAIN).join("clang").join(hex).join("bin/clang++");
+    let path = Path::new(&home)
+        .join(blaze_paths::home::TOOLCHAIN)
+        .join("clang")
+        .join(hex)
+        .join("bin/clang++");
     assert!(
         path.is_file(),
         "{}: the pinned C toolchain is not unpacked on the shelf (D69: `cargo run -p blaze-proc-macro --example clang_shelf -- $HOME/{}/clang`, then unpack)",
@@ -190,9 +230,10 @@ fn compile(source: &str, name: &str, dir: &Path) -> TestResult<common::TestBytes
         .map_err(|error| format!("the pinned clang++: {error}"))?;
     let status = wait(child, "the pinned clang++", CLANG_DEADLINE)?;
     assert!(status.success(), "the pinned clang++ refused {}: {status}", cpp.display());
-    let mut file = std::fs::File::open(&object).map_err(|error| format!("{}: {error}", object.display()))?;
+    let mut file =
+        std::fs::File::open(&object).map_err(|error| format!("{}: {error}", object.display()))?;
     let len = usize::try_from(file.metadata()?.len())?;
-    let mut bytes = guard_bytes({  Vec::from_iter(core::iter::repeat_n(0, len)) });
+    let mut bytes = guard_bytes({ Vec::from_iter(core::iter::repeat_n(0, len)) });
     file.read_exact(&mut bytes)?;
     Ok(bytes)
 }
@@ -200,8 +241,13 @@ fn compile(source: &str, name: &str, dir: &Path) -> TestResult<common::TestBytes
 /// The native image of one object: resolved from `wanted` and laid for macOS arm64, as the run
 /// path's native library record holds it.
 fn native<'a>(object: &'a [u8], file: &'a str, wanted: Wanted<'_, 'a>) -> Image<'a> {
-    let inputs = [Input { from: Origin { package: "native-run", file }, bytes: object, kind: InputKind::Object }];
-    let planned = plan(NativePlatform::MacosArm64, &inputs, wanted, FixedState::default()).unwrap_or_else(|e| panic!("resolve {file}: {e:?}"));
+    let inputs = [Input {
+        from: Origin { package: "native-run", file },
+        bytes: object,
+        kind: InputKind::Object,
+    }];
+    let planned = plan(NativePlatform::MacosArm64, &inputs, wanted, FixedState::default())
+        .unwrap_or_else(|e| panic!("resolve {file}: {e:?}"));
     lay(&planned, &inputs, Layout::MACOS_ARM64).unwrap_or_else(|e| panic!("lay {file}: {e:?}"))
 }
 
@@ -212,7 +258,8 @@ fn export_and_run(program: &RecordsProgramIn<'_>, dir: &Path) -> TestResult<Exit
     let path = dir.join(program.name);
     std::fs::write(&path, &file[..]).map_err(|error| format!("{}: {error}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
-    let child = Command::new(&path).spawn().map_err(|error| format!("{}: {error}", path.display()))?;
+    let child =
+        Command::new(&path).spawn().map_err(|error| format!("{}: {error}", path.display()))?;
     wait(child, format_args!("the exported program at {}", path.display()), RUN_DEADLINE)
 }
 
@@ -223,12 +270,16 @@ fn cxx_throw_is_caught_inside_the_native_code() -> TestResult<()> {
     let dir = scratch("throw-catch")?;
     let object = compile(THROW_CATCH, "throw_catch", &dir)?;
     let libraries = throw_catch_libraries();
-    let image = guard(native(&object, "throw_catch.o", Wanted { roots: THROW_CATCH_ROOTS, rust: &[], libraries: &libraries }));
+    let image = guard(native(
+        &object,
+        "throw_catch.o",
+        Wanted { roots: THROW_CATCH_ROOTS, rust: &[], libraries: &libraries },
+    ));
     // main: w0 = 42; w0 = native_throw_catch(w0); exit(w0).
     let main = rec(
         &[
             STP, MOV_FP,    // 0, 4
-            MOV_W0_42,      // 8
+            MOV_W0_42, // 8
             ADRP_X16, LDR_X16, BLR_X16, // 12: native_throw_catch
             ADRP_X16, LDR_X16, BLR_X16, // 24: exit
         ],
@@ -237,7 +288,8 @@ fn cxx_throw_is_caught_inside_the_native_code() -> TestResult<()> {
         Some(Frame::PLAIN),
         &[],
     )?;
-    let functions = [RecordFunction { symbol: sym("main"), record: read(main.as_slice())?, tier: Tier::Fast }];
+    let functions =
+        [RecordFunction { symbol: sym("main"), record: read(main.as_slice())?, tier: Tier::Fast }];
     let program = RecordsProgramIn {
         name: "native-throw-catch",
         functions: &functions,
@@ -257,7 +309,11 @@ fn cxx_throw_is_caught_inside_the_native_code() -> TestResult<()> {
     let status = export_and_run(&program, &dir)?;
     drop(image);
     std::fs::remove_dir_all(&dir)?;
-    assert_eq!(status.code(), Some(42), "the exported program ended with {status}, not by the C++ catch's value");
+    assert_eq!(
+        status.code(),
+        Some(42),
+        "the exported program ended with {status}, not by the C++ catch's value"
+    );
     println!("native_run: the C++ throw was caught inside the native code and main exited 42");
     Ok(())
 }
@@ -269,12 +325,17 @@ fn cxx_throw_is_caught_inside_the_native_code() -> TestResult<()> {
 fn records() -> TestResult<[RecordBytes; 3]> {
     let main = rec(
         &[
-            STP, MOV_FP, // 0, 4
-            ADRP_X16, LDR_X16, BLR_X16, // 8: c_calls_back
+            STP,
+            MOV_FP, // 0, 4
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 8: c_calls_back
             MOV_W0_1,    // 20
             0x1400_0002, // 24: b 32
             MOV_W0_42,   // 28: the landing
-            ADRP_X16, LDR_X16, BLR_X16, // 32: exit
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16, // 32: exit
         ],
         &[],
         &[(8, "c_calls_back"), (32, "exit")],
@@ -283,12 +344,15 @@ fn records() -> TestResult<[RecordBytes; 3]> {
     )?;
     let rust_panics = rec(
         &[
-            STP, MOV_FP,     // 0, 4
+            STP,
+            MOV_FP,      // 0, 4
             0xD100_83FF, // 8: sub sp, sp, #32
             0xA900_7FFF, // 12: stp xzr, xzr, [sp]
             0xA901_7FFF, // 16: stp xzr, xzr, [sp, #16]
             0x9100_03E0, // 20: mov x0, sp
-            ADRP_X16, LDR_X16, BLR_X16, // 24: _Unwind_RaiseException
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 24: _Unwind_RaiseException
             0xD420_0000, // 36: brk #0
         ],
         &[],
@@ -305,13 +369,19 @@ fn records() -> TestResult<[RecordBytes; 3]> {
             0xA901_53F3, // 16: stp x19, x20, [sp, #16]
             0xAA04_03F3, // 20: mov x19, x4 (the context)
             0xAA04_03E0, // 24: mov x0, x4
-            ADRP_X16, LDR_X16, BLR_X16, // 28: _Unwind_GetLanguageSpecificData
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 28: _Unwind_GetLanguageSpecificData
             0xB940_0C14, // 40: ldr w20, [x0, #12] (cs_lpad of the first call site)
             0xAA13_03E0, // 44: mov x0, x19
-            ADRP_X16, LDR_X16, BLR_X16, // 48: _Unwind_GetRegionStart
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 48: _Unwind_GetRegionStart
             0x8B14_0001, // 60: add x1, x0, x20
             0xAA13_03E0, // 64: mov x0, x19
-            ADRP_X16, LDR_X16, BLR_X16, // 68: _Unwind_SetIP
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 68: _Unwind_SetIP
             0x5280_00E0, // 80: mov w0, #7 (_URC_INSTALL_CONTEXT)
             0xA941_53F3, // 84: ldp x19, x20, [sp, #16]
             0xA8C2_7BFD, // 88: ldp x29, x30, [sp], #32
@@ -320,7 +390,11 @@ fn records() -> TestResult<[RecordBytes; 3]> {
             RET,         // 100
         ],
         &[],
-        &[(28, "_Unwind_GetLanguageSpecificData"), (48, "_Unwind_GetRegionStart"), (68, "_Unwind_SetIP")],
+        &[
+            (28, "_Unwind_GetLanguageSpecificData"),
+            (48, "_Unwind_GetRegionStart"),
+            (68, "_Unwind_SetIP"),
+        ],
         None,
         &[],
     )?;
@@ -345,14 +419,26 @@ fn drop_unwind(image: &mut Image<'_>) {
 fn run_callback_program(name: &str, without_rows: bool) -> TestResult<ExitStatus> {
     let dir = scratch(name)?;
     let object = compile(CALLS_BACK, "calls_back", &dir)?;
-    let mut image = guard(native(&object, "calls_back.o", Wanted { roots: CALLS_BACK_ROOTS, rust: CALLS_BACK_RUST, libraries: &[] }));
+    let mut image = guard(native(
+        &object,
+        "calls_back.o",
+        Wanted { roots: CALLS_BACK_ROOTS, rust: CALLS_BACK_RUST, libraries: &[] },
+    ));
     if without_rows {
         drop_unwind(&mut image);
     }
     let records = records()?;
     let names = ["main", "rust_panics", "personality"];
-    let functions = names.iter().zip(&records)
-        .map(|(name, bytes)| Ok(RecordFunction { symbol: sym(name), record: read(bytes.as_slice())?, tier: Tier::Fast }))
+    let functions = names
+        .iter()
+        .zip(&records)
+        .map(|(name, bytes)| {
+            Ok(RecordFunction {
+                symbol: sym(name),
+                record: read(bytes.as_slice())?,
+                tier: Tier::Fast,
+            })
+        })
         .collect::<Result<std::vec::Vec<_>, blaze_export::FormError>>()?;
     let exports = [CExport { name: b"rust_panics", symbol: sym("rust_panics") }];
     let program = RecordsProgramIn {
@@ -382,8 +468,14 @@ fn run_callback_program(name: &str, without_rows: bool) -> TestResult<ExitStatus
 #[ignore = "needs the pinned clang on the shelf and runs the exported file; the integrator runs it by name on an arm64 Mac"]
 fn rust_catch_over_a_panicking_c_callback() -> TestResult<()> {
     let status = run_callback_program("native-catch-over-callback", false)?;
-    assert_eq!(status.code(), Some(42), "the exported program ended with {status}, not by main's landing");
-    println!("native_run: the panic in rust_panics unwound through c_calls_back into main's landing and exited 42");
+    assert_eq!(
+        status.code(),
+        Some(42),
+        "the exported program ended with {status}, not by main's landing"
+    );
+    println!(
+        "native_run: the panic in rust_panics unwound through c_calls_back into main's landing and exited 42"
+    );
     Ok(())
 }
 
@@ -392,7 +484,13 @@ fn rust_catch_over_a_panicking_c_callback() -> TestResult<()> {
 #[ignore = "needs the pinned clang on the shelf and runs the exported file; the integrator runs it by name on an arm64 Mac"]
 fn control_without_the_image_rows_the_panic_does_not_land() -> TestResult<()> {
     let status = run_callback_program("native-catch-control", true)?;
-    assert_ne!(status.code(), Some(42), "control: the panic landed with no unwind facts for c_calls_back: the test does not test the image's rows");
-    println!("native_run control: without the image's unwind rows the panic did not land ({status})");
+    assert_ne!(
+        status.code(),
+        Some(42),
+        "control: the panic landed with no unwind facts for c_calls_back: the test does not test the image's rows"
+    );
+    println!(
+        "native_run control: without the image's unwind rows the panic did not land ({status})"
+    );
     Ok(())
 }

@@ -81,26 +81,29 @@ impl Aligned {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) use unix::has_exited;
+#[cfg(all(test, unix))]
+pub(crate) use unix::open_dir;
+pub(crate) use unix::own_footprint;
+#[cfg(all(test, unix))]
+pub(crate) use unix::poll;
+#[cfg(all(test, unix))]
+pub(crate) use unix::read;
+#[cfg(all(test, unix))]
+pub(crate) use unix::stat_at;
+#[cfg(target_os = "linux")]
+pub(crate) use unix::uname;
 #[cfg(all(unix, not(target_os = "linux")))]
 pub(crate) use unix::wait4;
+#[cfg(all(test, unix))]
+pub(crate) use unix::write;
 #[cfg(target_os = "macos")]
 pub(crate) use unix::{
     FrameworkImage, attrs_bulk, chmod_no_follow, fclonefileat, footprint, no_cache, touch,
     wait_exited,
 };
-#[cfg(target_os = "macos")]
-pub(crate) use unix::has_exited;
-#[cfg(all(test, unix))] pub(crate) use unix::open_dir;
-#[cfg(all(test, unix))] pub(crate) use unix::poll;
-#[cfg(all(test, unix))] pub(crate) use unix::read;
-#[cfg(all(test, unix))] pub(crate) use unix::stat_at;
-#[cfg(all(test, unix))] pub(crate) use unix::write;
-pub(crate) use unix::{
-    euid, kill, pipe, retry_intr, retry_io, set_nonblocking,
-};
-#[cfg(target_os = "linux")]
-pub(crate) use unix::uname;
-pub(crate) use unix::{own_footprint};
+pub(crate) use unix::{euid, kill, pipe, retry_intr, retry_io, set_nonblocking};
 
 #[cfg(unix)]
 pub(crate) mod unix {

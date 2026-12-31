@@ -1,13 +1,13 @@
 //! The io_uring ABI needed by the wait ring. libc and rustix do not expose these newer
 //! registered-wait-region operations.
 
+use rustix::io::Errno;
 use std::{
     io,
     mem::size_of,
     os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, OwnedFd},
     time::Duration,
 };
-use rustix::io::Errno;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -20,7 +20,10 @@ impl Timespec {
     pub(super) const ZERO: Self = Self { sec: 0, nsec: 0 };
 
     pub(super) fn from_duration(value: Duration) -> Self {
-        Self { sec: i64::try_from(value.as_secs()).unwrap_or(i64::MAX), nsec: i64::from(value.subsec_nanos()) }
+        Self {
+            sec: i64::try_from(value.as_secs()).unwrap_or(i64::MAX),
+            nsec: i64::from(value.subsec_nanos()),
+        }
     }
 }
 
@@ -75,12 +78,16 @@ impl SetupFlags {
     pub(super) const R_DISABLED: Self = Self(1 << 6);
     pub(super) const SINGLE_ISSUER: Self = Self(1 << 12);
     pub(super) const DEFER_TASKRUN: Self = Self(1 << 13);
-    pub(super) const fn bits(self) -> u32 { self.0 }
+    pub(super) const fn bits(self) -> u32 {
+        self.0
+    }
 }
 
 impl core::ops::BitOr for SetupFlags {
     type Output = Self;
-    fn bitor(self, other: Self) -> Self { Self(self.0 | other.0) }
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -90,12 +97,16 @@ impl EnterFlags {
     pub(super) const NONE: Self = Self(0);
     pub(super) const GET_EVENTS: Self = Self(1 << 0);
     pub(super) const ABS_TIMER: Self = Self(1 << 5);
-    pub(super) const fn bits(self) -> u32 { self.0 }
+    pub(super) const fn bits(self) -> u32 {
+        self.0
+    }
 }
 
 impl core::ops::BitOr for EnterFlags {
     type Output = Self;
-    fn bitor(self, other: Self) -> Self { Self(self.0 | other.0) }
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,8 +164,13 @@ pub(super) struct RegWait {
 
 impl RegWait {
     pub(super) const ZERO: Self = Self {
-        ts: Timespec::ZERO, min_wait_usec: 0, flags: 0, sigmask: 0,
-        sigmask_sz: 0, pad: [0; 3], pad2: [0; 2],
+        ts: Timespec::ZERO,
+        min_wait_usec: 0,
+        flags: 0,
+        sigmask: 0,
+        sigmask_sz: 0,
+        pad: [0; 3],
+        pad2: [0; 2],
     };
 }
 
@@ -177,7 +193,9 @@ pub(super) fn io_uring_setup(entries: u32, params: &mut UringParams) -> Result<O
     }
     // SAFETY: the kernel writes into the live ABI record and retains no pointer.
     let fd = unsafe { libc::syscall(libc::SYS_io_uring_setup, entries, params) };
-    if fd == -1 { Err(last_errno()) } else {
+    if fd == -1 {
+        Err(last_errno())
+    } else {
         // SAFETY: successful setup returned a fresh owned descriptor.
         Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
     }
@@ -188,13 +206,17 @@ pub(super) enum Register<'a> {
     EnableRings,
 }
 
-pub(super) unsafe fn io_uring_register(ring: BorrowedFd<'_>, request: Register<'_>) -> Result<(), Errno> {
+pub(super) unsafe fn io_uring_register(
+    ring: BorrowedFd<'_>,
+    request: Register<'_>,
+) -> Result<(), Errno> {
     let (opcode, ptr, count) = match request {
         Register::MemRegion(reg) => (34, core::ptr::from_ref(reg).cast::<u8>(), 1),
         Register::EnableRings => (12, core::ptr::null(), 0),
     };
     // SAFETY: the caller keeps nested registered memory live until closing the ring.
-    let status = unsafe { libc::syscall(libc::SYS_io_uring_register, ring.as_raw_fd(), opcode, ptr, count) };
+    let status =
+        unsafe { libc::syscall(libc::SYS_io_uring_register, ring.as_raw_fd(), opcode, ptr, count) };
     if status == -1 { Err(last_errno()) } else { Ok(()) }
 }
 
@@ -215,21 +237,46 @@ pub(super) unsafe fn io_uring_enter(
                 pad: 0,
                 ts: wait.left.as_ref().map_or(0, |it| core::ptr::from_ref(it) as u64),
             };
-            (flags.bits() | (1 << 3), core::ptr::from_ref(&argument).cast(), size_of::<GeteventsArg>())
+            (
+                flags.bits() | (1 << 3),
+                core::ptr::from_ref(&argument).cast(),
+                size_of::<GeteventsArg>(),
+            )
         }
     };
     // SAFETY: submissions and the inline wait argument remain live through this call.
-    let status = unsafe { libc::syscall(libc::SYS_io_uring_enter, ring.as_raw_fd(), submit, min_complete, flags, ptr, len) };
+    let status = unsafe {
+        libc::syscall(
+            libc::SYS_io_uring_enter,
+            ring.as_raw_fd(),
+            submit,
+            min_complete,
+            flags,
+            ptr,
+            len,
+        )
+    };
     if status == -1 { Err(last_errno()) } else { Ok(status as u32) }
 }
 
 pub(super) unsafe fn io_uring_enter_reg_wait(
-    ring: BorrowedFd<'_>, submit: u32, min_complete: u32, flags: EnterFlags, offset: usize,
+    ring: BorrowedFd<'_>,
+    submit: u32,
+    min_complete: u32,
+    flags: EnterFlags,
+    offset: usize,
 ) -> Result<u32, Errno> {
     // SAFETY: offset names a registered, live RegWait in this ring's mapped region.
     let status = unsafe {
-        libc::syscall(libc::SYS_io_uring_enter, ring.as_raw_fd(), submit, min_complete,
-            flags.bits() | (1 << 3) | (1 << 6), offset, size_of::<RegWait>())
+        libc::syscall(
+            libc::SYS_io_uring_enter,
+            ring.as_raw_fd(),
+            submit,
+            min_complete,
+            flags.bits() | (1 << 3) | (1 << 6),
+            offset,
+            size_of::<RegWait>(),
+        )
     };
     if status == -1 { Err(last_errno()) } else { Ok(status as u32) }
 }
@@ -250,7 +297,9 @@ pub(super) fn wait4_now(pid: i32) -> Result<Option<(i32, libc::rusage)>, Errno> 
 pub(super) fn probe_setup_null() -> Errno {
     // SAFETY: NULL parameters force a refusal before any ring can be created.
     let result = unsafe { libc::syscall(libc::SYS_io_uring_setup, 8, core::ptr::null::<u8>()) };
-    if result == -1 { last_errno() } else {
+    if result == -1 {
+        last_errno()
+    } else {
         // SAFETY: the unexpected success returned a new descriptor to close.
         unsafe { libc::close(result as i32) };
         Errno::from_raw_os_error(0)

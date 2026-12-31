@@ -33,7 +33,6 @@
 //! and the prologue saved the incoming link register. A literal `bl name` still needs the
 //! function reference place to which the call site will be bound.
 
-
 use blaze_lir::{
     Op, Ty, Value,
     func::{AsmOperandKind, AsmPieceRec, RefId},
@@ -55,7 +54,8 @@ const X_POOL: [u32; 18] = [9, 10, 11, 12, 13, 14, 15, 0, 1, 2, 3, 4, 5, 6, 7, 8,
 
 /// The vector registers a class operand takes: all of v0..v7 and v16..v31 are caller-saved
 /// (AAPCS64 6.1.2: only the low 64 bits of v8..v15 are callee-saved).
-const V_POOL: [u32; 24] = [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31];
+const V_POOL: [u32; 24] =
+    [0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31];
 
 #[cfg(test)]
 #[test]
@@ -103,10 +103,14 @@ fn explicit(name: &[u8]) -> Result<(Bank, u32), &'static str> {
         b"xzr" | b"wzr" => return Err("the zero register as an `asm!` operand"),
         _ => {}
     }
-    let Some((&head, digits)) = name.split_first() else { return Err("an `asm!` operand with an empty register name") };
+    let Some((&head, digits)) = name.split_first() else {
+        return Err("an `asm!` operand with an empty register name");
+    };
     let n = match digits {
         [d] if d.is_ascii_digit() => u32::from(d - b'0'),
-        [a, b] if a.is_ascii_digit() && b.is_ascii_digit() && *a != b'0' => u32::from(a - b'0') * 10 + u32::from(b - b'0'),
+        [a, b] if a.is_ascii_digit() && b.is_ascii_digit() && *a != b'0' => {
+            u32::from(a - b'0') * 10 + u32::from(b - b'0')
+        }
         _ => return Err("a register name the AArch64 `asm!` rules have not"),
     };
     match head {
@@ -114,12 +118,16 @@ fn explicit(name: &[u8]) -> Result<(Bank, u32), &'static str> {
             18 => Err("x18, reserved by the platform, as an `asm!` operand"),
             19 => Err("x19, LLVM's base pointer, as an `asm!` operand"),
             29 => Err("the frame pointer x29 as an `asm!` operand"),
-            20..=28 => Err("a callee-saved register x20..x28 as an `asm!` operand (the baseline tier saves none)"),
+            20..=28 => Err(
+                "a callee-saved register x20..x28 as an `asm!` operand (the baseline tier saves none)",
+            ),
             0..=30 => Ok((Bank::X, n)),
             _ => Err("a register name the AArch64 `asm!` rules have not"),
         },
         b'v' | b'q' | b'd' | b's' | b'h' | b'b' => match n {
-            8..=15 => Err("a vector register v8..v15 as an `asm!` operand (its low half is callee-saved; the baseline tier saves none)"),
+            8..=15 => Err(
+                "a vector register v8..v15 as an `asm!` operand (its low half is callee-saved; the baseline tier saves none)",
+            ),
             0..=31 => Ok((Bank::V, n)),
             _ => Err("a register name the AArch64 `asm!` rules have not"),
         },
@@ -143,13 +151,19 @@ fn render(p: Placed, modifier: u32) -> Result<([u8; 3], usize), &'static str> {
     let letter = match (p.bank, char::from_u32(modifier)) {
         (Bank::X, Some('\0' | 'x')) => b'x',
         (Bank::X, Some('w')) => b'w',
-        (Bank::X, Some(_) | None) => return Err("a template modifier the `reg` class has not (`x`, `w`)"),
+        (Bank::X, Some(_) | None) => {
+            return Err("a template modifier the `reg` class has not (`x`, `w`)");
+        }
         (Bank::V, Some('\0' | 'v')) => b'v',
         (Bank::V, Some(m @ ('b' | 'h' | 's' | 'd' | 'q'))) => {
             let Ok(byte) = u8::try_from(m) else { return Err("non-ASCII SIMD register modifier") };
             byte
         }
-        (Bank::V, Some(_) | None) => return Err("a template modifier the `vreg` class has not (`v`, `b`, `h`, `s`, `d`, `q`)"),
+        (Bank::V, Some(_) | None) => {
+            return Err(
+                "a template modifier the `vreg` class has not (`v`, `b`, `h`, `s`, `d`, `q`)",
+            );
+        }
     };
     let Ok(n @ 0..=31) = u8::try_from(p.reg) else { return Err("register number exceeds 31") };
     Ok(if n < 10 {
@@ -173,7 +187,9 @@ fn bits_of(pass_width: Option<u32>, ty: Ty) -> Result<Option<u32>, &'static str>
         Some(FloatWidth::Single) => Ok(Some(32)),
         Some(FloatWidth::Double) => Ok(Some(64)),
         Some(FloatWidth::Quad) => Ok(None),
-        None => Err("an `asm!` operand of a type no cell holds as one value (a vector or a compound: legalize did not lower it)"),
+        None => Err(
+            "an `asm!` operand of a type no cell holds as one value (a vector or a compound: legalize did not lower it)",
+        ),
     }
 }
 
@@ -192,16 +208,29 @@ impl Pass<'_, '_> {
         // The result's members: none, the one output's type, or a pair.
         let Value(inst_id) = super::inst_value(inst)?;
         let result = view.ty(Value(inst_id));
-        let outputs = operands.iter().filter(|it| AsmOperandKind::from_byte(it.kind).is_some_and(AsmOperandKind::gives)).count();
+        let outputs = operands
+            .iter()
+            .filter(|it| AsmOperandKind::from_byte(it.kind).is_some_and(AsmOperandKind::gives))
+            .count();
         let pair = match outputs {
             0 | 1 => None,
             2 => {
                 let [a, b] = view.members(result) else {
-                    return Err(unsupported(inst, op, "an `asm!` block of two outputs whose result is not a pair"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `asm!` block of two outputs whose result is not a pair",
+                    ));
                 };
                 Some([Ty(*a), Ty(*b)])
             }
-            _ => return Err(unsupported(inst, op, "an `asm!` block of more than two outputs (a cell holds a pair at most)")),
+            _ => {
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "an `asm!` block of more than two outputs (a cell holds a pair at most)",
+                ));
+            }
         };
 
         // 1. Registers and `sym` operands: explicit registers and symbols first, then classes.
@@ -210,7 +239,11 @@ impl Pass<'_, '_> {
         let (mut x_used, mut v_used) = (0u32, 0u32);
         let (mut next_input, mut next_member) = (0usize, 0u32);
         for (slot, rec) in placed.iter_mut().zip(operands) {
-            let kind = AsmOperandKind::from_byte(rec.kind).ok_or(unsupported(inst, op, "an `asm!` operand of no known kind"))?;
+            let kind = AsmOperandKind::from_byte(rec.kind).ok_or(unsupported(
+                inst,
+                op,
+                "an `asm!` operand of no known kind",
+            ))?;
             match kind {
                 AsmOperandKind::Sym => {
                     let ref_id = RefId(rec.aux);
@@ -222,15 +255,37 @@ impl Pass<'_, '_> {
                         SymTarget::Literal { index, via }
                     };
                     let Ok(sym) = u32::try_from(syms.len()) else {
-                        return Err(unsupported(inst, op, "the inline assembly symbol index exceeds u32"));
+                        return Err(unsupported(
+                            inst,
+                            op,
+                            "the inline assembly symbol index exceeds u32",
+                        ));
                     };
-                    {  syms.push(target); }
-                    *slot = Some(Placed { bank: Bank::X, reg: 0, class: false, sym, input: None, member: None });
+                    {
+                        syms.push(target);
+                    }
+                    *slot = Some(Placed {
+                        bank: Bank::X,
+                        reg: 0,
+                        class: false,
+                        sym,
+                        input: None,
+                        member: None,
+                    });
                     continue;
                 }
-                AsmOperandKind::Label => return Err(unsupported(inst, op, "a `label` operand of `asm!` outside an `asm_br`")),
-                AsmOperandKind::In | AsmOperandKind::Out | AsmOperandKind::InOut
-                | AsmOperandKind::LateOut | AsmOperandKind::InLateOut => {}
+                AsmOperandKind::Label => {
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a `label` operand of `asm!` outside an `asm_br`",
+                    ));
+                }
+                AsmOperandKind::In
+                | AsmOperandKind::Out
+                | AsmOperandKind::InOut
+                | AsmOperandKind::LateOut
+                | AsmOperandKind::InLateOut => {}
             }
             let input = match kind.takes() {
                 true => {
@@ -248,7 +303,14 @@ impl Pass<'_, '_> {
                 false => None,
             };
             if rec.class != 0 {
-                *slot = Some(Placed { bank: Bank::X, reg: u32::MAX, class: true, sym: u32::MAX, input, member });
+                *slot = Some(Placed {
+                    bank: Bank::X,
+                    reg: u32::MAX,
+                    class: true,
+                    sym: u32::MAX,
+                    input,
+                    member,
+                });
                 continue;
             }
             let name = view.asm_str(rec.reg_first, rec.reg_len);
@@ -264,7 +326,8 @@ impl Pass<'_, '_> {
             *slot = Some(Placed { bank, reg, class: false, sym: u32::MAX, input, member });
         }
         for (slot, rec) in placed.iter_mut().zip(operands) {
-            let p = slot.as_mut().ok_or(unsupported(inst, op, "unplaced inline assembly operand"))?;
+            let p =
+                slot.as_mut().ok_or(unsupported(inst, op, "unplaced inline assembly operand"))?;
             if !p.class {
                 continue;
             }
@@ -275,7 +338,11 @@ impl Pass<'_, '_> {
                 Bank::V => (&V_POOL, &mut v_used),
             };
             let free = pool.iter().copied().find(|&r| *used & (1 << r) == 0 && (!low16 || r < 16));
-            let reg = free.ok_or(unsupported(inst, op, "an `asm!` block of more class operands than the class has free registers"))?;
+            let reg = free.ok_or(unsupported(
+                inst,
+                op,
+                "an `asm!` block of more class operands than the class has free registers",
+            ))?;
             *used |= 1 << reg;
             p.bank = bank;
             p.reg = reg;
@@ -284,7 +351,11 @@ impl Pass<'_, '_> {
         // 2. The scratch pair, never an operand's.
         let mut spare = X_POOL.iter().copied().filter(|&r| x_used & (1 << r) == 0);
         let (Some(carry), Some(far)) = (spare.next(), spare.next()) else {
-            return Err(unsupported(inst, op, "an `asm!` block that leaves fewer than two general registers free"));
+            return Err(unsupported(
+                inst,
+                op,
+                "an `asm!` block that leaves fewer than two general registers free",
+            ));
         };
 
         // 3. Inputs.
@@ -295,14 +366,25 @@ impl Pass<'_, '_> {
             let off = self.cell_of(v.index());
             match (p.bank, bits) {
                 (Bank::X, Some(_)) => self.asm_word(true, p.reg, off, far),
-                (Bank::X, None) => return Err(unsupported(inst, op, "an `i128` or `f128` `asm!` operand in a general register")),
+                (Bank::X, None) => {
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `i128` or `f128` `asm!` operand in a general register",
+                    ));
+                }
                 (Bank::V, Some(_) | None) => self.asm_q(true, p.reg, off, far),
             }
         }
 
         // 4. The template.
         let mut reader = Assembler::new(Dialect::of(self.isa.os), self.out, &syms);
-        let refused = |e: crate::asm::AsmError| EmitError::Asm { inst: inst_id, line: e.line, why: e.why, token: e.token };
+        let refused = |e: crate::asm::AsmError| EmitError::Asm {
+            inst: inst_id,
+            line: e.line,
+            why: e.why,
+            token: e.token,
+        };
         for piece in view.asm_pieces_of(id) {
             match piece.kind {
                 AsmPieceRec::TEXT => {
@@ -310,14 +392,18 @@ impl Pass<'_, '_> {
                     reader.feed(text).map_err(refused)?;
                 }
                 AsmPieceRec::OPERAND => {
-                    let p = placed
-                        .get(piece.a as usize)
-                        .copied()
-                        .flatten()
-                        .ok_or(unsupported(inst, op, "an `asm!` placeholder past its operands"))?;
+                    let p = placed.get(piece.a as usize).copied().flatten().ok_or(unsupported(
+                        inst,
+                        op,
+                        "an `asm!` placeholder past its operands",
+                    ))?;
                     if p.sym != u32::MAX {
                         if piece.b != 0 {
-                            return Err(unsupported(inst, op, "a template modifier on a `sym` operand"));
+                            return Err(unsupported(
+                                inst,
+                                op,
+                                "a template modifier on a `sym` operand",
+                            ));
                         }
                         // A symbol consumes one of the 32 operand slots.
                         let Ok(n @ 0..=31) = u8::try_from(p.sym) else {
@@ -326,24 +412,41 @@ impl Pass<'_, '_> {
                         if n < 10 {
                             reader.feed(&[b'$', b's', b'y', b'm', b'0' + n]).map_err(refused)?;
                         } else {
-                            reader.feed(&[b'$', b's', b'y', b'm', b'0' + n / 10, b'0' + n % 10]).map_err(refused)?;
+                            reader
+                                .feed(&[b'$', b's', b'y', b'm', b'0' + n / 10, b'0' + n % 10])
+                                .map_err(refused)?;
                         }
                         continue;
                     }
                     if !p.class {
-                        return Err(unsupported(inst, op, "an `asm!` placeholder naming an explicit register operand"));
+                        return Err(unsupported(
+                            inst,
+                            op,
+                            "an `asm!` placeholder naming an explicit register operand",
+                        ));
                     }
-                    let (name, len) = render(p, piece.b).map_err(|why| unsupported(inst, op, why))?;
-                    let bytes = name.get(..len).ok_or(unsupported(inst, op, "register name exceeds three bytes"))?;
+                    let (name, len) =
+                        render(p, piece.b).map_err(|why| unsupported(inst, op, why))?;
+                    let bytes = name.get(..len).ok_or(unsupported(
+                        inst,
+                        op,
+                        "register name exceeds three bytes",
+                    ))?;
                     reader.feed(bytes).map_err(refused)?;
                 }
-                _ => return Err(unsupported(inst, op, "an `asm!` template piece of no known kind")),
+                _ => {
+                    return Err(unsupported(inst, op, "an `asm!` template piece of no known kind"));
+                }
             }
         }
         let sym_sites = reader.finish().map_err(refused)?;
         for s in sym_sites.as_slice().iter() {
             let sym = s.sym as usize;
-            let &target = syms.get(sym).ok_or(unsupported(inst, op, "an assembler site past its `sym` operands"))?;
+            let &target = syms.get(sym).ok_or(unsupported(
+                inst,
+                op,
+                "an assembler site past its `sym` operands",
+            ))?;
             match target {
                 SymTarget::Record { place } => {
                     self.site(s.at, s.link, SiteTo::Import(RelocTo::Func(place)));
@@ -352,10 +455,12 @@ impl Pass<'_, '_> {
                     // The assembler already emitted the loads in site order. Queue
                     // their short fields for islands just as put_to does.
                     let Ok(patch) = u32::try_from(self.patches.len()) else {
-                        return Err(EmitError::TooLarge { what: "the inline assembly patch index (u32)" });
+                        return Err(EmitError::TooLarge {
+                            what: "the inline assembly patch index (u32)",
+                        });
                     };
                     let to = Label::Literal(index);
-                    { 
+                    {
                         self.patches.push(Patch { at: s.at, field: Field::Imm19, to });
                     }
                     self.note_pending(patch, Field::Imm19, to);
@@ -369,7 +474,11 @@ impl Pass<'_, '_> {
             let (ty, off) = match pair {
                 None => (result, self.cell_of(inst)),
                 Some(tys) => {
-                    let &ty = tys.get(member as usize).ok_or(unsupported(inst, op, "output index outside the result pair"))?;
+                    let &ty = tys.get(member as usize).ok_or(unsupported(
+                        inst,
+                        op,
+                        "output index outside the result pair",
+                    ))?;
                     (ty, self.value_word_at(inst, member))
                 }
             };
@@ -379,7 +488,13 @@ impl Pass<'_, '_> {
                     self.narrow(p.reg, bits);
                     self.asm_word(false, p.reg, off, far);
                 }
-                (Bank::X, None) => return Err(unsupported(inst, op, "an `i128` or `f128` `asm!` output in a general register")),
+                (Bank::X, None) => {
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `i128` or `f128` `asm!` output in a general register",
+                    ));
+                }
                 (Bank::V, Some(bits)) => {
                     self.put(match bits {
                         64 => enc::fmov_from_d(carry, p.reg),
@@ -389,7 +504,13 @@ impl Pass<'_, '_> {
                     self.asm_word(false, carry, off, far);
                 }
                 (Bank::V, None) if pair.is_none() => self.asm_q(false, p.reg, off, far),
-                (Bank::V, None) => return Err(unsupported(inst, op, "an `i128` or `f128` `asm!` output beside another output")),
+                (Bank::V, None) => {
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `i128` or `f128` `asm!` output beside another output",
+                    ));
+                }
             }
         }
         Ok(())

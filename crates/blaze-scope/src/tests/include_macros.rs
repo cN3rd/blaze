@@ -46,11 +46,20 @@ pub mod glob {
 
 static TEXTS: Texts = Texts(&[
     &[
-        ("/data/src/lib.rs", "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"../data/mod.rs\");\n"),
+        (
+            "/data/src/lib.rs",
+            "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"../data/mod.rs\");\n",
+        ),
         ("/data/data/mod.rs", "include!(\"a.rs.data\");\n"),
         ("/data/data/a.rs.data", DATA_FILE),
     ],
-    &[("/flat/src/lib.rs", "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"../data/a.rs.data\");\n"), ("/flat/data/a.rs.data", DATA_FILE)],
+    &[
+        (
+            "/flat/src/lib.rs",
+            "#![no_core]\n#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"../data/a.rs.data\");\n",
+        ),
+        ("/flat/data/a.rs.data", DATA_FILE),
+    ],
     &[("/user/lib.rs", USER)],
 ]);
 
@@ -66,18 +75,26 @@ fn solved() -> Names<'static> {
     let mut user = input("user", "/user/lib.rs", &[("data", DATA), ("flat", FLAT)]);
     user.shown_from = "/user/";
     let crates = [data, flat, user];
-    resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 /// Whether crate `krate`'s root binds `name` in the macro namespace.
 fn binds(names: &Names<'static>, krate: usize, name: &'static str) -> bool {
     let segments: &[&str] = &[name];
-    names.item_at(names.root(krate), Namespace::Macros, Written { kind: PathKind::Plain, segments }).is_ok()
+    names
+        .item_at(names.root(krate), Namespace::Macros, Written { kind: PathKind::Plain, segments })
+        .is_ok()
 }
 
 /// Every scope error of crate `krate`, rendered.
 fn errors(names: &Names<'static>, krate: usize) -> Vec<std::string::String> {
-    names.krate(krate).done.values().flat_map(|done| done.scope.errors.iter().map(|e| format!("{e:?}"))).collect()
+    names
+        .krate(krate)
+        .done
+        .values()
+        .flat_map(|done| done.scope.errors.iter().map(|e| format!("{e:?}")))
+        .collect()
 }
 
 /// The control: one `include!` of the `.rs.data` file from `src/lib.rs` binds `__m` (the
@@ -87,8 +104,16 @@ fn errors(names: &Names<'static>, krate: usize) -> Vec<std::string::String> {
 #[test]
 fn a_one_step_include_of_rs_data_exports_its_macros() {
     let names = solved();
-    assert!(binds(&names, FLAT, "__m"), "flat's root binds the exported `__m`; notes: {:?}", names.notes(FLAT));
-    assert!(binds(&names, FLAT, "m"), "flat's root binds `m` by `pub use __m as m`; notes: {:?}", names.notes(FLAT));
+    assert!(
+        binds(&names, FLAT, "__m"),
+        "flat's root binds the exported `__m`; notes: {:?}",
+        names.notes(FLAT)
+    );
+    assert!(
+        binds(&names, FLAT, "m"),
+        "flat's root binds `m` by `pub use __m as m`; notes: {:?}",
+        names.notes(FLAT)
+    );
 }
 
 /// The icu shape: `src/lib.rs` includes `data/mod.rs`, which includes `a.rs.data` relative to
@@ -102,11 +127,18 @@ fn a_one_step_include_of_rs_data_exports_its_macros() {
 fn an_include_in_an_included_file_reads_relative_to_it() {
     let names = solved();
     let notes = format!("{:?}", names.notes(DATA));
-    assert!(!notes.contains("why: Missing"),"data: no include is missing: {notes}");
+    assert!(!notes.contains("why: Missing"), "data: no include is missing: {notes}");
     assert!(binds(&names, DATA, "__m"), "data's root binds the exported `__m`; notes: {notes}");
-    assert!(binds(&names, DATA, "m"), "data's root binds `m` by `pub use __m as m`; notes: {notes}");
+    assert!(
+        binds(&names, DATA, "m"),
+        "data's root binds `m` by `pub use __m as m`; notes: {notes}"
+    );
     let user = errors(&names, USER_CRATE);
-    assert!(user.is_empty(), "user: `data::m!()`, `flat::m!()` and the glob's `m!()` resolve: {user:?}\nnotes: {:?}", names.notes(USER_CRATE));
+    assert!(
+        user.is_empty(),
+        "user: `data::m!()`, `flat::m!()` and the glob's `m!()` resolve: {user:?}\nnotes: {:?}",
+        names.notes(USER_CRATE)
+    );
 }
 
 /// Regression for target-lexicon 0.13.5 `build.rs`: a foreign crate (`core_stub`) defines
@@ -139,8 +171,14 @@ fn foreign_include_of_macro_rules_with_dollar_crate_resolves_sibling_items() {
     lexicon.shown_from = "/lexicon/";
     lexicon.edition = blaze_surface::Edition::E2018;
     let crates = [core_stub, lexicon];
-    let names = resolve_crates(&crates, Sysroot::default(), &LEXICON_TEXTS, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(
+        &crates,
+        Sysroot::default(),
+        &LEXICON_TEXTS,
+        &Serial,
+        crate::tests::retained(),
+    )
+    .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let notes = format!("{:?}", names.notes(1));
     assert!(names.notes(1).is_empty(), "no ForeignDollarCrate or expand note: {notes}");
     let errs = errors(&names, 1);

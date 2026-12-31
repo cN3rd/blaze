@@ -38,9 +38,9 @@
 
 use std::time::{Duration, Instant};
 
-mod choice;
 mod blocking;
 mod children;
+mod choice;
 fn ticks(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
@@ -562,7 +562,8 @@ pub(crate) fn reap(
 /// Waits until `fd` is ready for `events` (`POLLIN`, `POLLPRI`, ...), by `deadline` on `clock`
 /// (forever for `None`): its `revents`. One `IORING_OP_POLL_ADD` on this thread's wait ring, or
 /// `ppoll` on the direct driver.
-#[cfg(test)] #[cfg(target_os = "linux")]
+#[cfg(test)]
+#[cfg(target_os = "linux")]
 pub(crate) fn pollable(
     what: &'static str,
     fd: std::os::fd::RawFd,

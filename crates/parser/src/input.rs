@@ -87,12 +87,10 @@ fn extensions_of(word: u32) -> Option<Extensions> {
 /// Validate the fields of every word while collecting extension marks in one pass.
 #[inline]
 fn validate_words(words: &[u32]) -> Result<Extensions, WordRefused> {
-    let (kinds, editions, all) = words.iter().fold(
-        (true, true, 0u32),
-        |(kinds, editions, all), &word| {
+    let (kinds, editions, all) =
+        words.iter().fold((true, true, 0u32), |(kinds, editions, all), &word| {
             (kinds & has_valid_kinds(word), editions & has_valid_edition(word), all | word)
-        },
-    );
+        });
     if !kinds {
         return Err(WordRefused::Kind);
     }
@@ -386,7 +384,8 @@ impl<'t> Tokens<'t> {
     }
 
     /// Every per-token or file extension in this input.
-    #[cfg(test)] #[inline]
+    #[cfg(test)]
+    #[inline]
     pub(crate) fn any_extensions(self) -> Extensions {
         self.extensions.with(self.marked)
     }
@@ -395,7 +394,8 @@ impl<'t> Tokens<'t> {
     /// word's. The grammar asks it of the token that makes the extension's form (the `uniq`
     /// of `&uniq T`, the `|` of `A | B`), so a macro's tokens and its caller's each keep
     /// their own crate's syntax in one expansion.
-    #[cfg(test)] #[inline]
+    #[cfg(test)]
+    #[inline]
     pub(crate) fn extensions_at(self, idx: usize) -> Extensions {
         match self.marked.is_none() {
             true => self.extensions,
@@ -729,7 +729,10 @@ mod tests {
         let invalid = word(SyntaxKind::IDENT, SyntaxKind::IDENT, Edition::CURRENT)
             | (EDITION_MASK << EDITION_SHIFT);
         assert_eq!(token_word(invalid), Err(WordRefused::Edition));
-        assert_eq!(Input::with_capacity(0).extend_from_words(&[invalid]), Err(WordRefused::Edition));
+        assert_eq!(
+            Input::with_capacity(0).extend_from_words(&[invalid]),
+            Err(WordRefused::Edition)
+        );
     }
 
     #[test]

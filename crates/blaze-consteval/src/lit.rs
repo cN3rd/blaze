@@ -64,7 +64,10 @@ pub(crate) fn int(text: &str) -> Result<u128, LitError> {
         if d >= radix {
             return Err(LitError::NotThatKind);
         }
-        value = value.checked_mul(u128::from(radix)).and_then(|v| v.checked_add(u128::from(d))).ok_or(LitError::TooLarge)?;
+        value = value
+            .checked_mul(u128::from(radix))
+            .and_then(|v| v.checked_add(u128::from(d)))
+            .ok_or(LitError::TooLarge)?;
         any = true;
     }
     if any { Ok(value) } else { Err(LitError::NotThatKind) }
@@ -88,7 +91,8 @@ pub(crate) fn float(text: &str, wide: bool) -> Result<u64, LitError> {
             }
         }
     }
-    let s = core::str::from_utf8(buf.get(..n).ok_or(LitError::TooLarge)?).map_err(|_| LitError::NotThatKind)?;
+    let s = core::str::from_utf8(buf.get(..n).ok_or(LitError::TooLarge)?)
+        .map_err(|_| LitError::NotThatKind)?;
     if wide {
         s.parse::<f64>().map(f64::to_bits).map_err(|_| LitError::NotThatKind)
     } else {
@@ -98,7 +102,8 @@ pub(crate) fn float(text: &str, wide: bool) -> Result<u64, LitError> {
 
 /// A character literal's scalar value.
 pub(crate) fn char(text: &str) -> Result<u32, LitError> {
-    let inner = text.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')).ok_or(LitError::NotThatKind)?;
+    let inner =
+        text.strip_prefix('\'').and_then(|t| t.strip_suffix('\'')).ok_or(LitError::NotThatKind)?;
     let (c, used) = unescape_one(inner.as_bytes(), false)?;
     if used != inner.len() {
         return Err(LitError::NotThatKind);
@@ -115,10 +120,7 @@ impl From<LitError> for Refusal {
 /// String, byte string and C string tokens share raw bodies, continuations and escapes.
 /// In a C string, a hex escape denotes one byte, Unicode scalars use UTF-8, and only
 /// the terminator may be zero. Preserve its source offset even for escaped NULs.
-pub(crate) fn bytes(
-    text: &str, c: bool,
-) -> Result<Vec<u8>, Refusal> {
-
+pub(crate) fn bytes(text: &str, c: bool) -> Result<Vec<u8>, Refusal> {
     let (byte, rest) = if c {
         u32::try_from(text.len()).map_err(LitError::from)?;
         (false, text.strip_prefix('c').ok_or(LitError::NotThatKind)?)
@@ -131,17 +133,29 @@ pub(crate) fn bytes(
     {
         if let Some(raw) = rest.strip_prefix('r') {
             let hashes = raw.bytes().take_while(|&b| b == b'#').count();
-            let body = raw.get(hashes..raw.len().saturating_sub(hashes)).ok_or(LitError::NotThatKind)?;
-            let body = body.strip_prefix('"').and_then(|b| b.strip_suffix('"')).ok_or(LitError::NotThatKind)?;
+            let body =
+                raw.get(hashes..raw.len().saturating_sub(hashes)).ok_or(LitError::NotThatKind)?;
+            let body = body
+                .strip_prefix('"')
+                .and_then(|b| b.strip_suffix('"'))
+                .ok_or(LitError::NotThatKind)?;
             if c {
                 if let Some(i) = body.bytes().position(|b| b == 0) {
                     let at = u32::try_from(3 + hashes + i).map_err(LitError::from)?;
                     return Err(Refusal::Literal(LitError::InteriorNul { at }));
                 }
             }
-            { let source = body.as_bytes(); out.try_reserve_exact(source.len()).map(|()| out.extend_from_slice(source)) }.map_err(scratch_failure)?;
+            {
+                let source = body.as_bytes();
+                out.try_reserve_exact(source.len()).map(|()| out.extend_from_slice(source))
+            }
+            .map_err(scratch_failure)?;
         } else {
-            let body = rest.strip_prefix('"').and_then(|b| b.strip_suffix('"')).ok_or(LitError::NotThatKind)?.as_bytes();
+            let body = rest
+                .strip_prefix('"')
+                .and_then(|b| b.strip_suffix('"'))
+                .ok_or(LitError::NotThatKind)?
+                .as_bytes();
             let mut at = 0;
             while let Some(&current) = body.get(at) {
                 if current == b'\\' && body.get(at + 1) == Some(&b'\n') {
@@ -167,7 +181,11 @@ pub(crate) fn bytes(
                 } else {
                     let ch = core::char::from_u32(value).ok_or(LitError::NotThatKind)?;
                     let mut b = [0u8; 4];
-                    { let source = ch.encode_utf8(&mut b).as_bytes(); out.try_reserve_exact(source.len()).map(|()| out.extend_from_slice(source)) }.map_err(scratch_failure)?;
+                    {
+                        let source = ch.encode_utf8(&mut b).as_bytes();
+                        out.try_reserve_exact(source.len()).map(|()| out.extend_from_slice(source))
+                    }
+                    .map_err(scratch_failure)?;
                 }
                 at += used;
             }
@@ -193,7 +211,8 @@ fn unescape_one(s: &[u8], byte: bool) -> Result<(u32, usize), LitError> {
             0xe0..=0xef => 3,
             _ => 4,
         };
-        let text = core::str::from_utf8(s.get(..len).ok_or(LitError::NotThatKind)?).map_err(|_| LitError::NotThatKind)?;
+        let text = core::str::from_utf8(s.get(..len).ok_or(LitError::NotThatKind)?)
+            .map_err(|_| LitError::NotThatKind)?;
         let c = text.chars().next().ok_or(LitError::NotThatKind)?;
         return Ok((u32::from(c), len));
     }
@@ -207,7 +226,8 @@ fn unescape_one(s: &[u8], byte: bool) -> Result<(u32, usize), LitError> {
         b'\'' => (u32::from(b'\''), 2),
         b'"' => (u32::from(b'"'), 2),
         b'x' => {
-            let hex = core::str::from_utf8(s.get(2..4).ok_or(LitError::NotThatKind)?).map_err(|_| LitError::NotThatKind)?;
+            let hex = core::str::from_utf8(s.get(2..4).ok_or(LitError::NotThatKind)?)
+                .map_err(|_| LitError::NotThatKind)?;
             let v = u32::from_str_radix(hex, 16).map_err(|_| LitError::NotThatKind)?;
             if !byte && v > 0x7f {
                 return Err(LitError::NotThatKind);
@@ -222,7 +242,10 @@ fn unescape_one(s: &[u8], byte: bool) -> Result<(u32, usize), LitError> {
                     continue;
                 }
                 let d = char::from(b).to_digit(16).ok_or(LitError::NotThatKind)?;
-                v = v.checked_mul(16).and_then(|v| v.checked_add(d)).ok_or(LitError::NotThatKind)?;
+                v = v
+                    .checked_mul(16)
+                    .and_then(|v| v.checked_add(d))
+                    .ok_or(LitError::NotThatKind)?;
             }
             (v, close + 1)
         }

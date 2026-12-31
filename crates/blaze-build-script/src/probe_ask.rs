@@ -37,7 +37,6 @@
 //! and eyre's `status()`); rustix then removes its `-o` file and ignores the error. A script
 //! that reads the emitted file's content finds it absent (ENOENT), which none of tempo's does.
 
-
 use blaze_ids::{ContentId, Hasher};
 use blaze_pins::{COMMIT_HASH, RUSTC_V};
 use blaze_surface::lang_features::Lang;
@@ -145,7 +144,8 @@ const SHORT: &[(u8, Flag, bool)] = &[
 ];
 
 /// The `--emit` kinds rustc takes (each may be `kind=path`), in [`Emits`]' bit order.
-pub const EMIT_KINDS: &[&str] = &["asm", "dep-info", "link", "llvm-bc", "llvm-ir", "metadata", "mir", "obj"];
+pub const EMIT_KINDS: &[&str] =
+    &["asm", "dep-info", "link", "llvm-bc", "llvm-ir", "metadata", "mir", "obj"];
 
 /// The `--emit` kinds a line asks, one bit per [`EMIT_KINDS`] entry; none given is rustc's
 /// `link` ([`Emits::LINK_ONLY`]).
@@ -200,7 +200,9 @@ impl Why {
             Why::UnknownFlag => "a flag blaze's reader of a probe's compiler line does not know",
             Why::NoValue => "a flag whose value is missing",
             Why::Repeated => "a flag rustc takes once, given twice",
-            Why::Differs => "a flag given again with another value (`--cap-lints`): which one rustc applies is not read",
+            Why::Differs => {
+                "a flag given again with another value (`--cap-lints`): which one rustc applies is not read"
+            }
             Why::TwoInputs => "a second input",
             Why::NoInput => "a compile with no input",
             Why::Emit => "an --emit kind rustc does not have",
@@ -282,8 +284,10 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Arg<'s>, usize), Refused> {
     if !arg.starts_with('-') {
         use blaze_expand::seen::{PACKAGE_ROOT, REPO_ROOT, WORKSPACE_ROOT};
         if !crate::instr::valid_guest_path(arg)
-            || (arg.starts_with('/') && ![PACKAGE_ROOT, REPO_ROOT, WORKSPACE_ROOT, "/target", "/out"].iter()
-                .any(|root| arg.strip_prefix(*root).is_some_and(|rest| rest.starts_with('/'))))
+            || (arg.starts_with('/')
+                && ![PACKAGE_ROOT, REPO_ROOT, WORKSPACE_ROOT, "/target", "/out"]
+                    .iter()
+                    .any(|root| arg.strip_prefix(*root).is_some_and(|rest| rest.starts_with('/'))))
         {
             return Err(Refused { at, why: Why::UnknownFlag });
         }
@@ -304,7 +308,9 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Arg<'s>, usize), Refused> {
         };
     }
     let bytes = arg.as_bytes();
-    let Some((_, flag, takes)) = bytes.get(1).and_then(|letter| SHORT.iter().find(|(short, _, _)| short == letter)) else {
+    let Some((_, flag, takes)) =
+        bytes.get(1).and_then(|letter| SHORT.iter().find(|(short, _, _)| short == letter))
+    else {
         return Err(Refused { at, why: Why::UnknownFlag });
     };
     if *takes {
@@ -314,7 +320,11 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Arg<'s>, usize), Refused> {
     // Joined letters without values (`-vV`): each must be one; the flag read is the last
     // that matters, and a version among them makes it a version ask (see `classify`).
     if bytes.len() > 2 {
-        if !bytes.iter().skip(1).all(|letter| SHORT.iter().any(|(short, _, takes)| short == letter && !takes)) {
+        if !bytes
+            .iter()
+            .skip(1)
+            .all(|letter| SHORT.iter().any(|(short, _, takes)| short == letter && !takes))
+        {
             return Err(Refused { at, why: Why::UnknownFlag });
         }
         return Ok((Arg::Flag(Flag::Joined, arg), 1));
@@ -344,7 +354,11 @@ fn classify_args<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
     let mut flags = Vec::new();
     let (mut emitted, mut codegen, mut test) = (false, false, false);
     let mut emits = Emits(0);
-    let (mut crate_name, mut out, mut out_dir): (Option<&'s str>, Option<&'s str>, Option<&'s str>) = (None, None, None);
+    let (mut crate_name, mut out, mut out_dir): (
+        Option<&'s str>,
+        Option<&'s str>,
+        Option<&'s str>,
+    ) = (None, None, None);
     let mut at = 0;
     // rustc expands response files before parsing flags, including their values.
     if let Some(at) = args.iter().position(|arg| arg.starts_with('@') || arg.contains('\0')) {
@@ -353,7 +367,11 @@ fn classify_args<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
     while at < args.len() {
         let (arg, took) = read(args, at)?;
         let single = |slot: &mut Option<&'s str>, value: &'s str| -> Result<(), Refused> {
-            if slot.replace(value).is_some() { Err(Refused { at, why: Why::Repeated }) } else { Ok(()) }
+            if slot.replace(value).is_some() {
+                Err(Refused { at, why: Why::Repeated })
+            } else {
+                Ok(())
+            }
         };
         match arg {
             Arg::Input(snippet) => {
@@ -369,7 +387,8 @@ fn classify_args<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
                 Flag::Quiet => {}
                 Flag::Joined => {
                     // Each letter is a short flag without a value (`read`): `V`, `v`, `O`, `g`.
-                    let letters = value.as_bytes().get(1..).ok_or(Refused { at, why: Why::UnknownFlag })?;
+                    let letters =
+                        value.as_bytes().get(1..).ok_or(Refused { at, why: Why::UnknownFlag })?;
                     version |= letters.contains(&b'V');
                     verbose |= letters.contains(&b'v');
                     if letters.contains(&b'O') {
@@ -380,7 +399,9 @@ fn classify_args<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
                     }
                 }
                 Flag::CrateName => single(&mut crate_name, value)?,
-                Flag::Out | Flag::OutDir | Flag::Sysroot if !crate::instr::valid_guest_path(value) => {
+                Flag::Out | Flag::OutDir | Flag::Sysroot
+                    if !crate::instr::valid_guest_path(value) =>
+                {
                     return Err(Refused { at, why: Why::UnknownFlag });
                 }
                 Flag::Out => single(&mut out, value)?,
@@ -397,7 +418,9 @@ fn classify_args<'s>(args: &[&'s str]) -> Result<Ask<'s>, Refused> {
                     Some(_) => return Err(Refused { at, why: Why::Differs }),
                     None => cap_lints = Some(value),
                 },
-                Flag::CrateType => crate_types.extend(value.split(',').filter(|kind| !kind.is_empty())),
+                Flag::CrateType => {
+                    crate_types.extend(value.split(',').filter(|kind| !kind.is_empty()))
+                }
                 Flag::Cfg => cfgs.push(value),
                 Flag::CheckCfg => check_cfgs.push(value),
                 Flag::Emit => {
@@ -473,7 +496,9 @@ impl<'s> Compile<'s> {
     /// The probe's key (module docs): what its verdict is a function of, normalized.
     pub fn key(&self, host: &str, snippet: &[u8]) -> ContentId {
         let mut h = Hasher::new(KEY_DOMAIN);
-        h.part(RUSTC_V.as_bytes()).part(COMMIT_HASH.as_bytes()).part(self.target_or(host).as_bytes());
+        h.part(RUSTC_V.as_bytes())
+            .part(COMMIT_HASH.as_bytes())
+            .part(self.target_or(host).as_bytes());
         let list = |h: &mut Hasher, label: &[u8], values: &[&str]| {
             h.part(label).update(&crate::wire_len(values.len()).to_le_bytes());
             for value in values {
@@ -502,14 +527,19 @@ impl<'s> Compile<'s> {
 /// the answers table, made from the toolchain's sysroot of the side whose target it is.
 pub fn ships_key(target: &str, krate: &str) -> ContentId {
     let mut h = Hasher::new(SHIPS_DOMAIN);
-    h.part(RUSTC_V.as_bytes()).part(COMMIT_HASH.as_bytes()).part(target.as_bytes()).part(krate.as_bytes());
+    h.part(RUSTC_V.as_bytes())
+        .part(COMMIT_HASH.as_bytes())
+        .part(target.as_bytes())
+        .part(krate.as_bytes());
     h.finish()
 }
 
 /// The [`ships_key`] rows of `target` for each crate of `crates` (unsorted: the caller sorts
 /// the whole table).
 pub fn ships_rows<'c>(target: &str, crates: impl IntoIterator<Item = &'c str>) -> Vec<Row> {
-    Vec::from_iter(crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }))
+    Vec::from_iter(
+        crates.into_iter().map(|krate| Row { key: ships_key(target, krate), accepted: true }),
+    )
 }
 
 /// The key of the fact "the crates a probe of `needs` loads for `target` declare the library
@@ -517,7 +547,10 @@ pub fn ships_rows<'c>(target: &str, crates: impl IntoIterator<Item = &'c str>) -
 /// a name only mentioned in a macro's tokens or a body (known neither way).
 pub fn feature_key(target: &str, needs: Needs, name: &str) -> ContentId {
     let mut h = Hasher::new(FEATURE_DOMAIN);
-    h.part(RUSTC_V.as_bytes()).part(COMMIT_HASH.as_bytes()).part(target.as_bytes()).part(needs.krate().as_bytes());
+    h.part(RUSTC_V.as_bytes())
+        .part(COMMIT_HASH.as_bytes())
+        .part(target.as_bytes())
+        .part(needs.krate().as_bytes());
     h.update(&[1]).part(name.as_bytes());
     h.finish()
 }
@@ -526,17 +559,27 @@ pub fn feature_key(target: &str, needs: Needs, name: &str) -> ContentId {
 /// name no [`feature_key`] row holds is declared by none of the crates loaded (E0635).
 pub fn features_listed_key(target: &str, needs: Needs) -> ContentId {
     let mut h = Hasher::new(FEATURE_DOMAIN);
-    h.part(RUSTC_V.as_bytes()).part(COMMIT_HASH.as_bytes()).part(target.as_bytes()).part(needs.krate().as_bytes());
+    h.part(RUSTC_V.as_bytes())
+        .part(COMMIT_HASH.as_bytes())
+        .part(target.as_bytes())
+        .part(needs.krate().as_bytes());
     h.update(&[0]);
     h.finish()
 }
 
 /// The rows of one listing (unsorted: the caller sorts the whole table): the listed fact, each
 /// `declared` name accepted, each `mentioned` one (never declared) rejected.
-pub fn feature_rows<'n>(target: &str, needs: Needs, declared: &[&'n str], mentioned: &[&'n str]) -> Vec<Row> {
+pub fn feature_rows<'n>(
+    target: &str,
+    needs: Needs,
+    declared: &[&'n str],
+    mentioned: &[&'n str],
+) -> Vec<Row> {
     let listed = Row { key: features_listed_key(target, needs), accepted: true };
-    let declared = declared.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: true });
-    let mentioned = mentioned.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: false });
+    let declared =
+        declared.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: true });
+    let mentioned =
+        mentioned.iter().map(|name| Row { key: feature_key(target, needs, name), accepted: false });
     Vec::from_iter(core::iter::once(listed).chain(declared).chain(mentioned))
 }
 
@@ -591,10 +634,16 @@ impl Rejection {
                 out.push_str("`)\n");
             }
             Rejection::NoMain => out.push_str("error[E0601]: `main` function not found in crate\n"),
-            Rejection::Table => out.push_str("error: the pinned nightly rejects this probe (blaze's table of answers)\n"),
-            Rejection::RemovedFeature { .. } => out.push_str("error[E0557]: feature has been removed\n"),
+            Rejection::Table => out.push_str(
+                "error: the pinned nightly rejects this probe (blaze's table of answers)\n",
+            ),
+            Rejection::RemovedFeature { .. } => {
+                out.push_str("error[E0557]: feature has been removed\n")
+            }
             Rejection::UnknownFeature { at, len } => {
-                let Some(bytes) = snippet.get((at as usize)..).and_then(|rest| rest.get(..(len as usize))) else {
+                let Some(bytes) =
+                    snippet.get((at as usize)..).and_then(|rest| rest.get(..(len as usize)))
+                else {
                     out.push_str("error[E0635]: unknown feature (range outside probe source)\n");
                     return out;
                 };
@@ -617,13 +666,19 @@ impl Rejection {
 pub enum Open {
     /// The snippet has an item (or anything but inner attributes and comments) at this byte:
     /// a names-and-types check of it needs the sysroot crates' scopes.
-    Items { at: usize },
+    Items {
+        at: usize,
+    },
     /// An inner attribute whose effect it does not model (`cfg_attr`, `deny`, ...), or a
     /// `#![feature(..)]` it does not read (a name twice, a list past [`MOST_FEATURES`]).
-    Attribute { at: usize },
+    Attribute {
+        at: usize,
+    },
     /// The library feature named at this byte is only mentioned in the loaded crates (inside a
     /// macro's tokens or a body: declared only once expanded), so known neither way.
-    Feature { at: usize },
+    Feature {
+        at: usize,
+    },
     /// A library feature is named and the table holds no listing of `needs`'s features for the
     /// target ([`features_listed_key`]).
     Features(Needs),
@@ -637,7 +692,10 @@ pub enum Open {
     Text,
     Utf8(core::str::Utf8Error),
     /// A feature's span cannot fit its wire representation.
-    FeatureRange { at: usize, len: usize },
+    FeatureRange {
+        at: usize,
+        len: usize,
+    },
     /// Decided accepted if the toolchain ships this crate for the target, and the table holds
     /// no [`ships_key`] row saying it does (no sysroot of that target was handed).
     Sysroot(Needs),
@@ -666,7 +724,10 @@ impl Open {
 pub enum Decided {
     /// Accepted if the toolchain ships `needs` for the target and, with `library`, the crates
     /// it loads declare each library feature `#![feature]` names ([`answer`] reads the table).
-    Accepted { needs: Needs, library: bool },
+    Accepted {
+        needs: Needs,
+        library: bool,
+    },
     Rejected(Rejection),
     Open(Open),
 }
@@ -684,7 +745,10 @@ pub fn decide(compile: &Compile<'_>, snippet: &[u8]) -> Decided {
         Some("future") => return Decided::Open(Open::Edition),
         Some(_) => return Decided::Rejected(Rejection::Edition),
     }
-    if compile.test || !compile.check_cfgs.is_empty() || compile.flags.iter().any(|(letter, _)| !matches!(letter, b'A' | b'W')) {
+    if compile.test
+        || !compile.check_cfgs.is_empty()
+        || compile.flags.iter().any(|(letter, _)| !matches!(letter, b'A' | b'W'))
+    {
         return Decided::Open(Open::Flag);
     }
     if !compile.cfgs.iter().all(|cfg| plain_cfg(cfg)) {
@@ -715,11 +779,15 @@ pub fn decide(compile: &Compile<'_>, snippet: &[u8]) -> Decided {
         }
     }
     let needs = if no_std { Needs::Core } else { Needs::Std };
-    let types: &[&str] = if compile.crate_types.is_empty() { &["bin"] } else { &compile.crate_types };
+    let types: &[&str] =
+        if compile.crate_types.is_empty() { &["bin"] } else { &compile.crate_types };
     if types.iter().all(|kind| matches!(*kind, "lib" | "rlib")) {
         return Decided::Accepted { needs, library };
     }
-    if types.contains(&"bin") && !no_std && types.iter().all(|kind| matches!(*kind, "lib" | "rlib" | "bin")) {
+    if types.contains(&"bin")
+        && !no_std
+        && types.iter().all(|kind| matches!(*kind, "lib" | "rlib" | "bin"))
+    {
         return Decided::Rejected(Rejection::NoMain);
     }
     Decided::Open(Open::CrateType)
@@ -731,10 +799,17 @@ fn plain_cfg(cfg: &str) -> bool {
         Some((name, value)) => (name, Some(value)),
         None => (cfg, None),
     };
-    let ident = !name.is_empty() && name.bytes().enumerate().all(|(at, b)| b == b'_' || b.is_ascii_alphabetic() || (at > 0 && b.is_ascii_digit()));
-    ident && value.map_or(true, |v| {
-        v.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')).is_some_and(|body| !body.contains(['"', '\\']))
-    })
+    let ident = !name.is_empty()
+        && name
+            .bytes()
+            .enumerate()
+            .all(|(at, b)| b == b'_' || b.is_ascii_alphabetic() || (at > 0 && b.is_ascii_digit()));
+    ident
+        && value.map_or(true, |v| {
+            v.strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+                .is_some_and(|body| !body.contains(['"', '\\']))
+        })
 }
 
 /// The most names the `#![feature(..)]` attributes of a probe blaze decides may give.
@@ -805,18 +880,28 @@ fn inner_attributes(text: &str) -> Result<Inner<'_>, Open> {
 
 /// The names of `#![feature(..)]` (the attribute at `attr`), whose list is `text[from..to]`:
 /// identifiers between commas (a trailing comma allowed), each new, into `inner`.
-fn feature_names<'t>(text: &'t str, from: usize, to: usize, attr: usize, inner: &mut Inner<'t>) -> Result<(), Open> {
+fn feature_names<'t>(
+    text: &'t str,
+    from: usize,
+    to: usize,
+    attr: usize,
+    inner: &mut Inner<'t>,
+) -> Result<(), Open> {
     let list = text.get(from..to).ok_or(Open::Text)?;
     let pieces = list.split(',').count();
     let mut offset = from;
     for (index, piece) in list.split(',').enumerate() {
         let name = piece.trim_matches(|c: char| c.is_ascii_whitespace());
-        let at = offset + (piece.len() - piece.trim_start_matches(|c: char| c.is_ascii_whitespace()).len());
+        let at = offset
+            + (piece.len() - piece.trim_start_matches(|c: char| c.is_ascii_whitespace()).len());
         offset += piece.len() + 1;
         if name.is_empty() && index + 1 == pieces {
             break;
         }
-        let ident = !name.is_empty() && name.bytes().enumerate().all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()));
+        let ident = !name.is_empty()
+            && name.bytes().enumerate().all(|(i, b)| {
+                b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())
+            });
         if !ident || inner.features().any(|(_, seen)| *seen == name) {
             return Err(Open::Attribute { at: attr });
         }
@@ -840,7 +925,8 @@ fn skip_trivia(bytes: &[u8], mut at: usize) -> Result<usize, Open> {
             }
             at += rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
         } else if rest.starts_with(b"/*") {
-            if rest.starts_with(b"/**") && !rest.starts_with(b"/**/") && !rest.starts_with(b"/***") {
+            if rest.starts_with(b"/**") && !rest.starts_with(b"/**/") && !rest.starts_with(b"/***")
+            {
                 return Err(Open::Items { at });
             }
             let mut depth = 0usize;
@@ -924,21 +1010,34 @@ pub struct Answered<'t> {
 
 /// The one place a try-compile is answered (module docs): `host` is the run's host, `table`
 /// its answers (the pinned rows and the [`ships_key`] facts of its side).
-pub fn answer<'s: 't, 't>(compile: &Compile<'s>, host: &'t str, snippet: &[u8], table: &Table<'_>) -> Answered<'t> {
+pub fn answer<'s: 't, 't>(
+    compile: &Compile<'s>,
+    host: &'t str,
+    snippet: &[u8],
+    table: &Table<'_>,
+) -> Answered<'t> {
     let target = compile.target_or(host);
     let key = compile.key(host, snippet);
     let open = match decide(compile, snippet) {
-        Decided::Accepted { needs, library } => match table.answer(&ships_key(target, needs.krate())) {
-            Some(true) if !library => return Answered { key, target, verdict: Verdict::Accepted(By::Decided) },
+        Decided::Accepted { needs, library } => match table
+            .answer(&ships_key(target, needs.krate()))
+        {
+            Some(true) if !library => {
+                return Answered { key, target, verdict: Verdict::Accepted(By::Decided) };
+            }
             Some(true) => match library_features(snippet, target, needs, table) {
                 Ok(()) => return Answered { key, target, verdict: Verdict::Accepted(By::Decided) },
-                Err(Ok(rejection)) => return Answered { key, target, verdict: Verdict::Rejected(rejection) },
+                Err(Ok(rejection)) => {
+                    return Answered { key, target, verdict: Verdict::Rejected(rejection) };
+                }
                 Err(Err(open)) => open,
             },
             // No row says the toolchain ships it for this target: not known here.
             Some(false) | None => Open::Sysroot(needs),
         },
-        Decided::Rejected(rejection) => return Answered { key, target, verdict: Verdict::Rejected(rejection) },
+        Decided::Rejected(rejection) => {
+            return Answered { key, target, verdict: Verdict::Rejected(rejection) };
+        }
         Decided::Open(open) => open,
     };
     let verdict = match table.answer(&key) {
@@ -954,7 +1053,12 @@ pub fn answer<'s: 't, 't>(compile: &Compile<'s>, host: &'t str, snippet: &[u8], 
 /// declared is `Ok`; the first name declared by none while the listing is there is E0635
 /// (`Err(Ok)`), certain whatever the others are; else the first name known neither way
 /// (`Err(Err)`).
-fn library_features(snippet: &[u8], target: &str, needs: Needs, table: &Table<'_>) -> Result<(), Result<Rejection, Open>> {
+fn library_features(
+    snippet: &[u8],
+    target: &str,
+    needs: Needs,
+    table: &Table<'_>,
+) -> Result<(), Result<Rejection, Open>> {
     let text = core::str::from_utf8(snippet).map_err(|source| Err(Open::Utf8(source)))?;
     let inner = inner_attributes(text).map_err(Err)?;
     let listed = table.answer(&features_listed_key(target, needs)) == Some(true);

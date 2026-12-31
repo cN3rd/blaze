@@ -29,7 +29,6 @@
 //! clean`, `head marks: leaf_four: diags [..]`, `head marks: hand_one: clean`, `head marks:
 //! hand_two: diags [..]`. NOT RUN by the writer (a write-only lane, uncompiled).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -90,10 +89,18 @@ fn main() {}
 fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -105,7 +112,13 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -113,7 +126,15 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -121,13 +142,37 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}: `{}`", d.code.code(), d.at, text.get(usize::try_from(d.at.start).must("source offset")..usize::try_from(d.at.end).must("source offset")).unwrap_or("?"))).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| {
+                                    format!(
+                                        "{} at {:?}: `{}`",
+                                        d.code.code(),
+                                        d.at,
+                                        text.get(
+                                            usize::try_from(d.at.start).must("source offset")
+                                                ..usize::try_from(d.at.end).must("source offset")
+                                        )
+                                        .unwrap_or("?")
+                                    )
+                                })
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
@@ -146,7 +191,16 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
 /// never clean (an impl that read the wrong `K` makes the twin clean and its fn an error).
 #[test]
 fn a_macro_written_heads_constant_reads_by_its_tokens_marks() {
-    let fns = ["expr_two", "expr_one", "path_two", "path_one", "leaf_five", "leaf_four", "hand_one", "hand_two"];
+    let fns = [
+        "expr_two",
+        "expr_one",
+        "path_two",
+        "path_one",
+        "leaf_five",
+        "leaf_four",
+        "hand_one",
+        "hand_two",
+    ];
     let clean = [true, false, true, false, true, false, true, false];
     let got = check_fns(TEXT, &fns);
     let lines: Vec<String> = got.iter().map(|(n, o)| format!("head marks: {n}: {o}")).collect();
@@ -158,7 +212,11 @@ fn a_macro_written_heads_constant_reads_by_its_tokens_marks() {
         if want {
             assert_eq!(o, "clean", "`{n}` must check clean\n{}", lines.join("\n"));
         } else {
-            assert!(o.starts_with("diags "), "`{n}` must be an error of the program (E0277), not clean and not a gap\n{}", lines.join("\n"));
+            assert!(
+                o.starts_with("diags "),
+                "`{n}` must be an error of the program (E0277), not clean and not a gap\n{}",
+                lines.join("\n")
+            );
         }
     }
 }
@@ -216,7 +274,10 @@ fn main() {}
 "#;
     let fns = ["ok_generic_transparent", "bad_shadowed_const_param", "bad_shadowed_ty_param"];
     let got = check_fns(GENERIC_TEXT, &fns);
-    assert_eq!(got[0].1, "clean", "generic transparent impl with macro padding_check -> 0 must check clean: {got:?}");
+    assert_eq!(
+        got[0].1, "clean",
+        "generic transparent impl with macro padding_check -> 0 must check clean: {got:?}"
+    );
     assert_ne!(
         got[1].1, "clean",
         "pick!(N) must NOT silently resolve to module const N = 99: {got:?}"

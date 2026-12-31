@@ -22,8 +22,7 @@ fn assert_round_trip(func: &Func) {
 
     // Print -> parse byte-for-byte round trip.
     let text = print(view);
-    let parsed = parse_in(&text)
-        .unwrap_or_else(|e| panic!("parse failed: {e}\n{text}"));
+    let parsed = parse_in(&text).unwrap_or_else(|e| panic!("parse failed: {e}\n{text}"));
     assert_eq!(parsed.view(), view, "parsed LIR differs from built LIR:\n{text}");
     assert_eq!(print(parsed.view()), text, "re-printed LIR differs");
 
@@ -32,11 +31,7 @@ fn assert_round_trip(func: &Func) {
     let aligned = Aligned::copy_from(&bytes);
     let read = must_ok_msg(persist::read(&aligned), "persisted GPU LIR must read");
     assert_eq!(read, view, "persisted LIR view differs");
-    assert_eq!(
-        persist::to_bytes_in(&read),
-        bytes,
-        "re-persisted LIR bytes differ"
-    );
+    assert_eq!(persist::to_bytes_in(&read), bytes, "re-persisted LIR bytes differ");
     must_ok_msg(verify_in(read), "persisted GPU LIR must verify");
 }
 

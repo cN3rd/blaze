@@ -44,7 +44,6 @@
 //! owner's home, as tests/command_rungs.rs does). Expected: `test a_pass_and_a_failure ... ok`,
 //! `test a_pass_alone ... ok`, `test every_test_passes_is_caught ... ok`.
 
-
 pub mod support;
 
 use std::path::Path;
@@ -153,10 +152,17 @@ fn run_cmd(dir: &Path, home: &Path, subcommand: &str, args: &[&str]) -> Said {
             child.kill().expect("stop the timed-out command");
             let killed = Instant::now();
             while child.try_wait().expect("reap the killed command").is_none() {
-                assert!(killed.elapsed() < Duration::from_secs(10), "reaping blaze in {}", dir.display());
+                assert!(
+                    killed.elapsed() < Duration::from_secs(10),
+                    "reaping blaze in {}",
+                    dir.display()
+                );
                 pause_poll();
             }
-            panic!("`blaze {subcommand}` past {DEADLINE:?} in {}: the command hung (rule 18)", dir.display());
+            panic!(
+                "`blaze {subcommand}` past {DEADLINE:?} in {}: the command hung (rule 18)",
+                dir.display()
+            );
         }
         pause_poll();
     };
@@ -164,7 +170,10 @@ fn run_cmd(dir: &Path, home: &Path, subcommand: &str, args: &[&str]) -> Said {
         stdout: std::fs::read_to_string(stdout).expect("read blaze's standard output"),
         // Lossy on purpose: a test child's raw standard error is quoted in it, and a child that
         // writes bytes that are not UTF-8 is evidence to show, not a reason to hide the rest.
-        stderr: String::from_utf8_lossy(&std::fs::read(stderr).expect("read blaze's standard error")).into_owned(),
+        stderr: String::from_utf8_lossy(
+            &std::fs::read(stderr).expect("read blaze's standard error"),
+        )
+        .into_owned(),
         code: status.code(),
     }
 }
@@ -173,7 +182,10 @@ fn run(dir: &Path, home: &Path, args: &[&str]) -> Said {
     let said = run_cmd(dir, home, "test", args);
     // The check's lines first (D147, D151), then the tests' alone.
     let Some(tests) = said.stdout.strip_prefix(CHECK_FIRST) else {
-        panic!("{}", evidence(&format!("the check's own lines first, exactly:\n{CHECK_FIRST}"), &said));
+        panic!(
+            "{}",
+            evidence(&format!("the check's own lines first, exactly:\n{CHECK_FIRST}"), &said)
+        );
     };
     let tests = tests.to_owned();
     Said { stdout: tests, ..said }
@@ -182,48 +194,87 @@ fn run(dir: &Path, home: &Path, args: &[&str]) -> Said {
 #[test]
 fn runnable_doctest_reuses_pass_until_source_or_parent_changes() {
     const DOC: &str = "/// ```\n/// assert_eq!(2 + 2, 4);\n/// ```\npub fn documented() {}\n";
-    fixture("doctest-kept-result", &[("Cargo.toml", MANIFEST), ("src/lib.rs", DOC)], |dir, home| {
-        let check = |args: &[&str], ran, reused| {
-            let said = run_cmd(dir, home, "test", args);
-            assert_eq!(said.code, Some(0), "{}", evidence("doctest passes", &said));
-            let counts = format!(
-                "\"event\":\"doctest_summary\",\"ok\":true,\"ran\":{ran},\"passed\":{ran},\"failed\":0,\"reused\":{reused}"
-            );
-            assert!(said.stdout.contains(&counts), "{}", evidence(&counts, &said));
-        };
-        let normal = ["--doc", "--", "--format", "json", "--deadline", "20s"];
-        check(&normal, 1, 0);
-        check(&normal, 0, 1);
-        check(&["--doc", "--", "--format", "json", "--deadline", "20s", "--no-cache"], 1, 0);
+    fixture(
+        "doctest-kept-result",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", DOC)],
+        |dir, home| {
+            let check = |args: &[&str], ran, reused| {
+                let said = run_cmd(dir, home, "test", args);
+                assert_eq!(said.code, Some(0), "{}", evidence("doctest passes", &said));
+                let counts = format!(
+                    "\"event\":\"doctest_summary\",\"ok\":true,\"ran\":{ran},\"passed\":{ran},\"failed\":0,\"reused\":{reused}"
+                );
+                assert!(said.stdout.contains(&counts), "{}", evidence(&counts, &said));
+            };
+            let normal = ["--doc", "--", "--format", "json", "--deadline", "20s"];
+            check(&normal, 1, 0);
+            check(&normal, 0, 1);
+            check(&["--doc", "--", "--format", "json", "--deadline", "20s", "--no-cache"], 1, 0);
 
-        let src = dir.join("src/lib.rs");
-        let parent_edited = DOC.replace("documented() {}", "documented() -> u32 { 42 }");
-        write_source(&src, &parent_edited, "the doctest's parent item");
-        check(&normal, 1, 0);
-        check(&normal, 0, 1);
-        write_source(&src, &parent_edited.replace("2 + 2, 4", "3 + 3, 6"), "the doctest snippet");
-        check(&normal, 1, 0);
-    });
+            let src = dir.join("src/lib.rs");
+            let parent_edited = DOC.replace("documented() {}", "documented() -> u32 { 42 }");
+            write_source(&src, &parent_edited, "the doctest's parent item");
+            check(&normal, 1, 0);
+            check(&normal, 0, 1);
+            write_source(
+                &src,
+                &parent_edited.replace("2 + 2, 4", "3 + 3, 6"),
+                "the doctest snippet",
+            );
+            check(&normal, 1, 0);
+        },
+    );
 }
 
 #[test]
 fn failing_compile_fail_doctest_is_never_silently_reported_green() {
     const BAD: &str = "/// ```compile_fail\n/// let x: u32 = 1;\n/// ```\npub fn f() {}\n";
     const GOOD: &str = "/// ```compile_fail\n/// let x: u32 = \"not a u32\";\n/// ```\n///\n/// ```no_run\n/// let sum: u32 = demo::add(1, 2);\n/// let _ = sum;\n/// ```\n///\n/// ```ignore\n/// this_is_ignored();\n/// ```\npub fn add(a: u32, b: u32) -> u32 { a + b }\n";
-    let manifest = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n";
-    fixture("compile-fail-doctest", &[("Cargo.toml", manifest), ("src/lib.rs", BAD)], |dir, home| {
-        let bad = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
-        assert_ne!(bad.code, Some(0), "compile_fail that compiles is not green: {}", evidence("failure", &bad));
-        assert!(bad.stdout.contains("compile_fail doctest compiled unexpectedly"), "{}", evidence("unexpectedly compiling doctest", &bad));
-        write_source(&dir.join("src/lib.rs"), GOOD, "valid doctests");
-        let good = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
-        assert_eq!(good.code, Some(0), "{}", evidence("valid compile_fail, no_run, and ignore", &good));
-        assert!(good.stdout.contains("2 passed") && good.stdout.contains("1 ignored"), "{}", evidence("good doctests", &good));
-        write_source(&dir.join("Cargo.toml"), &format!("{manifest}\n[lib]\ndoctest = false\n"), "doctest opt-out");
-        let opted_out = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
-        assert_eq!(opted_out.code, Some(0), "{}", evidence("doctest opt-out", &opted_out));
-        assert!(!opted_out.stdout.contains("compile_fail doctest compiled unexpectedly"), "{}", evidence("opt-out", &opted_out));
-    });
+    let manifest =
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[workspace]\n";
+    fixture(
+        "compile-fail-doctest",
+        &[("Cargo.toml", manifest), ("src/lib.rs", BAD)],
+        |dir, home| {
+            let bad = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
+            assert_ne!(
+                bad.code,
+                Some(0),
+                "compile_fail that compiles is not green: {}",
+                evidence("failure", &bad)
+            );
+            assert!(
+                bad.stdout.contains("compile_fail doctest compiled unexpectedly"),
+                "{}",
+                evidence("unexpectedly compiling doctest", &bad)
+            );
+            write_source(&dir.join("src/lib.rs"), GOOD, "valid doctests");
+            let good = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
+            assert_eq!(
+                good.code,
+                Some(0),
+                "{}",
+                evidence("valid compile_fail, no_run, and ignore", &good)
+            );
+            assert!(
+                good.stdout.contains("2 passed") && good.stdout.contains("1 ignored"),
+                "{}",
+                evidence("good doctests", &good)
+            );
+            write_source(
+                &dir.join("Cargo.toml"),
+                &format!("{manifest}\n[lib]\ndoctest = false\n"),
+                "doctest opt-out",
+            );
+            let opted_out = run_cmd(dir, home, "test", &["--doc", "--", "--deadline", "20s"]);
+            assert_eq!(opted_out.code, Some(0), "{}", evidence("doctest opt-out", &opted_out));
+            assert!(
+                !opted_out.stdout.contains("compile_fail doctest compiled unexpectedly"),
+                "{}",
+                evidence("opt-out", &opted_out)
+            );
+        },
+    );
 }
 
 #[test]
@@ -236,25 +287,35 @@ fn prints() {
     eprintln!("a captured stderr line");
 }
 "#;
-    fixture("test-captured-pass", &[("Cargo.toml", MANIFEST), ("src/lib.rs", SOURCE)], |dir, home| {
-        let run_mode = |mode: &[&str], ran, reused| {
-            let mut args = vec!["--", "--deadline", "20s"];
-            args.extend_from_slice(mode);
-            let said = run_cmd(dir, home, "test", &args);
-            assert_eq!(said.code, Some(0), "{}", evidence("passing test", &said));
-            let counts = format!("ran {ran}: {ran} passed, 0 failed; {reused} reused from kept results");
-            assert!(said.stdout.contains(&counts), "{}", evidence(&counts, &said));
-            for marker in ["a captured stdout line", "a captured stderr line"] {
-                assert_eq!(said.stdout.contains(marker), !mode.is_empty(), "{}", evidence(marker, &said));
-            }
-        };
-        run_mode(&[], 1, 0);
-        run_mode(&[], 1, 0);
-        run_mode(&["--show-output"], 1, 0);
-        run_mode(&["--show-output"], 1, 0);
-        run_mode(&["--nocapture"], 1, 0);
-        run_mode(&["--no-capture"], 1, 0);
-    });
+    fixture(
+        "test-captured-pass",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", SOURCE)],
+        |dir, home| {
+            let run_mode = |mode: &[&str], ran, reused| {
+                let mut args = vec!["--", "--deadline", "20s"];
+                args.extend_from_slice(mode);
+                let said = run_cmd(dir, home, "test", &args);
+                assert_eq!(said.code, Some(0), "{}", evidence("passing test", &said));
+                let counts =
+                    format!("ran {ran}: {ran} passed, 0 failed; {reused} reused from kept results");
+                assert!(said.stdout.contains(&counts), "{}", evidence(&counts, &said));
+                for marker in ["a captured stdout line", "a captured stderr line"] {
+                    assert_eq!(
+                        said.stdout.contains(marker),
+                        !mode.is_empty(),
+                        "{}",
+                        evidence(marker, &said)
+                    );
+                }
+            };
+            run_mode(&[], 1, 0);
+            run_mode(&[], 1, 0);
+            run_mode(&["--show-output"], 1, 0);
+            run_mode(&["--show-output"], 1, 0);
+            run_mode(&["--nocapture"], 1, 0);
+            run_mode(&["--no-capture"], 1, 0);
+        },
+    );
 }
 
 /// Quote each stream as ASCII so binary data and long lines survive the test log.
@@ -290,7 +351,12 @@ fn byte_evidence(why: &str, code: Option<i32>, stderr: &[u8], stdout: &[u8]) -> 
 fn judge(said: &Said, failing: bool) -> Result<(), String> {
     let lines: Vec<&str> = said.stdout.lines().collect();
     let tail: &[&str] = if failing {
-        &["FAILED fails: panicked", "FAILED by cause: 1 tests, 1 causes", "  1 panicked: fails", BOTH_SUMMARY]
+        &[
+            "FAILED fails: panicked",
+            "FAILED by cause: 1 tests, 1 causes",
+            "  1 panicked: fails",
+            BOTH_SUMMARY,
+        ]
     } else {
         &[PASS_SUMMARY]
     };
@@ -308,32 +374,57 @@ fn judge(said: &Said, failing: bool) -> Result<(), String> {
             .map(|(t, msg)| (t, msg));
         let timed = time.map_or(false, |(t, msg)| {
             t.split_once('.').map_or(false, |(s, ms)| {
-                !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && ms.len() == 3 && ms.bytes().all(|b| b.is_ascii_digit())
+                !s.is_empty()
+                    && s.bytes().all(|b| b.is_ascii_digit())
+                    && ms.len() == 3
+                    && ms.bytes().all(|b| b.is_ascii_digit())
             }) && msg.contains("assertion `left == right` failed")
         });
         if !timed {
             return Err("the first line is not `FAILED fails after d.ddd s: panicked: assertion `left == right` failed`".into());
         }
-        let Some(header_idx) = lines.iter().position(|line| line.starts_with("---- fails output: ")) else {
+        let Some(header_idx) =
+            lines.iter().position(|line| line.starts_with("---- fails output: "))
+        else {
             return Err("the failure's output block header is missing".into());
         };
-        let Some(header) = lines.get(header_idx).and_then(|line| line.strip_prefix("---- fails output: ")).and_then(|s| s.strip_suffix(" ----")) else {
+        let Some(header) = lines
+            .get(header_idx)
+            .and_then(|line| line.strip_prefix("---- fails output: "))
+            .and_then(|s| s.strip_suffix(" ----"))
+        else {
             return Err("the failure's output block header is malformed".into());
         };
         if header.contains(", the first ") {
-            return Err("the assertion's output exceeded the reporter's cap and its beginning was cut".into());
+            return Err(
+                "the assertion's output exceeded the reporter's cap and its beginning was cut"
+                    .into(),
+            );
         }
         if header.strip_suffix(" bytes").and_then(|n| n.parse::<usize>().ok()).is_none() {
             return Err("the failure's output header has no byte count".into());
         }
-        let rule = lines.iter().enumerate().skip(header_idx + 1)
+        let rule = lines
+            .iter()
+            .enumerate()
+            .skip(header_idx + 1)
             .find(|(_, line)| line.len() >= 4 && line.bytes().all(|b| b == b'-'))
             .map(|(index, _)| index);
-        let Some(rule) = rule else { return Err("the failure's output block is not closed by a rule".into()) };
-        if !lines[header_idx + 1..rule].iter().any(|line| line.contains("panicked at ") && line.ends_with("src/lib.rs:6:5:")) {
-            return Err("the panic's location is not the assert_eq! invocation at src/lib.rs:6:5".into());
+        let Some(rule) = rule else {
+            return Err("the failure's output block is not closed by a rule".into());
+        };
+        if !lines[header_idx + 1..rule]
+            .iter()
+            .any(|line| line.contains("panicked at ") && line.ends_with("src/lib.rs:6:5:"))
+        {
+            return Err(
+                "the panic's location is not the assert_eq! invocation at src/lib.rs:6:5".into()
+            );
         }
-        if !lines[header_idx + 1..rule].iter().any(|line| line.contains("assertion `left == right` failed")) {
+        if !lines[header_idx + 1..rule]
+            .iter()
+            .any(|line| line.contains("assertion `left == right` failed"))
+        {
             return Err("the failure's output does not hold the panic's words".into());
         }
         if lines.len() != rule + 1 + tail.len() {
@@ -354,33 +445,51 @@ fn judge(said: &Said, failing: bool) -> Result<(), String> {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn a_pass_and_a_failure() {
     let lib = format!("{PASS}\n{FAIL}");
-    let (said, stderr, stdout) = fixture("test_command_runs_both", &[("Cargo.toml", MANIFEST), ("src/lib.rs", &lib)], |dir, home| {
-        // The shared runner decodes stdout before returning. Preserve the file evidence
-        // even if a malformed byte stops that decode.
-        let result = std::panic::catch_unwind(|| run(dir, home, &["--", "--deadline", "20s"]));
-        let stderr = read_file_bytes(&home.join("test.stderr"), "the command's stderr bytes");
-        let stdout = read_file_bytes(&home.join("test.stdout"), "the command's stdout bytes");
-        let said = match result {
-            Ok(said) => said,
-            Err(payload) => {
-                eprintln!("{}", byte_evidence("the command runner did not return a status", None, &stderr, &stdout));
-                std::panic::resume_unwind(payload);
-            }
-        };
-        (said, stderr, stdout)
-    });
+    let (said, stderr, stdout) = fixture(
+        "test_command_runs_both",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", &lib)],
+        |dir, home| {
+            // The shared runner decodes stdout before returning. Preserve the file evidence
+            // even if a malformed byte stops that decode.
+            let result = std::panic::catch_unwind(|| run(dir, home, &["--", "--deadline", "20s"]));
+            let stderr = read_file_bytes(&home.join("test.stderr"), "the command's stderr bytes");
+            let stdout = read_file_bytes(&home.join("test.stdout"), "the command's stdout bytes");
+            let said = match result {
+                Ok(said) => said,
+                Err(payload) => {
+                    eprintln!(
+                        "{}",
+                        byte_evidence(
+                            "the command runner did not return a status",
+                            None,
+                            &stderr,
+                            &stdout
+                        )
+                    );
+                    std::panic::resume_unwind(payload);
+                }
+            };
+            (said, stderr, stdout)
+        },
+    );
     let report = |why: &str| byte_evidence(why, said.code, &stderr, &stdout);
     let diagnostic = std::str::from_utf8(&stderr);
     assert!(diagnostic.is_ok(), "{}", report("the command wrote non-UTF-8 stderr"));
     if let Ok(diag) = diagnostic {
-        assert!(!diag.contains(" signal 6: stderr ("), "{}", report("a normal Rust panic must not trigger a signal 6 crash dump"));
+        assert!(
+            !diag.contains(" signal 6: stderr ("),
+            "{}",
+            report("a normal Rust panic must not trigger a signal 6 crash dump")
+        );
     }
     let judged = judge(&said, true);
     assert!(judged.is_ok(), "{}", report(judged.as_ref().err().map_or("", String::as_str)));
     assert!(
         !said.stdout.contains("Rust cannot catch foreign exceptions"),
         "{}",
-        report("a guest test panic unwound into host catch_unwind and aborted as a foreign exception")
+        report(
+            "a guest test panic unwound into host catch_unwind and aborted as a foreign exception"
+        )
     );
 }
 
@@ -461,7 +570,8 @@ fn linux_sandbox_confines_writes_and_distinguishes_exit_101() {
     let host_sock_path = host_sock_dir.0.join("daemon.sock");
     let _host_listener = UnixListener::bind(&host_sock_path).expect("bind host daemon socket");
 
-    let source = format!(r##"
+    let source = format!(
+        r##"
 #[test]
 fn tmpdir_writes_chmod_unix_and_loopback_work() {{
     use std::os::unix::fs::PermissionsExt;
@@ -566,7 +676,9 @@ fn exit_101_without_unwind_is_not_panic() {{
     eprintln!("HELPER_PID={{}}", child.id());
     std::process::exit(101);
 }}
-"##, host_sock = host_sock_path.display());
+"##,
+        host_sock = host_sock_path.display()
+    );
 
     let said = blaze_test("test_command_runs_linux_sandbox", &source);
     assert_eq!(said.code, Some(1), "{}", evidence("only exit_101 test should fail", &said));
@@ -575,7 +687,10 @@ fn exit_101_without_unwind_is_not_panic() {{
             && !said.stdout.contains("FAILED exit_101_without_unwind_is_not_panic: panicked")
             && said.stdout.contains("3 passed, 1 failed"),
         "{}",
-        evidence("3 sandbox/should_panic tests pass; exit(101) fails without being classified as panicked", &said)
+        evidence(
+            "3 sandbox/should_panic tests pass; exit(101) fails without being classified as panicked",
+            &said
+        )
     );
     let helper_pid: u32 = said
         .stdout
@@ -645,8 +760,13 @@ fn lists_each_selected_unit_once() {
         let all = run(dir, home, &["--", "--list"]);
         assert!(listed_each_unit(&all.stdout, all.code), "{}", evidence(INVENTORY, &all));
 
-        let repeated = run(dir, home, &["-p", "beta", "--package=alpha", "--package", "beta", "--", "--list"]);
-        assert!(listed_each_unit(&repeated.stdout, repeated.code), "{}", evidence(INVENTORY, &repeated));
+        let repeated =
+            run(dir, home, &["-p", "beta", "--package=alpha", "--package", "beta", "--", "--list"]);
+        assert!(
+            listed_each_unit(&repeated.stdout, repeated.code),
+            "{}",
+            evidence(INVENTORY, &repeated)
+        );
 
         let selected = run(dir, home, &["-p", "beta", "--", "--list", "shared::same", "--exact"]);
         let one = "beta/lib/shared::same: test\n1 tests, 0 benchmarks\n";
@@ -666,21 +786,27 @@ fn the_inventory_oracle_catches_one_unit_and_display_path_identity() {
     assert!(listed_each_unit(INVENTORY, Some(0)));
     let one_unit = "alpha/lib/shared::same: test\n1 tests, 0 benchmarks\n";
     assert!(!listed_each_unit(one_unit, Some(0)));
-    let by_display_path = INVENTORY.replace("beta/lib/shared::same: test\n", "").replace("4 tests", "3 tests");
+    let by_display_path =
+        INVENTORY.replace("beta/lib/shared::same: test\n", "").replace("4 tests", "3 tests");
     assert!(!listed_each_unit(&by_display_path, Some(0)));
 }
 
 const REFUSED: &str = "reached the recursion limit while instantiating";
-const REFUSED_SUMMARY: &str = "test result: FAILED. ran 1: 1 passed, 0 failed, 1 not run (code not built)";
+const REFUSED_SUMMARY: &str =
+    "test result: FAILED. ran 1: 1 passed, 0 failed, 1 not run (code not built)";
 
 fn only_dependent_test_refused(stdout: &str, code: Option<i32>) -> bool {
     let mut lines = stdout.lines();
     let Some(refusal) = lines.next() else { return false };
-    let Some(instance_and_cause) = refusal.strip_prefix("NOT RUN a_needs_callee: ") else { return false };
+    let Some(instance_and_cause) = refusal.strip_prefix("NOT RUN a_needs_callee: ") else {
+        return false;
+    };
     instance_and_cause.contains("refused_callee")
         && instance_and_cause.contains(REFUSED)
         && lines.next() == Some("NOT RUN by cause: 1 tests, 1 causes")
-        && lines.next().map_or(false, |cause| cause.starts_with("  1 ") && cause.ends_with(": a_needs_callee"))
+        && lines
+            .next()
+            .map_or(false, |cause| cause.starts_with("  1 ") && cause.ends_with(": a_needs_callee"))
         && lines.next().map_or(false, |summary| summary.starts_with(REFUSED_SUMMARY))
         && lines.next().is_none()
         && code.map_or(false, |status| status != 0)
@@ -697,16 +823,24 @@ fn refused_first_call_does_not_hide_the_next_test() {
 #[test] fn a_needs_callee() { refused_callee::<u8>(132); }
 #[test] fn b_returns() {}
 "#;
-    let said = fixture("test_command_refused_call", &[("Cargo.toml", MANIFEST), ("src/lib.rs", lib)], |dir, home| {
-        run(dir, home, &["--", "--test-threads", "1", "--deadline", "20s"])
-    });
-    assert!(only_dependent_test_refused(&said.stdout, said.code), "{}", evidence(REFUSED_SUMMARY, &said));
+    let said = fixture(
+        "test_command_refused_call",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", lib)],
+        |dir, home| run(dir, home, &["--", "--test-threads", "1", "--deadline", "20s"]),
+    );
+    assert!(
+        only_dependent_test_refused(&said.stdout, said.code),
+        "{}",
+        evidence(REFUSED_SUMMARY, &said)
+    );
 }
 
 #[test]
 fn the_refusal_oracle_catches_one_stopped_and_not_run_as_pass() {
     let refusal = format!("NOT RUN a_needs_callee: refused_callee: {REFUSED}");
-    let correct = format!("{refusal}\nNOT RUN by cause: 1 tests, 1 causes\n  1 {REFUSED}: a_needs_callee\n{REFUSED_SUMMARY}\n");
+    let correct = format!(
+        "{refusal}\nNOT RUN by cause: 1 tests, 1 causes\n  1 {REFUSED}: a_needs_callee\n{REFUSED_SUMMARY}\n"
+    );
     assert!(only_dependent_test_refused(&correct, Some(1)));
     let one_stopped = format!("{refusal}\n");
     assert!(!only_dependent_test_refused(&one_stopped, Some(1)));
@@ -754,21 +888,37 @@ fn tests_over_a_dependency_built_to_abort_stop_up_front() {
     const ALPHA_ON_BETA: &str = "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbeta = { path = \"../beta\" }\n";
     const LOCK: &str = "version = 4\n\n[[package]]\nname = \"alpha\"\nversion = \"0.1.0\"\ndependencies = [\n \"beta\",\n]\n\n[[package]]\nname = \"beta\"\nversion = \"0.1.0\"\n";
     let said = |abort: bool| {
-        let manifest = if abort { format!("{WORKSPACE}\n[profile.dev]\npanic = \"abort\"\n") } else { WORKSPACE.to_owned() };
+        let manifest = if abort {
+            format!("{WORKSPACE}\n[profile.dev]\npanic = \"abort\"\n")
+        } else {
+            WORKSPACE.to_owned()
+        };
         let files = [
             ("Cargo.toml", manifest.as_str()),
             ("Cargo.lock", LOCK),
             ("alpha/Cargo.toml", ALPHA_ON_BETA),
-            ("alpha/src/lib.rs", "pub fn a() -> u8 {\n    beta::b()\n}\n\n#[test]\nfn calls() {\n    assert_eq!(a(), 1);\n}\n"),
+            (
+                "alpha/src/lib.rs",
+                "pub fn a() -> u8 {\n    beta::b()\n}\n\n#[test]\nfn calls() {\n    assert_eq!(a(), 1);\n}\n",
+            ),
             ("beta/Cargo.toml", BETA),
             ("beta/src/lib.rs", "pub fn b() -> u8 {\n    1\n}\n"),
         ];
-        let name = if abort { "test_command_abort_dependency" } else { "test_command_abort_dependency_control" };
+        let name = if abort {
+            "test_command_abort_dependency"
+        } else {
+            "test_command_abort_dependency_control"
+        };
         fixture(name, &files, |dir, home| run(dir, home, &["--", "--deadline", "20s"]))
     };
     let refused = said(true);
     let words = format!("{}{}", refused.stdout, refused.stderr);
-    assert_eq!(refused.code, Some(125), "{}", evidence("blaze did not start the tests (125)", &refused));
+    assert_eq!(
+        refused.code,
+        Some(125),
+        "{}",
+        evidence("blaze did not start the tests (125)", &refused)
+    );
     assert!(
         words.contains("tests of a profile with panic = \"abort\" need their dependencies built to unwind: not built yet")
             && words.contains("the tests of `alpha 0.1.0` link `beta 0.1.0`"),
@@ -777,7 +927,11 @@ fn tests_over_a_dependency_built_to_abort_stop_up_front() {
     );
     let control = said(false);
     let control_words = format!("{}{}", control.stdout, control.stderr);
-    assert!(!control_words.contains("need their dependencies built to unwind"), "{}", evidence("CONTROL: an unwinding profile is not refused", &control));
+    assert!(
+        !control_words.contains("need their dependencies built to unwind"),
+        "{}",
+        evidence("CONTROL: an unwinding profile is not refused", &control)
+    );
 }
 
 /// The control: what a driver planted to say "every test passes" prints for the package with
@@ -799,39 +953,62 @@ fn every_test_passes_is_caught() {
         stderr: String::new(),
         code: Some(0),
     };
-    assert!(judge(&quiet, true).is_err(), "the check passed a failing suite that ended with status 0");
+    assert!(
+        judge(&quiet, true).is_err(),
+        "the check passed a failing suite that ended with status 0"
+    );
     // The same transcript with a failing status is the expected run: the check is not refusing everything.
     let right = Said { code: Some(1), ..quiet };
     assert_eq!(judge(&right, true), Ok(()));
-    let shifted = Said { stdout: right.stdout.replace("src/lib.rs:6:5", "src/lib.rs:5:5"), ..right };
-    assert!(judge(&shifted, true).is_err(), "the check passed a panic at the enclosing fn instead of its assertion");
+    let shifted =
+        Said { stdout: right.stdout.replace("src/lib.rs:6:5", "src/lib.rs:5:5"), ..right };
+    assert!(
+        judge(&shifted, true).is_err(),
+        "the check passed a panic at the enclosing fn instead of its assertion"
+    );
 }
 
 #[test]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn every_selected_test_runs_on_each_invocation() {
-    let source = |expr: &str| format!(
-        "fn helper() -> u32 {{ {expr} }}\n#[test] fn a() {{ assert_eq!(helper(), 42); }}\n#[test] fn b() {{ assert_eq!(100, 100); }}\n"
-    );
+    let source = |expr: &str| {
+        format!(
+            "fn helper() -> u32 {{ {expr} }}\n#[test] fn a() {{ assert_eq!(helper(), 42); }}\n#[test] fn b() {{ assert_eq!(100, 100); }}\n"
+        )
+    };
     let original = source("40 + 2");
-    fixture("test_command_all_selected", &[("Cargo.toml", MANIFEST), ("src/lib.rs", &original)], |dir, home| {
-        let expected = "test result: ok. ran 2: 2 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
-        for phase in ["cold", "warm"] {
-            let said = run(dir, home, &["--", "--deadline", "20s"]);
-            assert_eq!(said.code, Some(0), "{}", evidence(phase, &said));
-            assert_eq!(said.stdout, expected, "{}", evidence(phase, &said));
-        }
-        write_source(&dir.join("src/lib.rs"), &source("99"), "break helper");
-        let broken = run(dir, home, &["--", "--deadline", "20s"]);
-        assert_eq!(broken.code, Some(1), "{}", evidence("edited test failure", &broken));
-        assert!(broken.stdout.contains("test result: FAILED. ran 2: 1 passed, 1 failed; 0 reused from kept results"), "{}", evidence("rerun all", &broken));
-    });
+    fixture(
+        "test_command_all_selected",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", &original)],
+        |dir, home| {
+            let expected = "test result: ok. ran 2: 2 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
+            for phase in ["cold", "warm"] {
+                let said = run(dir, home, &["--", "--deadline", "20s"]);
+                assert_eq!(said.code, Some(0), "{}", evidence(phase, &said));
+                assert_eq!(said.stdout, expected, "{}", evidence(phase, &said));
+            }
+            write_source(&dir.join("src/lib.rs"), &source("99"), "break helper");
+            let broken = run(dir, home, &["--", "--deadline", "20s"]);
+            assert_eq!(broken.code, Some(1), "{}", evidence("edited test failure", &broken));
+            assert!(
+                broken.stdout.contains(
+                    "test result: FAILED. ran 2: 1 passed, 1 failed; 0 reused from kept results"
+                ),
+                "{}",
+                evidence("rerun all", &broken)
+            );
+        },
+    );
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn clock_note(line: &str) -> bool {
-    let Some(reason) = line.strip_prefix("note  1 test not cached (")
-        .and_then(|text| text.strip_suffix(") · pass --verbose to list")) else { return false };
+    let Some(reason) = line
+        .strip_prefix("note  1 test not cached (")
+        .and_then(|text| text.strip_suffix(") · pass --verbose to list"))
+    else {
+        return false;
+    };
     reason == "read the real clock" || reason.starts_with("read the real clock: ")
 }
 
@@ -839,27 +1016,31 @@ fn clock_note(line: &str) -> bool {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn impure_test_is_not_kept_and_reruns() {
     let source = "#[test]\nfn reads_clock() {\n    let _ = std::time::SystemTime::now();\n}\n";
-    fixture("test_command_impure_clock", &[("Cargo.toml", MANIFEST), ("src/lib.rs", source)], |dir, home| {
-        let check = |label: &str, said: &Said| {
-            assert_eq!(said.code, Some(0), "{}", evidence(label, said));
-            let mut lines = said.stdout.lines();
-            let first = lines.next().unwrap_or("");
-            let second = lines.next().unwrap_or("");
-            assert!(
+    fixture(
+        "test_command_impure_clock",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", source)],
+        |dir, home| {
+            let check = |label: &str, said: &Said| {
+                assert_eq!(said.code, Some(0), "{}", evidence(label, said));
+                let mut lines = said.stdout.lines();
+                let first = lines.next().unwrap_or("");
+                let second = lines.next().unwrap_or("");
+                assert!(
                 first.starts_with("test result: ok. ran 1: 1 passed, 0 failed; 0 reused from kept results; 1 not kept (1 read the real clock)")
                     && clock_note(second)
                     && lines.next().is_none(),
                 "{}",
                 evidence(label, said),
             );
-        };
-        let first = run(dir, home, &["--", "--deadline", "20s"]);
-        check("first impure run is not kept", &first);
+            };
+            let first = run(dir, home, &["--", "--deadline", "20s"]);
+            check("first impure run is not kept", &first);
 
-        // Second invocation must NOT reuse the clock-reading test.
-        let second = run(dir, home, &["--", "--deadline", "20s"]);
-        check("second impure run reruns instead of reusing", &second);
-    });
+            // Second invocation must NOT reuse the clock-reading test.
+            let second = run(dir, home, &["--", "--deadline", "20s"]);
+            check("second impure run reruns instead of reusing", &second);
+        },
+    );
 }
 
 #[test]
@@ -902,25 +1083,61 @@ fn exit_code_42() -> ExitCode {
     ExitCode::from(42)
 }
 "#;
-    fixture("test_command_termination_shim", &[("Cargo.toml", MANIFEST), ("src/lib.rs", source)], |dir, home| {
-        // 1. Cold run: 4 pass (plain_unit, result_str_ok, result_string_ok, exit_code_ok),
-        //    2 fail cleanly (result_string_err with code 1 + "termination boom", exit_code_42 with code 42),
-        //    ZERO `NOT RUN`!
-        let cold = run(dir, home, &["--", "--deadline", "20s"]);
-        assert_eq!(cold.code, Some(1), "{}", evidence("failing termination tests fail the suite", &cold));
-        assert!(!cold.stdout.contains("NOT RUN"), "{}", evidence("no NOT RUN for Termination tests", &cold));
-        assert!(cold.stdout.contains("FAILED result_string_err"), "{}", evidence("result_string_err failed", &cold));
-        assert!(cold.stdout.contains("termination boom"), "{}", evidence("Error message from Result::report printed", &cold));
-        assert!(cold.stdout.contains("FAILED exit_code_42") && cold.stdout.contains("code 42"), "{}", evidence("exit_code_42 failed with code 42", &cold));
-        let expect_summary = "test result: FAILED. ran 6: 4 passed, 2 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
-        assert_eq!(cold.stdout.lines().last(), Some(expect_summary), "{}", evidence(expect_summary, &cold));
+    fixture(
+        "test_command_termination_shim",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", source)],
+        |dir, home| {
+            // 1. Cold run: 4 pass (plain_unit, result_str_ok, result_string_ok, exit_code_ok),
+            //    2 fail cleanly (result_string_err with code 1 + "termination boom", exit_code_42 with code 42),
+            //    ZERO `NOT RUN`!
+            let cold = run(dir, home, &["--", "--deadline", "20s"]);
+            assert_eq!(
+                cold.code,
+                Some(1),
+                "{}",
+                evidence("failing termination tests fail the suite", &cold)
+            );
+            assert!(
+                !cold.stdout.contains("NOT RUN"),
+                "{}",
+                evidence("no NOT RUN for Termination tests", &cold)
+            );
+            assert!(
+                cold.stdout.contains("FAILED result_string_err"),
+                "{}",
+                evidence("result_string_err failed", &cold)
+            );
+            assert!(
+                cold.stdout.contains("termination boom"),
+                "{}",
+                evidence("Error message from Result::report printed", &cold)
+            );
+            assert!(
+                cold.stdout.contains("FAILED exit_code_42") && cold.stdout.contains("code 42"),
+                "{}",
+                evidence("exit_code_42 failed with code 42", &cold)
+            );
+            let expect_summary = "test result: FAILED. ran 6: 4 passed, 2 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
+            assert_eq!(
+                cold.stdout.lines().last(),
+                Some(expect_summary),
+                "{}",
+                evidence(expect_summary, &cold)
+            );
 
-        // 2. Warm rerun of only the 4 passing tests: all four execute again.
-        let warm = run(dir, home, &["--", "--skip", "err", "--skip", "42", "--deadline", "20s"]);
-        let expect_warm = "test result: ok. ran 4: 4 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 2 filtered out; 0 flaky\n";
-        assert_eq!(warm.code, Some(0), "{}", evidence("warm passing termination tests rerun", &warm));
-        assert_eq!(warm.stdout, expect_warm, "{}", evidence(expect_warm, &warm));
-    });
+            // 2. Warm rerun of only the 4 passing tests: all four execute again.
+            let warm =
+                run(dir, home, &["--", "--skip", "err", "--skip", "42", "--deadline", "20s"]);
+            let expect_warm = "test result: ok. ran 4: 4 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 2 filtered out; 0 flaky\n";
+            assert_eq!(
+                warm.code,
+                Some(0),
+                "{}",
+                evidence("warm passing termination tests rerun", &warm)
+            );
+            assert_eq!(warm.stdout, expect_warm, "{}", evidence(expect_warm, &warm));
+        },
+    );
 }
 
 #[test]
@@ -933,14 +1150,20 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
             "dep/src/lib.rs",
             "#[cfg(test)]\nmod tests;\n\npub fn answer() -> u32 {\n    42\n}\n\n#[cfg(test)]\n#[test]\nfn dep_inline_test() {\n    assert_eq!(answer(), 42);\n}\n",
         ),
-        ("dep/src/tests.rs", "#[test]\nfn dep_submod_test() {\n    assert_eq!(super::answer(), 42);\n}\n"),
+        (
+            "dep/src/tests.rs",
+            "#[test]\nfn dep_submod_test() {\n    assert_eq!(super::answer(), 42);\n}\n",
+        ),
         (
             "a/Cargo.toml",
             "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
         ),
         ("a/src/lib.rs", "#[test]\nfn a_uses_dep() {\n    assert_eq!(dep::answer(), 42);\n}\n"),
         ("b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
-        ("b/src/lib.rs", "pub fn broken() -> u8 {\n    \"not a number\"\n}\n\n#[test]\nfn b_test() {}\n"),
+        (
+            "b/src/lib.rs",
+            "pub fn broken() -> u8 {\n    \"not a number\"\n}\n\n#[test]\nfn b_test() {}\n",
+        ),
     ];
     fixture("test_command_scoped_member", files, |dir, home| {
         // 1. Member directory: `blaze test a` checks only `a` + `dep` (never broken sibling `b`),
@@ -948,23 +1171,45 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
         //    `#[cfg(test)] mod tests;` file), and runs and passes `a`'s test.
         let by_dir = run(dir, home, &["a", "--", "--deadline", "20s"]);
         let expect_cold = "test result: ok. ran 1: 1 passed, 0 failed; 0 reused from kept results; 0 not kept; 0 ignored; 0 benches not run; 0 filtered out; 0 flaky\n";
-        assert_eq!(by_dir.code, Some(0), "{}", evidence("blaze test a passes without checking b", &by_dir));
+        assert_eq!(
+            by_dir.code,
+            Some(0),
+            "{}",
+            evidence("blaze test a passes without checking b", &by_dir)
+        );
         assert_eq!(by_dir.stdout, expect_cold, "{}", evidence(expect_cold, &by_dir));
-        assert!(!by_dir.stderr.contains("b/src/lib.rs"), "{}", evidence("b must not be checked by `blaze test a`", &by_dir));
+        assert!(
+            !by_dir.stderr.contains("b/src/lib.rs"),
+            "{}",
+            evidence("b must not be checked by `blaze test a`", &by_dir)
+        );
 
         // 2. `-p a` selects the same package scope and reruns the test without checking `b`.
         let by_pkg = run(dir, home, &["-p", "a", "--", "--deadline", "20s"]);
         let expect_warm = expect_cold;
-        assert_eq!(by_pkg.code, Some(0), "{}", evidence("blaze test -p a passes without checking b", &by_pkg));
+        assert_eq!(
+            by_pkg.code,
+            Some(0),
+            "{}",
+            evidence("blaze test -p a passes without checking b", &by_pkg)
+        );
         assert_eq!(by_pkg.stdout, expect_warm, "{}", evidence(expect_warm, &by_pkg));
-        assert!(!by_pkg.stderr.contains("b/src/lib.rs"), "{}", evidence("b must not be checked by `blaze test -p a`", &by_pkg));
+        assert!(
+            !by_pkg.stderr.contains("b/src/lib.rs"),
+            "{}",
+            evidence("b must not be checked by `blaze test -p a`", &by_pkg)
+        );
 
         // 3. Soundness control: whole-workspace `blaze check` was NOT poisoned by the scoped runs
         //    and still reports `b`'s type error.
         let whole_check = run_cmd(dir, home, "check", &[]);
-        support::assert_exited_nonzero(whole_check.code, &evidence("whole-workspace `blaze check` must report b's error", &whole_check));
+        support::assert_exited_nonzero(
+            whole_check.code,
+            &evidence("whole-workspace `blaze check` must report b's error", &whole_check),
+        );
         assert!(
-            whole_check.stdout.contains("b/src/lib.rs") || whole_check.stderr.contains("b/src/lib.rs"),
+            whole_check.stdout.contains("b/src/lib.rs")
+                || whole_check.stderr.contains("b/src/lib.rs"),
             "{}",
             evidence("whole-workspace `blaze check` mentions b/src/lib.rs", &whole_check),
         );
@@ -972,14 +1217,20 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
         // 4. Whole-workspace `blaze test` (no member / no -p) also still checks `b` and reports its error.
         let whole_test = run_cmd(dir, home, "test", &["--", "--list"]);
         assert!(
-            whole_test.stdout.contains("b/src/lib.rs") || whole_test.stderr.contains("b/src/lib.rs"),
+            whole_test.stdout.contains("b/src/lib.rs")
+                || whole_test.stderr.contains("b/src/lib.rs"),
             "{}",
             evidence("whole-workspace `blaze test` still checks b/src/lib.rs", &whole_test),
         );
 
         // 5. Re-running `blaze test a` after whole-workspace `blaze check` still stays clean.
         let after_whole = run(dir, home, &["a", "--", "--deadline", "20s"]);
-        assert_eq!(after_whole.code, Some(0), "{}", evidence("blaze test a stays clean after whole check", &after_whole));
+        assert_eq!(
+            after_whole.code,
+            Some(0),
+            "{}",
+            evidence("blaze test a stays clean after whole check", &after_whole)
+        );
         assert_eq!(after_whole.stdout, expect_warm, "{}", evidence(expect_warm, &after_whole));
     });
 }
@@ -992,7 +1243,11 @@ fn scoped_test_checks_only_selected_member_and_its_deps() {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn collect_bzth_and_bztr(store_root: &Path) -> (Vec<u8>, usize) {
     let mut head = None;
-    let listed = Command::new("/usr/bin/find").arg(store_root).args(["-type", "f"]).output().expect("list store files");
+    let listed = Command::new("/usr/bin/find")
+        .arg(store_root)
+        .args(["-type", "f"])
+        .output()
+        .expect("list store files");
     assert!(listed.status.success(), "find store files failed");
     let paths = core::str::from_utf8(&listed.stdout).expect("utf8 store paths");
     for file in paths.lines() {
@@ -1019,7 +1274,10 @@ fn collect_bzth_and_bztr(store_root: &Path) -> (Vec<u8>, usize) {
                         // This fixture has a single suite. Compaction may copy its head,
                         // but every copy must agree after removing timing data.
                         if let Some(first) = &head {
-                            assert_eq!(first, &rec, "expected one distinct BZTH head in {store_root:?}");
+                            assert_eq!(
+                                first, &rec,
+                                "expected one distinct BZTH head in {store_root:?}"
+                            );
                         } else {
                             head = Some(rec);
                         }
@@ -1099,66 +1357,106 @@ fn impure_clock() {
     let _ = t.elapsed();
 }
 "#;
-    fixture("test_command_pooled_vs_serial", &[("Cargo.toml", MANIFEST), ("src/lib.rs", lib)], |dir, home| {
-        let expect_cold = "test result: ok. ran 5: 5 passed, 0 failed; 0 reused from kept results; 1 not kept (1 read the real clock); 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
-        let expect_warm = expect_cold;
+    fixture(
+        "test_command_pooled_vs_serial",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", lib)],
+        |dir, home| {
+            let expect_cold = "test result: ok. ran 5: 5 passed, 0 failed; 0 reused from kept results; 1 not kept (1 read the real clock); 0 ignored; 0 benches not run; 0 filtered out; 0 flaky";
+            let expect_warm = expect_cold;
 
-        let check_clock = |said: &Said, expected: &str| {
-            let mut lines = said.stdout.lines().rev();
-            assert!(lines.next().map_or(false, clock_note), "{}", evidence("clock cache note", said));
-            assert_eq!(lines.next(), Some(expected), "{}", evidence(expected, said));
-        };
+            let check_clock = |said: &Said, expected: &str| {
+                let mut lines = said.stdout.lines().rev();
+                assert!(
+                    lines.next().map_or(false, clock_note),
+                    "{}",
+                    evidence("clock cache note", said)
+                );
+                assert_eq!(lines.next(), Some(expected), "{}", evidence(expected, said));
+            };
 
-        // 0. Warm `blaze check` once via `--list` and snapshot the checked store (empty code store)
-        //    so both `--workers 1` (`Codes::Serial`) and `--workers 4` (`Codes::Pooled`) compile
-        //    cold code records over the exact same check records.
-        let listed = run(dir, home, &["--", "--list"]);
-        assert_eq!(listed.code, Some(0), "{}", evidence("warm check via --list", &listed));
-        let store_dir = home.join(blaze_paths::home::STORE);
-        let checked_snapshot = home.join("store_checked_snapshot");
-        copy_dir_files(&store_dir, &checked_snapshot);
+            // 0. Warm `blaze check` once via `--list` and snapshot the checked store (empty code store)
+            //    so both `--workers 1` (`Codes::Serial`) and `--workers 4` (`Codes::Pooled`) compile
+            //    cold code records over the exact same check records.
+            let listed = run(dir, home, &["--", "--list"]);
+            assert_eq!(listed.code, Some(0), "{}", evidence("warm check via --list", &listed));
+            let store_dir = home.join(blaze_paths::home::STORE);
+            let checked_snapshot = home.join("store_checked_snapshot");
+            copy_dir_files(&store_dir, &checked_snapshot);
 
-        // 1. Cold serial (`--workers 1`).
-        let serial_cold = run(dir, home, &["--workers", "1", "--", "--deadline", "20s"]);
-        assert_eq!(serial_cold.code, Some(0), "{}", evidence("serial cold passes", &serial_cold));
-        check_clock(&serial_cold, expect_cold);
-        let (serial_head, serial_passes) = collect_bzth_and_bztr(&store_dir);
-        assert_eq!(serial_passes, 4, "serial run must keep exactly the 4 pure tests (got {serial_passes})");
+            // 1. Cold serial (`--workers 1`).
+            let serial_cold = run(dir, home, &["--workers", "1", "--", "--deadline", "20s"]);
+            assert_eq!(
+                serial_cold.code,
+                Some(0),
+                "{}",
+                evidence("serial cold passes", &serial_cold)
+            );
+            check_clock(&serial_cold, expect_cold);
+            let (serial_head, serial_passes) = collect_bzth_and_bztr(&store_dir);
+            assert_eq!(
+                serial_passes, 4,
+                "serial run must keep exactly the 4 pure tests (got {serial_passes})"
+            );
 
-        // 2. Cross-mode reuse (Serial -> Pooled): `--workers 4` reuses all 4 serial-kept passes.
-        let pooled_on_serial = run(dir, home, &["--workers", "4", "--", "--deadline", "20s"]);
-        assert_eq!(pooled_on_serial.code, Some(0), "{}", evidence("pooled reuses serial cache", &pooled_on_serial));
-        check_clock(&pooled_on_serial, expect_warm);
+            // 2. Cross-mode reuse (Serial -> Pooled): `--workers 4` reuses all 4 serial-kept passes.
+            let pooled_on_serial = run(dir, home, &["--workers", "4", "--", "--deadline", "20s"]);
+            assert_eq!(
+                pooled_on_serial.code,
+                Some(0),
+                "{}",
+                evidence("pooled reuses serial cache", &pooled_on_serial)
+            );
+            check_clock(&pooled_on_serial, expect_warm);
 
-        // 3. Restore the warm-checked / empty-code-store snapshot and run cold pooled (`--workers 4`).
-        let rm_ok = Command::new("/bin/rm").arg("-rf").arg(&store_dir).status().expect("rm -rf store");
-        assert!(rm_ok.success(), "rm -rf store failed");
-        copy_dir_files(&checked_snapshot, &store_dir);
-        let pooled_cold = run(dir, home, &["--workers", "4", "--", "--deadline", "20s"]);
-        assert_eq!(pooled_cold.code, Some(0), "{}", evidence("pooled cold passes", &pooled_cold));
-        check_clock(&pooled_cold, expect_cold);
+            // 3. Restore the warm-checked / empty-code-store snapshot and run cold pooled (`--workers 4`).
+            let rm_ok =
+                Command::new("/bin/rm").arg("-rf").arg(&store_dir).status().expect("rm -rf store");
+            assert!(rm_ok.success(), "rm -rf store failed");
+            copy_dir_files(&checked_snapshot, &store_dir);
+            let pooled_cold = run(dir, home, &["--workers", "4", "--", "--deadline", "20s"]);
+            assert_eq!(
+                pooled_cold.code,
+                Some(0),
+                "{}",
+                evidence("pooled cold passes", &pooled_cold)
+            );
+            check_clock(&pooled_cold, expect_cold);
 
-        // 4. Rule 25 determinism: `BZTH` head records (every TestId, outcome, NotKept reason,
-        //    32-byte `BZTR` address, asks table, and read table) and kept `BZTR` pass count must
-        //    be byte-for-byte identical between `--workers 1` (`Codes::Serial`) and `--workers 4`
-        //    (`Codes::Pooled`).
-        let (pooled_head, pooled_passes) = collect_bzth_and_bztr(&store_dir);
-        assert_eq!(pooled_passes, 4, "pooled run must keep exactly the 4 pure tests (got {pooled_passes})");
-        assert_eq!(
-            serial_head, pooled_head,
-            "BZTH head & BZTR addresses under --workers 4 (Codes::Pooled) must match --workers 1 (Codes::Serial) byte-for-byte"
-        );
+            // 4. Rule 25 determinism: `BZTH` head records (every TestId, outcome, NotKept reason,
+            //    32-byte `BZTR` address, asks table, and read table) and kept `BZTR` pass count must
+            //    be byte-for-byte identical between `--workers 1` (`Codes::Serial`) and `--workers 4`
+            //    (`Codes::Pooled`).
+            let (pooled_head, pooled_passes) = collect_bzth_and_bztr(&store_dir);
+            assert_eq!(
+                pooled_passes, 4,
+                "pooled run must keep exactly the 4 pure tests (got {pooled_passes})"
+            );
+            assert_eq!(
+                serial_head, pooled_head,
+                "BZTH head & BZTR addresses under --workers 4 (Codes::Pooled) must match --workers 1 (Codes::Serial) byte-for-byte"
+            );
 
-        // 5. Warm pooled (`--workers 4`): reuses all 4 pure tests, reruns only impure_clock.
-        let pooled_warm = run(dir, home, &["--workers", "4", "--", "--deadline", "20s"]);
-        assert_eq!(pooled_warm.code, Some(0), "{}", evidence("pooled warm passes", &pooled_warm));
-        check_clock(&pooled_warm, expect_warm);
+            // 5. Warm pooled (`--workers 4`): reuses all 4 pure tests, reruns only impure_clock.
+            let pooled_warm = run(dir, home, &["--workers", "4", "--", "--deadline", "20s"]);
+            assert_eq!(
+                pooled_warm.code,
+                Some(0),
+                "{}",
+                evidence("pooled warm passes", &pooled_warm)
+            );
+            check_clock(&pooled_warm, expect_warm);
 
-        // 6. Cross-mode reuse (Pooled -> Serial): `--workers 1` reuses all 4 pooled-kept passes.
-        let serial_on_pooled = run(dir, home, &["--workers", "1", "--", "--deadline", "20s"]);
-        assert_eq!(serial_on_pooled.code, Some(0), "{}", evidence("serial reuses pooled cache", &serial_on_pooled));
-        check_clock(&serial_on_pooled, expect_warm);
-    });
+            // 6. Cross-mode reuse (Pooled -> Serial): `--workers 1` reuses all 4 pooled-kept passes.
+            let serial_on_pooled = run(dir, home, &["--workers", "1", "--", "--deadline", "20s"]);
+            assert_eq!(
+                serial_on_pooled.code,
+                Some(0),
+                "{}",
+                evidence("serial reuses pooled cache", &serial_on_pooled)
+            );
+            check_clock(&serial_on_pooled, expect_warm);
+        },
+    );
 }
 
 /// `CARGO_BIN_EXE_<name>` launcher stubs (`test.md` piece 17): integration tests can read, inspect,
@@ -1314,40 +1612,64 @@ compile_error!(\"BLAZE_COMPILE_ERROR_REPRO\");
         });
     }
 
-    fixture("test_command_compile_error_1604", &[("Cargo.toml", MANIFEST), ("src/lib.rs", CLEAN_LIB)], |dir, home| {
-        // 1. Clean baseline passes and populates TestCache.
-        let clean = run_cmd(dir, home, "test", &["--lib", "--", "--deadline", "20s"]);
-        assert_eq!(clean.code, Some(0), "{}", evidence("clean control passes", &clean));
-        assert!(clean.stdout.contains("test result: ok."), "{}", evidence("clean ok summary", &clean));
+    fixture(
+        "test_command_compile_error_1604",
+        &[("Cargo.toml", MANIFEST), ("src/lib.rs", CLEAN_LIB)],
+        |dir, home| {
+            // 1. Clean baseline passes and populates TestCache.
+            let clean = run_cmd(dir, home, "test", &["--lib", "--", "--deadline", "20s"]);
+            assert_eq!(clean.code, Some(0), "{}", evidence("clean control passes", &clean));
+            assert!(
+                clean.stdout.contains("test result: ok."),
+                "{}",
+                evidence("clean ok summary", &clean)
+            );
 
-        // 2. Add crate-level `compile_error!`: warm run MUST fail non-zero and never print `test result: ok`.
-        write_source(&dir.join("src/lib.rs"), BROKEN_LIB, "src/lib.rs with compile_error!");
-        let warm_broken = run_cmd(dir, home, "test", &["--lib", "--", "--deadline", "20s"]);
-        support::assert_exited_nonzero(warm_broken.code, &evidence("warm compile_error! must exit non-zero", &warm_broken));
-        assert!(
-            warm_broken.stdout.contains("BLAZE_COMPILE_ERROR_REPRO"),
-            "{}",
-            evidence("diagnostic names compile_error! message", &warm_broken)
-        );
-        assert!(
-            !warm_broken.stdout.contains("test result: ok"),
-            "{}",
-            evidence("must never print test result: ok on compile_error!", &warm_broken)
-        );
-        assert!(
-            warm_broken.stdout.contains("test result: FAILED.") && warm_broken.stdout.contains("the check found 1 error"),
-            "{}",
-            evidence("must print FAILED with check error count", &warm_broken)
-        );
+            // 2. Add crate-level `compile_error!`: warm run MUST fail non-zero and never print `test result: ok`.
+            write_source(&dir.join("src/lib.rs"), BROKEN_LIB, "src/lib.rs with compile_error!");
+            let warm_broken = run_cmd(dir, home, "test", &["--lib", "--", "--deadline", "20s"]);
+            support::assert_exited_nonzero(
+                warm_broken.code,
+                &evidence("warm compile_error! must exit non-zero", &warm_broken),
+            );
+            assert!(
+                warm_broken.stdout.contains("BLAZE_COMPILE_ERROR_REPRO"),
+                "{}",
+                evidence("diagnostic names compile_error! message", &warm_broken)
+            );
+            assert!(
+                !warm_broken.stdout.contains("test result: ok"),
+                "{}",
+                evidence("must never print test result: ok on compile_error!", &warm_broken)
+            );
+            assert!(
+                warm_broken.stdout.contains("test result: FAILED.")
+                    && warm_broken.stdout.contains("the check found 1 error"),
+                "{}",
+                evidence("must print FAILED with check error count", &warm_broken)
+            );
 
-        // 3. `--lib -- --list` on the same broken crate must also exit non-zero.
-        let list_broken = run_cmd(dir, home, "test", &["--lib", "--", "--list"]);
-        support::assert_exited_nonzero(list_broken.code, &evidence("--list with compile_error! must exit non-zero", &list_broken));
+            // 3. `--lib -- --list` on the same broken crate must also exit non-zero.
+            let list_broken = run_cmd(dir, home, "test", &["--lib", "--", "--list"]);
+            support::assert_exited_nonzero(
+                list_broken.code,
+                &evidence("--list with compile_error! must exit non-zero", &list_broken),
+            );
 
-        // 4. Control: removing `compile_error!` restores exit 0 and `test result: ok.`.
-        write_source(&dir.join("src/lib.rs"), CLEAN_LIB, "src/lib.rs restored");
-        let restored = run_cmd(dir, home, "test", &["--lib", "--", "--deadline", "20s"]);
-        assert_eq!(restored.code, Some(0), "{}", evidence("restored control passes", &restored));
-        assert!(restored.stdout.contains("test result: ok."), "{}", evidence("restored ok summary", &restored));
-    });
+            // 4. Control: removing `compile_error!` restores exit 0 and `test result: ok.`.
+            write_source(&dir.join("src/lib.rs"), CLEAN_LIB, "src/lib.rs restored");
+            let restored = run_cmd(dir, home, "test", &["--lib", "--", "--deadline", "20s"]);
+            assert_eq!(
+                restored.code,
+                Some(0),
+                "{}",
+                evidence("restored control passes", &restored)
+            );
+            assert!(
+                restored.stdout.contains("test result: ok."),
+                "{}",
+                evidence("restored ok summary", &restored)
+            );
+        },
+    );
 }

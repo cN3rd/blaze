@@ -46,7 +46,6 @@ struct CrossBlockUse {
 /// before any selected output is committed. It keeps SSA types, block signatures and CFG facts,
 /// without saving operations or operand payloads.
 pub struct StreamVerifier {
-
     tys: Vec<u16>,
     // Sparse, sorted by emission order. Keep only facts a later memory operation can use.
     memory_facts: Vec<(Value, MemoryFact)>,
@@ -125,7 +124,6 @@ impl Drop for StreamVerifier {
 
 impl StreamVerifier {
     pub fn new() -> Self {
-
         Self {
             tys: Vec::new(),
             memory_facts: Vec::new(),
@@ -706,25 +704,21 @@ impl StreamVerifier {
         }
         if !self.cross_block_uses.is_empty() {
             let mut complete = true;
-            let cfg = CfgAnalysis::build_from_edges(
-                self.blocks.len(),
-                entry.0,
-                |id, emit| {
-                    let Some(edges) = self.blocks.get(Block(id).index()).and_then(|facts| {
-                        let range = &facts.successors;
-                        let (Ok(start), Ok(end)) = (offset(range.start), offset(range.end)) else {
-                            return None;
-                        };
-                        self.successors.get(start..end)
-                    }) else {
-                        complete = false;
-                        return;
+            let cfg = CfgAnalysis::build_from_edges(self.blocks.len(), entry.0, |id, emit| {
+                let Some(edges) = self.blocks.get(Block(id).index()).and_then(|facts| {
+                    let range = &facts.successors;
+                    let (Ok(start), Ok(end)) = (offset(range.start), offset(range.end)) else {
+                        return None;
                     };
-                    for &target in edges {
-                        emit(target);
-                    }
-                },
-            );
+                    self.successors.get(start..end)
+                }) else {
+                    complete = false;
+                    return;
+                };
+                for &target in edges {
+                    emit(target);
+                }
+            });
             if !complete || !cfg.dom_settled {
                 return Err(func("incomplete control-flow graph for streaming dominance checks"));
             }
@@ -870,7 +864,6 @@ fn require_no_arguments(target: &BlockFacts) -> core::result::Result<(), &'stati
 
 #[cfg(test)]
 mod tests {
-
 
     use crate::flags::{AtomicRmw, Ordering};
     use crate::func::{LirTables, RefKind};

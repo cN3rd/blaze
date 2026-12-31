@@ -9,12 +9,11 @@
 //! in blaze-scope's tests: it needs ZIR's outline of the expansion, which
 //! depends on this crate.
 
-
 use alloc::vec::Vec as CapVec;
 
 use crate::def::{BuiltinDerive, BuiltinFn, DefAt, Export, LocalInner, MacroDefinition};
 use crate::tokens::{DefSite, Edition, lex};
-use crate::writes::{AnyWhy, Callee, Callees, CallWrites, MacroWrites, macro_writes};
+use crate::writes::{AnyWhy, CallWrites, Callee, Callees, MacroWrites, macro_writes};
 use blaze_ids::id::{ContentId, CrateItemKey};
 
 #[derive(Clone, Copy, Debug)]
@@ -66,7 +65,12 @@ const ROWS: &[Row] = &[
         call: None,
     },
     // The callee of `outer`: `made_by_inner`.
-    Row { name: "inner", body: "() => { fn made_by_inner() {} };", def: Want::Only(&["made_by_inner"], false), call: None },
+    Row {
+        name: "inner",
+        body: "() => { fn made_by_inner() {} };",
+        def: Want::Only(&["made_by_inner"], false),
+        call: None,
+    },
     // `$crate::inner!()` folded: `made_by_inner`, and its own `outer_fn`.
     Row {
         name: "outer",
@@ -75,7 +79,12 @@ const ROWS: &[Row] = &[
         call: None,
     },
     // The callee takes its name from its input: `fn $n`.
-    Row { name: "inner_named", body: "($n:ident) => { fn $n() {} };", def: Want::Any(AnyWhy::InputNames), call: None },
+    Row {
+        name: "inner_named",
+        body: "($n:ident) => { fn $n() {} };",
+        def: Want::Any(AnyWhy::InputNames),
+        call: None,
+    },
     // `$crate::inner_named!(literal_name)`: the callee's input names are the nested input's
     // literal identifiers: `literal_name`.
     Row {
@@ -99,21 +108,61 @@ const ROWS: &[Row] = &[
         call: Some(("a, b", Want::Only(&["a", "b"], false))),
     },
     // An expression: no item, nothing written; a block expression: nothing.
-    Row { name: "sum", body: "() => { 1 + 2 }; ($a:expr) => {{ let x = $a; x }};", def: Want::Only(&[], false), call: None },
+    Row {
+        name: "sum",
+        body: "() => { 1 + 2 }; ($a:expr) => {{ let x = $a; x }};",
+        def: Want::Only(&[], false),
+        call: None,
+    },
     // `use $crate::a::{b, c as d};`: `b` and `d`.
-    Row { name: "uses", body: "() => { use $crate::a::{b, c as d}; };", def: Want::Only(&["b", "d"], false), call: None },
+    Row {
+        name: "uses",
+        body: "() => { use $crate::a::{b, c as d}; };",
+        def: Want::Only(&["b", "d"], false),
+        call: None,
+    },
     // `use $crate::prelude::*;`: a glob, Any.
-    Row { name: "glob", body: "() => { pub use $crate::prelude::*; };", def: Want::Any(AnyWhy::Glob), call: None },
+    Row {
+        name: "glob",
+        body: "() => { pub use $crate::prelude::*; };",
+        def: Want::Any(AnyWhy::Glob),
+        call: None,
+    },
     // `$t` where an item starts: Any.
-    Row { name: "item", body: "($t:item) => { $t };", def: Want::Any(AnyWhy::ItemFromInput), call: None },
+    Row {
+        name: "item",
+        body: "($t:item) => { $t };",
+        def: Want::Any(AnyWhy::ItemFromInput),
+        call: None,
+    },
     // Builtin derives write impls only: `S`.
-    Row { name: "derived", body: "() => { #[derive(Debug, Clone)] #[repr(C)] struct S; };", def: Want::Only(&["S"], false), call: None },
+    Row {
+        name: "derived",
+        body: "() => { #[derive(Debug, Clone)] #[repr(C)] struct S; };",
+        def: Want::Only(&["S"], false),
+        call: None,
+    },
     // Inert `#[blaze::*]` tool attributes (`reflect`, `linear`, `pure`, `layout_free`) write no names.
-    Row { name: "blaze_tool", body: "() => { #[blaze::reflect] struct Token; };", def: Want::Only(&["Token"], false), call: None },
+    Row {
+        name: "blaze_tool",
+        body: "() => { #[blaze::reflect] struct Token; };",
+        def: Want::Only(&["Token"], false),
+        call: None,
+    },
     // A proc macro's derive may write anything.
-    Row { name: "serde", body: "() => { #[derive(Serialize)] struct S; };", def: Want::Any(AnyWhy::Derive), call: None },
+    Row {
+        name: "serde",
+        body: "() => { #[derive(Serialize)] struct S; };",
+        def: Want::Any(AnyWhy::Derive),
+        call: None,
+    },
     // An attribute that is no inert builtin may be an attribute macro.
-    Row { name: "attr", body: "() => { #[some_attr] fn f() {} };", def: Want::Any(AnyWhy::AttrMacro), call: None },
+    Row {
+        name: "attr",
+        body: "() => { #[some_attr] fn f() {} };",
+        def: Want::Any(AnyWhy::AttrMacro),
+        call: None,
+    },
     // An attribute from the input may be an attribute macro.
     Row {
         name: "metas",
@@ -131,7 +180,12 @@ const ROWS: &[Row] = &[
         call: None,
     },
     // A call this table does not hold: Any.
-    Row { name: "unknown", body: "() => { other!(); };", def: Want::Any(AnyWhy::NestedCall), call: None },
+    Row {
+        name: "unknown",
+        body: "() => { other!(); };",
+        def: Want::Any(AnyWhy::NestedCall),
+        call: None,
+    },
     // A tt-muncher calling itself: the input's names, and the literal `one` of the nested input
     // (an over-approximation). Repeated names from either source appear only once.
     Row {
@@ -170,7 +224,9 @@ impl<'d> Callees<'d> for Set<'d> {
 
 fn check(what: &str, got: CallWrites, names: &[&str], want: Want) {
     match (got, want) {
-        (CallWrites::Any(why), Want::Any(wanted)) => assert_eq!(why, wanted, "{what}: Any for another cause"),
+        (CallWrites::Any(why), Want::Any(wanted)) => {
+            assert_eq!(why, wanted, "{what}: Any for another cause")
+        }
         (CallWrites::Only { exports }, Want::Only(wanted, wanted_exports)) => {
             assert_eq!(names, wanted, "{what}: the names");
             assert_eq!(exports, wanted_exports, "{what}: whether it exports");
@@ -184,9 +240,7 @@ fn check(what: &str, got: CallWrites, names: &[&str], want: Want) {
 #[test]
 fn every_summary_is_as_derived_by_hand() {
     (|| {
-        {
-            check_summaries();
-        }
+        check_summaries();
     })();
 }
 

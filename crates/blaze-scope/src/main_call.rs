@@ -58,7 +58,11 @@ impl<'n> MainCall<'n> {
         let c = names.crates().get(krate)?;
         let mut found: Option<(ItemKey, &CallSrc<'n>)> = None;
         for (call, src) in c.tables.calls.iter() {
-            if src.module != c.root || src.owner.is_some() || src.depth != 0 || !takes_root_main(c, src) {
+            if src.module != c.root
+                || src.owner.is_some()
+                || src.depth != 0
+                || !takes_root_main(c, src)
+            {
                 continue;
             }
             if found.map_or(true, |(least, _)| *call < least) {
@@ -70,8 +74,12 @@ impl<'n> MainCall<'n> {
         let why = errors
             .iter()
             .find_map(|error| match error {
-                ScopeError::Macro { call: k, segment, why, .. } => (*k == call).then_some(MainCallWhy::Unresolved { segment: *segment, why: *why }),
-                ScopeError::Refused { call: k, why, .. } => (*k == call).then_some(MainCallWhy::Refused(*why)),
+                ScopeError::Macro { call: k, segment, why, .. } => {
+                    (*k == call).then_some(MainCallWhy::Unresolved { segment: *segment, why: *why })
+                }
+                ScopeError::Refused { call: k, why, .. } => {
+                    (*k == call).then_some(MainCallWhy::Refused(*why))
+                }
                 ScopeError::Import { .. }
                 | ScopeError::ExternCrate { .. }
                 | ScopeError::RestrictedNotAncestor { .. }
@@ -93,27 +101,43 @@ fn takes_root_main(c: &crate::resolve::CrateNames<'_>, src: &CallSrc<'_>) -> boo
     }
     let Some(file) = c.files.get(src.loc.file as usize) else { return false };
     let at = src.loc.offset;
-    let item = file.outline.items().iter().filter(|item| item.range.start <= at && at < item.range.end).min_by_key(|item| item.range.end - item.range.start);
+    let item = file
+        .outline
+        .items()
+        .iter()
+        .filter(|item| item.range.start <= at && at < item.range.end)
+        .min_by_key(|item| item.range.end - item.range.start);
     // `Item::name` is entry-relative (blaze-surface file_items.rs `Item::text`), read as
     // lowering reads it (lower.rs `item`: `unraw(item.text(text, r))`).
     item.map_or(false, |item| {
         item.parent.is_none()
             && matches!(item.detail, ItemDetail::Fn { .. })
-            && item.name.map_or(false, |name| crate::task::unraw(item.text(file.text, name)) == "main")
+            && item
+                .name
+                .map_or(false, |name| crate::task::unraw(item.text(file.text, name)) == "main")
     })
 }
 
 impl fmt::Display for MainCall<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let MainCall { call, path, why, .. } = *self;
-        write!(f, "`main` is not written: `fn main` is the input of the attribute `#[{path}]`, and the item is replaced by what that call writes (the Reference, \"Attribute macros\"): ")?;
+        write!(
+            f,
+            "`main` is not written: `fn main` is the input of the attribute `#[{path}]`, and the item is replaced by what that call writes (the Reference, \"Attribute macros\"): "
+        )?;
         match why {
             MainCallWhy::Unresolved { segment, why } => {
-                let name = path.split("::").filter(|s| !s.is_empty()).nth(segment as usize).unwrap_or("");
-                write!(f, "its path does not resolve (segment {segment}, `{name}`: {why:?}), so the call never ran")?;
+                let name =
+                    path.split("::").filter(|s| !s.is_empty()).nth(segment as usize).unwrap_or("");
+                write!(
+                    f,
+                    "its path does not resolve (segment {segment}, `{name}`: {why:?}), so the call never ran"
+                )?;
             }
             MainCallWhy::Refused(why) => write!(f, "the call was refused: {}", why.text())?,
-            MainCallWhy::WroteNoMain => write!(f, "the call expanded and its output declares no `main`")?,
+            MainCallWhy::WroteNoMain => {
+                write!(f, "the call expanded and its output declares no `main`")?
+            }
         }
         write!(f, " (macro call {call:x})")
     }

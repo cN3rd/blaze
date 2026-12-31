@@ -15,14 +15,18 @@ use core::fmt;
 use blaze_fetch::{FileBytes, Mode, PackView};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_scope::graph::{CrateId, Sysroot};
-use blaze_scope::resolve::{CrateInput, Names, NamesError, ScopeStorage, SourceTexts, Unread, resolve_crates};
+use blaze_scope::resolve::{
+    CrateInput, Names, NamesError, ScopeStorage, SourceTexts, Unread, resolve_crates,
+};
 use blaze_scope::task::{Par, Serial};
 use blaze_scope::units::{edition_of, toolchain_edition, toolchain_unit_hasher};
 use blaze_surface::Edition;
-use blaze_toolchain::{ImplicitSysroot, Role, Shelf, ToolchainError, ToolchainId, ToolchainView, UnitKind};
+use blaze_toolchain::{
+    ImplicitSysroot, Role, Shelf, ToolchainError, ToolchainId, ToolchainView, UnitKind,
+};
 use blaze_unit_graph::{Implicit, implicit};
-use elsa::sync::FrozenVec;
 use edition::PackageEdition;
+use elsa::sync::FrozenVec;
 
 pub mod library;
 
@@ -99,24 +103,46 @@ impl Shelf for DirShelf {
 pub enum CratesError {
     Toolchain(ToolchainError),
     /// The manifest has no sysroot for the requested target.
-    NoTarget { triple: String },
+    NoTarget {
+        triple: String,
+    },
     /// A pack opened and verified but is no pack form (cannot happen after `open_pack`).
-    Pack { krate: String },
+    Pack {
+        krate: String,
+    },
     /// A toolchain crate's edition is neither a Rust edition (2015..2024) nor a Blaze edition.
-    Edition { krate: String, written: String },
+    Edition {
+        krate: String,
+        written: String,
+    },
     /// A kept unit depends on a unit the closure does not keep (not a target-side library).
-    DependencyNotKept { krate: String, dep: String, kind: String, for_host: bool },
+    DependencyNotKept {
+        krate: String,
+        dep: String,
+        kind: String,
+        for_host: bool,
+    },
 }
 
 impl fmt::Display for CratesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CratesError::Toolchain(e) => write!(f, "{e}"),
-            CratesError::NoTarget { triple } => write!(f, "the toolchain holds no sysroot for `{triple}`"),
-            CratesError::Pack { krate } => write!(f, "the toolchain's pack of `{krate}` is no pack"),
-            CratesError::Edition { krate, written } => write!(f, "the toolchain crate `{krate}` has the edition `{written}`, neither a Rust edition nor a Blaze edition"),
+            CratesError::NoTarget { triple } => {
+                write!(f, "the toolchain holds no sysroot for `{triple}`")
+            }
+            CratesError::Pack { krate } => {
+                write!(f, "the toolchain's pack of `{krate}` is no pack")
+            }
+            CratesError::Edition { krate, written } => write!(
+                f,
+                "the toolchain crate `{krate}` has the edition `{written}`, neither a Rust edition nor a Blaze edition"
+            ),
             CratesError::DependencyNotKept { krate, dep, kind, for_host } => {
-                write!(f, "the toolchain crate `{krate}` depends on `{dep}`, a {kind} unit (for host: {for_host}) the program's crates do not hold")
+                write!(
+                    f,
+                    "the toolchain crate `{krate}` depends on `{dep}`, a {kind} unit (for host: {for_host}) the program's crates do not hold"
+                )
             }
         }
     }
@@ -180,17 +206,28 @@ impl Toolchain {
 
     /// Opens `id`'s manifest from `shelf` and reads the packs of every unit reachable from bstd,
     /// core, alloc and std for `triple` (e.g., `"aarch64-apple-darwin"`).
-    pub(crate) fn open_target(shelf: &mut DirShelf, id: ToolchainId, triple: &str) -> Result<Toolchain, CratesError> {
-        let manifest = blaze_toolchain::shelf::open_manifest(shelf, id).map_err(CratesError::Toolchain)?;
+    pub(crate) fn open_target(
+        shelf: &mut DirShelf,
+        id: ToolchainId,
+        triple: &str,
+    ) -> Result<Toolchain, CratesError> {
+        let manifest =
+            blaze_toolchain::shelf::open_manifest(shelf, id).map_err(CratesError::Toolchain)?;
         let at_shelf = shelf.at();
-        let refused = |why| CratesError::Toolchain(ToolchainError {
-            toolchain: id,
-            what: blaze_toolchain::shelf::What::Manifest,
-            digest: id.0,
-            shelf: at_shelf,
-            why: blaze_toolchain::shelf::Why::Record(why),
-        });
-        let bad_unit = || refused(blaze_toolchain::record::RecordRefused::Form { why: "unit index outside target" });
+        let refused = |why| {
+            CratesError::Toolchain(ToolchainError {
+                toolchain: id,
+                what: blaze_toolchain::shelf::What::Manifest,
+                digest: id.0,
+                shelf: at_shelf,
+                why: blaze_toolchain::shelf::Why::Record(why),
+            })
+        };
+        let bad_unit = || {
+            refused(blaze_toolchain::record::RecordRefused::Form {
+                why: "unit index outside target",
+            })
+        };
         let view = ToolchainView::open(manifest.as_ref(), id).map_err(refused)?;
         let no_target = || CratesError::NoTarget { triple: triple.to_owned() };
         let sys = blaze_toolchain::sysroot(&view, triple, false).ok_or_else(no_target)?;
@@ -232,9 +269,11 @@ impl Toolchain {
                 continue;
             }
             let krate = view.krate(row.krate);
-            let (edition, implicit) = toolchain_edition(krate.edition, row.kind)
-                .map_err(|_| CratesError::Edition { krate: krate.name.into(), written: krate.edition.into() })?;
-            let pack = blaze_toolchain::shelf::open_pack(shelf, id, &krate).map_err(CratesError::Toolchain)?;
+            let (edition, implicit) = toolchain_edition(krate.edition, row.kind).map_err(|_| {
+                CratesError::Edition { krate: krate.name.into(), written: krate.edition.into() }
+            })?;
+            let pack = blaze_toolchain::shelf::open_pack(shelf, id, &krate)
+                .map_err(CratesError::Toolchain)?;
             let base = format!("/toolchain/{u}/");
             let relative = pack_root(krate.dir, row.root);
             let identity = UnitIdentity {
@@ -247,7 +286,14 @@ impl Toolchain {
                 sysroot: row.sysroot,
                 for_host: row.for_host,
             };
-            let key = unit_key(identity, &krate.pack, row.kind, krate.edition, row.features(), cfg.iter().map(|(n, v)| (n.as_str(), v.as_deref())));
+            let key = unit_key(
+                identity,
+                &krate.pack,
+                row.kind,
+                krate.edition,
+                row.features(),
+                cfg.iter().map(|(n, v)| (n.as_str(), v.as_deref())),
+            );
             *slot = units.len();
             units.push(Unit {
                 name: krate.lib.into(),
@@ -256,7 +302,11 @@ impl Toolchain {
                 shown_from: base,
                 features: row.features().map(str::to_owned).collect(),
                 // A proc macro's dependencies are the host's, not in this graph.
-                deps: if proc_macro { Vec::new() } else { row.deps().map(|(n, d)| (n.to_owned(), (d as usize))).collect() },
+                deps: if proc_macro {
+                    Vec::new()
+                } else {
+                    row.deps().map(|(n, d)| (n.to_owned(), (d as usize))).collect()
+                },
                 implicit,
                 key: CrateItemKey(key),
                 pack,
@@ -293,7 +343,9 @@ fn target_cfg() -> Vec<(String, Option<String>)> {
 
 /// Normalize a package-relative or already pack-relative manifest root.
 pub(crate) fn pack_root(dir: &str, root: &str) -> String {
-    if dir.is_empty() || root.strip_prefix(dir).is_some_and(|tail| tail.is_empty() || tail.starts_with('/')) {
+    if dir.is_empty()
+        || root.strip_prefix(dir).is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+    {
         root.to_owned()
     } else {
         format!("{dir}/{root}")
@@ -378,7 +430,11 @@ struct TextStorage<'t> {
 }
 
 impl<'t> Texts<'t> {
-    fn resolving<T>(&self, crates: &[CrateInput<'t>], solve: impl FnOnce(&Self) -> T) -> Result<T, NamesError<'t>> {
+    fn resolving<T>(
+        &self,
+        crates: &[CrateInput<'t>],
+        solve: impl FnOnce(&Self) -> T,
+    ) -> Result<T, NamesError<'t>> {
         // A speculative or concurrent solve must not poison any other solve.
         let texts = Texts {
             user: self.user,
@@ -437,10 +493,15 @@ impl<'t> SourceTexts<'t> for Texts<'t> {
             let Some((mount, view)) = self.packs.get(krate - 1) else {
                 return Err(self.unread(root, "no pack for crate"));
             };
-            let prefix = prefix.strip_prefix(*mount).ok_or_else(|| self.unread(root, "root outside crate mount"))?;
+            let prefix = prefix
+                .strip_prefix(*mount)
+                .ok_or_else(|| self.unread(root, "root outside crate mount"))?;
             // A shared tree pack can contain the whole toolchain. Seek to the
             // first row of this directory and visit just its metadata.
-            let row = |at| view.try_entry(at).map_err(|err| self.unread(root, &format!("pack entry {at}: {err:?}")));
+            let row = |at| {
+                view.try_entry(at)
+                    .map_err(|err| self.unread(root, &format!("pack entry {at}: {err:?}")))
+            };
             let mut low = 0;
             let mut high = view.len();
             while low < high {
@@ -485,7 +546,12 @@ impl<'t> SourceTexts<'t> for Texts<'t> {
         }
     }
 
-    fn source_data(&self, krate: usize, _from: &str, path: &str) -> Result<Option<&'t [u8]>, Unread<'t>> {
+    fn source_data(
+        &self,
+        krate: usize,
+        _from: &str,
+        path: &str,
+    ) -> Result<Option<&'t [u8]>, Unread<'t>> {
         if krate == 0 {
             return self.user_text(path).map(|found| found.map(str::as_bytes));
         }
@@ -522,7 +588,12 @@ impl Toolchain {
     /// before names resolve. `panic` is the program's strategy: its `cfg(panic)` is derived from
     /// it ([`crate::panic_strategy::derive_cfg`]), never the target list's.
     pub fn program_cfg(&self, panic: blaze_build::Panic) -> Vec<(&str, Option<&str>)> {
-        let mut atoms: Vec<(&str, Option<&str>)> = self.cfg.iter().map(|(n, v)| (n.as_str(), v.as_deref())).chain(PROFILE.iter().copied()).collect();
+        let mut atoms: Vec<(&str, Option<&str>)> = self
+            .cfg
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_deref()))
+            .chain(PROFILE.iter().copied())
+            .collect();
         crate::panic_strategy::derive_cfg(&mut atoms, panic);
         atoms
     }
@@ -547,7 +618,8 @@ impl<'t> Inputs<'t> {
     pub fn new(user: &'t UserCrate<'t>, tc: &'t Toolchain) -> Result<Inputs<'t>, CratesError> {
         let mut packs = Vec::with_capacity(tc.units.len());
         for u in &tc.units {
-            let pack = PackView::open_verified(u.pack.as_ref()).map_err(|_| CratesError::Pack { krate: u.name.clone() })?;
+            let pack = PackView::open_verified(u.pack.as_ref())
+                .map_err(|_| CratesError::Pack { krate: u.name.clone() })?;
             packs.push((u.shown_from.as_str(), pack));
         }
         let role = |r: Role| {
@@ -557,7 +629,12 @@ impl<'t> Inputs<'t> {
                 .and_then(|i| u32::try_from(i + 1).ok())
                 .map(CrateId)
         };
-        let sysroot = Sysroot { core: role(Role::Core), alloc: role(Role::Alloc), std: role(Role::Std), proc_macro: role(Role::ProcMacro) };
+        let sysroot = Sysroot {
+            core: role(Role::Core),
+            alloc: role(Role::Alloc),
+            std: role(Role::Std),
+            proc_macro: role(Role::ProcMacro),
+        };
         let mut features: Vec<Vec<&str>> = Vec::new();
         let mut deps = Vec::new();
         for u in &tc.units {
@@ -568,7 +645,10 @@ impl<'t> Inputs<'t> {
             .iter()
             .map(|fs| {
                 let target = tc.cfg.iter().map(|(n, v)| (n.as_str(), v.as_deref()));
-                target.chain(PROFILE.iter().copied()).chain(fs.iter().map(|f| ("feature", Some(*f)))).collect()
+                target
+                    .chain(PROFILE.iter().copied())
+                    .chain(fs.iter().map(|f| ("feature", Some(*f))))
+                    .collect()
             })
             .collect();
         // The program crate's `cfg(panic)` is its inputs' strategy; the toolchain's crates keep
@@ -641,14 +721,27 @@ impl<'t> Inputs<'t> {
 
     /// [`Inputs::resolve`] under the caller's `par` (one that asks for each crate's names
     /// groups, `Par::names_groups`).
-    pub fn resolve_with<P: Par>(&'t self, crates: &[CrateInput<'t>], par: &P) -> Result<Names<'t>, NamesError<'t>> {
-        self.texts().resolving(crates, |texts| resolve_crates(crates, self.sysroot, texts, par, &self.scope))?
+    pub fn resolve_with<P: Par>(
+        &'t self,
+        crates: &[CrateInput<'t>],
+        par: &P,
+    ) -> Result<Names<'t>, NamesError<'t>> {
+        self.texts().resolving(crates, |texts| {
+            resolve_crates(crates, self.sysroot, texts, par, &self.scope)
+        })?
     }
 
     /// The names with `roots` (crate indices) solved whole and every other crate's groups on
     /// demand (E13, blaze-scope cells/lazy_deps.rs).
-    pub fn names_on_demand(&'t self, crates: &[CrateInput<'t>], roots: &[usize]) -> Result<blaze_scope::NamesOnDemand<'t>, blaze_scope::NamesOnDemandError<'t>> {
-        self.texts().resolving(crates, |texts| blaze_scope::names_on_demand(crates, self.sysroot, texts, roots, &self.scope))
+    pub fn names_on_demand(
+        &'t self,
+        crates: &[CrateInput<'t>],
+        roots: &[usize],
+    ) -> Result<blaze_scope::NamesOnDemand<'t>, blaze_scope::NamesOnDemandError<'t>> {
+        self.texts()
+            .resolving(crates, |texts| {
+                blaze_scope::names_on_demand(crates, self.sysroot, texts, roots, &self.scope)
+            })
             .map_err(blaze_scope::NamesOnDemandError::Names)?
     }
 }
@@ -656,10 +749,10 @@ impl<'t> Inputs<'t> {
 #[cfg(test)]
 mod tests {
 
-use std::vec::Vec;
-    use blaze_scope::resolve::{SourceTexts};
-    use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
+    use blaze_scope::resolve::SourceTexts;
     use blaze_toolchain::record::{TargetIn, write};
+    use blaze_toolchain::{ImplicitSysroot, Role, ToolchainView, UnitKind};
+    use std::vec::Vec;
 
     use super::{UnitIdentity, pack_root, unit_key};
     use crate::sorted::dedup_sorted;
@@ -677,8 +770,24 @@ use std::vec::Vec;
 
     #[test]
     fn shared_pack_distinguishes_units_even_with_identical_cfg_and_features() {
-        let key = |unit| unit_key(unit, &[42; 32], UnitKind::Lib, "2024", core::iter::empty(), core::iter::empty());
-        let alloc = UnitIdentity { name: "alloc", lib: "alloc", root: "alloc/src/lib.rs", role: Role::Alloc, sysroot: ImplicitSysroot::Core, ..CORE };
+        let key = |unit| {
+            unit_key(
+                unit,
+                &[42; 32],
+                UnitKind::Lib,
+                "2024",
+                core::iter::empty(),
+                core::iter::empty(),
+            )
+        };
+        let alloc = UnitIdentity {
+            name: "alloc",
+            lib: "alloc",
+            root: "alloc/src/lib.rs",
+            role: Role::Alloc,
+            sysroot: ImplicitSysroot::Core,
+            ..CORE
+        };
         for other in [
             alloc,
             UnitIdentity { triple: "aarch64-unknown-linux-gnu", ..CORE },
@@ -701,16 +810,25 @@ use std::vec::Vec;
     fn unit_key_covers_edition_kind_and_target_cfg() -> Result<(), &'static str> {
         let pack = [0x42u8; 32];
         let feats = ["std", "alloc"];
-        let macos_cfg = [("panic", Some("abort")), ("target_arch", Some("aarch64")), ("target_os", Some("macos"))];
-        let linux_cfg = [("panic", Some("abort")), ("target_arch", Some("aarch64")), ("target_os", Some("linux"))];
+        let macos_cfg = [
+            ("panic", Some("abort")),
+            ("target_arch", Some("aarch64")),
+            ("target_os", Some("macos")),
+        ];
+        let linux_cfg = [
+            ("panic", Some("abort")),
+            ("target_arch", Some("aarch64")),
+            ("target_os", Some("linux")),
+        ];
 
         let targets = [
             TargetIn { triple: "aarch64-apple-darwin", units: &[], cfg: &macos_cfg },
             TargetIn { triple: "aarch64-unknown-linux-gnu", units: &[], cfg: &linux_cfg },
         ];
         let bytes = write(&[], &targets).map_err(|_| "encode toolchain")?;
-        let view = ToolchainView::open(bytes.as_slice(), ToolchainView::id_of_bytes(bytes.as_slice()))
-            .map_err(|_| "open view")?;
+        let view =
+            ToolchainView::open(bytes.as_slice(), ToolchainView::id_of_bytes(bytes.as_slice()))
+                .map_err(|_| "open view")?;
 
         let sorted_cfg = |triple: &str| -> Result<_, &'static str> {
             let mut v = Vec::new();
@@ -722,35 +840,74 @@ use std::vec::Vec;
 
         let mac_atoms = sorted_cfg("aarch64-apple-darwin")?;
         let linux_atoms = sorted_cfg("aarch64-unknown-linux-gnu")?;
-        let mac = |kind, written: &str| unit_key(CORE, &pack, kind, written, feats.iter().copied(), mac_atoms.iter().copied());
+        let mac = |kind, written: &str| {
+            unit_key(CORE, &pack, kind, written, feats.iter().copied(), mac_atoms.iter().copied())
+        };
         let mac_key = mac(UnitKind::Lib, "2024");
-        let linux_key = unit_key(CORE, &pack, UnitKind::Lib, "2024", feats.iter().copied(), linux_atoms.iter().copied());
+        let linux_key = unit_key(
+            CORE,
+            &pack,
+            UnitKind::Lib,
+            "2024",
+            feats.iter().copied(),
+            linux_atoms.iter().copied(),
+        );
 
         // Deterministic for identical inputs.
         assert_eq!(mac_key, mac(UnitKind::Lib, "2024"));
-        assert_ne!(mac_key, mac(UnitKind::Lib, "2021"), "different Rust syntax changes the unit key");
-        assert_ne!(mac_key, mac(UnitKind::ProcMacro, "2024"), "proc macros have different implicit externs");
+        assert_ne!(
+            mac_key,
+            mac(UnitKind::Lib, "2021"),
+            "different Rust syntax changes the unit key"
+        );
+        assert_ne!(
+            mac_key,
+            mac(UnitKind::ProcMacro, "2024"),
+            "proc macros have different implicit externs"
+        );
         // Negative control: distinct target cfgs produce distinct unit keys.
         assert_ne!(mac_key, linux_key, "target cfg must enter Toolchain unit_key");
         // Flag (`None`) vs empty value (`Some("")`) hash distinctly.
         assert_ne!(
-            unit_key(CORE, &pack, UnitKind::Lib, "2024", feats.iter().copied(), [("custom_flag", None)].into_iter()),
-            unit_key(CORE, &pack, UnitKind::Lib, "2024", feats.iter().copied(), [("custom_flag", Some(""))].into_iter()),
+            unit_key(
+                CORE,
+                &pack,
+                UnitKind::Lib,
+                "2024",
+                feats.iter().copied(),
+                [("custom_flag", None)].into_iter()
+            ),
+            unit_key(
+                CORE,
+                &pack,
+                UnitKind::Lib,
+                "2024",
+                feats.iter().copied(),
+                [("custom_flag", Some(""))].into_iter()
+            ),
         );
         Ok(())
     }
 
     #[test]
-    fn directory_inventory_stays_under_the_root_and_data_preserves_non_utf8() -> Result<(), &'static str> {
-        let limits = blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-        let mut builder = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0).map_err(|_| "pack builder")?;
+    fn directory_inventory_stays_under_the_root_and_data_preserves_non_utf8()
+    -> Result<(), &'static str> {
+        let limits =
+            blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
+        let mut builder =
+            blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0)
+                .map_err(|_| "pack builder")?;
         for path in ["before.rs", "src/lib.rs", "src/src/nested.rs", "src2/other.rs"] {
             builder.file(path, blaze_fetch::Mode::File, b"").map_err(|_| "pack source")?;
         }
         builder.file("src/data.bin", blaze_fetch::Mode::File, &[0xff]).map_err(|_| "pack data")?;
         let compressed = vec![b'a'; 4096];
-        builder.file("src/compressed.bin", blaze_fetch::Mode::File, &compressed).map_err(|_| "pack compressed data")?;
-        builder.file("src/vendor", blaze_fetch::Mode::Submodule, &[7; 20]).map_err(|_| "pack submodule")?;
+        builder
+            .file("src/compressed.bin", blaze_fetch::Mode::File, &compressed)
+            .map_err(|_| "pack compressed data")?;
+        builder
+            .file("src/vendor", blaze_fetch::Mode::Submodule, &[7; 20])
+            .map_err(|_| "pack submodule")?;
         let bytes = builder.finish().map_err(|_| "pack finish")?;
         let pack = blaze_fetch::PackView::open(bytes.as_slice()).map_err(|_| "pack open")?;
         let packs = [("/toolchain/5/", pack)];
@@ -762,24 +919,45 @@ use std::vec::Vec;
         let decoded = super::FrozenVec::new();
         let kept = super::TextStorage::default();
         let texts = super::Texts {
-            user: &user, packs: &packs, decoded: &decoded, kept: &kept, failed: std::sync::OnceLock::new(),
+            user: &user,
+            packs: &packs,
+            decoded: &decoded,
+            kept: &kept,
+            failed: std::sync::OnceLock::new(),
         };
         let root = "/toolchain/5/src/lib.rs";
         let data = "/toolchain/5/src/data.bin";
-        let inventory = texts.dir_modules(0, "/p/src/main.rs").map_err(|_| "user inventory")?.ok_or("missing user inventory")?;
+        let inventory = texts
+            .dir_modules(0, "/p/src/main.rs")
+            .map_err(|_| "user inventory")?
+            .ok_or("missing user inventory")?;
         assert_eq!(inventory, &["src/child.rs"]);
-        let inventory = texts.dir_modules(1, root).map_err(|_| "pack inventory")?.ok_or("missing pack inventory")?;
+        let inventory = texts
+            .dir_modules(1, root)
+            .map_err(|_| "pack inventory")?
+            .ok_or("missing pack inventory")?;
         assert_eq!(inventory, &["src/src/nested.rs"]);
         assert!(matches!(texts.source(1, data), Err(err) if err.path == data));
-        let raw = pack.read("src/data.bin").map_err(|_| "open raw data")?.ok_or("missing raw data")?;
-        let super::FileBytes::Borrowed(raw) = raw.bytes else { return Err("raw data unexpectedly decoded") };
-        let actual = texts.source_data(1, root, data).map_err(|_| "read raw data")?.ok_or("missing raw data")?;
+        let raw =
+            pack.read("src/data.bin").map_err(|_| "open raw data")?.ok_or("missing raw data")?;
+        let super::FileBytes::Borrowed(raw) = raw.bytes else {
+            return Err("raw data unexpectedly decoded");
+        };
+        let actual = texts
+            .source_data(1, root, data)
+            .map_err(|_| "read raw data")?
+            .ok_or("missing raw data")?;
         assert_eq!(actual, &[0xff]);
         assert_eq!(actual.as_ptr(), raw.as_ptr());
-        let file = pack.read("src/compressed.bin").map_err(|_| "open compressed data")?.ok_or("missing compressed data")?;
+        let file = pack
+            .read("src/compressed.bin")
+            .map_err(|_| "open compressed data")?
+            .ok_or("missing compressed data")?;
         assert!(matches!(file.bytes, super::FileBytes::Owned(_)));
-        let decoded = texts.source_data(1, root, "/toolchain/5/src/compressed.bin")
-            .map_err(|_| "read compressed data")?.ok_or("missing compressed data")?;
+        let decoded = texts
+            .source_data(1, root, "/toolchain/5/src/compressed.bin")
+            .map_err(|_| "read compressed data")?
+            .ok_or("missing compressed data")?;
         assert_eq!(decoded, compressed);
         let unread = "/toolchain/5/src/vendor/item.rs";
         assert!(matches!(texts.source_data(1, root, unread), Err(err) if err.path == unread));
@@ -789,73 +967,95 @@ use std::vec::Vec;
             Err(super::NamesError::SourceUnread { error, .. }) if error.path == data));
         assert!(matches!(texts.resolving(&[], |files| files.read_data(1, root, unread)),
             Err(super::NamesError::SourceUnread { error, .. }) if error.path == unread));
-        assert!(matches!(texts.resolving(&[], |files| files.read(1, "/toolchain/5/src/missing.rs")), Ok(None)));
+        assert!(matches!(
+            texts.resolving(&[], |files| files.read(1, "/toolchain/5/src/missing.rs")),
+            Ok(None)
+        ));
         Ok(())
     }
 
     #[test]
-    fn toolchain_open_target_accepts_blaze_2026_11_edition_and_rejects_unknown_edition() -> Result<(), &'static str> {
-        let limits = blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-        let mut pb = blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0).map_err(|_| "pack builder")?;
-        pb.file("src/lib.rs", blaze_fetch::Mode::File, b"#![no_core]\n").map_err(|_| "pack file")?;
+    fn toolchain_open_target_accepts_blaze_2026_11_edition_and_rejects_unknown_edition()
+    -> Result<(), &'static str> {
+        let limits =
+            blaze_fetch::pack::Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
+        let mut pb =
+            blaze_fetch::pack::Builder::new(blaze_fetch::pack::Kind::Tree, [3; 32], limits, 0)
+                .map_err(|_| "pack builder")?;
+        pb.file("src/lib.rs", blaze_fetch::Mode::File, b"#![no_core]\n")
+            .map_err(|_| "pack file")?;
         let pack = pb.finish().map_err(|_| "pack finish")?.to_vec();
         let pack_digest = blaze_toolchain::shelf::pack_digest(&pack).ok_or("pack footer")?;
         let pack_hex = blaze_toolchain::Hex::of(&pack_digest);
 
-        let dir = std::env::temp_dir().join(format!("blaze-ladder-edition-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("blaze-ladder-edition-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|_| "mkdir")?;
         std::fs::write(dir.join(pack_hex.as_str()), &pack).map_err(|_| "write pack")?;
 
-        let write_manifest = |ecs_edition: &'static str| -> Result<blaze_toolchain::ToolchainId, &'static str> {
-            let krate = |name: &'static str, edition: &'static str, role: blaze_toolchain::Role| blaze_toolchain::record::CrateIn {
-                name,
-                version: "0.0.0",
-                edition,
-                lib: name,
-                root: "src/lib.rs",
-                dir: "",
-                role,
-                pack_kind: 3,
-                pack_len: ((pack.len()) as u64),
-                pack: pack_digest,
+        let write_manifest =
+            |ecs_edition: &'static str| -> Result<blaze_toolchain::ToolchainId, &'static str> {
+                let krate =
+                    |name: &'static str, edition: &'static str, role: blaze_toolchain::Role| {
+                        blaze_toolchain::record::CrateIn {
+                            name,
+                            version: "0.0.0",
+                            edition,
+                            lib: name,
+                            root: "src/lib.rs",
+                            dir: "",
+                            role,
+                            pack_kind: 3,
+                            pack_len: ((pack.len()) as u64),
+                            pack: pack_digest,
+                        }
+                    };
+                let crates = [
+                    krate("core", "2024", blaze_toolchain::Role::Core),
+                    krate("alloc", "2024", blaze_toolchain::Role::Alloc),
+                    krate("std", ecs_edition, blaze_toolchain::Role::Std),
+                    krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
+                    krate("blaze_ecs", "2024", blaze_toolchain::Role::Library),
+                    krate("bstd", "2024", blaze_toolchain::Role::Library),
+                ];
+                let lib = |krate: u32, deps: &'static [(&'static str, u32)]| {
+                    blaze_toolchain::record::UnitIn {
+                        krate,
+                        kind: blaze_toolchain::UnitKind::Lib,
+                        for_host: false,
+                        root: "src/lib.rs",
+                        features: &[],
+                        deps,
+                        sysroot: blaze_toolchain::ImplicitSysroot::Core,
+                    }
+                };
+                let units = [
+                    lib(0, &[]),
+                    lib(1, &[("core", 0)]),
+                    lib(2, &[("alloc", 1), ("core", 0)]),
+                    lib(3, &[("core", 0), ("std", 2)]),
+                    lib(4, &[("core", 0)]),
+                    lib(5, &[("core", 0), ("blaze_ecs", 4)]),
+                ];
+                let cfg = [("target_os", Some("linux")), ("unix", None)];
+                let target =
+                    TargetIn { triple: "aarch64-unknown-linux-gnu", units: &units, cfg: &cfg };
+                let bytes = write(&crates, &[target]).map_err(|_| "encode")?;
+                let id = ToolchainView::id_of_bytes(bytes.as_slice());
+                std::fs::write(
+                    dir.join(blaze_toolchain::Hex::of(&id.0).as_str()),
+                    bytes.as_slice(),
+                )
+                .map_err(|_| "write manifest")?;
+                Ok(id)
             };
-            let crates = [
-                krate("core", "2024", blaze_toolchain::Role::Core),
-                krate("alloc", "2024", blaze_toolchain::Role::Alloc),
-                krate("std", ecs_edition, blaze_toolchain::Role::Std),
-                krate("proc_macro", "2024", blaze_toolchain::Role::ProcMacro),
-                krate("blaze_ecs", "2024", blaze_toolchain::Role::Library),
-                krate("bstd", "2024", blaze_toolchain::Role::Library),
-            ];
-            let lib = |krate: u32, deps: &'static [(&'static str, u32)]| blaze_toolchain::record::UnitIn {
-                krate,
-                kind: blaze_toolchain::UnitKind::Lib,
-                for_host: false,
-                root: "src/lib.rs",
-                features: &[],
-                deps,
-                sysroot: blaze_toolchain::ImplicitSysroot::Core,
-            };
-            let units = [
-                lib(0, &[]),
-                lib(1, &[("core", 0)]),
-                lib(2, &[("alloc", 1), ("core", 0)]),
-                lib(3, &[("core", 0), ("std", 2)]),
-                lib(4, &[("core", 0)]),
-                lib(5, &[("core", 0), ("blaze_ecs", 4)]),
-            ];
-            let cfg = [("target_os", Some("linux")), ("unix", None)];
-            let target = TargetIn { triple: "aarch64-unknown-linux-gnu", units: &units, cfg: &cfg };
-            let bytes = write(&crates, &[target]).map_err(|_| "encode")?;
-            let id = ToolchainView::id_of_bytes(bytes.as_slice());
-            std::fs::write(dir.join(blaze_toolchain::Hex::of(&id.0).as_str()), bytes.as_slice()).map_err(|_| "write manifest")?;
-            Ok(id)
-        };
 
         let ok_id = write_manifest("2024")?;
         let mut shelf = super::DirShelf::new(dir.to_string_lossy().into_owned());
-        let missing = super::Toolchain::open_target(&mut shelf, ok_id, "other-target").err().ok_or("missing target must fail")?;
+        let missing = super::Toolchain::open_target(&mut shelf, ok_id, "other-target")
+            .err()
+            .ok_or("missing target must fail")?;
         assert_eq!(missing.to_string(), "the toolchain holds no sysroot for `other-target`");
         let tc = super::Toolchain::open_target(&mut shelf, ok_id, "aarch64-unknown-linux-gnu")
             .map_err(|_| "2024 toolchain crate must open")?;
@@ -864,13 +1064,18 @@ use std::vec::Vec;
         assert_ne!(core.key, alloc.key, "shared pack must not alias crates");
         let std = tc.units.iter().find(|u| u.name == "std").ok_or("std unit missing")?;
         assert_eq!(std.edition, blaze_surface::Edition::E2024);
-        assert_eq!(std.implicit.prelude, blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024));
+        assert_eq!(
+            std.implicit.prelude,
+            blaze_unit_graph::Prelude::Rust(edition::Edition::Edition2024)
+        );
 
         let bad_id = write_manifest("1999")?;
         let err = super::Toolchain::open_target(&mut shelf, bad_id, "aarch64-unknown-linux-gnu")
             .err()
             .ok_or("unknown edition must fail")?;
-        assert!(matches!(err, super::CratesError::Edition { ref krate, ref written } if krate == "std" && written == "1999"));
+        assert!(
+            matches!(err, super::CratesError::Edition { ref krate, ref written } if krate == "std" && written == "1999")
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())

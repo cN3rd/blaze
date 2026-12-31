@@ -1,6 +1,5 @@
 //! Scalar and target-aware vector legalization, and soft-float routine binding.
 
-
 use super::{LegalizeError, QuadRoutines, SoftFloat, VectorTarget, legalize, legalize_for};
 use crate::{
     BlockKind, Builder, Flags, Full, Func, Op, Ty, Value, View,
@@ -85,10 +84,7 @@ fn mask_stores_pack_lane_zero_lowest_and_preserve_byte_boundaries() {
         b.ret(&[packed]);
         let mut func = must_ok_msg(b.finish_checked(), "valid mask store");
         must_ok_msg(legalize(&mut func, &NoRoutines), "pack the mask");
-        let outcome = must_ok_msg(
-            run_in(func.view(), &[], 10_000),
-            "evaluate packed store",
-        );
+        let outcome = must_ok_msg(run_in(func.view(), &[], 10_000), "evaluate packed store");
         let Outcome::Returned(values) = outcome else {
             panic!("{outcome:?}");
         };
@@ -178,11 +174,7 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
 
         let mut func = must_ok_msg(b.finish_checked(), "two vector parameters and a scalar");
         must_ok_msg(
-            legalize_for(
-                &mut func,
-                &|_| None,
-                Some(&ScalarParams(Registers(native))),
-            ),
+            legalize_for(&mut func, &|_| None, Some(&ScalarParams(Registers(native)))),
             "scalar edges",
         );
         let view = func.view();
@@ -192,14 +184,9 @@ fn rejected_vector_params_repack_after_the_full_prefix() {
         assert_eq!(view.block(join).filter(|&i| view.op(i) == Op::Insert).count(), scalars);
         assert!(view.block(join).any(|i| view.op(i) == Op::Add && Ty(view.tys[i]) == native));
 
-        must_ok_msg(
-            legalize(&mut func, &NoRoutines),
-            "expand retained vectors",
-        );
-        let outcome = must_ok_msg(
-            run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000),
-            "evaluate",
-        );
+        must_ok_msg(legalize(&mut func, &NoRoutines), "expand retained vectors");
+        let outcome =
+            must_ok_msg(run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000), "evaluate");
         let Outcome::Returned(values) = outcome else {
             panic!("{outcome:?}");
         };
@@ -224,10 +211,7 @@ fn scalarized_producer_feeds_native_add() {
     let result = b.extract(sum, 3);
     b.ret(&[result]);
     let mut func = must_ok_msg(b.finish_checked(), "subtraction followed by addition");
-    must_ok_msg(
-        legalize_for(&mut func, &|_| None, Some(&Registers(native))),
-        "repack subtraction",
-    );
+    must_ok_msg(legalize_for(&mut func, &|_| None, Some(&Registers(native))), "repack subtraction");
     let view = func.view();
     let count =
         |op, ty| (0..view.len()).filter(|&i| view.op(i) == op && Ty(view.tys[i]) == ty).count();
@@ -238,10 +222,7 @@ fn scalarized_producer_feeds_native_add() {
 
     // The evaluator takes scalar LIR, so expand the retained vectors before checking the result.
     must_ok_msg(legalize(&mut func, &NoRoutines), "expand retained vectors");
-    let outcome = must_ok_msg(
-        run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000),
-        "evaluate",
-    );
+    let outcome = must_ok_msg(run_in(func.view(), &[Val::Int(7), Val::Int(4)], 10_000), "evaluate");
     let Outcome::Returned(values) = outcome else {
         panic!("{outcome:?}");
     };
@@ -306,10 +287,7 @@ fn next(state: &mut u64) -> u64 {
 #[test]
 fn scalarize_add_v4i32() {
     let mut func = add_v4i32();
-    let stats = must_ok_msg(
-        legalize(&mut func, &NoRoutines),
-        "a vector add legalizes",
-    );
+    let stats = must_ok_msg(legalize(&mut func, &NoRoutines), "a vector add legalizes");
     assert!(stats.scalarized >= 1, "{stats:?}");
     assert!(
         func.tys.iter().all(|&ty| !Ty(ty).is_vector()),
@@ -347,10 +325,7 @@ fn scalarize_add_v4i32() {
 fn f128_add_becomes_call() {
     assert_eq!(SoftFloat::AddTf3.symbol(), "__addtf3");
     let (mut func, addtf3) = add_f128();
-    let stats = must_ok_msg(
-        legalize(&mut func, &AddOnly(addtf3)),
-        "an f128 add legalizes",
-    );
+    let stats = must_ok_msg(legalize(&mut func, &AddOnly(addtf3)), "an f128 add legalizes");
     assert_eq!((stats.calls, stats.routines), (1, SoftFloat::AddTf3.bit()), "{stats:?}");
     let text = print(func.view());
     let callee = addtf3.to_string();
@@ -372,10 +347,7 @@ fn f128_add_becomes_call() {
 fn targeted_quad_binding_reuses_the_existing_function_reference() {
     let (mut func, addtf3) = add_f128();
     let target = Registers(must_some(Ty::vector(Scalar::I32, 4)));
-    let stats = must_ok_msg(
-        legalize_for(&mut func, &|_| Some(0), Some(&target)),
-        "bind by place",
-    );
+    let stats = must_ok_msg(legalize_for(&mut func, &|_| Some(0), Some(&target)), "bind by place");
     assert_eq!(stats.routines, SoftFloat::AddTf3.bit());
     assert_eq!(func.refs.len(), 1);
     assert_eq!(func.refs[addtf3.index()].place, 0);

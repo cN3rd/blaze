@@ -103,16 +103,16 @@ impl<'a> DenseShardWorld<'a> {
         if counts.len() > (usize::MAX >> 1) / core::mem::size_of::<CrateRange>() {
             return Err(Overflow("dense crate directory"));
         }
-        let mut crates = crate::reserve::exact(counts.len())
-            .map_err(super::WorldFormatError::Allocation)?;
+        let mut crates =
+            crate::reserve::exact(counts.len()).map_err(super::WorldFormatError::Allocation)?;
         let mut total = 0usize;
         for &count in counts {
             let items = u32_to_usize(count);
             crates.push(CrateRange { first: total, items });
-            total = total.checked_add(shard_blocks(items))
-                .ok_or(Overflow("dense shard count"))?;
+            total = total.checked_add(shard_blocks(items)).ok_or(Overflow("dense shard count"))?;
         }
-        let mut shards = crate::reserve::exact(total).map_err(super::WorldFormatError::Allocation)?;
+        let mut shards =
+            crate::reserve::exact(total).map_err(super::WorldFormatError::Allocation)?;
         for _ in 0..total {
             shards.push(Storage::Vacant);
         }
@@ -149,7 +149,12 @@ impl<'a> DenseShardWorld<'a> {
         Some(Slot { id, index, count, row: phase.column() * count + local })
     }
 
-    pub(super) fn get(&self, krate: CrateIdx, item: LocalItemIdx, phase: ShardPhase) -> Option<&'a [u8]> {
+    pub(super) fn get(
+        &self,
+        krate: CrateIdx,
+        item: LocalItemIdx,
+        phase: ShardPhase,
+    ) -> Option<&'a [u8]> {
         let Slot { index, row, .. } = self.slot(krate, item, phase)?;
         match self.shards.get(index)? {
             Storage::Vacant => None,
@@ -170,7 +175,8 @@ impl<'a> DenseShardWorld<'a> {
         bytes: &'a [u8],
         queue_full: bool,
     ) -> Result<Option<DenseShardId>, InsertError> {
-        let Slot { id, index, count, row } = self.slot(krate, item, phase).ok_or(InsertError::InvalidIndex)?;
+        let Slot { id, index, count, row } =
+            self.slot(krate, item, phase).ok_or(InsertError::InvalidIndex)?;
         let Some(storage) = self.shards.get_mut(index) else {
             return Err(InsertError::InvalidIndex);
         };
@@ -199,11 +205,7 @@ impl<'a> DenseShardWorld<'a> {
     }
 
     /// Seal in slot order and reuse the manifest root as the shard identity.
-    pub(super) fn encode(
-        &self,
-        id: DenseShardId,
-        bytes: &mut Vec<u8>
-    ) -> WorldResult<ContentId> {
+    pub(super) fn encode(&self, id: DenseShardId, bytes: &mut Vec<u8>) -> WorldResult<ContentId> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
         let Some(Storage::Hot { slots, remaining: 0 }) = self.shards.get(index) else {
             return Err(Invalid("unsealed dense shard"));
@@ -230,21 +232,31 @@ impl<'a> DenseShardWorld<'a> {
             bytes.extend_from_slice(slot.ok_or(Invalid("missing dense phase"))?);
             let end = u32::try_from(bytes.len() - prefix).map_err(|_| Overflow("dense payload"))?;
             let at = MANIFEST_HEADER_LEN + HEADER + (i + 1) * 4;
-            bytes.get_mut(at..at + 4).ok_or(Invalid("dense offset"))?
+            bytes
+                .get_mut(at..at + 4)
+                .ok_or(Invalid("dense offset"))?
                 .copy_from_slice(&end.to_le_bytes());
         }
         let header = UnifiedExtentManifest::encode(
-            ExtentManifestMode::InlineStream, ManifestRole::StoreBundle,
-            bytes.get(MANIFEST_HEADER_LEN..).ok_or(Invalid("dense contract"))?, &[],
-        ).map_err(Manifest)?;
-        bytes.get_mut(..MANIFEST_HEADER_LEN).ok_or(Invalid("dense header"))?
+            ExtentManifestMode::InlineStream,
+            ManifestRole::StoreBundle,
+            bytes.get(MANIFEST_HEADER_LEN..).ok_or(Invalid("dense contract"))?,
+            &[],
+        )
+        .map_err(Manifest)?;
+        bytes
+            .get_mut(..MANIFEST_HEADER_LEN)
+            .ok_or(Invalid("dense header"))?
             .copy_from_slice(&header);
         let root = ManifestHeader::parse(&header).map_err(Manifest)?.root;
         Ok(ContentId(root))
     }
 
     pub(super) fn mount(
-        &mut self, id: DenseShardId, expected: ContentId, bytes: &'a [u8],
+        &mut self,
+        id: DenseShardId,
+        expected: ContentId,
+        bytes: &'a [u8],
     ) -> WorldResult<()> {
         let (index, count) = self.locate(id).ok_or(Invalid("dense shard id"))?;
         let Some(storage) = self.shards.get_mut(index) else {

@@ -22,7 +22,6 @@
 //!   projection is no longer clean (the body's relation is then a refusal), so the clean verdict
 //!   is the requirement's.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::FactsPlant;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -103,16 +102,25 @@ enum Want {
 fn closure_signature_regions_from_the_expecting_clause() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/l5/src/main.rs".to_owned(), SOURCE.to_owned())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-    let user = UserCrate { name: "l5", dir: "/l5/", root: "/l5/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "l5",
+        dir: "/l5/",
+        root: "/l5/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
 
     let bodies = world.bodies();
     let find = |name: &str| {
@@ -149,15 +157,22 @@ fn closure_signature_regions_from_the_expecting_clause() {
                 assert!(verdict.refused.is_none(), "{name}: refused {:?}", verdict.refused);
                 assert!(
                     verdict.findings.iter().any(|d| {
-                        let site = text.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset"));
-                        d.code == code && (name != "control_conflict" || site.is_some_and(|s| s.contains('v')))
+                        let site = text.get(
+                            crate::must_ok(usize::try_from(d.start), "source offset")
+                                ..crate::must_ok(usize::try_from(d.end), "source offset"),
+                        );
+                        d.code == code
+                            && (name != "control_conflict" || site.is_some_and(|s| s.contains('v')))
                     }),
                     "{name}: expected {code}, got {:?}",
                     verdict.findings
                 );
             }
             Want::NotClean => {
-                assert!(verdict.refused.is_some() || !verdict.is_clean(), "{name}: passed, a soundness hole");
+                assert!(
+                    verdict.refused.is_some() || !verdict.is_clean(),
+                    "{name}: passed, a soundness hole"
+                );
             }
         }
         println!("{name}: {want:?} refused={:?} findings={:?}", verdict.refused, verdict.findings);
@@ -170,8 +185,14 @@ fn closure_signature_regions_from_the_expecting_clause() {
         let (types, verdict) = world.check_borrows_planted(body, FactsPlant::NoClosureRequirements);
         assert!(types.is_clean(), "{name} types: {types:?}");
         if name == "iter_projection" {
-            assert!(verdict.refused.is_some() || !verdict.is_clean(), "{name}: clean with no requirement filed: the control does not bite");
+            assert!(
+                verdict.refused.is_some() || !verdict.is_clean(),
+                "{name}: clean with no requirement filed: the control does not bite"
+            );
         }
-        println!("{name} planted NoClosureRequirements: refused={:?} findings={:?}", verdict.refused, verdict.findings);
+        println!(
+            "{name} planted NoClosureRequirements: refused={:?} findings={:?}",
+            verdict.refused, verdict.findings
+        );
     }
 }

@@ -132,16 +132,24 @@ impl Reason {
     /// What it says in a report.
     pub const fn says(self) -> &'static str {
         match self {
-            Reason::Abort => "an abort (`core::intrinsics::abort`: a panic with no unwinder, a `#[panic_handler]` that aborts, or Rust std's `process::abort`)",
+            Reason::Abort => {
+                "an abort (`core::intrinsics::abort`: a panic with no unwinder, a `#[panic_handler]` that aborts, or Rust std's `process::abort`)"
+            }
             Reason::NoMemory => "a thread's thread-local table could not be allocated",
             Reason::SetFailed => "`pthread_setspecific` failed in the thread-local getter",
-            Reason::BadRow => "a thread-local descriptor row is malformed (its initial bytes exceed its size)",
+            Reason::BadRow => {
+                "a thread-local descriptor row is malformed (its initial bytes exceed its size)"
+            }
             Reason::KeyCreateFailed => "`pthread_key_create` failed during thread-local startup",
-            Reason::AsyncResumed => "a coroutine (`async fn`) resumed after it completed or panicked",
+            Reason::AsyncResumed => {
+                "a coroutine (`async fn`) resumed after it completed or panicked"
+            }
             Reason::NoState => "a coroutine's state tag names no state",
             Reason::DivZero => "a division or remainder by zero",
             Reason::DivOverflow => "a signed division overflowed (the least value by -1)",
-            Reason::Unreachable => "an `unreachable` reached (code the compiler holds is never run)",
+            Reason::Unreachable => {
+                "an `unreachable` reached (code the compiler holds is never run)"
+            }
             Reason::Other(_) => "a `trap` with a code no producer of blaze names",
             Reason::OutOfFuel => "the tenant exhausted its deterministic instruction budget",
         }
@@ -161,11 +169,7 @@ const _: () = {
 
 /// The immediate of `brk #imm16`, when `word` is one.
 pub const fn brk(word: u32) -> Option<u32> {
-    if word & 0xffe0_001f == 0xd420_0000 {
-        Some((word >> 5) & 0xffff)
-    } else {
-        None
-    }
+    if word & 0xffe0_001f == 0xd420_0000 { Some((word >> 5) & 0xffff) } else { None }
 }
 
 /// Whether `word` is `blr xN`.

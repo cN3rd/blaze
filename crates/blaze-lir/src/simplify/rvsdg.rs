@@ -18,8 +18,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only.
 
-
-
 use super::{
     SimplifyError,
     aegraph::{AegraphOpts, aegraph_optimize},
@@ -888,10 +886,7 @@ fn estimate_function_cost(view: View<'_>, model: PortCostModel) -> RegionCost {
 }
 
 /// Runs the e-graph algebraic + strength-reduction + LICM + propagate + DCE + CFG-coalesce bundle.
-fn run_egraph_bundle(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
-
+fn run_egraph_bundle(view: View<'_>) -> Result<Func, SimplifyError> {
     let mut cur = view.to_func_in();
     for _ in 0..2 {
         let step = aegraph_optimize(cur.view(), AegraphOpts::new(true))?;
@@ -921,10 +916,7 @@ fn supported_vec_width(model: PortCostModel) -> u32 {
 
 /// Strategy A: `egraph -> bce -> ifconv -> loopnest -> vectorize -> egraph`.
 /// Algebraic-first + bounds-check elimination + branchless masked SIMD / loop-nest fusion.
-fn run_strategy_a(
-    view: View<'_>,
-    model: PortCostModel,
-) -> Result<Func, SimplifyError> {
+fn run_strategy_a(view: View<'_>, model: PortCostModel) -> Result<Func, SimplifyError> {
     let f1 = run_egraph_bundle(view)?;
     let f2 = eliminate_redundant_checks(f1.view())?.func;
     let f3 = if_convert(f2.view(), 8)?.func;
@@ -950,10 +942,7 @@ fn run_strategy_b(view: View<'_>) -> Result<Func, SimplifyError> {
 
 /// Strategy C: `egraph -> bce -> unswitch -> egraph -> vectorize/memchr`.
 /// Unswitching-first unlocking invariant branch hoisting + SIMD / byte-scan vectorization.
-fn run_strategy_c(
-    view: View<'_>,
-    model: PortCostModel,
-) -> Result<Func, SimplifyError> {
+fn run_strategy_c(view: View<'_>, model: PortCostModel) -> Result<Func, SimplifyError> {
     let f1 = run_egraph_bundle(view)?;
     let f2 = eliminate_redundant_checks(f1.view())?.func;
     let f3 = unswitch_loops(f2.view(), 4)?.func;
@@ -1016,8 +1005,7 @@ pub fn co_optimize_regions(
     }
 
     if chosen_strategy != "baseline" || cfg!(debug_assertions) {
-        verify::verify_in(best_func.view())
-            .map_err(SimplifyError::Verify)?;
+        verify::verify_in(best_func.view()).map_err(SimplifyError::Verify)?;
     }
 
     Ok(RvsdgOutput {
@@ -1141,8 +1129,7 @@ mod tests {
 
         // 1. Filtered reduction loop: eliminates interior branch & unlocks 4x multi-acc unrolling!
         let filtered = build_filtered_reduction_loop();
-        let opt_filtered =
-            must_ok(co_optimize_regions(filtered.view(), model));
+        let opt_filtered = must_ok(co_optimize_regions(filtered.view(), model));
         assert_eq!(opt_filtered.stats.rounds, 3);
         assert!(
             opt_filtered.stats.final_cost < opt_filtered.stats.initial_cost,
@@ -1165,11 +1152,9 @@ mod tests {
 
         // Also check concrete trip counts directly with `eval::run_in`.
         for &(nv, tv) in &[(0u128, 0u128), (1, 0), (4, 2), (17, 7), (35, 10), (40, 100)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                filtered.view(),
-                &[Val::Int(nv), Val::Int(tv)],
-                20_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(filtered.view(), &[Val::Int(nv), Val::Int(tv)], 20_000))
+            else {
                 panic!("orig filtered eval failed");
             };
             let Outcome::Returned(b) = must_ok(eval::run_in(
@@ -1206,18 +1191,14 @@ mod tests {
         );
 
         for &(nv, kv) in &[(0u128, 5u128), (1, 9), (9, 3), (10, 7), (25, 11), (53, 42)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                div_fn.view(),
-                &[Val::Int(nv), Val::Int(kv)],
-                50_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(div_fn.view(), &[Val::Int(nv), Val::Int(kv)], 50_000))
+            else {
                 panic!("orig div eval failed");
             };
-            let Outcome::Returned(b) = must_ok(eval::run_in(
-                opt_div.func.view(),
-                &[Val::Int(nv), Val::Int(kv)],
-                50_000,
-            )) else {
+            let Outcome::Returned(b) =
+                must_ok(eval::run_in(opt_div.func.view(), &[Val::Int(nv), Val::Int(kv)], 50_000))
+            else {
                 panic!("opt div eval failed");
             };
             assert_eq!(a, b, "div mismatch at n={nv}, k={kv}");

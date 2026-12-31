@@ -1,8 +1,8 @@
 //! Simulated front, worker completions and loop state shared by the tiered driver tests.
+use blaze_core::run_signals::Scripted;
 use blaze_ladder::body_ids::{BodyId, Make, Read, RowKind};
 use blaze_ladder::run::RunError as LadderRunError;
 use blaze_ladder::run::special::{EntryLine, SpecialMade, StartHead};
-use blaze_core::run_signals::Scripted;
 use std::io::{Read as _, Write as _};
 use std::os::fd::FromRawFd as _;
 
@@ -10,8 +10,8 @@ use super::{
     BodyIds, Bounds, Builder, ByHash, CapVec, CasKey, Chosen, CodeStore, CodeSymbol, CompileDone,
     CompileMade, CompileResult, ContentId, Deadline, Duration, EntryError, EntryForm,
     ExportLtoMachine, Form, Front, ItemKey, JitWorkerId, Lazy, LoopError, ParentError, Publication,
-    TierUpDispatch, TierUpFront, TierUpOutcome, TierUpWorkerId, TieredPool, Vec, WireOut, WireSymbol,
-    run_parent, tiered_jit_error, wire_out,
+    TierUpDispatch, TierUpFront, TierUpOutcome, TierUpWorkerId, TieredPool, Vec, WireOut,
+    WireSymbol, run_parent, tiered_jit_error, wire_out,
 };
 use crate::code_pool::{TierStorage, compile_blzlir_to_opt_in};
 use crate::run_ids::{Checked, NotRunnable, Runnable};
@@ -29,12 +29,17 @@ pub(super) struct ScriptChild {
 }
 
 impl ScriptChild {
-    pub(super) fn spawn(actions: &[Action<'_>]) -> (super::LinkedChild, blaze_core::linked::channel::Channel, Self) {
+    pub(super) fn spawn(
+        actions: &[Action<'_>],
+    ) -> (super::LinkedChild, blaze_core::linked::channel::Channel, Self) {
         use blaze_core::linked::channel;
         use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
 
         let root = std::env::current_dir().expect("current directory");
-        let dir = tempfile::Builder::new().prefix("own-process-child-").tempdir_in(root).expect("child fixture");
+        let dir = tempfile::Builder::new()
+            .prefix("own-process-child-")
+            .tempdir_in(root)
+            .expect("child fixture");
         let script = dir.path().join("script");
         let answers = dir.path().join("answers");
         let mut file = std::fs::File::create(&script).expect("script");
@@ -42,8 +47,12 @@ impl ScriptChild {
             match action {
                 Action::Send { after, message } => {
                     file.write_all(&[1]).expect("action");
-                    file.write_all(&u64::try_from(after.as_millis()).expect("delay").to_le_bytes()).expect("delay");
-                    file.write_all(&u32::try_from(message.len()).expect("message length").to_le_bytes()).expect("length");
+                    file.write_all(&u64::try_from(after.as_millis()).expect("delay").to_le_bytes())
+                        .expect("delay");
+                    file.write_all(
+                        &u32::try_from(message.len()).expect("message length").to_le_bytes(),
+                    )
+                    .expect("length");
                     file.write_all(message).expect("message");
                 }
                 Action::Await { answers } => {
@@ -52,7 +61,8 @@ impl ScriptChild {
                 }
                 Action::Exit { after, status } => {
                     file.write_all(&[3]).expect("action");
-                    file.write_all(&u64::try_from(after.as_millis()).expect("delay").to_le_bytes()).expect("delay");
+                    file.write_all(&u64::try_from(after.as_millis()).expect("delay").to_le_bytes())
+                        .expect("delay");
                     file.write_all(&status.to_le_bytes()).expect("status");
                 }
             }
@@ -61,7 +71,10 @@ impl ScriptChild {
         let (channel, end) = channel::pair().expect("linked channel");
         let command = blaze_core::Command {
             program: std::env::current_exe().expect("test executable"),
-            args: ["--exact", "own_process::test_support::script_child_entry", "--nocapture"].into_iter().map(Into::into).collect(),
+            args: ["--exact", "own_process::test_support::script_child_entry", "--nocapture"]
+                .into_iter()
+                .map(Into::into)
+                .collect(),
             env: vec![
                 ("BLAZE_TEST_CHILD_SCRIPT".into(), script.into_os_string()),
                 ("BLAZE_TEST_CHILD_ANSWERS".into(), answers.clone().into_os_string()),
@@ -71,7 +84,11 @@ impl ScriptChild {
             sandbox: blaze_core::Sandbox::Off,
             memory: None,
         };
-        let streams = Streams { stdin: run::Input::Null, stdout: run::Output::Null, stderr: run::Output::Inherit };
+        let streams = Streams {
+            stdin: run::Input::Null,
+            stdout: run::Output::Null,
+            stderr: run::Output::Inherit,
+        };
         let link = RunLink {
             inherit: &[(end.fd(), channel::CHILD_FD)],
             streams,
@@ -85,7 +102,10 @@ impl ScriptChild {
     }
 
     pub(super) fn answers(&self) -> u32 {
-        std::fs::read_to_string(&self.answers).expect("child reply count").parse().expect("reply count")
+        std::fs::read_to_string(&self.answers)
+            .expect("child reply count")
+            .parse()
+            .expect("reply count")
     }
 }
 
@@ -94,7 +114,8 @@ impl ScriptChild {
 fn script_child_entry() {
     let Ok(script) = std::env::var("BLAZE_TEST_CHILD_SCRIPT") else { return };
     let answers = std::env::var("BLAZE_TEST_CHILD_ANSWERS").expect("answers path");
-    let mut script = std::fs::File::open(&script).unwrap_or_else(|error| panic!("open child script {script}: {error}"));
+    let mut script = std::fs::File::open(&script)
+        .unwrap_or_else(|error| panic!("open child script {script}: {error}"));
     // The linked spawn gives this test process sole ownership of fd 3.
     let mut link = unsafe { std::os::unix::net::UnixStream::from_raw_fd(3) };
     link.set_read_timeout(Some(std::time::Duration::from_secs(15))).expect("read timeout");
@@ -158,7 +179,11 @@ pub(super) fn make_entry(item: u128) -> Vec<u8> {
 
 pub(super) struct EmptyForm;
 impl Form for EmptyForm {
-    fn declared(&self, _: &[u8], _: &mut blaze_ladder::body_ids::DeclaredList) -> Result<(), EntryError> {
+    fn declared(
+        &self,
+        _: &[u8],
+        _: &mut blaze_ladder::body_ids::DeclaredList,
+    ) -> Result<(), EntryError> {
         Ok(())
     }
 }
@@ -175,13 +200,22 @@ impl Start for SimStart {
             personality: None,
         }
     }
-    fn root_count(&self) -> usize { self.roots.len() }
+    fn root_count(&self) -> usize {
+        self.roots.len()
+    }
     fn root_row(&self, i: usize) -> (ItemKey, &[u8]) {
         let (item, name) = &self.roots[i];
         (*item, name)
     }
-    fn maker_entry(&self) -> Option<ItemKey> { self.roots.first().map(|root| root.0) }
-    fn special(&self, _: &CodeSymbol, _: &Builder, _: &mut dyn CodeStore) -> Result<Option<SpecialMade>, ParentError> {
+    fn maker_entry(&self) -> Option<ItemKey> {
+        self.roots.first().map(|root| root.0)
+    }
+    fn special(
+        &self,
+        _: &CodeSymbol,
+        _: &Builder,
+        _: &mut dyn CodeStore,
+    ) -> Result<Option<SpecialMade>, ParentError> {
         Ok(None)
     }
 }
@@ -199,7 +233,9 @@ impl BodyIds for SimIds {
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
         self.read.filter(|read| read.fact == *fact).map(|read| read.digest)
     }
-    fn crate_fact(&self, _: ItemKey) -> Option<Read> { self.read }
+    fn crate_fact(&self, _: ItemKey) -> Option<Read> {
+        self.read
+    }
 }
 
 impl Gate for SimIds {
@@ -212,13 +248,29 @@ pub(super) struct NoSerialMaker;
 impl Make for NoSerialMaker {
     type Error = LadderRunError;
     type Grant = crate::code_pool::PoolGrant<Runnable>;
-    fn make(&mut self, _: &Self::Grant, _: ItemKey, _: &[u8], _: &mut blaze_ladder::body_ids::EntryBuffer<'_>) -> Result<(), LadderRunError> {
+    fn make(
+        &mut self,
+        _: &Self::Grant,
+        _: ItemKey,
+        _: &[u8],
+        _: &mut blaze_ladder::body_ids::EntryBuffer<'_>,
+    ) -> Result<(), LadderRunError> {
         panic!("unexpected main-thread compilation")
     }
-    fn make_static(&mut self, _: &Self::Grant, _: ItemKey, _: &mut blaze_ladder::body_ids::EntryBuffer<'_>) -> Result<(), LadderRunError> {
+    fn make_static(
+        &mut self,
+        _: &Self::Grant,
+        _: ItemKey,
+        _: &mut blaze_ladder::body_ids::EntryBuffer<'_>,
+    ) -> Result<(), LadderRunError> {
         panic!("unexpected main-thread static compilation")
     }
-    fn make_thread_local(&mut self, _: &Self::Grant, _: ItemKey, _: &mut blaze_ladder::body_ids::EntryBuffer<'_>) -> Result<(), LadderRunError> {
+    fn make_thread_local(
+        &mut self,
+        _: &Self::Grant,
+        _: ItemKey,
+        _: &mut blaze_ladder::body_ids::EntryBuffer<'_>,
+    ) -> Result<(), LadderRunError> {
         panic!("unexpected main-thread TLS compilation")
     }
 }
@@ -235,19 +287,28 @@ pub(super) struct SimFront {
 impl SimFront {
     pub(super) fn empty(symbol: [u8; 32], form: &'static dyn Form) -> Self {
         Self {
-            symbol, roots: &[], form,
+            symbol,
+            roots: &[],
+            form,
             ids: SimIds { read: None, key: |_| None },
             statics: |_, _| Ok(()),
             text_bytes: |_| None,
         }
     }
 
-    pub(super) fn new(roots: &'static [u128], form: &'static dyn Form, fact: [u8; 32], digest: [u8; 32]) -> Self {
+    pub(super) fn new(
+        roots: &'static [u128],
+        form: &'static dyn Form,
+        fact: [u8; 32],
+        digest: [u8; 32],
+    ) -> Self {
         Self {
             roots,
             ids: SimIds {
                 read: Some(Read { fact, digest }),
-                key: |item| Some(ContentId::of("tiered driver simulated body", &item.0.to_le_bytes())),
+                key: |item| {
+                    Some(ContentId::of("tiered driver simulated body", &item.0.to_le_bytes()))
+                },
             },
             ..Self::empty(sym_of(roots[0]), form)
         }
@@ -260,7 +321,13 @@ impl SimFront {
 }
 
 impl Publication for SimFront {
-    fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut CapVec<u8>) -> Result<bool, ParentError> {
+    fn for_publication(
+        &mut self,
+        _: [u8; 32],
+        _: &[u8],
+        _: bool,
+        _: &mut CapVec<u8>,
+    ) -> Result<bool, ParentError> {
         Ok(false)
     }
 }
@@ -276,17 +343,32 @@ impl Front for SimFront {
         }
         Ok(SimStart { symbol: self.symbol, roots })
     }
-    fn ids(&mut self) -> Result<SimIds, ParentError> { Ok(self.ids) }
-    fn maker(&mut self, _: &SimStart, _: &SimIds) -> Result<NoSerialMaker, ParentError> { Ok(NoSerialMaker) }
-    fn form(&self) -> &dyn Form { self.form }
-    fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> { Ok(entry) }
+    fn ids(&mut self) -> Result<SimIds, ParentError> {
+        Ok(self.ids)
+    }
+    fn maker(&mut self, _: &SimStart, _: &SimIds) -> Result<NoSerialMaker, ParentError> {
+        Ok(NoSerialMaker)
+    }
+    fn form(&self) -> &dyn Form {
+        self.form
+    }
+    fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
+        Ok(entry)
+    }
     fn statics_named(&self, entry: &[u8], out: &mut CapVec<WireSymbol>) -> Result<(), EntryError> {
         (self.statics)(entry, out)
     }
-    fn each_vtable(&self, _: [u8; 32], _: &[u8], _: &mut dyn FnMut(WireSymbol, &[u8]) -> Result<(), ParentError>) -> Result<(), ParentError> {
+    fn each_vtable(
+        &self,
+        _: [u8; 32],
+        _: &[u8],
+        _: &mut dyn FnMut(WireSymbol, &[u8]) -> Result<(), ParentError>,
+    ) -> Result<(), ParentError> {
         Ok(())
     }
-    fn item_text_bytes(&mut self, item: ItemKey) -> Option<usize> { (self.text_bytes)(item) }
+    fn item_text_bytes(&mut self, item: ItemKey) -> Option<usize> {
+        (self.text_bytes)(item)
+    }
 }
 
 pub(super) struct SimIo {
@@ -329,11 +411,24 @@ pub(super) fn finish_tier_up<'t>(
     }
     let (worker, dispatch) = queue.swap_remove(0);
     let (slot, symbol, base_key, lir) = match dispatch {
-        TierUpDispatch::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => (slot, symbol, base_key, Some(blzlir_bytes)),
-        TierUpDispatch::LowerAndOptimize { slot, job } => (slot, job.symbol, job.base_key, lower(job.symbol)),
+        TierUpDispatch::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => {
+            (slot, symbol, base_key, Some(blzlir_bytes))
+        }
+        TierUpDispatch::LowerAndOptimize { slot, job } => {
+            (slot, job.symbol, job.base_key, lower(job.symbol))
+        }
     };
     let compiled = lir.and_then(|bytes| compile_blzlir_to_opt_in(bytes, machine, storage));
-    Some(TierUpOutcome { worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees: &[], cancelled: false })
+    Some(TierUpOutcome {
+        worker,
+        slot,
+        symbol,
+        base_key,
+        compiled,
+        built_lir: None,
+        inlined_callees: &[],
+        cancelled: false,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -378,7 +473,9 @@ impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
         // Seeded per-symbol delay so worker 1 can finish before worker 0 across seeds.
         let delay = (self.seed ^ u64::from(job.symbol[0]) ^ u64::from(worker.0)) % 3 + 1;
         let delay = u8::try_from(delay).expect("simulated delay is one to three ticks");
-        {  self.in_flight_compiles.push((worker, job, delay)); }
+        {
+            self.in_flight_compiles.push((worker, job, delay));
+        }
         if self.in_flight_compiles.len() > self.max_concurrent_compiles {
             self.max_concurrent_compiles = self.in_flight_compiles.len();
         }
@@ -405,7 +502,15 @@ impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
                 return Ok(Some(CompileDone {
                     worker,
                     symbol: job.symbol,
-                    result: Ok(CompileResult::Made(CompileMade { entry, lir, wave_calls: None, poly_artifact: None, quotient_hits: 0, make_ns, sizes: None })),
+                    result: Ok(CompileResult::Made(CompileMade {
+                        entry,
+                        lir,
+                        wave_calls: None,
+                        poly_artifact: None,
+                        quotient_hits: 0,
+                        make_ns,
+                        sizes: None,
+                    })),
                 }));
             }
         }
@@ -419,7 +524,9 @@ impl<'r, 'a, 'm, 't> TieredPool<'r, 'a, 'm, 't, SimFront> for SimPool<'t> {
         _lazy: &mut Lazy<'r, TierUpFront<'m, SimFront>, Chosen<'r>>,
     ) -> Result<bool, LoopError> {
         self.tier_up_dispatches += 1;
-        {  self.in_flight_tier_ups.push((worker, job)); }
+        {
+            self.in_flight_tier_ups.push((worker, job));
+        }
         Ok(true)
     }
 
@@ -443,12 +550,14 @@ impl<'t> SimPool<'t> {
         leaf_blzlir: &'t [u8],
         work: SimWork,
     ) -> Self {
-
         Self {
             seed: seed.wrapping_mul(match work {
                 SimWork::Demand(_) => 31,
             }),
-            work, machine, tier_storage, leaf_blzlir,
+            work,
+            machine,
+            tier_storage,
+            leaf_blzlir,
             in_flight_compiles: CapVec::new(),
             in_flight_tier_ups: CapVec::new(),
             compile_counts: ByHash::with_hasher(foldhash::fast::FixedState::default()),

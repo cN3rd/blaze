@@ -85,16 +85,26 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             Some(_) | None => return Ok(None),
         }
         // The path itself names `k` (not a value whose type derefs to it).
-        if !self.defs.iter().any(|(at, def)| matches!(at, At::Expr(y) if *y == callee) && *def == Def::Fn(k)) {
+        if !self
+            .defs
+            .iter()
+            .any(|(at, def)| matches!(at, At::Expr(y) if *y == callee) && *def == Def::Fn(k))
+        {
             return Ok(None);
         }
         let count = crate::table_index(listed.len())?;
-        let total = sig.explicit_input_count().checked_add(listed.len()).ok_or(CheckError::Limit(Limit::Table))?;
-        if count > sig.own_count || listed.len() > n || listed.iter().any(|&i| crate::u32_to_usize(i) >= n.min(total)) {
+        let total = sig
+            .explicit_input_count()
+            .checked_add(listed.len())
+            .ok_or(CheckError::Limit(Limit::Table))?;
+        if count > sig.own_count
+            || listed.len() > n
+            || listed.iter().any(|&i| crate::u32_to_usize(i) >= n.min(total))
+        {
             return Ok(None);
         }
         // Const parameters follow argument order, independent of attribute order.
-        ({  crate::error::extend(&mut *positions, listed) }).map_err(table_alloc)?;
+        ({ crate::error::extend(&mut *positions, listed) }).map_err(table_alloc)?;
         positions.sort_unstable();
         if positions.iter().zip(positions.iter().skip(1)).any(|(a, b)| a == b) {
             return Ok(None);
@@ -108,12 +118,23 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     }
 
     /// The declared type of `k`'s own const parameter `r` (its `r`th own parameter).
-    fn legacy_param_ty(&mut self, k: ItemKey, sig: &FnSig<'w>, r: u32, cause: Cause) -> Result<Ty, Stop> {
+    fn legacy_param_ty(
+        &mut self,
+        k: ItemKey,
+        sig: &FnSig<'w>,
+        r: u32,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         let consts = self.reads.const_params(k)?;
         let index = sig.parent_count.checked_add(r).ok_or(CheckError::Limit(Limit::Table))?;
         let Some(pt) = consts.type_of(index) else {
             let site = crate::error::ParamSite::ConstParamType { owner: k };
-            return Err(CheckError::Malformed(crate::error::Malformed::Param { index, args: 0, site }).into());
+            return Err(CheckError::Malformed(crate::error::Malformed::Param {
+                index,
+                args: 0,
+                site,
+            })
+            .into());
         };
         let empty = self.mk_list(&[])?;
         self.lower(consts.types, pt, Lower::Args(empty), cause)
@@ -123,13 +144,22 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// call that passes const generics by position ([`Self::legacy_sig`]), `inputs` with the
     /// declared type of the matching const parameter inserted at each listed position;
     /// otherwise `inputs` as they are.
-    pub(crate) fn legacy_const_inputs(&mut self, callee: ExprId, k: ItemKey, inputs: TyList, n: usize) -> Result<TyList, Stop> {
+    pub(crate) fn legacy_const_inputs(
+        &mut self,
+        callee: ExprId,
+        k: ItemKey,
+        inputs: TyList,
+        n: usize,
+    ) -> Result<TyList, Stop> {
         let mut positions = alloc::vec::Vec::<u32>::new();
         let Some(sig) = self.legacy_sig(callee, k, n, &mut positions)? else { return Ok(inputs) };
         let count = crate::table_index(positions.len())?;
-        let total = self.ty.list_len(inputs).checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
+        let total =
+            self.ty.list_len(inputs).checked_add(count).ok_or(CheckError::Limit(Limit::Table))?;
         let mut all = alloc::vec::Vec::<Ty>::new();
-        ({  all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ all.try_reserve(crate::u32_to_usize(total).min(super::MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         let mut r = 0u32;
         for i in 0..total {
             let t = if positions.get(crate::u32_to_usize(r)) == Some(&i) {
@@ -139,7 +169,12 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             } else {
                 let index = i - r;
                 if index >= self.ty.list_len(inputs) {
-                    return Err(CheckError::Malformed(Malformed::List { column: "legacy inputs", start: index, len: 1 }).into());
+                    return Err(CheckError::Malformed(Malformed::List {
+                        column: "legacy inputs",
+                        start: index,
+                        len: 1,
+                    })
+                    .into());
                 }
                 self.ty.list_get(inputs, index)
             };
@@ -152,21 +187,36 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
     /// generics by position, each listed argument's constant ([`Self::legacy_term`]) is unified
     /// with the callee's matching const generic argument (a const variable the path made), so
     /// the record's callee holds the value (`vget_lane_u64::<0>`).
-    pub(crate) fn bind_legacy_consts(&mut self, e: ExprId, callee: ExprId, args: &[ExprId]) -> Result<(), Stop> {
+    pub(crate) fn bind_legacy_consts(
+        &mut self,
+        e: ExprId,
+        callee: ExprId,
+        args: &[ExprId],
+    ) -> Result<(), Stop> {
         let Some((k, fargs)) = self.last_callee(e) else {
             return Ok(());
         };
         let mut positions = alloc::vec::Vec::<u32>::new();
-        let Some(sig) = self.legacy_sig(callee, k, args.len(), &mut positions)? else { return Ok(()) };
+        let Some(sig) = self.legacy_sig(callee, k, args.len(), &mut positions)? else {
+            return Ok(());
+        };
         for (r, &i) in (0..sig.own_count).zip(positions.iter()) {
-            let &arg = args.get(crate::u32_to_usize(i)).ok_or(CheckError::Malformed(Malformed::List {
-                column: "legacy arguments", start: i, len: 1,
-            }))?;
+            let &arg =
+                args.get(crate::u32_to_usize(i)).ok_or(CheckError::Malformed(Malformed::List {
+                    column: "legacy arguments",
+                    start: i,
+                    len: 1,
+                }))?;
             let index = sig.parent_count.checked_add(r).ok_or(CheckError::Limit(Limit::Table))?;
             if index >= self.ty.list_len(fargs) {
                 let site = crate::error::ParamSite::ExplicitArgs { item: k };
                 let args_len = self.ty.list_len(fargs);
-                return Err(CheckError::Malformed(crate::error::Malformed::Param { index, args: args_len, site }).into());
+                return Err(CheckError::Malformed(crate::error::Malformed::Param {
+                    index,
+                    args: args_len,
+                    site,
+                })
+                .into());
             }
             let param = self.ty.list_get(fargs, index);
             let declared = self.legacy_param_ty(k, &sig, r, Cause::Expr(arg))?;
@@ -192,7 +242,8 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
             self.mk(TyView::ConstValue { ty: d, bits: u128::from(b) })
         } else if let Expr::Unary { op: UnOp::Neg, operand } = node {
             let o = self.unparen(operand)?;
-            let (Expr::Lit(Lit::Int(_)), Some(v)) = (self.body.expr(o)?, self.body.call_arg_int(o)) else {
+            let (Expr::Lit(Lit::Int(_)), Some(v)) = (self.body.expr(o)?, self.body.call_arg_int(o))
+            else {
                 return Err(CheckError::Unported("a negated legacy const generic argument that is no integer literal (an anonymous constant in a body)").into());
             };
             let TyView::Int(t) = self.view(d) else {
@@ -201,7 +252,10 @@ impl<'w, W: World, C: TypeCtx> Machine<'_, 'w, '_, W, C> {
                 return Ok(self.common.err);
             };
             let Some(bits) = negated_bits(t, v) else {
-                return Err(CheckError::Unported("a negative `isize` legacy const generic argument (its width is the target's)").into());
+                return Err(CheckError::Unported(
+                    "a negative `isize` legacy const generic argument (its width is the target's)",
+                )
+                .into());
             };
             self.mk(TyView::ConstValue { ty: d, bits })
         } else if let Expr::Path(_) = node {

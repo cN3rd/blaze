@@ -22,15 +22,23 @@ impl<'a> HomeRoot<'a> {
 
     pub fn split_for_fs(self) -> io::Result<(&'a str, &'a str)> {
         let raw = self.anchor_for_fs();
-        if !Path::new(raw).is_absolute() || Path::new(raw).components().any(|part| matches!(part, Component::CurDir | Component::ParentDir)) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "home must be absolute and canonical"));
+        if !Path::new(raw).is_absolute()
+            || Path::new(raw)
+                .components()
+                .any(|part| matches!(part, Component::CurDir | Component::ParentDir))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "home must be absolute and canonical",
+            ));
         }
         match self {
             Self::UserHome(home) => Ok((home, HOME_FOLDER)),
             Self::BlazeHome(path) => {
                 let trimmed = path.trim_end_matches(std::path::MAIN_SEPARATOR);
-                let (parent, leaf) = blaze_paths::split_parent(trimmed)
-                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "home must name a directory"))?;
+                let (parent, leaf) = blaze_paths::split_parent(trimmed).ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "home must name a directory")
+                })?;
                 Ok((parent, leaf))
             }
         }
@@ -72,7 +80,8 @@ impl<'a> HomeRoot<'a> {
         let trimmed = rel.trim_start_matches(['/', '\\']);
         if trimmed == HOME_FOLDER {
             ""
-        } else if let Some(rest) = trimmed.strip_prefix(HOME_FOLDER)
+        } else if let Some(rest) = trimmed
+            .strip_prefix(HOME_FOLDER)
             .filter(|rest| rest.starts_with('/') || rest.starts_with('\\'))
         {
             rest.trim_start_matches(['/', '\\'])
@@ -106,8 +115,18 @@ impl<'a> HomeRoot<'a> {
 }
 
 fn validate_relative(rel: &str) -> io::Result<()> {
-    if rel.contains('\\') || rel.contains(':') || Path::new(rel).is_absolute()
-        || Path::new(rel).components().any(|part| matches!(part, Component::CurDir | Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+    if rel.contains('\\')
+        || rel.contains(':')
+        || Path::new(rel).is_absolute()
+        || Path::new(rel).components().any(|part| {
+            matches!(
+                part,
+                Component::CurDir
+                    | Component::ParentDir
+                    | Component::RootDir
+                    | Component::Prefix(_)
+            )
+        })
     {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid home subpath"));
     }
@@ -120,7 +139,10 @@ fn check_components(path: &Path) -> io::Result<()> {
         prefix.push(part);
         match fs::symlink_metadata(&prefix) {
             Ok(meta) if !meta.file_type().is_dir() => {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "home path contains non-directory"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "home path contains non-directory",
+                ));
             }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => break,

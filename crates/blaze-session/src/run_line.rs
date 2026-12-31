@@ -14,9 +14,9 @@ use blaze_cli_core::telemetry::{ActiveTelemetryGuard, BuildPhase, BuildTelemetry
 use blaze_report::frame::Choice;
 use blaze_report::frame::plain::View;
 use blaze_report::terminal::{self, Color, Config, Terminal};
-use std::time::Instant;
 use crossterm::style::Stylize;
 use indicatif::{MultiProgress, ProgressBar, ProgressDrawTarget, ProgressStyle};
+use std::time::Instant;
 
 #[derive(Debug)]
 pub enum RunLineError {
@@ -371,7 +371,10 @@ impl StatusRenderer {
         if state.failed.is_some() {
             return;
         }
-        self.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend_from_slice(text.as_bytes());
+        self.err
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(text.as_bytes());
     }
 
     fn checking(&self, target: &str) {
@@ -382,7 +385,11 @@ impl StatusRenderer {
             indicator.clear();
         }
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let text = status_line("Checking", &target[..target.floor_char_boundary(target.len().min(512))], self.opts.terminal);
+        let text = status_line(
+            "Checking",
+            &target[..target.floor_char_boundary(target.len().min(512))],
+            self.opts.terminal,
+        );
         self.write(&mut state, &text);
     }
 
@@ -561,8 +568,12 @@ impl RunStatusOut<'_> {
                 let mut state =
                     renderer.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.launch = Some(LaunchInfo {
-                    package: package[..package.floor_char_boundary(package.len().min(128))].to_string(),
-                    command: { let command = command_line(bin, args); command[..command.floor_char_boundary(command.len().min(1024))].to_string() },
+                    package: package[..package.floor_char_boundary(package.len().min(128))]
+                        .to_string(),
+                    command: {
+                        let command = command_line(bin, args);
+                        command[..command.floor_char_boundary(command.len().min(1024))].to_string()
+                    },
                 });
             }
         }
@@ -602,7 +613,9 @@ pub(crate) fn watched_build<R>(
     };
     let result = work(&renderer, &background);
     let _ = telemetry.finish_snapshot();
-    renderer.finish().map(|()| (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()))
+    renderer.finish().map(|()| {
+        (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+    })
 }
 
 pub(crate) fn watched<R>(
@@ -636,7 +649,9 @@ pub(crate) fn watched_run<R>(
     let status_out = RunStatusOut { target: StatusTarget::Renderer(&renderer) };
     let background = Background { indicator: renderer.indicator.as_ref(), telemetry: None };
     let result = work(&renderer, &background, &status_out);
-    renderer.finish().map(|()| (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()))
+    renderer.finish().map(|()| {
+        (result, renderer.err.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
+    })
 }
 
 #[cfg(test)]

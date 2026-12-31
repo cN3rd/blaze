@@ -7,8 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_core::{DirName, FileName, IoError, Mapping, Meta, boot::{Boot, NoBoot}, wait::Deadline};
-use crate::instructions::{Completion, Done, Executor, Effect, Tag};
+use crate::instructions::{Completion, Done, Effect, Executor, Tag};
+use blaze_core::{
+    DirName, FileName, IoError, Mapping, Meta,
+    boot::{Boot, NoBoot},
+    wait::Deadline,
+};
 
 use super::Storage;
 
@@ -31,7 +35,9 @@ impl StoreIo {
         Self::new(&root, std::sync::Arc::new(super::StdStorage::new(&root)))
     }
 
-    pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> { Ok(Self::native(root)) }
+    pub fn open(root: impl Into<PathBuf>) -> io::Result<Self> {
+        Ok(Self::native(root))
+    }
 
     pub fn fault(root: impl Into<PathBuf>, storage: super::FaultStorage) -> Self {
         let mut driver = Self::new(root, std::sync::Arc::new(storage.clone()));
@@ -50,25 +56,65 @@ impl StoreIo {
         driver
     }
 
-    pub fn submitted(&self) -> usize { self.submitted.load(std::sync::atomic::Ordering::Relaxed) }
-    fn disk(&self) -> &super::FaultStorage { self.fault.as_ref().expect("fault storage") }
-    pub fn crash(&mut self) { self.completions.clear(); self.locks.clear(); self.disk().crash(); }
-    pub fn processes_died(&mut self) { self.disk().processes_died(); }
-    pub fn advance(&mut self, by: Duration) { self.disk().advance(by); }
-    pub fn contents(&self, file: &FileName) -> Vec<u8> { self.disk().contents(&self.file(file)) }
-    pub fn exists(&self, file: &FileName) -> bool { self.disk().exists(&self.file(file)) }
-    pub fn change(&mut self, file: &FileName, bytes: &[u8]) { self.disk().change(&self.file(file), bytes); }
-    pub fn delete(&mut self, file: &FileName) { self.disk().delete(&self.file(file)); }
-    pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) { self.disk().rot(&self.file(file), at, bytes); }
-    pub fn fail_syncs(&mut self, dir: FileName) { self.disk().fail_syncs(&self.file(&dir)); }
-    pub fn repair_syncs(&mut self) { self.disk().repair_syncs(); }
-    pub fn fill(&mut self, dir: FileName, room: u64) { self.disk().fill(&self.file(&dir), room); }
-    pub fn hold_lock(&mut self, file: &FileName, mode: blaze_core::LockMode) { self.disk().hold_lock(&self.file(file), mode); }
-    pub fn release_lock(&mut self, file: &FileName) { self.disk().release_lock(&self.file(file)); }
-    pub fn wall_ns(&self) -> u64 { self.storage.wall_ns() }
-    pub fn boot(&self) -> Result<Boot, NoBoot> { self.storage.boot() }
-    pub fn in_flight(&self) -> usize { self.completions.len() }
-    pub fn now(&self) -> Duration { self.started.elapsed() }
+    pub fn submitted(&self) -> usize {
+        self.submitted.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn disk(&self) -> &super::FaultStorage {
+        self.fault.as_ref().expect("fault storage")
+    }
+    pub fn crash(&mut self) {
+        self.completions.clear();
+        self.locks.clear();
+        self.disk().crash();
+    }
+    pub fn processes_died(&mut self) {
+        self.disk().processes_died();
+    }
+    pub fn advance(&mut self, by: Duration) {
+        self.disk().advance(by);
+    }
+    pub fn contents(&self, file: &FileName) -> Vec<u8> {
+        self.disk().contents(&self.file(file))
+    }
+    pub fn exists(&self, file: &FileName) -> bool {
+        self.disk().exists(&self.file(file))
+    }
+    pub fn change(&mut self, file: &FileName, bytes: &[u8]) {
+        self.disk().change(&self.file(file), bytes);
+    }
+    pub fn delete(&mut self, file: &FileName) {
+        self.disk().delete(&self.file(file));
+    }
+    pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) {
+        self.disk().rot(&self.file(file), at, bytes);
+    }
+    pub fn fail_syncs(&mut self, dir: FileName) {
+        self.disk().fail_syncs(&self.file(&dir));
+    }
+    pub fn repair_syncs(&mut self) {
+        self.disk().repair_syncs();
+    }
+    pub fn fill(&mut self, dir: FileName, room: u64) {
+        self.disk().fill(&self.file(&dir), room);
+    }
+    pub fn hold_lock(&mut self, file: &FileName, mode: blaze_core::LockMode) {
+        self.disk().hold_lock(&self.file(file), mode);
+    }
+    pub fn release_lock(&mut self, file: &FileName) {
+        self.disk().release_lock(&self.file(file));
+    }
+    pub fn wall_ns(&self) -> u64 {
+        self.storage.wall_ns()
+    }
+    pub fn boot(&self) -> Result<Boot, NoBoot> {
+        self.storage.boot()
+    }
+    pub fn in_flight(&self) -> usize {
+        self.completions.len()
+    }
+    pub fn now(&self) -> Duration {
+        self.started.elapsed()
+    }
 }
 
 impl<S: Storage> StorageExecutor<S> {
@@ -111,7 +157,11 @@ impl<S: Storage> StorageExecutor<S> {
     fn listed(&self, dir: &DirName, result: &mut Vec<(FileName, Meta)>) -> io::Result<()> {
         let at = self.dir(dir);
         for path in self.storage.list(&at)? {
-            let full = if path.is_absolute() || path.starts_with(&self.root) { path } else { self.root.join(path) };
+            let full = if path.is_absolute() || path.starts_with(&self.root) {
+                path
+            } else {
+                self.root.join(path)
+            };
             let rel = full
                 .strip_prefix(&self.root)
                 .map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
@@ -156,9 +206,9 @@ impl<S: Storage> StorageExecutor<S> {
             Effect::Map { file, extent, .. } => {
                 Ok(Done::Mapped(Mapping::owned(self.storage.map(&self.file(&file), extent)?)))
             }
-            Effect::MapWrite { file, len, .. } => {
-                Ok(Done::MappedWrite(blaze_core::MappingWrite::owned(self.storage.map_write(&self.file(&file), len)?)))
-            }
+            Effect::MapWrite { file, len, .. } => Ok(Done::MappedWrite(
+                blaze_core::MappingWrite::owned(self.storage.map_write(&self.file(&file), len)?),
+            )),
             Effect::Allocate { file, len, .. } => {
                 self.storage.allocate(&self.file(&file), len)?;
                 Ok(Done::Allocated)
@@ -280,7 +330,8 @@ impl<S: Storage> Executor for StorageExecutor<S> {
     fn execute(&mut self, effect: Effect) -> Completion {
         let tag = effect.tag();
         self.submitted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let done = self.run(effect).unwrap_or_else(|error| Done::Failed(IoError(error.to_string())));
+        let done =
+            self.run(effect).unwrap_or_else(|error| Done::Failed(IoError(error.to_string())));
         Completion { tag, done }
     }
     fn submit(&mut self, effects: &mut Vec<Effect>) {
@@ -319,13 +370,31 @@ impl<S: Storage> Executor for StorageExecutor<S> {
         self.storage.supports_direct_mmap().then(|| self.root.to_string_lossy().into_owned())
     }
 
-    fn storage_backed(&self) -> bool { true }
+    fn storage_backed(&self) -> bool {
+        true
+    }
 
-    fn storage_head(&self, file: &FileName, len: usize) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> {
+    fn storage_head(
+        &self,
+        file: &FileName,
+        len: usize,
+    ) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> {
         self.submitted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Some(self.storage.read_identity(&self.file(file), len).map(|read| read.map(|(f, bytes)| (Meta {
-            len: f.len, dir: f.dir, modified_ns: f.modified_ns, changed_ns: f.changed_ns, ino: f.ino, dev: f.dev,
-        }, bytes))))
+        Some(self.storage.read_identity(&self.file(file), len).map(|read| {
+            read.map(|(f, bytes)| {
+                (
+                    Meta {
+                        len: f.len,
+                        dir: f.dir,
+                        modified_ns: f.modified_ns,
+                        changed_ns: f.changed_ns,
+                        ino: f.ino,
+                        dev: f.dev,
+                    },
+                    bytes,
+                )
+            })
+        }))
     }
 }
 
@@ -352,27 +421,76 @@ impl FaultIo {
         use rand_xoshiro::rand_core::SeedableRng;
         let disk = super::FaultStorage::seeded(seed);
         let initial_ns = disk.wall_ns();
-        Self { inner: StorageExecutor::new("/sim", disk.clone()), disk, root: "/sim".into(), initial_ns, written: 0, fail: faults.fail_one_in, rng: rand_xoshiro::SplitMix64::seed_from_u64(seed) }
+        Self {
+            inner: StorageExecutor::new("/sim", disk.clone()),
+            disk,
+            root: "/sim".into(),
+            initial_ns,
+            written: 0,
+            fail: faults.fail_one_in,
+            rng: rand_xoshiro::SplitMix64::seed_from_u64(seed),
+        }
     }
-    fn path(&self, file: &FileName) -> PathBuf { self.root.join(file.as_str()) }
-    pub fn crash(&mut self) { self.inner.completions.clear(); self.inner.locks.clear(); self.disk.crash(); }
-    pub fn processes_died(&mut self) { self.disk.processes_died(); }
-    pub fn advance(&mut self, by: Duration) { self.disk.advance(by); }
-    pub fn wall_ns(&self) -> u64 { self.disk.wall_ns() }
-    pub fn contents(&self, file: &FileName) -> Vec<u8> { self.disk.contents(&self.path(file)) }
-    pub fn exists(&self, file: &FileName) -> bool { self.disk.exists(&self.path(file)) }
-    pub fn stamp(&mut self, file: &FileName) -> Option<super::FileFacts> { self.disk.stat(&self.path(file)).ok().flatten() }
-    pub fn change(&mut self, file: &FileName, bytes: &[u8]) { self.disk.change(&self.path(file), bytes); }
-    pub fn delete(&mut self, file: &FileName) { self.disk.delete(&self.path(file)); }
-    pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) { self.disk.rot(&self.path(file), at, bytes); }
-    pub fn fail_syncs(&mut self, dir: FileName) { self.disk.fail_syncs(&self.path(&dir)); }
-    pub fn repair_syncs(&mut self) { self.disk.repair_syncs(); }
-    pub fn fill(&mut self, dir: FileName, room: u64) { self.disk.fill(&self.path(&dir), room); }
-    pub fn hold_lock(&mut self, file: &FileName, mode: blaze_core::LockMode) { self.disk.hold_lock(&self.path(file), mode); }
-    pub fn release_lock(&mut self, file: &FileName) { self.disk.release_lock(&self.path(file)); }
-    pub fn heal(&mut self) { self.fail = 0; self.disk.repair_syncs(); }
-    pub fn bytes_written(&self) -> u64 { self.written }
-    pub fn mkdir(&mut self, dir: &FileName) { self.disk.mkdir(&self.path(dir)); }
+    fn path(&self, file: &FileName) -> PathBuf {
+        self.root.join(file.as_str())
+    }
+    pub fn crash(&mut self) {
+        self.inner.completions.clear();
+        self.inner.locks.clear();
+        self.disk.crash();
+    }
+    pub fn processes_died(&mut self) {
+        self.disk.processes_died();
+    }
+    pub fn advance(&mut self, by: Duration) {
+        self.disk.advance(by);
+    }
+    pub fn wall_ns(&self) -> u64 {
+        self.disk.wall_ns()
+    }
+    pub fn contents(&self, file: &FileName) -> Vec<u8> {
+        self.disk.contents(&self.path(file))
+    }
+    pub fn exists(&self, file: &FileName) -> bool {
+        self.disk.exists(&self.path(file))
+    }
+    pub fn stamp(&mut self, file: &FileName) -> Option<super::FileFacts> {
+        self.disk.stat(&self.path(file)).ok().flatten()
+    }
+    pub fn change(&mut self, file: &FileName, bytes: &[u8]) {
+        self.disk.change(&self.path(file), bytes);
+    }
+    pub fn delete(&mut self, file: &FileName) {
+        self.disk.delete(&self.path(file));
+    }
+    pub fn rot(&mut self, file: &FileName, at: u64, bytes: &[u8]) {
+        self.disk.rot(&self.path(file), at, bytes);
+    }
+    pub fn fail_syncs(&mut self, dir: FileName) {
+        self.disk.fail_syncs(&self.path(&dir));
+    }
+    pub fn repair_syncs(&mut self) {
+        self.disk.repair_syncs();
+    }
+    pub fn fill(&mut self, dir: FileName, room: u64) {
+        self.disk.fill(&self.path(&dir), room);
+    }
+    pub fn hold_lock(&mut self, file: &FileName, mode: blaze_core::LockMode) {
+        self.disk.hold_lock(&self.path(file), mode);
+    }
+    pub fn release_lock(&mut self, file: &FileName) {
+        self.disk.release_lock(&self.path(file));
+    }
+    pub fn heal(&mut self) {
+        self.fail = 0;
+        self.disk.repair_syncs();
+    }
+    pub fn bytes_written(&self) -> u64 {
+        self.written
+    }
+    pub fn mkdir(&mut self, dir: &FileName) {
+        self.disk.mkdir(&self.path(dir));
+    }
 }
 
 #[cfg(test)]
@@ -383,8 +501,13 @@ impl Executor for FaultIo {
         for effect in effects.drain(..) {
             self.disk.advance(Duration::from_micros(1));
             if !matches!(effect, Effect::Timer { .. } | Effect::Unlock { .. })
-                && self.fail != 0 && self.rng.next_u64() % u64::from(self.fail) == 0 {
-                self.inner.completions.push(Completion { tag: effect.tag(), done: Done::Failed(IoError("injected fault".into())) });
+                && self.fail != 0
+                && self.rng.next_u64() % u64::from(self.fail) == 0
+            {
+                self.inner.completions.push(Completion {
+                    tag: effect.tag(),
+                    done: Done::Failed(IoError("injected fault".into())),
+                });
                 continue;
             }
             if let Effect::Timer { after, tag } = effect {
@@ -393,18 +516,39 @@ impl Executor for FaultIo {
                 continue;
             }
             match &effect {
-                Effect::Append { bytes, .. } | Effect::Write { bytes, .. } | Effect::WriteUnsynced { bytes, .. } | Effect::WriteAt { bytes, .. } => self.written += bytes.len() as u64,
+                Effect::Append { bytes, .. }
+                | Effect::Write { bytes, .. }
+                | Effect::WriteUnsynced { bytes, .. }
+                | Effect::WriteAt { bytes, .. } => self.written += bytes.len() as u64,
                 _ => {}
             }
             remaining.push(effect);
         }
         self.inner.submit(&mut remaining);
     }
-    fn poll(&mut self, out: &mut Vec<Completion>, until: Deadline) -> usize { self.inner.poll(out, until) }
-    fn in_flight(&self) -> usize { self.inner.in_flight() }
-    fn now(&self) -> Duration { Duration::from_nanos(self.disk.wall_ns().saturating_sub(self.initial_ns)) }
-    fn wall_ns(&self) -> u64 { self.inner.wall_ns() }
-    fn boot(&self) -> Result<Boot, NoBoot> { self.inner.boot() }
-    fn storage_backed(&self) -> bool { true }
-    fn storage_head(&self, file: &FileName, len: usize) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> { self.inner.storage_head(file, len) }
+    fn poll(&mut self, out: &mut Vec<Completion>, until: Deadline) -> usize {
+        self.inner.poll(out, until)
+    }
+    fn in_flight(&self) -> usize {
+        self.inner.in_flight()
+    }
+    fn now(&self) -> Duration {
+        Duration::from_nanos(self.disk.wall_ns().saturating_sub(self.initial_ns))
+    }
+    fn wall_ns(&self) -> u64 {
+        self.inner.wall_ns()
+    }
+    fn boot(&self) -> Result<Boot, NoBoot> {
+        self.inner.boot()
+    }
+    fn storage_backed(&self) -> bool {
+        true
+    }
+    fn storage_head(
+        &self,
+        file: &FileName,
+        len: usize,
+    ) -> Option<io::Result<Option<(Meta, Vec<u8>)>>> {
+        self.inner.storage_head(file, len)
+    }
 }

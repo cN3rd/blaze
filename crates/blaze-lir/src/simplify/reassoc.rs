@@ -2,7 +2,6 @@
 //! Only a tree's root can be observed outside it. Sink its pure single-use nodes
 //! to that root so even leaves defined late in the block are available.
 
-
 use alloc::vec::Vec;
 
 use super::{
@@ -208,7 +207,6 @@ fn plan(
     leaves: &mut Vec<u32>,
     leaf_starts: &mut [usize],
 ) -> Option<()> {
-
     let mut stack = scratch_vec(0);
     let mut inner = scratch_vec(0);
     let mut carried: crate::GuardedVec<(u32, u32)> = scratch_vec(0);
@@ -516,9 +514,7 @@ fn emit_call_tree(
     ))
 }
 
-pub(super) fn try_reassociate(
-    view: View<'_>,
-) -> Result<Option<(Func, u32)>, SimplifyError> {
+pub(super) fn try_reassociate(view: View<'_>) -> Result<Option<(Func, u32)>, SimplifyError> {
     try_reassociate_with_laws(view, AlgebraicLawTable::EMPTY)
 }
 
@@ -528,7 +524,6 @@ pub(super) fn try_reassociate_with_laws(
     view: View<'_>,
     laws: AlgebraicLawTable<'_>,
 ) -> Result<Option<(Func, u32)>, SimplifyError> {
-
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     if !laws.is_empty() && super::aegraph::unstable_values(&view) {
         return Ok(None);
@@ -557,10 +552,8 @@ pub(super) fn try_reassociate_with_laws(
     let invalid = || SimplifyError::Refused { inst: 0, what: "invalid reassociation tree" };
     {
         let cfg = CfgAnalysis::build(&view);
-        ({
-            plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts)
-        })
-        .ok_or_else(invalid)?;
+        ({ plan(&view, laws, &cfg.rpo, &mut nodes, &mut leaves, &mut leaf_starts) })
+            .ok_or_else(invalid)?;
     }
     if leaves.is_empty() && !nodes.iter().any(|n| matches!(n.role, Role::Alias(_))) {
         return Ok(None);
@@ -658,9 +651,7 @@ pub(super) fn try_reassociate_with_laws(
 }
 
 /// Shorten integer dependence chains without any external call proofs.
-pub fn reassociate(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
+pub fn reassociate(view: View<'_>) -> Result<Func, SimplifyError> {
     reassociate_with_laws(view, AlgebraicLawTable::EMPTY)
 }
 
@@ -669,6 +660,5 @@ pub fn reassociate_with_laws(
     view: View<'_>,
     laws: AlgebraicLawTable<'_>,
 ) -> Result<Func, SimplifyError> {
-    Ok(try_reassociate_with_laws(view, laws)?
-        .map_or_else(|| view.to_func_in(), |(func, _)| func))
+    Ok(try_reassociate_with_laws(view, laws)?.map_or_else(|| view.to_func_in(), |(func, _)| func))
 }

@@ -159,10 +159,7 @@ impl core::error::Error for LegalizeError {
 /// Rewrites `func` in place so it holds no vector, `f16` arithmetic or `f128` arithmetic (see
 /// the module), its new columns in `alloc`, verified. A function with none of them is left
 /// as it is.
-pub fn legalize(
-    func: &mut Func,
-    routines: &dyn QuadRoutines,
-) -> Result<Legalized, LegalizeError> {
+pub fn legalize(func: &mut Func, routines: &dyn QuadRoutines) -> Result<Legalized, LegalizeError> {
     rewrite_for(func, Bindings::Local(routines), None)
 }
 
@@ -186,7 +183,6 @@ fn rewrite_for(
     routines: Bindings<'_>,
     target: Option<&dyn VectorTarget>,
 ) -> Result<Legalized, LegalizeError> {
-
     let made = {
         let view = func.view();
         crate::verify::verify_in(view).map_err(LegalizeError::Verify)?;
@@ -296,11 +292,7 @@ pub(super) struct Out<'v, 'r> {
 }
 
 impl<'v, 'r> Out<'v, 'r> {
-    fn new(
-        view: View<'v>,
-        routines: Bindings<'r>,
-    ) -> Result<Out<'v, 'r>, LegalizeError> {
-
+    fn new(view: View<'v>, routines: Bindings<'r>) -> Result<Out<'v, 'r>, LegalizeError> {
         let mut func = view.to_func_in();
         func.ops.clear();
         func.flags.clear();

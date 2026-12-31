@@ -53,11 +53,21 @@ fn main() {}
 #[test]
 fn impl_future_body_uses_the_signature_output_region() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "toolchain");
+    let toolchain = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "toolchain",
+    );
     let root = "/w2/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "edition");
-    let user = UserCrate { name: "w2", dir: "/w2/", root, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "w2",
+        dir: "/w2/",
+        root,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "fixture inputs");
     let crates = inputs.crates();
     let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
@@ -66,23 +76,35 @@ fn impl_future_body_uses_the_signature_output_region() {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
     let bodies = world.bodies();
     let body = |name: &str| {
-        bodies.iter().find_map(|&(body, _)| match body {
-            BodyRef::Free(key) if names.item_text(key)?.name == Some(name) => Some(body),
-            BodyRef::Free(_) | BodyRef::Member { .. } => None,
-        }).unwrap_or_else(|| panic!("missing body {name}"))
+        bodies
+            .iter()
+            .find_map(|&(body, _)| match body {
+                BodyRef::Free(key) if names.item_text(key)?.name == Some(name) => Some(body),
+                BodyRef::Free(_) | BodyRef::Member { .. } => None,
+            })
+            .unwrap_or_else(|| panic!("missing body {name}"))
     };
 
     for name in ["clean", "no_capture"] {
         let (types, borrows) = world.check_borrows(body(name));
-        assert!(types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
+        assert!(
+            types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(),
+            "{name}: {types:?}"
+        );
         assert!(borrows.is_clean(), "{name}: {borrows:?}");
         println!("{name}: clean");
     }
 
     let (types, borrows) = world.check_borrows(body("uncaptured_local"));
-    assert!(types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(), "uncaptured_local: {types:?}");
+    assert!(
+        types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(),
+        "uncaptured_local: {types:?}"
+    );
     assert!(borrows.refused.is_none(), "uncaptured_local: {borrows:?}");
-    assert!(borrows.findings.iter().any(|finding| finding.code == "E0515"), "uncaptured_local: {borrows:?}");
+    assert!(
+        borrows.findings.iter().any(|finding| finding.code == "E0515"),
+        "uncaptured_local: {borrows:?}"
+    );
     println!("uncaptured_local: E0515");
 
     for name in ["f", "g", "two_lifetimes", "async_borrowed"] {
@@ -101,6 +123,9 @@ fn impl_future_body_uses_the_signature_output_region() {
     }
 
     let types = world.check(body("wrong"));
-    assert!(!types.diagnostics.is_empty(), "wrong: the async output bool must not satisfy `Future<Output = u8>`");
+    assert!(
+        !types.diagnostics.is_empty(),
+        "wrong: the async output bool must not satisfy `Future<Output = u8>`"
+    );
     println!("wrong: type error");
 }

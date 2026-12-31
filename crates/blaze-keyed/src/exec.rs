@@ -11,7 +11,6 @@
 //! under [`LOCAL_TASKS`], run locally, because a round trip costs more than the task; a cold
 //! fan-out goes remote in batches.
 
-
 use core::{fmt, ops::Deref};
 
 use blaze_ids::ContentId;
@@ -98,8 +97,11 @@ impl<'a, 's, S: Store> ActionReader<'a, 's, S> {
         self.snap
     }
 
-    pub fn read<K: Kind>(&self, input: &Holds<'s, K>) -> Result<S::Held<::alloc::alloc::Global>, ReadError> {
-    let frame = ::alloc::alloc::Global;
+    pub fn read<K: Kind>(
+        &self,
+        input: &Holds<'s, K>,
+    ) -> Result<S::Held<::alloc::alloc::Global>, ReadError> {
+        let frame = ::alloc::alloc::Global;
 
         let key = input.key();
         let asked = RecordRef::of(&key);
@@ -114,7 +116,10 @@ impl<'a, 's, S: Store> ActionReader<'a, 's, S> {
 
 // A verified segment can contain many records. Bind the index result to
 // the action's proved input before exposing any of its bytes.
-fn input_bytes<K: Kind, V: SegmentProof, H: Deref<Target = [u8]>>(input: &Holds<'_, K>, read: Read<V, H>) -> Result<H, ReadError> {
+fn input_bytes<K: Kind, V: SegmentProof, H: Deref<Target = [u8]>>(
+    input: &Holds<'_, K>,
+    read: Read<V, H>,
+) -> Result<H, ReadError> {
     record::open(&read.bytes, &input.key()).map_err(|error| {
         use record::RecordError;
         let (at, what) = match error {
@@ -136,7 +141,6 @@ fn input_bytes<K: Kind, V: SegmentProof, H: Deref<Target = [u8]>>(input: &Holds<
 fn a_verified_segment_cannot_substitute_another_action_input() {
     use crate::{kind::Body, proof, store::InProcess};
     use blaze_format::Aligned;
-
 
     let key = Key::<Body>::from_id(ContentId([1; 32]));
     let other = Key::<Body>::from_id(ContentId([2; 32]));

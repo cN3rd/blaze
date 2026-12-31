@@ -156,7 +156,10 @@ fn lower_type<'t>(
         input.clear();
         input.push_ident(SyntaxKind::IDENT, pe);
     }
-    let tokens = input.tokens().with_extensions(extensions).with_verification(super::verification(text, cfg));
+    let tokens = input
+        .tokens()
+        .with_extensions(extensions)
+        .with_verification(super::verification(text, cfg));
     let output = parser::TopEntryPoint::Type.parse(tokens);
     // The entry wraps a type with tokens after it in one `ERROR` node; a token directly in
     // that node is the first after the type. An error step names the token it stands before.
@@ -181,7 +184,8 @@ fn lower_type<'t>(
                     let (offset, token) = input_token_at(text, &lexed, consumed);
                     return Err(TypeTextRefused::Trailing { offset, token });
                 }
-                consumed = consumed.checked_add(usize::from(n_input_tokens)).ok_or_else(malformed)?;
+                consumed =
+                    consumed.checked_add(usize::from(n_input_tokens)).ok_or_else(malformed)?;
             }
             Step::FloatSplit { ends_in_dot } => {
                 // As in feed::float_split, one token closes one field for
@@ -226,11 +230,7 @@ fn input_token_at<'t>(text: &'t str, lexed: &LexedStr<'_>, n: usize) -> (u32, &'
     (offset(text.len()), "")
 }
 
-fn syntax_at_lexed<'t>(
-    text: &'t str,
-    lexed: &LexedStr<'_>,
-    i: usize,
-) -> TypeTextRefused<'t> {
+fn syntax_at_lexed<'t>(text: &'t str, lexed: &LexedStr<'_>, i: usize) -> TypeTextRefused<'t> {
     if i >= lexed.len() {
         return TypeTextRefused::Syntax { offset: offset(text.len()), token: "" };
     }
@@ -257,11 +257,14 @@ fn split_tuple_fields_preserve_the_type_boundary() -> Result<(), &'static str> {
         let body = lower_type_text(ty, Edition::E2024, &mut NoCfg)
             .map_err(|_| "failed to lower tuple projection")?;
         assert!(body.view().type_root().is_some());
-        assert!(matches!(
-            lower_type_text(text, Edition::E2024, &mut NoCfg),
-            Err(TypeTextRefused::Trailing { offset: at, token: "extra" })
-                if at == offset(ty.len() + 1)
-        ), "{text}");
+        assert!(
+            matches!(
+                lower_type_text(text, Edition::E2024, &mut NoCfg),
+                Err(TypeTextRefused::Trailing { offset: at, token: "extra" })
+                    if at == offset(ty.len() + 1)
+            ),
+            "{text}"
+        );
     }
     Ok(())
 }

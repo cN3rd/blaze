@@ -27,8 +27,8 @@
 //! `wait/tests.rs` runs this driver, its absolute times and its reading of each call's error,
 //! against the simulated kernel the cores are proven on; [`Kernel`] is the real one.
 
-use rustix::io::Errno;
 use core::ffi::{c_int, c_short};
+use rustix::io::Errno;
 use std::{
     io,
     os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd, RawFd},
@@ -36,11 +36,8 @@ use std::{
 };
 
 use super::{
-    CallError, Clock, Deadline, Once, WaitError, Waited,
-    linux::WAITING_MASK,
-    parking::Futex,
-    reaping::Children,
-    until,
+    CallError, Clock, Deadline, Once, WaitError, Waited, linux::WAITING_MASK, parking::Futex,
+    reaping::Children, until,
 };
 use crate::atomic::AtomicU32;
 
@@ -136,7 +133,6 @@ fn futex_once<S: FutexCalls>(
     }
 }
 
-
 /// The wake of a lock's word: one `FUTEX_WAKE | FUTEX_PRIVATE_FLAG` of one waiter, or of every
 /// one (`all`).
 pub(crate) fn word_wake(word: &AtomicU32, all: bool) {
@@ -200,8 +196,11 @@ pub(crate) struct Kernel;
 pub(super) fn monotonic() -> io::Result<Duration> {
     let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     Ok(Duration::new(
-        u64::try_from(now.tv_sec).map_err(|_| io::Error::other("clock_gettime: negative seconds"))?,
-        u32::try_from(now.tv_nsec).ok().filter(|&ns| ns < 1_000_000_000)
+        u64::try_from(now.tv_sec)
+            .map_err(|_| io::Error::other("clock_gettime: negative seconds"))?,
+        u32::try_from(now.tv_nsec)
+            .ok()
+            .filter(|&ns| ns < 1_000_000_000)
             .ok_or_else(|| io::Error::other("clock_gettime: invalid nanoseconds"))?,
     ))
 }
@@ -218,15 +217,19 @@ fn at_time(at: Duration) -> io::Result<libc::timespec> {
     })
 }
 
-fn futex_wait(word: *const u32, expected: u32, at: Option<Duration>, shared: bool) -> io::Result<()> {
+fn futex_wait(
+    word: *const u32,
+    expected: u32,
+    at: Option<Duration>,
+    shared: bool,
+) -> io::Result<()> {
     let timeout = at.map(at_time).transpose()?;
     let timeout_ptr = timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref);
     let op = libc::FUTEX_WAIT_BITSET | if shared { 0 } else { libc::FUTEX_PRIVATE_FLAG };
     // SAFETY: the caller lends a live, aligned atomic word; the kernel reads it atomically,
     // and the optional timespec remains live throughout this syscall.
-    let result = unsafe {
-        libc::syscall(libc::SYS_futex, word, op, expected, timeout_ptr, 0, FUTEX_ANY)
-    };
+    let result =
+        unsafe { libc::syscall(libc::SYS_futex, word, op, expected, timeout_ptr, 0, FUTEX_ANY) };
     if result == -1 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
@@ -239,11 +242,7 @@ fn futex_wake(word: *const u32, count: u32, shared: bool) -> io::Result<()> {
 
 /// One `ppoll` of `fd` for `events`, for up to `left` (no limit for `None`), under
 /// [`WAITING_MASK`]: its `revents` when it is ready.
-fn ppoll_one(
-    fd: RawFd,
-    events: c_short,
-    left: Option<Duration>,
-) -> io::Result<Once<c_short>> {
+fn ppoll_one(fd: RawFd, events: c_short, left: Option<Duration>) -> io::Result<Once<c_short>> {
     let mut fds = [libc::pollfd { fd, events, revents: 0 }];
     let timeout = left.map(at_time).transpose()?;
     // SAFETY: the sigset_t is initialized before ppoll copies it.
@@ -258,7 +257,14 @@ fn ppoll_one(
         }
     }
     // SAFETY: fds, timeout and the signal mask remain live and valid for the call.
-    match unsafe { libc::ppoll(fds.as_mut_ptr(), 1, timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref), &mask) } {
+    match unsafe {
+        libc::ppoll(
+            fds.as_mut_ptr(),
+            1,
+            timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref),
+            &mask,
+        )
+    } {
         0 => Ok(Once::TimedOut),
         n if n > 0 => Ok(Once::Ready(fds[0].revents)),
         _ => match os_errno() {
@@ -309,12 +315,21 @@ pub(crate) fn wait_shared(
         match futex_wait(low.as_ptr(), expected, Some(at), true) {
             Ok(()) => Ok(Once::Ready(())),
             // The word no longer held `expected`: the caller looks again.
-            Err(error) if error.raw_os_error() == Some(Errno::AGAIN.raw_os_error()) => Ok(Once::Ready(())),
-            Err(error) if error.raw_os_error() == Some(Errno::INTR.raw_os_error()) => Ok(Once::Interrupted),
-            Err(error) if error.raw_os_error() == Some(Errno::TIMEDOUT.raw_os_error()) => Ok(Once::TimedOut),
+            Err(error) if error.raw_os_error() == Some(Errno::AGAIN.raw_os_error()) => {
+                Ok(Once::Ready(()))
+            }
+            Err(error) if error.raw_os_error() == Some(Errno::INTR.raw_os_error()) => {
+                Ok(Once::Interrupted)
+            }
+            Err(error) if error.raw_os_error() == Some(Errno::TIMEDOUT.raw_os_error()) => {
+                Ok(Once::TimedOut)
+            }
             Err(error) => {
                 // alloc: an error.
-                Err(io::Error::new(error.kind(), format!("futex(FUTEX_WAIT_BITSET), shared: {error}")))
+                Err(io::Error::new(
+                    error.kind(),
+                    format!("futex(FUTEX_WAIT_BITSET), shared: {error}"),
+                ))
             }
         }
     })
@@ -378,7 +393,9 @@ impl ChildCalls for Kernel {
     fn pidfd(&self, pid: i32) -> io::Result<OwnedFd> {
         // SAFETY: pidfd_open reads only PID and flags and returns a fresh fd on success.
         let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
-        if fd == -1 { Err(io::Error::last_os_error()) } else {
+        if fd == -1 {
+            Err(io::Error::last_os_error())
+        } else {
             // SAFETY: this is a freshly returned, solely owned descriptor.
             Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
         }
@@ -417,7 +434,14 @@ pub(crate) fn sleep_until(
         let at = monotonic()?.saturating_add(left.unwrap_or(Duration::ZERO));
         let at = at_time(at)?;
         // SAFETY: absolute timespec lives until clock_nanosleep returns; no remainder is used.
-        match unsafe { libc::clock_nanosleep(libc::CLOCK_MONOTONIC, libc::TIMER_ABSTIME, &at, core::ptr::null_mut()) } {
+        match unsafe {
+            libc::clock_nanosleep(
+                libc::CLOCK_MONOTONIC,
+                libc::TIMER_ABSTIME,
+                &at,
+                core::ptr::null_mut(),
+            )
+        } {
             // The kernel's time came: the wait ends once the deadline has passed on its clock.
             0 => Ok(Once::<()>::TimedOut),
             code if code == libc::EINTR => Ok(Once::Interrupted),
@@ -532,7 +556,10 @@ mod tests {
             at: Option<Duration>,
         ) -> io::Result<()> {
             let waited = Kernel.futex_wait(word, expected, at);
-            if waited.as_ref().is_err_and(|it| it.raw_os_error() == Some(Errno::INTR.raw_os_error())) {
+            if waited
+                .as_ref()
+                .is_err_and(|it| it.raw_os_error() == Some(Errno::INTR.raw_os_error()))
+            {
                 self.0.fetch_add(1, Ordering::SeqCst);
             }
             waited
@@ -607,9 +634,9 @@ mod tests {
 
     #[test]
     // #[expect(
-//         blaze::untied_child,
-//         reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
-//     )]
+    //         blaze::untied_child,
+    //         reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
+    //     )]
     fn a_childs_exit_waited_for_past_a_deadline_leaves_it_to_be_reaped() {
         let mut running = child("exec sleep 600");
         let pid = ok(i32::try_from(running.id()));
@@ -632,14 +659,17 @@ mod tests {
         let deadline = Some(Deadline::after(clock.now(), LONG));
         let again = Direct(&Kernel).exited("a test's child", pid, true, deadline, &clock);
         let error = again.expect_err("a reaped child was waited for again");
-        assert_eq!(error.io_error().and_then(io::Error::raw_os_error), Some(Errno::CHILD.raw_os_error()));
+        assert_eq!(
+            error.io_error().and_then(io::Error::raw_os_error),
+            Some(Errno::CHILD.raw_os_error())
+        );
     }
 
     #[test]
     // #[expect(
-//         blaze::untied_child,
-//         reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
-//     )]
+    //         blaze::untied_child,
+    //         reason = "reaped by pid through `reaping::reap`, which is what is tested: a guard's kill on drop would signal a pid already reaped"
+    //     )]
     fn a_child_that_exits_is_reaped_with_its_status() {
         let exiting = child("sleep 0.05; exit 7");
         let pid = ok(i32::try_from(exiting.id()));

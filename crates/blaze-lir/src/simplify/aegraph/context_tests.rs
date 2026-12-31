@@ -1,4 +1,3 @@
-
 use super::{AegraphOpts, AegraphOutput, aegraph_optimize};
 use crate::tests::{must_ok, must_ok_msg};
 use crate::{
@@ -9,10 +8,7 @@ use crate::{
     verify::verify_in,
 };
 
-fn builder(
-    params: &[Param],
-) -> Builder<Full> {
-
+fn builder(params: &[Param]) -> Builder<Full> {
     let mut b = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, params, &[Param::of(Ty::I64)]);
     b.set_signature(sig);
@@ -20,9 +16,7 @@ fn builder(
 }
 
 fn optimize(view: View<'_>) -> AegraphOutput {
-
-    let out =
-        must_ok_msg(aegraph_optimize(view, AegraphOpts::new(true)), "aegraph optimizes");
+    let out = must_ok_msg(aegraph_optimize(view, AegraphOpts::new(true)), "aegraph optimizes");
     must_ok_msg(verify_in(out.func.view()), "optimized LIR verifies");
     out
 }
@@ -32,7 +26,6 @@ fn count(view: View<'_>, op: Op) -> usize {
 }
 
 fn equivalent(before: View<'_>, after: View<'_>, args: &[Val]) {
-
     let a = must_ok_msg(eval::run_in(before, args, 10_000), "evaluate input");
     let b = must_ok_msg(eval::run_in(after, args, 10_000), "evaluate output");
     assert_eq!(a, b, "input {args:?}");
@@ -367,11 +360,7 @@ fn signed_guard_implies_a_weaker_constant_bound() {
     assert_eq!(out.stats.contextual_checks_eliminated, 1);
     assert_eq!(count(v, Op::Trap), 0);
     for x in [i64::MIN, -6, -5, -4, -3, 0, i64::MAX] {
-        equivalent(
-            input.view(),
-            v,
-            &[Val::Int(u128::from(u64::from_ne_bytes(x.to_ne_bytes())))],
-        );
+        equivalent(input.view(), v, &[Val::Int(u128::from(u64::from_ne_bytes(x.to_ne_bytes())))]);
     }
 }
 

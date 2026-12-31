@@ -47,7 +47,11 @@ pub(crate) enum Gate {
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The gate of a fn item whose typing attributes are `item_attrs` and whose header's safety
     /// is `safety` (the module doc). Reads the owner's attributes only for a gated item.
-    pub(crate) fn feature_gate(&mut self, item_attrs: TypeAttrs, safety: Safety) -> Result<Gate, Stop> {
+    pub(crate) fn feature_gate(
+        &mut self,
+        item_attrs: TypeAttrs,
+        safety: Safety,
+    ) -> Result<Gate, Stop> {
         if safety != Safety::Safe || item_attrs.0 & TypeAttrs::TARGET_FEATURE == 0 {
             return Ok(Gate::Open);
         }

@@ -9,8 +9,8 @@
 
 use std::path::Path;
 
-use crate::storage::{Faults};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use blaze_keyed::store::{RowRefused, StoreError};
@@ -37,7 +37,9 @@ fn key(n: u32) -> Key {
 /// Every length mod 16 among any 16 consecutive `n`, so no payload but one in sixteen ends where
 /// the next would start aligned without padding.
 fn value(n: u32) -> Vec<u8> {
-    (0..1 + (n as usize) % 97).map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..1 + (n as usize) % 97)
+        .map(|i| (n as usize).wrapping_mul(31).wrapping_add(i).to_le_bytes()[0])
+        .collect()
 }
 
 fn process(sim: Sim, n: u64, core: Plant, root: &Global) -> Store<'_> {
@@ -97,9 +99,15 @@ fn aligned16_takes_only_bytes_at_a_multiple_of_sixteen() {
     assert_eq!((refused.by, refused.len), (1, 63));
     assert!(Aligned16::new(&blocks.0[3..3]).is_ok(), "an empty slice reads no byte");
     assert_eq!(must_ok(whole.cut(16, 32), "a cut at 16").map(|part| part.len()), Some(32));
-    assert_eq!(whole.cut(8, 8).map(|part| part.map(|part| part.len())).map_err(|why| why.by), Err(8), "a cut at 8 is misaligned");
+    assert_eq!(
+        whole.cut(8, 8).map(|part| part.map(|part| part.len())).map_err(|why| why.by),
+        Err(8),
+        "a cut at 8 is misaligned"
+    );
     assert!(must_ok(whole.cut(48, 32), "past the end is no cut").is_none());
-    println!("aligned: Aligned16 took 16-aligned and empty slices, refused one 1 byte past and a cut 8 past");
+    println!(
+        "aligned: Aligned16 took 16-aligned and empty slices, refused one 1 byte past and a cut 8 past"
+    );
 }
 
 /// An own put is the arena's copy, refused as not in place; after its commit the same key reads
@@ -127,22 +135,57 @@ fn asking_whether_a_put_is_held_keeps_no_chunk_past_its_commit() {
     let lent = process(Sim::new(61, Faults::default()), 1, Plant::None, &root);
     must_ok(lent.put(&key(1), Namespace::LOCAL, TAG, &value(1)), "put first key");
     must_ok(lent.put(&key(2), Namespace::LOCAL, TAG, &value(2)), "put second key");
-    assert!(must_ok(lent.holds(&key(1), &value(1)), "probe own put"), "an own put is held with its bytes");
-    assert!(!must_ok(lent.holds(&key(1), &value(2)), "probe own put with other bytes"), "and not with other bytes");
-    assert!(!must_ok(lent.holds(&key(3), &value(3)), "probe missing key"), "a key never put is not held");
+    assert!(
+        must_ok(lent.holds(&key(1), &value(1)), "probe own put"),
+        "an own put is held with its bytes"
+    );
+    assert!(
+        !must_ok(lent.holds(&key(1), &value(2)), "probe own put with other bytes"),
+        "and not with other bytes"
+    );
+    assert!(
+        !must_ok(lent.holds(&key(3), &value(3)), "probe missing key"),
+        "a key never put is not held"
+    );
     must_ok(lent.commit(), "the commit");
-    assert_eq!((read(&lent, 1), read(&lent, 2)), (Read::InPlace, Read::InPlace), "asked by `holds`: both in place after the commit");
-    assert!(must_ok(lent.holds(&key(1), &value(1)), "probe committed key"), "a committed record is held with its bytes");
-    assert!(!must_ok(lent.holds(&key(1), &value(2)), "probe committed key with other bytes"), "and not with other bytes");
+    assert_eq!(
+        (read(&lent, 1), read(&lent, 2)),
+        (Read::InPlace, Read::InPlace),
+        "asked by `holds`: both in place after the commit"
+    );
+    assert!(
+        must_ok(lent.holds(&key(1), &value(1)), "probe committed key"),
+        "a committed record is held with its bytes"
+    );
+    assert!(
+        !must_ok(lent.holds(&key(1), &value(2)), "probe committed key with other bytes"),
+        "and not with other bytes"
+    );
 
     let control = process(Sim::new(63, Faults::default()), 1, Plant::None, &root);
     must_ok(control.put(&key(1), Namespace::LOCAL, TAG, &value(1)), "put first control key");
     must_ok(control.put(&key(2), Namespace::LOCAL, TAG, &value(2)), "put second control key");
-    assert!(must_ok(control.get(&key(1)), "read first control key").is_some_and(|lend| lend.bytes == &value(1)[..]), "the same question, asked by a get");
+    assert!(
+        must_ok(control.get(&key(1)), "read first control key")
+            .is_some_and(|lend| lend.bytes == &value(1)[..]),
+        "the same question, asked by a get"
+    );
     must_ok(control.commit(), "commit control");
-    assert_eq!(lent.counts().held_bytes, 0, "asked by `holds`: no chunk held after the commit: {:?}", lent.counts());
-    assert!(control.counts().held_bytes > 0, "asked by a get: its chunk is held after the commit: {:?}", control.counts());
-    println!("holds: asked by comparison, no chunk held after the commit; asked by a get, {} bytes held to the end", control.counts().held_bytes);
+    assert_eq!(
+        lent.counts().held_bytes,
+        0,
+        "asked by `holds`: no chunk held after the commit: {:?}",
+        lent.counts()
+    );
+    assert!(
+        control.counts().held_bytes > 0,
+        "asked by a get: its chunk is held after the commit: {:?}",
+        control.counts()
+    );
+    println!(
+        "holds: asked by comparison, no chunk held after the commit; asked by a get, {} bytes held to the end",
+        control.counts().held_bytes
+    );
 }
 
 /// A get of an own put BEFORE its commit does not decide how anything reads AFTER it: the key
@@ -160,22 +203,49 @@ fn a_get_before_the_commit_leaves_every_key_in_place_after_it() {
     must_ok(lent.put(&key(1), Namespace::LOCAL, TAG, &value(1)), "put first key");
     must_ok(lent.put(&key(2), Namespace::LOCAL, TAG, &value(2)), "put second key");
     let before = must_some(must_ok(lent.get(&key(1)), "read first key"), "the own put");
-    assert_eq!(before.in_place().err(), Some(NotInPlace::Arena { len: value(1).len() }), "before its commit an own put is lent from the arena");
+    assert_eq!(
+        before.in_place().err(),
+        Some(NotInPlace::Arena { len: value(1).len() }),
+        "before its commit an own put is lent from the arena"
+    );
     must_ok(lent.commit(), "the commit");
-    assert_eq!((read(&lent, 1), read(&lent, 2)), (Read::InPlace, Read::InPlace), "after the commit: the key lent before and the key beside it, both in place");
+    assert_eq!(
+        (read(&lent, 1), read(&lent, 2)),
+        (Read::InPlace, Read::InPlace),
+        "after the commit: the key lent before and the key beside it, both in place"
+    );
     assert_eq!(before.bytes, &value(1)[..], "the bytes lent before the commit are read after it");
     // A put after the commit, in the same command, commits and reads in place as well.
     must_ok(lent.put(&key(3), Namespace::LOCAL, TAG, &value(3)), "a put after the commit");
     must_ok(lent.commit(), "the second commit");
-    assert_eq!((read(&lent, 1), read(&lent, 2), read(&lent, 3)), (Read::InPlace, Read::InPlace, Read::InPlace), "after a second commit");
+    assert_eq!(
+        (read(&lent, 1), read(&lent, 2), read(&lent, 3)),
+        (Read::InPlace, Read::InPlace, Read::InPlace),
+        "after a second commit"
+    );
 
-    let control = process_planted(Sim::new(73, Faults::default()), 1, Plant::None, LentPlant::KeepsLentKeys, &root);
+    let control = process_planted(
+        Sim::new(73, Faults::default()),
+        1,
+        Plant::None,
+        LentPlant::KeepsLentKeys,
+        &root,
+    );
     must_ok(control.put(&key(1), Namespace::LOCAL, TAG, &value(1)), "put first control key");
     must_ok(control.put(&key(2), Namespace::LOCAL, TAG, &value(2)), "put second control key");
-    assert!(must_ok(control.get(&key(1)), "read first control key").is_some(), "the get before the commit");
+    assert!(
+        must_ok(control.get(&key(1)), "read first control key").is_some(),
+        "the get before the commit"
+    );
     must_ok(control.commit(), "commit control");
-    assert_eq!(read(&control, 2), Read::NotInPlace(NotInPlace::Arena { len: value(2).len() }), "the control: the keys kept with the chunk, the key beside the one lent is not in place");
-    println!("lent then committed: both keys in place after the commit, the earlier lend still read; planted (keys kept with the chunk): the key beside it stayed in the arena");
+    assert_eq!(
+        read(&control, 2),
+        Read::NotInPlace(NotInPlace::Arena { len: value(2).len() }),
+        "the control: the keys kept with the chunk, the key beside the one lent is not in place"
+    );
+    println!(
+        "lent then committed: both keys in place after the commit, the earlier lend still read; planted (keys kept with the chunk): the key beside it stayed in the arena"
+    );
 }
 
 /// Commits of records of every length mod 16, a compaction after every eighth (more segments
@@ -194,14 +264,19 @@ fn every_record_is_aligned_after_commits_and_compactions() {
             let slices = must_ok(lent.compact(8), "compaction");
             merges += slices.iter().filter(|it| it.segments > 0 && !it.aborted).count();
             let bad: Vec<u32> = (0..upto).filter(|n| read(&lent, *n) != Read::InPlace).collect();
-            assert!(bad.is_empty(), "after the compaction of round {round}: keys not in place {bad:?}");
+            assert!(
+                bad.is_empty(),
+                "after the compaction of round {round}: keys not in place {bad:?}"
+            );
         }
     }
     assert!(merges > 0, "no compaction merged: the test did not cover a merge");
     let lent = process(lent.into_store().into_driver(), 2, Plant::None, &root);
     let bad: Vec<u32> = (0..upto).filter(|n| read(&lent, *n) != Read::InPlace).collect();
     assert!(bad.is_empty(), "after a reopen: keys not in place {bad:?}");
-    println!("aligned: {upto} records of every length mod 16 in place and aligned after 40 commits and {merges} merges, and a reopen");
+    println!(
+        "aligned: {upto} records of every length mod 16 in place and aligned after 40 commits and {merges} merges, and a reopen"
+    );
 }
 
 /// Every cut of the second command's commit, each with and without a power cut after it: how
@@ -257,16 +332,23 @@ fn every_record_is_aligned_after_a_crash_at_every_cut() {
     let (bad, cuts) = broken(Plant::None);
     assert_eq!(bad, 0, "a recovery read a record misaligned, refused or with other bytes");
     assert!(cuts > 4, "the commit was cut at too few points ({cuts}) to cover the flip");
-    println!("aligned: {cuts} cuts (process death and power cut, through the commit); every record that read back was in place and aligned");
+    println!(
+        "aligned: {cuts} cuts (process death and power cut, through the commit); every record that read back was in place and aligned"
+    );
     // Entry::encode_array marks a misaligned offset invalid. Recovery can count a
     // misaligned read or refuse the get, in which case the read helper panics.
     match std::panic::catch_unwind(|| broken(Plant::Unpadded)) {
         Ok((bad, _)) => {
             assert!(bad > 0, "the planted unpadded layout went unseen");
-            println!("aligned, planted Unpadded: caught ({bad} recoveries read a record misaligned)");
+            println!(
+                "aligned, planted Unpadded: caught ({bad} recoveries read a record misaligned)"
+            );
         }
         Err(payload) => {
-            let message = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+            let message = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
             if !message.is_some_and(|text| text.starts_with("aligned: the get of key ")) {
                 std::panic::resume_unwind(payload);
             }

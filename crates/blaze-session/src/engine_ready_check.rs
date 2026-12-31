@@ -32,11 +32,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use blaze_drive::key::Name;
 use blaze_drive::{Kind, Locate};
 // `Ran` here is the engine's (kinds.rs); engine_bodies.rs `Ran` is a body's row.
-use blaze_engine::kinds::{Ask, Defines, Failure, KindFacts, Out, Outcome, Owed, ROW_CELL, Ran, Recorded, Refusal, TaskKind};
+use blaze_engine::kinds::{
+    Ask, Defines, Failure, KindFacts, Out, Outcome, Owed, ROW_CELL, Ran, Recorded, Refusal,
+    TaskKind,
+};
 use blaze_engine::{CellDigests, CellId, Done, Planned, RowFacts, SVec, Stage, Stands, Task};
 use blaze_ids::ContentId;
-use std::path::Path;
 use crossbeam_utils::CachePadded;
+use std::path::Path;
 use std::sync::OnceLock as PublishOnce;
 
 use crate::CliError;
@@ -73,9 +76,13 @@ fn ran_of(src: &Recorded<'_>, done: Done, standing: Standing, out: &mut Out) -> 
     match (done.failed, standing) {
         // A stopped run is no refusal of its reads: the machine stopped it (the stage's frame,
         // its deadline), so it is entered again by the next request.
-        (true, Standing::Owed) => Ran::Done(Outcome::failed(done.out, Failure::Owed(Owed::Machine), reads)),
+        (true, Standing::Owed) => {
+            Ran::Done(Outcome::failed(done.out, Failure::Owed(Owed::Machine), reads))
+        }
         // A kind that stands by its key fails by its key (a refusal of its own text).
-        (true, Standing::As(Stands::ByKey)) => Ran::Done(Outcome::failed(done.out, Failure::ByKey, reads)),
+        (true, Standing::As(Stands::ByKey)) => {
+            Ran::Done(Outcome::failed(done.out, Failure::ByKey, reads))
+        }
         (true, Standing::As(_)) => Ran::Done(Outcome::failed(done.out, Failure::ByReads, reads)),
         (false, standing) => match Defines::sorted(done.name, done.defines) {
             Ok(defines) => {
@@ -119,10 +126,7 @@ struct SinkLane<'f> {
 
 impl<'f> SinkLane<'f> {
     fn new() -> Self {
-        Self {
-            len: AtomicUsize::new(0),
-            chunks: core::array::from_fn(|_| PublishOnce::new()),
-        }
+        Self { len: AtomicUsize::new(0), chunks: core::array::from_fn(|_| PublishOnce::new()) }
     }
 
     #[inline]
@@ -227,7 +231,6 @@ impl From<KindError> for EngineCheckError {
 impl<'f> Sink<'f> {
     /// A request's sink over the body rows `prepare` decided.
     pub(crate) fn new(mut decided: blaze_engine::Buffer) -> Sink<'f> {
-
         decided.done.sort_unstable_by_key(|row| row.name);
         decided.owed.sort_unstable();
         let mut lanes = SVec::with_capacity(SINK_LANES);
@@ -273,9 +276,21 @@ impl<'f> Sink<'f> {
             // verify them against the graph as their producers become final.
             reads.extend_from_slice(&row.reads);
         } else {
-            reads.extend(row.reads.iter().map(|(id, _)| (*id, src.peek(id).unwrap_or(blaze_drive::key::ABSENT))));
+            reads.extend(
+                row.reads
+                    .iter()
+                    .map(|(id, _)| (*id, src.peek(id).unwrap_or(blaze_drive::key::ABSENT))),
+            );
         }
-        let done = Done { name, key: row.key, out: row.out, defines, reads, findings: row.findings, failed: row.failed };
+        let done = Done {
+            name,
+            key: row.key,
+            out: row.out,
+            defines,
+            reads,
+            findings: row.findings,
+            failed: row.failed,
+        };
         let standing = match self.decided.owed.binary_search(&name).is_ok() {
             true => Standing::Owed,
             false => Standing::As(Stands::ByReads),
@@ -290,11 +305,7 @@ impl<'f> Sink<'f> {
     }
 
     pub(crate) fn into_sunk(self) -> Sunk<'f> {
-        let mut sunk = Sunk {
-            lints: SVec::new(),
-            bodies: SVec::new(),
-            failed: SVec::new(),
-        };
+        let mut sunk = Sunk { lints: SVec::new(), bodies: SVec::new(), failed: SVec::new() };
         for lane in self.lanes {
             lane.into_inner().drain_into(&mut sunk);
         }
@@ -349,7 +360,13 @@ impl<'a> TaskKind<'a> for PublishedKind<'_, '_> {
         let name = task.planned.name;
         match self.sink.decided(src, task) {
             Some((done, standing)) => ran_of(src, done, standing, out),
-            None => self.sink.fail(name, KindError::Host { task: name, what: "discovery published no row for this unit task" }),
+            None => self.sink.fail(
+                name,
+                KindError::Host {
+                    task: name,
+                    what: "discovery published no row for this unit task",
+                },
+            ),
         }
     }
 }
@@ -400,7 +417,12 @@ impl<'a> TaskKind<'a> for GivenKind<'_, '_> {
 
     fn run(&self, _cx: &(), src: &Recorded<'_>, task: &Task, out: &mut Out) -> Ran {
         let name = task.planned.name;
-        let Some(&(_, answer)) = self.given.binary_search_by_key(&name, |(one, _)| *one).ok().and_then(|at| self.given.get(at)) else {
+        let Some(&(_, answer)) = self
+            .given
+            .binary_search_by_key(&name, |(one, _)| *one)
+            .ok()
+            .and_then(|at| self.given.get(at))
+        else {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Given` task whose answer is not in today's planned checkout reads (engine_ready_check.rs `GivenKind`)" });
         };
         let done = crate::engine_script_reads::given_done(task, answer);
@@ -420,7 +442,9 @@ pub(crate) struct PreHead {
 impl PreHead {
     /// Refuse a missing live row before a body can see a stale standing record.
     pub(crate) fn entry(
-        &self, world: &crate::engine_check::world::World<'_>, record: Option<blaze_drive::Key>,
+        &self,
+        world: &crate::engine_check::world::World<'_>,
+        record: Option<blaze_drive::Key>,
     ) -> Result<crate::engine_seeds::HeadEntry, CliError> {
         use crate::engine_seeds::{HeadEntry, HeadSource};
         let name = self.done.name;
@@ -430,7 +454,8 @@ impl PreHead {
         if self.done.out == crate::engine_heads::no_units_out(name) {
             return Ok(HeadEntry::None);
         }
-        let key = record.filter(|key| world.head(*key).is_some())
+        let key = record
+            .filter(|key| world.head(*key).is_some())
             .ok_or(EngineCheckError::MissingRecord { name })?;
         Ok(HeadEntry::Record { key, source: HeadSource::Overlay })
     }
@@ -459,7 +484,12 @@ impl<'a> TaskKind<'a> for HeadKind<'_, '_> {
         if self.kind == Kind::Signature {
             let _ = src.row(task.planned.file);
         }
-        let Some(pre) = self.pre.binary_search_by_key(&name, |one| one.done.name).ok().and_then(|at| self.pre.get(at)) else {
+        let Some(pre) = self
+            .pre
+            .binary_search_by_key(&name, |one| one.done.name)
+            .ok()
+            .and_then(|at| self.pre.get(at))
+        else {
             return self.sink.fail(name, KindError::Host { task: name, what: "a `Signature`/`ImplBucket` task with no precomputed row (engine_ready_check.rs `HeadKind`)" });
         };
         let mut reads = SVec::with_capacity(pre.done.reads.len());
@@ -515,11 +545,24 @@ impl<'a> TaskKind<'a> for LintKind<'_, '_> {
         if let Some(needs) = src.need() {
             return Ran::Need(needs);
         }
-        let Some(outline) = crate::engine_bodies::outline_for(self.outlined, task.planned.file) else {
-            return self.sink.fail(name, KindError::Host { task: name, what: "a `Lint` task whose file is none of the request's outlines" });
+        let Some(outline) = crate::engine_bodies::outline_for(self.outlined, task.planned.file)
+        else {
+            return self.sink.fail(
+                name,
+                KindError::Host {
+                    task: name,
+                    what: "a `Lint` task whose file is none of the request's outlines",
+                },
+            );
         };
         if unit_of(outline, name).is_none() {
-            return self.sink.fail(name, KindError::Host { task: name, what: "a `Lint` task its file's outline lists no unit of" });
+            return self.sink.fail(
+                name,
+                KindError::Host {
+                    task: name,
+                    what: "a `Lint` task its file's outline lists no unit of",
+                },
+            );
         }
         let (done, kept) = self.lints.lint_one(self.root, outline, task);
         let ran = ran_of(src, done, Standing::As(Stands::ByKey), out);
@@ -613,10 +656,19 @@ impl<'a> TaskKind<'a> for BodyKind<'_, '_, '_> {
         // No body makes a record inline today (engine_script_reads.rs is the one maker); one
         // that did would need `Out::make` and its maker's read (invariant 12): refused, named.
         if !run.out.made.is_empty() {
-            return self.sink.fail(name, KindError::Host { task: name, what: "a body made a record inline; the ready path carries none yet" });
+            return self.sink.fail(
+                name,
+                KindError::Host {
+                    task: name,
+                    what: "a body made a record inline; the ready path carries none yet",
+                },
+            );
         }
         let Some(at) = run.out.done.iter().position(|done| done.name == name) else {
-            return self.sink.fail(name, KindError::Host { task: name, what: "its body run filed no row of it" });
+            return self.sink.fail(
+                name,
+                KindError::Host { task: name, what: "its body run filed no row of it" },
+            );
         };
         let done = run.out.done.swap_remove(at);
         let standing = match run.out.owed.contains(&name) {
@@ -676,30 +728,42 @@ pub(crate) fn drive_edit<'a, 'f, 'r>(
         let signatures = HeadKind { kind: Kind::Signature, pre: stages.pre_heads, sink: &sink };
         let impl_buckets = HeadKind { kind: Kind::ImplBucket, pre: stages.pre_heads, sink: &sink };
         let lint = LintKind { lints: stages.lints, root: stages.root, outlined, sink: &sink };
-        let body = BodyKind { runner: stages.runner, sink: &sink, given_entering, head_entering: stages.head_entering };
+        let body = BodyKind {
+            runner: stages.runner,
+            sink: &sink,
+            given_entering,
+            head_entering: stages.head_entering,
+        };
         let units = PublishedKind { kind: Kind::Units, sink: &sink };
         let graph = PublishedKind { kind: Kind::UnitGraph, sink: &sink };
         let fetch = PublishedKind { kind: Kind::Fetch, sink: &sink };
-        let list: [&dyn TaskKind<'a>; 9] = [&outlines, &given, &signatures, &impl_buckets, &lint, &body, &units, &graph, &fetch];
+        let list: [&dyn TaskKind<'a>; 9] =
+            [&outlines, &given, &signatures, &impl_buckets, &lint, &body, &units, &graph, &fetch];
         let kinds = blaze_engine::kinds::Kinds::new(&list).map_err(EngineCheckError::ReadyKinds)?;
         // Every other kind is the plan's and stood (kinds.rs `KindTable::stood`): its rows served
         // as stored, and a name of it with no row that nothing plans or owes read as absent, as
         // the phase path reads a body's read of a head entry no head task is named for, or of the
         // impl bucket of a crate with no impl. A stood task that would move is entered by the wake
         // and refused by its kind before any run (engine_ready_edit.rs `admit`).
-        let table = kinds.table().map_err(EngineCheckError::ReadyKinds)?.stood(&blaze_drive::Kind::ALL);
+        let table =
+            kinds.table().map_err(EngineCheckError::ReadyKinds)?.stood(&blaze_drive::Kind::ALL);
         // On threads the core's workers are the tick (ready.rs `Options::workers`): every task of
         // a tick starts at its opening and a tick is one batch of the pool, which narrows it to
         // the command's threads (`Workers::run`).
         let limits = blaze_engine::ready::Limits::SHIPPED;
         let options = blaze_engine::ready::Options { workers: limits.tick, kinds: table, limits };
-        match blaze_engine::ready::Ready::new(engine, options, blaze_engine::ready::ReadyPlant::None) {
+        match blaze_engine::ready::Ready::new(
+            engine,
+            options,
+            blaze_engine::ready::ReadyPlant::None,
+        ) {
             Ok(ready) => blaze_engine::shell::drive(ready, &kinds, pool),
             Err(error) => Err(error),
         }
     };
     let mut sunk = sink.into_sunk();
-    let blaze_engine::shell::Drove { quiet, panicked } = drove.map_err(|error| stopped(error, &mut sunk))?;
+    let blaze_engine::shell::Drove { quiet, panicked } =
+        drove.map_err(|error| stopped(error, &mut sunk))?;
     let finished = quiet.finish()?;
     Ok(Driven { finished, sunk, panicked })
 }
@@ -721,7 +785,12 @@ impl<'a> blaze_engine::shell::Pool<'a> for Workers {
         at(self.start, std::time::Instant::now())
     }
 
-    fn run(&mut self, jobs: &mut [blaze_engine::shell::Job], until: blaze_engine::code_pool::Time, work: &(dyn Fn(&(), &mut blaze_engine::shell::Job) + Sync)) {
+    fn run(
+        &mut self,
+        jobs: &mut [blaze_engine::shell::Job],
+        until: blaze_engine::code_pool::Time,
+        work: &(dyn Fn(&(), &mut blaze_engine::shell::Job) + Sync),
+    ) {
         let start = self.start;
         for job in jobs.iter_mut() {
             let began = at(start, std::time::Instant::now());
@@ -745,34 +814,74 @@ mod tests {
 
     #[test]
     fn empty_answer_publishes_discovered_units_on_ready() {
-        use crate::engine_ready_edit::{Chosen, Driver, DriverFacts, Entering, StoredBase, choose_driver, cold_candidates};
+        use crate::engine_ready_edit::{
+            Chosen, Driver, DriverFacts, Entering, StoredBase, choose_driver, cold_candidates,
+        };
         use std::time::Instant;
-        let facts = DriverFacts { forced: Some(Driver::Ready), root: None, base: StoredBase::Own, changed: &[], stood: false, lines: false };
-        let chosen = choose_driver(&facts, || panic!("no stored readers")).expect("choose ready driver");
+        let facts = DriverFacts {
+            forced: Some(Driver::Ready),
+            root: None,
+            base: StoredBase::Own,
+            changed: &[],
+            stood: false,
+            lines: false,
+        };
+        let chosen =
+            choose_driver(&facts, || panic!("no stored readers")).expect("choose ready driver");
         assert_eq!(chosen, Ok(Chosen::Wake { files: 0 }));
         let checkout = tempfile::tempdir().expect("checkout");
         let root = checkout.path();
         let source = ContentId([7; 32]);
         let tools = blaze_engine::Tools([blaze_drive::Tool(source); blaze_drive::key::KINDS]);
         let name = Name::units();
-        let planned = [Planned { name, phase: blaze_engine::Phase::new(Stage::Units, 0), source, file: name }];
+        let planned = [Planned {
+            name,
+            phase: blaze_engine::Phase::new(Stage::Units, 0),
+            source,
+            file: name,
+        }];
         let (names, tasks) = cold_candidates(&planned, &tools).expect("admitted");
         let files = [(name, planned.as_slice())];
         let engine = blaze_engine::Engine::new_in(
-            tools, blaze_engine::Answer::new(), &blaze_engine::Edit { files: &files },
-            Entering::new(&names).expect("ordered"), blaze_engine::Plant::None,
-        ).expect("empty answer");
+            tools,
+            blaze_engine::Answer::new(),
+            &blaze_engine::Edit { files: &files },
+            Entering::new(&names).expect("ordered"),
+            blaze_engine::Plant::None,
+        )
+        .expect("empty answer");
         let mut decided = blaze_engine::Buffer::new();
         let mut defines = SVec::new();
         defines.push((crate::engine_tasks::WHOLE, source));
-        decided.push(Done { name, key: tasks[0].key, out: source, defines, reads: SVec::new(), findings: 0, failed: false }, Stands::ByReads);
+        decided.push(
+            Done {
+                name,
+                key: tasks[0].key,
+                out: source,
+                defines,
+                reads: SVec::new(),
+                findings: 0,
+                failed: false,
+            },
+            Stands::ByReads,
+        );
         let lints = LintsStage::new(None, source);
-        let stages = Stages { lints: &lints, root: &root, runner: None, decided, pre_heads: &[], head_entering: &[] };
+        let stages = Stages {
+            lints: &lints,
+            root: &root,
+            runner: None,
+            decided,
+            pre_heads: &[],
+            head_entering: &[],
+        };
         let mut workers = Workers { start: Instant::now() };
-        let driven = drive_edit(engine, &[], &[], &[], stages, &mut workers, ).expect("ready drive");
+        let driven = drive_edit(engine, &[], &[], &[], stages, &mut workers).expect("ready drive");
         assert!(driven.panicked.is_empty());
         assert_eq!(driven.finished.entered.as_slice(), &[name]);
-        assert_eq!(driven.finished.answer.row_facts(name).expect("answer").expect("units").out, source);
+        assert_eq!(
+            driven.finished.answer.row_facts(name).expect("answer").expect("units").out,
+            source
+        );
     }
 
     #[test]

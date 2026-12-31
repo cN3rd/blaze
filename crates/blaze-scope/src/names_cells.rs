@@ -44,20 +44,25 @@
 
 use core::cell::RefCell;
 
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as CapSet;
-use foldhash::fast::FixedState;
-use hashbrown::HashSet as Set;
+use crate::resolve::ScopeStorage;
+use alloc::vec::Vec;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
-use alloc::vec::Vec;
-use crate::resolve::ScopeStorage;
-use blaze_surface::{Binding, CrateRootHead, CrateRootView, DefKind, Globs, ItemKind, MacroShapes, Namespace, RefusedWhy, ScopeView};
+use blaze_surface::{
+    Binding, CrateRootHead, CrateRootView, DefKind, Globs, ItemKind, MacroShapes, Namespace,
+    RefusedWhy, ScopeView,
+};
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as CapSet;
+use hashbrown::HashSet as Set;
 
 use crate::cell_key::{BindingKey, BindingKeys, cell_key};
 use crate::expansion_records::{Directory, ExpansionRecordsError};
 use crate::facts::Name;
-use crate::items_record::{ExpansionRow, ItemRow, ItemsRecord, ItemsRecordError, Members, ModuleRow, TextOf, TextSpan};
+use crate::items_record::{
+    ExpansionRow, ItemRow, ItemsRecord, ItemsRecordError, Members, ModuleRow, TextOf, TextSpan,
+};
 use crate::names::{RootRead, ScopeRead, TraitEntry, VariantHit, World};
 use crate::names_record::{NamesRecord, NamesRecordError, Verified};
 use crate::resolve::{CrateNames, aligned_ref};
@@ -103,7 +108,12 @@ pub type ReadText<'t, 'a> = &'t dyn Fn(TextOf<'_>) -> Option<&'a str>;
 
 /// A span's TEXT into `h`, never its place (rule 71): an item moved in its file, its text the
 /// same, holds the same cell.
-fn span_text<'a>(h: &mut Hasher, items: &ItemsRecord<'a>, span: Option<TextSpan>, read: ReadText<'_, 'a>) -> Result<(), ItemsRecordError> {
+fn span_text<'a>(
+    h: &mut Hasher,
+    items: &ItemsRecord<'a>,
+    span: Option<TextSpan>,
+    read: ReadText<'_, 'a>,
+) -> Result<(), ItemsRecordError> {
     match span {
         None => {
             h.update(&[0]);
@@ -119,11 +129,20 @@ fn span_text<'a>(h: &mut Hasher, items: &ItemsRecord<'a>, span: Option<TextSpan>
 /// What `Item(key)` holds: the item row of `key` (its meaning and its text; its place in the
 /// file and its outline index left out) and its module row, `None` when both are absent. A
 /// row that does not read is the record's error.
-fn item_digest<'a>(items: &ItemsRecord<'a>, key: ItemKey, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
+fn item_digest<'a>(
+    items: &ItemsRecord<'a>,
+    key: ItemKey,
+    read: ReadText<'_, 'a>,
+) -> Result<Option<ContentId>, ItemsRecordError> {
     item_rows_digest(items, items.item(key)?, items.module(key)?, read)
 }
 
-fn item_rows_digest<'a>(items: &ItemsRecord<'a>, item: Option<ItemRow<'a>>, module: Option<ModuleRow<'a>>, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
+fn item_rows_digest<'a>(
+    items: &ItemsRecord<'a>,
+    item: Option<ItemRow<'a>>,
+    module: Option<ModuleRow<'a>>,
+    read: ReadText<'_, 'a>,
+) -> Result<Option<ContentId>, ItemsRecordError> {
     if item.is_none() && module.is_none() {
         return Ok(None);
     }
@@ -135,7 +154,13 @@ fn item_rows_digest<'a>(items: &ItemsRecord<'a>, item: Option<ItemRow<'a>>, modu
         }
         Some(row) => {
             h.update(&[1]).id(&row.key.0).std(&row.kind).id(&row.module.0).std(&row.name);
-            h.update(&[u8::from(row.body_holds_items), u8::from(row.ctor), u8::from(row.impl_row.is_some()), u8::from(row.sans_io), u8::from(row.wasm_import)]);
+            h.update(&[
+                u8::from(row.body_holds_items),
+                u8::from(row.ctor),
+                u8::from(row.impl_row.is_some()),
+                u8::from(row.sans_io),
+                u8::from(row.wasm_import),
+            ]);
             // The block ABI of a foreign fn or static (`ItemRow::foreign`): what
             // `NamesSource::extern_abi` answers through this cell alone, so an edit of the
             // block's string moves it.
@@ -156,10 +181,14 @@ fn item_rows_digest<'a>(items: &ItemsRecord<'a>, item: Option<ItemRow<'a>>, modu
                         Ok(value) => (0u8, value),
                         Err(crate::attr_values::RowRefusal::Recorded(words)) => (1u8, words),
                         Err(crate::attr_values::RowRefusal::Typed(_)) => {
-                            return Err(ItemsRecordError::Byte { what: "a value row's state", byte: 2 });
+                            return Err(ItemsRecordError::Byte {
+                                what: "a value row's state",
+                                byte: 2,
+                            });
                         }
                     };
-                    let tag = u8::try_from(byte).map_err(|_| ItemsRecordError::TooBig { what: "attribute tags" })?;
+                    let tag = u8::try_from(byte)
+                        .map_err(|_| ItemsRecordError::TooBig { what: "attribute tags" })?;
                     h.update(&[6, tag, state]).part(text.as_bytes());
                 }
             }
@@ -216,7 +245,9 @@ pub fn module_head(text: &str) -> &str {
                 continue;
             }
             // A raw string, `r"..."` or `r#"..."#`: ends at a quote and as many `#`.
-            b'r' if matches!(b.get(i + 1), Some(b'"' | b'#')) && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) => {
+            b'r' if matches!(b.get(i + 1), Some(b'"' | b'#'))
+                && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) =>
+            {
                 let mut j = i + 1;
                 let mut hashes = 0;
                 while b.get(j) == Some(&b'#') {
@@ -225,7 +256,11 @@ pub fn module_head(text: &str) -> &str {
                 }
                 if b.get(j) == Some(&b'"') {
                     j += 1;
-                    while j < b.len() && !(b[j] == b'"' && b.len() - j > hashes && b[j + 1..=j + hashes].iter().all(|c| *c == b'#')) {
+                    while j < b.len()
+                        && !(b[j] == b'"'
+                            && b.len() - j > hashes
+                            && b[j + 1..=j + hashes].iter().all(|c| *c == b'#'))
+                    {
                         j += 1;
                     }
                     if j == b.len() {
@@ -263,12 +298,20 @@ pub fn module_head(text: &str) -> &str {
 }
 
 /// What `Members(owner)` holds: each member's meaning and text, in order.
-fn members_digest<'a>(items: &ItemsRecord<'a>, members: Members<'_, 'a>, read: ReadText<'_, 'a>) -> Result<ContentId, ItemsRecordError> {
+fn members_digest<'a>(
+    items: &ItemsRecord<'a>,
+    members: Members<'_, 'a>,
+    read: ReadText<'_, 'a>,
+) -> Result<ContentId, ItemsRecordError> {
     let mut h = Hasher::of(&DIGESTS);
     h.update(&[6]).update(&(members.len() as u64).to_le_bytes());
     for member in members.iter() {
         let member = member?;
-        h.id(&member.key.0).std(&member.name).std(&member.kind).update(&[u8::from(member.body_holds_items)]).std(&member.written_by);
+        h.id(&member.key.0)
+            .std(&member.name)
+            .std(&member.kind)
+            .update(&[u8::from(member.body_holds_items)])
+            .std(&member.written_by);
         if member.kind == ItemKind::Function {
             h.std(&member.text.map(|span| span.at));
         } else {
@@ -281,10 +324,15 @@ fn members_digest<'a>(items: &ItemsRecord<'a>, members: Members<'_, 'a>, read: R
 /// What `Expansion(call)` holds, `None` for no expansion row: the items row, then the record key
 /// `directory`'s row for the call names (a 0 byte when no directory is given or it has no row
 /// for the call, a 1 and the key when it has).
-fn expansion_digest(row: Option<ExpansionRow>, directory: Option<&Directory<'_>>) -> Result<Option<ContentId>, CellsError> {
+fn expansion_digest(
+    row: Option<ExpansionRow>,
+    directory: Option<&Directory<'_>>,
+) -> Result<Option<ContentId>, CellsError> {
     let Some(row) = row else { return Ok(None) };
     let record = match directory {
-        Some(directory) => directory.entry(row.call).map_err(CellsError::Expansions)?.map(|entry| entry.record),
+        Some(directory) => {
+            directory.entry(row.call).map_err(CellsError::Expansions)?.map(|entry| entry.record)
+        }
         None => None,
     };
     let mut h = Hasher::of(&DIGESTS);
@@ -314,7 +362,8 @@ fn lang_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsRecord
     let mut h = Hasher::of(&DIGESTS);
     h.update(&[12]).update(&(items.langs() as u64).to_le_bytes());
     for i in 0..items.langs() {
-        let (name, key) = items.lang_at(i)?.ok_or(ItemsRecordError::Short { what: "the lang rows", at: i })?;
+        let (name, key) =
+            items.lang_at(i)?.ok_or(ItemsRecordError::Short { what: "the lang rows", at: i })?;
         h.part(name.as_bytes()).id(&key.0);
     }
     Ok(Some(h.finish()))
@@ -330,9 +379,13 @@ fn incoherent_digest(items: &ItemsRecord<'_>) -> Option<ContentId> {
 /// What `InternalSymbols(krate)` holds: `None` (absent) when the crate's root file carries no
 /// `panic_runtime` and no function item carries `rustc_std_internal_symbol`; otherwise the digest
 /// of that flag and every such function's key, name, and text in key order.
-fn internal_symbols_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
+fn internal_symbols_digest<'a>(
+    items: &ItemsRecord<'a>,
+    read: ReadText<'_, 'a>,
+) -> Result<Option<ContentId>, ItemsRecordError> {
     let has_panic_runtime = match items.file_surface(0)? {
-        Some(file) => read(TextOf::File { index: 0, path: file.path }).map_or(false, |text| text.contains("panic_runtime")),
+        Some(file) => read(TextOf::File { index: 0, path: file.path })
+            .map_or(false, |text| text.contains("panic_runtime")),
         None => false,
     };
     let mut h = Hasher::of(&DIGESTS);
@@ -360,7 +413,10 @@ fn internal_symbols_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) 
 /// What `Links(krate)` holds: the crate's `proc_macro` flag, its extern prelude crate roots,
 /// and every `Origin::ExternCrate` binding target across its modules (in deterministic module
 /// and binding order). Covers everything `front2::source::Records::linked_logged` reads.
-fn links_digest(record: &NamesRecord<'_>, items: &ItemsRecord<'_>) -> Result<ContentId, CellsError> {
+fn links_digest(
+    record: &NamesRecord<'_>,
+    items: &ItemsRecord<'_>,
+) -> Result<ContentId, CellsError> {
     let mut h = Hasher::of(&DIGESTS);
     h.update(&[16, u8::from(items.proc_macro())]);
     let root = record.crate_root();
@@ -403,7 +459,13 @@ fn feed_impl_row(h: &mut Hasher, row: &crate::items_record::ImplRow<'_>) {
     h.id(&key.0)
         .id(&module.0)
         .std(trait_path)
-        .update(&[u8::from(*has_trait), u8::from(*bare), u8::from(*header_unread), u8::from(*trait_unread), u8::from(*refused_call)])
+        .update(&[
+            u8::from(*has_trait),
+            u8::from(*bare),
+            u8::from(*header_unread),
+            u8::from(*trait_unread),
+            u8::from(*refused_call),
+        ])
         .std(flags)
         .std(head)
         .std(self_path);
@@ -426,7 +488,8 @@ fn impl_rows_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsR
     let mut h = Hasher::of(&DIGESTS);
     h.update(&[17]).update(&u64::try_from(items.impls()).unwrap_or(u64::MAX).to_le_bytes());
     for i in 0..items.impls() {
-        let row = items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
+        let row =
+            items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
         feed_impl_row(&mut h, &row);
     }
     Ok(Some(h.finish()))
@@ -452,7 +515,10 @@ fn files_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsRecor
 
 /// What `Extensions(krate)` holds: syntax extension bits from the crate root's
 /// `#![blaze::...]` attributes.
-fn extensions_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
+fn extensions_digest<'a>(
+    items: &ItemsRecord<'a>,
+    read: ReadText<'_, 'a>,
+) -> Result<Option<ContentId>, ItemsRecordError> {
     let written = match items.file_surface(0)? {
         Some(file) => read(TextOf::File { index: 0, path: file.path })
             .map(|text| blaze_zir::syntax_settings(text).0),
@@ -491,7 +557,10 @@ fn cfg_atoms_digest(items: &ItemsRecord<'_>) -> Result<Option<ContentId>, ItemsR
 /// non-extern function item whose signature head mentions `no_mangle` or `export_name`; otherwise
 /// the digest of every such function's key, name, text, `export_name` macro value (when present),
 /// and the crate's cfg atoms (covering `#[cfg_attr(..., no_mangle)]`).
-fn exports_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Result<Option<ContentId>, ItemsRecordError> {
+fn exports_digest<'a>(
+    items: &ItemsRecord<'a>,
+    read: ReadText<'_, 'a>,
+) -> Result<Option<ContentId>, ItemsRecordError> {
     if items.proc_macro() {
         return Ok(None);
     }
@@ -500,7 +569,10 @@ fn exports_digest<'a>(items: &ItemsRecord<'a>, read: ReadText<'_, 'a>) -> Result
     let mut count = 0u64;
     for i in 0..items.items() {
         let Some(id) = items.identity_at(i)? else { continue };
-        if id.kind != ItemKind::Function || id.foreign.is_some() || !(id.export_no_mangle || id.export_name) {
+        if id.kind != ItemKind::Function
+            || id.foreign.is_some()
+            || !(id.export_no_mangle || id.export_name)
+        {
             continue;
         }
         let Some(row) = items.item_at(i)? else { continue };
@@ -558,16 +630,27 @@ fn member_of_digest((owner, name): (ItemKey, &str)) -> ContentId {
 fn variant_of_digest(rows: &[(ItemKey, u32)]) -> Option<ContentId> {
     match rows {
         [] => None,
-        [(owner, index)] => Some(Hasher::of(&DIGESTS).update(&[10, 1]).id(&owner.0).update(&index.to_le_bytes()).finish()),
+        [(owner, index)] => Some(
+            Hasher::of(&DIGESTS)
+                .update(&[10, 1])
+                .id(&owner.0)
+                .update(&index.to_le_bytes())
+                .finish(),
+        ),
         _ => Some(Hasher::of(&DIGESTS).update(&[10, 0xff]).finish()),
     }
 }
 
 /// The variant table's rows of `variant` (at most two: a second is the refusal), by one binary
 /// search of the table as [`ItemsRecord::variant_home`] does it.
-fn variant_rows_of(items: &ItemsRecord<'_>, variant: ItemKey) -> Result<([(ItemKey, u32); 2], usize), ItemsRecordError> {
+fn variant_rows_of(
+    items: &ItemsRecord<'_>,
+    variant: ItemKey,
+) -> Result<([(ItemKey, u32); 2], usize), ItemsRecordError> {
     let count = items.variant_rows();
-    let row = |i: usize| -> Result<(ItemKey, ItemKey, u32), ItemsRecordError> { items.variant_at(i)?.ok_or(ItemsRecordError::Short { what: "the variant table", at: i }) };
+    let row = |i: usize| -> Result<(ItemKey, ItemKey, u32), ItemsRecordError> {
+        items.variant_at(i)?.ok_or(ItemsRecordError::Short { what: "the variant table", at: i })
+    };
     let (mut lo, mut hi) = (0usize, count);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
@@ -751,16 +834,18 @@ fn each_ancestry<'m>(
     record: &NamesRecord<'m>,
     mut visit: impl FnMut(ItemKey, bool, Option<Ancestry>, Option<ScopeView<'m>>),
 ) -> Result<(), NamesRecordError> {
-    let mut excluded = CapSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::default());
-    let mut memo = { Map::<(usize, usize), Option<Ancestry>, foldhash::fast::FixedState>::with_capacity_and_hasher(record.modules().len(), foldhash::fast::FixedState::default()) };
+    let mut excluded = CapSet::<ItemKey, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::default(),
+    );
+    let mut memo = {
+        Map::<(usize, usize), Option<Ancestry>, foldhash::fast::FixedState>::with_capacity_and_hasher(record.modules().len(), foldhash::fast::FixedState::default())
+    };
     record.index_chains(|module, local, range| {
-        {
-            if local {
-                excluded.insert(module);
-            }
-            if let Some(range) = range {
-                memo.insert(range, None);
-            }
+        if local {
+            excluded.insert(module);
+        }
+        if let Some(range) = range {
+            memo.insert(range, None);
         }
     });
     record.each_module(|module, anonymous, chain, scope| {
@@ -787,7 +872,11 @@ fn each_ancestry<'m>(
 }
 
 /// What `Module(module)` holds, `None` for a module the record has no row of.
-fn module_digest(chain: Option<Ancestry>, anonymous: bool, scope: Option<ScopeView<'_>>) -> Option<ContentId> {
+fn module_digest(
+    chain: Option<Ancestry>,
+    anonymous: bool,
+    scope: Option<ScopeView<'_>>,
+) -> Option<ContentId> {
     if chain.is_none() && scope.is_none() {
         return None;
     }
@@ -825,7 +914,10 @@ fn module_digest(chain: Option<Ancestry>, anonymous: bool, scope: Option<ScopeVi
             let imports = !view.edges().is_empty();
             for entry in view.bindings().take_while(|entry| entry.ns == Namespace::Types) {
                 if entry.binding.def.kind == DefKind::Trait {
-                    h.update(&[1]).part(entry.name.as_bytes()).id(&entry.binding.def.key.0).std(&entry.binding.vis);
+                    h.update(&[1])
+                        .part(entry.name.as_bytes())
+                        .id(&entry.binding.def.key.0)
+                        .std(&entry.binding.vis);
                 } else if imports {
                     h.update(&[0]).part(entry.name.as_bytes());
                 }
@@ -866,13 +958,21 @@ pub enum CellsError {
     /// The proof names another section or the destination has the wrong length.
     WholeMismatch,
     /// Section alignment is unsupported or the padded range exceeds a slice.
-    InvalidSectionLayout { align: usize, offset: usize, len: usize },
+    InvalidSectionLayout {
+        align: usize,
+        offset: usize,
+        len: usize,
+    },
     /// All process-local directory identities have been issued.
     DirectoryIdsExhausted,
     /// Two cells of one crate under one key (rule 21): a collision of 128 bits, refused.
-    TwoUnderOneKey { key: [u8; 16] },
+    TwoUnderOneKey {
+        key: [u8; 16],
+    },
     /// A table's bytes are not whole rows in increasing key order.
-    NotATable { at: usize },
+    NotATable {
+        at: usize,
+    },
     /// A row of the items record did not read.
     Items(ItemsRecordError),
     /// An items cell asked of a crate whose items record was not given.
@@ -880,9 +980,13 @@ pub enum CellsError {
     /// The names record just written does not check.
     Names(NamesRecordError),
     /// A list of the items record every search of assumes sorted is not (a writer's bug).
-    Unsorted { what: &'static str },
+    Unsorted {
+        what: &'static str,
+    },
     /// A crate's cell table past [`MAX_ROWS`] (rule 18).
-    TooManyRows { rows: usize },
+    TooManyRows {
+        rows: usize,
+    },
     /// The expansions directory given as a whole section does not open, or its row of a call
     /// does not read (expansion_records.rs).
     Expansions(ExpansionRecordsError),
@@ -1012,14 +1116,21 @@ impl CellDirectory {
         use core::sync::atomic::Ordering::Relaxed;
 
         // A root can outlive its pool. Never recycle an ID, even on 32-bit targets.
-        let id = NEXT_DIRECTORY_ID.try_update(Relaxed, Relaxed, |next| next.checked_add(1))
+        let id = NEXT_DIRECTORY_ID
+            .try_update(Relaxed, Relaxed, |next| next.checked_add(1))
             .map_err(|_| CellsError::DirectoryIdsExhausted)?;
         Ok(Self {
             id,
             nodes: Vec::new(),
             children: Vec::new(),
             last_generation: 0,
-            current_root: DirectoryRoot { directory_id: id, node: None, rows: 0, generation: 0, snapshot_fingerprint: None },
+            current_root: DirectoryRoot {
+                directory_id: id,
+                node: None,
+                rows: 0,
+                generation: 0,
+                snapshot_fingerprint: None,
+            },
         })
     }
 
@@ -1068,7 +1179,8 @@ impl CellDirectory {
 
     fn child_slice(&self, children_start: u32, mask: u16) -> Result<&[NodeId], CellsError> {
         let start = (children_start) as usize;
-        self.children.get(start..start.saturating_add((mask.count_ones()) as usize))
+        self.children
+            .get(start..start.saturating_add((mask.count_ones()) as usize))
             .ok_or(CellsError::NotATable { at: start })
     }
 
@@ -1076,7 +1188,11 @@ impl CellDirectory {
         self.lookup(self.current_root.node?, key)
     }
 
-    pub fn get_at(&self, root: DirectoryRoot, key: [u8; 16]) -> Result<Option<ContentId>, CellsError> {
+    pub fn get_at(
+        &self,
+        root: DirectoryRoot,
+        key: [u8; 16],
+    ) -> Result<Option<ContentId>, CellsError> {
         self.check_root(root)?;
         Ok(root.node.and_then(|id| self.lookup(id, key)))
     }
@@ -1084,13 +1200,17 @@ impl CellDirectory {
     fn lookup(&self, mut id: NodeId, key: [u8; 16]) -> Option<ContentId> {
         loop {
             match *self.nodes.get((id) as usize)? {
-                CellNode::Leaf { key: found, digest } => return (found == key).then(|| expand_digest(digest)),
+                CellNode::Leaf { key: found, digest } => {
+                    return (found == key).then(|| expand_digest(digest));
+                }
                 CellNode::Branch { mask, depth, prefix, children_start } => {
                     let bit = 1u16 << nibble(key, depth);
                     if mask & bit == 0 || prefix_at(key, depth) != prefix {
                         return None;
                     }
-                    id = *self.children.get(((children_start) as usize) + (((mask & (bit - 1)).count_ones()) as usize))?;
+                    id = *self.children.get(
+                        ((children_start) as usize) + (((mask & (bit - 1)).count_ones()) as usize),
+                    )?;
                 }
             }
         }
@@ -1103,7 +1223,11 @@ impl CellDirectory {
     }
 
     /// Create an unstamped branch, leaving the current root untouched.
-    pub fn publish_deltas_from(&mut self, base: DirectoryRoot, deltas: &[CellDelta]) -> Result<(DirectoryRoot, PublishStats), CellsError> {
+    pub fn publish_deltas_from(
+        &mut self,
+        base: DirectoryRoot,
+        deltas: &[CellDelta],
+    ) -> Result<(DirectoryRoot, PublishStats), CellsError> {
         self.check_root(base)?;
         if let [delta] = deltas {
             return self.publish_batch(base, &mut [*delta]);
@@ -1112,17 +1236,28 @@ impl CellDirectory {
         self.publish_batch(base, batch.as_mut_slice())
     }
 
-    fn publish_batch<T: Copy + Into<CellDelta>>(&mut self, base: DirectoryRoot, batch: &mut [T]) -> Result<(DirectoryRoot, PublishStats), CellsError> {
+    fn publish_batch<T: Copy + Into<CellDelta>>(
+        &mut self,
+        base: DirectoryRoot,
+        batch: &mut [T],
+    ) -> Result<(DirectoryRoot, PublishStats), CellsError> {
         self.check_root(base)?;
         let (nodes, children) = self.pool_lengths();
-        let mut stats = PublishStats { total_rows: ((base.rows) as usize), ..PublishStats::default() };
+        let mut stats =
+            PublishStats { total_rows: ((base.rows) as usize), ..PublishStats::default() };
         let result = self.edit(base.node, batch, &mut stats).and_then(|node| {
             if stats.total_rows > MAX_ROWS {
                 return Err(CellsError::TooManyRows { rows: stats.total_rows });
             }
-            let generation = self.last_generation.checked_add(1)
-                .ok_or(CellsError::NotATable { at: nodes })?;
-            Ok(DirectoryRoot { directory_id: self.id, node, rows: pool_index(stats.total_rows)?, generation, snapshot_fingerprint: None })
+            let generation =
+                self.last_generation.checked_add(1).ok_or(CellsError::NotATable { at: nodes })?;
+            Ok(DirectoryRoot {
+                directory_id: self.id,
+                node,
+                rows: pool_index(stats.total_rows)?,
+                generation,
+                snapshot_fingerprint: None,
+            })
         });
         match result {
             Ok(root) => {
@@ -1148,7 +1283,10 @@ impl CellDirectory {
     // Split the union of one old subtree and the edits at their first
     // differing nibble. A split above the old branch keeps it in one bucket.
     fn edit<T: Copy + Into<CellDelta>>(
-        &mut self, old: Option<NodeId>, batch: &mut [T], stats: &mut PublishStats,
+        &mut self,
+        old: Option<NodeId>,
+        batch: &mut [T],
+        stats: &mut PublishStats,
     ) -> Result<Option<NodeId>, CellsError> {
         let Some(&first) = batch.first() else { return Ok(old) };
         let first: CellDelta = first.into();
@@ -1174,14 +1312,18 @@ impl CellDirectory {
                 CellOp::Remove => {
                     if old.is_some() {
                         stats.cells_removed += 1;
-                        stats.total_rows = stats.total_rows.checked_sub(1).ok_or(CellsError::NotATable { at: 0 })?;
+                        stats.total_rows = stats
+                            .total_rows
+                            .checked_sub(1)
+                            .ok_or(CellsError::NotATable { at: 0 })?;
                     } else {
                         stats.unchanged_skips += 1;
                     }
                     return Ok(None);
                 }
                 CellOp::Set(digest) => {
-                    if matches!(node, Some(CellNode::Leaf { digest: prior, .. }) if prior == digest) {
+                    if matches!(node, Some(CellNode::Leaf { digest: prior, .. }) if prior == digest)
+                    {
                         stats.unchanged_skips += 1;
                         return Ok(old);
                     }
@@ -1235,7 +1377,12 @@ impl CellDirectory {
         let children_start = pool_index(self.children.len())?;
         pool_index(self.children.len().saturating_add(count))?;
         self.children.extend_from_slice(&packed[..count]);
-        self.append_node(CellNode::Branch { mask, depth, prefix: prefix_at(key, depth), children_start })
+        self.append_node(CellNode::Branch {
+            mask,
+            depth,
+            prefix: prefix_at(key, depth),
+            children_start,
+        })
     }
 
     pub fn write_flat_rows(&self, root: DirectoryRoot) -> Result<Vec<u8>, CellsError> {
@@ -1385,7 +1532,11 @@ impl<'p> VerifiedAppend<'p> {
         Self { dst, slots: [None; 3] }
     }
 
-    pub fn push_aligned(&mut self, align: usize, slice: &[u8]) -> Result<(usize, usize), CellsError> {
+    pub fn push_aligned(
+        &mut self,
+        align: usize,
+        slice: &[u8],
+    ) -> Result<(usize, usize), CellsError> {
         let offset = self.dst.len();
         let len = slice.len();
         let invalid = CellsError::InvalidSectionLayout { align, offset, len };
@@ -1415,7 +1566,8 @@ impl<'p> VerifiedAppend<'p> {
         }
         let (start, len) = self.push_aligned(align, owned.as_bytes())?;
         drop(owned);
-        *self.slots.get_mut(slot.index()).ok_or(CellsError::WholeMismatch)? = Some(Appended { digest, start, len });
+        *self.slots.get_mut(slot.index()).ok_or(CellsError::WholeMismatch)? =
+            Some(Appended { digest, start, len });
         Ok((start, len, slot))
     }
 
@@ -1445,7 +1597,10 @@ pub struct VerifiedNames<'m> {
 }
 
 impl<'m> VerifiedNames<'m> {
-    pub fn from_whole<'b, 'r>(whole: VerifiedWhole<'m>, bump: &'b ScopeStorage<'_>) -> Result<VerifiedNames<'r>, CellsError>
+    pub fn from_whole<'b, 'r>(
+        whole: VerifiedWhole<'m>,
+        bump: &'b ScopeStorage<'_>,
+    ) -> Result<VerifiedNames<'r>, CellsError>
     where
         'm: 'r,
         'b: 'r,
@@ -1474,15 +1629,23 @@ pub struct VerifiedItems<'a> {
 }
 
 impl<'a> VerifiedItems<'a> {
-    pub fn from_whole(whole: VerifiedWhole<'a>, bump: &'a ScopeStorage<'_>) -> Result<Self, CellsError> {
+    pub fn from_whole(
+        whole: VerifiedWhole<'a>,
+        bump: &'a ScopeStorage<'_>,
+    ) -> Result<Self, CellsError> {
         if whole.section() != Section::Items {
             return Err(CellsError::WholeMismatch);
         }
-        let record = ItemsRecord::open(aligned_ref(whole.bytes(), bump)).map_err(CellsError::Items)?;
+        let record =
+            ItemsRecord::open(aligned_ref(whole.bytes(), bump)).map_err(CellsError::Items)?;
         Ok(Self { record, whole })
     }
 
-    pub fn from_whole_solved<'n: 'a>(whole: VerifiedWhole<'a>, names: &CrateNames<'n>, bump: &'a ScopeStorage<'_>) -> Result<Self, CellsError> {
+    pub fn from_whole_solved<'n: 'a>(
+        whole: VerifiedWhole<'a>,
+        names: &CrateNames<'n>,
+        bump: &'a ScopeStorage<'_>,
+    ) -> Result<Self, CellsError> {
         let mut items = Self::from_whole(whole, bump)?;
         items.record.use_solved_texts(names, bump);
         Ok(items)
@@ -1536,7 +1699,10 @@ struct SectionHashes<'a> {
 type CellRow = ([u8; 16], [u8; 16]);
 
 impl<'a> SectionHashes<'a> {
-    fn collect(krate: [u8; 8], sources: &[(Section, &'a [u8])]) -> Result<(Self, usize), CellsError> {
+    fn collect(
+        krate: [u8; 8],
+        sources: &[(Section, &'a [u8])],
+    ) -> Result<(Self, usize), CellsError> {
         let mut out = Self::default();
         let mut hashed = 0;
         for &(section, bytes) in sources {
@@ -1545,10 +1711,14 @@ impl<'a> SectionHashes<'a> {
             let duplicated = match section {
                 Section::Names => out.names.replace(whole).is_some(),
                 Section::Items => out.items.replace(whole).is_some(),
-                Section::Expansions => out.expansions.replace(VerifiedExpansions::from_whole(whole)?).is_some(),
+                Section::Expansions => {
+                    out.expansions.replace(VerifiedExpansions::from_whole(whole)?).is_some()
+                }
             };
             if duplicated {
-                return Err(CellsError::TwoUnderOneKey { key: NameCell::Whole { krate, section }.key() });
+                return Err(CellsError::TwoUnderOneKey {
+                    key: NameCell::Whole { krate, section }.key(),
+                });
             }
         }
         Ok((out, hashed))
@@ -1560,7 +1730,10 @@ impl<'a> SectionHashes<'a> {
 
     fn rows(&self, krate: [u8; 8], rows: &mut Vec<CellRow>) {
         for whole in [self.names, self.items, self.expansion_whole()].into_iter().flatten() {
-            rows.push((NameCell::Whole { krate, section: whole.section() }.key(), whole.cell_digest()));
+            rows.push((
+                NameCell::Whole { krate, section: whole.section() }.key(),
+                whole.cell_digest(),
+            ));
         }
     }
 }
@@ -1568,13 +1741,22 @@ impl<'a> SectionHashes<'a> {
 /// The cell table of a crate just solved, from the two records written of it: what the crate's
 /// `CrateScope` record files beside them (blaze-cli names.rs). Item texts are read from the
 /// solve's own files and expansions; each of `wholes` is a [`NameCell::Whole`].
-pub fn crate_table<'n, 'i, 'b>(names: &CrateNames<'n>, names_record: &[u8], items_record: &'i [u8], wholes: &[(Section, &[u8])], bump: &'b ScopeStorage<'b>) -> Result<Vec<u8>, CellsError>
+pub fn crate_table<'n, 'i, 'b>(
+    names: &CrateNames<'n>,
+    names_record: &[u8],
+    items_record: &'i [u8],
+    wholes: &[(Section, &[u8])],
+    bump: &'b ScopeStorage<'b>,
+) -> Result<Vec<u8>, CellsError>
 where
     'n: 'i,
     'b: 'i,
 {
-    let record = NamesRecord::open(Verified::check(aligned_ref(names_record, bump)).map_err(CellsError::Names)?);
-    let mut items = ItemsRecord::open(aligned_ref(items_record, bump)).map_err(CellsError::Items)?;
+    let record = NamesRecord::open(
+        Verified::check(aligned_ref(names_record, bump)).map_err(CellsError::Names)?,
+    );
+    let mut items =
+        ItemsRecord::open(aligned_ref(items_record, bump)).map_err(CellsError::Items)?;
     items.use_solved_texts(names, bump);
     let read = |of: TextOf<'_>| -> Option<&'i str> { solved_text(names, of) };
     table(&record, Some((&items, &read)), wholes)
@@ -1583,7 +1765,9 @@ where
 fn solved_text<'n>(names: &CrateNames<'n>, of: TextOf<'_>) -> Option<&'n str> {
     match of {
         TextOf::File { index, .. } => names.files.get((index) as usize).map(|file| file.text),
-        TextOf::Expansion { call } => names.expansions.get(&call).and_then(|expansion| expansion.made).map(|made| made.text),
+        TextOf::Expansion { call } => {
+            names.expansions.get(&call).and_then(|expansion| expansion.made).map(|made| made.text)
+        }
     }
 }
 
@@ -1610,7 +1794,11 @@ where
 /// [`TABLE_ROW`]-byte rows. With `items`, its rows' cells too (every item and module key,
 /// every owner's members, every expansion); each of `wholes` is a [`NameCell::Whole`] over
 /// those bytes.
-pub fn table<'a>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>, wholes: &[(Section, &[u8])]) -> Result<Vec<u8>, CellsError> {
+pub fn table<'a>(
+    record: &NamesRecord<'_>,
+    items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
+    wholes: &[(Section, &[u8])],
+) -> Result<Vec<u8>, CellsError> {
     let (directory, _) = CellDirectory::from_raw_table(record, items, wholes)?;
     directory.write_flat_rows(directory.current_root())
 }
@@ -1648,7 +1836,9 @@ impl CellDirectory {
     }
 
     /// Seed a directory using only previously verified section digests.
-    pub fn from_snapshot(snapshot: &DirtySnapshot<'_, '_, '_>) -> Result<(Self, PublishStats), CellsError> {
+    pub fn from_snapshot(
+        snapshot: &DirtySnapshot<'_, '_, '_>,
+    ) -> Result<(Self, PublishStats), CellsError> {
         let (mut directory, stats) = snapshot.records.build()?;
         directory.current_root.snapshot_fingerprint = Some(snapshot.fingerprint());
         Ok((directory, stats))
@@ -1666,7 +1856,8 @@ impl TableRecords<'_, '_, '_> {
             .saturating_add(record.enums().len())
             .saturating_add(1)
             .saturating_add(items.map_or(0, |(it, _)| {
-                it.items().saturating_mul(3)
+                it.items()
+                    .saturating_mul(3)
                     .saturating_add(it.modules().saturating_mul(2))
                     .saturating_add(it.expansions())
                     .saturating_add(it.owned_members())
@@ -1685,19 +1876,26 @@ impl TableRecords<'_, '_, '_> {
                 rows.push((NameCell::Module { module }.key(), cell_digest(digest)));
             }
             if let Some(view) = scope {
-                rows.push((NameCell::Textual { module }.key(), cell_digest(textual_cell_digest(view))));
+                rows.push((
+                    NameCell::Textual { module }.key(),
+                    cell_digest(textual_cell_digest(view)),
+                ));
                 for entry in view.bindings() {
                     let cell = NameCell::Binding { module, name: cell_key(entry.ns, entry.name) };
                     rows.push((cell.key(), cell_digest(binding_digest(entry.binding))));
                 }
             }
-        }).map_err(CellsError::Names)?;
+        })
+        .map_err(CellsError::Names)?;
         for owner in record.enums() {
             if let Some(digest) = variants_digest(record, owner) {
                 rows.push((NameCell::Variants { owner }.key(), cell_digest(digest)));
             }
         }
-        rows.push((NameCell::Root { krate: record.key().prefix() }.key(), cell_digest(root_digest(record))));
+        rows.push((
+            NameCell::Root { krate: record.key().prefix() }.key(),
+            cell_digest(root_digest(record)),
+        ));
         CellDirectory::seed(&mut rows)
     }
 }
@@ -1707,10 +1905,17 @@ fn encode_rows(rows: &mut [CellRow]) -> Result<Vec<u8>, CellsError> {
     directory.write_flat_rows(directory.current_root())
 }
 
-fn expansion_rows(items: &ItemsRecord<'_>, hashes: &SectionHashes<'_>, rows: &mut Vec<CellRow>) -> Result<(), CellsError> {
+fn expansion_rows(
+    items: &ItemsRecord<'_>,
+    hashes: &SectionHashes<'_>,
+    rows: &mut Vec<CellRow>,
+) -> Result<(), CellsError> {
     for i in 0..items.expansions() {
         if let Some(row) = items.expansion_at(i) {
-            if let Some(digest) = expansion_digest(Some(row), hashes.expansions.as_ref().map(|proof| &proof.directory))? {
+            if let Some(digest) = expansion_digest(
+                Some(row),
+                hashes.expansions.as_ref().map(|proof| &proof.directory),
+            )? {
                 rows.push((NameCell::Expansion { call: row.call }.key(), cell_digest(digest)));
             }
         }
@@ -1732,7 +1937,9 @@ fn item_rows<'a>(
     for i in 0..items.items() {
         if let Some(row) = items.item_at(i).map_err(CellsError::Items)? {
             item_keys.push(row.key);
-            if let Some(members) = items.members_for_item(&mut owner, row.key).map_err(CellsError::Items)? {
+            if let Some(members) =
+                items.members_for_item(&mut owner, row.key).map_err(CellsError::Items)?
+            {
                 let digest = members_digest(items, members, read).map_err(CellsError::Items)?;
                 rows.push((NameCell::Members { owner: row.key }.key(), cell_digest(digest)));
             }
@@ -1759,13 +1966,19 @@ fn item_rows<'a>(
             1 => items.module_at(mm.start).map_err(CellsError::Items)?,
             2.. => items.module(key).map_err(CellsError::Items)?,
         };
-        if let Some(digest) = item_rows_digest(items, item, module, read).map_err(CellsError::Items)? {
+        if let Some(digest) =
+            item_rows_digest(items, item, module, read).map_err(CellsError::Items)?
+        {
             rows.push((NameCell::Item { key }.key(), cell_digest(digest)));
         }
     }
     // MemberOf takes the last row of each run, exactly as member_owner does.
     let mut i = 0;
-    let mut next = if items.owned_members() == 0 { None } else { items.owned_key_at(0).map_err(CellsError::Items)? };
+    let mut next = if items.owned_members() == 0 {
+        None
+    } else {
+        items.owned_key_at(0).map_err(CellsError::Items)?
+    };
     while let Some(member) = next {
         while next == Some(member) {
             i += 1;
@@ -1802,7 +2015,9 @@ fn item_rows<'a>(
             return Err(CellsError::Unsorted { what });
         }
     }
-    while let Some(first) = lists.iter().filter_map(|list| list.first()).min().copied().map(first_16) {
+    while let Some(first) =
+        lists.iter().filter_map(|list| list.first()).min().copied().map(first_16)
+    {
         if let Some(digest) = take_beginning(first, &mut lists) {
             rows.push((NameCell::Beginning { first }.key(), cell_digest(digest)));
         }
@@ -1834,7 +2049,12 @@ fn item_rows<'a>(
     Ok(())
 }
 
-fn delta(rows: &mut Vec<CellDelta>, key: [u8; 16], before: Option<[u8; 16]>, after: Option<[u8; 16]>) {
+fn delta(
+    rows: &mut Vec<CellDelta>,
+    key: [u8; 16],
+    before: Option<[u8; 16]>,
+    after: Option<[u8; 16]>,
+) {
     if before != after {
         rows.push(CellDelta { key, op: after.map_or(CellOp::Remove, CellOp::Set) });
     }
@@ -1842,20 +2062,33 @@ fn delta(rows: &mut Vec<CellDelta>, key: [u8; 16], before: Option<[u8; 16]>, aft
 
 type ModuleCells<'m> = (bool, Option<Ancestry>, Option<ScopeView<'m>>);
 
-fn module_cells<'m>(record: &NamesRecord<'m>) -> Result<Vec<(ItemKey, ModuleCells<'m>)>, CellsError> {
+fn module_cells<'m>(
+    record: &NamesRecord<'m>,
+) -> Result<Vec<(ItemKey, ModuleCells<'m>)>, CellsError> {
     let mut rows = Vec::with_capacity(record.modules().len());
     each_ancestry(record, |module, anonymous, chain, scope| {
         rows.push((module, (anonymous, chain, scope)));
-    }).map_err(CellsError::Names)?;
+    })
+    .map_err(CellsError::Names)?;
     Ok(rows)
 }
 
-fn diff_names(old: &NamesRecord<'_>, new: &NamesRecord<'_>, out: &mut Vec<CellDelta>) -> Result<(), CellsError> {
+fn diff_names(
+    old: &NamesRecord<'_>,
+    new: &NamesRecord<'_>,
+    out: &mut Vec<CellDelta>,
+) -> Result<(), CellsError> {
     let left = module_cells(old)?;
     let right = module_cells(new)?;
     merge_rows(left.iter().copied(), right.iter().copied(), |module, before, after| {
-        let structural = |(anonymous, chain, scope)| module_digest(chain, anonymous, scope).map(cell_digest);
-        delta(out, NameCell::Module { module }.key(), before.and_then(structural), after.and_then(structural));
+        let structural =
+            |(anonymous, chain, scope)| module_digest(chain, anonymous, scope).map(cell_digest);
+        delta(
+            out,
+            NameCell::Module { module }.key(),
+            before.and_then(structural),
+            after.and_then(structural),
+        );
         let a = before.and_then(|row| row.2);
         let b = after.and_then(|row| row.2);
         let textual = |view| cell_digest(textual_cell_digest(view));
@@ -1872,11 +2105,18 @@ fn diff_names(old: &NamesRecord<'_>, new: &NamesRecord<'_>, out: &mut Vec<CellDe
             },
         );
     });
-    merge_rows(old.enums().map(|key| (key, ())), new.enums().map(|key| (key, ())), |owner, a, b| {
-        delta(out, NameCell::Variants { owner }.key(),
-            a.and_then(|()| variants_digest(old, owner)).map(cell_digest),
-            b.and_then(|()| variants_digest(new, owner)).map(cell_digest));
-    });
+    merge_rows(
+        old.enums().map(|key| (key, ())),
+        new.enums().map(|key| (key, ())),
+        |owner, a, b| {
+            delta(
+                out,
+                NameCell::Variants { owner }.key(),
+                a.and_then(|()| variants_digest(old, owner)).map(cell_digest),
+                b.and_then(|()| variants_digest(new, owner)).map(cell_digest),
+            );
+        },
+    );
     Ok(())
 }
 
@@ -1886,7 +2126,12 @@ fn diff_rows(old: &[CellRow], new: &[CellRow], out: &mut Vec<CellDelta>) -> Resu
     if old == new {
         return Ok(());
     }
-    let mut index = { Map::<[u8; 16], Option<[u8; 16]>, foldhash::fast::FixedState>::with_capacity_and_hasher(old.len(), foldhash::fast::FixedState::default()) };
+    let mut index = {
+        Map::<[u8; 16], Option<[u8; 16]>, foldhash::fast::FixedState>::with_capacity_and_hasher(
+            old.len(),
+            foldhash::fast::FixedState::default(),
+        )
+    };
     for &(key, digest) in old {
         let prior = { index.insert(key, Some(digest)) };
         if prior.is_some() {
@@ -1935,7 +2180,10 @@ impl<'r, 'i> TableText<'r, 'i> {
         }
     }
 
-    fn bind(items: &ItemsRecord<'i>, read: ReadText<'r, 'i>) -> Result<(Self, ContentId), CellsError> {
+    fn bind(
+        items: &ItemsRecord<'i>,
+        read: ReadText<'r, 'i>,
+    ) -> Result<(Self, ContentId), CellsError> {
         static TEXTS: Domain = Domain::new("blaze v2 names dirty texts 1");
         let mut h = Hasher::of(&TEXTS);
         let mut root = None;
@@ -1947,21 +2195,29 @@ impl<'r, 'i> TableText<'r, 'i> {
         };
         for i in 0..items.files() {
             let index = pool_index(i)?;
-            let file = items.file(index).map_err(CellsError::Items)?
+            let file = items
+                .file(index)
+                .map_err(CellsError::Items)?
                 .ok_or(CellsError::Items(ItemsRecordError::Short { what: "a file row", at: i }))?;
             let text = read(TextOf::File { index, path: file.path });
             if index == 0 {
                 root = text;
             }
-            h.update(&[0]).update(&index.to_le_bytes()).part(file.path.as_str().as_bytes()).id(&file.id);
+            h.update(&[0])
+                .update(&index.to_le_bytes())
+                .part(file.path.as_str().as_bytes())
+                .id(&file.id);
             add_text(&mut h, text);
         }
         for i in 0..items.expansions() {
-            let row = items.expansion_at(i)
-                .ok_or(CellsError::Items(ItemsRecordError::Short { what: "an expansion row", at: i }))?;
+            let row = items.expansion_at(i).ok_or(CellsError::Items(ItemsRecordError::Short {
+                what: "an expansion row",
+                at: i,
+            }))?;
             let text = read(TextOf::Expansion { call: row.call });
             // A previous bind may have pinned this expansion without consulting this reader.
-            let pinned = items.whole(crate::resolve::At::Expansion(row.call), &|_| text)
+            let pinned = items
+                .whole(crate::resolve::At::Expansion(row.call), &|_| text)
                 .map_err(CellsError::Items)?;
             if text != Some(pinned) {
                 return Err(CellsError::SnapshotMismatch);
@@ -2043,7 +2299,10 @@ impl TableRecords<'_, '_, '_> {
                 expansion_rows(items, &self.hashes, rows)?;
             }
             if changes.items || changes.names {
-                rows.push((NameCell::Links { krate }.key(), cell_digest(links_digest(self.record, items)?)));
+                rows.push((
+                    NameCell::Links { krate }.key(),
+                    cell_digest(links_digest(self.record, items)?),
+                ));
             }
         }
         Ok(())
@@ -2066,10 +2325,15 @@ pub fn diff_dirty_cells(
     let different_crate = prev.record.key() != next.record.key();
     // Comparing VerifiedWhole directly would walk the section bytes on a digest hit.
     let changes = SectionChanges {
-        names: different_crate || prev.hashes.names.map(VerifiedWhole::digest) != next.hashes.names.map(VerifiedWhole::digest),
-        items: different_crate || texts_changed
-            || prev.hashes.items.map(VerifiedWhole::digest) != next.hashes.items.map(VerifiedWhole::digest),
-        expansions: prev.hashes.expansion_whole().map(VerifiedWhole::digest) != next.hashes.expansion_whole().map(VerifiedWhole::digest),
+        names: different_crate
+            || prev.hashes.names.map(VerifiedWhole::digest)
+                != next.hashes.names.map(VerifiedWhole::digest),
+        items: different_crate
+            || texts_changed
+            || prev.hashes.items.map(VerifiedWhole::digest)
+                != next.hashes.items.map(VerifiedWhole::digest),
+        expansions: prev.hashes.expansion_whole().map(VerifiedWhole::digest)
+            != next.hashes.expansion_whole().map(VerifiedWhole::digest),
     };
     let mut out = Vec::new();
     if !changes.names && !changes.items && !changes.expansions {
@@ -2404,30 +2668,55 @@ impl<'l, N: Name, W: World<N>> World<N> for Logged<'l, W> {
 
 /// The digest `key` holds in a crate's names, read from the record itself rather than its
 /// table: the second home a test holds the table to ([`table`] over the same record).
-pub fn seen_by_record<'a>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>, wholes: &[(Section, &[u8])], cell: NameCell) -> Result<Option<ContentId>, CellsError> {
+pub fn seen_by_record<'a>(
+    record: &NamesRecord<'_>,
+    items: Option<(&ItemsRecord<'a>, ReadText<'_, 'a>)>,
+    wholes: &[(Section, &[u8])],
+    cell: NameCell,
+) -> Result<Option<ContentId>, CellsError> {
     let items_of = || items.map(|(items, _)| items).ok_or(CellsError::NoItemsRecord);
     let read_of = || items.map(|(_, read)| read).ok_or(CellsError::NoItemsRecord);
     let out = match cell {
         NameCell::Binding { module, name } => {
-            let Some(view) = record.try_scope(module).map_err(CellsError::Names)? else { return Ok(None) };
-            view.bindings().find(|entry| cell_key(entry.ns, entry.name) == name).map(|entry| binding_digest(entry.binding))
+            let Some(view) = record.try_scope(module).map_err(CellsError::Names)? else {
+                return Ok(None);
+            };
+            view.bindings()
+                .find(|entry| cell_key(entry.ns, entry.name) == name)
+                .map(|entry| binding_digest(entry.binding))
         }
-        NameCell::Module { module } => module_digest(Ancestry::read(record, module), record.anonymous(module), record.try_scope(module).map_err(CellsError::Names)?),
-        NameCell::Textual { module } => record.try_scope(module).map_err(CellsError::Names)?.map(textual_cell_digest),
+        NameCell::Module { module } => module_digest(
+            Ancestry::read(record, module),
+            record.anonymous(module),
+            record.try_scope(module).map_err(CellsError::Names)?,
+        ),
+        NameCell::Textual { module } => {
+            record.try_scope(module).map_err(CellsError::Names)?.map(textual_cell_digest)
+        }
         NameCell::Root { krate } => (krate == record.key().prefix()).then(|| root_digest(record)),
         NameCell::Variants { owner } => variants_digest(record, owner),
-        NameCell::Item { key } => item_digest(items_of()?, key, read_of()?).map_err(CellsError::Items)?,
+        NameCell::Item { key } => {
+            item_digest(items_of()?, key, read_of()?).map_err(CellsError::Items)?
+        }
         NameCell::Members { owner } => {
             let items = items_of()?;
             let read = read_of()?;
             match items.members(owner).map_err(CellsError::Items)? {
-                Some(members) => Some(members_digest(items, members, read).map_err(CellsError::Items)?),
+                Some(members) => {
+                    Some(members_digest(items, members, read).map_err(CellsError::Items)?)
+                }
                 None => None,
             }
         }
-        NameCell::Expansion { call } => expansion_digest(items_of()?.expansion(call), directory_of(wholes)?.as_ref())?,
-        NameCell::Whole { section, .. } => wholes.iter().find(|(s, _)| *s == section).map(|(s, bytes)| whole_digest(*s, bytes)),
-        NameCell::MemberOf { member } => items_of()?.member_owner(member).map_err(CellsError::Items)?.map(member_of_digest),
+        NameCell::Expansion { call } => {
+            expansion_digest(items_of()?.expansion(call), directory_of(wholes)?.as_ref())?
+        }
+        NameCell::Whole { section, .. } => {
+            wholes.iter().find(|(s, _)| *s == section).map(|(s, bytes)| whole_digest(*s, bytes))
+        }
+        NameCell::MemberOf { member } => {
+            items_of()?.member_owner(member).map_err(CellsError::Items)?.map(member_of_digest)
+        }
         NameCell::VariantOf { variant } => {
             let items = items_of()?;
             let (run, n) = variant_rows_of(items, variant).map_err(CellsError::Items)?;
@@ -2440,23 +2729,41 @@ pub fn seen_by_record<'a>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<
             }
         }
         NameCell::Beginning { first } => beginning_by_record(items_of()?, first)?,
-        NameCell::Lang { krate } if krate == record.key().prefix() => lang_digest(items_of()?).map_err(CellsError::Items)?,
+        NameCell::Lang { krate } if krate == record.key().prefix() => {
+            lang_digest(items_of()?).map_err(CellsError::Items)?
+        }
         NameCell::Lang { .. } => None,
-        NameCell::Incoherent { krate } if krate == record.key().prefix() => incoherent_digest(items_of()?),
+        NameCell::Incoherent { krate } if krate == record.key().prefix() => {
+            incoherent_digest(items_of()?)
+        }
         NameCell::Incoherent { .. } => None,
-        NameCell::InternalSymbols { krate } if krate == record.key().prefix() => internal_symbols_digest(items_of()?, read_of()?).map_err(CellsError::Items)?,
+        NameCell::InternalSymbols { krate } if krate == record.key().prefix() => {
+            internal_symbols_digest(items_of()?, read_of()?).map_err(CellsError::Items)?
+        }
         NameCell::InternalSymbols { .. } => None,
-        NameCell::Links { krate } if krate == record.key().prefix() => Some(links_digest(record, items_of()?)?),
+        NameCell::Links { krate } if krate == record.key().prefix() => {
+            Some(links_digest(record, items_of()?)?)
+        }
         NameCell::Links { .. } => None,
-        NameCell::ImplRows { krate } if krate == record.key().prefix() => impl_rows_digest(items_of()?).map_err(CellsError::Items)?,
+        NameCell::ImplRows { krate } if krate == record.key().prefix() => {
+            impl_rows_digest(items_of()?).map_err(CellsError::Items)?
+        }
         NameCell::ImplRows { .. } => None,
-        NameCell::Files { krate } if krate == record.key().prefix() => files_digest(items_of()?).map_err(CellsError::Items)?,
+        NameCell::Files { krate } if krate == record.key().prefix() => {
+            files_digest(items_of()?).map_err(CellsError::Items)?
+        }
         NameCell::Files { .. } => None,
-        NameCell::Extensions { krate } if krate == record.key().prefix() => extensions_digest(items_of()?, read_of()?).map_err(CellsError::Items)?,
+        NameCell::Extensions { krate } if krate == record.key().prefix() => {
+            extensions_digest(items_of()?, read_of()?).map_err(CellsError::Items)?
+        }
         NameCell::Extensions { .. } => None,
-        NameCell::CfgAtoms { krate } if krate == record.key().prefix() => cfg_atoms_digest(items_of()?).map_err(CellsError::Items)?,
+        NameCell::CfgAtoms { krate } if krate == record.key().prefix() => {
+            cfg_atoms_digest(items_of()?).map_err(CellsError::Items)?
+        }
         NameCell::CfgAtoms { .. } => None,
-        NameCell::Exports { krate } if krate == record.key().prefix() => exports_digest(items_of()?, read_of()?).map_err(CellsError::Items)?,
+        NameCell::Exports { krate } if krate == record.key().prefix() => {
+            exports_digest(items_of()?, read_of()?).map_err(CellsError::Items)?
+        }
         NameCell::Exports { .. } => None,
     };
     Ok(out.map(norm_digest))
@@ -2464,11 +2771,31 @@ pub fn seen_by_record<'a>(record: &NamesRecord<'_>, items: Option<(&ItemsRecord<
 
 /// `Beginning(first)` read from the record by three binary searches, nothing allocated: the
 /// second home of [`beginning_digest`] (equal by construction of the same runs).
-fn beginning_by_record(items: &ItemsRecord<'_>, first: [u8; 16]) -> Result<Option<ContentId>, CellsError> {
-    let item = |i: usize| -> Result<ItemKey, CellsError> { items.item_at(i).map_err(CellsError::Items)?.map(|row| row.key).ok_or(CellsError::Items(ItemsRecordError::Short { what: "the item rows", at: i })) };
-    let module = |i: usize| -> Result<ItemKey, CellsError> { items.module_at(i).map_err(CellsError::Items)?.map(|row| row.key).ok_or(CellsError::Items(ItemsRecordError::Short { what: "the module rows", at: i })) };
-    let variant = |i: usize| -> Result<ItemKey, CellsError> { items.variant_at(i).map_err(CellsError::Items)?.map(|row| row.0).ok_or(CellsError::Items(ItemsRecordError::Short { what: "the variant rows", at: i })) };
-    let lists: [(usize, &dyn Fn(usize) -> Result<ItemKey, CellsError>); 3] = [(items.items(), &item), (items.modules(), &module), (items.variant_rows(), &variant)];
+fn beginning_by_record(
+    items: &ItemsRecord<'_>,
+    first: [u8; 16],
+) -> Result<Option<ContentId>, CellsError> {
+    let item = |i: usize| -> Result<ItemKey, CellsError> {
+        items
+            .item_at(i)
+            .map_err(CellsError::Items)?
+            .map(|row| row.key)
+            .ok_or(CellsError::Items(ItemsRecordError::Short { what: "the item rows", at: i }))
+    };
+    let module =
+        |i: usize| -> Result<ItemKey, CellsError> {
+            items.module_at(i).map_err(CellsError::Items)?.map(|row| row.key).ok_or(
+                CellsError::Items(ItemsRecordError::Short { what: "the module rows", at: i }),
+            )
+        };
+    let variant =
+        |i: usize| -> Result<ItemKey, CellsError> {
+            items.variant_at(i).map_err(CellsError::Items)?.map(|row| row.0).ok_or(
+                CellsError::Items(ItemsRecordError::Short { what: "the variant rows", at: i }),
+            )
+        };
+    let lists: [(usize, &dyn Fn(usize) -> Result<ItemKey, CellsError>); 3] =
+        [(items.items(), &item), (items.modules(), &module), (items.variant_rows(), &variant)];
     let mut h = Hasher::of(&DIGESTS);
     h.update(&[11]);
     let mut any = false;
@@ -2555,9 +2882,19 @@ pub fn mod_names_digest(record: &NamesRecord<'_>, module: ItemKey) -> Option<Con
 
 /// Digest of [`InterfaceCell::ModNames`] for `module`, or `Ok(None)` when `record` holds neither a
 /// chain nor a scope for `module`.
-pub fn try_mod_names_digest(record: &NamesRecord<'_>, module: ItemKey) -> Result<Option<ContentId>, NamesRecordError> {
+pub fn try_mod_names_digest(
+    record: &NamesRecord<'_>,
+    module: ItemKey,
+) -> Result<Option<ContentId>, NamesRecordError> {
     let scope = record.try_scope(module)?;
-    Ok(interface_digests(module, record.anonymous(module), Ancestry::read(record, module), scope, InterfacePart::Names).0)
+    Ok(interface_digests(
+        module,
+        record.anonymous(module),
+        Ancestry::read(record, module),
+        scope,
+        InterfacePart::Names,
+    )
+    .0)
 }
 
 /// Like [`try_mod_exports_digest`], treating scope errors as cache misses.
@@ -2572,9 +2909,19 @@ pub fn mod_exports_digest(record: &NamesRecord<'_>, module: ItemKey) -> Option<C
 /// `ScopeView::refused(&view)`, exported globs, anonymous traits, bindings and possible glob shadows,
 /// and `view.macro_exports()`. Returns `Ok(None)` when `record` holds neither a chain nor a scope for
 /// `module`.
-pub fn try_mod_exports_digest(record: &NamesRecord<'_>, module: ItemKey) -> Result<Option<ContentId>, NamesRecordError> {
+pub fn try_mod_exports_digest(
+    record: &NamesRecord<'_>,
+    module: ItemKey,
+) -> Result<Option<ContentId>, NamesRecordError> {
     let scope = record.try_scope(module)?;
-    Ok(interface_digests(module, record.anonymous(module), Ancestry::read(record, module), scope, InterfacePart::Exports).1)
+    Ok(interface_digests(
+        module,
+        record.anonymous(module),
+        Ancestry::read(record, module),
+        scope,
+        InterfacePart::Exports,
+    )
+    .1)
 }
 
 enum InterfacePart {
@@ -2583,7 +2930,10 @@ enum InterfacePart {
     Both,
 }
 
-fn exported_globs<'a>(view: &ScopeView<'a>, module: ItemKey) -> impl Iterator<Item = blaze_surface::GlobEdge> + 'a {
+fn exported_globs<'a>(
+    view: &ScopeView<'a>,
+    module: ItemKey,
+) -> impl Iterator<Item = blaze_surface::GlobEdge> + 'a {
     ScopeView::globs(view).filter(move |edge| is_exported_vis(module, edge.vis))
 }
 
@@ -2599,8 +2949,13 @@ fn included_binding(filter: Option<ItemKey>, binding: Binding) -> bool {
 }
 
 // The local use ordinal is not observable by importers.
-fn exported_traits<'a>(view: &ScopeView<'a>, module: ItemKey) -> impl Iterator<Item = (blaze_surface::Def, blaze_surface::Visibility)> + 'a {
-    view.traits().filter(move |anon| is_exported_vis(module, anon.vis)).map(|anon| (anon.def, anon.vis))
+fn exported_traits<'a>(
+    view: &ScopeView<'a>,
+    module: ItemKey,
+) -> impl Iterator<Item = (blaze_surface::Def, blaze_surface::Visibility)> + 'a {
+    view.traits()
+        .filter(move |anon| is_exported_vis(module, anon.vis))
+        .map(|anon| (anon.def, anon.vis))
 }
 
 fn feed_binding(h: &mut Hasher, entry: blaze_surface::ScopeEntry<&str>) {
@@ -2687,14 +3042,17 @@ pub fn mod_impl_rows_all(
     mod_impl_rows_all_in(items)
 }
 
-fn mod_impl_rows_all_in(items: &ItemsRecord<'_>) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
+fn mod_impl_rows_all_in(
+    items: &ItemsRecord<'_>,
+) -> Result<Vec<(ItemKey, ContentId)>, ItemsRecordError> {
     let n = items.impls();
     if n == 0 {
         return Ok(Vec::new());
     }
     let mut order = Vec::with_capacity(n);
     for i in 0..n {
-        let row = items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
+        let row =
+            items.impl_at(i)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: i })?;
         order.push((row.module, i));
     }
     order.sort_unstable();
@@ -2708,9 +3066,13 @@ fn mod_impl_rows_all_in(items: &ItemsRecord<'_>) -> Result<Vec<(ItemKey, Content
             end += 1;
         }
         let mut h = Hasher::of(&DIGESTS);
-        h.update(&[25]).id(&module.0).update(&u64::try_from(end - start).unwrap_or(u64::MAX).to_le_bytes());
+        h.update(&[25])
+            .id(&module.0)
+            .update(&u64::try_from(end - start).unwrap_or(u64::MAX).to_le_bytes());
         for &(_, idx) in &order[start..end] {
-            let row = items.impl_at(idx)?.ok_or(ItemsRecordError::Short { what: "the impl rows", at: idx })?;
+            let row = items
+                .impl_at(idx)?
+                .ok_or(ItemsRecordError::Short { what: "the impl rows", at: idx })?;
             feed_impl_row(&mut h, &row);
         }
         out.push((module, norm_digest(h.finish())));
@@ -2812,14 +3174,16 @@ fn interface_table_inner<'a>(
     let meta = crate_meta_digest_inner(record, items, cell_table)?;
     rows.push((InterfaceCell::CrateMeta { krate }.key(), cell_digest(meta)));
     each_ancestry(record, |module, anonymous, chain, scope| {
-        let (names, exports) = interface_digests(module, anonymous, chain, scope, InterfacePart::Both);
+        let (names, exports) =
+            interface_digests(module, anonymous, chain, scope, InterfacePart::Both);
         if let Some(d) = names {
             rows.push((InterfaceCell::ModNames { module }.key(), cell_digest(d)));
         }
         if let Some(d) = exports {
             rows.push((InterfaceCell::ModExports { module }.key(), cell_digest(d)));
         }
-    }).map_err(CellsError::Names)?;
+    })
+    .map_err(CellsError::Names)?;
     if let Some((items_rec, _)) = items {
         let impl_mods = mod_impl_rows_all(items_rec).map_err(CellsError::Items)?;
         for (module, d) in impl_mods.iter() {
@@ -2860,14 +3224,21 @@ fn merge_rows<K: Ord + Copy, V: Copy>(
     }
 }
 
-fn bindings<'a>(view: &ScopeView<'a>, exported_from: Option<ItemKey>) -> impl Iterator<Item = ((Namespace, &'a str), Binding)> + 'a {
+fn bindings<'a>(
+    view: &ScopeView<'a>,
+    exported_from: Option<ItemKey>,
+) -> impl Iterator<Item = ((Namespace, &'a str), Binding)> + 'a {
     let filter = exported_from.and_then(|module| binding_filter(view, module));
     view.bindings()
         .filter(move |entry| included_binding(filter, entry.binding))
         .map(|entry| ((entry.ns, entry.name), entry.binding))
 }
 
-fn diff_bindings<'a>(a: &ScopeView<'a>, b: &ScopeView<'a>, exported_from: Option<ItemKey>) -> (bool, u128) {
+fn diff_bindings<'a>(
+    a: &ScopeView<'a>,
+    b: &ScopeView<'a>,
+    exported_from: Option<ItemKey>,
+) -> (bool, u128) {
     let mut traits = false;
     let mut bits = 0;
     let imports = match exported_from {
@@ -2877,9 +3248,10 @@ fn diff_bindings<'a>(a: &ScopeView<'a>, b: &ScopeView<'a>, exported_from: Option
     merge_rows(bindings(a, exported_from), bindings(b, exported_from), |(ns, name), old, new| {
         if old != new {
             bits |= name_bloom_bits(ns, name);
-            traits |= ns == Namespace::Types && (old.map_or(false, |v| v.def.kind == DefKind::Trait)
-                || new.map_or(false, |v| v.def.kind == DefKind::Trait)
-                || (imports && old.is_some() != new.is_some()));
+            traits |= ns == Namespace::Types
+                && (old.map_or(false, |v| v.def.kind == DefKind::Trait)
+                    || new.map_or(false, |v| v.def.kind == DefKind::Trait)
+                    || (imports && old.is_some() != new.is_some()));
         }
     });
     (traits, bits)
@@ -2936,7 +3308,8 @@ pub fn diff_module_exports(
         (Some(v), None) | (None, Some(v)) => (true, mod_export_bloom(v, module)),
         (Some(a), Some(b)) => {
             let (traits, mut bits) = diff_bindings(a, b, Some(module));
-            let structural = traits || chain_changed
+            let structural = traits
+                || chain_changed
                 || ScopeView::refused(a) != ScopeView::refused(b)
                 || !exported_globs(a, module).eq(exported_globs(b, module))
                 || !exported_traits(a, module).eq(exported_traits(b, module));
@@ -2969,7 +3342,8 @@ pub fn diff_module_bindings(
     new: &NamesRecord<'_>,
 ) -> Vec<(ItemKey, bool, u128)> {
     diff_modules(old, new, |module| {
-        let (traits, bits) = diff_module_scope(old.scope(module).as_ref(), new.scope(module).as_ref());
+        let (traits, bits) =
+            diff_module_scope(old.scope(module).as_ref(), new.scope(module).as_ref());
         let structural = traits
             || old.chain(module) != new.chain(module)
             || old.no_implicit_prelude(module) != new.no_implicit_prelude(module)
@@ -2987,7 +3361,13 @@ pub fn diff_crate_exports(
     new: &NamesRecord<'_>,
 ) -> Vec<(ItemKey, bool, u128)> {
     diff_modules(old, new, |module| {
-        diff_module_exports(module, old.chain(module), new.chain(module), old.scope(module).as_ref(), new.scope(module).as_ref())
+        diff_module_exports(
+            module,
+            old.chain(module),
+            new.chain(module),
+            old.scope(module).as_ref(),
+            new.scope(module).as_ref(),
+        )
     })
 }
 
@@ -3008,19 +3388,30 @@ fn diff_modules(
 
 #[cfg(test)]
 mod interface_tests {
-use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, diff_module_scope, mod_export_bloom, name_bloom_bits};
+    use super::{
+        InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, diff_module_scope,
+        mod_export_bloom, name_bloom_bits,
+    };
     use crate::names_record::NamesRecordError;
+    use crate::resolve::ScopeStorage;
     use crate::resolve::aligned;
     use blaze_ids::id::{ContentId, ItemKey};
-    use crate::resolve::ScopeStorage;
-    use blaze_surface::{Binding, BindingState, Def, DefKind, Namespace, Origin, RefusedWhy, ScopeBuilder, ScopeEntry, ScopeView, Visibility};
+    use blaze_surface::{
+        Binding, BindingState, Def, DefKind, Namespace, Origin, RefusedWhy, ScopeBuilder,
+        ScopeEntry, ScopeView, Visibility,
+    };
 
     fn key(tag: &str) -> ItemKey {
         ItemKey(ContentId::of("interface cell test key", tag.as_bytes()))
     }
 
-    fn read_scope<'a>(module: ItemKey, bytes: &[u8], bump: &'a ScopeStorage<'a>) -> Result<ScopeView<'a>, NamesRecordError> {
-        ScopeView::read(aligned(bytes, bump)).map_err(|error| NamesRecordError::Scope { module, error })
+    fn read_scope<'a>(
+        module: ItemKey,
+        bytes: &[u8],
+        bump: &'a ScopeStorage<'a>,
+    ) -> Result<ScopeView<'a>, NamesRecordError> {
+        ScopeView::read(aligned(bytes, bump))
+            .map_err(|error| NamesRecordError::Scope { module, error })
     }
 
     fn make_scope<'a>(
@@ -3033,7 +3424,13 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         sb.bindings.extend(bindings.iter().map(|&(ns, name, def, vis)| ScopeEntry {
             ns,
             name,
-            binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+            binding: Binding {
+                def,
+                vis,
+                origin: Origin::Declared,
+                expansion: 0,
+                state: BindingState::Determined,
+            },
         }));
         sb.globs.extend_from_slice(globs);
         sb.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
@@ -3075,7 +3472,8 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         let tr_t = Def { key: key("trait_t"), kind: DefKind::Trait };
         let src_g = key("glob_src");
 
-        let s1_bytes = make_scope(m, &[(Namespace::Values, "alpha", fn_a, Visibility::Public)], &[])?;
+        let s1_bytes =
+            make_scope(m, &[(Namespace::Values, "alpha", fn_a, Visibility::Public)], &[])?;
         let s2_bytes = make_scope(
             m,
             &[
@@ -3095,7 +3493,11 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         let s4_bytes = make_scope(
             m,
             &[(Namespace::Values, "alpha", fn_a, Visibility::Public)],
-            &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
+            &[blaze_surface::GlobEdge {
+                source: Def::module(src_g),
+                vis: Visibility::Public,
+                expansion: 0,
+            }],
         )?;
 
         let v1 = read_scope(m, &s1_bytes, bump)?;
@@ -3125,13 +3527,18 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
     }
 
     #[test]
-    fn export_diff_includes_parent_visibility_and_anonymous_traits() -> Result<(), NamesRecordError> {
+    fn export_diff_includes_parent_visibility_and_anonymous_traits() -> Result<(), NamesRecordError>
+    {
         let arena = crate::resolve::ScopeStorage::default();
         let bump = &arena;
         let module = key("child");
         let parent = Visibility::Restricted(key("parent"));
         let def = Def { key: key("trait"), kind: DefKind::Trait };
-        let local = make_scope(module, &[(Namespace::Types, "T", def, Visibility::Restricted(module))], &[])?;
+        let local = make_scope(
+            module,
+            &[(Namespace::Types, "T", def, Visibility::Restricted(module))],
+            &[],
+        )?;
         let shared = make_scope(module, &[(Namespace::Types, "T", def, parent)], &[])?;
         let a = read_scope(module, &local, bump)?;
         let b = read_scope(module, &shared, bump)?;
@@ -3152,7 +3559,8 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
     }
 
     #[test]
-    fn mod_exports_soundness_covers_chain_refused_and_export_bloom() -> Result<(), NamesRecordError> {
+    fn mod_exports_soundness_covers_chain_refused_and_export_bloom() -> Result<(), NamesRecordError>
+    {
         let arena = crate::resolve::ScopeStorage::default();
         let bump = &arena;
         let root = key("mod_root");
@@ -3182,13 +3590,23 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         let s_glob = make_scope(
             m,
             &[(Namespace::Values, "alpha", fn_a, Visibility::Public)],
-            &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
+            &[blaze_surface::GlobEdge {
+                source: Def::module(src_g),
+                vis: Visibility::Public,
+                expansion: 0,
+            }],
         )?;
         let mut sb_refused = ScopeBuilder::new(m);
         sb_refused.bindings.push(ScopeEntry {
             ns: Namespace::Values,
             name: "alpha",
-            binding: Binding { def: fn_a, vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+            binding: Binding {
+                def: fn_a,
+                vis: Visibility::Public,
+                origin: Origin::Declared,
+                expansion: 0,
+                state: BindingState::Determined,
+            },
         });
         sb_refused.errors.push(blaze_surface::ScopeError::Refused {
             call: key("mac_call"),
@@ -3207,20 +3625,27 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
         let chain2 = [m, key("other_parent"), root];
 
         // Private binding change produces zero export diff!
-        assert_eq!(diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_priv)), (false, 0));
+        assert_eq!(
+            diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_priv)),
+            (false, 0)
+        );
         // Public binding addition produces non-structural export Bloom diff for `gamma`.
-        let (st, bits) = diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_pub2));
+        let (st, bits) =
+            diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_pub2));
         assert!(!st, "adding non-trait public fn is non-structural");
         assert_eq!(bits, name_bloom_bits(Namespace::Values, "gamma"));
         // Chain change marks structural.
-        let (st_c, _) = diff_module_exports(m, Some(&chain1), Some(&chain2), Some(&v_base), Some(&v_base));
+        let (st_c, _) =
+            diff_module_exports(m, Some(&chain1), Some(&chain2), Some(&v_base), Some(&v_base));
         assert!(st_c, "chain change must mark structural");
         // Refused call change marks structural and export bloom becomes u128::MAX.
-        let (st_r, _) = diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_refused));
+        let (st_r, _) =
+            diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_refused));
         assert!(st_r, "refused call change must mark structural");
         assert_eq!(mod_export_bloom(&v_refused, m), u128::MAX);
         // Public glob sets export bloom to u128::MAX and marks structural.
-        let (st_g, _) = diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_glob));
+        let (st_g, _) =
+            diff_module_exports(m, Some(&chain1), Some(&chain1), Some(&v_base), Some(&v_glob));
         assert!(st_g, "exported glob change must mark structural");
         assert_eq!(mod_export_bloom(&v_glob, m), u128::MAX);
         let shadow = make_scope(
@@ -3229,7 +3654,11 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Values, "alpha", fn_a, Visibility::Public),
                 (Namespace::Values, "secret", fn_priv, Visibility::Restricted(m)),
             ],
-            &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
+            &[blaze_surface::GlobEdge {
+                source: Def::module(src_g),
+                vis: Visibility::Public,
+                expansion: 0,
+            }],
         )?;
         let v_shadow = read_scope(m, &shadow, bump)?;
         let changed = (false, name_bloom_bits(Namespace::Values, "secret"));
@@ -3241,7 +3670,11 @@ use super::{InterfaceCell, NameCell, bloom_may_contain, diff_module_exports, dif
                 (Namespace::Values, "alpha", fn_a, Visibility::Public),
                 (Namespace::Types, "T", Def::module(key("T")), Visibility::Restricted(m)),
             ],
-            &[blaze_surface::GlobEdge { source: Def::module(src_g), vis: Visibility::Public, expansion: 0 }],
+            &[blaze_surface::GlobEdge {
+                source: Def::module(src_g),
+                vis: Visibility::Public,
+                expansion: 0,
+            }],
         )?;
         let v_type = read_scope(m, &type_shadow, bump)?;
         let shadowed = (true, name_bloom_bits(Namespace::Types, "T"));
@@ -3312,17 +3745,26 @@ impl CellDirectory {
 
 fn write_directory_offset(bytes: &mut [u8], at: usize, value: usize) -> Result<(), CellsError> {
     let word = u32::try_from(value).map_err(|_| CellsError::NotATable { at })?;
-    bytes.get_mut(at..at + 4).ok_or(CellsError::NotATable { at })?.copy_from_slice(&word.to_le_bytes());
+    bytes
+        .get_mut(at..at + 4)
+        .ok_or(CellsError::NotATable { at })?
+        .copy_from_slice(&word.to_le_bytes());
     Ok(())
 }
 
-fn directory_field<const N: usize>(bytes: &[u8], pos: usize, base: usize) -> Result<[u8; N], CellsError> {
+fn directory_field<const N: usize>(
+    bytes: &[u8],
+    pos: usize,
+    base: usize,
+) -> Result<[u8; N], CellsError> {
     let field = bytes.get(pos..pos + N).ok_or(CellsError::NotATable { at: base + pos })?;
     field.try_into().map_err(|_| CellsError::NotATable { at: base + pos })
 }
 
 fn directory_rows(bytes: &[u8]) -> Result<u32, CellsError> {
-    if directory_field::<4>(bytes, 0, 0)? != DIRECTORY_MAGIC || u32::from_le_bytes(directory_field(bytes, 4, 0)?) != DIRECTORY_VERSION {
+    if directory_field::<4>(bytes, 0, 0)? != DIRECTORY_MAGIC
+        || u32::from_le_bytes(directory_field(bytes, 4, 0)?) != DIRECTORY_VERSION
+    {
         return Err(CellsError::NotATable { at: 0 });
     }
     let rows = u32::from_le_bytes(directory_field(bytes, 8, 0)?);
@@ -3340,7 +3782,9 @@ fn directory_rows(bytes: &[u8]) -> Result<u32, CellsError> {
             return Err(CellsError::NotATable { at: DIRECTORY_HEADER });
         }
     } else {
-        let branch_bytes = bytes.len().checked_sub(DIRECTORY_HEADER + n * LEAF_SIZE + (n - 1) * 4)
+        let branch_bytes = bytes
+            .len()
+            .checked_sub(DIRECTORY_HEADER + n * LEAF_SIZE + (n - 1) * 4)
             .ok_or(CellsError::NotATable { at: 8 })?;
         let branches = branch_bytes / (BRANCH_HEAD + 4);
         if branch_bytes % (BRANCH_HEAD + 4) != 0 || branches >= n || branches * 15 < n - 1 {
@@ -3402,7 +3846,8 @@ fn visit_directory(
         let end = u32::from_le_bytes(directory_field(bytes, offset, base)?) as usize;
         let child = bytes.get(start..end).ok_or(CellsError::NotATable { at: base + offset })?;
         let child_depth = *child.first().ok_or(CellsError::NotATable { at: base + offset })?;
-        if child_depth <= depth || child_depth > LEAF_DEPTH
+        if child_depth <= depth
+            || child_depth > LEAF_DEPTH
             || (child_depth == LEAF_DEPTH && child.len() != LEAF_SIZE)
             || (child_depth < LEAF_DEPTH && child.len() < BRANCH_HEAD + 8 + 2 * LEAF_SIZE)
         {
@@ -3410,7 +3855,11 @@ fn visit_directory(
         }
         // Even an absent edge must be justified by the actual child keys.
         // A damaged mask could otherwise redirect a present key to a miss.
-        let child_key = directory_field::<16>(child, if child_depth == LEAF_DEPTH { 1 } else { 3 }, base + start)?;
+        let child_key = directory_field::<16>(
+            child,
+            if child_depth == LEAF_DEPTH { 1 } else { 3 },
+            base + start,
+        )?;
         if prefix_at(child_key, depth) != prefix || nibble(child_key, depth) != edge {
             return Err(CellsError::NotATable { at: base + start });
         }
@@ -3430,7 +3879,8 @@ pub fn verify_directory(bytes: &[u8]) -> Result<u32, CellsError> {
     let rows = directory_rows(bytes)?;
     let mut leaves = 0;
     if rows != 0 {
-        let body = bytes.get(DIRECTORY_HEADER..).ok_or(CellsError::NotATable { at: DIRECTORY_HEADER })?;
+        let body =
+            bytes.get(DIRECTORY_HEADER..).ok_or(CellsError::NotATable { at: DIRECTORY_HEADER })?;
         visit_directory(body, DIRECTORY_HEADER, None, &mut leaves)?;
     }
     if leaves != rows {
@@ -3461,7 +3911,10 @@ impl<'a> VerifiedDirectory<'a> {
         if self.rows() == 0 {
             return Ok(None);
         }
-        let body = self.bytes().get(DIRECTORY_HEADER..).ok_or(CellsError::NotATable { at: DIRECTORY_HEADER })?;
+        let body = self
+            .bytes()
+            .get(DIRECTORY_HEADER..)
+            .ok_or(CellsError::NotATable { at: DIRECTORY_HEADER })?;
         visit_directory(body, DIRECTORY_HEADER, Some(key), &mut 0)
     }
 }

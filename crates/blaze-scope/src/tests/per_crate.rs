@@ -11,7 +11,10 @@ use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{Edition, ScopeError, Unresolved};
 
 use super::entry::{Texts, input};
-use crate::crate_scope::{CrateScope, CrateScopeError, Ready, read_record, resolve_by_records, resolve_by_records_with, resolve_crate, why_reported};
+use crate::crate_scope::{
+    CrateScope, CrateScopeError, Ready, read_record, resolve_by_records, resolve_by_records_with,
+    resolve_crate, why_reported,
+};
 use crate::graph::Sysroot;
 use crate::prepares::Prepares;
 #[cfg(all(feature = "parallel", feature = "records"))]
@@ -88,14 +91,25 @@ c::from_c!();
 pub use b::nowhere::Gone;
 ";
 
-static TEXTS: Texts = Texts(&[&[("/a/lib.rs", A)], &[("/b/lib.rs", B)], &[("/c/lib.rs", C)], &[("/mac/lib.rs", MAC)], &[("/d/lib.rs", "#![no_core]\npub use b::far;\n")]]);
+static TEXTS: Texts = Texts(&[
+    &[("/a/lib.rs", A)],
+    &[("/b/lib.rs", B)],
+    &[("/c/lib.rs", C)],
+    &[("/mac/lib.rs", MAC)],
+    &[("/d/lib.rs", "#![no_core]\npub use b::far;\n")],
+]);
 
 fn crates() -> [CrateInput<'static>; 4] {
     let mut b = input("b", "/b/lib.rs", &[("c", 2), ("mac", 3)]);
     // The build script's `cargo:rustc-cfg=script_flag`, joined into the cfg as blaze-world does.
     b.cfg = &[("script_flag", None)];
     b.edition = Edition::E2021;
-    [input("a", "/a/lib.rs", &[("b", 1), ("c", 2)]), b, input("c", "/c/lib.rs", &[]), input("mac", "/mac/lib.rs", &[])]
+    [
+        input("a", "/a/lib.rs", &[("b", 1), ("c", 2)]),
+        b,
+        input("c", "/c/lib.rs", &[]),
+        input("mac", "/mac/lib.rs", &[]),
+    ]
 }
 
 /// Each crate's module scopes, by module key, as `Debug` text: what every import and macro
@@ -118,8 +132,14 @@ fn same_as_whole(whole: &Names<'_>, per: &[CrateScope<'_>]) -> Result<(), String
         let w: Vec<String> = scopes_of(c).iter().map(plain).collect();
         let p: Vec<String> = scopes_of(per[i].names).iter().map(plain).collect();
         if w != p {
-            let at = w.iter().zip(p.iter()).position(|(x, y)| x != y).unwrap_or(w.len().min(p.len()));
-            return Err(format!("crate `{}`: scope {at} differs:\nwhole: {:?}\nper:   {:?}", c.name, w.get(at), p.get(at)));
+            let at =
+                w.iter().zip(p.iter()).position(|(x, y)| x != y).unwrap_or(w.len().min(p.len()));
+            return Err(format!(
+                "crate `{}`: scope {at} differs:\nwhole: {:?}\nper:   {:?}",
+                c.name,
+                w.get(at),
+                p.get(at)
+            ));
         }
     }
     Ok(())
@@ -130,12 +150,33 @@ fn crate_by_crate_through_records_answers_as_the_whole_set_and_writes_equal_byte
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = crates();
-    let whole = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let (one, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
-    let (two, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Reversed::default(), &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let whole = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let (one, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (two, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Reversed::default(),
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     same_as_whole(&whole, &one).unwrap_or_else(|e| panic!("{e}"));
     for (x, y) in one.iter().zip(two.iter()) {
-        assert!(x.record[..] == y.record[..], "crate `{}`: its record's bytes differ by fill order", x.names.name);
+        assert!(
+            x.record[..] == y.record[..],
+            "crate `{}`: its record's bytes differ by fill order",
+            x.names.name
+        );
     }
     // The fixture says what it covers: the answers are not all failures.
     let a = &one[0].names;
@@ -143,7 +184,10 @@ fn crate_by_crate_through_records_answers_as_the_whole_set_and_writes_equal_byte
     for name in ["Other", "Thing", "Up", "far", "gated", "wrapped", "made_by_c"] {
         assert!(text.contains(&format!("name: \"{name}\"")), "`{name}` is not bound in a:\n{text}");
     }
-    assert!(!text.contains("name: \"ungated\", binding"), "the script's cfg did not reach b:\n{text}");
+    assert!(
+        !text.contains("name: \"ungated\", binding"),
+        "the script's cfg did not reach b:\n{text}"
+    );
 }
 
 #[test]
@@ -166,20 +210,37 @@ pub mod o {} pub mod p {}
     let frame = crate::resolve::ScopeStorage::default();
     let bump = &frame;
     let prepares = &Prepares::new();
-    let serial = resolve_crate(&input, &[], Sysroot::default(), &texts, 0, &Serial, prepares, bump).expect("serial solve");
+    let serial = resolve_crate(&input, &[], Sysroot::default(), &texts, 0, &Serial, prepares, bump)
+        .expect("serial solve");
     for (parallel, par_workers, write_inner, mapped) in [
-        (false, 4, true, false), (true, 1, true, false),
-        (true, 4, true, true), (true, 4, false, true),
+        (false, 4, true, false),
+        (true, 1, true, false),
+        (true, 4, true, true),
+        (true, 4, false, true),
     ] {
         let par = Reversed::default();
         let opts = ResolveOpts { parallel, par_workers, write_inner };
-        let got = resolve_crate_verified_with(&input, &[], Sysroot::default(), &texts, 0, &par, prepares, opts, bump).expect("reverse solve");
+        let got = resolve_crate_verified_with(
+            &input,
+            &[],
+            Sysroot::default(),
+            &texts,
+            0,
+            &par,
+            prepares,
+            opts,
+            bump,
+        )
+        .expect("reverse solve");
         assert_eq!(par.mapped_write.get(), mapped && cfg!(feature = "parallel"));
         assert_eq!(got.record[..], serial.record[..]);
         Verified::check(aligned(&got.record, bump)).expect("exports and module blooms");
         if write_inner {
             assert_eq!(got.inner[..], serial.inner[..]);
-            assert!(inner_binds(aligned(&got.inner, bump), got.names.root, "private").expect("inner and module blooms"));
+            assert!(
+                inner_binds(aligned(&got.inner, bump), got.names.root, "private")
+                    .expect("inner and module blooms")
+            );
         } else {
             assert!(got.inner.is_empty());
         }
@@ -189,7 +250,18 @@ pub mod o {} pub mod p {}
         let erased = crate::resolve::ScopeStorage::default();
         let par = ThreadPar::new(4);
         let opts = ResolveOpts { parallel: true, par_workers: 4, write_inner: true };
-        let got = resolve_crate_verified_with(&input, &[], Sysroot::default(), &texts, 0, &par, prepares, opts, &erased).expect("threaded solve");
+        let got = resolve_crate_verified_with(
+            &input,
+            &[],
+            Sysroot::default(),
+            &texts,
+            0,
+            &par,
+            prepares,
+            opts,
+            &erased,
+        )
+        .expect("threaded solve");
         assert_eq!(got.record[..], serial.record[..]);
         assert_eq!(got.inner[..], serial.inner[..]);
     }
@@ -212,27 +284,69 @@ fn records_equal_across_workers_and_orders() {
     let bytes = |all: &[CrateScope<'_>]| {
         all.iter()
             .map(|c| {
-                let names = crate::names_record::encode(c.names).unwrap_or_else(|e| panic!("names record of `{}`: {e:?}", c.names.name));
-                let items = crate::items_record::encode(c.names).unwrap_or_else(|e| panic!("items record of `{}`: {e:?}", c.names.name));
-                (c.record.to_vec(), c.inner.to_vec(), crate::asked::encode(c.names.key, &[], &c.asked).to_vec(), names.to_vec(), items.to_vec())
+                let names = crate::names_record::encode(c.names)
+                    .unwrap_or_else(|e| panic!("names record of `{}`: {e:?}", c.names.name));
+                let items = crate::items_record::encode(c.names)
+                    .unwrap_or_else(|e| panic!("items record of `{}`: {e:?}", c.names.name));
+                (
+                    c.record.to_vec(),
+                    c.inner.to_vec(),
+                    crate::asked::encode(c.names.key, &[], &c.asked).to_vec(),
+                    names.to_vec(),
+                    items.to_vec(),
+                )
             })
             .collect::<Vec<_>>()
     };
     for sysroot in [Sysroot::default(), Sysroot { core: Some(CrateId(2)), ..Sysroot::default() }] {
-        let (one, _) = resolve_by_records(&crates, sysroot, &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("one worker: {e:?}"));
+        let (one, _) =
+            resolve_by_records(&crates, sysroot, &TEXTS, &Serial, &Ready::serial(WAIT), bump)
+                .unwrap_or_else(|e| panic!("one worker: {e:?}"));
         let first = bytes(&one);
         // Ranks: the identity, reversed, and two fixed shuffles of the four crates.
         let ranks: [[u32; 4]; 4] = [[0, 1, 2, 3], [3, 2, 1, 0], [2, 0, 3, 1], [1, 3, 0, 2]];
         for rank in &ranks {
-            let ready = Ready { workers: 4, rank: Some(rank), wait: WAIT, hooks: &crate::crate_scope::NoHooks };
-            let (many, _) = resolve_by_records(&crates, sysroot, &TEXTS, &ThreadPar::new(4), &ready, bump).unwrap_or_else(|e| panic!("four workers, ranks {rank:?}: {e:?}"));
+            let ready = Ready {
+                workers: 4,
+                rank: Some(rank),
+                wait: WAIT,
+                hooks: &crate::crate_scope::NoHooks,
+            };
+            let (many, _) =
+                resolve_by_records(&crates, sysroot, &TEXTS, &ThreadPar::new(4), &ready, bump)
+                    .unwrap_or_else(|e| panic!("four workers, ranks {rank:?}: {e:?}"));
             let other = bytes(&many);
             for (i, (a, b)) in first.iter().zip(other.iter()).enumerate() {
-                assert!(a.0 == b.0, "crate `{}`: exports differ, 1 worker vs 4 with ranks {rank:?} (core {:?})", crates[i].name, sysroot.core);
-                assert!(a.1 == b.1, "crate `{}`: inner differs, 1 worker vs 4 with ranks {rank:?} (core {:?})", crates[i].name, sysroot.core);
-                assert!(!a.2.is_empty() && a.2 == b.2, "crate `{}`: read list differs, 1 worker vs 4 with ranks {rank:?} (core {:?})", crates[i].name, sysroot.core);
-                assert!(!a.3.is_empty() && a.3 == b.3, "crate `{}`: names record differs, 1 worker vs 4 with ranks {rank:?} (core {:?})", crates[i].name, sysroot.core);
-                assert!(!a.4.is_empty() && a.4 == b.4, "crate `{}`: items record differs, 1 worker vs 4 with ranks {rank:?} (core {:?})", crates[i].name, sysroot.core);
+                assert!(
+                    a.0 == b.0,
+                    "crate `{}`: exports differ, 1 worker vs 4 with ranks {rank:?} (core {:?})",
+                    crates[i].name,
+                    sysroot.core
+                );
+                assert!(
+                    a.1 == b.1,
+                    "crate `{}`: inner differs, 1 worker vs 4 with ranks {rank:?} (core {:?})",
+                    crates[i].name,
+                    sysroot.core
+                );
+                assert!(
+                    !a.2.is_empty() && a.2 == b.2,
+                    "crate `{}`: read list differs, 1 worker vs 4 with ranks {rank:?} (core {:?})",
+                    crates[i].name,
+                    sysroot.core
+                );
+                assert!(
+                    !a.3.is_empty() && a.3 == b.3,
+                    "crate `{}`: names record differs, 1 worker vs 4 with ranks {rank:?} (core {:?})",
+                    crates[i].name,
+                    sysroot.core
+                );
+                assert!(
+                    !a.4.is_empty() && a.4 == b.4,
+                    "crate `{}`: items record differs, 1 worker vs 4 with ranks {rank:?} (core {:?})",
+                    crates[i].name,
+                    sysroot.core
+                );
             }
         }
     }
@@ -277,9 +391,24 @@ pub mod m {
 use m::Thing as Private;
 pub use m::deep::*;
 ";
-static TEXTS_BODY: Texts = Texts(&[&[("/a/lib.rs", A)], &[("/b/lib.rs", B)], &[("/c/lib.rs", C_BODY)], &[("/mac/lib.rs", MAC)]]);
-static TEXTS_PUB: Texts = Texts(&[&[("/a/lib.rs", A)], &[("/b/lib.rs", B)], &[("/c/lib.rs", C_PUB)], &[("/mac/lib.rs", MAC)]]);
-static TEXTS_PRIV: Texts = Texts(&[&[("/a/lib.rs", A)], &[("/b/lib.rs", B)], &[("/c/lib.rs", C_PRIV)], &[("/mac/lib.rs", MAC)]]);
+static TEXTS_BODY: Texts = Texts(&[
+    &[("/a/lib.rs", A)],
+    &[("/b/lib.rs", B)],
+    &[("/c/lib.rs", C_BODY)],
+    &[("/mac/lib.rs", MAC)],
+]);
+static TEXTS_PUB: Texts = Texts(&[
+    &[("/a/lib.rs", A)],
+    &[("/b/lib.rs", B)],
+    &[("/c/lib.rs", C_PUB)],
+    &[("/mac/lib.rs", MAC)],
+]);
+static TEXTS_PRIV: Texts = Texts(&[
+    &[("/a/lib.rs", A)],
+    &[("/b/lib.rs", B)],
+    &[("/c/lib.rs", C_PRIV)],
+    &[("/mac/lib.rs", MAC)],
+]);
 
 /// The names of the crates whose exports record (what a dependent keys on) and whose inner
 /// record differ between the unedited set and `edited`.
@@ -287,8 +416,24 @@ fn changed_by(edited: &'static Texts) -> (Vec<&'static str>, Vec<&'static str>) 
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = crates();
-    let (before, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
-    let (after, _) = resolve_by_records(&crates, Sysroot::default(), edited, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (before, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (after, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        edited,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     let mut exports = Vec::new();
     let mut inner = Vec::new();
     for (i, (x, y)) in before.iter().zip(after.iter()).enumerate() {
@@ -330,9 +475,20 @@ fn a_record_that_shows_a_private_name_is_caught() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = crates();
-    let whole = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let (leaky, _) = resolve_by_records_with(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), true, bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
-    let caught = same_as_whole(&whole, &leaky).expect_err("a record showing `secret` and `shut` as `pub` was not caught");
+    let whole = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let (leaky, _) = resolve_by_records_with(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        true,
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let caught = same_as_whole(&whole, &leaky)
+        .expect_err("a record showing `secret` and `shut` as `pub` was not caught");
     assert!(caught.contains("crate `a`"), "{caught}");
 }
 
@@ -346,25 +502,43 @@ fn a_path_to_another_crate_s_private_name_is_reported_private() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = crates();
-    let (all, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (all, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     let each: Vec<_> = all.iter().map(|c| c.names).collect();
-    let names = Names::of_crates(&crates, Sysroot::default(), &each).unwrap_or_else(|e| panic!("names: {e:?}"));
+    let names = Names::of_crates(&crates, Sysroot::default(), &each)
+        .unwrap_or_else(|e| panic!("names: {e:?}"));
     let mut seen = Vec::new();
     for r in all[0].names.done.values() {
         for error in r.scope.errors.iter() {
             if let ScopeError::Import { path, segment, why, .. } = error {
                 let at = (*segment) as usize;
-                let written = crate::names::Written { kind: path.kind, segments: &path.segments[..at] };
-                let owner = names.item_at(r.scope.module, blaze_surface::Namespace::Types, written).unwrap_or_else(|e| panic!("the owner of `{:?}`: {e:?}", path.segments));
-                let reported = why_reported(*why, &all[owner.krate].inner, owner.def.key, path.segments[at]).unwrap_or_else(|e| panic!("the inner record: {e:?}"));
+                let written =
+                    crate::names::Written { kind: path.kind, segments: &path.segments[..at] };
+                let owner = names
+                    .item_at(r.scope.module, blaze_surface::Namespace::Types, written)
+                    .unwrap_or_else(|e| panic!("the owner of `{:?}`: {e:?}", path.segments));
+                let reported =
+                    why_reported(*why, &all[owner.krate].inner, owner.def.key, path.segments[at])
+                        .unwrap_or_else(|e| panic!("the inner record: {e:?}"));
                 seen.push((path.segments.join("::"), *why, reported));
             }
         }
     }
     seen.sort();
-    let shut = (String::from("c::m::shut"),Unresolved::NotFound, Unresolved::Private);
+    let shut = (String::from("c::m::shut"), Unresolved::NotFound, Unresolved::Private);
     assert!(seen.contains(&shut), "{seen:?}");
-    assert!(seen.iter().all(|(p, _, reported)| (*reported == Unresolved::Private) == (p.ends_with("shut") || p.ends_with("secret"))), "{seen:?}");
+    assert!(
+        seen.iter().all(|(p, _, reported)| (*reported == Unresolved::Private)
+            == (p.ends_with("shut") || p.ends_with("secret"))),
+        "{seen:?}"
+    );
 }
 
 #[test]
@@ -372,16 +546,32 @@ fn a_dependency_s_reach_is_asked_for_by_key() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = crates();
-    let (all, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (all, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     let prepares = &Prepares::new();
     let b_record = aligned(&all[1].record, bump);
     let b = read_record(b_record).expect("b's record reads");
     let c_key: CrateItemKey = crates[2].key;
-    assert!(b.reaches.contains(&c_key), "b re-exports c's items but its record does not reach c: {:?}", b.reaches);
+    assert!(
+        b.reaches.contains(&c_key),
+        "b re-exports c's items but its record does not reach c: {:?}",
+        b.reaches
+    );
     // `d` names only `b`; `b::far` is c's, through two globs.
-    let d = CrateInput { key: CrateItemKey(ContentId::of("blaze-scope test crate", b"d")), ..input("d", "/d/lib.rs", &[("b", 0)]) };
+    let d = CrateInput {
+        key: CrateItemKey(ContentId::of("blaze-scope test crate", b"d")),
+        ..input("d", "/d/lib.rs", &[("b", 0)])
+    };
     // The records' heads, read in place, ask for what the solve's `Need` asks for, before it.
-    let unmet = crate::crate_scope::unmet_reaches(&[b_record]).unwrap_or_else(|e| panic!("b's head: {e:?}"));
+    let unmet = crate::crate_scope::unmet_reaches(&[b_record])
+        .unwrap_or_else(|e| panic!("b's head: {e:?}"));
     match resolve_crate(&d, &[b_record], Sysroot::default(), &TEXTS, 4, &Serial, prepares, bump) {
         Err(CrateScopeError::Need(keys)) => {
             assert!(keys.contains(&c_key), "d's Need lacks c: {keys:?}");
@@ -393,10 +583,17 @@ fn a_dependency_s_reach_is_asked_for_by_key() {
     if b.reaches.contains(&crates[3].key) {
         deps.push(aligned(&all[3].record, bump));
     }
-    assert!(crate::crate_scope::unmet_reaches(&deps).expect("the heads").is_empty(), "every reach handed: nothing unmet");
-    let done = resolve_crate(&d, &deps, Sysroot::default(), &TEXTS, 4, &Serial, prepares, bump).unwrap_or_else(|e| panic!("d with c's record: {e:?}"));
+    assert!(
+        crate::crate_scope::unmet_reaches(&deps).expect("the heads").is_empty(),
+        "every reach handed: nothing unmet"
+    );
+    let done = resolve_crate(&d, &deps, Sysroot::default(), &TEXTS, 4, &Serial, prepares, bump)
+        .unwrap_or_else(|e| panic!("d with c's record: {e:?}"));
     let text = scopes_of(done.names).join("\n");
-    assert!(text.contains("name: \"far\"") && !text.contains("Unresolved"), "d's `use b::far` through records:\n{text}");
+    assert!(
+        text.contains("name: \"far\"") && !text.contains("Unresolved"),
+        "d's `use b::far` through records:\n{text}"
+    );
 }
 
 /// Reduced from c-kzg 2.1.8 (`bindings/rust/src/bindings/mod.rs`: `include!("./generated.rs");`,
@@ -409,9 +606,18 @@ fn a_dependency_s_reach_is_asked_for_by_key() {
 fn an_include_of_a_package_file_declares_its_items_relative_to_the_calling_file() {
     static KZG: Texts = Texts(&[
         &[
-            ("/kzg/src/lib.rs", "#![no_core]\nmod bindings;\npub use bindings::BYTES_PER_COMMITMENT;\npub use bindings::KZGSettings;\n"),
-            ("/kzg/src/bindings/mod.rs", "#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"./generated.rs\");\n"),
-            ("/kzg/src/bindings/generated.rs", "pub const BYTES_PER_COMMITMENT: usize = 48;\npub struct KZGSettings;\n"),
+            (
+                "/kzg/src/lib.rs",
+                "#![no_core]\nmod bindings;\npub use bindings::BYTES_PER_COMMITMENT;\npub use bindings::KZGSettings;\n",
+            ),
+            (
+                "/kzg/src/bindings/mod.rs",
+                "#[rustc_builtin_macro]\nmacro_rules! include { () => {} }\ninclude!(\"./generated.rs\");\n",
+            ),
+            (
+                "/kzg/src/bindings/generated.rs",
+                "pub const BYTES_PER_COMMITMENT: usize = 48;\npub struct KZGSettings;\n",
+            ),
         ],
         &[("/user/lib.rs", "#![no_core]\npub use kzg::BYTES_PER_COMMITMENT;\n")],
     ]);
@@ -419,10 +625,24 @@ fn an_include_of_a_package_file_declares_its_items_relative_to_the_calling_file(
     kzg.shown_from = "/kzg/";
     let erased = crate::resolve::ScopeStorage::default();
     let crates = [kzg, input("user", "/user/lib.rs", &[("kzg", 0)])];
-    let (done, _) = resolve_by_records(&crates, Sysroot::default(), &KZG, &Serial, &Ready::serial(WAIT), &erased).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (done, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &KZG,
+        &Serial,
+        &Ready::serial(WAIT),
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     for c in &done {
         let text = scopes_of(c.names).join("\n");
-        assert!(text.contains("BYTES_PER_COMMITMENT") && !text.contains("Unresolved") && !text.contains("NotFound"), "crate `{}`: the included items resolve:\n{text}", c.names.name);
+        assert!(
+            text.contains("BYTES_PER_COMMITMENT")
+                && !text.contains("Unresolved")
+                && !text.contains("NotFound"),
+            "crate `{}`: the included items resolve:\n{text}",
+            c.names.name
+        );
     }
 }
 
@@ -462,16 +682,32 @@ fn a_mod_in_an_included_file_is_found_from_the_included_file_s_folder() {
     id.shown_from = "/id/";
     let erased = crate::resolve::ScopeStorage::default();
     let crates = [id];
-    let (done, _) = resolve_by_records(&crates, Sysroot::default(), &ID, &Serial, &Ready::serial(WAIT), &erased).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (done, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &ID,
+        &Serial,
+        &Ready::serial(WAIT),
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     for c in &done {
         let text = scopes_of(c.names).join("\n");
         let notes = format!("{:?}", c.names.notes);
         assert!(
-            text.contains("PublicKey") && text.contains("Leaf") && !text.contains("Decoy") && !text.contains("Unresolved") && !text.contains("NotFound"),
+            text.contains("PublicKey")
+                && text.contains("Leaf")
+                && !text.contains("Decoy")
+                && !text.contains("Unresolved")
+                && !text.contains("NotFound"),
             "crate `{}`: the names of the included file's modules resolve:\n{text}\nnotes: {notes}",
             c.names.name
         );
-        assert!(!notes.contains("Made {"), "crate `{}`: every module the included file writes is made: {notes}", c.names.name);
+        assert!(
+            !notes.contains("Made {"),
+            "crate `{}`: every module the included file writes is made: {notes}",
+            c.names.name
+        );
     }
 }
 
@@ -494,21 +730,41 @@ fn an_include_of_a_concat_of_env_out_dir_reads_the_build_script_s_file() {
     ]);
     let mut outputs = blaze_build_script::outputs::Outputs::new_in("/out");
     outputs
-        .add_file("private.rs", b"pub mod serde_core_private { pub struct Content; }\n", blaze_build_script::outputs::FileLimits::DEFAULT)
+        .add_file(
+            "private.rs",
+            b"pub mod serde_core_private { pub struct Content; }\n",
+            blaze_build_script::outputs::FileLimits::DEFAULT,
+        )
         .unwrap_or_else(|e| panic!("the record's file: {e:?}"));
     let mut bytes = std::vec::Vec::new();
-    {  outputs.encode(&mut bytes); }
+    {
+        outputs.encode(&mut bytes);
+    }
     let bytes: &'static [u8] = Vec::leak(bytes.as_slice().to_vec());
-    let record = blaze_build_script::outputs::OutputsRef::open(bytes).unwrap_or_else(|e| panic!("the record opens: {e:?}"));
+    let record = blaze_build_script::outputs::OutputsRef::open(bytes)
+        .unwrap_or_else(|e| panic!("the record opens: {e:?}"));
     let mut serde = input("serde", "/serde/src/lib.rs", &[]);
     serde.shown_from = "/serde/";
     serde.script = Some(record);
     let erased = crate::resolve::ScopeStorage::default();
     let crates = [serde, input("user", "/user/lib.rs", &[("serde", 0)])];
-    let (done, _) = resolve_by_records(&crates, Sysroot::default(), &SERDE, &Serial, &Ready::serial(WAIT), &erased).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (done, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &SERDE,
+        &Serial,
+        &Ready::serial(WAIT),
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     for c in &done {
         let text = scopes_of(c.names).join("\n");
-        assert!(text.contains("Content") && !text.contains("Unresolved") && !text.contains("NotFound"), "crate `{}`: the included items resolve:\n{text}\nnotes: {:?}", c.names.name, c.names.notes);
+        assert!(
+            text.contains("Content") && !text.contains("Unresolved") && !text.contains("NotFound"),
+            "crate `{}`: the included items resolve:\n{text}\nnotes: {:?}",
+            c.names.name,
+            c.names.notes
+        );
     }
 }
 
@@ -525,8 +781,14 @@ fn an_include_of_a_concat_of_env_out_dir_reads_the_build_script_s_file() {
 fn an_inline_module_s_path_is_a_directory_relative_to_its_file_s_folder() {
     static OTEL: Texts = Texts(&[
         &[
-            ("/otel/src/lib.rs", "#![no_core]\nmod proto;\npub use proto::tonic::metrics::v1::Exemplar;\n"),
-            ("/otel/src/proto.rs", "#[path = \"proto/tonic\"]\npub mod tonic {\n    #[path = \"\"]\n    pub mod metrics {\n        #[path = \"opentelemetry.proto.metrics.v1.rs\"]\n        pub mod v1;\n    }\n}\n"),
+            (
+                "/otel/src/lib.rs",
+                "#![no_core]\nmod proto;\npub use proto::tonic::metrics::v1::Exemplar;\n",
+            ),
+            (
+                "/otel/src/proto.rs",
+                "#[path = \"proto/tonic\"]\npub mod tonic {\n    #[path = \"\"]\n    pub mod metrics {\n        #[path = \"opentelemetry.proto.metrics.v1.rs\"]\n        pub mod v1;\n    }\n}\n",
+            ),
             ("/otel/src/proto/tonic/opentelemetry.proto.metrics.v1.rs", "pub struct Exemplar;\n"),
         ],
         &[("/user/lib.rs", "#![no_core]\npub use otel::Exemplar;\n")],
@@ -535,10 +797,22 @@ fn an_inline_module_s_path_is_a_directory_relative_to_its_file_s_folder() {
     otel.shown_from = "/otel/";
     let erased = crate::resolve::ScopeStorage::default();
     let crates = [otel, input("user", "/user/lib.rs", &[("otel", 0)])];
-    let (done, _) = resolve_by_records(&crates, Sysroot::default(), &OTEL, &Serial, &Ready::serial(WAIT), &erased).unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (done, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &OTEL,
+        &Serial,
+        &Ready::serial(WAIT),
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     for c in &done {
         let text = scopes_of(c.names).join("\n");
-        assert!(text.contains("Exemplar") && !text.contains("Unresolved") && !text.contains("NotFound"), "crate `{}`: the module under the inline `#[path]` resolves:\n{text}", c.names.name);
+        assert!(
+            text.contains("Exemplar") && !text.contains("Unresolved") && !text.contains("NotFound"),
+            "crate `{}`: the module under the inline `#[path]` resolves:\n{text}",
+            c.names.name
+        );
     }
 }
 
@@ -547,7 +821,10 @@ fn an_inline_module_s_path_is_a_directory_relative_to_its_file_s_folder() {
 static TEXTS_SHUT: Texts = Texts(&[
     &[("/a/lib.rs", A)],
     &[("/b/lib.rs", B)],
-    &[("/c/lib.rs", "#![no_core]\n#[macro_export]\nmacro_rules! from_c { () => { pub fn made_by_c() {} } }\npub mod m {\n    pub struct Thing;\n    pub fn shut() {}\n    pub enum Way { Up, Down(u8) }\n    pub mod deep { pub fn far() {} }\n}\npub use m::deep::*;\n")],
+    &[(
+        "/c/lib.rs",
+        "#![no_core]\n#[macro_export]\nmacro_rules! from_c { () => { pub fn made_by_c() {} } }\npub mod m {\n    pub struct Thing;\n    pub fn shut() {}\n    pub enum Way { Up, Down(u8) }\n    pub mod deep { pub fn far() {} }\n}\npub use m::deep::*;\n",
+    )],
     &[("/mac/lib.rs", MAC)],
 ]);
 
@@ -583,8 +860,14 @@ impl crate::crate_scope::Kept for MemKept {
     fn made(&self, krate: usize, record: &[u8], inner: &[u8], read: &[u8]) {
         let now = *self.now.lock().unwrap_or_else(|p| panic!("now: {p}"));
         let empty = crate::asked::encode(CrateItemKey(ContentId([0; 32])), &[], &[]);
-        let read: &'static [u8] = Vec::leak(if self.planted { empty.to_vec() } else { read.to_vec() });
-        let solve = KeptSolve { text: now.0[krate][0].1, read, record: Vec::leak(record.to_vec()), inner: Vec::leak(inner.to_vec()) };
+        let read: &'static [u8] =
+            Vec::leak(if self.planted { empty.to_vec() } else { read.to_vec() });
+        let solve = KeptSolve {
+            text: now.0[krate][0].1,
+            read,
+            record: Vec::leak(record.to_vec()),
+            inner: Vec::leak(inner.to_vec()),
+        };
         self.kept.lock().unwrap_or_else(|p| panic!("kept: {p}"))[krate] = Some(solve);
     }
 }
@@ -605,21 +888,68 @@ fn kept_solves_are_found_only_when_their_reads_hold_and_equal_a_cold_solve() {
     };
     for planted in [false, true] {
         let mut stale = Vec::new();
-        for (what, edited) in [("body", &TEXTS_BODY), ("private", &TEXTS_PRIV), ("public", &TEXTS_PUB), ("shut made public", &TEXTS_SHUT)] {
-            let kept = MemKept { now: std::sync::Mutex::new(&TEXTS), kept: std::sync::Mutex::new(vec![None; crates.len()]), planted, found: 0.into() };
-            resolve_kept(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), &kept, g).unwrap_or_else(|e| panic!("first run: {e:?}"));
-            assert!(kept.found.load(core::sync::atomic::Ordering::Relaxed) == 0, "nothing is kept before the first run");
+        for (what, edited) in [
+            ("body", &TEXTS_BODY),
+            ("private", &TEXTS_PRIV),
+            ("public", &TEXTS_PUB),
+            ("shut made public", &TEXTS_SHUT),
+        ] {
+            let kept = MemKept {
+                now: std::sync::Mutex::new(&TEXTS),
+                kept: std::sync::Mutex::new(vec![None; crates.len()]),
+                planted,
+                found: 0.into(),
+            };
+            resolve_kept(
+                &crates,
+                Sysroot::default(),
+                &TEXTS,
+                &Serial,
+                &Ready::serial(WAIT),
+                &kept,
+                g,
+            )
+            .unwrap_or_else(|e| panic!("first run: {e:?}"));
+            assert!(
+                kept.found.load(core::sync::atomic::Ordering::Relaxed) == 0,
+                "nothing is kept before the first run"
+            );
             *kept.now.lock().unwrap_or_else(|p| panic!("now: {p}")) = edited;
-            let (again, _) = resolve_kept(&crates, Sysroot::default(), edited, &Serial, &Ready::serial(WAIT), &kept, g).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            let (cold, _) = resolve_by_records(&crates, Sysroot::default(), edited, &Serial, &Ready::serial(WAIT), g).unwrap_or_else(|e| panic!("{what} cold: {e:?}"));
+            let (again, _) = resolve_kept(
+                &crates,
+                Sysroot::default(),
+                edited,
+                &Serial,
+                &Ready::serial(WAIT),
+                &kept,
+                g,
+            )
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let (cold, _) = resolve_by_records(
+                &crates,
+                Sysroot::default(),
+                edited,
+                &Serial,
+                &Ready::serial(WAIT),
+                g,
+            )
+            .unwrap_or_else(|e| panic!("{what} cold: {e:?}"));
             for (i, (a, c)) in again.iter().zip(cold.iter()).enumerate() {
                 if bytes(a) != (c.record.to_vec(), c.inner.to_vec()) {
                     stale.push(format!("{what}: crate `{}`", crates[i].name));
                 }
             }
             // `c` is solved again (its text moved); `mac` reads nothing that moved.
-            let solved: Vec<&str> = again.iter().enumerate().filter(|(_, s)| matches!(s, Solved::Solved(_))).map(|(i, _)| crates[i].name).collect();
-            assert!(solved.contains(&"c") && !solved.contains(&"mac"), "{what} (planted {planted}): solved {solved:?}");
+            let solved: Vec<&str> = again
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| matches!(s, Solved::Solved(_)))
+                .map(|(i, _)| crates[i].name)
+                .collect();
+            assert!(
+                solved.contains(&"c") && !solved.contains(&"mac"),
+                "{what} (planted {planted}): solved {solved:?}"
+            );
         }
         if planted {
             assert!(!stale.is_empty(), "the planted bug (no read list) was not caught");

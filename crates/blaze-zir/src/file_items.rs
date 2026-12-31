@@ -28,8 +28,7 @@ pub use crate::parser_edition;
 pub use crate::{
     Bodies, GenericsError, HeaderError, ImplHeader, body_paths, declared_lifetimes,
     detect_verification_enabled, impl_delegate_expr, impl_header, impl_may_dangle_params, nested,
-    place_bytes, syntax_kind,
-    token_place,
+    place_bytes, syntax_kind, token_place,
 };
 pub use crate::{BpTree, BpTreeBuilder, BpTreeError, BpTreeView};
 pub use assembly::Assembled;
@@ -65,7 +64,13 @@ pub fn outline(text: &str, edition: Edition) -> Outline {
 /// [`outline`], each entry's text fed to its digests as `F` says: [`ByTokens`] is [`outline`];
 /// [`ByBytes`], every entry by its bytes, is the control that puts trivia back in the keys.
 pub fn outline_fed_by<F: Feed>(text: &str, edition: Edition) -> Outline {
-    source_outline::<SideBySide, F>(text, edition, Bodies::Skipped, Extensions::NONE, detect_verification_enabled(text))
+    source_outline::<SideBySide, F>(
+        text,
+        edition,
+        Bodies::Skipped,
+        Extensions::NONE,
+        detect_verification_enabled(text),
+    )
 }
 
 pub use walk::OutlineScratch;
@@ -79,11 +84,7 @@ impl OutlineScratch {
 
     /// [`OutlineScratch::outline`], each entry's text fed to its digests as `F` says
     /// ([`outline_fed_by`]).
-    pub fn outline_fed_by<F: Feed>(
-        &mut self,
-        text: &str,
-        edition: Edition,
-    ) -> Outline {
+    pub fn outline_fed_by<F: Feed>(&mut self, text: &str, edition: Edition) -> Outline {
         walk::rows::outline::<SideBySide, F>(
             text,
             parser_edition(edition),
@@ -112,21 +113,12 @@ impl OutlineScratch {
     }
 
     /// The outline of one part of a file ([`outline_item`]).
-    pub fn outline_item(
-        &mut self,
-        part: &str,
-        edition: Edition,
-    ) -> Outline {
+    pub fn outline_item(&mut self, part: &str, edition: Edition) -> Outline {
         self.outline(part, edition)
     }
 
     /// [`OutlineScratch::outline`] with `fn` bodies read as `bodies` says ([`outline_with`]).
-    pub fn outline_with(
-        &mut self,
-        text: &str,
-        edition: Edition,
-        bodies: Bodies,
-    ) -> Outline {
+    pub fn outline_with(&mut self, text: &str, edition: Edition, bodies: Bodies) -> Outline {
         self.outline_with_extensions(text, edition, bodies, Extensions::NONE)
     }
 
@@ -139,7 +131,13 @@ impl OutlineScratch {
         bodies: Bodies,
         extensions: Extensions,
     ) -> Outline {
-        self.outline_with_syntax(text, edition, bodies, extensions, detect_verification_enabled(text))
+        self.outline_with_syntax(
+            text,
+            edition,
+            bodies,
+            extensions,
+            detect_verification_enabled(text),
+        )
     }
 
     /// Parse a slice using its parent file's syntax even when the slice omits the attributes.
@@ -235,11 +233,7 @@ pub fn outline_item(part: &str, edition: Edition) -> Outline {
 
 /// [`outline`] with `fn` bodies read as `bodies` says: [`Bodies::Skipped`] is [`outline`], and
 /// [`Bodies::Parsed`] parses every body with the rest of the file.
-pub fn outline_with(
-    text: &str,
-    edition: Edition,
-    bodies: Bodies,
-) -> Outline {
+pub fn outline_with(text: &str, edition: Edition, bodies: Bodies) -> Outline {
     outline_with_extensions(text, edition, bodies, Extensions::NONE)
 }
 
@@ -265,11 +259,7 @@ pub fn outline_with_syntax(
 }
 
 /// Outline a source file with its verification setting and standard Rust syntax.
-pub fn outline_auto_extensions(
-    text: &str,
-    edition: Edition,
-    bodies: Bodies,
-) -> Outline {
+pub fn outline_auto_extensions(text: &str, edition: Edition, bodies: Bodies) -> Outline {
     outline_with_defaults(text, edition, bodies, Extensions::NONE)
 }
 
@@ -286,12 +276,14 @@ pub fn outline_with_defaults(
 
 /// [`outline_with`], its digests hashed by `C`: the seam [`SideBySide`] and its twin
 /// [`OneByOne`] are tested equal at.
-pub fn outline_hashed_by<C: Compress>(
-    text: &str,
-    edition: Edition,
-    bodies: Bodies,
-) -> Outline {
-    source_outline::<C, ByTokens>(text, edition, bodies, Extensions::NONE, detect_verification_enabled(text))
+pub fn outline_hashed_by<C: Compress>(text: &str, edition: Edition, bodies: Bodies) -> Outline {
+    source_outline::<C, ByTokens>(
+        text,
+        edition,
+        bodies,
+        Extensions::NONE,
+        detect_verification_enabled(text),
+    )
 }
 
 fn source_outline<C: Compress, F: Feed>(
@@ -302,17 +294,24 @@ fn source_outline<C: Compress, F: Feed>(
     verification: parser::VerificationEnabled,
 ) -> Outline {
     let mut scratch = OutlineScratch::new();
-    walk::rows::outline::<C, F>(text, parser_edition(edition), bodies, extensions, verification, &mut scratch);
+    walk::rows::outline::<C, F>(
+        text,
+        parser_edition(edition),
+        bodies,
+        extensions,
+        verification,
+        &mut scratch,
+    );
     scratch.into_outline()
 }
 
 pub use digest::{ByBytes, ByTokens, Feed};
 
 pub use crate::{
-    Compress, OneByOne, PART_DOMAIN, Part, Resplit, SideBySide, Speculated, chunk_starts,
-    SkipOptions, common_prefix, common_suffix, join, join_with, part_digest, part_digests, resplit,
-    resplit_with, skip_options, speculate, speculate_with, split_top_level, split_top_level_par,
-    split_top_level_par_with, split_top_level_with,
+    Compress, OneByOne, PART_DOMAIN, Part, Resplit, SideBySide, SkipOptions, Speculated,
+    chunk_starts, common_prefix, common_suffix, join, join_with, part_digest, part_digests,
+    resplit, resplit_with, skip_options, speculate, speculate_with, split_top_level,
+    split_top_level_par, split_top_level_par_with, split_top_level_with,
 };
 
 /// Owned working form of a file's `FileItems` record ([`Outline::to_file_items`]).
@@ -411,11 +410,7 @@ impl Outline {
     /// The `FileItems` record of this outline of `text`, the file whose content is `file`, in
     /// `alloc`: every value the outline holds, and each entry's name's text. Refused only when
     /// the outline is not one of `text`, whose names it would cut.
-    pub fn to_file_items(
-        &self,
-        text: &str,
-        file: ContentId,
-    ) -> Result<RecordBytes, BuildError> {
+    pub fn to_file_items(&self, text: &str, file: ContentId) -> Result<RecordBytes, BuildError> {
         let parts = FileItems {
             file,
             text,
@@ -595,10 +590,10 @@ impl fmt::Debug for Outline {
 
 #[cfg(test)]
 mod extensions_tests {
-    
 
     use super::{
-    Assembled, Bodies, Edition, Extensions, ItemIndex, OutlineScratch, chain_at, outline, outline_auto_extensions, parser_edition,
+        Assembled, Bodies, Edition, Extensions, ItemIndex, OutlineScratch, chain_at, outline,
+        outline_auto_extensions, parser_edition,
     };
 
     #[test]
@@ -697,10 +692,42 @@ mod extensions_tests {
     fn outline_surface_digest_tracks_rust_names_not_types_or_edition() {
         let mut scratch = OutlineScratch::new();
         let plain = "fn f(x: &u32) {}\n";
-        let surface = scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface();
-        assert_eq!(surface, scratch.outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE).surface());
-        assert_ne!(surface, scratch.outline_with_extensions(plain, Edition::E2021, Bodies::Skipped, Extensions::NONE).surface());
-        assert_eq!(surface, scratch.outline_with_extensions("fn f(x: &mut u32) {}", Edition::E2024, Bodies::Skipped, Extensions::NONE).surface());
-        assert_ne!(surface, scratch.outline_with_extensions("fn g(x: &u32) {}", Edition::E2024, Bodies::Skipped, Extensions::NONE).surface());
+        let surface = scratch
+            .outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE)
+            .surface();
+        assert_eq!(
+            surface,
+            scratch
+                .outline_with_extensions(plain, Edition::E2024, Bodies::Skipped, Extensions::NONE)
+                .surface()
+        );
+        assert_ne!(
+            surface,
+            scratch
+                .outline_with_extensions(plain, Edition::E2021, Bodies::Skipped, Extensions::NONE)
+                .surface()
+        );
+        assert_eq!(
+            surface,
+            scratch
+                .outline_with_extensions(
+                    "fn f(x: &mut u32) {}",
+                    Edition::E2024,
+                    Bodies::Skipped,
+                    Extensions::NONE
+                )
+                .surface()
+        );
+        assert_ne!(
+            surface,
+            scratch
+                .outline_with_extensions(
+                    "fn g(x: &u32) {}",
+                    Edition::E2024,
+                    Bodies::Skipped,
+                    Extensions::NONE
+                )
+                .surface()
+        );
     }
 }

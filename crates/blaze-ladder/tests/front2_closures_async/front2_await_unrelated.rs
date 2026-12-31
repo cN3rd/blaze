@@ -77,7 +77,10 @@ fn main() {}
 /// Each body's verdict as text: `clean`, `findings N`, or `refused <the refusal>`, each printed.
 fn verdicts() -> Vec<(&'static str, String)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/awu/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -94,9 +97,24 @@ fn verdicts() -> Vec<(&'static str, String)> {
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        )
+    };
     let mut out = Vec::new();
-    for name in ["rpit_value", "async_value", "rpit_no_position", "block_value", "rpit_borrow", "struct_value", "struct_held"] {
+    for name in [
+        "rpit_value",
+        "async_value",
+        "rpit_no_position",
+        "block_value",
+        "rpit_borrow",
+        "struct_value",
+        "struct_held",
+    ] {
         let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
         println!("{name}: types clean {}, {v:?}", types.is_clean());
         assert!(types.is_clean(), "`{name}`'s types: {types:?}");
@@ -114,14 +132,37 @@ fn verdicts() -> Vec<(&'static str, String)> {
 fn an_awaited_value_is_its_futures_output_or_refused_by_name() {
     let got = verdicts();
     println!("verdicts: {got:?}");
-    assert_eq!(got[0], ("rpit_value", "clean".to_owned()), "the opaque's `Output = &'static str` holds no borrow of `s`");
+    assert_eq!(
+        got[0],
+        ("rpit_value", "clean".to_owned()),
+        "the opaque's `Output = &'static str` holds no borrow of `s`"
+    );
     assert_eq!(got[1], ("async_value", "clean".to_owned()), "the written return type relates it");
-    assert_eq!(got[2], ("rpit_no_position", "clean".to_owned()), "a value with no position needs nothing");
-    assert_eq!(got[3], ("block_value", "clean".to_owned()), "an async block's value is related to its captures");
-    assert!(got[4].0 == "rpit_borrow" && got[4].1.starts_with("findings"), "TWIN: `Output = &u8` borrowing `s` is E0499: {:?}", got[4]);
-    assert_eq!(got[5], ("struct_value", "clean".to_owned()), "clean under the stricter relation: checked, not refused up front");
+    assert_eq!(
+        got[2],
+        ("rpit_no_position", "clean".to_owned()),
+        "a value with no position needs nothing"
+    );
+    assert_eq!(
+        got[3],
+        ("block_value", "clean".to_owned()),
+        "an async block's value is related to its captures"
+    );
     assert!(
-        got[6].0 == "struct_held" && got[6].1.starts_with("refused") && got[6].1.contains("AwaitValueUnrelated {") && got[6].1.contains("callee: Some("),
+        got[4].0 == "rpit_borrow" && got[4].1.starts_with("findings"),
+        "TWIN: `Output = &u8` borrowing `s` is E0499: {:?}",
+        got[4]
+    );
+    assert_eq!(
+        got[5],
+        ("struct_value", "clean".to_owned()),
+        "clean under the stricter relation: checked, not refused up front"
+    );
+    assert!(
+        got[6].0 == "struct_held"
+            && got[6].1.starts_with("refused")
+            && got[6].1.contains("AwaitValueUnrelated {")
+            && got[6].1.contains("callee: Some("),
         "a finding under the stricter relation is refused by its name, never reported: {:?}",
         got[6]
     );

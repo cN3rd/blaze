@@ -23,8 +23,8 @@
 //!
 //! macOS has one wait driver and no equivalent syscall-filter test here.
 
-use rustix::io::Errno;
 use libc::pid_t;
+use rustix::io::Errno;
 use std::{
     panic::{UnwindSafe, catch_unwind},
     time::Duration,
@@ -92,7 +92,8 @@ fn install_filter() -> Result<(), String> {
         return Err(format!("no_new_privs: {}", std::io::Error::last_os_error()));
     }
     // SAFETY: the kernel copies the live program and its four instructions before returning.
-    if unsafe { libc::syscall(libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER, 0, &program) } == -1 {
+    if unsafe { libc::syscall(libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER, 0, &program) } == -1
+    {
         return Err(format!("seccomp: {}", std::io::Error::last_os_error()));
     }
     Ok(())
@@ -105,7 +106,9 @@ fn install_filter() -> Result<(), String> {
 pub(crate) fn io_uring_setup_errno() -> Option<i32> {
     // SAFETY: a null parameters pointer is rejected before the kernel can create a ring.
     let result = unsafe { libc::syscall(libc::SYS_io_uring_setup, 8, core::ptr::null::<u8>()) };
-    if result == -1 { std::io::Error::last_os_error().raw_os_error() } else {
+    if result == -1 {
+        std::io::Error::last_os_error().raw_os_error()
+    } else {
         // SAFETY: an unexpected successful setup returned a fresh owned fd.
         unsafe { libc::close(result as i32) };
         None
@@ -125,7 +128,8 @@ fn message(panic: &(dyn core::any::Any + Send)) -> &str {
 /// what the case returned, 3 having said its panic, 4 for a name that is no case of `cases`.
 /// In any other process it returns at once. Called from an entry of the test binary's
 /// `.init_array`, before any other thread exists.
-#[cfg(test)] pub(crate) fn take_over(cases: &[Case]) {
+#[cfg(test)]
+pub(crate) fn take_over(cases: &[Case]) {
     use std::io::Write as _;
 
     let Some(name) = std::env::var_os(CASE) else { return };
@@ -196,7 +200,9 @@ pub(crate) fn run(case: &'static str, marked: bool, within: Duration) -> Ended {
     let what = "a test's case run again under a filter that refuses io_uring";
     let waited = pid_t::try_from(child.id())
         .map_err(|_| format!("`{case}`: a pid past pid_t"))
-        .and_then(|pid| super::exited(what, pid, deadline, &clock).map_err(|why| format!("`{case}`: {why}")));
+        .and_then(|pid| {
+            super::exited(what, pid, deadline, &clock).map_err(|why| format!("`{case}`: {why}"))
+        });
     let hung = matches!(waited, Ok(Waited::Deadline));
     if hung || waited.is_err() {
         if let Err(why) = child.kill() {
@@ -238,13 +244,13 @@ mod tests {
     /// the driver the process chose: a sleep, a poll that times out and one that is ready, a
     /// child's exit, and a park another thread ends.
     // #[expect(
-//         blaze::untied_child,
-//         reason = "blaze-core is below stdx and cannot name `stdx::JodChild`; the child is `exit 7` and waited for at the end; moves to the guard once it lives in blaze-core"
-//     )]
+    //         blaze::untied_child,
+    //         reason = "blaze-core is below stdx and cannot name `stdx::JodChild`; the child is `exit 7` and waited for at the end; moves to the guard once it lives in blaze-core"
+    //     )]
     // #[expect(
-//         blaze::unbounded_test_wait,
-//         reason = "the `Child::wait` reaps a child `exited` saw exit within its deadline just before; blaze-core is below `stdx::child`"
-//     )]
+    //         blaze::unbounded_test_wait,
+    //         reason = "the `Child::wait` reaps a child `exited` saw exit within its deadline just before; blaze-core is below `stdx::child`"
+    //     )]
     fn every_public_wait(waits: Waits) -> String {
         let clock = Monotonic::new();
         let soon = |clock: &Monotonic| Deadline::after(clock.now(), ms(20));
@@ -276,14 +282,12 @@ mod tests {
         let parker = Arc::new(Parker::new());
         let waker = {
             let parker = Arc::clone(&parker); // clone: a reference count, for the waking thread
-            ok(std::thread::Builder::new()
-                .name("filtered-unpark".to_owned())
-                .spawn(move || {
-                    let clock = Monotonic::new();
-                    let until = Deadline::after(clock.now(), ms(20));
-                    ok(sleep_until("a filtered test's pause before its unpark", until, &clock));
-                    parker.unpark();
-                }))
+            ok(std::thread::Builder::new().name("filtered-unpark".to_owned()).spawn(move || {
+                let clock = Monotonic::new();
+                let until = Deadline::after(clock.now(), ms(20));
+                ok(sleep_until("a filtered test's pause before its unpark", until, &clock));
+                parker.unpark();
+            }))
         };
         let parked = ok(parker.park("a filtered test's park", long(&clock), &clock));
         assert_eq!(parked, Waited::Ready(()), "a park was not ended by its unpark within 60 s");
@@ -293,9 +297,9 @@ mod tests {
 
     /// A wait with no end: a park nothing unparks, with no deadline.
     // #[expect(
-//         blaze::unbounded_test_wait,
-//         reason = "the case is the wait with no end; it runs in a child process its test ends after 2 s"
-//     )]
+    //         blaze::unbounded_test_wait,
+    //         reason = "the case is the wait with no end; it runs in a child process its test ends after 2 s"
+    //     )]
     fn a_park_nothing_ends(_: Waits) -> String {
         let clock = Monotonic::new();
         ok(Parker::new().park("a filtered test's park that nothing ends", None, &clock));
@@ -316,7 +320,10 @@ mod tests {
     // loader passes it `argc`, `argv` and `envp`, which the C calling convention lets it
     // ignore. Anything but a function pointer there would be called as code.
     #[used]
-    #[expect(unsafe_code, reason = "test support: .init_array entry runs a filtered case before libtest's main")]
+    #[expect(
+        unsafe_code,
+        reason = "test support: .init_array entry runs a filtered case before libtest's main"
+    )]
     #[unsafe(link_section = ".init_array")]
     static TAKE_OVER: extern "C" fn() = take_over_this_binary;
 
@@ -342,7 +349,10 @@ mod tests {
         match run("every public wait", false, LONG) {
             Ended::Failed { code, said } => {
                 assert_eq!(code, Some(3), "{said}");
-                assert!(said.contains("io_uring_setup"), "the failure does not name the call: {said}");
+                assert!(
+                    said.contains("io_uring_setup"),
+                    "the failure does not name the call: {said}"
+                );
             }
             other => panic!("{other:?}"),
         }

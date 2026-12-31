@@ -36,7 +36,6 @@
 //! data: the plan starts the longest last run first and the report prints it. It sits in the
 //! head's row beside the address, never in it.
 
-
 use core::fmt;
 
 use alloc::vec::Vec as CapVec;

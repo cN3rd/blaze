@@ -44,7 +44,13 @@ pub enum Malformed {
     /// so it is the rule's own call: alias.rs, builtin.rs, ..), or the solver's check that
     /// refused it (coherence's orphan walk); `goal` is the goal being solved (filled by the
     /// driver's loop, `eval::Search::drive`, as for `Pred`; `None` outside a goal).
-    Param { index: u32, args: u32, head: Option<ParamHead>, at: &'static core::panic::Location<'static>, goal: Option<BadPred> },
+    Param {
+        index: u32,
+        args: u32,
+        head: Option<ParamHead>,
+        at: &'static core::panic::Location<'static>,
+        goal: Option<BadPred>,
+    },
     /// Canonical words that do not decode.
     Canonical { at: u32 },
     /// A predicate that cannot be a goal where it was found (an `Eq` in an answer, say).
@@ -54,7 +60,11 @@ pub enum Malformed {
     /// as coherence's import of an impl's clauses).
     /// `asked_by` is the goal that made it a nested goal (`None` for a root goal: the checker's
     /// own question).
-    Pred { at: &'static core::panic::Location<'static>, goal: Option<BadPred>, asked_by: Option<BadPred> },
+    Pred {
+        at: &'static core::panic::Location<'static>,
+        goal: Option<BadPred>,
+        asked_by: Option<BadPred>,
+    },
     /// A term of the wrong sort where a type, region or const is required (an arena whose
     /// handles carry their sort, as blaze-ty's do), or a handle no term of the arena has.
     /// `met` is what the handle held; `at` the arena's line that refused it; `goal` the goal
@@ -155,7 +165,10 @@ pub enum Unsupported {
     /// trait fn's synthetic type missing from its trait's rows). A goal on its projection stops
     /// here naming both: never No (no bound matched) and never the error type (an impl that
     /// "does not define it"), each of which would decide what was not read (rule 3).
-    MemberNotFiled { trait_: crate::term::Def, item: crate::term::Def },
+    MemberNotFiled {
+        trait_: crate::term::Def,
+        item: crate::term::Def,
+    },
 }
 
 /// The solver's own failure: a bound passed or malformed input. Never a user's error.
@@ -171,7 +184,12 @@ pub enum SolveError {
     /// (rule 18; never a wall-clock limit). `goal` is the root goal; `top` the goal on top of
     /// the stack when the bound was hit and `depth` the stack's depth: a deep stack is a rule
     /// re-entering (a missing cycle check), a shallow one a wide search (a missing memo).
-    Steps { goal: Option<BadPred>, top: Option<BadPred>, depth: u32, most: u64 },
+    Steps {
+        goal: Option<BadPred>,
+        top: Option<BadPred>,
+        depth: u32,
+        most: u64,
+    },
     /// The goals shared by a request's bodies (share.rs): the audit's finding, a collision.
     Share(crate::share::ShareError),
 }
@@ -181,10 +199,18 @@ impl core::fmt::Display for SolveError {
         match self {
             SolveError::Limit(l) => write!(f, "blaze-solve: bound reached: {l:?} (rule 18)"),
             SolveError::Malformed(m) => write!(f, "blaze-solve: malformed input: {m:?}"),
-            SolveError::Unsupported(Unsupported::ClosureCaptureWitness(d)) => write!(f, "the structural trait of closure {d:?} needs its captured-place types and borrow modes"),
-            SolveError::Unsupported(u) => write!(f, "blaze-solve: not ported: {u:?} (solve.md, \"Not ported\")"),
+            SolveError::Unsupported(Unsupported::ClosureCaptureWitness(d)) => write!(
+                f,
+                "the structural trait of closure {d:?} needs its captured-place types and borrow modes"
+            ),
+            SolveError::Unsupported(u) => {
+                write!(f, "blaze-solve: not ported: {u:?} (solve.md, \"Not ported\")")
+            }
             SolveError::Steps { goal, top, depth, most } => {
-                write!(f, "blaze-solve: the goal {goal:?} took more than {most} solver steps (eval.rs `MAX_STEPS`, rule 18); at the bound, {depth} frames deep, on {top:?}")
+                write!(
+                    f,
+                    "blaze-solve: the goal {goal:?} took more than {most} solver steps (eval.rs `MAX_STEPS`, rule 18); at the bound, {depth} frames deep, on {top:?}"
+                )
             }
             SolveError::Share(e) => write!(f, "blaze-solve: shared goals (share.rs): {e:?}"),
         }
@@ -204,9 +230,19 @@ pub enum Stop {
 impl Stop {
     pub(crate) fn in_head(self, owner: ParamHead) -> Self {
         match self {
-            Stop::Error(SolveError::Malformed(Malformed::Param { index, args, head: None, at, goal })) => {
-                Stop::Error(SolveError::Malformed(Malformed::Param { index, args, head: Some(owner), at, goal }))
-            }
+            Stop::Error(SolveError::Malformed(Malformed::Param {
+                index,
+                args,
+                head: None,
+                at,
+                goal,
+            })) => Stop::Error(SolveError::Malformed(Malformed::Param {
+                index,
+                args,
+                head: Some(owner),
+                at,
+                goal,
+            })),
             Stop::Need(_) | Stop::Error(_) => self,
         }
     }

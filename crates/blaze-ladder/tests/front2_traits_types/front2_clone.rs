@@ -103,23 +103,36 @@ const CLEAN: [(&str, &str); 9] = [
 fn clones_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cln/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "cln", dir: "/cln/", root: "/cln/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "cln",
+        dir: "/cln/",
+        root: "/cln/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |krate: usize, segments: &[&str]| {
-        names::path(&names, names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
+        names::path(
+            &names,
+            names.root(krate),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -154,15 +167,18 @@ fn clones_through_front2() {
         }
         // `planted`: bstd::sync::flight's shape: the callee's `H: Clone` is asked while `H` is
         // a variable the struct literal fixes later.
-        let Some((member, mk)) = ["clone", "planted"]
-            .into_iter()
-            .find_map(|m| front.keys.filed_member(checker_of(k), MemberKind::Fn, m).map(|mk| (m, mk)))
-        else {
+        let Some((member, mk)) = ["clone", "planted"].into_iter().find_map(|m| {
+            front.keys.filed_member(checker_of(k), MemberKind::Fn, m).map(|mk| (m, mk))
+        }) else {
             continue;
         };
         derived += usize::from(member == "clone");
         match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
-            Ok(b) => bodies.push((format!("<{header}>::{member}"), b, "a derived `clone`, or flight's `planted`")),
+            Ok(b) => bodies.push((
+                format!("<{header}>::{member}"),
+                b,
+                "a derived `clone`, or flight's `planted`",
+            )),
             Err(e) => {
                 notes.push(format!("{header}: clone does not lower: {e}"));
                 failed.push(header.to_string());
@@ -173,7 +189,15 @@ fn clones_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => clean.push(name.clone()),
             Ok(done) => {
@@ -193,7 +217,11 @@ fn clones_through_front2() {
     notes.push(format!("clean: {clean:?}"));
     assert_eq!(derived, 4, "the four derived `clone` members were found");
     assert!(bodies.iter().any(|b| b.0.ends_with("::planted")), "`Fl::planted` was taken");
-    assert!(failed.is_empty(), "bodies that must check clean did not: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that must check clean did not: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }
 
 /// tempo's "347 diag E0308" reduced: a function of a `sol!` interface with no parameters is
@@ -258,16 +286,24 @@ const CASES: [(&str, &str, Result<bool, ()>); 11] = [
 fn unit_struct_patterns_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/unt/src/main.rs".to_string(), UNIT.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "unt", dir: "/unt/", root: "/unt/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "unt",
+        dir: "/unt/",
+        root: "/unt/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: UNIT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -275,13 +311,26 @@ fn unit_struct_patterns_through_front2() {
     let mut bodies = Vec::new();
     let mut outcomes: Vec<String> = Vec::new();
     for (f, bound, want) in CASES {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[f] })
-            .ok()
-            .and_then(|found| found.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{f}` from the crate's root"));
-        store.ensure(&names, &mut front.keys, Want::Fn(key)).unwrap_or_else(|e| panic!("{f}: no head: {e:?}"));
-        let got: Result<bool, String> = match lower_fn(&names, prepared, &mut front.keys, &mut store, key) {
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[f] },
+        )
+        .ok()
+        .and_then(|found| found.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{f}` from the crate's root"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(key))
+            .unwrap_or_else(|e| panic!("{f}: no head: {e:?}"));
+        let got: Result<bool, String> = match lower_fn(
+            &names,
+            prepared,
+            &mut front.keys,
+            &mut store,
+            key,
+        ) {
             Err(e) => Err(format!("{e:?}")),
             Ok(body) => {
                 let view = body.lowered.view();
@@ -290,11 +339,24 @@ fn unit_struct_patterns_through_front2() {
                 });
                 let spell = Spelling::of(&view).must("spelling");
                 let scope = body.scope(&spell);
-                let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+                let mut records = Records {
+                    names: &names,
+                    keys: &mut front.keys,
+                    index: &front.index,
+                    store: &mut store,
+                    buckets: &mut buckets,
+                    order: BuildOrder::AsAsked,
+                    consts: None,
+                };
                 match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => Ok(binds),
-                    Ok(done) => Err(format!("binds {bound}: {binds}; Ok with {} diagnostics", done.diags.len())),
-                    Err(CheckFail::Diags { diags, .. }) => Err(format!("binds {bound}: {binds}; diagnostics {diags:?}")),
+                    Ok(done) => Err(format!(
+                        "binds {bound}: {binds}; Ok with {} diagnostics",
+                        done.diags.len()
+                    )),
+                    Err(CheckFail::Diags { diags, .. }) => {
+                        Err(format!("binds {bound}: {binds}; diagnostics {diags:?}"))
+                    }
                     Err(other) => Err(format!("binds {bound}: {binds}; {other:?}")),
                 }
             }
@@ -313,9 +375,14 @@ fn unit_struct_patterns_through_front2() {
     assert!(outcomes.is_empty(), "identifier patterns that are wrong:\n{}", outcomes.join("\n"));
     for (k, _, _) in names.items(0) {
         let Some(header) = names.item_text(k).and_then(|t| t.impl_header) else { continue };
-        store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("impl `{header}`: no head: {e:?}"));
-        let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, "clone") else { continue };
-        let b = lower_member(&names, prepared, &mut front.keys, &mut store, mk).unwrap_or_else(|e| panic!("{header}: {e}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Impl(k))
+            .unwrap_or_else(|e| panic!("impl `{header}`: no head: {e:?}"));
+        let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, "clone") else {
+            continue;
+        };
+        let b = lower_member(&names, prepared, &mut front.keys, &mut store, mk)
+            .unwrap_or_else(|e| panic!("{header}: {e}"));
         bodies.push((format!("<{header}>::clone"), b));
     }
     assert_eq!(bodies.len(), 3, "the three derived `clone`s were taken");
@@ -323,11 +390,21 @@ fn unit_struct_patterns_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => {}
             Ok(done) => notes.push(format!("{name}: Ok with {} diagnostics", done.diags.len())),
-            Err(CheckFail::Diags { diags, .. }) => notes.push(format!("{name}: diagnostics {diags:?}")),
+            Err(CheckFail::Diags { diags, .. }) => {
+                notes.push(format!("{name}: diagnostics {diags:?}"))
+            }
             Err(other) => notes.push(format!("{name}: {other:?}")),
         }
     }

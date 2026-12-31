@@ -94,9 +94,7 @@ pub(crate) struct Group<'f> {
 /// The waits grouped by the cause their chain ends at, in cause order. A task waiting twice (two
 /// configurations of one name) counts once. A ring of waits is a typed refusal (rule 3): no
 /// cause can be named.
-pub(crate) fn groups<'f>(
-    waits: &mut std::vec::Vec<Wait<'f>>,
-) -> Result<Vec<Group<'f>>, CliError> {
+pub(crate) fn groups<'f>(waits: &mut std::vec::Vec<Wait<'f>>) -> Result<Vec<Group<'f>>, CliError> {
     waits.sort_unstable();
     crate::guarded::dedup_sorted_by_key(waits, |wait| wait.name);
     let waits = waits.as_slice();

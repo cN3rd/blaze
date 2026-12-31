@@ -9,9 +9,9 @@
 
 use std::{alloc::Global, time::Duration};
 
+use crate::instructions::{Effect, Executor};
+use crate::storage::{FaultIo as Sim, Faults};
 use blaze_core::{FileName, LockMode, wait::Deadline};
-use crate::storage::{Faults, FaultIo as Sim};
-use crate::instructions::{Executor, Effect};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag},
@@ -86,7 +86,15 @@ fn committing_under_a_held_lock<'f>(
     store.open_whole(&mut effects);
     assert!(drive(sim, &mut store, &mut effects, 10_000), "the open settles");
     assert!(store.ready(), "the open ends ready: {:?}", store.broken());
-    must_ok(store.put(Key(ContentId::of("lock wait test", b"one")), Namespace::LOCAL, Tag(1), b"the record"), "a put");
+    must_ok(
+        store.put(
+            Key(ContentId::of("lock wait test", b"one")),
+            Namespace::LOCAL,
+            Tag(1),
+            b"the record",
+        ),
+        "a put",
+    );
     sim.hold_lock(&flip_file(), LockMode::Exclusive);
     must_ok(store.commit(&[], sim.wall_ns(), &mut effects), "a commit is asked");
     (store, effects)
@@ -101,13 +109,18 @@ fn the_steps_double_from_100_us_to_2_ms_jittered_by_the_nonce() {
         for k in 0..80u32 {
             let base = FIRST_NS.checked_shl(k.min(32)).unwrap_or(u64::MAX).min(MOST_NS);
             let step = super::core::lock_step(nonce, k);
-            assert!(step >= base / 2 && step <= base, "nonce {nonce} ask {k}: {step} ns outside [{}, {base}]", base / 2);
+            assert!(
+                step >= base / 2 && step <= base,
+                "nonce {nonce} ask {k}: {step} ns outside [{}, {base}]",
+                base / 2
+            );
             assert_eq!(step, super::core::lock_step(nonce, k), "a pure function of (nonce, k)");
         }
         assert!(super::core::lock_step(nonce, 0) <= FIRST_NS);
     }
     // The jitter parts two processes: of the first 64 asks, two nonces differ on most.
-    let differ = (0..64).filter(|&k| super::core::lock_step(1, k) != super::core::lock_step(2, k)).count();
+    let differ =
+        (0..64).filter(|&k| super::core::lock_step(1, k) != super::core::lock_step(2, k)).count();
     assert!(differ > 48, "two nonces differ on {differ} of 64 steps");
 }
 
@@ -135,7 +148,8 @@ fn a_commit_lands_within_one_step_of_the_locks_release() {
     let root = test_root();
     for (seed, lock_step) in (0..8u64).flat_map(|seed| STEPS.map(|it| (seed, it))) {
         let mut sim = Sim::new(seed, Faults::default());
-        let (mut store, mut effects) = committing_under_a_held_lock(&mut sim, 100 + seed, lock_step, &root);
+        let (mut store, mut effects) =
+            committing_under_a_held_lock(&mut sim, 100 + seed, lock_step, &root);
         let held = Duration::from_millis(37);
         let release_at = sim.now() + held;
         let mut done = Vec::new();
@@ -146,18 +160,36 @@ fn a_commit_lands_within_one_step_of_the_locks_release() {
             for completion in done.drain(..) {
                 store.complete(completion, wall, &mut effects);
             }
-            assert!(store.take_committed().is_none(), "seed {seed}: committed while the lock was held");
+            assert!(
+                store.take_committed().is_none(),
+                "seed {seed}: committed while the lock was held"
+            );
         }
         sim.release_lock(&flip_file());
         let released = sim.now();
-        assert!(drive(&mut sim, &mut store, &mut effects, 100_000), "seed {seed}: the commit settles");
-        assert!(matches!(store.take_committed(), Some(Ok(_))), "seed {seed}: the commit lands: {:?}", store.broken());
+        assert!(
+            drive(&mut sim, &mut store, &mut effects, 100_000),
+            "seed {seed}: the commit settles"
+        );
+        assert!(
+            matches!(store.take_committed(), Some(Ok(_))),
+            "seed {seed}: the commit lands: {:?}",
+            store.broken()
+        );
         let waited = store.lock_waited();
         assert!(waited.asks >= 5, "seed {seed}: {waited:?}");
-        assert!(waited.ns >= must_ok(u64::try_from(held.as_nanos()), "hold duration fits in u64 nanoseconds") / 2, "seed {seed}: {waited:?} for a hold of {held:?}");
+        assert!(
+            waited.ns
+                >= must_ok(u64::try_from(held.as_nanos()), "hold duration fits in u64 nanoseconds")
+                    / 2,
+            "seed {seed}: {waited:?} for a hold of {held:?}"
+        );
         // From the release to the end: at most one step, then the flip's own effects.
         let after = sim.now() - released;
-        assert!(after < Duration::from_millis(2) + Duration::from_secs(1), "seed {seed}: {after:?} after the release");
+        assert!(
+            after < Duration::from_millis(2) + Duration::from_secs(1),
+            "seed {seed}: {after:?} after the release"
+        );
     }
 }
 
@@ -170,13 +202,28 @@ fn a_lock_held_for_ever_stops_the_store_naming_the_flip_lock() {
         let mut sim = Sim::new(3, Faults::default());
         let (mut store, mut effects) = committing_under_a_held_lock(&mut sim, 11, lock_step, &root);
         let began = sim.now();
-        assert!(drive(&mut sim, &mut store, &mut effects, 400_000), "{lock_step:?}: the wait ends by its bound");
+        assert!(
+            drive(&mut sim, &mut store, &mut effects, 400_000),
+            "{lock_step:?}: the wait ends by its bound"
+        );
         let stopped = matches!(store.take_committed(), Some(Err(StoreError::Stalled { waited_for }))
-            if waited_for.contains("flip lock")) || matches!(store.broken(), Some(StoreError::Stalled { waited_for }) if waited_for.contains("flip lock"));
-        assert!(stopped, "{lock_step:?}: the store stops naming the flip lock: {:?}", store.broken());
+            if waited_for.contains("flip lock"))
+            || matches!(store.broken(), Some(StoreError::Stalled { waited_for }) if waited_for.contains("flip lock"));
+        assert!(
+            stopped,
+            "{lock_step:?}: the store stops naming the flip lock: {:?}",
+            store.broken()
+        );
         let LockWaited { ns, .. } = store.lock_waited();
-        assert!(ns >= BOUND_NS - MOST_NS && ns < BOUND_NS + MOST_NS, "{lock_step:?}: {ns} ns waited");
-        assert!(sim.now() - began >= Duration::from_nanos(BOUND_NS - MOST_NS), "{lock_step:?}: stopped early: {:?}", sim.now() - began);
+        assert!(
+            ns >= BOUND_NS - MOST_NS && ns < BOUND_NS + MOST_NS,
+            "{lock_step:?}: {ns} ns waited"
+        );
+        assert!(
+            sim.now() - began >= Duration::from_nanos(BOUND_NS - MOST_NS),
+            "{lock_step:?}: stopped early: {:?}",
+            sim.now() - began
+        );
     }
 }
 

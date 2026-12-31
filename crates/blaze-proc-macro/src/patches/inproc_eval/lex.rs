@@ -30,15 +30,19 @@ pub(super) fn tokens<'s>(source: &'s str) -> Result<Vec<&'s str>, BailReason> {
         }
 
         let bytes = rest.as_bytes();
-        let len = if matches!(bytes,
-            [b'"', ..] | [b'b', b'"' | b'\'', ..]
-            | [b'r', b'"' | b'#', ..] | [b'b', b'r', b'"' | b'#', ..]
+        let len = if matches!(
+            bytes,
+            [b'"', ..]
+                | [b'b', b'"' | b'\'', ..]
+                | [b'r', b'"' | b'#', ..]
+                | [b'b', b'r', b'"' | b'#', ..]
         ) {
             scan_literal(bytes, |_| {})?
         } else if first.is_ascii_alphanumeric() || first == b'_' {
             bytes.iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count()
         } else if rest.starts_with("'static") {
-            if bytes.get("'static".len()).map_or(false, |b| b.is_ascii_alphanumeric() || *b == b'_') {
+            if bytes.get("'static".len()).map_or(false, |b| b.is_ascii_alphanumeric() || *b == b'_')
+            {
                 return Err(Syntax);
             }
             "'static".len()
@@ -126,13 +130,15 @@ fn scan_literal(bytes: &[u8], mut emit: impl FnMut(u8)) -> Result<usize, BailRea
     let mut emitted = false;
     while let Some(&c) = bytes.get(at) {
         at += 1;
-        if c == quote && bytes.get(at..at + hashes).map_or(false, |s| s.iter().all(|&b| b == b'#')) {
+        if c == quote && bytes.get(at..at + hashes).map_or(false, |s| s.iter().all(|&b| b == b'#'))
+        {
             if single && !emitted {
                 return Err(Syntax);
             }
             return Ok(at + hashes);
         }
-        if (binary && !c.is_ascii()) || (single && (emitted || matches!(c, b'\n' | b'\r' | b'\t'))) {
+        if (binary && !c.is_ascii()) || (single && (emitted || matches!(c, b'\n' | b'\r' | b'\t')))
+        {
             return Err(Syntax);
         }
 

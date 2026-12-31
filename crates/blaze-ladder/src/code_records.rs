@@ -49,28 +49,30 @@
 use core::fmt;
 use std::boxed::Box;
 
+use blaze_build::PreparedAirStageB;
 use blaze_build::sink_bridge::{
     SinkBridgeError, is_verified_lir_direct_eligible, select_stage_b_cold_direct_isel,
 };
-use blaze_build::PreparedAirStageB;
 use blaze_build::tls;
 use blaze_code::record::{Space, Symbol, Target, TrapSource};
 use blaze_emit::opt::direct_isel::{DirectIselError, DirectIselOpts, DirectIselOut};
-use blaze_emit::{AddressWord, CallMode, EmitError, EmitProfile, Isa, Os, RecordEmitError, no_address_word};
-use hashbrown::HashMap as CapMap;
+use blaze_emit::{
+    AddressWord, CallMode, EmitError, EmitProfile, Isa, Os, RecordEmitError, no_address_word,
+};
 use blaze_ids::producer::{CodeBuilder, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::{Op, Verified};
-use std::vec::Vec as CapVec;
 pub use blaze_tier::TierName;
-use blaze_tier::{Arch, CallClobbers, Machine, Named, Names, Outside, TierError};
 use blaze_tier::record::{
     Declare, DeclaredKind, Declares, FormError, MAGIC, RecordView, declare, encode,
     read as read_record, seal,
 };
+use blaze_tier::{Arch, CallClobbers, Machine, Named, Names, Outside, TierError};
 use blaze_toolchain::ToolchainId;
-use edition::PackageEdition;
 use blaze_typeck::ItemKey;
+use edition::PackageEdition;
+use hashbrown::HashMap as CapMap;
+use std::vec::Vec as CapVec;
 
 use crate::front2::body_reads::ReadsDigest;
 use crate::front2::poly_canon::{OptTier, PolyShapeKey};
@@ -78,7 +80,10 @@ use crate::front2::program::lazy::SharedBytes;
 use parser::{Edition, LexedStr};
 
 use crate::sorted::{dedup_sorted, unique_prefix_by};
-use crate::symbols::{SymbolError, fn_symbol_of_name, static_symbol, tls_desc_symbol, tls_getter_symbol, tls_symbol, vtable_trees};
+use crate::symbols::{
+    SymbolError, fn_symbol_of_name, static_symbol, tls_desc_symbol, tls_getter_symbol, tls_symbol,
+    vtable_trees,
+};
 
 #[path = "code_reads.rs"]
 pub mod reads;
@@ -128,7 +133,9 @@ pub struct VtableDatum<'d> {
 }
 
 /// The symbol is the entire identity, even if multiple call sites name one table.
-pub(crate) fn canonical_vtables<'v, 'd>(tables: &'v mut [VtableDatum<'d>]) -> &'v [VtableDatum<'d>] {
+pub(crate) fn canonical_vtables<'v, 'd>(
+    tables: &'v mut [VtableDatum<'d>],
+) -> &'v [VtableDatum<'d>] {
     tables.sort_unstable_by(|a, b| a.symbol.0.cmp(&b.symbol.0));
     unique_prefix_by(tables, |a, b| a.symbol == b.symbol)
 }
@@ -175,8 +182,15 @@ impl Settings {
     /// inputs are made from it (run.rs `build_records_new`). Debug assertions decide what
     /// core's `intrinsics::ub_checks()` is in the code built (blaze-build `UbChecks`), so they
     /// are in the key for that.
-    pub const fn baseline(overflow_checks: blaze_build::OverflowChecks, panic: blaze_build::Panic) -> Settings {
-        Settings { overflow_checks, debug_assertions: false, panic: crate::panic_strategy::strategy(panic) }
+    pub const fn baseline(
+        overflow_checks: blaze_build::OverflowChecks,
+        panic: blaze_build::Panic,
+    ) -> Settings {
+        Settings {
+            overflow_checks,
+            debug_assertions: false,
+            panic: crate::panic_strategy::strategy(panic),
+        }
     }
 }
 
@@ -213,7 +227,13 @@ pub struct NotEmitting {
 
 impl fmt::Display for NotEmitting {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the code builder names the {} tier, but every entry is made by the {} emitter: a key naming {} would hold code it did not make", self.named.as_str(), EMITTING.as_str(), self.named.as_str())
+        write!(
+            f,
+            "the code builder names the {} tier, but every entry is made by the {} emitter: a key naming {} would hold code it did not make",
+            self.named.as_str(),
+            EMITTING.as_str(),
+            self.named.as_str()
+        )
     }
 }
 
@@ -386,10 +406,14 @@ impl core::hash::Hasher for Fixed<'_> {
         (self.0.len()) as u64
     }
     fn write(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes) };
+        {
+            self.0.extend_from_slice(bytes)
+        };
     }
     fn write_u8(&mut self, v: u8) {
-        {  self.0.push(v) };
+        {
+            self.0.push(v)
+        };
     }
     fn write_u16(&mut self, v: u16) {
         self.write(&v.to_le_bytes());
@@ -490,19 +514,31 @@ pub struct InstanceNames<'n> {
 }
 
 impl<'n> InstanceNames<'n> {
-    fn name_with(&self, of: Outside, foreign: impl FnOnce(ItemKey) -> Option<ForeignStatic<'n>>) -> Option<Named<'n>> {
+    fn name_with(
+        &self,
+        of: Outside,
+        foreign: impl FnOnce(ItemKey) -> Option<ForeignStatic<'n>>,
+    ) -> Option<Named<'n>> {
         match of {
-            Outside::Func(place) => self.funcs.get(usize::try_from(place).ok()?).map(|callee| match *callee {
-                Callee::Symbol(symbol) => Named::Symbol(symbol),
-                Callee::C(name) => Named::C(name),
-            }),
-            Outside::Static(place) => self.statics.get(usize::try_from(place).ok()?).map(|&s| match foreign(s) {
-                Some(cs) if cs.weak => Named::WeakC(cs.name),
-                Some(cs) => Named::C(cs.name),
-                None => Named::Symbol(static_symbol(s)),
-            }),
-            Outside::Vtable(place) => self.vtables.get(usize::try_from(place).ok()?).map(|&s| Named::Symbol(s)),
-            Outside::Tls(place) => self.tls.get(usize::try_from(place).ok()?).map(|&s| Named::Symbol(tls_symbol(s))),
+            Outside::Func(place) => {
+                self.funcs.get(usize::try_from(place).ok()?).map(|callee| match *callee {
+                    Callee::Symbol(symbol) => Named::Symbol(symbol),
+                    Callee::C(name) => Named::C(name),
+                })
+            }
+            Outside::Static(place) => {
+                self.statics.get(usize::try_from(place).ok()?).map(|&s| match foreign(s) {
+                    Some(cs) if cs.weak => Named::WeakC(cs.name),
+                    Some(cs) => Named::C(cs.name),
+                    None => Named::Symbol(static_symbol(s)),
+                })
+            }
+            Outside::Vtable(place) => {
+                self.vtables.get(usize::try_from(place).ok()?).map(|&s| Named::Symbol(s))
+            }
+            Outside::Tls(place) => {
+                self.tls.get(usize::try_from(place).ok()?).map(|&s| Named::Symbol(tls_symbol(s)))
+            }
             Outside::TlsDesc => Some(Named::Symbol(tls_desc_symbol())),
             Outside::TlsGetter => Some(Named::Symbol(tls_getter_symbol())),
         }
@@ -552,7 +588,10 @@ pub(crate) struct IndexedNames<'n> {
 impl<'n> Routed<'n> {
     pub(crate) fn indexed(self) -> IndexedNames<'n> {
         let foreign = {
-            let mut index = CapMap::with_capacity_and_hasher(self.names.c_statics.len(), foldhash::fast::FixedState::default());
+            let mut index = CapMap::with_capacity_and_hasher(
+                self.names.c_statics.len(),
+                foldhash::fast::FixedState::default(),
+            );
             for (at, row) in self.names.c_statics.iter().enumerate() {
                 index.entry(row.item).or_insert(at);
             }
@@ -600,10 +639,14 @@ pub enum CodeRecordError {
     /// An entry found in the store does not read.
     Entry(EntryError),
     /// A found entry declares an instance tabled as `tabled`, which this program has no fn for.
-    NoTabledFn { tabled: ItemKey },
+    NoTabledFn {
+        tabled: ItemKey,
+    },
     /// A fn with a checked body whose read-list digest the front end did not file
     /// ([`crate::seam::FrontEnd::body_reads`]).
-    NoReads { item: ItemKey },
+    NoReads {
+        item: ItemKey,
+    },
     /// The thread-local getter (blaze-build `tls::index::getter`) did not build.
     Getter(blaze_lir::BuildError),
     /// The thread-local ender (blaze-build `tls::index::ender`) did not build.
@@ -632,15 +675,28 @@ impl fmt::Display for CodeRecordError {
             CodeRecordError::Symbol(why) => why.fmt(f),
             CodeRecordError::Store(why) => why.fmt(f),
             CodeRecordError::Entry(why) => why.fmt(f),
-            CodeRecordError::NoTabledFn { tabled } => write!(f, "a stored code record declares an instance of fn {:#x}, which the program does not have: the key missed an input (rule 21)", tabled.0),
-            CodeRecordError::NoReads { item } => write!(f, "fn {:#x} has a checked body but no read-list digest was filed for it (front2 body_reads.rs): its record's key would miss what its check read", item.0),
-            CodeRecordError::Getter(why) => write!(f, "the thread-local getter did not build: {why}"),
+            CodeRecordError::NoTabledFn { tabled } => write!(
+                f,
+                "a stored code record declares an instance of fn {:#x}, which the program does not have: the key missed an input (rule 21)",
+                tabled.0
+            ),
+            CodeRecordError::NoReads { item } => write!(
+                f,
+                "fn {:#x} has a checked body but no read-list digest was filed for it (front2 body_reads.rs): its record's key would miss what its check read",
+                item.0
+            ),
+            CodeRecordError::Getter(why) => {
+                write!(f, "the thread-local getter did not build: {why}")
+            }
             CodeRecordError::Ender(why) => write!(f, "the thread-local ender did not build: {why}"),
             CodeRecordError::Shim(why) => write!(f, "the C entry shim did not build: {why}"),
             CodeRecordError::Routine(why) => why.fmt(f),
             CodeRecordError::Reads(why) => why.fmt(f),
             CodeRecordError::NotEmitting(why) => why.fmt(f),
-            CodeRecordError::VtableDatum(why) => write!(f, "a vtable the record names did not make its datum (code_records.rs `VtableDatum`): {why}"),
+            CodeRecordError::VtableDatum(why) => write!(
+                f,
+                "a vtable the record names did not make its datum (code_records.rs `VtableDatum`): {why}"
+            ),
         }
     }
 }
@@ -701,10 +757,22 @@ impl<'d> EntryDeclares<'d> {
     fn new(declared: &[Declared<'d>], names: &InstanceNames<'_>) -> Self {
         {
             let mut index = Self {
-                funcs: CapMap::with_capacity_and_hasher(declared.len() + names.funcs.len(), foldhash::fast::FixedState::default()),
-                statics: CapMap::with_capacity_and_hasher(names.statics.len(), foldhash::fast::FixedState::default()),
-                vtables: CapMap::with_capacity_and_hasher(names.vtables.len(), foldhash::fast::FixedState::default()),
-                tls: CapMap::with_capacity_and_hasher(names.tls.len(), foldhash::fast::FixedState::default()),
+                funcs: CapMap::with_capacity_and_hasher(
+                    declared.len() + names.funcs.len(),
+                    foldhash::fast::FixedState::default(),
+                ),
+                statics: CapMap::with_capacity_and_hasher(
+                    names.statics.len(),
+                    foldhash::fast::FixedState::default(),
+                ),
+                vtables: CapMap::with_capacity_and_hasher(
+                    names.vtables.len(),
+                    foldhash::fast::FixedState::default(),
+                ),
+                tls: CapMap::with_capacity_and_hasher(
+                    names.tls.len(),
+                    foldhash::fast::FixedState::default(),
+                ),
                 tls_getter: tls_getter_symbol(),
                 tls_desc: tls_desc_symbol(),
             };
@@ -712,14 +780,18 @@ impl<'d> EntryDeclares<'d> {
             for d in declared {
                 if !d.name.is_empty() {
                     index.funcs.entry(fn_symbol_of_name(d.name)).or_insert(Declare {
-                        kind: DeclaredKind::Instance, item: d.tabled.0, name: d.name,
+                        kind: DeclaredKind::Instance,
+                        item: d.tabled.0,
+                        name: d.name,
                     });
                 }
             }
             for &callee in names.funcs {
                 if let Callee::Symbol(symbol) = callee {
                     index.funcs.entry(symbol).or_insert(Declare {
-                        kind: DeclaredKind::Instance, item: 0, name: b"synthetic:fn",
+                        kind: DeclaredKind::Instance,
+                        item: 0,
+                        name: b"synthetic:fn",
                     });
                 }
             }
@@ -751,8 +823,11 @@ impl Declares for EntryDeclares<'_> {
                 let item = self.statics.get(&t.symbol)?;
                 Some(Declare { kind: DeclaredKind::Static, item: item.0, name: &[] })
             }
-            Space::Vtable => self.vtables.contains_key(&t.symbol)
-                .then_some(Declare { kind: DeclaredKind::Vtable, item: 0, name: b"synthetic:vt" }),
+            Space::Vtable => self.vtables.contains_key(&t.symbol).then_some(Declare {
+                kind: DeclaredKind::Vtable,
+                item: 0,
+                name: b"synthetic:vt",
+            }),
             Space::Tls => {
                 let item = self.tls.get(&t.symbol)?;
                 Some(Declare { kind: DeclaredKind::ThreadLocal, item: item.0, name: &[] })
@@ -770,16 +845,23 @@ fn entry_declarations_require_known_targets() {
     let synth_vt = Symbol([0x5a; 32]);
     let real_fn = fn_symbol_of_name(b"declared_fn");
     let names = InstanceNames {
-        funcs: &[Callee::Symbol(synth_fn), Callee::Symbol(real_fn), Callee::Symbol(tls_getter_symbol())],
+        funcs: &[
+            Callee::Symbol(synth_fn),
+            Callee::Symbol(real_fn),
+            Callee::Symbol(tls_getter_symbol()),
+        ],
         statics: &[static_item],
         c_statics: &[],
         vtables: &[synth_vt],
         tls: &[tls_item],
     };
-    let declares = EntryDeclares::new(&[
-        Declared { tabled: ItemKey(5), name: b"declared_fn" },
-        Declared { tabled: ItemKey(4), name: b"declared_fn" },
-    ], &names);
+    let declares = EntryDeclares::new(
+        &[
+            Declared { tabled: ItemKey(5), name: b"declared_fn" },
+            Declared { tabled: ItemKey(4), name: b"declared_fn" },
+        ],
+        &names,
+    );
     for (space, symbol, kind, item) in [
         (Space::Func, real_fn, DeclaredKind::Instance, 5),
         (Space::Func, tls_getter_symbol(), DeclaredKind::TlsGetter, 0),
@@ -789,16 +871,25 @@ fn entry_declarations_require_known_targets() {
         (Space::Func, synth_fn, DeclaredKind::Instance, 0),
         (Space::Vtable, synth_vt, DeclaredKind::Vtable, 0),
     ] {
-        let declaration = crate::must_some(declares.declared(Target { space, symbol }), "target declaration");
+        let declaration =
+            crate::must_some(declares.declared(Target { space, symbol }), "target declaration");
         assert_eq!(declaration.kind, kind);
         assert_eq!(declaration.item, item);
     }
     assert_eq!(
-        crate::must_some(declares.declared(Target { space: Space::Func, symbol: synth_fn }), "target declaration").name,
+        crate::must_some(
+            declares.declared(Target { space: Space::Func, symbol: synth_fn }),
+            "target declaration"
+        )
+        .name,
         b"synthetic:fn"
     );
     assert_eq!(
-        crate::must_some(declares.declared(Target { space: Space::Vtable, symbol: synth_vt }), "target declaration").name,
+        crate::must_some(
+            declares.declared(Target { space: Space::Vtable, symbol: synth_vt }),
+            "target declaration"
+        )
+        .name,
         b"synthetic:vt"
     );
     let unknown = ItemKey(3);
@@ -814,7 +905,10 @@ fn entry_declarations_require_known_targets() {
         assert!(declares.declared(target).is_none());
         let mut record = blaze_tier::record::Emitted::new();
         record.target(target);
-        assert_eq!(declare(&mut record, &declares), Err(FormError::DeclaredMissing { symbol, space }));
+        assert_eq!(
+            declare(&mut record, &declares),
+            Err(FormError::DeclaredMissing { symbol, space })
+        );
     }
 }
 
@@ -846,7 +940,8 @@ impl DirectIselCounters {
         match attempt {
             DirectIselAttempt::Hit | DirectIselAttempt::AirStreamHit => {
                 self.hits = self.hits.saturating_add(1);
-                self.air_direct_stream_hits = self.air_direct_stream_hits
+                self.air_direct_stream_hits = self
+                    .air_direct_stream_hits
                     .saturating_add(u64::from(attempt == DirectIselAttempt::AirStreamHit));
             }
             DirectIselAttempt::Unsupported => self.unsupported = self.unsupported.saturating_add(1),
@@ -873,11 +968,9 @@ pub(crate) fn tier_err_to_code_record(err: TierError) -> CodeRecordError {
                 why: "optimizer tier produced invalid bzcode10 record",
             }))
         }
-        TierError::Pass { .. } => {
-            CodeRecordError::Emit(RecordEmitError::Emit(EmitError::Record {
-                why: "optimizer mid-end pass failed",
-            }))
-        }
+        TierError::Pass { .. } => CodeRecordError::Emit(RecordEmitError::Emit(EmitError::Record {
+            why: "optimizer mid-end pass failed",
+        })),
         TierError::PassBrokeVerify { .. } => {
             CodeRecordError::Emit(RecordEmitError::Emit(EmitError::Record {
                 why: "optimizer mid-end pass broke LIR verification",
@@ -911,11 +1004,16 @@ fn collect_direct_call_clobbers(
             let Some(&extra_at) = view.data.get(inst) else { continue };
             let Ok(extra_idx) = usize::try_from(extra_at) else { continue };
             let Some(&ref_word) = view.extra.get(extra_idx) else { continue };
-            let Some(rec) = view.refs.get(blaze_lir::func::RefId(ref_word).index()) else { continue };
-            if blaze_lir::func::RefKind::from_word(rec.kind) != Some(blaze_lir::func::RefKind::Func) {
+            let Some(rec) = view.refs.get(blaze_lir::func::RefId(ref_word).index()) else {
+                continue;
+            };
+            if blaze_lir::func::RefKind::from_word(rec.kind) != Some(blaze_lir::func::RefKind::Func)
+            {
                 continue;
             }
-            let Ok(pos) = callee_clobbers.binary_search_by_key(&rec.place, |&(p, _)| p) else { continue };
+            let Ok(pos) = callee_clobbers.binary_search_by_key(&rec.place, |&(p, _)| p) else {
+                continue;
+            };
             let Some(&(_, clobbers)) = callee_clobbers.get(pos) else { continue };
             let Ok(inst_u32) = u32::try_from(inst) else { continue };
             inst_call_clobbers.push((inst_u32, clobbers));
@@ -941,9 +1039,7 @@ impl<'a> CodeBody<'a, '_> {
 
 fn sink_error(error: SinkBridgeError) -> CodeRecordError {
     match error {
-        SinkBridgeError::Direct(DirectIselError::Tier(error)) => {
-            tier_err_to_code_record(error)
-        }
+        SinkBridgeError::Direct(DirectIselError::Tier(error)) => tier_err_to_code_record(error),
         error => CodeRecordError::AirSink(error),
     }
 }
@@ -958,7 +1054,10 @@ fn sink_error(error: SinkBridgeError) -> CodeRecordError {
 ///   layout order, has a back-edge loop, or targets a
 ///   non-AArch64 ISA so callers cleanly route to standard `emit_opt_record_*`.
 /// - `Err(err)` on any backend, symbol or verification failure after selection.
-#[expect(clippy::too_many_arguments, reason = "explicit cold AArch64 direct fast-isel inputs without hidden ambient state")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit cold AArch64 direct fast-isel inputs without hidden ambient state"
+)]
 pub(crate) fn try_emit_direct_fast_isel_a64<'a>(
     func: Verified<'_>,
     names: &'a dyn Names,
@@ -995,8 +1094,9 @@ fn finish_direct_record(
     traps: &[TrapSource],
 ) -> Result<(blaze_tier::Emitted, u32, CallClobbers), CodeRecordError> {
     blaze_emit::apply_trap_sources(&mut out.emitted, traps);
-    let insts = u32::try_from(out.emitted.code.len())
-        .map_err(|_| CodeRecordError::Emit(RecordEmitError::Emit(EmitError::TooLarge { what: "code" })))?;
+    let insts = u32::try_from(out.emitted.code.len()).map_err(|_| {
+        CodeRecordError::Emit(RecordEmitError::Emit(EmitError::TooLarge { what: "code" }))
+    })?;
     Ok((out.emitted, insts, out.clobbers))
 }
 
@@ -1011,8 +1111,9 @@ pub(crate) fn make_entry_with_vtables<'a, 'd>(
     traps: &[TrapSource],
     isa: Isa,
 ) -> Result<EncodedRecord<'a>, CodeRecordError> {
-    let (out, _attempt) =
-        make_entry_with_vtables_tracked(func, names, vtables, routines, declared, reads, traps, isa)?;
+    let (out, _attempt) = make_entry_with_vtables_tracked(
+        func, names, vtables, routines, declared, reads, traps, isa,
+    )?;
     Ok(out)
 }
 
@@ -1029,7 +1130,16 @@ pub(crate) fn make_entry_with_vtables_tracked<'a, 'd>(
     traps: &[TrapSource],
     isa: Isa,
 ) -> Result<(EncodedRecord<'a>, DirectIselAttempt), CodeRecordError> {
-    make_body_entry_with_vtables(CodeBody::Lir(func), names, vtables, routines, declared, reads, traps, isa)
+    make_body_entry_with_vtables(
+        CodeBody::Lir(func),
+        names,
+        vtables,
+        routines,
+        declared,
+        reads,
+        traps,
+        isa,
+    )
 }
 
 #[expect(clippy::too_many_arguments, reason = "the entry's parts, each its own input")]
@@ -1061,13 +1171,24 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
         CodeBody::Lir(func) => {
             let machine = opts.machine;
             let selected = try_emit_direct_fast_isel_a64(
-                func, &indexed, traps, machine, opts.call_mode, None, false, &[], false
+                func,
+                &indexed,
+                traps,
+                machine,
+                opts.call_mode,
+                None,
+                false,
+                &[],
+                false,
             )?;
             if let Some((record, insts, _)) = selected {
                 (record, insts, blaze_emit::Called::NONE, DirectIselAttempt::Hit)
             } else {
                 let made = blaze_emit::opt::emit_opt_record_routed(
-                    func, &indexed, routines.places(), blaze_emit::OptRecordAbiOpts::for_machine_fast(machine),
+                    func,
+                    &indexed,
+                    routines.places(),
+                    blaze_emit::OptRecordAbiOpts::for_machine_fast(machine),
                     traps,
                 )
                 .map_err(|why| routines.refusal(why))?;
@@ -1090,13 +1211,16 @@ pub(crate) fn make_body_entry_with_vtables<'a, 'd>(
     out.extend_from_slice(&ENTRY_MAGIC);
     out.extend_from_slice(&ENTRY_FORM.to_le_bytes());
     out.extend_from_slice(&insts.to_le_bytes());
-    let len = |n: usize, what: &'static str| u32::try_from(n).map_err(|_| CodeRecordError::Seal(FormError::TooLarge { what }));
+    let len = |n: usize, what: &'static str| {
+        u32::try_from(n).map_err(|_| CodeRecordError::Seal(FormError::TooLarge { what }))
+    };
     let record_len_at = out.len();
     out.extend_from_slice(&0u32.to_le_bytes());
     let record_start = out.len();
     encode(&sealed, &mut out);
     let record_len = len(out.len() - record_start, "entry's record")?;
-    out.as_mut_slice().get_mut(record_len_at..record_start)
+    out.as_mut_slice()
+        .get_mut(record_len_at..record_start)
         .ok_or(CodeRecordError::Entry(EntryError::Truncated { what: "record's length" }))?
         .copy_from_slice(&record_len.to_le_bytes());
     out.extend_from_slice(&len(declared.len(), "entry's declared instances")?.to_le_bytes());
@@ -1145,12 +1269,23 @@ pub fn export_machine(isa: Isa) -> Machine {
                 let mut value = 0u32;
                 let mut len = core::mem::size_of::<u32>();
                 // SAFETY: name is NUL-terminated and the output buffer is live and sized.
-                unsafe { libc::sysctlbyname(name.as_ptr(), (&raw mut value).cast(), &raw mut len, core::ptr::null_mut(), 0) == 0 }
-                    && len == core::mem::size_of::<u32>()
-                    && value != 0
+                unsafe {
+                    libc::sysctlbyname(
+                        name.as_ptr(),
+                        (&raw mut value).cast(),
+                        &raw mut len,
+                        core::ptr::null_mut(),
+                        0,
+                    ) == 0
+                }
+                &&len == core::mem::size_of::<u32>() && value != 0
             };
-            (has(c"hw.optional.arm.FEAT_SME"), has(c"hw.optional.arm.FEAT_SME2"),
-             has(c"hw.optional.arm.FEAT_CSSC"), has(c"hw.optional.arm.FEAT_SHA3"))
+            (
+                has(c"hw.optional.arm.FEAT_SME"),
+                has(c"hw.optional.arm.FEAT_SME2"),
+                has(c"hw.optional.arm.FEAT_CSSC"),
+                has(c"hw.optional.arm.FEAT_SHA3"),
+            )
         };
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let (sme, sme2, cssc, sha3) = (false, false, false, false);
@@ -1212,7 +1347,7 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi<'a, 'd>(
 ) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers), CodeRecordError> {
     let (code, extra_declared, clobbers, _attempt) =
         emit_code_record_for_machine_with_profile_and_abi_tracked(
-            func, names, routines, traps, profile, abi_opts
+            func, names, routines, traps, profile, abi_opts,
         )?;
     Ok((code, extra_declared, clobbers))
 }
@@ -1227,7 +1362,10 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     traps: &[TrapSource],
     profile: EmitProfile,
     abi_opts: blaze_emit::OptRecordAbiOpts<'_>,
-) -> Result<(EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers, Option<DirectIselAttempt>), CodeRecordError> {
+) -> Result<
+    (EncodedRecord<'a>, CapVec<Declared<'d>>, CallClobbers, Option<DirectIselAttempt>),
+    CodeRecordError,
+> {
     let alloc = std::alloc::Global;
 
     let indexed = Routed { names, routines: names.routines() }.indexed();
@@ -1239,53 +1377,54 @@ pub(crate) fn emit_code_record_for_machine_with_profile_and_abi_tracked<'a, 'd>(
     } else {
         CapVec::new()
     };
-    let (mut record, called, clobbers, direct_attempt) = if profile == EmitProfile::Fast
-        && abi_opts.machine.arch == Arch::Arm64
-    {
-        let direct_res = if abi_opts.internal_fast_callees.is_empty() {
-            try_emit_direct_fast_isel_a64(
-                func,
-                &indexed,
-                traps,
-                abi_opts.machine,
-                CallMode::GotSlot,
-                abi_opts.scratch_order.map(|o| o.gpr),
-                abi_opts.preserve_all_cold,
-                inst_call_clobbers.as_slice(),
-                abi_opts.internal_fast,
-            )?
-        } else {
-            None
-        };
-        match direct_res {
-            Some((rec, _insts, clob)) => (rec, blaze_emit::Called::NONE, clob, Some(DirectIselAttempt::Hit)),
-            None => {
-                let (rec, _insts, called, clob) =
-                    blaze_emit::emit_opt_record_for_machine_with_profile_and_abi(
-                        func,
-                        &indexed,
-                        routines.places(),
-                        profile,
-                        abi_opts,
-                        traps,
-                    )
-                    .map_err(|why| routines.refusal(why))?;
-                (rec, called, clob, Some(DirectIselAttempt::Unsupported))
+    let (mut record, called, clobbers, direct_attempt) =
+        if profile == EmitProfile::Fast && abi_opts.machine.arch == Arch::Arm64 {
+            let direct_res = if abi_opts.internal_fast_callees.is_empty() {
+                try_emit_direct_fast_isel_a64(
+                    func,
+                    &indexed,
+                    traps,
+                    abi_opts.machine,
+                    CallMode::GotSlot,
+                    abi_opts.scratch_order.map(|o| o.gpr),
+                    abi_opts.preserve_all_cold,
+                    inst_call_clobbers.as_slice(),
+                    abi_opts.internal_fast,
+                )?
+            } else {
+                None
+            };
+            match direct_res {
+                Some((rec, _insts, clob)) => {
+                    (rec, blaze_emit::Called::NONE, clob, Some(DirectIselAttempt::Hit))
+                }
+                None => {
+                    let (rec, _insts, called, clob) =
+                        blaze_emit::emit_opt_record_for_machine_with_profile_and_abi(
+                            func,
+                            &indexed,
+                            routines.places(),
+                            profile,
+                            abi_opts,
+                            traps,
+                        )
+                        .map_err(|why| routines.refusal(why))?;
+                    (rec, called, clob, Some(DirectIselAttempt::Unsupported))
+                }
             }
-        }
-    } else {
-        let (rec, _insts, called, clob) =
-            blaze_emit::emit_opt_record_for_machine_with_profile_and_abi(
-                func,
-                &indexed,
-                routines.places(),
-                profile,
-                abi_opts,
-                traps,
-            )
-            .map_err(|why| routines.refusal(why))?;
-        (rec, called, clob, None)
-    };
+        } else {
+            let (rec, _insts, called, clob) =
+                blaze_emit::emit_opt_record_for_machine_with_profile_and_abi(
+                    func,
+                    &indexed,
+                    routines.places(),
+                    profile,
+                    abi_opts,
+                    traps,
+                )
+                .map_err(|why| routines.refusal(why))?;
+            (rec, called, clob, None)
+        };
     let mut extra_declared = CapVec::new();
     for r in called.iter() {
         extra_declared.push(routines.declared(r)?);
@@ -1319,12 +1458,12 @@ pub(crate) fn emit_code_record_for_machine_with_abi<'a, 'd>(
 }
 
 /// Foreign statics are resolved by C symbol and have no entry to send.
-pub(crate) fn local_statics(
-    statics: &[ItemKey],
-    foreign: &[ForeignStatic<'_>],
-) -> CapVec<ItemKey> {
+pub(crate) fn local_statics(statics: &[ItemKey], foreign: &[ForeignStatic<'_>]) -> CapVec<ItemKey> {
     {
-        let mut excluded = hashbrown::HashSet::with_capacity_and_hasher(foreign.len(), foldhash::fast::FixedState::default());
+        let mut excluded = hashbrown::HashSet::with_capacity_and_hasher(
+            foreign.len(),
+            foldhash::fast::FixedState::default(),
+        );
         for entry in foreign {
             excluded.insert(entry.item);
         }
@@ -1336,7 +1475,10 @@ pub(crate) fn local_statics(
 
 /// Emit the declared statics block, their count (4), then each item key (16), ascending
 /// and each once (a record may name one static at two places). `Err` names what is too large.
-pub(crate) fn put_statics(statics: &[ItemKey], mut write: impl FnMut(&[u8])) -> Result<(), &'static str> {
+pub(crate) fn put_statics(
+    statics: &[ItemKey],
+    mut write: impl FnMut(&[u8]),
+) -> Result<(), &'static str> {
     let mut sorted = { <[_]>::to_vec(statics) };
     sorted.sort_unstable();
     dedup_sorted(&mut sorted);
@@ -1373,12 +1515,18 @@ pub fn getter_parts() -> KeyParts {
 /// The thread-local getter's entry: its LIR emitted with its calls named as the C functions
 /// they are, declaring no instance.
 pub fn make_getter_entry<'a>(isa: Isa) -> Result<EncodedRecord<'a>, CodeRecordError> {
-
     let func = tls::index::getter().map_err(CodeRecordError::Getter)?;
     let funcs = tls::index::GETTER_IMPORTS.map(Callee::C);
-    let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+    let names =
+        InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
     let mut declared = CapVec::new();
-    make_entry(func.verified(), &names, crate::front2::builtins_shim::Routines::NONE, &mut declared, isa)
+    make_entry(
+        func.verified(),
+        &names,
+        crate::front2::builtins_shim::Routines::NONE,
+        &mut declared,
+        isa,
+    )
 }
 
 /// Why an entry's bytes do not read.
@@ -1413,16 +1561,30 @@ impl fmt::Display for EntryError {
         let rule = "a code record's entry (blaze-ladder code_records.rs `make_entry`)";
         match *self {
             EntryError::Magic => write!(f, "not {rule}: its first bytes are not the entry's magic"),
-            EntryError::Form { found } => write!(f, "{rule} of form {found}, and this blaze reads form {ENTRY_FORM}: the store is from another blaze"),
+            EntryError::Form { found } => write!(
+                f,
+                "{rule} of form {found}, and this blaze reads form {ENTRY_FORM}: the store is from another blaze"
+            ),
             EntryError::Truncated { what } => write!(f, "{rule} ends inside its {what}"),
             EntryError::Trailing => write!(f, "{rule} has bytes after its last read-list row"),
-            EntryError::ReadsOrder => write!(f, "{rule}'s read list is not sorted by question, each once"),
+            EntryError::ReadsOrder => {
+                write!(f, "{rule}'s read list is not sorted by question, each once")
+            }
             EntryError::Record(why) => write!(f, "{rule}'s record does not read: {why}"),
             EntryError::Instructions(why) => write!(f, "{rule}: {why}"),
-            EntryError::StaticsOrder => write!(f, "{rule}'s declared statics are not ascending by item key, each once"),
-            EntryError::Datum(why) => write!(f, "a static's entry (code_records.rs `statics::make_static_entry`) holds a datum that does not read: {why}"),
-            EntryError::VtablesOrder => write!(f, "{rule}'s vtables are not ascending by symbol, each once"),
-            EntryError::VtableDatum(why) => write!(f, "{rule} holds a vtable's datum that does not read: {why}"),
+            EntryError::StaticsOrder => {
+                write!(f, "{rule}'s declared statics are not ascending by item key, each once")
+            }
+            EntryError::Datum(why) => write!(
+                f,
+                "a static's entry (code_records.rs `statics::make_static_entry`) holds a datum that does not read: {why}"
+            ),
+            EntryError::VtablesOrder => {
+                write!(f, "{rule}'s vtables are not ascending by symbol, each once")
+            }
+            EntryError::VtableDatum(why) => {
+                write!(f, "{rule} holds a vtable's datum that does not read: {why}")
+            }
         }
     }
 }
@@ -1521,14 +1683,20 @@ impl<'b> Cursor<'b> {
         for _ in 0..count {
             self.declared()?;
         }
-        let block = self.bytes.get(start..self.at).ok_or(EntryError::Truncated { what: "declared instances" })?;
+        let block = self
+            .bytes
+            .get(start..self.at)
+            .ok_or(EntryError::Truncated { what: "declared instances" })?;
         Ok((block, count))
     }
     /// The declared statics' block ([`put_statics`]): the count, then the keys, checked
     /// ascending and each once; their bytes.
     fn statics_block(&mut self) -> Result<&'b [u8], EntryError> {
         let count = self.size("count of declared statics")?;
-        let keys = self.take(count.checked_mul(16).ok_or(EntryError::Truncated { what: "declared statics" })?, "declared statics")?;
+        let keys = self.take(
+            count.checked_mul(16).ok_or(EntryError::Truncated { what: "declared statics" })?,
+            "declared statics",
+        )?;
         let mut last: Option<u128> = None;
         for key in keys.chunks_exact(16) {
             let key = key_of(key);
@@ -1544,7 +1712,8 @@ impl<'b> Cursor<'b> {
         let mut symbol = [0u8; 32];
         symbol.copy_from_slice(self.take(32, "vtable's symbol")?);
         let len = self.size("vtable's datum length")?;
-        let datum = blaze_code::datum::DatumView::read(self.take(len, "vtable's datum")?).map_err(EntryError::VtableDatum)?;
+        let datum = blaze_code::datum::DatumView::read(self.take(len, "vtable's datum")?)
+            .map_err(EntryError::VtableDatum)?;
         Ok((Symbol(symbol), datum))
     }
     fn read_row(&mut self) -> Result<(&'b [u8], ContentId), EntryError> {
@@ -1566,7 +1735,8 @@ impl<'b> EntryView<'b> {
     /// Only the exact nested record can reuse a proof. The enclosing entry's
     /// framing, declarations, vtables and read list are checked independently.
     pub fn read_pinned(
-        bytes: &'b [u8], proof: Option<blaze_tier::record::VerifiedRecordBytes<'b>>,
+        bytes: &'b [u8],
+        proof: Option<blaze_tier::record::VerifiedRecordBytes<'b>>,
     ) -> Result<EntryView<'b>, EntryError> {
         let mut c = Cursor { bytes, at: 0 };
         if c.take(8, "magic")? != ENTRY_MAGIC {
@@ -1580,10 +1750,13 @@ impl<'b> EntryView<'b> {
         let len = c.size("record's length")?;
         let nested = c.take(len, "record")?;
         let record = match proof {
-            Some(verified) if core::ptr::eq(verified.bytes(), nested) => blaze_tier::record::read_preverified(verified),
+            Some(verified) if core::ptr::eq(verified.bytes(), nested) => {
+                blaze_tier::record::read_preverified(verified)
+            }
             Some(_) => Err(FormError::Digest),
             None => read_record(nested),
-        }.map_err(EntryError::Record)?;
+        }
+        .map_err(EntryError::Record)?;
         if usize::try_from(insts).unwrap_or(usize::MAX) > record.code().len() {
             return Err(EntryError::Instructions(AddressWord::Instructions {
                 insts,
@@ -1603,7 +1776,8 @@ impl<'b> EntryView<'b> {
             }
             last_vtable = Some(symbol.0);
         }
-        let vtables = bytes.get(vtables_start..c.at).ok_or(EntryError::Truncated { what: "vtables" })?;
+        let vtables =
+            bytes.get(vtables_start..c.at).ok_or(EntryError::Truncated { what: "vtables" })?;
         let reads_count = c.u32("count of read-list rows")?;
         let reads_start = c.at;
         let mut last: Option<&[u8]> = None;
@@ -1618,11 +1792,26 @@ impl<'b> EntryView<'b> {
             return Err(EntryError::Trailing);
         }
         let reads = bytes.get(reads_start..).ok_or(EntryError::Truncated { what: "read list" })?;
-        Ok(EntryView { insts, record, declared, count, statics, thread_locals, vtables, vtables_count, reads, reads_count })
+        Ok(EntryView {
+            insts,
+            record,
+            declared,
+            count,
+            statics,
+            thread_locals,
+            vtables,
+            vtables_count,
+            reads,
+            reads_count,
+        })
     }
 
     /// Each vtable the entry carries: its symbol and its datum, ascending by symbol.
-    pub fn each_vtable<E>(&self, mut each: impl FnMut(Symbol, blaze_code::datum::DatumView<'b>) -> Result<(), E>, malformed: impl Fn(EntryError) -> E) -> Result<(), E> {
+    pub fn each_vtable<E>(
+        &self,
+        mut each: impl FnMut(Symbol, blaze_code::datum::DatumView<'b>) -> Result<(), E>,
+        malformed: impl Fn(EntryError) -> E,
+    ) -> Result<(), E> {
         let mut c = Cursor { bytes: self.vtables, at: 0 };
         for _ in 0..self.vtables_count {
             let (symbol, datum) = c.vtable().map_err(&malformed)?;
@@ -1657,7 +1846,11 @@ impl<'b> EntryView<'b> {
     }
 
     /// Each declared instance, in the entry's order, passed to `each`.
-    pub fn each_declared<E>(&self, mut each: impl FnMut(Declared<'b>) -> Result<(), E>, malformed: impl Fn(EntryError) -> E) -> Result<(), E> {
+    pub fn each_declared<E>(
+        &self,
+        mut each: impl FnMut(Declared<'b>) -> Result<(), E>,
+        malformed: impl Fn(EntryError) -> E,
+    ) -> Result<(), E> {
         let mut c = Cursor { bytes: self.declared, at: 0 };
         for _ in 0..self.count {
             each(c.declared().map_err(&malformed)?)?;
@@ -1684,8 +1877,13 @@ pub enum StoreError {
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            StoreError::TwoValues { key } => write!(f, "a second, different code record under key {key}: two values under one key means the key missed an input (rule 21)"),
-            StoreError::Failed { key, what } => write!(f, "the code store failed for key {key}: {what}"),
+            StoreError::TwoValues { key } => write!(
+                f,
+                "a second, different code record under key {key}: two values under one key means the key missed an input (rule 21)"
+            ),
+            StoreError::Failed { key, what } => {
+                write!(f, "the code store failed for key {key}: {what}")
+            }
         }
     }
 }
@@ -1709,7 +1907,11 @@ pub trait CodeStore {
     fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError>;
     /// Decode the exact bytes returned by `get`. Stores without immutable pins
     /// always take the full untrusted reader.
-    fn read_entry<'a>(&'a self, _under: CodeKey, bytes: &'a [u8]) -> Result<EntryView<'a>, EntryError> {
+    fn read_entry<'a>(
+        &'a self,
+        _under: CodeKey,
+        bytes: &'a [u8],
+    ) -> Result<EntryView<'a>, EntryError> {
         EntryView::read(bytes)
     }
     /// Writes `bytes` under `key` once, as a record of `class`; equal bytes again are no write;
@@ -1718,7 +1920,8 @@ pub trait CodeStore {
     /// The content key the pointer `key` names, if any.
     fn pointed(&self, key: CodeKey) -> Result<Option<CodeKey>, StoreError>;
     /// The pointer `key` names `content` from now on, whatever it named before; both of `class`.
-    fn point(&mut self, class: CodeClass, key: CodeKey, content: CodeKey) -> Result<(), StoreError>;
+    fn point(&mut self, class: CodeClass, key: CodeKey, content: CodeKey)
+    -> Result<(), StoreError>;
 }
 
 /// The lifetime class of a code record: what keeps it after the command that made it.
@@ -1747,11 +1950,17 @@ pub fn entry_of(store: &dyn CodeStore, key: CodeKey) -> Result<Option<&[u8]>, St
 }
 
 /// Preserve the resolved key for proof lookup even when the selector moves.
-pub fn entry_under(store: &dyn CodeStore, key: CodeKey) -> Result<Option<(CodeKey, &[u8])>, StoreError> {
+pub fn entry_under(
+    store: &dyn CodeStore,
+    key: CodeKey,
+) -> Result<Option<(CodeKey, &[u8])>, StoreError> {
     match store.pointed(key)? {
         Some(content) => match store.get(content)? {
             Some(bytes) => Ok(Some((content, bytes))),
-            None => Err(StoreError::Failed { key, what: "a code key's pointer names a content key with no entry" }),
+            None => Err(StoreError::Failed {
+                key,
+                what: "a code key's pointer names a content key with no entry",
+            }),
         },
         None => Ok(store.get(key)?.map(|bytes| (key, bytes))),
     }
@@ -1767,11 +1976,7 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub fn new() -> MemoryStore {
-        MemoryStore {
-            rows: CapVec::new(),
-            pointers: CapVec::new(),
-            puts: 0,
-        }
+        MemoryStore { rows: CapVec::new(), pointers: CapVec::new(), puts: 0 }
     }
 
     /// The count of entries.
@@ -1784,7 +1989,11 @@ impl CodeStore for MemoryStore {
     fn get(&self, key: CodeKey) -> Result<Option<&[u8]>, StoreError> {
         match self.rows.binary_search_by(|row| row.0.cmp(&key)) {
             Ok(at) => {
-                let row = self.rows.as_slice().get(at).ok_or(StoreError::Failed { key, what: "invalid entry index" })?;
+                let row = self
+                    .rows
+                    .as_slice()
+                    .get(at)
+                    .ok_or(StoreError::Failed { key, what: "invalid entry index" })?;
                 Ok(Some(row.1.as_slice()))
             }
             Err(_) => Ok(None),
@@ -1794,7 +2003,9 @@ impl CodeStore for MemoryStore {
     /// The class says nothing to a store kept in memory: everything it holds goes at its drop.
     fn put(&mut self, _class: CodeClass, key: CodeKey, bytes: &[u8]) -> Result<(), StoreError> {
         match self.rows.binary_search_by(|row| row.0.cmp(&key)) {
-            Ok(at) if self.rows.as_slice().get(at).is_some_and(|row| row.1.as_slice() == bytes) => Ok(()),
+            Ok(at) if self.rows.as_slice().get(at).is_some_and(|row| row.1.as_slice() == bytes) => {
+                Ok(())
+            }
             Ok(_) => Err(StoreError::TwoValues { key }),
             Err(at) => {
                 {
@@ -1809,17 +2020,29 @@ impl CodeStore for MemoryStore {
     fn pointed(&self, key: CodeKey) -> Result<Option<CodeKey>, StoreError> {
         match self.pointers.binary_search_by(|row| row.0.cmp(&key)) {
             Ok(at) => {
-                let row = self.pointers.as_slice().get(at).ok_or(StoreError::Failed { key, what: "invalid pointer index" })?;
+                let row = self
+                    .pointers
+                    .as_slice()
+                    .get(at)
+                    .ok_or(StoreError::Failed { key, what: "invalid pointer index" })?;
                 Ok(Some(row.1))
             }
             Err(_) => Ok(None),
         }
     }
 
-    fn point(&mut self, _class: CodeClass, key: CodeKey, content: CodeKey) -> Result<(), StoreError> {
+    fn point(
+        &mut self,
+        _class: CodeClass,
+        key: CodeKey,
+        content: CodeKey,
+    ) -> Result<(), StoreError> {
         match self.pointers.binary_search_by(|row| row.0.cmp(&key)) {
             Ok(at) => {
-                let row = self.pointers.as_mut_slice().get_mut(at)
+                let row = self
+                    .pointers
+                    .as_mut_slice()
+                    .get_mut(at)
                     .ok_or(StoreError::Failed { key, what: "invalid pointer index" })?;
                 if row.1 != content {
                     row.1 = content;
@@ -1827,7 +2050,7 @@ impl CodeStore for MemoryStore {
                 }
             }
             Err(at) => {
-                { 
+                {
                     self.pointers.insert(at, (key, content));
                 }
                 self.puts += 1;
@@ -1857,12 +2080,8 @@ pub struct Met {
 /// form (`blaze_tier::record::MAGIC`) declares its targets as the run path will (`blaze_tier::record::declare`
 /// before the seal, D106). The declarations are the receiver's to keep.
 pub struct SeenInstance<'s> {
-
     pub symbol: Symbol,
     pub func: Verified<'s>,
-
-
-
 }
 
 /// Every target one instance's code can name, declared (D106, blaze-tier record/declared.rs):
@@ -1880,7 +2099,8 @@ pub(crate) fn instance_declares(
     ground: blaze_typeck::PTys<'_>,
     routines: &crate::front2::builtins_shim::Routines<'_>,
 ) -> Result<crate::declared_names::DeclaredNames, CodeRecordError> {
-    let large = |_| CodeRecordError::Seal(FormError::TooLarge { what: "an instance's declared names" });
+    let large =
+        |_| CodeRecordError::Seal(FormError::TooLarge { what: "an instance's declared names" });
     let mut d = crate::declared_names::DeclaredNames::new();
     for row in reached {
         d.instance(row.tabled, row.name).map_err(large)?;
@@ -1938,34 +2158,71 @@ impl<'s> RecordRun<'s> {
     /// A walk over `store` for `builder`, refused when the builder names a tier whose emitter
     /// does not make entries ([`Builder::emits`]). `alloc` holds its read log
     /// ([`reads::ReadLog`]), kept across the walk's builds.
-    pub fn new_in(store: &'s mut dyn CodeStore, builder: Builder) -> Result<RecordRun<'s>, NotEmitting> {
+    pub fn new_in(
+        store: &'s mut dyn CodeStore,
+        builder: Builder,
+    ) -> Result<RecordRun<'s>, NotEmitting> {
         RecordRun::planted(store, builder, reads::ReadPlant::None)
     }
 
     /// [`RecordRun::new_in`] for the callers outside blaze-ladder not yet handing an allocator
     /// (tools/switches.txt: blaze-cli src/code_store_tests.rs).
-    pub fn new(store: &'s mut dyn CodeStore, builder: Builder) -> Result<RecordRun<'s>, NotEmitting> {
+    pub fn new(
+        store: &'s mut dyn CodeStore,
+        builder: Builder,
+    ) -> Result<RecordRun<'s>, NotEmitting> {
         RecordRun::new_in(store, builder)
     }
 
     /// [`RecordRun::new_in`] with `plant` in its recorder.
-    pub fn planted(store: &'s mut dyn CodeStore, builder: Builder, plant: reads::ReadPlant) -> Result<RecordRun<'s>, NotEmitting> {
-        Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: None, reads: reads::ReadLog::new(plant), stale: 0 })
+    pub fn planted(
+        store: &'s mut dyn CodeStore,
+        builder: Builder,
+        plant: reads::ReadPlant,
+    ) -> Result<RecordRun<'s>, NotEmitting> {
+        Ok(RecordRun {
+            store,
+            builder: builder.emits()?,
+            met: std::vec::Vec::new(),
+            seen: None,
+            reads: reads::ReadLog::new(plant),
+            stale: 0,
+        })
     }
 
     /// A census walk: as [`RecordRun::new_in`], but each instance built is handed to `seen` and
     /// no record is made for it (the thread-local getter and ender, made from no text, still
     /// are).
-    pub fn census_in(store: &'s mut dyn CodeStore, builder: Builder, seen: &'s mut dyn LirSeen) -> Result<RecordRun<'s>, NotEmitting> {
-        Ok(RecordRun { store, builder: builder.emits()?, met: std::vec::Vec::new(), seen: Some(seen), reads: reads::ReadLog::new(reads::ReadPlant::None), stale: 0 })
+    pub fn census_in(
+        store: &'s mut dyn CodeStore,
+        builder: Builder,
+        seen: &'s mut dyn LirSeen,
+    ) -> Result<RecordRun<'s>, NotEmitting> {
+        Ok(RecordRun {
+            store,
+            builder: builder.emits()?,
+            met: std::vec::Vec::new(),
+            seen: Some(seen),
+            reads: reads::ReadLog::new(reads::ReadPlant::None),
+            stale: 0,
+        })
     }
 
     /// The special record `which` (run/special.rs: the shim, the getter, the ender): found in
     /// the store, or made and put, by the one find-or-make (`special::make_special`); met under
     /// its name. `alloc` is the caller's scratch for the entry until it is put.
-    pub(crate) fn special(&mut self, which: crate::run::special::Special<'_>) -> Result<(), CodeRecordError> {
+    pub(crate) fn special(
+        &mut self,
+        which: crate::run::special::Special<'_>,
+    ) -> Result<(), CodeRecordError> {
         let made = crate::run::special::make_special(which, &self.builder, &mut *self.store)?;
-        self.met.push(Met { symbol: made.symbol, key: made.key, parts: made.parts, function: Box::from(which.name()), found: made.found });
+        self.met.push(Met {
+            symbol: made.symbol,
+            key: made.key,
+            parts: made.parts,
+            function: Box::from(which.name()),
+            found: made.found,
+        });
         Ok(())
     }
 
@@ -1998,8 +2255,9 @@ impl<'s> RecordRun<'s> {
 #[cfg(test)]
 mod entry_tests {
     use super::{
-        DirectIselAttempt, EntryView, InstanceNames, emit_code_record_for_machine_with_profile_and_abi_tracked,
-        make_getter_entry, read_record, statics,
+        DirectIselAttempt, EntryView, InstanceNames,
+        emit_code_record_for_machine_with_profile_and_abi_tracked, make_getter_entry, read_record,
+        statics,
     };
     use crate::front2::builtins_shim::Routines;
     use crate::tls_index::make_ender_entry;
@@ -2010,7 +2268,9 @@ mod entry_tests {
 
     #[test]
     fn indexed_static_names_keep_first_binding_and_local_order() {
-        use super::{ForeignStatic, ItemKey, Named, Names, Outside, Routed, local_statics, static_symbol};
+        use super::{
+            ForeignStatic, ItemKey, Named, Names, Outside, Routed, local_statics, static_symbol,
+        };
 
         let statics = [ItemKey(4), ItemKey(3), ItemKey(2), ItemKey(1), ItemKey(3)];
         let c_statics = [
@@ -2018,9 +2278,18 @@ mod entry_tests {
             ForeignStatic { item: ItemKey(1), name: "strong", weak: false },
             ForeignStatic { item: ItemKey(3), name: "late", weak: false },
         ];
-        let names = InstanceNames { funcs: &[], statics: &statics, c_statics: &c_statics, vtables: &[], tls: &[] };
+        let names = InstanceNames {
+            funcs: &[],
+            statics: &statics,
+            c_statics: &c_statics,
+            vtables: &[],
+            tls: &[],
+        };
         let indexed = Routed { names: &names, routines: names.routines() }.indexed();
-        assert_eq!(indexed.name(Outside::Static(0)), Some(Named::Symbol(static_symbol(ItemKey(4)))));
+        assert_eq!(
+            indexed.name(Outside::Static(0)),
+            Some(Named::Symbol(static_symbol(ItemKey(4))))
+        );
         assert_eq!(indexed.name(Outside::Static(1)), Some(Named::WeakC("first")));
         assert_eq!(indexed.name(Outside::Static(3)), Some(Named::C("strong")));
         assert_eq!(indexed.name(Outside::Static(4)), Some(Named::WeakC("first")));
@@ -2032,7 +2301,12 @@ mod entry_tests {
     #[test]
     fn aarch64_vector_predicate_select_uses_the_direct_selector() {
         let mut builder = Builder::new(64);
-        let sig = builder.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+        let sig = builder.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[Param::of(Ty::I64)],
+        );
         builder.set_signature(sig);
         let entry = builder.create_block(BlockKind::Normal);
         builder.begin(entry);
@@ -2048,11 +2322,19 @@ mod entry_tests {
         let func = crate::must_ok(builder.finish_verified(), "verified vector select");
 
         let machine = Machine { arch: Arch::Arm64, os: blaze_tier::Os::MacOs, features: 0 };
-        let names = InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
-        let (record, _, _, attempt) = crate::must_ok(emit_code_record_for_machine_with_profile_and_abi_tracked(
-            func.verified(), &names, Routines::NONE, &[], EmitProfile::Fast,
-            OptRecordAbiOpts::for_machine_fast(machine)
-        ), "direct selector emits the vector-predicate function");
+        let names =
+            InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+        let (record, _, _, attempt) = crate::must_ok(
+            emit_code_record_for_machine_with_profile_and_abi_tracked(
+                func.verified(),
+                &names,
+                Routines::NONE,
+                &[],
+                EmitProfile::Fast,
+                OptRecordAbiOpts::for_machine_fast(machine),
+            ),
+            "direct selector emits the vector-predicate function",
+        );
         assert_eq!(attempt, Some(DirectIselAttempt::Hit));
         assert!(!crate::must_ok(read_record(&record), "sealed AArch64 record").code().is_empty());
     }
@@ -2061,24 +2343,43 @@ mod entry_tests {
     fn x86_64_entries_emit_and_decode_as_bzcode10() {
         let x64_isa = Isa { arch: Arch::X86_64, lse: false, os: Os::Linux };
 
-        let getter = crate::must_ok(make_getter_entry(x64_isa), "x86-64 TLS getter entry must emit");
-        let getter_view = crate::must_ok(EntryView::read(getter.as_slice()), "x86-64 TLS getter entry must decode");
+        let getter =
+            crate::must_ok(make_getter_entry(x64_isa), "x86-64 TLS getter entry must emit");
+        let getter_view = crate::must_ok(
+            EntryView::read(getter.as_slice()),
+            "x86-64 TLS getter entry must decode",
+        );
         let proof = getter_view.record.verified_bytes();
-        let reopened = crate::must_ok(EntryView::read_pinned(getter.as_slice(), Some(proof)), "same record reopens");
+        let reopened = crate::must_ok(
+            EntryView::read_pinned(getter.as_slice(), Some(proof)),
+            "same record reopens",
+        );
         assert!(core::ptr::eq(reopened.record.bytes(), proof.bytes()));
-        assert!(EntryView::read_pinned(&getter.as_slice()[..getter.len() - 1], Some(proof)).is_err(),
-            "a nested proof cannot certify a truncated entry trailer");
-        assert!(getter_view.record.bytes().starts_with(b"bzcode10"), "x86-64 entry must embed bzcode10");
+        assert!(
+            EntryView::read_pinned(&getter.as_slice()[..getter.len() - 1], Some(proof)).is_err(),
+            "a nested proof cannot certify a truncated entry trailer"
+        );
+        assert!(
+            getter_view.record.bytes().starts_with(b"bzcode10"),
+            "x86-64 entry must embed bzcode10"
+        );
         assert!(getter_view.record.is_x86_64(), "x86-64 bzcode10 record must set FLAG_X86_64");
         assert!(!getter_view.record.code().is_empty());
-        assert_eq!(crate::must_ok(statics::entry_record(getter.as_slice()), "entry_record"), getter_view.record.bytes());
+        assert_eq!(
+            crate::must_ok(statics::entry_record(getter.as_slice()), "entry_record"),
+            getter_view.record.bytes()
+        );
 
         let ender = crate::must_ok(make_ender_entry(x64_isa), "x86-64 TLS ender entry must emit");
-        let ender_view = crate::must_ok(EntryView::read(ender.as_slice()), "x86-64 TLS ender entry must decode");
-        assert!(matches!(
-            EntryView::read_pinned(ender.as_slice(), Some(proof)),
-            Err(super::EntryError::Record(super::FormError::Digest))
-        ), "a verified getter cannot be rebound to an ender");
+        let ender_view =
+            crate::must_ok(EntryView::read(ender.as_slice()), "x86-64 TLS ender entry must decode");
+        assert!(
+            matches!(
+                EntryView::read_pinned(ender.as_slice(), Some(proof)),
+                Err(super::EntryError::Record(super::FormError::Digest))
+            ),
+            "a verified getter cannot be rebound to an ender"
+        );
         assert!(ender_view.record.is_x86_64(), "x86-64 ender bzcode10 record must set FLAG_X86_64");
         assert!(!ender_view.record.code().is_empty());
         assert!(ender_view.no_address_word().is_ok());

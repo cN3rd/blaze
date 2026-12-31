@@ -39,7 +39,11 @@ fn newline_fence_is_upstreams_find() {
             }
             for dashes in 0..=4usize {
                 let upstream = text.find(&format(format_args!("\n{:-<1$}", "", dashes)));
-                assert_eq!(find_newline_fence(&text, dashes), upstream, "{text:?} with {dashes} dashes");
+                assert_eq!(
+                    find_newline_fence(&text, dashes),
+                    upstream,
+                    "{text:?} with {dashes} dashes"
+                );
             }
         }
     }
@@ -55,10 +59,7 @@ fn raw_terminator_hint_counts_utf8_bytes() {
             possible_terminator_offset: Some(8),
         }),
     );
-    assert_eq!(
-        validate_raw_str("ér\"\"", 2),
-        Err(RawStrError::InvalidStarter { bad_char: 'é' }),
-    );
+    assert_eq!(validate_raw_str("ér\"\"", 2), Err(RawStrError::InvalidStarter { bad_char: 'é' }),);
 }
 
 #[test]
@@ -196,9 +197,7 @@ fn test_valid_shebang() {
 }
 
 fn token_text(src: &str, frontmatter_allowed: FrontmatterAllowed) -> String {
-    tokenize(src, frontmatter_allowed)
-        .map(|token| format(format_args!("{token:?}\n")))
-        .collect()
+    tokenize(src, frontmatter_allowed).map(|token| format(format_args!("{token:?}\n"))).collect()
 }
 
 #[test]
@@ -227,7 +226,8 @@ fn smoke_test() {
         Token { kind: Whitespace, len: 1 }
         Token { kind: CloseBrace, len: 1 }
         Token { kind: Whitespace, len: 1 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }
 
 #[test]
@@ -266,7 +266,8 @@ fn comment_flavors() {
         Token { kind: Whitespace, len: 1 }
         Token { kind: BlockComment { doc_style: Some(Inner), terminated: true }, len: 22 }
         Token { kind: Whitespace, len: 1 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }
 
 #[test]
@@ -275,7 +276,8 @@ fn nested_block_comments() {
     expect![[r#"
         Token { kind: BlockComment { doc_style: None, terminated: true }, len: 11 }
         Token { kind: Literal { kind: Char { terminated: true }, suffix_start: 3 }, len: 3 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }
 
 #[test]
@@ -287,7 +289,8 @@ fn characters() {
         Token { kind: Literal { kind: Char { terminated: true }, suffix_start: 3 }, len: 3 }
         Token { kind: Whitespace, len: 1 }
         Token { kind: Literal { kind: Char { terminated: true }, suffix_start: 4 }, len: 4 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }
 
 #[test]
@@ -295,7 +298,8 @@ fn lifetime() {
     let actual = token_text("'abc", FrontmatterAllowed::No);
     expect![[r#"
         Token { kind: Lifetime { starts_with_number: false }, len: 4 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }
 
 #[test]
@@ -303,7 +307,8 @@ fn raw_string() {
     let actual = token_text("r###\"\"#a\\b\x00c\"\"###", FrontmatterAllowed::No);
     expect![[r#"
         Token { kind: Literal { kind: RawStr { n_hashes: Some(3) }, suffix_start: 17 }, len: 17 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }
 
 #[test]
@@ -426,5 +431,6 @@ fn main() {}
         Token { kind: OpenBrace, len: 1 }
         Token { kind: CloseBrace, len: 1 }
         Token { kind: Whitespace, len: 1 }
-    "#]].assert_eq(&actual);
+    "#]]
+    .assert_eq(&actual);
 }

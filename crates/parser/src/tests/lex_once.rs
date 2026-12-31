@@ -39,7 +39,10 @@ fn a_text_with_no_cr_asks_no_token() {
     let lexed = LexedStr::new(Edition::Edition2021, NO_CR);
     let after = counts();
     let (scans, asks) = (after.0 - before.0, after.1 - before.1);
-    std::println!("LEX ONCE: {} tokens, CR scans {scans}, bare-CR questions {asks} (floor 1, 0)", lexed.len());
+    std::println!(
+        "LEX ONCE: {} tokens, CR scans {scans}, bare-CR questions {asks} (floor 1, 0)",
+        lexed.len()
+    );
     assert_eq!(lexed.errors().count(), 0, "the text lexes with errors");
     assert_eq!(scans, 1, "the text was scanned for a CR more than once");
     assert_eq!(asks, 0, "a token of a text with no CR asked the bare-CR question");
@@ -55,7 +58,10 @@ fn a_text_with_crs_keeps_every_answer() {
     let before = counts();
     let bare_doc = LexedStr::new(Edition::Edition2021, "/// doc\rmore\nfn f() {}\n");
     assert!(counts().1 > before.1, "a text with a CR asked no token");
-    assert!(bare_doc.errors().any(|(_, m)| m.contains("bare CR")), "a bare CR in a doc comment is no error");
+    assert!(
+        bare_doc.errors().any(|(_, m)| m.contains("bare CR")),
+        "a bare CR in a doc comment is no error"
+    );
     let bare_str = LexedStr::new(Edition::Edition2021, "fn f() { \"a\rb\"; }\n");
     assert!(bare_str.errors().count() > 0, "a bare CR in a string is no error");
 }

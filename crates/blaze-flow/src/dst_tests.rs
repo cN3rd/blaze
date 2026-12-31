@@ -1,12 +1,12 @@
 //! Differential checks over the Stage A ownership input, before any flow analysis.
 
-use crate::{must_ok, must_some};
 use crate::flow::{
-    BorrowKind, Flow, FlowBuilder, Local, Operand, Origin, Place, Point, Proj, Span,
-    Stmt, StmtKind, Value,
+    BorrowKind, Flow, FlowBuilder, Local, Operand, Origin, Place, Point, Proj, Span, Stmt,
+    StmtKind, Value,
 };
-use std::vec::Vec;
+use crate::{must_ok, must_some};
 use blaze_sim::{Broke, Config, Tape, Verdict, broke, check, search};
+use std::vec::Vec;
 
 use crate::cert::{certify_flow, try_certify_linear_flow};
 use crate::loans::{TierOne, facts_with_inits, tier_one, tier_one_with_squaring_steps, tier_two};
@@ -152,7 +152,6 @@ fn bit(p: Place) -> u16 {
 /// Enumerate exact path states and merge only equal (statement, initialized places) pairs.
 /// The generated subset has whole-local assignments, individual moves, fields, and derefs.
 fn path_verdicts(flow: &Air, st: &Inits, found: &[MoveFinding]) -> Case {
-
     let mut initial = 0;
     let mut descendants = [0; MAX_PLACES];
     let mut overlaps = [0; MAX_PLACES];
@@ -187,8 +186,12 @@ fn path_verdicts(flow: &Air, st: &Inits, found: &[MoveFinding]) -> Case {
             StmtKind::StorageLive(l) | StmtKind::StorageDead(l) => {
                 mask & !descendants[flow.local_place(l).index()]
             }
-            StmtKind::Activate(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-            | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable
+            StmtKind::Activate(_)
+            | StmtKind::Mention(_)
+            | StmtKind::Goto(_)
+            | StmtKind::Switch { .. }
+            | StmtKind::Return
+            | StmtKind::Unreachable
             | StmtKind::Suspend { .. } => mask,
             StmtKind::Call { .. } => return Err(broke!(harness: "unexpected call")),
         };
@@ -249,9 +252,14 @@ fn path_verdicts(flow: &Air, st: &Inits, found: &[MoveFinding]) -> Case {
             | StmtKind::Switch { on: p, .. } => Some(p),
             StmtKind::Return => Some(Place(0)),
             StmtKind::Assign { value: Value::Use(Operand::Const), .. }
-            | StmtKind::StorageLive(_) | StmtKind::StorageDead(_) | StmtKind::Drop(_)
-            | StmtKind::Activate(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-            | StmtKind::Unreachable | StmtKind::Suspend { .. } => None,
+            | StmtKind::StorageLive(_)
+            | StmtKind::StorageDead(_)
+            | StmtKind::Drop(_)
+            | StmtKind::Activate(_)
+            | StmtKind::Mention(_)
+            | StmtKind::Goto(_)
+            | StmtKind::Unreachable
+            | StmtKind::Suspend { .. } => None,
             StmtKind::Assign { value: Value::Aggregate(_), .. } | StmtKind::Call { .. } => {
                 return Err(broke!(harness: "unexpected multi-operand statement in path oracle"));
             }
@@ -267,7 +275,6 @@ fn path_verdicts(flow: &Air, st: &Inits, found: &[MoveFinding]) -> Case {
 }
 
 fn differential(flow: &Air, linear: bool, has_cycle: bool, clean: bool) -> Case {
-
     let fast = try_certify_linear_flow(flow);
     let actual = must_ok(check_air(flow), "tiny AIR fits checker bounds");
     if fast.is_some() != linear || (linear && actual.proof.and_then(|p| p.tcb_proof()) != fast) {
@@ -285,13 +292,13 @@ fn differential(flow: &Air, linear: bool, has_cycle: bool, clean: bool) -> Case 
     );
     // In this test build, tier_two cross-checks its complete findings with the dense
     // statement-point Polonius oracle. Run it even when Tier 1 accepts.
-    let borrows =
-        must_ok(tier_two(flow, &facts, Plant::None), "tiny Polonius graph converges");
+    let borrows = must_ok(tier_two(flow, &facts, Plant::None), "tiny Polonius graph converges");
     if has_cycle {
         // The only effect of KnownIgnored here (there are no signature placeholders)
         // is selecting the reference worklists in place of repeated squaring.
         let init = must_ok(inits(flow, Plant::None), "unplanted initialization");
-        let reference = must_ok(facts_with_inits(flow, init, Plant::KnownIgnored), "reference facts converge");
+        let reference =
+            must_ok(facts_with_inits(flow, init, Plant::KnownIgnored), "reference facts converge");
         let (live_steps, active_steps) = facts.squaring_steps();
         if live_steps == 0
             || active_steps == 0
@@ -320,10 +327,8 @@ fn differential(flow: &Air, linear: bool, has_cycle: bool, clean: bool) -> Case 
                 }
             }
         }
-        let reference_tier = must_ok(
-            tier_one(flow, &reference, Plant::KnownIgnored),
-            "reference subsets converge",
-        );
+        let reference_tier =
+            must_ok(tier_one(flow, &reference, Plant::KnownIgnored), "reference subsets converge");
         if tier != reference_tier || tier == TierOne::Accepted && !borrows.is_empty() {
             return Err(broke!(oracle: "location-insensitive verdict disagrees with reference"));
         }
@@ -372,7 +377,6 @@ enum Omit {
 }
 
 fn control_case(t: &Tape, omit: Omit, planted: bool) -> Case {
-
     let mut b = FlowBuilder::new(3, 1);
     let entry = b.block();
     b.start(entry);

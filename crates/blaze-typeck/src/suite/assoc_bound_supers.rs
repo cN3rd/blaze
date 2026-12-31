@@ -41,9 +41,9 @@
 //! path (`Bb::qpath`) has no trait and its lookup of a trait's fn on an alias is another rule;
 //! its goal is the same one (`<A as Seq>::Error: Err2` and the supertraits).
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::body::IntSuffix;
@@ -84,7 +84,8 @@ fn world(declared: Declared) -> (Fx, ItemKey) {
     let self_std = fx.bound(std_tr, &[p0]);
     let err2 = fx.tr("Err2", 1, std::vec![self_sized, self_std], &[]);
     let usize_ = fx.usize();
-    let make = fx.trait_fn_own(err2, "make", false, 0, &[usize_], p0, std::vec![self_sized, self_std]);
+    let make =
+        fx.trait_fn_own(err2, "make", false, 0, &[usize_], p0, std::vec![self_sized, self_std]);
     // trait Sub: Err2 {}  trait Other {}
     let self_err2 = fx.bound(err2, &[p0]);
     let sub = fx.tr("Sub", 1, std::vec![self_err2], &[]);
@@ -128,7 +129,14 @@ fn body() -> (Bb, ExprId, ExprId, ExprId) {
 fn diags_shown(fx: &Fx, c: &crate::columns::Checked<'_>) -> Vec<String> {
     c.diags
         .iter()
-        .map(|d| format!("{} at {} found {:?}", d.code.code(), d.at.start, d.found.map(|t| super::show(fx, c.types.view(), t))))
+        .map(|d| {
+            format!(
+                "{} at {} found {:?}",
+                d.code.code(),
+                d.at.start,
+                d.found.map(|t| super::show(fx, c.types.view(), t))
+            )
+        })
         .collect()
 }
 
@@ -144,7 +152,8 @@ fn a_declared_bound_gives_its_supertraits() {
         let (b, root, _, _) = body();
         let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
         let d = diags_shown(&fx, &c);
-        let which = if declared == Declared::Err2 { "type Error: Err2;" } else { "type Error: Sub;" };
+        let which =
+            if declared == Declared::Err2 { "type Error: Err2;" } else { "type Error: Sub;" };
         assert!(d.is_empty(), "`{which}`: the body has diagnostics:\n{}", d.join("\n"));
     }
 }
@@ -175,13 +184,23 @@ fn refused(declared: Declared, which: &str) {
     let (b, root, make, call) = body();
     let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
     let d = diags_shown(&fx, &c);
-    assert!(!c.diags.is_empty(), "`{which}`: the body checked, so `<A as Seq>::Error: Err2` held with no bound saying so");
+    assert!(
+        !c.diags.is_empty(),
+        "`{which}`: the body checked, so `<A as Seq>::Error: Err2` held with no bound saying so"
+    );
     let elsewhere: Vec<&String> = c
         .diags
         .iter()
         .zip(d.iter())
-        .filter(|(x, _)| x.code != DiagCode::Unsatisfied || x.at.start < make.0 || x.at.start > call.0)
+        .filter(|(x, _)| {
+            x.code != DiagCode::Unsatisfied || x.at.start < make.0 || x.at.start > call.0
+        })
         .map(|(_, s)| s)
         .collect();
-    assert!(elsewhere.is_empty(), "`{which}`: diagnostics other than E0277 at `Err2::make` (expressions {}..={}):\n{elsewhere:?}", make.0, call.0);
+    assert!(
+        elsewhere.is_empty(),
+        "`{which}`: diagnostics other than E0277 at `Err2::make` (expressions {}..={}):\n{elsewhere:?}",
+        make.0,
+        call.0
+    );
 }

@@ -29,13 +29,20 @@ pub(crate) fn static_shown(r: &Records<'_, '_>, k: ItemKey) -> String {
 /// home both the eager program.rs `made_statics` and program/lazy/fill.rs name a refused static
 /// by. A static a macro writes in a block (tracing's `callsite2!` `static __CALLSITE`) has no
 /// path; named by `ItemShown` alone it was "an item the names source holds no path for".
-pub(crate) fn static_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> String {
+pub(crate) fn static_shown_in<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    k: ItemKey,
+) -> String {
     // reach.rs `fn_shown` over these parts: the one printer of an item's name.
     let shown = |k: ItemKey| super::row_path::shown_name(names, keys, store, k);
     let Some(local) = store.locals.head(k) else { return shown(k) };
     let enclosing = shown(local.enclosing);
     match static_name(local.text) {
-        Some(name) => format!("static `{name}`, declared in the body of `{enclosing}` (key {:#034x})", k.0),
+        Some(name) => {
+            format!("static `{name}`, declared in the body of `{enclosing}` (key {:#034x})", k.0)
+        }
         // No `static <name>` in its text (not reached for a kept static row): the text is shown,
         // cut and said so, never a guessed name.
         None => {
@@ -43,7 +50,10 @@ pub(crate) fn static_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, sto
             if local.text.chars().count() > MOST_HEAD {
                 text.push_str(&format!(" (text cut at {MOST_HEAD} characters)"));
             }
-            format!("a static whose text names none (`{text}`), declared in the body of `{enclosing}` (key {:#034x})", k.0)
+            format!(
+                "a static whose text names none (`{text}`), declared in the body of `{enclosing}` (key {:#034x})",
+                k.0
+            )
         }
     }
 }
@@ -77,7 +87,10 @@ pub(super) fn static_name(text: &str) -> Option<&str> {
         }
         if c.is_ascii_alphanumeric() || c == b'_' {
             let start = at;
-            while bytes.get(at).is_some_and(|&byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80) {
+            while bytes
+                .get(at)
+                .is_some_and(|&byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80)
+            {
                 at += 1;
             }
             let word = text.get(start..at)?;

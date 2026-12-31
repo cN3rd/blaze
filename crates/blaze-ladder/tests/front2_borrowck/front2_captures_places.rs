@@ -134,12 +134,19 @@ struct Said {
 
 fn verdicts(wanted: &[&'static str]) -> Vec<Said> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/places/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "places", dir: "/places/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2021"), "Rust 2021"), panic: blaze_build::Panic::Unwind,
+        name: "places",
+        dir: "/places/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2021"), "Rust 2021"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -149,18 +156,30 @@ fn verdicts(wanted: &[&'static str]) -> Vec<Said> {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in wanted {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        );
         let (v, b) = world.check_borrows(BodyRef::Free(key));
         let said = Said {
             name,
             types_clean: v.is_clean() && v.reads.is_some(),
             borrow_codes: b.findings.iter().map(|d| d.code).collect(),
-            stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none()) || b.refused.is_some(),
+            stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none())
+                || b.refused.is_some(),
         };
         // The verdicts first, every one, before any assertion.
-        println!("{name}: types clean {} borrow codes {:?} stopped {}", said.types_clean, said.borrow_codes, said.stopped);
+        println!(
+            "{name}: types clean {} borrow codes {:?} stopped {}",
+            said.types_clean, said.borrow_codes, said.stopped
+        );
         if said.stopped {
-            println!("  stopped by: gaps {:?} undecided {:?} refused {:?} borrow refused {:?}", v.gaps, v.undecided, v.refused, b.refused);
+            println!(
+                "  stopped by: gaps {:?} undecided {:?} refused {:?} borrow refused {:?}",
+                v.gaps, v.undecided, v.refused, b.refused
+            );
         }
         out.push(said);
     }
@@ -172,7 +191,10 @@ fn verdicts(wanted: &[&'static str]) -> Vec<Said> {
 fn judge(rows: &[Said], clean: &[&str], refused: &[&str], code: &str) {
     for n in clean {
         let s = crate::must_some(rows.iter().find(|s| s.name == *n), "checked above");
-        assert!(s.types_clean && !s.stopped && s.borrow_codes.is_empty(), "`{n}`: rustc accepts it: {s:?}");
+        assert!(
+            s.types_clean && !s.stopped && s.borrow_codes.is_empty(),
+            "`{n}`: rustc accepts it: {s:?}"
+        );
     }
     for n in refused {
         let s = crate::must_some(rows.iter().find(|s| s.name == *n), "checked above");
@@ -248,5 +270,10 @@ fn h9_a_shared_reference_is_captured_as_its_target() {
 #[ignore = "stage 2: needs blaze-typeck `ActiveEnv = Places` (the switch removes this)"]
 fn h10_a_borrow_of_a_packed_field_captures_the_struct() {
     let rows = verdicts(&["unpacked_borrow_field", "packed_move_field", "packed_borrow_whole"]);
-    judge(&rows, &["unpacked_borrow_field", "packed_move_field"], &["packed_borrow_whole"], "E0506");
+    judge(
+        &rows,
+        &["unpacked_borrow_field", "packed_move_field"],
+        &["packed_borrow_whole"],
+        "E0506",
+    );
 }

@@ -31,54 +31,58 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::shards::{CachePadded, SHARDS, ShardedReadMap, shard_of_item_key};
 use parking_lot::{Mutex, RwLock};
 
-use blaze_expand::{
-    BuiltinAttr, BuiltinDerive, Call, CallSite, Ctx, DefAt, ItemAttrs, ItemAttrsError, NextAttr, DefSite, Delim, Diagnostic, ExpandCx, ExpandError, Expanded,
-    Export, HostAsk, HostError, HostWhy, IncludeAs, Included, LexError, LitKind, LocalInner,
-    MacroDefinition, Place as HostPlace, PlaceOf, ProcCall, Produced, Raw, Spacing, TokenKind,
-    TokenStream, expand, lex, CallKind, Inside, NestedCall, NestedKind, call_key,
-};
-use blaze_format::FormatError;
-use hashbrown::HashMap;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
-use elsa::sync::{FrozenMap, FrozenVec};
-use blaze_surface::{
-    Binding, BindingState, BuildError, BuiltinFn, CallShape, CrateRootBuilder, CrateRootView,
-    DeclsBuilder, Def, DefKind, Edition, ExternCrateDecl, ExternTarget, ItemIndex, MacroShapes, ModuleDeclsView,
-    ModuleInfo, Namespace, Origin, Rename, ScopeBuilder, SurfaceError, Visibility, WrittenVis,
-};
 #[cfg(feature = "build-script")]
 use blaze_build_script::outputs::OutputsRef;
+use blaze_expand::{
+    BuiltinAttr, BuiltinDerive, Call, CallKind, CallSite, Ctx, DefAt, DefSite, Delim, Diagnostic,
+    ExpandCx, ExpandError, Expanded, Export, HostAsk, HostError, HostWhy, IncludeAs, Included,
+    Inside, ItemAttrs, ItemAttrsError, LexError, LitKind, LocalInner, MacroDefinition, NestedCall,
+    NestedKind, NextAttr, Place as HostPlace, PlaceOf, ProcCall, Produced, Raw, Spacing, TokenKind,
+    TokenStream, call_key, expand, lex,
+};
+use blaze_format::FormatError;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
+use blaze_surface::{
+    Binding, BindingState, BuildError, BuiltinFn, CallShape, CrateRootBuilder, CrateRootView,
+    DeclsBuilder, Def, DefKind, Edition, ExternCrateDecl, ExternTarget, ItemIndex, MacroShapes,
+    ModuleDeclsView, ModuleInfo, Namespace, Origin, Rename, ScopeBuilder, SurfaceError, Visibility,
+    WrittenVis,
+};
 use blaze_unit_graph::Implicit;
-use blaze_zir::{Extensions, RenderedItems, ZirSlab};
 use blaze_zir::file_items::{
     Bodies, DelimToken, LitToken, Outline, TokenColumns, outline, outline_with_defaults,
     outline_with_extensions,
 };
+use blaze_zir::{Extensions, RenderedItems, ZirSlab};
+use elsa::sync::{FrozenMap, FrozenVec};
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 
 use crate::blocks::ModuleOrigin;
-use crate::graph::{CrateGraph, CrateId, ExternGone, GraphCrate, GraphDep, GraphError, RootAttrs, Sysroot};
-use crate::names::{PathError, Unheld, VariantHit, Why, World, Written, variant_in};
-use crate::task::{
-    CallSrc, Cfg, Files, Fragment, FragmentTokens, ImplSrc,
-    ItemText, LangSrc, Loc, LowerCx, LowerNote, Lowered, MacroBody, MacroSrc, Member, ModMade, Par,
-    PreludeImport, RootInput, RootNote, RootPlan, Tree, Variant, Where,
-    crate_root, crate_tools, file_attrs, file_enables_feature, lower_in, walk_with_dirs,
+use crate::crate_scope::Dep;
+use crate::graph::{
+    CrateGraph, CrateId, ExternGone, GraphCrate, GraphDep, GraphError, RootAttrs, Sysroot,
 };
-use crate::task::joined;
+use crate::names::{PathError, Unheld, VariantHit, Why, World, Written, variant_in};
+use crate::prepares::{Kept, Prepares};
 use crate::task::ExpandPart;
+use crate::task::joined;
 pub use crate::task::{AttrOrder, ProcExport};
 use crate::task::{Attrs, walk_rows};
-use crate::tree_record::{TreeEnum, TreeModule, TreeRecord, TreeRecordError};
+use crate::task::{
+    CallSrc, Cfg, Files, Fragment, FragmentTokens, ImplSrc, ItemText, LangSrc, Loc, LowerCx,
+    LowerNote, Lowered, MacroBody, MacroSrc, Member, ModMade, Par, PreludeImport, RootInput,
+    RootNote, RootPlan, Tree, Variant, Where, crate_root, crate_tools, file_attrs,
+    file_enables_feature, lower_in, walk_with_dirs,
+};
 use crate::task::{ProcAttr, ProcDecls};
-use blaze_surface::ProcKind;
+use crate::tree_record::{TreeEnum, TreeModule, TreeRecord, TreeRecordError};
 use crate::{NameAnswer, Node, Passed, Resolved, ScopeFacts};
-use crate::crate_scope::Dep;
-use crate::prepares::{Kept, Prepares};
-use alloc::string::String;
 use alloc::boxed::Box;
+use alloc::string::String;
+use blaze_surface::ProcKind;
 
 // ---------------------------------------------------------------------------------------------
 // The input.
@@ -92,7 +96,11 @@ pub struct Unread<'a> {
 
 impl core::fmt::Display for Unread<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "`{}` could not be read ({}): neither its bytes nor its absence is known", self.path, self.why)
+        write!(
+            f,
+            "`{}` could not be read ({}): neither its bytes nor its absence is known",
+            self.path, self.why
+        )
     }
 }
 
@@ -149,7 +157,12 @@ pub trait SourceTexts<'a> {
     /// read records it as a read of the bytes, never as a module file wanting its surface
     /// (blaze-cli names.rs). By default the table's [`SourceTexts::read_data`]; a file that
     /// is not UTF-8 is then absent.
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&'a [u8]>, Unread<'a>> {
+    fn source_data(
+        &self,
+        krate: usize,
+        from: &str,
+        path: &str,
+    ) -> Result<Option<&'a [u8]>, Unread<'a>> {
         Ok(self.read_data(krate, from, path))
     }
 
@@ -185,7 +198,12 @@ pub trait SourceTexts<'a> {
     /// Runs the proc macro `def` (a definition of a crate [`SourceTexts::proc_macro_key`] gave)
     /// on `call`, a call written in the crate at `krate` (its package and edition are the run's):
     /// blaze-proc-macro's hook. Without a runner every call is refused.
-    fn run_proc_macro(&self, krate: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        krate: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let _ = (krate, def, call);
         Err(REFUSED)
     }
@@ -406,7 +424,9 @@ impl SharedOutline {
 impl<'a> core::ops::Deref for SourceFile<'a> {
     type Target = DigestedText<'a>;
 
-    fn deref(&self) -> &Self::Target { &self.contents }
+    fn deref(&self) -> &Self::Target {
+        &self.contents
+    }
 }
 
 /// Where an item's text is: a file of its crate, or the expansion of a macro call.
@@ -490,7 +510,9 @@ impl<'a> Tables<'a> {
             }
             Some(have) => {
                 have.extend(list);
-                stable_order(have.as_mut_slice(), |a, b| (a.written_by, a.item.0).cmp(&(b.written_by, b.item.0)));
+                stable_order(have.as_mut_slice(), |a, b| {
+                    (a.written_by, a.item.0).cmp(&(b.written_by, b.item.0))
+                });
             }
         }
     }
@@ -498,7 +520,21 @@ impl<'a> Tables<'a> {
     /// A fragment's tables (not its declarations, nor the modules it made) added; `owner` is
     /// the fragment's key, `at` the text it is.
     fn add(&mut self, owner: ItemKey, at: At, part: Lowered<'a>) -> Vec<LowerNote<'a>> {
-        let Lowered { macros, calls, enums, impls, langs, use_locs, texts, members, ctors, notes, values, proc_harness, .. } = part;
+        let Lowered {
+            macros,
+            calls,
+            enums,
+            impls,
+            langs,
+            use_locs,
+            texts,
+            members,
+            ctors,
+            notes,
+            values,
+            proc_harness,
+            ..
+        } = part;
         for (owner, list) in members {
             self.join_members(owner, list);
         }
@@ -531,7 +567,6 @@ impl<'a> Tables<'a> {
         }
         notes
     }
-
 }
 
 /// A module a macro wrote (or one inside it): what the walk's `Module` and its record hold
@@ -570,7 +605,11 @@ pub struct ExpansionText<'a> {
 
 impl<'a> ExpansionText<'a> {
     /// The text with its column opened once (the field's docs).
-    pub fn new(text: &'a str, outline: Outline, origins: Result<&'a [u8], crate::expansion_origins::OriginsError>) -> ExpansionText<'a> {
+    pub fn new(
+        text: &'a str,
+        outline: Outline,
+        origins: Result<&'a [u8], crate::expansion_origins::OriginsError>,
+    ) -> ExpansionText<'a> {
         let column = crate::crate_roots::column_in(&origins);
         let contents = DigestedText { text, id: crate::expansions::expansion_id(text) };
         ExpansionText { contents, copied_file: None, outline, origins, column }
@@ -580,7 +619,9 @@ impl<'a> ExpansionText<'a> {
 impl<'a> core::ops::Deref for ExpansionText<'a> {
     type Target = DigestedText<'a>;
 
-    fn deref(&self) -> &Self::Target { &self.contents }
+    fn deref(&self) -> &Self::Target {
+        &self.contents
+    }
 }
 
 /// Cold refusal metadata for a macro call whose expansion was refused, boxed in the crate bump
@@ -609,22 +650,41 @@ pub struct Expansion<'a> {
 }
 
 impl<'a> Expansion<'a> {
-    fn from_decls(decls: DeclsBuilder<&'a str>, made: Option<&'a ExpansionText<'a>>, bump: &'a ScopeStorage<'a>) -> Expansion<'a> {
+    fn from_decls(
+        decls: DeclsBuilder<&'a str>,
+        made: Option<&'a ExpansionText<'a>>,
+        bump: &'a ScopeStorage<'a>,
+    ) -> Expansion<'a> {
         let empty = decls.items.is_empty()
             && decls.mods.is_empty()
             && decls.uses.is_empty()
             && decls.extern_crates.is_empty()
             && decls.macro_rules.is_empty()
             && decls.calls.is_empty();
-        Expansion { decls: (!empty).then(|| bump.expansion_decls.push_get(alloc::boxed::Box::new(decls))), made, refusal: None }
+        Expansion {
+            decls: (!empty).then(|| bump.expansion_decls.push_get(alloc::boxed::Box::new(decls))),
+            made,
+            refusal: None,
+        }
     }
 
     fn empty_with(made: Option<&'a ExpansionText<'a>>) -> Expansion<'a> {
         Expansion { decls: None, made, refusal: None }
     }
 
-    fn from_refusal(refused: crate::refused::Refused<'a>, by: Option<(ExpandNote<'a>, Option<&'a str>)>, bump: &'a ScopeStorage<'a>) -> Expansion<'a> {
-        Expansion { decls: None, made: None, refusal: Some(bump.expansion_refusals.push_get(alloc::boxed::Box::new(ExpansionRefusal { refused, by }))) }
+    fn from_refusal(
+        refused: crate::refused::Refused<'a>,
+        by: Option<(ExpandNote<'a>, Option<&'a str>)>,
+        bump: &'a ScopeStorage<'a>,
+    ) -> Expansion<'a> {
+        Expansion {
+            decls: None,
+            made: None,
+            refusal: Some(
+                bump.expansion_refusals
+                    .push_get(alloc::boxed::Box::new(ExpansionRefusal { refused, by })),
+            ),
+        }
     }
 
     #[inline]
@@ -660,46 +720,91 @@ pub enum ExpandNote<'a> {
     /// The fill asked for a call the lowering does not know.
     UnknownCall,
     /// An item's attributes left no answer for an attribute macro's or a derive's input.
-    ItemAttrs { macro_name: &'a str, error: ItemAttrsError<Infallible> },
+    ItemAttrs {
+        macro_name: &'a str,
+        error: ItemAttrsError<Infallible>,
+    },
     /// The attribute or derive the lowering named is not among the item's attributes as
     /// blaze-expand walks them.
-    AttrNotFound { name: &'a str },
+    AttrNotFound {
+        name: &'a str,
+    },
     /// No definition of the macro is held (a procedural macro's, or one not read).
-    NoDefinition { shape: CallShape, name: &'a str },
-    Lex { macro_name: &'a str, what: Lexed, error: LexError },
+    NoDefinition {
+        shape: CallShape,
+        name: &'a str,
+    },
+    Lex {
+        macro_name: &'a str,
+        what: Lexed,
+        error: LexError,
+    },
     /// A builtin blaze-expand has no form of.
-    BuiltinUnknown { name: &'a str },
+    BuiltinUnknown {
+        name: &'a str,
+    },
     /// A builtin attribute or derive called function-like.
-    BuiltinOtherCalled { shape: CallShape, macro_name: &'a str },
+    BuiltinOtherCalled {
+        shape: CallShape,
+        macro_name: &'a str,
+    },
     /// An eager builtin whose arguments hold a call ([`EagerDriver`]) that cannot be expanded
     /// first: the nested call's path as written, and why.
-    Eager { macro_name: &'a str, nested: &'a str, why: EagerRefusal },
-    Expand { macro_name: &'a str, error: ExpandError },
+    Eager {
+        macro_name: &'a str,
+        nested: &'a str,
+        why: EagerRefusal,
+    },
+    Expand {
+        macro_name: &'a str,
+        error: ExpandError,
+    },
     /// A diagnostic of the macro's that is no error (a proc macro's warning, note or help): its
     /// expansion is kept.
-    Diagnostic { macro_name: &'a str, diagnostic: Diagnostic },
+    Diagnostic {
+        macro_name: &'a str,
+        diagnostic: Diagnostic,
+    },
     /// The call FAILED: its expansion holds an error ([`Diagnostic::is_error`]: no rule matched,
     /// `compile_error!`, a proc macro's error). It writes nothing and is stored refused
     /// ([`crate::refused`]), so a name looked up behind it answers `Why::Refused` with this
     /// call's key, which [`crate::failed_call::FailedCall::of`] joins to this note. `path` is the
     /// macro as written, `failed` the
     /// expansion's own reason with its words.
-    Failed { path: &'a str, failed: blaze_expand::Failed },
+    Failed {
+        path: &'a str,
+        failed: blaze_expand::Failed,
+    },
     /// The expansion does not read as items: the outline's first syntax error.
-    NotItems { macro_name: &'a str, message: &'a str },
+    NotItems {
+        macro_name: &'a str,
+        message: &'a str,
+    },
     /// The expansion writes a single macro definition mixing `$crate` tokens from two different
     /// crates ([`crate::crate_roots::ForeignDollarCrate`]).
-    ForeignDollarCrate { macro_name: &'a str, krate: CrateItemKey },
+    ForeignDollarCrate {
+        macro_name: &'a str,
+        krate: CrateItemKey,
+    },
     /// The expansion writes another crate's root and keeps no marks to tell it by
     /// ([`crate::crate_roots::RootsLost`]).
-    RootsLost { macro_name: &'a str, lost: crate::crate_roots::RootsLost },
+    RootsLost {
+        macro_name: &'a str,
+        lost: crate::crate_roots::RootsLost,
+    },
     /// A call written in an expansion whose input is no range of that expansion's tokens
     /// ([`crate::nested_input`]): refused, never lexed from the rendered text.
-    NestedInput { macro_name: &'a str, error: crate::nested_input::NestedInputError },
+    NestedInput {
+        macro_name: &'a str,
+        error: crate::nested_input::NestedInputError,
+    },
     /// A proc macro the host refused to run, and why ([`SourceTexts::proc_macro_unusable`]): its
     /// crate's module cannot run it, or its run stopped; the runner's own words in place of the
     /// expander's bare `HostError`.
-    ProcModule { macro_name: &'a str, why: ProcUnusable<'a> },
+    ProcModule {
+        macro_name: &'a str,
+        why: ProcUnusable<'a>,
+    },
 }
 
 /// Why the host refused a proc macro's run ([`ExpandNote::ProcModule`]).
@@ -750,9 +855,14 @@ pub enum MadeNote<'a> {
     TooMany,
     /// Its parent module has no place (no directory to find its file in).
     NoPlace,
-    FileNotFound { path: &'a str },
+    FileNotFound {
+        path: &'a str,
+    },
     /// Multiple conflicting `.bl`/`.rs` files exist for a macro-generated `mod x;`.
-    AmbiguousFiles { first: &'a str, second: &'a str },
+    AmbiguousFiles {
+        first: &'a str,
+        second: &'a str,
+    },
     /// Its file's `#![cfg]` is off.
     CfgOff,
 }
@@ -764,15 +874,32 @@ pub enum NamesNote<'a> {
     Lower(LowerNote<'a>),
     Root(RootNote<'a>),
     /// A `#[prelude_import]` in a module other than the root.
-    PreludeImportOutsideRoot { module: ItemKey },
+    PreludeImportOutsideRoot {
+        module: ItemKey,
+    },
     /// A module's `ModuleDecls` record that was not written or does not read back: the
     /// module has no record, and a read of it is a task's failure.
-    DeclsRecord { module: ItemKey, error: RecordError },
-    Expand { call: ItemKey, at: Option<Loc>, note: ExpandNote<'a> },
-    Made { name: &'a str, at: Loc, note: MadeNote<'a> },
+    DeclsRecord {
+        module: ItemKey,
+        error: RecordError,
+    },
+    Expand {
+        call: ItemKey,
+        at: Option<Loc>,
+        note: ExpandNote<'a>,
+    },
+    Made {
+        name: &'a str,
+        at: Loc,
+        note: MadeNote<'a>,
+    },
     /// The crate `krate`'s extern prelude lacks `name`, which the rule gives it
     /// ([`CrateGraph::externs`]): its paths through `name` resolve to nothing.
-    ExternDropped { krate: &'a str, name: &'static str, why: ExternGone },
+    ExternDropped {
+        krate: &'a str,
+        name: &'static str,
+        why: ExternGone,
+    },
 }
 
 /// Why a record is not held.
@@ -787,45 +914,97 @@ pub enum RecordError {
 pub enum NamesError<'a> {
     Graph(GraphError<&'a str>),
     /// Distinct crates would share the first eight bytes used to route item keys.
-    CratePrefix { first: CrateItemKey, second: CrateItemKey },
+    CratePrefix {
+        first: CrateItemKey,
+        second: CrateItemKey,
+    },
     /// A dependency index past the inputs.
-    NoSuchDep { krate: &'a str, name: &'a str, index: usize },
-    RootNotRead { krate: &'a str, path: &'a str },
+    NoSuchDep {
+        krate: &'a str,
+        name: &'a str,
+        index: usize,
+    },
+    RootNotRead {
+        krate: &'a str,
+        path: &'a str,
+    },
     /// A file of `krate` (its root, or one a `mod` names) could not be read: neither its text
     /// nor its absence is known, so no names are made from a guess.
-    SourceUnread { krate: &'a str, error: Unread<'a> },
+    SourceUnread {
+        krate: &'a str,
+        error: Unread<'a>,
+    },
     /// Invalid or conflicting paths in the crate's source inventory.
-    DirModules { krate: &'a str, error: blaze_surface::DirModuleError<'a> },
+    DirModules {
+        krate: &'a str,
+        error: blaze_surface::DirModuleError<'a>,
+    },
     /// Reachability depends on a cycle of implicit file claims.
-    ClaimCycle { krate: &'a str },
+    ClaimCycle {
+        krate: &'a str,
+    },
     /// The walk kept finding files or changing claims past [`MOST_WALKS`] passes.
-    WalkUnbounded { krate: &'a str },
-    OutlineWorker { krate: &'a str, path: &'a str, why: &'a str },
-    OutlineCount { krate: &'a str, files: usize, outlines: usize },
-    RootRecord { krate: &'a str, error: RecordError },
+    WalkUnbounded {
+        krate: &'a str,
+    },
+    OutlineWorker {
+        krate: &'a str,
+        path: &'a str,
+        why: &'a str,
+    },
+    OutlineCount {
+        krate: &'a str,
+        files: usize,
+        outlines: usize,
+    },
+    RootRecord {
+        krate: &'a str,
+        error: RecordError,
+    },
     /// A crate the graph's waves never reached.
-    NotResolved { krate: &'a str },
+    NotResolved {
+        krate: &'a str,
+    },
     /// `krate`'s root names the crate `dep` as `name` (its extern prelude, or what an `extern
     /// crate` may name), and `dep` is not finished: every crate is resolved after the crates it
     /// names (the graph's order, a per-crate call's records), so this is a caller's broken
     /// promise, refused rather than leaving `name` out of the root.
-    DepNotFinished { krate: &'a str, name: &'a str, dep: &'a str },
+    DepNotFinished {
+        krate: &'a str,
+        name: &'a str,
+        dep: &'a str,
+    },
     /// The cell core, the names records' writer, refused the crate.
-    Cells { krate: &'a str, error: crate::cells::Unwritten },
+    Cells {
+        krate: &'a str,
+        error: crate::cells::Unwritten,
+    },
     /// The module tree record was not written.
-    TreeRecord { krate: &'a str, error: crate::tree_record::TreeRecordError },
+    TreeRecord {
+        krate: &'a str,
+        error: crate::tree_record::TreeRecordError,
+    },
     /// The crate root's `#![recursion_limit]` attribute is malformed (not an unsigned decimal
     /// integer string literal).
-    InvalidRecursionLimit { krate: &'a str, attr: &'a str },
+    InvalidRecursionLimit {
+        krate: &'a str,
+        attr: &'a str,
+    },
     /// A registered proc-macro crate's compiled module was missing or unreadable, so its
     /// exports could not be read (rule 3: never fall back silently to parsing source text).
-    ProcExports { krate: &'a str, why: &'a str },
+    ProcExports {
+        krate: &'a str,
+        why: &'a str,
+    },
     /// Two items' keys begin with the same 16 bytes (a checker key's, front2 keys.rs
     /// `checker_of`), so [`Names::key_beginning`] could not say which one a checker key names
     /// (rule 21: two values under one key is a refusal; the fix is the key). `first` and
     /// `second` in key order, and of all such pairs the least, so the error is the same in any
     /// order of the crates' maps.
-    KeyBeginning { first: ItemKey, second: ItemKey },
+    KeyBeginning {
+        first: ItemKey,
+        second: ItemKey,
+    },
 }
 
 impl fmt::Display for NamesError<'_> {
@@ -833,35 +1012,69 @@ impl fmt::Display for NamesError<'_> {
         match self {
             NamesError::Graph(error) => write!(f, "the crate graph: {error}"),
             NamesError::CratePrefix { first, second } => {
-                write!(f, "crate keys {first:x} and {second:x} share the same eight-byte item prefix")
+                write!(
+                    f,
+                    "crate keys {first:x} and {second:x} share the same eight-byte item prefix"
+                )
             }
             NamesError::NoSuchDep { krate, name, index } => {
                 write!(f, "crate `{krate}`: dependency `{name}` is crate {index}, past the inputs")
             }
-            NamesError::RootNotRead { krate, path } => write!(f, "crate `{krate}`: its root file {path} is not read"),
-            NamesError::SourceUnread { krate, error } => write!(f, "crate `{krate}`: {error} (D193 point 5: an unread file is no absent one)"),
-            NamesError::DirModules { krate, error } => write!(f, "crate `{krate}`: directory modules: {error:?}"),
-            NamesError::ClaimCycle { krate } => write!(f, "crate `{krate}`: cyclic directory module path claims"),
-            NamesError::WalkUnbounded { krate } => {
-                write!(f, "crate `{krate}`: the module walk did not stabilize in {MOST_WALKS} passes")
+            NamesError::RootNotRead { krate, path } => {
+                write!(f, "crate `{krate}`: its root file {path} is not read")
             }
-            NamesError::OutlineWorker { krate, path, why } => write!(f, "crate `{krate}`: outlining `{path}`: {why}"),
-            NamesError::OutlineCount { krate, files, outlines } => write!(f, "crate `{krate}`: {files} module files yielded {outlines} outlines"),
-            NamesError::RootRecord { krate, error } => write!(f, "crate `{krate}`: its CrateRoot record: {error:?}"),
-            NamesError::NotResolved { krate } => write!(f, "crate `{krate}`: not reached by the graph's waves"),
+            NamesError::SourceUnread { krate, error } => write!(
+                f,
+                "crate `{krate}`: {error} (D193 point 5: an unread file is no absent one)"
+            ),
+            NamesError::DirModules { krate, error } => {
+                write!(f, "crate `{krate}`: directory modules: {error:?}")
+            }
+            NamesError::ClaimCycle { krate } => {
+                write!(f, "crate `{krate}`: cyclic directory module path claims")
+            }
+            NamesError::WalkUnbounded { krate } => {
+                write!(
+                    f,
+                    "crate `{krate}`: the module walk did not stabilize in {MOST_WALKS} passes"
+                )
+            }
+            NamesError::OutlineWorker { krate, path, why } => {
+                write!(f, "crate `{krate}`: outlining `{path}`: {why}")
+            }
+            NamesError::OutlineCount { krate, files, outlines } => {
+                write!(f, "crate `{krate}`: {files} module files yielded {outlines} outlines")
+            }
+            NamesError::RootRecord { krate, error } => {
+                write!(f, "crate `{krate}`: its CrateRoot record: {error:?}")
+            }
+            NamesError::NotResolved { krate } => {
+                write!(f, "crate `{krate}`: not reached by the graph's waves")
+            }
             NamesError::DepNotFinished { krate, name, dep } => {
-                write!(f, "crate `{krate}`: its dependency `{name}` (crate `{dep}`) is not finished before it")
+                write!(
+                    f,
+                    "crate `{krate}`: its dependency `{name}` (crate `{dep}`) is not finished before it"
+                )
             }
             NamesError::Cells { krate, error } => write!(f, "crate `{krate}`: {error}"),
-            NamesError::TreeRecord { krate, error } => write!(f, "crate `{krate}`: its module tree record: {error:?}"),
+            NamesError::TreeRecord { krate, error } => {
+                write!(f, "crate `{krate}`: its module tree record: {error:?}")
+            }
             NamesError::InvalidRecursionLimit { krate, attr } => {
-                write!(f, "crate `{krate}`: malformed `#![{attr}]`: recursion limit must be an unsigned integer string literal")
+                write!(
+                    f,
+                    "crate `{krate}`: malformed `#![{attr}]`: recursion limit must be an unsigned integer string literal"
+                )
             }
             NamesError::ProcExports { krate, why } => {
                 write!(f, "crate `{krate}`: its proc-macro module exports could not be read: {why}")
             }
             NamesError::KeyBeginning { first, second } => {
-                write!(f, "items {first:?} and {second:?}: their keys begin with the same 16 bytes, so a checker key cannot name one (rule 21, keys-cover-every-input)")
+                write!(
+                    f,
+                    "items {first:?} and {second:?}: their keys begin with the same 16 bytes, so a checker key cannot name one (rule 21, keys-cover-every-input)"
+                )
             }
         }
     }
@@ -912,11 +1125,16 @@ fn module_chains<'a, 'r>(
     outside: impl Fn(ItemKey) -> Option<&'r [ItemKey]>,
     bump: &'a ScopeStorage<'a>,
 ) -> Result<ModuleChains<'a>, crate::cells::Unwritten> {
-    let invalid = |module, method| crate::cells::Unwritten::Load(crate::cells::CellError::Facts {
-        module,
-        error: SurfaceError::NotBuilt(blaze_surface::NotBuilt { method, item: module }),
-    });
-    let mut parents = HashMap::with_capacity_and_hasher(modules.size_hint().0, foldhash::fast::FixedState::default());
+    let invalid = |module, method| {
+        crate::cells::Unwritten::Load(crate::cells::CellError::Facts {
+            module,
+            error: SurfaceError::NotBuilt(blaze_surface::NotBuilt { method, item: module }),
+        })
+    };
+    let mut parents = HashMap::with_capacity_and_hasher(
+        modules.size_hint().0,
+        foldhash::fast::FixedState::default(),
+    );
     let mut non_leaves = Vec::with_capacity(modules.size_hint().0);
     let mut duplicate = None;
     for (key, parent) in modules {
@@ -930,7 +1148,8 @@ fn module_chains<'a, 'r>(
     if let Some(key) = duplicate {
         return Err(invalid(key, "duplicate module in ancestry"));
     }
-    let mut chains: HashMap<ItemKey, ModuleChain<'a>, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(parents.len(), foldhash::fast::FixedState::default());
+    let mut chains: HashMap<ItemKey, ModuleChain<'a>, foldhash::fast::FixedState> =
+        HashMap::with_capacity_and_hasher(parents.len(), foldhash::fast::FixedState::default());
     // Each leaf must have a contiguous slice. Write no other paths.
     for p in non_leaves {
         if let Some(entry) = parents.get_mut(&p) {
@@ -959,14 +1178,18 @@ fn module_chains<'a, 'r>(
             // A contiguous leaf needs a copy of this suffix, but no more parent reads.
             match chains.get(&key) {
                 Some(chain) => path.extend_from_slice(chain.as_slice()),
-                None => path.extend_from_slice(outside(key).ok_or_else(|| invalid(key, "missing outer module chain"))?),
+                None => path.extend_from_slice(
+                    outside(key).ok_or_else(|| invalid(key, "missing outer module chain"))?,
+                ),
             }
         }
         let shared: &'a [ItemKey] = bump.module_keys.push_get(path);
         let mut suffix = shared;
         for &key in shared.iter().take(local) {
             chains.insert(key, ModuleChain(suffix));
-            let Some((_, rest)) = suffix.split_first() else { return Err(invalid(key, "missing chain suffix")) };
+            let Some((_, rest)) = suffix.split_first() else {
+                return Err(invalid(key, "missing chain suffix"));
+            };
             suffix = rest;
         }
     }
@@ -1005,7 +1228,8 @@ pub struct CrateNames<'a> {
     /// The root module.
     pub root: ItemKey,
     /// Each walked module's place and declarations, read back from its record.
-    pub decls: HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState>,
+    pub decls:
+        HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState>,
     /// The `CrateRoot` record, read back.
     pub crate_root: CrateRootBuilder<&'a str>,
     /// Each module's chain up to the root, itself first (walked and made).
@@ -1090,7 +1314,14 @@ impl<'a> CrateNames<'a> {
     /// The file and 1-based line of `loc`.
     pub fn line_of(&self, loc: Loc) -> Option<(&'a SourceFile<'a>, usize)> {
         let file = *self.files.get((loc.file) as usize)?;
-        let line = file.text.as_bytes().iter().take((loc.offset) as usize).filter(|it| **it == b'\n').count() + 1;
+        let line = file
+            .text
+            .as_bytes()
+            .iter()
+            .take((loc.offset) as usize)
+            .filter(|it| **it == b'\n')
+            .count()
+            + 1;
         Some((file, line))
     }
 
@@ -1098,7 +1329,9 @@ impl<'a> CrateNames<'a> {
     pub fn outline_at(&self, at: At) -> Option<(&'a str, &'a Outline)> {
         match at {
             At::File(file) => self.files.get((file) as usize).map(|f| (f.text, &f.outline)),
-            At::Expansion(call) => self.expansions.get(&call).and_then(|e| e.made).map(|m| (m.text, &m.outline)),
+            At::Expansion(call) => {
+                self.expansions.get(&call).and_then(|e| e.made).map(|m| (m.text, &m.outline))
+            }
         }
     }
 
@@ -1113,9 +1346,16 @@ impl<'a> CrateNames<'a> {
     /// The path of the module whose own text declares enum `key`, among the modules this solve
     /// lowered (a refusal naming an enum prints where it is: rule 19).
     pub fn enum_path_of(&self, key: ItemKey) -> Option<&str> {
-        let module = self.decls.iter().filter_map(|(&module, (_, d))| {
-            d.items.iter().any(|it| it.def.key == key && it.def.kind == DefKind::Enum).then_some(module)
-        }).min()?;
+        let module = self
+            .decls
+            .iter()
+            .filter_map(|(&module, (_, d))| {
+                d.items
+                    .iter()
+                    .any(|it| it.def.key == key && it.def.kind == DefKind::Enum)
+                    .then_some(module)
+            })
+            .min()?;
         self.path_of(module)
     }
 
@@ -1163,12 +1403,17 @@ pub struct Names<'a> {
 /// [`Names::by_beginning`] over every crate's items, or the least pair of items whose keys
 /// begin alike (rule 21). Every clash is seen before one is reported, so which pair is named
 /// does not depend on the maps' order (rule 25).
-fn beginnings<'a>(all: &[&'a CrateNames<'a>]) -> Result<HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState>, NamesError<'a>> {
+fn beginnings<'a>(
+    all: &[&'a CrateNames<'a>],
+) -> Result<HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState>, NamesError<'a>> {
     index_beginnings(all.iter().flat_map(|c| c.tables.texts.keys().copied()))
 }
 
-fn index_beginnings<'a>(keys: impl Iterator<Item = ItemKey>) -> Result<HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState>, NamesError<'a>> {
-    let mut by: HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+fn index_beginnings<'a>(
+    keys: impl Iterator<Item = ItemKey>,
+) -> Result<HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState>, NamesError<'a>> {
+    let mut by: HashMap<[u8; 16], ItemKey, foldhash::fast::FixedState> =
+        HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut clash: Option<(ItemKey, ItemKey)> = None;
     for key in keys {
         let mut first = [0u8; 16];
@@ -1221,7 +1466,11 @@ impl<'a> Names<'a> {
 
     /// The crates of `crates` resolved one by one (`crate_scope::resolve_by_records`, `all` by
     /// crate index), read as one set: lookups go through each crate's own names.
-    pub fn of_crates(crates: &[CrateInput<'a>], sysroot: Sysroot, all: &[&'a CrateNames<'a>]) -> Result<Names<'a>, NamesError<'a>> {
+    pub fn of_crates(
+        crates: &[CrateInput<'a>],
+        sysroot: Sysroot,
+        all: &[&'a CrateNames<'a>],
+    ) -> Result<Names<'a>, NamesError<'a>> {
         let graph = graph_of(crates, sysroot)?;
         let by_prefix = crate_slots(all.len(), |i| all[i].key)?;
         let mut slots = Vec::with_capacity(all.len());
@@ -1295,8 +1544,9 @@ impl<'a> Names<'a> {
 
     /// Every item with text of `krate` in key order: its key, its module, its place.
     pub fn items(&self, krate: usize) -> impl Iterator<Item = (ItemKey, ItemKey, Place)> + '_ {
-        self.crates.get(krate).into_iter().flat_map(move |&c| by_item_key(&c.tables.texts))
-            .map(move |(&key, (text, at))| (key, text.module, Place { krate, at: *at, item: text.item }))
+        self.crates.get(krate).into_iter().flat_map(move |&c| by_item_key(&c.tables.texts)).map(
+            move |(&key, (text, at))| (key, text.module, Place { krate, at: *at, item: text.item }),
+        )
     }
 
     /// Every module of `krate`: the walked ones in walk order, then those macros wrote in key order.
@@ -1311,7 +1561,12 @@ impl<'a> Names<'a> {
                 item: m.item,
             });
             let made = by_item_key(&c.made).into_iter().map(|(&key, m)| ModuleAt {
-                origin: m.origin, key, parent: m.info.parent, path: m.path, at: m.at, item: m.item,
+                origin: m.origin,
+                key,
+                parent: m.info.parent,
+                path: m.path,
+                at: m.at,
+                item: m.item,
             });
             walked.chain(made)
         })
@@ -1337,7 +1592,12 @@ impl<'a> Names<'a> {
 
     /// Read a module or enum's own binding, then its glob edges. A completed miss is
     /// `Ok(None)`. An unread or incomplete walk cannot prove absence.
-    pub fn try_lookup(&self, module: ItemKey, ns: Namespace, name: &'a str) -> Result<Option<Binding>, PathError> {
+    pub fn try_lookup(
+        &self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &'a str,
+    ) -> Result<Option<Binding>, PathError> {
         Built { crates: &self.slots, by_prefix: &self.by_prefix, asked: None }
             .lookup(module, ns, name)
             .map_err(|error| PathError { module, at: 0, why: error.why(module) })
@@ -1345,7 +1605,12 @@ impl<'a> Names<'a> {
 
     /// [`crate::names::path`] with segments of any lifetime (a lowered body's view, an
     /// expansion's text): the records are read as of the segments' shorter borrow.
-    pub fn path(&self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<crate::names::Resolved, PathError> {
+    pub fn path(
+        &self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<crate::names::Resolved, PathError> {
         crate::names::path(self.shorter(), module, ns, written)
     }
 
@@ -1355,7 +1620,11 @@ impl<'a> Names<'a> {
     }
 
     /// [`crate::names::traits_exported_for`] over these names.
-    pub fn traits_exported_for(&self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub fn traits_exported_for(
+        &self,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError> {
         crate::names::traits_exported_for::<&'a str, _>(self, target, caller)
     }
 
@@ -1368,7 +1637,12 @@ impl<'a> Names<'a> {
     /// The constructor of a tuple or unit struct: the struct's own key, which its value-namespace
     /// binding names; `None` for a struct with named fields or anything else.
     pub fn ctor(&self, strukt: ItemKey) -> Option<ItemKey> {
-        self.crates.get(self.crate_of(strukt)?)?.tables.ctors.contains_key(&strukt).then_some(strukt)
+        self.crates
+            .get(self.crate_of(strukt)?)?
+            .tables
+            .ctors
+            .contains_key(&strukt)
+            .then_some(strukt)
     }
 
     /// An enum's variants on under its crate's cfg, in declaration order.
@@ -1388,20 +1662,44 @@ impl<'a> Names<'a> {
     /// to try first. A path whose prefix names something with no names under it (`Type::new`)
     /// is [`Why::NotAModule`] at the first segment not consumed: the type checker's, not this.
     /// `alloc` is scratch for the walk; nothing is kept in it.
-    pub fn item_at(&self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<ItemAt<'a>, PathError> {
+    pub fn item_at(
+        &self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<ItemAt<'a>, PathError> {
         let found = self.path(module, ns, written)?;
         self.resolved_item(module, ns, written.segments.len(), found)
     }
 
     /// A call at a held body's place, before any later textual definitions.
-    pub fn macro_at_cut(&self, module: ItemKey, written: Written<'_, &str>, cut: Option<u32>) -> Result<ItemAt<'a>, PathError> {
+    pub fn macro_at_cut(
+        &self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+        cut: Option<u32>,
+    ) -> Result<ItemAt<'a>, PathError> {
         let found = crate::names::body_macro_path(self.shorter(), module, cut, written)?;
         self.resolved_item(module, Namespace::Macros, written.segments.len(), found)
     }
 
-    fn resolved_item(&self, module: ItemKey, ns: Namespace, len: usize, found: crate::names::Resolved) -> Result<ItemAt<'a>, PathError> {
-        let def = found.whole(len).ok_or(PathError { module, at: found.consumed, why: Why::NotAModule })?;
-        let krate = self.crate_of(def.key).ok_or(PathError { module, at: len.saturating_sub(1), why: Why::NotRead { module: def.key, layer: Unheld::Step } })?;
+    fn resolved_item(
+        &self,
+        module: ItemKey,
+        ns: Namespace,
+        len: usize,
+        found: crate::names::Resolved,
+    ) -> Result<ItemAt<'a>, PathError> {
+        let def = found.whole(len).ok_or(PathError {
+            module,
+            at: found.consumed,
+            why: Why::NotAModule,
+        })?;
+        let krate = self.crate_of(def.key).ok_or(PathError {
+            module,
+            at: len.saturating_sub(1),
+            why: Why::NotRead { module: def.key, layer: Unheld::Step },
+        })?;
         let macro_src = match ns {
             Namespace::Macros => self.macro_src(def.key),
             Namespace::Types | Namespace::Values => None,
@@ -1414,7 +1712,8 @@ impl<'a> Names<'a> {
     // Names::of_crates may assemble earlier solves under a new sysroot.
     fn library_keys(&self) -> [Option<CrateItemKey>; 3] {
         let root = self.graph.sysroot();
-        root.macro_libraries().map(|slot| slot.and_then(|id| self.crates.get(id.index()).map(|owner| owner.key)))
+        root.macro_libraries()
+            .map(|slot| slot.and_then(|id| self.crates.get(id.index()).map(|owner| owner.key)))
     }
 
     /// Only the graph's sysroot slots confer trust, never a crate or import name.
@@ -1425,15 +1724,31 @@ impl<'a> Names<'a> {
     /// The definition the macro path `written` in `module` names, called as `shape`: for a
     /// body's call of a dependency's macro, built where the fill builds its own
     /// ([`definition_of`]), in the defining crate's `$crate` and edition.
-    pub fn macro_definition(&self, module: ItemKey, shape: CallShape, written: Written<'_, &str>) -> Result<MacroDefinition, MacroDefError<'a>> {
-        let found = self.item_at(module, Namespace::Macros, written)
-            .and_then(|item| item.for_call(module, written.segments.len(), shape)).map_err(MacroDefError::Path)?;
+    pub fn macro_definition(
+        &self,
+        module: ItemKey,
+        shape: CallShape,
+        written: Written<'_, &str>,
+    ) -> Result<MacroDefinition, MacroDefError<'a>> {
+        let found = self
+            .item_at(module, Namespace::Macros, written)
+            .and_then(|item| item.for_call(module, written.segments.len(), shape))
+            .map_err(MacroDefError::Path)?;
         self.definition_at(found, shape)
     }
 
-    pub(crate) fn definition_at(&self, found: ItemAt<'a>, shape: CallShape) -> Result<MacroDefinition, MacroDefError<'a>> {
-        let Some(src) = found.macro_src else { return Err(MacroDefError::NoSource { def: found.def, krate: found.krate }) };
-        let owner = self.crates.get(found.krate).ok_or(MacroDefError::NoSource { def: found.def, krate: found.krate })?;
+    pub(crate) fn definition_at(
+        &self,
+        found: ItemAt<'a>,
+        shape: CallShape,
+    ) -> Result<MacroDefinition, MacroDefError<'a>> {
+        let Some(src) = found.macro_src else {
+            return Err(MacroDefError::NoSource { def: found.def, krate: found.krate });
+        };
+        let owner = self
+            .crates
+            .get(found.krate)
+            .ok_or(MacroDefError::NoSource { def: found.def, krate: found.krate })?;
         let def = definition_of(src, owner.key, owner.proc_key, owner.edition, shape)
             .map_err(MacroDefError::Refused)?
             .with_library_macro(self.allows_library_macros(owner.key));
@@ -1452,7 +1767,12 @@ pub struct ItemAt<'a> {
 }
 
 impl ItemAt<'_> {
-    pub(crate) fn for_call(self, module: ItemKey, len: usize, shape: CallShape) -> Result<Self, PathError> {
+    pub(crate) fn for_call(
+        self,
+        module: ItemKey,
+        len: usize,
+        shape: CallShape,
+    ) -> Result<Self, PathError> {
         if matches!(self.def.kind, DefKind::Macro(shapes) if shapes.accepts(shape)) {
             return Ok(self);
         }
@@ -1499,7 +1819,9 @@ impl<'a> World<&'a str> for Names<'a> {
     }
 
     fn anonymous(&self, module: ItemKey) -> bool {
-        self.crate_of(module).and_then(|at| self.crates.get(at)).map_or(false, |c| c.anonymous(module))
+        self.crate_of(module)
+            .and_then(|at| self.crates.get(at))
+            .map_or(false, |c| c.anonymous(module))
     }
 }
 
@@ -1535,11 +1857,23 @@ pub fn resolve_crates<'a, S: SourceTexts<'a>, P: Par>(
             };
             let done = {
                 let built = Built { crates: &finished, by_prefix: &by_prefix, asked: None };
-                resolve_one::<S, P>(&graph, input, id, id.index(), &built, sources, par, prepares, &crate::expansions::KeptExpansions::none(), bump)?
+                resolve_one::<S, P>(
+                    &graph,
+                    input,
+                    id,
+                    id.index(),
+                    &built,
+                    sources,
+                    par,
+                    prepares,
+                    &crate::expansions::KeptExpansions::none(),
+                    bump,
+                )?
             };
             let done: &'a CrateNames<'a> = bump.crates.push_get(alloc::boxed::Box::new(done));
             by_prefix.insert(done.key.prefix(), id.index());
-            let Some((slot, names)) = finished.get_mut(id.index()).zip(whole.get_mut(id.index())) else {
+            let Some((slot, names)) = finished.get_mut(id.index()).zip(whole.get_mut(id.index()))
+            else {
                 return Err(NamesError::NotResolved { krate: input.name });
             };
             *slot = Some(Dep::Whole(done));
@@ -1577,7 +1911,10 @@ pub(crate) fn crate_slots<'a>(
 }
 
 /// The graph of `crates` (each one's `deps` index `crates`) over `sysroot`.
-pub(crate) fn graph_of<'a>(crates: &[CrateInput<'a>], sysroot: Sysroot) -> Result<CrateGraph<&'a str>, NamesError<'a>> {
+pub(crate) fn graph_of<'a>(
+    crates: &[CrateInput<'a>],
+    sysroot: Sysroot,
+) -> Result<CrateGraph<&'a str>, NamesError<'a>> {
     crate_slots(crates.len(), |i| crates[i].key)?;
     let mut graph_crates = Vec::with_capacity(crates.len());
     for c in crates {
@@ -1637,13 +1974,25 @@ impl<'r, 'a> Built<'r, 'a> {
     }
 
     /// One lookup without a reusable scratch or a read list.
-    pub(crate) fn lookup(&self, module: ItemKey, ns: Namespace, name: &'a str) -> Result<Option<Binding>, DepFailure> {
-        self.lookup_tracked_in(module, ns, name, &mut blaze_surface::ThroughScratch::new()).binding()
+    pub(crate) fn lookup(
+        &self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &'a str,
+    ) -> Result<Option<Binding>, DepFailure> {
+        self.lookup_tracked_in(module, ns, name, &mut blaze_surface::ThroughScratch::new())
+            .binding()
     }
 
     /// Like [`Built::lookup`], distinguishing a direct own-binding hit in `module`
     /// ([`DepLookup::Direct`]) from a glob-walked or absent result ([`DepLookup::Walked`]).
-    pub(crate) fn lookup_tracked_in(&self, module: ItemKey, ns: Namespace, name: &'a str, scratch: &mut blaze_surface::ThroughScratch) -> DepLookup {
+    pub(crate) fn lookup_tracked_in(
+        &self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &'a str,
+        scratch: &mut blaze_surface::ThroughScratch,
+    ) -> DepLookup {
         struct Records<'q, 'r, 'a> {
             built: &'q Built<'r, 'a>,
             ns: Namespace,
@@ -1658,18 +2007,26 @@ impl<'r, 'a> Built<'r, 'a> {
                 let Some(scope) = other.scope(source.key) else {
                     let variants = other.enum_of(source.key).ok_or(unread)?;
                     let found = match variant_answer(variants.iter(), self.ns, self.name) {
-                        NameAnswer::Found { def, vis, state, .. } => Some(Passed { def, vis, state }),
+                        NameAnswer::Found { def, vis, state, .. } => {
+                            Some(Passed { def, vis, state })
+                        }
                         NameAnswer::Absent => None,
                     };
                     return Ok(Node::Value(found));
                 };
                 if let Some(b) = scope.get(self.ns, self.name) {
-                    return Ok(Node::Value(Some(Passed { def: b.def, vis: b.vis, state: b.state })));
+                    return Ok(Node::Value(Some(Passed {
+                        def: b.def,
+                        vis: b.vis,
+                        state: b.state,
+                    })));
                 }
                 // A refused expansion explains an otherwise absent name, never a hit.
                 if self.refused.is_none() {
                     let refused = match scope {
-                        crate::scope_record::ScopeOf::Built(builder) => crate::names::ScopeRead::refused(builder),
+                        crate::scope_record::ScopeOf::Built(builder) => {
+                            crate::names::ScopeRead::refused(builder)
+                        }
                         crate::scope_record::ScopeOf::Exports(exports) => exports.view().refused(),
                     };
                     if let Some((call, why)) = refused {
@@ -1680,17 +2037,27 @@ impl<'r, 'a> Built<'r, 'a> {
                 Ok(Node::Edges { edges: scope.globs(), krate: other.key(), chain })
             }
         }
-        let Some(other) = self.of(module) else { return DepLookup::Walked(Err(DepFailure::NotRead(module))) };
+        let Some(other) = self.of(module) else {
+            return DepLookup::Walked(Err(DepFailure::NotRead(module)));
+        };
         if let Some(b) = other.scope(module).and_then(|s| s.get(ns, name)) {
             return DepLookup::Direct(b);
         }
         let mut sources = Records { built: self, ns, name, refused: None };
-        DepLookup::Walked(match blaze_surface::through_in(&mut sources, Def::module(module), scratch) {
-            Ok(Some(p)) => Ok(Some(Binding { def: p.def, vis: p.vis, origin: Origin::Glob, expansion: 0, state: p.state })),
-            Ok(None) => sources.refused.map_or(Ok(None), Err),
-            Err(blaze_surface::Through::Stop(error)) => Err(error),
-            Err(blaze_surface::Through::Unbounded) => Err(DepFailure::Unbounded),
-        })
+        DepLookup::Walked(
+            match blaze_surface::through_in(&mut sources, Def::module(module), scratch) {
+                Ok(Some(p)) => Ok(Some(Binding {
+                    def: p.def,
+                    vis: p.vis,
+                    origin: Origin::Glob,
+                    expansion: 0,
+                    state: p.state,
+                })),
+                Ok(None) => sources.refused.map_or(Ok(None), Err),
+                Err(blaze_surface::Through::Stop(error)) => Err(error),
+                Err(blaze_surface::Through::Unbounded) => Err(DepFailure::Unbounded),
+            },
+        )
     }
 }
 
@@ -1706,7 +2073,10 @@ pub(crate) enum DepFailure {
 impl DepFailure {
     pub(crate) fn why(self, start: ItemKey) -> Why {
         match self {
-            Self::NotRead(module) => Why::NotRead { module, layer: if module == start { Unheld::Step } else { Unheld::Glob } },
+            Self::NotRead(module) => Why::NotRead {
+                module,
+                layer: if module == start { Unheld::Step } else { Unheld::Glob },
+            },
             Self::Refused { module, call, why } => Why::Refused { module, call, why },
             Self::Unbounded => Why::Unbounded,
         }
@@ -1731,7 +2101,12 @@ impl DepLookup {
         }
     }
 
-    pub(crate) fn question(self, module: ItemKey, ns: Namespace, name: &str) -> crate::asked::Question<'_> {
+    pub(crate) fn question(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &str,
+    ) -> crate::asked::Question<'_> {
         match self {
             DepLookup::Direct(b) => crate::asked::Question::direct_name(module, ns, name, b),
             DepLookup::Walked(found) => crate::asked::Question::lookup(module, ns, name, found),
@@ -1740,8 +2115,14 @@ impl DepLookup {
 }
 
 /// A `Name` read of an enum: its variant of the name (a record variant has no value).
-fn variant_answer<'v>(variants: impl IntoIterator<Item = Variant<&'v str>>, ns: Namespace, name: &str) -> NameAnswer {
-    let hit = variants.into_iter().find(|v| v.name == name && (ns == Namespace::Types || (ns == Namespace::Values && !v.record)));
+fn variant_answer<'v>(
+    variants: impl IntoIterator<Item = Variant<&'v str>>,
+    ns: Namespace,
+    name: &str,
+) -> NameAnswer {
+    let hit = variants.into_iter().find(|v| {
+        v.name == name && (ns == Namespace::Types || (ns == Namespace::Values && !v.record))
+    });
     match hit {
         Some(v) => NameAnswer::Found {
             def: Def { key: v.key, kind: DefKind::Other },
@@ -1783,16 +2164,29 @@ struct FileSet<'a> {
 
 impl<'a> FileSet<'a> {
     fn new() -> FileSet<'a> {
-        FileSet { base: &[], base_index: None, files: Vec::new(), index: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
+        FileSet {
+            base: &[],
+            base_index: None,
+            files: Vec::new(),
+            index: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        }
     }
 
     /// A body solve's set: its crate's finished files `base`, found by `base_index`.
     fn over(base: &'a [&'a SourceFile<'a>], base_index: &'a FileIndex<'a>) -> FileSet<'a> {
-        FileSet { base, base_index: Some(base_index), files: Vec::new(), index: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
+        FileSet {
+            base,
+            base_index: Some(base_index),
+            files: Vec::new(),
+            index: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        }
     }
 
     fn add(&mut self, file: &'a SourceFile<'a>) -> Result<u32, TreeRecordError> {
-        let at = self.base.len().checked_add(self.files.len())
+        let at = self
+            .base
+            .len()
+            .checked_add(self.files.len())
             .and_then(|i| u32::try_from(i).ok())
             .filter(|&i| i != u32::MAX)
             .ok_or(TreeRecordError::TooLong { what: "crate files" })?;
@@ -1810,7 +2204,6 @@ impl<'a> FileSet<'a> {
             Some(own) => self.files[own],
         }
     }
-
 }
 
 impl<'a> Files<'a> for FileSet<'a> {
@@ -1839,15 +2232,18 @@ fn keep<'a>(text: &str, alloc: &'a ScopeStorage<'a>) -> &'a str {
     alloc.texts.push_get(String::from(text))
 }
 
-fn file_of<'a>(path: &'a str, text: &'a str, outlined: Outline, from: &str, alloc: &'a ScopeStorage<'a>) -> SourceFile<'a> {
+fn file_of<'a>(
+    path: &'a str,
+    text: &'a str,
+    outlined: Outline,
+    from: &str,
+    alloc: &'a ScopeStorage<'a>,
+) -> SourceFile<'a> {
     let package = crate::package_path::PackagePath::of(path, from, alloc);
     let contents = DigestedText { text, id: file_id(text) };
     // With no package prefix the reader's spelling is already the diagnostic path.
     let shown = if from.trim_end_matches('/').is_empty() { path } else { package.as_str() };
-    SourceFile {
-        kind: SourceKind::Physical,
-        path, package, shown, contents, outline: outlined,
-    }
+    SourceFile { kind: SourceKind::Physical, path, package, shown, contents, outline: outlined }
 }
 
 /// Freeze a record snapshot and its reverse lookup together. The reader can
@@ -1861,8 +2257,11 @@ pub fn record_files_from_text<'a, 's>(
     mut read: impl FnMut(u32) -> Result<(&'s str, &'s str), &'static str>,
 ) -> Result<&'a [&'a SourceFile<'a>], &'static str> {
     let end = u32::try_from(count).map_err(|_| "held scope file count exceeds u32")?;
-    if count == 0 { return Ok(&[]); }
-    let mut index = FileIndex::with_capacity_and_hasher(count, foldhash::fast::FixedState::default());
+    if count == 0 {
+        return Ok(&[]);
+    }
+    let mut index =
+        FileIndex::with_capacity_and_hasher(count, foldhash::fast::FixedState::default());
     let mut files = Vec::with_capacity(count);
     for i in 0..end {
         let (path, text) = read(i)?;
@@ -1878,7 +2277,10 @@ pub fn record_files_from_text<'a, 's>(
 }
 
 #[cfg(feature = "records")]
-fn record_paths<'a>(files: &[&SourceFile<'a>], bump: &'a ScopeStorage<'a>) -> Result<&'a FileIndex<'a>, TreeRecordError> {
+fn record_paths<'a>(
+    files: &[&SourceFile<'a>],
+    bump: &'a ScopeStorage<'a>,
+) -> Result<&'a FileIndex<'a>, TreeRecordError> {
     u32::try_from(files.len()).map_err(|_| TreeRecordError::TooLong { what: "record files" })?;
     // An arbitrary slice may reorder or subset the same files. Only reuse
     // the index for the precise, immutable snapshot that owns it.
@@ -1886,7 +2288,8 @@ fn record_paths<'a>(files: &[&SourceFile<'a>], bump: &'a ScopeStorage<'a>) -> Re
         return Ok(paths);
     }
     // Standalone hosts built from CrateNames have no shared snapshot.
-    let mut paths = FileIndex::with_capacity_and_hasher(files.len(), foldhash::fast::FixedState::default());
+    let mut paths =
+        FileIndex::with_capacity_and_hasher(files.len(), foldhash::fast::FixedState::default());
     for (file, i) in files.iter().zip(0u32..) {
         file.index_physical(&mut paths, i);
     }
@@ -1895,14 +2298,16 @@ fn record_paths<'a>(files: &[&SourceFile<'a>], bump: &'a ScopeStorage<'a>) -> Re
 
 #[cfg(all(test, feature = "records"))]
 #[test]
-fn stretches_borrow_the_same_record_paths_only_for_the_original_slice() -> Result<(), TreeRecordError> {
+fn stretches_borrow_the_same_record_paths_only_for_the_original_slice()
+-> Result<(), TreeRecordError> {
     let arena = crate::resolve::ScopeStorage::default();
     let bump = &arena;
     let paths = ["/pkg/lib.rs", "/pkg/z.rs", "/pkg/a.rs"];
     let files = record_files_from_text(paths.len(), Edition::E2021, "/pkg", bump, |i| {
         let path = paths.get((i) as usize).copied().ok_or("file index")?;
         Ok((path, "fn f() {}"))
-    }).map_err(|what| TreeRecordError::Malformed { what })?;
+    })
+    .map_err(|what| TreeRecordError::Malformed { what })?;
     let index = record_paths(files, bump)?;
     for _ in 0..100 {
         assert!(core::ptr::eq(index, record_paths(files, bump)?));
@@ -1999,7 +2404,19 @@ pub(crate) fn resolve_one<'a, S: SourceTexts<'a>, P: Par>(
     kept: &crate::expansions::KeptExpansions<'_>,
     bump: &'a ScopeStorage<'a>,
 ) -> Result<CrateNames<'a>, NamesError<'a>> {
-    resolve_one_with(graph, input, id, source, built, sources, par, prepares, kept, ResolveOpts::default(), bump)
+    resolve_one_with(
+        graph,
+        input,
+        id,
+        source,
+        built,
+        sources,
+        par,
+        prepares,
+        kept,
+        ResolveOpts::default(),
+        bump,
+    )
 }
 
 #[expect(clippy::too_many_arguments, reason = "one crate's every input, named")]
@@ -2040,7 +2457,10 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     // the solve's `tree_record` is then the new one.
     // A record's written mod rows cannot attest that no new sibling appeared.
     let from_record = match held_tree.filter(|_| inventory.is_none()) {
-        Some((members, bytes)) => from_tree_record(graph, input, id, index, edition, &cfg, built, sources, par, members, bytes, &opts, &mut notes, bump)?,
+        Some((members, bytes)) => from_tree_record(
+            graph, input, id, index, edition, &cfg, built, sources, par, members, bytes, &opts,
+            &mut notes, bump,
+        )?,
         None => None,
     };
     if held_tree.is_some() && from_record.is_none() {
@@ -2048,13 +2468,21 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     }
     let prepared = match from_record {
         Some(prepared) => prepared,
-        None => walked_files(graph, input, id, index, edition, &cfg, built, sources, inventory, par, &opts, &mut notes, bump)?,
+        None => walked_files(
+            graph, input, id, index, edition, &cfg, built, sources, inventory, par, &opts,
+            &mut notes, bump,
+        )?,
     };
-    let Prepared { set, mut tree, mut low, listed, root_attrs, root_bytes, record, cfg_version } = prepared;
-    let root_key = tree.modules.first().ok_or(NamesError::TreeRecord {
-        krate: input.name,
-        error: TreeRecordError::Malformed { what: "missing root module" },
-    })?.key;
+    let Prepared { set, mut tree, mut low, listed, root_attrs, root_bytes, record, cfg_version } =
+        prepared;
+    let root_key = tree
+        .modules
+        .first()
+        .ok_or(NamesError::TreeRecord {
+            krate: input.name,
+            error: TreeRecordError::Malformed { what: "missing root module" },
+        })?
+        .key;
     let cfg = cfg.with_cfg_version(cfg_version);
 
     // DeclsBuilder::from is the identity on a successful write/read, except that it
@@ -2066,7 +2494,10 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     let krate = input.key;
     let validate = |i: usize, d: &DeclsBuilder<&'a str>| {
         let Some((module, info)) = module_info(krate, &tree, i) else {
-            return Err(RecordError::NotRead(FormatError::Invalid { at: 0, what: "invalid module or parent index" }));
+            return Err(RecordError::NotRead(FormatError::Invalid {
+                at: 0,
+                what: "invalid module or parent index",
+            }));
         };
         let bytes = d.write(module, &info).map_err(RecordError::Refused)?;
         let copy;
@@ -2080,27 +2511,44 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
         Ok(ModuleInfo { parent: view.info().parent, ..info })
     };
     // Preserve every refusal in module order, including the first one, as in serial.
-    let mut decls: HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
-    let mut commit = |i: usize, d: DeclsBuilder<&'a str>, result: Result<ModuleInfo<&'a str>, RecordError>| {
-        let module = tree.modules.get(i).ok_or(NamesError::TreeRecord {
-            krate: input.name,
-            error: TreeRecordError::Malformed { what: "declaration module index" },
-        })?.key;
-        match result {
-            Ok(info) => {
-                decls.insert(module, (info, d));
+    let mut decls: HashMap<
+        ItemKey,
+        (ModuleInfo<&'a str>, DeclsBuilder<&'a str>),
+        foldhash::fast::FixedState,
+    > = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut commit =
+        |i: usize, d: DeclsBuilder<&'a str>, result: Result<ModuleInfo<&'a str>, RecordError>| {
+            let module = tree
+                .modules
+                .get(i)
+                .ok_or(NamesError::TreeRecord {
+                    krate: input.name,
+                    error: TreeRecordError::Malformed { what: "declaration module index" },
+                })?
+                .key;
+            match result {
+                Ok(info) => {
+                    decls.insert(module, (info, d));
+                }
+                Err(error) => notes.push(NamesNote::DeclsRecord { module, error }),
             }
-            Err(error) => notes.push(NamesNote::DeclsRecord { module, error }),
-        }
-        Ok::<(), NamesError<'a>>(())
-    };
+            Ok::<(), NamesError<'a>>(())
+        };
     if opts.runs_parallel() && at.len() >= 8 {
         let builders = low.decls.as_slice();
-        let mut checked: Vec<Result<ModuleInfo<&'a str>, RecordError>> = Vec::with_capacity(at.len());
-        par.map(at.len(), |j| match at.get(j).zip(builders.get(j)) {
-            Some((&i, builder)) => validate(i, builder),
-            None => Err(RecordError::NotRead(FormatError::Invalid { at: 0, what: "declaration batch index" })),
-        }, &mut checked);
+        let mut checked: Vec<Result<ModuleInfo<&'a str>, RecordError>> =
+            Vec::with_capacity(at.len());
+        par.map(
+            at.len(),
+            |j| match at.get(j).zip(builders.get(j)) {
+                Some((&i, builder)) => validate(i, builder),
+                None => Err(RecordError::NotRead(FormatError::Invalid {
+                    at: 0,
+                    what: "declaration batch index",
+                })),
+            },
+            &mut checked,
+        );
         for ((&i, d), result) in at.iter().zip(low.decls).zip(checked) {
             commit(i, d, result)?;
         }
@@ -2121,8 +2569,23 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     let mut tree_record: &'a [u8] = match &record {
         Some((bytes, _)) => bytes,
         None if needs_tree_record => {
-            let written = tree_record_of(&set, &tree, &decls, &low.tables.macros, &low.tables.enums, &cfg, edition, &crate_root_record.tools, root_attrs, root_bytes, bump);
-            aligned(&written.map_err(|error| NamesError::TreeRecord { krate: input.name, error })?, bump)
+            let written = tree_record_of(
+                &set,
+                &tree,
+                &decls,
+                &low.tables.macros,
+                &low.tables.enums,
+                &cfg,
+                edition,
+                &crate_root_record.tools,
+                root_attrs,
+                root_bytes,
+                bump,
+            );
+            aligned(
+                &written.map_err(|error| NamesError::TreeRecord { krate: input.name, error })?,
+                bump,
+            )
         }
         None => &[],
     };
@@ -2177,13 +2640,29 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
             bump,
         };
         let mark = |stage: crate::task::Stage| par.stage(stage);
-        let part = |part: ExpandPart, macro_name: &str, size: usize| par.expand_part(part, macro_name, size);
+        let part = |part: ExpandPart, macro_name: &str, size: usize| {
+            par.expand_part(part, macro_name, size)
+        };
         let seen = |def: ItemKey, input: &str| par.expand_call(def, input);
-        let cx = FillCx { base: &base, run: &run, facts: Facts { base: &base, run: &run }, mark: &mark, part: &part, seen: &seen };
+        let cx = FillCx {
+            base: &base,
+            run: &run,
+            facts: Facts { base: &base, run: &run },
+            mark: &mark,
+            part: &part,
+            seen: &seen,
+        };
         // Finish the files' blocks before solving.
         par.stage(crate::task::Stage::Solve);
         par.names_part(crate::task::NamesPart::Blocks);
-        blocks_of(&base, &run, &low.bodies, None, None, opts.runs_parallel().then_some((par, bump)));
+        blocks_of(
+            &base,
+            &run,
+            &low.bodies,
+            None,
+            None,
+            opts.runs_parallel().then_some((par, bump)),
+        );
         let places = |m: ItemKey| run.block_places.get_copied(shard_of_item_key(m), &m);
         let expand_batch = |batch: &[(ItemKey, Def)]| {
             cx.expand_batch(batch, par, &opts);
@@ -2213,7 +2692,7 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
             if opts.runs_parallel() { opts.par_workers } else { 1 },
             bump,
         )
-            .map_err(|error| NamesError::Cells { krate: input.name, error })?;
+        .map_err(|error| NamesError::Cells { krate: input.name, error })?;
         if let Some(check) = &solved.decide {
             par.decided(input.name, check);
         }
@@ -2244,17 +2723,20 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
         crate_root_record.macro_use = macro_use;
         root_changed = true;
     }
-    let root_differs = root_changed || record.as_ref().map_or(false, |(_, rec)| rec.crate_root != root_bytes);
+    let root_differs =
+        root_changed || record.as_ref().map_or(false, |(_, rec)| rec.crate_root != root_bytes);
     if root_differs && !tree_record.is_empty() {
-        let updated_root = crate_root_record
-            .write()
-            .map_err(|e| NamesError::RootRecord { krate: input.name, error: RecordError::Refused(e) })?;
+        let updated_root = crate_root_record.write().map_err(|e| NamesError::RootRecord {
+            krate: input.name,
+            error: RecordError::Refused(e),
+        })?;
         let updated_root = aligned(&updated_root, bump);
         let mut tr = TreeRecord::read(tree_record)
             .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
         if tr.crate_root != updated_root {
             tr.crate_root = updated_root;
-            let rewritten = tr.write().map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
+            let rewritten =
+                tr.write().map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
             tree_record = aligned(&rewritten, bump);
         }
     }
@@ -2273,13 +2755,20 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
         let call = crate::task::proc_macro_harness_call(input.key);
         let root = root_key;
         let text = crate::task::proc_macro_harness_text(&proc_exports, bump);
-        let origins = Err(crate::expansion_origins::OriginsError::Rewritten { what: "a proc-macro crate's harness (`_DECLS`)" });
-        let made: &'a ExpansionText<'a> = bump.expansions.push_get(alloc::boxed::Box::new(ExpansionText::new(text, outline(text, edition), origins)));
+        let origins = Err(crate::expansion_origins::OriginsError::Rewritten {
+            what: "a proc-macro crate's harness (`_DECLS`)",
+        });
+        let made: &'a ExpansionText<'a> = bump.expansions.push_get(alloc::boxed::Box::new(
+            ExpansionText::new(text, outline(text, edition), origins),
+        ));
         if let Some(error) = made.outline.errors().first() {
             notes.push(NamesNote::Expand {
                 call,
                 at: Some(Loc { file: 0, offset: 0 }),
-                note: ExpandNote::NotItems { macro_name: HARNESS_NAME, message: made.outline.message(error) },
+                note: ExpandNote::NotItems {
+                    macro_name: HARNESS_NAME,
+                    message: made.outline.message(error),
+                },
             });
         } else {
             let fragment = Fragment {
@@ -2338,7 +2827,9 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     let expansions = expansions.into_map();
     let mut in_made: Vec<(&'a str, ItemKey, MacroShapes)> = Vec::new();
     for module in made.values() {
-        in_made.extend(module.decls.macro_rules.iter().filter(|r| r.export).map(|r| (r.name, r.def, r.shapes)));
+        in_made.extend(
+            module.decls.macro_rules.iter().filter(|r| r.export).map(|r| (r.name, r.def, r.shapes)),
+        );
     }
     let duplicates = {
         crate::task::publish_expanded_exports(&mut done, &in_made, root_key, &mut crate_root_record)
@@ -2351,24 +2842,36 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     // E4: each group's record, over the final scopes and its members' expansions.
     let made_text = |call: ItemKey| expansions.get(&call).and_then(|x| x.made).map(|m| m.text);
     par.names_part(crate::task::NamesPart::Records);
-    let groups = crate::write_groups(&shapes, &done, &made_text).map_err(|error| NamesError::Cells { krate: input.name, error: crate::cells::Unwritten::Groups(error) })?;
+    let groups = crate::write_groups(&shapes, &done, &made_text).map_err(|error| {
+        NamesError::Cells { krate: input.name, error: crate::cells::Unwritten::Groups(error) }
+    })?;
 
     // The held bodies (D189 step 4), by key (the fill's threads held them in no fixed order),
     // each with its cut of its module's textual sequence.
     let mut bodies: Vec<HeldBody<'a>> = Vec::new();
     let held = { held_bodies.into_vec() };
-    bodies.extend(held.into_iter().map(|(src, writer)| HeldBody {
-        src,
-        writer,
-        cut: cuts.binary_search_by_key(&src.place, |c| c.0).ok().and_then(|i| cuts.get(i)).map(|c| c.1),
+    bodies.extend(held.into_iter().map(|(src, writer)| {
+        HeldBody {
+            src,
+            writer,
+            cut: cuts
+                .binary_search_by_key(&src.place, |c| c.0)
+                .ok()
+                .and_then(|i| cuts.get(i))
+                .map(|c| c.1),
+        }
     }));
     bodies.sort_unstable_by_key(|b| b.src.key);
     let files = files.into_files();
     let tables_all = tables.into_tables(base_tables);
     // Both the walk and TreeRecord require parents to precede their children.
     let walked = tree.modules.iter().map(|m| (m.key, m.parent.map(|i| tree.modules[i].key)));
-    let chains = module_chains(walked.chain(made.iter().map(|(&key, m)| (key, m.info.parent))), |_| None, bump)
-        .map_err(|error| NamesError::Cells { krate: input.name, error })?;
+    let chains = module_chains(
+        walked.chain(made.iter().map(|(&key, m)| (key, m.info.parent))),
+        |_| None,
+        bump,
+    )
+    .map_err(|error| NamesError::Cells { krate: input.name, error })?;
     let mut sorted_run_notes = { run_notes.into_vec() };
     stable_order(sorted_run_notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)));
     notes.extend(sorted_run_notes);
@@ -2451,9 +2954,15 @@ pub(crate) fn resolve_one_with<'a, 'r, S: SourceTexts<'a>, P: Par>(
     };
     #[cfg(feature = "build-script")]
     let values = match input.script {
-        Some(out) => crate::attr_values::value_rows(&names, built, &cuts, &|site: &crate::attr_values::ValueSite<'a>| {
-            crate::refused::Watched::new(host_of(site), None).script(out)
-        }, bump),
+        Some(out) => crate::attr_values::value_rows(
+            &names,
+            built,
+            &cuts,
+            &|site: &crate::attr_values::ValueSite<'a>| {
+                crate::refused::Watched::new(host_of(site), None).script(out)
+            },
+            bump,
+        ),
         None => crate::attr_values::value_rows(&names, built, &cuts, &host_of, bump),
     };
     #[cfg(not(feature = "build-script"))]
@@ -2532,14 +3041,27 @@ pub enum BodySolveError<'a> {
 impl fmt::Display for BodySolveError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BodySolveError::Dependencies { body, why } => write!(f, "body {body:?}: dependency records: {why}"),
-            BodySolveError::TreeRecord { body, error } => write!(f, "body {body:?}: the crate's module tree record: {error:?}"),
-            BodySolveError::ProcExports { body, krate, why } => write!(f, "body {body:?}: crate `{krate}`: its proc-macro module exports could not be read: {why}"),
-            BodySolveError::Cells { body, error } => write!(f, "body {body:?}: its blocks: {error}"),
+            BodySolveError::Dependencies { body, why } => {
+                write!(f, "body {body:?}: dependency records: {why}")
+            }
+            BodySolveError::TreeRecord { body, error } => {
+                write!(f, "body {body:?}: the crate's module tree record: {error:?}")
+            }
+            BodySolveError::ProcExports { body, krate, why } => write!(
+                f,
+                "body {body:?}: crate `{krate}`: its proc-macro module exports could not be read: {why}"
+            ),
+            BodySolveError::Cells { body, error } => {
+                write!(f, "body {body:?}: its blocks: {error}")
+            }
             #[cfg(feature = "records")]
-            BodySolveError::Items { body, error } => write!(f, "body {body:?}: the crate's items record: {error:?}"),
+            BodySolveError::Items { body, error } => {
+                write!(f, "body {body:?}: the crate's items record: {error:?}")
+            }
             #[cfg(feature = "records")]
-            BodySolveError::HeldBodySource { body, why } => write!(f, "body {body:?}: held body source unavailable: {why}"),
+            BodySolveError::HeldBodySource { body, why } => {
+                write!(f, "body {body:?}: held body source unavailable: {why}")
+            }
             #[cfg(feature = "records")]
             BodySolveError::Origins { body, error } => write!(f, "body {body:?}: {error}"),
         }
@@ -2571,7 +3093,11 @@ impl<'r, 'a> BodyDeps<'r, 'a> {
 
     /// The dependencies a per-crate solve read (its own slot is already `None`).
     pub(crate) fn of_built(built: &Built<'r, 'a>) -> BodyDeps<'r, 'a> {
-        BodyDeps { slots: <[_]>::to_vec(built.crates), library_keys: None, by_prefix: Ok(built.by_prefix) }
+        BodyDeps {
+            slots: <[_]>::to_vec(built.crates),
+            library_keys: None,
+            by_prefix: Ok(built.by_prefix),
+        }
     }
 
     /// Builds [`BodyDeps`] directly from opened in-place [`crate::scope_record::DepRecord`]s
@@ -2583,28 +3109,49 @@ impl<'r, 'a> BodyDeps<'r, 'a> {
     ) -> BodyDeps<'a, 'a> {
         let mut slots: Vec<Option<Dep<'a>>> = Vec::with_capacity(count);
         slots.resize(count, None);
-        let mut by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(records.len(), foldhash::fast::FixedState::default());
+        let mut by_prefix: HashMap<[u8; 8], usize, foldhash::fast::FixedState> =
+            HashMap::with_capacity_and_hasher(records.len(), foldhash::fast::FixedState::default());
         for &(idx, dep_rec) in records {
             let Some(slot) = slots.get_mut(idx) else {
-                return BodyDeps { slots, library_keys: None, by_prefix: Err("crate index past the slot count") };
+                return BodyDeps {
+                    slots,
+                    library_keys: None,
+                    by_prefix: Err("crate index past the slot count"),
+                };
             };
             if slot.is_some() {
-                return BodyDeps { slots, library_keys: None, by_prefix: Err("two dependency records in one slot") };
+                return BodyDeps {
+                    slots,
+                    library_keys: None,
+                    by_prefix: Err("two dependency records in one slot"),
+                };
             }
             if by_prefix.insert(dep_rec.key().prefix(), idx).is_some() {
-                return BodyDeps { slots, library_keys: None, by_prefix: Err("two dependency records share an item prefix") };
+                return BodyDeps {
+                    slots,
+                    library_keys: None,
+                    by_prefix: Err("two dependency records share an item prefix"),
+                };
             }
             *slot = Some(Dep::InPlace(bump.deps.push_get(alloc::boxed::Box::new(dep_rec))));
         }
-        let by_prefix: &'a HashMap<[u8; 8], usize, foldhash::fast::FixedState> = bump.dep_prefixes.push_get(alloc::boxed::Box::new(by_prefix));
+        let by_prefix: &'a HashMap<[u8; 8], usize, foldhash::fast::FixedState> =
+            bump.dep_prefixes.push_get(alloc::boxed::Box::new(by_prefix));
         BodyDeps { slots, library_keys: None, by_prefix: Ok(by_prefix) }
     }
 
-    fn built<'s>(&'s self, body: ItemKey, asked: &'s crate::asked::Asked<'a>) -> Result<Built<'s, 'a>, BodySolveError<'a>> {
+    fn built<'s>(
+        &'s self,
+        body: ItemKey,
+        asked: &'s crate::asked::Asked<'a>,
+    ) -> Result<Built<'s, 'a>, BodySolveError<'a>> {
         let by_prefix = self.by_prefix.map_err(|why| BodySolveError::Dependencies { body, why })?;
         let built = Built { crates: &self.slots, by_prefix, asked: Some(asked) };
         if built.of(body).is_some() {
-            return Err(BodySolveError::Dependencies { body, why: "a dependency shares the body's crate prefix" });
+            return Err(BodySolveError::Dependencies {
+                body,
+                why: "a dependency shares the body's crate prefix",
+            });
         }
         Ok(built)
     }
@@ -2628,7 +3175,8 @@ pub fn solve_held_body<'a, S: SourceTexts<'a>>(
     prepares: &Prepares,
     alloc: &'a ScopeStorage<'a>,
 ) -> Result<BodySolved<'a>, BodySolveError<'a>> {
-    let tree = ReadTree::of(c, alloc).map_err(|error| BodySolveError::TreeRecord { body: body.src.key, error })?;
+    let tree = ReadTree::of(c, alloc)
+        .map_err(|error| BodySolveError::TreeRecord { body: body.src.key, error })?;
     solve_held_body_in(&tree, deps, input, source, body, sources, prepares, alloc)
 }
 
@@ -2647,9 +3195,13 @@ pub struct ReadTree<'a> {
 impl<'a> ReadTree<'a> {
     /// `c`'s tree record (`CrateNames::tree_record`), read and checked once, and its files'
     /// index by path.
-    pub fn of(c: &'a CrateNames<'a>, bump: &'a ScopeStorage<'a>) -> Result<ReadTree<'a>, crate::tree_record::TreeRecordError> {
+    pub fn of(
+        c: &'a CrateNames<'a>,
+        bump: &'a ScopeStorage<'a>,
+    ) -> Result<ReadTree<'a>, crate::tree_record::TreeRecordError> {
         let mut files: FileIndex<'a> = HashMap::with_hasher(foldhash::fast::FixedState::default());
-        u32::try_from(c.files.len()).map_err(|_| TreeRecordError::TooLong { what: "crate files" })?;
+        u32::try_from(c.files.len())
+            .map_err(|_| TreeRecordError::TooLong { what: "crate files" })?;
         for (f, i) in c.files.iter().zip(0u32..) {
             f.index_physical(&mut files, i);
         }
@@ -2682,7 +3234,11 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
     let asked = crate::asked::Asked::new();
     let built = deps.built(at, &asked)?;
     let kept = crate::expansions::KeptExpansions::none();
-    let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let no_decls: HashMap<
+        ItemKey,
+        (ModuleInfo<&'a str>, DeclsBuilder<&'a str>),
+        foldhash::fast::FixedState,
+    > = HashMap::with_hasher(foldhash::fast::FixedState::default());
     // The crate's files in place, indexed once per crate (`ReadTree::files`); the planted
     // control (`ReachPlant::WholeTree`) copies and indexes every one for each body, as before.
     let whole_tree = sources.reach_plant() == ReachPlant::WholeTree;
@@ -2732,13 +3288,28 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
 
         bump,
     };
-    let macros_read: core::cell::RefCell<Vec<(ItemKey, ContentId)>> = core::cell::RefCell::new(Vec::new());
+    let macros_read: core::cell::RefCell<Vec<(ItemKey, ContentId)>> =
+        core::cell::RefCell::new(Vec::new());
     let (scopes, made_outside, outermost, modules, enums) = {
         let mark = |_: crate::task::Stage| {};
         let part = |_: ExpandPart, _: &str, _: usize| {};
         let seen = |_: ItemKey, _: &str| {};
-        let cx = FillCx { base: &base, run: &run, facts: Facts { base: &base, run: &run }, mark: &mark, part: &part, seen: &seen };
-        make_blocks(&base, &run, core::slice::from_ref(&body.src), BlockSource::of(body.writer), None, None::<(&crate::task::Serial, _)>);
+        let cx = FillCx {
+            base: &base,
+            run: &run,
+            facts: Facts { base: &base, run: &run },
+            mark: &mark,
+            part: &part,
+            seen: &seen,
+        };
+        make_blocks(
+            &base,
+            &run,
+            core::slice::from_ref(&body.src),
+            BlockSource::of(body.writer),
+            None,
+            None::<(&crate::task::Serial, _)>,
+        );
         let mut outermost: Vec<ItemKey> = Vec::new();
         run.block_places.for_each_entry(|&k, &p| {
             if p == body.src.place {
@@ -2764,7 +3335,9 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
         let expand = |call: ItemKey, def: Def| {
             if prefix(def.key) == c.key.prefix() {
                 if let Some(src) = c.tables.macros.get(&def.key) {
-                    macros_read.borrow_mut().push((def.key, crate::asked::macro_digest(Some(*src))));
+                    macros_read
+                        .borrow_mut()
+                        .push((def.key, crate::asked::macro_digest(Some(*src))));
                 }
             }
             cx.expand_call(call, def, None::<(&crate::task::Serial, _)>);
@@ -2785,10 +3358,26 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
             chain.extend(up.iter().rev().copied().take_while(|k| !c.made.contains_key(k)));
         }
         // The crate's own standard prelude (core's, std's) is read as one of its modules.
-        let prelude: &[ItemKey] = c.crate_root.head.prelude.and_then(|p| c.chains.get(&p)).map(|up| &up[..]).unwrap_or(&[]);
+        let prelude: &[ItemKey] = c
+            .crate_root
+            .head
+            .prelude
+            .and_then(|p| c.chains.get(&p))
+            .map(|up| &up[..])
+            .unwrap_or(&[]);
         let solved = {
-            let sites = |out: &mut Vec<BodySite>| out.extend_from_slice(run.body_sites.lock().as_slice());
-            let tree = crate::cells::BodyTree { made: &made, members: &own, places: &places, sites: &sites, cuts: &cuts, chain: &chain[..], prelude, whole_tree };
+            let sites =
+                |out: &mut Vec<BodySite>| out.extend_from_slice(run.body_sites.lock().as_slice());
+            let tree = crate::cells::BodyTree {
+                made: &made,
+                members: &own,
+                places: &places,
+                sites: &sites,
+                cuts: &cuts,
+                chain: &chain[..],
+                prelude,
+                whole_tree,
+            };
             crate::cells::solve_body_in(&cx.facts, &built, &enums, &finished, c.root, tree, &expand)
         }
         .map_err(|error| BodySolveError::Cells { body: at, error })?;
@@ -2800,7 +3389,10 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
     let questions = asked.take();
     let deps = crate::asked::encode(c.key, &[], &questions);
     if deps.is_empty() {
-        return Err(BodySolveError::Dependencies { body: at, why: "dependency read list exceeds the record format" });
+        return Err(BodySolveError::Dependencies {
+            body: at,
+            why: "dependency read list exceeds the record format",
+        });
     }
     let Run {
         files: _,
@@ -2819,8 +3411,12 @@ pub fn solve_held_body_in<'a, S: SourceTexts<'a>>(
     let mut notes = { notes.into_vec() };
     stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)));
     let made = made.into_map();
-    let chains = module_chains(made.iter().map(|(&key, m)| (key, m.info.parent)), |k| c.chains.get(&k).map(|v| v.as_slice()), bump)
-        .map_err(|error| BodySolveError::Cells { body: at, error })?;
+    let chains = module_chains(
+        made.iter().map(|(&key, m)| (key, m.info.parent)),
+        |k| c.chains.get(&k).map(|v| v.as_slice()),
+        bump,
+    )
+    .map_err(|error| BodySolveError::Cells { body: at, error })?;
     Ok(BodySolved {
         scopes,
         made_outside,
@@ -2890,7 +3486,10 @@ pub struct ExpansionSlice<'a> {
 pub trait ExpansionSlices<'a> {
     fn expansion(&self, call: ItemKey) -> Option<ExpansionSlice<'a>>;
 
-    fn try_expansion(&self, call: ItemKey) -> Result<Option<ExpansionSlice<'a>>, crate::expansion_origins::OriginsError> {
+    fn try_expansion(
+        &self,
+        call: ItemKey,
+    ) -> Result<Option<ExpansionSlice<'a>>, crate::expansion_origins::OriginsError> {
         Ok(self.expansion(call))
     }
 }
@@ -2904,14 +3503,20 @@ impl<'a> ExpansionSlices<'a> for CrateNames<'a> {
         }
     }
 
-    fn try_expansion(&self, call: ItemKey) -> Result<Option<ExpansionSlice<'a>>, crate::expansion_origins::OriginsError> {
+    fn try_expansion(
+        &self,
+        call: ItemKey,
+    ) -> Result<Option<ExpansionSlice<'a>>, crate::expansion_origins::OriginsError> {
         let Some(made) = self.expansions.get(&call).and_then(|entry| entry.made) else {
             return Ok(None);
         };
         // As in the record writer, only rewritten or unplaced text may omit its origins.
         // Corrupt origins invalidate the entire slice.
         let parts = crate::expansion_origins::stored_parts(made.origins)?;
-        Ok(Some(ExpansionSlice { text: made.text, origins: (!parts.0.is_empty()).then_some(parts) }))
+        Ok(Some(ExpansionSlice {
+            text: made.text,
+            origins: (!parts.0.is_empty()).then_some(parts),
+        }))
     }
 }
 
@@ -2924,7 +3529,8 @@ pub struct RecordHost<'a> {
     pub items: crate::items_record::ItemsRecord<'a>,
     pub tree: TreeRecord<'a>,
     expansions: &'a dyn ExpansionSlices<'a>,
-    expansion_reads: core::cell::RefCell<HashMap<ItemKey, ExpansionSlice<'a>, foldhash::fast::FixedState>>,
+    expansion_reads:
+        core::cell::RefCell<HashMap<ItemKey, ExpansionSlice<'a>, foldhash::fast::FixedState>>,
     pub(crate) files: &'a [&'a SourceFile<'a>],
     file_index: &'a FileIndex<'a>,
 }
@@ -2949,25 +3555,44 @@ impl<'a> RecordHost<'a> {
         let tree = stored.head();
         let root = names.crate_root();
         let solved = root.head();
-        if items.key() != names.key() || tree.krate != names.key() || solved.krate != names.key()
-            || items.root_module() != names.root_module() || tree.root_module != names.root_module()
+        if items.key() != names.key()
+            || tree.krate != names.key()
+            || solved.krate != names.key()
+            || items.root_module() != names.root_module()
+            || tree.root_module != names.root_module()
             || solved.root_module != names.root_module()
             || record.modules.first().map(|m| m.key) != Some(names.root_module())
         {
-            return Err(TreeRecordError::Malformed { what: "held body crate or root module mismatch" });
+            return Err(TreeRecordError::Malformed {
+                what: "held body crate or root module mismatch",
+            });
         }
         if tree.edition != items.edition() || solved.edition != items.edition() {
             return Err(TreeRecordError::Malformed { what: "held body edition mismatch" });
         }
-        if tree.recursion_limit != record.recursion_limit || solved.recursion_limit != record.recursion_limit {
+        if tree.recursion_limit != record.recursion_limit
+            || solved.recursion_limit != record.recursion_limit
+        {
             return Err(TreeRecordError::Malformed { what: "held body recursion limit mismatch" });
         }
         let file_index = record_paths(files, bump)?;
-        let expansion_reads = core::cell::RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default()));
-        Ok(RecordHost { names, items, tree: record, expansions, expansion_reads, files, file_index })
+        let expansion_reads =
+            core::cell::RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default()));
+        Ok(RecordHost {
+            names,
+            items,
+            tree: record,
+            expansions,
+            expansion_reads,
+            files,
+            file_index,
+        })
     }
 
-    fn expansion_at(&self, call: ItemKey) -> Result<Option<ExpansionSlice<'a>>, crate::expansion_origins::OriginsError> {
+    fn expansion_at(
+        &self,
+        call: ItemKey,
+    ) -> Result<Option<ExpansionSlice<'a>>, crate::expansion_origins::OriginsError> {
         if let Some(&read) = self.expansion_reads.borrow().get(&call) {
             return Ok(Some(read));
         }
@@ -2979,10 +3604,15 @@ impl<'a> RecordHost<'a> {
         Ok(Some(read))
     }
 
-    fn read_text(&self, of: crate::items_record::TextOf<'_>) -> Result<Option<&'a str>, crate::expansion_origins::OriginsError> {
+    fn read_text(
+        &self,
+        of: crate::items_record::TextOf<'_>,
+    ) -> Result<Option<&'a str>, crate::expansion_origins::OriginsError> {
         Ok(match of {
             crate::items_record::TextOf::File { index, .. } => self.file_at(index).map(|f| f.text),
-            crate::items_record::TextOf::Expansion { call } => self.expansion_at(call)?.map(|e| e.text),
+            crate::items_record::TextOf::Expansion { call } => {
+                self.expansion_at(call)?.map(|e| e.text)
+            }
         })
     }
 
@@ -2998,13 +3628,16 @@ impl<'a> RecordHost<'a> {
                 (file.text, None)
             }
             HeldBodySource::Expansion(call) => {
-                let expansion = self.expansion_at(call)
+                let expansion = self
+                    .expansion_at(call)
                     .map_err(|error| BodySolveError::Origins { body: row.key, error })?
                     .ok_or_else(|| missing("expansion record missing"))?;
                 (expansion.text, Some(expansion))
             }
         };
-        let text = row.slice_text(source).ok_or_else(|| missing("body slice out of bounds or invalid UTF-8"))?;
+        let text = row
+            .slice_text(source)
+            .ok_or_else(|| missing("body slice out of bounds or invalid UTF-8"))?;
         Ok((text, expansion))
     }
 }
@@ -3051,10 +3684,12 @@ impl<'a> crate::cells::EnumNames<&'a str> for RecordEnumNames<'_, 'a, '_> {
     }
 
     fn variant(&self, of: ItemKey, ns: Namespace, name: &'a str) -> crate::cells::DepAnswer {
-        if let Some(ans) = self.run.tables.with_enum(of, |v| match variant_answer(v.iter().copied(), ns, name) {
-            NameAnswer::Found { def, vis, .. } => crate::cells::DepAnswer::Found(def, vis),
-            NameAnswer::Absent => crate::cells::DepAnswer::NotFound,
-        }) {
+        if let Some(ans) =
+            self.run.tables.with_enum(of, |v| match variant_answer(v.iter().copied(), ns, name) {
+                NameAnswer::Found { def, vis, .. } => crate::cells::DepAnswer::Found(def, vis),
+                NameAnswer::Absent => crate::cells::DepAnswer::NotFound,
+            })
+        {
             return ans;
         }
         match self.names.variants(of) {
@@ -3116,7 +3751,8 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     // Reconstruct the body's `BodySrc` and optional owning `ExpansionText` from the row's
     // zero-copy coordinates.
     let (body_text, expansion) = host.held_source(row)?;
-    let origins = expansion.and_then(|e| e.origins.filter(|(call, _)| !call.is_empty()).map(|parts| (e.text, parts)));
+    let origins = expansion
+        .and_then(|e| e.origins.filter(|(call, _)| !call.is_empty()).map(|parts| (e.text, parts)));
     let (call_part, marks) = match origins {
         Some((text, (call, column))) => {
             let view = crate::expansion_origins::OriginsView::open_parts(call, column)
@@ -3173,7 +3809,8 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         });
     }
 
-    let atoms = host.items.cfg_atoms().map_err(|error| BodySolveError::Items { body: at, error })?;
+    let atoms =
+        host.items.cfg_atoms().map_err(|error| BodySolveError::Items { body: at, error })?;
     let root_view = host.names.crate_root();
     let cfg = Cfg::from_atoms(atoms).with_cfg_version(root_view.has_feature("cfg_version"));
     let crate_root = { CrateRootBuilder::from(&root_view) };
@@ -3181,19 +3818,32 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let base_tables = Tables::with_by_place_in(false);
     let record_macros = RecordMacros { host, body: at, error: core::cell::RefCell::new(None) };
 
-    let mut made_before: HashMap<ItemKey, MadeModule<'a>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut made_before: HashMap<ItemKey, MadeModule<'a>, foldhash::fast::FixedState> =
+        HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut chain_made: Vec<ItemKey> = Vec::new();
     if let Some(up) = host.names.chain(row.module) {
         let mut in_body = false;
         for &m in up.iter().rev() {
             if !tree.by_key.contains_key(&m) {
                 chain_made.push(m);
-                let mod_row = host.items.module(m).map_err(|error| BodySolveError::Items { body: at, error })?
-                    .ok_or(BodySolveError::HeldBodySource { body: at, why: "made ancestor missing from items" })?;
+                let mod_row = host
+                    .items
+                    .module(m)
+                    .map_err(|error| BodySolveError::Items { body: at, error })?
+                    .ok_or(BodySolveError::HeldBodySource {
+                        body: at,
+                        why: "made ancestor missing from items",
+                    })?;
                 if mod_row.origin.is_block() != host.names.anonymous(m) {
-                    return Err(BodySolveError::HeldBodySource { body: at, why: "made ancestor origin differs between items and names" });
+                    return Err(BodySolveError::HeldBodySource {
+                        body: at,
+                        why: "made ancestor origin differs between items and names",
+                    });
                 }
-                let path = mod_row.path.ok_or(BodySolveError::HeldBodySource { body: at, why: "made ancestor missing its path" })?;
+                let path = mod_row.path.ok_or(BodySolveError::HeldBodySource {
+                    body: at,
+                    why: "made ancestor missing its path",
+                })?;
                 let name = path.rsplit("::").next().filter(|s| !s.is_empty());
                 let parent = mod_row.parent;
                 let info = ModuleInfo {
@@ -3225,7 +3875,11 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let asked = crate::asked::Asked::new();
     let built = deps.built(at, &asked)?;
     let kept = crate::expansions::KeptExpansions::none();
-    let no_decls: HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let no_decls: HashMap<
+        ItemKey,
+        (ModuleInfo<&'a str>, DeclsBuilder<&'a str>),
+        foldhash::fast::FixedState,
+    > = HashMap::with_hasher(foldhash::fast::FixedState::default());
     let whole_tree = sources.reach_plant() == ReachPlant::WholeTree;
     let files = if whole_tree {
         let mut files = FileSet::new();
@@ -3274,14 +3928,29 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
 
         bump,
     };
-    let macros_read: core::cell::RefCell<Vec<(ItemKey, ContentId)>> = core::cell::RefCell::new(Vec::new());
+    let macros_read: core::cell::RefCell<Vec<(ItemKey, ContentId)>> =
+        core::cell::RefCell::new(Vec::new());
     let (scopes, made_outside, outermost, modules, enums) = {
         let mark = |_: crate::task::Stage| {};
         let part = |_: ExpandPart, _: &str, _: usize| {};
         let seen = |_: ItemKey, _: &str| {};
-        let cx = FillCx { base: &base, run: &run, facts: Facts { base: &base, run: &run }, mark: &mark, part: &part, seen: &seen };
+        let cx = FillCx {
+            base: &base,
+            run: &run,
+            facts: Facts { base: &base, run: &run },
+            mark: &mark,
+            part: &part,
+            seen: &seen,
+        };
         let writer = BlockSource { call_part: call_part.map(Ok), copied_file };
-        make_blocks(&base, &run, core::slice::from_ref(&body_src), writer, None, None::<(&crate::task::Serial, _)>);
+        make_blocks(
+            &base,
+            &run,
+            core::slice::from_ref(&body_src),
+            writer,
+            None,
+            None::<(&crate::task::Serial, _)>,
+        );
         let mut outermost: Vec<ItemKey> = Vec::new();
         run.block_places.for_each_entry(|&k, &p| {
             if p == body_src.place {
@@ -3311,11 +3980,30 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
         if let Some(up) = host.names.chain(row.module) {
             chain.extend(up.iter().rev().copied().take_while(|k| !made_before.contains_key(k)));
         }
-        let prelude: &[ItemKey] = crate_root.head.prelude.and_then(|p| host.names.chain(p)).unwrap_or(&[]);
+        let prelude: &[ItemKey] =
+            crate_root.head.prelude.and_then(|p| host.names.chain(p)).unwrap_or(&[]);
         let solved = {
-            let sites = |out: &mut Vec<BodySite>| out.extend_from_slice(run.body_sites.lock().as_slice());
-            let btree = crate::cells::BodyTree { made: &made, members: &own, places: &places, sites: &sites, cuts: &cuts, chain: &chain[..], prelude, whole_tree };
-            crate::cells::solve_body_in(&cx.facts, &built, &enums, &finished, root_module, btree, &expand)
+            let sites =
+                |out: &mut Vec<BodySite>| out.extend_from_slice(run.body_sites.lock().as_slice());
+            let btree = crate::cells::BodyTree {
+                made: &made,
+                members: &own,
+                places: &places,
+                sites: &sites,
+                cuts: &cuts,
+                chain: &chain[..],
+                prelude,
+                whole_tree,
+            };
+            crate::cells::solve_body_in(
+                &cx.facts,
+                &built,
+                &enums,
+                &finished,
+                root_module,
+                btree,
+                &expand,
+            )
         };
         if let Some(error) = record_macros.error.borrow_mut().take() {
             return Err(error);
@@ -3329,7 +4017,10 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let questions = asked.take();
     let deps = crate::asked::encode(krate_key, &[], &questions);
     if deps.is_empty() {
-        return Err(BodySolveError::Dependencies { body: at, why: "dependency read list exceeds the record format" });
+        return Err(BodySolveError::Dependencies {
+            body: at,
+            why: "dependency read list exceeds the record format",
+        });
     }
     let Run {
         files: _,
@@ -3348,8 +4039,12 @@ pub fn solve_held_body_from_records<'a, S: SourceTexts<'a>>(
     let mut notes = { notes.into_vec() };
     stable_order(notes.as_mut_slice(), |a, b| note_sort_key(a).cmp(&note_sort_key(b)));
     let made = made.into_map();
-    let chains = module_chains(made.iter().map(|(&key, m)| (key, m.info.parent)), |k| host.names.chain(k), bump)
-        .map_err(|error| BodySolveError::Cells { body: at, error })?;
+    let chains = module_chains(
+        made.iter().map(|(&key, m)| (key, m.info.parent)),
+        |k| host.names.chain(k),
+        bump,
+    )
+    .map_err(|error| BodySolveError::Cells { body: at, error })?;
     Ok(BodySolved {
         scopes,
         made_outside,
@@ -3380,13 +4075,20 @@ struct Prepared<'a> {
 }
 
 /// Module `i`'s place, as its `ModuleDecls` record's head holds it.
-fn module_info<'a>(krate: CrateItemKey, tree: &Tree<'a>, i: usize) -> Option<(ItemKey, ModuleInfo<&'a str>)> {
+fn module_info<'a>(
+    krate: CrateItemKey,
+    tree: &Tree<'a>,
+    i: usize,
+) -> Option<(ItemKey, ModuleInfo<&'a str>)> {
     let m = tree.modules.get(i)?;
     let parent = match m.parent {
         Some(p) => Some(tree.modules.get(p)?.key),
         None => None,
     };
-    Some((m.key, ModuleInfo { krate, parent, name: m.name, no_implicit_prelude: m.no_implicit_prelude }))
+    Some((
+        m.key,
+        ModuleInfo { krate, parent, name: m.name, no_implicit_prelude: m.no_implicit_prelude },
+    ))
 }
 
 /// The files read from the root, each the walk names, until it names no file not read; every
@@ -3408,36 +4110,68 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
 ) -> Result<Prepared<'a>, NamesError<'a>> {
     par.stage(crate::task::Stage::Files);
     let unread = |error| NamesError::SourceUnread { krate: input.name, error };
-    let root_text = sources.source(index, input.root).map_err(unread)?.ok_or(NamesError::RootNotRead { krate: input.name, path: input.root })?;
+    let root_text = sources
+        .source(index, input.root)
+        .map_err(unread)?
+        .ok_or(NamesError::RootNotRead { krate: input.name, path: input.root })?;
     let mut set = FileSet::new();
     let defaults = edition::Extensions::NONE;
     let mut root_outlines = Vec::<Outline>::with_capacity(1);
-    par.outline_files(input.name, &[(input.root, root_text)], edition, defaults, &mut root_outlines)?;
+    par.outline_files(
+        input.name,
+        &[(input.root, root_text)],
+        edition,
+        defaults,
+        &mut root_outlines,
+    )?;
     if root_outlines.len() != 1 {
-        return Err(NamesError::OutlineCount { krate: input.name, files: 1, outlines: root_outlines.len() });
+        return Err(NamesError::OutlineCount {
+            krate: input.name,
+            files: 1,
+            outlines: root_outlines.len(),
+        });
     }
-    let root_outline = root_outlines
-        .pop()
-        .ok_or(NamesError::OutlineCount { krate: input.name, files: 1, outlines: 0 })?;
-    let root_file = set.add(bump.files.push_get(Box::new(file_of(input.root, root_text, root_outline, input.shown_from, bump))))
+    let root_outline = root_outlines.pop().ok_or(NamesError::OutlineCount {
+        krate: input.name,
+        files: 1,
+        outlines: 0,
+    })?;
+    let root_file = set
+        .add(bump.files.push_get(Box::new(file_of(
+            input.root,
+            root_text,
+            root_outline,
+            input.shown_from,
+            bump,
+        ))))
         .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
-    let cfg_version = file_enables_feature(cfg, &set.at((root_file) as usize).outline, root_text, "cfg_version");
-    let cfg_with_version = if cfg_version {
-        Some(cfg.clone().with_cfg_version(true))
-    } else {
-        None
-    };
+    let cfg_version =
+        file_enables_feature(cfg, &set.at((root_file) as usize).outline, root_text, "cfg_version");
+    let cfg_with_version =
+        if cfg_version { Some(cfg.clone().with_cfg_version(true)) } else { None };
     let cfg = cfg_with_version.as_ref().unwrap_or(cfg);
     let root_dir = containing_dir(input.root);
     let mut dirs = inventory.map(|paths| crate::dir_modules::DirWalk::new(root_dir, paths));
-    let mut tried = Set::<&'a str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut tried = Set::<&'a str, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     let mut walked = None;
     for _ in 0..MOST_WALKS {
         par.names_part(crate::task::NamesPart::Walk);
         if let Some(dirs) = &mut dirs {
             dirs.begin_walk();
         }
-        let tree = walk_with_dirs(&set, cfg, input.key, input.name, root_file, root_dir, edition, bump, dirs.as_mut());
+        let tree = walk_with_dirs(
+            &set,
+            cfg,
+            input.key,
+            input.name,
+            root_file,
+            root_dir,
+            edition,
+            bump,
+            dirs.as_mut(),
+        );
         // A later module can reserve a sibling or ancestor's candidate. Rebuild
         // those edges before probing any files from the provisional walk.
         use crate::dir_modules::ClaimStatus;
@@ -3457,15 +4191,21 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
                         let mut directory = file_of(path, "", empty, input.shown_from, bump);
                         directory.kind = SourceKind::Directory;
                         let directory = bump.files.push_get(Box::new(directory));
-                        let id = set.add(directory)
+                        let id = set
+                            .add(directory)
                             .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
                         dirs.synthetic.insert(String::from(path), id);
                         continue;
                     }
                     if !tried.insert(path) {
-                        return Err(unread(Unread { path, why: &"inventory path already probed but absent" }));
+                        return Err(unread(Unread {
+                            path,
+                            why: &"inventory path already probed but absent",
+                        }));
                     }
-                    let text = sources.source(index, path).map_err(unread)?
+                    let text = sources
+                        .source(index, path)
+                        .map_err(unread)?
                         .ok_or_else(|| unread(Unread { path, why: &"inventory file missing" }))?;
                     read.push((path, text));
                 }
@@ -3498,22 +4238,35 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
         let mut outlines = Vec::<Outline>::with_capacity(read.len());
         par.outline_files(input.name, read, edition, defaults, &mut outlines)?;
         if outlines.len() != read.len() {
-            return Err(NamesError::OutlineCount { krate: input.name, files: read.len(), outlines: outlines.len() });
+            return Err(NamesError::OutlineCount {
+                krate: input.name,
+                files: read.len(),
+                outlines: outlines.len(),
+            });
         }
         for (&(path, text), outlined) in read.iter().zip(outlines) {
-            set.add(bump.files.push_get(Box::new(file_of(path, text, outlined, input.shown_from, bump))))
-                .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
+            set.add(bump.files.push_get(Box::new(file_of(
+                path,
+                text,
+                outlined,
+                input.shown_from,
+                bump,
+            ))))
+            .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
         }
     }
     let tree = walked.ok_or(NamesError::WalkUnbounded { krate: input.name })?;
     if let (Some(dirs), Some(paths)) = (&dirs, inventory) {
-        dirs.validate(paths).map_err(|error| NamesError::DirModules { krate: input.name, error })?;
+        dirs.validate(paths)
+            .map_err(|error| NamesError::DirModules { krate: input.name, error })?;
     }
 
     // Each walked module's own text, lowered.
     par.stage(crate::task::Stage::Lower);
     let listed = if input.implicit.proc_macro {
-        sources.proc_exports(index).map_err(|why| NamesError::ProcExports { krate: input.name, why })?
+        sources
+            .proc_exports(index)
+            .map_err(|why| NamesError::ProcExports { krate: input.name, why })?
     } else {
         None
     };
@@ -3523,8 +4276,24 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
     let attrs = file_attrs(cfg, &root.outline, root.text);
     let recursion_limit = effective_recursion_limit(input.name, &attrs)?;
     let tools = crate_tools(&attrs);
-    let mut low = lower_modules(input.key, input.implicit, edition, cfg, &tools, &set, &tree, dirs.as_ref(), listed, notes, par, opts, None, sources.attr_order(), bump)
-        .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
+    let mut low = lower_modules(
+        input.key,
+        input.implicit,
+        edition,
+        cfg,
+        &tools,
+        &set,
+        &tree,
+        dirs.as_ref(),
+        listed,
+        notes,
+        par,
+        opts,
+        None,
+        sources.attr_order(),
+        bump,
+    )
+    .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
     let root_attrs = RootAttrs {
         no_std: attrs.no_std,
         no_core: attrs.no_core,
@@ -3532,7 +4301,19 @@ fn walked_files<'a, S: SourceTexts<'a>, P: Par>(
         recursion_limit,
     };
     let macro_exports = core::mem::replace(&mut low.macro_exports, Vec::new());
-    let root_bytes = root_record_of(graph, input, id, root.id, &attrs, &tree, &mut low, &macro_exports, built, notes, bump)?;
+    let root_bytes = root_record_of(
+        graph,
+        input,
+        id,
+        root.id,
+        &attrs,
+        &tree,
+        &mut low,
+        &macro_exports,
+        built,
+        notes,
+        bump,
+    )?;
     Ok(Prepared { set, tree, low, listed, root_attrs, root_bytes, record: None, cfg_version })
 }
 
@@ -3577,7 +4358,8 @@ fn root_record_of<'a>(
         error: TreeRecordError::Malformed { what: "missing root declarations" },
     })?;
     if let Some(name) = plan.injected.filter(|name| {
-        input.edition == Edition::E2015 || (!attrs.no_implicit_prelude && !root_binds_type(&root_decls, name))
+        input.edition == Edition::E2015
+            || (!attrs.no_implicit_prelude && !root_binds_type(&root_decls, name))
     }) {
         root_decls.extern_crates.push(ExternCrateDecl {
             target: ExternTarget::Dep(name),
@@ -3603,7 +4385,10 @@ fn root_record_of<'a>(
     let mut root_notes = Vec::new();
     let cr = crate_root(&root_input, &plan, &mut root_notes);
     notes.extend(root_notes.into_iter().map(NamesNote::Root));
-    let bytes = cr.write().map_err(|e| NamesError::RootRecord { krate: input.name, error: RecordError::Refused(e) })?;
+    let bytes = cr.write().map_err(|e| NamesError::RootRecord {
+        krate: input.name,
+        error: RecordError::Refused(e),
+    })?;
     Ok(aligned(&bytes, bump))
 }
 
@@ -3628,23 +4413,40 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     notes: &mut Vec<NamesNote<'a>>,
     bump: &'a ScopeStorage<'a>,
 ) -> Result<Option<Prepared<'a>>, NamesError<'a>> {
-    let refuse = |r: crate::cells::MemberRefusal| NamesError::Cells { krate: input.name, error: crate::cells::Unwritten::Member(r) };
+    let refuse = |r: crate::cells::MemberRefusal| NamesError::Cells {
+        krate: input.name,
+        error: crate::cells::Unwritten::Member(r),
+    };
     par.stage(crate::task::Stage::Files);
     par.tree_record_read(bytes.len());
-    let record = TreeRecord::read(bytes).map_err(|error| refuse(crate::cells::MemberRefusal::TreeRecord { error }))?;
+    let record = TreeRecord::read(bytes)
+        .map_err(|error| refuse(crate::cells::MemberRefusal::TreeRecord { error }))?;
     par.names_part(crate::task::NamesPart::Outline);
     let n = record.modules.len();
     let stored = aligned_ref(record.crate_root, bump);
-    let stored_view = CrateRootView::read(stored).map_err(|error| refuse(crate::cells::MemberRefusal::TreeCrateRoot(error)))?;
+    let stored_view = CrateRootView::read(stored)
+        .map_err(|error| refuse(crate::cells::MemberRefusal::TreeCrateRoot(error)))?;
     let head = stored_view.head();
-    if head.krate != input.key || head.edition != edition || head.root_module != crate::task::root_key(input.key)
-        || !record.modules.first().map_or(false, |m| m.key == head.root_module && m.file == input.root && m.path == input.name)
-        || record.no_std != head.no_std || record.no_core != head.no_core || record.arbitrary_ints != head.arbitrary_ints
-        || record.recursion_limit != head.recursion_limit || !stored_view.tools().eq(record.tools.iter().copied())
+    if head.krate != input.key
+        || head.edition != edition
+        || head.root_module != crate::task::root_key(input.key)
+        || !record.modules.first().map_or(false, |m| {
+            m.key == head.root_module && m.file == input.root && m.path == input.name
+        })
+        || record.no_std != head.no_std
+        || record.no_core != head.no_core
+        || record.arbitrary_ints != head.arbitrary_ints
+        || record.recursion_limit != head.recursion_limit
+        || !stored_view.tools().eq(record.tools.iter().copied())
     {
         return Ok(None);
     }
-    let mut tree = Tree { modules: Vec::with_capacity(n), by_key: HashMap::with_capacity_and_hasher(n, foldhash::fast::FixedState::default()), notes: Vec::new(), missing: Vec::new() };
+    let mut tree = Tree {
+        modules: Vec::with_capacity(n),
+        by_key: HashMap::with_capacity_and_hasher(n, foldhash::fast::FixedState::default()),
+        notes: Vec::new(),
+        missing: Vec::new(),
+    };
     for (i, m) in record.modules.iter().enumerate() {
         if tree.by_key.insert(m.key, i).is_some() {
             return Ok(None);
@@ -3669,19 +4471,39 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
         if member || m.macros > 0 {
             if set.find(m.file).is_none() {
                 // A file gone: the file set moved under the record. One not read is no gone one.
-                let found = sources.source(index, m.file).map_err(|error| NamesError::SourceUnread { krate: input.name, error })?;
+                let found = sources
+                    .source(index, m.file)
+                    .map_err(|error| NamesError::SourceUnread { krate: input.name, error })?;
                 let Some(text) = found else { return Ok(None) };
                 let defaults = edition::Extensions::NONE;
                 let mut file_outlines = Vec::<Outline>::with_capacity(1);
-                par.outline_files(input.name, &[(m.file, text)], edition, defaults, &mut file_outlines)?;
+                par.outline_files(
+                    input.name,
+                    &[(m.file, text)],
+                    edition,
+                    defaults,
+                    &mut file_outlines,
+                )?;
                 if file_outlines.len() != 1 {
-                    return Err(NamesError::OutlineCount { krate: input.name, files: 1, outlines: file_outlines.len() });
+                    return Err(NamesError::OutlineCount {
+                        krate: input.name,
+                        files: 1,
+                        outlines: file_outlines.len(),
+                    });
                 }
-                let outlined = file_outlines
-                    .pop()
-                    .ok_or(NamesError::OutlineCount { krate: input.name, files: 1, outlines: 0 })?;
-                set.add(bump.files.push_get(Box::new(file_of(m.file, text, outlined, input.shown_from, bump))))
-                    .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
+                let outlined = file_outlines.pop().ok_or(NamesError::OutlineCount {
+                    krate: input.name,
+                    files: 1,
+                    outlines: 0,
+                })?;
+                set.add(bump.files.push_get(Box::new(file_of(
+                    m.file,
+                    text,
+                    outlined,
+                    input.shown_from,
+                    bump,
+                ))))
+                .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
             }
         }
     }
@@ -3698,7 +4520,8 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     }
     let cfg_with_version = cfg_version.then(|| cfg.clone().with_cfg_version(true));
     let cfg = cfg_with_version.as_ref().unwrap_or(cfg);
-    let mut inline: HashMap<(u32, &'a str), ItemIndex, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut inline: HashMap<(u32, &'a str), ItemIndex, foldhash::fast::FixedState> =
+        HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut indexed = Vec::new();
     indexed.resize(n, false);
     for m in record.modules.iter() {
@@ -3716,7 +4539,10 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
                     let f = set.at((file) as usize);
                     // Only a full walk can decide which of two enabled declarations
                     // survived a failed #[path = ...] expansion.
-                    let duplicate = cfg.find_inline_child(&f.outline, f.text, parent.item, |name, index| inline.insert((p, name), index));
+                    let duplicate =
+                        cfg.find_inline_child(&f.outline, f.text, parent.item, |name, index| {
+                            inline.insert((p, name), index)
+                        });
                     if duplicate.is_some() {
                         return Ok(None);
                     }
@@ -3747,7 +4573,9 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     par.names_part(crate::task::NamesPart::Walk);
     let mut rows = Vec::new();
     for &i in at.iter() {
-        let Some((m, row)) = tree.modules.get(i).zip(record.modules.get(i)) else { return Ok(None) };
+        let Some((m, row)) = tree.modules.get(i).zip(record.modules.get(i)) else {
+            return Ok(None);
+        };
         let f = set.at((m.file) as usize);
         rows.clear();
         let file_attrs = walk_rows(cfg, &f.outline, f.text, m.item, edition, &mut rows, bump);
@@ -3758,7 +4586,9 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
 
     par.stage(crate::task::Stage::Lower);
     let listed = if input.implicit.proc_macro {
-        sources.proc_exports(index).map_err(|why| NamesError::ProcExports { krate: input.name, why })?
+        sources
+            .proc_exports(index)
+            .map_err(|why| NamesError::ProcExports { krate: input.name, why })?
     } else {
         None
     };
@@ -3771,8 +4601,11 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
         let arbitrary_ints = attrs.arbitrary_ints;
         // The tree also stores these facts outside the embedded crate root.
         // Replacing only the root would leave a later non-root solve stale.
-        if recursion_limit != record.recursion_limit || tools[..] != record.tools[..]
-            || attrs.no_std != record.no_std || attrs.no_core != record.no_core || arbitrary_ints != record.arbitrary_ints
+        if recursion_limit != record.recursion_limit
+            || tools[..] != record.tools[..]
+            || attrs.no_std != record.no_std
+            || attrs.no_core != record.no_core
+            || arbitrary_ints != record.arbitrary_ints
         {
             return Ok(None);
         }
@@ -3782,8 +4615,24 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     };
     // The members' notes are kept only when the record holds: a tree made again notes its own.
     let mut own_notes = Vec::<NamesNote<'a>>::new();
-    let mut low = lower_modules(input.key, input.implicit, edition, cfg, &tools, &set, &tree, None, listed, &mut own_notes, par, opts, Some(at), sources.attr_order(), bump)
-        .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
+    let mut low = lower_modules(
+        input.key,
+        input.implicit,
+        edition,
+        cfg,
+        &tools,
+        &set,
+        &tree,
+        None,
+        listed,
+        &mut own_notes,
+        par,
+        opts,
+        Some(at),
+        sources.attr_order(),
+        bump,
+    )
+    .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
     // CrateRootView::read verified strict (name, key) order.
     let exports = Vec::from_iter(stored_view.macro_exports());
     if members_moved(input.key, &tree, &low, &record, &exports, bump) {
@@ -3792,14 +4641,30 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
     if !defining.is_empty() {
         // Their macro table rows alone: their scopes, notes and calls are their records'.
         let mut dropped = Vec::<NamesNote<'a>>::new();
-        let outside = lower_modules(input.key, input.implicit, edition, cfg, &tools, &set, &tree, None, listed, &mut dropped, par, opts, Some(defining), sources.attr_order(), bump)
-            .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
-        let found = {
-            macros_by_module(&outside.tables.macros)
-        };
-        if outside.at.iter().any(|&i| tree.modules.get(i).zip(record.modules.get(i)).map_or(true, |(m, row)| {
-            found.get(&m.key).copied().unwrap_or(0) != ((row.macros) as usize)
-        })) {
+        let outside = lower_modules(
+            input.key,
+            input.implicit,
+            edition,
+            cfg,
+            &tools,
+            &set,
+            &tree,
+            None,
+            listed,
+            &mut dropped,
+            par,
+            opts,
+            Some(defining),
+            sources.attr_order(),
+            bump,
+        )
+        .map_err(|error| NamesError::TreeRecord { krate: input.name, error })?;
+        let found = { macros_by_module(&outside.tables.macros) };
+        if outside.at.iter().any(|&i| {
+            tree.modules.get(i).zip(record.modules.get(i)).map_or(true, |(m, row)| {
+                found.get(&m.key).copied().unwrap_or(0) != ((row.macros) as usize)
+            })
+        }) {
             // A module's macros moved under the record: its inputs moved.
             return Ok(None);
         }
@@ -3826,10 +4691,25 @@ fn from_tree_record<'a, S: SourceTexts<'a>, P: Par>(
                 arbitrary_ints: record.arbitrary_ints,
                 recursion_limit,
             };
-            (root_attrs, root_record_of(graph, input, id, root_file, &attrs, &tree, &mut low, &exports, built, notes, bump)?)
+            (
+                root_attrs,
+                root_record_of(
+                    graph, input, id, root_file, &attrs, &tree, &mut low, &exports, built, notes,
+                    bump,
+                )?,
+            )
         }
     };
-    Ok(Some(Prepared { set, tree, low, listed, root_attrs, root_bytes, record: Some((bytes, record)), cfg_version }))
+    Ok(Some(Prepared {
+        set,
+        tree,
+        low,
+        listed,
+        root_attrs,
+        root_bytes,
+        record: Some((bytes, record)),
+        cfg_version,
+    }))
 }
 
 /// The crate's effective macro expansion recursion limit from its root file's attributes, or a
@@ -3845,7 +4725,14 @@ fn effective_recursion_limit<'a>(krate: &'a str, attrs: &Attrs<'a>) -> Result<u3
 /// Whether a member's `mod` lines or `#[macro_export]` macros (its record written and read
 /// back, the form the tree record's lines were taken in) are not the tree record's row and
 /// crate root's: the record's inputs moved.
-fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a>, low: &Lowering<'a>, record: &TreeRecord<'a>, exports: &[(&str, ItemKey, MacroShapes)], bump: &'a ScopeStorage<'a>) -> bool {
+fn members_moved<'a>(
+    krate: CrateItemKey,
+    tree: &Tree<'a>,
+    low: &Lowering<'a>,
+    record: &TreeRecord<'a>,
+    exports: &[(&str, ItemKey, MacroShapes)],
+    bump: &'a ScopeStorage<'a>,
+) -> bool {
     // The record's enum index is sorted by key, not module. Its per-module
     // counts catch deletions while individual lookups check owners and contents.
     let mut counts = Vec::new();
@@ -3861,7 +4748,9 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a>, low: &Lowering<'a>, r
         let Ok(view) = ModuleDeclsView::read(aligned(&bytes, bump)) else { return true };
         let d = { DeclsBuilder::from(&view) };
         let d = &d;
-        if d.mods.len() != row.lines.len() || d.mods.iter().zip(row.lines.iter()).any(|(c, l)| (c.module, c.macro_use) != *l) {
+        if d.mods.len() != row.lines.len()
+            || d.mods.iter().zip(row.lines.iter()).any(|(c, l)| (c.module, c.macro_use) != *l)
+        {
             return true;
         }
         let mut exported = 0usize;
@@ -3875,28 +4764,34 @@ fn members_moved<'a>(krate: CrateItemKey, tree: &Tree<'a>, low: &Lowering<'a>, r
             return true;
         }
         // Its enums and their variants: what the record answers a solve that does not lower it.
-        let mut own: Vec<(ItemKey, &[Variant<&'a str>])> = Vec::from_iter(module_enums(d, &low.tables.enums));
+        let mut own: Vec<(ItemKey, &[Variant<&'a str>])> =
+            Vec::from_iter(module_enums(d, &low.tables.enums));
         own.sort_unstable_by_key(|e| e.0);
         own.dedup_by_key(|e| e.0);
         if counts.get(i) != Some(&own.len()) {
             return true;
         }
         for &(key, variants) in own.iter() {
-            if !record.enum_of(key).map_or(false, |e| ((e.module) as usize) == i && e.variants[..] == *variants) {
+            if !record
+                .enum_of(key)
+                .map_or(false, |e| ((e.module) as usize) == i && e.variants[..] == *variants)
+            {
                 return true;
             }
         }
     }
-    let defined = {
-        macros_by_module(&low.tables.macros)
-    };
-    low.at.iter().any(|&i| tree.modules.get(i).zip(record.modules.get(i)).map_or(true, |(m, row)| {
-        defined.get(&m.key).copied().unwrap_or(0) != ((row.macros) as usize)
-    }))
+    let defined = { macros_by_module(&low.tables.macros) };
+    low.at.iter().any(|&i| {
+        tree.modules.get(i).zip(record.modules.get(i)).map_or(true, |(m, row)| {
+            defined.get(&m.key).copied().unwrap_or(0) != ((row.macros) as usize)
+        })
+    })
 }
 
 /// How many macros each module's own text defines, by the lowered macro table.
-fn macros_by_module<'a>(macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState>) -> Map<ItemKey, usize, foldhash::fast::FixedState> {
+fn macros_by_module<'a>(
+    macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState>,
+) -> Map<ItemKey, usize, foldhash::fast::FixedState> {
     let mut defined = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for m in macros.values() {
         *defined.entry(m.module).or_insert(0) += 1;
@@ -3909,7 +4804,11 @@ fn macros_by_module<'a>(macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::
 fn tree_record_of<'a>(
     set: &FileSet<'a>,
     tree: &Tree<'a>,
-    decls: &HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState>,
+    decls: &HashMap<
+        ItemKey,
+        (ModuleInfo<&'a str>, DeclsBuilder<&'a str>),
+        foldhash::fast::FixedState,
+    >,
     macros: &HashMap<ItemKey, MacroSrc<'a>, foldhash::fast::FixedState>,
     enums: &HashMap<ItemKey, Vec<Variant<&'a str>>, foldhash::fast::FixedState>,
     cfg: &Cfg<'a>,
@@ -3919,21 +4818,26 @@ fn tree_record_of<'a>(
     crate_root: &'a [u8],
     bump: &'a ScopeStorage<'a>,
 ) -> Result<Vec<u8>, crate::tree_record::TreeRecordError> {
-    let defined = {
-        macros_by_module(macros)
-    };
+    let defined = { macros_by_module(macros) };
     let mut modules = Vec::with_capacity(tree.modules.len());
     for m in tree.modules.iter() {
         let f = set.at((m.file) as usize);
         let mut rows = Vec::new();
         let file_attrs = walk_rows(cfg, &f.outline, f.text, m.item, edition, &mut rows, bump);
         let (lines, exports) = match decls.get(&m.key) {
-            Some((_, d)) => (Vec::from_iter(d.mods.iter().map(|c| (c.module, c.macro_use))), d.macro_rules.iter().filter(|r| r.export).count()),
+            Some((_, d)) => (
+                Vec::from_iter(d.mods.iter().map(|c| (c.module, c.macro_use))),
+                d.macro_rules.iter().filter(|r| r.export).count(),
+            ),
             None => (Vec::new(), 0),
         };
         modules.push(TreeModule {
             key: m.key,
-            parent: m.parent.map(u32::try_from).transpose().map_err(|_| TreeRecordError::TooLong { what: "module parent" })?,
+            parent: m
+                .parent
+                .map(u32::try_from)
+                .transpose()
+                .map_err(|_| TreeRecordError::TooLong { what: "module parent" })?,
             name: m.name,
             file: f.path,
             item: m.item.map(|it| it.0),
@@ -3945,7 +4849,8 @@ fn tree_record_of<'a>(
             lines,
             rows,
             file_attrs,
-            exports: u32::try_from(exports).map_err(|_| TreeRecordError::TooLong { what: "macro exports" })?,
+            exports: u32::try_from(exports)
+                .map_err(|_| TreeRecordError::TooLong { what: "macro exports" })?,
             macros: u32::try_from(defined.get(&m.key).copied().unwrap_or(0))
                 .map_err(|_| TreeRecordError::TooLong { what: "macro definitions" })?,
         });
@@ -3954,7 +4859,8 @@ fn tree_record_of<'a>(
     for (i, m) in tree.modules.iter().enumerate() {
         if let Some((_, d)) = decls.get(&m.key) {
             for (key, variants) in module_enums(&d, enums) {
-                let module = u32::try_from(i).map_err(|_| TreeRecordError::TooLong { what: "enum module" })?;
+                let module = u32::try_from(i)
+                    .map_err(|_| TreeRecordError::TooLong { what: "enum module" })?;
                 tree_enums.push(TreeEnum { key, module, variants: <[_]>::to_vec(variants) });
             }
         }
@@ -3977,8 +4883,14 @@ fn tree_record_of<'a>(
 /// The enums module `d`'s own text declares (its `ModuleDecls` read back), in declaration
 /// order, with their variants as the lowering made them (`enums`, the lowered table). The
 /// callers sort them by key and keep each once, the tree record's form.
-fn module_enums<'d, 'a>(d: &'d DeclsBuilder<&'a str>, enums: &'d HashMap<ItemKey, Vec<Variant<&'a str>>, foldhash::fast::FixedState>) -> impl Iterator<Item = (ItemKey, &'d [Variant<&'a str>])> + 'd {
-    d.items.iter().filter(|it| it.def.kind == DefKind::Enum).filter_map(move |it| enums.get(&it.def.key).map(|v| (it.def.key, v.as_slice())))
+fn module_enums<'d, 'a>(
+    d: &'d DeclsBuilder<&'a str>,
+    enums: &'d HashMap<ItemKey, Vec<Variant<&'a str>>, foldhash::fast::FixedState>,
+) -> impl Iterator<Item = (ItemKey, &'d [Variant<&'a str>])> + 'd {
+    d.items
+        .iter()
+        .filter(|it| it.def.kind == DefKind::Enum)
+        .filter_map(move |it| enums.get(&it.def.key).map(|v| (it.def.key, v.as_slice())))
 }
 
 #[expect(clippy::too_many_arguments, reason = "module lowering inputs, each named")]
@@ -4032,7 +4944,16 @@ fn lower_modules<'a, P: Par>(
                 Some(list) => ProcDecls::Module { here: if i == 0 { list } else { &[] } },
             };
             Some(crate::task::lower_in_out(
-                LowerCx { krate, tools, edition, cfg, walked: tree, procs, harness: harness && i == 0, order },
+                LowerCx {
+                    krate,
+                    tools,
+                    edition,
+                    cfg,
+                    walked: tree,
+                    procs,
+                    harness: harness && i == 0,
+                    order,
+                },
                 fragment,
                 bump,
             ))
@@ -4048,9 +4969,22 @@ fn lower_modules<'a, P: Par>(
             return Err(TreeRecordError::Malformed { what: "lowered module count" });
         }
         let mut tables = Tables::with_by_place_in(par.track_by_place());
-        let (mut n_macros, mut n_calls, mut n_enums, mut n_impls, mut n_langs, mut n_use_locs, mut n_texts, mut n_members, mut n_ctors, mut n_values, mut n_bodies) = (0usize, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        let (
+            mut n_macros,
+            mut n_calls,
+            mut n_enums,
+            mut n_impls,
+            mut n_langs,
+            mut n_use_locs,
+            mut n_texts,
+            mut n_members,
+            mut n_ctors,
+            mut n_values,
+            mut n_bodies,
+        ) = (0usize, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         for p in parts.iter() {
-            let p = p.as_ref().ok_or(TreeRecordError::Malformed { what: "lowering batch index" })?;
+            let p =
+                p.as_ref().ok_or(TreeRecordError::Malformed { what: "lowering batch index" })?;
             n_macros += p.macros.len();
             n_calls += p.calls.len();
             n_enums += p.enums.len();
@@ -4088,8 +5022,12 @@ fn lower_modules<'a, P: Par>(
             bodies: Vec::with_capacity(n_bodies),
         };
         for (&i, part) in at.iter().zip(parts) {
-            let mut part = part.ok_or(TreeRecordError::Malformed { what: "lowering batch index" })?;
-            let m = tree.modules.get(i).ok_or(TreeRecordError::Malformed { what: "lowered module index" })?;
+            let mut part =
+                part.ok_or(TreeRecordError::Malformed { what: "lowering batch index" })?;
+            let m = tree
+                .modules
+                .get(i)
+                .ok_or(TreeRecordError::Malformed { what: "lowered module index" })?;
             // Discovery is shared across the walk. Keep worker scratch local.
             if let Some(children) = dirs.and_then(|d| d.children.get(&i)) {
                 part.lower_with_dir_modules(children.iter().copied(), |child| child)
@@ -4106,7 +5044,9 @@ fn lower_modules<'a, P: Par>(
                 out.prelude = prelude;
                 out.macro_use = core::mem::replace(&mut part.macro_use, Vec::new());
             } else if prelude.is_some() {
-                notes.extend(core::iter::once(NamesNote::PreludeImportOutsideRoot { module: m.key }));
+                notes.extend(core::iter::once(NamesNote::PreludeImportOutsideRoot {
+                    module: m.key,
+                }));
             }
             let decls = core::mem::replace(&mut part.decls, DeclsBuilder::new());
             let lowered = out.tables.add(m.key, At::File(m.file), part);
@@ -4122,9 +5062,12 @@ fn lower_modules<'a, P: Par>(
 
 fn use_binds(u: &blaze_surface::UseDecl<&str, blaze_surface::Path<&str>>, name: &str) -> bool {
     match u.leaf {
-        blaze_surface::UseForm::Named { rename: Rename::Same, .. } => u.path.segments.last().copied() == Some(name),
+        blaze_surface::UseForm::Named { rename: Rename::Same, .. } => {
+            u.path.segments.last().copied() == Some(name)
+        }
         blaze_surface::UseForm::Named { rename: Rename::To(to), .. } => to == name,
-        blaze_surface::UseForm::Named { rename: Rename::Underscore, .. } | blaze_surface::UseForm::Glob => false,
+        blaze_surface::UseForm::Named { rename: Rename::Underscore, .. }
+        | blaze_surface::UseForm::Glob => false,
     }
 }
 
@@ -4154,12 +5097,20 @@ fn root_plan<'a>(
 ) -> Result<RootPlan<'a>, NamesError<'a>> {
     graph.get(id).ok_or(NamesError::NotResolved { krate })?;
     let externs = graph.try_externs(id, attrs).ok_or(NamesError::NotResolved { krate })?;
-    notes.extend(externs.dropped.iter().map(|d| NamesNote::ExternDropped { krate, name: d.name, why: d.why }));
+    notes.extend(externs.dropped.iter().map(|d| NamesNote::ExternDropped {
+        krate,
+        name: d.name,
+        why: d.why,
+    }));
     let root_of = |c: CrateId| built.at(c.index()).map(|f| (f.key(), f.root()));
     // A crate the plan names is finished before this one; one that is not is refused by name,
     // never left out of the root (its paths would then resolve to nothing, with no word why).
     let finished = |d: &GraphDep<&'a str>| {
-        let dep = graph.get(d.krate).ok_or(NamesError::NoSuchDep { krate, name: d.name, index: d.krate.index() })?;
+        let dep = graph.get(d.krate).ok_or(NamesError::NoSuchDep {
+            krate,
+            name: d.name,
+            index: d.krate.index(),
+        })?;
         root_of(d.krate).ok_or(NamesError::DepNotFinished { krate, name: d.name, dep: dep.name })
     };
     let mut extern_prelude = Vec::new();
@@ -4188,7 +5139,11 @@ fn root_plan<'a>(
             let tracked = built.lookup_tracked_in(at, Namespace::Types, segment, &mut scratch);
             built.ask(|| tracked.question(at, Namespace::Types, segment));
             match tracked.binding() {
-                Ok(Some(b)) if b.state == BindingState::Determined && b.def.kind == DefKind::Module => at = b.def.key,
+                Ok(Some(b))
+                    if b.state == BindingState::Determined && b.def.kind == DefKind::Module =>
+                {
+                    at = b.def.key
+                }
                 found => {
                     push_fmt(&mut why, format_args!("`{}", other.name()));
                     for s in p.path {
@@ -4233,7 +5188,11 @@ struct Base<'r, 'a, S> {
     /// Crate-level definitions read on demand by the serial record-backed body solve.
     #[cfg(feature = "records")]
     record_macros: Option<&'r RecordMacros<'r, 'a>>,
-    decls: &'r HashMap<ItemKey, (ModuleInfo<&'a str>, DeclsBuilder<&'a str>), foldhash::fast::FixedState>,
+    decls: &'r HashMap<
+        ItemKey,
+        (ModuleInfo<&'a str>, DeclsBuilder<&'a str>),
+        foldhash::fast::FixedState,
+    >,
     root: &'r CrateRootBuilder<&'a str>,
     /// A one-group solve's module tree record: the place and `mod` lines of every module
     /// whose text it does not lower.
@@ -4281,7 +5240,9 @@ fn body_writes(text: &str) -> bool {
     nested.end == blaze_zir::nested::NestedEnd::Whole && nested.writes()
 }
 
-fn render_tokens<'a>(render: &dyn Fn() -> crate::nested_input::ExpansionTokens<'a>) -> crate::nested_input::ExpansionTokens<'a> {
+fn render_tokens<'a>(
+    render: &dyn Fn() -> crate::nested_input::ExpansionTokens<'a>,
+) -> crate::nested_input::ExpansionTokens<'a> {
     render()
 }
 
@@ -4300,12 +5261,15 @@ fn blocks_of<'a, S: SourceTexts<'a>, P: Par>(
 ) {
     run.record_sites(bodies);
     match base.blocks {
-        BlocksAt::Crate | BlocksAt::Body => make_blocks(base, run, bodies, BlockSource::of(writer), deferred_tokens, parallel),
+        BlocksAt::Crate | BlocksAt::Body => {
+            make_blocks(base, run, bodies, BlockSource::of(writer), deferred_tokens, parallel)
+        }
         BlocksAt::Held => {
             let hold = |mut b: crate::task::BodySrc<'a>| {
                 // A macro can emit an out-of-line module. Its file bodies share
                 // this batch, but have no slice in the macro's output.
-                let writer = writer.filter(|w| crate::expansion_origins::offset_in(w.made.text, b.text).is_some());
+                let writer = writer
+                    .filter(|w| crate::expansion_origins::offset_in(w.made.text, b.text).is_some());
                 if writer.is_some() && b.tokens.is_none() {
                     b.tokens = deferred_tokens.map(render_tokens);
                 }
@@ -4316,12 +5280,14 @@ fn blocks_of<'a, S: SourceTexts<'a>, P: Par>(
                 let texts = Vec::from_iter(bodies.iter().map(|b| b.text));
                 let texts = texts.as_slice();
                 let mut flags: Vec<bool> = Vec::with_capacity(texts.len());
-                par.map(texts.len(), |i| {
-                    // An unknown body cannot be proved free of nested items.
-                    texts.get(i).map_or(true, |text| {
-                        body_writes(text)
-                    })
-                }, &mut flags);
+                par.map(
+                    texts.len(),
+                    |i| {
+                        // An unknown body cannot be proved free of nested items.
+                        texts.get(i).map_or(true, |text| body_writes(text))
+                    },
+                    &mut flags,
+                );
                 for (&b, keep) in bodies.iter().zip(flags) {
                     if keep {
                         hold(b);
@@ -4353,7 +5319,9 @@ impl<'a> RecordMacros<'_, 'a> {
         match self.host.read_text(of) {
             Ok(text) => text,
             Err(error) => {
-                self.error.borrow_mut().get_or_insert(BodySolveError::Origins { body: self.body, error });
+                self.error
+                    .borrow_mut()
+                    .get_or_insert(BodySolveError::Origins { body: self.body, error });
                 None
             }
         }
@@ -4363,7 +5331,9 @@ impl<'a> RecordMacros<'_, 'a> {
         match result {
             Ok(value) => Some(value),
             Err(error) => {
-                self.error.borrow_mut().get_or_insert(BodySolveError::Items { body: self.body, error });
+                self.error
+                    .borrow_mut()
+                    .get_or_insert(BodySolveError::Items { body: self.body, error });
                 None
             }
         }
@@ -4372,16 +5342,32 @@ impl<'a> RecordMacros<'_, 'a> {
 
 impl<'a, S> Base<'_, 'a, S> {
     fn keep_declarative<'c, 'm>(
-        &self, cache: &'c Prepares, item: ItemKey, mac: MacroSrc<'m>, krate: CrateItemKey,
-        runner: Option<CrateItemKey>, edition: Edition, shape: CallShape,
+        &self,
+        cache: &'c Prepares,
+        item: ItemKey,
+        mac: MacroSrc<'m>,
+        krate: CrateItemKey,
+        runner: Option<CrateItemKey>,
+        edition: Edition,
+        shape: CallShape,
     ) -> Result<Kept<'c>, ExpandNote<'m>> {
-        cache.keep_source(item, mac, krate, runner, edition, shape, self.library_keys.contains(&Some(krate)))
+        cache.keep_source(
+            item,
+            mac,
+            krate,
+            runner,
+            edition,
+            shape,
+            self.library_keys.contains(&Some(krate)),
+        )
     }
 
     fn own_macro(&self, def: ItemKey) -> Option<MacroSrc<'a>> {
         #[cfg(feature = "records")]
         if let Some(records) = self.record_macros {
-            return records.read(records.host.items.macro_src(def, &|of| records.read_text(of))).flatten();
+            return records
+                .read(records.host.items.macro_src(def, &|of| records.read_text(of)))
+                .flatten();
         }
         self.tables.macros.get(&def).copied()
     }
@@ -4470,12 +5456,9 @@ fn note_sort_key(note: &NamesNote<'_>) -> (u8, Option<ItemKey>, u32, u32) {
         NamesNote::Root(_) => (1, None, 0, 0),
         NamesNote::PreludeImportOutsideRoot { module } => (2, Some(*module), 0, 0),
         NamesNote::DeclsRecord { module, .. } => (3, Some(*module), 0, 0),
-        NamesNote::Expand { call, at, .. } => (
-            4,
-            Some(*call),
-            at.map_or(u32::MAX, |l| l.file),
-            at.map_or(u32::MAX, |l| l.offset),
-        ),
+        NamesNote::Expand { call, at, .. } => {
+            (4, Some(*call), at.map_or(u32::MAX, |l| l.file), at.map_or(u32::MAX, |l| l.offset))
+        }
         NamesNote::Made { at, .. } => (5, None, at.file, at.offset),
         NamesNote::ExternDropped { .. } => (6, None, 0, 0),
     }
@@ -4555,7 +5538,6 @@ impl<'a> RunFiles<'a> {
             initial_index: index,
             added_files: CachePadded::new(RwLock::new(Vec::new())),
             added_index: ShardedReadMap::new(),
-
         }
     }
 
@@ -4591,7 +5573,12 @@ impl<'a> RunFiles<'a> {
     }
 
     /// Load outside the lock, then recheck the index before publishing.
-    fn get_or_add(&self, path: &str, usage: FileUse, load: impl FnOnce() -> Option<&'a SourceFile<'a>>) -> Option<(u32, &'a SourceFile<'a>)> {
+    fn get_or_add(
+        &self,
+        path: &str,
+        usage: FileUse,
+        load: impl FnOnce() -> Option<&'a SourceFile<'a>>,
+    ) -> Option<(u32, &'a SourceFile<'a>)> {
         let known = self.find(path);
         let mut file = match known {
             Some(at) => {
@@ -4618,7 +5605,9 @@ impl<'a> RunFiles<'a> {
             true
         };
         let Ok(at) = u32::try_from(initial_len.checked_add(added.len())?) else { return None };
-        if at == u32::MAX { return None }
+        if at == u32::MAX {
+            return None;
+        }
         added.push(file);
         if publish {
             self.added_index.insert(shard, file.path, at);
@@ -4706,15 +5695,38 @@ impl<'a> RunTables<'a> {
         out.extend(rest.values.iter().map(|v| v.place));
     }
 
-    fn for_each_proc_harness(&self, mut f: impl FnMut((At, u32, crate::task::ProcHarnessEntry<'a>))) {
+    fn for_each_proc_harness(
+        &self,
+        mut f: impl FnMut((At, u32, crate::task::ProcHarnessEntry<'a>)),
+    ) {
         let rest = self.rest.0.lock();
         for &entry in rest.proc_harness.iter() {
             f(entry);
         }
     }
 
-    fn add(&self, owner: ItemKey, at: At, dir: Option<&'a str>, part: Lowered<'a>) -> Vec<LowerNote<'a>> {
-        let Lowered { macros, calls, enums, impls, langs, use_locs, texts, members, ctors, notes, values, proc_harness, .. } = part;
+    fn add(
+        &self,
+        owner: ItemKey,
+        at: At,
+        dir: Option<&'a str>,
+        part: Lowered<'a>,
+    ) -> Vec<LowerNote<'a>> {
+        let Lowered {
+            macros,
+            calls,
+            enums,
+            impls,
+            langs,
+            use_locs,
+            texts,
+            members,
+            ctors,
+            notes,
+            values,
+            proc_harness,
+            ..
+        } = part;
         for (k, v) in macros {
             self.macros.insert(shard_of_item_key(k), k, v);
         }
@@ -4775,7 +5787,9 @@ impl<'a> RunTables<'a> {
         }
         self.macros.drain_into(&mut out.macros);
         out.calls.reserve(self.calls.len());
-        self.calls.for_each_entry(|&key, &(src, _)| { out.calls.insert(key, src); });
+        self.calls.for_each_entry(|&key, &(src, _)| {
+            out.calls.insert(key, src);
+        });
         self.enums.drain_into(&mut out.enums);
         out
     }
@@ -4820,7 +5834,11 @@ impl<'a, 'r> Run<'a, 'r> {
         Self::with_tables_in(files, prepares, Tables::new())
     }
 
-    fn with_tables_in(files: FileSet<'a>, prepares: &'r Prepares, tables: Tables<'a>) -> Run<'a, 'r> {
+    fn with_tables_in(
+        files: FileSet<'a>,
+        prepares: &'r Prepares,
+        tables: Tables<'a>,
+    ) -> Run<'a, 'r> {
         Run {
             prepares,
             files: RunFiles::from_set(files),
@@ -4877,14 +5895,17 @@ struct Facts<'r, 'a, 'rp, S> {
 /// This crate's enums for the cell core: the lowered text's, then the expansions' so far.
 impl<'a, S> crate::cells::EnumNames<&'a str> for Facts<'_, 'a, '_, S> {
     fn holds(&self, of: ItemKey) -> bool {
-        self.base.tables.enums.contains_key(&of) || self.run.tables.contains_enum(of) || self.recorded_enum(of).is_some()
+        self.base.tables.enums.contains_key(&of)
+            || self.run.tables.contains_enum(of)
+            || self.recorded_enum(of).is_some()
     }
 
     fn variant(&self, of: ItemKey, ns: Namespace, name: &'a str) -> crate::cells::DepAnswer {
-        let answer = |variants: &[Variant<&str>]| match variant_answer(variants.iter().copied(), ns, name) {
-            NameAnswer::Found { def, vis, .. } => crate::cells::DepAnswer::Found(def, vis),
-            NameAnswer::Absent => crate::cells::DepAnswer::NotFound,
-        };
+        let answer =
+            |variants: &[Variant<&str>]| match variant_answer(variants.iter().copied(), ns, name) {
+                NameAnswer::Found { def, vis, .. } => crate::cells::DepAnswer::Found(def, vis),
+                NameAnswer::Absent => crate::cells::DepAnswer::NotFound,
+            };
         if let Some(v) = self.base.tables.enums.get(&of) {
             return answer(v);
         }
@@ -4914,7 +5935,10 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
         self.module_with_origin(module).map(|(info, _)| info)
     }
 
-    fn module_with_origin(&self, module: ItemKey) -> Result<(ModuleInfo<&'a str>, ModuleOrigin), SurfaceError> {
+    fn module_with_origin(
+        &self,
+        module: ItemKey,
+    ) -> Result<(ModuleInfo<&'a str>, ModuleOrigin), SurfaceError> {
         if let Some(it) = self.base.decls.get(&module) {
             return Ok((it.0, ModuleOrigin::Named));
         }
@@ -4927,7 +5951,8 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
         if let Some(it) = self.base.made_before.and_then(|m| m.get(&module)) {
             return Ok((it.info, it.origin));
         }
-        self.run.made
+        self.run
+            .made
             .get_with(shard_of_item_key(module), &module, |it| (it.info, it.origin))
             .ok_or(SurfaceError::NoRecord { fact: "ModuleDecls", item: module })
     }
@@ -4936,19 +5961,28 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
         self.run.tables.get_call(call).map_or(0, |src| src.depth)
     }
 
-    fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<Self::Name>) -> R) -> Result<R, SurfaceError> {
+    fn with_decls<R>(
+        &self,
+        module: ItemKey,
+        f: impl FnOnce(&DeclsBuilder<Self::Name>) -> R,
+    ) -> Result<R, SurfaceError> {
         if let Some(it) = self.base.decls.get(&module) {
             return Ok(f(&it.1));
         }
         if let Some(it) = self.base.made_before.and_then(|m| m.get(&module)) {
             return Ok(f(&it.decls));
         }
-        self.run.made
+        self.run
+            .made
             .get_with(shard_of_item_key(module), &module, |it| f(&it.decls))
             .ok_or(SurfaceError::NoRecord { fact: "ModuleDecls", item: module })
     }
 
-    fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<Self::Name>) -> R) -> Result<R, SurfaceError> {
+    fn with_crate_root<R>(
+        &self,
+        krate: CrateItemKey,
+        f: impl FnOnce(&CrateRootBuilder<Self::Name>) -> R,
+    ) -> Result<R, SurfaceError> {
         if krate == self.base.key {
             Ok(f(self.base.root))
         } else {
@@ -4956,7 +5990,11 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
         }
     }
 
-    fn with_expansion<R>(&self, call: ItemKey, f: impl FnOnce(Option<&DeclsBuilder<Self::Name>>) -> R) -> Result<R, SurfaceError> {
+    fn with_expansion<R>(
+        &self,
+        call: ItemKey,
+        f: impl FnOnce(Option<&DeclsBuilder<Self::Name>>) -> R,
+    ) -> Result<R, SurfaceError> {
         Ok(self.run.expansions.with_opt(shard_of_item_key(call), &call, |opt| match opt {
             Some(e) => match e.decls() {
                 Some(d) => f(Some(d)),
@@ -4975,18 +6013,21 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
     /// attributes(default))]`), kept in its record (names-attr-4). A macro that is no derive
     /// declares none.
     fn derive_helpers(&self, derive: ItemKey, out: &mut Vec<&'a str>) -> Result<(), SurfaceError> {
-        let src = self.run.tables
-            .get_macro(derive)
-            .or_else(|| self.base.macro_src(derive));
+        let src = self.run.tables.get_macro(derive).or_else(|| self.base.macro_src(derive));
         let Some(src) = src else {
             return Err(SurfaceError::NoRecord { fact: "MacroSrc", item: derive });
         };
         match src.body {
-            MacroBody::Proc { kind: ProcKind::Derive, helpers } | MacroBody::BuiltinDerive { helpers } => {
+            MacroBody::Proc { kind: ProcKind::Derive, helpers }
+            | MacroBody::BuiltinDerive { helpers } => {
                 out.extend(ProcAttr::helper_names(helpers));
                 Ok(())
             }
-            MacroBody::Rules(_) | MacroBody::Macro2 { .. } | MacroBody::BuiltinFn(_) | MacroBody::BuiltinOther(_) | MacroBody::Proc { .. } => Ok(()),
+            MacroBody::Rules(_)
+            | MacroBody::Macro2 { .. }
+            | MacroBody::BuiltinFn(_)
+            | MacroBody::BuiltinOther(_)
+            | MacroBody::Proc { .. } => Ok(()),
         }
     }
 
@@ -5015,13 +6056,8 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
         if def == crate::cells::PROC_MACRO_HARNESS.key {
             return true;
         }
-        let src = self
-            .base
-            .tables
-            .calls
-            .get(&call)
-            .copied()
-            .or_else(|| self.run.tables.get_call(call));
+        let src =
+            self.base.tables.calls.get(&call).copied().or_else(|| self.run.tables.get_call(call));
         let Some(src) = src else {
             return false;
         };
@@ -5038,7 +6074,8 @@ impl<'a, S> ScopeFacts for Facts<'_, 'a, '_, S> {
         };
         let cached = self.run.prepares.textual_effect(def, mac.name, mac.local_inner, mac.body);
         if cached.bare_self_call {
-            let safe_self = (src.name == mac.name && !mac.local_inner) || (mac.local_inner && mac.export);
+            let safe_self =
+                (src.name == mac.name && !mac.local_inner) || (mac.local_inner && mac.export);
             if !safe_self {
                 return false;
             }
@@ -5070,7 +6107,12 @@ struct FillCx<'r, 'a, 'rp, S> {
 type PartMark<'r> = &'r dyn Fn(ExpandPart, &str, usize);
 
 impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
-    fn expand_call<P: Par>(&self, call: ItemKey, def: Def, parallel: Option<(&P, &'a ScopeStorage<'a>)>) {
+    fn expand_call<P: Par>(
+        &self,
+        call: ItemKey,
+        def: Def,
+        parallel: Option<(&P, &'a ScopeStorage<'a>)>,
+    ) {
         (self.mark)(crate::task::Stage::Expand);
         (self.part)(ExpandPart::Find, "", 0);
         // A refused call is stored REFUSED, never as an empty expansion (rules 3 and 19): its
@@ -5080,20 +6122,39 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
         // The note that refuses the call: the last the driver notes for it before it returns
         // nothing (every way it does notes why first), kept for the names record's row.
         let last = core::cell::Cell::new(None);
-        let expansion = match expand_decls(self.base, self.run, call, def, self.part, self.seen, &env, &last, parallel) {
+        let expansion = match expand_decls(
+            self.base, self.run, call, def, self.part, self.seen, &env, &last, parallel,
+        ) {
             Some((decls, made)) => Expansion::from_decls(decls, made, self.base.bump),
             None => {
-                let src = self.base.tables.calls.get(&call).copied().or_else(|| self.run.tables.get_call(call));
+                let src = self
+                    .base
+                    .tables
+                    .calls
+                    .get(&call)
+                    .copied()
+                    .or_else(|| self.run.tables.get_call(call));
                 // `OUT_DIR` is set for the package (it has a build script) but not known: no
                 // outputs record is joined (crate_env.rs `CrateEnv::of`).
                 #[cfg(feature = "build-script")]
                 let script_missing = self.base.script.is_none();
                 #[cfg(not(feature = "build-script"))]
                 let script_missing = true;
-                let out_dir_unknown = script_missing
-                    && self.base.sources.crate_env(self.base.index).map_or(false, |e| e.get("OUT_DIR") == Err(crate::crate_env::EnvUnknown));
-                let refused = crate::refused::Refused::of(src.map(|s| (s.module, s.name)), env.first(), out_dir_unknown);
-                Expansion::from_refusal(refused, last.into_inner().map(|note| (note, env.first())), self.base.bump)
+                let out_dir_unknown =
+                    script_missing
+                        && self.base.sources.crate_env(self.base.index).map_or(false, |e| {
+                            e.get("OUT_DIR") == Err(crate::crate_env::EnvUnknown)
+                        });
+                let refused = crate::refused::Refused::of(
+                    src.map(|s| (s.module, s.name)),
+                    env.first(),
+                    out_dir_unknown,
+                );
+                Expansion::from_refusal(
+                    refused,
+                    last.into_inner().map(|note| (note, env.first())),
+                    self.base.bump,
+                )
             }
         };
         (self.part)(ExpandPart::Store, "", 0);
@@ -5175,7 +6236,13 @@ struct ExpansionFile<'a> {
 
 impl<'a> ExpansionFile<'a> {
     fn new(file: &SourceFile<'a>, at: u32) -> Self {
-        Self { path: file.path, shown: file.shown, text: file.text, at, verification: file.outline.verification() }
+        Self {
+            path: file.path,
+            shown: file.shown,
+            text: file.text,
+            at,
+            verification: file.outline.verification(),
+        }
     }
 
     fn place<'h>(
@@ -5187,11 +6254,16 @@ impl<'a> ExpansionFile<'a> {
     ) -> Result<HostPlace<'h>, HostError> {
         let refused = HostError { ask: HostAsk::Place, why: HostWhy::Refused };
         match what {
-            PlaceOf::File => cache.get_or_init(|| env?.shown_file(self.shown))
-                .as_ref().map(|text| HostPlace::Text(text.as_str())).ok_or(refused),
+            PlaceOf::File => cache
+                .get_or_init(|| env?.shown_file(self.shown))
+                .as_ref()
+                .map(|text| HostPlace::Text(text.as_str()))
+                .ok_or(refused),
             PlaceOf::ModulePath => module.map(HostPlace::Text).ok_or(refused),
-            PlaceOf::Line | PlaceOf::Column => what.counted(self.text, (self.at) as usize)
-                .map(HostPlace::Number).ok_or(HostError { ask: HostAsk::Place, why: HostWhy::Unreadable }),
+            PlaceOf::Line | PlaceOf::Column => what
+                .counted(self.text, (self.at) as usize)
+                .map(HostPlace::Number)
+                .ok_or(HostError { ask: HostAsk::Place, why: HostWhy::Unreadable }),
         }
     }
 }
@@ -5229,8 +6301,15 @@ fn host_env<'r, 'a>(
 
 /// Unread predicates are false, as in lowering. Rendering failures refuse the host request.
 fn host_cfg(cfg: &Cfg<'_>, predicate: &TokenStream) -> Result<bool, HostError> {
-    let text = render_with(predicate, None, |_| None, &mut |_, _, _, _| {}, Option::<&mut Vec<Option<u32>>>::None, None)
-        .map_err(|_| HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })?;
+    let text = render_with(
+        predicate,
+        None,
+        |_| None,
+        &mut |_, _, _, _| {},
+        Option::<&mut Vec<Option<u32>>>::None,
+        None,
+    )
+    .map_err(|_| HostError { ask: HostAsk::Cfg, why: HostWhy::Refused })?;
     Ok(cfg.eval(&text).unwrap_or(false))
 }
 
@@ -5256,7 +6335,11 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for ParHost<'_, '_, 'a, S> {
         self.file.place(what, self.module_path, self.crate_env, &self.shown)
     }
 
-    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let Some(Ok(produced)) = self.sources.par_proc_macro(self.krate, def, call) else {
             self.needs_serial.set(true);
             return Err(REFUSED);
@@ -5267,7 +6350,11 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for ParHost<'_, '_, 'a, S> {
             let seen = env.seen();
             let left = produced.reads.list().iter().any(|read| {
                 read.kind == blaze_expand::ReadKind::ProcMacro
-                    && produced.reads.subject(read).strip_prefix("file:").map_or(false, |p| seen.left_package(p))
+                    && produced
+                        .reads
+                        .subject(read)
+                        .strip_prefix("file:")
+                        .map_or(false, |p| seen.left_package(p))
             });
             if left {
                 self.needs_serial.set(true);
@@ -5305,7 +6392,9 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
             if !self.run.shadowed_init.0.load(Ordering::Acquire) {
                 let mut shadowed_w = self.run.shadowed_macros.0.write();
                 if !shadowed_w.initialized {
-                    shadowed_w.names.reserve(self.base.tables.macros.len().saturating_add(self.run.tables.macros_len()));
+                    shadowed_w.names.reserve(
+                        self.base.tables.macros.len().saturating_add(self.run.tables.macros_len()),
+                    );
                     for m in self.base.tables.macros.values() {
                         if !matches!(m.body, MacroBody::BuiltinFn(b) if b == m.name) {
                             shadowed_w.names.push(m.name);
@@ -5325,18 +6414,31 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
             let mut proc_warmed = false;
             // Prepares retains both successes and compile failures. Lex failures precede
             // that cache, so share those within this wave and report them per call at commit.
-            let mut lex_failures: HashMap<ItemKey, &'a ExpandNote<'a>, foldhash::fast::FixedState, _> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+            let mut lex_failures: HashMap<
+                ItemKey,
+                &'a ExpandNote<'a>,
+                foldhash::fast::FixedState,
+                _,
+            > = HashMap::with_hasher(foldhash::fast::FixedState::default());
             for &(call, def) in requests {
                 if def == crate::cells::KEEP_ITEM || def == crate::cells::PROC_MACRO_HARNESS {
                     prepared.push(PrepCall::Serial);
                     continue;
                 }
-                let Some(src) = self.base.tables.calls.get(&call).copied().or_else(|| self.run.tables.get_call(call)) else {
+                let Some(src) = self
+                    .base
+                    .tables
+                    .calls
+                    .get(&call)
+                    .copied()
+                    .or_else(|| self.run.tables.get_call(call))
+                else {
                     prepared.push(PrepCall::Serial);
                     continue;
                 };
                 let def_key = def.key;
-                let mac_opt = self.run.tables.get_macro(def_key).or_else(|| self.base.own_macro(def_key));
+                let mac_opt =
+                    self.run.tables.get_macro(def_key).or_else(|| self.base.own_macro(def_key));
                 let (mac, from_dep, def_krate, def_edition, runner) = match mac_opt {
                     Some(mac) => (Some(mac), false, self.base.key, self.base.edition, own_proc_key),
                     None => match self.base.built.of(def_key) {
@@ -5351,7 +6453,10 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     prepared.push(PrepCall::Serial);
                     continue;
                 };
-                if matches!(mac.body, MacroBody::BuiltinFn("include" | "include_str" | "include_bytes")) {
+                if matches!(
+                    mac.body,
+                    MacroBody::BuiltinFn("include" | "include_str" | "include_bytes")
+                ) {
                     prepared.push(PrepCall::Serial);
                     continue;
                 }
@@ -5363,7 +6468,9 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     prepared.push(PrepCall::Serial);
                     continue;
                 };
-                let (in_block, made_path) = self.run.made
+                let (in_block, made_path) = self
+                    .run
+                    .made
                     .get_with(shard_of_item_key(src.module), &src.module, |m| {
                         (m.origin.is_block(), m.path)
                     })
@@ -5373,32 +6480,50 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     None => made_path,
                 };
                 if !proc_warmed && matches!(mac.body, MacroBody::Proc { .. }) && runner.is_some() {
-                    if let Ok(proc_def) = definition_of(mac, def_krate, runner, def_edition, src.kind) {
+                    if let Ok(proc_def) =
+                        definition_of(mac, def_krate, runner, def_edition, src.kind)
+                    {
                         self.base.sources.prepare_par_proc(self.base.index, &proc_def);
                         proc_warmed = true;
                     }
                 }
-                let definition = if matches!(mac.body, MacroBody::Rules(_) | MacroBody::Macro2 { .. }) {
-                    let cache = self.run.prepares;
-                    if in_block && src.kind == CallShape::FnLike && skip_block_call(cache, def_key, mac.body, src.input) {
-                        WaveDefinition::Skipped
-                    } else if let Some(kept) = cache.get(def_key) {
-                        WaveDefinition::Declarative(kept)
-                    } else if let Some(&why) = lex_failures.get(&def_key) {
-                        WaveDefinition::Failed(why)
-                    } else {
-                        match self.base.keep_declarative(cache, def_key, mac, def_krate, runner, def_edition, src.kind) {
-                            Ok(kept) => WaveDefinition::Declarative(kept),
-                            Err(why) => {
-                                let why: &'a ExpandNote<'a> = self.base.bump.expansion_notes.push_get(alloc::boxed::Box::new(why));
-                                lex_failures.insert(def_key, why);
-                                WaveDefinition::Failed(why)
+                let definition =
+                    if matches!(mac.body, MacroBody::Rules(_) | MacroBody::Macro2 { .. }) {
+                        let cache = self.run.prepares;
+                        if in_block
+                            && src.kind == CallShape::FnLike
+                            && skip_block_call(cache, def_key, mac.body, src.input)
+                        {
+                            WaveDefinition::Skipped
+                        } else if let Some(kept) = cache.get(def_key) {
+                            WaveDefinition::Declarative(kept)
+                        } else if let Some(&why) = lex_failures.get(&def_key) {
+                            WaveDefinition::Failed(why)
+                        } else {
+                            match self.base.keep_declarative(
+                                cache,
+                                def_key,
+                                mac,
+                                def_krate,
+                                runner,
+                                def_edition,
+                                src.kind,
+                            ) {
+                                Ok(kept) => WaveDefinition::Declarative(kept),
+                                Err(why) => {
+                                    let why: &'a ExpandNote<'a> = self
+                                        .base
+                                        .bump
+                                        .expansion_notes
+                                        .push_get(alloc::boxed::Box::new(why));
+                                    lex_failures.insert(def_key, why);
+                                    WaveDefinition::Failed(why)
+                                }
                             }
                         }
-                    }
-                } else {
-                    WaveDefinition::Written
-                };
+                    } else {
+                        WaveDefinition::Written
+                    };
                 prepared.push(PrepCall::Parallel(ParCallInput {
                     call,
                     def_key,
@@ -5446,9 +6571,7 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     let Some(PrepCall::Parallel(input)) = prepared.get(idx) else {
                         return ParCallResult::Serial;
                     };
-                    {
-                        expand_one_par(&base, input, crate_env, base_shadowed_slice, bump)
-                    }
+                    { expand_one_par(&base, input, crate_env, base_shadowed_slice, bump) }
                 },
                 &mut results,
             );
@@ -5463,7 +6586,9 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
         let script_missing = true;
         let out_dir_unknown = script_missing
             && crate_env.map_or(false, |e| e.get("OUT_DIR") == Err(crate::crate_env::EnvUnknown));
-        let mut new_macros = Set::<&'a str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut new_macros = Set::<&'a str, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         let mut any_extra_macro = false;
         for ((&(call, def), prep), res) in requests.iter().zip(prepared.iter()).zip(results) {
             let shadowed_conflict = match &res {
@@ -5506,7 +6631,8 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     if !notes.is_empty() {
                         self.run.extend_notes(notes);
                     }
-                    let expansion = Expansion::from_decls(DeclsBuilder::new(), None, self.base.bump);
+                    let expansion =
+                        Expansion::from_decls(DeclsBuilder::new(), None, self.base.bump);
                     self.run.expansions.insert(shard_of_item_key(call), call, expansion);
                 }
                 ParCallResult::Failed { notes, last, env_first, kept, .. } => {
@@ -5514,25 +6640,56 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                     if !notes.is_empty() {
                         self.run.extend_notes(notes);
                     }
-                    let src = self.base.tables.calls.get(&call).copied().or_else(|| self.run.tables.get_call(call));
-                    let refused = crate::refused::Refused::of(src.map(|s| (s.module, s.name)), env_first, out_dir_unknown);
-                    let expansion = Expansion::from_refusal(refused, last.map(|n| (n, env_first)), self.base.bump);
+                    let src = self
+                        .base
+                        .tables
+                        .calls
+                        .get(&call)
+                        .copied()
+                        .or_else(|| self.run.tables.get_call(call));
+                    let refused = crate::refused::Refused::of(
+                        src.map(|s| (s.module, s.name)),
+                        env_first,
+                        out_dir_unknown,
+                    );
+                    let expansion = Expansion::from_refusal(
+                        refused,
+                        last.map(|n| (n, env_first)),
+                        self.base.bump,
+                    );
                     self.run.expansions.insert(shard_of_item_key(call), call, expansion);
                 }
-                ParCallResult::Ready { src, decls, made, column, out, mods, mut bodies, tokens, synthetic_blocks, notes, kept, .. } => {
+                ParCallResult::Ready {
+                    src,
+                    decls,
+                    made,
+                    column,
+                    out,
+                    mods,
+                    mut bodies,
+                    tokens,
+                    synthetic_blocks,
+                    notes,
+                    kept,
+                    ..
+                } => {
                     self.base.kept.commit(kept);
                     if !notes.is_empty() {
                         self.run.extend_notes(notes);
                     }
                     for (_, m) in out.macros.iter() {
                         if !matches!(m.body, MacroBody::BuiltinFn(b) if b == m.name) {
-                            { new_macros.insert(m.name); }
+                            {
+                                new_macros.insert(m.name);
+                            }
                         }
                     }
                     let before_macros = self.run.tables.macros_len();
                     let made_text = made.text;
                     let dir = self.run.tables.included_dir(call);
-                    for body in bodies.iter_mut() { body.included_dir = dir; }
+                    for body in bodies.iter_mut() {
+                        body.included_dir = dir;
+                    }
                     if !mods.is_empty() {
                         let place = Made {
                             text: made_text,
@@ -5542,11 +6699,22 @@ impl<'a, S: SourceTexts<'a>> FillCx<'_, 'a, '_, S> {
                             dir,
                             written: src.written,
                             copies: None,
-                            marks: column.map(|col| crate::crate_roots::TextMarks { text: made_text, column: col }),
+                            marks: column.map(|col| crate::crate_roots::TextMarks {
+                                text: made_text,
+                                column: col,
+                            }),
                             tokens: FragmentTokens::from_option(tokens),
                             synthetic_blocks: &synthetic_blocks,
                         };
-                        make_modules(self.base, self.run, src.module, &mods, place, src.depth.saturating_add(1), &mut bodies);
+                        make_modules(
+                            self.base,
+                            self.run,
+                            src.module,
+                            &mods,
+                            place,
+                            src.depth.saturating_add(1),
+                            &mut bodies,
+                        );
                     }
                     add_lowered(self.run, call, At::Expansion(call), dir, out);
                     if let Some(tok) = tokens.filter(|_| !bodies.is_empty()) {
@@ -5586,9 +6754,11 @@ fn kept_call_key(
 ) -> blaze_expand::CallKey {
     match kept.planted() {
         crate::expansions::Planted::None => own_key,
-        crate::expansions::Planted::KeyWithoutTheDefinition => {
-            blaze_expand::call_key_of(blaze_expand::MacroContent(ContentId([0; 32])), def.site(), call)
-        }
+        crate::expansions::Planted::KeyWithoutTheDefinition => blaze_expand::call_key_of(
+            blaze_expand::MacroContent(ContentId([0; 32])),
+            def.site(),
+            call,
+        ),
     }
 }
 
@@ -5606,7 +6776,9 @@ fn skip_block_call(cache: &Prepares, key: ItemKey, body: MacroBody<'_>, input: &
         MacroBody::Rules(rules) => cache.may_declare(key, &[rules]),
         MacroBody::Macro2 { params, body } => cache.may_declare(key, &[params.unwrap_or(""), body]),
         MacroBody::BuiltinFn(name) => return skip_block_builtin(name, input),
-        MacroBody::BuiltinDerive { .. } | MacroBody::BuiltinOther(_) | MacroBody::Proc { .. } => return false,
+        MacroBody::BuiltinDerive { .. } | MacroBody::BuiltinOther(_) | MacroBody::Proc { .. } => {
+            return false;
+        }
     };
     !may_declare && !blaze_zir::nested::may_declare(input)
 }
@@ -5625,12 +6797,27 @@ fn skip_block_builtin(name: &str, input: &str) -> bool {
             return !blaze_zir::nested::may_declare_format_args(input);
         }
         Some(
-            BuiltinFn::Concat | BuiltinFn::ConcatBytes | BuiltinFn::Stringify | BuiltinFn::Cfg
-            | BuiltinFn::Env | BuiltinFn::OptionEnv | BuiltinFn::IncludeStr | BuiltinFn::IncludeBytes
-            | BuiltinFn::Line | BuiltinFn::Column | BuiltinFn::File | BuiltinFn::ModulePath
-            | BuiltinFn::CompileError | BuiltinFn::Asm | BuiltinFn::NakedAsm | BuiltinFn::CfgSelect
-            | BuiltinFn::TraceMacros | BuiltinFn::LogSyntax | BuiltinFn::PatternType
-        ) | None => false,
+            BuiltinFn::Concat
+            | BuiltinFn::ConcatBytes
+            | BuiltinFn::Stringify
+            | BuiltinFn::Cfg
+            | BuiltinFn::Env
+            | BuiltinFn::OptionEnv
+            | BuiltinFn::IncludeStr
+            | BuiltinFn::IncludeBytes
+            | BuiltinFn::Line
+            | BuiltinFn::Column
+            | BuiltinFn::File
+            | BuiltinFn::ModulePath
+            | BuiltinFn::CompileError
+            | BuiltinFn::Asm
+            | BuiltinFn::NakedAsm
+            | BuiltinFn::CfgSelect
+            | BuiltinFn::TraceMacros
+            | BuiltinFn::LogSyntax
+            | BuiltinFn::PatternType,
+        )
+        | None => false,
     };
     !may_declare && !blaze_zir::nested::may_declare(input)
 }
@@ -5672,39 +6859,79 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     let attr_plant = base.attr_plant;
     let mut notes: Vec<NamesNote<'a>> = Vec::new();
     let mut last: Option<ExpandNote<'a>> = None;
-    let eager_checked_cell: core::cell::RefCell<Vec<&'a str>> = core::cell::RefCell::new(Vec::new());
+    let eager_checked_cell: core::cell::RefCell<Vec<&'a str>> =
+        core::cell::RefCell::new(Vec::new());
     let refused_env = crate::refused::EnvRefusal::new_in(par_bump);
     let pending = core::cell::Cell::new(KeptPar::None);
 
     let format_args_builtin = is_format_args(mac.body);
 
-    let fail_with = |note_val: ExpandNote<'a>, notes: &mut Vec<NamesNote<'a>>, last: &mut Option<ExpandNote<'a>>, eager_checked: Vec<&'a str>| {
+    let fail_with = |note_val: ExpandNote<'a>,
+                     notes: &mut Vec<NamesNote<'a>>,
+                     last: &mut Option<ExpandNote<'a>>,
+                     eager_checked: Vec<&'a str>| {
         *last = Some(note_val.clone());
         notes.push(NamesNote::Expand { call, at: Some(src.loc), note: note_val });
-        ParCallResult::Failed { kept: pending.take(), notes: core::mem::take(notes), last: last.take(), env_first: refused_env.first(), eager_checked }
+        ParCallResult::Failed {
+            kept: pending.take(),
+            notes: core::mem::take(notes),
+            last: last.take(),
+            env_first: refused_env.first(),
+            eager_checked,
+        }
     };
 
     let written;
     let def: Kept<'_> = match in_call.definition {
         WaveDefinition::Skipped => {
-            return ParCallResult::Empty { kept: pending.take(), notes, eager_checked: eager_checked_cell.into_inner(), called_seen: false };
+            return ParCallResult::Empty {
+                kept: pending.take(),
+                notes,
+                eager_checked: eager_checked_cell.into_inner(),
+                called_seen: false,
+            };
         }
         WaveDefinition::Declarative(kept) => kept,
-        WaveDefinition::Failed(why) => return fail_with(why.clone(), &mut notes, &mut last, eager_checked_cell.into_inner()),
-        WaveDefinition::Written if src.kind == CallShape::FnLike && in_call.in_block
-            && matches!(mac.body, MacroBody::BuiltinFn(name) if skip_block_builtin(name, src.input)) =>
-        {
-            return ParCallResult::Empty { kept: pending.take(), notes, eager_checked: eager_checked_cell.into_inner(), called_seen: false };
+        WaveDefinition::Failed(why) => {
+            return fail_with(why.clone(), &mut notes, &mut last, eager_checked_cell.into_inner());
         }
-        WaveDefinition::Written => match definition_of(mac, in_call.def_krate, in_call.runner, in_call.def_edition, src.kind) {
+        WaveDefinition::Written
+            if src.kind == CallShape::FnLike
+                && in_call.in_block
+                && matches!(mac.body, MacroBody::BuiltinFn(name) if skip_block_builtin(name, src.input)) =>
+        {
+            return ParCallResult::Empty {
+                kept: pending.take(),
+                notes,
+                eager_checked: eager_checked_cell.into_inner(),
+                called_seen: false,
+            };
+        }
+        WaveDefinition::Written => match definition_of(
+            mac,
+            in_call.def_krate,
+            in_call.runner,
+            in_call.def_edition,
+            src.kind,
+        ) {
             Ok(def) => {
-                written = def.with_library_macro(base.library_keys.contains(&Some(in_call.def_krate)));
+                written =
+                    def.with_library_macro(base.library_keys.contains(&Some(in_call.def_krate)));
                 Kept::Written(&written)
             }
-            Err(ExpandNote::NoDefinition { .. }) if matches!(mac.body, MacroBody::Proc { .. }) && in_call.runner.is_none() => {
-                return fail_with(ExpandNote::ProcModule { macro_name: mac.name, why: ProcUnusable::NoRunner }, &mut notes, &mut last, eager_checked_cell.into_inner());
+            Err(ExpandNote::NoDefinition { .. })
+                if matches!(mac.body, MacroBody::Proc { .. }) && in_call.runner.is_none() =>
+            {
+                return fail_with(
+                    ExpandNote::ProcModule { macro_name: mac.name, why: ProcUnusable::NoRunner },
+                    &mut notes,
+                    &mut last,
+                    eager_checked_cell.into_inner(),
+                );
             }
-            Err(why) => return fail_with(why, &mut notes, &mut last, eager_checked_cell.into_inner()),
+            Err(why) => {
+                return fail_with(why, &mut notes, &mut last, eager_checked_cell.into_inner());
+            }
         },
     };
 
@@ -5712,20 +6939,47 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
         crate::nested_input::CallTokens::Expansion(tokens) => match tokens.copy_in() {
             Ok(stream) => stream,
             Err(error) => {
-                return fail_with(ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                return fail_with(
+                    ExpandNote::Expand {
+                        macro_name: mac.name,
+                        error: ExpandError::Stream { stream: None, error },
+                    },
+                    &mut notes,
+                    &mut last,
+                    eager_checked_cell.into_inner(),
+                );
             }
         },
         crate::nested_input::CallTokens::Refused(error) => {
-            return fail_with(ExpandNote::NestedInput { macro_name: mac.name, error }, &mut notes, &mut last, eager_checked_cell.into_inner());
+            return fail_with(
+                ExpandNote::NestedInput { macro_name: mac.name, error },
+                &mut notes,
+                &mut last,
+                eager_checked_cell.into_inner(),
+            );
         }
         crate::nested_input::CallTokens::Text => match src.kind {
             CallShape::FnLike => match blaze_expand::lex_inside(src.input, edition) {
                 Ok(stream) => stream,
-                Err(error) => return fail_with(ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             },
             CallShape::Attr | CallShape::Derive => match lex(src.input, edition) {
                 Ok(stream) => stream,
-                Err(error) => return fail_with(ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             },
         },
     };
@@ -5746,21 +7000,44 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     let call_of = match src.kind {
         CallShape::FnLike => {
             let site = match src.tokens {
-                crate::nested_input::CallTokens::Expansion(tokens) => match tokens.start.checked_sub(1).and_then(|open| usize::try_from(open).ok()) {
-                    Some(open) => match CallSite::before_open(tokens.of.stream, open, &mut input, edition) {
-                        Ok(site) => site,
-                        Err(error) => return fail_with(ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } }, &mut notes, &mut last, eager_checked_cell.into_inner()),
-                    },
-                    None => CallSite::root(edition),
-                },
-                crate::nested_input::CallTokens::Text | crate::nested_input::CallTokens::Refused(_) => CallSite::root(edition),
+                crate::nested_input::CallTokens::Expansion(tokens) => {
+                    match tokens.start.checked_sub(1).and_then(|open| usize::try_from(open).ok()) {
+                        Some(open) => {
+                            match CallSite::before_open(tokens.of.stream, open, &mut input, edition)
+                            {
+                                Ok(site) => site,
+                                Err(error) => {
+                                    return fail_with(
+                                        ExpandNote::Expand {
+                                            macro_name: mac.name,
+                                            error: ExpandError::Stream { stream: None, error },
+                                        },
+                                        &mut notes,
+                                        &mut last,
+                                        eager_checked_cell.into_inner(),
+                                    );
+                                }
+                            }
+                        }
+                        None => CallSite::root(edition),
+                    }
+                }
+                crate::nested_input::CallTokens::Text
+                | crate::nested_input::CallTokens::Refused(_) => CallSite::root(edition),
             };
             Call::fn_like(&input, site)
         }
         CallShape::Attr => {
             let named = match lex(src.name, edition) {
                 Ok(stream) => stream,
-                Err(error) => return fail_with(ExpandNote::Lex { macro_name: mac.name, what: Lexed::Path, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::Lex { macro_name: mac.name, what: Lexed::Path, error },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             };
             let mut walk = ItemAttrs::new(input).with_cfg_version(base.cfg.cfg_version_enabled());
             let attr = loop {
@@ -5775,39 +7052,107 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
                     }
                     Ok(NextAttr::Call { .. }) => {}
                     Ok(NextAttr::Removed | NextAttr::End) => {
-                        return fail_with(ExpandNote::AttrNotFound { name: src.name }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                        return fail_with(
+                            ExpandNote::AttrNotFound { name: src.name },
+                            &mut notes,
+                            &mut last,
+                            eager_checked_cell.into_inner(),
+                        );
                     }
-                    Err(error) => return fail_with(ExpandNote::ItemAttrs { macro_name: mac.name, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                    Err(error) => {
+                        return fail_with(
+                            ExpandNote::ItemAttrs { macro_name: mac.name, error },
+                            &mut notes,
+                            &mut last,
+                            eager_checked_cell.into_inner(),
+                        );
+                    }
                 }
             };
             let made = match walk.attr_call(attr) {
                 Ok(made) => made,
-                Err(error) => return fail_with(ExpandNote::ItemAttrs { macro_name: mac.name, error: ItemAttrsError::Stream(error) }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::ItemAttrs {
+                            macro_name: mac.name,
+                            error: ItemAttrsError::Stream(error),
+                        },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             };
             let site = made.call_site(edition);
             (args, item) = (made.args, made.item);
             Call::attr(args.as_ref(), &item, site)
         }
         CallShape::Derive => {
-            let mut derives = match ItemAttrs::new(input).with_cfg_version(base.cfg.cfg_version_enabled()).derives(atom) {
+            let mut derives = match ItemAttrs::new(input)
+                .with_cfg_version(base.cfg.cfg_version_enabled())
+                .derives(atom)
+            {
                 Ok(Some(derives)) => derives,
-                Ok(None) => return ParCallResult::Empty { kept: pending.take(), notes, eager_checked: eager_checked_cell.into_inner(), called_seen: true },
-                Err(error) => return fail_with(ExpandNote::ItemAttrs { macro_name: mac.name, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Ok(None) => {
+                    return ParCallResult::Empty {
+                        kept: pending.take(),
+                        notes,
+                        eager_checked: eager_checked_cell.into_inner(),
+                        called_seen: true,
+                    };
+                }
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::ItemAttrs { macro_name: mac.name, error },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             };
             let named = match lex(src.name, edition) {
                 Ok(stream) => stream,
-                Err(error) => return fail_with(ExpandNote::Lex { macro_name: mac.name, what: Lexed::Path, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::Lex { macro_name: mac.name, what: Lexed::Path, error },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             };
-            let Some((used_at, used)) = derives.uses.iter().enumerate().find(|(_, u)| match attr_plant {
-                AttrPlant::None => blaze_expand::same_path(&u.tokens, 0..u.tokens.len(), &named, 0..named.len()),
-                AttrPlant::Spelling => same_spelling(&u.path, src.name),
-            }) else {
-                return fail_with(ExpandNote::AttrNotFound { name: src.name }, &mut notes, &mut last, eager_checked_cell.into_inner());
+            let Some((used_at, used)) =
+                derives.uses.iter().enumerate().find(|(_, u)| match attr_plant {
+                    AttrPlant::None => blaze_expand::same_path(
+                        &u.tokens,
+                        0..u.tokens.len(),
+                        &named,
+                        0..named.len(),
+                    ),
+                    AttrPlant::Spelling => same_spelling(&u.path, src.name),
+                })
+            else {
+                return fail_with(
+                    ExpandNote::AttrNotFound { name: src.name },
+                    &mut notes,
+                    &mut last,
+                    eager_checked_cell.into_inner(),
+                );
             };
             derive_facts = derives.facts(used);
             let site = match derives.call_site(used_at, edition) {
                 Ok(site) => site,
-                Err(error) => return fail_with(ExpandNote::ItemAttrs { macro_name: mac.name, error: ItemAttrsError::Stream(error) }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::ItemAttrs {
+                            macro_name: mac.name,
+                            error: ItemAttrsError::Stream(error),
+                        },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             };
             item = derives.input;
             Call::derive(&item, derive_facts, site)
@@ -5835,7 +7180,9 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
             expansion.reads.askable().ok()?;
             #[cfg(feature = "build-script")]
             let held = match base.script {
-                Some(out) => expansion.reads.hold(&crate::refused::Watched::new(par_host(), None).script(out), edition),
+                Some(out) => expansion
+                    .reads
+                    .hold(&crate::refused::Watched::new(par_host(), None).script(out), edition),
                 None => expansion.reads.hold(&par_host(), edition),
             };
             #[cfg(not(feature = "build-script"))]
@@ -5854,55 +7201,75 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     let expansion = if let Some(expansion) = found {
         expansion
     } else {
-    let shadowed = |name: &str| {
-        eager_checked_cell.borrow_mut().push(par_bump.texts.push_get(alloc::string::String::from(name)));
-        base_shadowed.binary_search(&name).is_ok()
-    };
-    let nested_at = DefAt {
-        site: DefSite { krate: in_call.def_krate, module: None },
-        edition: in_call.def_edition,
-        export: Export::Exported,
-        local_inner: LocalInner::No,
-        transparency: None,
-    };
-    let eager = EagerDriver {
-        macro_name: mac.name,
-        limit: eager_limit(base.recursion_limit, src.depth.saturating_add(1)),
-        def_at: nested_at,
-        shadowed: &shadowed,
-        opaque_template: in_call.in_block && format_args_builtin,
-        keep: par_bump,
-
-    };
-    let watched = crate::refused::Watched::new(par_host(), Some(&refused_env));
-    #[cfg(feature = "build-script")]
-    let expanded = match base.script {
-        Some(out) => eager.expand(def, &call_of, &watched.script(out)),
-        None => eager.expand(def, &call_of, &watched),
-    };
-    #[cfg(not(feature = "build-script"))]
-    let expanded = eager.expand(def, &call_of, &watched);
-    if needs_serial.get() {
-        return ParCallResult::Serial;
-    }
-    let expansion = match expanded {
-        Ok(expansion) => expansion,
-        Err(why) => {
-            if matches!(why, ExpandNote::Expand { error: ExpandError::Host(HostError { ask: HostAsk::ProcMacro, .. }), .. }) {
-                return ParCallResult::Serial;
-            }
-            return fail_with(why, &mut notes, &mut last, eager_checked_cell.into_inner());
+        let shadowed = |name: &str| {
+            eager_checked_cell
+                .borrow_mut()
+                .push(par_bump.texts.push_get(alloc::string::String::from(name)));
+            base_shadowed.binary_search(&name).is_ok()
+        };
+        let nested_at = DefAt {
+            site: DefSite { krate: in_call.def_krate, module: None },
+            edition: in_call.def_edition,
+            export: Export::Exported,
+            local_inner: LocalInner::No,
+            transparency: None,
+        };
+        let eager = EagerDriver {
+            macro_name: mac.name,
+            limit: eager_limit(base.recursion_limit, src.depth.saturating_add(1)),
+            def_at: nested_at,
+            shadowed: &shadowed,
+            opaque_template: in_call.in_block && format_args_builtin,
+            keep: par_bump,
+        };
+        let watched = crate::refused::Watched::new(par_host(), Some(&refused_env));
+        #[cfg(feature = "build-script")]
+        let expanded = match base.script {
+            Some(out) => eager.expand(def, &call_of, &watched.script(out)),
+            None => eager.expand(def, &call_of, &watched),
+        };
+        #[cfg(not(feature = "build-script"))]
+        let expanded = eager.expand(def, &call_of, &watched);
+        if needs_serial.get() {
+            return ParCallResult::Serial;
         }
-    };
-    if base.kept.keeps() {
-        let moved = matches!(pending.take(), KeptPar::Moved);
-        pending.set(crate::expansions::encode(call_key, moved, &asked, asked_fits, &expansion, def.def(), &call_of));
-    }
-    expansion
+        let expansion = match expanded {
+            Ok(expansion) => expansion,
+            Err(why) => {
+                if matches!(
+                    why,
+                    ExpandNote::Expand {
+                        error: ExpandError::Host(HostError { ask: HostAsk::ProcMacro, .. }),
+                        ..
+                    }
+                ) {
+                    return ParCallResult::Serial;
+                }
+                return fail_with(why, &mut notes, &mut last, eager_checked_cell.into_inner());
+            }
+        };
+        if base.kept.keeps() {
+            let moved = matches!(pending.take(), KeptPar::Moved);
+            pending.set(crate::expansions::encode(
+                call_key,
+                moved,
+                &asked,
+                asked_fits,
+                &expansion,
+                def.def(),
+                &call_of,
+            ));
+        }
+        expansion
     };
 
     if let Some(failed) = blaze_expand::Failed::of(&expansion) {
-        return fail_with(ExpandNote::Failed { path: src.name, failed }, &mut notes, &mut last, eager_checked_cell.into_inner());
+        return fail_with(
+            ExpandNote::Failed { path: src.name, failed },
+            &mut notes,
+            &mut last,
+            eager_checked_cell.into_inner(),
+        );
     }
     for diagnostic in expansion.diagnostics.iter() {
         let diag_note = ExpandNote::Diagnostic { macro_name: mac.name, diagnostic: *diagnostic };
@@ -5920,24 +7287,44 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
             Some(nested_words.as_slice())
         }
         (CallKind::FnLike { .. }, _) => None,
-        (CallKind::Attr { item, .. } | CallKind::Derive { item, .. }, crate::nested_input::CallTokens::Expansion(tokens)) => {
+        (
+            CallKind::Attr { item, .. } | CallKind::Derive { item, .. },
+            crate::nested_input::CallTokens::Expansion(tokens),
+        ) => {
             let whole = match tokens.copy_in() {
                 Ok(whole) => whole,
                 Err(error) => {
-                    return fail_with(ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                    return fail_with(
+                        ExpandNote::Expand {
+                            macro_name: mac.name,
+                            error: ExpandError::Stream { stream: None, error },
+                        },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
                 }
             };
             let words = tokens.written();
             aligned = blaze_expand::origin_column::align_suffix(item, &whole);
             for at in aligned.iter_mut() {
-                *at = at.and_then(|pos| usize::try_from(pos).ok().and_then(|ix| words.get(ix).copied().flatten()));
+                *at = at.and_then(|pos| {
+                    usize::try_from(pos).ok().and_then(|ix| words.get(ix).copied().flatten())
+                });
             }
             Some(aligned.as_slice())
         }
         (CallKind::Attr { item, .. } | CallKind::Derive { item, .. }, _) => {
             let written = match lex(src.input, edition) {
                 Ok(stream) => stream,
-                Err(error) => return fail_with(ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+                Err(error) => {
+                    return fail_with(
+                        ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
             };
             aligned = blaze_expand::origin_column::align_suffix(item, &written);
             Some(aligned.as_slice())
@@ -5953,50 +7340,92 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
         &expansion.tokens,
         Some(here),
         |at| expansion.non_transparent_mark(at).map(|mark| mark.site.krate),
-        &mut |token, start, end, root| match (u32::try_from(token), u32::try_from(start), u32::try_from(end), u32::try_from(placed.len())) {
+        &mut |token, start, end, root| match (
+            u32::try_from(token),
+            u32::try_from(start),
+            u32::try_from(end),
+            u32::try_from(placed.len()),
+        ) {
             (Ok(token), Ok(start), Ok(end), Ok(place)) => {
                 if let Some(root) = root {
                     roots.push((place, root));
                 }
                 placed.push((start, end, token));
             }
-            (Err(_), _, _, _) | (_, Err(_), _, _) | (_, _, Err(_), _) | (_, _, _, Err(_)) => too_large = true,
+            (Err(_), _, _, _) | (_, Err(_), _, _) | (_, _, Err(_), _) | (_, _, _, Err(_)) => {
+                too_large = true
+            }
         },
         Some(&mut words),
         Some(&mut token_rec),
     );
     let rendered = match rendered {
         Ok(rendered) => rendered,
-        Err(foreign) => return fail_with(ExpandNote::ForeignDollarCrate { macro_name: mac.name, krate: foreign.krate }, &mut notes, &mut last, eager_checked_cell.into_inner()),
+        Err(foreign) => {
+            return fail_with(
+                ExpandNote::ForeignDollarCrate { macro_name: mac.name, krate: foreign.krate },
+                &mut notes,
+                &mut last,
+                eager_checked_cell.into_inner(),
+            );
+        }
     };
     if too_large {
-        return fail_with(ExpandNote::NestedInput { macro_name: mac.name, error: crate::nested_input::NestedInputError::TooLarge }, &mut notes, &mut last, eager_checked_cell.into_inner());
+        return fail_with(
+            ExpandNote::NestedInput {
+                macro_name: mac.name,
+                error: crate::nested_input::NestedInputError::TooLarge,
+            },
+            &mut notes,
+            &mut last,
+            eager_checked_cell.into_inner(),
+        );
     }
 
     let recorded_cols = token_rec.finish(rendered.as_str());
     let roots_written = roots_written_for(&roots, &expansion, here);
     let (slab, projected) = match outline_expansion(
-        &expansion, &rendered, recorded_cols.as_ref(), &placed, edition, in_call.file.verification,
+        &expansion,
+        &rendered,
+        recorded_cols.as_ref(),
+        &placed,
+        edition,
+        in_call.file.verification,
     ) {
         Ok(result) => result,
-        Err(error) => return fail_with(
-            expansion_outline_note(mac.name, error, par_bump),
-            &mut notes,
-            &mut last,
-            eager_checked_cell.into_inner(),
-        ),
+        Err(error) => {
+            return fail_with(
+                expansion_outline_note(mac.name, error, par_bump),
+                &mut notes,
+                &mut last,
+                eager_checked_cell.into_inner(),
+            );
+        }
     };
     let mut pre_block_items: Option<(String, Vec<crate::crate_roots::Copied>, Vec<u32>)> = None;
     if in_call.in_block && projected.has_surface_errors() {
         match crate::expanded_blocks::statements_as_items(rendered.as_str(), call) {
-            Ok(None) => return ParCallResult::Empty { kept: pending.take(), notes, eager_checked: eager_checked_cell.into_inner(), called_seen: true },
+            Ok(None) => {
+                return ParCallResult::Empty {
+                    kept: pending.take(),
+                    notes,
+                    eager_checked: eager_checked_cell.into_inner(),
+                    called_seen: true,
+                };
+            }
             Ok(Some((items, copies, synthetic_blocks))) => {
                 pre_block_items = Some((items, copies, synthetic_blocks));
             }
             Err(refused) => {
-                let not_items = ExpandNote::NotItems { macro_name: mac.name, message: refused.message() };
+                let not_items =
+                    ExpandNote::NotItems { macro_name: mac.name, message: refused.message() };
                 notes.push(NamesNote::Expand { call, at: Some(src.loc), note: not_items });
-                return ParCallResult::Empty { kept: pending.take(), notes, eager_checked: eager_checked_cell.into_inner(), called_seen: true };
+                return ParCallResult::Empty {
+                    kept: pending.take(),
+                    notes,
+                    eager_checked: eager_checked_cell.into_inner(),
+                    called_seen: true,
+                };
             }
         }
     }
@@ -6010,7 +7439,12 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
         CallShape::Attr | CallShape::Derive => blaze_expand::origin_column::InputShape::Whole,
     };
     let origin_column = crate::expansion_origins::column_of(
-        call, &placed, &roots, &slab.file.origin_map, input_index, (&expansion.tokens, own_key.0),
+        call,
+        &placed,
+        &roots,
+        &slab.file.origin_map,
+        input_index,
+        (&expansion.tokens, own_key.0),
     );
     drop(slab);
     let (rendered_text, text, made, column, moved_copies, synthetic_blocks): (
@@ -6023,73 +7457,126 @@ fn expand_one_par<'a, S: SourceTexts<'a>>(
     ) = if let Some((items_str, copies, syn_blocks)) = pre_block_items {
         let rendered_text: &'a str = keep(rendered.as_str(), par_bump);
         let items: &'a str = keep(items_str.as_str(), par_bump);
-        let raw_origins = origin_column
-            .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column));
-        let raw_origins_ref: Result<&[u8], crate::expansion_origins::OriginsError> = raw_origins.as_deref().map_err(|&e| e);
+        let raw_origins = origin_column.and_then(|column| {
+            crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column)
+        });
+        let raw_origins_ref: Result<&[u8], crate::expansion_origins::OriginsError> =
+            raw_origins.as_deref().map_err(|&e| e);
         let raw_col = match crate::crate_roots::column_in(&raw_origins_ref) {
             Ok(col) => Some(col),
             Err(lost) if roots_written > 0 => {
-                return fail_with(ExpandNote::RootsLost { macro_name: mac.name, lost }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                return fail_with(
+                    ExpandNote::RootsLost { macro_name: mac.name, lost },
+                    &mut notes,
+                    &mut last,
+                    eager_checked_cell.into_inner(),
+                );
             }
             Err(_) => None,
         };
         let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = match raw_col {
             Some(column) => match crate::crate_roots::remap(column, &copies) {
-                Ok(moved) => crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &moved)
-                    .map(|bytes| &*par_bump.bytes.push_get(bytes)),
-                Err(error) if roots_written > 0 => {
-                    return fail_with(ExpandNote::RootsLost { macro_name: mac.name, lost: crate::crate_roots::RootsLost::Column { error } }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                Ok(moved) => {
+                    crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &moved)
+                        .map(|bytes| &*par_bump.bytes.push_get(bytes))
                 }
-                Err(_) => Err(crate::expansion_origins::OriginsError::Rewritten { what: "a call's statements read as items" }),
+                Err(error) if roots_written > 0 => {
+                    return fail_with(
+                        ExpandNote::RootsLost {
+                            macro_name: mac.name,
+                            lost: crate::crate_roots::RootsLost::Column { error },
+                        },
+                        &mut notes,
+                        &mut last,
+                        eager_checked_cell.into_inner(),
+                    );
+                }
+                Err(_) => Err(crate::expansion_origins::OriginsError::Rewritten {
+                    what: "a call's statements read as items",
+                }),
             },
-            None => Err(crate::expansion_origins::OriginsError::Rewritten { what: "a call's statements read as items" }),
+            None => Err(crate::expansion_origins::OriginsError::Rewritten {
+                what: "a call's statements read as items",
+            }),
         };
-        let again: &'a ExpansionText<'a> = par_bump.expansions.push_get(alloc::boxed::Box::new(ExpansionText::new(items, outline(items, edition), origins)));
+        let again: &'a ExpansionText<'a> = par_bump.expansions.push_get(alloc::boxed::Box::new(
+            ExpansionText::new(items, outline(items, edition), origins),
+        ));
         let column = match (raw_col, again.column) {
             (Some(_), Ok(moved)) => Some(moved),
             (Some(_), Err(lost)) if roots_written > 0 => {
-                return fail_with(ExpandNote::RootsLost { macro_name: mac.name, lost }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                return fail_with(
+                    ExpandNote::RootsLost { macro_name: mac.name, lost },
+                    &mut notes,
+                    &mut last,
+                    eager_checked_cell.into_inner(),
+                );
             }
             (None, _) | (Some(_), Err(_)) => None,
         };
         if let Some(error) = again.outline.errors().first() {
-            let not_items = ExpandNote::NotItems { macro_name: mac.name, message: again.outline.message(error) };
+            let not_items = ExpandNote::NotItems {
+                macro_name: mac.name,
+                message: again.outline.message(error),
+            };
             notes.push(NamesNote::Expand { call, at: Some(src.loc), note: not_items });
-            return ParCallResult::Empty { kept: pending.take(), notes, eager_checked: eager_checked_cell.into_inner(), called_seen: true };
+            return ParCallResult::Empty {
+                kept: pending.take(),
+                notes,
+                eager_checked: eager_checked_cell.into_inner(),
+                called_seen: true,
+            };
         }
         (rendered_text, items, again, column, Some(copies), <[_]>::to_vec(&syn_blocks))
     } else {
         let rendered_text: &'a str = keep(rendered.as_str(), par_bump);
         let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = origin_column
-            .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column))
+            .and_then(|column| {
+                crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column)
+            })
             .map(|bytes| &*par_bump.bytes.push_get(bytes));
         let rendered_outline = projected.copy_surface_outline();
-        let made: &'a ExpansionText<'a> = par_bump.expansions.push_get(alloc::boxed::Box::new(ExpansionText::new(rendered_text, rendered_outline, origins)));
+        let made: &'a ExpansionText<'a> = par_bump.expansions.push_get(alloc::boxed::Box::new(
+            ExpansionText::new(rendered_text, rendered_outline, origins),
+        ));
         let column = match made.column {
             Ok(column) => Some(column),
             Err(lost) if roots_written > 0 => {
-                return fail_with(ExpandNote::RootsLost { macro_name: mac.name, lost }, &mut notes, &mut last, eager_checked_cell.into_inner());
+                return fail_with(
+                    ExpandNote::RootsLost { macro_name: mac.name, lost },
+                    &mut notes,
+                    &mut last,
+                    eager_checked_cell.into_inner(),
+                );
             }
             Err(_) => None,
         };
         if let Some(error) = made.outline.errors().first() {
-            let not_items = ExpandNote::NotItems { macro_name: mac.name, message: made.outline.message(error) };
+            let not_items =
+                ExpandNote::NotItems { macro_name: mac.name, message: made.outline.message(error) };
             notes.push(NamesNote::Expand { call, at: Some(src.loc), note: not_items });
         }
         (rendered_text, rendered_text, made, column, None, Vec::new())
     };
 
     let columns = core::cell::Cell::new(Some((placed, words)));
-    let cached_tokens: core::cell::OnceCell<crate::nested_input::ExpansionTokens<'a>> = core::cell::OnceCell::new();
+    let cached_tokens: core::cell::OnceCell<crate::nested_input::ExpansionTokens<'a>> =
+        core::cell::OnceCell::new();
     let get_tokens = || -> crate::nested_input::ExpansionTokens<'a> {
         *cached_tokens.get_or_init(|| {
             let (placed, words) = columns.take().expect("token columns materialized once");
             let mut sealed = expansion.tokens.clone();
             sealed.seal(own_key.0);
-            let sealed: &'a TokenStream = par_bump.token_streams.push_get(alloc::boxed::Box::new(sealed));
+            let sealed: &'a TokenStream =
+                par_bump.token_streams.push_get(alloc::boxed::Box::new(sealed));
             let placed_home: &'a [(u32, u32, u32)] = par_bump.token_places.push_get(placed);
             let words_home: &'a [Option<u32>] = par_bump.token_words.push_get(words);
-            let base_tok = crate::nested_input::ExpansionTokens { stream: sealed, text: rendered_text, places: placed_home, words: words_home };
+            let base_tok = crate::nested_input::ExpansionTokens {
+                stream: sealed,
+                text: rendered_text,
+                places: placed_home,
+                words: words_home,
+            };
             match moved_copies.as_deref() {
                 Some(copies) => base_tok.moved(text, copies, par_bump),
                 None => base_tok,
@@ -6225,13 +7712,19 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
     fn include(&self, written: &str, how: IncludeAs) -> Result<Included<'_>, HostError> {
         // The one place the path is made: the modules the file writes are found from it too.
         let seen = self.sources.crate_env(self.krate).map(|env| env.seen());
-        let Some(place) = crate::include_place::include_place(self.package, seen, self.file.path, written) else {
+        let Some(place) =
+            crate::include_place::include_place(self.package, seen, self.file.path, written)
+        else {
             return Ok(Included::Outside);
         };
         let path = place.path;
         let found = match how {
-            IncludeAs::Tokens if !self.in_body => self.sources.read(self.krate, &path).map(str::as_bytes),
-            IncludeAs::Tokens | IncludeAs::Str | IncludeAs::Bytes => self.sources.read_data(self.krate, self.file.path, &path),
+            IncludeAs::Tokens if !self.in_body => {
+                self.sources.read(self.krate, &path).map(str::as_bytes)
+            }
+            IncludeAs::Tokens | IncludeAs::Str | IncludeAs::Bytes => {
+                self.sources.read_data(self.krate, self.file.path, &path)
+            }
         };
         if let (IncludeAs::Tokens, Some(bytes), Some(slot)) = (how, found, self.included) {
             slot.set(Some(crate::included::TokenSource {
@@ -6246,7 +7739,16 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
                 IncludeAs::Str => "include_str",
                 IncludeAs::Bytes => "include_bytes",
             };
-            self.sources.left_package(self.krate, crate::include_place::LeftPackage { from: self.file.path, at: self.file.at, call, shape: CallShape::FnLike, path: &path });
+            self.sources.left_package(
+                self.krate,
+                crate::include_place::LeftPackage {
+                    from: self.file.path,
+                    at: self.file.at,
+                    call,
+                    shape: CallShape::FnLike,
+                    path: &path,
+                },
+            );
         }
         Ok(found.map_or(Included::Missing, Included::Bytes))
     }
@@ -6278,11 +7780,26 @@ impl<'a, S: SourceTexts<'a>> ExpandCx for Host<'_, 'a, S> {
     ///
     /// [`SeenRoot::left_package`]: blaze_expand::seen::SeenRoot::left_package
     /// [`served_tree`]: crate::include_place::served_tree
-    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let produced = self.sources.run_proc_macro(self.krate, def, call)?;
         // D111 through the one filing every host uses (left_reads.rs; the body host's too).
-        let at = crate::left_reads::CallAt { from: self.file.path, at: self.file.at, call: self.call_name, shape: self.call_shape };
-        crate::left_reads::file_left_reads(self.sources, self.krate, at, &produced.reads, 0..produced.reads.list().len());
+        let at = crate::left_reads::CallAt {
+            from: self.file.path,
+            at: self.file.at,
+            call: self.call_name,
+            shape: self.call_shape,
+        };
+        crate::left_reads::file_left_reads(
+            self.sources,
+            self.krate,
+            at,
+            &produced.reads,
+            0..produced.reads.list().len(),
+        );
         Ok(produced)
     }
 }
@@ -6527,9 +8044,7 @@ fn is_clean_raw_str(body: &str, hashes: u8, flavor: StrFlavor) -> bool {
             return false;
         }
         if b == b'"'
-            && bytes
-                .get(i + 1..i + 1 + n)
-                .map_or(false, |tail| tail.iter().all(|&c| c == b'#'))
+            && bytes.get(i + 1..i + 1 + n).map_or(false, |tail| tail.iter().all(|&c| c == b'#'))
         {
             return false;
         }
@@ -6599,8 +8114,9 @@ impl TokenRecorder {
             return None;
         }
         // Leading shebang (`#!` not followed by `[`) or frontmatter (`---`) changes lexing at byte 0.
-        if rendered.strip_prefix("#!").map_or(false, |rest| !rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('['))
-            || rendered.starts_with("---")
+        if rendered.strip_prefix("#!").map_or(false, |rest| {
+            !rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).starts_with('[')
+        }) || rendered.starts_with("---")
         {
             return None;
         }
@@ -6675,10 +8191,14 @@ impl TokenRecorder {
         let Some((s, e)) = self.offsets(start, end) else { return };
         if let Some(q) = self.pending_quote.take() {
             let valid = match raw {
-                Raw::Yes => self.at_least_2021() && can_be_raw_ident(text) && is_valid_ascii_ident(text),
+                Raw::Yes => {
+                    self.at_least_2021() && can_be_raw_ident(text) && is_valid_ascii_ident(text)
+                }
                 Raw::No => {
                     if let Some(raw_name) = text.strip_prefix("r#") {
-                        self.at_least_2021() && can_be_raw_ident(raw_name) && is_valid_ascii_ident(raw_name)
+                        self.at_least_2021()
+                            && can_be_raw_ident(raw_name)
+                            && is_valid_ascii_ident(raw_name)
                     } else {
                         is_valid_ascii_ident(text)
                     }
@@ -6745,8 +8265,18 @@ impl TokenRecorder {
                 (Some(LastToken::Punct('#', _)), '#') => true,
                 (Some(LastToken::NumLit), '.') => true,
                 (_, '#' | '_') if self.last_glues_ident_start() => true,
-                (Some(LastToken::Ident | LastToken::Lifetime | LastToken::NumLit | LastToken::QuotedLit
-                    | LastToken::Punct(..) | LastToken::Delim) | None, _) => false,
+                (
+                    Some(
+                        LastToken::Ident
+                        | LastToken::Lifetime
+                        | LastToken::NumLit
+                        | LastToken::QuotedLit
+                        | LastToken::Punct(..)
+                        | LastToken::Delim,
+                    )
+                    | None,
+                    _,
+                ) => false,
             };
             if hazard {
                 self.needs_lex = true;
@@ -6760,7 +8290,14 @@ impl TokenRecorder {
         }
     }
 
-    fn record_delim(&mut self, spaced: bool, delim: DelimToken, open: bool, start: usize, end: usize) {
+    fn record_delim(
+        &mut self,
+        spaced: bool,
+        delim: DelimToken,
+        open: bool,
+        start: usize,
+        end: usize,
+    ) {
         if self.needs_lex {
             return;
         }
@@ -6778,7 +8315,15 @@ impl TokenRecorder {
         self.last = Some(LastToken::Delim);
     }
 
-    fn record_lit(&mut self, spaced: bool, kind: LitKind, text: &str, suffix_len: u32, start: usize, end: usize) {
+    fn record_lit(
+        &mut self,
+        spaced: bool,
+        kind: LitKind,
+        text: &str,
+        suffix_len: u32,
+        start: usize,
+        end: usize,
+    ) {
         if self.needs_lex {
             return;
         }
@@ -6801,7 +8346,10 @@ impl TokenRecorder {
                 || matches!((self.last, kind), (Some(LastToken::Punct('#', _)), LitKind::Str))
                 || matches!(
                     (self.last, kind),
-                    (Some(LastToken::Punct('.', Spacing::Joint)), LitKind::Integer | LitKind::Float)
+                    (
+                        Some(LastToken::Punct('.', Spacing::Joint)),
+                        LitKind::Integer | LitKind::Float
+                    )
                 );
             if hazard {
                 self.needs_lex = true;
@@ -6822,7 +8370,10 @@ impl TokenRecorder {
                 if neg {
                     let minus_end = s.saturating_add(1);
                     if self.cols.push_punct('-', self.edition, s, minus_end) != Ok(true)
-                        || self.cols.push_lit(LitToken::Integer, self.edition, minus_end, e).is_err()
+                        || self
+                            .cols
+                            .push_lit(LitToken::Integer, self.edition, minus_end, e)
+                            .is_err()
                     {
                         self.needs_lex = true;
                         return;
@@ -6883,11 +8434,19 @@ impl TokenRecorder {
                 }
                 let (lit_tok, clean) = match kind {
                     LitKind::Str => (LitToken::Str, is_clean_escaped_str(body, StrFlavor::Str)),
-                    LitKind::ByteStr => (LitToken::ByteStr, is_clean_escaped_str(body, StrFlavor::ByteStr)),
+                    LitKind::ByteStr => {
+                        (LitToken::ByteStr, is_clean_escaped_str(body, StrFlavor::ByteStr))
+                    }
                     LitKind::CStr => (LitToken::CStr, is_clean_escaped_str(body, StrFlavor::CStr)),
-                    LitKind::StrRaw(n) | LitKind::DocStrRaw(n) => (LitToken::Str, is_clean_raw_str(body, n, StrFlavor::Str)),
-                    LitKind::ByteStrRaw(n) => (LitToken::ByteStr, is_clean_raw_str(body, n, StrFlavor::ByteStr)),
-                    LitKind::CStrRaw(n) => (LitToken::CStr, is_clean_raw_str(body, n, StrFlavor::CStr)),
+                    LitKind::StrRaw(n) | LitKind::DocStrRaw(n) => {
+                        (LitToken::Str, is_clean_raw_str(body, n, StrFlavor::Str))
+                    }
+                    LitKind::ByteStrRaw(n) => {
+                        (LitToken::ByteStr, is_clean_raw_str(body, n, StrFlavor::ByteStr))
+                    }
+                    LitKind::CStrRaw(n) => {
+                        (LitToken::CStr, is_clean_raw_str(body, n, StrFlavor::CStr))
+                    }
                     LitKind::Char => (LitToken::Char, is_clean_char_lit(body, CharFlavor::Char)),
                     LitKind::Byte => (LitToken::Byte, is_clean_char_lit(body, CharFlavor::Byte)),
                     LitKind::Integer | LitKind::Float | LitKind::Err => {
@@ -6918,14 +8477,21 @@ fn outline_expansion(
     let mut scratch = blaze_zir::OutlineScratch::new();
     let slab = {
         ZirSlab::from_expansion(
-            expansion, blaze_zir::parser_edition(edition), blaze_zir::Extensions::NONE, verification,
+            expansion,
+            blaze_zir::parser_edition(edition),
+            blaze_zir::Extensions::NONE,
+            verification,
             RenderedItems { text, columns, places, scratch: &mut scratch },
         )
     }?;
     Ok((slab, scratch))
 }
 
-fn expansion_outline_note<'a>(macro_name: &'a str, error: blaze_zir::ParseError, bump: &'a ScopeStorage<'a>) -> ExpandNote<'a> {
+fn expansion_outline_note<'a>(
+    macro_name: &'a str,
+    error: blaze_zir::ParseError,
+    bump: &'a ScopeStorage<'a>,
+) -> ExpandNote<'a> {
     let mut message = String::new();
     push_fmt(&mut message, format_args!("{error:?}"));
     ExpandNote::NotItems { macro_name, message: keep(&message, bump) }
@@ -6996,7 +8562,11 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
     // A `$crate` no expansion wrote (tokio's `doc! { macro_rules! try_join { .. $crate .. } }`:
     // in the call's own tokens) names the crate whose text holds it, the one expanding.
     // Returns the crate a written `crate` / `$crate` stands for (its row's root), `None` for none.
-    let crate_of = |out: &mut String, krate: Option<CrateItemKey>, in_def: bool, seen: &mut Option<CrateItemKey>| -> Result<Option<CrateItemKey>, crate::crate_roots::ForeignDollarCrate> {
+    let crate_of = |out: &mut String,
+                    krate: Option<CrateItemKey>,
+                    in_def: bool,
+                    seen: &mut Option<CrateItemKey>|
+     -> Result<Option<CrateItemKey>, crate::crate_roots::ForeignDollarCrate> {
         if in_def {
             out.push_str("$crate");
             if let Some(eff) = krate.or(here) {
@@ -7035,20 +8605,27 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
         if !matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char: '#', .. })) {
             return None;
         }
-        let inner = matches!(tokens.get(at + 1).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. }));
+        let inner =
+            matches!(tokens.get(at + 1).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. }));
         let open = at + 1 + usize::from(inner);
         if tokens.get(open).map(|t| t.kind) != Some(TokenKind::Open(Delim::Bracket)) {
             return None;
         }
         let doc = tokens.get(open + 1)?;
-        if !matches!(doc.kind, TokenKind::Ident { raw: Raw::No, .. }) || stream.text_of(doc) != "doc" {
+        if !matches!(doc.kind, TokenKind::Ident { raw: Raw::No, .. })
+            || stream.text_of(doc) != "doc"
+        {
             return None;
         }
-        if !matches!(tokens.get(open + 2).map(|t| t.kind), Some(TokenKind::Punct { char: '=', .. })) {
+        if !matches!(tokens.get(open + 2).map(|t| t.kind), Some(TokenKind::Punct { char: '=', .. }))
+        {
             return None;
         }
         let lit = tokens.get(open + 3)?;
-        if !matches!(lit.kind, TokenKind::Literal { kind: LitKind::DocStrRaw(_), suffix_len: 0, .. }) {
+        if !matches!(
+            lit.kind,
+            TokenKind::Literal { kind: LitKind::DocStrRaw(_), suffix_len: 0, .. }
+        ) {
             return None;
         }
         if tokens.get(open + 4).map(|t| t.kind) != Some(TokenKind::Close(Delim::Bracket)) {
@@ -7085,7 +8662,10 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
     }
     while let Some(token) = tokens.get(at) {
         let text = stream.text_of(token);
-        if matches!(token.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)) {
+        if matches!(
+            token.kind,
+            TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
+        ) {
             note_word(&mut words, None);
             at += 1;
             continue;
@@ -7095,7 +8675,8 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
         // preserves `LitKind::DocStrRaw` provenance (so `Compiler::doc_attr_end` still ignores doc
         // comments in generated matchers while keeping explicit `#[doc = r"..."]`).
         if let Some((inner, len, body)) = in_def.and_then(|_| doc_comment_at(stream, at)) {
-            let as_line = !body.contains('\n') && !body.contains('\r') && (inner || !body.starts_with('/'));
+            let as_line =
+                !body.contains('\n') && !body.contains('\r') && (inner || !body.starts_with('/'));
             let as_block = !as_line && valid_block_doc_body(body, inner);
             if as_line || as_block {
                 if let Some(rec) = token_rec.as_deref_mut() {
@@ -7141,8 +8722,14 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
             (1, TokenKind::Punct { char: '!', .. }) => 2,
             (2, TokenKind::Ident { .. }) => 3,
             (4, TokenKind::Ident { .. }) => 5,
-            (_, TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Literal { .. }
-                | TokenKind::Open(_) | TokenKind::Close(_)) => 0,
+            (
+                _,
+                TokenKind::Ident { .. }
+                | TokenKind::Punct { .. }
+                | TokenKind::Literal { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_),
+            ) => 0,
         };
         match token.kind {
             TokenKind::Open(delim @ (Delim::Paren | Delim::Brace | Delim::Bracket)) => {
@@ -7169,8 +8756,11 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
                     }
                 }
             }
-            TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
-            | TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Literal { .. } => {}
+            TokenKind::Open(Delim::Invisible)
+            | TokenKind::Close(Delim::Invisible)
+            | TokenKind::Ident { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Literal { .. } => {}
         }
         // A `$crate` is one word written as `crate`, two as `$crate` (`$`, `crate`).
         let crate_words = if in_def.is_some() { 2 } else { 1 };
@@ -7214,7 +8804,10 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
                 }
             }
             TokenKind::Literal { kind, suffix_len, .. } => {
-                let split = text.len().checked_sub((suffix_len) as usize).filter(|&i| text.is_char_boundary(i));
+                let split = text
+                    .len()
+                    .checked_sub((suffix_len) as usize)
+                    .filter(|&i| text.is_char_boundary(i));
                 let (body, suffix) = match split {
                     Some(i) => text.split_at(i),
                     None => {
@@ -7228,7 +8821,9 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
                 };
                 match kind {
                     LitKind::Str => quoted(&mut out, "", 0, '"', body, suffix),
-                    LitKind::StrRaw(n) | LitKind::DocStrRaw(n) if !blaze_expand::raw_str_fits(n, body) => {
+                    LitKind::StrRaw(n) | LitKind::DocStrRaw(n)
+                        if !blaze_expand::raw_str_fits(n, body) =>
+                    {
                         out.push('"');
                         for ch in body.escape_debug() {
                             out.push(ch);
@@ -7236,7 +8831,9 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
                         out.push('"');
                         out.push_str(suffix);
                     }
-                    LitKind::StrRaw(n) | LitKind::DocStrRaw(n) => quoted(&mut out, "r", n, '"', body, suffix),
+                    LitKind::StrRaw(n) | LitKind::DocStrRaw(n) => {
+                        quoted(&mut out, "r", n, '"', body, suffix)
+                    }
                     LitKind::ByteStr => quoted(&mut out, "b", 0, '"', body, suffix),
                     LitKind::ByteStrRaw(n) => quoted(&mut out, "br", n, '"', body, suffix),
                     LitKind::CStr => quoted(&mut out, "c", 0, '"', body, suffix),
@@ -7306,7 +8903,11 @@ pub(crate) fn render_with<W: Extend<Option<u32>>>(
 /// inside a submodule or block cannot lose its mark and bind an invocation-site/body-local shadow
 /// instead of `$crate::helper!`). Non-zero means the origin column is indispensable: losing it
 /// must refuse the expansion with `RootsLost` instead of silently proceeding with `marks: None`.
-fn roots_written_for(roots: &[(u32, CrateItemKey)], expansion: &blaze_expand::Expansion, here: CrateItemKey) -> usize {
+fn roots_written_for(
+    roots: &[(u32, CrateItemKey)],
+    expansion: &blaze_expand::Expansion,
+    here: CrateItemKey,
+) -> usize {
     roots.iter().filter(|(_, k)| *k != here).count()
         + usize::from(expansion.tokens.contexts().iter().any(|n| {
             n.mark.transparency != blaze_expand::Transparency::Transparent && n.mark.local_inner
@@ -7337,17 +8938,29 @@ fn expand_decls<'a: 'a, S: SourceTexts<'a>, P: Par>(
     // renderer is consumed on this thread before any workers can run.
     let mut pending = None;
     let out = {
-        let mut discover = |bodies: &[crate::task::BodySrc<'a>], writer: Option<HeldBodyWriter<'a>>, tokens: Option<&dyn Fn() -> crate::nested_input::ExpansionTokens<'a>>| {
+        let mut discover = |bodies: &[crate::task::BodySrc<'a>],
+                            writer: Option<HeldBodyWriter<'a>>,
+                            tokens: Option<
+            &dyn Fn() -> crate::nested_input::ExpansionTokens<'a>,
+        >| {
             if bodies.is_empty() {
                 return;
             }
             if parallel.is_none() || (base.blocks == BlocksAt::Held && bodies.len() < 8) {
-                blocks_of(base, run, bodies, writer, tokens, None::<(&crate::task::Serial, &'a ScopeStorage<'a>)>);
+                blocks_of(
+                    base,
+                    run,
+                    bodies,
+                    writer,
+                    tokens,
+                    None::<(&crate::task::Serial, &'a ScopeStorage<'a>)>,
+                );
                 return;
             }
             // The deferred renderer belongs to the call. Only seal it when a
             // body can consume tokens, and never send it to another thread.
-            let kept = tokens.filter(|_| bodies.iter().any(|b| body_writes(b.text))).map(render_tokens);
+            let kept =
+                tokens.filter(|_| bodies.iter().any(|b| body_writes(b.text))).map(render_tokens);
             pending = Some((<[_]>::to_vec(bodies), writer, kept));
         };
         expand_call(base, run, call, def, part, seen, refused_env, last, &mut discover)
@@ -7432,13 +9045,14 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     // A builtin writes no item but `include!`'s file and `global_asm!`; a proc macro's output
     // is not known before it runs, so a proc macro is always expanded.
     let format_args_builtin = is_format_args(mac.body);
-    let in_block_module = run.made
-        .get_with(shard_of_item_key(src.module), &src.module, |m| {
-            m.origin.is_block()
-        })
+    let in_block_module = run
+        .made
+        .get_with(shard_of_item_key(src.module), &src.module, |m| m.origin.is_block())
         .unwrap_or(false);
-    if src.kind == CallShape::FnLike && in_block_module
-        && skip_block_call(run.prepares, def_key, mac.body, src.input) {
+    if src.kind == CallShape::FnLike
+        && in_block_module
+        && skip_block_call(run.prepares, def_key, mac.body, src.input)
+    {
         return Some((DeclsBuilder::new(), None));
     }
     let edition = base.edition;
@@ -7458,9 +9072,8 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     let calling = file.path;
     let included = core::cell::Cell::new(None::<crate::included::TokenSource<'a>>);
     // The calling module's path, for `module_path!()`: a walked module's, or one a macro made.
-    let made_info = run.made.get_with(shard_of_item_key(src.module), &src.module, |it| {
-        (it.path, it.in_body)
-    });
+    let made_info =
+        run.made.get_with(shard_of_item_key(src.module), &src.module, |it| (it.path, it.in_body));
     let module_path: Option<&str> = match base.tree.by_key.get(&src.module) {
         Some(&i) => Some(base.tree.modules.get(i)?.path.as_str()),
         None => made_info.as_ref().map(|(path, _)| *path),
@@ -7501,7 +9114,15 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         Some(kept) => kept,
         // Declarative definitions live in `run.prepares.alloc()` (which may be shared across all
         // crates in a stage, lifetime `'p: 'a`); non-declarative definitions stay in `home`.
-        None if declarative => match base.keep_declarative(run.prepares, def_key, mac, def_krate, runner, def_edition, src.kind) {
+        None if declarative => match base.keep_declarative(
+            run.prepares,
+            def_key,
+            mac,
+            def_krate,
+            runner,
+            def_edition,
+            src.kind,
+        ) {
             Ok(kept) => kept,
             Err(why) => {
                 note(why);
@@ -7515,7 +9136,9 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             }
             // A proc macro with no runner key has no definition: said as its crate's module
             // that no runner knows, not as a macro this crate's solve did not read.
-            Err(ExpandNote::NoDefinition { .. }) if matches!(mac.body, MacroBody::Proc { .. }) && runner.is_none() => {
+            Err(ExpandNote::NoDefinition { .. })
+                if matches!(mac.body, MacroBody::Proc { .. }) && runner.is_none() =>
+            {
                 note(ExpandNote::ProcModule { macro_name: mac.name, why: ProcUnusable::NoRunner });
                 return None;
             }
@@ -7536,7 +9159,10 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         crate::nested_input::CallTokens::Expansion(tokens) => match tokens.copy_in() {
             Ok(stream) => stream,
             Err(error) => {
-                note(ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } });
+                note(ExpandNote::Expand {
+                    macro_name: mac.name,
+                    error: ExpandError::Stream { stream: None, error },
+                });
                 return None;
             }
         },
@@ -7569,23 +9195,34 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         }
         Ok::<bool, Infallible>(answer)
     };
-    let item_note = |error: ItemAttrsError<Infallible>| note(ExpandNote::ItemAttrs { macro_name: mac.name, error });
+    let item_note = |error: ItemAttrsError<Infallible>| {
+        note(ExpandNote::ItemAttrs { macro_name: mac.name, error })
+    };
     let (args, item): (Option<TokenStream>, TokenStream);
     let derive_facts;
     let call_of = match src.kind {
         CallShape::FnLike => {
             let site = match src.tokens {
-                crate::nested_input::CallTokens::Expansion(tokens) => match tokens.start.checked_sub(1).and_then(|open| usize::try_from(open).ok()) {
-                    Some(open) => match CallSite::before_open(tokens.of.stream, open, &mut input, edition) {
-                        Ok(site) => site,
-                        Err(error) => {
-                            note(ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } });
-                            return None;
+                crate::nested_input::CallTokens::Expansion(tokens) => {
+                    match tokens.start.checked_sub(1).and_then(|open| usize::try_from(open).ok()) {
+                        Some(open) => {
+                            match CallSite::before_open(tokens.of.stream, open, &mut input, edition)
+                            {
+                                Ok(site) => site,
+                                Err(error) => {
+                                    note(ExpandNote::Expand {
+                                        macro_name: mac.name,
+                                        error: ExpandError::Stream { stream: None, error },
+                                    });
+                                    return None;
+                                }
+                            }
                         }
-                    },
-                    None => CallSite::root(edition),
-                },
-                crate::nested_input::CallTokens::Text | crate::nested_input::CallTokens::Refused(_) => CallSite::root(edition),
+                        None => CallSite::root(edition),
+                    }
+                }
+                crate::nested_input::CallTokens::Text
+                | crate::nested_input::CallTokens::Refused(_) => CallSite::root(edition),
             };
             Call::fn_like(&input, site)
         }
@@ -7632,7 +9269,10 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             Call::attr(args.as_ref(), &item, site)
         }
         CallShape::Derive => {
-            let mut derives = match ItemAttrs::new(input).with_cfg_version(base.cfg.cfg_version_enabled()).derives(atom) {
+            let mut derives = match ItemAttrs::new(input)
+                .with_cfg_version(base.cfg.cfg_version_enabled())
+                .derives(atom)
+            {
                 Ok(Some(derives)) => derives,
                 // The item's cfg is false: nothing of it is derived.
                 Ok(None) => return Some((DeclsBuilder::new(), None)),
@@ -7644,10 +9284,17 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             // Found by the path's words, as an attribute call is (the arm above).
             let plant = base.sources.attr_plant();
             let named = lexed(src.name, Lexed::Path)?;
-            let Some((used_at, used)) = derives.uses.iter().enumerate().find(|(_, u)| match plant {
-                AttrPlant::None => blaze_expand::same_path(&u.tokens, 0..u.tokens.len(), &named, 0..named.len()),
-                AttrPlant::Spelling => same_spelling(&u.path, src.name),
-            }) else {
+            let Some((used_at, used)) =
+                derives.uses.iter().enumerate().find(|(_, u)| match plant {
+                    AttrPlant::None => blaze_expand::same_path(
+                        &u.tokens,
+                        0..u.tokens.len(),
+                        &named,
+                        0..named.len(),
+                    ),
+                    AttrPlant::Spelling => same_spelling(&u.path, src.name),
+                })
+            else {
                 note(ExpandNote::AttrNotFound { name: src.name });
                 return None;
             };
@@ -7679,7 +9326,9 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         match kept.lookup(key, mac.name, cfg_atom, |expansion| {
             #[cfg(feature = "build-script")]
             let held = match base.script {
-                Some(out) => expansion.reads.hold(&crate::refused::Watched::new(host(), None).script(out), edition),
+                Some(out) => expansion
+                    .reads
+                    .hold(&crate::refused::Watched::new(host(), None).script(out), edition),
                 None => expansion.reads.hold(&host(), edition),
             };
             #[cfg(not(feature = "build-script"))]
@@ -7695,82 +9344,105 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         }
     }
     let expansion = match found {
-    Some(expansion) => expansion,
-    None => {
-    // A nested call of an eager builtin names a library builtin unless this crate defines a
-    // macro of that name (then the name may be the crate's: refused, never guessed); the
-    // library's own `#[rustc_builtin_macro]` definition (core's) is that builtin.
-    let shadowed = |name: &str| {
-        if run.shadowed_init.0.load(Ordering::Acquire) {
-            let guard = run.shadowed_macros.0.read();
-            if guard.initialized {
-                return guard.names.binary_search(&name).is_ok();
-            }
-        }
-        if base.tables.macros.values().any(|m| m.name == name && !matches!(m.body, MacroBody::BuiltinFn(b) if b == name)) {
-            return true;
-        }
-        #[cfg(feature = "records")]
-        if base.record_macros.map_or(false, |records| records.read(records.host.items.has_shadowing_macro(name)).unwrap_or(false)) {
-            return true;
-        }
-        run.tables.any_macro(|m| m.name == name && !matches!(m.body, MacroBody::BuiltinFn(b) if b == name))
-    };
-    let nested_at = DefAt { site: DefSite { krate: def_krate, module: None }, edition: def_edition, export: Export::Exported, local_inner: LocalInner::No, transparency: None };
-    let eager = EagerDriver {
-        macro_name: mac.name,
-        limit: eager_limit(base.root.head.recursion_limit, src.depth.saturating_add(1)),
-        def_at: nested_at,
-        shadowed: &shadowed,
-        opaque_template: in_block_module && format_args_builtin,
-        keep: home_bump,
-
-    };
-    let run_part = match mac.body {
-        MacroBody::Rules(_) | MacroBody::Macro2 { .. } => ExpandPart::RunRules,
-        MacroBody::BuiltinFn(_) => ExpandPart::RunBuiltin,
-        MacroBody::BuiltinDerive { .. } | MacroBody::BuiltinOther(_) => ExpandPart::RunDerive,
-        MacroBody::Proc { .. } => ExpandPart::RunProc,
-    };
-    part(run_part, mac.name, input_tokens);
-    let watched = crate::refused::Watched::new(host(), Some(refused_env));
-    #[cfg(feature = "build-script")]
-    let expanded = match base.script {
-        // Each refused `env!` read is noted: the cause a refusal names (`crate::refused`).
-        Some(out) => eager.expand(def, &call_of, &watched.script(out)),
-        None => eager.expand(def, &call_of, &watched),
-    };
-    #[cfg(not(feature = "build-script"))]
-    let expanded = eager.expand(def, &call_of, &watched);
-    let expansion = match expanded {
-        Ok(expansion) => expansion,
-        // A proc macro's run the host refused: the runner says why its module cannot run it
-        // (the crate, and the module key asked or the load's error), or why its run stopped
-        // (the path its sandbox refused, as the macro named it).
-        Err(why) => {
-            let module = if let ExpandNote::Expand { error: ExpandError::Host(HostError { ask: HostAsk::ProcMacro, .. }), .. } = why {
-                base.sources.proc_macro_unusable(base.index, def.def())
-            } else {
-                None
+        Some(expansion) => expansion,
+        None => {
+            // A nested call of an eager builtin names a library builtin unless this crate defines a
+            // macro of that name (then the name may be the crate's: refused, never guessed); the
+            // library's own `#[rustc_builtin_macro]` definition (core's) is that builtin.
+            let shadowed = |name: &str| {
+                if run.shadowed_init.0.load(Ordering::Acquire) {
+                    let guard = run.shadowed_macros.0.read();
+                    if guard.initialized {
+                        return guard.names.binary_search(&name).is_ok();
+                    }
+                }
+                if base.tables.macros.values().any(|m| {
+                    m.name == name && !matches!(m.body, MacroBody::BuiltinFn(b) if b == name)
+                }) {
+                    return true;
+                }
+                #[cfg(feature = "records")]
+                if base.record_macros.map_or(false, |records| {
+                    records.read(records.host.items.has_shadowing_macro(name)).unwrap_or(false)
+                }) {
+                    return true;
+                }
+                run.tables.any_macro(|m| {
+                    m.name == name && !matches!(m.body, MacroBody::BuiltinFn(b) if b == name)
+                })
             };
-            match module {
-                Some(why) => note(ExpandNote::ProcModule { macro_name: mac.name, why }),
-                None => note(why),
+            let nested_at = DefAt {
+                site: DefSite { krate: def_krate, module: None },
+                edition: def_edition,
+                export: Export::Exported,
+                local_inner: LocalInner::No,
+                transparency: None,
+            };
+            let eager = EagerDriver {
+                macro_name: mac.name,
+                limit: eager_limit(base.root.head.recursion_limit, src.depth.saturating_add(1)),
+                def_at: nested_at,
+                shadowed: &shadowed,
+                opaque_template: in_block_module && format_args_builtin,
+                keep: home_bump,
+            };
+            let run_part = match mac.body {
+                MacroBody::Rules(_) | MacroBody::Macro2 { .. } => ExpandPart::RunRules,
+                MacroBody::BuiltinFn(_) => ExpandPart::RunBuiltin,
+                MacroBody::BuiltinDerive { .. } | MacroBody::BuiltinOther(_) => {
+                    ExpandPart::RunDerive
+                }
+                MacroBody::Proc { .. } => ExpandPart::RunProc,
+            };
+            part(run_part, mac.name, input_tokens);
+            let watched = crate::refused::Watched::new(host(), Some(refused_env));
+            #[cfg(feature = "build-script")]
+            let expanded = match base.script {
+                // Each refused `env!` read is noted: the cause a refusal names (`crate::refused`).
+                Some(out) => eager.expand(def, &call_of, &watched.script(out)),
+                None => eager.expand(def, &call_of, &watched),
+            };
+            #[cfg(not(feature = "build-script"))]
+            let expanded = eager.expand(def, &call_of, &watched);
+            let expansion = match expanded {
+                Ok(expansion) => expansion,
+                // A proc macro's run the host refused: the runner says why its module cannot run it
+                // (the crate, and the module key asked or the load's error), or why its run stopped
+                // (the path its sandbox refused, as the macro named it).
+                Err(why) => {
+                    let module = if let ExpandNote::Expand {
+                        error: ExpandError::Host(HostError { ask: HostAsk::ProcMacro, .. }),
+                        ..
+                    } = why
+                    {
+                        base.sources.proc_macro_unusable(base.index, def.def())
+                    } else {
+                        None
+                    };
+                    match module {
+                        Some(why) => note(ExpandNote::ProcModule { macro_name: mac.name, why }),
+                        None => note(why),
+                    }
+                    return None;
+                }
+            };
+            // Kept for the crate's next solve, unless a read of it cannot be asked again.
+            if kept.keeps() {
+                if call_key.is_some() {
+                    part(ExpandPart::Keep, mac.name, expansion.tokens.len());
+                }
+                kept.commit(crate::expansions::encode(
+                    call_key,
+                    false,
+                    &asked,
+                    asked_fits,
+                    &expansion,
+                    def.def(),
+                    &call_of,
+                ));
             }
-            return None;
+            expansion
         }
-    };
-    // Kept for the crate's next solve, unless a read of it cannot be asked again.
-    if kept.keeps() {
-        if call_key.is_some() {
-            part(ExpandPart::Keep, mac.name, expansion.tokens.len());
-        }
-        kept.commit(crate::expansions::encode(
-            call_key, false, &asked, asked_fits, &expansion, def.def(), &call_of,
-        ));
-    }
-    expansion
-    }
     };
     // A call whose expansion holds an error FAILED (the Reference, "Macros By Example": if no
     // rule matches, "an error is reported"): it writes nothing, and what it might have written
@@ -7798,18 +9470,26 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             Some(nested_words.as_slice())
         }
         (CallKind::FnLike { .. }, _) => None,
-        (CallKind::Attr { item, .. } | CallKind::Derive { item, .. }, crate::nested_input::CallTokens::Expansion(tokens)) => {
+        (
+            CallKind::Attr { item, .. } | CallKind::Derive { item, .. },
+            crate::nested_input::CallTokens::Expansion(tokens),
+        ) => {
             let whole = match tokens.copy_in() {
                 Ok(whole) => whole,
                 Err(error) => {
-                    note(ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } });
+                    note(ExpandNote::Expand {
+                        macro_name: mac.name,
+                        error: ExpandError::Stream { stream: None, error },
+                    });
                     return None;
                 }
             };
             let words = tokens.written();
             aligned = blaze_expand::origin_column::align_suffix(item, &whole);
             for at in aligned.iter_mut() {
-                *at = at.and_then(|pos| usize::try_from(pos).ok().and_then(|ix| words.get(ix).copied().flatten()));
+                *at = at.and_then(|pos| {
+                    usize::try_from(pos).ok().and_then(|ix| words.get(ix).copied().flatten())
+                });
             }
             Some(aligned.as_slice())
         }
@@ -7833,14 +9513,21 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         &expansion.tokens,
         Some(here),
         |at| expansion.non_transparent_mark(at).map(|mark| mark.site.krate),
-        &mut |token, start, end, root| match (u32::try_from(token), u32::try_from(start), u32::try_from(end), u32::try_from(placed.len())) {
+        &mut |token, start, end, root| match (
+            u32::try_from(token),
+            u32::try_from(start),
+            u32::try_from(end),
+            u32::try_from(placed.len()),
+        ) {
             (Ok(token), Ok(start), Ok(end), Ok(place)) => {
                 if let Some(root) = root {
                     roots.push((place, root));
                 }
                 placed.push((start, end, token));
             }
-            (Err(_), _, _, _) | (_, Err(_), _, _) | (_, _, Err(_), _) | (_, _, _, Err(_)) => too_large = true,
+            (Err(_), _, _, _) | (_, Err(_), _, _) | (_, _, Err(_), _) | (_, _, _, Err(_)) => {
+                too_large = true
+            }
         },
         Some(&mut words),
         Some(&mut token_rec),
@@ -7853,17 +9540,19 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         }
     };
     if too_large {
-        note(ExpandNote::NestedInput { macro_name: mac.name, error: crate::nested_input::NestedInputError::TooLarge });
+        note(ExpandNote::NestedInput {
+            macro_name: mac.name,
+            error: crate::nested_input::NestedInputError::TooLarge,
+        });
         return None;
     }
     let recorded_cols = token_rec.finish(rendered.as_str());
     // How many `crate`s the text writes for another crate's `$crate`, plus any foreign
     // `local_inner_macros` marks: such a text is read only with its marks (crate::crate_roots).
     let roots_written = roots_written_for(&roots, &expansion, here);
-    let in_block = run.made
-        .get_with(shard_of_item_key(src.module), &src.module, |m| {
-            m.origin.is_block()
-        })
+    let in_block = run
+        .made
+        .get_with(shard_of_item_key(src.module), &src.module, |m| m.origin.is_block())
         .unwrap_or(false);
     // Fast-path statement-position calls (`assert!`, `debug_assert!`, `panic!`, etc.) in
     // resettable `call_scratch`: if outlining fails and `statements_as_items` yields no items (or
@@ -7871,7 +9560,12 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     // `home_bump` (saves ~15% of all expansion renders & outlines on `core`).
     part(ExpandPart::Outline, mac.name, rendered.len());
     let (slab, projected) = match outline_expansion(
-        &expansion, &rendered, recorded_cols.as_ref(), &placed, edition, file.outline.verification(),
+        &expansion,
+        &rendered,
+        recorded_cols.as_ref(),
+        &placed,
+        edition,
+        file.outline.verification(),
     ) {
         Ok(result) => result,
         Err(error) => {
@@ -7883,15 +9577,22 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     // A real include has a separate file outline. Script outputs never hit Host::include.
     let included = match included.get().filter(|source| source.supplied(&expansion.reads)) {
         Some(source) => {
-            let unreadable = || note(ExpandNote::Expand {
-                macro_name: mac.name,
-                error: ExpandError::Host(HostError { ask: HostAsk::Include, why: HostWhy::Unreadable }),
-            });
+            let unreadable = || {
+                note(ExpandNote::Expand {
+                    macro_name: mac.name,
+                    error: ExpandError::Host(HostError {
+                        ask: HostAsk::Include,
+                        why: HostWhy::Unreadable,
+                    }),
+                })
+            };
             let Ok(raw) = core::str::from_utf8(source.bytes) else {
                 unreadable();
                 return None;
             };
-            let Some((index, file)) = register_file(base, run, source.path, FileUse::Include, || Some(raw)) else {
+            let Some((index, file)) =
+                register_file(base, run, source.path, FileUse::Include, || Some(raw))
+            else {
                 unreadable();
                 return None;
             };
@@ -7901,9 +9602,13 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     };
     // included_tokens inherits the call's non-transparent context even without
     // a foreign root or local_inner_macros. Losing that column must also fail.
-    let needs_column = roots_written > 0 || (included.is_some() && expansion.tokens.contexts().iter().any(|node| {
-        node.mark.transparency != blaze_expand::Transparency::Transparent
-    }));
+    let needs_column = roots_written > 0
+        || (included.is_some()
+            && expansion
+                .tokens
+                .contexts()
+                .iter()
+                .any(|node| node.mark.transparency != blaze_expand::Transparency::Transparent));
     let mut pre_block_items: Option<(String, Vec<crate::crate_roots::Copied>, Vec<u32>)> = None;
     if in_block && projected.has_surface_errors() {
         part(ExpandPart::Lower, mac.name, rendered.len());
@@ -7935,7 +9640,11 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             Some(raw) => (raw, 3u32),
             None => (source.text, 0u32),
         };
-        let spans = match blaze_expand::origin_column::input_places(raw, blaze_expand::origin_column::InputShape::Whole, call_of.site.edition) {
+        let spans = match blaze_expand::origin_column::input_places(
+            raw,
+            blaze_expand::origin_column::InputShape::Whole,
+            call_of.site.edition,
+        ) {
             Ok(spans) => spans,
             Err(error) => {
                 note(ExpandNote::Lex { macro_name: mac.name, what: Lexed::Input, error });
@@ -7944,10 +9653,14 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         };
         if spans.len() != expansion.tokens.len() {
             let error = crate::expansion_origins::OriginsError::Places {
-                call, tokens: u32::try_from(expansion.tokens.len()).unwrap_or(u32::MAX),
+                call,
+                tokens: u32::try_from(expansion.tokens.len()).unwrap_or(u32::MAX),
                 places: u32::try_from(spans.len()).unwrap_or(u32::MAX),
             };
-            note(ExpandNote::RootsLost { macro_name: mac.name, lost: crate::crate_roots::RootsLost::NoOrigins { error } });
+            note(ExpandNote::RootsLost {
+                macro_name: mac.name,
+                lost: crate::crate_roots::RootsLost::NoOrigins { error },
+            });
             return None;
         }
         let mut unique = 0usize;
@@ -7959,13 +9672,19 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             let first = (token) as usize;
             let width = expansion.tokens.dollar_crate_len(first).unwrap_or(1);
             let Some(range) = first.checked_add(width).and_then(|end| spans.get(first..end)) else {
-                note(ExpandNote::NestedInput { macro_name: mac.name, error: crate::nested_input::NestedInputError::TooLarge });
+                note(ExpandNote::NestedInput {
+                    macro_name: mac.name,
+                    error: crate::nested_input::NestedInputError::TooLarge,
+                });
                 return None;
             };
             // dollar_crate_len returns one or two tokens for a recognized root.
             let (lo, hi) = (range.first()?.0, range.last()?.1);
             let (Some(lo), Some(hi)) = (prefix.checked_add(lo), prefix.checked_add(hi)) else {
-                note(ExpandNote::NestedInput { macro_name: mac.name, error: crate::nested_input::NestedInputError::TooLarge });
+                note(ExpandNote::NestedInput {
+                    macro_name: mac.name,
+                    error: crate::nested_input::NestedInputError::TooLarge,
+                });
                 return None;
             };
             // A lifetime or doc comment may give several tokens one span.
@@ -7977,7 +9696,10 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
             if let Some((index, _)) = roots.get_mut(root) {
                 if ((*index) as usize) == i {
                     let Ok(placed_index) = u32::try_from(unique - 1) else {
-                        note(ExpandNote::NestedInput { macro_name: mac.name, error: crate::nested_input::NestedInputError::TooLarge });
+                        note(ExpandNote::NestedInput {
+                            macro_name: mac.name,
+                            error: crate::nested_input::NestedInputError::TooLarge,
+                        });
                         return None;
                     };
                     *index = placed_index;
@@ -7988,90 +9710,127 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
         placed.truncate(unique);
     }
     let origin_column = crate::expansion_origins::column_of(
-        call, &placed, &roots, &slab.file.origin_map, input_index, (&expansion.tokens, own_key.0),
+        call,
+        &placed,
+        &roots,
+        &slab.file.origin_map,
+        input_index,
+        (&expansion.tokens, own_key.0),
     );
     drop(slab);
-    let rendered_text = included.map_or_else(|| keep(rendered.as_str(), home_bump), |(_, source)| source.text);
+    let rendered_text =
+        included.map_or_else(|| keep(rendered.as_str(), home_bump), |(_, source)| source.text);
     let (text, made, column, moved_copies, synthetic_blocks): (
         &'a str,
         &'a ExpansionText<'a>,
         Option<blaze_expand::origin_column::OriginsRef<'a>>,
         Option<Vec<crate::crate_roots::Copied>>,
         Vec<u32>,
-    ) =
-        if let Some((items_str, copies, synthetic_blocks)) = pre_block_items {
-            let items: &'a str = keep(items_str.as_str(), home_bump);
-            let raw_origins = origin_column
-                .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column));
-            let raw_origins_ref: Result<&[u8], crate::expansion_origins::OriginsError> = raw_origins.as_deref().map_err(|&e| e);
-            let raw_col = match crate::crate_roots::column_in(&raw_origins_ref) {
-                Ok(col) => Some(col),
-                Err(lost) if needs_column => {
-                    note(ExpandNote::RootsLost { macro_name: mac.name, lost });
-                    return None;
-                }
-                Err(_) => None,
-            };
-            let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = match raw_col {
-                Some(column) => match crate::crate_roots::remap(column, &copies) {
-                    Ok(moved) => crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &moved)
-                        .map(|bytes| &*home_bump.bytes.push_get(bytes)),
-                    Err(error) if needs_column => {
-                        note(ExpandNote::RootsLost { macro_name: mac.name, lost: crate::crate_roots::RootsLost::Column { error } });
-                        return None;
-                    }
-                    Err(_) => Err(crate::expansion_origins::OriginsError::Rewritten { what: "a call's statements read as items" }),
-                },
-                None => Err(crate::expansion_origins::OriginsError::Rewritten { what: "a call's statements read as items" }),
-            };
-            let mut rewritten = ExpansionText::new(items, outline(items, edition), origins);
-            rewritten.copied_file = included.map(|(file, _)| file);
-            let again: &'a ExpansionText<'a> = home_bump.expansions.push_get(alloc::boxed::Box::new(rewritten));
-            let column = match (raw_col, again.column) {
-                (Some(_), Ok(moved)) => Some(moved),
-                (Some(_), Err(lost)) if needs_column => {
-                    note(ExpandNote::RootsLost { macro_name: mac.name, lost });
-                    return None;
-                }
-                (None, _) | (Some(_), Err(_)) => None,
-            };
-            if let Some(error) = again.outline.errors().first() {
-                note(ExpandNote::NotItems { macro_name: mac.name, message: again.outline.message(error) });
-                return Some((DeclsBuilder::new(), None));
+    ) = if let Some((items_str, copies, synthetic_blocks)) = pre_block_items {
+        let items: &'a str = keep(items_str.as_str(), home_bump);
+        let raw_origins = origin_column.and_then(|column| {
+            crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column)
+        });
+        let raw_origins_ref: Result<&[u8], crate::expansion_origins::OriginsError> =
+            raw_origins.as_deref().map_err(|&e| e);
+        let raw_col = match crate::crate_roots::column_in(&raw_origins_ref) {
+            Ok(col) => Some(col),
+            Err(lost) if needs_column => {
+                note(ExpandNote::RootsLost { macro_name: mac.name, lost });
+                return None;
             }
-            (items, again, column, Some(copies), synthetic_blocks)
-        } else {
-            let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = origin_column
-                .and_then(|column| crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column))
-                .map(|bytes| &*home_bump.bytes.push_get(bytes));
-            let rendered_outline = included.map_or_else(|| projected.copy_surface_outline(), |(_, source)| source.outline.copy_with_topology());
-            let made: &'a ExpansionText<'a> = home_bump.expansions.push_get(alloc::boxed::Box::new(ExpansionText::new(rendered_text, rendered_outline, origins)));
-            part(ExpandPart::Lower, mac.name, rendered_text.len());
-            let column = match made.column {
-                Ok(column) => Some(column),
-                Err(lost) if needs_column => {
-                    note(ExpandNote::RootsLost { macro_name: mac.name, lost });
-                    return None;
-                }
-                Err(_) => None,
-            };
-            if let Some(error) = made.outline.errors().first() {
-                note(ExpandNote::NotItems { macro_name: mac.name, message: made.outline.message(error) });
-            }
-            (rendered_text, made, column, None, Vec::new())
+            Err(_) => None,
         };
+        let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = match raw_col {
+            Some(column) => match crate::crate_roots::remap(column, &copies) {
+                Ok(moved) => {
+                    crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &moved)
+                        .map(|bytes| &*home_bump.bytes.push_get(bytes))
+                }
+                Err(error) if needs_column => {
+                    note(ExpandNote::RootsLost {
+                        macro_name: mac.name,
+                        lost: crate::crate_roots::RootsLost::Column { error },
+                    });
+                    return None;
+                }
+                Err(_) => Err(crate::expansion_origins::OriginsError::Rewritten {
+                    what: "a call's statements read as items",
+                }),
+            },
+            None => Err(crate::expansion_origins::OriginsError::Rewritten {
+                what: "a call's statements read as items",
+            }),
+        };
+        let mut rewritten = ExpansionText::new(items, outline(items, edition), origins);
+        rewritten.copied_file = included.map(|(file, _)| file);
+        let again: &'a ExpansionText<'a> =
+            home_bump.expansions.push_get(alloc::boxed::Box::new(rewritten));
+        let column = match (raw_col, again.column) {
+            (Some(_), Ok(moved)) => Some(moved),
+            (Some(_), Err(lost)) if needs_column => {
+                note(ExpandNote::RootsLost { macro_name: mac.name, lost });
+                return None;
+            }
+            (None, _) | (Some(_), Err(_)) => None,
+        };
+        if let Some(error) = again.outline.errors().first() {
+            note(ExpandNote::NotItems {
+                macro_name: mac.name,
+                message: again.outline.message(error),
+            });
+            return Some((DeclsBuilder::new(), None));
+        }
+        (items, again, column, Some(copies), synthetic_blocks)
+    } else {
+        let origins: Result<&'a [u8], crate::expansion_origins::OriginsError> = origin_column
+            .and_then(|column| {
+                crate::expansion_origins::write_bytes(call, src.place, shape, src.name, &column)
+            })
+            .map(|bytes| &*home_bump.bytes.push_get(bytes));
+        let rendered_outline = included.map_or_else(
+            || projected.copy_surface_outline(),
+            |(_, source)| source.outline.copy_with_topology(),
+        );
+        let made: &'a ExpansionText<'a> = home_bump.expansions.push_get(alloc::boxed::Box::new(
+            ExpansionText::new(rendered_text, rendered_outline, origins),
+        ));
+        part(ExpandPart::Lower, mac.name, rendered_text.len());
+        let column = match made.column {
+            Ok(column) => Some(column),
+            Err(lost) if needs_column => {
+                note(ExpandNote::RootsLost { macro_name: mac.name, lost });
+                return None;
+            }
+            Err(_) => None,
+        };
+        if let Some(error) = made.outline.errors().first() {
+            note(ExpandNote::NotItems {
+                macro_name: mac.name,
+                message: made.outline.message(error),
+            });
+        }
+        (rendered_text, made, column, None, Vec::new())
+    };
     // Materialize `ExpansionTokens` into `home_bump` AT MOST ONCE, ONLY when a consumer needs it.
     let columns = core::cell::Cell::new(Some((placed, words)));
-    let cached_tokens: core::cell::OnceCell<crate::nested_input::ExpansionTokens<'a>> = core::cell::OnceCell::new();
+    let cached_tokens: core::cell::OnceCell<crate::nested_input::ExpansionTokens<'a>> =
+        core::cell::OnceCell::new();
     let get_tokens = || -> crate::nested_input::ExpansionTokens<'a> {
         *cached_tokens.get_or_init(|| {
             let (placed, words) = columns.take().expect("token columns materialized once");
             let mut sealed = expansion.tokens.clone();
             sealed.seal(own_key.0);
-            let sealed: &'a TokenStream = home_bump.token_streams.push_get(alloc::boxed::Box::new(sealed));
+            let sealed: &'a TokenStream =
+                home_bump.token_streams.push_get(alloc::boxed::Box::new(sealed));
             let placed_home: &'a [(u32, u32, u32)] = home_bump.token_places.push_get(placed);
             let words_home: &'a [Option<u32>] = home_bump.token_words.push_get(words);
-            let base = crate::nested_input::ExpansionTokens { stream: sealed, text: rendered_text, places: placed_home, words: words_home };
+            let base = crate::nested_input::ExpansionTokens {
+                stream: sealed,
+                text: rendered_text,
+                places: placed_home,
+                words: words_home,
+            };
             match moved_copies.as_deref() {
                 Some(copies) => base.moved(text, copies, home_bump),
                 None => base,
@@ -8084,14 +9843,26 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
                 None => Where::File(file),
                 Some(_) => Where::Expansion(Loc { file, offset: 0 }),
             };
-            (at, Some(containing_dir(source.path)), source.path, moved_copies.as_deref().map(|ranges| (0, ranges)))
+            (
+                at,
+                Some(containing_dir(source.path)),
+                source.path,
+                moved_copies.as_deref().map(|ranges| (0, ranges)),
+            )
         }
         None => (Where::Expansion(src.loc), run.tables.included_dir(call), calling, None),
     };
     let place = Made {
-        text, outline: &made.outline, at, place: At::Expansion(call), dir, written, copies,
+        text,
+        outline: &made.outline,
+        at,
+        place: At::Expansion(call),
+        dir,
+        written,
+        copies,
         marks: column.map(|column| crate::crate_roots::TextMarks { text, column }),
-        tokens: FragmentTokens::LazyDeferBody(&get_tokens), synthetic_blocks: &synthetic_blocks,
+        tokens: FragmentTokens::LazyDeferBody(&get_tokens),
+        synthetic_blocks: &synthetic_blocks,
     };
     let fragment = Fragment {
         synthetic_blocks: place.synthetic_blocks,
@@ -8111,11 +9882,18 @@ fn expand_call<'a: 'a, S: SourceTexts<'a>>(
     };
     let mut out = crate::task::lower_with_copies(
         LowerCx {
-            krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree,
-            procs: base.expansion_procs(), harness: base.proc_macro && src.module == base.root.head.root_module,
+            krate: base.key,
+            tools: &base.root.tools,
+            edition: base.edition,
+            cfg: base.cfg,
+            walked: base.tree,
+            procs: base.expansion_procs(),
+            harness: base.proc_macro && src.module == base.root.head.root_module,
             order: base.sources.attr_order(),
         },
-        fragment, place.copies, home_bump,
+        fragment,
+        place.copies,
+        home_bump,
     );
     // Entered only by a call that makes modules: one that makes none stays in `Lower` for the
     // few moves below (what the part costs is what `make_modules` does: a module's file read,
@@ -8203,9 +9981,14 @@ fn keep_item<'a, S: SourceTexts<'a>>(
     // read at the module with no marks (front2 item_site.rs `marks_of_column`: `Rewritten` is
     // `None`), a finding in it filed at its own place.
     let parent_column = match (keep, src.place.and_then(|p| p.text)) {
-        (KeepAs::Item, Some(At::Expansion(parent_call))) => run.expansions
+        (KeepAs::Item, Some(At::Expansion(parent_call))) => run
+            .expansions
             .get_with(shard_of_item_key(parent_call), &parent_call, |e| {
-                e.made.map(|parent| parent.column.map(|column| crate::crate_roots::TextMarks { text: parent.text, column }))
+                e.made.map(|parent| {
+                    parent
+                        .column
+                        .map(|column| crate::crate_roots::TextMarks { text: parent.text, column })
+                })
             })
             .flatten(),
         (KeepAs::Item, Some(At::File(_)) | None) | (KeepAs::Harness, _) => None,
@@ -8213,7 +9996,9 @@ fn keep_item<'a, S: SourceTexts<'a>>(
     let parent_marks = match parent_column.transpose() {
         Ok(marks) => marks,
         Err(crate::crate_roots::RootsLost::NoOrigins {
-            error: crate::expansion_origins::OriginsError::Rewritten { .. } | crate::expansion_origins::OriginsError::Unplaced { .. },
+            error:
+                crate::expansion_origins::OriginsError::Rewritten { .. }
+                | crate::expansion_origins::OriginsError::Unplaced { .. },
         }) => None,
         Err(lost) => {
             note(ExpandNote::RootsLost { macro_name: name, lost });
@@ -8221,10 +10006,22 @@ fn keep_item<'a, S: SourceTexts<'a>>(
         }
     };
     let origins = match keep {
-        KeepAs::Item => crate::expansion_origins::kept(call, src.place, text, src.name, base.edition, parent_marks, bump),
-        KeepAs::Harness => Err(crate::expansion_origins::OriginsError::Rewritten { what: "a proc-macro crate's harness (`_DECLS`)" }),
+        KeepAs::Item => crate::expansion_origins::kept(
+            call,
+            src.place,
+            text,
+            src.name,
+            base.edition,
+            parent_marks,
+            bump,
+        ),
+        KeepAs::Harness => Err(crate::expansion_origins::OriginsError::Rewritten {
+            what: "a proc-macro crate's harness (`_DECLS`)",
+        }),
     };
-    let made: &'a ExpansionText<'a> = bump.expansions.push_get(alloc::boxed::Box::new(ExpansionText::new(text, outline(text, base.edition), origins)));
+    let made: &'a ExpansionText<'a> = bump.expansions.push_get(alloc::boxed::Box::new(
+        ExpansionText::new(text, outline(text, base.edition), origins),
+    ));
     let marks = match (parent_marks, made.column) {
         (None, _) => None,
         (Some(_), Ok(column)) => Some(crate::crate_roots::TextMarks { text, column }),
@@ -8263,7 +10060,18 @@ fn keep_item<'a, S: SourceTexts<'a>>(
         tokens: FragmentTokens::from_option(kept_tokens),
     };
     let mut out = lower_in(
-        LowerCx { krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree, procs: base.expansion_procs(), harness: base.proc_macro && src.module == base.root.head.root_module && keep == KeepAs::Item, order: base.sources.attr_order() },
+        LowerCx {
+            krate: base.key,
+            tools: &base.root.tools,
+            edition: base.edition,
+            cfg: base.cfg,
+            walked: base.tree,
+            procs: base.expansion_procs(),
+            harness: base.proc_macro
+                && src.module == base.root.head.root_module
+                && keep == KeepAs::Item,
+            order: base.sources.attr_order(),
+        },
         fragment,
         bump,
     );
@@ -8271,9 +10079,22 @@ fn keep_item<'a, S: SourceTexts<'a>>(
     // change there stays one shape.
     let mods = core::mem::replace(&mut out.mods_made, Vec::new());
     let dir = run.tables.included_dir(call);
-    let place = Made { copies: None, text, outline: &made.outline, at: Where::Expansion(src.loc), place: At::Expansion(call), dir, written: src.written, marks, tokens: FragmentTokens::from_option(kept_tokens), synthetic_blocks: &[] };
+    let place = Made {
+        copies: None,
+        text,
+        outline: &made.outline,
+        at: Where::Expansion(src.loc),
+        place: At::Expansion(call),
+        dir,
+        written: src.written,
+        marks,
+        tokens: FragmentTokens::from_option(kept_tokens),
+        synthetic_blocks: &[],
+    };
     let mut bodies = core::mem::replace(&mut out.bodies, Vec::new());
-    for body in bodies.iter_mut() { body.included_dir = dir; }
+    for body in bodies.iter_mut() {
+        body.included_dir = dir;
+    }
     make_modules(base, run, src.module, &mods, place, src.depth.saturating_add(1), &mut bodies);
     let decls = core::mem::replace(&mut out.decls, DeclsBuilder::new());
     // The harness declares no name: rustc writes `_DECLS` def-site, so no path of the crate
@@ -8325,7 +10146,11 @@ fn prepare_block<'a>(
     use crate::expansion_origins::OriginsError;
 
     if u32::try_from(body.text.len()).is_err() {
-        return Some(Err(NamesNote::Made { name: crate::blocks::BLOCK_MODULE, at: body.loc, note: MadeNote::TooMany }));
+        return Some(Err(NamesNote::Made {
+            name: crate::blocks::BLOCK_MODULE,
+            at: body.loc,
+            note: MadeNote::TooMany,
+        }));
     }
     let nested = blaze_zir::nested::scan(body.text);
     // An unbalanced body is the parser's error to report; nothing is read from it.
@@ -8339,11 +10164,20 @@ fn prepare_block<'a>(
         return None;
     }
     if block_depth >= MAX_BLOCK_DEPTH {
-        return Some(Err(NamesNote::Made { name: crate::blocks::BLOCK_MODULE, at: body.loc, note: MadeNote::TooMany }));
+        return Some(Err(NamesNote::Made {
+            name: crate::blocks::BLOCK_MODULE,
+            at: body.loc,
+            note: MadeNote::TooMany,
+        }));
     }
     let mut copies: Vec<crate::crate_roots::Copied> = Vec::new();
     let mut synthetic_blocks: Vec<u32> = Vec::new();
-    let rendered = crate::blocks::module_text_with_blocks(body.text, &nested, &mut |c| copies.push(c), &mut synthetic_blocks);
+    let rendered = crate::blocks::module_text_with_blocks(
+        body.text,
+        &nested,
+        &mut |c| copies.push(c),
+        &mut synthetic_blocks,
+    );
     let text: &'a str = bump.texts.push_get(alloc::string::String::from(&rendered));
     let call = crate::task::key_of(cx.krate, body.key, "blocks", "", 0);
     // Copied tokens keep their indexes in the writing call's input, even when this
@@ -8351,13 +10185,16 @@ fn prepare_block<'a>(
     let origins = (|| {
         let of = body.marks.ok_or(OriginsError::Rewritten { what: "a block's module text" })?;
         let call_part = call_part.ok_or(OriginsError::Unplaced { call })??;
-        let at = crate::expansion_origins::offset_in(of.text, body.text).ok_or(OriginsError::InputNotInText { call })?;
+        let at = crate::expansion_origins::offset_in(of.text, body.text)
+            .ok_or(OriginsError::InputNotInText { call })?;
         let column_error = |error| OriginsError::Column { call: Some(call), error };
         let mut shifted = Vec::with_capacity(copies.len());
         for c in copies.iter() {
-            let from = at.checked_add(c.from).ok_or_else(|| column_error(blaze_expand::origin_column::ColumnError::TooLarge {
-                at: ((at) as usize).saturating_add((c.from) as usize),
-            }))?;
+            let from = at.checked_add(c.from).ok_or_else(|| {
+                column_error(blaze_expand::origin_column::ColumnError::TooLarge {
+                    at: ((at) as usize).saturating_add((c.from) as usize),
+                })
+            })?;
             shifted.push(crate::crate_roots::Copied { from, ..*c });
         }
         let column = crate::crate_roots::remap(of.column, &shifted).map_err(column_error)?;
@@ -8367,7 +10204,9 @@ fn prepare_block<'a>(
             Ok(&*bump.bytes.push_get(bytes))
         }
     })();
-    let made: &'a ExpansionText<'a> = bump.expansions.push_get(alloc::boxed::Box::new(ExpansionText::new(text, outline(text, cx.edition), origins)));
+    let made: &'a ExpansionText<'a> = bump.expansions.push_get(alloc::boxed::Box::new(
+        ExpansionText::new(text, outline(text, cx.edition), origins),
+    ));
     let marks = match (body.marks, made.column) {
         (None, _) => None,
         (Some(_), Ok(column)) => Some(crate::crate_roots::TextMarks { text, column }),
@@ -8409,7 +10248,9 @@ struct BlockSource<'a> {
 impl<'a> BlockSource<'a> {
     fn of(writer: Option<HeldBodyWriter<'a>>) -> Self {
         Self {
-            call_part: writer.map(|w| w.made.origins.and_then(crate::expansion_origins::split).map(|(call, _)| call)),
+            call_part: writer.map(|w| {
+                w.made.origins.and_then(crate::expansion_origins::split).map(|(call, _)| call)
+            }),
             copied_file: writer.and_then(|w| w.made.copied_file),
         }
     }
@@ -8432,17 +10273,27 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
 ) {
     let BlockSource { call_part, copied_file } = source;
     let bump = base.bump;
-    let mut work: Vec<(crate::task::BodySrc<'a>, u32, Option<u32>)> = Vec::with_capacity(bodies.len());
+    let mut work: Vec<(crate::task::BodySrc<'a>, u32, Option<u32>)> =
+        Vec::with_capacity(bodies.len());
     work.extend(bodies.iter().map(|&b| (b, 0u32, copied_file)));
     // The prepared prefix mirrors the bottom of the original LIFO stack. New
     // children go above it and must all commit before the next prepared sibling.
     let mut ready = Vec::new();
     let mut inputs: Vec<(crate::task::BodySrc<'a>, u32)> = Vec::new();
-    let (krate, edition, tools, cfg, walked, procs) = (base.key, base.edition, base.root.tools.as_slice(), base.cfg, base.tree, base.expansion_procs());
+    let (krate, edition, tools, cfg, walked, procs) = (
+        base.key,
+        base.edition,
+        base.root.tools.as_slice(),
+        base.cfg,
+        base.tree,
+        base.expansion_procs(),
+    );
     let order = base.sources.attr_order();
     let context = || LowerCx { krate, tools, edition, cfg, walked, procs, harness: false, order };
     while !work.is_empty() {
-        if let Some((par, shared)) = parallel.filter(|_| work.len().saturating_sub(ready.len()) >= 4) {
+        if let Some((par, shared)) =
+            parallel.filter(|_| work.len().saturating_sub(ready.len()) >= 4)
+        {
             // The token streams may refer to the serial allocator. Strip them
             // before dispatch and retain the original body for lazy token moves.
             inputs.clear();
@@ -8451,13 +10302,14 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
                 (body, depth)
             }));
             let wave = inputs.as_slice();
-            par.map(wave.len(), |i| {
-                let (body, depth) = wave.get(i)?;
-                {
-                    prepare_block(context(), (body, *depth), call_part, shared)
-                        .map(Box::new)
-                }
-            }, &mut ready);
+            par.map(
+                wave.len(),
+                |i| {
+                    let (body, depth) = wave.get(i)?;
+                    { prepare_block(context(), (body, *depth), call_part, shared).map(Box::new) }
+                },
+                &mut ready,
+            );
         }
         let Some((body, block_depth, copied_file)) = work.pop() else { break };
         let mut prepared = if parallel.is_some() && work.len() < ready.len() {
@@ -8473,21 +10325,23 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
                 Some(result) => Some(result),
                 None => prepare_block(context(), (&body, block_depth), call_part, bump),
             };
-            let PreparedBlock { call, made, marks, copies, synthetic_blocks, mut out } = match result {
-                None => return,
-                Some(Err(note)) => {
-                    run.note(note);
-                    return;
-                }
-                Some(Ok(block)) => block,
-            };
+            let PreparedBlock { call, made, marks, copies, synthetic_blocks, mut out } =
+                match result {
+                    None => return,
+                    Some(Err(note)) => {
+                        run.note(note);
+                        return;
+                    }
+                    Some(Ok(block)) => block,
+                };
             let text = made.text;
             // Keep token copies body-relative. Only locations use file coordinates.
             // An external module in this batch starts a different file.
             let file_start = if copied_file == Some(body.loc.file) {
                 Some(body.loc.offset)
             } else {
-                run.files.get((body.loc.file) as usize)
+                run.files
+                    .get((body.loc.file) as usize)
                     .and_then(|file| crate::expansion_origins::offset_in(file.text, body.text))
             };
             // A body a macro wrote: the tokens that placed its text move with the same slices, so a
@@ -8496,14 +10350,20 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
             // `__impl_bitflags!`'s argument). A body outside the text they place is no
             // expansion's: none. Materialized lazily on first nested call or inner body inside the
             // block so blocks with only items/impls allocate zero token streams in `home_bump` (rule 11).
-            let moved_tokens: core::cell::OnceCell<Option<crate::nested_input::ExpansionTokens<'a>>> = core::cell::OnceCell::new();
+            let moved_tokens: core::cell::OnceCell<
+                Option<crate::nested_input::ExpansionTokens<'a>>,
+            > = core::cell::OnceCell::new();
             let make_moved_tokens = || {
                 *moved_tokens.get_or_init(|| {
                     let of = body.tokens.or_else(|| deferred_tokens.map(render_tokens))?;
                     let at = crate::expansion_origins::offset_in(of.text, body.text)?;
-                    let mut shifted: Vec<crate::crate_roots::Copied> = Vec::with_capacity(copies.len());
+                    let mut shifted: Vec<crate::crate_roots::Copied> =
+                        Vec::with_capacity(copies.len());
                     for c in copies.iter() {
-                        shifted.push(crate::crate_roots::Copied { from: c.from.checked_add(at)?, ..*c });
+                        shifted.push(crate::crate_roots::Copied {
+                            from: c.from.checked_add(at)?,
+                            ..*c
+                        });
                     }
                     Some(of.moved(text, &shifted, bump))
                 })
@@ -8514,7 +10374,18 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
                 FragmentTokens::None
             };
             let mods = out.mods_made.as_slice();
-            let place = Made { copies: file_start.map(|start| (start, copies.as_slice())), text, outline: &made.outline, at: Where::Expansion(body.loc), place: At::Expansion(call), dir: body.included_dir, written: body.written, marks, tokens: frag_tokens, synthetic_blocks: &synthetic_blocks };
+            let place = Made {
+                copies: file_start.map(|start| (start, copies.as_slice())),
+                text,
+                outline: &made.outline,
+                at: Where::Expansion(body.loc),
+                place: At::Expansion(call),
+                dir: body.included_dir,
+                written: body.written,
+                marks,
+                tokens: frag_tokens,
+                synthetic_blocks: &synthetic_blocks,
+            };
             for m in mods.iter() {
                 run.block_places.insert(shard_of_item_key(m.key), m.key, body.place);
             }
@@ -8522,7 +10393,12 @@ fn make_blocks<'a, S: SourceTexts<'a>, P: Par>(
             make_modules(base, run, body.module, mods, place, body.depth, &mut child_bodies);
             run.record_sites(&child_bodies);
             let next_block_depth = block_depth.saturating_add(1);
-            work.extend(child_bodies.iter().copied().map(|b| (b, next_block_depth, file_start.map(|_| body.loc.file))));
+            work.extend(
+                child_bodies
+                    .iter()
+                    .copied()
+                    .map(|b| (b, next_block_depth, file_start.map(|_| body.loc.file))),
+            );
             // The outermost block's `mod` declaration: dropped, so the body's module binds nothing.
             out.decls = DeclsBuilder::new();
             add_lowered(run, call, At::Expansion(call), body.included_dir, out);
@@ -8578,39 +10454,67 @@ impl<'a> EagerDriver<'_, 'a> {
     }
 
     /// `call` of `def`, its nested calls expanded first when it is eager.
-    fn expand(&self, def: Kept<'_>, call: &Call<'_>, cx: &impl ExpandCx) -> Result<blaze_expand::Expansion, ExpandNote<'a>> {
+    fn expand(
+        &self,
+        def: Kept<'_>,
+        call: &Call<'_>,
+        cx: &impl ExpandCx,
+    ) -> Result<blaze_expand::Expansion, ExpandNote<'a>> {
         let failed = |error| ExpandNote::Expand { macro_name: self.macro_name, error };
         let nested = match def.expand(call, cx).map_err(failed)? {
             Expanded::Expansion(expansion) => return Ok(expansion),
             Expanded::NeedsExpanded(nested) => nested,
         };
         // Only a function-like builtin is eager.
-        let CallKind::FnLike { args } = call.kind else { return Err(self.refused(self.macro_name, EagerRefusal::NotACall)) };
+        let CallKind::FnLike { args } = call.kind else {
+            return Err(self.refused(self.macro_name, EagerRefusal::NotACall));
+        };
         let answers = self.answers(args, &nested, call.site, cx)?;
         let mut refs: Vec<&TokenStream> = Vec::with_capacity(answers.len());
         refs.extend(answers.iter());
-        let again = Call { kind: CallKind::FnLike { args }, site: call.site, eager: blaze_expand::Eager { inside: call.eager.inside, answers: &refs } };
+        let again = Call {
+            kind: CallKind::FnLike { args },
+            site: call.site,
+            eager: blaze_expand::Eager { inside: call.eager.inside, answers: &refs },
+        };
         match def.expand(&again, cx).map_err(failed)? {
             Expanded::Expansion(expansion) => Ok(expansion),
-            Expanded::NeedsExpanded(_) => Err(self.refused(self.macro_name, EagerRefusal::AskedAgain)),
+            Expanded::NeedsExpanded(_) => {
+                Err(self.refused(self.macro_name, EagerRefusal::AskedAgain))
+            }
         }
     }
 
     /// The answers of the outer call's `nested` calls, in order.
-    fn answers(&self, outer: &TokenStream, nested: &[NestedCall], site: CallSite, cx: &impl ExpandCx) -> Result<Vec<TokenStream>, ExpandNote<'a>> {
+    fn answers(
+        &self,
+        outer: &TokenStream,
+        nested: &[NestedCall],
+        site: CallSite,
+        cx: &impl ExpandCx,
+    ) -> Result<Vec<TokenStream>, ExpandNote<'a>> {
         let mut root: Vec<TokenStream> = Vec::new();
         let mut stack: Vec<EagerFrame> = Vec::new();
         loop {
             // The top frame, once its nested calls are answered (or before it asked): expanded.
-            if let Some(top) = stack.last_mut().filter(|top| top.nested.as_ref().map_or(true, |n| top.answers.len() == n.len())) {
+            if let Some(top) = stack
+                .last_mut()
+                .filter(|top| top.nested.as_ref().map_or(true, |n| top.answers.len() == n.len()))
+            {
                 let (key, result) = {
                     let mut refs: Vec<&TokenStream> = Vec::with_capacity(top.answers.len());
                     refs.extend(top.answers.iter());
-                    let call = Call { kind: CallKind::FnLike { args: &top.input }, site: top.site, eager: blaze_expand::Eager { inside: Inside::EagerInput, answers: &refs } };
+                    let call = Call {
+                        kind: CallKind::FnLike { args: &top.input },
+                        site: top.site,
+                        eager: blaze_expand::Eager { inside: Inside::EagerInput, answers: &refs },
+                    };
                     (call_key(&top.def, &call).0, expand(&top.def, &call, cx))
                 };
                 let name = top.name;
-                match result.map_err(|error| ExpandNote::Expand { macro_name: self.macro_name, error })? {
+                match result
+                    .map_err(|error| ExpandNote::Expand { macro_name: self.macro_name, error })?
+                {
                     Expanded::Expansion(expansion) => {
                         // The nested call failed (`env!` of a variable not set, ..): its own
                         // reason, as a failed call's (rustc reports the nested call's error).
@@ -8626,8 +10530,12 @@ impl<'a> EagerDriver<'_, 'a> {
                             None => root.push(tokens),
                         }
                     }
-                    Expanded::NeedsExpanded(asked) if top.nested.is_none() => top.nested = Some(asked),
-                    Expanded::NeedsExpanded(_) => return Err(self.refused(name, EagerRefusal::AskedAgain)),
+                    Expanded::NeedsExpanded(asked) if top.nested.is_none() => {
+                        top.nested = Some(asked)
+                    }
+                    Expanded::NeedsExpanded(_) => {
+                        return Err(self.refused(name, EagerRefusal::AskedAgain));
+                    }
                 }
                 continue;
             }
@@ -8657,7 +10565,11 @@ impl<'a> EagerDriver<'_, 'a> {
                 (why_which, _) if self.opaque_template => {
                     let _ = why_which;
                     let mut empty = TokenStream::new();
-                    let kind = TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, spacing: Spacing::Alone };
+                    let kind = TokenKind::Literal {
+                        kind: LitKind::Str,
+                        suffix_len: 0,
+                        spacing: Spacing::Alone,
+                    };
                     if empty.push(kind, "", Ctx::root(site.edition)).is_err() {
                         return Err(self.refused(&path, EagerRefusal::Stream));
                     }
@@ -8672,14 +10584,25 @@ impl<'a> EagerDriver<'_, 'a> {
             let Ok(mut args) = input.copy(((inner.start) as usize)..((inner.end) as usize)) else {
                 return Err(self.refused(&path, EagerRefusal::Stream));
             };
-            let Some((path_start, path_end)) = usize::try_from(call.path.start).ok().zip(usize::try_from(call.path.end).ok()) else {
+            let Some((path_start, path_end)) =
+                usize::try_from(call.path.start).ok().zip(usize::try_from(call.path.end).ok())
+            else {
                 return Err(self.refused(&path, EagerRefusal::Stream));
             };
-            let Ok(child_site) = CallSite::from_path(input, path_start..path_end, &mut args, site.edition) else {
+            let Ok(child_site) =
+                CallSite::from_path(input, path_start..path_end, &mut args, site.edition)
+            else {
                 return Err(self.refused(&path, EagerRefusal::Stream));
             };
             let def = MacroDefinition::builtin_fn(which, self.def_at);
-            stack.push(EagerFrame { def, name: which.name(), input: args, site: child_site, nested: None, answers: Vec::new() });
+            stack.push(EagerFrame {
+                def,
+                name: which.name(),
+                input: args,
+                site: child_site,
+                nested: None,
+                answers: Vec::new(),
+            });
         }
     }
 }
@@ -8690,7 +10613,10 @@ fn eager_path_text(stream: &TokenStream, start: u32, end: u32) -> Option<String>
     for token in stream.tokens().get(((start) as usize)..((end) as usize))? {
         match token.kind {
             TokenKind::Ident { .. } => out.push_str(stream.text_of(token)),
-            TokenKind::Punct { .. } | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_) => out.push(':'),
+            TokenKind::Punct { .. }
+            | TokenKind::Literal { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_) => out.push(':'),
         }
     }
     Some(out)
@@ -8717,15 +10643,19 @@ pub fn definition_of<'m>(
         local_inner: if mac.local_inner { LocalInner::Yes } else { LocalInner::No },
         transparency: None,
     };
-    let lexed = |text: &str, what: Lexed| lex(text, edition).map_err(|error| ExpandNote::Lex { macro_name: mac.name, what, error });
+    let lexed = |text: &str, what: Lexed| {
+        lex(text, edition).map_err(|error| ExpandNote::Lex { macro_name: mac.name, what, error })
+    };
     Ok(match mac.body {
-        MacroBody::Rules(body) => MacroDefinition::rules(lexed(body, Lexed::Body)?, def_at).with_dollar_crate(mac.dollar_crate),
+        MacroBody::Rules(body) => MacroDefinition::rules(lexed(body, Lexed::Body)?, def_at)
+            .with_dollar_crate(mac.dollar_crate),
         MacroBody::Macro2 { params, body } => {
             let params = match params {
                 Some(p) => Some(lexed(p, Lexed::Parameters)?),
                 None => None,
             };
-            MacroDefinition::macro2(params, lexed(body, Lexed::Body)?, def_at).with_dollar_crate(mac.dollar_crate)
+            MacroDefinition::macro2(params, lexed(body, Lexed::Body)?, def_at)
+                .with_dollar_crate(mac.dollar_crate)
         }
         MacroBody::BuiltinFn(name) => match BuiltinFn::of_library(name) {
             Some(which) => MacroDefinition::builtin_fn(which, def_at),
@@ -8737,21 +10667,36 @@ pub fn definition_of<'m>(
                 None => return Err(ExpandNote::BuiltinUnknown { name: mac.name }),
             }
         }
-        MacroBody::BuiltinDerive { .. } => return Err(ExpandNote::BuiltinOtherCalled { shape: CallShape::Derive, macro_name: mac.name }),
+        MacroBody::BuiltinDerive { .. } => {
+            return Err(ExpandNote::BuiltinOtherCalled {
+                shape: CallShape::Derive,
+                macro_name: mac.name,
+            });
+        }
         // `#[global_allocator]` is the one built-in attribute blaze-expand writes (its four
         // allocator symbols beside the static); the rest stay refused by name.
-        MacroBody::BuiltinOther(CallShape::Attr) if shape == CallShape::Attr && mac.name == BuiltinAttr::GlobalAllocator.name() => {
+        MacroBody::BuiltinOther(CallShape::Attr)
+            if shape == CallShape::Attr && mac.name == BuiltinAttr::GlobalAllocator.name() =>
+        {
             MacroDefinition::builtin_attr(BuiltinAttr::GlobalAllocator, def_at)
         }
-        MacroBody::BuiltinOther(shape) => return Err(ExpandNote::BuiltinOtherCalled { shape, macro_name: mac.name }),
+        MacroBody::BuiltinOther(shape) => {
+            return Err(ExpandNote::BuiltinOtherCalled { shape, macro_name: mac.name });
+        }
         MacroBody::Proc { kind, helpers } => {
             // No runner holds its crate: the call has no definition here.
-            let Some(runner) = runner else { return Err(ExpandNote::NoDefinition { shape, name: mac.name }) };
+            let Some(runner) = runner else {
+                return Err(ExpandNote::NoDefinition { shape, name: mac.name });
+            };
             let mut names: Vec<&str> = Vec::new();
             names.extend(ProcAttr::helper_names(helpers));
             let at = DefAt { site: DefSite { krate: runner, module: None }, ..def_at };
-            MacroDefinition::proc_macro(runner, kind, mac.name, &names, at)
-                .map_err(|error| ExpandNote::Expand { macro_name: mac.name, error: ExpandError::Stream { stream: None, error } })?
+            MacroDefinition::proc_macro(runner, kind, mac.name, &names, at).map_err(|error| {
+                ExpandNote::Expand {
+                    macro_name: mac.name,
+                    error: ExpandError::Stream { stream: None, error },
+                }
+            })?
         }
     })
 }
@@ -8776,7 +10721,13 @@ fn same_spelling(a: &str, b: &str) -> bool {
 }
 
 /// A fragment's tables added to the run's.
-fn add_lowered<'a>(run: &Run<'a, '_>, owner: ItemKey, at: At, dir: Option<&'a str>, out: Lowered<'a>) {
+fn add_lowered<'a>(
+    run: &Run<'a, '_>,
+    owner: ItemKey,
+    at: At,
+    dir: Option<&'a str>,
+    out: Lowered<'a>,
+) {
     if !out.macros.is_empty() && run.shadowed_init.0.load(Ordering::Acquire) {
         let mut shadowed = run.shadowed_macros.0.write();
         if shadowed.initialized {
@@ -8845,12 +10796,22 @@ fn place_of<'r, 'a: 'r, S>(
 }
 
 /// The file at `path`, read and outlined the first time a module names it.
-fn file_at<'a, S: SourceTexts<'a>>(base: &Base<'_, 'a, S>, run: &Run<'a, '_>, path: &str) -> Option<(u32, &'a SourceFile<'a>)> {
+fn file_at<'a, S: SourceTexts<'a>>(
+    base: &Base<'_, 'a, S>,
+    run: &Run<'a, '_>,
+    path: &str,
+) -> Option<(u32, &'a SourceFile<'a>)> {
     register_file(base, run, path, FileUse::Module, || base.sources.read(base.index, path))
 }
 
 /// Module discovery and token includes publish into the same append-only file table.
-fn register_file<'a, S>(base: &Base<'_, 'a, S>, run: &Run<'a, '_>, path: &str, usage: FileUse, read: impl FnOnce() -> Option<&'a str>) -> Option<(u32, &'a SourceFile<'a>)> {
+fn register_file<'a, S>(
+    base: &Base<'_, 'a, S>,
+    run: &Run<'a, '_>,
+    path: &str,
+    usage: FileUse,
+    read: impl FnOnce() -> Option<&'a str>,
+) -> Option<(u32, &'a SourceFile<'a>)> {
     run.files.get_or_add(path, usage, || {
         let text = read()?;
         let path = keep(path, base.bump);
@@ -8858,7 +10819,12 @@ fn register_file<'a, S>(base: &Base<'_, 'a, S>, run: &Run<'a, '_>, path: &str, u
         let file = file_of(
             path,
             text,
-            blaze_zir::file_items::outline_with_defaults(text, base.edition, blaze_zir::Bodies::Skipped, file_defaults),
+            blaze_zir::file_items::outline_with_defaults(
+                text,
+                base.edition,
+                blaze_zir::Bodies::Skipped,
+                file_defaults,
+            ),
             base.shown_from,
             base.bump,
         );
@@ -8904,93 +10870,132 @@ fn make_modules<'c, 'a, S: SourceTexts<'a>>(
             Some(included) if parent == top => (included, included),
             Some(_) | None => (dir, path_dir),
         };
-        let (fragment_of, item, mdir, mpdir): (Made<'c, 'a>, Option<ItemIndex>, &'a str, &'a str) = if m.inline {
-            // A synthetic block module emitted by `expanded_blocks::render` is an anonymous scope,
-            // never a folder segment: rustc (`DirectoryOwnership::UnownedViaBlock`) resolves both
-            // `#[path]` and nested inline modules inside a block against the enclosing module's
-            // `path_dir`. Identified structurally by its rendered name offset rather than by name
-            // prefix so a genuine user/macro `mod __blaze_block_*` keeps its own folder segment.
-            // For any real inline module, `#[path]` resolves against `path_dir` and a bare `mod m`
-            // against `dir`, matching `walk` (`task/lower.rs`).
-            let d = if m.origin.is_block() {
-                keep(path_dir, bump)
-            } else {
-                let d = match m.path_attr {
-                    Some(p) => joined(path_dir, &[p]),
-                    None => joined(dir, &[m.name]),
+        let (fragment_of, item, mdir, mpdir): (Made<'c, 'a>, Option<ItemIndex>, &'a str, &'a str) =
+            if m.inline {
+                // A synthetic block module emitted by `expanded_blocks::render` is an anonymous scope,
+                // never a folder segment: rustc (`DirectoryOwnership::UnownedViaBlock`) resolves both
+                // `#[path]` and nested inline modules inside a block against the enclosing module's
+                // `path_dir`. Identified structurally by its rendered name offset rather than by name
+                // prefix so a genuine user/macro `mod __blaze_block_*` keeps its own folder segment.
+                // For any real inline module, `#[path]` resolves against `path_dir` and a bare `mod m`
+                // against `dir`, matching `walk` (`task/lower.rs`).
+                let d = if m.origin.is_block() {
+                    keep(path_dir, bump)
+                } else {
+                    let d = match m.path_attr {
+                        Some(p) => joined(path_dir, &[p]),
+                        None => joined(dir, &[m.name]),
+                    };
+                    keep(&d, bump)
                 };
-                keep(&d, bump)
-            };
-            (made, Some(m.item), d, d)
-        } else {
-            let sub = keep(&joined(dir, &[m.name]), bump);
-            let (file, mdir, mpdir) = if let Some(p) = m.path_attr {
-                let target = joined(path_dir, &[p]);
-                let parent_dir = keep(containing_dir(&target), bump);
-                let Some(file) = file_at(base, run, &target) else {
-                    note(MadeNote::FileNotFound { path: keep(&target, bump) });
-                    continue;
-                };
-                (file, parent_dir, parent_dir)
+                (made, Some(m.item), d, d)
             } else {
-                let mut bl_name = String::new();
-                bl_name.push_str(m.name);
-                bl_name.push_str(".bl");
-                let mut rs_name = String::new();
-                rs_name.push_str(m.name);
-                rs_name.push_str(".rs");
-                let a_bl = joined(dir, &[&*bl_name]);
-                let a_rs = joined(dir, &[&*rs_name]);
-                let b_bl = joined(dir, &[m.name, "mod.bl"]);
-                let b_rs = joined(dir, &[m.name, "mod.rs"]);
-                let f_a_bl = file_at(base, run, &a_bl);
-                let f_a_rs = file_at(base, run, &a_rs);
-                let f_b_bl = file_at(base, run, &b_bl);
-                let f_b_rs = file_at(base, run, &b_rs);
-                match (f_a_bl, f_a_rs, f_b_bl, f_b_rs) {
-                    (Some(_), Some(_), _, _) => {
-                        note(MadeNote::AmbiguousFiles { first: keep(&a_bl, bump), second: keep(&a_rs, bump) });
+                let sub = keep(&joined(dir, &[m.name]), bump);
+                let (file, mdir, mpdir) = if let Some(p) = m.path_attr {
+                    let target = joined(path_dir, &[p]);
+                    let parent_dir = keep(containing_dir(&target), bump);
+                    let Some(file) = file_at(base, run, &target) else {
+                        note(MadeNote::FileNotFound { path: keep(&target, bump) });
                         continue;
-                    }
-                    (_, _, Some(_), Some(_)) => {
-                        note(MadeNote::AmbiguousFiles { first: keep(&b_bl, bump), second: keep(&b_rs, bump) });
-                        continue;
-                    }
-                    (Some(_), None, Some(_), None) => {
-                        note(MadeNote::AmbiguousFiles { first: keep(&a_bl, bump), second: keep(&b_bl, bump) });
-                        continue;
-                    }
-                    (Some(_), None, None, Some(_)) => {
-                        note(MadeNote::AmbiguousFiles { first: keep(&a_bl, bump), second: keep(&b_rs, bump) });
-                        continue;
-                    }
-                    (None, Some(_), Some(_), None) => {
-                        note(MadeNote::AmbiguousFiles { first: keep(&a_rs, bump), second: keep(&b_bl, bump) });
-                        continue;
-                    }
-                    (None, Some(file), None, Some(_)) => {
-                        // As in the source walk, diagnose both Rust files and take x.rs.
-                        match base.both_files {
-                            Some(locations) => locations.lock().push(m.loc),
-                            None => note(MadeNote::AmbiguousFiles { first: keep(&a_rs, bump), second: keep(&b_rs, bump) }),
+                    };
+                    (file, parent_dir, parent_dir)
+                } else {
+                    let mut bl_name = String::new();
+                    bl_name.push_str(m.name);
+                    bl_name.push_str(".bl");
+                    let mut rs_name = String::new();
+                    rs_name.push_str(m.name);
+                    rs_name.push_str(".rs");
+                    let a_bl = joined(dir, &[&*bl_name]);
+                    let a_rs = joined(dir, &[&*rs_name]);
+                    let b_bl = joined(dir, &[m.name, "mod.bl"]);
+                    let b_rs = joined(dir, &[m.name, "mod.rs"]);
+                    let f_a_bl = file_at(base, run, &a_bl);
+                    let f_a_rs = file_at(base, run, &a_rs);
+                    let f_b_bl = file_at(base, run, &b_bl);
+                    let f_b_rs = file_at(base, run, &b_rs);
+                    match (f_a_bl, f_a_rs, f_b_bl, f_b_rs) {
+                        (Some(_), Some(_), _, _) => {
+                            note(MadeNote::AmbiguousFiles {
+                                first: keep(&a_bl, bump),
+                                second: keep(&a_rs, bump),
+                            });
+                            continue;
                         }
-                        (file, sub, keep(dir, bump))
+                        (_, _, Some(_), Some(_)) => {
+                            note(MadeNote::AmbiguousFiles {
+                                first: keep(&b_bl, bump),
+                                second: keep(&b_rs, bump),
+                            });
+                            continue;
+                        }
+                        (Some(_), None, Some(_), None) => {
+                            note(MadeNote::AmbiguousFiles {
+                                first: keep(&a_bl, bump),
+                                second: keep(&b_bl, bump),
+                            });
+                            continue;
+                        }
+                        (Some(_), None, None, Some(_)) => {
+                            note(MadeNote::AmbiguousFiles {
+                                first: keep(&a_bl, bump),
+                                second: keep(&b_rs, bump),
+                            });
+                            continue;
+                        }
+                        (None, Some(_), Some(_), None) => {
+                            note(MadeNote::AmbiguousFiles {
+                                first: keep(&a_rs, bump),
+                                second: keep(&b_bl, bump),
+                            });
+                            continue;
+                        }
+                        (None, Some(file), None, Some(_)) => {
+                            // As in the source walk, diagnose both Rust files and take x.rs.
+                            match base.both_files {
+                                Some(locations) => locations.lock().push(m.loc),
+                                None => note(MadeNote::AmbiguousFiles {
+                                    first: keep(&a_rs, bump),
+                                    second: keep(&b_rs, bump),
+                                }),
+                            }
+                            (file, sub, keep(dir, bump))
+                        }
+                        (Some(file), None, None, None) | (None, Some(file), None, None) => {
+                            (file, sub, keep(dir, bump))
+                        }
+                        (None, None, Some(file), None) | (None, None, None, Some(file)) => {
+                            (file, sub, sub)
+                        }
+                        (None, None, None, None) => {
+                            note(MadeNote::FileNotFound { path: keep(&b_rs, bump) });
+                            continue;
+                        }
                     }
-                    (Some(file), None, None, None) | (None, Some(file), None, None) => (file, sub, keep(dir, bump)),
-                    (None, None, Some(file), None) | (None, None, None, Some(file)) => (file, sub, sub),
-                    (None, None, None, None) => {
-                        note(MadeNote::FileNotFound { path: keep(&b_rs, bump) });
-                        continue;
-                    }
+                };
+                let (at, file) = file;
+                if !file_attrs(base.cfg, &file.outline, file.text).cfg_ok {
+                    note(MadeNote::CfgOff);
+                    continue;
                 }
+                (
+                    Made {
+                        copies: None,
+                        text: file.text,
+                        outline: &file.outline,
+                        at: Where::File(at),
+                        place: At::File(at),
+                        dir: None,
+                        written: file.path,
+                        marks: None,
+                        tokens: FragmentTokens::None,
+                        synthetic_blocks: &[],
+                    },
+                    None,
+                    mdir,
+                    mpdir,
+                )
             };
-            let (at, file) = file;
-            if !file_attrs(base.cfg, &file.outline, file.text).cfg_ok {
-                note(MadeNote::CfgOff);
-                continue;
-            }
-            (Made { copies: None, text: file.text, outline: &file.outline, at: Where::File(at), place: At::File(at), dir: None, written: file.path, marks: None, tokens: FragmentTokens::None, synthetic_blocks: &[] }, None, mdir, mpdir)
-        };
         let fragment = Fragment {
             synthetic_blocks: fragment_of.synthetic_blocks,
             module: m.key,
@@ -9009,10 +11014,18 @@ fn make_modules<'c, 'a, S: SourceTexts<'a>>(
         };
         let mut out = crate::task::lower_with_copies(
             LowerCx {
-                krate: base.key, tools: &base.root.tools, edition: base.edition, cfg: base.cfg, walked: base.tree,
-                procs: base.expansion_procs(), harness: false, order: base.sources.attr_order(),
+                krate: base.key,
+                tools: &base.root.tools,
+                edition: base.edition,
+                cfg: base.cfg,
+                walked: base.tree,
+                procs: base.expansion_procs(),
+                harness: false,
+                order: base.sources.attr_order(),
             },
-            fragment, fragment_of.copies, bump,
+            fragment,
+            fragment_of.copies,
+            bump,
         );
         bodies.extend(out.bodies.iter().copied());
         let mut path = String::with_capacity(parent_path.len() + 2 + m.name.len());
@@ -9021,7 +11034,12 @@ fn make_modules<'c, 'a, S: SourceTexts<'a>>(
         path.push_str(m.name);
         let module = MadeModule {
             origin: m.origin,
-            info: ModuleInfo { krate: base.key, parent: Some(parent), name: Some(m.name), no_implicit_prelude: m.no_implicit_prelude },
+            info: ModuleInfo {
+                krate: base.key,
+                parent: Some(parent),
+                name: Some(m.name),
+                no_implicit_prelude: m.no_implicit_prelude,
+            },
             decls: core::mem::replace(&mut out.decls, DeclsBuilder::new()),
             in_body: in_body || m.origin.is_block(),
             path: keep(&path, bump),
@@ -9047,7 +11065,9 @@ pub struct FrozenCrateNames<'a>(&'a CrateNames<'a>);
 impl<'a> FrozenCrateNames<'a> {
     /// Encode the names section into an owned buffer.
     #[inline]
-    pub fn encode_names(&self) -> Result<blaze_surface::RecordBytes, crate::names_record::NamesRecordError> {
+    pub fn encode_names(
+        &self,
+    ) -> Result<blaze_surface::RecordBytes, crate::names_record::NamesRecordError> {
         crate::names_record::encode(self.0)
     }
 
@@ -9142,7 +11162,8 @@ impl<'a, F: Fn(usize) -> T, T> ParMapWork<'a, F, T> {
 
 #[cfg(test)]
 #[test]
-fn file_place_tracks_the_included_file_across_git_packages() -> Result<(), blaze_expand::seen::RepoDirError<'static>> {
+fn file_place_tracks_the_included_file_across_git_packages()
+-> Result<(), blaze_expand::seen::RepoDirError<'static>> {
     use crate::crate_env::{BinNames, CrateEnv, EnvFacts};
     use blaze_expand::seen::SeenRoot;
 
@@ -9173,7 +11194,10 @@ fn file_place_tracks_the_included_file_across_git_packages() -> Result<(), blaze
         let source = file_of(path, "", outline("", Edition::E2021), package, bump);
         let file = ExpansionFile::new(&source, 0);
         let cache = core::cell::OnceCell::new();
-        assert_eq!(file.place(PlaceOf::File, None, Some(&env), &cache), Ok(HostPlace::Text(expected)));
+        assert_eq!(
+            file.place(PlaceOf::File, None, Some(&env), &cache),
+            Ok(HostPlace::Text(expected))
+        );
     }
     Ok(())
 }
@@ -9204,11 +11228,16 @@ pub(crate) mod parallel_determinism_tests {
         let local = alloc::rc::Rc::new(core::cell::Cell::new(0));
         let slots = [UnsafeCell::new(None), UnsafeCell::new(None)];
         let next = AtomicUsize::new(usize::MAX);
-        let work = ParMapWork::new(&|_| {
-            local.set(local.get() + 1);
-            next.store(0, Ordering::Relaxed);
-            local.clone()
-        }, &slots, &next, 0);
+        let work = ParMapWork::new(
+            &|_| {
+                local.set(local.get() + 1);
+                next.store(0, Ordering::Relaxed);
+                local.clone()
+            },
+            &slots,
+            &next,
+            0,
+        );
         std::thread::scope(|scope| {
             scope.spawn(move || work.drain());
             work.drain();
@@ -9225,10 +11254,15 @@ pub(crate) mod parallel_determinism_tests {
         let slots = [UnsafeCell::new(Some(local.clone())), UnsafeCell::new(None)];
         let next = AtomicUsize::new(0);
         let failed = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
-            ParMapWork::new(&|i| {
-                assert_eq!(i, 0);
-                local.clone()
-            }, &slots, &next, 1)
+            ParMapWork::new(
+                &|i| {
+                    assert_eq!(i, 0);
+                    local.clone()
+                },
+                &slots,
+                &next,
+                1,
+            )
         }));
         assert!(failed.is_err());
         assert_eq!(next.load(Ordering::Relaxed), 0);
@@ -9311,7 +11345,8 @@ pub(crate) mod parallel_determinism_tests {
             let stage = self.stage.load(Ordering::Relaxed);
             self.mapped_stages.fetch_or(1 << stage, Ordering::Relaxed);
             if stage == stage_index(Stage::Solve) {
-                self.mapped_parts.fetch_or(1 << self.part.load(Ordering::Relaxed), Ordering::Relaxed);
+                self.mapped_parts
+                    .fetch_or(1 << self.part.load(Ordering::Relaxed), Ordering::Relaxed);
             }
             if stage == stage_index(Stage::Expand) {
                 self.par_waves.fetch_add(1, Ordering::Relaxed);
@@ -9337,7 +11372,6 @@ pub(crate) mod parallel_determinism_tests {
                 out.push(slot.get_mut().take().expect("map left an empty slot"));
             }
         }
-
     }
 
     struct FixtureSources<'a>(&'a [(&'a str, &'a str)]);
@@ -9391,7 +11425,11 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                 name: "parallel_kept",
                 key: CrateItemKey(ContentId::of("parallel kept waves", b"crate")),
                 edition: Edition::E2021,
-                implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+                implicit: Implicit {
+                    std: StdIs::Rust,
+                    prelude: Prelude::Rust(edition::Edition::Edition2021),
+                    proc_macro: false,
+                },
                 root: files[0].0,
                 shown_from: "/pkg",
                 features: &[],
@@ -9404,20 +11442,40 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                 let storage = ScopeStorage::default();
                 let bump = &storage;
                 let prepares = &Prepares::new();
-                let kept = crate::expansions::KeptExpansions::open(producer, earlier.map(|bytes| aligned(bytes, bump))).expect("kept set");
-                let graph = graph_of(core::slice::from_ref(&input), Sysroot::default()).expect("graph");
+                let kept = crate::expansions::KeptExpansions::open(
+                    producer,
+                    earlier.map(|bytes| aligned(bytes, bump)),
+                )
+                .expect("kept set");
+                let graph =
+                    graph_of(core::slice::from_ref(&input), Sysroot::default()).expect("graph");
                 let by_prefix = HashMap::with_hasher(foldhash::fast::FixedState::default());
                 let built = Built { crates: &[None], by_prefix: &by_prefix, asked: None };
                 let par = ThreadPar::new(workers);
                 let names = resolve_one_with(
-                    &graph, &input, CrateId(0), 0, &built, &sources, &par, prepares, &kept,
+                    &graph,
+                    &input,
+                    CrateId(0),
+                    0,
+                    &built,
+                    &sources,
+                    &par,
+                    prepares,
+                    &kept,
                     ResolveOpts { write_inner: false, parallel: workers > 1, par_workers: workers },
                     bump,
-                ).expect("resolve");
+                )
+                .expect("resolve");
                 if workers > 1 {
-                    assert!(par.par_waves.load(Ordering::Relaxed) > 0, "an expansion wave must run through the batched map");
+                    assert!(
+                        par.par_waves.load(Ordering::Relaxed) > 0,
+                        "an expansion wave must run through the batched map"
+                    );
                     if fixture == TWO {
-                        assert!(par.two_call_waves.load(Ordering::Relaxed) > 0, "the two derives must run in a single batch");
+                        assert!(
+                            par.two_call_waves.load(Ordering::Relaxed) > 0,
+                            "the two derives must run in a single batch"
+                        );
                     }
                 }
                 // Compare the worker-facing API with the direct serial encoders
@@ -9434,7 +11492,8 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                             assert_eq!(&bytes[..], want_names);
                         });
                         scope.spawn(move || {
-                            let bytes = frozen.encode_items(true, &crate::items_record::SerialItemsPar)
+                            let bytes = frozen
+                                .encode_items(true, &crate::items_record::SerialItemsPar)
                                 .expect("frozen items record");
                             assert_eq!(&bytes[..], want_items);
                         });
@@ -9448,9 +11507,12 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                 };
                 let kept_bytes = kept.record().expect("kept record");
                 if fixture == MIXED {
-                    assert!(names.expansions.iter().any(|(_, expansion)| {
-                        expansion.made.map_or(false, |made| made.text.contains("__rust_alloc"))
-                    }), "the attribute macro must expand");
+                    assert!(
+                        names.expansions.iter().any(|(_, expansion)| {
+                            expansion.made.map_or(false, |made| made.text.contains("__rust_alloc"))
+                        }),
+                        "the attribute macro must expand"
+                    );
                 }
                 (
                     <[_]>::to_vec(&names_bytes),
@@ -9536,7 +11598,8 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                     fn nested() {{ struct Local; impl Local {{ fn inner() {{}} }} }}\n\
                     E{i}::V0\n\
                 }}\n"
-            ).expect("fixture body");
+            )
+            .expect("fixture body");
             let body: &str = fixture_bump.texts.push_get(alloc::string::String::from(&body_s));
             file_entries.push((path, body));
         }
@@ -9545,7 +11608,11 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             name: "par_det_crate",
             key: CrateItemKey(ContentId::of("blaze-scope par determinism", b"crate")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -9555,16 +11622,22 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             script: None,
         };
 
-        fn records<'n: 'b, 'b>(names: &CrateNames<'n>, bump: &'b ScopeStorage<'b>) -> (
-            blaze_surface::RecordBytes, blaze_surface::RecordBytes,
-            blaze_surface::RecordBytes, Vec<u8>,
+        fn records<'n: 'b, 'b>(
+            names: &CrateNames<'n>,
+            bump: &'b ScopeStorage<'b>,
+        ) -> (
+            blaze_surface::RecordBytes,
+            blaze_surface::RecordBytes,
+            blaze_surface::RecordBytes,
+            Vec<u8>,
         ) {
             use crate::names_cells::{Section, crate_table};
             let record = crate::names_record::encode(names).expect("names record");
             let items = crate::items_record::encode(names).expect("items record");
             let held = crate::held_bodies_record::write(names).expect("held bodies");
             let wholes = [(Section::Names, record.as_slice()), (Section::Items, items.as_slice())];
-            let cells = crate_table(names, &record, &items, &wholes, bump).expect("solved cell table");
+            let cells =
+                crate_table(names, &record, &items, &wholes, bump).expect("solved cell table");
             (record, items, held, cells)
         }
 
@@ -9575,19 +11648,38 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             // With parallelism disabled, even four available workers never receive a map.
             let serial = match scopes {
                 BlockScopes::Modules => resolve_crate_verified_with(
-                    &input, &[], Sysroot::default(), &sources, 0, &Serial, prepares,
-                    ResolveOpts::default(), bump,
+                    &input,
+                    &[],
+                    Sysroot::default(),
+                    &sources,
+                    0,
+                    &Serial,
+                    prepares,
+                    ResolveOpts::default(),
+                    bump,
                 ),
                 BlockScopes::Bodies => {
                     let driver = ThreadPar { scopes, reverse: true, ..ThreadPar::new(4) };
                     let result = resolve_crate_verified_with(
-                        &input, &[], Sysroot::default(), &sources, 0, &driver, prepares,
-                        ResolveOpts { write_inner: true, parallel: false, par_workers: 4 }, bump,
+                        &input,
+                        &[],
+                        Sysroot::default(),
+                        &sources,
+                        0,
+                        &driver,
+                        prepares,
+                        ResolveOpts { write_inner: true, parallel: false, par_workers: 4 },
+                        bump,
                     );
-                    assert_eq!(driver.map_calls.load(Ordering::Relaxed), 0, "map with parallel work disabled");
+                    assert_eq!(
+                        driver.map_calls.load(Ordering::Relaxed),
+                        0,
+                        "map with parallel work disabled"
+                    );
                     result
                 }
-            }.expect("serial resolve");
+            }
+            .expect("serial resolve");
             assert!(!serial.inner.is_empty());
             if scopes == BlockScopes::Bodies {
                 assert!(serial.names.bodies.iter().filter(|b| b.writer.is_none()).count() >= 20);
@@ -9601,15 +11693,31 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                     let local = &storage;
                     let par = ThreadPar { scopes, reverse, ..ThreadPar::new(4) };
                     let got = resolve_crate_verified_with(
-                        &input, &[], Sysroot::default(), &sources, 0, &par, &Prepares::new(),
-                        ResolveOpts { write_inner, parallel: true, par_workers: 4 }, local,
-                    ).expect("parallel resolve");
+                        &input,
+                        &[],
+                        Sysroot::default(),
+                        &sources,
+                        0,
+                        &par,
+                        &Prepares::new(),
+                        ResolveOpts { write_inner, parallel: true, par_workers: 4 },
+                        local,
+                    )
+                    .expect("parallel resolve");
                     // A second expansion wave must never mask a missing parallel phase.
                     for stage in [Stage::Lower, Stage::Decls, Stage::Expand, Stage::Write] {
-                        assert_ne!(par.mapped_stages.load(Ordering::Relaxed) & (1 << stage_index(stage)), 0, "{scopes:?} missed {stage:?}");
+                        assert_ne!(
+                            par.mapped_stages.load(Ordering::Relaxed) & (1 << stage_index(stage)),
+                            0,
+                            "{scopes:?} missed {stage:?}"
+                        );
                     }
                     for part in [NamesPart::Blocks, NamesPart::Scopes] {
-                        assert_ne!(par.mapped_parts.load(Ordering::Relaxed) & (1 << part_index(part)), 0, "{scopes:?} missed {part:?}");
+                        assert_ne!(
+                            par.mapped_parts.load(Ordering::Relaxed) & (1 << part_index(part)),
+                            0,
+                            "{scopes:?} missed {part:?}"
+                        );
                     }
                     assert_eq!(got.record[..], serial.record[..], "exports");
                     if write_inner {
@@ -9625,8 +11733,16 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
                     assert_eq!(got.names.expansions.len(), serial.names.expansions.len());
                     for (call, s_exp) in serial.names.expansions.iter() {
                         let p_exp = got.names.expansions.get(call).expect("missing expansion");
-                        assert_eq!(p_exp.made.map(|m| m.text), s_exp.made.map(|m| m.text), "expansion text for {call:?}");
-                        assert_eq!(p_exp.made.map(|m| m.origins), s_exp.made.map(|m| m.origins), "origins for {call:?}");
+                        assert_eq!(
+                            p_exp.made.map(|m| m.text),
+                            s_exp.made.map(|m| m.text),
+                            "expansion text for {call:?}"
+                        );
+                        assert_eq!(
+                            p_exp.made.map(|m| m.origins),
+                            s_exp.made.map(|m| m.origins),
+                            "origins for {call:?}"
+                        );
                     }
                 }
             }
@@ -9638,7 +11754,9 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
     fn a_wide_parallel_wave_matches_the_serial_items_record() {
         const CALLS: usize = 8;
         const ITEMS: usize = 2048;
-        let mut root_src = String::from("#![no_core]\nmacro_rules! wide { ($($name:ident)*) => { $(pub struct $name;)* }; }\n");
+        let mut root_src = String::from(
+            "#![no_core]\nmacro_rules! wide { ($($name:ident)*) => { $(pub struct $name;)* }; }\n",
+        );
         for c in 0..CALLS {
             root_src.push_str("wide!(");
             for i in 0..ITEMS {
@@ -9652,7 +11770,11 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
             name: "wide_crate",
             key: CrateItemKey(ContentId::of("blaze-scope parallel arena", b"crate")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -9680,58 +11802,120 @@ static ALLOC: Triple = Triple { a: 1, b: 2 };
         let storage = ScopeStorage::default();
         let par = ThreadPar::new(4);
         let done = resolve_crate_verified_with(
-            &input, &[], Sysroot::default(), &sources, 0, &par, &Prepares::new(),
-            ResolveOpts { write_inner: false, parallel: true, par_workers: 4 }, &storage,
-        ).expect("parallel resolve");
-        assert!(par.par_waves.load(Ordering::Relaxed) > 0, "the expansion wave ran through par.map");
+            &input,
+            &[],
+            Sysroot::default(),
+            &sources,
+            0,
+            &par,
+            &Prepares::new(),
+            ResolveOpts { write_inner: false, parallel: true, par_workers: 4 },
+            &storage,
+        )
+        .expect("parallel resolve");
+        assert!(
+            par.par_waves.load(Ordering::Relaxed) > 0,
+            "the expansion wave ran through par.map"
+        );
         let items = crate::items_record::encode(done.names).expect("parallel items record");
         assert_eq!(items[..], serial_items[..]);
     }
 
     #[test]
     fn same_crate_local_inner_marks_are_counted_as_indispensable() {
-        use blaze_expand::{Call, CallSite, Ctx, DefAt, DefSite, Export, LocalInner, MacroDefinition, Transparency, expand, lex};
+        use blaze_expand::{
+            Call, CallSite, Ctx, DefAt, DefSite, Export, LocalInner, MacroDefinition, Transparency,
+            expand, lex,
+        };
         let here = CrateItemKey(ContentId::of("resolve roots_written_for test", b"here"));
         let other = CrateItemKey(ContentId::of("resolve roots_written_for test", b"other"));
         struct NoCx;
         impl blaze_expand::ExpandCx for NoCx {
-            fn env(&self, _: &str) -> Result<Option<&str>, blaze_expand::HostError> { Ok(None) }
-            fn cfg(&self, _: &blaze_expand::TokenStream) -> Result<bool, blaze_expand::HostError> { Ok(false) }
-            fn include(&self, _: &str, _: blaze_expand::IncludeAs) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> { Ok(blaze_expand::Included::Missing) }
-            fn place(&self, _: blaze_expand::PlaceOf) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> { Ok(blaze_expand::Place::Number(1)) }
-            fn run_proc_macro(&self, _: &MacroDefinition, _: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
-                Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused })
+            fn env(&self, _: &str) -> Result<Option<&str>, blaze_expand::HostError> {
+                Ok(None)
+            }
+            fn cfg(&self, _: &blaze_expand::TokenStream) -> Result<bool, blaze_expand::HostError> {
+                Ok(false)
+            }
+            fn include(
+                &self,
+                _: &str,
+                _: blaze_expand::IncludeAs,
+            ) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> {
+                Ok(blaze_expand::Included::Missing)
+            }
+            fn place(
+                &self,
+                _: blaze_expand::PlaceOf,
+            ) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> {
+                Ok(blaze_expand::Place::Number(1))
+            }
+            fn run_proc_macro(
+                &self,
+                _: &MacroDefinition,
+                _: blaze_expand::ProcCall<'_>,
+            ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+                Err(blaze_expand::HostError {
+                    ask: blaze_expand::HostAsk::ProcMacro,
+                    why: blaze_expand::HostWhy::Refused,
+                })
             }
         }
-        let expand_one = |krate: CrateItemKey, local_inner: LocalInner, transparency: Option<Transparency>| {
-            let body = lex("() => { helper!(); };", Edition::E2021).expect("lexes");
-            let def = MacroDefinition::rules(
-                body,
-                DefAt { site: DefSite { krate, module: None }, edition: Edition::E2021, export: Export::Exported, local_inner, transparency },
-            );
-            let input = lex("", Edition::E2021).expect("lexes");
-            let site = CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) };
-            match expand(&def, &Call::fn_like(&input, site), &NoCx).expect("expands") {
-                blaze_expand::Expanded::Expansion(e) => e,
-                blaze_expand::Expanded::NeedsExpanded(_) => panic!("not eager"),
-            }
-        };
+        let expand_one =
+            |krate: CrateItemKey, local_inner: LocalInner, transparency: Option<Transparency>| {
+                let body = lex("() => { helper!(); };", Edition::E2021).expect("lexes");
+                let def = MacroDefinition::rules(
+                    body,
+                    DefAt {
+                        site: DefSite { krate, module: None },
+                        edition: Edition::E2021,
+                        export: Export::Exported,
+                        local_inner,
+                        transparency,
+                    },
+                );
+                let input = lex("", Edition::E2021).expect("lexes");
+                let site = CallSite {
+                    edition: Edition::E2021,
+                    panic_edition: Edition::E2021,
+                    ctx: Ctx::root(Edition::E2021),
+                };
+                match expand(&def, &Call::fn_like(&input, site), &NoCx).expect("expands") {
+                    blaze_expand::Expanded::Expansion(e) => e,
+                    blaze_expand::Expanded::NeedsExpanded(_) => panic!("not eager"),
+                }
+            };
 
         // Same-crate `local_inner_macros`: indispensable even with empty `roots` (`krate == here`)!
         let same_local_inner = expand_one(here, LocalInner::Yes, None);
-        assert!(roots_written_for(&[], &same_local_inner, here) > 0, "same-crate local_inner mark must be counted");
+        assert!(
+            roots_written_for(&[], &same_local_inner, here) > 0,
+            "same-crate local_inner mark must be counted"
+        );
 
         // Foreign `local_inner_macros`: also indispensable.
         let foreign_local_inner = expand_one(other, LocalInner::Yes, None);
-        assert!(roots_written_for(&[], &foreign_local_inner, here) > 0, "foreign local_inner mark must be counted");
+        assert!(
+            roots_written_for(&[], &foreign_local_inner, here) > 0,
+            "foreign local_inner mark must be counted"
+        );
 
         // Control: same-crate without `local_inner_macros` and no foreign `$crate` roots -> 0.
         let same_plain = expand_one(here, LocalInner::No, None);
-        assert_eq!(roots_written_for(&[], &same_plain, here), 0, "plain same-crate expansion needs no foreign root guard");
+        assert_eq!(
+            roots_written_for(&[], &same_plain, here),
+            0,
+            "plain same-crate expansion needs no foreign root guard"
+        );
 
         // Control: transparent mark with `local_inner_macros` does not count.
-        let transparent_local_inner = expand_one(here, LocalInner::Yes, Some(Transparency::Transparent));
-        assert_eq!(roots_written_for(&[], &transparent_local_inner, here), 0, "transparent mark is skipped");
+        let transparent_local_inner =
+            expand_one(here, LocalInner::Yes, Some(Transparency::Transparent));
+        assert_eq!(
+            roots_written_for(&[], &transparent_local_inner, here),
+            0,
+            "transparent mark is skipped"
+        );
 
         // Control: foreign `$crate` root in `roots` counts even without `local_inner_macros`.
         assert_eq!(roots_written_for(&[(0, other)], &same_plain, here), 1);

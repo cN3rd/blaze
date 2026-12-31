@@ -13,13 +13,11 @@
 //! --jobserver-auth=fifo:<fifo>, a token taken in the sandbox and returned by count; without a
 //! jobserver NUM_JOBS=1".
 
-
+use std::{env, path::Path, time::Duration};
 #[cfg(unix)]
-use std::{io::{ErrorKind, Read}, os::unix::fs::OpenOptionsExt};
 use std::{
-    env,
-    path::Path,
-    time::Duration,
+    io::{ErrorKind, Read},
+    os::unix::fs::OpenOptionsExt,
 };
 
 use blaze_build_script::{
@@ -55,14 +53,21 @@ fn child() {
         #[cfg(unix)]
         Some((_, path)) => {
             let nonblock = rustix::fs::OFlags::NONBLOCK.bits() as core::ffi::c_int;
-            match std::fs::OpenOptions::new().read(true).write(true).custom_flags(nonblock).open(path) {
+            match std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .custom_flags(nonblock)
+                .open(path)
+            {
                 Err(error) => format!("open refused: {error}"),
                 Ok(mut fifo) => {
                     let mut byte = [0u8; 1];
                     match fifo.read(&mut byte) {
                         Ok(1) => format!("took {}", byte[0] as char),
                         Ok(_) => "empty".to_owned(),
-                        Err(error) if error.kind() == ErrorKind::WouldBlock => "no token".to_owned(),
+                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                            "no token".to_owned()
+                        }
                         Err(error) => format!("read refused: {error}"),
                     }
                     // Exits keeping it, as a killed child would.
@@ -71,18 +76,25 @@ fn child() {
         }
     };
     let said = format!("NUM_JOBS={jobs}\nCARGO_MAKEFLAGS={flags}\ntoken={token}");
-    std::fs::write(format!("{out_dir}/jobs"), said).unwrap_or_else(|e| panic!("OUT_DIR/jobs: {e:?}"));
+    std::fs::write(format!("{out_dir}/jobs"), said)
+        .unwrap_or_else(|e| panic!("OUT_DIR/jobs: {e:?}"));
 }
 
-fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(std::string::String, u64)>) {
+fn run_once(
+    name: &str,
+    workers: Option<u32>,
+) -> (std::string::String, Option<(std::string::String, u64)>) {
     let root = std::env::temp_dir().join(format!("blaze-jobs-{}-{name}", std::process::id()));
     _ = std::fs::remove_dir_all(&root);
     for dir in ["package", "out", "shelf", "sdk/include", "work", "files"] {
         std::fs::create_dir_all(root.join(dir)).unwrap_or_else(|e| panic!("a test folder: {e:?}"));
     }
     let root = root.canonicalize().unwrap_or_else(|e| panic!("the folder's real path: {e:?}"));
-    let text = |dir: &str| root.join(dir).to_str().unwrap_or_else(|| panic!("a UTF-8 temp path")).to_owned();
-    let (package, out, shelf, sdk, work, files) = (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
+    let text = |dir: &str| {
+        root.join(dir).to_str().unwrap_or_else(|| panic!("a UTF-8 temp path")).to_owned()
+    };
+    let (package, out, shelf, sdk, work, files) =
+        (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
     let exe = std::env::current_exe()
         .unwrap_or_else(|e| panic!("the test binary: {e:?}"))
         .canonicalize()
@@ -90,7 +102,8 @@ fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(s
     let exe = exe.to_str().unwrap_or_else(|| panic!("a UTF-8 path")).to_owned();
     let server = workers.map(|n| {
         let workers = core::num::NonZeroU32::new(n).unwrap_or_else(|| panic!("a worker count"));
-        Jobserver::new(JobserverOpts { work: &work, workers, id: 1 }).unwrap_or_else(|e| panic!("{e}"))
+        Jobserver::new(JobserverOpts { work: &work, workers, id: 1 })
+            .unwrap_or_else(|e| panic!("{e}"))
     });
 
     let mut vars = Vec::new();
@@ -137,11 +150,14 @@ fn run_once(name: &str, workers: Option<u32>) -> (std::string::String, Option<(s
     let ran = run_script(&script).unwrap_or_else(|e| panic!("{e}"));
     // The file the script left is a stored file of the record: its bytes are in the file area
     // under its digest's lowercase hex.
-    let stored = ran.outputs.stored_file("jobs").unwrap_or_else(|| panic!("the script's OUT_DIR/jobs"));
+    let stored =
+        ran.outputs.stored_file("jobs").unwrap_or_else(|| panic!("the script's OUT_DIR/jobs"));
     let name = const_hex::display(&stored.sha256);
-    let said = std::string::String::from_utf8_lossy(&std::fs::read(format!("{files}/{name}"))
-        .unwrap_or_else(|e| panic!("the stored file in the area: {e:?}")))
-        .into_owned();
+    let said = std::string::String::from_utf8_lossy(
+        &std::fs::read(format!("{files}/{name}"))
+            .unwrap_or_else(|e| panic!("the stored file in the area: {e:?}")),
+    )
+    .into_owned();
     let served = server.map(|server| {
         let fifo = server.fifo().to_owned();
         let restored = server.restored().unwrap_or_else(|e| panic!("{e}"));
@@ -157,12 +173,18 @@ fn a_native_script_shares_the_commands_workers() {
     let (said, served) = run_once("shared", Some(6));
     let (fifo, restored) = served.unwrap_or_else(|| panic!("a jobserver"));
     let flags = format!("-j --jobserver-fds=fifo:{fifo} --jobserver-auth=fifo:{fifo}");
-    assert_eq!(said, format!("NUM_JOBS=6\nCARGO_MAKEFLAGS={flags}\ntoken=took +"), "what the native script was told and could do");
+    assert_eq!(
+        said,
+        format!("NUM_JOBS=6\nCARGO_MAKEFLAGS={flags}\ntoken=took +"),
+        "what the native script was told and could do"
+    );
     assert_eq!(restored, 1, "the token the script exited holding came back by count");
 
     // Control: no jobserver: one job, nothing to share.
     let (alone, none) = run_once("alone", None);
     assert!(none.is_none());
     assert_eq!(alone, "NUM_JOBS=1\nCARGO_MAKEFLAGS=unset\ntoken=no jobserver");
-    println!("native jobs: NUM_JOBS=6, CARGO_MAKEFLAGS={flags}, a token taken in the sandbox and returned by count; without a jobserver NUM_JOBS=1");
+    println!(
+        "native jobs: NUM_JOBS=6, CARGO_MAKEFLAGS={flags}, a token taken in the sandbox and returned by count; without a jobserver NUM_JOBS=1"
+    );
 }

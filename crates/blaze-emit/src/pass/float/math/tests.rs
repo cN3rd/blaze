@@ -32,5 +32,9 @@ fn encodings_match_the_arm_arm() {
     assert_eq!(fmadd(false, 0, 0, 1, 2), 0x1f01_0800);
     // `bfi x9, x10, #31, #1`: an `f32`'s sign bit (BFM immr 33).
     assert_eq!(bfi1(9, 10, 31), 0xb340_0000 | (33 << 16) | (10 << 5) | 9);
-    println!("{} encodings match: frintn d0, d0 = {:#010x}", cases.len(), fone(0b001000, true, 0, 0));
+    println!(
+        "{} encodings match: frintn d0, d0 = {:#010x}",
+        cases.len(),
+        fone(0b001000, true, 0, 0)
+    );
 }

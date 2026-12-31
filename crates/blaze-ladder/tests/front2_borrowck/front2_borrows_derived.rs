@@ -36,7 +36,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows_print::NotPrinted;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -85,7 +84,11 @@ fn control_moved() {
 
 /// The number on the printed flow's `findings N` line.
 fn findings(printed: &str) -> usize {
-    let line = printed.lines().rev().find(|l| l.starts_with("findings ")).unwrap_or_else(|| panic!("no `findings` line in:\n{printed}"));
+    let line = printed
+        .lines()
+        .rev()
+        .find(|l| l.starts_with("findings "))
+        .unwrap_or_else(|| panic!("no `findings` line in:\n{printed}"));
     crate::must_ok(line["findings ".len()..].trim().parse(), "a count")
 }
 
@@ -93,23 +96,34 @@ fn findings(printed: &str) -> usize {
 fn derived_and_fmt_bodies_printed() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let listed: Vec<(BodyRef<'_>, String, String)> = bodies
         .iter()
         .map(|(b, _)| {
             let (name, container) = match b {
-                BodyRef::Free(k) => (names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(), *k),
+                BodyRef::Free(k) => {
+                    (names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(), *k)
+                }
                 BodyRef::Member { name, container, .. } => (name.to_string(), *container),
             };
             let text = names.item_text(container).map(|t| t.text.to_string()).unwrap_or_default();
@@ -117,8 +131,17 @@ fn derived_and_fmt_bodies_printed() {
         })
         .collect();
     let one = |name: &str, text_has: &str| -> BodyRef<'_> {
-        let found: Vec<BodyRef<'_>> = listed.iter().filter(|(_, n, t)| n == name && t.contains(text_has)).map(|(b, _, _)| *b).collect();
-        assert_eq!(found.len(), 1, "one body `{name}` whose item text holds {text_has:?}; listed: {:?}", listed.iter().map(|(_, n, _)| n).collect::<Vec<_>>());
+        let found: Vec<BodyRef<'_>> = listed
+            .iter()
+            .filter(|(_, n, t)| n == name && t.contains(text_has))
+            .map(|(b, _, _)| *b)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "one body `{name}` whose item text holds {text_has:?}; listed: {:?}",
+            listed.iter().map(|(_, n, _)| n).collect::<Vec<_>>()
+        );
         found[0]
     };
 
@@ -139,13 +162,19 @@ fn derived_and_fmt_bodies_printed() {
     let eq = print("eq", one("eq", ""));
     let partial_cmp = print("partial_cmp", one("partial_cmp", ""));
     let write = print("write", one("fmt", "write!"));
-    let derived_fmt_body = crate::must_some(listed.iter().find(|(_, n, t)| n == "fmt" && !t.contains("write!")).map(|(b, _, _)| *b), "the derived `fmt`");
+    let derived_fmt_body = crate::must_some(
+        listed.iter().find(|(_, n, t)| n == "fmt" && !t.contains("write!")).map(|(b, _, _)| *b),
+        "the derived `fmt`",
+    );
     let derived_fmt = print("derived fmt", derived_fmt_body);
     let control_put = print("control_put", one("control_put", ""));
     let control_moved = print("control_moved", one("control_moved", ""));
 
     // The controls first: a fix that drops true findings fails here.
-    assert!(control_put >= 1, "control_put: a local's loan stored into `&mut &'a u8` must be found");
+    assert!(
+        control_put >= 1,
+        "control_put: a local's loan stored into `&mut &'a u8` must be found"
+    );
     assert_eq!(control_moved, 1, "control_moved: one use after a move");
     assert_eq!(eq, 0, "derived eq");
     assert_eq!(partial_cmp, 0, "derived partial_cmp");

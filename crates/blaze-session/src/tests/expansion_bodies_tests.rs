@@ -38,7 +38,11 @@ fn three_checks(good: &str, bad: &str) -> ((u32, u32, u32), std::string::String)
     write(root, "src/a.rs", good);
     let first = check(root);
     assert_eq!(first.failures, 0, "{}", first.profile);
-    assert!(first.words.iter().all(|w| !w.contains("not checked") && !w.contains("lists no body")), "the clean workspace notes a body unchecked: {:?}", first.words);
+    assert!(
+        first.words.iter().all(|w| !w.contains("not checked") && !w.contains("lists no body")),
+        "the clean workspace notes a body unchecked: {:?}",
+        first.words
+    );
     write(root, "src/a.rs", bad);
     let edited = check(root);
     assert_eq!(edited.failures, 0, "{}", edited.profile);
@@ -61,8 +65,13 @@ fn a_fn_a_module_level_macro_wrote_is_checked_at_its_call() {
     let (errors, after) = three_checks(WRITES_F, WRITES_BAD_F);
     assert_eq!(errors, (0, 1, 0), "the fn the macro wrote must be type checked:\n{after}");
     assert!(after.contains("\"types\""), "the error is the body's type error:\n{after}");
-    assert!(after.contains("{the expansion of `write_f!`}::f"), "the finding names the expansion's item:\n{after}");
-    std::println!("macro-written fn: errors {errors:?}, at the call, named {{the expansion of `write_f!`}}::f");
+    assert!(
+        after.contains("{the expansion of `write_f!`}::f"),
+        "the finding names the expansion's item:\n{after}"
+    );
+    std::println!(
+        "macro-written fn: errors {errors:?}, at the call, named {{the expansion of `write_f!`}}::f"
+    );
 }
 
 /// `getter!();` writes `impl S { pub fn get(&self) -> u8 { self.0 } }`: the member fn of an
@@ -74,7 +83,10 @@ fn an_impl_fn_a_macro_wrote_is_checked_at_its_call() {
     let (errors, after) = three_checks(WRITES_GET, WRITES_BAD_GET);
     assert_eq!(errors, (0, 1, 0), "the impl fn the macro wrote must be type checked:\n{after}");
     assert!(after.contains("\"types\""), "the error is the body's type error:\n{after}");
-    assert!(after.contains("{the expansion of `getter!`}::get"), "the finding names the expansion's item:\n{after}");
+    assert!(
+        after.contains("{the expansion of `getter!`}::get"),
+        "the finding names the expansion's item:\n{after}"
+    );
     std::println!("macro-written impl fn: errors {errors:?}");
 }
 
@@ -105,8 +117,15 @@ fn an_edit_of_the_macro_in_another_file_reruns_its_calls_check() {
     let undone = check(root);
     assert_eq!(undone.failures, 0, "{}", undone.profile);
     let errors = (first.errors, edited.errors, undone.errors);
-    assert_eq!(errors, (0, 1, 0), "the macro's edit in lib.rs must reach the check of its call in a.rs:\n{after}");
-    assert!(after.contains("{the expansion of `write_f!`}::f"), "the finding is the call's, naming the expansion's item:\n{after}");
+    assert_eq!(
+        errors,
+        (0, 1, 0),
+        "the macro's edit in lib.rs must reach the check of its call in a.rs:\n{after}"
+    );
+    assert!(
+        after.contains("{the expansion of `write_f!`}::f"),
+        "the finding is the call's, naming the expansion's item:\n{after}"
+    );
     std::println!("macro edited in another file: errors {errors:?}");
 }
 
@@ -121,7 +140,14 @@ fn a_method_written_by_a_macro_inside_an_impl_block_is_checked_at_its_call() {
     let good = "pub struct S(pub u8);\nmacro_rules! write_get {\n    () => {\n        pub fn get(&self) -> u8 { self.0 }\n    };\n}\nimpl S {\n    write_get!();\n}\n";
     let bad = "pub struct S(pub u8);\nmacro_rules! write_get {\n    () => {\n        pub fn get(&self) -> u16 { self.0 }\n    };\n}\nimpl S {\n    write_get!();\n}\n";
     let (errors, after) = three_checks(good, bad);
-    assert_eq!(errors, (0, 1, 0), "a method written by a macro inside an impl block must be type checked:\n{after}");
+    assert_eq!(
+        errors,
+        (0, 1, 0),
+        "a method written by a macro inside an impl block must be type checked:\n{after}"
+    );
     assert!(after.contains("\"types\""), "the error is the body's type error:\n{after}");
-    assert!(after.contains("{the expansion of `write_get!`}::get"), "the finding names the expansion's item:\n{after}");
+    assert!(
+        after.contains("{the expansion of `write_get!`}::get"),
+        "the finding names the expansion's item:\n{after}"
+    );
 }

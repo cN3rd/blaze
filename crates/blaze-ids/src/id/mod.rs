@@ -154,8 +154,15 @@ unsafe impl<A: Portable, B: Portable, C: Portable, D: Portable, E: Portable, F: 
     for (A, B, C, D, E, F)
 {
 }
-unsafe impl<A: Portable, B: Portable, C: Portable, D: Portable, E: Portable, F: Portable, G: Portable>
-    Portable for (A, B, C, D, E, F, G)
+unsafe impl<
+    A: Portable,
+    B: Portable,
+    C: Portable,
+    D: Portable,
+    E: Portable,
+    F: Portable,
+    G: Portable,
+> Portable for (A, B, C, D, E, F, G)
 {
 }
 unsafe impl<

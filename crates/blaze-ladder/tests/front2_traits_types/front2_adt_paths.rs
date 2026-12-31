@@ -82,16 +82,28 @@ enum Want2 {
 const BODIES: [(&str, Want2, &str); 12] = [
     ("c1", Want2::Clean, "`V::<u8>::new(1)` is a `V<u8, G>`: the left-out `A` takes its default"),
     ("c2", Want2::Clean, "the same against `V<u8>` in type position (`V<u8, G>`)"),
-    ("c3", Want2::Clean, "`V::<u8>::make(1)` with two `Mk` impls: `A` is the default `G`, not a variable left ambiguous"),
+    (
+        "c3",
+        Want2::Clean,
+        "`V::<u8>::make(1)` with two `Mk` impls: `A` is the default `G`, not a variable left ambiguous",
+    ),
     ("c4", Want2::Clean, "`V::new(1)`: nothing written, every parameter inferred"),
     ("c5", Want2::Clean, "`V::<u8> { .. }`: a struct expression's segment takes the default too"),
     ("c6", Want2::Clean, "`let x: V<u8>` in type position is `V<u8, G>`"),
-    ("c7", Want2::Clean, "type parameter `Err` does not shadow value-namespace `Result::Err` while `Err::mk()` still resolves the type param"),
+    (
+        "c7",
+        Want2::Clean,
+        "type parameter `Err` does not shadow value-namespace `Result::Err` while `Err::mk()` still resolves the type param",
+    ),
     ("c8", Want2::Clean, "const parameter `N` still resolves in value position"),
     ("n1", Want2::Count, "`V::<u8, G, u16>`: three arguments for two parameters"),
     ("n2", Want2::Count, "`P::<u8>`: `U` has no default"),
     ("n3", Want2::NoDefault, "`let x: W` in type position: `T` has no default"),
-    ("n4", Want2::NotAValue, "type parameter `T` alone in value position with no value `T` in scope still diagnoses E0423 NotAValue"),
+    (
+        "n4",
+        Want2::NotAValue,
+        "type parameter `T` alone in value position with no value `T` in scope still diagnoses E0423 NotAValue",
+    ),
 ];
 
 /// Expected line: `test adt_segment_takes_its_defaults ... ok`. Without
@@ -103,10 +115,18 @@ const BODIES: [(&str, Want2, &str); 12] = [
 fn adt_segment_takes_its_defaults() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/adp/src/main.rs".to_string(), PATHS.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "adp", dir: "/adp/", root: "/adp/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "adp",
+        dir: "/adp/",
+        root: "/adp/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -120,18 +140,26 @@ fn adt_segment_takes_its_defaults() {
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
     for &(name, want, proves) in BODIES.iter() {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         let lowered = match store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             Err(e) => Err(format!("no head: {e:?}")),
-            Ok(_) => lower_fn(&names, prepared, &mut front.keys, &mut store, key).map_err(|e| format!("does not lower: {e}")),
+            Ok(_) => lower_fn(&names, prepared, &mut front.keys, &mut store, key)
+                .map_err(|e| format!("does not lower: {e}")),
         };
         match (lowered, want) {
             (Ok(b), _) => bodies.push((name, b, want, proves)),
-            (Err(e), Want2::NoDefault) if e.contains("no default") => notes.push(format!("{name}: refused, as it must be: {e}")),
+            (Err(e), Want2::NoDefault) if e.contains("no default") => {
+                notes.push(format!("{name}: refused, as it must be: {e}"))
+            }
             (Err(e), _) => {
                 notes.push(format!("{name}: {e} ({proves})"));
                 failed.push(name.to_string());
@@ -142,17 +170,34 @@ fn adt_segment_takes_its_defaults() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, body, &scope), *want) {
-            (Ok(done), Want2::Clean) if done.diags.is_empty() => notes.push(format!("{name}: clean")),
-            (Err(CheckFail::Diags { diags, .. }), Want2::Count) if format!("{diags:?}").contains("GenericArgCount") => {
+            (Ok(done), Want2::Clean) if done.diags.is_empty() => {
+                notes.push(format!("{name}: clean"))
+            }
+            (Err(CheckFail::Diags { diags, .. }), Want2::Count)
+                if format!("{diags:?}").contains("GenericArgCount") =>
+            {
                 notes.push(format!("{name}: E0107, as it must be"))
             }
-            (Err(CheckFail::Diags { diags, .. }), Want2::NotAValue) if format!("{diags:?}").contains("NotAValue") => {
+            (Err(CheckFail::Diags { diags, .. }), Want2::NotAValue)
+                if format!("{diags:?}").contains("NotAValue") =>
+            {
                 notes.push(format!("{name}: E0423, as it must be"))
             }
             (Ok(done), _) => {
-                notes.push(format!("{name}: Ok with diagnostics {:?}; wanted {want:?} ({proves})", done.diags));
+                notes.push(format!(
+                    "{name}: Ok with diagnostics {:?}; wanted {want:?} ({proves})",
+                    done.diags
+                ));
                 failed.push(name.to_string());
             }
             (Err(CheckFail::Diags { diags, .. }), _) => {
@@ -165,5 +210,9 @@ fn adt_segment_takes_its_defaults() {
             }
         }
     }
-    assert!(failed.is_empty(), "bodies did not check as they must: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies did not check as they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

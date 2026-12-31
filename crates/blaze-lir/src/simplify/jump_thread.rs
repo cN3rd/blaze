@@ -29,7 +29,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
-
 use super::{
     SimplifyError,
     dce::{
@@ -134,11 +133,7 @@ struct Cfg {
 }
 
 impl Cfg {
-    fn build(
-        view: &View<'_>,
-    ) -> Result<Self, SimplifyError> {
-
-
+    fn build(view: &View<'_>) -> Result<Self, SimplifyError> {
         let blocks = view.blocks();
         let owner = scratch_owners(view);
         let inner = CfgAnalysis::build(view);
@@ -230,11 +225,7 @@ struct CrossUses {
 }
 
 impl CrossUses {
-    fn build(
-        view: &View<'_>,
-        cfg: &Cfg,
-    ) -> Self {
-
+    fn build(view: &View<'_>, cfg: &Cfg) -> Self {
         let len = view.len();
         let mut pairs = super::scratch_vec(0);
         for &b in cfg.inner.rpo.iter() {
@@ -2335,11 +2326,7 @@ fn eval_global_inst(
 /// Computes sound global static facts (integer constants, `null`, and provably non-null pointers,
 /// including loop-inductive `ptr_add` pointers from `slice::Iter::next`, plus `icmp`/`select`/
 /// bitwise folding over those facts).
-fn compute_global_vals(
-    view: &View<'_>,
-    cfg: &Cfg,
-) -> crate::GuardedVec<EvalVal> {
-
+fn compute_global_vals(view: &View<'_>, cfg: &Cfg) -> crate::GuardedVec<EvalVal> {
     let len = view.len();
     let mut vals = crate::simplify::scratch_filled(len, EvalVal::Unknown);
 
@@ -2559,12 +2546,7 @@ fn eval_block_terminator(
 
 /// Rewrites every terminator marked in `jump` into an unconditional `Op::Jump` and drops any
 /// blocks made unreachable, returning verified LIR.
-fn fold_terminators(
-    view: View<'_>,
-    jump: crate::GuardedVec<u32>,
-) -> Result<Func, SimplifyError> {
-
-
+fn fold_terminators(view: View<'_>, jump: crate::GuardedVec<u32>) -> Result<Func, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     let reached = reachable(&view, &jump);
@@ -2949,7 +2931,6 @@ struct PostScratch {
 
 impl PostScratch {
     fn new(blocks: usize) -> Self {
-
         Self {
             block_to_local: crate::simplify::scratch_filled(blocks, NONE),
             local_to_block: super::scratch_vec(0),
@@ -2989,8 +2970,6 @@ impl PostCfg {
         threaded: &[ThreadedEdge],
         scratch: &PostScratch,
     ) -> Option<Self> {
-
-
         let q_nodes = scratch.local_to_block.len();
         let offsets = q_nodes.checked_add(1)?;
         let mut succ_start = { alloc::vec::Vec::with_capacity(offsets) };
@@ -3074,20 +3053,16 @@ impl PostCfg {
             succ_start.push(to_u32(succs.len()))
         };
 
-        let post_cfg = CfgAnalysis::build_from_edges(
-            q_nodes,
-            0,
-            |u_local, emit| {
-                let ui = to_idx(u_local);
-                let s_s = to_idx(at(&succ_start, ui, 0));
-                let s_e = to_idx(at(&succ_start, ui + 1, 0));
-                if let Some(slice) = succs.get(s_s..s_e) {
-                    for &(to_local, _) in slice {
-                        emit(to_local);
-                    }
+        let post_cfg = CfgAnalysis::build_from_edges(q_nodes, 0, |u_local, emit| {
+            let ui = to_idx(u_local);
+            let s_s = to_idx(at(&succ_start, ui, 0));
+            let s_e = to_idx(at(&succ_start, ui + 1, 0));
+            if let Some(slice) = succs.get(s_s..s_e) {
+                for &(to_local, _) in slice {
+                    emit(to_local);
                 }
-            },
-        );
+            }
+        });
         if !post_cfg.dom_settled {
             return None;
         }
@@ -3146,7 +3121,6 @@ struct LiveDefs {
 
 impl LiveDefs {
     fn new(nodes: usize) -> Self {
-
         Self {
             heads: crate::simplify::scratch_filled(nodes, NONE),
             next: crate::simplify::scratch_filled(nodes, NONE),
@@ -3163,13 +3137,7 @@ impl LiveDefs {
         set_at(&mut self.owner, to_idx(block), block);
     }
 
-    fn place(
-        &mut self,
-        post: &PostCfg,
-        live: &[bool],
-        needed: &[u32],
-        m: u32,
-    ) -> Option<()> {
+    fn place(&mut self, post: &PostCfg, live: &[bool], needed: &[u32], m: u32) -> Option<()> {
         let cfg = &post.cfg;
         self.phis.clear();
         self.owner.fill(NONE);
@@ -3282,7 +3250,6 @@ fn plan_block_threading(
     local_buf: &mut alloc::vec::Vec<EvalVal>,
     post_scratch: &mut PostScratch,
 ) -> Option<BlockPlan> {
-
     let (view, cfg, cross, global_vals) =
         (analysis.view, analysis.cfg, analysis.cross, analysis.global_vals);
     if m_block == 0 || !cfg.reachable(m_block) || view.block_kind(Block(m_block)).is_landing() {
@@ -3466,13 +3433,7 @@ fn plan_block_threading(
     }
 
     threaded.sort_unstable_by_key(|e| (e.pred, e.ordinal));
-    let plan = plan_block_with_dom_post(
-        analysis,
-        m_block,
-        threaded,
-        hoisted,
-        post_scratch,
-    );
+    let plan = plan_block_with_dom_post(analysis, m_block, threaded, hoisted, post_scratch);
     post_scratch.clear_locals();
     plan
 }
@@ -3486,13 +3447,10 @@ fn plan_block_with_dom_post(
     mut hoisted: crate::GuardedVec<u32>,
     scratch: &PostScratch,
 ) -> Option<BlockPlan> {
-
-
     let (view, cfg, cross) = (analysis.view, analysis.cfg, analysis.cross);
     let params = view.params(Block(m_block));
     let term = view.terminator(Block(m_block));
-    let post =
-        PostCfg::build_dom_subgraph(view, cfg, m_block, &threaded, scratch)?;
+    let post = PostCfg::build_dom_subgraph(view, cfg, m_block, &threaded, scratch)?;
     let q_nodes = scratch.local_to_block.len();
     let m_local: u32 = 1;
 
@@ -3657,11 +3615,7 @@ impl Round<'_> {
 }
 
 /// Applies one round's non-interfering edges, promotions and hoisted constants.
-fn apply_round(
-    view: &View<'_>,
-    round: &Round<'_>,
-) -> Result<Func, SimplifyError> {
-
+fn apply_round(view: &View<'_>, round: &Round<'_>) -> Result<Func, SimplifyError> {
     let promotions = round.promotions;
     let hoisted = round.hoisted;
     let len = view.len();
@@ -4022,10 +3976,7 @@ fn has_uninit_args(view: &View<'_>) -> bool {
 /// Threads phi-discriminant branches (`br`/`switch` on integer tags or niche `null`/non-null
 /// pointers), collapses trivial forwarding blocks, and merges single-predecessor `jump` chains
 /// over `view` in `alloc`, returning verified LIR.
-pub fn thread_jumps(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
-
+pub fn thread_jumps(view: View<'_>) -> Result<Func, SimplifyError> {
     if view.blocks() == 0 {
         return Err(SimplifyError::Refused { inst: 0, what: "a function with no blocks" });
     }
@@ -4357,8 +4308,7 @@ mod tests {
 
         for n_val in [0u128, 1, 2, 5, 10, 50] {
             let expected = n_val * n_val.saturating_sub(1) / 2;
-            let before =
-                must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL), "eval input");
+            let before = must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL), "eval input");
             let after = must_ok_msg(run_in(v, &[Val::Int(n_val)], FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
@@ -4805,8 +4755,7 @@ mod tests {
 
         for n_val in [0u128, 1, 2, 5, 10] {
             let expected = n_val * (n_val + 9);
-            let before =
-                must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL), "eval input");
+            let before = must_ok_msg(run_in(input.view(), &[Val::Int(n_val)], FUEL), "eval input");
             let after = must_ok_msg(run_in(v, &[Val::Int(n_val)], FUEL), "eval output");
             assert_eq!(before, after, "semantics diverged for n={n_val}");
             assert!(
@@ -4890,7 +4839,6 @@ mod tests {
     /// a single exit (`icmp ne p, end`), plus evaluator equivalence via `run_in`.
     #[test]
     fn folds_slice_iter_nonnull_double_niche_branch_and_trap() {
-
         for step_flags in [Flags::INBOUNDS, Flags::NONE] {
             let mut b = Builder::<Full>::new(64);
             let mut ptr_param = Param::of(Ty::PTR);
@@ -5065,7 +5013,6 @@ mod tests {
     /// while preserving exact runtime semantics.
     #[test]
     fn folds_slice_iter_nonnull_switch_niche_tag() {
-
         // Real slice::Iter loop with `PtrAdd[INBOUNDS](p, 8)` + `Load` + `Switch` on niche tag.
         {
             let mut b = Builder::<Full>::new(64);
@@ -5213,7 +5160,6 @@ mod tests {
     ///    non-null so `tag == 0` is preserved.
     #[test]
     fn preserves_niche_zero_branch_for_nullable_raw_ptr() {
-
         // Control 1: nullable raw pointer (no `ParamFactsRec::NONNULL`).
         {
             let mut b = Builder::<Full>::new(64);
@@ -5739,7 +5685,6 @@ mod tests {
     ///    preserving the null check (`PtrAddr == 1`, `Br == 2`) while lowering `Switch -> Br`.
     #[test]
     fn folds_rotated_slice_iter_nonnull_switch_niche_tag() {
-
         // 1. Direct rotated `slice::fill` loop on `&mut [u16]` (step = 2).
         for step_flags in [Flags::INBOUNDS, Flags::NONE] {
             let mut b = Builder::<Full>::new(64);
@@ -6008,7 +5953,6 @@ mod tests {
     /// preserving block arguments and exact `p == null` / `p != null` semantics.
     #[test]
     fn lowers_two_valued_niche_select_switch_to_br() {
-
         // 1. Primary niche form: `Select(Icmp(Ule, PtrAddr(p), 0), addr, 1)` -> `Switch` with
         //    block arguments on `none_blk` and `some_blk`.
         {
@@ -6179,7 +6123,6 @@ mod tests {
 
     #[test]
     fn mega_function_5000_blocks_chain_and_tree_hit_bound_cleanly() {
-
         // 1. 5,000-block single-predecessor jump chain (> MAX_THREAD_BLOCKS = 4096):
         //    hits the mega-function bound and collapses cleanly to 1 block via `coalesce_cfg`.
         {
@@ -6208,8 +6151,7 @@ mod tests {
             let input = must_ok_msg(b.finish_checked(), "valid 5,000-block chain");
             assert_eq!(input.view().blocks(), CHAIN_BLOCKS);
 
-            let out =
-                must_ok_msg(thread_jumps(input.view()), "thread_jumps on 5,000-block chain");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps on 5,000-block chain");
             must_ok_msg(verify(out.view()), "coalesced chain verifies");
             assert_eq!(out.view().blocks(), 1, "5,000-block chain must coalesce to 1 block");
 
@@ -6270,15 +6212,13 @@ mod tests {
             let input = must_ok_msg(b.finish_checked(), "valid 5,001-block decision tree");
             assert_eq!(input.view().blocks(), TOTAL_NODES);
 
-            let out =
-                must_ok_msg(thread_jumps(input.view()), "thread_jumps on 5,001-block tree");
+            let out = must_ok_msg(thread_jumps(input.view()), "thread_jumps on 5,001-block tree");
             must_ok_msg(verify(out.view()), "mega-tree output verifies");
             assert_eq!(out.view().blocks(), TOTAL_NODES);
 
             for sample in [0u128, 1, 0x5555_5555, 0x1234_5678_9abc_def0] {
                 let args = [Val::Int(sample)];
-                let before =
-                    must_ok_msg(run_in(input.view(), &args, FUEL), "eval input tree");
+                let before = must_ok_msg(run_in(input.view(), &args, FUEL), "eval input tree");
                 let after = must_ok_msg(run_in(out.view(), &args, FUEL), "eval output tree");
                 assert_eq!(before, after, "tree semantics diverged for sample={sample:#x}");
             }

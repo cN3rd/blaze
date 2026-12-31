@@ -49,8 +49,8 @@ use blaze_format::FormatError;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::{
-    BucketHash, BucketKey, BucketView, CrateFlags, CrateGraphView, CrateIndex, DirectoryView, ImplRow,
-    NoImplsOfView, SelfShape,
+    BucketHash, BucketKey, BucketView, CrateFlags, CrateGraphView, CrateIndex, DirectoryView,
+    ImplRow, NoImplsOfView, SelfShape,
 };
 
 /// Where a lookup gets a crate's impl records: their bytes, read in place, each at an address
@@ -70,21 +70,43 @@ pub trait ImplRecords {
     fn bucket(&self, krate: CrateItemKey, bucket: ContentId) -> Result<&[u8], Self::Error>;
 
     /// Typed reads let an immutable owner retain each validation across candidate walks.
-    fn filter_view(&self, krate: CrateItemKey) -> Result<NoImplsOfView<'_>, ImplLookupError<Self::Error>> {
+    fn filter_view(
+        &self,
+        krate: CrateItemKey,
+    ) -> Result<NoImplsOfView<'_>, ImplLookupError<Self::Error>> {
         let record = RecordKind::NoImplsOf;
-        let bytes = self.no_impls_of(krate).map_err(|error| ImplLookupError::Records { krate, record, error })?;
+        let bytes = self.no_impls_of(krate).map_err(|error| ImplLookupError::Records {
+            krate,
+            record,
+            error,
+        })?;
         NoImplsOfView::read(bytes).map_err(|error| ImplLookupError::Format { krate, record, error })
     }
 
-    fn directory_view(&self, krate: CrateItemKey) -> Result<DirectoryView<'_>, ImplLookupError<Self::Error>> {
+    fn directory_view(
+        &self,
+        krate: CrateItemKey,
+    ) -> Result<DirectoryView<'_>, ImplLookupError<Self::Error>> {
         let record = RecordKind::Directory;
-        let bytes = self.directory(krate).map_err(|error| ImplLookupError::Records { krate, record, error })?;
+        let bytes = self.directory(krate).map_err(|error| ImplLookupError::Records {
+            krate,
+            record,
+            error,
+        })?;
         DirectoryView::read(bytes).map_err(|error| ImplLookupError::Format { krate, record, error })
     }
 
-    fn bucket_view(&self, krate: CrateItemKey, id: ContentId) -> Result<BucketView<'_>, ImplLookupError<Self::Error>> {
+    fn bucket_view(
+        &self,
+        krate: CrateItemKey,
+        id: ContentId,
+    ) -> Result<BucketView<'_>, ImplLookupError<Self::Error>> {
         let record = RecordKind::Bucket;
-        let bytes = self.bucket(krate, id).map_err(|error| ImplLookupError::Records { krate, record, error })?;
+        let bytes = self.bucket(krate, id).map_err(|error| ImplLookupError::Records {
+            krate,
+            record,
+            error,
+        })?;
         BucketView::read(bytes).map_err(|error| ImplLookupError::Format { krate, record, error })
     }
 
@@ -157,17 +179,39 @@ pub enum Incoherent {
 /// Why a lookup stopped.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ImplLookupError<E> {
-    Graph { from: CrateIndex, error: FormatError },
+    Graph {
+        from: CrateIndex,
+        error: FormatError,
+    },
     /// The record could not be had: the source's own error.
-    Records { krate: CrateItemKey, record: RecordKind, error: E },
+    Records {
+        krate: CrateItemKey,
+        record: RecordKind,
+        error: E,
+    },
     /// The record's bytes are not one.
-    Format { krate: CrateItemKey, record: RecordKind, error: FormatError },
+    Format {
+        krate: CrateItemKey,
+        record: RecordKind,
+        error: FormatError,
+    },
     /// The record asked for `krate` is another crate's.
-    WrongCrate { krate: CrateItemKey, record: RecordKind, found: CrateItemKey },
+    WrongCrate {
+        krate: CrateItemKey,
+        record: RecordKind,
+        found: CrateItemKey,
+    },
     /// The bucket the directory named for `wanted` holds another key.
-    WrongBucket { krate: CrateItemKey, bucket: ContentId, wanted: BucketKey, found: BucketKey },
+    WrongBucket {
+        krate: CrateItemKey,
+        bucket: ContentId,
+        wanted: BucketKey,
+        found: BucketKey,
+    },
     /// A key (the trait's, or the shape's definition's) of a crate not in the graph.
-    UnknownCrate { item: ItemKey },
+    UnknownCrate {
+        item: ItemKey,
+    },
 }
 
 impl<E: fmt::Display> fmt::Display for ImplLookupError<E> {
@@ -336,7 +380,10 @@ fn inherent_wants(shape: SelfShape) -> [Option<Want>; WANTS] {
 }
 
 /// The crate of `item`, by its key's prefix.
-fn crate_of<E>(graph: &CrateGraphView<'_>, item: ItemKey) -> Result<CrateIndex, ImplLookupError<E>> {
+fn crate_of<E>(
+    graph: &CrateGraphView<'_>,
+    item: ItemKey,
+) -> Result<CrateIndex, ImplLookupError<E>> {
     graph.crate_of_prefix(item.crate_prefix()).ok_or(ImplLookupError::UnknownCrate { item })
 }
 
@@ -421,7 +468,19 @@ impl<'g, 'c, C: ImplRecords> Candidates<'g, 'c, C> {
         first_in: Option<&'g [u64]>,
     ) -> Candidates<'g, 'c, C> {
         let done = wants.iter().all(Option::is_none);
-        Candidates { graph, cx, observer: None, reach, trait_, wants, first_in, word: 0, bits: 0, current: None, done }
+        Candidates {
+            graph,
+            cx,
+            observer: None,
+            reach,
+            trait_,
+            wants,
+            first_in,
+            word: 0,
+            bits: 0,
+            current: None,
+            done,
+        }
     }
 
     /// Visits just the shape-specific buckets. A survey over several numeric widths visits
@@ -434,7 +493,8 @@ impl<'g, 'c, C: ImplRecords> Candidates<'g, 'c, C> {
             }
         }
         if let Some(current) = &mut self.current {
-            if current.bucket.as_ref().is_some_and(|(bucket, _)| bucket.key().shape().is_blanket()) {
+            if current.bucket.as_ref().is_some_and(|(bucket, _)| bucket.key().shape().is_blanket())
+            {
                 current.bucket = None;
             }
         }
@@ -500,7 +560,10 @@ impl<'g, 'c, C: ImplRecords> Candidates<'g, 'c, C> {
                             return Err(ImplLookupError::Format {
                                 krate,
                                 record: RecordKind::Bucket,
-                                error: FormatError::Invalid { at: 0, what: "impl row belongs to another crate or bucket" },
+                                error: FormatError::Invalid {
+                                    at: 0,
+                                    what: "impl row belongs to another crate or bucket",
+                                },
                             });
                         }
                         return Ok(Some(row));
@@ -511,7 +574,9 @@ impl<'g, 'c, C: ImplRecords> Candidates<'g, 'c, C> {
                     current.next_want += 1;
                     // A crate that cannot name the shape's definition holds none of the
                     // shape's impls, only those for any shape.
-                    if let Some(want) = want.as_mut().filter(|want| current.names_shape || !want.shaped) {
+                    if let Some(want) =
+                        want.as_mut().filter(|want| current.names_shape || !want.shaped)
+                    {
                         let slot = current.next_want;
                         let opened = open_want(cx, current, want, slot, &note)?;
                         current.bucket = opened;
@@ -533,12 +598,28 @@ impl<'g, 'c, C: ImplRecords> Candidates<'g, 'c, C> {
             if let Some(trait_) = self.trait_ {
                 let may_hold = filter.may_hold_trait(trait_);
                 note(holder, 0, ImplRead::Filter { krate, probe: Probe::Trait(trait_), may_hold });
-                note(holder, WANTS + 1, ImplRead::Filter { krate, probe: Probe::UnreadTrait, may_hold: filter.has_unread() });
+                note(
+                    holder,
+                    WANTS + 1,
+                    ImplRead::Filter {
+                        krate,
+                        probe: Probe::UnreadTrait,
+                        may_hold: filter.has_unread(),
+                    },
+                );
                 if !may_hold {
                     continue;
                 }
             }
-            self.current = Some(InCrate { krate, holder, filter, directory: None, names_shape, next_want: 0, bucket: None });
+            self.current = Some(InCrate {
+                krate,
+                holder,
+                filter,
+                directory: None,
+                names_shape,
+                next_want: 0,
+                bucket: None,
+            });
         }
     }
 }
@@ -575,7 +656,11 @@ fn open_want<'c, C: ImplRecords>(
         }
     };
     let hit = directory.lookup(hash);
-    note(current.holder, slot, ImplRead::Directory { krate, bucket: hash, found: hit.map(|hit| hit.bucket) });
+    note(
+        current.holder,
+        slot,
+        ImplRead::Directory { krate, bucket: hash, found: hit.map(|hit| hit.bucket) },
+    );
     let Some(hit) = hit else { return Ok(None) };
     let opened = cx.bucket_view(krate, hit.bucket);
     if !matches!(&opened, Err(ImplLookupError::Records { .. })) {
@@ -594,7 +679,10 @@ fn open_want<'c, C: ImplRecords>(
         return Err(ImplLookupError::Format {
             krate,
             record: RecordKind::Bucket,
-            error: FormatError::Invalid { at: 0, what: "empty impl bucket or directory hash or row count mismatch" },
+            error: FormatError::Invalid {
+                at: 0,
+                what: "empty impl bucket or directory hash or row count mismatch",
+            },
         });
     }
     Ok(Some((bucket, 0)))

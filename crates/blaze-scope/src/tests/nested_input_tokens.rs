@@ -10,14 +10,15 @@
 //! calling crate, where there is no `inner`, and `S` was never declared.
 
 use blaze_expand::{
-    Call, CallSite, Ctx, DefAt, DefSite, Delim, Edition, ExpandCx, Expanded, Export, HostAsk, HostError, HostWhy,
-    IncludeAs, Included, LitKind, LocalInner, MacroDefinition, MarkOf, Place, PlaceOf, ProcCall, Produced, Raw,
-    Spacing, TokenKind, TokenStream, call_key, expand, lex, lex_inside,
+    Call, CallSite, Ctx, DefAt, DefSite, Delim, Edition, ExpandCx, Expanded, Export, HostAsk,
+    HostError, HostWhy, IncludeAs, Included, LitKind, LocalInner, MacroDefinition, MarkOf, Place,
+    PlaceOf, ProcCall, Produced, Raw, Spacing, TokenKind, TokenStream, call_key, expand, lex,
+    lex_inside,
 };
 use blaze_ids::id::{ContentId, CrateItemKey};
-use core::fmt::Write;
 use blaze_surface::{ItemIndex, Namespace, PathKind};
 use blaze_zir::file_items::{Outline, outline, outline_tokens};
+use core::fmt::Write;
 
 use super::entry::{Texts, input, resolved};
 use crate::names::Written;
@@ -25,7 +26,6 @@ use crate::nested_input::{ExpansionTokens, InputCut};
 use crate::resolve::{TokenRecorder, render_with};
 use alloc::string::String;
 use alloc::vec::Vec;
-
 
 /// The objc2 shape: `a!` hands `$crate::inner` to `b!` as a `path`, `b!` calls it.
 const OBJC2_DEP: &str = "#![no_core]
@@ -72,7 +72,8 @@ fn declared_in(texts: &'static Texts, name: &'static str) -> Result<usize, Strin
         .map(|at| at.krate)
         .map_err(|e| {
             let mut message = String::new();
-            write!(message, "{e:?}; notes {:?}", names.notes(0)).expect("format name lookup failure");
+            write!(message, "{e:?}; notes {:?}", names.notes(0))
+                .expect("format name lookup failure");
             message
         })
 }
@@ -127,7 +128,11 @@ const DEP_KEY: CrateItemKey = CrateItemKey(ContentId([3; 32]));
 const USER_KEY: CrateItemKey = CrateItemKey(ContentId([4; 32]));
 
 fn site() -> CallSite {
-    CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) }
+    CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: Ctx::root(Edition::E2021),
+    }
 }
 
 fn token_place(start: usize, end: usize, token: usize) -> (u32, u32, u32) {
@@ -144,7 +149,13 @@ fn token_place(start: usize, end: usize, token: usize) -> (u32, u32, u32) {
 /// text between the nested call's braces).
 fn nested_input_of_def_site_name() -> (TokenStream, ContentId, String, Vec<Option<u32>>) {
     let body = lex("() => { b!{ (Hidden) } };", Edition::E2021).expect("the body lexes");
-    let at = DefAt { site: DefSite { krate: DEP_KEY, module: None }, edition: Edition::E2021, export: Export::Exported, local_inner: LocalInner::No, transparency: None };
+    let at = DefAt {
+        site: DefSite { krate: DEP_KEY, module: None },
+        edition: Edition::E2021,
+        export: Export::Exported,
+        local_inner: LocalInner::No,
+        transparency: None,
+    };
     let def = MacroDefinition::rules(body, at);
     let input = lex_inside("", Edition::E2021).expect("the input lexes");
     let call = Call::fn_like(&input, site());
@@ -167,9 +178,12 @@ fn nested_input_of_def_site_name() -> (TokenStream, ContentId, String, Vec<Optio
     let mut sealed = expansion.tokens.clone();
     sealed.seal(key);
     let tokens = ExpansionTokens { stream: &sealed, text: &text, places: &places, words: &words };
-    let (open, close) = (text.find('{').expect("the nested call's brace"), text.rfind('}').expect("its close"));
+    let (open, close) =
+        (text.find('{').expect("the nested call's brace"), text.rfind('}').expect("its close"));
     let inside = &text[open + 1..close];
-    let nested = tokens.input(inside, InputCut::Inside).expect("the nested input is a range of the expansion's tokens");
+    let nested = tokens
+        .input(inside, InputCut::Inside)
+        .expect("the nested input is a range of the expansion's tokens");
     let written = nested.written();
     (nested.copy_in().expect("the range copies"), key, String::from(inside), written)
 }
@@ -182,14 +196,28 @@ fn nested_input_of_def_site_name() -> (TokenStream, ContentId, String, Vec<Optio
 #[test]
 fn a_def_site_name_through_a_nested_call_keeps_its_hygiene() {
     let (copy, key, inside, written) = nested_input_of_def_site_name();
-    let at = (0..copy.len()).find(|&i| copy.text_at(i) == "Hidden").expect("the input holds `Hidden`");
-    let mark = copy.hygiene(copy.tokens()[at].ctx).mark.expect("`Hidden` keeps the definition's mark");
+    let at =
+        (0..copy.len()).find(|&i| copy.text_at(i) == "Hidden").expect("the input holds `Hidden`");
+    let mark =
+        copy.hygiene(copy.tokens()[at].ctx).mark.expect("`Hidden` keeps the definition's mark");
     assert_eq!(mark.site.krate, DEP_KEY, "the mark is the definition's");
-    assert_eq!(mark.of, MarkOf::Outer(key), "the outer expansion's own mark is sealed with its call's key");
-    assert_eq!(written.as_slice(), &[Some(0), Some(1), Some(2)], "the input's tokens indexed as written");
+    assert_eq!(
+        mark.of,
+        MarkOf::Outer(key),
+        "the outer expansion's own mark is sealed with its call's key"
+    );
+    assert_eq!(
+        written.as_slice(),
+        &[Some(0), Some(1), Some(2)],
+        "the input's tokens indexed as written"
+    );
     let lexed = lex_inside(&inside, Edition::E2021).expect("the text lexes");
-    let again = (0..lexed.len()).find(|&i| lexed.text_at(i) == "Hidden").expect("the text holds `Hidden`");
-    assert!(lexed.hygiene(lexed.tokens()[again].ctx).mark.is_none(), "control: the lexed text has lost the mark");
+    let again =
+        (0..lexed.len()).find(|&i| lexed.text_at(i) == "Hidden").expect("the text holds `Hidden`");
+    assert!(
+        lexed.hygiene(lexed.tokens()[again].ctx).mark.is_none(),
+        "control: the lexed text has lost the mark"
+    );
 }
 
 /// Rule 21: two calls of one definition whose inputs have equal text and different contexts
@@ -199,15 +227,27 @@ fn a_def_site_name_through_a_nested_call_keeps_its_hygiene() {
 fn equal_input_text_with_different_contexts_is_two_keys() {
     let (copy, _, inside, _) = nested_input_of_def_site_name();
     let lexed = lex_inside(&inside, Edition::E2021).expect("the text lexes");
-    assert!((0..copy.len()).map(|i| copy.text_at(i)).eq((0..lexed.len()).map(|i| lexed.text_at(i))),
-        "the two inputs have equal text");
+    assert!(
+        (0..copy.len()).map(|i| copy.text_at(i)).eq((0..lexed.len()).map(|i| lexed.text_at(i))),
+        "the two inputs have equal text"
+    );
     let body = lex("($($t:tt)*) => {};", Edition::E2021).expect("the body lexes");
-    let at = DefAt { site: DefSite { krate: USER_KEY, module: None }, edition: Edition::E2021, export: Export::Local, local_inner: LocalInner::No, transparency: None };
+    let at = DefAt {
+        site: DefSite { krate: USER_KEY, module: None },
+        edition: Edition::E2021,
+        export: Export::Local,
+        local_inner: LocalInner::No,
+        transparency: None,
+    };
     let def = MacroDefinition::rules(body, at);
     let marked = call_key(&def, &Call::fn_like(&copy, site()));
     let plain = call_key(&def, &Call::fn_like(&lexed, site()));
     assert_ne!(marked, plain, "the key covers the input's contexts");
-    assert_eq!(plain, call_key(&def, &Call::fn_like(&lexed, site())), "control: one input, one key");
+    assert_eq!(
+        plain,
+        call_key(&def, &Call::fn_like(&lexed, site())),
+        "control: one input, one key"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -287,13 +327,17 @@ fn nested_input_indexes_follow_the_rendered_negative_literal_and_dollar_punctuat
     let mut places = Vec::new();
     let mut words = Vec::new();
     let text = render_with(
-        &stream, Some(USER_KEY), |_| Some(DEP_KEY),
+        &stream,
+        Some(USER_KEY),
+        |_| Some(DEP_KEY),
         &mut |at, start, end, krate| {
             assert!(krate.is_none());
             places.push(token_place(start, end, at));
         },
-        Some(&mut words), None,
-    ).expect("the stream renders");
+        Some(&mut words),
+        None,
+    )
+    .expect("the stream renders");
     let tokens = ExpansionTokens { stream: &stream, text: &text, places: &places, words: &words };
     let inside = &text[1..text.len() - 1];
     let input = tokens.input(inside, InputCut::Inside).expect("the parentheses delimit the input");
@@ -594,13 +638,22 @@ fn token_recorder_classifies_glued_and_error_tokens_as_needs_lex() {
         check_recorded_oracle(&s, ed, false, "glued_ident_char");
 
         let mut s2 = TokenStream::new();
-        s2.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::JointHidden }, "r", ctx).unwrap();
+        s2.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::JointHidden }, "r", ctx)
+            .unwrap();
         s2.punct('#', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&s2, ed, false, "glued_ident_pound");
 
         let mut s3 = TokenStream::new();
-        s3.push(TokenKind::Literal { kind: LitKind::Float, suffix_len: 0, spacing: Spacing::JointHidden }, "1.", ctx)
-            .unwrap();
+        s3.push(
+            TokenKind::Literal {
+                kind: LitKind::Float,
+                suffix_len: 0,
+                spacing: Spacing::JointHidden,
+            },
+            "1.",
+            ctx,
+        )
+        .unwrap();
         s3.punct('.', Spacing::Alone, ctx).unwrap();
         check_recorded_oracle(&s3, ed, false, "glued_float_dot");
 

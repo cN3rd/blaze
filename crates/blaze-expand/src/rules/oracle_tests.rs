@@ -257,7 +257,11 @@ fn crate_raw_and_invisible_tokens_keep_their_hygiene() {
     crate::ok(input.push(IDENT, "$crate", ctx));
     check("(crate)=>{wrong}; ($crate)=>{$crate}; ($x:tt)=>{$x}", &input, Some(1));
     crate::ok(input.push(TokenKind::Open(Delim::Invisible), "", ctx));
-    crate::ok(input.push(TokenKind::Ident { raw: Raw::Yes, spacing: Spacing::Alone }, "match", ctx));
+    crate::ok(input.push(
+        TokenKind::Ident { raw: Raw::Yes, spacing: Spacing::Alone },
+        "match",
+        ctx,
+    ));
     crate::ok(input.push(TokenKind::Close(Delim::Invisible), "", ctx));
     let group = crate::ok(input.copy(1..4));
     check("(r#match)=>{}; ($x:tt)=>{$x}", &group, Some(1));
@@ -338,8 +342,12 @@ fn repetitions_require_equal_lengths_at_each_level() {
     let nested = "($( ($($a:ident)*; $($b:ident)*) )*) => { $( $( $a ${ignore($b)} )* )* }";
     let optional = "($($a:ident)?; $($b:ident)?) => { $( $a $b )? }";
     for (body, input) in [
-        (zip, "a,b; c"), (zip, "; c"), (zip, "a;"), (optional, "; b"),
-        (nested, "(a;b) (c d;e)"), (nested, "(a;b) (;e)"),
+        (zip, "a,b; c"),
+        (zip, "; c"),
+        (zip, "a;"),
+        (optional, "; b"),
+        (nested, "(a;b) (c d;e)"),
+        (nested, "(a;b) (;e)"),
     ] {
         let out = check(body, &tokens(input), None);
         assert!(out.tokens.is_empty());
@@ -366,7 +374,8 @@ fn count_requires_an_unconsumed_repetition_at_the_requested_depth() {
     ] {
         let out = check(body, &tokens(input), None);
         assert!(out.tokens.is_empty());
-        let [Diagnostic::Binding { message, at: Some(TokenOrigin::Def(_)) }] = &out.diagnostics[..] else {
+        let [Diagnostic::Binding { message, at: Some(TokenOrigin::Def(_)) }] = &out.diagnostics[..]
+        else {
             panic!("expected a count depth error");
         };
         assert!(out.note_text(*message).contains("${count}"));
@@ -391,13 +400,17 @@ fn malformed_repetition_lengths_are_definition_errors() {
     ] {
         let def = definition(tokens(body));
         let program = crate::ok(compile(&def));
-        assert_eq!(program.error, Some(super::DefError::Message("invalid metavariable expression")));
+        assert_eq!(
+            program.error,
+            Some(super::DefError::Message("invalid metavariable expression"))
+        );
     }
 }
 
 #[test]
 fn repetition_lengths_are_known_before_the_first_capture() {
-    let body = "($s:ident $( ($($x:ident)*) )*) => { $( ${len()} $( ${len(1)} ${len()} $s $x )* )* }";
+    let body =
+        "($s:ident $( ($($x:ident)*) )*) => { $( ${len()} $( ${len(1)} ${len()} $s $x )* )* }";
     let out = check(body, &tokens("s (a b) () (c)"), Some(0));
     let expected = ["3", "3", "2", "s", "a", "3", "2", "s", "b", "3", "3", "3", "1", "s", "c"];
     assert_eq!(out.tokens.len(), expected.len());
@@ -428,7 +441,10 @@ fn forwarding_checks_group_depth_before_copying() {
             assert_eq!(result, Ok(()));
             assert_eq!(out.exp.tokens.len(), input.len());
         } else {
-            assert!(matches!(result, Err(ExpandError::RulesBound { bound: RulesLimit::Depth, .. })));
+            assert!(matches!(
+                result,
+                Err(ExpandError::RulesBound { bound: RulesLimit::Depth, .. })
+            ));
             assert!(out.exp.tokens.is_empty());
         }
     }

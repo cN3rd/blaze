@@ -22,7 +22,13 @@ use crate::lower::{AwaitUnrelated, Facts, Form, Lower, Refusal, Region, SigLife,
 impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> {
     /// Relates `dest = into_future(v)` (the call statement just added) through the callee the
     /// record names at the `.await` `e` via D156's unified [`crate::lower::one_call::CallRule`] seam.
-    pub(crate) fn relate_into_future(&mut self, v: Val, dest: Place, dest_ty: TyD, e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn relate_into_future(
+        &mut self,
+        v: Val,
+        dest: Place,
+        dest_ty: TyD,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         let Some((item, g)) = self.callee_of(e) else {
             return self.refuse(Form::AwaitOperand, e);
         };
@@ -33,7 +39,8 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
         }
         let vs = [v];
         let out = self.info(dest);
-        let site = CallSite { e, vs: &vs, ins: &[], tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
+        let site =
+            CallSite { e, vs: &vs, ins: &[], tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
         R::call(self, &site)
     }
 
@@ -82,7 +89,9 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
             return Ok(());
         }
         let Ok(row) = usize::try_from(w.0) else { return self.refuse(Form::Bound, site.e) };
-        let Some(&(start, n)) = self.local_origs.get(row) else { return self.refuse(Form::Malformed, site.e) };
+        let Some(&(start, n)) = self.local_origs.get(row) else {
+            return self.refuse(Form::Malformed, site.e);
+        };
         let Ok(width) = usize::try_from(n) else { return self.refuse(Form::Bound, site.e) };
         let range = self.origin_range(start, width, site.e)?;
         for &o in &self.origs[range] {
@@ -98,7 +107,15 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
     /// via D156's unified `call_one`. `None` when related; else why nothing was related (the
     /// head is not an `async fn`'s, is not read, or does not line up), one [`AwaitUnrelated`]
     /// per exit.
-    fn relate_awaited(&mut self, item: ItemKey, g: List, vs: &[Val], dest: Place, dest_ty: TyD, e: ExprId) -> Result<Option<AwaitUnrelated>, Refusal> {
+    fn relate_awaited(
+        &mut self,
+        item: ItemKey,
+        g: List,
+        vs: &[Val],
+        dest: Place,
+        dest_ty: TyD,
+        e: ExprId,
+    ) -> Result<Option<AwaitUnrelated>, Refusal> {
         let facts: &'b F = self.facts;
         let Ok(life) = facts.sig(item) else { return Ok(Some(AwaitUnrelated::HeadUnread)) };
         let (written, slots) = match life.regions().written_output {
@@ -109,7 +126,8 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
             },
         };
         let out = self.info(dest);
-        let site = CallSite { e, vs, ins: &[], tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
+        let site =
+            CallSite { e, vs, ins: &[], tp: dest, ty: dest_ty, out, callee: Some((item, g)) };
         let output_override = Some(crate::Typed { ty: written, col: slots });
         // Only a written return type that does not line up with the call (two types out of
         // step, a value whose positions are not its slots, a clause the contract cannot hold)
@@ -153,7 +171,11 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
     ///
     /// Only the lang trait's projection names the awaited value. Other bounds can also
     /// declare an `Output`, even one with the same erased type and different regions.
-    pub(super) fn opaque_output(&self, life: SigLife<'b>, e: ExprId) -> Result<Result<(PTy, &'b [Region]), AwaitUnrelated>, Refusal> {
+    pub(super) fn opaque_output(
+        &self,
+        life: SigLife<'b>,
+        e: ExprId,
+    ) -> Result<Result<(PTy, &'b [Region]), AwaitUnrelated>, Refusal> {
         let facts: &'b F = self.facts;
         let out_ty = self.sig_declared(life, life.inputs(), e)?;
         let PNode::Opaque(k, _) = self.head_node(out_ty, e)? else {
@@ -168,7 +190,9 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
         };
         let mut found: Option<(PTy, &'b [Region])> = None;
         for cv in clauses.iter() {
-            let PNode::ExProj { trait_, name, args, term } = self.head_node(cv.col.ty(), e)? else { continue };
+            let PNode::ExProj { trait_, name, args, term } = self.head_node(cv.col.ty(), e)? else {
+                continue;
+            };
             if !facts.is_future_trait(trait_) || name != Name::of("Output") {
                 continue;
             }
@@ -182,10 +206,14 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
             }
             let me_slots = cv.col.child(0);
             let term_slots = cv.col.child(1);
-            let aligned = cv.binders == 0 && cv.col.children() == 2 && me_slots.and_then(|s| s.get(..own.len())) == Some(own);
+            let aligned = cv.binders == 0
+                && cv.col.children() == 2
+                && me_slots.and_then(|s| s.get(..own.len())) == Some(own);
             match term_slots {
                 Some(t) if aligned => found = Some((term, t)),
-                Some(_) | None => return Ok(Err(AwaitUnrelated::OpaqueOutputUnaligned { opaque: k })),
+                Some(_) | None => {
+                    return Ok(Err(AwaitUnrelated::OpaqueOutputUnaligned { opaque: k }));
+                }
             }
         }
         Ok(found.ok_or(AwaitUnrelated::OpaqueOutputUnread { opaque: k }))
@@ -215,11 +243,17 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
         for _ in 0..=crate::types::MOST_DEPTH {
             match self.head_node(cur_ty, e)? {
                 PNode::Dynamic(preds) => {
-                    let Ok(own) = heads.own(cur_ty) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
-                    let Some(mut rest) = cur_slots.get(own.len()..) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
+                    let Ok(own) = heads.own(cur_ty) else {
+                        return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                    };
+                    let Some(mut rest) = cur_slots.get(own.len()..) else {
+                        return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                    };
                     let mut found: Option<(PTy, &'b [Region])> = None;
                     for &pred in self.head_list(preds, e)? {
-                        let Ok(pc) = heads.count(pred) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
+                        let Ok(pc) = heads.count(pred) else {
+                            return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                        };
                         if pc.len() > rest.len() {
                             return Ok(Err(AwaitUnrelated::NoWrittenReturn));
                         }
@@ -246,7 +280,9 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
                             {
                                 return Ok(Err(AwaitUnrelated::NoWrittenReturn));
                             }
-                            let Ok(tc) = heads.count(term) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
+                            let Ok(tc) = heads.count(term) else {
+                                return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                            };
                             if pslots.len() != tc.len() {
                                 return Ok(Err(AwaitUnrelated::NoWrittenReturn));
                             }
@@ -259,13 +295,19 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
                     return Ok(found.ok_or(AwaitUnrelated::NoWrittenReturn));
                 }
                 PNode::Ref(_, inner) => {
-                    let Ok(own) = heads.own(cur_ty) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
-                    let Some(next) = cur_slots.get(own.len()..) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
+                    let Ok(own) = heads.own(cur_ty) else {
+                        return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                    };
+                    let Some(next) = cur_slots.get(own.len()..) else {
+                        return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                    };
                     cur_ty = inner;
                     cur_slots = next;
                 }
                 PNode::Adt(k, args) => {
-                    let Ok(own) = heads.own(cur_ty) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
+                    let Ok(own) = heads.own(cur_ty) else {
+                        return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                    };
                     if own != SlotCount::ZERO {
                         return Ok(Err(AwaitUnrelated::NoWrittenReturn));
                     }
@@ -274,22 +316,52 @@ impl<'b, 'c, F: Facts, R: crate::lower::one_call::CallRule> Lower<'b, 'c, F, R> 
                     // Only peel `Pin<P>` (single-param zero-lifetime wrapper) or `Box<T, A>`
                     // (`is_box`); `call_one` still checks `term` against the `.await` expr's type.
                     if is_box || (facts.is_pin_adt(k) && list.len() == 1) {
-                        let Some(&inner) = list.first() else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
-                        let Ok(ic) = heads.count(inner) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
-                        let Some(next) = cur_slots.get(..ic.len()) else { return Ok(Err(AwaitUnrelated::NoWrittenReturn)) };
+                        let Some(&inner) = list.first() else {
+                            return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                        };
+                        let Ok(ic) = heads.count(inner) else {
+                            return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                        };
+                        let Some(next) = cur_slots.get(..ic.len()) else {
+                            return Ok(Err(AwaitUnrelated::NoWrittenReturn));
+                        };
                         cur_ty = inner;
                         cur_slots = next;
                     } else {
                         return Ok(Err(AwaitUnrelated::NoWrittenReturn));
                     }
                 }
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never
-                | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::OutRef(..) | PNode::Ptr(..)
-                | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-                | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-                | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-                | PNode::ExAuto(..) | PNode::Foreign(..) => return Ok(Err(AwaitUnrelated::NoWrittenReturn)),
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Record(..)
+                | PNode::Union(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..) => return Ok(Err(AwaitUnrelated::NoWrittenReturn)),
             }
         }
         Ok(Err(AwaitUnrelated::NoWrittenReturn))

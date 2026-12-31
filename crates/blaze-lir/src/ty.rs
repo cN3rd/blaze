@@ -150,7 +150,15 @@ const RESERVED_MASK: u16 = 0x3 << 13;
 const _: () = assert!(core::mem::size_of::<Ty>() == 2);
 const _: () = assert!(Ty::PTR.0 == 11);
 const _: () = assert!(Ty::ptr_in(AddrSpace::Generic).0 == Ty::PTR.0);
-const _: () = assert!((ELEM_MASK | (FORM_MASK << FORM_SHIFT) | (LANES_MASK << LANES_SHIFT) | ADDR_SPACE_FIELD | RESERVED_MASK | COMPOUND) == u16::MAX);
+const _: () = assert!(
+    (ELEM_MASK
+        | (FORM_MASK << FORM_SHIFT)
+        | (LANES_MASK << LANES_SHIFT)
+        | ADDR_SPACE_FIELD
+        | RESERVED_MASK
+        | COMPOUND)
+        == u16::MAX
+);
 
 /// The most bits a vector holds (per `vscale` for a scalable one): AVX-512's.
 pub const VECTOR_BITS: u32 = 512;
@@ -290,8 +298,17 @@ impl Scalar {
             Scalar::F32 => Some(FloatFormat { bits: 32, exp_bits: 8, frac_bits: 23 }),
             Scalar::F64 => Some(FloatFormat { bits: 64, exp_bits: 11, frac_bits: 52 }),
             Scalar::F128 => Some(FloatFormat { bits: 128, exp_bits: 15, frac_bits: 112 }),
-            Scalar::None | Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64
-            | Scalar::I128 | Scalar::Ptr | Scalar::Tex2d | Scalar::Sampler | Scalar::Tlas => None,
+            Scalar::None
+            | Scalar::I1
+            | Scalar::I8
+            | Scalar::I16
+            | Scalar::I32
+            | Scalar::I64
+            | Scalar::I128
+            | Scalar::Ptr
+            | Scalar::Tex2d
+            | Scalar::Sampler
+            | Scalar::Tlas => None,
         }
     }
 
@@ -391,7 +408,9 @@ impl Ty {
             return None;
         }
         let [lo, hi, ..] = log2.to_le_bytes();
-        Some(Ty(elem.to_bits() | (form << FORM_SHIFT) | (u16::from_le_bytes([lo, hi]) << LANES_SHIFT)))
+        Some(Ty(elem.to_bits()
+            | (form << FORM_SHIFT)
+            | (u16::from_le_bytes([lo, hi]) << LANES_SHIFT)))
     }
 
     /// The compound type of row `row` of the function's `compounds` table.
@@ -562,7 +581,9 @@ impl Ty {
         match self.form() {
             Form::Scalable | Form::Compound => 0,
             Form::Scalar | Form::Vector => match self.elem().kind() {
-                ScalarKind::Integer | ScalarKind::Float => crate::arith::ceil_div_u32(self.bits(64), 32),
+                ScalarKind::Integer | ScalarKind::Float => {
+                    crate::arith::ceil_div_u32(self.bits(64), 32)
+                }
                 ScalarKind::None | ScalarKind::Pointer | ScalarKind::Handle => 0,
             },
         }
@@ -641,7 +662,11 @@ mod tests {
                         }
                         Some(Ty::ptr_in(ty.addr_space()))
                     } else {
-                        assert_eq!(ty.addr_space(), AddrSpace::Generic, "non-ptr {bits:#06x} carried addr_space");
+                        assert_eq!(
+                            ty.addr_space(),
+                            AddrSpace::Generic,
+                            "non-ptr {bits:#06x} carried addr_space"
+                        );
                         Some(Ty::scalar(ty.elem()))
                     }
                 }
@@ -674,7 +699,10 @@ mod tests {
             assert_eq!(made, Some(ty), "{bits:#06x} decodes to {ty}, which does not make it back");
         }
         assert!(valid_count > 32_768);
-        assert!(addr_spaced_count >= 5, "expected all 5 non-generic address spaces across ptr forms");
+        assert!(
+            addr_spaced_count >= 5,
+            "expected all 5 non-generic address spaces across ptr forms"
+        );
         // Non-pointer with address-space bits must be rejected.
         assert!(!Ty(Scalar::I32.to_bits() | (1 << 10)).is_valid());
         // Reserved bits 13..15 must be rejected for non-compounds.

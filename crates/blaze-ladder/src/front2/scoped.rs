@@ -25,7 +25,6 @@
 
 use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 use blaze_ids::id::ItemKey;
-use std::vec::Vec;
 use blaze_scope::body_macros::{Prepares, macro_lookup_error};
 use blaze_scope::names::Written;
 use blaze_scope::prepares::Kept;
@@ -35,7 +34,7 @@ use blaze_scope::{CallShape, PathKind};
 use blaze_zir::body::by_name::{MacroNames, NoMacro, PathAt, Resolved};
 use blaze_zir::body::expand::MacroLookupError;
 use blaze_zir::body::scope_origin::CallAt;
-
+use std::vec::Vec;
 
 use super::source::NamesSource;
 
@@ -69,7 +68,6 @@ pub(crate) struct BodyBlocks {
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
     read: core::cell::RefCell<ReadExpansions>,
-
 }
 
 /// The expansions a [`BodyBlocks`] has read, by index: each one's blocks and the place of its
@@ -92,7 +90,11 @@ const UNFILED_BLOCK: &str = "the block declares items or holds statement calls, 
 /// of the crate `krate`: the same scan of the same text the library made its block modules
 /// from, so the same keys. A text whose scan does not end whole has none (`None`): its blocks
 /// are not the library's either.
-pub(crate) fn body_blocks(krate: blaze_ids::id::CrateItemKey, body: ItemKey, text: &str) -> Option<BodyBlocks> {
+pub(crate) fn body_blocks(
+    krate: blaze_ids::id::CrateItemKey,
+    body: ItemKey,
+    text: &str,
+) -> Option<BodyBlocks> {
     let nested = { blaze_zir::nested::scan(text) };
     if nested.end != blaze_zir::nested::NestedEnd::Whole {
         return None;
@@ -108,7 +110,6 @@ pub(crate) fn body_blocks_from(
     nested: blaze_zir::nested::Nested,
     hand: super::scope_table::OwnedHandBlocks,
 ) -> BodyBlocks {
-
     let read = ReadExpansions { made: Vec::new(), at: Vec::new() };
     BodyBlocks { krate, nested, hand, read: core::cell::RefCell::new(read) }
 }
@@ -130,7 +131,11 @@ pub trait BlockModules {
 
     /// The module of the innermost block an expansion wrote that holds the body call at `call`
     /// (a range of `expansions.text`). `Ok(None)` when no such block holds it.
-    fn expansion_module(&self, expansions: blaze_zir::body::Expansions<'_>, call: blaze_surface::Range) -> Result<Option<ItemKey>, &'static str>;
+    fn expansion_module(
+        &self,
+        expansions: blaze_zir::body::Expansions<'_>,
+        call: blaze_surface::Range,
+    ) -> Result<Option<ItemKey>, &'static str>;
 }
 
 impl BlockModules for BodyBlocks {
@@ -146,7 +151,13 @@ impl BlockModules for BodyBlocks {
     /// those that hold it, since a block inside another opens after it. `None` when no block
     /// holds the call.
     fn hand_module(&self, call: blaze_surface::Range) -> Option<ItemKey> {
-        self.nested.blocks.iter().zip(self.hand.as_ref().modules.iter()).filter(|(b, m)| m.is_some() && b.open < call.start && call.end <= b.close).last().and_then(|(_, m)| *m)
+        self.nested
+            .blocks
+            .iter()
+            .zip(self.hand.as_ref().modules.iter())
+            .filter(|(b, m)| m.is_some() && b.open < call.start && call.end <= b.close)
+            .last()
+            .and_then(|(_, m)| *m)
     }
 
     /// The module of the innermost block an expansion wrote that holds the body call at `call`
@@ -164,18 +175,37 @@ impl BlockModules for BodyBlocks {
     /// A block that would hold a module and holds none is refused by name
     /// ([`UNFILED_BLOCK`]). A block the library did not write (no item, no call) binds
     /// nothing, and the walk goes on to the block around it.
-    fn expansion_module(&self, expansions: blaze_zir::body::Expansions<'_>, call: blaze_surface::Range) -> Result<Option<ItemKey>, &'static str> {
+    fn expansion_module(
+        &self,
+        expansions: blaze_zir::body::Expansions<'_>,
+        call: blaze_surface::Range,
+    ) -> Result<Option<ItemKey>, &'static str> {
         let Some((mut e, mut at)) = expansions.holding(call.start) else { return Ok(None) };
-        let mut read = self.read.try_borrow_mut().map_err(|_| "the body's expansion blocks were asked while they were being read")?;
+        let mut read = self
+            .read
+            .try_borrow_mut()
+            .map_err(|_| "the body's expansion blocks were asked while they were being read")?;
         self.read_chain(&mut read, expansions, e)?;
         // Each step goes to an earlier expansion (a call is read before the expansion it
         // makes), so the walk takes at most one step per expansion.
         for _ in 0..=expansions.len() {
-            let one = read.made.get(e as usize).and_then(|m| m.as_ref()).ok_or("an expansion of the chain was not read")?;
+            let one = read
+                .made
+                .get(e as usize)
+                .and_then(|m| m.as_ref())
+                .ok_or("an expansion of the chain was not read")?;
             let nested = &one.blocks.nested;
-            let pos = at.checked_add(blaze_scope::expanded_blocks::WRAP_OPEN).ok_or("an expansion position exceeds u32")?;
+            let pos = at
+                .checked_add(blaze_scope::expanded_blocks::WRAP_OPEN)
+                .ok_or("an expansion position exceeds u32")?;
             // The innermost block holding the call: the last in text order of those holding it.
-            let mut b = nested.blocks.iter().rposition(|blk| blk.open < pos && pos < blk.close).map(u32::try_from).transpose().map_err(|_| "an expansion block index exceeds u32")?;
+            let mut b = nested
+                .blocks
+                .iter()
+                .rposition(|blk| blk.open < pos && pos < blk.close)
+                .map(u32::try_from)
+                .transpose()
+                .map_err(|_| "an expansion block index exceeds u32")?;
             // Block 0 stands for the calling block (expanded_blocks.rs `wrapped`), whose names
             // are the writer's, read after this loop.
             while let Some(i) = b.filter(|i| *i != 0) {
@@ -208,8 +238,18 @@ impl BodyBlocks {
 
     /// Reads the blocks of expansion `e` and of every expansion whose text holds a call of
     /// the chain to it, writers first, each once.
-    fn read_chain(&self, read: &mut ReadExpansions, expansions: blaze_zir::body::Expansions<'_>, e: u32) -> Result<(), &'static str> {
-        let place = |j: u32| -> Option<(u32, u32)> { Some((*expansions.starts.get(j as usize)?, u32::try_from(expansions.text(j)?.len()).ok()?)) };
+    fn read_chain(
+        &self,
+        read: &mut ReadExpansions,
+        expansions: blaze_zir::body::Expansions<'_>,
+        e: u32,
+    ) -> Result<(), &'static str> {
+        let place = |j: u32| -> Option<(u32, u32)> {
+            Some((
+                *expansions.starts.get(j as usize)?,
+                u32::try_from(expansions.text(j)?.len()).ok()?,
+            ))
+        };
         // An entry read from another lowering's expansions: read all again.
         let mut stale = false;
         for (j, p) in read.at.iter().enumerate() {
@@ -223,10 +263,11 @@ impl BodyBlocks {
             read.made.clear();
             read.at.clear();
         }
-        let wanted = (e as usize).checked_add(1).ok_or("an expansion index exceeds the address space")?;
+        let wanted =
+            (e as usize).checked_add(1).ok_or("an expansion index exceeds the address space")?;
         let additional = wanted.saturating_sub(read.made.len());
         if additional != 0 {
-            { 
+            {
                 read.made.reserve(additional);
                 for _ in 0..additional {
                     read.made.push(None);
@@ -241,7 +282,7 @@ impl BodyBlocks {
             if read.made.get(j as usize).is_some_and(|m| m.is_some()) {
                 break;
             }
-            { 
+            {
                 chain.push(j);
             }
             match expansions.call_at(j).ok_or("an expansion's call is not in the body's text")? {
@@ -250,9 +291,25 @@ impl BodyBlocks {
             }
         }
         for &j in chain.iter().rev() {
-            let one = super::scope_table::expanded(self.krate, &self.nested, Some(self.hand.as_ref()), &expansions, j, read.made.as_slice()).map_err(|r| r.form())?;
-            let made = read.made.as_mut_slice().get_mut(j as usize).ok_or("missing expansion block slot")?;
-            let at = read.at.as_mut_slice().get_mut(j as usize).ok_or("missing expansion position slot")?;
+            let one = super::scope_table::expanded(
+                self.krate,
+                &self.nested,
+                Some(self.hand.as_ref()),
+                &expansions,
+                j,
+                read.made.as_slice(),
+            )
+            .map_err(|r| r.form())?;
+            let made = read
+                .made
+                .as_mut_slice()
+                .get_mut(j as usize)
+                .ok_or("missing expansion block slot")?;
+            let at = read
+                .at
+                .as_mut_slice()
+                .get_mut(j as usize)
+                .ok_or("missing expansion position slot")?;
             *made = Some(one);
             *at = place(j);
         }
@@ -264,7 +321,8 @@ impl BodyBlocks {
 /// `use` too), or a statement call, whose expansion may declare one. An expression call's
 /// items are its own expansion's.
 fn binds(nested: &blaze_zir::nested::Nested, b: u32) -> bool {
-    nested.items.iter().any(|i| i.block == b) || nested.calls.iter().any(|c| c.block == b && !c.expr)
+    nested.items.iter().any(|i| i.block == b)
+        || nested.calls.iter().any(|c| c.block == b && !c.expr)
 }
 
 /// A kept definition as this resolver answers it.
@@ -299,12 +357,19 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, S> {
         AtOwner { scope: self, owner }
     }
 
-    fn resolve_at<'a>(&self, owner: Option<ItemKey>, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve_at<'a>(
+        &self,
+        owner: Option<ItemKey>,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
         let mut segments = Vec::new();
-        segments.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
+        segments
+            .extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.first() else { return Err(NoMacro::NotAPath) };
         if segments.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {
@@ -314,9 +379,15 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, S> {
         // (`blaze_zir::body::mark_site::site_of`). For a single-segment bare function-like macro call
         // emitted by a `#[macro_export(local_inner_macros)]` macro, resolve in the defining
         // crate (`$crate::name!`).
-        let site = blaze_zir::body::mark_site::site_of(at.mark, first, absolute, self.module).map_err(NoMacro::Site)?;
+        let site = blaze_zir::body::mark_site::site_of(at.mark, first, absolute, self.module)
+            .map_err(NoMacro::Site)?;
         let local_inner_krate = match (kind, site.dollar_crate) {
-            (ProcKind::FnLike, None) => blaze_zir::body::mark_site::local_inner_crate(at.mark, first, segments.len(), absolute),
+            (ProcKind::FnLike, None) => blaze_zir::body::mark_site::local_inner_crate(
+                at.mark,
+                first,
+                segments.len(),
+                absolute,
+            ),
             (ProcKind::FnLike, Some(_)) | (ProcKind::Attr | ProcKind::Derive, _) => None,
         };
         let (written_kind, rest) = match (absolute, site.dollar_crate, local_inner_krate) {
@@ -337,7 +408,10 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, S> {
             *seg = seg.strip_prefix("r#").unwrap_or(seg);
         }
         let segments = segments.as_slice();
-        let written = Written { kind: written_kind, segments: segments.get(rest..).ok_or(NoMacro::NotAPath)? };
+        let written = Written {
+            kind: written_kind,
+            segments: segments.get(rest..).ok_or(NoMacro::NotAPath)?,
+        };
         let shape = match kind {
             ProcKind::FnLike => CallShape::FnLike,
             ProcKind::Attr => CallShape::Attr,
@@ -360,12 +434,17 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, S> {
             && !matches!(at.mark, Some(m) if m.transparency == blaze_expand::Transparency::Opaque);
         let module = match (at_call, at.block, at.written) {
             (true, Some(block), _) => block,
-            (true, None, Some(call)) => self.blocks.and_then(|b| b.hand_module(call)).unwrap_or(site.module),
+            (true, None, Some(call)) => {
+                self.blocks.and_then(|b| b.hand_module(call)).unwrap_or(site.module)
+            }
             (true, None, None) | (false, _, _) => site.module,
         };
         // Block walks already cross their parent's textual mark. A call made
         // directly in the enclosing module needs the body's own mark instead.
-        let direct = at_call && module == self.module && written.kind == PathKind::Plain && written.segments.len() == 1;
+        let direct = at_call
+            && module == self.module
+            && written.kind == PathKind::Plain
+            && written.segments.len() == 1;
         let body = self.blocks.and_then(|blocks| blocks.body_key()).or(owner);
         let found = match body {
             Some(key) if direct && key != module => {
@@ -396,10 +475,14 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, S> {
                 local_inner: LocalInner::No,
                 transparency: None,
             };
-            return MacroDefinition::proc_macro(runner, kind, name, &[], def_at).map(Resolved::Def).map_err(|_| no_source());
+            return MacroDefinition::proc_macro(runner, kind, name, &[], def_at)
+                .map(Resolved::Def)
+                .map_err(|_| no_source());
         };
         // A `macro_rules!` or `macro` is prepared once, by its defining item's key.
-        if let (Some(prepared), MacroBody::Rules(_) | MacroBody::Macro2 { .. }) = (self.prepared, src.body) {
+        if let (Some(prepared), MacroBody::Rules(_) | MacroBody::Macro2 { .. }) =
+            (self.prepared, src.body)
+        {
             if let Some(kept) = prepared.get(found.def.key) {
                 return Ok(resolved(kept, library));
             }
@@ -416,7 +499,12 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> ScopedBy<'d, S> {
 }
 
 impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for AtOwner<'d, S> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
@@ -427,13 +515,22 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for AtOwner<'d, S> {
         self.scope.local_site()
     }
 
-    fn expansion_block(&self, expansions: blaze_zir::body::Expansions<'_>, call: blaze_surface::Range) -> Result<Option<ItemKey>, &'static str> {
+    fn expansion_block(
+        &self,
+        expansions: blaze_zir::body::Expansions<'_>,
+        call: blaze_surface::Range,
+    ) -> Result<Option<ItemKey>, &'static str> {
         self.scope.expansion_block(expansions, call)
     }
 }
 
 impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for ScopedBy<'d, S> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
@@ -448,7 +545,11 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for ScopedBy<'d, S> {
 
     /// [`BlockModules::expansion_module`]; with no blocks of the names library (a signature, a
     /// local item's own body), none.
-    fn expansion_block(&self, expansions: blaze_zir::body::Expansions<'_>, call: blaze_surface::Range) -> Result<Option<ItemKey>, &'static str> {
+    fn expansion_block(
+        &self,
+        expansions: blaze_zir::body::Expansions<'_>,
+        call: blaze_surface::Range,
+    ) -> Result<Option<ItemKey>, &'static str> {
         match self.blocks {
             Some(blocks) => blocks.expansion_module(expansions, call),
             None => Ok(None),
@@ -459,12 +560,11 @@ impl<'d, 'n: 'd, S: NamesSource<'n>> MacroNames<'d> for ScopedBy<'d, S> {
 #[cfg(test)]
 mod tests {
     use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
-    use std::string::String;
     use blaze_surface::Range;
+    use std::string::String;
 
     use blaze_scope::expanded_blocks::expansion_block_name;
     use blaze_scope::task::key_of;
-
 
     use super::{BlockModules, UNFILED_BLOCK, body_blocks};
 
@@ -484,7 +584,11 @@ mod tests {
 
     /// The range of the `n`th occurrence of `s` in `text`.
     fn nth(text: &str, s: &str, n: usize) -> Range {
-        let start = text.match_indices(s).nth(n).map(|(at, _)| at).unwrap_or_else(|| panic!("occurrence {n} of `{s}` in `{text}`"));
+        let start = text
+            .match_indices(s)
+            .nth(n)
+            .map(|(at, _)| at)
+            .unwrap_or_else(|| panic!("occurrence {n} of `{s}` in `{text}`"));
         let start = u32::try_from(start).unwrap_or(u32::MAX);
         Range::new(start, start + u32::try_from(s.len()).unwrap_or(u32::MAX))
     }
@@ -504,17 +608,39 @@ mod tests {
         let text = "const _: () = { extern crate dep as _dep; _dep::m!(); impl T for U { fn f(&self) { { _dep::n!(); } } } { _dep::k!(); } };";
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, text).unwrap_or_else(|| panic!("the text scans whole"));
+        let blocks =
+            body_blocks(krate, body, text).unwrap_or_else(|| panic!("the text scans whole"));
         assert_eq!(blocks.modules().body_key(), Some(body));
         let nested = { blaze_zir::nested::scan(text) };
         let modules = blaze_scope::blocks::block_modules(krate, body, &nested);
-        let outer = modules.first().copied().flatten().unwrap_or_else(|| panic!("the constant's block is written: {modules:?}"));
-        assert_eq!(blocks.hand_module(nth(text, "_dep::m!();", 0)), Some(outer), "the call in the constant's block");
-        assert_eq!(blocks.hand_module(nth(text, "const _", 0)), None, "a range outside every block is read at no block");
-        let inner = blocks.hand_module(nth(text, "_dep::k!();", 0)).unwrap_or_else(|| panic!("the inner call is in a written block: {modules:?}"));
+        let outer = modules
+            .first()
+            .copied()
+            .flatten()
+            .unwrap_or_else(|| panic!("the constant's block is written: {modules:?}"));
+        assert_eq!(
+            blocks.hand_module(nth(text, "_dep::m!();", 0)),
+            Some(outer),
+            "the call in the constant's block"
+        );
+        assert_eq!(
+            blocks.hand_module(nth(text, "const _", 0)),
+            None,
+            "a range outside every block is read at no block"
+        );
+        let inner = blocks
+            .hand_module(nth(text, "_dep::k!();", 0))
+            .unwrap_or_else(|| panic!("the inner call is in a written block: {modules:?}"));
         assert_ne!(inner, outer, "the inner call reads its own block's module, not the constant's");
-        assert!(modules.contains(&Some(inner)), "the inner call reads a written block's module: {modules:?}");
-        assert_eq!(blocks.hand_module(nth(text, "_dep::n!();", 0)), Some(outer), "a call in the impl's member is read at the block the impl is an item of");
+        assert!(
+            modules.contains(&Some(inner)),
+            "the inner call reads a written block's module: {modules:?}"
+        );
+        assert_eq!(
+            blocks.hand_module(nth(text, "_dep::n!();", 0)),
+            Some(outer),
+            "a call in the impl's member is read at the block the impl is an item of"
+        );
     }
 
     /// The module the names library files for the `ordinal`th written block of the expansion
@@ -535,27 +661,52 @@ mod tests {
     #[test]
     fn a_call_an_expansion_wrote_in_its_own_block_reads_that_block() {
         let item = "fn f(x: bool) { check!(x); }";
-        let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; } __d :: unit ! ( ) ;";
+        let expansion =
+            "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; } __d :: unit ! ( ) ;";
         let text = expansion_text(&[item, expansion]);
         let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks =
+            body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         let written = nth(item, "check!(x)", 0);
         let calls = [written];
-        let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &[0], calls: &calls };
+        let expansions = blaze_zir::body::Expansions {
+            text,
+            item_len: u32::try_from(item.len()).unwrap_or(u32::MAX),
+            starts: &[0],
+            calls: &calls,
+        };
         // The keys as the names library makes them: the fn's block, its statement call, the
         // call's `if` block (the expansion's first written block).
-        let fn_block = blocks.hand_module(written).unwrap_or_else(|| panic!("the fn's block is written: it holds a statement call"));
+        let fn_block = blocks
+            .hand_module(written)
+            .unwrap_or_else(|| panic!("the fn's block is written: it holds a statement call"));
         let call = key_of(krate, fn_block, "MacroCall", "", 0);
         let want = expansion_block(krate, call, 0);
         let inside = nth(text, "__d :: unit ! ( )", 0);
         let after = nth(text, "__d :: unit ! ( )", 1);
-        assert_eq!(blocks.expansion_module(expansions, inside), Ok(Some(want)), "the path in the `if` block reads that block's module");
-        assert_eq!(blocks.expansion_module(expansions, after), Ok(None), "the twin: the path after the block is in no block the expansion wrote");
-        assert_ne!(Some(want), blocks.hand_module(written), "the control: the written call's block is another module");
+        assert_eq!(
+            blocks.expansion_module(expansions, inside),
+            Ok(Some(want)),
+            "the path in the `if` block reads that block's module"
+        );
+        assert_eq!(
+            blocks.expansion_module(expansions, after),
+            Ok(None),
+            "the twin: the path after the block is in no block the expansion wrote"
+        );
+        assert_ne!(
+            Some(want),
+            blocks.hand_module(written),
+            "the control: the written call's block is another module"
+        );
         // Read again from the kept expansion: the same answer.
-        assert_eq!(blocks.expansion_module(expansions, inside), Ok(Some(want)), "the second read answers the same");
+        assert_eq!(
+            blocks.expansion_module(expansions, inside),
+            Ok(Some(want)),
+            "the second read answers the same"
+        );
     }
 
     /// Two expansions deep, as proptest's `prop_assert_eq!` calls `$crate::prop_assert!` inside
@@ -570,18 +721,33 @@ mod tests {
         let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks =
+            body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         let written = nth(item, "outer!(x)", 0);
         let calls = [written, nth(text, "check ! ( left )", 0)];
         let starts = [0, u32::try_from(first.len()).unwrap_or(u32::MAX)];
-        let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &starts, calls: &calls };
-        let fn_block = blocks.hand_module(written).unwrap_or_else(|| panic!("the fn's block is written"));
+        let expansions = blaze_zir::body::Expansions {
+            text,
+            item_len: u32::try_from(item.len()).unwrap_or(u32::MAX),
+            starts: &starts,
+            calls: &calls,
+        };
+        let fn_block =
+            blocks.hand_module(written).unwrap_or_else(|| panic!("the fn's block is written"));
         let outer = key_of(krate, fn_block, "MacroCall", "", 0);
         let first_block = expansion_block(krate, outer, 0);
         let check = key_of(krate, first_block, "MacroCall", "", 0);
         let want = expansion_block(krate, check, 0);
-        assert_eq!(blocks.expansion_module(expansions, nth(text, "__d :: unit ! ( )", 0)), Ok(Some(want)), "the path reads the inner expansion's `if` block");
-        assert_eq!(blocks.expansion_module(expansions, calls[1]), Ok(Some(first_block)), "the inner call itself stands in the outer expansion's block");
+        assert_eq!(
+            blocks.expansion_module(expansions, nth(text, "__d :: unit ! ( )", 0)),
+            Ok(Some(want)),
+            "the path reads the inner expansion's `if` block"
+        );
+        assert_eq!(
+            blocks.expansion_module(expansions, calls[1]),
+            Ok(Some(first_block)),
+            "the inner call itself stands in the outer expansion's block"
+        );
     }
 
     /// A block an expansion wrote that declares an item, where the expansion's call is not
@@ -598,15 +764,25 @@ mod tests {
         let expansion = "if x { extern crate dep as __d ; let _m = __d :: unit ! ( ) ; }";
         let text = expansion_text(&[item, expansion]);
         let text = text.as_str();
-        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks =
+            body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         let calls = [nth(item, "check!(x)", 0)];
-        let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &[0], calls: &calls };
-        assert_eq!(blocks.expansion_module(expansions, nth(text, "__d :: unit ! ( )", 0)), Err(UNFILED_BLOCK));
+        let expansions = blaze_zir::body::Expansions {
+            text,
+            item_len: u32::try_from(item.len()).unwrap_or(u32::MAX),
+            starts: &[0],
+            calls: &calls,
+        };
+        assert_eq!(
+            blocks.expansion_module(expansions, nth(text, "__d :: unit ! ( )", 0)),
+            Err(UNFILED_BLOCK)
+        );
 
         let const_item = "const C: () = check!(x);";
         let const_text = expansion_text(&[const_item, expansion]);
         let const_text = const_text.as_str();
-        let const_blocks = body_blocks(krate, body, const_item).unwrap_or_else(|| panic!("the const scans whole"));
+        let const_blocks =
+            body_blocks(krate, body, const_item).unwrap_or_else(|| panic!("the const scans whole"));
         let const_calls = [nth(const_item, "check!(x)", 0)];
         let const_expansions = blaze_zir::body::Expansions {
             text: const_text,
@@ -614,10 +790,14 @@ mod tests {
             starts: &[0],
             calls: &const_calls,
         };
-        let head_mod = crate::must_some(const_blocks.hand.as_ref().head_module, "top-level const call must have a head module");
+        let head_mod = crate::must_some(
+            const_blocks.hand.as_ref().head_module,
+            "top-level const call must have a head module",
+        );
         let call_key = key_of(krate, head_mod, "MacroCall", "", 0);
         assert_eq!(
-            const_blocks.expansion_module(const_expansions, nth(const_text, "__d :: unit ! ( )", 0)),
+            const_blocks
+                .expansion_module(const_expansions, nth(const_text, "__d :: unit ! ( )", 0)),
             Ok(Some(expansion_block(krate, call_key, 0))),
             "a top-level const initializer macro call is filed under the head calls module",
         );
@@ -637,18 +817,28 @@ mod tests {
         let text = text.as_str();
         let krate = CrateItemKey(key(b"app"));
         let body = ItemKey(key(b"body"));
-        let blocks = body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
+        let blocks =
+            body_blocks(krate, body, item).unwrap_or_else(|| panic!("the item scans whole"));
         // Body lowering places `MACRO_CALL` at the path (`outer!()`, `$crate :: inner ! { }`),
         // after any leading `#[cfg(..)]` attribute on the enclosing `MACRO_EXPR`.
         let written = nth(item, "outer!()", 0);
         let inner_call = nth(text, "$crate :: inner ! { }", 0);
         let calls = [written, inner_call];
         let starts = [0, u32::try_from(first.len()).unwrap_or(u32::MAX)];
-        let expansions = blaze_zir::body::Expansions { text, item_len: u32::try_from(item.len()).unwrap_or(u32::MAX), starts: &starts, calls: &calls };
-        let fn_block = blocks.hand_module(written).unwrap_or_else(|| panic!("the fn's block is written"));
+        let expansions = blaze_zir::body::Expansions {
+            text,
+            item_len: u32::try_from(item.len()).unwrap_or(u32::MAX),
+            starts: &starts,
+            calls: &calls,
+        };
+        let fn_block =
+            blocks.hand_module(written).unwrap_or_else(|| panic!("the fn's block is written"));
         let outer = key_of(krate, fn_block, "MacroCall", "", 0);
         let inner = key_of(krate, outer, "MacroCall", "", 0);
         let want = expansion_block(krate, inner, 0);
-        assert_eq!(blocks.expansion_module(expansions, nth(text, "assert ! ( true )", 0)), Ok(Some(want)));
+        assert_eq!(
+            blocks.expansion_module(expansions, nth(text, "assert ! ( true )", 0)),
+            Ok(Some(want))
+        );
     }
 }

@@ -107,7 +107,14 @@ impl ConstContext {
         }
     }
 
-    pub(super) fn token(&mut self, view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, tok: Tok, bare_word: bool) {
+    pub(super) fn token(
+        &mut self,
+        view: &View<'_, '_>,
+        sink: &mut Sink<'_>,
+        i: usize,
+        tok: Tok,
+        bare_word: bool,
+    ) {
         match tok.k {
             K::P(b'(' | b'[') => {
                 if self.pending_item || self.pending_fn {
@@ -159,7 +166,11 @@ impl ConstContext {
             }
             K::P(b'}') => {
                 self.block_depth = self.block_depth.saturating_sub(1);
-                self.in_const = if self.block_depth < MAX_BLOCK_DEPTH { self.const_stack[self.block_depth] } else { false };
+                self.in_const = if self.block_depth < MAX_BLOCK_DEPTH {
+                    self.const_stack[self.block_depth]
+                } else {
+                    false
+                };
             }
             K::Ident if tok.word() == W_MATCH && !self.in_const && !tok.in_comptime() => {
                 // In postfix and piped matches the keyword itself ends the
@@ -215,7 +226,15 @@ impl ConstContext {
                 }
                 _ => {}
             },
-            K::P(_) | K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other => {}
+            K::P(_)
+            | K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::Hole
+            | K::Other => {}
         }
     }
 }
@@ -241,7 +260,9 @@ fn classify_trivial_match(view: &View<'_, '_>, from: usize, to: usize) -> Option
     let [arm0, arm1] = parse_exact_two_arms(view, from, to)?;
 
     // Try Option pair (either order).
-    if let Some(kind) = check_option_pair(view, arm0, arm1).or_else(|| check_option_pair(view, arm1, arm0)) {
+    if let Some(kind) =
+        check_option_pair(view, arm0, arm1).or_else(|| check_option_pair(view, arm1, arm0))
+    {
         return Some(kind);
     }
     // Try Result pair (either order).
@@ -277,7 +298,12 @@ fn parse_exact_two_arms(view: &View<'_, '_>, from: usize, to: usize) -> Option<[
                     cur = close + 1;
                     continue;
                 }
-                K::Ident if !tok.in_attr() && !tok.after_dot() && !tok.after_colons() && view.is_ident(cur, "if") => {
+                K::Ident
+                    if !tok.in_attr()
+                        && !tok.after_dot()
+                        && !tok.after_colons()
+                        && view.is_ident(cur, "if") =>
+                {
                     // Match guard disqualifies trivial combinator rewrite.
                     return None;
                 }
@@ -286,7 +312,15 @@ fn parse_exact_two_arms(view: &View<'_, '_>, from: usize, to: usize) -> Option<[
                     break;
                 }
                 K::P(b',') => return None,
-                K::P(_) | K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other => {}
+                K::P(_)
+                | K::Ident
+                | K::Raw
+                | K::Life
+                | K::Int
+                | K::Float
+                | K::Lit
+                | K::Hole
+                | K::Other => {}
             }
             cur += 1;
         }
@@ -312,7 +346,10 @@ fn parse_exact_two_arms(view: &View<'_, '_>, from: usize, to: usize) -> Option<[
                 (after_block, after_block)
             } else if view.punct(after_block, b',') {
                 (after_block, after_block + 1)
-            } else if matches!(view.ident(after_block), Some("Some" | "None" | "Ok" | "Err" | "Option" | "Result" | "core")) {
+            } else if matches!(
+                view.ident(after_block),
+                Some("Some" | "None" | "Ok" | "Err" | "Option" | "Result" | "core")
+            ) {
                 (after_block, after_block)
             } else {
                 // `{ ... }` is followed by an operator/method chain (e.g. `{ a } + b`): scan to `,`.
@@ -352,7 +389,15 @@ fn scan_arm_expr_end(view: &View<'_, '_>, start: usize, to: usize) -> Option<usi
                 continue;
             }
             K::P(b',') => return Some(k),
-            K::P(_) | K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::Hole | K::Other => {}
+            K::P(_)
+            | K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::Hole
+            | K::Other => {}
         }
         k += 1;
     }
@@ -387,7 +432,16 @@ fn check_option_pair(view: &View<'_, '_>, some_arm: Arm, none_arm: Arm) -> Optio
     if !is_none_path(view, n_from, n_to) {
         return None;
     }
-    if parse_variant_single_binding(view, some_arm.pat_from, some_arm.pat_to, "Option", "Some", true).is_none() {
+    if parse_variant_single_binding(
+        view,
+        some_arm.pat_from,
+        some_arm.pat_to,
+        "Option",
+        "Some",
+        true,
+    )
+    .is_none()
+    {
         return None;
     }
     let (b_from, b_to) = unwrap_single_expr_body(view, some_arm.body_from, some_arm.body_to)?;
@@ -402,17 +456,28 @@ fn check_option_pair(view: &View<'_, '_>, some_arm: Arm, none_arm: Arm) -> Optio
 }
 
 fn check_result_pair(view: &View<'_, '_>, ok_arm: Arm, err_arm: Arm) -> Option<u8> {
-    let err_name = parse_variant_single_binding(view, err_arm.pat_from, err_arm.pat_to, "Result", "Err", false)?;
+    let err_name = parse_variant_single_binding(
+        view,
+        err_arm.pat_from,
+        err_arm.pat_to,
+        "Result",
+        "Err",
+        false,
+    )?;
     let (e_from, e_to) = unwrap_single_expr_body(view, err_arm.body_from, err_arm.body_to)?;
     let (arg, end) = variant_argument(view, e_from, e_to, "Result", "Err")?;
     if end != arg + 1 || !view.is_ident(arg, err_name) {
         return None;
     }
-    if parse_variant_single_binding(view, ok_arm.pat_from, ok_arm.pat_to, "Result", "Ok", true).is_none() {
+    if parse_variant_single_binding(view, ok_arm.pat_from, ok_arm.pat_to, "Result", "Ok", true)
+        .is_none()
+    {
         return None;
     }
     let (b_from, b_to) = unwrap_single_expr_body(view, ok_arm.body_from, ok_arm.body_to)?;
-    if !is_pure_single_expr(view, b_from, b_to) || variant_argument(view, b_from, b_to, "Result", "Err").is_some() {
+    if !is_pure_single_expr(view, b_from, b_to)
+        || variant_argument(view, b_from, b_to, "Result", "Err").is_some()
+    {
         return None;
     }
     if variant_argument(view, b_from, b_to, "Result", "Ok").is_some() {
@@ -537,7 +602,9 @@ fn variant_argument(
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::ManualOptionResultCombinator;
 
@@ -573,13 +640,18 @@ mod tests {
         ] {
             assert_eq!(found(R, text, FILE), [("manual-result-map", "match")]);
         }
-        assert_eq!(found(R, "fn f() { r.match { Ok(v) => v |> parse, Err(e) => e |> Err } }", FILE),
-            [("manual-result-and-then", "match")]);
-        none(R, &[
-            "fn f() { r.match { Ok(v) => v |> Err, Err(e) => e |> Err } }",
-            "fn f() { r.match { Ok(v) => v |> Ok, Err(e) => e |> convert |> Err } }",
-            "fn f() { r.match { Ok(v) => v |> Ok, Err(e) => e |> other::Err } }",
-        ]);
+        assert_eq!(
+            found(R, "fn f() { r.match { Ok(v) => v |> parse, Err(e) => e |> Err } }", FILE),
+            [("manual-result-and-then", "match")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { r.match { Ok(v) => v |> Err, Err(e) => e |> Err } }",
+                "fn f() { r.match { Ok(v) => v |> Ok, Err(e) => e |> convert |> Err } }",
+                "fn f() { r.match { Ok(v) => v |> Ok, Err(e) => e |> other::Err } }",
+            ],
+        );
     }
 
     #[test]
@@ -592,18 +664,23 @@ mod tests {
         ] {
             assert_eq!(found(R, text, FILE), [("manual-option-map", "match")]);
         }
-        assert_eq!(found(R, "fn f() { r.match { Ok(v) => Ok(v + 1), Err(e) => Err(e) } }", FILE),
-            [("manual-result-map", "match")]);
-        none(R, &[
-            "fn f() { r.match { Ok(v) => Ok(v + 1), Err(e) => Err(convert(e)) } }",
-            "fn f() { x |> match { Some(v) if ready(v) => Some(v), None => None } }",
-            "fn f() { comptime { x.match { Some(v) => Some(v), None => None } } }",
-            "fn f() { stringify!(x.match { Some(v) => Some(v), None => None }); }",
-            "pub comptime fn f(x: Option<type>) -> type { x |> match { Some(v) => Some(v), None => None } }",
-            "const fn f() { x.match { Some(v) => Some(v), None => None } }",
-            "const r#type: Option<u8> = x.match { Some(v) => Some(v), None => None };",
-            "static r#type: Option<u8> = x.match { Some(v) => Some(v), None => None };",
-        ]);
+        assert_eq!(
+            found(R, "fn f() { r.match { Ok(v) => Ok(v + 1), Err(e) => Err(e) } }", FILE),
+            [("manual-result-map", "match")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { r.match { Ok(v) => Ok(v + 1), Err(e) => Err(convert(e)) } }",
+                "fn f() { x |> match { Some(v) if ready(v) => Some(v), None => None } }",
+                "fn f() { comptime { x.match { Some(v) => Some(v), None => None } } }",
+                "fn f() { stringify!(x.match { Some(v) => Some(v), None => None }); }",
+                "pub comptime fn f(x: Option<type>) -> type { x |> match { Some(v) => Some(v), None => None } }",
+                "const fn f() { x.match { Some(v) => Some(v), None => None } }",
+                "const r#type: Option<u8> = x.match { Some(v) => Some(v), None => None };",
+                "static r#type: Option<u8> = x.match { Some(v) => Some(v), None => None };",
+            ],
+        );
     }
 
     #[test]

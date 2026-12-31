@@ -81,7 +81,14 @@ fn world() -> (Fx, World) {
     let box_k = fx.strukt("Box", 1, &[]);
     let (box_t, box_u) = (fx.adt(box_k, &[p0]), fx.adt(box_k, &[p1]));
     let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-    let cu = fx.imp("impl CoerceUnsized<Box<U>> for Box<T>", 2, box_t, Some((coerce, &[box_u])), &[], [t_unsize_u].into());
+    let cu = fx.imp(
+        "impl CoerceUnsized<Box<U>> for Box<T>",
+        2,
+        box_t,
+        Some((coerce, &[box_u])),
+        &[],
+        [t_unsize_u].into(),
+    );
     fx.unsized_param(cu, 0);
     fx.unsized_param(cu, 1);
     fx.func("box_new", 1, &[p0], box_t, [].into());
@@ -131,7 +138,14 @@ fn world() -> (Fx, World) {
     let inner_fn = fx.bound(fn_, &[p0, p1_tup]);
     let inner_out = fx.proj(fn_once, &[p0, p1_tup], "Output", usize_);
     let inner = fx.tr("Inner", 2, [inner_fn, inner_out].into(), &[]);
-    fx.imp("impl<F, T> Inner<T> for F", 2, p0, Some((inner, &[p1])), &[], [inner_fn, inner_out].into());
+    fx.imp(
+        "impl<F, T> Inner<T> for F",
+        2,
+        p0,
+        Some((inner, &[p1])),
+        &[],
+        [inner_fn, inner_out].into(),
+    );
     let outer_sup = fx.bound(inner, &[p0, p1]);
     let outer = fx.tr("Outer", 2, [outer_sup].into(), &[]);
     fx.imp("impl<F, T> Outer<T> for F", 2, p0, Some((outer, &[p1])), &[], [outer_sup].into());
@@ -143,7 +157,14 @@ fn world() -> (Fx, World) {
     let map_fn = fx.bound(fn_, &[p0, p1_tup]);
     let map_out = fx.proj(fn_once, &[p0, p1_tup], "Output", p2);
     let mapper = fx.tr("Mapper", 3, [map_fn, map_out].into(), &[]);
-    fx.imp("impl<F, A, B> Mapper<A, B> for F", 3, p0, Some((mapper, &[p1, p2])), &[], [map_fn, map_out].into());
+    fx.imp(
+        "impl<F, A, B> Mapper<A, B> for F",
+        3,
+        p0,
+        Some((mapper, &[p1, p2])),
+        &[],
+        [map_fn, map_out].into(),
+    );
     let b_mapper = fx.bound(mapper, &[p0, u32_, box_dyn_val]);
     fx.func("take_mapper", 1, &[p0], unit, [b_mapper].into());
 
@@ -384,7 +405,10 @@ fn cyclic_supertraits_terminate_cleanly() {
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, w.cyclic_ok, root, Plant::None, InferPlant::None);
     // Unannotated param `x` has no `Fn` supertrait in the cycle, so E0282 is expected, never a hang.
-    assert!(!codes(&c).is_empty(), "expected E0282 for unannotated closure param with no Fn supertrait");
+    assert!(
+        !codes(&c).is_empty(),
+        "expected E0282 for unannotated closure param with no Fn supertrait"
+    );
 }
 
 /// A supertrait chain exceeding `MAX_SUPERTRAITS` (64) returns `CheckError::Limit(Limit::Supertraits)`
@@ -437,18 +461,17 @@ fn supertrait_overflow_returns_limit_supertraits() {
     let root = b.block(&[], Some(call));
 
     let mut ty = InferCtx::new();
-    let res = check_with(
-        &b.view(caller, root),
-        &world,
-        &mut ty,
-        &Needs::new(),
-        Plant::None,
-    );
+    let res = check_with(&b.view(caller, root), &world, &mut ty, &Needs::new(), Plant::None);
     match res {
         Err(CheckError::Limit(Limit::Supertraits)) => {}
         Err(other) => panic!("expected CheckError::Limit(Limit::Supertraits), got Err({other:?})"),
-        Ok(Outcome::Done(_)) => panic!("expected CheckError::Limit(Limit::Supertraits), got Ok(Done)"),
-        Ok(Outcome::Need(n)) => panic!("expected CheckError::Limit(Limit::Supertraits), got Ok(Need({:?}))", n.questions),
+        Ok(Outcome::Done(_)) => {
+            panic!("expected CheckError::Limit(Limit::Supertraits), got Ok(Done)")
+        }
+        Ok(Outcome::Need(n)) => panic!(
+            "expected CheckError::Limit(Limit::Supertraits), got Ok(Need({:?}))",
+            n.questions
+        ),
     }
 }
 
@@ -498,17 +521,16 @@ fn supertrait_alias_walk_overflow_returns_limit_supertraits() {
     let root = b.block(&[], Some(call));
 
     let mut ty = InferCtx::new();
-    let res = check_with(
-        &b.view(caller, root),
-        &world,
-        &mut ty,
-        &Needs::new(),
-        Plant::None,
-    );
+    let res = check_with(&b.view(caller, root), &world, &mut ty, &Needs::new(), Plant::None);
     match res {
         Err(CheckError::Limit(Limit::Supertraits)) => {}
         Err(other) => panic!("expected CheckError::Limit(Limit::Supertraits), got Err({other:?})"),
-        Ok(Outcome::Done(_)) => panic!("expected CheckError::Limit(Limit::Supertraits), got Ok(Done)"),
-        Ok(Outcome::Need(n)) => panic!("expected CheckError::Limit(Limit::Supertraits), got Ok(Need({:?}))", n.questions),
+        Ok(Outcome::Done(_)) => {
+            panic!("expected CheckError::Limit(Limit::Supertraits), got Ok(Done)")
+        }
+        Ok(Outcome::Need(n)) => panic!(
+            "expected CheckError::Limit(Limit::Supertraits), got Ok(Need({:?}))",
+            n.questions
+        ),
     }
 }

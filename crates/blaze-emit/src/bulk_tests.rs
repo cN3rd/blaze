@@ -31,20 +31,30 @@ fn routine(to: RelocTo) -> u64 {
         RelocTo::Routine(Routine::Memmove) => crate::tests::addr_u64(memmove as *const ()),
         RelocTo::Routine(Routine::Memset) => crate::tests::addr_u64(memset as *const ()),
         other @ (RelocTo::Static(_)
-            | RelocTo::Vtable(_)
-            | RelocTo::Code(_)
-            | RelocTo::Func(_)
-            | RelocTo::SlotStub(_)
-            | RelocTo::Routine(_)
-            | RelocTo::TlsDesc
-            | RelocTo::TlsGetter
-            | RelocTo::TlsIndex(_)) => panic!("an unexpected relocation {other:?}"),
+        | RelocTo::Vtable(_)
+        | RelocTo::Code(_)
+        | RelocTo::Func(_)
+        | RelocTo::SlotStub(_)
+        | RelocTo::Routine(_)
+        | RelocTo::TlsDesc
+        | RelocTo::TlsGetter
+        | RelocTo::TlsIndex(_)) => panic!("an unexpected relocation {other:?}"),
     }
 }
 
 fn emitted_up_to(func: &Func, most: u64) -> Code {
     let mut code = Code::new();
-    must_ok_msg(emit_inline_up_to(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], &crate::RoutinePlaces::NONE, ISA, most, &mut code), "emits");
+    must_ok_msg(
+        emit_inline_up_to(
+            must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"),
+            &[],
+            &crate::RoutinePlaces::NONE,
+            ISA,
+            most,
+            &mut code,
+        ),
+        "emits",
+    );
     code
 }
 
@@ -76,7 +86,8 @@ pub(crate) fn bulk(op: Op, len: Option<u64>) -> Func {
     must_ok_msg(b.finish_checked(), "builds")
 }
 
-const LENS: [u64; 22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 16, 17, 31, 33, 63, 64, 65, 127, 128, 129];
+const LENS: [u64; 22] =
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 16, 17, 31, 33, 63, 64, 65, 127, 128, 129];
 
 /// Each length inline and called: exactly the bytes asked are written, overlapping moves in
 /// both directions included.
@@ -84,14 +95,18 @@ const LENS: [u64; 22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 15, 16, 17, 31, 33, 6
 fn bulk_operations_write_exactly_their_bytes() {
     for op in [Op::Memcpy, Op::Memmove, Op::Memset] {
         for &n in &LENS {
-            for (len, most) in [(Some(n), BULK_INLINE_MOST), (Some(n), 0), (None, BULK_INLINE_MOST)] {
+            for (len, most) in [(Some(n), BULK_INLINE_MOST), (Some(n), 0), (None, BULK_INLINE_MOST)]
+            {
                 let func = bulk(op, len);
                 let code = emitted_up_to(&func, most);
-                let inline = len.is_some_and(|n| n <= most && (op != Op::Memmove || n <= crate::MOVE_INLINE_MOST));
+                let inline = len.is_some_and(|n| {
+                    n <= most && (op != Op::Memmove || n <= crate::MOVE_INLINE_MOST)
+                });
                 assert_eq!(!calls_a_routine(&code), inline, "{op:?} {len:?} up to {most}");
                 let exec = run::place_all(&code, |_| unreachable!(), routine);
                 // Distinct bytes, a guard on each side of the written stretch.
-                let fresh = || (0..512u32).map(|i| (i * 7 + 3).to_le_bytes()[0]).collect::<Vec<u8>>();
+                let fresh =
+                    || (0..512u32).map(|i| (i * 7 + 3).to_le_bytes()[0]).collect::<Vec<u8>>();
                 // (dst, src) offsets in one buffer: apart, and overlapping either way.
                 let cases: &[(usize, usize)] = if op == Op::Memmove {
                     &[(300, 100), (100, 103), (103, 100), (64, 64 + 8), (72, 64)]
@@ -111,7 +126,10 @@ fn bulk_operations_write_exactly_their_bytes() {
                         base + must_ok(u64::try_from(s))
                     };
                     run::call(&exec, [base + must_ok(u64::try_from(d)), src_arg, n, 0]);
-                    assert_eq!(buf, want, "{op:?} of {n} bytes to +{d} from +{s}, {len:?} up to {most}");
+                    assert_eq!(
+                        buf, want,
+                        "{op:?} of {n} bytes to +{d} from +{s}, {len:?} up to {most}"
+                    );
                 }
             }
         }
@@ -122,7 +140,12 @@ fn bulk_operations_write_exactly_their_bytes() {
 #[test]
 fn volatile_bulk_is_refused() {
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let entry = b.create_block(BlockKind::Normal);
     b.begin(entry);
@@ -133,8 +156,17 @@ fn volatile_bulk_is_refused() {
     b.ret(&[zero]);
     let func = must_ok_msg(b.finish_checked(), "builds");
     let mut code = Code::new();
-    let refused = crate::emit(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &[], ISA, &mut code).err();
-    assert!(matches!(refused, Some(crate::EmitError::Unsupported { op: Op::Memcpy, .. })), "{refused:?}");
+    let refused = crate::emit(
+        must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"),
+        &[],
+        ISA,
+        &mut code,
+    )
+    .err();
+    assert!(
+        matches!(refused, Some(crate::EmitError::Unsupported { op: Op::Memcpy, .. })),
+        "{refused:?}"
+    );
 }
 
 /// `f(dst, src, count)`: `count` copies of `n` bytes, `src` to `dst`.
@@ -190,7 +222,12 @@ fn inline_or_call() {
             let code = emitted_up_to(&func, most);
             assert_eq!(calls_a_routine(&code), most == 0);
             let exec = run::place_all(&code, |_| unreachable!(), routine);
-            let args = [crate::tests::addr_u64(dst.as_mut_ptr()), crate::tests::addr_u64(src.as_ptr()), u64::from(COUNT), 0];
+            let args = [
+                crate::tests::addr_u64(dst.as_mut_ptr()),
+                crate::tests::addr_u64(src.as_ptr()),
+                u64::from(COUNT),
+                0,
+            ];
             run::call(&exec, [args[0], args[1], 1000, 0]);
             let start = std::time::Instant::now();
             run::call(&exec, args);

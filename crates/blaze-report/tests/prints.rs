@@ -7,7 +7,6 @@
 //! it never rises, and a crate with no row has none. It reads the sources as text; a ban in
 //! `.clippy.toml` (`disallowed-macros`) takes its place once every row is 0.
 
-
 use std::{collections::BTreeMap, fs, path::Path};
 
 /// How many of std's print macros `line` calls.
@@ -42,8 +41,14 @@ fn walk(dir: &Path, total: &mut u32) {
                 walk(&path, total);
             }
         } else if path.extension().is_some_and(|it| it == "rs") && name != "tests.rs" {
-            let text = fs::read(&path).map(|it| String::from_utf8_lossy(&it).into_owned()).unwrap_or_default();
-            *total += text.lines().filter(|it| !it.trim_start().starts_with("//")).map(count).sum::<u32>();
+            let text = fs::read(&path)
+                .map(|it| String::from_utf8_lossy(&it).into_owned())
+                .unwrap_or_default();
+            *total += text
+                .lines()
+                .filter(|it| !it.trim_start().starts_with("//"))
+                .map(count)
+                .sum::<u32>();
         }
     }
 }
@@ -60,13 +65,17 @@ fn the_matcher_finds_stds_print_macros_and_nothing_else() {
 #[test]
 fn no_crate_has_more_of_stds_print_macros() -> std::io::Result<()> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let Some(crates) = manifest.parent() else { panic!("missing crates directory for {manifest:?}") };
+    let Some(crates) = manifest.parent() else {
+        panic!("missing crates directory for {manifest:?}")
+    };
     let table = fs::read_to_string(manifest.join("tests/prints.txt"))?;
     let allowed: BTreeMap<&str, u32> = table
         .lines()
         .filter(|it| !it.starts_with('#') && !it.is_empty())
         .map(|it| {
-            let Some((name, n)) = it.split_once(' ') else { panic!("invalid prints.txt row {it:?}") };
+            let Some((name, n)) = it.split_once(' ') else {
+                panic!("invalid prints.txt row {it:?}")
+            };
             let Ok(limit) = n.parse::<u32>() else { panic!("invalid print limit in {it:?}") };
             (name, limit)
         })
@@ -90,7 +99,9 @@ fn no_crate_has_more_of_stds_print_macros() -> std::io::Result<()> {
                 "{name} has {found}, its row allows {row}: write through the bstd `Out` the command was handed (std's macros panic when the reader is gone)"
             ));
         } else if found < row {
-            wrong.push(format!("{name} has {found} left, its row says {row}: lower the row in tests/prints.txt"));
+            wrong.push(format!(
+                "{name} has {found} left, its row says {row}: lower the row in tests/prints.txt"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));

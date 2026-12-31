@@ -37,9 +37,9 @@ pub mod share;
 pub mod term;
 pub mod trait_goals;
 pub mod tys;
-pub mod witness;
-pub mod why_no;
 pub mod why_maybe;
+pub mod why_no;
+pub mod witness;
 
 // The helpers' modules (solve.md, "Candidates and merging").
 pub mod alias;

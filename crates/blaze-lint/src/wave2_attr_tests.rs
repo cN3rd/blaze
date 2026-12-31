@@ -4,12 +4,16 @@ use crate::wave1_tests::{Case, case_lints};
 
 #[test]
 fn empty_line_before_comptime_item() {
-    super::check("clippy::empty_line_after_outer_attr",
+    super::check(
+        "clippy::empty_line_after_outer_attr",
         "#[cold]\n\ncomptime fn schema() -> type { u8 }",
-        &["#[cold]\ncomptime fn schema() -> type { u8 }", "fn f() { #[cfg(test)]\n\ncomptime {} }"]);
-    super::check("clippy::empty_line_after_outer_attr",
+        &["#[cold]\ncomptime fn schema() -> type { u8 }", "fn f() { #[cfg(test)]\n\ncomptime {} }"],
+    );
+    super::check(
+        "clippy::empty_line_after_outer_attr",
         "#[blaze::reflect]\n\nmachine Transport {}",
-        &["#[blaze::reflect]\nmachine Transport {}", "fn f() { #[cfg(test)]\n\nmachine(); }"]);
+        &["#[blaze::reflect]\nmachine Transport {}", "fn f() { #[cfg(test)]\n\nmachine(); }"],
+    );
 }
 
 const CASES: [Case; 22] = [

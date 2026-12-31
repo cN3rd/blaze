@@ -16,7 +16,7 @@
 //! Every instrumented output is checked by [`crate::verify::verify_in`] before replacing the
 //! input function, and is verified graph-theoretically by [`crate::tenant_cert::verify_fuel_coverage`].
 
-use core::{fmt};
+use core::fmt;
 
 use crate::{GuardedVec, guard_filled, guard_vec};
 
@@ -66,7 +66,10 @@ impl OpCost {
 /// Returns the deterministic static fuel weight ([`OpCost`]) of a single LIR instruction `(op, ty)`.
 /// Without the intrinsic identity, this conservatively charges the full call cost.
 /// [`block_weighted_cost`] resolves names to charge register-only intrinsics less.
-pub fn op_cost(op: Op, ty: Ty) -> u64 { let cost = op.properties().cost; if cost == 1 && ty.lanes() > 1 { OpCost::SIMD } else { u64::from(cost) } }
+pub fn op_cost(op: Op, ty: Ty) -> u64 {
+    let cost = op.properties().cost;
+    if cost == 1 && ty.lanes() > 1 { OpCost::SIMD } else { u64::from(cost) }
+}
 
 /// Computes the deterministic static [`OpCost`] sum of all instructions in `block` (clamped to
 /// at least `1` so every block drains fuel strictly). Charge the maximum for a
@@ -98,7 +101,6 @@ fn compute_superblock_weights(
     cfg: &CfgAnalysis,
     backedges: &[(u32, u32)],
 ) -> Result<GuardedVec<u64>, FuelError> {
-
     let blocks = view.blocks();
     let mut own_cost = crate::scratch_vec(blocks);
     for b in 0..blocks {
@@ -381,10 +383,7 @@ impl core::error::Error for FuelError {}
 /// - When `policy == FuelPolicy::Enabled(cfg)`, verifies the input LIR, inserts an entry fuel
 ///   check and a fuel check on every DFS cycle-closing backedge, verifies the resulting LIR with
 ///   [`verify::verify_in`], and atomically replaces `*func`.
-pub fn instrument_fuel(
-    func: &mut Func,
-    policy: FuelPolicy,
-) -> Result<FuelReport, FuelError> {
+pub fn instrument_fuel(func: &mut Func, policy: FuelPolicy) -> Result<FuelReport, FuelError> {
     let FuelPolicy::Enabled(config) = policy else {
         return Ok(FuelReport::DISABLED);
     };
@@ -400,7 +399,6 @@ pub fn instrument_fuel_view(
     view: View<'_>,
     config: FuelConfig,
 ) -> Result<(Func, FuelReport), FuelError> {
-
     if view.blocks() == 0 {
         return Err(FuelError::EmptyFunction);
     }
@@ -431,8 +429,7 @@ pub fn instrument_fuel_view(
     let mut trampolines = guard_vec(alloc::vec::Vec::<TrampolineSpec<'_>>::new());
     // Index the contiguous targets of each source block. Within each slice the
     // rewrite consumes split edges in operand order, including duplicate destinations.
-    let mut starts =
-        crate::scratch_vec(orig_blocks.checked_add(1).ok_or(FuelError::TooLarge)?);
+    let mut starts = crate::scratch_vec(orig_blocks.checked_add(1).ok_or(FuelError::TooLarge)?);
     for b in 0..orig_blocks {
         starts.push(trampolines.len());
         let src = to_u32(b)?;
@@ -839,10 +836,7 @@ fn to_u32(v: usize) -> Result<u32, FuelError> {
 /// Iterative 3-color DFS from entry block `0` collecting all cycle-closing backedges `(src, dst)`.
 ///
 /// Deterministic, zero recursion, bounded to `O(V + E)` work (rule 18 `bounded-progress`).
-fn find_dfs_backedges(
-    cfg: &CfgAnalysis,
-) -> Result<GuardedVec<(u32, u32)>, FuelError> {
-
+fn find_dfs_backedges(cfg: &CfgAnalysis) -> Result<GuardedVec<(u32, u32)>, FuelError> {
     #[derive(Clone, Copy)]
     enum Color {
         White,
@@ -990,13 +984,7 @@ fn begin_block(out: &mut Func, kind: BlockKind) -> Result<u32, FuelError> {
     Ok(id)
 }
 
-fn push_inst(
-    out: &mut Func,
-    op: Op,
-    flags: Flags,
-    ty: Ty,
-    data: u32,
-) -> Result<u32, FuelError> {
+fn push_inst(out: &mut Func, op: Op, flags: Flags, ty: Ty, data: u32) -> Result<u32, FuelError> {
     let id = to_u32(out.ops.len())?;
     out.ops.push(op.to_byte());
     out.flags.push(flags.0);
@@ -1073,11 +1061,7 @@ fn emit_br_no_args(
     push_inst(out, Op::Br, Flags::EXPECT_FALSE, Ty::NONE, extra)
 }
 
-fn emit_jump(
-    out: &mut Func,
-    target_blk: u32,
-    args: &[u32],
-) -> Result<u32, FuelError> {
+fn emit_jump(out: &mut Func, target_blk: u32, args: &[u32]) -> Result<u32, FuelError> {
     let extra = to_u32(out.extra.len())?;
     out.extra.push(target_blk);
     out.extra.push(to_u32(args.len())?);
@@ -1283,7 +1267,6 @@ mod tests {
 
     /// Builds an acyclic function `f(fuel_ptr: ptr, x: i64) -> i64 { return x + 7 }`.
     fn build_acyclic() -> Func {
-
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -1304,7 +1287,6 @@ mod tests {
 
     /// Builds a counted loop `sum_to(fuel_ptr: ptr, n: i64) -> i64 { sum = 0..n }`.
     fn build_counted_loop() -> Func {
-
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -1344,7 +1326,6 @@ mod tests {
 
     /// Builds an infinite loop `spin(fuel_ptr: ptr) -> i64 { loop {} }`.
     fn build_infinite_loop() -> Func {
-
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -1363,7 +1344,6 @@ mod tests {
 
     /// Builds an irreducible two-entry loop (`entry -> br -> A | B`, `A -> B`, `B -> A`).
     fn build_irreducible_loop() -> Func {
-
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -1393,10 +1373,7 @@ mod tests {
     /// Builds a tiny harness wrapper function in LIR that allocates an 8-byte stack slot for
     /// `fuel`, stores `initial_fuel`, calls the callee at `RefId(0)` with `(slot_addr, extra_arg)`,
     /// and returns `(callee_result, remaining_fuel)`.
-    fn build_eval_harness(
-        has_extra_arg: bool,
-    ) -> Func {
-
+    fn build_eval_harness(has_extra_arg: bool) -> Func {
         let mut b = Builder::<Full>::new(64);
         let callee_ref = b.reference(RefKind::Func, 0);
         let (harness_params, callee_params) = if has_extra_arg {
@@ -1506,10 +1483,7 @@ mod tests {
             ),
             "eval runs",
         );
-        assert_eq!(
-            trapped,
-            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
-        );
+        assert_eq!(trapped, Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP)));
     }
 
     #[test]
@@ -1558,10 +1532,7 @@ mod tests {
             ),
             "eval runs",
         );
-        assert_eq!(
-            trapped,
-            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
-        );
+        assert_eq!(trapped, Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP)));
     }
 
     #[test]
@@ -1585,19 +1556,10 @@ mod tests {
 
         // Even with 100_000 evaluator steps, tenant fuel = 5 halts the infinite loop with FuelTrap.
         let trapped = must_ok_msg(
-            eval::run_calls_in(
-                harness.view(),
-                BodyId([0; 32]),
-                &[Val::Int(5)],
-                100_000,
-                &bodies,
-            ),
+            eval::run_calls_in(harness.view(), BodyId([0; 32]), &[Val::Int(5)], 100_000, &bodies),
             "eval runs",
         );
-        assert_eq!(
-            trapped,
-            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
-        );
+        assert_eq!(trapped, Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP)));
     }
 
     #[test]
@@ -1655,10 +1617,7 @@ mod tests {
                 ),
                 "eval runs",
             );
-            assert_eq!(
-                out,
-                Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
-            );
+            assert_eq!(out, Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP)));
         }
     }
 
@@ -1737,7 +1696,6 @@ mod tests {
 
     #[test]
     fn weighted_superblock_fuel_matches_exact_static_op_cost_sum() {
-
         // Verify individual OpCost weights directly: ALU=1, SIMD=2, MEM=3, MUL_DIV=4, CALL=5.
         assert_eq!(op_cost(Op::Param, Ty::I64), OpCost::ZERO);
         assert_eq!(op_cost(Op::Add, Ty::I64), OpCost::ALU);
@@ -1835,9 +1793,6 @@ mod tests {
             ),
             "eval runs",
         );
-        assert_eq!(
-            trapped,
-            Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP))
-        );
+        assert_eq!(trapped, Outcome::Trapped(Trap::Code(FUEL_EXHAUSTED_TRAP)));
     }
 }

@@ -36,7 +36,6 @@
 //! rustc's layout.rs `compute_storage_conflicts` does, owed with a size comparison on tempo's
 //! largest futures.
 
-
 use alloc::vec::Vec;
 
 use blaze_typeck::{BodyView, Mutbl, PTy};

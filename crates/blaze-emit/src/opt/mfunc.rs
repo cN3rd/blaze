@@ -82,13 +82,19 @@ pub struct EncodedMFunc {
 
 impl Drop for EncodedMFunc {
     fn drop(&mut self) {
-        { 
-            self.words.clear(); self.words.shrink_to_fit();
-            self.block_word_off.clear(); self.block_word_off.shrink_to_fit();
-            self.reloc_byte_offs.clear(); self.reloc_byte_offs.shrink_to_fit();
-            self.trap_byte_offs.clear(); self.trap_byte_offs.shrink_to_fit();
-            self.unwind_byte_offs.clear(); self.unwind_byte_offs.shrink_to_fit();
-            self.table_adr_word_idxs.clear(); self.table_adr_word_idxs.shrink_to_fit();
+        {
+            self.words.clear();
+            self.words.shrink_to_fit();
+            self.block_word_off.clear();
+            self.block_word_off.shrink_to_fit();
+            self.reloc_byte_offs.clear();
+            self.reloc_byte_offs.shrink_to_fit();
+            self.trap_byte_offs.clear();
+            self.trap_byte_offs.shrink_to_fit();
+            self.unwind_byte_offs.clear();
+            self.unwind_byte_offs.shrink_to_fit();
+            self.table_adr_word_idxs.clear();
+            self.table_adr_word_idxs.shrink_to_fit();
         }
     }
 }
@@ -164,7 +170,8 @@ fn plan_block_alignment(func: &MFunc, align: &mut [bool]) {
         let is_hdr = func.block_align16.get(b).copied().unwrap_or(false);
         if let Some(slot) = align.get_mut(b) {
             let is_back = *slot;
-            *slot = ord_pos != 0 && ((is_hdr && is_back) || (prev_terminates && (is_hdr || is_back)));
+            *slot =
+                ord_pos != 0 && ((is_hdr && is_back) || (prev_terminates && (is_hdr || is_back)));
         }
         if !func.block_inst_range(blk).is_empty() {
             prev_terminates = block_ends_with_uncond_term(func, blk);
@@ -186,9 +193,7 @@ pub fn mencode(func: &MFunc) -> Result<EncodedMFunc, MEncodeError> {
 /// Same as [`mencode`] for callers (`misel::emit_mfunc_ssa_a64`) that just ran `mverify(func)` on
 /// the exact same post-RA [`MFunc`] with zero intervening mutations, avoiding a duplicate full
 /// verification walk right before binary encoding.
-pub(crate) fn mencode_preverified(
-    func: &MFunc,
-) -> Result<EncodedMFunc, MEncodeError> {
+pub(crate) fn mencode_preverified(func: &MFunc) -> Result<EncodedMFunc, MEncodeError> {
     mencode_preverified_with_metering(
         func,
         #[cfg(feature = "sfi")]
@@ -297,12 +302,16 @@ pub(super) fn mencode_preverified_with_metering(
                 let needs_relax = if op.is_conditional_branch() {
                     match op {
                         MOp::Tbz { target, .. } | MOp::Tbnz { target, .. } => {
-                            let target_off = block_word_off.get(to_idx(target.0)).copied().unwrap_or(0);
+                            let target_off =
+                                block_word_off.get(to_idx(target.0)).copied().unwrap_or(0);
                             let delta = i64::from(target_off) - i64::from(inst_off);
                             !(IMM14_MIN_WORDS..=IMM14_MAX_WORDS).contains(&delta)
                         }
-                        MOp::BCond { target, .. } | MOp::Cbz { target, .. } | MOp::Cbnz { target, .. } => {
-                            let target_off = block_word_off.get(to_idx(target.0)).copied().unwrap_or(0);
+                        MOp::BCond { target, .. }
+                        | MOp::Cbz { target, .. }
+                        | MOp::Cbnz { target, .. } => {
+                            let target_off =
+                                block_word_off.get(to_idx(target.0)).copied().unwrap_or(0);
                             let delta = i64::from(target_off) - i64::from(inst_off);
                             !(IMM19_MIN_WORDS..=IMM19_MAX_WORDS).contains(&delta)
                         }
@@ -434,9 +443,7 @@ pub(super) fn mencode_preverified_with_metering(
     encoded.trap_byte_offs.reserve_exact(n_traps);
     encoded.unwind_byte_offs.reserve_exact(n_unwinds);
     encoded.table_adr_word_idxs.reserve_exact(n_tables);
-    let mut local_stub_sites = {
-        alloc::vec::Vec::with_capacity(n_stubs)
-    };
+    let mut local_stub_sites = { alloc::vec::Vec::with_capacity(n_stubs) };
 
     // Final 1-pass emission: every block offset & displacement is exact!
     for &blk in func.block_order.iter() {
@@ -498,7 +505,9 @@ pub(super) fn mencode_preverified_with_metering(
             if is_relaxed {
                 encoded.relaxed_branches = encoded.relaxed_branches.saturating_add(1);
             }
-            { encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words)?; }
+            {
+                encode_inst(op, inst, word_idx, is_relaxed, block_word_off, words)?;
+            }
         }
     }
 
@@ -548,7 +557,8 @@ pub(super) fn mencode_preverified_with_metering(
                         return Err(MEncodeError::CodeTooLarge);
                     }
                     let delta = stub_w.wrapping_sub(bl_w).cast_signed();
-                    *words.get_mut(to_idx(bl_w)).ok_or(MEncodeError::CodeTooLarge)? = enc::bl(delta);
+                    *words.get_mut(to_idx(bl_w)).ok_or(MEncodeError::CodeTooLarge)? =
+                        enc::bl(delta);
                 }
             }
         }
@@ -659,13 +669,8 @@ fn encode_mem_single(
     signed: bool,
 ) -> Result<u32, MEncodeError> {
     // Helper turning unsigned `opc = 01` into signed 64-bit destination `opc = 10` (`ldrsb`/`ldrsh`/`ldrsw`).
-    let apply_signed = |w: u32| -> u32 {
-        if signed {
-            (w & !(0b11u32 << 22)) | (0b10u32 << 22)
-        } else {
-            w
-        }
-    };
+    let apply_signed =
+        |w: u32| -> u32 { if signed { (w & !(0b11u32 << 22)) | (0b10u32 << 22) } else { w } };
 
     match addr {
         AddrMode::BaseOff { base, off } => {
@@ -866,11 +871,14 @@ fn encode_pair_mem(
 
         (MemSize::Q128, true, false, false) => Ok(enc::ldp_q_off(rt0, rt1, rn, off32 / 16)),
         (MemSize::Q128, true, true, false) => Ok(enc::ldp_q_post(rt0, rt1, rn, off32 / 16)),
-        (MemSize::Q128, true, false, true) => Ok(set_pair_mode(enc::ldp_q_off(rt0, rt1, rn, off32 / 16))),
+        (MemSize::Q128, true, false, true) => {
+            Ok(set_pair_mode(enc::ldp_q_off(rt0, rt1, rn, off32 / 16)))
+        }
         (MemSize::Q128, false, false, false) => Ok(enc::stp_q_off(rt0, rt1, rn, off32 / 16)),
         (MemSize::Q128, false, true, false) => Ok(enc::stp_q_post(rt0, rt1, rn, off32 / 16)),
-        (MemSize::Q128, false, false, true) => Ok(set_pair_mode(enc::stp_q_off(rt0, rt1, rn, off32 / 16))),
-
+        (MemSize::Q128, false, false, true) => {
+            Ok(set_pair_mode(enc::stp_q_off(rt0, rt1, rn, off32 / 16)))
+        }
     }
 }
 
@@ -950,12 +958,24 @@ fn encode_fp_alu(
         FpAluOp::Mov => Ok(enc::fmov_reg(double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
         FpAluOp::Neg => Ok(enc::fneg(double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
         FpAluOp::Abs => Ok(enc::fp1_op(0b00_0001, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        FpAluOp::Sqrt => Ok(enc::fp1_op(0b00_0011, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        FpAluOp::RintN => Ok(enc::fp1_op(0b00_1000, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        FpAluOp::RintP => Ok(enc::fp1_op(0b00_1001, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        FpAluOp::RintM => Ok(enc::fp1_op(0b00_1010, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        FpAluOp::RintZ => Ok(enc::fp1_op(0b00_1011, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        FpAluOp::RintA => Ok(enc::fp1_op(0b00_1100, double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
+        FpAluOp::Sqrt => {
+            Ok(enc::fp1_op(0b00_0011, double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        FpAluOp::RintN => {
+            Ok(enc::fp1_op(0b00_1000, double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        FpAluOp::RintP => {
+            Ok(enc::fp1_op(0b00_1001, double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        FpAluOp::RintM => {
+            Ok(enc::fp1_op(0b00_1010, double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        FpAluOp::RintZ => {
+            Ok(enc::fp1_op(0b00_1011, double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        FpAluOp::RintA => {
+            Ok(enc::fp1_op(0b00_1100, double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
         FpAluOp::CvtS2D => Ok(enc::fcvt(true, req_vec(inst, dst)?, req_vec(inst, rn)?)),
         FpAluOp::CvtD2S => Ok(enc::fcvt(false, req_vec(inst, dst)?, req_vec(inst, rn)?)),
         FpAluOp::MovFromGpr => {
@@ -1142,7 +1162,9 @@ fn encode_vec_alu(
             let m = req_vec(inst, rm.ok_or(MEncodeError::InvalidOperand { inst })?)?;
             Ok(enc::addp_v(sz, req_vec(inst, dst)?, req_vec(inst, rn)?, m))
         }
-        VecAluOp::FaddpScalar => Ok(enc::faddp_scalar(double, req_vec(inst, dst)?, req_vec(inst, rn)?)),
+        VecAluOp::FaddpScalar => {
+            Ok(enc::faddp_scalar(double, req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
         VecAluOp::FaddpV => {
             let m = req_vec(inst, rm.ok_or(MEncodeError::InvalidOperand { inst })?)?;
             Ok(enc::faddp_v(double, req_vec(inst, dst)?, req_vec(inst, rn)?, m))
@@ -1201,11 +1223,19 @@ fn encode_vec_alu(
             Ok(super::sme2::udot_4s(req_vec(inst, dst)?, req_vec(inst, rn)?, m))
         }
         VecAluOp::Fcvtl4h => Ok(super::sme2::fcvtl_4s_4h(req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        VecAluOp::Fcvtl2_8h => Ok(super::sme2::fcvtl2_4s_8h(req_vec(inst, dst)?, req_vec(inst, rn)?)),
+        VecAluOp::Fcvtl2_8h => {
+            Ok(super::sme2::fcvtl2_4s_8h(req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
         VecAluOp::Fcvtn4s => Ok(super::sme2::fcvtn_4h_4s(req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        VecAluOp::Bfcvtn4s => Ok(super::sme2::bfcvtn_4h_4s(req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        VecAluOp::Shll4h16 => Ok(super::sme2::shll_4s_4h_16(req_vec(inst, dst)?, req_vec(inst, rn)?)),
-        VecAluOp::Shll2_8h16 => Ok(super::sme2::shll2_4s_8h_16(req_vec(inst, dst)?, req_vec(inst, rn)?)),
+        VecAluOp::Bfcvtn4s => {
+            Ok(super::sme2::bfcvtn_4h_4s(req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        VecAluOp::Shll4h16 => {
+            Ok(super::sme2::shll_4s_4h_16(req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
+        VecAluOp::Shll2_8h16 => {
+            Ok(super::sme2::shll2_4s_8h_16(req_vec(inst, dst)?, req_vec(inst, rn)?))
+        }
         VecAluOp::MoviImm { imm8 } => Ok(super::sme2::movi_16b_imm(req_vec(inst, dst)?, imm8)),
         VecAluOp::Cnt16b => {
             let rd = req_vec(inst, dst)?;
@@ -1218,7 +1248,15 @@ fn encode_vec_alu(
         VecAluOp::Xtn2s => Ok(enc::xtn_2s(req_vec(inst, dst)?, req_vec(inst, rn)?)),
         VecAluOp::Mull { signed, high, accumulate } => {
             let m = req_vec(inst, rm.ok_or(MEncodeError::InvalidOperand { inst })?)?;
-            Ok(enc::mull_v(sz, signed, high, accumulate, req_vec(inst, dst)?, req_vec(inst, rn)?, m))
+            Ok(enc::mull_v(
+                sz,
+                signed,
+                high,
+                accumulate,
+                req_vec(inst, dst)?,
+                req_vec(inst, rn)?,
+                m,
+            ))
         }
         VecAluOp::Uzp2_4s => {
             let m = req_vec(inst, rm.ok_or(MEncodeError::InvalidOperand { inst })?)?;
@@ -1233,7 +1271,7 @@ fn encode_inst(
     word_idx: u32,
     is_relaxed: bool,
     block_word_off: &[u32],
-    out: &mut alloc::vec::Vec<u32>
+    out: &mut alloc::vec::Vec<u32>,
 ) -> Result<(), MEncodeError> {
     match *op {
         MOp::Mov { dst, src, wide } => {
@@ -1317,7 +1355,9 @@ fn encode_inst(
             };
             let n = req_gpr_or_zr(inst, rn)?;
             let width = if wide { 64 } else { 32 };
-            let nrs = trunc_u32(enc::logical_imm(imm, width).ok_or(MEncodeError::InvalidOperand { inst })?);
+            let nrs = trunc_u32(
+                enc::logical_imm(imm, width).ok_or(MEncodeError::InvalidOperand { inst })?,
+            );
             let word = match kind {
                 LogicalKind::And => enc::and_imm_nrs(rd, n, nrs),
                 LogicalKind::Orr => enc::orr_imm_nrs(rd, n, nrs),
@@ -1413,7 +1453,11 @@ fn encode_inst(
         MOp::Mul { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::mul(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::mul(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::Madd { dst, rn, rm, ra, wide } => {
@@ -1467,37 +1511,69 @@ fn encode_inst(
         MOp::Udiv { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::udiv(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::udiv(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::Sdiv { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::sdiv(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::sdiv(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::Umin { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::cssc_minmax(true, true, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::cssc_minmax(
+                    true,
+                    true,
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::Umax { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::cssc_minmax(true, false, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::cssc_minmax(
+                    true,
+                    false,
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::Smin { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::cssc_minmax(false, true, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::cssc_minmax(
+                    false,
+                    true,
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::Smax { dst, rn, rm, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::cssc_minmax(false, false, req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+                enc::cssc_minmax(
+                    false,
+                    false,
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                ),
             ));
         }
         MOp::CmpImm { rn, imm12, shift12, wide } => {
@@ -1512,16 +1588,26 @@ fn encode_inst(
         MOp::TstImm { rn, imm, wide } => {
             let n = req_gpr_or_zr(inst, rn)?;
             let width = if wide { 64 } else { 32 };
-            let nrs = trunc_u32(enc::logical_imm(imm, width).ok_or(MEncodeError::InvalidOperand { inst })?);
+            let nrs = trunc_u32(
+                enc::logical_imm(imm, width).ok_or(MEncodeError::InvalidOperand { inst })?,
+            );
             out.push(enc::sf(wide, enc::ands_imm(enc::ZR, n, nrs)));
         }
         MOp::TstReg { rn, rm, wide } => {
-            out.push(enc::sf(wide, enc::ands(enc::ZR, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?)));
+            out.push(enc::sf(
+                wide,
+                enc::ands(enc::ZR, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?),
+            ));
         }
         MOp::CcmpImm { rn, imm5, nzcv, cond, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::ccmp_imm(req_gpr_or_zr(inst, rn)?, u32::from(imm5), u32::from(nzcv), cond.to_enc()),
+                enc::ccmp_imm(
+                    req_gpr_or_zr(inst, rn)?,
+                    u32::from(imm5),
+                    u32::from(nzcv),
+                    cond.to_enc(),
+                ),
             ));
         }
         MOp::CcmpReg { rn, rm, nzcv, cond, wide } => {
@@ -1538,33 +1624,55 @@ fn encode_inst(
         MOp::Csel { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::csel(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
+                enc::csel(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                    cond.to_enc(),
+                ),
             ));
         }
         MOp::Csinc { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::csinc(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
+                enc::csinc(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                    cond.to_enc(),
+                ),
             ));
         }
         MOp::Csinv { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::csinv(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
+                enc::csinv(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                    cond.to_enc(),
+                ),
             ));
         }
         MOp::Csneg { dst, rn, rm, cond, wide } => {
             out.push(enc::sf(
                 wide,
-                enc::csneg(req_gpr_or_zr(inst, dst)?, req_gpr_or_zr(inst, rn)?, req_gpr_or_zr(inst, rm)?, cond.to_enc()),
+                enc::csneg(
+                    req_gpr_or_zr(inst, dst)?,
+                    req_gpr_or_zr(inst, rn)?,
+                    req_gpr_or_zr(inst, rm)?,
+                    cond.to_enc(),
+                ),
             ));
         }
         MOp::Ldr { dst, addr, size, signed } => {
-            let rt = if size.is_fp_or_vec() { req_vec(inst, dst)? } else { req_gpr_or_zr(inst, dst)? };
+            let rt =
+                if size.is_fp_or_vec() { req_vec(inst, dst)? } else { req_gpr_or_zr(inst, dst)? };
             out.push(encode_mem_single(inst, rt, addr, size, true, signed)?);
         }
         MOp::Str { src, addr, size } => {
-            let rt = if size.is_fp_or_vec() { req_vec(inst, src)? } else { req_gpr_or_zr(inst, src)? };
+            let rt =
+                if size.is_fp_or_vec() { req_vec(inst, src)? } else { req_gpr_or_zr(inst, src)? };
             out.push(encode_mem_single(inst, rt, addr, size, false, false)?);
         }
         MOp::Ldp { dst0, dst1, base, off, size, post_idx, pre_idx } => {
@@ -1623,23 +1731,51 @@ fn encode_inst(
             out.push(enc::br(req_gpr_or_zr(inst, target)?));
         }
         MOp::B { target } => {
-            let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+            let delta = branch_delta_i32(
+                inst,
+                target,
+                word_idx,
+                block_word_off,
+                IMM26_MIN_WORDS,
+                IMM26_MAX_WORDS,
+            )?;
             out.push(enc::b(delta));
         }
         MOp::BCond { cond, target } => {
             if matches!(cond, MCond::Al | MCond::Nv) {
-                let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    word_idx,
+                    block_word_off,
+                    IMM26_MIN_WORDS,
+                    IMM26_MAX_WORDS,
+                )?;
                 out.push(enc::b(delta));
                 if is_relaxed {
                     out.push(enc::nop());
                 }
             } else if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
-                let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    b_word,
+                    block_word_off,
+                    IMM26_MIN_WORDS,
+                    IMM26_MAX_WORDS,
+                )?;
                 out.push(enc::b_cond(cond.invert().to_enc(), 2));
                 out.push(enc::b(delta));
             } else {
-                let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM19_MIN_WORDS, IMM19_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    word_idx,
+                    block_word_off,
+                    IMM19_MIN_WORDS,
+                    IMM19_MAX_WORDS,
+                )?;
                 out.push(enc::b_cond(cond.to_enc(), delta));
             }
         }
@@ -1647,11 +1783,25 @@ fn encode_inst(
             let r = req_gpr_or_zr(inst, rt)?;
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
-                let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    b_word,
+                    block_word_off,
+                    IMM26_MIN_WORDS,
+                    IMM26_MAX_WORDS,
+                )?;
                 out.push(enc::sf(wide, enc::cbnz(r, 2)));
                 out.push(enc::b(delta));
             } else {
-                let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM19_MIN_WORDS, IMM19_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    word_idx,
+                    block_word_off,
+                    IMM19_MIN_WORDS,
+                    IMM19_MAX_WORDS,
+                )?;
                 out.push(enc::sf(wide, enc::cbz(r, delta)));
             }
         }
@@ -1659,11 +1809,25 @@ fn encode_inst(
             let r = req_gpr_or_zr(inst, rt)?;
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
-                let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    b_word,
+                    block_word_off,
+                    IMM26_MIN_WORDS,
+                    IMM26_MAX_WORDS,
+                )?;
                 out.push(enc::sf(wide, enc::cbz(r, 2)));
                 out.push(enc::b(delta));
             } else {
-                let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM19_MIN_WORDS, IMM19_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    word_idx,
+                    block_word_off,
+                    IMM19_MIN_WORDS,
+                    IMM19_MAX_WORDS,
+                )?;
                 out.push(enc::sf(wide, enc::cbnz(r, delta)));
             }
         }
@@ -1672,11 +1836,25 @@ fn encode_inst(
             let b = u32::from(bit);
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
-                let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    b_word,
+                    block_word_off,
+                    IMM26_MIN_WORDS,
+                    IMM26_MAX_WORDS,
+                )?;
                 out.push(enc::tbnz(r, b, 2));
                 out.push(enc::b(delta));
             } else {
-                let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM14_MIN_WORDS, IMM14_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    word_idx,
+                    block_word_off,
+                    IMM14_MIN_WORDS,
+                    IMM14_MAX_WORDS,
+                )?;
                 out.push(enc::tbz(r, b, delta));
             }
         }
@@ -1685,11 +1863,25 @@ fn encode_inst(
             let b = u32::from(bit);
             if is_relaxed {
                 let b_word = word_idx.checked_add(1).ok_or(MEncodeError::CodeTooLarge)?;
-                let delta = branch_delta_i32(inst, target, b_word, block_word_off, IMM26_MIN_WORDS, IMM26_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    b_word,
+                    block_word_off,
+                    IMM26_MIN_WORDS,
+                    IMM26_MAX_WORDS,
+                )?;
                 out.push(enc::tbz(r, b, 2));
                 out.push(enc::b(delta));
             } else {
-                let delta = branch_delta_i32(inst, target, word_idx, block_word_off, IMM14_MIN_WORDS, IMM14_MAX_WORDS)?;
+                let delta = branch_delta_i32(
+                    inst,
+                    target,
+                    word_idx,
+                    block_word_off,
+                    IMM14_MIN_WORDS,
+                    IMM14_MAX_WORDS,
+                )?;
                 out.push(enc::tbnz(r, b, delta));
             }
         }
@@ -1789,8 +1981,8 @@ mod tests {
 
     use super::{
         AddrMode, DEFAULT_RET_LIVE_GPRS, FpAluOp, MBlock, MCond, MEncodeError, MFunc, MFuncOpts,
-        MInst, MInstFlags, MNoteKind, MOp, MReg, MVerifyError, MemSize, OperandRole, PReg,
-        RelocAt, TableAdrAt, TrapAt, UnwindAt, VReg, VRegClass, VecAluOp, mencode, mverify,
+        MInst, MInstFlags, MNoteKind, MOp, MReg, MVerifyError, MemSize, OperandRole, PReg, RelocAt,
+        TableAdrAt, TrapAt, UnwindAt, VReg, VRegClass, VecAluOp, mencode, mverify,
     };
     use crate::enc::{self, X0, X9};
 
@@ -1799,19 +1991,11 @@ mod tests {
     }
 
     fn new_post_ra(os: Os) -> MFunc {
-        MFunc::new(MFuncOpts {
-            os,
-            is_ssa: false,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     fn new_ssa(os: Os) -> MFunc {
-        MFunc::new(MFuncOpts {
-            os,
-            is_ssa: true,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os, is_ssa: true, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     #[test]
@@ -1852,7 +2036,13 @@ mod tests {
         ssa.set_vflag_use(c1, 0);
         ssa.set_vflag_def(c1, 1);
         let sel = ssa.push_inst(
-            MOp::Csel { dst: MReg::V(v1), rn: MReg::V(v0), rm: MReg::XZR, cond: MCond::Eq, wide: true },
+            MOp::Csel {
+                dst: MReg::V(v1),
+                rn: MReg::V(v0),
+                rm: MReg::XZR,
+                cond: MCond::Eq,
+                wide: true,
+            },
             MInstFlags::NONE,
         );
         ssa.set_vflag_use(sel, 1);
@@ -1874,13 +2064,17 @@ mod tests {
         let pb0 = post.new_block(false);
         post.begin_block(pb0);
         post.push_inst(
-            MOp::SubImm { dst: MReg::SP, rn: MReg::SP, imm12: 16, shift12: false, wide: true, sets_flags: false },
+            MOp::SubImm {
+                dst: MReg::SP,
+                rn: MReg::SP,
+                imm12: 16,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
-        post.push_inst(
-            MOp::MovSp { dst: MReg::p(PReg::X1), src: MReg::SP },
-            MInstFlags::NONE,
-        );
+        post.push_inst(MOp::MovSp { dst: MReg::p(PReg::X1), src: MReg::SP }, MInstFlags::NONE);
         post.push_inst(
             MOp::Stp {
                 src0: MReg::p(PReg::X0),
@@ -1894,7 +2088,14 @@ mod tests {
             MInstFlags::MEM_WRITE,
         );
         post.push_inst(
-            MOp::AddImm { dst: MReg::SP, rn: MReg::SP, imm12: 16, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: MReg::SP,
+                rn: MReg::SP,
+                imm12: 16,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         post.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
@@ -1956,7 +2157,14 @@ mod tests {
         let b0 = f2.new_block(false);
         f2.begin_block(b0);
         let bad2 = f2.push_inst(
-            MOp::AddImm { dst: MReg::SP, rn: MReg::SP, imm12: 8, shift12: false, wide: true, sets_flags: true },
+            MOp::AddImm {
+                dst: MReg::SP,
+                rn: MReg::SP,
+                imm12: 8,
+                shift12: false,
+                wide: true,
+                sets_flags: true,
+            },
             MInstFlags::NONE,
         );
         f2.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
@@ -2054,13 +2262,11 @@ mod tests {
         let mut f_pc = new_post_ra(Os::MacOs);
         let b0 = f_pc.new_block(false);
         f_pc.begin_block(b0);
-        let bad_pc = f_pc.push_parallel_copy(&[(MReg::p(PReg::X0), MReg::p(PReg::X1))], MInstFlags::NONE);
+        let bad_pc =
+            f_pc.push_parallel_copy(&[(MReg::p(PReg::X0), MReg::p(PReg::X1))], MInstFlags::NONE);
         f_pc.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f_pc.end_block(b0);
-        assert_eq!(
-            mverify(&f_pc),
-            Err(MVerifyError::UnloweredParallelCopy { inst: bad_pc })
-        );
+        assert_eq!(mverify(&f_pc), Err(MVerifyError::UnloweredParallelCopy { inst: bad_pc }));
     }
 
     #[test]
@@ -2106,7 +2312,10 @@ mod tests {
 
         func.begin_block(b1);
         // Word 12 (byte 48): brk #0xff00 + Trap(5)
-        let i_brk = func.push_inst(MOp::Brk { imm: 0xff00 }, MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP));
+        let i_brk = func.push_inst(
+            MOp::Brk { imm: 0xff00 },
+            MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP),
+        );
         func.attach_note(i_brk, MNoteKind::Trap { trap_idx: 5 });
         func.end_block(b1);
 
@@ -2137,13 +2346,24 @@ mod tests {
             enc_out.reloc_byte_offs.as_slice(),
             &[
                 RelocAt { byte_off: 16, kind: RelocKind::Page21, target: 7, addend: 0 },
-                RelocAt { byte_off: 20, kind: RelocKind::PageOff12 { scale: 0 }, target: 7, addend: 0 },
+                RelocAt {
+                    byte_off: 20,
+                    kind: RelocKind::PageOff12 { scale: 0 },
+                    target: 7,
+                    addend: 0
+                },
                 RelocAt { byte_off: 24, kind: RelocKind::Branch26, target: 11, addend: 0 },
             ]
         );
-        assert_eq!(enc_out.unwind_byte_offs.as_slice(), &[UnwindAt { byte_off: 24, unwind_idx: 3 }]);
+        assert_eq!(
+            enc_out.unwind_byte_offs.as_slice(),
+            &[UnwindAt { byte_off: 24, unwind_idx: 3 }]
+        );
         assert_eq!(enc_out.trap_byte_offs.as_slice(), &[TrapAt { byte_off: 48, trap_idx: 5 }]);
-        assert_eq!(enc_out.table_adr_word_idxs.as_slice(), &[TableAdrAt { table_id: 2, word_idx: 7 }]);
+        assert_eq!(
+            enc_out.table_adr_word_idxs.as_slice(),
+            &[TableAdrAt { table_id: 2, word_idx: 7 }]
+        );
 
         // Verify SSA function is rejected by `mencode`.
         let ssa = new_ssa(Os::MacOs);
@@ -2160,7 +2380,10 @@ mod tests {
 
         // Block 0: `tbz x0, #0, b_far` -> target is > 9000 words (> 36 KiB > ±32 KiB Imm14 limit!).
         func.begin_block(b0);
-        func.push_inst(MOp::Tbz { rt: MReg::p(PReg::X0), bit: 0, target: b_far }, MInstFlags::TERMINATOR);
+        func.push_inst(
+            MOp::Tbz { rt: MReg::p(PReg::X0), bit: 0, target: b_far },
+            MInstFlags::TERMINATOR,
+        );
         func.end_block(b0);
 
         // Block 1: 9000 NOPs + `mov x0, #42; ret`
@@ -2168,13 +2391,19 @@ mod tests {
         for _ in 0..9000 {
             func.push_inst(MOp::Nop, MInstFlags::NONE);
         }
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 42, wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 42, wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_sled);
 
         // Block 2 (far target): `mov x0, #99; ret`
         func.begin_block(b_far);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 99, wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 99, wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         func.end_block(b_far);
 
@@ -2197,7 +2426,10 @@ mod tests {
                     bytes.push(b);
                 }
             }
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&bytes, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 leaf function touching only caller-saved `X0`.
             let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
             assert_eq!(f(0), 99, "even input (bit 0 == 0) must take relaxed >32KB branch to b_far");
@@ -2224,9 +2456,18 @@ mod tests {
 
         // Entry: x1 = acc (0), x2 = i (1), x3 = 3; if x0 == 0 -> b_exit
         func.begin_block(b_entry);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X1), imm: 0, wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X2), imm: 1, wide: true }, MInstFlags::NONE);
-        func.push_inst(MOp::MovImm { dst: MReg::p(PReg::X3), imm: 3, wide: true }, MInstFlags::NONE);
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X1), imm: 0, wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X2), imm: 1, wide: true },
+            MInstFlags::NONE,
+        );
+        func.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X3), imm: 3, wide: true },
+            MInstFlags::NONE,
+        );
         func.push_inst(
             MOp::Cbz { rt: MReg::p(PReg::X0), target: b_exit, wide: true },
             MInstFlags::TERMINATOR,
@@ -2300,10 +2541,8 @@ mod tests {
             MInstFlags::NONE,
         );
         func.set_vflag_def(cmp_inst, 0);
-        let br_inst = func.push_inst(
-            MOp::BCond { cond: MCond::Ls, target: b_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let br_inst =
+            func.push_inst(MOp::BCond { cond: MCond::Ls, target: b_loop }, MInstFlags::TERMINATOR);
         func.set_vflag_use(br_inst, 0);
         func.end_block(b_loop);
 
@@ -2331,7 +2570,10 @@ mod tests {
                 bytes.push(b);
             }
         }
-        let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&bytes, 0), "W^X exec mapping must succeed");
+        let exec = must_ok_msg(
+            blaze_launch_rt::exec::Executable::new(&bytes, 0),
+            "W^X exec mapping must succeed",
+        );
         // SAFETY: Valid AAPCS64 frameless leaf touching only caller-saved `X0..=X4`.
         let f: extern "C" fn(u64) -> u64 = unsafe { exec.as_fn() };
 
@@ -2357,7 +2599,10 @@ mod tests {
         let u_b2 = uncond.new_block(true);
 
         uncond.begin_block(u_b0);
-        uncond.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 1, wide: true }, MInstFlags::NONE);
+        uncond.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 1, wide: true },
+            MInstFlags::NONE,
+        );
         uncond.push_inst(MOp::B { target: u_b2 }, MInstFlags::TERMINATOR);
         uncond.end_block(u_b0);
 
@@ -2399,10 +2644,8 @@ mod tests {
             MInstFlags::NONE,
         );
         fall.set_vflag_def(f_sub, 0);
-        let f_beq = fall.push_inst(
-            MOp::BCond { cond: MCond::Eq, target: f_exit },
-            MInstFlags::TERMINATOR,
-        );
+        let f_beq =
+            fall.push_inst(MOp::BCond { cond: MCond::Eq, target: f_exit }, MInstFlags::TERMINATOR);
         fall.set_vflag_use(f_beq, 0);
         fall.end_block(f_entry);
 
@@ -2418,19 +2661,12 @@ mod tests {
 
         fall.begin_block(f_loop);
         let f_cmp = fall.push_inst(
-            MOp::CmpReg {
-                rn: MReg::p(PReg::X8),
-                rm: MReg::p(PReg::X9),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: MReg::p(PReg::X8), rm: MReg::p(PReg::X9), shift: None, wide: true },
             MInstFlags::NONE,
         );
         fall.set_vflag_def(f_cmp, 0);
-        let f_blo = fall.push_inst(
-            MOp::BCond { cond: MCond::Lo, target: f_loop },
-            MInstFlags::TERMINATOR,
-        );
+        let f_blo =
+            fall.push_inst(MOp::BCond { cond: MCond::Lo, target: f_loop }, MInstFlags::TERMINATOR);
         fall.set_vflag_use(f_blo, 0);
         fall.end_block(f_loop);
 
@@ -2449,7 +2685,8 @@ mod tests {
         // Case 4b (`block_align16 = true`, no backward branch, on a fallthrough path): branch
         // targets `f_entry` instead of `f_loop` -> emits ZERO fallthrough `NOP`s!
         fall.ops[super::to_idx(f_blo.0)] = MOp::BCond { cond: MCond::Lo, target: f_entry };
-        let f_no_back = must_ok_msg(mencode(&fall), "mencode non-backedge fallthrough must succeed");
+        let f_no_back =
+            must_ok_msg(mencode(&fall), "mencode non-backedge fallthrough must succeed");
         assert_eq!(f_no_back.block_word_off.as_slice(), &[0, 2, 3, 3, 5]);
         assert_eq!(f_no_back.words.len(), 6);
         assert!(
@@ -2474,7 +2711,10 @@ mod tests {
         diamond.end_block(d_entry);
 
         diamond.begin_block(d_hot);
-        diamond.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 1, wide: true }, MInstFlags::NONE);
+        diamond.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 1, wide: true },
+            MInstFlags::NONE,
+        );
         diamond.end_block(d_hot);
 
         diamond.begin_block(d_merge);
@@ -2493,7 +2733,10 @@ mod tests {
         diamond.end_block(d_merge);
 
         diamond.begin_block(d_cold);
-        diamond.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true }, MInstFlags::NONE);
+        diamond.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true },
+            MInstFlags::NONE,
+        );
         diamond.push_inst(MOp::B { target: d_merge }, MInstFlags::TERMINATOR);
         diamond.end_block(d_cold);
 
@@ -2547,11 +2790,15 @@ mod tests {
         back_uncond.end_block(bu_merge);
 
         back_uncond.begin_block(bu_cold);
-        back_uncond.push_inst(MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true }, MInstFlags::NONE);
+        back_uncond.push_inst(
+            MOp::MovImm { dst: MReg::p(PReg::X0), imm: 7, wide: true },
+            MInstFlags::NONE,
+        );
         back_uncond.push_inst(MOp::B { target: bu_merge }, MInstFlags::TERMINATOR);
         back_uncond.end_block(bu_cold);
 
-        let bu_enc = must_ok_msg(mencode(&back_uncond), "mencode uncond backedge target must succeed");
+        let bu_enc =
+            must_ok_msg(mencode(&back_uncond), "mencode uncond backedge target must succeed");
         assert_eq!(bu_enc.block_word_off.as_slice(), &[0, 2, 4, 6]);
         assert_eq!(bu_enc.words.len(), 8);
         assert_eq!(bu_enc.words[0], enc::sf(true, enc::cbz(X0, 6)));
@@ -2577,16 +2824,34 @@ mod tests {
         let b0 = ssa.new_block(false);
         ssa.begin_block(b0);
         ssa.push_inst(
-            MOp::VecAlu { op: VecAluOp::Zero, dst: MReg::V(v_src128), rn: MReg::vec(0), rm: None, elem_size: 0 },
+            MOp::VecAlu {
+                op: VecAluOp::Zero,
+                dst: MReg::V(v_src128),
+                rn: MReg::vec(0),
+                rm: None,
+                elem_size: 0,
+            },
             MInstFlags::NONE,
         );
         ssa.push_inst(
-            MOp::VecAlu { op: VecAluOp::Zero, dst: MReg::V(v_idx), rn: MReg::vec(0), rm: None, elem_size: 0 },
+            MOp::VecAlu {
+                op: VecAluOp::Zero,
+                dst: MReg::V(v_idx),
+                rn: MReg::vec(0),
+                rm: None,
+                elem_size: 0,
+            },
             MInstFlags::NONE,
         );
         // Lane-0 and lane-1 FP extract from Vec128 into Fp32/Fp64.
         ssa.push_inst(
-            MOp::VecAlu { op: VecAluOp::Mov, dst: MReg::V(v_fp32), rn: MReg::V(v_src128), rm: None, elem_size: 0 },
+            MOp::VecAlu {
+                op: VecAluOp::Mov,
+                dst: MReg::V(v_fp32),
+                rn: MReg::V(v_src128),
+                rm: None,
+                elem_size: 0,
+            },
             MInstFlags::NONE,
         );
         ssa.push_inst(
@@ -2652,23 +2917,53 @@ mod tests {
         func.begin_block(b0);
         // All 4 Castagnoli CRC32C widths (b/h/w/x) + IEEE CRC32x.
         func.push_inst(
-            MOp::Crc32 { dst: MReg::gpr(0), rn: MReg::gpr(1), rm: MReg::gpr(2), castagnoli: true, size: 0 },
+            MOp::Crc32 {
+                dst: MReg::gpr(0),
+                rn: MReg::gpr(1),
+                rm: MReg::gpr(2),
+                castagnoli: true,
+                size: 0,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Crc32 { dst: MReg::gpr(0), rn: MReg::gpr(1), rm: MReg::gpr(2), castagnoli: true, size: 1 },
+            MOp::Crc32 {
+                dst: MReg::gpr(0),
+                rn: MReg::gpr(1),
+                rm: MReg::gpr(2),
+                castagnoli: true,
+                size: 1,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Crc32 { dst: MReg::gpr(0), rn: MReg::gpr(1), rm: MReg::gpr(2), castagnoli: true, size: 2 },
+            MOp::Crc32 {
+                dst: MReg::gpr(0),
+                rn: MReg::gpr(1),
+                rm: MReg::gpr(2),
+                castagnoli: true,
+                size: 2,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Crc32 { dst: MReg::gpr(0), rn: MReg::gpr(1), rm: MReg::gpr(2), castagnoli: true, size: 3 },
+            MOp::Crc32 {
+                dst: MReg::gpr(0),
+                rn: MReg::gpr(1),
+                rm: MReg::gpr(2),
+                castagnoli: true,
+                size: 3,
+            },
             MInstFlags::NONE,
         );
         func.push_inst(
-            MOp::Crc32 { dst: MReg::gpr(0), rn: MReg::gpr(1), rm: MReg::gpr(2), castagnoli: false, size: 3 },
+            MOp::Crc32 {
+                dst: MReg::gpr(0),
+                rn: MReg::gpr(1),
+                rm: MReg::gpr(2),
+                castagnoli: false,
+                size: 3,
+            },
             MInstFlags::NONE,
         );
         // All 4 ARMv8-A SHA-256 instructions (`sha256h`, `sha256h2`, `sha256su0`, `sha256su1`).

@@ -33,7 +33,6 @@
 #![forbid(unsafe_code)]
 // `#![blaze::sans_io]` in each module; inert under rustc.
 
-
 extern crate alloc;
 pub mod driver;
 pub mod exec;

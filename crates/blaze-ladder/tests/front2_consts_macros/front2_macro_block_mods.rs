@@ -51,11 +51,11 @@ use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::scope_table::{Planted, ScopeAt};
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
-use blaze_zir::body::ScopeId;
-use blaze_zir::body::scope_origin::ScopeOrigin;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
+use blaze_zir::body::ScopeId;
+use blaze_zir::body::scope_origin::ScopeOrigin;
 
 const MAIN: &str = "fn main() {}
 mod inner { pub const K: bool = true; }
@@ -117,11 +117,26 @@ fn missing_written_type() { missing!() }
 
 /// The bodies that must check clean, each with the rule it proves.
 const CLEAN: &[(&str, &str)] = &[
-    ("macro_block_mod", "a mod an expansion declares in a block is the block's: `inner::K` is the expansion's u8"),
-    ("select_shaped", "a select!-shaped expansion: its mod, a use of an enum from it and a match on the enum"),
-    ("nested_calls", "a call inside an expansion: its expansion's block is a module under the INNER call, keyed under the outer expansion's block"),
-    ("twice_called", "two equal calls in one block: two blocks, two modules, two enums, by where each call stands"),
-    ("dispatch::written_alias", "the block alias shadows the module alias throughout the block, including in a qualified path; super names the enclosing Rust module's parent"),
+    (
+        "macro_block_mod",
+        "a mod an expansion declares in a block is the block's: `inner::K` is the expansion's u8",
+    ),
+    (
+        "select_shaped",
+        "a select!-shaped expansion: its mod, a use of an enum from it and a match on the enum",
+    ),
+    (
+        "nested_calls",
+        "a call inside an expansion: its expansion's block is a module under the INNER call, keyed under the outer expansion's block",
+    ),
+    (
+        "twice_called",
+        "two equal calls in one block: two blocks, two modules, two enums, by where each call stands",
+    ),
+    (
+        "dispatch::written_alias",
+        "the block alias shadows the module alias throughout the block, including in a qualified path; super names the enclosing Rust module's parent",
+    ),
 ];
 
 /// One body's verdict: its line, whether it checked clean, and (for `twice_called`) how many
@@ -138,10 +153,18 @@ struct Verdict {
 fn run(planted: Planted, cases: &[(&'static str, &str)]) -> Vec<Verdict> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/locs/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "locs", dir: "/locs/", root: "/locs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "locs",
+        dir: "/locs/",
+        root: "/locs/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -151,11 +174,16 @@ fn run(planted: Planted, cases: &[(&'static str, &str)]) -> Vec<Verdict> {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     store.locals.plant(planted);
     let find = |krate: usize, segments: &[&str]| {
-        names::path(&names, names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(segments.len()))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
+        names::path(
+            &names,
+            names.root(krate),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(segments.len()))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -163,7 +191,13 @@ fn run(planted: Planted, cases: &[(&'static str, &str)]) -> Vec<Verdict> {
     for &(name, proves) in cases {
         let path: Vec<_> = name.split("::").collect();
         let key = find(0, &path);
-        let refused = |line: String| Verdict { name, clean: false, line, expansion_modules: 0, type_misses: Vec::new() };
+        let refused = |line: String| Verdict {
+            name,
+            clean: false,
+            line,
+            expansion_modules: 0,
+            type_misses: Vec::new(),
+        };
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             out.push(refused(format!("{name}: no head: {e:?}")));
             continue;
@@ -180,7 +214,10 @@ fn run(planted: Planted, cases: &[(&'static str, &str)]) -> Vec<Verdict> {
         let mut modules = Vec::new();
         if let Some(locals) = store.locals.body(body.owner) {
             for (s, at) in locals.scopes.iter().enumerate() {
-                let written_by_expansion = matches!(view.scope_origin(ScopeId(u32::try_from(s).must("ScopeId index"))), Ok(ScopeOrigin::Expansion { .. }));
+                let written_by_expansion = matches!(
+                    view.scope_origin(ScopeId(u32::try_from(s).must("ScopeId index"))),
+                    Ok(ScopeOrigin::Expansion { .. })
+                );
                 if let (true, ScopeAt::Own(m)) = (written_by_expansion, *at) {
                     if !modules.contains(&m) {
                         modules.push(m);
@@ -190,13 +227,24 @@ fn run(planted: Planted, cases: &[(&'static str, &str)]) -> Vec<Verdict> {
         }
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let (clean, line) = match check_body(&mut records, &body, &scope) {
             Ok(_) => (true, format!("{name}: clean")),
-            Err(CheckFail::Diags { diags, .. }) => (false, format!("{name}: diagnostics {diags:?} ({proves})")),
+            Err(CheckFail::Diags { diags, .. }) => {
+                (false, format!("{name}: diagnostics {diags:?} ({proves})"))
+            }
             Err(other) => (false, format!("{name}: {other:?} ({proves})")),
         };
-        let type_misses = body.type_misses.iter().map(|m| (m.at.start, m.at.end, m.name.to_string())).collect();
+        let type_misses =
+            body.type_misses.iter().map(|m| (m.at.start, m.at.end, m.name.to_string())).collect();
         out.push(Verdict { name, clean, line, expansion_modules: modules.len(), type_misses });
     }
     out
@@ -219,8 +267,16 @@ fn mods_written_by_expansions_in_blocks_through_front2() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.contains(": clean")).map(|l| l.chars().take(300).collect()).collect();
-    assert!(failed.is_empty(), "bodies that did not check as they must: {failed:?}\n{}", why.join("\n"));
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.contains(": clean"))
+        .map(|l| l.chars().take(300).collect())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as they must: {failed:?}\n{}",
+        why.join("\n")
+    );
 }
 
 /// The planted bug: the scope table answers the calling block's module for a block an
@@ -240,14 +296,22 @@ fn the_calling_block_for_an_expansion_block_is_caught() {
 /// and the invocation supplies the item-relative range.
 #[test]
 fn a_missing_expanded_type_names_its_segment_at_the_call() {
-    let verdicts = run(Planted::None, &[("missing_written_type", "an undeclared type in an expansion")]);
+    let verdicts =
+        run(Planted::None, &[("missing_written_type", "an undeclared type in an expansion")]);
     let result = &verdicts[0];
     let item = "fn missing_written_type() { missing!() }";
-    let start = u32::try_from(item.find("missing!()").must("missing macro site")).must("source offset");
-    let [(from, to, name)] = result.type_misses.as_slice() else { panic!("one type miss: {}", result.line) };
+    let start =
+        u32::try_from(item.find("missing!()").must("missing macro site")).must("source offset");
+    let [(from, to, name)] = result.type_misses.as_slice() else {
+        panic!("one type miss: {}", result.line)
+    };
     assert_eq!(name, "Absent");
     assert_eq!(*from, start);
-    assert_eq!(&item[usize::try_from(*from).must("source offset")..usize::try_from(*to).must("source offset")], "missing!()");
+    assert_eq!(
+        &item[usize::try_from(*from).must("source offset")
+            ..usize::try_from(*to).must("source offset")],
+        "missing!()"
+    );
     assert!(result.line.contains("cannot find type `Absent`"), "{}", result.line);
     println!("missing_written_type: cannot find type `Absent` at missing!()");
 }

@@ -41,14 +41,26 @@ impl StdPaths {
         let roots = [HOME, blaze_paths::env_vars::USERPROFILE, blaze_paths::env_vars::LOCALAPPDATA];
         #[cfg(not(windows))]
         let roots = [HOME];
-        let home = std::env::var_os(BLAZE_HOME).filter(|v| !v.is_empty()).map(PathBuf::from)
-            .or_else(|| roots.into_iter().find_map(|key| std::env::var_os(key).filter(|v| !v.is_empty()))
-                .map(|dir| PathBuf::from(dir).join(blaze_paths::ROOT)));
+        let home = std::env::var_os(BLAZE_HOME)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                roots
+                    .into_iter()
+                    .find_map(|key| std::env::var_os(key).filter(|v| !v.is_empty()))
+                    .map(|dir| PathBuf::from(dir).join(blaze_paths::ROOT))
+            });
         Self::new(home.as_deref(), triple, compiler)
     }
 
-    pub(crate) fn new(home: Option<&Path>, triple: &str, compiler: ContentId) -> Result<Self, StdImageError> {
-        if triple.is_empty() || !triple.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+    pub(crate) fn new(
+        home: Option<&Path>,
+        triple: &str,
+        compiler: ContentId,
+    ) -> Result<Self, StdImageError> {
+        if triple.is_empty()
+            || !triple.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        {
             return Err(StdImageError::Invalid("invalid std shard target"));
         }
         if home.map_or(false, |dir| !dir.is_absolute()) {
@@ -57,7 +69,11 @@ impl StdPaths {
         let pin = blaze_toolchain::PINNED;
         let target = ContentId::of(blaze_ids::TARGET_TRIPLE_DOMAIN, triple.as_bytes());
         let scope = blaze_world::ToolchainCrate::shard_scope(pin, target, compiler);
-        let name = format!("std-{}-{triple}-{}.bzex01", const_hex::display(&compiler.0), pin.hex().as_str());
+        let name = format!(
+            "std-{}-{triple}-{}.bzex01",
+            const_hex::display(&compiler.0),
+            pin.hex().as_str()
+        );
         Ok(Self { local: home.map(|dir| dir.join("toolchain").join(name)), scope })
     }
 
@@ -68,7 +84,8 @@ impl StdPaths {
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(why) => return Err(io("checking std shard file", path, why)),
         }
-        let mapping = blaze_core::Mapping::map_file(path).map_err(|why| io("mapping std shard", path, why))?;
+        let mapping = blaze_core::Mapping::map_file(path)
+            .map_err(|why| io("mapping std shard", path, why))?;
         let index = blaze_build::compiled_world::ToolchainShard::open(mapping.bytes(), self.scope)
             .map_err(|_| StdImageError::Invalid("std shard manifest, scope or digest mismatch"))?;
         Ok(Some(StdImage { mapping, index }))
@@ -81,8 +98,12 @@ impl StdPaths {
         }
     }
 
-    pub(crate) fn persist(&self, rows: &[(ContentId, ContentId, &[u8])]) -> Result<(), StdImageError> {
-        let path = self.local.as_deref().ok_or(StdImageError::Invalid("missing home for std shard"))?;
+    pub(crate) fn persist(
+        &self,
+        rows: &[(ContentId, ContentId, &[u8])],
+    ) -> Result<(), StdImageError> {
+        let path =
+            self.local.as_deref().ok_or(StdImageError::Invalid("missing home for std shard"))?;
         if self.read(path)?.is_some() {
             return Ok(());
         }
@@ -144,7 +165,8 @@ fn publish_file(
     };
     let write_res = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    let published = write_res.map_err(|why| io("writing temporary file", &part_path, why))
+    let published = write_res
+        .map_err(|why| io("writing temporary file", &part_path, why))
         .and_then(|()| publish(&part_path, dst).map_err(|why| io("publishing file", dst, why)));
     if published.is_err() {
         if let Err(rm_err) = std::fs::remove_file(&part_path) {
@@ -158,7 +180,12 @@ fn publish_file(
 #[test]
 fn std_publication_ignores_interrupted_writes_and_preserves_the_winner() {
     let dir = tempfile::Builder::new().tempdir_in(".").unwrap();
-    let paths = StdPaths::new(Some(dir.path().canonicalize().unwrap().as_path()), "test-target", ContentId([7; 32])).unwrap();
+    let paths = StdPaths::new(
+        Some(dir.path().canonicalize().unwrap().as_path()),
+        "test-target",
+        ContentId([7; 32]),
+    )
+    .unwrap();
     let path = paths.local.as_ref().unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let part = path.with_extension(format!("bzex01.{}.0.part", std::process::id()));
@@ -185,6 +212,8 @@ fn std_publication_ignores_interrupted_writes_and_preserves_the_winner() {
     publish_file(path, &corrupt, |part, dst| std::fs::rename(part, dst)).unwrap();
     let Err(error) = paths.load() else { panic!("loaded corrupt std shard") };
     drop(error);
-    let Err(error) = paths.persist(&[(id, id, b"replacement")]) else { panic!("replaced corrupt std shard") };
+    let Err(error) = paths.persist(&[(id, id, b"replacement")]) else {
+        panic!("replaced corrupt std shard")
+    };
     drop(error);
 }

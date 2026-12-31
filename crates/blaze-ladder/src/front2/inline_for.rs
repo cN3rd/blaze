@@ -11,22 +11,21 @@
 
 use blaze_build::layout::{LayoutCx, LayoutFacts, Layouts, Missing, ReprAttrs, Tail, ValidRange};
 use blaze_driver::world_hooks::FnAuthority;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
 use blaze_ids::Hasher;
 use blaze_scope::body_macros::Prepares;
 use blaze_typeck::zir::{InlineForKind, InlineForSite};
+use blaze_typeck::{self as tc, Checked, ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys};
+use blaze_zir::body::Pat;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use std::rc::Rc;
 use std::string::String;
 use std::vec::Vec;
-use std::rc::Rc;
-use blaze_typeck::{
-    self as tc, Checked, ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys,
-};
-use blaze_zir::body::Pat;
-
 
 use super::body::{Body, BodyError, lower_body_with_text};
-use super::check::{CheckFail, Records, check_body, check_rounds_probe, check_rounds_strict, resolve_instance_full};
+use super::check::{
+    CheckFail, Records, check_body, check_rounds_probe, check_rounds_strict, resolve_instance_full,
+};
 use super::heads::{FnHead, HeadError, Want};
 use super::heads_regions::{Scope as RegionScope, Src};
 use super::preds::Preds;
@@ -61,12 +60,7 @@ pub(crate) struct SpecializedBody<'n> {
 }
 
 /// Structural equality of two `PTy` argument slices stored in possibly distinct `PTys` tables.
-pub(crate) fn args_equal(
-    a_tys: PTys<'_>,
-    a_args: &[PTy],
-    b_tys: PTys<'_>,
-    b_args: &[PTy],
-) -> bool {
+pub(crate) fn args_equal(a_tys: PTys<'_>, a_args: &[PTy], b_tys: PTys<'_>, b_args: &[PTy]) -> bool {
     if a_args.len() != b_args.len() {
         return false;
     }
@@ -110,9 +104,10 @@ pub(crate) fn args_equal(
                 (PNode::ConstParam(x), PNode::ConstParam(y)) if x == y => {}
                 (PNode::ExAuto(x), PNode::ExAuto(y)) if x == y => {}
                 (PNode::Foreign(x), PNode::Foreign(y)) if x == y => {}
-                (PNode::ConstValue { ty: ta, bits: ba }, PNode::ConstValue { ty: tb, bits: bb })
-                    if ba == bb =>
-                {
+                (
+                    PNode::ConstValue { ty: ta, bits: ba },
+                    PNode::ConstValue { ty: tb, bits: bb },
+                ) if ba == bb => {
                     stack.push((ta, tb));
                 }
                 (PNode::Ref(ma, xa), PNode::Ref(mb, xb)) if ma == mb => stack.push((xa, xb)),
@@ -188,15 +183,39 @@ pub(crate) fn args_equal(
                     }
                 }
                 (
-                    PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_)
-                    | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_)
-                    | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_)
-                    | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..)
-                    | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Param(_)
-                    | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                    | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                    | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_)
-                    | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(_)
+                    | PNode::Record(..)
+                    | PNode::Union(_)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(_)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(_)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Param(_)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
                     | PNode::Foreign(_),
                     _,
                 ) => return false,
@@ -208,7 +227,6 @@ pub(crate) fn args_equal(
 
 /// Checks whether `root` in `tys` contains no generic parameters, inference holes, or errors.
 pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy) -> bool {
-
     {
         let mut stack = Vec::with_capacity(16);
         let mut kids = Vec::new();
@@ -222,7 +240,11 @@ pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy) -> bool {
             let Ok(node) = tys.node(at) else { return false };
             if matches!(
                 node,
-                PNode::Param(_) | PNode::ConstParam(_) | PNode::Infer | PNode::Error | PNode::Future(..)
+                PNode::Param(_)
+                    | PNode::ConstParam(_)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::Future(..)
             ) {
                 return false;
             }
@@ -240,12 +262,11 @@ pub(crate) fn is_ground_ty(tys: PTys<'_>, root: PTy) -> bool {
 
 struct TypeChildren<'s> {
     out: &'s mut Vec<PTy>,
-
 }
 
 impl Extend<PTy> for TypeChildren<'_> {
     fn extend<I: IntoIterator<Item = PTy>>(&mut self, iter: I) {
-        { 
+        {
             self.out.extend(iter);
         }
     }
@@ -259,7 +280,6 @@ pub(crate) fn copy_ty_into(
     into: &mut PortableTys<'static>,
     subst: Option<&[PTy]>,
 ) -> Option<PTy> {
-
     {
         let total = from.len();
         let mut need = Vec::from_iter(core::iter::repeat_n(false, total));
@@ -295,13 +315,14 @@ pub(crate) fn copy_ty_into(
             let m = |c: PTy, mp: &[Option<PTy>]| -> Option<PTy> {
                 usize::try_from(c.0).ok().and_then(|at| mp.get(at).copied().flatten())
             };
-            let mut l = |list: List, mp: &[Option<PTy>], out: &mut PortableTys<'static>| -> Option<List> {
-                kids.clear();
-                for &c in from.list(list).ok()? {
-                    kids.push(m(c, mp)?);
-                }
-                out.intern_list(&kids).ok()
-            };
+            let mut l =
+                |list: List, mp: &[Option<PTy>], out: &mut PortableTys<'static>| -> Option<List> {
+                    kids.clear();
+                    for &c in from.list(list).ok()? {
+                        kids.push(m(c, mp)?);
+                    }
+                    out.intern_list(&kids).ok()
+                };
             if let PNode::Param(pi) | PNode::ConstParam(pi) = node {
                 if let Some(sub) = subst {
                     let p_idx = usize::try_from(pi).ok()?;
@@ -364,9 +385,12 @@ pub(crate) fn copy_ty_into(
                 PNode::Opaque(k, a) => PNode::Opaque(k, l(a, &mapped, into)?),
                 PNode::Dynamic(a) => PNode::Dynamic(l(a, &mapped, into)?),
                 PNode::ExTrait(k, a) => PNode::ExTrait(k, l(a, &mapped, into)?),
-                PNode::ExProj { trait_, name, args, term } => {
-                    PNode::ExProj { trait_, name, args: l(args, &mapped, into)?, term: m(term, &mapped)? }
-                }
+                PNode::ExProj { trait_, name, args, term } => PNode::ExProj {
+                    trait_,
+                    name,
+                    args: l(args, &mapped, into)?,
+                    term: m(term, &mapped)?,
+                },
             };
             if let Some(slot) = mapped.as_mut_slice().get_mut(i) {
                 *slot = Some(into.intern(copied).ok()?);
@@ -427,12 +451,18 @@ impl NeedMeta {
                 }
             }
             let (size, align) = if self.layout {
-                let layouts = args.layouts.as_mut().ok_or("missing target layout for field reflection")?;
-                layouts.size_align(&ReflectionFacts(r.store), tys, ty.ok_or("missing field type")?)?
+                let layouts =
+                    args.layouts.as_mut().ok_or("missing target layout for field reflection")?;
+                layouts.size_align(
+                    &ReflectionFacts(r.store),
+                    tys,
+                    ty.ok_or("missing field type")?,
+                )?
             } else {
                 (0, 1)
             };
-            let type_tag = ty.filter(|_| self.type_tag)
+            let type_tag = ty
+                .filter(|_| self.type_tag)
                 .map_or("opaque", |ty| pty_type_tag(r, tys, ty, args.tags));
             Ok((ty_name, size, align, type_tag))
         }
@@ -606,11 +636,13 @@ impl EnumPrefix {
     fn write_variant(&self, out: &mut String, variant: &str) {
         match self {
             EnumPrefix::Anchored(ty) => {
-                std::fmt::write(out, format_args!("<{}>::", ty.as_str())).expect("formatting into a String");
+                std::fmt::write(out, format_args!("<{}>::", ty.as_str()))
+                    .expect("formatting into a String");
                 write_rust_ident(out, variant);
             }
             EnumPrefix::Path(path) => {
-                std::fmt::write(out, format_args!("{}::", path.as_str())).expect("formatting into a String");
+                std::fmt::write(out, format_args!("{}::", path.as_str()))
+                    .expect("formatting into a String");
                 write_rust_ident(out, variant);
             }
         }
@@ -669,7 +701,8 @@ fn write_separated_case(out: &mut String, s: &str, sep: char, upper: bool) {
                     && (p.is_ascii_lowercase()
                         || p.is_ascii_digit()
                         || !p.is_ascii()
-                        || (p.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase())));
+                        || (p.is_ascii_uppercase()
+                            && next.is_some_and(|n| n.is_ascii_lowercase())));
                 if boundary {
                     out.push(sep);
                 }
@@ -790,10 +823,18 @@ impl EnumRenderError {
     const fn message(self) -> &'static str {
         match self {
             EnumRenderError::ReadRecordPat => "could not read enum inline for record pattern",
-            EnumRenderError::DecodeRecordField => "could not decode enum inline for record pattern field",
-            EnumRenderError::ReadRecordFieldName => "could not read enum inline for record pattern field name",
-            EnumRenderError::ReadRecordBindRange => "could not read enum inline for record pattern binding range",
-            EnumRenderError::SliceRecordBind => "could not slice enum inline for record pattern binding",
+            EnumRenderError::DecodeRecordField => {
+                "could not decode enum inline for record pattern field"
+            }
+            EnumRenderError::ReadRecordFieldName => {
+                "could not read enum inline for record pattern field name"
+            }
+            EnumRenderError::ReadRecordBindRange => {
+                "could not read enum inline for record pattern binding range"
+            }
+            EnumRenderError::SliceRecordBind => {
+                "could not slice enum inline for record pattern binding"
+            }
             EnumRenderError::BadEnumRecordField => {
                 "enum inline for record pattern fields must be drawn from: name, lower, snake, kebab, screaming, tag, index, payload"
             }
@@ -805,8 +846,12 @@ impl EnumRenderError {
             EnumRenderError::SliceTupleElem => "could not slice enum tuple pattern element",
             EnumRenderError::SlicePat => "could not slice enum inline for pattern",
             EnumRenderError::SliceIter => "could not slice enum iterable source text",
-            EnumRenderError::SliceTyArg => "could not slice type argument for variants::<E>() expansion",
-            EnumRenderError::SliceBody => "could not slice body source text for enum inline for expansion",
+            EnumRenderError::SliceTyArg => {
+                "could not slice type argument for variants::<E>() expansion"
+            }
+            EnumRenderError::SliceBody => {
+                "could not slice body source text for enum inline for expansion"
+            }
             EnumRenderError::VariantsValueNeedsUnitEnum => {
                 "variants::<E>() value binding requires a fieldless enum (use a metadata-only pattern like { name, index } or (name, _, _) for enums with fields)"
             }
@@ -822,7 +867,10 @@ fn adt_spelling<'n, S: NamesSource<'n>>(
     adt_key: ItemKey,
     is_enum: bool,
 ) -> Result<SharedSpelling, AdtReadError> {
-    let lib = r.keys.library_in(r.names, adt_key).ok_or(AdtReadError::Render("ADT has no library key for spellings"))?;
+    let lib = r
+        .keys
+        .library_in(r.names, adt_key)
+        .ok_or(AdtReadError::Render("ADT has no library key for spellings"))?;
     let text = r.names.text_of(lib).ok_or(AdtReadError::Head(HeadError::NoText(lib)))?.text;
     head_spelling(r, local, adt_key, lib, text, is_enum).map_err(AdtReadError::Head)
 }
@@ -835,12 +883,11 @@ fn head_spelling<'n, S: NamesSource<'n>>(
     text: &'n str,
     is_enum: bool,
 ) -> Result<SharedSpelling, HeadError> {
-
     let mut scoped = ACTIVE_SPELLINGS.borrow_mut();
     let cache = scoped.as_mut().unwrap_or(local);
-    let by_head = cache.by_head.get_or_insert_with(|| {
-        Map::with_hasher(foldhash::fast::FixedState::with_seed(0))
-    });
+    let by_head = cache
+        .by_head
+        .get_or_insert_with(|| Map::with_hasher(foldhash::fast::FixedState::with_seed(0)));
     match by_head.entry(item) {
         hashbrown::hash_map::Entry::Occupied(entry) => {
             // Replay the crate-wide reads made by signature lowering for this body.
@@ -857,29 +904,44 @@ fn head_spelling<'n, S: NamesSource<'n>>(
         hashbrown::hash_map::Entry::Vacant(entry) => {
             #[cfg(test)]
             tests::count(tests::Work::Head);
-            let spelling = super::heads::with_lowered(r.names, lib, text, |view| -> Result<SharedSpelling, HeadError> {
-                let spell = Spelling::of_in_typed(view, lib)
-                    .map_err(|why| HeadError::item(lib, why))?;
-                let mut names = Map::with_capacity_and_hasher(view.names.len(), foldhash::fast::FixedState::default());
-                for &hash in view.names.iter() {
-                    let name = tc::Name(hash);
-                    if let Ok(text) = spell.get(name) {
-                        names.insert(name, String::from(text));
+            let spelling = super::heads::with_lowered(
+                r.names,
+                lib,
+                text,
+                |view| -> Result<SharedSpelling, HeadError> {
+                    let spell = Spelling::of_in_typed(view, lib)
+                        .map_err(|why| HeadError::item(lib, why))?;
+                    let mut names = Map::with_capacity_and_hasher(
+                        view.names.len(),
+                        foldhash::fast::FixedState::default(),
+                    );
+                    for &hash in view.names.iter() {
+                        let name = tc::Name(hash);
+                        if let Ok(text) = spell.get(name) {
+                            names.insert(name, String::from(text));
+                        }
                     }
-                }
-                let mut tags = Vec::new();
-                if is_enum {
-                    for &v_node in view.rows(view.list(blaze_zir::body::head::FIELDS)).unwrap_or(&[]) {
-                        let mut tag = None;
-                        if let Ok(variant) = blaze_zir::body::Variant::decode(v_node) {
-                            if let Ok(attrs) = view.rows(variant.attrs) {
-                                for &attr_node in attrs {
-                                    if let Ok(attr) = view.attr(attr_node) {
-                                        if let Ok(path) = view.text_at(attr.path) {
-                                            if matches!(path.trim(), "blaze::tag" | "::blaze::tag") {
-                                                if let Ok(args) = view.text_at(attr.args) {
-                                                    if let Some(parsed) = parse_tag_attr_str(args) {
-                                                        tag = Some(parsed);
+                    let mut tags = Vec::new();
+                    if is_enum {
+                        for &v_node in
+                            view.rows(view.list(blaze_zir::body::head::FIELDS)).unwrap_or(&[])
+                        {
+                            let mut tag = None;
+                            if let Ok(variant) = blaze_zir::body::Variant::decode(v_node) {
+                                if let Ok(attrs) = view.rows(variant.attrs) {
+                                    for &attr_node in attrs {
+                                        if let Ok(attr) = view.attr(attr_node) {
+                                            if let Ok(path) = view.text_at(attr.path) {
+                                                if matches!(
+                                                    path.trim(),
+                                                    "blaze::tag" | "::blaze::tag"
+                                                ) {
+                                                    if let Ok(args) = view.text_at(attr.args) {
+                                                        if let Some(parsed) =
+                                                            parse_tag_attr_str(args)
+                                                        {
+                                                            tag = Some(parsed);
+                                                        }
                                                     }
                                                 }
                                             }
@@ -887,12 +949,12 @@ fn head_spelling<'n, S: NamesSource<'n>>(
                                     }
                                 }
                             }
+                            tags.push(tag);
                         }
-                        tags.push(tag);
                     }
-                }
-                Ok(Rc::new(AdtSpelling { names, tags }))
-            })??;
+                    Ok(Rc::new(AdtSpelling { names, tags }))
+                },
+            )??;
             entry.insert(spelling.clone());
             Ok(spelling)
         }
@@ -921,14 +983,17 @@ fn extract_enum_variants<'n, S: NamesSource<'n>>(
             return Ok(Vec::new());
         }
         let head_spell = adt_spelling(r, spellings, adt_key, true)?;
-        let mut variants: Vec<EnumVariantSpec> =
-            Vec::with_capacity(adt.variants.len());
+        let mut variants: Vec<EnumVariantSpec> = Vec::with_capacity(adt.variants.len());
         for (vi, v) in adt.variants.iter().enumerate() {
             let Some(v_text) = head_spell.get(v.name) else {
                 return Err(AdtReadError::Render("enum variant name is unspelled"));
             };
             let name = String::from(v_text);
-            let tag = head_spell.tags.as_slice().get(vi).and_then(Option::as_ref)
+            let tag = head_spell
+                .tags
+                .as_slice()
+                .get(vi)
+                .and_then(Option::as_ref)
                 .map(|s| String::from(s.as_str()));
             let Some(adt_fields) = adt.fields.as_slice().get(v.fields.range()) else {
                 return Err(AdtReadError::Render("enum variant field range is out of bounds"));
@@ -939,14 +1004,17 @@ fn extract_enum_variants<'n, S: NamesSource<'n>>(
                 tc::CtorKind::Tuple => {
                     for idx in 0..adt_fields.len() {
                         let mut f_name = String::new();
-                        std::fmt::write(&mut f_name, format_args!("{idx}")).expect("formatting into a String");
+                        std::fmt::write(&mut f_name, format_args!("{idx}"))
+                            .expect("formatting into a String");
                         fields.push(f_name);
                     }
                 }
                 tc::CtorKind::Braces => {
                     for f in adt_fields {
                         let Some(f_text) = head_spell.get(f.name) else {
-                            return Err(AdtReadError::Render("enum struct variant field name is unspelled"));
+                            return Err(AdtReadError::Render(
+                                "enum struct variant field name is unspelled",
+                            ));
                         };
                         let f_name = String::from(f_text);
                         fields.push(f_name);
@@ -1083,9 +1151,17 @@ enum IterKind {
     /// Depends on a generic type parameter (`T`, `&T`, `&mut T`): defer to monomorphic specialization.
     Generic,
     /// Concrete record, tuple, or single-variant struct (optionally behind `&` or `&mut`).
-    Concrete { shape: AggShape, ref_mutbl: Option<Mutbl>, fields: Vec<FieldSpec> },
+    Concrete {
+        shape: AggShape,
+        ref_mutbl: Option<Mutbl>,
+        fields: Vec<FieldSpec>,
+    },
     /// Concrete enum (optionally behind `&` or `&mut`), unrolled as an exhaustive `match`.
-    Enum { adt: ItemKey, inner_ty: PTy, variants: Vec<EnumVariantSpec> },
+    Enum {
+        adt: ItemKey,
+        inner_ty: PTy,
+        variants: Vec<EnumVariantSpec>,
+    },
     /// Not a record, tuple, struct, or enum.
     NotIterable(&'static str),
 }
@@ -1156,7 +1232,8 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     tc::IntTy::I64 => out.push_str("i64"),
                     tc::IntTy::I128 => out.push_str("i128"),
                     tc::IntTy::Bits(w) => {
-                        std::fmt::write(out, format_args!("i{}", w.get())).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("i{}", w.get()))
+                            .expect("formatting into a String");
                     }
                 },
                 Some(PNode::Uint(u)) => match u {
@@ -1167,7 +1244,8 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     tc::UintTy::U64 => out.push_str("u64"),
                     tc::UintTy::U128 => out.push_str("u128"),
                     tc::UintTy::Bits(w) => {
-                        std::fmt::write(out, format_args!("u{}", w.get())).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("u{}", w.get()))
+                            .expect("formatting into a String");
                     }
                 },
                 Some(PNode::Float(f)) => out.push_str(match f {
@@ -1284,16 +1362,30 @@ fn format_pty_name<'n, 's, S: NamesSource<'n>>(
                     if let Some(p) = usize::try_from(*i).ok().and_then(|ix| param_names.get(ix)) {
                         out.push_str(p.as_str());
                     } else {
-                        std::fmt::write(out, format_args!("T{i}")).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("T{i}"))
+                            .expect("formatting into a String");
                     }
                 }
                 Some(
-                    PNode::OutRef(_) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-                    | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                    | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                    | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-                    | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_),
-                ) | None => out.push('_'),
+                    PNode::OutRef(_)
+                    | PNode::Pat(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Foreign(_),
+                )
+                | None => out.push('_'),
             },
         }
     }
@@ -1365,18 +1457,27 @@ fn pty_type_tag<'n, S: NamesSource<'n>>(
                 };
             }
             Some(PNode::Param(i)) => {
-                return param_tags
-                    .get((*i) as usize)
-                    .copied()
-                    .unwrap_or("opaque");
+                return param_tags.get((*i) as usize).copied().unwrap_or("opaque");
             }
             Some(
-                PNode::OutRef(_) | PNode::FnDef(..) | PNode::Closure { .. }
-                | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Alias { .. }
-                | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-                | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_),
-            ) | None => return "opaque",
+                PNode::OutRef(_)
+                | PNode::FnDef(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::Dynamic(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_),
+            )
+            | None => return "opaque",
         }
     }
     "opaque"
@@ -1403,9 +1504,13 @@ impl LayoutFacts for ReflectionFacts<'_, '_> {
     }
 
     fn discriminant(&self, key: ItemKey, variant: u32) -> Result<Option<i128>, Missing> {
-        self.0.adts.get(&key)
+        self.0
+            .adts
+            .get(&key)
             .and_then(|row| row.discrs.as_slice().get(variant as usize))
-            .copied().map(Some).ok_or(Missing { item: key })
+            .copied()
+            .map(Some)
+            .ok_or(Missing { item: key })
     }
 
     fn valid_range(&self, key: ItemKey) -> Result<ValidRange, Missing> {
@@ -1425,7 +1530,6 @@ struct FieldLayouts<'a> {
 
 impl<'a> FieldLayouts<'a> {
     fn new(atoms: &[(&str, Option<&str>)]) -> Result<Self, &'static str> {
-
         let (target, arch) = super::types::layout_target_from_cfg(atoms)?;
         let ptr_bytes = match target.ptr_bytes {
             blaze_ty::PtrBytes::B4 => 4,
@@ -1459,8 +1563,10 @@ impl<'a> FieldLayouts<'a> {
             if r.store.adts.contains_key(&missing) {
                 return Err("aggregate layout has incomplete ADT facts");
             }
-            let lib = r.keys.library_in(r.names, missing).ok_or("field definition is unavailable")?;
-            r.store.ensure(r.names, r.keys, Want::Adt(lib))
+            let lib =
+                r.keys.library_in(r.names, missing).ok_or("field definition is unavailable")?;
+            r.store
+                .ensure(r.names, r.keys, Want::Adt(lib))
                 .map_err(|_| "field definition could not be loaded")?;
             if !r.store.adts.contains_key(&missing) {
                 return Err("field definition did not provide the requested ADT");
@@ -1476,13 +1582,16 @@ impl<'a> FieldLayouts<'a> {
     ) -> Result<(u64, u64), &'static str> {
         #[cfg(test)]
         tests::count(tests::Work::Layout);
-        let root = self.ground.copy_from(tys, ty, Some(&self.args))
+        let root = self
+            .ground
+            .copy_from(tys, ty, Some(&self.args))
             .map_err(|_| "field type or array length could not be substituted")?;
         // Layouts::of checks every nested array length via PTys::value_u64
         // and lays out every enum variant, including its repr-specific padding.
         let mut cx = LayoutCx { ground: &mut self.ground, facts };
-        let id = self.layouts.of(root, &mut cx)
-            .map_err(|_| "field layout requires a known definition and concrete field types and lengths")?;
+        let id = self.layouts.of(root, &mut cx).map_err(
+            |_| "field layout requires a known definition and concrete field types and lengths",
+        )?;
         // The layout engine consumes bits. Also require the declared usize
         // type, including for arrays introduced while grounding ADT fields.
         let ground = self.ground.view();
@@ -1539,10 +1648,16 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
         let (ref_mutbl, inner) = match tys.get(ty) {
             Some(PNode::Ref(mutbl, inner)) => (Some(*mutbl), *inner),
             Some(_) => (None, ty),
-            None => return FieldStep::Done(IterKind::NotIterable("iterable expression has no resolved type")),
+            None => {
+                return FieldStep::Done(IterKind::NotIterable(
+                    "iterable expression has no resolved type",
+                ));
+            }
         };
         let Some(node) = tys.get(inner) else {
-            return FieldStep::Done(IterKind::NotIterable("iterable expression has no resolved inner type"));
+            return FieldStep::Done(IterKind::NotIterable(
+                "iterable expression has no resolved inner type",
+            ));
         };
         match *node {
             PNode::Param(_) => FieldStep::Done(IterKind::Generic),
@@ -1562,7 +1677,9 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                     return FieldStep::Done(IterKind::NotIterable("invalid record field types"));
                 };
                 if elem_tys.len() != names.len() {
-                    return FieldStep::Done(IterKind::NotIterable("record field names and types differ in length"));
+                    return FieldStep::Done(IterKind::NotIterable(
+                        "record field names and types differ in length",
+                    ));
                 }
                 let mut args = MetaArgsView { layouts: prepared, ..MetaArgsView::default() };
                 let mut fields: Vec<FieldSpec> = Vec::with_capacity(names.len());
@@ -1581,15 +1698,22 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                     let name = String::from(text);
                     let access = String::from(text);
                     let (ty_name, size, align, type_tag) = match need.describe(
-                        r, tys, elem_tys.get(idx).copied(), &mut args,
-                        Some(&|name| body_spell.get(name).ok())
+                        r,
+                        tys,
+                        elem_tys.get(idx).copied(),
+                        &mut args,
+                        Some(&|name| body_spell.get(name).ok()),
                     ) {
                         Ok(meta) => meta,
                         Err(why) => return FieldStep::Done(IterKind::NotIterable(why)),
                     };
                     fields.push(FieldSpec { name, access, ty_name, size, align, type_tag });
                 }
-                FieldStep::Done(IterKind::Concrete { shape: AggShape::Record(schema), ref_mutbl, fields })
+                FieldStep::Done(IterKind::Concrete {
+                    shape: AggShape::Record(schema),
+                    ref_mutbl,
+                    fields,
+                })
             }
             PNode::Tuple(elems) => {
                 let Ok(elem_tys) = tys.list(elems) else {
@@ -1600,19 +1724,28 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                 let mut fields: Vec<FieldSpec> = Vec::with_capacity(count);
                 for idx in 0..count {
                     let mut name = String::new();
-                    std::fmt::write(&mut name, format_args!("{idx}")).expect("formatting into a String");
+                    std::fmt::write(&mut name, format_args!("{idx}"))
+                        .expect("formatting into a String");
                     let mut access = String::new();
-                    std::fmt::write(&mut access, format_args!("{idx}")).expect("formatting into a String");
+                    std::fmt::write(&mut access, format_args!("{idx}"))
+                        .expect("formatting into a String");
                     let (ty_name, size, align, type_tag) = match need.describe(
-                        r, tys, elem_tys.get(idx).copied(), &mut args,
-                        Some(&|name| body_spell.get(name).ok())
+                        r,
+                        tys,
+                        elem_tys.get(idx).copied(),
+                        &mut args,
+                        Some(&|name| body_spell.get(name).ok()),
                     ) {
                         Ok(meta) => meta,
                         Err(why) => return FieldStep::Done(IterKind::NotIterable(why)),
                     };
                     fields.push(FieldSpec { name, access, ty_name, size, align, type_tag });
                 }
-                FieldStep::Done(IterKind::Concrete { shape: AggShape::Tuple(count), ref_mutbl, fields })
+                FieldStep::Done(IterKind::Concrete {
+                    shape: AggShape::Tuple(count),
+                    ref_mutbl,
+                    fields,
+                })
             }
             PNode::Adt(adt_key, adt_args) => {
                 let mut adt_arg_names = Vec::new();
@@ -1620,17 +1753,28 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                 let mut adt_arg_tags = Vec::new();
                 if need.ty_name || need.layout || need.type_tag {
                     let Ok(adt_args) = tys.list(adt_args) else {
-                        return FieldStep::Done(IterKind::NotIterable("invalid generic argument list"));
+                        return FieldStep::Done(IterKind::NotIterable(
+                            "invalid generic argument list",
+                        ));
                     };
                     for &arg_ty in adt_args {
                         if need.ty_name {
                             let mut s = String::new();
-                            format_pty_name(r, tys, arg_ty, &[], Some(&|name| body_spell.get(name).ok()), &mut s);
+                            format_pty_name(
+                                r,
+                                tys,
+                                arg_ty,
+                                &[],
+                                Some(&|name| body_spell.get(name).ok()),
+                                &mut s,
+                            );
                             adt_arg_names.push(s);
                         }
                         if let Some(layouts) = &mut adt_arg_layouts {
                             let Ok(arg) = layouts.ground.copy_from(tys, arg_ty, None) else {
-                                return FieldStep::Done(IterKind::NotIterable("invalid field layout argument"));
+                                return FieldStep::Done(IterKind::NotIterable(
+                                    "invalid field layout argument",
+                                ));
                             };
                             layouts.args.push(arg);
                         }
@@ -1639,16 +1783,44 @@ fn extract_fields_step<'n, 'a, S: NamesSource<'n>>(
                         }
                     }
                 }
-                FieldStep::Adt { ref_mutbl, inner, adt_key, adt_arg_names, adt_arg_layouts, adt_arg_tags }
+                FieldStep::Adt {
+                    ref_mutbl,
+                    inner,
+                    adt_key,
+                    adt_arg_names,
+                    adt_arg_layouts,
+                    adt_arg_tags,
+                }
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_)
-            | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Union(_)
-            | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-            | PNode::Slice(_) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-            | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-            | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-            | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_)
-            | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Union(_)
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
             | PNode::Foreign(_) => FieldStep::Done(IterKind::NotIterable(
                 "inline for requires a structural record, tuple, struct, or enum (or a reference to one)",
             )),
@@ -1698,7 +1870,9 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
             };
         }
         if adt.kind != tc::AdtKind::Struct {
-            return IterKind::NotIterable("inline for supports records, tuples, structs, and enums (not unions)");
+            return IterKind::NotIterable(
+                "inline for supports records, tuples, structs, and enums (not unions)",
+            );
         }
         let Some(variant) = adt.variants.first() else {
             return IterKind::Concrete {
@@ -1718,17 +1892,19 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
                 fields: Vec::new(),
             },
             tc::CtorKind::Tuple => {
-                let mut fields: Vec<FieldSpec> =
-                    Vec::with_capacity(adt_fields.len());
+                let mut fields: Vec<FieldSpec> = Vec::with_capacity(adt_fields.len());
                 for (idx, f) in adt_fields.iter().enumerate() {
                     let mut name = String::new();
-                    std::fmt::write(&mut name, format_args!("{idx}")).expect("formatting into a String");
+                    std::fmt::write(&mut name, format_args!("{idx}"))
+                        .expect("formatting into a String");
                     let mut access = String::new();
-                    std::fmt::write(&mut access, format_args!("{idx}")).expect("formatting into a String");
-                    let (ty_name, size, align, type_tag) = match need.describe(r, store_tys, Some(f.ty), &mut args, None) {
-                        Ok(meta) => meta,
-                        Err(why) => return IterKind::NotIterable(why),
-                    };
+                    std::fmt::write(&mut access, format_args!("{idx}"))
+                        .expect("formatting into a String");
+                    let (ty_name, size, align, type_tag) =
+                        match need.describe(r, store_tys, Some(f.ty), &mut args, None) {
+                            Ok(meta) => meta,
+                            Err(why) => return IterKind::NotIterable(why),
+                        };
                     fields.push(FieldSpec { name, access, ty_name, size, align, type_tag });
                 }
                 IterKind::Concrete { shape: AggShape::Struct(adt_key), ref_mutbl, fields }
@@ -1739,8 +1915,7 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
                     Err(AdtReadError::Head(error)) => return IterKind::Head(error),
                     Err(AdtReadError::Render(why)) => return IterKind::NotIterable(why),
                 };
-                let mut fields: Vec<FieldSpec> =
-                    Vec::with_capacity(adt_fields.len());
+                let mut fields: Vec<FieldSpec> = Vec::with_capacity(adt_fields.len());
                 for f in adt_fields {
                     let Some(text) = head_spell.get(f.name) else {
                         return IterKind::NotIterable("named struct field name is unspelled");
@@ -1748,7 +1923,11 @@ fn extract_adt_fields<'n, 'a, S: NamesSource<'n>>(
                     let name = String::from(text);
                     let access = String::from(text);
                     let (ty_name, size, align, type_tag) = match need.describe(
-                        r, store_tys, Some(f.ty), &mut args, Some(&|name| head_spell.get(name))
+                        r,
+                        store_tys,
+                        Some(f.ty),
+                        &mut args,
+                        Some(&|name| head_spell.get(name)),
                     ) {
                         Ok(meta) => meta,
                         Err(why) => return IterKind::NotIterable(why),
@@ -1772,8 +1951,19 @@ fn extract_fields<'n, S: NamesSource<'n>>(
     let need = NeedMeta::default();
     match extract_fields_step(r, tys, ty, body_spell, need, None) {
         FieldStep::Done(res) => res,
-        FieldStep::Adt { ref_mutbl, inner, adt_key, adt_arg_names, adt_arg_layouts, adt_arg_tags } => {
-            let args = MetaArgsView { names: &adt_arg_names, layouts: adt_arg_layouts, tags: &adt_arg_tags };
+        FieldStep::Adt {
+            ref_mutbl,
+            inner,
+            adt_key,
+            adt_arg_names,
+            adt_arg_layouts,
+            adt_arg_tags,
+        } => {
+            let args = MetaArgsView {
+                names: &adt_arg_names,
+                layouts: adt_arg_layouts,
+                tags: &adt_arg_tags,
+            };
             extract_adt_fields(r, spellings, ref_mutbl, inner, adt_key, args, need)
         }
     }
@@ -1815,13 +2005,16 @@ fn write_field_access(
 ) {
     match ref_mutbl {
         None => {
-            std::fmt::write(out, format_args!("{binding}_{round}_{site_idx}.{access}")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("{binding}_{round}_{site_idx}.{access}"))
+                .expect("formatting into a String");
         }
         Some(Mutbl::Not) => {
-            std::fmt::write(out, format_args!("&(*{binding}_{round}_{site_idx}).{access}")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("&(*{binding}_{round}_{site_idx}).{access}"))
+                .expect("formatting into a String");
         }
         Some(Mutbl::Mut) => {
-            std::fmt::write(out, format_args!("&mut (*{binding}_{round}_{site_idx}).{access}")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("&mut (*{binding}_{round}_{site_idx}).{access}"))
+                .expect("formatting into a String");
         }
     }
 }
@@ -1840,7 +2033,8 @@ fn render_unrolled(
         let body_src = view.text_at(view.expr_range(site.body).ok()?).ok()?;
         let mut out = String::new();
         if fields.is_empty() {
-            std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); }}")).expect("formatting into a String");
+            std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); }}"))
+                .expect("formatting into a String");
             return Some(out);
         }
         let two_tuple = match view.pat(site.pat).ok()? {
@@ -1852,24 +2046,47 @@ fn render_unrolled(
                 let v_src = view.text_at(view.pat_range(p1).ok()?).ok()?;
                 Some((k_src, v_src))
             }
-            Pat::Missing | Pat::Wild | Pat::Bind { .. } | Pat::Tuple { .. } | Pat::Record { .. }
-            | Pat::Ref { .. } | Pat::Box(_) | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
-            | Pat::TupleStruct { .. } | Pat::Struct { .. } | Pat::Or { .. } | Pat::Slice { .. }
-            | Pat::Range { .. } | Pat::Rest | Pat::MacroCall { .. }
-            | Pat::InferredVariant { .. } | Pat::Regex { .. } => None,
+            Pat::Missing
+            | Pat::Wild
+            | Pat::Bind { .. }
+            | Pat::Tuple { .. }
+            | Pat::Record { .. }
+            | Pat::Ref { .. }
+            | Pat::Box(_)
+            | Pat::Lit(_)
+            | Pat::NegLit(_)
+            | Pat::Path(_)
+            | Pat::TupleStruct { .. }
+            | Pat::Struct { .. }
+            | Pat::Or { .. }
+            | Pat::Slice { .. }
+            | Pat::Range { .. }
+            | Pat::Rest
+            | Pat::MacroCall { .. }
+            | Pat::InferredVariant { .. }
+            | Pat::Regex { .. } => None,
         };
         let pat_src = view.text_at(view.pat_range(site.pat).ok()?).ok()?;
-        std::fmt::write(&mut out, format_args!("{{ let __blaze_inline_iter_{round}_{site_idx} = ({iter_src});")).expect("formatting into a String");
+        std::fmt::write(
+            &mut out,
+            format_args!("{{ let __blaze_inline_iter_{round}_{site_idx} = ({iter_src});"),
+        )
+        .expect("formatting into a String");
         for field in fields {
             match two_tuple {
                 Some((k_src, v_src)) => {
-                    std::fmt::write(&mut out, format_args!(
+                    std::fmt::write(
+                        &mut out,
+                        format_args!(
                             " {{ let {k_src}: &'static str = \"{}\"; let {v_src} = ",
                             field.name.as_str()
-                        )).expect("formatting into a String");
+                        ),
+                    )
+                    .expect("formatting into a String");
                 }
                 None => {
-                    std::fmt::write(&mut out, format_args!(" {{ let {pat_src} = ")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!(" {{ let {pat_src} = "))
+                        .expect("formatting into a String");
                 }
             }
             write_field_access(
@@ -1880,7 +2097,8 @@ fn render_unrolled(
                 ref_mutbl,
                 field.access.as_str(),
             );
-            std::fmt::write(&mut out, format_args!("; {body_src} }}")).expect("formatting into a String");
+            std::fmt::write(&mut out, format_args!("; {body_src} }}"))
+                .expect("formatting into a String");
         }
         out.push_str(" }");
         Some(out)
@@ -1909,18 +2127,25 @@ enum ZipRenderError {
 impl ZipRenderError {
     const fn message(self) -> &'static str {
         match self {
-            ZipRenderError::BadPat => "zip_fields requires a `(a, b)` or `(name, a, b)` tuple pattern",
+            ZipRenderError::BadPat => {
+                "zip_fields requires a `(a, b)` or `(name, a, b)` tuple pattern"
+            }
             ZipRenderError::ReadPatElems => "could not read zip_fields pattern elements",
             ZipRenderError::SlicePat => "could not slice zip_fields pattern",
             ZipRenderError::SliceLhs => "could not slice lhs source text for zip_fields expansion",
             ZipRenderError::SliceRhs => "could not slice rhs source text for zip_fields expansion",
-            ZipRenderError::SliceBody => "could not slice body source text for zip_fields expansion",
+            ZipRenderError::SliceBody => {
+                "could not slice body source text for zip_fields expansion"
+            }
         }
     }
 }
 
 /// Parses a `zip_fields` loop pattern as `(a, b)` or `(name, a, b)`.
-fn parse_zip_pat<'v>(view: &blaze_zir::body::ZirBodyView<'v>, pat: tc::PatId) -> Result<ZipPat<'v>, ZipRenderError> {
+fn parse_zip_pat<'v>(
+    view: &blaze_zir::body::ZirBodyView<'v>,
+    pat: tc::PatId,
+) -> Result<ZipPat<'v>, ZipRenderError> {
     let Ok(blaze_zir::body::Pat::Tuple { elems, rest: None }) = view.pat(pat) else {
         return Err(ZipRenderError::BadPat);
     };
@@ -2042,15 +2267,11 @@ fn parse_enum_record_pat<'v>(
         for &row in rows {
             let fp = blaze_zir::body::FieldPat::decode(row)
                 .map_err(|_| EnumRenderError::DecodeRecordField)?;
-            let field_name = view
-                .name_text(fp.name)
-                .map_err(|_| EnumRenderError::ReadRecordFieldName)?;
-            let pat_range = view
-                .pat_range(fp.pat)
-                .map_err(|_| EnumRenderError::ReadRecordBindRange)?;
-            let pat_src = view
-                .text_at(pat_range)
-                .map_err(|_| EnumRenderError::SliceRecordBind)?;
+            let field_name =
+                view.name_text(fp.name).map_err(|_| EnumRenderError::ReadRecordFieldName)?;
+            let pat_range =
+                view.pat_range(fp.pat).map_err(|_| EnumRenderError::ReadRecordBindRange)?;
+            let pat_src = view.text_at(pat_range).map_err(|_| EnumRenderError::SliceRecordBind)?;
             let kind = match field_name {
                 "name" => EnumFieldKind::Name,
                 "lower" => EnumFieldKind::Lower,
@@ -2064,7 +2285,9 @@ fn parse_enum_record_pat<'v>(
                 _ if allow_payload => return Err(EnumRenderError::BadEnumRecordField),
                 _ => return Err(EnumRenderError::BadVariantsRecordField),
             };
-            if matches!(kind, EnumFieldKind::Payload | EnumFieldKind::Value) && pat_is_wild(view, fp.pat) {
+            if matches!(kind, EnumFieldKind::Payload | EnumFieldKind::Value)
+                && pat_is_wild(view, fp.pat)
+            {
                 continue;
             }
             binds.push(EnumRecordBind { kind, pat_src });
@@ -2097,7 +2320,9 @@ fn parse_enum_tuple_pat<'v>(
         let mut binds: Vec<EnumRecordBind<'v>> = Vec::with_capacity(ids.len());
         for (&id, &kind) in ids.iter().zip(spec.iter()) {
             let (pid, pat_src) = slice_pat_elem(view, id)?;
-            if matches!(kind, EnumFieldKind::Payload | EnumFieldKind::Value) && pat_is_wild(view, pid) {
+            if matches!(kind, EnumFieldKind::Payload | EnumFieldKind::Value)
+                && pat_is_wild(view, pid)
+            {
                 continue;
             }
             binds.push(EnumRecordBind { kind, pat_src });
@@ -2128,11 +2353,23 @@ fn parse_enum_value_pat<'v>(
         blaze_zir::body::Pat::Record { fields, .. } => {
             Ok(EnumValuePat::Fields(parse_enum_record_pat(view, fields, true)?))
         }
-        Pat::Missing | Pat::Bind { .. } | Pat::Tuple { rest: Some(_), .. }
-        | Pat::Ref { .. } | Pat::Box(_) | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
-        | Pat::TupleStruct { .. } | Pat::Struct { .. } | Pat::Or { .. } | Pat::Slice { .. }
-        | Pat::Range { .. } | Pat::Rest | Pat::MacroCall { .. }
-        | Pat::InferredVariant { .. } | Pat::Regex { .. } => {
+        Pat::Missing
+        | Pat::Bind { .. }
+        | Pat::Tuple { rest: Some(_), .. }
+        | Pat::Ref { .. }
+        | Pat::Box(_)
+        | Pat::Lit(_)
+        | Pat::NegLit(_)
+        | Pat::Path(_)
+        | Pat::TupleStruct { .. }
+        | Pat::Struct { .. }
+        | Pat::Or { .. }
+        | Pat::Slice { .. }
+        | Pat::Range { .. }
+        | Pat::Rest
+        | Pat::MacroCall { .. }
+        | Pat::InferredVariant { .. }
+        | Pat::Regex { .. } => {
             let pat_src = view
                 .pat_range(pat)
                 .ok()
@@ -2165,11 +2402,23 @@ fn parse_variants_pat<'v>(
         blaze_zir::body::Pat::Record { fields, .. } => {
             Ok(VariantsPat::Fields(parse_enum_record_pat(view, fields, false)?))
         }
-        Pat::Missing | Pat::Bind { .. } | Pat::Tuple { rest: Some(_), .. }
-        | Pat::Ref { .. } | Pat::Box(_) | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
-        | Pat::TupleStruct { .. } | Pat::Struct { .. } | Pat::Or { .. } | Pat::Slice { .. }
-        | Pat::Range { .. } | Pat::Rest | Pat::MacroCall { .. }
-        | Pat::InferredVariant { .. } | Pat::Regex { .. } => {
+        Pat::Missing
+        | Pat::Bind { .. }
+        | Pat::Tuple { rest: Some(_), .. }
+        | Pat::Ref { .. }
+        | Pat::Box(_)
+        | Pat::Lit(_)
+        | Pat::NegLit(_)
+        | Pat::Path(_)
+        | Pat::TupleStruct { .. }
+        | Pat::Struct { .. }
+        | Pat::Or { .. }
+        | Pat::Slice { .. }
+        | Pat::Range { .. }
+        | Pat::Rest
+        | Pat::MacroCall { .. }
+        | Pat::InferredVariant { .. }
+        | Pat::Regex { .. } => {
             let pat_src = view
                 .pat_range(pat)
                 .ok()
@@ -2193,35 +2442,42 @@ fn write_enum_meta_binding(
     let disp = display_variant_name(raw_variant_name);
     match kind {
         EnumFieldKind::Name => {
-            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"{disp}\"; ")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"{disp}\"; "))
+                .expect("formatting into a String");
         }
         EnumFieldKind::Lower => {
-            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \""))
+                .expect("formatting into a String");
             write_ascii_lower(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Snake => {
-            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \""))
+                .expect("formatting into a String");
             write_snake_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Kebab => {
-            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \""))
+                .expect("formatting into a String");
             write_kebab_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Screaming => {
-            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \""))
+                .expect("formatting into a String");
             write_screaming_case(out, disp);
             out.push_str("\"; ");
         }
         EnumFieldKind::Tag => {
-            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \"")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: &'static str = \""))
+                .expect("formatting into a String");
             write_rust_str_escaped(out, tag.unwrap_or(disp));
             out.push_str("\"; ");
         }
         EnumFieldKind::Index => {
-            std::fmt::write(out, format_args!("let {pat_src}: usize = {idx}usize; ")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("let {pat_src}: usize = {idx}usize; "))
+                .expect("formatting into a String");
         }
         EnumFieldKind::Payload | EnumFieldKind::Value => {}
     }
@@ -2236,7 +2492,8 @@ fn write_descriptor_meta_fields(
     idx: usize,
 ) {
     let disp = display_variant_name(raw_variant_name);
-    std::fmt::write(out, format_args!("name: \"{disp}\", lower: \"")).expect("formatting into a String");
+    std::fmt::write(out, format_args!("name: \"{disp}\", lower: \""))
+        .expect("formatting into a String");
     write_ascii_lower(out, disp);
     out.push_str("\", snake: \"");
     write_snake_case(out, disp);
@@ -2262,7 +2519,8 @@ fn write_enum_payload_expr(
         tc::CtorKind::Tuple => match variant.fields.len() {
             0 => out.push_str("()"),
             1 => {
-                std::fmt::write(out, format_args!("(__blaze_ef_{round}_{site_idx}_0,)")).expect("formatting into a String");
+                std::fmt::write(out, format_args!("(__blaze_ef_{round}_{site_idx}_0,)"))
+                    .expect("formatting into a String");
             }
             n => {
                 out.push('(');
@@ -2270,7 +2528,8 @@ fn write_enum_payload_expr(
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    std::fmt::write(out, format_args!("__blaze_ef_{round}_{site_idx}_{i}")).expect("formatting into a String");
+                    std::fmt::write(out, format_args!("__blaze_ef_{round}_{site_idx}_{i}"))
+                        .expect("formatting into a String");
                 }
                 out.push(')');
             }
@@ -2284,7 +2543,11 @@ fn write_enum_payload_expr(
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    std::fmt::write(out, format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str())).expect("formatting into a String");
+                    std::fmt::write(
+                        out,
+                        format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str()),
+                    )
+                    .expect("formatting into a String");
                 }
                 out.push_str(" }");
             }
@@ -2316,7 +2579,9 @@ fn render_enum_unrolled(
         let needs_payload = match &pat {
             EnumValuePat::Wild => false,
             EnumValuePat::Descriptor(_) => mentions_ident(body_src, "payload"),
-            EnumValuePat::Fields(binds) => binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Payload)),
+            EnumValuePat::Fields(binds) => {
+                binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Payload))
+            }
         };
         let mut out = String::new();
         std::fmt::write(&mut out, format_args!(
@@ -2336,7 +2601,11 @@ fn render_enum_unrolled(
                             if i > 0 {
                                 out.push_str(", ");
                             }
-                            std::fmt::write(&mut out, format_args!("__blaze_ef_{round}_{site_idx}_{i}")).expect("formatting into a String");
+                            std::fmt::write(
+                                &mut out,
+                                format_args!("__blaze_ef_{round}_{site_idx}_{i}"),
+                            )
+                            .expect("formatting into a String");
                         }
                         out.push(')');
                     }
@@ -2350,7 +2619,14 @@ fn render_enum_unrolled(
                             if i > 0 {
                                 out.push_str(", ");
                             }
-                            std::fmt::write(&mut out, format_args!("{}: __blaze_ef_{round}_{site_idx}_{i}", fname.as_str())).expect("formatting into a String");
+                            std::fmt::write(
+                                &mut out,
+                                format_args!(
+                                    "{}: __blaze_ef_{round}_{site_idx}_{i}",
+                                    fname.as_str()
+                                ),
+                            )
+                            .expect("formatting into a String");
                         }
                         out.push_str(" }");
                     }
@@ -2360,8 +2636,14 @@ fn render_enum_unrolled(
             match &pat {
                 EnumValuePat::Wild => {}
                 EnumValuePat::Descriptor(pat_src) => {
-                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
-                    write_descriptor_meta_fields(&mut out, variant.name.as_str(), variant.tag.as_ref().map(|tag| tag.as_str()), v_idx);
+                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ "))
+                        .expect("formatting into a String");
+                    write_descriptor_meta_fields(
+                        &mut out,
+                        variant.name.as_str(),
+                        variant.tag.as_ref().map(|tag| tag.as_str()),
+                        v_idx,
+                    );
                     if needs_payload {
                         out.push_str(", payload: ");
                         write_enum_payload_expr(&mut out, variant, round, site_idx);
@@ -2371,7 +2653,8 @@ fn render_enum_unrolled(
                 EnumValuePat::Fields(binds) => {
                     for b in binds.iter() {
                         if matches!(b.kind, EnumFieldKind::Payload) {
-                            std::fmt::write(&mut out, format_args!("let {} = ", b.pat_src)).expect("formatting into a String");
+                            std::fmt::write(&mut out, format_args!("let {} = ", b.pat_src))
+                                .expect("formatting into a String");
                             write_enum_payload_expr(&mut out, variant, round, site_idx);
                             out.push_str("; ");
                         } else {
@@ -2387,7 +2670,8 @@ fn render_enum_unrolled(
                     }
                 }
             }
-            std::fmt::write(&mut out, format_args!("{body_src} }}")).expect("formatting into a String");
+            std::fmt::write(&mut out, format_args!("{body_src} }}"))
+                .expect("formatting into a String");
         }
         out.push_str(" } }");
         Ok(out)
@@ -2417,7 +2701,9 @@ fn render_variants_unrolled(
         let needs_value = match &pat {
             VariantsPat::Wild => false,
             VariantsPat::Descriptor(_) => mentions_ident(body_src, "value"),
-            VariantsPat::Fields(binds) => binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Value)),
+            VariantsPat::Fields(binds) => {
+                binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Value))
+            }
         };
         if needs_value && !is_unit {
             return Err(EnumRenderError::VariantsValueNeedsUnitEnum);
@@ -2433,10 +2719,17 @@ fn render_variants_unrolled(
             match &pat {
                 VariantsPat::Wild => {}
                 VariantsPat::Descriptor(pat_src) => {
-                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
-                    write_descriptor_meta_fields(&mut out, variant.name.as_str(), variant.tag.as_ref().map(|tag| tag.as_str()), v_idx);
+                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ "))
+                        .expect("formatting into a String");
+                    write_descriptor_meta_fields(
+                        &mut out,
+                        variant.name.as_str(),
+                        variant.tag.as_ref().map(|tag| tag.as_str()),
+                        v_idx,
+                    );
                     if is_unit {
-                        std::fmt::write(&mut out, format_args!(", value: <{ty_src}>::")).expect("formatting into a String");
+                        std::fmt::write(&mut out, format_args!(", value: <{ty_src}>::"))
+                            .expect("formatting into a String");
                         write_rust_ident(&mut out, variant.name.as_str());
                     }
                     out.push_str(" }; ");
@@ -2444,7 +2737,11 @@ fn render_variants_unrolled(
                 VariantsPat::Fields(binds) => {
                     for b in binds.iter() {
                         if matches!(b.kind, EnumFieldKind::Value) {
-                            std::fmt::write(&mut out, format_args!("let {} = <{ty_src}>::", b.pat_src)).expect("formatting into a String");
+                            std::fmt::write(
+                                &mut out,
+                                format_args!("let {} = <{ty_src}>::", b.pat_src),
+                            )
+                            .expect("formatting into a String");
                             write_rust_ident(&mut out, variant.name.as_str());
                             out.push_str("; ");
                         } else {
@@ -2460,7 +2757,8 @@ fn render_variants_unrolled(
                     }
                 }
             }
-            std::fmt::write(&mut out, format_args!("{body_src} }}")).expect("formatting into a String");
+            std::fmt::write(&mut out, format_args!("{body_src} }}"))
+                .expect("formatting into a String");
         }
         out.push_str(" }");
         Ok(out)
@@ -2530,17 +2828,23 @@ impl FieldsMetaError {
     const fn message(&self) -> &'static str {
         match self {
             Self::ReadPattern(_) => "could not read `fields_of::<T>()` pattern",
-            Self::PatternRange(_) | Self::PatternText(_) => "could not slice `fields_of::<T>()` pattern",
+            Self::PatternRange(_) | Self::PatternText(_) => {
+                "could not slice `fields_of::<T>()` pattern"
+            }
             Self::RecordRows(_) => "could not read record pattern in `fields_of::<T>()`",
             Self::DecodeField(_) => "could not decode field pattern in `fields_of::<T>()`",
             Self::FieldName(_) => "could not read field pattern name in `fields_of::<T>()`",
             Self::BindingRange(_) => "could not read field binding range in `fields_of::<T>()`",
             Self::BindingText(_) => "could not slice field binding in `fields_of::<T>()`",
-            Self::UnknownField => "`fields_of::<T>()` record patterns only support `name`, `index`, `offset`, `size`, `align`, `ty_name`, and `type_tag`",
+            Self::UnknownField => {
+                "`fields_of::<T>()` record patterns only support `name`, `index`, `offset`, `size`, `align`, `ty_name`, and `type_tag`"
+            }
             Self::TupleElements(_) => "could not read tuple pattern in `fields_of::<T>()`",
             Self::TupleElement(_) => "could not slice tuple element in `fields_of::<T>()` pattern",
             Self::BodyRange(_) => "could not read body range of `for const .. in fields_of::<T>()`",
-            Self::BodySite(_) => "could not resolve body site of `for const .. in fields_of::<T>()`",
+            Self::BodySite(_) => {
+                "could not resolve body site of `for const .. in fields_of::<T>()`"
+            }
             Self::BodyText(_) => "could not slice body of `for const .. in fields_of::<T>()`",
         }
     }
@@ -2569,15 +2873,10 @@ fn parse_fields_meta_pat<'v>(
                 for &row in rows {
                     let fp = blaze_zir::body::FieldPat::decode(row)
                         .map_err(FieldsMetaError::DecodeField)?;
-                    let field_key = view
-                        .name_text(fp.name)
-                        .map_err(FieldsMetaError::FieldName)?;
-                    let pat_range = view
-                        .pat_range(fp.pat)
-                        .map_err(FieldsMetaError::BindingRange)?;
-                    let pat_src = view
-                        .text_at(pat_range)
-                        .map_err(FieldsMetaError::BindingText)?;
+                    let field_key = view.name_text(fp.name).map_err(FieldsMetaError::FieldName)?;
+                    let pat_range =
+                        view.pat_range(fp.pat).map_err(FieldsMetaError::BindingRange)?;
+                    let pat_src = view.text_at(pat_range).map_err(FieldsMetaError::BindingText)?;
                     let kind = TypeFieldKind::of(field_key).ok_or(FieldsMetaError::UnknownField)?;
                     if !pat_is_wild(view, fp.pat) {
                         binds.push(TypeFieldBind { kind, pat_src });
@@ -2590,7 +2889,12 @@ fn parse_fields_meta_pat<'v>(
                 let spec: &[TypeFieldKind] = match ids.len() {
                     2 => &[TypeFieldKind::Name, TypeFieldKind::Offset],
                     3 => &[TypeFieldKind::Name, TypeFieldKind::Index, TypeFieldKind::Offset],
-                    4 => &[TypeFieldKind::Name, TypeFieldKind::Index, TypeFieldKind::Offset, TypeFieldKind::TyName],
+                    4 => &[
+                        TypeFieldKind::Name,
+                        TypeFieldKind::Index,
+                        TypeFieldKind::Offset,
+                        TypeFieldKind::TyName,
+                    ],
                     _ => {
                         let pat_src = pattern_text()?;
                         return Ok(FieldsMetaPat::Descriptor { pat_src, bound_pat: None });
@@ -2598,19 +2902,30 @@ fn parse_fields_meta_pat<'v>(
                 };
                 let mut binds: Vec<TypeFieldBind<'v>> = Vec::with_capacity(ids.len());
                 for (&id, &kind) in ids.iter().zip(spec.iter()) {
-                    let (_, pat_src) = slice_pat_elem(view, id)
-                        .map_err(FieldsMetaError::TupleElement)?;
+                    let (_, pat_src) =
+                        slice_pat_elem(view, id).map_err(FieldsMetaError::TupleElement)?;
                     if !pat_is_wild(view, tc::PatId(id)) {
                         binds.push(TypeFieldBind { kind, pat_src });
                     }
                 }
                 Ok(FieldsMetaPat::Fields(binds))
             }
-            Pat::Missing | Pat::Tuple { rest: Some(_), .. }
-            | Pat::Ref { .. } | Pat::Box(_) | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
-            | Pat::TupleStruct { .. } | Pat::Struct { .. } | Pat::Or { .. } | Pat::Slice { .. }
-            | Pat::Range { .. } | Pat::Rest | Pat::MacroCall { .. }
-            | Pat::InferredVariant { .. } | Pat::Regex { .. } => {
+            Pat::Missing
+            | Pat::Tuple { rest: Some(_), .. }
+            | Pat::Ref { .. }
+            | Pat::Box(_)
+            | Pat::Lit(_)
+            | Pat::NegLit(_)
+            | Pat::Path(_)
+            | Pat::TupleStruct { .. }
+            | Pat::Struct { .. }
+            | Pat::Or { .. }
+            | Pat::Slice { .. }
+            | Pat::Range { .. }
+            | Pat::Rest
+            | Pat::MacroCall { .. }
+            | Pat::InferredVariant { .. }
+            | Pat::Regex { .. } => {
                 let pat_src = pattern_text()?;
                 Ok(FieldsMetaPat::Descriptor { pat_src, bound_pat: None })
             }
@@ -2618,7 +2933,11 @@ fn parse_fields_meta_pat<'v>(
     }
 }
 
-fn refers_to_pat(view: &blaze_zir::body::ZirBodyView<'_>, mut expr: tc::ExprId, expected: tc::PatId) -> bool {
+fn refers_to_pat(
+    view: &blaze_zir::body::ZirBodyView<'_>,
+    mut expr: tc::ExprId,
+    expected: tc::PatId,
+) -> bool {
     loop {
         let Ok(node) = view.expr(expr) else { return false };
         if let blaze_zir::body::Expr::Paren(inner) = node {
@@ -2669,10 +2988,13 @@ fn descriptor_uses(
             if !refers_to_pat(view, field, bound_pat) {
                 continue;
             }
-            let Ok(expr_sr) = view.expr_range(expr_id).ok().and_then(|r| view.site(r).ok()).ok_or(()) else {
+            let Ok(expr_sr) =
+                view.expr_range(expr_id).ok().and_then(|r| view.site(r).ok()).ok_or(())
+            else {
                 continue;
             };
-            let Ok(base_sr) = view.expr_range(base).ok().and_then(|r| view.site(r).ok()).ok_or(()) else {
+            let Ok(base_sr) = view.expr_range(base).ok().and_then(|r| view.site(r).ok()).ok_or(())
+            else {
                 continue;
             };
             if expr_sr.start >= body_sr.start
@@ -2701,7 +3023,7 @@ fn write_body_with_reflected_fields(
     out: &mut String,
     body_src: &str,
     reflected_spans: &[(usize, usize)],
-    access: &str
+    access: &str,
 ) {
     if reflected_spans.is_empty() {
         out.push_str(body_src);
@@ -2775,12 +3097,9 @@ fn fields_meta_site<'v>(
     site: InlineForSite,
 ) -> Result<FieldsMetaSite<'v>, FieldsMetaError> {
     let pat = parse_fields_meta_pat(view, site.pat)?;
-    let body_br = view.expr_range(site.body)
-        .map_err(FieldsMetaError::BodyRange)?;
-    let body_sr = view.site(body_br)
-        .map_err(FieldsMetaError::BodySite)?;
-    let body_src = view.text_at(body_br)
-        .map_err(FieldsMetaError::BodyText)?;
+    let body_br = view.expr_range(site.body).map_err(FieldsMetaError::BodyRange)?;
+    let body_sr = view.site(body_br).map_err(FieldsMetaError::BodySite)?;
+    let body_src = view.text_at(body_br).map_err(FieldsMetaError::BodyText)?;
     let (need, reflected_spans) = match &pat {
         FieldsMetaPat::Descriptor { bound_pat: Some(bound_pat), .. } => {
             let (mut need, spans) = descriptor_uses(view, body_sr, *bound_pat);
@@ -2790,9 +3109,7 @@ fn fields_meta_site<'v>(
             (need, spans)
         }
         FieldsMetaPat::Wild => (NeedMeta::default(), Vec::new()),
-        FieldsMetaPat::Descriptor { bound_pat: None, .. } => {
-            (NeedMeta::ALL, Vec::new())
-        }
+        FieldsMetaPat::Descriptor { bound_pat: None, .. } => (NeedMeta::ALL, Vec::new()),
         FieldsMetaPat::Fields(binds) => {
             let mut need = NeedMeta::default();
             for bind in binds.iter() {
@@ -2827,11 +3144,14 @@ fn render_fields_unrolled(
             match &meta.pat {
                 FieldsMetaPat::Wild => {}
                 FieldsMetaPat::Descriptor { pat_src, .. } => {
-                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ name: \"")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("let {pat_src} = {{ name: \""))
+                        .expect("formatting into a String");
                     write_str_lit_escaped(&mut out, field.name.as_str());
-                    std::fmt::write(&mut out, format_args!("\", index: {idx}usize, offset: ")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("\", index: {idx}usize, offset: "))
+                        .expect("formatting into a String");
                     if meta.need.offset {
-                        std::fmt::write(&mut out, format_args!("builtin # offset_of({ty_src}, ")).expect("formatting into a String");
+                        std::fmt::write(&mut out, format_args!("builtin # offset_of({ty_src}, "))
+                            .expect("formatting into a String");
                         write_field_accessor(&mut out, field.access.as_str());
                         out.push(')');
                     } else {
@@ -2851,15 +3171,30 @@ fn render_fields_unrolled(
                     for b in binds.iter() {
                         match b.kind {
                             TypeFieldKind::Name => {
-                                std::fmt::write(&mut out, format_args!("let {}: &'static str = \"", b.pat_src)).expect("formatting into a String");
+                                std::fmt::write(
+                                    &mut out,
+                                    format_args!("let {}: &'static str = \"", b.pat_src),
+                                )
+                                .expect("formatting into a String");
                                 write_str_lit_escaped(&mut out, field.name.as_str());
                                 out.push_str("\"; ");
                             }
                             TypeFieldKind::Index => {
-                                std::fmt::write(&mut out, format_args!("let {}: usize = {idx}usize; ", b.pat_src)).expect("formatting into a String");
+                                std::fmt::write(
+                                    &mut out,
+                                    format_args!("let {}: usize = {idx}usize; ", b.pat_src),
+                                )
+                                .expect("formatting into a String");
                             }
                             TypeFieldKind::Offset => {
-                                std::fmt::write(&mut out, format_args!("let {}: usize = builtin # offset_of({ty_src}, ", b.pat_src)).expect("formatting into a String");
+                                std::fmt::write(
+                                    &mut out,
+                                    format_args!(
+                                        "let {}: usize = builtin # offset_of({ty_src}, ",
+                                        b.pat_src
+                                    ),
+                                )
+                                .expect("formatting into a String");
                                 write_field_accessor(&mut out, field.access.as_str());
                                 out.push_str("); ");
                             }
@@ -2878,7 +3213,11 @@ fn render_fields_unrolled(
                                 out.push_str("usize; ");
                             }
                             TypeFieldKind::TyName => {
-                                std::fmt::write(&mut out, format_args!("let {}: &'static str = \"", b.pat_src)).expect("formatting into a String");
+                                std::fmt::write(
+                                    &mut out,
+                                    format_args!("let {}: &'static str = \"", b.pat_src),
+                                )
+                                .expect("formatting into a String");
                                 write_str_lit_escaped(&mut out, field.ty_name.as_str());
                                 out.push_str("\"; ");
                             }
@@ -2893,7 +3232,12 @@ fn render_fields_unrolled(
                     }
                 }
             }
-            write_body_with_reflected_fields(&mut out, meta.body_src, &meta.reflected_spans, field.access.as_str());
+            write_body_with_reflected_fields(
+                &mut out,
+                meta.body_src,
+                &meta.reflected_spans,
+                field.access.as_str(),
+            );
             out.push_str(" }");
         }
         out.push_str(" }");
@@ -2932,7 +3276,11 @@ fn render_zip_unrolled(
             .ok_or(ZipRenderError::SliceBody)?;
         let mut out = String::new();
         if fields.is_empty() {
-            std::fmt::write(&mut out, format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); }}")).expect("formatting into a String");
+            std::fmt::write(
+                &mut out,
+                format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); }}"),
+            )
+            .expect("formatting into a String");
             return Ok(out);
         }
         std::fmt::write(&mut out, format_args!(
@@ -2941,7 +3289,8 @@ fn render_zip_unrolled(
         for field in fields {
             match zip_pat {
                 ZipPat::Pair(a_src, b_src) => {
-                    std::fmt::write(&mut out, format_args!(" {{ let {a_src} = ")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!(" {{ let {a_src} = "))
+                        .expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_lhs",
@@ -2950,7 +3299,8 @@ fn render_zip_unrolled(
                         lhs_mutbl,
                         field.access.as_str(),
                     );
-                    std::fmt::write(&mut out, format_args!("; let {b_src} = ")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("; let {b_src} = "))
+                        .expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_rhs",
@@ -2959,13 +3309,18 @@ fn render_zip_unrolled(
                         rhs_mutbl,
                         field.access.as_str(),
                     );
-                    std::fmt::write(&mut out, format_args!("; {body_src} }}")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("; {body_src} }}"))
+                        .expect("formatting into a String");
                 }
                 ZipPat::Named(name_src, a_src, b_src) => {
-                    std::fmt::write(&mut out, format_args!(
+                    std::fmt::write(
+                        &mut out,
+                        format_args!(
                             " {{ let {name_src}: &'static str = \"{}\"; let {a_src} = ",
                             field.name.as_str()
-                        )).expect("formatting into a String");
+                        ),
+                    )
+                    .expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_lhs",
@@ -2974,7 +3329,8 @@ fn render_zip_unrolled(
                         lhs_mutbl,
                         field.access.as_str(),
                     );
-                    std::fmt::write(&mut out, format_args!("; let {b_src} = ")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("; let {b_src} = "))
+                        .expect("formatting into a String");
                     write_field_access(
                         &mut out,
                         "__blaze_inline_rhs",
@@ -2983,7 +3339,8 @@ fn render_zip_unrolled(
                         rhs_mutbl,
                         field.access.as_str(),
                     );
-                    std::fmt::write(&mut out, format_args!("; {body_src} }}")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("; {body_src} }}"))
+                        .expect("formatting into a String");
                 }
             }
         }
@@ -3021,7 +3378,8 @@ fn retain_outermost_sites<T: Copy>(sites: &mut Vec<(T, usize, usize)>) {
 }
 
 fn body_spelling<'b>(owner: ItemKey, body: &'b Body<'_>) -> Result<Spelling<'b>, CheckFail> {
-    Spelling::of_body(body).map_err(|why| CheckFail::Head { owner, error: HeadError::item(body.item, why) })
+    Spelling::of_body(body)
+        .map_err(|why| CheckFail::Head { owner, error: HeadError::item(body.item, why) })
 }
 
 // Constant evaluation may cache ordinary expansion refusals, but must retry broken metadata.
@@ -3038,7 +3396,9 @@ fn expanded_body_preserves_infrastructure_failures() {
     let owner = ItemKey(7);
     let item = super::anon::need_key(owner);
     let failure = lowering_failure(owner, BodyError::NoText(item), "expanded body");
-    assert!(matches!(super::consts::check_infra_head_error(&failure), Some(super::heads::HeadError::NoText(key)) if key == item));
+    assert!(
+        matches!(super::consts::check_infra_head_error(&failure), Some(super::heads::HeadError::NoText(key)) if key == item)
+    );
     let ordinary = lowering_failure(owner, BodyError::NoBody(owner), "expanded body");
     assert!(matches!(ordinary, CheckFail::InlineFor { .. }));
 }
@@ -3068,7 +3428,8 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                 for &site in body.typeck.inline_fors.iter() {
                     let Ok(br) = view.expr_range(site.expr) else { continue };
                     let Ok(sr) = view.site(br) else { continue };
-                    let (Ok(start), Ok(end)) = (usize::try_from(sr.start), usize::try_from(sr.end)) else {
+                    let (Ok(start), Ok(end)) = (usize::try_from(sr.start), usize::try_from(sr.end))
+                    else {
                         continue;
                     };
                     top_sites.push((site, start, end));
@@ -3076,37 +3437,59 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
             }
             // Only expand outermost (non-nested) `inline for` sites on this round.
             retain_outermost_sites(&mut top_sites);
-            let mut rewrites: Vec<Rewrite> =
-                Vec::with_capacity(top_sites.len());
+            let mut rewrites: Vec<Rewrite> = Vec::with_capacity(top_sites.len());
             let mut any_generic = false;
             let probe_tys = probe.types.view();
             for (site_idx, &(site, start, end)) in top_sites.iter().enumerate() {
                 match site.kind {
                     InlineForKind::Single { iter } => {
-                        let iter_ty = probe
-                            .expr_ty
-                            .get(iter.ix())
-                            .copied()
-                            .ok_or(CheckFail::InlineFor {
+                        let iter_ty =
+                            probe.expr_ty.get(iter.ix()).copied().ok_or(CheckFail::InlineFor {
                                 owner: body.owner,
-                                at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
+                                at: body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(site.expr.ix())
+                                    .copied()
+                                    .unwrap_or_default(),
                                 why: "inline for iterable expression has no recorded type",
                             })?;
-                        let field_res = extract_fields(r, &mut spellings, probe_tys, iter_ty, &spell);
+                        let field_res =
+                            extract_fields(r, &mut spellings, probe_tys, iter_ty, &spell);
                         match field_res {
-                            IterKind::Head(error) => return Err(CheckFail::Head { owner: body.owner, error }),
+                            IterKind::Head(error) => {
+                                return Err(CheckFail::Head { owner: body.owner, error });
+                            }
                             IterKind::Generic => {
                                 any_generic = true;
                             }
                             IterKind::NotIterable(why) => {
-                                let at = body.typeck.expr_ranges.get(iter.ix()).copied().unwrap_or_default();
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(iter.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor { owner: body.owner, at, why });
                             }
                             IterKind::Enum { adt, inner_ty, variants } => {
-                                let Some(prefix) = spell_enum_prefix(r, &mut spellings, body, &spell, probe_tys, inner_ty, adt)
-                                    .map_err(|error| CheckFail::Head { owner: body.owner, error })?
+                                let Some(prefix) = spell_enum_prefix(
+                                    r,
+                                    &mut spellings,
+                                    body,
+                                    &spell,
+                                    probe_tys,
+                                    inner_ty,
+                                    adt,
+                                )
+                                .map_err(|error| CheckFail::Head { owner: body.owner, error })?
                                 else {
-                                    let at = body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default();
+                                    let at = body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.expr.ix())
+                                        .copied()
+                                        .unwrap_or_default();
                                     return Err(CheckFail::InlineFor {
                                         owner: body.owner,
                                         at,
@@ -3115,26 +3498,31 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                                 };
                                 let view = body.lowered.view();
                                 let replacement = render_enum_unrolled(
-                                    &view,
-                                    site,
-                                    &prefix,
-                                    &variants,
-                                    round,
-                                    site_idx,
+                                    &view, site, &prefix, &variants, round, site_idx,
                                 )
                                 .map_err(|why| CheckFail::InlineFor {
                                     owner: body.owner,
-                                    at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
+                                    at: body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.expr.ix())
+                                        .copied()
+                                        .unwrap_or_default(),
                                     why: why.message(),
                                 })?;
                                 rewrites.push(Rewrite { start, end, replacement });
                             }
                             IterKind::Concrete { ref_mutbl, fields, .. } => {
                                 let view = body.lowered.view();
-                                let Some(replacement) =
-                                    render_unrolled(&view, site, ref_mutbl, &fields, round, site_idx)
-                                else {
-                                    let at = body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default();
+                                let Some(replacement) = render_unrolled(
+                                    &view, site, ref_mutbl, &fields, round, site_idx,
+                                ) else {
+                                    let at = body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.expr.ix())
+                                        .copied()
+                                        .unwrap_or_default();
                                     return Err(CheckFail::InlineFor {
                                         owner: body.owner,
                                         at,
@@ -3146,22 +3534,26 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                         }
                     }
                     InlineForKind::Zip { lhs, rhs } => {
-                        let lhs_ty = probe
-                            .expr_ty
-                            .get(lhs.ix())
-                            .copied()
-                            .ok_or(CheckFail::InlineFor {
+                        let lhs_ty =
+                            probe.expr_ty.get(lhs.ix()).copied().ok_or(CheckFail::InlineFor {
                                 owner: body.owner,
-                                at: body.typeck.expr_ranges.get(lhs.ix()).copied().unwrap_or_default(),
+                                at: body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(lhs.ix())
+                                    .copied()
+                                    .unwrap_or_default(),
                                 why: "zip_fields left expression has no recorded type",
                             })?;
-                        let rhs_ty = probe
-                            .expr_ty
-                            .get(rhs.ix())
-                            .copied()
-                            .ok_or(CheckFail::InlineFor {
+                        let rhs_ty =
+                            probe.expr_ty.get(rhs.ix()).copied().ok_or(CheckFail::InlineFor {
                                 owner: body.owner,
-                                at: body.typeck.expr_ranges.get(rhs.ix()).copied().unwrap_or_default(),
+                                at: body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(rhs.ix())
+                                    .copied()
+                                    .unwrap_or_default(),
                                 why: "zip_fields right expression has no recorded type",
                             })?;
                         let lhs_res = extract_fields(r, &mut spellings, probe_tys, lhs_ty, &spell);
@@ -3171,15 +3563,30 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                                 return Err(CheckFail::Head { owner: body.owner, error });
                             }
                             (IterKind::NotIterable(why), _) => {
-                                let at = body.typeck.expr_ranges.get(lhs.ix()).copied().unwrap_or_default();
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(lhs.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor { owner: body.owner, at, why });
                             }
                             (_, IterKind::NotIterable(why)) => {
-                                let at = body.typeck.expr_ranges.get(rhs.ix()).copied().unwrap_or_default();
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(rhs.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor { owner: body.owner, at, why });
                             }
                             (IterKind::Enum { .. }, _) | (_, IterKind::Enum { .. }) => {
-                                let at = body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default();
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(site.iter.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor {
                                     owner: body.owner,
                                     at,
@@ -3190,11 +3597,25 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                                 any_generic = true;
                             }
                             (
-                                IterKind::Concrete { shape: lhs_shape, ref_mutbl: lhs_mutbl, fields: lhs_fields },
-                                IterKind::Concrete { shape: rhs_shape, ref_mutbl: rhs_mutbl, fields: rhs_fields },
+                                IterKind::Concrete {
+                                    shape: lhs_shape,
+                                    ref_mutbl: lhs_mutbl,
+                                    fields: lhs_fields,
+                                },
+                                IterKind::Concrete {
+                                    shape: rhs_shape,
+                                    ref_mutbl: rhs_mutbl,
+                                    fields: rhs_fields,
+                                },
                             ) => {
-                                if !zip_fields_match(lhs_shape, &lhs_fields, rhs_shape, &rhs_fields) {
-                                    let at = body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default();
+                                if !zip_fields_match(lhs_shape, &lhs_fields, rhs_shape, &rhs_fields)
+                                {
+                                    let at = body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.iter.ix())
+                                        .copied()
+                                        .unwrap_or_default();
                                     return Err(CheckFail::InlineFor {
                                         owner: body.owner,
                                         at,
@@ -3215,7 +3636,12 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                                 )
                                 .map_err(|why| CheckFail::InlineFor {
                                     owner: body.owner,
-                                    at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
+                                    at: body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.expr.ix())
+                                        .copied()
+                                        .unwrap_or_default(),
                                     why: why.message(),
                                 })?;
                                 rewrites.push(Rewrite { start, end, replacement });
@@ -3224,9 +3650,10 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                     }
                     InlineForKind::Variants { ty, ty_arg } => {
                         let node = {
-                            let body_tys = body.tys.view(&r.store.tys).map_err(|error| {
-                                CheckFail::Check { owner: body.owner, error }
-                            })?;
+                            let body_tys = body
+                                .tys
+                                .view(&r.store.tys)
+                                .map_err(|error| CheckFail::Check { owner: body.owner, error })?;
                             body_tys.get(ty).copied()
                         };
                         match node {
@@ -3234,37 +3661,78 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                                 any_generic = true;
                             }
                             Some(PNode::Adt(adt_key, _)) => {
-                                let variants = extract_enum_variants(r, &mut spellings, adt_key).map_err(|error| match error {
-                                    AdtReadError::Head(error) => CheckFail::Head { owner: body.owner, error },
-                                    AdtReadError::Render(why) => CheckFail::InlineFor {
-                                        owner: body.owner,
-                                        at: body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default(),
-                                        why,
-                                    },
-                                })?;
+                                let variants = extract_enum_variants(r, &mut spellings, adt_key)
+                                    .map_err(|error| match error {
+                                        AdtReadError::Head(error) => {
+                                            CheckFail::Head { owner: body.owner, error }
+                                        }
+                                        AdtReadError::Render(why) => CheckFail::InlineFor {
+                                            owner: body.owner,
+                                            at: body
+                                                .typeck
+                                                .expr_ranges
+                                                .get(site.iter.ix())
+                                                .copied()
+                                                .unwrap_or_default(),
+                                            why,
+                                        },
+                                    })?;
                                 let view = body.lowered.view();
                                 let replacement =
-                                    render_variants_unrolled(&view, site, ty_arg, &variants).map_err(
-                                        |why| CheckFail::InlineFor {
+                                    render_variants_unrolled(&view, site, ty_arg, &variants)
+                                        .map_err(|why| CheckFail::InlineFor {
                                             owner: body.owner,
-                                            at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
+                                            at: body
+                                                .typeck
+                                                .expr_ranges
+                                                .get(site.expr.ix())
+                                                .copied()
+                                                .unwrap_or_default(),
                                             why: why.message(),
-                                        },
-                                    )?;
+                                        })?;
                                 rewrites.push(Rewrite { start, end, replacement });
                             }
                             Some(
-                                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_)
-                                | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Tuple(_)
-                                | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_)
-                                | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..)
-                                | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-                                | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Alias { .. }
-                                | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                                | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-                                | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_),
-                            ) | None => {
-                                let at = body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default();
+                                PNode::Bool
+                                | PNode::Char
+                                | PNode::Int(_)
+                                | PNode::Uint(_)
+                                | PNode::Float(_)
+                                | PNode::Str
+                                | PNode::Never
+                                | PNode::Tuple(_)
+                                | PNode::Record(..)
+                                | PNode::Union(_)
+                                | PNode::Ref(..)
+                                | PNode::OutRef(_)
+                                | PNode::Ptr(..)
+                                | PNode::Array(..)
+                                | PNode::Slice(_)
+                                | PNode::Pat(..)
+                                | PNode::FnDef(..)
+                                | PNode::FnPtr(..)
+                                | PNode::Closure { .. }
+                                | PNode::Future(..)
+                                | PNode::Coroutine { .. }
+                                | PNode::Alias { .. }
+                                | PNode::Opaque(..)
+                                | PNode::Infer
+                                | PNode::Error
+                                | PNode::ConstValue { .. }
+                                | PNode::ConstParam(_)
+                                | PNode::Dynamic(_)
+                                | PNode::ExTrait(..)
+                                | PNode::ExProj { .. }
+                                | PNode::ExAuto(_)
+                                | PNode::Foreign(_),
+                            )
+                            | None => {
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(site.iter.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor {
                                     owner: body.owner,
                                     at,
@@ -3275,13 +3743,19 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                     }
                     InlineForKind::Fields { ty, ty_arg } => {
                         let is_ref = {
-                            let body_tys = body.tys.view(&r.store.tys).map_err(|error| {
-                                CheckFail::Check { owner: body.owner, error }
-                            })?;
+                            let body_tys = body
+                                .tys
+                                .view(&r.store.tys)
+                                .map_err(|error| CheckFail::Check { owner: body.owner, error })?;
                             matches!(body_tys.get(ty), Some(PNode::Ref(..)))
                         };
                         if is_ref {
-                            let at = body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default();
+                            let at = body
+                                .typeck
+                                .expr_ranges
+                                .get(site.iter.ix())
+                                .copied()
+                                .unwrap_or_default();
                             return Err(CheckFail::InlineFor {
                                 owner: body.owner,
                                 at,
@@ -3290,53 +3764,111 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                         }
                         let (meta, field_step) = {
                             let view = body.lowered.view();
-                            let meta = fields_meta_site(&view, site).map_err(|why| CheckFail::InlineFor {
-                                owner: body.owner,
-                                at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
-                                why: why.message(),
+                            let meta = fields_meta_site(&view, site).map_err(|why| {
+                                CheckFail::InlineFor {
+                                    owner: body.owner,
+                                    at: body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.expr.ix())
+                                        .copied()
+                                        .unwrap_or_default(),
+                                    why: why.message(),
+                                }
                             })?;
-                            let body_tys = body.tys.view(&r.store.tys).map_err(|error| {
-                                CheckFail::Check { owner: body.owner, error }
-                            })?;
+                            let body_tys = body
+                                .tys
+                                .view(&r.store.tys)
+                                .map_err(|error| CheckFail::Check { owner: body.owner, error })?;
                             let field_layouts = if meta.need.layout {
-                                let at = body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default();
-                                let mut layouts = r.names.crate_of(body.module)
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(site.expr.ix())
+                                    .copied()
+                                    .unwrap_or_default();
+                                let mut layouts = r
+                                    .names
+                                    .crate_of(body.module)
                                     .and_then(|krate| r.names.cfg_atoms(krate))
                                     .ok_or("missing target configuration for field reflection")
                                     .and_then(|atoms| FieldLayouts::new(atoms))
-                                    .map_err(|why| CheckFail::InlineFor { owner: body.owner, at, why })?;
+                                    .map_err(|why| CheckFail::InlineFor {
+                                        owner: body.owner,
+                                        at,
+                                        why,
+                                    })?;
                                 // Nominal types prepare after substitution in extract_adt_fields.
-                                if matches!(body_tys.get(ty), Some(PNode::Tuple(_) | PNode::Record(..))) {
-                                    let root = layouts.ground.copy_from(body_tys, ty, None)
-                                        .map_err(|error| CheckFail::Check { owner: body.owner, error })?;
-                                    layouts.prepare(r, root).map_err(|why| CheckFail::InlineFor {
-                                        owner: body.owner, at, why,
+                                if matches!(
+                                    body_tys.get(ty),
+                                    Some(PNode::Tuple(_) | PNode::Record(..))
+                                ) {
+                                    let root =
+                                        layouts.ground.copy_from(body_tys, ty, None).map_err(
+                                            |error| CheckFail::Check { owner: body.owner, error },
+                                        )?;
+                                    layouts.prepare(r, root).map_err(|why| {
+                                        CheckFail::InlineFor { owner: body.owner, at, why }
                                     })?;
                                 }
                                 Some(layouts)
                             } else {
                                 None
                             };
-                            let body_tys = body.tys.view(&r.store.tys).map_err(|error| {
-                                CheckFail::Check { owner: body.owner, error }
-                            })?;
-                            let step = extract_fields_step(r, body_tys, ty, &spell, meta.need, field_layouts);
+                            let body_tys = body
+                                .tys
+                                .view(&r.store.tys)
+                                .map_err(|error| CheckFail::Check { owner: body.owner, error })?;
+                            let step = extract_fields_step(
+                                r,
+                                body_tys,
+                                ty,
+                                &spell,
+                                meta.need,
+                                field_layouts,
+                            );
                             (meta, step)
                         };
                         let field_res = match field_step {
                             FieldStep::Done(res) => res,
-                            FieldStep::Adt { ref_mutbl, inner, adt_key, adt_arg_names, adt_arg_layouts, adt_arg_tags } => {
-                                let args = MetaArgsView { names: &adt_arg_names, layouts: adt_arg_layouts, tags: &adt_arg_tags };
-                                extract_adt_fields(r, &mut spellings, ref_mutbl, inner, adt_key, args, meta.need)
+                            FieldStep::Adt {
+                                ref_mutbl,
+                                inner,
+                                adt_key,
+                                adt_arg_names,
+                                adt_arg_layouts,
+                                adt_arg_tags,
+                            } => {
+                                let args = MetaArgsView {
+                                    names: &adt_arg_names,
+                                    layouts: adt_arg_layouts,
+                                    tags: &adt_arg_tags,
+                                };
+                                extract_adt_fields(
+                                    r,
+                                    &mut spellings,
+                                    ref_mutbl,
+                                    inner,
+                                    adt_key,
+                                    args,
+                                    meta.need,
+                                )
                             }
                         };
                         match field_res {
-                            IterKind::Head(error) => return Err(CheckFail::Head { owner: body.owner, error }),
+                            IterKind::Head(error) => {
+                                return Err(CheckFail::Head { owner: body.owner, error });
+                            }
                             IterKind::Generic => {
                                 any_generic = true;
                             }
                             IterKind::Enum { .. } => {
-                                let at = body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default();
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(site.iter.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor {
                                     owner: body.owner,
                                     at,
@@ -3344,19 +3876,29 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                                 });
                             }
                             IterKind::NotIterable(why) => {
-                                let at = body.typeck.expr_ranges.get(site.iter.ix()).copied().unwrap_or_default();
+                                let at = body
+                                    .typeck
+                                    .expr_ranges
+                                    .get(site.iter.ix())
+                                    .copied()
+                                    .unwrap_or_default();
                                 return Err(CheckFail::InlineFor { owner: body.owner, at, why });
                             }
                             IterKind::Concrete { fields, .. } => {
                                 let view = body.lowered.view();
-                                let replacement =
-                                    render_fields_unrolled(&view, &meta, ty_arg, &fields).map_err(|why| {
-                                        CheckFail::InlineFor {
-                                            owner: body.owner,
-                                            at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
-                                            why,
-                                        }
-                                    })?;
+                                let replacement = render_fields_unrolled(
+                                    &view, &meta, ty_arg, &fields,
+                                )
+                                .map_err(|why| CheckFail::InlineFor {
+                                    owner: body.owner,
+                                    at: body
+                                        .typeck
+                                        .expr_ranges
+                                        .get(site.expr.ix())
+                                        .copied()
+                                        .unwrap_or_default(),
+                                    why,
+                                })?;
                                 rewrites.push(Rewrite { start, end, replacement });
                             }
                         }
@@ -3393,22 +3935,16 @@ pub(crate) fn expand_concrete_body<'n, S: NamesSource<'n>>(
                 }
                 r.store.locals.keep_text(buf.as_str())
             };
-            let subst_owned = body.param_subst.as_ref().map(|(orig, args)| {
-                (*orig, <[_]>::to_vec(args))
-            });
+            let subst_owned =
+                body.param_subst.as_ref().map(|(orig, args)| (*orig, <[_]>::to_vec(args)));
             let subst_ref = subst_owned.as_ref().map(|(orig, v)| (*orig, v.as_slice()));
             let new_body = lower_body_with_text(
-                r.names,
-                prepared,
-                r.keys,
-                r.store,
-                body.item,
-                body.owner,
-                expanded,
-                subst_ref,
+                r.names, prepared, r.keys, r.store, body.item, body.owner, expanded, subst_ref,
                 None,
             )
-            .map_err(|error| lowering_failure(body.owner, error, "re-lowering expanded inline for body failed"))?;
+            .map_err(|error| {
+                lowering_failure(body.owner, error, "re-lowering expanded inline for body failed")
+            })?;
             *body = new_body;
         }
         Ok(())
@@ -3431,11 +3967,7 @@ pub(crate) fn unroll_concrete_body<'n, S: NamesSource<'n>>(
 
 /// Peels one optional `&` / `&mut` reference layer from `ty`.
 fn peel_ref_ty(tys: PTys<'_>, ty: PTy) -> (Option<Mutbl>, PTy) {
-    if let Ok(PNode::Ref(m, inner)) = tys.node(ty) {
-        (Some(m), inner)
-    } else {
-        (None, ty)
-    }
+    if let Ok(PNode::Ref(m, inner)) = tys.node(ty) { (Some(m), inner) } else { (None, ty) }
 }
 
 /// Reference prefix for a synthetic `ForFields` field binding type annotation.
@@ -3467,16 +3999,31 @@ fn render_for_fields_single(
                 let v_src = view.text_at(view.pat_range(p1).ok()?).ok()?;
                 Some((k_src, v_src))
             }
-            Pat::Missing | Pat::Wild | Pat::Bind { .. } | Pat::Tuple { .. } | Pat::Record { .. }
-            | Pat::Ref { .. } | Pat::Box(_) | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_)
-            | Pat::TupleStruct { .. } | Pat::Struct { .. } | Pat::Or { .. } | Pat::Slice { .. }
-            | Pat::Range { .. } | Pat::Rest | Pat::MacroCall { .. }
-            | Pat::InferredVariant { .. } | Pat::Regex { .. } => None,
+            Pat::Missing
+            | Pat::Wild
+            | Pat::Bind { .. }
+            | Pat::Tuple { .. }
+            | Pat::Record { .. }
+            | Pat::Ref { .. }
+            | Pat::Box(_)
+            | Pat::Lit(_)
+            | Pat::NegLit(_)
+            | Pat::Path(_)
+            | Pat::TupleStruct { .. }
+            | Pat::Struct { .. }
+            | Pat::Or { .. }
+            | Pat::Slice { .. }
+            | Pat::Range { .. }
+            | Pat::Rest
+            | Pat::MacroCall { .. }
+            | Pat::InferredVariant { .. }
+            | Pat::Regex { .. } => None,
         };
         let pat_src = view.text_at(view.pat_range(site.pat).ok()?).ok()?;
         let prefix = ref_prefix(ref_mutbl);
         let mut out = String::new();
-        std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); while false {{ ")).expect("formatting into a String");
+        std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); while false {{ "))
+            .expect("formatting into a String");
         match two_tuple {
             Some((k_src, v_src)) => {
                 std::fmt::write(&mut out, format_args!(
@@ -3484,12 +4031,15 @@ fn render_for_fields_single(
                     )).expect("formatting into a String");
             }
             None => {
-                std::fmt::write(&mut out, format_args!(
-                        "let {pat_src}: {prefix}__BlazeForField{synth_idx} = loop {{}}; "
-                    )).expect("formatting into a String");
+                std::fmt::write(
+                    &mut out,
+                    format_args!("let {pat_src}: {prefix}__BlazeForField{synth_idx} = loop {{}}; "),
+                )
+                .expect("formatting into a String");
             }
         }
-        std::fmt::write(&mut out, format_args!("{body_src} }} }}")).expect("formatting into a String");
+        std::fmt::write(&mut out, format_args!("{body_src} }} }}"))
+            .expect("formatting into a String");
         Some(out)
     }
 }
@@ -3527,7 +4077,11 @@ fn render_for_fields_zip(
         let lpre = ref_prefix(lhs_mutbl);
         let rpre = ref_prefix(rhs_mutbl);
         let mut out = String::new();
-        std::fmt::write(&mut out, format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); while false {{ ")).expect("formatting into a String");
+        std::fmt::write(
+            &mut out,
+            format_args!("{{ let _ = ({lhs_src}); let _ = ({rhs_src}); while false {{ "),
+        )
+        .expect("formatting into a String");
         match zip_pat {
             ZipPat::Pair(a_src, b_src) => {
                 std::fmt::write(&mut out, format_args!(
@@ -3540,7 +4094,8 @@ fn render_for_fields_zip(
                     )).expect("formatting into a String");
             }
         }
-        std::fmt::write(&mut out, format_args!("{body_src} }} }}")).expect("formatting into a String");
+        std::fmt::write(&mut out, format_args!("{body_src} }} }}"))
+            .expect("formatting into a String");
         Ok(out)
     }
 }
@@ -3594,8 +4149,10 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                             }
                         }
                     }
-                    tc::PClause::Projection { .. } | tc::PClause::Const { .. }
-                    | tc::PClause::TypeOutlives { .. } | tc::PClause::RegionOutlives { .. }
+                    tc::PClause::Projection { .. }
+                    | tc::PClause::Const { .. }
+                    | tc::PClause::TypeOutlives { .. }
+                    | tc::PClause::RegionOutlives { .. }
                     | tc::PClause::RowLacks { .. } => {}
                 }
             }
@@ -3604,7 +4161,8 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             return Ok(());
         }
 
-        let Some(base_generics) = r.store.fns.get(&owner).map(|h| h.parent.saturating_add(h.own)) else {
+        let Some(base_generics) = r.store.fns.get(&owner).map(|h| h.parent.saturating_add(h.own))
+        else {
             return Ok(());
         };
         let probe_tys = probe.types.view();
@@ -3614,26 +4172,27 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
         let view = body.lowered.view();
 
         for &(site, start, end) in top_sites.iter() {
-            let collect_bounds = |inner_ty: PTy| -> Option<(Vec<(ItemKey, List)>, Option<ItemKey>)> {
-                {
-                    let mut matched: Vec<(ItemKey, List)> = Vec::new();
-                    let mut sized = None;
-                    for &(container, trait_, args) in ff_clauses.iter() {
-                        if args_equal(store_tys, &[container], probe_tys, &[inner_ty]) {
-                            matched.push((trait_, args));
-                            if sized.is_none() {
-                                for &(sc, st) in sized_for_container.iter() {
-                                    if sc == container {
-                                        sized = Some(st);
-                                        break;
+            let collect_bounds =
+                |inner_ty: PTy| -> Option<(Vec<(ItemKey, List)>, Option<ItemKey>)> {
+                    {
+                        let mut matched: Vec<(ItemKey, List)> = Vec::new();
+                        let mut sized = None;
+                        for &(container, trait_, args) in ff_clauses.iter() {
+                            if args_equal(store_tys, &[container], probe_tys, &[inner_ty]) {
+                                matched.push((trait_, args));
+                                if sized.is_none() {
+                                    for &(sc, st) in sized_for_container.iter() {
+                                        if sc == container {
+                                            sized = Some(st);
+                                            break;
+                                        }
                                     }
                                 }
                             }
                         }
+                        if matched.is_empty() { None } else { Some((matched, sized)) }
                     }
-                    if matched.is_empty() { None } else { Some((matched, sized)) }
-                }
-            };
+                };
 
             match site.kind {
                 InlineForKind::Single { iter } => {
@@ -3642,8 +4201,15 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                     let Some((bounds, sized)) = collect_bounds(inner_ty) else { continue };
                     let synth_idx = synth_fields.len();
                     let Ok(offset) = u32::try_from(synth_idx) else { continue };
-                    let Some(replacement) = render_for_fields_single(&view, site, ref_mutbl, synth_idx) else {
-                        let at = body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default();
+                    let Some(replacement) =
+                        render_for_fields_single(&view, site, ref_mutbl, synth_idx)
+                    else {
+                        let at = body
+                            .typeck
+                            .expr_ranges
+                            .get(site.expr.ix())
+                            .copied()
+                            .unwrap_or_default();
                         return Err(CheckFail::InlineFor {
                             owner,
                             at,
@@ -3668,14 +4234,19 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                     let Some((bounds, sized)) = collect_bounds(lhs_inner) else { continue };
                     let synth_idx = synth_fields.len();
                     let Ok(offset) = u32::try_from(synth_idx) else { continue };
-                    let replacement =
-                        render_for_fields_zip(&view, site, lhs, rhs, lhs_mutbl, rhs_mutbl, synth_idx).map_err(
-                            |why| CheckFail::InlineFor {
-                                owner,
-                                at: body.typeck.expr_ranges.get(site.expr.ix()).copied().unwrap_or_default(),
-                                why: why.message(),
-                            },
-                        )?;
+                    let replacement = render_for_fields_zip(
+                        &view, site, lhs, rhs, lhs_mutbl, rhs_mutbl, synth_idx,
+                    )
+                    .map_err(|why| CheckFail::InlineFor {
+                        owner,
+                        at: body
+                            .typeck
+                            .expr_ranges
+                            .get(site.expr.ix())
+                            .copied()
+                            .unwrap_or_default(),
+                        why: why.message(),
+                    })?;
                     synth_fields.push(SynthField {
                         param_idx: base_generics.saturating_add(offset),
                         bounds,
@@ -3732,8 +4303,13 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
                 header: orig_head.header,
                 c_variadic: orig_head.c_variadic,
                 qualifiers: orig_head.qualifiers,
-                const_unstable: orig_head.const_unstable.as_ref().map(super::heads::Unstable::copy_owned),
-                allow_const_fn_unstable: Vec::with_capacity(orig_head.allow_const_fn_unstable.len()),
+                const_unstable: orig_head
+                    .const_unstable
+                    .as_ref()
+                    .map(super::heads::Unstable::copy_owned),
+                allow_const_fn_unstable: Vec::with_capacity(
+                    orig_head.allow_const_fn_unstable.len(),
+                ),
                 authority: FnAuthority::inherit_from(&orig_head.authority),
                 linear_type_params: orig_head.linear_type_params,
                 consumes_params: orig_head.consumes_params,
@@ -3769,7 +4345,8 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             let mut name_buf = String::new();
             for (idx, sf) in synth_fields.iter().enumerate() {
                 name_buf.clear();
-                std::fmt::write(&mut name_buf, format_args!("__BlazeForField{idx}")).expect("formatting into a String");
+                std::fmt::write(&mut name_buf, format_args!("__BlazeForField{idx}"))
+                    .expect("formatting into a String");
                 head.params.push((tc::Name::of(name_buf.as_str()), sf.param_idx));
             }
             (lib, head)
@@ -3798,7 +4375,10 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             }
             if let Some(sized_key) = sf.sized {
                 if let Ok(sized_args) = r.store.tys.intern_list(&[field_param]) {
-                    shadow_preds.push(tc::PClause::Trait { trait_: sized_key, args: sized_args }, Src::Derived);
+                    shadow_preds.push(
+                        tc::PClause::Trait { trait_: sized_key, args: sized_args },
+                        Src::Derived,
+                    );
                 }
             }
         }
@@ -3813,7 +4393,10 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
             *byte = part;
         }
         let shadow = ItemKey(u128::from_le_bytes(bytes));
-        let failed = |error| CheckFail::Head { owner, error: super::heads::HeadError::rows(Want::Fn(lib), error) };
+        let failed = |error| CheckFail::Head {
+            owner,
+            error: super::heads::HeadError::rows(Want::Fn(lib), error),
+        };
         let prev_fn = r.store.fns.push_override(shadow, head).map_err(failed)?;
         let prev_preds = match r.store.preds.push_override(shadow, shadow_preds) {
             Ok(prev) => prev,
@@ -3824,22 +4407,18 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
         };
 
         let shadow_lower = lower_body_with_text(
-            r.names,
-            prepared,
-            r.keys,
-            r.store,
-            lib,
-            shadow,
-            check_text,
-            None,
-            None,
+            r.names, prepared, r.keys, r.store, lib, shadow, check_text, None, None,
         );
         let res = match shadow_lower {
             Ok(shadow_body) => body_spelling(owner, &shadow_body).and_then(|spell| {
                 let shadow_scope = shadow_body.scope(&spell);
                 check_rounds_strict(r, &shadow_body, &shadow_scope).map(|_| ())
             }),
-            Err(error) => Err(lowering_failure(owner, error, "lowering for-fields definition-checked body failed")),
+            Err(error) => Err(lowering_failure(
+                owner,
+                error,
+                "lowering for-fields definition-checked body failed",
+            )),
         };
 
         r.store.fns.restore_override(shadow, prev_fn);
@@ -3847,7 +4426,9 @@ fn check_for_fields_generic_bodies<'n, S: NamesSource<'n>>(
 
         match res {
             Ok(()) => Ok(()),
-            Err(CheckFail::Diags { diags, filed, .. }) => Err(CheckFail::Diags { owner, diags, filed }),
+            Err(CheckFail::Diags { diags, filed, .. }) => {
+                Err(CheckFail::Diags { owner, diags, filed })
+            }
             Err(other) => Err(other),
         }
     }
@@ -3935,10 +4516,8 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
         if enum_trait.is_none() && unit_enum_trait.is_none() {
             return Ok(());
         }
-        let body_tys = body
-            .tys
-            .view(&r.store.tys)
-            .map_err(|error| CheckFail::Check { owner, error })?;
+        let body_tys =
+            body.tys.view(&r.store.tys).map_err(|error| CheckFail::Check { owner, error })?;
         let probe_tys = probe.types.view();
         let view = body.lowered.view();
         let mut rewrites: Vec<Rewrite> = Vec::new();
@@ -3950,7 +4529,8 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                     if !matches!(body_tys.get(ty), Some(PNode::Param(_))) {
                         continue;
                     }
-                    let bound = enum_bound_of_param(r, owner, body_tys, ty, enum_trait, unit_enum_trait);
+                    let bound =
+                        enum_bound_of_param(r, owner, body_tys, ty, enum_trait, unit_enum_trait);
                     if enum_trait.is_some() && bound == EnumBound::None {
                         return Err(CheckFail::InlineFor {
                             owner,
@@ -3958,25 +4538,32 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                             why: "generic `variants::<E>()` requires `E: Enum` (or `E: UnitEnum` to construct variant values)",
                         });
                     }
-                    let pat = parse_variants_pat(&view, site.pat).map_err(|why| CheckFail::InlineFor {
-                        owner,
-                        at: site_at,
-                        why: why.message(),
+                    let pat = parse_variants_pat(&view, site.pat).map_err(|why| {
+                        CheckFail::InlineFor { owner, at: site_at, why: why.message() }
                     })?;
-                    let ty_src = view
-                        .type_range(ty_arg)
-                        .ok()
-                        .and_then(|rg| view.text_at(rg).ok())
-                        .ok_or(CheckFail::InlineFor { owner, at: site_at, why: EnumRenderError::SliceTyArg.message() })?;
+                    let ty_src =
+                        view.type_range(ty_arg).ok().and_then(|rg| view.text_at(rg).ok()).ok_or(
+                            CheckFail::InlineFor {
+                                owner,
+                                at: site_at,
+                                why: EnumRenderError::SliceTyArg.message(),
+                            },
+                        )?;
                     let body_src = view
                         .expr_range(site.body)
                         .ok()
                         .and_then(|rg| view.text_at(rg).ok())
-                        .ok_or(CheckFail::InlineFor { owner, at: site_at, why: EnumRenderError::SliceBody.message() })?;
+                        .ok_or(CheckFail::InlineFor {
+                            owner,
+                            at: site_at,
+                            why: EnumRenderError::SliceBody.message(),
+                        })?;
                     let needs_value = match &pat {
                         VariantsPat::Wild => false,
                         VariantsPat::Descriptor(_) => mentions_ident(body_src, "value"),
-                        VariantsPat::Fields(binds) => binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Value)),
+                        VariantsPat::Fields(binds) => {
+                            binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Value))
+                        }
                     };
                     if needs_value && unit_enum_trait.is_some() && bound != EnumBound::UnitEnum {
                         return Err(CheckFail::InlineFor {
@@ -3993,7 +4580,8 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                     match &pat {
                         VariantsPat::Wild => {}
                         VariantsPat::Descriptor(pat_src) => {
-                            std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
+                            std::fmt::write(&mut out, format_args!("let {pat_src} = {{ "))
+                                .expect("formatting into a String");
                             write_descriptor_meta_fields(&mut out, "", None, 0);
                             if bound == EnumBound::UnitEnum {
                                 std::fmt::write(&mut out, format_args!(", value: {{ let __blaze_v: {ty_src} = loop {{}}; __blaze_v }}")).expect("formatting into a String");
@@ -4003,14 +4591,21 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                         VariantsPat::Fields(binds) => {
                             for b in binds.iter() {
                                 if matches!(b.kind, EnumFieldKind::Value) {
-                                    std::fmt::write(&mut out, format_args!("let {}: {ty_src} = loop {{}}; ", b.pat_src)).expect("formatting into a String");
+                                    std::fmt::write(
+                                        &mut out,
+                                        format_args!("let {}: {ty_src} = loop {{}}; ", b.pat_src),
+                                    )
+                                    .expect("formatting into a String");
                                 } else {
-                                    write_enum_meta_binding(&mut out, b.kind, b.pat_src, "", None, 0);
+                                    write_enum_meta_binding(
+                                        &mut out, b.kind, b.pat_src, "", None, 0,
+                                    );
                                 }
                             }
                         }
                     }
-                    std::fmt::write(&mut out, format_args!("{body_src} }} }}")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("{body_src} }} }}"))
+                        .expect("formatting into a String");
                     rewrites.push(Rewrite { start, end, replacement: out });
                 }
                 InlineForKind::Single { iter } => {
@@ -4019,39 +4614,56 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                     if !matches!(probe_tys.get(inner_ty), Some(PNode::Param(_))) {
                         continue;
                     }
-                    let bound = enum_bound_of_param(r, owner, probe_tys, inner_ty, enum_trait, unit_enum_trait);
+                    let bound = enum_bound_of_param(
+                        r,
+                        owner,
+                        probe_tys,
+                        inner_ty,
+                        enum_trait,
+                        unit_enum_trait,
+                    );
                     if bound == EnumBound::None {
                         continue;
                     }
-                    let pat = parse_enum_value_pat(&view, site.pat).map_err(|why| CheckFail::InlineFor {
-                        owner,
-                        at: site_at,
-                        why: why.message(),
+                    let pat = parse_enum_value_pat(&view, site.pat).map_err(|why| {
+                        CheckFail::InlineFor { owner, at: site_at, why: why.message() }
                     })?;
                     let iter_src = view
                         .expr_range(site.iter)
                         .ok()
                         .and_then(|rg| view.text_at(rg).ok())
-                        .ok_or(CheckFail::InlineFor { owner, at: site_at, why: EnumRenderError::SliceIter.message() })?;
+                        .ok_or(CheckFail::InlineFor {
+                            owner,
+                            at: site_at,
+                            why: EnumRenderError::SliceIter.message(),
+                        })?;
                     let body_src = view
                         .expr_range(site.body)
                         .ok()
                         .and_then(|rg| view.text_at(rg).ok())
-                        .ok_or(CheckFail::InlineFor { owner, at: site_at, why: EnumRenderError::SliceBody.message() })?;
+                        .ok_or(CheckFail::InlineFor {
+                            owner,
+                            at: site_at,
+                            why: EnumRenderError::SliceBody.message(),
+                        })?;
                     let needs_payload = match &pat {
                         EnumValuePat::Wild => false,
                         EnumValuePat::Descriptor(_) => mentions_ident(body_src, "payload"),
-                        EnumValuePat::Fields(binds) => binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Payload)),
+                        EnumValuePat::Fields(binds) => {
+                            binds.iter().any(|b| matches!(b.kind, EnumFieldKind::Payload))
+                        }
                     };
                     if needs_payload {
                         continue;
                     }
                     let mut out = String::new();
-                    std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); ")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("{{ let _ = ({iter_src}); "))
+                        .expect("formatting into a String");
                     match &pat {
                         EnumValuePat::Wild => {}
                         EnumValuePat::Descriptor(pat_src) => {
-                            std::fmt::write(&mut out, format_args!("let {pat_src} = {{ ")).expect("formatting into a String");
+                            std::fmt::write(&mut out, format_args!("let {pat_src} = {{ "))
+                                .expect("formatting into a String");
                             write_descriptor_meta_fields(&mut out, "", None, 0);
                             out.push_str(" }; ");
                         }
@@ -4061,7 +4673,8 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
                             }
                         }
                     }
-                    std::fmt::write(&mut out, format_args!("{body_src} }}")).expect("formatting into a String");
+                    std::fmt::write(&mut out, format_args!("{body_src} }}"))
+                        .expect("formatting into a String");
                     rewrites.push(Rewrite { start, end, replacement: out });
                 }
                 InlineForKind::Zip { .. } | InlineForKind::Fields { .. } => {}
@@ -4095,17 +4708,11 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
             return Ok(());
         };
         let shadow_body = lower_body_with_text(
-            r.names,
-            prepared,
-            r.keys,
-            r.store,
-            lib,
-            owner,
-            check_text,
-            None,
-            None,
+            r.names, prepared, r.keys, r.store, lib, owner, check_text, None, None,
         )
-        .map_err(|error| lowering_failure(owner, error, "lowering enum definition-checked body failed"))?;
+        .map_err(|error| {
+            lowering_failure(owner, error, "lowering enum definition-checked body failed")
+        })?;
         // If other non-enum generic `inline for` loops remain in the same function, defer strict check.
         if !shadow_body.typeck.inline_fors.is_empty() {
             return Ok(());
@@ -4114,7 +4721,9 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
         let shadow_scope = shadow_body.scope(&spell);
         match check_rounds_strict(r, &shadow_body, &shadow_scope) {
             Ok(_) => Ok(()),
-            Err(CheckFail::Diags { diags, filed, .. }) => Err(CheckFail::Diags { owner, diags, filed }),
+            Err(CheckFail::Diags { diags, filed, .. }) => {
+                Err(CheckFail::Diags { owner, diags, filed })
+            }
             Err(other) => Err(other),
         }
     }
@@ -4124,7 +4733,6 @@ fn check_enum_generic_bodies<'n, S: NamesSource<'n>>(
 /// Fails closed if any type node/list is missing or the walk exceeds [`MAX_TY_WALK`], so
 /// truncated traversals can never collide on a valid `ItemKey`.
 fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey, CheckFail> {
-
     let fail = |why: &'static str| CheckFail::InlineFor {
         owner: orig,
         at: tc::Range { start: 0, end: 0 },
@@ -4136,7 +4744,13 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
     {
         let mut h = Hasher::new("blaze-ladder inline-for specialization 2");
         h.update(&orig.0.to_le_bytes());
-        h.update(&u64::try_from(args.len()).map_err(|_| fail("inline for specialization type arguments exceeded traversal bound"))?.to_le_bytes());
+        h.update(
+            &u64::try_from(args.len())
+                .map_err(|_| {
+                    fail("inline for specialization type arguments exceeded traversal bound")
+                })?
+                .to_le_bytes(),
+        );
         let mut stack = Vec::with_capacity(args.len());
         let mut kids = Vec::new();
         for &a in args.iter().rev() {
@@ -4146,12 +4760,20 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
         while let Some(at) = stack.pop() {
             steps += 1;
             if steps > MAX_TY_WALK {
-                return Err(fail("inline for specialization type arguments exceeded traversal bound"));
+                return Err(fail(
+                    "inline for specialization type arguments exceeded traversal bound",
+                ));
             }
-            let node = tys.node(at).map_err(|_| fail("missing type node while keying inline for specialization"))?;
+            let node = tys
+                .node(at)
+                .map_err(|_| fail("missing type node while keying inline for specialization"))?;
             match node {
-                PNode::Bool => { h.update(&[1]); }
-                PNode::Char => { h.update(&[2]); }
+                PNode::Bool => {
+                    h.update(&[1]);
+                }
+                PNode::Char => {
+                    h.update(&[2]);
+                }
                 PNode::Int(i) => {
                     h.update(&[3, i.code_u8()]);
                 }
@@ -4167,8 +4789,12 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
                     };
                     h.update(&[5, tag]);
                 }
-                PNode::Str => { h.update(&[6]); }
-                PNode::Never => { h.update(&[7]); }
+                PNode::Str => {
+                    h.update(&[6]);
+                }
+                PNode::Never => {
+                    h.update(&[7]);
+                }
                 PNode::Tuple(l) => {
                     h.update(&[8]);
                     h.update(&l.len.to_le_bytes());
@@ -4196,8 +4822,12 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
                     };
                     h.update(&[12, tag]);
                 }
-                PNode::Array(_, _) => { h.update(&[13]); }
-                PNode::Slice(_) => { h.update(&[14]); }
+                PNode::Array(_, _) => {
+                    h.update(&[13]);
+                }
+                PNode::Slice(_) => {
+                    h.update(&[14]);
+                }
                 PNode::Adt(k, l) => {
                     h.update(&[15]);
                     h.update(&k.0.to_le_bytes());
@@ -4233,7 +4863,9 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
                     h.update(&name.0.to_le_bytes());
                     h.update(&args.len.to_le_bytes());
                 }
-                PNode::OutRef(_) => { h.update(&[22]); }
+                PNode::OutRef(_) => {
+                    h.update(&[22]);
+                }
                 PNode::Pat(_, ranges) => {
                     h.update(&[23]);
                     h.update(&ranges.len.to_le_bytes());
@@ -4279,14 +4911,20 @@ fn synth_spec_key(orig: ItemKey, args: &[PTy], tys: PTys<'_>) -> Result<ItemKey,
                     h.update(&[32]);
                     h.update(&k.0.to_le_bytes());
                 }
-                PNode::Infer => { h.update(&[33]); }
-                PNode::Error => { h.update(&[34]); }
+                PNode::Infer => {
+                    h.update(&[33]);
+                }
+                PNode::Error => {
+                    h.update(&[34]);
+                }
             }
             kids.clear();
             tys.children_of(node, &mut TypeChildren { out: &mut kids })
                 .map_err(|_| fail("missing type list while keying inline for specialization"))?;
             if steps.saturating_add(stack.len()).saturating_add(kids.len()) > MAX_TY_WALK {
-                return Err(fail("inline for specialization type arguments exceeded traversal bound"));
+                return Err(fail(
+                    "inline for specialization type arguments exceeded traversal bound",
+                ));
             }
             for &c in kids.iter().rev() {
                 stack.push(c);
@@ -4311,22 +4949,35 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
 ) -> Result<blaze_ids::id::ItemKey, CheckFail> {
     r.store.inline_for_ran = true;
     if override_text.is_none() && r.store.fns.contains_key(&spec_key) {
-        let lib = r
-            .store
-            .fns
-            .get(&spec_key)
-            .map(|h| h.lib)
-            .ok_or(CheckFail::InlineFor {
-                owner: orig_key,
-                at: tc::Range { start: 0, end: 0 },
-                why: "missing specialized fn head",
-            })?;
+        let lib = r.store.fns.get(&spec_key).map(|h| h.lib).ok_or(CheckFail::InlineFor {
+            owner: orig_key,
+            at: tc::Range { start: 0, end: 0 },
+            why: "missing specialized fn head",
+        })?;
         return Ok(lib);
     }
-    let (lib, text, text_prefix, container, self_param, header, c_variadic, qualifiers,
-        authority, module, raw_inputs, input_names, positional_opt_out,
-        param_views, param_defaults, default_scalars, param_callables, unsafe_hazards,
-        raw_output, raw_self) = {
+    let (
+        lib,
+        text,
+        text_prefix,
+        container,
+        self_param,
+        header,
+        c_variadic,
+        qualifiers,
+        authority,
+        module,
+        raw_inputs,
+        input_names,
+        positional_opt_out,
+        param_views,
+        param_defaults,
+        default_scalars,
+        param_callables,
+        unsafe_hazards,
+        raw_output,
+        raw_self,
+    ) = {
         let Some(orig) = r.store.fns.get(&orig_key) else {
             return Err(CheckFail::InlineFor {
                 owner: orig_key,
@@ -4334,9 +4985,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
                 why: "generic inline for function has no head in store",
             });
         };
-        let raw_inputs = {
-            <[_]>::to_vec(&orig.inputs)
-        };
+        let raw_inputs = { <[_]>::to_vec(&orig.inputs) };
         (
             orig.lib,
             override_text.unwrap_or(orig.text),
@@ -4399,10 +5048,11 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
         self_assoc: Vec::new(),
     };
     for &inp in raw_inputs.iter() {
-        let sub = r.store.tys.subst(inp, concrete_args).map_err(|error| CheckFail::Check {
-            owner: orig_key,
-            error,
-        })?;
+        let sub = r
+            .store
+            .tys
+            .subst(inp, concrete_args)
+            .map_err(|error| CheckFail::Check { owner: orig_key, error })?;
         head.inputs.push(sub);
     }
     head.output = r
@@ -4429,9 +5079,7 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
                         let args = r.store.tys.view().list(list).unwrap_or(&[]);
                         <[_]>::to_vec(args)
                     };
-                    let mut out_tr = {
-                        Vec::with_capacity(raw_tr.len())
-                    };
+                    let mut out_tr = { Vec::with_capacity(raw_tr.len()) };
                     for &item_ty in raw_tr.iter() {
                         let s = r
                             .store
@@ -4451,7 +5099,10 @@ fn install_spec_head<'n, S: NamesSource<'n>>(
             SelfTy::Ty(sub_t, sub_tr)
         }
     };
-    let failed = |error| CheckFail::Head { owner: orig_key, error: super::heads::HeadError::rows(Want::Fn(lib), error) };
+    let failed = |error| CheckFail::Head {
+        owner: orig_key,
+        error: super::heads::HeadError::rows(Want::Fn(lib), error),
+    };
     let prev = r.store.fns.push_override(spec_key, head).map_err(failed)?;
     if let Err(error) = r.store.preds.insert(spec_key, Preds::new_in(RegionScope::new())) {
         r.store.fns.restore_override(spec_key, prev);
@@ -4470,16 +5121,11 @@ fn specialize_one_imported<'n, S: NamesSource<'n>>(
 ) -> Result<SpecializedBody<'n>, CheckFail> {
     let spec_key = synth_spec_key(orig_key, args, r.store.tys.view())?;
     let lib = install_spec_head(r, orig_key, spec_key, args, None)?;
-    let orig_text = r
-        .store
-        .fns
-        .get(&orig_key)
-        .map(|h| h.text)
-        .ok_or(CheckFail::InlineFor {
-            owner: orig_key,
-            at: tc::Range { start: 0, end: 0 },
-            why: "generic inline for function has no source text",
-        })?;
+    let orig_text = r.store.fns.get(&orig_key).map(|h| h.text).ok_or(CheckFail::InlineFor {
+        owner: orig_key,
+        at: tc::Range { start: 0, end: 0 },
+        why: "generic inline for function has no source text",
+    })?;
     let mut spec_body = lower_body_with_text(
         r.names,
         prepared,
@@ -4491,7 +5137,9 @@ fn specialize_one_imported<'n, S: NamesSource<'n>>(
         Some((orig_key, args)),
         None,
     )
-    .map_err(|error| lowering_failure(orig_key, error, "lowering specialized generic inline for body failed"))?;
+    .map_err(|error| {
+        lowering_failure(orig_key, error, "lowering specialized generic inline for body failed")
+    })?;
     let mut spec_checked = unroll_concrete_body(r, prepared, &mut spec_body)?;
     if !super::program::publish_exec(&mut spec_body, &mut spec_checked)? {
         return Err(CheckFail::InlineFor {
@@ -4590,22 +5238,20 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
         // Concrete instances of generic functions already queued/processed (including transitive wrappers).
         let mut concrete_calls = Vec::new();
 
-        let add_call = |calls: &mut Vec<ConcreteCall>,
-                        tys: PTys<'_>,
-                        callee: ItemKey,
-                        args: Vec<PTy>| {
-            if args.is_empty() {
-                return;
-            }
-            for &(k, ref existing) in calls.iter() {
-                if k == callee && args_equal(tys, &args, tys, existing) {
+        let add_call =
+            |calls: &mut Vec<ConcreteCall>, tys: PTys<'_>, callee: ItemKey, args: Vec<PTy>| {
+                if args.is_empty() {
                     return;
                 }
-            }
-            {
-                calls.push((callee, args));
-            }
-        };
+                for &(k, ref existing) in calls.iter() {
+                    if k == callee && args_equal(tys, &args, tys, existing) {
+                        return;
+                    }
+                }
+                {
+                    calls.push((callee, args));
+                }
+            };
 
         // Helper: extract all ground calls from one checked body (optionally substituting caller_args).
         let collect_calls = |store_tys: &mut PortableTys<'static>,
@@ -4624,7 +5270,8 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
                     let mut imported = Vec::with_capacity(raw_args.len());
                     let mut all_ground = true;
                     for &raw in raw_args {
-                        let Some(copied) = copy_ty_into(from_tys, raw, store_tys, caller_args) else {
+                        let Some(copied) = copy_ty_into(from_tys, raw, store_tys, caller_args)
+                        else {
                             all_ground = false;
                             break;
                         };
@@ -4674,8 +5321,13 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
                     if already {
                         continue;
                     }
-                    let SpecializedBody { orig: _, args: args_copy, spec_key, body: spec_body, checked: mut spec_checked } =
-                        specialize_one_imported(r, prepared, callee, args)?;
+                    let SpecializedBody {
+                        orig: _,
+                        args: args_copy,
+                        spec_key,
+                        body: spec_body,
+                        checked: mut spec_checked,
+                    } = specialize_one_imported(r, prepared, callee, args)?;
                     // Reach every newly discovered callee from the specialized unrolled body.
                     let sub_census = {
                         let spell = body_spelling(callee, &spec_body)?;
@@ -4704,7 +5356,8 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
                         if !b.typeck.inline_fors.is_empty() {
                             generic_inline.insert(b.owner);
                         }
-                        let is_generic = r.store.fns.get(&b.owner).is_some_and(|h| h.parent + h.own > 0);
+                        let is_generic =
+                            r.store.fns.get(&b.owner).is_some_and(|h| h.parent + h.own > 0);
                         if !is_generic {
                             collect_calls(&mut r.store.tys, &c, None, &mut concrete_calls);
                         }
@@ -4732,11 +5385,8 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
                         }
                     }
                     // Propagate concrete args through generic wrapper functions (e.g. `wrapper<U>` -> `score_all<U>`).
-                    let found_checked = census
-                        .bodies
-                        .iter()
-                        .find(|(b, _)| b.owner == callee)
-                        .map(|(_, c)| c);
+                    let found_checked =
+                        census.bodies.iter().find(|(b, _)| b.owner == callee).map(|(_, c)| c);
                     if let Some(c) = found_checked {
                         collect_calls(&mut r.store.tys, c, Some(&args), &mut concrete_calls);
                     }
@@ -4752,13 +5402,15 @@ pub(crate) fn specialize_generic_inline_fors<'n>(
 #[cfg(test)]
 mod tests {
 
-use super::{FieldLayouts, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, String, Vec, parse_tag_attr_str, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower, write_kebab_case, write_screaming_case, write_snake_case};
+    use super::{
+        FieldLayouts, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, String, Vec,
+        parse_tag_attr_str, retain_outermost_sites, synth_spec_key, tc, write_ascii_lower,
+        write_kebab_case, write_screaming_case, write_snake_case,
+    };
     use crate::refusal::SourceFile;
     use crate::run::{NewFront, RunError, run};
     use blaze_typeck::zir::{Refused, Types, no_const_arg};
-    use blaze_zir::body::{
-        Cfg, CfgAnswer, ConstIdx, ExprId, TypeId, ZirBodyView,
-    };
+    use blaze_zir::body::{Cfg, CfgAnswer, ConstIdx, ExprId, TypeId, ZirBodyView};
 
     pub(super) enum Work {
         Head,
@@ -4795,7 +5447,12 @@ use super::{FieldLayouts, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, Str
     struct DummyTypes;
 
     impl Types for DummyTypes {
-        fn ty(&mut self, _view: &ZirBodyView<'_>, _t: TypeId, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+        fn ty(
+            &mut self,
+            _view: &ZirBodyView<'_>,
+            _t: TypeId,
+            tys: &mut PortableTys<'_>,
+        ) -> Result<PTy, Refused> {
             tys.intern(PNode::Infer).map_err(Refused::Check)
         }
 
@@ -4803,11 +5460,15 @@ use super::{FieldLayouts, ItemKey, PNode, PTy, PortableTys, ReflectionFacts, Str
             Ok(0)
         }
 
-        fn const_arg(&mut self, view: &ZirBodyView<'_>, c: ConstIdx, _tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+        fn const_arg(
+            &mut self,
+            view: &ZirBodyView<'_>,
+            c: ConstIdx,
+            _tys: &mut PortableTys<'_>,
+        ) -> Result<PTy, Refused> {
             Err(no_const_arg(view, c))
         }
     }
-
 
     const NEW_FRONT: NewFront<'static> = NewFront {
         package: "ladder",
@@ -4855,8 +5516,9 @@ impl Copy for bool {}
     fn inline_for_reuses_named_fields_and_enum_heads_without_unused_metadata() {
         WORK.set([0; 5]);
         let mut spellings = InlineForSpellings::new();
-        let got = with_adt_spellings(&mut spellings, || run_zip(
-            r#"
+        let got = with_adt_spellings(&mut spellings, || {
+            run_zip(
+                r#"
 struct Point<T> { x: T }
 enum Mode { A, B }
 
@@ -4876,7 +5538,8 @@ pub extern "C" fn main() -> i32 {
     total as i32
 }
 "#,
-        ));
+            )
+        });
         assert!(matches!(got, Ok(16)), "unexpected result: {got:?}");
         assert_eq!(WORK.get(), [2, 2, 0, 0, 0]);
     }
@@ -4896,14 +5559,18 @@ pub extern "C" fn main() -> i32 {
         for (expr, expected) in cases {
             let src = {
                 let mut src = String::new();
-                std::fmt::write(&mut src, format_args!(
-                    "struct Point<T> {{ x: T }}
+                std::fmt::write(
+                    &mut src,
+                    format_args!(
+                        "struct Point<T> {{ x: T }}
                     #[unsafe(no_mangle)]
                     pub extern \"C\" fn main() -> i32 {{
                         inline for f in fields::<Point<u32>>() {{ let _ = {expr}; }}
                         0
                     }}"
-                )).expect("formatting into a String");
+                    ),
+                )
+                .expect("formatting into a String");
                 src
             };
             WORK.set([0; 5]);
@@ -4917,22 +5584,23 @@ pub extern "C" fn main() -> i32 {
     fn inline_for_outermost_preserves_strict_containment_and_site_order() {
         {
             let spans = [
-                (0, 8, 11),   // Crosses the end of the interval starting at 2.
-                (1, 3, 5),    // Nested.
-                (2, 2, 10),   // Outermost, despite appearing after its child.
-                (3, 2, 8),    // Same start as its parent.
-                (4, 9, 11),   // Same end as its parent.
-                (5, 2, 10),   // Equal intervals both survive.
-                (6, 11, 12),  // Touches the end of another interval.
-                (7, 14, 14),  // Empty interval outside all others.
-                (8, 15, 17),  // Disjoint.
+                (0, 8, 11),  // Crosses the end of the interval starting at 2.
+                (1, 3, 5),   // Nested.
+                (2, 2, 10),  // Outermost, despite appearing after its child.
+                (3, 2, 8),   // Same start as its parent.
+                (4, 9, 11),  // Same end as its parent.
+                (5, 2, 10),  // Equal intervals both survive.
+                (6, 11, 12), // Touches the end of another interval.
+                (7, 14, 14), // Empty interval outside all others.
+                (8, 15, 17), // Disjoint.
             ];
             let mut sites = Vec::new();
             sites.extend(spans);
             retain_outermost_sites(&mut sites);
             let expected = spans.iter().copied().filter(|&(_, start, end)| {
                 !spans.iter().any(|&(_, other_start, other_end)| {
-                    other_start <= start && end <= other_end
+                    other_start <= start
+                        && end <= other_end
                         && (other_start < start || end < other_end)
                 })
             });
@@ -5969,14 +6637,17 @@ pub extern \"C\" fn main() -> i32 {
         assert_eq!(fields.size_align(&facts, tys.view(), word), Ok((4, 4)));
         assert!(fields.size_align(&facts, tys.view(), array).is_err());
 
-        let usize_ty = crate::must_ok(fields.ground.intern(PNode::Uint(tc::UintTy::Usize)), "usize");
-        let zero = crate::must_ok(fields.ground.intern(PNode::ConstValue { ty: usize_ty, bits: 0 }), "0");
+        let usize_ty =
+            crate::must_ok(fields.ground.intern(PNode::Uint(tc::UintTy::Usize)), "usize");
+        let zero =
+            crate::must_ok(fields.ground.intern(PNode::ConstValue { ty: usize_ty, bits: 0 }), "0");
         fields.args.push(zero);
         assert_eq!(fields.size_align(&facts, tys.view(), array), Ok((0, 1)));
         let bad = crate::must_ok(tys.intern(PNode::ConstValue { ty: byte, bits: 3 }), "3u8");
         let wrong = crate::must_ok(tys.intern(PNode::Array(byte, bad)), "[u8; 3u8]");
         assert!(fields.size_align(&facts, tys.view(), wrong).is_err());
-        let large = crate::must_ok(tys.intern(PNode::ConstValue { ty: word, bits: 1u128 << 32 }), "2^32");
+        let large =
+            crate::must_ok(tys.intern(PNode::ConstValue { ty: word, bits: 1u128 << 32 }), "2^32");
         let too_long = crate::must_ok(tys.intern(PNode::Array(byte, large)), "[u8; 2^32]");
         let mut narrow = crate::must_ok(FieldLayouts::new(&cfg), "32-bit reflection");
         assert_eq!(
@@ -5993,7 +6664,8 @@ pub extern \"C\" fn main() -> i32 {
     #[test]
     #[cfg(target_arch = "aarch64")]
     fn reflection_enum_layout_includes_aligned_variant_payloads() {
-        let got = run_zip(r#"
+        let got = run_zip(
+            r#"
 mod bstd {
     pub mod reflect {
         pub struct FieldsOf<T: ?Sized>(*const T);
@@ -6028,7 +6700,8 @@ pub extern "C" fn main() -> i32 {
     }
     score
 }
-"#);
+"#,
+        );
         assert!(matches!(got, Ok(31)), "unexpected result: {got:?}");
     }
 
@@ -6170,27 +6843,46 @@ pub extern \"C\" fn main() -> i32 {
         let io = crate::must_ok(tys.intern_list(&[u8_ty, unit_ty]), "io");
 
         let safe_rust = crate::must_ok(
-            tys.intern(PNode::FnPtr(io, tc::FnPtrHeader { abi: tc::Abi::Rust, safety: tc::Safety::Safe, c_variadic: false })),
+            tys.intern(PNode::FnPtr(
+                io,
+                tc::FnPtrHeader { abi: tc::Abi::Rust, safety: tc::Safety::Safe, c_variadic: false },
+            )),
             "fn(u8)",
         );
         let unsafe_rust = crate::must_ok(
-            tys.intern(PNode::FnPtr(io, tc::FnPtrHeader { abi: tc::Abi::Rust, safety: tc::Safety::Unsafe, c_variadic: false })),
+            tys.intern(PNode::FnPtr(
+                io,
+                tc::FnPtrHeader {
+                    abi: tc::Abi::Rust,
+                    safety: tc::Safety::Unsafe,
+                    c_variadic: false,
+                },
+            )),
             "unsafe fn(u8)",
         );
         let safe_c = crate::must_ok(
-            tys.intern(PNode::FnPtr(io, tc::FnPtrHeader { abi: tc::Abi::C, safety: tc::Safety::Safe, c_variadic: false })),
+            tys.intern(PNode::FnPtr(
+                io,
+                tc::FnPtrHeader { abi: tc::Abi::C, safety: tc::Safety::Safe, c_variadic: false },
+            )),
             "extern C fn(u8)",
         );
         let variadic_c = crate::must_ok(
-            tys.intern(PNode::FnPtr(io, tc::FnPtrHeader { abi: tc::Abi::C, safety: tc::Safety::Safe, c_variadic: true })),
+            tys.intern(PNode::FnPtr(
+                io,
+                tc::FnPtrHeader { abi: tc::Abi::C, safety: tc::Safety::Safe, c_variadic: true },
+            )),
             "extern C fn(u8, ...)",
         );
 
         let orig = ItemKey(0x5555);
-        let k_safe_rust = crate::must_ok(synth_spec_key(orig, &[safe_rust], tys.view()), "safe rust key");
-        let k_unsafe_rust = crate::must_ok(synth_spec_key(orig, &[unsafe_rust], tys.view()), "unsafe rust key");
+        let k_safe_rust =
+            crate::must_ok(synth_spec_key(orig, &[safe_rust], tys.view()), "safe rust key");
+        let k_unsafe_rust =
+            crate::must_ok(synth_spec_key(orig, &[unsafe_rust], tys.view()), "unsafe rust key");
         let k_safe_c = crate::must_ok(synth_spec_key(orig, &[safe_c], tys.view()), "safe C key");
-        let k_variadic_c = crate::must_ok(synth_spec_key(orig, &[variadic_c], tys.view()), "variadic C key");
+        let k_variadic_c =
+            crate::must_ok(synth_spec_key(orig, &[variadic_c], tys.view()), "variadic C key");
 
         assert_ne!(k_safe_rust, k_unsafe_rust);
         assert_ne!(k_safe_rust, k_safe_c);

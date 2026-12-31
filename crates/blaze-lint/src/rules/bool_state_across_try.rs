@@ -5,7 +5,10 @@ use hashbrown::HashMap as Map;
 use hashbrown::TryReserveError;
 use std::vec::Vec;
 
-use super::{Kind, Module, Sink, View, closure_end, find_fn_parts, nested_item_end, scope_track::is_locally_allowed};
+use super::{
+    Kind, Module, Sink, View, closure_end, find_fn_parts, nested_item_end,
+    scope_track::is_locally_allowed,
+};
 use crate::engine::K;
 use crate::{Rule, Template, TestBits};
 
@@ -24,7 +27,11 @@ pub(crate) const RULE: Module = Module {
 };
 
 fn assigned_field<'u>(v: &View<'u, '_>, i: usize) -> Option<&'u str> {
-    if !v.is_ident(i, "self") || !v.punct(i + 1, b'.') || !v.punct(i + 3, b'=') || v.punct(i + 4, b'=') {
+    if !v.is_ident(i, "self")
+        || !v.punct(i + 1, b'.')
+        || !v.punct(i + 3, b'=')
+        || v.punct(i + 4, b'=')
+    {
         return None;
     }
     if v.kind(i + 2) == Some(K::Int) {
@@ -92,9 +99,13 @@ fn async_end(v: &View<'_, '_>, j: usize) -> Option<usize> {
 // Handlers are visited in reverse call order, but each body in source order.
 // Credit only direct resets that cannot be bypassed by an earlier exit. A
 // later write in the same handler can invalidate that credit, even in a branch.
-fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, guards: &mut Guards<'u>)
-    -> Result<(), TryReserveError>
-{
+fn count_handler<'u>(
+    v: &View<'u, '_>,
+    pipe: usize,
+    limit: usize,
+    site: usize,
+    guards: &mut Guards<'u>,
+) -> Result<(), TryReserveError> {
     let Some(end) = closure_end(v, pipe, limit) else { return Ok(()) };
     let mut j = pipe + 1;
     while j < end && !v.punct(j, b'|') {
@@ -138,9 +149,12 @@ fn count_handler<'u>(v: &View<'u, '_>, pipe: usize, limit: usize, site: usize, g
     Ok(())
 }
 
-fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut Guards<'u>)
-    -> Result<(), TryReserveError>
-{
+fn count_guards<'u>(
+    v: &View<'u, '_>,
+    mut at: usize,
+    site: usize,
+    guards: &mut Guards<'u>,
+) -> Result<(), TryReserveError> {
     // Follow error handlers through calls that preserve an error. Stop at
     // any unrelated call, even if another argument has a matching reset.
     while at > 0 && v.punct(at - 1, b')') {
@@ -149,14 +163,19 @@ fn count_guards<'u>(v: &View<'u, '_>, mut at: usize, site: usize, guards: &mut G
             at -= 1;
             continue;
         }
-        if open >= 2 && v.punct(open - 2, b'.') && matches!(v.ident(open - 1), Some("map" | "inspect" | "as_ref" | "as_mut")) {
+        if open >= 2
+            && v.punct(open - 2, b'.')
+            && matches!(v.ident(open - 1), Some("map" | "inspect" | "as_ref" | "as_mut"))
+        {
             at = open - 2;
             continue;
         }
         if open < 2 || !matches!(v.ident(open - 1), Some("map_err" | "inspect_err" | "or_else")) {
             break;
         }
-        let Some((operator, pipe)) = super::lossy_map_err::handler_start(v, open - 1) else { break };
+        let Some((operator, pipe)) = super::lossy_map_err::handler_start(v, open - 1) else {
+            break;
+        };
         count_handler(v, pipe, at - 1, site, guards)?;
         at = operator;
     }
@@ -177,7 +196,9 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let typed = v.is_ident(params + 1, "self") && v.punct(params + 2, b':');
     let borrow = if typed { params + 3 } else { params + 1 };
     let receiver = borrow + 1 + usize::from(v.kind(borrow + 1) == Some(K::Life));
-    if !v.punct(borrow, b'&') || !v.is_ident(receiver, "mut") || !v.is_ident(receiver + 1, if typed { "Self" } else { "self" })
+    if !v.punct(borrow, b'&')
+        || !v.is_ident(receiver, "mut")
+        || !v.is_ident(receiver + 1, if typed { "Self" } else { "self" })
         || !(receiver + 2 == params_end || v.punct(receiver + 2, b','))
     {
         return;
@@ -186,7 +207,8 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     {
         let mut blocks = Vec::new();
         let mut writes: Vec<Write> = Vec::new();
-        let mut latest: Map<(usize, &str), usize, foldhash::fast::FixedState> = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut latest: Map<(usize, &str), usize, foldhash::fast::FixedState> =
+            Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut guards = Guards::with_hasher(foldhash::fast::FixedState::default());
         let mut sites = 0usize;
         let mut j = body + 1;
@@ -209,15 +231,21 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
                 blocks.push(j);
             } else if v.punct(j, b'}') {
                 let _ = blocks.pop();
-            } else if v.punct(j, b'?') && !writes.is_empty() && !v.toks[j].in_attr()
-                && matches!(v.kind(j - 1), Some(K::Ident | K::Raw | K::Int | K::P(b')' | b']' | b'}' | b'?')))
+            } else if v.punct(j, b'?')
+                && !writes.is_empty()
+                && !v.toks[j].in_attr()
+                && matches!(
+                    v.kind(j - 1),
+                    Some(K::Ident | K::Raw | K::Int | K::P(b')' | b']' | b'}' | b'?'))
+                )
             {
                 sites += 1;
                 if let Err(why) = count_guards(v, j, sites, &mut guards) {
                     sink.refused.get_or_insert(why.into());
                     break;
                 }
-            } else if (matches!(v.kind(j - 1), Some(K::P(b'{' | b'}' | b';') | K::Hole)) || v.toks[j - 1].in_attr())
+            } else if (matches!(v.kind(j - 1), Some(K::P(b'{' | b'}' | b';') | K::Hole))
+                || v.toks[j - 1].in_attr())
                 && !v.toks[j].in_attr()
             {
                 let Some(field) = assigned_field(v, j) else {
@@ -231,8 +259,14 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
                     j += 1;
                     continue;
                 };
-                let Some(mut previous) = sink.record(crate::try_map_insert(&mut latest, (block, field), writes.len())) else { break };
-                let unguarded_for = |reset: bool| sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)]);
+                let Some(mut previous) =
+                    sink.record(crate::try_map_insert(&mut latest, (block, field), writes.len()))
+                else {
+                    break;
+                };
+                let unguarded_for = |reset: bool| {
+                    sites - guards.get(field).map_or(0, |g| g.counts[usize::from(reset)])
+                };
                 if previous.is_some_and(|index| writes[index].value != value) {
                     let now = unguarded_for(value);
                     // Each write joins one chain and is retired at its first opposite write.
@@ -242,7 +276,14 @@ pub(crate) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
                         previous = write.previous;
                     }
                 }
-                let write = Write { at: j, last, value, unguarded: unguarded_for(!value), previous, report: false };
+                let write = Write {
+                    at: j,
+                    last,
+                    value,
+                    unguarded: unguarded_for(!value),
+                    previous,
+                    report: false,
+                };
                 writes.push(write);
             }
             j += 1;
@@ -274,9 +315,13 @@ mod tests {
             if on { self.flush()?; } self.sync()?;
             self.ready = true; self.in_tx = false; Ok(())
         } }";
-        assert_eq!(found(R, src, FILE), [("bool-across-try", "self.in_tx = true"), ("bool-across-try", "self.ready = false")]);
+        assert_eq!(
+            found(R, src, FILE),
+            [("bool-across-try", "self.in_tx = true"), ("bool-across-try", "self.ready = false")]
+        );
         assert!(found(R, src, Scope::file(TestBits::CFG, false, false)).is_empty());
-        let nested = "fn run(&mut self) { if active { self.busy = true; step()?; self.busy = false } }";
+        let nested =
+            "fn run(&mut self) { if active { self.busy = true; step()?; self.busy = false } }";
         assert_eq!(found(R, nested, FILE), [("bool-across-try", "self.busy = true")]);
     }
 
@@ -303,10 +348,13 @@ mod tests {
 
     #[test]
     fn piped_error_handlers_only_guard_their_own_site() {
-        none(R, &[
-            "fn f(&mut self) { self.x = true; (op() |> inspect_err(|_| self.x = false))?; self.x = false; }",
-            "fn f(&mut self) { self.x = true; (op() |> Result::map_err(_, |e| { self.x = false; e }))?; self.x = false; }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f(&mut self) { self.x = true; (op() |> inspect_err(|_| self.x = false))?; self.x = false; }",
+                "fn f(&mut self) { self.x = true; (op() |> Result::map_err(_, |e| { self.x = false; e }))?; self.x = false; }",
+            ],
+        );
         for text in [
             "fn f(&mut self) { self.x = true; (op() |> map_err(|e| e))?; self.x = false; }",
             "fn f(&mut self) { self.x = true; op().match { Ok(v) => use_it(v)?, Err(e) => log(e) } self.x = false; }",
@@ -324,33 +372,36 @@ mod tests {
 
     #[test]
     fn ignores_transitions_without_an_exposed_reset() {
-        none(R, &[
-            "fn f(&mut self) { self.x = true; self.y = true; op().inspect_err(|_| { self.x = false; self.y = false; })?; self.x = false; self.y = false; }",
-            "fn f(&mut self) { self.x = true; op().inspect_err(|_| { self.x = true; self.x = false; })?; self.x = false; }",
-            "fn f(&mut self) { self.in_tx = true; self.wal.flush()?; Ok(()) }",
-            "fn f(&mut self) { self.busy = true; let r = self.step(); self.busy = false; r?; Ok(()) }",
-            "fn f(&mut self) { self.x = true; self.x = saved; op()?; self.x = false; }",
-            "fn f(&mut self) { self.x = true; let s = stringify!(op()?); self.x = false; }",
-            "macro_rules! make { () => { fn f(&mut self) { self.x = true; op()?; self.x = false; } } }",
-            "fn f(&mut self) { self.x = true; struct Local<T: ?Sized>(*const T); self.x = false; }",
-            "fn f(&mut self) { self.x = true; op().or_else(|e| { self.x = false; Err(e) })?; self.x = false; }",
-            "fn f(&mut self) { if on { self.x = true; a()?; } else { self.x = false; b()?; } }",
-            "fn f(&mut self) { match on { A => { self.x = true; a()?; } B => { self.x = false; } } }",
-            "fn f(&mut self) { self.x = true; match op() { Ok(()) => {} Err(e) => { self.x = false; return Err(e); } } self.x = false; }",
-            "fn f(&mut self) { self.x = true; let r = (|| -> Result<(), E> { op()?; Ok(()) })(); self.x = false; }",
-            "fn f(&mut self) { self.x = true; let r = move |i| op(i)?; self.x = false; }",
-            "fn f(&mut self) { self.x = true; register(&mut || -> Result<(), E> { op()?; Ok(()) }); self.x = false; }",
-            "fn f(&mut self) { self.x = true; fn g() { op()?; } self.x = false; }",
-            "fn f(&mut self) { self.x = true; let r = async move { op()? }; self.x = false; }",
-            "fn f(&mut self) { self.x = true; op().inspect_err(|_| { self.x = false; })?; self.x = false; }",
-            "fn f(&mut self) { self.x = true; (op().inspect_err(|_| self.x = false).map(convert))?; self.x = false; }",
-            "fn f(&mut self) { self.x = true; let y = (op().map_err(|e| { self.x = false; e })).map(convert)?; self.x = false; }",
-            "fn f(&mut self) { self.x = false; op().map_err(|e| { self.x = true; e })?; self.x = true; }",
-            "fn f(&self) { self.x = true; op()?; self.x = false; }",
-            "fn f(s: &mut S) { s.x = true; op()?; s.x = false; }",
-            "fn f(&mut self) { self.x == true; op()?; self.x = false; }",
-            "fn f(&mut self) { self.x.y = true; op()?; self.x.y = false; }",
-            "fn f(&mut self) { self.x[0] = true; op()?; self.x[0] = false; }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f(&mut self) { self.x = true; self.y = true; op().inspect_err(|_| { self.x = false; self.y = false; })?; self.x = false; self.y = false; }",
+                "fn f(&mut self) { self.x = true; op().inspect_err(|_| { self.x = true; self.x = false; })?; self.x = false; }",
+                "fn f(&mut self) { self.in_tx = true; self.wal.flush()?; Ok(()) }",
+                "fn f(&mut self) { self.busy = true; let r = self.step(); self.busy = false; r?; Ok(()) }",
+                "fn f(&mut self) { self.x = true; self.x = saved; op()?; self.x = false; }",
+                "fn f(&mut self) { self.x = true; let s = stringify!(op()?); self.x = false; }",
+                "macro_rules! make { () => { fn f(&mut self) { self.x = true; op()?; self.x = false; } } }",
+                "fn f(&mut self) { self.x = true; struct Local<T: ?Sized>(*const T); self.x = false; }",
+                "fn f(&mut self) { self.x = true; op().or_else(|e| { self.x = false; Err(e) })?; self.x = false; }",
+                "fn f(&mut self) { if on { self.x = true; a()?; } else { self.x = false; b()?; } }",
+                "fn f(&mut self) { match on { A => { self.x = true; a()?; } B => { self.x = false; } } }",
+                "fn f(&mut self) { self.x = true; match op() { Ok(()) => {} Err(e) => { self.x = false; return Err(e); } } self.x = false; }",
+                "fn f(&mut self) { self.x = true; let r = (|| -> Result<(), E> { op()?; Ok(()) })(); self.x = false; }",
+                "fn f(&mut self) { self.x = true; let r = move |i| op(i)?; self.x = false; }",
+                "fn f(&mut self) { self.x = true; register(&mut || -> Result<(), E> { op()?; Ok(()) }); self.x = false; }",
+                "fn f(&mut self) { self.x = true; fn g() { op()?; } self.x = false; }",
+                "fn f(&mut self) { self.x = true; let r = async move { op()? }; self.x = false; }",
+                "fn f(&mut self) { self.x = true; op().inspect_err(|_| { self.x = false; })?; self.x = false; }",
+                "fn f(&mut self) { self.x = true; (op().inspect_err(|_| self.x = false).map(convert))?; self.x = false; }",
+                "fn f(&mut self) { self.x = true; let y = (op().map_err(|e| { self.x = false; e })).map(convert)?; self.x = false; }",
+                "fn f(&mut self) { self.x = false; op().map_err(|e| { self.x = true; e })?; self.x = true; }",
+                "fn f(&self) { self.x = true; op()?; self.x = false; }",
+                "fn f(s: &mut S) { s.x = true; op()?; s.x = false; }",
+                "fn f(&mut self) { self.x == true; op()?; self.x = false; }",
+                "fn f(&mut self) { self.x.y = true; op()?; self.x.y = false; }",
+                "fn f(&mut self) { self.x[0] = true; op()?; self.x[0] = false; }",
+            ],
+        );
     }
 }

@@ -39,10 +39,22 @@ pub(crate) const RULE: Module = Module {
     version: 2,
     exempt: TestBits::ANY,
     kinds: &[
-        Kind { name: "root-constructor", message: "a root allocator outside the entry, the scheduler and tests: make it a share of its parent's, `frame.child(ChildOpts { name, share }, tag)` (blaze-mem bound.rs), or mark the file `#![blaze::bound_root = \"<why>\"]` if it is the scheduler" },
-        Kind { name: "literal-reservation", message: "a bound written as a literal: name it in a constant whose doc says what it is derived from, or take a share of the parent's (`Share::Fraction`, `Share::Rest`)" },
-        Kind { name: "underived-bound", message: "a bound whose doc does not say what it is `derived` from (the measured size, the parent or the other bound it follows)" },
-        Kind { name: "literal-wait", message: "a wait bounded by a literal `Duration`: take the `Deadline` its `Cx` carries (`cx.deadline()`), whose bound the caller chose" },
+        Kind {
+            name: "root-constructor",
+            message: "a root allocator outside the entry, the scheduler and tests: make it a share of its parent's, `frame.child(ChildOpts { name, share }, tag)` (blaze-mem bound.rs), or mark the file `#![blaze::bound_root = \"<why>\"]` if it is the scheduler",
+        },
+        Kind {
+            name: "literal-reservation",
+            message: "a bound written as a literal: name it in a constant whose doc says what it is derived from, or take a share of the parent's (`Share::Fraction`, `Share::Rest`)",
+        },
+        Kind {
+            name: "underived-bound",
+            message: "a bound whose doc does not say what it is `derived` from (the measured size, the parent or the other bound it follows)",
+        },
+        Kind {
+            name: "literal-wait",
+            message: "a wait bounded by a literal `Duration`: take the `Deadline` its `Cx` carries (`cx.deadline()`), whose bound the caller chose",
+        },
     ],
 };
 
@@ -55,7 +67,14 @@ const LITERAL_WAIT: u8 = 3;
 const BOUND_NAMES: [&str; 5] = ["FRAME", "RESERVE", "SCRATCH", "ARENA", "BOUND"];
 
 /// The calls a literal `Duration` must not bound.
-const WAITS: [u16; 6] = [word("sleep"), W_WAIT, word("wait_timeout"), word("timeout"), word("recv_timeout"), word("park_timeout")];
+const WAITS: [u16; 6] = [
+    word("sleep"),
+    W_WAIT,
+    word("wait_timeout"),
+    word("timeout"),
+    word("recv_timeout"),
+    word("park_timeout"),
+];
 const DURATION: u16 = word("Duration");
 
 /// `Duration`'s constructors from a count.
@@ -63,7 +82,13 @@ const DURATIONS: [&str; 4] = ["from_secs", "from_millis", "from_micros", "from_n
 
 /// Sized constructors and `const` bounds. Unsized constructors are decided at their close.
 #[inline]
-pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16, root_allowed: bool) {
+pub(crate) fn check_word(
+    view: &View<'_, '_>,
+    sink: &mut Sink<'_>,
+    i: usize,
+    word_id: u16,
+    root_allowed: bool,
+) {
     match word_id {
         W_FRAME => sized_constructor(view, sink, i, "with_reserve", root_allowed),
         W_SHARED_BUMP => sized_constructor(view, sink, i, "new", root_allowed),
@@ -96,8 +121,10 @@ impl Stream {
                     self.open_waits -= 1;
                 }
                 let Some(start) = open.checked_sub(4) else { return };
-                if !view.colons(start + 1) || !view.is_ident(start + 3, "new")
-                    || view.scope.bin_root || view.scope.marks.has(super::BOUND_ROOT)
+                if !view.colons(start + 1)
+                    || !view.is_ident(start + 3, "new")
+                    || view.scope.bin_root
+                    || view.scope.marks.has(super::BOUND_ROOT)
                 {
                     return;
                 }
@@ -115,7 +142,15 @@ impl Stream {
             }
             K::Ident if view.is_ident(i, "Tag") => self.last_tag = i,
             K::Ident if view.is_ident(i, "RootOpts") => self.last_opts = i,
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
 }
@@ -123,7 +158,10 @@ impl Stream {
 fn wait_opener(view: &View<'_, '_>, open: usize) -> bool {
     let Some(name) = open.checked_sub(1) else { return false };
     view.tok(name).is_some_and(|token| WAITS.contains(&token.word()))
-        && !name.checked_sub(1).and_then(|at| view.tok(at)).is_some_and(|token| token.word() == W_FN)
+        && !name
+            .checked_sub(1)
+            .and_then(|at| view.tok(at))
+            .is_some_and(|token| token.word() == W_FN)
 }
 
 fn literal_duration(view: &View<'_, '_>, i: usize) -> bool {
@@ -142,13 +180,21 @@ fn piped_wait(view: &View<'_, '_>, last: usize) -> bool {
     if view.colons(at) {
         at += 2;
     }
-    while view.path_ident(at).is_some() && view.colons(at + 1) && view.path_ident(at + 3).is_some() {
+    while view.path_ident(at).is_some() && view.colons(at + 1) && view.path_ident(at + 3).is_some()
+    {
         at += 3;
     }
-    view.tok(at).is_some_and(|t| WAITS.contains(&t.word())) && crate::loop_tokens::terminal_target(view, at)
+    view.tok(at).is_some_and(|t| WAITS.contains(&t.word()))
+        && crate::loop_tokens::terminal_target(view, at)
 }
 
-fn sized_constructor(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, name: &str, root_allowed: bool) {
+fn sized_constructor(
+    view: &View<'_, '_>,
+    sink: &mut Sink<'_>,
+    i: usize,
+    name: &str,
+    root_allowed: bool,
+) {
     let open = i + 4;
     if !view.colons(i + 1) || !view.is_ident(i + 3, name) || !view.punct(open, b'(') {
         return;
@@ -176,7 +222,9 @@ fn literal_arg(view: &View<'_, '_>, from: usize, close: usize) -> Option<usize> 
             K::P(b'(') => depth += 1,
             K::P(b')') => depth = depth.checked_sub(1)?,
             K::P(b',') if depth == 0 => break,
-            K::Ident | K::Raw | K::Life | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => return None,
+            K::Ident | K::Raw | K::Life | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {
+                return None;
+            }
         }
         j += 1;
     }
@@ -207,7 +255,9 @@ fn item_start(view: &View<'_, '_>, at: usize) -> usize {
         let Some(before) = start.checked_sub(1) else { return start };
         if view.is_ident(before, "pub") {
             start = before;
-        } else if view.punct(before, b')') && view.opening(before).is_some_and(|open| open > 0 && view.is_ident(open - 1, "pub")) {
+        } else if view.punct(before, b')')
+            && view.opening(before).is_some_and(|open| open > 0 && view.is_ident(open - 1, "pub"))
+        {
             start = view.opening(before).map_or(before, |open| open - 1);
         } else if view.punct(before, b']') {
             let Some(open) = view.opening(before) else { return start };
@@ -225,7 +275,8 @@ fn item_start(view: &View<'_, '_>, at: usize) -> usize {
 /// comment of the item at `at` is.
 fn doc_before<'u>(view: &View<'u, '_>, at: usize) -> &'u str {
     let to = view.tok(at).map_or(view.text.len(), |t| crate::index(t.start));
-    let from = at.checked_sub(1).and_then(|before| view.tok(before)).map_or(0, |t| crate::index(t.end));
+    let from =
+        at.checked_sub(1).and_then(|before| view.tok(before)).map_or(0, |t| crate::index(t.end));
     view.text.get(from..to).unwrap_or("")
 }
 
@@ -240,10 +291,19 @@ mod tests {
     fn a_root_outside_its_places_is_reported_with_its_literal() {
         assert_eq!(
             found(R, "fn f() { let s = Frame::with_reserve(1 << 30, Tag::Infer); }", FILE),
-            [("root-constructor", "Frame::with_reserve(1 << 30, Tag::Infer)"), ("literal-reservation", "1 << 30")],
+            [
+                ("root-constructor", "Frame::with_reserve(1 << 30, Tag::Infer)"),
+                ("literal-reservation", "1 << 30")
+            ],
         );
-        assert_eq!(found(R, "fn f() { let s = blaze_mem::Frame::new(Tag::Other); }", FILE), [("root-constructor", "Frame::new(Tag::Other)")]);
-        assert_eq!(found(R, "fn f() { let r = Root::new(RootOpts::TEST_ARENA); }", FILE), [("root-constructor", "Root::new(RootOpts::TEST_ARENA)")]);
+        assert_eq!(
+            found(R, "fn f() { let s = blaze_mem::Frame::new(Tag::Other); }", FILE),
+            [("root-constructor", "Frame::new(Tag::Other)")]
+        );
+        assert_eq!(
+            found(R, "fn f() { let r = Root::new(RootOpts::TEST_ARENA); }", FILE),
+            [("root-constructor", "Root::new(RootOpts::TEST_ARENA)")]
+        );
         assert_eq!(
             found(R, "fn f() { let b = SharedBump::new(PAR_ARENA, Tag::Nameres); }", FILE),
             [("root-constructor", "SharedBump::new(PAR_ARENA, Tag::Nameres)")],
@@ -251,31 +311,57 @@ mod tests {
         // The literal is reported in a bin's root too: the entry may make a root, never an
         // underived one (take `bin_root` out of `root_allowed` and the first kind is back).
         assert_eq!(
-            found(R, "fn main() { let f = Frame::with_reserve(64 * 1024 * 1024, Tag::Other); }", Scope::file(TestBits::NONE, true, false)),
+            found(
+                R,
+                "fn main() { let f = Frame::with_reserve(64 * 1024 * 1024, Tag::Other); }",
+                Scope::file(TestBits::NONE, true, false)
+            ),
             [("literal-reservation", "64 * 1024 * 1024")],
         );
         // Test code is not read: `exempt: TestBits::ANY` (set NONE and this flips).
-        assert!(found(R, "fn f() { let s = Frame::with_reserve(1 << 30, Tag::Infer); }", Scope::file(TestBits::ATTR, false, false)).is_empty());
+        assert!(
+            found(
+                R,
+                "fn f() { let s = Frame::with_reserve(1 << 30, Tag::Infer); }",
+                Scope::file(TestBits::ATTR, false, false)
+            )
+            .is_empty()
+        );
     }
 
     #[test]
     fn a_bound_says_what_it_is_derived_from() {
-        assert_eq!(found(R, "/// Big enough.\npub(crate) const SCOPE_FRAME: usize = 4 << 30;", FILE), [("underived-bound", "const SCOPE_FRAME")]);
-        assert_eq!(found(R, "#[allow(dead_code)]\nconst CALL_SCRATCH: usize = 1 << 30;", FILE), [("underived-bound", "const CALL_SCRATCH")]);
-        none(R, &[
-            "/// Derived from the recorder's cap: derived, measured at 150 MB.\npub(crate) const BODY_SCRATCH: usize = 1 << 30;",
-            "/// derived from the task frame's.\n#[allow(dead_code)]\npub const SIDE_ARENA: usize = 256 << 20;",
-            // Not a bound by its name, not a `usize`, not a const item.
-            "const MOST_READS: usize = 1 << 20;",
-            "const ROUND_FRAME: u32 = 4;",
-            "const fn frame() -> usize { 1 }",
-        ]);
+        assert_eq!(
+            found(R, "/// Big enough.\npub(crate) const SCOPE_FRAME: usize = 4 << 30;", FILE),
+            [("underived-bound", "const SCOPE_FRAME")]
+        );
+        assert_eq!(
+            found(R, "#[allow(dead_code)]\nconst CALL_SCRATCH: usize = 1 << 30;", FILE),
+            [("underived-bound", "const CALL_SCRATCH")]
+        );
+        none(
+            R,
+            &[
+                "/// Derived from the recorder's cap: derived, measured at 150 MB.\npub(crate) const BODY_SCRATCH: usize = 1 << 30;",
+                "/// derived from the task frame's.\n#[allow(dead_code)]\npub const SIDE_ARENA: usize = 256 << 20;",
+                // Not a bound by its name, not a `usize`, not a const item.
+                "const MOST_READS: usize = 1 << 20;",
+                "const ROUND_FRAME: u32 = 4;",
+                "const fn frame() -> usize { 1 }",
+            ],
+        );
     }
 
     #[test]
     fn a_wait_takes_a_deadline_not_a_literal() {
-        assert_eq!(found(R, "fn f() { std::thread::sleep(Duration::from_millis(50)); }", FILE), [("literal-wait", "Duration::from_millis(50)")]);
-        assert_eq!(found(R, "fn f() { rx.recv_timeout(core::time::Duration::from_secs(5)); }", FILE), [("literal-wait", "Duration::from_secs(5)")]);
+        assert_eq!(
+            found(R, "fn f() { std::thread::sleep(Duration::from_millis(50)); }", FILE),
+            [("literal-wait", "Duration::from_millis(50)")]
+        );
+        assert_eq!(
+            found(R, "fn f() { rx.recv_timeout(core::time::Duration::from_secs(5)); }", FILE),
+            [("literal-wait", "Duration::from_secs(5)")]
+        );
         assert_eq!(
             found(R, "fn f() { wait(timeout(Duration::from_secs(5))); }", FILE),
             [("literal-wait", "Duration::from_secs(5)")],
@@ -284,14 +370,17 @@ mod tests {
             found(R, "fn f() { Duration::from_secs(5) |> std::thread::sleep; }", FILE),
             [("literal-wait", "Duration::from_secs(5)")],
         );
-        none(R, &[
-            "fn f(cx: &Cx) { clock.sleep_until(cx, cx.deadline().at); }",
-            "fn f(wait: Duration) { rx.recv_timeout(wait); }",
-            "fn sleep(d: Duration) {}",
-            "fn f() { Duration::from_secs(5) |> log; deadline |> sleep; }",
-            "fn f() { Duration::from_secs(5) |> sleep!(); }",
-            "const TICK: Duration = Duration::from_millis(50);",
-        ]);
+        none(
+            R,
+            &[
+                "fn f(cx: &Cx) { clock.sleep_until(cx, cx.deadline().at); }",
+                "fn f(wait: Duration) { rx.recv_timeout(wait); }",
+                "fn sleep(d: Duration) {}",
+                "fn f() { Duration::from_secs(5) |> log; deadline |> sleep; }",
+                "fn f() { Duration::from_secs(5) |> sleep!(); }",
+                "const TICK: Duration = Duration::from_millis(50);",
+            ],
+        );
     }
 
     #[test]
@@ -306,21 +395,27 @@ mod tests {
             assert!(src.try_push_str(")").is_ok());
         }
         assert!(src.try_push_str("; }").is_ok());
-        assert_eq!(found(R, src.as_str(), FILE), [
-            ("literal-wait", "Duration::from_secs(3)"),
-            ("literal-wait", "Duration::from_secs(4)"),
-        ]);
+        assert_eq!(
+            found(R, src.as_str(), FILE),
+            [
+                ("literal-wait", "Duration::from_secs(3)"),
+                ("literal-wait", "Duration::from_secs(4)"),
+            ]
+        );
     }
 
     #[test]
     fn shares_and_other_frames_are_not_roots() {
-        none(R, &[
-            "fn f(frame: &Frame) { let c = frame.child(ChildOpts { name: \"x\", share: Share::Rest }, Tag::Infer); }",
-            "fn f() { let h = HeadFrame::new(Tag::Infer); }",
-            "fn f() { let s = StackFrame::new(1, 2); }",
-            "fn f() { let r = Root::new(path); }",
-            "fn f() { log(Tag::Other, RootOpts::X); Frame::new(Root::new(path)); }",
-            "fn f() { let f = Frame::new(bytes, at); }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f(frame: &Frame) { let c = frame.child(ChildOpts { name: \"x\", share: Share::Rest }, Tag::Infer); }",
+                "fn f() { let h = HeadFrame::new(Tag::Infer); }",
+                "fn f() { let s = StackFrame::new(1, 2); }",
+                "fn f() { let r = Root::new(path); }",
+                "fn f() { log(Tag::Other, RootOpts::X); Frame::new(Root::new(path)); }",
+                "fn f() { let f = Frame::new(bytes, at); }",
+            ],
+        );
     }
 }

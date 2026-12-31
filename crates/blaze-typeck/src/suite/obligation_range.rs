@@ -295,15 +295,27 @@ fn impl_bound_unmet_is_e0599_at_the_method_name() {
     let root = b.block(&[], Some(m.expr));
     let c = check_body(&fx, &b, it.c6, root, Plant::None, InferPlant::None);
     let found: alloc::vec::Vec<_> = c.diags.iter().map(|d| (d.code, d.at)).collect();
-    assert_eq!(found, [(DiagCode::NoMethod, m.name)], "w.bounded(): want one E0599 at the name `bounded`");
+    assert_eq!(
+        found,
+        [(DiagCode::NoMethod, m.name)],
+        "w.bounded(): want one E0599 at the name `bounded`"
+    );
     let d = c.diags[0];
     assert_eq!(d.name, Some(crate::ids::Name::of("bounded")), "the finding names the method");
-    let Some(crate::diag::Because::Unmet { goal: crate::diag::UnmetGoal::Trait { trait_, args }, leaf: None }) = d.because else {
+    let Some(crate::diag::Because::Unmet {
+        goal: crate::diag::UnmetGoal::Trait { trait_, args },
+        leaf: None,
+    }) = d.because
+    else {
         panic!("w.bounded(): want the unmet `B: Show` as the reason, got {:?}", d.because);
     };
     assert_eq!(trait_, it.show, "the unmet bound is `Show`");
     let self_ty = c.types.view().list(args).expect("the bound's arguments in the body's table")[0];
-    assert_eq!(c.types.view().get(self_ty), Some(&PNode::Adt(it.b, List::EMPTY)), "the unmet bound's self type is `B`");
+    assert_eq!(
+        c.types.view().get(self_ty),
+        Some(&PNode::Adt(it.b, List::EMPTY)),
+        "the unmet bound's self type is `B`"
+    );
 }
 
 /// The control: with every obligation filed at the whole expression (`Plant::ClauseAtWholeExpr`)

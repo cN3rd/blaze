@@ -1,6 +1,5 @@
 //! Target layout facts shared by type-system clients.
 
-
 use crate::{IntTy, UintTy};
 
 /// Width of a thin pointer on the compilation target.

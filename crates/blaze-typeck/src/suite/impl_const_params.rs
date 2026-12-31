@@ -41,7 +41,14 @@ fn const_param_impl_resolves_at_an_instance() {
     let kind_fn = fx.trait_fn(kind, "kind", true, &[r_self], u8_);
     let n1 = fx.ty(PNode::ConstParam(1));
     let arr = fx.ty(PNode::Array(p0, n1));
-    let imp = fx.imp("impl<T, const N: usize> Kind for [T; N]", 2, arr, Some((kind, &[])), &[], alloc::vec::Vec::new());
+    let imp = fx.imp(
+        "impl<T, const N: usize> Kind for [T; N]",
+        2,
+        arr,
+        Some((kind, &[])),
+        &[],
+        alloc::vec::Vec::new(),
+    );
     fx.const_param(imp, 1, usize_);
     let r_arr = fx.r(Mutbl::Not, arr);
     let impl_kind = fx.impl_fn(imp, "kind", true, &[r_arr], u8_);
@@ -59,6 +66,10 @@ fn const_param_impl_resolves_at_an_instance() {
     let want_n = ground.usize_value(4).expect("intern");
     let got = ground.view().list(r.args).expect("the impl's arguments");
     assert_eq!(got.len(), 2, "the impl's arguments are `[T, N]`");
-    assert_eq!(ground.view().node(got[0]).expect("T"), PNode::Uint(crate::ids::UintTy::U8), "T = u8");
+    assert_eq!(
+        ground.view().node(got[0]).expect("T"),
+        PNode::Uint(crate::ids::UintTy::U8),
+        "T = u8"
+    );
     assert_eq!(got[1], want_n, "N = 4usize, a const");
 }

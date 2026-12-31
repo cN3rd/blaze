@@ -26,7 +26,9 @@ fn read(answer: Answer<&'static str, Q>) -> Result<Option<&'static str>, Stop> {
 }
 
 /// A query that can fail, read the short way: `??`.
-fn read_fallible(answer: Result<Answer<&'static str, Q>, Stop>) -> Result<Option<&'static str>, Stop> {
+fn read_fallible(
+    answer: Result<Answer<&'static str, Q>, Stop>,
+) -> Result<Option<&'static str>, Stop> {
     Ok(answer??)
 }
 
@@ -38,7 +40,10 @@ fn read_fallible(answer: Result<Answer<&'static str, Q>, Stop>) -> Result<Option
 fn question_mark_passes_the_need_up() {
     assert!(read(Answer::have("clause")) == Ok(Some("clause")));
     assert!(read(Answer::absent()) == Ok(None), "absent is a true None");
-    assert!(read(Answer::need(7)) == Err(Stop::Unmade(7)), "PLANTED: a need read as absent would be Ok(None)");
+    assert!(
+        read(Answer::need(7)) == Err(Stop::Unmade(7)),
+        "PLANTED: a need read as absent would be Ok(None)"
+    );
 }
 
 /// The error leaves through the first `?`, the need through the second; neither becomes the
@@ -84,7 +89,10 @@ fn require_makes_absence_an_error_and_keeps_the_need() {
     }
     assert!(must(Answer::have(5)) == Ok(5));
     assert!(must(Answer::absent()) == Err(Stop::Failed), "absent is Missing");
-    assert!(must(Answer::need(2)) == Err(Stop::Unmade(2)), "PLANTED: a need read as Missing would be Failed");
+    assert!(
+        must(Answer::need(2)) == Err(Stop::Unmade(2)),
+        "PLANTED: a need read as Missing would be Failed"
+    );
     match Answer::<u8, Q>::absent().require("what") {
         Err(Missing { what }) => assert!(what == "what", "the error names what was required"),
         Ok(_) => panic!("absent was not Missing"),
@@ -106,8 +114,14 @@ impl Covers<Q> for Made12 {
 fn a_proof_turns_a_need_into_a_gap_never_an_absence() {
     assert!(matches!(Answer::<u8, Q>::have(1).have_or_absent(&Made12), Ok(Some(1))));
     assert!(matches!(Answer::<u8, Q>::absent().have_or_absent(&Made12), Ok(None)));
-    assert!(matches!(Answer::<u8, Q>::need(2).have_or_absent(&Made12), Err(GateGap::Contradicted(2))));
-    assert!(matches!(Answer::<u8, Q>::need(5).have_or_absent(&Made12), Err(GateGap::Uncovered(5))), "PLANTED: Ok(None) would read the need as absent");
+    assert!(matches!(
+        Answer::<u8, Q>::need(2).have_or_absent(&Made12),
+        Err(GateGap::Contradicted(2))
+    ));
+    assert!(
+        matches!(Answer::<u8, Q>::need(5).have_or_absent(&Made12), Err(GateGap::Uncovered(5))),
+        "PLANTED: Ok(None) would read the need as absent"
+    );
 }
 
 /// `zip`: both have, or the first need, or absent. Control: a need beside an absence is the need
@@ -118,14 +132,22 @@ fn zip_keeps_the_first_need_over_an_absence() {
     assert!(read(have(1).zip(have(2)).map(|_| "both")) == Ok(Some("both")));
     // The absent side's type is named: nothing after `zip` reads it (`map` drops the pair).
     assert!(read(have(1).zip(Answer::<u8, Q>::absent()).map(|_| "x")) == Ok(None));
-    assert!(read(Answer::<u8, Q>::absent().zip(Answer::<u8, Q>::need(4)).map(|_| "x")) == Err(Stop::Unmade(4)), "PLANTED: absent first would hide the need");
-    assert!(read(Answer::<u8, Q>::need(6).zip(Answer::<u8, Q>::need(8)).map(|_| "x")) == Err(Stop::Unmade(6)));
+    assert!(
+        read(Answer::<u8, Q>::absent().zip(Answer::<u8, Q>::need(4)).map(|_| "x"))
+            == Err(Stop::Unmade(4)),
+        "PLANTED: absent first would hide the need"
+    );
+    assert!(
+        read(Answer::<u8, Q>::need(6).zip(Answer::<u8, Q>::need(8)).map(|_| "x"))
+            == Err(Stop::Unmade(6))
+    );
 }
 
 /// `map_need` renames the need and keeps it; `transpose` takes an error out of the fact.
 #[test]
 fn map_need_and_transpose_keep_the_need() {
-    let renamed: Answer<u8, (Q, &'static str)> = Answer::<u8, Q>::need(3).map_need(|q| (q + 100, "head"));
+    let renamed: Answer<u8, (Q, &'static str)> =
+        Answer::<u8, Q>::need(3).map_need(|q| (q + 100, "head"));
     let back: Answer<&'static str, Q> = renamed.map(|_| "x").map_need(|(q, _)| q);
     assert!(read(back) == Err(Stop::Unmade(103)));
     let failed: Answer<Result<u8, Stop>, Q> = Answer::have(Err(Stop::Failed));
@@ -133,7 +155,10 @@ fn map_need_and_transpose_keep_the_need() {
     match failed.transpose() {
         Err(Stop::Failed) => {}
         Err(Stop::Unmade(_)) => panic!("ORACLE: the fact's error became a need"),
-        Ok(kept) => panic!("ORACLE: the fact's error was kept in the answer (read: {})", read(kept.map(|_| "kept")).is_ok()),
+        Ok(kept) => panic!(
+            "ORACLE: the fact's error was kept in the answer (read: {})",
+            read(kept.map(|_| "kept")).is_ok()
+        ),
     }
     let need: Answer<Result<u8, Stop>, Q> = Answer::need(1);
     let Ok(need) = need.transpose() else { panic!("ORACLE: a need is not an error") };
@@ -145,10 +170,16 @@ fn map_need_and_transpose_keep_the_need() {
 /// would be lost if `outranked_by` returned the need's stop).
 #[test]
 fn an_error_outranks_the_answer_beside_it() {
-    assert!(Answer::<u8, Q>::need(5).outranked_by(Stop::Failed) == Stop::Failed, "PLANTED: a need passed up over the error");
+    assert!(
+        Answer::<u8, Q>::need(5).outranked_by(Stop::Failed) == Stop::Failed,
+        "PLANTED: a need passed up over the error"
+    );
     assert!(Answer::<u8, Q>::have(1).outranked_by(Stop::Failed) == Stop::Failed);
     assert!(Answer::<u8, Q>::absent().outranked_by(Stop::Failed) == Stop::Failed);
-    assert!(read(Answer::<u8, Q>::need(5).map(|_| "x")) == Err(Stop::Unmade(5)), "the control: the same need read alone is the need");
+    assert!(
+        read(Answer::<u8, Q>::need(5).map(|_| "x")) == Err(Stop::Unmade(5)),
+        "the control: the same need read alone is the need"
+    );
 }
 
 #[test]

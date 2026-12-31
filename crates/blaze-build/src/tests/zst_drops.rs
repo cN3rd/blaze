@@ -15,9 +15,9 @@
 //! Nothing there reads the type's size: `struct Z1;` has no bytes and has a destructor.
 
 use super::{
-    BinOp, BodyBuf, Built, DROPPED, DROP_IN_PLACE, Expr, ExprId, FieldInit, Global, I32, ItemKey,
-    List, MAIN, Mutbl, Name, PNode, Pat, PortableTys, Stmt, Subst, T, test_adts, TestWorld, UNIT,
-    build_instance, host_address, run_native_with,
+    BinOp, BodyBuf, Built, DROP_IN_PLACE, DROPPED, Expr, ExprId, FieldInit, Global, I32, ItemKey,
+    List, MAIN, Mutbl, Name, PNode, Pat, PortableTys, Stmt, Subst, T, TestWorld, UNIT,
+    build_instance, host_address, run_native_with, test_adts,
 };
 
 const Z1: ItemKey = ItemKey(91);
@@ -88,7 +88,8 @@ fn glue_of(w: &TestWorld, ground: &mut PortableTys<'_>, t: PNode) -> (List, Buil
     (args, built)
 }
 
-const HOST: [(ItemKey, extern "C" fn(*mut u8)); 3] = [(Z1_DROP, host_z1_drop), (Z2_DROP, host_z2_drop), (Z3_DROP, host_z3_drop)];
+const HOST: [(ItemKey, extern "C" fn(*mut u8)); 3] =
+    [(Z1_DROP, host_z1_drop), (Z2_DROP, host_z2_drop), (Z3_DROP, host_z3_drop)];
 
 fn host() -> Vec<(ItemKey, u64)> {
     let mut all = Vec::new();
@@ -122,7 +123,10 @@ fn zero_sized_temporaries_drop_at_their_statements_end() {
     let wild = b.pat(Pat::Wild);
     let second = z_lit(&mut b, "Z2");
     let (t1, t2) = (z_lit(&mut b, "Z1"), z_lit(&mut b, "Z2"));
-    let (b1, b2) = (b.e(Expr::Ref { mutbl: Mutbl::Not, operand: t1 }), b.e(Expr::Ref { mutbl: Mutbl::Not, operand: t2 }));
+    let (b1, b2) = (
+        b.e(Expr::Ref { mutbl: Mutbl::Not, operand: t1 }),
+        b.e(Expr::Ref { mutbl: Mutbl::Not, operand: t2 }),
+    );
     let (c1, c2) = (b.call("touch1", &[b1]), b.call("touch2", &[b2]));
     let sum = b.bin(BinOp::Add, c1, c2);
     let root = b.block(
@@ -134,11 +138,15 @@ fn zero_sized_temporaries_drop_at_their_statements_end() {
         None,
     );
     let mut ground = PortableTys::new();
-    let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let main =
+        build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let (a1, g1) = glue_of(&w, &mut ground, z1);
     let (a2, g2) = glue_of(&w, &mut ground, z2);
     DROPPED.with(|d| d.borrow_mut().clear());
-    run_native_with(&host(), &[(DROP_IN_PLACE, Some(a1), &g1), (DROP_IN_PLACE, Some(a2), &g2), (MAIN, None, &main)]);
+    run_native_with(
+        &host(),
+        &[(DROP_IN_PLACE, Some(a1), &g1), (DROP_IN_PLACE, Some(a2), &g2), (MAIN, None, &main)],
+    );
     let seen = DROPPED.with(|d| d.borrow().clone());
     assert_eq!(seen.as_slice(), &[1, 2, 100, 100, 2, 1], "{}", blaze_lir::print(main.func.view()));
 }
@@ -173,7 +181,11 @@ fn zero_sized_locals_fields_and_elements_drop_in_reverse_order() {
         b.field_inits.0.push(FieldInit { name: Name::of("n"), expr: seven });
         b.field_inits.0.push(FieldInit { name: Name::of("z"), expr: z });
     }
-    let w_init = b.e(Expr::Struct { path: w_path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
+    let w_init = b.e(Expr::Struct {
+        path: w_path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    });
     let c_init = z_lit(&mut b, "Z2");
     let d_init = b.local(c);
     let (e0, e1) = (z_lit(&mut b, "Z3"), z_lit(&mut b, "Z3"));
@@ -189,7 +201,8 @@ fn zero_sized_locals_fields_and_elements_drop_in_reverse_order() {
         None,
     );
     let mut ground = PortableTys::new();
-    let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let main =
+        build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
     let (a1, g1) = glue_of(&w, &mut ground, z1);
     let (a2, g2) = glue_of(&w, &mut ground, z2);
     let (a3, g3) = glue_of(&w, &mut ground, z3);

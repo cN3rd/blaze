@@ -1,19 +1,21 @@
 //! A crate's kept expansions as one set (`blaze_expand::kept`), the one key of a call's
 //! expansion (`call_key`), and a read list asked again (`Reads::hold`).
 
-
 extern crate alloc;
 
 use alloc::{format, vec, vec::Vec};
-use blaze_expand::kept::{Asked, KeptEntry, KeptError, KeptSet, SetPlant, SetSource, write_entry, write_set, write_set_planted};
+use blaze_expand::kept::{
+    Asked, KeptEntry, KeptError, KeptSet, SetPlant, SetSource, write_entry, write_set,
+    write_set_planted,
+};
 use blaze_expand::{
-    BuiltinFn, Call, CallKey, CallSite, Ctx, DefAt, DefSite, Edition, ExpandCx, Expanded, Expansion, Export, Held, HostAsk,
-    HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, OriginMaps, Place, PlaceOf, ProcCall, Produced,
-    ReadAnswer, ReadKind, SourceIndexes, TokenStream, call_key, expand, lex,
+    BuiltinFn, Call, CallKey, CallSite, Ctx, DefAt, DefSite, Edition, ExpandCx, Expanded,
+    Expansion, Export, Held, HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner,
+    MacroDefinition, OriginMaps, Place, PlaceOf, ProcCall, Produced, ReadAnswer, ReadKind,
+    SourceIndexes, TokenStream, call_key, expand, lex,
 };
 use blaze_format::Aligned;
 use blaze_ids::id::{ContentId, CrateItemKey};
-
 
 /// The outside: one environment variable, one enabled cfg name, a line, and the `cfg_version` gate.
 struct Cx {
@@ -61,7 +63,13 @@ fn krate(byte: u8) -> CrateItemKey {
 }
 
 fn at() -> DefAt {
-    DefAt { site: DefSite { krate: krate(1), module: None }, edition: Edition::E2021, export: Export::Local, local_inner: LocalInner::No, transparency: None }
+    DefAt {
+        site: DefSite { krate: krate(1), module: None },
+        edition: Edition::E2021,
+        export: Export::Local,
+        local_inner: LocalInner::No,
+        transparency: None,
+    }
 }
 
 fn tokens(text: &str) -> TokenStream {
@@ -70,18 +78,27 @@ fn tokens(text: &str) -> TokenStream {
 
 fn fn_like(def: &MacroDefinition, args: &str, cx: &Cx) -> Expansion {
     let input = tokens(args);
-    let site = CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) };
+    let site = CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: Ctx::root(Edition::E2021),
+    };
     match ok(expand(def, &Call::fn_like(&input, site), cx), "the call expands") {
         Expanded::Expansion(expansion) => expansion,
         Expanded::NeedsExpanded(_) => panic!("the call is not eager"),
     }
 }
 
-const BODY: &str = "($name:ident) => { pub struct $name; impl $name { pub fn new() -> $name { $name } } };";
+const BODY: &str =
+    "($name:ident) => { pub struct $name; impl $name { pub fn new() -> $name { $name } } };";
 
 /// The call site of every call here: a 2021 call written in source (the root context).
 fn site() -> CallSite {
-    CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) }
+    CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: Ctx::root(Edition::E2021),
+    }
 }
 
 /// The key of `name!(input)` where `name` is `macro_rules! name { body }` at [`at`].
@@ -106,7 +123,8 @@ fn entries() -> Vec<(CallKey, Vec<u8>)> {
                 ok(asked.push("unix", None, true), "fits");
                 ok(asked.push("feature", Some("std"), false), "fits");
             }
-            let entry = ok(write_entry( &asked, &fn_like(&def, input, &CX), &same_maps()), "an entry");
+            let entry =
+                ok(write_entry(&asked, &fn_like(&def, input, &CX), &same_maps()), "an entry");
             (key(input), entry.to_vec())
         })
         .collect()
@@ -125,7 +143,8 @@ fn reads_back(set: &KeptSet<'_>, made: &[(CallKey, Vec<u8>)]) -> bool {
         let want = ok(put.expansion(), "a made entry reads");
         let Ok(Some(entry)) = set.find(key) else { return false };
         let Ok(got) = entry.expansion() else { return false };
-        let record = |e: &Expansion| ok(e.write_record( &same_maps()), "its tokens make a token record");
+        let record =
+            |e: &Expansion| ok(e.write_record(&same_maps()), "its tokens make a token record");
         got == want
             && record(&got)[..] == record(&want)[..]
             && Iterator::eq(entry.asked(), put.asked())
@@ -151,7 +170,8 @@ fn a_set_is_order_free_and_reads_every_entry_back() {
     assert!(reads_back(&opened, &made), "every entry reads back as it was put");
     for (key, _) in &made {
         let entry = some(ok(opened.find(key), "the entry opens"), "the key is in the set");
-        let asked: Vec<(&str, Option<&str>, bool)> = entry.asked().map(|a| (a.name, a.value, a.answer)).collect();
+        let asked: Vec<(&str, Option<&str>, bool)> =
+            entry.asked().map(|a| (a.name, a.value, a.answer)).collect();
         match *key == self::key("Two") {
             true => assert_eq!(asked, [("unix", None, true), ("feature", Some("std"), false)]),
             false => assert!(asked.is_empty()),
@@ -166,14 +186,19 @@ fn a_set_is_order_free_and_reads_every_entry_back() {
 #[test]
 fn two_values_under_one_key_and_a_cut_set_are_refused() {
     let made = entries();
-    let mut clash = vec![(made[0].0, SetSource::Entry(&made[0].1[..])), (made[0].0, SetSource::Entry(&made[1].1[..]))];
+    let mut clash = vec![
+        (made[0].0, SetSource::Entry(&made[0].1[..])),
+        (made[0].0, SetSource::Entry(&made[1].1[..])),
+    ];
     assert_eq!(write_set(&mut clash).err(), Some(KeptError::TwoValues { key: made[0].0 }));
     let set = ok(write_set(&mut sources(&made)), "a set");
     let opened = ok(KeptSet::open(&set), "the set opens");
     let kept = some(ok(opened.find(&made[0].0), "opens"), "found");
-    let mut mixed = vec![(made[0].0, SetSource::Kept(kept)), (made[0].0, SetSource::Entry(&made[1].1[..]))];
+    let mut mixed =
+        vec![(made[0].0, SetSource::Kept(kept)), (made[0].0, SetSource::Entry(&made[1].1[..]))];
     assert_eq!(write_set(&mut mixed).err(), Some(KeptError::TwoValues { key: made[0].0 }));
-    let mut agreeing = vec![(made[0].0, SetSource::Kept(kept)), (made[0].0, SetSource::Entry(&made[0].1[..]))];
+    let mut agreeing =
+        vec![(made[0].0, SetSource::Kept(kept)), (made[0].0, SetSource::Entry(&made[0].1[..]))];
     assert!(write_set(&mut agreeing).is_ok(), "a kept entry and a made one of one value are one");
     assert!(matches!(KeptSet::open(&set[..set.len() - 1]).err(), Some(KeptError::Short { .. })));
     let mut other = set.to_vec();
@@ -200,13 +225,26 @@ fn previous_kept_set_magic_v4_is_refused() {
 #[test]
 fn every_input_of_a_call_moves_its_key() {
     let def_at = |at: DefAt, body: &str| MacroDefinition::rules(tokens(body), at);
-    let fn_like = |def: &MacroDefinition, input: &str, site: CallSite| call_key(def, &Call::fn_like(&tokens(input), site));
+    let fn_like = |def: &MacroDefinition, input: &str, site: CallSite| {
+        call_key(def, &Call::fn_like(&tokens(input), site))
+    };
     let base = def_at(at(), BODY);
     let module = blaze_ids::id::ItemKey(ContentId([9; 32]));
     let moved = [
         fn_like(&def_at(at(), "() => {};"), "One", site()),
-        fn_like(&def_at(DefAt { site: DefSite { krate: krate(2), module: None }, ..at() }, BODY), "One", site()),
-        fn_like(&def_at(DefAt { site: DefSite { krate: krate(1), module: Some(module) }, ..at() }, BODY), "One", site()),
+        fn_like(
+            &def_at(DefAt { site: DefSite { krate: krate(2), module: None }, ..at() }, BODY),
+            "One",
+            site(),
+        ),
+        fn_like(
+            &def_at(
+                DefAt { site: DefSite { krate: krate(1), module: Some(module) }, ..at() },
+                BODY,
+            ),
+            "One",
+            site(),
+        ),
         fn_like(&def_at(DefAt { edition: Edition::E2018, ..at() }, BODY), "One", site()),
         fn_like(&def_at(DefAt { export: Export::Exported, ..at() }, BODY), "One", site()),
         fn_like(&def_at(DefAt { local_inner: LocalInner::Yes, ..at() }, BODY), "One", site()),
@@ -221,7 +259,11 @@ fn every_input_of_a_call_moves_its_key() {
     keys.dedup();
     assert_eq!(keys.len(), moved.len() + 1, "two of the calls share a key");
     let spaced = BODY.replace("=>", " /* arm */  =>");
-    assert_eq!(fn_like(&def_at(at(), &spaced), "One /* the name */", site()), key("One"), "a comment or a space moved the key");
+    assert_eq!(
+        fn_like(&def_at(at(), &spaced), "One /* the name */", site()),
+        key("One"),
+        "a comment or a space moved the key"
+    );
 }
 
 /// A read list holds while every read is answered as it was, names the first read answered
@@ -234,7 +276,10 @@ fn a_read_list_is_asked_again_and_names_what_moved() {
     let include = MacroDefinition::builtin_fn(BuiltinFn::IncludeStr, at());
     let mut reads = fn_like(&env, "\"VAR\"", &CX).reads;
     ok(reads.extend(&fn_like(&cfg, "unix", &CX).reads), "fits");
-    assert_eq!(reads.list().iter().map(|r| r.kind).collect::<Vec<_>>(), [ReadKind::Env, ReadKind::Cfg]);
+    assert_eq!(
+        reads.list().iter().map(|r| r.kind).collect::<Vec<_>>(),
+        [ReadKind::Env, ReadKind::Cfg]
+    );
     let hold = |cx: &Cx| ok(reads.hold(cx, Edition::E2021), "the host answers");
     assert_eq!(reads.askable(), Ok(()));
     assert_eq!(hold(&CX), Held::Holds);
@@ -243,7 +288,10 @@ fn a_read_list_is_asked_again_and_names_what_moved() {
     assert_eq!(hold(&Cx { cfg: "windows", ..CX }), Held::Moved { read: 1 });
     let included = fn_like(&include, "\"a.txt\"", &CX).reads;
     assert_eq!(included.askable(), Err((0, ReadKind::IncludeStr)));
-    assert_eq!(included.hold(&CX, Edition::E2021), Ok(Held::NotAskable { read: 0, kind: ReadKind::IncludeStr }));
+    assert_eq!(
+        included.hold(&CX, Edition::E2021),
+        Ok(Held::NotAskable { read: 0, kind: ReadKind::IncludeStr })
+    );
 }
 
 /// `cfg!(version(..))` records the crate's `cfg_version` gate as a `ReadKind::CrateFeature` read,
@@ -251,7 +299,6 @@ fn a_read_list_is_asked_again_and_names_what_moved() {
 /// reused as a stale `true`/`false`) when the feature is removed, and vice versa.
 #[test]
 fn cfg_version_read_is_recorded_and_invalidated_on_toggle() {
-
     let cfg_def = MacroDefinition::builtin_fn(BuiltinFn::Cfg, at());
     let cx_on = Cx { cfg_version: true, ..CX };
     let cx_off = Cx { cfg_version: false, ..CX };
@@ -268,7 +315,7 @@ fn cfg_version_read_is_recorded_and_invalidated_on_toggle() {
     assert_eq!(exp_on.reads.askable(), Ok(()));
 
     // Round-trip through kept entry bytes and check `hold` against both enabled and disabled hosts.
-    let bytes = ok(write_entry( &Asked::new(), &exp_on, &same_maps()), "entry writes");
+    let bytes = ok(write_entry(&Asked::new(), &exp_on, &same_maps()), "entry writes");
     let aligned = Aligned::copy_from(&bytes);
     let entry = ok(KeptEntry::open(&aligned), "entry opens");
     let reopened = ok(entry.expansion(), "expansion reads back");
@@ -303,7 +350,10 @@ fn derive_like(n: usize) -> Vec<(CallKey, Vec<u8>)> {
     (0..n)
         .map(|i| {
             let name = format!("Name{i}");
-            let entry = ok(write_entry( &Asked::new(), &fn_like(&def, &name, &CX), &same_maps()), "an entry");
+            let entry = ok(
+                write_entry(&Asked::new(), &fn_like(&def, &name, &CX), &same_maps()),
+                "an entry",
+            );
             (derive_key(&name), entry.to_vec())
         })
         .collect()
@@ -335,23 +385,43 @@ fn two_making_orders_and_a_rewrite_from_the_set_give_equal_bytes() {
     let mut forward = sources(&made);
     let n = forward.len();
     // 7919 is prime and does not divide 200: a permutation.
-    let mut shuffled: Vec<(CallKey, SetSource<'_>)> = (0..n).map(|i| forward[(i * 7919) % n]).collect();
+    let mut shuffled: Vec<(CallKey, SetSource<'_>)> =
+        (0..n).map(|i| forward[(i * 7919) % n]).collect();
     let set = ok(write_set(&mut forward), "a set");
     assert_eq!(set[..], ok(write_set(&mut shuffled), "a set")[..]);
     let opened = ok(KeptSet::open(&set), "the set opens");
-    let mut found: Vec<(CallKey, SetSource<'_>)> =
-        (0..opened.len()).rev().map(|i| (opened.key(i), SetSource::Kept(ok(opened.entry(i), "the entry opens")))).collect();
-    assert_eq!(set[..], ok(write_set(&mut found), "a set")[..], "a set rewritten from itself is the same bytes");
+    let mut found: Vec<(CallKey, SetSource<'_>)> = (0..opened.len())
+        .rev()
+        .map(|i| (opened.key(i), SetSource::Kept(ok(opened.entry(i), "the entry opens"))))
+        .collect();
+    assert_eq!(
+        set[..],
+        ok(write_set(&mut found), "a set")[..],
+        "a set rewritten from itself is the same bytes"
+    );
     let mut half: Vec<(CallKey, SetSource<'_>)> = made
         .iter()
         .enumerate()
         .map(|(i, (key, bytes))| match i % 2 {
             0 => (*key, SetSource::Entry(&bytes[..])),
-            _ => (*key, SetSource::Kept(some(ok(opened.find(key), "the entry opens"), "the key is in the set"))),
+            _ => (
+                *key,
+                SetSource::Kept(some(
+                    ok(opened.find(key), "the entry opens"),
+                    "the key is in the set",
+                )),
+            ),
         })
         .collect();
-    assert_eq!(set[..], ok(write_set(&mut half), "a set")[..], "half found, half made is the same bytes");
-    println!("two making orders, a rewrite from the set and a half-found set: {} bytes each, equal", set.len());
+    assert_eq!(
+        set[..],
+        ok(write_set(&mut half), "a set")[..],
+        "half found, half made is the same bytes"
+    );
+    println!(
+        "two making orders, a rewrite from the set and a half-found set: {} bytes each, equal",
+        set.len()
+    );
 }
 
 /// (iii) A set cut anywhere (every prefix: each section boundary and every offset between) is
@@ -365,7 +435,11 @@ fn a_cut_or_changed_set_is_a_typed_refusal_never_a_panic() {
     let set = ok(write_set(&mut sources(&made)), "a set");
     for len in 0..set.len() {
         let refused = KeptSet::open(&set[..len]).err();
-        assert!(matches!(refused, Some(KeptError::Short { .. })), "the set cut at byte {len} of {}: {refused:?}", set.len());
+        assert!(
+            matches!(refused, Some(KeptError::Short { .. })),
+            "the set cut at byte {len} of {}: {refused:?}",
+            set.len()
+        );
     }
     let mut longer = set.to_vec();
     longer.push(0);
@@ -383,7 +457,10 @@ fn a_cut_or_changed_set_is_a_typed_refusal_never_a_panic() {
             }
         }
     }
-    println!("a changed byte: {opened_after_change} of {} sets still opened, every entry read without a panic", set.len());
+    println!(
+        "a changed byte: {opened_after_change} of {} sets still opened, every entry read without a panic",
+        set.len()
+    );
 }
 
 /// (iv) The one-root form against the per-entry form it replaced, on 1,000 derive-like calls.
@@ -406,8 +483,8 @@ fn a_set_of_derive_like_expansions_is_a_fraction_of_the_old_form() {
         let expansion = ok(ok(KeptEntry::open(bytes), "opens").expansion(), "reads");
         // The old form held the record's columns: the record less its token record.
 
-        let record = ok(expansion.write_record( &same_maps()), "its tokens make a token record");
-        let tokens = ok(expansion.token_record( &same_maps()), "its tokens make a token record");
+        let record = ok(expansion.write_record(&same_maps()), "its tokens make a token record");
+        let tokens = ok(expansion.token_record(&same_maps()), "its tokens make a token record");
         end = ((end + 15) & !15) + 16 + record.len() - tokens.len();
     }
     let old = ((16 + made.len() * 40 + 15) & !15) + end;
@@ -426,10 +503,12 @@ fn a_set_of_derive_like_expansions_is_a_fraction_of_the_old_form() {
 fn a_row_off_by_one_is_caught_by_the_round_trip() {
     let made = derive_like(3);
     let set = ok(write_set(&mut sources(&made)), "a set");
-    assert!(reads_back(&ok(KeptSet::open(&set), "the set opens"), &made), "the unplanted set reads back");
-    let planted = {
-        ok(write_set_planted(&mut sources(&made), SetPlant::RowOffByOne), "a planted set")
-    };
+    assert!(
+        reads_back(&ok(KeptSet::open(&set), "the set opens"), &made),
+        "the unplanted set reads back"
+    );
+    let planted =
+        { ok(write_set_planted(&mut sources(&made), SetPlant::RowOffByOne), "a planted set") };
     let opened = ok(KeptSet::open(&planted), "the planted set opens: its rows are in order");
     assert!(!reads_back(&opened, &made), "the planted row was not caught");
     println!("planted row off by one: caught by the round trip");
@@ -465,7 +544,8 @@ fn ask(
         if let Some(entry) = ok(opened.find(&key), "the entry opens") {
             let sources = SourceIndexes::of(def, &call);
             let expansion = ok(entry.expansion(), "the kept expansion reads");
-            return ok(expansion.write_record( &sources.maps()), "its tokens make a token record").to_vec();
+            return ok(expansion.write_record(&sources.maps()), "its tokens make a token record")
+                .to_vec();
         }
     }
     *runs += 1;
@@ -474,9 +554,9 @@ fn ask(
         Expanded::NeedsExpanded(_) => panic!("the call is not eager"),
     };
     let sources = SourceIndexes::of(def, &call);
-    let entry = ok(write_entry( &Asked::new(), &expansion, &sources.maps()), "an entry");
+    let entry = ok(write_entry(&Asked::new(), &expansion, &sources.maps()), "an entry");
     kept.push((key, entry.to_vec()));
-    ok(expansion.write_record( &sources.maps()), "its tokens make a token record").to_vec()
+    ok(expansion.write_record(&sources.maps()), "its tokens make a token record").to_vec()
 }
 
 /// Each source token `n` as record token `n`: the maps of sources with no lifetime and no
@@ -494,7 +574,12 @@ static SAME: [u32; 512] = {
 };
 
 fn same_maps() -> OriginMaps<'static> {
-    OriginMaps { input: Some(&SAME), attr_args: Some(&SAME), body: Some(&SAME), params: Some(&SAME) }
+    OriginMaps {
+        input: Some(&SAME),
+        attr_args: Some(&SAME),
+        body: Some(&SAME),
+        params: Some(&SAME),
+    }
 }
 
 /// One call, one key, one expansion. The names library keys a statement call from its source
@@ -511,9 +596,15 @@ fn a_call_asked_by_the_names_library_and_the_lowering_is_expanded_once() {
     let names_input = ok(blaze_expand::lex_inside("Kept", Edition::E2021), "the input lexes");
     // The cause: the input lexed as a stream of its own ends `Alone`, not joint with the
     // close delimiter the body's stream holds after it: another key.
-    assert_ne!(call_key(&def, &Call::fn_like(&tokens("Kept"), site())), call_key(&def, &Call::fn_like(&names_input, site())));
+    assert_ne!(
+        call_key(&def, &Call::fn_like(&tokens("Kept"), site())),
+        call_key(&def, &Call::fn_like(&names_input, site()))
+    );
     let body = tokens("fn f() { make!(Kept); }");
-    let at_name = some((0..body.tokens().len()).find(|&i| body.text_at(i) == "Kept"), "the body holds the call's input");
+    let at_name = some(
+        (0..body.tokens().len()).find(|&i| body.text_at(i) == "Kept"),
+        "the body holds the call's input",
+    );
     let lowering_input = ok(body.copy(at_name..at_name + 1), "the input copies");
     for (keying, want_runs) in [(Keying::One, 1), (Keying::PlantedWithPlace, 2)] {
         let mut kept = Vec::new();
@@ -540,13 +631,21 @@ fn a_kept_entry_carries_its_token_record() {
         Expanded::NeedsExpanded(_) => panic!("the call is not eager"),
     };
     let sources = SourceIndexes::of(&def, &call);
-    let entry = ok(write_entry( &Asked::new(), &expansion, &sources.maps()), "an entry");
+    let entry = ok(write_entry(&Asked::new(), &expansion, &sources.maps()), "an entry");
     let aligned = Aligned::copy_from(&entry);
     let opened = ok(KeptEntry::open(&aligned), "the entry opens");
     let tokens = ok(opened.tokens(), "the token record opens in place");
-    let want = ok(expansion.token_record( &sources.maps()), "its tokens make a token record");
-    let want_view = ok(blaze_tokens::Tokens::open(&Aligned::copy_from(&want)).map(|v| (v.len(), v.digest(v.all()))), "the record opens");
-    assert_eq!((tokens.len(), tokens.digest(tokens.all())), want_view, "the entry's token record is not the expansion's");
+    let want = ok(expansion.token_record(&sources.maps()), "its tokens make a token record");
+    let want_view = ok(
+        blaze_tokens::Tokens::open(&Aligned::copy_from(&want))
+            .map(|v| (v.len(), v.digest(v.all()))),
+        "the record opens",
+    );
+    assert_eq!(
+        (tokens.len(), tokens.digest(tokens.all())),
+        want_view,
+        "the entry's token record is not the expansion's"
+    );
     assert_eq!(ok(opened.expansion(), "the expansion reads"), expansion);
     assert_eq!((entry.len() - want.len()) % 16, 0, "the token record is not at a multiple of 16");
     println!("kept entry: token record of {} tokens opens in place, equal", tokens.len());

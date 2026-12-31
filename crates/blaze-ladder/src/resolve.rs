@@ -7,7 +7,6 @@
 //! A written path's leading `crate`, `self`, `super` and `::` are read by the library's
 //! `to_path_head`, so a path means here what it means to the library.
 
-
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_scope::names::{PathError, Unheld, Why, Written};
 use blaze_scope::resolve::Names;
@@ -40,14 +39,20 @@ pub enum Kind {
     TraitAlias,
     TypeAlias,
     /// An enum's variant: the enum and the variant's index in it.
-    Variant { adt: ItemKey, index: u32 },
+    Variant {
+        adt: ItemKey,
+        index: u32,
+    },
     Macro,
     /// A builtin type (`bool`, `u8`, `str`): its name, as the names library files it
     /// (`blaze_scope::BUILTIN_TYPES`).
     Builtin(&'static str),
     /// blaze's arbitrary-width integer (`i80`, `u24`, under `#![blaze::arbitrary_ints]`), as
     /// the names library files it (`blaze_scope::Builtin::Int`).
-    WideInt { signed: bool, bits: u8 },
+    WideInt {
+        signed: bool,
+        bits: u8,
+    },
     /// An outline entry of a kind a path does not name as a value or a type (an extern crate
     /// names its root module, so it is [`Kind::Module`]).
     Other(ItemDetail),
@@ -76,7 +81,10 @@ impl core::fmt::Display for ResolveError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ResolveError::Path(e) => write!(f, "{e}"),
-            ResolveError::NoText { key } => write!(f, "the names library named the item {key:x}, which has no text and is no variant"),
+            ResolveError::NoText { key } => write!(
+                f,
+                "the names library named the item {key:x}, which has no text and is no variant"
+            ),
         }
     }
 }
@@ -96,7 +104,13 @@ pub type Resolver<'n> = Paths<&'n Names<'n>>;
 impl<'n, S: NamesSource<'n>> Paths<S> {
     /// `segments` written in `module` (with a leading `::` when `abs`), its last segment looked
     /// up in `ns` and then in the other namespace.
-    pub fn path(&self, module: ItemKey, abs: bool, segments: &[&str], ns: Ns) -> Result<Target, ResolveError> {
+    pub fn path(
+        &self,
+        module: ItemKey,
+        abs: bool,
+        segments: &[&str],
+        ns: Ns,
+    ) -> Result<Target, ResolveError> {
         self.path_with(module, None, abs, segments, ns)
     }
 
@@ -104,7 +118,14 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     /// naming `dollar` (the crate of its token's
     /// mark: blaze-zir `mark_site::site_of`'s `dollar_crate`); `None`: the crate `module`
     /// is in, the only answer a path of no expansion has.
-    pub(crate) fn path_with(&self, module: ItemKey, dollar: Option<CrateItemKey>, abs: bool, segments: &[&str], ns: Ns) -> Result<Target, ResolveError> {
+    pub(crate) fn path_with(
+        &self,
+        module: ItemKey,
+        dollar: Option<CrateItemKey>,
+        abs: bool,
+        segments: &[&str],
+        ns: Ns,
+    ) -> Result<Target, ResolveError> {
         let krate = match dollar {
             Some(k) => k,
             None => self.krate_key(module)?,
@@ -117,7 +138,8 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
         if let (Some(k), false, Some(&"crate")) = (dollar, abs, segments.first()) {
             kind = blaze_surface::PathKind::DollarCrate(k);
         }
-        let limit = ResolveError::Path(PathError { module, at: segments.len(), why: Why::Unbounded });
+        let limit =
+            ResolveError::Path(PathError { module, at: segments.len(), why: Why::Unbounded });
         let w = Written { kind, segments: segments.get(skip..).ok_or(limit)? };
         // The segments `to_path` read as the path's head (`crate`, `self`, `super`): counted in
         // the path as WRITTEN, in a refusal's segment as in `consumed` below, so `at` indexes
@@ -134,30 +156,49 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
             Ns::Value => Namespace::Types,
         };
         let found = match self.names.walk(module, first, w) {
-            Err(PathError { at, why: Why::NotFound, .. }) if at.checked_add(1) == Some(w.segments.len()) => {
+            Err(PathError { at, why: Why::NotFound, .. })
+                if at.checked_add(1) == Some(w.segments.len()) =>
+            {
                 self.names.walk(module, other, w)
             }
             // `E::V` asked as a value that stops at the enum `E`: a struct-like variant is in
             // the type namespace only (the Reference, "Namespaces"; "Struct expressions": its
             // path names the variant), so the whole path is asked there; a value answer that
             // is not a variant stays as it was (`E::assoc_fn` is type-relative).
-            Ok(f) if ns == Ns::Value && f.def.kind == DefKind::Enum && f.consumed.checked_add(1) == Some(w.segments.len()) => {
+            Ok(f)
+                if ns == Ns::Value
+                    && f.def.kind == DefKind::Enum
+                    && f.consumed.checked_add(1) == Some(w.segments.len()) =>
+            {
                 match self.names.walk(module, Namespace::Types, w) {
-                    Ok(t) if t.consumed == w.segments.len() && !self.names.has_text(t.def.key) => Ok(t),
+                    Ok(t) if t.consumed == w.segments.len() && !self.names.has_text(t.def.key) => {
+                        Ok(t)
+                    }
                     Ok(_) | Err(_) => Ok(f),
                 }
             }
             r => r,
         }
         .map_err(|e| ResolveError::Path(PathError { at: e.at.saturating_add(head), ..e }))?;
-        let consumed = u32::try_from(found.consumed.checked_add(head).ok_or(limit)?).map_err(|_| limit)?;
+        let consumed =
+            u32::try_from(found.consumed.checked_add(head).ok_or(limit)?).map_err(|_| limit)?;
         // A variant is no item of a module: its enum is the prefix one segment shorter.
-        if !self.names.has_text(found.def.key) && found.def.kind != DefKind::Module && found.consumed >= 2 {
-            let prefix = Written { kind: w.kind, segments: w.segments.get(..found.consumed - 1).ok_or(limit)? };
+        if !self.names.has_text(found.def.key)
+            && found.def.kind != DefKind::Module
+            && found.consumed >= 2
+        {
+            let prefix = Written {
+                kind: w.kind,
+                segments: w.segments.get(..found.consumed - 1).ok_or(limit)?,
+            };
             if let Ok(e) = self.names.walk(module, Namespace::Types, prefix) {
                 if e.def.kind == DefKind::Enum {
                     if let Some(index) = self.variant_index(e.def.key, found.def.key) {
-                        return Ok(Target { key: found.def.key, kind: Kind::Variant { adt: e.def.key, index }, consumed });
+                        return Ok(Target {
+                            key: found.def.key,
+                            kind: Kind::Variant { adt: e.def.key, index },
+                            consumed,
+                        });
                     }
                 }
             }
@@ -171,7 +212,14 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     /// the path stops at a prefix; every other answer is the library's error: a scope not read
     /// yet (`NotRead`, a lazy front end's Need, passed up in its typed form), a refused macro
     /// call, a private or ambiguous binding, a crate key that could not be read.
-    pub(crate) fn resolves_exact(&self, module: ItemKey, dollar: Option<CrateItemKey>, abs: bool, segments: &[&str], ns: Ns) -> Result<bool, ResolveError> {
+    pub(crate) fn resolves_exact(
+        &self,
+        module: ItemKey,
+        dollar: Option<CrateItemKey>,
+        abs: bool,
+        segments: &[&str],
+        ns: Ns,
+    ) -> Result<bool, ResolveError> {
         let krate = match dollar {
             Some(k) => k,
             None => self.krate_key(module)?,
@@ -206,10 +254,11 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
         }
         if blaze_scope::is_builtin_type(def.key) {
             return match blaze_scope::builtin_of(def.key) {
-                Some(blaze_scope::Builtin::Named(n)) | Some(blaze_scope::Builtin::SmallFloat(n)) => {
-                    Ok(Kind::Builtin(n))
+                Some(blaze_scope::Builtin::Named(n))
+                | Some(blaze_scope::Builtin::SmallFloat(n)) => Ok(Kind::Builtin(n)),
+                Some(blaze_scope::Builtin::Int { signed, bits }) => {
+                    Ok(Kind::WideInt { signed, bits })
                 }
-                Some(blaze_scope::Builtin::Int { signed, bits }) => Ok(Kind::WideInt { signed, bits }),
                 None => Err(ResolveError::NoText { key: def.key }),
             };
         }
@@ -235,8 +284,14 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
             ItemKind::TypeAlias => Kind::TypeAlias,
             ItemKind::Module | ItemKind::ExternCrate => Kind::Module,
             ItemKind::MacroRules | ItemKind::Macro2 => Kind::Macro,
-            ItemKind::Impl | ItemKind::Use | ItemKind::Variant | ItemKind::Field | ItemKind::ExternBlock
-            | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => {
+            ItemKind::Impl
+            | ItemKind::Use
+            | ItemKind::Variant
+            | ItemKind::Field
+            | ItemKind::ExternBlock
+            | ItemKind::MacroCall
+            | ItemKind::Error
+            | ItemKind::Unhandled => {
                 Kind::Other(self.detail(def.key).ok_or(ResolveError::NoText { key: def.key })?)
             }
         })
@@ -268,10 +323,19 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
 
     /// The definition the macro path `segments` written in `module` names, as the names
     /// library holds it (`None`: a definition with no source record).
-    pub fn macro_body(&self, module: ItemKey, abs: bool, segments: &[&str]) -> Result<Option<blaze_scope::task::MacroBody<'n>>, ResolveError> {
+    pub fn macro_body(
+        &self,
+        module: ItemKey,
+        abs: bool,
+        segments: &[&str],
+    ) -> Result<Option<blaze_scope::task::MacroBody<'n>>, ResolveError> {
         let krate = self.krate_key(module)?;
         let (kind, skip) = to_path_head(abs, segments, None, krate);
-        let rest = segments.get(skip..).ok_or(ResolveError::Path(PathError { module, at: skip, why: Why::Unbounded }))?;
+        let rest = segments.get(skip..).ok_or(ResolveError::Path(PathError {
+            module,
+            at: skip,
+            why: Why::Unbounded,
+        }))?;
         let w = Written { kind, segments: rest };
         self.names.macro_body_of(module, w).map_err(ResolveError::Path)
     }
@@ -279,7 +343,11 @@ impl<'n, S: NamesSource<'n>> Paths<S> {
     /// The crate key of the crate `module` is in; a module of no crate the names hold is the
     /// library's `NotRead`.
     fn krate_key(&self, module: ItemKey) -> Result<CrateItemKey, ResolveError> {
-        let not_read = ResolveError::Path(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } });
+        let not_read = ResolveError::Path(PathError {
+            module,
+            at: 0,
+            why: Why::NotRead { module, layer: Unheld::Step },
+        });
         match self.names.crate_of(module) {
             Some(c) => self.names.crate_key(c).ok_or(not_read),
             None => Err(not_read),

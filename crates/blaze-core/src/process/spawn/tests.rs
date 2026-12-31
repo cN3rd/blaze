@@ -8,7 +8,10 @@ mod path {
     };
 
     /// The test's directory, and the guard that removes it when the test ends.
-    struct Dir { path: PathBuf, _guard: crate::temp::TempDir }
+    struct Dir {
+        path: PathBuf,
+        _guard: crate::temp::TempDir,
+    }
 
     impl Dir {
         fn new(name: &str) -> Dir {
@@ -44,11 +47,19 @@ mod path {
         let local = dir.tool("blaze-path-tool", "local");
         for path in ["tools", "missing:tools", "tools:missing"] {
             let env = [("PATH".into(), path.into())];
-            assert_eq!(crate::ok(resolved("blaze-path-tool", &env, &dir.path)), nested, "PATH={path}");
+            assert_eq!(
+                crate::ok(resolved("blaze-path-tool", &env, &dir.path)),
+                nested,
+                "PATH={path}"
+            );
         }
         for path in ["", ":missing", "missing:", "missing::other"] {
             let env = [("PATH".into(), path.into())];
-            assert_eq!(crate::ok(resolved("blaze-path-tool", &env, &dir.path)), local, "PATH={path}");
+            assert_eq!(
+                crate::ok(resolved("blaze-path-tool", &env, &dir.path)),
+                local,
+                "PATH={path}"
+            );
         }
     }
 
@@ -62,6 +73,4 @@ mod path {
         );
         assert_eq!(crate::ok(resolved("/bin/sh", &[], Path::new("/"))), Path::new("/bin/sh"));
     }
-
 }
-

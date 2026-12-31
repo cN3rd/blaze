@@ -27,14 +27,14 @@
 //! the fifo holds `workers` tokens and an idle blaze lends RocksDB every core.
 
 use core::num::NonZeroU32;
+use std::{
+    fs::File,
+    io::{Error as IoError, ErrorKind, Read, Write},
+};
 #[cfg(unix)]
 use std::{
     fs::OpenOptions,
     os::unix::fs::{DirBuilderExt, FileTypeExt, OpenOptionsExt, PermissionsExt},
-};
-use std::{
-    fs::File,
-    io::{Error as IoError, ErrorKind, Read, Write},
 };
 
 use blaze_build_script::Jobs;
@@ -78,10 +78,19 @@ pub enum JobserverError {
 impl core::fmt::Display for JobserverError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            JobserverError::Io { path, what, error } => write!(f, "{path}: {what}: {error} (the command's jobserver, jobserver.rs)"),
-            JobserverError::NotFifo { path } => write!(f, "{path}: not the fifo this command made for its jobserver (jobserver.rs)"),
-            JobserverError::Ended { path, why } => write!(f, "{path}: the command's jobserver is ended: {why} (jobserver.rs)"),
-            JobserverError::Busy { path } => write!(f, "{path}: the command's jobserver lock was held past {LOCK_MOST:?}, though only non-blocking calls hold it (jobserver.rs, rule 18)"),
+            JobserverError::Io { path, what, error } => {
+                write!(f, "{path}: {what}: {error} (the command's jobserver, jobserver.rs)")
+            }
+            JobserverError::NotFifo { path } => {
+                write!(f, "{path}: not the fifo this command made for its jobserver (jobserver.rs)")
+            }
+            JobserverError::Ended { path, why } => {
+                write!(f, "{path}: the command's jobserver is ended: {why} (jobserver.rs)")
+            }
+            JobserverError::Busy { path } => write!(
+                f,
+                "{path}: the command's jobserver lock was held past {LOCK_MOST:?}, though only non-blocking calls hold it (jobserver.rs, rule 18)"
+            ),
         }
     }
 }
@@ -119,7 +128,11 @@ pub struct Jobserver {
 
 impl core::fmt::Debug for Jobserver {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Jobserver").field("fifo", &self.fifo).field("workers", &self.workers).field("tokens", &self.tokens).finish()
+        f.debug_struct("Jobserver")
+            .field("fifo", &self.fifo)
+            .field("workers", &self.workers)
+            .field("tokens", &self.tokens)
+            .finish()
     }
 }
 
@@ -153,7 +166,10 @@ fn fill(mut file: &File, count: u32, path: &str) -> Result<(), JobserverError> {
     while left > 0 {
         let n = left.min(buf.len());
         let tokens = buf.get(..n).ok_or_else(|| {
-            io(path, "writing its tokens")(IoError::new(ErrorKind::InvalidInput, "invalid token buffer length"))
+            io(path, "writing its tokens")(IoError::new(
+                ErrorKind::InvalidInput,
+                "invalid token buffer length",
+            ))
         })?;
         file.write_all(tokens).map_err(io(path, "writing its tokens"))?;
         left -= n;
@@ -178,12 +194,18 @@ impl Jobserver {
         #[cfg(unix)]
         {
             let flags = libc::O_CLOEXEC | libc::O_NOFOLLOW;
-            std::fs::DirBuilder::new().recursive(true).mode(0o700)
-                .create(&folder).map_err(io(&folder, "making the jobservers' folder"))?;
-            let directory = OpenOptions::new().read(true)
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&folder)
+                .map_err(io(&folder, "making the jobservers' folder"))?;
+            let directory = OpenOptions::new()
+                .read(true)
                 .custom_flags(flags | libc::O_DIRECTORY)
-                .open(&folder).map_err(io(&folder, "opening the jobservers' folder"))?;
-            directory.set_permissions(std::fs::Permissions::from_mode(0o700))
+                .open(&folder)
+                .map_err(io(&folder, "opening the jobservers' folder"))?;
+            directory
+                .set_permissions(std::fs::Permissions::from_mode(0o700))
                 .map_err(io(&folder, "making the jobservers' folder its owner's alone"))?;
             match std::fs::remove_file(&fifo) {
                 Ok(()) => {}
@@ -193,12 +215,19 @@ impl Jobserver {
             let text = std::ffi::CString::new(fifo.as_bytes()).map_err(|error| {
                 io(&fifo, "encoding the fifo path")(IoError::new(ErrorKind::InvalidInput, error))
             })?;
-            rustix::fs::mkfifoat(rustix::fs::CWD, text.as_c_str(), rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR)
-                .map_err(|errno| io(&fifo, "making the fifo")(std::io::Error::from(errno)))?;
+            rustix::fs::mkfifoat(
+                rustix::fs::CWD,
+                text.as_c_str(),
+                rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+            )
+            .map_err(|errno| io(&fifo, "making the fifo")(std::io::Error::from(errno)))?;
             // Read and write: an open of a fifo for one side alone waits for the other.
-            let file = OpenOptions::new().read(true).write(true)
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
                 .custom_flags(flags | libc::O_NONBLOCK)
-                .open(&fifo).map_err(io(&fifo, "opening the fifo"))?;
+                .open(&fifo)
+                .map_err(io(&fifo, "opening the fifo"))?;
             let kind = file.metadata().map_err(io(&fifo, "looking at the opened fifo"))?;
             if !kind.file_type().is_fifo() {
                 return Err(JobserverError::NotFifo { path: fifo });
@@ -215,7 +244,12 @@ impl Jobserver {
                 run_seq: core::sync::atomic::AtomicU64::new(0),
                 workers: opts.workers,
                 tokens,
-                state: Mutex::new(State { file: Some(file), running: 0, restored: 0, broken: None }),
+                state: Mutex::new(State {
+                    file: Some(file),
+                    running: 0,
+                    restored: 0,
+                    broken: None,
+                }),
             })
         }
     }
@@ -244,7 +278,9 @@ impl Jobserver {
 
     /// The state, its lock waited for at most [`LOCK_MOST`] (rule 18).
     fn state(&self) -> Result<MutexGuard<'_, State>, JobserverError> {
-        self.state.try_lock_for(LOCK_MOST).ok_or_else(|| JobserverError::Busy { path: self.fifo.clone() })
+        self.state
+            .try_lock_for(LOCK_MOST)
+            .ok_or_else(|| JobserverError::Busy { path: self.fifo.clone() })
     }
 
     /// Tokens written back by count so far (each a token a child exited holding).
@@ -260,10 +296,16 @@ impl Jobserver {
             return Err(JobserverError::Ended { path: self.fifo.clone(), why: why.clone() });
         }
         if state.file.is_none() {
-            return Err(JobserverError::Ended { path: self.fifo.clone(), why: "the command is over".to_owned() });
+            return Err(JobserverError::Ended {
+                path: self.fifo.clone(),
+                why: "the command is over".to_owned(),
+            });
         }
         state.running = state.running.checked_add(1).ok_or_else(|| {
-            io(&self.fifo, "lending the fifo")(IoError::new(ErrorKind::WouldBlock, "too many outstanding native runs"))
+            io(&self.fifo, "lending the fifo")(IoError::new(
+                ErrorKind::WouldBlock,
+                "too many outstanding native runs",
+            ))
         })?;
         Ok(Lent { server: self, ended: false })
     }
@@ -290,9 +332,13 @@ impl Jobserver {
         };
         // Every token blaze holds goes back: what was found, and what a child kept. More than
         // were made (a child that wrote what it never took) is cut back to the count.
-        let kept = u32::try_from(u64::from(self.tokens).saturating_sub(found)).map_err(|error| {
-            io(&self.fifo, "counting missing tokens")(IoError::new(ErrorKind::InvalidData, error))
-        })?;
+        let kept =
+            u32::try_from(u64::from(self.tokens).saturating_sub(found)).map_err(|error| {
+                io(&self.fifo, "counting missing tokens")(IoError::new(
+                    ErrorKind::InvalidData,
+                    error,
+                ))
+            })?;
         let Some(restored) = state.restored.checked_add(u64::from(kept)) else {
             let why = "restored token count overflow".to_owned();
             state.broken = Some(why.clone());
@@ -318,7 +364,9 @@ impl Jobserver {
         match std::fs::remove_file(&self.fifo) {
             Ok(()) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(io(&self.fifo, "removing the fifo at the command's end")(error)),
+            Err(error) => {
+                return Err(io(&self.fifo, "removing the fifo at the command's end")(error));
+            }
         }
         drop(state.file.take());
         Ok(())

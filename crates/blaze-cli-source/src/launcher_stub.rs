@@ -5,9 +5,9 @@
 //! - `test_bins.rs` (`CARGO_BIN_EXE_*` launcher stubs for `blaze test`), and
 //! - `engine_export.rs` + `jit_exec.rs` (default JIT-on-call `blaze build` executables).
 
+use blaze_tool_rt::home::HomeRoot;
 use core::fmt::{self, Write as _};
 use std::string::String;
-use blaze_tool_rt::home::HomeRoot;
 
 pub use crate::source_io::ReadFileError;
 pub use crate::source_io::read_host_file_bytes as read_file_bytes;
@@ -39,7 +39,13 @@ pub fn decode_patched_slot(slot: &[u8]) -> Option<&[u8]> {
         return None;
     }
     let len_bytes = slot.get(32..36)?;
-    let len = usize::try_from(u32::from_le_bytes([len_bytes[0], len_bytes[1], len_bytes[2], len_bytes[3]])).ok()?;
+    let len = usize::try_from(u32::from_le_bytes([
+        len_bytes[0],
+        len_bytes[1],
+        len_bytes[2],
+        len_bytes[3],
+    ]))
+    .ok()?;
     let end = STUB_SLOT_HEADER.checked_add(len)?;
     if end > STUB_SLOT_SIZE || end > slot.len() {
         return None;
@@ -96,19 +102,27 @@ pub fn encode_patched_slot(slot: &mut [u8], payload: &[u8]) -> Result<(), &'stat
     if payload.len() > cap {
         return Err("stub configuration exceeds 16 KiB embedded slot capacity");
     }
-    let len_u32 = u32::try_from(payload.len()).map_err(|_| "stub configuration length exceeds u32")?;
-    let payload_end = STUB_SLOT_HEADER.checked_add(payload.len()).ok_or("slot payload length overflow")?;
+    let len_u32 =
+        u32::try_from(payload.len()).map_err(|_| "stub configuration length exceeds u32")?;
+    let payload_end =
+        STUB_SLOT_HEADER.checked_add(payload.len()).ok_or("slot payload length overflow")?;
     slot.get_mut(..16).ok_or("short slot magic")?.copy_from_slice(STUB_SLOT_MAGIC);
     slot.get_mut(16..32).ok_or("short slot tag")?.copy_from_slice(STUB_SLOT_PATCHED);
     slot.get_mut(32..36).ok_or("short slot length")?.copy_from_slice(&len_u32.to_le_bytes());
-    slot.get_mut(STUB_SLOT_HEADER..payload_end).ok_or("short slot payload")?.copy_from_slice(payload);
+    slot.get_mut(STUB_SLOT_HEADER..payload_end)
+        .ok_or("short slot payload")?
+        .copy_from_slice(payload);
     slot.get_mut(payload_end..).ok_or("short slot padding")?.fill(0);
     Ok(())
 }
 
 /// Patches `EMBEDDED_STUB_SLOT` at `slot_offset` with the active tag, LE length, and UTF-8
 /// `payload`, zeroing any remaining bytes in the 16 KiB slot.
-pub fn patch_stub_slot(bytes: &mut [u8], slot_offset: usize, payload: &[u8]) -> Result<(), &'static str> {
+pub fn patch_stub_slot(
+    bytes: &mut [u8],
+    slot_offset: usize,
+    payload: &[u8],
+) -> Result<(), &'static str> {
     let end = slot_offset.checked_add(STUB_SLOT_SIZE).ok_or("slot offset overflow")?;
     let slot = bytes.get_mut(slot_offset..end).ok_or("slot slice out of bounds")?;
     encode_patched_slot(slot, payload)
@@ -260,7 +274,8 @@ pub fn inspect_macho_fast_resign(
             return None;
         }
         let hashes_start = cd_off.checked_add(hash_offset)?;
-        let hashes_end = hashes_start.checked_add(n_code_slots.checked_mul(blaze_export::sign::HASH)?)?;
+        let hashes_end =
+            hashes_start.checked_add(n_code_slots.checked_mul(blaze_export::sign::HASH)?)?;
         if hashes_end > sig_end {
             return None;
         }
@@ -283,7 +298,7 @@ pub fn inspect_macho_fast_resign(
 pub fn resign_macho_after_patch(
     bytes: &mut std::vec::Vec<u8>,
     slot_offset: usize,
-    slot_len: usize
+    slot_len: usize,
 ) -> Result<(), &'static str> {
     const MH_MAGIC_64: u32 = 0xFEED_FACF;
     const LC_SEGMENT_64: u32 = 0x19;
@@ -291,7 +306,8 @@ pub fn resign_macho_after_patch(
     const ARM64_PAGE: u64 = 16 * 1024;
 
     if let Some(fast) = inspect_macho_fast_resign(bytes.as_slice(), slot_offset, slot_len)? {
-        let hashes_start = usize::try_from(fast.page_hashes_off).map_err(|_| "hash offset overflow")?;
+        let hashes_start =
+            usize::try_from(fast.page_hashes_off).map_err(|_| "hash offset overflow")?;
         let page = usize::try_from(fast.page_size).map_err(|_| "page size overflow")?;
         let code_limit = usize::try_from(fast.codesig_off).map_err(|_| "code limit overflow")?;
         let patch_end = slot_offset.checked_add(slot_len).ok_or("slot end overflow")?;
@@ -305,10 +321,9 @@ pub fn resign_macho_after_patch(
             let dst_off = hashes_start
                 .checked_add(p.checked_mul(blaze_export::sign::HASH).ok_or("hash slot overflow")?)
                 .ok_or("hash dst overflow")?;
-            let dst_end = dst_off.checked_add(blaze_export::sign::HASH).ok_or("hash slot overflow")?;
-            let dst = bytes
-                .get_mut(dst_off..dst_end)
-                .ok_or("hash slot out of bounds")?;
+            let dst_end =
+                dst_off.checked_add(blaze_export::sign::HASH).ok_or("hash slot overflow")?;
+            let dst = bytes.get_mut(dst_off..dst_end).ok_or("hash slot out of bounds")?;
             dst.copy_from_slice(&digest);
         }
         return Ok(());
@@ -329,7 +344,8 @@ pub fn resign_macho_after_patch(
     let mut cursor = 32usize;
     for _ in 0..ncmds {
         let cmd = read_le32(bytes.as_slice(), cursor).ok_or("truncated load command")?;
-        let cmdsize = read_le32(bytes.as_slice(), cursor + 4).ok_or("truncated load command size")?;
+        let cmdsize =
+            read_le32(bytes.as_slice(), cursor + 4).ok_or("truncated load command size")?;
         let cmdsize_usize = usize::try_from(cmdsize).map_err(|_| "cmdsize overflow")?;
         let next = cursor.checked_add(cmdsize_usize).ok_or("load command cursor overflow")?;
         if next > cmds_end {
@@ -340,12 +356,15 @@ pub fn resign_macho_after_patch(
             if segname.starts_with(b"__TEXT\0") {
                 text_filesize = read_le64(bytes.as_slice(), cursor + 48);
             } else if segname.starts_with(b"__LINKEDIT\0") {
-                let fileoff = read_le64(bytes.as_slice(), cursor + 40).ok_or("truncated __LINKEDIT")?;
+                let fileoff =
+                    read_le64(bytes.as_slice(), cursor + 40).ok_or("truncated __LINKEDIT")?;
                 linkedit = Some((cursor, fileoff));
             }
         } else if cmd == LC_CODE_SIGNATURE && cmdsize_usize >= 16 {
-            let dataoff = read_le32(bytes.as_slice(), cursor + 8).ok_or("truncated LC_CODE_SIGNATURE")?;
-            let datasize = read_le32(bytes.as_slice(), cursor + 12).ok_or("truncated LC_CODE_SIGNATURE")?;
+            let dataoff =
+                read_le32(bytes.as_slice(), cursor + 8).ok_or("truncated LC_CODE_SIGNATURE")?;
+            let datasize =
+                read_le32(bytes.as_slice(), cursor + 12).ok_or("truncated LC_CODE_SIGNATURE")?;
             sig_cmd = Some((
                 cursor,
                 usize::try_from(dataoff).map_err(|_| "sig dataoff overflow")?,
@@ -355,7 +374,8 @@ pub fn resign_macho_after_patch(
         cursor = next;
     }
 
-    let (sig_cmd_off, sig_off, sig_size) = sig_cmd.ok_or("launcher Mach-O has no LC_CODE_SIGNATURE")?;
+    let (sig_cmd_off, sig_off, sig_size) =
+        sig_cmd.ok_or("launcher Mach-O has no LC_CODE_SIGNATURE")?;
     let sig_end = sig_off.checked_add(sig_size).ok_or("LC_CODE_SIGNATURE bounds overflow")?;
 
     // General path: replace trailing signature blob with a fresh ad-hoc CS_CodeDirectory.
@@ -363,22 +383,31 @@ pub fn resign_macho_after_patch(
         return Err("non-ad-hoc LC_CODE_SIGNATURE is not at EOF");
     }
     let text_len = text_filesize.ok_or("launcher Mach-O has no __TEXT segment")?;
-    let (linkedit_off, linkedit_fileoff) = linkedit.ok_or("launcher Mach-O has no __LINKEDIT segment")?;
+    let (linkedit_off, linkedit_fileoff) =
+        linkedit.ok_or("launcher Mach-O has no __LINKEDIT segment")?;
     let sig_off_u64 = u64::try_from(sig_off).map_err(|_| "sig_off exceeds u64")?;
     let new_sig_len_u64 = blaze_export::sign::len("blaze-launcher", sig_off_u64);
-    let new_sig_u32 = u32::try_from(new_sig_len_u64).map_err(|_| "new signature size exceeds u32")?;
+    let new_sig_u32 =
+        u32::try_from(new_sig_len_u64).map_err(|_| "new signature size exceeds u32")?;
     let new_file_len = sig_off_u64.checked_add(new_sig_len_u64).ok_or("new file size overflow")?;
     isize::try_from(new_file_len).map_err(|_| "new file size exceeds allocation limit")?;
-    let new_linkedit_filesize = new_file_len
-        .checked_sub(linkedit_fileoff)
-        .ok_or("__LINKEDIT fileoff exceeds file size")?;
-    let new_linkedit_vmsize = new_linkedit_filesize.checked_add(ARM64_PAGE - 1)
-        .ok_or("__LINKEDIT page rounding overflow")? & !(ARM64_PAGE - 1);
-    bytes.get_mut(sig_cmd_off + 12..sig_cmd_off + 16).ok_or("truncated LC_CODE_SIGNATURE size")?
+    let new_linkedit_filesize =
+        new_file_len.checked_sub(linkedit_fileoff).ok_or("__LINKEDIT fileoff exceeds file size")?;
+    let new_linkedit_vmsize = new_linkedit_filesize
+        .checked_add(ARM64_PAGE - 1)
+        .ok_or("__LINKEDIT page rounding overflow")?
+        & !(ARM64_PAGE - 1);
+    bytes
+        .get_mut(sig_cmd_off + 12..sig_cmd_off + 16)
+        .ok_or("truncated LC_CODE_SIGNATURE size")?
         .copy_from_slice(&new_sig_u32.to_le_bytes());
-    bytes.get_mut(linkedit_off + 32..linkedit_off + 40).ok_or("truncated __LINKEDIT vmsize")?
+    bytes
+        .get_mut(linkedit_off + 32..linkedit_off + 40)
+        .ok_or("truncated __LINKEDIT vmsize")?
         .copy_from_slice(&new_linkedit_vmsize.to_le_bytes());
-    bytes.get_mut(linkedit_off + 48..linkedit_off + 56).ok_or("truncated __LINKEDIT filesize")?
+    bytes
+        .get_mut(linkedit_off + 48..linkedit_off + 56)
+        .ok_or("truncated __LINKEDIT filesize")?
         .copy_from_slice(&new_linkedit_filesize.to_le_bytes());
     bytes.truncate(sig_off);
     if !blaze_export::sign::sign(bytes, "blaze-launcher", text_len, true) {
@@ -491,7 +520,10 @@ impl LauncherGeometry {
 }
 
 #[cfg(unix)]
-fn with_cstr_path<R>(path: &str, f: impl FnOnce(&core::ffi::CStr) -> R) -> Result<R, ReadFileError> {
+fn with_cstr_path<R>(
+    path: &str,
+    f: impl FnOnce(&core::ffi::CStr) -> R,
+) -> Result<R, ReadFileError> {
     let bytes = path.as_bytes();
     let mut buf = [0u8; 4096];
     if bytes.is_empty() || bytes.len() >= buf.len() || bytes.contains(&0) {
@@ -510,7 +542,11 @@ fn with_cstr_path<R>(path: &str, f: impl FnOnce(&core::ffi::CStr) -> R) -> Resul
 }
 
 #[cfg(unix)]
-fn pread_exact(fd: &rustix::fd::OwnedFd, mut dst: &mut [u8], mut at: u64) -> Result<(), rustix::io::Errno> {
+fn pread_exact(
+    fd: &rustix::fd::OwnedFd,
+    mut dst: &mut [u8],
+    mut at: u64,
+) -> Result<(), rustix::io::Errno> {
     use rustix::io::Errno;
 
     while !dst.is_empty() {
@@ -528,7 +564,11 @@ fn pread_exact(fd: &rustix::fd::OwnedFd, mut dst: &mut [u8], mut at: u64) -> Res
 }
 
 #[cfg(unix)]
-fn pwrite_all(fd: &rustix::fd::OwnedFd, mut src: &[u8], mut at: u64) -> Result<(), rustix::io::Errno> {
+fn pwrite_all(
+    fd: &rustix::fd::OwnedFd,
+    mut src: &[u8],
+    mut at: u64,
+) -> Result<(), rustix::io::Errno> {
     use rustix::io::Errno;
 
     while !src.is_empty() {
@@ -570,9 +610,9 @@ impl<'a> ExpectedLauncher<'a> {
 
     #[cfg(unix)]
     fn probe_fd(&self, fd: &rustix::fd::OwnedFd) -> Result<OutputProbe, rustix::io::Errno> {
-
         let st = rustix::fs::fstat(fd)?;
-        if st.st_mode & 0o170000 != 0o100000 || usize::try_from(st.st_size) != Ok(self.bytes.len()) {
+        if st.st_mode & 0o170000 != 0o100000 || usize::try_from(st.st_size) != Ok(self.bytes.len())
+        {
             return Ok(OutputProbe::MissingOrResized);
         }
         // The owner cannot use group/other execute bits. For a foreign file,
@@ -588,7 +628,8 @@ impl<'a> ExpectedLauncher<'a> {
             let buf = &mut scratch[..chunk.len()];
             pread_exact(fd, buf, at)?;
             hasher.update(buf);
-            at = at.checked_add(u64::try_from(chunk.len()).map_err(|_| rustix::io::Errno::IO)?)
+            at = at
+                .checked_add(u64::try_from(chunk.len()).map_err(|_| rustix::io::Errno::IO)?)
                 .ok_or(rustix::io::Errno::IO)?;
         }
         if *hasher.finalize().as_bytes() == self.digest {
@@ -630,7 +671,9 @@ impl<'a> ExpectedLauncher<'a> {
     ) -> Result<OutputProbe, ReadFileError> {
         let bytes = match std::fs::read(path) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(OutputProbe::MissingOrResized),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(OutputProbe::MissingOrResized);
+            }
             Err(_) => return Err(ReadFileError::Os(rustix::io::Errno::IO)),
         };
         if bytes.len() != self.bytes.len() {
@@ -639,8 +682,11 @@ impl<'a> ExpectedLauncher<'a> {
         if *blake3::hash(&bytes).as_bytes() == self.digest {
             return Ok(OutputProbe::Identical);
         }
-        let off = usize::try_from(slot_off).map_err(|_| ReadFileError::Os(rustix::io::Errno::INVAL))?;
-        let slot = bytes.get(off..off.saturating_add(STUB_SLOT_SIZE)).ok_or(ReadFileError::Os(rustix::io::Errno::INVAL))?;
+        let off =
+            usize::try_from(slot_off).map_err(|_| ReadFileError::Os(rustix::io::Errno::INVAL))?;
+        let slot = bytes
+            .get(off..off.saturating_add(STUB_SLOT_SIZE))
+            .ok_or(ReadFileError::Os(rustix::io::Errno::INVAL))?;
         old_slot.copy_from_slice(slot);
         Ok(OutputProbe::Different)
     }
@@ -687,8 +733,7 @@ fn remove_staged(path: &str) -> Result<(), ReadFileError> {
 
 #[cfg(unix)]
 fn cleanup(path: &str) {
-    if let Err(_) = remove_staged(path) {
-    }
+    if let Err(_) = remove_staged(path) {}
 }
 
 /// Atomically writes a 128-byte [`LauncherGeometry`] sidecar via sibling temp + `rename_at`.
@@ -704,7 +749,10 @@ pub fn write_geometry_sidecar(
     let tmp = &path;
     remove_staged(tmp.as_str())?;
     let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-    let fd = with_cstr_path(tmp.as_str(), |p| fs::openat(fs::CWD, p, flags, Mode::from_bits_truncate(0o644)))?.map_err(ReadFileError::Os)?;
+    let fd = with_cstr_path(tmp.as_str(), |p| {
+        fs::openat(fs::CWD, p, flags, Mode::from_bits_truncate(0o644))
+    })?
+    .map_err(ReadFileError::Os)?;
     let encoded = geom.encode();
     if let Err(errno) = pwrite_all(&fd, &encoded, 0) {
         drop(fd);
@@ -784,14 +832,28 @@ impl fmt::Display for ClonePatchError {
             ClonePatchError::InvalidPath => f.write_str("invalid launcher or output path"),
             ClonePatchError::Slot(msg) => write!(f, "patching EMBEDDED_STUB_SLOT: {msg}"),
             ClonePatchError::Clone(e) => write!(f, "cloning launcher template failed: {e}"),
-            ClonePatchError::Copy(e) => write!(f, "copying launcher template on non-CoW filesystem failed: {e}"),
-            ClonePatchError::Open(e) => write!(f, "opening staged launcher binary O_RDWR failed: {e}"),
-            ClonePatchError::WriteSlot(e) => write!(f, "pwrite of 16 KiB EMBEDDED_STUB_SLOT failed: {e}"),
+            ClonePatchError::Copy(e) => {
+                write!(f, "copying launcher template on non-CoW filesystem failed: {e}")
+            }
+            ClonePatchError::Open(e) => {
+                write!(f, "opening staged launcher binary O_RDWR failed: {e}")
+            }
+            ClonePatchError::WriteSlot(e) => {
+                write!(f, "pwrite of 16 KiB EMBEDDED_STUB_SLOT failed: {e}")
+            }
             ClonePatchError::Verify(e) => write!(f, "verifying staged launcher failed: {e}"),
-            ClonePatchError::ImageMismatch => f.write_str("staged launcher differs from the signed image"),
-            ClonePatchError::WriteHashes(e) => write!(f, "pwrite of Mach-O CodeDirectory SHA-256 delta hashes failed: {e}"),
-            ClonePatchError::Chmod(e) => write!(f, "fchmod 0755 on staged launcher binary failed: {e}"),
-            ClonePatchError::Rename(e) => write!(f, "atomic rename of staged launcher binary failed: {e}"),
+            ClonePatchError::ImageMismatch => {
+                f.write_str("staged launcher differs from the signed image")
+            }
+            ClonePatchError::WriteHashes(e) => {
+                write!(f, "pwrite of Mach-O CodeDirectory SHA-256 delta hashes failed: {e}")
+            }
+            ClonePatchError::Chmod(e) => {
+                write!(f, "fchmod 0755 on staged launcher binary failed: {e}")
+            }
+            ClonePatchError::Rename(e) => {
+                write!(f, "atomic rename of staged launcher binary failed: {e}")
+            }
         }
     }
 }
@@ -800,15 +862,22 @@ impl fmt::Display for ClonePatchError {
 /// in memory), used ONLY when `clonefile`/`FICLONE` returns `EXDEV` or `ENOTSUP`/`EOPNOTSUPP`.
 #[cfg(unix)]
 fn copy_file_streaming(from_path: &str, to_path: &str) -> Result<(), ClonePatchError> {
-    use rustix::{fs::{self, Mode, OFlags}, io::Errno};
+    use rustix::{
+        fs::{self, Mode, OFlags},
+        io::Errno,
+    };
 
-    let src = with_cstr_path(from_path, |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()))
-        .map_err(|_| ClonePatchError::InvalidPath)?
-        .map_err(ClonePatchError::Copy)?;
+    let src = with_cstr_path(from_path, |p| {
+        fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+    })
+    .map_err(|_| ClonePatchError::InvalidPath)?
+    .map_err(ClonePatchError::Copy)?;
     let dst_flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-    let dst = with_cstr_path(to_path, |p| fs::openat(fs::CWD, p, dst_flags, Mode::from_bits_truncate(0o755)))
-        .map_err(|_| ClonePatchError::InvalidPath)?
-        .map_err(ClonePatchError::Copy)?;
+    let dst = with_cstr_path(to_path, |p| {
+        fs::openat(fs::CWD, p, dst_flags, Mode::from_bits_truncate(0o755))
+    })
+    .map_err(|_| ClonePatchError::InvalidPath)?
+    .map_err(ClonePatchError::Copy)?;
     let mut buf = [0u8; 64 * 1024];
     loop {
         match rustix::io::read(&src, &mut buf) {
@@ -842,18 +911,23 @@ fn write_macho_delta(
     if !page.is_power_of_two() || !(1024..=65536).contains(&page) {
         return Err(ClonePatchError::Slot("invalid Mach-O hash page size"));
     }
-    let end = geom.slot_off.checked_add((STUB_SLOT_SIZE as u64))
+    let end = geom
+        .slot_off
+        .checked_add((STUB_SLOT_SIZE as u64))
         .ok_or(ClonePatchError::Slot("slot end overflow"))?;
     let hash_offset = |index: u64| {
-        index.checked_mul((blaze_export::sign::HASH as u64))
+        index
+            .checked_mul((blaze_export::sign::HASH as u64))
             .and_then(|delta| geom.page_hashes_off.checked_add(delta))
             .and_then(|off| usize::try_from(off).ok())
             .ok_or(ClonePatchError::Slot("hash table offset overflow"))
     };
     let from = hash_offset(geom.slot_off / page)?;
     let to = hash_offset((end - 1) / page + 1)?;
-    let hashes = expected.bytes.get(from..to).ok_or(ClonePatchError::Slot("hash table out of bounds"))?;
-    let offset = u64::try_from(from).map_err(|_| ClonePatchError::Slot("hash offset exceeds u64"))?;
+    let hashes =
+        expected.bytes.get(from..to).ok_or(ClonePatchError::Slot("hash table out of bounds"))?;
+    let offset =
+        u64::try_from(from).map_err(|_| ClonePatchError::Slot("hash offset exceeds u64"))?;
     pwrite_all(fd, hashes, offset).map_err(ClonePatchError::WriteHashes)
 }
 
@@ -885,38 +959,52 @@ pub fn clone_and_patch_launcher(
         return Ok(ClonePatchOutcome::NeedsFullWrite);
     }
 
-    let off = usize::try_from(geom.slot_off).map_err(|_| ClonePatchError::Slot("slot offset overflow"))?;
-    let slot = expected.bytes.get(off..off.saturating_add(STUB_SLOT_SIZE))
+    let off = usize::try_from(geom.slot_off)
+        .map_err(|_| ClonePatchError::Slot("slot offset overflow"))?;
+    let slot = expected
+        .bytes
+        .get(off..off.saturating_add(STUB_SLOT_SIZE))
         .ok_or(ClonePatchError::Slot("slot out of bounds"))?;
 
-    let path = {
-        let mut path = String::with_capacity(output_path.len().saturating_add(32));
-        match output_path.rsplit_once('/') {
-            Some((dir, file)) => write!(&mut path, "{dir}/.{file}.blaze-jit-{pid}.tmp").expect("writing to String"),
-            None => write!(&mut path, ".{output_path}.blaze-jit-{pid}.tmp").expect("writing to String"),
-        }
-        path
-    };
+    let path =
+        {
+            let mut path = String::with_capacity(output_path.len().saturating_add(32));
+            match output_path.rsplit_once('/') {
+                Some((dir, file)) => write!(&mut path, "{dir}/.{file}.blaze-jit-{pid}.tmp")
+                    .expect("writing to String"),
+                None => write!(&mut path, ".{output_path}.blaze-jit-{pid}.tmp")
+                    .expect("writing to String"),
+            }
+            path
+        };
     let tmp = &path;
 
     // Clear any stale temp file from a crashed prior run (ignore only ENOENT).
-    let clear_staged = || remove_staged(tmp.as_str()).map_err(|error| match error {
-        ReadFileError::InvalidPath => ClonePatchError::InvalidPath,
-        ReadFileError::Os(errno) => ClonePatchError::Clone(errno),
-    });
+    let clear_staged = || {
+        remove_staged(tmp.as_str()).map_err(|error| match error {
+            ReadFileError::InvalidPath => ClonePatchError::InvalidPath,
+            ReadFileError::Os(errno) => ClonePatchError::Clone(errno),
+        })
+    };
     clear_staged()?;
 
     #[cfg(target_os = "macos")]
     let cloned = {
-        let src = with_cstr_path(launcher_path, |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()))
-            .map_err(|_| ClonePatchError::InvalidPath)?
-            .map_err(ClonePatchError::Clone)?;
-        let res = with_cstr_path(tmp.as_str(), |to| fs::fclonefileat(&src, fs::CWD, to, fs::CloneFlags::empty()));
+        let src = with_cstr_path(launcher_path, |p| {
+            fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+        })
+        .map_err(|_| ClonePatchError::InvalidPath)?
+        .map_err(ClonePatchError::Clone)?;
+        let res = with_cstr_path(tmp.as_str(), |to| {
+            fs::fclonefileat(&src, fs::CWD, to, fs::CloneFlags::empty())
+        });
         match res {
             Ok(Ok(())) => {
                 // `clonefile` preserves read-only `0o555` mode from promoted `blaze self`
                 // generation binaries; make the staged clone writable before `O_RDWR`.
-                match with_cstr_path(tmp.as_str(), |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())) {
+                match with_cstr_path(tmp.as_str(), |p| {
+                    fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+                }) {
                     Ok(Ok(ro)) => {
                         if let Err(errno) = fs::fchmod(&ro, Mode::from_bits_truncate(0o755)) {
                             drop(ro);
@@ -948,13 +1036,17 @@ pub fn clone_and_patch_launcher(
     let cloned = {
         #[cfg(target_os = "linux")]
         {
-            let src = with_cstr_path(launcher_path, |p| fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty()))
-                .map_err(|_| ClonePatchError::InvalidPath)?
-                .map_err(ClonePatchError::Clone)?;
+            let src = with_cstr_path(launcher_path, |p| {
+                fs::openat(fs::CWD, p, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
+            })
+            .map_err(|_| ClonePatchError::InvalidPath)?
+            .map_err(ClonePatchError::Clone)?;
             let dst_flags = OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
-            let dst = with_cstr_path(tmp.as_str(), |p| fs::openat(fs::CWD, p, dst_flags, Mode::from_bits_truncate(0o755)))
-                .map_err(|_| ClonePatchError::InvalidPath)?
-                .map_err(ClonePatchError::Clone)?;
+            let dst = with_cstr_path(tmp.as_str(), |p| {
+                fs::openat(fs::CWD, p, dst_flags, Mode::from_bits_truncate(0o755))
+            })
+            .map_err(|_| ClonePatchError::InvalidPath)?
+            .map_err(ClonePatchError::Clone)?;
             match fs::ioctl_ficlone(&dst, &src) {
                 Ok(()) => true,
                 Err(errno) if ficlone_errno_falls_back_to_copy(errno) => {
@@ -1029,7 +1121,9 @@ pub fn clone_and_patch_launcher(
         with_cstr_path(output_path, |to| fs::renameat(fs::CWD, from, fs::CWD, to))
     });
     match renamed {
-        Ok(Ok(Ok(()))) => Ok(if cloned { ClonePatchOutcome::ClonedFast } else { ClonePatchOutcome::CopiedFast }),
+        Ok(Ok(Ok(()))) => {
+            Ok(if cloned { ClonePatchOutcome::ClonedFast } else { ClonePatchOutcome::CopiedFast })
+        }
         Ok(Ok(Err(errno))) => {
             cleanup(tmp.as_str());
             Err(ClonePatchError::Rename(errno))
@@ -1147,9 +1241,16 @@ impl fmt::Display for JitManifestError {
         match self {
             JitManifestError::NotUtf8 => f.write_str("JIT manifest bytes are not valid UTF-8"),
             JitManifestError::BadMode => f.write_str("JIT manifest is missing `mode=jit-exec`"),
-            JitManifestError::BadVersion => write!(f, "JIT manifest version is not {JIT_MANIFEST_VERSION}; rebuild with `blaze build`"),
-            JitManifestError::MissingField(name) => write!(f, "JIT manifest is missing required field `{name}`"),
-            JitManifestError::InvalidField { field, why } => write!(f, "JIT manifest field `{field}` is invalid: {why}"),
+            JitManifestError::BadVersion => write!(
+                f,
+                "JIT manifest version is not {JIT_MANIFEST_VERSION}; rebuild with `blaze build`"
+            ),
+            JitManifestError::MissingField(name) => {
+                write!(f, "JIT manifest is missing required field `{name}`")
+            }
+            JitManifestError::InvalidField { field, why } => {
+                write!(f, "JIT manifest field `{field}` is invalid: {why}")
+            }
         }
     }
 }
@@ -1160,10 +1261,13 @@ impl<T: AsRef<str>> JitBuildManifest<T> {
     pub fn encode(&self) -> String {
         let mut text = String::new();
         let out = &mut text;
-        write!(out,
+        write!(
+            out,
             "mode=jit-exec\nversion={JIT_MANIFEST_VERSION}\nblaze_hex={}\ncheckout_hex={}\n",
-            const_hex::display(self.blaze.as_ref().as_bytes()), const_hex::display(self.checkout.as_ref().as_bytes()),
-        ).expect("writing to String");
+            const_hex::display(self.blaze.as_ref().as_bytes()),
+            const_hex::display(self.checkout.as_ref().as_bytes()),
+        )
+        .expect("writing to String");
         for (key, value) in [
             ("store_home_hex", self.store_home.as_ref()),
             ("blaze_home_hex", self.blaze_home.as_ref()),
@@ -1171,26 +1275,38 @@ impl<T: AsRef<str>> JitBuildManifest<T> {
             ("sdk_root_hex", self.sdk_root.as_ref()),
         ] {
             if let Some(path) = value {
-                write!(out, "{key}={}\n", const_hex::display(path.as_ref().as_bytes())).expect("writing to String");
+                write!(out, "{key}={}\n", const_hex::display(path.as_ref().as_bytes()))
+                    .expect("writing to String");
             }
         }
         let patch_mode = match self.reflect_patches {
             blaze_proc_macro::hook::ComptimePatch::On => "on",
             blaze_proc_macro::hook::ComptimePatch::Off => "off",
         };
-        write!(out,
+        write!(
+            out,
             "cert={}\npackage_hex={}\nbin_hex={}\nmanifest_hex={}\nroot_hex={}\nedition_hex={}\n\
              scope_kind={}\nreflect_patches={patch_mode}\ntoolchain={}\nlauncher_digest={}\n",
-            const_hex::display(&self.cert), const_hex::display(self.package.as_ref().as_bytes()), const_hex::display(self.bin.as_ref().as_bytes()),
-            const_hex::display(self.manifest.as_ref().as_bytes()), const_hex::display(self.root.as_ref().as_bytes()), const_hex::display(self.edition.as_ref().as_bytes()),
-            self.scope_kind.as_str(), const_hex::display(&self.toolchain), const_hex::display(&self.launcher_digest),
-        ).expect("writing to String");
+            const_hex::display(&self.cert),
+            const_hex::display(self.package.as_ref().as_bytes()),
+            const_hex::display(self.bin.as_ref().as_bytes()),
+            const_hex::display(self.manifest.as_ref().as_bytes()),
+            const_hex::display(self.root.as_ref().as_bytes()),
+            const_hex::display(self.edition.as_ref().as_bytes()),
+            self.scope_kind.as_str(),
+            const_hex::display(&self.toolchain),
+            const_hex::display(&self.launcher_digest),
+        )
+        .expect("writing to String");
         text
     }
 
     /// The explicit home override takes precedence over the user home.
     pub fn home_root(&self) -> Option<HomeRoot<'_>> {
-        HomeRoot::resolve(self.blaze_home.as_ref().map(AsRef::as_ref), self.store_home.as_ref().map(AsRef::as_ref))
+        HomeRoot::resolve(
+            self.blaze_home.as_ref().map(AsRef::as_ref),
+            self.store_home.as_ref().map(AsRef::as_ref),
+        )
     }
 }
 
@@ -1198,9 +1314,8 @@ impl JitBuildManifest<String> {
     /// Parses and strictly validates a `JitBuildManifest` from raw UTF-8 manifest bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, JitManifestError> {
         let text = core::str::from_utf8(bytes).map_err(|_| JitManifestError::NotUtf8)?;
-        let line = |name: &'static str| {
-            text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
-        };
+        let line =
+            |name: &'static str| text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='));
         let req = |name: &'static str| line(name).ok_or(JitManifestError::MissingField(name));
 
         if line("mode") != Some("jit-exec") {
@@ -1227,23 +1342,35 @@ impl JitBuildManifest<String> {
 
         let blaze = dec_str("blaze_hex")?;
         let checkout = dec_str("checkout_hex")?;
-        let store_home = match line("store_home_hex") {
-            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "store_home_hex", why })?),
-            None => None,
-        };
-        let blaze_home = match line("blaze_home_hex") {
-            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "blaze_home_hex", why })?),
-            None => None,
-        };
+        let store_home =
+            match line("store_home_hex") {
+                Some(raw) => Some(decode_hex_str(raw).map_err(|why| {
+                    JitManifestError::InvalidField { field: "store_home_hex", why }
+                })?),
+                None => None,
+            };
+        let blaze_home =
+            match line("blaze_home_hex") {
+                Some(raw) => Some(decode_hex_str(raw).map_err(|why| {
+                    JitManifestError::InvalidField { field: "blaze_home_hex", why }
+                })?),
+                None => None,
+            };
         if store_home.is_none() && blaze_home.is_none() {
             return Err(JitManifestError::MissingField("store_home_hex"));
         }
-        let cargo_home = match line("cargo_home_hex") {
-            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "cargo_home_hex", why })?),
-            None => None,
-        };
+        let cargo_home =
+            match line("cargo_home_hex") {
+                Some(raw) => Some(decode_hex_str(raw).map_err(|why| {
+                    JitManifestError::InvalidField { field: "cargo_home_hex", why }
+                })?),
+                None => None,
+            };
         let sdk_root = match line("sdk_root_hex") {
-            Some(raw) => Some(decode_hex_str(raw).map_err(|why| JitManifestError::InvalidField { field: "sdk_root_hex", why })?),
+            Some(raw) => Some(
+                decode_hex_str(raw)
+                    .map_err(|why| JitManifestError::InvalidField { field: "sdk_root_hex", why })?,
+            ),
             None => None,
         };
         let cert = dec_32("cert")?;
@@ -1261,7 +1388,12 @@ impl JitBuildManifest<String> {
         let reflect_patches = match req("reflect_patches")? {
             "on" => blaze_proc_macro::hook::ComptimePatch::On,
             "off" => blaze_proc_macro::hook::ComptimePatch::Off,
-            _ => return Err(JitManifestError::InvalidField { field: "reflect_patches", why: FieldWhy::NotAPatchMode }),
+            _ => {
+                return Err(JitManifestError::InvalidField {
+                    field: "reflect_patches",
+                    why: FieldWhy::NotAPatchMode,
+                });
+            }
         };
         let launcher_digest = dec_32("launcher_digest")?;
 
@@ -1288,22 +1420,23 @@ impl JitBuildManifest<String> {
     /// Decodes a hex-encoded `JitBuildManifest` (passed by `blaze-launcher` via `--manifest <hex>`).
     pub fn decode_hex(hex: &str) -> Result<Self, JitManifestError> {
         let mut raw = vec![0; hex.len() / 2];
-        const_hex::decode_to_slice(hex.as_bytes(), &mut raw)
-            .map_err(|why| JitManifestError::InvalidField { field: "manifest", why: FieldWhy::Hex(why) })?;
+        const_hex::decode_to_slice(hex.as_bytes(), &mut raw).map_err(|why| {
+            JitManifestError::InvalidField { field: "manifest", why: FieldWhy::Hex(why) }
+        })?;
         Self::decode(&raw)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        FieldWhy, HomeRoot, JIT_MANIFEST_VERSION, JitBuildManifest, JitManifestError,
-        JitScopeKind, LauncherGeometry, STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_SIZE,
-        STUB_SLOT_UNPATCHED, decode_patched_slot, encode_patched_slot, ficlone_errno_falls_back_to_copy,
-        find_stub_slot, patch_stub_slot, read_patched_slot,
-    };
     #[cfg(unix)]
     use super::{ExpectedLauncher, OutputProbe, template_digest};
+    use super::{
+        FieldWhy, HomeRoot, JIT_MANIFEST_VERSION, JitBuildManifest, JitManifestError, JitScopeKind,
+        LauncherGeometry, STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_SIZE, STUB_SLOT_UNPATCHED,
+        decode_patched_slot, encode_patched_slot, ficlone_errno_falls_back_to_copy, find_stub_slot,
+        patch_stub_slot, read_patched_slot,
+    };
 
     #[test]
     fn ficlone_copies_only_when_cloning_is_unavailable() {
@@ -1318,7 +1451,8 @@ mod tests {
     }
 
     #[test]
-    fn jit_manifest_round_trips_and_refuses_corrupt_or_wrong_version() -> Result<(), std::string::String> {
+    fn jit_manifest_round_trips_and_refuses_corrupt_or_wrong_version()
+    -> Result<(), std::string::String> {
         let original = JitBuildManifest {
             blaze: "/opt/blaze/bin/blaze",
             checkout: "/Users/dev/my project/hello",
@@ -1342,8 +1476,8 @@ mod tests {
         assert!(encoded.len() < STUB_SLOT_SIZE - STUB_SLOT_HEADER);
         assert!(encoded.as_str().contains("\npackage_hex=68656c6c6f\nbin_hex=68656c6c6f\n"));
 
-        let decoded = JitBuildManifest::decode(encoded.as_bytes())
-            .map_err(|err| err.to_string())?;
+        let decoded =
+            JitBuildManifest::decode(encoded.as_bytes()).map_err(|err| err.to_string())?;
         assert_eq!(decoded.encode(), *encoded);
         assert!(decoded.home_root() == Some(HomeRoot::BlazeHome("/tmp/isolated-blaze-home")));
 
@@ -1355,15 +1489,15 @@ mod tests {
             ..original.clone()
         };
         let only_encoded = { blaze_home_only.encode() };
-        let only_decoded = JitBuildManifest::decode(only_encoded.as_bytes())
-            .map_err(|err| err.to_string())?;
+        let only_decoded =
+            JitBuildManifest::decode(only_encoded.as_bytes()).map_err(|err| err.to_string())?;
         assert_eq!(only_decoded.encode(), only_encoded);
         assert!(only_decoded.home_root() == Some(HomeRoot::BlazeHome("/tmp/isolated-blaze-home")));
 
         // Hex round-trip as passed from blaze-launcher to `blaze jit-exec`.
         let hex = format!("{}", const_hex::display(encoded.as_bytes()));
-        let decoded_hex = JitBuildManifest::decode_hex(hex.as_str())
-            .map_err(|err| err.to_string())?;
+        let decoded_hex =
+            JitBuildManifest::decode_hex(hex.as_str()).map_err(|err| err.to_string())?;
         assert_eq!(decoded_hex.encode(), *encoded);
 
         // Read back through patched stub slot.
@@ -1377,7 +1511,8 @@ mod tests {
         assert_eq!(read_patched_slot(fake.as_slice()), Some(encoded.as_bytes()));
 
         // Refusal checks (Rule 3).
-        let bad_ver = encoded.as_str().replace(&format!("version={JIT_MANIFEST_VERSION}"), "version=2");
+        let bad_ver =
+            encoded.as_str().replace(&format!("version={JIT_MANIFEST_VERSION}"), "version=2");
         assert_eq!(JitBuildManifest::decode(bad_ver.as_bytes()), Err(JitManifestError::BadVersion));
         let bad_mode = encoded.as_str().replace("mode=jit-exec", "mode=run");
         assert_eq!(JitBuildManifest::decode(bad_mode.as_bytes()), Err(JitManifestError::BadMode));
@@ -1386,10 +1521,14 @@ mod tests {
             JitBuildManifest::decode(bad_package.as_bytes()),
             Err(JitManifestError::InvalidField { field: "package_hex", why: FieldWhy::NotUtf8 })
         );
-        let bad_patch_mode = encoded.as_str().replace("reflect_patches=off", "reflect_patches=invalid");
+        let bad_patch_mode =
+            encoded.as_str().replace("reflect_patches=off", "reflect_patches=invalid");
         assert_eq!(
             JitBuildManifest::decode(bad_patch_mode.as_bytes()),
-            Err(JitManifestError::InvalidField { field: "reflect_patches", why: FieldWhy::NotAPatchMode })
+            Err(JitManifestError::InvalidField {
+                field: "reflect_patches",
+                why: FieldWhy::NotAPatchMode
+            })
         );
         Ok(())
     }
@@ -1422,7 +1561,11 @@ mod tests {
         for bit_at in [0usize, 8, 24, 48, 80, 96, 127] {
             let mut tampered = encoded;
             tampered[bit_at] ^= 0x01;
-            assert_eq!(LauncherGeometry::decode(&tampered), None, "tampered byte at {bit_at} must be rejected");
+            assert_eq!(
+                LauncherGeometry::decode(&tampered),
+                None,
+                "tampered byte at {bit_at} must be rejected"
+            );
         }
 
         // Unaligned or zero-codesig geometry must report fast resign unsupported on macOS.
@@ -1439,7 +1582,8 @@ mod tests {
         use std::fs::{File, Permissions};
         use std::os::unix::fs::{FileExt, PermissionsExt};
 
-        let path = std::env::temp_dir().join(std::format!("blaze-jit-reuse-{}", std::process::id()));
+        let path =
+            std::env::temp_dir().join(std::format!("blaze-jit-reuse-{}", std::process::id()));
         let file = File::options().write(true).create_new(true).open(&path)?;
         let mut image = [0u8; 64 * 1024 + 1];
         image[..32].copy_from_slice(&blaze_launch::STUB_SLOT_UNPATCHED_HEADER);

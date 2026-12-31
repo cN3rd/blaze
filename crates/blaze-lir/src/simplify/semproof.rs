@@ -450,13 +450,7 @@ fn is_unreachable_only_block(view: &View<'_>, blk: u32) -> bool {
 }
 
 /// Checks if `Op::Switch` at `inst` covers every integer in `lo..=hi` with explicit cases.
-fn switch_covers_range(
-    view: &View<'_>,
-    inst: usize,
-    lo: u64,
-    hi: u64,
-) -> bool {
-
+fn switch_covers_range(view: &View<'_>, inst: usize, lo: u64, hi: u64) -> bool {
     if lo > hi {
         return false;
     }
@@ -545,9 +539,7 @@ pub fn extract_param_proofs_from_view<'a>(
 
 /// Applies Rust-semantic parameter proofs automatically extracted from LIR's `param_facts` table
 /// together with verified `Flags::PURE` (`#[blaze::pure]` `PureProof`) call GVN + LICM.
-pub fn apply_semantic_proofs_auto(
-    view: View<'_>,
-) -> Result<SemProofOutput, SimplifyError> {
+pub fn apply_semantic_proofs_auto(view: View<'_>) -> Result<SemProofOutput, SimplifyError> {
     let verified = crate::verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let proofs = extract_param_proofs_from_view(verified.view())?;
     apply_proofs(verified, proofs, |_| false)
@@ -569,17 +561,13 @@ fn apply_proofs(
     proofs: impl Iterator<Item = ParamProof>,
     is_pure_callee: impl Fn(u32) -> bool,
 ) -> Result<SemProofOutput, SimplifyError> {
-
     let view = verified.view();
     let blocks = view.blocks();
     let len = view.len();
     // Dominance across suspension does not preserve entry arguments: a
     // resumed call reads the next poll's arguments, not the saved result.
     if blocks == 0 || len == 0 || view.has_suspend() {
-        return Ok(SemProofOutput {
-            func: view.to_func_in(),
-            stats: SemProofStats::default(),
-        });
+        return Ok(SemProofOutput { func: view.to_func_in(), stats: SemProofStats::default() });
     }
 
     if core::alloc::Layout::array::<crate::GuardedVec<u32>>(blocks).is_err()
@@ -1192,8 +1180,7 @@ mod tests {
             ParamProof { param_idx: 0, non_zero: true, range: None, no_alias: false },
             ParamProof { param_idx: 1, non_zero: false, range: Some((0, 3)), no_alias: false },
         ];
-        let out =
-            must_ok(apply_semantic_proofs(func.view(), &proofs, |_| false));
+        let out = must_ok(apply_semantic_proofs(func.view(), &proofs, |_| false));
 
         assert_eq!(out.stats.nonzero_guards_elided, 1, "NonZero guard must be elided");
         assert_eq!(out.stats.range_checks_elided, 1, "enum range check must be elided");
@@ -1220,18 +1207,14 @@ mod tests {
         // Semantic equivalence verified via `eval::run_in` across valid inputs.
         for &nz_v in &[1u128, 2, 4, 5, 10, 25] {
             for tag_v in 0u128..=3 {
-                let Outcome::Returned(orig) = must_ok(eval::run_in(
-                    func.view(),
-                    &[Val::Int(nz_v), Val::Int(tag_v)],
-                    10_000,
-                )) else {
+                let Outcome::Returned(orig) =
+                    must_ok(eval::run_in(func.view(), &[Val::Int(nz_v), Val::Int(tag_v)], 10_000))
+                else {
                     panic!("orig did not return");
                 };
-                let Outcome::Returned(opt) = must_ok(eval::run_in(
-                    ov,
-                    &[Val::Int(nz_v), Val::Int(tag_v)],
-                    10_000,
-                )) else {
+                let Outcome::Returned(opt) =
+                    must_ok(eval::run_in(ov, &[Val::Int(nz_v), Val::Int(tag_v)], 10_000))
+                else {
                     panic!("opt did not return");
                 };
                 assert_eq!(orig, opt, "mismatch for nz={nz_v}, tag={tag_v}");
@@ -1258,8 +1241,7 @@ mod tests {
         let delta = b.binary(Op::Sub, Flags::NONE, after, before);
         b.ret(&[delta]);
         let caller = must_ok(b.finish_checked());
-        let out =
-            must_ok(apply_semantic_proofs(caller.view(), &[], |_| true));
+        let out = must_ok(apply_semantic_proofs(caller.view(), &[], |_| true));
         assert_eq!(out.stats.pure_calls_deduped, 0);
     }
 
@@ -1335,11 +1317,7 @@ mod tests {
 
         let caller = must_ok(cb.finish_checked());
 
-        let out = must_ok(apply_semantic_proofs(
-            caller.view(),
-            &[],
-            |r| r == f_ref.0,
-        ));
+        let out = must_ok(apply_semantic_proofs(caller.view(), &[], |r| r == f_ref.0));
         assert_eq!(out.stats.pure_calls_deduped, 1, "duplicate pure call must be deduped by GVN");
         assert_eq!(
             out.stats.pure_calls_hoisted, 1,

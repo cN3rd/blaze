@@ -54,9 +54,8 @@ struct FloatAcc<'u> {
 }
 
 impl<'u> FloatAcc<'u> {
-    const EMPTY: FloatAcc<'static> = FloatAcc {
-        name: "", let_idx: 0, block_depth: 0, fn_depth: 0, shadowed_at: None,
-    };
+    const EMPTY: FloatAcc<'static> =
+        FloatAcc { name: "", let_idx: 0, block_depth: 0, fn_depth: 0, shadowed_at: None };
 }
 
 #[derive(Clone, Copy)]
@@ -114,22 +113,21 @@ impl<'u> Stream<'u> {
         }
         let Some(open) = find_loop_body_open(view, i + 1) else { return };
         let Some(close) = view.closing(open) else { return };
-        let mut entry = Loop {
-            open, close, skip_to: 0,
-            reductions: [Reduction::EMPTY; MAX_ACCS], len: 0,
-        };
+        let mut entry =
+            Loop { open, close, skip_to: 0, reductions: [Reduction::EMPTY; MAX_ACCS], len: 0 };
         for acc in &self.accs[..self.accs_len] {
             if acc.fn_depth == self.fn_depth
                 && acc.shadowed_at.is_none()
                 && !is_locally_allowed(view, acc.let_idx, "sequential_float_accum")
             {
                 // is_zero_float_let has established `let mut <name>`.
-                entry.reductions[entry.len] = Reduction { name_token: acc.let_idx + 2, ..Reduction::EMPTY };
+                entry.reductions[entry.len] =
+                    Reduction { name_token: acc.let_idx + 2, ..Reduction::EMPTY };
                 entry.len += 1;
             }
         }
         if entry.len > 0 {
-            { 
+            {
                 self.loops.push(entry);
             }
         }
@@ -181,10 +179,14 @@ impl<'u> Stream<'u> {
                 continue;
             }
             for reduction in &mut entry.reductions[..entry.len] {
-                if reduction.invalid || tok.is_decl_name() || view.str_at(reduction.name_token) != name {
+                if reduction.invalid
+                    || tok.is_decl_name()
+                    || view.str_at(reduction.name_token) != name
+                {
                     continue;
                 }
-                let shadowed = i > entry.open + 1 && matches!(view.ident(i - 1), Some("let" | "mut"));
+                let shadowed =
+                    i > entry.open + 1 && matches!(view.ident(i - 1), Some("let" | "mut"));
                 if !shadowed && i + 2 < entry.close && view.pair(i + 1, b'+', b'=') {
                     if reduction.hit.is_none() {
                         reduction.hit = Some(i);
@@ -273,7 +275,10 @@ impl<'u> Stream<'u> {
                         // Bounded: at most `MAX_ACCS` entries.
                         while a < self.accs_len {
                             let acc = self.accs[a];
-                            if acc.fn_depth == self.fn_depth && acc.name == name && acc.shadowed_at.is_none() {
+                            if acc.fn_depth == self.fn_depth
+                                && acc.name == name
+                                && acc.shadowed_at.is_none()
+                            {
                                 if acc.block_depth == self.block_depth {
                                     self.accs[a] = self.accs[self.accs_len - 1];
                                     self.accs_len -= 1;
@@ -285,7 +290,11 @@ impl<'u> Stream<'u> {
                         }
                         if self.accs_len < MAX_ACCS && is_zero_float_let(view, i) {
                             self.accs[self.accs_len] = FloatAcc {
-                                name, let_idx: i, block_depth: self.block_depth, fn_depth: self.fn_depth, shadowed_at: None,
+                                name,
+                                let_idx: i,
+                                block_depth: self.block_depth,
+                                fn_depth: self.fn_depth,
+                                shadowed_at: None,
                             };
                             self.accs_len += 1;
                         }
@@ -295,11 +304,18 @@ impl<'u> Stream<'u> {
                 "while" if !tok.in_comptime() => self.start_loop(view, i),
                 _ => {}
             },
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
     }
 }
-
 
 /// Matches `let mut <name> [: <ty>] = <zero_float>;` after parsing the name.
 fn is_zero_float_let(view: &View<'_, '_>, let_idx: usize) -> bool {
@@ -319,7 +335,9 @@ fn is_zero_float_lit(view: &View<'_, '_>, i: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::SequentialFloatAccum;
 
@@ -360,7 +378,12 @@ mod tests {
         let unit = Unit { text: text.as_str(), holes: &[], scope: FILE };
         assert!(lint(&RuleSet::only(&[R]), &unit, &mut out).is_ok());
         assert_eq!(out.list.len(), 65);
-        assert!(out.list.iter().zip(out.list.iter().skip(1)).all(|(a, b)| a.range.start < b.range.start));
+        assert!(
+            out.list
+                .iter()
+                .zip(out.list.iter().skip(1))
+                .all(|(a, b)| a.range.start < b.range.start)
+        );
     }
 
     #[test]
@@ -383,28 +406,47 @@ mod tests {
     #[test]
     fn flags_sequential_float_accumulators() {
         assert_eq!(
-            found(R, "fn f() { let mut x = 0.0; { let mut x = 0; for n in ns { x+=n; } } for y in ys { x += y; } }", FILE),
+            found(
+                R,
+                "fn f() { let mut x = 0.0; { let mut x = 0; for n in ns { x+=n; } } for y in ys { x += y; } }",
+                FILE
+            ),
             [("sequential-float-accum", "x +=")]
         );
         assert!(
-            found(R, "fn sum(xs: &[f32]) -> f32 { let mut acc = 0.0; for &x in xs { acc += x; } acc }", FILE)
-                == [("sequential-float-accum", "acc +=")]
+            found(
+                R,
+                "fn sum(xs: &[f32]) -> f32 { let mut acc = 0.0; for &x in xs { acc += x; } acc }",
+                FILE
+            ) == [("sequential-float-accum", "acc +=")]
         );
         assert!(
-            found(R, "fn sum(xs: &[f32]) -> f32 { let mut s = 0.0f32; for &x in xs { s += x * x; } s }", FILE)
-                == [("sequential-float-accum", "s +=")]
+            found(
+                R,
+                "fn sum(xs: &[f32]) -> f32 { let mut s = 0.0f32; for &x in xs { s += x * x; } s }",
+                FILE
+            ) == [("sequential-float-accum", "s +=")]
         );
         assert!(
-            found(R, "fn sum(xs: &[f64]) -> f64 { let mut s: f64 = 0.0_f64; while let Some(x) = next(xs) { s += x; } s }", FILE)
-                == [("sequential-float-accum", "s +=")]
+            found(
+                R,
+                "fn sum(xs: &[f64]) -> f64 { let mut s: f64 = 0.0_f64; while let Some(x) = next(xs) { s += x; } s }",
+                FILE
+            ) == [("sequential-float-accum", "s +=")]
         );
         assert!(
-            found(R, "fn sum(xs: &[f32]) -> f32 { let mut total = 0.0_f32; for &x in xs { if x > 0.0 { total += x; } } total }", FILE)
-                == [("sequential-float-accum", "total +=")]
+            found(
+                R,
+                "fn sum(xs: &[f32]) -> f32 { let mut total = 0.0_f32; for &x in xs { if x > 0.0 { total += x; } } total }",
+                FILE
+            ) == [("sequential-float-accum", "total +=")]
         );
         assert!(
-            found(R, "fn sum(xs: &[f64]) -> f64 { let mut s = 0.0f64; for &x in xs { s += x; } s }", FILE)
-                == [("sequential-float-accum", "s +=")]
+            found(
+                R,
+                "fn sum(xs: &[f64]) -> f64 { let mut s = 0.0f64; for &x in xs { s += x; } s }",
+                FILE
+            ) == [("sequential-float-accum", "s +=")]
         );
 
         let src = "fn sum(xs: &[f32]) -> f32 { let mut acc = 0.0; for &x in xs { acc += x; } acc }";

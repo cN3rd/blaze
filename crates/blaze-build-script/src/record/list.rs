@@ -12,11 +12,10 @@
 //! list's bytes, so of its answers' keys, and never read here. A read's **name** is its
 //! filer's encoding of what was read; this module compares and hashes it and no more.
 
-
 use core::fmt;
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 
 /// The layout word of a read-list: `bzrecl`, then the layout's number in two digits. A change
 /// to the bytes above takes the next number; [`ListRef::open`] refuses every other word.
@@ -37,7 +36,7 @@ pub fn write_list<R: AsRef<[u8]>>(
     out: &mut Vec<u8>,
     base: &ContentId,
     note: &[u8],
-    reads: impl IntoIterator<Item = R>
+    reads: impl IntoIterator<Item = R>,
 ) -> Result<(), WriteError> {
     write_list_with(out, base, |append| append(note), reads)
 }
@@ -49,7 +48,7 @@ pub fn write_list_with<R: AsRef<[u8]>>(
     out: &mut Vec<u8>,
     base: &ContentId,
     note: impl FnOnce(&mut dyn FnMut(&[u8]) -> Result<(), WriteError>) -> Result<(), WriteError>,
-    reads: impl IntoIterator<Item = R>
+    reads: impl IntoIterator<Item = R>,
 ) -> Result<(), WriteError> {
     let start = out.len();
     let result = (|| {
@@ -91,7 +90,9 @@ pub fn write_list_with<R: AsRef<[u8]>>(
 }
 
 fn header(base: &ContentId, note_len: u32, count: u32) -> [u8; HEAD] {
-    let bytes = LAYOUT.to_le_bytes().into_iter()
+    let bytes = LAYOUT
+        .to_le_bytes()
+        .into_iter()
         .chain(base.0)
         .chain(note_len.to_le_bytes())
         .chain(count.to_le_bytes());
@@ -127,12 +128,17 @@ impl fmt::Display for ListError {
             ListError::Layout(found) => {
                 let [_, _, _, _, _, _, major, minor] = found.to_le_bytes();
                 let [_, _, _, _, _, _, ours_major, ours_minor] = LAYOUT.to_le_bytes();
-                match found.to_le_bytes().starts_with(b"bzrecl") && major.is_ascii_digit() && minor.is_ascii_digit()
+                match found.to_le_bytes().starts_with(b"bzrecl")
+                    && major.is_ascii_digit()
+                    && minor.is_ascii_digit()
                 {
                     true => write!(
                         f,
                         "a read-list of layout {}{}, where this blaze reads layout {}{}",
-                        char::from(major), char::from(minor), char::from(ours_major), char::from(ours_minor),
+                        char::from(major),
+                        char::from(minor),
+                        char::from(ours_major),
+                        char::from(ours_minor),
                     ),
                     false => write!(f, "not a read-list: its layout word is {found:#018x}"),
                 }

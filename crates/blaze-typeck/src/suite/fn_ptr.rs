@@ -20,9 +20,11 @@ use crate::infer::InferPlant;
 use crate::machine::Plant;
 use crate::portable::{PNode, PTy};
 
-const UNSAFE: FnPtrHeader = FnPtrHeader { abi: Abi::Rust, safety: Safety::Unsafe, c_variadic: false };
+const UNSAFE: FnPtrHeader =
+    FnPtrHeader { abi: Abi::Rust, safety: Safety::Unsafe, c_variadic: false };
 const C: FnPtrHeader = FnPtrHeader { abi: Abi::C, safety: Safety::Safe, c_variadic: false };
-const UNSAFE_C: FnPtrHeader = FnPtrHeader { abi: Abi::C, safety: Safety::Unsafe, c_variadic: false };
+const UNSAFE_C: FnPtrHeader =
+    FnPtrHeader { abi: Abi::C, safety: Safety::Unsafe, c_variadic: false };
 
 /// The world: `f`, `g`, `h`, and the owner `fn main(p: fn(u8) -> u8)`.
 fn world() -> (Fx, ItemKey) {
@@ -152,13 +154,22 @@ fn no_coercion_across_abis_or_from_unsafe() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "fn f"), (ExprId(1), "fn g"), (ExprId(2), "fn(u8) -> u8"), (ExprId(3), "()")],
+            exprs: &[
+                (ExprId(0), "fn f"),
+                (ExprId(1), "fn g"),
+                (ExprId(2), "fn(u8) -> u8"),
+                (ExprId(3), "()"),
+            ],
             pats: &[
                 (PatId(1), "extern \"C\" fn(u8) -> u8"),
                 (PatId(2), "fn(u8) -> u8"),
                 (PatId(3), "extern \"C\" fn(u8) -> u8"),
             ],
-            diags: &[(DiagCode::Mismatch, ExprId(0)), (DiagCode::Mismatch, ExprId(1)), (DiagCode::Mismatch, ExprId(2))],
+            diags: &[
+                (DiagCode::Mismatch, ExprId(0)),
+                (DiagCode::Mismatch, ExprId(1)),
+                (DiagCode::Mismatch, ExprId(2)),
+            ],
         },
     );
     assert_eq!(adjusts(&fx, &c, ExprId(0)), "");
@@ -229,7 +240,10 @@ fn a_c_variadic_fn_pointer_call_checks_default_promotions() {
     let i32_ = fx.ty(PNode::Int(crate::ids::IntTy::I32));
     let u8_ = fx.ty(PNode::Uint(UintTy::U8));
     let list = fx.list(&[i32_, i32_]);
-    let var_fn = fx.ty(PNode::FnPtr(list, FnPtrHeader { abi: Abi::C, safety: Safety::Unsafe, c_variadic: true }));
+    let var_fn = fx.ty(PNode::FnPtr(
+        list,
+        FnPtrHeader { abi: Abi::C, safety: Safety::Unsafe, c_variadic: true },
+    ));
     let main = fx.func("main", 0, &[var_fn, i32_, u8_], i32_, Default::default());
     fx.finish();
 

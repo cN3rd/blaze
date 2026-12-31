@@ -79,14 +79,21 @@ pub(crate) fn self_form(v: PTys<'_>, args: List) -> &'static str {
         PNode::Slice(_) => "a slice",
         PNode::Str => "str",
         PNode::Never => "!",
-        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) => "a primitive",
+        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) => {
+            "a primitive"
+        }
         PNode::Pat(..) => "a pattern type",
         PNode::Dynamic(_) => "a trait object",
         PNode::Alias { .. } => "a projection",
         PNode::Opaque(..) => "an opaque type",
         PNode::Param(_) | PNode::ConstParam(_) | PNode::Infer => "a parameter",
-        PNode::OutRef(_) | PNode::Error | PNode::ConstValue { .. } | PNode::ExTrait(..)
-        | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => "another form",
+        PNode::OutRef(_)
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_)
+        | PNode::Foreign(_) => "another form",
     }
 }
 
@@ -95,7 +102,11 @@ pub(crate) fn self_form(v: PTys<'_>, args: List) -> &'static str {
 /// not find for THAT type, so a census classes it by the type (and the callee's path, which
 /// names the trait), never as one row of every ADT (census g054702: 1,068 instances in one
 /// class "NoImpl at an ADT", nothing to tell its causes apart).
-pub(crate) fn self_shown<P: crate::seam::FrontEnd>(program: &P, v: PTys<'_>, args: List) -> Box<str> {
+pub(crate) fn self_shown<P: crate::seam::FrontEnd>(
+    program: &P,
+    v: PTys<'_>,
+    args: List,
+) -> Box<str> {
     let form = self_form(v, args);
     let Ok(list) = v.list(args) else { return Box::from(form) };
     let Some(&first) = list.first() else { return Box::from(form) };
@@ -116,7 +127,11 @@ enum Step {
 /// `[&alloc::sync::Arc<bstd::sync::Lock<World>>]`): an ADT by `name` (its path, else its key in
 /// hex), every other node by its form. By a work list, at most [`MOST_NODES`] nodes, never by
 /// recursion. A list the table does not hold is said to be malformed, never guessed.
-pub(crate) fn args_shown(v: PTys<'_>, args: List, name: &dyn Fn(ItemKey) -> Option<Box<str>>) -> Box<str> {
+pub(crate) fn args_shown(
+    v: PTys<'_>,
+    args: List,
+    name: &dyn Fn(ItemKey) -> Option<Box<str>>,
+) -> Box<str> {
     let Ok(list) = v.list(args) else { return Box::from("[a list past the ground table]") };
     let mut out = String::new();
     let mut work: Vec<Step> = Vec::new();
@@ -241,11 +256,25 @@ pub(crate) fn args_shown(v: PTys<'_>, args: List, name: &dyn Fn(ItemKey) -> Opti
             }
             // Every other form (an integer or float type, a pointer to a fn, a `dyn`, a
             // pattern type, a projection, a constant) by the table's own words for it.
-            PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::OutRef(_) | PNode::Pat(..)
-            | PNode::FnPtr(..) | PNode::Future(..) | PNode::Param(_) | PNode::Alias { .. }
-            | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-            | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
-            | PNode::ExAuto(_) | PNode::Foreign(_) => {
+            PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::OutRef(_)
+            | PNode::Pat(..)
+            | PNode::FnPtr(..)
+            | PNode::Future(..)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {
                 let _ = write!(out, "{node:?}");
             }
         }
@@ -317,7 +346,10 @@ mod tests {
         assert_eq!(&*shown, "[&alloc::sync::Arc<bstd::lock::Lock<bstd::io::World>>, &[&str], ()]");
         // The control: no path for the ADT, so its whole key is shown, and `usize` by its form.
         let none = |_: ItemKey| None;
-        let one = crate::must_ok(g.intern(PNode::Adt(ItemKey(0x2980e808e42ac8c994174814ade98748), List::EMPTY)), "intern unnamed ADT");
+        let one = crate::must_ok(
+            g.intern(PNode::Adt(ItemKey(0x2980e808e42ac8c994174814ade98748), List::EMPTY)),
+            "intern unnamed ADT",
+        );
         let args = crate::must_ok(g.intern_list(&[one, us]), "intern control arguments");
         let shown = args_shown(g.view(), args, &none);
         assert!(shown.starts_with("[<ADT 0x2980e808e42ac8c994174814ade98748>, "), "{shown}");

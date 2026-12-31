@@ -2,8 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-pub mod launcher_stub;
 pub mod item_name;
+pub mod launcher_stub;
 pub mod sdk;
 pub mod source_io;
 pub mod toolchain;
@@ -27,5 +27,4 @@ mod test_support {
             Err(error) => error,
         }
     }
-
 }

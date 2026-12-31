@@ -19,13 +19,13 @@
 use std::format;
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::ZirBodyView;
-use blaze_zir::body::mark_site::{PathSite, SiteRefused, TextMark, site_of};
 use blaze_scope::crate_roots::{RootsLost, TextMarks};
 use blaze_scope::expansion_origins::{OriginsError, offset_in};
 use blaze_scope::resolve::At;
 use blaze_surface::Range;
 use blaze_typeck::PathIdx;
+use blaze_zir::body::ZirBodyView;
+use blaze_zir::body::mark_site::{PathSite, SiteRefused, TextMark, site_of};
 
 use super::source::NamesSource;
 use super::types::Why;
@@ -56,12 +56,29 @@ impl core::fmt::Display for MarksLost {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let rule = "(rule: front2 item_site.rs; drive.md, \"A token keeps its mark\")";
         match self {
-            MarksLost::NoPlace { key } => write!(f, "item {key:?} has a text and no place, so its head's paths have no marks {rule}"),
-            MarksLost::NoExpansion { call } => write!(f, "the macro call {call:?} that writes an item keeps no expansion text {rule}"),
-            MarksLost::Roots { call, error } => write!(f, "the expansion of macro call {call:?}: {error} {rule}"),
-            MarksLost::NotInText { key, call } => write!(f, "item {key:?}'s text is not a slice of the expansion of macro call {call:?} {rule}"),
-            MarksLost::NotAMember { owner } => write!(f, "no member of {owner:?} is the one its head was made from, so which text wrote it is unknown {rule}"),
-            MarksLost::TooManyTexts { call, most } => write!(f, "the expansion of macro call {call:?} is one past the {most} whose marks one command keeps (front2 source.rs `MOST_MARKED_TEXTS`) {rule}"),
+            MarksLost::NoPlace { key } => write!(
+                f,
+                "item {key:?} has a text and no place, so its head's paths have no marks {rule}"
+            ),
+            MarksLost::NoExpansion { call } => write!(
+                f,
+                "the macro call {call:?} that writes an item keeps no expansion text {rule}"
+            ),
+            MarksLost::Roots { call, error } => {
+                write!(f, "the expansion of macro call {call:?}: {error} {rule}")
+            }
+            MarksLost::NotInText { key, call } => write!(
+                f,
+                "item {key:?}'s text is not a slice of the expansion of macro call {call:?} {rule}"
+            ),
+            MarksLost::NotAMember { owner } => write!(
+                f,
+                "no member of {owner:?} is the one its head was made from, so which text wrote it is unknown {rule}"
+            ),
+            MarksLost::TooManyTexts { call, most } => write!(
+                f,
+                "the expansion of macro call {call:?} is one past the {most} whose marks one command keeps (front2 source.rs `MOST_MARKED_TEXTS`) {rule}"
+            ),
         }
     }
 }
@@ -74,17 +91,27 @@ impl MarksLost {
 }
 
 /// [`marks_of`] over a column already opened (`column_in`'s answer, kept): O(1).
-pub(crate) fn marks_of_column<'t>(call: LibKey, text: &'t str, column: Result<blaze_expand::origin_column::OriginsRef<'t>, RootsLost>) -> Result<Option<TextMarks<'t>>, MarksLost> {
+pub(crate) fn marks_of_column<'t>(
+    call: LibKey,
+    text: &'t str,
+    column: Result<blaze_expand::origin_column::OriginsRef<'t>, RootsLost>,
+) -> Result<Option<TextMarks<'t>>, MarksLost> {
     match column {
         Ok(column) => Ok(Some(TextMarks { text, column })),
-        Err(RootsLost::NoOrigins { error: OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. } }) => Ok(None),
+        Err(RootsLost::NoOrigins {
+            error: OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. },
+        }) => Ok(None),
         Err(error) => Err(MarksLost::Roots { call, error }),
     }
 }
 
 /// The marks the tokens of `key`'s text `text` keep: `None` for an item of a file (every token
 /// as written there, at its module) or of an expansion that keeps no column ([`marks_of`]).
-pub(crate) fn item_marks<'n, S: NamesSource<'n>>(names: S, key: LibKey, text: &str) -> Result<Option<TextMarks<'n>>, MarksLost> {
+pub(crate) fn item_marks<'n, S: NamesSource<'n>>(
+    names: S,
+    key: LibKey,
+    text: &str,
+) -> Result<Option<TextMarks<'n>>, MarksLost> {
     let place = names.place_of(key).ok_or(MarksLost::NoPlace { key })?;
     let call = match place.at {
         At::File(_) => return Ok(None),
@@ -100,7 +127,12 @@ pub(crate) fn item_marks<'n, S: NamesSource<'n>>(names: S, key: LibKey, text: &s
 /// The marks of the tokens of a member's text `text` of container `owner`: those of the
 /// expansion `written_by` (a macro call in the container's body) wrote it, or else the
 /// container's own ([`item_marks`]).
-pub fn member_marks<'n, S: NamesSource<'n>>(names: S, owner: LibKey, written_by: Option<LibKey>, text: &str) -> Result<Option<TextMarks<'n>>, MarksLost> {
+pub fn member_marks<'n, S: NamesSource<'n>>(
+    names: S,
+    owner: LibKey,
+    written_by: Option<LibKey>,
+    text: &str,
+) -> Result<Option<TextMarks<'n>>, MarksLost> {
     let Some(call) = written_by else { return item_marks(names, owner, text) };
     let krate = names.crate_of(owner).ok_or(MarksLost::NoPlace { key: owner })?;
     let Some(marks) = names.text_marks(krate, call)? else { return Ok(None) };
@@ -120,7 +152,13 @@ pub fn member_marks<'n, S: NamesSource<'n>>(names: S, owner: LibKey, written_by:
 /// num-traits' `impl_to_primitive_uint_to_uint!` inside `impl ToPrimitive for $T`) is a slice
 /// of the inner call's expansion, not the outer's (`MarksLost::NotInText`). Several members of
 /// one name and kind (each under its own `cfg`): the one whose text the head holds.
-pub fn head_marks<'n, S: NamesSource<'n>>(names: S, owner: LibKey, name: &str, kind: blaze_surface::ItemKind, text: &str) -> Result<Option<TextMarks<'n>>, MarksLost> {
+pub fn head_marks<'n, S: NamesSource<'n>>(
+    names: S,
+    owner: LibKey,
+    name: &str,
+    kind: blaze_surface::ItemKind,
+    text: &str,
+) -> Result<Option<TextMarks<'n>>, MarksLost> {
     // By content: over records a member's text may be served again into the frame, at another
     // address than the head's copy.
     let same = |t: &str| t == text;
@@ -153,7 +191,10 @@ pub fn head_marks<'n, S: NamesSource<'n>>(names: S, owner: LibKey, name: &str, k
 /// `ns`, where its first token's mark says ([`site_of`]): `v.mark_of_path` for a path of an
 /// expansion lowered in place; else the mark `marks` holds for the token the path starts at;
 /// with no marks, at `module`. A `$crate` first segment names the crate of its mark.
-#[expect(clippy::too_many_arguments, reason = "one resolve of one path: the path, its view and its marks")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one resolve of one path: the path, its view and its marks"
+)]
 pub(crate) fn resolve_written<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     marks: Option<TextMarks<'_>>,
@@ -167,12 +208,19 @@ pub(crate) fn resolve_written<'n, S: NamesSource<'n>>(
 ) -> Result<Target, Why> {
     let first = texts.first().copied().unwrap_or("");
     let site = written_site(resolver, marks, module, v, p, abs, first, r)?;
-    resolver.path_with(site.module, site.dollar_crate, abs, texts, ns).map_err(|e| Why::Resolve(e, r))
+    resolver
+        .path_with(site.module, site.dollar_crate, abs, texts, ns)
+        .map_err(|e| Why::Resolve(e, r))
 }
 
 /// The mark of path `p`'s first token in `v`: from `v.mark_of_path(p)` for an expansion
 /// lowered in place, else from `marks` for a non-expansion item slice, else `None`.
-pub(crate) fn path_mark(marks: Option<TextMarks<'_>>, v: &ZirBodyView<'_>, p: PathIdx, r: Range) -> Result<Option<TextMark>, Why> {
+pub(crate) fn path_mark(
+    marks: Option<TextMarks<'_>>,
+    v: &ZirBodyView<'_>,
+    p: PathIdx,
+    r: Range,
+) -> Result<Option<TextMark>, Why> {
     let range = v.path_range(p)?;
     match (v.mark_of_path(p)?, marks) {
         (Some(m), _) => Ok(Some(m)),
@@ -189,7 +237,10 @@ pub(crate) fn path_mark(marks: Option<TextMarks<'_>>, v: &ZirBodyView<'_>, p: Pa
 /// ([`site_in`]), the mark found as [`resolve_written`] finds it. The one reading of a written
 /// path's site for [`resolve_written`] and a written type read through a block's `use`
 /// (super::block_type_uses).
-#[expect(clippy::too_many_arguments, reason = "one site of one path: the path, its view and its marks")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one site of one path: the path, its view and its marks"
+)]
 pub(crate) fn written_site<'n, S: NamesSource<'n>>(
     resolver: &Paths<S>,
     marks: Option<TextMarks<'_>>,
@@ -205,7 +256,14 @@ pub(crate) fn written_site<'n, S: NamesSource<'n>>(
 }
 
 /// Resolves a first token read from a path row or copied out of a constant argument.
-pub(super) fn marked_site<'n, S: NamesSource<'n>>(names: S, mark: Option<TextMark>, first: &str, abs: bool, module: LibKey, r: Range) -> Result<PathSite, Why> {
+pub(super) fn marked_site<'n, S: NamesSource<'n>>(
+    names: S,
+    mark: Option<TextMark>,
+    first: &str,
+    abs: bool,
+    module: LibKey,
+    r: Range,
+) -> Result<PathSite, Why> {
     site_in(names, mark, first, abs, module).map_err(|refused| match refused {
         SiteRefused::UnmarkedDollarCrate => Why::Unsupported("`$crate` on a token no expansion wrote (drive.md, \"A token keeps its mark\")", r),
         SiteRefused::OpaqueWithoutModule { .. } => Why::Unsupported("a path under a def-site mark of a crate this build does not hold (drive.md, \"A token keeps its mark\")", r),
@@ -222,11 +280,20 @@ pub(super) fn marked_site<'n, S: NamesSource<'n>>(names: S, mark: Option<TextMar
 /// writes relatively are primitives (`bool`) and its own `let` bindings, which read the same at
 /// the crate root as at the module of `macro PartialEq` (core::cmp). `OpaqueWithoutModule`
 /// stays the refusal for a crate the build does not hold.
-pub(crate) fn site_in<'n, S: NamesSource<'n>>(names: S, mark: Option<TextMark>, first: &str, abs: bool, module: LibKey) -> Result<PathSite, SiteRefused> {
+pub(crate) fn site_in<'n, S: NamesSource<'n>>(
+    names: S,
+    mark: Option<TextMark>,
+    first: &str,
+    abs: bool,
+    module: LibKey,
+) -> Result<PathSite, SiteRefused> {
     match site_of(mark, first, abs, module) {
         Err(SiteRefused::OpaqueWithoutModule { krate }) => {
-            let root = (0..names.crate_count()).find(|&i| names.crate_key(i) == Some(krate)).and_then(|i| names.root_module(i));
-            root.map(|module| PathSite { module, dollar_crate: None }).ok_or(SiteRefused::OpaqueWithoutModule { krate })
+            let root = (0..names.crate_count())
+                .find(|&i| names.crate_key(i) == Some(krate))
+                .and_then(|i| names.root_module(i));
+            root.map(|module| PathSite { module, dollar_crate: None })
+                .ok_or(SiteRefused::OpaqueWithoutModule { krate })
         }
         other => other,
     }

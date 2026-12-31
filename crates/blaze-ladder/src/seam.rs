@@ -171,7 +171,11 @@ pub trait FrontEnd {
     fn function(&self, i: usize) -> Option<FnFacts<'_>>;
     /// Purity of a constant call in the caller's edition. An error identifies
     /// the item whose head or defining unit is missing.
-    fn const_eval_call_decision(&self, caller: ItemKey, callee: ItemKey) -> Result<blaze_driver::world_hooks::ConstCallDecision, ItemKey>;
+    fn const_eval_call_decision(
+        &self,
+        caller: ItemKey,
+        callee: ItemKey,
+    ) -> Result<blaze_driver::world_hooks::ConstCallDecision, ItemKey>;
     /// All declaration flags, including the mode used to select executable owners.
     fn fn_sig_meta(&self, key: ItemKey) -> blaze_build::FnSigMeta<'_>;
     /// The declaration used to map call arguments, including omitted inputs.
@@ -180,7 +184,11 @@ pub trait FrontEnd {
     }
     /// Call plans are addressed by source expression even after verification erasure.
     /// Front ends with positional calls only have no permutation to supply.
-    fn call_arg_binding(&self, _owner: ItemKey, _call: ExprId) -> Option<&blaze_typeck::ArgBindingPlan> {
+    fn call_arg_binding(
+        &self,
+        _owner: ItemKey,
+        _call: ExprId,
+    ) -> Option<&blaze_typeck::ArgBindingPlan> {
         None
     }
     /// A missing default for an omitted input is a lowering error.
@@ -342,11 +350,7 @@ pub trait FrontEnd {
     /// Whether ADT `adt` is a bulk-reclaimed bump allocator (`#[blaze::bump_alloc]` on the ADT,
     /// or implements `#[lang = "blaze_bump_alloc"]` `BumpAlloc`), allowing 0-instruction elision
     /// of `DropWith` calls on `!needs_drop` payloads.
-    fn adt_is_bump_alloc(
-        &self,
-        _i: usize,
-        _adt: ItemKey,
-    ) -> Result<bool, ResolveError> {
+    fn adt_is_bump_alloc(&self, _i: usize, _adt: ItemKey) -> Result<bool, ResolveError> {
         Ok(false)
     }
     /// The type table holding [`Self::drop_with_impls`] pattern `PTy`s (may be live `store.tys`
@@ -362,8 +366,7 @@ pub trait FrontEnd {
         _i: usize,
         _drop_with_trait: ItemKey,
         _shape: blaze_typeck::Shape,
-    ) -> Result<Vec<crate::front2::drop_with::ImplPattern>, ResolveError>
-    {
+    ) -> Result<Vec<crate::front2::drop_with::ImplPattern>, ResolveError> {
         Ok(Vec::new())
     }
     /// The item core marks as `item`: `Ok(None)` where the program's crates mark none; a
@@ -484,12 +487,7 @@ pub trait FrontEnd {
         &self,
         _owner: ItemKey,
         _ordinal: u32,
-    ) -> Option<
-        Result<
-            &blaze_borrow::lower::state_recipe::StateRecipe,
-            blaze_borrow::lower::Refusal,
-        >,
-    >;
+    ) -> Option<Result<&blaze_borrow::lower::state_recipe::StateRecipe, blaze_borrow::lower::Refusal>>;
     /// The fn whose head made the opaque type `opaque` (an `impl Trait` in its return type, an
     /// `async fn`'s future), and the opaque's index among that fn's. `None`: no head of the
     /// program made it, or a front end that does not answer.
@@ -531,10 +529,7 @@ pub trait FrontEnd {
     /// Constant item `item`'s value as the front end evaluated it (front2 evaluates every
     /// constant a checked body reads, once, when the program is made); `None` where it made
     /// none.
-    fn const_record(
-        &self,
-        item: ItemKey,
-    ) -> Option<&blaze_build::data::DataRecord>;
+    fn const_record(&self, item: ItemKey) -> Option<&blaze_build::data::DataRecord>;
     /// The value of `need` (a constant read by path, or a `const { .. }` block) at ground
     /// arguments `args` (types of `from`, the build's ground table), evaluated now: the
     /// build's instance loop pulls each need of an instance before it walks it

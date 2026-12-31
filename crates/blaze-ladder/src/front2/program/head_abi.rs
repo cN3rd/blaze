@@ -51,14 +51,20 @@ pub(super) struct BuildAbi {
 /// ([`Front2Refusal::Abi`]). `function` names the fn in the refusal.
 /// Generic over the names source: the lazy program over records asks it too (lazy/fill.rs
 /// `row`, program/seam_rules.rs `fn_abi`).
-pub(super) fn head_abi<'n, S: crate::front2::source::NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey, function: impl Fn() -> Box<str>) -> Result<BuildAbi, Front2Refusal> {
+pub(super) fn head_abi<'n, S: crate::front2::source::NamesSource<'n>>(
+    names: S,
+    store: &Store<'n>,
+    key: ItemKey,
+    function: impl Fn() -> Box<str>,
+) -> Result<BuildAbi, Front2Refusal> {
     if store.ctors.get(&key).is_some() {
         return Ok(BuildAbi { abi: Abi::Rust, nounwind: false });
     }
     let Some(head) = store.fns.get(&key) else {
         return Err(Front2Refusal::NoHead { function: function() });
     };
-    let (_, foreign) = placed_fn(names, store, key, head.lib).map_err(|_| Front2Refusal::Unplaced { function: function() })?;
+    let (_, foreign) = placed_fn(names, store, key, head.lib)
+        .map_err(|_| Front2Refusal::Unplaced { function: function() })?;
     let foreign = foreign.or_else(|| crate::front2::panic_entry::local_abi(store, key));
     let read = match foreign {
         None => of_head(head.header.abi),
@@ -73,7 +79,12 @@ pub(super) fn head_abi<'n, S: crate::front2::source::NamesSource<'n>>(names: S, 
 /// a block in its body is its local head's (front2/panic_entry.rs `local_abi`, which every
 /// caller asks next). Asked of the names source, a local's key is no row of the items record
 /// (the solved names answer "none declares it", the records no answer), so it is never asked.
-pub(super) fn placed_fn<'n, S: crate::front2::source::NamesSource<'n>>(names: S, store: &Store<'n>, key: ItemKey, lib: LibKey) -> Result<(At, Option<&'n str>), Unplaced> {
+pub(super) fn placed_fn<'n, S: crate::front2::source::NamesSource<'n>>(
+    names: S,
+    store: &Store<'n>,
+    key: ItemKey,
+    lib: LibKey,
+) -> Result<(At, Option<&'n str>), Unplaced> {
     if store.locals.head(key).is_some() {
         return Ok((At { file: 0, place: 0 }, None));
     }
@@ -86,7 +97,10 @@ pub(super) fn placed_fn<'n, S: crate::front2::source::NamesSource<'n>>(names: S,
 /// (owed, placed with its struct). No `extern` block is asked: the Reference ("Enumerations",
 /// "Structs") makes a constructor of the variant or struct itself, never a declaration of an
 /// external block, so its ABI is the Rust ABI ([`head_abi`]) with no question to a names source.
-pub(super) fn placed_ctor<'n, S: crate::front2::source::NamesSource<'n>>(names: S, lib: Option<LibKey>) -> At {
+pub(super) fn placed_ctor<'n, S: crate::front2::source::NamesSource<'n>>(
+    names: S,
+    lib: Option<LibKey>,
+) -> At {
     lib.map_or(At { file: 0, place: 0 }, |lib| item_at(names, lib))
 }
 
@@ -131,24 +145,37 @@ mod tests {
     #[test]
     fn c_and_c_unwind_differ_for_a_definition_and_a_declaration() {
         let r = Range::new(0, 0);
-        let defined = |written: &str| of_head(crate::must_ok(fn_ptr_abi(written, r), "an ABI the head accepts"));
+        let defined = |written: &str| {
+            of_head(crate::must_ok(fn_ptr_abi(written, r), "an ABI the head accepts"))
+        };
         // A definition: `extern "C" fn f() {}` aborts at its edge; `extern "C-unwind"` unwinds.
         assert_eq!(defined("\"C\""), Some(BuildAbi { abi: Abi::C, nounwind: true }));
         assert_eq!(defined("\"C-unwind\""), Some(BuildAbi { abi: Abi::C, nounwind: false }));
         assert_eq!(defined("\"system\""), Some(BuildAbi { abi: Abi::C, nounwind: true }));
         assert_eq!(defined("\"system-unwind\""), Some(BuildAbi { abi: Abi::C, nounwind: false }));
         assert_eq!(defined("\"Rust\""), Some(BuildAbi { abi: Abi::Rust, nounwind: false }));
-        assert_eq!(defined("\"rust-preserve-none\""), Some(BuildAbi { abi: Abi::Rust, nounwind: false }));
-        assert_eq!(defined("\"rust-cold\""), Some(BuildAbi { abi: Abi::RustCold, nounwind: false }));
+        assert_eq!(
+            defined("\"rust-preserve-none\""),
+            Some(BuildAbi { abi: Abi::Rust, nounwind: false })
+        );
+        assert_eq!(
+            defined("\"rust-cold\""),
+            Some(BuildAbi { abi: Abi::RustCold, nounwind: false })
+        );
         assert_eq!(defined("\"tail\""), Some(BuildAbi { abi: Abi::Rust, nounwind: false }));
-        assert_eq!(defined("\"rust-call\""), Some(BuildAbi { abi: Abi::RustCall, nounwind: false }));
+        assert_eq!(
+            defined("\"rust-call\""),
+            Some(BuildAbi { abi: Abi::RustCall, nounwind: false })
+        );
         // A declaration: a call of a foreign "C" fn never unwinds; of a "C-unwind" one, may.
         assert_eq!(of_block("C"), Some(BuildAbi { abi: Abi::C, nounwind: true }));
         assert_eq!(of_block("C-unwind"), Some(BuildAbi { abi: Abi::C, nounwind: false }));
         assert_eq!(of_block("system"), Some(BuildAbi { abi: Abi::C, nounwind: true }));
         assert_eq!(of_block("system-unwind"), Some(BuildAbi { abi: Abi::C, nounwind: false }));
         assert_eq!(of_block("Rust"), Some(BuildAbi { abi: Abi::Rust, nounwind: false }));
-        for (written, abi) in [("sysv64", Abi::SysV64), ("win64", Abi::Win64), ("aapcs", Abi::Aapcs)] {
+        for (written, abi) in
+            [("sysv64", Abi::SysV64), ("win64", Abi::Win64), ("aapcs", Abi::Aapcs)]
+        {
             assert_eq!(of_block(written), Some(BuildAbi { abi, nounwind: true }));
         }
         assert_eq!(of_block("sysv64-unwind"), Some(BuildAbi { abi: Abi::SysV64, nounwind: false }));
@@ -156,6 +183,8 @@ mod tests {
         assert_eq!(of_block("aapcs-unwind"), Some(BuildAbi { abi: Abi::Aapcs, nounwind: false }));
         // An ABI the build has no reading of is refused by its caller, never guessed.
         assert_eq!(of_block("stdcall"), None);
-        std::println!("head_abi: \"C\" aborts, \"C-unwind\" unwinds, for a definition and a declaration");
+        std::println!(
+            "head_abi: \"C\" aborts, \"C-unwind\" unwinds, for a definition and a declaration"
+        );
     }
 }

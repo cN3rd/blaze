@@ -39,10 +39,10 @@ pub use shards::{
     CrateShardSplit, DependencyHeadRow, DependencyHeads, DependencyHeadsCandidate,
     DependencyHeadsError, GlobalShardKey, ItemShardBuf, ItemShardHeader, ItemShardView,
     LocalShardId, MountId, MountedItemRef, PrivShardBuf, PrivShardView, RawShard, RelocMountError,
-    SHARD_TARGET_ITEMS, SealedShardBuf, SealedShardView, ShardDelta, ShardError,
-    ShardImportEntry, ShardImportTable, ShardItem, ShardManifest, ShardMountSet, ShardSet,
-    ShardSetBuilder, ShardVisibility, ToolchainShard, VisibleShardItem, shard_count_for_items,
-    shard_index_for_key, target_triple_hash,
+    SHARD_TARGET_ITEMS, SealedShardBuf, SealedShardView, ShardDelta, ShardError, ShardImportEntry,
+    ShardImportTable, ShardItem, ShardManifest, ShardMountSet, ShardSet, ShardSetBuilder,
+    ShardVisibility, ToolchainShard, VisibleShardItem, shard_count_for_items, shard_index_for_key,
+    target_triple_hash,
 };
 pub use world_rows::{
     AdtRow, AirRow, CalleeRefRow, CheckedBodyRow, CompiledWorldBuf, CompiledWorldBuilder,
@@ -84,10 +84,7 @@ impl<'a, T, K: PartialEq, F: FnMut(&T) -> K> Iterator for KeyRuns<'a, T, F> {
     }
 }
 
-fn key_runs<'a, T, K: PartialEq, F: FnMut(&T) -> K>(
-    rows: &'a [T],
-    key: F,
-) -> KeyRuns<'a, T, F> {
+fn key_runs<'a, T, K: PartialEq, F: FnMut(&T) -> K>(rows: &'a [T], key: F) -> KeyRuns<'a, T, F> {
     KeyRuns { rows, key }
 }
 
@@ -155,7 +152,8 @@ impl ShardSet {
             next = index + 1;
         }
         for &id in &plan.dirty_shards {
-            let shard = shards.get(crate::u32_to_usize(id.0)).ok_or(EnqueueError::InvalidShard(id))?;
+            let shard =
+                shards.get(crate::u32_to_usize(id.0)).ok_or(EnqueueError::InvalidShard(id))?;
             enqueue(id, shard.as_bytes()).map_err(EnqueueError::Sink)?;
         }
         Ok(())
@@ -191,7 +189,11 @@ type WorldResult<T> = core::result::Result<T, WorldFormatError>;
 
 // Stable TryReserveError has no kind accessor. An exact reservation
 // can fail only on layout overflow or allocator refusal.
-fn reserve_failure<T>(count: usize, what: &'static str, error: alloc::collections::TryReserveError) -> WorldFormatError {
+fn reserve_failure<T>(
+    count: usize,
+    what: &'static str,
+    error: alloc::collections::TryReserveError,
+) -> WorldFormatError {
     match core::alloc::Layout::array::<T>(count) {
         Ok(_) => WorldFormatError::Allocation(error),
         Err(_) => WorldFormatError::Overflow(what),
@@ -255,7 +257,8 @@ fn open_frame(bytes: &[u8], tag: [u8; 8]) -> WorldResult<&[u8]> {
         return Err(WorldFormatError::Invalid("BZEX01 store bundle contract"));
     }
     let entry = manifest.entries().next().ok_or(WorldFormatError::Invalid("missing extent"))?;
-    let payload = bytes.get(header.prefix_len..).ok_or(WorldFormatError::Invalid("frame length"))?;
+    let payload =
+        bytes.get(header.prefix_len..).ok_or(WorldFormatError::Invalid("frame length"))?;
     if !entry.startup
         || entry.extent.kind != ExtentKind::ReadOnly
         || entry.extent.alignment != STORE_EXTENT_ALIGNMENT

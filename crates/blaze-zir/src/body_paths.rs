@@ -6,9 +6,9 @@
 //! answered `None` (or `false`), never guessed (rule 3): the surface pass then takes the call to
 //! be able to do anything.
 
-use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use alloc::vec::Vec;
 use blaze_surface::{PathKind, Range};
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
 use crate::nested::{ITEM_WORDS, NestedCall, NestedKind, inert_attr, not_a_macro};
 
@@ -38,7 +38,9 @@ impl<'t> WrittenPath<'t> {
         self.kind = match self.kind {
             PathKind::Plain => PathKind::Super(1),
             PathKind::Super(n) => PathKind::Super(n.checked_add(1)?),
-            PathKind::Crate | PathKind::SelfMod | PathKind::Abs | PathKind::DollarCrate(_) => return None,
+            PathKind::Crate | PathKind::SelfMod | PathKind::Abs | PathKind::DollarCrate(_) => {
+                return None;
+            }
         };
         Some(())
     }
@@ -150,12 +152,37 @@ fn path_token(kind: TokenKind) -> PathToken {
         T::Pound => PathToken::Pound,
         T::Dollar => PathToken::Dollar,
         T::Star => PathToken::Star,
-        T::LineComment { .. } | T::BlockComment { .. } | T::Whitespace | T::Frontmatter { .. }
-        | T::InvalidIdent | T::ForcedKeywordIdent | T::UnknownPrefix | T::UnknownPrefixLifetime
-        | T::RawLifetime | T::GuardedStrPrefix | T::Literal { .. } | T::Lifetime { .. }
-        | T::Semi | T::Comma | T::Dot | T::At | T::Tilde | T::Question | T::Eq | T::Bang
-        | T::Lt | T::Gt | T::Minus | T::And | T::Or | T::Plus | T::Slash | T::Caret
-        | T::Percent | T::Unknown | T::Eof => PathToken::Other,
+        T::LineComment { .. }
+        | T::BlockComment { .. }
+        | T::Whitespace
+        | T::Frontmatter { .. }
+        | T::InvalidIdent
+        | T::ForcedKeywordIdent
+        | T::UnknownPrefix
+        | T::UnknownPrefixLifetime
+        | T::RawLifetime
+        | T::GuardedStrPrefix
+        | T::Literal { .. }
+        | T::Lifetime { .. }
+        | T::Semi
+        | T::Comma
+        | T::Dot
+        | T::At
+        | T::Tilde
+        | T::Question
+        | T::Eq
+        | T::Bang
+        | T::Lt
+        | T::Gt
+        | T::Minus
+        | T::And
+        | T::Or
+        | T::Plus
+        | T::Slash
+        | T::Caret
+        | T::Percent
+        | T::Unknown
+        | T::Eof => PathToken::Other,
     }
 }
 
@@ -172,8 +199,12 @@ fn group_end(t: &[Tok<'_>], at: usize) -> Option<usize> {
                     return Some(i + 1);
                 }
             }
-            PathToken::Word | PathToken::Colon | PathToken::Pound | PathToken::Dollar
-            | PathToken::Star | PathToken::Other => {}
+            PathToken::Word
+            | PathToken::Colon
+            | PathToken::Pound
+            | PathToken::Dollar
+            | PathToken::Star
+            | PathToken::Other => {}
         }
     }
     None
@@ -243,10 +274,7 @@ fn path_at<'t>(t: &[Tok<'t>], mut at: usize) -> Option<(WrittenPath<'t>, usize)>
 /// attributes written before it, and whether those are all inert (`#[cfg(..)]`, `#[allow(..)]`:
 /// an attribute macro on a statement call is not). `None` for a path not read here (a `$m`, a
 /// path longer than [`MAX_SEGMENTS`], a `Self::m`).
-pub fn call_path<'t>(
-    text: &'t str,
-    call: &NestedCall,
-) -> Option<(WrittenPath<'t>, bool)> {
+pub fn call_path<'t>(text: &'t str, call: &NestedCall) -> Option<(WrittenPath<'t>, bool)> {
     let own = Range::new(call.range.start, call.path.end).get(text)?;
     let t = { tokens(own)? };
     let (at, inert) = skip_attrs(&t, 0)?;
@@ -282,8 +310,12 @@ fn index_group_ends(t: &mut [Tok<'_>], eof: u32) -> bool {
             PathToken::Open | PathToken::OpenBrace => {
                 token.at = ends.pop().unwrap_or(eof);
             }
-            PathToken::Word | PathToken::Colon | PathToken::Pound | PathToken::Dollar
-            | PathToken::Star | PathToken::Other => {}
+            PathToken::Word
+            | PathToken::Colon
+            | PathToken::Pound
+            | PathToken::Dollar
+            | PathToken::Star
+            | PathToken::Other => {}
         }
     }
     true
@@ -331,14 +363,20 @@ pub fn input_mark<'t>(
                 !after_dot && !after_sep && !not_a_macro(w)
             }
             PathToken::Colon => sep_at(&t, i) && !is_word(i.checked_sub(1).and_then(|p| t.get(p))),
-            PathToken::Open | PathToken::OpenBrace | PathToken::Close | PathToken::Star
+            PathToken::Open
+            | PathToken::OpenBrace
+            | PathToken::Close
+            | PathToken::Star
             | PathToken::Other => false,
         };
         let path = if candidate { path_at(&t, i) } else { None };
         if let Some((path, end)) = path.filter(|&(_, end)| {
             kind_is(t.get(end), TokenKind::Bang)
                 && t.get(end + 1).is_some_and(|b| {
-                    matches!(b.kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace)
+                    matches!(
+                        b.kind,
+                        TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace
+                    )
                 })
         }) {
             if !indexed {
@@ -420,9 +458,18 @@ pub fn use_bindings<'t>(
             each(UseBinding { path, binds: Some(binds) });
             kind_is(t.get(end), TokenKind::Semi)
         }
-        NestedKind::Impl | NestedKind::Fn | NestedKind::Const | NestedKind::Static
-        | NestedKind::Struct | NestedKind::Enum | NestedKind::Union | NestedKind::Trait
-        | NestedKind::TypeAlias | NestedKind::Mod | NestedKind::MacroRules | NestedKind::Macro
+        NestedKind::Impl
+        | NestedKind::Fn
+        | NestedKind::Const
+        | NestedKind::Static
+        | NestedKind::Struct
+        | NestedKind::Enum
+        | NestedKind::Union
+        | NestedKind::Trait
+        | NestedKind::TypeAlias
+        | NestedKind::Mod
+        | NestedKind::MacroRules
+        | NestedKind::Macro
         | NestedKind::ExternBlock => false,
     }
 }
@@ -471,7 +518,9 @@ fn tree<'t>(
                     let head = path.len == 0;
                     let mut last = None;
                     match tok.text {
-                        "crate" if head && path.kind == PathKind::Plain => path.kind = PathKind::Crate,
+                        "crate" if head && path.kind == PathKind::Plain => {
+                            path.kind = PathKind::Crate
+                        }
                         "self" if head && path.kind == PathKind::Plain && sep_at(t, *at) => {
                             path.kind = PathKind::SelfMod
                         }
@@ -503,8 +552,12 @@ fn tree<'t>(
                     each(UseBinding { path, binds: Some(binds) });
                     break;
                 }
-                PathToken::Open | PathToken::Close | PathToken::Colon | PathToken::Pound
-                | PathToken::Dollar | PathToken::Other => return None,
+                PathToken::Open
+                | PathToken::Close
+                | PathToken::Colon
+                | PathToken::Pound
+                | PathToken::Dollar
+                | PathToken::Other => return None,
             }
         }
         loop {

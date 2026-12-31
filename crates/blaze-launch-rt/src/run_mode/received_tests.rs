@@ -4,13 +4,14 @@
 //! part out of order, a part of another record between two of one, a record sent twice, a total
 //! past the run's bound, and a mix of the two ways a run reads records.
 
-use blaze_launch::wire::run::{BYTES_HELD_MOST, BYTES_PART_MOST, Declared, Down, Symbol as WireSymbol};
+use blaze_launch::wire::run::{
+    BYTES_HELD_MOST, BYTES_PART_MOST, Declared, Down, Symbol as WireSymbol,
+};
 use blaze_launch::wire::{List, RecordId};
 use blaze_launch::{Slot, Tier};
 
 use super::super::{Event, RecordSource, RunMode, RunModeError};
 use super::{Received, SentRefused};
-
 
 /// A store with no file: every read is refused, so a record that is found was sent.
 struct NoFiles;
@@ -39,9 +40,7 @@ impl RecordSource for OneFile {
 /// Record `n`'s bytes: distinct per `n`, of a length that takes several parts of `part`.
 fn record(n: u8, len: usize) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(len);
-    bytes.extend((0..len).map(|i| {
-        (i as u8).wrapping_mul(31).wrapping_add(n)
-    }));
+    bytes.extend((0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(n)));
     bytes
 }
 
@@ -50,7 +49,12 @@ fn id_of(bytes: &[u8]) -> RecordId {
 }
 
 /// `bytes` sent as record `record` in parts of `part` bytes.
-fn send(received: &mut Received, record: RecordId, bytes: &[u8], part: usize) -> Result<(), RunModeError> {
+fn send(
+    received: &mut Received,
+    record: RecordId,
+    bytes: &[u8],
+    part: usize,
+) -> Result<(), RunModeError> {
     let total = crate::wide(bytes.len());
     for (i, chunk) in bytes.chunks(part).enumerate() {
         received.part(record, crate::wide(i * part), total, chunk)?;
@@ -87,14 +91,24 @@ fn n_records_are_held_as_their_ids_name_with_no_file() {
     let mut scratch = Vec::new();
     for bytes in records.iter() {
         let bytes = bytes.as_slice();
-        let got = received.bytes_of(id_of(bytes), &NoFiles, &mut scratch).expect("a sent record is read with no file");
+        let got = received
+            .bytes_of(id_of(bytes), &NoFiles, &mut scratch)
+            .expect("a sent record is read with no file");
         assert_eq!(got, &bytes[..], "the bytes held are the bytes sent");
         assert_eq!(id_of(got), id_of(bytes), "they hash to the id the child asks by");
     }
     assert!(scratch.as_slice().is_empty(), "no file was read");
     let never = id_of(b"a record never sent");
-    assert_eq!(refusal(received.bytes_of(never, &NoFiles, &mut scratch).expect_err("a record never sent")), (never, SentRefused::NotSent));
-    assert_eq!(refusal(received.again(never, &NoFiles, &[]).expect_err("a record never sent, the second read")), (never, SentRefused::NotSent));
+    assert_eq!(
+        refusal(received.bytes_of(never, &NoFiles, &mut scratch).expect_err("a record never sent")),
+        (never, SentRefused::NotSent)
+    );
+    assert_eq!(
+        refusal(
+            received.again(never, &NoFiles, &[]).expect_err("a record never sent, the second read")
+        ),
+        (never, SentRefused::NotSent)
+    );
 }
 
 /// Each breach the module doc names is refused naming the record, and nothing of a refused
@@ -102,7 +116,7 @@ fn n_records_are_held_as_their_ids_name_with_no_file() {
 /// no output.
 #[test]
 fn each_breach_is_refused_by_name() {
-    let good = {  record(1, 300) };
+    let good = { record(1, 300) };
     let good = good.as_slice();
     let id = id_of(&good);
 
@@ -123,26 +137,42 @@ fn each_breach_is_refused_by_name() {
     let mut received = Received::new();
     received.part(id, 0, 300, &good[..100]).expect("part 1");
     received.part(id, 100, 300, &good[100..200]).expect("part 2");
-    assert_eq!(received.assembling().map(refusal), Some((id, SentRefused::Partial { got: 200, total: 300 })));
+    assert_eq!(
+        received.assembling().map(refusal),
+        Some((id, SentRefused::Partial { got: 200, total: 300 }))
+    );
 
     // An out-of-order part: the third before the second; and a first part not at 0.
     let mut received = Received::new();
     received.part(id, 0, 300, &good[..100]).expect("part 1");
-    assert_eq!(refusal(received.part(id, 200, 300, &good[200..]).expect_err("part 3 before part 2")), (id, SentRefused::OutOfOrder { at: 200, want: 100 }));
+    assert_eq!(
+        refusal(received.part(id, 200, 300, &good[200..]).expect_err("part 3 before part 2")),
+        (id, SentRefused::OutOfOrder { at: 200, want: 100 })
+    );
     let mut received = Received::new();
-    assert_eq!(refusal(received.part(id, 100, 300, &good[100..200]).expect_err("a first part at 100")), (id, SentRefused::FirstAt { at: 100 }));
+    assert_eq!(
+        refusal(received.part(id, 100, 300, &good[100..200]).expect_err("a first part at 100")),
+        (id, SentRefused::FirstAt { at: 100 })
+    );
 
     // A part of another record between two of one; a total that changes.
     let mut received = Received::new();
     received.part(id, 0, 300, &good[..100]).expect("part 1");
-    let (named, why) = refusal(received.part(other, 0, 10, &[1; 10]).expect_err("another record's part"));
+    let (named, why) =
+        refusal(received.part(other, 0, 10, &[1; 10]).expect_err("another record's part"));
     assert_eq!((named, why), (other, SentRefused::Interleaved { assembling: id }));
-    assert_eq!(refusal(received.part(id, 100, 301, &good[100..200]).expect_err("a changed total")), (id, SentRefused::TotalChanged { total: 301, was: 300 }));
+    assert_eq!(
+        refusal(received.part(id, 100, 301, &good[100..200]).expect_err("a changed total")),
+        (id, SentRefused::TotalChanged { total: 301, was: 300 })
+    );
 
     // A record sent twice.
     let mut received = Received::new();
     send(&mut received, id, &good, 64).expect("once");
-    assert_eq!(refusal(send(&mut received, id, &good, 64).expect_err("twice")), (id, SentRefused::Again));
+    assert_eq!(
+        refusal(send(&mut received, id, &good, 64).expect_err("twice")),
+        (id, SentRefused::Again)
+    );
 
     // A total past what the run holds, refused before any allocation (the count planted near
     // the bound: no test allocates gigabytes).
@@ -160,14 +190,23 @@ fn each_breach_is_refused_by_name() {
 /// with no output.
 #[test]
 fn a_run_reads_its_records_one_way() {
-    let bytes = {  record(3, 90) };
+    let bytes = { record(3, 90) };
     let file = OneFile { id: id_of(bytes.as_slice()), bytes };
     let bytes = file.bytes.as_slice();
     let mut received = Received::new();
     let mut scratch = Vec::new();
-    assert_eq!(received.bytes_of(file.id, &file, &mut scratch).expect("the file path reads"), &bytes[..]);
-    assert_eq!(received.again(file.id, &file, scratch.as_slice()).expect("and reads again"), &bytes[..]);
-    assert_eq!(refusal(received.part(file.id, 0, 90, &bytes).expect_err("bytes after files")), (file.id, SentRefused::AfterFiles));
+    assert_eq!(
+        received.bytes_of(file.id, &file, &mut scratch).expect("the file path reads"),
+        &bytes[..]
+    );
+    assert_eq!(
+        received.again(file.id, &file, scratch.as_slice()).expect("and reads again"),
+        &bytes[..]
+    );
+    assert_eq!(
+        refusal(received.part(file.id, 0, 90, &bytes).expect_err("bytes after files")),
+        (file.id, SentRefused::AfterFiles)
+    );
 }
 
 /// Through the run mode's wire: a `Publish` that comes while its record has only part of its
@@ -178,7 +217,7 @@ fn a_run_reads_its_records_one_way() {
 #[test]
 fn the_wire_refuses_a_record_cut_short_and_takes_a_whole_one() {
     let part = usize::try_from(BYTES_PART_MOST).expect("part length");
-    let bytes = {  record(7, 2 * part + 5) };
+    let bytes = { record(7, 2 * part + 5) };
     let bytes = bytes.as_slice();
     let id = id_of(&bytes);
     let total = crate::wide(bytes.len());
@@ -186,7 +225,9 @@ fn the_wire_refuses_a_record_cut_short_and_takes_a_whole_one() {
     let mut acts = Vec::new();
 
     let mut cut = Vec::new();
-    Down::Bytes { record: id, at: 0, total, part: &bytes[..part] }.encode(1, &mut cut).expect("part 1 encodes");
+    Down::Bytes { record: id, at: 0, total, part: &bytes[..part] }
+        .encode(1, &mut cut)
+        .expect("part 1 encodes");
     Down::Declare { pairs: List::of(&pairs) }.encode(2, &mut cut).expect("Declare encodes");
     let mut mode = RunMode::new();
     let error = mode.on(Event::Frame(cut.as_slice()), &mut acts).expect_err("a record cut short");
@@ -194,13 +235,18 @@ fn the_wire_refuses_a_record_cut_short_and_takes_a_whole_one() {
 
     let mut whole = Vec::new();
     for (i, chunk) in bytes.chunks(part).enumerate() {
-        Down::Bytes { record: id, at: crate::wide(i * part), total, part: chunk }.encode(1 + crate::wide(i), &mut whole).expect("a part encodes");
+        Down::Bytes { record: id, at: crate::wide(i * part), total, part: chunk }
+            .encode(1 + crate::wide(i), &mut whole)
+            .expect("a part encodes");
     }
     Down::Declare { pairs: List::of(&pairs) }.encode(9, &mut whole).expect("Declare encodes");
-    Down::Publish { slot: Slot(2), tier: Tier::Zero, record: id }.encode(10, &mut whole).expect("Publish encodes");
+    Down::Publish { slot: Slot(2), tier: Tier::Zero, record: id }
+        .encode(10, &mut whole)
+        .expect("Publish encodes");
     let mut mode = RunMode::new();
     acts.clear();
-    mode.on(Event::Frame(whole.as_slice()), &mut acts).expect("whole parts, then the record's publication");
+    mode.on(Event::Frame(whole.as_slice()), &mut acts)
+        .expect("whole parts, then the record's publication");
     let mut scratch = Vec::new();
     assert_eq!(mode.received.bytes_of(id, &NoFiles, &mut scratch).expect("held"), &bytes[..]);
 }

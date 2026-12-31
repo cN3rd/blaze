@@ -25,9 +25,9 @@
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::{lower_fn, lower_member};
-use blaze_ladder::front2::keys::{MemberKind, checker_of};
 use blaze_ladder::front2::check::{BuildOrder, CheckFail, Records, check_body};
 use blaze_ladder::front2::heads::{Store, Want};
+use blaze_ladder::front2::keys::{MemberKind, checker_of};
 use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
@@ -134,19 +134,31 @@ const CLEAN: &[(&str, &str)] = &[
     ("in_const", "an impl in a `const _` block answers a method call from another item"),
     ("block_use", "the impl's trait path is read through the block's own `use .. as ..`"),
     ("nested_blocks", "an impl in a block inside the block, and one after it"),
-    ("block_extern_crate", "serde's shape: the trait path through the block's `extern crate .. as ..`"),
+    (
+        "block_extern_crate",
+        "serde's shape: the trait path through the block's `extern crate .. as ..`",
+    ),
     ("in_fn_body", "an impl in a fn's body answers from another fn"),
-    ("generic_assoc", "alloy's shape: a generic associated type projected through a block-local trait name"),
+    (
+        "generic_assoc",
+        "alloy's shape: a generic associated type projected through a block-local trait name",
+    ),
     ("nested_twice", "serde's shape: an impl inside a member fn of an impl inside a block"),
     ("block_local_type", "the impl's member names a struct declared in its block"),
     // serde_derive 1.0.229 src/dummy.rs: `#[allow(unused_extern_crates, clippy::useless_attribute)]
     // extern crate serde as _serde;`: the attribute's `(..)` is the attribute's, the item after
     // it the block's (the tempo census's "9781 container head: Resolve Path").
-    ("attr_extern_crate", "serde's real text: the block's `extern crate` written after an attribute with arguments"),
+    (
+        "attr_extern_crate",
+        "serde's real text: the block's `extern crate` written after an attribute with arguments",
+    ),
     // alloy-sol-macro-expander 1.7.3 src/expand/mod.rs:931: `#[doc(hidden)] #[allow(dead_code)]
     // type UnderlyingSolTuple<'a> = ..;` then `#[automatically_derived] #[doc(hidden)] impl ..`
     // (the census's "156 lower Convert: Form .. Resolve/Path").
-    ("attr_alias", "alloy's real text: a block's type alias and impl written after attributes with arguments"),
+    (
+        "attr_alias",
+        "alloy's real text: a block's type alias and impl written after attributes with arguments",
+    ),
     // serde_derive's `Deserialize` writes, inside `fn deserialize`, `enum __Field { .. }`,
     // `struct __FieldVisitor;`, `struct __Visitor<'de> { marker: PhantomData<Role>, lifetime:
     // PhantomData<&'de ()> }` and their impls, and the body names them (the tempo census's "1190
@@ -158,7 +170,10 @@ const CLEAN: &[(&str, &str)] = &[
     // ordinary code. Expected lines: "serde_shape: clean" and "member `go` of `impl<'de> De<'de>
     // for V<'de>`: clean"; "NESTED impls in the index" one more than before this fixture. Without
     // the change: "serde_shape: .. a struct in a block (.., at ..) has no record yet".
-    ("serde_shape", "serde's Deserialize shape: a body names the enum, the generic struct and the alias declared in its own block"),
+    (
+        "serde_shape",
+        "serde's Deserialize shape: a body names the enum, the generic struct and the alias declared in its own block",
+    ),
 ];
 
 /// (a body through an impl in a block, the same body through a module-level impl): the two
@@ -178,10 +193,18 @@ const REFUSED: &[&str] = &["no_impl"];
 fn impls_inside_blocks_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/nest/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "nest", dir: "/nest/", root: "/nest/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "nest",
+        dir: "/nest/",
+        root: "/nest/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -190,11 +213,16 @@ fn impls_inside_blocks_through_front2() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |segments: &[&str]| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(segments.len()))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from the crate's root"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(segments.len()))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from the crate's root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -232,7 +260,13 @@ fn impls_inside_blocks_through_front2() {
         nested_impls += 1;
         for m in names.members(i.key).unwrap_or(&[]) {
             if matches!(m.detail, ItemDetail::Fn { .. }) {
-                cases.push((format!("member `{}` of `{}`", m.name.unwrap_or("?"), i.header), i.key, m.name, "a nested impl's fn is a body", Judge::Clean));
+                cases.push((
+                    format!("member `{}` of `{}`", m.name.unwrap_or("?"), i.header),
+                    i.key,
+                    m.name,
+                    "a nested impl's fn is a body",
+                    Judge::Clean,
+                ));
             }
         }
     }
@@ -264,10 +298,21 @@ fn impls_inside_blocks_through_front2() {
                     let view = body.lowered.view();
                     let spell = crate::must_ok(Spelling::of(&view), "spelling");
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: None,
+                    };
                     match check_body(&mut records, &body, &scope) {
                         Ok(_) => "clean".to_string(),
-                        Err(CheckFail::Diags { diags, .. }) => format!("{:?}", diags.iter().map(|d| format!("{:?}", d.0)).collect::<Vec<_>>()),
+                        Err(CheckFail::Diags { diags, .. }) => format!(
+                            "{:?}",
+                            diags.iter().map(|d| format!("{:?}", d.0)).collect::<Vec<_>>()
+                        ),
                         Err(other) => format!("{other:?}").chars().take(80).collect(),
                     }
                 }
@@ -286,7 +331,15 @@ fn impls_inside_blocks_through_front2() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, &body, &scope), refuse) {
             (Ok(_), false) => report.push(format!("{name}: clean")),
             (Err(CheckFail::Diags { diags, .. }), true) => {
@@ -301,8 +354,13 @@ fn impls_inside_blocks_through_front2() {
                 report.push(format!("{name}: diagnostics {diags:?} ({proves})"));
                 failed.push(name);
             }
-            (Err(other), _) if LOCAL_STRUCT_GAP.iter().any(|h| name.contains(h)) && format!("{other:?}").contains("a struct in a block") => {
-                report.push(format!("{name}: clean (the typed gap of a struct in a block, not a wrong answer)"));
+            (Err(other), _)
+                if LOCAL_STRUCT_GAP.iter().any(|h| name.contains(h))
+                    && format!("{other:?}").contains("a struct in a block") =>
+            {
+                report.push(format!(
+                    "{name}: clean (the typed gap of a struct in a block, not a wrong answer)"
+                ));
             }
             (Err(other), _) => {
                 report.push(format!("{name}: {other:?} ({proves})"));
@@ -324,7 +382,18 @@ fn impls_inside_blocks_through_front2() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.contains(": clean")).map(|l| l.chars().take(260).collect()).collect();
-    assert!(failed.is_empty(), "bodies that did not check as they must: {failed:?}\n{}", why.join("\n"));
-    assert!(nested_impls >= 10, "the index holds {nested_impls} impls written in blocks; the text has 11");
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.contains(": clean"))
+        .map(|l| l.chars().take(260).collect())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as they must: {failed:?}\n{}",
+        why.join("\n")
+    );
+    assert!(
+        nested_impls >= 10,
+        "the index holds {nested_impls} impls written in blocks; the text has 11"
+    );
 }

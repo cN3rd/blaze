@@ -172,10 +172,7 @@ pub(crate) fn classify_test_isolation(
     if let Some(not_kept) = input.prior_not_kept {
         let mutates = matches!(
             not_kept,
-            NotKept::WroteOutside
-                | NotKept::Foreign
-                | NotKept::Ambient
-                | NotKept::Threads
+            NotKept::WroteOutside | NotKept::Foreign | NotKept::Ambient | NotKept::Threads
         );
         if mutates {
             return IsolationRoute::IsolatedProcess(IsolatedReason::MutatesProcessState);
@@ -226,9 +223,7 @@ pub(crate) struct VerifiedSfiWords {
 
 /// Extracts a self-contained pure `CodeRecord`'s AArch64 words for zero-fork
 /// in-process execution. Returns `Err(SfiTrapKind)` if malformed or impure.
-pub(crate) fn verify_sfi_test_record(
-    code_bytes: &[u8],
-) -> Result<VerifiedSfiWords, SfiTrapKind> {
+pub(crate) fn verify_sfi_test_record(code_bytes: &[u8]) -> Result<VerifiedSfiWords, SfiTrapKind> {
     if check_record_purity_detail(code_bytes).is_err() {
         return Err(SfiTrapKind::ImpureForeignSymbol);
     }
@@ -271,9 +266,7 @@ impl TestExecOutcome {
             TestCompletion::NormalReturn => Self::Returned,
             TestCompletion::Panicked(None) => Self::Panicked { payload: None, truncated: false },
             TestCompletion::Panicked(Some(payload)) => Self::Panicked {
-                payload: Some({
-                    str::to_owned(payload.message())
-                }),
+                payload: Some({ str::to_owned(payload.message()) }),
                 truncated: payload.truncated(),
             },
         }
@@ -339,10 +332,7 @@ where
 
 /// Executes a compiled JIT `CodeRecord` in-process through
 /// `blaze-launch-rt::exec::execute_aarch64_unit`.
-pub(crate) fn execute_sfi_code_record(
-    code_bytes: &[u8],
-    budget: Nanos,
-) -> TestExecOutcome {
+pub(crate) fn execute_sfi_code_record(code_bytes: &[u8], budget: Nanos) -> TestExecOutcome {
     let verified_words = match verify_sfi_test_record(code_bytes) {
         Ok(w) => w,
         Err(kind) => {
@@ -399,7 +389,6 @@ pub(crate) struct JitCompletedTest {
     pub(crate) row: u32,
     pub(crate) test: TestId,
 
-
     pub(crate) elapsed: Nanos,
     pub(crate) outcome: TestExecOutcome,
 }
@@ -411,12 +400,10 @@ pub(crate) struct JitPoolCore<'s> {
     active: Vec<ActiveSlot<'s>>,
     completed: Vec<JitCompletedTest>,
     stats: TestExecutionStats,
-
 }
 
 impl<'s> JitPoolCore<'s> {
     pub(crate) fn new(width: usize) -> Self {
-
         let cap = width.max(1);
         Self {
             width: cap,
@@ -449,11 +436,12 @@ impl<'s> JitPoolCore<'s> {
         };
         let slot = self.active.swap_remove(pos);
         let elapsed = Nanos(now.0.saturating_sub(slot.started_at.0));
-        let final_outcome = if now.0 >= slot.deadline.0 && !matches!(outcome, TestExecOutcome::TimedOut { .. }) {
-            TestExecOutcome::TimedOut { elapsed, budget: slot.spec.budget }
-        } else {
-            outcome
-        };
+        let final_outcome =
+            if now.0 >= slot.deadline.0 && !matches!(outcome, TestExecOutcome::TimedOut { .. }) {
+                TestExecOutcome::TimedOut { elapsed, budget: slot.spec.budget }
+            } else {
+                outcome
+            };
         self.record_completed(slot.spec, elapsed, final_outcome);
         true
     }
@@ -480,7 +468,12 @@ impl<'s> JitPoolCore<'s> {
         timed_out
     }
 
-    fn record_completed(&mut self, spec: JitTaskSpec<'s>, elapsed: Nanos, outcome: TestExecOutcome) {
+    fn record_completed(
+        &mut self,
+        spec: JitTaskSpec<'s>,
+        elapsed: Nanos,
+        outcome: TestExecOutcome,
+    ) {
         let passed = judge_should_panic(spec.should_panic, &outcome);
         self.stats.tests_executed = self.stats.tests_executed.saturating_add(1);
         match spec.route {
@@ -488,7 +481,8 @@ impl<'s> JitPoolCore<'s> {
                 self.stats.tests_zero_fork_jit = self.stats.tests_zero_fork_jit.saturating_add(1);
             }
             IsolationRoute::IsolatedProcess(_) => {
-                self.stats.tests_isolated_fallback = self.stats.tests_isolated_fallback.saturating_add(1);
+                self.stats.tests_isolated_fallback =
+                    self.stats.tests_isolated_fallback.saturating_add(1);
             }
         }
         if passed {
@@ -500,7 +494,6 @@ impl<'s> JitPoolCore<'s> {
             self.completed.push(JitCompletedTest {
                 row: spec.row,
                 test: spec.test,
-
 
                 elapsed,
                 outcome,
@@ -545,11 +538,7 @@ pub(crate) trait RowSfiProbe {
     /// Returns the isolation classification for flat row `row`.
     fn classify_row(&self, row: u32) -> IsolationRoute;
     /// Executes flat row `row` in-process when classified as `IsolationRoute::InProcessJitSfi`.
-    fn run_in_process_row(
-        &self,
-        row: u32,
-        budget: Nanos,
-    ) -> Option<TestExecOutcome>;
+    fn run_in_process_row(&self, row: u32, budget: Nanos) -> Option<TestExecOutcome>;
 }
 
 /// Hybrid `Zygotes` driver wired into `test_drive.rs::run_dirty`:
@@ -566,12 +555,10 @@ pub(crate) struct HybridJitZygotes<'p, Z: Zygotes, P: RowSfiProbe> {
     pool: JitPoolCore<'static>,
     local_batch: Vec<LocalEnded>,
     isolated_started: u64,
-
 }
 
 impl<'p, Z: Zygotes, P: RowSfiProbe> HybridJitZygotes<'p, Z, P> {
     pub(crate) fn new(inner: Z, probe: &'p P, width: usize) -> Self {
-
         Self {
             inner,
             probe,
@@ -611,13 +598,7 @@ impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, Z, P> {
         if route == IsolationRoute::InProcessJitSfi {
             let started = self.inner.now();
             if let Some(outcome) = self.probe.run_in_process_row(row, budget) {
-                let spec = JitTaskSpec {
-                    row,
-                    test,
-                    route,
-                    should_panic: ShouldPanic::No,
-                    budget,
-                };
+                let spec = JitTaskSpec { row, test, route, should_panic: ShouldPanic::No, budget };
                 let _ = self.pool.submit(spec, started);
                 let finished = self.inner.now();
                 let _ = self.pool.complete(row, finished, outcome);
@@ -690,11 +671,10 @@ impl<Z: Zygotes, P: RowSfiProbe> Zygotes for HybridJitZygotes<'_, Z, P> {
 mod tests {
     use blaze_ids::Hasher;
 
-
     use super::{
-        How, IsolatedReason, IsolationRoute, LocalEnded,
-        NotKept, PanicPayload, Said, ShouldPanic, TestCompletion, TestExecOutcome,
-        TestId, TestIsolationInput, classify_test_isolation, judge_should_panic, run_in_process_caught,
+        How, IsolatedReason, IsolationRoute, LocalEnded, NotKept, PanicPayload, Said, ShouldPanic,
+        TestCompletion, TestExecOutcome, TestId, TestIsolationInput, classify_test_isolation,
+        judge_should_panic, run_in_process_caught,
     };
 
     fn test_id(n: u32) -> TestId {
@@ -758,7 +738,8 @@ mod tests {
             IsolationRoute::IsolatedProcess(IsolatedReason::MutatesProcessState)
         );
 
-        let prior_write = TestIsolationInput { prior_not_kept: Some(NotKept::WroteOutside), ..pure };
+        let prior_write =
+            TestIsolationInput { prior_not_kept: Some(NotKept::WroteOutside), ..pure };
         assert_eq!(
             classify_test_isolation(&prior_write, unexpected_probe),
             IsolationRoute::IsolatedProcess(IsolatedReason::MutatesProcessState)
@@ -836,7 +817,4 @@ mod tests {
         assert_eq!(sibling_res, TestExecOutcome::Returned);
         assert!(judge_should_panic(ShouldPanic::No, &sibling_res));
     }
-
-
-
 }

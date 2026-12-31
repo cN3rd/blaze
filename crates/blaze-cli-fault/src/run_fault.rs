@@ -111,7 +111,11 @@ pub trait Places<S> {
 /// The report of `fault`: each place named by `places`, the trap read from `record` (the bytes
 /// of the record the pc is in: `None` when the pc is in no function's code), and its trap row's
 /// construct placed by `places` too.
-pub fn report<E, S>(fault: Fault, places: &mut dyn Places<S>, record: Option<Result<&[u8], E>>) -> Report<E, S> {
+pub fn report<E, S>(
+    fault: Fault,
+    places: &mut dyn Places<S>,
+    record: Option<Result<&[u8], E>>,
+) -> Report<E, S> {
     let at = fault.at.map(|spot| places.named(spot.symbol.0));
     let touched = match (fault.touched, fault.at) {
         // The address is the pc's own place (a trap's `si_addr` is its pc): said once.
@@ -124,7 +128,8 @@ pub fn report<E, S>(fault: Fault, places: &mut dyn Places<S>, record: Option<Res
     match (record, fault.at) {
         (Some(Ok(bytes)), Some(spot)) => match read_record(bytes) {
             Ok(view) => {
-                let instruction = if view.is_x86_64() { Instruction::Ud2 } else { Instruction::Brk };
+                let instruction =
+                    if view.is_x86_64() { Instruction::Ud2 } else { Instruction::Brk };
                 trap = trap_at(&view, spot.offset).map(|at| (instruction, at));
             }
             Err(why) => unread = Some(Unread::Decode(why)),
@@ -134,8 +139,10 @@ pub fn report<E, S>(fault: Fault, places: &mut dyn Places<S>, record: Option<Res
     }
     let callee = trap.and_then(|(_, trap)| trap.after_call).map(|symbol| places.named(symbol.0));
     let construct = trap.and_then(|(_, trap)| trap.construct);
-    let site = construct.and_then(|row| row.site).and_then(|(item, at)| places.site(ItemKey(item), at));
-    let subject = construct.and_then(|row| row.subject).map(|subject| places.item(ItemKey(subject.item)));
+    let site =
+        construct.and_then(|row| row.site).and_then(|(item, at)| places.site(ItemKey(item), at));
+    let subject =
+        construct.and_then(|row| row.subject).map(|subject| places.item(ItemKey(subject.item)));
     let mut callers = [const { None }; NAMED_CALLERS];
     if let Some(walked) = fault.callers {
         for (named, spot) in callers.iter_mut().zip(walked.spots()) {
@@ -147,7 +154,11 @@ pub fn report<E, S>(fault: Fault, places: &mut dyn Places<S>, record: Option<Res
 
 /// `; called from <each named caller> +<offset>, .., and N more (the walk ended: <why>)`: the
 /// callers the child walked, innermost first; nothing when this host's child walks none.
-fn callers_said<S: AsRef<str>>(f: &mut fmt::Formatter<'_>, walked: &Callers, named: &[Option<Named<S>>; NAMED_CALLERS]) -> fmt::Result {
+fn callers_said<S: AsRef<str>>(
+    f: &mut fmt::Formatter<'_>,
+    walked: &Callers,
+    named: &[Option<Named<S>>; NAMED_CALLERS],
+) -> fmt::Result {
     if walked.rets().is_empty() {
         return write!(f, "; no caller was walked (the walk ended: {})", walked.end.says());
     }
@@ -158,7 +169,9 @@ fn callers_said<S: AsRef<str>>(f: &mut fmt::Formatter<'_>, walked: &Callers, nam
         }
         match (spot, &named[i]) {
             (Some(spot), Some(named)) => write!(f, "{} +{:#x}", Thing(named, "fn"), spot.offset)?,
-            (None, _) | (Some(_), None) => write!(f, "{ret:#x}, in no placed code (the launcher's own, or a stub)")?,
+            (None, _) | (Some(_), None) => {
+                write!(f, "{ret:#x}, in no placed code (the launcher's own, or a stub)")?
+            }
         }
     }
     let more = walked.rets().len() - walked.spots().len();
@@ -190,7 +203,12 @@ impl fmt::Display for Register {
 /// What a trap row says the switched value is, read from the fault's registers (the child's,
 /// at the trap): ` it read 0x3 (x9)`; ` it read a value the code holds in x9, and this host
 /// sent no registers`; nothing when the row says the value is not known.
-fn held_value(f: &mut fmt::Formatter<'_>, instruction: Instruction, held: Held, regs: Option<&Regs>) -> fmt::Result {
+fn held_value(
+    f: &mut fmt::Formatter<'_>,
+    instruction: Instruction,
+    held: Held,
+    regs: Option<&Regs>,
+) -> fmt::Result {
     let sp = match (instruction, regs) {
         (Instruction::Brk, None | Some(Regs::Arm64(_))) => "sp",
         (Instruction::Ud2, None | Some(Regs::X86_64(_))) => "rsp",
@@ -210,12 +228,17 @@ fn held_value(f: &mut fmt::Formatter<'_>, instruction: Instruction, held: Held, 
                     Some(value) => write!(f, ": it read {value:#x} ({name})"),
                     None => write!(f, ": register {n} is outside the program's register set"),
                 },
-                None => write!(f, ": it read the value in {name}, and the program sent no registers on this host"),
+                None => write!(
+                    f,
+                    ": it read the value in {name}, and the program sent no registers on this host"
+                ),
             }
         }
         // A slot's value is in the child's stack; it sends the registers alone.
         Held::Stack(offset) => match regs {
-            Some(regs) => write!(f, ": it read the 8 bytes at {sp} + {offset:#x} ({sp} {:#x})", regs.sp()),
+            Some(regs) => {
+                write!(f, ": it read the 8 bytes at {sp} + {offset:#x} ({sp} {:#x})", regs.sp())
+            }
             None => write!(f, ": it read the 8 bytes at {sp} + {offset:#x}"),
         },
     }
@@ -223,18 +246,26 @@ fn held_value(f: &mut fmt::Formatter<'_>, instruction: Instruction, held: Held, 
 
 /// `; `AlignmentEnum` has discriminants 0x1, 0x2, 0x4, .. (64)`: the subject and the
 /// discriminants its row keeps, `..` and the count when it has more.
-fn subject_said<S: AsRef<str>>(f: &mut fmt::Formatter<'_>, subject: &Subject, named: &Named<S>) -> fmt::Result {
+fn subject_said<S: AsRef<str>>(
+    f: &mut fmt::Formatter<'_>,
+    subject: &Subject,
+    named: &Named<S>,
+) -> fmt::Result {
     match named {
         // Its last segment: the fn's path is said already; the enum's own name says enough.
         Named::Shown { item, .. } => match item.path() {
-            Some(path) => write!(f, "; `{}` has discriminants ", path.rsplit("::").next().unwrap_or(path))?,
+            Some(path) => {
+                write!(f, "; `{}` has discriminants ", path.rsplit("::").next().unwrap_or(path))?
+            }
             None => write!(f, "; {} has discriminants ", Thing(named, "enum"))?,
         },
         Named::Path(path) => {
             let path = path.as_ref();
             write!(f, "; `{}` has discriminants ", path.rsplit("::").next().unwrap_or(path))?;
         }
-        Named::Item(_) | Named::NoRow => write!(f, "; {} has discriminants ", Thing(named, "enum"))?,
+        Named::Item(_) | Named::NoRow => {
+            write!(f, "; {} has discriminants ", Thing(named, "enum"))?
+        }
     }
     for (i, d) in subject.shown().iter().enumerate() {
         if i > 0 {
@@ -276,8 +307,14 @@ impl<S: AsRef<str>> fmt::Display for Thing<'_, S> {
             Named::Shown { item, args } => {
                 match (item.path(), item.written()) {
                     (Some(path), _) => write!(f, "{kind} `{path}`")?,
-                    (None, Some(written)) => write!(f, "{kind} with no path, {written} (key {})", Hex16(&item.key()))?,
-                    (None, None) => write!(f, "{kind} of item {} (the names give it neither a path nor a place)", Hex16(&item.key()))?,
+                    (None, Some(written)) => {
+                        write!(f, "{kind} with no path, {written} (key {})", Hex16(&item.key()))?
+                    }
+                    (None, None) => write!(
+                        f,
+                        "{kind} of item {} (the names give it neither a path nor a place)",
+                        Hex16(&item.key())
+                    )?,
                 }
                 match args {
                     Some(args) => write!(f, " at {}", args.as_ref()),
@@ -285,8 +322,15 @@ impl<S: AsRef<str>> fmt::Display for Thing<'_, S> {
                 }
             }
             Named::Path(path) => write!(f, "{kind} `{}`", path.as_ref()),
-            Named::Item(item) => write!(f, "{kind} of item {:#x} (the names give it neither a path nor a place)", item.0),
-            Named::NoRow => write!(f, "a {kind} this run has no row for (a special record: the C entry shim, the thread-local getter or ender; or a row placed from the start list)"),
+            Named::Item(item) => write!(
+                f,
+                "{kind} of item {:#x} (the names give it neither a path nor a place)",
+                item.0
+            ),
+            Named::NoRow => write!(
+                f,
+                "a {kind} this run has no row for (a special record: the C entry shim, the thread-local getter or ender; or a row placed from the start list)"
+            ),
         }
     }
 }
@@ -298,7 +342,14 @@ fn place<S: AsRef<str>>(f: &mut fmt::Formatter<'_>, spot: &Spot, named: &Named<S
         Placed::ReadOnlyDatum => (" the read-only datum of", "static"),
         Placed::WritableDatum => (" the writable datum of", "static"),
     };
-    write!(f, "+{:#x} in{part} {} (symbol {}, record {})", spot.offset, Thing(named, kind), Short(&spot.symbol.0), Short(&spot.record.0))
+    write!(
+        f,
+        "+{:#x} in{part} {} (symbol {}, record {})",
+        spot.offset,
+        Thing(named, kind),
+        Short(&spot.symbol.0),
+        Short(&spot.record.0)
+    )
 }
 
 impl<E: fmt::Display, S: AsRef<str>> fmt::Display for Report<E, S> {

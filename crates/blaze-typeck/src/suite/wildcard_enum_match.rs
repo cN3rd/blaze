@@ -16,7 +16,8 @@ fn owner(fx: &mut Fx, input: PTy) -> ItemKey {
 }
 
 fn pair(fx: &mut Fx) -> (ItemKey, PTy) {
-    let (key, _) = fx.enum_full("Pair", 0, &[("A", CtorKind::Unit, &[]), ("B", CtorKind::Unit, &[])]);
+    let (key, _) =
+        fx.enum_full("Pair", 0, &[("A", CtorKind::Unit, &[]), ("B", CtorKind::Unit, &[])]);
     (key, fx.adt(key, &[]))
 }
 
@@ -34,11 +35,26 @@ fn check(fx: &Fx, body: &BodyView<'_>) -> Checked<'static> {
 #[test]
 fn first_catch_all_in_each_arm_points_at_the_inner_pattern() {
     let cases: [(&str, fn(&mut Bb) -> (PatId, PatId)); 7] = [
-        ("_", |b| { let p = b.wild(); (p, p) }),
-        ("other", |b| { let p = b.bind("other"); (p, p) }),
-        ("_other", |b| { let p = b.bind("_other"); (p, p) }),
-        ("&_", |b| { let p = b.wild(); (b.ref_pat(Mutbl::Not, p), p) }),
-        ("x @ _", |b| { let p = b.wild(); (b.bind_sub("x", p), p) }),
+        ("_", |b| {
+            let p = b.wild();
+            (p, p)
+        }),
+        ("other", |b| {
+            let p = b.bind("other");
+            (p, p)
+        }),
+        ("_other", |b| {
+            let p = b.bind("_other");
+            (p, p)
+        }),
+        ("&_", |b| {
+            let p = b.wild();
+            (b.ref_pat(Mutbl::Not, p), p)
+        }),
+        ("x @ _", |b| {
+            let p = b.wild();
+            (b.bind_sub("x", p), p)
+        }),
         ("A | _", |b| {
             let a = b.path_pat(&["Pair", "A"]);
             let p = b.wild();
@@ -115,7 +131,10 @@ fn guards_do_not_constrain_variants_but_named_alternatives_do() {
         let c = check(&fx, &body);
         assert_eq!(c.findings.len(), arms.len() - 1);
         for (finding, &(pat, _, _)) in c.findings.iter().zip(&arms) {
-            assert_eq!(*finding, TypedFinding::WildcardEnumMatch { enum_adt, at: body.pat_range(pat) });
+            assert_eq!(
+                *finding,
+                TypedFinding::WildcardEnumMatch { enum_adt, at: body.pat_range(pat) }
+            );
         }
     }
 }
@@ -139,7 +158,11 @@ fn a_guard_without_exhaustive_arms_reports_only_the_type_error() {
 fn named_variants_may_have_guards_and_wildcard_fields() {
     let mut fx = Fx::new();
     let n = fx.u32();
-    let (key, _) = fx.enum_full("Value", 0, &[("A", CtorKind::Tuple, &[("0", n)]), ("B", CtorKind::Unit, &[])]);
+    let (key, _) = fx.enum_full(
+        "Value",
+        0,
+        &[("A", CtorKind::Tuple, &[("0", n)]), ("B", CtorKind::Unit, &[])],
+    );
     let ty = fx.adt(key, &[]);
     let f = owner(&mut fx, ty);
     let mut b = Bb::new();
@@ -209,10 +232,8 @@ fn listing_every_known_variant_needs_a_default_only_for_foreign_open_enums() {
         let a = b.path_pat(&["Pair", "A"]);
         let z = b.path_pat(&["Pair", "B"]);
         let either = b.or_pat(&[a, z]);
-        let arms = [
-            (either, None, b.block(&[], None)),
-            (b.wild(), Some(b.bool()), b.block(&[], None)),
-        ];
+        let arms =
+            [(either, None, b.block(&[], None)), (b.wild(), Some(b.bool()), b.block(&[], None))];
         let root = b.match_guarded(scrutinee, &arms);
         let c = super::check_body(&fx, &b, f, root, Plant::None, super::InferPlant::None);
         assert_eq!(c.diags.len(), usize::from(foreign), "{:?}", c.diags);
@@ -250,7 +271,10 @@ fn future_variant_must_be_covered_for_each_tuple_suffix() {
         let root = b.match_(scrutinee, &arms);
         let c = super::check_body(&fx, &b, f, root, Plant::None, super::InferPlant::None);
         assert_eq!(c.diags.len(), usize::from(!complete), "{:?}", c.diags);
-        assert_eq!(c.diags.iter().any(|d| d.code == super::DiagCode::NonExhaustiveMatch), !complete);
+        assert_eq!(
+            c.diags.iter().any(|d| d.code == super::DiagCode::NonExhaustiveMatch),
+            !complete
+        );
         assert!(c.reads.holds(&Question::SameCrate(key)));
     }
 }
@@ -268,10 +292,11 @@ fn open_enum_is_inhabited_even_without_a_live_variant() {
         fx.set_attrs(key, TypeAttrs(TypeAttrs::NON_EXHAUSTIVE));
         fx.set_foreign(key);
         let inner = fx.adt(key, &[]);
-        let (outer, _) = fx.enum_full("Outer", 0, &[
-            ("Unit", CtorKind::Unit, &[]),
-            ("Future", CtorKind::Tuple, &[("0", inner)]),
-        ]);
+        let (outer, _) = fx.enum_full(
+            "Outer",
+            0,
+            &[("Unit", CtorKind::Unit, &[]), ("Future", CtorKind::Tuple, &[("0", inner)])],
+        );
         let input = fx.adt(outer, &[]);
         let f = owner(&mut fx, input);
         let mut b = Bb::new();
@@ -283,8 +308,11 @@ fn open_enum_is_inhabited_even_without_a_live_variant() {
         // the exhaustiveness proof and block publication until answered.
         fx.withhold(Question::SameCrate(key));
         let mut tc = InferCtx::new();
-        let result = check_with(&b.view(f, root), &fx, &mut tc, &Needs::new(), Plant::None).expect("check");
-        assert!(matches!(result, Outcome::Need(n) if n.questions.contains(&Question::SameCrate(key))));
+        let result =
+            check_with(&b.view(f, root), &fx, &mut tc, &Needs::new(), Plant::None).expect("check");
+        assert!(
+            matches!(result, Outcome::Need(n) if n.questions.contains(&Question::SameCrate(key)))
+        );
         fx.clear_withheld();
         let c = super::check_body(&fx, &b, f, root, Plant::None, super::InferPlant::None);
         assert!(c.diags.iter().any(|d| d.code == super::DiagCode::NonExhaustiveMatch));
@@ -339,14 +367,20 @@ fn if_let_and_while_let_are_not_matches() {
 fn a_wildcard_on_a_non_enum_is_clean() {
     let inputs: [fn(&mut Fx) -> PTy; 8] = [
         Fx::u32,
-        |fx| { let s = fx.ty(PNode::Str); fx.r(Mutbl::Not, s) },
+        |fx| {
+            let s = fx.ty(PNode::Str);
+            fx.r(Mutbl::Not, s)
+        },
         |fx| fx.ty(PNode::Char),
         |fx| {
             let n = fx.u32();
             let s = fx.ty(PNode::Slice(n));
             fx.r(Mutbl::Not, s)
         },
-        |fx| { let n = fx.u32(); fx.tuple(&[n, n]) },
+        |fx| {
+            let n = fx.u32();
+            fx.tuple(&[n, n])
+        },
         |fx| fx.ty(PNode::Float(FloatTy::F32)),
         |fx| fx.ty(PNode::Float(FloatTy::F64)),
         |fx| {

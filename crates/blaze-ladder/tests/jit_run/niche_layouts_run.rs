@@ -23,7 +23,6 @@
 //! a pattern type over `char`.
 //!
 
-
 use blaze_ladder::run::OverflowChecks;
 
 const PASSED: u8 = 250;
@@ -185,12 +184,16 @@ fn opt_gap(k: u8) -> Option<Gap> {
 }
 ";
 
-
 /// `HEAD` and `rest` built by the new front end and run whole: its status, or the refusal's text.
 fn run_whole(rest: &str) -> (String, Result<u8, String>) {
     let text = format!("{HEAD}{rest}");
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text: &text }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: OverflowChecks::Off,
+    };
     let ran = blaze_ladder::run::run(&files, "src/main.rs", None, new).map_err(|e| e.to_string());
     (text, ran)
 }
@@ -203,7 +206,10 @@ fn row(name: &str, rest: &str) {
         Err(e) => println!("niche layouts {name}: status REFUSED: {e}"),
     }
     let status = ran.unwrap_or_else(|e| panic!("{name}: the whole run refused: {e}"));
-    assert_eq!(status, PASSED, "{name}: 250 is every check passed; else the number of the first failed check\n{text}");
+    assert_eq!(
+        status, PASSED,
+        "{name}: 250 is every check passed; else the number of the first failed check\n{text}"
+    );
 }
 
 /// (1) Each `None`, and a `Some`, transmuted TO the scalar: rustc's niche values (the module

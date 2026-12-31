@@ -6,23 +6,26 @@
 //! compares, and `kept` was the tape's length until the dedup). Removing the recorder's
 //! membership check fails the bound on `sort_compares`.
 
-use blaze_ids::id::{ContentId, ItemKey};
-use std::vec::Vec;
 use crate::sorted::dedup_sorted;
-use blaze_scope::names_cells::NameCell;
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_scope::names_cells::CellSink as _;
+use blaze_scope::names_cells::NameCell;
 use blaze_surface::Namespace;
+use std::vec::Vec;
 
 use super::head_tests::a;
-use super::recorder::{
-    BodyReadScratch, CoarseRead, MOST_READS, PlacedCell, ReadSink, ReadsFull, Recorder, Repeats, SharedBindingKeys, TableRead,
-};
 use super::owned_reads::{OwnedRecorder, OwnedRecorderOpts, Owning, ReadOwners as _};
 use super::recorder::NamesInto;
+use super::recorder::{
+    BodyReadScratch, CoarseRead, MOST_READS, PlacedCell, ReadSink, ReadsFull, Recorder, Repeats,
+    SharedBindingKeys, TableRead,
+};
 use crate::front2::heads::Want;
 
 const NAMES: [&str; 37] = [
-    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "Vec", "Option", "Result", "String", "Box", "Rc", "Arc", "Cell", "RefCell", "HashMap", "Iterator",
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s",
+    "t", "u", "v", "w", "x", "y", "z", "Vec", "Option", "Result", "String", "Box", "Rc", "Arc",
+    "Cell", "RefCell", "HashMap", "Iterator",
 ];
 
 fn key(n: u32) -> ItemKey {
@@ -44,7 +47,10 @@ fn read_of(i: u32) -> TableRead {
         _ => {
             let mut krate = [0u8; 16];
             krate[..4].copy_from_slice(&i.to_be_bytes());
-            TableRead::Impls { krate, bucket: [crate::must_ok(u8::try_from(i % 251), "bucket below 251"); 16] }
+            TableRead::Impls {
+                krate,
+                bucket: [crate::must_ok(u8::try_from(i % 251), "bucket below 251"); 16],
+            }
         }
     }
 }
@@ -65,7 +71,11 @@ fn a_hundred_thousand_reads_of_fifty_cells_keep_fifty() {
     assert_eq!(tally.offered, 100_000);
     assert_eq!(tally.kept, 50);
     assert_eq!(list.len(), 50);
-    assert!(tally.sort_compares <= 50 * 50, "compares {} past the bound of the distinct reads", tally.sort_compares);
+    assert!(
+        tally.sort_compares <= 50 * 50,
+        "compares {} past the bound of the distinct reads",
+        tally.sort_compares
+    );
     assert!(list.windows(2).all(|w| w[0] < w[1]), "sorted, each once");
 }
 
@@ -90,11 +100,21 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     for i in 0..10_000u32 {
         let (module, ns, name) = read(i);
         walk.put_binding(module, ns, name);
-        oracle.read(TableRead::Names(NameCell::Binding { module, name: blaze_scope::cell_key::cell_key(ns, name) }));
+        oracle.read(TableRead::Names(NameCell::Binding {
+            module,
+            name: blaze_scope::cell_key::cell_key(ns, name),
+        }));
     }
     assert_eq!(r.binding_keys_derived(), 37, "one key a distinct read");
-    assert_eq!(oracle.binding_keys_derived(), 0, "CONTROL: keyed by the caller, the recorder derived none");
-    let (mine, theirs) = (crate::must_ok(r.finish(), "within the cap"), crate::must_ok(oracle.finish(), "within the cap"));
+    assert_eq!(
+        oracle.binding_keys_derived(),
+        0,
+        "CONTROL: keyed by the caller, the recorder derived none"
+    );
+    let (mine, theirs) = (
+        crate::must_ok(r.finish(), "within the cap"),
+        crate::must_ok(oracle.finish(), "within the cap"),
+    );
     assert_eq!(mine.len(), 37);
     assert_eq!(&mine[..], &theirs[..], "byte-equal cells however the key is derived");
     // The owned recorder, through one owner.
@@ -110,7 +130,7 @@ fn ten_thousand_lookups_of_thirty_seven_names_derive_thirty_seven_keys() {
     assert_eq!(owned.binding_keys_derived(), 37, "the owned recorder: one key a distinct read");
     let _alloc = a();
     let mut kept = Vec::new();
-    crate::must_ok(owned.reads_of(owner, &mut |one| { kept.push(one) }), "its reads");
+    crate::must_ok(owned.reads_of(owner, &mut |one| kept.push(one)), "its reads");
     assert_eq!(&kept[..], &mine[..], "the owned recorder's cells equal the recorder's");
 }
 
@@ -131,7 +151,10 @@ fn a_mixed_tape_finishes_as_the_whole_tape_sorted() {
         let _alloc = a();
         let mut oracle = Vec::new();
         for _ in 0..len {
-            let read = read_of(crate::must_ok(u32::try_from(tape.below(u64::from(pool), "read")), "read below pool"));
+            let read = read_of(crate::must_ok(
+                u32::try_from(tape.below(u64::from(pool), "read")),
+                "read below pool",
+            ));
             r.read(read);
             if !(planted && read == TableRead::Names(dropped)) {
                 oracle.push(read);
@@ -152,10 +175,8 @@ fn upstream_head(n: u32) -> TableRead {
     TableRead::Head { item, part: 0 }
 }
 
-const SCOPE: CoarseRead = CoarseRead {
-    slot: 0,
-    placed: PlacedCell { kind: 1, subject: [7; 32], cell: [0; 16] },
-};
+const SCOPE: CoarseRead =
+    CoarseRead { slot: 0, placed: PlacedCell { kind: 1, subject: [7; 32], cell: [0; 16] } };
 
 #[test]
 fn ten_thousand_upstream_heads_keep_one_cell_and_less_than_a_tenth_the_bytes() {
@@ -280,7 +301,12 @@ fn a_structural_alias_cannot_hide_an_exact_binding_on_the_same_placed_cell() {
             if is_structural {
                 r.read_cell(structural, SCOPE.placed);
             } else {
-                crate::must_ok(r.binding_mapped(module, Namespace::Types, "A", |_| Ok::<_, ()>(Some(SCOPE.placed))), "placed");
+                crate::must_ok(
+                    r.binding_mapped(module, Namespace::Types, "A", |_| {
+                        Ok::<_, ()>(Some(SCOPE.placed))
+                    }),
+                    "placed",
+                );
             }
         }
         assert!(r.placed_keys().iter().eq([Some(SCOPE.placed)]));
@@ -292,7 +318,10 @@ fn a_structural_alias_cannot_hide_an_exact_binding_on_the_same_placed_cell() {
 fn replay_of_a_hashed_binding_widens_even_after_an_exact_hit() {
     let module = ItemKey(ContentId([7; 32]));
     let ns = Namespace::Types;
-    let raw = TableRead::Names(NameCell::Binding { module, name: blaze_scope::cell_key::cell_key(ns, "A") });
+    let raw = TableRead::Names(NameCell::Binding {
+        module,
+        name: blaze_scope::cell_key::cell_key(ns, "A"),
+    });
     for raw_first in [false, true] {
         let plain = Recorder::new();
         let placed = Recorder::new();
@@ -304,7 +333,10 @@ fn replay_of_a_hashed_binding_widens_even_after_an_exact_hit() {
                 coarse.read_coarse(raw, SCOPE);
             } else {
                 plain.binding(module, ns, "A");
-                crate::must_ok(placed.binding_mapped(module, ns, "A", |_| Ok::<_, ()>(Some(SCOPE.placed))), "placed");
+                crate::must_ok(
+                    placed.binding_mapped(module, ns, "A", |_| Ok::<_, ()>(Some(SCOPE.placed))),
+                    "placed",
+                );
                 coarse.binding_coarse(module, ns, "A", SCOPE);
             }
         }
@@ -319,10 +351,7 @@ fn replay_of_a_hashed_binding_widens_even_after_an_exact_hit() {
 fn muted_coarse_hits_and_failed_binding_placements_do_not_poison_membership() {
     let module = ItemKey(ContentId([7; 32]));
     let shared = SharedBindingKeys::new();
-    for r in [
-        Recorder::new(),
-        Recorder::with_shared_bindings(&shared),
-    ] {
+    for r in [Recorder::new(), Recorder::with_shared_bindings(&shared)] {
         r.asking(Some(blaze_typeck::Asking { kind: 0, repeat: true }));
         r.read_coarse(upstream_head(0), SCOPE);
         r.binding_coarse(module, Namespace::Types, "A", SCOPE);
@@ -344,13 +373,16 @@ fn placement_callbacks_can_record_nested_reads_before_the_outer_commit() {
     let shared = SharedBindingKeys::new();
     let mut scratch = BodyReadScratch::new();
     let r = Recorder::with_scratch(&shared, &mut scratch);
-    crate::must_ok(r.binding_mapped(module, Namespace::Types, "outer", |_| {
-        r.read_mapped(upstream_head(1), || {
-            r.binding(module, Namespace::Values, "inner");
+    crate::must_ok(
+        r.binding_mapped(module, Namespace::Types, "outer", |_| {
+            r.read_mapped(upstream_head(1), || {
+                r.binding(module, Namespace::Values, "inner");
+                Ok::<_, ()>(Some(SCOPE.placed))
+            })?;
             Ok::<_, ()>(Some(SCOPE.placed))
-        })?;
-        Ok::<_, ()>(Some(SCOPE.placed))
-    }), "nested placement");
+        }),
+        "nested placement",
+    );
     assert_eq!(shared.derived(), 2);
     assert!(r.placed_keys().iter().eq([None, Some(SCOPE.placed)]));
     assert_eq!(r.recorded_prefix()[1], upstream_head(1));
@@ -447,10 +479,8 @@ fn every_exact_input_has_a_witness_and_the_oracle_rejects_a_member_collapsed_to_
     let signature = TableRead::Signature { key: ItemKey(ContentId([2; 32])) };
     let bucket = TableRead::Impls { krate: [7; 16], bucket: [5; 16] };
     let impl_whole = PlacedCell { kind: 2, ..SCOPE.placed };
-    let frozen = CoarseRead {
-        slot: 1,
-        placed: PlacedCell { kind: 3, subject: [8; 32], cell: [0; 16] },
-    };
+    let frozen =
+        CoarseRead { slot: 1, placed: PlacedCell { kind: 3, subject: [8; 32], cell: [0; 16] } };
     let names = TableRead::Names(NameCell::Root { krate: [8; 8] });
     let unfrozen_impl = TableRead::Impls { krate: [8; 16], bucket: [6; 16] };
     let reference = [
@@ -471,7 +501,10 @@ fn every_exact_input_has_a_witness_and_the_oracle_rejects_a_member_collapsed_to_
                     r.read_coarse(read, frozen);
                 } else if read == bucket {
                     r.read_cell(read, impl_whole);
-                } else if read == upstream_head(1) || read == upstream_head(2) || (plant && read == member) {
+                } else if read == upstream_head(1)
+                    || read == upstream_head(2)
+                    || (plant && read == member)
+                {
                     r.read_coarse(read, SCOPE);
                 } else {
                     r.read(read);
@@ -481,9 +514,10 @@ fn every_exact_input_has_a_witness_and_the_oracle_rejects_a_member_collapsed_to_
             let placed = r.placed_keys();
             assert_eq!(raw.len(), placed.len());
             for &(read, target) in &reference {
-                let invalidates = raw.iter().zip(placed.iter()).any(|(&kept, id)| {
-                    id == target && (id.is_some() || kept == read)
-                });
+                let invalidates = raw
+                    .iter()
+                    .zip(placed.iter())
+                    .any(|(&kept, id)| id == target && (id.is_some() || kept == read));
                 assert_eq!(invalidates, !(plant && read == member), "edit to {read:?}");
             }
             assert_eq!(raw.len(), if plant { 6 } else { 7 });

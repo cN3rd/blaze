@@ -48,7 +48,6 @@
 //! signedness), its `isize` result in one register: the same lowering the walk gives the
 //! callee's own body (walk.rs `rust_pass` and `abi_param`), so the two agree.
 
-
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, Ext, RefId};
 use blaze_lir::{Builder, Flags, Full, Op, Ty};
@@ -70,7 +69,11 @@ pub const SIGPIPE_DEFAULT: u8 = 0;
 /// `fn main` at no arguments. Refused by name: a target whose pointers are neither 32 nor 64
 /// bits wide (`isize` is then no width this shim casts to), and any refusal of the builder
 /// itself (a block already begun, a full table), as [`BuildError::Lir`].
-pub fn c_main_shim(b: &mut Builder<Full>, lang_start: RefId, main: RefId) -> Result<(), BuildError> {
+pub fn c_main_shim(
+    b: &mut Builder<Full>,
+    lang_start: RefId,
+    main: RefId,
+) -> Result<(), BuildError> {
     let isize_ty = match b.ptr_bits() {
         64 => Ty::I64,
         32 => Ty::I32,
@@ -82,14 +85,24 @@ pub fn c_main_shim(b: &mut Builder<Full>, lang_start: RefId, main: RefId) -> Res
     };
     // The shim's own C signature: `(argc: i32, argv: ptr) -> i32`. A 32-bit integer needs no
     // widening under the C convention.
-    let own = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
+    let own = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I32), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I32)],
+    );
     b.set_signature(own);
     // `lang_start::<T>` by blaze's Rust ABI: `(main: ptr, argc: isize, argv: ptr, sigpipe: u8
     // zero-extended) -> isize`.
     let callee = b.sig(
         Conv::C,
         Variadic::No,
-        &[Param::of(Ty::PTR), Param::of(isize_ty), Param::of(Ty::PTR), Param { ext: Ext::Zext, ..Param::of(Ty::I8) }],
+        &[
+            Param::of(Ty::PTR),
+            Param::of(isize_ty),
+            Param::of(Ty::PTR),
+            Param { ext: Ext::Zext, ..Param::of(Ty::I8) },
+        ],
         &[Param::of(isize_ty)],
     );
     let entry = b.create_block(BlockKind::Normal);
@@ -98,13 +111,18 @@ pub fn c_main_shim(b: &mut Builder<Full>, lang_start: RefId, main: RefId) -> Res
     let argv = b.param(Ty::PTR);
     // `argc as isize`: a sign extension where `isize` is wider than `i32`, nothing where it is
     // `i32` itself.
-    let argc_wide = if isize_ty == Ty::I32 { argc } else { b.convert(Op::Sext, Flags::NONE, isize_ty, argc) };
+    let argc_wide =
+        if isize_ty == Ty::I32 { argc } else { b.convert(Op::Sext, Flags::NONE, isize_ty, argc) };
     // `root_main as fn() -> T`: the function's address.
     let main_addr = b.func_addr(main);
     let sigpipe = b.iconst(Ty::I8, u128::from(SIGPIPE_DEFAULT));
     let status = b.call(Flags::NONE, lang_start, callee, &[main_addr, argc_wide, argv, sigpipe]);
     // `status as i32`: the low 32 bits.
-    let low = if isize_ty == Ty::I32 { status } else { b.convert(Op::Trunc, Flags::NONE, Ty::I32, status) };
+    let low = if isize_ty == Ty::I32 {
+        status
+    } else {
+        b.convert(Op::Trunc, Flags::NONE, Ty::I32, status)
+    };
     b.ret(&[low]);
     match b.error() {
         Some(error) => Err(BuildError::Lir(error.clone())),
@@ -114,6 +132,6 @@ pub fn c_main_shim(b: &mut Builder<Full>, lang_start: RefId, main: RefId) -> Res
 
 mod native;
 pub use native::{
-    CapabilityParam, EntryBinding, EntryReturn, ExitScalar, HostCapability, HostEntry, ParamPassing,
-    build, build_resolved,
+    CapabilityParam, EntryBinding, EntryReturn, ExitScalar, HostCapability, HostEntry,
+    ParamPassing, build, build_resolved,
 };

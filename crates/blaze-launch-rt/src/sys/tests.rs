@@ -5,9 +5,9 @@
 
 #![cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 
-use super::{Code, Data, Handoff, page};
 #[cfg(unix)]
 use super::retry_interrupted;
+use super::{Code, Data, Handoff, page};
 
 /// The code of `extern "C" fn() -> u32 { n }`: `mov w0, #n; ret`.
 #[cfg(target_arch = "aarch64")]
@@ -75,7 +75,9 @@ fn code_written_through_one_view_runs_through_the_other_and_is_rewritten() {
     // A word stored through the write view is read through the run view.
     code.store(64, 0x5eed).expect("a word");
     // SAFETY: offset 64 of the run view, mapped readable, 8-aligned, never unmapped.
-    let word = unsafe { core::ptr::read_volatile(core::ptr::with_exposed_provenance::<u64>(code.base() + 64)) };
+    let word = unsafe {
+        core::ptr::read_volatile(core::ptr::with_exposed_provenance::<u64>(code.base() + 64))
+    };
     assert_eq!(word, 0x5eed);
 }
 
@@ -115,7 +117,9 @@ fn the_data_follows_the_code_in_pc_relative_reach() {
     assert_eq!(call(code.base()), 0, "the data starts zeroed");
     // SAFETY: `at` is 4-aligned and inside the data, which is readable and writable and never
     // unmapped; the only reader is the call below, on this thread.
-    unsafe { core::ptr::write_volatile(core::ptr::with_exposed_provenance_mut::<u32>(at), 0x5eed_f00d) };
+    unsafe {
+        core::ptr::write_volatile(core::ptr::with_exposed_provenance_mut::<u32>(at), 0x5eed_f00d)
+    };
     assert_eq!(call(code.base()), 0x5eed_f00d);
     assert!(code.write(page, &[0; 4]).is_err(), "the data is not code: a write is refused");
 }
@@ -187,7 +191,9 @@ fn footprint() -> u64 {
     let mut info = [0u64; 19];
     let mut count = 38u32;
     // SAFETY: `info` has `count` writable 4-byte units, which the call fills at most.
-    let asked = unsafe { task_info(super::macos::task(), TASK_VM_INFO, info.as_mut_ptr().cast(), &raw mut count) };
+    let asked = unsafe {
+        task_info(super::macos::task(), TASK_VM_INFO, info.as_mut_ptr().cast(), &raw mut count)
+    };
     assert_eq!(asked, 0, "task_info(TASK_VM_INFO)");
     assert_eq!(count, 38, "task_info returned a truncated revision");
     info[18]
@@ -261,7 +267,9 @@ fn a_forked_child_runs_its_code_and_holds_no_write_view() {
         if unsafe { libc::close(writer.as_raw_fd()) } != 0 {
             unsafe { libc::_exit(201) };
         }
-        if retry_interrupted(|| io::read(&reader, &mut [0]), |e| *e == rustix::io::Errno::INTR) != Ok(1) {
+        if retry_interrupted(|| io::read(&reader, &mut [0]), |e| *e == rustix::io::Errno::INTR)
+            != Ok(1)
+        {
             unsafe { libc::_exit(202) };
         }
         // SAFETY: mincore probes exactly one aligned page, even if absent, and
@@ -276,15 +284,19 @@ fn a_forked_child_runs_its_code_and_holds_no_write_view() {
     // Close the writer even on failure so the child sees EOF instead of
     // waiting forever. Reap before reporting any parent-side failure.
     let rewritten = code.write(0, &replacement);
-    let sent = rewritten.is_ok().then(|| retry_interrupted(|| io::write(&writer, &[0]), |e| *e == rustix::io::Errno::INTR));
+    let sent = rewritten
+        .is_ok()
+        .then(|| retry_interrupted(|| io::write(&writer, &[0]), |e| *e == rustix::io::Errno::INTR));
     drop(writer);
     drop(reader);
     let (waited, status) = retry_interrupted(
         || process::waitpid(process::Pid::from_raw(pid), process::WaitOptions::empty()),
         |e| *e == rustix::io::Errno::INTR,
     )
-        .unwrap_or_else(|err| panic!("waitpid: {}", std::io::Error::from_raw_os_error(err.raw_os_error())))
-        .expect("waitpid with no WNOHANG returns a child");
+    .unwrap_or_else(|err| {
+        panic!("waitpid: {}", std::io::Error::from_raw_os_error(err.raw_os_error()))
+    })
+    .expect("waitpid with no WNOHANG returns a child");
     assert_eq!(waited.as_raw_pid(), pid, "waitpid");
     rewritten.expect("the parent's new body");
     assert_eq!(sent, Some(Ok(1)), "write to the pipe");
@@ -293,7 +305,8 @@ fn a_forked_child_runs_its_code_and_holds_no_write_view() {
         status.exited() && status.exit_status() == Some(expected),
         "the child ended with status {:#x} (signal {}; 200 is a write view it should not \
          hold), not by returning {expected} from its code",
-        status.as_raw(), status.terminating_signal().unwrap_or(0),
+        status.as_raw(),
+        status.terminating_signal().unwrap_or(0),
     );
     assert_eq!(call(run), 7, "the parent runs its new body");
 }

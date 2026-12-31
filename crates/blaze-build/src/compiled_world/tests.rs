@@ -2,7 +2,6 @@ mod dense;
 mod scheduler;
 mod shards;
 
-
 use blaze_ids::ContentId;
 use blaze_sim::Config;
 use blaze_typeck::ItemKey;
@@ -124,17 +123,15 @@ fn world() -> CompiledWorldBuf {
         Ok(id) => id,
         Err(err) => panic!("failed to add ADT: {err:?}"),
     };
-    let opaque = match builder.push_opaque(
-        OpaqueRow { item_id: 3, owner_fn: 1, ..OpaqueRow::default() },
-        b"hidden",
-    ) {
+    let opaque = match builder
+        .push_opaque(OpaqueRow { item_id: 3, owner_fn: 1, ..OpaqueRow::default() }, b"hidden")
+    {
         Ok(id) => id,
         Err(err) => panic!("failed to add opaque type: {err:?}"),
     };
-    let value = match builder.push_const(
-        ConstRow { item_id: 4, value_hash: 99, ..ConstRow::default() },
-        b"value",
-    ) {
+    let value = match builder
+        .push_const(ConstRow { item_id: 4, value_hash: 99, ..ConstRow::default() }, b"value")
+    {
         Ok(id) => id,
         Err(err) => panic!("failed to add constant: {err:?}"),
     };

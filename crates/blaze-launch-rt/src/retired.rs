@@ -141,7 +141,11 @@ pub struct Table<const N: usize> {
 impl<const N: usize> Table<N> {
     /// An empty table, for a `static`.
     pub const fn new() -> Self {
-        Self { rows: [Row::EMPTY; N], published: AtomicUsize::new(0), taken: AtomicBool::new(false) }
+        Self {
+            rows: [Row::EMPTY; N],
+            published: AtomicUsize::new(0),
+            taken: AtomicBool::new(false),
+        }
     }
 
     /// The one writer of this table. A second call is refused: two writers would race on
@@ -192,9 +196,13 @@ impl<const N: usize> Appender<'_, N> {
         }
         // Only this appender stores `published`, so a relaxed load reads its own last store.
         let n = self.table.published.load(Ordering::Relaxed);
-        let earlier = self.table.rows.iter().take(n).map(Row::load).find(|it| {
-            it.start < range.end() && range.start < it.end()
-        });
+        let earlier = self
+            .table
+            .rows
+            .iter()
+            .take(n)
+            .map(Row::load)
+            .find(|it| it.start < range.end() && range.start < it.end());
         if let Some(earlier) = earlier {
             return Err(AppendError::Overlaps { range, earlier });
         }
@@ -221,7 +229,11 @@ pub struct ReportTooLong {
 
 impl fmt::Display for ReportTooLong {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the retired-code report needs {} bytes, the buffer has {}", self.needed, self.had)
+        write!(
+            f,
+            "the retired-code report needs {} bytes, the buffer has {}",
+            self.needed, self.had
+        )
     }
 }
 

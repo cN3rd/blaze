@@ -30,7 +30,10 @@ use crate::task::Serial;
 #[test]
 fn a_proc_macro_without_the_wasm_side_is_refused_by_name() {
     let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
-    let members = [Member::new(LockId(0), "m0").expect("a plain dir"), Member::new(LockId(2), "m2").expect("a plain dir")];
+    let members = [
+        Member::new(LockId(0), "m0").expect("a plain dir"),
+        Member::new(LockId(2), "m2").expect("a plain dir"),
+    ];
     let g = graph();
 
     // The shelf without the macro side.
@@ -46,14 +49,23 @@ fn a_proc_macro_without_the_wasm_side_is_refused_by_name() {
     assert_eq!(refused.why, UnitsError::NoMacroToolchain { krate: "pm", target: "wasm32-wasip1" });
     let words = std::format!("{}", refused.why);
     assert!(words.contains("`pm`"), "the words name the proc macro: {words}");
-    assert!(words.contains("the toolchain shelf has no wasm32-wasip1 side"), "the words say what fixes it: {words}");
+    assert!(
+        words.contains("the toolchain shelf has no wasm32-wasip1 side"),
+        "the words say what fixes it: {words}"
+    );
 
     // CONTROL: the refusal unread, the old path resolves pm with no dependencies.
     {
         let texts = Texts::of(&uncut);
         let inputs = uncut.inputs();
-        let names = resolve_crates(&inputs, uncut.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        assert_eq!(seen(&names, pm, "Expr"), Err(Why::NotFound), "unread, the refusal is NotFound at segment 0");
+        let names =
+            resolve_crates(&inputs, uncut.sysroot, &texts, &Serial, crate::tests::retained())
+                .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        assert_eq!(
+            seen(&names, pm, "Expr"),
+            Err(Why::NotFound),
+            "unread, the refusal is NotFound at segment 0"
+        );
     }
 
     // The shelf with the macro side: no refusal, and the path names the macro side's dep.
@@ -62,8 +74,15 @@ fn a_proc_macro_without_the_wasm_side_is_refused_by_name() {
     let cut = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     let pm = index_of(&cut, "pm", 0);
     let side_dep = index_of(&cut, "dep", pm + 1);
-    let inputs = cut.checked_inputs().unwrap_or_else(|r| panic!("with the side, nothing is refused: {}", r.why));
+    let inputs = cut
+        .checked_inputs()
+        .unwrap_or_else(|r| panic!("with the side, nothing is refused: {}", r.why));
     let texts = Texts::of(&cut);
-    let names = resolve_crates(&inputs, cut.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    assert_eq!(seen(&names, pm, "Expr"), Ok(side_dep), "`dep::Expr` in the proc macro: the macro side's dep");
+    let names = resolve_crates(&inputs, cut.sysroot, &texts, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    assert_eq!(
+        seen(&names, pm, "Expr"),
+        Ok(side_dep),
+        "`dep::Expr` in the proc macro: the macro side's dep"
+    );
 }

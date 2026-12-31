@@ -45,7 +45,14 @@ fn world() -> (Fx, [ItemKey; 3]) {
 
     let path_buf_k = fx.strukt("PathBuf", 0, &[]);
     let path_buf_ty = fx.adt(path_buf_k, &[]);
-    fx.imp("impl Deref for PathBuf", 0, path_buf_ty, Some((deref, &[])), &[("Target", path_ty)], Vec::new());
+    fx.imp(
+        "impl Deref for PathBuf",
+        0,
+        path_buf_ty,
+        Some((deref, &[])),
+        &[("Target", path_ty)],
+        Vec::new(),
+    );
 
     let other_k = fx.strukt("Other", 0, &[]);
     let other_ty = fx.adt(other_k, &[]);
@@ -122,5 +129,10 @@ fn borrow_of_match_without_deref_to_unsized_tail_is_mismatch_not_incompatible_ar
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, bad_match, root, Plant::None, InferPlant::None);
     let got: Vec<_> = c.diags.iter().map(|d| (d.code, d.node)).collect();
-    assert_eq!(got, std::vec![(DiagCode::Mismatch, Some(Node::Expr(borrowed)))], "bad_match: {:?}", c.diags);
+    assert_eq!(
+        got,
+        std::vec![(DiagCode::Mismatch, Some(Node::Expr(borrowed)))],
+        "bad_match: {:?}",
+        c.diags
+    );
 }

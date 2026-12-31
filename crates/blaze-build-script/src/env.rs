@@ -39,11 +39,10 @@
 //!   ([`makeflags`]), which the `jobserver` crate (`cc`'s `parallel`), cmake and make read
 //!   (`CARGO_MAKEFLAGS`, then `MAKEFLAGS`, then `MFLAGS`; `NUM_JOBS` only when none is set).
 
-
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::Hasher;
-use std::string::String as CapString;
 use blaze_unit_graph::{CfgAtom, PackageMetaVars};
+use std::string::String as CapString;
 
 /// The manifest's package facts a script is told (`CARGO_PKG_*`); an absent value is `""`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,7 +96,11 @@ pub struct VarTaken<'v> {
 
 impl core::fmt::Display for VarTaken<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "the native input's variable `{}` is already set for this script (native-inputs.md)", self.var)
+        write!(
+            f,
+            "the native input's variable `{}` is already set for this script (native-inputs.md)",
+            self.var
+        )
     }
 }
 

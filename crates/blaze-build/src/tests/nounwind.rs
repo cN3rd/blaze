@@ -11,8 +11,7 @@
 //! ("Panics because we cannot unwind out of a function").
 
 use super::{
-    BodyBuf, MAIN, PortableTys, Stmt, String,
-    Subst, test_adts, TestWorld, UNIT, g_lit, g_world,
+    BodyBuf, MAIN, PortableTys, Stmt, String, Subst, TestWorld, UNIT, g_lit, g_world, test_adts,
 };
 
 /// `[extern "C"] fn main() { [let a = G { x: 1 };] f(); }` built under `panic`, checked and
@@ -22,7 +21,7 @@ fn one_call(panic: crate::Panic, c_abi: bool, local: bool) -> String {
     w.panic = panic;
     w.func(1, "main", &[], UNIT);
     if c_abi {
-        { 
+        {
             w.c_abi.push(MAIN);
         }
     }
@@ -68,14 +67,21 @@ fn an_extern_c_bodys_call_lands_on_terminate() {
     for local in [false, true] {
         let text = one_call(crate::Panic::Unwind, true, local);
         let header = text.lines().next().unwrap_or("");
-        assert!(words(header).any(|w| w == "nounwind"), "the extern \"C\" body is nounwind (local {local}):\n{text}");
+        assert!(
+            words(header).any(|w| w == "nounwind"),
+            "the extern \"C\" body is nounwind (local {local}):\n{text}"
+        );
         let invokes: Vec<&str> = {
             let mut v = Vec::new();
             v.extend(text.lines().filter(|l| words(l).any(|w| w == "invoke")));
             v
         };
         // With the local, its drop at the block's end lands on terminate too (walk/unwind_ladder.rs `drop_call`).
-        assert_eq!(invokes.len(), 1 + usize::from(local), "f()'s invoke, and a's drop's (local {local}):\n{text}");
+        assert_eq!(
+            invokes.len(),
+            1 + usize::from(local),
+            "f()'s invoke, and a's drop's (local {local}):\n{text}"
+        );
         let terminates: Vec<&str> = {
             let mut v = Vec::new();
             v.extend(text.lines().filter(|l| l.ends_with(" terminate:")));
@@ -83,19 +89,43 @@ fn an_extern_c_bodys_call_lands_on_terminate() {
         };
         assert_eq!(terminates.len(), 1, "one terminate block (local {local}):\n{text}");
         let name = terminates[0].split(' ').next().unwrap_or("");
-        assert!(invokes.iter().all(|i| words(i).any(|w| w == name)), "every invoke's unwind edge is {name} (local {local}):\n{text}");
+        assert!(
+            invokes.iter().all(|i| words(i).any(|w| w == name)),
+            "every invoke's unwind edge is {name} (local {local}):\n{text}"
+        );
         let body: Vec<&str> = {
             let mut v = Vec::new();
-            v.extend(text.lines().skip_while(|l| !l.ends_with(" terminate:")).skip(1).take_while(|l| l.starts_with("  ")));
+            v.extend(
+                text.lines()
+                    .skip_while(|l| !l.ends_with(" terminate:"))
+                    .skip(1)
+                    .take_while(|l| l.starts_with("  ")),
+            );
             v
         };
-        assert_eq!(body.len(), 2, "the terminate block takes an exception then traps (local {local}):\n{text}");
-        assert!(body.last().is_some_and(|l| l.contains("trap ")), "the terminate block traps (local {local}):\n{text}");
+        assert_eq!(
+            body.len(),
+            2,
+            "the terminate block takes an exception then traps (local {local}):\n{text}"
+        );
+        assert!(
+            body.last().is_some_and(|l| l.contains("trap ")),
+            "the terminate block traps (local {local}):\n{text}"
+        );
     }
     let abort = one_call(crate::Panic::Abort, true, false);
-    assert!(!abort.contains("invoke") && !abort.contains(" terminate:"), "a plain call under abort:\n{abort}");
+    assert!(
+        !abort.contains("invoke") && !abort.contains(" terminate:"),
+        "a plain call under abort:\n{abort}"
+    );
     let rust = one_call(crate::Panic::Unwind, false, false);
-    assert!(!rust.contains("invoke") && !rust.contains(" terminate:"), "a Rust fn's call with nothing live is plain:\n{rust}");
-    assert!(!words(rust.lines().next().unwrap_or("")).any(|w| w == "nounwind"), "a Rust fn is not nounwind:\n{rust}");
+    assert!(
+        !rust.contains("invoke") && !rust.contains(" terminate:"),
+        "a Rust fn's call with nothing live is plain:\n{rust}"
+    );
+    assert!(
+        !words(rust.lines().next().unwrap_or("")).any(|w| w == "nounwind"),
+        "a Rust fn is not nounwind:\n{rust}"
+    );
     println!("nounwind: an extern \"C\" body's call lands on terminate");
 }

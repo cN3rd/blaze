@@ -443,7 +443,12 @@ impl<'a> Record<'a> {
         let arch = match from.uint()? {
             0 => Arch::X86_64,
             1 => Arch::Aarch64,
-            _ => return Err(WireError::Range { at, what: "an instruction set this layout has not" }),
+            _ => {
+                return Err(WireError::Range {
+                    at,
+                    what: "an instruction set this layout has not",
+                });
+            }
         };
         let at = from.at();
         let what = match from.uint()? {
@@ -521,7 +526,8 @@ impl<'a> Record<'a> {
             }
         }
         if let Some(unwind) = unwind {
-            let function = |place: u32| places.iter().nth(crate::index(place)) == Some(Place::Function);
+            let function =
+                |place: u32| places.iter().nth(crate::index(place)) == Some(Place::Function);
             if !unwind.personality.map_or(true, function)
                 || !unwind.lsda.map_or(true, |datum| u64::from(datum) < data_count)
                 || what != What::Code

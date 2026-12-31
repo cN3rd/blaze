@@ -22,7 +22,8 @@ use blaze_build_script::{
     toolchain::Mode,
 };
 use blaze_manifest::lock::{Checksum, LockId, LockSource};
-use std::{string::String as CapString, vec::Vec as CapVec};use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
+use blaze_unit_graph::{CfgAtom, Unit, UnitGraph, UnitId, UnitKind};
+use std::{string::String as CapString, vec::Vec as CapVec};
 
 use crate::module::{classify_unit_features, sorted_unit_features};
 
@@ -138,8 +139,12 @@ impl UnitScriptError {
 impl core::fmt::Display for UnitScriptError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            UnitScriptError::NotAScript { unit } => write!(f, "unit {} is not a build script", unit.index()),
-            UnitScriptError::ServesNothing { package } => write!(f, "the build script of {package} is no unit's build script"),
+            UnitScriptError::NotAScript { unit } => {
+                write!(f, "unit {} is not a build script", unit.index())
+            }
+            UnitScriptError::ServesNothing { package } => {
+                write!(f, "the build script of {package} is no unit's build script")
+            }
             UnitScriptError::NoModule { package, features, store } => write!(
                 f,
                 "no build-script module of {package} with features [{}] in {}/build-script/modules: build it with proc_macro_modules' build-script mode",
@@ -148,15 +153,21 @@ impl core::fmt::Display for UnitScriptError {
             ),
             UnitScriptError::Lookup(error) => write!(f, "{error}"),
             UnitScriptError::ReadModule { path, error } => write!(f, "{}: {error}", path.display()),
-            UnitScriptError::NoFiles { package } => write!(f, "no files of {package} to run its build script over"),
+            UnitScriptError::NoFiles { package } => {
+                write!(f, "no files of {package} to run its build script over")
+            }
             UnitScriptError::Script(error) => write!(f, "{error}"),
             UnitScriptError::Dependency { package, dependency, links } => write!(
                 f,
                 "the build script of {package} needs the metadata of {dependency} (`links = \"{links}\"`, its DEP_* variables), whose build script gave no matching, unique record"
             ),
-            UnitScriptError::LinksCycle { package } => write!(f, "the build script of {package} is in a cycle of `links` metadata"),
+            UnitScriptError::LinksCycle { package } => {
+                write!(f, "the build script of {package} is in a cycle of `links` metadata")
+            }
             UnitScriptError::Native(error) => write!(f, "{error}"),
-            UnitScriptError::DepView { package, why } => write!(f, "the build script of {package}: {why}"),
+            UnitScriptError::DepView { package, why } => {
+                write!(f, "the build script of {package}: {why}")
+            }
             UnitScriptError::NativeOnSide { package, target } => write!(
                 f,
                 "the build script of {package} runs native (D112), and a native run builds for the machine, not for `{target}`: it is not run for that side (D115 (2))"
@@ -172,13 +183,24 @@ impl core::error::Error for UnitScriptError {}
 /// lock-pinned package). A native script's record (its identity has a `target` line, D69) is
 /// never it: that one holds `script.bin`, not a module. `Ok(None)`: the store holds no such
 /// record (no `modules` folder at all included).
-pub fn module_of(store: &Path, name: &str, version: &str, features: &[&str]) -> Result<Option<PathBuf>, ModuleLookupError> {
+pub fn module_of(
+    store: &Path,
+    name: &str,
+    version: &str,
+    features: &[&str],
+) -> Result<Option<PathBuf>, ModuleLookupError> {
     module_where(store, name, version, features, None, None, None, None)
 }
 
 /// [`module_of`] for a package with optional `files <sha256>` identity line (workspace members
 /// and external path packages pass `Some(hex)`; lock-pinned packages pass `None`).
-pub fn module_of_files(store: &Path, name: &str, version: &str, features: &[&str], files: Option<&str>) -> Result<Option<PathBuf>, ModuleLookupError> {
+pub fn module_of_files(
+    store: &Path,
+    name: &str,
+    version: &str,
+    features: &[&str],
+    files: Option<&str>,
+) -> Result<Option<PathBuf>, ModuleLookupError> {
     module_where(store, name, version, features, None, files, None, None)
 }
 
@@ -224,7 +246,9 @@ pub fn module_of_native_files(
     files: Option<&str>,
     producer: Option<&str>,
 ) -> Result<Option<PathBuf>, ModuleLookupError> {
-    if let Some(found) = module_where(store, name, version, features, Some(host), files, None, producer)? {
+    if let Some(found) =
+        module_where(store, name, version, features, Some(host), files, None, producer)?
+    {
         return Ok(Some(found));
     }
     if files.is_some() {
@@ -262,10 +286,20 @@ pub(crate) fn module_for_setting(
     features: &[&str],
 ) -> Result<Option<PathBuf>, ModuleLookupError> {
     let Some(producer) = setting.producer else {
-        return module_of_native_files(setting.store, name, version, features, setting.host, setting.files_digest, None);
+        return module_of_native_files(
+            setting.store,
+            name,
+            version,
+            features,
+            setting.host,
+            setting.files_digest,
+            None,
+        );
     };
-    let inputs = NativeInputs { files: setting.files_digest, build_deps: setting.deps_digest, producer };
-    let found = module_of_native_inputs(setting.store, name, version, features, setting.host, inputs)?;
+    let inputs =
+        NativeInputs { files: setting.files_digest, build_deps: setting.deps_digest, producer };
+    let found =
+        module_of_native_inputs(setting.store, name, version, features, setting.host, inputs)?;
     Ok(found.map(|(dir, _)| dir))
 }
 
@@ -280,9 +314,15 @@ pub enum DepsDigestError<E = &'static str> {
 impl<E: core::fmt::Display> core::fmt::Display for DepsDigestError<E> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::UnitIndex(index) => write!(f, "wasm build-script unit index {index} exceeds the supported range"),
-            Self::Path { package, error } => write!(f, "reading build dependency {package:?}: {error}"),
-            Self::InvalidPackage(package) => write!(f, "build dependency {package:?} is outside the lock"),
+            Self::UnitIndex(index) => {
+                write!(f, "wasm build-script unit index {index} exceeds the supported range")
+            }
+            Self::Path { package, error } => {
+                write!(f, "reading build dependency {package:?}: {error}")
+            }
+            Self::InvalidPackage(package) => {
+                write!(f, "build dependency {package:?} is outside the lock")
+            }
         }
     }
 }
@@ -310,7 +350,9 @@ pub fn script_deps_digest(
     script: UnitId,
     mut path_files: impl FnMut(blaze_manifest::lock::LockId) -> Option<String>,
 ) -> Result<Option<String>, DepsDigestError> {
-    script_deps_digest_with(graph, wasm_graph, lock, script, |id| path_files(id).ok_or("missing required path digest"))
+    script_deps_digest_with(graph, wasm_graph, lock, script, |id| {
+        path_files(id).ok_or("missing required path digest")
+    })
 }
 
 /// Resolved graph and root unit for walking a build script's dependency closure.
@@ -326,7 +368,9 @@ enum ScriptClosureSource<'g> {
 impl<'g> ScriptClosureSource<'g> {
     fn graph_and_root(self) -> (&'g UnitGraph, UnitId) {
         match self {
-            Self::HostFallback { graph, root } | Self::WasmExact { graph, root } | Self::WasmSuperset { graph, root } => (graph, root),
+            Self::HostFallback { graph, root }
+            | Self::WasmExact { graph, root }
+            | Self::WasmSuperset { graph, root } => (graph, root),
         }
     }
 
@@ -343,16 +387,22 @@ fn push_unit_deps<'g>(
     active_graph: &'g UnitGraph,
     u: &Unit,
     visited: &mut [bool],
-    stack: &mut CapVec<(&'g Unit, &'static str)>
+    stack: &mut CapVec<(&'g Unit, &'static str)>,
 ) {
     for dep in u.deps.iter() {
         let idx = dep.unit.index();
-        if let Some((slot, unit)) = visited.get_mut(idx).filter(|slot| !**slot).zip(active_graph.units.get(idx)) {
+        if let Some((slot, unit)) =
+            visited.get_mut(idx).filter(|slot| !**slot).zip(active_graph.units.get(idx))
+        {
             let kind_word = match unit.kind {
                 UnitKind::Lib => "lib",
                 UnitKind::ProcMacro => "proc-macro",
-                UnitKind::Bin(_) | UnitKind::BuildScript | UnitKind::Test { .. }
-                | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_) => continue,
+                UnitKind::Bin(_)
+                | UnitKind::BuildScript
+                | UnitKind::Test { .. }
+                | UnitKind::IntegrationTest(_)
+                | UnitKind::Example(_)
+                | UnitKind::Bench(_) => continue,
             };
             *slot = true;
             stack.push((unit, kind_word));
@@ -360,7 +410,11 @@ fn push_unit_deps<'g>(
     }
 }
 
-fn enqueue_package<E>(id: LockId, seen: &mut [bool], stack: &mut CapVec<LockId>) -> Result<(), DepsDigestError<E>> {
+fn enqueue_package<E>(
+    id: LockId,
+    seen: &mut [bool],
+    stack: &mut CapVec<LockId>,
+) -> Result<(), DepsDigestError<E>> {
     let slot = seen.get_mut(id.index()).ok_or(DepsDigestError::InvalidPackage(id))?;
     if !*slot {
         *slot = true;
@@ -379,11 +433,13 @@ fn write_path_pin_cached<S: AsRef<str>, E>(
     let hex = match slot {
         Some(hex) => hex,
         None => {
-            let pin = path_files(pkg_id).map_err(|error| DepsDigestError::Path { package: pkg_id, error })?;
+            let pin = path_files(pkg_id)
+                .map_err(|error| DepsDigestError::Path { package: pkg_id, error })?;
             slot.insert(CapString::from(pin.as_ref()))
         }
     };
-    std::fmt::Write::write_fmt(row, format_args!("files:{}", hex.as_str())).expect("formatting into a String");
+    std::fmt::Write::write_fmt(row, format_args!("files:{}", hex.as_str()))
+        .expect("formatting into a String");
     Ok(())
 }
 
@@ -398,7 +454,8 @@ pub fn script_deps_digest_with<S: AsRef<str>, E>(
     path_files: impl FnMut(blaze_manifest::lock::LockId) -> Result<S, E>,
 ) -> Result<Option<String>, DepsDigestError<E>> {
     let Some(root) = graph.units.get(script.index()) else { return Ok(None) };
-    let Some(digest) = script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files)? else {
+    let Some(digest) = script_deps_digest_inner(graph, root, wasm_graph, lock, script, path_files)?
+    else {
         return Ok(None);
     };
     Ok(Some(String::from(&const_hex::encode(&digest))))
@@ -412,7 +469,8 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
     script: UnitId,
     mut path_files: impl FnMut(blaze_manifest::lock::LockId) -> Result<S, E>,
 ) -> Result<Option<[u8; 32]>, DepsDigestError<E>> {
-    let package = |id: LockId| lock.packages.get(id.index()).ok_or(DepsDigestError::<E>::InvalidPackage(id));
+    let package =
+        |id: LockId| lock.packages.get(id.index()).ok_or(DepsDigestError::<E>::InvalidPackage(id));
     let root_package = package(root.package)?;
     {
         // When the resolved `wasm64-blaze-wasip1` host-unit graph is available and contains a unique
@@ -455,7 +513,9 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
                 }
                 if let Some(uid) = exact_uid.filter(|_| exact_count == 1) {
                     ScriptClosureSource::WasmExact { graph: wg, root: uid }
-                } else if let Some(uid) = superset_uid.filter(|_| exact_count == 0 && superset_count == 1) {
+                } else if let Some(uid) =
+                    superset_uid.filter(|_| exact_count == 0 && superset_count == 1)
+                {
                     ScriptClosureSource::WasmSuperset { graph: wg, root: uid }
                 } else {
                     ScriptClosureSource::HostFallback { graph, root: script }
@@ -466,7 +526,10 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
 
         let (active_graph, active_root) = source.graph_and_root();
         let active_root_unit = active_graph.units.get(active_root.index());
-        if source.is_wasm() && !source.has_extra_wasm_root_feats() && active_root_unit.map_or(true, |u| u.deps.is_empty()) {
+        if source.is_wasm()
+            && !source.has_extra_wasm_root_feats()
+            && active_root_unit.map_or(true, |u| u.deps.is_empty())
+        {
             return Ok(None);
         }
 
@@ -488,7 +551,9 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
             path_cache.push(None);
         }
 
-        let mut lock_seen = Vec::with_capacity((if source.is_wasm() { 0 } else { lock.packages.len() }).min(65_536));
+        let mut lock_seen = Vec::with_capacity(
+            (if source.is_wasm() { 0 } else { lock.packages.len() }).min(65_536),
+        );
         let mut lock_stack = Vec::new();
         if !source.is_wasm() {
             lock_seen.resize(lock.packages.len(), false);
@@ -497,14 +562,18 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
             // Path packages NOT in `active_graph` are NEVER hashed via `path_files` here because
             // `Cargo.lock` mixes normal/dev/build deps and `UnitGraph`'s key only sweeps build-deps
             // (rule 21).
-            *lock_seen.get_mut(root.package.index()).ok_or(DepsDigestError::InvalidPackage(root.package))? = true;
+            *lock_seen
+                .get_mut(root.package.index())
+                .ok_or(DepsDigestError::InvalidPackage(root.package))? = true;
             for &child in root_package.deps.iter() {
                 enqueue_package(child, &mut lock_seen, &mut lock_stack)?;
             }
         }
 
         let mut lines = Vec::new();
-        if let Some(active_root_unit) = active_root_unit.filter(|_| source.has_extra_wasm_root_feats()) {
+        if let Some(active_root_unit) =
+            active_root_unit.filter(|_| source.has_extra_wasm_root_feats())
+        {
             let root_feats = sorted_unit_features(active_root_unit);
             let mut row = CapString::from("root-wasm-features ");
             for (i, f) in root_feats.iter().enumerate() {
@@ -530,7 +599,9 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
                 enqueue_package(u.package, &mut lock_seen, &mut lock_stack)?;
             }
             let feats = sorted_unit_features(u);
-            let mut row = (format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word)).to_string();
+            let mut row =
+                (format_args!("{} {} {} ", u.name.as_str(), u.version.as_str(), kind_word))
+                    .to_string();
             for (i, f) in feats.iter().enumerate() {
                 if i > 0 {
                     row.push(',');
@@ -539,15 +610,32 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
             }
             row.push(' ');
             match (&pkg.checksum, &pkg.source) {
-                (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    std::fmt::Write::write_fmt(&mut row, format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str())).expect("formatting into a String");
+                (
+                    Checksum::Sha256(sum),
+                    LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. },
+                ) => {
+                    std::fmt::Write::write_fmt(
+                        &mut row,
+                        format_args!("checksum:{} {}", sum.as_str(), pkg.source_text.as_str()),
+                    )
+                    .expect("formatting into a String");
                 }
-                (Checksum::Absent, LockSource::Path) => write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, u.package)?,
+                (Checksum::Absent, LockSource::Path) => {
+                    write_path_pin_cached(&mut path_cache, &mut path_files, &mut row, u.package)?
+                }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    std::fmt::Write::write_fmt(&mut row, format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str())).expect("formatting into a String");
+                    std::fmt::Write::write_fmt(
+                        &mut row,
+                        format_args!("git:{} {}", commit.as_str(), pkg.source_text.as_str()),
+                    )
+                    .expect("formatting into a String");
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    std::fmt::Write::write_fmt(&mut row, format_args!("source:{}", pkg.source_text.as_str())).expect("formatting into a String");
+                    std::fmt::Write::write_fmt(
+                        &mut row,
+                        format_args!("source:{}", pkg.source_text.as_str()),
+                    )
+                    .expect("formatting into a String");
                 }
             }
             lines.push(row);
@@ -561,8 +649,12 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
             }
             let mut row = (format_args!("lock {} {} ", pkg.name.as_str(), pkg.version)).to_string();
             match (&pkg.checksum, &pkg.source) {
-                (Checksum::Sha256(sum), LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. }) => {
-                    std::fmt::Write::write_fmt(&mut row, format_args!("checksum:{}", sum.as_str())).expect("formatting into a String");
+                (
+                    Checksum::Sha256(sum),
+                    LockSource::Path | LockSource::Git { .. } | LockSource::Registry { .. },
+                ) => {
+                    std::fmt::Write::write_fmt(&mut row, format_args!("checksum:{}", sum.as_str()))
+                        .expect("formatting into a String");
                 }
                 // When `wasm_graph` was supplied for a wasm script but lacked an exact side-and-feature
                 // match, pin lock-reachable path dependencies by their actual file contents so WASI-only
@@ -578,10 +670,15 @@ fn script_deps_digest_inner<S: AsRef<str>, E>(
                     }
                 }
                 (Checksum::Absent, LockSource::Git { commit, .. }) => {
-                    std::fmt::Write::write_fmt(&mut row, format_args!("git:{}", commit.as_str())).expect("formatting into a String");
+                    std::fmt::Write::write_fmt(&mut row, format_args!("git:{}", commit.as_str()))
+                        .expect("formatting into a String");
                 }
                 (Checksum::Absent, LockSource::Registry { .. }) => {
-                    std::fmt::Write::write_fmt(&mut row, format_args!("source:{}", pkg.source_text.as_str())).expect("formatting into a String");
+                    std::fmt::Write::write_fmt(
+                        &mut row,
+                        format_args!("source:{}", pkg.source_text.as_str()),
+                    )
+                    .expect("formatting into a String");
                 }
             }
             lock_lines.push(row);
@@ -656,7 +753,9 @@ fn include_argument<'a, 's>(
         "env" if !*manifest && path.is_empty() => {
             let [literal] = args.strip_suffix(&[","]).unwrap_or(args) else { return None };
             let mut key = String::new();
-            if !blaze_expand::decode_str_literal(literal, |ch| key.push(ch)) || key != "CARGO_MANIFEST_DIR" {
+            if !blaze_expand::decode_str_literal(literal, |ch| key.push(ch))
+                || key != "CARGO_MANIFEST_DIR"
+            {
                 return None;
             }
             *manifest = true;
@@ -688,10 +787,16 @@ fn script_modules(
     text: &str,
     mut visit: impl FnMut(&Path, ScriptInput) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    let invalid = || std::io::Error::new(std::io::ErrorKind::InvalidData, format!("invalid script path: {}", file.display()));
+    let invalid = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("invalid script path: {}", file.display()),
+        )
+    };
     let parent = file.parent().ok_or_else(invalid)?;
     let stem = file.file_stem().ok_or_else(invalid)?;
-    let module_dir = if explicit_path_anchor || stem == "mod" { parent.to_owned() } else { parent.join(stem) };
+    let module_dir =
+        if explicit_path_anchor || stem == "mod" { parent.to_owned() } else { parent.join(stem) };
     // Dense punctuation expands to one fat pointer per byte. Limit the token
     // table itself, independently of the bytes read from the file.
     const MAX_TOKENS: usize = (64 << 20) / core::mem::size_of::<&str>();
@@ -699,27 +804,41 @@ fn script_modules(
     let mut tokens = Vec::new();
     tokens.extend(scanner.by_ref().take(MAX_TOKENS));
     if scanner.next().is_some() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("too many script tokens in {}", file.display())));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("too many script tokens in {}", file.display()),
+        ));
     }
     let mut rest = tokens.as_slice();
     // Includes can occur inside other macro arguments (e.g. println!).
     // Scan them once, independently of the declaration walk below.
     while !rest.is_empty() {
         match rest {
-            ["stringify" | "r#stringify", "!", "(" | "[" | "{", more @ ..] => rest = script_group(more).1,
+            ["stringify" | "r#stringify", "!", "(" | "[" | "{", more @ ..] => {
+                rest = script_group(more).1
+            }
             [kind, "!", "(" | "[" | "{", more @ ..]
-                if matches!(kind.strip_prefix("r#").unwrap_or(*kind), "include" | "include_str" | "include_bytes") =>
+                if matches!(
+                    kind.strip_prefix("r#").unwrap_or(*kind),
+                    "include" | "include_str" | "include_bytes"
+                ) =>
             {
                 let (args, tail) = script_group(more);
                 let args = args.strip_suffix(&[","]).unwrap_or(args);
-                let unresolved = || std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!("cannot resolve {kind}! path in {}", file.display()),
-                );
+                let unresolved = || {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("cannot resolve {kind}! path in {}", file.display()),
+                    )
+                };
                 let mut decoded = String::new();
                 let mut manifest = false;
-                let remaining = include_argument(args, &mut decoded, &mut manifest, 0).ok_or_else(unresolved)?;
-                if !remaining.is_empty() || decoded.is_empty() || decoded.contains(['\0', '\\', ':']) {
+                let remaining = include_argument(args, &mut decoded, &mut manifest, 0)
+                    .ok_or_else(unresolved)?;
+                if !remaining.is_empty()
+                    || decoded.is_empty()
+                    || decoded.contains(['\0', '\\', ':'])
+                {
                     return Err(unresolved());
                 }
                 let (folder, written) = if manifest {
@@ -729,10 +848,17 @@ fn script_modules(
                 };
                 // Expansion resolves '..' lexically, even when a cancelled
                 // directory does not exist or is a symlink.
-                let root = blaze_expand::ReadRoot { origin: blaze_expand::SourceOrigin::Package, package: "" };
-                let parts = blaze_expand::include_target(root, folder, written).map_err(|error| {
-                    std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{}: {decoded}: {error}", file.display()))
-                })?;
+                let root = blaze_expand::ReadRoot {
+                    origin: blaze_expand::SourceOrigin::Package,
+                    package: "",
+                };
+                let parts =
+                    blaze_expand::include_target(root, folder, written).map_err(|error| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            format!("{}: {decoded}: {error}", file.display()),
+                        )
+                    })?;
                 let path = parts.iter().copied().collect::<PathBuf>();
                 if path.as_os_str().is_empty() {
                     return Err(unresolved());
@@ -764,7 +890,10 @@ fn script_modules(
     let mut child_dir = |base: &Path, name: &str| -> std::io::Result<PathBuf> {
         let bytes = base.as_os_str().len().saturating_add(name.len()).saturating_add(1);
         path_bytes = path_bytes.checked_sub(bytes).ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::InvalidData, format!("too many inline module path bytes in {}", file.display()))
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("too many inline module path bytes in {}", file.display()),
+            )
         })?;
         Ok(base.join(name))
     };
@@ -811,14 +940,19 @@ fn script_modules(
                 // A chain of cfg_attr(path) can double the candidate set
                 // at every level. Refuse an unbounded cross product.
                 if dirs.len().saturating_mul(paths.len() + usize::from(use_default)) > 4096 {
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData,
-                        format!("too many conditional module paths in {}", file.display())));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("too many conditional module paths in {}", file.display()),
+                    ));
                 }
                 let mut children = Vec::new();
                 for &literal in &paths {
                     let mut decoded = String::new();
                     if !blaze_expand::decode_str_literal(literal, |ch| decoded.push(ch)) {
-                        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("invalid #[path] in {}", file.display())));
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            format!("invalid #[path] in {}", file.display()),
+                        ));
                     }
                     for dir in &dirs {
                         let base = if in_inline { dir.as_path() } else { parent };
@@ -839,8 +973,14 @@ fn script_modules(
                             for base in std::iter::once(dir.as_path()).chain(sibling) {
                                 let child = base.join(name);
                                 for ext in ["rs", "bl"] {
-                                    visit(&child.with_extension(ext), ScriptInput::Module { explicit: false })?;
-                                    visit(&child.join("mod").with_extension(ext), ScriptInput::Module { explicit: false })?;
+                                    visit(
+                                        &child.with_extension(ext),
+                                        ScriptInput::Module { explicit: false },
+                                    )?;
+                                    visit(
+                                        &child.join("mod").with_extension(ext),
+                                        ScriptInput::Module { explicit: false },
+                                    )?;
                                 }
                             }
                         }
@@ -878,19 +1018,28 @@ fn script_module_file(pkg: &Path, rel: &Path) -> std::io::Result<Option<(String,
     use std::io::{Error, ErrorKind};
     use std::path::Component;
 
-    let escape = || Error::new(ErrorKind::PermissionDenied, format!("script module escapes package: {}", rel.display()));
+    let escape = || {
+        Error::new(
+            ErrorKind::PermissionDenied,
+            format!("script module escapes package: {}", rel.display()),
+        )
+    };
     let mut normalized = PathBuf::new();
     for part in rel.components() {
         match part {
             Component::Normal(name) => normalized.push(name),
             Component::CurDir => {}
             Component::ParentDir if normalized.pop() => {}
-            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Err(escape()),
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(escape());
+            }
         }
     }
     let full = match pkg.join(rel).canonicalize() {
         Ok(full) => full,
-        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Ok(None),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(None);
+        }
         Err(e) => return Err(e),
     };
     full.strip_prefix(pkg).map_err(|_| escape())?;
@@ -902,7 +1051,9 @@ fn script_module_file(pkg: &Path, rel: &Path) -> std::io::Result<Option<(String,
     if normalized != rel && pkg.join(&normalized).canonicalize()? != full {
         return Err(escape());
     }
-    let name = normalized.to_str().ok_or_else(|| Error::new(ErrorKind::InvalidData, format!("non-UTF-8 script path: {}", rel.display())))?;
+    let name = normalized.to_str().ok_or_else(|| {
+        Error::new(ErrorKind::InvalidData, format!("non-UTF-8 script path: {}", rel.display()))
+    })?;
     Ok(Some((name.replace(std::path::MAIN_SEPARATOR, "/"), full)))
 }
 
@@ -942,27 +1093,43 @@ fn digest_script(
     let mut bytes_left = RunLimits::STANDARD.memory;
     let mut read_input = |full: &Path| -> std::io::Result<Vec<u8>> {
         let relative = full.strip_prefix(&package).map_err(|_| {
-            Error::new(ErrorKind::PermissionDenied, format!("script input outside package: {}", full.display()))
+            Error::new(
+                ErrorKind::PermissionDenied,
+                format!("script input outside package: {}", full.display()),
+            )
         })?;
-        let name = relative.to_str().ok_or_else(|| Error::new(ErrorKind::InvalidData, "non-UTF-8 script target"))?;
-        let file = open_relative(&package_dir, &name.replace(std::path::MAIN_SEPARATOR, "/"))?.ok_or_else(|| {
-            Error::new(ErrorKind::NotFound, format!("missing script input: {name}"))
-        })?;
+        let name = relative
+            .to_str()
+            .ok_or_else(|| Error::new(ErrorKind::InvalidData, "non-UTF-8 script target"))?;
+        let file = open_relative(&package_dir, &name.replace(std::path::MAIN_SEPARATOR, "/"))?
+            .ok_or_else(|| {
+                Error::new(ErrorKind::NotFound, format!("missing script input: {name}"))
+            })?;
         let before = file.metadata()?;
         bytes_left = bytes_left.checked_sub(before.len()).ok_or_else(|| {
-            Error::new(ErrorKind::InvalidData, format!("script input byte limit exceeded at {name}"))
+            Error::new(
+                ErrorKind::InvalidData,
+                format!("script input byte limit exceeded at {name}"),
+            )
         })?;
         read_bytes(file, &before)
     };
-    let (root, canonical) = script_module_file(&package, Path::new(script_root))?.ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, format!("missing script root: {}", package.join(script_root).display()))
-    })?;
+    let (root, canonical) =
+        script_module_file(&package, Path::new(script_root))?.ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("missing script root: {}", package.join(script_root).display()),
+            )
+        })?;
     // Charge directory entries and probes before queueing them. Repeated
     // declarations can enqueue the same file many times before it is popped.
     let mut steps_left = 1_048_576usize;
     let mut step = || -> std::io::Result<()> {
         steps_left = steps_left.checked_sub(1).ok_or_else(|| {
-            Error::new(ErrorKind::InvalidData, format!("script file walk limit exceeded for {script_root}"))
+            Error::new(
+                ErrorKind::InvalidData,
+                format!("script file walk limit exceeded for {script_root}"),
+            )
         })?;
         Ok(())
     };
@@ -1016,7 +1183,8 @@ fn digest_script(
     let mut visited_canonical = std::collections::BTreeSet::new();
     let mut scanned = std::collections::BTreeSet::new();
     let mut checked = std::collections::BTreeSet::new();
-    let mut pending = vec![Pending::Enter { rel: root, canonical, explicit_path_anchor: Some(true) }];
+    let mut pending =
+        vec![Pending::Enter { rel: root, canonical, explicit_path_anchor: Some(true) }];
     while let Some(next) = pending.pop() {
         match next {
             Pending::Leave(canonical) => {
@@ -1032,62 +1200,98 @@ fn digest_script(
                     let path = package.join(part);
                     if path.symlink_metadata()?.is_symlink() {
                         let target = std::fs::read_link(&path)?;
-                        let local = target.strip_prefix(&package).or_else(|_| target.strip_prefix(pkg_dir)).unwrap_or(&target);
+                        let local = target
+                            .strip_prefix(&package)
+                            .or_else(|_| target.strip_prefix(pkg_dir))
+                            .unwrap_or(&target);
                         let text = local.to_str().ok_or_else(|| {
-                            std::io::Error::new(std::io::ErrorKind::InvalidData, format!("non-UTF-8 link target: {}", path.display()))
+                            std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                format!("non-UTF-8 link target: {}", path.display()),
+                            )
                         })?;
-                        seen.insert(format!("{}/", part.display()), Some(text.replace(std::path::MAIN_SEPARATOR, "/")));
+                        seen.insert(
+                            format!("{}/", part.display()),
+                            Some(text.replace(std::path::MAIN_SEPARATOR, "/")),
+                        );
                     }
                 }
                 let source = seen.entry(rel.clone()).or_default();
                 let Some(explicit_path_anchor) = explicit_path_anchor else { continue };
-                if !visited_canonical.contains(&canonical) && scanned.insert((rel.clone(), explicit_path_anchor)) {
+                if !visited_canonical.contains(&canonical)
+                    && scanned.insert((rel.clone(), explicit_path_anchor))
+                {
                     visited_canonical.insert(canonical.clone());
                     let text = match source {
                         Some(text) => text,
-                        None => source.insert(String::from_utf8(read_input(&canonical)?).map_err(|error| {
-                            Error::new(ErrorKind::InvalidData, format!("invalid UTF-8 in {rel}: {error}"))
-                        })?),
+                        None => source.insert(String::from_utf8(read_input(&canonical)?).map_err(
+                            |error| {
+                                Error::new(
+                                    ErrorKind::InvalidData,
+                                    format!("invalid UTF-8 in {rel}: {error}"),
+                                )
+                            },
+                        )?),
                     };
                     pending.push(Pending::Leave(canonical));
-                    script_modules(Path::new(&rel), explicit_path_anchor, text, |candidate, input| {
-                        step()?;
-                        let resolved = script_module_file(&package, candidate)?;
-                        let explicit_path_anchor = match input {
-                            ScriptInput::Module { explicit } => Some(explicit),
-                            ScriptInput::IncludeSource | ScriptInput::IncludeData => {
-                                if let Some((name, _)) = &resolved {
-                                    if reads.is_some() {
-                                        // A local sidecar verifies the logical spelling, so
-                                        // it cannot accept a link to a regular target.
-                                        if open_relative(&package_dir, name)?.is_none() {
-                                            return Err(Error::new(ErrorKind::NotFound, format!("include disappeared during walk: {name}")));
+                    script_modules(
+                        Path::new(&rel),
+                        explicit_path_anchor,
+                        text,
+                        |candidate, input| {
+                            step()?;
+                            let resolved = script_module_file(&package, candidate)?;
+                            let explicit_path_anchor = match input {
+                                ScriptInput::Module { explicit } => Some(explicit),
+                                ScriptInput::IncludeSource | ScriptInput::IncludeData => {
+                                    if let Some((name, _)) = &resolved {
+                                        if reads.is_some() {
+                                            // A local sidecar verifies the logical spelling, so
+                                            // it cannot accept a link to a regular target.
+                                            if open_relative(&package_dir, name)?.is_none() {
+                                                return Err(Error::new(
+                                                    ErrorKind::NotFound,
+                                                    format!(
+                                                        "include disappeared during walk: {name}"
+                                                    ),
+                                                ));
+                                            }
+                                            includes.insert(name.clone());
                                         }
-                                        includes.insert(name.clone());
+                                    } else {
+                                        let path = candidate.to_str().ok_or_else(|| {
+                                            Error::new(
+                                                ErrorKind::InvalidData,
+                                                "non-UTF-8 include candidate",
+                                            )
+                                        })?;
+                                        let path = path.replace(std::path::MAIN_SEPARATOR, "/");
+                                        // Module probing treats directories and non-directory
+                                        // ancestors like missing alternatives. An include must
+                                        // establish actual absence under the sidecar's rules.
+                                        if open_relative(&package_dir, &path)?.is_some() {
+                                            return Err(Error::new(
+                                                ErrorKind::InvalidData,
+                                                format!("include appeared during walk: {path}"),
+                                            ));
+                                        }
+                                        if let Some(set) = reads.as_deref_mut() {
+                                            set.record(Scope::Package, &path, None)?;
+                                        }
                                     }
-                                } else {
-                                    let path = candidate.to_str().ok_or_else(|| {
-                                        Error::new(ErrorKind::InvalidData, "non-UTF-8 include candidate")
-                                    })?;
-                                    let path = path.replace(std::path::MAIN_SEPARATOR, "/");
-                                    // Module probing treats directories and non-directory
-                                    // ancestors like missing alternatives. An include must
-                                    // establish actual absence under the sidecar's rules.
-                                    if open_relative(&package_dir, &path)?.is_some() {
-                                        return Err(Error::new(ErrorKind::InvalidData, format!("include appeared during walk: {path}")));
-                                    }
-                                    if let Some(set) = reads.as_deref_mut() {
-                                        set.record(Scope::Package, &path, None)?;
-                                    }
+                                    matches!(input, ScriptInput::IncludeSource).then_some(true)
                                 }
-                                matches!(input, ScriptInput::IncludeSource).then_some(true)
+                            };
+                            if let Some((rel, canonical)) = resolved {
+                                pending.push(Pending::Enter {
+                                    rel,
+                                    canonical,
+                                    explicit_path_anchor,
+                                });
                             }
-                        };
-                        if let Some((rel, canonical)) = resolved {
-                            pending.push(Pending::Enter { rel, canonical, explicit_path_anchor });
-                        }
-                        Ok(())
-                    })?;
+                            Ok(())
+                        },
+                    )?;
                 }
             }
         }
@@ -1098,9 +1302,13 @@ fn digest_script(
         let bytes = match source {
             Some(text) => text.into_bytes(),
             None => {
-                let (_, full) = script_module_file(&package, Path::new(&norm))?.ok_or_else(|| {
-                    std::io::Error::new(std::io::ErrorKind::NotFound, format!("missing script input: {norm}"))
-                })?;
+                let (_, full) =
+                    script_module_file(&package, Path::new(&norm))?.ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::NotFound,
+                            format!("missing script input: {norm}"),
+                        )
+                    })?;
                 read_input(&full)?
             }
         };
@@ -1130,8 +1338,14 @@ pub enum ModuleLookupError {
 impl core::fmt::Display for ModuleLookupError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ModuleLookupError::List { folder, error } => write!(f, "{}: the module store could not be listed: {error}", folder.display()),
-            ModuleLookupError::Identity { path, error } => write!(f, "{}: a module record's identity could not be read: {error}", path.display()),
+            ModuleLookupError::List { folder, error } => {
+                write!(f, "{}: the module store could not be listed: {error}", folder.display())
+            }
+            ModuleLookupError::Identity { path, error } => write!(
+                f,
+                "{}: a module record's identity could not be read: {error}",
+                path.display()
+            ),
             ModuleLookupError::Ambiguous { first, second } => write!(
                 f,
                 "{} and {}: two module records answer one ask (name, version, features, runner); remove the stale one",
@@ -1161,13 +1375,18 @@ fn records(store: &Path) -> Result<Vec<(PathBuf, String)>, ModuleLookupError> {
     let mut found = Vec::new();
     let mut bytes_left = RunLimits::STANDARD.memory;
     for entry in entries {
-        let entry = entry.map_err(|error| ModuleLookupError::List { folder: folder.clone(), error })?;
+        let entry =
+            entry.map_err(|error| ModuleLookupError::List { folder: folder.clone(), error })?;
         // Skip dot-prefixed entries (staging directories like `.tmp.*` or OS metadata like `.DS_Store`)
         // and non-directory files so concurrent publishers never race with a store scan.
         if entry.file_name().to_str().map_or(false, |n| n.starts_with('.')) {
             continue;
         }
-        if !entry.file_type().map_err(|error| ModuleLookupError::List { folder: folder.clone(), error })?.is_dir() {
+        if !entry
+            .file_type()
+            .map_err(|error| ModuleLookupError::List { folder: folder.clone(), error })?
+            .is_dir()
+        {
             continue;
         }
         let path = entry.path().join("identity");
@@ -1177,13 +1396,21 @@ fn records(store: &Path) -> Result<Vec<(PathBuf, String)>, ModuleLookupError> {
             let (file, meta) = open_artifact(&path)?;
             // Bound the identity like its include manifest, before reading any payload.
             if meta.len() > 16 << 20 {
-                return Err(Error::new(ErrorKind::InvalidData, "build-script identity exceeds 16 MiB"));
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    "build-script identity exceeds 16 MiB",
+                ));
             }
             bytes_left = bytes_left.checked_sub(meta.len()).ok_or_else(|| {
-                Error::new(ErrorKind::InvalidData, "build-script identity listing exceeds memory limit")
+                Error::new(
+                    ErrorKind::InvalidData,
+                    "build-script identity listing exceeds memory limit",
+                )
             })?;
-            String::from_utf8(read_bytes(file, &meta)?).map_err(|error| Error::new(ErrorKind::InvalidData, error))
-        })().map_err(|error| ModuleLookupError::Identity { path, error })?;
+            String::from_utf8(read_bytes(file, &meta)?)
+                .map_err(|error| Error::new(ErrorKind::InvalidData, error))
+        })()
+        .map_err(|error| ModuleLookupError::Identity { path, error })?;
         found.push((entry.path(), identity));
     }
     found.sort_unstable_by(|a, b| a.0.cmp(&b.0));
@@ -1193,10 +1420,16 @@ fn records(store: &Path) -> Result<Vec<(PathBuf, String)>, ModuleLookupError> {
 /// Every record of the store whose identity names `name` and `version`, whatever its features
 /// and runner: (its folder, its identity's text), sorted by folder. What a refusal of a lookup
 /// shows beside the asked identity (rule 19): which line of the nearest record differs.
-pub fn records_named(store: &Path, name: &str, version: &str) -> Result<Vec<(PathBuf, String)>, ModuleLookupError> {
+pub fn records_named(
+    store: &Path,
+    name: &str,
+    version: &str,
+) -> Result<Vec<(PathBuf, String)>, ModuleLookupError> {
     let (name, version) = (format!("name {name}"), format!("version {version}"));
     let mut found = records(store)?;
-    found.retain(|(_, identity)| identity.lines().any(|l| l == name) && identity.lines().any(|l| l == version));
+    found.retain(|(_, identity)| {
+        identity.lines().any(|l| l == name) && identity.lines().any(|l| l == version)
+    });
     Ok(found)
 }
 
@@ -1269,7 +1502,11 @@ fn select_module(
     };
     let mut sorted = features.to_vec();
     sorted.sort_unstable();
-    let lines = [format!("name {name}"), format!("version {version}"), format!("features {}", sorted.join(","))];
+    let lines = [
+        format!("name {name}"),
+        format!("version {version}"),
+        format!("features {}", sorted.join(",")),
+    ];
 
     let mut exact_matches = Vec::new();
     let mut fallback_matches = Vec::new();
@@ -1282,21 +1519,38 @@ fn select_module(
             Some(want) => identity.lines().any(|line| line.strip_prefix(prefix) == Some(want)),
             None => !identity.lines().any(|line| line.starts_with(prefix)),
         };
-        if !header_fits || !fits("target ", host) || !fits("files ", files) || !fits("deps ", deps)
+        if !header_fits
+            || !fits("target ", host)
+            || !fits("files ", files)
+            || !fits("deps ", deps)
             || !lines.iter().all(|want| identity.lines().any(|l| l == want))
         {
             continue;
         }
-        for prefix in ["name ", "version ", "features ", "target ", "files ", "deps ", "build-deps ", PRODUCED_ID_PREFIX] {
+        for prefix in [
+            "name ",
+            "version ",
+            "features ",
+            "target ",
+            "files ",
+            "deps ",
+            "build-deps ",
+            PRODUCED_ID_PREFIX,
+        ] {
             if identity.lines().filter(|line| line.starts_with(prefix)).nth(1).is_some() {
                 return Err(ModuleLookupError::Identity {
                     path: dir.join("identity"),
-                    error: std::io::Error::new(std::io::ErrorKind::InvalidData, format!("duplicate {prefix}line")),
+                    error: std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("duplicate {prefix}line"),
+                    ),
                 });
             }
         }
         if let ModuleFilter::Native(inputs) = filter {
-            if !fits("build-deps ", inputs.build_deps) || !fits(PRODUCED_ID_PREFIX, Some(inputs.producer)) {
+            if !fits("build-deps ", inputs.build_deps)
+                || !fits(PRODUCED_ID_PREFIX, Some(inputs.producer))
+            {
                 continue;
             }
         }
@@ -1321,9 +1575,11 @@ fn select_module(
     match iter.next() {
         Some(second) => Err(ModuleLookupError::Ambiguous { first: first.0, second: second.0 }),
         None => {
-            crate::include_reads::verify_sidecar(&first.0).map_err(|error| ModuleLookupError::Identity {
-                path: first.0.join(crate::include_reads::SIDECAR),
-                error,
+            crate::include_reads::verify_sidecar(&first.0).map_err(|error| {
+                ModuleLookupError::Identity {
+                    path: first.0.join(crate::include_reads::SIDECAR),
+                    error,
+                }
             })?;
             Ok(Some(first))
         }
@@ -1349,7 +1605,9 @@ pub fn served(graph: &UnitGraph, script: UnitId) -> Option<UnitId> {
 }
 
 fn build_script<'g>(graph: &'g UnitGraph, script: UnitId) -> Result<&'g Unit, UnitScriptError> {
-    graph.units.get(script.index())
+    graph
+        .units
+        .get(script.index())
         .filter(|unit| unit.kind == UnitKind::BuildScript)
         .ok_or(UnitScriptError::NotAScript { unit: script })
 }
@@ -1409,7 +1667,8 @@ pub fn prepare_viewing_on(
 ) -> Result<Prepared, UnitScriptError> {
     let unit = build_script(graph, script)?;
     let package = package(unit);
-    let serves = served(graph, script).and_then(|id| graph.units.get(id.index()))
+    let serves = served(graph, script)
+        .and_then(|id| graph.units.get(id.index()))
         .ok_or_else(|| UnitScriptError::ServesNothing { package: package.clone() })?;
     let features: Vec<&str> = unit.features.iter().map(|f| f.as_str()).collect();
     let module = module_for_setting(setting, unit.name.as_str(), unit.version.as_str(), &features)
@@ -1431,7 +1690,15 @@ pub fn prepare_viewing_on(
         Some(cfg) => cfg,
         None => serves.cfg.as_slice(),
     };
-    let given = Given { package: facts, seen: root.seen(), features: unit.features.as_slice(), target_cfg, target: setting.target, host: setting.host, deps };
+    let given = Given {
+        package: facts,
+        seen: root.seen(),
+        features: unit.features.as_slice(),
+        target_cfg,
+        target: setting.target,
+        host: setting.host,
+        deps,
+    };
     let env = blaze_build_script::env(&given);
     let script = Arc::new(Script {
         package,
@@ -1498,13 +1765,21 @@ pub fn outputs_viewing_on(
 ) -> Result<ScriptRun, UnitScriptError> {
     let unit = build_script(graph, script)?;
     if side_cfg.is_some() && setting.target != setting.host {
-        return Err(UnitScriptError::NativeOnSide { package: package(unit), target: setting.target.to_owned() });
+        return Err(UnitScriptError::NativeOnSide {
+            package: package(unit),
+            target: setting.target.to_owned(),
+        });
     }
-    let serves = served(graph, script).ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
-    let target = graph.units.get(serves.index()).ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
+    let serves = served(graph, script)
+        .ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
+    let target = graph
+        .units
+        .get(serves.index())
+        .ok_or_else(|| UnitScriptError::ServesNothing { package: package(unit) })?;
     let target_cfg = side_cfg.unwrap_or(target.cfg.as_slice());
     let placement = NativePlacement { script, serves, because: script, target_cfg };
-    native_outputs_in(setting, graph, placement, tree, root, deps, producers).map_err(UnitScriptError::Native)
+    native_outputs_in(setting, graph, placement, tree, root, deps, producers)
+        .map_err(UnitScriptError::Native)
 }
 
 /// One run a reading script is served of: a script of its `links` closure ([`links_closure`]),
@@ -1542,7 +1817,10 @@ pub fn links_closure<'g>(graph: &'g UnitGraph, script: UnitId) -> Vec<(UnitId, &
     checked_links_closure(graph, script).unwrap_or_default()
 }
 
-fn checked_links_closure<'g>(graph: &'g UnitGraph, script: UnitId) -> Result<Vec<(UnitId, &'g str, bool)>, UnitScriptError> {
+fn checked_links_closure<'g>(
+    graph: &'g UnitGraph,
+    script: UnitId,
+) -> Result<Vec<(UnitId, &'g str, bool)>, UnitScriptError> {
     let mut found = BTreeMap::<UnitId, (&'g str, bool)>::new();
     let target = served(graph, script).and_then(|id| graph.units.get(id.index()));
     let direct = inputs_of(graph, target)?;
@@ -1557,7 +1835,11 @@ fn checked_links_closure<'g>(graph: &'g UnitGraph, script: UnitId) -> Result<Vec
             Some(seen) => seen.1 |= direct,
             None => {
                 found.insert(unit, (links, direct));
-                stack.extend(inputs_of(graph, index.get(&unit).copied())?.into_iter().map(|(up, links)| (up, links, false)));
+                stack.extend(
+                    inputs_of(graph, index.get(&unit).copied())?
+                        .into_iter()
+                        .map(|(up, links)| (up, links, false)),
+                );
             }
         }
     }
@@ -1570,11 +1852,19 @@ fn checked_links_closure<'g>(graph: &'g UnitGraph, script: UnitId) -> Result<Vec
 /// direct one is a pair of the reader's environment. A direct `links` input of `script` that
 /// `given` lacks is refused naming it ([`UnitScriptError::Dependency`]): a script is never run
 /// without a `DEP_<LINKS>_*` cargo gives it (rule 3).
-pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph, script: UnitId, given: &'g [GivenRun<'r>]) -> Result<ServedLinks<'g>, UnitScriptError> {
+pub fn served_links<'g, 'r: 'g>(
+    graph: &UnitGraph,
+    script: UnitId,
+    given: &'g [GivenRun<'r>],
+) -> Result<ServedLinks<'g>, UnitScriptError> {
     let unit = build_script(graph, script)?;
     let missing = |input: UnitId, links: &str| UnitScriptError::Dependency {
         package: package(unit),
-        dependency: graph.units.get(input.index()).map(package).unwrap_or_else(|| format!("unit {}", input.index())),
+        dependency: graph
+            .units
+            .get(input.index())
+            .map(package)
+            .unwrap_or_else(|| format!("unit {}", input.index())),
         links: links.to_owned(),
     };
     // Require one run for every reachable producer, with exactly its graph name
@@ -1610,7 +1900,11 @@ pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph, script: UnitId, given: &'g [G
     for id in order {
         let run = runs.get(&id).copied().ok_or(UnitScriptError::NotAScript { unit: id })?;
         if run.direct {
-            deps.extend(run.outputs.metadata().map(|(key, value)| DepMetadata { links: run.links, key, value }));
+            deps.extend(run.outputs.metadata().map(|(key, value)| DepMetadata {
+                links: run.links,
+                key,
+                value,
+            }));
         }
         let mut ups = Vec::new();
         for (up, links) in inputs_of(graph, index.get(&id).copied())? {
@@ -1618,12 +1912,21 @@ pub fn served_links<'g, 'r: 'g>(graph: &UnitGraph, script: UnitId, given: &'g [G
         }
         let upstream = DepProducer::closure(&ups);
         drop(ups);
-        made.insert(id, DepProducer::of_record((&run.tree).clone(), (&run.root).clone(), &run.outputs).with_upstream(upstream));
+        made.insert(
+            id,
+            DepProducer::of_record((&run.tree).clone(), (&run.root).clone(), &run.outputs)
+                .with_upstream(upstream),
+        );
     }
     let producers = given
         .iter()
         .filter(|run| run.direct)
-        .map(|run| made.get(&run.script).cloned().map(|producer| (run.links, producer)).ok_or_else(|| missing(run.script, run.links)))
+        .map(|run| {
+            made.get(&run.script)
+                .cloned()
+                .map(|producer| (run.links, producer))
+                .ok_or_else(|| missing(run.script, run.links))
+        })
         .collect::<Result<_, _>>()?;
     Ok(ServedLinks { deps, producers })
 }
@@ -1645,7 +1948,17 @@ pub fn outputs_given(
     let served = served_links(graph, script, given)?;
     let mut producers = crate::initial_vec(served.producers.len());
     producers.extend(served.producers.iter().map(|(links, producer)| (*links, producer)));
-    outputs_viewing_on(runtime, setting, graph, script, side_cfg, tree, root, &served.deps, &producers)
+    outputs_viewing_on(
+        runtime,
+        setting,
+        graph,
+        script,
+        side_cfg,
+        tree,
+        root,
+        &served.deps,
+        &producers,
+    )
 }
 
 /// The build-script units whose metadata `script` is given: for each direct dependency of the
@@ -1654,7 +1967,8 @@ pub fn outputs_given(
 /// depend on it directly, as `DEP_<LINKS>_<KEY>`). Sorted by unit, each once.
 /// Invalid dependency IDs invalidate the entire list.
 pub fn links_inputs<'g>(graph: &'g UnitGraph, script: UnitId) -> Vec<(UnitId, &'g str)> {
-    inputs_of(graph, served(graph, script).and_then(|id| graph.units.get(id.index()))).unwrap_or_default()
+    inputs_of(graph, served(graph, script).and_then(|id| graph.units.get(id.index())))
+        .unwrap_or_default()
 }
 
 // Same priority as served(), built once for a traversal of many scripts.
@@ -1673,11 +1987,17 @@ fn served_index<'g>(graph: &'g UnitGraph) -> BTreeMap<UnitId, &'g Unit> {
     index
 }
 
-fn inputs_of<'g>(graph: &'g UnitGraph, serves: Option<&Unit>) -> Result<Vec<(UnitId, &'g str)>, UnitScriptError> {
+fn inputs_of<'g>(
+    graph: &'g UnitGraph,
+    serves: Option<&Unit>,
+) -> Result<Vec<(UnitId, &'g str)>, UnitScriptError> {
     let Some(serves) = serves else { return Ok(Vec::new()) };
     let mut inputs = Vec::new();
     for dep in serves.deps.iter() {
-        let unit = graph.units.get(dep.unit.index()).ok_or(UnitScriptError::NotAScript { unit: dep.unit })?;
+        let unit = graph
+            .units
+            .get(dep.unit.index())
+            .ok_or(UnitScriptError::NotAScript { unit: dep.unit })?;
         if let (Some(script), Some(links)) = (unit.build_script, unit.links.as_ref()) {
             build_script(graph, script)?;
             inputs.push((script, links.as_str()));
@@ -1695,7 +2015,8 @@ pub fn links_order(graph: &UnitGraph) -> Result<Vec<UnitId>, UnitScriptError> {
     let mut scripts = Vec::new();
     for (at, unit) in graph.units.iter().enumerate() {
         if unit.kind == UnitKind::BuildScript {
-            let id = u32::try_from(at).map_err(|_| UnitScriptError::NotAScript { unit: UnitId(u32::MAX) })?;
+            let id = u32::try_from(at)
+                .map_err(|_| UnitScriptError::NotAScript { unit: UnitId(u32::MAX) })?;
             scripts.push(UnitId(id));
         }
     }
@@ -1718,7 +2039,10 @@ fn ordered_scripts(
         inputs.push(edges);
     }
     order_after(scripts, &inputs).map_err(|at| UnitScriptError::LinksCycle {
-        package: scripts.get(at).and_then(|id| graph.units.get(id.index())).map(package)
+        package: scripts
+            .get(at)
+            .and_then(|id| graph.units.get(id.index()))
+            .map(package)
             .unwrap_or_else(|| format!("script at position {at}")),
     })
 }
@@ -1739,8 +2063,8 @@ fn order_after(
             dependents.get_mut(d).ok_or(d)?.push(i);
         }
     }
-    let mut ready: std::collections::BTreeSet<usize> = waiting.iter().enumerate()
-        .filter_map(|(i, count)| (*count == 0).then_some(i)).collect();
+    let mut ready: std::collections::BTreeSet<usize> =
+        waiting.iter().enumerate().filter_map(|(i, count)| (*count == 0).then_some(i)).collect();
     let mut order = Vec::with_capacity(items.len().min(4096));
     while let Some(i) = ready.iter().next().copied() {
         ready.remove(&i);
@@ -1757,16 +2081,28 @@ fn order_after(
     // A blocked script can merely depend on a cycle. Follow unresolved inputs
     // until one repeats, reusing the now-empty ready set for visited indices.
     while ready.insert(stuck) {
-        stuck = inputs.get(stuck).ok_or(stuck)?.iter().filter_map(|id| at(*id))
-            .find(|&i| waiting.get(i).is_some_and(|&count| count != 0)).ok_or(stuck)?;
+        stuck = inputs
+            .get(stuck)
+            .ok_or(stuck)?
+            .iter()
+            .filter_map(|id| at(*id))
+            .find(|&i| waiting.get(i).is_some_and(|&count| count != 0))
+            .ok_or(stuck)?;
     }
     Err(stuck)
 }
 
 /// A dependency's `links` metadata as its dependents' scripts take it: each `cargo::metadata`
 /// (or old `cargo:K=V`) pair of its outputs, under its `links`.
-pub fn dep_metadata<'o>(links: &'o str, outputs: &'o Outputs) -> impl Iterator<Item = DepMetadata<'o>> {
-    outputs.metadata.iter().map(move |(key, value)| DepMetadata { links, key: key.as_str(), value: value.as_str() })
+pub fn dep_metadata<'o>(
+    links: &'o str,
+    outputs: &'o Outputs,
+) -> impl Iterator<Item = DepMetadata<'o>> {
+    outputs.metadata.iter().map(move |(key, value)| DepMetadata {
+        links,
+        key: key.as_str(),
+        value: value.as_str(),
+    })
 }
 
 /// Every build-script unit of `graph` run for the unit it serves, in [`links_order`], keyed by
@@ -1779,7 +2115,8 @@ pub fn outputs_by_served(
     graph: &UnitGraph,
     mut files: impl FnMut(&Unit) -> Option<(Tree, ScriptRoot)>,
 ) -> (Vec<(UnitId, ScriptRun)>, Vec<(UnitId, UnitScriptError)>) {
-    let (mut done, mut failed): (Vec<(UnitId, ScriptRun)>, Vec<(UnitId, UnitScriptError)>) = (Vec::new(), Vec::new());
+    let (mut done, mut failed): (Vec<(UnitId, ScriptRun)>, Vec<(UnitId, UnitScriptError)>) =
+        (Vec::new(), Vec::new());
     let order = match links_order(graph) {
         Ok(order) => order,
         Err(error) => return (done, vec![(UnitId(u32::MAX), error)]),
@@ -1796,7 +2133,9 @@ pub fn outputs_by_served(
                 continue;
             }
         };
-        let Some((serves, target)) = served(graph, script).and_then(|id| graph.units.get(id.index()).map(|target| (id, target))) else {
+        let Some((serves, target)) = served(graph, script)
+            .and_then(|id| graph.units.get(id.index()).map(|target| (id, target)))
+        else {
             failed.push((script, UnitScriptError::ServesNothing { package: package(unit) }));
             continue;
         };
@@ -1804,16 +2143,26 @@ pub fn outputs_by_served(
         let mut given = Vec::new();
         let mut missing = None;
         for (input, links) in links_inputs(graph, script) {
-            let producer = producers.iter().find(|(s, _)| *s == input).map(|(_, producer)| producer);
-            let previous = ran_by_script.iter().find(|(s, _)| *s == input).and_then(|(_, at)| done.get(*at));
+            let producer =
+                producers.iter().find(|(s, _)| *s == input).map(|(_, producer)| producer);
+            let previous =
+                ran_by_script.iter().find(|(s, _)| *s == input).and_then(|(_, at)| done.get(*at));
             match (previous, producer) {
                 (Some((_, run)), Some(producer)) => {
                     deps.extend(dep_metadata(links, &run.outputs));
                     given.push((links, producer));
                 }
                 (None, Some(_) | None) | (Some(_), None) => {
-                    let dependency = graph.units.get(input.index()).map(package).unwrap_or_else(|| format!("unit {}", input.index()));
-                    missing = Some(UnitScriptError::Dependency { package: package(unit), dependency, links: links.to_owned() });
+                    let dependency = graph
+                        .units
+                        .get(input.index())
+                        .map(package)
+                        .unwrap_or_else(|| format!("unit {}", input.index()));
+                    missing = Some(UnitScriptError::Dependency {
+                        package: package(unit),
+                        dependency,
+                        links: links.to_owned(),
+                    });
                     break;
                 }
             }
@@ -1828,13 +2177,25 @@ pub fn outputs_by_served(
         };
         // Brief S1b: what is upstream of this script, for its readers (a forwarded path).
         let upstream = DepProducer::closure(&given);
-        let ran = outputs_viewing(runtime, setting, graph, script, (&tree).clone(), (&root).clone(), &deps, &given);
+        let ran = outputs_viewing(
+            runtime,
+            setting,
+            graph,
+            script,
+            (&tree).clone(),
+            (&root).clone(),
+            &deps,
+            &given,
+        );
         drop(given);
         drop(deps);
         match ran {
             Ok(ran) => {
                 if target.links.is_some() {
-                    producers.push((script, DepProducer::of(tree, root, &ran.outputs).with_upstream(upstream)));
+                    producers.push((
+                        script,
+                        DepProducer::of(tree, root, &ran.outputs).with_upstream(upstream),
+                    ));
                 }
                 ran_by_script.push((script, done.len()));
                 done.push((serves, ran));
@@ -1847,7 +2208,7 @@ pub fn outputs_by_served(
 
 #[cfg(test)]
 mod tests {
-use crate::TestValue as _;
+    use crate::TestValue as _;
     use std::{env, fs, process};
 
     use blaze_build_script::{Given, Outputs, env::PackageFacts, instr::OutputLimits};
@@ -1862,8 +2223,14 @@ use crate::TestValue as _;
     /// (so its key). The control: without the dependency's metadata neither variable is there.
     #[test]
     fn a_links_dependencys_metadata_reaches_its_dependents_script() {
-        let printed = b"cargo:include=/workspace/include\ncargo::metadata=conf=fips\ncargo:rustc-cfg=x\n";
-        let sys = Outputs::read(printed, "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        let printed =
+            b"cargo:include=/workspace/include\ncargo::metadata=conf=fips\ncargo:rustc-cfg=x\n";
+        let sys = Outputs::read(
+            printed,
+            "/target/debug/build/sys-0123456789abcdef/out",
+            OutputLimits::DEFAULT,
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
         let deps = {
             let mut deps = Vec::new();
             deps.extend(dep_metadata("aws-lc", &sys));
@@ -1883,7 +2250,12 @@ use crate::TestValue as _;
         assert_eq!(env.get("DEP_AWS_LC_CONF"), Some("fips"));
         let bare = blaze_build_script::env(&given(&[]));
         assert_eq!(bare.get("DEP_AWS_LC_INCLUDE"), None);
-        let other = Outputs::read(b"cargo:include=/workspace/other\n", "/target/debug/build/sys-0123456789abcdef/out", OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        let other = Outputs::read(
+            b"cargo:include=/workspace/other\n",
+            "/target/debug/build/sys-0123456789abcdef/out",
+            OutputLimits::DEFAULT,
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
         let changed = {
             let mut changed = Vec::new();
             changed.extend(dep_metadata("aws-lc", &other));
@@ -1904,7 +2276,8 @@ use crate::TestValue as _;
 
     #[test]
     fn bootstrap_lookup_requires_native_bootstrap_header_and_ignores_stale_wasm() {
-        let store = env::temp_dir().join(format!("blaze-script-unit-header-test-{}", process::id()));
+        let store =
+            env::temp_dir().join(format!("blaze-script-unit-header-test-{}", process::id()));
         let _ = fs::remove_dir_all(&store);
 
         // Stale v3..v5, wasm32-bootstrap v5, and wasm64 v6..v8 modules are not returned.
@@ -1921,22 +2294,34 @@ use crate::TestValue as _;
             fs::create_dir_all(&stale_dir).required("create stale dir");
             fs::write(
                 stale_dir.join("identity"),
-                format!("{stale_header}\nname demo\nversion 0.1.0\nfeatures \nbuilder blaze-wasm64\n"),
+                format!(
+                    "{stale_header}\nname demo\nversion 0.1.0\nfeatures \nbuilder blaze-wasm64\n"
+                ),
             )
             .required("write stale identity");
         }
-        let miss = super::module_of_files_and_deps(&store, "demo", "0.1.0", &[], None, None).required("lookup stale");
-        assert_eq!(miss, None, "stale/wasm modules must not match NATIVE_BOOTSTRAP_HEADER ({})", super::NATIVE_BOOTSTRAP_HEADER);
+        let miss = super::module_of_files_and_deps(&store, "demo", "0.1.0", &[], None, None)
+            .required("lookup stale");
+        assert_eq!(
+            miss,
+            None,
+            "stale/wasm modules must not match NATIVE_BOOTSTRAP_HEADER ({})",
+            super::NATIVE_BOOTSTRAP_HEADER
+        );
 
         // Current native bootstrap header placed alongside stale/wasm modules matches uniquely (never Ambiguous).
         let fresh_dir = store.join("build-script/modules/fresh-native-1");
         fs::create_dir_all(&fresh_dir).required("create fresh dir");
         fs::write(
             fresh_dir.join("identity"),
-            format!("{}\nname demo\nversion 0.1.0\nfeatures \nbuilder native\n", super::NATIVE_BOOTSTRAP_HEADER),
+            format!(
+                "{}\nname demo\nversion 0.1.0\nfeatures \nbuilder native\n",
+                super::NATIVE_BOOTSTRAP_HEADER
+            ),
         )
         .required("write fresh identity");
-        let hit = super::module_of_files_and_deps(&store, "demo", "0.1.0", &[], None, None).required("lookup native 1");
+        let hit = super::module_of_files_and_deps(&store, "demo", "0.1.0", &[], None, None)
+            .required("lookup native 1");
         assert_eq!(hit, Some(fresh_dir));
 
         let _ = fs::remove_dir_all(&store);
@@ -1944,7 +2329,8 @@ use crate::TestValue as _;
 
     #[test]
     fn native_lookup_keeps_v3_usable_and_ignores_non_v3() {
-        let store = env::temp_dir().join(format!("blaze-script-unit-native-header-test-{}", process::id()));
+        let store =
+            env::temp_dir().join(format!("blaze-script-unit-native-header-test-{}", process::id()));
         let _ = fs::remove_dir_all(&store);
         let host = "aarch64-apple-darwin";
         let other_dir = store.join("build-script/modules/non-v3-native");
@@ -1956,40 +2342,59 @@ use crate::TestValue as _;
         .required("write non-v3 native identity");
 
         // Non-v3 native record is ignored.
-        let miss = super::module_of_native(&store, "libproc", "0.14.11", &[], host, None).required("lookup non-v3 native");
-        assert_eq!(miss, None, "non-v3 native module must not match NATIVE_MODULE_HEADER ({})", super::NATIVE_MODULE_HEADER);
+        let miss = super::module_of_native(&store, "libproc", "0.14.11", &[], host, None)
+            .required("lookup non-v3 native");
+        assert_eq!(
+            miss,
+            None,
+            "non-v3 native module must not match NATIVE_MODULE_HEADER ({})",
+            super::NATIVE_MODULE_HEADER
+        );
 
         // Existing v3 native record coexisting beside non-v3 matches uniquely (no re-bootstrap, never Ambiguous).
         let v3_dir = store.join("build-script/modules/existing-native-v3");
         fs::create_dir_all(&v3_dir).required("create native v3 dir");
         fs::write(
             v3_dir.join("identity"),
-            format!("{}\nname libproc\nversion 0.14.11\nfeatures \ntarget {host}\nbuilder bootstrap\n", super::NATIVE_MODULE_HEADER),
+            format!(
+                "{}\nname libproc\nversion 0.14.11\nfeatures \ntarget {host}\nbuilder bootstrap\n",
+                super::NATIVE_MODULE_HEADER
+            ),
         )
         .required("write native v3 identity");
-        let hit = super::module_of_native(&store, "libproc", "0.14.11", &[], host, None).required("lookup native v3");
+        let hit = super::module_of_native(&store, "libproc", "0.14.11", &[], host, None)
+            .required("lookup native v3");
         assert_eq!(hit.as_ref(), Some(&v3_dir));
         let sidecar = v3_dir.join(crate::include_reads::SIDECAR);
         fs::write(&sidecar, b"broken").required("malformed include manifest");
-        let error = super::module_of_native(&store, "libproc", "0.14.11", &[], host, None).expect_err("bad sidecar");
-        assert!(matches!(error, super::ModuleLookupError::Identity { path, .. } if path == sidecar));
+        let error = super::module_of_native(&store, "libproc", "0.14.11", &[], host, None)
+            .expect_err("bad sidecar");
+        assert!(
+            matches!(error, super::ModuleLookupError::Identity { path, .. } if path == sidecar)
+        );
 
         let _ = fs::remove_dir_all(&store);
     }
 
     #[test]
     fn native_lookup_accepts_native_1_bootstrap_header() {
-        let store = env::temp_dir().join(format!("blaze-script-unit-native1-header-test-{}", process::id()));
+        let store = env::temp_dir()
+            .join(format!("blaze-script-unit-native1-header-test-{}", process::id()));
         let _ = fs::remove_dir_all(&store);
         let host = "aarch64-apple-darwin";
         let native1_dir = store.join("build-script/modules/existing-native-1");
         fs::create_dir_all(&native1_dir).required("create native 1 dir");
         fs::write(
             native1_dir.join("identity"),
-            format!("{}\nname reth-mdbx-sys\nversion 2.11.0\nfeatures \ntarget {host}\n", super::NATIVE_BOOTSTRAP_HEADER),
+            format!(
+                "{}\nname reth-mdbx-sys\nversion 2.11.0\nfeatures \ntarget {host}\n",
+                super::NATIVE_BOOTSTRAP_HEADER
+            ),
         )
         .required("write native 1 identity");
-        let hit = super::module_of_native_files(&store, "reth-mdbx-sys", "2.11.0", &[], host, None, None).required("lookup native 1");
+        let hit =
+            super::module_of_native_files(&store, "reth-mdbx-sys", "2.11.0", &[], host, None, None)
+                .required("lookup native 1");
         assert_eq!(hit, Some(native1_dir));
 
         let _ = fs::remove_dir_all(&store);
@@ -2005,7 +2410,8 @@ use crate::TestValue as _;
     /// - Duplicate records sharing the SAME `producer` still fail loudly as `Ambiguous`.
     #[test]
     fn native_self_compiled_build_script_modules_are_isolated_by_producer_id() {
-        let store = env::temp_dir().join(format!("blaze-script-unit-producer-id-test-{}", process::id()));
+        let store =
+            env::temp_dir().join(format!("blaze-script-unit-producer-id-test-{}", process::id()));
         let _ = fs::remove_dir_all(&store);
         let host = "x86_64-unknown-linux-gnu";
         let prod_a = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -2026,8 +2432,16 @@ use crate::TestValue as _;
         )
         .required("write stale identity");
         assert_eq!(
-            super::module_of_native_files(&store, "serde", "1.0.219", &["std", "default"], host, None, Some(prod_a))
-                .required("lookup stale with prod_a"),
+            super::module_of_native_files(
+                &store,
+                "serde",
+                "1.0.219",
+                &["std", "default"],
+                host,
+                None,
+                Some(prod_a)
+            )
+            .required("lookup stale with prod_a"),
             None,
             "producer-keyed lookup must miss legacy untagged `builder blaze-native` record"
         );
@@ -2061,20 +2475,41 @@ use crate::TestValue as _;
         .required("write dir_b identity");
 
         assert_eq!(
-            super::module_of_native(&store, "serde", "1.0.219", &["default", "std"], host, Some(prod_a))
-                .required("lookup prod_a"),
+            super::module_of_native(
+                &store,
+                "serde",
+                "1.0.219",
+                &["default", "std"],
+                host,
+                Some(prod_a)
+            )
+            .required("lookup prod_a"),
             Some(dir_a.clone()),
             "prod_a must hit its own cached build-script module"
         );
         assert_eq!(
-            super::module_of_native(&store, "serde", "1.0.219", &["default", "std"], host, Some(prod_b))
-                .required("lookup prod_b"),
+            super::module_of_native(
+                &store,
+                "serde",
+                "1.0.219",
+                &["default", "std"],
+                host,
+                Some(prod_b)
+            )
+            .required("lookup prod_b"),
             Some(dir_b.clone()),
             "prod_b must hit its own cached build-script module"
         );
         assert_eq!(
-            super::module_of_native(&store, "serde", "1.0.219", &["default", "std"], host, Some(prod_c))
-                .required("lookup prod_c"),
+            super::module_of_native(
+                &store,
+                "serde",
+                "1.0.219",
+                &["default", "std"],
+                host,
+                Some(prod_c)
+            )
+            .required("lookup prod_c"),
             None,
             "upgraded prod_c must miss prod_a and prod_b records"
         );
@@ -2094,13 +2529,29 @@ use crate::TestValue as _;
         )
         .required("write path_a");
         assert_eq!(
-            super::module_of_native_files(&store, "local-pkg", "0.1.0", &[], host, Some(files_hex), Some(prod_a))
-                .required("lookup path prod_a"),
+            super::module_of_native_files(
+                &store,
+                "local-pkg",
+                "0.1.0",
+                &[],
+                host,
+                Some(files_hex),
+                Some(prod_a)
+            )
+            .required("lookup path prod_a"),
             Some(path_a.clone())
         );
         assert_eq!(
-            super::module_of_native_files(&store, "local-pkg", "0.1.0", &[], host, Some(files_hex), Some(prod_b))
-                .required("lookup path prod_b"),
+            super::module_of_native_files(
+                &store,
+                "local-pkg",
+                "0.1.0",
+                &[],
+                host,
+                Some(files_hex),
+                Some(prod_b)
+            )
+            .required("lookup path prod_b"),
             None,
             "path-package build script under prod_a must not be reused by prod_b"
         );
@@ -2109,11 +2560,20 @@ use crate::TestValue as _;
         let other = store.join("build-script/modules/path-prod-a-other-deps");
         fs::create_dir_all(&other).required("create second closure");
         let identity = fs::read_to_string(path_a.join("identity")).required("read path identity");
-        fs::write(other.join("identity"), format!("{identity}build-deps {prod_b}\n")).required("write second closure");
-        let exact = |build_deps: Option<&str>| super::module_of_native_inputs(
-            &store, "local-pkg", "0.1.0", &[], host,
-            super::NativeInputs { files: Some(files_hex), build_deps, producer: prod_a },
-        ).required("lookup closure").map(|(dir, _)| dir);
+        fs::write(other.join("identity"), format!("{identity}build-deps {prod_b}\n"))
+            .required("write second closure");
+        let exact = |build_deps: Option<&str>| {
+            super::module_of_native_inputs(
+                &store,
+                "local-pkg",
+                "0.1.0",
+                &[],
+                host,
+                super::NativeInputs { files: Some(files_hex), build_deps, producer: prod_a },
+            )
+            .required("lookup closure")
+            .map(|(dir, _)| dir)
+        };
         assert_eq!(exact(None), Some(path_a));
         assert_eq!(exact(Some(prod_b)), Some(other));
         assert_eq!(exact(Some(prod_c)), None);
@@ -2130,18 +2590,40 @@ use crate::TestValue as _;
             ),
         )
         .required("write boot_dir");
-        assert!(super::module_of_native_inputs(
-            &store, "serde", "1.0.219", &["default", "std"], host,
-            super::NativeInputs { files: None, build_deps: None, producer: prod_c },
-        ).required("lookup exact producer").is_none());
+        assert!(
+            super::module_of_native_inputs(
+                &store,
+                "serde",
+                "1.0.219",
+                &["default", "std"],
+                host,
+                super::NativeInputs { files: None, build_deps: None, producer: prod_c },
+            )
+            .required("lookup exact producer")
+            .is_none()
+        );
         assert_eq!(
-            super::module_of_native(&store, "serde", "1.0.219", &["default", "std"], host, Some(prod_c))
-                .required("prod_c falls back to bootstrap fixture"),
+            super::module_of_native(
+                &store,
+                "serde",
+                "1.0.219",
+                &["default", "std"],
+                host,
+                Some(prod_c)
+            )
+            .required("prod_c falls back to bootstrap fixture"),
             Some(boot_dir)
         );
         assert_eq!(
-            super::module_of_native(&store, "serde", "1.0.219", &["default", "std"], host, Some(prod_a))
-                .required("prod_a prefers exact producer match over bootstrap fixture"),
+            super::module_of_native(
+                &store,
+                "serde",
+                "1.0.219",
+                &["default", "std"],
+                host,
+                Some(prod_a)
+            )
+            .required("prod_a prefers exact producer match over bootstrap fixture"),
             Some(dir_a)
         );
 
@@ -2160,7 +2642,14 @@ use crate::TestValue as _;
         .required("write dup_a");
         assert!(
             matches!(
-                super::module_of_native(&store, "serde", "1.0.219", &["default", "std"], host, Some(prod_a)),
+                super::module_of_native(
+                    &store,
+                    "serde",
+                    "1.0.219",
+                    &["default", "std"],
+                    host,
+                    Some(prod_a)
+                ),
                 Err(super::ModuleLookupError::Ambiguous { .. })
             ),
             "two records with identical producer must refuse as Ambiguous"
@@ -2182,8 +2671,10 @@ use crate::TestValue as _;
                  [[package]]\nname = \"errno\"\nversion = \"0.3.14\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{errno_sum}\"\n"
             )
         };
-        let lock_a_text = mk_lock("1111111111111111111111111111111111111111111111111111111111111111");
-        let lock_b_text = mk_lock("2222222222222222222222222222222222222222222222222222222222222222");
+        let lock_a_text =
+            mk_lock("1111111111111111111111111111111111111111111111111111111111111111");
+        let lock_b_text =
+            mk_lock("2222222222222222222222222222222222222222222222222222222222222222");
         let lock_a = Lock::read(lock_a_text.as_bytes()).required("lock_a");
         let lock_b = Lock::read(lock_b_text.as_bytes()).required("lock_b");
 
@@ -2223,7 +2714,8 @@ use crate::TestValue as _;
             build_script: None,
             links: None,
         });
-        let graph = UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let graph =
+            UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let d1 = super::script_deps_digest(&graph, None, &lock_a, UnitId(0), |_| None)
             .required("frame ok")
@@ -2231,7 +2723,10 @@ use crate::TestValue as _;
         let d2 = super::script_deps_digest(&graph, None, &lock_b, UnitId(0), |_| None)
             .required("frame ok")
             .required("digest b");
-        assert_ne!(d1, d2, "script_deps_digest must change when a wasm64-only transitive locked dep (`errno`) changes");
+        assert_ne!(
+            d1, d2,
+            "script_deps_digest must change when a wasm64-only transitive locked dep (`errno`) changes"
+        );
 
         let mut graph = graph;
         for index in [0usize, 1] {
@@ -2258,8 +2753,10 @@ use crate::TestValue as _;
                  [[package]]\nname = \"wasi_only\"\nversion = \"0.1.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{wasi_sum}\"\n"
             )
         };
-        let lock_only_a_txt = mk_lock_only("1111111111111111111111111111111111111111111111111111111111111111");
-        let lock_only_b_txt = mk_lock_only("2222222222222222222222222222222222222222222222222222222222222222");
+        let lock_only_a_txt =
+            mk_lock_only("1111111111111111111111111111111111111111111111111111111111111111");
+        let lock_only_b_txt =
+            mk_lock_only("2222222222222222222222222222222222222222222222222222222222222222");
         let lock_only_a = Lock::read(lock_only_a_txt.as_bytes()).required("lock_only_a");
         let lock_only_b = Lock::read(lock_only_b_txt.as_bytes()).required("lock_only_b");
 
@@ -2280,18 +2777,34 @@ use crate::TestValue as _;
             build_script: None,
             links: None,
         });
-        let graph_empty = UnitGraph { units: units_empty, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
-        let only_a = super::script_deps_digest(&graph_empty, None, &lock_only_a, UnitId(0), |_| None)
-            .required("frame ok")
-            .required("must return Some even when host Unit.deps is empty");
-        let only_b = super::script_deps_digest(&graph_empty, None, &lock_only_b, UnitId(0), |_| None)
-            .required("frame ok")
-            .required("must return Some for lock b");
-        assert_ne!(only_a, only_b, "digest must change when the sole WASI-only direct build-dep changes");
+        let graph_empty = UnitGraph {
+            units: units_empty,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
+        let only_a =
+            super::script_deps_digest(&graph_empty, None, &lock_only_a, UnitId(0), |_| None)
+                .required("frame ok")
+                .required("must return Some even when host Unit.deps is empty");
+        let only_b =
+            super::script_deps_digest(&graph_empty, None, &lock_only_b, UnitId(0), |_| None)
+                .required("frame ok")
+                .required("must return Some for lock b");
+        assert_ne!(
+            only_a, only_b,
+            "digest must change when the sole WASI-only direct build-dep changes"
+        );
 
         // Control: when `app` truly has NO lock deps at all, still returns `Ok(None)`.
-        let lock_none = Lock::read(b"version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n").required("lock_none");
-        assert_eq!(super::script_deps_digest(&graph_empty, None, &lock_none, UnitId(0), |_| None).required("frame ok"), None);
+        let lock_none =
+            Lock::read(b"version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n")
+                .required("lock_none");
+        assert_eq!(
+            super::script_deps_digest(&graph_empty, None, &lock_none, UnitId(0), |_| None)
+                .required("frame ok"),
+            None
+        );
 
         // Case B: `app` has a host-active build-dep `host_dep`, a WASI-only direct path build-dep
         // `wasi_path` (resolved in `wasm_graph`), AND a normal workspace member dep `normal_dep`
@@ -2331,33 +2844,67 @@ use crate::TestValue as _;
         let mut units_sib = Vec::new();
         units_sib.push(mk_unit(0, "app", UnitKind::BuildScript, &[("host_dep", 1)]));
         units_sib.push(mk_unit(1, "host_dep", UnitKind::Lib, &[]));
-        let graph_sib = UnitGraph { units: units_sib, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let graph_sib = UnitGraph {
+            units: units_sib,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let mut wg_sib_units = Vec::new();
-        wg_sib_units.push(mk_unit(0, "app", UnitKind::BuildScript, &[("host_dep", 1), ("wasi_path", 2)]));
+        wg_sib_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            &[("host_dep", 1), ("wasi_path", 2)],
+        ));
         wg_sib_units.push(mk_unit(1, "host_dep", UnitKind::Lib, &[]));
         wg_sib_units.push(mk_unit(2, "wasi_path", UnitKind::Lib, &[]));
-        let wg_sib = UnitGraph { units: wg_sib_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let wg_sib = UnitGraph {
+            units: wg_sib_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         // With `wasm_graph`, `wasi_path` is hashed and changes the digest, while `normal_dep` (3)
         // and `dev_dep` (4) are never even passed to `path_files`.
-        let sib_a = super::script_deps_digest(&graph_sib, Some(&wg_sib), &lock_sib, UnitId(0), |id| match id {
-            LockId(1) => Some("host-v1".into()),
-            LockId(2) => Some("wasi-v1".into()),
-            LockId(3) | LockId(4) => panic!("must never hash normal/dev path dep {id:?} when wasm_graph is present"),
-            LockId(_) => None,
-        })
+        let sib_a = super::script_deps_digest(
+            &graph_sib,
+            Some(&wg_sib),
+            &lock_sib,
+            UnitId(0),
+            |id| match id {
+                LockId(1) => Some("host-v1".into()),
+                LockId(2) => Some("wasi-v1".into()),
+                LockId(3) | LockId(4) => {
+                    panic!("must never hash normal/dev path dep {id:?} when wasm_graph is present")
+                }
+                LockId(_) => None,
+            },
+        )
         .required("frame ok")
         .required("sib a");
-        let sib_b = super::script_deps_digest(&graph_sib, Some(&wg_sib), &lock_sib, UnitId(0), |id| match id {
-            LockId(1) => Some("host-v1".into()),
-            LockId(2) => Some("wasi-v2".into()),
-            LockId(3) | LockId(4) => panic!("must never hash normal/dev path dep {id:?} when wasm_graph is present"),
-            LockId(_) => None,
-        })
+        let sib_b = super::script_deps_digest(
+            &graph_sib,
+            Some(&wg_sib),
+            &lock_sib,
+            UnitId(0),
+            |id| match id {
+                LockId(1) => Some("host-v1".into()),
+                LockId(2) => Some("wasi-v2".into()),
+                LockId(3) | LockId(4) => {
+                    panic!("must never hash normal/dev path dep {id:?} when wasm_graph is present")
+                }
+                LockId(_) => None,
+            },
+        )
         .required("frame ok")
         .required("sib b");
-        assert_ne!(sib_a, sib_b, "digest must change when a sibling direct WASI-only path build-dep changes");
+        assert_ne!(
+            sib_a, sib_b,
+            "digest must change when a sibling direct WASI-only path build-dep changes"
+        );
 
         // Without `wasm_graph` (minimal toolchain fallback), `normal_dep` (3) and `dev_dep` (4)
         // must STILL never be passed to `path_files` (Rule 21: prevents `TwoValues` when normal
@@ -2366,21 +2913,30 @@ use crate::TestValue as _;
             super::script_deps_digest(&graph_sib, None, &lock_sib, UnitId(0), |_| None),
             Err(super::DepsDigestError::Path { package: LockId(1), .. })
         ));
-        let no_wg_a = super::script_deps_digest(&graph_sib, None, &lock_sib, UnitId(0), |id| match id {
-            LockId(1) => Some("host-v1".into()),
-            LockId(3) | LockId(4) => panic!("must never hash normal/dev path dep {id:?} outside active_graph"),
-            LockId(_) => None,
-        })
-        .required("frame ok")
-        .required("no_wg_a");
-        let no_wg_b = super::script_deps_digest(&graph_sib, None, &lock_sib, UnitId(0), |id| match id {
-            LockId(1) => Some("host-v2".into()),
-            LockId(3) | LockId(4) => panic!("must never hash normal/dev path dep {id:?} outside active_graph"),
-            LockId(_) => None,
-        })
-        .required("frame ok")
-        .required("no_wg_b");
-        assert_ne!(no_wg_a, no_wg_b, "editing actual host build-dep must still move digest without wasm_graph");
+        let no_wg_a =
+            super::script_deps_digest(&graph_sib, None, &lock_sib, UnitId(0), |id| match id {
+                LockId(1) => Some("host-v1".into()),
+                LockId(3) | LockId(4) => {
+                    panic!("must never hash normal/dev path dep {id:?} outside active_graph")
+                }
+                LockId(_) => None,
+            })
+            .required("frame ok")
+            .required("no_wg_a");
+        let no_wg_b =
+            super::script_deps_digest(&graph_sib, None, &lock_sib, UnitId(0), |id| match id {
+                LockId(1) => Some("host-v2".into()),
+                LockId(3) | LockId(4) => {
+                    panic!("must never hash normal/dev path dep {id:?} outside active_graph")
+                }
+                LockId(_) => None,
+            })
+            .required("frame ok")
+            .required("no_wg_b");
+        assert_ne!(
+            no_wg_a, no_wg_b,
+            "editing actual host build-dep must still move digest without wasm_graph"
+        );
 
         // Case C: when `wasm_graph` toggles a WASI-only dep feature (e.g. unified from a sibling),
         // `script_deps_digest` changes even when host `UnitGraph` and `Cargo.lock` are identical!
@@ -2428,13 +2984,22 @@ use crate::TestValue as _;
         };
         let wg_on = mk_wg(&["extra_wasi"]);
         let wg_off = mk_wg(&[]);
-        let feat_on = super::script_deps_digest(&graph_empty, Some(&wg_on), &lock_only_a, UnitId(0), |_| None)
+        let feat_on =
+            super::script_deps_digest(&graph_empty, Some(&wg_on), &lock_only_a, UnitId(0), |_| {
+                None
+            })
             .required("frame ok")
             .required("feat_on");
-        let feat_off = super::script_deps_digest(&graph_empty, Some(&wg_off), &lock_only_a, UnitId(0), |_| None)
+        let feat_off =
+            super::script_deps_digest(&graph_empty, Some(&wg_off), &lock_only_a, UnitId(0), |_| {
+                None
+            })
             .required("frame ok")
             .required("feat_off");
-        assert_ne!(feat_on, feat_off, "script_deps_digest must change when a WASI-only dep feature toggles in wasm_graph");
+        assert_ne!(
+            feat_on, feat_off,
+            "script_deps_digest must change when a WASI-only dep feature toggles in wasm_graph"
+        );
     }
 
     #[test]
@@ -2555,7 +3120,6 @@ use crate::TestValue as _;
 
     #[test]
     fn script_deps_digest_scopes_to_build_deps_when_wasm_graph_present_and_memoizes_path_files() {
-
         // Lock packages:
         //   0: app (depends on build_dep_direct, normal_or_dev_path in flat Cargo.lock deps)
         //   1: build_dep_direct (path, depends on build_dep_trans)
@@ -2570,7 +3134,12 @@ use crate::TestValue as _;
             [[package]]\nname = \"dep_bs_helper\"\nversion = \"0.1.0\"\n";
         let lock = Lock::read(lock_txt.as_bytes()).required("lock");
 
-        let mk_unit = |pkg: u32, name: &str, kind: UnitKind, feats: &[&str], deps: &[(&str, u32)], bs: Option<u32>| {
+        let mk_unit = |pkg: u32,
+                       name: &str,
+                       kind: UnitKind,
+                       feats: &[&str],
+                       deps: &[(&str, u32)],
+                       bs: Option<u32>| {
             let mut d = Vec::new();
             for &(dn, du) in deps {
                 d.push(UnitDep { name: String::from(dn), unit: UnitId(du) });
@@ -2602,15 +3171,27 @@ use crate::TestValue as _;
         // even though Cargo.lock lists path dependencies on `app`.
         let mut units_zero = Vec::new();
         units_zero.push(mk_unit(0, "app", UnitKind::BuildScript, &[], &[], None));
-        let graph_zero = UnitGraph { units: units_zero, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let graph_zero = UnitGraph {
+            units: units_zero,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
         let mut zero_calls = new_lock_scratch();
-        let zero_digest = super::script_deps_digest(&graph_zero, Some(&graph_zero), &lock, UnitId(0), |id| {
-            push_lock_id(&mut zero_calls, id);
-            Some(format!("digest-{}", id.0))
-        })
-        .required("frame ok");
-        assert_eq!(zero_digest, None, "std-only build.rs with zero build-deps must return None when wasm_graph is present");
-        assert!(zero_calls.is_empty(), "zero build-deps must never hash normal/dev path deps in Cargo.lock");
+        let zero_digest =
+            super::script_deps_digest(&graph_zero, Some(&graph_zero), &lock, UnitId(0), |id| {
+                push_lock_id(&mut zero_calls, id);
+                Some(format!("digest-{}", id.0))
+            })
+            .required("frame ok");
+        assert_eq!(
+            zero_digest, None,
+            "std-only build.rs with zero build-deps must return None when wasm_graph is present"
+        );
+        assert!(
+            zero_calls.is_empty(),
+            "zero build-deps must never hash normal/dev path deps in Cargo.lock"
+        );
 
         // Positive + Negative control 2:
         //   0: app BuildScript -> [1 (build_dep_direct), 5 (second unit of build_dep_direct with extra feature)]
@@ -2621,13 +3202,42 @@ use crate::TestValue as _;
         //   5: build_dep_direct Lib (feat "extra") -> [2 (build_dep_trans)]
         // Note: LockId(3) (`normal_or_dev_path`) is in `app`'s Cargo.lock deps, NOT in the build-dep closure!
         let mut units = Vec::new();
-        units.push(mk_unit(0, "app", UnitKind::BuildScript, &[], &[("build_dep_direct", 1), ("build_dep_direct_extra", 5)], None));
-        units.push(mk_unit(1, "build_dep_direct", UnitKind::Lib, &[], &[("build_dep_trans", 2)], Some(3)));
+        units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            &[],
+            &[("build_dep_direct", 1), ("build_dep_direct_extra", 5)],
+            None,
+        ));
+        units.push(mk_unit(
+            1,
+            "build_dep_direct",
+            UnitKind::Lib,
+            &[],
+            &[("build_dep_trans", 2)],
+            Some(3),
+        ));
         units.push(mk_unit(2, "build_dep_trans", UnitKind::Lib, &[], &[], None));
-        units.push(mk_unit(1, "build_dep_direct", UnitKind::BuildScript, &[], &[("dep_bs_helper", 4)], None));
+        units.push(mk_unit(
+            1,
+            "build_dep_direct",
+            UnitKind::BuildScript,
+            &[],
+            &[("dep_bs_helper", 4)],
+            None,
+        ));
         units.push(mk_unit(4, "dep_bs_helper", UnitKind::Lib, &[], &[], None));
-        units.push(mk_unit(1, "build_dep_direct", UnitKind::Lib, &["extra"], &[("build_dep_trans", 2)], None));
-        let wg = UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        units.push(mk_unit(
+            1,
+            "build_dep_direct",
+            UnitKind::Lib,
+            &["extra"],
+            &[("build_dep_trans", 2)],
+            None,
+        ));
+        let wg =
+            UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         let run = |d1: &str, d2: &str, d3_normal: &str, d4_bs: &str| {
             let mut calls = new_lock_scratch();
@@ -2648,21 +3258,48 @@ use crate::TestValue as _;
 
         let (base, calls) = run("dir-v1", "trans-v1", "normal-v1", "helper-v1");
         // Each reachable build-dep LockId must be queried AT MOST ONCE (even though LockId(1) has 2 units!).
-        assert_eq!(calls.iter().filter(|&&id| id == LockId(1)).count(), 1, "LockId(1) must be memoized to 1 call");
-        assert_eq!(calls.iter().filter(|&&id| id == LockId(2)).count(), 1, "LockId(2) must be queried once");
-        assert_eq!(calls.iter().filter(|&&id| id == LockId(4)).count(), 1, "LockId(4) (dep build-script dep) must be queried once");
+        assert_eq!(
+            calls.iter().filter(|&&id| id == LockId(1)).count(),
+            1,
+            "LockId(1) must be memoized to 1 call"
+        );
+        assert_eq!(
+            calls.iter().filter(|&&id| id == LockId(2)).count(),
+            1,
+            "LockId(2) must be queried once"
+        );
+        assert_eq!(
+            calls.iter().filter(|&&id| id == LockId(4)).count(),
+            1,
+            "LockId(4) (dep build-script dep) must be queried once"
+        );
         // Negative control: normal/dev path dep LockId(3) must NEVER be queried or hashed.
-        assert!(!calls.contains(&LockId(3)), "normal/dev path dep must NEVER trigger path_files when wasm_graph is present");
+        assert!(
+            !calls.contains(&LockId(3)),
+            "normal/dev path dep must NEVER trigger path_files when wasm_graph is present"
+        );
         let (same_after_normal_edit, _) = run("dir-v1", "trans-v1", "normal-v2", "helper-v1");
-        assert_eq!(base, same_after_normal_edit, "editing a normal/dev path dep must NOT change script_deps_digest");
+        assert_eq!(
+            base, same_after_normal_edit,
+            "editing a normal/dev path dep must NOT change script_deps_digest"
+        );
 
         // Positive controls: direct, transitive, and dep-build-script path deps MUST change digest.
         let (changed_direct, _) = run("dir-v2", "trans-v1", "normal-v1", "helper-v1");
-        assert_ne!(base, changed_direct, "editing direct path build-dep must change script_deps_digest");
+        assert_ne!(
+            base, changed_direct,
+            "editing direct path build-dep must change script_deps_digest"
+        );
         let (changed_trans, _) = run("dir-v1", "trans-v2", "normal-v1", "helper-v1");
-        assert_ne!(base, changed_trans, "editing transitive path build-dep must change script_deps_digest");
+        assert_ne!(
+            base, changed_trans,
+            "editing transitive path build-dep must change script_deps_digest"
+        );
         let (changed_helper, _) = run("dir-v1", "trans-v1", "normal-v1", "helper-v2");
-        assert_ne!(base, changed_helper, "editing path build-dep of a build-dep's build.rs must change script_deps_digest");
+        assert_ne!(
+            base, changed_helper,
+            "editing path build-dep of a build-dep's build.rs must change script_deps_digest"
+        );
 
         // Fallback mode (`wasm_graph = None`) must ALSO memoize `path_files` to at most once per LockId
         // even when a package appears in both `lines` and `lock_lines`.
@@ -2685,34 +3322,56 @@ use crate::TestValue as _;
         let dir = env::temp_dir().join(format!("blaze-script-includes-{}", process::id()));
         fs::create_dir_all(dir.join("src")).required("script folder");
         fs::write(dir.join("Cargo.toml"), "[package]\nname = \"s\"\n").required("manifest");
-        fs::write(dir.join("build.rs"), r##"
+        fs::write(
+            dir.join("build.rs"),
+            r##"
             ::core::include!(r#"src/helper.rs"#);
             const IGNORED: &str = std::stringify!(include_bytes!(env!("DYNAMIC")));
             const RAW: &[u8] = br#"include!("ignored")"#;
-        "##).required("entry");
-        fs::write(dir.join("src/helper.rs"), r##"
+        "##,
+        )
+        .required("entry");
+        fs::write(
+            dir.join("src/helper.rs"),
+            r##"
             const TEXT: &str = core::include_str!(::std::concat!(
                 core::env!(r#"CARGO_MANIFEST_DIR"#,), "/absent/../", concat!("msg", ".txt"),));
             const DATA: &[u8] = std::include_bytes![concat!("../", r"blob.bin"),];
-        "##).required("helper");
+        "##,
+        )
+        .required("helper");
         let digest = || super::script_files_digest(&dir, "build.rs").required("digest");
         let absent = digest();
-        let (pin, candidates) = super::script_files_digest_with_reads(&dir, "build.rs").required("include candidates");
+        let (pin, candidates) =
+            super::script_files_digest_with_reads(&dir, "build.rs").required("include candidates");
         assert_eq!(pin, absent);
         let mut expected = crate::include_reads::ReadSet::default();
         let helper = fs::read(dir.join("src/helper.rs")).required("helper source");
-        expected.record(crate::include_reads::Scope::Package, "src/helper.rs", Some(&helper)).required("source");
+        expected
+            .record(crate::include_reads::Scope::Package, "src/helper.rs", Some(&helper))
+            .required("source");
         for path in ["msg.txt", "blob.bin"] {
-            expected.record(crate::include_reads::Scope::Package, path, None).required("absent data");
+            expected
+                .record(crate::include_reads::Scope::Package, path, None)
+                .required("absent data");
         }
         assert_eq!(candidates, expected);
         fs::write(dir.join("blob.bin"), [0xffu8]).required("binary");
         let binary = digest();
         expected = crate::include_reads::ReadSet::default();
-        expected.record(crate::include_reads::Scope::Package, "src/helper.rs", Some(&helper)).required("source");
-        expected.record(crate::include_reads::Scope::Package, "msg.txt", None).required("absent text");
-        expected.record(crate::include_reads::Scope::Package, "blob.bin", Some(&[0xff])).required("binary data");
-        assert_eq!(super::script_files_digest_with_reads(&dir, "build.rs").required("binary read").1, expected);
+        expected
+            .record(crate::include_reads::Scope::Package, "src/helper.rs", Some(&helper))
+            .required("source");
+        expected
+            .record(crate::include_reads::Scope::Package, "msg.txt", None)
+            .required("absent text");
+        expected
+            .record(crate::include_reads::Scope::Package, "blob.bin", Some(&[0xff]))
+            .required("binary data");
+        assert_eq!(
+            super::script_files_digest_with_reads(&dir, "build.rs").required("binary read").1,
+            expected
+        );
         assert_ne!(absent, binary);
         fs::write(dir.join("msg.txt"), "one").required("text");
         let text = digest();
@@ -2723,13 +3382,26 @@ use crate::TestValue as _;
         assert_eq!(binary, digest());
         fs::write(dir.join("build.rs"), r#"include_bytes!("src");"#).required("directory include");
         super::script_files_digest(&dir, "build.rs").expect_err("directory is not an absent input");
-        super::script_files_digest_with_reads(&dir, "build.rs").expect_err("directory is not an absent input");
-        for argument in [r#""""#, r#"b"blob.bin""#, r#"br"blob.bin""#, r#""bad\0path""#, r#"concat!("foo", env!("OTHER"))"#] {
-            fs::write(dir.join("build.rs"), format!("std::include_bytes!({argument});")).required("bad include");
-            let error = super::script_files_digest(&dir, "build.rs").expect_err("invalid path expression");
+        super::script_files_digest_with_reads(&dir, "build.rs")
+            .expect_err("directory is not an absent input");
+        for argument in [
+            r#""""#,
+            r#"b"blob.bin""#,
+            r#"br"blob.bin""#,
+            r#""bad\0path""#,
+            r#"concat!("foo", env!("OTHER"))"#,
+        ] {
+            fs::write(dir.join("build.rs"), format!("std::include_bytes!({argument});"))
+                .required("bad include");
+            let error =
+                super::script_files_digest(&dir, "build.rs").expect_err("invalid path expression");
             assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
         }
-        fs::write(dir.join("build.rs"), r#"include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../escape"));"#).required("escape");
+        fs::write(
+            dir.join("build.rs"),
+            r#"include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../escape"));"#,
+        )
+        .required("escape");
         let error = super::script_files_digest(&dir, "build.rs").expect_err("outside package");
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         fs::remove_dir_all(dir).required("clean up");
@@ -2743,7 +3415,8 @@ use crate::TestValue as _;
         let dir = env::temp_dir().join(format!("blaze-script-links-{}", process::id()));
         fs::create_dir_all(dir.join("custom")).required("script folder");
         fs::write(dir.join("Cargo.toml"), "[package]\nname = \"s\"\n").required("manifest");
-        fs::write(dir.join("build.rs"), r#"#[path = "custom/foo.rs"] mod helper;"#).required("entry");
+        fs::write(dir.join("build.rs"), r#"#[path = "custom/foo.rs"] mod helper;"#)
+            .required("entry");
         for file in ["a.rs", "b.rs"] {
             fs::write(dir.join(file), "mod child;").required("link target");
         }
@@ -2756,9 +3429,12 @@ use crate::TestValue as _;
         let edited = digest();
         assert_ne!(before, edited);
         super::script_files_digest_with_reads(&dir, "build.rs").required("local module alias");
-        fs::write(dir.join("build.rs"), r#"include_bytes!("custom/foo.rs");"#).required("link include");
-        super::script_files_digest_with_reads(&dir, "build.rs").expect_err("unverifiable include link");
-        fs::write(dir.join("build.rs"), r#"#[path = "custom/foo.rs"] mod helper;"#).required("restore entry");
+        fs::write(dir.join("build.rs"), r#"include_bytes!("custom/foo.rs");"#)
+            .required("link include");
+        super::script_files_digest_with_reads(&dir, "build.rs")
+            .expect_err("unverifiable include link");
+        fs::write(dir.join("build.rs"), r#"#[path = "custom/foo.rs"] mod helper;"#)
+            .required("restore entry");
         fs::remove_file(&link).required("unlink");
         symlink("../b.rs", &link).required("retarget");
         assert_ne!(edited, digest());
@@ -2770,7 +3446,8 @@ use crate::TestValue as _;
         let dir = env::temp_dir().join(format!("blaze-script-escape-{}", process::id()));
         fs::create_dir_all(&dir).required("script folder");
         fs::write(dir.join("Cargo.toml"), "[package]\nname = \"s\"\n").required("manifest");
-        fs::write(dir.join("build.rs"), r#"#[path = "../outside.rs"] mod helper;"#).required("entry");
+        fs::write(dir.join("build.rs"), r#"#[path = "../outside.rs"] mod helper;"#)
+            .required("entry");
         let error = super::script_files_digest(&dir, "build.rs").expect_err("outside package");
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         fs::remove_dir_all(dir).required("clean up");
@@ -2778,17 +3455,20 @@ use crate::TestValue as _;
 
     #[test]
     fn streaming_script_files_digest_matches_exact_wire_format() {
-        let dir = env::temp_dir().join(format!("blaze-script-files-streaming-test-{}", process::id()));
+        let dir =
+            env::temp_dir().join(format!("blaze-script-files-streaming-test-{}", process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("build")).required("mkdir build");
         fs::create_dir_all(dir.join("src")).required("mkdir src");
         fs::write(dir.join("Cargo.toml"), b"[package]\nname = \"s\"\n").required("Cargo.toml");
-        fs::write(dir.join("build/main.rs"), b"mod helper; fn main() {}\n").required("build/main.rs");
+        fs::write(dir.join("build/main.rs"), b"mod helper; fn main() {}\n")
+            .required("build/main.rs");
         fs::write(dir.join("build/helper.rs"), b"pub fn h() {}\n").required("build/helper.rs");
         fs::create_dir_all(dir.join("build/.git")).required("mkdir .git");
         fs::write(dir.join("build/.git/ignored.rs"), b"ignored").required("VCS metadata");
         fs::write(dir.join("top.rs"), b"// top\n").required("top.rs");
-        fs::write(dir.join("src/lib.rs"), b"// ignored by script_files_digest\n").required("src/lib.rs");
+        fs::write(dir.join("src/lib.rs"), b"// ignored by script_files_digest\n")
+            .required("src/lib.rs");
 
         let mut entries = [
             ("Cargo.toml", &b"[package]\nname = \"s\"\n"[..]),
@@ -2802,14 +3482,19 @@ use crate::TestValue as _;
             for (p, b) in &entries {
                 wire.extend_from_slice(p.as_bytes());
                 wire.push(0);
-                wire.extend_from_slice(&u64::try_from(b.len()).required("file length").to_le_bytes());
+                wire.extend_from_slice(
+                    &u64::try_from(b.len()).required("file length").to_le_bytes(),
+                );
                 wire.extend_from_slice(b);
             }
             wire
         };
         let oracle = crate::module::sha256_hex(wire.as_slice());
         assert_eq!(super::script_files_digest(&dir, "./build/main.rs").required("digest"), oracle);
-        assert_eq!(super::script_files_digest(&dir, "missing.rs").expect_err("required script").kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(
+            super::script_files_digest(&dir, "missing.rs").expect_err("required script").kind(),
+            std::io::ErrorKind::NotFound
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2828,12 +3513,21 @@ use crate::TestValue as _;
                  [[package]]\nname = \"wasi_only_path\"\nversion = \"0.1.0\"\n"
             )
         };
-        let lock_a_txt = mk_lock("1111111111111111111111111111111111111111111111111111111111111111");
-        let lock_b_txt = mk_lock("2222222222222222222222222222222222222222222222222222222222222222");
+        let lock_a_txt =
+            mk_lock("1111111111111111111111111111111111111111111111111111111111111111");
+        let lock_b_txt =
+            mk_lock("2222222222222222222222222222222222222222222222222222222222222222");
         let lock_a = Lock::read(lock_a_txt.as_bytes()).required("lock_a");
         let lock_b = Lock::read(lock_b_txt.as_bytes()).required("lock_b");
 
-        let mk_unit = |pkg: u32, name: &str, kind: UnitKind, for_host: bool, feature_side: blaze_unit_graph::HostFeatureSide, feats: &[&str], deps: &[(&str, u32)], bs: Option<u32>| {
+        let mk_unit = |pkg: u32,
+                       name: &str,
+                       kind: UnitKind,
+                       for_host: bool,
+                       feature_side: blaze_unit_graph::HostFeatureSide,
+                       feats: &[&str],
+                       deps: &[(&str, u32)],
+                       bs: Option<u32>| {
             let mut d = Vec::new();
             for &(dn, du) in deps {
                 d.push(UnitDep { name: String::from(dn), unit: UnitId(du) });
@@ -2864,29 +3558,111 @@ use crate::TestValue as _;
         use blaze_unit_graph::HostFeatureSide;
         // Host graph: target-side `app` BuildScript (features=["want"]) -> `host_dep` (path).
         let mut host_units = Vec::new();
-        host_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Target, &["want"], &[("host_dep", 1)], None));
-        host_units.push(mk_unit(1, "host_dep", UnitKind::Lib, true, HostFeatureSide::Host, &[], &[], None));
-        host_units.push(mk_unit(0, "app", UnitKind::Lib, false, HostFeatureSide::Target, &["want"], &[], Some(0)));
-        let host_graph = UnitGraph { units: host_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        host_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Target,
+            &["want"],
+            &[("host_dep", 1)],
+            None,
+        ));
+        host_units.push(mk_unit(
+            1,
+            "host_dep",
+            UnitKind::Lib,
+            true,
+            HostFeatureSide::Host,
+            &[],
+            &[],
+            None,
+        ));
+        host_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::Lib,
+            false,
+            HostFeatureSide::Target,
+            &["want"],
+            &[],
+            Some(0),
+        ));
+        let host_graph = UnitGraph {
+            units: host_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         // Case 1: wasm_graph only has `app` BuildScript with WRONG features (`["other"]`) and empty deps.
         let mut wg_feats_units = Vec::new();
-        wg_feats_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Target, &["other"], &[], None));
-        wg_feats_units.push(mk_unit(0, "app", UnitKind::Lib, false, HostFeatureSide::Target, &["other"], &[], Some(0)));
-        let wg_wrong_feats = UnitGraph { units: wg_feats_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        wg_feats_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Target,
+            &["other"],
+            &[],
+            None,
+        ));
+        wg_feats_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::Lib,
+            false,
+            HostFeatureSide::Target,
+            &["other"],
+            &[],
+            Some(0),
+        ));
+        let wg_wrong_feats = UnitGraph {
+            units: wg_feats_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         // Case 2: wasm_graph only has `app` BuildScript with WRONG HostFeatureSide (host-side) and empty deps.
         let mut wg_side_units = Vec::new();
-        wg_side_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["want"], &[], None));
-        wg_side_units.push(mk_unit(0, "app", UnitKind::Lib, true, HostFeatureSide::Host, &["want"], &[], Some(0)));
-        let wg_wrong_side = UnitGraph { units: wg_side_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        wg_side_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["want"],
+            &[],
+            None,
+        ));
+        wg_side_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::Lib,
+            true,
+            HostFeatureSide::Host,
+            &["want"],
+            &[],
+            Some(0),
+        ));
+        let wg_wrong_side = UnitGraph {
+            units: wg_side_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
-        let fallback_v1 = super::script_deps_digest(&host_graph, None, &lock_a, UnitId(0), |id| (id == LockId(1)).then(|| "h-v1".to_owned()))
-            .required("ok")
-            .required("fallback digest");
-        let fallback_v2 = super::script_deps_digest(&host_graph, None, &lock_a, UnitId(0), |id| (id == LockId(1)).then(|| "h-v2".to_owned()))
-            .required("ok")
-            .required("fallback digest v2");
+        let fallback_v1 = super::script_deps_digest(&host_graph, None, &lock_a, UnitId(0), |id| {
+            (id == LockId(1)).then(|| "h-v1".to_owned())
+        })
+        .required("ok")
+        .required("fallback digest");
+        let fallback_v2 = super::script_deps_digest(&host_graph, None, &lock_a, UnitId(0), |id| {
+            (id == LockId(1)).then(|| "h-v2".to_owned())
+        })
+        .required("ok")
+        .required("fallback digest v2");
         assert_ne!(fallback_v1, fallback_v2);
 
         for (label, wg) in [("wrong features", &wg_wrong_feats), ("wrong side", &wg_wrong_side)] {
@@ -2904,7 +3680,10 @@ use crate::TestValue as _;
             let d_wasi_path_edit = run_wg(&lock_a, "h-v1", "w-v2");
             let d_lock_b = run_wg(&lock_b, "h-v1", "w-v1");
             assert_ne!(d1, d_host_edit, "{label}: must still cover host path build-dep");
-            assert_ne!(d1, d_wasi_path_edit, "{label}: must pin WASI-only lock path build-dep by its actual contents");
+            assert_ne!(
+                d1, d_wasi_path_edit,
+                "{label}: must pin WASI-only lock path build-dep by its actual contents"
+            );
             assert_ne!(d1, d_lock_b, "{label}: must still cover lock-pinned dep in fallback mode");
         }
 
@@ -2912,17 +3691,70 @@ use crate::TestValue as _;
         // an orphan (`saw_server == false`) host-side `app` BuildScript in wasm_graph with zero
         // deps, returning `Ok(None)` instead of falling back to the lock walk.
         let mut host_side_units = Vec::new();
-        host_side_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["want"], &[("host_dep", 1)], None));
-        host_side_units.push(mk_unit(1, "host_dep", UnitKind::Lib, true, HostFeatureSide::Host, &[], &[], None));
-        host_side_units.push(mk_unit(0, "app", UnitKind::Lib, true, HostFeatureSide::Host, &["want"], &[], Some(0)));
-        let host_side_graph = UnitGraph { units: host_side_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        host_side_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["want"],
+            &[("host_dep", 1)],
+            None,
+        ));
+        host_side_units.push(mk_unit(
+            1,
+            "host_dep",
+            UnitKind::Lib,
+            true,
+            HostFeatureSide::Host,
+            &[],
+            &[],
+            None,
+        ));
+        host_side_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::Lib,
+            true,
+            HostFeatureSide::Host,
+            &["want"],
+            &[],
+            Some(0),
+        ));
+        let host_side_graph = UnitGraph {
+            units: host_side_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let mut wg_orphan_host_units = Vec::new();
-        wg_orphan_host_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["want"], &[], None));
-        let wg_orphan_host = UnitGraph { units: wg_orphan_host_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        wg_orphan_host_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["want"],
+            &[],
+            None,
+        ));
+        let wg_orphan_host = UnitGraph {
+            units: wg_orphan_host_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         assert_eq!(
-            super::script_deps_digest(&host_side_graph, Some(&wg_orphan_host), &lock_a, UnitId(0), |_| None).required("ok"),
+            super::script_deps_digest(
+                &host_side_graph,
+                Some(&wg_orphan_host),
+                &lock_a,
+                UnitId(0),
+                |_| None
+            )
+            .required("ok"),
             None,
             "orphan Host-side BuildScript in wasm_graph must match Host-side root instead of falling back"
         );
@@ -2932,17 +3764,68 @@ use crate::TestValue as _;
         // Must match wasm_graph without falling back to Cargo.lock, AND must return a distinct
         // `Some(digest)` covering the WASI-added root features (Rule 21).
         let mut host_libc_units = Vec::new();
-        host_libc_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "std"], &[], None));
-        host_libc_units.push(mk_unit(0, "app", UnitKind::Lib, true, HostFeatureSide::Host, &["default", "std"], &[], Some(0)));
-        let host_libc_graph = UnitGraph { units: host_libc_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        host_libc_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["default", "std"],
+            &[],
+            None,
+        ));
+        host_libc_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::Lib,
+            true,
+            HostFeatureSide::Host,
+            &["default", "std"],
+            &[],
+            Some(0),
+        ));
+        let host_libc_graph = UnitGraph {
+            units: host_libc_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let mut wg_sup_a_units = Vec::new();
-        wg_sup_a_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_traits", "std"], &[], None));
-        let wg_sup_a = UnitGraph { units: wg_sup_a_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        wg_sup_a_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["default", "extra_traits", "std"],
+            &[],
+            None,
+        ));
+        let wg_sup_a = UnitGraph {
+            units: wg_sup_a_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let mut wg_sup_b_units = Vec::new();
-        wg_sup_b_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_other", "std"], &[], None));
-        let wg_sup_b = UnitGraph { units: wg_sup_b_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        wg_sup_b_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["default", "extra_other", "std"],
+            &[],
+            None,
+        ));
+        let wg_sup_b = UnitGraph {
+            units: wg_sup_b_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let d_sup_a = super::script_deps_digest(&host_libc_graph, Some(&wg_sup_a), &lock_a, UnitId(0), |id| {
             panic!("matched superset wasm root with zero build-deps must not fall back to lock path dep {id:?}")
@@ -2954,24 +3837,78 @@ use crate::TestValue as _;
         })
         .required("ok")
         .required("second WASI-added root feature set must produce Some(digest)");
-        assert_ne!(d_sup_a, d_sup_b, "distinct WASI-added root features must produce distinct deps digests");
+        assert_ne!(
+            d_sup_a, d_sup_b,
+            "distinct WASI-added root features must produce distinct deps digests"
+        );
 
         // Negative controls for superset matching:
         // - Wrong HostFeatureSide (Target vs Host) still falls back (reads lock).
         // - Missing requested feature (`["default", "missing", "std"]` vs `["default", "extra_traits", "std"]`) falls back.
         // - Ambiguous superset (two distinct superset units on the same side) falls back.
         let mut host_target_libc_units = Vec::new();
-        host_target_libc_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Target, &["default", "std"], &[], None));
-        let host_target_libc = UnitGraph { units: host_target_libc_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        host_target_libc_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Target,
+            &["default", "std"],
+            &[],
+            None,
+        ));
+        let host_target_libc = UnitGraph {
+            units: host_target_libc_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let mut host_missing_libc_units = Vec::new();
-        host_missing_libc_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "missing", "std"], &[], None));
-        let host_missing_libc = UnitGraph { units: host_missing_libc_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        host_missing_libc_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["default", "missing", "std"],
+            &[],
+            None,
+        ));
+        let host_missing_libc = UnitGraph {
+            units: host_missing_libc_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let mut wg_ambig_units = Vec::new();
-        wg_ambig_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_a", "std"], &[], None));
-        wg_ambig_units.push(mk_unit(0, "app", UnitKind::BuildScript, true, HostFeatureSide::Host, &["default", "extra_b", "std"], &[], None));
-        let wg_ambig = UnitGraph { units: wg_ambig_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        wg_ambig_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["default", "extra_a", "std"],
+            &[],
+            None,
+        ));
+        wg_ambig_units.push(mk_unit(
+            0,
+            "app",
+            UnitKind::BuildScript,
+            true,
+            HostFeatureSide::Host,
+            &["default", "extra_b", "std"],
+            &[],
+            None,
+        ));
+        let wg_ambig = UnitGraph {
+            units: wg_ambig_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         let lock_pin = |id| match id {
             LockId(1) => Some("h-v1".to_owned()),
@@ -2989,7 +3926,10 @@ use crate::TestValue as _;
             let d_lock_b = super::script_deps_digest(hg, Some(wg), &lock_b, UnitId(0), lock_pin)
                 .required("ok")
                 .required("fallback must return Some for lock_b");
-            assert_ne!(d_lock_a, d_lock_b, "{label}: must fall back to lock walk instead of matching invalid wasm root");
+            assert_ne!(
+                d_lock_a, d_lock_b,
+                "{label}: must fall back to lock walk instead of matching invalid wasm root"
+            );
         }
     }
 }

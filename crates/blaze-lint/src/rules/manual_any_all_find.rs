@@ -70,11 +70,14 @@ pub(super) fn check_for_loop(
     body_open: usize,
     body_close: usize,
 ) {
-    let Some((cond_from, cond_to, then_open, then_close)) = match_sole_if_no_else(view, body_open + 1, body_close)
+    let Some((cond_from, cond_to, then_open, then_close)) =
+        match_sole_if_no_else(view, body_open + 1, body_close)
     else {
         return;
     };
-    if range_has_early_exit(view, cond_from, cond_to) || range_has_assignment(view, cond_from, cond_to) {
+    if range_has_early_exit(view, cond_from, cond_to)
+        || range_has_assignment(view, cond_from, cond_to)
+    {
         return;
     }
 
@@ -129,7 +132,11 @@ pub(super) fn flag_initializer(view: &View<'_, '_>, val: usize) -> Option<InitKi
 /// Matches a loop body `from..to` that consists solely of `if <cond> { <then> }` (no `else` branch,
 /// optional trailing `;`). Returns `(check_expr_from, check_expr_to, then_open, then_close)`,
 /// handling both `if <cond>` and `if let <pat> = <expr>`.
-pub(super) fn match_sole_if_no_else(view: &View<'_, '_>, from: usize, to: usize) -> Option<(usize, usize, usize, usize)> {
+pub(super) fn match_sole_if_no_else(
+    view: &View<'_, '_>,
+    from: usize,
+    to: usize,
+) -> Option<(usize, usize, usize, usize)> {
     if from >= to || !view.is_ident(from, "if") {
         return None;
     }
@@ -167,7 +174,15 @@ pub(super) fn match_sole_if_no_else(view: &View<'_, '_>, from: usize, to: usize)
                     K::P(b'=') if !view.pair(cur, b'=', b'=') && !view.pair(cur, b'=', b'>') => {
                         return Some((cur + 1, then_open, then_open, then_close));
                     }
-                    K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+                    K::Ident
+                    | K::Raw
+                    | K::Life
+                    | K::Int
+                    | K::Float
+                    | K::Lit
+                    | K::P(_)
+                    | K::Hole
+                    | K::Other => {}
                 }
             }
             cur += 1;
@@ -189,7 +204,10 @@ fn matches_then_assign_break(
     if from + 4 >= to || !view.is_ident(from, name) {
         return false;
     }
-    if !view.punct(from + 1, b'=') || view.pair(from + 1, b'=', b'=') || view.pair(from + 1, b'=', b'>') {
+    if !view.punct(from + 1, b'=')
+        || view.pair(from + 1, b'=', b'=')
+        || view.pair(from + 1, b'=', b'>')
+    {
         return false;
     }
     let rhs_from = from + 2;
@@ -251,19 +269,29 @@ fn matches_some_value(view: &View<'_, '_>, from: usize, to: usize, var_name: &st
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::ManualAnyAllFind;
 
     #[test]
     fn piped_some_needs_a_pure_operand() {
-        assert_eq!(found(R,
-            "fn f() { let mut r = None; for x in xs { if x |> valid { r = x |> Option::Some; break; } } }",
-            FILE), [("manual-find", "for x in xs")]);
-        none(R, &[
-            "fn f() { let mut r = None; for x in xs { if valid(x) { r = parse(x)? |> Some; break; } } }",
-            "fn f() { let mut r = None; inline for x in xs { if valid(x) { r = x |> Some; break; } } }",
-        ]);
+        assert_eq!(
+            found(
+                R,
+                "fn f() { let mut r = None; for x in xs { if x |> valid { r = x |> Option::Some; break; } } }",
+                FILE
+            ),
+            [("manual-find", "for x in xs")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { let mut r = None; for x in xs { if valid(x) { r = parse(x)? |> Some; break; } } }",
+                "fn f() { let mut r = None; inline for x in xs { if valid(x) { r = x |> Some; break; } } }",
+            ],
+        );
     }
 
     #[test]

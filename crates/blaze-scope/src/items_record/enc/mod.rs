@@ -43,7 +43,7 @@ pub(super) use ids::{IdView, encode_ids};
 pub(super) use ints::{IntPolicy, IntView, encode_ints};
 pub(super) use strs::StrPolicy;
 #[cfg(test)]
-use strs::{encode_strs, StrView};
+use strs::{StrView, encode_strs};
 
 /// First-use order is part of the column's byte format; hash-table iteration order is not.
 fn dictionary<K: Copy + Eq + Hash>(rows: &[K]) -> Result<(Vec<K>, Vec<u64>), EncError> {
@@ -123,7 +123,8 @@ impl Output for Vec<u8> {
         self.reserve(n);
         let start = self.len();
         self.resize(start + n, 0);
-        self.get_mut(start..).ok_or(EncError::Corrupt { what: "a missing output reservation", at: start })
+        self.get_mut(start..)
+            .ok_or(EncError::Corrupt { what: "a missing output reservation", at: start })
     }
 }
 
@@ -135,7 +136,9 @@ pub(crate) fn len32(len: usize, what: &'static str) -> Result<u32, EncError> {
 
 /// Writes `value` over the four bytes at `at`, which a header reserved.
 pub(crate) fn patch32(out: &mut [u8], at: usize, value: u32) -> Result<(), EncError> {
-    let slot = out.get_mut(at..).and_then(|rest| rest.get_mut(..4))
+    let slot = out
+        .get_mut(at..)
+        .and_then(|rest| rest.get_mut(..4))
         .ok_or(EncError::Corrupt { what: "a missing four-byte output field", at })?;
     slot.copy_from_slice(&value.to_le_bytes());
     Ok(())
@@ -179,9 +182,9 @@ pub(crate) fn read8(bytes: &[u8], at: usize, what: &'static str) -> Result<u8, E
 
 #[cfg(test)]
 mod tests {
-    use alloc::vec::Vec;
-    use super::*;
     use super::ef::{SortedIds, encode_sorted_ids};
+    use super::*;
+    use alloc::vec::Vec;
 
     #[test]
     fn encoding_round_trips_without_allocator_handles() {

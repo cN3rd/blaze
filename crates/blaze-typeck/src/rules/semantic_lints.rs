@@ -1,13 +1,13 @@
 //! Late diagnostics over settled portable types, independent of lint registration.
 //! Pass the same body and world snapshot that produced the checked columns.
 
-use alloc::vec::Vec;
 use crate::error::table_alloc;
 use crate::{
-    Adt, AdtKind, BodyView, CheckError, Checked, Def, Expr, ExprId, FnSig,
-    ItemKey, LangItem, Limit, Malformed, Name, PClause, PNode, PTy, PTys, Pat, PatId, Question,
-    Range, Reads, Shape, Stop, World, u32_to_usize,
+    Adt, AdtKind, BodyView, CheckError, Checked, Def, Expr, ExprId, FnSig, ItemKey, LangItem,
+    Limit, Malformed, Name, PClause, PNode, PTy, PTys, Pat, PatId, Question, Range, Reads, Shape,
+    Stop, World, u32_to_usize,
 };
+use alloc::vec::Vec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SemanticLintKind {
@@ -47,20 +47,23 @@ pub struct SemanticLintFinding {
 /// A selected constructor describes one produced value. For an incoming error
 /// the discriminant alone carries information if multiple variants are possible.
 pub fn classify_error_payload_shape(
-    node: PNode, definition: Option<Adt<'_>>, selected_variant: Option<u32>,
+    node: PNode,
+    definition: Option<Adt<'_>>,
+    selected_variant: Option<u32>,
 ) -> Result<Option<ErrorPayloadShape>, CheckError> {
     use ErrorPayloadShape::{AllocFailureUnit, Payload, ZeroFieldUnit};
     if let PNode::Adt(..) = node {
         let Some(adt) = definition else { return Ok(None) };
-        let variant = if let Some(index) = selected_variant {
-            adt.variants.get(u32_to_usize(index)).ok_or(CheckError::Malformed(
-                Malformed::List { column: "variants", start: index, len: 1 },
-            ))?
-        } else if let [only] = adt.variants {
-            only
-        } else {
-            return Ok(Some(Payload));
-        };
+        let variant =
+            if let Some(index) = selected_variant {
+                adt.variants.get(u32_to_usize(index)).ok_or(CheckError::Malformed(
+                    Malformed::List { column: "variants", start: index, len: 1 },
+                ))?
+            } else if let [only] = adt.variants {
+                only
+            } else {
+                return Ok(Some(Payload));
+            };
         if !adt.checked_fields(variant)?.is_empty() {
             return Ok(Some(Payload));
         }
@@ -72,8 +75,14 @@ pub fn classify_error_payload_shape(
     }
     if matches!(
         node,
-        PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Dynamic(_)
-        | PNode::Foreign(_) | PNode::Infer | PNode::Error | PNode::Never
+        PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Dynamic(_)
+            | PNode::Foreign(_)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::Never
     ) {
         return Ok(None);
     }
@@ -95,15 +104,20 @@ pub fn is_lossy_map_err_conversion(
 }
 
 fn error_shape<W: World>(
-    reads: &mut Reads<'_, W>, types: PTys<'_>, ty: PTy, ctor: Option<Def>,
+    reads: &mut Reads<'_, W>,
+    types: PTys<'_>,
+    ty: PTy,
+    ctor: Option<Def>,
 ) -> Result<Option<ErrorPayloadShape>, Stop> {
     let node = types.node(ty)?;
     let mut selected = None;
     let mut definition = None;
     if let PNode::Adt(key, _) = node {
-        definition = Some(reads.adt(key)?.ok_or(CheckError::Malformed(
-            Malformed::NoRecord(Question::Adt(key)),
-        ))?);
+        definition = Some(
+            reads
+                .adt(key)?
+                .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(key))))?,
+        );
         if let Some(Def::Ctor { adt, variant, .. }) = ctor {
             if adt == key {
                 selected = Some(variant);
@@ -148,11 +162,15 @@ fn tail(body: &BodyView<'_>, mut id: ExprId) -> Result<ExprId, CheckError> {
 /// Append proven discards at resolved method calls. The binding identity is
 /// body-local and unique even when the same name is shadowed in a nested block.
 pub fn check_typed_map_err_sites<W: World>(
-    body: &BodyView<'_>, checked: &Checked<'_>, reads: &mut Reads<'_, W>,
+    body: &BodyView<'_>,
+    checked: &Checked<'_>,
+    reads: &mut Reads<'_, W>,
     out: &mut Vec<SemanticLintFinding>,
 ) -> Result<(), Stop> {
     let types = checked.types.view();
-    let mut used = hashbrown::HashSet::<PatId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut used = hashbrown::HashSet::<PatId, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     let mut locals = body.exprs.iter();
     let method = Name::of("map_err");
     for (&call, &item, _) in checked.callees.iter() {
@@ -173,14 +191,26 @@ pub fn check_typed_map_err_sites<W: World>(
             continue;
         };
         let Expr::Closure { params, body: result, is_async: false, .. } =
-            body.expr(tail(body, closure)?)? else { continue };
+            body.expr(tail(body, closure)?)?
+        else {
+            continue;
+        };
         let [param] = body.pat_list(params)? else { continue };
         let pat = body.pat(*param)?;
         // Only scan for named uses if needed, once for all closures.
         let discards = if matches!(pat, Pat::Bind { sub: None, .. }) {
             for expr in locals.by_ref() {
                 if let Expr::Local(id) = expr {
-                    ({ { let table = &mut used; let key = *id; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }).map_err(table_alloc)?;
+                    ({
+                        {
+                            let table = &mut used;
+                            let key = *id;
+                            let reserved =
+                                if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                            reserved.map(|()| table.insert(key))
+                        }
+                    })
+                    .map_err(table_alloc)?;
                 }
             }
             !used.contains(param)
@@ -195,7 +225,9 @@ pub fn check_typed_map_err_sites<W: World>(
         if src != dst || !reads.inherent(Shape::Adt(src), method)?.iter().any(|m| m.item == item) {
             continue;
         }
-        let adt = reads.adt(src)?.ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(src))))?;
+        let adt = reads
+            .adt(src)?
+            .ok_or(CheckError::Malformed(Malformed::NoRecord(Question::Adt(src))))?;
         if !is_result(adt)? {
             continue;
         }
@@ -223,7 +255,9 @@ pub fn check_typed_map_err_sites<W: World>(
 /// A reference alone is insufficient evidence (consider `swap<T>`).
 /// A value use anywhere wins over a runtime bound.
 pub fn classify_generic_param_role(
-    capability_bound: Option<ItemKey>, borrowed_input: bool, value_or_layout_use: bool,
+    capability_bound: Option<ItemKey>,
+    borrowed_input: bool,
+    value_or_layout_use: bool,
 ) -> GenericParamRole {
     if capability_bound.is_some() && borrowed_input && !value_or_layout_use {
         GenericParamRole::RuntimeCapability
@@ -237,10 +271,14 @@ type ParamSet = hashbrown::HashSet<u32, foldhash::fast::FixedState>;
 // Visit only nodes reachable from the supplied roots. A PTy index is local to
 // its table, so only the owner's parameter indices may cross table boundaries.
 fn mark_layout(
-    types: PTys<'_>, roots: impl Iterator<Item = PTy>, output: Option<PTy>,
+    types: PTys<'_>,
+    roots: impl Iterator<Item = PTy>,
+    output: Option<PTy>,
     layout: &mut ParamSet,
 ) -> Result<(), CheckError> {
-    let mut seen = hashbrown::HashSet::<PTy, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut seen = hashbrown::HashSet::<PTy, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     let mut work = alloc::vec::Vec::new();
     for root in output.into_iter().chain(roots) {
         // The entire return type escapes, even when an input shares its root.
@@ -258,11 +296,28 @@ fn mark_layout(
         }
         work.push(root);
         while let Some(ty) = work.pop() {
-            let fresh = { { let table = &mut seen; let key = ty; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }.map_err(table_alloc)?;
+            let fresh = {
+                {
+                    let table = &mut seen;
+                    let key = ty;
+                    let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.insert(key))
+                }
+            }
+            .map_err(table_alloc)?;
             if fresh {
                 let node = types.node(ty)?;
                 if let PNode::Param(index) = node {
-                    ({ { let table = &mut *layout; let key = index; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }).map_err(table_alloc)?;
+                    ({
+                        {
+                            let table = &mut *layout;
+                            let key = index;
+                            let reserved =
+                                if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                            reserved.map(|()| table.insert(key))
+                        }
+                    })
+                    .map_err(table_alloc)?;
                 }
                 ({ types.collect_children(node, &mut work) })?;
             }
@@ -285,8 +340,11 @@ fn borrowed_input(sig: &FnSig<'_>, index: u32) -> Result<Option<usize>, CheckErr
 /// `capability_traits` supplies resolved keys for unannotated runtime traits
 /// (Clock, Reader, Store, etc.). World trait keys are opaque, never spellings.
 pub fn check_generic_capability_params<W: World>(
-    body: &BodyView<'_>, checked: &Checked<'_>, reads: &mut Reads<'_, W>,
-    capability_traits: &[ItemKey], out: &mut Vec<SemanticLintFinding>,
+    body: &BodyView<'_>,
+    checked: &Checked<'_>,
+    reads: &mut Reads<'_, W>,
+    capability_traits: &[ItemKey],
+    out: &mut Vec<SemanticLintFinding>,
 ) -> Result<(), Stop> {
     let Some(sig) = reads.fn_sig(body.owner)? else { return Ok(()) };
     if sig.declared_count == 0 {
@@ -301,7 +359,8 @@ pub fn check_generic_capability_params<W: World>(
     let copy = reads.lang_item(LangItem::Copy)?;
     // A bounded scan stays linear when either side of the lookup is small.
     let scan = capability_traits.len().min(predicates.clauses.len()) <= 8;
-    let mut capabilities = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut capabilities =
+        hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
     for &clause in predicates.clauses {
         let PClause::Trait { trait_, args } = clause else { continue };
         let Some(&self_ty) = predicates.types.list(args)?.first() else { continue };
@@ -310,7 +369,15 @@ pub fn check_generic_capability_params<W: World>(
             continue;
         }
         if Some(trait_) == copy {
-            ({ { let table = &mut layout; let key = index; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }).map_err(table_alloc)?;
+            ({
+                {
+                    let table = &mut layout;
+                    let key = index;
+                    let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.insert(key))
+                }
+            })
+            .map_err(table_alloc)?;
             continue;
         }
         let listed = if scan {
@@ -318,7 +385,16 @@ pub fn check_generic_capability_params<W: World>(
         } else {
             if capabilities.is_empty() {
                 for &key in capability_traits {
-                    ({ { let table = &mut capabilities; let key = key; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }).map_err(table_alloc)?;
+                    ({
+                        {
+                            let table = &mut capabilities;
+                            let key = key;
+                            let reserved =
+                                if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                            reserved.map(|()| table.insert(key))
+                        }
+                    })
+                    .map_err(table_alloc)?;
                 }
             }
             capabilities.contains(&trait_)
@@ -333,14 +409,21 @@ pub fn check_generic_capability_params<W: World>(
     mark_layout(sig.types, sig.inputs.iter().copied(), Some(sig.output), &mut layout)?;
     // FnDef arguments cover size_of/align_of and comptime instantiations even
     // when the call's result has erased all mention of the type argument.
-    mark_layout(checked.types.view(), checked.expr_ty.iter().chain(checked.pat_ty.iter()).copied(),
-        None, &mut layout)?;
+    mark_layout(
+        checked.types.view(),
+        checked.expr_ty.iter().chain(checked.pat_ty.iter()).copied(),
+        None,
+        &mut layout,
+    )?;
     mark_layout(body.types, body.type_lists.iter().copied(), None, &mut layout)?;
     for &(index, trait_bound) in bounds.iter() {
         let Some(slot) = borrowed_input(&sig, index)? else { continue };
         let role = classify_generic_param_role(Some(trait_bound), true, layout.contains(&index));
         if role == GenericParamRole::RuntimeCapability {
-            let at = body.params.get(slot).map_or_else(|| body.expr_range(body.root), |&p| body.pat_range(p));
+            let at = body
+                .params
+                .get(slot)
+                .map_or_else(|| body.expr_range(body.root), |&p| body.pat_range(p));
             let finding = SemanticLintFinding {
                 kind: SemanticLintKind::CapabilityGenericShouldUseUsingOrDyn,
                 at,
@@ -348,7 +431,15 @@ pub fn check_generic_capability_params<W: World>(
             };
             out.push(finding);
             // Additional bounds on the same parameter need no second finding.
-            ({ { let table = &mut layout; let key = index; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key)) } }).map_err(table_alloc)?;
+            ({
+                {
+                    let table = &mut layout;
+                    let key = index;
+                    let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.insert(key))
+                }
+            })
+            .map_err(table_alloc)?;
         }
     }
     Ok(())
@@ -356,7 +447,10 @@ pub fn check_generic_capability_params<W: World>(
 
 /// Standalone check. Release successful rows with `drop_with(alloc)`.
 pub fn check_body_semantic_lints<W: World>(
-    body: &BodyView<'_>, checked: &Checked<'_>, world: &W, capability_traits: &[ItemKey],
+    body: &BodyView<'_>,
+    checked: &Checked<'_>,
+    world: &W,
+    capability_traits: &[ItemKey],
 ) -> Result<Vec<SemanticLintFinding>, Stop> {
     let mut reads = Reads::new_in(world);
     check_body_semantic_lints_with_reads(body, checked, &mut reads, capability_traits)
@@ -366,14 +460,15 @@ pub fn check_body_semantic_lints<W: World>(
 /// in the recorder prevents publishing partial findings. Release successful
 /// rows with `drop_with(alloc)`.
 pub fn check_body_semantic_lints_with_reads<W: World>(
-    body: &BodyView<'_>, checked: &Checked<'_>, reads: &mut Reads<'_, W>,
+    body: &BodyView<'_>,
+    checked: &Checked<'_>,
+    reads: &mut Reads<'_, W>,
     capability_traits: &[ItemKey],
 ) -> Result<Vec<SemanticLintFinding>, Stop> {
     let mut out = alloc::vec::Vec::new();
-    let result = check_typed_map_err_sites(body, checked, reads, &mut out)
-        .and_then(|()| check_generic_capability_params(
-            body, checked, reads, capability_traits, &mut out,
-        ));
+    let result = check_typed_map_err_sites(body, checked, reads, &mut out).and_then(|()| {
+        check_generic_capability_params(body, checked, reads, capability_traits, &mut out)
+    });
     if let Some(question) = reads.first_hole() {
         return Err(Stop::Need(question));
     }
@@ -384,24 +479,29 @@ pub fn check_body_semantic_lints_with_reads<W: World>(
 #[cfg(test)]
 mod tests {
     use super::{
-        ErrorPayloadShape, GenericParamRole, SemanticLintDetail, SemanticLintFinding, SemanticLintKind,
-        check_body_semantic_lints, check_body_semantic_lints_with_reads,
-        classify_error_payload_shape, classify_generic_param_role,
-        is_lossy_map_err_conversion,
+        ErrorPayloadShape, GenericParamRole, SemanticLintDetail, SemanticLintFinding,
+        SemanticLintKind, check_body_semantic_lints, check_body_semantic_lints_with_reads,
+        classify_error_payload_shape, classify_generic_param_role, is_lossy_map_err_conversion,
     };
     use crate::fixture::{Bb, Fx};
     use crate::{
-        CheckError, ExprId, FnPtrHeader, ItemKey, Malformed, Mutbl, Needs, Outcome, PNode, Question,
-        Reads, Stop, TypeAttrs,
+        CheckError, ExprId, FnPtrHeader, ItemKey, Malformed, Mutbl, Needs, Outcome, PNode,
+        Question, Reads, Stop, TypeAttrs,
     };
     use std::vec;
 
     fn findings(
-        fx: &Fx, bb: &Bb, owner: ItemKey, root: ExprId,
+        fx: &Fx,
+        bb: &Bb,
+        owner: ItemKey,
+        root: ExprId,
     ) -> Result<alloc::vec::Vec<SemanticLintFinding>, &'static str> {
         let body = bb.view(owner, root);
-        let Outcome::Done(checked) = crate::check_body(&body, fx, &Needs::new())
-            .map_err(|_| "body check failed")? else { return Err("missing fixture fact") };
+        let Outcome::Done(checked) =
+            crate::check_body(&body, fx, &Needs::new()).map_err(|_| "body check failed")?
+        else {
+            return Err("missing fixture fact");
+        };
         assert!(checked.diags.is_empty(), "{:?}", checked.diags);
         let mut reads = Reads::new_in(fx);
         let rows = check_body_semantic_lints_with_reads(&body, &checked, &mut reads, &[])
@@ -421,8 +521,11 @@ mod tests {
         let mut bb = Bb::new();
         let root = bb.tuple(&[]);
         let body = bb.view(owner, root);
-        let Outcome::Done(checked) = crate::check_body(&body, &fx, &Needs::new())
-            .map_err(|_| "body check failed")? else { return Err("missing fixture fact") };
+        let Outcome::Done(checked) =
+            crate::check_body(&body, &fx, &Needs::new()).map_err(|_| "body check failed")?
+        else {
+            return Err("missing fixture fact");
+        };
         let question = Question::FnSig(owner);
         fx.withhold(question);
         match check_body_semantic_lints(&body, &checked, &fx, &[]) {
@@ -484,8 +587,11 @@ mod tests {
                 fx.tuple_strukt("AllocFailure", 0, &[])
             };
             let source = fx.adt(input, &[]);
-            let (output, _) = fx.enum_("VerifyError", 0,
-                &[("AllocFailure", &[]), ("Failed", &[]), ("Io", &[source])]);
+            let (output, _) = fx.enum_(
+                "VerifyError",
+                0,
+                &[("AllocFailure", &[]), ("Failed", &[]), ("Io", &[source])],
+            );
             let target = fx.adt(output, &[]);
             let unit = fx.unit();
             let from = fx.adt(result, &[unit, source]);
@@ -498,13 +604,18 @@ mod tests {
             fx.finish();
 
             let source_shape = classify_error_payload_shape(
-                fx.t.view().node(source).map_err(|_| "source node")?, fx.adt_of(input), None,
+                fx.t.view().node(source).map_err(|_| "source node")?,
+                fx.adt_of(input),
+                None,
             );
-            assert_eq!(source_shape, Ok(Some(if payload {
-                ErrorPayloadShape::Payload
-            } else {
-                ErrorPayloadShape::AllocFailureUnit
-            })));
+            assert_eq!(
+                source_shape,
+                Ok(Some(if payload {
+                    ErrorPayloadShape::Payload
+                } else {
+                    ErrorPayloadShape::AllocFailureUnit
+                }))
+            );
             let mut bb = Bb::new();
             let value = bb.param("value");
             let receiver = bb.local(value);
@@ -520,12 +631,17 @@ mod tests {
             let call = bb.method(receiver, "map_err", &[closure]);
             let rows = findings(&fx, &bb, owner, call)?;
             if payload && !wrap {
-                assert!(matches!(rows.as_slice(), [SemanticLintFinding {
-                    kind: SemanticLintKind::LossyMapErrPayloadDiscard,
-                    detail: SemanticLintDetail::MapErr {
-                        source: ErrorPayloadShape::Payload, target: Some(ErrorPayloadShape::ZeroFieldUnit),
-                    }, ..
-                }]));
+                assert!(matches!(
+                    rows.as_slice(),
+                    [SemanticLintFinding {
+                        kind: SemanticLintKind::LossyMapErrPayloadDiscard,
+                        detail: SemanticLintDetail::MapErr {
+                            source: ErrorPayloadShape::Payload,
+                            target: Some(ErrorPayloadShape::ZeroFieldUnit),
+                        },
+                        ..
+                    }]
+                ));
             } else {
                 assert!(rows.is_empty());
             }
@@ -612,7 +728,10 @@ mod tests {
         let root = bb.call(measure_fn, &[]);
         assert!(findings(&fx, &bb, measure, root)?.is_empty());
         assert_eq!(classify_generic_param_role(None, true, false), GenericParamRole::ValueOrLayout);
-        assert_eq!(classify_generic_param_role(Some(clock), true, true), GenericParamRole::ValueOrLayout);
+        assert_eq!(
+            classify_generic_param_role(Some(clock), true, true),
+            GenericParamRole::ValueOrLayout
+        );
         Ok(())
     }
 }

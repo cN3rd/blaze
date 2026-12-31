@@ -48,18 +48,23 @@ static TEXTS: Texts = Texts(&[&[
 fn solved() -> Names<'static> {
     let mut d = input("d", "/d/src/lib.rs", &[]);
     d.shown_from = "/d/";
-    resolve_crates(&[d], Sysroot::default(), &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+    resolve_crates(&[d], Sysroot::default(), &TEXTS, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
 }
 
 fn binds(names: &Names<'static>, name: &'static str) -> bool {
     let segments: &[&str] = &[name];
-    names.item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments }).is_ok()
+    names
+        .item_at(names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments })
+        .is_ok()
 }
 
 fn errors(names: &Names<'static>) -> Vec<std::string::String> {
     let c = names.krate(0);
-    crate::resolve::by_item_key(&c.done).into_iter()
-        .flat_map(|(_, done)| done.scope.errors.iter().map(|e| format!("{e:?}"))).collect()
+    crate::resolve::by_item_key(&c.done)
+        .into_iter()
+        .flat_map(|(_, done)| done.scope.errors.iter().map(|e| format!("{e:?}")))
+        .collect()
 }
 
 /// (a) `mod x;` (here with `#[path]`) in a file included by an included file is found from
@@ -72,7 +77,10 @@ fn a_mod_in_a_nested_included_file_is_found_from_its_folder() {
     let names = solved();
     let notes = format!("{:?}", names.notes(0));
     assert!(binds(&names, "Leaf"), "the root binds `Leaf` from data/inner/leaf.rs; notes: {notes}");
-    assert!(!notes.contains("FileNotFound"), "every module the included files write is found: {notes}");
+    assert!(
+        !notes.contains("FileNotFound"),
+        "every module the included files write is found: {notes}"
+    );
 }
 
 /// (b) An `include!` in an inline module of an included file (`pub mod y { include!("y.rs"); }`
@@ -88,5 +96,8 @@ fn an_include_in_an_inline_module_of_an_included_file_reads_beside_it() {
     let notes = format!("{:?}", names.notes(0));
     assert!(binds(&names, "Y"), "the root binds `Y` from data/y.rs; notes: {notes}");
     let errors = errors(&names);
-    assert!(errors.is_empty(), "`pub use inner_leaf::Leaf` and `pub use y::Y` resolve: {errors:?}\nnotes: {notes}");
+    assert!(
+        errors.is_empty(),
+        "`pub use inner_leaf::Leaf` and `pub use y::Y` resolve: {errors:?}\nnotes: {notes}"
+    );
 }

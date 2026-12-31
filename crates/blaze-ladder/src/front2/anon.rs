@@ -40,14 +40,14 @@ use std::format;
 use std::vec::Vec;
 
 use blaze_expand::origin_column::{ColumnError, OriginsRef};
-use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
-use blaze_zir::body::mark_site::TextMark;
-use std::string::String as CapString;
-use std::vec::Vec as CapVec;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::crate_roots::TextMarks;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, Name, PNode};
+use blaze_zir::body::mark_site::TextMark;
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 
 use super::heads::{FnHead, Store};
 use super::keys::{KeyClash, Keys, MemberKind, anon_const_key, checker_of};
@@ -89,13 +89,8 @@ pub(super) fn orig_offset(edits: &[TextEdit], pos: u32) -> Option<u32> {
 /// one or more `first` edits (e.g. an inherent constant `A::N` substituted inside a qualified
 /// associated constant `<[u8; A::N] as Tr>::C`), the outer `second` edit supersedes the
 /// contained `first` edits while non-overlapping `first` edits stay intact.
-pub(super) fn compose_edits(
-    first: &[TextEdit],
-    second: &[TextEdit],
-) -> Option<CapVec<TextEdit>> {
-    let mut merged = {
-        CapVec::with_capacity(first.len().checked_add(second.len())?)
-    };
+pub(super) fn compose_edits(first: &[TextEdit], second: &[TextEdit]) -> Option<CapVec<TextEdit>> {
+    let mut merged = { CapVec::with_capacity(first.len().checked_add(second.len())?) };
     // Advance each input once. Between edits, offsets in the intermediate text
     // translate from the end of the last consumed edit in each pass.
     let mut inner = first.iter().copied().peekable();
@@ -266,7 +261,8 @@ impl core::fmt::Debug for Marked {
 
 /// The synthetic members whose expressions contain marked tokens. Both the synthetic text
 /// and the opened column live in the command frame.
-pub(super) type Columns<'n> = hashbrown::HashMap<ItemKey, TextMarks<'n>, foldhash::fast::FixedState>;
+pub(super) type Columns<'n> =
+    hashbrown::HashMap<ItemKey, TextMarks<'n>, foldhash::fast::FixedState>;
 
 /// Why an asked anonymous constant could not be filed.
 #[derive(Debug)]
@@ -278,7 +274,10 @@ pub(crate) enum FileFail {
     Type(Why),
     /// Its type has no name to write (never: [`Ask::of`] refuses such a type).
     NoName(PNode),
-    Marks { item: ItemKey, error: blaze_expand::origin_column::ColumnError },
+    Marks {
+        item: ItemKey,
+        error: blaze_expand::origin_column::ColumnError,
+    },
 }
 
 impl FileFail {
@@ -312,8 +311,12 @@ impl core::fmt::Display for FileFail {
             FileFail::Rows(error) => write!(f, "filing an anonymous constant: {error}"),
             FileFail::Clash(c) => write!(f, "an anonymous constant's key: {c}"),
             FileFail::Type(why) => write!(f, "an anonymous constant's type: {why:?}"),
-            FileFail::NoName(n) => write!(f, "an anonymous constant of the type {n:?}, which has no name to write"),
-            FileFail::Marks { item, error } => write!(f, "origin marks of anonymous constant {item:?}: {error}"),
+            FileFail::NoName(n) => {
+                write!(f, "an anonymous constant of the type {n:?}, which has no name to write")
+            }
+            FileFail::Marks { item, error } => {
+                write!(f, "origin marks of anonymous constant {item:?}: {error}")
+            }
         }
     }
 }
@@ -334,7 +337,11 @@ pub(crate) fn prim_name(ty: PNode) -> Option<&'static str> {
 /// expression alone, as for `let n = U96::BYTES;`, and the value is in that type's width.
 /// `None` for every other type, and for an unknown type of an expression that is not
 /// self-typed (`1 << 3` would be an `i32` without the parameter's type: a wrong width).
-pub(crate) fn written_ty(ty: PNode, edition: parser::Edition, text: &str) -> Option<Cow<'static, str>> {
+pub(crate) fn written_ty(
+    ty: PNode,
+    edition: parser::Edition,
+    text: &str,
+) -> Option<Cow<'static, str>> {
     if let PNode::Uint(tc::UintTy::Bits(w)) = ty {
         Some(Cow::Owned(format!("u{}", w.get())))
     } else if let PNode::Int(tc::IntTy::Bits(w)) = ty {
@@ -397,7 +404,11 @@ pub(crate) fn named(edition: parser::Edition, text: &str, params: &[(Name, u32)]
 
 /// Like [`named`], separating occurrences outside macro-invocation token trees (first) from
 /// occurrences inside macro-invocation token trees (second).
-pub(crate) fn named_by_macro(edition: parser::Edition, text: &str, params: &[(Name, u32)]) -> (Named, Named) {
+pub(crate) fn named_by_macro(
+    edition: parser::Edition,
+    text: &str,
+    params: &[(Name, u32)],
+) -> (Named, Named) {
     let mut outside = Named { self_ty: false, param: false };
     let mut inside = Named { self_ty: false, param: false };
     for (w, in_macro) in super::const_words::words_with_macro(edition, text) {
@@ -440,7 +451,12 @@ fn request_key(key: ItemKey, domain: &'static str) -> LibKey {
 impl Ask {
     /// The anonymous constant `text` of type `ty` written in `module`; `None` when `ty` has no
     /// written name ([`written_ty`]) or the text is empty.
-    pub(crate) fn of(module: LibKey, ty: PNode, edition: parser::Edition, text: &str) -> Option<Ask> {
+    pub(crate) fn of(
+        module: LibKey,
+        ty: PNode,
+        edition: parser::Edition,
+        text: &str,
+    ) -> Option<Ask> {
         let text = text.trim();
         let prim = written_ty(ty, edition, text)?;
         if text.is_empty() {
@@ -448,7 +464,19 @@ impl Ask {
         }
         let name = format!("{prim}: {text}").into_boxed_str();
         let need = need_key(anon_const_key(checker_of(module), &name));
-        Some(Ask { need, module, ty, edition, name, text: text.into(), self_ty: None, body: None, head_owner: None, marked: None, shadowed_params: None })
+        Some(Ask {
+            need,
+            module,
+            ty,
+            edition,
+            name,
+            text: text.into(),
+            self_ty: None,
+            body: None,
+            head_owner: None,
+            marked: None,
+            shadowed_params: None,
+        })
     }
 
     /// The anonymous constant `text` of type `ty` written in block `scope` of the body `owner`
@@ -466,7 +494,15 @@ impl Ask {
     /// UNSIGNED_HEADROOM`): the head is filed with both the block and that `Self` in scope,
     /// and the key says what `Self` is as [`Ask::of_self`]'s does. `None` as [`Ask::of`], or
     /// when `self_`'s node is neither a built-in type nor an ADT with no arguments.
-    pub(crate) fn in_body(module: LibKey, ty: PNode, edition: parser::Edition, text: &str, owner: ItemKey, scope: u32, self_: Option<(tc::PTy, PNode)>) -> Option<Ask> {
+    pub(crate) fn in_body(
+        module: LibKey,
+        ty: PNode,
+        edition: parser::Edition,
+        text: &str,
+        owner: ItemKey,
+        scope: u32,
+        self_: Option<(tc::PTy, PNode)>,
+    ) -> Option<Ask> {
         let text = text.trim();
         let prim = written_ty(ty, edition, text)?;
         if text.is_empty() {
@@ -474,12 +510,31 @@ impl Ask {
         }
         let name = match self_ {
             None => format!("{prim}: {text} in the body {:x} at block {scope}", owner.0),
-            Some((_, PNode::Adt(adt, args))) if args.len == 0 => format!("{prim}: {text} in the body {:x} at block {scope} where Self is the type {:x}", owner.0, adt.0),
-            Some((_, other)) => format!("{prim}: {text} in the body {:x} at block {scope} where Self is {}", owner.0, PRIMS.iter().find(|(_, n)| *n == other)?.0),
+            Some((_, PNode::Adt(adt, args))) if args.len == 0 => format!(
+                "{prim}: {text} in the body {:x} at block {scope} where Self is the type {:x}",
+                owner.0, adt.0
+            ),
+            Some((_, other)) => format!(
+                "{prim}: {text} in the body {:x} at block {scope} where Self is {}",
+                owner.0,
+                PRIMS.iter().find(|(_, n)| *n == other)?.0
+            ),
         }
         .into_boxed_str();
         let need = body_need_key(anon_const_key(checker_of(module), &name));
-        Some(Ask { need, module, ty, edition, name, text: text.into(), self_ty: self_.map(|(t, _)| t), body: Some((owner, scope)), head_owner: None, marked: None, shadowed_params: None })
+        Some(Ask {
+            need,
+            module,
+            ty,
+            edition,
+            name,
+            text: text.into(),
+            self_ty: self_.map(|(t, _)| t),
+            body: Some((owner, scope)),
+            head_owner: None,
+            marked: None,
+            shadowed_params: None,
+        })
     }
 
     /// The anonymous constant `text` of type `ty` written in `module` where `Self` is the
@@ -492,19 +547,43 @@ impl Ask {
     /// name or its ADT's key (a key from text), so `size_of::<Self>()` of `impl u16` and of
     /// `impl u32` in one module are two records (rule 21), and one head asked from two
     /// places is one. `None` as [`Ask::of`], or when `self_node` is neither.
-    pub(crate) fn of_self(module: LibKey, ty: PNode, edition: parser::Edition, text: &str, self_ty: tc::PTy, self_node: PNode) -> Option<Ask> {
+    pub(crate) fn of_self(
+        module: LibKey,
+        ty: PNode,
+        edition: parser::Edition,
+        text: &str,
+        self_ty: tc::PTy,
+        self_node: PNode,
+    ) -> Option<Ask> {
         let text = text.trim();
         let prim = written_ty(ty, edition, text)?;
         if text.is_empty() {
             return None;
         }
         let name = match self_node {
-            PNode::Adt(adt, args) if args.len == 0 => format!("{prim}: {text} where Self is the type {:x}", adt.0),
-            other => format!("{prim}: {text} where Self is {}", PRIMS.iter().find(|(_, n)| *n == other)?.0),
+            PNode::Adt(adt, args) if args.len == 0 => {
+                format!("{prim}: {text} where Self is the type {:x}", adt.0)
+            }
+            other => format!(
+                "{prim}: {text} where Self is {}",
+                PRIMS.iter().find(|(_, n)| *n == other)?.0
+            ),
         }
         .into_boxed_str();
         let need = need_key(anon_const_key(checker_of(module), &name));
-        Some(Ask { need, module, ty, edition, name, text: text.into(), self_ty: Some(self_ty), body: None, head_owner: None, marked: None, shadowed_params: None })
+        Some(Ask {
+            need,
+            module,
+            ty,
+            edition,
+            name,
+            text: text.into(),
+            self_ty: Some(self_ty),
+            body: None,
+            head_owner: None,
+            marked: None,
+            shadowed_params: None,
+        })
     }
 
     pub(super) fn in_head_item(
@@ -561,18 +640,19 @@ impl Ask {
             }
         }
         let mut member = CapString::new();
-        std::fmt::write(&mut member, format_args!("head {:x}", hash.finish())).expect("formatting into a String");
+        std::fmt::write(&mut member, format_args!("head {:x}", hash.finish()))
+            .expect("formatting into a String");
         let key = anon_const_key(checker_of(self.module), member.as_str());
         self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
-        let exp_text = {
-            exp_text.map(|t| CapString::from(t))
-        };
+        let exp_text = { exp_text.map(|t| CapString::from(t)) };
         self.head_owner = Some(HeadOwned { owner, exp_text, edits, member });
         self
     }
 
     pub(super) fn head_owner(&self) -> Option<(HeadOwner, Option<&str>, &[TextEdit])> {
-        self.head_owner.as_ref().map(|h| (h.owner, h.exp_text.as_ref().map(|text| text.as_str()), h.edits.as_slice()))
+        self.head_owner
+            .as_ref()
+            .map(|h| (h.owner, h.exp_text.as_ref().map(|text| text.as_str()), h.edits.as_slice()))
     }
 
     pub(super) fn attach_marks(self, rows: &[(u32, TextMark)], leading: u32) -> Self {
@@ -594,7 +674,8 @@ impl Ask {
             }
             {
                 let mut member = CapString::new();
-                std::fmt::write(&mut member, format_args!("marked {:x}", hash.finish())).expect("formatting into a String");
+                std::fmt::write(&mut member, format_args!("marked {:x}", hash.finish()))
+                    .expect("formatting into a String");
                 let key = anon_const_key(checker_of(self.module), member.as_str());
                 self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
                 self.marked = Some(Marked { member, rows });
@@ -621,12 +702,14 @@ impl Ask {
         }
         {
             let mut member = CapString::new();
-            std::fmt::write(&mut member, format_args!("shadowed {:x}", hash.finish())).expect("formatting into a String");
+            std::fmt::write(&mut member, format_args!("shadowed {:x}", hash.finish()))
+                .expect("formatting into a String");
             let key = anon_const_key(checker_of(self.module), member.as_str());
             self.need = if self.body.is_some() { body_need_key(key) } else { need_key(key) };
             let params_vec = <[_]>::to_vec(params);
             let consts_vec = <[_]>::to_vec(consts);
-            self.shadowed_params = Some(ShadowedParams { member, params: params_vec, consts: consts_vec });
+            self.shadowed_params =
+                Some(ShadowedParams { member, params: params_vec, consts: consts_vec });
         }
         self
     }
@@ -658,11 +741,15 @@ pub(super) fn head_site_of<'n, S: super::source::NamesSource<'n>>(
     }
     let header_off = names
         .seeded_text_of(item)
-        .and_then(|it| it.impl_header.and_then(|hdr| blaze_scope::expansion_origins::offset_in(it.text, hdr)))
+        .and_then(|it| {
+            it.impl_header.and_then(|hdr| blaze_scope::expansion_origins::offset_in(it.text, hdr))
+        })
         .unwrap_or(0);
     (|| {
-        let (krate, file_text, start, by_call) = crate::front2::program::lazy::body_place(names, item).ok()?;
-        let at = if by_call { start } else { start.checked_add(header_off)?.checked_add(offset)? };
+        let (krate, file_text, start, by_call) =
+            crate::front2::program::lazy::body_place(names, item).ok()?;
+        let at =
+            if by_call { start } else { start.checked_add(header_off)?.checked_add(offset)? };
         let at = usize::try_from(at).ok()?;
         let line = blaze_expand::PlaceOf::Line.counted(file_text, at)?;
         let col = blaze_expand::PlaceOf::Column.counted(file_text, at)?;
@@ -687,9 +774,12 @@ pub(super) fn file_parts_marks<'n>(
     let mut rows = CapVec::new();
     for &(prefix, part) in parts {
         let prefix_u32 = u32::try_from(prefix).map_err(|_| ColumnError::TooLarge { at: prefix })?;
-        let Ok(slice_marks) = blaze_zir::body::mark_site::ItemMarks::of(part, marks) else { continue };
+        let Ok(slice_marks) = blaze_zir::body::mark_site::ItemMarks::of(part, marks) else {
+            continue;
+        };
         for (offset, mark) in slice_marks.marked() {
-            let at = prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
+            let at =
+                prefix_u32.checked_add(offset).ok_or(ColumnError::TooLarge { at: usize::MAX })?;
             rows.push((at, mark));
         }
     }
@@ -716,7 +806,9 @@ fn file_marks<'n>(
     let rows = {
         let mut rows = CapVec::with_capacity(marked.rows.len());
         for &(offset, mark) in marked.rows.iter() {
-            let at = usize::try_from(offset).ok().and_then(|n| prefix.checked_add(n))
+            let at = usize::try_from(offset)
+                .ok()
+                .and_then(|n| prefix.checked_add(n))
                 .ok_or(ColumnError::TooLarge { at: usize::MAX })?;
             rows.push((u32::try_from(at).map_err(|_| ColumnError::TooLarge { at })?, mark));
         }
@@ -735,7 +827,10 @@ fn file_marks<'n>(
 /// [`Why::NeedConst`] naming it until the driver's `eval_len` has filed and evaluated it.
 /// An expression whose type is unknown or is not `bool`, `char` or an integer is
 /// [`Why::ConstPath`] naming its text.
-#[expect(clippy::too_many_arguments, reason = "self-typed anonymous constant lookup with head owner, substitution edits, and token marks")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "self-typed anonymous constant lookup with head owner, substitution edits, and token marks"
+)]
 pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
     heads: &H,
     module: LibKey,
@@ -751,7 +846,11 @@ pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
     r: blaze_surface::Range,
 ) -> Result<(u128, Option<PNode>), Why> {
     let source = text.trim();
-    let Some(mut ask) = ty.and_then(|ty| Ask::of_self(module, ty, edition, source, self_ty, self_node)) else { return Err(Why::ConstPath(source.into(), r)) };
+    let Some(mut ask) =
+        ty.and_then(|ty| Ask::of_self(module, ty, edition, source, self_ty, self_node))
+    else {
+        return Err(Why::ConstPath(source.into(), r));
+    };
     if let Some(_) = heads.mark_alloc() {
         let carried_marks = if let Some(marks) = marks {
             let mark_edits = edits.as_ref().map(|edits| edits.as_slice()).unwrap_or(&[]);
@@ -783,7 +882,11 @@ pub(crate) fn self_value_typed<H: super::types::Heads + ?Sized>(
         return Err(Why::ConstPath(format!("{source}: {why}").into_boxed_str(), r));
     }
     let need = ask.need;
-    if heads.ask_anon(ask) { Err(Why::NeedConst(need, r)) } else { Err(Why::ConstPath(source.into(), r)) }
+    if heads.ask_anon(ask) {
+        Err(Why::NeedConst(need, r))
+    } else {
+        Err(Why::ConstPath(source.into(), r))
+    }
 }
 
 /// The token marks of a HEAD's constant expression `orig` (a slice of the text `marks` are
@@ -811,11 +914,21 @@ pub(super) fn head_marks_with_edits(
         }
         return Ok(Some(rows));
     }
-    let off = |why: &'static str| Why::Program(format!("a marked constant expression `{orig}` asked as `{asked}`: {why}").into_boxed_str(), r);
+    let off = |why: &'static str| {
+        Why::Program(
+            format!("a marked constant expression `{orig}` asked as `{asked}`: {why}")
+                .into_boxed_str(),
+            r,
+        )
+    };
     let at = |i: usize| u32::try_from(i).map_err(|_| off("past 4 GiB"));
     let mut marked = item.marked().peekable();
     // Copies `orig[from..to]`, found at `asked[out..]`, with its marks.
-    let mut copy = |from: usize, to: usize, out: usize, rows: &mut CapVec<(u32, TextMark)>| -> Result<usize, Why> {
+    let mut copy = |from: usize,
+                    to: usize,
+                    out: usize,
+                    rows: &mut CapVec<(u32, TextMark)>|
+     -> Result<usize, Why> {
         let seg = orig.get(from..to).ok_or_else(|| off("a leaf off a char boundary"))?;
         if !asked.get(out..).is_some_and(|rest| rest.starts_with(seg)) {
             return Err(off("the text between two leaves is not copied"));
@@ -863,7 +976,9 @@ pub(super) fn names_crate(text: &str) -> bool {
     let mut from = 0usize;
     while let Some(i) = text.get(from..).and_then(|t| t.find("crate")) {
         let (s, e) = (from + i, from + i + 5);
-        if s.checked_sub(1).and_then(|j| b.get(j)).map_or(true, |&c| !word(c)) && b.get(e).map_or(true, |&c| !word(c)) {
+        if s.checked_sub(1).and_then(|j| b.get(j)).map_or(true, |&c| !word(c))
+            && b.get(e).map_or(true, |&c| !word(c))
+        {
             return true;
         }
         from = e;
@@ -873,7 +988,11 @@ pub(super) fn names_crate(text: &str) -> bool {
 
 /// A body's anonymous constant is required. Return its bits or ask the driver
 /// to evaluate it. A failure goes directly to the requesting body.
-pub(crate) fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r: blaze_surface::Range) -> Result<u128, Why> {
+pub(crate) fn body_value<H: super::types::Heads + ?Sized>(
+    heads: &H,
+    ask: Ask,
+    r: blaze_surface::Range,
+) -> Result<u128, Why> {
     if let Some(bits) = heads.const_bits(ask.need) {
         return Ok(bits);
     }
@@ -888,7 +1007,10 @@ pub(crate) fn body_value<H: super::types::Heads + ?Sized>(heads: &H, ask: Ask, r
 /// filed is left as it is (its key says its type and text). Returns the head probes
 /// eligible for batch evaluation, in asking order (e.g. enum discriminants).
 /// A mandatory body need is evaluated by the driver that requested it.
-pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<Vec<LibKey>, FileFail> {
+pub(crate) fn file_asked<'n>(
+    store: &mut Store<'n>,
+    keys: &mut Keys,
+) -> Result<Vec<LibKey>, FileFail> {
     let asked = core::mem::replace(&mut *store.maps.anon_asked.borrow_mut(), Vec::new());
     let mut needs = Vec::with_capacity(asked.len());
     for a in asked.iter() {
@@ -896,7 +1018,8 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
             needs.push(a.need);
         }
         let module = keys.item(a.module).map_err(FileFail::Clash)?;
-        let key = keys.member(module, MemberKind::Anon, a.member_name()).map_err(FileFail::Clash)?;
+        let key =
+            keys.member(module, MemberKind::Anon, a.member_name()).map_err(FileFail::Clash)?;
         // A body's constant reads its names in the block it is written in first.
         if let Some((owner, scope)) = a.body {
             store.locals.file_anon(key, owner, scope);
@@ -930,7 +1053,10 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
             head.self_ = SelfTy::Ty(ty, None);
         }
         // An array length or a const argument's constant: no clause, no lifetime in scope.
-        let previous = store.preds.push_override(key, Preds::new_in(super::heads_regions::Scope::new())).map_err(FileFail::Rows)?;
+        let previous = store
+            .preds
+            .push_override(key, Preds::new_in(super::heads_regions::Scope::new()))
+            .map_err(FileFail::Rows)?;
         if let Err(error) = store.fns.insert(key, head) {
             store.preds.restore_override(key, previous);
             return Err(FileFail::Rows(error));
@@ -941,7 +1067,10 @@ pub(crate) fn file_asked<'n>(store: &mut Store<'n>, keys: &mut Keys) -> Result<V
 
 #[cfg(test)]
 mod tests {
-    use super::{Ask, CapVec, ContentId, HeadOwner, HeadSite, ItemKey, LibKey, PNode, TextEdit, compose_edits, orig_offset, tc};
+    use super::{
+        Ask, CapVec, ContentId, HeadOwner, HeadSite, ItemKey, LibKey, PNode, TextEdit,
+        compose_edits, orig_offset, tc,
+    };
     use blaze_expand::origin_column::TextMark;
     use blaze_expand::{DefSite, Edition, Transparency};
     use blaze_ids::id::CrateItemKey;
@@ -952,14 +1081,25 @@ mod tests {
         // Either of these roots can be foreign, and the other can belong to the caller.
         let expr = "crate::A == crate::B";
         let ask = crate::must_some(
-            Ask::in_body(LibKey(ContentId([3; 32])), PNode::Bool, parser::Edition::Edition2021, expr, ItemKey(7), 1, None),
+            Ask::in_body(
+                LibKey(ContentId([3; 32])),
+                PNode::Bool,
+                parser::Edition::Edition2021,
+                expr,
+                ItemKey(7),
+                1,
+                None,
+            ),
             "a bool constant in block 1",
         );
         let key = |offset: u32, defining_crate: u8| {
             let marks = [(
                 offset,
                 TextMark {
-                    site: DefSite { krate: CrateItemKey(ContentId([defining_crate; 32])), module: None },
+                    site: DefSite {
+                        krate: CrateItemKey(ContentId([defining_crate; 32])),
+                        module: None,
+                    },
                     transparency: Transparency::Opaque,
                     edition: Edition::E2021,
                     local_inner: false,
@@ -973,14 +1113,21 @@ mod tests {
         assert_ne!(left, ask.need, "the unmarked root selects the calling crate");
         assert_ne!(left, key(0, 5), "the left root selects a different defining crate");
         let second = crate::must_some(expr.rfind("crate"), "second root");
-        assert_ne!(left, key(crate::must_ok(u32::try_from(second), "root offset"), 4), "the foreign root now qualifies B");
+        assert_ne!(
+            left,
+            key(crate::must_ok(u32::try_from(second), "root offset"), 4),
+            "the foreign root now qualifies B"
+        );
     }
 
     #[test]
     fn anonymous_const_key_distinguishes_head_owner_and_offset() {
         let module = LibKey(ContentId([1; 32]));
         let expr = "pub enum Tag { A } core::mem::size_of::<Tag>()";
-        let base = crate::must_some(Ask::of(module, PNode::Uint(tc::UintTy::Usize), parser::Edition::Edition2021, expr), "usize anon const");
+        let base = crate::must_some(
+            Ask::of(module, PNode::Uint(tc::UintTy::Usize), parser::Edition::Edition2021, expr),
+            "usize anon const",
+        );
         let item_a = LibKey(ContentId([2; 32]));
         let item_b = LibKey(ContentId([3; 32]));
         let len = crate::must_ok(u32::try_from(expr.len()), "expression length");
@@ -990,15 +1137,42 @@ mod tests {
         let a_at_10_again = base.clone().in_head_item(owner(item_a, 10), None, None, empty());
         let a_at_20 = base.clone().in_head_item(owner(item_a, 20), None, None, empty());
         let b_at_10 = base.clone().in_head_item(owner(item_b, 10), None, None, empty());
-        let a_line_3 = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") }), empty());
-        let a_line_4 = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 4, col: 5, file: Some("src/a.rs") }), empty());
-        let a_file_b = base.clone().in_head_item(owner(item_a, 10), None, Some(HeadSite { line: 3, col: 5, file: Some("src/b.rs") }), empty());
-        assert_eq!(a_at_10.need, a_at_10_again.need, "identical head owner and offset share one key");
+        let a_line_3 = base.clone().in_head_item(
+            owner(item_a, 10),
+            None,
+            Some(HeadSite { line: 3, col: 5, file: Some("src/a.rs") }),
+            empty(),
+        );
+        let a_line_4 = base.clone().in_head_item(
+            owner(item_a, 10),
+            None,
+            Some(HeadSite { line: 4, col: 5, file: Some("src/a.rs") }),
+            empty(),
+        );
+        let a_file_b = base.clone().in_head_item(
+            owner(item_a, 10),
+            None,
+            Some(HeadSite { line: 3, col: 5, file: Some("src/b.rs") }),
+            empty(),
+        );
+        assert_eq!(
+            a_at_10.need, a_at_10_again.need,
+            "identical head owner and offset share one key"
+        );
         assert_ne!(a_at_10.need, base.need, "head-owned anon const differs from unowned");
-        assert_ne!(a_at_10.need, a_at_20.need, "different offsets in the same item get distinct keys");
+        assert_ne!(
+            a_at_10.need, a_at_20.need,
+            "different offsets in the same item get distinct keys"
+        );
         assert_ne!(a_at_10.need, b_at_10.need, "different enclosing items get distinct keys");
-        assert_ne!(a_line_3.need, a_line_4.need, "shifting an enclosing item's line invalidates the cached key");
-        assert_ne!(a_line_3.need, a_file_b.need, "changing the enclosing item's shown file invalidates the cached key");
+        assert_ne!(
+            a_line_3.need, a_line_4.need,
+            "shifting an enclosing item's line invalidates the cached key"
+        );
+        assert_ne!(
+            a_line_3.need, a_file_b.need,
+            "changing the enclosing item's shown file invalidates the cached key"
+        );
         assert_ne!(a_line_3.need, a_at_10.need, "positioned key differs from unpositioned key");
         // Marks compose with head owner without dropping owner identity.
         let mark = TextMark {
@@ -1009,7 +1183,11 @@ mod tests {
             hygiene: 0,
         };
         let marks = [(0, mark)];
-        assert_ne!(a_at_10.attach_marks(&marks, 0).need, b_at_10.attach_marks(&marks, 0).need, "marks preserve head owner distinction");
+        assert_ne!(
+            a_at_10.attach_marks(&marks, 0).need,
+            b_at_10.attach_marks(&marks, 0).need,
+            "marks preserve head owner distinction"
+        );
         // Composed substitution edits map final offsets back to original offsets in either order.
         let first = [TextEdit { sub_start: 15, sub_end: 21, orig_start: 15, orig_end: 19 }];
         let second = [TextEdit { sub_start: 0, sub_end: 6, orig_start: 0, orig_end: 12 }];
@@ -1022,7 +1200,10 @@ mod tests {
             TextEdit { sub_start: 26, sub_end: 32, orig_start: 24, orig_end: 28 },
         ];
         let nested_second = [TextEdit { sub_start: 0, sub_end: 6, orig_start: 0, orig_end: 23 }];
-        let nested_merged = crate::must_some(compose_edits(&nested_first, &nested_second), "contained nested edits compose");
+        let nested_merged = crate::must_some(
+            compose_edits(&nested_first, &nested_second),
+            "contained nested edits compose",
+        );
         assert_eq!(
             nested_merged.as_slice(),
             &[
@@ -1033,12 +1214,16 @@ mod tests {
         assert_eq!(orig_offset(nested_merged.as_slice(), 16), Some(29));
         // Advance both cursors across a gap before and after the second substitution.
         let middle = [TextEdit { sub_start: 15, sub_end: 19, orig_start: 15, orig_end: 22 }];
-        let interleaved = crate::must_some(compose_edits(&nested_first, &middle), "interleaved edits compose");
-        assert_eq!(interleaved.as_slice(), &[
-            nested_first[0],
-            TextEdit { sub_start: 15, sub_end: 19, orig_start: 13, orig_end: 20 },
-            TextEdit { sub_start: 23, sub_end: 29, orig_start: 24, orig_end: 28 },
-        ]);
+        let interleaved =
+            crate::must_some(compose_edits(&nested_first, &middle), "interleaved edits compose");
+        assert_eq!(
+            interleaved.as_slice(),
+            &[
+                nested_first[0],
+                TextEdit { sub_start: 15, sub_end: 19, orig_start: 13, orig_end: 20 },
+                TextEdit { sub_start: 23, sub_end: 29, orig_start: 24, orig_end: 28 },
+            ]
+        );
         let crossing = [TextEdit { orig_end: 29, ..middle[0] }];
         assert!(compose_edits(&nested_first, &crossing).is_none());
         // Distinct substitution edit lists at identical (text, owner, offset, site) get distinct keys.
@@ -1046,6 +1231,9 @@ mod tests {
         let sub_edits = [TextEdit { sub_start: 0, sub_end: 7, orig_start: 0, orig_end: 15 }];
         let edits = { <[_]>::to_vec(&sub_edits) };
         let with_edits = base.clone().in_head_item(owner(item_a, 10), None, site, edits);
-        assert_ne!(with_edits.need, a_line_3.need, "changing substitution edits must change the head anon const key");
+        assert_ne!(
+            with_edits.need, a_line_3.need,
+            "changing substitution edits must change the head anon const key"
+        );
     }
 }

@@ -125,7 +125,12 @@ fn check_items(text: &str, items: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
     let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
         .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
@@ -139,8 +144,13 @@ fn check_items(text: &str, items: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::default());
     let mut got = Vec::new();
     for &n in items {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let root_k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut queue = vec![root_k];
         let mut qi = 0;
@@ -171,15 +181,18 @@ fn check_items(text: &str, items: &[&str]) -> Vec<(String, String)> {
                     Ok(body) => {
                         if let Some(b) = store.locals.body(checker_of(k)) {
                             for row in &b.rows {
-                                if matches!(row.kind, LocalKind::Fn | LocalKind::Const | LocalKind::Static)
-                                    && !queue.contains(&row.key)
+                                if matches!(
+                                    row.kind,
+                                    LocalKind::Fn | LocalKind::Const | LocalKind::Static
+                                ) && !queue.contains(&row.key)
                                 {
                                     queue.push(row.key);
                                 }
                             }
                         }
                         let view = body.lowered.view();
-                        let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                        let spell =
+                            Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                         let scope = body.scope(&spell);
                         let mut records = Records {
                             names: &names,
@@ -193,11 +206,18 @@ fn check_items(text: &str, items: &[&str]) -> Vec<(String, String)> {
                         break match check_body(&mut records, &body, &scope) {
                             Ok(done) if done.diags.is_empty() => "clean".to_string(),
                             Ok(done) => {
-                                let d: Vec<String> = done.diags.iter().map(|d| format!("{:?}({})", d.code, d.code.code())).collect();
+                                let d: Vec<String> = done
+                                    .diags
+                                    .iter()
+                                    .map(|d| format!("{:?}({})", d.code, d.code.code()))
+                                    .collect();
                                 format!("diags {d:?}")
                             }
                             Err(CheckFail::Diags { diags, .. }) => {
-                                let d: Vec<String> = diags.iter().map(|d| format!("{:?}({})", d.0, d.0.code())).collect();
+                                let d: Vec<String> = diags
+                                    .iter()
+                                    .map(|d| format!("{:?}({})", d.0, d.0.code()))
+                                    .collect();
                                 format!("diags {d:?}")
                             }
                             Err(e) => format!("not checked: {e} ({e:?})"),

@@ -23,21 +23,22 @@
 
 use core::fmt;
 
+use crate::env::{EnvError, env_var};
 use blaze_code::record::Symbol;
 use blaze_export::{
     DeltaRefusal, ExportError, IncrementalPatchResult, PatchCommitState, PatchEdit,
     SequentialExportRunner, SlotTable, apply_patch_batch_to_slice, compute_record_abi_hash,
     plan_records_par_incremental_patch_checked, raw_record_digest,
 };
-use hashbrown::HashMap as ByHash;
 use blaze_ladder::run::make_one::{BuiltCallee, BuiltLir};
 use blaze_lir::func::{RefId, RefKind, SigId};
 use blaze_lir::interp::{
-    CalleeProvider, EvalMem, EvalOutcome, EvalReport, InterpConfig, SimVal, UbKind, eval_with_config,
+    CalleeProvider, EvalMem, EvalOutcome, EvalReport, InterpConfig, SimVal, UbKind,
+    eval_with_config,
 };
 use blaze_lir::{Op, View};
 use blaze_tier::record::RecordView;
-use crate::env::{EnvError, env_var};
+use hashbrown::HashMap as ByHash;
 
 /// Environment override controlling in-process fast-run execution (`auto` | `1`/`inproc` | `0`/`native`).
 pub(crate) const BLAZE_INPROC_ENV: &str = "BLAZE_INPROC";
@@ -244,7 +245,9 @@ pub(crate) enum NativeHandoffReason {
 impl fmt::Display for NativeHandoffReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            NativeHandoffReason::Ineligible(reason) => write!(f, "ineligible for in-proc fast-run: {reason}"),
+            NativeHandoffReason::Ineligible(reason) => {
+                write!(f, "ineligible for in-proc fast-run: {reason}")
+            }
             NativeHandoffReason::OutOfFuel { steps_executed, max_steps } => {
                 write!(
                     f,
@@ -252,7 +255,10 @@ impl fmt::Display for NativeHandoffReason {
                 )
             }
             NativeHandoffReason::UnsupportedStageBOp { detail } => {
-                write!(f, "in-proc Stage-B interpreter met unsupported op ({detail}); handing off to native launcher")
+                write!(
+                    f,
+                    "in-proc Stage-B interpreter met unsupported op ({detail}); handing off to native launcher"
+                )
             }
         }
     }
@@ -283,7 +289,9 @@ impl FastRunError {
             FastRunError::ForceInprocRejected(NativeHandoffReason::OutOfFuel { .. }) => {
                 "forced `--inproc` / `BLAZE_INPROC=1` exhausted interpreter fuel limit"
             }
-            FastRunError::ForceInprocRejected(NativeHandoffReason::UnsupportedStageBOp { .. }) => {
+            FastRunError::ForceInprocRejected(NativeHandoffReason::UnsupportedStageBOp {
+                ..
+            }) => {
                 "forced `--inproc` / `BLAZE_INPROC=1` encountered an unsupported Stage-B operation"
             }
             FastRunError::UndefinedBehavior(_) => {
@@ -302,7 +310,9 @@ impl FastRunError {
 impl fmt::Display for FastRunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FastRunError::InvalidModeEnv | FastRunError::FunctionIndexOverflow => f.write_str(self.summary()),
+            FastRunError::InvalidModeEnv | FastRunError::FunctionIndexOverflow => {
+                f.write_str(self.summary())
+            }
             FastRunError::ForceInprocRejected(reason) => {
                 write!(f, "forced in-process fast-run refused: {reason}")
             }
@@ -343,7 +353,6 @@ pub(crate) struct StageBEntry<'a, C: CalleeProvider> {
     pub(crate) callees: &'a C,
 }
 
-
 type Instance = (blaze_typeck::ItemKey, std::vec::Vec<u8>);
 
 /// The root has index zero. Each discovered callee gets the next function index.
@@ -357,13 +366,16 @@ impl StageBProgram {
     pub(crate) fn collect<E: From<FastRunError>>(
         root: blaze_ladder::run::special::RootRow<'_>,
         facts: &mut FastRunProgramFacts,
-        mut lower: impl FnMut(blaze_typeck::ItemKey, &[u8])
-            -> Result<Option<(BuiltLir, std::vec::Vec<Instance>)>, E>,
+        mut lower: impl FnMut(
+            blaze_typeck::ItemKey,
+            &[u8],
+        ) -> Result<Option<(BuiltLir, std::vec::Vec<Instance>)>, E>,
     ) -> Result<Option<Self>, E> {
         facts.stage_b_air_complete = false;
         // Borrow the root name directly. Only discovered declarations need owned storage.
         let mut work: Vec<Instance> = Vec::new();
-        let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher(foldhash::fast::FixedState::default());
+        let mut indices: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> =
+            ByHash::with_hasher(foldhash::fast::FixedState::default());
         indices.insert(root.symbol.0, 0);
         let mut program = Self { functions: Vec::new() };
         facts.functions = 1;
@@ -383,7 +395,8 @@ impl StageBProgram {
             if facts.instructions > MAX_INSTRUCTIONS {
                 return Ok(None);
             }
-            if !body.c_text.is_empty() || !body.c_statics.is_empty()
+            if !body.c_text.is_empty()
+                || !body.c_statics.is_empty()
                 || body.funcs.iter().any(|target| matches!(target, BuiltCallee::C { .. }))
             {
                 facts.has_native_ffi = true;
@@ -391,19 +404,26 @@ impl StageBProgram {
             }
             // No host addresses, indirect dispatch, or externally visible memory.
             let signature = view.sig(SigId(view.head.sig));
-            if program.functions.is_empty() && (!signature.params.is_empty() || !signature.rets.is_empty()) {
+            if program.functions.is_empty()
+                && (!signature.params.is_empty() || !signature.rets.is_empty())
+            {
                 return Ok(None);
             }
-            if !body.statics.is_empty() || !body.tls.is_empty() || !body.vtables.is_empty()
+            if !body.statics.is_empty()
+                || !body.tls.is_empty()
+                || !body.vtables.is_empty()
                 || !view.data_relocs.is_empty()
                 || view.slots.len() > 64
-                || view.slots.iter().fold(0usize, |n, s| n.saturating_add(usize::try_from(s.size).unwrap_or(usize::MAX))) > MAX_FRAME_BYTES
+                || view.slots.iter().fold(0usize, |n, s| {
+                    n.saturating_add(usize::try_from(s.size).unwrap_or(usize::MAX))
+                }) > MAX_FRAME_BYTES
                 || !blaze_lir::interp::supports_body(view)
             {
                 return Ok(None);
             }
             // Hash each declared name once, even when many references share the same callee.
-            let mut declarations: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> = ByHash::with_hasher(foldhash::fast::FixedState::default());
+            let mut declarations: ByHash<[u8; 32], usize, foldhash::fast::FixedState, _> =
+                ByHash::with_hasher(foldhash::fast::FixedState::default());
             for (index, (_, bytes)) in declared.iter().enumerate() {
                 let symbol = blaze_ladder::symbols::fn_symbol_of_name(bytes.as_slice());
                 declarations.entry(symbol.0).or_insert(index);
@@ -412,7 +432,9 @@ impl StageBProgram {
                 if RefKind::from_word(reference.kind) != Some(RefKind::Func) {
                     return Ok(None);
                 }
-                let Some(&BuiltCallee::Symbol(symbol)) = body.funcs.get(usize::try_from(reference.place).unwrap_or(usize::MAX)) else {
+                let Some(&BuiltCallee::Symbol(symbol)) =
+                    body.funcs.get(usize::try_from(reference.place).unwrap_or(usize::MAX))
+                else {
                     return Ok(None);
                 };
                 let index = match indices.get(&symbol.0).copied() {
@@ -434,10 +456,12 @@ impl StageBProgram {
                         index
                     }
                 };
-                reference.place = u32::try_from(index)
-                    .map_err(|_| FastRunError::FunctionIndexOverflow)?;
+                reference.place =
+                    u32::try_from(index).map_err(|_| FastRunError::FunctionIndexOverflow)?;
             }
-            { program.functions.push(body.func); }
+            {
+                program.functions.push(body.func);
+            }
         }
         facts.stage_b_air_complete = program.closed();
         Ok(facts.stage_b_air_complete.then_some(program))
@@ -476,7 +500,8 @@ impl CalleeProvider for StageBProgram {
         if RefKind::from_word(reference.kind) != Some(RefKind::Func) {
             return None;
         }
-        let view = self.functions.get(usize::try_from(reference.place).unwrap_or(usize::MAX))?.view();
+        let view =
+            self.functions.get(usize::try_from(reference.place).unwrap_or(usize::MAX))?.view();
         Some(view)
     }
 }
@@ -493,16 +518,10 @@ pub(crate) enum FastRunExecution {
     },
     /// Program hit an explicit runtime trap inside the in-process interpreter; error is propagated,
     /// never silently re-executed or swallowed.
-    TrappedInproc {
-        trap_code: u32,
-        report: EvalReport,
-    },
+    TrappedInproc { trap_code: u32, report: EvalReport },
     /// Deterministic handoff to native launcher; `had_side_effects` is always `false` because
     /// `EvalMem` is isolated and commits zero host mutations before returning.
-    HandoffToNative {
-        reason: NativeHandoffReason,
-        had_side_effects: bool,
-    },
+    HandoffToNative { reason: NativeHandoffReason, had_side_effects: bool },
 }
 
 /// Decision gate + in-process Stage-B runner with causal telemetry.
@@ -515,15 +534,18 @@ pub(crate) struct FastRunGate {
 impl FastRunGate {
     /// Creates a new fast-run gate with `policy`.
     pub(crate) const fn new(policy: FastRunPolicy) -> Self {
-        Self { policy, metrics: FastRunMetrics {
-            inproc_hits: 0,
-            native_handoffs: 0,
-            clonefile_skipped: 0,
-            execve_skipped: 0,
-            dirty_slots_patched: 0,
-            interp_steps: 0,
-            last_handoff_reason: None,
-        } }
+        Self {
+            policy,
+            metrics: FastRunMetrics {
+                inproc_hits: 0,
+                native_handoffs: 0,
+                clonefile_skipped: 0,
+                execve_skipped: 0,
+                dirty_slots_patched: 0,
+                interp_steps: 0,
+                last_handoff_reason: None,
+            },
+        }
     }
 
     /// Borrowed snapshot of causal counters.
@@ -561,7 +583,8 @@ impl FastRunGate {
         }
 
         let Some(stage_b) = entry else {
-            let handoff = NativeHandoffReason::Ineligible(InprocIneligibleReason::StageBAirIncomplete);
+            let handoff =
+                NativeHandoffReason::Ineligible(InprocIneligibleReason::StageBAirIncomplete);
             self.record_handoff(handoff);
             if self.policy.mode == FastRunMode::ForceInproc {
                 return Err(FastRunError::ForceInprocRejected(handoff));
@@ -587,13 +610,7 @@ impl FastRunGate {
             strict_overflow_traps: false,
             check_slice_aliasing: true,
         };
-        let report = eval_with_config(
-            entry.view,
-            entry.args,
-            &mut mem,
-            entry.callees,
-            config,
-        );
+        let report = eval_with_config(entry.view, entry.args, &mut mem, entry.callees, config);
         self.metrics.interp_steps = self.metrics.interp_steps.saturating_add(report.steps_executed);
 
         match report.outcome {
@@ -601,11 +618,7 @@ impl FastRunGate {
                 self.metrics.inproc_hits = self.metrics.inproc_hits.saturating_add(1);
                 self.metrics.clonefile_skipped = self.metrics.clonefile_skipped.saturating_add(1);
                 self.metrics.execve_skipped = self.metrics.execve_skipped.saturating_add(1);
-                let exit_code = if count == 0 {
-                    0
-                } else {
-                    u8::try_from(values[0]).unwrap_or(1)
-                };
+                let exit_code = if count == 0 { 0 } else { u8::try_from(values[0]).unwrap_or(1) };
                 Ok(FastRunExecution::CompletedInproc {
                     exit_code,
                     return_values: values,
@@ -641,11 +654,8 @@ impl FastRunGate {
                 self.metrics.inproc_hits = self.metrics.inproc_hits.saturating_add(1);
                 self.metrics.clonefile_skipped = self.metrics.clonefile_skipped.saturating_add(1);
                 self.metrics.execve_skipped = self.metrics.execve_skipped.saturating_add(1);
-                let exit_code = if checked_count == 0 {
-                    0
-                } else {
-                    u8::try_from(scalar_bits[0]).unwrap_or(1)
-                };
+                let exit_code =
+                    if checked_count == 0 { 0 } else { u8::try_from(scalar_bits[0]).unwrap_or(1) };
                 Ok(FastRunExecution::CompletedInproc {
                     exit_code,
                     return_values: scalar_bits,
@@ -676,10 +686,7 @@ impl FastRunGate {
                 if self.policy.mode == FastRunMode::ForceInproc {
                     return Err(FastRunError::ForceInprocRejected(handoff));
                 }
-                Ok(FastRunExecution::HandoffToNative {
-                    reason: handoff,
-                    had_side_effects: false,
-                })
+                Ok(FastRunExecution::HandoffToNative { reason: handoff, had_side_effects: false })
             }
             EvalOutcome::EvalFailed(detail) => {
                 let handoff = NativeHandoffReason::UnsupportedStageBOp { detail };
@@ -687,10 +694,7 @@ impl FastRunGate {
                 if self.policy.mode == FastRunMode::ForceInproc {
                     return Err(FastRunError::ForceInprocRejected(handoff));
                 }
-                Ok(FastRunExecution::HandoffToNative {
-                    reason: handoff,
-                    had_side_effects: false,
-                })
+                Ok(FastRunExecution::HandoffToNative { reason: handoff, had_side_effects: false })
             }
         }
     }
@@ -716,7 +720,9 @@ pub(crate) enum DirtySlotPatchError {
 impl fmt::Display for DirtySlotPatchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            DirtySlotPatchError::Export(err) => write!(f, "BLZSLT01 dirty-slot patch failed: {err}"),
+            DirtySlotPatchError::Export(err) => {
+                write!(f, "BLZSLT01 dirty-slot patch failed: {err}")
+            }
         }
     }
 }
@@ -741,9 +747,7 @@ pub(crate) enum DirtySlotPatchOutcome {
         updated_slots: Box<SlotTable>,
     },
     /// Structural/ABI/capacity change requires a full link (never corrupts `image`).
-    RequiresFullLink {
-        reason: DeltaRefusal,
-    },
+    RequiresFullLink { reason: DeltaRefusal },
 }
 
 /// Status returned by [`try_patch_dirty_code_records`] at the `blaze run` native handoff seam.
@@ -788,7 +792,11 @@ pub(crate) fn patch_dirty_code_records(
             });
         };
         let slot = &slots.slots()[slot_idx];
-        if has_meta && slots.slot_meta(slot_idx).map_or(false, |meta| raw_record_digest(record.bytes()) == meta.record_digest) {
+        if has_meta
+            && slots
+                .slot_meta(slot_idx)
+                .map_or(false, |meta| raw_record_digest(record.bytes()) == meta.record_digest)
+        {
             continue;
         }
         let abi_hash = compute_record_abi_hash(symbol, record, None);
@@ -801,7 +809,9 @@ pub(crate) fn patch_dirty_code_records(
                 },
             });
         }
-        { edits.push(PatchEdit { symbol, record, abi_hash }); }
+        {
+            edits.push(PatchEdit { symbol, record, abi_hash });
+        }
     }
 
     // Always validate baseline image length and Mach-O/ELF UUID even when `edits` is empty.
@@ -855,23 +865,22 @@ pub(crate) fn try_patch_dirty_code_records(
 #[cfg(test)]
 mod tests {
     use super::{
-        BuiltCallee, BuiltLir, DeltaRefusal, DirtySlotPatchOutcome, FastRunError,
-        FastRunExecution, FastRunGate, FastRunMetrics, FastRunMode, FastRunPolicy,
-        FastRunProgramFacts, InprocIneligibleReason, NativeHandoffReason, Op, RefKind,
-        SimVal, SlotTable, StageBEntry, StageBProgram, Symbol, patch_dirty_code_records,
+        BuiltCallee, BuiltLir, DeltaRefusal, DirtySlotPatchOutcome, FastRunError, FastRunExecution,
+        FastRunGate, FastRunMetrics, FastRunMode, FastRunPolicy, FastRunProgramFacts,
+        InprocIneligibleReason, NativeHandoffReason, Op, RefKind, SimVal, SlotTable, StageBEntry,
+        StageBProgram, Symbol, patch_dirty_code_records,
     };
-    use blaze_lir::interp::NoCallees;
     use blaze_export::{
-        Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, TierEmitted,
-        encode_record, export_records_with_slots, read_record, seal_record,
+        Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, TierEmitted, encode_record,
+        export_records_with_slots, read_record, seal_record,
     };
     use blaze_lir::builder::{Builder, Param, Variadic};
     use blaze_lir::func::{BlockKind, Conv};
+    use blaze_lir::interp::NoCallees;
     use blaze_lir::{Flags, IntCond, Ty};
 
     /// Builds a verified Stage-B LIR function returning `a + b` (1-shot eligible fast-path case).
     fn build_stage_b_add() -> blaze_lir::VerifiedFunc {
-
         let mut b: Builder = Builder::new(64);
         let sig = b.sig(
             Conv::C,
@@ -891,7 +900,6 @@ mod tests {
 
     /// Builds a verified Stage-B LIR countdown loop (`for i in 0..limit`) to test `OutOfFuel` handoff.
     fn build_stage_b_loop() -> blaze_lir::VerifiedFunc {
-
         let mut b: Builder = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -930,13 +938,14 @@ mod tests {
         }
     }
 
-    fn verified_body(
-        b: Builder, funcs: std::vec::Vec<BuiltCallee>
-    ) -> BuiltLir {
+    fn verified_body(b: Builder, funcs: std::vec::Vec<BuiltCallee>) -> BuiltLir {
         use std::vec::Vec;
 
         BuiltLir {
-            func: b.finish_verified().unwrap_or_else(|err| panic!("verified function: {err:?}")).into_func(),
+            func: b
+                .finish_verified()
+                .unwrap_or_else(|err| panic!("verified function: {err:?}"))
+                .into_func(),
             funcs,
             statics: Vec::new(),
             c_statics: Vec::new(),
@@ -953,15 +962,17 @@ mod tests {
         use blaze_ladder::run::special::RootRow;
         use blaze_ladder::symbols::fn_symbol_of_name;
         use blaze_lir::ty::Scalar;
-        use std::vec::Vec;
         use blaze_typeck::ItemKey;
+        use std::vec::Vec;
 
         for ty in [
             Ty::vector(Scalar::I32, 16).unwrap_or_else(|| panic!("512 bits")),
             Ty::vector(Scalar::I1, 8).unwrap_or_else(|| panic!("packed predicates")),
         ] {
-            let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
-            let mut facts = FastRunProgramFacts { stage_b_air_complete: true, ..Default::default() };
+            let root =
+                RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
+            let mut facts =
+                FastRunProgramFacts { stage_b_air_complete: true, ..Default::default() };
             let program = StageBProgram::collect::<FastRunError>(root, &mut facts, |_, _| {
                 let mut b = Builder::new(64);
                 let sig = b.sig(Conv::C, Variadic::No, &[], &[]);
@@ -984,54 +995,63 @@ mod tests {
     }
 
     #[test]
-    fn checked_unit_entry_resolves_reachable_air_and_runs_without_native() -> Result<(), FastRunError> {
+    fn checked_unit_entry_resolves_reachable_air_and_runs_without_native()
+    -> Result<(), FastRunError> {
         use blaze_ladder::run::special::RootRow;
         use blaze_ladder::symbols::fn_symbol_of_name;
-        use std::vec::Vec;
         use blaze_typeck::ItemKey;
+        use std::vec::Vec;
 
-        let root = RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
+        let root =
+            RootRow { tabled: ItemKey(1), name: b"main", symbol: fn_symbol_of_name(b"main") };
         let mut facts = FastRunProgramFacts::default();
         let mut visited = 0;
-        let Some(program) = StageBProgram::collect::<FastRunError>(root, &mut facts, |item, name| {
-            visited += 1;
-            let mut b: Builder = Builder::new(64);
-            let mut funcs = Vec::new();
-            let mut declared = Vec::new();
-            let helper = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
-            let entry = b.create_block(BlockKind::Normal);
-            if item == ItemKey(1) {
-                assert_eq!(name, b"main");
-                let main = b.sig(Conv::C, Variadic::No, &[], &[]);
-                b.set_signature(main);
-                b.begin(entry);
-                let target = b.reference(RefKind::Func, 0);
-                let result = b.call(Flags::NONE, target, helper, &[]);
-                let expected = b.iconst(Ty::I64, 42);
-                let equal = b.icmp(IntCond::Eq, result, expected);
-                b.assume(equal);
-                b.ret(&[]);
-                funcs.push(BuiltCallee::Symbol(fn_symbol_of_name(b"answer")));
-                let mut bytes = Vec::new();
-                bytes.extend_from_slice(b"answer");
-                declared.push((ItemKey(2), bytes));
-            } else {
-                assert_eq!(item, ItemKey(2));
-                assert_eq!(name, b"answer");
-                b.set_signature(helper);
-                b.begin(entry);
-                let value = b.iconst(Ty::I64, 42);
-                b.ret(&[value]);
-            }
-            Ok(Some((verified_body(b, funcs), declared)))
-        })? else { panic!("expected complete AIR") };
+        let Some(program) =
+            StageBProgram::collect::<FastRunError>(root, &mut facts, |item, name| {
+                visited += 1;
+                let mut b: Builder = Builder::new(64);
+                let mut funcs = Vec::new();
+                let mut declared = Vec::new();
+                let helper = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::I64)]);
+                let entry = b.create_block(BlockKind::Normal);
+                if item == ItemKey(1) {
+                    assert_eq!(name, b"main");
+                    let main = b.sig(Conv::C, Variadic::No, &[], &[]);
+                    b.set_signature(main);
+                    b.begin(entry);
+                    let target = b.reference(RefKind::Func, 0);
+                    let result = b.call(Flags::NONE, target, helper, &[]);
+                    let expected = b.iconst(Ty::I64, 42);
+                    let equal = b.icmp(IntCond::Eq, result, expected);
+                    b.assume(equal);
+                    b.ret(&[]);
+                    funcs.push(BuiltCallee::Symbol(fn_symbol_of_name(b"answer")));
+                    let mut bytes = Vec::new();
+                    bytes.extend_from_slice(b"answer");
+                    declared.push((ItemKey(2), bytes));
+                } else {
+                    assert_eq!(item, ItemKey(2));
+                    assert_eq!(name, b"answer");
+                    b.set_signature(helper);
+                    b.begin(entry);
+                    let value = b.iconst(Ty::I64, 42);
+                    b.ret(&[value]);
+                }
+                Ok(Some((verified_body(b, funcs), declared)))
+            })?
+        else {
+            panic!("expected complete AIR")
+        };
         assert_eq!(visited, 2);
         assert!(facts.stage_b_air_complete);
         assert_eq!(facts.functions, 2);
         assert_eq!(facts.instructions, 7);
         let mut gate = FastRunGate::new(FastRunPolicy::auto_default());
         let result = gate.run_or_handoff(&facts, Some(&program.entry()))?;
-        assert!(matches!(result, FastRunExecution::CompletedInproc { exit_code: 0, return_count: 0, .. }));
+        assert!(matches!(
+            result,
+            FastRunExecution::CompletedInproc { exit_code: 0, return_count: 0, .. }
+        ));
         assert_eq!(gate.metrics().inproc_hits, 1);
         assert_eq!(gate.metrics().native_handoffs, 0);
         Ok(())
@@ -1046,20 +1066,19 @@ mod tests {
     ///    `had_side_effects == false`, exact `OutOfFuel` reason recorded).
     #[test]
     fn fast_run_gate_inproc_hit_vs_ffi_and_out_of_fuel_handoffs() -> Result<(), FastRunError> {
-
         // 1. Eligible 1-shot Stage-B program executes in-process with zero clonefile / execve.
         let add_fn = build_stage_b_add();
         let add_args = [SimVal::Scalar(19), SimVal::Scalar(23)];
-        let entry = StageBEntry {
-            view: add_fn.view(),
-            args: &add_args,
-            callees: &NoCallees,
-        };
+        let entry = StageBEntry { view: add_fn.view(), args: &add_args, callees: &NoCallees };
         let mut gate = FastRunGate::new(FastRunPolicy::auto_default());
-        let exec = gate
-            .run_or_handoff(&eligible_facts(), Some(&entry))?;
+        let exec = gate.run_or_handoff(&eligible_facts(), Some(&entry))?;
         match exec {
-            FastRunExecution::CompletedInproc { exit_code, return_values, return_count, report } => {
+            FastRunExecution::CompletedInproc {
+                exit_code,
+                return_values,
+                return_count,
+                report,
+            } => {
                 assert_eq!(exit_code, 42);
                 assert_eq!(return_count, 1);
                 assert_eq!(return_values[0], 42);
@@ -1078,8 +1097,7 @@ mod tests {
         let mut ffi_facts = eligible_facts();
         ffi_facts.has_native_ffi = true;
         let mut ffi_gate = FastRunGate::new(FastRunPolicy::auto_default());
-        let ffi_exec = ffi_gate
-            .run_or_handoff(&ffi_facts, Some(&entry))?;
+        let ffi_exec = ffi_gate.run_or_handoff(&ffi_facts, Some(&entry))?;
         assert_eq!(
             ffi_exec,
             FastRunExecution::HandoffToNative {
@@ -1097,19 +1115,12 @@ mod tests {
         // 3. Tight-fuel loop hits OutOfFuel and deterministically hands off with zero side effects.
         let loop_fn = build_stage_b_loop();
         let loop_args = [SimVal::Scalar(1_000)];
-        let loop_entry = StageBEntry {
-            view: loop_fn.view(),
-            args: &loop_args,
-            callees: &NoCallees,
-        };
-        let tight_policy = FastRunPolicy {
-            mode: FastRunMode::Auto,
-            max_steps: 40,
-            max_call_depth: 16,
-        };
+        let loop_entry =
+            StageBEntry { view: loop_fn.view(), args: &loop_args, callees: &NoCallees };
+        let tight_policy =
+            FastRunPolicy { mode: FastRunMode::Auto, max_steps: 40, max_call_depth: 16 };
         let mut fuel_gate = FastRunGate::new(tight_policy);
-        let fuel_exec = fuel_gate
-            .run_or_handoff(&eligible_facts(), Some(&loop_entry))?;
+        let fuel_exec = fuel_gate.run_or_handoff(&eligible_facts(), Some(&loop_entry))?;
         match fuel_exec {
             FastRunExecution::HandoffToNative {
                 reason: NativeHandoffReason::OutOfFuel { steps_executed, max_steps },
@@ -1121,7 +1132,11 @@ mod tests {
             }
             other => panic!("expected HandoffToNative(OutOfFuel), got {other:?}"),
         }
-        assert_eq!(fuel_gate.metrics().inproc_hits, 0, "causal: OutOfFuel must not count as inproc hit");
+        assert_eq!(
+            fuel_gate.metrics().inproc_hits,
+            0,
+            "causal: OutOfFuel must not count as inproc hit"
+        );
         assert_eq!(fuel_gate.metrics().native_handoffs, 1);
 
         // 4. ForceInproc refuses ineligible or OutOfFuel runs loudly (Rule 3).
@@ -1150,16 +1165,20 @@ mod tests {
             let ret_ins = 0xD65F_03C0u32;
             emitted.code.extend_from_slice(&mov_w0.to_le_bytes());
             emitted.code.extend_from_slice(&ret_ins.to_le_bytes());
-            let sealed = seal_record(emitted).unwrap_or_else(|err| panic!("seal AArch64 leaf record: {err:?}"));
+            let sealed = seal_record(emitted)
+                .unwrap_or_else(|err| panic!("seal AArch64 leaf record: {err:?}"));
             encode_record(&sealed)
         };
         let main_rec_bytes = make_a64_leaf_record(0);
         let helper_v1_bytes = make_a64_leaf_record(7);
         let helper_v2_bytes = make_a64_leaf_record(99);
 
-        let main_view = read_record(main_rec_bytes.as_slice()).unwrap_or_else(|err| panic!("read main record: {err:?}"));
-        let helper_v1_view = read_record(helper_v1_bytes.as_slice()).unwrap_or_else(|err| panic!("read helper v1 record: {err:?}"));
-        let helper_v2_view = read_record(helper_v2_bytes.as_slice()).unwrap_or_else(|err| panic!("read helper v2 record: {err:?}"));
+        let main_view = read_record(main_rec_bytes.as_slice())
+            .unwrap_or_else(|err| panic!("read main record: {err:?}"));
+        let helper_v1_view = read_record(helper_v1_bytes.as_slice())
+            .unwrap_or_else(|err| panic!("read helper v1 record: {err:?}"));
+        let helper_v2_view = read_record(helper_v2_bytes.as_slice())
+            .unwrap_or_else(|err| panic!("read helper v2 record: {err:?}"));
 
         let fns = [
             RecordFunction { symbol: main_sym, record: main_view, tier: Tier::Fast },
@@ -1186,8 +1205,10 @@ mod tests {
         let (_, maybe_slots) = export_records_with_slots(&prog, Platform::MacosArm64, &mut image)
             .unwrap_or_else(|err| panic!("baseline Mach-O export with BLZSLT01 slots: {err:?}"));
         let Some(baseline_slots) = maybe_slots else { panic!("expected a baseline SlotTable") };
-        let encoded_slots = baseline_slots.encode().unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
-        let decoded_slots = SlotTable::decode(encoded_slots.as_slice()).unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
+        let encoded_slots =
+            baseline_slots.encode().unwrap_or_else(|err| panic!("encode BLZSLT01: {err:?}"));
+        let decoded_slots = SlotTable::decode(encoded_slots.as_slice())
+            .unwrap_or_else(|err| panic!("decode BLZSLT01: {err:?}"));
 
         // Patch 1 dirty function (`helper_sym` v1 -> v2) while passing unchanged `main_sym` too.
         let mut metrics = FastRunMetrics::default();
@@ -1206,12 +1227,17 @@ mod tests {
                 skipped_clonefile,
                 updated_slots,
             } => {
-                assert_eq!(patched_slots, 1, "causal: only the 1 dirty function slot must be patched");
+                assert_eq!(
+                    patched_slots, 1,
+                    "causal: only the 1 dirty function slot must be patched"
+                );
                 assert!(bytes_written > 0 && bytes_written < image.len());
                 assert!(skipped_clonefile, "causal: in-place slot patch must skip clonefile");
                 updated_slots
             }
-            DirtySlotPatchOutcome::AlreadyUpToDate => panic!("expected PatchedInPlace, got AlreadyUpToDate"),
+            DirtySlotPatchOutcome::AlreadyUpToDate => {
+                panic!("expected PatchedInPlace, got AlreadyUpToDate")
+            }
             DirtySlotPatchOutcome::RequiresFullLink { reason } => {
                 panic!("unexpected RequiresFullLink for same-size 1-fn edit: {reason}")
             }
@@ -1238,7 +1264,9 @@ mod tests {
             &[(main_sym, main_view), (helper_sym, helper_v2_view)],
             &mut metrics,
         )
-        .unwrap_or_else(|err| panic!("image mismatch degrades cleanly to RequiresFullLink: {err:?}"));
+        .unwrap_or_else(|err| {
+            panic!("image mismatch degrades cleanly to RequiresFullLink: {err:?}")
+        });
         assert!(matches!(
             mismatched,
             DirtySlotPatchOutcome::RequiresFullLink { reason: DeltaRefusal::ImageMismatch }

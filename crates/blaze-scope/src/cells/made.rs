@@ -52,7 +52,10 @@ fn textual_table<'n, N: crate::Name>(scope: &'n ScopeBuilder<N>) -> Option<Links
     let mut places: BTreeMap<[u8; 16], Vec<u32>> = BTreeMap::new();
     // tables checks the textual length before assigning positions.
     for (i, t) in (0..u32::MAX).zip(scope.textual.iter()) {
-        places.entry(cell_key(Namespace::Macros, t.name.as_ref()).0).or_insert_with(|| Vec::new()).push(i);
+        places
+            .entry(cell_key(Namespace::Macros, t.name.as_ref()).0)
+            .or_insert_with(|| Vec::new())
+            .push(i);
     }
     let def_of = |t: &TextualDef<N>| Def { key: t.def, kind: DefKind::Macro(t.shapes) };
     let mut b = LinksBuilder::new(scope.module, Table::Textual);
@@ -79,7 +82,14 @@ fn textual_table<'n, N: crate::Name>(scope: &'n ScopeBuilder<N>) -> Option<Links
                 let end = marks.partition_point(|m| m.0 <= pair[1]);
                 let t = &scope.textual[j as usize];
                 for &(_, child) in &marks[start..end] {
-                    b.textual(textual_cut_key(child, t.name.as_ref()).0, t.name.as_ref(), def_of(t), t.expansion, j, at[0]);
+                    b.textual(
+                        textual_cut_key(child, t.name.as_ref()).0,
+                        t.name.as_ref(),
+                        def_of(t),
+                        t.expansion,
+                        j,
+                        at[0],
+                    );
                 }
             }
         }
@@ -121,9 +131,19 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         let can = || ids.iter().copied().filter(move |&j| self.import_namespaces(j).contains(&ns));
         let binds = |j: ItemId| match &self.items[j as usize].outcome {
             Some(Outcome::Named(b)) => Some(b[ns_at(ns)].is_some()),
-            Some(Outcome::Glob(_) | Outcome::Failed(_) | Outcome::Outside | Outcome::Called(_) | Outcome::Inert) | None => None,
+            Some(
+                Outcome::Glob(_)
+                | Outcome::Failed(_)
+                | Outcome::Outside
+                | Outcome::Called(_)
+                | Outcome::Inert,
+            )
+            | None => None,
         };
-        can().find(|&j| binds(j) == Some(true)).or_else(|| can().find(|&j| binds(j).is_none())).or_else(|| can().next())
+        can()
+            .find(|&j| binds(j) == Some(true))
+            .or_else(|| can().find(|&j| binds(j).is_none()))
+            .or_else(|| can().next())
     }
 
     /// The path kind a row holds for import `j`: as written, except in or below a block, where a
@@ -141,7 +161,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         let n = match it.kind {
             PathKind::SelfMod => 0,
             PathKind::Super(n) => n,
-            PathKind::Plain | PathKind::Crate | PathKind::Abs | PathKind::DollarCrate(_) => return Ok(it.kind),
+            PathKind::Plain | PathKind::Crate | PathKind::Abs | PathKind::DollarCrate(_) => {
+                return Ok(it.kind);
+            }
         };
         if self.lexical_glob(j) {
             return Ok(it.kind);
@@ -150,13 +172,18 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         // the chain after encoding, even when there are more than 255 physical levels.
         let depth = self.modules[it.module as usize].depth;
         let steps = match self.up(it.module, n) {
-            Some(to) => depth.checked_sub(self.modules[to as usize].depth).ok_or(BuildError::Disagrees { table: "links", what: "invalid ancestor depth" })?,
+            Some(to) => depth
+                .checked_sub(self.modules[to as usize].depth)
+                .ok_or(BuildError::Disagrees { table: "links", what: "invalid ancestor depth" })?,
             None => depth,
         };
         match u8::try_from(steps) {
             Ok(0) => Ok(PathKind::SelfMod),
             Ok(steps) => Ok(PathKind::Super(steps)),
-            Err(_) => Err(BuildError::Disagrees { table: "links", what: "physical module depth does not fit a super path" }),
+            Err(_) => Err(BuildError::Disagrees {
+                table: "links",
+                what: "physical module depth does not fit a super path",
+            }),
         }
     }
 
@@ -171,7 +198,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         visit: &mut dyn FnMut(Tables<'_>) -> Result<(), BuildError>,
     ) -> Result<(), TablesError> {
         let ix = self.write_index().map_err(|module| TablesError {
-            module, error: BuildError::TooLarge { table: "textual cut" },
+            module,
+            error: BuildError::TooLarge { table: "textual cut" },
         })?;
         let mut anon: Vec<Vec<ItemId>> = Vec::with_capacity(self.modules.len());
         for _ in 0..self.modules.len() {
@@ -180,7 +208,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         for (j, it) in self.items.iter().enumerate() {
             if it.call.is_none() && !it.glob && it.binds.is_none() {
                 anon[it.module as usize].push(ItemId::try_from(j).map_err(|_| TablesError {
-                    module: self.modules[it.module as usize].key, error: BuildError::TooLarge { table: "anonymous import" },
+                    module: self.modules[it.module as usize].key,
+                    error: BuildError::TooLarge { table: "anonymous import" },
                 })?);
             }
         }
@@ -198,7 +227,10 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             let mut tables = { self.module_tables(m, &anon[m as usize]) }
                 .map_err(|error| TablesError { module: key, error })?;
             if let Some((s, _)) = scope.as_ref() {
-                u32::try_from(s.textual.len()).map_err(|_| TablesError { module: key, error: BuildError::TooLarge { table: "textual" } })?;
+                u32::try_from(s.textual.len()).map_err(|_| TablesError {
+                    module: key,
+                    error: BuildError::TooLarge { table: "textual" },
+                })?;
                 tables.textual = textual_table(&s);
             }
             visit(tables).map_err(|error| TablesError { module: key, error })?;
@@ -229,7 +261,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     continue;
                 }
             }
-            let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
+            let table = if depth == 0 {
+                &mut outline
+            } else {
+                made.get_or_insert_with(|| links(Table::Made))
+            };
             table.def(cell, ns, name, def, vis, origin, depth);
             if ns == Namespace::Types && def.kind == DefKind::Trait {
                 imports.trait_in_scope(def.key);
@@ -248,8 +284,21 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 }
                 let it = &self.items[j as usize];
                 let depth = self.depth_u16(it.at);
-                let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-                table.path(cell, ns, name, self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, Origin::Import, depth);
+                let table = if depth == 0 {
+                    &mut outline
+                } else {
+                    made.get_or_insert_with(|| links(Table::Made))
+                };
+                table.path(
+                    cell,
+                    ns,
+                    name,
+                    self.table_kind(j)?,
+                    it.segments.iter().map(|s| s.as_ref()),
+                    it.vis,
+                    Origin::Import,
+                    depth,
+                );
             }
             for &j in ids.iter() {
                 let it = &self.items[j as usize];
@@ -276,19 +325,40 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         for &j in md.glob_items.iter() {
             let it = &self.items[j as usize];
             let depth = self.depth_u16(it.at);
-            let table = if depth == 0 { &mut outline } else { made.get_or_insert_with(|| links(Table::Made)) };
-            table.glob_path(self.table_kind(j)?, it.segments.iter().map(|s| s.as_ref()), it.vis, depth);
+            let table = if depth == 0 {
+                &mut outline
+            } else {
+                made.get_or_insert_with(|| links(Table::Made))
+            };
+            table.glob_path(
+                self.table_kind(j)?,
+                it.segments.iter().map(|s| s.as_ref()),
+                it.vis,
+                depth,
+            );
             match (md.edges.get(&it.index), it.outcome) {
                 (Some(&(source, _)), _) => imports.glob_source(self.modules[source as usize].key),
                 (None, Some(Outcome::Failed(why))) => imports.finding(it.index, it.seg, why),
-                (None, None | Some(Outcome::Named(_) | Outcome::Glob(_) | Outcome::Outside | Outcome::Called(_) | Outcome::Inert)) => imports.undecided(),
+                (
+                    None,
+                    None
+                    | Some(
+                        Outcome::Named(_)
+                        | Outcome::Glob(_)
+                        | Outcome::Outside
+                        | Outcome::Called(_)
+                        | Outcome::Inert,
+                    ),
+                ) => imports.undecided(),
             }
         }
         for &j in anon.iter() {
             let it = &self.items[j as usize];
             match it.outcome {
                 Some(Outcome::Named(b)) => {
-                    if let Some((def, _)) = b[ns_at(Namespace::Types)].filter(|(def, _)| def.kind == DefKind::Trait) {
+                    if let Some((def, _)) =
+                        b[ns_at(Namespace::Types)].filter(|(def, _)| def.kind == DefKind::Trait)
+                    {
                         imports.trait_in_scope(def.key);
                     }
                 }
@@ -297,13 +367,6 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 Some(Outcome::Glob(_) | Outcome::Called(_) | Outcome::Inert) => {}
             }
         }
-        Ok(Tables {
-            module: md.key,
-            outline,
-            made,
-            imports,
-            textual: None,
-            exported,
-        })
+        Ok(Tables { module: md.key, outline, made, imports, textual: None, exported })
     }
 }

@@ -30,9 +30,9 @@
 use std::vec::Vec;
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{ZirBodyView, form as lf};
 use blaze_surface::Range;
 use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
+use blaze_zir::body::{ZirBodyView, form as lf};
 
 use super::heads_regions::Scope;
 use super::keys::opaque_key;
@@ -63,7 +63,14 @@ pub(crate) fn of_alias(index: u32) -> bool {
 /// alias's own generic parameters (`generics` of them, the const ones `consts` by index, as
 /// heads.rs `own_generics` lists them). Empty for an alias that writes no `impl`. The list is
 /// the `Env::anon` the alias's type is built with, so each `impl` is its opaque.
-pub(super) fn alias_opaques(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: lf::TypeId, alias: ItemKey, generics: u32, consts: &[(u32, PTy)]) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
+pub(super) fn alias_opaques(
+    tys: &mut PortableTys<'_>,
+    v: &ZirBodyView<'_>,
+    t: lf::TypeId,
+    alias: ItemKey,
+    generics: u32,
+    consts: &[(u32, PTy)],
+) -> Result<Vec<(lf::TypeId, PTy)>, Why> {
     let mut written: Vec<lf::TypeId> = Vec::new();
     // A type macro in the alias's type is expanded by its own reader (pattern_ty.rs
     // `macro_ty`), which refuses an `impl` its expansion writes by name: only the `impl`s
@@ -75,7 +82,10 @@ pub(super) fn alias_opaques(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: l
     }
     let identity = identity(tys, generics, consts)?;
     for (j, &at) in written.iter().enumerate() {
-        let j = u32::try_from(j).ok().filter(|&j| j < ALIAS_OPAQUE).ok_or(Why::Unsupported(TOO_MANY, Range::new(0, 0)))?;
+        let j = u32::try_from(j)
+            .ok()
+            .filter(|&j| j < ALIAS_OPAQUE)
+            .ok_or(Why::Unsupported(TOO_MANY, Range::new(0, 0)))?;
         out.push((at, intern(tys, PNode::Opaque(opaque_key(alias, j), identity))?));
     }
     Ok(out)
@@ -87,7 +97,11 @@ pub(super) fn alias_opaques(tys: &mut PortableTys<'_>, v: &ZirBodyView<'_>, t: l
 fn identity(tys: &mut PortableTys<'_>, generics: u32, consts: &[(u32, PTy)]) -> Result<List, Why> {
     let mut l: Vec<PTy> = Vec::with_capacity((generics as usize).min(1024));
     for i in 0..generics {
-        let node = if consts.iter().any(|&(c, _)| c == i) { PNode::ConstParam(i) } else { PNode::Param(i) };
+        let node = if consts.iter().any(|&(c, _)| c == i) {
+            PNode::ConstParam(i)
+        } else {
+            PNode::Param(i)
+        };
         l.push(intern(tys, node)?);
     }
     intern_list(tys, &l)
@@ -120,7 +134,10 @@ pub(super) fn alias_opaque_preds<'n, H: Heads, S: NamesSource<'n>>(
     let mut out: Vec<AliasOpaque> = Vec::with_capacity(opaques.len());
     for (j, &entry) in opaques.iter().enumerate() {
         // `alias_opaques` numbered them below `ALIAS_OPAQUE`.
-        let j = u32::try_from(j).ok().filter(|&j| j < ALIAS_OPAQUE).ok_or(Why::Unsupported(TOO_MANY, Range::new(0, 0)))?;
+        let j = u32::try_from(j)
+            .ok()
+            .filter(|&j| j < ALIAS_OPAQUE)
+            .ok_or(Why::Unsupported(TOO_MANY, Range::new(0, 0)))?;
         let mut preds = Preds::new_in(scope.clone());
         b.impl_bounds(tys, env, v, &[entry], sized, &mut preds)?;
         out.push(AliasOpaque { key: opaque_key(alias, j), index: ALIAS_OPAQUE | j, preds });
@@ -154,10 +171,14 @@ impl DefinerMiss {
     pub(crate) fn form(self) -> &'static str {
         match self {
             DefinerMiss::NotAnswered => "this front end does not find a type alias's defining fn",
-            DefinerMiss::NoLibraryKey => "the type alias has no library key: it is no item the names hold",
+            DefinerMiss::NoLibraryKey => {
+                "the type alias has no library key: it is no item the names hold"
+            }
             DefinerMiss::NoCrate => "the names source holds no crate for the type alias",
             DefinerMiss::NotRead => "the type alias's crate's items were not read",
-            DefinerMiss::NoDefiner => "no fn of the type alias's crate writes `#[define_opaque(..)]` naming it (a fn in a body or an impl is not searched yet)",
+            DefinerMiss::NoDefiner => {
+                "no fn of the type alias's crate writes `#[define_opaque(..)]` naming it (a fn in a body or an impl is not searched yet)"
+            }
         }
     }
 }
@@ -179,7 +200,11 @@ impl DefinerMiss {
 /// crate per command ([`Definers`] keeps the crate's answer): N aliases of one crate cost one
 /// read of its fns, and the memo holds one row per `#[define_opaque]` path that names a type.
 /// It runs only when a layout meets an alias's opaque.
-pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers, names: S, alias: LibKey) -> Result<LibKey, DefinerMiss> {
+pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(
+    definers: &Definers,
+    names: S,
+    alias: LibKey,
+) -> Result<LibKey, DefinerMiss> {
     let krate = names.crate_of(alias).ok_or(DefinerMiss::NoCrate)?;
     let mut crates = definers.crates.borrow_mut();
     let at = match crates.iter().position(|row| row.0 == krate) {
@@ -198,13 +223,11 @@ pub(crate) fn defining_fn<'n, S: NamesSource<'n>>(definers: &Definers, names: S,
 /// One per command, held by the program (program.rs `Front2Program`, lazy `LazyProgram`).
 pub(crate) struct Definers {
     crates: core::cell::RefCell<Vec<(usize, Result<Vec<(LibKey, LibKey)>, DefinerMiss>)>>,
-
 }
 
 impl Definers {
     /// No crate read yet.
     pub(crate) fn new() -> Definers {
-
         Definers { crates: core::cell::RefCell::new(Vec::new()) }
     }
 
@@ -215,7 +238,10 @@ impl Definers {
 
 /// Every fn of crate `krate` (in key order, `each_item`) with each type its `#[define_opaque]`
 /// paths name; a type named by two fns keeps the first.
-fn crate_definers<'n, S: NamesSource<'n>>(names: S, krate: usize) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
+fn crate_definers<'n, S: NamesSource<'n>>(
+    names: S,
+    krate: usize,
+) -> Result<Vec<(LibKey, LibKey)>, DefinerMiss> {
     let mut rows: Vec<(LibKey, LibKey)> = Vec::new();
     let read = names.each_item(krate, &mut |key, module| {
         if names.kind_of_item(key) != Some(blaze_surface::ItemKind::Function) {
@@ -247,7 +273,10 @@ fn named_type<'n, S: NamesSource<'n>>(names: S, module: LibKey, path: &str) -> O
     let mut held: [&str; MOST_SEGMENTS] = [""; MOST_SEGMENTS];
     let mut len = 0usize;
     for s in path.split("::").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        if len == MOST_SEGMENTS || s.contains(['<', '>', '$', ' ']) || (len > 0 && matches!(s, "crate" | "self")) {
+        if len == MOST_SEGMENTS
+            || s.contains(['<', '>', '$', ' '])
+            || (len > 0 && matches!(s, "crate" | "self"))
+        {
             return None;
         }
         *held.get_mut(len)? = s;
@@ -310,10 +339,20 @@ mod tests {
     /// backtrace.rs:435 `#[define_opaque(LazyResolve)]`.
     #[test]
     fn a_define_opaque_attribute_lists_its_paths() {
-        let paths = |t: &'static str| define_opaque_paths(t).map(str::trim).collect::<std::vec::Vec<_>>();
-        assert_eq!(paths("#[define_opaque(LazyResolve)]\npub(super) fn lazy_resolve() {}"), ["LazyResolve"]);
-        assert_eq!(paths("# [ define_opaque ( a::B , super::C, ) ]\nfn f() {}"), ["a::B", "super::C"]);
-        assert_eq!(paths("#[inline]\n#[define_opaque(A)]\n#[define_opaque(crate::B)]\nfn f() {}"), ["A", "crate::B"]);
+        let paths =
+            |t: &'static str| define_opaque_paths(t).map(str::trim).collect::<std::vec::Vec<_>>();
+        assert_eq!(
+            paths("#[define_opaque(LazyResolve)]\npub(super) fn lazy_resolve() {}"),
+            ["LazyResolve"]
+        );
+        assert_eq!(
+            paths("# [ define_opaque ( a::B , super::C, ) ]\nfn f() {}"),
+            ["a::B", "super::C"]
+        );
+        assert_eq!(
+            paths("#[inline]\n#[define_opaque(A)]\n#[define_opaque(crate::B)]\nfn f() {}"),
+            ["A", "crate::B"]
+        );
         // The twins: no attribute.
         assert!(paths("/// see define_opaque(A)\nfn f() { define_opaque!(A); }").is_empty());
         assert!(paths("fn f() {}").is_empty());

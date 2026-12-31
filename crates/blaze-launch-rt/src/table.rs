@@ -42,10 +42,20 @@ use crate::{arch, sys};
 #[derive(Debug)]
 pub enum Told {
     /// A thread will begin, its parent having loaded `epoch`.
-    Began { thread: Thread, epoch: u64 },
-    Ended { thread: Thread },
+    Began {
+        thread: Thread,
+        epoch: u64,
+    },
+    Ended {
+        thread: Thread,
+    },
     /// A thread's stack as it was after the thread loaded `epoch`.
-    Report { thread: Thread, epoch: u64, frames: Vec<Frame>, complete: bool },
+    Report {
+        thread: Thread,
+        epoch: u64,
+        frames: Vec<Frame>,
+        complete: bool,
+    },
 }
 
 /// What the control thread's queue holds.
@@ -54,7 +64,11 @@ pub enum Event {
     Thread(Told),
     /// A stub fired: `thread` waits in row `row` of the stub waiters for `slot`'s code, and
     /// is answered once, through `Waiters::answer` (stub_wait.rs).
-    Need { slot: Slot, thread: Thread, row: u32 },
+    Need {
+        slot: Slot,
+        thread: Thread,
+        row: u32,
+    },
     /// One frame's item from the daemon.
     Frame(Box<[u8]>),
     /// The daemon's socket ended, and why.
@@ -235,8 +249,15 @@ impl Shared {
     }
 
     #[cfg(unix)]
-    pub(crate) fn add_bundle_cold(&mut self, slot: Slot, symbol: [u8; 32]) -> Result<(), RunModeError> {
-        let cold = self.bundle_cold.as_mut().ok_or(RunModeError::BootImage { why: "missing bundle resolver context" })?;
+    pub(crate) fn add_bundle_cold(
+        &mut self,
+        slot: Slot,
+        symbol: [u8; 32],
+    ) -> Result<(), RunModeError> {
+        let cold = self
+            .bundle_cold
+            .as_mut()
+            .ok_or(RunModeError::BootImage { why: "missing bundle resolver context" })?;
         cold.push((slot, symbol));
         Ok(())
     }
@@ -268,9 +289,9 @@ impl Shared {
         }
         // The launch protocol names one native library. Never mix a previous
         // list's count with a new address or lose the loader's record identity.
-        self.native_inits.set(loaded).map_err(|duplicate| crate::native_lib::NativeError::Twice {
-            record: duplicate.record,
-        })
+        self.native_inits
+            .set(loaded)
+            .map_err(|duplicate| crate::native_lib::NativeError::Twice { record: duplicate.record })
     }
 
     /// Only the initializer itself may resolve another stub before completion.
@@ -282,14 +303,23 @@ impl Shared {
             return;
         }
         let owner = crate::wide(CURRENT.as_ptr().addr()) | INIT_RUNNING;
-        let mut observed = match state.compare_exchange(INIT_PENDING, owner, Ordering::AcqRel, Ordering::Acquire) {
+        let mut observed = match state.compare_exchange(
+            INIT_PENDING,
+            owner,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
             Ok(_) => {
                 // Unwinding publishes failure too. Never retry a partially run list.
                 let mut guard = NativeInitGuard { state, outcome: INIT_FAILED };
                 #[cfg(target_os = "macos")]
                 let result = {
                     let argv = self.guest_argv.load(Ordering::Acquire);
-                    crate::native_lib::run_inits_with(loaded, self.guest_argc.load(Ordering::Relaxed), argv)
+                    crate::native_lib::run_inits_with(
+                        loaded,
+                        self.guest_argc.load(Ordering::Relaxed),
+                        argv,
+                    )
                 };
                 #[cfg(not(target_os = "macos"))]
                 let result = crate::native_lib::run_inits(loaded);
@@ -311,7 +341,13 @@ impl Shared {
             if observed == INIT_FAILED {
                 stop(slot, "a lazily loaded native library initializer failed");
             }
-            match stub_wait::wait_word("lazy native initializers", state, observed, deadline, &clock) {
+            match stub_wait::wait_word(
+                "lazy native initializers",
+                state,
+                observed,
+                deadline,
+                &clock,
+            ) {
                 Ok(Waited::Ready(())) => {}
                 Ok(Waited::Deadline) => {
                     if state.load(Ordering::Acquire) == observed {
@@ -382,7 +418,6 @@ impl Shared {
         self.ring();
     }
 
-
     /// Rings the control thread's bell: for what [`Shared::push`] queued, and for a row a stub
     /// pushed onto the waiters' ring. An atomic add and a kernel wake: what a stub in a signal
     /// handler may call.
@@ -398,7 +433,11 @@ impl Shared {
         if let Some(event) = self.queue.pop() {
             return Some(event);
         }
-        self.waiters.popped().map(|it| Event::Need { slot: Slot(it.slot), thread: Thread(it.thread), row: it.row })
+        self.waiters.popped().map(|it| Event::Need {
+            slot: Slot(it.slot),
+            thread: Thread(it.thread),
+            row: it.row,
+        })
     }
 
     /// How long the control thread sleeps before it looks again with nothing rung: a look,
@@ -492,7 +531,13 @@ impl Shared {
 
     /// Bounded kernel wait on `word` until its value differs from `before` or `timeout` elapses
     /// (Rule 18 bounded; shared by teardown flush and control-thread quiesce).
-    fn wait_until_changed(&self, what: &'static str, word: &AtomicU64, before: u64, timeout: core::time::Duration) -> bool {
+    fn wait_until_changed(
+        &self,
+        what: &'static str,
+        word: &AtomicU64,
+        before: u64,
+        timeout: core::time::Duration,
+    ) -> bool {
         let clock = Monotonic::new();
         let deadline = Deadline::after(clock.now(), timeout);
         while word.load(Ordering::Acquire) == before {
@@ -635,7 +680,8 @@ impl ControlSlot {
     fn claim(&'static self, shared: &Arc<Shared>) -> &'static Self {
         let raw = Arc::into_raw(Arc::clone(shared)).cast_mut();
         let mut slot = self;
-        while slot.shared
+        while slot
+            .shared
             .compare_exchange(core::ptr::null_mut(), raw, Ordering::Release, Ordering::Relaxed)
             .is_err()
         {
@@ -673,7 +719,9 @@ pub fn register_exit_quiesce() {
                 )
             };
             if rc != 0 {
-                stub_wait::Line::new().text("blaze: __cxa_atexit refused the control teardown hook\n").stop();
+                stub_wait::Line::new()
+                    .text("blaze: __cxa_atexit refused the control teardown hook\n")
+                    .stop();
             }
         });
     }
@@ -824,7 +872,13 @@ fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
     // SAFETY: the OS validates the source address. Both output buffers
     // are live, exclusive and correctly sized for this synchronous copy.
     let success = unsafe {
-        ReadProcessMemory(windows_sys::Win32::System::Threading::GetCurrentProcess(), source, bytes.as_mut_ptr().cast(), N, &mut copied)
+        ReadProcessMemory(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
+            source,
+            bytes.as_mut_ptr().cast(),
+            N,
+            &mut copied,
+        )
     };
     (success != 0 && copied == N).then_some(bytes)
 }
@@ -881,14 +935,18 @@ pub(crate) fn walk(area: &Range<usize>, frames: &mut std::vec::Vec<Frame>) -> bo
             }
             let mut image_base: u64 = 0;
             // SAFETY: `image_base` and `history` are valid writable stack outputs.
-            let func = unsafe { RtlLookupFunctionEntry(rip, &raw mut image_base, &raw mut history) };
+            let func =
+                unsafe { RtlLookupFunctionEntry(rip, &raw mut image_base, &raw mut history) };
             if func.is_null() {
                 // Leaf function (no `.pdata` entry): return address sits at `[rsp]`.
                 let Ok(rsp_usize) = usize::try_from(rsp) else {
                     return false;
                 };
                 let aligned = rsp_usize % core::mem::align_of::<usize>() == 0;
-                if !aligned || rsp_usize < low || rsp_usize > high.saturating_sub(size_of::<usize>()) {
+                if !aligned
+                    || rsp_usize < low
+                    || rsp_usize > high.saturating_sub(size_of::<usize>())
+                {
                     return false;
                 }
                 let Some(ret) = read_word(rsp) else {
@@ -1016,7 +1074,9 @@ impl Drop for ErrnoGuard {
             *self.ptr = self.saved;
         }
         #[cfg(windows)]
-        unsafe { windows_sys::Win32::Foundation::SetLastError(self.saved) };
+        unsafe {
+            windows_sys::Win32::Foundation::SetLastError(self.saved)
+        };
     }
 }
 
@@ -1177,7 +1237,8 @@ mod tests {
 
     fn test_shared() -> Shared {
         crate::stub_wait::tests::direct();
-        let waiters = Waiters::reserve(core::num::NonZeroU32::new(8).expect("non-zero")).expect("reserve waiters");
+        let waiters = Waiters::reserve(core::num::NonZeroU32::new(8).expect("non-zero"))
+            .expect("reserve waiters");
         Shared::new(0, 0, 0, 0, 0..0, waiters)
     }
 
@@ -1208,7 +1269,11 @@ mod tests {
                 loop {
                     match shared.wait() {
                         Event::Stop => break,
-                        Event::Thread(_) | Event::Need { .. } | Event::Frame(_) | Event::Closed(_) | Event::Flush => {}
+                        Event::Thread(_)
+                        | Event::Need { .. }
+                        | Event::Frame(_)
+                        | Event::Closed(_)
+                        | Event::Flush => {}
                     }
                 }
             });
@@ -1235,8 +1300,8 @@ mod tests {
     #[test]
     fn adopted_main_deferred_keeps_mutator_alive_across_pthread_dtors() {
         use blaze_core::wait::Clock as _;
-        use libc as thread;
         use core::ffi::c_void;
+        use libc as thread;
 
         struct DtorProbe {
             seen_current: AtomicU64,
@@ -1251,9 +1316,16 @@ mod tests {
             let probe = unsafe { &*raw.cast::<DtorProbe>() };
             probe.seen_current.store(CURRENT.get(), Ordering::Release);
             let clock = blaze_core::wait::Monotonic::new();
-            let deadline = blaze_core::wait::Deadline::after(clock.now(), Duration::from_millis(20));
+            let deadline =
+                blaze_core::wait::Deadline::after(clock.now(), Duration::from_millis(20));
             let ok = matches!(
-                crate::stub_wait::wait_word("deferred-mutator-dtor-wait", &probe.word, 0, deadline, &clock),
+                crate::stub_wait::wait_word(
+                    "deferred-mutator-dtor-wait",
+                    &probe.word,
+                    0,
+                    deadline,
+                    &clock
+                ),
                 Ok(blaze_core::wait::Waited::Ready(()))
             );
             probe.wait_ok.store(ok, Ordering::Release);
@@ -1291,7 +1363,10 @@ mod tests {
 
         let seen = probe.seen_current.load(Ordering::Acquire);
         assert_ne!(seen, 0, "guest pthread destructor must run while Mutator is still active");
-        assert!(probe.wait_ok.load(Ordering::Acquire), "wait_word during pthread destructor must succeed");
+        assert!(
+            probe.wait_ok.load(Ordering::Acquire),
+            "wait_word during pthread destructor must succeed"
+        );
 
         let mut saw_ended = false;
         while let Some(ev) = shared.next() {
@@ -1299,6 +1374,9 @@ mod tests {
                 saw_ended = true;
             }
         }
-        assert!(saw_ended, "deferred Mutator must queue Told::Ended before entry thread join returns");
+        assert!(
+            saw_ended,
+            "deferred Mutator must queue Told::Ended before entry thread join returns"
+        );
     }
 }

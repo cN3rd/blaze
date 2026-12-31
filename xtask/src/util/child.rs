@@ -105,7 +105,9 @@ pub(crate) fn kill_and_reap(child: &mut Child, mode: GroupMode) -> Result<(), St
         GroupMode::Isolated => kill_group(pid),
     };
     if let Err(e) = child.kill() {
-        if e.raw_os_error() != Some(ESRCH) && !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput) {
+        if e.raw_os_error() != Some(ESRCH)
+            && !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidInput)
+        {
             // A live leader could block wait indefinitely after a failed signal.
             return Err(match group {
                 Ok(()) => format!("killing leader {pid}: {e}"),
@@ -159,7 +161,13 @@ pub(crate) enum Ended {
 /// of its own. Give each concurrent run its own log stem in a trusted directory.
 /// At `limit` the whole group receives SIGKILL before its leader is reaped and the outcome
 /// is [`Ended::TimedOut`]. Start, signal and wait failures return `Err` with their cause.
-pub(crate) fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&str, E)], log: &Path, limit: Duration) -> Result<Ended, String> {
+pub(crate) fn run_logged<E: AsRef<OsStr>>(
+    argv: &[String],
+    cwd: &Path,
+    env: &[(&str, E)],
+    log: &Path,
+    limit: Duration,
+) -> Result<Ended, String> {
     let (program, args) = argv.split_first().ok_or("no program to run")?;
     if log.file_name().is_none() {
         return Err(format!("expected a log file name in {}", log.display()));
@@ -173,22 +181,33 @@ pub(crate) fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&
             Err(e) if e.kind() == ErrorKind::NotFound => {}
             Err(e) => return Err(format!("replacing log {}: {e}", path.display())),
         }
-        OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
             .map_err(|e| format!("{} could not be made: {e}", path.display()))
     };
     let mut command = Command::new(program);
     command.env_clear().args(args).current_dir(cwd).stdin(Stdio::null()).process_group(0);
     for (name, value) in env {
         let value: &OsStr = value.as_ref();
-        if name.is_empty() || name.contains('=') || name.contains('\0') || value.as_bytes().contains(&0) {
+        if name.is_empty()
+            || name.contains('=')
+            || name.contains('\0')
+            || value.as_bytes().contains(&0)
+        {
             return Err("invalid environment name or value for logged child".to_owned());
         }
         command.env(name, value);
     }
     command.stdout(file("out")?).stderr(file("err")?);
     let began = Instant::now();
-    let mut child = command.spawn().map_err(|e| format!("{program} did not start in {}: {e}", cwd.display()))?;
-    let pid = i32::try_from(child.id()).map_err(|err| format!("pid {} is not a pid_t: {err}", child.id()))?;
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("{program} did not start in {}: {e}", cwd.display()))?;
+    let pid = i32::try_from(child.id())
+        .map_err(|err| format!("pid {} is not a pid_t: {err}", child.id()))?;
     let mut status = 0i32;
     let mut usage = Rusage::default();
     loop {
@@ -203,12 +222,16 @@ pub(crate) fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&
         } else if got < 0 {
             let error = Error::last_os_error();
             if error.kind() != ErrorKind::Interrupted {
-                return Err(format!("wait4({pid}): {}", wait_error(&mut child, error, GroupMode::Isolated)));
+                return Err(format!(
+                    "wait4({pid}): {}",
+                    wait_error(&mut child, error, GroupMode::Isolated)
+                ));
             }
         }
         let remaining = limit.saturating_sub(began.elapsed());
         if remaining.is_zero() {
-            kill_and_reap(&mut child, GroupMode::Isolated).map_err(|e| format!("after timeout: {e}"))?;
+            kill_and_reap(&mut child, GroupMode::Isolated)
+                .map_err(|e| format!("after timeout: {e}"))?;
             return Ok(Ended::TimedOut { after: limit });
         }
         std::thread::sleep(POLL.min(remaining));
@@ -221,7 +244,8 @@ pub(crate) fn run_logged<E: AsRef<OsStr>>(argv: &[String], cwd: &Path, env: &[(&
 }
 
 /// Whether the process `pid` exists, including one we lack permission to signal.
-#[cfg(test)] pub(crate) fn alive(pid: i32) -> bool {
+#[cfg(test)]
+pub(crate) fn alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
@@ -243,7 +267,9 @@ mod tests {
         let dir = tempfile::Builder::new().prefix("xtask-child-").tempdir().unwrap();
         let log = dir.path().join("exit");
         let argv = ["/bin/sh".to_owned(), "-c".to_owned(), "echo said; exit 3".to_owned()];
-        let ran = run_logged(&argv, dir.path(), &[] as &[(&str, &Path)], &log, Duration::from_secs(10)).unwrap();
+        let ran =
+            run_logged(&argv, dir.path(), &[] as &[(&str, &Path)], &log, Duration::from_secs(10))
+                .unwrap();
         let Ended::Exited(it) = ran else { panic!("a run of `exit 3` timed out: {ran:?}") };
         assert_eq!(it.status, 3);
         assert!(it.rss_bytes > 0);
@@ -252,13 +278,18 @@ mod tests {
 
     #[test]
     fn wait_failure_only_stops_an_owned_group() {
-        let mut child = Command::new("/bin/sh").args(["-c", "exit 3"]).process_group(0).spawn().unwrap();
+        let mut child =
+            Command::new("/bin/sh").args(["-c", "exit 3"]).process_group(0).spawn().unwrap();
         let lost = wait_error(&mut child, Error::from_raw_os_error(ECHILD), GroupMode::Isolated);
         assert_eq!(child.wait().unwrap().code(), Some(3));
         assert_eq!(lost.raw_os_error(), Some(ECHILD));
 
         let mut child = Command::new("/bin/sleep").arg("30").process_group(0).spawn().unwrap();
-        let failed = wait_error(&mut child, Error::new(ErrorKind::InvalidInput, "wait failed"), GroupMode::Isolated);
+        let failed = wait_error(
+            &mut child,
+            Error::new(ErrorKind::InvalidInput, "wait failed"),
+            GroupMode::Isolated,
+        );
         assert_eq!(failed.kind(), ErrorKind::InvalidInput);
         assert!(!child.try_wait().unwrap().unwrap().success());
     }
@@ -287,16 +318,27 @@ mod tests {
             // The grandchild holds the group; killing only the child or only sending SIGTERM would leave it.
             let argv = ["/bin/sh".to_owned(), "-c".to_owned(), script.to_owned()];
             let started = Instant::now();
-            let ran = run_logged(&argv, dir.path(), &[] as &[(&str, &Path)], &log, Duration::from_millis(300)).unwrap();
+            let ran = run_logged(
+                &argv,
+                dir.path(),
+                &[] as &[(&str, &Path)],
+                &log,
+                Duration::from_millis(300),
+            )
+            .unwrap();
             assert_eq!(ran, Ended::TimedOut { after: Duration::from_millis(300) }, "{name}");
             assert!(started.elapsed() < Duration::from_secs(10), "{name}");
-            let grandchild: i32 = std::fs::read_to_string(dir.path().join("pid")).unwrap().trim().parse().unwrap();
+            let grandchild: i32 =
+                std::fs::read_to_string(dir.path().join("pid")).unwrap().trim().parse().unwrap();
             let signaled = Instant::now();
             // Bounded: five seconds for the kernel to deliver the kill.
             while alive(grandchild) && signaled.elapsed() < Duration::from_secs(5) {
                 std::thread::sleep(Duration::from_millis(10));
             }
-            assert!(!alive(grandchild), "{name}: the grandchild {grandchild} outlived the kill of its group");
+            assert!(
+                !alive(grandchild),
+                "{name}: the grandchild {grandchild} outlived the kill of its group"
+            );
         }
     }
 }

@@ -30,23 +30,25 @@
 //! Sans-IO but for [`open_list`], which reads the toolchain's manifest and packs from the
 //! caller's `Shelf`.
 
+use crate::WorldStorage;
+use alloc::collections::BTreeMap;
+use alloc::collections::BTreeSet;
+use alloc::vec::Vec;
 use blaze_fetch::PackView;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_manifest::lock::Lock;
-use alloc::collections::BTreeMap;
-use alloc::collections::BTreeSet;
-use crate::WorldStorage;
-use alloc::vec::Vec;
 use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts, SeenRoot};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::resolve::CrateInput;
-use blaze_scope::units::{Member, Origin as ListOrigin, RefusedCrate, UnitCrate, UnitCrates, unit_crates};
+use blaze_scope::units::{
+    Member, Origin as ListOrigin, RefusedCrate, UnitCrate, UnitCrates, unit_crates,
+};
 use blaze_toolchain::{Shelf, ToolchainId, ToolchainView};
 use blaze_unit_graph::{SourceError, StdIs, Unit, UnitGraph, UnitKind};
 
 use crate::{
-    Corrected, Crate, Needs, Origin, PackOrigin, Packages, Place, Script, Texts, Toolchain, Tree, World, WorldError, correct_pack, implicit_bytes, implicit_key,
-    index, join, push_u32,
+    Corrected, Crate, Needs, Origin, PackOrigin, Packages, Place, Script, Texts, Toolchain, Tree,
+    World, WorldError, correct_pack, implicit_bytes, implicit_key, index, join, push_u32,
 };
 
 #[cfg(test)]
@@ -104,7 +106,11 @@ impl<'w, B: AsRef<[u8]>> Listed<'w, B> {
 
 /// A shelf's `AsRef` can return different bytes on each borrow. Bind the manifest
 /// footer and the content hash to the exact slice retained by the view.
-fn shelf_pack<'w>(bytes: &'w [u8], digest: [u8; 32], krate: &'w str) -> Result<PackView<'w>, WorldError<'w>> {
+fn shelf_pack<'w>(
+    bytes: &'w [u8],
+    digest: [u8; 32],
+    krate: &'w str,
+) -> Result<PackView<'w>, WorldError<'w>> {
     if !bytes.ends_with(&digest) {
         return Err(WorldError::Pack { krate, cause: blaze_fetch::PackRefused::Digest });
     }
@@ -147,7 +153,10 @@ where
     open_list_inner(shelf, id, triple, graph, lock, packages, false, storage)
 }
 
-#[expect(clippy::too_many_arguments, reason = "shared open_list implementation for eager and manifest-only modes")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared open_list implementation for eager and manifest-only modes"
+)]
 fn open_list_inner<'w, S: Shelf, P: Packages<'w>>(
     shelf: &mut S,
     id: ToolchainId,
@@ -161,7 +170,8 @@ fn open_list_inner<'w, S: Shelf, P: Packages<'w>>(
 where
     S::Bytes: AsRef<[u8]>,
 {
-    let manifest = blaze_toolchain::shelf::open_manifest(shelf, id).map_err(WorldError::Toolchain)?;
+    let manifest =
+        blaze_toolchain::shelf::open_manifest(shelf, id).map_err(WorldError::Toolchain)?;
     let bytes: &'w [u8] = storage.bytes.push_get(manifest.as_ref().to_vec());
     let view = crate::manifest_view(bytes, id, &*shelf)?;
     let list = crate_list(graph, lock, view, triple, packages)?;
@@ -175,13 +185,22 @@ where
         if let ListOrigin::Toolchain { krate, .. } = c.origin {
             let row = view.krate(krate);
             let pack = if load_packs {
-                Some(blaze_toolchain::shelf::open_pack(shelf, id, &row).map_err(WorldError::Toolchain)?)
+                Some(
+                    blaze_toolchain::shelf::open_pack(shelf, id, &row)
+                        .map_err(WorldError::Toolchain)?,
+                )
             } else {
                 None
             };
             let kind = blaze_toolchain::record::source_pack_kind(row.pack_kind)
                 .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
-            manifest.side_packs.push(SidePack { at, version: row.version, digest: row.pack, kind, bytes: pack });
+            manifest.side_packs.push(SidePack {
+                at,
+                version: row.version,
+                digest: row.pack,
+                kind,
+                bytes: pack,
+            });
         }
     }
     Ok(Listed { list, toolchain, manifest })
@@ -196,7 +215,6 @@ struct Membership<'w> {
     members: Vec<Member<'w>>,
 }
 
-
 /// `graph`'s crate list: blaze-scope's units list, with every path package the graph reaches
 /// that `packages` places in the checkout as a member at its directory (the root it sees,
 /// D96 (3)); a package placed as a pack is a dependency.
@@ -206,13 +224,15 @@ pub fn crate_list<'w, P: Packages<'w>>(
     view: ToolchainView<'w>,
     triple: &'w str,
     packages: &mut P,
-
 ) -> Result<UnitCrates<'w>, WorldError<'w>> {
     let mut membership = Membership { asked: BTreeSet::new(), members: Vec::new() };
     for unit in graph.units.iter() {
         // Decoded graphs bypass manifest layout. Check every unit before filtering by
         // source or package, while the full edition and build-script edges are available.
-        let package = lock.packages.get(unit.package.index()).ok_or(WorldError::SourceRecord { package: &unit.name })?;
+        let package = lock
+            .packages
+            .get(unit.package.index())
+            .ok_or(WorldError::SourceRecord { package: &unit.name })?;
         // The scope walk indexes the graph by each dependency's unit.
         if unit.deps.iter().any(|dep| dep.unit.index() >= graph.units.len()) {
             return Err(missing_unit(&unit.crate_name, "graph dependency", unit.for_host));
@@ -222,13 +242,15 @@ pub fn crate_list<'w, P: Packages<'w>>(
         }
         match packages.place(unit.package)? {
             Place::Checkout { dir } => {
-                let member = Member::new(unit.package, dir).map_err(|error| WorldError::MemberDir { package: &unit.name, error })?;
+                let member = Member::new(unit.package, dir)
+                    .map_err(|error| WorldError::MemberDir { package: &unit.name, error })?;
                 membership.members.push(member);
             }
             Place::Path { .. } | Place::Pack { .. } => {}
         }
     }
-    let mut list = unit_crates(graph, lock, &membership.members, view, triple).map_err(WorldError::Units)?;
+    let mut list =
+        unit_crates(graph, lock, &membership.members, view, triple).map_err(WorldError::Units)?;
     for c in list.crates.iter_mut() {
         c.deps.sort_unstable();
         c.cfg.sort_unstable();
@@ -258,7 +280,10 @@ pub fn needs(list: &UnitCrates<'_>) -> Needs {
 /// [`Script`]), read one build-script run, or the world is refused naming both
 /// ([`WorldError::ScriptClash`]): one crate key, two runs would be two values under one key
 /// (rule 21).
-pub(crate) fn one_script<'w>(first: (&'w str, Script), second: (&'w str, Script)) -> Result<(), WorldError<'w>> {
+pub(crate) fn one_script<'w>(
+    first: (&'w str, Script),
+    second: (&'w str, Script),
+) -> Result<(), WorldError<'w>> {
     if first.1 == second.1 {
         return Ok(());
     }
@@ -273,8 +298,10 @@ fn served_units<'w>(graph: &'w UnitGraph) -> BTreeMap<u32, &'w Unit> {
         if let Some(script) = unit.build_script {
             let replace = match served.get(&script.0) {
                 None => true,
-                Some(first) => !matches!(first.kind, UnitKind::Lib | UnitKind::ProcMacro)
-                    && matches!(unit.kind, UnitKind::Lib | UnitKind::ProcMacro),
+                Some(first) => {
+                    !matches!(first.kind, UnitKind::Lib | UnitKind::ProcMacro)
+                        && matches!(unit.kind, UnitKind::Lib | UnitKind::ProcMacro)
+                }
             };
             if replace {
                 served.insert(script.0, unit);
@@ -286,7 +313,11 @@ fn served_units<'w>(graph: &'w UnitGraph) -> BTreeMap<u32, &'w Unit> {
 
 fn missing_unit<'w>(krate: &'w str, kind: &'static str, for_host: bool) -> WorldError<'w> {
     WorldError::Units(blaze_scope::units::UnitsError::DependencyNotKept {
-        krate, kind: "listed crate", dep: krate, dep_kind: kind, dep_for_host: for_host,
+        krate,
+        kind: "listed crate",
+        dep: krate,
+        dep_kind: kind,
+        dep_for_host: for_host,
     })
 }
 
@@ -294,7 +325,9 @@ fn world_index<'w>(at: usize, what: &'static str) -> Result<u32, WorldError<'w>>
     u32::try_from(at).map_err(|_| missing_unit(what, "index exceeding u32", false))
 }
 
-fn world_sysroot<'w, B: AsRef<[u8]>>(toolchain: &Toolchain<'w, B>) -> Result<Sysroot, WorldError<'w>> {
+fn world_sysroot<'w, B: AsRef<[u8]>>(
+    toolchain: &Toolchain<'w, B>,
+) -> Result<Sysroot, WorldError<'w>> {
     let role = |i: Option<usize>| i.map(|i| world_index(i, "sysroot").map(CrateId)).transpose();
     Ok(Sysroot {
         core: role(toolchain.core())?,
@@ -310,7 +343,6 @@ fn served_subject<'w>(
     script: blaze_unit_graph::UnitId,
     unit: &'w Unit,
     side: Side,
-
 ) -> Result<(ContentId, bool), WorldError<'w>> {
     let missing = || missing_unit(unit.crate_name.as_str(), "build script", true);
     let run = graph.units.get(script.index()).ok_or_else(missing)?;
@@ -319,11 +351,15 @@ fn served_subject<'w>(
     }
     let owner = served.get(&script.0).copied().ok_or_else(missing)?;
     if owner.package != unit.package || run.package != unit.package {
-        return Err(WorldError::ScriptClash { first: run.crate_name.as_str(), second: unit.crate_name.as_str() });
+        return Err(WorldError::ScriptClash {
+            first: run.crate_name.as_str(),
+            second: unit.crate_name.as_str(),
+        });
     }
     let mut features = Vec::new();
     features.extend(owner.features.iter().map(|feature| feature.as_str()));
-    let subject = crate::script_subject(owner.name.as_str(), owner.version.as_str(), side, &features);
+    let subject =
+        crate::script_subject(owner.name.as_str(), owner.version.as_str(), side, &features);
     Ok((subject, core::ptr::eq(owner, unit)))
 }
 
@@ -336,7 +372,9 @@ fn claim_script<'w>(
     name: &'w str,
 ) -> Result<bool, WorldError<'w>> {
     match subjects.get(&subject.0) {
-        Some(&(first, krate)) if first != package.0 => Err(WorldError::ScriptClash { first: krate, second: name }),
+        Some(&(first, krate)) if first != package.0 => {
+            Err(WorldError::ScriptClash { first: krate, second: name })
+        }
         Some(_) => Ok(false),
         None => {
             subjects.insert(subject.0, (package.0, name));
@@ -358,8 +396,6 @@ struct Pending<'w> {
     units: u32,
 }
 
-
-
 #[derive(Clone, Copy)]
 enum Placed {
     Toolchain(u32),
@@ -379,10 +415,8 @@ struct Keyed<'w> {
     corrections: blaze_fetch::correct::Table,
 }
 
-
 // Scratch ends before the keyed rows are handed to the world builder.
 struct KeyWork<'w> {
-
     waiting: Vec<u32>,
     dependents: Vec<Vec<u32>>,
     ready: Vec<u32>,
@@ -391,16 +425,12 @@ struct KeyWork<'w> {
     key_bytes: Vec<u8>,
 }
 
-
-
-
 fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     graph: &'w UnitGraph,
     lock: &'w Lock,
     listed: &'w Listed<'w, B>,
     packages: &mut P,
     storage: &'w WorldStorage,
-
 ) -> Result<Keyed<'w>, WorldError<'w>> {
     let list = &listed.list;
     let toolchain = &listed.toolchain;
@@ -419,8 +449,12 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         opened_by_unit.insert(row.unit, at);
     }
     let mut result = Keyed {
-        crate_of: Vec::with_capacity(n), pending: Vec::new(), order: Vec::new(), rank: Vec::new(),
-        early: BTreeMap::new(), corrections,
+        crate_of: Vec::with_capacity(n),
+        pending: Vec::new(),
+        order: Vec::new(),
+        rank: Vec::new(),
+        early: BTreeMap::new(),
+        corrections,
     };
     let Keyed { crate_of, pending, order, rank, early, corrections } = &mut result;
     for c in list.crates.iter().take(first) {
@@ -431,8 +465,12 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     }
 
     let mut work = KeyWork {
-        waiting: Vec::new(), dependents: Vec::new(), ready: Vec::new(),
-        deps: Vec::new(), cfg_atoms: Vec::new(), key_bytes: Vec::new(),
+        waiting: Vec::new(),
+        dependents: Vec::new(),
+        ready: Vec::new(),
+        deps: Vec::new(),
+        cfg_atoms: Vec::new(),
+        key_bytes: Vec::new(),
     };
     let KeyWork { waiting, dependents, ready, deps, cfg_atoms, key_bytes, .. } = &mut work;
     waiting.reserve_exact(n);
@@ -445,7 +483,10 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         if index(at) >= first {
             for &(_, d) in c.deps.iter() {
                 if d >= first {
-                    dependents.get_mut(d).ok_or_else(|| missing_unit(c.name, "dependency", false))?.push(at);
+                    dependents
+                        .get_mut(d)
+                        .ok_or_else(|| missing_unit(c.name, "dependency", false))?
+                        .push(at);
                     count += 1;
                 }
             }
@@ -464,7 +505,8 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     let mut keyed = 0usize;
     while let Some(at) = ready.pop() {
         let at = index(at);
-        let c = list.crates.get(at).ok_or_else(|| missing_unit("crate list", "ready crate", false))?;
+        let c =
+            list.crates.get(at).ok_or_else(|| missing_unit("crate list", "ready crate", false))?;
         let side = if list.macro_side(at) { Side::Macro } else { Side::Target };
         let missing = || missing_unit(c.name, "pending crate", side == Side::Macro);
         // Both placements release the same edges. No dependent can pop until
@@ -472,7 +514,9 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         keyed += 1;
         for &d in dependents.get(at).ok_or_else(missing)?.iter() {
             let remaining = waiting.get_mut(index(d)).ok_or_else(missing)?;
-            *remaining = remaining.checked_sub(1).ok_or_else(|| missing_unit(c.name, "dependency count", side == Side::Macro))?;
+            *remaining = remaining
+                .checked_sub(1)
+                .ok_or_else(|| missing_unit(c.name, "dependency count", side == Side::Macro))?;
             if *remaining == 0 {
                 ready.push(d);
             }
@@ -500,7 +544,9 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         let cfg: &'w [(&'w str, Option<&'w str>)] = storage.cfg(cfg_atoms.to_vec());
         let (key, script) = match c.origin {
             ListOrigin::Unit(id) => {
-                let unit = units.get(id.index()).ok_or_else(|| missing_unit(c.name, "graph", side == Side::Macro))?;
+                let unit = units
+                    .get(id.index())
+                    .ok_or_else(|| missing_unit(c.name, "graph", side == Side::Macro))?;
                 let script = match unit.build_script {
                     Some(script) => {
                         let (subject, _) = served_subject(graph, &served, script, unit, side)?;
@@ -509,7 +555,10 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                     }
                     None => Script::None,
                 };
-                let package = lock.packages.get(unit.package.index()).ok_or(WorldError::SourceRecord { package: &unit.name })?;
+                let package = lock
+                    .packages
+                    .get(unit.package.index())
+                    .ok_or(WorldError::SourceRecord { package: &unit.name })?;
                 // Only path sources can be checkout members. Key fetched units without opening packs.
                 let is_path_source = is_path_package(package);
                 let member = if is_path_source {
@@ -525,7 +574,10 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                         Place::Checkout { dir } => Some((true, dir)),
                         Place::Path { dir } => {
                             // External path packages still live under tree 0.
-                            SeenRoot::member(dir).map_err(|error| WorldError::MemberDir { package: &unit.name, error })?;
+                            SeenRoot::member(dir).map_err(|error| WorldError::MemberDir {
+                                package: &unit.name,
+                                error,
+                            })?;
                             Some((false, dir))
                         }
                         Place::Pack { .. } => None,
@@ -539,7 +591,10 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                     Side::Macro => blaze_scope::units::MACRO_TARGET,
                 };
                 put(key_bytes, triple.as_bytes());
-                put(key_bytes, &[u8::from(side == Side::Macro), u8::from(unit.build_script.is_some())]);
+                put(
+                    key_bytes,
+                    &[u8::from(side == Side::Macro), u8::from(unit.build_script.is_some())],
+                );
                 if let Script::Read { subject } = script {
                     put(key_bytes, b"\0script subject");
                     put(key_bytes, &subject.0);
@@ -559,28 +614,44 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                 let key = unit_crate_key(c, unit, package, &parts, corrections, key_bytes);
                 (key, script)
             }
-            ListOrigin::Toolchain { .. } => (side_toolchain_key(c, cfg, deps, key_bytes)?, Script::None),
+            ListOrigin::Toolchain { .. } => {
+                (side_toolchain_key(c, cfg, deps, key_bytes)?, Script::None)
+            }
         };
         let placed = match by_key.get(&key.0.0) {
             Some(&p) => {
                 let first = pending.get_mut(index(p)).ok_or_else(missing)?;
                 let original = list.crates.get(first.at).ok_or_else(missing)?;
                 one_script((original.name, first.script), (c.name, script))?;
-                first.units = first.units.checked_add(u32::from(is_unit))
-                    .ok_or_else(|| missing_unit(c.name, "unit count exceeding u32", side == Side::Macro))?;
+                first.units = first.units.checked_add(u32::from(is_unit)).ok_or_else(|| {
+                    missing_unit(c.name, "unit count exceeding u32", side == Side::Macro)
+                })?;
                 p
             }
             None => {
                 let p = world_index(pending.len(), "pending crate")?;
                 by_key.insert(key.0.0, p);
-                pending.push(Pending { at, key, cfg, script, bin_exes, side, units: u32::from(is_unit) });
+                pending.push(Pending {
+                    at,
+                    key,
+                    cfg,
+                    script,
+                    bin_exes,
+                    side,
+                    units: u32::from(is_unit),
+                });
                 p
             }
         };
         *crate_of.get_mut(at).ok_or_else(missing)? = Some(Placed::Pending(placed));
     }
     if keyed != n - first {
-        let (stuck, _) = list.crates.iter().zip(crate_of.iter()).skip(first).find(|(_, place)| place.is_none())
+        let (stuck, _) = list
+            .crates
+            .iter()
+            .zip(crate_of.iter())
+            .skip(first)
+            .find(|(_, place)| place.is_none())
             .ok_or_else(|| missing_unit("crate list", "unkeyed crate", false))?;
         return Err(WorldError::Cycle { krate: stuck.name });
     }
@@ -591,7 +662,9 @@ fn key_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     order.extend(by_key.values().copied());
     rank.resize(pending.len(), 0);
     for (at, p) in (0..pending_count).zip(order.iter()) {
-        *rank.get_mut(index(*p)).ok_or_else(|| missing_unit("crate list", "pending rank", false))? = at;
+        *rank
+            .get_mut(index(*p))
+            .ok_or_else(|| missing_unit("crate list", "pending rank", false))? = at;
     }
     Ok(result)
 }
@@ -614,7 +687,10 @@ pub fn world<'w, P: Packages<'w>, B: AsRef<[u8]>>(
 /// deps, script, environment and sysroot identically to [`world`], taking non-member tree paths
 /// and source corrections from `stored_list` without stat-ing, mapping, or hashing any fetched or
 /// toolchain pack. `World::texts.packs()` is left empty; callers open packs lazily on demand.
-#[expect(clippy::too_many_arguments, reason = "mirrors world() plus the standing CrateList for lazy pack resolution")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors world() plus the standing CrateList for lazy pack resolution"
+)]
 pub fn world_from_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     graph: &'w UnitGraph,
     lock: &'w Lock,
@@ -628,7 +704,6 @@ pub fn world_from_list<'w, P: Packages<'w>, B: AsRef<[u8]>>(
 }
 
 struct WorldWork<'w> {
-
     packs: Vec<PackView<'w>>,
     origins: Vec<PackOrigin>,
     deps: Vec<(&'w str, usize)>,
@@ -639,14 +714,19 @@ struct WorldWork<'w> {
 impl<'w> WorldWork<'w> {
     fn new() -> Self {
         Self {
-            packs: Vec::new(), origins: Vec::new(), deps: Vec::new(),
-            envs: Vec::new(), corrected: Vec::new(),
+            packs: Vec::new(),
+            origins: Vec::new(),
+            deps: Vec::new(),
+            envs: Vec::new(),
+            corrected: Vec::new(),
         }
     }
 }
 
-
-#[expect(clippy::too_many_arguments, reason = "shared world builder for eager and lazy standing-list modes")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared world builder for eager and lazy standing-list modes"
+)]
 fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     graph: &'w UnitGraph,
     lock: &'w Lock,
@@ -655,7 +735,6 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     packages: &mut P,
     checkout: &'w dyn Tree,
     storage: &'w WorldStorage,
-
 ) -> Result<World<'w>, WorldError<'w>> {
     let list = &listed.list;
     let toolchain = &listed.toolchain;
@@ -666,7 +745,10 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     let tc = toolchain.crates();
     let t = world_index(tc.len(), "toolchain")?;
     // This bounds every t + rank below, including one-based pack indices.
-    let count = tc.len().checked_add(pending.len()).ok_or_else(|| missing_unit("world", "crate count", false))?;
+    let count = tc
+        .len()
+        .checked_add(pending.len())
+        .ok_or_else(|| missing_unit("world", "crate count", false))?;
     world_index(count, "world crate count")?;
     let sysroot = world_sysroot(toolchain)?;
     let first = list.toolchain;
@@ -701,7 +783,9 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         packs.reserve_exact(tc.len());
         origins.reserve_exact(tc.len());
         for c in tc {
-            let bytes = toolchain.opened_pack(c).ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
+            let bytes = toolchain
+                .opened_pack(c)
+                .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
             packs.push(shelf_pack(bytes, c.pack_digest, c.name)?);
             origins.push(PackOrigin::Shelf { digest: c.pack_digest });
         }
@@ -752,106 +836,181 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         });
     }
     for &p in order.iter() {
-        let pend = pending.get(index(p)).ok_or_else(|| missing_unit("crate list", "pending crate", false))?;
-        let c = list.crates.get(pend.at).ok_or_else(|| missing_unit("crate list", "listed crate", pend.side == Side::Macro))?;
-        let (root, shown_from, facts, origin, proc_macro, is_member, package, version) = match c.origin {
+        let pend = pending
+            .get(index(p))
+            .ok_or_else(|| missing_unit("crate list", "pending crate", false))?;
+        let c = list
+            .crates
+            .get(pend.at)
+            .ok_or_else(|| missing_unit("crate list", "listed crate", pend.side == Side::Macro))?;
+        let (root, shown_from, facts, origin, proc_macro, is_member, package, version) = match c
+            .origin
+        {
             ListOrigin::Unit(id) => {
-                let unit = units.get(id.index()).ok_or_else(|| missing_unit(c.name, "graph", pend.side == Side::Macro))?;
-                let package = lock.packages.get(unit.package.index()).ok_or(WorldError::SourceRecord { package: &unit.name })?;
-                let (root, shown_from, seen, is_member): (&'w str, &'w str, SeenRoot<'w>, bool) = if let Some(stored) = stored_list {
-                    match early.get(&unit.package.0) {
-                        Some(Place::Checkout { dir }) => {
-                            let shown = join("/0/", dir);
-                            let root: &'w str = storage.text(join(&shown, &unit.root));
-                            let mut shown_from = shown;
-                            if !shown_from.ends_with('/') {
-                                shown_from.push_str("/");
-                            }
-                            let seen = SeenRoot::member(dir).map_err(|error| WorldError::MemberDir { package: &unit.name, error })?;
-                            (root, storage.text(shown_from), seen, true)
-                        }
-                        Some(Place::Path { dir }) => {
-                            let shown = join("/0/", dir);
-                            let root: &'w str = storage.text(join(&shown, &unit.root));
-                            let mut shown_from = shown;
-                            if !shown_from.ends_with('/') {
-                                shown_from.push_str("/");
-                            }
-                            (root, storage.text(shown_from), SeenRoot::Package, false)
-                        }
-                        Some(Place::Pack { .. }) | None => {
-                            let missing = || WorldError::SourceRecord { package: &unit.name };
-                            let row = stored.find(pend.key).ok_or_else(missing)?;
-                            let (key, kind, _) = planned_source(&mut fetch_plan, lock, unit.package, &unit.name)?;
-                            let dir = stored_pack_dir(stored, row, PackOrigin::Source { key }, kind, &unit.root).ok_or_else(missing)?;
-                            let seen = blaze_scope::crate_env::fetched_seen(&package.source, dir)
-                                .map_err(|error| WorldError::RepoDir { package: &unit.name, error })?;
-                            if stored.env_facts(row).seen != seen {
-                                return Err(missing());
-                            }
-                            (stored.root(row), stored.shown_from(row), seen, false)
-                        }
-                    }
-                } else {
-                    let (tree, dir, seen) = match placed.get(&unit.package.0) {
-                        Some(&it) => it,
-                        None => {
-                            let place = if !is_path_package(package) {
-                                let place @ Place::Pack { .. } = packages.place(unit.package)? else {
-                                    return Err(WorldError::SourceRecord { package: &unit.name });
-                                };
-                                place
-                            } else {
-                                *early.get(&unit.package.0).ok_or(WorldError::SourceRecord { package: &unit.name })?
-                            };
-                            let it = match place {
-                                Place::Checkout { dir } => (0, dir, SeenRoot::member(dir).map_err(|error| WorldError::MemberDir { package: &unit.name, error })?),
-                                Place::Path { dir } => (0, dir, SeenRoot::Package),
-                                Place::Pack { view, dir } => {
-                                    let key = source_key(&mut fetch_plan, view, lock, unit.package, &unit.name)?;
-                                    // Registry archives have one package at the root. A subdirectory
-                                    // would select different files under the same crate key.
-                                    if view.kind() == blaze_fetch::pack::Kind::Crate && !dir.is_empty() {
-                                        return Err(WorldError::SourceRecord { package: &unit.name });
-                                    }
-                                    packs.push(view);
-                                    origins.push(PackOrigin::Source { key });
-                                    let tree = world_index(packs.len(), "source tree")?;
-                                    if let Some(row) = corrections.find_text(&unit.name, &unit.version) {
-                                        correct_pack(row, view, tree, dir, unit, corrected, &mut used, storage)?;
-                                    }
-                                    // A git dependency sees its repository, `/repo/<dir>`, as
-                                    // its build script does (D230): the one rule, `fetched_seen`.
-                                    let seen = blaze_scope::crate_env::fetched_seen(&package.source, dir)
-                                        .map_err(|error| WorldError::RepoDir { package: &unit.name, error })?;
-                                    (tree, dir, seen)
+                let unit = units
+                    .get(id.index())
+                    .ok_or_else(|| missing_unit(c.name, "graph", pend.side == Side::Macro))?;
+                let package = lock
+                    .packages
+                    .get(unit.package.index())
+                    .ok_or(WorldError::SourceRecord { package: &unit.name })?;
+                let (root, shown_from, seen, is_member): (&'w str, &'w str, SeenRoot<'w>, bool) =
+                    if let Some(stored) = stored_list {
+                        match early.get(&unit.package.0) {
+                            Some(Place::Checkout { dir }) => {
+                                let shown = join("/0/", dir);
+                                let root: &'w str = storage.text(join(&shown, &unit.root));
+                                let mut shown_from = shown;
+                                if !shown_from.ends_with('/') {
+                                    shown_from.push_str("/");
                                 }
-                            };
-                            placed.insert(unit.package.0, it);
-                            it
+                                let seen = SeenRoot::member(dir).map_err(|error| {
+                                    WorldError::MemberDir { package: &unit.name, error }
+                                })?;
+                                (root, storage.text(shown_from), seen, true)
+                            }
+                            Some(Place::Path { dir }) => {
+                                let shown = join("/0/", dir);
+                                let root: &'w str = storage.text(join(&shown, &unit.root));
+                                let mut shown_from = shown;
+                                if !shown_from.ends_with('/') {
+                                    shown_from.push_str("/");
+                                }
+                                (root, storage.text(shown_from), SeenRoot::Package, false)
+                            }
+                            Some(Place::Pack { .. }) | None => {
+                                let missing = || WorldError::SourceRecord { package: &unit.name };
+                                let row = stored.find(pend.key).ok_or_else(missing)?;
+                                let (key, kind, _) = planned_source(
+                                    &mut fetch_plan,
+                                    lock,
+                                    unit.package,
+                                    &unit.name,
+                                )?;
+                                let dir = stored_pack_dir(
+                                    stored,
+                                    row,
+                                    PackOrigin::Source { key },
+                                    kind,
+                                    &unit.root,
+                                )
+                                .ok_or_else(missing)?;
+                                let seen =
+                                    blaze_scope::crate_env::fetched_seen(&package.source, dir)
+                                        .map_err(|error| WorldError::RepoDir {
+                                            package: &unit.name,
+                                            error,
+                                        })?;
+                                if stored.env_facts(row).seen != seen {
+                                    return Err(missing());
+                                }
+                                (stored.root(row), stored.shown_from(row), seen, false)
+                            }
                         }
+                    } else {
+                        let (tree, dir, seen) = match placed.get(&unit.package.0) {
+                            Some(&it) => it,
+                            None => {
+                                let place = if !is_path_package(package) {
+                                    let place @ Place::Pack { .. } =
+                                        packages.place(unit.package)?
+                                    else {
+                                        return Err(WorldError::SourceRecord {
+                                            package: &unit.name,
+                                        });
+                                    };
+                                    place
+                                } else {
+                                    *early
+                                        .get(&unit.package.0)
+                                        .ok_or(WorldError::SourceRecord { package: &unit.name })?
+                                };
+                                let it = match place {
+                                    Place::Checkout { dir } => (
+                                        0,
+                                        dir,
+                                        SeenRoot::member(dir).map_err(|error| {
+                                            WorldError::MemberDir { package: &unit.name, error }
+                                        })?,
+                                    ),
+                                    Place::Path { dir } => (0, dir, SeenRoot::Package),
+                                    Place::Pack { view, dir } => {
+                                        let key = source_key(
+                                            &mut fetch_plan,
+                                            view,
+                                            lock,
+                                            unit.package,
+                                            &unit.name,
+                                        )?;
+                                        // Registry archives have one package at the root. A subdirectory
+                                        // would select different files under the same crate key.
+                                        if view.kind() == blaze_fetch::pack::Kind::Crate
+                                            && !dir.is_empty()
+                                        {
+                                            return Err(WorldError::SourceRecord {
+                                                package: &unit.name,
+                                            });
+                                        }
+                                        packs.push(view);
+                                        origins.push(PackOrigin::Source { key });
+                                        let tree = world_index(packs.len(), "source tree")?;
+                                        if let Some(row) =
+                                            corrections.find_text(&unit.name, &unit.version)
+                                        {
+                                            correct_pack(
+                                                row, view, tree, dir, unit, corrected, &mut used,
+                                                storage,
+                                            )?;
+                                        }
+                                        // A git dependency sees its repository, `/repo/<dir>`, as
+                                        // its build script does (D230): the one rule, `fetched_seen`.
+                                        let seen = blaze_scope::crate_env::fetched_seen(
+                                            &package.source,
+                                            dir,
+                                        )
+                                        .map_err(|error| WorldError::RepoDir {
+                                            package: &unit.name,
+                                            error,
+                                        })?;
+                                        (tree, dir, seen)
+                                    }
+                                };
+                                placed.insert(unit.package.0, it);
+                                it
+                            }
+                        };
+                        let mut base = crate::initial_text(12);
+                        base.push_str("/");
+                        push_u32(&mut base, tree);
+                        base.push_str("/");
+                        let shown = join(&base, dir);
+                        let root: &'w str = storage.text(join(&shown, &unit.root));
+                        let mut shown_from = shown;
+                        if !shown_from.ends_with('/') {
+                            shown_from.push_str("/");
+                        }
+                        (
+                            root,
+                            storage.text(shown_from),
+                            seen,
+                            matches!(seen, SeenRoot::Member { .. }),
+                        )
                     };
-                    let mut base = crate::initial_text(12);
-                    base.push_str("/");
-                    push_u32(&mut base, tree);
-                    base.push_str("/");
-                    let shown = join(&base, dir);
-                    let root: &'w str = storage.text(join(&shown, &unit.root));
-                    let mut shown_from = shown;
-                    if !shown_from.ends_with('/') {
-                        shown_from.push_str("/");
-                    }
-                    (root, storage.text(shown_from), seen, matches!(seen, SeenRoot::Member { .. }))
-                };
-                let test_or_bench = matches!(unit.kind, UnitKind::IntegrationTest(_) | UnitKind::Bench(_));
+                let test_or_bench =
+                    matches!(unit.kind, UnitKind::IntegrationTest(_) | UnitKind::Bench(_));
                 let bin_exes = pend.bin_exes;
                 let facts = EnvFacts {
                     crate_name: &unit.crate_name,
                     package: Some((&unit.name, &unit.version)),
                     bin: match &unit.kind {
                         UnitKind::Bin(name) => Some(name.as_str()),
-                        UnitKind::Lib | UnitKind::BuildScript | UnitKind::ProcMacro | UnitKind::Test { .. }
-                        | UnitKind::IntegrationTest(_) | UnitKind::Example(_) | UnitKind::Bench(_) => None,
+                        UnitKind::Lib
+                        | UnitKind::BuildScript
+                        | UnitKind::ProcMacro
+                        | UnitKind::Test { .. }
+                        | UnitKind::IntegrationTest(_)
+                        | UnitKind::Example(_)
+                        | UnitKind::Bench(_) => None,
                     },
                     seen,
                     read_folder: shown_from,
@@ -861,11 +1020,25 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                     bin_exes,
                     meta: graph.meta_of(unit.package).map(|meta| meta.vars()),
                 };
-                (root, shown_from, facts, Origin::Unit(id), unit.kind == UnitKind::ProcMacro, is_member, unit.name.as_str(), unit.version.as_str())
+                (
+                    root,
+                    shown_from,
+                    facts,
+                    Origin::Unit(id),
+                    unit.kind == UnitKind::ProcMacro,
+                    is_member,
+                    unit.name.as_str(),
+                    unit.version.as_str(),
+                )
             }
             ListOrigin::Toolchain { unit, .. } => {
-                let inner = c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
-                let (root, shown_from, version): (&'w str, &'w str, &'w str) = if let Some(stored) = stored_list {
+                let inner =
+                    c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(
+                        WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() },
+                    )?;
+                let (root, shown_from, version): (&'w str, &'w str, &'w str) = if let Some(stored) =
+                    stored_list
+                {
                     let missing = || WorldError::ToolchainCrateNotOpened { krate: c.name };
                     let pack = listed.side_manifest(pend.at).ok_or_else(missing)?;
                     let row = stored.find(pend.key).ok_or_else(missing)?;
@@ -874,7 +1047,9 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
                     (stored.root(row), stored.shown_from(row), pack.version)
                 } else {
                     // A macro-side toolchain crate: a tree of its own, its pack read by `open_list`.
-                    let (bytes, version, digest) = listed.side_pack(pend.at).ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
+                    let (bytes, version, digest) = listed
+                        .side_pack(pend.at)
+                        .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
                     packs.push(shelf_pack(bytes, digest, c.name)?);
                     origins.push(PackOrigin::Shelf { digest });
                     let tree = world_index(packs.len(), "toolchain tree")?;
@@ -909,8 +1084,12 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
         // from the module store) names the target toolchain's, as it did. A member's proc macro
         // has the macro side's, or, refused for want of that side, none: another side's crates
         // are never taken in its place (rule 3).
-        if proc_macro && !deps.iter().any(|(name, _)| *name == "proc_macro") && list.refused.binary_search_by_key(&pend.at, |r| r.krate).is_err() {
-            let pm = sysroot.proc_macro.ok_or(WorldError::NoToolchainCrate { role: "proc_macro" })?;
+        if proc_macro
+            && !deps.iter().any(|(name, _)| *name == "proc_macro")
+            && list.refused.binary_search_by_key(&pend.at, |r| r.krate).is_err()
+        {
+            let pm =
+                sysroot.proc_macro.ok_or(WorldError::NoToolchainCrate { role: "proc_macro" })?;
             deps.push(("proc_macro", index(pm.0)));
         }
         deps.sort_unstable();
@@ -944,21 +1123,34 @@ fn world_inner<'w, P: Packages<'w>, B: AsRef<[u8]>>(
     crate_of_unit.resize(units.len(), None);
     for (at, c) in list.crates.iter().enumerate().take(list.macro_from).skip(first) {
         if let ListOrigin::Unit(id) = c.origin {
-            let slot = crate_of_unit.get_mut(id.index()).ok_or_else(|| missing_unit(c.name, "graph", false))?;
+            let slot = crate_of_unit
+                .get_mut(id.index())
+                .ok_or_else(|| missing_unit(c.name, "graph", false))?;
             *slot = Some(world_at(at).ok_or_else(|| missing_unit(c.name, "world crate", false))?);
         }
     }
     // Each crate the list refused, at its index in the world, with its typed refusal.
     let mut refused: Vec<RefusedCrate<'w>> = crate::initial_vec(list.refused.len());
     for r in list.refused.iter() {
-        let c = list.crates.get(r.krate).ok_or_else(|| missing_unit("crate list", "refused crate", false))?;
+        let c = list
+            .crates
+            .get(r.krate)
+            .ok_or_else(|| missing_unit("crate list", "refused crate", false))?;
         let krate = world_at(r.krate).ok_or(WorldError::Cycle { krate: c.name })?;
         refused.push(RefusedCrate { krate: index(krate), why: r.why.clone() });
     }
     refused.sort_unstable_by_key(|r| r.krate);
     let WorldWork { packs, origins, corrected, envs, .. } = work;
     let texts = Texts { checkout, packs, origins, corrected, envs, storage };
-    Ok(World { crates, texts, sysroot, toolchain_crates: t, crate_of_unit, corrections: used, refused })
+    Ok(World {
+        crates,
+        texts,
+        sysroot,
+        toolchain_crates: t,
+        crate_of_unit,
+        corrections: used,
+        refused,
+    })
 }
 
 /// Lightweight world for build-script execution: holds only the toolchain crates (target and
@@ -980,12 +1172,10 @@ pub fn script_world<'w, B: AsRef<[u8]>>(
 }
 
 struct ScriptWork<'w> {
-
     side_index: Vec<Option<usize>>,
     cfg_atoms: Vec<(&'w str, Option<&'w str>)>,
     candidates: Vec<(ContentId, Side, &'w [(&'w str, Option<&'w str>)], bool)>,
 }
-
 
 fn script_world_inner<'w, B: AsRef<[u8]>>(
     graph: &'w UnitGraph,
@@ -998,7 +1188,10 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     let units = &graph.units;
     let tc = toolchain.crates();
     let t = world_index(tc.len(), "toolchain")?;
-    let count = tc.len().checked_add(listed.manifest.side_packs.len()).ok_or_else(|| missing_unit("script world", "crate count", false))?;
+    let count = tc
+        .len()
+        .checked_add(listed.manifest.side_packs.len())
+        .ok_or_else(|| missing_unit("script world", "crate count", false))?;
     world_index(count, "script world crate count")?;
 
     let mut work = WorldWork::new();
@@ -1006,7 +1199,9 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     packs.reserve_exact(count);
     origins.reserve_exact(count);
     for c in tc {
-        let bytes = toolchain.opened_pack(c).ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
+        let bytes = toolchain
+            .opened_pack(c)
+            .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
         packs.push(shelf_pack(bytes, c.pack_digest, c.name)?);
         origins.push(PackOrigin::Shelf { digest: c.pack_digest });
     }
@@ -1052,23 +1247,31 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     }
 
     // Macro-side toolchain crates: assign their world indices first so deps remap cleanly.
-    let mut script = ScriptWork { side_index: Vec::new(), cfg_atoms: Vec::new(), candidates: Vec::new() };
+    let mut script =
+        ScriptWork { side_index: Vec::new(), cfg_atoms: Vec::new(), candidates: Vec::new() };
     let ScriptWork { side_index, cfg_atoms, candidates, .. } = &mut script;
     side_index.resize(list.crates.len(), None);
     let mut next_idx = tc.len();
     for (slot, c) in side_index.iter_mut().zip(list.crates.iter()).skip(list.macro_from) {
         if matches!(c.origin, ListOrigin::Toolchain { .. }) {
             *slot = Some(next_idx);
-            next_idx = next_idx.checked_add(1).ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
+            next_idx = next_idx
+                .checked_add(1)
+                .ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
         }
     }
     for (at, c) in list.crates.iter().enumerate().skip(list.macro_from) {
         let ListOrigin::Toolchain { unit, .. } = c.origin else { continue };
-        let (bytes, version, digest) = listed.side_pack(at).ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
+        let (bytes, version, digest) =
+            listed.side_pack(at).ok_or(WorldError::ToolchainCrateNotOpened { krate: c.name })?;
         packs.push(shelf_pack(bytes, digest, c.name)?);
         origins.push(PackOrigin::Shelf { digest });
         let tree = world_index(packs.len(), "toolchain tree")?;
-        let inner = c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
+        let inner = c
+            .root
+            .as_str()
+            .strip_prefix(c.shown_from.as_str())
+            .ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
         let mut base = crate::initial_text(12);
         base.push_str("/");
         push_u32(&mut base, tree);
@@ -1089,7 +1292,10 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
         };
         deps.clear();
         for &(name, d) in c.deps.iter() {
-            let target_idx = side_index.get(d).copied().flatten()
+            let target_idx = side_index
+                .get(d)
+                .copied()
+                .flatten()
                 .ok_or(WorldError::ToolchainDependencyNotKept { krate: c.name, dep: name })?;
             deps.push((name, target_idx));
         }
@@ -1123,7 +1329,9 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     for (at, c) in list.crates.iter().enumerate().skip(list.toolchain) {
         let ListOrigin::Unit(id) = c.origin else { continue };
         let side = if list.macro_side(at) { Side::Macro } else { Side::Target };
-        let unit = units.get(id.index()).ok_or_else(|| missing_unit(c.name, "graph", side == Side::Macro))?;
+        let unit = units
+            .get(id.index())
+            .ok_or_else(|| missing_unit(c.name, "graph", side == Side::Macro))?;
         let Some(script) = unit.build_script else { continue };
         let (subject, is_owner) = served_subject(graph, &served, script, unit, side)?;
         claim_script(&mut subjects, subject, unit.package, c.name)?;
@@ -1136,7 +1344,8 @@ fn script_world_inner<'w, B: AsRef<[u8]>>(
     }
 
     // A harness can have fewer cfg atoms than the owner whose features define the run.
-    candidates.sort_unstable_by_key(|row| (row.0.0, row.1 == Side::Macro, !row.3, row.2.len(), row.2));
+    candidates
+        .sort_unstable_by_key(|row| (row.0.0, row.1 == Side::Macro, !row.3, row.2.len(), row.2));
     let mut script_cfgs = crate::initial_vec(candidates.len());
     let mut previous = None;
     for &(subject, side, cfg, _) in candidates.iter() {
@@ -1201,7 +1410,6 @@ fn source_key<'w>(
     lock: &'w Lock,
     package: blaze_manifest::lock::LockId,
     name: &'w str,
-
 ) -> Result<ContentId, WorldError<'w>> {
     let (key, kind, source) = planned_source(fetch_plan, lock, package, name)?;
     if view.kind() != kind || *view.source() != source {
@@ -1219,11 +1427,11 @@ fn planned_source<'w>(
     lock: &'w Lock,
     package: blaze_manifest::lock::LockId,
     name: &'w str,
-
 ) -> Result<(ContentId, blaze_fetch::pack::Kind, [u8; 32]), WorldError<'w>> {
     let missing = || WorldError::SourceRecord { package: name };
     if fetch_plan.is_none() {
-        let plan = blaze_fetch::plan::plan(lock).map_err(|cause| plan_error(format_args!("planning sources for {name}: {cause:?}")))?;
+        let plan = blaze_fetch::plan::plan(lock)
+            .map_err(|cause| plan_error(format_args!("planning sources for {name}: {cause:?}")))?;
         let mut keys = SourceKeys { registry: BTreeMap::new(), git: BTreeMap::new() };
         for unit in plan.units.iter() {
             match unit {
@@ -1250,7 +1458,9 @@ fn planned_source<'w>(
             } else {
                 Err(const_hex::FromHexError::InvalidStringLength)
             };
-            let id = parsed.map_err(|cause| plan_error(format_args!("invalid Git commit for {name}: {cause}")))?;
+            let id = parsed.map_err(|cause| {
+                plan_error(format_args!("invalid Git commit for {name}: {cause}"))
+            })?;
             let mut source = [0u8; 32];
             source.get_mut(..id.len()).ok_or_else(missing)?.copy_from_slice(&id);
             if !url.as_str().starts_with("https://") {
@@ -1300,7 +1510,7 @@ fn unit_crate_key<'w>(
     package: &blaze_manifest::lock::LockPackage,
     parts: &UnitKeyParts<'_, 'w>,
     corrections: &blaze_fetch::correct::Table,
-    bytes: &mut Vec<u8>
+    bytes: &mut Vec<u8>,
 ) -> CrateItemKey {
     put(bytes, &c.key.0.0);
     put(bytes, unit.crate_name.as_bytes());
@@ -1328,7 +1538,11 @@ fn unit_crate_key<'w>(
     // A registry crate's archive checksum, as the lock writes it (rule 21: a key covers every
     // input): name, version and registry do not say WHICH bytes; an archive replaced under one
     // version must not find the old names record (lane BD4, found by its archive control).
-    if let (blaze_manifest::lock::LockSource::Registry { .. }, blaze_manifest::lock::Checksum::Sha256(sum)) = (&package.source, &package.checksum) {
+    if let (
+        blaze_manifest::lock::LockSource::Registry { .. },
+        blaze_manifest::lock::Checksum::Sha256(sum),
+    ) = (&package.source, &package.checksum)
+    {
         put(bytes, b"\0registry archive sha256");
         put(bytes, sum.as_bytes());
     }
@@ -1337,10 +1551,19 @@ fn unit_crate_key<'w>(
 
 /// A macro-side toolchain crate's key: the list's (its pack and features under the side's
 /// domain), its name, cfg (the side's target atoms) and its dependencies' keys.
-fn side_toolchain_key<'w>(c: &'w UnitCrate<'w>, cfg: &[(&str, Option<&str>)], deps: &[(&'w str, CrateItemKey)], bytes: &mut Vec<u8>) -> Result<CrateItemKey, WorldError<'w>> {
+fn side_toolchain_key<'w>(
+    c: &'w UnitCrate<'w>,
+    cfg: &[(&str, Option<&str>)],
+    deps: &[(&'w str, CrateItemKey)],
+    bytes: &mut Vec<u8>,
+) -> Result<CrateItemKey, WorldError<'w>> {
     put(bytes, &c.key.0.0);
     put(bytes, c.name.as_bytes());
-    let root = c.root.as_str().strip_prefix(c.shown_from.as_str()).ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
+    let root = c
+        .root
+        .as_str()
+        .strip_prefix(c.shown_from.as_str())
+        .ok_or(WorldError::ToolchainRoot { krate: c.name, root: c.root.as_str() })?;
     put(bytes, root.as_bytes());
     put(bytes, &implicit_bytes(&c.implicit));
     put_cfg(bytes, cfg);

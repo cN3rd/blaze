@@ -16,10 +16,10 @@
 
 #![cfg(target_arch = "aarch64")]
 
+use alloc::vec::Vec as CapVec;
 use blaze_code::place::{At, Words};
 use blaze_code::record::{Symbol, Target};
 use blaze_lir::{Flags, Ty, builder::DataReloc};
-use alloc::vec::Vec as CapVec;
 use blaze_tier::record::{BasicDeclares, Emitted, declare, encoded, place, read, seal};
 
 use crate::test_support::{must_ok, must_ok_msg, must_some_msg};
@@ -83,7 +83,9 @@ fn an_align_64_row_runs_on_64() {
     let offset = must_some_msg(at.checked_sub(exec.code_address()), "row starts inside the code");
     assert_eq!(offset % 64, 0, "a multiple of 64 from the code's first byte");
     let code_len = must_ok(u64::try_from(code.bytes.len()));
-    assert!(offset.checked_add(must_ok(u64::try_from(ROW.len()))).is_some_and(|end| end <= code_len));
+    assert!(
+        offset.checked_add(must_ok(u64::try_from(ROW.len()))).is_some_and(|end| end <= code_len)
+    );
     // SAFETY: the full row was checked inside the initialized, immutable RX mapping.
     // Use the returned pointer directly, without reconstructing it from its address.
     let bytes = unsafe { core::slice::from_raw_parts(row, ROW.len()) };
@@ -92,11 +94,14 @@ fn an_align_64_row_runs_on_64() {
 
 /// `func` in the record form, sealed and encoded, with `code_align` overwritten by `force`
 /// when given (the control).
-fn record_bytes(
-    func: blaze_lir::View<'_>, force: Option<u8>,
-) -> blaze_tier::record::RecordBytes {
-    let (mut record, _): (Emitted, _) =
-        emit_record(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), &Nameless, &RoutinePlaces::NONE, ISA).unwrap_or_else(|e| panic!("the record emits: {e:?}"));
+fn record_bytes(func: blaze_lir::View<'_>, force: Option<u8>) -> blaze_tier::record::RecordBytes {
+    let (mut record, _): (Emitted, _) = emit_record(
+        must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"),
+        &Nameless,
+        &RoutinePlaces::NONE,
+        ISA,
+    )
+    .unwrap_or_else(|e| panic!("the record emits: {e:?}"));
     if let Some(align) = force {
         record.code_align = align;
     }
@@ -134,12 +139,42 @@ fn the_record_asks_its_alignment_and_lay_out_gives_it() {
     let mut code = { CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())) };
     let mut relro = { CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())) };
     // Placing at 0x10010 (16-aligned, not 64-aligned) must be refused when `code_align == 6`.
-    assert!(place(&view, Symbol([2; 32]), At { code: 0x10010, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()).is_err());
-    must_ok_msg(place(&view, Symbol([2; 32]), At { code: 0x10040, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()), "64-aligned placement succeeds");
+    assert!(
+        place(
+            &view,
+            Symbol([2; 32]),
+            At { code: 0x10010, relro: 0x20000 },
+            &mut NoWords,
+            code.as_mut_slice(),
+            relro.as_mut_slice()
+        )
+        .is_err()
+    );
+    must_ok_msg(
+        place(
+            &view,
+            Symbol([2; 32]),
+            At { code: 0x10040, relro: 0x20000 },
+            &mut NoWords,
+            code.as_mut_slice(),
+            relro.as_mut_slice(),
+        ),
+        "64-aligned placement succeeds",
+    );
     // The control: forced to code_align=4 accepts 16-aligned address and lands the row off 64.
     let forced_bytes = record_bytes(func.view(), Some(4));
     let forced_view = must_ok_msg(read(forced_bytes.as_slice()), "reads");
-    must_ok_msg(place(&forced_view, Symbol([2; 32]), At { code: 0x10010, relro: 0x20000 }, &mut NoWords, code.as_mut_slice(), relro.as_mut_slice()), "16-aligned accepted under control");
+    must_ok_msg(
+        place(
+            &forced_view,
+            Symbol([2; 32]),
+            At { code: 0x10010, relro: 0x20000 },
+            &mut NoWords,
+            code.as_mut_slice(),
+            relro.as_mut_slice(),
+        ),
+        "16-aligned accepted under control",
+    );
     assert_ne!((0x10010 + offset) % 64, 0, "control lands off 64");
 }
 
@@ -165,12 +200,16 @@ fn a_relro_row_asks_its_alignment() {
 #[test]
 fn a_page_aligned_row_is_taken_and_past_a_page_refused() {
     let page = returns_row(12);
-    let code = emitted(page.view(), &[]).unwrap_or_else(|e| panic!("a page-aligned row emits: {e}"));
+    let code =
+        emitted(page.view(), &[]).unwrap_or_else(|e| panic!("a page-aligned row emits: {e}"));
     assert_eq!(code.align, 12);
     let exec = run::place(&code, |_| unreachable!("no literal word"));
     let at = run::call(&exec, [0, 0, 0, 0]);
     assert_eq!(at % 4096, 0, "the row at {at:#x} is on a 4 KiB page");
     let past = returns_row(13);
     let got = emitted(past.view(), &[]).map(|_| ());
-    assert!(matches!(got, Err(EmitError::Unsupported { why, .. }) if why == DATA_ALIGN_PAST), "2^13: {got:?}");
+    assert!(
+        matches!(got, Err(EmitError::Unsupported { why, .. }) if why == DATA_ALIGN_PAST),
+        "2^13: {got:?}"
+    );
 }

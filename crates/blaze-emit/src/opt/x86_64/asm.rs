@@ -43,14 +43,16 @@ use blaze_lir::{
     Op, Ty, View,
     func::{AsmOperandKind, AsmPieceRec, AsmRec, RefId, RefKind},
 };
-use core::num::NonZeroU8;
 use blaze_tier::{Emitted, Names, Outside, Reloc, RelocKind, TierError};
+use core::num::NonZeroU8;
 
 use super::super::CallMode;
-use super::super::enc_x64::{self as x64, R8, R9, R10, R11, R12, R15, RAX, RBP, RBX, RCX, RDI, RDX, RSI, RSP, XReg};
+use super::super::enc_x64::{
+    self as x64, R8, R9, R10, R11, R12, R15, RAX, RBP, RBX, RCX, RDI, RDX, RSI, RSP, XReg,
+};
 use super::{
-    TIER, X64EmitCtx, X64Loc, at_loc, at_u32, is_fp_ty, is_supported_x64_scalar, resolve_x64_outside, spill_off,
-    to_idx, ty_at, u32_of,
+    TIER, X64EmitCtx, X64Loc, at_loc, at_u32, is_fp_ty, is_supported_x64_scalar,
+    resolve_x64_outside, spill_off, to_idx, ty_at, u32_of,
 };
 
 /// Collected while encoding, so comments, immediate bytes and symbol names cannot
@@ -150,13 +152,17 @@ const _: () = assert!(core::mem::size_of::<Block>() <= 260);
 /// The register explicit operand `name` names, or why it is refused.
 fn explicit(name: &[u8]) -> Result<XReg, &'static str> {
     if [b"xmm".as_slice(), b"ymm", b"zmm", b"k"].iter().any(|p| name.starts_with(p)) {
-        return Err("a vector or mask register as an x86-64 `asm!` operand (the x86-64 assembler takes general registers only)");
+        return Err(
+            "a vector or mask register as an x86-64 `asm!` operand (the x86-64 assembler takes general registers only)",
+        );
     }
     let g = assemble::gpr(name).ok_or("a register name the x86-64 `asm!` rules have not")?;
     match g.reg {
         RBX => Err("`rbx` as an x86-64 `asm!` operand (LLVM reserves it; rustc refuses it)"),
         RSP | RBP => Err("the stack or frame pointer as an x86-64 `asm!` operand"),
-        R12..=R15 => Err("a callee-saved register `r12`..`r15` as an x86-64 `asm!` operand (the prologue does not save it for the block)"),
+        R12..=R15 => Err(
+            "a callee-saved register `r12`..`r15` as an x86-64 `asm!` operand (the prologue does not save it for the block)",
+        ),
         reg => Ok(reg),
     }
 }
@@ -167,9 +173,10 @@ fn class(name: &[u8]) -> Result<Class, &'static str> {
         b"reg" => Ok(Class::Reg),
         b"reg_abcd" => Ok(Class::Abcd),
         b"reg_byte" => Ok(Class::Byte),
-        b"xmm_reg" | b"ymm_reg" | b"zmm_reg" | b"kreg" | b"kreg0" | b"x87_reg" | b"mmx_reg" | b"tmm_reg" => {
-            Err("a vector, mask or x87 register class as an x86-64 `asm!` operand (the x86-64 assembler takes general registers only)")
-        }
+        b"xmm_reg" | b"ymm_reg" | b"zmm_reg" | b"kreg" | b"kreg0" | b"x87_reg" | b"mmx_reg"
+        | b"tmm_reg" => Err(
+            "a vector, mask or x87 register class as an x86-64 `asm!` operand (the x86-64 assembler takes general registers only)",
+        ),
         _ => Err("an `asm!` register class x86-64 has not"),
     }
 }
@@ -197,7 +204,9 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
     let inputs = o.values();
     let rec = view.asms.get(id.index()).ok_or("an `asm` past the function's `asm!` blocks")?;
     if rec.options & AsmRec::ATT_SYNTAX != 0 {
-        return Err("an AT&T-syntax x86-64 `asm!` (`options(att_syntax)`; the assembler reads Intel syntax)");
+        return Err(
+            "an AT&T-syntax x86-64 `asm!` (`options(att_syntax)`; the assembler reads Intel syntax)",
+        );
     }
     if rec.options & AsmRec::MAY_UNWIND != 0 {
         return Err("an x86-64 `asm!` with `options(may_unwind)` (the block gets no unwind row)");
@@ -219,11 +228,15 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
     let (mut in_used, mut out_used) = (0u32, 0u32);
     let mut next_input = 0usize;
     for (i, rec) in operands.iter().enumerate() {
-        let kind = AsmOperandKind::from_byte(rec.kind).ok_or("an `asm!` operand of no known kind")?;
+        let kind =
+            AsmOperandKind::from_byte(rec.kind).ok_or("an `asm!` operand of no known kind")?;
         let (reserve_input, reserve_output) = match kind {
             AsmOperandKind::Sym => {
                 let ref_id = RefId(rec.aux);
-                let ref_rec = view.refs.get(ref_id.index()).ok_or("a `sym` operand past the function's references")?;
+                let ref_rec = view
+                    .refs
+                    .get(ref_id.index())
+                    .ok_or("a `sym` operand past the function's references")?;
                 if RefKind::from_word(ref_rec.kind) != Some(RefKind::Func) {
                     return Err("a non-function `sym` operand of an x86-64 `asm!`");
                 }
@@ -233,8 +246,15 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
                     .ok_or("too many `sym` operands in an x86-64 `asm!` block")?;
                 *sym_slot = ref_id;
                 block.sym_count += 1;
-                let slot = block.placed.get_mut(i).ok_or("an `asm!` operand past the block's operands")?;
-                *slot = Some(Placed { reg: u8::MAX, class: None, sym: NonZeroU8::new(block.sym_count), input: None, member: None });
+                let slot =
+                    block.placed.get_mut(i).ok_or("an `asm!` operand past the block's operands")?;
+                *slot = Some(Placed {
+                    reg: u8::MAX,
+                    class: None,
+                    sym: NonZeroU8::new(block.sym_count),
+                    input: None,
+                    member: None,
+                });
                 continue;
             }
             AsmOperandKind::Label => return Err("a `label` operand of an x86-64 `asm!`"),
@@ -248,10 +268,16 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
         }
         let input = match kind.takes() {
             true => {
-                let v = inputs.0.get(next_input).copied().ok_or("an `asm` with fewer inputs than its block's input operands")?;
+                let v = inputs
+                    .0
+                    .get(next_input)
+                    .copied()
+                    .ok_or("an `asm` with fewer inputs than its block's input operands")?;
                 next_input += 1;
                 if !fits_gpr(ty_at(view.tys, to_idx(v))) {
-                    return Err("an x86-64 `asm!` input of a type no general register holds (a vector or a 128-bit value)");
+                    return Err(
+                        "an x86-64 `asm!` input of a type no general register holds (a vector or a 128-bit value)",
+                    );
                 }
                 Some(v)
             }
@@ -267,7 +293,8 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
         let name = view.asm_str(rec.reg_first, rec.reg_len);
         let slot = block.placed.get_mut(i).ok_or("an `asm!` operand past the block's operands")?;
         if rec.class != 0 {
-            *slot = Some(Placed { reg: u8::MAX, class: Some(class(name)?), sym: None, input, member });
+            *slot =
+                Some(Placed { reg: u8::MAX, class: Some(class(name)?), sym: None, input, member });
             continue;
         }
         let reg = explicit(name)?;
@@ -286,7 +313,9 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
     }
     for k in 0..block.outputs {
         if !member_ty(view, inst, k, block.outputs).is_some_and(fits_gpr) {
-            return Err("an x86-64 `asm!` output of a type no general register holds (a vector or a 128-bit value)");
+            return Err(
+                "an x86-64 `asm!` output of a type no general register holds (a vector or a 128-bit value)",
+            );
         }
     }
     if block.outputs == 0 && ty_at(view.tys, inst) != Ty::NONE {
@@ -314,7 +343,9 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
                     continue 'operand;
                 }
             }
-            return Err("an x86-64 `asm!` block of more class operands than the class has free registers");
+            return Err(
+                "an x86-64 `asm!` block of more class operands than the class has free registers",
+            );
         }
     }
     Ok(block)
@@ -322,17 +353,26 @@ fn place(view: &View<'_>, inst: usize, allow_naked: bool) -> Result<Block, &'sta
 
 /// Placeholder `p`'s register name under template modifier `modifier` (0 for none).
 fn render(p: Placed, modifier: u32) -> Result<&'static str, &'static str> {
-    let class = p.class.ok_or("a placeholder naming an explicit-register operand of an x86-64 `asm!`")?;
+    let class =
+        p.class.ok_or("a placeholder naming an explicit-register operand of an x86-64 `asm!`")?;
     let bits = match class {
         Class::Byte if modifier == 0 => 8,
-        Class::Byte => return Err("a template modifier on a `reg_byte` operand of an x86-64 `asm!`"),
+        Class::Byte => {
+            return Err("a template modifier on a `reg_byte` operand of an x86-64 `asm!`");
+        }
         Class::Reg | Class::Abcd => match char::from_u32(modifier) {
             Some('\0' | 'r') => 64,
             Some('e') => 32,
             Some('x') => 16,
             Some('l') => 8,
-            Some('h') => return Err("the `h` template modifier (a high-byte register) in an x86-64 `asm!`"),
-            Some(_) | None => return Err("a template modifier the x86-64 `reg` class has not (`r`, `e`, `x`, `l`)"),
+            Some('h') => {
+                return Err("the `h` template modifier (a high-byte register) in an x86-64 `asm!`");
+            }
+            Some(_) | None => {
+                return Err(
+                    "a template modifier the x86-64 `reg` class has not (`r`, `e`, `x`, `l`)",
+                );
+            }
         },
     };
     assemble::name(p.reg, bits).ok_or("an x86-64 register with no name at its width")
@@ -362,7 +402,10 @@ pub(super) fn check(view: &View<'_>, inst: usize) -> Option<Result<(), TierError
     let members = view.members(ty_at(view.tys, src)).len();
     Some(match members >= 2 && to_idx(member) < members {
         true => Ok(()),
-        false => Err(refused(inst, "an x86-64 `project` of an `asm` that is not one of its two or more outputs")),
+        false => Err(refused(
+            inst,
+            "an x86-64 `project` of an `asm` that is not one of its two or more outputs",
+        )),
     })
 }
 
@@ -406,14 +449,19 @@ fn render_and_assemble(
                     .ok_or(refused(inst, "an `asm!` placeholder past its operands"))?;
                 if let Some(sym_idx) = p.sym {
                     if piece.b != 0 {
-                        return Err(refused(inst, "a template modifier on a `sym` operand of an x86-64 `asm!`"));
+                        return Err(refused(
+                            inst,
+                            "a template modifier on a `sym` operand of an x86-64 `asm!`",
+                        ));
                     }
                     text.extend_from_slice(b"$sym");
                     let mut digits = [0u8; 3];
                     let mut nd = 0usize;
                     let mut v = sym_idx.get() - 1;
                     loop {
-                        let slot = digits.get_mut(nd).ok_or(refused(inst, "an oversized x86-64 `sym` index"))?;
+                        let slot = digits
+                            .get_mut(nd)
+                            .ok_or(refused(inst, "an oversized x86-64 `sym` index"))?;
                         *slot = b'0' + v % 10;
                         nd += 1;
                         v /= 10;
@@ -428,7 +476,9 @@ fn render_and_assemble(
                     }
                     continue;
                 }
-                text.extend_from_slice(render(p, piece.b).map_err(|why| refused(inst, why))?.as_bytes());
+                text.extend_from_slice(
+                    render(p, piece.b).map_err(|why| refused(inst, why))?.as_bytes(),
+                );
             }
             _ => return Err(refused(inst, "an `asm!` template piece of no known kind")),
         }
@@ -450,7 +500,8 @@ fn render_and_assemble(
             .copied()
             .ok_or(refused(inst, "a `$sym` reference past the `asm!` block's `sym` operands"))?;
         let rec = view.reference(ref_id);
-        let target = resolve_x64_outside(names, Outside::Func(rec.place), Space::Func, true, out, inst)?;
+        let target =
+            resolve_x64_outside(names, Outside::Func(rec.place), Space::Func, true, out, inst)?;
         out.relocs.push(Reloc {
             at: site.disp_at,
             in_relro: false,
@@ -509,12 +560,25 @@ pub(super) fn emit(
             X64Loc::GprSpill(s) | X64Loc::XmmSpill(s) => {
                 x64::load_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
-            X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(&mut *code, is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true), p.reg, x),
+            X64Loc::Xmm(x) => x64::mov_xmm_to_gpr(
+                &mut *code,
+                is_fp_ty(ty_at(view.tys, to_idx(v))) == Some(true),
+                p.reg,
+                x,
+            ),
             X64Loc::None => ctx.remat_gpr(&mut *code, v, p.reg)?,
-            X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
-            | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..)
-            | X64Loc::AsmSpill(_) | X64Loc::WideOvfSpill(_) => {
-                return Err(refused(inst, "an x86-64 `asm!` input held other than in a general or float register, a spill slot or a constant"));
+            X64Loc::VecSpill(_)
+            | X64Loc::Vec256Spill(_)
+            | X64Loc::Vec512Spill(_)
+            | X64Loc::GprPair(..)
+            | X64Loc::XmmPair(..)
+            | X64Loc::PairSpill(..)
+            | X64Loc::AsmSpill(_)
+            | X64Loc::WideOvfSpill(_) => {
+                return Err(refused(
+                    inst,
+                    "an x86-64 `asm!` input held other than in a general or float register, a spill slot or a constant",
+                ));
             }
         }
     }
@@ -528,24 +592,43 @@ pub(super) fn emit(
     for p in block.placed.iter().flatten() {
         let Some(member) = p.member else { continue };
         let k = member.get() - 1;
-        let ty = member_ty(view, inst, k, block.outputs).ok_or(refused(inst, "an `asm!` output past its result's members"))?;
+        let ty = member_ty(view, inst, k, block.outputs)
+            .ok_or(refused(inst, "an `asm!` output past its result's members"))?;
         let fp = is_fp_ty(ty);
         if fp.is_none() && ty.bits(64) < 64 {
             X64EmitCtx::narrow_x64(&mut *code, p.reg, ty.bits(64));
         }
         match (loc, fp) {
             (X64Loc::None, _) => {}
-            (X64Loc::AsmSpill(s), _) => x64::store_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s + u32::from(k))),
+            (X64Loc::AsmSpill(s), _) => x64::store_disp(
+                &mut *code,
+                8,
+                p.reg,
+                RSP,
+                spill_off(ctx.spill_base, s + u32::from(k)),
+            ),
             (X64Loc::Gpr(r), None) if r != p.reg => x64::mov_rr(&mut *code, true, r, p.reg),
             (X64Loc::Gpr(_), None) => {}
             (X64Loc::GprSpill(s) | X64Loc::XmmSpill(s), _) => {
                 x64::store_disp(&mut *code, 8, p.reg, RSP, spill_off(ctx.spill_base, s));
             }
             (X64Loc::Xmm(x), Some(double)) => x64::mov_gpr_to_xmm(&mut *code, double, x, p.reg),
-            (X64Loc::Gpr(_), Some(_)) | (X64Loc::Xmm(_), None)
-            | (X64Loc::VecSpill(_) | X64Loc::Vec256Spill(_) | X64Loc::Vec512Spill(_)
-                | X64Loc::GprPair(..) | X64Loc::XmmPair(..) | X64Loc::PairSpill(..) | X64Loc::WideOvfSpill(_), _) => {
-                return Err(refused(inst, "an x86-64 `asm!` result placed other than in a register or spill slot of its type"));
+            (X64Loc::Gpr(_), Some(_))
+            | (X64Loc::Xmm(_), None)
+            | (
+                X64Loc::VecSpill(_)
+                | X64Loc::Vec256Spill(_)
+                | X64Loc::Vec512Spill(_)
+                | X64Loc::GprPair(..)
+                | X64Loc::XmmPair(..)
+                | X64Loc::PairSpill(..)
+                | X64Loc::WideOvfSpill(_),
+                _,
+            ) => {
+                return Err(refused(
+                    inst,
+                    "an x86-64 `asm!` result placed other than in a register or spill slot of its type",
+                ));
             }
         }
     }
@@ -553,14 +636,22 @@ pub(super) fn emit(
 }
 
 /// Member `k` of `asm` result `src` (its `AsmSpill` slots), into `project` `inst`'s location.
-fn project(ctx: &X64EmitCtx<'_>, code: &mut Vec<u8>, inst: usize, src: usize, k: u32)
-    -> Result<(), TierError> {
+fn project(
+    ctx: &X64EmitCtx<'_>,
+    code: &mut Vec<u8>,
+    inst: usize,
+    src: usize,
+    k: u32,
+) -> Result<(), TierError> {
     let dst = at_loc(ctx.loc_of, inst);
     if dst == X64Loc::None {
         return Ok(());
     }
     let X64Loc::AsmSpill(s) = at_loc(ctx.loc_of, src) else {
-        return Err(refused(inst, "a `project` of an x86-64 `asm` whose outputs have no spill slots"));
+        return Err(refused(
+            inst,
+            "a `project` of an x86-64 `asm` whose outputs have no spill slots",
+        ));
     };
     let from = spill_off(ctx.spill_base, s + k);
     match is_fp_ty(ty_at(ctx.view.tys, inst)) {
@@ -585,7 +676,10 @@ fn project(ctx: &X64EmitCtx<'_>, code: &mut Vec<u8>, inst: usize, src: usize, k:
 
 /// The moves `(dst, src)` of general registers at once (distinct destinations): each one whose
 /// destination no other move reads, then each cycle left by `xchg`.
-fn parallel_move(code: &mut impl blaze_code::ByteSink, moves: &[(XReg, XReg)]) -> Result<(), &'static str> {
+fn parallel_move(
+    code: &mut impl blaze_code::ByteSink,
+    moves: &[(XReg, XReg)],
+) -> Result<(), &'static str> {
     let mut src_of: [Option<XReg>; 16] = [None; 16];
     let mut readers = [0u8; 16];
     let mut order: [XReg; 16] = [0; 16];
@@ -621,7 +715,10 @@ fn parallel_move(code: &mut impl blaze_code::ByteSink, moves: &[(XReg, XReg)]) -
     while ready_len != 0 {
         ready_len -= 1;
         let &d = ready.get(ready_len).ok_or("invalid ready x86-64 move count")?;
-        let s = src_of.get_mut(usize::from(d)).and_then(Option::take).ok_or("missing x86-64 move source")?;
+        let s = src_of
+            .get_mut(usize::from(d))
+            .and_then(Option::take)
+            .ok_or("missing x86-64 move source")?;
         x64::mov_rr(code, true, d, s);
         let count = readers.get_mut(usize::from(s)).ok_or("invalid x86-64 move source")?;
         *count = count.checked_sub(1).ok_or("x86-64 move reader count underflow")?;
@@ -638,7 +735,9 @@ fn parallel_move(code: &mut impl blaze_code::ByteSink, moves: &[(XReg, XReg)]) -
             while next != start {
                 x64::xchg_rr(code, true, cur, next);
                 cur = next;
-                next = src_of.get_mut(usize::from(cur)).and_then(Option::take)
+                next = src_of
+                    .get_mut(usize::from(cur))
+                    .and_then(Option::take)
                     .ok_or("incomplete x86-64 parallel move cycle")?;
             }
         }
@@ -657,8 +756,8 @@ mod tests {
     };
     use blaze_tier::{Machine, record};
 
-    use super::CallMode;
     use super::super::{emit_opt_x64, tests::NoNames};
+    use super::CallMode;
 
     // Deliberately mislabel hardware reads as pure. Inspect the sealed bytes only,
     // so these fixtures require neither a native x86 host nor the RNG extensions.
@@ -670,8 +769,10 @@ mod tests {
         if naked {
             b.set_attrs(FnAttrs(FnAttrs::NAKED));
         }
-        let output = [AsmOperand { kind: AsmOperandKind::Out, reg: "eax", reg_kind: RegKind::Reg, aux: 0 }];
-        let id = b.asm_block(&[AsmPiece::Text(text)], if naked { &[] } else { &output }, options, "");
+        let output =
+            [AsmOperand { kind: AsmOperandKind::Out, reg: "eax", reg_kind: RegKind::Reg, aux: 0 }];
+        let id =
+            b.asm_block(&[AsmPiece::Text(text)], if naked { &[] } else { &output }, options, "");
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
         if naked {
@@ -683,8 +784,9 @@ mod tests {
         }
         let func = must_ok_msg(b.finish_verified(), "asm LIR verifies");
         for fast in [false, true] {
-            let emitted = emit_opt_x64(func.view(), &NoNames, CallMode::GotSlot, Machine::X64_LEVEL, fast)
-                .unwrap_or_else(|err| panic!("emit {text}: {err:?}"));
+            let emitted =
+                emit_opt_x64(func.view(), &NoNames, CallMode::GotSlot, Machine::X64_LEVEL, fast)
+                    .unwrap_or_else(|err| panic!("emit {text}: {err:?}"));
             let bytes = record::encoded(&must_ok(record::seal(emitted)));
             assert!(bytes.as_slice().starts_with(b"bzcode10"));
             let view = must_ok(record::read(bytes.as_slice()));
@@ -692,10 +794,15 @@ mod tests {
             assert_eq!((view.words(), view.relocs()), (0, 0), "{text}");
             assert_eq!(view.targets(), expected.len(), "{text}");
             for &name in expected {
-                assert!((0..view.targets()).any(|i| {
-                    let t = view.target(i);
-                    t.space == Space::WeakOutside && t.symbol == Symbol::of_name(name) && view.name(t.symbol) == Some(name)
-                }), "{text} missing {name}");
+                assert!(
+                    (0..view.targets()).any(|i| {
+                        let t = view.target(i);
+                        t.space == Space::WeakOutside
+                            && t.symbol == Symbol::of_name(name)
+                            && view.name(t.symbol) == Some(name)
+                    }),
+                    "{text} missing {name}"
+                );
             }
         }
     }
@@ -706,7 +813,10 @@ mod tests {
         let sig = b.sig(Conv::SysV64, Variadic::No, &[], &[]);
         b.set_signature(sig);
         let operands = ["reg", "reg_abcd", "reg_abcd", "reg_abcd"].map(|reg| AsmOperand {
-            kind: AsmOperandKind::In, reg, reg_kind: RegKind::Class, aux: 0,
+            kind: AsmOperandKind::In,
+            reg,
+            reg_kind: RegKind::Class,
+            aux: 0,
         });
         let id = b.asm_block(&[AsmPiece::Text("nop")], &operands, 0, "");
         let entry = b.create_block(BlockKind::Normal);
@@ -715,7 +825,8 @@ mod tests {
         let inst = b.asm(id, Ty::NONE, &inputs);
         b.ret(&[]);
         let func = must_ok_msg(b.finish_verified(), "asm LIR verifies");
-        let block = must_ok_msg(super::place(&func.view(), inst.index(), false), "all four inputs fit");
+        let block =
+            must_ok_msg(super::place(&func.view(), inst.index(), false), "all four inputs fit");
         let regs = block.placed.iter().flatten().map(|p| p.reg);
         assert!(regs.eq([super::RSI, super::RAX, super::RCX, super::RDX]));
     }
@@ -732,7 +843,11 @@ mod tests {
         ] {
             assert_markers(text, pure, &[name]);
         }
-        assert_markers("rdtsc\nrdtsc\nrdseed eax", pure, &["__blaze_x86_64_rdtsc", "__blaze_x86_64_rdseed"]);
+        assert_markers(
+            "rdtsc\nrdtsc\nrdseed eax",
+            pure,
+            &["__blaze_x86_64_rdtsc", "__blaze_x86_64_rdseed"],
+        );
     }
 
     #[test]

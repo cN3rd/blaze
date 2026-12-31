@@ -8,7 +8,6 @@
 //! frames serves both; the caps are this protocol's own, since a file answer or a macro's
 //! output is far past the launcher's 16 MiB.
 
-
 use alloc::vec::Vec;
 use minicbor::{Decoder, Encoder};
 

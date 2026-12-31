@@ -24,7 +24,6 @@
 //! Ordering, Param, Closure; PartialEq<Local> and Mine wide; impl Missing at Local only`.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -54,10 +53,18 @@ fn main() {}
 fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), C.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -67,7 +74,10 @@ fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
     let root = names.root(0);
     let mut keys = Keys::new_in();
     let checker = |path: &[&str]| {
-        let lib = Paths { names: &names }.path(root, false, path, Ns::Type).unwrap_or_else(|e| panic!("`{path:?}` from the crate root: {e}")).key;
+        let lib = Paths { names: &names }
+            .path(root, false, path, Ns::Type)
+            .unwrap_or_else(|e| panic!("`{path:?}` from the crate root: {e}"))
+            .key;
         keys.item(lib).unwrap_or_else(|e| panic!("filing `{path:?}`: {e}"))
     };
     let debug = checker(&["core", "fmt", "Debug"]);
@@ -80,15 +90,33 @@ fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
 
     // The program's four refused impls, by their header's text.
     let refused = |of: &str| {
-        let found: Vec<_> = front.index.impls.iter().filter(|at| at.krate == 0 && at.header.contains("Missing") && at.header.contains(of)).map(|at| at.key).collect();
-        assert_eq!(found.len(), 1, "one impl of the program has `{of}` and `Missing` in its header: {found:?}");
+        let found: Vec<_> = front
+            .index
+            .impls
+            .iter()
+            .filter(|at| at.krate == 0 && at.header.contains("Missing") && at.header.contains(of))
+            .map(|at| at.key)
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "one impl of the program has `{of}` and `Missing` in its header: {found:?}"
+        );
         found[0]
     };
     let debug_impl = refused("Debug");
     let eq_impl = refused("PartialEq");
     let mine_impl = refused("Mine");
     let inherent_impl = {
-        let found: Vec<_> = front.index.impls.iter().filter(|at| at.krate == 0 && at.header.contains("Missing") && !at.header.contains(" for ")).map(|at| at.key).collect();
+        let found: Vec<_> = front
+            .index
+            .impls
+            .iter()
+            .filter(|at| {
+                at.krate == 0 && at.header.contains("Missing") && !at.header.contains(" for ")
+            })
+            .map(|at| at.key)
+            .collect();
         assert_eq!(found.len(), 1, "one inherent impl of `Missing`: {found:?}");
         found[0]
     };
@@ -96,14 +124,17 @@ fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let b = Buckets::new_in(&names, &front.index);
     let mut candidates = |ask| {
-        prepare_home(&names, &mut keys, &mut store, ask).unwrap_or_else(|e| panic!("{ask:?}: prepare coherence: {e}"));
+        prepare_home(&names, &mut keys, &mut store, ask)
+            .unwrap_or_else(|e| panic!("{ask:?}: prepare coherence: {e}"));
         match ask {
             Ask::Trait(trait_, shape) => {
-                let home = trait_home(&names, &keys, &store, trait_, shape).unwrap_or_else(|e| panic!("{ask:?}: trait home: {e}"));
+                let home = trait_home(&names, &keys, &store, trait_, shape)
+                    .unwrap_or_else(|e| panic!("{ask:?}: trait home: {e}"));
                 b.trait_candidates(trait_, shape, home)
             }
             Ask::Inherent(shape) => {
-                let home = inherent_home(&names, &keys, &store, shape).unwrap_or_else(|e| panic!("{ask:?}: inherent home: {e}"));
+                let home = inherent_home(&names, &keys, &store, shape)
+                    .unwrap_or_else(|e| panic!("{ask:?}: inherent home: {e}"));
                 b.inherent_candidates(shape, home)
             }
         }
@@ -111,20 +142,48 @@ fn a_refused_header_is_a_candidate_only_where_coherence_allows() {
 
     // `Debug` (core's, written bare) for a self path that names nothing: only where the self
     // type can be `c`'s local type.
-    for (shape, may) in [(local, true), (Shape::Ref(Mutbl::Not), true), (pin, true), (u8_, false), (ordering, false), (Shape::Param, false), (Shape::Closure, false)] {
+    for (shape, may) in [
+        (local, true),
+        (Shape::Ref(Mutbl::Not), true),
+        (pin, true),
+        (u8_, false),
+        (ordering, false),
+        (Shape::Param, false),
+        (Shape::Closure, false),
+    ] {
         let got = candidates(Ask::Trait(debug, shape)).contains(&debug_impl);
-        assert_eq!(got, may, "`impl Debug for Missing` a candidate of `Debug` at {shape:?}: {got}, the rules say {may}");
+        assert_eq!(
+            got, may,
+            "`impl Debug for Missing` a candidate of `Debug` at {shape:?}: {got}, the rules say {may}"
+        );
     }
     // A foreign trait written with an argument (which may be the local type) and a local trait:
     // a candidate wherever its trait's crates allow, as before.
     for shape in [u8_, Shape::Param, local] {
-        assert!(candidates(Ask::Trait(partial_eq, shape)).contains(&eq_impl), "`impl PartialEq<Local> for Missing` dropped at {shape:?}");
-        assert!(candidates(Ask::Trait(mine, shape)).contains(&mine_impl), "`impl Mine for Missing` dropped at {shape:?}");
+        assert!(
+            candidates(Ask::Trait(partial_eq, shape)).contains(&eq_impl),
+            "`impl PartialEq<Local> for Missing` dropped at {shape:?}"
+        );
+        assert!(
+            candidates(Ask::Trait(mine, shape)).contains(&mine_impl),
+            "`impl Mine for Missing` dropped at {shape:?}"
+        );
     }
     // An inherent impl: only of a type `c` defines.
-    for (shape, may) in [(local, true), (Shape::Param, false), (ordering, false), (u8_, false), (Shape::Ref(Mutbl::Not), false)] {
+    for (shape, may) in [
+        (local, true),
+        (Shape::Param, false),
+        (ordering, false),
+        (u8_, false),
+        (Shape::Ref(Mutbl::Not), false),
+    ] {
         let got = candidates(Ask::Inherent(shape)).contains(&inherent_impl);
-        assert_eq!(got, may, "`impl Missing` a candidate of the inherent question at {shape:?}: {got}, the rules say {may}");
+        assert_eq!(
+            got, may,
+            "`impl Missing` a candidate of the inherent question at {shape:?}: {got}, the rules say {may}"
+        );
     }
-    println!("orphan bounded: Debug for Missing: candidate at Local, Ref, Pin; not at u8, Ordering, Param, Closure; PartialEq<Local> and Mine wide; impl Missing at Local only");
+    println!(
+        "orphan bounded: Debug for Missing: candidate at Local, Ref, Pin; not at u8, Ordering, Param, Closure; PartialEq<Local> and Mine wide; impl Missing at Local only"
+    );
 }

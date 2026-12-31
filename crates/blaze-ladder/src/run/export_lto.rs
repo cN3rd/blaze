@@ -13,8 +13,6 @@ use core::fmt;
 
 use blaze_code::record::{Subject, Symbol, Target as CodeTarget, TrapKind, TrapSource};
 use blaze_emit::Isa;
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
 use blaze_lir::{
     Block, BlockKind, Flags, Layout, Op, Ty, VerifyError,
     func::{FnAttrs, Inline, ParamKind, SigId, SigRec},
@@ -25,18 +23,20 @@ use blaze_lir::{
     simplify::SimplifyError,
     verify_in,
 };
-use std::vec::Vec as CapVec;
-use std::vec::Vec;
-use parking_lot::Mutex;
 use blaze_tier::{Arch, Machine};
 use blaze_typeck::ItemKey;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use parking_lot::Mutex;
+use std::vec::Vec as CapVec;
+use std::vec::Vec;
 
-use super::{BuiltCallee, BuiltForeignStatic, BuiltLir};
 use super::session::codec::{self, ByteReader};
-pub(crate) use crate::code_records::export_machine;
+use super::{BuiltCallee, BuiltForeignStatic, BuiltLir};
 use crate::code_records::CodeRecordError;
-use crate::sorted::dedup_sorted;
+pub(crate) use crate::code_records::export_machine;
 use crate::run::RunError;
+use crate::sorted::dedup_sorted;
 
 #[path = "export_lto_all.rs"]
 mod all_crates;
@@ -154,17 +154,12 @@ pub(crate) const PGO_HOT_COVERAGE_DEN: u64 = 100;
 
 /// Finds the lightest body needed to cover 95% of persisted execution weight,
 /// capped by the configured threshold. Bodies tied at the cutoff qualify together.
-pub(crate) fn pgo_cumulative_hot_cutoff(
-    pgo: &PgoSiteTable,
-    min_pgo_weight: u64,
-) -> u64 {
+pub(crate) fn pgo_cumulative_hot_cutoff(pgo: &PgoSiteTable, min_pgo_weight: u64) -> u64 {
     if min_pgo_weight == 0 {
         return 0;
     }
     let bodies = pgo.body_entries();
-    let mut weights = {
-        CapVec::with_capacity(bodies.len())
-    };
+    let mut weights = { CapVec::with_capacity(bodies.len()) };
     let mut total = 0u128;
     for entry in bodies.iter().filter(|entry| entry.weight > 0) {
         total += u128::from(entry.weight);
@@ -332,7 +327,11 @@ impl fmt::Display for ExportLtoError {
                 const_hex::display(symbol)
             ),
             ExportLtoError::BuildLir { symbol, error } => {
-                write!(f, "export LTO: building LIR for {}: {error} (export_lto.rs)", const_hex::display(symbol))
+                write!(
+                    f,
+                    "export LTO: building LIR for {}: {error} (export_lto.rs)",
+                    const_hex::display(symbol)
+                )
             }
             ExportLtoError::PgoRecord(error) => {
                 write!(f, "export LTO: persisted BPG1 PGO record refused: {error} (export_lto.rs)")
@@ -341,10 +340,18 @@ impl fmt::Display for ExportLtoError {
                 write!(f, "export LTO: module inlining failed: {error} (export_lto.rs)")
             }
             ExportLtoError::Rewrite { symbol, error } => {
-                write!(f, "export LTO: LIR rewrite failed for {}: {error}", const_hex::display(symbol))
+                write!(
+                    f,
+                    "export LTO: LIR rewrite failed for {}: {error}",
+                    const_hex::display(symbol)
+                )
             }
             ExportLtoError::Verify { symbol, error } => {
-                write!(f, "export LTO: post-LTO LIR failed verify for {}: {error} (export_lto.rs)", const_hex::display(symbol))
+                write!(
+                    f,
+                    "export LTO: post-LTO LIR failed verify for {}: {error} (export_lto.rs)",
+                    const_hex::display(symbol)
+                )
             }
             ExportLtoError::UnresolvedImport { symbol, source } => write!(
                 f,
@@ -368,13 +375,25 @@ impl fmt::Display for ExportLtoError {
                 const_hex::display(symbol)
             ),
             ExportLtoError::Record { symbol, error } => {
-                write!(f, "export LTO: emitting code record for {}: {error} (export_lto.rs)", const_hex::display(symbol))
+                write!(
+                    f,
+                    "export LTO: emitting code record for {}: {error} (export_lto.rs)",
+                    const_hex::display(symbol)
+                )
             }
             ExportLtoError::CorruptCache { what, key } => {
-                write!(f, "export LTO: corrupt cached {what} under key {} (export_lto.rs)", const_hex::display(key))
+                write!(
+                    f,
+                    "export LTO: corrupt cached {what} under key {} (export_lto.rs)",
+                    const_hex::display(key)
+                )
             }
             ExportLtoError::CorruptBuiltLir { key, error } => {
-                write!(f, "export LTO: corrupt cached BuiltLir under key {}: {error} (export_lto.rs)", const_hex::display(key))
+                write!(
+                    f,
+                    "export LTO: corrupt cached BuiltLir under key {}: {error} (export_lto.rs)",
+                    const_hex::display(key)
+                )
             }
             ExportLtoError::CacheRecordGone { key } => write!(
                 f,
@@ -382,7 +401,11 @@ impl fmt::Display for ExportLtoError {
                 const_hex::display(key)
             ),
             ExportLtoError::DecodeRecord { symbol, what } => {
-                write!(f, "export LTO: decoding post-LTO {what} for {} failed (export_lto.rs)", const_hex::display(symbol))
+                write!(
+                    f,
+                    "export LTO: decoding post-LTO {what} for {} failed (export_lto.rs)",
+                    const_hex::display(symbol)
+                )
             }
             ExportLtoError::MissingDeclared { from, target } => write!(
                 f,
@@ -463,10 +486,7 @@ pub struct InMemoryBuiltLir {
 #[inline]
 pub(crate) fn built_lir_size_hint(built: &BuiltLir) -> usize {
     let v = built.func.view();
-    v.len()
-        .saturating_mul(16)
-        .saturating_add(v.blocks().saturating_mul(32))
-        .max(1)
+    v.len().saturating_mul(16).saturating_add(v.blocks().saturating_mul(32)).max(1)
 }
 
 /// Uncontended per-row `Sync` slab of pre-lowered [`InMemoryBuiltLir`] bodies for direct
@@ -511,12 +531,7 @@ impl InMemoryLirSlab {
 
     /// Inserts a pre-lowered [`BuiltLir`] and its declarations at walk `row`, recording its O(1)
     /// LPT size hint.
-    pub(crate) fn insert(
-        &mut self,
-        row: usize,
-        built: BuiltLir,
-        declared: Vec<DeclaredRow>,
-    ) {
+    pub(crate) fn insert(&mut self, row: usize, built: BuiltLir, declared: Vec<DeclaredRow>) {
         let Some(count) = row.checked_add(1) else { return };
         self.ensure_rows(count);
         if let (Some(hint), Some(slot)) = (self.size_hints.get_mut(row), self.slots.get_mut(row)) {
@@ -540,7 +555,11 @@ impl InMemoryLirSlab {
 
     /// Borrows the in-memory [`InMemoryBuiltLir`] for walk `row` without consuming or cloning it
     /// (used by parallel pre-emit BLAKE3 LIR content-hash dedup before Kahn DAG execution).
-    pub(crate) fn with_ref<R>(&self, row: usize, f: impl FnOnce(&InMemoryBuiltLir) -> R) -> Option<R> {
+    pub(crate) fn with_ref<R>(
+        &self,
+        row: usize,
+        f: impl FnOnce(&InMemoryBuiltLir) -> R,
+    ) -> Option<R> {
         if !self.has_row(row) {
             return None;
         }
@@ -818,10 +837,16 @@ impl From<ParLtoErr> for ExportLtoError {
         match e {
             ParLtoErr::Rewrite { symbol, error } => ExportLtoError::Rewrite { symbol, error },
             ParLtoErr::Verify { symbol, error } => ExportLtoError::Verify { symbol, error },
-            ParLtoErr::UnresolvedImport { symbol, source } => ExportLtoError::UnresolvedImport { symbol, source },
+            ParLtoErr::UnresolvedImport { symbol, source } => {
+                ExportLtoError::UnresolvedImport { symbol, source }
+            }
             ParLtoErr::ImportCycle { symbol } => ExportLtoError::ImportCycle { symbol },
-            ParLtoErr::BadRef { symbol, what, ref_id } => ExportLtoError::BadRef { symbol, what, ref_id },
-            ParLtoErr::RefKindMismatch { symbol, ref_id } => ExportLtoError::RefKindMismatch { symbol, ref_id },
+            ParLtoErr::BadRef { symbol, what, ref_id } => {
+                ExportLtoError::BadRef { symbol, what, ref_id }
+            }
+            ParLtoErr::RefKindMismatch { symbol, ref_id } => {
+                ExportLtoError::RefKindMismatch { symbol, ref_id }
+            }
             ParLtoErr::Record { symbol, error } => ExportLtoError::Record { symbol, error },
         }
     }
@@ -852,18 +877,24 @@ fn scalar_float_op(verified: blaze_lir::Verified<'_>, at: usize, machine: Machin
         || sig.bits & SigRec::VARIADIC != 0
         || sig.params.len() != call.func.arity()
         || sig.rets.len() != 1
-        || !sig.params.iter().chain(sig.rets.iter()).all(|p| {
-            Ty(p.ty) == ty && ParamKind::from_byte(p.kind) == Some(ParamKind::Value)
-        })
+        || !sig
+            .params
+            .iter()
+            .chain(sig.rets.iter())
+            .all(|p| Ty(p.ty) == ty && ParamKind::from_byte(p.kind) == Some(ParamKind::Value))
     {
         return None;
     }
     let op = call.func.op();
-    let unary = matches!(op, Op::Sqrt | Op::Fabs | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Fround | Op::Nearest);
+    let unary = matches!(
+        op,
+        Op::Sqrt | Op::Fabs | Op::Floor | Op::Ceil | Op::Ftrunc | Op::Fround | Op::Nearest
+    );
     let supported = match machine.arch {
         Arch::Arm64 => unary || op == Op::Fma,
         Arch::X86_64 => {
-            unary || matches!(op, Op::Fcopysign | Op::FminNum | Op::FmaxNum)
+            unary
+                || matches!(op, Op::Fcopysign | Op::FminNum | Op::FmaxNum)
                 || (op == Op::Fma && machine.features & Machine::FMA != 0)
         }
         Arch::Nvptx64 | Arch::Amdgpu => false,
@@ -877,13 +908,13 @@ pub fn prepare_built_lir_in_place(
     built: &mut BuiltLir,
     machine: Machine,
 ) -> Result<bool, VerifyError> {
-
     if built.func.intrinsics.is_empty() {
         return Ok(false);
     }
     let verified = verify_in(built.func.view())?;
     let view = verified.view();
-    let Some(first) = (0..view.len()).find(|&i| scalar_float_op(verified, i, machine).is_some()) else {
+    let Some(first) = (0..view.len()).find(|&i| scalar_float_op(verified, i, machine).is_some())
+    else {
         return Ok(false);
     };
     let mut ops = <[_]>::to_vec(view.ops);
@@ -942,14 +973,24 @@ impl<'m> BuiltLirView<'m> {
         )
         .map_err(|err| match err {
             blaze_lir::persist::SectionTableError::BadMagic => BuiltLirDecodeError::BadMagic,
-            blaze_lir::persist::SectionTableError::Short { at, len } => BuiltLirDecodeError::Framing { at, len },
-            blaze_lir::persist::SectionTableError::BadHeader { .. } => BuiltLirDecodeError::Framing { at: 8, len: bytes.len() },
+            blaze_lir::persist::SectionTableError::Short { at, len } => {
+                BuiltLirDecodeError::Framing { at, len }
+            }
+            blaze_lir::persist::SectionTableError::BadHeader { .. } => {
+                BuiltLirDecodeError::Framing { at: 8, len: bytes.len() }
+            }
             blaze_lir::persist::SectionTableError::Misaligned { offset, .. } => {
-                BuiltLirDecodeError::Framing { at: usize::try_from(offset).unwrap_or(bytes.len()).min(bytes.len()), len: bytes.len() }
+                BuiltLirDecodeError::Framing {
+                    at: usize::try_from(offset).unwrap_or(bytes.len()).min(bytes.len()),
+                    len: bytes.len(),
+                }
             }
             blaze_lir::persist::SectionTableError::OutOfBounds { end, len, .. }
             | blaze_lir::persist::SectionTableError::Trailing { end, len } => {
-                BuiltLirDecodeError::Framing { at: usize::try_from(end).unwrap_or(len).min(len), len }
+                BuiltLirDecodeError::Framing {
+                    at: usize::try_from(end).unwrap_or(len).min(len),
+                    len,
+                }
             }
         })?;
         Ok(Self { table })
@@ -1061,7 +1102,7 @@ fn write_traps(traps: &[TrapSource], mut put: impl FnMut(&[u8])) -> Option<()> {
 pub use self::encode_built_lir_in as encode_built_lir_with_declared_into;
 
 /// Compatibility adapter for `blaze-cli`. Use [`try_encode_built_lir_in`] to retain write errors.
-pub fn encode_built_lir_in<'d, >(
+pub fn encode_built_lir_in<'d>(
     built: &BuiltLir,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
@@ -1074,7 +1115,7 @@ pub fn encode_built_lir_in<'d, >(
 }
 
 /// Write all ten 16-byte-aligned `BLZLIR03` sections into `out`, reading declared rows on demand.
-pub(crate) fn try_encode_built_lir_in<'d, >(
+pub(crate) fn try_encode_built_lir_in<'d>(
     built: &BuiltLir,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> (ItemKey, &'d [u8]),
@@ -1085,7 +1126,7 @@ pub(crate) fn try_encode_built_lir_in<'d, >(
     })
 }
 
-pub(super) fn encode_built_lir_checked_into<'d, >(
+pub(super) fn encode_built_lir_checked_into<'d>(
     built: &BuiltLir,
     declared_len: usize,
     declared_row: impl FnMut(usize) -> Option<(ItemKey, &'d [u8])>,
@@ -1156,7 +1197,6 @@ fn try_encode_built_lir_sections(
     out: &mut Vec<u8>,
     write_declared: impl FnOnce(&mut SectionPayload<'_>) -> Option<()>,
 ) -> Result<(), SectionWriteError> {
-
     use codec::ByteSink;
 
     // blaze_lir::persist::to_bytes_in panics on scratch OOM until blaze-lir exposes
@@ -1191,11 +1231,15 @@ fn try_encode_built_lir_sections(
         Some(())
     })?;
     write_section(&mut w, out, SEC_FUNCS, |bytes| codec::put_funcs(bytes, built.funcs.as_slice()))?;
-    write_section(&mut w, out, SEC_STATICS, |bytes| codec::put_items(bytes, built.statics.as_slice()))?;
+    write_section(&mut w, out, SEC_STATICS, |bytes| {
+        codec::put_items(bytes, built.statics.as_slice())
+    })?;
     write_section(&mut w, out, SEC_C_STATICS, |bytes| {
         codec::put_c_statics(bytes, built.c_statics.as_slice())
     })?;
-    write_section(&mut w, out, SEC_VTABLES, |bytes| codec::put_symbols(bytes, built.vtables.as_slice()))?;
+    write_section(&mut w, out, SEC_VTABLES, |bytes| {
+        codec::put_symbols(bytes, built.vtables.as_slice())
+    })?;
     write_section(&mut w, out, SEC_VTABLE_DATA, |bytes| {
         codec::put_vtable_data(bytes, built.vtable_data.as_slice())
     })?;
@@ -1212,10 +1256,7 @@ fn try_encode_built_lir_sections(
 }
 
 /// Compatibility adapter for `blaze-cli`. Use [`try_encode_built_lir`] to retain write errors.
-pub fn encode_built_lir(
-    built: &BuiltLir,
-    declared: &[DeclaredRow],
-) -> Option<Vec<u8>> {
+pub fn encode_built_lir(built: &BuiltLir, declared: &[DeclaredRow]) -> Option<Vec<u8>> {
     match try_encode_built_lir(built, declared) {
         Ok(bytes) => Some(bytes),
         Err(_) => None,
@@ -1248,9 +1289,13 @@ pub enum BuiltLirDecodeError {
 impl fmt::Display for BuiltLirDecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BuiltLirDecodeError::BadMagic => write!(f, "not a cached BuiltLir record (its magic differs)"),
+            BuiltLirDecodeError::BadMagic => {
+                write!(f, "not a cached BuiltLir record (its magic differs)")
+            }
             BuiltLirDecodeError::Func(error) => write!(f, "its function: {error}"),
-            BuiltLirDecodeError::Framing { at, len } => write!(f, "its framing stops at byte {at} of {len}"),
+            BuiltLirDecodeError::Framing { at, len } => {
+                write!(f, "its framing stops at byte {at} of {len}")
+            }
         }
     }
 }
@@ -1267,52 +1312,53 @@ fn decode_built_lir_sections_in(
     let vtable_data = ByteReader::section(view.vtable_data_bytes(), |r| r.vtable_data())?;
     let tls = ByteReader::section(view.tls_bytes(), |r| r.items())?;
 
-    let traps = ByteReader::section(view.traps_bytes(), |r| r.table(|r| {
-        let ordinal = r.u32()?;
-        let kind = TrapKind::from_wire_byte(r.u8()?)?;
-        let site = match r.u8()? {
-            0 => None,
-            1 => Some((r.u128()?, r.u32()?)),
-            _ => return None,
-        };
-        let subject = match r.u8()? {
-            0 => None,
-            1 => {
-                let item = r.u128()?;
-                let count = r.u32()?;
-                let mut discriminants = [0u64; 8];
-                for d in discriminants.iter_mut() {
-                    *d = r.u64()?;
+    let traps = ByteReader::section(view.traps_bytes(), |r| {
+        r.table(|r| {
+            let ordinal = r.u32()?;
+            let kind = TrapKind::from_wire_byte(r.u8()?)?;
+            let site = match r.u8()? {
+                0 => None,
+                1 => Some((r.u128()?, r.u32()?)),
+                _ => return None,
+            };
+            let subject = match r.u8()? {
+                0 => None,
+                1 => {
+                    let item = r.u128()?;
+                    let count = r.u32()?;
+                    let mut discriminants = [0u64; 8];
+                    for d in discriminants.iter_mut() {
+                        *d = r.u64()?;
+                    }
+                    Some(Subject { item, count, discriminants })
                 }
-                Some(Subject { item, count, discriminants })
-            }
-            _ => return None,
-        };
-        Some(TrapSource { ordinal, kind, site, subject })
-    }))?;
+                _ => return None,
+            };
+            Some(TrapSource { ordinal, kind, site, subject })
+        })
+    })?;
 
     let c_text = view.c_text_bytes().to_vec();
     let declared = ByteReader::section(view.declared_bytes(), |r| r.declared(decode_declared))?;
 
-    Some((BuiltLir { func, funcs, statics, c_statics, vtables, vtable_data, tls, traps, c_text }, declared))
+    Some((
+        BuiltLir { func, funcs, statics, c_statics, vtables, vtable_data, tls, traps, c_text },
+        declared,
+    ))
 }
 
 /// Decodes a `BLZLIR03` cached LIR payload (skipping `declared` allocations) into any allocator `A`.
-pub fn decode_built_lir_body_in(
-    bytes: &[u8],
-) -> Option<BuiltLir> {
+pub fn decode_built_lir_body_in(bytes: &[u8]) -> Option<BuiltLir> {
     let view = BuiltLirView::open(bytes).ok()?;
     let func = blaze_lir::persist::read_to_func_in(view.func_bytes()).ok()?;
     decode_built_lir_sections_in(view, func, false).map(|(built, _)| built)
 }
 
-pub fn decode_built_lir(
-    bytes: &[u8],
-) -> Result<(BuiltLir, Vec<DeclaredRow>), BuiltLirDecodeError> {
-
+pub fn decode_built_lir(bytes: &[u8]) -> Result<(BuiltLir, Vec<DeclaredRow>), BuiltLirDecodeError> {
     let view = BuiltLirView::open(bytes)?;
     // Verify `func` first so malformed LIR reports `BuiltLirDecodeError::Func` explicitly.
-    let func = blaze_lir::persist::read_to_func_in(view.func_bytes()).map_err(BuiltLirDecodeError::Func)?;
+    let func = blaze_lir::persist::read_to_func_in(view.func_bytes())
+        .map_err(BuiltLirDecodeError::Func)?;
     decode_built_lir_sections_in(view, func, true)
         .ok_or(BuiltLirDecodeError::Framing { at: bytes.len(), len: bytes.len() })
 }
@@ -1427,10 +1473,8 @@ impl<'a> DedupHasher<'a> {
     }
 
     fn finish(mut self, adj_callee_syms: &[Symbol]) -> PreEmitLirHash {
-
-        let adj_used_alias = {
-            hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map)
-        };
+        let adj_used_alias =
+            { hash_adj_callees_into(&mut self.h, self.self_sym, adj_callee_syms, self.alias_map) };
         PreEmitLirHash {
             digest: self.h.finish().0,
             is_self_recursive: self.is_self_recursive,
@@ -1453,10 +1497,14 @@ pub(super) fn hash_built_lir_for_dedup(
     adj_callee_syms: &[Symbol],
     alias_map: Option<&Map<[u8; 32], Symbol, FixedState>>,
 ) -> Option<PreEmitLirHash> {
-
     let func_bytes = blaze_lir::persist::to_bytes_in(&built.func.view());
     let mut hash = DedupHasher::new(
-        func_bytes.as_slice(), built.c_text.as_slice(), self_sym, is_workspace, is_lir_only, alias_map,
+        func_bytes.as_slice(),
+        built.c_text.as_slice(),
+        self_sym,
+        is_workspace,
+        is_lir_only,
+        alias_map,
     )?;
     hash.count(built.funcs.len())?;
     for &f in built.funcs.iter() {
@@ -1509,7 +1557,12 @@ pub(super) fn hash_blzlir02_bytes_for_dedup(
 ) -> Option<PreEmitLirHash> {
     let view = BuiltLirView::open(bytes).ok()?;
     let mut hash = DedupHasher::new(
-        view.func_bytes(), view.c_text_bytes(), self_sym, is_workspace, is_lir_only, alias_map,
+        view.func_bytes(),
+        view.c_text_bytes(),
+        self_sym,
+        is_workspace,
+        is_lir_only,
+        alias_map,
     )?;
     ByteReader::section(view.funcs_bytes(), |r| {
         let count = r.len()?;
@@ -1665,12 +1718,9 @@ fn for_each_normal_succ(view: blaze_lir::View<'_>, b: usize, mut visit: impl FnM
 
 #[inline]
 fn is_dfs_descendant(dfs_in: &[u32], dfs_out: &[u32], ancestor: usize, node: usize) -> bool {
-    let (Some(&a_in), Some(&a_out), Some(&n_in), Some(&n_out)) = (
-        dfs_in.get(ancestor),
-        dfs_out.get(ancestor),
-        dfs_in.get(node),
-        dfs_out.get(node),
-    ) else {
+    let (Some(&a_in), Some(&a_out), Some(&n_in), Some(&n_out)) =
+        (dfs_in.get(ancestor), dfs_out.get(ancestor), dfs_in.get(node), dfs_out.get(node))
+    else {
         return false;
     };
     a_in != u32::MAX && n_in != u32::MAX && a_in <= n_in && n_out <= a_out
@@ -1700,7 +1750,8 @@ fn compute_loop_heat(view: blaze_lir::View<'_>) -> LoopHeat {
                 break;
             };
             let is_dup = write > edge_start
-                && write.checked_sub(1).and_then(|prev| succ_edges.get(prev)).copied() == Some(edge);
+                && write.checked_sub(1).and_then(|prev| succ_edges.get(prev)).copied()
+                    == Some(edge);
             if !is_dup {
                 if let Some(slot) = succ_edges.get_mut(write) {
                     *slot = edge;
@@ -1908,7 +1959,9 @@ fn any_normal_block(
 
 /// A normal block returns or tail-calls, excluding panic/abort-only wrappers.
 fn has_normal_return(view: blaze_lir::View<'_>) -> bool {
-    any_normal_block(&view, |_, term| matches!(term, Op::Return | Op::TailCall | Op::TailCallIndirect))
+    any_normal_block(&view, |_, term| {
+        matches!(term, Op::Return | Op::TailCall | Op::TailCallIndirect)
+    })
 }
 
 /// Returns `true` iff `view` has no non-cold calls/invokes/tail-calls in normal non-panic blocks.
@@ -1965,48 +2018,53 @@ fn should_keep_non_seed(
     if in_tiny_reserve {
         return matches!(inline_attr, Inline::Always | Inline::Hint) && insts <= tiny_leaf_insts;
     }
-    let keep_limit = opts
-        .max_caller_insts
-        .max(if inline_attr == Inline::Always || inline_attr == Inline::Hint {
+    let keep_limit = opts.max_caller_insts.max(
+        if inline_attr == Inline::Always || inline_attr == Inline::Hint {
             opts.max_always_inline_insts
         } else {
             opts.max_callee_insts
-        });
+        },
+    );
     insts <= keep_limit
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Arch, BUILT_LIR_SECTIONS, BlockKind, BuiltCallee, BuiltForeignStatic, BuiltLir, BuiltLirDecodeError, BuiltLirView, DeclaredRow, ExportLtoOpts, Flags, FnAttrs, Inline, Isa, ItemKey, LoopHeat, Machine, Op, Subject, Symbol, TrapKind, TrapSource, Ty, Vec, compute_loop_heat, decode_built_lir, hash_blzlir02_bytes_for_dedup, hash_built_lir_for_dedup, prepare_built_lir_in_place, should_expand_non_seed, should_keep_non_seed, try_encode_built_lir, try_encode_built_lir_in};
-    use blaze_emit::{ScratchOrder, OptRecordAbiOpts};
+    use super::{
+        Arch, BUILT_LIR_SECTIONS, BlockKind, BuiltCallee, BuiltForeignStatic, BuiltLir,
+        BuiltLirDecodeError, BuiltLirView, DeclaredRow, ExportLtoOpts, Flags, FnAttrs, Inline, Isa,
+        ItemKey, LoopHeat, Machine, Op, Subject, Symbol, TrapKind, TrapSource, Ty, Vec,
+        compute_loop_heat, decode_built_lir, hash_blzlir02_bytes_for_dedup,
+        hash_built_lir_for_dedup, prepare_built_lir_in_place, should_expand_non_seed,
+        should_keep_non_seed, try_encode_built_lir, try_encode_built_lir_in,
+    };
+    use crate::code_records::{InstanceNames, emit_code_record_for_machine_with_abi};
+    use blaze_emit::{OptRecordAbiOpts, ScratchOrder};
     use blaze_lir::{
-        Builder, Full, verify,
+        Builder, Full,
         builder::{Param, Variadic},
         func::{Conv, RefKind},
+        verify,
     };
     use blaze_tier::{CallClobbers, Os as TierOs};
-    use crate::code_records::{InstanceNames, emit_code_record_for_machine_with_abi};
 
     fn arm64_machine() -> Machine {
         Machine {
             arch: Arch::Arm64,
             os: TierOs::MacOs,
-            features: Machine::LSE | Machine::DOTPROD | Machine::CRC32 | Machine::SME | Machine::SME2,
+            features: Machine::LSE
+                | Machine::DOTPROD
+                | Machine::CRC32
+                | Machine::SME
+                | Machine::SME2,
         }
     }
 
     fn x64_machine(features: u64) -> Machine {
-        Machine {
-            arch: Arch::X86_64,
-            os: TierOs::Linux,
-            features,
-        }
+        Machine { arch: Arch::X86_64, os: TierOs::Linux, features }
     }
 
-    fn make_built_with_c_callees(
-        func: blaze_lir::Func,
-        c_names: &[&str],
-    ) -> BuiltLir {
+    fn make_built_with_c_callees(func: blaze_lir::Func, c_names: &[&str]) -> BuiltLir {
         // BuiltLir<A> shares A across the LIR function and all its movable reference tables.
         let mut funcs = Vec::with_capacity(c_names.len());
         let mut c_text = Vec::new();
@@ -2029,13 +2087,7 @@ mod tests {
         }
     }
 
-    fn build_c_call_fn(
-        c_name: &str,
-        param_tys: &[Ty],
-        ret_ty: Ty,
-        variadic: Variadic,
-    ) -> BuiltLir {
-
+    fn build_c_call_fn(c_name: &str, param_tys: &[Ty], ret_ty: Ty, variadic: Variadic) -> BuiltLir {
         let mut b: Builder<Full> = Builder::new(64);
         let sig_params: std::vec::Vec<Param> = param_tys.iter().copied().map(Param::of).collect();
         let ret_params = [Param::of(ret_ty)];
@@ -2069,16 +2121,21 @@ mod tests {
     fn darwin_preserves_unverified_names_and_rust_overrides() {
         for name in ["sqrt", "_sqrt", "\x01_sqrt", "llvm.sqrt.f64", "user_sqrt"] {
             let mut built = build_c_call_fn(name, &[Ty::F64], Ty::F64, Variadic::No);
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid call"));
+            assert!(!crate::must_ok(
+                prepare_built_lir_in_place(&mut built, arm64_machine()),
+                "valid call"
+            ));
             assert_eq!(built.func.view().op(1), Op::Call);
             built.funcs[0] = BuiltCallee::Symbol(Symbol::of_name(name));
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid override"));
+            assert!(!crate::must_ok(
+                prepare_built_lir_in_place(&mut built, arm64_machine()),
+                "valid override"
+            ));
             assert_eq!(built.func.view().op(1), Op::Call);
         }
     }
 
     fn math_intrinsics(ty: Ty, first_name: &str) -> BuiltLir {
-
         use blaze_build::intrinsics::target::float;
 
         let mut b: Builder<Full> = Builder::new(64);
@@ -2088,8 +2145,10 @@ mod tests {
         b.set_signature(ternary);
         let fma = if ty == Ty::F32 { "llvm.fma.f32" } else { "llvm.fma.f64" };
         let fma_id = b.intrinsic(fma, ternary);
-        let arity = crate::must_some(float::named(first_name), "known float intrinsic").func.arity();
-        let first_sig = if arity == 2 { b.sig(Conv::C, Variadic::No, &[p, p], &[p]) } else { unary };
+        let arity =
+            crate::must_some(float::named(first_name), "known float intrinsic").func.arity();
+        let first_sig =
+            if arity == 2 { b.sig(Conv::C, Variadic::No, &[p, p], &[p]) } else { unary };
         let first_id = b.intrinsic(first_name, first_sig);
         let foreign = b.reference(RefKind::Func, 0);
         let entry = b.create_block(BlockKind::Normal);
@@ -2102,14 +2161,20 @@ mod tests {
         let result = b.call(Flags::NONE, foreign, unary, &[product]);
         b.ret(&[result]);
         let name = if ty == Ty::F32 { "sqrtf" } else { "sqrt" };
-        make_built_with_c_callees(crate::must_ok(b.finish_checked(), "valid intrinsic body"), &[name])
+        make_built_with_c_callees(
+            crate::must_ok(b.finish_checked(), "valid intrinsic body"),
+            &[name],
+        )
     }
 
     #[test]
     fn darwin_lowers_only_verified_scalar_math_in_a_mixed_body() {
         for (ty, name) in [(Ty::F32, "llvm.sqrt.f32"), (Ty::F64, "llvm.sqrt.f64")] {
             let mut built = math_intrinsics(ty, name);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid math"));
+            assert!(crate::must_ok(
+                prepare_built_lir_in_place(&mut built, arm64_machine()),
+                "valid math"
+            ));
             let view = built.func.view();
             assert_eq!(view.op(3), Op::Sqrt);
             assert_eq!(view.operands(3).value().0, 0);
@@ -2118,7 +2183,10 @@ mod tests {
             assert_eq!([args.value().0, args.value().0, args.value().0], [3, 1, 2]);
             assert_eq!(view.op(5), Op::Call);
             assert_eq!(view.operands(6).values().get(0).0, 5);
-            assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "idempotent"));
+            assert!(!crate::must_ok(
+                prepare_built_lir_in_place(&mut built, arm64_machine()),
+                "idempotent"
+            ));
         }
     }
 
@@ -2126,7 +2194,10 @@ mod tests {
     fn preserves_rounding_mode_reads_and_mismatched_intrinsic_types() {
         for name in ["llvm.rint.f32", "llvm.nearbyint.f32", "llvm.sqrt.f64"] {
             let mut built = math_intrinsics(Ty::F32, name);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid FMA"));
+            assert!(crate::must_ok(
+                prepare_built_lir_in_place(&mut built, arm64_machine()),
+                "valid FMA"
+            ));
             assert_eq!(built.func.view().op(3), Op::TargetIntrinsic);
             assert_eq!(built.func.view().op(4), Op::Fma);
         }
@@ -2181,13 +2252,15 @@ mod tests {
         let mut built = make_built_with_c_callees(func, &["fmaf", "sqrtf"]);
 
         let before = built.func.clone();
-        assert!(!crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid invokes"));
+        assert!(!crate::must_ok(
+            prepare_built_lir_in_place(&mut built, arm64_machine()),
+            "valid invokes"
+        ));
         assert_eq!(built.func.view(), before.view());
     }
 
     #[test]
     fn leaves_unknown_mismatched_variadic_and_unsupported_targets_untouched() {
-
         // Unknown C functions and ops unsupported by `opt` (`copysignf`/`copysign`) stay untouched.
         for (name, params, ret, variadic) in [
             ("sinf", &[Ty::F32][..], Ty::F32, Variadic::No),
@@ -2203,14 +2276,16 @@ mod tests {
             ("fmaf", &[Ty::F32, Ty::F32, Ty::F32][..], Ty::F32, Variadic::Yes),
         ] {
             let mut built = build_c_call_fn(name, params, ret, variadic);
-            let lowered = crate::must_ok(prepare_built_lir_in_place(&mut built, arm64_machine()), "valid call");
-            assert!(
-                !lowered,
-                "{name} ({params:?} -> {ret:?}, {variadic:?}) must not lower"
+            let lowered = crate::must_ok(
+                prepare_built_lir_in_place(&mut built, arm64_machine()),
+                "valid call",
             );
+            assert!(!lowered, "{name} ({params:?} -> {ret:?}, {variadic:?}) must not lower");
             crate::must_ok(verify(built.func.view()), "untouched LIR must verify");
             assert_eq!(
-                (0..built.func.view().len()).filter(|&i| built.func.view().op(i) == Op::Call).count(),
+                (0..built.func.view().len())
+                    .filter(|&i| built.func.view().op(i) == Op::Call)
+                    .count(),
                 1
             );
         }
@@ -2232,7 +2307,10 @@ mod tests {
             (Ty::F32, "llvm.maxnum.f32", Op::FmaxNum),
         ] {
             let mut built = math_intrinsics(ty, name);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, x64_machine(0)), "valid math"));
+            assert!(crate::must_ok(
+                prepare_built_lir_in_place(&mut built, x64_machine(0)),
+                "valid math"
+            ));
             let view = built.func.view();
             assert_eq!(view.op(3), op);
             let mut args = view.operands(3);
@@ -2241,13 +2319,15 @@ mod tests {
                 assert_eq!(args.value().0, 1);
             }
             assert_eq!(view.op(4), Op::TargetIntrinsic);
-            assert!(crate::must_ok(prepare_built_lir_in_place(&mut built, x64_machine(Machine::FMA)), "valid FMA"));
+            assert!(crate::must_ok(
+                prepare_built_lir_in_place(&mut built, x64_machine(Machine::FMA)),
+                "valid FMA"
+            ));
             assert_eq!(built.func.view().op(4), Op::Fma);
         }
     }
 
     fn build_straight_line_fn(is_cold: bool) -> blaze_lir::Func {
-
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2264,7 +2344,6 @@ mod tests {
     }
 
     fn build_single_loop_leaf() -> blaze_lir::Func {
-
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2299,7 +2378,6 @@ mod tests {
     }
 
     fn build_nested_loop_leaf() -> blaze_lir::Func {
-
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -2349,7 +2427,6 @@ mod tests {
 
     #[test]
     fn compute_loop_heat_distinguishes_straight_line_single_and_nested_loops() {
-
         let fn_init = build_straight_line_fn(false);
         let fn_shallow = build_single_loop_leaf();
         let fn_nested = build_nested_loop_leaf();
@@ -2367,71 +2444,96 @@ mod tests {
         let cold_leaf = build_straight_line_fn(true);
         let verified_leaf = crate::must_ok(verify(leaf.view()), "leaf LIR must verify");
         let verified_cold = crate::must_ok(verify(cold_leaf.view()), "cold leaf LIR must verify");
-        let names = InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+        let names =
+            InstanceNames { funcs: &[], statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let machine = arm64_machine();
 
         // 1. 2-tier hot (`is_hot: true`) vs cold-fast (`is_hot: false`) both emit valid sealed
         //    `CodeRecord`s and produce strictly narrower `CallClobbers` than conservative C ABI.
-        let (cold_bytes, cold_decl, cold_clobbers) = crate::must_ok(emit_code_record_for_machine_with_abi(
-            verified_leaf,
-            &names,
-            crate::front2::builtins_shim::Routines::NONE,
-            &[],
-            OptRecordAbiOpts {
-                machine,
-                is_hot: false,
-                scratch_order: Some(ScratchOrder::DEFAULT),
-                preserve_all_cold: false,
-                callee_clobbers: &[],
-                internal_fast: false,
-                internal_fast_callees: &[],
-            },
-        ), "cold-fast leaf emission must succeed");
-        let (hot_bytes, hot_decl, hot_clobbers) = crate::must_ok(emit_code_record_for_machine_with_abi(
-            verified_leaf,
-            &names,
-            crate::front2::builtins_shim::Routines::NONE,
-            &[],
-            OptRecordAbiOpts {
-                machine,
-                is_hot: true,
-                scratch_order: None,
-                preserve_all_cold: false,
-                callee_clobbers: &[],
-                internal_fast: false,
-                internal_fast_callees: &[],
-            },
-        ), "hot leaf emission must succeed");
+        let (cold_bytes, cold_decl, cold_clobbers) = crate::must_ok(
+            emit_code_record_for_machine_with_abi(
+                verified_leaf,
+                &names,
+                crate::front2::builtins_shim::Routines::NONE,
+                &[],
+                OptRecordAbiOpts {
+                    machine,
+                    is_hot: false,
+                    scratch_order: Some(ScratchOrder::DEFAULT),
+                    preserve_all_cold: false,
+                    callee_clobbers: &[],
+                    internal_fast: false,
+                    internal_fast_callees: &[],
+                },
+            ),
+            "cold-fast leaf emission must succeed",
+        );
+        let (hot_bytes, hot_decl, hot_clobbers) = crate::must_ok(
+            emit_code_record_for_machine_with_abi(
+                verified_leaf,
+                &names,
+                crate::front2::builtins_shim::Routines::NONE,
+                &[],
+                OptRecordAbiOpts {
+                    machine,
+                    is_hot: true,
+                    scratch_order: None,
+                    preserve_all_cold: false,
+                    callee_clobbers: &[],
+                    internal_fast: false,
+                    internal_fast_callees: &[],
+                },
+            ),
+            "hot leaf emission must succeed",
+        );
 
         assert!(cold_decl.is_empty());
         assert!(hot_decl.is_empty());
-        let cold_view = crate::must_ok(blaze_tier::record::read(cold_bytes.as_slice()), "cold-fast record must decode as valid sealed bzcode10 record");
-        let hot_view = crate::must_ok(blaze_tier::record::read(hot_bytes.as_slice()), "hot record must decode as valid sealed bzcode10 record");
+        let cold_view = crate::must_ok(
+            blaze_tier::record::read(cold_bytes.as_slice()),
+            "cold-fast record must decode as valid sealed bzcode10 record",
+        );
+        let hot_view = crate::must_ok(
+            blaze_tier::record::read(hot_bytes.as_slice()),
+            "hot record must decode as valid sealed bzcode10 record",
+        );
         assert!(!cold_view.code().is_empty());
         assert!(!hot_view.code().is_empty());
 
         let saved_cold_regs = CallClobbers::C_ABI_ARM64.clobbered.0 & !cold_clobbers.clobbered.0;
         let saved_hot_regs = CallClobbers::C_ABI_ARM64.clobbered.0 & !hot_clobbers.clobbered.0;
-        assert_ne!(saved_cold_regs, 0, "leaf helper must have strictly narrower clobbers than C ABI (cold tier)");
-        assert_ne!(saved_hot_regs, 0, "leaf helper must have strictly narrower clobbers than C ABI (hot tier)");
+        assert_ne!(
+            saved_cold_regs, 0,
+            "leaf helper must have strictly narrower clobbers than C ABI (cold tier)"
+        );
+        assert_ne!(
+            saved_hot_regs, 0,
+            "leaf helper must have strictly narrower clobbers than C ABI (hot tier)"
+        );
 
         // 2. `ColdPreserveAll` emission succeeds on a cold zero-call leaf.
-        let (preserve_bytes, _preserve_decl, preserve_clobbers) = crate::must_ok(emit_code_record_for_machine_with_abi(
-            verified_cold,
-            &names,
-            crate::front2::builtins_shim::Routines::NONE,
-            &[],
-            OptRecordAbiOpts {
-                machine,
-                is_hot: false,
-                scratch_order: Some(ScratchOrder::DEFAULT),
-                preserve_all_cold: true,
-                callee_clobbers: &[],
-                internal_fast: false,
-                internal_fast_callees: &[],
-            },
-        ), "ColdPreserveAll cold leaf emission must succeed");
-        let preserve_view = crate::must_ok(blaze_tier::record::read(preserve_bytes.as_slice()), "ColdPreserveAll record must decode as valid sealed bzcode10 record");
+        let (preserve_bytes, _preserve_decl, preserve_clobbers) = crate::must_ok(
+            emit_code_record_for_machine_with_abi(
+                verified_cold,
+                &names,
+                crate::front2::builtins_shim::Routines::NONE,
+                &[],
+                OptRecordAbiOpts {
+                    machine,
+                    is_hot: false,
+                    scratch_order: Some(ScratchOrder::DEFAULT),
+                    preserve_all_cold: true,
+                    callee_clobbers: &[],
+                    internal_fast: false,
+                    internal_fast_callees: &[],
+                },
+            ),
+            "ColdPreserveAll cold leaf emission must succeed",
+        );
+        let preserve_view = crate::must_ok(
+            blaze_tier::record::read(preserve_bytes.as_slice()),
+            "ColdPreserveAll record must decode as valid sealed bzcode10 record",
+        );
         assert!(!preserve_view.code().is_empty());
         assert_ne!(
             CallClobbers::C_ABI_ARM64.clobbered.0 & !preserve_clobbers.clobbered.0,
@@ -2442,7 +2544,11 @@ mod tests {
 
     #[test]
     fn non_seed_filter_keeps_non_cold_library_callers_and_excludes_cold_and_noreturn() {
-        let opts = ExportLtoOpts::for_export(Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::Linux });
+        let opts = ExportLtoOpts::for_export(Isa {
+            arch: blaze_emit::Arch::Arm64,
+            lse: true,
+            os: blaze_emit::Os::Linux,
+        });
         let no_inline = FnAttrs(0).with_inline(Inline::Never).0;
         let always_inline = FnAttrs(0).with_inline(Inline::Always).0;
         let hint_inline = FnAttrs(0).with_inline(Inline::Hint).0;
@@ -2488,7 +2594,12 @@ mod tests {
         let mut statics: Vec<ItemKey> = Vec::new();
         statics.push(ItemKey(0x1122_3344_5566_7788));
         let mut c_statics: Vec<BuiltForeignStatic> = Vec::new();
-        c_statics.push(BuiltForeignStatic { item: ItemKey(0x1122_3344_5566_7788), start: 9, len: 11, weak: true });
+        c_statics.push(BuiltForeignStatic {
+            item: ItemKey(0x1122_3344_5566_7788),
+            start: 9,
+            len: 11,
+            weak: true,
+        });
         let mut vtables: Vec<Symbol> = Vec::new();
         vtables.push(Symbol::of_name("vt_0"));
         let mut vtable_data: Vec<(Symbol, Vec<u8>)> = Vec::new();
@@ -2502,22 +2613,29 @@ mod tests {
             ordinal: 0,
             kind: TrapKind::Discriminant,
             site: Some((0xDEAD_BEEF, 42)),
-            subject: Some(Subject { item: 0xCAFE_BABE, count: 3, discriminants: [0, 1, 2, 0, 0, 0, 0, 0] }),
+            subject: Some(Subject {
+                item: 0xCAFE_BABE,
+                count: 3,
+                discriminants: [0, 1, 2, 0, 0, 0, 0, 0],
+            }),
         });
         for kind in TrapKind::ALL {
             let ordinal = crate::must_ok(u32::try_from(traps.len()), "trap fixture fits in u32");
             traps.push(TrapSource { ordinal, kind, site: None, subject: None });
         }
 
-        let built = BuiltLir { func, funcs, statics, c_statics, vtables, vtable_data, tls, traps, c_text };
+        let built =
+            BuiltLir { func, funcs, statics, c_statics, vtables, vtable_data, tls, traps, c_text };
         let mut decl_name: Vec<u8> = Vec::new();
         decl_name.extend_from_slice(&0x5566_7788u128.to_le_bytes());
         decl_name.extend_from_slice(&0u32.to_le_bytes());
         let mut declared: Vec<DeclaredRow> = Vec::new();
         declared.push((ItemKey(0x5566_7788), decl_name));
-        let encoded = crate::must_ok(try_encode_built_lir(&built, declared.as_slice()), "encode BLZLIR03");
+        let encoded =
+            crate::must_ok(try_encode_built_lir(&built, declared.as_slice()), "encode BLZLIR03");
         let mut partial = Vec::new();
-        let (key, name) = crate::must_some(declared.as_slice().first(), "fixture has one declared row");
+        let (key, name) =
+            crate::must_some(declared.as_slice().first(), "fixture has one declared row");
         crate::must_ok(
             try_encode_built_lir_in(&built, 1, |_| (*key, name.as_slice()), &mut partial),
             "encode one declared row",
@@ -2536,11 +2654,18 @@ mod tests {
         assert!(partial.is_empty());
         // Exercise every metadata section, including C names, weak statics and trap subjects.
         let symbol = Symbol::of_name("callee_a");
-        let memory = crate::must_some(hash_built_lir_for_dedup(&built, symbol, true, false, &[], None), "hash in-memory body");
-        let wire = crate::must_some(hash_blzlir02_bytes_for_dedup(encoded.as_slice(), symbol, true, false, &[], None), "hash BLZLIR03 body");
+        let memory = crate::must_some(
+            hash_built_lir_for_dedup(&built, symbol, true, false, &[], None),
+            "hash in-memory body",
+        );
+        let wire = crate::must_some(
+            hash_blzlir02_bytes_for_dedup(encoded.as_slice(), symbol, true, false, &[], None),
+            "hash BLZLIR03 body",
+        );
         assert!(memory.is_self_recursive);
         assert_eq!(memory, wire);
-        let (decoded, dec_declared) = crate::must_ok(decode_built_lir(encoded.as_slice()), "decode_built_lir succeeds");
+        let (decoded, dec_declared) =
+            crate::must_ok(decode_built_lir(encoded.as_slice()), "decode_built_lir succeeds");
         assert_eq!(
             blaze_lir::persist::to_bytes_in(&built.func.view()).as_slice(),
             blaze_lir::persist::to_bytes_in(&decoded.func.view()).as_slice(),
@@ -2560,7 +2685,8 @@ mod tests {
         assert_eq!(dec_declared[0].1.as_slice(), declared[0].1.as_slice());
 
         // Verify zero-copy `BuiltLirView::open` directly over the 16-byte-aligned sections.
-        let view = crate::must_ok(BuiltLirView::open(encoded.as_slice()), "BuiltLirView::open succeeds");
+        let view =
+            crate::must_ok(BuiltLirView::open(encoded.as_slice()), "BuiltLirView::open succeeds");
         assert_eq!(view.c_text_bytes(), built.c_text.as_slice());
         // The first tag follows the u32 count and the first u32 ordinal.
         let first_tag = view.traps_bytes().as_ptr().addr() - encoded.as_ptr().addr() + 8;

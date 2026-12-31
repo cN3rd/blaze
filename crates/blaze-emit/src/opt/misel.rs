@@ -22,37 +22,34 @@
 //! ```
 
 use blaze_code::record::{
-    Held, MOST_PART_ALIGN, OWN_RELRO, PositionRow, Space, Symbol,
-    Target, TrapKind, TrapRow, Word,
+    Held, MOST_PART_ALIGN, OWN_RELRO, PositionRow, Space, Symbol, Target, TrapKind, TrapRow, Word,
 };
 use blaze_lir::{
-    AtomicRmw, Block, BlockKind, Flags, FloatCond, IntCond, LegalOp, Op, Ordering, Ty, Value, Verified, View,
+    AtomicRmw, Block, BlockKind, Flags, FloatCond, IntCond, LegalOp, Op, Ordering, Ty, Value,
+    Verified, View,
     func::{Conv, DataId, Ext, ParamRec, RefId, RefKind, SigId, SigRec},
     ty::Form,
 };
 use blaze_tier::{
-    Arch, CallClobbers, Emitted, Live, LoopHeader, Machine, Named, Names, Os, Outside, Place,
-    Poll, Reg, RegSet, Reloc, RelocKind, TierError, TierName,
+    Arch, CallClobbers, Emitted, Live, LoopHeader, Machine, Named, Names, Os, Outside, Place, Poll,
+    Reg, RegSet, Reloc, RelocKind, TierError, TierName,
 };
 
 use crate::enc::{self, Barrier};
 use crate::enc_tls;
-use crate::scalar::{at, set_at as set, to_idx, trunc_u32, u8_of, u16_of, u32_of};
 use crate::pass::variadic::{self, VarLoc};
 use crate::pass::{A64MemOperands, BRK_DIV_OVERFLOW, BRK_DIV_ZERO, BRK_UNREACHABLE, Loc, Regs};
+use crate::scalar::{at, set_at as set, to_idx, trunc_u32, u8_of, u16_of, u32_of};
 use crate::tpde_a64::{
     DirectEncodeOpts, DirectEncodeSink, MFuncRefSink, MInstSink, TpdeLivenessPlan, TpdeStats,
     supports_tpde_stream,
 };
 
 use super::CallMode;
-use super::plans::{AbiLoc, AbiWalk, ArgumentPlan, FRAME_LIMIT};
-pub(super) use super::plans::{align_up_u32, int_bits, is_scalar_fp, is_scalar_int_or_ptr, is_vec128};
 use super::edge_csel::{EdgeCselStats, optimize_edge_csel_post_ra};
 use super::frame::FrameLayout;
 use super::layout::{
-    BlockLayout, compute_block_layout,
-    compute_block_layout_with_pgo, compute_fast_block_layout,
+    BlockLayout, compute_block_layout, compute_block_layout_with_pgo, compute_fast_block_layout,
 };
 use super::lir_helpers::{for_each_use, result_branch};
 use super::mfunc::{
@@ -67,6 +64,10 @@ use super::mra::{
     LivenessPhase, MRaError, MRaOpts, MRaOut, MRaStats, allocate_mfunc, allocate_mfunc_fast,
 };
 use super::msched::{MSchedStats, TargetModel, schedule_mfunc};
+use super::plans::{AbiLoc, AbiWalk, ArgumentPlan, FRAME_LIMIT};
+pub(super) use super::plans::{
+    align_up_u32, int_bits, is_scalar_fp, is_scalar_int_or_ptr, is_vec128,
+};
 use super::shrink_wrap::{ShrinkWrapStats, shrink_wrap_mfunc};
 
 const TIER: TierName = TierName::Optimizer;
@@ -140,11 +141,7 @@ const fn trunc_u8(v: u64) -> u8 {
 
 #[inline]
 pub(super) const fn bit_mask(bits: u32) -> u64 {
-    if bits >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << bits) - 1
-    }
+    if bits >= 64 { u64::MAX } else { (1u64 << bits) - 1 }
 }
 
 #[inline]
@@ -330,11 +327,11 @@ pub fn emit_mfunc_ssa_a64_with_pgo(
     )
 }
 
-
 /// Inner V3 pipeline driver with explicit `verify_intermediate` control so release builds skip
 /// redundant intermediate `mverify` passes (keeping the mandatory final post-RA `mverify` right
 /// before `mencode_preverified`) while debug builds and causal unit tests can exercise both modes.
-#[cfg(test)] pub(crate) fn emit_mfunc_ssa_a64_with_verify(
+#[cfg(test)]
+pub(crate) fn emit_mfunc_ssa_a64_with_verify(
     verified: Verified<'_>,
     names: &dyn Names,
     opts: MIseOpts<'_>,
@@ -387,14 +384,19 @@ pub fn emit_tpde_stream_a64(
     let addresses = A64MemOperands::new(view, &[]);
     let view = addresses.as_ref().map_or(view, |a| a.view(view));
     let refuse_fast = |inst: usize, what: &'static str| TierError::Refused {
-        tier: TierName::Fast, inst: u32_of(inst), what,
+        tier: TierName::Fast,
+        inst: u32_of(inst),
+        what,
     };
     // The shared symbol and data helpers otherwise report optimizer failures.
     let fast_error = |mut error: TierError| {
         match &mut error {
-            TierError::Refused { tier, .. } | TierError::NoName { tier, .. }
-            | TierError::Machine { tier, .. } | TierError::TooLarge { tier, .. }
-            | TierError::Record { tier, .. } | TierError::Pass { tier, .. }
+            TierError::Refused { tier, .. }
+            | TierError::NoName { tier, .. }
+            | TierError::Machine { tier, .. }
+            | TierError::TooLarge { tier, .. }
+            | TierError::Record { tier, .. }
+            | TierError::Pass { tier, .. }
             | TierError::PassBrokeVerify { tier, .. } => *tier = TierName::Fast,
         }
         error
@@ -408,9 +410,7 @@ pub fn emit_tpde_stream_a64(
 
     // 2. Pass 1: loop-contiguous RPO + coarse liveness + X19..=X22 innermost-loop φ pinning.
     let mut plan = TpdeLivenessPlan::analyze_lir(view);
-    let copy_plan_column = |column: &[u32]| {
-        <[_]>::to_vec(column)
-    };
+    let copy_plan_column = |column: &[u32]| <[_]>::to_vec(column);
     let rpo_order = copy_plan_column(plan.rpo_order.as_slice());
     let block_preds = copy_plan_column(plan.block_preds.as_slice());
     let block_loop_depth = copy_plan_column(plan.block_loop_depth.as_slice());
@@ -432,19 +432,33 @@ pub fn emit_tpde_stream_a64(
     for inst in 0..n_insts {
         let op = view.op(inst);
         let mut o = view.operands(inst);
-        if op == Op::Project && plan.first_rpo.get(inst).copied()
-            .ok_or_else(|| refuse_fast(inst, "missing projection liveness"))? != NONE_U32 {
+        if op == Op::Project
+            && plan
+                .first_rpo
+                .get(inst)
+                .copied()
+                .ok_or_else(|| refuse_fast(inst, "missing projection liveness"))?
+                != NONE_U32
+        {
             let pair = o.value().index();
             if o.imm() == 1 {
                 if pair_flags.is_empty() {
                     pair_flags.resize(n_insts, (0, None));
                 }
-                let (flags, _) = pair_flags.as_mut_slice().get_mut(pair)
+                let (flags, _) = pair_flags
+                    .as_mut_slice()
+                    .get_mut(pair)
                     .ok_or_else(|| refuse_fast(inst, "missing projected pair"))?;
-                *flags = flags.checked_add(1).ok_or_else(|| refuse_fast(inst, "flag projection count exceeds u32"))?;
-                let uses = plan.use_count.get_mut(pair)
+                *flags = flags
+                    .checked_add(1)
+                    .ok_or_else(|| refuse_fast(inst, "flag projection count exceeds u32"))?;
+                let uses = plan
+                    .use_count
+                    .get_mut(pair)
                     .ok_or_else(|| refuse_fast(inst, "missing pair use count"))?;
-                *uses = uses.checked_sub(1).ok_or_else(|| refuse_fast(inst, "pair use count underflow"))?;
+                *uses = uses
+                    .checked_sub(1)
+                    .ok_or_else(|| refuse_fast(inst, "pair use count underflow"))?;
             }
             continue;
         }
@@ -489,9 +503,12 @@ pub fn emit_tpde_stream_a64(
         let last = range.end - 1;
         if view.op(range.start) == Op::Unreachable {
             if let Some(value) = trap_discriminant(to_idx(b_u32)) {
-                let uses = plan.use_count.get_mut(value.index())
-                    .ok_or_else(|| refuse_fast(range.start, "missing trap discriminant use count"))?;
-                *uses = uses.checked_add(1).ok_or_else(|| refuse_fast(range.start, "trap discriminant use count exceeds u32"))?;
+                let uses = plan.use_count.get_mut(value.index()).ok_or_else(|| {
+                    refuse_fast(range.start, "missing trap discriminant use count")
+                })?;
+                *uses = uses.checked_add(1).ok_or_else(|| {
+                    refuse_fast(range.start, "trap discriminant use count exceeds u32")
+                })?;
             }
         }
         if view.op(last) == Op::Br {
@@ -508,12 +525,8 @@ pub fn emit_tpde_stream_a64(
     }
 
     // 4. Initialize zero-MIR `DirectEncodeSink` and declare one `MBlock` per LIR block.
-    let mut sink = DirectEncodeSink::new(DirectEncodeOpts {
-        machine,
-        plan,
-        stack_bytes,
-        emit_frame: true,
-    })?;
+    let mut sink =
+        DirectEncodeSink::new(DirectEncodeOpts { machine, plan, stack_bytes, emit_frame: true })?;
     let n_blocks = view.blocks();
     let mut mblocks = { alloc::vec::Vec::with_capacity(n_blocks) };
     for b in 0..n_blocks {
@@ -522,34 +535,42 @@ pub fn emit_tpde_stream_a64(
 
     // Helper closure: resolve a LIR `Value` to `MReg` (folding `0` to `XZR` when allowed and
     // materializing non-zero constants into a 1-use temporary `VReg` so they never spill).
-    let get_val = |sink: &mut DirectEncodeSink,
-                   val: Value,
-                   allow_xzr: bool|
-     -> Result<MReg, TierError> {
-        let idx = val.index();
-        if let Some(c) = at(const_u64.as_slice(), idx, None) {
-            if allow_xzr && c == 0 {
-                return Ok(MReg::XZR);
+    let get_val =
+        |sink: &mut DirectEncodeSink, val: Value, allow_xzr: bool| -> Result<MReg, TierError> {
+            let idx = val.index();
+            if let Some(c) = at(const_u64.as_slice(), idx, None) {
+                if allow_xzr && c == 0 {
+                    return Ok(MReg::XZR);
+                }
+                let wide = int_bits(view.ty(val)) == 64;
+                let tmp = emit_materialize_int_const_sink(sink, c, wide, 1)?;
+                return Ok(MReg::V(tmp));
             }
-            let wide = int_bits(view.ty(val)) == 64;
-            let tmp = emit_materialize_int_const_sink(sink, c, wide, 1)?;
-            return Ok(MReg::V(tmp));
-        }
-        Ok(MReg::V(VReg(val.0)))
-    };
+            Ok(MReg::V(VReg(val.0)))
+        };
 
-    let arithmetic_regs = |sink: &mut DirectEncodeSink, a: Value, b: Value,
-                           imm: Option<u64>, allow_zr: bool| -> Result<(MReg, MReg), TierError> {
+    let arithmetic_regs = |sink: &mut DirectEncodeSink,
+                           a: Value,
+                           b: Value,
+                           imm: Option<u64>,
+                           allow_zr: bool|
+     -> Result<(MReg, MReg), TierError> {
         let ar = get_val(sink, a, imm.is_none() && allow_zr)?;
         let br = if imm.is_some() { MReg::XZR } else { get_val(sink, b, allow_zr)? };
         Ok((ar, br))
     };
 
     // A materialized comparison and a fused branch use the same flag producer.
-    let emit_cmp = |sink: &mut DirectEncodeSink, next_vflag: &mut u32,
-                    ic: IntCond, a: Value, b: Value, rhs: Option<u64>, bits: u32| {
+    let emit_cmp = |sink: &mut DirectEncodeSink,
+                    next_vflag: &mut u32,
+                    ic: IntCond,
+                    a: Value,
+                    b: Value,
+                    rhs: Option<u64>,
+                    bits: u32| {
         let narrow_signed = bits < 32 && crate::pass::is_signed(ic);
-        let imm = rhs.filter(|&c| !narrow_signed && encode_add_sub_imm12(c & bit_mask(bits)).is_some());
+        let imm =
+            rhs.filter(|&c| !narrow_signed && encode_add_sub_imm12(c & bit_mask(bits)).is_some());
         let ar = get_val(sink, a, false)?;
         let br = if imm.is_some() { MReg::XZR } else { get_val(sink, b, !narrow_signed)? };
         emit_scalar_icmp_flags_sink(sink, next_vflag, ic, ar, br, imm, bits)
@@ -573,7 +594,9 @@ pub fn emit_tpde_stream_a64(
             let dst = MReg::V(VReg(p_u32));
             let src = get_val(sink, arg_val, true)?;
             if dst != src {
-                {  out.push((dst, src)); }
+                {
+                    out.push((dst, src));
+                }
             }
         }
         if !out.is_empty() {
@@ -593,7 +616,8 @@ pub fn emit_tpde_stream_a64(
     let entry_carry = Conv::from_byte(entry_sig.conv) == Some(Conv::BlazeResult);
     let mut entry_abi = AbiWalk::new(machine.os, false);
     for (param_inst, param) in view.params(Block(0)).zip(entry_sig.params) {
-        let plan = entry_abi.next_param(param, view.param_facts)
+        let plan = entry_abi
+            .next_param(param, view.param_facts)
             .map_err(|err| refuse_fast(param_inst, err.why()))?;
         let AbiLoc::Gpr(r) = plan.loc() else {
             return Err(refuse_fast(param_inst, "TPDE entry argument outside GPR bank"));
@@ -633,7 +657,8 @@ pub fn emit_tpde_stream_a64(
         let bi = to_idx(b_u32);
         let next_lir_blk = rpo_order.as_slice().get(rpo_i + 1).copied();
         let branch_to = |block: Block| {
-            (next_lir_blk != Some(block.0)).then(|| at(mblocks.as_slice(), block.index(), MBlock(0)))
+            (next_lir_blk != Some(block.0))
+                .then(|| at(mblocks.as_slice(), block.index(), MBlock(0)))
         };
         // Keep a borrowed argument slice for each split. Re-decoding a switch
         // to find each case again would cost quadratic time.
@@ -654,7 +679,9 @@ pub fn emit_tpde_stream_a64(
 
         let mut carry_branch = None;
         for inst in view.block(Block(b_u32)) {
-            if at(fused_cmp.as_slice(), inst, 0) != 0 || carry_branch.is_some_and(|tag| to_idx(tag) == inst) {
+            if at(fused_cmp.as_slice(), inst, 0) != 0
+                || carry_branch.is_some_and(|tag| to_idx(tag) == inst)
+            {
                 continue;
             }
             let op = view.op(inst);
@@ -664,19 +691,25 @@ pub fn emit_tpde_stream_a64(
             let mut o = view.operands(inst);
 
             match op {
-                Op::Param | Op::Iconst | Op::IconstWide | Op::Null | Op::Uninit
-                | Op::Assume | Op::SlotLive | Op::SlotDead => continue,
+                Op::Param
+                | Op::Iconst
+                | Op::IconstWide
+                | Op::Null
+                | Op::Uninit
+                | Op::Assume
+                | Op::SlotLive
+                | Op::SlotDead => continue,
 
-                Op::Freeze
-                | Op::PtrAddr
-                | Op::Expose
-                | Op::FromExposed
-                | Op::PtrWithAddr => {
+                Op::Freeze | Op::PtrAddr | Op::Expose | Op::FromExposed | Op::PtrWithAddr => {
                     if op == Op::PtrWithAddr {
                         o.value();
                     }
                     let src = get_val(&mut sink, o.value(), true)?;
-                    sink.emit_inst(MOp::Mov { dst: MReg::V(dst), src, wide: true }, MInstFlags::NONE, &[])?;
+                    sink.emit_inst(
+                        MOp::Mov { dst: MReg::V(dst), src, wide: true },
+                        MInstFlags::NONE,
+                        &[],
+                    )?;
                 }
 
                 Op::Sext | Op::Zext | Op::Trunc | Op::Bitcast => {
@@ -686,17 +719,33 @@ pub fn emit_tpde_stream_a64(
                     let ar = get_val(&mut sink, a, false)?;
                     match plan.action {
                         ConversionAction::Extend { to, .. } => match plan.clean {
-                            InputClean::Sign { bits, .. } => emit_scalar_sext_sink(&mut sink, dst, ar, bits, to)?,
-                            InputClean::Zero { bits } => emit_narrow_copy(&mut sink, dst, ar, bits)?,
-                            InputClean::None => return Err(refuse_fast(inst, "TPDE wide extension")),
+                            InputClean::Sign { bits, .. } => {
+                                emit_scalar_sext_sink(&mut sink, dst, ar, bits, to)?
+                            }
+                            InputClean::Zero { bits } => {
+                                emit_narrow_copy(&mut sink, dst, ar, bits)?
+                            }
+                            InputClean::None => {
+                                return Err(refuse_fast(inst, "TPDE wide extension"));
+                            }
                         },
-                        ConversionAction::Truncate { to } => emit_narrow_copy(&mut sink, dst, ar, to)?,
-                        ConversionAction::Bitcast(BitcastMove::Alias) => {
-                            sink.emit_inst(MOp::Mov { dst: MReg::V(dst), src: ar, wide: true }, MInstFlags::NONE, &[])?;
+                        ConversionAction::Truncate { to } => {
+                            emit_narrow_copy(&mut sink, dst, ar, to)?
                         }
-                        ConversionAction::Bitcast(BitcastMove::Scalar(_) | BitcastMove::Vector { .. })
-                        | ConversionAction::Float(_) | ConversionAction::FloatToInt { .. }
-                        | ConversionAction::FloatToI128 { .. } | ConversionAction::I128ToFloat { .. } => {
+                        ConversionAction::Bitcast(BitcastMove::Alias) => {
+                            sink.emit_inst(
+                                MOp::Mov { dst: MReg::V(dst), src: ar, wide: true },
+                                MInstFlags::NONE,
+                                &[],
+                            )?;
+                        }
+                        ConversionAction::Bitcast(
+                            BitcastMove::Scalar(_) | BitcastMove::Vector { .. },
+                        )
+                        | ConversionAction::Float(_)
+                        | ConversionAction::FloatToInt { .. }
+                        | ConversionAction::FloatToI128 { .. }
+                        | ConversionAction::I128ToFloat { .. } => {
                             return Err(refuse_fast(inst, "TPDE float conversion"));
                         }
                     }
@@ -719,16 +768,30 @@ pub fn emit_tpde_stream_a64(
                                 data_offsets.resize(view.datas.len(), None);
                             }
                             let off = super::lir_helpers::place_data_row(
-                                place, &view, names, data_offsets.as_mut_slice(), sink.emitted_mut(), inst,
-                            ).map_err(fast_error)?;
+                                place,
+                                &view,
+                                names,
+                                data_offsets.as_mut_slice(),
+                                sink.emitted_mut(),
+                                inst,
+                            )
+                            .map_err(fast_error)?;
                             emit_relro_addr_sink(&mut sink, dst, off)?;
                             continue;
                         }
-                        Some(RefKind::Tls) | None => return Err(refuse_fast(inst, "TPDE address kind")),
+                        Some(RefKind::Tls) | None => {
+                            return Err(refuse_fast(inst, "TPDE address kind"));
+                        }
                     };
                     let target = super::lir_helpers::resolve_outside_emitted(
-                        names, outside, space, allow_c, sink.emitted_mut(), inst,
-                    ).map_err(fast_error)?;
+                        names,
+                        outside,
+                        space,
+                        allow_c,
+                        sink.emitted_mut(),
+                        inst,
+                    )
+                    .map_err(fast_error)?;
                     // Taking an address uses the stable GOT entry even with DirectBl calls.
                     emit_got_load_sink(&mut sink, MReg::p(PReg::X17), MReg::V(dst), target)?;
                 }
@@ -750,8 +813,12 @@ pub fn emit_tpde_stream_a64(
                         let raw = get_val(&mut sink, by, matches!(by_bits, 32 | 64))?;
                         let add = if by_bits == 32 {
                             MOp::AddExt {
-                                dst: dst_reg, rn: base, rm: raw, ext: MExt::Sxtw,
-                                wide: true, sets_flags: false,
+                                dst: dst_reg,
+                                rn: base,
+                                rm: raw,
+                                ext: MExt::Sxtw,
+                                wide: true,
+                                sets_flags: false,
                             }
                         } else {
                             let rm = if by_bits == 64 {
@@ -760,8 +827,12 @@ pub fn emit_tpde_stream_a64(
                                 emit_sign_extend_sink(&mut sink, raw, by_bits, true, 1)?
                             };
                             MOp::AddReg {
-                                dst: dst_reg, rn: base, rm, shift: None,
-                                wide: true, sets_flags: false,
+                                dst: dst_reg,
+                                rn: base,
+                                rm,
+                                shift: None,
+                                wide: true,
+                                sets_flags: false,
                             }
                         };
                         sink.emit_inst(add, MInstFlags::NONE, &[])?;
@@ -788,7 +859,8 @@ pub fn emit_tpde_stream_a64(
                         let kind = scalar_logical_kind(op);
                         let imm = rhs.filter(|&c| scalar_logical_imm(kind, c, bits));
                         let ar = get_val(&mut sink, a, true)?;
-                        let br = if imm.is_some() { MReg::XZR } else { get_val(&mut sink, b, true)? };
+                        let br =
+                            if imm.is_some() { MReg::XZR } else { get_val(&mut sink, b, true)? };
                         emit_scalar_logical_sink(&mut sink, dst, kind, ar, br, imm, bits)?;
                     }
                 }
@@ -801,7 +873,9 @@ pub fn emit_tpde_stream_a64(
                     let sub = matches!(op, Op::UsubOverflow | Op::SsubOverflow);
                     let arith = scalar_add_sub_op(MReg::V(dst), (ar, br), None, wide, sub, true);
                     let vf = emit_scalar_flag_def(&mut sink, &mut dummy_vflag, arith)?;
-                    if let Some((uses, flag)) = pair_flags.as_mut_slice().get_mut(inst).filter(|pair| pair.0 != 0) {
+                    if let Some((uses, flag)) =
+                        pair_flags.as_mut_slice().get_mut(inst).filter(|pair| pair.0 != 0)
+                    {
                         let cond = if op == Op::UaddOverflow {
                             MCond::Hs
                         } else if op == Op::UsubOverflow {
@@ -820,10 +894,16 @@ pub fn emit_tpde_stream_a64(
                     let src = if o.imm() == 0 {
                         VReg(pair.0)
                     } else {
-                        pair_flags.as_slice().get(pair.index()).and_then(|row| row.1)
+                        pair_flags
+                            .as_slice()
+                            .get(pair.index())
+                            .and_then(|row| row.1)
                             .ok_or_else(|| refuse_fast(inst, "missing TPDE pair flag"))?
                     };
-                    emit_plain(&mut sink, MOp::Mov { dst: MReg::V(dst), src: MReg::V(src), wide: true })?;
+                    emit_plain(
+                        &mut sink,
+                        MOp::Mov { dst: MReg::V(dst), src: MReg::V(src), wide: true },
+                    )?;
                 }
 
                 Op::Mul => {
@@ -894,7 +974,8 @@ pub fn emit_tpde_stream_a64(
                     let amount = if bits == 1 {
                         Some(0)
                     } else {
-                        at(const_u64.as_slice(), b.index(), None).map(|c| scalar_shift_amount(op, c, bits))
+                        at(const_u64.as_slice(), b.index(), None)
+                            .map(|c| scalar_shift_amount(op, c, bits))
                     };
                     if let Some(k) = amount {
                         if k == 0 {
@@ -1047,7 +1128,8 @@ pub fn emit_tpde_stream_a64(
                     scratch_pairs.clear();
                     let mut abi = AbiWalk::new(machine.os, false);
                     for (arg_val, param) in args.iter().zip(sig.params) {
-                        let plan = abi.next_param(param, view.param_facts)
+                        let plan = abi
+                            .next_param(param, view.param_facts)
                             .map_err(|err| refuse_fast(inst, err.why()))?;
                         if matches!(plan, ArgumentPlan::Byval { .. }) {
                             return Err(refuse_fast(inst, "TPDE call requires a byval copy"));
@@ -1056,14 +1138,18 @@ pub fn emit_tpde_stream_a64(
                             return Err(refuse_fast(inst, "TPDE call argument outside GPR bank"));
                         };
                         let sr = outgoing(&mut sink, arg_val, param)?;
-                        {  scratch_pairs.push((MReg::gpr(reg), sr)); }
+                        {
+                            scratch_pairs.push((MReg::gpr(reg), sr));
+                        }
                     }
                     // Copy the indirect target simultaneously with the arguments. It may
                     // live in an argument register, and no reload may clobber staged args.
                     let indirect = MReg::gpr(14);
                     if let CallCallee::Indirect(value) = callee {
                         let target = get_val(&mut sink, value, false)?;
-                        {  scratch_pairs.push((indirect, target)); }
+                        {
+                            scratch_pairs.push((indirect, target));
+                        }
                     }
                     if !scratch_pairs.is_empty() {
                         sink.emit_parallel_copy(scratch_pairs.as_slice(), MInstFlags::NONE)?;
@@ -1073,8 +1159,14 @@ pub fn emit_tpde_stream_a64(
                         CallCallee::Direct(ref_id) => {
                             let ref_rec = view.reference(ref_id);
                             let target_id = super::lir_helpers::resolve_outside_emitted(
-                                names, Outside::Func(ref_rec.place), Space::Func, true, sink.emitted_mut(), inst,
-                            ).map_err(fast_error)?;
+                                names,
+                                Outside::Func(ref_rec.place),
+                                Space::Func,
+                                true,
+                                sink.emitted_mut(),
+                                inst,
+                            )
+                            .map_err(fast_error)?;
                             emit_direct_call_site_sink(
                                 &mut sink,
                                 call_mode,
@@ -1093,7 +1185,8 @@ pub fn emit_tpde_stream_a64(
 
                     let carry = Conv::from_byte(sig.conv) == Some(Conv::BlazeResult);
                     if carry {
-                        carry_branch = result_branch(&view, use_count.as_slice(), inst, sig.rets.len());
+                        carry_branch =
+                            result_branch(&view, use_count.as_slice(), inst, sig.rets.len());
                     }
                     if let Some(ret) = sig.rets.first().filter(|_| !carry || sig.rets.len() == 2) {
                         let ret_bits = int_bits(Ty(ret.ty));
@@ -1111,7 +1204,9 @@ pub fn emit_tpde_stream_a64(
                     if carry && carry_branch.is_none() {
                         if sig.rets.len() == 1 {
                             emit_cset_sink(&mut sink, dst, dummy_vflag, MCond::Hs)?;
-                        } else if let Some((uses, flag)) = pair_flags.as_mut_slice().get_mut(inst).filter(|pair| pair.0 != 0) {
+                        } else if let Some((uses, flag)) =
+                            pair_flags.as_mut_slice().get_mut(inst).filter(|pair| pair.0 != 0)
+                        {
                             let temp = sink.alloc_temp_vreg(VRegClass::Gpr32, *uses);
                             emit_cset_sink(&mut sink, temp, dummy_vflag, MCond::Hs)?;
                             *flag = Some(temp);
@@ -1141,24 +1236,28 @@ pub fn emit_tpde_stream_a64(
                     let (else_eff, else_falls) = resolve_edge(&mut sink, else_tgt);
 
                     // Choose fallthrough direction to eliminate trailing `b` in loop headers & diamonds.
-                    let (invert_dir, branch_target, fall_target) =
-                        if then_falls {
-                            (true, else_eff, None)
-                        } else if else_falls {
-                            (false, then_eff, None)
-                        } else {
-                            (false, then_eff, Some(else_eff))
-                        };
+                    let (invert_dir, branch_target, fall_target) = if then_falls {
+                        (true, else_eff, None)
+                    } else if else_falls {
+                        (false, then_eff, None)
+                    } else {
+                        (false, then_eff, Some(else_eff))
+                    };
 
                     if carry_branch == Some(cond_val.0) {
                         let cond = if invert_dir { MCond::Lo } else { MCond::Hs };
-                        sink.emit_inst(MOp::BCond { cond, target: branch_target }, MInstFlags::TERMINATOR, &[])?;
+                        sink.emit_inst(
+                            MOp::BCond { cond, target: branch_target },
+                            MInstFlags::TERMINATOR,
+                            &[],
+                        )?;
                     } else if at(fused_cmp.as_slice(), cond_val.index(), 0) != 0 {
                         let mut co = view.operands(cond_val.index());
                         let ic = co.int_cond();
                         let ic = if invert_dir { ic.invert() } else { ic };
                         let a = co.value();
-                        let (ic, a, b, rhs) = canonical_icmp(ic, a, co.value(), const_u64.as_slice());
+                        let (ic, a, b, rhs) =
+                            canonical_icmp(ic, a, co.value(), const_u64.as_slice());
                         let bits = int_bits(view.ty(a));
                         if matches!(ic, IntCond::Eq | IntCond::Ne) && rhs == Some(0) {
                             let ar = get_val(&mut sink, a, true)?;
@@ -1170,7 +1269,8 @@ pub fn emit_tpde_stream_a64(
                             };
                             sink.emit_inst(br_op, MInstFlags::TERMINATOR, &[])?;
                         } else {
-                            let (_, mc) = emit_cmp(&mut sink, &mut dummy_vflag, ic, a, b, rhs, bits)?;
+                            let (_, mc) =
+                                emit_cmp(&mut sink, &mut dummy_vflag, ic, a, b, rhs, bits)?;
                             sink.emit_inst(
                                 MOp::BCond { cond: mc, target: branch_target },
                                 MInstFlags::TERMINATOR,
@@ -1205,7 +1305,13 @@ pub fn emit_tpde_stream_a64(
                                 break;
                             }
                         }
-                        emit_edge(&mut sink, taken.block, taken.args, branch_to(taken.block), &mut scratch_pairs)?;
+                        emit_edge(
+                            &mut sink,
+                            taken.block,
+                            taken.args,
+                            branch_to(taken.block),
+                            &mut scratch_pairs,
+                        )?;
                         continue;
                     }
                     let rn = get_val(&mut sink, scrut, false)?;
@@ -1218,30 +1324,58 @@ pub fn emit_tpde_stream_a64(
                         let (target, _) = resolve_edge(&mut sink, tgt);
                         let val = iconst_word_pair(words, 0);
                         if val == 0 {
-                            sink.emit_inst(MOp::Cbz { rt: rn, target, wide }, MInstFlags::TERMINATOR, &[])?;
+                            sink.emit_inst(
+                                MOp::Cbz { rt: rn, target, wide },
+                                MInstFlags::TERMINATOR,
+                                &[],
+                            )?;
                         } else {
                             let cmp = if let Some((imm12, shift12)) = encode_add_sub_imm12(val) {
                                 MOp::CmpImm { rn, imm12, shift12, wide }
                             } else {
-                                let rm = MReg::V(emit_materialize_int_const_sink(&mut sink, val, wide, 1)?);
+                                let rm = MReg::V(emit_materialize_int_const_sink(
+                                    &mut sink, val, wide, 1,
+                                )?);
                                 MOp::CmpReg { rn, rm, shift: None, wide }
                             };
                             emit_plain(&mut sink, cmp)?;
-                            sink.emit_inst(MOp::BCond { cond: MCond::Eq, target }, MInstFlags::TERMINATOR, &[])?;
+                            sink.emit_inst(
+                                MOp::BCond { cond: MCond::Eq, target },
+                                MInstFlags::TERMINATOR,
+                                &[],
+                            )?;
                         }
                     }
-                    emit_edge(&mut sink, default.block, default.args, branch_to(default.block), &mut scratch_pairs)?;
+                    emit_edge(
+                        &mut sink,
+                        default.block,
+                        default.args,
+                        branch_to(default.block),
+                        &mut scratch_pairs,
+                    )?;
                 }
 
                 Op::Return => {
                     let vals = o.values();
                     if entry_carry {
-                        let flag = vals.iter().last().ok_or_else(|| refuse_fast(inst, "missing result carry"))?;
+                        let flag = vals
+                            .iter()
+                            .last()
+                            .ok_or_else(|| refuse_fast(inst, "missing result carry"))?;
                         let constant = at(const_u64.as_slice(), flag.index(), None);
-                        let tag = if constant.is_some() { MReg::XZR } else { get_val(&mut sink, flag, false)? };
+                        let tag = if constant.is_some() {
+                            MReg::XZR
+                        } else {
+                            get_val(&mut sink, flag, false)?
+                        };
                         sink.emit_inst(result_carry_op(tag, constant), MInstFlags::PINNED, &[])?;
                     }
-                    if let Some((rv, ret)) = vals.iter().zip(entry_sig.rets).next().filter(|_| !entry_carry || vals.len() == 2) {
+                    if let Some((rv, ret)) = vals
+                        .iter()
+                        .zip(entry_sig.rets)
+                        .next()
+                        .filter(|_| !entry_carry || vals.len() == 2)
+                    {
                         let sr = outgoing(&mut sink, rv, ret)?;
                         sink.emit_inst(
                             MOp::Mov { dst: MReg::p(PReg::X0), src: sr, wide: true },
@@ -1258,13 +1392,18 @@ pub fn emit_tpde_stream_a64(
                         if inst == view.block(Block(b_u32)).start {
                             if let Some(value) = trap_discriminant(bi) {
                                 let src = get_val(&mut sink, value, true)?;
-                                emit_plain(&mut sink, MOp::Mov { dst: MReg::gpr(9), src, wide: true })?;
+                                emit_plain(
+                                    &mut sink,
+                                    MOp::Mov { dst: MReg::gpr(9), src, wide: true },
+                                )?;
                                 held = Held::Reg(9);
                             }
                         }
                         let out = sink.emitted_mut();
-                        let offset = u32_of(out.code.len())
-                            .ok_or(TierError::TooLarge { tier: TierName::Fast, what: "TPDE trap offset" })?;
+                        let offset = u32_of(out.code.len()).ok_or(TierError::TooLarge {
+                            tier: TierName::Fast,
+                            what: "TPDE trap offset",
+                        })?;
                         out.traps.push(TrapRow {
                             at: offset,
                             kind: TrapKind::Intrinsic,
@@ -1276,7 +1415,8 @@ pub fn emit_tpde_stream_a64(
                     } else {
                         o.imm()
                     };
-                    let imm = u16_of(code).ok_or_else(|| refuse_fast(inst, "TPDE trap immediate"))?;
+                    let imm =
+                        u16_of(code).ok_or_else(|| refuse_fast(inst, "TPDE trap immediate"))?;
                     sink.emit_inst(
                         MOp::Brk { imm },
                         MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP),
@@ -1284,26 +1424,92 @@ pub fn emit_tpde_stream_a64(
                     )?;
                 }
 
-                Op::AddrSpaceCast | Op::Asm | Op::AsmBr | Op::AtomicLoad | Op::AtomicRmw
-                | Op::AtomicStore | Op::Bitmask | Op::Cancelled | Op::Ceil | Op::Cmpxchg
-                | Op::DynAlloca | Op::Extract | Op::Fabs | Op::Fadd | Op::Fcmp
-                | Op::Fconst | Op::FconstWide | Op::Fcopysign | Op::Fdiv | Op::Fence
-                | Op::Floor | Op::Fma | Op::FmaxNum | Op::Fmaximum | Op::FminNum | Op::Fminimum
-                | Op::Fmul | Op::Fmuladd | Op::Fneg | Op::Fpext | Op::FptoSi | Op::FptoUi
-                | Op::Fptrunc | Op::FrameAddress | Op::Frem | Op::Fround | Op::Fsub
-                | Op::Ftrunc | Op::Gather | Op::GpuBarrier | Op::GpuBuiltin
-                | Op::GpuDeriv | Op::GpuDiscard | Op::Insert | Op::Invoke | Op::InvokeIndirect
-                | Op::MaskedLoad | Op::MaskedStore | Op::Memcmp
-                | Op::Nearest | Op::RayQuery
-                | Op::ReduceAdd | Op::ReduceAnd | Op::ReduceFadd | Op::ReduceFmax
-                | Op::ReduceFmin | Op::ReduceFmul | Op::ReduceMul | Op::ReduceOr
-                | Op::ReduceSmax | Op::ReduceSmin | Op::ReduceUmax | Op::ReduceUmin
-                | Op::ReduceXor | Op::Resume | Op::ReturnAddress
-                | Op::Scatter | Op::Shuffle | Op::SitoFp | Op::SmulOverflow | Op::Splat
-                | Op::Sqrt | Op::StackPointer | Op::StackRestore
-                | Op::StackSave | Op::SubgroupOp | Op::Suspend | Op::Swizzle
-                | Op::TailCall | Op::TailCallIndirect | Op::TargetIntrinsic | Op::TexSample
-                | Op::TlsAddr | Op::UitoFp | Op::UmulOverflow | Op::Vconst => {
+                Op::AddrSpaceCast
+                | Op::Asm
+                | Op::AsmBr
+                | Op::AtomicLoad
+                | Op::AtomicRmw
+                | Op::AtomicStore
+                | Op::Bitmask
+                | Op::Cancelled
+                | Op::Ceil
+                | Op::Cmpxchg
+                | Op::DynAlloca
+                | Op::Extract
+                | Op::Fabs
+                | Op::Fadd
+                | Op::Fcmp
+                | Op::Fconst
+                | Op::FconstWide
+                | Op::Fcopysign
+                | Op::Fdiv
+                | Op::Fence
+                | Op::Floor
+                | Op::Fma
+                | Op::FmaxNum
+                | Op::Fmaximum
+                | Op::FminNum
+                | Op::Fminimum
+                | Op::Fmul
+                | Op::Fmuladd
+                | Op::Fneg
+                | Op::Fpext
+                | Op::FptoSi
+                | Op::FptoUi
+                | Op::Fptrunc
+                | Op::FrameAddress
+                | Op::Frem
+                | Op::Fround
+                | Op::Fsub
+                | Op::Ftrunc
+                | Op::Gather
+                | Op::GpuBarrier
+                | Op::GpuBuiltin
+                | Op::GpuDeriv
+                | Op::GpuDiscard
+                | Op::Insert
+                | Op::Invoke
+                | Op::InvokeIndirect
+                | Op::MaskedLoad
+                | Op::MaskedStore
+                | Op::Memcmp
+                | Op::Nearest
+                | Op::RayQuery
+                | Op::ReduceAdd
+                | Op::ReduceAnd
+                | Op::ReduceFadd
+                | Op::ReduceFmax
+                | Op::ReduceFmin
+                | Op::ReduceFmul
+                | Op::ReduceMul
+                | Op::ReduceOr
+                | Op::ReduceSmax
+                | Op::ReduceSmin
+                | Op::ReduceUmax
+                | Op::ReduceUmin
+                | Op::ReduceXor
+                | Op::Resume
+                | Op::ReturnAddress
+                | Op::Scatter
+                | Op::Shuffle
+                | Op::SitoFp
+                | Op::SmulOverflow
+                | Op::Splat
+                | Op::Sqrt
+                | Op::StackPointer
+                | Op::StackRestore
+                | Op::StackSave
+                | Op::SubgroupOp
+                | Op::Suspend
+                | Op::Swizzle
+                | Op::TailCall
+                | Op::TailCallIndirect
+                | Op::TargetIntrinsic
+                | Op::TexSample
+                | Op::TlsAddr
+                | Op::UitoFp
+                | Op::UmulOverflow
+                | Op::Vconst => {
                     return Err(TierError::Refused {
                         tier: TierName::Fast,
                         inst: u32_of(inst),
@@ -1318,7 +1524,13 @@ pub fn emit_tpde_stream_a64(
     // 7. Emit deferred conditional-branch edge split blocks & lazy div-trap cold blocks.
     for split in deferred_splits.as_slice().iter().copied() {
         sink.begin_block(split.split_blk, false)?;
-        emit_edge(&mut sink, split.target.block, split.target.args, Some(split.target_mblk), &mut scratch_pairs)?;
+        emit_edge(
+            &mut sink,
+            split.target.block,
+            split.target.args,
+            Some(split.target_mblk),
+            &mut scratch_pairs,
+        )?;
         sink.end_block()?;
     }
     for (trap, imm) in division_traps(div_zero_trap, div_ovf_trap) {
@@ -1451,7 +1663,8 @@ fn emit_mfunc_ssa_a64_inner(
     } else {
         if verify_intermediate {
             mverify_runs += 1;
-            mverify(&sel.mfunc).map_err(|e| mverify_refusal(VerifyStage::Selected, e, Some(&sel.origin)))?;
+            mverify(&sel.mfunc)
+                .map_err(|e| mverify_refusal(VerifyStage::Selected, e, Some(&sel.origin)))?;
         }
         let target_model = TargetModel::from_machine(opts.machine);
         let mopt_pre = optimize_mfunc(&mut sel.mfunc);
@@ -1466,7 +1679,8 @@ fn emit_mfunc_ssa_a64_inner(
         let msched_pre = schedule_mfunc(&mut sel.mfunc, target_model);
         if verify_intermediate {
             mverify_runs += 1;
-            mverify(&sel.mfunc).map_err(|e| mverify_refusal(VerifyStage::AfterMschedPre, e, None))?;
+            mverify(&sel.mfunc)
+                .map_err(|e| mverify_refusal(VerifyStage::AfterMschedPre, e, None))?;
         }
         (mopt_pre, msched_pre)
     };
@@ -1478,7 +1692,11 @@ fn emit_mfunc_ssa_a64_inner(
     // 7. Linear-time SSA register allocation (fast single-pass bitmask scan in fast/SFI mode;
     // remat, cold-exit split, coalescing, IPRA, X29 leaf, ParallelCopy in full opt mode).
     let mra_opts = MRaOpts {
-        allow_x29_leaf: opts.sfi.is_none() && !sel.has_calls && !sel.uses_fp && !has_osr_loops && !sel.has_dyn_alloca,
+        allow_x29_leaf: opts.sfi.is_none()
+            && !sel.has_calls
+            && !sel.uses_fp
+            && !has_osr_loops
+            && !sel.has_dyn_alloca,
         scratch_gpr_order: opts.scratch_gpr_order,
         block_weights: if fast_or_sfi { &[] } else { sel.block_weights.as_slice() },
         call_clobbers: mfunc_call_clobbers.as_slice(),
@@ -1505,7 +1723,11 @@ fn emit_mfunc_ssa_a64_inner(
     .map_err(|e| map_mra_err(e, fast_or_sfi, mra_origin))?;
     // Even without spills, the dynamic frame restores SP from X28 in the epilogue.
     if sel.has_dyn_alloca && mra_out.clobbers.clobbered.0 & (1u64 << 28) != 0 {
-        return Err(map_mra_err(MRaError::ClobberedSpillBase { reg: PReg::X28 }, fast_or_sfi, mra_origin));
+        return Err(map_mra_err(
+            MRaError::ClobberedSpillBase { reg: PReg::X28 },
+            fast_or_sfi,
+            mra_origin,
+        ));
     }
 
     // 8. Exact AAPCS64 / preserve_all_cold prologue & epilogue lowering + incoming stack-arg patching.
@@ -1543,14 +1765,15 @@ fn emit_mfunc_ssa_a64_inner(
         };
         // The unwind record describes one canonical prologue at function entry. It cannot
         // describe a frame whose presence varies by path.
-        let shrink_wrap =
-            if !has_osr_loops && frame_info.layout.unwind_frame().is_none() && !sel.has_dyn_alloca
-                && sel.most_slot_align <= 16
-            {
-                shrink_wrap_mfunc(&mut sel.mfunc)
-            } else {
-                ShrinkWrapStats::default()
-            };
+        let shrink_wrap = if !has_osr_loops
+            && frame_info.layout.unwind_frame().is_none()
+            && !sel.has_dyn_alloca
+            && sel.most_slot_align <= 16
+        {
+            shrink_wrap_mfunc(&mut sel.mfunc)
+        } else {
+            ShrinkWrapStats::default()
+        };
         let msched_post = schedule_mfunc(&mut sel.mfunc, target_model);
         (mopt_post, edge_csel, shrink_wrap, msched_post)
     };
@@ -1629,7 +1852,9 @@ impl LirOrigin {
     /// Code from machine instruction `at` on was selected for LIR instruction `lir` (or for none:
     /// `NONE_U32`).
     fn mark(&mut self, at: usize, lir: u32) {
-        {  self.rows.push((u32_of(at).unwrap_or(u32::MAX), lir)); }
+        {
+            self.rows.push((u32_of(at).unwrap_or(u32::MAX), lir));
+        }
     }
 
     /// The LIR instruction machine instruction `m` was selected for, where one was.
@@ -1678,7 +1903,10 @@ fn mverify_what(stage: VerifyStage, err: MVerifyError) -> &'static str {
     const fn messages(reason: &str) -> [Message; 7] {
         [
             join("misel's selection made machine code that does not verify", reason),
-            join("misel's selection made machine code that does not verify (met by mra's input check: fast mode checks nothing before it)", reason),
+            join(
+                "misel's selection made machine code that does not verify (met by mra's input check: fast mode checks nothing before it)",
+                reason,
+            ),
             join("misel mra was handed machine code that does not verify", reason),
             join("misel's pre-RA mopt made machine code that does not verify", reason),
             join("misel's pre-RA msched made machine code that does not verify", reason),
@@ -1691,26 +1919,68 @@ fn mverify_what(stage: VerifyStage, err: MVerifyError) -> &'static str {
         MVerifyError::ColumnLengthMismatch => const { &messages(": ColumnLengthMismatch") },
         MVerifyError::EmptyFunction => const { &messages(": EmptyFunction") },
         MVerifyError::BlockOutOfBounds { .. } => const { &messages(": BlockOutOfBounds") },
-        MVerifyError::DuplicateBlockInOrder { .. } => const { &messages(": DuplicateBlockInOrder") },
+        MVerifyError::DuplicateBlockInOrder { .. } => {
+            const { &messages(": DuplicateBlockInOrder") }
+        }
         MVerifyError::InvalidBlockRange { .. } => const { &messages(": InvalidBlockRange") },
         MVerifyError::InvalidCfgCsr { .. } => const { &messages(": InvalidCfgCsr") },
         MVerifyError::InvalidBranchTarget { .. } => const { &messages(": InvalidBranchTarget") },
-        MVerifyError::InvalidTerminatorPlacement { .. } => const { &messages(": InvalidTerminatorPlacement (an instruction after a terminator)") },
-        MVerifyError::MissingExitTerminator { .. } => const { &messages(": MissingExitTerminator (the last block falls off the function)") },
+        MVerifyError::InvalidTerminatorPlacement { .. } => {
+            const { &messages(": InvalidTerminatorPlacement (an instruction after a terminator)") }
+        }
+        MVerifyError::MissingExitTerminator { .. } => {
+            const { &messages(": MissingExitTerminator (the last block falls off the function)") }
+        }
         MVerifyError::InvalidNoteChain { .. } => const { &messages(": InvalidNoteChain") },
         MVerifyError::UnloweredVReg { .. } => const { &messages(": UnloweredVReg") },
-        MVerifyError::UnloweredParallelCopy { .. } => const { &messages(": UnloweredParallelCopy") },
-        MVerifyError::InvalidParallelCopyRange { .. } => const { &messages(": InvalidParallelCopyRange") },
+        MVerifyError::UnloweredParallelCopy { .. } => {
+            const { &messages(": UnloweredParallelCopy") }
+        }
+        MVerifyError::InvalidParallelCopyRange { .. } => {
+            const { &messages(": InvalidParallelCopyRange") }
+        }
         MVerifyError::VRegOutOfBounds { .. } => const { &messages(": VRegOutOfBounds") },
-        MVerifyError::VRegClassMismatch { .. } => const { &messages(": VRegClassMismatch (a vreg of the wrong register class for its operand)") },
+        MVerifyError::VRegClassMismatch { .. } => {
+            const {
+                &messages(
+                    ": VRegClassMismatch (a vreg of the wrong register class for its operand)",
+                )
+            }
+        }
         MVerifyError::InvalidPReg { .. } => const { &messages(": InvalidPReg") },
-        MVerifyError::ReservedPlatformReg { .. } => const { &messages(": ReservedPlatformReg (x18)") },
-        MVerifyError::IllegalPRegForOperand { .. } => const { &messages(": IllegalPRegForOperand (SP where the operand reads register 31 as XZR, XZR where it reads SP, or NZCV as a register)") },
-        MVerifyError::InvalidEncodingOperand { .. } => const { &messages(": InvalidEncodingOperand (an immediate, shift or address mode AArch64 does not encode)") },
-        MVerifyError::VFlagDefOnNonFlagWriter { .. } => const { &messages(": VFlagDefOnNonFlagWriter") },
-        MVerifyError::VFlagUseOnNonFlagReader { .. } => const { &messages(": VFlagUseOnNonFlagReader") },
-        MVerifyError::OverlappingLiveVFlags { .. } => const { &messages(": OverlappingLiveVFlags (flags read after another flag write in the block)") },
-        MVerifyError::UndefinedVFlagUse { .. } => const { &messages(": UndefinedVFlagUse (flags read with no write earlier in the block)") },
+        MVerifyError::ReservedPlatformReg { .. } => {
+            const { &messages(": ReservedPlatformReg (x18)") }
+        }
+        MVerifyError::IllegalPRegForOperand { .. } => {
+            const {
+                &messages(
+                    ": IllegalPRegForOperand (SP where the operand reads register 31 as XZR, XZR where it reads SP, or NZCV as a register)",
+                )
+            }
+        }
+        MVerifyError::InvalidEncodingOperand { .. } => {
+            const {
+                &messages(
+                    ": InvalidEncodingOperand (an immediate, shift or address mode AArch64 does not encode)",
+                )
+            }
+        }
+        MVerifyError::VFlagDefOnNonFlagWriter { .. } => {
+            const { &messages(": VFlagDefOnNonFlagWriter") }
+        }
+        MVerifyError::VFlagUseOnNonFlagReader { .. } => {
+            const { &messages(": VFlagUseOnNonFlagReader") }
+        }
+        MVerifyError::OverlappingLiveVFlags { .. } => {
+            const {
+                &messages(
+                    ": OverlappingLiveVFlags (flags read after another flag write in the block)",
+                )
+            }
+        }
+        MVerifyError::UndefinedVFlagUse { .. } => {
+            const { &messages(": UndefinedVFlagUse (flags read with no write earlier in the block)") }
+        }
         MVerifyError::BuilderLimit => const { &messages(": BuilderLimit") },
     };
     let message = match stage {
@@ -1761,7 +2031,11 @@ const fn mverify_inst(err: MVerifyError) -> Option<MInst> {
 /// `err`, met at `stage`, as `misel`'s refusal: the stage and the variant named, and the LIR
 /// instruction the machine instruction it names was selected for when `origin` still numbers
 /// the function's instructions.
-pub(super) fn mverify_refusal(stage: VerifyStage, err: MVerifyError, origin: Option<&LirOrigin>) -> TierError {
+pub(super) fn mverify_refusal(
+    stage: VerifyStage,
+    err: MVerifyError,
+    origin: Option<&LirOrigin>,
+) -> TierError {
     let inst = match (origin, mverify_inst(err)) {
         (Some(origin), Some(m)) => origin.lir_inst_of(m),
         (None, _) | (Some(_), None) => None,
@@ -1774,14 +2048,18 @@ pub(super) fn mverify_refusal(stage: VerifyStage, err: MVerifyError, origin: Opt
 /// then names the LIR instruction it was selected for.
 pub(super) fn map_mra_err(err: MRaError, fast_mode: bool, origin: Option<&LirOrigin>) -> TierError {
     let at = |m: MInst| origin.and_then(|o| o.lir_inst_of(m));
-    let refused = |inst: Option<u32>, what: &'static str| TierError::Refused { tier: TIER, inst, what };
+    let refused =
+        |inst: Option<u32>, what: &'static str| TierError::Refused { tier: TIER, inst, what };
     match err {
         MRaError::InputMalformed(e) => {
-            let stage = if fast_mode { VerifyStage::MraInputFast } else { VerifyStage::MraInputFull };
+            let stage =
+                if fast_mode { VerifyStage::MraInputFast } else { VerifyStage::MraInputFull };
             mverify_refusal(stage, e, origin)
         }
         MRaError::OutputMalformed(e) => mverify_refusal(VerifyStage::MraOutput, e, None),
-        MRaError::NotInSsa => refused(None, "misel mra: the function handed in is not in SSA form (NotInSsa)"),
+        MRaError::NotInSsa => {
+            refused(None, "misel mra: the function handed in is not in SSA form (NotInSsa)")
+        }
         MRaError::FunctionTooLarge => TierError::TooLarge {
             tier: TIER,
             what: "misel mra: an instruction, range or register index past u32 (FunctionTooLarge)",
@@ -1790,16 +2068,22 @@ pub(super) fn map_mra_err(err: MRaError, fast_mode: bool, origin: Option<&LirOri
             tier: TIER,
             what: "misel mra: a spill slot offset past its limit, or an invalid spill base register or alignment (InvalidSpillOffset)",
         },
-        MRaError::ClobberedSpillBase { reg } => refused(None, match reg {
-            PReg::Sp => "misel mra: clobbered SP spill base (ClobberedSpillBase)",
-            PReg::X28 => "misel mra: clobbered X28 dynamic frame spill base (ClobberedSpillBase)",
-            PReg::Gpr(_) | PReg::V(_) | PReg::Xzr | PReg::Nzcv => {
-                "misel mra: clobbered spill base register (ClobberedSpillBase)"
-            }
-        }),
-        MRaError::UnsupportedVRegClass { .. } => {
-            refused(None, "misel mra: a live vreg of class Nzcv, which has no register or spill form (UnsupportedVRegClass)")
-        }
+        MRaError::ClobberedSpillBase { reg } => refused(
+            None,
+            match reg {
+                PReg::Sp => "misel mra: clobbered SP spill base (ClobberedSpillBase)",
+                PReg::X28 => {
+                    "misel mra: clobbered X28 dynamic frame spill base (ClobberedSpillBase)"
+                }
+                PReg::Gpr(_) | PReg::V(_) | PReg::Xzr | PReg::Nzcv => {
+                    "misel mra: clobbered spill base register (ClobberedSpillBase)"
+                }
+            },
+        ),
+        MRaError::UnsupportedVRegClass { .. } => refused(
+            None,
+            "misel mra: a live vreg of class Nzcv, which has no register or spill form (UnsupportedVRegClass)",
+        ),
         MRaError::InvalidParallelCopy { inst } => refused(
             at(inst),
             "misel mra: a ParallelCopy with a duplicate destination, mismatched banks or an illegal register (InvalidParallelCopy)",
@@ -1816,13 +2100,17 @@ pub(super) fn map_mra_err(err: MRaError, fast_mode: bool, origin: Option<&LirOri
             at(inst),
             "misel mra: one instruction needs more spilled operands than the reserved scratch registers (SpillScratchExhausted)",
         ),
-        MRaError::UndefinedVReg { .. } => refused(None, "misel mra: a vreg used with no definition (UndefinedVReg)"),
-        MRaError::UninitializedSpillSlot { .. } => {
-            refused(None, "misel mra: a spill slot read that no store writes (UninitializedSpillSlot)")
+        MRaError::UndefinedVReg { .. } => {
+            refused(None, "misel mra: a vreg used with no definition (UndefinedVReg)")
         }
-        MRaError::MissingCallClobbers { inst, .. } => {
-            refused(at(inst), "misel mra: a call instruction has no CallClobbers row (MissingCallClobbers)")
-        }
+        MRaError::UninitializedSpillSlot { .. } => refused(
+            None,
+            "misel mra: a spill slot read that no store writes (UninitializedSpillSlot)",
+        ),
+        MRaError::MissingCallClobbers { inst, .. } => refused(
+            at(inst),
+            "misel mra: a call instruction has no CallClobbers row (MissingCallClobbers)",
+        ),
     }
 }
 
@@ -1830,25 +2118,20 @@ pub(super) fn map_encode_err(err: MEncodeError) -> TierError {
     match err {
         MEncodeError::BranchOutOfRange { .. }
         | MEncodeError::RelaxationDidNotConverge
-        | MEncodeError::CodeTooLarge => TierError::TooLarge {
-            tier: TIER,
-            what: "encoded AArch64 machine code",
-        },
-        MEncodeError::SfiMetering { word, what } => TierError::Refused {
-            tier: TIER,
-            inst: Some(word),
-            what,
-        },
+        | MEncodeError::CodeTooLarge => {
+            TierError::TooLarge { tier: TIER, what: "encoded AArch64 machine code" }
+        }
+        MEncodeError::SfiMetering { word, what } => {
+            TierError::Refused { tier: TIER, inst: Some(word), what }
+        }
         MEncodeError::StillInSsa
         | MEncodeError::VerifyFailed(_)
         | MEncodeError::UnloweredVReg { .. }
         | MEncodeError::UnloweredParallelCopy { .. }
         | MEncodeError::IllegalPReg { .. }
-        | MEncodeError::InvalidOperand { .. } => TierError::Refused {
-            tier: TIER,
-            inst: None,
-            what: "misel binary encoding failed",
-        },
+        | MEncodeError::InvalidOperand { .. } => {
+            TierError::Refused { tier: TIER, inst: None, what: "misel binary encoding failed" }
+        }
     }
 }
 
@@ -1861,6 +2144,8 @@ pub(super) const fn is_supported_scalar(ty: Ty) -> bool {
     is_scalar_int_or_ptr(ty) || is_scalar_fp(ty)
 }
 
+#[cfg(test)]
+pub(super) use crate::lower_shared::ConversionReject;
 use crate::lower_shared::{A64Shuffle, VectorAlu, vector_alu};
 pub(super) use crate::lower_shared::{
     BitcastMove, ConversionAction, ConversionPlan, ConversionShape, InputClean,
@@ -1868,8 +2153,6 @@ pub(super) use crate::lower_shared::{
 };
 #[cfg(test)]
 pub(super) use blaze_lir::ConversionOp;
-#[cfg(test)]
-pub(super) use crate::lower_shared::ConversionReject;
 
 /// True for sub-128-bit fixed integer vectors (`16`/`32`/`64` bits: `<2 x i8>`, `<4 x i8>`,
 /// `<8 x i8>`, `<2 x i16>`, `<4 x i16>`, `<2 x i32>`) used by widening loads and narrowing stores.
@@ -2057,22 +2340,25 @@ fn plan_variadic_args(
 // -----------------------------------------------------------------------------
 
 fn refuse(inst: Option<usize>, what: &'static str) -> TierError {
-    TierError::Refused {
-        tier: TIER,
-        inst: inst.and_then(u32_of),
-        what,
-    }
+    TierError::Refused { tier: TIER, inst: inst.and_then(u32_of), what }
 }
 
 /// The ABI leaf check recognizes scalar i128 conversions only. A singleton
 /// vector uses the same compiler-rt call, so reject it before either selector
 /// can commit to a preserve-all frame.
 pub(super) fn plan_a64_conversion(
-    op: Op, src: Ty, dst: Ty, preserve_all_cold: bool,
+    op: Op,
+    src: Ty,
+    dst: Ty,
+    preserve_all_cold: bool,
 ) -> Result<ConversionPlan, &'static str> {
     let plan = ConversionPlan::plan_op(op, src, dst).map_err(|reason| reason.why())?;
-    if preserve_all_cold && src.is_vector()
-        && matches!(plan.action, ConversionAction::I128ToFloat { .. } | ConversionAction::FloatToI128 { .. })
+    if preserve_all_cold
+        && src.is_vector()
+        && matches!(
+            plan.action,
+            ConversionAction::I128ToFloat { .. } | ConversionAction::FloatToI128 { .. }
+        )
     {
         return Err("vector i128 conversion requires a C ABI call under ColdPreserveAll");
     }
@@ -2080,8 +2366,10 @@ pub(super) fn plan_a64_conversion(
 }
 
 fn emit_parallel_copy(mfunc: &mut MFunc, pairs: &[(MReg, MReg)]) -> Result<(), TierError> {
-    mfunc.try_push_parallel_copy(pairs, MInstFlags::NONE)
-        .ok_or(TierError::TooLarge { tier: TIER, what: "misel: parallel copy exceeds encoding limits" })?;
+    mfunc.try_push_parallel_copy(pairs, MInstFlags::NONE).ok_or(TierError::TooLarge {
+        tier: TIER,
+        what: "misel: parallel copy exceeds encoding limits",
+    })?;
     Ok(())
 }
 
@@ -2351,27 +2639,32 @@ pub(crate) fn check_misel_subset(
         let require = |ok: bool, why: &'static str| {
             if ok { Ok(()) } else { Err(refuse(Some(inst), why)) }
         };
-        let check_name = |outside: Outside, c_error: Option<&'static str>| {
-            match names.name(outside) {
-                None => Err(TierError::NoName { tier: TIER, of: outside }),
-                Some(Named::Symbol(_)) => Ok(()),
-                Some(Named::WeakC(_)) if matches!(outside, Outside::TlsDesc | Outside::TlsGetter) => {
-                    Err(refuse(Some(inst), "weak indexed TLS runtime symbol"))
-                }
-                Some(Named::C(_) | Named::WeakC(_)) => match c_error {
-                    Some(why) => Err(refuse(Some(inst), why)),
-                    None => Ok(()),
-                },
+        let check_name = |outside: Outside, c_error: Option<&'static str>| match names.name(outside)
+        {
+            None => Err(TierError::NoName { tier: TIER, of: outside }),
+            Some(Named::Symbol(_)) => Ok(()),
+            Some(Named::WeakC(_)) if matches!(outside, Outside::TlsDesc | Outside::TlsGetter) => {
+                Err(refuse(Some(inst), "weak indexed TLS runtime symbol"))
             }
+            Some(Named::C(_) | Named::WeakC(_)) => match c_error {
+                Some(why) => Err(refuse(Some(inst), why)),
+                None => Ok(()),
+            },
         };
         let honoured = if matches!(op, Op::Load | Op::Store) {
             Flags::VOLATILE.0
-        } else if matches!(op, Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence) {
+        } else if matches!(
+            op,
+            Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw | Op::Cmpxchg | Op::Fence
+        ) {
             0xff
         } else {
             0
         };
-        require(op.info().flags.meanings_only(flags).0 & !honoured == 0, "unhonoured meaning flag")?;
+        require(
+            op.info().flags.meanings_only(flags).0 & !honoured == 0,
+            "unhonoured meaning flag",
+        )?;
         let mut o = view.operands(inst);
 
         match op.legal_op() {
@@ -2385,13 +2678,18 @@ pub(crate) fn check_misel_subset(
                 }
             }
             LegalOp::Fconst => require(res_ty == Ty::F32, "unsupported fconst type (e.g. f16)")?,
-            LegalOp::FconstWide => require(res_ty == Ty::F64, "unsupported fconst_wide type (e.g. f128)")?,
+            LegalOp::FconstWide => {
+                require(res_ty == Ty::F64, "unsupported fconst_wide type (e.g. f128)")?
+            }
             LegalOp::Null => require(res_ty == Ty::PTR, "non-ptr null")?,
-            LegalOp::Uninit | LegalOp::Freeze => require(
-                is_supported_value_ty(res_ty),
-                "unsupported uninit/freeze type",
-            )?,
-            LegalOp::Assume | LegalOp::SlotLive | LegalOp::SlotDead | LegalOp::Jump | LegalOp::Unreachable => {}
+            LegalOp::Uninit | LegalOp::Freeze => {
+                require(is_supported_value_ty(res_ty), "unsupported uninit/freeze type")?
+            }
+            LegalOp::Assume
+            | LegalOp::SlotLive
+            | LegalOp::SlotDead
+            | LegalOp::Jump
+            | LegalOp::Unreachable => {}
             LegalOp::Trap => require(o.imm() < BRK_DIV_ZERO, "trap code in reserved range")?,
             LegalOp::Add
             | LegalOp::Sub
@@ -2432,7 +2730,16 @@ pub(crate) fn check_misel_subset(
                 if !is_gpr_int(res_ty)
                     && vector_alu(op, res_ty).is_none()
                     && !(res_ty == Ty::I128
-                        && matches!(op, Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev | Op::Rotl | Op::Rotr))
+                        && matches!(
+                            op,
+                            Op::Clz
+                                | Op::Ctz
+                                | Op::Popcnt
+                                | Op::Bswap
+                                | Op::Bitrev
+                                | Op::Rotl
+                                | Op::Rotr
+                        ))
                 {
                     return Err(refuse(Some(inst), "integer op on unsupported type"));
                 }
@@ -2467,10 +2774,8 @@ pub(crate) fn check_misel_subset(
                         | Op::SmulOverflow
                         | Op::Cmpxchg
                 );
-                let is_call = matches!(
-                    src_op,
-                    Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect
-                );
+                let is_call =
+                    matches!(src_op, Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect);
                 let field_ok = if is_ovf {
                     field <= 1
                 } else if is_call {
@@ -2478,7 +2783,10 @@ pub(crate) fn check_misel_subset(
                 } else {
                     false
                 };
-                if !field_ok || !(is_supported_scalar(res_ty) || (is_call && conversion_vector_kind(res_ty).is_some())) {
+                if !field_ok
+                    || !(is_supported_scalar(res_ty)
+                        || (is_call && conversion_vector_kind(res_ty).is_some()))
+                {
                     return Err(refuse(Some(inst), "project of unsupported source or field"));
                 }
             }
@@ -2489,7 +2797,9 @@ pub(crate) fn check_misel_subset(
                 };
                 match RefKind::from_word(ref_rec.kind) {
                     Some(RefKind::Static) => check_name(Outside::Static(ref_rec.place), None)?,
-                    Some(RefKind::Vtable) => check_name(Outside::Vtable(ref_rec.place), Some("C name for vtable"))?,
+                    Some(RefKind::Vtable) => {
+                        check_name(Outside::Vtable(ref_rec.place), Some("C name for vtable"))?
+                    }
                     Some(RefKind::Data) => {
                         let row = ref_rec.place;
                         let Some(&data) = view.datas.get(to_idx(row)) else {
@@ -2508,15 +2818,23 @@ pub(crate) fn check_misel_subset(
                             }
                         }
                         for r in view.data_relocs_of(DataId(row)) {
-                            let Some(target) = view.refs.get(RefId(r.target).index()).copied() else {
+                            let Some(target) = view.refs.get(RefId(r.target).index()).copied()
+                            else {
                                 return Err(refuse(Some(inst), "data reloc target out of bounds"));
                             };
                             match RefKind::from_word(target.kind) {
-                                Some(RefKind::Static) => check_name(Outside::Static(target.place), None)?,
-                                Some(RefKind::Vtable) => {
-                                    check_name(Outside::Vtable(target.place), Some("C name for vtable in data"))?;
+                                Some(RefKind::Static) => {
+                                    check_name(Outside::Static(target.place), None)?
                                 }
-                                Some(RefKind::Func) => check_name(Outside::Func(target.place), None)?,
+                                Some(RefKind::Vtable) => {
+                                    check_name(
+                                        Outside::Vtable(target.place),
+                                        Some("C name for vtable in data"),
+                                    )?;
+                                }
+                                Some(RefKind::Func) => {
+                                    check_name(Outside::Func(target.place), None)?
+                                }
                                 Some(RefKind::Data) => {}
                                 Some(RefKind::Tls) | None => {
                                     return Err(refuse(Some(inst), "tls reloc in data"));
@@ -2547,7 +2865,10 @@ pub(crate) fn check_misel_subset(
                 };
                 let kind = RefKind::from_word(target.kind);
                 if tls {
-                    require(machine.os != Os::Device, "indexed TLS requires a host thread pointer")?;
+                    require(
+                        machine.os != Os::Device,
+                        "indexed TLS requires a host thread pointer",
+                    )?;
                     require(kind == Some(RefKind::Tls), "non-tls tls_addr")?;
                     check_name(Outside::TlsDesc, None)?;
                     check_name(Outside::Tls(target.place), Some("C name for indexed TLS slot"))?;
@@ -2574,7 +2895,10 @@ pub(crate) fn check_misel_subset(
                 let _kind = o.rmw();
                 let ptr = o.value();
                 let val = o.value();
-                if view.ty(ptr) != Ty::PTR || !is_scalar_int_or_ptr(res_ty) || view.ty(val) != res_ty {
+                if view.ty(ptr) != Ty::PTR
+                    || !is_scalar_int_or_ptr(res_ty)
+                    || view.ty(val) != res_ty
+                {
                     return Err(refuse(Some(inst), "unsupported atomic_rmw type"));
                 }
             }
@@ -2615,12 +2939,19 @@ pub(crate) fn check_misel_subset(
                     let arity = if kind == Sha256Intrinsic::Su0 { 2 } else { 3 };
                     (!needs_flag || has_sha2)
                         && args.len() == arity
-                        && matches!(splat_kind_for_ty(res_ty), Some(SplatKind::Int { elem_size: 2 }))
-                        && args
-                            .iter()
-                            .all(|a| matches!(splat_kind_for_ty(view.ty(a)), Some(SplatKind::Int { elem_size: 2 })))
+                        && matches!(
+                            splat_kind_for_ty(res_ty),
+                            Some(SplatKind::Int { elem_size: 2 })
+                        )
+                        && args.iter().all(|a| {
+                            matches!(
+                                splat_kind_for_ty(view.ty(a)),
+                                Some(SplatKind::Int { elem_size: 2 })
+                            )
+                        })
                 });
-                let sme2_gemm_ok = sme2_gemm_stub(name).is_some() && args.len() == 7 && res_ty == Ty::NONE;
+                let sme2_gemm_ok =
+                    sme2_gemm_stub(name).is_some() && args.len() == 7 && res_ty == Ty::NONE;
                 let sme2_epilogue_scale_ok = args.iter().nth(4).is_some_and(|scale| {
                     let st = view.ty(scale);
                     st == Ty::F32 || is_scalar_int_or_ptr(st)
@@ -2643,19 +2974,21 @@ pub(crate) fn check_misel_subset(
                     match intrinsic {
                         NeonIntrinsic::Tbl16 => byte_lanes && args.len() == 2,
                         NeonIntrinsic::Tbl64 => byte_lanes && args.len() == 5,
-                        NeonIntrinsic::UnpackI4Lo | NeonIntrinsic::UnpackU4Lo | NeonIntrinsic::UnpackHi(..) => {
-                            byte_lanes && args.len() == 1
-                        }
+                        NeonIntrinsic::UnpackI4Lo
+                        | NeonIntrinsic::UnpackU4Lo
+                        | NeonIntrinsic::UnpackHi(..) => byte_lanes && args.len() == 1,
                         NeonIntrinsic::Dot(_) => {
                             machine.features & Machine::DOTPROD != 0
                                 && matches!(vec_kind, Some(SplatKind::Int { elem_size: 2 }))
                                 && args.len() == 3
                         }
                         NeonIntrinsic::Narrow(_) => {
-                            matches!(vec_kind, Some(SplatKind::Int { elem_size: 1 })) && args.len() == 1
+                            matches!(vec_kind, Some(SplatKind::Int { elem_size: 1 }))
+                                && args.len() == 1
                         }
                         NeonIntrinsic::Widen(_) => {
-                            matches!(vec_kind, Some(SplatKind::Float { elem_size: 2 })) && args.len() == 1
+                            matches!(vec_kind, Some(SplatKind::Float { elem_size: 2 }))
+                                && args.len() == 1
                         }
                     }
                 });
@@ -2669,12 +3002,15 @@ pub(crate) fn check_misel_subset(
                     || neon_ok;
                 require(ok, "unsupported target_intrinsic")?;
             }
-            LegalOp::Switch => require(is_misel_int(view.ty(o.value())), "switch on unsupported scrutinee type")?,
+            LegalOp::Switch => {
+                require(is_misel_int(view.ty(o.value())), "switch on unsupported scrutinee type")?
+            }
             LegalOp::Icmp => {
                 let _cond = o.int_cond();
                 let a = o.value();
                 let a_ty = view.ty(a);
-                let scalar_ok = res_ty == Ty::I1 && (is_scalar_int_or_ptr(a_ty) || a_ty == Ty::I128);
+                let scalar_ok =
+                    res_ty == Ty::I1 && (is_scalar_int_or_ptr(a_ty) || a_ty == Ty::I128);
                 let vec_ok = mask_size(res_ty).is_some()
                     && matches!(conversion_vector_kind(a_ty), Some(SplatKind::Int { .. }))
                     && res_ty.lanes() == a_ty.lanes();
@@ -2685,7 +3021,8 @@ pub(crate) fn check_misel_subset(
                 let a = o.value();
                 let ty = view.ty(a);
                 let scalar = res_ty == Ty::I1 && is_scalar_fp(ty);
-                let vector = mask_size(res_ty).is_some() && res_ty.lanes() == ty.lanes()
+                let vector = mask_size(res_ty).is_some()
+                    && res_ty.lanes() == ty.lanes()
                     && matches!(conversion_vector_kind(ty), Some(SplatKind::Float { .. }));
                 require(scalar || vector, "fcmp on unsupported type")?;
             }
@@ -2711,28 +3048,43 @@ pub(crate) fn check_misel_subset(
                 require(ok, "bitmask on unsupported vector mask or result type")?;
             }
             LegalOp::Vconst => require(
-                vec_constant_bytes(res_ty, o.constant()).is_some(), "invalid vector constant",
+                vec_constant_bytes(res_ty, o.constant()).is_some(),
+                "invalid vector constant",
             )?,
             LegalOp::Fcopysign => require(
-                is_scalar_fp(res_ty) || matches!(conversion_vector_kind(res_ty), Some(SplatKind::Float { .. })),
+                is_scalar_fp(res_ty)
+                    || matches!(conversion_vector_kind(res_ty), Some(SplatKind::Float { .. })),
                 "invalid copysign type",
             )?,
-            LegalOp::ReduceAdd | LegalOp::ReduceMul | LegalOp::ReduceAnd | LegalOp::ReduceOr | LegalOp::ReduceXor
-            | LegalOp::ReduceUmin | LegalOp::ReduceUmax | LegalOp::ReduceSmin | LegalOp::ReduceSmax => {
+            LegalOp::ReduceAdd
+            | LegalOp::ReduceMul
+            | LegalOp::ReduceAnd
+            | LegalOp::ReduceOr
+            | LegalOp::ReduceXor
+            | LegalOp::ReduceUmin
+            | LegalOp::ReduceUmax
+            | LegalOp::ReduceSmin
+            | LegalOp::ReduceSmax => {
                 let ty = view.ty(o.value());
                 require(
                     matches!(conversion_vector_kind(ty), Some(SplatKind::Int { .. }))
-                        && res_ty == ty.lane() && is_gpr_int(res_ty) && res_ty != Ty::I1,
+                        && res_ty == ty.lane()
+                        && is_gpr_int(res_ty)
+                        && res_ty != Ty::I1,
                     "invalid integer reduction lanes",
                 )?;
             }
-            LegalOp::ReduceFadd | LegalOp::ReduceFmul | LegalOp::ReduceFmin | LegalOp::ReduceFmax => {
+            LegalOp::ReduceFadd
+            | LegalOp::ReduceFmul
+            | LegalOp::ReduceFmin
+            | LegalOp::ReduceFmax => {
                 if matches!(op, Op::ReduceFadd | Op::ReduceFmul) {
                     require(view.ty(o.value()) == res_ty, "invalid reduction initializer")?;
                 }
                 let ty = view.ty(o.value());
                 require(
-                    matches!(conversion_vector_kind(ty), Some(SplatKind::Float { .. })) && res_ty == ty.lane(),
+                    matches!(conversion_vector_kind(ty), Some(SplatKind::Float { .. }))
+                        && res_ty == ty.lane(),
                     "invalid floating-point reduction lanes",
                 )?;
             }
@@ -2759,8 +3111,10 @@ pub(crate) fn check_misel_subset(
                 let a = o.value();
                 let b = o.value();
                 let mask = o.mask();
-                require(A64Shuffle::plan(view.ty(a), view.ty(b), res_ty, mask).is_some(),
-                    "shuffle on unsupported vector type or mask")?;
+                require(
+                    A64Shuffle::plan(view.ty(a), view.ty(b), res_ty, mask).is_some(),
+                    "shuffle on unsupported vector type or mask",
+                )?;
             }
             LegalOp::Swizzle => {
                 let a = o.value();
@@ -2794,9 +3148,14 @@ pub(crate) fn check_misel_subset(
             LegalOp::PtrAdd => {
                 let p = o.value();
                 let off = o.value();
-                require(view.ty(p) == Ty::PTR && is_gpr_int(view.ty(off)), "ptr_add on unsupported type")?;
+                require(
+                    view.ty(p) == Ty::PTR && is_gpr_int(view.ty(off)),
+                    "ptr_add on unsupported type",
+                )?;
             }
-            LegalOp::SlotAddr => require(o.slot().index() < view.slots.len(), "slot_addr out of bounds")?,
+            LegalOp::SlotAddr => {
+                require(o.slot().index() < view.slots.len(), "slot_addr out of bounds")?
+            }
             LegalOp::Load => require(
                 view.ty(o.value()) == Ty::PTR && memory_access_ty(res_ty).is_some(),
                 "load of unsupported type",
@@ -2805,7 +3164,10 @@ pub(crate) fn check_misel_subset(
                 let val = o.value();
                 let ptr = o.value();
                 let val_ty = view.ty(val);
-                require(view.ty(ptr) == Ty::PTR && memory_access_ty(val_ty).is_some(), "store of unsupported type")?;
+                require(
+                    view.ty(ptr) == Ty::PTR && memory_access_ty(val_ty).is_some(),
+                    "store of unsupported type",
+                )?;
             }
             LegalOp::Memcpy | LegalOp::Memmove | LegalOp::Memset => {
                 let dst = o.value();
@@ -2858,10 +3220,17 @@ pub(crate) fn check_misel_subset(
                 }
             }
             LegalOp::Br => require(view.ty(o.value()) == Ty::I1, "br condition is not i1")?,
-            LegalOp::Return => require(o.values().len() == fn_sig.rets.len(), "return arity mismatch")?,
-            LegalOp::Call | LegalOp::CallIndirect | LegalOp::Invoke | LegalOp::InvokeIndirect
-            | LegalOp::TailCall | LegalOp::TailCallIndirect => {
-                let indirect = matches!(op, Op::CallIndirect | Op::InvokeIndirect | Op::TailCallIndirect);
+            LegalOp::Return => {
+                require(o.values().len() == fn_sig.rets.len(), "return arity mismatch")?
+            }
+            LegalOp::Call
+            | LegalOp::CallIndirect
+            | LegalOp::Invoke
+            | LegalOp::InvokeIndirect
+            | LegalOp::TailCall
+            | LegalOp::TailCallIndirect => {
+                let indirect =
+                    matches!(op, Op::CallIndirect | Op::InvokeIndirect | Op::TailCallIndirect);
                 let invoke = matches!(op, Op::Invoke | Op::InvokeIndirect);
                 let tail = matches!(op, Op::TailCall | Op::TailCallIndirect);
                 let callee = if indirect {
@@ -2877,14 +3246,19 @@ pub(crate) fn check_misel_subset(
                     None
                 };
                 let args = o.values();
-                if tail && (opts.preserve_all_cold || opts.internal_fast
-                    || (!indirect && is_internal_fast_call(opts.internal_fast_calls, inst)))
+                if tail
+                    && (opts.preserve_all_cold
+                        || opts.internal_fast
+                        || (!indirect && is_internal_fast_call(opts.internal_fast_calls, inst)))
                 {
-                    return Err(refuse(Some(inst), if indirect {
-                        "tail_call_indirect with non-C ABI mode"
-                    } else {
-                        "tail_call with non-C ABI mode"
-                    }));
+                    return Err(refuse(
+                        Some(inst),
+                        if indirect {
+                            "tail_call_indirect with non-C ABI mode"
+                        } else {
+                            "tail_call with non-C ABI mode"
+                        },
+                    ));
                 }
 
                 // Only a direct, non-tail call can use InternalFast.
@@ -2913,30 +3287,51 @@ pub(crate) fn check_misel_subset(
                         fast
                     }
                     CallCallee::Indirect(ptr) => {
-                        require(view.ty(ptr) == Ty::PTR, if tail {
-                            "tail_call_indirect target is not ptr"
-                        } else if invoke {
-                            "invoke_indirect target is not ptr"
-                        } else {
-                            "call_indirect target is not ptr"
-                        })?;
+                        require(
+                            view.ty(ptr) == Ty::PTR,
+                            if tail {
+                                "tail_call_indirect target is not ptr"
+                            } else if invoke {
+                                "invoke_indirect target is not ptr"
+                            } else {
+                                "call_indirect target is not ptr"
+                            },
+                        )?;
                         false
                     }
                 };
                 if let Some(block) = unwind {
-                    require(view.block_kind(block).is_landing(), if indirect {
-                        "invoke_indirect unwind target is not a landing block"
-                    } else {
-                        "invoke unwind target is not a landing block"
-                    })?;
+                    require(
+                        view.block_kind(block).is_landing(),
+                        if indirect {
+                            "invoke_indirect unwind target is not a landing block"
+                        } else {
+                            "invoke unwind target is not a landing block"
+                        },
+                    )?;
                 }
                 let (bad_sig, bad_count) = match (tail, invoke, indirect) {
-                    (true, _, false) => ("tail_call signature out of bounds", "tail_call argument count mismatch"),
-                    (true, _, true) => ("tail_call_indirect signature out of bounds", "tail_call_indirect argument count mismatch"),
-                    (false, true, false) => ("invoke signature out of bounds", "invoke argument count mismatch"),
-                    (false, true, true) => ("invoke_indirect signature out of bounds", "invoke_indirect argument count mismatch"),
-                    (false, false, false) => ("call signature out of bounds", "call argument count mismatch"),
-                    (false, false, true) => ("call_indirect signature out of bounds", "call_indirect argument count mismatch"),
+                    (true, _, false) => {
+                        ("tail_call signature out of bounds", "tail_call argument count mismatch")
+                    }
+                    (true, _, true) => (
+                        "tail_call_indirect signature out of bounds",
+                        "tail_call_indirect argument count mismatch",
+                    ),
+                    (false, true, false) => {
+                        ("invoke signature out of bounds", "invoke argument count mismatch")
+                    }
+                    (false, true, true) => (
+                        "invoke_indirect signature out of bounds",
+                        "invoke_indirect argument count mismatch",
+                    ),
+                    (false, false, false) => {
+                        ("call signature out of bounds", "call argument count mismatch")
+                    }
+                    (false, false, true) => (
+                        "call_indirect signature out of bounds",
+                        "call_indirect argument count mismatch",
+                    ),
                 };
                 let Some(&sig_rec) = view.sigs.get(sig_id.index()) else {
                     return Err(refuse(Some(inst), bad_sig));
@@ -2944,9 +3339,20 @@ pub(crate) fn check_misel_subset(
                 let sig = view.sig(sig_id);
                 let site = if tail { SigSite::TailCall } else { SigSite::Call };
                 let variadic = (sig_rec.bits & SigRec::VARIADIC) != 0;
-                require(args.len() == sig.params.len() || (variadic && args.len() > sig.params.len()), bad_count)?;
+                require(
+                    args.len() == sig.params.len() || (variadic && args.len() > sig.params.len()),
+                    bad_count,
+                )?;
                 let carry = check_sig_c_abi(
-                    view, sig_rec, sig.params, sig.rets, machine.os, 16, call_fast, site, Some(inst),
+                    view,
+                    sig_rec,
+                    sig.params,
+                    sig.rets,
+                    machine.os,
+                    16,
+                    call_fast,
+                    site,
+                    Some(inst),
                 )?;
                 require(opts.sfi.is_none() || !carry, "BlazeResult across SFI boundary")?;
                 // check_sig_c_abi rejects variadic tail calls.
@@ -2959,8 +3365,12 @@ pub(crate) fn check_misel_subset(
                     } else {
                         "tail_call return signature mismatch"
                     };
-                    let rets_match = carry == entry_carry && sig.rets.len() == fn_sig.rets.len()
-                        && sig.rets.iter().zip(fn_sig.rets.iter())
+                    let rets_match = carry == entry_carry
+                        && sig.rets.len() == fn_sig.rets.len()
+                        && sig
+                            .rets
+                            .iter()
+                            .zip(fn_sig.rets.iter())
                             .all(|(a, b)| a.ty == b.ty && a.kind == b.kind && a.ext == b.ext);
                     require(rets_match, bad_ret)?;
                 }
@@ -2975,9 +3385,15 @@ pub(crate) fn check_misel_subset(
                 )?;
             }
             LegalOp::StackSave => require(res_ty == Ty::PTR, "stack_save result is not ptr")?,
-            LegalOp::StackRestore => require(view.ty(o.value()) == Ty::PTR, "stack_restore operand is not ptr")?,
-            LegalOp::Asm | LegalOp::AsmBr | LegalOp::FrameAddress | LegalOp::ReturnAddress
-            | LegalOp::StackPointer | LegalOp::NonCpu(_) => {
+            LegalOp::StackRestore => {
+                require(view.ty(o.value()) == Ty::PTR, "stack_restore operand is not ptr")?
+            }
+            LegalOp::Asm
+            | LegalOp::AsmBr
+            | LegalOp::FrameAddress
+            | LegalOp::ReturnAddress
+            | LegalOp::StackPointer
+            | LegalOp::NonCpu(_) => {
                 return Err(refuse(Some(inst), op.name()));
             }
         }
@@ -3014,7 +3430,9 @@ impl TargetTable {
         }
         let idx = u32_of(self.targets.len())
             .ok_or(TierError::TooLarge { tier: TIER, what: "targets" })?;
-        {  self.targets.push(target); }
+        {
+            self.targets.push(target);
+        }
         Ok(idx)
     }
 
@@ -3036,7 +3454,7 @@ impl TargetTable {
                 .ok_or(TierError::TooLarge { tier: TIER, what: "outside name text" })?;
             let len = u32_of(c_name.len())
                 .ok_or(TierError::TooLarge { tier: TIER, what: "outside name text" })?;
-            { 
+            {
                 self.text.extend_from_slice(c_name.as_bytes());
                 self.names.push((sym, start, len));
             }
@@ -3075,7 +3493,11 @@ impl TargetTable {
         }
     }
 
-    pub(super) fn intern_outside_func(&mut self, place: u32, names: &dyn Names) -> Result<u32, TierError> {
+    pub(super) fn intern_outside_func(
+        &mut self,
+        place: u32,
+        names: &dyn Names,
+    ) -> Result<u32, TierError> {
         let outside = Outside::Func(place);
         let Some(named) = names.name(outside) else {
             return Err(TierError::NoName { tier: TIER, of: outside });
@@ -3112,37 +3534,103 @@ impl RelroData {
 enum SelPattern {
     None,
     /// Widening operations use NONE_U32 when no accumulator was folded.
-    Mull { a: u32, b: u32, acc: u32, signed: bool, high: bool },
-    Addlp { src: u32, acc: u32, signed: bool, exclusive: bool },
-    DotOnes { src: u32, acc: u32, signed: bool },
+    Mull {
+        a: u32,
+        b: u32,
+        acc: u32,
+        signed: bool,
+        high: bool,
+    },
+    Addlp {
+        src: u32,
+        acc: u32,
+        signed: bool,
+        exclusive: bool,
+    },
+    DotOnes {
+        src: u32,
+        acc: u32,
+        signed: bool,
+    },
     /// `Add(acc, Mul(a, b))` -> `MOp::Madd`.
-    Madd { a: u32, b: u32, acc: u32 },
+    Madd {
+        a: u32,
+        b: u32,
+        acc: u32,
+    },
     /// `Sub(acc, Mul(a, b))` -> `MOp::Msub`.
-    Msub { a: u32, b: u32, acc: u32 },
+    Msub {
+        a: u32,
+        b: u32,
+        acc: u32,
+    },
     /// `Fadd(CONTRACT, acc, Fmul(CONTRACT, a, b))` -> `FpAluOp::Madd`.
-    Fmadd { a: u32, b: u32, acc: u32 },
+    Fmadd {
+        a: u32,
+        b: u32,
+        acc: u32,
+    },
     /// `Fsub(CONTRACT, acc, Fmul(CONTRACT, a, b))` -> `FpAluOp::Msub`.
-    Fmsub { a: u32, b: u32, acc: u32 },
+    Fmsub {
+        a: u32,
+        b: u32,
+        acc: u32,
+    },
     /// `Add/Sub/And/Or/Xor(lhs, Shl/Lshr/Ashr(rhs, k))` -> shifted-register op.
-    ShiftedBin { lhs: u32, rhs: u32, shift: MShift },
+    ShiftedBin {
+        lhs: u32,
+        rhs: u32,
+        shift: MShift,
+    },
     /// `Add/Sub(lhs, Zext/Sext(rhs))` -> `AddExt`/`SubExt`.
-    ExtAddSub { lhs: u32, rhs: u32, ext: MExt },
+    ExtAddSub {
+        lhs: u32,
+        rhs: u32,
+        ext: MExt,
+    },
     /// `And/Or/Xor(lhs, Not(rhs))` -> `LogicalReg { invert_rm: true }`.
-    LogicalNot { lhs: u32, rhs: u32 },
+    LogicalNot {
+        lhs: u32,
+        rhs: u32,
+    },
     /// `And(Lshr(x, s), (1<<w)-1)` -> single `Ubfm`.
-    Ubfx { x: u32, immr: u8, imms: u8 },
+    Ubfx {
+        x: u32,
+        immr: u8,
+        imms: u8,
+    },
     /// `Or(And(dst, !mask), And(src, mask))` -> `Bfxil { lsb: 0, width }`.
-    Bfxil { dst: u32, src: u32, width: u8 },
+    Bfxil {
+        dst: u32,
+        src: u32,
+        width: u8,
+    },
     /// `Load`/`Store` with folded `SlotAddr` (`[SP, #off]`).
-    MemSp { off: i32 },
+    MemSp {
+        off: i32,
+    },
     /// `Load`/`Store` with folded `PtrAdd(base, const_off)`.
-    MemBaseOff { base: u32, off: i32 },
+    MemBaseOff {
+        base: u32,
+        off: i32,
+    },
     /// `Load`/`Store` with folded `PtrAdd(base, Shl(idx, shift))` or `PtrAdd(base, idx)`.
-    MemScaledIdx { base: u32, idx: u32, shift: u8 },
+    MemScaledIdx {
+        base: u32,
+        idx: u32,
+        shift: u8,
+    },
     /// `Load`/`Store` with folded `PtrAdd(base, Shl(Zext(i32->i64, idx), shift))` or `PtrAdd(base, Zext(i32->i64, idx))`.
-    MemUxtwIdx { base: u32, idx: u32, shift: u8 },
+    MemUxtwIdx {
+        base: u32,
+        idx: u32,
+        shift: u8,
+    },
     /// `Icmp(Eq | Ne, And(x, mask_const), 0)` with folded single-use `And` -> `Tbz`/`Tbnz` or `TstImm`.
-    IcmpTstImm { x: u32, mask_val: u32 },
+    IcmpTstImm {
+        x: u32,
+        mask_val: u32,
+    },
 }
 
 /// Extracts `(offset, MemSize)` for an `Op::Load` or `Op::Store` instruction.
@@ -3205,7 +3693,11 @@ fn canonical_icmp(
 
 /// For commutative operations, accept exactly one constant on either side.
 #[inline]
-fn single_const_operand(a: Value, b: Value, constants: &[Option<u64>]) -> Option<(Value, Value, u64)> {
+fn single_const_operand(
+    a: Value,
+    b: Value,
+    constants: &[Option<u64>],
+) -> Option<(Value, Value, u64)> {
     match (at(constants, a.index(), None), at(constants, b.index(), None)) {
         (Some(c), None) => Some((b, a, c)),
         (None, Some(c)) => Some((a, b, c)),
@@ -3240,7 +3732,10 @@ fn peel_shift_mask_step(
     if matches!(op, Op::Trunc | Op::Zext) {
         let src = view.operands(idx).value();
         let Ok(ConversionPlan { shape: ConversionShape::Scalar, .. }) =
-            ConversionPlan::plan_op(op, view.ty(src), ty_at(view, idx)) else { return None };
+            ConversionPlan::plan_op(op, view.ty(src), ty_at(view, idx))
+        else {
+            return None;
+        };
         return (int_bits(view.ty(src)) >= 8).then_some(src.index());
     }
     None
@@ -3248,12 +3743,7 @@ fn peel_shift_mask_step(
 
 /// Peels redundant shift-amount masks (`And(_, m)` with `(m & mask) == mask`) and width-preserving
 /// `Trunc`/`Zext` (`src_bits >= 8`) in a bounded non-recursive loop (`<= 4` steps).
-fn peel_shift_mask(
-    view: &View<'_>,
-    const_u64: &[Option<u64>],
-    rhs: usize,
-    mask: u64,
-) -> usize {
+fn peel_shift_mask(view: &View<'_>, const_u64: &[Option<u64>], rhs: usize, mask: u64) -> usize {
     let mut cur = rhs;
     for _ in 0..4 {
         let Some(next) = peel_shift_mask_step(view, const_u64, cur, mask) else {
@@ -3279,8 +3769,11 @@ fn peel_bool_cond_step(
     let op = view.op(idx);
     if matches!(op, Op::Freeze | Op::Not) {
         let x = view.operands(idx).value();
-        return (view.ty(x) == Ty::I1 && at(const_u64, x.index(), None).is_none())
-            .then_some((x.index(), op == Op::Not, None));
+        return (view.ty(x) == Ty::I1 && at(const_u64, x.index(), None).is_none()).then_some((
+            x.index(),
+            op == Op::Not,
+            None,
+        ));
     }
     if op == Op::Xor && ty_at(view, idx) == Ty::I1 {
         let mut o = view.operands(idx);
@@ -3311,8 +3804,14 @@ fn peel_bool_cond_step(
     }
     if view.op(ai) == Op::Zext && inst_block.get(ai).copied() == Some(cur_b) {
         let inner = view.operands(ai).value();
-        let Ok(ConversionPlan { shape: ConversionShape::Scalar, clean: InputClean::Zero { bits: 1 }, .. }) =
-            ConversionPlan::plan_op(Op::Zext, view.ty(inner), view.ty(a)) else { return None };
+        let Ok(ConversionPlan {
+            shape: ConversionShape::Scalar,
+            clean: InputClean::Zero { bits: 1 },
+            ..
+        }) = ConversionPlan::plan_op(Op::Zext, view.ty(inner), view.ty(a))
+        else {
+            return None;
+        };
         if const_u64.get(inner.index()).copied().flatten().is_none() {
             return Some((inner.index(), inv, Some(ai)));
         }
@@ -3380,7 +3879,10 @@ pub(super) const fn float_cond_to_mcond(c: FloatCond) -> Option<MCond> {
 /// The clobbers of the direct call at `lir_inst`: its callee's summary from `table`, or for a
 /// callee with none the bound every convention keeps within (`super::UNSUMMARISED_CALLEE_CLOBBERS`
 /// says why that is not a guess at the callee's ABI).
-pub(super) fn lookup_lir_call_clobbers(table: &[(u32, CallClobbers)], lir_inst: u32) -> CallClobbers {
+pub(super) fn lookup_lir_call_clobbers(
+    table: &[(u32, CallClobbers)],
+    lir_inst: u32,
+) -> CallClobbers {
     match table.binary_search_by_key(&lir_inst, |&(idx, _)| idx) {
         Ok(pos) => table.get(pos).map_or(super::UNSUMMARISED_CALLEE_CLOBBERS, |row| row.1),
         Err(_) => super::UNSUMMARISED_CALLEE_CLOBBERS,
@@ -3560,7 +4062,9 @@ impl InstSelSoa {
         }
     }
 
-    fn columns_mut(&mut self) -> (&mut [u32], &mut [Option<u64>], &mut [u32], &mut [SelInstFlags], &mut [SelPattern]) {
+    fn columns_mut(
+        &mut self,
+    ) -> (&mut [u32], &mut [Option<u64>], &mut [u32], &mut [SelInstFlags], &mut [SelPattern]) {
         (
             self.inst_block.as_mut_slice(),
             self.const_u64.as_mut_slice(),
@@ -3574,16 +4078,13 @@ impl InstSelSoa {
         &self.inst_block
     }
 
-
     fn const_u64s(&self) -> &[Option<u64>] {
         &self.const_u64
     }
 
-
     fn use_counts(&self) -> &[u32] {
         &self.use_count
     }
-
 
     fn flags(&self) -> &[SelInstFlags] {
         &self.flags
@@ -3596,7 +4097,6 @@ impl InstSelSoa {
     fn patterns(&self) -> &[SelPattern] {
         &self.pattern
     }
-
 }
 
 /// The result type distinguishes i128 halves from overflow/cmpxchg value and flag.
@@ -3622,7 +4122,6 @@ impl InstLowerSoa {
             site_index: alloc::vec![row.site_index; len],
         }
     }
-
 
     fn val_vregs(&self) -> &[u32] {
         &self.val_vreg
@@ -3667,12 +4166,8 @@ struct BlockSelSoa {
 
 impl BlockSelSoa {
     fn filled(row: BlockSelRow, len: usize) -> Self {
-        Self {
-            mblock: alloc::vec![row.mblock; len],
-            is_cleanup: alloc::vec![row.is_cleanup; len],
-        }
+        Self { mblock: alloc::vec![row.mblock; len], is_cleanup: alloc::vec![row.is_cleanup; len] }
     }
-
 
     fn mblocks(&self) -> &[MBlock] {
         &self.mblock
@@ -3734,7 +4229,11 @@ pub(crate) fn emit_materialize_int_const(mfunc: &mut MFunc, imm: u64, wide: bool
 pub(super) fn emit_materialize_fp_const(mfunc: &mut MFunc, bits: u64, double: bool) -> VReg {
     let cls = if double { VRegClass::Fp64 } else { VRegClass::Fp32 };
     let dst = mfunc.alloc_vreg(cls);
-    let rn = if bits == 0 { MReg::XZR } else { MReg::V(emit_materialize_int_const(mfunc, bits, double)) };
+    let rn = if bits == 0 {
+        MReg::XZR
+    } else {
+        MReg::V(emit_materialize_int_const(mfunc, bits, double))
+    };
     mfunc.push_inst(
         MOp::FpAlu { op: FpAluOp::MovFromGpr, dst: MReg::V(dst), rn, rm: None, ra: None, double },
         MInstFlags::NONE,
@@ -3756,7 +4255,11 @@ fn emit_base_plus_off_sink<S: MInstSink>(
         super::FrameOffForm::Low(_) | super::FrameOffForm::High(_) => dst,
     };
     let (ops, len) = super::frame_off_ops(dst, base, off, mid, false);
-    let flags = if base == MReg::SP && !form.needs_mid() { MInstFlags::REMATERIALIZABLE } else { MInstFlags::NONE };
+    let flags = if base == MReg::SP && !form.needs_mid() {
+        MInstFlags::REMATERIALIZABLE
+    } else {
+        MInstFlags::NONE
+    };
     for &op in ops.iter().take(len) {
         sink.emit_inst(op, flags, &[])?;
     }
@@ -3764,11 +4267,7 @@ fn emit_base_plus_off_sink<S: MInstSink>(
 }
 
 /// Emits `dst = SP + off` for any frame offset ([`super::FrameOffForm`]) into any [`MInstSink`].
-fn emit_sp_plus_off_sink<S: MInstSink>(
-    sink: &mut S,
-    dst: MReg,
-    off: u32,
-) -> Result<(), S::Error> {
+fn emit_sp_plus_off_sink<S: MInstSink>(sink: &mut S, dst: MReg, off: u32) -> Result<(), S::Error> {
     emit_base_plus_off_sink(sink, MReg::SP, dst, off)
 }
 
@@ -3858,7 +4357,12 @@ fn emit_sign_extend_sink<S: MInstSink>(
 }
 
 /// Sign-extends `src` from `from_bits` (`1`, `8`, `16`, or `32`) into a fresh `VReg` of `wide`.
-pub(super) fn emit_sign_extend_raw(mfunc: &mut MFunc, src: MReg, from_bits: u32, wide: bool) -> MReg {
+pub(super) fn emit_sign_extend_raw(
+    mfunc: &mut MFunc,
+    src: MReg,
+    from_bits: u32,
+    wide: bool,
+) -> MReg {
     let Ok(r) = emit_sign_extend_sink(&mut MFuncRefSink::new(mfunc), src, from_bits, wide, 1);
     r
 }
@@ -3953,7 +4457,12 @@ fn emit_addr_base_off_sink<S: MInstSink>(
 }
 
 /// Computes `[base + off]` `AddrMode` for `size`, materializing `base + off` if out of range.
-pub(super) fn emit_addr_base_off_raw(mfunc: &mut MFunc, base: MReg, off: i64, size: MemSize) -> AddrMode {
+pub(super) fn emit_addr_base_off_raw(
+    mfunc: &mut MFunc,
+    base: MReg,
+    off: i64,
+    size: MemSize,
+) -> AddrMode {
     let Ok(addr) = emit_addr_base_off_sink(&mut MFuncRefSink::new(mfunc), base, off, size);
     addr
 }
@@ -3971,7 +4480,12 @@ fn emit_got_load_sink<S: MInstSink>(
         &[MNoteKind::Reloc { kind: RelocKind::GotPage21, target, addend: 0 }],
     )?;
     sink.emit_inst(
-        MOp::Ldr { dst, addr: AddrMode::BaseOff { base, off: 0 }, size: MemSize::X64, signed: false },
+        MOp::Ldr {
+            dst,
+            addr: AddrMode::BaseOff { base, off: 0 },
+            size: MemSize::X64,
+            signed: false,
+        },
         MInstFlags::MEM_READ.union(MInstFlags::PINNED),
         &[MNoteKind::Reloc { kind: RelocKind::GotPageOff12, target, addend: 0 }],
     )
@@ -3979,7 +4493,8 @@ fn emit_got_load_sink<S: MInstSink>(
 
 /// Emits an adjacent `PINNED` GOT address-load pair (`adrp x17` + `ldr dst, [x17, #0]`).
 pub(super) fn emit_got_load_addr_raw(mfunc: &mut MFunc, dst: VReg, target: u32) {
-    let Ok(()) = emit_got_load_sink(&mut MFuncRefSink::new(mfunc), MReg::p(PReg::X17), MReg::V(dst), target);
+    let Ok(()) =
+        emit_got_load_sink(&mut MFuncRefSink::new(mfunc), MReg::p(PReg::X17), MReg::V(dst), target);
 }
 
 /// Emits an adjacent `PINNED` `OWN_RELRO` address pair (`adrp x17` + `add dst, x17, #lo12`).
@@ -4018,7 +4533,10 @@ fn emit_direct_call_site_sink<S: MInstSink>(
         CallMode::DirectBl => sink.emit_inst(
             MOp::Bl,
             MInstFlags::CALL.union(MInstFlags::PINNED),
-            &[MNoteKind::Reloc { kind: RelocKind::Branch26, target: target_id, addend: 0 }, clobber_note],
+            &[
+                MNoteKind::Reloc { kind: RelocKind::Branch26, target: target_id, addend: 0 },
+                clobber_note,
+            ],
         ),
         CallMode::GotSlot => {
             let target = MReg::p(PReg::X16);
@@ -4086,11 +4604,15 @@ pub(super) fn emit_tail_call_site_raw(
     let branch = match (direct_target, call_mode) {
         (Some(target), CallMode::DirectBl) => {
             let branch = mfunc.push_inst(MOp::BExt, flags);
-            mfunc.attach_note(branch, MNoteKind::Reloc { kind: RelocKind::Branch26, target, addend: 0 });
+            mfunc.attach_note(
+                branch,
+                MNoteKind::Reloc { kind: RelocKind::Branch26, target, addend: 0 },
+            );
             branch
         }
         (Some(target), CallMode::GotSlot) => {
-            let Ok(()) = emit_got_load_sink(&mut MFuncRefSink::new(mfunc), target_reg, target_reg, target);
+            let Ok(()) =
+                emit_got_load_sink(&mut MFuncRefSink::new(mfunc), target_reg, target_reg, target);
             mfunc.push_inst(MOp::Br { target: target_reg }, flags)
         }
         (None, _) => mfunc.push_inst(MOp::Br { target: target_reg }, flags),
@@ -4120,7 +4642,9 @@ fn scalar_add_sub_op(
 ) -> MOp {
     match (is_sub, imm) {
         (true, Some((imm12, shift12))) => MOp::SubImm { dst, rn, imm12, shift12, wide, sets_flags },
-        (false, Some((imm12, shift12))) => MOp::AddImm { dst, rn, imm12, shift12, wide, sets_flags },
+        (false, Some((imm12, shift12))) => {
+            MOp::AddImm { dst, rn, imm12, shift12, wide, sets_flags }
+        }
         (true, None) => MOp::SubReg { dst, rn, rm, shift: None, wide, sets_flags },
         (false, None) => MOp::AddReg { dst, rn, rm, shift: None, wide, sets_flags },
     }
@@ -4232,7 +4756,8 @@ pub(super) fn emit_scalar_umulhi_smulhi_raw(
     rhs: MReg,
     bits: u32,
 ) {
-    let Ok(()) = emit_scalar_umulhi_smulhi_sink(&mut MFuncRefSink::new(mfunc), dst, signed, lhs, rhs, bits);
+    let Ok(()) =
+        emit_scalar_umulhi_smulhi_sink(&mut MFuncRefSink::new(mfunc), dst, signed, lhs, rhs, bits);
 }
 
 /// Shared scalar integer `Neg` (`0 - src` with narrow-width mask) over any [`MInstSink`].
@@ -4260,7 +4785,16 @@ fn emit_scalar_not_sink<S: MInstSink>(
 ) -> Result<(), S::Error> {
     let wide = bits == 64;
     if bits == 1 {
-        emit_plain(sink, MOp::LogicalImm { dst: MReg::V(dst), rn: src, imm: 1, kind: LogicalKind::Eor, wide: false })
+        emit_plain(
+            sink,
+            MOp::LogicalImm {
+                dst: MReg::V(dst),
+                rn: src,
+                imm: 1,
+                kind: LogicalKind::Eor,
+                wide: false,
+            },
+        )
     } else {
         let raw = scalar_raw_dst(sink, dst, bits);
         emit_plain(sink, MOp::Mvn { dst: raw, rm: src, shift: None, wide })?;
@@ -4296,13 +4830,25 @@ fn emit_scalar_logical_sink<S: MInstSink>(
                 );
             }
             if masked == 0xff || masked == 0xffff || (wide && masked == 0xffff_ffff) {
-                let imms: u8 = if masked == 0xff { 7 } else if masked == 0xffff { 15 } else { 31 };
-                return emit_plain(sink, MOp::Ubfm { dst: MReg::V(dst), rn: lhs, immr: 0, imms, wide: false });
+                let imms: u8 = if masked == 0xff {
+                    7
+                } else if masked == 0xffff {
+                    15
+                } else {
+                    31
+                };
+                return emit_plain(
+                    sink,
+                    MOp::Ubfm { dst: MReg::V(dst), rn: lhs, immr: 0, imms, wide: false },
+                );
             }
         }
         let enc_w = if wide { 64 } else { 32 };
         if enc::logical_imm(masked, enc_w).is_some() {
-            return emit_plain(sink, MOp::LogicalImm { dst: MReg::V(dst), rn: lhs, imm: masked, kind, wide });
+            return emit_plain(
+                sink,
+                MOp::LogicalImm { dst: MReg::V(dst), rn: lhs, imm: masked, kind, wide },
+            );
         }
     }
     sink.emit_inst(
@@ -4374,7 +4920,8 @@ pub(super) fn emit_scalar_shift_const_raw(
     amt: u32,
     bits: u32,
 ) {
-    let Ok(()) = emit_scalar_shift_const_sink(&mut MFuncRefSink::new(mfunc), dst, op, lhs, amt, bits);
+    let Ok(()) =
+        emit_scalar_shift_const_sink(&mut MFuncRefSink::new(mfunc), dst, op, lhs, amt, bits);
 }
 
 /// Shared variable scalar shift (`Shl`/`Lshr`/`Ashr`), keeping narrow `I8`/`I16` masked over any
@@ -4496,7 +5043,10 @@ fn emit_scalar_rotate_var_sink<S: MInstSink>(
         } else {
             br
         };
-        emit_plain(sink, MOp::ShiftVar { dst: MReg::V(dst), rn: ar, rm: amt, kind: ShiftKind::Ror, wide })
+        emit_plain(
+            sink,
+            MOp::ShiftVar { dst: MReg::V(dst), rn: ar, rm: amt, kind: ShiftKind::Ror, wide },
+        )
     } else {
         let masked = emit_masked_shift_count(sink, br, bits, 2)?;
         let w_const = emit_materialize_int_const_sink(sink, u64::from(bits), false, 1)?;
@@ -4510,8 +5060,14 @@ fn emit_scalar_rotate_var_sink<S: MInstSink>(
         } else {
             (ShiftKind::Lsr, ShiftKind::Lsl)
         };
-        emit_plain(sink, MOp::ShiftVar { dst: MReg::V(p1), rn: ar, rm: masked, kind: k1, wide: false })?;
-        emit_plain(sink, MOp::ShiftVar { dst: MReg::V(p2), rn: ar, rm: MReg::V(comp), kind: k2, wide: false })?;
+        emit_plain(
+            sink,
+            MOp::ShiftVar { dst: MReg::V(p1), rn: ar, rm: masked, kind: k1, wide: false },
+        )?;
+        emit_plain(
+            sink,
+            MOp::ShiftVar { dst: MReg::V(p2), rn: ar, rm: MReg::V(comp), kind: k2, wide: false },
+        )?;
         let comb = sink.alloc_temp_vreg(VRegClass::Gpr32, 1);
         emit_scalar_logical_sink(sink, comb, LogicalKind::Orr, MReg::V(p1), MReg::V(p2), None, 32)?;
         emit_narrow_mask_sink(sink, MReg::V(dst), MReg::V(comb), bits)
@@ -4526,7 +5082,8 @@ pub(super) fn emit_scalar_rotate_const_raw(
     rotr_k: u32,
     bits: u32,
 ) {
-    let Ok(()) = emit_scalar_rotate_const_sink(&mut MFuncRefSink::new(mfunc), dst, ar, rotr_k, bits);
+    let Ok(()) =
+        emit_scalar_rotate_const_sink(&mut MFuncRefSink::new(mfunc), dst, ar, rotr_k, bits);
 }
 
 /// Shared variable scalar rotate (`Rotl`/`Rotr`).
@@ -4558,9 +5115,16 @@ fn emit_scalar_bitop_sink<S: MInstSink>(
             let src = if bits < 32 {
                 // The guard bit makes ctz(0) equal to the narrow width.
                 let guarded = MReg::V(sink.alloc_temp_vreg(VRegClass::Gpr32, 1));
-                emit_plain(sink, MOp::LogicalImm {
-                    dst: guarded, rn: ar, imm: 1u64 << bits, kind: LogicalKind::Orr, wide: false,
-                })?;
+                emit_plain(
+                    sink,
+                    MOp::LogicalImm {
+                        dst: guarded,
+                        rn: ar,
+                        imm: 1u64 << bits,
+                        kind: LogicalKind::Orr,
+                        wide: false,
+                    },
+                )?;
                 guarded
             } else {
                 ar
@@ -4574,10 +5138,17 @@ fn emit_scalar_bitop_sink<S: MInstSink>(
         if op == Op::Clz && bits < 32 {
             let tmp = MReg::V(sink.alloc_temp_vreg(VRegClass::Gpr32, 1));
             emit_plain(sink, MOp::Clz { dst: tmp, rn, wide })?;
-            return emit_plain(sink, MOp::SubImm {
-                dst: MReg::V(dst), rn: tmp, imm12: u16_of(32 - bits).unwrap_or(24),
-                shift12: false, wide: false, sets_flags: false,
-            });
+            return emit_plain(
+                sink,
+                MOp::SubImm {
+                    dst: MReg::V(dst),
+                    rn: tmp,
+                    imm12: u16_of(32 - bits).unwrap_or(24),
+                    shift12: false,
+                    wide: false,
+                    sets_flags: false,
+                },
+            );
         }
         return emit_plain(sink, MOp::Clz { dst: MReg::V(dst), rn, wide });
     }
@@ -4586,7 +5157,14 @@ fn emit_scalar_bitop_sink<S: MInstSink>(
         let v30_mask = 1u32 << 30;
         // FMOV S,W clears the high lanes before CNT. ADDV B clears all but the result byte.
         sink.emit_inst(
-            MOp::FpAlu { op: FpAluOp::MovFromGpr, dst: v30, rn: ar, rm: None, ra: None, double: wide },
+            MOp::FpAlu {
+                op: FpAluOp::MovFromGpr,
+                dst: v30,
+                rn: ar,
+                rm: None,
+                ra: None,
+                double: wide,
+            },
             MInstFlags::PINNED,
             &[],
         )?;
@@ -4607,7 +5185,14 @@ fn emit_scalar_bitop_sink<S: MInstSink>(
             )?;
         }
         return sink.emit_inst(
-            MOp::FpAlu { op: FpAluOp::MovToGpr, dst: MReg::V(dst), rn: v30, rm: None, ra: None, double: true },
+            MOp::FpAlu {
+                op: FpAluOp::MovToGpr,
+                dst: MReg::V(dst),
+                rn: v30,
+                rm: None,
+                ra: None,
+                double: true,
+            },
             MInstFlags::PINNED,
             &[],
         );
@@ -4674,7 +5259,11 @@ fn emit_scalar_minmax_sink<S: MInstSink>(
     } else {
         (rn, rm)
     };
-    let vf = emit_scalar_flag_def(sink, next_vflag, MOp::CmpReg { rn: cmp_a, rm: cmp_b, shift: None, wide })?;
+    let vf = emit_scalar_flag_def(
+        sink,
+        next_vflag,
+        MOp::CmpReg { rn: cmp_a, rm: cmp_b, shift: None, wide },
+    )?;
     emit_scalar_flag_use(sink, vf, MOp::Csel { dst: out, rn, rm, cond, wide })
 }
 
@@ -4748,7 +5337,12 @@ fn emit_signed_clamp<S: MInstSink>(
 ) -> Result<(), S::Error> {
     let sign = 1u64 << (bits - 1);
     let max = MReg::V(emit_materialize_int_const_sink(sink, sign - 1, false, 2)?);
-    let min = MReg::V(emit_materialize_int_const_sink(sink, 0u64.wrapping_sub(sign) & 0xffff_ffff, false, 2)?);
+    let min = MReg::V(emit_materialize_int_const_sink(
+        sink,
+        0u64.wrapping_sub(sign) & 0xffff_ffff,
+        false,
+        2,
+    )?);
     let mut value = raw;
     for (bound, cond, uses) in [(max, MCond::Gt, 2), (min, MCond::Lt, 1)] {
         let cmp = MOp::CmpReg { rn: value, rm: bound, shift: None, wide: false };
@@ -4796,7 +5390,10 @@ fn emit_scalar_sat_arith_sink<S: MInstSink>(
     }
     if op == Op::UaddSat {
         let sum = MReg::V(sink.alloc_temp_vreg(VRegClass::Gpr32, 2));
-        emit_plain(sink, MOp::AddReg { dst: sum, rn: ar, rm: br, shift: None, wide: false, sets_flags: false })?;
+        emit_plain(
+            sink,
+            MOp::AddReg { dst: sum, rn: ar, rm: br, shift: None, wide: false, sets_flags: false },
+        )?;
         return emit_unsigned_clamp(sink, next_vflag, dst, sum, bit_mask(bits));
     }
 
@@ -4810,7 +5407,10 @@ fn emit_scalar_sat_arith_sink<S: MInstSink>(
         emit_plain(sink, MOp::Sbfm { dst: sign_mask, rn: raw, immr: top, imms: top, wide })?;
         let bound = MReg::V(sink.alloc_temp_vreg(cls, 1));
         let imm = 1u64 << (bits - 1);
-        emit_plain(sink, MOp::LogicalImm { dst: bound, rn: sign_mask, imm, kind: LogicalKind::Eor, wide })?;
+        emit_plain(
+            sink,
+            MOp::LogicalImm { dst: bound, rn: sign_mask, imm, kind: LogicalKind::Eor, wide },
+        )?;
         let select = MOp::Csel { dst: out, rn: bound, rm: raw, cond: MCond::Vs, wide };
         return emit_scalar_flag_use(sink, vf, select);
     }
@@ -4872,8 +5472,10 @@ fn emit_scalar_div_rem_sink<S: MInstSink>(
     let is_rem = matches!(op, Op::Urem | Op::Srem);
 
     let a_reads = u32::from(ovf_trap_blk.is_some()) + 1 + u32::from(is_rem);
-    let b_reads =
-        u32::from(zero_trap_blk.is_some()) + u32::from(ovf_trap_blk.is_some()) + 1 + u32::from(is_rem);
+    let b_reads = u32::from(zero_trap_blk.is_some())
+        + u32::from(ovf_trap_blk.is_some())
+        + 1
+        + u32::from(is_rem);
 
     let (ar, br) = if signed && bits < 32 {
         (
@@ -4896,7 +5498,17 @@ fn emit_scalar_div_rem_sink<S: MInstSink>(
 
     if let Some(trap_blk) = ovf_trap_blk {
         let b_plus_1 = MReg::V(sink.alloc_temp_vreg(cls, 1));
-        emit_plain(sink, MOp::AddImm { dst: b_plus_1, rn: br, imm12: 1, shift12: false, wide, sets_flags: false })?;
+        emit_plain(
+            sink,
+            MOp::AddImm {
+                dst: b_plus_1,
+                rn: br,
+                imm12: 1,
+                shift12: false,
+                wide,
+                sets_flags: false,
+            },
+        )?;
         let min_val: u64 = if bits == 64 {
             1u64 << 63
         } else {
@@ -4908,10 +5520,17 @@ fn emit_scalar_div_rem_sink<S: MInstSink>(
         let vf1 = emit_scalar_flag_def(sink, next_vflag, cmp)?;
         let vf2 = *next_vflag;
         *next_vflag = next_vflag.saturating_add(1);
-        emit_plain(sink, MOp::CcmpReg { rn: ar, rm: MReg::V(min_v), nzcv: 0, cond: MCond::Eq, wide })?;
+        emit_plain(
+            sink,
+            MOp::CcmpReg { rn: ar, rm: MReg::V(min_v), nzcv: 0, cond: MCond::Eq, wide },
+        )?;
         sink.set_vflag_use(vf1);
         sink.set_vflag_def(vf2);
-        sink.emit_inst(MOp::BCond { cond: MCond::Eq, target: trap_blk }, MInstFlags::TERMINATOR, &[])?;
+        sink.emit_inst(
+            MOp::BCond { cond: MCond::Eq, target: trap_blk },
+            MInstFlags::TERMINATOR,
+            &[],
+        )?;
         sink.set_vflag_use(vf2);
         if let Some(next_blk) = after_ovf_blk {
             sink.end_block()?;
@@ -4920,11 +5539,7 @@ fn emit_scalar_div_rem_sink<S: MInstSink>(
     }
 
     let needs_mask = bits < 32 && signed;
-    let quot = if !is_rem && !needs_mask {
-        dst
-    } else {
-        sink.alloc_temp_vreg(cls, 1)
-    };
+    let quot = if !is_rem && !needs_mask { dst } else { sink.alloc_temp_vreg(cls, 1) };
     let div_op = if signed {
         MOp::Sdiv { dst: MReg::V(quot), rn: ar, rm: br, wide }
     } else {
@@ -4964,7 +5579,9 @@ fn emit_scalar_icmp_flags_sink<S: MInstSink>(
     if signed && bits < 32 {
         let (a_s, b_s) = emit_signed_pair(sink, a_reg, b_reg, bits, false)?;
         emit_plain(sink, MOp::CmpReg { rn: a_s, rm: b_s, shift: None, wide: false })?;
-    } else if let Some((imm12, shift12)) = b_const.and_then(|imm| encode_add_sub_imm12(imm & bit_mask(bits))) {
+    } else if let Some((imm12, shift12)) =
+        b_const.and_then(|imm| encode_add_sub_imm12(imm & bit_mask(bits)))
+    {
         emit_plain(sink, MOp::CmpImm { rn: a_reg, imm12, shift12, wide })?;
     } else {
         emit_plain(sink, MOp::CmpReg { rn: a_reg, rm: b_reg, shift: None, wide })?;
@@ -5002,7 +5619,13 @@ fn emit_cset_sink<S: MInstSink>(
     vflag: u32,
     cond: MCond,
 ) -> Result<(), S::Error> {
-    let op = MOp::Csinc { dst: MReg::V(dst), rn: MReg::XZR, rm: MReg::XZR, cond: cond.invert(), wide: false };
+    let op = MOp::Csinc {
+        dst: MReg::V(dst),
+        rn: MReg::XZR,
+        rm: MReg::XZR,
+        cond: cond.invert(),
+        wide: false,
+    };
     emit_scalar_flag_use(sink, vflag, op)
 }
 
@@ -5047,7 +5670,13 @@ pub(super) fn canonical_mask_lane(mfunc: &mut MFunc, src: MReg, elem_size: u8) -
 
 // Every byte of a predicate lane is identical. Replicate its first byte
 // when changing between packed arithmetic and full-width predicate lanes.
-pub(super) fn resize_mask(mfunc: &mut MFunc, src: MReg, lanes: u32, from_size: u8, to_size: u8) -> Option<MReg> {
+pub(super) fn resize_mask(
+    mfunc: &mut MFunc,
+    src: MReg,
+    lanes: u32,
+    from_size: u8,
+    to_size: u8,
+) -> Option<MReg> {
     if lanes == 0 || from_size > 4 || to_size > 4 || lanes > (16 >> from_size.max(to_size)) {
         return None;
     }
@@ -5057,7 +5686,8 @@ pub(super) fn resize_mask(mfunc: &mut MFunc, src: MReg, lanes: u32, from_size: u
     // Both byte offsets are below 16 by the checked vector widths above.
     let mut indices = [0xff; 16];
     for lane in 0..lanes {
-        indices.get_mut(to_idx(lane << to_size)..to_idx((lane + 1) << to_size))?
+        indices
+            .get_mut(to_idx(lane << to_size)..to_idx((lane + 1) << to_size))?
             .fill(u8_of(lane << from_size)?);
     }
     let idx = materialize_vec16_bytes_raw(mfunc, indices);
@@ -5072,8 +5702,12 @@ pub(super) fn resize_mask(mfunc: &mut MFunc, src: MReg, lanes: u32, from_size: u
 /// Both selectors keep partial vectors in the low lanes of Q. Bitcasts and
 /// compiler-rt pair conversions are handled before entering this emitter.
 pub(super) fn emit_vec_conversion_lanes_raw(
-    mfunc: &mut MFunc, next_vflag: &mut u32, plan: ConversionPlan,
-    src_ty: Ty, dst_ty: Ty, source: MReg,
+    mfunc: &mut MFunc,
+    next_vflag: &mut u32,
+    plan: ConversionPlan,
+    src_ty: Ty,
+    dst_ty: Ty,
+    source: MReg,
 ) -> Result<MReg, &'static str> {
     let signed = matches!(plan.action, ConversionAction::Extend { signed: true, .. });
     match plan.shape {
@@ -5104,7 +5738,9 @@ pub(super) fn emit_vec_conversion_lanes_raw(
             return Ok(MReg::V(dst));
         }
         ConversionShape::Lanes => {}
-        ConversionShape::Scalar | ConversionShape::VectorBits => return Err("expected lane conversion"),
+        ConversionShape::Scalar | ConversionShape::VectorBits => {
+            return Err("expected lane conversion");
+        }
     }
     let (src, dst) = (src_ty.lane(), dst_ty.lane());
     let from = conversion_vector_kind(src_ty).ok_or("invalid conversion source vector")?;
@@ -5112,9 +5748,9 @@ pub(super) fn emit_vec_conversion_lanes_raw(
     // Only truncation reaches this path with a wide source. Read the low word.
     let (class, extract) = match from {
         SplatKind::Identity128 => (VRegClass::Gpr64, SplatKind::Int { elem_size: 3 }),
-        SplatKind::Int { .. } | SplatKind::Float { .. } => (
-            vreg_class_for_ty(src).ok_or("invalid scalar lane")?, from,
-        ),
+        SplatKind::Int { .. } | SplatKind::Float { .. } => {
+            (vreg_class_for_ty(src).ok_or("invalid scalar lane")?, from)
+        }
     };
     let result = mfunc.alloc_vreg(VRegClass::Vec128);
     let lanes = u8_of(dst_ty.lanes()).ok_or("invalid fixed NEON lanes")?;
@@ -5145,8 +5781,12 @@ pub(super) fn emit_vec_conversion_lanes_raw(
 /// Shared native conversion of one scalar or extracted lane. The low word of
 /// an i128 extension is cleaned here too, before its sign is replicated.
 pub(super) fn emit_conversion_lane(
-    mfunc: &mut MFunc, next_vflag: &mut u32, plan: ConversionPlan,
-    src: Ty, dst: Ty, input: MReg,
+    mfunc: &mut MFunc,
+    next_vflag: &mut u32,
+    plan: ConversionPlan,
+    src: Ty,
+    dst: Ty,
+    input: MReg,
 ) -> Option<MReg> {
     let rn = match plan.clean {
         InputClean::None => input,
@@ -5178,7 +5818,8 @@ pub(super) fn emit_conversion_lane(
             emit_scalar_fp_to_int_raw(mfunc, next_vflag, result, op, rn, src == Ty::F64, bits);
             MReg::V(result)
         }
-        ConversionAction::Bitcast(_) | ConversionAction::I128ToFloat { .. }
+        ConversionAction::Bitcast(_)
+        | ConversionAction::I128ToFloat { .. }
         | ConversionAction::FloatToI128 { .. } => return None,
     })
 }
@@ -5223,7 +5864,11 @@ fn emit_scalar_load_sink<S: MInstSink>(
     ty: Ty,
     is_vol: bool,
 ) -> Result<(), S::Error> {
-    let mflags = if is_vol { MInstFlags::MEM_READ.union(MInstFlags::VOLATILE) } else { MInstFlags::MEM_READ };
+    let mflags = if is_vol {
+        MInstFlags::MEM_READ.union(MInstFlags::VOLATILE)
+    } else {
+        MInstFlags::MEM_READ
+    };
     let vol_notes: &[MNoteKind] = if is_vol { &[MNoteKind::Volatile] } else { &[] };
     let (raw, size) = if ty == Ty::I1 {
         (MReg::V(sink.alloc_temp_vreg(VRegClass::Gpr32, 1)), MemSize::B8)
@@ -5232,7 +5877,13 @@ fn emit_scalar_load_sink<S: MInstSink>(
     };
     sink.emit_inst(MOp::Ldr { dst: raw, addr, size, signed: false }, mflags, vol_notes)?;
     if ty == Ty::I1 {
-        let mask = MOp::LogicalImm { dst: MReg::V(dst), rn: raw, imm: 1, kind: LogicalKind::And, wide: false };
+        let mask = MOp::LogicalImm {
+            dst: MReg::V(dst),
+            rn: raw,
+            imm: 1,
+            kind: LogicalKind::And,
+            wide: false,
+        };
         emit_plain(sink, mask)?;
     }
     Ok(())
@@ -5242,7 +5893,13 @@ fn emit_scalar_load_sink<S: MInstSink>(
 pub(super) fn emit_i128_unpack_raw(mfunc: &mut MFunc, (lo, hi): (VReg, VReg), q: MReg) {
     for (lane, dst) in [(0, lo), (1, hi)] {
         mfunc.push_inst(
-            MOp::VecAlu { op: VecAluOp::UmovLane { lane }, dst: MReg::V(dst), rn: q, rm: None, elem_size: 3 },
+            MOp::VecAlu {
+                op: VecAluOp::UmovLane { lane },
+                dst: MReg::V(dst),
+                rn: q,
+                rm: None,
+                elem_size: 3,
+            },
             MInstFlags::NONE,
         );
     }
@@ -5256,7 +5913,13 @@ pub(super) fn emit_i128_pack_raw(mfunc: &mut MFunc, dst: VReg, (lo, hi): (MReg, 
         MInstFlags::NONE,
     );
     mfunc.push_inst(
-        MOp::VecAlu { op: VecAluOp::InsGpr { lane: 1 }, dst: MReg::V(dst), rn: hi, rm: None, elem_size: 3 },
+        MOp::VecAlu {
+            op: VecAluOp::InsGpr { lane: 1 },
+            dst: MReg::V(dst),
+            rn: hi,
+            rm: None,
+            elem_size: 3,
+        },
         MInstFlags::NONE,
     );
 }
@@ -5277,7 +5940,13 @@ pub(super) fn emit_i128_alu_raw(
     if matches!(op, Op::Add | Op::Sub | Op::Neg) {
         let (lhs, rhs) = if op == Op::Neg { ((MReg::XZR, MReg::XZR), a) } else { (a, b) };
         let (hi_op, vf) = begin_i128_carry(
-            mfunc, next_vflag, (MReg::V(dst_lo), MReg::V(dst_hi)), lhs, rhs, op != Op::Add, false,
+            mfunc,
+            next_vflag,
+            (MReg::V(dst_lo), MReg::V(dst_hi)),
+            lhs,
+            rhs,
+            op != Op::Add,
+            false,
         );
         let mi = mfunc.push_inst(hi_op, MInstFlags::NONE);
         mfunc.set_vflag_use(mi, vf);
@@ -5326,22 +5995,40 @@ pub(super) fn emit_i128_alu_raw(
         emit_scalar_bitop_raw(mfunc, first_count, op, first, 64);
         emit_scalar_bitop_raw(mfunc, second_count, op, second, 64);
         if op == Op::Popcnt {
-            mfunc.push_inst(MOp::AddReg {
-                dst: MReg::V(dst_lo), rn: MReg::V(first_count), rm: MReg::V(second_count),
-                shift: None, wide: true, sets_flags: false,
-            }, MInstFlags::NONE);
+            mfunc.push_inst(
+                MOp::AddReg {
+                    dst: MReg::V(dst_lo),
+                    rn: MReg::V(first_count),
+                    rm: MReg::V(second_count),
+                    shift: None,
+                    wide: true,
+                    sets_flags: false,
+                },
+                MInstFlags::NONE,
+            );
         } else {
             let extended = mfunc.alloc_vreg(VRegClass::Gpr64);
-            mfunc.push_inst(MOp::AddImm {
-                dst: MReg::V(extended), rn: MReg::V(second_count), imm12: 64,
-                shift12: false, wide: true, sets_flags: false,
-            }, MInstFlags::NONE);
+            mfunc.push_inst(
+                MOp::AddImm {
+                    dst: MReg::V(extended),
+                    rn: MReg::V(second_count),
+                    imm12: 64,
+                    shift12: false,
+                    wide: true,
+                    sets_flags: false,
+                },
+                MInstFlags::NONE,
+            );
             let vf = cmp_word_zero(mfunc, next_vflag, first);
             select_word(mfunc, dst_lo, MReg::V(extended), MReg::V(first_count), MCond::Eq, vf);
         }
-        mfunc.push_inst(MOp::Mov { dst: MReg::V(dst_hi), src: MReg::XZR, wide: true }, MInstFlags::NONE);
+        mfunc.push_inst(
+            MOp::Mov { dst: MReg::V(dst_hi), src: MReg::XZR, wide: true },
+            MInstFlags::NONE,
+        );
     } else if matches!(op, Op::Rotl | Op::Rotr) {
-        let (forward, reverse) = if op == Op::Rotl { (Op::Shl, Op::Lshr) } else { (Op::Lshr, Op::Shl) };
+        let (forward, reverse) =
+            if op == Op::Rotl { (Op::Shl, Op::Lshr) } else { (Op::Lshr, Op::Shl) };
         let neg_k = const_k.map(|k| k.wrapping_neg() & 127);
         let neg_reg = if neg_k.is_some() {
             MReg::XZR
@@ -5356,8 +6043,13 @@ pub(super) fn emit_i128_alu_raw(
         emit_i128_alu_raw(mfunc, next_vflag, fst, forward, a, b, const_k)?;
         emit_i128_alu_raw(mfunc, next_vflag, snd, reverse, a, (neg_reg, MReg::XZR), neg_k)?;
         emit_i128_alu_raw(
-            mfunc, next_vflag, dst, Op::Or,
-            (MReg::V(fst.0), MReg::V(fst.1)), (MReg::V(snd.0), MReg::V(snd.1)), None,
+            mfunc,
+            next_vflag,
+            dst,
+            Op::Or,
+            (MReg::V(fst.0), MReg::V(fst.1)),
+            (MReg::V(snd.0), MReg::V(snd.1)),
+            None,
         )?;
     } else {
         return Err("unsupported I128 ALU operation");
@@ -5366,7 +6058,11 @@ pub(super) fn emit_i128_alu_raw(
 }
 
 fn emit_i128_shift_const(
-    mf: &mut MFunc, (lo, hi): (VReg, VReg), op: Op, (a_lo, a_hi): (MReg, MReg), count: u8,
+    mf: &mut MFunc,
+    (lo, hi): (VReg, VReg),
+    op: Op,
+    (a_lo, a_hi): (MReg, MReg),
+    count: u8,
 ) {
     let shift = |func: &mut MFunc, dst, rn, amount| {
         let inst = if amount == 0 {
@@ -5413,8 +6109,12 @@ fn emit_i128_shift_const(
 }
 
 fn emit_i128_shift_var(
-    mf: &mut MFunc, next_vflag: &mut u32, (lo, hi): (VReg, VReg),
-    op: Op, (a_lo, a_hi): (MReg, MReg), count: MReg,
+    mf: &mut MFunc,
+    next_vflag: &mut u32,
+    (lo, hi): (VReg, VReg),
+    op: Op,
+    (a_lo, a_hi): (MReg, MReg),
+    count: MReg,
 ) {
     let shift = |func: &mut MFunc, rn, rm, kind| {
         let dst = MReg::V(func.alloc_vreg(VRegClass::Gpr64));
@@ -5446,9 +6146,13 @@ fn emit_i128_shift_var(
     let merged = word_logical(mf, LogicalKind::Orr, base, carry);
     let fill = if op == Op::Ashr { word_sign_mask(mf, a_hi) } else { MReg::XZR };
     let (_, vf) = push_flag_writer_raw(
-        mf, next_vflag, MOp::TstImm { rn: count, imm: 64, wide: true }, MInstFlags::NONE,
+        mf,
+        next_vflag,
+        MOp::TstImm { rn: count, imm: 64, wide: true },
+        MInstFlags::NONE,
     );
-    let (big, small) = if left { ((fill, low), (low, merged)) } else { ((high, fill), (merged, high)) };
+    let (big, small) =
+        if left { ((fill, low), (low, merged)) } else { ((high, fill), (merged, high)) };
     select_word(mf, lo, big.0, small.0, MCond::Ne, vf);
     select_word(mf, hi, big.1, small.1, MCond::Ne, vf);
 }
@@ -5477,10 +6181,7 @@ pub(super) fn emit_i128_to_fp_raw(
     (src_lo, src_hi): (MReg, MReg),
     double: bool,
 ) {
-    mfunc.push_parallel_copy(
-        &[(MReg::gpr(0), src_lo), (MReg::gpr(1), src_hi)],
-        MInstFlags::NONE,
-    );
+    mfunc.push_parallel_copy(&[(MReg::gpr(0), src_lo), (MReg::gpr(1), src_hi)], MInstFlags::NONE);
     emit_call(mfunc);
     mfunc.push_inst(
         MOp::FpAlu {
@@ -5497,7 +6198,10 @@ pub(super) fn emit_i128_to_fp_raw(
 
 /// Shared saturating (or `IN_RANGE`) `FptoSi`/`FptoUi` from `f32`/`f64` to `i128` (`x0:x1`)
 /// via compiler-rt, matching `blaze_lir::eval` and `pass/runtime.rs` bit-for-bit.
-#[expect(clippy::too_many_arguments, reason = "shared machine lowering takes each selector's state")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared machine lowering takes each selector's state"
+)]
 pub(super) fn emit_fp_to_i128_raw(
     mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
@@ -5532,11 +6236,8 @@ pub(super) fn emit_fp_to_i128_raw(
 
     let emit_sat_block = |mf: &mut MFunc, blk: MBlock, done_blk: MBlock, lo: u64, hi: u64| {
         mf.begin_block(blk);
-        let lo_reg = if lo == 0 {
-            MReg::XZR
-        } else {
-            MReg::V(emit_materialize_int_const(mf, lo, true))
-        };
+        let lo_reg =
+            if lo == 0 { MReg::XZR } else { MReg::V(emit_materialize_int_const(mf, lo, true)) };
         let hi_reg = if hi == 0 {
             MReg::XZR
         } else if hi == lo {
@@ -5559,7 +6260,10 @@ pub(super) fn emit_fp_to_i128_raw(
     let chk_hi_blk = new_block(mfunc, weight);
     let mut branch = |mf: &mut MFunc, from, rm, cond, target, otherwise| {
         let (_, vf) = push_flag_writer_raw(
-            mf, next_vflag, MOp::FpCmp { rn: ar, rm, double }, MInstFlags::NONE,
+            mf,
+            next_vflag,
+            MOp::FpCmp { rn: ar, rm, double },
+            MInstFlags::NONE,
         );
         let br = mf.push_inst(MOp::BCond { cond, target }, MInstFlags::TERMINATOR);
         mf.set_vflag_use(br, vf);
@@ -5614,7 +6318,10 @@ fn copy_i128_return(mfunc: &mut MFunc, dst_lo: VReg, dst_hi: VReg) {
 }
 
 /// Emits the I128 division traps and the compiler-rt C-ABI call.
-#[expect(clippy::too_many_arguments, reason = "shared machine lowering takes each selector's state")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared machine lowering takes each selector's state"
+)]
 pub(super) fn emit_i128_div_rem_raw(
     mfunc: &mut MFunc,
     cur_blk: &mut MBlock,
@@ -5629,10 +6336,7 @@ pub(super) fn emit_i128_div_rem_raw(
 ) {
     // Trap on zero divisor (`BRK_DIV_ZERO`).
     let nz = word_logical(mfunc, LogicalKind::Orr, b_lo, b_hi);
-    mfunc.push_inst(
-        MOp::Cbz { rt: nz, target: zero_trap, wide: true },
-        MInstFlags::TERMINATOR,
-    );
+    mfunc.push_inst(MOp::Cbz { rt: nz, target: zero_trap, wide: true }, MInstFlags::TERMINATOR);
     mfunc.end_block(*cur_blk);
     let cont = new_block(mfunc, weight);
     mfunc.begin_block(cont);
@@ -5641,7 +6345,9 @@ pub(super) fn emit_i128_div_rem_raw(
     if let Some(overflow) = ovf_trap {
         // Trap on `i128::MIN / -1` (`BRK_DIV_OVERFLOW`).
         let all_ones = word_logical(mfunc, LogicalKind::And, b_lo, b_hi);
-        let (_, vf) = push_flag_writer_raw(mfunc, next_vflag,
+        let (_, vf) = push_flag_writer_raw(
+            mfunc,
+            next_vflag,
             MOp::AddImm {
                 dst: MReg::XZR,
                 rn: all_ones,
@@ -5654,10 +6360,8 @@ pub(super) fn emit_i128_div_rem_raw(
         );
         let call_blk = new_block(mfunc, weight);
         let chk_min_blk = new_block(mfunc, 1);
-        let br_ok = mfunc.push_inst(
-            MOp::BCond { cond: MCond::Ne, target: call_blk },
-            MInstFlags::TERMINATOR,
-        );
+        let br_ok = mfunc
+            .push_inst(MOp::BCond { cond: MCond::Ne, target: call_blk }, MInstFlags::TERMINATOR);
         mfunc.set_vflag_use(br_ok, vf);
         mfunc.push_inst(MOp::B { target: chk_min_blk }, MInstFlags::TERMINATOR);
         mfunc.end_block(*cur_blk);
@@ -5719,7 +6423,12 @@ pub(super) fn emit_i128_sat_raw(
 
     let (raw_lo, raw_hi) = alloc_word_pair(mfunc);
     let vf = emit_i128_carry_chain(
-        mfunc, next_vflag, (raw_lo, raw_hi), (a_lo, a_hi), (b_lo, b_hi), !is_add,
+        mfunc,
+        next_vflag,
+        (raw_lo, raw_hi),
+        (a_lo, a_hi),
+        (b_lo, b_hi),
+        !is_add,
     );
     for (dst, clamp, raw) in [(dst_lo, clamp_lo, raw_lo), (dst_hi, clamp_hi, raw_hi)] {
         select_word(mfunc, dst, clamp, MReg::V(raw), clamp_cond, vf);
@@ -5751,7 +6460,8 @@ fn word_sign_mask(mf: &mut MFunc, rn: MReg) -> MReg {
 }
 
 fn select_word(mf: &mut MFunc, dst: VReg, rn: MReg, rm: MReg, cond: MCond, vf: u32) {
-    let mi = mf.push_inst(MOp::Csel { dst: MReg::V(dst), rn, rm, cond, wide: true }, MInstFlags::NONE);
+    let mi =
+        mf.push_inst(MOp::Csel { dst: MReg::V(dst), rn, rm, cond, wide: true }, MInstFlags::NONE);
     mf.set_vflag_use(mi, vf);
 }
 
@@ -5761,7 +6471,10 @@ fn cmp_word_zero(mf: &mut MFunc, next_vflag: &mut u32, rn: MReg) -> u32 {
         return push_cmp_reg(mf, next_vflag, rn, MReg::XZR, true);
     }
     let (_, vf) = push_flag_writer_raw(
-        mf, next_vflag, MOp::CmpImm { rn, imm12: 0, shift12: false, wide: true }, MInstFlags::NONE,
+        mf,
+        next_vflag,
+        MOp::CmpImm { rn, imm12: 0, shift12: false, wide: true },
+        MInstFlags::NONE,
     );
     vf
 }
@@ -5769,8 +6482,13 @@ fn cmp_word_zero(mf: &mut MFunc, next_vflag: &mut u32, rn: MReg) -> u32 {
 /// Emit the low word and return the high operation and the carry it consumes.
 /// Only checked arithmetic and comparisons define flags on the high word.
 fn begin_i128_carry(
-    mf: &mut MFunc, next_vflag: &mut u32, (dst, high): (MReg, MReg),
-    (rn, a_hi): (MReg, MReg), (rm, b_hi): (MReg, MReg), is_sub: bool, sets_flags: bool,
+    mf: &mut MFunc,
+    next_vflag: &mut u32,
+    (dst, high): (MReg, MReg),
+    (rn, a_hi): (MReg, MReg),
+    (rm, b_hi): (MReg, MReg),
+    is_sub: bool,
+    sets_flags: bool,
 ) -> (MOp, u32) {
     let low = if is_sub {
         MOp::SubReg { dst, rn, rm, shift: None, wide: true, sets_flags: true }
@@ -5790,14 +6508,25 @@ fn emit_i128_carry_chain(
     is_sub: bool,
 ) -> u32 {
     let (high, vf0) = begin_i128_carry(
-        mfunc, next_vflag, (MReg::V(dst_lo), MReg::V(dst_hi)), (a_lo, a_hi), (b_lo, b_hi), is_sub, true,
+        mfunc,
+        next_vflag,
+        (MReg::V(dst_lo), MReg::V(dst_hi)),
+        (a_lo, a_hi),
+        (b_lo, b_hi),
+        is_sub,
+        true,
     );
     let (hi_mi, vf1) = push_flag_writer_raw(mfunc, next_vflag, high, MInstFlags::NONE);
     mfunc.set_vflag_use(hi_mi, vf0);
     vf1
 }
 
-fn push_flag_writer_raw(mfunc: &mut MFunc, next_vflag: &mut u32, op: MOp, flags: MInstFlags) -> (MInst, u32) {
+fn push_flag_writer_raw(
+    mfunc: &mut MFunc,
+    next_vflag: &mut u32,
+    op: MOp,
+    flags: MInstFlags,
+) -> (MInst, u32) {
     let vf = *next_vflag;
     *next_vflag = next_vflag.saturating_add(1);
     let mi = mfunc.push_inst(op, flags);
@@ -5864,11 +6593,15 @@ fn emit_i128_mul_overflow(
 
     let mul = |func: &mut MFunc, rn, rm, high| {
         let dst = MReg::V(func.alloc_vreg(VRegClass::Gpr64));
-        let op = if high { MOp::Umulh { dst, rn, rm } } else { MOp::Mul { dst, rn, rm, wide: true } };
+        let op =
+            if high { MOp::Umulh { dst, rn, rm } } else { MOp::Mul { dst, rn, rm, wide: true } };
         func.push_inst(op, MInstFlags::NONE);
         dst
     };
-    mf.push_inst(MOp::Mul { dst: MReg::V(product.0), rn: lhs.0, rm: rhs.0, wide: true }, MInstFlags::NONE);
+    mf.push_inst(
+        MOp::Mul { dst: MReg::V(product.0), rn: lhs.0, rm: rhs.0, wide: true },
+        MInstFlags::NONE,
+    );
     let low_high = mul(mf, lhs.0, rhs.0, true);
     let cross_a = mul(mf, lhs.0, rhs.1, false);
     let cross_b = mul(mf, lhs.1, rhs.0, false);
@@ -5877,21 +6610,30 @@ fn emit_i128_mul_overflow(
     // All contributions above bit 127 are nonnegative. Any nonzero contribution overflows.
     for (dst, rn, rm) in [(mid, low_high, cross_a), (MReg::V(product.1), mid, cross_b)] {
         let (_, vf) = push_flag_writer_raw(
-            mf, next_vflag,
+            mf,
+            next_vflag,
             MOp::AddReg { dst, rn, rm, shift: None, wide: true, sets_flags: true },
             MInstFlags::NONE,
         );
         let carry = mf.alloc_vreg(VRegClass::Gpr64);
         let adc = mf.push_inst(
-            MOp::CarryAddSub { dst: MReg::V(carry), rn: MReg::XZR, rm: MReg::XZR, is_sub: false, sets_flags: false },
+            MOp::CarryAddSub {
+                dst: MReg::V(carry),
+                rn: MReg::XZR,
+                rm: MReg::XZR,
+                is_sub: false,
+                sets_flags: false,
+            },
             MInstFlags::NONE,
         );
         mf.set_vflag_use(adc, vf);
         excess = word_logical(mf, LogicalKind::Orr, excess, MReg::V(carry));
     }
     for word in [
-        mul(mf, lhs.0, rhs.1, true), mul(mf, lhs.1, rhs.0, true),
-        mul(mf, lhs.1, rhs.1, false), mul(mf, lhs.1, rhs.1, true),
+        mul(mf, lhs.0, rhs.1, true),
+        mul(mf, lhs.1, rhs.0, true),
+        mul(mf, lhs.1, rhs.1, false),
+        mul(mf, lhs.1, rhs.1, true),
     ] {
         excess = word_logical(mf, LogicalKind::Orr, excess, word);
     }
@@ -5938,9 +6680,8 @@ pub(super) fn emit_i128_icmp_flags_raw(
         IntCond::Sgt => (b, a, MCond::Lt),
         IntCond::Sle => (b, a, MCond::Ge),
     };
-    let (high, carry) = begin_i128_carry(
-        mfunc, next_vflag, (MReg::XZR, MReg::XZR), lhs, rhs, true, true,
-    );
+    let (high, carry) =
+        begin_i128_carry(mfunc, next_vflag, (MReg::XZR, MReg::XZR), lhs, rhs, true, true);
     let vf = *next_vflag;
     *next_vflag = next_vflag.saturating_add(1);
     let mi = mfunc.push_inst(high, MInstFlags::NONE);
@@ -5951,13 +6692,24 @@ pub(super) fn emit_i128_icmp_flags_raw(
 
 fn push_vec_zero(mfunc: &mut MFunc, dst: VReg) {
     mfunc.push_inst(
-        MOp::VecAlu { op: VecAluOp::Zero, dst: MReg::V(dst), rn: MReg::vec(0), rm: None, elem_size: 0 },
+        MOp::VecAlu {
+            op: VecAluOp::Zero,
+            dst: MReg::V(dst),
+            rn: MReg::vec(0),
+            rm: None,
+            elem_size: 0,
+        },
         MInstFlags::REMATERIALIZABLE,
     );
 }
 
 pub(crate) fn push_vec_alu(
-    mfunc: &mut MFunc, dst: VReg, op: VecAluOp, rn: MReg, rm: Option<MReg>, elem_size: u8,
+    mfunc: &mut MFunc,
+    dst: VReg,
+    op: VecAluOp,
+    rn: MReg,
+    rm: Option<MReg>,
+    elem_size: u8,
 ) {
     mfunc.push_inst(MOp::VecAlu { op, dst: MReg::V(dst), rn, rm, elem_size }, MInstFlags::NONE);
 }
@@ -5994,20 +6746,36 @@ pub(super) fn emit_fcopysign_raw(mfunc: &mut MFunc, dst: VReg, ty: Ty, lhs: MReg
     let merged = MReg::V(mfunc.alloc_vreg(cls));
     mfunc.push_inst(
         MOp::LogicalReg {
-            dst: merged, rn: mag_bits, rm: sign_bits, shift: None,
-            invert_rm: false, kind: LogicalKind::Orr, wide: double,
+            dst: merged,
+            rn: mag_bits,
+            rm: sign_bits,
+            shift: None,
+            invert_rm: false,
+            kind: LogicalKind::Orr,
+            wide: double,
         },
         MInstFlags::NONE,
     );
     mfunc.push_inst(
-        MOp::FpAlu { op: FpAluOp::MovFromGpr, dst: MReg::V(dst), rn: merged, rm: None, ra: None, double },
+        MOp::FpAlu {
+            op: FpAluOp::MovFromGpr,
+            dst: MReg::V(dst),
+            rn: merged,
+            rm: None,
+            ra: None,
+            double,
+        },
         MInstFlags::NONE,
     );
 }
 
 /// Only whole-Q vectors may include all physical lanes in a horizontal operation.
 pub(super) fn emit_int_reduce_raw(
-    mfunc: &mut MFunc, dst: VReg, op: Op, vec_ty: Ty, src: MReg,
+    mfunc: &mut MFunc,
+    dst: VReg,
+    op: Op,
+    vec_ty: Ty,
+    src: MReg,
 ) -> Result<(), &'static str> {
     let binary = op.reduction_scalar_op().ok_or("invalid integer reduction")?;
     let Some(kind @ SplatKind::Int { elem_size }) = conversion_vector_kind(vec_ty) else {
@@ -6045,7 +6813,12 @@ pub(super) fn emit_int_reduce_raw(
 }
 
 pub(super) fn emit_fp_reduce_raw(
-    mfunc: &mut MFunc, fp: FpAluOp, vec_ty: Ty, vector: MReg, init: Option<MReg>, reassoc: bool,
+    mfunc: &mut MFunc,
+    fp: FpAluOp,
+    vec_ty: Ty,
+    vector: MReg,
+    init: Option<MReg>,
+    reassoc: bool,
 ) -> Result<MReg, &'static str> {
     let Some(kind @ SplatKind::Float { elem_size }) = conversion_vector_kind(vec_ty) else {
         return Err("invalid floating-point reduction lanes");
@@ -6054,7 +6827,10 @@ pub(super) fn emit_fp_reduce_raw(
     let cls = if double { VRegClass::Fp64 } else { VRegClass::Fp32 };
     let combine = |mf: &mut MFunc, rn, rm| {
         let dst = MReg::V(mf.alloc_vreg(cls));
-        mf.push_inst(MOp::FpAlu { op: fp, dst, rn, rm: Some(rm), ra: None, double }, MInstFlags::NONE);
+        mf.push_inst(
+            MOp::FpAlu { op: fp, dst, rn, rm: Some(rm), ra: None, double },
+            MInstFlags::NONE,
+        );
         dst
     };
     if reassoc && fp == FpAluOp::Add && is_vec128(vec_ty) {
@@ -6116,11 +6892,22 @@ pub(super) fn emit_vec_splat_raw(mfunc: &mut MFunc, dst: VReg, source: MReg, kin
 }
 
 pub(super) fn emit_q128_select_raw(
-    mfunc: &mut MFunc, dst: VReg, tr: MReg, fr: MReg, vf: u32, cond: MCond,
+    mfunc: &mut MFunc,
+    dst: VReg,
+    tr: MReg,
+    fr: MReg,
+    vf: u32,
+    cond: MCond,
 ) {
     let mask = mfunc.alloc_vreg(VRegClass::Gpr64);
     let cs = mfunc.push_inst(
-        MOp::Csinv { dst: MReg::V(mask), rn: MReg::XZR, rm: MReg::XZR, cond: cond.invert(), wide: true },
+        MOp::Csinv {
+            dst: MReg::V(mask),
+            rn: MReg::XZR,
+            rm: MReg::XZR,
+            cond: cond.invert(),
+            wide: true,
+        },
         MInstFlags::NONE,
     );
     mfunc.set_vflag_use(cs, vf);
@@ -6176,27 +6963,52 @@ pub(crate) fn materialize_vec16_bytes_raw(mfunc: &mut MFunc, bytes: [u8; 16]) ->
     dst
 }
 
-pub(crate) fn emit_vec_extract_raw(mfunc: &mut MFunc, dst: VReg, src_r: MReg, kind: SplatKind, lane: u8) {
+pub(crate) fn emit_vec_extract_raw(
+    mfunc: &mut MFunc,
+    dst: VReg,
+    src_r: MReg,
+    kind: SplatKind,
+    lane: u8,
+) {
     let (op, rm, size) = match kind {
         SplatKind::Int { elem_size } => (VecAluOp::UmovLane { lane }, None, elem_size),
         SplatKind::Float { .. } if lane == 0 => (VecAluOp::Mov, None, 0),
-        SplatKind::Float { elem_size } => (VecAluOp::Ext { imm4: lane << elem_size }, Some(src_r), 0),
+        SplatKind::Float { elem_size } => {
+            (VecAluOp::Ext { imm4: lane << elem_size }, Some(src_r), 0)
+        }
         SplatKind::Identity128 => (VecAluOp::Mov, None, 0),
     };
     push_vec_alu(mfunc, dst, op, src_r, rm, size);
 }
 
-pub(super) fn emit_vec_insert_raw(mfunc: &mut MFunc, dst: VReg, vs: MReg, lane_value: MReg, kind: SplatKind, lane_u8: u8) {
+pub(super) fn emit_vec_insert_raw(
+    mfunc: &mut MFunc,
+    dst: VReg,
+    vs: MReg,
+    lane_value: MReg,
+    kind: SplatKind,
+    lane_u8: u8,
+) {
     let (op, size) = match kind {
         SplatKind::Int { elem_size } => (VecAluOp::InsGpr { lane: lane_u8 }, elem_size),
         SplatKind::Float { elem_size } => (VecAluOp::InsElem0 { lane: lane_u8 }, elem_size),
-        SplatKind::Identity128 => return push_vec_alu(mfunc, dst, VecAluOp::Mov, lane_value, None, 0),
+        SplatKind::Identity128 => {
+            return push_vec_alu(mfunc, dst, VecAluOp::Mov, lane_value, None, 0);
+        }
     };
     push_vec_alu(mfunc, dst, VecAluOp::Mov, vs, None, 0);
     push_vec_alu(mfunc, dst, op, lane_value, None, size);
 }
 
-pub(super) fn emit_fcmp_bool(mfunc: &mut MFunc, next_vflag: &mut u32, dst: VReg, fc: FloatCond, rn: MReg, rm: MReg, double: bool) {
+pub(super) fn emit_fcmp_bool(
+    mfunc: &mut MFunc,
+    next_vflag: &mut u32,
+    dst: VReg,
+    fc: FloatCond,
+    rn: MReg,
+    rm: MReg,
+    double: bool,
+) {
     if matches!(fc, FloatCond::False | FloatCond::True) {
         mfunc.push_inst(
             MOp::MovImm { dst: MReg::V(dst), imm: u64::from(fc == FloatCond::True), wide: false },
@@ -6204,29 +7016,41 @@ pub(super) fn emit_fcmp_bool(mfunc: &mut MFunc, next_vflag: &mut u32, dst: VReg,
         );
         return;
     }
-    let (_, vf) = push_flag_writer_raw(mfunc, next_vflag, MOp::FpCmp { rn, rm, double }, MInstFlags::NONE);
+    let (_, vf) =
+        push_flag_writer_raw(mfunc, next_vflag, MOp::FpCmp { rn, rm, double }, MInstFlags::NONE);
     if let Some(mc) = float_cond_to_mcond(fc) {
         emit_cset_raw(mfunc, dst, vf, mc);
         return;
     }
     // Ordered unequal = less or greater. Unordered equal = equal or NaN.
-    let (c1, c2) = if fc == FloatCond::One { (MCond::Mi, MCond::Gt) } else { (MCond::Eq, MCond::Vs) };
+    let (c1, c2) =
+        if fc == FloatCond::One { (MCond::Mi, MCond::Gt) } else { (MCond::Eq, MCond::Vs) };
     let t1 = mfunc.alloc_vreg(VRegClass::Gpr32);
     emit_cset_raw(mfunc, t1, vf, c1);
     let t2 = mfunc.alloc_vreg(VRegClass::Gpr32);
     emit_cset_raw(mfunc, t2, vf, c2);
     mfunc.push_inst(
         MOp::LogicalReg {
-            dst: MReg::V(dst), rn: MReg::V(t1), rm: MReg::V(t2), shift: None,
-            invert_rm: false, kind: LogicalKind::Orr, wide: false,
+            dst: MReg::V(dst),
+            rn: MReg::V(t1),
+            rm: MReg::V(t2),
+            shift: None,
+            invert_rm: false,
+            kind: LogicalKind::Orr,
+            wide: false,
         },
         MInstFlags::NONE,
     );
 }
 
 pub(super) fn emit_vec_fcmp_raw(
-    mfunc: &mut MFunc, next_vflag: &mut u32, dst: VReg, fc: FloatCond,
-    ty: Ty, (ar, br): (MReg, MReg), mask: Ty,
+    mfunc: &mut MFunc,
+    next_vflag: &mut u32,
+    dst: VReg,
+    fc: FloatCond,
+    ty: Ty,
+    (ar, br): (MReg, MReg),
+    mask: Ty,
 ) -> Result<(), &'static str> {
     let Some(kind @ SplatKind::Float { elem_size }) = conversion_vector_kind(ty) else {
         return Err("invalid fcmp lanes");
@@ -6249,7 +7073,14 @@ pub(super) fn emit_vec_fcmp_raw(
     Ok(())
 }
 
-pub(super) fn emit_vec_icmp_raw(mfunc: &mut MFunc, dst: VReg, ic: IntCond, ar: MReg, br: MReg, elem_size: u8) {
+pub(super) fn emit_vec_icmp_raw(
+    mfunc: &mut MFunc,
+    dst: VReg,
+    ic: IntCond,
+    ar: MReg,
+    br: MReg,
+    elem_size: u8,
+) {
     let (vec_op, rn, rm, invert) = match ic {
         IntCond::Eq => (VecAluOp::Cmeq, ar, br, false),
         IntCond::Ne => (VecAluOp::Cmeq, ar, br, true),
@@ -6275,11 +7106,8 @@ fn materialize_vec16_bytes_cached(
     block: MBlock,
     bytes: [u8; 16],
 ) -> VReg {
-    if let Some(&(_, _, cached)) = cache.as_slice()
-        .iter()
-        .rev()
-        .take(8)
-        .find(|&&(b, blk, _)| blk == block && b == bytes)
+    if let Some(&(_, _, cached)) =
+        cache.as_slice().iter().rev().take(8).find(|&&(b, blk, _)| blk == block && b == bytes)
     {
         return cached;
     }
@@ -6288,7 +7116,9 @@ fn materialize_vec16_bytes_cached(
         cache.clear();
     }
     if cache.len() < 16 {
-        {  cache.push((bytes, block, v)); }
+        {
+            cache.push((bytes, block, v));
+        }
     }
     v
 }
@@ -6317,11 +7147,7 @@ pub(super) fn emit_vec_shuffle_raw(
     let all_b = byte_idx.iter().all(|&v| v >= 16);
     let dst = mfunc.alloc_vreg(VRegClass::Vec128);
     if all_a || all_b {
-        let (src, indices) = if all_a {
-            (ar, byte_idx)
-        } else {
-            (br, byte_idx.map(|v| v - 16))
-        };
+        let (src, indices) = if all_a { (ar, byte_idx) } else { (br, byte_idx.map(|v| v - 16)) };
         // REV reverses lanes within each group, preserving bytes within a lane.
         // Thus index k maps to k XOR (group_bytes - lane_bytes).
         let [xor, ..] = indices;
@@ -6386,7 +7212,11 @@ fn emit_scalar_store_sink<S: MInstSink>(
     is_vol: bool,
 ) -> Result<(), S::Error> {
     let size = mem_size_for_ty(ty).unwrap_or(MemSize::X64);
-    let mflags = if is_vol { MInstFlags::MEM_WRITE.union(MInstFlags::VOLATILE) } else { MInstFlags::MEM_WRITE };
+    let mflags = if is_vol {
+        MInstFlags::MEM_WRITE.union(MInstFlags::VOLATILE)
+    } else {
+        MInstFlags::MEM_WRITE
+    };
     let vol_notes: &[MNoteKind] = if is_vol { &[MNoteKind::Volatile] } else { &[] };
     sink.emit_inst(MOp::Str { src: val, addr, size }, mflags, vol_notes)
 }
@@ -6450,11 +7280,16 @@ fn emit_tpde_bulk(
             } else {
                 let tmp = MReg::V(sink.alloc_temp_vreg(class, 1));
                 let addr = AddrMode::BaseOff { base: src, off };
-                sink.emit_inst(MOp::Ldr { dst: tmp, addr, size, signed: false }, MInstFlags::MEM_READ, &[])?;
+                sink.emit_inst(
+                    MOp::Ldr { dst: tmp, addr, size, signed: false },
+                    MInstFlags::MEM_READ,
+                    &[],
+                )?;
                 tmp
             };
             *pieces.get_mut(used).ok_or(TierError::TooLarge {
-                tier: TierName::Fast, what: "inline bulk piece count",
+                tier: TierName::Fast,
+                what: "inline bulk piece count",
             })? = (off, size, value);
             used += 1;
             off += i32::from(bytes);
@@ -6487,7 +7322,12 @@ fn load_bulk_pieces(
         while rem >= u64::from(bytes) {
             let tmp = mfunc.alloc_vreg(class);
             mfunc.push_inst(
-                MOp::Ldr { dst: MReg::V(tmp), addr: AddrMode::BaseOff { base, off }, size, signed: false },
+                MOp::Ldr {
+                    dst: MReg::V(tmp),
+                    addr: AddrMode::BaseOff { base, off },
+                    size,
+                    signed: false,
+                },
                 MInstFlags::MEM_READ,
             );
             consume(mfunc, off, size, tmp);
@@ -6505,7 +7345,12 @@ pub(super) fn emit_const_memcpy_inline_raw(mfunc: &mut MFunc, dst: MReg, src: MR
 }
 
 /// Overlap-safe `Memmove` (`len <= INLINE_MEMMOVE_MAX`) loads all pieces before storing any.
-pub(super) fn emit_const_memmove_inline_raw(mfunc: &mut MFunc, dst: MReg, src: MReg, len: u64) -> Result<(), &'static str> {
+pub(super) fn emit_const_memmove_inline_raw(
+    mfunc: &mut MFunc,
+    dst: MReg,
+    src: MReg,
+    len: u64,
+) -> Result<(), &'static str> {
     if len > INLINE_MEMMOVE_MAX {
         return Err("inline memmove exceeds its register buffer");
     }
@@ -6519,7 +7364,9 @@ pub(super) fn emit_const_memmove_inline_raw(mfunc: &mut MFunc, dst: MReg, src: M
         }
         count += 1;
     });
-    for &(off, size, tmp) in pieces.get(..count).ok_or("inline memmove piece count exceeds buffer")? {
+    for &(off, size, tmp) in
+        pieces.get(..count).ok_or("inline memmove piece count exceeds buffer")?
+    {
         push_bulk_store(mfunc, dst, off, size, MReg::V(tmp));
     }
     Ok(())
@@ -6633,7 +7480,10 @@ pub(super) fn emit_scalar_overflow_raw(
         }
     } else if op == Op::UaddOverflow {
         let raw = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr32));
-        mfunc.push_inst(scalar_add_sub_op(raw, (ar, br), None, false, false, false), MInstFlags::NONE);
+        mfunc.push_inst(
+            scalar_add_sub_op(raw, (ar, br), None, false, false, false),
+            MInstFlags::NONE,
+        );
         emit_narrow_mask_raw(mfunc, dst, raw, w);
         let immr = u8_of(w).unwrap_or(8);
         mfunc.push_inst(
@@ -6658,7 +7508,8 @@ pub(super) fn emit_scalar_overflow_raw(
         emit_overflow_flag(mfunc, next_vflag, flag_v, cmp, MCond::Ne);
     } else if op == Op::UmulOverflow {
         let prod_wide = w == 32;
-        let prod = MReg::V(mfunc.alloc_vreg(if prod_wide { VRegClass::Gpr64 } else { VRegClass::Gpr32 }));
+        let prod =
+            MReg::V(mfunc.alloc_vreg(if prod_wide { VRegClass::Gpr64 } else { VRegClass::Gpr32 }));
         mfunc.push_inst(MOp::Mul { dst: prod, rn: ar, rm: br, wide: prod_wide }, MInstFlags::NONE);
         let cmp = if prod_wide {
             mfunc.push_inst(MOp::Mov { dst, src: prod, wide: false }, MInstFlags::NONE);
@@ -6718,7 +7569,11 @@ pub(super) fn emit_atomic_load_raw(
     let result = if bits == 1 { MReg::V(mfunc.alloc_vreg(VRegClass::Gpr32)) } else { MReg::V(dst) };
     if matches!(flags.ordering(), Some(Ordering::Relaxed) | None) {
         let addr = AddrMode::BaseOff { base: ptr_r, off: 0 };
-        push_atomic(mfunc, MOp::Ldr { dst: result, addr, size, signed: false }, MInstFlags::MEM_READ);
+        push_atomic(
+            mfunc,
+            MOp::Ldr { dst: result, addr, size, signed: false },
+            MInstFlags::MEM_READ,
+        );
     } else {
         let op = MOp::Ldar { dst: result, base: ptr_r, size };
         push_atomic(mfunc, op, MInstFlags::MEM_READ.union(MInstFlags::MEM_BARRIER));
@@ -6866,7 +7721,10 @@ pub(super) fn emit_atomic_rmw_raw(
             }
             AtomicRmw::And => {
                 let inv = MReg::V(mfunc.alloc_vreg(cls));
-                mfunc.push_inst(MOp::Mvn { dst: inv, rm: val_r, shift: None, wide: is_64 }, MInstFlags::NONE);
+                mfunc.push_inst(
+                    MOp::Mvn { dst: inv, rm: val_r, shift: None, wide: is_64 },
+                    MInstFlags::NONE,
+                );
                 Some((MLseOp::Clr, inv))
             }
             AtomicRmw::Or => Some((MLseOp::Set, val_r)),
@@ -6881,7 +7739,10 @@ pub(super) fn emit_atomic_rmw_raw(
         None
     };
     if let Some((lse_op, eff_val)) = lse {
-        push_lse(mfunc, MOp::LseRmw { op: lse_op, dst: old, val: eff_val, base: ptr_r, size, acq, rel });
+        push_lse(
+            mfunc,
+            MOp::LseRmw { op: lse_op, dst: old, val: eff_val, base: ptr_r, size, acq, rel },
+        );
         return;
     }
 
@@ -6907,7 +7768,8 @@ pub(super) fn emit_atomic_rmw_raw(
         AtomicRmw::Xchg => val_r,
         AtomicRmw::Add | AtomicRmw::Sub => {
             let result = MReg::V(mfunc.alloc_vreg(cls));
-            let op = scalar_add_sub_op(result, (old, val_r), None, is_64, kind == AtomicRmw::Sub, false);
+            let op =
+                scalar_add_sub_op(result, (old, val_r), None, is_64, kind == AtomicRmw::Sub, false);
             mfunc.push_inst(op, MInstFlags::NONE);
             result
         }
@@ -6921,12 +7783,23 @@ pub(super) fn emit_atomic_rmw_raw(
             };
             let result = MReg::V(mfunc.alloc_vreg(cls));
             mfunc.push_inst(
-                MOp::LogicalReg { dst: result, rn: old, rm: val_r, shift: None, invert_rm: false, kind: lk, wide: is_64 },
+                MOp::LogicalReg {
+                    dst: result,
+                    rn: old,
+                    rm: val_r,
+                    shift: None,
+                    invert_rm: false,
+                    kind: lk,
+                    wide: is_64,
+                },
                 MInstFlags::NONE,
             );
             if kind == AtomicRmw::Nand {
                 let inv = MReg::V(mfunc.alloc_vreg(cls));
-                mfunc.push_inst(MOp::Mvn { dst: inv, rm: result, shift: None, wide: is_64 }, MInstFlags::NONE);
+                mfunc.push_inst(
+                    MOp::Mvn { dst: inv, rm: result, shift: None, wide: is_64 },
+                    MInstFlags::NONE,
+                );
                 inv
             } else {
                 result
@@ -6942,7 +7815,10 @@ pub(super) fn emit_atomic_rmw_raw(
                 (false, false) => MCond::Lo,
             };
             let (lhs, rhs) = if signed && bits < 64 {
-                (emit_sign_extend_raw(mfunc, old, bits, true), emit_sign_extend_raw(mfunc, val_r, bits, true))
+                (
+                    emit_sign_extend_raw(mfunc, old, bits, true),
+                    emit_sign_extend_raw(mfunc, val_r, bits, true),
+                )
             } else {
                 (old, val_r)
             };
@@ -7000,7 +7876,10 @@ pub(super) fn emit_cmpxchg_raw(
     if has_lse && vbits != 1 {
         let cas = MReg::V(mfunc.alloc_vreg(cls));
         mfunc.push_inst(MOp::Mov { dst: cas, src: exp_narrow, wide: is_64 }, MInstFlags::NONE);
-        push_lse(mfunc, MOp::LseCas { dst_expected: cas, new_val: new_r, base: ptr_r, size, acq, rel });
+        push_lse(
+            mfunc,
+            MOp::LseCas { dst_expected: cas, new_val: new_r, base: ptr_r, size, acq, rel },
+        );
         emit_atomic_copy(mfunc, old, cas, vbits);
         let vf = push_cmp_reg(mfunc, next_vflag, old, exp_narrow, is_64);
         emit_cset_raw(mfunc, ok_v, vf, MCond::Eq);
@@ -7019,7 +7898,8 @@ pub(super) fn emit_cmpxchg_raw(
         emit_narrow_mask_raw(mfunc, old, ld_dst, vbits);
     }
     let vf = push_cmp_reg(mfunc, next_vflag, old, exp_narrow, is_64);
-    let br_ne = mfunc.push_inst(MOp::BCond { cond: MCond::Ne, target: fail_blk }, MInstFlags::TERMINATOR);
+    let br_ne =
+        mfunc.push_inst(MOp::BCond { cond: MCond::Ne, target: fail_blk }, MInstFlags::TERMINATOR);
     mfunc.set_vflag_use(br_ne, vf);
     finish_and_begin(mfunc, cur_blk, store_blk, store_blk);
     push_store_exclusive(mfunc, new_r, ptr_r, size, rel, retry_blk);
@@ -7069,7 +7949,10 @@ pub(super) fn emit_tls_addr_raw(
     let desc_v = mfunc.alloc_vreg(VRegClass::Gpr64);
     emit_got_load_addr_raw(mfunc, desc_v, desc_t);
 
-    let root_raw = tls_load_word(mfunc, AddrMode::BaseOff { base: MReg::V(desc_v), off: blaze_code::tls::DESC_ROOT });
+    let root_raw = tls_load_word(
+        mfunc,
+        AddrMode::BaseOff { base: MReg::V(desc_v), off: blaze_code::tls::DESC_ROOT },
+    );
     let root_off = tls_mask_word(mfunc, root_raw, !blaze_code::tls::ROOT_OWN);
     mfunc.push_inst(
         MOp::RawWord {
@@ -7085,7 +7968,10 @@ pub(super) fn emit_tls_addr_raw(
         MInstFlags::PINNED,
     );
     let tp_raw = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr64));
-    mfunc.push_inst(MOp::Mov { dst: tp_raw, src: MReg::p(PReg::X16), wide: true }, MInstFlags::PINNED);
+    mfunc.push_inst(
+        MOp::Mov { dst: tp_raw, src: MReg::p(PReg::X16), wide: true },
+        MInstFlags::PINNED,
+    );
     let tp_base = if os == Os::MacOs { tls_mask_word(mfunc, tp_raw, !7u64) } else { tp_raw };
 
     let root_slot = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr64));
@@ -7104,9 +7990,11 @@ pub(super) fn emit_tls_addr_raw(
     mfunc.push_inst(MOp::Cbz { rt: table, target: slow_blk, wide: true }, MInstFlags::TERMINATOR);
     finish_and_begin(mfunc, cur_blk, chk_len_blk, chk_len_blk);
 
-    let len = tls_load_word(mfunc, AddrMode::BaseOff { base: table, off: blaze_code::tls::TABLE_LEN });
+    let len =
+        tls_load_word(mfunc, AddrMode::BaseOff { base: table, off: blaze_code::tls::TABLE_LEN });
     let vf = push_cmp_reg(mfunc, next_vflag, MReg::V(idx_v), len, true);
-    let br_hs = mfunc.push_inst(MOp::BCond { cond: MCond::Hs, target: slow_blk }, MInstFlags::TERMINATOR);
+    let br_hs =
+        mfunc.push_inst(MOp::BCond { cond: MCond::Hs, target: slow_blk }, MInstFlags::TERMINATOR);
     mfunc.set_vflag_use(br_hs, vf);
     finish_and_begin(mfunc, cur_blk, load_slot_blk, load_slot_blk);
 
@@ -7121,17 +8009,24 @@ pub(super) fn emit_tls_addr_raw(
         MOp::AddImm { dst: slots, rn: table, imm12, shift12: false, wide: true, sets_flags: false },
         MInstFlags::NONE,
     );
-    let fast_ptr = tls_load_word(mfunc, AddrMode::ScaledIdx { base: slots, idx: MReg::V(idx_v), shift: 3 });
-    mfunc.push_inst(MOp::Cbz { rt: fast_ptr, target: slow_blk, wide: true }, MInstFlags::TERMINATOR);
+    let fast_ptr =
+        tls_load_word(mfunc, AddrMode::ScaledIdx { base: slots, idx: MReg::V(idx_v), shift: 3 });
+    mfunc
+        .push_inst(MOp::Cbz { rt: fast_ptr, target: slow_blk, wide: true }, MInstFlags::TERMINATOR);
     finish_and_begin(mfunc, cur_blk, fast_ok_blk, fast_ok_blk);
     mfunc.push_parallel_copy(&[(MReg::V(res_v), fast_ptr)], MInstFlags::NONE);
     finish_and_begin(mfunc, cur_blk, join_blk, slow_blk);
 
     mfunc.push_parallel_copy(
-        &[(MReg::gpr(0), MReg::V(desc_v)), (MReg::gpr(1), MReg::V(idx_v)), (MReg::gpr(2), root_slot)],
+        &[
+            (MReg::gpr(0), MReg::V(desc_v)),
+            (MReg::gpr(1), MReg::V(idx_v)),
+            (MReg::gpr(2), root_slot),
+        ],
         MInstFlags::NONE,
     );
-    let _ = emit_direct_call_site_raw(mfunc, CallMode::GotSlot, getter_t, CallClobbers::C_ABI_ARM64);
+    let _ =
+        emit_direct_call_site_raw(mfunc, CallMode::GotSlot, getter_t, CallClobbers::C_ABI_ARM64);
     mfunc.push_parallel_copy(&[(MReg::V(res_v), MReg::gpr(0))], MInstFlags::NONE);
     finish_and_begin(mfunc, cur_blk, join_blk, join_blk);
     Ok(())
@@ -7139,13 +8034,17 @@ pub(super) fn emit_tls_addr_raw(
 
 fn tls_load_word(mfunc: &mut MFunc, addr: AddrMode) -> MReg {
     let dst = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr64));
-    mfunc.push_inst(MOp::Ldr { dst, addr, size: MemSize::X64, signed: false }, MInstFlags::MEM_READ);
+    mfunc
+        .push_inst(MOp::Ldr { dst, addr, size: MemSize::X64, signed: false }, MInstFlags::MEM_READ);
     dst
 }
 
 fn tls_mask_word(mfunc: &mut MFunc, rn: MReg, imm: u64) -> MReg {
     let dst = MReg::V(mfunc.alloc_vreg(VRegClass::Gpr64));
-    mfunc.push_inst(MOp::LogicalImm { dst, rn, imm, kind: LogicalKind::And, wide: true }, MInstFlags::NONE);
+    mfunc.push_inst(
+        MOp::LogicalImm { dst, rn, imm, kind: LogicalKind::And, wide: true },
+        MInstFlags::NONE,
+    );
     dst
 }
 
@@ -7284,7 +8183,9 @@ impl<'v, 's> Selector<'v, 's> {
             }
             let ty = ty_at(self.view, param_inst);
             let src = self.get_val(arg_val, !is_scalar_fp(ty));
-            {  out.push(DeferredOsrStore { cell_off, src, ty }); }
+            {
+                out.push(DeferredOsrStore { cell_off, src, ty });
+            }
         }
     }
 
@@ -7377,13 +8278,24 @@ impl<'v, 's> Selector<'v, 's> {
     /// (all zero), `mov` + `dup.2d` (matching 64-bit halves), or `dup.2d` + `ext.16b #8`,
     /// reusing an already-materialized constant within the same `MBlock`.
     fn materialize_vec16_bytes(&mut self, bytes: [u8; 16]) -> VReg {
-        materialize_vec16_bytes_cached(&mut self.mfunc, &mut self.block_vec16_consts, self.cur_blk, bytes)
+        materialize_vec16_bytes_cached(
+            &mut self.mfunc,
+            &mut self.block_vec16_consts,
+            self.cur_blk,
+            bytes,
+        )
     }
 
     /// Evaluates a compile-time constant uniform integer vector splat (including constant-folded
     /// `And`/`Or`/`Xor`/`Add`/`Sub`/`Neg` chains like `Simd::rotate_right`'s `Splat(12) & Splat(31)`).
     fn const_vec_splat_u64(&self, root: Value, elem_bits: u64, start_depth: u8) -> Option<u64> {
-        enum Bin { And, Or, Xor, Add, Sub }
+        enum Bin {
+            And,
+            Or,
+            Xor,
+            Add,
+            Sub,
+        }
         enum Step {
             Eval(Value, u8),
             Neg,
@@ -7418,7 +8330,10 @@ impl<'v, 's> Selector<'v, 's> {
                         let value = self.view.operands(idx).value();
                         let ty = self.view.ty(value);
                         let Ok(ConversionPlan { shape: ConversionShape::VectorBits, .. }) =
-                            ConversionPlan::plan_op(op, ty, self.view.ty(val)) else { return None };
+                            ConversionPlan::plan_op(op, ty, self.view.ty(val))
+                        else {
+                            return None;
+                        };
                         if !ty.is_vector() || u64::from(ty.elem().bits(64)) != elem_bits {
                             return None;
                         }
@@ -7428,12 +8343,19 @@ impl<'v, 's> Selector<'v, 's> {
                         wlen += 1;
                         self.view.operands(idx).value()
                     } else {
-                        let bin = if op == Op::And { Bin::And }
-                            else if op == Op::Or { Bin::Or }
-                            else if op == Op::Xor { Bin::Xor }
-                            else if op == Op::Add { Bin::Add }
-                            else if op == Op::Sub { Bin::Sub }
-                            else { return None };
+                        let bin = if op == Op::And {
+                            Bin::And
+                        } else if op == Op::Or {
+                            Bin::Or
+                        } else if op == Op::Xor {
+                            Bin::Xor
+                        } else if op == Op::Add {
+                            Bin::Add
+                        } else if op == Op::Sub {
+                            Bin::Sub
+                        } else {
+                            return None;
+                        };
                         let mut operands = self.view.operands(idx);
                         let lhs = operands.value();
                         let rhs = operands.value();
@@ -7512,14 +8434,20 @@ impl<'v, 's> Selector<'v, 's> {
             return;
         }
         let op = match dst_cls {
-            VRegClass::Vec128 => MOp::VecAlu {
-                op: VecAluOp::Mov, dst, rn: src, rm: None, elem_size: 0,
-            },
+            VRegClass::Vec128 => {
+                MOp::VecAlu { op: VecAluOp::Mov, dst, rn: src, rm: None, elem_size: 0 }
+            }
             VRegClass::Fp32 | VRegClass::Fp64 => MOp::FpAlu {
-                op: FpAluOp::Mov, dst, rn: src, rm: None, ra: None,
+                op: FpAluOp::Mov,
+                dst,
+                rn: src,
+                rm: None,
+                ra: None,
                 double: matches!(dst_cls, VRegClass::Fp64),
             },
-            VRegClass::Gpr32 | VRegClass::Gpr64 | VRegClass::Nzcv => MOp::Mov { dst, src, wide: true },
+            VRegClass::Gpr32 | VRegClass::Gpr64 | VRegClass::Nzcv => {
+                MOp::Mov { dst, src, wide: true }
+            }
         };
         self.push_op(op, MInstFlags::NONE);
     }
@@ -7607,11 +8535,11 @@ impl<'v, 's> Selector<'v, 's> {
         call_inst: MInst,
         entry: Option<(MBlock, blaze_code::unwind::Action)>,
     ) -> Result<(), TierError> {
-        let unwind_idx = u32_of(self.unwind_entries.len()).ok_or(TierError::TooLarge {
-            tier: TIER,
-            what: "unwind table rows",
-        })?;
-        {  self.unwind_entries.push(entry); }
+        let unwind_idx = u32_of(self.unwind_entries.len())
+            .ok_or(TierError::TooLarge { tier: TIER, what: "unwind table rows" })?;
+        {
+            self.unwind_entries.push(entry);
+        }
         self.mfunc.attach_note(call_inst, MNoteKind::Unwind { unwind_idx });
         Ok(())
     }
@@ -7730,7 +8658,8 @@ impl<'v, 's> Selector<'v, 's> {
 
     /// The folded And has no register. Its consumer must test the input directly.
     fn folded_test(&self, cmp: usize, bits: u32) -> Option<(Value, u64)> {
-        let SelPattern::IcmpTstImm { x, mask_val } = self.inst_sel.patterns().get(cmp).copied()? else {
+        let SelPattern::IcmpTstImm { x, mask_val } = self.inst_sel.patterns().get(cmp).copied()?
+        else {
             return None;
         };
         Some((Value(x), self.const_u64(Value(mask_val)).unwrap_or(0) & bit_mask(bits)))
@@ -7740,7 +8669,8 @@ impl<'v, 's> Selector<'v, 's> {
     /// requires a local definition, whereas a bit branch may cross blocks.
     fn and_test(&self, val: Value, bits: u32) -> Option<(Value, u64)> {
         let i = val.index();
-        if self.view.op(i) != Op::And || flag_at(self.inst_sel.flags(), i, SelInstFlags::SKIP, false)
+        if self.view.op(i) != Op::And
+            || flag_at(self.inst_sel.flags(), i, SelInstFlags::SKIP, false)
             || self.inst_sel.patterns().get(i).copied() != Some(SelPattern::None)
         {
             return None;
@@ -7748,11 +8678,8 @@ impl<'v, 's> Selector<'v, 's> {
         let mut operands = self.view.operands(i);
         let a = operands.value();
         let b = operands.value();
-        let (x, mask) = if let Some(c) = self.const_u64(b) {
-            (a, c)
-        } else {
-            (b, self.const_u64(a)?)
-        };
+        let (x, mask) =
+            if let Some(c) = self.const_u64(b) { (a, c) } else { (b, self.const_u64(a)?) };
         if flag_at(self.inst_sel.flags(), x.index(), SelInstFlags::SKIP, false) {
             return None;
         }
@@ -7773,7 +8700,8 @@ impl<'v, 's> Selector<'v, 's> {
             let ar = self.get_i128_pair(a_val, true);
             let br = self.get_i128_pair(b_val, true);
             self.live_cmp = None;
-            let (vf, mc) = emit_i128_icmp_flags_raw(&mut self.mfunc, &mut self.next_vflag, cond, ar, br);
+            let (vf, mc) =
+                emit_i128_icmp_flags_raw(&mut self.mfunc, &mut self.next_vflag, cond, ar, br);
             return (vf, mc, None);
         }
 
@@ -7786,7 +8714,8 @@ impl<'v, 's> Selector<'v, 's> {
         if matches!(c, IntCond::Eq | IntCond::Ne) {
             let test = self.folded_test(icmp_inst, bits).or_else(|| {
                 if b_const_now != Some(0)
-                    || self.inst_sel.inst_blocks().get(a_val.index()).copied() != Some(self.cur_lir_blk)
+                    || self.inst_sel.inst_blocks().get(a_val.index()).copied()
+                        != Some(self.cur_lir_blk)
                 {
                     return None;
                 }
@@ -7796,7 +8725,8 @@ impl<'v, 's> Selector<'v, 's> {
             });
             if let Some((x, imm)) = test {
                 let rn = self.get_val(x, false);
-                let (_, vf) = self.push_flag_writer(MOp::TstImm { rn, imm, wide }, MInstFlags::NONE);
+                let (_, vf) =
+                    self.push_flag_writer(MOp::TstImm { rn, imm, wide }, MInstFlags::NONE);
                 return (vf, int_cond_to_mcond(c), None);
             }
         }
@@ -7813,24 +8743,27 @@ impl<'v, 's> Selector<'v, 's> {
             !live_key.signed_narrow && encode_add_sub_imm12(v & bit_mask(bits)).is_some()
         });
         let ar = self.get_val(a_val, false);
-        let br = if imm.is_some() { MReg::XZR } else { self.get_val(b_val, !live_key.signed_narrow) };
+        let br =
+            if imm.is_some() { MReg::XZR } else { self.get_val(b_val, !live_key.signed_narrow) };
         self.live_cmp = None;
-        let (vf, mc) = emit_scalar_icmp_flags_raw(
-            &mut self.mfunc, &mut self.next_vflag, c, ar, br, imm, bits,
-        );
+        let (vf, mc) =
+            emit_scalar_icmp_flags_raw(&mut self.mfunc, &mut self.next_vflag, c, ar, br, imm, bits);
         (vf, mc, Some(live_key))
     }
 
     /// Emits `FpCmp` for a single-condition `Fcmp`, returning `(vflag, MCond)`.
-    fn emit_fcmp_flags(&mut self, cond: FloatCond, a_val: Value, b_val: Value) -> Option<(u32, MCond)> {
+    fn emit_fcmp_flags(
+        &mut self,
+        cond: FloatCond,
+        a_val: Value,
+        b_val: Value,
+    ) -> Option<(u32, MCond)> {
         let mc = float_cond_to_mcond(cond)?;
         let double = self.view.ty(a_val) == Ty::F64;
         let a_reg = self.get_val(a_val, false);
         let b_reg = self.get_val(b_val, false);
-        let (_, vf) = self.push_flag_writer(
-            MOp::FpCmp { rn: a_reg, rm: b_reg, double },
-            MInstFlags::NONE,
-        );
+        let (_, vf) =
+            self.push_flag_writer(MOp::FpCmp { rn: a_reg, rm: b_reg, double }, MInstFlags::NONE);
         Some((vf, mc))
     }
 
@@ -7896,24 +8829,38 @@ impl<'v, 's> Selector<'v, 's> {
     fn emit_direct_call_site(&mut self, target_id: u32, clobbers: CallClobbers) -> MInst {
         self.has_calls = true;
         self.live_cmp = None;
-        emit_selector_call_site_raw(&mut self.mfunc, self.opts.sfi, self.opts.call_mode, target_id, clobbers)
+        emit_selector_call_site_raw(
+            &mut self.mfunc,
+            self.opts.sfi,
+            self.opts.call_mode,
+            target_id,
+            clobbers,
+        )
     }
 
     /// Emits a C runtime call (`memcpy` / `memmove` / `memset`) taking pre-lowered `(X0, X1, X2)`.
-    fn emit_c_bulk_call_regs(&mut self, name: &str, r0: MReg, r1: MReg, r2: MReg) -> Result<(), TierError> {
+    fn emit_c_bulk_call_regs(
+        &mut self,
+        name: &str,
+        r0: MReg,
+        r1: MReg,
+        r2: MReg,
+    ) -> Result<(), TierError> {
         let target_id = self.targets.intern_c_name(name)?;
-        let pairs = [
-            (MReg::p(PReg::X0), r0),
-            (MReg::p(PReg::X1), r1),
-            (MReg::p(PReg::X2), r2),
-        ];
+        let pairs = [(MReg::p(PReg::X0), r0), (MReg::p(PReg::X1), r1), (MReg::p(PReg::X2), r2)];
         emit_parallel_copy(&mut self.mfunc, &pairs)?;
         let _ = self.emit_direct_call_site(target_id, CallClobbers::C_ABI_ARM64);
         Ok(())
     }
 
     /// Emits a C runtime call (`memcpy` / `memmove` / `memset`) taking `(X0, X1, X2)`.
-    fn emit_c_bulk_call(&mut self, name: &str, a0: Value, a1: Value, a2: Value) -> Result<(), TierError> {
+    fn emit_c_bulk_call(
+        &mut self,
+        name: &str,
+        a0: Value,
+        a1: Value,
+        a2: Value,
+    ) -> Result<(), TierError> {
         let r0 = self.get_val(a0, true);
         let r1 = self.get_val(a1, true);
         let r2 = self.get_val(a2, true);
@@ -7922,7 +8869,12 @@ impl<'v, 's> Selector<'v, 's> {
 
     /// Emits a non-overlapping fixed-length byte copy from `src_r` to `dst_r` (inline Q128/GPR
     /// up to `INLINE_BULK_MAX`, or a C `memcpy` call above that).
-    fn emit_const_memcpy_regs(&mut self, dst_r: MReg, src_r: MReg, n: u64) -> Result<(), TierError> {
+    fn emit_const_memcpy_regs(
+        &mut self,
+        dst_r: MReg,
+        src_r: MReg,
+        n: u64,
+    ) -> Result<(), TierError> {
         if n == 0 {
             return Ok(());
         }
@@ -8014,7 +8966,13 @@ impl<'v, 's> Selector<'v, 's> {
     }
 
     /// Lowers a `Ty::I128` scalar-pair ALU or shift instruction.
-    fn lower_i128_alu(&mut self, inst: usize, op: Op, a: Value, b_opt: Option<Value>) -> Result<(), TierError> {
+    fn lower_i128_alu(
+        &mut self,
+        inst: usize,
+        op: Op,
+        a: Value,
+        b_opt: Option<Value>,
+    ) -> Result<(), TierError> {
         let ar = self.get_i128_pair(a, true);
         let b = b_opt.unwrap_or(a);
         let const_k = if self.view.ty(b) == Ty::I128 {
@@ -8023,7 +8981,8 @@ impl<'v, 's> Selector<'v, 's> {
             self.inst_sel.const_u64s().get(b.index()).copied().flatten().map(|v| v & 127)
         };
         let br = if b_opt.is_none()
-            || (matches!(op, Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr) && const_k.is_some())
+            || (matches!(op, Op::Shl | Op::Lshr | Op::Ashr | Op::Rotl | Op::Rotr)
+                && const_k.is_some())
         {
             (MReg::XZR, MReg::XZR)
         } else if self.view.ty(b) == Ty::I128 {
@@ -8043,18 +9002,28 @@ impl<'v, 's> Selector<'v, 's> {
         let (addr_lo, addr_hi) = match pat {
             // `MemSp` was matched at `Q128` (scaled reach 65520): past the `X64` reach of 32760
             // the halves' address is formed once from `SP`.
-            SelPattern::MemSp { off: sp_off } => self.addr_pair_x64(self.frame_base_reg(), i64::from(sp_off)),
+            SelPattern::MemSp { off: sp_off } => {
+                self.addr_pair_x64(self.frame_base_reg(), i64::from(sp_off))
+            }
             SelPattern::MemBaseOff { base, off: comb_off } => {
                 let br = self.get_val(Value(base), false);
                 self.addr_pair_x64(br, i64::from(comb_off))
             }
-            SelPattern::MemUxtwIdx { base, idx, shift } | SelPattern::MemScaledIdx { base, idx, shift } => {
+            SelPattern::MemUxtwIdx { base, idx, shift }
+            | SelPattern::MemScaledIdx { base, idx, shift } => {
                 let uxtw = matches!(pat, SelPattern::MemUxtwIdx { .. });
                 let rn = self.get_val(Value(base), false);
                 let index = self.get_val(Value(idx), true);
                 let dst = MReg::V(self.mfunc.alloc_vreg(VRegClass::Gpr64));
                 let add = if uxtw && shift == 0 {
-                    MOp::AddExt { dst, rn, rm: index, ext: MExt::Uxtw, wide: true, sets_flags: false }
+                    MOp::AddExt {
+                        dst,
+                        rn,
+                        rm: index,
+                        ext: MExt::Uxtw,
+                        wide: true,
+                        sets_flags: false,
+                    }
                 } else {
                     let rm = if uxtw {
                         let z = MReg::V(self.mfunc.alloc_vreg(VRegClass::Gpr64));
@@ -8072,17 +9041,32 @@ impl<'v, 's> Selector<'v, 's> {
                 self.push_op(add, MInstFlags::NONE);
                 (AddrMode::BaseOff { base: dst, off: 0 }, AddrMode::BaseOff { base: dst, off: 8 })
             }
-            SelPattern::None | SelPattern::Madd { .. } | SelPattern::Msub { .. }
-            | SelPattern::Mull { .. } | SelPattern::Addlp { .. } | SelPattern::DotOnes { .. }
-            | SelPattern::Fmadd { .. } | SelPattern::Fmsub { .. } | SelPattern::ShiftedBin { .. }
-            | SelPattern::ExtAddSub { .. } | SelPattern::LogicalNot { .. } | SelPattern::Ubfx { .. }
-            | SelPattern::Bfxil { .. } | SelPattern::IcmpTstImm { .. } => {
+            SelPattern::None
+            | SelPattern::Madd { .. }
+            | SelPattern::Msub { .. }
+            | SelPattern::Mull { .. }
+            | SelPattern::Addlp { .. }
+            | SelPattern::DotOnes { .. }
+            | SelPattern::Fmadd { .. }
+            | SelPattern::Fmsub { .. }
+            | SelPattern::ShiftedBin { .. }
+            | SelPattern::ExtAddSub { .. }
+            | SelPattern::LogicalNot { .. }
+            | SelPattern::Ubfx { .. }
+            | SelPattern::Bfxil { .. }
+            | SelPattern::IcmpTstImm { .. } => {
                 let br = self.get_val(ptr, false);
                 self.addr_pair_x64(br, i64::from(off))
             }
         };
-        self.push_op(MOp::Str { src: lo, addr: addr_lo, size: MemSize::X64 }, MInstFlags::MEM_WRITE);
-        self.push_op(MOp::Str { src: hi, addr: addr_hi, size: MemSize::X64 }, MInstFlags::MEM_WRITE);
+        self.push_op(
+            MOp::Str { src: lo, addr: addr_lo, size: MemSize::X64 },
+            MInstFlags::MEM_WRITE,
+        );
+        self.push_op(
+            MOp::Str { src: hi, addr: addr_hi, size: MemSize::X64 },
+            MInstFlags::MEM_WRITE,
+        );
     }
 
     /// A switch with a known target branches directly, including OSR work on that edge.
@@ -8133,20 +9117,19 @@ impl<'v, 's> Selector<'v, 's> {
             let lo = iconst_word_pair(words, 0);
             let hi = iconst_word_pair(words, 2);
             let mblk = self.resolve_deferred_edge(tgt.block, tgt.args, scratch_pairs)?;
-            {  resolved.push(((lo, hi), mblk)); }
+            {
+                resolved.push(((lo, hi), mblk));
+            }
         }
         if resolved.is_empty() {
             return self.emit_switch_target(default_tgt, scratch_pairs);
         }
-        let def_mblk = self.resolve_deferred_edge(default_tgt.block, default_tgt.args, scratch_pairs)?;
+        let def_mblk =
+            self.resolve_deferred_edge(default_tgt.block, default_tgt.args, scratch_pairs)?;
         let n = resolved.len();
         for (k, &((c_lo, c_hi), ctgt)) in resolved.as_slice().iter().enumerate() {
             let is_last = k + 1 == n;
-            let fall_blk = if is_last {
-                def_mblk
-            } else {
-                self.new_mblock(false, self.cur_weight)
-            };
+            let fall_blk = if is_last { def_mblk } else { self.new_mblock(false, self.cur_weight) };
             let d_lo = self.switch_half_diff(sr_lo, c_lo);
             let d_hi = self.switch_half_diff(sr_hi, c_hi);
             let diff = word_logical(&mut self.mfunc, LogicalKind::Orr, d_lo, d_hi);
@@ -8173,7 +9156,8 @@ impl<'v, 's> Selector<'v, 's> {
                 continue;
             }
             if ty_at(self.view, param_inst) == Ty::I128 {
-                let (dst_lo, dst_hi) = at(self.inst_lower.result_pairs(), param_inst, (NONE_U32, NONE_U32));
+                let (dst_lo, dst_hi) =
+                    at(self.inst_lower.result_pairs(), param_inst, (NONE_U32, NONE_U32));
                 if dst_lo == NONE_U32 {
                     continue;
                 }
@@ -8181,10 +9165,14 @@ impl<'v, 's> Selector<'v, 's> {
                 let d_lo = MReg::V(VReg(dst_lo));
                 let d_hi = MReg::V(VReg(dst_hi));
                 if d_lo != src_lo {
-                    {  out_pairs.push((d_lo, src_lo)); }
+                    {
+                        out_pairs.push((d_lo, src_lo));
+                    }
                 }
                 if d_hi != src_hi {
-                    {  out_pairs.push((d_hi, src_hi)); }
+                    {
+                        out_pairs.push((d_hi, src_hi));
+                    }
                 }
                 continue;
             }
@@ -8195,7 +9183,9 @@ impl<'v, 's> Selector<'v, 's> {
             let src_reg = self.get_val(arg_val, true);
             let dst_reg = MReg::V(VReg(dst_v));
             if dst_reg != src_reg {
-                {  out_pairs.push((dst_reg, src_reg)); }
+                {
+                    out_pairs.push((dst_reg, src_reg));
+                }
             }
         }
         // An i128 argument can require two copies. ParallelCopy has a u16
@@ -8278,7 +9268,8 @@ impl<'v, 's> Selector<'v, 's> {
         }
 
         // Identical constant arms: `Select(c, k, k)` -> `MovImm k`!
-        if let Some(tc) = t_const.filter(|&tc| Some(tc) == f_const && is_scalar_int_or_ptr(res_ty)) {
+        if let Some(tc) = t_const.filter(|&tc| Some(tc) == f_const && is_scalar_int_or_ptr(res_ty))
+        {
             let dst = self.alloc_res_vreg(inst, res_ty);
             self.push_op(
                 MOp::MovImm { dst: MReg::V(dst), imm: tc, wide: int_bits(res_ty) == 64 },
@@ -8335,7 +9326,12 @@ impl<'v, 's> Selector<'v, 's> {
 
         // AArch64 transforms the false operand. Invert the condition when the
         // transformed value was the true arm. Keep the original fusion priority.
-        enum SelectOp { Plain, Inc, Inv, Neg }
+        enum SelectOp {
+            Plain,
+            Inc,
+            Inv,
+            Neg,
+        }
         let bits = int_bits(res_ty);
         let wide = bits == 64;
         let full = bits == 32 || wide;
@@ -8500,7 +9496,13 @@ impl<'v, 's> Selector<'v, 's> {
         self.push_op(MOp::B { target: fall }, MInstFlags::TERMINATOR);
     }
 
-    fn branch_known(&mut self, val: Value, inverted: bool, then_blk: MBlock, else_blk: MBlock) -> bool {
+    fn branch_known(
+        &mut self,
+        val: Value,
+        inverted: bool,
+        then_blk: MBlock,
+        else_blk: MBlock,
+    ) -> bool {
         if let Some(c) = self.const_u64(val) {
             let target = if ((c & 1) != 0) ^ inverted { then_blk } else { else_blk };
             self.push_op(MOp::B { target }, MInstFlags::TERMINATOR);
@@ -8579,7 +9581,8 @@ impl<'v, 's> Selector<'v, 's> {
                         }
                         if folded.is_some() {
                             let rn = self.get_val(x, false);
-                            let (_, vf) = self.push_flag_writer(MOp::TstImm { rn, imm, wide }, MInstFlags::NONE);
+                            let (_, vf) = self
+                                .push_flag_writer(MOp::TstImm { rn, imm, wide }, MInstFlags::NONE);
                             self.branch_flags(vf, int_cond_to_mcond(ic), then_blk, else_blk);
                             return;
                         }
@@ -8601,7 +9604,8 @@ impl<'v, 's> Selector<'v, 's> {
             let a = o.value();
             let b = o.value();
             if matches!(fc, FloatCond::False | FloatCond::True) {
-                let target = if matches!(fc, FloatCond::True) ^ inverted { then_blk } else { else_blk };
+                let target =
+                    if matches!(fc, FloatCond::True) ^ inverted { then_blk } else { else_blk };
                 self.push_op(MOp::B { target }, MInstFlags::TERMINATOR);
                 return;
             }
@@ -8653,7 +9657,10 @@ impl<'v, 's> Selector<'v, 's> {
         let rn = self.get_val(a, false);
         let rm = self.get_val(b, false);
         let (rn, rm) = if matches!(fp_op, FpAluOp::FminNm | FpAluOp::FmaxNm) {
-            (quiet_numeric_operand(&mut self.mfunc, rn, ty), quiet_numeric_operand(&mut self.mfunc, rm, ty))
+            (
+                quiet_numeric_operand(&mut self.mfunc, rn, ty),
+                quiet_numeric_operand(&mut self.mfunc, rm, ty),
+            )
         } else {
             (rn, rm)
         };
@@ -8713,7 +9720,8 @@ impl<'v, 's> Selector<'v, 's> {
             let rm = self.get_val(Value(b), false);
             let dst = self.vec_accumulator(inst, res_ty, acc);
             let long = VecAluOp::Mull { signed, high, accumulate: acc != NONE_U32 };
-            let size = int_vec_elem_size(res_ty).and_then(|size| size.checked_sub(1))
+            let size = int_vec_elem_size(res_ty)
+                .and_then(|size| size.checked_sub(1))
                 .ok_or_else(|| refuse(Some(inst), "invalid widening result width"))?;
             push_vec_alu(&mut self.mfunc, dst, long, rn, Some(rm), size);
             return Ok(());
@@ -8722,7 +9730,8 @@ impl<'v, 's> Selector<'v, 's> {
             let rn = self.get_val(Value(src), false);
             let dst = self.vec_accumulator(inst, res_ty, acc);
             let pair = VecAluOp::Addlp { signed, accumulate: acc != NONE_U32 };
-            let size = int_vec_elem_size(res_ty).and_then(|size| size.checked_sub(1))
+            let size = int_vec_elem_size(res_ty)
+                .and_then(|size| size.checked_sub(1))
                 .ok_or_else(|| refuse(Some(inst), "invalid widening result width"))?;
             push_vec_alu(&mut self.mfunc, dst, pair, rn, None, size);
             return Ok(());
@@ -8732,8 +9741,11 @@ impl<'v, 's> Selector<'v, 's> {
             let ones = self.mfunc.alloc_vreg(VRegClass::Vec128);
             self.push_op(
                 MOp::VecAlu {
-                    op: VecAluOp::MoviImm { imm8: 1 }, dst: MReg::V(ones),
-                    rn: MReg::vec(0), rm: None, elem_size: 0,
+                    op: VecAluOp::MoviImm { imm8: 1 },
+                    dst: MReg::V(ones),
+                    rn: MReg::vec(0),
+                    rm: None,
+                    elem_size: 0,
                 },
                 MInstFlags::REMATERIALIZABLE,
             );
@@ -8759,7 +9771,8 @@ impl<'v, 's> Selector<'v, 's> {
                     None
                 };
                 let both_fit = matches!(plan, VectorAlu::Mul64)
-                    && self.vec_lanes_fit_u32(a) && self.vec_lanes_fit_u32(b);
+                    && self.vec_lanes_fit_u32(a)
+                    && self.vec_lanes_fit_u32(b);
                 (const_shift.is_none().then(|| self.get_val(b, false)), const_shift, both_fit)
             };
             let ra = (arity == 3).then(|| self.get_val(o.value(), false));
@@ -8779,16 +9792,26 @@ impl<'v, 's> Selector<'v, 's> {
             | LegalOp::Lshr
             | LegalOp::Ashr
             | LegalOp::Rotl
-            | LegalOp::Rotr if res_ty == Ty::I128 => {
+            | LegalOp::Rotr
+                if res_ty == Ty::I128 =>
+            {
                 self.lower_i128_alu(inst, op, o.value(), Some(o.value()))?;
             }
             LegalOp::Udiv | LegalOp::Sdiv | LegalOp::Urem | LegalOp::Srem if res_ty == Ty::I128 => {
                 self.lower_i128_div_rem(inst, op, o.value(), o.value())?;
             }
-            LegalOp::UaddSat | LegalOp::UsubSat | LegalOp::SaddSat | LegalOp::SsubSat if res_ty == Ty::I128 => {
+            LegalOp::UaddSat | LegalOp::UsubSat | LegalOp::SaddSat | LegalOp::SsubSat
+                if res_ty == Ty::I128 =>
+            {
                 self.lower_i128_sat(inst, op, o.value(), o.value())?;
             }
-            LegalOp::Neg | LegalOp::Not | LegalOp::Clz | LegalOp::Ctz | LegalOp::Popcnt | LegalOp::Bswap | LegalOp::Bitrev
+            LegalOp::Neg
+            | LegalOp::Not
+            | LegalOp::Clz
+            | LegalOp::Ctz
+            | LegalOp::Popcnt
+            | LegalOp::Bswap
+            | LegalOp::Bitrev
                 if res_ty == Ty::I128 =>
             {
                 self.lower_i128_alu(inst, op, o.value(), None)?;
@@ -8804,7 +9827,11 @@ impl<'v, 's> Selector<'v, 's> {
             | LegalOp::SlotLive
             | LegalOp::SlotDead => {}
 
-            LegalOp::Freeze | LegalOp::PtrAddr | LegalOp::Expose | LegalOp::FromExposed | LegalOp::PtrWithAddr => {
+            LegalOp::Freeze
+            | LegalOp::PtrAddr
+            | LegalOp::Expose
+            | LegalOp::FromExposed
+            | LegalOp::PtrWithAddr => {
                 if op == Op::PtrWithAddr {
                     let _ptr = o.value();
                 }
@@ -8860,7 +9887,11 @@ impl<'v, 's> Selector<'v, 's> {
                     self.emit_ptr_add_const(MReg::V(dst), base, signed_off);
                 } else {
                     let (rn, rm, shift) = if let SelPattern::ShiftedBin { lhs, rhs, shift } = pat {
-                        (self.get_val(Value(lhs), false), self.get_val(Value(rhs), false), Some(shift))
+                        (
+                            self.get_val(Value(lhs), false),
+                            self.get_val(Value(rhs), false),
+                            Some(shift),
+                        )
                     } else if by_bits == 64 || by_bits == 32 {
                         (base, self.get_val(by, true), None)
                     } else {
@@ -8877,7 +9908,9 @@ impl<'v, 's> Selector<'v, 's> {
                 }
             }
 
-            LegalOp::Add | LegalOp::Sub => self.lower_add_sub(inst, op, o.value(), o.value(), res_ty, pat),
+            LegalOp::Add | LegalOp::Sub => {
+                self.lower_add_sub(inst, op, o.value(), o.value(), res_ty, pat)
+            }
 
             LegalOp::Mul => {
                 let a = o.value();
@@ -8991,7 +10024,8 @@ impl<'v, 's> Selector<'v, 's> {
                     } else {
                         return Err(refuse(Some(inst), "unsupported data_addr kind"));
                     };
-                    let target = self.targets.intern_outside(outside, space, is_static, self.names, inst)?;
+                    let target =
+                        self.targets.intern_outside(outside, space, is_static, self.names, inst)?;
                     self.emit_got_load_addr(dst, target);
                 }
             }
@@ -9060,13 +10094,16 @@ impl<'v, 's> Selector<'v, 's> {
                     let b = o.value();
                     let ar = self.get_val(a, false);
                     let br = self.get_val(b, false);
-                    let Some(SplatKind::Int { elem_size }) = conversion_vector_kind(self.view.ty(a)) else {
+                    let Some(SplatKind::Int { elem_size }) =
+                        conversion_vector_kind(self.view.ty(a))
+                    else {
                         return Err(refuse(Some(inst), "invalid compare lanes"));
                     };
                     let cmp = self.mfunc.alloc_vreg(VRegClass::Vec128);
                     emit_vec_icmp_raw(&mut self.mfunc, cmp, ic, ar, br, elem_size);
-                    let result = resize_mask(&mut self.mfunc, MReg::V(cmp), res_ty.lanes(), elem_size, mask)
-                        .ok_or_else(|| refuse(Some(inst), "invalid compare mask"))?;
+                    let result =
+                        resize_mask(&mut self.mfunc, MReg::V(cmp), res_ty.lanes(), elem_size, mask)
+                            .ok_or_else(|| refuse(Some(inst), "invalid compare mask"))?;
                     self.bind_alias_vreg(inst, result, res_ty);
                     return Ok(());
                 }
@@ -9106,8 +10143,15 @@ impl<'v, 's> Selector<'v, 's> {
                     let br = self.get_val(b, false);
                     let dst = self.alloc_res_vreg(inst, res_ty);
                     emit_vec_fcmp_raw(
-                        &mut self.mfunc, &mut self.next_vflag, dst, fc, self.view.ty(a), (ar, br), res_ty,
-                    ).map_err(|why| refuse(Some(inst), why))?;
+                        &mut self.mfunc,
+                        &mut self.next_vflag,
+                        dst,
+                        fc,
+                        self.view.ty(a),
+                        (ar, br),
+                        res_ty,
+                    )
+                    .map_err(|why| refuse(Some(inst), why))?;
                     return Ok(());
                 }
                 match fc {
@@ -9150,9 +10194,18 @@ impl<'v, 's> Selector<'v, 's> {
                             MInstFlags::NONE,
                         );
                     }
-                    FloatCond::Oeq | FloatCond::Une | FloatCond::Olt | FloatCond::Ole
-                    | FloatCond::Ogt | FloatCond::Oge | FloatCond::Ord | FloatCond::Uno
-                    | FloatCond::Ult | FloatCond::Ule | FloatCond::Ugt | FloatCond::Uge => {
+                    FloatCond::Oeq
+                    | FloatCond::Une
+                    | FloatCond::Olt
+                    | FloatCond::Ole
+                    | FloatCond::Ogt
+                    | FloatCond::Oge
+                    | FloatCond::Ord
+                    | FloatCond::Uno
+                    | FloatCond::Ult
+                    | FloatCond::Ule
+                    | FloatCond::Ugt
+                    | FloatCond::Uge => {
                         if let Some((vf, mc)) = self.emit_fcmp_flags(fc, a, b) {
                             let dst = self.alloc_res_vreg(inst, Ty::I1);
                             emit_cset_raw(&mut self.mfunc, dst, vf, mc);
@@ -9173,7 +10226,9 @@ impl<'v, 's> Selector<'v, 's> {
                 let f = o.value();
                 if let Some(from) = mask_size(self.view.ty(c)) {
                     let to = match conversion_vector_kind(res_ty) {
-                        Some(SplatKind::Int { elem_size } | SplatKind::Float { elem_size }) => elem_size,
+                        Some(SplatKind::Int { elem_size } | SplatKind::Float { elem_size }) => {
+                            elem_size
+                        }
                         Some(SplatKind::Identity128) => 4,
                         None => return Err(refuse(Some(inst), "invalid vector select")),
                     };
@@ -9210,14 +10265,23 @@ impl<'v, 's> Selector<'v, 's> {
                         } else {
                             let ar = self.get_val(a, false);
                             match transfer {
-                                BitcastMove::Alias if src_ty.is_vector() && is_scalar_fp(res_ty) => {
+                                BitcastMove::Alias
+                                    if src_ty.is_vector() && is_scalar_fp(res_ty) =>
+                                {
                                     let dst = self.alloc_res_vreg(inst, res_ty);
                                     push_vec_alu(&mut self.mfunc, dst, VecAluOp::Mov, ar, None, 0);
                                 }
                                 BitcastMove::Alias => self.bind_alias_vreg(inst, ar, res_ty),
                                 BitcastMove::Scalar(op) => {
                                     let dst = self.alloc_res_vreg(inst, res_ty);
-                                    self.push_fp_alu(op, dst, ar, None, None, res_ty.bits(64) == 64);
+                                    self.push_fp_alu(
+                                        op,
+                                        dst,
+                                        ar,
+                                        None,
+                                        None,
+                                        res_ty.bits(64) == 64,
+                                    );
                                 }
                                 BitcastMove::Vector { from_gpr, elem_size } => {
                                     let dst = self.alloc_res_vreg(inst, res_ty);
@@ -9231,28 +10295,45 @@ impl<'v, 's> Selector<'v, 's> {
                             }
                         }
                     }
-                    ConversionAction::I128ToFloat { signed } => self.lower_i128_to_fp(inst, signed, a, res_ty)?,
+                    ConversionAction::I128ToFloat { signed } => {
+                        self.lower_i128_to_fp(inst, signed, a, res_ty)?
+                    }
                     ConversionAction::FloatToI128 { signed } => {
                         self.lower_fp_to_i128(inst, signed, self.view.flags(inst), a)?;
                     }
-                    ConversionAction::Extend { .. } | ConversionAction::Truncate { .. }
-                    | ConversionAction::Float(_) | ConversionAction::FloatToInt { .. } => {
+                    ConversionAction::Extend { .. }
+                    | ConversionAction::Truncate { .. }
+                    | ConversionAction::Float(_)
+                    | ConversionAction::FloatToInt { .. } => {
                         if src_ty.is_vector() {
                             let ar = self.get_val(a, false);
-                            let result = if let ConversionAction::Extend { to: 128, signed } = plan.action {
-                                let lane = self.conversion_input_lane(inst, src_ty, ar)?;
-                                let lo = emit_conversion_lane(
-                                    &mut self.mfunc, &mut self.next_vflag, plan, src_ty.lane(), Ty::I128, lane,
-                                ).ok_or_else(|| refuse(Some(inst), "invalid wide extension"))?;
-                                let hi = extension_high_word(&mut self.mfunc, lo, signed);
-                                let dst = self.mfunc.alloc_vreg(VRegClass::Vec128);
-                                emit_i128_pack_raw(&mut self.mfunc, dst, (lo, hi));
-                                MReg::V(dst)
-                            } else {
-                                emit_vec_conversion_lanes_raw(
-                                    &mut self.mfunc, &mut self.next_vflag, plan, src_ty, res_ty, ar,
-                                ).map_err(|why| refuse(Some(inst), why))?
-                            };
+                            let result =
+                                if let ConversionAction::Extend { to: 128, signed } = plan.action {
+                                    let lane = self.conversion_input_lane(inst, src_ty, ar)?;
+                                    let lo = emit_conversion_lane(
+                                        &mut self.mfunc,
+                                        &mut self.next_vflag,
+                                        plan,
+                                        src_ty.lane(),
+                                        Ty::I128,
+                                        lane,
+                                    )
+                                    .ok_or_else(|| refuse(Some(inst), "invalid wide extension"))?;
+                                    let hi = extension_high_word(&mut self.mfunc, lo, signed);
+                                    let dst = self.mfunc.alloc_vreg(VRegClass::Vec128);
+                                    emit_i128_pack_raw(&mut self.mfunc, dst, (lo, hi));
+                                    MReg::V(dst)
+                                } else {
+                                    emit_vec_conversion_lanes_raw(
+                                        &mut self.mfunc,
+                                        &mut self.next_vflag,
+                                        plan,
+                                        src_ty,
+                                        res_ty,
+                                        ar,
+                                    )
+                                    .map_err(|why| refuse(Some(inst), why))?
+                                };
                             self.bind_alias_vreg(inst, result, res_ty);
                             return Ok(());
                         }
@@ -9269,8 +10350,14 @@ impl<'v, 's> Selector<'v, 's> {
                             self.get_val(a, false)
                         };
                         let result = emit_conversion_lane(
-                            &mut self.mfunc, &mut self.next_vflag, plan, src_ty, res_ty, ar,
-                        ).ok_or_else(|| refuse(Some(inst), "unsupported native lane conversion"))?;
+                            &mut self.mfunc,
+                            &mut self.next_vflag,
+                            plan,
+                            src_ty,
+                            res_ty,
+                            ar,
+                        )
+                        .ok_or_else(|| refuse(Some(inst), "unsupported native lane conversion"))?;
                         if let ConversionAction::Extend { to: 128, signed } = plan.action {
                             let hi = extension_high_word(&mut self.mfunc, result, signed);
                             self.bind_i128_pair(inst, result, hi);
@@ -9291,10 +10378,9 @@ impl<'v, 's> Selector<'v, 's> {
                         self.inst_sel.const_u64s().get(a.index()).copied().flatten() == Some(0),
                         true,
                     ),
-                    SplatKind::Float { .. } => (
-                        view_fconst_bits(self.view, a.index()) == Some(0),
-                        false,
-                    ),
+                    SplatKind::Float { .. } => {
+                        (view_fconst_bits(self.view, a.index()) == Some(0), false)
+                    }
                     SplatKind::Identity128 => {
                         self.bind_single_i128_lane(inst, res_ty, a);
                         return Ok(());
@@ -9347,15 +10433,25 @@ impl<'v, 's> Selector<'v, 's> {
                 let dst = self.alloc_res_vreg(inst, res_ty);
                 emit_fcopysign_raw(&mut self.mfunc, dst, res_ty, lhs, rhs);
             }
-            LegalOp::ReduceAdd | LegalOp::ReduceMul | LegalOp::ReduceAnd | LegalOp::ReduceOr | LegalOp::ReduceXor
-            | LegalOp::ReduceUmin | LegalOp::ReduceUmax | LegalOp::ReduceSmin | LegalOp::ReduceSmax => {
+            LegalOp::ReduceAdd
+            | LegalOp::ReduceMul
+            | LegalOp::ReduceAnd
+            | LegalOp::ReduceOr
+            | LegalOp::ReduceXor
+            | LegalOp::ReduceUmin
+            | LegalOp::ReduceUmax
+            | LegalOp::ReduceSmin
+            | LegalOp::ReduceSmax => {
                 let a = o.value();
                 let src = self.get_val(a, false);
                 let dst = self.alloc_res_vreg(inst, res_ty);
                 emit_int_reduce_raw(&mut self.mfunc, dst, op, self.view.ty(a), src)
                     .map_err(|why| refuse(Some(inst), why))?;
             }
-            LegalOp::ReduceFadd | LegalOp::ReduceFmul | LegalOp::ReduceFmin | LegalOp::ReduceFmax => {
+            LegalOp::ReduceFadd
+            | LegalOp::ReduceFmul
+            | LegalOp::ReduceFmin
+            | LegalOp::ReduceFmax => {
                 let (fp, init) = if op == Op::ReduceFadd {
                     (FpAluOp::Add, Some(self.get_val(o.value(), false)))
                 } else if op == Op::ReduceFmul {
@@ -9368,13 +10464,20 @@ impl<'v, 's> Selector<'v, 's> {
                 let a = o.value();
                 let src = self.get_val(a, false);
                 let result = emit_fp_reduce_raw(
-                    &mut self.mfunc, fp, self.view.ty(a), src, init, flags.contains(Flags::REASSOC),
-                ).map_err(|why| refuse(Some(inst), why))?;
+                    &mut self.mfunc,
+                    fp,
+                    self.view.ty(a),
+                    src,
+                    init,
+                    flags.contains(Flags::REASSOC),
+                )
+                .map_err(|why| refuse(Some(inst), why))?;
                 self.bind_alias_vreg(inst, result, res_ty);
             }
             LegalOp::Extract => {
                 let a = o.value();
-                let lane = u8_of(o.imm()).ok_or_else(|| refuse(Some(inst), "invalid extract lane"))?;
+                let lane =
+                    u8_of(o.imm()).ok_or_else(|| refuse(Some(inst), "invalid extract lane"))?;
                 let Some(kind) = conversion_vector_kind(self.view.ty(a)) else {
                     return Err(refuse(Some(inst), "vector extract on unsupported type"));
                 };
@@ -9410,9 +10513,10 @@ impl<'v, 's> Selector<'v, 's> {
                     .ok_or_else(|| refuse(Some(inst), "invalid shuffle operands"))?;
                 let cache = &mut self.block_vec16_consts;
                 let block = self.cur_blk;
-                let result = emit_vec_shuffle_raw(&mut self.mfunc, ar, br, indices, |mfunc, bytes| {
-                    materialize_vec16_bytes_cached(mfunc, cache, block, bytes)
-                });
+                let result =
+                    emit_vec_shuffle_raw(&mut self.mfunc, ar, br, indices, |mfunc, bytes| {
+                        materialize_vec16_bytes_cached(mfunc, cache, block, bytes)
+                    });
                 self.bind_alias_vreg(inst, result, res_ty);
             }
 
@@ -9449,8 +10553,10 @@ impl<'v, 's> Selector<'v, 's> {
                         return Ok(());
                     }
                 }
-                let access = memory_access_ty(ty).ok_or_else(|| refuse(Some(inst), "invalid memory type"))?;
-                let size = mem_size_for_ty(access).ok_or_else(|| refuse(Some(inst), "invalid memory width"))?;
+                let access = memory_access_ty(ty)
+                    .ok_or_else(|| refuse(Some(inst), "invalid memory type"))?;
+                let size = mem_size_for_ty(access)
+                    .ok_or_else(|| refuse(Some(inst), "invalid memory width"))?;
                 let addr = self.select_mem_addr(ptr, off, size, pat);
                 if access != ty {
                     let elem_size = u8_of(access.bits(64).trailing_zeros().saturating_sub(3))
@@ -9498,14 +10604,30 @@ impl<'v, 's> Selector<'v, 's> {
                 }
             }
 
-            LegalOp::Fadd => self.lower_fp_binary(inst, res_ty, FpAluOp::Add, pat, o.value(), o.value()),
-            LegalOp::Fsub => self.lower_fp_binary(inst, res_ty, FpAluOp::Sub, pat, o.value(), o.value()),
-            LegalOp::Fmul => self.lower_fp_binary(inst, res_ty, FpAluOp::Mul, pat, o.value(), o.value()),
-            LegalOp::Fdiv => self.lower_fp_binary(inst, res_ty, FpAluOp::Div, pat, o.value(), o.value()),
-            LegalOp::FminNum => self.lower_fp_binary(inst, res_ty, FpAluOp::FminNm, pat, o.value(), o.value()),
-            LegalOp::FmaxNum => self.lower_fp_binary(inst, res_ty, FpAluOp::FmaxNm, pat, o.value(), o.value()),
-            LegalOp::Fminimum => self.lower_fp_binary(inst, res_ty, FpAluOp::Fmin, pat, o.value(), o.value()),
-            LegalOp::Fmaximum => self.lower_fp_binary(inst, res_ty, FpAluOp::Fmax, pat, o.value(), o.value()),
+            LegalOp::Fadd => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::Add, pat, o.value(), o.value())
+            }
+            LegalOp::Fsub => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::Sub, pat, o.value(), o.value())
+            }
+            LegalOp::Fmul => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::Mul, pat, o.value(), o.value())
+            }
+            LegalOp::Fdiv => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::Div, pat, o.value(), o.value())
+            }
+            LegalOp::FminNum => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::FminNm, pat, o.value(), o.value())
+            }
+            LegalOp::FmaxNum => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::FmaxNm, pat, o.value(), o.value())
+            }
+            LegalOp::Fminimum => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::Fmin, pat, o.value(), o.value())
+            }
+            LegalOp::Fmaximum => {
+                self.lower_fp_binary(inst, res_ty, FpAluOp::Fmax, pat, o.value(), o.value())
+            }
 
             LegalOp::Frem => {
                 let a = o.value();
@@ -9533,8 +10655,12 @@ impl<'v, 's> Selector<'v, 's> {
                 self.push_fp_alu(FpAluOp::Madd, dst, ar, Some(br), Some(cr), res_ty == Ty::F64);
             }
 
-            LegalOp::Call | LegalOp::CallIndirect | LegalOp::Invoke | LegalOp::InvokeIndirect
-            | LegalOp::TailCall | LegalOp::TailCallIndirect => {
+            LegalOp::Call
+            | LegalOp::CallIndirect
+            | LegalOp::Invoke
+            | LegalOp::InvokeIndirect
+            | LegalOp::TailCall
+            | LegalOp::TailCallIndirect => {
                 let callee = if matches!(op, Op::Call | Op::Invoke | Op::TailCall) {
                     CallCallee::Direct(o.reference())
                 } else {
@@ -9549,7 +10675,12 @@ impl<'v, 's> Selector<'v, 's> {
                 let args = o.values();
                 let tail = matches!(op, Op::TailCall | Op::TailCallIndirect)
                     || (edges.is_none()
-                        && flag_at(self.inst_sel.flags(), inst, SelInstFlags::IMPLICIT_TAIL_CALL, false));
+                        && flag_at(
+                            self.inst_sel.flags(),
+                            inst,
+                            SelInstFlags::IMPLICIT_TAIL_CALL,
+                            false,
+                        ));
                 if tail {
                     self.lower_tail_call(inst, callee, sig_id, args, scratch_pairs)?;
                 } else {
@@ -9565,7 +10696,8 @@ impl<'v, 's> Selector<'v, 's> {
                 let call_mi = self.emit_direct_call_site(target_id, CallClobbers::C_ABI_ARM64);
                 // `_Unwind_Resume` ALWAYS gets a `Continue` row (libunwind phase 2 queries this site!).
                 self.attach_unwind_row(call_mi, None)?;
-                let imm = u16_of(BRK_UNREACHABLE).ok_or_else(|| refuse(Some(inst), "trap code exceeds BRK immediate"))?;
+                let imm = u16_of(BRK_UNREACHABLE)
+                    .ok_or_else(|| refuse(Some(inst), "trap code exceeds BRK immediate"))?;
                 self.push_op(
                     MOp::Brk { imm },
                     MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP).union(MInstFlags::COLD),
@@ -9617,26 +10749,31 @@ impl<'v, 's> Selector<'v, 's> {
                 for (field, (rv, ret)) in vals.iter().zip(sig.rets).enumerate() {
                     if self.entry_carry && field + 1 == sig.rets.len() {
                         let constant = self.const_u64(rv);
-                        let tag = if constant.is_some() { MReg::XZR } else { self.get_val(rv, false) };
+                        let tag =
+                            if constant.is_some() { MReg::XZR } else { self.get_val(rv, false) };
                         carry_op = Some(result_carry_op(tag, constant));
                         continue;
                     }
                     let ty = self.view.ty(rv);
                     if ty == Ty::I128 {
                         let (lo, hi) = self.get_i128_pair(rv, true);
-                        { 
+                        {
                             scratch_pairs.push((MReg::gpr(gpr_r), lo));
                             scratch_pairs.push((MReg::gpr(gpr_r + 1), hi));
                         }
                         gpr_r += 2;
                     } else if is_scalar_fp(ty) || ty.is_vector() {
                         let sr = self.get_val(rv, false);
-                        {  scratch_pairs.push((MReg::vec(fp_r), sr)); }
+                        {
+                            scratch_pairs.push((MReg::vec(fp_r), sr));
+                        }
                         fp_r += 1;
                     } else {
                         let src = self.get_val(rv, true);
                         let sr = emit_abi_value_raw(&mut self.mfunc, src, ret);
-                        {  scratch_pairs.push((MReg::gpr(gpr_r), sr)); }
+                        {
+                            scratch_pairs.push((MReg::gpr(gpr_r), sr));
+                        }
                         gpr_r += 1;
                     }
                 }
@@ -9651,57 +10788,77 @@ impl<'v, 's> Selector<'v, 's> {
             }
 
             LegalOp::Unreachable => {
-                let imm = u16_of(BRK_UNREACHABLE).ok_or_else(|| refuse(Some(inst), "trap code exceeds BRK immediate"))?;
+                let imm = u16_of(BRK_UNREACHABLE)
+                    .ok_or_else(|| refuse(Some(inst), "trap code exceeds BRK immediate"))?;
                 let trap_idx = u32_of(self.trap_kinds.len())
                     .ok_or(TierError::TooLarge { tier: TIER, what: "trap table rows" })?;
-                let ord = self.inst_lower.site_indices().get(inst).copied()
+                let ord = self
+                    .inst_lower
+                    .site_indices()
+                    .get(inst)
+                    .copied()
                     .filter(|&o| o != NONE_U32)
                     .ok_or_else(|| refuse(Some(inst), "missing unreachable ordinal"))?;
                 let mut held = Held::Unknown;
-                let blk = Block(*self.inst_sel.inst_blocks().get(inst)
-                    .ok_or_else(|| refuse(Some(inst), "missing unreachable block"))?);
+                let blk = Block(
+                    *self
+                        .inst_sel
+                        .inst_blocks()
+                        .get(inst)
+                        .ok_or_else(|| refuse(Some(inst), "missing unreachable block"))?,
+                );
                 let switch_term = at(self.sole_switch_default.as_slice(), to_idx(blk.0), NONE_U32);
                 if self.view.block(blk).start == inst && switch_term != NONE_U32 {
                     let scrut = self.view.operands(to_idx(switch_term)).value();
                     if self.view.ty(scrut) != Ty::I128 {
                         let sr = self.get_val(scrut, false);
                         scratch_pairs.clear();
-                        {  scratch_pairs.push((MReg::gpr(9), sr)); }
+                        {
+                            scratch_pairs.push((MReg::gpr(9), sr));
+                        }
                         emit_parallel_copy(&mut self.mfunc, scratch_pairs.as_slice())?;
                         held = Held::Reg(9);
                     }
                 }
-                {  self.trap_kinds.push((TrapKind::Intrinsic, ord, held)); }
-                let mi = self.push_op(
-                    MOp::Brk { imm },
-                    MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP),
-                );
+                {
+                    self.trap_kinds.push((TrapKind::Intrinsic, ord, held));
+                }
+                let mi = self
+                    .push_op(MOp::Brk { imm }, MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP));
                 self.mfunc.attach_note(mi, MNoteKind::Trap { trap_idx });
             }
 
             LegalOp::Trap => {
                 let code = o.imm();
-                let imm = u16_of(code).ok_or_else(|| refuse(Some(inst), "trap code exceeds BRK immediate"))?;
-                self.push_op(
-                    MOp::Brk { imm },
-                    MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP),
-                );
+                let imm = u16_of(code)
+                    .ok_or_else(|| refuse(Some(inst), "trap code exceeds BRK immediate"))?;
+                self.push_op(MOp::Brk { imm }, MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP));
             }
 
-            LegalOp::Asm | LegalOp::AsmBr | LegalOp::FrameAddress | LegalOp::ReturnAddress
-            | LegalOp::StackPointer | LegalOp::NonCpu(_) => return Err(refuse(Some(inst), op.name())),
+            LegalOp::Asm
+            | LegalOp::AsmBr
+            | LegalOp::FrameAddress
+            | LegalOp::ReturnAddress
+            | LegalOp::StackPointer
+            | LegalOp::NonCpu(_) => return Err(refuse(Some(inst), op.name())),
         }
 
         Ok(())
     }
 
-    fn select_mem_addr(&mut self, ptr: Value, off: i32, size: MemSize, pat: SelPattern) -> AddrMode {
+    fn select_mem_addr(
+        &mut self,
+        ptr: Value,
+        off: i32,
+        size: MemSize,
+        pat: SelPattern,
+    ) -> AddrMode {
         if let SelPattern::MemSp { off: sp_off } = pat {
             AddrMode::BaseOff { base: self.frame_base_reg(), off: sp_off }
         } else if let SelPattern::MemBaseOff { base, off: comb_off } = pat {
             AddrMode::BaseOff { base: self.get_val(Value(base), false), off: comb_off }
         } else if let SelPattern::MemScaledIdx { base, idx, shift }
-            | SelPattern::MemUxtwIdx { base, idx, shift } = pat
+        | SelPattern::MemUxtwIdx { base, idx, shift } = pat
         {
             let br = self.get_val(Value(base), false);
             let ir = self.get_val(Value(idx), true);
@@ -9733,12 +10890,20 @@ impl<'v, 's> Selector<'v, 's> {
         (a, b, rhs)
     }
 
-    fn lower_add_sub(&mut self, inst: usize, op: Op, a: Value, b: Value, res_ty: Ty, pat: SelPattern) {
+    fn lower_add_sub(
+        &mut self,
+        inst: usize,
+        op: Op,
+        a: Value,
+        b: Value,
+        res_ty: Ty,
+        pat: SelPattern,
+    ) {
         let bits = int_bits(res_ty);
         let wide = bits == 64;
         let sub = op == Op::Sub;
         let fused = if let (false, SelPattern::Madd { a: ma, b: mb, acc })
-            | (true, SelPattern::Msub { a: ma, b: mb, acc }) = (sub, pat)
+        | (true, SelPattern::Msub { a: ma, b: mb, acc }) = (sub, pat)
         {
             let rn = self.get_val(Value(ma), true);
             let rm = self.get_val(Value(mb), true);
@@ -9781,7 +10946,15 @@ impl<'v, 's> Selector<'v, 's> {
         self.push_op(fused, MInstFlags::NONE);
     }
 
-    fn lower_logical(&mut self, inst: usize, op: Op, a: Value, b: Value, res_ty: Ty, pat: SelPattern) {
+    fn lower_logical(
+        &mut self,
+        inst: usize,
+        op: Op,
+        a: Value,
+        b: Value,
+        res_ty: Ty,
+        pat: SelPattern,
+    ) {
         let bits = int_bits(res_ty);
         let wide = bits == 64;
         let kind = scalar_logical_kind(op);
@@ -9796,7 +10969,9 @@ impl<'v, 's> Selector<'v, 's> {
             let dst = MReg::V(self.alloc_res_vreg(inst, res_ty));
             self.push_op(MOp::Mov { dst, src: dr, wide }, MInstFlags::NONE);
             self.push_op(MOp::Bfxil { dst, rn, lsb: 0, width, wide }, MInstFlags::NONE);
-        } else if let SelPattern::LogicalNot { lhs, rhs } | SelPattern::ShiftedBin { lhs, rhs, .. } = pat {
+        } else if let SelPattern::LogicalNot { lhs, rhs }
+        | SelPattern::ShiftedBin { lhs, rhs, .. } = pat
+        {
             let rn = self.get_val(Value(lhs), true);
             let rm = self.get_val(Value(rhs), true);
             let dst = MReg::V(self.alloc_res_vreg(inst, res_ty));
@@ -9858,23 +11033,12 @@ impl<'v, 's> Selector<'v, 's> {
         }
     }
 
-    fn lower_div_rem(
-        &mut self,
-        inst: usize,
-        op: Op,
-        flags: Flags,
-        a: Value,
-        b: Value,
-        res_ty: Ty,
-    ) {
+    fn lower_div_rem(&mut self, inst: usize, op: Op, flags: Flags, a: Value, b: Value, res_ty: Ty) {
         let bits = int_bits(res_ty);
         let a_raw = self.get_val(a, false);
         let b_raw = self.get_val(b, false);
-        let zero_trap_blk = if !flags.contains(Flags::NONZERO) {
-            Some(self.get_div_zero_trap())
-        } else {
-            None
-        };
+        let zero_trap_blk =
+            if !flags.contains(Flags::NONZERO) { Some(self.get_div_zero_trap()) } else { None };
         let ovf_trap_blk = if op == Op::Sdiv && !flags.contains(Flags::NSW) {
             Some(self.get_div_ovf_trap())
         } else {
@@ -9976,7 +11140,13 @@ impl<'v, 's> Selector<'v, 's> {
     }
 
     /// Add/sub immediate forms read SP, not ZR, for register 31 in the first operand.
-    fn arithmetic_regs(&mut self, a: Value, b: Value, immediate: bool, allow_zr: bool) -> (MReg, MReg) {
+    fn arithmetic_regs(
+        &mut self,
+        a: Value,
+        b: Value,
+        immediate: bool,
+        allow_zr: bool,
+    ) -> (MReg, MReg) {
         let ar = self.get_val(a, !immediate && allow_zr);
         let br = if immediate { MReg::XZR } else { self.get_val(b, allow_zr) };
         (ar, br)
@@ -9997,7 +11167,8 @@ impl<'v, 's> Selector<'v, 's> {
     /// `I1`, `I8`, `I16`, `I32`, and `I64`, preserving `misel`'s zero-extended narrow SSA invariant.
     fn lower_sat_arith(&mut self, inst: usize, op: Op, a: Value, b: Value, res_ty: Ty) {
         let bits = int_bits(res_ty);
-        let b_const = self.unsigned_rhs(op, b, bits)
+        let b_const = self
+            .unsigned_rhs(op, b, bits)
             .filter(|&c| encode_add_sub_imm12(c & bit_mask(bits)).is_some());
         let allow_zr = bits >= 32 || matches!(op, Op::UaddSat | Op::UsubSat);
         let (ar, br) = self.arithmetic_regs(a, b, b_const.is_some(), allow_zr);
@@ -10024,8 +11195,8 @@ impl<'v, 's> Selector<'v, 's> {
         let (val_id, flag_id) = self.get_or_alloc_ovf_pair(inst);
         let val_v = VReg(val_id);
         let flag_v = VReg(flag_id);
-        let b_imm12 = self.unsigned_rhs(op, b, w)
-            .and_then(|c| encode_add_sub_imm12(c & bit_mask(w)));
+        let b_imm12 =
+            self.unsigned_rhs(op, b, w).and_then(|c| encode_add_sub_imm12(c & bit_mask(w)));
         let needs_sext = matches!(op, Op::SaddOverflow | Op::SsubOverflow if w < 32)
             || matches!(op, Op::SmulOverflow if w <= 32);
         let (ar, br) = self.arithmetic_regs(a, b, b_imm12.is_some(), !needs_sext);
@@ -10065,7 +11236,8 @@ impl<'v, 's> Selector<'v, 's> {
             self.data_relro_off,
             super::lir_helpers::DataOutput::Selected(&mut self.relro, &mut self.targets),
             inst,
-        ).map_err(|err| err.into_tier(inst))
+        )
+        .map_err(|err| err.into_tier(inst))
     }
 
     /// Resolves a CFG target edge `(target_lir_blk, args)` to an `MBlock`, allocating a deferred
@@ -10159,13 +11331,16 @@ impl<'v, 's> Selector<'v, 's> {
         for (words, tgt) in cases {
             let val = iconst_word_pair(words, 0);
             let mblk = self.resolve_deferred_edge(tgt.block, tgt.args, scratch_pairs)?;
-            {  resolved.push((val, mblk)); }
+            {
+                resolved.push((val, mblk));
+            }
         }
         if resolved.is_empty() {
             return self.emit_switch_target(default_tgt, scratch_pairs);
         }
 
-        let def_mblk = self.resolve_deferred_edge(default_tgt.block, default_tgt.args, scratch_pairs)?;
+        let def_mblk =
+            self.resolve_deferred_edge(default_tgt.block, default_tgt.args, scratch_pairs)?;
         resolved.as_mut_slice().sort_unstable_by_key(|&(v, _)| v);
 
         // Iterative worklist `(blk, lo, hi)` for binary search (`hi - lo > 4`) + linear leaf (`<= 4`).
@@ -10181,11 +11356,8 @@ impl<'v, 's> Selector<'v, 's> {
                         continue;
                     };
                     let is_last = k + 1 == cur_hi;
-                    let fall_blk = if is_last {
-                        def_mblk
-                    } else {
-                        self.new_mblock(false, self.cur_weight)
-                    };
+                    let fall_blk =
+                        if is_last { def_mblk } else { self.new_mblock(false, self.cur_weight) };
                     self.emit_switch_branch(scrut_reg, wide, cv, MCond::Eq, ctgt, fall_blk);
                     if !is_last {
                         self.begin_switch_block(fall_blk);
@@ -10197,7 +11369,7 @@ impl<'v, 's> Selector<'v, 's> {
                 let lo_blk = self.new_mblock(false, self.cur_weight);
                 let hi_blk = self.new_mblock(false, self.cur_weight);
                 self.emit_switch_branch(scrut_reg, wide, pivot, MCond::Lo, lo_blk, hi_blk);
-                { 
+                {
                     work.push((hi_blk, mid, cur_hi));
                     work.push((lo_blk, cur_lo, mid));
                 }
@@ -10224,7 +11396,10 @@ impl<'v, 's> Selector<'v, 's> {
 
     fn alloca_alignment(&mut self, align: MReg, minimum: u16, cond: MCond) -> VReg {
         let rm = MReg::V(self.mfunc.alloc_vreg(VRegClass::Gpr64));
-        self.push_op(MOp::MovImm { dst: rm, imm: u64::from(minimum), wide: true }, MInstFlags::NONE);
+        self.push_op(
+            MOp::MovImm { dst: rm, imm: u64::from(minimum), wide: true },
+            MInstFlags::NONE,
+        );
         let (_, vf) = self.push_flag_writer(
             MOp::CmpImm { rn: align, imm12: minimum, shift12: false, wide: true },
             MInstFlags::NONE,
@@ -10307,13 +11482,14 @@ impl<'v, 's> Selector<'v, 's> {
             MInstFlags::NONE,
         );
         // A wrapped address could otherwise move SP upwards and skip the guard.
-        let underflow = self.push_op(
-            MOp::BCond { cond: MCond::Ls, target: overflow },
-            MInstFlags::TERMINATOR,
-        );
+        let underflow =
+            self.push_op(MOp::BCond { cond: MCond::Ls, target: overflow }, MInstFlags::TERMINATOR);
         self.mfunc.set_vflag_use(underflow, size_flags);
         self.branch_and_begin(align_blk, overflow);
-        self.push_op(MOp::Udf, MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP).union(MInstFlags::COLD));
+        self.push_op(
+            MOp::Udf,
+            MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP).union(MInstFlags::COLD),
+        );
         self.begin_switch_block(align_blk);
         let aligned_ptr = self.mfunc.alloc_vreg(VRegClass::Gpr64);
         self.push_op(
@@ -10343,15 +11519,17 @@ impl<'v, 's> Selector<'v, 's> {
             );
             let (_, flags) = self.push_flag_writer(
                 MOp::SubReg {
-                    dst: MReg::V(fsp), rn: MReg::V(aligned_ptr), rm: reserve,
-                    shift: None, wide: true, sets_flags: true,
+                    dst: MReg::V(fsp),
+                    rn: MReg::V(aligned_ptr),
+                    rm: reserve,
+                    shift: None,
+                    wide: true,
+                    sets_flags: true,
                 },
                 MInstFlags::NONE,
             );
-            let underflow = self.push_op(
-                MOp::BCond { cond: MCond::Ls, target: overflow },
-                MInstFlags::TERMINATOR,
-            );
+            let underflow = self
+                .push_op(MOp::BCond { cond: MCond::Ls, target: overflow }, MInstFlags::TERMINATOR);
             self.mfunc.set_vflag_use(underflow, flags);
             fsp
         };
@@ -10363,8 +11541,12 @@ impl<'v, 's> Selector<'v, 's> {
         self.push_op(MOp::MovSp { dst: current, src: MReg::SP }, MInstFlags::PINNED);
         self.push_op(
             MOp::SubReg {
-                dst: remaining, rn: current, rm: MReg::V(final_sp),
-                shift: None, wide: true, sets_flags: false,
+                dst: remaining,
+                rn: current,
+                rm: MReg::V(final_sp),
+                shift: None,
+                wide: true,
+                sets_flags: false,
             },
             MInstFlags::NONE,
         );
@@ -10372,7 +11554,8 @@ impl<'v, 's> Selector<'v, 's> {
             MOp::CmpImm { rn: remaining, imm12: 1, shift12: true, wide: true },
             MInstFlags::NONE,
         );
-        let br_done = self.push_op(MOp::BCond { cond: MCond::Ls, target: probe_done }, MInstFlags::TERMINATOR);
+        let br_done = self
+            .push_op(MOp::BCond { cond: MCond::Ls, target: probe_done }, MInstFlags::TERMINATOR);
         self.mfunc.set_vflag_use(br_done, vf_pr);
         self.branch_and_begin(probe_step, probe_step);
 
@@ -10435,7 +11618,8 @@ impl<'v, 's> Selector<'v, 's> {
                 .map_err(|why| refuse(None, why))?;
         } else {
             let byte_const = self.const_u64(src_val);
-            let byte_reg = if byte_const.is_some() { MReg::XZR } else { self.get_val(src_val, true) };
+            let byte_reg =
+                if byte_const.is_some() { MReg::XZR } else { self.get_val(src_val, true) };
             emit_const_memset_inline_raw(&mut self.mfunc, dst_r, byte_reg, byte_const, n);
         }
         Ok(())
@@ -10449,12 +11633,21 @@ impl<'v, 's> Selector<'v, 's> {
         weight: u32,
     ) -> MBlock {
         let block = mfunc.new_block(align16);
-        {  weights.push(weight); }
+        {
+            weights.push(weight);
+        }
         block
     }
 
-    fn lower_i128_div_rem(&mut self, inst: usize, op: Op, a: Value, b: Value) -> Result<(), TierError> {
-        let name = i128_div_rem_name(op).ok_or_else(|| refuse(Some(inst), "invalid i128 division operation"))?;
+    fn lower_i128_div_rem(
+        &mut self,
+        inst: usize,
+        op: Op,
+        a: Value,
+        b: Value,
+    ) -> Result<(), TierError> {
+        let name = i128_div_rem_name(op)
+            .ok_or_else(|| refuse(Some(inst), "invalid i128 division operation"))?;
         let target = self.targets.intern_c_name(name)?;
         let lhs = self.get_i128_pair(a, true);
         let rhs = self.get_i128_pair(b, true);
@@ -10466,28 +11659,54 @@ impl<'v, 's> Selector<'v, 's> {
         let block_weights = &mut self.block_weights;
         let opts = self.opts;
         emit_i128_div_rem_raw(
-            &mut self.mfunc, &mut self.cur_blk, &mut self.next_vflag,
+            &mut self.mfunc,
+            &mut self.cur_blk,
+            &mut self.next_vflag,
             |mf, weight| Self::weighted_block(mf, block_weights, false, weight),
-            self.cur_weight, (zero_trap, ovf_trap),
-            |mf| { emit_selector_call_site_raw(mf, opts.sfi, opts.call_mode, target, CallClobbers::C_ABI_ARM64); },
-            dst, lhs, rhs,
+            self.cur_weight,
+            (zero_trap, ovf_trap),
+            |mf| {
+                emit_selector_call_site_raw(
+                    mf,
+                    opts.sfi,
+                    opts.call_mode,
+                    target,
+                    CallClobbers::C_ABI_ARM64,
+                );
+            },
+            dst,
+            lhs,
+            rhs,
         );
         Ok(())
     }
 
     /// A conversion involving a 128-bit lane can have only one input lane.
-    fn conversion_input_lane(&mut self, inst: usize, ty: Ty, input: MReg) -> Result<MReg, TierError> {
+    fn conversion_input_lane(
+        &mut self,
+        inst: usize,
+        ty: Ty,
+        input: MReg,
+    ) -> Result<MReg, TierError> {
         if !ty.is_vector() {
             return Ok(input);
         }
-        let kind = conversion_vector_kind(ty).ok_or_else(|| refuse(Some(inst), "invalid wide input"))?;
-        let class = vreg_class_for_ty(ty.lane()).ok_or_else(|| refuse(Some(inst), "invalid input lane"))?;
+        let kind =
+            conversion_vector_kind(ty).ok_or_else(|| refuse(Some(inst), "invalid wide input"))?;
+        let class =
+            vreg_class_for_ty(ty.lane()).ok_or_else(|| refuse(Some(inst), "invalid input lane"))?;
         let lane = self.mfunc.alloc_vreg(class);
         emit_vec_extract_raw(&mut self.mfunc, lane, input, kind, 0);
         Ok(MReg::V(lane))
     }
 
-    fn lower_i128_to_fp(&mut self, inst: usize, signed: bool, a: Value, res_ty: Ty) -> Result<(), TierError> {
+    fn lower_i128_to_fp(
+        &mut self,
+        inst: usize,
+        signed: bool,
+        a: Value,
+        res_ty: Ty,
+    ) -> Result<(), TierError> {
         let double = res_ty.lane() == Ty::F64;
         let target = self.targets.intern_c_name(i128_to_fp_name(signed, double))?;
         let src = self.get_i128_pair(a, true);
@@ -10501,7 +11720,15 @@ impl<'v, 's> Selector<'v, 's> {
         let opts = self.opts;
         emit_i128_to_fp_raw(
             &mut self.mfunc,
-            |mf| { emit_selector_call_site_raw(mf, opts.sfi, opts.call_mode, target, CallClobbers::C_ABI_ARM64); },
+            |mf| {
+                emit_selector_call_site_raw(
+                    mf,
+                    opts.sfi,
+                    opts.call_mode,
+                    target,
+                    CallClobbers::C_ABI_ARM64,
+                );
+            },
             dst,
             src,
             double,
@@ -10512,13 +11739,23 @@ impl<'v, 's> Selector<'v, 's> {
         Ok(())
     }
 
-    fn lower_fp_to_i128(&mut self, inst: usize, signed: bool, flags: Flags, a: Value) -> Result<(), TierError> {
+    fn lower_fp_to_i128(
+        &mut self,
+        inst: usize,
+        signed: bool,
+        flags: Flags,
+        a: Value,
+    ) -> Result<(), TierError> {
         let src_ty = self.view.ty(a);
         let double = src_ty.lane() == Ty::F64;
         let target = self.targets.intern_c_name(fp_to_i128_name(signed, double))?;
         let ar = self.get_val(a, false);
         let ar = self.conversion_input_lane(inst, src_ty, ar)?;
-        let dst = if src_ty.is_vector() { alloc_word_pair(&mut self.mfunc) } else { self.alloc_i128_pair(inst) };
+        let dst = if src_ty.is_vector() {
+            alloc_word_pair(&mut self.mfunc)
+        } else {
+            self.alloc_i128_pair(inst)
+        };
         self.live_cmp = None;
         self.has_calls = true;
         let block_weights = &mut self.block_weights;
@@ -10529,7 +11766,15 @@ impl<'v, 's> Selector<'v, 's> {
             &mut self.next_vflag,
             |mf, weight| Self::weighted_block(mf, block_weights, false, weight),
             self.cur_weight,
-            |mf| { emit_selector_call_site_raw(mf, opts.sfi, opts.call_mode, target, CallClobbers::C_ABI_ARM64); },
+            |mf| {
+                emit_selector_call_site_raw(
+                    mf,
+                    opts.sfi,
+                    opts.call_mode,
+                    target,
+                    CallClobbers::C_ABI_ARM64,
+                );
+            },
             dst,
             signed,
             flags,
@@ -10566,7 +11811,7 @@ impl<'v, 's> Selector<'v, 's> {
         let br = self.get_val(b, false);
         let target_id = self.targets.intern_c_name(if double { "fmod" } else { "fmodf" })?;
         scratch_pairs.clear();
-        { 
+        {
             scratch_pairs.push((MReg::vec(0), ar));
             scratch_pairs.push((MReg::vec(1), br));
         }
@@ -10585,7 +11830,8 @@ impl<'v, 's> Selector<'v, 's> {
         res_ty: Ty,
         flags: Flags,
     ) -> Result<(), TierError> {
-        let size = mem_size_for_ty(res_ty).ok_or_else(|| refuse(Some(inst), "unsupported atomic_load size"))?;
+        let size = mem_size_for_ty(res_ty)
+            .ok_or_else(|| refuse(Some(inst), "unsupported atomic_load size"))?;
         let ptr_r = self.get_val(ptr, false);
         let dst = self.alloc_res_vreg(inst, res_ty);
         emit_atomic_load_raw(&mut self.mfunc, dst, ptr_r, size, int_bits(res_ty), flags);
@@ -10601,7 +11847,8 @@ impl<'v, 's> Selector<'v, 's> {
         flags: Flags,
     ) -> Result<(), TierError> {
         let val_ty = self.view.ty(val);
-        let size = mem_size_for_ty(val_ty).ok_or_else(|| refuse(Some(inst), "unsupported atomic_store size"))?;
+        let size = mem_size_for_ty(val_ty)
+            .ok_or_else(|| refuse(Some(inst), "unsupported atomic_store size"))?;
         let val_r = self.get_val(val, true);
         let ptr_r = self.get_val(ptr, false);
         emit_atomic_store_raw(&mut self.mfunc, val_r, ptr_r, size, int_bits(val_ty), flags);
@@ -10619,7 +11866,8 @@ impl<'v, 's> Selector<'v, 's> {
         res_ty: Ty,
         flags: Flags,
     ) -> Result<(), TierError> {
-        let size = mem_size_for_ty(res_ty).ok_or_else(|| refuse(Some(inst), "unsupported atomic_rmw size"))?;
+        let size = mem_size_for_ty(res_ty)
+            .ok_or_else(|| refuse(Some(inst), "unsupported atomic_rmw size"))?;
         let has_lse = (self.opts.machine.features & Machine::LSE) != 0;
         let ptr_r = self.get_val(ptr, false);
         let val_r = self.get_val(val, true);
@@ -10658,7 +11906,8 @@ impl<'v, 's> Selector<'v, 's> {
         flags: Flags,
     ) -> Result<(), TierError> {
         let val_ty = self.view.ty(exp);
-        let size = mem_size_for_ty(val_ty).ok_or_else(|| refuse(Some(inst), "unsupported cmpxchg size"))?;
+        let size = mem_size_for_ty(val_ty)
+            .ok_or_else(|| refuse(Some(inst), "unsupported cmpxchg size"))?;
         let has_lse = (self.opts.machine.features & Machine::LSE) != 0;
         let ptr_r = self.get_val(ptr, false);
         let exp_raw = self.get_val(exp, true);
@@ -10710,7 +11959,9 @@ impl<'v, 's> Selector<'v, 's> {
             &mut self.mfunc,
             &mut self.cur_blk,
             &mut self.next_vflag,
-            |mf, is_cold| Self::weighted_block(mf, block_weights, false, if is_cold { 1 } else { cur_weight }),
+            |mf, is_cold| {
+                Self::weighted_block(mf, block_weights, false, if is_cold { 1 } else { cur_weight })
+            },
             &mut self.targets,
             self.names,
             self.opts.machine.os,
@@ -10729,8 +11980,16 @@ impl<'v, 's> Selector<'v, 's> {
         }
     }
 
-    fn lower_vec_insert(&mut self, inst: usize, vec_v: Value, val_v: Value, lane: u32, res_ty: Ty) -> Result<(), TierError> {
-        let kind = conversion_vector_kind(res_ty).ok_or_else(|| refuse(Some(inst), "invalid vector insert"))?;
+    fn lower_vec_insert(
+        &mut self,
+        inst: usize,
+        vec_v: Value,
+        val_v: Value,
+        lane: u32,
+        res_ty: Ty,
+    ) -> Result<(), TierError> {
+        let kind = conversion_vector_kind(res_ty)
+            .ok_or_else(|| refuse(Some(inst), "invalid vector insert"))?;
         let lane = u8_of(lane).ok_or_else(|| refuse(Some(inst), "invalid insert lane"))?;
         if matches!(kind, SplatKind::Identity128) {
             self.bind_single_i128_lane(inst, res_ty, val_v);
@@ -10757,7 +12016,11 @@ impl<'v, 's> Selector<'v, 's> {
         call
     }
 
-    fn call_local_stub(&mut self, pairs: &[(MReg, MReg)], kind: LocalStubKind) -> Result<(), TierError> {
+    fn call_local_stub(
+        &mut self,
+        pairs: &[(MReg, MReg)],
+        kind: LocalStubKind,
+    ) -> Result<(), TierError> {
         emit_parallel_copy(&mut self.mfunc, pairs)?;
         let call = self.push_c_abi_call(MOp::Bl);
         self.mfunc.attach_note(call, MNoteKind::LocalStub { kind });
@@ -10819,7 +12082,9 @@ impl<'v, 's> Selector<'v, 's> {
                 (Sha256Intrinsic::H, Some(rm)) => MOp::Sha256H { dst: MReg::V(dst), rn, rm },
                 (Sha256Intrinsic::H2, Some(rm)) => MOp::Sha256H2 { dst: MReg::V(dst), rn, rm },
                 (Sha256Intrinsic::Su1, Some(rm)) => MOp::Sha256Su1 { dst: MReg::V(dst), rn, rm },
-                (Sha256Intrinsic::Su0, Some(_)) => return Err(refuse(Some(inst), "sha256su0 arity")),
+                (Sha256Intrinsic::Su0, Some(_)) => {
+                    return Err(refuse(Some(inst), "sha256su0 arity"));
+                }
                 (Sha256Intrinsic::H | Sha256Intrinsic::H2 | Sha256Intrinsic::Su1, None) => {
                     return Err(refuse(Some(inst), missing));
                 }
@@ -10834,7 +12099,9 @@ impl<'v, 's> Selector<'v, 's> {
                     return Err(refuse(Some(inst), "sme2 gemm missing args"));
                 };
                 let sr = self.get_val(arg_val, true);
-                {  scratch_pairs.push((MReg::gpr(k), sr)); }
+                {
+                    scratch_pairs.push((MReg::gpr(k), sr));
+                }
             }
             self.call_local_stub(scratch_pairs.as_slice(), stub_kind)?;
             return Ok(());
@@ -10869,7 +12136,7 @@ impl<'v, 's> Selector<'v, 's> {
                 self.get_val(scale_v, true)
             };
             scratch_pairs.clear();
-            { 
+            {
                 scratch_pairs.push((MReg::gpr(0), self.get_val(out_v, true)));
                 scratch_pairs.push((MReg::gpr(1), self.get_val(src_v, true)));
                 scratch_pairs.push((MReg::gpr(2), self.get_val(bias_v, true)));
@@ -10881,7 +12148,8 @@ impl<'v, 's> Selector<'v, 's> {
         }
 
         let dst = self.alloc_res_vreg(inst, res_ty);
-        let intrinsic = neon_intrinsic(name).ok_or_else(|| refuse(Some(inst), "unsupported target_intrinsic"))?;
+        let intrinsic = neon_intrinsic(name)
+            .ok_or_else(|| refuse(Some(inst), "unsupported target_intrinsic"))?;
         match intrinsic {
             NeonIntrinsic::Tbl16 => {
                 let (Some(vt), Some(vi)) = (it.next(), it.next()) else {
@@ -10903,7 +12171,7 @@ impl<'v, 's> Selector<'v, 's> {
                 let r3 = self.get_val(v3, false);
                 let ri = self.get_val(vi, false);
                 scratch_pairs.clear();
-                { 
+                {
                     scratch_pairs.push((MReg::vec(16), r0));
                     scratch_pairs.push((MReg::vec(17), r1));
                     scratch_pairs.push((MReg::vec(18), r2));
@@ -10917,7 +12185,11 @@ impl<'v, 's> Selector<'v, 's> {
                         defs_gpr: 0,
                         uses_gpr: 0,
                         defs_fp: 1u32 << 21,
-                        uses_fp: (1u32 << 16) | (1u32 << 17) | (1u32 << 18) | (1u32 << 19) | (1u32 << 20),
+                        uses_fp: (1u32 << 16)
+                            | (1u32 << 17)
+                            | (1u32 << 18)
+                            | (1u32 << 19)
+                            | (1u32 << 20),
                         writes_flags: false,
                         reads_flags: false,
                         is_mem_barrier: false,
@@ -10950,7 +12222,14 @@ impl<'v, 's> Selector<'v, 's> {
                 let rn = self.get_val(vn, false);
                 let shl = self.mfunc.alloc_vreg(VRegClass::Vec128);
                 push_vec_alu(&mut self.mfunc, shl, VecAluOp::ShlImm { shift: 4 }, rn, None, 0);
-                push_vec_alu(&mut self.mfunc, dst, VecAluOp::SshrImm { shift: 4 }, MReg::V(shl), None, 0);
+                push_vec_alu(
+                    &mut self.mfunc,
+                    dst,
+                    VecAluOp::SshrImm { shift: 4 },
+                    MReg::V(shl),
+                    None,
+                    0,
+                );
             }
             NeonIntrinsic::UnpackU4Lo => {
                 let Some(vn) = it.next() else {
@@ -10959,7 +12238,13 @@ impl<'v, 's> Selector<'v, 's> {
                 let rn = self.get_val(vn, false);
                 let mask_v = self.mfunc.alloc_vreg(VRegClass::Vec128);
                 self.push_op(
-                    MOp::VecAlu { op: VecAluOp::MoviImm { imm8: 0x0f }, dst: MReg::V(mask_v), rn: MReg::vec(0), rm: None, elem_size: 0 },
+                    MOp::VecAlu {
+                        op: VecAluOp::MoviImm { imm8: 0x0f },
+                        dst: MReg::V(mask_v),
+                        rn: MReg::vec(0),
+                        rm: None,
+                        elem_size: 0,
+                    },
                     MInstFlags::REMATERIALIZABLE,
                 );
                 push_vec_alu(&mut self.mfunc, dst, VecAluOp::And, rn, Some(MReg::V(mask_v)), 0);
@@ -10995,21 +12280,26 @@ impl<'v, 's> Selector<'v, 's> {
         match loc {
             AbiLoc::Gpr(r) => {
                 let sr = scalar(self, true);
-                {  scratch_pairs.push((MReg::gpr(r), sr)); }
+                {
+                    scratch_pairs.push((MReg::gpr(r), sr));
+                }
             }
             AbiLoc::GprPair(r0, r1) => {
                 let (lo, hi) = self.get_i128_pair(arg_val, true);
-                { 
+                {
                     scratch_pairs.push((MReg::gpr(r0), lo));
                     scratch_pairs.push((MReg::gpr(r1), hi));
                 }
             }
             AbiLoc::Fp(v) => {
                 let sr = self.get_val(arg_val, false);
-                {  scratch_pairs.push((MReg::vec(v), sr)); }
+                {
+                    scratch_pairs.push((MReg::vec(v), sr));
+                }
             }
             AbiLoc::Stack { off, access } => {
-                let size = mem_size_for_ty(access).ok_or_else(|| refuse(None, "invalid ABI stack access width"))?;
+                let size = mem_size_for_ty(access)
+                    .ok_or_else(|| refuse(None, "invalid ABI stack access width"))?;
                 let sr = scalar(self, !size.is_fp_or_vec());
                 let sr = if size == MemSize::D64 && self.view.ty(arg_val).is_vector() {
                     let tmp = self.mfunc.alloc_vreg(VRegClass::Fp64);
@@ -11024,9 +12314,15 @@ impl<'v, 's> Selector<'v, 's> {
             AbiLoc::Stack128 { off } => {
                 let (lo, hi) = self.get_i128_pair(arg_val, true);
                 let addr0 = self.addr_sp_off(off, MemSize::X64);
-                self.push_op(MOp::Str { src: lo, addr: addr0, size: MemSize::X64 }, MInstFlags::MEM_WRITE);
+                self.push_op(
+                    MOp::Str { src: lo, addr: addr0, size: MemSize::X64 },
+                    MInstFlags::MEM_WRITE,
+                );
                 let addr1 = self.addr_sp_off(off.saturating_add(8), MemSize::X64);
-                self.push_op(MOp::Str { src: hi, addr: addr1, size: MemSize::X64 }, MInstFlags::MEM_WRITE);
+                self.push_op(
+                    MOp::Str { src: hi, addr: addr1, size: MemSize::X64 },
+                    MInstFlags::MEM_WRITE,
+                );
             }
         }
         Ok(())
@@ -11053,13 +12349,16 @@ impl<'v, 's> Selector<'v, 's> {
         let mut walk = AbiWalk::new(self.opts.machine.os, false);
         for (param, arg_val) in sig.params.iter().zip(args.iter()) {
             let loc = plan_argument(&mut walk, self.view, param, Some(inst))?
-                .tail_loc().map_err(|err| refuse(Some(inst), err.why()))?;
+                .tail_loc()
+                .map_err(|err| refuse(Some(inst), err.why()))?;
             self.place_call_arg(loc, arg_val, Some(param), None, scratch_pairs)?;
         }
         let (direct_target, clobbers) = match callee {
             CallCallee::Indirect(callee_val) => {
                 let target = self.get_val(callee_val, false);
-                {  scratch_pairs.push((MReg::p(PReg::X9), target)); }
+                {
+                    scratch_pairs.push((MReg::p(PReg::X9), target));
+                }
                 (None, CallClobbers::C_ABI_ARM64)
             }
             CallCallee::Direct(ref_id) => {
@@ -11108,15 +12407,17 @@ impl<'v, 's> Selector<'v, 's> {
             let ArgumentPlan::Byval { spec, offset, .. } = plan else {
                 continue;
             };
-            let copy_off = self.byval_base_off.checked_add(offset).ok_or(TierError::TooLarge {
-                tier: TIER,
-                what: "outgoing byval copies",
-            })?;
+            let copy_off = self
+                .byval_base_off
+                .checked_add(offset)
+                .ok_or(TierError::TooLarge { tier: TIER, what: "outgoing byval copies" })?;
             let dst_v = self.mfunc.alloc_vreg(VRegClass::Gpr64);
             self.emit_sp_plus_off(MReg::V(dst_v), copy_off);
             let src_r = self.get_val(arg_val, false);
             self.emit_const_memcpy_regs(MReg::V(dst_v), src_r, u64::from(spec.size))?;
-            {  byval_ptrs.push(MReg::V(dst_v)); }
+            {
+                byval_ptrs.push(MReg::V(dst_v));
+            }
         }
 
         let mut walk = AbiWalk::new(self.opts.machine.os, call_fast);
@@ -11217,15 +12518,21 @@ impl<'v, 's> Selector<'v, 's> {
                 };
                 let dst_v = VReg(dst_id);
                 if is_scalar_fp(ty) || ty.is_vector() {
-                    {  scratch_pairs.push((MReg::V(dst_v), MReg::vec(fp_r))); }
+                    {
+                        scratch_pairs.push((MReg::V(dst_v), MReg::vec(fp_r)));
+                    }
                     fp_r += 1;
                 } else {
                     let bits = int_bits(ty);
                     if bits == 64 {
-                        {  scratch_pairs.push((MReg::V(dst_v), MReg::gpr(gpr_r))); }
+                        {
+                            scratch_pairs.push((MReg::V(dst_v), MReg::gpr(gpr_r)));
+                        }
                     } else {
                         let raw_v = self.mfunc.alloc_vreg(VRegClass::Gpr32);
-                        {  scratch_pairs.push((MReg::V(raw_v), MReg::gpr(gpr_r))); }
+                        {
+                            scratch_pairs.push((MReg::V(raw_v), MReg::gpr(gpr_r)));
+                        }
                         if n_narrow < post_narrow.len() {
                             set(&mut post_narrow, n_narrow, (dst_v, raw_v, bits));
                             n_narrow += 1;
@@ -11252,7 +12559,7 @@ impl<'v, 's> Selector<'v, 's> {
         } else if res_ty == Ty::I128 {
             let (dst_lo, dst_hi) = self.alloc_i128_pair(inst);
             scratch_pairs.clear();
-            { 
+            {
                 scratch_pairs.push((MReg::V(dst_lo), MReg::gpr(0)));
                 scratch_pairs.push((MReg::V(dst_hi), MReg::gpr(1)));
             }
@@ -11283,14 +12590,17 @@ impl<'v, 's> Selector<'v, 's> {
             let vflag = self.next_vflag;
             self.next_vflag = vflag.saturating_add(1);
             self.mfunc.set_vflag_def(call_mi, vflag);
-            if let Some(lir_cmp) = result_branch(self.view, self.inst_sel.use_counts(), inst, sig.rets.len()) {
+            if let Some(lir_cmp) =
+                result_branch(self.view, self.inst_sel.use_counts(), inst, sig.rets.len())
+            {
                 self.live_cmp = Some(LiveCmp { lir_cmp, vflag, cond: MCond::Hs, int_cmp: None });
             } else {
                 let dst = if sig.rets.len() == 1 {
                     self.alloc_res_vreg(inst, Ty::I1)
                 } else {
-                    VReg(self.get_or_alloc_call_ret_vreg(inst, 1)
-                        .ok_or_else(|| refuse(Some(inst), "missing BlazeResult carry projection"))?)
+                    VReg(self.get_or_alloc_call_ret_vreg(inst, 1).ok_or_else(|| {
+                        refuse(Some(inst), "missing BlazeResult carry projection")
+                    })?)
                 };
                 emit_cset_raw(&mut self.mfunc, dst, vflag, MCond::Hs);
             }
@@ -11344,7 +12654,9 @@ impl PatternScratchSoa {
         }
     }
 
-    fn columns_mut(&mut self) -> (&mut [u32], &mut [u32], &mut [u8], &mut [[u32; MAX_ADDR_FOLD_USES]]) {
+    fn columns_mut(
+        &mut self,
+    ) -> (&mut [u32], &mut [u32], &mut [u8], &mut [[u32; MAX_ADDR_FOLD_USES]]) {
         (
             self.peel_child.as_mut_slice(),
             self.aux_count.as_mut_slice(),
@@ -11352,14 +12664,6 @@ impl PatternScratchSoa {
             self.ptr_uses.as_mut_slice(),
         )
     }
-
-
-
-
-
-
-
-
 }
 
 /// Identify the lanes of one 128 -> 64 shuffle, including masks indexing either
@@ -11423,7 +12727,10 @@ fn match_neon_long(
                 // With equal extensions the next sum is a dot product by ones.
                 if dotprod && exclusive && ty.lane() == Ty::I32 {
                     let lower = at(patterns, to_idx(src), SelPattern::None);
-                    if let SelPattern::Addlp { src: bytes, acc: NONE_U32, signed: low_signed, .. } = lower {
+                    if let SelPattern::Addlp {
+                        src: bytes, acc: NONE_U32, signed: low_signed, ..
+                    } = lower
+                    {
                         if low_signed == signed {
                             set_flag(flags, to_idx(src), SelInstFlags::SKIP);
                             return Some(SelPattern::DotOnes { src: bytes, acc, signed });
@@ -11437,12 +12744,18 @@ fn match_neon_long(
 
     let ext = view.op(x.index());
     let square = mul && x == y && same_block(x) && uses.get(x.index()) == Some(&2);
-    if !matches!(ext, Op::Zext | Op::Sext) || view.op(y.index()) != ext || !(square || single(x) && single(y)) {
+    if !matches!(ext, Op::Zext | Op::Sext)
+        || view.op(y.index()) != ext
+        || !(square || single(x) && single(y))
+    {
         return None;
     }
     let a = view.operands(x.index()).value();
     let Ok(ConversionPlan { action: ConversionAction::Extend { signed, .. }, .. }) =
-        ConversionPlan::plan_op(ext, view.ty(a), ty) else { return None };
+        ConversionPlan::plan_op(ext, view.ty(a), ty)
+    else {
+        return None;
+    };
     let b = view.operands(y.index()).value();
     if !is_narrow_int_vec(view.ty(a)) || view.ty(a).bits(64) != 64 || view.ty(b) != view.ty(a) {
         return None;
@@ -11482,23 +12795,21 @@ fn match_neon_long(
 /// Scans same-block instruction patterns (`Madd`, `Msub`, shifted ALU, `AddExt`/`SubExt`,
 /// `LogicalNot`, `Ubfx`, `BaseOff`/`ScaledIdx`/`SlotAddr` addressing modes, fused `Icmp`/`Fcmp`,
 /// boolean condition wrapper peeling, and hardware-masked shift-amount mask elision).
-fn match_patterns(
-    view: &View<'_>,
-    inst_sel: &mut InstSelSoa,
-    slot_off: &[u32],
-    dotprod: bool,
-) {
+fn match_patterns(view: &View<'_>, inst_sel: &mut InstSelSoa, slot_off: &[u32], dotprod: bool) {
     let n = view.len();
     let (inst_block, const_u64, use_count, flags, pattern) = inst_sel.columns_mut();
     let inst_block: &[u32] = inst_block;
     let const_u64: &[Option<u64>] = const_u64;
 
-    let mut scratch = PatternScratchSoa::filled(PatternScratchRow {
+    let mut scratch = PatternScratchSoa::filled(
+        PatternScratchRow {
             peel_child: NONE_U32,
             aux_count: 0,
             ptr_use_len: 0,
             ptr_uses: [NONE_U32; MAX_ADDR_FOLD_USES],
-        }, n);
+        },
+        n,
+    );
     let (peel_child, aux_count, ptr_use_len, ptr_uses) = scratch.columns_mut();
 
     // Pass A1: Peel same-block boolean wrappers on `Br` / `Select`, skip dead wrappers, and
@@ -11750,7 +13061,9 @@ fn match_patterns(
                 None
             };
             let (idx, shift, scale_val) = match scale {
-                Some((src, sh, val)) if sh == 0 || sizes.iter().take(k).all(|sz| sh == sz.scale_shift()) => {
+                Some((src, sh, val))
+                    if sh == 0 || sizes.iter().take(k).all(|sz| sh == sz.scale_shift()) =>
+                {
                     (src, sh, Some(val))
                 }
                 Some(_) | None => (by, 0, None),
@@ -11758,7 +13071,8 @@ fn match_patterns(
 
             // UXTW can absorb a zero extension with or without a folded scale.
             let ii = idx.index();
-            let inner = if ii < n && view.op(ii) == Op::Zext
+            let inner = if ii < n
+                && view.op(ii) == Op::Zext
                 && inst_block.get(ii) == Some(&b)
                 && !flag_at(flags, ii, SelInstFlags::SKIP, true)
             {
@@ -11826,7 +13140,9 @@ fn match_patterns(
         let res_ty = ty_at(view, inst);
         if res_ty.is_vector() || res_ty == Ty::I128 {
             if is_vec128(res_ty) && matches!(op, Op::Add | Op::Mul) {
-                if let Some(long) = match_neon_long(view, inst, inst_block, use_count, flags, pattern, dotprod) {
+                if let Some(long) =
+                    match_neon_long(view, inst, inst_block, use_count, flags, pattern, dotprod)
+                {
                     set(pattern, inst, long);
                 }
             }
@@ -11929,12 +13245,18 @@ fn match_patterns(
                 let lm = lc & full;
                 let rm = rc & full;
                 for (dst, inverse, src, mask) in [(lv, lm, rv, rm), (rv, rm, lv, lm)] {
-                    if mask != 0 && mask != full && (mask & mask.wrapping_add(1)) == 0
+                    if mask != 0
+                        && mask != full
+                        && (mask & mask.wrapping_add(1)) == 0
                         && inverse == (!mask & full)
                     {
                         let width_bits = u8_of(mask.count_ones()).unwrap_or(0);
                         if width_bits > 0 {
-                            set(pattern, inst, SelPattern::Bfxil { dst: dst.0, src: src.0, width: width_bits });
+                            set(
+                                pattern,
+                                inst,
+                                SelPattern::Bfxil { dst: dst.0, src: src.0, width: width_bits },
+                            );
                             set_flag(flags, li, SelInstFlags::SKIP);
                             set_flag(flags, ri, SelInstFlags::SKIP);
                             continue 'select;
@@ -11971,7 +13293,8 @@ fn match_patterns(
         if arithmetic && bits == 64 {
             for &(candidate, other) in pairs.iter().take(count) {
                 let ci = candidate.index();
-                if at(const_u64, other.index(), None).is_some() || !can_fold(ci, b, flags, pattern) {
+                if at(const_u64, other.index(), None).is_some() || !can_fold(ci, b, flags, pattern)
+                {
                     continue;
                 }
                 if let Some((src, ext)) = match_ext_operand(view, ci, flags) {
@@ -11987,7 +13310,10 @@ fn match_patterns(
     // (`Tbz`/`Tbnz` for single-bit masks, `TstImm` + `BCond`/`Csel` for general logical bitmasks)
     // and mark the dead `And` skipped so neither `and` nor an extra temp register is emitted!
     for inst in 0..n {
-        if flag_at(flags, inst, SelInstFlags::SKIP, false) || view.op(inst) != Op::Icmp || ty_at(view, inst) != Ty::I1 {
+        if flag_at(flags, inst, SelInstFlags::SKIP, false)
+            || view.op(inst) != Op::Icmp
+            || ty_at(view, inst) != Ty::I1
+        {
             continue;
         }
         let b = at(inst_block, inst, 0);
@@ -12022,13 +13348,21 @@ fn match_patterns(
 }
 
 /// Bound propagation by the peel depth (four steps, up to two nodes each).
-fn skip_peeled(peel_child: &[u32], flags: &mut [SelInstFlags], use_count: &mut [u32], depth: usize) {
+fn skip_peeled(
+    peel_child: &[u32],
+    flags: &mut [SelInstFlags],
+    use_count: &mut [u32],
+    depth: usize,
+) {
     let n = peel_child.len();
     for _ in 0..depth {
         let mut changed = false;
         for u in 0..n {
             let child = at(peel_child, u, NONE_U32);
-            if child != NONE_U32 && !flag_at(flags, u, SelInstFlags::SKIP, true) && at(use_count, u, 0) == 0 {
+            if child != NONE_U32
+                && !flag_at(flags, u, SelInstFlags::SKIP, true)
+                && at(use_count, u, 0) == 0
+            {
                 set_flag(flags, u, SelInstFlags::SKIP);
                 let ci = to_idx(child);
                 if ci < n {
@@ -12133,7 +13467,10 @@ fn match_ext_operand(view: &View<'_>, ci: usize, flags: &[SelInstFlags]) -> Opti
         return None;
     }
     let Ok(ConversionPlan { shape: ConversionShape::Scalar, clean, .. }) =
-        ConversionPlan::plan_op(op, view.ty(src), ty_at(view, ci)) else { return None };
+        ConversionPlan::plan_op(op, view.ty(src), ty_at(view, ci))
+    else {
+        return None;
+    };
     let ext = match clean {
         InputClean::Sign { bits: 32, wide: true } => MExt::Sxtw,
         InputClean::Zero { bits: 32 } => MExt::Uxtw,
@@ -12153,12 +13490,15 @@ fn plan_osr_loops(
     ord_pos: &[u32],
     inst_block: &[u32],
     cursor: &mut u32,
-) -> Result<(
-    alloc::vec::Vec<OsrHeaderSpec>,
-    alloc::vec::Vec<u32>,
-    alloc::vec::Vec<bool>,
-    alloc::vec::Vec<u32>,
-), TierError> {
+) -> Result<
+    (
+        alloc::vec::Vec<OsrHeaderSpec>,
+        alloc::vec::Vec<u32>,
+        alloc::vec::Vec<bool>,
+        alloc::vec::Vec<u32>,
+    ),
+    TierError,
+> {
     use blaze_lir::loop_entry::{LoopEntryError, plan_osr_entries};
 
     let n_blocks = view.blocks();
@@ -12177,9 +13517,13 @@ fn plan_osr_loops(
             LoopEntryError::EntryReached { .. } => refused(None, "OSR header reaches entry"),
             LoopEntryError::Unsorted { .. } => refused(None, "unsorted OSR live map"),
             LoopEntryError::Key { .. } => refused(None, "invalid OSR key"),
-            LoopEntryError::Unpassable { value, .. } => refused(Some(value), "unpassable OSR value"),
+            LoopEntryError::Unpassable { value, .. } => {
+                refused(Some(value), "unpassable OSR value")
+            }
             LoopEntryError::NotInMap { .. } => refused(None, "incomplete OSR live map"),
-            LoopEntryError::RowSlotOperand { inst } => refused(Some(inst), "unsupported OSR slot use"),
+            LoopEntryError::RowSlotOperand { inst } => {
+                refused(Some(inst), "unsupported OSR slot use")
+            }
             LoopEntryError::Variadic => refused(None, "variadic OSR function"),
             LoopEntryError::Output(why) => refused(None, why.rule),
         }
@@ -12270,18 +13614,15 @@ fn select_mfunc_ssa(
                 plan_variadic_args(view, sig.params, call_args, opts.machine, inst)?;
             variadic::call_area(named_end, var_slots)
         } else {
-            walk.stack.aligned16().ok_or(TierError::TooLarge {
-                tier: TIER,
-                what: "outgoing call stack arguments",
-            })?
+            walk.stack
+                .aligned16()
+                .ok_or(TierError::TooLarge { tier: TIER, what: "outgoing call stack arguments" })?
         };
         if need > outgoing_args_bytes {
             outgoing_args_bytes = need;
         }
-        let need_byval = align_up_u32(walk.byval_bytes.unwrap_or(0), 16).ok_or(TierError::TooLarge {
-            tier: TIER,
-            what: "outgoing byval copies",
-        })?;
+        let need_byval = align_up_u32(walk.byval_bytes.unwrap_or(0), 16)
+            .ok_or(TierError::TooLarge { tier: TIER, what: "outgoing byval copies" })?;
         if need_byval > outgoing_byval_bytes {
             outgoing_byval_bytes = need_byval;
         }
@@ -12292,10 +13633,7 @@ fn select_mfunc_ssa(
     let byval_base_off = outgoing_args_bytes;
     let byval_end = byval_base_off
         .checked_add(outgoing_byval_bytes)
-        .ok_or(TierError::TooLarge {
-            tier: TIER,
-            what: "outgoing byval copies",
-        })?;
+        .ok_or(TierError::TooLarge { tier: TIER, what: "outgoing byval copies" })?;
     let (slot_off, mut cursor, alignment) =
         layout_local_slots(*view, byval_end, u64::from(u32::MAX), TIER)?;
     let Ok(most_slot_align) = u32::try_from(alignment) else {
@@ -12304,596 +13642,654 @@ fn select_mfunc_ssa(
     // `spill_base_off` is finalized after `plan_osr_loops` reserves any OSR live-value cells.
 
     (|| -> Result<SelectOut, TierError> {
-
-    // 3. Populate per-instruction metadata (`inst_sel`, `inst_lower`) in two single-slab SoAs.
-    let mut inst_sel = InstSelSoa::filled(InstSelRow {
-            inst_block: 0,
-            const_u64: None,
-            use_count: 0,
-            flags: SelInstFlags::NONE,
-            pattern: SelPattern::None,
-        }, n_insts);
-    let mut inst_lower = InstLowerSoa::filled(InstLowerRow {
-            val_vreg: NONE_U32,
-            result_pair: (NONE_U32, NONE_U32),
-            site_index: NONE_U32,
-        }, n_insts);
-    {
-        let (inst_block, const_u64, _, flags, _pattern) = inst_sel.columns_mut();
-        let unreach_ord = inst_lower.site_indices_mut();
-        for b in 0..n_blocks {
-            let b_u32 = u32_of(b).unwrap_or(0);
-            for inst in view.block(Block(b_u32)) {
-                set(inst_block, inst, b_u32);
-            }
-        }
-        let mut next_unreach: u32 = 0;
-        for inst in 0..n_insts {
-            let op = view.op(inst);
-            let ty = ty_at(view, inst);
-            if op == Op::Unreachable {
-                let ord = next_unreach;
-                next_unreach = ord.checked_add(1).ok_or_else(|| refuse(Some(inst), "too many trap ordinals"))?;
-                set(unreach_ord, inst, ord);
-                continue;
-            }
-            if op == Op::Iconst {
-                if ty != Ty::I128 {
-                    let raw = view.operands(inst).imm();
-                    set(const_u64, inst, Some(scalar_iconst_bits(raw, int_bits(ty))));
-                }
-            } else if op == Op::IconstWide {
-                if ty != Ty::I128 {
-                    let words = view.operands(inst).constant();
-                    set(const_u64, inst, Some(iconst_word_pair(words, 0)));
-                }
-            } else if op == Op::Null {
-                set(const_u64, inst, Some(0));
-            } else if !matches!(op, Op::Fconst | Op::FconstWide | Op::Uninit) {
-                continue;
-            }
-            set_flag(flags, inst, SelInstFlags::SKIP);
-        }
-    }
-
-    // Compute CFG reachability from entry block `0` (including both normal and unwind edges of
-    // `Op::Invoke`/`Op::InvokeIndirect`) BEFORE `plan_osr_loops` and `match_patterns` so:
-    // 1. Dead/unreachable blocks left in unoptimized LIR (e.g. orphaned `Cleanup` blocks under
-    //    `EmitProfile::Fast` after drop elaboration) are never lowered into `MFunc` with
-    //    0-predecessor `Op::Param` `VReg`s (`UndefinedVReg`).
-    // 2. `plan_osr_loops` runs BEFORE `match_patterns` and accounts for every non-constant OSR
-    //    cell store as a real consumer in `use_count`, preventing `match_patterns` from marking
-    //    any OSR-live instruction `SKIP` or `CMP_ALL_FUSED` (or skipping its transitive children).
-    let mut reachable_blk = ::alloc::vec![false; n_blocks];
-    if n_blocks > 0 {
-        let mut work = { alloc::vec::Vec::with_capacity(n_blocks.min(256)) };
-        set(&mut reachable_blk, 0, true);
-        work.push(Block(0));
-        let (_, constants, _, flags, _) = inst_sel.columns_mut();
-        // Verified SSA definitions dominate their uses. Every discovery path
-        // passes through the defining block first, and instructions within a
-        // block are in definition order. Block parameters start fresh pairs
-        // even on back edges, so one entry walk suffices in any layout.
-        mark_selection_blocks(view, &mut reachable_blk, &mut work, SelectionWalk::Entry(constants), |blk| {
-            for inst in view.block(blk) {
-                if ty_at(view, inst) != Ty::I128 {
-                    continue;
-                }
-                let op = view.op(inst);
-                let mut o = view.operands(inst);
-                let is_q = if matches!(op, Op::Freeze | Op::Bitcast | Op::Extract) {
-                    let src = o.value();
-                    view.ty(src).is_vector() || flag_at(flags, src.index(), SelInstFlags::I128_IS_Q128, false)
-                } else if op == Op::Select {
-                    let _cond = o.value();
-                    let t = o.value();
-                    let f = o.value();
-                    flag_at(flags, t.index(), SelInstFlags::I128_IS_Q128, false)
-                        && flag_at(flags, f.index(), SelInstFlags::I128_IS_Q128, false)
-                } else {
-                    op == Op::Load
-                };
-                if is_q {
-                    set_flag(flags, inst, SelInstFlags::I128_IS_Q128);
-                }
-            }
-        });
-    }
-
-    let mut reachable_order = ::alloc::vec::Vec::with_capacity(layout.order().len());
-    let mut ord_pos = ::alloc::vec![NONE_U32; n_blocks];
-    for &b in layout.order().iter() {
-        if at(&reachable_blk, b, false) {
-            let pos = u32_of(reachable_order.len()).unwrap_or(NONE_U32);
-            set(&mut ord_pos, b, pos);
-            reachable_order.push(b);
-        }
-    }
-
-    // OSR cells and slot descriptors encode fixed offsets from the current SP.
-    // A dynamic frame keeps its fixed storage at X28. A poll after DynAlloca
-    // would write into the allocation and report the wrong slot addresses.
-    let has_dyn_alloca = (0..n_insts)
-        .any(|i| matches!(view.op(i), Op::DynAlloca | Op::StackSave | Op::StackRestore));
-    let (mut osr_headers, osr_live_keys, is_osr_hdr, osr_cell_off) = if emit_osr_polls && !has_dyn_alloca {
-        plan_osr_loops(
-            view,
-            &reachable_order,
-            &ord_pos,
-            inst_sel.inst_blocks(),
-            &mut cursor,
-        )?
-    } else {
-        (
-            alloc::vec::Vec::new(),
-            alloc::vec::Vec::new(),
-            { alloc::vec::Vec::from_iter(core::iter::repeat_n(false, n_blocks)) },
-            { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)) },
-        )
-    };
-
-    // Rewrite machine memory-address uses after planning OSR against the original LIR. OSR
-    // cells use the original values and keep their defining chain live. SFI's software guards
-    // also use canonical addresses.
-    let addresses = if opts.machine.arch == Arch::Arm64 && opts.sfi.is_none() {
-        A64MemOperands::new(*view, osr_live_keys.as_slice())
-    } else {
-        None
-    };
-    let selected_view = addresses.as_ref().map_or(*view, |a| a.view(*view));
-    let view = &selected_view;
-    {
-        let (_, _, use_count, flags, _) = inst_sel.columns_mut();
-        for inst in 0..view.len() {
-            for_each_use(view, inst, |v| sat_inc_u32(use_count, to_idx(v), 1));
-        }
-        if addresses.is_some() {
-            for inst in 0..n_insts {
-                if view.op(inst) == Op::Uninit {
-                    set_flag(flags, inst, SelInstFlags::SKIP);
-                }
-            }
-        }
-    }
-
-    // Account for every non-constant OSR cell store as a real use BEFORE `match_patterns` runs so
-    // no pattern can fold, fuse (`CMP_ALL_FUSED`), or elide (`SKIP` / `use_count == 0`) an
-    // OSR-live instruction (or leave its transitive children skipped).
-    if !osr_headers.is_empty() {
-        let (_, const_u64, use_count, _, _) = inst_sel.columns_mut();
-        for inst in 0..n_insts {
-            if at(osr_cell_off.as_slice(), inst, NONE_U32) != NONE_U32
-                && at(const_u64, inst, None).is_none()
-                && !matches!(view.op(inst), Op::Fconst | Op::FconstWide | Op::Uninit)
-            {
-                sat_inc_u32(use_count, inst, 1);
-            }
-        }
-    }
-
-    match_patterns(view, &mut inst_sel, slot_off.as_slice(), opts.machine.features & Machine::DOTPROD != 0);
-
-    // 4. Create `MFunc`, pre-allocate entry `MBlock`s and block-parameter `VReg`s.
-    let fn_sig = view.sig(SigId(view.head.sig));
-    let entry_carry = Conv::from_byte(fn_sig.conv) == Some(Conv::BlazeResult);
-    let mut ret_gpr_mask: u32 = 0;
-    let mut ret_fp_mask: u32 = 0;
-    {
-        let mut gr: u8 = 0;
-        let mut fr: u8 = 0;
-        for r in fn_sig.register_returns(entry_carry) {
-            let ty = Ty(r.ty);
-            if ty == Ty::I128 {
-                ret_gpr_mask |= (1u32 << u32::from(gr)) | (1u32 << u32::from(gr + 1));
-                gr += 2;
-            } else if is_scalar_fp(ty) || ty.is_vector() {
-                ret_fp_mask |= 1u32 << u32::from(fr);
-                fr += 1;
-            } else {
-                ret_gpr_mask |= 1u32 << u32::from(gr);
-                gr += 1;
-            }
-        }
-    }
-
-    let mut mfunc = MFunc::with_full_capacity(
-        MFuncOpts {
-            os: opts.machine.os,
-            is_ssa: true,
-            ret_live_gprs: (DEFAULT_RET_LIVE_GPRS & !0xff) | ret_gpr_mask,
-        },
-        n_insts.saturating_mul(2).saturating_add(n_blocks.saturating_mul(2)).saturating_add(32),
-        n_blocks.saturating_add(n_blocks / 4).saturating_add(8),
-        n_insts / 8,
-        n_insts.saturating_add(n_blocks),
-        n_blocks.saturating_mul(2),
-    );
-    mfunc.ret_live_fps = ret_fp_mask;
-
-    // Identify unwind landing blocks and all blocks reachable from `Cleanup | Terminate` via
-    // ordinary edges (`is_cleanup`: calls inside cleanup code get NO unwind row).
-    let mut block_sel = BlockSelSoa::filled(BlockSelRow { mblock: MBlock(0), is_cleanup: false }, n_blocks);
-    let has_landing_blocks = mark_cleanup_blocks(
-        view, block_sel.is_cleanups_mut(), |b| at(&reachable_blk, b, false),
-    )?;
-
-    // Implicit Tail-Call Optimization (`r = call f(args); return r` -> `b f` / `br x9`):
-    // enabled under standard C ABI when local stack slots provably do not escape, including
-    // fast-mode `DirectBl` export wrappers (turning tiny wrappers into a single `b target`).
-    if (!opts.fast_mode || opts.call_mode == CallMode::DirectBl)
-        && !opts.internal_fast
-        && !opts.preserve_all_cold
-        && opts.sfi.is_none()
-        && !has_landing_blocks
-        && (0..n_insts).any(|i| matches!(view.op(i), Op::Call | Op::CallIndirect))
-    {
-        let emit_os = super::to_pass_os(opts.machine)?;
-        let tail_calls = super::release_opts::detect_tail_calls(
-            view,
-            opts.call_mode == CallMode::DirectBl,
-            emit_os,
-        );
-        let flags = inst_sel.flags_mut();
-        for inst in 0..n_insts {
-            if !tail_calls.as_slice().get(inst).copied().unwrap_or(false) {
-                continue;
-            }
-            if !matches!(view.op(inst), Op::Call | Op::CallIndirect) {
-                continue;
-            }
-            if u32_of(inst).is_some_and(|i| opts.internal_fast_calls.binary_search(&i).is_ok()) {
-                continue;
-            }
-            if inst + 1 < n_insts
-                && view.op(inst + 1) == Op::Return
-                && at(osr_cell_off.as_slice(), inst, NONE_U32) == NONE_U32
-            {
-                set_flag(flags, inst, SelInstFlags::IMPLICIT_TAIL_CALL);
-                set_flag(flags, inst + 1, SelInstFlags::SKIP);
-            }
-        }
-    }
-
-    let spill_base_off = align_up_u32(cursor, 16).ok_or(TierError::TooLarge {
-        tier: TIER,
-        what: "stack frame",
-    })?;
-
-    let mut data_relro_off = ::alloc::vec![None; view.datas.len()];
-    let mut call_ret_vregs = ::alloc::vec::Vec::new();
-    let mut deferred_splits = ::alloc::vec::Vec::new();
-    let mut deferred_pairs = ::alloc::vec::Vec::new();
-    let mut deferred_osr_stores = ::alloc::vec::Vec::new();
-
-    let mut sel = Selector {
-        view,
-        entry_carry,
-        names,
-        opts,
-        mfunc,
-        origin: LirOrigin {
-            rows: {
-                alloc::vec::Vec::with_capacity(n_insts.saturating_add(n_blocks).saturating_add(1))
+        // 3. Populate per-instruction metadata (`inst_sel`, `inst_lower`) in two single-slab SoAs.
+        let mut inst_sel = InstSelSoa::filled(
+            InstSelRow {
+                inst_block: 0,
+                const_u64: None,
+                use_count: 0,
+                flags: SelInstFlags::NONE,
+                pattern: SelPattern::None,
             },
-        },
-        targets: TargetTable::new(),
-        relro: RelroData::new(),
-        data_relro_off: &mut data_relro_off,
-        trap_kinds: alloc::vec::Vec::new(),
-        unwind_entries: alloc::vec::Vec::new(),
-        sole_switch_default: crate::pass::frame::sole_switch_defaults(*view),
-        block_weights: { alloc::vec::Vec::with_capacity(n_blocks.saturating_mul(2)) },
-        incoming_stack_params: alloc::vec::Vec::new(),
-        block_sel: &mut block_sel,
-        inst_sel: &mut inst_sel,
-        inst_lower: &mut inst_lower,
-        call_ret_vregs: &mut call_ret_vregs,
-        slot_off,
-        byval_base_off,
-        outgoing_args_bytes,
-        cur_blk: MBlock(0),
-        cur_lir_blk: 0,
-        cur_weight: 1,
-        next_vflag: 0,
-        block_vec16_consts: alloc::vec::Vec::new(),
-        live_cmp: None,
-        deferred_splits: &mut deferred_splits,
-        deferred_pairs: &mut deferred_pairs,
-        deferred_osr_stores: &mut deferred_osr_stores,
-        ord_pos: &ord_pos,
-        is_osr_hdr,
-        osr_cell_off,
-        osr_poll_target: None,
-        div_zero_trap_blk: None,
-        div_ovf_trap_blk: None,
-        has_calls: has_landing_blocks,
-        has_landing_blocks,
-        has_dyn_alloca,
-    };
-
-    for b in 0..n_blocks {
-        if !at(&reachable_blk, b, false) {
-            continue;
-        }
-        let align16 = layout.is_loop_hdr().get(b).copied().unwrap_or(false)
-            || at(sel.is_osr_hdr.as_slice(), b, false);
-        let weight = mra_weight_for_lir_block(layout, b);
-        let mblk = sel.new_mblock(align16, weight);
-        set(sel.block_sel.mblocks_mut(), b, mblk);
-
-        // Pre-allocate one SSA `VReg` (or `Gpr64` pair for `Ty::I128` block phis) per LIR `Op::Param`.
-        let b_u32 = u32_of(b).unwrap_or(0);
-        for p_inst in view.params(Block(b_u32)) {
-            let ty = ty_at(view, p_inst);
-            if ty == Ty::I128 {
-                let _ = sel.alloc_i128_pair(p_inst);
-            } else {
-                let _ = sel.alloc_res_vreg(p_inst, ty);
+            n_insts,
+        );
+        let mut inst_lower = InstLowerSoa::filled(
+            InstLowerRow {
+                val_vreg: NONE_U32,
+                result_pair: (NONE_U32, NONE_U32),
+                site_index: NONE_U32,
+            },
+            n_insts,
+        );
+        {
+            let (inst_block, const_u64, _, flags, _pattern) = inst_sel.columns_mut();
+            let unreach_ord = inst_lower.site_indices_mut();
+            for b in 0..n_blocks {
+                let b_u32 = u32_of(b).unwrap_or(0);
+                for inst in view.block(Block(b_u32)) {
+                    set(inst_block, inst, b_u32);
+                }
+            }
+            let mut next_unreach: u32 = 0;
+            for inst in 0..n_insts {
+                let op = view.op(inst);
+                let ty = ty_at(view, inst);
+                if op == Op::Unreachable {
+                    let ord = next_unreach;
+                    next_unreach = ord
+                        .checked_add(1)
+                        .ok_or_else(|| refuse(Some(inst), "too many trap ordinals"))?;
+                    set(unreach_ord, inst, ord);
+                    continue;
+                }
+                if op == Op::Iconst {
+                    if ty != Ty::I128 {
+                        let raw = view.operands(inst).imm();
+                        set(const_u64, inst, Some(scalar_iconst_bits(raw, int_bits(ty))));
+                    }
+                } else if op == Op::IconstWide {
+                    if ty != Ty::I128 {
+                        let words = view.operands(inst).constant();
+                        set(const_u64, inst, Some(iconst_word_pair(words, 0)));
+                    }
+                } else if op == Op::Null {
+                    set(const_u64, inst, Some(0));
+                } else if !matches!(op, Op::Fconst | Op::FconstWide | Op::Uninit) {
+                    continue;
+                }
+                set_flag(flags, inst, SelInstFlags::SKIP);
             }
         }
-    }
 
-    for hdr in osr_headers.as_mut_slice().iter_mut() {
-        hdr.mblk = at(sel.block_sel.mblocks(), to_idx(hdr.lir_blk), MBlock(0));
-    }
-
-    // 5. Lower every reachable LIR block in Ext-TSP `layout.order`.
-    let mut scratch_pairs = alloc::vec::Vec::new();
-    let n_ord = reachable_order.len();
-    for ord_idx in 0..n_ord {
-        let Some(&lir_b) = reachable_order.get(ord_idx) else {
-            continue;
-        };
-        let next_lir = reachable_order.get(ord_idx + 1).copied();
-        let entry_mblk = at(sel.block_sel.mblocks(), lir_b, MBlock(0));
-        sel.cur_blk = entry_mblk;
-        sel.cur_lir_blk = u32_of(lir_b).unwrap_or(0);
-        sel.cur_weight = mra_weight_for_lir_block(layout, lir_b);
-        sel.live_cmp = None;
-        sel.mfunc.begin_block(entry_mblk);
-        // The block's entry copies (parameters, the landing pad's exception pointer) are no
-        // one LIR instruction's.
-        sel.origin.mark(sel.mfunc.ops.len(), NONE_U32);
-
-        // Entry block: lower incoming register & stack parameters cleanly!
-        if lir_b == 0 {
-            let mut walk = AbiWalk::new(opts.machine.os, opts.internal_fast);
-            let mut reg_param_copies = ::alloc::vec::Vec::new();
-            let mut post_narrow = ::alloc::vec::Vec::new();
-            let mut stack_loads = ::alloc::vec::Vec::new();
-
-            for (p_inst, p_rec) in view.params(Block(0)).zip(fn_sig.params.iter()) {
-                let ty = Ty(p_rec.ty);
-                let loc = plan_argument(&mut walk, view, p_rec, Some(p_inst))?.loc();
-                if at(sel.inst_sel.use_counts(), p_inst, 0) == 0 {
-                    continue;
-                }
-                if ty == Ty::I128 {
-                    let (lo_id, hi_id) = at(sel.inst_lower.result_pairs(), p_inst, (NONE_U32, NONE_U32));
-                    let dst_lo = VReg(lo_id);
-                    let dst_hi = VReg(hi_id);
-                    match loc {
-                        AbiLoc::GprPair(r0, r1) => {
-                            reg_param_copies.push((MReg::V(dst_lo), MReg::gpr(r0)));
-                            reg_param_copies.push((MReg::V(dst_hi), MReg::gpr(r1)));
+        // Compute CFG reachability from entry block `0` (including both normal and unwind edges of
+        // `Op::Invoke`/`Op::InvokeIndirect`) BEFORE `plan_osr_loops` and `match_patterns` so:
+        // 1. Dead/unreachable blocks left in unoptimized LIR (e.g. orphaned `Cleanup` blocks under
+        //    `EmitProfile::Fast` after drop elaboration) are never lowered into `MFunc` with
+        //    0-predecessor `Op::Param` `VReg`s (`UndefinedVReg`).
+        // 2. `plan_osr_loops` runs BEFORE `match_patterns` and accounts for every non-constant OSR
+        //    cell store as a real consumer in `use_count`, preventing `match_patterns` from marking
+        //    any OSR-live instruction `SKIP` or `CMP_ALL_FUSED` (or skipping its transitive children).
+        let mut reachable_blk = ::alloc::vec![false; n_blocks];
+        if n_blocks > 0 {
+            let mut work = { alloc::vec::Vec::with_capacity(n_blocks.min(256)) };
+            set(&mut reachable_blk, 0, true);
+            work.push(Block(0));
+            let (_, constants, _, flags, _) = inst_sel.columns_mut();
+            // Verified SSA definitions dominate their uses. Every discovery path
+            // passes through the defining block first, and instructions within a
+            // block are in definition order. Block parameters start fresh pairs
+            // even on back edges, so one entry walk suffices in any layout.
+            mark_selection_blocks(
+                view,
+                &mut reachable_blk,
+                &mut work,
+                SelectionWalk::Entry(constants),
+                |blk| {
+                    for inst in view.block(blk) {
+                        if ty_at(view, inst) != Ty::I128 {
+                            continue;
                         }
-                        AbiLoc::Stack128 { off } => {
-                            stack_loads.push((dst_lo, off, MemSize::X64, 64));
-                            stack_loads.push((dst_hi, off.saturating_add(8), MemSize::X64, 64));
-                        }
-                        AbiLoc::Gpr(_) | AbiLoc::Fp(_) | AbiLoc::Stack { .. } => {
-                            return Err(refuse(Some(p_inst), "unexpected i128 entry param loc"));
-                        }
-                    }
-                    continue;
-                }
-                let dst_v = VReg(at(sel.inst_lower.val_vregs(), p_inst, NONE_U32));
-                match loc {
-                    AbiLoc::Gpr(r) => {
-                        let bits = int_bits(ty);
-                        if bits == 64 {
-                            reg_param_copies.push((MReg::V(dst_v), MReg::gpr(r)));
+                        let op = view.op(inst);
+                        let mut o = view.operands(inst);
+                        let is_q = if matches!(op, Op::Freeze | Op::Bitcast | Op::Extract) {
+                            let src = o.value();
+                            view.ty(src).is_vector()
+                                || flag_at(flags, src.index(), SelInstFlags::I128_IS_Q128, false)
+                        } else if op == Op::Select {
+                            let _cond = o.value();
+                            let t = o.value();
+                            let f = o.value();
+                            flag_at(flags, t.index(), SelInstFlags::I128_IS_Q128, false)
+                                && flag_at(flags, f.index(), SelInstFlags::I128_IS_Q128, false)
                         } else {
-                            let raw_v = sel.mfunc.alloc_vreg(VRegClass::Gpr32);
-                            reg_param_copies.push((MReg::V(raw_v), MReg::gpr(r)));
-                            post_narrow.push((dst_v, raw_v, bits));
+                            op == Op::Load
+                        };
+                        if is_q {
+                            set_flag(flags, inst, SelInstFlags::I128_IS_Q128);
                         }
                     }
-                    AbiLoc::Fp(v) => {
-                        reg_param_copies.push((MReg::V(dst_v), MReg::vec(v)));
-                    }
-                    AbiLoc::Stack { off, access } => {
-                        let size = mem_size_for_ty(access).ok_or_else(|| refuse(Some(p_inst), "invalid ABI stack access width"))?;
-                        let bits = if is_scalar_fp(ty) { 64 } else { int_bits(ty) };
-                        stack_loads.push((dst_v, off, size, bits));
-                    }
-                    AbiLoc::GprPair(_, _) | AbiLoc::Stack128 { .. } => {
-                        return Err(refuse(Some(p_inst), "unexpected pair loc for scalar param"));
+                },
+            );
+        }
+
+        let mut reachable_order = ::alloc::vec::Vec::with_capacity(layout.order().len());
+        let mut ord_pos = ::alloc::vec![NONE_U32; n_blocks];
+        for &b in layout.order().iter() {
+            if at(&reachable_blk, b, false) {
+                let pos = u32_of(reachable_order.len()).unwrap_or(NONE_U32);
+                set(&mut ord_pos, b, pos);
+                reachable_order.push(b);
+            }
+        }
+
+        // OSR cells and slot descriptors encode fixed offsets from the current SP.
+        // A dynamic frame keeps its fixed storage at X28. A poll after DynAlloca
+        // would write into the allocation and report the wrong slot addresses.
+        let has_dyn_alloca = (0..n_insts)
+            .any(|i| matches!(view.op(i), Op::DynAlloca | Op::StackSave | Op::StackRestore));
+        let (mut osr_headers, osr_live_keys, is_osr_hdr, osr_cell_off) = if emit_osr_polls
+            && !has_dyn_alloca
+        {
+            plan_osr_loops(view, &reachable_order, &ord_pos, inst_sel.inst_blocks(), &mut cursor)?
+        } else {
+            (
+                alloc::vec::Vec::new(),
+                alloc::vec::Vec::new(),
+                { alloc::vec::Vec::from_iter(core::iter::repeat_n(false, n_blocks)) },
+                { alloc::vec::Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)) },
+            )
+        };
+
+        // Rewrite machine memory-address uses after planning OSR against the original LIR. OSR
+        // cells use the original values and keep their defining chain live. SFI's software guards
+        // also use canonical addresses.
+        let addresses = if opts.machine.arch == Arch::Arm64 && opts.sfi.is_none() {
+            A64MemOperands::new(*view, osr_live_keys.as_slice())
+        } else {
+            None
+        };
+        let selected_view = addresses.as_ref().map_or(*view, |a| a.view(*view));
+        let view = &selected_view;
+        {
+            let (_, _, use_count, flags, _) = inst_sel.columns_mut();
+            for inst in 0..view.len() {
+                for_each_use(view, inst, |v| sat_inc_u32(use_count, to_idx(v), 1));
+            }
+            if addresses.is_some() {
+                for inst in 0..n_insts {
+                    if view.op(inst) == Op::Uninit {
+                        set_flag(flags, inst, SelInstFlags::SKIP);
                     }
                 }
             }
+        }
 
-            if !reg_param_copies.is_empty() {
-                emit_parallel_copy(&mut sel.mfunc, &reg_param_copies)?;
+        // Account for every non-constant OSR cell store as a real use BEFORE `match_patterns` runs so
+        // no pattern can fold, fuse (`CMP_ALL_FUSED`), or elide (`SKIP` / `use_count == 0`) an
+        // OSR-live instruction (or leave its transitive children skipped).
+        if !osr_headers.is_empty() {
+            let (_, const_u64, use_count, _, _) = inst_sel.columns_mut();
+            for inst in 0..n_insts {
+                if at(osr_cell_off.as_slice(), inst, NONE_U32) != NONE_U32
+                    && at(const_u64, inst, None).is_none()
+                    && !matches!(view.op(inst), Op::Fconst | Op::FconstWide | Op::Uninit)
+                {
+                    sat_inc_u32(use_count, inst, 1);
+                }
             }
-            for &(dst_v, raw_v, bits) in post_narrow.iter() {
-                let Ok(()) = emit_narrow_copy(
-                    &mut MFuncRefSink::new(&mut sel.mfunc), dst_v, MReg::V(raw_v), bits,
-                );
-            }
-            for &(dst_v, caller_off, size, bits) in stack_loads.iter() {
-                sel.incoming_stack_params.push(IncomingStackParam { caller_off, size });
-                let needs_mask = !size.is_fp_or_vec() && bits < 64 && (bits < 32 || size == MemSize::X64);
-                let short = size == MemSize::D64
-                    && sel.mfunc.vreg_class().get(to_idx(dst_v.0)) == Some(&VRegClass::Vec128);
-                let load_dst = if needs_mask {
-                    sel.mfunc.alloc_vreg(VRegClass::Gpr32)
-                } else if short {
-                    sel.mfunc.alloc_vreg(VRegClass::Fp64)
+        }
+
+        match_patterns(
+            view,
+            &mut inst_sel,
+            slot_off.as_slice(),
+            opts.machine.features & Machine::DOTPROD != 0,
+        );
+
+        // 4. Create `MFunc`, pre-allocate entry `MBlock`s and block-parameter `VReg`s.
+        let fn_sig = view.sig(SigId(view.head.sig));
+        let entry_carry = Conv::from_byte(fn_sig.conv) == Some(Conv::BlazeResult);
+        let mut ret_gpr_mask: u32 = 0;
+        let mut ret_fp_mask: u32 = 0;
+        {
+            let mut gr: u8 = 0;
+            let mut fr: u8 = 0;
+            for r in fn_sig.register_returns(entry_carry) {
+                let ty = Ty(r.ty);
+                if ty == Ty::I128 {
+                    ret_gpr_mask |= (1u32 << u32::from(gr)) | (1u32 << u32::from(gr + 1));
+                    gr += 2;
+                } else if is_scalar_fp(ty) || ty.is_vector() {
+                    ret_fp_mask |= 1u32 << u32::from(fr);
+                    fr += 1;
                 } else {
-                    dst_v
-                };
-                // Placeholder `[SP, #0]` with `PINNED` — patched to `[SP, #frame_size + caller_off]`
-                // in `insert_prologue_epilogue` once final `frame_size` is known!
-                sel.push_op(
-                    MOp::Ldr {
-                        dst: MReg::V(load_dst),
-                        addr: AddrMode::BaseOff { base: MReg::SP, off: 0 },
-                        size,
-                        signed: false,
-                    },
-                    MInstFlags::MEM_READ.union(MInstFlags::PINNED),
-                );
-                if short {
-                    push_vec_alu(&mut sel.mfunc, dst_v, VecAluOp::Mov, MReg::V(load_dst), None, 0);
-                } else if needs_mask {
+                    ret_gpr_mask |= 1u32 << u32::from(gr);
+                    gr += 1;
+                }
+            }
+        }
+
+        let mut mfunc = MFunc::with_full_capacity(
+            MFuncOpts {
+                os: opts.machine.os,
+                is_ssa: true,
+                ret_live_gprs: (DEFAULT_RET_LIVE_GPRS & !0xff) | ret_gpr_mask,
+            },
+            n_insts.saturating_mul(2).saturating_add(n_blocks.saturating_mul(2)).saturating_add(32),
+            n_blocks.saturating_add(n_blocks / 4).saturating_add(8),
+            n_insts / 8,
+            n_insts.saturating_add(n_blocks),
+            n_blocks.saturating_mul(2),
+        );
+        mfunc.ret_live_fps = ret_fp_mask;
+
+        // Identify unwind landing blocks and all blocks reachable from `Cleanup | Terminate` via
+        // ordinary edges (`is_cleanup`: calls inside cleanup code get NO unwind row).
+        let mut block_sel =
+            BlockSelSoa::filled(BlockSelRow { mblock: MBlock(0), is_cleanup: false }, n_blocks);
+        let has_landing_blocks = mark_cleanup_blocks(view, block_sel.is_cleanups_mut(), |b| {
+            at(&reachable_blk, b, false)
+        })?;
+
+        // Implicit Tail-Call Optimization (`r = call f(args); return r` -> `b f` / `br x9`):
+        // enabled under standard C ABI when local stack slots provably do not escape, including
+        // fast-mode `DirectBl` export wrappers (turning tiny wrappers into a single `b target`).
+        if (!opts.fast_mode || opts.call_mode == CallMode::DirectBl)
+            && !opts.internal_fast
+            && !opts.preserve_all_cold
+            && opts.sfi.is_none()
+            && !has_landing_blocks
+            && (0..n_insts).any(|i| matches!(view.op(i), Op::Call | Op::CallIndirect))
+        {
+            let emit_os = super::to_pass_os(opts.machine)?;
+            let tail_calls = super::release_opts::detect_tail_calls(
+                view,
+                opts.call_mode == CallMode::DirectBl,
+                emit_os,
+            );
+            let flags = inst_sel.flags_mut();
+            for inst in 0..n_insts {
+                if !tail_calls.as_slice().get(inst).copied().unwrap_or(false) {
+                    continue;
+                }
+                if !matches!(view.op(inst), Op::Call | Op::CallIndirect) {
+                    continue;
+                }
+                if u32_of(inst).is_some_and(|i| opts.internal_fast_calls.binary_search(&i).is_ok())
+                {
+                    continue;
+                }
+                if inst + 1 < n_insts
+                    && view.op(inst + 1) == Op::Return
+                    && at(osr_cell_off.as_slice(), inst, NONE_U32) == NONE_U32
+                {
+                    set_flag(flags, inst, SelInstFlags::IMPLICIT_TAIL_CALL);
+                    set_flag(flags, inst + 1, SelInstFlags::SKIP);
+                }
+            }
+        }
+
+        let spill_base_off = align_up_u32(cursor, 16)
+            .ok_or(TierError::TooLarge { tier: TIER, what: "stack frame" })?;
+
+        let mut data_relro_off = ::alloc::vec![None; view.datas.len()];
+        let mut call_ret_vregs = ::alloc::vec::Vec::new();
+        let mut deferred_splits = ::alloc::vec::Vec::new();
+        let mut deferred_pairs = ::alloc::vec::Vec::new();
+        let mut deferred_osr_stores = ::alloc::vec::Vec::new();
+
+        let mut sel = Selector {
+            view,
+            entry_carry,
+            names,
+            opts,
+            mfunc,
+            origin: LirOrigin {
+                rows: {
+                    alloc::vec::Vec::with_capacity(
+                        n_insts.saturating_add(n_blocks).saturating_add(1),
+                    )
+                },
+            },
+            targets: TargetTable::new(),
+            relro: RelroData::new(),
+            data_relro_off: &mut data_relro_off,
+            trap_kinds: alloc::vec::Vec::new(),
+            unwind_entries: alloc::vec::Vec::new(),
+            sole_switch_default: crate::pass::frame::sole_switch_defaults(*view),
+            block_weights: { alloc::vec::Vec::with_capacity(n_blocks.saturating_mul(2)) },
+            incoming_stack_params: alloc::vec::Vec::new(),
+            block_sel: &mut block_sel,
+            inst_sel: &mut inst_sel,
+            inst_lower: &mut inst_lower,
+            call_ret_vregs: &mut call_ret_vregs,
+            slot_off,
+            byval_base_off,
+            outgoing_args_bytes,
+            cur_blk: MBlock(0),
+            cur_lir_blk: 0,
+            cur_weight: 1,
+            next_vflag: 0,
+            block_vec16_consts: alloc::vec::Vec::new(),
+            live_cmp: None,
+            deferred_splits: &mut deferred_splits,
+            deferred_pairs: &mut deferred_pairs,
+            deferred_osr_stores: &mut deferred_osr_stores,
+            ord_pos: &ord_pos,
+            is_osr_hdr,
+            osr_cell_off,
+            osr_poll_target: None,
+            div_zero_trap_blk: None,
+            div_ovf_trap_blk: None,
+            has_calls: has_landing_blocks,
+            has_landing_blocks,
+            has_dyn_alloca,
+        };
+
+        for b in 0..n_blocks {
+            if !at(&reachable_blk, b, false) {
+                continue;
+            }
+            let align16 = layout.is_loop_hdr().get(b).copied().unwrap_or(false)
+                || at(sel.is_osr_hdr.as_slice(), b, false);
+            let weight = mra_weight_for_lir_block(layout, b);
+            let mblk = sel.new_mblock(align16, weight);
+            set(sel.block_sel.mblocks_mut(), b, mblk);
+
+            // Pre-allocate one SSA `VReg` (or `Gpr64` pair for `Ty::I128` block phis) per LIR `Op::Param`.
+            let b_u32 = u32_of(b).unwrap_or(0);
+            for p_inst in view.params(Block(b_u32)) {
+                let ty = ty_at(view, p_inst);
+                if ty == Ty::I128 {
+                    let _ = sel.alloc_i128_pair(p_inst);
+                } else {
+                    let _ = sel.alloc_res_vreg(p_inst, ty);
+                }
+            }
+        }
+
+        for hdr in osr_headers.as_mut_slice().iter_mut() {
+            hdr.mblk = at(sel.block_sel.mblocks(), to_idx(hdr.lir_blk), MBlock(0));
+        }
+
+        // 5. Lower every reachable LIR block in Ext-TSP `layout.order`.
+        let mut scratch_pairs = alloc::vec::Vec::new();
+        let n_ord = reachable_order.len();
+        for ord_idx in 0..n_ord {
+            let Some(&lir_b) = reachable_order.get(ord_idx) else {
+                continue;
+            };
+            let next_lir = reachable_order.get(ord_idx + 1).copied();
+            let entry_mblk = at(sel.block_sel.mblocks(), lir_b, MBlock(0));
+            sel.cur_blk = entry_mblk;
+            sel.cur_lir_blk = u32_of(lir_b).unwrap_or(0);
+            sel.cur_weight = mra_weight_for_lir_block(layout, lir_b);
+            sel.live_cmp = None;
+            sel.mfunc.begin_block(entry_mblk);
+            // The block's entry copies (parameters, the landing pad's exception pointer) are no
+            // one LIR instruction's.
+            sel.origin.mark(sel.mfunc.ops.len(), NONE_U32);
+
+            // Entry block: lower incoming register & stack parameters cleanly!
+            if lir_b == 0 {
+                let mut walk = AbiWalk::new(opts.machine.os, opts.internal_fast);
+                let mut reg_param_copies = ::alloc::vec::Vec::new();
+                let mut post_narrow = ::alloc::vec::Vec::new();
+                let mut stack_loads = ::alloc::vec::Vec::new();
+
+                for (p_inst, p_rec) in view.params(Block(0)).zip(fn_sig.params.iter()) {
+                    let ty = Ty(p_rec.ty);
+                    let loc = plan_argument(&mut walk, view, p_rec, Some(p_inst))?.loc();
+                    if at(sel.inst_sel.use_counts(), p_inst, 0) == 0 {
+                        continue;
+                    }
+                    if ty == Ty::I128 {
+                        let (lo_id, hi_id) =
+                            at(sel.inst_lower.result_pairs(), p_inst, (NONE_U32, NONE_U32));
+                        let dst_lo = VReg(lo_id);
+                        let dst_hi = VReg(hi_id);
+                        match loc {
+                            AbiLoc::GprPair(r0, r1) => {
+                                reg_param_copies.push((MReg::V(dst_lo), MReg::gpr(r0)));
+                                reg_param_copies.push((MReg::V(dst_hi), MReg::gpr(r1)));
+                            }
+                            AbiLoc::Stack128 { off } => {
+                                stack_loads.push((dst_lo, off, MemSize::X64, 64));
+                                stack_loads.push((dst_hi, off.saturating_add(8), MemSize::X64, 64));
+                            }
+                            AbiLoc::Gpr(_) | AbiLoc::Fp(_) | AbiLoc::Stack { .. } => {
+                                return Err(refuse(
+                                    Some(p_inst),
+                                    "unexpected i128 entry param loc",
+                                ));
+                            }
+                        }
+                        continue;
+                    }
+                    let dst_v = VReg(at(sel.inst_lower.val_vregs(), p_inst, NONE_U32));
+                    match loc {
+                        AbiLoc::Gpr(r) => {
+                            let bits = int_bits(ty);
+                            if bits == 64 {
+                                reg_param_copies.push((MReg::V(dst_v), MReg::gpr(r)));
+                            } else {
+                                let raw_v = sel.mfunc.alloc_vreg(VRegClass::Gpr32);
+                                reg_param_copies.push((MReg::V(raw_v), MReg::gpr(r)));
+                                post_narrow.push((dst_v, raw_v, bits));
+                            }
+                        }
+                        AbiLoc::Fp(v) => {
+                            reg_param_copies.push((MReg::V(dst_v), MReg::vec(v)));
+                        }
+                        AbiLoc::Stack { off, access } => {
+                            let size = mem_size_for_ty(access).ok_or_else(|| {
+                                refuse(Some(p_inst), "invalid ABI stack access width")
+                            })?;
+                            let bits = if is_scalar_fp(ty) { 64 } else { int_bits(ty) };
+                            stack_loads.push((dst_v, off, size, bits));
+                        }
+                        AbiLoc::GprPair(_, _) | AbiLoc::Stack128 { .. } => {
+                            return Err(refuse(
+                                Some(p_inst),
+                                "unexpected pair loc for scalar param",
+                            ));
+                        }
+                    }
+                }
+
+                if !reg_param_copies.is_empty() {
+                    emit_parallel_copy(&mut sel.mfunc, &reg_param_copies)?;
+                }
+                for &(dst_v, raw_v, bits) in post_narrow.iter() {
                     let Ok(()) = emit_narrow_copy(
-                        &mut MFuncRefSink::new(&mut sel.mfunc), dst_v, MReg::V(load_dst), bits,
+                        &mut MFuncRefSink::new(&mut sel.mfunc),
+                        dst_v,
+                        MReg::V(raw_v),
+                        bits,
                     );
                 }
-            }
-        }
-
-        let b_u32 = u32_of(lir_b).unwrap_or(0);
-        let is_landing = view.block_kind(Block(b_u32)).is_landing();
-        if is_landing {
-            let params = view.params(Block(b_u32));
-            if params.len() == 1 {
-                let p_inst = params.start;
-                if at(sel.inst_sel.use_counts(), p_inst, 0) > 0 {
-                    let dst_v = VReg(at(sel.inst_lower.val_vregs(), p_inst, NONE_U32));
-                    sel.mfunc.push_parallel_copy(&[(MReg::V(dst_v), MReg::gpr(0))], MInstFlags::NONE);
-                }
-            }
-        }
-
-        // Record block-parameter OSR cells at block entry (covers entry params and outer-loop
-        // header params live into inner loops).
-        if !osr_headers.is_empty() {
-            for p_inst in view.params(Block(b_u32)) {
-                let cell_off = at(sel.osr_cell_off.as_slice(), p_inst, NONE_U32);
-                if cell_off != NONE_U32 {
-                    let v = at(sel.inst_lower.val_vregs(), p_inst, NONE_U32);
-                    if v != NONE_U32 && at(sel.inst_sel.use_counts(), p_inst, 0) > 0 {
-                        let ty = ty_at(view, p_inst);
-                        sel.emit_store_osr_cell(cell_off, MReg::V(VReg(v)), ty);
+                for &(dst_v, caller_off, size, bits) in stack_loads.iter() {
+                    sel.incoming_stack_params.push(IncomingStackParam { caller_off, size });
+                    let needs_mask =
+                        !size.is_fp_or_vec() && bits < 64 && (bits < 32 || size == MemSize::X64);
+                    let short = size == MemSize::D64
+                        && sel.mfunc.vreg_class().get(to_idx(dst_v.0)) == Some(&VRegClass::Vec128);
+                    let load_dst = if needs_mask {
+                        sel.mfunc.alloc_vreg(VRegClass::Gpr32)
+                    } else if short {
+                        sel.mfunc.alloc_vreg(VRegClass::Fp64)
+                    } else {
+                        dst_v
+                    };
+                    // Placeholder `[SP, #0]` with `PINNED` — patched to `[SP, #frame_size + caller_off]`
+                    // in `insert_prologue_epilogue` once final `frame_size` is known!
+                    sel.push_op(
+                        MOp::Ldr {
+                            dst: MReg::V(load_dst),
+                            addr: AddrMode::BaseOff { base: MReg::SP, off: 0 },
+                            size,
+                            signed: false,
+                        },
+                        MInstFlags::MEM_READ.union(MInstFlags::PINNED),
+                    );
+                    if short {
+                        push_vec_alu(
+                            &mut sel.mfunc,
+                            dst_v,
+                            VecAluOp::Mov,
+                            MReg::V(load_dst),
+                            None,
+                            0,
+                        );
+                    } else if needs_mask {
+                        let Ok(()) = emit_narrow_copy(
+                            &mut MFuncRefSink::new(&mut sel.mfunc),
+                            dst_v,
+                            MReg::V(load_dst),
+                            bits,
+                        );
                     }
                 }
             }
-        }
 
-        let range = view.block(Block(b_u32));
-        let start_inst = view.params(Block(b_u32)).end;
-        for inst in start_inst..range.end {
-            sel.origin.mark(sel.mfunc.ops.len(), u32_of(inst).unwrap_or(NONE_U32));
-            sel.lower_inst(inst, next_lir, &mut scratch_pairs)?;
-            // `Op::Invoke` / `Op::InvokeIndirect` terminate `cur_blk` with `B normal_mblk`, so
-            // `lower_call` already emitted their OSR cell store before that terminator.
-            if !osr_headers.is_empty() && !matches!(view.op(inst), Op::Invoke | Op::InvokeIndirect) {
-                let cell_off = at(sel.osr_cell_off.as_slice(), inst, NONE_U32);
-                if cell_off != NONE_U32 {
-                    let ty = ty_at(view, inst);
-                    let sr = sel.get_val(Value(u32_of(inst).unwrap_or(0)), !is_scalar_fp(ty));
-                    sel.emit_store_osr_cell(cell_off, sr, ty);
+            let b_u32 = u32_of(lir_b).unwrap_or(0);
+            let is_landing = view.block_kind(Block(b_u32)).is_landing();
+            if is_landing {
+                let params = view.params(Block(b_u32));
+                if params.len() == 1 {
+                    let p_inst = params.start;
+                    if at(sel.inst_sel.use_counts(), p_inst, 0) > 0 {
+                        let dst_v = VReg(at(sel.inst_lower.val_vregs(), p_inst, NONE_U32));
+                        sel.mfunc.push_parallel_copy(
+                            &[(MReg::V(dst_v), MReg::gpr(0))],
+                            MInstFlags::NONE,
+                        );
+                    }
                 }
             }
-        }
 
-        sel.mfunc.end_block(sel.cur_blk);
-        if is_landing {
-            // Pin the first non-ParallelCopy instruction of the landing block so `mopt` never
-            // folds away or empties the landing pad target.
-            let lp_range = sel.mfunc.block_inst_range(entry_mblk);
-            for mi in lp_range {
-                if sel.mfunc.ops.get(mi).is_some_and(|op| !matches!(op, MOp::ParallelCopy { .. })) {
-                    { 
-                        if let Some(fl) = sel.mfunc.flags.get_mut(mi) {
-                            *fl = fl.union(MInstFlags::PINNED);
+            // Record block-parameter OSR cells at block entry (covers entry params and outer-loop
+            // header params live into inner loops).
+            if !osr_headers.is_empty() {
+                for p_inst in view.params(Block(b_u32)) {
+                    let cell_off = at(sel.osr_cell_off.as_slice(), p_inst, NONE_U32);
+                    if cell_off != NONE_U32 {
+                        let v = at(sel.inst_lower.val_vregs(), p_inst, NONE_U32);
+                        if v != NONE_U32 && at(sel.inst_sel.use_counts(), p_inst, 0) > 0 {
+                            let ty = ty_at(view, p_inst);
+                            sel.emit_store_osr_cell(cell_off, MReg::V(VReg(v)), ty);
                         }
                     }
-                    break;
+                }
+            }
+
+            let range = view.block(Block(b_u32));
+            let start_inst = view.params(Block(b_u32)).end;
+            for inst in start_inst..range.end {
+                sel.origin.mark(sel.mfunc.ops.len(), u32_of(inst).unwrap_or(NONE_U32));
+                sel.lower_inst(inst, next_lir, &mut scratch_pairs)?;
+                // `Op::Invoke` / `Op::InvokeIndirect` terminate `cur_blk` with `B normal_mblk`, so
+                // `lower_call` already emitted their OSR cell store before that terminator.
+                if !osr_headers.is_empty()
+                    && !matches!(view.op(inst), Op::Invoke | Op::InvokeIndirect)
+                {
+                    let cell_off = at(sel.osr_cell_off.as_slice(), inst, NONE_U32);
+                    if cell_off != NONE_U32 {
+                        let ty = ty_at(view, inst);
+                        let sr = sel.get_val(Value(u32_of(inst).unwrap_or(0)), !is_scalar_fp(ty));
+                        sel.emit_store_osr_cell(cell_off, sr, ty);
+                    }
+                }
+            }
+
+            sel.mfunc.end_block(sel.cur_blk);
+            if is_landing {
+                // Pin the first non-ParallelCopy instruction of the landing block so `mopt` never
+                // folds away or empties the landing pad target.
+                let lp_range = sel.mfunc.block_inst_range(entry_mblk);
+                for mi in lp_range {
+                    if sel
+                        .mfunc
+                        .ops
+                        .get(mi)
+                        .is_some_and(|op| !matches!(op, MOp::ParallelCopy { .. }))
+                    {
+                        {
+                            if let Some(fl) = sel.mfunc.flags.get_mut(mi) {
+                                *fl = fl.union(MInstFlags::PINNED);
+                            }
+                        }
+                        break;
+                    }
                 }
             }
         }
-    }
 
-    // 6. Emit deferred non-fallthrough `Br` edge-split blocks at the tail (no one LIR
-    // instruction's code, nor are the trap blocks after them).
-    sel.origin.mark(sel.mfunc.ops.len(), NONE_U32);
-    let n_splits = sel.deferred_splits.len();
-    let mut os = 0usize;
-    let mut ps = 0usize;
-    for si in 0..n_splits {
-        let sp = *sel.deferred_splits.get(si)
-            .ok_or_else(|| refuse(None, "missing deferred split"))?;
-        sel.mfunc.begin_block(sp.split_blk);
-        sel.cur_blk = sp.split_blk;
-        sel.live_cmp = None;
-        let oe = os.checked_add(usize::from(sp.osr_store_len))
-            .filter(|&end| end <= sel.deferred_osr_stores.len())
-            .ok_or_else(|| refuse(None, "invalid deferred OSR store range"))?;
-        for k in os..oe {
-            let st = *sel.deferred_osr_stores.get(k)
-                .ok_or_else(|| refuse(None, "missing deferred OSR store"))?;
-            sel.emit_store_osr_cell(st.cell_off, st.src, st.ty);
+        // 6. Emit deferred non-fallthrough `Br` edge-split blocks at the tail (no one LIR
+        // instruction's code, nor are the trap blocks after them).
+        sel.origin.mark(sel.mfunc.ops.len(), NONE_U32);
+        let n_splits = sel.deferred_splits.len();
+        let mut os = 0usize;
+        let mut ps = 0usize;
+        for si in 0..n_splits {
+            let sp = *sel
+                .deferred_splits
+                .get(si)
+                .ok_or_else(|| refuse(None, "missing deferred split"))?;
+            sel.mfunc.begin_block(sp.split_blk);
+            sel.cur_blk = sp.split_blk;
+            sel.live_cmp = None;
+            let oe = os
+                .checked_add(usize::from(sp.osr_store_len))
+                .filter(|&end| end <= sel.deferred_osr_stores.len())
+                .ok_or_else(|| refuse(None, "invalid deferred OSR store range"))?;
+            for k in os..oe {
+                let st = *sel
+                    .deferred_osr_stores
+                    .get(k)
+                    .ok_or_else(|| refuse(None, "missing deferred OSR store"))?;
+                sel.emit_store_osr_cell(st.cell_off, st.src, st.ty);
+            }
+            os = oe;
+            if sp.copy_len != 0 {
+                let end = ps
+                    .checked_add(usize::from(sp.copy_len))
+                    .ok_or_else(|| refuse(None, "deferred parallel copy offset overflow"))?;
+                let pairs = sel
+                    .deferred_pairs
+                    .get(ps..end)
+                    .ok_or_else(|| refuse(None, "invalid deferred parallel copy range"))?;
+                emit_parallel_copy(&mut sel.mfunc, pairs)?;
+                ps = end;
+            }
+            if sp.emit_osr_poll {
+                sel.emit_osr_poll()?;
+            }
+            sel.mfunc.push_inst(MOp::B { target: sp.target_blk }, MInstFlags::TERMINATOR);
+            sel.mfunc.end_block(sp.split_blk);
         }
-        os = oe;
-        if sp.copy_len != 0 {
-            let end = ps.checked_add(usize::from(sp.copy_len))
-                .ok_or_else(|| refuse(None, "deferred parallel copy offset overflow"))?;
-            let pairs = sel.deferred_pairs.get(ps..end)
-                .ok_or_else(|| refuse(None, "invalid deferred parallel copy range"))?;
-            emit_parallel_copy(&mut sel.mfunc, pairs)?;
-            ps = end;
-        }
-        if sp.emit_osr_poll {
-            sel.emit_osr_poll()?;
-        }
-        sel.mfunc.push_inst(MOp::B { target: sp.target_blk }, MInstFlags::TERMINATOR);
-        sel.mfunc.end_block(sp.split_blk);
-    }
 
-    // 7. Emit lazily created cold div-by-zero / div-overflow trap blocks at the very tail.
-    for (trap, imm) in division_traps(sel.div_zero_trap_blk, sel.div_ovf_trap_blk) {
-        if let Some(blk) = trap {
-            sel.mfunc.begin_block(blk);
-            sel.mfunc.push_inst(
-                MOp::Brk { imm },
-                MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP).union(MInstFlags::COLD),
-            );
-            sel.mfunc.end_block(blk);
+        // 7. Emit lazily created cold div-by-zero / div-overflow trap blocks at the very tail.
+        for (trap, imm) in division_traps(sel.div_zero_trap_blk, sel.div_ovf_trap_blk) {
+            if let Some(blk) = trap {
+                sel.mfunc.begin_block(blk);
+                sel.mfunc.push_inst(
+                    MOp::Brk { imm },
+                    MInstFlags::TERMINATOR.union(MInstFlags::MAY_TRAP).union(MInstFlags::COLD),
+                );
+                sel.mfunc.end_block(blk);
+            }
         }
-    }
 
-    if sel.unwind_entries.is_empty() {
-        sel.mfunc.rebuild_cfg();
-    } else {
-        add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice());
-    }
+        if sel.unwind_entries.is_empty() {
+            sel.mfunc.rebuild_cfg();
+        } else {
+            add_unwind_cfg_edges(&mut sel.mfunc, sel.unwind_entries.as_slice());
+        }
 
-    Ok(SelectOut {
-        mfunc: sel.mfunc,
-        origin: sel.origin,
-        targets: sel.targets,
-        relro: sel.relro,
-        trap_kinds: sel.trap_kinds,
-        unwind_entries: sel.unwind_entries,
-        block_weights: sel.block_weights,
-        incoming_stack_params: sel.incoming_stack_params,
-        slot_off: sel.slot_off,
-        osr_headers,
-        osr_live_keys,
-        osr_cell_off: sel.osr_cell_off,
-        osr_poll_target: sel.osr_poll_target,
-        spill_base_off,
-        most_slot_align,
-        has_calls: sel.has_calls,
-        has_landing_blocks: sel.has_landing_blocks,
-        has_dyn_alloca: sel.has_dyn_alloca,
-        uses_fp: most_slot_align > 16 || sel.has_dyn_alloca,
-        ret_gpr_mask,
-        ret_fp_mask,
-    })
+        Ok(SelectOut {
+            mfunc: sel.mfunc,
+            origin: sel.origin,
+            targets: sel.targets,
+            relro: sel.relro,
+            trap_kinds: sel.trap_kinds,
+            unwind_entries: sel.unwind_entries,
+            block_weights: sel.block_weights,
+            incoming_stack_params: sel.incoming_stack_params,
+            slot_off: sel.slot_off,
+            osr_headers,
+            osr_live_keys,
+            osr_cell_off: sel.osr_cell_off,
+            osr_poll_target: sel.osr_poll_target,
+            spill_base_off,
+            most_slot_align,
+            has_calls: sel.has_calls,
+            has_landing_blocks: sel.has_landing_blocks,
+            has_dyn_alloca: sel.has_dyn_alloca,
+            uses_fp: most_slot_align > 16 || sel.has_dyn_alloca,
+            ret_gpr_mask,
+            ret_fp_mask,
+        })
     })()
 }
 
@@ -12916,7 +14312,11 @@ pub(super) fn mark_cleanup_blocks(
     let mut work = alloc::vec::Vec::new();
     for (b, mark) in marked.iter_mut().enumerate() {
         if reachable(b) {
-            let block = Block(u32_of(b).ok_or(TierError::TooLarge { tier: TIER, what: "LIR block index exceeds u32" })?);
+            let block =
+                Block(u32_of(b).ok_or(TierError::TooLarge {
+                    tier: TIER,
+                    what: "LIR block index exceeds u32",
+                })?);
             let kind = view.block_kind(block);
             has_landing |= kind.is_landing();
             if matches!(kind, BlockKind::Cleanup | BlockKind::Terminate) {
@@ -12944,7 +14344,9 @@ fn mark_selection_blocks(
         let mut visit = |next: Block| {
             if !at(marked, next.index(), true) {
                 set(marked, next.index(), true);
-                {  work.push(next); }
+                {
+                    work.push(next);
+                }
             }
         };
         if op == Op::Jump {
@@ -13078,14 +14480,14 @@ fn add_unwind_cfg_edges(
     let mut s_total: u32 = 0;
     let mut p_total: u32 = 0;
     for b in 0..n_blocks {
-        { 
+        {
             succ_off.push(s_total);
             pred_off.push(p_total);
         }
         s_total = s_total.saturating_add(at(succ_counts.as_slice(), b, 0));
         p_total = p_total.saturating_add(at(pred_counts.as_slice(), b, 0));
     }
-    { 
+    {
         succ_off.push(s_total);
         pred_off.push(p_total);
     }
@@ -13139,7 +14541,7 @@ fn add_unwind_cfg_edges(
     }
 
     // The guards now own and release the previous CFG buffers.
-    { 
+    {
         core::mem::swap(&mut func.block_succs_off, &mut succ_off);
         core::mem::swap(&mut func.block_succs_data, &mut succ_data);
         core::mem::swap(&mut func.block_preds_off, &mut pred_off);
@@ -13160,7 +14562,10 @@ pub(super) fn bind_call_clobbers(
         let range = func.block_inst_range(blk);
         for i in range {
             let is_call = func.flags.get(i).is_some_and(|fl| fl.contains(MInstFlags::CALL))
-                || func.ops.get(i).is_some_and(|op| matches!(op, MOp::Bl | MOp::BExt | MOp::Blr { .. }));
+                || func
+                    .ops
+                    .get(i)
+                    .is_some_and(|op| matches!(op, MOp::Bl | MOp::BExt | MOp::Blr { .. }));
             if is_call {
                 let mut found_mask: Option<u64> = None;
                 let mut cur_note = func.note_idx.get(i).copied().unwrap_or(NO_NOTE);
@@ -13242,7 +14647,7 @@ fn layout_saves(
         let mut remaining = regs.iter().copied();
         while let Some(r) = remaining.next() {
             let second = remaining.next();
-            { 
+            {
                 entries.push(SaveEntry { first: r, second, off: cursor, size });
             }
             cursor = cursor
@@ -13324,12 +14729,7 @@ fn push_page_sub(func: &mut MFunc, reg: MReg) {
 
 /// Emits `sub sp, sp, #bytes` with inline 4 KiB stack-guard probing whenever `total_drop > PROBE_STEP`.
 /// Returns the active entry block (identical to `cur_blk` unless a multi-page probe loop block was added).
-fn push_sp_sub_probed(
-    func: &mut MFunc,
-    cur_blk: MBlock,
-    bytes: u32,
-    total_drop: u32,
-) -> MBlock {
+fn push_sp_sub_probed(func: &mut MFunc, cur_blk: MBlock, bytes: u32, total_drop: u32) -> MBlock {
     if bytes == 0 {
         return cur_blk;
     }
@@ -13391,11 +14791,7 @@ fn fits_pair_off(off: u32, size: MemSize) -> Option<i16> {
         return None;
     }
     let scaled = off / bytes;
-    if scaled <= 63 {
-        i16::try_from(off).ok()
-    } else {
-        None
-    }
+    if scaled <= 63 { i16::try_from(off).ok() } else { None }
 }
 
 /// A fixed SP offset leaves SP unchanged. Canonical unwind pairs instead
@@ -13409,15 +14805,31 @@ fn push_frame_pair(
     restore: bool,
 ) {
     let (op, flags) = if restore {
-        (MOp::Ldp {
-            dst0: first, dst1: second, base: MReg::SP, off: fixed_off.unwrap_or(16),
-            size, post_idx: fixed_off.is_none(), pre_idx: false,
-        }, MInstFlags::MEM_READ)
+        (
+            MOp::Ldp {
+                dst0: first,
+                dst1: second,
+                base: MReg::SP,
+                off: fixed_off.unwrap_or(16),
+                size,
+                post_idx: fixed_off.is_none(),
+                pre_idx: false,
+            },
+            MInstFlags::MEM_READ,
+        )
     } else {
-        (MOp::Stp {
-            src0: first, src1: second, base: MReg::SP, off: fixed_off.unwrap_or(-16),
-            size, post_idx: false, pre_idx: fixed_off.is_none(),
-        }, MInstFlags::MEM_WRITE)
+        (
+            MOp::Stp {
+                src0: first,
+                src1: second,
+                base: MReg::SP,
+                off: fixed_off.unwrap_or(-16),
+                size,
+                post_idx: false,
+                pre_idx: fixed_off.is_none(),
+            },
+            MInstFlags::MEM_WRITE,
+        )
     };
     func.push_inst(op, flags.union(MInstFlags::PINNED));
 }
@@ -13457,7 +14869,14 @@ fn emit_unwind_pairs(func: &mut MFunc, frame: &blaze_code::unwind::Frame, restor
     if !restore {
         push_frame_pair(func, fp, lr, MemSize::X64, None, false);
         func.push_inst(
-            MOp::AddImm { dst: fp, rn: MReg::SP, imm12: 0, shift12: false, wide: true, sets_flags: false },
+            MOp::AddImm {
+                dst: fp,
+                rn: MReg::SP,
+                imm12: 0,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
             MInstFlags::PINNED,
         );
     }
@@ -13494,7 +14913,10 @@ fn is_frame_exit(op: MOp, flags: MInstFlags) -> bool {
 
 /// Inserts exact callee-saved `Stp`/`Ldp` + `SP` prologue/epilogue and patches incoming stack-arg
 /// loads to `[SP, #frame_size + caller_off]`, preserving every attached `MNote` chain.
-#[expect(clippy::too_many_arguments, reason = "explicit AAPCS64 frame/prologue parameters shared by misel and direct_isel")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit AAPCS64 frame/prologue parameters shared by misel and direct_isel"
+)]
 pub(super) fn insert_prologue_epilogue(
     func: &mut MFunc,
     mra_out: &MRaOut,
@@ -13531,11 +14953,15 @@ pub(super) fn insert_prologue_epilogue(
         }
         if !has_calls {
             if (touched_gprs & (1u32 << 29)) != 0 {
-                { gprs_to_save.push(29); }
+                {
+                    gprs_to_save.push(29);
+                }
                 saved_gpr_mask |= 1u32 << 29;
             }
             if (touched_gprs & (1u32 << 30)) != 0 {
-                { gprs_to_save.push(30); }
+                {
+                    gprs_to_save.push(30);
+                }
                 saved_gpr_mask |= 1u32 << 30;
             }
         }
@@ -13558,7 +14984,9 @@ pub(super) fn insert_prologue_epilogue(
             for r in [29u8, 30u8] {
                 let bit = 1u32 << u32::from(r);
                 if (mra_out.used_callee_saved_gprs & bit) != 0 {
-                    { gprs_to_save.push(r); }
+                    {
+                        gprs_to_save.push(r);
+                    }
                     saved_gpr_mask |= bit;
                 }
             }
@@ -13605,20 +15033,38 @@ pub(super) fn insert_prologue_epilogue(
                     canonical_saved_gpr_mask |= 1u32 << u32::from(r);
                 }
             }
-            layout_saves(&mut save_entries, saved_base, extra_gprs.as_slice(), fps_to_save.as_slice(), MemSize::Q128)?
+            layout_saves(
+                &mut save_entries,
+                saved_base,
+                extra_gprs.as_slice(),
+                fps_to_save.as_slice(),
+                MemSize::Q128,
+            )?
         } else {
             align_up_u32(saved_base, 16)
                 .ok_or(TierError::TooLarge { tier: TIER, what: "stack frame" })?
         };
-        let saved = saved_mask(canonical_saved_gpr_mask, if preserve_all_cold { saved_fp_mask } else { d_regs });
+        let saved = saved_mask(
+            canonical_saved_gpr_mask,
+            if preserve_all_cold { saved_fp_mask } else { d_regs },
+        );
         let frame = blaze_code::unwind::Frame { x_pairs, d_pairs };
         let layout = FrameLayout::framed(frame, local_bytes, most_slot_align.saturating_sub(16))?;
         (layout, local_bytes, saved)
     } else {
         let fp_save_size = if preserve_all_cold { MemSize::Q128 } else { MemSize::D64 };
-        let local_bytes = layout_saves(&mut save_entries, saved_base, gprs_to_save.as_slice(), fps_to_save.as_slice(), fp_save_size)?;
+        let local_bytes = layout_saves(
+            &mut save_entries,
+            saved_base,
+            gprs_to_save.as_slice(),
+            fps_to_save.as_slice(),
+            fp_save_size,
+        )?;
         if local_bytes == 0 && incoming_stack_params.is_empty() {
-            return Ok(FrameOut { layout: FrameLayout::frameless(), final_clobbers: mra_out.clobbers });
+            return Ok(FrameOut {
+                layout: FrameLayout::frameless(),
+                final_clobbers: mra_out.clobbers,
+            });
         }
         (FrameLayout::leaf(local_bytes), local_bytes, saved_mask(saved_gpr_mask, saved_fp_mask))
     };
@@ -13627,7 +15073,10 @@ pub(super) fn insert_prologue_epilogue(
         .map_err(|_| TierError::TooLarge { tier: TIER, what: "saved register area" })?;
 
     // Leaf and unwind frames use the same entry placeholders and tail-call exits.
-    let exit_count = func.ops.iter().enumerate()
+    let exit_count = func
+        .ops
+        .iter()
+        .enumerate()
         .filter(|&(i, op)| is_frame_exit(*op, at(&func.flags, i, MInstFlags::NONE)))
         .count();
     let per_exit_insts = to_idx(layout.pair_count())
@@ -13694,7 +15143,13 @@ pub(super) fn insert_prologue_epilogue(
                     // Rounding may leave SP unchanged. A zero-sized aligned
                     // local can then share this address with a saved pair.
                     push_base_mem_single(
-                        &mut framed, MReg::SP, true, MReg::XZR, 0, MemSize::X64, MInstFlags::PINNED,
+                        &mut framed,
+                        MReg::SP,
+                        true,
+                        MReg::XZR,
+                        0,
+                        MemSize::X64,
+                        MInstFlags::PINNED,
                     );
                 }
             }
@@ -13716,7 +15171,8 @@ pub(super) fn insert_prologue_epilogue(
         let range = func.block_inst_range(blk);
         for i in range {
             let &op = func.ops.get(i).ok_or_else(|| refuse(None, "missing frame instruction"))?;
-            let &fl = func.flags.get(i).ok_or_else(|| refuse(None, "missing frame instruction flags"))?;
+            let &fl =
+                func.flags.get(i).ok_or_else(|| refuse(None, "missing frame instruction flags"))?;
 
             // Patch incoming stacked-parameter placeholder loads in entry block.
             if let MOp::Ldr {
@@ -13724,14 +15180,21 @@ pub(super) fn insert_prologue_epilogue(
                 addr: AddrMode::BaseOff { base: MReg::SP, off: 0 },
                 size,
                 signed: false,
-            } = op {
+            } = op
+            {
                 let param = incoming_stack_params.get(patched_stack_params).filter(|p| {
                     ord_pos == 0 && MInstFlags::contains(fl, MInstFlags::PINNED) && p.size == size
                 });
                 if let Some(p) = param {
-                    let (base, bias) = if fp_anchored_sp { (MReg::p(PReg::FP), 16u32) } else { (MReg::SP, total_drop) };
-                    let off = bias.checked_add(p.caller_off)
-                        .ok_or(TierError::TooLarge { tier: TIER, what: "incoming stack param offset" })?;
+                    let (base, bias) = if fp_anchored_sp {
+                        (MReg::p(PReg::FP), 16u32)
+                    } else {
+                        (MReg::SP, total_drop)
+                    };
+                    let off = bias.checked_add(p.caller_off).ok_or(TierError::TooLarge {
+                        tier: TIER,
+                        what: "incoming stack param offset",
+                    })?;
                     let start = framed.ops.len();
                     push_base_mem_single(&mut framed, base, true, dst, off, size, MInstFlags::NONE);
                     record_frame_writes(&framed, start);
@@ -13779,7 +15242,10 @@ pub(super) fn insert_prologue_epilogue(
 
             framed.copy_inst_from(func, i).ok_or_else(|| {
                 if framed.ops.len() >= to_idx(NONE_U32) {
-                    TierError::TooLarge { tier: TIER, what: "framed instruction ID exceeds encoding limits" }
+                    TierError::TooLarge {
+                        tier: TIER,
+                        what: "framed instruction ID exceeds encoding limits",
+                    }
                 } else {
                     refuse(None, "missing frame instruction metadata")
                 }
@@ -13870,9 +15336,9 @@ fn sfi_mreg_uses_preg(r: MReg, p: PReg) -> bool {
 #[inline]
 fn sfi_addr_uses_preg(addr: AddrMode, p: PReg) -> bool {
     match addr {
-        AddrMode::BaseOff { base, .. } | AddrMode::PostIdx { base, .. } | AddrMode::PreIdx { base, .. } => {
-            sfi_mreg_uses_preg(base, p)
-        }
+        AddrMode::BaseOff { base, .. }
+        | AddrMode::PostIdx { base, .. }
+        | AddrMode::PreIdx { base, .. } => sfi_mreg_uses_preg(base, p),
         AddrMode::ScaledIdx { base, idx, .. } | AddrMode::UxtwIdx { base, idx, .. } => {
             sfi_mreg_uses_preg(base, p) || sfi_mreg_uses_preg(idx, p)
         }
@@ -13920,7 +15386,9 @@ fn emit_sfi_tenant_addr(
     let scratch_num = sfi_preg_gpr_num(scratch);
     // Pre/post-indexed operands use the unadjusted base for the tenant index.
     let index = match addr {
-        AddrMode::BaseOff { base, .. } | AddrMode::PreIdx { base, .. } | AddrMode::PostIdx { base, .. } => {
+        AddrMode::BaseOff { base, .. }
+        | AddrMode::PreIdx { base, .. }
+        | AddrMode::PostIdx { base, .. } => {
             let off = if let AddrMode::BaseOff { off: delta, .. } = addr { delta } else { 0 };
             let rn = if uxtw && base == base_reg { MReg::XZR } else { base };
             if off == 0 && (!uxtw || direct_idx(rn)) {
@@ -13932,14 +15400,28 @@ fn emit_sfi_tenant_addr(
             } else if matches!(off, 0..=4095) {
                 let imm12 = u16::try_from(off).unwrap_or(0);
                 out.push_inst(
-                    MOp::AddImm { dst: sc, rn, imm12, shift12: false, wide: true, sets_flags: false },
+                    MOp::AddImm {
+                        dst: sc,
+                        rn,
+                        imm12,
+                        shift12: false,
+                        wide: true,
+                        sets_flags: false,
+                    },
                     MInstFlags::PINNED,
                 );
                 sc
             } else if matches!(off, -4095..=-1) {
                 let imm12 = u16::try_from(-off).unwrap_or(0);
                 out.push_inst(
-                    MOp::SubImm { dst: sc, rn, imm12, shift12: false, wide: true, sets_flags: false },
+                    MOp::SubImm {
+                        dst: sc,
+                        rn,
+                        imm12,
+                        shift12: false,
+                        wide: true,
+                        sets_flags: false,
+                    },
                     MInstFlags::PINNED,
                 );
                 sc
@@ -13999,12 +15481,7 @@ fn emit_sfi_tenant_addr(
         // Lean-4 verified 4-word Spectre v1 SLH bounds guard:
         // `cmp scratch, x24; b.hs trap_blk; csel scratch, scratch, xzr, lo; csdb`
         out.push_inst(
-            MOp::CmpReg {
-                rn: sc,
-                rm: MReg::gpr(sfi.slice_len_reg),
-                shift: None,
-                wide: true,
-            },
+            MOp::CmpReg { rn: sc, rm: MReg::gpr(sfi.slice_len_reg), shift: None, wide: true },
             MInstFlags::PINNED,
         );
         out.push_inst(
@@ -14018,13 +15495,7 @@ fn emit_sfi_tenant_addr(
         out.begin_block(cont);
         *active_blk = cont;
         out.push_inst(
-            MOp::Csel {
-                dst: sc,
-                rn: sc,
-                rm: MReg::XZR,
-                cond: MCond::Lo,
-                wide: true,
-            },
+            MOp::Csel { dst: sc, rn: sc, rm: MReg::XZR, cond: MCond::Lo, wide: true },
             MInstFlags::PINNED,
         );
         push_sfi_raw_barrier(out, crate::aarch64_spectre::CSDB);
@@ -14041,7 +15512,12 @@ fn push_sfi_barriers(out: &mut MFunc, bytes: &[u8]) {
     }
 }
 
-fn sfi_shifted_operand(out: &mut MFunc, writes: &mut RegSet, rm: MReg, shift: Option<MShift>) -> MReg {
+fn sfi_shifted_operand(
+    out: &mut MFunc,
+    writes: &mut RegSet,
+    rm: MReg,
+    shift: Option<MShift>,
+) -> MReg {
     let Some(sh) = shift else { return rm };
     let kind = match sh {
         MShift::Lsl(_) => ShiftKind::Lsl,
@@ -14050,7 +15526,10 @@ fn sfi_shifted_operand(out: &mut MFunc, writes: &mut RegSet, rm: MReg, shift: Op
     };
     let tmp = MReg::p(PReg::X17);
     push_sfi_mov_imm64(out, writes, 17, u64::from(sh.amount()));
-    out.push_inst(MOp::ShiftVar { dst: tmp, rn: rm, rm: tmp, kind, wide: true }, MInstFlags::PINNED);
+    out.push_inst(
+        MOp::ShiftVar { dst: tmp, rn: rm, rm: tmp, kind, wide: true },
+        MInstFlags::PINNED,
+    );
     tmp
 }
 
@@ -14062,12 +15541,22 @@ fn push_sfi_test(out: &mut MFunc, writes: &mut RegSet, dst: MReg, rn: MReg, rm: 
     if dst != MReg::XZR {
         out.push_inst(MOp::Mov { dst, src: tmp, wide: true }, MInstFlags::PINNED);
     }
-    out.push_inst(MOp::CmpImm { rn: tmp, imm12: 0, shift12: false, wide: true }, MInstFlags::PINNED);
+    out.push_inst(
+        MOp::CmpImm { rn: tmp, imm12: 0, shift12: false, wide: true },
+        MInstFlags::PINNED,
+    );
 }
 
 fn push_sfi_fuel_guard(out: &mut MFunc, fuel: MReg, weight: u16, trap: MBlock) {
     out.push_inst(
-        MOp::SubImm { dst: fuel, rn: fuel, imm12: weight, shift12: false, wide: true, sets_flags: true },
+        MOp::SubImm {
+            dst: fuel,
+            rn: fuel,
+            imm12: weight,
+            shift12: false,
+            wide: true,
+            sets_flags: true,
+        },
         MInstFlags::PINNED,
     );
     out.push_inst(
@@ -14107,7 +15596,9 @@ fn lower_sfi_mfunc(
     let metered_policy = if sfi.instruction_metering {
         super::sfi_meter::validate_config(sfi)?;
         true
-    } else { false };
+    } else {
+        false
+    };
     let n_blocks = func.block_insts.len();
     let mut ord_pos = { alloc::vec::Vec::from_iter(core::iter::repeat_n(u32::MAX, n_blocks)) };
     for (pos, &blk) in func.block_order.iter().enumerate() {
@@ -14117,7 +15608,8 @@ fn lower_sfi_mfunc(
     }
 
     let is_backedge = |target: MBlock, pos: u32| {
-        !sfi.instruction_metering && ord_pos.as_slice().get(to_idx(target.0)).copied().unwrap_or(u32::MAX) <= pos
+        !sfi.instruction_metering
+            && ord_pos.as_slice().get(to_idx(target.0)).copied().unwrap_or(u32::MAX) <= pos
     };
     let is_sp_stack_addr = |addr: AddrMode, size: MemSize| {
         matches!(addr, AddrMode::BaseOff { base: MReg::SP, off } if off >= 0
@@ -14143,7 +15635,8 @@ fn lower_sfi_mfunc(
     // Pre-scan to determine whether the shared cold trap block is needed.
     let mut need_trap_blk = false;
     let fuel = Reg(sfi.fuel_reg);
-    let mut writes = if sfi.instruction_metering { RegSet::EMPTY.with(fuel) } else { RegSet::EMPTY };
+    let mut writes =
+        if sfi.instruction_metering { RegSet::EMPTY.with(fuel) } else { RegSet::EMPTY };
     let mut extra_sfi_insts = 64usize;
     let mut extra_sfi_blocks = 4usize;
     let mut pending_backedge_cap = 0usize;
@@ -14156,11 +15649,11 @@ fn lower_sfi_mfunc(
             };
             let next_op = if i + 1 < range.end { func.ops.get(i + 1).copied() } else { None };
             if let MOp::B { target }
-                | MOp::BCond { target, .. }
-                | MOp::Cbz { target, .. }
-                | MOp::Cbnz { target, .. }
-                | MOp::Tbz { target, .. }
-                | MOp::Tbnz { target, .. } = op
+            | MOp::BCond { target, .. }
+            | MOp::Cbz { target, .. }
+            | MOp::Cbnz { target, .. }
+            | MOp::Tbz { target, .. }
+            | MOp::Tbnz { target, .. } = op
             {
                 if is_backedge(target, cur_p) {
                     writes = writes.with(fuel);
@@ -14173,7 +15666,10 @@ fn lower_sfi_mfunc(
                 }
             } else if let MOp::Ldr { addr, size, .. } | MOp::Str { addr, size, .. } = op {
                 extra_sfi_insts = extra_sfi_insts.saturating_add(10);
-                if sfi.uses_slh_mem_guard() && !is_sp_stack_addr(addr, size) && !is_hostcall_ldr(op, next_op) {
+                if sfi.uses_slh_mem_guard()
+                    && !is_sp_stack_addr(addr, size)
+                    && !is_hostcall_ldr(op, next_op)
+                {
                     need_trap_blk = true;
                 }
             } else if matches!(op, MOp::MovImm { .. } | MOp::Ret) {
@@ -14207,7 +15703,8 @@ fn lower_sfi_mfunc(
     for (pos, &blk) in func.block_order.iter().enumerate() {
         let cur_p = u32_of(pos).unwrap_or(u32::MAX);
         let range = func.block_inst_range(blk);
-        let blk_weight = u16::try_from((range.end.saturating_sub(range.start)).clamp(1, 4095)).unwrap_or(1);
+        let blk_weight =
+            u16::try_from((range.end.saturating_sub(range.start)).clamp(1, 4095)).unwrap_or(1);
 
         framed.begin_block(blk);
         let mut active_blk = blk;
@@ -14249,14 +15746,24 @@ fn lower_sfi_mfunc(
                         MReg::P(p) => sfi_preg_gpr_num(p),
                         MReg::V(_) => 17,
                     };
-                    push_sfi_mov_imm64(&mut framed, &mut writes, rd, if wide { imm } else { imm & 0xffff_ffff });
+                    push_sfi_mov_imm64(
+                        &mut framed,
+                        &mut writes,
+                        rd,
+                        if wide { imm } else { imm & 0xffff_ffff },
+                    );
                     continue;
                 }
                 MOp::Mov { wide: true, .. } => op,
                 MOp::Mov { dst, src, wide: false } => {
                     // Preserve the W write's zero-extension using only verified 64-bit operations.
                     let scratch = if src == tmp { PReg::X16 } else { PReg::X17 };
-                    push_sfi_mov_imm64(&mut framed, &mut writes, sfi_preg_gpr_num(scratch), u64::from(u32::MAX));
+                    push_sfi_mov_imm64(
+                        &mut framed,
+                        &mut writes,
+                        sfi_preg_gpr_num(scratch),
+                        u64::from(u32::MAX),
+                    );
                     sfi_logical(dst, src, MReg::p(scratch), LogicalKind::And)
                 }
                 MOp::AddImm { dst, rn, imm12, shift12, sets_flags, .. } => {
@@ -14274,20 +15781,32 @@ fn lower_sfi_mfunc(
                     MOp::SubReg { dst, rn, rm: rhs, shift: None, wide: true, sets_flags }
                 }
                 MOp::LogicalImm { dst, rn, imm, kind, wide } => {
-                    push_sfi_mov_imm64(&mut framed, &mut writes, 17, if wide { imm } else { imm & 0xffff_ffff });
+                    push_sfi_mov_imm64(
+                        &mut framed,
+                        &mut writes,
+                        17,
+                        if wide { imm } else { imm & 0xffff_ffff },
+                    );
                     match kind {
                         LogicalKind::Ands => {
                             push_sfi_test(&mut framed, &mut writes, dst, rn, tmp);
                             continue;
                         }
-                        LogicalKind::And | LogicalKind::Orr | LogicalKind::Eor => sfi_logical(dst, rn, tmp, kind),
+                        LogicalKind::And | LogicalKind::Orr | LogicalKind::Eor => {
+                            sfi_logical(dst, rn, tmp, kind)
+                        }
                     }
                 }
                 MOp::LogicalReg { dst, rn, rm, shift, invert_rm, kind, .. } => {
                     let mut rhs = sfi_shifted_operand(&mut framed, &mut writes, rm, shift);
                     if invert_rm {
                         let scratch = if rhs == tmp { PReg::X16 } else { PReg::X17 };
-                        push_sfi_mov_imm64(&mut framed, &mut writes, sfi_preg_gpr_num(scratch), u64::MAX);
+                        push_sfi_mov_imm64(
+                            &mut framed,
+                            &mut writes,
+                            sfi_preg_gpr_num(scratch),
+                            u64::MAX,
+                        );
                         framed.push_inst(
                             sfi_logical(tmp, rhs, MReg::p(scratch), LogicalKind::Eor),
                             MInstFlags::PINNED,
@@ -14300,17 +15819,26 @@ fn lower_sfi_mfunc(
                             push_sfi_test(&mut framed, &mut writes, dst, rn, rhs);
                             continue;
                         }
-                        LogicalKind::And | LogicalKind::Orr | LogicalKind::Eor => sfi_logical(dst, rn, rhs, kind),
+                        LogicalKind::And | LogicalKind::Orr | LogicalKind::Eor => {
+                            sfi_logical(dst, rn, rhs, kind)
+                        }
                     }
                 }
-                MOp::ShiftVar { dst, rn, rm, kind, .. } => MOp::ShiftVar { dst, rn, rm, kind, wide: true },
+                MOp::ShiftVar { dst, rn, rm, kind, .. } => {
+                    MOp::ShiftVar { dst, rn, rm, kind, wide: true }
+                }
                 MOp::Ubfm { dst, rn, immr, imms, wide } => {
                     let bits = if wide { 64u8 } else { 32u8 };
                     if imms == bits - 1 {
                         push_sfi_mov_imm64(&mut framed, &mut writes, 17, u64::from(immr));
                         MOp::ShiftVar { dst, rn, rm: tmp, kind: ShiftKind::Lsr, wide: true }
                     } else if imms.wrapping_add(1) == immr {
-                        push_sfi_mov_imm64(&mut framed, &mut writes, 17, u64::from(bits.saturating_sub(immr)));
+                        push_sfi_mov_imm64(
+                            &mut framed,
+                            &mut writes,
+                            17,
+                            u64::from(bits.saturating_sub(immr)),
+                        );
                         MOp::ShiftVar { dst, rn, rm: tmp, kind: ShiftKind::Lsl, wide: true }
                     } else if immr == 0 {
                         let width = u32::from(imms) + 1;
@@ -14325,13 +15853,20 @@ fn lower_sfi_mfunc(
                 MOp::Madd { dst, rn, rm, ra, .. } => MOp::Madd { dst, rn, rm, ra, wide: true },
                 MOp::Udiv { dst, rn, rm, .. } => MOp::Udiv { dst, rn, rm, wide: true },
                 MOp::Sdiv { dst, rn, rm, .. } => MOp::Sdiv { dst, rn, rm, wide: true },
-                MOp::CmpImm { rn, imm12, shift12, .. } => MOp::CmpImm { rn, imm12, shift12, wide: true },
+                MOp::CmpImm { rn, imm12, shift12, .. } => {
+                    MOp::CmpImm { rn, imm12, shift12, wide: true }
+                }
                 MOp::CmpReg { rn, rm, shift, .. } => {
                     let rhs = sfi_shifted_operand(&mut framed, &mut writes, rm, shift);
                     MOp::CmpReg { rn, rm: rhs, shift: None, wide: true }
                 }
                 MOp::TstImm { rn, imm, wide } => {
-                    push_sfi_mov_imm64(&mut framed, &mut writes, 17, if wide { imm } else { imm & 0xffff_ffff });
+                    push_sfi_mov_imm64(
+                        &mut framed,
+                        &mut writes,
+                        17,
+                        if wide { imm } else { imm & 0xffff_ffff },
+                    );
                     push_sfi_test(&mut framed, &mut writes, MReg::XZR, rn, tmp);
                     continue;
                 }
@@ -14346,7 +15881,14 @@ fn lower_sfi_mfunc(
                     } else {
                         writes = writes.with(Reg(17));
                         framed.push_inst(
-                            MOp::AddImm { dst: tmp, rn: rm, imm12: 1, shift12: false, wide: true, sets_flags: false },
+                            MOp::AddImm {
+                                dst: tmp,
+                                rn: rm,
+                                imm12: 1,
+                                shift12: false,
+                                wide: true,
+                                sets_flags: false,
+                            },
                             MInstFlags::PINNED,
                         );
                     }
@@ -14355,14 +15897,24 @@ fn lower_sfi_mfunc(
                 MOp::Csinv { dst, rn, rm, cond, .. } => {
                     push_sfi_mov_imm64(&mut framed, &mut writes, 17, u64::MAX);
                     if rm != MReg::XZR {
-                        framed.push_inst(sfi_logical(tmp, rm, tmp, LogicalKind::Eor), MInstFlags::PINNED);
+                        framed.push_inst(
+                            sfi_logical(tmp, rm, tmp, LogicalKind::Eor),
+                            MInstFlags::PINNED,
+                        );
                     }
                     MOp::Csel { dst, rn, rm: tmp, cond, wide: true }
                 }
                 MOp::Csneg { dst, rn, rm, cond, .. } => {
                     writes = writes.with(Reg(17));
                     framed.push_inst(
-                        MOp::SubReg { dst: tmp, rn: MReg::XZR, rm, shift: None, wide: true, sets_flags: false },
+                        MOp::SubReg {
+                            dst: tmp,
+                            rn: MReg::XZR,
+                            rm,
+                            shift: None,
+                            wide: true,
+                            sets_flags: false,
+                        },
                         MInstFlags::PINNED,
                     );
                     MOp::Csel { dst, rn, rm: tmp, cond, wide: true }
@@ -14378,11 +15930,17 @@ fn lower_sfi_mfunc(
                             MemSize::X64 => {}
                             MemSize::B8 | MemSize::H16 | MemSize::W32 => {
                                 if sfi.uses_slh_mem_guard() {
-                                    return Err(refuse(None, "SFI SLH requires 64-bit tenant accesses"));
+                                    return Err(refuse(
+                                        None,
+                                        "SFI SLH requires 64-bit tenant accesses",
+                                    ));
                                 }
                             }
                             MemSize::S32 | MemSize::D64 | MemSize::Q128 => {
-                                return Err(refuse(None, "SFI tenant FP and vector accesses are not supported"));
+                                return Err(refuse(
+                                    None,
+                                    "SFI tenant FP and vector accesses are not supported",
+                                ));
                             }
                         }
                         let store = matches!(op, MOp::Str { .. });
@@ -14393,7 +15951,15 @@ fn lower_sfi_mfunc(
                         } else {
                             PReg::X17
                         };
-                        let safe_addr = emit_sfi_tenant_addr(&mut framed, &mut writes, &mut active_blk, sfi, addr, scratch, trap_blk);
+                        let safe_addr = emit_sfi_tenant_addr(
+                            &mut framed,
+                            &mut writes,
+                            &mut active_blk,
+                            sfi,
+                            addr,
+                            scratch,
+                            trap_blk,
+                        );
                         if store {
                             MOp::Str { src: reg, addr: safe_addr, size }
                         } else {
@@ -14407,12 +15973,19 @@ fn lower_sfi_mfunc(
                     }
                     op
                 }
-                MOp::BCond { cond, target } => MOp::BCond { cond, target: branch_target(&mut framed, target) },
-                MOp::Cbz { rt, target, .. } => MOp::Cbz { rt, target: branch_target(&mut framed, target), wide: true },
-                MOp::Cbnz { rt, target, .. } => MOp::Cbnz { rt, target: branch_target(&mut framed, target), wide: true },
+                MOp::BCond { cond, target } => {
+                    MOp::BCond { cond, target: branch_target(&mut framed, target) }
+                }
+                MOp::Cbz { rt, target, .. } => {
+                    MOp::Cbz { rt, target: branch_target(&mut framed, target), wide: true }
+                }
+                MOp::Cbnz { rt, target, .. } => {
+                    MOp::Cbnz { rt, target: branch_target(&mut framed, target), wide: true }
+                }
                 MOp::Tbz { rt, bit, target } | MOp::Tbnz { rt, bit, target } => {
                     push_sfi_mov_imm64(&mut framed, &mut writes, 17, 1u64 << (bit & 63));
-                    framed.push_inst(sfi_logical(tmp, rt, tmp, LogicalKind::And), MInstFlags::PINNED);
+                    framed
+                        .push_inst(sfi_logical(tmp, rt, tmp, LogicalKind::And), MInstFlags::PINNED);
                     let eff_target = branch_target(&mut framed, target);
                     if matches!(op, MOp::Tbz { .. }) {
                         MOp::Cbz { rt: tmp, target: eff_target, wide: true }
@@ -14422,9 +15995,15 @@ fn lower_sfi_mfunc(
                 }
                 // Both halves of the hostcall must be adjacent in the same block.
                 MOp::Blr { target: MReg::P(PReg::X16) }
-                    if prev_op.is_some_and(|prev| is_hostcall_ldr(prev, Some(op))) => op,
+                    if prev_op.is_some_and(|prev| is_hostcall_ldr(prev, Some(op))) =>
+                {
+                    op
+                }
                 MOp::Blr { .. } | MOp::Br { .. } | MOp::Bl | MOp::BExt => {
-                    return Err(refuse(None, "SFI only permits hostcall trampolines for external control flow"));
+                    return Err(refuse(
+                        None,
+                        "SFI only permits hostcall trampolines for external control flow",
+                    ));
                 }
                 MOp::Adrp { .. } | MOp::AdrTable { .. } => {
                     return Err(refuse(None, "SFI address materialization is not supported"));
@@ -14434,24 +16013,55 @@ fn lower_sfi_mfunc(
                 MOp::Ldp { .. } | MOp::Stp { .. } => {
                     return Err(refuse(None, "SFI only permits 64-bit integer stack pairs"));
                 }
-                MOp::Ldar { .. } | MOp::Ldxr { .. } | MOp::Stlr { .. }
-                | MOp::Stxr { .. } | MOp::LseRmw { .. } | MOp::LseCas { .. } => {
+                MOp::Ldar { .. }
+                | MOp::Ldxr { .. }
+                | MOp::Stlr { .. }
+                | MOp::Stxr { .. }
+                | MOp::LseRmw { .. }
+                | MOp::LseCas { .. } => {
                     return Err(refuse(None, "SFI unguarded atomic accesses are not supported"));
                 }
                 // Instructions passed through unchanged by the SFI normalization step.
-                MOp::MovSp { .. } | MOp::Mvn { .. } | MOp::Sbfm { .. } | MOp::Rbit { .. }
-                | MOp::Clz { .. } | MOp::Rev { .. } | MOp::CcmpImm { .. } | MOp::AddLo12 { .. }
-                | MOp::Prfm { .. } | MOp::Crc32 { .. } | MOp::Sha256H { .. } | MOp::Sha256H2 { .. }
-                | MOp::Sha256Su1 { .. } | MOp::Sha256Su0 { .. } | MOp::Bfxil { .. } | MOp::AddExt { .. }
-                | MOp::SubExt { .. } | MOp::Extr { .. } | MOp::Umulh { .. } | MOp::Smulh { .. }
-                | MOp::CarryAddSub { .. } | MOp::Umin { .. } | MOp::Umax { .. } | MOp::Smin { .. }
-                | MOp::Smax { .. } | MOp::CcmpReg { .. } | MOp::FpCmp { .. } | MOp::Fcsel { .. }
-                | MOp::Msub { .. } | MOp::FpAlu { .. } | MOp::VecAlu { .. } | MOp::ParallelCopy { .. }
-                | MOp::Brk { .. } | MOp::Udf | MOp::Nop | MOp::RawWord { .. } => op,
+                MOp::MovSp { .. }
+                | MOp::Mvn { .. }
+                | MOp::Sbfm { .. }
+                | MOp::Rbit { .. }
+                | MOp::Clz { .. }
+                | MOp::Rev { .. }
+                | MOp::CcmpImm { .. }
+                | MOp::AddLo12 { .. }
+                | MOp::Prfm { .. }
+                | MOp::Crc32 { .. }
+                | MOp::Sha256H { .. }
+                | MOp::Sha256H2 { .. }
+                | MOp::Sha256Su1 { .. }
+                | MOp::Sha256Su0 { .. }
+                | MOp::Bfxil { .. }
+                | MOp::AddExt { .. }
+                | MOp::SubExt { .. }
+                | MOp::Extr { .. }
+                | MOp::Umulh { .. }
+                | MOp::Smulh { .. }
+                | MOp::CarryAddSub { .. }
+                | MOp::Umin { .. }
+                | MOp::Umax { .. }
+                | MOp::Smin { .. }
+                | MOp::Smax { .. }
+                | MOp::CcmpReg { .. }
+                | MOp::FpCmp { .. }
+                | MOp::Fcsel { .. }
+                | MOp::Msub { .. }
+                | MOp::FpAlu { .. }
+                | MOp::VecAlu { .. }
+                | MOp::ParallelCopy { .. }
+                | MOp::Brk { .. }
+                | MOp::Udf
+                | MOp::Nop
+                | MOp::RawWord { .. } => op,
             };
             let mi = framed.push_inst(replacement, fl);
             if note != NO_NOTE {
-                { 
+                {
                     set(framed.note_idx.as_mut_slice(), to_idx(mi.0), note);
                 }
             }
@@ -14479,7 +16089,9 @@ fn lower_sfi_mfunc(
             blaze_code::trap::OUT_OF_FUEL
         };
         framed.push_inst(
-            MOp::Brk { imm: u16_of(trap).ok_or_else(|| refuse(None, "SFI trap exceeds BRK immediate"))? },
+            MOp::Brk {
+                imm: u16_of(trap).ok_or_else(|| refuse(None, "SFI trap exceeds BRK immediate"))?,
+            },
             MInstFlags::PINNED,
         );
         framed.end_block(tblk);
@@ -14501,7 +16113,10 @@ fn lower_sfi_mfunc(
 // Stage 6: Convert `EncodedMFunc` -> `Emitted<'a>`
 // -----------------------------------------------------------------------------
 
-#[expect(clippy::too_many_arguments, reason = "build_emitted assembles Emitted from flat pipeline outputs")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "build_emitted assembles Emitted from flat pipeline outputs"
+)]
 pub(super) fn build_emitted(
     mfunc: &MFunc,
     encoded: &EncodedMFunc,
@@ -14550,21 +16165,13 @@ pub(super) fn build_emitted(
 
     out.traps.reserve(encoded.trap_byte_offs.len());
     for &t in encoded.trap_byte_offs.iter() {
-        let (kind, ord, held) = trap_kinds
-            .get(to_idx(t.trap_idx))
-            .copied()
-            .ok_or(TierError::Refused {
+        let (kind, ord, held) =
+            trap_kinds.get(to_idx(t.trap_idx)).copied().ok_or(TierError::Refused {
                 tier: TIER,
                 inst: None,
                 what: "trap note index out of bounds",
             })?;
-        out.traps.push(TrapRow {
-            at: t.byte_off,
-            kind,
-            site: Some((0, ord)),
-            held,
-            subject: None,
-        });
+        out.traps.push(TrapRow { at: t.byte_off, kind, site: Some((0, ord)), held, subject: None });
     }
     out.traps.sort_unstable_by_key(|t| t.at);
 
@@ -14572,10 +16179,8 @@ pub(super) fn build_emitted(
         out.unwind.reserve(encoded.unwind_byte_offs.len());
         out.pads.reserve(encoded.unwind_byte_offs.len());
         for &u in encoded.unwind_byte_offs.iter() {
-            let entry = unwind_entries
-                .get(to_idx(u.unwind_idx))
-                .copied()
-                .ok_or(TierError::Refused {
+            let entry =
+                unwind_entries.get(to_idx(u.unwind_idx)).copied().ok_or(TierError::Refused {
                     tier: TIER,
                     inst: None,
                     what: "unwind note index out of bounds",
@@ -14588,24 +16193,17 @@ pub(super) fn build_emitted(
                     action: blaze_code::unwind::Action::Continue,
                 },
                 Some((lp_blk, action)) => {
-                    let word_off = encoded
-                        .block_word_off
-                        .get(to_idx(lp_blk.0))
-                        .copied()
-                        .ok_or(TierError::Refused {
+                    let word_off = encoded.block_word_off.get(to_idx(lp_blk.0)).copied().ok_or(
+                        TierError::Refused {
                             tier: TIER,
                             inst: None,
                             what: "unwind landing block out of bounds",
-                        })?;
+                        },
+                    )?;
                     let landing = word_off
                         .checked_mul(4)
                         .ok_or(TierError::TooLarge { tier: TIER, what: "unwind landing offset" })?;
-                    blaze_code::unwind::Row {
-                        start: u.byte_off,
-                        len: 4,
-                        landing,
-                        action,
-                    }
+                    blaze_code::unwind::Row { start: u.byte_off, len: 4, landing, action }
                 }
             };
             out.unwind.push(row);
@@ -14640,11 +16238,10 @@ pub(super) fn build_emitted(
                 continue;
             }
             prev_at = Some(at_off);
-            let hdr = osr_headers.get(orig_idx).ok_or_else(|| refuse(None, "missing OSR header"))?;
-            let first = u32_of(out.live.len()).ok_or(TierError::TooLarge {
-                tier: TIER,
-                what: "osr live rows",
-            })?;
+            let hdr =
+                osr_headers.get(orig_idx).ok_or_else(|| refuse(None, "missing OSR header"))?;
+            let first = u32_of(out.live.len())
+                .ok_or(TierError::TooLarge { tier: TIER, what: "osr live rows" })?;
             let ls = to_idx(hdr.live_start);
             let le = ls.saturating_add(to_idx(hdr.live_len)).min(osr_live_keys.len());
             for &key in osr_live_keys.get(ls..le).unwrap_or(&[]) {
@@ -14661,10 +16258,8 @@ pub(super) fn build_emitted(
                 }
             }
             let count = u32_of(out.live.len()).unwrap_or(first).saturating_sub(first);
-            let loop_idx = u32_of(out.loops.len()).ok_or(TierError::TooLarge {
-                tier: TIER,
-                what: "osr loop headers",
-            })?;
+            let loop_idx = u32_of(out.loops.len())
+                .ok_or(TierError::TooLarge { tier: TIER, what: "osr loop headers" })?;
             out.loops.push(LoopHeader { at: at_off, first, count });
             hdr_mblks.push((hdr.mblk, loop_idx));
         }
@@ -14687,7 +16282,9 @@ pub(super) fn build_emitted(
                 continue;
             }
             let pos = block_spans.as_slice().partition_point(|&(start, _, _)| start <= r.byte_off);
-            let Some(&(_, ord_i, blk)) = pos.checked_sub(1).and_then(|i| block_spans.as_slice().get(i)) else {
+            let Some(&(_, ord_i, blk)) =
+                pos.checked_sub(1).and_then(|i| block_spans.as_slice().get(i))
+            else {
                 continue;
             };
             let range = mfunc.block_inst_range(blk);
@@ -14703,7 +16300,9 @@ pub(super) fn build_emitted(
             }
             let Some(target) = target_mblk else { continue };
             let index = hdr_mblks.as_slice().partition_point(|&(block, _)| block.0 < target.0);
-            if let Some(&(_, header)) = hdr_mblks.as_slice().get(index).filter(|&&(block, _)| block == target) {
+            if let Some(&(_, header)) =
+                hdr_mblks.as_slice().get(index).filter(|&&(block, _)| block == target)
+            {
                 out.polls.push(Poll { at: r.byte_off, header });
             }
         }
@@ -14721,7 +16320,10 @@ pub(super) fn build_emitted(
 #[cfg(test)]
 mod tests {
     use crate::opt::tests::{must_ok, must_ok_msg, must_some, must_some_msg};
+    use alloc::vec::Vec;
     use blaze_code::record::{OWN_RELRO, Symbol};
+    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+    use blaze_lir::eval::{self, Outcome, Val};
     use blaze_lir::{
         Flags, FloatCond, IntCond, Op, Ordering, Ty,
         builder::{Builder, Full, MemAttrs, Param, Variadic},
@@ -14729,10 +16331,9 @@ mod tests {
         ty::Scalar,
         verify,
     };
-    #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-    use blaze_lir::eval::{self, Outcome, Val};
-    use alloc::vec::Vec;
-    use blaze_tier::{Arch, Machine, Named, Names, Os, Outside, RelocKind, RoutinePlaces, TierError};
+    use blaze_tier::{
+        Arch, Machine, Named, Names, Os, Outside, RelocKind, RoutinePlaces, TierError,
+    };
 
     use super::{CallMode, MIseOpts, emit_mfunc_ssa_a64};
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -14749,11 +16350,7 @@ mod tests {
         }
     }
 
-    const MAC_ARM64: Machine = Machine {
-        arch: Arch::Arm64,
-        os: Os::MacOs,
-        features: Machine::LSE,
-    };
+    const MAC_ARM64: Machine = Machine { arch: Arch::Arm64, os: Os::MacOs, features: Machine::LSE };
 
     fn test_alloc() -> ::alloc::alloc::Global {
         ::alloc::alloc::Global
@@ -14783,8 +16380,12 @@ mod tests {
                 let mut b = Builder::<Full>::new(64);
                 let flag = Param::of(Ty::I1);
                 let returns = [Param::of(Ty::I32), flag];
-                let sig = b.sig(Conv::BlazeResult, Variadic::No, &[Param::of(Ty::PTR)],
-                    if with_ok { &returns } else { core::slice::from_ref(&flag) });
+                let sig = b.sig(
+                    Conv::BlazeResult,
+                    Variadic::No,
+                    &[Param::of(Ty::PTR)],
+                    if with_ok { &returns } else { core::slice::from_ref(&flag) },
+                );
                 b.set_signature(sig);
                 let entry = b.create_block(BlockKind::Normal);
                 b.begin(entry);
@@ -14821,8 +16422,12 @@ mod tests {
         for branch in [false, true] {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I1)]);
-            let callee = b.sig(Conv::BlazeResult, Variadic::No, &[Param::of(Ty::PTR)],
-                &[Param::of(Ty::I32), Param::of(Ty::I1)]);
+            let callee = b.sig(
+                Conv::BlazeResult,
+                Variadic::No,
+                &[Param::of(Ty::PTR)],
+                &[Param::of(Ty::I32), Param::of(Ty::I1)],
+            );
             b.set_signature(sig);
             let slot = b.slot(4096, 3, SlotKind::Temp);
             let entry = b.create_block(BlockKind::Normal);
@@ -14848,18 +16453,30 @@ mod tests {
             let verified = must_ok(verify(f.view()));
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
+            let sel =
+                must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
             let ops = sel.mfunc.ops.as_slice();
-            assert_eq!(ops.iter().any(|op| matches!(op, MOp::BCond { cond: MCond::Hs, .. })), branch);
-            assert_eq!(ops.iter().any(|op| matches!(op, MOp::Csinc { cond: MCond::Lo, .. })), !branch);
+            assert_eq!(
+                ops.iter().any(|op| matches!(op, MOp::BCond { cond: MCond::Hs, .. })),
+                branch
+            );
+            assert_eq!(
+                ops.iter().any(|op| matches!(op, MOp::Csinc { cond: MCond::Lo, .. })),
+                !branch
+            );
             let (emitted, _, _) = must_ok(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()));
             assert!(!emitted.code.is_empty());
             let (stream, _) = must_ok(super::emit_tpde_stream_a64(
-                verified, &NoNames, MAC_ARM64, CallMode::GotSlot,
+                verified,
+                &NoNames,
+                MAC_ARM64,
+                CallMode::GotSlot,
             ));
             let mut reads_carry = false;
             let mut carry_branches = 0u32;
-            let words = stream.code.chunks_exact(4)
+            let words = stream
+                .code
+                .chunks_exact(4)
                 .map(|bytes| u32::from_le_bytes(must_ok(bytes.try_into())));
             let word_at = |pc: usize| must_some(words.clone().nth(pc));
             for (pc, word) in words.clone().enumerate() {
@@ -14871,7 +16488,8 @@ mod tests {
                 carry_branches += 1;
                 // Sign-extend bits 23..5 in instruction units, relative to the branch itself.
                 let displacement = (word << 8).cast_signed() >> 13;
-                let target = must_some(pc.checked_add_signed(must_ok(isize::try_from(displacement))));
+                let target =
+                    must_some(pc.checked_add_signed(must_ok(isize::try_from(displacement))));
                 let (err, ok) = if opcode == enc::b_cond(Cond::Hs, 0) {
                     (target, pc + 1)
                 } else {
@@ -14892,7 +16510,9 @@ mod tests {
 
     #[test]
     fn preserve_all_refuses_singleton_i128_runtime_conversions() {
-        use crate::opt::direct_isel::{DirectFastIselSink, DirectIselError, DirectIselOpts, direct_op_admission};
+        use crate::opt::direct_isel::{
+            DirectFastIselSink, DirectIselError, DirectIselOpts, direct_op_admission,
+        };
         use crate::opt::tests::conversion_leaf;
 
         test_alloc();
@@ -14901,20 +16521,26 @@ mod tests {
         for elem in [Scalar::F32, Scalar::F64] {
             let fp = must_some(Ty::vector(elem, 1));
             for (op, src, dst) in [
-                (Op::SitoFp, wide, fp), (Op::UitoFp, wide, fp),
-                (Op::FptoSi, fp, wide), (Op::FptoUi, fp, wide),
+                (Op::SitoFp, wide, fp),
+                (Op::UitoFp, wide, fp),
+                (Op::FptoSi, fp, wide),
+                (Op::FptoUi, fp, wide),
             ] {
                 let mut full = Builder::<Full>::new(64);
                 conversion_leaf(&mut full, Conv::C, op, src, dst, Flags::NONE);
                 let function = must_ok(full.finish_verified());
                 let view = function.verified().view();
                 must_ok(super::check_misel_subset(&view, &NoNames, default_opts()));
-                let reason = crate::test_support::must_err(super::plan_a64_conversion(op, src, dst, true));
+                let reason =
+                    crate::test_support::must_err(super::plan_a64_conversion(op, src, dst, true));
                 for has_tls in [false, true] {
                     assert_eq!(direct_op_admission(op, dst, 0, &[], |_| src, has_tls), Err(reason));
                 }
                 let refusal = super::check_misel_subset(&view, &NoNames, opts);
-                assert!(matches!(refusal, Err(TierError::Refused { inst: Some(1), .. })), "{refusal:?}");
+                assert!(
+                    matches!(refusal, Err(TierError::Refused { inst: Some(1), .. })),
+                    "{refusal:?}"
+                );
 
                 let mut direct = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
                 direct.preserve_all_cold = true;
@@ -14943,7 +16569,8 @@ mod tests {
             ] {
                 for ty in [scalar, vector] {
                     let mut b = Builder::<Full>::new(64);
-                    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(scalar)]);
+                    let sig =
+                        b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(scalar)]);
                     b.set_signature(sig);
                     let entry = b.create_block(BlockKind::Normal);
                     b.begin(entry);
@@ -14961,7 +16588,13 @@ mod tests {
                     let verified = must_ok(verify(func.view()));
                     let view = verified.view();
                     let layout = super::compute_block_layout(&view);
-                    let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
+                    let sel = must_ok(super::select_mfunc_ssa(
+                        &view,
+                        &NoNames,
+                        &layout,
+                        default_opts(),
+                        false,
+                    ));
                     let mut steps = sel.mfunc.ops.iter().filter_map(|inst| {
                         if let MOp::FpAlu { op, dst, rn, rm: Some(rm), double, .. } = *inst {
                             if !ty.is_vector() && (op == fp || op == FpAluOp::Fmin) {
@@ -14998,7 +16631,9 @@ mod tests {
         for fast in [false, true] {
             for (reg, name) in [(PReg::Sp, "SP"), (PReg::X28, "X28")] {
                 let err = map_mra_err(MRaError::ClobberedSpillBase { reg }, fast, None);
-                let TierError::Refused { what, .. } = err else { panic!("expected clobber refusal") };
+                let TierError::Refused { what, .. } = err else {
+                    panic!("expected clobber refusal")
+                };
                 assert!(what.contains(name) && what.contains("ClobberedSpillBase"));
             }
             let limit = map_mra_err(MRaError::InvalidSpillOffset { off: u32::MAX }, fast, None);
@@ -15115,8 +16750,10 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "loop+branch+select+slot LIR builds");
         let verified = must_ok_msg(verify(func.view()), "LIR must verify");
-        let (emitted, _clobbers, stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel V3 pipeline must emit cleanly");
+        let (emitted, _clobbers, stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "misel V3 pipeline must emit cleanly",
+        );
 
         assert!(!emitted.code.is_empty(), "emitted code must be non-empty");
         assert!(
@@ -15127,15 +16764,15 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function with signature `extern "C" fn(u64, u64, u64) -> u64`.
             let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
-            for &(av, bval, nv) in &[
-                (0u64, 0u64, 0u64),
-                (5, 9, 1),
-                (17, 42, 10),
-                (0x1234_5678, 0x9abc_def0, 25),
-            ] {
+            for &(av, bval, nv) in
+                &[(0u64, 0u64, 0u64), (5, 9, 1), (17, 42, 10), (0x1234_5678, 0x9abc_def0, 25)]
+            {
                 let got = f(av, bval, nv);
                 let want = eval_u64(func.view(), &[av, bval, nv]);
                 assert_eq!(got, want, "misel loop/select/slot diverged on ({av}, {bval}, {nv})");
@@ -15194,8 +16831,10 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "high-pressure LIR builds");
         let verified = must_ok_msg(verify(func.view()), "high-pressure LIR verifies");
-        let (emitted, _clobbers, stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must handle 36-live spill+remat cleanly");
+        let (emitted, _clobbers, stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "misel must handle 36-live spill+remat cleanly",
+        );
 
         assert!(stats.mra.spill_slots_used > 0, "36 live GPRs must exercise stack spills");
         assert!(
@@ -15205,7 +16844,10 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function with signature `extern "C" fn(u64, u64) -> u64`.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             for &(xv, yv) in &[
@@ -15244,12 +16886,7 @@ mod tests {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
-                &[
-                    Param::of(Ty::I64),
-                    Param::of(Ty::I64),
-                    Param::of(Ty::I64),
-                    Param::of(Ty::I64),
-                ],
+                &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)],
                 &[Param::of(Ty::I64)],
             );
             b.set_signature(sig);
@@ -15257,11 +16894,7 @@ mod tests {
             let has_loop = (prog_idx % 2) == 0;
             let has_slot = (prog_idx % 3) != 0;
             let has_narrow = (prog_idx % 2) == 1 || (prog_idx % 4) == 0;
-            let slot = if has_slot {
-                Some(b.slot(64, 3, SlotKind::Temp))
-            } else {
-                None
-            };
+            let slot = if has_slot { Some(b.slot(64, 3, SlotKind::Temp)) } else { None };
 
             let entry = b.create_block(BlockKind::Normal);
             let header = if has_loop { Some(b.create_block(BlockKind::Normal)) } else { None };
@@ -15402,7 +17035,8 @@ mod tests {
                         }
                         10 => {
                             // `Umulhi` / `Smulhi`
-                            let mop = if (rng.next_u64() & 1) == 0 { Op::Umulhi } else { Op::Smulhi };
+                            let mop =
+                                if (rng.next_u64() & 1) == 0 { Op::Umulhi } else { Op::Smulhi };
                             b.binary(mop, Flags::NONE, x, y)
                         }
                         11 => {
@@ -15578,19 +17212,17 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `(u64, u64, u64, u64) -> u64`.
                 let f: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
                 let test_inputs: [(u64, u64, u64, u64); 4] = [
                     (0, 1, 2, 3),
                     (7, 13, 29, 97),
                     (0xffff_ffff_ffff_fffe, 0x8000_0000_0000_0001, 0x00ff_00ff_00ff_00ff, 42),
-                    (
-                        rng.next_u64(),
-                        rng.next_u64(),
-                        rng.next_u64(),
-                        rng.next_u64(),
-                    ),
+                    (rng.next_u64(), rng.next_u64(), rng.next_u64(), rng.next_u64()),
                 ];
                 for &(a0, a1, a2, a3) in &test_inputs {
                     let got = f(a0, a1, a2, a3);
@@ -15611,7 +17243,12 @@ mod tests {
         // Both selectors use the same bit-preserving copysign emitter.
         {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::F64), Param::of(Ty::F64)],
+                &[Param::of(Ty::F64)],
+            );
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -15622,7 +17259,8 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "fcopysign LIR builds");
             let verified = must_ok_msg(verify(func.view()), "fcopysign LIR verifies");
             let (emitted, _, _) = must_ok_msg(
-                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Op::Fcopysign",
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit Op::Fcopysign",
             );
             assert!(!emitted.code.is_empty());
         }
@@ -15636,7 +17274,10 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "fence LIR builds");
             let verified = must_ok_msg(verify(func.view()), "fence LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Op::Fence");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit Op::Fence",
+            );
             assert!(!emitted.code.is_empty());
         }
 
@@ -15665,21 +17306,25 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "FP LIR builds");
             let verified = must_ok_msg(verify(func.view()), "FP LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel FP pipeline must emit cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel FP pipeline must emit cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `(f64, f64, i64) -> i64`.
                 let f: extern "C" fn(f64, f64, i64) -> i64 = unsafe { exec.as_fn() };
                 for &(a, bv, n_i) in &[(2.5f64, 4.0f64, 3i64), (-1.5, 2.0, -5), (0.0, 1.0, 10)] {
                     let got = f(a, bv, n_i);
-                    let want = eval_u64(
-                        func.view(),
-                        &[a.to_bits(), bv.to_bits(), n_i.cast_unsigned()],
-                    ).cast_signed();
+                    let want =
+                        eval_u64(func.view(), &[a.to_bits(), bv.to_bits(), n_i.cast_unsigned()])
+                            .cast_signed();
                     assert_eq!(got, want, "FP pipeline diverged on ({a}, {bv}, {n_i})");
                 }
             }
@@ -15707,7 +17352,13 @@ mod tests {
                 let verified = must_ok(verify(func.view()));
                 let view = verified.view();
                 let layout = super::compute_block_layout(&view);
-                let sel = must_ok(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false));
+                let sel = must_ok(super::select_mfunc_ssa(
+                    &view,
+                    &NoNames,
+                    &layout,
+                    default_opts(),
+                    false,
+                ));
                 // Before optimization each of x0..x7, the stacked argument, and the
                 // returned result has its own conversion from zero-extended SSA.
                 let mut signed = 0;
@@ -15753,8 +17404,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "sret callee LIR builds");
             let verified = must_ok_msg(verify(func.view()), "sret callee LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit sret callee cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit sret callee cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -15766,7 +17419,10 @@ mod tests {
                     f1: u64,
                     f2: u64,
                 }
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function returning a 24-byte composite via `X8` (`sret`).
                 let f: extern "C" fn(u64, u64) -> Out24 = unsafe { exec.as_fn() };
                 for &(av, bval) in &[(10u64, 3u64), (3, 10), (0, 0), (u64::MAX, 42)] {
@@ -15788,9 +17444,15 @@ mod tests {
             impl Names for OneFuncNames {
                 fn name(&self, of: Outside) -> Option<Named<'_>> {
                     match of {
-                        Outside::Func(0) => Some(Named::Symbol(Symbol::of_name("test_sret_callee"))),
-                        Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                        | Outside::TlsDesc | Outside::TlsGetter => None,
+                        Outside::Func(0) => {
+                            Some(Named::Symbol(Symbol::of_name("test_sret_callee")))
+                        }
+                        Outside::Func(_)
+                        | Outside::Static(_)
+                        | Outside::Vtable(_)
+                        | Outside::Tls(_)
+                        | Outside::TlsDesc
+                        | Outside::TlsGetter => None,
                     }
                 }
                 fn routines(&self) -> RoutinePlaces {
@@ -15815,7 +17477,8 @@ mod tests {
                 ],
                 &[],
             );
-            let caller_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let caller_sig =
+                b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(caller_sig);
             let slot = b.slot(24, 3, SlotKind::Temp);
             let callee_ref = b.reference(RefKind::Func, 0);
@@ -15831,10 +17494,15 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "sret caller LIR verifies");
             let mut opts = default_opts();
             opts.call_mode = CallMode::GotSlot;
-            let (mut emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &OneFuncNames, opts), "misel must emit outgoing sret call cleanly");
+            let (mut emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &OneFuncNames, opts),
+                "misel must emit outgoing sret call cleanly",
+            );
             assert!(!emitted.code.is_empty());
-            must_ok_msg(blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares), "declare");
+            must_ok_msg(
+                blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares),
+                "declare",
+            );
             must_ok_msg(blaze_tier::record::seal(emitted), "sret caller bzcode10 must seal");
         }
     }
@@ -15877,13 +17545,18 @@ mod tests {
 
                 let func = must_ok_msg(b.finish_checked(), "sat arith LIR builds");
                 let verified = must_ok_msg(verify(func.view()), "sat arith LIR verifies");
-                let (emitted, _clobbers, _stats) =
-                    must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit saturating op");
+                let (emitted, _clobbers, _stats) = must_ok_msg(
+                    emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                    "misel must emit saturating op",
+                );
                 assert!(!emitted.code.is_empty());
 
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 {
-                    let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                    let exec = must_ok_msg(
+                        blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                        "W^X exec mapping must succeed",
+                    );
                     // SAFETY: Valid AAPCS64 function `(u64, u64) -> u64`.
                     let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
                     let edges: [u64; 14] = [
@@ -15923,10 +17596,7 @@ mod tests {
                     for &(av, bv) in &extra {
                         let got = f(av, bv);
                         let want = eval_u64(func.view(), &[av, bv]);
-                        assert_eq!(
-                            got, want,
-                            "sat {op:?}/{ty:?} diverged on ({av:#x}, {bv:#x})"
-                        );
+                        assert_eq!(got, want, "sat {op:?}/{ty:?} diverged on ({av:#x}, {bv:#x})");
                     }
                 }
             }
@@ -15987,13 +17657,18 @@ mod tests {
 
                 let func = must_ok_msg(b.finish_checked(), "overflow LIR builds");
                 let verified = must_ok_msg(verify(func.view()), "overflow LIR verifies");
-                let (emitted, _clobbers, _stats) =
-                    must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit overflow + project");
+                let (emitted, _clobbers, _stats) = must_ok_msg(
+                    emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                    "misel must emit overflow + project",
+                );
                 assert!(!emitted.code.is_empty());
 
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 {
-                    let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                    let exec = must_ok_msg(
+                        blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                        "W^X exec mapping must succeed",
+                    );
                     // SAFETY: Valid AAPCS64 function `(u64, u64) -> u64`.
                     let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
                     let vals: [u64; 12] = [
@@ -16089,13 +17764,18 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "switch LIR builds");
         let verified = must_ok_msg(verify(func.view()), "switch LIR verifies");
-        let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit 10-case switch");
+        let (emitted, _clobbers, _stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "misel must emit 10-case switch",
+        );
         assert!(!emitted.code.is_empty());
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function `(u64, u64) -> u64`.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             let probes: [u64; 17] = [
@@ -16134,8 +17814,12 @@ mod tests {
                 match of {
                     Outside::Static(0) => Some(Named::Symbol(Symbol::of_name("test_static_0"))),
                     Outside::Func(0) => Some(Named::Symbol(Symbol::of_name("test_func_0"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -16166,8 +17850,10 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "data_addr/func_addr LIR verifies");
         let mut opts = default_opts();
         opts.call_mode = CallMode::GotSlot;
-        let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &TestNames, opts), "misel must emit data_addr + func_addr cleanly");
+        let (emitted, _clobbers, _stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &TestNames, opts),
+            "misel must emit data_addr + func_addr cleanly",
+        );
 
         assert_eq!(&emitted.relro[..8], &[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
         assert_eq!(emitted.relocs.len(), 6, "expected 3 adjacent reloc pairs");
@@ -16183,8 +17869,14 @@ mod tests {
         assert_eq!(emitted.relocs[5].at, emitted.relocs[4].at + 4);
 
         let mut emitted = emitted;
-        must_ok_msg(blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares), "declare");
-        assert!(blaze_tier::record::seal(emitted).is_ok(), "bzcode10 with Relro + GotPage relocs must seal");
+        must_ok_msg(
+            blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares),
+            "declare",
+        );
+        assert!(
+            blaze_tier::record::seal(emitted).is_ok(),
+            "bzcode10 with Relro + GotPage relocs must seal"
+        );
     }
 
     #[test]
@@ -16207,8 +17899,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "prefetch LIR builds");
             let verified = must_ok_msg(verify(func.view()), "prefetch LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit blaze.prefetch.r1 cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit blaze.prefetch.r1 cleanly",
+            );
 
             // Verify a `prfm pldl1keep, [xn, #0]` instruction (`0xf980_0000` with `Rt = 0`) is present!
             let mut saw_prfm = false;
@@ -16230,7 +17924,10 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(*const u64) -> u64`.
                 let f: extern "C" fn(*const u64) -> u64 = unsafe { exec.as_fn() };
                 let sample: u64 = 0xcafe_babe_dead_beef;
@@ -16253,8 +17950,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "lshr+trunc LIR builds");
             let verified = must_ok_msg(verify(func.view()), "lshr+trunc LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit lshr+trunc cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit lshr+trunc cleanly",
+            );
 
             // Exact 2 instructions: `lsr x0, x0, #32; ret` (8 bytes, ZERO redundant `mov w0, w0`!).
             assert_eq!(
@@ -16266,7 +17965,10 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64) -> u32`.
                 let f: extern "C" fn(u64) -> u32 = unsafe { exec.as_fn() };
                 for &xv in &[0u64, 0x1234_5678_9abc_def0, u64::MAX, 0x8000_0001_0000_0000] {
@@ -16349,14 +18051,20 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "out-of-order dominator LIR verifies");
 
         // 1. Default full pipeline must succeed.
-        let _ = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "default emit_mfunc_ssa_a64 must succeed");
+        let _ = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "default emit_mfunc_ssa_a64 must succeed",
+        );
 
         // 2. Hostile Ext-TSP layout: place `b_use` (block 2) BEFORE its dominator `b_def` (block 1)!
         let view = verified.view();
         let mut layout = super::compute_block_layout(&view);
         layout.order_mut().copy_from_slice(&[0, 2, 1, 3]);
 
-        let mut sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa with dominated-before-dominator order must succeed");
+        let mut sel = must_ok_msg(
+            super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+            "select_mfunc_ssa with dominated-before-dominator order must succeed",
+        );
         must_ok_msg(super::mverify(&sel.mfunc), "pre-mopt mverify must succeed");
 
         let target_model = super::TargetModel::from_machine(MAC_ARM64);
@@ -16365,72 +18073,87 @@ mod tests {
         let _ = super::schedule_mfunc(&mut sel.mfunc, target_model);
         must_ok_msg(super::mverify(&sel.mfunc), "post-msched_pre mverify must succeed");
 
-        let mra_out = must_ok_msg(super::allocate_mfunc(
-            &mut sel.mfunc,
-            super::MRaOpts {
-                allow_x29_leaf: !sel.has_calls && !sel.uses_fp,
-                scratch_gpr_order: None,
-                block_weights: sel.block_weights.as_slice(),
-                call_clobbers: &[],
-                spill_base_off: sel.spill_base_off,
-                spill_base_reg: super::PReg::Sp,
-                fast_mode: false,
-                reserved_gprs: 0,
-                verify_ir: true,
-            },
-        ), "mra must not fail with UndefinedVReg on dominated-before-dominator layout");
+        let mra_out = must_ok_msg(
+            super::allocate_mfunc(
+                &mut sel.mfunc,
+                super::MRaOpts {
+                    allow_x29_leaf: !sel.has_calls && !sel.uses_fp,
+                    scratch_gpr_order: None,
+                    block_weights: sel.block_weights.as_slice(),
+                    call_clobbers: &[],
+                    spill_base_off: sel.spill_base_off,
+                    spill_base_reg: super::PReg::Sp,
+                    fast_mode: false,
+                    reserved_gprs: 0,
+                    verify_ir: true,
+                },
+            ),
+            "mra must not fail with UndefinedVReg on dominated-before-dominator layout",
+        );
 
-        let frame_info = must_ok_msg(super::insert_prologue_epilogue(
-            &mut sel.mfunc,
-            &mra_out,
-            sel.spill_base_off,
-            sel.most_slot_align,
-            sel.has_calls,
-            false,
-            false,
-            false,
-            sel.ret_gpr_mask,
-            sel.ret_fp_mask,
-            sel.incoming_stack_params.as_slice(),
-        ), "prologue/epilogue insertion must succeed");
+        let frame_info = must_ok_msg(
+            super::insert_prologue_epilogue(
+                &mut sel.mfunc,
+                &mra_out,
+                sel.spill_base_off,
+                sel.most_slot_align,
+                sel.has_calls,
+                false,
+                false,
+                false,
+                sel.ret_gpr_mask,
+                sel.ret_fp_mask,
+                sel.incoming_stack_params.as_slice(),
+            ),
+            "prologue/epilogue insertion must succeed",
+        );
 
         let _ = super::optimize_mfunc(&mut sel.mfunc);
         let _ = super::schedule_mfunc(&mut sel.mfunc, target_model);
         must_ok_msg(super::mverify(&sel.mfunc), "post-RA mverify must succeed");
         let encoded = must_ok_msg(crate::opt::mfunc::mencode(&sel.mfunc), "mencode must succeed");
-        let emitted = must_ok_msg(super::build_emitted(
-            &sel.mfunc,
-            &encoded,
-            frame_info.layout,
-            sel.targets,
-            sel.relro,
-            sel.trap_kinds.as_slice(),
-            sel.unwind_entries.as_slice(),
-            &[],
-            &[],
-            &[],
-            &[],
-            None,
-            view.len(),
-        ), "build_emitted must succeed");
+        let emitted = must_ok_msg(
+            super::build_emitted(
+                &sel.mfunc,
+                &encoded,
+                frame_info.layout,
+                sel.targets,
+                sel.relro,
+                sel.trap_kinds.as_slice(),
+                sel.unwind_entries.as_slice(),
+                &[],
+                &[],
+                &[],
+                &[],
+                None,
+                view.len(),
+            ),
+            "build_emitted must succeed",
+        );
         assert!(!emitted.code.is_empty());
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u64, u64) -> u64`.
             let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
             let cases: &[(u64, u64, u64)] = &[
                 (0x1000_0000_0000_0004, 0x0000_0001_0000_0004, 0xdead_beef_cafe_0001), // b_use, a > b, no ovf
                 (0x0000_0000_0000_0004, 0x2000_0000_0000_0004, 0x1234_5678_9abc_def0), // b_use, a <= b, no ovf
-                (u64::MAX - 3, 4, 0xfeed_face_0000_0007),                                // b_use, ovf1 wraps, ovf2 wraps
+                (u64::MAX - 3, 4, 0xfeed_face_0000_0007), // b_use, ovf1 wraps, ovf2 wraps
                 (0xffff_ffff_ffff_fff0, 0x8000_0000_0000_0010, 0x55aa_55aa_55aa_55aa), // b_use, ovf2 carries
-                (1, 1, 0x9999_8888_7777_6666),                                          // b_alt (`sum & 2 != 0`)
+                (1, 1, 0x9999_8888_7777_6666), // b_alt (`sum & 2 != 0`)
             ];
             for &(av, bval, cv) in cases {
                 let got = f(av, bval, cv);
                 let want = eval_u64(func.view(), &[av, bval, cv]);
-                assert_eq!(got, want, "out-of-order dominator layout diverged on ({av:#x}, {bval:#x}, {cv:#x})");
+                assert_eq!(
+                    got, want,
+                    "out-of-order dominator layout diverged on ({av:#x}, {bval:#x}, {cv:#x})"
+                );
             }
         }
     }
@@ -16469,15 +18192,24 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "build mixed i128 select");
         let verified = must_ok_msg(verify(func.view()), "verify mixed i128 select");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit mixed i128 select and pack");
+        let (emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "emit mixed i128 select and pack",
+        );
         assert!(!emitted.code.is_empty());
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "map mixed select");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                "map mixed select",
+            );
             // SAFETY: The C signature matches the LIR. Both loads and the store fit the arrays.
             let f: extern "C" fn(u64, *const u64, *mut u64) = unsafe { exec.as_fn() };
             let input: [u64; 4] = [
-                0x0123_4567_89ab_cdef, 0xfedc_ba98_7654_3210, 0x8000_0000_0000_0001, 0x7654_3210_abcd_ef01,
+                0x0123_4567_89ab_cdef,
+                0xfedc_ba98_7654_3210,
+                0x8000_0000_0000_0001,
+                0x7654_3210_abcd_ef01,
             ];
             for (flag, expected) in [(1, [input[0], input[1]]), (0, [input[2], input[3]])] {
                 let mut output = [0u64; 2];
@@ -16503,18 +18235,25 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "volatile i128 LIR");
         let view = func.view();
         let baseline = must_ok_msg(crate::tests::emitted(view, &[]), "baseline quad accesses");
-        let (opt, _, _) = must_ok_msg(emit_mfunc_ssa_a64(must_ok(verify(view)), &NoNames, default_opts()), "optimized quad accesses");
+        let (opt, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(must_ok(verify(view)), &NoNames, default_opts()),
+            "optimized quad accesses",
+        );
         for bytes in [baseline.bytes.as_slice(), opt.code.as_slice()] {
             // Match the target displacement, excluding unrelated stack traffic.
             let mut accesses = bytes.chunks_exact(4).filter_map(|chunk| {
                 let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) & !0x3ff;
-                (word == crate::enc::str_q(0, 0, 32) || word == crate::enc::ldr_q(0, 0, 32)).then_some(word)
+                (word == crate::enc::str_q(0, 0, 32) || word == crate::enc::ldr_q(0, 0, 32))
+                    .then_some(word)
             });
             assert_eq!(accesses.next(), Some(crate::enc::str_q(0, 0, 32)));
             assert_eq!(accesses.next(), Some(crate::enc::ldr_q(0, 0, 32)));
             assert_eq!(accesses.next(), None);
         }
-        let x64 = must_ok_msg(crate::opt::x86_64::emit_opt_x64(view, &NoNames, CallMode::DirectBl, 0, false), "x86-64 volatile i128");
+        let x64 = must_ok_msg(
+            crate::opt::x86_64::emit_opt_x64(view, &NoNames, CallMode::DirectBl, 0, false),
+            "x86-64 volatile i128",
+        );
         // MOVDQU through a high scratch XMM always includes REX.
         let mut transfers = x64.code.windows(4).filter_map(|w| {
             (w[0] == 0xf3 && w[2] == 0x0f && matches!(w[3], 0x7f | 0x6f)).then_some(w[3])
@@ -16550,8 +18289,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "i128 32B copy LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 32B copy LIR verifies");
-            let (emitted, _clobbers, stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit 16B/32B I128 load/store as Q128");
+            let (emitted, _clobbers, stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit 16B/32B I128 load/store as Q128",
+            );
             assert!(!emitted.code.is_empty());
             assert!(
                 stats.mopt_pre.pairs_formed + stats.mopt_post.pairs_formed >= 1,
@@ -16574,12 +18315,16 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(*const u8, *mut u8)`.
                 let f: extern "C" fn(*const u8, *mut u8) = unsafe { exec.as_fn() };
                 let mut src_buf = [0u8; 40];
                 for (i, slot) in src_buf.iter_mut().enumerate() {
-                    let b_val = u8::try_from((i.wrapping_mul(37).wrapping_add(13)) & 0xff).unwrap_or(0);
+                    let b_val =
+                        u8::try_from((i.wrapping_mul(37).wrapping_add(13)) & 0xff).unwrap_or(0);
                     *slot = b_val;
                 }
                 let mut dst_buf = [0xaau8; 40];
@@ -16587,7 +18332,11 @@ mod tests {
                 f(src_buf.as_ptr().wrapping_add(1), dst_buf.as_mut_ptr().wrapping_add(1));
                 assert_eq!(dst_buf[0], 0xaa, "byte before dst must remain untouched");
                 assert_eq!(&dst_buf[1..33], &src_buf[1..33], "all 32 bytes must copy bit-for-bit");
-                assert_eq!(&dst_buf[33..40], &[0xaa; 7], "trailing guard bytes must remain untouched");
+                assert_eq!(
+                    &dst_buf[33..40],
+                    &[0xaa; 7],
+                    "trailing guard bytes must remain untouched"
+                );
             }
         }
 
@@ -16618,19 +18367,28 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "i128 select+bitcast LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 select+bitcast LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit I128 select + bitcast cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit I128 select + bitcast cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, *const u8, *const u8, *mut u8)`.
                 let f: extern "C" fn(u64, *const u8, *const u8, *mut u8) = unsafe { exec.as_fn() };
-                let a_bytes: [u8; 16] =
-                    [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10];
-                let b_bytes: [u8; 16] =
-                    [0xa5, 0x5a, 0xf0, 0x0f, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc];
+                let a_bytes: [u8; 16] = [
+                    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76,
+                    0x54, 0x32, 0x10,
+                ];
+                let b_bytes: [u8; 16] = [
+                    0xa5, 0x5a, 0xf0, 0x0f, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99,
+                    0xaa, 0xbb, 0xcc,
+                ];
                 let mut out_bytes = [0u8; 16];
                 f(1, a_bytes.as_ptr(), b_bytes.as_ptr(), out_bytes.as_mut_ptr());
                 assert_eq!(out_bytes, a_bytes, "cond != 0 must select a128");
@@ -16677,13 +18435,18 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "splat LIR builds");
             let verified = must_ok_msg(verify(func.view()), "splat LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Vec128 Op::Splat cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit Vec128 Op::Splat cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u8, u32, u64, f32, *mut u8)`.
                 let f: extern "C" fn(u8, u32, u64, f32, *mut u8) = unsafe { exec.as_fn() };
                 let mut out_buf = [0x55u8; 80];
@@ -16697,17 +18460,29 @@ mod tests {
                 let b32 = lane32.to_le_bytes();
                 for lane in 0..4usize {
                     let off = 16 + lane * 4;
-                    assert_eq!(&out_buf[off..off + 4], &b32, "<4 x i32> splat lane {lane} mismatch");
+                    assert_eq!(
+                        &out_buf[off..off + 4],
+                        &b32,
+                        "<4 x i32> splat lane {lane} mismatch"
+                    );
                 }
                 let b64 = lane64.to_le_bytes();
                 for lane in 0..2usize {
                     let off = 32 + lane * 8;
-                    assert_eq!(&out_buf[off..off + 8], &b64, "<2 x i64> splat lane {lane} mismatch");
+                    assert_eq!(
+                        &out_buf[off..off + 8],
+                        &b64,
+                        "<2 x i64> splat lane {lane} mismatch"
+                    );
                 }
                 let bf32 = lanef32.to_le_bytes();
                 for lane in 0..4usize {
                     let off = 48 + lane * 4;
-                    assert_eq!(&out_buf[off..off + 4], &bf32, "<4 x f32> splat lane {lane} mismatch");
+                    assert_eq!(
+                        &out_buf[off..off + 4],
+                        &bf32,
+                        "<4 x f32> splat lane {lane} mismatch"
+                    );
                 }
                 assert_eq!(&out_buf[64..80], &[0u8; 16], "zero-const <16 x i8> splat mismatch");
             }
@@ -16727,7 +18502,10 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "i128 add LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 add LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit i128 add after a Q-register load");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "emit i128 add after a Q-register load",
+            );
             assert!(!emitted.code.is_empty());
         }
         {
@@ -16740,7 +18518,10 @@ mod tests {
             b.ret(&[x]);
             let func = must_ok_msg(b.finish_checked(), "i128 sig LIR builds");
             let verified = must_ok_msg(verify(func.view()), "i128 sig LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit i128 argument and return");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "emit i128 argument and return",
+            );
             assert!(!emitted.code.is_empty());
         }
     }
@@ -16776,7 +18557,10 @@ mod tests {
             assert!(!emitted.code.is_empty());
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: The C signature takes x0:x1 and a pointer in x2 to three aligned stores.
                 let f: extern "C" fn(u128, *mut u128) = unsafe { exec.as_fn() };
                 let input: u128 = 0xaabb_ccdd_1122_3344_ffff_ffff_ffff_ffff;
@@ -16791,12 +18575,8 @@ mod tests {
     fn misel_return_masks_preserve_x19_through_sp_and_only_live_results() {
         test_alloc();
         let vector = must_some_msg(Ty::vector(Scalar::I64, 2), "<2 x i64>");
-        let cases: [(Option<Ty>, u32, u32); 4] = [
-            (None, 0, 0),
-            (Some(Ty::I64), 1, 0),
-            (Some(Ty::I128), 3, 0),
-            (Some(vector), 0, 1),
-        ];
+        let cases: [(Option<Ty>, u32, u32); 4] =
+            [(None, 0, 0), (Some(Ty::I64), 1, 0), (Some(Ty::I128), 3, 0), (Some(vector), 0, 1)];
         for (ty, gprs, fps) in cases {
             let mut b = Builder::<Full>::new(64);
             let sig = match ty {
@@ -16816,11 +18596,15 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "verify return");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select return");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select return",
+            );
             assert_eq!((sel.ret_gpr_mask, sel.ret_fp_mask), (gprs, fps), "{ty:?}");
             assert_eq!(sel.mfunc.ret_live_gprs, 0xfff8_0000u32 | gprs, "{ty:?}");
             assert_eq!(sel.mfunc.ret_live_fps, fps, "{ty:?}");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit return");
+            let (emitted, _, _) =
+                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit return");
             assert!(!emitted.code.is_empty());
         }
     }
@@ -16866,13 +18650,20 @@ mod tests {
         let view = verified.view();
         let mut layout = super::compute_block_layout(&view);
         layout.order_mut().sort_unstable();
-        let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select freeze uses before their definitions");
+        let sel = must_ok_msg(
+            super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+            "select freeze uses before their definitions",
+        );
         must_ok_msg(super::mverify(&sel.mfunc), "verify reverse freeze chain machine operands");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit ten reverse-ordered freezes feeding a scalar add");
+        let (emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "emit ten reverse-ordered freezes feeding a scalar add",
+        );
         assert!(!emitted.code.is_empty());
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+            let exec =
+                must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
             // SAFETY: The C signature reads one aligned u128 and returns x0:x1.
             let f: extern "C" fn(*const u128) -> u128 = unsafe { exec.as_fn() };
             let input: u128 = 0x1357_9bdf_2468_ace0_ffff_ffff_ffff_ffff;
@@ -16897,11 +18688,15 @@ mod tests {
         b.ret(&[sum]);
         let func = must_ok_msg(b.finish_checked(), "build vector to i128 add");
         let verified = must_ok_msg(verify(func.view()), "verify vector to i128 add");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "emit vector bitcast to i128 followed by scalar add");
+        let (emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "emit vector bitcast to i128 followed by scalar add",
+        );
         assert!(!emitted.code.is_empty());
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+            let exec =
+                must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
             // SAFETY: The C signature reads one aligned u128 and returns the pair in x0:x1.
             let f: extern "C" fn(*const u128) -> u128 = unsafe { exec.as_fn() };
             let inputs: [u128; 3] = [
@@ -16942,17 +18737,24 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "shl+and63 LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
             let and_count = sel
                 .mfunc
                 .ops
                 .iter()
-                .filter(|op| matches!(op, super::MOp::LogicalImm { kind: super::LogicalKind::And, .. }))
+                .filter(|op| {
+                    matches!(op, super::MOp::LogicalImm { kind: super::LogicalKind::And, .. })
+                })
                 .count();
             assert_eq!(and_count, 0, "expected zero `and #0x3f` ops for Shl(x, And(y, 63))");
 
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shl+and63 cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit shl+and63 cleanly",
+            );
             assert_eq!(
                 emitted.code.len(),
                 8,
@@ -16962,7 +18764,10 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u64) -> u64`.
                 let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(xv, yv) in &[
@@ -17005,22 +18810,32 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "lshr+zext+and63 LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
             let and_count = sel
                 .mfunc
                 .ops
                 .iter()
-                .filter(|op| matches!(op, super::MOp::LogicalImm { kind: super::LogicalKind::And, .. }))
+                .filter(|op| {
+                    matches!(op, super::MOp::LogicalImm { kind: super::LogicalKind::And, .. })
+                })
                 .count();
             assert_eq!(and_count, 0, "expected zero `and #0x3f` ops for Lshr(x, Zext(And(w, 63)))");
 
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit lshr+zext+and63 cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit lshr+zext+and63 cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u32) -> u64`.
                 let f: extern "C" fn(u64, u32) -> u64 = unsafe { exec.as_fn() };
                 for &(xv, wv) in &[
@@ -17066,7 +18881,10 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "shl+and31 LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
             let and_count = sel
                 .mfunc
                 .ops
@@ -17080,11 +18898,16 @@ mod tests {
                 .count();
             assert_eq!(and_count, 1, "narrow mask `and #31` on 64-bit shift must NOT be elided");
 
-            let (_, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shl+and31 cleanly");
+            let (_, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit shl+and31 cleanly",
+            );
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u64) -> u64`.
                 let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(xv, yv) in &[(1u64, 32u64), (7, 33), (0x1234, 63), (0xabcd, 31)] {
@@ -17131,7 +18954,10 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "shared-icmp select LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
             let cmp_count = sel
                 .mfunc
                 .ops
@@ -17140,17 +18966,27 @@ mod tests {
                 .count();
             assert_eq!(cmp_count, 1, "two Selects sharing one Icmp must emit only ONE Cmp");
 
-            let (_, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit shared-icmp selects cleanly");
+            let (_, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit shared-icmp selects cleanly",
+            );
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u64, u64) -> u64`.
                 let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
-                for &(t, av, bval) in &[(0u64, 0x1234u64, 99u64), (2, 0x1234, 99), (3, 7, 13), (2, u64::MAX, 5)] {
+                for &(t, av, bval) in
+                    &[(0u64, 0x1234u64, 99u64), (2, 0x1234, 99), (3, 7, 13), (2, u64::MAX, 5)]
+                {
                     let got = f(t, av, bval);
                     let want = eval_u64(func.view(), &[t, av, bval]);
-                    assert_eq!(got, want, "shared-icmp selects diverged on ({t}, {av:#x}, {bval:#x})");
+                    assert_eq!(
+                        got, want,
+                        "shared-icmp selects diverged on ({t}, {av:#x}, {bval:#x})"
+                    );
                 }
             }
         }
@@ -17187,7 +19023,10 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "sibling-icmp LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
             let cmp_count = sel
                 .mfunc
                 .ops
@@ -17199,14 +19038,24 @@ mod tests {
                 "sibling Icmp(Eq, tag, 2) and Icmp(Ne, tag, 2) must share ONE Cmp"
             );
 
-            let (_, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit sibling-icmp selects cleanly");
+            let (_, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit sibling-icmp selects cleanly",
+            );
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u32, u64, u64) -> u64`.
                 let f: extern "C" fn(u32, u64, u64) -> u64 = unsafe { exec.as_fn() };
-                for &(t, av, bval) in &[(0u32, 0x123456u64, 42u64), (1, 99, 77), (2, 0x123456, 42), (3, 0xdead, 0xbeef)] {
+                for &(t, av, bval) in &[
+                    (0u32, 0x123456u64, 42u64),
+                    (1, 99, 77),
+                    (2, 0x123456, 42),
+                    (3, 0xdead, 0xbeef),
+                ] {
                     let got = f(t, av, bval);
                     let want = eval_u64(func.view(), &[u64::from(t), av, bval]);
                     assert_eq!(got, want, "sibling-icmp diverged on ({t}, {av:#x}, {bval:#x})");
@@ -17263,36 +19112,36 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "br+load+icmp LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
 
-            let csinc_count = sel
-                .mfunc
-                .ops
-                .iter()
-                .filter(|op| matches!(op, super::MOp::Csinc { .. }))
-                .count();
+            let csinc_count =
+                sel.mfunc.ops.iter().filter(|op| matches!(op, super::MOp::Csinc { .. })).count();
             let cbz_count = sel
                 .mfunc
                 .ops
                 .iter()
                 .filter(|op| matches!(op, super::MOp::Cbz { .. } | super::MOp::Cbnz { .. }))
                 .count();
-            let bcond_count = sel
-                .mfunc
-                .ops
-                .iter()
-                .filter(|op| matches!(op, super::MOp::BCond { .. }))
-                .count();
+            let bcond_count =
+                sel.mfunc.ops.iter().filter(|op| matches!(op, super::MOp::BCond { .. })).count();
             assert_eq!(csinc_count, 0, "wrap_invert={wrap_invert}: must emit ZERO cset/csinc");
             assert_eq!(cbz_count, 0, "wrap_invert={wrap_invert}: must emit ZERO cbz/cbnz");
             assert_eq!(bcond_count, 1, "wrap_invert={wrap_invert}: must fuse into Cmp + BCond");
 
-            let (_, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit br+load+icmp cleanly");
+            let (_, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit br+load+icmp cleanly",
+            );
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u64, u64) -> u64`.
                 let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(av, bval, pv) in &[
@@ -17338,15 +19187,15 @@ mod tests {
 
         let callee_func = must_ok_msg(cb.finish_checked(), "12-arg callee LIR builds");
         let callee_verified = must_ok_msg(verify(callee_func.view()), "12-arg callee LIR verifies");
-        let callee_opts = MIseOpts {
-            internal_fast: true,
-            ..default_opts()
-        };
+        let callee_opts = MIseOpts { internal_fast: true, ..default_opts() };
 
         // Verify ZERO incoming stack params and ZERO `Ldr` instructions in the `InternalFast` callee!
         let callee_view = callee_verified.view();
         let callee_layout = super::compute_block_layout(&callee_view);
-        let callee_sel = must_ok_msg(super::select_mfunc_ssa(&callee_view, &NoNames, &callee_layout, callee_opts, false), "InternalFast callee select_mfunc_ssa must succeed");
+        let callee_sel = must_ok_msg(
+            super::select_mfunc_ssa(&callee_view, &NoNames, &callee_layout, callee_opts, false),
+            "InternalFast callee select_mfunc_ssa must succeed",
+        );
         assert!(
             callee_sel.incoming_stack_params.is_empty(),
             "12-GPR-arg InternalFast callee must have ZERO incoming stack params"
@@ -17357,10 +19206,15 @@ mod tests {
             .iter()
             .filter(|op| matches!(op, super::MOp::Ldr { .. } | super::MOp::Ldp { .. }))
             .count();
-        assert_eq!(callee_ldr_count, 0, "12-GPR-arg InternalFast callee must emit ZERO stack loads");
+        assert_eq!(
+            callee_ldr_count, 0,
+            "12-GPR-arg InternalFast callee must emit ZERO stack loads"
+        );
 
-        let (callee_emitted, _callee_clobbers, _callee_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, callee_opts), "InternalFast 12-GPR-arg callee must emit cleanly");
+        let (callee_emitted, _callee_clobbers, _callee_stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(callee_verified, &NoNames, callee_opts),
+            "InternalFast 12-GPR-arg callee must emit cleanly",
+        );
         assert!(!callee_emitted.code.is_empty());
 
         // 2. Build AAPCS64 caller `extern "C" fn(a0, a1, a2, a3) -> u64` invoking the 12-arg
@@ -17369,9 +19223,15 @@ mod tests {
         impl Names for InternalCalleeNames {
             fn name(&self, of: Outside) -> Option<Named<'_>> {
                 match of {
-                    Outside::Func(0) => Some(Named::Symbol(Symbol::of_name("internal_fast_12_callee"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(0) => {
+                        Some(Named::Symbol(Symbol::of_name("internal_fast_12_callee")))
+                    }
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -17383,8 +19243,12 @@ mod tests {
             fn name(&self, of: Outside) -> Option<Named<'_>> {
                 match of {
                     Outside::Func(0) => Some(Named::C("extern_c_fn")),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -17396,12 +19260,7 @@ mod tests {
         let caller_sig = caller_b.sig(
             Conv::C,
             Variadic::No,
-            &[
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-            ],
+            &[Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)],
             &[Param::of(Ty::I64)],
         );
         let call_sig = caller_b.sig(Conv::C, Variadic::No, &callee_params, &[Param::of(Ty::I64)]);
@@ -17436,10 +19295,7 @@ mod tests {
         let caller_func = must_ok_msg(caller_b.finish_checked(), "12-arg caller LIR builds");
         let caller_verified = must_ok_msg(verify(caller_func.view()), "12-arg caller LIR verifies");
         let fast_call_list = [call_val.0];
-        let caller_opts = MIseOpts {
-            internal_fast_calls: &fast_call_list,
-            ..default_opts()
-        };
+        let caller_opts = MIseOpts { internal_fast_calls: &fast_call_list, ..default_opts() };
 
         // Guard: marking an `extern "C"` (`Named::C`) call as `InternalFast` MUST be refused!
         assert!(
@@ -17452,13 +19308,16 @@ mod tests {
 
         let caller_view = caller_verified.view();
         let caller_layout = super::compute_block_layout(&caller_view);
-        let caller_sel = must_ok_msg(super::select_mfunc_ssa(
-            &caller_view,
-            &InternalCalleeNames,
-            &caller_layout,
-            caller_opts,
-            false,
-        ), "InternalFast caller select_mfunc_ssa must succeed");
+        let caller_sel = must_ok_msg(
+            super::select_mfunc_ssa(
+                &caller_view,
+                &InternalCalleeNames,
+                &caller_layout,
+                caller_opts,
+                false,
+            ),
+            "InternalFast caller select_mfunc_ssa must succeed",
+        );
         assert_eq!(
             caller_sel.spill_base_off, 0,
             "12-GPR-arg InternalFast call must allocate ZERO outgoing stack-arg bytes"
@@ -17469,10 +19328,15 @@ mod tests {
             .iter()
             .filter(|op| matches!(op, super::MOp::Str { .. } | super::MOp::Stp { .. }))
             .count();
-        assert_eq!(caller_str_count, 0, "12-GPR-arg InternalFast call must emit ZERO stack arg stores");
+        assert_eq!(
+            caller_str_count, 0,
+            "12-GPR-arg InternalFast call must emit ZERO stack arg stores"
+        );
 
-        let (caller_emitted, _caller_clobbers, _caller_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &InternalCalleeNames, caller_opts), "InternalFast caller must emit cleanly");
+        let (caller_emitted, _caller_clobbers, _caller_stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(caller_verified, &InternalCalleeNames, caller_opts),
+            "InternalFast caller must emit cleanly",
+        );
         assert_eq!(caller_emitted.relocs.len(), 1);
         assert_eq!(caller_emitted.relocs[0].kind, RelocKind::Branch26);
 
@@ -17492,13 +19356,19 @@ mod tests {
                 combined.push(byte);
             }
 
-            let reloc_at = must_ok_msg(usize::try_from(caller_emitted.relocs[0].at), "reloc offset fits");
-            let delta_bytes = must_some_msg(callee_off.checked_sub(reloc_at), "callee follows caller");
-            let delta_words = must_ok_msg(i32::try_from(delta_bytes / 4), "Branch26 delta fits i32");
+            let reloc_at =
+                must_ok_msg(usize::try_from(caller_emitted.relocs[0].at), "reloc offset fits");
+            let delta_bytes =
+                must_some_msg(callee_off.checked_sub(reloc_at), "callee follows caller");
+            let delta_words =
+                must_ok_msg(i32::try_from(delta_bytes / 4), "Branch26 delta fits i32");
             let bl_word = crate::enc::bl(delta_words).to_le_bytes();
             combined[reloc_at..reloc_at + 4].copy_from_slice(&bl_word);
 
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&combined, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&combined, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 caller invoking our linked `InternalFast` callee.
             let f: extern "C" fn(u64, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
             for &(v0, v1, v2, v3) in &[
@@ -17567,7 +19437,10 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "multi-use scaled-idx LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
 
             let add_count = sel
                 .mfunc
@@ -17575,12 +19448,8 @@ mod tests {
                 .iter()
                 .filter(|op| matches!(op, super::MOp::AddReg { .. } | super::MOp::AddExt { .. }))
                 .count();
-            let shift_count = sel
-                .mfunc
-                .ops
-                .iter()
-                .filter(|op| matches!(op, super::MOp::Ubfm { .. }))
-                .count();
+            let shift_count =
+                sel.mfunc.ops.iter().filter(|op| matches!(op, super::MOp::Ubfm { .. })).count();
             let ldr_scaled = sel
                 .mfunc
                 .ops
@@ -17616,13 +19485,18 @@ mod tests {
             assert!(ldr_scaled >= 1, "expected >= 1 Ldr(ScaledIdx shift=2), got {ldr_scaled}");
             assert!(str_scaled >= 1, "expected >= 1 Str(ScaledIdx shift=2), got {str_scaled}");
 
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit multi-use ScaledIdx cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit multi-use ScaledIdx cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(*mut u32, u64, u32) -> u32`.
                 let f: extern "C" fn(*mut u32, u64, u32) -> u32 = unsafe { exec.as_fn() };
                 let mut table: [u32; 8] = [10, 20, 30, 40, 50, 60, 70, 80];
@@ -17665,7 +19539,10 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "multi-use base-off LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
 
             let add_count = sel
                 .mfunc
@@ -17714,13 +19591,18 @@ mod tests {
             assert!(ldr_base_off >= 1, "expected >= 1 Ldr(BaseOff off=12)");
             assert!(str_base_off >= 1, "expected >= 1 Str(BaseOff off=12)");
 
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit multi-use BaseOff cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit multi-use BaseOff cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(*mut u32, u32) -> u32`.
                 let f: extern "C" fn(*mut u32, u32) -> u32 = unsafe { exec.as_fn() };
                 let mut table: [u32; 4] = [1, 2, 3, 4];
@@ -17758,13 +19640,18 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "guarded ptr value-store LIR builds");
             let verified = must_ok_msg(verify(func.view()), "guarded ptr value-store LIR verifies");
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit guarded ptr value-store cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit guarded ptr value-store cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(*mut u32, u64, u32, *mut *mut u32) -> u32`.
                 let f: extern "C" fn(*mut u32, u64, u32, *mut *mut u32) -> u32 =
                     unsafe { exec.as_fn() };
@@ -17817,7 +19704,10 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "and-mask-zero branch LIR verifies");
             let view = verified.view();
             let layout = super::compute_block_layout(&view);
-            let sel = must_ok_msg(super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false), "select_mfunc_ssa must succeed");
+            let sel = must_ok_msg(
+                super::select_mfunc_ssa(&view, &NoNames, &layout, default_opts(), false),
+                "select_mfunc_ssa must succeed",
+            );
 
             let logical_imm_count = sel
                 .mfunc
@@ -17837,24 +19727,25 @@ mod tests {
                 .iter()
                 .filter(|op| matches!(op, super::MOp::Cbz { .. } | super::MOp::Cbnz { .. }))
                 .count();
-            let bcond_count = sel
-                .mfunc
-                .ops
-                .iter()
-                .filter(|op| matches!(op, super::MOp::BCond { .. }))
-                .count();
+            let bcond_count =
+                sel.mfunc.ops.iter().filter(|op| matches!(op, super::MOp::BCond { .. })).count();
             assert_eq!(logical_imm_count, 0, "cond={cond:?}: must emit ZERO LogicalImm (and)");
             assert!(tst_imm_count >= 1, "cond={cond:?}: must emit >= 1 TstImm");
             assert_eq!(cbz_cbnz_count, 0, "cond={cond:?}: must emit ZERO Cbz/Cbnz");
             assert_eq!(bcond_count, 1, "cond={cond:?}: must emit BCond fused with TstImm");
 
-            let (emitted, _clobbers, _stats) =
-                must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit TstImm+BCond cleanly");
+            let (emitted, _clobbers, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit TstImm+BCond cleanly",
+            );
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "W^X exec mapping must succeed",
+                );
                 // SAFETY: Valid AAPCS64 function `extern "C" fn(u64, u64, u64) -> u64`.
                 let f: extern "C" fn(u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
                 for &(xv, av, bval) in &[
@@ -17884,12 +19775,7 @@ mod tests {
         let sig = b.sig(
             Conv::C,
             Variadic::No,
-            &[
-                Param::of(Ty::PTR),
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-                Param::of(Ty::I64),
-            ],
+            &[Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)],
             &[Param::of(Ty::I64)],
         );
         let callee_sig = b.sig(
@@ -17913,23 +19799,26 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "call_indirect LIR builds");
         let verified = must_ok_msg(verify(func.view()), "call_indirect LIR verifies");
-        let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit Op::CallIndirect cleanly");
+        let (emitted, _clobbers, _stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "misel must emit Op::CallIndirect cleanly",
+        );
         assert!(!emitted.code.is_empty());
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             extern "C" fn host_mix(x: u64, y: u64, z: u64) -> u64 {
-                x.wrapping_mul(3)
-                    .wrapping_add(y ^ 0x55aa)
-                    .wrapping_add(z.rotate_left(7))
+                x.wrapping_mul(3).wrapping_add(y ^ 0x55aa).wrapping_add(z.rotate_left(7))
             }
             extern "C" fn host_sub_xor(x: u64, y: u64, z: u64) -> u64 {
                 x.wrapping_sub(y) ^ z.wrapping_mul(17)
             }
 
             type HostCb = extern "C" fn(u64, u64, u64) -> u64;
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function taking `(HostCb, u64, u64, u64) -> u64`.
             let f: extern "C" fn(HostCb, u64, u64, u64) -> u64 = unsafe { exec.as_fn() };
             for &(av, bval, cv) in &[
@@ -17958,18 +19847,9 @@ mod tests {
 
         // 1. Callee returning 4 `Ty::I64` values in `X0..X3`: `(a + b, a - b, a ^ b, a * b)`.
         let mut cb = Builder::<Full>::new(64);
-        let ret4 = [
-            Param::of(Ty::I64),
-            Param::of(Ty::I64),
-            Param::of(Ty::I64),
-            Param::of(Ty::I64),
-        ];
-        let callee_sig = cb.sig(
-            Conv::C,
-            Variadic::No,
-            &[Param::of(Ty::I64), Param::of(Ty::I64)],
-            &ret4,
-        );
+        let ret4 = [Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64), Param::of(Ty::I64)];
+        let callee_sig =
+            cb.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &ret4);
         cb.set_signature(callee_sig);
         let c_entry = cb.create_block(BlockKind::Normal);
         cb.begin(c_entry);
@@ -17982,9 +19862,12 @@ mod tests {
         cb.ret(&[r0, r1, r2, r3]);
 
         let callee_func = must_ok_msg(cb.finish_checked(), "4-return callee LIR builds");
-        let callee_verified = must_ok_msg(verify(callee_func.view()), "4-return callee LIR verifies");
-        let (callee_emitted, _callee_clobbers, _callee_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()), "misel must emit 4-GPR-return callee cleanly");
+        let callee_verified =
+            must_ok_msg(verify(callee_func.view()), "4-return callee LIR verifies");
+        let (callee_emitted, _callee_clobbers, _callee_stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()),
+            "misel must emit 4-GPR-return callee cleanly",
+        );
         assert!(!callee_emitted.code.is_empty());
 
         // 2. Caller invoking the 4-return callee and capturing all 4 results via `Op::Project`.
@@ -17993,8 +19876,12 @@ mod tests {
             fn name(&self, of: Outside) -> Option<Named<'_>> {
                 match of {
                     Outside::Func(0) => Some(Named::Symbol(Symbol::of_name("multi_ret_4_callee"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -18009,12 +19896,8 @@ mod tests {
             &[Param::of(Ty::I64), Param::of(Ty::I64)],
             &[Param::of(Ty::I64)],
         );
-        let call_sig = caller_b.sig(
-            Conv::C,
-            Variadic::No,
-            &[Param::of(Ty::I64), Param::of(Ty::I64)],
-            &ret4,
-        );
+        let call_sig =
+            caller_b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &ret4);
         caller_b.set_signature(caller_sig);
         let callee_ref = caller_b.reference(RefKind::Func, 0);
         let entry = caller_b.create_block(BlockKind::Normal);
@@ -18038,9 +19921,12 @@ mod tests {
         caller_b.ret(&[out]);
 
         let caller_func = must_ok_msg(caller_b.finish_checked(), "4-return caller LIR builds");
-        let caller_verified = must_ok_msg(verify(caller_func.view()), "4-return caller LIR verifies");
-        let (caller_emitted, _caller_clobbers, _caller_stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &MultiRetNames, default_opts()), "misel must emit 4-GPR-return caller+Project cleanly");
+        let caller_verified =
+            must_ok_msg(verify(caller_func.view()), "4-return caller LIR verifies");
+        let (caller_emitted, _caller_clobbers, _caller_stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(caller_verified, &MultiRetNames, default_opts()),
+            "misel must emit 4-GPR-return caller+Project cleanly",
+        );
         assert_eq!(caller_emitted.relocs.len(), 1);
         assert_eq!(caller_emitted.relocs[0].kind, RelocKind::Branch26);
 
@@ -18060,13 +19946,19 @@ mod tests {
                 combined.push(byte);
             }
 
-            let reloc_at = must_ok_msg(usize::try_from(caller_emitted.relocs[0].at), "reloc offset fits");
-            let delta_bytes = must_some_msg(callee_off.checked_sub(reloc_at), "callee follows caller");
-            let delta_words = must_ok_msg(i32::try_from(delta_bytes / 4), "Branch26 delta fits i32");
+            let reloc_at =
+                must_ok_msg(usize::try_from(caller_emitted.relocs[0].at), "reloc offset fits");
+            let delta_bytes =
+                must_some_msg(callee_off.checked_sub(reloc_at), "callee follows caller");
+            let delta_words =
+                must_ok_msg(i32::try_from(delta_bytes / 4), "Branch26 delta fits i32");
             let bl_word = crate::enc::bl(delta_words).to_le_bytes();
             combined[reloc_at..reloc_at + 4].copy_from_slice(&bl_word);
 
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&combined, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&combined, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 caller invoking linked 4-GPR-return callee.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             for &(av, bval) in &[
@@ -18079,9 +19971,10 @@ mod tests {
                 let mut eval_args: Vec<Val> = Vec::with_capacity(2);
                 eval_args.push(Val::Int(u128::from(av)));
                 eval_args.push(Val::Int(u128::from(bval)));
-                let Outcome::Returned(rets) =
-                    must_ok_msg(eval::run_in(callee_func.view(), &eval_args, 200_000), "4-return callee eval must succeed")
-                else {
+                let Outcome::Returned(rets) = must_ok_msg(
+                    eval::run_in(callee_func.view(), &eval_args, 200_000),
+                    "4-return callee eval must succeed",
+                ) else {
                     panic!("expected Outcome::Returned from 4-return callee");
                 };
                 assert_eq!(rets.len(), 4);
@@ -18091,7 +19984,9 @@ mod tests {
                         panic!("expected Val::Int return at {k}");
                     };
                     let b8 = n.to_le_bytes();
-                    vals[k] = u64::from_le_bytes([b8[0], b8[1], b8[2], b8[3], b8[4], b8[5], b8[6], b8[7]]);
+                    vals[k] = u64::from_le_bytes([
+                        b8[0], b8[1], b8[2], b8[3], b8[4], b8[5], b8[6], b8[7],
+                    ]);
                 }
                 let want = vals[0]
                     .wrapping_add(vals[1].wrapping_mul(3))
@@ -18129,13 +20024,21 @@ mod tests {
         let r3 = cb.binary(Op::Fmul, Flags::NONE, p3, c4);
         cb.ret(&[r0, r1, r2, r3]);
         let callee_func = must_ok_msg(cb.finish_checked(), "misel 4-f64 HFA callee LIR builds");
-        let callee_verified = must_ok_msg(verify(callee_func.view()), "misel 4-f64 HFA callee verifies");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA callee cleanly");
+        let callee_verified =
+            must_ok_msg(verify(callee_func.view()), "misel 4-f64 HFA callee verifies");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(callee_verified, &NoNames, default_opts()),
+            "misel must emit 4-f64 HFA callee cleanly",
+        );
 
         // 2. Caller calling callee via `Op::CallIndirect`, projecting all 4 `f64`s, storing to `out`.
         let mut b = Builder::<Full>::new(64);
-        let caller_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
+        let caller_sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[],
+        );
         let call_sig = b.sig(Conv::C, Variadic::No, &ret4_f64, &ret4_f64);
         b.set_signature(caller_sig);
         let entry = b.create_block(BlockKind::Normal);
@@ -18150,13 +20053,22 @@ mod tests {
         let rect = b.call_indirect(Flags::NONE, fp, call_sig, &[a0, a1, a2, a3]);
         for k in 0..4u32 {
             let lane = b.project(rect, k);
-            b.store(Flags::NONE, lane, dst_ptr, must_ok(i32::try_from(k * 8)), MemAttrs::aligned(3));
+            b.store(
+                Flags::NONE,
+                lane,
+                dst_ptr,
+                must_ok(i32::try_from(k * 8)),
+                MemAttrs::aligned(3),
+            );
         }
         b.ret(&[]);
         let caller_func = must_ok_msg(b.finish_checked(), "misel 4-f64 HFA caller LIR builds");
-        let caller_verified = must_ok_msg(verify(caller_func.view()), "misel 4-f64 HFA caller verifies");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_verified, &NoNames, default_opts()), "misel must emit 4-f64 HFA call_indirect caller cleanly");
+        let caller_verified =
+            must_ok_msg(verify(caller_func.view()), "misel 4-f64 HFA caller verifies");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(caller_verified, &NoNames, default_opts()),
+            "misel must emit 4-f64 HFA call_indirect caller cleanly",
+        );
 
         // 3. 4-`f32` HFA callee + indirect caller.
         let mut cb32 = Builder::<Full>::new(64);
@@ -18176,11 +20088,18 @@ mod tests {
         cb32.ret(&[o0, o1, o2, o3]);
         let c32_func = must_ok_msg(cb32.finish_checked(), "misel 4-f32 HFA callee LIR builds");
         let c32_verified = must_ok_msg(verify(c32_func.view()), "misel 4-f32 HFA callee verifies");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(c32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA callee cleanly");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(c32_verified, &NoNames, default_opts()),
+            "misel must emit 4-f32 HFA callee cleanly",
+        );
 
         let mut b32 = Builder::<Full>::new(64);
-        let caller32_sig = b32.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
+        let caller32_sig = b32.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+            &[],
+        );
         let call32_sig = b32.sig(Conv::C, Variadic::No, &ret4_f32, &ret4_f32);
         b32.set_signature(caller32_sig);
         let e32 = b32.create_block(BlockKind::Normal);
@@ -18195,32 +20114,66 @@ mod tests {
         let tup32 = b32.call_indirect(Flags::NONE, fp32, call32_sig, &[x0, x1, x2, x3]);
         for k in 0..4u32 {
             let lane = b32.project(tup32, k);
-            b32.store(Flags::NONE, lane, dst32, must_ok(i32::try_from(k * 4)), MemAttrs::aligned(2));
+            b32.store(
+                Flags::NONE,
+                lane,
+                dst32,
+                must_ok(i32::try_from(k * 4)),
+                MemAttrs::aligned(2),
+            );
         }
         b32.ret(&[]);
         let caller32_func = must_ok_msg(b32.finish_checked(), "misel 4-f32 HFA caller LIR builds");
-        let caller32_verified = must_ok_msg(verify(caller32_func.view()), "misel 4-f32 HFA caller verifies");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller32_verified, &NoNames, default_opts()), "misel must emit 4-f32 HFA call_indirect caller cleanly");
+        let caller32_verified =
+            must_ok_msg(verify(caller32_func.view()), "misel 4-f32 HFA caller verifies");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(caller32_verified, &NoNames, default_opts()),
+            "misel must emit 4-f32 HFA call_indirect caller cleanly",
+        );
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let callee_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&callee_emitted.code, 0), "4-f64 callee exec maps");
-            let caller_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&caller_emitted.code, 0), "4-f64 caller exec maps");
+            let callee_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&callee_emitted.code, 0),
+                "4-f64 callee exec maps",
+            );
+            let caller_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&caller_emitted.code, 0),
+                "4-f64 caller exec maps",
+            );
             // SAFETY: Valid AAPCS64 indirect caller invoking valid AAPCS64 4-f64 HFA callee.
-            let run_f64: extern "C" fn(usize, *const f64, *mut f64) = unsafe { caller_exec.as_fn() };
+            let run_f64: extern "C" fn(usize, *const f64, *mut f64) =
+                unsafe { caller_exec.as_fn() };
             let src = [1.0f64, 2.0, 3.0, 4.0];
             let mut dst = [0.0f64; 4];
-            run_f64(must_ok_msg(usize::try_from(callee_exec.code_address()), "code address fits pointer"), src.as_ptr(), dst.as_mut_ptr());
+            run_f64(
+                must_ok_msg(
+                    usize::try_from(callee_exec.code_address()),
+                    "code address fits pointer",
+                ),
+                src.as_ptr(),
+                dst.as_mut_ptr(),
+            );
             assert_eq!(dst, [11.0, 22.0, 6.0, 12.0], "misel 4-f64 HFA call_indirect mismatch");
 
-            let c32_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&c32_emitted.code, 0), "4-f32 callee exec maps");
-            let caller32_exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&caller32_emitted.code, 0), "4-f32 caller exec maps");
+            let c32_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&c32_emitted.code, 0),
+                "4-f32 callee exec maps",
+            );
+            let caller32_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&caller32_emitted.code, 0),
+                "4-f32 caller exec maps",
+            );
             // SAFETY: Valid AAPCS64 indirect caller invoking valid AAPCS64 4-f32 HFA callee.
-            let run_f32: extern "C" fn(usize, *const f32, *mut f32) = unsafe { caller32_exec.as_fn() };
+            let run_f32: extern "C" fn(usize, *const f32, *mut f32) =
+                unsafe { caller32_exec.as_fn() };
             let src32 = [1.0f32, 2.0, 3.0, 4.0];
             let mut dst32 = [0.0f32; 4];
-            run_f32(must_ok_msg(usize::try_from(c32_exec.code_address()), "code address fits pointer"), src32.as_ptr(), dst32.as_mut_ptr());
+            run_f32(
+                must_ok_msg(usize::try_from(c32_exec.code_address()), "code address fits pointer"),
+                src32.as_ptr(),
+                dst32.as_mut_ptr(),
+            );
             assert_eq!(dst32, [2.5, 5.0, 7.5, 10.0], "misel 4-f32 HFA call_indirect mismatch");
         }
     }
@@ -18235,8 +20188,12 @@ mod tests {
                     Outside::Func(0) => Some(Named::Symbol(Symbol::of_name("may_unwind_callee"))),
                     Outside::Func(1) => Some(Named::Symbol(Symbol::of_name("drop_cleanup_callee"))),
                     Outside::Func(2) => Some(Named::Symbol(Symbol::of_name("normal_post_callee"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -18283,10 +20240,7 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "invoke+cleanup+resume LIR verifies");
 
         // Callee-side `InternalFast` on a function with unwind landing blocks must be refused.
-        let fast_opts = MIseOpts {
-            internal_fast: true,
-            ..default_opts()
-        };
+        let fast_opts = MIseOpts { internal_fast: true, ..default_opts() };
         assert!(
             matches!(
                 emit_mfunc_ssa_a64(verified, &UnwindNames, fast_opts),
@@ -18295,15 +20249,15 @@ mod tests {
             "InternalFast callee with landing blocks must be refused"
         );
 
-        let got_opts = MIseOpts {
-            call_mode: CallMode::GotSlot,
-            ..default_opts()
-        };
-        let (emitted, _clobbers, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &UnwindNames, got_opts), "misel must emit invoke+cleanup+resume cleanly");
+        let got_opts = MIseOpts { call_mode: CallMode::GotSlot, ..default_opts() };
+        let (emitted, _clobbers, _stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &UnwindNames, got_opts),
+            "misel must emit invoke+cleanup+resume cleanly",
+        );
 
         assert!(!emitted.code.is_empty());
-        let frame = must_some_msg(emitted.unwind_frame, "unwinding function must populate unwind_frame");
+        let frame =
+            must_some_msg(emitted.unwind_frame, "unwinding function must populate unwind_frame");
         assert_ne!(must_ok_msg(frame.word(), "valid canonical unwind frame"), 0);
         // 3 rows: `invoke` (`Cleanup`), `post_ref` (`Continue`), `_Unwind_Resume` (`Continue`);
         // `drop_ref` inside `BlockKind::Cleanup` intentionally gets NO unwind row.
@@ -18327,13 +20281,17 @@ mod tests {
                     cleanup_rows += 1;
                     assert!(row.landing > 0, "Cleanup row must have non-zero landing byte offset");
                     assert_eq!(row.landing % 4, 0, "landing offset must be 4-byte aligned");
-                    assert!(row.landing < code_len_u32, "landing offset must lie inside emitted code");
+                    assert!(
+                        row.landing < code_len_u32,
+                        "landing offset must lie inside emitted code"
+                    );
                 }
                 blaze_code::unwind::Action::Continue => {
                     continue_rows += 1;
                     assert_eq!(row.landing, 0, "Continue row must have landing == 0");
                 }
-                other @ (blaze_code::unwind::Action::Catch | blaze_code::unwind::Action::Terminate) => {
+                other @ (blaze_code::unwind::Action::Catch
+                | blaze_code::unwind::Action::Terminate) => {
                     panic!("unexpected unwind action {other:?}")
                 }
             }
@@ -18341,12 +20299,25 @@ mod tests {
         assert_eq!(cleanup_rows, 1, "expected exactly 1 Action::Cleanup row");
         assert_eq!(continue_rows, 2, "expected exactly 2 Action::Continue rows");
 
-        must_ok_msg(blaze_code::unwind::of_rows(emitted.unwind_frame, &emitted.unwind, code_len_u32), "blaze_code::unwind::of_rows must validate emitted unwind table");
+        must_ok_msg(
+            blaze_code::unwind::of_rows(emitted.unwind_frame, &emitted.unwind, code_len_u32),
+            "blaze_code::unwind::of_rows must validate emitted unwind table",
+        );
 
         let mut emitted = emitted;
-        must_ok_msg(blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares), "declare");
-        let sealed = must_ok_msg(blaze_tier::record::seal(emitted), "bzcode10 with unwind rows must seal cleanly");
-        assert_eq!(sealed.record().unwind.len(), 3, "sealed bzcode10 must preserve all 3 unwind rows");
+        must_ok_msg(
+            blaze_tier::record::declare(&mut emitted, &blaze_tier::record::BasicDeclares),
+            "declare",
+        );
+        let sealed = must_ok_msg(
+            blaze_tier::record::seal(emitted),
+            "bzcode10 with unwind rows must seal cleanly",
+        );
+        assert_eq!(
+            sealed.record().unwind.len(),
+            3,
+            "sealed bzcode10 must preserve all 3 unwind rows"
+        );
     }
 
     #[test]
@@ -18376,8 +20347,10 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "finish");
         let verified = must_ok_msg(verify(func.view()), "verify");
-        let (emitted, _clob, _stats) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile V4xI32 NEON ALU natively");
+        let (emitted, _clob, _stats) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "misel must compile V4xI32 NEON ALU natively",
+        );
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
@@ -18426,8 +20399,10 @@ mod tests {
         cb.ret(&[sum]);
         let callee_fn = must_ok_msg(cb.finish_checked(), "callee finish");
         let callee_ver = must_ok_msg(verify(callee_fn.view()), "callee verify");
-        let (callee_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(callee_ver, &NoNames, default_opts()), "misel must compile incoming byval callee");
+        let (callee_emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(callee_ver, &NoNames, default_opts()),
+            "misel must compile incoming byval callee",
+        );
 
         // 2. Caller: takes `(callee_fn_ptr, src_ptr)` and calls `callee_fn_ptr(byval(40) src_ptr)`
         //    via `Op::CallIndirect`, returning the callee's sum.
@@ -18448,15 +20423,21 @@ mod tests {
         b.ret(&[res]);
         let caller_fn = must_ok_msg(b.finish_checked(), "caller finish");
         let caller_ver = must_ok_msg(verify(caller_fn.view()), "caller verify");
-        let (caller_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(caller_ver, &NoNames, default_opts()), "misel must compile outgoing byval caller");
+        let (caller_emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(caller_ver, &NoNames, default_opts()),
+            "misel must compile outgoing byval caller",
+        );
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let callee_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&callee_emitted.code, 0), "callee map");
-            let caller_exec =
-                must_ok_msg(blaze_launch_rt::exec::Executable::new(&caller_emitted.code, 0), "caller map");
+            let callee_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&callee_emitted.code, 0),
+                "callee map",
+            );
+            let caller_exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&caller_emitted.code, 0),
+                "caller map",
+            );
             // SAFETY: Valid AAPCS64 functions matching our LIR signatures.
             let callee_f: extern "C" fn(*mut u64) -> u64 = unsafe { callee_exec.as_fn() };
             let caller: extern "C" fn(extern "C" fn(*mut u64) -> u64, *const u64) -> u64 =
@@ -18536,11 +20517,15 @@ mod tests {
 
         let func = must_ok_msg(b.finish_checked(), "i128 LIR finish");
         let verified = must_ok_msg(verify(func.view()), "i128 LIR verify");
-        let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile Ty::I128 arithmetic/cmp/shift/store natively");
+        let (emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+            "misel must compile Ty::I128 arithmetic/cmp/shift/store natively",
+        );
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+            let exec =
+                must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
             // SAFETY: Valid AAPCS64 leaf function matching `(ptr, ptr, ptr, u32) -> u64`.
             let f: extern "C" fn(*const u128, *const u128, *mut u128, u32) -> u64 =
                 unsafe { exec.as_fn() };
@@ -18550,8 +20535,16 @@ mod tests {
                 (0, 1, 63),
                 (u128::MAX, 1, 64),
                 (i128::MIN.cast_unsigned(), i128::MAX.cast_unsigned(), 65),
-                (0x1234_5678_9abc_def0_fedc_ba98_7654_3210, 0x0000_0001_ffff_ffff_0000_0000_ffff_ffff, 17),
-                (0x8000_0000_0000_0000_0000_0000_0000_0005, 0x8000_0000_0000_0000_0000_0000_0000_0005, 127),
+                (
+                    0x1234_5678_9abc_def0_fedc_ba98_7654_3210,
+                    0x0000_0001_ffff_ffff_0000_0000_ffff_ffff,
+                    17,
+                ),
+                (
+                    0x8000_0000_0000_0000_0000_0000_0000_0005,
+                    0x8000_0000_0000_0000_0000_0000_0000_0005,
+                    127,
+                ),
             ];
             for &(av, bv, shv) in cases {
                 let mut out = [0u128; 6];
@@ -18586,7 +20579,6 @@ mod tests {
 
     #[test]
     fn overaligned_stack_slots_leaf_and_stacked_params_preserve_alignment_fp_and_callee_saved() {
-
         for align_exp in [5u8, 6, 7, 8, 12] {
             let align_bytes = 1u64 << u32::from(align_exp);
             let mut b: Builder<Full> = Builder::new(64);
@@ -18634,7 +20626,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "overaligned LIR finish");
             let verified = must_ok_msg(verify(func.view()), "overaligned LIR verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile over-aligned stack slots up to 4 KiB");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must compile over-aligned stack slots up to 4 KiB",
+            );
             assert!(
                 emitted.unwind_frame.is_some(),
                 "over-aligned frame (align=2^{align_exp}) must emit canonical FP unwind frame"
@@ -18642,7 +20637,10 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(10 x i64) -> i64`.
                 let f: extern "C" fn(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) -> i64 =
                     unsafe { exec.as_fn() };
@@ -18673,7 +20671,6 @@ mod tests {
 
     #[test]
     fn overaligned_stack_frame_with_large_probed_sizes_executes_cleanly() {
-
         // Test both unrolled probing (20 KiB) and multi-block probe loop (80 KiB).
         for slot_bytes in [20 * 1024u32, 80 * 1024u32] {
             let mut b: Builder<Full> = Builder::new(64);
@@ -18703,7 +20700,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "probed overaligned finish");
             let verified = must_ok_msg(verify(func.view()), "probed overaligned verify");
-            let (_, clobbers, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must compile probed over-aligned large frames");
+            let (_, clobbers, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must compile probed over-aligned large frames",
+            );
             assert!(clobbers.clobbers_gpr(16), "alignment writes X16");
             if slot_bytes == 80 * 1024 {
                 assert!(clobbers.clobbers_gpr(17), "probe loop writes X17");
@@ -18711,7 +20711,10 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(i64) -> i64`.
                 let f: extern "C" fn(i64) -> i64 = unsafe { exec.as_fn() };
                 assert_eq!(f(20), 47, "slot_bytes={slot_bytes} mismatch");
@@ -18732,8 +20735,10 @@ mod tests {
         b.ret(&[a]);
         let func = must_ok_msg(b.finish_checked(), "finish");
         let verified = must_ok_msg(verify(func.view()), "verify");
-        let err = must_some_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts())
-            .err(), "slot align > 4 KiB must refuse cleanly");
+        let err = must_some_msg(
+            emit_mfunc_ssa_a64(verified, &NoNames, default_opts()).err(),
+            "slot align > 4 KiB must refuse cleanly",
+        );
         assert!(matches!(err, TierError::Refused { what: "stack slot alignment > 4 KiB", .. }));
     }
 
@@ -18764,13 +20769,16 @@ mod tests {
             os: Os::MacOs,
             features: Machine::LSE | Machine::DOTPROD | Machine::CRC32,
         };
-        let (rec, _insts, called, _clob) = must_ok_msg(crate::emit_opt_record_for_machine_with_abi(
-            verified,
-            &NoNames,
-            &crate::RoutinePlaces::NONE,
-            crate::OptRecordAbiOpts::for_machine(machine),
-            &[],
-        ), "opt must legalize 512-bit vector + overaligned slot cleanly");
+        let (rec, _insts, called, _clob) = must_ok_msg(
+            crate::emit_opt_record_for_machine_with_abi(
+                verified,
+                &NoNames,
+                &crate::RoutinePlaces::NONE,
+                crate::OptRecordAbiOpts::for_machine(machine),
+                &[],
+            ),
+            "opt must legalize 512-bit vector + overaligned slot cleanly",
+        );
         assert_eq!(called, crate::Called::NONE);
         // opt + SROA + misel collapses the 64-byte copy + 2-byte sum into compact register code
         // (whereas Reference emits >1.5 KB of stack-spilling loads/stores).
@@ -18782,7 +20790,8 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&rec.code, 0), "exec map");
+            let exec =
+                must_ok_msg(blaze_launch_rt::exec::Executable::new(&rec.code, 0), "exec map");
             // SAFETY: Valid AAPCS64 function matching `(*const u8) -> i64`.
             let f: extern "C" fn(*const u8) -> i64 = unsafe { exec.as_fn() };
             let mut buf = [0u8; 64];
@@ -18794,7 +20803,6 @@ mod tests {
 
     #[test]
     fn neon_vector_icmp_sext_select_and_bitmask_all_widths_execute_correctly() {
-
         // 1. Exact `simd_contains` kernel: load two `<16 x i8>` chunks, `icmp eq` against two
         //    splats, `sext` to `<16 x i8>`, `and`, `icmp ne 0`, `bitmask -> u16`.
         {
@@ -18830,7 +20838,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "simd_contains kernel finish");
             let verified = must_ok_msg(verify(func.view()), "simd_contains kernel verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit native NEON icmp/sext/and/bitmask");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit native NEON icmp/sext/and/bitmask",
+            );
             // Compact pure-NEON code: ~20 instructions (<= 160 bytes), zero scalar loops!
             assert!(
                 emitted.code.len() <= 160,
@@ -18840,7 +20851,10 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*const u8, *const u8, u8, u8) -> u16`.
                 let f: extern "C" fn(*const u8, *const u8, u8, u8) -> u16 = unsafe { exec.as_fn() };
                 for bit in 0..16usize {
@@ -18892,13 +20906,20 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "vec mask width finish");
             let verified = must_ok_msg(verify(func.view()), "vec mask width verify");
-            let (_, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit vec icmp/select/zext/bitmask for all 128-bit widths");
+            let (_, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit vec icmp/select/zext/bitmask for all 128-bit widths",
+            );
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*const u8, *const u8, *mut u8) -> u64`.
-                let f: extern "C" fn(*const u8, *const u8, *mut u8) -> u64 = unsafe { exec.as_fn() };
+                let f: extern "C" fn(*const u8, *const u8, *mut u8) -> u64 =
+                    unsafe { exec.as_fn() };
                 let mut a_bytes = [0u8; 16];
                 let mut b_bytes = [0u8; 16];
                 let mut out_bytes = [0u8; 16];
@@ -18982,16 +21003,22 @@ mod tests {
             b.ret(&[acc]);
             let func = must_ok_msg(b.finish_checked(), "neon reduce finish");
             let verified = must_ok_msg(verify(func.view()), "neon reduce verify");
-            let (_, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON reductions and extract");
+            let (_, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit NEON reductions and extract",
+            );
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*const u8) -> u64`.
                 let f: extern "C" fn(*const u8) -> u64 = unsafe { exec.as_fn() };
                 let data: [u8; 16] = [
-                    0x81, 0x03, 0x05, 0x07, 0x09, 0x0b, 0x0d, 0x0f,
-                    0x11, 0x13, 0x15, 0xab, 0x19, 0x1b, 0x1d, 0x7f,
+                    0x81, 0x03, 0x05, 0x07, 0x09, 0x0b, 0x0d, 0x0f, 0x11, 0x13, 0x15, 0xab, 0x19,
+                    0x1b, 0x1d, 0x7f,
                 ];
                 let got = f(data.as_ptr());
                 let want_and = data.iter().copied().fold(0xffu8, |a, b| a & b);
@@ -19000,12 +21027,17 @@ mod tests {
                 let want_add = data.iter().copied().fold(0u8, u8::wrapping_add);
                 let want_umin = must_some(data.iter().copied().min());
                 let want_umax = must_some(data.iter().copied().max());
-                let want_smin = must_some(data.iter().map(|&x| x.cast_signed()).min()).cast_unsigned();
+                let want_smin =
+                    must_some(data.iter().map(|&x| x.cast_signed()).min()).cast_unsigned();
                 let want_ext = data[11];
                 let want = u64::from_le_bytes([
-                    want_and, want_or, want_xor, want_add, want_umin, want_umax, want_smin, want_ext,
+                    want_and, want_or, want_xor, want_add, want_umin, want_umax, want_smin,
+                    want_ext,
                 ]);
-                assert_eq!(got, want, "NEON reduce/extract packed mismatch: got={got:#018x} want={want:#018x}");
+                assert_eq!(
+                    got, want,
+                    "NEON reduce/extract packed mismatch: got={got:#018x} want={want:#018x}"
+                );
             }
         }
 
@@ -19029,31 +21061,51 @@ mod tests {
             let va = b.load(v16, Flags::NONE, pa, 0, MemAttrs::aligned(0));
             let vb = b.load(v16, Flags::NONE, pb, 0, MemAttrs::aligned(0));
             // 4a: ext (shift by 5 across a||b)
-            let s_ext = b.shuffle(v16, va, vb, &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+            let s_ext = b.shuffle(
+                v16,
+                va,
+                vb,
+                &[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+            );
             // 4b: 1-vector broadcast lane 3
             let s_bcast = b.shuffle(v16, va, vb, &[3; 16]);
             // 4c: 2-vector mixed interleave (even lanes from a, odd lanes from b)
-            let s_mix = b.shuffle(v16, va, vb, &[0, 17, 2, 19, 4, 21, 6, 23, 8, 25, 10, 27, 12, 29, 14, 31]);
+            let s_mix = b.shuffle(
+                v16,
+                va,
+                vb,
+                &[0, 17, 2, 19, 4, 21, 6, 23, 8, 25, 10, 27, 12, 29, 14, 31],
+            );
             b.store(Flags::NONE, s_ext, pout, 0, MemAttrs::aligned(0));
             b.store(Flags::NONE, s_bcast, pout, 16, MemAttrs::aligned(0));
             b.store(Flags::NONE, s_mix, pout, 32, MemAttrs::aligned(0));
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "neon shuffle finish");
             let verified = must_ok_msg(verify(func.view()), "neon shuffle verify");
-            let (_, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit NEON shuffle for ext/broadcast/mixed");
+            let (_, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit NEON shuffle for ext/broadcast/mixed",
+            );
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*const u8, *const u8, *mut u8)`.
                 let f: extern "C" fn(*const u8, *const u8, *mut u8) = unsafe { exec.as_fn() };
-                let a: [u8; 16] = core::array::from_fn(|i| 10 + must_ok_msg(u8::try_from(i), "lane index"));
-                let bb: [u8; 16] = core::array::from_fn(|i| 100 + must_ok_msg(u8::try_from(i), "lane index"));
+                let a: [u8; 16] =
+                    core::array::from_fn(|i| 10 + must_ok_msg(u8::try_from(i), "lane index"));
+                let bb: [u8; 16] =
+                    core::array::from_fn(|i| 100 + must_ok_msg(u8::try_from(i), "lane index"));
                 let mut out = [0u8; 48];
                 f(a.as_ptr(), bb.as_ptr(), out.as_mut_ptr());
-                let want_ext: [u8; 16] = [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 100, 101, 102, 103, 104];
+                let want_ext: [u8; 16] =
+                    [15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 100, 101, 102, 103, 104];
                 let want_bcast: [u8; 16] = [13; 16];
-                let want_mix: [u8; 16] = [10, 101, 12, 103, 14, 105, 16, 107, 18, 109, 20, 111, 22, 113, 24, 115];
+                let want_mix: [u8; 16] =
+                    [10, 101, 12, 103, 14, 105, 16, 107, 18, 109, 20, 111, 22, 113, 24, 115];
                 assert_eq!(&out[0..16], &want_ext, "shuffle ext mismatch");
                 assert_eq!(&out[16..32], &want_bcast, "shuffle broadcast mismatch");
                 assert_eq!(&out[32..48], &want_mix, "shuffle mixed mismatch");
@@ -19112,13 +21164,16 @@ mod tests {
             };
             let mut opts = crate::OptRecordAbiOpts::for_machine(machine);
             opts.is_hot = true;
-            let (rec, _insts, called, _clob) = must_ok_msg(crate::emit_opt_record_for_machine_with_abi(
-                verified,
-                &NoNames,
-                &crate::RoutinePlaces::NONE,
-                opts,
-                &[],
-            ), "full opt must compile overaligned NEON kernel cleanly");
+            let (rec, _insts, called, _clob) = must_ok_msg(
+                crate::emit_opt_record_for_machine_with_abi(
+                    verified,
+                    &NoNames,
+                    &crate::RoutinePlaces::NONE,
+                    opts,
+                    &[],
+                ),
+                "full opt must compile overaligned NEON kernel cleanly",
+            );
             assert_eq!(called, crate::Called::NONE);
             assert!(
                 rec.code.len() <= 200,
@@ -19128,7 +21183,8 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&rec.code, 0), "exec map");
+                let exec =
+                    must_ok_msg(blaze_launch_rt::exec::Executable::new(&rec.code, 0), "exec map");
                 // SAFETY: Valid AAPCS64 function matching `(*const u8, *const u8, u8, u8) -> u16`.
                 let f: extern "C" fn(*const u8, *const u8, u8, u8) -> u16 = unsafe { exec.as_fn() };
                 let mut a = [b'.'; 16];
@@ -19194,26 +21250,32 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "vec shift finish");
             let verified = must_ok_msg(verify(func.view()), "vec shift verify");
-            let (emitted, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                MIseOpts {
-                    machine,
-                    call_mode: CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: false,
-                    sfi: None,
-                },
-            ), "misel must emit native NEON vec128 shifts and neg");
+            let (emitted, _clob, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    MIseOpts {
+                        machine,
+                        call_mode: CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: false,
+                        sfi: None,
+                    },
+                ),
+                "misel must emit native NEON vec128 shifts and neg",
+            );
             assert!(emitted.relocs.is_empty(), "native NEON shifts must have zero relocs");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*const u32, *const u32, *mut u32)`.
                 let f: extern "C" fn(*const u32, *const u32, *mut u32) = unsafe { exec.as_fn() };
                 let input = &Aligned16([0x8000_1234u32, 0x7fff_abcd, 0x0000_0001, 0xffff_fffe]).0;
@@ -19222,11 +21284,19 @@ mod tests {
                 f(input.as_ptr(), shifts.as_ptr(), out.as_mut_ptr());
                 for i in 0..4 {
                     assert_eq!(out[i], input[i].rotate_right(12), "rotr12 lane {i}");
-                    assert_eq!(out[4 + i], (input[i].cast_signed() >> 5).cast_unsigned(), "imm_ashr lane {i}");
+                    assert_eq!(
+                        out[4 + i],
+                        (input[i].cast_signed() >> 5).cast_unsigned(),
+                        "imm_ashr lane {i}"
+                    );
                     assert_eq!(out[8 + i], input[i].wrapping_neg(), "neg lane {i}");
                     assert_eq!(out[12 + i], input[i] << shifts[i], "dyn_shl lane {i}");
                     assert_eq!(out[16 + i], input[i] >> shifts[i], "dyn_lshr lane {i}");
-                    assert_eq!(out[20 + i], (input[i].cast_signed() >> shifts[i]).cast_unsigned(), "dyn_ashr lane {i}");
+                    assert_eq!(
+                        out[20 + i],
+                        (input[i].cast_signed() >> shifts[i]).cast_unsigned(),
+                        "dyn_ashr lane {i}"
+                    );
                 }
             }
         }
@@ -19247,33 +21317,41 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "inline memmove finish");
             let verified = must_ok_msg(verify(func.view()), "inline memmove verify");
-            let (emitted, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                MIseOpts {
-                    machine,
-                    call_mode: CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: false,
-                    sfi: None,
-                },
-            ), "misel must inline 64B/128B memmove");
+            let (emitted, _clob, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    MIseOpts {
+                        machine,
+                        call_mode: CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: false,
+                        sfi: None,
+                    },
+                ),
+                "misel must inline 64B/128B memmove",
+            );
             assert!(emitted.relocs.is_empty(), "len={len} memmove must be inline with zero relocs");
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*mut u8, *const u8)`.
                 let f: extern "C" fn(*mut u8, *const u8) = unsafe { exec.as_fn() };
                 let n = must_ok_msg(usize::try_from(len), "memmove size");
                 // Forward overlap: dst = buf + 16, src = buf + 8
                 let mut buf = [0u8; 160];
                 for (i, slot) in buf.iter_mut().enumerate() {
-                    *slot = must_ok_msg(u8::try_from(i), "buffer index").wrapping_mul(7).wrapping_add(3);
+                    *slot = must_ok_msg(u8::try_from(i), "buffer index")
+                        .wrapping_mul(7)
+                        .wrapping_add(3);
                 }
                 let mut expect = buf;
                 expect.copy_within(8..8 + n, 16);
@@ -19324,13 +21402,16 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "dead arm verify");
             let mut opts = crate::OptRecordAbiOpts::for_machine(machine);
             opts.is_hot = true;
-            let (rec, _insts, called, _clob) = must_ok_msg(crate::emit_opt_record_for_machine_with_abi(
-                verified,
-                &NoNames,
-                &crate::RoutinePlaces::NONE,
-                opts,
-                &[],
-            ), "dead non-native arm must prune cleanly");
+            let (rec, _insts, called, _clob) = must_ok_msg(
+                crate::emit_opt_record_for_machine_with_abi(
+                    verified,
+                    &NoNames,
+                    &crate::RoutinePlaces::NONE,
+                    opts,
+                    &[],
+                ),
+                "dead non-native arm must prune cleanly",
+            );
             assert_eq!(called, crate::Called::NONE);
             assert!(
                 rec.code.len() <= 64,
@@ -19367,7 +21448,12 @@ mod tests {
             let va = b.load(v16, Flags::NONE, a, 0, MemAttrs::aligned(0));
             let vb = b.load(v16, Flags::NONE, bp, 0, MemAttrs::aligned(0));
             let diff = b.binary(Op::Xor, Flags::NONE, va, vb);
-            let diff_i64 = b.convert(Op::Bitcast, Flags::NONE, must_some_msg(Ty::vector(Scalar::I64, 2), "v2i64"), diff);
+            let diff_i64 = b.convert(
+                Op::Bitcast,
+                Flags::NONE,
+                must_some_msg(Ty::vector(Scalar::I64, 2), "v2i64"),
+                diff,
+            );
             let lane0 = b.extract(diff_i64, 0);
             let z0 = b.iconst(Ty::I64, 0);
             let hit = b.icmp(IntCond::Eq, lane0, z0);
@@ -19383,21 +21469,24 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "memcmp+vec128 finish");
             let verified = must_ok_msg(verify(func.view()), "memcmp+vec128 verify");
-            let (emitted, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                MIseOpts {
-                    machine,
-                    call_mode: CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: false,
-                    sfi: None,
-                },
-            ), "misel must accept Op::Memcmp alongside 128-bit NEON");
+            let (emitted, _clob, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    MIseOpts {
+                        machine,
+                        call_mode: CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: false,
+                        sfi: None,
+                    },
+                ),
+                "misel must accept Op::Memcmp alongside 128-bit NEON",
+            );
             assert_eq!(
                 emitted.relocs.len(),
                 1,
@@ -19459,37 +21548,52 @@ mod tests {
             }
             let _ = b.call_indirect(Flags::NONE, fn_ptr, callee_sig, &[]);
             for (i, &v) in vecs.iter().enumerate() {
-                b.store(Flags::NONE, v, dst, must_ok_msg(i32::try_from(i), "store index") * 16, MemAttrs::aligned(4));
+                b.store(
+                    Flags::NONE,
+                    v,
+                    dst,
+                    must_ok_msg(i32::try_from(i), "store index") * 16,
+                    MemAttrs::aligned(4),
+                );
             }
             b.ret(&[]);
 
             let func = must_ok_msg(b.finish_checked(), "vec128 across call finish");
             let verified = must_ok_msg(verify(func.view()), "vec128 across call verify");
-            let (emitted, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                MIseOpts {
-                    machine,
-                    call_mode: CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: false,
-                    sfi: None,
-                },
-            ), "misel must spill vec128 across calls rather than using v8..=v15");
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+            let (emitted, _clob, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    MIseOpts {
+                        machine,
+                        call_mode: CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: false,
+                        sfi: None,
+                    },
+                ),
+                "misel must spill vec128 across calls rather than using v8..=v15",
+            );
+            let exec =
+                must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
             // SAFETY: Valid AAPCS64 function matching `(*const u32, *mut u32, extern "C" fn())`.
             let f: extern "C" fn(*const u32, *mut u32, extern "C" fn()) = unsafe { exec.as_fn() };
             let input = &mut Aligned16([0u32; 16]).0;
             for (i, slot) in input.iter_mut().enumerate() {
-                *slot = 0x1111_0001u32.wrapping_add(must_ok_msg(u32::try_from(i), "lane index").wrapping_mul(0x0102_0304));
+                *slot = 0x1111_0001u32.wrapping_add(
+                    must_ok_msg(u32::try_from(i), "lane index").wrapping_mul(0x0102_0304),
+                );
             }
             let output = &mut Aligned16([0u32; 16]).0;
             f(input.as_ptr(), output.as_mut_ptr(), clobber_upper_v8_to_v15);
-            assert_eq!(output, input, "upper 64 bits of live Vec128 were clobbered across AAPCS64 call!");
+            assert_eq!(
+                output, input,
+                "upper 64 bits of live Vec128 were clobbered across AAPCS64 call!"
+            );
         }
     }
 
@@ -19531,13 +21635,16 @@ mod tests {
             let verified = must_ok_msg(verify(func.view()), "assume strip verify");
             let mut opts = crate::OptRecordAbiOpts::for_machine(machine);
             opts.is_hot = true;
-            let (rec, _insts, called, _clob) = must_ok_msg(crate::emit_opt_record_for_machine_with_abi(
-                verified,
-                &NoNames,
-                &crate::RoutinePlaces::NONE,
-                opts,
-                &[],
-            ), "opt emit with assume");
+            let (rec, _insts, called, _clob) = must_ok_msg(
+                crate::emit_opt_record_for_machine_with_abi(
+                    verified,
+                    &NoNames,
+                    &crate::RoutinePlaces::NONE,
+                    opts,
+                    &[],
+                ),
+                "opt emit with assume",
+            );
             assert_eq!(called, crate::Called::NONE);
             assert!(
                 rec.code.len() <= 24,
@@ -19559,10 +21666,14 @@ mod tests {
             let src = b.param(Ty::PTR);
             let dst = b.param(Ty::PTR);
             let vb = b.load(v16, Flags::NONE, src, 0, MemAttrs::aligned(4));
-            let r32_8h = b.shuffle(v16, vb, vb, &[2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13]);
-            let r32_16b = b.shuffle(v16, vb, vb, &[3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12]);
-            let r16_16b = b.shuffle(v16, vb, vb, &[1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14]);
-            let r64_4s = b.shuffle(v16, vb, vb, &[4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11]);
+            let r32_8h =
+                b.shuffle(v16, vb, vb, &[2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13]);
+            let r32_16b =
+                b.shuffle(v16, vb, vb, &[3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12]);
+            let r16_16b =
+                b.shuffle(v16, vb, vb, &[1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14]);
+            let r64_4s =
+                b.shuffle(v16, vb, vb, &[4, 5, 6, 7, 0, 1, 2, 3, 12, 13, 14, 15, 8, 9, 10, 11]);
             let vw = b.convert(Op::Bitcast, Flags::NONE, v4, vb);
             let k12 = b.iconst(Ty::I32, 12);
             let k31 = b.iconst(Ty::I32, 31);
@@ -19582,25 +21693,31 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "rev+shift finish");
             let verified = must_ok_msg(verify(func.view()), "rev+shift verify");
-            let (_, _clob, _stats) = must_ok_msg(emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                MIseOpts {
-                    machine,
-                    call_mode: CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: false,
-                    sfi: None,
-                },
-            ), "misel must lower rev32/rev16/rev64 and masked const shifts");
+            let (_, _clob, _stats) = must_ok_msg(
+                emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    MIseOpts {
+                        machine,
+                        call_mode: CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: false,
+                        sfi: None,
+                    },
+                ),
+                "misel must lower rev32/rev16/rev64 and masked const shifts",
+            );
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*const u32, *mut u32)` with 16-byte aligned buffers.
                 let f: extern "C" fn(*const u32, *mut u32) = unsafe { exec.as_fn() };
                 let input = Aligned16([0x0102_0304u32, 0x1122_3344, 0xaabb_ccdd, 0xfeed_face]);
@@ -19614,9 +21731,17 @@ mod tests {
                     let hi = u32::from(u16::from_be_bytes([c, d]));
                     assert_eq!(out.0[8 + i], lo | (hi << 16), "rev16.16b lane {i}");
                     assert_eq!(out.0[16 + i], input.0[i] >> 12, "masked const ushr lane {i}");
-                    assert_eq!(out.0[20 + i], input.0[i] >> (input.0[i] & 31), "variable ushr lane {i}");
+                    assert_eq!(
+                        out.0[20 + i],
+                        input.0[i] >> (input.0[i] & 31),
+                        "variable ushr lane {i}"
+                    );
                 }
-                assert_eq!(&out.0[12..16], &[input.0[1], input.0[0], input.0[3], input.0[2]], "rev64.4s");
+                assert_eq!(
+                    &out.0[12..16],
+                    &[input.0[1], input.0[0], input.0[3], input.0[2]],
+                    "rev64.4s"
+                );
             }
         }
     }
@@ -19636,8 +21761,12 @@ mod tests {
                 match of {
                     Outside::Func(0) => Some(Named::Symbol(SYM_CLOB)),
                     Outside::Func(1) => Some(Named::Symbol(SYM_CLEAN)),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
 
@@ -19744,8 +21873,10 @@ mod tests {
         // `b_cold_short`'s call ahead of `b_join`'s call in `func.block_order`.
         {
             let layout = super::compute_block_layout(&verified.view());
-            let mut sel_out =
-                must_ok_msg(super::select_mfunc_ssa(&verified.view(), &TwoCalleeNames, &layout, opts, false), "select_mfunc_ssa must succeed");
+            let mut sel_out = must_ok_msg(
+                super::select_mfunc_ssa(&verified.view(), &TwoCalleeNames, &layout, opts, false),
+                "select_mfunc_ssa must succeed",
+            );
             let collect_call_reloc_targets = |mf: &crate::opt::mfunc::MFunc| -> [u32; 2] {
                 let mut out = [u32::MAX; 2];
                 let mut n = 0usize;
@@ -19755,7 +21886,9 @@ mod tests {
                             let mut cur = mf.note_idx[i];
                             while cur != crate::opt::mfunc::NO_NOTE {
                                 let note = mf.notes()[must_ok(usize::try_from(cur))];
-                                if let crate::opt::mfunc::MNoteKind::Reloc { target, .. } = note.kind {
+                                if let crate::opt::mfunc::MNoteKind::Reloc { target, .. } =
+                                    note.kind
+                                {
                                     out[n] = target;
                                     n += 1;
                                 }
@@ -19777,8 +21910,10 @@ mod tests {
             );
         }
 
-        let (caller_emitted, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(verified, &TwoCalleeNames, opts), "misel must emit IPRA caller cleanly");
+        let (caller_emitted, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(verified, &TwoCalleeNames, opts),
+            "misel must emit IPRA caller cleanly",
+        );
         assert_eq!(caller_emitted.relocs.len(), 2);
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -19794,10 +21929,7 @@ mod tests {
             clob_words.push(crate::enc::add_imm(0, 0, 100, false));
             clob_words.push(crate::enc::ret());
 
-            let clean_words: [u32; 2] = [
-                crate::enc::add_imm(0, 0, 7, false),
-                crate::enc::ret(),
-            ];
+            let clean_words: [u32; 2] = [crate::enc::add_imm(0, 0, 7, false), crate::enc::ret()];
 
             let clob_off = (caller_emitted.code.len() + 15) & !15;
             let clean_off = (clob_off + clob_words.len() * 4 + 15) & !15;
@@ -19825,19 +21957,25 @@ mod tests {
 
             for rel in caller_emitted.relocs.iter() {
                 assert_eq!(rel.kind, RelocKind::Branch26);
-                let target_off = match caller_emitted.targets.get(must_ok(usize::try_from(rel.target))) {
-                    Some(&Target { symbol: SYM_CLOB, .. }) => clob_off,
-                    Some(&Target { symbol: SYM_CLEAN, .. }) => clean_off,
-                    other @ (Some(_) | None) => panic!("unexpected reloc target: {other:?}"),
-                };
+                let target_off =
+                    match caller_emitted.targets.get(must_ok(usize::try_from(rel.target))) {
+                        Some(&Target { symbol: SYM_CLOB, .. }) => clob_off,
+                        Some(&Target { symbol: SYM_CLEAN, .. }) => clean_off,
+                        other @ (Some(_) | None) => panic!("unexpected reloc target: {other:?}"),
+                    };
                 let reloc_at = must_ok_msg(usize::try_from(rel.at), "reloc offset fits");
-                let delta_bytes = must_some_msg(target_off.checked_sub(reloc_at), "callee follows caller");
-                let delta_words = must_ok_msg(i32::try_from(delta_bytes / 4), "Branch26 delta fits");
+                let delta_bytes =
+                    must_some_msg(target_off.checked_sub(reloc_at), "callee follows caller");
+                let delta_words =
+                    must_ok_msg(i32::try_from(delta_bytes / 4), "Branch26 delta fits");
                 let bl_word = crate::enc::bl(delta_words).to_le_bytes();
                 combined[reloc_at..reloc_at + 4].copy_from_slice(&bl_word);
             }
 
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&combined, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&combined, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 caller linked with both callees.
             let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
             // `sel = 0` takes `b_a -> b_join(x)` directly: calls `callee_clobbers_all(x)` (= x + 100),
@@ -19888,11 +22026,16 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid fp vector function")
         };
         let fp_ver = must_ok_msg(verify(fp_func.view()), "verify fp vector function");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(fp_ver, &NoNames, default_opts()), "misel must emit FP Extract + ReduceFadd + vector FMA");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(fp_ver, &NoNames, default_opts()),
+            "misel must emit FP Extract + ReduceFadd + vector FMA",
+        );
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&fp_em.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&fp_em.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function `(ptr) -> f32`.
             let f: extern "C" fn(*const f32) -> f32 = unsafe { exec.as_fn() };
             let buf: [f32; 8] = [1.0, 2.0, 3.0, 4.0, 2.0, 3.0, 4.0, 5.0];
@@ -19938,11 +22081,16 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid vector cast/mask function")
         };
         let cast_ver = must_ok_msg(verify(cast_func.view()), "verify vector cast/mask function");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(cast_ver, &NoNames, default_opts()), "misel must emit vector Zext/Sext/Trunc + mask combinators");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(cast_ver, &NoNames, default_opts()),
+            "misel must emit vector Zext/Sext/Trunc + mask combinators",
+        );
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&cast_em.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&cast_em.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function `(ptr, ptr) -> i32`.
             let f: extern "C" fn(*const u8, *mut u8) -> i32 = unsafe { exec.as_fn() };
             // 5 -> outside [10,200] -> sext(5)=5; 50 -> in -> zext(50)=50;
@@ -19981,14 +22129,19 @@ mod tests {
             must_ok_msg(b.finish_checked(), "valid tail_call_indirect function")
         };
         let tc_ver = must_ok_msg(verify(tc_func.view()), "verify tail_call_indirect function");
-        let (_, _, _) =
-            must_ok_msg(emit_mfunc_ssa_a64(tc_ver, &NoNames, default_opts()), "misel must emit Op::TailCallIndirect");
+        let (_, _, _) = must_ok_msg(
+            emit_mfunc_ssa_a64(tc_ver, &NoNames, default_opts()),
+            "misel must emit Op::TailCallIndirect",
+        );
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
             extern "C" fn add_mul(a: u64, b: u64) -> u64 {
                 a.wrapping_mul(3).wrapping_add(b)
             }
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&tc_em.code, 0), "W^X exec mapping must succeed");
+            let exec = must_ok_msg(
+                blaze_launch_rt::exec::Executable::new(&tc_em.code, 0),
+                "W^X exec mapping must succeed",
+            );
             // SAFETY: Valid AAPCS64 function `(fn_ptr, u64, u64) -> u64`.
             let f: extern "C" fn(extern "C" fn(u64, u64) -> u64, u64, u64) -> u64 =
                 unsafe { exec.as_fn() };
@@ -20004,8 +22157,12 @@ mod tests {
             match of {
                 Outside::Func(0) => Some(Named::Symbol(Symbol::of_name("pass_input_pure"))),
                 Outside::Func(1) => Some(Named::Symbol(Symbol::of_name("pass_input_log"))),
-                Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                | Outside::TlsDesc | Outside::TlsGetter => None,
+                Outside::Func(_)
+                | Outside::Static(_)
+                | Outside::Vtable(_)
+                | Outside::Tls(_)
+                | Outside::TlsDesc
+                | Outside::TlsGetter => None,
             }
         }
 
@@ -20028,15 +22185,20 @@ mod tests {
 
         /// One generated function, both modes: accepted implies made; `accepted[corpus]` counts
         /// the accepted function-modes.
-        fn one(view: blaze_lir::View<'_>, names: &dyn Names, accepted: &core::cell::Cell<[u32; 2]>, corpus: usize) -> Result<(), Broke> {
+        fn one(
+            view: blaze_lir::View<'_>,
+            names: &dyn Names,
+            accepted: &core::cell::Cell<[u32; 2]>,
+            corpus: usize,
+        ) -> Result<(), Broke> {
             test_alloc();
-            let verified = verify(view).map_err(|why| Broke::Harness(std::format!("the generator made LIR that does not verify: {why:?}")))?;
+            let verified = verify(view).map_err(|why| {
+                Broke::Harness(std::format!("the generator made LIR that does not verify: {why:?}"))
+            })?;
             let portable_linux = Machine { arch: Arch::Arm64, os: Os::Linux, features: 0 };
-            for (machine, fast_mode) in [
-                (MAC_ARM64, false),
-                (MAC_ARM64, true),
-                (portable_linux, false),
-            ] {
+            for (machine, fast_mode) in
+                [(MAC_ARM64, false), (MAC_ARM64, true), (portable_linux, false)]
+            {
                 let opts = MIseOpts { machine, fast_mode, ..default_opts() };
                 if super::check_misel_subset(&view, names, opts).is_err() {
                     continue;
@@ -20069,7 +22231,9 @@ mod tests {
         });
 
         let [flat_n, pass_n] = accepted.get();
-        std::eprintln!("misel accepted {flat_n} flat and {pass_n} pass_input function-modes; every one was made");
+        std::eprintln!(
+            "misel accepted {flat_n} flat and {pass_n} pass_input function-modes; every one was made"
+        );
         // The proof the check ran; `pass_n` is printed (misel may refuse a whole corpus's forms).
         assert!(flat_n > 0, "misel accepted no flat function: {flat_n} flat, {pass_n} pass_input");
     }
@@ -20079,15 +22243,22 @@ mod tests {
     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
     fn call2_on_big_stack(code: &[u8], a: u64, b: u64) -> u64 {
         std::thread::scope(|s| {
-            must_ok_msg(must_ok_msg(std::thread::Builder::new()
-                .stack_size(64 << 20)
-                .spawn_scoped(s, || {
-                    let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(code, 0), "exec map");
-                    // SAFETY: an AAPCS64 leaf `(u64, u64) -> u64` with no relocation or data.
-                    let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
-                    f(a, b)
-                }), "a thread for the run")
-                .join(), "the run returns")
+            must_ok_msg(
+                must_ok_msg(
+                    std::thread::Builder::new().stack_size(64 << 20).spawn_scoped(s, || {
+                        let exec = must_ok_msg(
+                            blaze_launch_rt::exec::Executable::new(code, 0),
+                            "exec map",
+                        );
+                        // SAFETY: an AAPCS64 leaf `(u64, u64) -> u64` with no relocation or data.
+                        let f: extern "C" fn(u64, u64) -> u64 = unsafe { exec.as_fn() };
+                        f(a, b)
+                    }),
+                    "a thread for the run",
+                )
+                .join(),
+                "the run returns",
+            )
         })
     }
 
@@ -20104,7 +22275,12 @@ mod tests {
         test_alloc();
         for pad in [40_000u32, 65_504, (1 << 20) + 48, (17 << 20) + 48] {
             let mut b: Builder<Full> = Builder::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let s_pad = b.slot(pad, 4, SlotKind::Temp);
             let s_wide = b.slot(16, 4, SlotKind::Temp);
@@ -20140,7 +22316,11 @@ mod tests {
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 for (xv, yv) in [(5u64, 3u64), (u64::MAX, 0x1234_5678_9abc_def0), (0, u64::MAX)] {
                     let want = eval_u64(func.view(), &[xv, yv]);
-                    assert_eq!(want, xv.wrapping_sub(yv.wrapping_mul(2)), "the evaluator: x - 3y + y");
+                    assert_eq!(
+                        want,
+                        xv.wrapping_sub(yv.wrapping_mul(2)),
+                        "the evaluator: x - 3y + y"
+                    );
                     let got = call2_on_big_stack(&emitted.code[..], xv, yv);
                     assert_eq!(got, want, "pad {pad} fast_mode {fast_mode}: ({xv:#x}, {yv:#x})");
                 }
@@ -20164,9 +22344,19 @@ mod tests {
         let addr = f.alloc_vreg(super::VRegClass::Gpr64);
         let b0 = f.new_block(false);
         f.begin_block(b0);
-        f.push_inst(MOp::MovImm { dst: MReg::V(off), imm: 40_000, wide: true }, super::MInstFlags::NONE);
+        f.push_inst(
+            MOp::MovImm { dst: MReg::V(off), imm: 40_000, wide: true },
+            super::MInstFlags::NONE,
+        );
         let bad = f.push_inst(
-            MOp::AddReg { dst: MReg::V(addr), rn: MReg::SP, rm: MReg::V(off), shift: None, wide: true, sets_flags: false },
+            MOp::AddReg {
+                dst: MReg::V(addr),
+                rn: MReg::SP,
+                rm: MReg::V(off),
+                shift: None,
+                wide: true,
+                sets_flags: false,
+            },
             super::MInstFlags::NONE,
         );
         f.push_inst(MOp::Ret, super::MInstFlags::TERMINATOR);
@@ -20230,7 +22420,11 @@ mod tests {
                     );
                     f.push_inst(MOp::Ret, super::MInstFlags::TERMINATOR);
                     f.end_block(b0);
-                    assert_eq!(super::mverify(&f), Ok(()), "{off:#x} from_sp {from_sp} is_sub {is_sub}: verifies");
+                    assert_eq!(
+                        super::mverify(&f),
+                        Ok(()),
+                        "{off:#x} from_sp {from_sp} is_sub {is_sub}: verifies"
+                    );
                     let encoded = must_ok_msg(crate::opt::mfunc::mencode(&f), "the forms encode");
                     #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                     {
@@ -20238,10 +22432,17 @@ mod tests {
                         for w in encoded.words.iter() {
                             code.extend_from_slice(&w.to_le_bytes());
                         }
-                        let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&code[..], 0), "exec map");
+                        let exec = must_ok_msg(
+                            blaze_launch_rt::exec::Executable::new(&code[..], 0),
+                            "exec map",
+                        );
                         // SAFETY: an AAPCS64 leaf `() -> u64` touching no memory.
                         let run: extern "C" fn() -> u64 = unsafe { exec.as_fn() };
-                        assert_eq!(run(), u64::from(off), "{off:#x} from_sp {from_sp} is_sub {is_sub}: computes off");
+                        assert_eq!(
+                            run(),
+                            u64::from(off),
+                            "{off:#x} from_sp {from_sp} is_sub {is_sub}: computes off"
+                        );
                     }
                     #[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
                     let _ = encoded;
@@ -20257,7 +22458,12 @@ mod tests {
     fn spills_past_a_17_mib_local_reach_their_slots() {
         test_alloc();
         let mut b: Builder<Full> = Builder::new(64);
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::I64), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let s_big = b.slot((17 << 20) + 16, 4, SlotKind::Temp);
         let entry = b.create_block(BlockKind::Normal);
@@ -20290,7 +22496,10 @@ mod tests {
                 panic!("fast_mode {fast_mode}: misel must spill past a 17 MiB local: {e}")
             });
             if fast_mode {
-                assert!(stats.mra.spill_slots_used > 0, "the proof the far spill path ran: {stats:?}");
+                assert!(
+                    stats.mra.spill_slots_used > 0,
+                    "the proof the far spill path ran: {stats:?}"
+                );
             }
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             for (xv, yv) in [(3u64, 5u64), (0xdead_beef_0000_0001, u64::MAX)] {
@@ -20313,7 +22522,12 @@ mod tests {
         test_alloc();
         for big in [4096u32 + 16, (32 << 10) + 16, (1 << 20) + 16, (17 << 20) + 16] {
             let mut b: Builder<Full> = Builder::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let s_big = b.slot(big, 4, SlotKind::Temp);
             let s_after = b.slot(8, 3, SlotKind::Temp);
@@ -20349,7 +22563,8 @@ mod tests {
                 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
                 for (xv, yv) in [(20u64, 3u64), (u64::MAX - 3, 0x0123_4567_89ab_cdef)] {
                     let want = eval_u64(func.view(), &[xv, yv]);
-                    let closed = xv.wrapping_mul(2).wrapping_add(7).wrapping_sub(yv.wrapping_mul(5));
+                    let closed =
+                        xv.wrapping_mul(2).wrapping_add(7).wrapping_sub(yv.wrapping_mul(5));
                     assert_eq!(want, closed, "the evaluator: 2x + 7 - 5y");
                     let got = call2_on_big_stack(&emitted.code[..], xv, yv);
                     assert_eq!(got, want, "big {big} fast_mode {fast_mode}: ({xv:#x}, {yv:#x})");
@@ -20389,7 +22604,9 @@ mod tests {
         for fast_mode in [false, true] {
             let opts = MIseOpts { fast_mode, ..default_opts() };
             let _ = emit_mfunc_ssa_a64(verified, &NoNames, opts).unwrap_or_else(|e| {
-                panic!("fast_mode={fast_mode}: unreachable block with Op::Param must not fail mra: {e}")
+                panic!(
+                    "fast_mode={fast_mode}: unreachable block with Op::Param must not fail mra: {e}"
+                )
             });
         }
     }
@@ -20413,7 +22630,12 @@ mod tests {
             let result = if op == Op::CallIndirect {
                 b.call_indirect(Flags::NONE, ptr, callee, &[])
             } else if op == Op::AtomicLoad {
-                b.atomic_load(Ty::I64, Flags::NONE.with_ordering(Ordering::Acquire), ptr, MemAttrs::aligned(3))
+                b.atomic_load(
+                    Ty::I64,
+                    Flags::NONE.with_ordering(Ordering::Acquire),
+                    ptr,
+                    MemAttrs::aligned(3),
+                )
             } else {
                 let byte = b.iconst(Ty::I8, 42);
                 b.store(Flags::NONE, byte, ptr, 0, MemAttrs::aligned(0));
@@ -20423,9 +22645,15 @@ mod tests {
             let func = must_ok_msg(b.finish_checked(), "SFI refusal fixture builds");
             let verified = must_ok_msg(verify(func.view()), "SFI refusal fixture verifies");
             let emitted = crate::emit_sota_sfi_a64(
-                verified, &NoNames, MAC_ARM64, crate::SfiEmitConfig::slh(),
+                verified,
+                &NoNames,
+                MAC_ARM64,
+                crate::SfiEmitConfig::slh(),
             );
-            assert!(matches!(emitted, Err(TierError::Refused { what, .. }) if what == reason), "{op:?}");
+            assert!(
+                matches!(emitted, Err(TierError::Refused { what, .. }) if what == reason),
+                "{op:?}"
+            );
         }
     }
 
@@ -20441,7 +22669,13 @@ mod tests {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
-                &[Param::of(Ty::I32), Param::of(Ty::I64), Param::of(Ty::I32), Param::of(Ty::I32), Param::of(Ty::I32)],
+                &[
+                    Param::of(Ty::I32),
+                    Param::of(Ty::I64),
+                    Param::of(Ty::I32),
+                    Param::of(Ty::I32),
+                    Param::of(Ty::I32),
+                ],
                 &[Param::of(Ty::I32)],
             );
             b.set_signature(sig);
@@ -20452,8 +22686,18 @@ mod tests {
             let d32 = b.param(Ty::I32);
             let d16 = b.param(Ty::I32);
             let d8 = b.param(Ty::I32);
-            let sig_x = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I64)], &[Param::of(Ty::I32)]);
-            let sig_w = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32), Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
+            let sig_x = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I32), Param::of(Ty::I64)],
+                &[Param::of(Ty::I32)],
+            );
+            let sig_w = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I32), Param::of(Ty::I32)],
+                &[Param::of(Ty::I32)],
+            );
             let cx = b.intrinsic("llvm.aarch64.crc32cx", sig_x);
             let cw = b.intrinsic("llvm.aarch64.crc32cw", sig_w);
             let ch = b.intrinsic("llvm.aarch64.crc32ch", sig_w);
@@ -20466,25 +22710,44 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "crc32c LIR finish");
             let verified = must_ok_msg(verify(func.view()), "crc32c LIR verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit ARM64 HW crc32cx/cw/ch/cb");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit ARM64 HW crc32cx/cw/ch/cb",
+            );
             let mut words = Vec::with_capacity(emitted.code.len() / 4);
             for chunk in emitted.code.chunks_exact(4) {
                 words.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
             }
-            assert!(words.iter().any(|&w| (w & 0xffe0_fc00) == 0x9ac0_5c00), "missing crc32cx word");
-            assert!(words.iter().any(|&w| (w & 0xffe0_fc00) == 0x1ac0_5800), "missing crc32cw word");
-            assert!(words.iter().any(|&w| (w & 0xffe0_fc00) == 0x1ac0_5400), "missing crc32ch word");
-            assert!(words.iter().any(|&w| (w & 0xffe0_fc00) == 0x1ac0_5000), "missing crc32cb word");
+            assert!(
+                words.iter().any(|&w| (w & 0xffe0_fc00) == 0x9ac0_5c00),
+                "missing crc32cx word"
+            );
+            assert!(
+                words.iter().any(|&w| (w & 0xffe0_fc00) == 0x1ac0_5800),
+                "missing crc32cw word"
+            );
+            assert!(
+                words.iter().any(|&w| (w & 0xffe0_fc00) == 0x1ac0_5400),
+                "missing crc32ch word"
+            );
+            assert!(
+                words.iter().any(|&w| (w & 0xffe0_fc00) == 0x1ac0_5000),
+                "missing crc32cb word"
+            );
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(u32, u64, u32, u32, u32) -> u32`.
                 let f: extern "C" fn(u32, u64, u32, u32, u32) -> u32 = unsafe { exec.as_fn() };
                 // Check 15 bytes: b"12345678" (8B) + b"9abc" (4B) + b"de" (2B) + b"f" (1B).
                 let payload = b"123456789abcdef";
                 let w8 = u64::from_le_bytes([
-                    payload[0], payload[1], payload[2], payload[3], payload[4], payload[5], payload[6], payload[7],
+                    payload[0], payload[1], payload[2], payload[3], payload[4], payload[5],
+                    payload[6], payload[7],
                 ]);
                 let w4 = u32::from_le_bytes([payload[8], payload[9], payload[10], payload[11]]);
                 let w2 = u32::from(u16::from_le_bytes([payload[12], payload[13]]));
@@ -20525,7 +22788,8 @@ mod tests {
                 &[Param::of(v4), Param::of(v4), Param::of(v4)],
                 &[Param::of(v4)],
             );
-            let sig2 = b.sig(Conv::C, Variadic::No, &[Param::of(v4), Param::of(v4)], &[Param::of(v4)]);
+            let sig2 =
+                b.sig(Conv::C, Variadic::No, &[Param::of(v4), Param::of(v4)], &[Param::of(v4)]);
             let i_h = b.intrinsic("llvm.aarch64.crypto.sha256h", sig3);
             let i_h2 = b.intrinsic("llvm.aarch64.crypto.sha256h2", sig3);
             let i_su0 = b.intrinsic("llvm.aarch64.crypto.sha256su0", sig2);
@@ -20562,7 +22826,10 @@ mod tests {
 
             let func = must_ok_msg(b.finish_checked(), "sha256 LIR finish");
             let verified = must_ok_msg(verify(func.view()), "sha256 LIR verify");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must emit ARM64 HW sha256h/h2/su0/su1");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must emit ARM64 HW sha256h/h2/su0/su1",
+            );
 
             let mut n_h = 0u32;
             let mut n_h2 = 0u32;
@@ -20587,22 +22854,28 @@ mod tests {
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
             {
-                let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&emitted.code, 0), "exec map");
+                let exec = must_ok_msg(
+                    blaze_launch_rt::exec::Executable::new(&emitted.code, 0),
+                    "exec map",
+                );
                 // SAFETY: Valid AAPCS64 function matching `(*mut u32, *const u32, *const u32) -> ()`.
                 let f: extern "C" fn(*mut u32, *const u32, *const u32) = unsafe { exec.as_fn() };
                 let mut state: [u32; 8] = [
-                    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+                    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+                    0x1f83d9ab, 0x5be0cd19,
                 ];
                 let k: [u32; 64] = [
-                    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-                    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-                    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-                    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-                    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-                    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-                    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-                    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+                    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+                    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+                    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+                    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+                    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+                    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+                    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+                    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+                    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+                    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+                    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
                 ];
                 // Padded FIPS 180-4 B.1 block for b"abc": 0x61 0x62 0x63 0x80, zeros, 24 bits.
                 let mut block = [0u32; 16];
@@ -20612,8 +22885,8 @@ mod tests {
                 assert_eq!(
                     state,
                     [
-                        0xba7816bf, 0x8f01cfea, 0x414140de, 0x5dae2223,
-                        0xb00361a3, 0x96177a9c, 0xb410ff61, 0xf20015ad,
+                        0xba7816bf, 0x8f01cfea, 0x414140de, 0x5dae2223, 0xb00361a3, 0x96177a9c,
+                        0xb410ff61, 0xf20015ad,
                     ],
                     "hardware SHA-256 block must match NIST FIPS 180-4 B.1 bit-for-bit"
                 );
@@ -20651,7 +22924,10 @@ mod tests {
             );
             let mut sha2_opts = default_opts();
             sha2_opts.machine.features |= Machine::SHA2;
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, sha2_opts), "blaze.a64.sha256h must emit when Machine::SHA2 is set");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, sha2_opts),
+                "blaze.a64.sha256h must emit when Machine::SHA2 is set",
+            );
             let has_sha256h = emitted.code.chunks_exact(4).any(|ch| {
                 (u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]) & 0xffe0_fc00) == 0x5e00_4000
             });
@@ -20736,11 +23012,9 @@ mod tests {
         let func = must_ok_msg(b.finish_checked(), "portable LL/SC LIR builds");
         let verified = must_ok_msg(verify(func.view()), "portable LL/SC LIR verifies");
 
-        for (machine, fast_mode) in [
-            (portable_linux_a64, false),
-            (portable_linux_a64, true),
-            (MAC_ARM64, false),
-        ] {
+        for (machine, fast_mode) in
+            [(portable_linux_a64, false), (portable_linux_a64, true), (MAC_ARM64, false)]
+        {
             let opts = MIseOpts { machine, fast_mode, ..default_opts() };
             let (emitted, _, _) = emit_mfunc_ssa_a64(verified, &NoNames, opts)
                 .unwrap_or_else(|e| {
@@ -20868,7 +23142,10 @@ mod tests {
             b.ret(&[]);
             let func = must_ok_msg(b.finish_checked(), "sme2 epilogue LIR finishes");
             let verified = must_ok_msg(verify(func.view()), "sme2 epilogue LIR verifies");
-            let (emitted, _, _) = must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, default_opts()), "misel must lower blaze.sme2.epilogue_f32");
+            let (emitted, _, _) = must_ok_msg(
+                emit_mfunc_ssa_a64(verified, &NoNames, default_opts()),
+                "misel must lower blaze.sme2.epilogue_f32",
+            );
             assert!(emitted.relocs.is_empty(), "sme2 epilogue must emit as local PC-relative stub");
             let words = collect_words(&emitted.code);
             assert!(words.contains(&super::super::sme2::smstart()));
@@ -20976,23 +23253,25 @@ mod tests {
         let (emitted, _, stats) =
             must_ok_msg(emit_mfunc_ssa_a64(verified, &NoNames, jit_fast), "jit fast osr emit");
         assert!(stats.fast_path_hit);
-        assert!(emitted.unwind_frame.is_some(), "OSR fast record must carry canonical FP unwind frame");
+        assert!(
+            emitted.unwind_frame.is_some(),
+            "OSR fast record must carry canonical FP unwind frame"
+        );
         assert_eq!(emitted.loops.len(), 1, "single loop must emit 1 LoopHeader");
         assert_eq!(emitted.polls.len(), 1, "single back-edge must emit 1 Poll");
         let poll = emitted.polls[0];
         assert_eq!(poll.header, 0);
         let hdr = emitted.loops[0];
         assert!(hdr.count >= 4, "loop header must list n, i, acc, and slot live rows");
-        let has_cell = emitted.live.iter().any(|l| matches!(l.place, blaze_tier::Place::Cell { .. }));
-        let has_slot = emitted.live.iter().any(|l| matches!(l.place, blaze_tier::Place::Slot { .. }));
+        let has_cell =
+            emitted.live.iter().any(|l| matches!(l.place, blaze_tier::Place::Cell { .. }));
+        let has_slot =
+            emitted.live.iter().any(|l| matches!(l.place, blaze_tier::Place::Slot { .. }));
         assert!(has_cell, "loop live map must contain Place::Cell entries");
         assert!(has_slot, "loop live map must contain Place::Slot entry for stack slot");
 
         // Poll site has Page21 at `poll.at` and PageOff12(scale=3) at `poll.at + 4` for `blaze_poll_page`.
-        let has_p21 = emitted
-            .relocs
-            .iter()
-            .any(|r| r.at == poll.at && r.kind == RelocKind::Page21);
+        let has_p21 = emitted.relocs.iter().any(|r| r.at == poll.at && r.kind == RelocKind::Page21);
         let has_po12 = emitted
             .relocs
             .iter()
@@ -21001,10 +23280,12 @@ mod tests {
         assert!(has_po12, "poll must have PageOff12(scale=3) reloc at poll.at + 4");
 
         // Must pass `blaze_tier::record::seal` + `encode` + `read` with zero FormErrors!
-        let sealed = must_ok_msg(blaze_tier::record::seal(emitted), "OSR emitted record must seal cleanly");
+        let sealed =
+            must_ok_msg(blaze_tier::record::seal(emitted), "OSR emitted record must seal cleanly");
         let mut bytes = Vec::new();
         blaze_tier::record::encode(&sealed, &mut bytes);
-        let view = must_ok_msg(blaze_tier::record::read(&bytes), "encoded OSR record must read cleanly");
+        let view =
+            must_ok_msg(blaze_tier::record::read(&bytes), "encoded OSR record must read cleanly");
         assert_eq!(view.polls(), 1);
         assert_eq!(view.loops(), 1);
     }
@@ -21045,7 +23326,13 @@ mod tests {
         let start = u32::MAX - 15;
         let mut cursor = start;
         let (headers, keys, selected, cells) = must_ok_msg(
-            super::plan_osr_loops(&view, &[0, 1, 2, 3], &[0, 1, 2, 3], defs.as_slice(), &mut cursor),
+            super::plan_osr_loops(
+                &view,
+                &[0, 1, 2, 3],
+                &[0, 1, 2, 3],
+                defs.as_slice(),
+                &mut cursor,
+            ),
             "OSR cell overflow planning",
         );
         assert_eq!(cursor, start + 8);
@@ -21076,10 +23363,13 @@ mod tests {
     }
 
     // All fixture blocks are reachable in layout order.
-    fn check_osr_plan(view: blaze_lir::View<'_>, expected: usize) -> blaze_lir::loop_entry::OsrPlan {
+    fn check_osr_plan(
+        view: blaze_lir::View<'_>,
+        expected: usize,
+    ) -> blaze_lir::loop_entry::OsrPlan {
+        use super::{OSR_MAX_LIVE, to_idx, u32_of};
         use blaze_lir::loop_entry::{LiveKey, is_passable_ty, plan_osr_entries};
         use blaze_lir::{Block, Value};
-        use super::{OSR_MAX_LIVE, to_idx, u32_of};
 
         test_alloc();
         let mut order = Vec::new();
@@ -21101,7 +23391,11 @@ mod tests {
         }
         assert_eq!(osr_flood(view, 0, None).len(), order.len());
         let plan = must_ok(plan_osr_entries(
-            &view, order.as_slice(), positions.as_slice(), defs.as_slice(), OSR_MAX_LIVE
+            &view,
+            order.as_slice(),
+            positions.as_slice(),
+            defs.as_slice(),
+            OSR_MAX_LIVE,
         ));
         assert_eq!(plan.headers().len(), expected);
         let mut actual = plan.headers().iter();
@@ -21126,7 +23420,9 @@ mod tests {
                         let def = *must_some(defs.as_slice().get(vi));
                         let header_param = def == h && view.params(Block(h)).contains(&vi);
                         let outside = !region.as_slice().contains(&def);
-                        let enclosing = def != h && def != b && !outside
+                        let enclosing = def != h
+                            && def != b
+                            && !outside
                             && osr_flood(view, h, Some(def)).as_slice().contains(&b);
                         if header_param || outside || enclosing {
                             keys.push(LiveKey(v));
@@ -21136,15 +23432,19 @@ mod tests {
             }
             keys.as_mut_slice().sort_unstable();
             keys.dedup();
-            if keys.len() > OSR_MAX_LIVE || keys.as_slice().iter().any(|k| {
-                k.0 < n && !is_passable_ty(view.ty(Value(k.0)), view.head.ptr_bits)
-            }) {
+            if keys.len() > OSR_MAX_LIVE
+                || keys
+                    .as_slice()
+                    .iter()
+                    .any(|k| k.0 < n && !is_passable_ty(view.ty(Value(k.0)), view.head.ptr_bits))
+            {
                 continue;
             }
             let desc = *must_some(actual.next());
             assert_eq!(desc.header, Block(h));
             assert_eq!(must_ok(plan.live_keys(desc)), keys.as_slice());
-            let _variant = must_ok_msg(plan.entry_variant(view, desc), "planned OSR variant verifies");
+            let _variant =
+                must_ok_msg(plan.entry_variant(view, desc), "planned OSR variant verifies");
         }
         assert!(actual.next().is_none());
         plan
@@ -21284,7 +23584,10 @@ mod tests {
         }
         let _sealed = must_ok(blaze_tier::record::seal(out));
         let work = plan.work();
-        assert_eq!(work.insts_scanned, must_ok(u64::try_from(view.len() - view.block(entry).len())));
+        assert_eq!(
+            work.insts_scanned,
+            must_ok(u64::try_from(view.len() - view.block(entry).len()))
+        );
         work.blocks_visited + work.edges_traversed + work.insts_scanned + work.walk_steps
     }
 
@@ -21322,8 +23625,12 @@ mod tests {
             fn name(&self, of: Outside) -> Option<Named<'_>> {
                 match of {
                     Outside::Func(0) => Some(Named::C("test_osr_callee")),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_)
-                    | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -21409,15 +23716,21 @@ mod tests {
         let mut jit_fast = default_opts();
         jit_fast.fast_mode = true;
         jit_fast.call_mode = CallMode::GotSlot;
-        let (emitted, _, stats) =
-            must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &CalleeNames, jit_fast, true), "fast-mode OSR with fused cmp + folded ALU + invoke must pass mverify and mra");
+        let (emitted, _, stats) = must_ok_msg(
+            super::emit_mfunc_ssa_a64_with_verify(verified, &CalleeNames, jit_fast, true),
+            "fast-mode OSR with fused cmp + folded ALU + invoke must pass mverify and mra",
+        );
         assert!(stats.fast_path_hit);
         assert!(!emitted.loops.is_empty(), "must emit OSR loop headers");
         assert!(!emitted.polls.is_empty(), "must emit OSR back-edge polls");
-        let sealed = must_ok_msg(blaze_tier::record::seal(emitted), "OSR regression record must seal");
+        let sealed =
+            must_ok_msg(blaze_tier::record::seal(emitted), "OSR regression record must seal");
         let mut bytes = Vec::new();
         blaze_tier::record::encode(&sealed, &mut bytes);
-        let view = must_ok_msg(blaze_tier::record::read(&bytes), "encoded OSR regression record must read");
+        let view = must_ok_msg(
+            blaze_tier::record::read(&bytes),
+            "encoded OSR regression record must read",
+        );
         assert!(view.polls() >= 2);
     }
 
@@ -21488,8 +23801,10 @@ mod tests {
         let mut jit_fast = default_opts();
         jit_fast.fast_mode = true;
         jit_fast.call_mode = CallMode::GotSlot;
-        let (emitted, _, stats) =
-            must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, jit_fast, false), "fast-mode OSR nested loop with fused Icmp must not fail UndefinedVReg");
+        let (emitted, _, stats) = must_ok_msg(
+            super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, jit_fast, false),
+            "fast-mode OSR nested loop with fused Icmp must not fail UndefinedVReg",
+        );
         assert!(stats.fast_path_hit);
         assert_eq!(emitted.loops.len(), 2);
         assert_eq!(emitted.polls.len(), 2);
@@ -21531,7 +23846,8 @@ mod tests {
         let src = b.param(Ty::PTR);
         let dst = b.param(Ty::PTR);
         let vector = |sz: u32| {
-            let elem = [Scalar::I8, Scalar::I16, Scalar::I32, Scalar::I64][must_ok(usize::try_from(sz))];
+            let elem =
+                [Scalar::I8, Scalar::I16, Scalar::I32, Scalar::I64][must_ok(usize::try_from(sz))];
             must_some(Ty::vector(elem, 16 >> sz))
         };
         let ext = if signed { Op::Sext } else { Op::Zext };
@@ -21583,27 +23899,41 @@ mod tests {
         let verified = must_ok_msg(verify(func.view()), "verify widening LIR");
         let mut opts = default_opts();
         if matches!(op, LongOp::Dot) {
-            let (plain, _, _) = must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true), "pairwise reduction on baseline NEON");
+            let (plain, _, _) = must_ok_msg(
+                super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true),
+                "pairwise reduction on baseline NEON",
+            );
             for ch in plain.code.chunks_exact(4) {
                 let word = u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
                 assert_ne!(word & 0xdfe0_fc00, 0x4e80_9400, "dot without DOTPROD");
             }
             opts.machine.features |= Machine::DOTPROD;
         }
-        let (em, _, _) = must_ok_msg(super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true), "select, allocate and encode widening LIR");
+        let (em, _, _) = must_ok_msg(
+            super::emit_mfunc_ssa_a64_with_verify(verified, &NoNames, opts, true),
+            "select, allocate and encode widening LIR",
+        );
         // Recover the allocated registers independently from the input loads and output
         // store. Compare the complete instruction including all operand fields.
-        let words = || em.code.chunks_exact(4).map(|ch| u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
+        let words =
+            || em.code.chunks_exact(4).map(|ch| u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]));
         let reg = |mask: u32, base: u32| {
-            words().find(|w| w & mask == base).unwrap_or_else(|| panic!("missing {base:08x} for {op:?}")) & 31
+            words()
+                .find(|w| w & mask == base)
+                .unwrap_or_else(|| panic!("missing {base:08x} for {op:?}"))
+                & 31
         };
         let narrow_reg = |offset: u32| {
-            if let Some(load) = words().find(|w| w & 0xffff_fc00 == (0xfd40_0000 | ((offset / 8) << 10))) {
+            if let Some(load) =
+                words().find(|w| w & 0xffff_fc00 == (0xfd40_0000 | ((offset / 8) << 10)))
+            {
                 return load & 31;
             }
             let gpr = reg(0xffff_fc00, 0xf940_0000 | ((offset / 8) << 10));
-            words().find(|w| w & 0xffff_fc00 == 0x4e08_0c00 && (w >> 5) & 31 == gpr)
-                .unwrap_or_else(|| panic!("missing GPR-to-vector DUP for {op:?}")) & 31
+            words()
+                .find(|w| w & 0xffff_fc00 == 0x4e08_0c00 && (w >> 5) & 31 == gpr)
+                .unwrap_or_else(|| panic!("missing GPR-to-vector DUP for {op:?}"))
+                & 31
         };
         let rn = if narrow_load { narrow_reg(0) } else { reg(0xffff_fc00, 0x3dc0_0000) };
         let rd = reg(0xffff_fc00, 0x3d80_0000);
@@ -21613,7 +23943,13 @@ mod tests {
                 let mul = if accumulate { 0x0e20_8000 } else { 0x0e20_c000 };
                 mul | (u32::from(high) << 30) | (rm << 16)
             }
-            LongOp::Pair => if accumulate { 0x4e20_6800 } else { 0x4e20_2800 },
+            LongOp::Pair => {
+                if accumulate {
+                    0x4e20_6800
+                } else {
+                    0x4e20_2800
+                }
+            }
             LongOp::Dot => {
                 let ones = reg(0xffff_ffe0, 0x4f00_e420);
                 0x4e80_9400 | (ones << 16)
@@ -21624,10 +23960,16 @@ mod tests {
 
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let input = [0xf381_027a_a941_f604_89ab_cdef_0123_4567u128, 0,
-                         0x1234_5678_fedc_ba98_9753_12fd_6498_00fa, 0, u128::MAX - 3];
+            let input = [
+                0xf381_027a_a941_f604_89ab_cdef_0123_4567u128,
+                0,
+                0x1234_5678_fedc_ba98_9753_12fd_6498_00fa,
+                0,
+                u128::MAX - 3,
+            ];
             let mut output = 0u128;
-            let exec = must_ok_msg(blaze_launch_rt::exec::Executable::new(&em.code, 0), "NEON exec map");
+            let exec =
+                must_ok_msg(blaze_launch_rt::exec::Executable::new(&em.code, 0), "NEON exec map");
             // SAFETY: The verified C leaf reads Q registers at offsets 0, 32, 64
             // within input and stores one Q register into the aligned output.
             let run: extern "C" fn(*const u128, *mut u128) = unsafe { exec.as_fn() };
@@ -21651,7 +23993,10 @@ mod tests {
                     LongOp::Dot => (0..4).fold(0u128, |s, j| s.wrapping_add(x(4 * i + j))),
                 };
                 let bias = if accumulate { input[4] >> (i * out_bits) } else { 0 };
-                assert_eq!((output >> (i * out_bits)) & out_mask, value.wrapping_add(bias) & out_mask);
+                assert_eq!(
+                    (output >> (i * out_bits)) & out_mask,
+                    value.wrapping_add(bias) & out_mask
+                );
             }
         }
     }
@@ -21661,7 +24006,12 @@ mod tests {
         for size in 0..=2 {
             for signed in [false, true] {
                 for accumulate in [false, true] {
-                    for op in [LongOp::MulNarrow, LongOp::Mul { high: false }, LongOp::Mul { high: true }, LongOp::Pair] {
+                    for op in [
+                        LongOp::MulNarrow,
+                        LongOp::Mul { high: false },
+                        LongOp::Mul { high: true },
+                        LongOp::Pair,
+                    ] {
                         check_neon_long(op, size, signed, accumulate);
                     }
                 }

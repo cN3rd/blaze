@@ -223,7 +223,10 @@ fn an_async_closure_that_moves_a_capture_is_only_async_fn_once() {
 /// Expected line: `test suite::async_closures::a_borrowing_async_closure_call_future_is_decided ... ok`.
 #[test]
 fn a_borrowing_async_closure_call_future_is_decided() {
-    for (is_move, want) in [(false, crate::CoroutineWitness::Complete), (true, crate::CoroutineWitness::NeedsCapturePlaces)] {
+    for (is_move, want) in [
+        (false, crate::CoroutineWitness::Complete),
+        (true, crate::CoroutineWitness::NeedsCapturePlaces),
+    ] {
         let (fx, it) = world();
         let mut b = Bb::new();
         let out = b.ty(PNode::Uint(UintTy::U8));
@@ -250,6 +253,10 @@ fn a_borrowing_async_closure_call_future_is_decided() {
         let root = b.block(&[s0, s2, s3], Some(tail));
         let checked = check_body(&fx, &b, it.c_async, root, Plant::None, InferPlant::None);
         assert!(checked.diags.is_empty(), "move: {is_move}: {:?}", checked.diags);
-        assert_eq!(checked.coroutine_witness(closure), Some(want), "move: {is_move}: the call future's witness");
+        assert_eq!(
+            checked.coroutine_witness(closure),
+            Some(want),
+            "move: {is_move}: the call future's witness"
+        );
     }
 }

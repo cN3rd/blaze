@@ -24,7 +24,7 @@
 //! Every proof type ([`FuelProof`], [`SlhProof`], [`VerifiedTenantCert`]) has private fields
 //! (rule 74 `verify-once`) so downstream loaders take the proof by type and never re-verify.
 
-use core::{fmt};
+use core::fmt;
 
 use crate::{GuardedVec, guard_vec};
 use blaze_ids::{ContentId, Hasher};
@@ -676,7 +676,6 @@ impl TenantProofCheck {
         attestation: TenantAttestation,
         policy: TenantPolicy,
     ) -> Result<VerifiedTenantCert, TenantViolation> {
-
         if view.blocks() == 0 {
             return Err(TenantViolation::EmptyFunction);
         }
@@ -781,10 +780,7 @@ impl TenantProofCheck {
 /// 3. Removing all verified fuel-guard vertices `S` from the reachable CFG `G` produces an
 ///    **acyclic graph** `G \ S` — which holds **if and only if** EVERY directed cycle in `G`
 ///    (reducible or irreducible) visits at least one fuel-decrement guard!
-pub fn verify_fuel_coverage(
-    view: View<'_>,
-) -> Result<FuelProof, TenantViolation> {
-
+pub fn verify_fuel_coverage(view: View<'_>) -> Result<FuelProof, TenantViolation> {
     if view.blocks() == 0 {
         return Err(TenantViolation::EmptyFunction);
     }
@@ -871,11 +867,7 @@ pub fn verify_fuel_coverage(
     })
 }
 
-fn proof_column<T: Clone>(
-    len: usize,
-    initial: T,
-) -> Result<GuardedVec<T>, TenantViolation> {
-
+fn proof_column<T: Clone>(len: usize, initial: T) -> Result<GuardedVec<T>, TenantViolation> {
     let column = {
         {
             let item = initial;
@@ -892,9 +884,7 @@ fn proof_column<T: Clone>(
 
 // Both coverage proofs rely on visiting every reachable block. An incomplete
 // dominator tree must never be mistaken for an empty set of obligations.
-fn tenant_cfg(
-    view: &View<'_>,
-) -> Result<CfgAnalysis, TenantViolation> {
+fn tenant_cfg(view: &View<'_>) -> Result<CfgAnalysis, TenantViolation> {
     let cfg = CfgAnalysis::build(view);
     if !cfg.dom_settled {
         return Err(TenantViolation::InvalidLir(VerifyError {
@@ -1267,7 +1257,6 @@ fn load_safety(
     view: &View<'_>,
     cfg: &CfgAnalysis,
 ) -> Result<GuardedVec<(LoadSafety, Option<Value>)>, TenantViolation> {
-
     enum Visit {
         Enter(u32),
         Restore(Value, Bound),
@@ -1685,10 +1674,7 @@ pub fn harden_spectre(
 
 /// Verifies compile-time Speculative Load Hardening (`csel + csdb`) coverage over all reachable
 /// loads in `view` (Rule 74 `verify-once` returning [`SlhProof`]).
-pub fn verify_slh_coverage(
-    view: View<'_>,
-) -> Result<SlhProof, TenantViolation> {
-
+pub fn verify_slh_coverage(view: View<'_>) -> Result<SlhProof, TenantViolation> {
     if view.blocks() == 0 {
         return Err(TenantViolation::EmptyFunction);
     }
@@ -1734,9 +1720,7 @@ pub fn verify_slh_coverage(
 ///
 /// Leaves static loads, BCE-proved loads, and already-hardened loads untouched, and verifies
 /// the rewritten function with [`verify::verify_in`] before replacing `*func`.
-pub fn mark_speculative_load_hardening(
-    func: &mut Func,
-) -> Result<SlhMarkReport, TenantViolation> {
+pub fn mark_speculative_load_hardening(func: &mut Func) -> Result<SlhMarkReport, TenantViolation> {
     let _unused = *func.allocator();
     let view = func.view();
     if view.blocks() == 0 {
@@ -2015,7 +1999,6 @@ mod tests {
     }
 
     fn build_loop_fn() -> Func {
-
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -2061,10 +2044,8 @@ mod tests {
         let att = clean_attestation();
         let policy = TenantPolicy::strict(64);
 
-        let verified = must_ok_msg(
-            TenantProofCheck::certify(func.view(), &layout, att, policy),
-            "certify",
-        );
+        let verified =
+            must_ok_msg(TenantProofCheck::certify(func.view(), &layout, att, policy), "certify");
         let cert = verified.cert();
         assert!(cert.all_invariants_hold());
         assert!(cert.forbid_unsafe());
@@ -2110,11 +2091,9 @@ mod tests {
         let layout = clean_layout();
         let att = clean_attestation();
         let policy = TenantPolicy::strict(64);
-        let mut cert = must_ok_msg(
-            TenantProofCheck::certify(func.view(), &layout, att, policy),
-            "certify",
-        )
-        .into_cert();
+        let mut cert =
+            must_ok_msg(TenantProofCheck::certify(func.view(), &layout, att, policy), "certify")
+                .into_cert();
 
         cert.version = 1;
         for domain in ["blaze serverless tenant cert v1", super::CERT_DIGEST_DOMAIN] {
@@ -2166,7 +2145,6 @@ mod tests {
 
     #[test]
     fn verify_fuel_coverage_rejects_uninstrumented_and_partially_instrumented_cycles() {
-
         // 1. Uninstrumented loop fails MissingEntryFuelGuard.
         let raw_loop = build_loop_fn();
         assert_eq!(
@@ -2231,8 +2209,7 @@ mod tests {
         b.store(Flags::NONE, rem, ptr, 0, MemAttrs::default());
         b.ret(&[]);
         let func = must_ok_msg(b.finish_checked(), "valid fuel check");
-        let proof =
-            must_ok_msg(verify_fuel_coverage(func.view()), "bounded debit");
+        let proof = must_ok_msg(verify_fuel_coverage(func.view()), "bounded debit");
         assert_eq!(proof.min_charge(), 1);
     }
 
@@ -2434,12 +2411,7 @@ mod tests {
             "fuel atomic fn",
         );
         assert!(matches!(
-            TenantProofCheck::certify(
-                atomic_fn.view(),
-                &layout,
-                clean_attestation(),
-                policy
-            ),
+            TenantProofCheck::certify(atomic_fn.view(), &layout, clean_attestation(), policy),
             Err(TenantViolation::SharedThreadForbidden { op: Some(Op::AtomicLoad), .. })
         ));
 
@@ -2470,7 +2442,6 @@ mod tests {
 
     #[test]
     fn harden_spectre_off_is_zero_diff_and_slh_clamps_bounds_checked_index() {
-
         // Build `get(fuel: ptr, base: ptr, idx: i64, len: i64) -> i64`:
         //   if idx < len { load(base + idx) } else { 0 }
         let mut b = Builder::<Full>::new(64);

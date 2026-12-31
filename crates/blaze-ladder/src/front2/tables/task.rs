@@ -38,31 +38,31 @@ use blaze_drive::cells::Cell;
 use blaze_drive::key::{ABSENT, Kind, Name};
 use blaze_engine::{CellId, Done, Made, SVec, Task};
 use blaze_ids::id::{ContentId, ItemKey};
-use std::string::String as CapString;
-use std::vec::Vec as CapVec;
-use hashbrown::HashMap as CapMap;
-use hashbrown::HashSet as CapSet;
 use blaze_scope::names_cells::NameCell;
 use blaze_surface::ItemKind;
+use hashbrown::HashMap as CapMap;
+use hashbrown::HashSet as CapSet;
+use std::string::String as CapString;
+use std::vec::Vec as CapVec;
 
 use super::super::Front2;
 use super::super::borrows::{BorrowRefused, BorrowVerdict, KeptAt};
 use super::super::buckets::impl_tables_name;
+use super::super::by_origin::{FactHolder, fact_holder, kind_of_key};
+use super::super::heads::NeedsMet;
 use super::super::index::{Index, LangTwice};
+use super::super::item_shown::{FactDefinition, ItemShown};
 use super::super::keys::{Keys, MemberKind, member_kind};
-use super::super::project::{BodyRef, BodyVerdict, ProjectWorld};
 use super::super::project::every_body::Reached;
+use super::super::project::{BodyRef, BodyVerdict, ProjectWorld};
 use super::super::project_records::Listed;
 use super::super::reads::{FactKind, ReadsError};
-use super::super::by_origin::{FactHolder, fact_holder, kind_of_key};
-use super::super::item_shown::{FactDefinition, ItemShown};
 use super::super::source::{NamesSource, Records};
-use super::head::{FreezeError, FreezeFailure, cell_id as head_cell_id, fact_cell};
 use super::super::texts::Texts;
-use super::super::heads::NeedsMet;
 use super::cost::{Cost, Part};
-use super::seeds::{HeadSeed, Heads, SeedError};
+use super::head::{FreezeError, FreezeFailure, cell_id as head_cell_id, fact_cell};
 use super::recorder::{CoarseRead, PlacedCell, ReadOf, ReadSink, ReadsFull, Recorder, TableRead};
+use super::seeds::{HeadSeed, Heads, SeedError};
 use super::view::Tables;
 
 /// The domain of a body result's `out`.
@@ -243,7 +243,10 @@ impl<'a> BsfReader<'a> {
     }
 }
 
-fn encode_pointer(pointer: super::super::receiver::Pointer, out: &mut impl blaze_format::WriteBuffer) -> Result<(), StretchFrontError> {
+fn encode_pointer(
+    pointer: super::super::receiver::Pointer,
+    out: &mut impl blaze_format::WriteBuffer,
+) -> Result<(), StretchFrontError> {
     use super::super::receiver::Pointer;
     match pointer {
         Pointer::Absent => out.extend_from_slice(&[0]),
@@ -255,21 +258,29 @@ fn encode_pointer(pointer: super::super::receiver::Pointer, out: &mut impl blaze
             let Some(pos) = UNKNOWN_POINTER_REASONS.iter().position(|&known| known == why) else {
                 return Err(StretchFrontError::UnknownPointerReason);
             };
-            let tag = u8::try_from(pos).ok().and_then(|v| v.checked_add(2)).ok_or(StretchFrontError::UnknownPointerReason)?;
+            let tag = u8::try_from(pos)
+                .ok()
+                .and_then(|v| v.checked_add(2))
+                .ok_or(StretchFrontError::UnknownPointerReason)?;
             out.extend_from_slice(&[tag]);
         }
     }
     Ok(())
 }
 
-fn decode_pointer(r: &mut BsfReader<'_>) -> Result<super::super::receiver::Pointer, StretchFrontError> {
+fn decode_pointer(
+    r: &mut BsfReader<'_>,
+) -> Result<super::super::receiver::Pointer, StretchFrontError> {
     use super::super::receiver::Pointer;
     match r.take_u8()? {
         0 => Ok(Pointer::Absent),
         1 => Ok(Pointer::At(r.take_item_key()?)),
         tag @ 2..=5 => {
             let idx = usize::from(tag - 2);
-            let reason = UNKNOWN_POINTER_REASONS.get(idx).copied().ok_or(StretchFrontError::PointerTag { tag })?;
+            let reason = UNKNOWN_POINTER_REASONS
+                .get(idx)
+                .copied()
+                .ok_or(StretchFrontError::PointerTag { tag })?;
             Ok(Pointer::Unknown(reason))
         }
         tag => Err(StretchFrontError::PointerTag { tag }),
@@ -377,7 +388,10 @@ fn decode_name_cell(r: &mut BsfReader<'_>) -> Result<NameCell, StretchFrontError
     use blaze_scope::cell_key::CellKey;
     use blaze_scope::names_cells::Section;
     match r.take_u8()? {
-        1 => Ok(NameCell::Binding { module: r.take_item_key()?, name: CellKey(r.take_array::<16>()?) }),
+        1 => Ok(NameCell::Binding {
+            module: r.take_item_key()?,
+            name: CellKey(r.take_array::<16>()?),
+        }),
         2 => Ok(NameCell::Module { module: r.take_item_key()? }),
         3 => Ok(NameCell::Root { krate: r.take_array::<8>()? }),
         4 => Ok(NameCell::Variants { owner: r.take_item_key()? }),
@@ -464,63 +478,227 @@ struct DecodeLangSource<'n> {
 }
 
 impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
-    fn solved(self) -> Option<&'n blaze_scope::resolve::Names<'n>> { None }
-    fn head_lowerings(self) -> Option<&'n super::super::heads::HeadLowerings> { None }
+    fn solved(self) -> Option<&'n blaze_scope::resolve::Names<'n>> {
+        None
+    }
+    fn head_lowerings(self) -> Option<&'n super::super::heads::HeadLowerings> {
+        None
+    }
     fn gap(self, _question: &'static str, _key: Option<ItemKey>) {}
-    fn crate_count(self) -> usize { 0 }
-    fn crate_of(self, _key: ItemKey) -> Option<usize> { None }
-    fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> { None }
-    fn root_module(self, _krate: usize) -> Option<ItemKey> { None }
-    fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> { None }
-    fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> { None }
-    fn proc_macro(self, _krate: usize) -> Option<bool> { Some(false) }
-    fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> { None }
-    fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> { None }
-    fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> { None }
-    fn linked(self, _roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> { None }
-    fn sysroot_std(self) -> Option<Option<usize>> { None }
-    fn may_write_incoherent(self, _krate: usize) -> Option<bool> { None }
-    fn walk(self, module: ItemKey, _ns: blaze_surface::Namespace, _written: blaze_scope::names::Written<'_, &str>) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
-        Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+    fn crate_count(self) -> usize {
+        0
     }
-    fn written_module(self, module: ItemKey, _n: u8) -> Result<ItemKey, blaze_scope::names::PathError> {
-        Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+    fn crate_of(self, _key: ItemKey) -> Option<usize> {
+        None
     }
-    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, blaze_scope::names::PathError> {
-        Err::<&'static [ItemKey], _>(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+    fn crate_key(self, _krate: usize) -> Option<blaze_ids::id::CrateItemKey> {
+        None
     }
-    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, blaze_scope::names::PathError> {
-        Err(blaze_scope::names::PathError { module: caller, at: 0, why: blaze_scope::names::Why::NotRead { module: target, layer: blaze_scope::names::Unheld::Step } })
+    fn root_module(self, _krate: usize) -> Option<ItemKey> {
+        None
     }
-    fn variants(self, _owner: ItemKey) -> Option<super::super::source::VariantRows<'n>> { None }
-    fn variant_of(self, _variant: ItemKey) -> Option<(ItemKey, u32)> { None }
-    fn has_text(self, _key: ItemKey) -> bool { false }
-    fn text_of(self, _key: ItemKey) -> Option<blaze_scope::task::ItemText<'n>> { None }
-    fn name_of(self, _key: ItemKey) -> Option<&'n str> { None }
-    fn home_of(self, _key: ItemKey) -> Option<ItemKey> { None }
-    fn place_of(self, _key: ItemKey) -> Option<blaze_scope::resolve::Place> { None }
-    fn item_start(self, _key: ItemKey) -> Option<(blaze_scope::resolve::At, u32)> { None }
-    fn file_paths(self, _krate: usize, _file: u32) -> Option<super::super::source::FilePaths<'n>> { None }
-    fn file_text(self, _krate: usize, _file: u32) -> Option<&'n str> { None }
-    fn call_origin(self, _krate: usize, call: ItemKey) -> Result<super::super::expansion_origin::CallOrigin<'n>, super::super::expansion_origin::Unmapped> {
+    fn edition_of(self, _krate: usize) -> Option<blaze_surface::Edition> {
+        None
+    }
+    fn cfg_atoms(self, _krate: usize) -> Option<&'n [(&'n str, Option<&'n str>)]> {
+        None
+    }
+    fn proc_macro(self, _krate: usize) -> Option<bool> {
+        Some(false)
+    }
+    fn std_is(self, _krate: usize) -> Option<blaze_unit_graph::StdIs> {
+        None
+    }
+    fn root_attrs(self, _krate: usize) -> Option<blaze_scope::graph::RootAttrs> {
+        None
+    }
+    fn has_feature(self, _krate: usize, _name: &str) -> Option<bool> {
+        None
+    }
+    fn linked(
+        self,
+        _roots: &[usize],
+    ) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
+        None
+    }
+    fn sysroot_std(self) -> Option<Option<usize>> {
+        None
+    }
+    fn may_write_incoherent(self, _krate: usize) -> Option<bool> {
+        None
+    }
+    fn walk(
+        self,
+        module: ItemKey,
+        _ns: blaze_surface::Namespace,
+        _written: blaze_scope::names::Written<'_, &str>,
+    ) -> Result<blaze_scope::names::Resolved, blaze_scope::names::PathError> {
+        Err(blaze_scope::names::PathError {
+            module,
+            at: 0,
+            why: blaze_scope::names::Why::NotRead {
+                module,
+                layer: blaze_scope::names::Unheld::Step,
+            },
+        })
+    }
+    fn written_module(
+        self,
+        module: ItemKey,
+        _n: u8,
+    ) -> Result<ItemKey, blaze_scope::names::PathError> {
+        Err(blaze_scope::names::PathError {
+            module,
+            at: 0,
+            why: blaze_scope::names::Why::NotRead {
+                module,
+                layer: blaze_scope::names::Unheld::Step,
+            },
+        })
+    }
+    fn traits_in_scope(
+        self,
+        module: ItemKey,
+    ) -> Result<impl core::ops::Deref<Target = [ItemKey]>, blaze_scope::names::PathError> {
+        Err::<&'static [ItemKey], _>(blaze_scope::names::PathError {
+            module,
+            at: 0,
+            why: blaze_scope::names::Why::NotRead {
+                module,
+                layer: blaze_scope::names::Unheld::Step,
+            },
+        })
+    }
+    fn traits_exported_for(
+        self,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, blaze_scope::names::PathError> {
+        Err(blaze_scope::names::PathError {
+            module: caller,
+            at: 0,
+            why: blaze_scope::names::Why::NotRead {
+                module: target,
+                layer: blaze_scope::names::Unheld::Step,
+            },
+        })
+    }
+    fn variants(self, _owner: ItemKey) -> Option<super::super::source::VariantRows<'n>> {
+        None
+    }
+    fn variant_of(self, _variant: ItemKey) -> Option<(ItemKey, u32)> {
+        None
+    }
+    fn has_text(self, _key: ItemKey) -> bool {
+        false
+    }
+    fn text_of(self, _key: ItemKey) -> Option<blaze_scope::task::ItemText<'n>> {
+        None
+    }
+    fn name_of(self, _key: ItemKey) -> Option<&'n str> {
+        None
+    }
+    fn home_of(self, _key: ItemKey) -> Option<ItemKey> {
+        None
+    }
+    fn place_of(self, _key: ItemKey) -> Option<blaze_scope::resolve::Place> {
+        None
+    }
+    fn item_start(self, _key: ItemKey) -> Option<(blaze_scope::resolve::At, u32)> {
+        None
+    }
+    fn file_paths(self, _krate: usize, _file: u32) -> Option<super::super::source::FilePaths<'n>> {
+        None
+    }
+    fn file_text(self, _krate: usize, _file: u32) -> Option<&'n str> {
+        None
+    }
+    fn call_origin(
+        self,
+        _krate: usize,
+        call: ItemKey,
+    ) -> Result<
+        super::super::expansion_origin::CallOrigin<'n>,
+        super::super::expansion_origin::Unmapped,
+    > {
         Err(super::super::expansion_origin::Unmapped::NotServed { call })
     }
-    fn member_beginning(self, _krate: usize, _item: blaze_typeck::ItemKey) -> Result<Option<ItemKey>, crate::seam::PositionGap> { Ok(None) }
-    fn enclosing_keys(self, _krate: usize, _visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>) -> Result<(), crate::seam::PositionGap> { Ok(()) }
-    fn expansion_text(self, _krate: usize, _call: ItemKey) -> Option<&'n str> { None }
-    fn text_marks(self, _krate: usize, _call: ItemKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::super::item_site::MarksLost> { Ok(None) }
-    fn extern_abi(self, _key: ItemKey) -> Option<Option<&'n str>> { None }
-    fn is_wasm_import(self, _key: ItemKey) -> Option<bool> { None }
-    fn attr_value(self, _key: ItemKey, _attr: &'static str) -> Option<Option<blaze_scope::attr_values::RowValue<'n>>> { None }
-    fn in_sans_io_scope(self, _key: ItemKey, _module: ItemKey) -> bool { false }
-    fn kind_of_item(self, _key: ItemKey) -> Option<ItemKind> { None }
-    fn detail_of(self, _key: ItemKey) -> Option<blaze_surface::ItemDetail> { None }
-    fn is_ctor(self, _key: ItemKey) -> bool { false }
-    fn each_member(self, _owner: ItemKey, _each: &mut dyn FnMut(super::super::source::MemberOf<'n>)) -> bool { false }
-    fn member_owner(self, _member: ItemKey) -> Option<(ItemKey, &'n str)> { None }
+    fn member_beginning(
+        self,
+        _krate: usize,
+        _item: blaze_typeck::ItemKey,
+    ) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
+        Ok(None)
+    }
+    fn enclosing_keys(
+        self,
+        _krate: usize,
+        _visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>,
+    ) -> Result<(), crate::seam::PositionGap> {
+        Ok(())
+    }
+    fn expansion_text(self, _krate: usize, _call: ItemKey) -> Option<&'n str> {
+        None
+    }
+    fn text_marks(
+        self,
+        _krate: usize,
+        _call: ItemKey,
+    ) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::super::item_site::MarksLost>
+    {
+        Ok(None)
+    }
+    fn extern_abi(self, _key: ItemKey) -> Option<Option<&'n str>> {
+        None
+    }
+    fn is_wasm_import(self, _key: ItemKey) -> Option<bool> {
+        None
+    }
+    fn attr_value(
+        self,
+        _key: ItemKey,
+        _attr: &'static str,
+    ) -> Option<Option<blaze_scope::attr_values::RowValue<'n>>> {
+        None
+    }
+    fn in_sans_io_scope(self, _key: ItemKey, _module: ItemKey) -> bool {
+        false
+    }
+    fn kind_of_item(self, _key: ItemKey) -> Option<ItemKind> {
+        None
+    }
+    fn detail_of(self, _key: ItemKey) -> Option<blaze_surface::ItemDetail> {
+        None
+    }
+    fn is_ctor(self, _key: ItemKey) -> bool {
+        false
+    }
+    fn each_member(
+        self,
+        _owner: ItemKey,
+        _each: &mut dyn FnMut(super::super::source::MemberOf<'n>),
+    ) -> bool {
+        false
+    }
+    fn member_owner(self, _member: ItemKey) -> Option<(ItemKey, &'n str)> {
+        None
+    }
     fn each_impl(self, _krate: usize, _each: &mut dyn FnMut(super::super::index::ImplAt<'n>)) {}
-    fn each_impl_row(self, _krate: usize, _each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>)) -> bool { false }
-    fn impl_with_header(self, _krate: usize, _key: ItemKey, _module: ItemKey) -> Option<super::super::index::ImplAt<'n>> { None }
+    fn each_impl_row(
+        self,
+        _krate: usize,
+        _each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>),
+    ) -> bool {
+        false
+    }
+    fn impl_with_header(
+        self,
+        _krate: usize,
+        _key: ItemKey,
+        _module: ItemKey,
+    ) -> Option<super::super::index::ImplAt<'n>> {
+        None
+    }
     fn each_lang(self, krate: usize, each: &mut dyn FnMut(&'n str, ItemKey)) {
         if self.first_crate == Some(krate) {
             for &(name, key) in self.langs {
@@ -528,26 +706,73 @@ impl<'n> NamesSource<'n> for DecodeLangSource<'n> {
             }
         }
     }
-    fn macro_body_of(self, module: ItemKey, _written: blaze_scope::names::Written<'_, &str>) -> Result<Option<blaze_scope::task::MacroBody<'n>>, blaze_scope::names::PathError> {
-        Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+    fn macro_body_of(
+        self,
+        module: ItemKey,
+        _written: blaze_scope::names::Written<'_, &str>,
+    ) -> Result<Option<blaze_scope::task::MacroBody<'n>>, blaze_scope::names::PathError> {
+        Err(blaze_scope::names::PathError {
+            module,
+            at: 0,
+            why: blaze_scope::names::Why::NotRead {
+                module,
+                layer: blaze_scope::names::Unheld::Step,
+            },
+        })
     }
-    fn macro_at(self, module: ItemKey, _written: blaze_scope::names::Written<'_, &str>) -> Result<super::super::source::MacroAt<'n>, blaze_scope::names::PathError> {
-        Err(blaze_scope::names::PathError { module, at: 0, why: blaze_scope::names::Why::NotRead { module, layer: blaze_scope::names::Unheld::Step } })
+    fn macro_at(
+        self,
+        module: ItemKey,
+        _written: blaze_scope::names::Written<'_, &str>,
+    ) -> Result<super::super::source::MacroAt<'n>, blaze_scope::names::PathError> {
+        Err(blaze_scope::names::PathError {
+            module,
+            at: 0,
+            why: blaze_scope::names::Why::NotRead {
+                module,
+                layer: blaze_scope::names::Unheld::Step,
+            },
+        })
     }
-    fn module_path(self, _module: ItemKey) -> Option<&'n str> { None }
+    fn module_path(self, _module: ItemKey) -> Option<&'n str> {
+        None
+    }
     fn failed_call<'b>(self, _call: ItemKey) -> Option<blaze_scope::names_record::FailedRow<'b>>
     where
         'n: 'b,
     {
         None
     }
-    fn each_item(self, _krate: usize, _each: &mut dyn FnMut(ItemKey, ItemKey)) -> bool { false }
-    fn each_export_candidate(self, _krate: usize, _each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool { false }
-    fn block_binding(self, _module: ItemKey, _ns: blaze_surface::Namespace, _name: &str) -> Option<Option<blaze_surface::Binding>> { None }
-    fn binds(self, _module: ItemKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool { false }
-    fn key_beginning(self, _first: [u8; 16]) -> Option<ItemKey> { None }
-    fn declared_lifetimes(self, _key: ItemKey) -> Option<u32> { None }
-    fn assoc_lifetimes(self, _trait_: ItemKey, _name: blaze_typeck::Name) -> Option<u32> { None }
+    fn each_item(self, _krate: usize, _each: &mut dyn FnMut(ItemKey, ItemKey)) -> bool {
+        false
+    }
+    fn each_export_candidate(
+        self,
+        _krate: usize,
+        _each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool),
+    ) -> bool {
+        false
+    }
+    fn block_binding(
+        self,
+        _module: ItemKey,
+        _ns: blaze_surface::Namespace,
+        _name: &str,
+    ) -> Option<Option<blaze_surface::Binding>> {
+        None
+    }
+    fn binds(self, _module: ItemKey, _ns: blaze_surface::Namespace, _name: &'n str) -> bool {
+        false
+    }
+    fn key_beginning(self, _first: [u8; 16]) -> Option<ItemKey> {
+        None
+    }
+    fn declared_lifetimes(self, _key: ItemKey) -> Option<u32> {
+        None
+    }
+    fn assoc_lifetimes(self, _trait_: ItemKey, _name: blaze_typeck::Name) -> Option<u32> {
+        None
+    }
 }
 
 /// Thread-safe, group-scoped lang-item [`Index`] and receiver
@@ -564,19 +789,25 @@ pub struct StretchFront {
 }
 
 impl StretchFront {
-    pub fn new(tables: Tables<'_, '_>, ) -> Result<Self, TaskError> {
-
+    pub fn new(tables: Tables<'_, '_>) -> Result<Self, TaskError> {
         let mut recorder = Recorder::new();
         let view = tables.reading_into(&recorder);
         let lang_crates = view.lang_crates();
-        let index = super::super::index::IndexIn::from_source_in(view, lang_crates).map_err(TaskError::Lang)?;
+        let index = super::super::index::IndexIn::from_source_in(view, lang_crates)
+            .map_err(TaskError::Lang)?;
         view.records().name_lang_crates(lang_crates);
         // The borrowed view ends in this block: an `Index<'n>`'s drop glue reaches its
         // `Alloc<'n>` (IndexOwned's tables; Vec's `Drop` takes no `#[may_dangle]` allocator), so
         // a view still in scope where `index` moves into `Self` is a move while borrowed (E0505).
         let (pointers, lang_count) = {
             let borrowed = index.borrow();
-            (super::super::receiver::Pointers::find(&borrowed, crate::resolve::Paths { names: view }), borrowed.lang_count())
+            (
+                super::super::receiver::Pointers::find(
+                    &borrowed,
+                    crate::resolve::Paths { names: view },
+                ),
+                borrowed.lang_count(),
+            )
         };
         let (recorded, _) = recorder.take_item().map_err(TaskError::Full)?;
         let mut reads = (&recorded).to_vec();
@@ -603,25 +834,36 @@ impl StretchFront {
         self.encode_into(out)
     }
 
-    fn encode_into(&self, out: &mut impl blaze_format::WriteBuffer) -> Result<(), StretchFrontError> {
+    fn encode_into(
+        &self,
+        out: &mut impl blaze_format::WriteBuffer,
+    ) -> Result<(), StretchFrontError> {
         let index = self.index.borrow();
         let scope = index.scope();
-        let scope_len = u32::try_from(scope.len()).map_err(|_| StretchFrontError::CountOverflow { what: "scope", count: scope.len() })?;
-        let langs_len = u32::try_from(self.langs.len()).map_err(|_| StretchFrontError::CountOverflow { what: "langs", count: self.langs.len() })?;
-        let reads_len = u32::try_from(self.reads.len()).map_err(|_| StretchFrontError::CountOverflow { what: "reads", count: self.reads.len() })?;
+        let scope_len = u32::try_from(scope.len())
+            .map_err(|_| StretchFrontError::CountOverflow { what: "scope", count: scope.len() })?;
+        let langs_len = u32::try_from(self.langs.len()).map_err(|_| {
+            StretchFrontError::CountOverflow { what: "langs", count: self.langs.len() }
+        })?;
+        let reads_len = u32::try_from(self.reads.len()).map_err(|_| {
+            StretchFrontError::CountOverflow { what: "reads", count: self.reads.len() }
+        })?;
         if scope.is_empty() && !self.langs.is_empty() {
             return Err(StretchFrontError::ScopeEmptyWithLangs { langs: langs_len });
         }
         out.extend_from_slice(STRETCH_FRONT_MAGIC);
         out.extend_from_slice(&scope_len.to_le_bytes());
         for &krate in scope {
-            let idx = u32::try_from(krate).map_err(|_| StretchFrontError::IndexOverflow { value: krate })?;
+            let idx = u32::try_from(krate)
+                .map_err(|_| StretchFrontError::IndexOverflow { value: krate })?;
             out.extend_from_slice(&idx.to_le_bytes());
         }
         out.extend_from_slice(&langs_len.to_le_bytes());
         for (name, key) in self.langs.iter() {
             let name_bytes = name.as_bytes();
-            let name_len = u32::try_from(name_bytes.len()).map_err(|_| StretchFrontError::CountOverflow { what: "lang name", count: name_bytes.len() })?;
+            let name_len = u32::try_from(name_bytes.len()).map_err(|_| {
+                StretchFrontError::CountOverflow { what: "lang name", count: name_bytes.len() }
+            })?;
             out.extend_from_slice(&name_len.to_le_bytes());
             out.extend_from_slice(name_bytes);
             out.extend_from_slice(&key.0.0);
@@ -646,15 +888,22 @@ impl StretchFront {
             return Err(StretchFrontError::Magic { found: magic });
         }
         let scope_len_u32 = r.take_u32()?;
-        let scope_len = usize::try_from(scope_len_u32).map_err(|_| StretchFrontError::CountOverflow { what: "scope", count: usize::MAX })?;
+        let scope_len = usize::try_from(scope_len_u32)
+            .map_err(|_| StretchFrontError::CountOverflow { what: "scope", count: usize::MAX })?;
         if scope_len > r.remaining() / 4 {
-            return Err(StretchFrontError::Short { need: scope_len.saturating_mul(4), left: r.remaining() });
+            return Err(StretchFrontError::Short {
+                need: scope_len.saturating_mul(4),
+                left: r.remaining(),
+            });
         }
         let mut scope = Vec::with_capacity(scope_len);
         let mut prev_scope: Option<usize> = None;
         for at in 0..scope_len {
             let raw = r.take_u32()?;
-            let krate = usize::try_from(raw).map_err(|_| StretchFrontError::CountOverflow { what: "scope index", count: usize::MAX })?;
+            let krate = usize::try_from(raw).map_err(|_| StretchFrontError::CountOverflow {
+                what: "scope index",
+                count: usize::MAX,
+            })?;
             if prev_scope.is_some_and(|prev| krate <= prev) {
                 return Err(StretchFrontError::UnsortedScope { at });
             }
@@ -665,17 +914,24 @@ impl StretchFront {
         if scope.is_empty() && langs_len_u32 > 0 {
             return Err(StretchFrontError::ScopeEmptyWithLangs { langs: langs_len_u32 });
         }
-        let langs_len = usize::try_from(langs_len_u32).map_err(|_| StretchFrontError::CountOverflow { what: "langs", count: usize::MAX })?;
+        let langs_len = usize::try_from(langs_len_u32)
+            .map_err(|_| StretchFrontError::CountOverflow { what: "langs", count: usize::MAX })?;
         if langs_len > r.remaining() / 36 {
-            return Err(StretchFrontError::Short { need: langs_len.saturating_mul(36), left: r.remaining() });
+            return Err(StretchFrontError::Short {
+                need: langs_len.saturating_mul(36),
+                left: r.remaining(),
+            });
         }
         let mut borrowed_langs: Vec<(&str, ItemKey)> = Vec::with_capacity(langs_len);
         let mut prev_lang: Option<&str> = None;
         for at in 0..langs_len {
             let name_len_u32 = r.take_u32()?;
-            let name_len = usize::try_from(name_len_u32).map_err(|_| StretchFrontError::CountOverflow { what: "lang name", count: usize::MAX })?;
+            let name_len = usize::try_from(name_len_u32).map_err(|_| {
+                StretchFrontError::CountOverflow { what: "lang name", count: usize::MAX }
+            })?;
             let raw_name = r.take(name_len)?;
-            let name = core::str::from_utf8(raw_name).map_err(|_| StretchFrontError::InvalidUtf8 { at })?;
+            let name = core::str::from_utf8(raw_name)
+                .map_err(|_| StretchFrontError::InvalidUtf8 { at })?;
             if prev_lang.is_some_and(|prev| name <= prev) {
                 return Err(StretchFrontError::UnsortedLangs { at });
             }
@@ -690,12 +946,16 @@ impl StretchFront {
             pin: decode_pointer(&mut r)?,
         };
         let reads_len_u32 = r.take_u32()?;
-        let reads_len = usize::try_from(reads_len_u32).map_err(|_| StretchFrontError::TooManyReads { count: reads_len_u32 })?;
+        let reads_len = usize::try_from(reads_len_u32)
+            .map_err(|_| StretchFrontError::TooManyReads { count: reads_len_u32 })?;
         if reads_len > super::recorder::MOST_READS {
             return Err(StretchFrontError::TooManyReads { count: reads_len_u32 });
         }
         if reads_len > r.remaining() / 10 {
-            return Err(StretchFrontError::Short { need: reads_len.saturating_mul(10), left: r.remaining() });
+            return Err(StretchFrontError::Short {
+                need: reads_len.saturating_mul(10),
+                left: r.remaining(),
+            });
         }
         let mut reads = Vec::with_capacity(reads_len);
         let mut prev_read: Option<TableRead> = None;
@@ -710,8 +970,12 @@ impl StretchFront {
         if r.remaining() != 0 {
             return Err(StretchFrontError::Trailing { extra: r.remaining() });
         }
-        let source = DecodeLangSource { first_crate: scope.first().copied(), langs: borrowed_langs.as_slice() };
-        let index = super::super::index::IndexIn::from_source_in(source, scope.as_slice()).map_err(|_| StretchFrontError::LangConflict)?;
+        let source = DecodeLangSource {
+            first_crate: scope.first().copied(),
+            langs: borrowed_langs.as_slice(),
+        };
+        let index = super::super::index::IndexIn::from_source_in(source, scope.as_slice())
+            .map_err(|_| StretchFrontError::LangConflict)?;
         let mut langs = Vec::with_capacity(borrowed_langs.len());
         for &(name, key) in borrowed_langs.iter() {
             langs.push(((name).to_owned(), key));
@@ -747,7 +1011,6 @@ struct StretchStoreInner<'n> {
     facts: blaze_typeck::infer::FactCache,
     facts_crate: Option<usize>,
     bucket_index: Option<super::super::buckets::BucketIndex>,
-
 }
 
 /// Stretch-scoped reusable [`super::super::heads::Store`] and [`Keys`] across consecutive
@@ -817,7 +1080,8 @@ impl CellAsk {
             Ok(facts) => facts,
             Err(why) => return Self::SeedWithoutReads(*why),
         };
-        let mut kinds = facts.rows.iter().filter(|row| row.fact.key == key.0).map(|row| row.fact.kind);
+        let mut kinds =
+            facts.rows.iter().filter(|row| row.fact.key == key.0).map(|row| row.fact.kind);
         let Some(first) = kinds.next() else { return Self::SeedBeforeFact };
         match kinds.find(|&kind| kind != first) {
             Some(another) => Self::Several { first, another },
@@ -838,7 +1102,13 @@ pub enum TaskError {
     /// No head cell holds the fact of checker key `key`, an item of a kind with a head
     /// (by_origin.rs [`FactHolder::Head`]; head.rs `fact_cell`): `shown` names it by its path
     /// (rule 19).
-    Cell { key: blaze_typeck::ItemKey, ask: CellAsk, holder: blaze_typeck::ItemKey, shown: FactDefinition, error: FreezeError },
+    Cell {
+        key: blaze_typeck::ItemKey,
+        ask: CellAsk,
+        holder: blaze_typeck::ItemKey,
+        shown: FactDefinition,
+        error: FreezeError,
+    },
     /// The task's name is not a body's (`Kind::BodyCheck` of a fn, `const` or `static` item,
     /// or a fn or `const` member).
     NotABody { name: Name },
@@ -863,28 +1133,42 @@ pub enum TaskError {
 
 /// Maps a raw table question to the engine cell grain used by its caller's scope.
 pub trait ReadKeyer {
-    fn key(&self, tables: Tables<'_, '_>, read: TableRead) -> Result<Option<PlacedCell>, TaskError>;
+    fn key(&self, tables: Tables<'_, '_>, read: TableRead)
+    -> Result<Option<PlacedCell>, TaskError>;
 
     /// Only certify a cell if its identity and slot are fixed for the entire stretch.
     /// A slot may cover multiple raw questions, but must always denote the same cell.
-    fn coarse_key(&self, _read: TableRead) -> Option<CoarseRead> { None }
+    fn coarse_key(&self, _read: TableRead) -> Option<CoarseRead> {
+        None
+    }
 
     /// Module-wide policies can skip deriving a name key. The default asks about
     /// the exact binding so a policy can also certify individual names.
-    fn coarse_binding(&self, module: ItemKey, ns: blaze_surface::Namespace, name: &str) -> Option<CoarseRead> {
+    fn coarse_binding(
+        &self,
+        module: ItemKey,
+        ns: blaze_surface::Namespace,
+        name: &str,
+    ) -> Option<CoarseRead> {
         let name = blaze_scope::cell_key::cell_key(ns, name);
         self.coarse_key(TableRead::Names(NameCell::Binding { module, name }))
     }
 
     /// Placement cached across bodies. Keyers adapting to reads in an entry must
     /// override this to exclude that state from the stretch's cached batches.
-    fn bulk_key(&self, tables: Tables<'_, '_>, read: TableRead) -> Result<Option<PlacedCell>, TaskError> {
+    fn bulk_key(
+        &self,
+        tables: Tables<'_, '_>,
+        read: TableRead,
+    ) -> Result<Option<PlacedCell>, TaskError> {
         self.key(tables, read)
     }
 
     /// The source facets and head parts have their own, injective identities and cannot
     /// alias another kind. Such a caller can leave placement of these reads to its row.
-    fn keeps_item_keys(&self) -> bool { false }
+    fn keeps_item_keys(&self) -> bool {
+        false
+    }
 }
 
 /// BucketIndex uses the same placement interface for its policy probe and its
@@ -892,7 +1176,11 @@ pub trait ReadKeyer {
 struct BulkKeyer<'k>(&'k dyn ReadKeyer);
 
 impl ReadKeyer for BulkKeyer<'_> {
-    fn key(&self, tables: Tables<'_, '_>, read: TableRead) -> Result<Option<PlacedCell>, TaskError> {
+    fn key(
+        &self,
+        tables: Tables<'_, '_>,
+        read: TableRead,
+    ) -> Result<Option<PlacedCell>, TaskError> {
         self.0.bulk_key(tables, read)
     }
 }
@@ -903,7 +1191,6 @@ struct ObservedReads<'r, 'a, 't, 'n, 'k> {
     keyer: Option<&'k dyn ReadKeyer>,
     item_keyer: Option<&'k dyn ReadKeyer>,
     error: RefCell<Option<TaskError>>,
-
 }
 
 impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
@@ -913,20 +1200,16 @@ impl<'r, 'a, 't, 'n, 'k> ObservedReads<'r, 'a, 't, 'n, 'k> {
         keyer: Option<&'k dyn ReadKeyer>,
         item_keyer: Option<&'k dyn ReadKeyer>,
     ) -> Self {
-
-        Self {
-            recorder,
-            tables,
-            keyer,
-            item_keyer,
-            error: RefCell::new(None),
-        }
+        Self { recorder, tables, keyer, item_keyer, error: RefCell::new(None) }
     }
 
     #[inline]
     fn keyer_for(&self, read: TableRead) -> Option<&'k dyn ReadKeyer> {
         match read {
-            TableRead::Head { .. } | TableRead::Signature { .. } | TableRead::Text { .. } | TableRead::File { .. } => self.item_keyer,
+            TableRead::Head { .. }
+            | TableRead::Signature { .. }
+            | TableRead::Text { .. }
+            | TableRead::File { .. } => self.item_keyer,
             TableRead::Names(_) | TableRead::Impls { .. } => self.keyer,
         }
     }
@@ -988,32 +1271,66 @@ impl ReadSink for ObservedReads<'_, '_, '_, '_, '_> {
         }
         let filters = || self.recorder.filters();
         match read {
-            TableRead::Names(NameCell::Item { key }) => self.record_filtered(read, &filters().item, key, Self::key_slot(key)),
+            TableRead::Names(NameCell::Item { key }) => {
+                self.record_filtered(read, &filters().item, key, Self::key_slot(key))
+            }
             TableRead::Impls { krate, bucket } => {
                 let [.., last] = krate;
                 let [first, ..] = bucket;
-                self.record_filtered(read, &filters().impls, (krate, bucket), usize::from(last ^ first));
+                self.record_filtered(
+                    read,
+                    &filters().impls,
+                    (krate, bucket),
+                    usize::from(last ^ first),
+                );
             }
             TableRead::Names(NameCell::Root { krate }) => {
                 let [.., last] = krate;
                 self.record_filtered(read, &filters().root, krate, usize::from(last));
             }
-            TableRead::Names(NameCell::Module { module }) => self.record_filtered(read, &filters().module, module, Self::key_slot(module)),
-            TableRead::Names(NameCell::Textual { module }) => self.record_filtered(read, &filters().textual, module, Self::key_slot(module)),
-            TableRead::Names(NameCell::Members { owner }) => self.record_filtered(read, &filters().members, owner, Self::key_slot(owner)),
-            TableRead::Names(NameCell::MemberOf { member }) => self.record_filtered(read, &filters().member_of, member, Self::key_slot(member)),
-            TableRead::Names(NameCell::Variants { owner }) => self.record_filtered(read, &filters().variants, owner, Self::key_slot(owner)),
+            TableRead::Names(NameCell::Module { module }) => {
+                self.record_filtered(read, &filters().module, module, Self::key_slot(module))
+            }
+            TableRead::Names(NameCell::Textual { module }) => {
+                self.record_filtered(read, &filters().textual, module, Self::key_slot(module))
+            }
+            TableRead::Names(NameCell::Members { owner }) => {
+                self.record_filtered(read, &filters().members, owner, Self::key_slot(owner))
+            }
+            TableRead::Names(NameCell::MemberOf { member }) => {
+                self.record_filtered(read, &filters().member_of, member, Self::key_slot(member))
+            }
+            TableRead::Names(NameCell::Variants { owner }) => {
+                self.record_filtered(read, &filters().variants, owner, Self::key_slot(owner))
+            }
             TableRead::Head { item, part: 0 } => {
                 let [.., last] = item;
-                self.record_filtered(read, &filters().head, u128::from_be_bytes(item), usize::from(last));
+                self.record_filtered(
+                    read,
+                    &filters().head,
+                    u128::from_be_bytes(item),
+                    usize::from(last),
+                );
             }
-            TableRead::Head { .. } | TableRead::Signature { .. } | TableRead::Text { .. } | TableRead::File { .. }
+            TableRead::Head { .. }
+            | TableRead::Signature { .. }
+            | TableRead::Text { .. }
+            | TableRead::File { .. }
             | TableRead::Names(
-                NameCell::Binding { .. } | NameCell::Expansion { .. } | NameCell::VariantOf { .. }
-                | NameCell::Beginning { .. } | NameCell::Lang { .. } | NameCell::Incoherent { .. }
-                | NameCell::InternalSymbols { .. } | NameCell::Links { .. } | NameCell::ImplRows { .. }
-                | NameCell::Files { .. } | NameCell::Extensions { .. } | NameCell::CfgAtoms { .. }
-                | NameCell::Exports { .. } | NameCell::Whole { .. }
+                NameCell::Binding { .. }
+                | NameCell::Expansion { .. }
+                | NameCell::VariantOf { .. }
+                | NameCell::Beginning { .. }
+                | NameCell::Lang { .. }
+                | NameCell::Incoherent { .. }
+                | NameCell::InternalSymbols { .. }
+                | NameCell::Links { .. }
+                | NameCell::ImplRows { .. }
+                | NameCell::Files { .. }
+                | NameCell::Extensions { .. }
+                | NameCell::CfgAtoms { .. }
+                | NameCell::Exports { .. }
+                | NameCell::Whole { .. },
             ) => self.record_unfiltered(read),
         }
     }
@@ -1026,7 +1343,9 @@ impl ReadSink for ObservedReads<'_, '_, '_, '_, '_> {
         let filters = if self.recorder.has_plant_drop() {
             None
         } else {
-            if let Some(coarse) = self.keyer.and_then(|keyer| keyer.coarse_binding(module, ns, name)) {
+            if let Some(coarse) =
+                self.keyer.and_then(|keyer| keyer.coarse_binding(module, ns, name))
+            {
                 self.recorder.binding_coarse(module, ns, name, coarse);
                 return;
             }
@@ -1071,23 +1390,45 @@ impl core::fmt::Display for TaskError {
         match self {
             #[cfg(feature = "asks-oracle")]
             TaskError::Oracle(detail) => f.write_str(detail),
-            TaskError::NotABody { name } => write!(f, "the task {name:?} names no body (front2 tables/task.rs)"),
+            TaskError::NotABody { name } => {
+                write!(f, "the task {name:?} names no body (front2 tables/task.rs)")
+            }
             TaskError::Lang(twice) => write!(f, "two lang items under one name: {twice:?}"),
             TaskError::Facts(error) => write!(f, "the body's read list: {error}"),
             TaskError::Full(full) => write!(f, "{full}"),
-            TaskError::NoCrate { prefix } => write!(f, "a read names the crate {prefix:02x?}, which the tables do not hold"),
-            TaskError::Make(refused) => write!(f, "no digest for the cell {:?} (front2 tables/task.rs `Make`)", refused.want),
+            TaskError::NoCrate { prefix } => {
+                write!(f, "a read names the crate {prefix:02x?}, which the tables do not hold")
+            }
+            TaskError::Make(refused) => write!(
+                f,
+                "no digest for the cell {:?} (front2 tables/task.rs `Make`)",
+                refused.want
+            ),
             TaskError::Write => write!(f, "the body's result could not be written"),
-            TaskError::Asks { body, why } => write!(f, "body {body:?}: the one ask's board (front2 asks.rs `BOARD_SLOTS`) could not be made: {why:?}"),
-            TaskError::Typed { body, why } => write!(f, "body {body:?}: its clean check has no checked record: {why}"),
-            TaskError::Seed { body, error } => write!(f, "body {body:?}: a head it needs could not be seeded: {error}"),
+            TaskError::Asks { body, why } => write!(
+                f,
+                "body {body:?}: the one ask's board (front2 asks.rs `BOARD_SLOTS`) could not be made: {why:?}"
+            ),
+            TaskError::Typed { body, why } => {
+                write!(f, "body {body:?}: its clean check has no checked record: {why}")
+            }
+            TaskError::Seed { body, error } => {
+                write!(f, "body {body:?}: a head it needs could not be seeded: {error}")
+            }
             TaskError::Cell { key, ask, holder, shown, error } => {
                 writeln!(f, "{shown}")?;
                 match ask {
                     CellAsk::Fact(kind) => write!(f, "the body requested {kind:?}")?,
-                    CellAsk::SeedBeforeFact => f.write_str("the seed was refused before the checker recorded a fact for this key")?,
-                    CellAsk::Several { first, another } => write!(f, "the body requested multiple facts for this key, including {first:?} and {another:?} (the failing ask is ambiguous)")?,
-                    CellAsk::SeedWithoutReads(why) => write!(f, "the body's requested facts could not be read: {why}")?,
+                    CellAsk::SeedBeforeFact => f.write_str(
+                        "the seed was refused before the checker recorded a fact for this key",
+                    )?,
+                    CellAsk::Several { first, another } => write!(
+                        f,
+                        "the body requested multiple facts for this key, including {first:?} and {another:?} (the failing ask is ambiguous)"
+                    )?,
+                    CellAsk::SeedWithoutReads(why) => {
+                        write!(f, "the body's requested facts could not be read: {why}")?
+                    }
                 }
                 write!(f, ", key {:032x}, attempted holder {:032x}: {error}", key.0, holder.0)
             }
@@ -1179,14 +1520,21 @@ impl BodyChecked {
     /// as they are (no widening), one block of their length; its one define the verdict cell
     /// unless it failed.
     pub(crate) fn done_in(&self, task: &Task, name: Name) -> Done {
-
         let mut reads: SVec<(CellId, ContentId)> = SVec::with_capacity(self.cells.len());
         reads.extend_from_slice(&self.cells);
         let mut defines: SVec<(Cell, ContentId)> = SVec::with_capacity(usize::from(!self.failed));
         if !self.failed {
             defines.push((VERDICT_CELL, self.out));
         }
-        Done { name, key: task.key, out: self.out, defines, reads, findings: self.findings, failed: self.failed }
+        Done {
+            name,
+            key: task.key,
+            out: self.out,
+            defines,
+            reads,
+            findings: self.findings,
+            failed: self.failed,
+        }
     }
 }
 
@@ -1220,7 +1568,12 @@ pub enum SaidWhat {
 
 /// The body `task` names, checked over `tables` (module docs), every list in `shared`: the
 /// tests' form, the answer and its row in one allocator.
-pub fn check_body<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>) -> Result<BodyOut, TaskError> {
+pub fn check_body<'n, 'a>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    make: &dyn Make<'a>,
+) -> Result<BodyOut, TaskError> {
     check_body_in(tables, task, frame, make, Coverage::WithLocals)
 }
 
@@ -1232,7 +1585,13 @@ pub(super) enum Coverage {
 
 /// [`check_body`] with its coverage named (local_fns_tests.rs: `RootOnly`, the control), every
 /// list in `shared`: [`check_split`] with one allocator for both, its row made from its cells.
-pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, coverage: Coverage) -> Result<BodyOut, TaskError> {
+pub(super) fn check_body_in<'n, 'a>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    make: &dyn Make<'a>,
+    coverage: Coverage,
+) -> Result<BodyOut, TaskError> {
     let checked = check_split(tables, task, frame, make, coverage)?;
     let done = checked.done_in(task, task.planned.name);
     let BodyChecked { made, bytes, reads, held, said, goal_hits, read_tally, .. } = checked;
@@ -1244,7 +1603,12 @@ pub(super) fn check_body_in<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: 
 /// two allocators ([`BodyChecked`]): `work`, where the check works and which the caller frees as
 /// the body ends, and `out`, where what outlives the body (the records made inline) goes. The
 /// row is the caller's to make from the answer's `cells` (the engine widens them first).
-pub(crate) fn check_body_split<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, ) -> Result<BodyChecked, TaskError> {
+pub(crate) fn check_body_split<'n, 'a>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    make: &dyn Make<'a>,
+) -> Result<BodyChecked, TaskError> {
     check_split(tables, task, frame, make, Coverage::WithLocals)
 }
 
@@ -1279,7 +1643,11 @@ pub struct BodyReads {
     asked: blaze_ask::Counts,
 }
 
-pub fn check_body_reads<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>) -> Result<BodyReads, TaskError> {
+pub fn check_body_reads<'n>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+) -> Result<BodyReads, TaskError> {
     record_body(tables, task, frame, Coverage::WithLocals, false)
 }
 
@@ -1295,28 +1663,78 @@ pub fn check_body_item<'n, 'w>(
     encoding: &mut CapString,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads, TaskError> {
-    record_body_observed(tables, task, frame, recorder, keyer, Coverage::WithLocals, ReadReport::Entry(encoding), stretch_store)
+    record_body_observed(
+        tables,
+        task,
+        frame,
+        recorder,
+        keyer,
+        Coverage::WithLocals,
+        ReadReport::Entry(encoding),
+        stretch_store,
+    )
 }
 
 /// The one check behind [`check_body`], [`check_body_in`] and [`check_body_split`].
-fn check_split<'n, 'a>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, make: &dyn Make<'a>, coverage: Coverage) -> Result<BodyChecked, TaskError> {
-
-    let BodyReads { out: digest, failed, findings, reads, bytes, held, said, goal_hits, read_tally, work: mut work_bytes, typed, .. } = record_body(tables, task, frame, coverage, true)?;
+fn check_split<'n, 'a>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    make: &dyn Make<'a>,
+    coverage: Coverage,
+) -> Result<BodyChecked, TaskError> {
+    let BodyReads {
+        out: digest,
+        failed,
+        findings,
+        reads,
+        bytes,
+        held,
+        said,
+        goal_hits,
+        read_tally,
+        work: mut work_bytes,
+        typed,
+        ..
+    } = record_body(tables, task, frame, coverage, true)?;
     let mut made = SVec::new();
-    let mut cells = {  CapVec::with_capacity(reads.len()) };
+    let mut cells = { CapVec::with_capacity(reads.len()) };
     for read in &reads {
         let Some(id) = cell_id(tables, *read)? else { continue };
         let saw = make.make(&id, &mut made).map_err(TaskError::Make)?;
-        {  cells.push((id, saw)) };
+        {
+            cells.push((id, saw))
+        };
     }
     cells.sort_unstable_by_key(|pair| pair.0);
     crate::sorted::dedup_sorted_by(&mut cells, |a, b| a.0 == b.0);
-    work_bytes.cells = u64::try_from(cells.capacity().saturating_mul(core::mem::size_of::<(CellId, ContentId)>())).unwrap_or(u64::MAX);
-    Ok(BodyChecked { out: digest, failed, findings, cells, made, bytes, reads, held, said, goal_hits, read_tally, work: work_bytes, typed })
+    work_bytes.cells =
+        u64::try_from(cells.capacity().saturating_mul(core::mem::size_of::<(CellId, ContentId)>()))
+            .unwrap_or(u64::MAX);
+    Ok(BodyChecked {
+        out: digest,
+        failed,
+        findings,
+        cells,
+        made,
+        bytes,
+        reads,
+        held,
+        said,
+        goal_hits,
+        read_tally,
+        work: work_bytes,
+        typed,
+    })
 }
 
-fn record_body<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, coverage: Coverage, sorted_report: bool) -> Result<BodyReads, TaskError> {
-
+fn record_body<'n>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    coverage: Coverage,
+    sorted_report: bool,
+) -> Result<BodyReads, TaskError> {
     let mut recorder = Recorder::new();
     let report = if sorted_report { ReadReport::Sorted } else { ReadReport::Distinct };
     record_body_observed(tables, task, frame, &mut recorder, None, coverage, report, None)
@@ -1338,11 +1756,12 @@ fn record_body_observed<'n, 'w>(
     report: ReadReport<'_>,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads, TaskError> {
-
     // D161 step 3's oracle over EVERY body any test checks (`--features asks-oracle`): the body
     // run both ways first, their answers equal or the test fails naming both.
     #[cfg(feature = "asks-oracle")]
-    if let Err(differ) = compare_asks(tables, task, frame, work, super::super::asks::AsksPlant::Clean) {
+    if let Err(differ) =
+        compare_asks(tables, task, frame, work, super::super::asks::AsksPlant::Clean)
+    {
         let mut detail = std::string::String::new();
         write!(detail, "{differ}").map_err(|_| TaskError::Write)?;
         return Err(TaskError::Oracle(detail));
@@ -1380,7 +1799,11 @@ pub struct AsksDiffer {
 
 impl core::fmt::Display for AsksDiffer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        writeln!(f, "D161 step 3 oracle: body {:?} answers differ between `AsksMet::Again` and `AsksMet::Once` (front2 asks.rs)", self.body)?;
+        writeln!(
+            f,
+            "D161 step 3 oracle: body {:?} answers differ between `AsksMet::Again` and `AsksMet::Once` (front2 asks.rs)",
+            self.body
+        )?;
         let asked = &self.once.asked;
         write!(f, "the one ask: ")?;
         for fact in blaze_ask::Fact::ALL {
@@ -1399,12 +1822,26 @@ impl core::fmt::Display for AsksDiffer {
             writeln!(f, "once refused: {e}")?;
         }
         for (side, r) in [("again", &self.again), ("once", &self.once)] {
-            writeln!(f, "--- {side}: out {:?} failed {} findings {} reads {} locals {}", r.out, r.failed, r.findings, r.reads.len(), r.locals.len())?;
-            if let Some(at) = self.again.reads.iter().zip(self.once.reads.iter()).position(|(a, b)| a != b) {
+            writeln!(
+                f,
+                "--- {side}: out {:?} failed {} findings {} reads {} locals {}",
+                r.out,
+                r.failed,
+                r.findings,
+                r.reads.len(),
+                r.locals.len()
+            )?;
+            if let Some(at) =
+                self.again.reads.iter().zip(self.once.reads.iter()).position(|(a, b)| a != b)
+            {
                 let read = r.reads.as_slice().get(at).ok_or(core::fmt::Error)?;
                 writeln!(f, "first read apart at {at}: {read:?}")?;
             }
-            writeln!(f, "{}", core::str::from_utf8(&r.bytes).unwrap_or("(the verdict text is not UTF-8)"))?;
+            writeln!(
+                f,
+                "{}",
+                core::str::from_utf8(&r.bytes).unwrap_or("(the verdict text is not UTF-8)")
+            )?;
         }
         Ok(())
     }
@@ -1432,7 +1869,8 @@ impl core::fmt::Debug for AsksDiffer {
 ///   the gaps named: `Again` lists every gap of every round, speculative ones included; `Once`
 ///   the gaps met before its run stopped. Both must fail.
 fn asks_agree(a: &BodyReads, o: &BodyReads) -> bool {
-    let subset = o.reads.as_slice().iter().all(|read| a.reads.as_slice().binary_search(read).is_ok());
+    let subset =
+        o.reads.as_slice().iter().all(|read| a.reads.as_slice().binary_search(read).is_ok());
     let types_clean = a.typed.is_some() && o.typed.is_some();
     if (a.failed || o.failed) && !types_clean {
         return a.failed == o.failed && subset;
@@ -1456,13 +1894,38 @@ fn asks_agree(a: &BodyReads, o: &BodyReads) -> bool {
 /// said on its own `asks-oracle SEED REFUSED` line and passes (counted apart, not a
 /// difference). `plant` is the control's (`AsksPlant::RefuseMade` must differ on a seeded body
 /// that imports a head).
-pub fn compare_asks<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: super::super::asks::AsksPlant) -> Result<(), AsksDiffer> {
-
+pub fn compare_asks<'n>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    plant: super::super::asks::AsksPlant,
+) -> Result<(), AsksDiffer> {
     use super::super::asks::AsksMet;
     let run = |met: AsksMet, heads: Option<Heads<'n>>| {
-        let shadow = BodyFrame { frame: frame.frame, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads, sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
+        let shadow = BodyFrame {
+            frame: frame.frame,
+            plant_drop: frame.plant_drop,
+            cost: None,
+            needs: frame.needs,
+            heads,
+            sources: frame.sources,
+            goals: None,
+            prepared: frame.prepared,
+            front: frame.front,
+            body_scopes: frame.body_scopes,
+        };
         let mut recorder = Recorder::new();
-        record_body_as(tables, task, &shadow, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
+        record_body_as(
+            tables,
+            task,
+            &shadow,
+            &mut recorder,
+            None,
+            Coverage::WithLocals,
+            ReadReport::Sorted,
+            met,
+            None,
+        )
     };
     // An unseeded body (a lowering store, where `Once` would meet its heads as `Again` does)
     // gets frozen heads of its own, one fresh seed a side ([`oracle_seed`]), so the oracle
@@ -1470,12 +1933,20 @@ pub fn compare_asks<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'
     // evaluator, receiver pointers not looked up: the record form's known limits) is a seed
     // refusal, said on its own line and counted apart, never a difference.
     let (again, once) = match &frame.heads {
-        Some(heads) => (run(AsksMet::Again, Some(heads.clone())), run(AsksMet::Once(plant), Some(heads.clone()))),
+        Some(heads) => (
+            run(AsksMet::Again, Some(heads.clone())),
+            run(AsksMet::Once(plant), Some(heads.clone())),
+        ),
         None => {
             let side = |met: AsksMet| run(met, Some(oracle_seed(tables, frame)));
             let (again, once) = (side(AsksMet::Again), side(AsksMet::Once(plant)));
-            if let Some(error) = [&again, &once].into_iter().find_map(|got| got.as_ref().err().filter(|e| matches!(e, TaskError::Seed { .. }))) {
-                std::eprintln!("asks-oracle SEED REFUSED (counted apart, not a difference): {error}");
+            if let Some(error) = [&again, &once]
+                .into_iter()
+                .find_map(|got| got.as_ref().err().filter(|e| matches!(e, TaskError::Seed { .. })))
+            {
+                std::eprintln!(
+                    "asks-oracle SEED REFUSED (counted apart, not a difference): {error}"
+                );
                 return Ok(());
             }
             (again, once)
@@ -1500,17 +1971,29 @@ pub fn compare_asks<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'
     let body = task.planned.name;
     match (again, once) {
         (Ok(a), Ok(o)) => {
-            if asks_agree(&a, &o) { Ok(()) } else { Err(AsksDiffer { body, again: a, once: o, errors: (None, None) }) }
+            if asks_agree(&a, &o) {
+                Ok(())
+            } else {
+                Err(AsksDiffer { body, again: a, once: o, errors: (None, None) })
+            }
         }
         // Both refused: equal when they refuse with one text (`TaskError` has no `Eq`).
         (Err(a), Err(o)) => {
             let mut at = CapString::new();
             let mut ot = CapString::new();
             let shown = write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok();
-            if shown && at.as_str() == ot.as_str() { Ok(()) } else { Err(AsksDiffer { body, again: empty(), once: empty(), errors: (Some(a), Some(o)) }) }
+            if shown && at.as_str() == ot.as_str() {
+                Ok(())
+            } else {
+                Err(AsksDiffer { body, again: empty(), once: empty(), errors: (Some(a), Some(o)) })
+            }
         }
-        (Ok(a), Err(o)) => Err(AsksDiffer { body, again: a, once: empty(), errors: (None, Some(o)) }),
-        (Err(a), Ok(o)) => Err(AsksDiffer { body, again: empty(), once: o, errors: (Some(a), None) }),
+        (Ok(a), Err(o)) => {
+            Err(AsksDiffer { body, again: a, once: empty(), errors: (None, Some(o)) })
+        }
+        (Err(a), Ok(o)) => {
+            Err(AsksDiffer { body, again: empty(), once: o, errors: (Some(a), None) })
+        }
     }
 }
 
@@ -1524,7 +2007,10 @@ fn oracle_seed<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> Heads<'n> {
 }
 
 /// The empty frozen heads [`oracle_seed`] starts from.
-fn oracle_heads<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> super::head::SeededHeads<'n, 'n, &'n Records<'n>> {
+fn oracle_heads<'n>(
+    tables: Tables<'_, 'n>,
+    frame: &BodyFrame<'n>,
+) -> super::head::SeededHeads<'n, 'n, &'n Records<'n>> {
     let names = tables.records();
     let mut sized = None;
     for &at in tables.lang_crates() {
@@ -1534,17 +2020,39 @@ fn oracle_heads<'n>(tables: Tables<'_, 'n>, frame: &BodyFrame<'n>) -> super::hea
             }
         });
     }
-    super::head::SeededHeads::new(super::head::SeededHeadsOpts { names, sized, pointers: super::super::receiver::Pointers::NOT_LOOKED_UP, frame: frame.frame, consts: None, known: None, owners: None })
+    super::head::SeededHeads::new(super::head::SeededHeadsOpts {
+        names,
+        sized,
+        pointers: super::super::receiver::Pointers::NOT_LOOKED_UP,
+        frame: frame.frame,
+        consts: None,
+        known: None,
+        owners: None,
+    })
 }
 
 /// The enter-once cost test's entry (front2 tables/enter_once_tests.rs): `task`'s body on one
 /// side of D161's seam, `met`, with the frame as given (its meter included, which
 /// [`compare_asks`] drops), a fresh recorder and its read list sorted.
 #[cfg(test)]
-pub(crate) fn record_body_met<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, met: super::super::asks::AsksMet) -> Result<BodyReads, TaskError> {
-
+pub(crate) fn record_body_met<'n>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    met: super::super::asks::AsksMet,
+) -> Result<BodyReads, TaskError> {
     let mut recorder = Recorder::new();
-    record_body_as(tables, task, frame, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, met, None)
+    record_body_as(
+        tables,
+        task,
+        frame,
+        &mut recorder,
+        None,
+        Coverage::WithLocals,
+        ReadReport::Sorted,
+        met,
+        None,
+    )
 }
 
 #[cfg(test)]
@@ -1575,7 +2083,9 @@ impl BodyReads {
     /// lengths, the `Once` reads missing from the `Again` list). Empty when they agree.
     pub(crate) fn once_differs(&self, once: &BodyReads) -> std::string::String {
         let mut s = std::string::String::new();
-        let first_apart = |a: &[u8], b: &[u8]| a.iter().zip(b.iter()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+        let first_apart = |a: &[u8], b: &[u8]| {
+            a.iter().zip(b.iter()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()))
+        };
         if self.out != once.out {
             let _ = writeln!(s, "out: {:?} against {:?}", self.out, once.out);
         }
@@ -1588,22 +2098,58 @@ impl BodyReads {
         let (ab, ob) = (self.bytes.as_slice(), once.bytes.as_slice());
         if ab != ob {
             let at = first_apart(ab, ob);
-            let near = |b: &[u8]| std::string::String::from_utf8_lossy(&b[at.saturating_sub(40).min(b.len())..(at + 80).min(b.len())]).into_owned();
-            let _ = writeln!(s, "verdict bytes: {} against {} bytes, first apart at {at}: again `{}` once `{}`", ab.len(), ob.len(), near(ab), near(ob));
+            let near = |b: &[u8]| {
+                std::string::String::from_utf8_lossy(
+                    &b[at.saturating_sub(40).min(b.len())..(at + 80).min(b.len())],
+                )
+                .into_owned()
+            };
+            let _ = writeln!(
+                s,
+                "verdict bytes: {} against {} bytes, first apart at {at}: again `{}` once `{}`",
+                ab.len(),
+                ob.len(),
+                near(ab),
+                near(ob)
+            );
         }
-        let missing: std::vec::Vec<&TableRead> = once.reads.as_slice().iter().filter(|r| self.reads.as_slice().binary_search(r).is_err()).collect();
+        let missing: std::vec::Vec<&TableRead> = once
+            .reads
+            .as_slice()
+            .iter()
+            .filter(|r| self.reads.as_slice().binary_search(r).is_err())
+            .collect();
         if !missing.is_empty() {
-            let _ = writeln!(s, "reads: {} of the one ask's {} are not in the restart path's {} (the first: {:?})", missing.len(), once.reads.len(), self.reads.len(), missing.first());
+            let _ = writeln!(
+                s,
+                "reads: {} of the one ask's {} are not in the restart path's {} (the first: {:?})",
+                missing.len(),
+                once.reads.len(),
+                self.reads.len(),
+                missing.first()
+            );
         }
         if self.const_texts.as_slice() != once.const_texts.as_slice() {
-            let _ = writeln!(s, "const texts: {} against {}", self.const_texts.len(), once.const_texts.len());
+            let _ = writeln!(
+                s,
+                "const texts: {} against {}",
+                self.const_texts.len(),
+                once.const_texts.len()
+            );
         }
         if self.locals.as_slice() != once.locals.as_slice() {
             let _ = writeln!(s, "locals: {} against {}", self.locals.len(), once.locals.len());
         }
-        match (self.typed.as_ref().map(|b| b.as_slice()), once.typed.as_ref().map(|b| b.as_slice())) {
+        match (self.typed.as_ref().map(|b| b.as_slice()), once.typed.as_ref().map(|b| b.as_slice()))
+        {
             (Some(a), Some(o)) if a != o => {
-                let _ = writeln!(s, "typed record: {} against {} bytes, first apart at {}", a.len(), o.len(), first_apart(a, o));
+                let _ = writeln!(
+                    s,
+                    "typed record: {} against {} bytes, first apart at {}",
+                    a.len(),
+                    o.len(),
+                    first_apart(a, o)
+                );
             }
             (a @ Some(_), o @ None) | (a @ None, o @ Some(_)) => {
                 let _ = writeln!(s, "typed record: kept {} against {}", a.is_some(), o.is_some());
@@ -1634,13 +2180,31 @@ pub struct RepeatsDiffer {
 
 impl core::fmt::Display for RepeatsDiffer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        writeln!(f, "repeats oracle: body {:?} reads differ between `Repeats::Offer` and `Repeats::Quiet` (front2 tables/recorder.rs)", self.body)?;
+        writeln!(
+            f,
+            "repeats oracle: body {:?} reads differ between `Repeats::Offer` and `Repeats::Quiet` (front2 tables/recorder.rs)",
+            self.body
+        )?;
         match (&self.offer, &self.quiet) {
             (Ok(o), Ok(q)) => {
-                writeln!(f, "offer: {} reads, out {:?}, tally {:?}", o.reads.len(), o.out, o.read_tally)?;
-                writeln!(f, "quiet: {} reads, out {:?}, tally {:?}", q.reads.len(), q.out, q.read_tally)?;
+                writeln!(
+                    f,
+                    "offer: {} reads, out {:?}, tally {:?}",
+                    o.reads.len(),
+                    o.out,
+                    o.read_tally
+                )?;
+                writeln!(
+                    f,
+                    "quiet: {} reads, out {:?}, tally {:?}",
+                    q.reads.len(),
+                    q.out,
+                    q.read_tally
+                )?;
                 match o.reads.iter().zip(q.reads.iter()).enumerate().find(|(_, (a, b))| a != b) {
-                    Some((at, (offer, quiet))) => writeln!(f, "first read apart at {at}: offer {offer:?}, quiet {quiet:?}"),
+                    Some((at, (offer, quiet))) => {
+                        writeln!(f, "first read apart at {at}: offer {offer:?}, quiet {quiet:?}")
+                    }
                     None => writeln!(f, "one list is a prefix of the other"),
                 }
             }
@@ -1671,38 +2235,72 @@ impl core::fmt::Debug for RepeatsDiffer {
 /// tally has `memo` > 0 where a run asked a question twice. `plant` is the control's
 /// ([`RepeatsPlant::DropFirst`] must differ on any body that reads a names cell). Equal: the
 /// two sides' tallies, `Offer`'s then `Quiet`'s (zero for two equal refusals).
-pub fn compare_repeats<'n>(tables: Tables<'_, 'n>, task: &Task, frame: &BodyFrame<'n>, plant: RepeatsPlant) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer> {
-
+pub fn compare_repeats<'n>(
+    tables: Tables<'_, 'n>,
+    task: &Task,
+    frame: &BodyFrame<'n>,
+    plant: RepeatsPlant,
+) -> Result<(super::recorder::ReadTally, super::recorder::ReadTally), RepeatsDiffer> {
     use super::recorder::Repeats;
-    let shadow = BodyFrame { frame: frame.frame, plant_drop: frame.plant_drop, cost: None, needs: frame.needs, heads: frame.heads.clone(), sources: frame.sources, goals: None, prepared: frame.prepared, front: frame.front, body_scopes: frame.body_scopes };
+    let shadow = BodyFrame {
+        frame: frame.frame,
+        plant_drop: frame.plant_drop,
+        cost: None,
+        needs: frame.needs,
+        heads: frame.heads.clone(),
+        sources: frame.sources,
+        goals: None,
+        prepared: frame.prepared,
+        front: frame.front,
+        body_scopes: frame.body_scopes,
+    };
     let run = |repeats: Repeats, drop: Option<NameCell>| {
         let mut recorder = Recorder::new();
         recorder.set_repeats(repeats);
         if let Some(cell) = drop {
             recorder.plant_drop(cell);
         }
-        record_body_as(tables, task, &shadow, &mut recorder, None, Coverage::WithLocals, ReadReport::Sorted, super::super::asks::AsksMet::Again, None)
+        record_body_as(
+            tables,
+            task,
+            &shadow,
+            &mut recorder,
+            None,
+            Coverage::WithLocals,
+            ReadReport::Sorted,
+            super::super::asks::AsksMet::Again,
+            None,
+        )
     };
     let offer = run(Repeats::Offer, None);
     let drop = match (plant, &offer) {
         (RepeatsPlant::DropFirst, Ok(o)) => o.reads.iter().find_map(|r| match r {
             TableRead::Names(cell) => Some(*cell),
-            TableRead::Signature { .. } | TableRead::Text { .. } | TableRead::File { .. }
-            | TableRead::Head { .. } | TableRead::Impls { .. } => None,
+            TableRead::Signature { .. }
+            | TableRead::Text { .. }
+            | TableRead::File { .. }
+            | TableRead::Head { .. }
+            | TableRead::Impls { .. } => None,
         }),
         (RepeatsPlant::Clean, _) | (RepeatsPlant::DropFirst, Err(_)) => None,
     };
     let quiet = run(Repeats::Quiet, drop);
     match (&offer, &quiet) {
         (Ok(a), Ok(o)) => {
-            if a.out == o.out && a.failed == o.failed && a.findings == o.findings && a.bytes.as_slice() == o.bytes.as_slice() && a.reads.as_slice() == o.reads.as_slice() {
+            if a.out == o.out
+                && a.failed == o.failed
+                && a.findings == o.findings
+                && a.bytes.as_slice() == o.bytes.as_slice()
+                && a.reads.as_slice() == o.reads.as_slice()
+            {
                 return Ok((a.read_tally, o.read_tally));
             }
         }
         (Err(a), Err(o)) => {
             let mut at = CapString::new();
             let mut ot = CapString::new();
-            if write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok() && at.as_str() == ot.as_str() {
+            if write!(at, "{a}").is_ok() && write!(ot, "{o}").is_ok() && at.as_str() == ot.as_str()
+            {
                 return Ok(Default::default());
             }
         }
@@ -1731,16 +2329,23 @@ struct BodyWorldGuard<'v, 'n, 's> {
 
 impl<'v, 'n, 's> BodyWorldGuard<'v, 'n, 's> {
     #[inline(never)]
-    fn finish(mut self, tables: Tables<'_, 'n>, recorder: &Recorder<'_>, keyer: Option<&dyn ReadKeyer>) -> Result<(), TaskError> {
+    fn finish(
+        mut self,
+        tables: Tables<'_, 'n>,
+        recorder: &Recorder<'_>,
+        keyer: Option<&dyn ReadKeyer>,
+    ) -> Result<(), TaskError> {
         let Some(world) = self.world.take() else { return Ok(()) };
         if let Some(hold) = self.reuse.take() {
-            let (mut store, mut keys, bucket_index) = std::boxed::Box::into_inner(world).into_store_and_keys();
+            let (mut store, mut keys, bucket_index) =
+                std::boxed::Box::into_inner(world).into_store_and_keys();
             let mut flush_err = None;
             let bucket_index = if hold.reuse_buckets {
                 bucket_index.map(|mut ix| {
                     let bulk = keyer.map(BulkKeyer);
                     let placement = bulk.as_ref().map(|policy| -> &dyn ReadKeyer { policy });
-                    if let Err(err) = ix.flush_bulk_tables_cache_reads(tables, recorder, placement) {
+                    if let Err(err) = ix.flush_bulk_tables_cache_reads(tables, recorder, placement)
+                    {
                         flush_err = Some(err);
                     }
                     ix.end_body_reuse();
@@ -1750,7 +2355,8 @@ impl<'v, 'n, 's> BodyWorldGuard<'v, 'n, 's> {
                 drop(bucket_index);
                 None
             };
-            let facts = store.stretch_facts.take().unwrap_or_else(|| blaze_typeck::infer::FactCache::new());
+            let facts =
+                store.stretch_facts.take().unwrap_or_else(|| blaze_typeck::infer::FactCache::new());
             store.stretch_facts_crate = None;
             let status = store.end_body_reuse(hold.snapshot, &mut keys);
             hold.ss.put_back(
@@ -1777,7 +2383,8 @@ fn detach_reuse<'v, 'n>(
     hold: ReuseHold<'n, '_>,
 ) {
     let ReuseHold { snapshot, reuse_buckets, .. } = hold;
-    let (mut store, mut keys, mut bucket_index) = std::boxed::Box::into_inner(world).into_store_and_keys();
+    let (mut store, mut keys, mut bucket_index) =
+        std::boxed::Box::into_inner(world).into_store_and_keys();
     if reuse_buckets {
         if let Some(ix) = bucket_index.as_mut() {
             ix.end_body_reuse();
@@ -1823,7 +2430,6 @@ fn body_world<'v, 'n, 's>(
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&'s mut StretchStore<'n>>,
 ) -> Result<BodyWorldGuard<'v, 'n, 's>, TaskError> {
-
     let (index, pointers) = match frame.front {
         Some(sf) => {
             if !sink.front_seeded() {
@@ -1849,7 +2455,12 @@ fn body_world<'v, 'n, 's>(
         (Some(ss), true) => {
             // Always resolve receiver pointers when `front` is `None` so read lists match a fresh
             // world even without a precomputed `StretchFront` (rule 21).
-            let resolved_pointers = pointers.unwrap_or_else(|| super::super::receiver::Pointers::find(&index, crate::resolve::Paths { names: view }));
+            let resolved_pointers = pointers.unwrap_or_else(|| {
+                super::super::receiver::Pointers::find(
+                    &index,
+                    crate::resolve::Paths { names: view },
+                )
+            });
             let StretchStoreInner { mut store, mut keys, mut facts, mut facts_crate, bucket_index } =
                 ss.take_or_init(index.lang("sized"), resolved_pointers, frame.frame);
             // Impl visibility (`Seen::of_checked_body`) is a function of the body's crate:
@@ -1863,7 +2474,8 @@ fn body_world<'v, 'n, 's>(
             // tables (`TableSet`) are present, while keeping per-body answer tables and replay
             // deduplication state strictly in `world_alloc` (`BODY_SCRATCH`).
             let (buckets, reuse_buckets) = if view.impl_tables().is_some() {
-                let mut ix = bucket_index.unwrap_or_else(|| super::super::buckets::BucketIndex::lazy_in(view));
+                let mut ix = bucket_index
+                    .unwrap_or_else(|| super::super::buckets::BucketIndex::lazy_in(view));
                 ix.begin_body_reuse();
                 if bulk_tables_cache {
                     ix.enable_bulk_tables_cache_reads();
@@ -1878,16 +2490,39 @@ fn body_world<'v, 'n, 's>(
             store.stretch_facts = Some(facts);
             store.stretch_facts_crate = facts_crate;
             let snapshot = store.begin_body_reuse(&mut keys);
-            let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys, index, frame: frame.frame };
-            let world = std::boxed::Box::new(ProjectWorld::over_with_store(front, store, buckets, frame.prepared));
+            let front = Front2 {
+                names: view,
+                resolver: crate::resolve::Paths { names: view },
+                texts: Texts::empty(),
+                keys,
+                index,
+                frame: frame.frame,
+            };
+            let world = std::boxed::Box::new(ProjectWorld::over_with_store(
+                front,
+                store,
+                buckets,
+                frame.prepared,
+            ));
             BodyWorldGuard {
                 world: Some(world),
                 reuse: Some(ReuseHold { ss, snapshot, facts_crate, reuse_buckets }),
             }
         }
         (None, _) | (Some(_), false) => {
-            let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys: Keys::new_in(), index, frame: frame.frame };
-            let world = std::boxed::Box::new(ProjectWorld::over_with_pointers(front, frame.prepared, pointers));
+            let front = Front2 {
+                names: view,
+                resolver: crate::resolve::Paths { names: view },
+                texts: Texts::empty(),
+                keys: Keys::new_in(),
+                index,
+                frame: frame.frame,
+            };
+            let world = std::boxed::Box::new(ProjectWorld::over_with_pointers(
+                front,
+                frame.prepared,
+                pointers,
+            ));
             BodyWorldGuard { world: Some(world), reuse: None }
         }
     };
@@ -1922,7 +2557,6 @@ fn record_body_as<'n, 'w>(
     asks: super::super::asks::AsksMet,
     stretch_store: Option<&mut StretchStore<'n>>,
 ) -> Result<BodyReads, TaskError> {
-
     let name = task.planned.name;
     let setup = Cost::enter(frame.cost, Part::Setup);
     if let Some(cell) = frame.plant_drop {
@@ -1941,7 +2575,8 @@ fn record_body_as<'n, 'w>(
     // In its own frame and behind a box: this frame rides under the whole check (the guard:
     // tests/front2_alias_opaques.rs `a_seeded_body_checks_on_a_small_stack`).
     let bulk_tables_cache = keyer.is_some() && !recorder.has_plant_drop();
-    let mut guard = body_world(view, &observed, bulk_tables_cache, name, own, frame, asks, stretch_store)?;
+    let mut guard =
+        body_world(view, &observed, bulk_tables_cache, name, own, frame, asks, stretch_store)?;
     drop(setup);
     let root = Listed { body, at: None, entry: None };
     let mut goal_hits = CapVec::new();
@@ -2006,7 +2641,10 @@ fn record_body_as<'n, 'w>(
         held: done.held_bytes,
         said: done.said_bytes,
         verdict: byte_size(done.verdict_capacity, 1),
-        goal_hits: byte_size(goal_hits.capacity(), core::mem::size_of::<blaze_solve::share::GoalHit>()),
+        goal_hits: byte_size(
+            goal_hits.capacity(),
+            core::mem::size_of::<blaze_solve::share::GoalHit>(),
+        ),
     };
     Ok(BodyReads {
         out: done.digest,
@@ -2103,7 +2741,8 @@ fn collect_body_reads<'v, 'n, 'w>(
             if !fact_kind_has_read(row.fact.kind) || row.fact.key == 0 {
                 continue;
             }
-            let is_impl_or_opaque = matches!(row.fact.kind, FactKind::ImplHeader | FactKind::Opaque);
+            let is_impl_or_opaque =
+                matches!(row.fact.kind, FactKind::ImplHeader | FactKind::Opaque);
             if !({ seen_fact_keys.insert((row.fact.key, is_impl_or_opaque)) }) {
                 continue;
             }
@@ -2111,8 +2750,14 @@ fn collect_body_reads<'v, 'n, 'w>(
             // An opaque type's facts are its fn's head's (the fn's head files it); the default
             // of a provided trait fn's `impl Trait` is that fn's (front2 rpitit.rs `filed_as`).
             let asked = blaze_typeck::ItemKey(row.fact.key);
-            let owner = world.store.opaques.get(&super::super::rpitit::filed_as(&world.store, asked)).copied();
-            if let Some(read) = fact_read(view.records(), &world.front.keys, row.fact.kind, row.fact.key, owner)? {
+            let owner = world
+                .store
+                .opaques
+                .get(&super::super::rpitit::filed_as(&world.store, asked))
+                .copied();
+            if let Some(read) =
+                fact_read(view.records(), &world.front.keys, row.fact.kind, row.fact.key, owner)?
+            {
                 observed.read_once_hint(read);
             }
         }
@@ -2123,7 +2768,9 @@ fn collect_body_reads<'v, 'n, 'w>(
         // The root has precisely its original bytes. Each local appends another complete verdict.
         recorder.checking(Some("the body's encoded verdict bytes"));
         write_verdict(bytes, verdict, borrows, Facts::Digest)?;
-        failed |= verdict.refused.is_some() || !verdict.gaps.is_empty() || matches!(borrows.refused, Some(ref r) if !matches!(r, BorrowRefused::Untyped(_)));
+        failed |= verdict.refused.is_some()
+            || !verdict.gaps.is_empty()
+            || matches!(borrows.refused, Some(ref r) if !matches!(r, BorrowRefused::Untyped(_)));
         let count = verdict.diagnostics.len() + verdict.findings.len() + borrows.findings.len();
         findings = findings.saturating_add(u32::try_from(count).unwrap_or(u32::MAX));
     }
@@ -2140,7 +2787,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     recorder.checking(Some("the body's held head list"));
     let mut held_keys = CapVec::new();
     if sorted_report {
-        world.each_held_head(&mut |k| { held_keys.push(k) });
+        world.each_held_head(&mut |k| held_keys.push(k));
     }
     let mut held: CapVec<(TableRead, u128)> = { CapVec::with_capacity(held_keys.len()) };
     for &k in held_keys.iter() {
@@ -2151,9 +2798,7 @@ fn collect_body_reads<'v, 'n, 'w>(
     held.sort_unstable();
     recorder.checking(Some("the body's constant definition reads"));
     let world_const_texts = world.take_const_texts().map_err(TaskError::Full)?;
-    let const_texts = { 
-        <[_]>::to_vec(world_const_texts.as_slice())
-    };
+    let const_texts = { <[_]>::to_vec(world_const_texts.as_slice()) };
     drop(world_const_texts);
     let asked = *world.store.asked.borrow();
     if let Some(error) = observed.error.borrow_mut().take() {
@@ -2165,9 +2810,21 @@ fn collect_body_reads<'v, 'n, 'w>(
     let digest = ContentId::of(OUT_DOMAIN, bytes.as_bytes());
     let verdict_capacity = bytes.capacity();
     let bytes = core::mem::replace(&mut owned_bytes, CapString::new()).into_bytes();
-    let held_bytes = byte_size(held_keys.capacity(), core::mem::size_of::<u128>()) + byte_size(held.capacity(), core::mem::size_of::<(TableRead, u128)>());
+    let held_bytes = byte_size(held_keys.capacity(), core::mem::size_of::<u128>())
+        + byte_size(held.capacity(), core::mem::size_of::<(TableRead, u128)>());
     let said_bytes = byte_size(said.capacity(), core::mem::size_of::<Said>())
-        + said.iter().map(|s| byte_size(s.words.capacity(), 1) + s.within.as_ref().map_or(0, |w| byte_size(w.capacity(), 1)) + if let SaidWhat::NotChecked { cause } = &s.what { byte_size(cause.capacity(), 1) } else { 0 }).sum::<u64>();
+        + said
+            .iter()
+            .map(|s| {
+                byte_size(s.words.capacity(), 1)
+                    + s.within.as_ref().map_or(0, |w| byte_size(w.capacity(), 1))
+                    + if let SaidWhat::NotChecked { cause } = &s.what {
+                        byte_size(cause.capacity(), 1)
+                    } else {
+                        0
+                    }
+            })
+            .sum::<u64>();
     drop(held_keys);
     drop(reading);
     // The root's checked record (D163 R1), already allocated in `work` beside the rest of the
@@ -2180,12 +2837,30 @@ fn collect_body_reads<'v, 'n, 'w>(
         // Its stalled goals were not all proved on their exact interiors (front2 stalled_goals.rs;
         // proved ones keep the record, borrows.rs `check_borrows_in`, F18): a `TypedGap` for
         // the run, counted (`typed_stalled`), never a failed task (D163).
-        Some(Err(blaze_typeck::checked_record::CheckedRecordError::NotClean { what: "stalled", .. })) => (None, true),
+        Some(Err(blaze_typeck::checked_record::CheckedRecordError::NotClean {
+            what: "stalled",
+            ..
+        })) => (None, true),
         Some(Err(why)) => return Err(TaskError::Typed { body: name, why }),
         None => (None, false),
     };
     // `findings` summed over the root and its local fns (u32, saturating), as the row's.
-    Ok(CollectedBody { digest, failed, findings, bytes, const_texts, locals, typed, typed_stalled, held, said, asked, verdict_capacity, held_bytes, said_bytes })
+    Ok(CollectedBody {
+        digest,
+        failed,
+        findings,
+        bytes,
+        const_texts,
+        locals,
+        typed,
+        typed_stalled,
+        held,
+        said,
+        asked,
+        verdict_capacity,
+        held_bytes,
+        said_bytes,
+    })
 }
 
 /// Whether a root's checked record is kept (D163 R1, D197 root 1): when its TYPES are clean (no
@@ -2213,7 +2888,10 @@ fn local_path<'n, T>(
     // Only nested diagnostics need an index. Build it once so sibling paths never
     // rescan the reached list looking for the same parent.
     let owners = owners.get_or_insert_with(|| {
-        let mut owners = CapMap::with_capacity_and_hasher(reached.len() - 1, foldhash::fast::FixedState::default());
+        let mut owners = CapMap::with_capacity_and_hasher(
+            reached.len() - 1,
+            foldhash::fast::FixedState::default(),
+        );
         for (i, row) in reached.iter().enumerate().skip(1) {
             if let BodyRef::Free(key) = row.listed.body {
                 owners.insert(key, i);
@@ -2230,7 +2908,8 @@ fn local_path<'n, T>(
             return Err(TaskError::Write);
         }
         before = index;
-        let (outer, name) = reached.get(index).and_then(|row| row.within).ok_or(TaskError::Write)?;
+        let (outer, name) =
+            reached.get(index).and_then(|row| row.within).ok_or(TaskError::Write)?;
         names.push(name);
         parent = outer;
     }
@@ -2252,13 +2931,18 @@ fn append_said<'n>(
     keys: &Keys,
     mut local_path: impl FnMut() -> Result<Option<CapString>, TaskError>,
 ) -> Result<(), TaskError> {
-    let text = |s: &str| { CapString::from(s) };
+    let text = |s: &str| CapString::from(s);
     let first = said.len();
     let mut push = |what, start, end, words| -> Result<(), TaskError> {
         let within = if said.len() == first {
             local_path()?
         } else {
-            said.as_slice().get(first).ok_or(TaskError::Write)?.within.as_ref().map(|path| text(path.as_str()))
+            said.as_slice()
+                .get(first)
+                .ok_or(TaskError::Write)?
+                .within
+                .as_ref()
+                .map(|path| text(path.as_str()))
         };
         said.push(Said { within, what, start, end, words });
         Ok(())
@@ -2274,7 +2958,12 @@ fn append_said<'n>(
         let words = super::super::said::refused_words(names, refused);
         push(SaidWhat::NotChecked { cause: text(&cause) }, 0, 0, text(&words))?;
     } else if let Some(words) = super::super::said::gap_words(&verdict.gaps) {
-        push(SaidWhat::NotChecked { cause: text(super::super::said::GAP_CAUSE) }, 0, 0, text(&words))?;
+        push(
+            SaidWhat::NotChecked { cause: text(super::super::said::GAP_CAUSE) },
+            0,
+            0,
+            text(&words),
+        )?;
     }
     // The three parts of a borrow finding (rule 19): the conflicting action is the finding's
     // own range and words; the borrow and the later use follow, item-relative (rule 71) until
@@ -2282,7 +2971,8 @@ fn append_said<'n>(
     for d in borrows.findings.iter() {
         let mut words = text(d.text);
         if let Some((start, end)) = d.borrowed {
-            write!(words, "; the borrow is taken at {start}..{end}").map_err(|_| TaskError::Write)?;
+            write!(words, "; the borrow is taken at {start}..{end}")
+                .map_err(|_| TaskError::Write)?;
         }
         match d.kept {
             Some(KeptAt::Use { start, end }) => write!(words, "; the borrow is later used at {start}..{end}"),
@@ -2296,27 +2986,45 @@ fn append_said<'n>(
         }
         push(SaidWhat::Borrow { code: d.code }, d.start, d.end, words)?;
     }
-    if let Some(refused) = borrows.refused.as_ref().filter(|refused| !matches!(refused, BorrowRefused::Untyped(_))) {
+    if let Some(refused) =
+        borrows.refused.as_ref().filter(|refused| !matches!(refused, BorrowRefused::Untyped(_)))
+    {
         let (start, end) = refused.range().unwrap_or((0, 0));
         let mut words = CapString::new();
         match refused {
-            BorrowRefused::Bound(bound @ blaze_flow::Bound::TierTwo { function, .. }) =>
-                write!(words, "{}", bound.in_function(ItemShown::of(names, keys, *function))),
+            BorrowRefused::Bound(bound @ blaze_flow::Bound::TierTwo { function, .. }) => {
+                write!(words, "{}", bound.in_function(ItemShown::of(names, keys, *function)))
+            }
             // Rule 19: an unknown variance names its ADT by path; the `[Unified/VarianceUnknown]`
             // class prefix stays first, so refusals still split by it.
             BorrowRefused::Stricter(step) => {
-                if let blaze_borrow::lower::Form::Unified { why: blaze_borrow::lower::Unified::VarianceUnknown { adt } } = step.form {
-                    write!(words, "{refused} (variance of `{}` unknown)", ItemShown::of(names, keys, adt))
+                if let blaze_borrow::lower::Form::Unified {
+                    why: blaze_borrow::lower::Unified::VarianceUnknown { adt },
+                } = step.form
+                {
+                    write!(
+                        words,
+                        "{refused} (variance of `{}` unknown)",
+                        ItemShown::of(names, keys, adt)
+                    )
                 } else {
                     write!(words, "{refused}")
                 }
-            },
-            BorrowRefused::Bound(blaze_flow::Bound::InvalidFlow { .. } | blaze_flow::Bound::Passes { .. })
-            | BorrowRefused::Untyped(_) | BorrowRefused::FactUnknown { .. } | BorrowRefused::FactUnread(_)
-            | BorrowRefused::TypeTable(_) | BorrowRefused::Lower(_) | BorrowRefused::NestedOutlives { .. }
+            }
+            BorrowRefused::Bound(
+                blaze_flow::Bound::InvalidFlow { .. } | blaze_flow::Bound::Passes { .. },
+            )
+            | BorrowRefused::Untyped(_)
+            | BorrowRefused::FactUnknown { .. }
+            | BorrowRefused::FactUnread(_)
+            | BorrowRefused::TypeTable(_)
+            | BorrowRefused::Lower(_)
+            | BorrowRefused::NestedOutlives { .. }
             | BorrowRefused::AdtNotMade { .. }
-            | BorrowRefused::RegionsUnread { .. } | BorrowRefused::CallUnrelated { .. } => write!(words, "{refused}"),
-        }.map_err(|_| TaskError::Write)?;
+            | BorrowRefused::RegionsUnread { .. }
+            | BorrowRefused::CallUnrelated { .. } => write!(words, "{refused}"),
+        }
+        .map_err(|_| TaskError::Write)?;
         push(SaidWhat::BorrowsNotChecked, start, end, words)?;
     }
     Ok(())
@@ -2331,14 +3039,28 @@ pub enum Facts {
 }
 
 /// A body's verdict and borrow verdict as canonical bytes: what a body result's `out` digests.
-pub fn verdict_bytes(verdict: &BodyVerdict, borrows: &BorrowVerdict, facts: Facts) -> Result<CapVec<u8>, TaskError> {
+pub fn verdict_bytes(
+    verdict: &BodyVerdict,
+    borrows: &BorrowVerdict,
+    facts: Facts,
+) -> Result<CapVec<u8>, TaskError> {
     let mut text = CapString::new();
     write_verdict(&mut text, verdict, borrows, facts)?;
     Ok(core::mem::replace(&mut text, CapString::new()).into_bytes())
 }
 
-fn write_verdict(text: &mut CapString, verdict: &BodyVerdict, borrows: &BorrowVerdict, facts: Facts) -> Result<(), TaskError> {
-    write!(text, "diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\n", verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows).map_err(|_| TaskError::Write)?;
+fn write_verdict(
+    text: &mut CapString,
+    verdict: &BodyVerdict,
+    borrows: &BorrowVerdict,
+    facts: Facts,
+) -> Result<(), TaskError> {
+    write!(
+        text,
+        "diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\n",
+        verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows
+    )
+    .map_err(|_| TaskError::Write)?;
     if facts == Facts::Digest {
         write!(text, "reads {:?}\n", verdict.reads).map_err(|_| TaskError::Write)?;
     }
@@ -2363,16 +3085,31 @@ fn body_of<'n>(view: Tables<'_, 'n>, name: Name) -> Result<BodyRef<'n>, TaskErro
         let kind = match kind.and_then(member_kind) {
             Some(MemberKind::Fn) => MemberKind::Fn,
             Some(MemberKind::Const) => MemberKind::Const,
-            Some(MemberKind::Type | MemberKind::Ctor | MemberKind::Anon) | None => return Err(TaskError::NotABody { name }),
+            Some(MemberKind::Type | MemberKind::Ctor | MemberKind::Anon) | None => {
+                return Err(TaskError::NotABody { name });
+            }
         };
         return Ok(BodyRef::Member { container: owner, is_trait, kind, name: member });
     }
     match view.kind_of_item(key).ok_or(TaskError::NotABody { name })? {
         ItemKind::Function | ItemKind::Const | ItemKind::Static => Ok(BodyRef::Free(key)),
-        ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::Trait | ItemKind::Impl
-        | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
-        | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2
-        | ItemKind::TraitAlias | ItemKind::ExternBlock | ItemKind::MacroCall | ItemKind::Error
+        ItemKind::Struct
+        | ItemKind::Enum
+        | ItemKind::Union
+        | ItemKind::Trait
+        | ItemKind::Impl
+        | ItemKind::TypeAlias
+        | ItemKind::Module
+        | ItemKind::MacroRules
+        | ItemKind::Use
+        | ItemKind::ExternCrate
+        | ItemKind::Variant
+        | ItemKind::Field
+        | ItemKind::Macro2
+        | ItemKind::TraitAlias
+        | ItemKind::ExternBlock
+        | ItemKind::MacroCall
+        | ItemKind::Error
         | ItemKind::Unhandled => Err(TaskError::NotABody { name }),
     }
 }
@@ -2424,14 +3161,28 @@ fn fact_kind_has_read(kind: FactKind) -> bool {
     )
 }
 
-fn fact_read<'n>(names: &'n Records<'n>, keys: &Keys, kind: FactKind, key: u128, owner: Option<(blaze_typeck::ItemKey, u32)>) -> Result<Option<TableRead>, TaskError> {
+fn fact_read<'n>(
+    names: &'n Records<'n>,
+    keys: &Keys,
+    kind: FactKind,
+    key: u128,
+    owner: Option<(blaze_typeck::ItemKey, u32)>,
+) -> Result<Option<TableRead>, TaskError> {
     if !fact_kind_has_read(kind) || key == 0 {
         return Ok(None);
     }
     let key = blaze_typeck::ItemKey(key);
     let fact = owner.map_or(key, |(holder, _)| holder);
-    let refused = |error: FreezeError| TaskError::Cell { key, ask: CellAsk::Fact(kind), holder: fact, shown: FactDefinition::of(names, key, owner), error };
-    let class = kind_of_key(names, keys, fact).map_err(|error| refused(FreezeError::failed(FreezeFailure::NoWant { key: fact, error })))?;
+    let refused = |error: FreezeError| TaskError::Cell {
+        key,
+        ask: CellAsk::Fact(kind),
+        holder: fact,
+        shown: FactDefinition::of(names, key, owner),
+        error,
+    };
+    let class = kind_of_key(names, keys, fact).map_err(|error| {
+        refused(FreezeError::failed(FreezeFailure::NoWant { key: fact, error }))
+    })?;
     match fact_holder(class) {
         // A block item's head comes from the enclosing body's text. No Signature task
         // publishes it; reads made while checking it go to this task's recorder.
@@ -2471,13 +3222,17 @@ pub fn cell_id(view: Tables<'_, '_>, read: TableRead) -> Result<Option<CellId>, 
             let key = crate_by(&krate).ok_or(TaskError::NoCrate { prefix: krate })?;
             blaze_drive::key::crate_scope_name(&key)
         }
-        ReadOf::Source { key } if key.crate_prefix() == blaze_scope::BUILTIN_PREFIX => return Ok(None),
+        ReadOf::Source { key } if key.crate_prefix() == blaze_scope::BUILTIN_PREFIX => {
+            return Ok(None);
+        }
         ReadOf::Source { key } => blaze_drive::key::fact_of(&key.0.0),
         ReadOf::File { krate, .. } if krate == blaze_scope::BUILTIN_PREFIX => return Ok(None),
         ReadOf::File { krate, file } => {
             let mut bytes = [0; 32];
             bytes.get_mut(..8).ok_or(TaskError::Write)?.copy_from_slice(&krate);
-            let at = records.crate_of(ItemKey(ContentId(bytes))).ok_or(TaskError::NoCrate { prefix: krate })?;
+            let at = records
+                .crate_of(ItemKey(ContentId(bytes)))
+                .ok_or(TaskError::NoCrate { prefix: krate })?;
             let key = records
                 .crate_key(at)
                 .filter(|key| key.0.0.starts_with(&krate))
@@ -2551,7 +3306,10 @@ impl<'t, 'n> ReadIds<'t, 'n> {
             TableRead::Impls { krate, bucket } => {
                 if krate == [0; 16] {
                     self.hits += 1;
-                    return Ok(Some(CellId { of: Name::new(Kind::ImplBucket, ABSENT), cell: Cell(bucket) }));
+                    return Ok(Some(CellId {
+                        of: Name::new(Kind::ImplBucket, ABSENT),
+                        cell: Cell(bucket),
+                    }));
                 }
                 let of = match self.impl_names.get(&krate) {
                     Some(&of) => {
@@ -2563,7 +3321,9 @@ impl<'t, 'n> ReadIds<'t, 'n> {
                         if self.impl_names.len() == Self::LIMIT {
                             self.impl_names.clear();
                         }
-                        { self.impl_names.insert(krate, of); }
+                        {
+                            self.impl_names.insert(krate, of);
+                        }
                         self.made += 1;
                         of
                     }
@@ -2593,22 +3353,40 @@ impl<'t, 'n> ReadIds<'t, 'n> {
                         if self.scope_names.len() == Self::LIMIT {
                             self.scope_names.clear();
                         }
-                        { self.scope_names.insert(krate, of); }
+                        {
+                            self.scope_names.insert(krate, of);
+                        }
                         self.made += 1;
                         of
                     }
                 };
                 return Ok(Some(CellId { of, cell: Cell(read.cell()) }));
             }
-            TableRead::Signature { .. } | TableRead::Text { .. } | TableRead::Head { .. } | TableRead::File { .. }
+            TableRead::Signature { .. }
+            | TableRead::Text { .. }
+            | TableRead::Head { .. }
+            | TableRead::File { .. }
             | TableRead::Names(
-                NameCell::Binding { .. } | NameCell::Module { .. } | NameCell::Textual { .. }
-                | NameCell::Item { .. } | NameCell::Members { .. } | NameCell::MemberOf { .. }
-                | NameCell::Variants { .. } | NameCell::Expansion { .. } | NameCell::VariantOf { .. }
-                | NameCell::Beginning { .. } | NameCell::Lang { .. } | NameCell::Incoherent { .. }
-                | NameCell::InternalSymbols { .. } | NameCell::Links { .. } | NameCell::ImplRows { .. }
-                | NameCell::Files { .. } | NameCell::Extensions { .. } | NameCell::CfgAtoms { .. }
-                | NameCell::Exports { .. } | NameCell::Whole { .. }
+                NameCell::Binding { .. }
+                | NameCell::Module { .. }
+                | NameCell::Textual { .. }
+                | NameCell::Item { .. }
+                | NameCell::Members { .. }
+                | NameCell::MemberOf { .. }
+                | NameCell::Variants { .. }
+                | NameCell::Expansion { .. }
+                | NameCell::VariantOf { .. }
+                | NameCell::Beginning { .. }
+                | NameCell::Lang { .. }
+                | NameCell::Incoherent { .. }
+                | NameCell::InternalSymbols { .. }
+                | NameCell::Links { .. }
+                | NameCell::ImplRows { .. }
+                | NameCell::Files { .. }
+                | NameCell::Extensions { .. }
+                | NameCell::CfgAtoms { .. }
+                | NameCell::Exports { .. }
+                | NameCell::Whole { .. },
             ) => {}
         }
         if let Some(id) = self.ids.get(&read) {
@@ -2619,7 +3397,9 @@ impl<'t, 'n> ReadIds<'t, 'n> {
         if self.ids.len() == Self::LIMIT {
             self.ids.clear();
         }
-        { self.ids.insert(read, id); }
+        {
+            self.ids.insert(read, id);
+        }
         self.made += u64::from(id.is_some());
         Ok(id)
     }
@@ -2663,31 +3443,80 @@ pub(crate) fn keep_frontend_body<P: crate::seam::FrontEnd>(
 
 #[cfg(test)]
 mod read_id_tests {
-    use super::{ABSENT, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead, ContentId, Cost, FactKind, Front2, HeadSeed, Heads, Index, ItemKey, ItemKind, Keys, Kind, Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads, PlacedCell, ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, Records, STRETCH_FRONT_MAGIC, SVec, SaidWhat, StretchFront, StretchFrontError, StretchStore, TableRead, Tables, Task, TaskError, Texts, UNKNOWN_POINTER_REASONS, cell_id, check_body_item, check_body_reads, check_body_split, encode_pointer, encode_table_read, oracle_heads, oracle_seed, record_body_met};
     use super::super::head_tests::{CORE_AT, world_of};
     use super::super::view::TablesOpts;
+    use super::{
+        ABSENT, BodyFrame, BodyRef, BulkKeyer, CapString, CapVec, Cell, CellId, CoarseRead,
+        ContentId, Cost, FactKind, Front2, HeadSeed, Heads, Index, ItemKey, ItemKind, Keys, Kind,
+        Made, Make, MakeRefused, Name, NameCell, NamesSource, NeedsMet, ObservedReads, PlacedCell,
+        ProjectWorld, ReadIds, ReadKeyer, ReadSink, Recorder, Records, STRETCH_FRONT_MAGIC, SVec,
+        SaidWhat, StretchFront, StretchFrontError, StretchStore, TableRead, Tables, Task,
+        TaskError, Texts, UNKNOWN_POINTER_REASONS, cell_id, check_body_item, check_body_reads,
+        check_body_split, encode_pointer, encode_table_read, oracle_heads, oracle_seed,
+        record_body_met,
+    };
 
     #[test]
     fn sibling_items_return_only_new_cells_and_keep_their_own_verdicts() {
+        use super::super::head_tests::cells;
         use blaze_drive::key::Key;
         use blaze_engine::{Phase, Planned, Stage};
-        use super::super::head_tests::cells;
 
-        let (records, _, frame) = world_of("#![no_std]\npub fn base() -> u8 { 1u8 }\npub fn left() -> u8 { base() }\npub fn right() -> u16 { base() }");
+        let (records, _, frame) = world_of(
+            "#![no_std]\npub fn base() -> u8 { 1u8 }\npub fn left() -> u8 { base() }\npub fn right() -> u16 { base() }",
+        );
         let unused = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let frame = BodyFrame { frame, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
+        let frame = BodyFrame {
+            frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::All,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
         let heads = cells(records);
         let mut entry = Recorder::new();
         let mut encoding = CapString::new();
         let mut union = std::collections::BTreeSet::new();
         for label in ["left", "right"] {
-            let key = crate::must_some(heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)), "fixture function");
-            let task = Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) };
-            let alone = crate::must_ok(check_body_reads(tables, &task, &frame), "item checked alone");
-            let together = crate::must_ok(check_body_item(tables, &task, &frame, &mut entry, None, &mut encoding, None), "item checked in the entry");
-            let fresh: std::collections::BTreeSet<_> = alone.reads.iter().copied().filter(|key| union.insert(*key)).collect();
-            assert_eq!(together.reads.iter().copied().collect::<std::collections::BTreeSet<_>>(), fresh);
+            let key = crate::must_some(
+                heads
+                    .iter()
+                    .map(|want| want.key())
+                    .find(|&key| records.name_of(key) == Some(label)),
+                "fixture function",
+            );
+            let task = Task {
+                planned: Planned {
+                    name: Name::new(Kind::BodyCheck, key.0),
+                    phase: Phase::new(Stage::Bodies, 0),
+                    source: ABSENT,
+                    file: Name::new(Kind::FileItems, ABSENT),
+                },
+                key: Key(ABSENT),
+            };
+            let alone =
+                crate::must_ok(check_body_reads(tables, &task, &frame), "item checked alone");
+            let together = crate::must_ok(
+                check_body_item(tables, &task, &frame, &mut entry, None, &mut encoding, None),
+                "item checked in the entry",
+            );
+            let fresh: std::collections::BTreeSet<_> =
+                alone.reads.iter().copied().filter(|key| union.insert(*key)).collect();
+            assert_eq!(
+                together.reads.iter().copied().collect::<std::collections::BTreeSet<_>>(),
+                fresh
+            );
             assert_eq!(together.reads.len(), fresh.len());
             if label == "left" {
                 assert_eq!(together.read_tally.offered, alone.read_tally.offered);
@@ -2705,7 +3534,14 @@ mod read_id_tests {
             }
             assert_eq!(together.read_tally.kept, ((fresh.len()) as u64));
             assert_eq!(together.out, alone.out);
-            assert_eq!(together.said.iter().filter(|line| matches!(line.what, SaidWhat::Type { code: "E0308" })).count(), usize::from(label == "right"));
+            assert_eq!(
+                together
+                    .said
+                    .iter()
+                    .filter(|line| matches!(line.what, SaidWhat::Type { code: "E0308" }))
+                    .count(),
+                usize::from(label == "right")
+            );
             if label == "right" {
                 assert!(fresh.len() < alone.reads.len(), "both siblings depend on base");
             }
@@ -2717,15 +3553,28 @@ mod read_id_tests {
     fn resetting_the_stretch_memo_preserves_cell_identity() {
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
         let recorder = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
-        let read = TableRead::Names(NameCell::Lang { krate: crate::must_some(records.crate_key(CORE_AT), "fixture core").prefix() });
-        let expected = crate::must_some(crate::must_ok(cell_id(tables, read), "core belongs to this scope"), "core's lang cell");
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &recorder,
+        });
+        let read = TableRead::Names(NameCell::Lang {
+            krate: crate::must_some(records.crate_key(CORE_AT), "fixture core").prefix(),
+        });
+        let expected = crate::must_some(
+            crate::must_ok(cell_id(tables, read), "core belongs to this scope"),
+            "core's lang cell",
+        );
         let mut memo = ReadIds::new(tables);
         assert_eq!(crate::must_ok(memo.id(read), "place lang read"), Some(expected));
         assert_eq!(crate::must_ok(memo.id(read), "place lang read"), Some(expected));
         assert_eq!(memo.counts(), (1, 1));
         for at in 1..=ReadIds::LIMIT {
-            let _ = crate::must_ok(memo.id(TableRead::Head { item: ((at) as u128).to_be_bytes(), part: 0 }), "place read ID");
+            let _ = crate::must_ok(
+                memo.id(TableRead::Head { item: ((at) as u128).to_be_bytes(), part: 0 }),
+                "place read ID",
+            );
         }
         assert_eq!(memo.ids.len(), 1, "the first miss at capacity resets the table");
         assert_eq!(crate::must_ok(memo.id(read), "place lang read"), Some(expected));
@@ -2737,7 +3586,12 @@ mod read_id_tests {
     fn impls_and_root_reads_bypass_and_do_not_evict_the_ids_table() {
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
         let recorder = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &recorder,
+        });
         let Some(core_key) = records.crate_key(CORE_AT) else {
             assert!(false, "fixture core key");
             return;
@@ -2764,9 +3618,9 @@ mod read_id_tests {
 
     #[test]
     fn stretch_store_reused_matches_fresh_forward_and_reversed() {
+        use super::super::head_tests::cells;
         use blaze_drive::key::Key;
         use blaze_engine::{Phase, Planned, Stage};
-        use super::super::head_tests::cells;
 
         let src = "\
 #![no_std]
@@ -2807,19 +3661,49 @@ pub fn gamma_err() -> u16 {
 }";
         let (records, _, body_frame) = world_of(src);
         let unused = Recorder::new();
-        let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
+        let base_tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
+        let base_frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(
+            super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)),
+        ));
         let heads = cells(records);
         let names = ["base", "alpha", "beta_with_local", "gamma_err"];
         let mut tasks: Vec<(&str, Task)> = Vec::new();
         for label in names {
-            let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
+            let Some(key) = heads
+                .iter()
+                .map(|want| want.key())
+                .find(|&key| records.name_of(key) == Some(label))
+            else {
                 panic!("missing fixture function {label}");
             };
             tasks.push((
                 label,
-                Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
+                Task {
+                    planned: Planned {
+                        name: Name::new(Kind::BodyCheck, key.0),
+                        phase: Phase::new(Stage::Bodies, 0),
+                        source: ABSENT,
+                        file: Name::new(Kind::FileItems, ABSENT),
+                    },
+                    key: Key(ABSENT),
+                },
             ));
         }
 
@@ -2830,7 +3714,12 @@ pub fn gamma_err() -> u16 {
             task: &Task,
             reuse: Option<&mut StretchStore<'n>>,
         ) -> (ContentId, bool, u32, Vec<TableRead>, Vec<ItemKey>, Option<Vec<u8>>) {
-            let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: unused });
+            let tables = Tables::new(TablesOpts {
+                records,
+                impls: None,
+                lang_crates: &[CORE_AT],
+                reads: unused,
+            });
             let mut rec = Recorder::new();
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, &mut rec, None, &mut enc, reuse) {
@@ -2843,7 +3732,18 @@ pub fn gamma_err() -> u16 {
             let typed = got.typed.as_ref().map(|b| <[_]>::to_vec(b.as_slice()));
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
-        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)),
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
 
         crate::front2::locals::LocalSources::default();
         let mut fresh_results = Vec::new();
@@ -2862,7 +3762,11 @@ pub fn gamma_err() -> u16 {
             assert_eq!(got.4, expected.4, "forward locals mismatch on {label}");
             assert_eq!(got.5, expected.5, "forward typed mismatch on {label}");
         }
-        assert_eq!(forward_store.rollovers(), 0, "surgical body-local cleanup must not taint stretch store");
+        assert_eq!(
+            forward_store.rollovers(),
+            0,
+            "surgical body-local cleanup must not taint stretch store"
+        );
         assert!(forward_store.inner.is_some(), "reused store retains persistent heads");
 
         // Reversed reuse across all 4 bodies.
@@ -2879,9 +3783,12 @@ pub fn gamma_err() -> u16 {
         assert_eq!(reverse_store.rollovers(), 0, "reversed reuse must not taint stretch store");
 
         // Combined StretchStore + GoalTable(ReplayMode::SameScope) in forward and reversed order.
-        let goals: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::goals::GoalTable::new(
-            super::super::goals::GoalTableOpts { share: super::super::goals::share_opts_same_scope(), most: super::super::goals::MOST_GOALS },
-        )));
+        let goals: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(
+            super::super::goals::GoalTable::new(super::super::goals::GoalTableOpts {
+                share: super::super::goals::share_opts_same_scope(),
+                most: super::super::goals::MOST_GOALS,
+            }),
+        ));
         let shared_frame = BodyFrame { goals: Some(goals), ..frame };
         let mut shared_fwd = StretchStore::new();
         for ((label, task), (_, expected)) in tasks.iter().zip(fresh_results.iter()) {
@@ -2913,10 +3820,10 @@ pub fn gamma_err() -> u16 {
     /// forward and reversed execution orders (also exercising `SharedBindingKeys`).
     #[test]
     fn stretch_store_fact_cache_reuse_determinism_oracle() {
-        use blaze_drive::key::Key;
-        use blaze_engine::{Phase, Planned, Stage};
         use super::super::head_tests::cells;
         use super::super::recorder::SharedBindingKeys;
+        use blaze_drive::key::Key;
+        use blaze_engine::{Phase, Planned, Stage};
 
         let src = "\
 #![no_std]
@@ -2988,31 +3895,62 @@ pub fn body_diag() -> u16 {
 }";
         let (records, _, body_frame) = world_of(src);
         let unused = Recorder::new();
-        let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
+        let base_tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
+        let base_frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(
+            super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)),
+        ));
         let table_set = fixture_impl_tables(records);
         let heads = cells(records);
-        let names = ["via_sub", "mk_opaque", "body_wrap", "body_enum", "body_with_inner", "body_opaque", "body_diag"];
+        let names = [
+            "via_sub",
+            "mk_opaque",
+            "body_wrap",
+            "body_enum",
+            "body_with_inner",
+            "body_opaque",
+            "body_diag",
+        ];
         let mut tasks: Vec<(&str, Task)> = Vec::new();
         for label in names {
-            let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
+            let Some(key) = heads
+                .iter()
+                .map(|want| want.key())
+                .find(|&key| records.name_of(key) == Some(label))
+            else {
                 panic!("missing fixture function {label}");
             };
             tasks.push((
                 label,
-                Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
+                Task {
+                    planned: Planned {
+                        name: Name::new(Kind::BodyCheck, key.0),
+                        phase: Phase::new(Stage::Bodies, 0),
+                        source: ABSENT,
+                        file: Name::new(Kind::FileItems, ABSENT),
+                    },
+                    key: Key(ABSENT),
+                },
             ));
         }
 
-        type RunOneOut = (
-            ContentId,
-            bool,
-            u32,
-            Vec<TableRead>,
-            Vec<ItemKey>,
-            Option<Vec<u8>>,
-        );
+        type RunOneOut = (ContentId, bool, u32, Vec<TableRead>, Vec<ItemKey>, Option<Vec<u8>>);
 
         fn run_one<'n>(
             records: &'n super::super::super::source::Records<'n>,
@@ -3023,7 +3961,8 @@ pub fn body_diag() -> u16 {
             reuse: Option<&mut StretchStore<'n>>,
             shared_bindings: Option<&SharedBindingKeys>,
         ) -> RunOneOut {
-            let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: unused });
+            let tables =
+                Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: unused });
             let mut rec = match shared_bindings {
                 Some(shared) => Recorder::with_shared_bindings(shared),
                 None => Recorder::new(),
@@ -3040,14 +3979,21 @@ pub fn body_diag() -> u16 {
             (got.out, got.failed, got.findings, reads, locals, typed)
         }
 
-        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)),
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
         crate::front2::locals::LocalSources::default();
 
-        fn assert_reads_sound_and_equal(
-            got: &[TableRead],
-            expected: &[TableRead],
-            context: &str,
-        ) {
+        fn assert_reads_sound_and_equal(got: &[TableRead], expected: &[TableRead], context: &str) {
             use blaze_scope::names_cells::NameCell;
 
             // Exact set equality for impl-table cells, crate-root probes, and incoherent-crate
@@ -3076,9 +4022,18 @@ pub fn body_diag() -> u16 {
                     exp_incoherent.push(r);
                 }
             }
-            assert_eq!(got_impls, exp_impls, "{context}: TableRead::Impls set mismatch under StretchStore reuse");
-            assert_eq!(got_roots, exp_roots, "{context}: NameCell::Root set mismatch under StretchStore reuse");
-            assert_eq!(got_incoherent, exp_incoherent, "{context}: NameCell::Incoherent set mismatch under StretchStore reuse");
+            assert_eq!(
+                got_impls, exp_impls,
+                "{context}: TableRead::Impls set mismatch under StretchStore reuse"
+            );
+            assert_eq!(
+                got_roots, exp_roots,
+                "{context}: NameCell::Root set mismatch under StretchStore reuse"
+            );
+            assert_eq!(
+                got_incoherent, exp_incoherent,
+                "{context}: NameCell::Incoherent set mismatch under StretchStore reuse"
+            );
 
             // Every read recorded under reuse must also be in the fresh oracle (no cross-body
             // read leakage).
@@ -3097,8 +4052,9 @@ pub fn body_diag() -> u16 {
                     continue;
                 }
                 let covered_by_head = if let TableRead::Names(NameCell::Item { key })
-                    | TableRead::Names(NameCell::Members { owner: key })
-                    | TableRead::Text { key } = r {
+                | TableRead::Names(NameCell::Members { owner: key })
+                | TableRead::Text { key } = r
+                {
                     let bytes = crate::front2::keys::checker_of(*key).0.to_be_bytes();
                     got.binary_search(&TableRead::Head { item: bytes, part: 0 }).is_ok()
                 } else {
@@ -3119,7 +4075,15 @@ pub fn body_diag() -> u16 {
             let shared_fwd_bindings = SharedBindingKeys::new();
             let mut fwd_store = StretchStore::new();
             for ((label, task), (_, expected)) in tasks.iter().zip(fresh.iter()) {
-                let got = run_one(records, impls, &unused, &frame, task, Some(&mut fwd_store), Some(&shared_fwd_bindings));
+                let got = run_one(
+                    records,
+                    impls,
+                    &unused,
+                    &frame,
+                    task,
+                    Some(&mut fwd_store),
+                    Some(&shared_fwd_bindings),
+                );
                 assert_eq!(got.0, expected.0, "{mode} forward out mismatch on {label}");
                 assert_eq!(got.1, expected.1, "{mode} forward failed mismatch on {label}");
                 assert_eq!(got.2, expected.2, "{mode} forward findings mismatch on {label}");
@@ -3132,7 +4096,15 @@ pub fn body_diag() -> u16 {
             let shared_rev_bindings = SharedBindingKeys::new();
             let mut rev_store = StretchStore::new();
             for ((label, task), (_, expected)) in tasks.iter().rev().zip(fresh.iter().rev()) {
-                let got = run_one(records, impls, &unused, &frame, task, Some(&mut rev_store), Some(&shared_rev_bindings));
+                let got = run_one(
+                    records,
+                    impls,
+                    &unused,
+                    &frame,
+                    task,
+                    Some(&mut rev_store),
+                    Some(&shared_rev_bindings),
+                );
                 assert_eq!(got.0, expected.0, "{mode} reversed out mismatch on {label}");
                 assert_eq!(got.1, expected.1, "{mode} reversed failed mismatch on {label}");
                 assert_eq!(got.2, expected.2, "{mode} reversed findings mismatch on {label}");
@@ -3154,10 +4126,10 @@ pub fn body_diag() -> u16 {
     /// `heads_frame.reset()` on cap rollover.
     #[test]
     fn stretch_store_bucket_index_reuse_parity_and_rollover() {
+        use super::super::head_tests::cells;
         use blaze_drive::key::Key;
         use blaze_engine::{Phase, Planned, Stage};
         use blaze_scope::names_cells::NameCell;
-        use super::super::head_tests::cells;
 
         let src = "\
 #![no_std]
@@ -3209,29 +4181,58 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
 }";
         let (records, _, body_frame) = world_of(src);
         let unused = Recorder::new();
-        let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
+        let base_tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
+        let base_frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(
+            super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)),
+        ));
         let table_set = fixture_impl_tables(records);
         let heads = cells(records);
-        let names = ["body_wide_any", "body_narrow_only", "body_incoherent_prim", "body_inherent_and_all"];
+        let names =
+            ["body_wide_any", "body_narrow_only", "body_incoherent_prim", "body_inherent_and_all"];
         let mut tasks: Vec<(&str, ItemKey, Task)> = Vec::new();
         for label in names {
-            let Some(key) = heads.iter().map(|want| want.key()).find(|&key| records.name_of(key) == Some(label)) else {
+            let Some(key) = heads
+                .iter()
+                .map(|want| want.key())
+                .find(|&key| records.name_of(key) == Some(label))
+            else {
                 panic!("missing fixture function {label}");
             };
             tasks.push((
                 label,
                 key,
-                Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
+                Task {
+                    planned: Planned {
+                        name: Name::new(Kind::BodyCheck, key.0),
+                        phase: Phase::new(Stage::Bodies, 0),
+                        source: ABSENT,
+                        file: Name::new(Kind::FileItems, ABSENT),
+                    },
+                    key: Key(ABSENT),
+                },
             ));
         }
 
-        fn split_bucket_reads(reads: &[TableRead]) -> (
-            Vec<TableRead>,
-            Vec<TableRead>,
-            Vec<TableRead>,
-        ) {
+        fn split_bucket_reads(
+            reads: &[TableRead],
+        ) -> (Vec<TableRead>, Vec<TableRead>, Vec<TableRead>) {
             let mut impls = Vec::new();
             let mut roots = Vec::new();
             let mut incoherent = Vec::new();
@@ -3257,7 +4258,12 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             task: &Task,
             reuse: Option<&mut StretchStore<'n>>,
         ) -> RunItemOut {
-            let tables = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: unused });
+            let tables = Tables::new(TablesOpts {
+                records,
+                impls: Some(table_set),
+                lang_crates: &[CORE_AT],
+                reads: unused,
+            });
             let mut rec = Recorder::new();
             let mut enc = CapString::new();
             let got = match check_body_item(tables, task, frame, &mut rec, None, &mut enc, reuse) {
@@ -3277,24 +4283,44 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             body_frame: &'n crate::front2::locals::LocalSources,
             seed: &'n dyn HeadSeed<'n>,
             key: ItemKey,
-            reused_ix: Option<(&mut Option<crate::front2::buckets::BucketIndex>, std::alloc::Global)>,
+            reused_ix: Option<(
+                &mut Option<crate::front2::buckets::BucketIndex>,
+                std::alloc::Global,
+            )>,
         ) -> Vec<(u128, u64, Option<u64>)> {
             // SAFETY: every allocation using `world_alloc` is dropped before `scratch.reset()`
             // and before this function returns.
             let rec = Recorder::new();
-            let view = Tables::new(TablesOpts { records, impls: Some(table_set), lang_crates: &[CORE_AT], reads: &rec });
+            let view = Tables::new(TablesOpts {
+                records,
+                impls: Some(table_set),
+                lang_crates: &[CORE_AT],
+                reads: &rec,
+            });
             let index = match Index::from_source(view, &[CORE_AT]) {
                 Ok(index) => index,
                 Err(error) => panic!("lang index failed: {error:?}"),
             };
             records.name_lang_crates(&[CORE_AT]);
-            let pointers = crate::front2::receiver::Pointers::find(&index, crate::resolve::Paths { names: view });
+            let pointers = crate::front2::receiver::Pointers::find(
+                &index,
+                crate::resolve::Paths { names: view },
+            );
             let mut store = crate::front2::heads::Store::new(index.lang("sized"), body_frame);
             store.pointers = pointers;
-            let front = Front2 { names: view, resolver: crate::resolve::Paths { names: view }, texts: Texts::empty(), keys: Keys::new_in(), index, frame: body_frame };
+            let front = Front2 {
+                names: view,
+                resolver: crate::resolve::Paths { names: view },
+                texts: Texts::empty(),
+                keys: Keys::new_in(),
+                index,
+                frame: body_frame,
+            };
             let buckets = match reused_ix {
                 Some((slot, heads_alloc)) => {
-                    let mut ix = slot.take().unwrap_or_else(|| crate::front2::buckets::BucketIndex::lazy_in(view));
+                    let mut ix = slot
+                        .take()
+                        .unwrap_or_else(|| crate::front2::buckets::BucketIndex::lazy_in(view));
                     ix.begin_body_reuse();
                     Some((slot, heads_alloc, crate::front2::buckets::Buckets::from_index_in(ix)))
                 }
@@ -3329,7 +4355,18 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             out
         }
 
-        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)),
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
         crate::front2::locals::LocalSources::default();
 
         let mut fresh_items = Vec::new();
@@ -3340,7 +4377,10 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
             assert!(!impls.is_empty(), "{label}: fixture must emit TableRead::Impls");
             assert!(!roots.is_empty(), "{label}: fixture must emit NameCell::Root");
             if label == "body_incoherent_prim" {
-                assert!(!incoherent.is_empty(), "{label}: primitive inherent must emit NameCell::Incoherent");
+                assert!(
+                    !incoherent.is_empty(),
+                    "{label}: primitive inherent must emit NameCell::Incoherent"
+                );
             }
             let bf = crate_bucket_facts(records, table_set, body_frame, seed, key, None);
             assert!(!bf.is_empty(), "{label}: fixture must emit FactKind::CrateBucket rows");
@@ -3368,14 +4408,26 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
                 assert_eq!(ginc, einc, "{dir} NameCell::Incoherent mismatch on {label}");
             }
             assert_eq!(ss.rollovers(), 0, "{dir} StretchStore BucketIndex reuse must not rollover");
-            assert!(ss.inner.as_ref().is_some_and(|inner| inner.bucket_index.is_some()),
-                "{dir} StretchStore must retain persistent BucketIndex + heads");
+            assert!(
+                ss.inner.as_ref().is_some_and(|inner| inner.bucket_index.is_some()),
+                "{dir} StretchStore must retain persistent BucketIndex + heads"
+            );
 
             let mut slot = None;
             for idx in order {
                 let (label, key, _) = tasks[idx];
-                let got_bf = crate_bucket_facts(records, table_set, body_frame, seed, key, Some((&mut slot, std::alloc::Global)));
-                assert_eq!(got_bf, fresh_bucket_facts[idx].1, "{dir} FactKind::CrateBucket mismatch on {label}");
+                let got_bf = crate_bucket_facts(
+                    records,
+                    table_set,
+                    body_frame,
+                    seed,
+                    key,
+                    Some((&mut slot, std::alloc::Global)),
+                );
+                assert_eq!(
+                    got_bf, fresh_bucket_facts[idx].1,
+                    "{dir} FactKind::CrateBucket mismatch on {label}"
+                );
             }
         }
     }
@@ -3384,9 +4436,9 @@ pub fn body_inherent_and_all(b: Boxed) -> u8 {
     /// `Pointers`, `TableRead`s, re-encoded bytes, and live body check verdict + read list.
     #[test]
     fn stretch_front_bsf1_round_trip_matches_fresh() {
+        use super::super::head_tests::cells;
         use blaze_drive::key::Key;
         use blaze_engine::{Phase, Planned, Stage};
-        use super::super::head_tests::cells;
 
         let src = "\
 #![no_std]
@@ -3401,9 +4453,14 @@ pub fn entry(x: u8) -> u8 {
 }";
         let (records, _, body_frame) = world_of(src);
         let unused = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[0, CORE_AT], reads: &unused });
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[0, CORE_AT],
+            reads: &unused,
+        });
 
-        let fresh = crate::must_ok(StretchFront::new(tables, ), "fresh StretchFront");
+        let fresh = crate::must_ok(StretchFront::new(tables), "fresh StretchFront");
         let mut encoded = Vec::new();
         crate::must_ok(fresh.encode_into(&mut encoded), "encode BSF1");
         assert!(encoded.starts_with(STRETCH_FRONT_MAGIC));
@@ -3413,8 +4470,18 @@ pub fn entry(x: u8) -> u8 {
         assert_eq!(decoded.borrow_index().lang_count(), fresh.borrow_index().lang_count());
         assert_eq!(decoded.langs().len(), fresh.langs().len());
         for (name, key) in fresh.langs().iter() {
-            assert_eq!(decoded.borrow_index().lang(name.as_str()), Some(*key), "lang mismatch for {}", name.as_str());
-            assert_eq!(decoded.borrow_index().lang_name_of(*key), fresh.borrow_index().lang_name_of(*key), "reverse lang mismatch for {}", name.as_str());
+            assert_eq!(
+                decoded.borrow_index().lang(name.as_str()),
+                Some(*key),
+                "lang mismatch for {}",
+                name.as_str()
+            );
+            assert_eq!(
+                decoded.borrow_index().lang_name_of(*key),
+                fresh.borrow_index().lang_name_of(*key),
+                "reverse lang mismatch for {}",
+                name.as_str()
+            );
         }
         assert_eq!(decoded.pointers(), fresh.pointers());
         assert_eq!(decoded.reads(), fresh.reads());
@@ -3425,19 +4492,42 @@ pub fn entry(x: u8) -> u8 {
 
         // Verify live body checking produces identical verdict and reads across None / fresh / decoded.
         let heads = cells(records);
-        let key = crate::must_some(heads.iter().map(|want| want.key()).find(|&k| records.name_of(k) == Some("entry")), "entry fn");
+        let key = crate::must_some(
+            heads.iter().map(|want| want.key()).find(|&k| records.name_of(k) == Some("entry")),
+            "entry fn",
+        );
         let task = Task {
-            planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
+            planned: Planned {
+                name: Name::new(Kind::BodyCheck, key.0),
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ABSENT,
+                file: Name::new(Kind::FileItems, ABSENT),
+            },
             key: Key(ABSENT),
         };
         let fresh_ref: &'static StretchFront = &*std::boxed::Box::leak(std::boxed::Box::new(fresh));
-        let decoded_ref: &'static StretchFront = &*std::boxed::Box::leak(std::boxed::Box::new(decoded));
+        let decoded_ref: &'static StretchFront =
+            &*std::boxed::Box::leak(std::boxed::Box::new(decoded));
         let mut results = Vec::with_capacity(3);
         for front in [None, Some(fresh_ref), Some(decoded_ref)] {
-            let bf = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front, body_scopes: None };
+            let bf = BodyFrame {
+                frame: body_frame,
+                plant_drop: None,
+                cost: None,
+                needs: NeedsMet::First,
+                heads: None,
+                sources: None,
+                goals: None,
+                prepared: None,
+                front,
+                body_scopes: None,
+            };
             let mut rec = Recorder::new();
             let mut enc = CapString::new();
-            let got = crate::must_ok(check_body_item(tables, &task, &bf, &mut rec, None, &mut enc, None), "check entry");
+            let got = crate::must_ok(
+                check_body_item(tables, &task, &bf, &mut rec, None, &mut enc, None),
+                "check entry",
+            );
             let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
             results.push((got.out, got.failed, got.findings, reads));
@@ -3464,9 +4554,9 @@ pub fn entry(x: u8) -> u8 {
     /// plus rejection of truncated, trailing, unsorted, invalid UTF-8, and bad-tag payloads.
     #[test]
     fn stretch_front_bsf1_all_variants_and_malformed_rejection() {
+        use super::super::super::receiver::{Pointer, Pointers};
         use blaze_scope::cell_key::CellKey;
         use blaze_scope::names_cells::Section;
-        use super::super::super::receiver::{Pointer, Pointers};
 
         let k = |b: u8| ItemKey(ContentId([b; 32]));
         let c8 = |b: u8| [b; 8];
@@ -3548,14 +4638,20 @@ pub fn entry(x: u8) -> u8 {
         assert_eq!(reencoded.as_slice(), raw.as_slice());
 
         // Truncated input rejected.
-        assert!(matches!(StretchFront::decode(&raw[..raw.len() - 1]), Err(StretchFrontError::Short { .. })));
+        assert!(matches!(
+            StretchFront::decode(&raw[..raw.len() - 1]),
+            Err(StretchFrontError::Short { .. })
+        ));
         assert!(matches!(StretchFront::decode(&raw[..3]), Err(StretchFrontError::Short { .. })));
 
         // Trailing bytes rejected.
         let mut trailing = Vec::new();
         trailing.extend_from_slice(&raw);
         trailing.push(0);
-        assert_eq!(StretchFront::decode(&trailing).err(), Some(StretchFrontError::Trailing { extra: 1 }));
+        assert_eq!(
+            StretchFront::decode(&trailing).err(),
+            Some(StretchFrontError::Trailing { extra: 1 })
+        );
 
         // Unsorted scope rejected.
         let mut bad_scope = Vec::new();
@@ -3563,14 +4659,20 @@ pub fn entry(x: u8) -> u8 {
         bad_scope.extend_from_slice(&2u32.to_le_bytes());
         bad_scope.extend_from_slice(&3u32.to_le_bytes());
         bad_scope.extend_from_slice(&1u32.to_le_bytes());
-        assert_eq!(StretchFront::decode(&bad_scope).err(), Some(StretchFrontError::UnsortedScope { at: 1 }));
+        assert_eq!(
+            StretchFront::decode(&bad_scope).err(),
+            Some(StretchFrontError::UnsortedScope { at: 1 })
+        );
 
         // Non-empty langs with empty scope rejected.
         let mut empty_scope = Vec::new();
         empty_scope.extend_from_slice(STRETCH_FRONT_MAGIC);
         empty_scope.extend_from_slice(&0u32.to_le_bytes());
         empty_scope.extend_from_slice(&1u32.to_le_bytes());
-        assert_eq!(StretchFront::decode(&empty_scope).err(), Some(StretchFrontError::ScopeEmptyWithLangs { langs: 1 }));
+        assert_eq!(
+            StretchFront::decode(&empty_scope).err(),
+            Some(StretchFrontError::ScopeEmptyWithLangs { langs: 1 })
+        );
 
         // Unknown pointer tag rejected.
         let mut bad_ptr = Vec::new();
@@ -3579,14 +4681,17 @@ pub fn entry(x: u8) -> u8 {
         bad_ptr.extend_from_slice(&0u32.to_le_bytes());
         bad_ptr.extend_from_slice(&[99u8, 0, 0, 0]);
         bad_ptr.extend_from_slice(&0u32.to_le_bytes());
-        assert_eq!(StretchFront::decode(&bad_ptr).err(), Some(StretchFrontError::PointerTag { tag: 99 }));
+        assert_eq!(
+            StretchFront::decode(&bad_ptr).err(),
+            Some(StretchFrontError::PointerTag { tag: 99 })
+        );
     }
 
     #[test]
     fn standalone_file_read_places_on_file_items_whole_cell() {
+        use super::super::head_tests::cells;
         use blaze_drive::key::Key;
         use blaze_engine::{Phase, Planned, Stage};
-        use super::super::head_tests::cells;
 
         struct StubMake;
         impl Make<'static> for StubMake {
@@ -3595,29 +4700,68 @@ pub fn entry(x: u8) -> u8 {
             }
         }
 
-        let (records, _, frame) = world_of("#![no_std]\n#[rustc_builtin_macro]\nmacro_rules! line { () => {} }\npub fn line_user() -> u32 { line!() }");
+        let (records, _, frame) = world_of(
+            "#![no_std]\n#[rustc_builtin_macro]\nmacro_rules! line { () => {} }\npub fn line_user() -> u32 { line!() }",
+        );
         let unused = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
         let user_key = crate::must_some(records.crate_key(0), "user crate key");
         let user_prefix = user_key.prefix();
         let file_read = TableRead::File { krate: user_prefix, file: 0 };
-        let placed = crate::must_some(crate::must_ok(cell_id(tables, file_read), "file read placed"), "user file cell");
+        let placed = crate::must_some(
+            crate::must_ok(cell_id(tables, file_read), "file read placed"),
+            "user file cell",
+        );
         let expected_path = crate::must_some(records.file_paths(0, 0), "user file paths").shown;
         let expected_path = expected_path.strip_prefix("/0/").unwrap_or(expected_path);
-        assert_eq!(placed.of, Name::file(expected_path.as_bytes()), "TableRead::File must place on the file's FileItems subject");
+        assert_eq!(
+            placed.of,
+            Name::file(expected_path.as_bytes()),
+            "TableRead::File must place on the file's FileItems subject"
+        );
         assert_eq!(placed.of.kind, Kind::FileItems, "TableRead::File must not place on CrateScope");
         assert_eq!(placed.cell, Cell([0; 16]), "TableRead::File must use the WHOLE cell");
 
         let heads = cells(records);
-        let key = crate::must_some(heads.iter().map(|want| want.key()).find(|&k| records.name_of(k) == Some("line_user")), "line_user");
+        let key = crate::must_some(
+            heads.iter().map(|want| want.key()).find(|&k| records.name_of(k) == Some("line_user")),
+            "line_user",
+        );
         let task = Task {
-            planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
+            planned: Planned {
+                name: Name::new(Kind::BodyCheck, key.0),
+                phase: Phase::new(Stage::Bodies, 0),
+                source: ABSENT,
+                file: Name::new(Kind::FileItems, ABSENT),
+            },
             key: Key(ABSENT),
         };
-        let body_frame = BodyFrame { frame, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let checked = crate::must_ok(check_body_split(tables, &task, &body_frame, &StubMake, ), "check_body_split");
+        let body_frame = BodyFrame {
+            frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::All,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
+        let checked = crate::must_ok(
+            check_body_split(tables, &task, &body_frame, &StubMake),
+            "check_body_split",
+        );
         assert!(
-            checked.reads.iter().any(|r| matches!(r, TableRead::File { krate, file: 0 } if *krate == user_prefix)),
+            checked
+                .reads
+                .iter()
+                .any(|r| matches!(r, TableRead::File { krate, file: 0 } if *krate == user_prefix)),
             "line_user must record TableRead::File: {:?}",
             checked.reads
         );
@@ -3641,10 +4785,10 @@ pub fn entry(x: u8) -> u8 {
     /// `TableRead::Signature { key: helper }` the edit would leave `Want::Impl` stale.
     #[test]
     fn member_fn_signature_reads_recorded_for_impl_trait_head_and_trait_members() {
-        use super::super::head::{Plant, export};
-        use super::super::head_tests::cells;
         use super::super::super::heads::{Store, Want};
         use super::super::super::keys::checker_of;
+        use super::super::head::{Plant, export};
+        use super::super::head_tests::cells;
 
         const SRC_PRIV: &str = "\
 #![no_std]
@@ -3691,22 +4835,24 @@ pub mod inner {
         let (rec_pub, sized_pub, frame_pub) = world_of(SRC_PUB);
 
         let find_impl = |records: &'static Records<'static>| -> ItemKey {
-            crate::must_some(cells(records)
-                .iter()
-                .find_map(|w| if let Want::Impl(k) = *w { Some(k) } else { None }),
-                "fixture impl")
+            crate::must_some(
+                cells(records)
+                    .iter()
+                    .find_map(|w| if let Want::Impl(k) = *w { Some(k) } else { None }),
+                "fixture impl",
+            )
         };
         let find_trait = |records: &'static Records<'static>| -> ItemKey {
-            crate::must_some(cells(records)
-                .iter()
-                .find_map(|w| {
+            crate::must_some(
+                cells(records).iter().find_map(|w| {
                     if let Want::Members(k) | Want::Head(k) = *w {
                         (records.name_of(k) == Some("T")).then_some(k)
                     } else {
                         None
                     }
                 }),
-                "fixture trait T")
+                "fixture trait T",
+            )
         };
 
         let impl_priv = find_impl(rec_priv);
@@ -3724,12 +4870,16 @@ pub mod inner {
                 macro_fn_priv = Some((m.key, m.written_by));
             }
         });
-        let (helper_key_priv, helper_text_priv, helper_written_priv) = crate::must_some(helper_priv, "helper member");
+        let (helper_key_priv, helper_text_priv, helper_written_priv) =
+            crate::must_some(helper_priv, "helper member");
         assert!(helper_written_priv.is_none(), "hand-written helper has no written_by");
-        let (macro_fn_key, macro_call_key) = match crate::must_some(macro_fn_priv, "from_macro member") {
-            (k, Some(call)) => (k, call),
-            other => panic!("expected macro-written method with written_by = Some(call), got {other:?}"),
-        };
+        let (macro_fn_key, macro_call_key) =
+            match crate::must_some(macro_fn_priv, "from_macro member") {
+                (k, Some(call)) => (k, call),
+                other => panic!(
+                    "expected macro-written method with written_by = Some(call), got {other:?}"
+                ),
+            };
 
         let mut helper_pub = None;
         NamesSource::each_member(rec_pub, impl_pub, &mut |m| {
@@ -3747,12 +4897,22 @@ pub mod inner {
         // `fn` -> `pub(super) fn` visibility edit.
         let fn_member_digest_inputs = |records: &'static Records<'static>, owner: ItemKey| {
             let items = crate::must_some(records.items_record(0), "app items record");
-            let members = crate::must_some(crate::must_ok(items.members(owner), "members ok"), "impl has members");
+            let members = crate::must_some(
+                crate::must_ok(items.members(owner), "members ok"),
+                "impl has members",
+            );
             let mut out = Vec::new();
             for row in members.iter() {
                 let row = crate::must_ok(row, "member row");
                 if row.kind == ItemKind::Function {
-                    out.push((row.key, row.name, row.kind, row.body_holds_items, row.written_by, row.text.map(|s| s.at)));
+                    out.push((
+                        row.key,
+                        row.name,
+                        row.kind,
+                        row.body_holds_items,
+                        row.written_by,
+                        row.text.map(|s| s.at),
+                    ));
                 }
             }
             out
@@ -3783,13 +4943,24 @@ pub mod inner {
         // is already omitted from `each_member` (and flipping its cfg invalidates `NameCell::Members`).
         assert!(cfg_out_m_key.is_none(), "cfg(any()) trait member is stripped by blaze-scope");
 
-        let ensure_impl = |records: &'static Records<'static>, sized: Option<ItemKey>, frame: &'static crate::front2::locals::LocalSources, want: Want| {
+        let ensure_impl = |records: &'static Records<'static>,
+                           sized: Option<ItemKey>,
+                           frame: &'static crate::front2::locals::LocalSources,
+                           want: Want| {
             let rec = Recorder::new();
-            let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &rec });
+            let tables = Tables::new(TablesOpts {
+                records,
+                impls: None,
+                lang_crates: &[CORE_AT],
+                reads: &rec,
+            });
             let mut store = Store::new(sized, frame);
             let mut keys = Keys::new_in();
-            store.ensure(tables, &mut keys, want).unwrap_or_else(|e| panic!("ensure {want:?}: {e}"));
-            let bytes = export(records, &keys, &mut store, want, Plant::None).unwrap_or_else(|e| panic!("export {want:?}: {e}"));
+            store
+                .ensure(tables, &mut keys, want)
+                .unwrap_or_else(|e| panic!("ensure {want:?}: {e}"));
+            let bytes = export(records, &keys, &mut store, want, Plant::None)
+                .unwrap_or_else(|e| panic!("export {want:?}: {e}"));
             let frozen = <[_]>::to_vec(bytes.as_slice());
             let impl_vis = store.impls.get(&checker_of(want.key())).map(|h| {
                 let vis = <[_]>::to_vec(&h.fn_vis);
@@ -3799,27 +4970,38 @@ pub mod inner {
             (reads, frozen, impl_vis)
         };
 
-        let (impl_reads_priv, impl_bytes_priv, vis_priv) = ensure_impl(rec_priv, sized_priv, frame_priv, Want::Impl(impl_priv));
-        let (impl_reads_pub, impl_bytes_pub, vis_pub) = ensure_impl(rec_pub, sized_pub, frame_pub, Want::Impl(impl_pub));
+        let (impl_reads_priv, impl_bytes_priv, vis_priv) =
+            ensure_impl(rec_priv, sized_priv, frame_priv, Want::Impl(impl_priv));
+        let (impl_reads_pub, impl_bytes_pub, vis_pub) =
+            ensure_impl(rec_pub, sized_pub, frame_pub, Want::Impl(impl_pub));
 
         assert_ne!(vis_priv, vis_pub, "ImplHead.fn_vis must change when fn becomes pub(super) fn");
-        assert_ne!(impl_bytes_priv, impl_bytes_pub, "frozen Want::Impl bytes must change on visibility edit");
+        assert_ne!(
+            impl_bytes_priv, impl_bytes_pub,
+            "frozen Want::Impl bytes must change on visibility edit"
+        );
         assert!(
             impl_reads_priv.binary_search(&TableRead::Signature { key: helper_key_priv }).is_ok(),
             "impl_head must record TableRead::Signature for hand-written fn member: {:?}",
             impl_reads_priv
         );
         assert!(
-            impl_reads_priv.binary_search(&TableRead::Names(NameCell::MemberOf { member: helper_key_priv })).is_ok(),
+            impl_reads_priv
+                .binary_search(&TableRead::Names(NameCell::MemberOf { member: helper_key_priv }))
+                .is_ok(),
             "impl_head must record NameCell::MemberOf for hand-written fn member"
         );
         assert!(
-            impl_reads_priv.binary_search(&TableRead::Names(NameCell::Expansion { call: macro_call_key })).is_ok(),
+            impl_reads_priv
+                .binary_search(&TableRead::Names(NameCell::Expansion { call: macro_call_key }))
+                .is_ok(),
             "impl_head must record NameCell::Expansion for macro-written fn member: {:?}",
             impl_reads_priv
         );
         assert!(
-            impl_reads_priv.binary_search(&TableRead::Names(NameCell::MemberOf { member: macro_fn_key })).is_ok(),
+            impl_reads_priv
+                .binary_search(&TableRead::Names(NameCell::MemberOf { member: macro_fn_key }))
+                .is_ok(),
             "impl_head must record NameCell::MemberOf for macro-written fn member"
         );
         assert!(
@@ -3831,10 +5013,18 @@ pub mod inner {
         // required and defaulted fn members.
         let trait_head_reads = {
             let rec = Recorder::new();
-            let tables = Tables::new(TablesOpts { records: rec_priv, impls: None, lang_crates: &[CORE_AT], reads: &rec });
+            let tables = Tables::new(TablesOpts {
+                records: rec_priv,
+                impls: None,
+                lang_crates: &[CORE_AT],
+                reads: &rec,
+            });
             let mut store = Store::new(sized_priv, frame_priv);
             let mut keys = Keys::new_in();
-            crate::must_ok(store.ensure(tables, &mut keys, Want::Head(trait_key)), "ensure trait_head");
+            crate::must_ok(
+                store.ensure(tables, &mut keys, Want::Head(trait_key)),
+                "ensure trait_head",
+            );
             crate::must_ok(rec.finish(), "within cap")
         };
         assert!(
@@ -3851,10 +5041,21 @@ pub mod inner {
         let trait_members_reads = {
             let mut store = Store::new(sized_priv, frame_priv);
             let mut keys = Keys::new_in();
-            crate::must_ok(store.ensure(rec_priv, &mut keys, Want::Head(trait_key)), "pre-make trait_head");
+            crate::must_ok(
+                store.ensure(rec_priv, &mut keys, Want::Head(trait_key)),
+                "pre-make trait_head",
+            );
             let rec = Recorder::new();
-            let tables = Tables::new(TablesOpts { records: rec_priv, impls: None, lang_crates: &[CORE_AT], reads: &rec });
-            crate::must_ok(store.ensure(tables, &mut keys, Want::Members(trait_key)), "ensure trait_members");
+            let tables = Tables::new(TablesOpts {
+                records: rec_priv,
+                impls: None,
+                lang_crates: &[CORE_AT],
+                reads: &rec,
+            });
+            crate::must_ok(
+                store.ensure(tables, &mut keys, Want::Members(trait_key)),
+                "ensure trait_members",
+            );
             crate::must_ok(rec.finish(), "within cap")
         };
         assert!(
@@ -3872,9 +5073,9 @@ pub mod inner {
     /// fit in one page and must match fresh uncached checks byte for byte.
     #[test]
     fn locals_keep_does_not_grow_stretch_frame_past_first_body() {
+        use super::super::head_tests::cells;
         use blaze_drive::key::Key;
         use blaze_engine::{Phase, Planned, Stage};
-        use super::super::head_tests::cells;
 
         let src = "\
 #![no_std]
@@ -3920,27 +5121,75 @@ pub fn body_4(x: u8) -> u8 {
 }";
         let (records, _, body_frame) = world_of(src);
         let unused = Recorder::new();
-        let base_tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
-        let base_frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
-        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame))));
+        let base_tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
+        let base_frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: None,
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
+        let seed: &'static _ = &*std::boxed::Box::leak(std::boxed::Box::new(
+            super::super::seeds::Freezing::new(records, oracle_heads(base_tables, &base_frame)),
+        ));
         let heads = cells(records);
         let labels = ["body_1", "body_2", "body_3", "body_4"];
         let mut tasks: Vec<(&str, Task)> = Vec::new();
         for label in labels {
-            let key = crate::must_some(heads.iter().map(|w| w.key()).find(|&k| records.name_of(k) == Some(label)), "fixture body");
+            let key = crate::must_some(
+                heads.iter().map(|w| w.key()).find(|&k| records.name_of(k) == Some(label)),
+                "fixture body",
+            );
             tasks.push((
                 label,
-                Task { planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) }, key: Key(ABSENT) },
+                Task {
+                    planned: Planned {
+                        name: Name::new(Kind::BodyCheck, key.0),
+                        phase: Phase::new(Stage::Bodies, 0),
+                        source: ABSENT,
+                        file: Name::new(Kind::FileItems, ABSENT),
+                    },
+                    key: Key(ABSENT),
+                },
             ));
         }
-        let frame = BodyFrame { frame: body_frame, plant_drop: None, cost: None, needs: NeedsMet::First, heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)), sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+        let frame = BodyFrame {
+            frame: body_frame,
+            plant_drop: None,
+            cost: None,
+            needs: NeedsMet::First,
+            heads: Some(crate::front2::tables::seeds::Heads::Borrowed(seed)),
+            sources: None,
+            goals: None,
+            prepared: None,
+            front: None,
+            body_scopes: None,
+        };
         crate::front2::locals::LocalSources::default();
 
         let run_one = |task: &Task, reuse: Option<&mut StretchStore<'static>>| {
-            let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
+            let tables = Tables::new(TablesOpts {
+                records,
+                impls: None,
+                lang_crates: &[CORE_AT],
+                reads: &unused,
+            });
             let mut rec = Recorder::new();
             let mut enc = CapString::new();
-            let got = crate::must_ok(check_body_item(tables, task, &frame, &mut rec, None, &mut enc, reuse), "body check");
+            let got = crate::must_ok(
+                check_body_item(tables, task, &frame, &mut rec, None, &mut enc, reuse),
+                "body check",
+            );
             let mut reads = <[_]>::to_vec(got.reads.as_slice());
             reads.sort_unstable();
             let locals = <[_]>::to_vec(got.locals.as_slice());
@@ -3962,18 +5211,26 @@ pub fn body_4(x: u8) -> u8 {
             let got = run_one(task, Some(&mut ss));
             assert_eq!(got, *expected, "reuse mismatch on {label}");
         }
-        assert_eq!(ss.rollovers(), 0, "bodies with local items must not taint or rollover StretchStore");
+        assert_eq!(
+            ss.rollovers(),
+            0,
+            "bodies with local items must not taint or rollover StretchStore"
+        );
     }
 
     #[test]
     fn certified_callbacks_bypass_raw_filters_and_bulk_placement_ignores_entry_state() {
+        use super::super::recorder::Repeats;
         use blaze_scope::names_cells::name_bloom_bits;
         use blaze_surface::Namespace;
-        use super::super::recorder::Repeats;
 
         struct Certified(PlacedCell);
         impl ReadKeyer for Certified {
-            fn key(&self, _: Tables<'_, '_>, _: TableRead) -> Result<Option<PlacedCell>, TaskError> {
+            fn key(
+                &self,
+                _: Tables<'_, '_>,
+                _: TableRead,
+            ) -> Result<Option<PlacedCell>, TaskError> {
                 Err(TaskError::Write)
             }
 
@@ -3981,14 +5238,23 @@ pub fn body_4(x: u8) -> u8 {
                 Some(CoarseRead { slot: 0, placed: self.0 })
             }
 
-            fn bulk_key(&self, _: Tables<'_, '_>, _: TableRead) -> Result<Option<PlacedCell>, TaskError> {
+            fn bulk_key(
+                &self,
+                _: Tables<'_, '_>,
+                _: TableRead,
+            ) -> Result<Option<PlacedCell>, TaskError> {
                 Ok(Some(self.0))
             }
         }
 
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
         let unused = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
         let keyer = Certified(PlacedCell { kind: 1, subject: [4; 32], cell: [0; 16] });
         let rec = Recorder::new();
         rec.set_repeats(Repeats::Quiet);
@@ -4022,7 +5288,10 @@ pub fn body_4(x: u8) -> u8 {
         assert!(!filters.impls.contains(([4; 16], [9; 16]), 13));
         assert!(!filters.item.contains(module, 68));
         assert!(!filters.binding_contains(module, ns, "kept"));
-        assert_eq!(crate::must_ok(BulkKeyer(&keyer).key(tables, probe), "immutable placement"), Some(keyer.0));
+        assert_eq!(
+            crate::must_ok(BulkKeyer(&keyer).key(tables, probe), "immutable placement"),
+            Some(keyer.0)
+        );
     }
 
     /// Rule 16 & Rule 21: `ObservedReads` per-body `SeenFilter` caches for `NameCell::Item`,
@@ -4032,12 +5301,17 @@ pub fn body_4(x: u8) -> u8 {
     /// and `ReadKeyer::key` placements to 1 per distinct key.
     #[test]
     fn observed_reads_fast_cache_preserves_exact_read_set_and_cuts_offers() {
-        use core::cell::Cell;
         use super::super::recorder::Repeats;
+        use core::cell::Cell;
 
         let (records, _, _) = world_of("#![no_std]\npub fn f() {}");
         let unused = Recorder::new();
-        let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &unused });
+        let tables = Tables::new(TablesOpts {
+            records,
+            impls: None,
+            lang_crates: &[CORE_AT],
+            reads: &unused,
+        });
 
         let err_key = ItemKey(ContentId([0xee; 32]));
         struct CountingKeyer {
@@ -4045,7 +5319,11 @@ pub fn body_4(x: u8) -> u8 {
             placements: Cell<u64>,
         }
         impl ReadKeyer for CountingKeyer {
-            fn key(&self, _tables: Tables<'_, '_>, read: TableRead) -> Result<Option<PlacedCell>, TaskError> {
+            fn key(
+                &self,
+                _tables: Tables<'_, '_>,
+                read: TableRead,
+            ) -> Result<Option<PlacedCell>, TaskError> {
                 self.placements.set(self.placements.get().saturating_add(1));
                 if matches!(read, TableRead::Names(NameCell::Item { key }) if key == self.err_key) {
                     return Err(TaskError::Write);
@@ -4072,14 +5350,26 @@ pub fn body_4(x: u8) -> u8 {
                     TableRead::Names(NameCell::Members { owner }) => (7, owner.0.0, [7; 16]),
                     TableRead::Names(NameCell::MemberOf { member }) => (8, member.0.0, [8; 16]),
                     TableRead::Names(NameCell::Variants { owner }) => (10, owner.0.0, [10; 16]),
-                    TableRead::Names(NameCell::Binding { module, name }) => (11, module.0.0, name.0),
-                    TableRead::Signature { .. } | TableRead::Text { .. } | TableRead::File { .. }
+                    TableRead::Names(NameCell::Binding { module, name }) => {
+                        (11, module.0.0, name.0)
+                    }
+                    TableRead::Signature { .. }
+                    | TableRead::Text { .. }
+                    | TableRead::File { .. }
                     | TableRead::Names(
-                        NameCell::Expansion { .. } | NameCell::VariantOf { .. } | NameCell::Beginning { .. }
-                        | NameCell::Lang { .. } | NameCell::Incoherent { .. } | NameCell::InternalSymbols { .. }
-                        | NameCell::Links { .. } | NameCell::ImplRows { .. } | NameCell::Files { .. }
-                        | NameCell::Extensions { .. } | NameCell::CfgAtoms { .. } | NameCell::Exports { .. }
-                        | NameCell::Whole { .. }
+                        NameCell::Expansion { .. }
+                        | NameCell::VariantOf { .. }
+                        | NameCell::Beginning { .. }
+                        | NameCell::Lang { .. }
+                        | NameCell::Incoherent { .. }
+                        | NameCell::InternalSymbols { .. }
+                        | NameCell::Links { .. }
+                        | NameCell::ImplRows { .. }
+                        | NameCell::Files { .. }
+                        | NameCell::Extensions { .. }
+                        | NameCell::CfgAtoms { .. }
+                        | NameCell::Exports { .. }
+                        | NameCell::Whole { .. },
                     ) => (9, [9; 32], [9; 16]),
                 };
                 Ok(Some(PlacedCell { kind, subject, cell }))
@@ -4132,7 +5422,8 @@ pub fn body_4(x: u8) -> u8 {
             }
         }
         assert!(obs.error.borrow().is_none(), "no placement error expected");
-        let (cached_reads, cached_tally) = crate::must_ok(rec_cached.finish_tallied(), "cached finish");
+        let (cached_reads, cached_tally) =
+            crate::must_ok(rec_cached.finish_tallied(), "cached finish");
         let (plain_reads, plain_tally) = crate::must_ok(rec_plain.finish_tallied(), "plain finish");
         assert_eq!(cached_reads.as_slice(), plain_reads.as_slice(), "exact sorted read-set parity");
         assert_eq!(cached_reads.len(), 80);
@@ -4169,9 +5460,17 @@ pub fn body_4(x: u8) -> u8 {
         };
         let (offer_reads, offer_tally) = run_repeat(Repeats::Offer);
         let (quiet_reads, quiet_tally) = run_repeat(Repeats::Quiet);
-        assert_eq!(offer_reads.as_slice(), quiet_reads.as_slice(), "Offer and Quiet must keep identical reads");
+        assert_eq!(
+            offer_reads.as_slice(),
+            quiet_reads.as_slice(),
+            "Offer and Quiet must keep identical reads"
+        );
         assert_eq!(quiet_reads.len(), 2, "neither repeat-ask read may be lost under Quiet");
-        assert_eq!(quiet_tally.offered + quiet_tally.memo, offer_tally.offered, "quiet.offered + quiet.memo == offer.offered");
+        assert_eq!(
+            quiet_tally.offered + quiet_tally.memo,
+            offer_tally.offered,
+            "quiet.offered + quiet.memo == offer.offered"
+        );
 
         // 3. `plant_drop` bypasses the Item cache so the planted cell is dropped as expected.
         let rec_drop = Recorder::new();
@@ -4229,20 +5528,33 @@ pub fn body_4(x: u8) -> u8 {
             assert!(obs_ext.error.borrow().is_none());
             let (batch, tally) = crate::must_ok(rec_ext.take_item(), "take_item");
             total_ext_offers += tally.offered;
-            {  all_ext_reads.extend_from_slice(&batch) };
+            {
+                all_ext_reads.extend_from_slice(&batch)
+            };
             if item_idx == 0 {
                 assert_eq!(tally.offered, 7, "item 0 offers each of 5 cells + 2 bindings once");
             } else {
-                assert_eq!(tally.offered, 0, "item 1 reuses recorder-persistent filters with 0 offers");
+                assert_eq!(
+                    tally.offered, 0,
+                    "item 1 reuses recorder-persistent filters with 0 offers"
+                );
             }
         }
         assert_eq!(total_ext_offers, 7);
-        assert_eq!(keyer_ext.placements.get(), 7, "each distinct cell/binding placed once across both items");
+        assert_eq!(
+            keyer_ext.placements.get(),
+            7,
+            "each distinct cell/binding placed once across both items"
+        );
         all_ext_reads.sort_unstable();
         let ref_reads = crate::must_ok(rec_ref.finish(), "ref finish");
         assert_eq!(all_ext_reads.as_slice(), ref_reads.as_slice(), "bit-identical TableRead set");
-        let want_bloom = blaze_scope::names_cells::name_bloom_bits(blaze_surface::Namespace::Types, "Vec")
-            | blaze_scope::names_cells::name_bloom_bits(blaze_surface::Namespace::Values, "push");
+        let want_bloom =
+            blaze_scope::names_cells::name_bloom_bits(blaze_surface::Namespace::Types, "Vec")
+                | blaze_scope::names_cells::name_bloom_bits(
+                    blaze_surface::Namespace::Values,
+                    "push",
+                );
         assert_eq!(rec_ext.mod_blooms_slice(), &[(k1, want_bloom)]);
         // `clear_mod_blooms` clears the binding filter so repeat lookups re-populate `mod_blooms`.
         rec_ext.clear_mod_blooms();
@@ -4253,7 +5565,10 @@ pub fn body_4(x: u8) -> u8 {
         }
         assert_eq!(
             rec_ext.mod_blooms_slice(),
-            &[(k1, blaze_scope::names_cells::name_bloom_bits(blaze_surface::Namespace::Types, "Vec"))]
+            &[(
+                k1,
+                blaze_scope::names_cells::name_bloom_bits(blaze_surface::Namespace::Types, "Vec")
+            )]
         );
         rec_ext.clear_mod_blooms();
         let obs_after = ObservedReads::new(&rec_ext, tables, Some(&keyer_ext), None);
@@ -4266,12 +5581,15 @@ pub fn body_4(x: u8) -> u8 {
         assert_eq!(&*rec_ext.mod_blooms(), &[(k1, u128::MAX)]);
     }
 
-    fn fixture_impl_tables(records: &'static Records<'static>) -> &'static crate::front2::buckets::TableSet<'static> {
+    fn fixture_impl_tables(
+        records: &'static Records<'static>,
+    ) -> &'static crate::front2::buckets::TableSet<'static> {
         let mut table_set = crate::front2::buckets::TableSet::new();
         for krate in 0..records.crate_count() {
             let mut rows = Vec::new();
             assert!(NamesSource::each_impl_row(records, krate, &mut |r| rows.push(r)));
-            let Ok(written) = crate::front2::buckets::write_impl_tables(records, krate, &rows) else {
+            let Ok(written) = crate::front2::buckets::write_impl_tables(records, krate, &rows)
+            else {
                 panic!("fixture impl tables failed for crate {krate}");
             };
             table_set.put(written);
@@ -4281,7 +5599,9 @@ pub fn body_4(x: u8) -> u8 {
 
     #[test]
     fn sibling_bodies_replay_a_shared_sized_proof_with_identical_reads() {
-        use super::super::goals::{GoalShare, GoalTable, GoalTableOpts, MOST_GOALS, share_opts_same_scope};
+        use super::super::goals::{
+            GoalShare, GoalTable, GoalTableOpts, MOST_GOALS, share_opts_same_scope,
+        };
         use super::super::head_tests::cells;
         use crate::front2::asks::{AsksMet, AsksPlant};
         use blaze_drive::key::Key;
@@ -4289,42 +5609,73 @@ pub fn body_4(x: u8) -> u8 {
 
         struct Still;
         impl super::super::cost::Gauge for Still {
-            fn now_ns(&self) -> u64 { 0 }
-            fn bytes(&self) -> u64 { 0 }
+            fn now_ns(&self) -> u64 {
+                0
+            }
+            fn bytes(&self) -> u64 {
+                0
+            }
         }
 
         // The explicit argument makes the callee's sole implied T: Sized
         // obligation ground before inference. No caller has an environment.
-        let (records, sized, frame) = world_of("#![no_std]
+        let (records, sized, frame) = world_of(
+            "#![no_std]
             pub fn require_sized<T>() {}
             pub fn first() { require_sized::<u8>(); }
-            pub fn second() { require_sized::<u8>(); }");
+            pub fn second() { require_sized::<u8>(); }",
+        );
         let unused = Recorder::new();
         let impls = Some(fixture_impl_tables(records));
-        let tables = Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: &unused });
+        let tables =
+            Tables::new(TablesOpts { records, impls, lang_crates: &[CORE_AT], reads: &unused });
         let front = || -> &'static StretchFront {
-            std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(StretchFront::new(tables, ), "group front")))
+            std::boxed::Box::leak(std::boxed::Box::new(crate::must_ok(
+                StretchFront::new(tables),
+                "group front",
+            )))
         };
         let group_goals = || -> &'static dyn GoalShare {
-            std::boxed::Box::leak(std::boxed::Box::new(GoalTable::new(
-                GoalTableOpts { share: share_opts_same_scope(), most: MOST_GOALS },
-            )))
+            std::boxed::Box::leak(std::boxed::Box::new(GoalTable::new(GoalTableOpts {
+                share: share_opts_same_scope(),
+                most: MOST_GOALS,
+            })))
         };
         let heads = cells(records);
         let check = |label: &str, shared: &'static StretchFront, goals: &'static dyn GoalShare| {
-            let key = crate::must_some(heads.iter().map(|want| want.key()).find(|&k| records.name_of(k) == Some(label)), "fixture function");
+            let key = crate::must_some(
+                heads.iter().map(|want| want.key()).find(|&k| records.name_of(k) == Some(label)),
+                "fixture function",
+            );
             let task = Task {
-                planned: Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) },
+                planned: Planned {
+                    name: Name::new(Kind::BodyCheck, key.0),
+                    phase: Phase::new(Stage::Bodies, 0),
+                    source: ABSENT,
+                    file: Name::new(Kind::FileItems, ABSENT),
+                },
                 key: Key(ABSENT),
             };
-            let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&Still)));
+            let cost: &'static Cost<'static> =
+                &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&Still)));
             let mut body = BodyFrame {
-                frame, plant_drop: None, cost: Some(cost), needs: NeedsMet::First, heads: None,
-                sources: None, goals: Some(goals), prepared: None, front: Some(shared), body_scopes: None,
+                frame,
+                plant_drop: None,
+                cost: Some(cost),
+                needs: NeedsMet::First,
+                heads: None,
+                sources: None,
+                goals: Some(goals),
+                prepared: None,
+                front: Some(shared),
+                body_scopes: None,
             };
             let seed = oracle_seed(tables, &body);
             body.heads = Some(seed);
-            let got = crate::must_ok(record_body_met(tables, &task, &body, AsksMet::Once(AsksPlant::Clean)), "check sibling");
+            let got = crate::must_ok(
+                record_body_met(tables, &task, &body, AsksMet::Once(AsksPlant::Clean)),
+                "check sibling",
+            );
             assert!(!got.failed && got.typed.is_some(), "{label} must check cleanly");
             let stats = cost.spent().solve.stats;
             assert_eq!(stats.shared_hits, 0, "GoalShare must not answer {label}");
@@ -4352,8 +5703,13 @@ pub fn body_4(x: u8) -> u8 {
         assert_eq!(warm.findings, cold.findings);
         assert_eq!(warm.verdict_bytes(), cold.verdict_bytes());
         assert_eq!(warm.typed.as_deref(), cold.typed.as_deref());
-        let item = crate::front2::keys::checker_of(crate::must_some(sized, "fixture Sized")).0.to_be_bytes();
-        assert!(warm.reads.contains(&TableRead::Head { item, part: 0 }), "the proof must read Sized");
+        let item = crate::front2::keys::checker_of(crate::must_some(sized, "fixture Sized"))
+            .0
+            .to_be_bytes();
+        assert!(
+            warm.reads.contains(&TableRead::Head { item, part: 0 }),
+            "the proof must read Sized"
+        );
         assert_eq!(warm.reads.as_slice(), cold.reads.as_slice());
         assert_eq!(warm.held_heads(), cold.held_heads());
         assert_eq!(warm.locals.as_slice(), cold.locals.as_slice());
@@ -4410,10 +5766,23 @@ fn main() {}
     #[test]
     fn a_body_whose_borrows_were_refused_keeps_its_typed_record() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/kt/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "kt", dir: "/kt/", root: "/kt/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "kt",
+            dir: "/kt/",
+            root: "/kt/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -4430,21 +5799,38 @@ fn main() {}
                 })
                 .unwrap_or_else(|| panic!("missing fixture body {name}"))
         };
-        let old = |types: &crate::front2::project::BodyVerdict, borrows: &crate::front2::borrows::BorrowVerdict| types.is_clean() && borrows.findings.is_empty() && borrows.refused.is_none();
+        let old = |types: &crate::front2::project::BodyVerdict,
+                   borrows: &crate::front2::borrows::BorrowVerdict| {
+            types.is_clean() && borrows.findings.is_empty() && borrows.refused.is_none()
+        };
 
         let (types, borrows) = world.check_borrows(body("calls_soft_refused"));
         assert!(types.is_clean(), "calls_soft_refused: types whole: {types:?}");
-        assert!(matches!(borrows.refused, Some(ref r) if !matches!(r, BorrowRefused::Untyped(_))), "calls_soft_refused: borrows refused by name (D151 `Typed`): {borrows:?}");
-        assert!(matches!(types.typed, Some(Ok(_))), "calls_soft_refused: the check encoded its record");
+        assert!(
+            matches!(borrows.refused, Some(ref r) if !matches!(r, BorrowRefused::Untyped(_))),
+            "calls_soft_refused: borrows refused by name (D151 `Typed`): {borrows:?}"
+        );
+        assert!(
+            matches!(types.typed, Some(Ok(_))),
+            "calls_soft_refused: the check encoded its record"
+        );
         assert!(keeps_typed(&types), "calls_soft_refused: a `Typed` body keeps its record");
         assert!(!old(&types, &borrows), "CONTROL: the old filter kept none for it");
 
         let (types, borrows) = world.check_borrows(body("plain"));
-        assert!(matches!(types.typed, Some(Ok(_))) && keeps_typed(&types) && old(&types, &borrows), "plain: a clean body keeps its record under both: {types:?} {borrows:?}");
+        assert!(
+            matches!(types.typed, Some(Ok(_))) && keeps_typed(&types) && old(&types, &borrows),
+            "plain: a clean body keeps its record under both: {types:?} {borrows:?}"
+        );
 
         let (types, borrows) = world.check_borrows(body("mistyped"));
-        assert!(!keeps_typed(&types) && !old(&types, &borrows), "TWIN: a type error keeps no record: {types:?}");
+        assert!(
+            !keeps_typed(&types) && !old(&types, &borrows),
+            "TWIN: a type error keeps no record: {types:?}"
+        );
         assert!(types.typed.is_none(), "TWIN: no record was encoded for a type error");
-        std::println!("keeps_typed: calls_soft_refused kept (borrows refused), plain kept, mistyped none");
+        std::println!(
+            "keeps_typed: calls_soft_refused kept (borrows refused), plain kept, mistyped none"
+        );
     }
 }

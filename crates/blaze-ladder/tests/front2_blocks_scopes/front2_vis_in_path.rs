@@ -59,12 +59,19 @@ fn main() {}
 /// Checks each of `bodies` of the one-crate program `source`, handing each verdict to `see`.
 fn check_each(source: &'static str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/vis/src/main.rs";
     let files = [(root.to_owned(), source.to_owned())];
     let user = UserCrate {
-        name: "vis", dir: "/vis/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "vis",
+        dir: "/vis/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -73,7 +80,12 @@ fn check_each(source: &'static str, bodies: &[&str], see: &mut dyn FnMut(&str, &
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for &name in bodies {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        );
         let v = world.check(BodyRef::Free(key));
         see(name, &v);
     }
@@ -82,9 +94,14 @@ fn check_each(source: &'static str, bodies: &[&str], see: &mut dyn FnMut(&str, &
 #[test]
 fn a_pub_in_path_method_is_visible_under_its_path_only() {
     check_each(SOURCE, &["inside", "below", "beside"], &mut |name, v| {
-        assert!(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(), "{name}: a gap or a refusal: {v:?}");
+        assert!(
+            v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(),
+            "{name}: a gap or a refusal: {v:?}"
+        );
         if name == "beside" {
-            let [d] = v.diagnostics.as_slice() else { panic!("ORACLE: `beside` must be refused one private method: {v:?}") };
+            let [d] = v.diagnostics.as_slice() else {
+                panic!("ORACLE: `beside` must be refused one private method: {v:?}")
+            };
             assert_eq!(d.code, "E0624", "ORACLE: `beside`: {d:?}");
             println!("beside: E0624 (outside `crate::follow::driver`)");
         } else {
@@ -93,7 +110,10 @@ fn a_pub_in_path_method_is_visible_under_its_path_only() {
         }
     });
     check_each(CONTROL, &["beside"], &mut |name, v| {
-        assert!(v.is_clean() && v.reads.is_some(), "CONTROL: `{name}` with `pub(crate)` is clean: {v:?}");
+        assert!(
+            v.is_clean() && v.reads.is_some(),
+            "CONTROL: `{name}` with `pub(crate)` is clean: {v:?}"
+        );
         println!("CONTROL {name}: clean with `pub(crate)`");
     });
 }

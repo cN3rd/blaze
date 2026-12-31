@@ -2,7 +2,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-
 use crate::guard_vec;
 pub use crate::static_profile::table::{
     BodyIdentity, BodyWeight, IndirectSiteEntry, IndirectTargetCount, MAX_INDIRECT_TARGETS,
@@ -71,7 +70,6 @@ pub fn cfg_shape_digest_of(view: View<'_>) -> [u8; 32] {
 
 impl StaticProfile for ModuleBody {
     fn estimate(module: &[Self]) -> PgoSiteTable {
-
         let mut raw_sites = guard_vec(Vec::new());
         let mut raw_bodies = crate::scratch_vec(module.len());
         for mb in module {
@@ -115,11 +113,7 @@ impl StaticProfile for ModuleBody {
 impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody {
     type Error = crate::simplify::SimplifyError;
 
-    fn estimate_parallel(
-        module: &[Self],
-        runner: &R,
-    ) -> Result<PgoSiteTable, Self::Error> {
-
+    fn estimate_parallel(module: &[Self], runner: &R) -> Result<PgoSiteTable, Self::Error> {
         let per_body = runner.par_map(module.len(), |idx| {
             let mb = module.get(idx).ok_or(SimplifyError::Refused {
                 inst: 0,
@@ -155,9 +149,7 @@ impl<R: crate::lto::LtoRunner> ParallelStaticProfile<R> for ModuleBody {
                                 what: "PGO call site outside the instruction domain",
                             });
                         };
-                        {
-                            sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w })
-                        }
+                        { sites.push(SiteEntry { caller: mb.id, site_inst, weight: site_w }) }
                     }
                 }
             }
@@ -313,10 +305,7 @@ mod tests {
 
         // Encode -> decode round-trip preserves BodyIdentity metadata across restarts.
         let encoded = table.encode();
-        let decoded = must_ok_msg(
-            PgoSiteTable::decode(encoded.as_slice()),
-            "decode v3 BPG1",
-        );
+        let decoded = must_ok_msg(PgoSiteTable::decode(encoded.as_slice()), "decode v3 BPG1");
         assert_eq!(decoded.identity_entries().len(), 4);
         assert_eq!(decoded.identity_of(foo_v1).map(|i| i.cfg_shape_digest), Some(shape_foo));
 
@@ -404,8 +393,7 @@ mod tests {
         let empty = PgoSiteTable::new(&[], &[], 0);
         let decayed = table.merge_decayed(&empty, 1_000, 1_000);
         let bytes = decayed.encode();
-        let decoded =
-            must_ok_msg(PgoSiteTable::decode(&bytes), "canonical BPG1");
+        let decoded = must_ok_msg(PgoSiteTable::decode(&bytes), "canonical BPG1");
         assert_eq!(decoded.indirect_site_entries(), table.indirect_site_entries());
         assert_eq!(decoded.site_entries(), table.site_entries());
         assert_eq!(decoded.body_entries(), table.body_entries());

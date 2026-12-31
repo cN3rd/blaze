@@ -14,7 +14,6 @@
 //! - [`ensure_shelf_with`]: the exact same state machine over injectable [`ArchiveFetcher`] and
 //!   [`ArchiveUnpacker`] seams so tests prove the real code path without hitting GitHub.
 
-
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
@@ -127,9 +126,17 @@ pub enum ClangShelfError {
     /// `pins/clang.json` has no valid row or sysroot for `host`.
     Pin { host: std::string::String, detail: std::string::String },
     /// The shelf is absent and `--offline` forbids network access.
-    Offline { shelf_dir: std::string::String, host: std::string::String, digest: std::string::String },
+    Offline {
+        shelf_dir: std::string::String,
+        host: std::string::String,
+        digest: std::string::String,
+    },
     /// Built without the `clang-fetch` (`blaze-http`) feature.
-    NoFetchSupport { shelf_dir: std::string::String, host: std::string::String, url: std::string::String },
+    NoFetchSupport {
+        shelf_dir: std::string::String,
+        host: std::string::String,
+        url: std::string::String,
+    },
     /// A shelf directory already exists on disk (or was unpacked) without a required member.
     Incomplete { shelf_dir: std::string::String, member: &'static str },
     /// HTTPS fetch failed (TLS, driver, non-200 status, timeout, or transport error).
@@ -184,10 +191,16 @@ impl fmt::Display for ClangShelfError {
                 "{url}: REFUSED (D69): got {got_size} bytes with sha256 {got_sha256}, but {CLANG_PATH} pins {expected_size} bytes with sha256 {expected_sha256}; partial download removed, nothing was unpacked"
             ),
             ClangShelfError::MemberPin { member, detail } => {
-                write!(f, "pinned clang shelf member `{member}` failed verification (shelf-pins): {detail}; staging directory removed")
+                write!(
+                    f,
+                    "pinned clang shelf member `{member}` failed verification (shelf-pins): {detail}; staging directory removed"
+                )
             }
             ClangShelfError::Unpack { archive, detail } => {
-                write!(f, "unpacking verified clang archive {archive}: {detail}; staging directory removed")
+                write!(
+                    f,
+                    "unpacking verified clang archive {archive}: {detail}; staging directory removed"
+                )
             }
             ClangShelfError::Io { path, detail } => {
                 write!(f, "clang shelf {path}: {detail}")
@@ -200,7 +213,10 @@ impl core::error::Error for ClangShelfError {}
 
 /// Resolves the expected clang shelf root, digest directory, archive URL, and pin metadata for
 /// `host` under `home` from the compiled-in `pins/clang.json`. Pure (no filesystem or network IO).
-pub fn resolve_shelf_paths<'t>(home: &str, host: &'t str) -> Result<ShelfPaths<'t>, ClangShelfError> {
+pub fn resolve_shelf_paths<'t>(
+    home: &str,
+    host: &'t str,
+) -> Result<ShelfPaths<'t>, ClangShelfError> {
     resolve_shelf_paths_in_table(CLANG_JSON, home, host)
 }
 
@@ -212,7 +228,10 @@ pub fn resolve_shelf_paths_at_root<'t>(
     host: &'t str,
 ) -> Result<ShelfPaths<'t>, ClangShelfError> {
     if shelf_root.is_empty() {
-        return Err(ClangShelfError::Pin { host: host.to_owned(), detail: "empty shelf root".to_owned() });
+        return Err(ClangShelfError::Pin {
+            host: host.to_owned(),
+            detail: "empty shelf root".to_owned(),
+        });
     }
     let pin = toolchain::clang_pin(pin_table, host).map_err(|error| ClangShelfError::Pin {
         host: host.to_owned(),
@@ -225,8 +244,12 @@ pub fn resolve_shelf_paths_at_root<'t>(
     let archive_top = pin
         .name
         .strip_suffix(".tar.xz")
-        .filter(|top| !top.is_empty() && !matches!(*top, "." | "..")
-            && !top.contains(['/', '\\', ':', '*', '?', '[']) && !top.chars().any(char::is_control))
+        .filter(|top| {
+            !top.is_empty()
+                && !matches!(*top, "." | "..")
+                && !top.contains(['/', '\\', ':', '*', '?', '['])
+                && !top.chars().any(char::is_control)
+        })
         .ok_or_else(|| ClangShelfError::Pin {
             host: host.to_owned(),
             detail: std::format!("expected one literal .tar.xz archive name, got `{}`", pin.name),
@@ -238,21 +261,9 @@ pub fn resolve_shelf_paths_at_root<'t>(
     } else {
         root_trimmed.to_owned()
     };
-    let dir = if root == "/" {
-        std::format!("/{digest}")
-    } else {
-        std::format!("{root}/{digest}")
-    };
+    let dir = if root == "/" { std::format!("/{digest}") } else { std::format!("{root}/{digest}") };
     let url = std::format!("{}/{}", pin.release.trim_end_matches('/'), pin.name);
-    Ok(ShelfPaths {
-        root,
-        dir,
-        digest,
-        url,
-        archive_top: archive_top.to_owned(),
-        pin,
-        sysroot,
-    })
+    Ok(ShelfPaths { root, dir, digest, url, archive_top: archive_top.to_owned(), pin, sysroot })
 }
 
 /// Resolves the expected clang shelf paths for `host` under `home` from an explicit `pin_table`
@@ -263,7 +274,10 @@ pub fn resolve_shelf_paths_in_table<'t>(
     host: &'t str,
 ) -> Result<ShelfPaths<'t>, ClangShelfError> {
     if home.is_empty() {
-        return Err(ClangShelfError::Pin { host: host.to_owned(), detail: "empty shelf home".to_owned() });
+        return Err(ClangShelfError::Pin {
+            host: host.to_owned(),
+            detail: "empty shelf home".to_owned(),
+        });
     }
     let trimmed = home.trim_end_matches('/');
     let shelf_root = if trimmed.is_empty() && home.starts_with('/') {
@@ -283,7 +297,8 @@ pub fn shelf_complete(shelf_dir: &Path, sysroot: Sysroot) -> Result<(), &'static
     let root = fs::canonicalize(shelf_dir).map_err(|_| "bin/clang")?;
     match toolchain::shelf_missing_for(sysroot, |member| {
         let Ok(path) = fs::canonicalize(root.join(member)) else { return false };
-        path.starts_with(&root) && if member == "lib/clang" { path.is_dir() } else { path.is_file() }
+        path.starts_with(&root)
+            && if member == "lib/clang" { path.is_dir() } else { path.is_file() }
     }) {
         None => Ok(()),
         Some(missing) => Err(missing),
@@ -309,7 +324,8 @@ fn verify_shelf(
         member,
     })?;
     let root = fs::canonicalize(dir).map_err(|err| ClangShelfError::Io {
-        path: dir.display().to_string(), detail: err.to_string(),
+        path: dir.display().to_string(),
+        detail: err.to_string(),
     })?;
     let programs = shelf_pins::shelf_programs(pin_table, paths.pin.target).map_err(|err| {
         ClangShelfError::Pin { host: cat_str(&[paths.pin.target]), detail: err.to_string() }
@@ -317,14 +333,16 @@ fn verify_shelf(
     for program in ["bin/clang-23", "bin/lld", "bin/llvm-ar", "bin/llvm-nm"] {
         if !programs.iter().any(|row| row.shelf_path == program) {
             return Err(ClangShelfError::MemberPin {
-                member: program.to_owned(), detail: "missing executable pin".to_owned(),
+                member: program.to_owned(),
+                detail: "missing executable pin".to_owned(),
             });
         }
     }
     let mut rebuilt_alias = false;
     for row in programs.iter().copied() {
         let failed = |err: io::Error| ClangShelfError::MemberPin {
-            member: cat_str(&[row.member]), detail: std::format!("reading `{}`: {err}", row.shelf_path),
+            member: cat_str(&[row.member]),
+            detail: std::format!("reading `{}`: {err}", row.shelf_path),
         };
         let member = fs::canonicalize(root.join(row.shelf_path)).map_err(failed)?;
         if !member.starts_with(&root) {
@@ -343,11 +361,14 @@ fn verify_shelf(
         };
         for &alias in aliases {
             let error = |err: io::Error| ClangShelfError::MemberPin {
-                member: alias.to_owned(), detail: err.to_string(),
+                member: alias.to_owned(),
+                detail: err.to_string(),
             };
             let path = root.join(alias);
             let optional = !toolchain::shelf_members_for(paths.sysroot).contains(&alias);
-            if optional && matches!(fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound) {
+            if optional
+                && matches!(fs::symlink_metadata(&path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            {
                 continue;
             }
             // Some unpackers materialize link entries as regular files. Only
@@ -361,7 +382,10 @@ fn verify_shelf(
                 #[cfg(unix)]
                 {
                     let target = row.shelf_path.strip_prefix("bin/").ok_or_else(|| {
-                        error(io::Error::new(io::ErrorKind::InvalidData, "alias target outside bin"))
+                        error(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "alias target outside bin",
+                        ))
                     })?;
                     std::os::unix::fs::symlink(target, &path).map_err(error)?;
                 }
@@ -371,7 +395,10 @@ fn verify_shelf(
             }
             let resolved = fs::canonicalize(path).map_err(error)?;
             if !resolved.starts_with(&root) {
-                return Err(error(io::Error::new(io::ErrorKind::InvalidData, "alias leaves shelf")));
+                return Err(error(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "alias leaves shelf",
+                )));
             }
             if resolved != member {
                 let (_, digest) = hash_file(&resolved).map_err(error)?;
@@ -494,12 +521,14 @@ fn detect_tar_flavor(tar_bin: &str) -> Result<TarFlavor, OwnedStr> {
     }
     // The unused suffix is zeroed and cannot match a flavor name.
     let text = std::string::String::from_utf8_lossy(&out);
-    Ok(*TAR_FLAVOR.get_or_init(|| if text.contains("GNU tar") {
-        TarFlavor::Gnu
-    } else if text.contains("bsdtar") || text.contains("libarchive") {
-        TarFlavor::Bsd
-    } else {
-        TarFlavor::Unknown
+    Ok(*TAR_FLAVOR.get_or_init(|| {
+        if text.contains("GNU tar") {
+            TarFlavor::Gnu
+        } else if text.contains("bsdtar") || text.contains("libarchive") {
+            TarFlavor::Bsd
+        } else {
+            TarFlavor::Unknown
+        }
     }))
 }
 
@@ -539,7 +568,9 @@ impl ArchiveUnpacker for TarXzUnpacker {
         }
         let flavor = detect_tar_flavor(tar_bin)?;
         // Extract versioned Linux .so symlink chains in a single pass when supported.
-        let expand = |member: &OwnedStr| matches!(flavor, TarFlavor::Gnu | TarFlavor::Bsd) && member.ends_with(".so");
+        let expand = |member: &OwnedStr| {
+            matches!(flavor, TarFlavor::Gnu | TarFlavor::Bsd) && member.ends_with(".so")
+        };
 
         #[expect(
             clippy::disallowed_methods,
@@ -550,18 +581,17 @@ impl ArchiveUnpacker for TarXzUnpacker {
         // not be applied twice, nor should tar interpret a colon as a remote host.
         let archive = fs::canonicalize(archive_path)
             .map_err(|err| std::format!("resolving archive {}: {err}", archive_path.display()))?;
-        cmd.current_dir(stage_dir).env_remove("TAR_OPTIONS")
-            .env_remove("XZ_DEFAULTS").env_remove("XZ_OPT");
+        cmd.current_dir(stage_dir)
+            .env_remove("TAR_OPTIONS")
+            .env_remove("XZ_DEFAULTS")
+            .env_remove("XZ_OPT");
         if flavor == TarFlavor::Gnu {
             cmd.arg("--force-local");
         }
         if flavor == TarFlavor::Gnu && members.iter().any(expand) {
             cmd.arg("--wildcards");
         }
-        cmd.arg("-xJf")
-            .arg(archive)
-            .arg("--strip-components=1")
-            .arg("--");
+        cmd.arg("-xJf").arg(archive).arg("--strip-components=1").arg("--");
         for member in members {
             if expand(member) {
                 cmd.arg(std::format!("{member}*"));
@@ -574,9 +604,8 @@ impl ArchiveUnpacker for TarXzUnpacker {
             // Waiting before draining piped diagnostics can block tar on a full pipe.
             .stderr(Stdio::inherit());
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|err| std::format!("failed to start `{tar_bin}`: {err}"))?;
+        let mut child =
+            cmd.spawn().map_err(|err| std::format!("failed to start `{tar_bin}`: {err}"))?;
 
         let status = wait_tar(&mut child, "clang_shelf.tar_unpack", UNPACK_DEADLINE)?;
         if status.success() {
@@ -611,19 +640,23 @@ impl ArchiveFetcher for HttpArchiveFetcher<'_> {
             .timeout_connect(Some(Duration::from_secs(60)))
             .build()
             .into();
-        let mut answer = agent.get(url).call().map_err(|error| std::format!("GET {url}: {error}"))?;
+        let mut answer =
+            agent.get(url).call().map_err(|error| std::format!("GET {url}: {error}"))?;
         let mut body = answer.body_mut().with_config().limit(expected_size).reader();
         let mut buffer = std::vec![0u8; 1 << 16];
         let mut got: u64 = 0;
         let mut last_reported: u64 = 0;
         loop {
-            let read = body.read(&mut buffer).map_err(|error| std::format!("GET {url}: {error}"))?;
+            let read =
+                body.read(&mut buffer).map_err(|error| std::format!("GET {url}: {error}"))?;
             if read == 0 {
                 break;
             }
             let chunk = buffer.get(..read).ok_or_else(|| "short read buffer".to_owned())?;
             let count = u64::try_from(read).map_err(|err| err.to_string())?;
-            got = got.checked_add(count).ok_or_else(|| "archive progress byte count overflow".to_owned())?;
+            got = got
+                .checked_add(count)
+                .ok_or_else(|| "archive progress byte count overflow".to_owned())?;
             sink(chunk)?;
             if got >= last_reported.saturating_add(REPORT_STEP) {
                 if let Some(progress) = self.on_progress.as_deref_mut() {
@@ -676,7 +709,8 @@ impl Drop for RemoveDirOnDrop {
 // Drop cannot propagate an error or panic if stderr itself is closed.
 fn report_cleanup(path: &Path, err: io::Error) {
     if err.kind() != io::ErrorKind::NotFound {
-        let _ = writeln!(io::stderr(), "removing temporary clang shelf path {}: {err}", path.display());
+        let _ =
+            writeln!(io::stderr(), "removing temporary clang shelf path {}: {err}", path.display());
     }
 }
 
@@ -807,7 +841,10 @@ fn with_fetcher(
 /// Streams `url` into `<incoming_dir>/<stem>.<pid>.<seq>.tar.xz.part`, verifying exact SHA-256
 /// (and exact byte size when `exact_size` is `Some`, otherwise bounded by `max_size`) BEFORE
 /// returning the verified partial archive path and drop guard.
-#[expect(clippy::too_many_arguments, reason = "internal verified-archive download seam shared by clang shelf and cross-sysroots")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal verified-archive download seam shared by clang shelf and cross-sysroots"
+)]
 fn download_verified_archive(
     incoming_dir: &Path,
     stem: &str,
@@ -826,14 +863,12 @@ fn download_verified_archive(
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let part_path = incoming_dir.join(std::format!("{stem}.{pid}.{seq}.tar.xz.part"));
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&part_path)
-        .map_err(|err| ClangShelfError::Io {
+    let file = OpenOptions::new().write(true).create_new(true).open(&part_path).map_err(|err| {
+        ClangShelfError::Io {
             path: part_path.display().to_string(),
             detail: std::format!("create partial archive: {err}"),
-        })?;
+        }
+    })?;
     let part_guard = RemoveFileOnDrop(part_path.clone());
     let mut writer = BufWriter::with_capacity(WRITE_BUF_BYTES, file);
     let mut sha = crate::Sha256::new();
@@ -854,7 +889,8 @@ fn download_verified_archive(
             exceeded_size = true;
             return Err(std::format!(
                 "response exceeded pinned size {} bytes (got at least {} bytes)",
-                max_size, got_size
+                max_size,
+                got_size
             ));
         }
         if let Err(err) = writer.write_all(chunk) {
@@ -911,7 +947,10 @@ fn download_verified_archive(
     Ok((part_guard, part_path, got_size))
 }
 
-fn create_stage_dir(root: &Path, stem: &str) -> Result<(PathBuf, RemoveDirOnDrop), ClangShelfError> {
+fn create_stage_dir(
+    root: &Path,
+    stem: &str,
+) -> Result<(PathBuf, RemoveDirOnDrop), ClangShelfError> {
     let seq = STAGE_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let stage_path = root.join(std::format!(".stage-{stem}.{pid}.{seq}"));
@@ -1045,25 +1084,19 @@ pub fn ensure_shelf_with(
         members
     };
 
-    unpacker
-        .unpack(&archive_path, &stage_path, archive_members.as_slice())
-        .map_err(|detail| ClangShelfError::Unpack {
-            archive: archive_path.display().to_string(),
-            detail,
-        })?;
+    unpacker.unpack(&archive_path, &stage_path, archive_members.as_slice()).map_err(|detail| {
+        ClangShelfError::Unpack { archive: archive_path.display().to_string(), detail }
+    })?;
 
     // 5b. Follow and extract any dangling symlink targets within the archive (e.g.
     //     `lib/libclang.so -> libclang.so.23.1 -> libclang.so.23.1.4` when an unpacker did not
     //     expand wildcards or a symlink targets a different name), refusing escaping targets or
     //     cycles loudly so no extracted symlink in the published shelf is ever dangling.
-    ({
-        resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker)
-    }).map_err(
-        |detail| ClangShelfError::Unpack {
+    ({ resolve_dangling_symlinks(&archive_path, &stage_path, &paths.archive_top, unpacker) })
+        .map_err(|detail| ClangShelfError::Unpack {
             archive: archive_path.display().to_string(),
             detail,
-        },
-    )?;
+        })?;
 
     verify_shelf(ShelfSource::Staging(&stage_path), pin_table, paths)?;
 
@@ -1088,9 +1121,11 @@ pub fn ensure_shelf_with(
                 let ld_lld = stage_path.join("bin/ld.lld");
                 let lld = stage_path.join("bin/lld");
                 if !path_exists_no_follow(&ld_lld) {
-                    std::os::unix::fs::symlink("lld", &ld_lld).map_err(|err| ClangShelfError::Io {
-                        path: ld_lld.display().to_string(),
-                        detail: std::format!("linking {}: {err}", lld.display()),
+                    std::os::unix::fs::symlink("lld", &ld_lld).map_err(|err| {
+                        ClangShelfError::Io {
+                            path: ld_lld.display().to_string(),
+                            detail: std::format!("linking {}: {err}", lld.display()),
+                        }
                     })?;
                 }
             }
@@ -1107,10 +1142,7 @@ pub fn ensure_shelf_with(
 /// `lib/libclang.so`), returning the normalized forward-slash archive-relative path (such as
 /// `lib/libclang.so.23.1`). Refuses absolute paths and `..` traversals that escape the staging
 /// directory root.
-fn resolve_stage_symlink_target(
-    link_rel: &Path,
-    target: &Path,
-) -> Result<OwnedStr, OwnedStr> {
+fn resolve_stage_symlink_target(link_rel: &Path, target: &Path) -> Result<OwnedStr, OwnedStr> {
     if target.is_absolute() {
         return Err(std::format!(
             "extracted symlink `{}` points to absolute target `{}` outside the archive",
@@ -1123,7 +1155,10 @@ fn resolve_stage_symlink_target(
         for comp in parent.components() {
             if let Component::Normal(seg) = comp {
                 let s = seg.to_str().ok_or_else(|| {
-                    std::format!("non-UTF-8 directory component in symlink `{}`", link_rel.display())
+                    std::format!(
+                        "non-UTF-8 directory component in symlink `{}`",
+                        link_rel.display()
+                    )
                 })?;
                 parts.push(s);
             }
@@ -1175,9 +1210,8 @@ fn resolve_stage_symlink_target(
 #[cfg(test)]
 #[test]
 fn staged_library_links_resolve_to_literal_members_only() {
-    let resolve = |target: &str| {
-        resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target))
-    };
+    let resolve =
+        |target: &str| resolve_stage_symlink_target(Path::new("lib/alias"), Path::new(target));
     assert_eq!(resolve("../bin/clang").as_deref(), Ok("bin/clang"));
     for target in ["../../outside", "/outside", "C:other", "lib*.so", "name\n", "a\0b"] {
         assert!(resolve(target).is_err(), "{target:?}");
@@ -1187,9 +1221,7 @@ fn staged_library_links_resolve_to_literal_members_only() {
 /// Walks `stage_dir` deterministically (without following symlinked directories) and returns
 /// `(link_rel, resolved_target_rel)` for every symlink missing its target.
 /// Other resolution failures cannot be repaired by extracting more members.
-fn collect_dangling_symlinks(
-    stage_dir: &Path,
-) -> Result<Vec<(OwnedStr, OwnedStr)>, OwnedStr> {
+fn collect_dangling_symlinks(stage_dir: &Path) -> Result<Vec<(OwnedStr, OwnedStr)>, OwnedStr> {
     let root = fs::canonicalize(stage_dir)
         .map_err(|err| std::format!("resolving {}: {err}", stage_dir.display()))?;
     let mut dangling = Vec::new();
@@ -1212,10 +1244,12 @@ fn collect_dangling_symlinks(
             let entry = entry.map_err(|err| {
                 std::format!("reading staged directory `{}`: {err}", abs_dir.display())
             })?;
-            entries_left = entries_left.checked_sub(1)
-                .ok_or_else(|| std::format!("staged clang shelf exceeds {MAX_SHELF_ENTRIES} entries"))?;
+            entries_left = entries_left.checked_sub(1).ok_or_else(|| {
+                std::format!("staged clang shelf exceeds {MAX_SHELF_ENTRIES} entries")
+            })?;
             let name = entry.file_name();
-            bytes_left = bytes_left.checked_sub(rel_dir.as_os_str().len())
+            bytes_left = bytes_left
+                .checked_sub(rel_dir.as_os_str().len())
                 .and_then(|left| left.checked_sub(name.len() + 1))
                 .ok_or_else(path_limit)?;
             names.push(name);
@@ -1239,15 +1273,22 @@ fn collect_dangling_symlinks(
                 bytes_left = bytes_left.checked_sub(target_rel.len()).ok_or_else(path_limit)?;
                 match fs::canonicalize(&abs_path) {
                     Ok(path) if path.starts_with(&root) => {}
-                    Ok(path) => return Err(std::format!(
-                        "symlink `{}` escapes the shelf root via `{}`", rel_path.display(), path.display()
-                    )),
+                    Ok(path) => {
+                        return Err(std::format!(
+                            "symlink `{}` escapes the shelf root via `{}`",
+                            rel_path.display(),
+                            path.display()
+                        ));
+                    }
                     Err(err) if err.kind() == io::ErrorKind::NotFound => {
                         dangling.push((rel_path.to_string_lossy().into_owned(), target_rel));
                     }
-                    Err(err) => return Err(std::format!(
-                        "resolving symlink `{}` (possible cycle): {err}", rel_path.display()
-                    )),
+                    Err(err) => {
+                        return Err(std::format!(
+                            "resolving symlink `{}` (possible cycle): {err}",
+                            rel_path.display()
+                        ));
+                    }
                 }
             } else if sym_meta.file_type().is_dir() {
                 dirs.push(rel_path);
@@ -1286,9 +1327,12 @@ fn resolve_dangling_symlinks(
         let mut bytes_left = MAX_SHELF_PATH_BYTES;
         let mut archive_targets = Vec::new();
         for target_rel in missing {
-            bytes_left = bytes_left.checked_sub(archive_top.len())
+            bytes_left = bytes_left
+                .checked_sub(archive_top.len())
                 .and_then(|left| left.checked_sub(target_rel.len() + 1))
-                .ok_or_else(|| std::format!("archive targets exceed {MAX_SHELF_PATH_BYTES} bytes"))?;
+                .ok_or_else(|| {
+                    std::format!("archive targets exceed {MAX_SHELF_PATH_BYTES} bytes")
+                })?;
             if !requested.insert(target_rel.clone()) {
                 return Err(std::format!(
                     "symlink target `{target_rel}` remained missing after extraction from archive"
@@ -1379,17 +1423,28 @@ pub fn resolve_cross_sysroot_paths_in_table<'t>(
     target: &'t str,
 ) -> Result<CrossSysrootPaths<'t>, ClangShelfError> {
     if home.is_empty() {
-        return Err(ClangShelfError::Pin { host: target.to_owned(), detail: "empty sysroot home".to_owned() });
+        return Err(ClangShelfError::Pin {
+            host: target.to_owned(),
+            detail: "empty sysroot home".to_owned(),
+        });
     }
-    let pin = toolchain::cross_sysroot_pin(pin_table, target).map_err(|error| ClangShelfError::Pin {
-        host: cat_str(&[target]),
-        detail: cat_str(&[CLANG_PATH, ": invalid cross_sysroots entry for ", target, " (", match error {
-            toolchain::PinError::NoRow { .. } => "no row",
-            toolchain::PinError::Malformed { field, .. } => field,
-            toolchain::PinError::NoSysroot { .. } => "no sysroot",
-            toolchain::PinError::NoVersion => "no version",
-        }, ")"]),
-    })?;
+    let pin =
+        toolchain::cross_sysroot_pin(pin_table, target).map_err(|error| ClangShelfError::Pin {
+            host: cat_str(&[target]),
+            detail: cat_str(&[
+                CLANG_PATH,
+                ": invalid cross_sysroots entry for ",
+                target,
+                " (",
+                match error {
+                    toolchain::PinError::NoRow { .. } => "no row",
+                    toolchain::PinError::Malformed { field, .. } => field,
+                    toolchain::PinError::NoSysroot { .. } => "no sysroot",
+                    toolchain::PinError::NoVersion => "no version",
+                },
+                ")",
+            ]),
+        })?;
     let url = pin.url.ok_or_else(|| ClangShelfError::Pin {
         host: cat_str(&[target]),
         detail: cat_str(&[CLANG_PATH, ": `cross_sysroots.", target, "` has no pinned `url`"]),
@@ -1452,8 +1507,10 @@ fn sysroot_stamp(path: &Path) -> io::Result<Option<[u8; 32]>> {
         return Err(invalid());
     }
     let bytes = crate::include_reads::read_bytes(file, &meta)?;
-    let hex = if archive { bytes.strip_suffix(b"\n").ok_or_else(invalid)? } else { bytes.as_slice() };
-    crate::native_facts::lower32(hex).map(Some)
+    let hex =
+        if archive { bytes.strip_suffix(b"\n").ok_or_else(invalid)? } else { bytes.as_slice() };
+    crate::native_facts::lower32(hex)
+        .map(Some)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
 }
 
@@ -1472,7 +1529,11 @@ fn has_sysroot_marker(dir: &Path, marker: &str) -> io::Result<bool> {
         && fs::canonicalize(file)?.starts_with(fs::canonicalize(dir)?))
 }
 
-pub(crate) fn probe_cross_sysroot(dir: &Path, marker: &str, expected_archive: [u8; 32]) -> SysrootReady {
+pub(crate) fn probe_cross_sysroot(
+    dir: &Path,
+    marker: &str,
+    expected_archive: [u8; 32],
+) -> SysrootReady {
     match has_sysroot_marker(dir, marker) {
         Ok(true) => {}
         Ok(false) => return SysrootReady::MissingMarker,
@@ -1516,7 +1577,10 @@ pub fn ensure_cross_sysroot_with(
     let sysroot_root = Path::new(&paths.root);
     if paths.root.is_empty()
         || paths.target.is_empty()
-        || !paths.target.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        || !paths
+            .target
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
         || matches!(paths.target, "." | "..")
         || sysroot_dir != sysroot_root.join(paths.target)
         || paths.digest != hex_sha256(&paths.sha256)
@@ -1587,12 +1651,10 @@ pub fn ensure_cross_sysroot_with(
 
     // 4. Unpack the verified archive into a unique staging directory (auto-removed on error/race).
     let (stage_path, stage_guard) = create_stage_dir(sysroot_root, &stem)?;
-    unpacker
-        .unpack(&part_path, &stage_path, &[])
-        .map_err(|detail| ClangShelfError::Unpack {
-            archive: cat_str(&[part_path.to_str().unwrap_or(paths.url)]),
-            detail,
-        })?;
+    unpacker.unpack(&part_path, &stage_path, &[]).map_err(|detail| ClangShelfError::Unpack {
+        archive: cat_str(&[part_path.to_str().unwrap_or(paths.url)]),
+        detail,
+    })?;
 
     // 5. Verify expected marker exists inside the unpacked staging dir, then write archive stamp.
     if !has_sysroot_marker(&stage_path, paths.marker).map_err(|err| ClangShelfError::Unpack {
@@ -1601,7 +1663,11 @@ pub fn ensure_cross_sysroot_with(
     })? {
         return Err(ClangShelfError::Unpack {
             archive: cat_str(&[part_path.to_str().unwrap_or(paths.url)]),
-            detail: cat_str(&["unpacked sysroot archive is missing expected marker `", paths.marker, "`"]),
+            detail: cat_str(&[
+                "unpacked sysroot archive is missing expected marker `",
+                paths.marker,
+                "`",
+            ]),
         });
     }
     let stamp_path = stage_path.join(SYSROOT_ARCHIVE_STAMP);
@@ -1616,14 +1682,16 @@ pub fn ensure_cross_sysroot_with(
     let tree_stamp = stage_path.join(SYSROOT_TREE_STAMP);
     let pending_receipt = stage_path.join(".blaze-install-receipt");
     let save_tree = || -> io::Result<()> {
-        let path = stage_path.to_str().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+        let path =
+            stage_path.to_str().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
         let digest = crate::native_setting::installed_digest(path, paths.marker)?;
         let body = hex_sha256(&digest);
         File::create_new(&tree_stamp)?.write_all(body.as_bytes())?;
         File::create_new(&pending_receipt)?.write_all(body.as_bytes())
     };
     save_tree().map_err(|err| ClangShelfError::Io {
-        path: tree_stamp.display().to_string(), detail: err.to_string(),
+        path: tree_stamp.display().to_string(),
+        detail: err.to_string(),
     })?;
 
     // The observation before the download cannot authorize moving the current tree.
@@ -1633,8 +1701,13 @@ pub fn ensure_cross_sysroot_with(
         path: lock_path.display().to_string(),
         detail: std::format!("locking sysroot publication: {err}"),
     };
-    let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false)
-        .open(&lock_path).map_err(lock_error)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(lock_error)?;
     lock.lock().map_err(lock_error)?;
     let mut displaced = None;
     if path_exists_no_follow(sysroot_dir) {
@@ -1642,17 +1715,26 @@ pub fn ensure_cross_sysroot_with(
             SysrootReady::Ready(_) | SysrootReady::Unmanaged => {
                 return Ok(EnsureOutcome::Raced { shelf_dir: paths.dir.clone() });
             }
-            SysrootReady::MissingMarker => return Err(ClangShelfError::Io {
-                path: paths.dir.clone(),
-                detail: std::format!("missing sysroot marker `{}` at publication", paths.marker),
-            }),
-            SysrootReady::ReadStampFailed(err) => return Err(ClangShelfError::Io {
-                path: paths.dir.clone(),
-                detail: std::format!("reading sysroot stamp at publication: {err}"),
-            }),
+            SysrootReady::MissingMarker => {
+                return Err(ClangShelfError::Io {
+                    path: paths.dir.clone(),
+                    detail: std::format!(
+                        "missing sysroot marker `{}` at publication",
+                        paths.marker
+                    ),
+                });
+            }
+            SysrootReady::ReadStampFailed(err) => {
+                return Err(ClangShelfError::Io {
+                    path: paths.dir.clone(),
+                    detail: std::format!("reading sysroot stamp at publication: {err}"),
+                });
+            }
             SysrootReady::Stale => {
                 let old = sysroot_root.join(std::format!(
-                    ".stale-{stem}.{}.{}", std::process::id(), STAGE_SEQ.fetch_add(1, Ordering::Relaxed)
+                    ".stale-{stem}.{}.{}",
+                    std::process::id(),
+                    STAGE_SEQ.fetch_add(1, Ordering::Relaxed)
                 ));
                 fs::rename(sysroot_dir, &old).map_err(|err| ClangShelfError::Io {
                     path: paths.dir.clone(),
@@ -1668,9 +1750,14 @@ pub fn ensure_cross_sysroot_with(
             path: receipt.display().to_string(),
             detail: std::format!("publishing verified sysroot digest: {err}"),
         })
-        .and_then(|()| publish_stage_dir(&stage_path, stage_guard, sysroot_dir, &paths.dir, got_size, |dir| {
-            matches!(probe_cross_sysroot(dir, paths.marker, paths.sha256), SysrootReady::Ready(_))
-        }));
+        .and_then(|()| {
+            publish_stage_dir(&stage_path, stage_guard, sysroot_dir, &paths.dir, got_size, |dir| {
+                matches!(
+                    probe_cross_sysroot(dir, paths.marker, paths.sha256),
+                    SysrootReady::Ready(_)
+                )
+            })
+        });
     if let Some(old) = displaced {
         if let Err(publish_err) = &result {
             fs::rename(&old, sysroot_dir).map_err(|err| ClangShelfError::Io {
@@ -1688,13 +1775,20 @@ pub fn ensure_cross_sysroot_with(
 fn hash_file(path: &Path) -> io::Result<(u64, [u8; 32])> {
     let (file, meta) = crate::include_reads::open_artifact(path)?;
     if meta.len() > MAX_SHA256_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "file exceeds SHA-256 length limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "file exceeds SHA-256 length limit",
+        ));
     }
     let mut file = file.take(meta.len() + 1);
     let mut sha = crate::Sha256::new();
     let mut buf = {
         let mut buf = Vec::new();
-        { let len = HASH_BUF_BYTES; buf.try_reserve(len.saturating_sub(buf.len())).map(|()| buf.resize(len, 0u8)) }.map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
+        {
+            let len = HASH_BUF_BYTES;
+            buf.try_reserve(len.saturating_sub(buf.len())).map(|()| buf.resize(len, 0u8))
+        }
+        .map_err(|err| io::Error::new(io::ErrorKind::OutOfMemory, err))?;
         buf
     };
     loop {

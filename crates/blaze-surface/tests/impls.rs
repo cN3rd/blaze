@@ -27,16 +27,15 @@ use core::fmt;
 
 use blaze_format::Aligned;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
+use blaze_sim::{Broke, Config, Tape, Verdict};
 use blaze_surface::impls::{
     BucketKey, BucketView, CrateFlags, CrateGraphView, CrateImpls, CrateIndex, CrateInput,
-    DepInput, DirectoryView, EdgeFlags, Edition, ImplFlags, ImplIndexError, ImplRead,
-    ImplRecords, ImplRow,
-    Incoherent, IntWidth, LangError, LangItem, LangItemsError, LangItemsView, LangName,
-    LangNameError, LangRead, LangRecords,
-    Mutability, NoImplsOfView, RecordKind, SelfShape, Shape, build_crate_graph, build_impl_index,
-    build_lang_items, candidates, inherent_candidates, lang_item,
+    DepInput, DirectoryView, EdgeFlags, Edition, ImplFlags, ImplIndexError, ImplRead, ImplRecords,
+    ImplRow, Incoherent, IntWidth, LangError, LangItem, LangItemsError, LangItemsView, LangName,
+    LangNameError, LangRead, LangRecords, Mutability, NoImplsOfView, RecordKind, SelfShape, Shape,
+    build_crate_graph, build_impl_index, build_lang_items, candidates, inherent_candidates,
+    lang_item,
 };
-use blaze_sim::{Broke, Config, Tape, Verdict};
 
 const TRAITS: usize = 3;
 const ADTS: usize = 3;
@@ -141,22 +140,50 @@ impl World {
         if tape.one_in(6, "unread") {
             let why = u8::try_from(tape.below(10, "why")).map_err(harness)?;
             return Ok(match tape.below(4, "unread kind") {
-                0 => ImplRow { impl_, trait_: None, shape: SelfShape::BLANKET, flags: ImplFlags::BLIND.with_why(why), header },
+                0 => ImplRow {
+                    impl_,
+                    trait_: None,
+                    shape: SelfShape::BLANKET,
+                    flags: ImplFlags::BLIND.with_why(why),
+                    header,
+                },
                 1 => {
                     let shape = match tape.coin("unread shape read") {
                         true => self.draw_filed_shape(tape, &members),
                         false => SelfShape::BLANKET,
                     };
                     let bare = if tape.coin("bare") { ImplFlags::BARE } else { ImplFlags::NONE };
-                    ImplRow { impl_, trait_: None, shape, flags: ImplFlags::TRAIT_UNREAD.union(bare).with_why(why), header }
+                    ImplRow {
+                        impl_,
+                        trait_: None,
+                        shape,
+                        flags: ImplFlags::TRAIT_UNREAD.union(bare).with_why(why),
+                        header,
+                    }
                 }
                 2 => {
                     let trait_crate = members[tape.index(members.len(), "trait crate")];
                     let trait_ = self.trait_of(trait_crate, tape.index(TRAITS, "trait"));
-                    let flags = if tape.coin("no type") { ImplFlags::SELF_NO_TYPE } else { ImplFlags::SELF_UNREAD };
-                    ImplRow { impl_, trait_: Some(trait_), shape: SelfShape::BLANKET, flags, header }
+                    let flags = if tape.coin("no type") {
+                        ImplFlags::SELF_NO_TYPE
+                    } else {
+                        ImplFlags::SELF_UNREAD
+                    };
+                    ImplRow {
+                        impl_,
+                        trait_: Some(trait_),
+                        shape: SelfShape::BLANKET,
+                        flags,
+                        header,
+                    }
                 }
-                _ => ImplRow { impl_, trait_: None, shape: SelfShape::BLANKET, flags: ImplFlags::SELF_UNREAD, header },
+                _ => ImplRow {
+                    impl_,
+                    trait_: None,
+                    shape: SelfShape::BLANKET,
+                    flags: ImplFlags::SELF_UNREAD,
+                    header,
+                },
             });
         }
         if tape.one_in(4, "inherent") {
@@ -224,7 +251,8 @@ fn draw_world(tape: &Tape) -> Result<World, Broke> {
     }
     for krate in 0..n {
         let count = tape.index(7, "impls");
-        let rows = (0..count).map(|at| world.draw_impl(tape, krate, at)).collect::<Result<Vec<_>, _>>()?;
+        let rows =
+            (0..count).map(|at| world.draw_impl(tape, krate, at)).collect::<Result<Vec<_>, _>>()?;
         world.impls.push(rows);
     }
     Ok(world)
@@ -271,10 +299,7 @@ fn index_of(graph: &CrateGraphView<'_>, key: CrateItemKey) -> Result<CrateIndex,
 }
 
 /// Release the index's bucket and refusal vectors even when an oracle returns early.
-fn test_index(
-    krate: CrateItemKey,
-    rows: &[ImplRow],
-) -> Result<CrateImpls, ImplIndexError> {
+fn test_index(krate: CrateItemKey, rows: &[ImplRow]) -> Result<CrateImpls, ImplIndexError> {
     let index = build_impl_index(krate, rows)?;
     Ok(index)
 }
@@ -292,7 +317,11 @@ impl Records {
         Records {
             no_impls_of: Aligned::copy_from(&built.no_impls_of),
             directory: Aligned::copy_from(&built.directory),
-            buckets: built.buckets.iter().map(|it| (it.id, Aligned::copy_from(&it.bytes))).collect(),
+            buckets: built
+                .buckets
+                .iter()
+                .map(|it| (it.id, Aligned::copy_from(&it.bytes)))
+                .collect(),
             lang_items: None,
         }
     }
@@ -470,8 +499,12 @@ fn draw_lookup(world: &World, tape: &Tape) -> Lookup {
     let from = tape.index(world.len(), "from");
     let trait_crate = tape.index(world.len(), "goal trait crate");
     // Half the time a trait an impl of the asking crate's closure has: a likely hit.
-    let filed: Vec<ItemKey> =
-        world.members(from).iter().flat_map(|&at| &world.impls[at]).filter_map(|row| row.trait_).collect();
+    let filed: Vec<ItemKey> = world
+        .members(from)
+        .iter()
+        .flat_map(|&at| &world.impls[at])
+        .filter_map(|row| row.trait_)
+        .collect();
     let trait_ = match tape.pick(&filed, "filed trait") {
         Some(&trait_) if tape.coin("filed") => trait_,
         Some(_) | None => world.trait_of(trait_crate, tape.index(TRAITS, "goal trait")),
@@ -553,7 +586,9 @@ fn a_miss_reads_no_bucket_and_every_read_is_noted() {
                 .collect();
             for read in &accessed {
                 if !noted_reads.contains(read) {
-                    return Err(Broke::Oracle(format!("the read {read:?} was not noted: {noted:?}")));
+                    return Err(Broke::Oracle(format!(
+                        "the read {read:?} was not noted: {noted:?}"
+                    )));
                 }
             }
             for &krate in &world.keys {
@@ -569,7 +604,10 @@ fn a_miss_reads_no_bucket_and_every_read_is_noted() {
                 if accessed.iter().any(|it| it.1 == RecordKind::Bucket) {
                     return Err(Broke::Oracle(format!("a miss read a bucket: {accessed:?}")));
                 }
-                if noted.iter().any(|read| matches!(read, ImplRead::Directory { found: Some(_), .. })) {
+                if noted
+                    .iter()
+                    .any(|read| matches!(read, ImplRead::Directory { found: Some(_), .. }))
+                {
                     return Err(Broke::Oracle(format!("a miss found a bucket: {noted:?}")));
                 }
             }
@@ -612,7 +650,9 @@ fn an_inherent_const_impl_is_filed_and_a_refused_impl_fails_alone() -> Result<()
         let bytes = Aligned::copy_from(&bucket.bytes);
         let view = BucketView::read(&bytes).map_err(harness)?;
         for at in 0..view.len() {
-            filed.push(view.row(at).ok_or_else(|| harness("missing row in range"))?.map_err(harness)?);
+            filed.push(
+                view.row(at).ok_or_else(|| harness("missing row in range"))?.map_err(harness)?,
+            );
         }
     }
     assert!(filed.contains(&const_inherent), "{filed:?}");
@@ -645,7 +685,8 @@ fn unread_rows_are_filed_and_read_flags_that_clash_are_refused() -> Result<(), B
     let blind = row(0, None, SelfShape::BLANKET, ImplFlags::BLIND.with_why(3));
     let unread_at = row(1, None, adt, ImplFlags::TRAIT_UNREAD.union(ImplFlags::BARE).with_why(2));
     let self_unread = row(2, None, SelfShape::BLANKET, ImplFlags::SELF_UNREAD);
-    let no_type = row(3, Some(tr), SelfShape::BLANKET, ImplFlags::SELF_NO_TYPE.union(ImplFlags::BARE));
+    let no_type =
+        row(3, Some(tr), SelfShape::BLANKET, ImplFlags::SELF_NO_TYPE.union(ImplFlags::BARE));
     let refused = [
         row(4, Some(tr), SelfShape::BLANKET, ImplFlags::BLIND),
         row(5, Some(tr), SelfShape::BLANKET, ImplFlags::SELF_UNREAD.union(ImplFlags::SELF_NO_TYPE)),
@@ -658,8 +699,10 @@ fn unread_rows_are_filed_and_read_flags_that_clash_are_refused() -> Result<(), B
     let mut rows = vec![blind, unread_at, self_unread, no_type, param];
     rows.extend(refused);
     let built = test_index(krate, &rows).map_err(harness)?;
-    let mut expected: Vec<ImplIndexError> =
-        refused.iter().map(|it| ImplIndexError::ReadFlags { impl_: it.impl_, flags: it.flags }).collect();
+    let mut expected: Vec<ImplIndexError> = refused
+        .iter()
+        .map(|it| ImplIndexError::ReadFlags { impl_: it.impl_, flags: it.flags })
+        .collect();
     expected.push(ImplIndexError::InherentBlanket { impl_: param.impl_ });
     let mut got: Vec<ImplIndexError> = built.refused.iter().copied().collect();
     got.sort_by_key(|it| format!("{it:?}"));
@@ -674,7 +717,11 @@ fn unread_rows_are_filed_and_read_flags_that_clash_are_refused() -> Result<(), B
     ] {
         assert_eq!(BucketKey::of(&filed), key);
         assert!(keys.contains(&key), "{key:?} not built: {keys:?}");
-        let bucket = built.buckets.iter().find(|it| it.key == key).ok_or_else(|| harness("missing bucket"))?;
+        let bucket = built
+            .buckets
+            .iter()
+            .find(|it| it.key == key)
+            .ok_or_else(|| harness("missing bucket"))?;
         let bytes = Aligned::copy_from(&bucket.bytes);
         let view = BucketView::read(&bytes).map_err(harness)?;
         assert_eq!(view.find(filed.impl_).transpose().map_err(harness)?, Some(filed));
@@ -739,7 +786,9 @@ fn bytes_are_the_same_under_any_order() {
                 && first.buckets.len() == second.buckets.len()
                 && first.buckets.iter().zip(second.buckets.iter()).all(|(a, b)| a.bytes == b.bytes);
             if !same {
-                return Err(Broke::Oracle(format!("the impl index of {krate} moved with its rows' order")));
+                return Err(Broke::Oracle(format!(
+                    "the impl index of {krate} moved with its rows' order"
+                )));
             }
         }
         let mut order: Vec<usize> = (0..world.len()).collect();
@@ -774,18 +823,24 @@ fn no_impls_of_never_says_none(tape: &Tape, filter: Filter) -> Result<(), Broke>
                 let reduced = test_index(*krate, &kept).map_err(harness)?;
                 Aligned::copy_from(&reduced.no_impls_of)
             }
-            (Filter::AsBuilt, _) | (Filter::DropsABucket, None) => Aligned::copy_from(&built.no_impls_of),
+            (Filter::AsBuilt, _) | (Filter::DropsABucket, None) => {
+                Aligned::copy_from(&built.no_impls_of)
+            }
         };
         let view = NoImplsOfView::read(&bytes).map_err(harness)?;
         for row in rows {
             if let Some(trait_) = row.trait_ {
                 if !view.may_hold_trait(trait_) {
-                    return Err(Broke::Oracle(format!("NoImplsOf of {krate} said none of {trait_}, which {row:?} is of")));
+                    return Err(Broke::Oracle(format!(
+                        "NoImplsOf of {krate} said none of {trait_}, which {row:?} is of"
+                    )));
                 }
             }
             let bucket = BucketKey::of(row);
             if !view.may_hold_bucket(bucket.hash()) {
-                return Err(Broke::Oracle(format!("NoImplsOf of {krate} said none of {bucket:?}, which {row:?} is in")));
+                return Err(Broke::Oracle(format!(
+                    "NoImplsOf of {krate} said none of {bucket:?}, which {row:?} is in"
+                )));
             }
         }
         // And the directory agrees: every row is in the bucket it names.
@@ -793,9 +848,9 @@ fn no_impls_of_never_says_none(tape: &Tape, filter: Filter) -> Result<(), Broke>
         let directory = DirectoryView::read(&directory_bytes).map_err(harness)?;
         for row in rows {
             let key = BucketKey::of(row);
-            let hit = directory
-                .lookup(key.hash())
-                .ok_or_else(|| Broke::Oracle(format!("the directory of {krate} has no bucket for {row:?}")))?;
+            let hit = directory.lookup(key.hash()).ok_or_else(|| {
+                Broke::Oracle(format!("the directory of {krate} has no bucket for {row:?}"))
+            })?;
             let bucket = built
                 .buckets
                 .iter()
@@ -818,7 +873,10 @@ fn no_impls_of_never_says_none_when_there_is_one() {
     let verdict = blaze_sim::search(Config::cases(256), |tape| {
         no_impls_of_never_says_none(tape, Filter::DropsABucket)
     });
-    assert!(matches!(verdict, Verdict::Failed(_)), "the dropped-bucket control passed: {verdict:?}");
+    assert!(
+        matches!(verdict, Verdict::Failed(_)),
+        "the dropped-bucket control passed: {verdict:?}"
+    );
 }
 
 /// core, alloc and std, each defining lang items, and a user crate depending on std.
@@ -840,10 +898,18 @@ fn sysroot(extra_in_alloc: &[&str]) -> Sysroot {
     let defined: [&[&str]; 3] = [&["sized", "copy"], &["owned_box"], &["termination"]];
     let mut store = Store::default();
     for (at, names) in defined.iter().enumerate() {
-        let mut items: Vec<(LangName<'_>, ItemKey)> =
-            names.iter().enumerate().map(|(n, name)| (lang(name), item(keys[at], KIND_LANG, n))).collect();
+        let mut items: Vec<(LangName<'_>, ItemKey)> = names
+            .iter()
+            .enumerate()
+            .map(|(n, name)| (lang(name), item(keys[at], KIND_LANG, n)))
+            .collect();
         if at == 1 {
-            items.extend(extra_in_alloc.iter().enumerate().map(|(n, name)| (lang(name), item(keys[at], KIND_LANG, 100 + n))));
+            items.extend(
+                extra_in_alloc
+                    .iter()
+                    .enumerate()
+                    .map(|(n, name)| (lang(name), item(keys[at], KIND_LANG, 100 + n))),
+            );
         }
         let bytes = match build_lang_items(keys[at], &items) {
             Ok(bytes) => bytes,
@@ -860,12 +926,18 @@ fn sysroot(extra_in_alloc: &[&str]) -> Sysroot {
         );
     }
     let lang_items = CrateFlags::LANG.union(CrateFlags::LANG_ITEMS);
-    let dep = |on: usize, name: &'static str| DepInput { on: keys[on], name, flags: EdgeFlags::SYSROOT };
+    let dep =
+        |on: usize, name: &'static str| DepInput { on: keys[on], name, flags: EdgeFlags::SYSROOT };
     let alloc_deps = [dep(0, "core")];
     let std_deps = [dep(0, "core"), dep(1, "alloc")];
     let user_deps = [dep(2, "std"), dep(0, "core")];
     let inputs = [
-        CrateInput { key: keys[3], edition: Edition::E2024, flags: CrateFlags::NONE, deps: &user_deps },
+        CrateInput {
+            key: keys[3],
+            edition: Edition::E2024,
+            flags: CrateFlags::NONE,
+            deps: &user_deps,
+        },
         CrateInput { key: keys[0], edition: Edition::E2024, flags: lang_items, deps: &[] },
         CrateInput { key: keys[2], edition: Edition::E2024, flags: lang_items, deps: &std_deps },
         CrateInput { key: keys[1], edition: Edition::E2024, flags: lang_items, deps: &alloc_deps },
@@ -893,7 +965,9 @@ fn a_lang_item_is_found_across_three_crates() {
         Ok(found) => found,
         Err(error) => panic!("the lang item `{name}` was not looked up: {error}"),
     };
-    let at = |krate: usize, n| Some(LangItem { krate: sysroot.keys[krate], item: item(sysroot.keys[krate], KIND_LANG, n) });
+    let at = |krate: usize, n| {
+        Some(LangItem { krate: sysroot.keys[krate], item: item(sysroot.keys[krate], KIND_LANG, n) })
+    };
     assert_eq!(find(user, "sized"), at(0, 0));
     assert_eq!(find(user, "copy"), at(0, 1));
     assert_eq!(find(user, "owned_box"), at(1, 0));
@@ -962,7 +1036,10 @@ fn a_duplicate_lang_item_is_the_typed_error() {
     let (a, b) = (item(krate, KIND_LANG, 0), item(krate, KIND_LANG, 1));
     let refused = build_lang_items(krate, &[(lang("copy"), b), (lang("copy"), a)]);
     let (first, second) = if a < b { (a, b) } else { (b, a) };
-    assert_eq!(refused, Err(LangItemsError::Duplicate { krate, name: lang("copy"), first, second }));
+    assert_eq!(
+        refused,
+        Err(LangItemsError::Duplicate { krate, name: lang("copy"), first, second })
+    );
 }
 
 #[test]
@@ -972,7 +1049,11 @@ fn graph_closure_and_depends_on_match_a_naive_traversal() {
         let graph_buffer = graph_of(&world)?;
         let graph = open_graph(&graph_buffer)?;
         if graph.len() != world.len() {
-            return Err(Broke::Oracle(format!("a graph of {} crates has {}", world.len(), graph.len())));
+            return Err(Broke::Oracle(format!(
+                "a graph of {} crates has {}",
+                world.len(),
+                graph.len()
+            )));
         }
         let indices: Vec<CrateIndex> =
             world.keys.iter().map(|&key| index_of(&graph, key)).collect::<Result<_, _>>()?;
@@ -990,14 +1071,18 @@ fn graph_closure_and_depends_on_match_a_naive_traversal() {
             wanted.sort();
             let found: Vec<CrateIndex> = graph.closure(ia).collect();
             if found != wanted {
-                return Err(Broke::Oracle(format!("the closure of {a} is {found:?}, a traversal {wanted:?}")));
+                return Err(Broke::Oracle(format!(
+                    "the closure of {a} is {found:?}, a traversal {wanted:?}"
+                )));
             }
             let mut dependents: Vec<CrateIndex> =
                 (0..world.len()).filter(|&b| world.closure(b)[a]).map(|b| indices[b]).collect();
             dependents.sort();
             let found: Vec<CrateIndex> = graph.dependents(ia).collect();
             if found != dependents {
-                return Err(Broke::Oracle(format!("the dependents of {a} are {found:?}, a traversal {dependents:?}")));
+                return Err(Broke::Oracle(format!(
+                    "the dependents of {a} are {found:?}, a traversal {dependents:?}"
+                )));
             }
             for b in 0..world.len() {
                 if graph.depends_on(ia, indices[b]) != naive[b] {
@@ -1007,9 +1092,12 @@ fn graph_closure_and_depends_on_match_a_naive_traversal() {
             let mut deps: Vec<(String, CrateIndex)> =
                 world.deps[a].iter().map(|&dep| (format!("d{dep}"), indices[dep])).collect();
             deps.sort();
-            let found: Vec<(String, CrateIndex)> = graph.deps(ia).map(|dep| (dep.name.to_owned(), dep.on)).collect();
+            let found: Vec<(String, CrateIndex)> =
+                graph.deps(ia).map(|dep| (dep.name.to_owned(), dep.on)).collect();
             if found != deps {
-                return Err(Broke::Oracle(format!("the deps of {a} read back {found:?}, not {deps:?}")));
+                return Err(Broke::Oracle(format!(
+                    "the deps of {a} read back {found:?}, not {deps:?}"
+                )));
             }
             if graph.deps(ia).any(|dep| dep.on >= ia) {
                 return Err(Broke::Oracle(format!("crate {a} comes before a crate it depends on")));

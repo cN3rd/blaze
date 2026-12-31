@@ -1,15 +1,21 @@
 //! Small per-label tally for checks that require choices to vary.
 
-use std::collections::BTreeMap;
-use core::fmt::Write;
 use crate::tape::Record;
+use core::fmt::Write;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObserveMode { Observe, Enforce }
+pub enum ObserveMode {
+    Observe,
+    Enforce,
+}
 
 impl ObserveMode {
     pub(crate) fn refused_without_driver(self) {
-        assert!(self != Self::Enforce, "blaze-sim: ObserveMode::Enforce needs `check` or `simulate`");
+        assert!(
+            self != Self::Enforce,
+            "blaze-sim: ObserveMode::Enforce needs `check` or `simulate`"
+        );
     }
 }
 
@@ -20,8 +26,12 @@ pub struct Tally {
 }
 
 impl Tally {
-    pub fn new() -> Self { Self::default() }
-    pub fn cases(&self) -> u32 { self.cases }
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cases(&self) -> u32 {
+        self.cases
+    }
 
     pub fn case(&mut self, record: &Record) {
         self.cases = self.cases.saturating_add(1);
@@ -42,7 +52,8 @@ impl Tally {
         for (label, &(cases, _, least, greatest, most)) in &self.labels {
             if cases >= 32 && most > 0 && least == greatest {
                 count += 1;
-                writeln!(out, "  `{label}` never varied ({cases} cases, always {least})").expect("writing to String cannot fail");
+                writeln!(out, "  `{label}` never varied ({cases} cases, always {least})")
+                    .expect("writing to String cannot fail");
             }
         }
         count
@@ -62,7 +73,7 @@ pub fn block(place: &str, lines: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Tape, Tail};
+    use crate::{Tail, Tape};
 
     #[test]
     fn repeated_constant_choice_is_reported_after_many_cases() {

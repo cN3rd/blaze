@@ -20,12 +20,21 @@ fn a_field_with_no_ground_form_is_refused_by_name() {
     let mut w = World::default();
     // `struct S { a: u8, b: <u8 as Tr>::S }`: field 1's type is a projection the world does
     // not normalize.
-    let s = w.strukt(0, &[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U8))], ReprAttrs::RUST);
+    let s = w.strukt(
+        0,
+        &[F::Leaf(PNode::Uint(UintTy::U8)), F::Leaf(PNode::Uint(UintTy::U8))],
+        ReprAttrs::RUST,
+    );
     {
         let d = w.def_mut(s);
-        let Ok(u8_) = d.types.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8") };
-        let Ok(args) = d.types.intern_list(&[u8_]) else { panic!("failed to intern projection arguments") };
-        let Ok(proj) = d.types.intern(PNode::Alias { trait_: ItemKey(0x77), name: Name(5), args }) else {
+        let Ok(u8_) = d.types.intern(PNode::Uint(UintTy::U8)) else {
+            panic!("failed to intern u8")
+        };
+        let Ok(args) = d.types.intern_list(&[u8_]) else {
+            panic!("failed to intern projection arguments")
+        };
+        let Ok(proj) = d.types.intern(PNode::Alias { trait_: ItemKey(0x77), name: Name(5), args })
+        else {
             panic!("failed to intern field projection")
         };
         d.fields[1].ty = proj;
@@ -33,10 +42,15 @@ fn a_field_with_no_ground_form_is_refused_by_name() {
     let mut g = G::new();
     let mut ls = Layouts::new();
     let t = g.n(PNode::Adt(s, List::EMPTY));
-    let Err(error) = lay(&w, &mut g, &mut ls, t) else { panic!("expected an ungrounded field to be refused") };
+    let Err(error) = lay(&w, &mut g, &mut ls, t) else {
+        panic!("expected an ungrounded field to be refused")
+    };
     let shown = format!("{error}");
     std::eprintln!("{shown}");
-    assert!(matches!(error.why, Refusal::FieldGround { adt, field: 1, name: Name(1), .. } if adt == s), "{error:?}");
+    assert!(
+        matches!(error.why, Refusal::FieldGround { adt, field: 1, name: Name(1), .. } if adt == s),
+        "{error:?}"
+    );
     assert!(shown.contains("field 1 (name 0x1) of ADT 0x1000"), "{shown}");
 }
 
@@ -52,8 +66,13 @@ fn malformed_field_keeps_its_flat_row_when_building() {
     let mut g = G::new();
     let mut ls = Layouts::new();
     let t = g.n(PNode::Adt(key, List::EMPTY));
-    let Err(error) = lay(&w, &mut g, &mut ls, t) else { panic!("expected a malformed field to be refused") };
+    let Err(error) = lay(&w, &mut g, &mut ls, t) else {
+        panic!("expected a malformed field to be refused")
+    };
     let error = crate::shims::layout_error(error);
-    assert!(matches!(error, crate::BuildError::MalformedField { adt, field: 1, what }
-        if adt == key && what.contains("error type")), "{error:?}");
+    assert!(
+        matches!(error, crate::BuildError::MalformedField { adt, field: 1, what }
+        if adt == key && what.contains("error type")),
+        "{error:?}"
+    );
 }

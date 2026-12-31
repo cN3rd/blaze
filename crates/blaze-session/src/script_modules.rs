@@ -94,7 +94,11 @@ pub(crate) fn seal_part_source<'s>(
 /// checkout path packages the script's package reaches in `Cargo.lock` (units.rs
 /// `script_closure_digests`): every input the module is compiled from (rule 21). Made by names.rs
 /// `Names::script_module_source` alone, which holds the digests.
-pub(crate) fn part_source(graph_source: ContentId, subject: ContentId, closure: ContentId) -> ContentId {
+pub(crate) fn part_source(
+    graph_source: ContentId,
+    subject: ContentId,
+    closure: ContentId,
+) -> ContentId {
     let coarse_graph = CoarseDigest::new(graph_source);
     scope(|snap| {
         let proof = seal_part_source(snap, coarse_graph, subject, closure);
@@ -173,16 +177,23 @@ pub(crate) struct Wanted<'w> {
 
 impl ScriptModule<'_> {
     pub(crate) fn wanted<'j>(
-        &self, deps: Option<&str>, expected_probes: Option<crate::native_module_compile::Hex64>,
+        &self,
+        deps: Option<&str>,
+        expected_probes: Option<crate::native_module_compile::Hex64>,
         jobs: &'j crate::scripts::ScriptJobStorage<'j>,
     ) -> Wanted<'j> {
         let keep = |text: &str| jobs.text(text);
-        let features = jobs.features.push_get(self.features.iter().map(|text| keep(text)).collect());
+        let features =
+            jobs.features.push_get(self.features.iter().map(|text| keep(text)).collect());
         Wanted {
-            script_unit: self.script_unit, ran_as: self.ran_as,
-            package: keep(self.package), version: keep(self.version),
-            features, files: self.files.as_deref().map(keep),
-            deps: deps.map(keep), expected_probes,
+            script_unit: self.script_unit,
+            ran_as: self.ran_as,
+            package: keep(self.package),
+            version: keep(self.version),
+            features,
+            files: self.files.as_deref().map(keep),
+            deps: deps.map(keep),
+            expected_probes,
         }
     }
 }
@@ -210,14 +221,19 @@ pub(crate) fn lookup_digest(
         wanted.features,
         crate::graph::TRIPLE,
         blaze_proc_macro::script_unit::NativeInputs {
-            files: wanted.files, build_deps: wanted.deps, producer,
+            files: wanted.files,
+            build_deps: wanted.deps,
+            producer,
         },
     ) {
         Ok(Some(selected)) => selected,
         Ok(None) => return Ok(None),
         Err(ModuleLookupError::Identity { path, error })
             if path.ends_with(blaze_proc_macro::include_reads::SIDECAR)
-                && crate::native_module_compile::stale_include(&error) => return Ok(None),
+                && crate::native_module_compile::stale_include(&error) =>
+        {
+            return Ok(None);
+        }
         Err(error) => return Err(std::format!("{error}")),
     };
     crate::native_module_compile::probe_script(&record, &identity)
@@ -247,13 +263,20 @@ pub(crate) fn run(
     let name = task.name;
     let refused = |what: &'static str| TaskFailure { name, why: Why::Refused { what, rule: RULE } };
     let Some(home_root) = home_root else {
-        return Ok(Did::Hole(refused("no home: the module store is under it"), "the build-script module store is under BLAZE_HOME or HOME, and neither is set".to_owned()));
+        return Ok(Did::Hole(
+            refused("no home: the module store is under it"),
+            "the build-script module store is under BLAZE_HOME or HOME, and neither is set"
+                .to_owned(),
+        ));
     };
     let store = home_root.store_dir();
-    let Wanted { script_unit, ran_as, package, version, features, files, deps, expected_probes } = wanted;
+    let Wanted { script_unit, ran_as, package, version, features, files, deps, expected_probes } =
+        wanted;
     let host = crate::graph::TRIPLE;
     let unread = |error: &dyn core::fmt::Display| {
-        let words = std::fmt::format(core::format_args!("the build script of {package} {version}: {error}"));
+        let words = std::fmt::format(core::format_args!(
+            "the build script of {package} {version}: {error}"
+        ));
         Did::Hole(refused("the module store could not be read"), words)
     };
     let producer_id = crate::producers::proc_macro_compiler_id(scripts_producer);
@@ -268,12 +291,25 @@ pub(crate) fn run(
     };
     let Some(digest) = found else {
         if let Some(inputs) = compile {
-            match crate::native_module_compile::compile_build_script(&store, inputs, script_unit, package, version, features, files, deps, expected_probes, slot) {
+            match crate::native_module_compile::compile_build_script(
+                &store,
+                inputs,
+                script_unit,
+                package,
+                version,
+                features,
+                files,
+                deps,
+                expected_probes,
+                slot,
+            ) {
                 Ok(bin_sha256) => {
                     // Check what the runner would select after publication.
                     match lookup() {
                         Ok(Some(digest)) if digest.trim() == bin_sha256.trim() => {}
-                        Ok(_) => return Ok(unread(&"the selected module changed during compilation")),
+                        Ok(_) => {
+                            return Ok(unread(&"the selected module changed during compilation"));
+                        }
                         Err(error) => return Ok(unread(&error)),
                     }
                     let mut made = Record::new(name);
@@ -282,8 +318,8 @@ pub(crate) fn run(
                 }
                 Err(why) => {
                     let words = std::fmt::format(core::format_args!(
-                            "the build script of {package} {version}: native self-compilation failed: {why}"
-                        ));
+                        "the build script of {package} {version}: native self-compilation failed: {why}"
+                    ));
                     if why.is_hole() {
                         return Ok(Did::Hole(
                             refused("the host sysroot/module store could not be read"),
@@ -295,20 +331,29 @@ pub(crate) fn run(
                     } else {
                         "build-script native self-compilation failed"
                     };
-                    return Ok(Did::FailedSaying(
-                        refused(what),
-                        words,
-                    ));
+                    return Ok(Did::FailedSaying(refused(what), words));
                 }
             }
         }
-        let asked = asked_lines(ran_as, package, version, features, host, files, deps, Some(producer_id.as_str()));
+        let asked = asked_lines(
+            ran_as,
+            package,
+            version,
+            features,
+            host,
+            files,
+            deps,
+            Some(producer_id.as_str()),
+        );
         let nearest = match blaze_proc_macro::script_unit::records_named(&store, package, version) {
             Ok(nearest) => nearest,
             Err(error) => return Ok(unread(&error)),
         };
         let mut beside = std::string::String::new();
-        match nearest.iter().min_by_key(|(_, identity)| differing(&asked, ran_as, identity.as_str()).count()) {
+        match nearest
+            .iter()
+            .min_by_key(|(_, identity)| differing(&asked, ran_as, identity.as_str()).count())
+        {
             None => beside.push_str(" the store holds no record of this package and version;"),
             Some((folder, identity)) => {
                 let key = folder.file_name().map(|it| it.to_string_lossy()).unwrap_or_default();
@@ -324,11 +369,15 @@ pub(crate) fn run(
             "native build-script self-compilation requires an on-disk checkout (no rustc fallback, rules 1 & 3)",
         );
         let words = std::fmt::format(core::format_args!(
-                "the build script of {package} {version}: no build-script module of {package} {version} with features [{}] in {}: asked for the identity lines {};{beside} {how}",
-                features.join(","),
-                store.join("build-script/modules").display(),
-                asked.iter().map(|line| std::format!("`{line}`")).collect::<std::vec::Vec<_>>().join(" "),
-            ));
+            "the build script of {package} {version}: no build-script module of {package} {version} with features [{}] in {}: asked for the identity lines {};{beside} {how}",
+            features.join(","),
+            store.join("build-script/modules").display(),
+            asked
+                .iter()
+                .map(|line| std::format!("`{line}`"))
+                .collect::<std::vec::Vec<_>>()
+                .join(" "),
+        ));
         // Filed: the store's listing is in this part's source, so the failure stands until a
         // module comes or goes.
         return Ok(Did::FailedSaying(refused(what), words));
@@ -341,7 +390,10 @@ pub(crate) fn run(
 /// The identity lines a lookup asks a record for, including the compiler's dependency tag:
 /// name, version, the sorted features, optional `files`, `build-deps`, and `producer` digests, and for a
 /// native run `NATIVE_MODULE_HEADER` + `target <host>`.
-#[expect(clippy::too_many_arguments, reason = "formats the exact identity lines checked by module_where")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "formats the exact identity lines checked by module_where"
+)]
 pub(crate) fn asked_lines(
     ran_as: RanAs,
     package: &str,
@@ -354,7 +406,11 @@ pub(crate) fn asked_lines(
 ) -> std::vec::Vec<std::string::String> {
     let mut sorted = features.to_vec();
     sorted.sort_unstable();
-    let mut lines = std::vec![std::format!("name {package}"), std::format!("version {version}"), std::format!("features {}", sorted.join(","))];
+    let mut lines = std::vec![
+        std::format!("name {package}"),
+        std::format!("version {version}"),
+        std::format!("features {}", sorted.join(","))
+    ];
     if let Some(hex) = files {
         lines.push(std::format!("files {hex}"));
     }
@@ -375,15 +431,21 @@ pub(crate) fn asked_lines(
 
 /// What of `identity` keeps it from answering `asked`: each asked line it lacks, as the record
 /// has that line instead (`features ..`, `target ..`) or `(no <line>)`.
-pub(crate) fn differing<'i>(asked: &'i [std::string::String], ran_as: RanAs, identity: &'i str) -> impl Iterator<Item = std::string::String> + 'i {
+pub(crate) fn differing<'i>(
+    asked: &'i [std::string::String],
+    ran_as: RanAs,
+    identity: &'i str,
+) -> impl Iterator<Item = std::string::String> + 'i {
     let RanAs::Native = ran_as;
-    asked.iter().filter(|want| !identity.lines().any(|line| line == want.as_str())).map(move |want| {
-        let field = want.split(' ').next().unwrap_or_default();
-        match identity.lines().find(|line| line.split(' ').next() == Some(field)) {
-            Some(has) => std::format!("{has} (asked: {want})"),
-            None => std::format!("no `{want}` line"),
-        }
-    })
+    asked.iter().filter(|want| !identity.lines().any(|line| line == want.as_str())).map(
+        move |want| {
+            let field = want.split(' ').next().unwrap_or_default();
+            match identity.lines().find(|line| line.split(' ').next() == Some(field)) {
+                Some(has) => std::format!("{has} (asked: {want})"),
+                None => std::format!("no `{want}` line"),
+            }
+        },
+    )
 }
 
 #[cfg(test)]
@@ -396,29 +458,78 @@ mod tests {
     #[test]
     fn a_lookup_names_the_line_that_differs() {
         let native_header = blaze_proc_macro::script_unit::NATIVE_MODULE_HEADER;
-        let libproc = std::format!("{native_header}\nname libproc\nversion 0.14.11\nfeatures \ntoolchain nightly-2026-10-27\ntarget aarch64-apple-darwin\nbuilder bootstrap\n");
+        let libproc = std::format!(
+            "{native_header}\nname libproc\nversion 0.14.11\nfeatures \ntoolchain nightly-2026-10-27\ntarget aarch64-apple-darwin\nbuilder bootstrap\n"
+        );
         let host = "aarch64-apple-darwin";
         let native = asked_lines(RanAs::Native, "libproc", "0.14.11", &[], host, None, None, None);
         assert_eq!(differing(&native, RanAs::Native, &libproc).count(), 0);
         let stale_native_v2 = "blaze build-script module 2\nname libproc\nversion 0.14.11\nfeatures \ntoolchain nightly-2026-10-27\ntarget aarch64-apple-darwin\nbuilder bootstrap\n";
-        let said_native_v2: std::vec::Vec<_> = differing(&native, RanAs::Native, stale_native_v2).collect();
-        assert_eq!(said_native_v2, [std::format!("blaze build-script module 2 (asked: {native_header})")]);
-        let nix = std::format!("{native_header}\nname nix\nversion 0.31.3\nfeatures default,ioctl,memoffset,socket\ntarget {host}\nbuilder bootstrap\n");
-        let asked = asked_lines(RanAs::Native, "nix", "0.31.3", &["time", "default", "ioctl", "memoffset", "socket"], host, None, None, None);
+        let said_native_v2: std::vec::Vec<_> =
+            differing(&native, RanAs::Native, stale_native_v2).collect();
+        assert_eq!(
+            said_native_v2,
+            [std::format!("blaze build-script module 2 (asked: {native_header})")]
+        );
+        let nix = std::format!(
+            "{native_header}\nname nix\nversion 0.31.3\nfeatures default,ioctl,memoffset,socket\ntarget {host}\nbuilder bootstrap\n"
+        );
+        let asked = asked_lines(
+            RanAs::Native,
+            "nix",
+            "0.31.3",
+            &["time", "default", "ioctl", "memoffset", "socket"],
+            host,
+            None,
+            None,
+            None,
+        );
         let said: std::vec::Vec<_> = differing(&asked, RanAs::Native, &nix).collect();
-        assert_eq!(said, ["features default,ioctl,memoffset,socket (asked: features default,ioctl,memoffset,socket,time)"]);
-        let other_target = std::format!("{native_header}\nname nix\nversion 0.31.3\nfeatures default,ioctl,memoffset,socket\ntarget x86_64-unknown-linux-gnu\nbuilder bootstrap\n");
-        let asked = asked_lines(RanAs::Native, "nix", "0.31.3", &["default", "ioctl", "memoffset", "socket"], host, None, None, None);
+        assert_eq!(
+            said,
+            [
+                "features default,ioctl,memoffset,socket (asked: features default,ioctl,memoffset,socket,time)"
+            ]
+        );
+        let other_target = std::format!(
+            "{native_header}\nname nix\nversion 0.31.3\nfeatures default,ioctl,memoffset,socket\ntarget x86_64-unknown-linux-gnu\nbuilder bootstrap\n"
+        );
+        let asked = asked_lines(
+            RanAs::Native,
+            "nix",
+            "0.31.3",
+            &["default", "ioctl", "memoffset", "socket"],
+            host,
+            None,
+            None,
+            None,
+        );
         let said: std::vec::Vec<_> = differing(&asked, RanAs::Native, &other_target).collect();
         assert_eq!(said, ["target x86_64-unknown-linux-gnu (asked: target aarch64-apple-darwin)"]);
-        assert_eq!(differing(&asked, RanAs::Native, &nix).count(), 0, "CONTROL: the record with this host's header and target answers the ask");
+        assert_eq!(
+            differing(&asked, RanAs::Native, &nix).count(),
+            0,
+            "CONTROL: the record with this host's header and target answers the ask"
+        );
 
         // Producer mismatch is also named explicitly (Issue #3075, Rule 19).
         let old_prod = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let new_prod = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let old_record = std::format!("{native_header}\nname nix\nversion 0.31.3\nfeatures default\ntarget {host}\nproducer {old_prod}\nbuilder blaze-native\n");
-        let asked_new = asked_lines(RanAs::Native, "nix", "0.31.3", &["default"], host, None, None, Some(new_prod));
-        let said_prod: std::vec::Vec<_> = differing(&asked_new, RanAs::Native, &old_record).collect();
+        let old_record = std::format!(
+            "{native_header}\nname nix\nversion 0.31.3\nfeatures default\ntarget {host}\nproducer {old_prod}\nbuilder blaze-native\n"
+        );
+        let asked_new = asked_lines(
+            RanAs::Native,
+            "nix",
+            "0.31.3",
+            &["default"],
+            host,
+            None,
+            None,
+            Some(new_prod),
+        );
+        let said_prod: std::vec::Vec<_> =
+            differing(&asked_new, RanAs::Native, &old_record).collect();
         assert_eq!(said_prod, [std::format!("producer {old_prod} (asked: producer {new_prod})")]);
     }
 
@@ -433,11 +544,24 @@ mod tests {
         use blaze_keyed::proof::scope;
         use blaze_keyed::tracked::CoarseDigest;
         let one = subject(RanAs::Native, "app", "0.1.0", &["default"]);
-        assert_eq!(one, subject(RanAs::Native, "app", "0.1.0", &["default"]), "the subject is a function of the graph's facts");
+        assert_eq!(
+            one,
+            subject(RanAs::Native, "app", "0.1.0", &["default"]),
+            "the subject is a function of the graph's facts"
+        );
         let graph = ContentId::of("test graph source", b"g");
-        let (before, after) = (ContentId::of("test closure", b"dep v1"), ContentId::of("test closure", b"dep v2"));
-        assert_ne!(part_source(graph, one, before), part_source(graph, one, after), "an edit under the closure moves the lookup's source");
-        assert_ne!(part_source(graph, one, before), part_source(ContentId::of("test graph source", b"h"), one, before), "the graph's source is in it");
+        let (before, after) =
+            (ContentId::of("test closure", b"dep v1"), ContentId::of("test closure", b"dep v2"));
+        assert_ne!(
+            part_source(graph, one, before),
+            part_source(graph, one, after),
+            "an edit under the closure moves the lookup's source"
+        );
+        assert_ne!(
+            part_source(graph, one, before),
+            part_source(ContentId::of("test graph source", b"h"), one, before),
+            "the graph's source is in it"
+        );
         assert_ne!(subject(RanAs::Native, "app", "0.1.0", &[]), one, "features are in the subject");
         assert_ne!(
             part_source_with_dep_probes(graph, one, "aaaa"),
@@ -511,7 +635,7 @@ mod tests {
             Key(subj),
             subj,
             std::vec::Vec::new(),
-            std::vec::Vec::new()
+            std::vec::Vec::new(),
         );
         let home_s = home.to_str().expect("utf8 home");
         let make_wanted = || Wanted {
@@ -533,12 +657,14 @@ mod tests {
             prod_a,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task
+            &task,
         )
         .expect("run prod_a");
         match res_a {
             Did::Done(made) => assert_eq!(made.out, ContentId::of(OUT_DOMAIN, sha.as_bytes())),
-            Did::Need(_) | Did::Failed(_) | Did::FailedSaying(..) | Did::Hole(..) => panic!("expected Did::Done for prod_a"),
+            Did::Need(_) | Did::Failed(_) | Did::FailedSaying(..) | Did::Hole(..) => {
+                panic!("expected Did::Done for prod_a")
+            }
         }
 
         // The same broad hit must be ignored after a coordinator miss or when the exact
@@ -557,7 +683,7 @@ mod tests {
                 prod_a,
                 None,
                 crate::engine_status::SlotHandle::NONE,
-                &task
+                &task,
             )
             .expect("exact lookup without a checkout");
             assert!(
@@ -575,7 +701,7 @@ mod tests {
             prod_b,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task
+            &task,
         )
         .expect("run prod_b");
         match res_b {
@@ -585,7 +711,9 @@ mod tests {
                     "expected refusal to name asked producer `{hex_b}`, got: {words}"
                 );
             }
-            Did::Done(_) | Did::Need(_) | Did::Failed(_) | Did::Hole(..) => panic!("expected Did::FailedSaying miss for upgraded prod_b"),
+            Did::Done(_) | Did::Need(_) | Did::Failed(_) | Did::Hole(..) => {
+                panic!("expected Did::FailedSaying miss for upgraded prod_b")
+            }
         }
 
         // A stale record is a miss. Multiple revisions may coexist in the same store.
@@ -597,19 +725,28 @@ mod tests {
         let tagged = std::format!("{identity}build-deps {}\n", digest.as_str());
         std::fs::write(dir_a.join("identity"), &tagged).expect("tag dependencies");
         assert_eq!(lookup(&wanted).expect("exact identity").as_deref(), Some(sha.as_str()));
-        assert_eq!(lookup(&Wanted { files: Some("other"), ..wanted }).expect("untagged checkout"), None);
+        assert_eq!(
+            lookup(&Wanted { files: Some("other"), ..wanted }).expect("untagged checkout"),
+            None
+        );
         std::fs::write(dir_a.join("script.bin"), b"corrupt").expect("corrupt binary");
         assert!(lookup(&wanted).is_err(), "mismatched binary");
         std::fs::write(dir_a.join("script.bin"), binary).expect("restore binary");
         assert_eq!(lookup(&make_wanted()).expect("removed dependencies"), None);
-        assert_eq!(lookup(&Wanted { deps: Some("different"), ..make_wanted() }).expect("stale dependencies"), None);
+        assert_eq!(
+            lookup(&Wanted { deps: Some("different"), ..make_wanted() })
+                .expect("stale dependencies"),
+            None
+        );
         let other = modules.join("other-revision");
         std::fs::create_dir_all(&other).expect("other revision");
         std::fs::write(other.join("identity"), &identity).expect("other identity");
         assert_eq!(lookup(&wanted).expect("exact revision").as_deref(), Some(sha.as_str()));
         // Native input selection verifies the sidecar before the binary probe.
         let mut reads = blaze_proc_macro::include_reads::ReadSet::default();
-        reads.record(blaze_proc_macro::include_reads::Scope::Package, "candidate", None).expect("absent candidate");
+        reads
+            .record(blaze_proc_macro::include_reads::Scope::Package, "candidate", None)
+            .expect("absent candidate");
         reads.write_sidecar(&dir_a, |_| Ok(home.to_path_buf())).expect("publish inputs");
         assert_eq!(lookup(&wanted).expect("still absent").as_deref(), Some(sha.as_str()));
         std::fs::write(home.join("candidate"), b"new input").expect("create candidate");
@@ -618,9 +755,9 @@ mod tests {
         std::fs::write(&sidecar, b"tampered").expect("damage seal");
         assert!(lookup(&wanted).is_err(), "corrupt sidecar is not a miss");
         std::fs::remove_file(sidecar).expect("restore legacy record");
-        std::fs::write(dir_a.join("identity"), std::format!("{tagged}build-deps other\n")).expect("duplicate tag");
+        std::fs::write(dir_a.join("identity"), std::format!("{tagged}build-deps other\n"))
+            .expect("duplicate tag");
         assert!(lookup(&wanted).is_err(), "conflicting dependency identities");
-
     }
 
     /// Causal regression for Wave 24A `$BLAZE_HOME` isolation (Rule 23, Rule 30):
@@ -639,23 +776,24 @@ mod tests {
             NATIVE_BOOTSTRAP_HEADER, NATIVE_SELF_LINE, PRODUCED_ID_PREFIX,
         };
 
-        let base = tempfile::Builder::new().prefix("blaze-script-modules-blaze-home-").tempdir_in(".").unwrap();
+        let base = tempfile::Builder::new()
+            .prefix("blaze-script-modules-blaze-home-")
+            .tempdir_in(".")
+            .unwrap();
         let user_home = base.path().canonicalize().unwrap().join("user-home");
         let blaze_home = base.path().canonicalize().unwrap().join("isolated-blaze-home");
-        let decoy_dir = user_home
-            .join(blaze_paths::home::ROOT)
-            .join("build-script/modules/decoy-record");
+        let decoy_dir =
+            user_home.join(blaze_paths::home::ROOT).join("build-script/modules/decoy-record");
         let host = crate::graph::TRIPLE;
 
         let prod = Producers::for_tests(b"script-modules-blaze-home-prod").get::<Scripts>();
         let prod_hex = crate::producers::proc_macro_compiler_id(prod);
 
-
         // Seed a valid record ONLY under `$HOME/.blaze` first (decoy).
         std::fs::create_dir_all(&decoy_dir).expect("decoy dir");
         let identity = std::fmt::format(core::format_args!(
-                "{NATIVE_BOOTSTRAP_HEADER}\nname demo\nversion 0.1.0\nfeatures default\ntarget {host}\n{PRODUCED_ID_PREFIX}{prod_hex}\n{NATIVE_SELF_LINE}\n"
-            ));
+            "{NATIVE_BOOTSTRAP_HEADER}\nname demo\nversion 0.1.0\nfeatures default\ntarget {host}\n{PRODUCED_ID_PREFIX}{prod_hex}\n{NATIVE_SELF_LINE}\n"
+        ));
         std::fs::write(decoy_dir.join("identity"), identity.as_str()).expect("decoy identity");
         std::fs::write(decoy_dir.join("bin-sha256"), "decoy_from_user_home\n").expect("decoy sha");
         let subj = subject(RanAs::Native, "demo", "0.1.0", &["default"]);
@@ -664,7 +802,7 @@ mod tests {
             Key(subj),
             subj,
             std::vec::Vec::new(),
-            std::vec::Vec::new()
+            std::vec::Vec::new(),
         );
         let make_wanted = || Wanted {
             script_unit: blaze_unit_graph::UnitId(0),
@@ -692,7 +830,7 @@ mod tests {
             prod,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task
+            &task,
         )
         .expect("run miss");
         match miss {
@@ -706,7 +844,9 @@ mod tests {
                     "lookup under BLAZE_HOME must never fall back to HOME/.blaze, got: {words}"
                 );
             }
-            Did::Done(_) | Did::Need(_) | Did::Failed(_) | Did::Hole(..) => panic!("expected miss when record exists only under HOME/.blaze"),
+            Did::Done(_) | Did::Need(_) | Did::Failed(_) | Did::Hole(..) => {
+                panic!("expected miss when record exists only under HOME/.blaze")
+            }
         }
 
         // 2. Seed a distinct record directly under `$BLAZE_HOME/build-script/modules/` -> MUST HIT
@@ -726,7 +866,7 @@ mod tests {
             prod,
             None,
             crate::engine_status::SlotHandle::NONE,
-            &task
+            &task,
         )
         .expect("run hit");
         match hit {
@@ -735,7 +875,9 @@ mod tests {
                 ContentId::of(OUT_DOMAIN, sha.as_bytes()),
                 "must resolve build-script module from BLAZE_HOME, never HOME/.blaze"
             ),
-            Did::Need(_) | Did::Failed(_) | Did::FailedSaying(..) | Did::Hole(..) => panic!("expected Did::Done from BLAZE_HOME"),
+            Did::Need(_) | Did::Failed(_) | Did::FailedSaying(..) | Did::Hole(..) => {
+                panic!("expected Did::Done from BLAZE_HOME")
+            }
         }
     }
 }

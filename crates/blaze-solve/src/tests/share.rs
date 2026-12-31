@@ -2,17 +2,18 @@
 //! own BODY (a fresh solver, a fresh arena, its case's environment), all bodies over one table,
 //! and the answers and read sets are compared with the same bodies over no table.
 
-use std::collections::BTreeMap;
 use alloc::format;
+use std::collections::BTreeMap;
 use std::string::String;
 use std::sync::Mutex;
 use std::vec::Vec;
 
-
 use crate::assembly::{Clause, Goal, Via};
 use crate::eval::{Answer, Solver, Stats};
 use crate::facts::{Question, Read, Source};
-use crate::share::{AuditMiss, GoalKey, GoalShare, ShareError, ShareOpts, ShareRefused, SharedAns, SharedGoal};
+use crate::share::{
+    AuditMiss, GoalKey, GoalShare, ShareError, ShareOpts, ShareRefused, SharedAns, SharedGoal,
+};
 use crate::term::{Certainty, Pred, TyKind, TypingMode};
 use crate::testing::parse::{CheckA, DeclA, parse_file};
 use crate::testing::run::PRELUDE;
@@ -51,21 +52,35 @@ impl GoalShare for Table {
         self.opts
     }
 
-    fn get(&self, key: GoalKey<'_>, see: &mut dyn FnMut(SharedGoal<'_>)) -> Result<bool, ShareRefused> {
+    fn get(
+        &self,
+        key: GoalKey<'_>,
+        see: &mut dyn FnMut(SharedGoal<'_>),
+    ) -> Result<bool, ShareRefused> {
         let rows = self.rows.lock().unwrap_or_else(|p| p.into_inner());
         let Some(r) = rows.get(&key.digest) else { return Ok(false) };
         if r.words != key.words {
             return Err(ShareRefused::Collision { digest: key.digest });
         }
         let ans = r.ans.as_ref().map(|(c, v, w)| SharedAns { certainty: *c, via: *v, words: w });
-        see(SharedGoal { ans, required_depth: r.required_depth, overflow: r.overflow, reads: &r.reads, reads_digest: r.reads_digest });
+        see(SharedGoal {
+            ans,
+            required_depth: r.required_depth,
+            overflow: r.overflow,
+            reads: &r.reads,
+            reads_digest: r.reads_digest,
+        });
         Ok(true)
     }
 
     fn put(&self, key: GoalKey<'_>, g: SharedGoal<'_>) -> Result<bool, ShareRefused> {
         let mut rows = self.rows.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(r) = rows.get(&key.digest) {
-            return if r.words == key.words { Ok(false) } else { Err(ShareRefused::Collision { digest: key.digest }) };
+            return if r.words == key.words {
+                Ok(false)
+            } else {
+                Err(ShareRefused::Collision { digest: key.digest })
+            };
         }
         let row = Row {
             words: key.words.to_vec(),
@@ -126,7 +141,12 @@ fn world_of(text: &str) -> Result<(World, crate::testing::parse::FileA), String>
 
 /// Every goal of every case of `text`, each its own body, in `order` (indices into the goals
 /// as written), over `table`.
-fn bodies(world: &World, f: &crate::testing::parse::FileA, table: Option<&Table>, reversed: bool) -> Result<Vec<Out>, String> {
+fn bodies(
+    world: &World,
+    f: &crate::testing::parse::FileA,
+    table: Option<&Table>,
+    reversed: bool,
+) -> Result<Vec<Out>, String> {
     let mut asks = Vec::new();
     for case in &f.cases {
         for g in &case.goals {
@@ -149,19 +169,38 @@ fn bodies(world: &World, f: &crate::testing::parse::FileA, table: Option<&Table>
         {
             let mut a = Arena { tys: &mut tys, vars: &mut vars };
             for e in &case.env {
-                world.names.pred(&mut a, sc, case.line, e, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
+                world
+                    .names
+                    .pred(&mut a, sc, case.line, e, &mut env_cl)
+                    .map_err(|e| format!("the env: {e}"))?;
             }
             let sized: Vec<bool> = case.params.iter().map(|_| false).collect();
-            world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
-            world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
+            world
+                .names
+                .case_sized(&mut a, case.line, &sized, &mut env_cl)
+                .map_err(|e| format!("the env: {e}"))?;
+            world
+                .names
+                .pred(&mut a, sc, g.line, p, &mut cl)
+                .map_err(|e| format!("line {}: {e}", g.line))?;
         }
         let mut scratch: std::vec::Vec<Read> = std::vec::Vec::new();
-        let env = solver.env(&mut tys, world, &env_cl, &mut scratch).map_err(|s| format!("the env: {s:?}"))?;
-        let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
+        let env = solver
+            .env(&mut tys, world, &env_cl, &mut scratch)
+            .map_err(|s| format!("the env: {s:?}"))?;
+        let [c] = cl.as_slice() else {
+            return Err(format!("line {}: a goal is one predicate", g.line));
+        };
         let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         let mut src = Body { world, table };
         let answer = solver
-            .evaluate_from(&mut tys, &mut src, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
+            .evaluate_from(
+                &mut tys,
+                &mut src,
+                TypingMode::Analysis,
+                Goal { env, pred: c.pred, bound: c.bound },
+                &mut reads,
+            )
             .map_err(|s| format!("line {}: the solver stopped: {s:?}", g.line))?;
         let projection_output = if let Pred::Projection { term, .. } = c.pred {
             Some(tys.kind(tys.shallow_resolve(term)))
@@ -171,7 +210,14 @@ fn bodies(world: &World, f: &crate::testing::parse::FileA, table: Option<&Table>
         let mut rs: Vec<Read> = reads.iter().copied().collect();
         rs.sort_unstable();
         rs.dedup();
-        outs.push(Out { line: g.line, answer, reads: rs, stats: solver.stats(), hits: solver.goal_hits().len(), projection_output });
+        outs.push(Out {
+            line: g.line,
+            answer,
+            reads: rs,
+            stats: solver.stats(),
+            hits: solver.goal_hits().len(),
+            projection_output,
+        });
     }
     outs.sort_by_key(|o| o.line);
     Ok(outs)
@@ -195,7 +241,8 @@ fn assert_same(name: &str, plain: &[Out], got: &[Out]) {
     }
 }
 
-const TWO_BODIES: &str = "case two = shared (share.rs)\ngoal Vec<u8>: Clone => yes\ngoal Vec<u8>: Clone => yes\n";
+const TWO_BODIES: &str =
+    "case two = shared (share.rs)\ngoal Vec<u8>: Clone => yes\ngoal Vec<u8>: Clone => yes\n";
 
 #[test]
 fn share_projection_binds_the_output_and_replays_its_reads() {
@@ -324,16 +371,24 @@ fn share_audit_passes_on_nested() {
         let table = Table::new(ShareOpts { audit, ..ShareOpts::default() });
         let first = run(&text, Some(&table), false);
         let second = run(&text, Some(&table), true);
-        let said = format!("audit {audit}: first {}; second {}", counters(&first), counters(&second));
+        let said =
+            format!("audit {audit}: first {}; second {}", counters(&first), counters(&second));
         assert_same("nested first", &plain, &first);
         assert_same("nested second", &plain, &second);
         // Every root the second round does not answer on its ground fast path is a hit.
         assert_eq!(sum(&second, |s| s.shared_hits) + sum(&second, |s| s.fast_path), n, "{said}");
         assert!(sum(&second, |s| s.shared_hits) > 0, "nothing shared: {said}");
         if audit {
-            assert_eq!(sum(&second, |s| s.shared_audited), sum(&second, |s| s.shared_hits), "{said}");
+            assert_eq!(
+                sum(&second, |s| s.shared_audited),
+                sum(&second, |s| s.shared_hits),
+                "{said}"
+            );
         } else {
-            assert!(sum(&second, |s| s.frames) < sum(&plain, |s| s.frames), "sharing solved no less: {said}");
+            assert!(
+                sum(&second, |s| s.frames) < sum(&plain, |s| s.frames),
+                "sharing solved no less: {said}"
+            );
         }
     }
 }
@@ -373,14 +428,18 @@ fn share_plant_hit_without_read_is_caught() {
     let quiet = Table::new(plant);
     let got = run(TWO_BODIES, Some(&quiet), false);
     assert_eq!(got[1].answer, plain[1].answer);
-    assert!(got[1].reads.is_empty() && !plain[1].reads.is_empty(), "the plant recorded reads: {got:?}");
+    assert!(
+        got[1].reads.is_empty() && !plain[1].reads.is_empty(),
+        "the plant recorded reads: {got:?}"
+    );
 }
 
 /// THE SCOPE: an entry put in a world with `impl Clone for K` is not taken by a body whose
 /// facts lack the impl (its read of `Clone`'s impls answers another digest).
 #[test]
 fn share_scope_is_checked_by_reads() {
-    let with = "struct K(u8)\nimpl Clone for K\ncase k = shared (share.rs)\ngoal Vec<K>: Clone => yes\n";
+    let with =
+        "struct K(u8)\nimpl Clone for K\ncase k = shared (share.rs)\ngoal Vec<K>: Clone => yes\n";
     let without = "struct K(u8)\ncase k = shared (share.rs)\ngoal Vec<K>: Clone => no\n";
     let table = Table::new(ShareOpts::default());
     let a = run(with, Some(&table), false);
@@ -434,7 +493,6 @@ goal W<u8>: Copy => no
 ";
     let (world, f) = world_of(text).unwrap_or_else(|e| panic!("{e}"));
 
-
     let eval_case = |solver: &mut Solver, tys: &mut TestTys, case_idx: usize| -> Answer {
         let case = &f.cases[case_idx];
         let g = &case.goals[0];
@@ -446,16 +504,29 @@ goal W<u8>: Copy => no
         {
             let mut a = Arena { tys, vars: &mut vars };
             for e in &case.env {
-                world.names.pred(&mut a, sc, case.line, e, &mut env_cl).unwrap_or_else(|e| panic!("env: {e}"));
+                world
+                    .names
+                    .pred(&mut a, sc, case.line, e, &mut env_cl)
+                    .unwrap_or_else(|e| panic!("env: {e}"));
             }
-            world.names.pred(&mut a, sc, g.line, p, &mut cl).unwrap_or_else(|e| panic!("goal: {e}"));
+            world
+                .names
+                .pred(&mut a, sc, g.line, p, &mut cl)
+                .unwrap_or_else(|e| panic!("goal: {e}"));
         }
         let mut scratch: std::vec::Vec<Read> = std::vec::Vec::new();
-        let env = solver.env(tys, &world, &env_cl, &mut scratch).unwrap_or_else(|s| panic!("env: {s:?}"));
+        let env =
+            solver.env(tys, &world, &env_cl, &mut scratch).unwrap_or_else(|s| panic!("env: {s:?}"));
         let [c]: [Clause; 1] = cl.try_into().unwrap_or_else(|_| panic!("one predicate"));
         let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
         solver
-            .evaluate(tys, &world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
+            .evaluate(
+                tys,
+                &world,
+                TypingMode::Analysis,
+                Goal { env, pred: c.pred, bound: c.bound },
+                &mut reads,
+            )
             .unwrap_or_else(|s| panic!("evaluate: {s:?}"))
     };
 

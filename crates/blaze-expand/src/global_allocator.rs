@@ -91,7 +91,9 @@ pub(crate) fn expand(out: &mut Out<'_>) -> Result<(), ExpandError> {
     if out.call.attr_args().is_some() {
         return refuse(out, TAKES_NO_ARGS, None);
     }
-    let Some((name, token)) = static_name(input).and_then(|at| input.tokens().get(at).map(|t| (at, t))) else {
+    let Some((name, token)) =
+        static_name(input).and_then(|at| input.tokens().get(at).map(|t| (at, t)))
+    else {
         let at = (!input.tokens().is_empty()).then_some(TokenOrigin::Input(0));
         return refuse(out, NOT_STATIC, at);
     };

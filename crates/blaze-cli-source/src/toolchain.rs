@@ -53,7 +53,9 @@ enum Kept {
 
 impl Held {
     #[cfg(test)]
-    fn mapped(&self) -> bool { matches!(self.0, Kept::Mapped(_)) }
+    fn mapped(&self) -> bool {
+        matches!(self.0, Kept::Mapped(_))
+    }
 }
 
 impl core::fmt::Debug for Held {
@@ -73,11 +75,15 @@ impl AsRef<[u8]> for Held {
 
 impl HomeShelf {
     pub fn open_root(home_root: HomeRoot<'_>) -> Result<Self, ShelfError> {
-        let place = home_root.format_subpath(blaze_paths::home::names::TOOLCHAIN).map_err(|error| ShelfError {
-            place: home_root.store_dir().display().to_string(), said: error.to_string(),
-        })?;
-        let dir = home_root.open_subpath(blaze_paths::home::names::TOOLCHAIN).map_err(|error| ShelfError {
-            place: place.display().to_string(), said: error.to_string(),
+        let place =
+            home_root.format_subpath(blaze_paths::home::names::TOOLCHAIN).map_err(|error| {
+                ShelfError {
+                    place: home_root.store_dir().display().to_string(),
+                    said: error.to_string(),
+                }
+            })?;
+        let dir = home_root.open_subpath(blaze_paths::home::names::TOOLCHAIN).map_err(|error| {
+            ShelfError { place: place.display().to_string(), said: error.to_string() }
         })?;
         Ok(Self { dir })
     }
@@ -86,21 +92,34 @@ impl HomeShelf {
         Self::open_root(HomeRoot::UserHome(home))
     }
 
-    pub fn open_ensured<E: ToolchainEnsureEnv>(env: &E, home_root: HomeRoot<'_>) -> Result<Self, ShelfError> {
-        let place = home_root.format_subpath(blaze_paths::home::names::TOOLCHAIN).map_err(|error| ShelfError {
-            place: home_root.store_dir().display().to_string(), said: error.to_string(),
-        })?.display().to_string();
+    pub fn open_ensured<E: ToolchainEnsureEnv>(
+        env: &E,
+        home_root: HomeRoot<'_>,
+    ) -> Result<Self, ShelfError> {
+        let place = home_root
+            .format_subpath(blaze_paths::home::names::TOOLCHAIN)
+            .map_err(|error| ShelfError {
+                place: home_root.store_dir().display().to_string(),
+                said: error.to_string(),
+            })?
+            .display()
+            .to_string();
         let outcome = ensure::ensure_toolchain_with_env(env, home_root)
             .map_err(|error| ShelfError { place: place.clone(), said: error.to_string() })?;
         if outcome.manifest_path().as_os_str().is_empty() {
-            return Err(ShelfError { place, said: format!("verified toolchain manifest path was empty ({outcome})") });
+            return Err(ShelfError {
+                place,
+                said: format!("verified toolchain manifest path was empty ({outcome})"),
+            });
         }
         Self::open_root(home_root)
     }
 
     fn path(&self, name: &str) -> Result<PathBuf, String> {
         let rel = Path::new(name);
-        if rel.as_os_str().is_empty() || rel.components().any(|part| !matches!(part, Component::Normal(_))) {
+        if rel.as_os_str().is_empty()
+            || rel.components().any(|part| !matches!(part, Component::Normal(_)))
+        {
             return Err(format!("invalid shelf file name: {name}"));
         }
         Ok(self.dir.join(rel))
@@ -111,7 +130,9 @@ impl Shelf for HomeShelf {
     type Error = String;
     type Bytes = Held;
 
-    fn at(&self) -> blaze_toolchain::shelf::ShelfAt { blaze_toolchain::shelf::ShelfAt::Home }
+    fn at(&self) -> blaze_toolchain::shelf::ShelfAt {
+        blaze_toolchain::shelf::ShelfAt::Home
+    }
 
     fn size(&mut self, name: &str) -> Result<Option<u64>, String> {
         let path = self.path(name)?;
@@ -126,7 +147,9 @@ impl Shelf for HomeShelf {
     fn read(&mut self, name: &str, size: u64) -> Result<Held, String> {
         let path = self.path(name)?;
         if size >= MAP_FROM {
-            return Mapping::map_file(&path).map(|mapping| Held(Kept::Mapped(mapping))).map_err(|error| error.to_string());
+            return Mapping::map_file(&path)
+                .map(|mapping| Held(Kept::Mapped(mapping)))
+                .map_err(|error| error.to_string());
         }
         let bytes = fs::read(path).map_err(|error| error.to_string())?;
         if bytes.len() as u64 != size {

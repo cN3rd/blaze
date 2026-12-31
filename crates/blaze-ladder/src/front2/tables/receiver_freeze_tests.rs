@@ -37,7 +37,8 @@ const APP_AT: usize = 0;
 /// them (engine_heads.rs `heads_of`), or with none looked up (the control).
 fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
     let (names, sized, frame) = world_of(APP);
-    let index = Index::from_source_in(names, &[APP_AT, CORE_AT]).unwrap_or_else(|_| panic!("the fixture's lang index"));
+    let index = Index::from_source_in(names, &[APP_AT, CORE_AT])
+        .unwrap_or_else(|_| panic!("the fixture's lang index"));
     let pointers = match looked_up {
         true => Pointers::find(&index, Paths { names }),
         false => Pointers::NOT_LOOKED_UP,
@@ -53,7 +54,7 @@ fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
         // A trait is listed by its `Members` want (by_origin.rs `item_want`: its predicates and
         // its fns' signatures, which the dyn verdict reads); `Head` is its header alone.
         let (Want::Head(_) | Want::Members(_)) = w else { continue };
-        let made = match freeze(names, sized, pointers, w, frame, ) {
+        let made = match freeze(names, sized, pointers, w, frame) {
             Ok(made) => made,
             Err(e) => {
                 skipped.push(std::format!("freeze {w:?}: {e}"));
@@ -68,11 +69,16 @@ fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
         let mut text_of = |at: HeadAt| -> Option<&'static str> {
             match at {
                 HeadAt::Fn(k) => today.fns.get(&k).map(|head| head.text),
-                HeadAt::Adt(_) | HeadAt::Ctor(_) | HeadAt::Trait(_) | HeadAt::Impl(_)
-                | HeadAt::Alias(_) | HeadAt::TraitAlias(_) | HeadAt::Opaque(_) => None,
+                HeadAt::Adt(_)
+                | HeadAt::Ctor(_)
+                | HeadAt::Trait(_)
+                | HeadAt::Impl(_)
+                | HeadAt::Alias(_)
+                | HeadAt::TraitAlias(_)
+                | HeadAt::Opaque(_) => None,
             }
         };
-        let heads = match import(&frozen, &mut text_of, &tys.tys, ) {
+        let heads = match import(&frozen, &mut text_of, &tys.tys) {
             Ok(heads) => heads,
             Err(e) => {
                 skipped.push(std::format!("import {w:?}: {e:?}"));
@@ -85,15 +91,23 @@ fn verdict(looked_up: bool) -> Result<(), MemberVerdict> {
             }
         }
     }
-    found.unwrap_or_else(|| panic!("the fixture's trait froze no trait head; skipped: {skipped:#?}"))
+    found
+        .unwrap_or_else(|| panic!("the fixture's trait froze no trait head; skipped: {skipped:#?}"))
 }
 
 /// Expected line: `receiver freeze: Pin<&mut Self> decided Compatible; not looked up: Gap`.
 #[test]
 fn a_pinned_receiver_is_decided_on_the_freeze_path() {
     let decided = verdict(true);
-    assert_eq!(decided, Ok(()), "ORACLE: `fn poll(self: Pin<&mut Self>)` frozen with the program's pointers is not compatible");
+    assert_eq!(
+        decided,
+        Ok(()),
+        "ORACLE: `fn poll(self: Pin<&mut Self>)` frozen with the program's pointers is not compatible"
+    );
     let control = verdict(false);
-    assert!(matches!(control, Err(MemberVerdict::Gap(_))), "CONTROL: with `Pointers::NOT_LOOKED_UP` the verdict was {control:?}, not a gap");
+    assert!(
+        matches!(control, Err(MemberVerdict::Gap(_))),
+        "CONTROL: with `Pointers::NOT_LOOKED_UP` the verdict was {control:?}, not a gap"
+    );
     std::println!("receiver freeze: Pin<&mut Self> decided Compatible; not looked up: Gap");
 }

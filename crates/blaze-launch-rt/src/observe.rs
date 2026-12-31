@@ -110,11 +110,7 @@ impl Counter {
         let threshold = unsafe { core::sync::atomic::AtomicU32::from_ptr(threshold_ptr) }
             .load(core::sync::atomic::Ordering::Relaxed);
         // SAFETY: The caller guarantees the same lifetime and alignment as is_queued.
-        if unsafe { Self::is_queued(counter) } {
-            threshold
-        } else {
-            threshold.saturating_sub(left)
-        }
+        if unsafe { Self::is_queued(counter) } { threshold } else { threshold.saturating_sub(left) }
     }
 }
 
@@ -224,7 +220,12 @@ fn tagged_stub(entry: u64, tag: u32, body: u64) -> [u8; HOOK_STUB] {
 /// ([`hook_entry`]). Although the stub is position-independent, its tag and mutable body
 /// must be naturally aligned for the resolver and control thread.
 #[cfg(all(unix, target_arch = "x86_64"))]
-pub fn hook_stub_slot(at: u64, entry: u64, slot: u32, body: u64) -> Result<[u8; HOOK_STUB], OutOfReach> {
+pub fn hook_stub_slot(
+    at: u64,
+    entry: u64,
+    slot: u32,
+    body: u64,
+) -> Result<[u8; HOOK_STUB], OutOfReach> {
     if at % 8 != 0 || at.checked_add(crate::wide(HOOK_STUB)).is_none() {
         return Err(OutOfReach { what: "an aligned hook stub extent", from: at, to: entry });
     }
@@ -448,7 +449,11 @@ pub fn count(at: u64, counter: u64, body: u64) -> Result<[u8; COUNT_STUB], OutOf
         return Err(OutOfReach { what: "an aligned count stub extent", from: at, to: body });
     }
     if !counter.is_multiple_of(16) {
-        return Err(OutOfReach { what: "a count stub's counter is not 16-aligned", from: at, to: counter });
+        return Err(OutOfReach {
+            what: "a count stub's counter is not 16-aligned",
+            from: at,
+            to: counter,
+        });
     }
     let mut bytes = [0xcc; COUNT_STUB];
     //  0: mov r11, counter
@@ -551,7 +556,11 @@ pub fn count(at: u64, counter: u64, body: u64) -> Result<[u8; COUNT_STUB], OutOf
         return Err(OutOfReach { what: "an aligned count stub extent", from: at, to: body });
     }
     if counter % 16 != 0 {
-        return Err(OutOfReach { what: "a count stub's counter is not 16-aligned", from: at, to: counter });
+        return Err(OutOfReach {
+            what: "a count stub's counter is not 16-aligned",
+            from: at,
+            to: counter,
+        });
     }
     // Offsets (body `.quad` at 56):
     //  0 movz/movk x16, counter    (4 words)
@@ -608,10 +617,18 @@ pub fn mark(at: u64, tp_off: u32, slot: u32, body: u64) -> Result<[u8; MARK_STUB
     #[cfg(target_os = "linux")]
     let tp = mrs(16, TPIDR_EL0);
     if tp_off % 8 != 0 || tp_off >= 1 << 15 {
-        return Err(OutOfReach { what: "a mark stub's thread-pointer offset", from: at, to: u64::from(tp_off) });
+        return Err(OutOfReach {
+            what: "a mark stub's thread-pointer offset",
+            from: at,
+            to: u64::from(tp_off),
+        });
     }
     if slot >= MARK_SLOTS {
-        return Err(OutOfReach { what: "a mark stub's function id is 2^24 or more", from: at, to: u64::from(slot) });
+        return Err(OutOfReach {
+            what: "a mark stub's function id is 2^24 or more",
+            from: at,
+            to: u64::from(slot),
+        });
     }
     // Offsets (body `.quad` at 40):
     //  0 mrs  x16, tp
@@ -653,7 +670,12 @@ pub fn hook_stub(at: u64, entry: u64, body: u64) -> Result<[u8; HOOK_STUB], OutO
 /// A hook stub at `at` carrying its `slot` id at offset 8 so [`hook_resolve`] identifies the
 /// slot in one load with no table lookup: `adr x16, .; b entry; .quad slot; .quad body`.
 #[cfg(all(unix, target_arch = "aarch64"))]
-pub fn hook_stub_slot(at: u64, entry: u64, slot: u32, body: u64) -> Result<[u8; HOOK_STUB], OutOfReach> {
+pub fn hook_stub_slot(
+    at: u64,
+    entry: u64,
+    slot: u32,
+    body: u64,
+) -> Result<[u8; HOOK_STUB], OutOfReach> {
     use a64::*;
 
     if at % 8 != 0 || at.checked_add(crate::wide(HOOK_STUB)).is_none() {
@@ -749,7 +771,8 @@ unsafe extern "C" fn alloc_dispatch(
     match kind {
         AllocHookKind::Alloc | AllocHookKind::AllocZeroed => {
             // SAFETY: `__rust_alloc(size, align) -> *mut u8` / `__rust_alloc_zeroed(size, align)`.
-            let f: unsafe extern "C" fn(usize, usize) -> *mut u8 = unsafe { core::mem::transmute(body) };
+            let f: unsafe extern "C" fn(usize, usize) -> *mut u8 =
+                unsafe { core::mem::transmute(body) };
             // SAFETY: the trampoline forwarded the caller's original size and alignment.
             let ptr = unsafe { f(a0.addr(), a1) };
             if guard.is_some() && crate::telemetry::should_sample_alloc(a0.addr()) {
@@ -767,7 +790,8 @@ unsafe extern "C" fn alloc_dispatch(
         }
         AllocHookKind::Dealloc => {
             // SAFETY: `__rust_dealloc(ptr, size, align)`.
-            let f: unsafe extern "C" fn(*mut u8, usize, usize) = unsafe { core::mem::transmute(body) };
+            let f: unsafe extern "C" fn(*mut u8, usize, usize) =
+                unsafe { core::mem::transmute(body) };
             // SAFETY: the trampoline forwarded the original allocation and its layout.
             unsafe { f(a0, a1, a2.assume_init()) };
             if guard.is_some() && crate::telemetry::alloc_sample_bytes() == 0 && !a0.is_null() {
@@ -1022,7 +1046,8 @@ static SHADOW: core::cell::RefCell<blaze_launch::telemetry::ShadowStack> =
 // SAFETY: only the entry assembly passes a live 8-aligned stub with an immutable tag.
 unsafe extern "C" fn span_enter(stub: *const u8, real_lr: usize, caller_sp: usize) -> usize {
     // SAFETY: the live span stub contains an immutable, aligned slot id at TAGGED_TAG.
-    let slot = blaze_launch::Slot(u32::from_le(unsafe { stub.add(TAGGED_TAG).cast::<u32>().read() }));
+    let slot =
+        blaze_launch::Slot(u32::from_le(unsafe { stub.add(TAGGED_TAG).cast::<u32>().read() }));
     let tid = crate::telemetry::current_thread_id();
     let ts = crate::telemetry::now_ns();
     let outcome = {
@@ -1098,7 +1123,13 @@ extern "C" fn span_leave(current_sp: usize) -> usize {
 }
 
 /// Ends this launcher process with `SIGABRT` / Windows abort from one shared site.
-#[cfg_attr(windows, expect(dead_code, reason = "shared abort site used by Unix 2-process run_mode and unwind hooks"))]
+#[cfg_attr(
+    windows,
+    expect(
+        dead_code,
+        reason = "shared abort site used by Unix 2-process run_mode and unwind hooks"
+    )
+)]
 pub(crate) fn abort_process() -> ! {
     #[cfg(unix)]
     {
@@ -1273,16 +1304,13 @@ pub unsafe fn restore_unwind_frames() -> usize {
 /// frame-pointer chain through the spanned bodies and unsigned saved LRs.
 #[cfg(all(unix, any(target_arch = "aarch64", target_arch = "x86_64")))]
 // SAFETY: the binding supplies a live Itanium exception object. Unwinding may cross this frame.
-pub unsafe extern "C-unwind" fn unwind_raise_exception(exception: *mut core::ffi::c_void) -> core::ffi::c_int {
+pub unsafe extern "C-unwind" fn unwind_raise_exception(
+    exception: *mut core::ffi::c_void,
+) -> core::ffi::c_int {
     // SAFETY: the binding invokes us before unwinding with all span frames intact.
     let _ = unsafe { restore_unwind_frames() };
     // SAFETY: `RTLD_DEFAULT` searches loaded images for the system's `_Unwind_RaiseException`.
-    let raw = unsafe {
-        libc::dlsym(
-            libc::RTLD_DEFAULT,
-            c"_Unwind_RaiseException".as_ptr(),
-        )
-    };
+    let raw = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"_Unwind_RaiseException".as_ptr()) };
     if raw.is_null() {
         abort_process();
     }
@@ -1303,11 +1331,8 @@ pub unsafe extern "C-unwind" fn unwind_raise_exception(exception: *mut core::ffi
 /// `CLOCK_MONOTONIC` / CPU clocks are `Rule::Own`; `CLOCK_REALTIME` marks `NotKept::Clock`.
 #[cfg(unix)]
 pub mod test_reads {
-use core::ffi::{CStr, c_char, c_int, c_uint};
+    use core::ffi::{CStr, c_char, c_int, c_uint};
 
-    use parking_lot::Mutex;
-    use std::collections::BTreeSet;
-    use std::collections::TryReserveError;
     use blaze_run::oscall::{
         Access, Allowed, CheckoutClass, Clock, MAX_READS_PER_TEST, Op, ReadKind, Where,
         classify_checkout_op, first_reason, resolve_path,
@@ -1315,7 +1340,10 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     use blaze_run::plan::NotKept;
     use blaze_run::result::Refusal;
     use libc::{self as io, self as proc, self as signal, clockid_t, timespec as Timespec};
+    use parking_lot::Mutex;
     use rustix::io::Errno;
+    use std::collections::BTreeSet;
+    use std::collections::TryReserveError;
 
     use crate::libc_interpose;
 
@@ -1378,7 +1406,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         }
 
         fn record_op(&mut self, op: Op<'_>) -> Allowed {
-            let recorded = {  self.try_record_op(op) };
+            let recorded = { self.try_record_op(op) };
             match recorded {
                 Ok(allowed) => allowed,
                 Err(error) => {
@@ -1412,10 +1440,8 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
                         if self.reads.len() >= MAX_READS_PER_TEST {
                             self.mark_not_kept(NotKept::Untraced);
                         } else {
-                            self.reads.push(RecordedRead {
-                                kind: spec.kind,
-                                name: spec.name.to_owned(),
-                            });
+                            self.reads
+                                .push(RecordedRead { kind: spec.kind, name: spec.name.to_owned() });
                         }
                     }
                     Allowed::Go
@@ -1446,7 +1472,11 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
 
     impl ReentryGuard {
         fn try_enter() -> Option<ReentryGuard> {
-            if IN_OBSERVER.replace(true) { None } else { Some(ReentryGuard(core::marker::PhantomData)) }
+            if IN_OBSERVER.replace(true) {
+                None
+            } else {
+                Some(ReentryGuard(core::marker::PhantomData))
+            }
         }
     }
 
@@ -1484,8 +1514,12 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     }
 
     /// Installs the per-process sandboxed test read recorder for the current test run.
-    pub fn install_test_recorder(checkout_root: &str, temp_dir: &str, bins: &[(&str, &str)]) -> Result<(), TryReserveError> {
-        let rec = { 
+    pub fn install_test_recorder(
+        checkout_root: &str,
+        temp_dir: &str,
+        bins: &[(&str, &str)],
+    ) -> Result<(), TryReserveError> {
+        let rec = {
             let mut owned_bins = Vec::try_with_capacity(bins.len())?;
             for &(stub, name) in bins {
                 let pair = (stub.to_owned(), name.to_owned());
@@ -1510,9 +1544,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     pub fn finish_test_recorder() -> Option<TestReadReport> {
         let mut rec = RECORDER.lock().take()?;
         // record_op rejects duplicates before insertion.
-        rec.reads.as_mut_slice().sort_unstable_by(|a, b| {
-            (a.kind, a.name()).cmp(&(b.kind, b.name()))
-        });
+        rec.reads
+            .as_mut_slice()
+            .sort_unstable_by(|a, b| (a.kind, a.name()).cmp(&(b.kind, b.name())));
         Some(TestReadReport {
             reads: rec.reads,
             keep: rec.keep,
@@ -1538,7 +1572,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         #[cfg(target_os = "macos")]
         {
             // SAFETY: F_GETPATH fills this writable buffer with a NUL-terminated path.
-            if unsafe { libc::fcntl(dirfd, libc::F_GETPATH, buf.as_mut_ptr()) } < 0 { return None; }
+            if unsafe { libc::fcntl(dirfd, libc::F_GETPATH, buf.as_mut_ptr()) } < 0 {
+                return None;
+            }
             let cstr = CStr::from_bytes_until_nul(buf).ok()?;
             cstr.to_str().ok()
         }
@@ -1573,7 +1609,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
             let cstr = CStr::from_bytes_until_nul(&proc_path).ok()?;
             // SAFETY: the path is NUL-terminated and the output buffer is writable.
             let size = unsafe { libc::readlink(cstr.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
-            if size < 0 { return None; }
+            if size < 0 {
+                return None;
+            }
             core::str::from_utf8(buf.get(..size as usize)?).ok()
         }
     }
@@ -1610,7 +1648,10 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
             match dirfd_path(dirfd, &mut base_buf) {
                 Some(dir) => dir,
                 None => {
-                    return rec.unresolved(make_op(Where::Outside("unknown directory")), NotKept::Descriptor);
+                    return rec.unresolved(
+                        make_op(Where::Outside("unknown directory")),
+                        NotKept::Descriptor,
+                    );
                 }
             }
         };
@@ -1645,7 +1686,10 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         install_test_recorder("/checkout", "/temporary", &[]).expect("install recorder");
         // SAFETY: the literal is a static NUL-terminated string.
         let result = unsafe {
-            observe_c_path_at(libc::AT_FDCWD, c"/dev/urandom".as_ptr(), |at| Op::Open { at, access: Access::Read })
+            observe_c_path_at(libc::AT_FDCWD, c"/dev/urandom".as_ptr(), |at| Op::Open {
+                at,
+                access: Access::Read,
+            })
         };
         assert_eq!(result, Allowed::Go);
         let report = finish_test_recorder().expect("entropy report");
@@ -1655,7 +1699,10 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         let path = [b'/', 0xff, 0];
         // SAFETY: path is NUL-terminated and live, despite its invalid UTF-8.
         let result = unsafe {
-            observe_c_path_at(libc::AT_FDCWD, path.as_ptr().cast(), |at| Op::Open { at, access: Access::Write })
+            observe_c_path_at(libc::AT_FDCWD, path.as_ptr().cast(), |at| Op::Open {
+                at,
+                access: Access::Write,
+            })
         };
         assert_eq!(result, Allowed::Stop);
         let report = finish_test_recorder().expect("write report");
@@ -1666,9 +1713,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     fn access_of_oflag(oflag: c_int) -> Access {
         let mode = oflag & io::O_ACCMODE;
         let write_bits = io::O_TRUNC | io::O_APPEND;
-        let writes = mode != io::O_RDONLY
-            || needs_open_mode(oflag)
-            || (oflag & write_bits) != 0;
+        let writes = mode != io::O_RDONLY || needs_open_mode(oflag) || (oflag & write_bits) != 0;
         if writes { Access::Write } else { Access::Read }
     }
 
@@ -1724,7 +1769,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     ) -> c_int {
         let access = access_of_oflag(oflag);
         // SAFETY: the caller supplies the POSIX path for this call.
-        if unsafe { observe_c_path_at(io::AT_FDCWD, path, |at| Op::Open { at, access }) } == Allowed::Stop {
+        if unsafe { observe_c_path_at(io::AT_FDCWD, path, |at| Op::Open { at, access }) }
+            == Allowed::Stop
+        {
             set_errno(Errno::PERM.raw_os_error());
             return -1;
         }
@@ -1753,7 +1800,8 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     ) -> c_int {
         let access = access_of_oflag(oflag);
         // SAFETY: the caller supplies the POSIX path for this call.
-        if unsafe { observe_c_path_at(dirfd, path, |at| Op::Open { at, access }) } == Allowed::Stop {
+        if unsafe { observe_c_path_at(dirfd, path, |at| Op::Open { at, access }) } == Allowed::Stop
+        {
             set_errno(Errno::PERM.raw_os_error());
             return -1;
         }
@@ -1829,7 +1877,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     // SAFETY: The caller keeps the C path live through the directory open.
     pub unsafe extern "C" fn observe_opendir(path: *const c_char) -> *mut libc_interpose::DIR {
         // SAFETY: the caller supplies the POSIX path for this call.
-        if unsafe { observe_c_path_at(io::AT_FDCWD, path, |at| Op::ReadDir { at }) } == Allowed::Stop {
+        if unsafe { observe_c_path_at(io::AT_FDCWD, path, |at| Op::ReadDir { at }) }
+            == Allowed::Stop
+        {
             set_errno(Errno::PERM.raw_os_error());
             return core::ptr::null_mut();
         }
@@ -1860,7 +1910,9 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     ///
     /// Same ABI and pointer preconditions as POSIX `readdir(DIR *dirp)`.
     // SAFETY: The caller serializes access to a live directory stream.
-    pub unsafe extern "C" fn observe_readdir(dirp: *mut libc_interpose::DIR) -> *mut libc_interpose::dirent {
+    pub unsafe extern "C" fn observe_readdir(
+        dirp: *mut libc_interpose::DIR,
+    ) -> *mut libc_interpose::dirent {
         if let Some(_reentry) = (!dirp.is_null()).then(ReentryGuard::try_enter).flatten() {
             let mut guard = RECORDER.lock();
             if let Some(rec) = guard.as_mut() {
@@ -1926,10 +1978,7 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
     ///
     /// Same ABI and pointer preconditions as POSIX `clock_gettime(clockid_t clk_id, struct timespec *tp)`.
     // SAFETY: The caller provides writable timespec storage for the selected clock.
-    pub unsafe extern "C" fn observe_clock_gettime(
-        clk_id: clockid_t,
-        tp: *mut Timespec,
-    ) -> c_int {
+    pub unsafe extern "C" fn observe_clock_gettime(clk_id: clockid_t, tp: *mut Timespec) -> c_int {
         if let Some(_reentry) = ReentryGuard::try_enter() {
             let mut guard = RECORDER.lock();
             if let Some(rec) = guard.as_mut() {
@@ -1945,15 +1994,18 @@ use core::ffi::{CStr, c_char, c_int, c_uint};
         use crate::fn_address;
         use libc_interpose::{DIR, dirent};
         let open: unsafe extern "C" fn(*const c_char, c_int, ...) -> c_int = observe_open;
-        let openat: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int = observe_openat;
+        let openat: unsafe extern "C" fn(c_int, *const c_char, c_int, ...) -> c_int =
+            observe_openat;
         let stat: unsafe extern "C" fn(*const c_char, *mut proc::stat) -> c_int = observe_stat;
         let lstat: unsafe extern "C" fn(*const c_char, *mut proc::stat) -> c_int = observe_lstat;
-        let fstatat: unsafe extern "C" fn(c_int, *const c_char, *mut proc::stat, c_int) -> c_int = observe_fstatat;
+        let fstatat: unsafe extern "C" fn(c_int, *const c_char, *mut proc::stat, c_int) -> c_int =
+            observe_fstatat;
         let opendir: unsafe extern "C" fn(*const c_char) -> *mut DIR = observe_opendir;
         let readdir: unsafe extern "C" fn(*mut DIR) -> *mut dirent = observe_readdir;
         let closedir: unsafe extern "C" fn(*mut DIR) -> c_int = observe_closedir;
         let getenv: unsafe extern "C" fn(*const c_char) -> *mut c_char = observe_getenv;
-        let clock_gettime: unsafe extern "C" fn(clockid_t, *mut Timespec) -> c_int = observe_clock_gettime;
+        let clock_gettime: unsafe extern "C" fn(clockid_t, *mut Timespec) -> c_int =
+            observe_clock_gettime;
         // SAFETY: each wrapper above is typed as a thin C function pointer.
         Some(match name {
             "open" => unsafe { fn_address(open) },
@@ -2056,7 +2108,10 @@ mod tests {
         // (0x2000 - 0x1004) / 4 = 0x3ff.
         assert_eq!(word(&bytes, 4), 0x1400_03ff, "b .+0xffc");
         assert_eq!(quad(&bytes, body_offset(Kind::Hook)), 0xbeef);
-        assert!(hook_stub(0x1000, 0x1004 + (1 << 27), 0).is_err(), "128 MiB forward is out of reach");
+        assert!(
+            hook_stub(0x1000, 0x1004 + (1 << 27), 0).is_err(),
+            "128 MiB forward is out of reach"
+        );
         assert!(hook_stub(0x1000, 0x1004 + (1 << 27) - 4, 0).is_ok());
 
         let bytes = veneer(0x1122_3344_5566_7788);
@@ -2096,7 +2151,24 @@ mod tests {
         sum
     }
 
-    type Sixteen = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, f64, f64, f64, f64, f64, f64, f64, f64) -> u64;
+    type Sixteen = extern "C" fn(
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+    ) -> u64;
 
     /// Returned through x8: larger than 16 bytes, so AAPCS64 passes its address in x8.
     #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2106,7 +2178,17 @@ mod tests {
     }
 
     #[expect(clippy::too_many_arguments, reason = "every argument register beside x8 is the point")]
-    extern "C" fn wide(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64, p: f64) -> Wide {
+    extern "C" fn wide(
+        a: u64,
+        b: u64,
+        c: u64,
+        d: u64,
+        e: u64,
+        f: u64,
+        g: u64,
+        h: u64,
+        p: f64,
+    ) -> Wide {
         Wide { words: [a ^ h, b ^ g, c ^ f, d ^ e, p.to_bits(), a.wrapping_add(h).wrapping_mul(3)] }
     }
 
@@ -2145,40 +2227,64 @@ mod tests {
             // SAFETY: `data` is the data region's writable base (`Code::data_base`), a whole
             // page, zero until written; the counter is its first 16 bytes and nothing else
             // in this test writes them.
-            unsafe { core::ptr::with_exposed_provenance_mut::<Counter>(data).write(Counter::new(3)) };
+            unsafe {
+                core::ptr::with_exposed_provenance_mut::<Counter>(data).write(Counter::new(3))
+            };
 
             let count_at = 0u64;
             let stub = count(base + count_at, crate::wide(data), body).expect("in reach");
-            code.write(usize::from_ne_bytes(count_at.to_ne_bytes()), &stub).expect("count stub written");
+            code.write(usize::from_ne_bytes(count_at.to_ne_bytes()), &stub)
+                .expect("count stub written");
 
             #[cfg(target_os = "macos")]
             let (mark_at, key) = {
                 let mut key = 0;
                 assert_eq!(unsafe { thread::pthread_key_create(&mut key, None) }, 0);
                 // SAFETY: key is live with no destructor. The bitmap stays live with the rig.
-                assert_eq!(unsafe { thread::pthread_setspecific(key, core::ptr::with_exposed_provenance(data + BITMAP)) }, 0);
+                assert_eq!(
+                    unsafe {
+                        thread::pthread_setspecific(
+                            key,
+                            core::ptr::with_exposed_provenance(data + BITMAP),
+                        )
+                    },
+                    0
+                );
                 let at = 64u64;
                 let tp_off = u32::try_from(key * 8).expect("a TSD offset");
                 let stub = mark(base + at, tp_off, MARKED, body).expect("in reach");
-                code.write(usize::from_ne_bytes(at.to_ne_bytes()), &stub).expect("mark stub written");
+                code.write(usize::from_ne_bytes(at.to_ne_bytes()), &stub)
+                    .expect("mark stub written");
                 (at, key)
             };
 
             // hook_entry is in the test binary, maybe beyond ±128 MiB: through a veneer.
             let veneer_at = 128u64;
             // SAFETY: the explicit signature coerces hook_entry to a thin function pointer.
-            code.write(usize::from_ne_bytes(veneer_at.to_ne_bytes()), &veneer(unsafe { crate::fn_address::<unsafe extern "C" fn()>(hook_entry) })).expect("veneer written");
+            code.write(
+                usize::from_ne_bytes(veneer_at.to_ne_bytes()),
+                &veneer(unsafe { crate::fn_address::<unsafe extern "C" fn()>(hook_entry) }),
+            )
+            .expect("veneer written");
             let hook_at = 192u64;
-            let stub = hook_stub_slot(base + hook_at, base + veneer_at, 42, body).expect("in reach");
-            code.write(usize::from_ne_bytes(hook_at.to_ne_bytes()), &stub).expect("hook stub written");
+            let stub =
+                hook_stub_slot(base + hook_at, base + veneer_at, 42, body).expect("in reach");
+            code.write(usize::from_ne_bytes(hook_at.to_ne_bytes()), &stub)
+                .expect("hook stub written");
 
             // span_entry through its own veneer.
             let span_veneer_at = 256u64;
             // SAFETY: the explicit signature coerces span_entry to a thin function pointer.
-            code.write(usize::from_ne_bytes(span_veneer_at.to_ne_bytes()), &veneer(unsafe { crate::fn_address::<unsafe extern "C" fn()>(span_entry) })).expect("span veneer written");
+            code.write(
+                usize::from_ne_bytes(span_veneer_at.to_ne_bytes()),
+                &veneer(unsafe { crate::fn_address::<unsafe extern "C" fn()>(span_entry) }),
+            )
+            .expect("span veneer written");
             let span_at = 320u64;
-            let sstub = span_stub(base + span_at, base + span_veneer_at, 77, body).expect("in reach");
-            code.write(usize::from_ne_bytes(span_at.to_ne_bytes()), &sstub).expect("span stub written");
+            let sstub =
+                span_stub(base + span_at, base + span_veneer_at, 77, body).expect("in reach");
+            code.write(usize::from_ne_bytes(span_at.to_ne_bytes()), &sstub)
+                .expect("span stub written");
 
             Rig {
                 code,
@@ -2200,7 +2306,12 @@ mod tests {
                 let mut words = [0u32; 10];
                 for (i, word) in words.iter_mut().take(n).enumerate() {
                     // SAFETY: inside the run view, live with `code`, written by `Rig::new`.
-                    *word = unsafe { core::ptr::with_exposed_provenance::<u32>(usize::from_ne_bytes(at.to_ne_bytes()) + 4 * i).read() };
+                    *word = unsafe {
+                        core::ptr::with_exposed_provenance::<u32>(
+                            usize::from_ne_bytes(at.to_ne_bytes()) + 4 * i,
+                        )
+                        .read()
+                    };
                 }
                 words
             };
@@ -2208,8 +2319,16 @@ mod tests {
                 Kind::Count => {
                     let words = read(self.count + 16, 10);
                     let hand = [
-                        0xb940_0211, 0x3400_0091, 0x5100_0631, 0xb900_0211, 0x1400_0003, 0x5280_0031,
-                        0xb900_0a11, 0x1000_0070, 0xc8df_fe10, 0xd61f_0200,
+                        0xb940_0211,
+                        0x3400_0091,
+                        0x5100_0631,
+                        0xb900_0211,
+                        0x1400_0003,
+                        0x5280_0031,
+                        0xb900_0a11,
+                        0x1000_0070,
+                        0xc8df_fe10,
+                        0xd61f_0200,
                     ];
                     assert_eq!(words, hand, "the count stub as it will run");
                     self.count
@@ -2220,8 +2339,16 @@ mod tests {
                     // Word 2 is `ldr x16, [x16, #8 * key]`; MARKED is 5, so word 4 adds 0 << 12.
                     let ldr = 0xf940_0210 | (u32::try_from(self.key).expect("a key") << 10);
                     let hand = [
-                        0xd53b_d070, 0x927d_f210, ldr, 0x9100_1610, 0x9140_0210, 0x5280_0031, 0x3900_0211,
-                        0x1000_0070, 0xc8df_fe10, 0xd61f_0200,
+                        0xd53b_d070,
+                        0x927d_f210,
+                        ldr,
+                        0x9100_1610,
+                        0x9140_0210,
+                        0x5280_0031,
+                        0x3900_0211,
+                        0x1000_0070,
+                        0xc8df_fe10,
+                        0xd61f_0200,
                     ];
                     assert_eq!(words, hand, "the mark stub as it will run");
                     self.mark
@@ -2232,17 +2359,27 @@ mod tests {
                     let words = read(self.hook, 1);
                     assert_eq!(words[0], 0x1000_0010, "adr x16, .");
                     let veneer = read(self.hook - 64, 2);
-                    assert_eq!(&veneer[..2], &[0x5800_0051, 0xd61f_0220], "the veneer as it will run");
+                    assert_eq!(
+                        &veneer[..2],
+                        &[0x5800_0051, 0xd61f_0220],
+                        "the veneer as it will run"
+                    );
                     self.hook
                 }
                 Kind::Span => {
                     let words = read(self.span, 1);
                     assert_eq!(words[0], 0x1000_0010, "adr x16, .");
                     let veneer = read(self.span - 64, 2);
-                    assert_eq!(&veneer[..2], &[0x5800_0051, 0xd61f_0220], "the span veneer as it will run");
+                    assert_eq!(
+                        &veneer[..2],
+                        &[0x5800_0051, 0xd61f_0220],
+                        "the span veneer as it will run"
+                    );
                     self.span
                 }
-                Kind::Alloc => panic!("alloc_stub is tested directly in the_alloc_stub_tracks_custom_global_allocator_and_dedups_system_malloc"),
+                Kind::Alloc => panic!(
+                    "alloc_stub is tested directly in the_alloc_stub_tracks_custom_global_allocator_and_dedups_system_malloc"
+                ),
             }
         }
 
@@ -2254,7 +2391,12 @@ mod tests {
         #[cfg(target_os = "macos")]
         fn marked(&self) -> u8 {
             // SAFETY: the bitmap is in the data region, live with `code`; byte MARKED of it.
-            unsafe { core::ptr::with_exposed_provenance::<u8>(self.code.data_base() + BITMAP + (MARKED as usize)).read() }
+            unsafe {
+                core::ptr::with_exposed_provenance::<u8>(
+                    self.code.data_base() + BITMAP + (MARKED as usize),
+                )
+                .read()
+            }
         }
     }
 
@@ -2276,7 +2418,10 @@ mod tests {
         // `sixteen` unchanged.
         let call: Sixteen = unsafe { core::mem::transmute::<u64, Sixteen>(at) };
         for n in 1..=5u32 {
-            assert_eq!(call(1, 2, 3, 4, 5, 6, 7, 8, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0), sixteen(1, 2, 3, 4, 5, 6, 7, 8, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0));
+            assert_eq!(
+                call(1, 2, 3, 4, 5, 6, 7, 8, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0),
+                sixteen(1, 2, 3, 4, 5, 6, 7, 8, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)
+            );
             let seen = rig.counter();
             assert_eq!(seen.left, 3u32.saturating_sub(n), "counted down after call {n}");
             assert_eq!(seen.queued, u32::from(n > 3), "queued only once it found zero (call {n})");
@@ -2307,12 +2452,18 @@ mod tests {
             7.125,
             f64::MAX,
         );
-        let direct = sixteen(args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10, args.11, args.12, args.13, args.14, args.15);
+        let direct = sixteen(
+            args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9,
+            args.10, args.11, args.12, args.13, args.14, args.15,
+        );
         // SAFETY: the stub was checked against its hand-assembled words by `Rig::stub`; it
         // forwards every argument register to `sixteen` unchanged; the mapping is live with
         // `rig`.
         let call: Sixteen = unsafe { core::mem::transmute::<u64, Sixteen>(at) };
-        let through = call(args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10, args.11, args.12, args.13, args.14, args.15);
+        let through = call(
+            args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9,
+            args.10, args.11, args.12, args.13, args.14, args.15,
+        );
         assert_eq!(through, direct, "through the {kind:?} stub");
         rig
     }
@@ -2345,7 +2496,11 @@ mod tests {
         let direct = wide(1, 2, 3, 4, 5, 6, 7, 8, 9.5);
         // SAFETY: checked by `Rig::stub`; forwards every argument register and x8 to `wide`.
         let call: WideFn = unsafe { core::mem::transmute::<u64, WideFn>(at) };
-        assert_eq!(call(1, 2, 3, 4, 5, 6, 7, 8, 9.5), direct, "a struct by pointer through the {kind:?} stub");
+        assert_eq!(
+            call(1, 2, 3, 4, 5, 6, 7, 8, 9.5),
+            direct,
+            "a struct by pointer through the {kind:?} stub"
+        );
     }
 
     #[test]
@@ -2396,10 +2551,23 @@ mod tests {
 
     /// Twelve integer arguments: 8 in x0..x7 and 4 on the caller's stack `[sp + 0..32]`.
     /// Proves `span_entry` leaves `sp` completely untouched for stack-passed arguments!
-    #[expect(clippy::too_many_arguments, reason = "proves stack-passed arguments past x7 survive span_entry")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "proves stack-passed arguments past x7 survive span_entry"
+    )]
     extern "C" fn twelve_ints(
-        a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64,
-        s0: u64, s1: u64, s2: u64, s3: u64,
+        a: u64,
+        b: u64,
+        c: u64,
+        d: u64,
+        e: u64,
+        f: u64,
+        g: u64,
+        h: u64,
+        s0: u64,
+        s1: u64,
+        s2: u64,
+        s3: u64,
     ) -> u64 {
         a.wrapping_mul(1)
             .wrapping_add(b.wrapping_mul(2))
@@ -2434,7 +2602,8 @@ mod tests {
         // SAFETY: the explicit signature coerces twelve_ints to a thin function pointer.
         let rig = Rig::new(unsafe { crate::fn_address::<Twelve>(twelve_ints) });
         let at = rig.stub(Kind::Span);
-        type Twelve = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
+        type Twelve =
+            extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
         let direct = twelve_ints(1, 2, 3, 4, 5, 6, 7, 8, 100, 200, 300, 400);
         // SAFETY: The live rig forwards all twelve arguments to twelve_ints with this ABI.
         let call: Twelve = unsafe { core::mem::transmute::<u64, Twelve>(at) };
@@ -2445,7 +2614,8 @@ mod tests {
         extern "C" fn inner_fn(x: u64) -> u64 {
             x.wrapping_mul(3).wrapping_add(1)
         }
-        static INNER_STUB_ADDR: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+        static INNER_STUB_ADDR: core::sync::atomic::AtomicUsize =
+            core::sync::atomic::AtomicUsize::new(0);
         extern "C" fn outer_fn(x: u64) -> u64 {
             // SAFETY: The test publishes the live inner_fn stub before invoking outer_fn.
             let f: extern "C" fn(u64) -> u64 = unsafe {
@@ -2458,11 +2628,18 @@ mod tests {
         let mut code = Code::map(page).expect("code");
         let cbase = crate::wide(code.base());
         // SAFETY: the explicit signature coerces span_entry to a thin function pointer.
-        code.write(0, &veneer(unsafe { crate::fn_address::<unsafe extern "C" fn()>(span_entry) })).expect("veneer");
+        code.write(0, &veneer(unsafe { crate::fn_address::<unsafe extern "C" fn()>(span_entry) }))
+            .expect("veneer");
         // SAFETY: the explicit signature coerces outer_fn to a thin function pointer.
-        let outer_stub = span_stub(cbase + 64, cbase, 10, unsafe { crate::fn_address::<extern "C" fn(u64) -> u64>(outer_fn) }).expect("outer");
+        let outer_stub = span_stub(cbase + 64, cbase, 10, unsafe {
+            crate::fn_address::<extern "C" fn(u64) -> u64>(outer_fn)
+        })
+        .expect("outer");
         // SAFETY: the explicit signature coerces inner_fn to a thin function pointer.
-        let inner_stub = span_stub(cbase + 128, cbase, 20, unsafe { crate::fn_address::<extern "C" fn(u64) -> u64>(inner_fn) }).expect("inner");
+        let inner_stub = span_stub(cbase + 128, cbase, 20, unsafe {
+            crate::fn_address::<extern "C" fn(u64) -> u64>(inner_fn)
+        })
+        .expect("inner");
         code.write(64, &outer_stub).expect("write outer");
         code.write(128, &inner_stub).expect("write inner");
         INNER_STUB_ADDR.store(code.base() + 128, core::sync::atomic::Ordering::Release);
@@ -2506,7 +2683,8 @@ mod tests {
         assert_eq!(events[3].slot_or_op, 10);
 
         // 3. Deep recursion past SHADOW_DEPTH (256) returns exact value and records overflows.
-        static REC_STUB_ADDR: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+        static REC_STUB_ADDR: core::sync::atomic::AtomicUsize =
+            core::sync::atomic::AtomicUsize::new(0);
         extern "C" fn recurse(n: u64) -> u64 {
             if n == 0 {
                 return 0;
@@ -2518,13 +2696,20 @@ mod tests {
             1 + f(n - 1)
         }
         // SAFETY: the explicit signature coerces recurse to a thin function pointer.
-        let rec_stub = span_stub(cbase + 192, cbase, 30, unsafe { crate::fn_address::<extern "C" fn(u64) -> u64>(recurse) }).expect("rec");
+        let rec_stub = span_stub(cbase + 192, cbase, 30, unsafe {
+            crate::fn_address::<extern "C" fn(u64) -> u64>(recurse)
+        })
+        .expect("rec");
         code.write(192, &rec_stub).expect("write rec");
         REC_STUB_ADDR.store(code.base() + 192, core::sync::atomic::Ordering::Release);
         // SAFETY: The live stub at offset 192 forwards to recurse with this signature.
         let rec_call: extern "C" fn(u64) -> u64 = unsafe { core::mem::transmute(cbase + 192) };
         let depth = (crate::wide(blaze_launch::telemetry::SHADOW_DEPTH)) + 20;
-        assert_eq!(rec_call(depth), depth, "deep recursion past SHADOW_DEPTH must compute exact result");
+        assert_eq!(
+            rec_call(depth),
+            depth,
+            "deep recursion past SHADOW_DEPTH must compute exact result"
+        );
         assert!(ring.stats().shadow_overflows >= 20, "overflows must be counted, not silent");
 
         // 4. Panic + catch_unwind through span_stub after restore_unwind_frames restores LR.
@@ -2538,10 +2723,14 @@ mod tests {
             99
         }
         // SAFETY: the explicit signature coerces panicking_callee to a thin function pointer.
-        let panic_stub = span_stub(cbase + 256, cbase, 40, unsafe { crate::fn_address::<extern "C-unwind" fn(u64) -> u64>(panicking_callee) }).expect("panic stub");
+        let panic_stub = span_stub(cbase + 256, cbase, 40, unsafe {
+            crate::fn_address::<extern "C-unwind" fn(u64) -> u64>(panicking_callee)
+        })
+        .expect("panic stub");
         code.write(256, &panic_stub).expect("write panic stub");
         // SAFETY: The live stub targets panicking_callee and both sides permit unwinding.
-        let panic_call: extern "C-unwind" fn(u64) -> u64 = unsafe { core::mem::transmute(cbase + 256) };
+        let panic_call: extern "C-unwind" fn(u64) -> u64 =
+            unsafe { core::mem::transmute(cbase + 256) };
         let caught = std::panic::catch_unwind(|| panic_call(1));
         assert!(caught.is_err(), "panic through span_stub must be caught cleanly by catch_unwind");
         assert!(ring.stats().unwound_spans >= 1, "unwound span must be counted");
@@ -2574,7 +2763,8 @@ mod tests {
         let raw = unsafe { std::alloc::alloc_zeroed(layout) };
         let base = core::ptr::NonNull::new(raw).expect("non-null");
         // SAFETY: The fresh zeroed allocation covers the ring and is aligned to 128 bytes.
-        let ring = unsafe { crate::telemetry::Telemetry::init(base, ring_bytes, 64) }.expect("init");
+        let ring =
+            unsafe { crate::telemetry::Telemetry::init(base, ring_bytes, 64) }.expect("init");
         crate::telemetry::install_global(base, ring_bytes).expect("install");
 
         let mut code = crate::sys::Code::map(1 << 16).expect("code mapping");
@@ -2607,7 +2797,12 @@ mod tests {
         extern "C" fn custom_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
             custom_alloc(size, align)
         }
-        extern "C" fn custom_realloc(_ptr: *mut u8, _old: usize, align: usize, new_size: usize) -> *mut u8 {
+        extern "C" fn custom_realloc(
+            _ptr: *mut u8,
+            _old: usize,
+            align: usize,
+            new_size: usize,
+        ) -> *mut u8 {
             custom_alloc(new_size, align)
         }
         extern "C" fn custom_dealloc(_ptr: *mut u8, size: usize, _align: usize) {
@@ -2615,22 +2810,56 @@ mod tests {
         }
 
         // SAFETY: the explicit signature coerces custom_alloc to a thin function pointer.
-        code.write(32, &alloc_stub(cbase + 32, cbase, AllocHookKind::Alloc, unsafe { crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(custom_alloc) }).expect("s1")).expect("w1");
+        code.write(
+            32,
+            &alloc_stub(cbase + 32, cbase, AllocHookKind::Alloc, unsafe {
+                crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(custom_alloc)
+            })
+            .expect("s1"),
+        )
+        .expect("w1");
         // SAFETY: the explicit signature coerces custom_alloc_zeroed to a thin function pointer.
-        code.write(64, &alloc_stub(cbase + 64, cbase, AllocHookKind::AllocZeroed, unsafe { crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(custom_alloc_zeroed) }).expect("s2")).expect("w2");
+        code.write(
+            64,
+            &alloc_stub(cbase + 64, cbase, AllocHookKind::AllocZeroed, unsafe {
+                crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(custom_alloc_zeroed)
+            })
+            .expect("s2"),
+        )
+        .expect("w2");
         // SAFETY: the explicit signature coerces custom_realloc to a thin function pointer.
-        code.write(96, &alloc_stub(cbase + 96, cbase, AllocHookKind::Realloc, unsafe { crate::fn_address::<extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8>(custom_realloc) }).expect("s3")).expect("w3");
+        code.write(
+            96,
+            &alloc_stub(cbase + 96, cbase, AllocHookKind::Realloc, unsafe {
+                crate::fn_address::<extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8>(
+                    custom_realloc,
+                )
+            })
+            .expect("s3"),
+        )
+        .expect("w3");
         // SAFETY: the explicit signature coerces custom_dealloc to a thin function pointer.
-        code.write(128, &alloc_stub(cbase + 128, cbase, AllocHookKind::Dealloc, unsafe { crate::fn_address::<extern "C" fn(*mut u8, usize, usize)>(custom_dealloc) }).expect("s4")).expect("w4");
+        code.write(
+            128,
+            &alloc_stub(cbase + 128, cbase, AllocHookKind::Dealloc, unsafe {
+                crate::fn_address::<extern "C" fn(*mut u8, usize, usize)>(custom_dealloc)
+            })
+            .expect("s4"),
+        )
+        .expect("w4");
 
         // SAFETY: The live stub at 32 dispatches to custom_alloc with this signature.
-        let f_alloc: extern "C" fn(usize, usize) -> *mut u8 = unsafe { core::mem::transmute(cbase + 32) };
+        let f_alloc: extern "C" fn(usize, usize) -> *mut u8 =
+            unsafe { core::mem::transmute(cbase + 32) };
         // SAFETY: The live stub at 64 dispatches to custom_alloc_zeroed with this signature.
-        let f_zeroed: extern "C" fn(usize, usize) -> *mut u8 = unsafe { core::mem::transmute(cbase + 64) };
+        let f_zeroed: extern "C" fn(usize, usize) -> *mut u8 =
+            unsafe { core::mem::transmute(cbase + 64) };
         // SAFETY: The live stub at 96 dispatches to custom_realloc with this signature.
-        let f_realloc: extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8 = unsafe { core::mem::transmute(cbase + 96) };
+        let f_realloc: extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8 =
+            unsafe { core::mem::transmute(cbase + 96) };
         // SAFETY: The live stub at 128 dispatches to custom_dealloc with this signature.
-        let f_dealloc: extern "C" fn(*mut u8, usize, usize) = unsafe { core::mem::transmute(cbase + 128) };
+        let f_dealloc: extern "C" fn(*mut u8, usize, usize) =
+            unsafe { core::mem::transmute(cbase + 128) };
 
         let p1 = f_alloc(128, 16);
         let p2 = f_zeroed(256, 32);
@@ -2649,21 +2878,33 @@ mod tests {
         });
         assert_eq!(count, 4, "expected 4 custom allocator events: {events:?}");
         assert_eq!(events[0].event_kind(), Some(EventKind::Alloc));
-        assert_eq!(events[0].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::RustAlloc, 0, 0, 0, [0; 3]).slot_or_op);
+        assert_eq!(
+            events[0].slot_or_op,
+            crate::telemetry::Event::alloc(0, AllocOp::RustAlloc, 0, 0, 0, [0; 3]).slot_or_op
+        );
         assert_eq!(events[0].a, crate::wide(p1.addr()));
         assert_eq!(events[0].b, 128);
         assert_ne!(events[0].c, 0, "must capture caller return address");
 
-        assert_eq!(events[1].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::RustAllocZeroed, 0, 0, 0, [0; 3]).slot_or_op);
+        assert_eq!(
+            events[1].slot_or_op,
+            crate::telemetry::Event::alloc(0, AllocOp::RustAllocZeroed, 0, 0, 0, [0; 3]).slot_or_op
+        );
         assert_eq!(events[1].a, crate::wide(p2.addr()));
         assert_eq!(events[1].b, 256);
 
-        assert_eq!(events[2].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::RustRealloc, 0, 0, 0, [0; 3]).slot_or_op);
+        assert_eq!(
+            events[2].slot_or_op,
+            crate::telemetry::Event::alloc(0, AllocOp::RustRealloc, 0, 0, 0, [0; 3]).slot_or_op
+        );
         assert_eq!(events[2].a, crate::wide(p3.addr()));
         assert_eq!(events[2].b, 512);
 
         assert_eq!(events[3].event_kind(), Some(EventKind::Free));
-        assert_eq!(events[3].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::RustDealloc, 0, 0, 0, [0; 3]).slot_or_op);
+        assert_eq!(
+            events[3].slot_or_op,
+            crate::telemetry::Event::alloc(0, AllocOp::RustDealloc, 0, 0, 0, [0; 3]).slot_or_op
+        );
         assert_eq!(events[3].a, crate::wide(p3.addr()));
         assert_eq!(events[3].b, 512);
 
@@ -2672,7 +2913,8 @@ mod tests {
         let mut obs = ObservedBind::new(Dlsym);
         let traced_malloc_addr = obs.intercept("malloc").expect("ObservedBind intercepts malloc");
         static TRACED_MALLOC_PTR: AtomicUsize = AtomicUsize::new(0);
-        TRACED_MALLOC_PTR.store(usize::from_ne_bytes(traced_malloc_addr.to_ne_bytes()), Ordering::Release);
+        TRACED_MALLOC_PTR
+            .store(usize::from_ne_bytes(traced_malloc_addr.to_ne_bytes()), Ordering::Release);
 
         extern "C" fn system_like_alloc(size: usize, _align: usize) -> *mut u8 {
             let m: extern "C" fn(usize) -> *mut core::ffi::c_void =
@@ -2681,9 +2923,17 @@ mod tests {
             m(size).cast::<u8>()
         }
         // SAFETY: the explicit signature coerces system_like_alloc to a thin function pointer.
-        code.write(160, &alloc_stub(cbase + 160, cbase, AllocHookKind::Alloc, unsafe { crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(system_like_alloc) }).expect("s5")).expect("w5");
+        code.write(
+            160,
+            &alloc_stub(cbase + 160, cbase, AllocHookKind::Alloc, unsafe {
+                crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(system_like_alloc)
+            })
+            .expect("s5"),
+        )
+        .expect("w5");
         // SAFETY: The live stub at 160 dispatches to system_like_alloc with this signature.
-        let f_sys: extern "C" fn(usize, usize) -> *mut u8 = unsafe { core::mem::transmute(cbase + 160) };
+        let f_sys: extern "C" fn(usize, usize) -> *mut u8 =
+            unsafe { core::mem::transmute(cbase + 160) };
 
         count = 0;
         let sys_ptr = f_sys(384, 8);
@@ -2698,11 +2948,13 @@ mod tests {
             }
         });
         assert_eq!(
-            count,
-            1,
+            count, 1,
             "Rust __rust_alloc -> ObservedBind::malloc must emit EXACTLY 1 event (no double-counting!): {events:?}"
         );
-        assert_eq!(events[0].slot_or_op, crate::telemetry::Event::alloc(0, AllocOp::RustAlloc, 0, 0, 0, [0; 3]).slot_or_op);
+        assert_eq!(
+            events[0].slot_or_op,
+            crate::telemetry::Event::alloc(0, AllocOp::RustAlloc, 0, 0, 0, [0; 3]).slot_or_op
+        );
         assert_eq!(events[0].b, 384);
 
         crate::telemetry::set_alloc_sample_bytes(prev_stride);
@@ -2723,9 +2975,9 @@ mod tests {
         use blaze_run::result::Refusal;
 
         use super::test_reads::{
-            finish_test_recorder, install_test_recorder, observe_clock_gettime,
-            observe_closedir, observe_fstatat, observe_getenv, observe_lstat, observe_open,
-            observe_openat, observe_opendir, observe_readdir, observe_stat, test_intercept,
+            finish_test_recorder, install_test_recorder, observe_clock_gettime, observe_closedir,
+            observe_fstatat, observe_getenv, observe_lstat, observe_open, observe_openat,
+            observe_opendir, observe_readdir, observe_stat, test_intercept,
         };
 
         let _guard = crate::telemetry::TEST_GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -2807,7 +3059,11 @@ mod tests {
             assert!(report.reads().iter().any(|read| read.kind == kind && read.name() == name));
         }
         for r in report.reads().iter() {
-            assert!(!r.name().starts_with('/'), "host absolute path leaked into ReadName: {:?}", r.name());
+            assert!(
+                !r.name().starts_with('/'),
+                "host absolute path leaked into ReadName: {:?}",
+                r.name()
+            );
         }
 
         // 2. CLOCK_REALTIME marks NotKept::Clock, and open(O_WRONLY) in checkout is refused!
@@ -2822,10 +3078,7 @@ mod tests {
         assert_eq!(write_rc, -1, "write inside checkout must be refused");
         let Some(impure) = finish_test_recorder() else { panic!("expected impure report") };
         assert_eq!(impure.keep, Err(NotKept::Clock));
-        assert_eq!(
-            impure.refused(),
-            Some((Refusal::Write, "fixtures/a.txt"))
-        );
+        assert_eq!(impure.refused(), Some((Refusal::Write, "fixtures/a.txt")));
 
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&temp);
@@ -2876,13 +3129,25 @@ mod x64_tests {
 
     fn hook(stubs: &mut Stubs, i: usize, slot: u32, body: u64) -> u64 {
         // SAFETY: the explicit signature coerces hook_entry to a thin function pointer.
-        let bytes = hook_stub_slot(0, unsafe { crate::fn_address::<unsafe extern "C" fn()>(hook_entry) }, slot, body).expect("no reach limit");
+        let bytes = hook_stub_slot(
+            0,
+            unsafe { crate::fn_address::<unsafe extern "C" fn()>(hook_entry) },
+            slot,
+            body,
+        )
+        .expect("no reach limit");
         stubs.put(i, &bytes)
     }
 
     fn span(stubs: &mut Stubs, i: usize, slot: u32, body: u64) -> u64 {
         // SAFETY: the explicit signature coerces span_entry to a thin function pointer.
-        let bytes = span_stub(0, unsafe { crate::fn_address::<unsafe extern "C" fn()>(span_entry) }, slot, body).expect("no reach limit");
+        let bytes = span_stub(
+            0,
+            unsafe { crate::fn_address::<unsafe extern "C" fn()>(span_entry) },
+            slot,
+            body,
+        )
+        .expect("no reach limit");
         stubs.put(i, &bytes)
     }
 
@@ -2934,7 +3199,24 @@ mod x64_tests {
         sum
     }
 
-    type Sixteen = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u64, f64, f64, f64, f64, f64, f64, f64, f64) -> u64;
+    type Sixteen = extern "C" fn(
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+        f64,
+    ) -> u64;
 
     /// Returned in memory: larger than 16 bytes, so its address is the hidden first argument
     /// (rdi) and comes back in rax.
@@ -2958,7 +3240,8 @@ mod x64_tests {
         core::arch::naked_asm!("xor rax, r10", "ret")
     }
 
-    fn sixteen_args() -> (u64, u64, u64, u64, u64, u64, u64, u64, f64, f64, f64, f64, f64, f64, f64, f64) {
+    fn sixteen_args()
+    -> (u64, u64, u64, u64, u64, u64, u64, u64, f64, f64, f64, f64, f64, f64, f64, f64) {
         (1, 2, 3, 4, 5, 6, 7, 8, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5)
     }
 
@@ -2966,15 +3249,23 @@ mod x64_tests {
     /// r10 as the caller left them.
     fn every_argument_through(at_sixteen: u64, at_wide: u64, at_xor: u64, kind: Kind) {
         let a = sixteen_args();
-        let direct = sixteen(a.0, a.1, a.2, a.3, a.4, a.5, a.6, a.7, a.8, a.9, a.10, a.11, a.12, a.13, a.14, a.15);
+        let direct = sixteen(
+            a.0, a.1, a.2, a.3, a.4, a.5, a.6, a.7, a.8, a.9, a.10, a.11, a.12, a.13, a.14, a.15,
+        );
         // SAFETY: a stub in front of `sixteen`, which it forwards every argument to.
         let call: Sixteen = unsafe { core::mem::transmute::<u64, Sixteen>(at_sixteen) };
-        let through = call(a.0, a.1, a.2, a.3, a.4, a.5, a.6, a.7, a.8, a.9, a.10, a.11, a.12, a.13, a.14, a.15);
+        let through = call(
+            a.0, a.1, a.2, a.3, a.4, a.5, a.6, a.7, a.8, a.9, a.10, a.11, a.12, a.13, a.14, a.15,
+        );
         assert_eq!(through, direct, "sixteen arguments through the {kind:?} stub");
 
         // SAFETY: a stub in front of `wide`; the hidden result pointer is rdi.
         let call: WideFn = unsafe { core::mem::transmute::<u64, WideFn>(at_wide) };
-        assert_eq!(call(1, 2, 3, 4, 5, 9.5), wide(1, 2, 3, 4, 5, 9.5), "a struct by pointer through the {kind:?} stub");
+        assert_eq!(
+            call(1, 2, 3, 4, 5, 9.5),
+            wide(1, 2, 3, 4, 5, 9.5),
+            "a struct by pointer through the {kind:?} stub"
+        );
 
         let (rax, r10) = (0x0123_4567_89ab_cdefu64, 0x5a5a_0000_1234_5678u64);
         let got: u64;
@@ -3001,7 +3292,8 @@ mod x64_tests {
         // SAFETY: the explicit signature coerces wide to a thin function pointer.
         let w = hook(&mut stubs, 1, 2, unsafe { crate::fn_address::<WideFn>(wide) });
         // SAFETY: the explicit signature coerces xor_rax_r10 to a thin function pointer.
-        let x = hook(&mut stubs, 2, 3, unsafe { crate::fn_address::<extern "C" fn()>(xor_rax_r10) });
+        let x =
+            hook(&mut stubs, 2, 3, unsafe { crate::fn_address::<extern "C" fn()>(xor_rax_r10) });
         let hooked = HOOKED.load(Ordering::Relaxed);
         every_argument_through(s, w, x, Kind::Hook);
         assert!(HOOKED.load(Ordering::Relaxed) >= hooked + 3, "the hook ran on each call");
@@ -3016,7 +3308,8 @@ mod x64_tests {
         // SAFETY: the explicit signature coerces wide to a thin function pointer.
         let w = span(&mut stubs, 1, 2, unsafe { crate::fn_address::<WideFn>(wide) });
         // SAFETY: the explicit signature coerces xor_rax_r10 to a thin function pointer.
-        let x = span(&mut stubs, 2, 3, unsafe { crate::fn_address::<extern "C" fn()>(xor_rax_r10) });
+        let x =
+            span(&mut stubs, 2, 3, unsafe { crate::fn_address::<extern "C" fn()>(xor_rax_r10) });
         every_argument_through(s, w, x, Kind::Span);
     }
 
@@ -3034,7 +3327,9 @@ mod x64_tests {
         let _guard = crate::telemetry::TEST_GLOBAL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut stubs = Stubs::new();
         // SAFETY: the explicit signature coerces pair to a thin function pointer.
-        let at = span(&mut stubs, 0, 1, unsafe { crate::fn_address::<extern "C" fn(f64) -> Pair>(pair) });
+        let at = span(&mut stubs, 0, 1, unsafe {
+            crate::fn_address::<extern "C" fn(f64) -> Pair>(pair)
+        });
         // SAFETY: the live stub forwards to pair, returning its two doubles in xmm0 and xmm1.
         let call: extern "C" fn(f64) -> Pair = unsafe { core::mem::transmute(at) };
         assert_eq!(call(3.25), pair(3.25));
@@ -3075,7 +3370,8 @@ mod x64_tests {
 
     extern "C" fn outer_fn(x: u64) -> u64 {
         // SAFETY: INNER is the address of a span stub in front of `inner_fn`.
-        let f: extern "C" fn(u64) -> u64 = unsafe { core::mem::transmute(INNER.load(Ordering::Acquire)) };
+        let f: extern "C" fn(u64) -> u64 =
+            unsafe { core::mem::transmute(INNER.load(Ordering::Acquire)) };
         f(x) + 10
     }
 
@@ -3084,7 +3380,8 @@ mod x64_tests {
             return 0;
         }
         // SAFETY: RECURSE is the address of a span stub in front of `recurse`.
-        let f: extern "C" fn(u64) -> u64 = unsafe { core::mem::transmute(RECURSE.load(Ordering::Acquire)) };
+        let f: extern "C" fn(u64) -> u64 =
+            unsafe { core::mem::transmute(RECURSE.load(Ordering::Acquire)) };
         1 + f(n - 1)
     }
 
@@ -3119,8 +3416,17 @@ mod x64_tests {
         // SAFETY: a span stub in front of `twelve`.
         let call: Twelve = unsafe { core::mem::transmute::<u64, Twelve>(at) };
         let args = (1, 2, 3, 4, 5, 6, 100, 200, 300, 400, 500, 600);
-        let direct = twelve(args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10, args.11);
-        assert_eq!(call(args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9, args.10, args.11), direct);
+        let direct = twelve(
+            args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9,
+            args.10, args.11,
+        );
+        assert_eq!(
+            call(
+                args.0, args.1, args.2, args.3, args.4, args.5, args.6, args.7, args.8, args.9,
+                args.10, args.11
+            ),
+            direct
+        );
         let drain_spans = |expected: usize| {
             let mut events = [crate::telemetry::Event::EMPTY; 4];
             let mut count = 0;
@@ -3141,9 +3447,13 @@ mod x64_tests {
 
         // 2. outer (slot 10) calls inner (slot 20), each through its span stub.
         // SAFETY: the explicit signature coerces outer_fn to a thin function pointer.
-        let outer = span(&mut stubs, 1, 10, unsafe { crate::fn_address::<extern "C" fn(u64) -> u64>(outer_fn) });
+        let outer = span(&mut stubs, 1, 10, unsafe {
+            crate::fn_address::<extern "C" fn(u64) -> u64>(outer_fn)
+        });
         // SAFETY: the explicit signature coerces inner_fn to a thin function pointer.
-        let inner = span(&mut stubs, 2, 20, unsafe { crate::fn_address::<extern "C" fn(u64) -> u64>(inner_fn) });
+        let inner = span(&mut stubs, 2, 20, unsafe {
+            crate::fn_address::<extern "C" fn(u64) -> u64>(inner_fn)
+        });
         INNER.store(usize::from_ne_bytes(inner.to_ne_bytes()), Ordering::Release);
         // SAFETY: a span stub in front of `outer_fn`.
         let call: extern "C" fn(u64) -> u64 = unsafe { core::mem::transmute(outer) };
@@ -3151,12 +3461,22 @@ mod x64_tests {
         let events = drain_spans(4);
         let kinds = events.map(|e| (e.event_kind(), e.slot_or_op));
         use crate::telemetry::EventKind::{SpanEnter, SpanExit};
-        assert_eq!(kinds, [(Some(SpanEnter), 10), (Some(SpanEnter), 20), (Some(SpanExit), 20), (Some(SpanExit), 10)]);
+        assert_eq!(
+            kinds,
+            [
+                (Some(SpanEnter), 10),
+                (Some(SpanEnter), 20),
+                (Some(SpanExit), 20),
+                (Some(SpanExit), 10)
+            ]
+        );
         assert_eq!(events[1].c, events[0].b, "inner's parent is outer");
 
         // 3. Recursion past the shadow stack's depth computes the same and counts overflows.
         // SAFETY: the explicit signature coerces recurse to a thin function pointer.
-        let rec = span(&mut stubs, 3, 30, unsafe { crate::fn_address::<extern "C" fn(u64) -> u64>(recurse) });
+        let rec = span(&mut stubs, 3, 30, unsafe {
+            crate::fn_address::<extern "C" fn(u64) -> u64>(recurse)
+        });
         RECURSE.store(usize::from_ne_bytes(rec.to_ne_bytes()), Ordering::Release);
         // SAFETY: a span stub in front of `recurse`.
         let call: extern "C" fn(u64) -> u64 = unsafe { core::mem::transmute(rec) };
@@ -3166,7 +3486,9 @@ mod x64_tests {
 
         // 4. A panic through a span is caught once its return slot is put back.
         // SAFETY: the explicit signature coerces panicking to a thin function pointer.
-        let at = span(&mut stubs, 4, 40, unsafe { crate::fn_address::<extern "C-unwind" fn(u64) -> u64>(panicking) });
+        let at = span(&mut stubs, 4, 40, unsafe {
+            crate::fn_address::<extern "C-unwind" fn(u64) -> u64>(panicking)
+        });
         // SAFETY: a span stub in front of `panicking`.
         let call: extern "C-unwind" fn(u64) -> u64 = unsafe { core::mem::transmute(at) };
         assert!(std::panic::catch_unwind(|| call(1)).is_err(), "caught through the span");
@@ -3178,7 +3500,8 @@ mod x64_tests {
         unsafe { std::alloc::dealloc(raw, layout) };
     }
 
-    static SEEN: [AtomicU64; 4] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+    static SEEN: [AtomicU64; 4] =
+        [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 
     extern "C" fn fake_alloc(size: usize, align: usize) -> *mut u8 {
         SEEN[0].store(crate::wide(size), Ordering::Relaxed);
@@ -3201,7 +3524,10 @@ mod x64_tests {
         // SAFETY: the explicit signature coerces alloc_entry to a thin function pointer.
         let entry = unsafe { crate::fn_address::<unsafe extern "C" fn()>(alloc_entry) };
         // SAFETY: the explicit signature coerces fake_alloc to a thin function pointer.
-        let bytes = alloc_stub(0, entry, AllocHookKind::Alloc, unsafe { crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(fake_alloc) }).expect("stub");
+        let bytes = alloc_stub(0, entry, AllocHookKind::Alloc, unsafe {
+            crate::fn_address::<extern "C" fn(usize, usize) -> *mut u8>(fake_alloc)
+        })
+        .expect("stub");
         let at = stubs.put(0, &bytes);
         // SAFETY: an alloc stub in front of `fake_alloc`, `__rust_alloc`'s signature.
         let call: extern "C" fn(usize, usize) -> *mut u8 = unsafe { core::mem::transmute(at) };
@@ -3209,11 +3535,20 @@ mod x64_tests {
         assert_eq!((SEEN[0].load(Ordering::Relaxed), SEEN[1].load(Ordering::Relaxed)), (48, 16));
 
         // SAFETY: the explicit signature coerces fake_realloc to a thin function pointer.
-        let bytes = alloc_stub(0, entry, AllocHookKind::Realloc, unsafe { crate::fn_address::<extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8>(fake_realloc) }).expect("stub");
+        let bytes = alloc_stub(0, entry, AllocHookKind::Realloc, unsafe {
+            crate::fn_address::<extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8>(
+                fake_realloc,
+            )
+        })
+        .expect("stub");
         let at = stubs.put(1, &bytes);
         // SAFETY: an alloc stub in front of `fake_realloc`, `__rust_realloc`'s signature.
-        let call: extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8 = unsafe { core::mem::transmute(at) };
-        assert_eq!(call(core::ptr::without_provenance_mut::<u8>(0x1234), 8, 8, 64).addr(), 0x7000_0000_2000);
+        let call: extern "C" fn(*mut u8, usize, usize, usize) -> *mut u8 =
+            unsafe { core::mem::transmute(at) };
+        assert_eq!(
+            call(core::ptr::without_provenance_mut::<u8>(0x1234), 8, 8, 64).addr(),
+            0x7000_0000_2000
+        );
         let seen: [u64; 4] = core::array::from_fn(|i| SEEN[i].load(Ordering::Relaxed));
         assert_eq!(seen, [0x1234, 8, 8, 64]);
     }

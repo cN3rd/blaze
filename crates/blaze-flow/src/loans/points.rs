@@ -1,11 +1,10 @@
 //! The point CFG and the solver's bounded, duplicate-free worklist. Facts are seeded
 //! even in disconnected blocks, so reverse postorder covers the whole DFS forest.
 
-
-use std::vec::Vec;
 use super::Facts;
 use super::solver::{Exhausted, Meter};
 use crate::flow::{Flow, Point, Stmt};
+use std::vec::Vec;
 
 pub(super) struct Points {
     offsets: Vec<usize>,
@@ -36,7 +35,9 @@ impl Ready {
         for (p, &from) in rank.iter().enumerate() {
             for &q in &edges[offsets[p]..offsets[p + 1]] {
                 let to = rank[q];
-                if to <= from { back_until[to] = back_until[to].max(from + 1); }
+                if to <= from {
+                    back_until[to] = back_until[to].max(from + 1);
+                }
             }
         }
         let mut end = 0;
@@ -56,7 +57,9 @@ impl Ready {
             if tail != 0 {
                 bits[start + words - 1] = (1u64 << tail) - 1;
             }
-            if words == 1 { break; }
+            if words == 1 {
+                break;
+            }
             count = words;
         }
         Self { rank, back_until, levels, bits }
@@ -66,14 +69,18 @@ impl Ready {
         let mut index = 0;
         for &start in self.levels.iter().rev() {
             let word = self.bits[start + index];
-            if word == 0 { return None; }
+            if word == 0 {
+                return None;
+            }
             index = index * 64 + crate::wide(word.trailing_zeros());
         }
         let rank = index;
         for &start in &self.levels {
             let word = &mut self.bits[start + index / 64];
             *word &= !(1 << (index % 64));
-            if *word != 0 { break; }
+            if *word != 0 {
+                break;
+            }
             index /= 64;
         }
         Some(rank)
@@ -85,7 +92,9 @@ impl Ready {
             let word = &mut self.bits[start + index / 64];
             let was = *word;
             *word |= 1 << (index % 64);
-            if was != 0 { break; }
+            if was != 0 {
+                break;
+            }
             index /= 64;
         }
     }
@@ -130,7 +139,11 @@ impl Points {
         // An explicit DFS frame holds the next outgoing edge. An edge to a point
         // still on the stack is exactly a cycle, including in disconnected code.
         #[derive(Clone, Copy, PartialEq)]
-        enum Mark { New, Visiting, Done }
+        enum Mark {
+            New,
+            Visiting,
+            Done,
+        }
         let mut marks = Vec::with_capacity(points);
         marks.resize(points, Mark::New);
         let mut stack = Vec::with_capacity(points);
@@ -211,10 +224,16 @@ mod tests {
         let postorder: Vec<_> = (0..4097).rev().collect();
         let offsets = std::vec![0; postorder.len() + 1];
         let mut ready = Ready::new(&postorder, &offsets, &[]);
-        for rank in 0..4097 { assert_eq!(ready.pop(), Some(rank)); }
+        for rank in 0..4097 {
+            assert_eq!(ready.pop(), Some(rank));
+        }
         assert_eq!(ready.pop(), None);
-        for point in [4096, 64, 63, 4095, 0, 64, 4096] { ready.schedule(point); }
-        for rank in [0, 63, 64, 4095, 4096] { assert_eq!(ready.pop(), Some(rank)); }
+        for point in [4096, 64, 63, 4095, 0, 64, 4096] {
+            ready.schedule(point);
+        }
+        for rank in [0, 63, 64, 4095, 4096] {
+            assert_eq!(ready.pop(), Some(rank));
+        }
         assert_eq!(ready.pop(), None);
     }
 }

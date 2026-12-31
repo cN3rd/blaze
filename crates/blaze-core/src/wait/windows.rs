@@ -20,7 +20,8 @@ fn ms(left: Option<Duration>) -> u32 {
     match left {
         None => INFINITE,
         Some(left) => {
-            let ms = u32::try_from(left.as_millis() + u128::from(left.subsec_nanos() % 1_000_000 != 0));
+            let ms =
+                u32::try_from(left.as_millis() + u128::from(left.subsec_nanos() % 1_000_000 != 0));
             ms.map_or(INFINITE - 1, |ms| ms.min(INFINITE - 1))
         }
     }
@@ -45,7 +46,11 @@ pub(crate) fn completions(
                 got if got <= room => Once::Ready(usize::try_from(got).map_err(|_| {
                     io::Error::other("GetQueuedCompletionStatusEx: count exceeds usize")
                 })?),
-                _ => return Err(io::Error::other("GetQueuedCompletionStatusEx: count exceeds buffer")),
+                _ => {
+                    return Err(io::Error::other(
+                        "GetQueuedCompletionStatusEx: count exceeds buffer",
+                    ));
+                }
             });
         }
         // SAFETY: reads this thread's last error, which the call just set.
@@ -62,7 +67,13 @@ pub(crate) fn completions(
     reason = "the one take of `wait::completions`, its timeout recomputed from the deadline"
 )]
 #[expect(unsafe_code, reason = "one GetQueuedCompletionStatusEx on a live buffer")]
-fn take(port: RawHandle, entries: &mut [OVERLAPPED_ENTRY], room: u32, got: &mut u32, ms: u32) -> i32 {
+fn take(
+    port: RawHandle,
+    entries: &mut [OVERLAPPED_ENTRY],
+    room: u32,
+    got: &mut u32,
+    ms: u32,
+) -> i32 {
     // SAFETY: room for `room` entries (at most `entries.len()`) and a count to write; a port
     // that is not open is an error the call returns.
     unsafe { GetQueuedCompletionStatusEx(port, entries.as_mut_ptr(), room, got, ms, 0) }
@@ -144,7 +155,14 @@ pub(crate) fn wait_shared(
     let low = unsafe { &*word.as_ptr().cast::<AtomicU32>() };
     until(what, clock, Some(deadline), |left| {
         // SAFETY: low points to a live atomic word and expected is held in this stack frame.
-        match unsafe { WaitOnAddress(low.as_ptr().cast(), (&raw const expected).cast(), size_of::<u32>(), ms(left)) } {
+        match unsafe {
+            WaitOnAddress(
+                low.as_ptr().cast(),
+                (&raw const expected).cast(),
+                size_of::<u32>(),
+                ms(left),
+            )
+        } {
             0 if unsafe { GetLastError() } == WAIT_TIMEOUT => Ok(Once::TimedOut),
             0 => Err(io::Error::last_os_error()),
             _ => Ok(Once::Ready(())),

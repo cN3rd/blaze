@@ -5,12 +5,17 @@
 use std::{alloc::Global, time::Instant};
 
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use blaze_code::{image::ImageError, place::{At, PlaceError, Words}};
+use crate::tests::addr_u64;
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+use alloc::vec::Vec as CapVec;
 use blaze_code::record::{Space, Symbol, Target};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use blaze_launch_rt::exec::Executable;
+use blaze_code::{
+    image::ImageError,
+    place::{At, PlaceError, Words},
+};
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use blaze_lir::{FloatCond, eval::{self, Outcome, Val}};
+use blaze_launch_rt::exec::Executable;
 use blaze_lir::{
     Flags, IntCond, Op, Ty,
     builder::{Builder, Full, MemAttrs, Param, Variadic},
@@ -18,21 +23,23 @@ use blaze_lir::{
     verify,
 };
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use alloc::vec::Vec as CapVec;
-#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use crate::tests::addr_u64;
-#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use blaze_tier::{Emitted, record::place};
+use blaze_lir::{
+    FloatCond,
+    eval::{self, Outcome, Val},
+};
 use blaze_tier::{
     Arch, Machine, Names, Os, Outside, RoutinePlaces, Tier,
     record::{encoded, read, seal},
 };
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+use blaze_tier::{Emitted, record::place};
 
 use super::Optimizer;
 use super::direct_isel::direct_op_admission;
 use super::mfunc::FpAluOp;
 use super::misel::{
-    BitcastMove, ConversionAction, ConversionOp, ConversionPlan, ConversionReject, ConversionShape, InputClean,
+    BitcastMove, ConversionAction, ConversionOp, ConversionPlan, ConversionReject, ConversionShape,
+    InputClean,
 };
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use crate::POLL_PAGE;
@@ -50,14 +57,32 @@ fn conversion_ops_have_one_scalar_plan_in_both_selectors() {
     use ConversionAction as A;
     use ConversionOp as C;
     let cases = [
-        (Op::Bitcast, C::Bitcast, Ty::I32, Ty::F32, A::Bitcast(BitcastMove::Scalar(FpAluOp::MovFromGpr))),
+        (
+            Op::Bitcast,
+            C::Bitcast,
+            Ty::I32,
+            Ty::F32,
+            A::Bitcast(BitcastMove::Scalar(FpAluOp::MovFromGpr)),
+        ),
         (Op::Sext, C::Sext, Ty::I8, Ty::I64, A::Extend { signed: true, to: 64 }),
         (Op::Zext, C::Zext, Ty::I16, Ty::I32, A::Extend { signed: false, to: 32 }),
         (Op::Trunc, C::Trunc, Ty::I128, Ty::I64, A::Truncate { to: 64 }),
         (Op::SitoFp, C::SitoFp, Ty::I64, Ty::F32, A::Float(FpAluOp::Scvtf { int_wide: true })),
         (Op::UitoFp, C::UitoFp, Ty::I32, Ty::F64, A::Float(FpAluOp::Ucvtf { int_wide: false })),
-        (Op::FptoSi, C::FptoSi, Ty::F32, Ty::I16, A::FloatToInt { op: FpAluOp::Fcvtzs { int_wide: false }, bits: 16 }),
-        (Op::FptoUi, C::FptoUi, Ty::F64, Ty::I64, A::FloatToInt { op: FpAluOp::Fcvtzu { int_wide: true }, bits: 64 }),
+        (
+            Op::FptoSi,
+            C::FptoSi,
+            Ty::F32,
+            Ty::I16,
+            A::FloatToInt { op: FpAluOp::Fcvtzs { int_wide: false }, bits: 16 },
+        ),
+        (
+            Op::FptoUi,
+            C::FptoUi,
+            Ty::F64,
+            Ty::I64,
+            A::FloatToInt { op: FpAluOp::Fcvtzu { int_wide: true }, bits: 64 },
+        ),
         (Op::Fpext, C::Fpext, Ty::F32, Ty::F64, A::Float(FpAluOp::CvtS2D)),
         (Op::Fptrunc, C::Fptrunc, Ty::F64, Ty::F32, A::Float(FpAluOp::CvtD2S)),
     ];
@@ -76,13 +101,16 @@ fn conversion_ops_have_one_scalar_plan_in_both_selectors() {
 
 #[test]
 fn conversion_input_cleaning_and_i128_helpers() {
-    for (signed, extend, to_fp, from_fp) in [
-        (true, Op::Sext, Op::SitoFp, Op::FptoSi),
-        (false, Op::Zext, Op::UitoFp, Op::FptoUi),
-    ] {
+    for (signed, extend, to_fp, from_fp) in
+        [(true, Op::Sext, Op::SitoFp, Op::FptoSi), (false, Op::Zext, Op::UitoFp, Op::FptoUi)]
+    {
         for src in [Ty::I1, Ty::I8, Ty::I16, Ty::I32] {
             let bits = src.bits(64);
-            let expected = if signed { InputClean::Sign { bits, wide: true } } else { InputClean::Zero { bits } };
+            let expected = if signed {
+                InputClean::Sign { bits, wide: true }
+            } else {
+                InputClean::Zero { bits }
+            };
             for dst in [Ty::I64, Ty::I128] {
                 assert_eq!(must_ok(ConversionPlan::plan_op(extend, src, dst)).clean, expected);
             }
@@ -95,7 +123,11 @@ fn conversion_input_cleaning_and_i128_helpers() {
             };
             let native = must_ok(ConversionPlan::plan_op(to_fp, src, Ty::F64));
             assert_eq!(native.clean, expected);
-            let op = if signed { FpAluOp::Scvtf { int_wide: false } } else { FpAluOp::Ucvtf { int_wide: false } };
+            let op = if signed {
+                FpAluOp::Scvtf { int_wide: false }
+            } else {
+                FpAluOp::Ucvtf { int_wide: false }
+            };
             assert_eq!(native.action, ConversionAction::Float(op));
         }
         for fp in [Ty::F32, Ty::F64] {
@@ -182,7 +214,13 @@ fn conversion_rejects_wrong_width_kind_or_shape_before_selection() {
         assert_eq!(must_err(ConversionPlan::plan_op(op, src, dst)), why);
         assert!(direct_op_admission(op, dst, 0, &[], |_| src, false).is_err());
     }
-    for ty in [Ty::NONE, Ty::F16, Ty::F128, must_some(Ty::compound(0)), must_some(Ty::scalable(Ty::I32.elem(), 4))] {
+    for ty in [
+        Ty::NONE,
+        Ty::F16,
+        Ty::F128,
+        must_some(Ty::compound(0)),
+        must_some(Ty::scalable(Ty::I32.elem(), 4)),
+    ] {
         assert_eq!(ConversionPlan::plan_op(Op::Bitcast, ty, ty), Err(R::UnsupportedType));
     }
 }
@@ -224,7 +262,12 @@ fn test_alloc() -> ::alloc::alloc::Global {
 }
 
 pub(super) fn conversion_leaf<S: blaze_lir::builder::Sink>(
-    b: &mut Builder<S>, conv: Conv, op: Op, src: Ty, dst: Ty, flags: Flags,
+    b: &mut Builder<S>,
+    conv: Conv,
+    op: Op,
+    src: Ty,
+    dst: Ty,
+    flags: Flags,
 ) {
     let sig = b.sig(conv, Variadic::No, &[Param::of(src)], &[Param::of(dst)]);
     b.set_signature(sig);
@@ -254,8 +297,14 @@ fn pointer_representations_require_dedicated_lir_ops() {
         for (src, dst) in [(a, b), (singleton(a), singleton(b))] {
             let mut full = Builder::<Full>::new(64);
             conversion_leaf(&mut full, Conv::C, op, src, dst, Flags::NONE);
-            assert!(matches!(full.finish_verified(), Err(BuildError::Verify(_))), "{op:?} {src} -> {dst}");
-            assert_eq!(ConversionPlan::plan_op(op, src, dst), Err(ConversionReject::UnsupportedType));
+            assert!(
+                matches!(full.finish_verified(), Err(BuildError::Verify(_))),
+                "{op:?} {src} -> {dst}"
+            );
+            assert_eq!(
+                ConversionPlan::plan_op(op, src, dst),
+                Err(ConversionReject::UnsupportedType)
+            );
             assert!(direct_op_admission(op, dst, 0, &[], |_| src, false).is_err());
         }
     }
@@ -263,8 +312,8 @@ fn pointer_representations_require_dedicated_lir_ops() {
 
 /// Feed the direct selector's width-derived matrix through both AArch64 pipelines.
 pub(super) fn check_a64_conversion(op: Op, src: Ty, dst: Ty, flags: Flags) {
-    use super::direct_isel::{DirectFastIselSink, DirectIselOpts};
     use super::CallMode;
+    use super::direct_isel::{DirectFastIselSink, DirectIselOpts};
 
     let vector_helper = src.is_vector()
         && matches!(op, Op::SitoFp | Op::UitoFp | Op::FptoSi | Op::FptoUi)
@@ -285,8 +334,8 @@ pub(super) fn check_a64_conversion(op: Op, src: Ty, dst: Ty, flags: Flags) {
 }
 
 fn check_a64_full(full: Builder<Full>) -> blaze_tier::Emitted {
-    use super::misel::{MIseOpts, emit_mfunc_ssa_a64};
     use super::CallMode;
+    use super::misel::{MIseOpts, emit_mfunc_ssa_a64};
 
     let function = must_ok(full.finish_verified());
     let opts = MIseOpts {
@@ -310,8 +359,8 @@ fn a64_selector_pair(
     direct: impl FnOnce(&mut Builder<super::direct_isel::DirectFastIselSink<'static>>),
     ssa: impl FnOnce(&mut Builder<Full>),
 ) -> [blaze_tier::Emitted; 2] {
-    use super::direct_isel::{DirectFastIselSink, DirectIselOpts};
     use super::CallMode;
+    use super::direct_isel::{DirectFastIselSink, DirectIselOpts};
 
     test_alloc();
     let mut opts = DirectIselOpts::new(MAC_ARM64, CallMode::GotSlot);
@@ -330,7 +379,12 @@ fn a64_singleton_predicates_and_wide_lane_transfers() {
     fn build<S: blaze_lir::builder::Sink>(b: &mut Builder<S>) {
         let ints = must_some(Ty::vector(Ty::I64.elem(), 1));
         let wide = must_some(Ty::vector(Ty::I128.elem(), 1));
-        let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128), Param::of(Ty::I64)], &[Param::of(Ty::I128)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::I128), Param::of(Ty::I64)],
+            &[Param::of(Ty::I128)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -413,9 +467,8 @@ fn a64_partial_vectors_keep_predicate_width_across_conversions() {
         // SAFETY: build reads four bytes and writes twelve through separate C pointers.
         let run: extern "C" fn(*const u8, *mut u8) = unsafe { exec.as_fn() };
         let patterns = (0u8..16).map(|pattern| {
-            [(1u8, 3u8), (2, 9), (4, 27), (8, 81)].map(|(bit, low)| {
-                if pattern & bit == 0 { low } else { 255 - low / 2 }
-            })
+            [(1u8, 3u8), (2, 9), (4, 27), (8, 81)]
+                .map(|(bit, low)| if pattern & bit == 0 { low } else { 255 - low / 2 })
         });
         for input in patterns.chain([LIMIT, [0, 64, 128, 129]]) {
             let mut expected = [0xa5u8; 16];
@@ -478,7 +531,9 @@ fn a64_partial_vector_arithmetic_between_conversions() {
         let bias = b.vconst(fp, &[(-0.5f32).to_bits(); 2]);
         let product = b.binary(Op::Fmul, Flags::NONE, sum, half);
         let shifted = b.ternary(madd, Flags::NONE, product, two, bias);
-        for (offset, op) in [(8, Op::Floor), (12, Op::Ceil), (16, Op::Ftrunc), (20, Op::Nearest), (24, Op::Fround)] {
+        for (offset, op) in
+            [(8, Op::Floor), (12, Op::Ceil), (16, Op::Ftrunc), (20, Op::Nearest), (24, Op::Fround)]
+        {
             let rounded = b.unary(op, Flags::NONE, shifted);
             let result = b.convert(Op::FptoSi, Flags::NONE, ints, rounded);
             b.store(Flags::NONE, result, dst, offset, mem);
@@ -493,14 +548,17 @@ fn a64_partial_vector_arithmetic_between_conversions() {
             let (exec, _) = load_exec(code);
             // SAFETY: the C leaf reads 24 input bytes and writes 28 disjoint output bytes.
             let run: extern "C" fn(*const i16, *mut i16) = unsafe { exec.as_fn() };
-            let input = [257, 259, 263, 271, 287, 319, 383, 511, i16::MIN, -7, -32765, 2, 1, 2, 3, 4, 5, 6];
+            let input =
+                [257, 259, 263, 271, 287, 319, 383, 511, i16::MIN, -7, -32765, 2, 1, 2, 3, 4, 5, 6];
             let mut output = [-1i16; 20];
             run(input.as_ptr(), output.as_mut_ptr());
             // Low-byte popcounts 1..=8 packed in little-endian pairs, then quadrupled.
             // The signed and unsigned sums are 3 and -5, giving ties 2.5 and -5.5.
-            assert_eq!(output, [
-                2052, 4108, 6164, 8220, 2, -6, 3, -5, 2, -5, 2, -6, 3, -6, -1, -1, -1, -1, -1, -1,
-            ], "{madd:?}");
+            assert_eq!(
+                output,
+                [2052, 4108, 6164, 8220, 2, -6, 3, -5, 2, -5, 2, -6, 3, -6, -1, -1, -1, -1, -1, -1,],
+                "{madd:?}"
+            );
         }
         #[cfg(not(all(target_arch = "aarch64", target_os = "macos")))]
         drop(pair);
@@ -552,7 +610,8 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
         let mut b = Builder::<Full>::new(64);
         if src.is_vector() {
             // Pointer arguments keep the test independent of vector ABI restrictions.
-            let sig = b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
+            let sig =
+                b.sig(Conv::SysV64, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -574,7 +633,9 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
         if wide {
             assert!(emitted.code.windows(3).any(|w| w == [0xc5, 0xf8, 0x77]), "missing vzeroupper");
         }
-        if let Some(X64VecConvPlan::Packed(kind)) = X64VecConvPlan::plan_op(op, src, dst, flags, wide) {
+        if let Some(X64VecConvPlan::Packed(kind)) =
+            X64VecConvPlan::plan_op(op, src, dst, flags, wide)
+        {
             let (prefix, opcode) = match kind {
                 X64VecConvKind::DqToPs => (None, 0x5b),
                 X64VecConvKind::PsToDq => (Some(0xf3), 0x5b),
@@ -625,7 +686,10 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
         for lanes in [1, 2, 4, 8] {
             for int in [Ty::I8, Ty::I16, Ty::I32, Ty::I64] {
                 if lanes * int.bits(64).max(fp.bits(64)) <= 256 {
-                    int_fp(must_some(Ty::vector(int.elem(), lanes)), must_some(Ty::vector(fp.elem(), lanes)));
+                    int_fp(
+                        must_some(Ty::vector(int.elem(), lanes)),
+                        must_some(Ty::vector(fp.elem(), lanes)),
+                    );
                 }
             }
         }
@@ -641,6 +705,9 @@ fn x64_emits_scalar_sse2_and_avx2_numeric_conversions() {
 
 mod split_cold_variant {
     use super::test_alloc;
+    use crate::opt::abi::{
+        AbiFnInput, ArgSlot, CallConvKind, SplitColdVariantAbi, ZeroAbiOpts, plan_module_abi,
+    };
     use crate::test_support::{must_ok_msg, must_some_msg};
     use blaze_lir::{
         Ty,
@@ -648,9 +715,6 @@ mod split_cold_variant {
         func::{BlockKind, Conv, Func},
     };
     use blaze_tier::RegSet;
-    use crate::opt::abi::{
-        AbiFnInput, ArgSlot, CallConvKind, SplitColdVariantAbi, ZeroAbiOpts, plan_module_abi,
-    };
 
     fn split_cold_variant_leaf(conv: Conv, lanes: usize, tag_ty: Ty, lo_ty: Ty) -> Func {
         let mut b = Builder::<Full>::new(64);
@@ -702,7 +766,10 @@ mod split_cold_variant {
             assert_eq!(plan.return_slots.as_slice(), &slots[..lanes]);
             assert_eq!(out.stats.sret_eliminated, usize::from(lanes == 3));
             let sig = view.sig(SigId(view.head.sig));
-            assert_eq!(direct_entry_admission(sig, &view.tables(), true), Ok(((1u32 << lanes) - 1, 0)));
+            assert_eq!(
+                direct_entry_admission(sig, &view.tables(), true),
+                Ok(((1u32 << lanes) - 1, 0))
+            );
             assert_eq!(direct_call_admission(sig, false, &view.tables(), None), Ok(()));
         }
     }
@@ -746,11 +813,16 @@ mod split_cold_variant {
                     continue;
                 }
                 let emitted = must_ok_msg(result, "supported x86-64 return lanes");
-                for (reg, value) in [(enc_x64::RAX, tag), (enc_x64::RDX, lo)].into_iter().take(lanes) {
-                    { let _alloc = test_alloc();
+                for (reg, value) in
+                    [(enc_x64::RAX, tag), (enc_x64::RDX, lo)].into_iter().take(lanes)
+                {
+                    {
+                        let _alloc = test_alloc();
                         let mut expected = alloc::vec::Vec::new();
                         enc_x64::mov_imm64(&mut expected, reg, value);
-                        assert!(emitted.code.windows(expected.len()).any(|w| w == expected.as_slice()));
+                        assert!(
+                            emitted.code.windows(expected.len()).any(|w| w == expected.as_slice())
+                        );
                     }
                 }
             }
@@ -926,8 +998,10 @@ fn standalone_a64_discards_unresolved_traps_and_rejects_device_os() {
 
 #[test]
 fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
+    use super::{
+        EmitProfile, OptRecordAbiOpts, Plant, RecordTier, SelectorChoice, emit_opt_record_planted,
+    };
     use blaze_code::record::{Held, Subject, TrapKind, TrapSource};
-    use super::{EmitProfile, OptRecordAbiOpts, Plant, RecordTier, SelectorChoice, emit_opt_record_planted};
 
     test_alloc();
     let mut b = Builder::<Full>::new(64);
@@ -965,28 +1039,44 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
     let func = must_ok_msg(b.finish_verified(), "conditional traps");
     let sources = [
         TrapSource {
-            ordinal: 2, kind: TrapKind::Discriminant, site: Some((42, 23)),
+            ordinal: 2,
+            kind: TrapKind::Discriminant,
+            site: Some((42, 23)),
             subject: Some(Subject { item: 17, count: 2, discriminants: [3, 5, 0, 0, 0, 0, 0, 0] }),
         },
         TrapSource { ordinal: 0, kind: TrapKind::BodyEnd, site: None, subject: None },
         TrapSource { ordinal: 1, kind: TrapKind::AfterPanic, site: Some((41, 19)), subject: None },
     ];
     let linux_x64 = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
-    for (machine, selector) in [(MAC_ARM64, SelectorChoice::Misel), (linux_x64, SelectorChoice::X64)] {
+    for (machine, selector) in
+        [(MAC_ARM64, SelectorChoice::Misel), (linux_x64, SelectorChoice::X64)]
+    {
         let invalid_source = TrapSource { ordinal: 3, ..sources[0] };
         for profile in [EmitProfile::Fast, EmitProfile::MidOpt, EmitProfile::Opt] {
             assert!(matches!(
                 super::emit_opt_record_with_profile(
-                    func.verified(), &NoNames, &RoutinePlaces::NONE, machine,
-                    profile, &[invalid_source],
+                    func.verified(),
+                    &NoNames,
+                    &RoutinePlaces::NONE,
+                    machine,
+                    profile,
+                    &[invalid_source],
                 ),
                 Err(crate::RecordEmitError::TrapOrdinal { ordinal: 3, unreachables: 3 })
             ));
         }
-        let made = must_ok_msg(emit_opt_record_planted(
-            func.verified(), &NoNames, &RoutinePlaces::NONE, OptRecordAbiOpts::for_machine(machine),
-            EmitProfile::MidOpt, &sources, Plant::None,
-        ), "MidOpt conditional trap record");
+        let made = must_ok_msg(
+            emit_opt_record_planted(
+                func.verified(),
+                &NoNames,
+                &RoutinePlaces::NONE,
+                OptRecordAbiOpts::for_machine(machine),
+                EmitProfile::MidOpt,
+                &sources,
+                Plant::None,
+            ),
+            "MidOpt conditional trap record",
+        );
         assert_eq!(made.tier, RecordTier::Opt(selector));
         let record = made.record;
         assert_eq!(record.traps.len(), 2);
@@ -1001,13 +1091,18 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
             let at = must_ok(usize::try_from(row.at));
             if machine.arch == Arch::Arm64 {
                 assert_eq!(at % 4, 0);
-                assert_eq!(&record.code[at..at + 4], &crate::enc::brk(crate::pass::BRK_UNREACHABLE).to_le_bytes());
+                assert_eq!(
+                    &record.code[at..at + 4],
+                    &crate::enc::brk(crate::pass::BRK_UNREACHABLE).to_le_bytes()
+                );
             } else {
                 assert_eq!(&record.code[at..at + 2], &[0x0f, 0x0b]);
             }
         }
         if machine.arch == Arch::Arm64 {
-            assert!(record.code.chunks_exact(4).any(|word| word == crate::enc::brk(1).to_le_bytes()));
+            assert!(
+                record.code.chunks_exact(4).any(|word| word == crate::enc::brk(1).to_le_bytes())
+            );
         }
         let rows = [record.traps[0], record.traps[1]];
         let sealed = must_ok_msg(seal(record), "seal conditional traps");
@@ -1021,10 +1116,17 @@ fn midopt_keeps_original_unreachable_sources_after_pruning_and_layout() {
         // The other live unreachable has no source. Its presence must neither
         // shift the last ordinal nor leak a placeholder into the record.
         for count in 0..=1 {
-            let (sparse, _, _) = must_ok_msg(super::emit_opt_record_with_profile(
-                func.verified(), &NoNames, &RoutinePlaces::NONE, machine,
-                EmitProfile::Opt, &sources[..count],
-            ), "Opt with partial sources");
+            let (sparse, _, _) = must_ok_msg(
+                super::emit_opt_record_with_profile(
+                    func.verified(),
+                    &NoNames,
+                    &RoutinePlaces::NONE,
+                    machine,
+                    EmitProfile::Opt,
+                    &sources[..count],
+                ),
+                "Opt with partial sources",
+            );
             assert_eq!(sparse.traps.len(), count);
             if count == 1 {
                 assert_eq!(sparse.traps[0].site, sources[0].site);
@@ -1112,8 +1214,13 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     let root = make(true, 0);
     let leaf = make(false, 2);
     let mut f = must_ok(inline_guided(
-        root.view(), BodyId([1; 32]), &Leaf(leaf.view()), &NoWeights, InlinePolicy::default()
-    )).func;
+        root.view(),
+        BodyId([1; 32]),
+        &Leaf(leaf.view()),
+        &NoWeights,
+        InlinePolicy::default(),
+    ))
+    .func;
     let original = [
         TrapSource { ordinal: 0, kind: TrapKind::LetElse, site: Some((51, 3)), subject: None },
         TrapSource { ordinal: 1, kind: TrapKind::MatchNoArm, site: Some((51, 31)), subject: None },
@@ -1131,12 +1238,20 @@ fn midopt_prunes_only_dead_sources_in_repeated_inline_copies() {
     let linux_x64 = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
     for machine in [MAC_ARM64, linux_x64] {
         let (record, _, _) = must_ok(super::emit_opt_record_with_profile(
-            must_ok(verify(f.view())), &NoNames, &RoutinePlaces::NONE, machine,
-            super::EmitProfile::MidOpt, sources.as_slice(),
+            must_ok(verify(f.view())),
+            &NoNames,
+            &RoutinePlaces::NONE,
+            machine,
+            super::EmitProfile::MidOpt,
+            sources.as_slice(),
         ));
         assert_eq!(record.traps.len(), 4);
         for (source, expected) in original.iter().zip([1, 1, 0, 2]) {
-            let count = record.traps.iter().filter(|row| row.site == source.site && row.kind == source.kind).count();
+            let count = record
+                .traps
+                .iter()
+                .filter(|row| row.site == source.site && row.kind == source.kind)
+                .count();
             assert_eq!(count, expected);
         }
     }
@@ -1172,8 +1287,12 @@ fn duplicated_traps_keep_their_source_across_a_synthetic_sink() {
         let mut columns = TrapColumns::new();
         let mut ordinals = alloc::vec::Vec::new();
         let restored = must_ok(columns.restore(
-            func.verified(), &[TrapOrigin::Unreachable(7)], &mut ordinals, arch,
-        )).view();
+            func.verified(),
+            &[TrapOrigin::Unreachable(7)],
+            &mut ordinals,
+            arch,
+        ))
+        .view();
         let mut sinks = 0;
         for i in 0..restored.len() {
             assert_ne!(restored.op(i), Op::Trap);
@@ -1193,7 +1312,12 @@ fn x64_midopt_keeps_division_faults_separate_from_sourced_traps() {
 
     test_alloc();
     let mut b = Builder::<Full>::new(64);
-    let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::I64)],
+    );
     b.set_signature(sig);
     let [entry, fail, exit] = [(); 3].map(|_| b.create_block(BlockKind::Normal));
     b.begin(entry);
@@ -1208,11 +1332,20 @@ fn x64_midopt_keeps_division_faults_separate_from_sourced_traps() {
     b.begin(exit);
     b.ret(&[q]);
     let func = must_ok_msg(b.finish_verified(), "signed division and conditional trap");
-    let source = TrapSource { ordinal: 0, kind: TrapKind::AfterPanic, site: Some((101, 11)), subject: None };
+    let source =
+        TrapSource { ordinal: 0, kind: TrapKind::AfterPanic, site: Some((101, 11)), subject: None };
     let machine = Machine { arch: Arch::X86_64, os: Os::Linux, features: Machine::X64_LEVEL };
-    let (record, _, _) = must_ok_msg(super::emit_opt_record_with_profile(
-        func.verified(), &NoNames, &RoutinePlaces::NONE, machine, super::EmitProfile::MidOpt, &[source],
-    ), "MidOpt signed division");
+    let (record, _, _) = must_ok_msg(
+        super::emit_opt_record_with_profile(
+            func.verified(),
+            &NoNames,
+            &RoutinePlaces::NONE,
+            machine,
+            super::EmitProfile::MidOpt,
+            &[source],
+        ),
+        "MidOpt signed division",
+    );
     assert_eq!(record.traps.len(), 3);
     let mut intrinsic = 0;
     for row in record.traps.iter() {
@@ -1270,25 +1403,33 @@ fn x64_opt_keeps_byte_multiply_loop_emittable() {
     b.begin(exit);
     b.ret(&[]);
     let func = must_ok_msg(b.finish_verified(), "verified scalar loop");
-    let vectorized = must_ok_msg(auto_vectorize_loops_with_width(func.view(), 32), "vectorize byte multiply loop");
+    let vectorized = must_ok_msg(
+        auto_vectorize_loops_with_width(func.view(), 32),
+        "vectorize byte multiply loop",
+    );
     assert_eq!(vectorized.stats.loops_vectorized, 1);
     let view = vectorized.func.view();
     assert!((0..view.len()).any(|i| view.op(i) == Op::Mul && Ty(view.tys[i]).is_vector()));
     assert!(!super::x64_accepts_vector_pass(&view, machine));
 
-    let staged = must_ok_msg(super::optimize_opt_midend(
-        func.verified(),
-        Some(&NoNames),
-        machine,
-        3,
-        true,
-        None,
-        super::Plant::None,
-    ), "optimize byte multiply loop");
+    let staged = must_ok_msg(
+        super::optimize_opt_midend(
+            func.verified(),
+            Some(&NoNames),
+            machine,
+            3,
+            true,
+            None,
+            super::Plant::None,
+        ),
+        "optimize byte multiply loop",
+    );
     assert!(staged.counters().auto_vectorize_runs > 0);
     assert!(super::x64_accepts_vector_pass(&staged.view(), machine));
-    let emitted = must_ok_msg(Optimizer::for_export()
-        .emit(func.verified(), &NoNames, machine), "emit byte multiply loop through x64 release opt");
+    let emitted = must_ok_msg(
+        Optimizer::for_export().emit(func.verified(), &NoNames, machine),
+        "emit byte multiply loop through x64 release opt",
+    );
     assert!(!emitted.code.is_empty());
 }
 
@@ -1321,7 +1462,10 @@ fn x64_vector_candidate_checks_intrinsic_bodies() {
         assert_eq!(super::x64_lanes_needed(&func.view(), machine), !native);
         assert_eq!(super::x64_accepts_vector_pass(&func.view(), machine), native);
         if !native {
-            let (legal, _) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine), "retain the shuffle while expanding its reduction");
+            let (legal, _) = must_ok_msg(
+                super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine),
+                "retain the shuffle while expanding its reduction",
+            );
             let view = legal.view();
             assert!((0..view.len()).any(|i| view.op(i) == Op::TargetIntrinsic));
             assert!(!super::x64_lanes_needed(&view, machine));
@@ -1352,14 +1496,23 @@ fn x64_legalization_preserves_native_add_and_block_argument_next_to_reduce_mul()
         b.ret(&[product]);
         let func = must_ok_msg(b.finish_verified(), "valid vector block argument");
         assert!(super::x64_lanes_needed(&func.view(), machine));
-        let (legal, called) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine), "lower the unsupported reduction");
+        let (legal, called) = must_ok_msg(
+            super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine),
+            "lower the unsupported reduction",
+        );
         assert_eq!(called, crate::Called::NONE);
         let view = legal.view();
         assert!(!super::x64_lanes_needed(&view, machine));
         for op in [Op::Add, Op::Param] {
-            assert_eq!((0..view.len()).filter(|&i| view.op(i) == op && Ty(view.tys[i]) == ty).count(), 1);
+            assert_eq!(
+                (0..view.len()).filter(|&i| view.op(i) == op && Ty(view.tys[i]) == ty).count(),
+                1
+            );
         }
-        assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Extract).count(), must_ok(usize::try_from(lanes)));
+        assert_eq!(
+            (0..view.len()).filter(|&i| view.op(i) == Op::Extract).count(),
+            must_ok(usize::try_from(lanes))
+        );
         assert!(!(0..view.len()).any(|i| matches!(view.op(i), Op::Insert | Op::ReduceMul)));
     }
 }
@@ -1387,8 +1540,20 @@ fn x64_select_scalarizes_a_narrower_physical_mask() {
     let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine));
     let view = legal.view();
     assert!(!super::x64_lanes_needed(&view, machine));
-    assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Select && Ty(view.tys[i]) == Ty::I64).count(), 4);
-    must_ok_msg(super::x86_64::emit_opt_x64(view, &NoNames, super::CallMode::GotSlot, machine.features, false), "emit scalar selects after splitting the mask");
+    assert_eq!(
+        (0..view.len()).filter(|&i| view.op(i) == Op::Select && Ty(view.tys[i]) == Ty::I64).count(),
+        4
+    );
+    must_ok_msg(
+        super::x86_64::emit_opt_x64(
+            view,
+            &NoNames,
+            super::CallMode::GotSlot,
+            machine.features,
+            false,
+        ),
+        "emit scalar selects after splitting the mask",
+    );
 }
 
 #[test]
@@ -1406,34 +1571,46 @@ fn x64_spilled_unsigned_compare_and_select_keep_all_inputs() {
         let live: [_; 14] = core::array::from_fn(|i| {
             b.load(ty, Flags::NONE, base, must_ok(i32::try_from(i)) * 32, MemAttrs::aligned(0))
         });
-        let [a, c, x, y] = [448, 480, 512, 544].map(|off| {
-            b.load(ty, Flags::NONE, base, off, MemAttrs::aligned(0))
-        });
+        let [a, c, x, y] = [448, 480, 512, 544]
+            .map(|off| b.load(ty, Flags::NONE, base, off, MemAttrs::aligned(0)));
         let mask = b.icmp(IntCond::Ult, a, c);
         let selected = b.select(Flags::NONE, mask, x, y);
         b.store(Flags::NONE, selected, base, 576, MemAttrs::aligned(0));
         for (i, value) in live.into_iter().enumerate() {
-            b.store(Flags::NONE, value, base, 608 + must_ok(i32::try_from(i)) * 32, MemAttrs::aligned(0));
+            b.store(
+                Flags::NONE,
+                value,
+                base,
+                608 + must_ok(i32::try_from(i)) * 32,
+                MemAttrs::aligned(0),
+            );
         }
         b.ret(&[]);
         let func = must_ok(b.finish_verified());
         let emitted = must_ok(super::x86_64::emit_opt_x64(
-            func.view(), &NoNames, super::CallMode::GotSlot, features, false,
+            func.view(),
+            &NoNames,
+            super::CallMode::GotSlot,
+            features,
+            false,
         ));
         let contains = |seq: &[u8]| emitted.code.windows(seq.len()).any(|bytes| bytes == seq);
         // Both XORs read register 13, then signed greater-than compares 14 and 15.
         // The blend needs false in 13, mask in 14 and true in 15, even when storing via 14.
         if features == Machine::AVX2 {
             assert!(contains(&[
-                0xc4, 0x41, 0x0d, 0xef, 0xf5, 0xc4, 0x41, 0x05, 0xef, 0xfd, 0xc4, 0x41, 0x0d, 0x66, 0xf7,
+                0xc4, 0x41, 0x0d, 0xef, 0xf5, 0xc4, 0x41, 0x05, 0xef, 0xfd, 0xc4, 0x41, 0x0d, 0x66,
+                0xf7,
             ]));
             assert!(contains(&[0xc4, 0x43, 0x15, 0x4c, 0xf7, 0xe0]));
         } else {
             assert!(contains(&[
-                0x66, 0x45, 0x0f, 0xef, 0xf5, 0x66, 0x45, 0x0f, 0xef, 0xfd, 0x66, 0x45, 0x0f, 0x66, 0xf7,
+                0x66, 0x45, 0x0f, 0xef, 0xf5, 0x66, 0x45, 0x0f, 0xef, 0xfd, 0x66, 0x45, 0x0f, 0x66,
+                0xf7,
             ]));
             assert!(contains(&[
-                0x66, 0x45, 0x0f, 0xdb, 0xfe, 0x66, 0x45, 0x0f, 0xdf, 0xf5, 0x66, 0x45, 0x0f, 0xeb, 0xf7,
+                0x66, 0x45, 0x0f, 0xdb, 0xfe, 0x66, 0x45, 0x0f, 0xdf, 0xf5, 0x66, 0x45, 0x0f, 0xeb,
+                0xf7,
             ]));
         }
     }
@@ -1461,7 +1638,16 @@ fn x64_store_of_a_native_compare_mask_legalizes_before_selection() {
     assert!(!super::x64_lanes_needed(&view, machine));
     let store = must_some((0..view.len()).find(|&i| view.op(i) == Op::Store));
     assert_eq!(view.ty(view.operands(store).value()), Ty::I8);
-    must_ok_msg(super::x86_64::emit_opt_x64(view, &NoNames, super::CallMode::GotSlot, machine.features, false), "one packed byte store");
+    must_ok_msg(
+        super::x86_64::emit_opt_x64(
+            view,
+            &NoNames,
+            super::CallMode::GotSlot,
+            machine.features,
+            false,
+        ),
+        "one packed byte store",
+    );
 }
 
 #[test]
@@ -1484,13 +1670,20 @@ fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
         let vector = b.load(lanes, Flags::NONE, base, 128, MemAttrs::aligned(0));
         let sum = b.reduce_ordered(Op::ReduceFadd, flags, seed, vector);
         for (i, value) in live.into_iter().enumerate() {
-            b.store(Flags::NONE, value, base, 160 + must_ok(i32::try_from(i)) * 8, MemAttrs::aligned(0));
+            b.store(
+                Flags::NONE,
+                value,
+                base,
+                160 + must_ok(i32::try_from(i)) * 8,
+                MemAttrs::aligned(0),
+            );
         }
         b.ret(&[sum]);
         let func = must_ok(b.finish_verified());
         if flags == Flags::NONE {
             assert!(super::x64_lanes_needed(&func.view(), machine));
-            let (legal, _) = must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine));
+            let (legal, _) =
+                must_ok(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine));
             let view = legal.view();
             assert!(!super::x64_lanes_needed(&view, machine));
             // Walk the returned value backwards to prove both the order and the initial seed.
@@ -1514,7 +1707,11 @@ fn x64_seeded_sum_requires_reassociation_and_preserves_spills() {
         }
         assert!(!super::x64_lanes_needed(&func.view(), machine));
         let emitted = must_ok(super::x86_64::emit_opt_x64(
-            func.view(), &NoNames, super::CallMode::GotSlot, machine.features, false,
+            func.view(),
+            &NoNames,
+            super::CallMode::GotSlot,
+            machine.features,
+            false,
         ));
         // addsd xmm14,xmm15 followed by the spilled seed reload, then the same add and result store.
         let add = [0xf2, 0x45, 0x0f, 0x58, 0xf7];
@@ -1557,12 +1754,18 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
     ));
     let mut places = RoutinePlaces::NONE;
     places.bind(SoftFloat::AddTf3, 17);
-    let (legal, called) = must_ok_msg(super::x64_legalized(func.view(), &places, machine), "split the add and lower the quad operation");
+    let (legal, called) = must_ok_msg(
+        super::x64_legalized(func.view(), &places, machine),
+        "split the add and lower the quad operation",
+    );
     let view = legal.view();
     assert_eq!(called.bits(), SoftFloat::AddTf3.bit());
     assert_eq!(view.refs[0].place, 17);
     assert!(!super::x64_lanes_needed(&view, machine));
-    assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::Add && Ty(view.tys[i]) == half).count(), 2);
+    assert_eq!(
+        (0..view.len()).filter(|&i| view.op(i) == Op::Add && Ty(view.tys[i]) == half).count(),
+        2
+    );
     assert_eq!((0..view.len()).filter(|&i| view.op(i) == Op::ReduceAdd).count(), 2);
     struct QuadNames(RoutinePlaces);
     impl Names for QuadNames {
@@ -1574,12 +1777,23 @@ fn x64_splits_wide_add_and_keeps_quad_routine_binding() {
             self.0
         }
     }
-    let emitted = must_ok_msg(super::x86_64::emit_opt_x64(
-        view, &QuadNames(places), super::CallMode::GotSlot, machine.features, false,
-    ), "emit the legalized SysV quad call");
+    let emitted = must_ok_msg(
+        super::x86_64::emit_opt_x64(
+            view,
+            &QuadNames(places),
+            super::CallMode::GotSlot,
+            machine.features,
+            false,
+        ),
+        "emit the legalized SysV quad call",
+    );
     let target = Target { space: Space::Outside, symbol: Symbol::of_name("__addtf3") };
-    let call = must_some_msg(emitted.relocs.iter()
-        .find(|r| !r.in_relro && emitted.targets.get(must_ok(usize::try_from(r.target))) == Some(&target)), "code relocation for __addtf3");
+    let call = must_some_msg(
+        emitted.relocs.iter().find(|r| {
+            !r.in_relro && emitted.targets.get(must_ok(usize::try_from(r.target))) == Some(&target)
+        }),
+        "code relocation for __addtf3",
+    );
     let at = must_ok(usize::try_from(call.at));
     assert_eq!(&emitted.code[at - 2..at], &[0xff, 0x15], "call [rip + disp32]");
 }
@@ -1609,7 +1823,10 @@ fn x64_compare_keeps_native_bitmask_and_passes_scalar_mask_parameters() {
     let result = b.binary(Op::Add, Flags::NONE, bits, bit);
     b.ret(&[result]);
     let func = must_ok_msg(b.finish_verified(), "mask crosses a block edge");
-    let (legal, _) = must_ok_msg(super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine), "materialize the mask before the branch");
+    let (legal, _) = must_ok_msg(
+        super::x64_legalized(func.view(), &RoutinePlaces::NONE, machine),
+        "materialize the mask before the branch",
+    );
     let view = legal.view();
     assert_eq!(view.params(join).len(), 9);
     assert!((0..view.len()).any(|i| view.op(i) == Op::Bitmask));
@@ -1627,17 +1844,20 @@ fn load_exec(emitted: Emitted) -> (Executable, usize) {
     let align = 1usize << view.relro_align();
     let sym = Symbol::of_name("blaze-emit opt test");
     let mut done: Result<(), PlaceError> = Ok(());
-    let exec = must_ok_msg(Executable::written(code_bytes, 8192 + relro_len + align, |code, data| {
-        let poll_skip = (4096 - data.as_ptr().addr() % 4096) % 4096;
-        let (poll_and_pad, rest) = data.split_at_mut(poll_skip + 4096);
-        let poll = &mut poll_and_pad[poll_skip..];
-        poll.fill(0);
-        let skip = (align - rest.as_ptr().addr() % align) % align;
-        let relro = &mut rest[skip..skip + relro_len];
-        let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
-        let mut words = LeafWords { page: addr_u64(poll.as_ptr()) };
-        done = place(&view, sym, at, &mut words, code, relro);
-    }), "W^X exec mapping must succeed");
+    let exec = must_ok_msg(
+        Executable::written(code_bytes, 8192 + relro_len + align, |code, data| {
+            let poll_skip = (4096 - data.as_ptr().addr() % 4096) % 4096;
+            let (poll_and_pad, rest) = data.split_at_mut(poll_skip + 4096);
+            let poll = &mut poll_and_pad[poll_skip..];
+            poll.fill(0);
+            let skip = (align - rest.as_ptr().addr() % align) % align;
+            let relro = &mut rest[skip..skip + relro_len];
+            let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+            let mut words = LeafWords { page: addr_u64(poll.as_ptr()) };
+            done = place(&view, sym, at, &mut words, code, relro);
+        }),
+        "W^X exec mapping must succeed",
+    );
     must_ok_msg(done, "place must succeed");
     (exec, code_bytes)
 }
@@ -1688,11 +1908,12 @@ fn opt_fused_madd_msub_shifted_alu_and_csel_match_evaluator_on_hardware() {
             func.view(),
             &[Val::Int(av.into()), Val::Int(bval.into()), Val::Int(cv.into())],
             10_000,
-        ))
-        {
+        )) {
             Outcome::Returned(vals) => match vals[0] {
                 Val::Int(n) => (n as u64),
-                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
+                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
+                    panic!("non-int")
+                }
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("unexpected {other:?}")
@@ -1744,7 +1965,9 @@ fn opt_fibonacci_parallel_copy_cycle_matches_evaluator_on_hardware() {
         let expected = match must_ok(eval::run_in(func.view(), &[Val::Int(nv.into())], 100_000)) {
             Outcome::Returned(vals) => match vals[0] {
                 Val::Int(x) => (x as u64),
-                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
+                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
+                    panic!("non-int")
+                }
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("unexpected {other:?}")
@@ -1831,7 +2054,11 @@ fn opt_beats_reference_and_fast_on_hot_loop_hardware_benchmark() {
     let f_opt: extern "C" fn(u64, u64, u64) -> u64 = unsafe { opt_exec.as_fn() };
 
     // Correctness check across tiers + LIR evaluator!
-    let eval_out = match must_ok(eval::run_in(func.view(), &[Val::Int(50), Val::Int(7), Val::Int(3)], 200_000)) {
+    let eval_out = match must_ok(eval::run_in(
+        func.view(),
+        &[Val::Int(50), Val::Int(7), Val::Int(3)],
+        200_000,
+    )) {
         Outcome::Returned(vals) => match vals[0] {
             Val::Int(x) => (x as u64),
             Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
@@ -1887,7 +2114,9 @@ fn opt_matches_evaluator_across_150_random_lir_programs() {
         let v = verify(view).map_err(|why| Broke::Harness(format!("verify: {why:?}")))?;
         let vals = match eval::run_in(view, args, FUEL) {
             Ok(Outcome::Returned(vals)) => vals,
-            Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => return Ok(()),
+            Ok(Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
+                return Ok(());
+            }
             Err(why) => return Err(Broke::Harness(format!("eval: {why:?}"))),
         };
         let [Val::Int(n)] = vals.as_slice() else {
@@ -2022,11 +2251,12 @@ fn opt_stack_slots_struct_load_store_and_address_folding_match_evaluator_on_hard
             func.view(),
             &[Val::Int(av.into()), Val::Int(bval.into()), Val::Int(iv.into())],
             100_000,
-        ))
-        {
+        )) {
             Outcome::Returned(vals) => match vals[0] {
                 Val::Int(n) => (n as u64),
-                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
+                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
+                    panic!("non-int")
+                }
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("unexpected {other:?}")
@@ -2084,20 +2314,27 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let x = b.param(Ty::I64);
     let y = b.param(Ty::I64);
 
-    let mut live = { let alloc = test_alloc(); CapVec::with_capacity(32) };
+    let mut live = {
+        let alloc = test_alloc();
+        CapVec::with_capacity(32)
+    };
     for k in 0..32u64 {
         let c1 = b.iconst(Ty::I64, (k * 7 + 3).into());
         let c2 = b.iconst(Ty::I64, (k * 13 + 5).into());
         let p = b.binary(Op::Mul, Flags::NONE, x, c1);
         let q = b.binary(Op::Add, Flags::NONE, p, y);
         let v = b.binary(Op::Xor, Flags::NONE, q, c2);
-        { let alloc = test_alloc(); live.0.push(v); }
+        {
+            let alloc = test_alloc();
+            live.0.push(v);
+        }
     }
     // Keep all 32 values simultaneously live by consuming them in reverse + interleaved order,
     // including a 3-operand fused `madd` on spilled values and a `select` on spilled values!
     let mut acc = live.as_slice()[31];
     for k in (0..31).rev() {
-        let prod = b.binary(Op::Mul, Flags::NONE, live.as_slice()[k], live.as_slice()[(k + 17) % 32]);
+        let prod =
+            b.binary(Op::Mul, Flags::NONE, live.as_slice()[k], live.as_slice()[(k + 17) % 32]);
         acc = b.binary(Op::Add, Flags::NONE, prod, acc);
     }
     let cond = b.icmp(IntCond::Ult, live.as_slice()[0], live.as_slice()[31]);
@@ -2127,11 +2364,12 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
             func.view(),
             &[Val::Int(xv.into()), Val::Int(yv.into())],
             100_000,
-        ))
-        {
+        )) {
             Outcome::Returned(vals) => match vals[0] {
                 Val::Int(n) => (n as u64),
-                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
+                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
+                    panic!("non-int")
+                }
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("unexpected {other:?}")
@@ -2156,20 +2394,35 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let n = b2.param(Ty::I64);
     let seed = b2.param(Ty::I64);
     let zero = b2.iconst(Ty::I64, 0);
-    let mut init_args = { let alloc = test_alloc(); CapVec::with_capacity(31) };
-    { let alloc = test_alloc(); init_args.0.push(zero); }
+    let mut init_args = {
+        let alloc = test_alloc();
+        CapVec::with_capacity(31)
+    };
+    {
+        let alloc = test_alloc();
+        init_args.0.push(zero);
+    }
     for k in 0..30u64 {
         let ck = b2.iconst(Ty::I64, (k + 1).into());
-        { let alloc = test_alloc(); init_args.0.push(b2.binary(Op::Add, Flags::NONE, seed, ck)); }
+        {
+            let alloc = test_alloc();
+            init_args.0.push(b2.binary(Op::Add, Flags::NONE, seed, ck));
+        }
     }
     b2.jump((header, init_args.as_slice()));
     drop(init_args);
 
     b2.begin(header);
     let iter = b2.param(Ty::I64);
-    let mut ring = { let alloc = test_alloc(); CapVec::with_capacity(30) };
+    let mut ring = {
+        let alloc = test_alloc();
+        CapVec::with_capacity(30)
+    };
     for _ in 0..30 {
-        { let alloc = test_alloc(); ring.0.push(b2.param(Ty::I64)); }
+        {
+            let alloc = test_alloc();
+            ring.0.push(b2.param(Ty::I64));
+        }
     }
     let cont = b2.icmp(IntCond::Ult, iter, n);
     b2.br(Flags::NONE, cont, (body, &[]), (exit, &[]));
@@ -2179,12 +2432,24 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
     let next_iter = b2.binary(Op::Add, Flags::NONE, iter, one);
     // Rotate all 30 values cyclically (guaranteed spill-to-spill cycle!) while mixing `ring[0] + ring[29]`.
     let mixed = b2.binary(Op::Add, Flags::NONE, ring.as_slice()[0], ring.as_slice()[29]);
-    let mut next_args = { let alloc = test_alloc(); CapVec::with_capacity(31) };
-    { let alloc = test_alloc(); next_args.0.push(next_iter); }
-    for k in 1..30 {
-        { let alloc = test_alloc(); next_args.0.push(ring.as_slice()[k]); }
+    let mut next_args = {
+        let alloc = test_alloc();
+        CapVec::with_capacity(31)
+    };
+    {
+        let alloc = test_alloc();
+        next_args.0.push(next_iter);
     }
-    { let alloc = test_alloc(); next_args.0.push(mixed); }
+    for k in 1..30 {
+        {
+            let alloc = test_alloc();
+            next_args.0.push(ring.as_slice()[k]);
+        }
+    }
+    {
+        let alloc = test_alloc();
+        next_args.0.push(mixed);
+    }
     b2.jump((header, next_args.as_slice()));
     drop(next_args);
 
@@ -2208,11 +2473,12 @@ fn opt_high_register_pressure_spilling_over_30_live_values_matches_evaluator_on_
             func2.view(),
             &[Val::Int(nv.into()), Val::Int(sv.into())],
             200_000,
-        ))
-        {
+        )) {
             Outcome::Returned(vals) => match vals[0] {
                 Val::Int(x) => (x as u64),
-                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
+                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
+                    panic!("non-int")
+                }
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("unexpected {other:?}")
@@ -2298,7 +2564,11 @@ fn opt_scalar_fp_f32_f64_fmadd_fmsub_conversions_and_fcmp_match_evaluator_on_har
         if want.is_nan() {
             assert!(got.is_nan(), "expected NaN on ({xv}, {yv}, {zv}), got {got}");
         } else {
-            assert_eq!(got.to_bits(), want.to_bits(), "f64 mismatch on ({xv}, {yv}, {zv}): got {got}, want {want}");
+            assert_eq!(
+                got.to_bits(),
+                want.to_bits(),
+                "f64 mismatch on ({xv}, {yv}, {zv}): got {got}, want {want}"
+            );
         }
     }
 
@@ -2364,11 +2634,12 @@ fn opt_scalar_fp_f32_f64_fmadd_fmsub_conversions_and_fcmp_match_evaluator_on_har
                 Val::Int(u128::from(uv)),
             ],
             100_000,
-        ))
-        {
+        )) {
             Outcome::Returned(vals) => match vals[0] {
                 Val::Int(n) => (n as u64),
-                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => panic!("non-int"),
+                Val::Ptr { .. } | Val::Pair(..) | Val::Uninit | Val::Tuple { .. } => {
+                    panic!("non-int")
+                }
             },
             other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
                 panic!("unexpected {other:?}")
@@ -2393,10 +2664,16 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     impl Names for ExtNames {
         fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
             match of {
-                Outside::Static(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("test_static"))),
+                Outside::Static(0) => {
+                    Some(blaze_tier::Named::Symbol(Symbol::of_name("test_static")))
+                }
                 Outside::Func(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("test_func"))),
-                Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                Outside::Func(_)
+                | Outside::Static(_)
+                | Outside::Vtable(_)
+                | Outside::Tls(_)
+                | Outside::TlsDesc
+                | Outside::TlsGetter => None,
             }
         }
 
@@ -2411,9 +2688,13 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     }
     impl Words for ExtWords {
         fn word(&mut self, target: Target, call: bool) -> Result<u64, ImageError> {
-            if target == (Target { space: Space::Static, symbol: Symbol::of_name("test_static") }) && !call {
+            if target == (Target { space: Space::Static, symbol: Symbol::of_name("test_static") })
+                && !call
+            {
                 Ok(self.static_got)
-            } else if target == (Target { space: Space::Func, symbol: Symbol::of_name("test_func") }) {
+            } else if target
+                == (Target { space: Space::Func, symbol: Symbol::of_name("test_func") })
+            {
                 Ok(self.func_got)
             } else {
                 Err(ImageError::Unbound { target })
@@ -2473,15 +2754,21 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     assert_eq!(emitted_copy.relocs.len(), 8, "expected 4 reloc pairs (2 Load + 1 Relro + 1 Call)");
     let has_got = emitted_copy.relocs.iter().any(|r| r.kind == blaze_tier::RelocKind::GotPage21);
     let has_relro = emitted_copy.relocs.iter().any(|r| r.kind == blaze_tier::RelocKind::Page21);
-    let has_call = emitted_copy
-        .relocs
-        .iter()
-        .any(|r| r.kind == blaze_tier::RelocKind::GotPageOff12 && blaze_tier::record::calls(&emitted_copy.code, r.at));
+    let has_call = emitted_copy.relocs.iter().any(|r| {
+        r.kind == blaze_tier::RelocKind::GotPageOff12
+            && blaze_tier::record::calls(&emitted_copy.code, r.at)
+    });
     assert!(has_got && has_relro && has_call, "expected GOT, Relro, and Call relocs in Emitted");
     must_ok(blaze_tier::record::declare(&mut emitted_copy, &blaze_tier::record::BasicDeclares));
-    let sealed_rec = must_ok_msg(blaze_tier::record::seal(emitted_copy), "Optimizer bzcode10 must seal without error");
+    let sealed_rec = must_ok_msg(
+        blaze_tier::record::seal(emitted_copy),
+        "Optimizer bzcode10 must seal without error",
+    );
     let rec_bytes = encoded(&sealed_rec);
-    let rec_view = must_ok_msg(blaze_tier::record::read(rec_bytes.as_slice()), "encoded bzcode10 must read back");
+    let rec_view = must_ok_msg(
+        blaze_tier::record::read(rec_bytes.as_slice()),
+        "encoded bzcode10 must read back",
+    );
     must_ok_msg(rec_view.unwind(), "Optimizer bzcode10 unwind info must validate cleanly");
 
     // 2. Place and execute the sealed `bzcode10` record on live Apple Silicon hardware!
@@ -2490,32 +2777,35 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     let align = (1usize << rec_view.relro_align()).max(8);
     let sym = Symbol::of_name("blaze-emit opt ext test");
     let mut done: Result<(), PlaceError> = Ok(());
-    let exec = must_ok_msg(Executable::written(code_bytes, relro_len + align + 24, |code, data| {
-        let skip = (align - data.as_ptr().addr() % align) % align;
-        let got_off = (skip + relro_len + 7) & !7;
-        data[got_off..got_off + 8].copy_from_slice(&static_val_addr.to_le_bytes());
-        data[got_off + 8..got_off + 16].copy_from_slice(&func_target_addr.to_le_bytes());
-        let data_base = addr_u64(data.as_ptr());
-        let static_got = data_base + u64::try_from(got_off).unwrap_or(0);
-        let func_got = static_got + 8;
-        let relro = &mut data[skip..skip + relro_len];
-        let at = At {
-            code: addr_u64(code.as_ptr()),
-            relro: addr_u64(relro.as_ptr()),
-        };
-        let mut words = ExtWords { static_got, func_got };
-        done = blaze_tier::record::place(&rec_view, sym, at, &mut words, code, relro);
-    }), "W^X exec mapping must succeed");
+    let exec = must_ok_msg(
+        Executable::written(code_bytes, relro_len + align + 24, |code, data| {
+            let skip = (align - data.as_ptr().addr() % align) % align;
+            let got_off = (skip + relro_len + 7) & !7;
+            data[got_off..got_off + 8].copy_from_slice(&static_val_addr.to_le_bytes());
+            data[got_off + 8..got_off + 16].copy_from_slice(&func_target_addr.to_le_bytes());
+            let data_base = addr_u64(data.as_ptr());
+            let static_got = data_base + u64::try_from(got_off).unwrap_or(0);
+            let func_got = static_got + 8;
+            let relro = &mut data[skip..skip + relro_len];
+            let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+            let mut words = ExtWords { static_got, func_got };
+            done = blaze_tier::record::place(&rec_view, sym, at, &mut words, code, relro);
+        }),
+        "W^X exec mapping must succeed",
+    );
     must_ok_msg(done, "place must succeed");
 
-    let run_fn: extern "C" fn(u64, extern "C" fn(u64, u64) -> u64) -> u64 =
-        unsafe { exec.as_fn() };
+    let run_fn: extern "C" fn(u64, extern "C" fn(u64, u64) -> u64) -> u64 = unsafe { exec.as_fn() };
     let fn_addr = func_target_addr;
     for &xv in &[0u64, 7, 42, 9999] {
         let d = add_triple(xv, 100);
         let ind = add_triple(d, 100);
         let want = ind ^ TEST_STATIC_VAL ^ fn_addr;
-        assert_eq!(run_fn(xv, add_triple), want, "DataAddr/FuncAddr/Call/CallIndirect mismatch on {xv}");
+        assert_eq!(
+            run_fn(xv, add_triple),
+            want,
+            "DataAddr/FuncAddr/Call/CallIndirect mismatch on {xv}"
+        );
     }
 
     // 3. Also verify `Emitted` (bzcode08) seal + place + live execution with C names!
@@ -2525,8 +2815,12 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
             match of {
                 Outside::Static(0) => Some(blaze_tier::Named::C("test_static_c")),
                 Outside::Func(0) => Some(blaze_tier::Named::C("test_func_c")),
-                Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                Outside::Func(_)
+                | Outside::Static(_)
+                | Outside::Vtable(_)
+                | Outside::Tls(_)
+                | Outside::TlsDesc
+                | Outside::TlsGetter => None,
             }
         }
         fn routines(&self) -> RoutinePlaces {
@@ -2539,9 +2833,14 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     }
     impl Words for ExtCWords {
         fn word(&mut self, target: Target, call: bool) -> Result<u64, ImageError> {
-            if target == (Target { space: Space::Outside, symbol: Symbol::of_name("test_static_c") }) && !call {
+            if target
+                == (Target { space: Space::Outside, symbol: Symbol::of_name("test_static_c") })
+                && !call
+            {
                 Ok(self.static_got)
-            } else if target == (Target { space: Space::Outside, symbol: Symbol::of_name("test_func_c") }) {
+            } else if target
+                == (Target { space: Space::Outside, symbol: Symbol::of_name("test_func_c") })
+            {
                 Ok(self.func_got)
             } else {
                 Err(ImageError::Unbound { target })
@@ -2557,22 +2856,26 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
     let view_c = must_ok_msg(read(bytes_c.as_slice()), "encoded bzcode08 must read back");
     let mut done_c: Result<(), PlaceError> = Ok(());
     let align_c = (1usize << view_c.relro_align()).max(8);
-    let exec_c = must_ok_msg(Executable::written(view_c.code().len(), view_c.relro().len() + align_c + 24, |code, data| {
-        let skip = (align_c - data.as_ptr().addr() % align_c) % align_c;
-        let got_off = (skip + view_c.relro().len() + 7) & !7;
-        data[got_off..got_off + 8].copy_from_slice(&static_val_addr.to_le_bytes());
-        data[got_off + 8..got_off + 16].copy_from_slice(&func_target_addr.to_le_bytes());
-        let data_base = addr_u64(data.as_ptr());
-        let static_got = data_base + u64::try_from(got_off).unwrap_or(0);
-        let func_got = static_got + 8;
-        let relro = &mut data[skip..skip + view_c.relro().len()];
-        let at = At {
-            code: addr_u64(code.as_ptr()),
-            relro: addr_u64(relro.as_ptr()),
-        };
-        let mut words = ExtCWords { static_got, func_got };
-        done_c = place(&view_c, sym, at, &mut words, code, relro);
-    }), "W^X exec mapping must succeed");
+    let exec_c = must_ok_msg(
+        Executable::written(
+            view_c.code().len(),
+            view_c.relro().len() + align_c + 24,
+            |code, data| {
+                let skip = (align_c - data.as_ptr().addr() % align_c) % align_c;
+                let got_off = (skip + view_c.relro().len() + 7) & !7;
+                data[got_off..got_off + 8].copy_from_slice(&static_val_addr.to_le_bytes());
+                data[got_off + 8..got_off + 16].copy_from_slice(&func_target_addr.to_le_bytes());
+                let data_base = addr_u64(data.as_ptr());
+                let static_got = data_base + u64::try_from(got_off).unwrap_or(0);
+                let func_got = static_got + 8;
+                let relro = &mut data[skip..skip + view_c.relro().len()];
+                let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+                let mut words = ExtCWords { static_got, func_got };
+                done_c = place(&view_c, sym, at, &mut words, code, relro);
+            },
+        ),
+        "W^X exec mapping must succeed",
+    );
     must_ok_msg(done_c, "bzcode08 place must succeed");
     let run_fn_c: extern "C" fn(u64, extern "C" fn(u64, u64) -> u64) -> u64 =
         unsafe { exec_c.as_fn() };
@@ -2585,17 +2888,17 @@ fn opt_data_addr_func_addr_call_indirect_and_code_record_seal_on_hardware() {
 pub(super) mod std_readiness_tests {
     use super::{
         Alloc, Arch, At, BlockKind, Builder, CapVec, Conv, Emitted, Executable, Flags, Full,
-        ImageError, Int, IntCond, MAC_ARM64, Machine, MemAttrs, Names, NoNames, Op, Optimizer,
-        Os, Outcome, Outside, POLL_PAGE, Param, PlaceError, RefKind, RoutinePlaces, SlotKind,
-        Space, Symbol, Target, Tier, Ty, Val, Variadic, Words, addr_u64, eval, load_exec, place,
+        ImageError, Int, IntCond, MAC_ARM64, Machine, MemAttrs, Names, NoNames, Op, Optimizer, Os,
+        Outcome, Outside, POLL_PAGE, Param, PlaceError, RefKind, RoutinePlaces, SlotKind, Space,
+        Symbol, Target, Tier, Ty, Val, Variadic, Words, addr_u64, eval, load_exec, place,
         test_alloc, verify,
     };
     use crate::test_support::{must_ok, must_ok_msg, must_some, must_some_msg};
     use blaze_code::record::{PositionField, PositionPart};
     use blaze_code::unwind::Action;
-    use blaze_tier::record::{BasicDeclares, declare, encoded, read, seal};
     use blaze_lir::builder::{DataPosition, DataReloc, Facts};
     use blaze_lir::func::ParamKind;
+    use blaze_tier::record::{BasicDeclares, declare, encoded, read, seal};
 
     struct CalleeName(Symbol);
 
@@ -2603,8 +2906,12 @@ pub(super) mod std_readiness_tests {
         fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
             match of {
                 Outside::Func(0) => Some(blaze_tier::Named::Symbol(self.0)),
-                Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                Outside::Func(_)
+                | Outside::Static(_)
+                | Outside::Vtable(_)
+                | Outside::Tls(_)
+                | Outside::TlsDesc
+                | Outside::TlsGetter => None,
             }
         }
 
@@ -2619,9 +2926,15 @@ pub(super) mod std_readiness_tests {
         fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
             match of {
                 Outside::Func(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("x64_callee"))),
-                Outside::Static(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("x64_static"))),
-                Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                Outside::Static(0) => {
+                    Some(blaze_tier::Named::Symbol(Symbol::of_name("x64_static")))
+                }
+                Outside::Func(_)
+                | Outside::Static(_)
+                | Outside::Vtable(_)
+                | Outside::Tls(_)
+                | Outside::TlsDesc
+                | Outside::TlsGetter => None,
             }
         }
 
@@ -2752,7 +3065,10 @@ pub(super) mod std_readiness_tests {
         }
     }
 
-    pub(in crate::opt) fn load_exec_with_syms(mut emitted: Emitted, extra: &[(Symbol, u64)]) -> (Executable, ()) {
+    pub(in crate::opt) fn load_exec_with_syms(
+        mut emitted: Emitted,
+        extra: &[(Symbol, u64)],
+    ) -> (Executable, ()) {
         struct BoundDeclares;
         impl blaze_tier::record::Declares for BoundDeclares {
             fn declared(&self, t: Target) -> Option<blaze_tier::record::Declare<'_>> {
@@ -2773,19 +3089,26 @@ pub(super) mod std_readiness_tests {
         let got_bytes = 64 * 8;
         let sym = Symbol::of_name("opt_std_test");
         let mut done: Result<(), PlaceError> = Ok(());
-        let exec = must_ok_msg(Executable::written(code_bytes, 8192 + relro_len + align + got_bytes + 8, |code, data| {
-            let poll_skip = (4096 - data.as_ptr().addr() % 4096) % 4096;
-            let (poll_and_pad, after_poll) = data.split_at_mut(poll_skip + 4096);
-            let poll = &mut poll_and_pad[poll_skip..];
-            poll.fill(0);
-            let skip = (align - after_poll.as_ptr().addr() % align) % align;
-            let (relro, rest) = after_poll[skip..].split_at_mut(relro_len);
-            let got_skip = (8 - rest.as_ptr().addr() % 8) % 8;
-            let got_slice = &mut rest[got_skip..got_skip + got_bytes];
-            let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
-            let mut words = SymWords::new(got_slice, extra, addr_u64(poll.as_ptr()));
-            done = place(&view, sym, at, &mut words, code, relro);
-        }), "exec");
+        let exec = must_ok_msg(
+            Executable::written(
+                code_bytes,
+                8192 + relro_len + align + got_bytes + 8,
+                |code, data| {
+                    let poll_skip = (4096 - data.as_ptr().addr() % 4096) % 4096;
+                    let (poll_and_pad, after_poll) = data.split_at_mut(poll_skip + 4096);
+                    let poll = &mut poll_and_pad[poll_skip..];
+                    poll.fill(0);
+                    let skip = (align - after_poll.as_ptr().addr() % align) % align;
+                    let (relro, rest) = after_poll[skip..].split_at_mut(relro_len);
+                    let got_skip = (8 - rest.as_ptr().addr() % 8) % 8;
+                    let got_slice = &mut rest[got_skip..got_skip + got_bytes];
+                    let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+                    let mut words = SymWords::new(got_slice, extra, addr_u64(poll.as_ptr()));
+                    done = place(&view, sym, at, &mut words, code, relro);
+                },
+            ),
+            "exec",
+        );
         must_ok_msg(done, "place");
         (exec, ())
     }
@@ -2817,7 +3140,11 @@ pub(super) mod std_readiness_tests {
             b.ret(&[cmp]);
             must_ok(b.finish_checked())
         };
-        let em = must_ok(Optimizer::standalone().emit(must_ok(verify(bulk_fn.view())), &NoNames, MAC_ARM64));
+        let em = must_ok(Optimizer::standalone().emit(
+            must_ok(verify(bulk_fn.view())),
+            &NoNames,
+            MAC_ARM64,
+        ));
         let (ex, _slots) = load_exec_with_syms(em, &[]);
         let f_bulk: extern "C" fn(*mut u8, *const u8, u64) -> i32 = unsafe { ex.as_fn() };
         let src: [u8; 400] = core::array::from_fn(|i| ((i * 37 + 11) as u8));
@@ -2840,7 +3167,11 @@ pub(super) mod std_readiness_tests {
             b.ret(&[]);
             must_ok(b.finish_checked())
         };
-        let em_ms = must_ok(Optimizer::standalone().emit(must_ok(verify(memset_fn.view())), &NoNames, MAC_ARM64));
+        let em_ms = must_ok(Optimizer::standalone().emit(
+            must_ok(verify(memset_fn.view())),
+            &NoNames,
+            MAC_ARM64,
+        ));
         let (ex_ms, _s2) = load_exec_with_syms(em_ms, &[]);
         let f_ms: extern "C" fn(*mut u8, u8) = unsafe { ex_ms.as_fn() };
         let mut buf = [0u8; 400];
@@ -2850,7 +3181,12 @@ pub(super) mod std_readiness_tests {
         // 3. `f64` `Op::Frem` (`fmod`)
         let frem_fn = {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::F64), Param::of(Ty::F64)], &[Param::of(Ty::F64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::F64), Param::of(Ty::F64)],
+                &[Param::of(Ty::F64)],
+            );
             b.set_signature(sig);
             let e = b.create_block(BlockKind::Normal);
             b.begin(e);
@@ -2860,7 +3196,11 @@ pub(super) mod std_readiness_tests {
             b.ret(&[r]);
             must_ok(b.finish_checked())
         };
-        let em_fr = must_ok(Optimizer::standalone().emit(must_ok(verify(frem_fn.view())), &NoNames, MAC_ARM64));
+        let em_fr = must_ok(Optimizer::standalone().emit(
+            must_ok(verify(frem_fn.view())),
+            &NoNames,
+            MAC_ARM64,
+        ));
         let (ex_fr, _s3) = load_exec_with_syms(em_fr, &[]);
         let f_fr: extern "C" fn(f64, f64) -> f64 = unsafe { ex_fr.as_fn() };
         assert!((f_fr(17.5, 4.0) - 1.5).abs() < 1e-12, "f64 frem mismatch!");
@@ -2877,7 +3217,9 @@ pub(super) mod std_readiness_tests {
         for _ in 0..10 {
             callee_params.0.push(Param::of(Ty::I64));
         }
-        { callee_params.0.push(byval_param); }
+        {
+            callee_params.0.push(byval_param);
+        }
         for _ in 0..10 {
             callee_params.0.push(Param::of(Ty::F64));
         }
@@ -2919,7 +3261,11 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let callee_em = must_ok(Optimizer::standalone().emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64));
+        let callee_em = must_ok(Optimizer::standalone().emit(
+            must_ok(verify(callee_fn.view())),
+            &NoNames,
+            MAC_ARM64,
+        ));
         let (callee_ex, _cs) = load_exec_with_syms(callee_em, &[]);
         let callee_addr = callee_ex.code_address();
         let callee_sym = Symbol::of_name("stacked_byval_callee");
@@ -2928,7 +3274,8 @@ pub(super) mod std_readiness_tests {
             let mut b = Builder::<Full>::new(64);
             let csig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[Param::of(Ty::I64)]);
             b.set_signature(csig);
-            let target_sig = b.sig(Conv::C, Variadic::No, callee_params.as_slice(), &[Param::of(Ty::I64)]);
+            let target_sig =
+                b.sig(Conv::C, Variadic::No, callee_params.as_slice(), &[Param::of(Ty::I64)]);
             let target_ref = b.reference(RefKind::Func, 0);
             let e = b.create_block(BlockKind::Normal);
             b.begin(e);
@@ -2937,7 +3284,9 @@ pub(super) mod std_readiness_tests {
             for k in 1u32..=10 {
                 args.0.push(b.iconst(Ty::I64, u128::from(k * 10)));
             }
-            { args.0.push(src_struct); }
+            {
+                args.0.push(src_struct);
+            }
             for k in 1u32..=10 {
                 args.0.push(b.fconst(Ty::F64, u128::from((f64::from(k) * 2.0).to_bits())));
             }
@@ -2947,8 +3296,11 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         drop(callee_params);
-        let caller_em = must_ok(Optimizer::standalone()
-            .emit(must_ok(verify(caller_fn.view())), &CalleeName(callee_sym), MAC_ARM64));
+        let caller_em = must_ok(Optimizer::standalone().emit(
+            must_ok(verify(caller_fn.view())),
+            &CalleeName(callee_sym),
+            MAC_ARM64,
+        ));
         let (caller_ex, _ks) = load_exec_with_syms(caller_em, &[(callee_sym, callee_addr)]);
         let f_caller: extern "C" fn(*const u64) -> i64 = unsafe { caller_ex.as_fn() };
         let orig_struct: [u64; 6] = [100, 200, 300, 400, 500, 600];
@@ -2975,7 +3327,11 @@ pub(super) mod std_readiness_tests {
             b.ret(&[sum]);
             must_ok(b.finish_checked())
         };
-        let em_128 = must_ok(Optimizer::standalone().emit(must_ok(verify(i128_fn.view())), &NoNames, MAC_ARM64));
+        let em_128 = must_ok(Optimizer::standalone().emit(
+            must_ok(verify(i128_fn.view())),
+            &NoNames,
+            MAC_ARM64,
+        ));
         let (ex_128, _s128) = load_exec_with_syms(em_128, &[]);
         let f_128: extern "C" fn(i128, i128) -> i128 = unsafe { ex_128.as_fn() };
         let a: i128 = -100_000_000_000_000_000_000_000_007;
@@ -2990,11 +3346,22 @@ pub(super) mod std_readiness_tests {
         impl Names for TlsStaticNames {
             fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
                 match of {
-                    Outside::Static(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_static_0"))),
-                    Outside::Tls(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_tls_0"))),
-                    Outside::TlsDesc => Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_tls_desc"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                    | Outside::Tls(_) | Outside::TlsGetter => Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_tls_aux"))),
+                    Outside::Static(0) => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_static_0")))
+                    }
+                    Outside::Tls(0) => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_tls_0")))
+                    }
+                    Outside::TlsDesc => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_tls_desc")))
+                    }
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsGetter => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("sym_tls_aux")))
+                    }
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -3027,13 +3394,16 @@ pub(super) mod std_readiness_tests {
         };
 
         let isa = crate::Isa { arch: crate::Arch::Arm64, os: crate::Os::MacOs, lse: true };
-        let (mut rec, _insts, _called) = must_ok_msg(crate::emit_opt_record_measured(
-            must_ok(verify(func.view())),
-            &TlsStaticNames,
-            &RoutinePlaces::NONE,
-            isa,
-            &[],
-        ), "Optimizer must emit DataAddr relocs + PositionRow + TlsAddr cleanly");
+        let (mut rec, _insts, _called) = must_ok_msg(
+            crate::emit_opt_record_measured(
+                must_ok(verify(func.view())),
+                &TlsStaticNames,
+                &RoutinePlaces::NONE,
+                isa,
+                &[],
+            ),
+            "Optimizer must emit DataAddr relocs + PositionRow + TlsAddr cleanly",
+        );
         assert_eq!(rec.words.len(), 1, "expected 1 relro Word relocation");
         assert_eq!(rec.words[0].addend, 8);
         assert_eq!(rec.position_slots.len(), 1, "expected 1 PositionRow slot");
@@ -3041,7 +3411,8 @@ pub(super) mod std_readiness_tests {
         assert_eq!(rec.position_slots[0].field, PositionField::Line);
         assert_eq!(rec.position_slots[0].site, 42);
         must_ok_msg(declare(&mut rec, &BasicDeclares), "declare");
-        let sealed = must_ok_msg(seal(rec), "Optimizer bzcode10 with words+positions+TLS must seal cleanly");
+        let sealed =
+            must_ok_msg(seal(rec), "Optimizer bzcode10 with words+positions+TLS must seal cleanly");
         let enc_bytes = encoded(&sealed);
         let view = must_ok_msg(read(enc_bytes.as_slice()), "encoded bzcode10 must read back");
         assert_eq!(view.words(), 1);
@@ -3055,11 +3426,21 @@ pub(super) mod std_readiness_tests {
         impl Names for UnwNames {
             fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
                 match of {
-                    Outside::Func(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("unw_may_panic"))),
-                    Outside::Func(1) => Some(blaze_tier::Named::Symbol(Symbol::of_name("unw_dropper"))),
-                    Outside::Func(2) => Some(blaze_tier::Named::Symbol(Symbol::of_name("unw_plain"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                    | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(0) => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("unw_may_panic")))
+                    }
+                    Outside::Func(1) => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("unw_dropper")))
+                    }
+                    Outside::Func(2) => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("unw_plain")))
+                    }
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -3092,24 +3473,34 @@ pub(super) mod std_readiness_tests {
         };
 
         let isa = crate::Isa { arch: crate::Arch::Arm64, os: crate::Os::MacOs, lse: true };
-        let (mut rec, _insts, _called) = must_ok_msg(crate::emit_opt_record_measured(
-            must_ok(verify(func.view())),
-            &UnwNames,
-            &RoutinePlaces::NONE,
-            isa,
-            &[],
-        ), "Optimizer must emit Invoke/Resume/Cleanup cleanly");
+        let (mut rec, _insts, _called) = must_ok_msg(
+            crate::emit_opt_record_measured(
+                must_ok(verify(func.view())),
+                &UnwNames,
+                &RoutinePlaces::NONE,
+                isa,
+                &[],
+            ),
+            "Optimizer must emit Invoke/Resume/Cleanup cleanly",
+        );
         must_ok_msg(declare(&mut rec, &BasicDeclares), "declare");
         let sealed = must_ok_msg(seal(rec), "Optimizer unwind bzcode10 must seal cleanly");
         let bytes = encoded(&sealed);
         let view = must_ok_msg(read(bytes.as_slice()), "read back");
         assert_eq!(view.name(Symbol::of_name("_Unwind_Resume")), Some("_Unwind_Resume"));
         let rows = must_ok_msg(view.unwind(), "Optimizer unwind rows must be well formed");
-        assert_eq!(rows.rows(), 3, "plain(Continue), may_panic(Cleanup), _Unwind_Resume(Continue); dropper inside cleanup has NONE!");
+        assert_eq!(
+            rows.rows(),
+            3,
+            "plain(Continue), may_panic(Cleanup), _Unwind_Resume(Continue); dropper inside cleanup has NONE!"
+        );
         assert_eq!(rows.row(0).action, Action::Continue);
         assert_eq!(rows.row(0).landing, 0);
         assert_eq!(rows.row(1).action, Action::Cleanup);
-        assert!(rows.row(1).landing > 0 && rows.row(1).landing < must_ok(u32::try_from(view.code().len())));
+        assert!(
+            rows.row(1).landing > 0
+                && rows.row(1).landing < must_ok(u32::try_from(view.code().len()))
+        );
         assert_eq!(rows.row(2).action, Action::Continue);
         assert_eq!(rows.row(2).landing, 0);
     }
@@ -3124,7 +3515,8 @@ pub(super) mod std_readiness_tests {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
-            let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let callee_sig =
+                b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
             let callee_ref = b.reference(RefKind::Func, 0);
             let static_ref = b.reference(RefKind::Static, 0);
             let entry = b.create_block(BlockKind::Normal);
@@ -3138,13 +3530,16 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
         let x64_isa = crate::Isa { arch: crate::Arch::X86_64, os: crate::Os::Linux, lse: false };
-        let made = must_ok_msg(crate::emit_opt_record_measured_routed(
-            must_ok(verify(func.view())),
-            &X64Names,
-            &RoutinePlaces::NONE,
-            x64_isa,
-            &[],
-        ), "emit_opt_record_measured_routed must succeed on Arch::X86_64");
+        let made = must_ok_msg(
+            crate::emit_opt_record_measured_routed(
+                must_ok(verify(func.view())),
+                &X64Names,
+                &RoutinePlaces::NONE,
+                x64_isa,
+                &[],
+            ),
+            "emit_opt_record_measured_routed must succeed on Arch::X86_64",
+        );
         assert!(made.record.is_x86_64, "x86-64 Emitted must set is_x86_64");
         assert_eq!(made.tier, crate::opt::RecordTier::Opt(crate::opt::SelectorChoice::X64));
         let mut emitted = made.record;
@@ -3159,9 +3554,18 @@ pub(super) mod std_readiness_tests {
         let mut code = { CapVec::from_iter(core::iter::repeat_n(0u8, view.code().len())) };
         let mut relro = { CapVec::from_iter(core::iter::repeat_n(0u8, view.relro().len())) };
         let at = At { code: 0x1_0010_0000, relro: 0x1_0020_0000 };
-        must_ok_msg(blaze_tier::record::place_resolved(
-            &view, Symbol::of_name("x64_fn"), at, &mut X64Words, code.as_mut_slice(), relro.as_mut_slice(), &[],
-        ), "x86-64 bzcode10 must relocate cleanly via place_resolved");
+        must_ok_msg(
+            blaze_tier::record::place_resolved(
+                &view,
+                Symbol::of_name("x64_fn"),
+                at,
+                &mut X64Words,
+                code.as_mut_slice(),
+                relro.as_mut_slice(),
+                &[],
+            ),
+            "x86-64 bzcode10 must relocate cleanly via place_resolved",
+        );
     }
 
     /// Regression test for the `block_buffer::BlockBuffer::len128_padding_be` SIGSEGV on macOS:
@@ -3206,18 +3610,35 @@ pub(super) mod std_readiness_tests {
         let want: u128 = wide_val.wrapping_add(u128::from(a_word)) ^ u128::from(b_word);
 
         // 1. Host `extern "C"` -> Optimizer callee directly on macOS arm64.
-        let opt_callee_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits (ptr, i128, ptr) -> i128");
+        let opt_callee_em = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits (ptr, i128, ptr) -> i128",
+        );
         let (opt_callee_ex, _ks1) = load_exec_with_syms(opt_callee_em, &[]);
         let opt_callee_addr = opt_callee_ex.code_address();
-        let f_opt: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { opt_callee_ex.as_fn() };
-        assert_eq!(f_opt(&a_word, wide_val, &b_word), want, "host -> Optimizer (ptr, u128, ptr) mismatch");
+        let f_opt: extern "C" fn(*const u64, u128, *const u64) -> u128 =
+            unsafe { opt_callee_ex.as_fn() };
+        assert_eq!(
+            f_opt(&a_word, wide_val, &b_word),
+            want,
+            "host -> Optimizer (ptr, u128, ptr) mismatch"
+        );
 
         // 2. Reference callee -> host `extern "C"`.
-        let isa = crate::Isa { arch: Arch::Arm64, lse: MAC_ARM64.features & Machine::LSE != 0, os: crate::Os::MacOs };
-        let (ref_callee_em, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(callee_fn.view())), &NoNames, &NoNames.routines(), isa,
-        ), "Reference emits (ptr, i128, ptr) -> i128");
+        let isa = crate::Isa {
+            arch: Arch::Arm64,
+            lse: MAC_ARM64.features & Machine::LSE != 0,
+            os: crate::Os::MacOs,
+        };
+        let (ref_callee_em, _) = must_ok_msg(
+            crate::emit_record(
+                must_ok(verify(callee_fn.view())),
+                &NoNames,
+                &NoNames.routines(),
+                isa,
+            ),
+            "Reference emits (ptr, i128, ptr) -> i128",
+        );
         let (ref_callee_ex, _ks2) = load_exec_with_syms(ref_callee_em, &[]);
         let ref_callee_addr = ref_callee_ex.code_address();
 
@@ -3245,19 +3666,36 @@ pub(super) mod std_readiness_tests {
 
         // 3. Cross-tier: Reference caller -> Optimizer callee (exact `finalize_variable_core` -> `len128_padding_be` crash).
         let names = CalleeName(sym);
-        let (ref_caller_em, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(caller_fn.view())), &names, &names.routines(), isa,
-        ), "Reference emits caller");
+        let (ref_caller_em, _) = must_ok_msg(
+            crate::emit_record(must_ok(verify(caller_fn.view())), &names, &names.routines(), isa),
+            "Reference emits caller",
+        );
         let (ref_caller_ex, _ks3) = load_exec_with_syms(ref_caller_em, &[(sym, opt_callee_addr)]);
-        let f_ref_to_opt: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { ref_caller_ex.as_fn() };
-        assert_eq!(f_ref_to_opt(&a_word, wide_val, &b_word), want, "Reference -> Optimizer cross-tier mismatch");
+        let f_ref_to_opt: extern "C" fn(*const u64, u128, *const u64) -> u128 =
+            unsafe { ref_caller_ex.as_fn() };
+        assert_eq!(
+            f_ref_to_opt(&a_word, wide_val, &b_word),
+            want,
+            "Reference -> Optimizer cross-tier mismatch"
+        );
 
         // 4. Cross-tier: Optimizer caller -> Reference callee.
-        let opt_caller_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(caller_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer emits caller");
+        let opt_caller_em = must_ok_msg(
+            Optimizer::standalone().emit(
+                must_ok(verify(caller_fn.view())),
+                &CalleeName(sym),
+                MAC_ARM64,
+            ),
+            "Optimizer emits caller",
+        );
         let (opt_caller_ex, _ks4) = load_exec_with_syms(opt_caller_em, &[(sym, ref_callee_addr)]);
-        let f_opt_to_ref: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { opt_caller_ex.as_fn() };
-        assert_eq!(f_opt_to_ref(&a_word, wide_val, &b_word), want, "Optimizer -> Reference cross-tier mismatch");
+        let f_opt_to_ref: extern "C" fn(*const u64, u128, *const u64) -> u128 =
+            unsafe { opt_caller_ex.as_fn() };
+        assert_eq!(
+            f_opt_to_ref(&a_word, wide_val, &b_word),
+            want,
+            "Optimizer -> Reference cross-tier mismatch"
+        );
 
         // 5. Stacked `i128` after 7 GPRs (`x0..x6`), plus trailing `u64` (AAPCS64 C.11: both stacked).
         let stacked_fn = {
@@ -3294,8 +3732,10 @@ pub(super) mod std_readiness_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let stacked_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(stacked_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits stacked i128 after 7 GPRs");
+        let stacked_em = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(stacked_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits stacked i128 after 7 GPRs",
+        );
         let (stacked_ex, _ks5) = load_exec_with_syms(stacked_em, &[]);
         let f_stacked: extern "C" fn(u64, u64, u64, u64, u64, u64, u64, u128, u64) -> u128 =
             unsafe { stacked_ex.as_fn() };
@@ -3331,20 +3771,35 @@ pub(super) mod std_readiness_tests {
             b.resume(ex);
             must_ok(b.finish_checked())
         };
-        let inv_em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(invoke_i128_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer must emit Op::Invoke returning Ty::I128");
+        let inv_em = must_ok_msg(
+            Optimizer::standalone().emit(
+                must_ok(verify(invoke_i128_fn.view())),
+                &CalleeName(sym),
+                MAC_ARM64,
+            ),
+            "Optimizer must emit Op::Invoke returning Ty::I128",
+        );
         let unwind_sym = Symbol::of_name("_Unwind_Resume");
-        let (inv_ex, _ks6) = load_exec_with_syms(inv_em, &[(sym, opt_callee_addr), (unwind_sym, opt_callee_addr)]);
+        let (inv_ex, _ks6) =
+            load_exec_with_syms(inv_em, &[(sym, opt_callee_addr), (unwind_sym, opt_callee_addr)]);
         let f_inv: extern "C" fn(*const u64, u128, *const u64) -> u128 = unsafe { inv_ex.as_fn() };
-        assert_eq!(f_inv(&a_word, wide_val, &b_word), want, "Optimizer Invoke returning i128 mismatch");
+        assert_eq!(
+            f_inv(&a_word, wide_val, &b_word),
+            want,
+            "Optimizer Invoke returning i128 mismatch"
+        );
 
         // 7. Linux AAPCS64 C.8 still aligns `i128` to an even register pair (`x2:x3`) and places
         //    the following pointer in `x4`, whereas macOS uses `x1:x2` and `x3`.
         let linux_arm64 = Machine { arch: Arch::Arm64, os: Os::Linux, features: 0 };
-        let opt_linux = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(callee_fn.view())), &NoNames, linux_arm64), "Optimizer emits Linux (ptr, i128, ptr) -> i128");
-        let opt_mac = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits macOS (ptr, i128, ptr) -> i128");
+        let opt_linux = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(callee_fn.view())), &NoNames, linux_arm64),
+            "Optimizer emits Linux (ptr, i128, ptr) -> i128",
+        );
+        let opt_mac = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(callee_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits macOS (ptr, i128, ptr) -> i128",
+        );
         assert_ne!(
             opt_linux.code.as_slice(),
             opt_mac.code.as_slice(),
@@ -3354,7 +3809,6 @@ pub(super) mod std_readiness_tests {
 
     #[test]
     fn opt_mem_uxtw_idx_folding() {
-
         // 1. Unscaled `ptr_add(base, zext(u32 -> u64, idx))` -> `ldr xt, [xn, wm, uxtw]`.
         let unscaled_fn = {
             let mut b = Builder::<Full>::new(64);
@@ -3375,15 +3829,18 @@ pub(super) mod std_readiness_tests {
             b.ret(&[v]);
             must_ok(b.finish_checked())
         };
-        let em_unscaled = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(unscaled_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits unscaled MemUxtwIdx load");
+        let em_unscaled = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(unscaled_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits unscaled MemUxtwIdx load",
+        );
         let mut words_unscaled = CapVec::new();
         for c in em_unscaled.code.as_slice().chunks_exact(4) {
             words_unscaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         }
         assert!(
             words_unscaled.as_slice().iter().any(|&w| (w & 0x3fe0_fc00) == 0x3860_4800),
-            "expected folded `ldr [rn, wm, uxtw]` instruction, got: {:#x?}", words_unscaled.as_slice()
+            "expected folded `ldr [rn, wm, uxtw]` instruction, got: {:#x?}",
+            words_unscaled.as_slice()
         );
         drop(words_unscaled);
         let (ex_unscaled, _k1) = load_exec_with_syms(em_unscaled, &[]);
@@ -3420,21 +3877,25 @@ pub(super) mod std_readiness_tests {
             b.ret(&[v]);
             must_ok(b.finish_checked())
         };
-        let em_scaled = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(scaled_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits scaled MemUxtwIdx load");
+        let em_scaled = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(scaled_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits scaled MemUxtwIdx load",
+        );
         let mut words_scaled = CapVec::new();
         for c in em_scaled.code.as_slice().chunks_exact(4) {
             words_scaled.0.push(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
         }
         assert!(
             words_scaled.as_slice().iter().any(|&w| (w & 0x3fe0_fc00) == 0x3860_5800),
-            "expected folded `ldr wt, [rn, wm, uxtw #2]` instruction, got: {:#x?}", words_scaled.as_slice()
+            "expected folded `ldr wt, [rn, wm, uxtw #2]` instruction, got: {:#x?}",
+            words_scaled.as_slice()
         );
         drop(words_scaled);
         let (ex_scaled, _k2) = load_exec_with_syms(em_scaled, &[]);
         let table = [10u32, 20, 30, 40, 0xCAFE_BABE, 60, 70, 80];
         assert_eq!(
-            call(&ex_scaled, [addr_u64(table.as_ptr()), 0xFFFF_0000_0000_0004, 0, 0]).truncate_to::<u32>(),
+            call(&ex_scaled, [addr_u64(table.as_ptr()), 0xFFFF_0000_0000_0004, 0, 0])
+                .truncate_to::<u32>(),
             0xCAFE_BABE,
             "scaled UXTW #2 load must zero-extend low 32 bits and scale by 4"
         );
@@ -3465,13 +3926,16 @@ pub(super) mod std_readiness_tests {
             b.ret(&[extracted]);
             must_ok(b.finish_checked())
         };
-        let em_ubfx = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(ubfx_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits UBFX fused bitfield extract");
+        let em_ubfx = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(ubfx_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits UBFX fused bitfield extract",
+        );
         let words_ubfx = decode_words(em_ubfx.code.as_slice());
         // `ubfx xd, xn, #10, #10` = `ubfm xd, xn, #10, #19` = `0xd340_0000 | (10 << 16) | (19 << 10) = 0xd34a_4c00`.
         assert!(
             words_ubfx.as_slice().iter().any(|&w| (w & 0xffff_fc00) == 0xd34a_4c00),
-            "expected fused `ubfx xd, xn, #10, #10` instruction, got: {:#x?}", words_ubfx.as_slice()
+            "expected fused `ubfx xd, xn, #10, #10` instruction, got: {:#x?}",
+            words_ubfx.as_slice()
         );
         drop(words_ubfx);
         let (ex_ubfx, _k1) = load_exec_with_syms(em_ubfx, &[]);
@@ -3502,13 +3966,16 @@ pub(super) mod std_readiness_tests {
             b.ret(&[inserted]);
             must_ok(b.finish_checked())
         };
-        let em_bfxil = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(bfxil_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits BFXIL fused bitfield insert");
+        let em_bfxil = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(bfxil_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits BFXIL fused bitfield insert",
+        );
         let words_bfxil = decode_words(em_bfxil.code.as_slice());
         // `bfxil xd, xn, #0, #8` = `bfm xd, xn, #0, #7` = `0xb340_0000 | (0 << 16) | (7 << 10) = 0xb340_1c00`.
         assert!(
             words_bfxil.as_slice().iter().any(|&w| (w & 0xffff_fc00) == 0xb340_1c00),
-            "expected fused `bfxil xd, xn, #0, #8` instruction, got: {:#x?}", words_bfxil.as_slice()
+            "expected fused `bfxil xd, xn, #0, #8` instruction, got: {:#x?}",
+            words_bfxil.as_slice()
         );
         drop(words_bfxil);
         let (ex_bfxil, _k2) = load_exec_with_syms(em_bfxil, &[]);
@@ -3518,7 +3985,11 @@ pub(super) mod std_readiness_tests {
             (u64::MAX, 0u64),
             (0xDEAD_BEEF_CAFE_BABEu64, 0x1234_5678_9ABC_DEF0u64),
         ] {
-            assert_eq!(f_bfxil(d, s), (d & !0xFF) | (s & 0xFF), "bfxil mismatch for ({d:#x}, {s:#x})");
+            assert_eq!(
+                f_bfxil(d, s),
+                (d & !0xFF) | (s & 0xFF),
+                "bfxil mismatch for ({d:#x}, {s:#x})"
+            );
         }
 
         // 2b. Regression for Linux ARM64 process status extraction:
@@ -3545,8 +4016,10 @@ pub(super) mod std_readiness_tests {
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let em_major = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(major_fn.view())), &NoNames, MAC_ARM64), "Optimizer must not fail with UndefinedVReg on Bfxil over Ubfx child");
+        let em_major = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(major_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer must not fail with UndefinedVReg on Bfxil over Ubfx child",
+        );
         let (ex_major, _k2b) = load_exec_with_syms(em_major, &[]);
         let f_major: extern "C" fn(u64) -> u32 = unsafe { ex_major.as_fn() };
         for &dev in &[0u64, u64::MAX, 0x0000_0008_0000_0100u64, 0x1234_5678_9ABC_DEF0u64] {
@@ -3587,8 +4060,10 @@ pub(super) mod std_readiness_tests {
             b.ret(&[acc]);
             must_ok(b.finish_checked())
         };
-        let em_loop = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(loop_fn.view())), &NoNames, MAC_ARM64), "Optimizer emits aligned loop");
+        let em_loop = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(loop_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer emits aligned loop",
+        );
         let words_loop = decode_words(em_loop.code.as_slice());
         let mut saw_back_branch = false;
         for (idx, &w) in words_loop.as_slice().iter().enumerate() {
@@ -3603,7 +4078,8 @@ pub(super) mod std_readiness_tests {
             };
             if let Some(d) = delta {
                 if d < 0 {
-                    let target_w = must_some(idx.checked_sub(must_ok(usize::try_from(d.unsigned_abs()))));
+                    let target_w =
+                        must_some(idx.checked_sub(must_ok(usize::try_from(d.unsigned_abs()))));
                     if words_loop.as_slice()[target_w] == 0xd65f_03c0 {
                         // Skip tail jump to shared `ret` epilogue (not a loop header).
                         continue;
@@ -3611,13 +4087,18 @@ pub(super) mod std_readiness_tests {
                     assert_eq!(
                         target_w % 4,
                         0,
-                        "loop-header target word {target_w} (from branch at {idx}) must be 16-byte aligned: {:#x?}", words_loop.as_slice()
+                        "loop-header target word {target_w} (from branch at {idx}) must be 16-byte aligned: {:#x?}",
+                        words_loop.as_slice()
                     );
                     saw_back_branch = true;
                 }
             }
         }
-        assert!(saw_back_branch, "expected at least one backward loop branch in {:#x?}", words_loop.as_slice());
+        assert!(
+            saw_back_branch,
+            "expected at least one backward loop branch in {:#x?}",
+            words_loop.as_slice()
+        );
         drop(words_loop);
         let (ex_loop, _k3) = load_exec_with_syms(em_loop, &[]);
         let f_loop: extern "C" fn(u64) -> u64 = unsafe { ex_loop.as_fn() };
@@ -3641,7 +4122,8 @@ pub(super) mod std_readiness_tests {
             let mut b = Builder::<Full>::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I128)], &[Param::of(Ty::I64)]);
             b.set_signature(sig);
-            let [entry, b_zero, b_lo, b_hi, b_join, b_def] = [(); 6].map(|_| b.create_block(BlockKind::Normal));
+            let [entry, b_zero, b_lo, b_hi, b_join, b_def] =
+                [(); 6].map(|_| b.create_block(BlockKind::Normal));
 
             b.begin(entry);
             let x = b.param(Ty::I128);
@@ -3679,8 +4161,10 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64), "Optimizer must emit i128 Op::Switch");
+        let em = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64),
+            "Optimizer must emit i128 Op::Switch",
+        );
         let (ex, _k) = load_exec_with_syms(em, &[]);
         let f: extern "C" fn(u128) -> u64 = unsafe { ex.as_fn() };
         assert_eq!(f(0), 10);
@@ -3720,8 +4204,10 @@ pub(super) mod std_readiness_tests {
                 let w = b.binary(Op::Add, Flags::NONE, v, c);
                 *slot_v = w;
             }
-            let first = b.load(Ty::I64, Flags::NONE, p, 0, blaze_lir::builder::MemAttrs::aligned(3));
-            let last = b.load(Ty::I64, Flags::NONE, p, 40_952, blaze_lir::builder::MemAttrs::aligned(3));
+            let first =
+                b.load(Ty::I64, Flags::NONE, p, 0, blaze_lir::builder::MemAttrs::aligned(3));
+            let last =
+                b.load(Ty::I64, Flags::NONE, p, 40_952, blaze_lir::builder::MemAttrs::aligned(3));
             let mut acc = b.binary(Op::Add, Flags::NONE, first, last);
             for &v in live.iter() {
                 acc = b.binary(Op::Add, Flags::NONE, acc, v);
@@ -3730,8 +4216,10 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64), "Optimizer must emit >32 KiB slot frame with spills natively");
+        let em = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(func.view())), &NoNames, MAC_ARM64),
+            "Optimizer must emit >32 KiB slot frame with spills natively",
+        );
         let (ex, _k) = load_exec_with_syms(em, &[]);
         let f: extern "C" fn(u64) -> u64 = unsafe { ex.as_fn() };
         let x = 7u64;
@@ -3774,7 +4262,11 @@ pub(super) mod std_readiness_tests {
         let code = must_ok_msg(crate::tests::emitted(func.view(), &[]), "emits");
         // Prologue frame adjustment at bytes 8..16 must be inline `sub sp` (no stack-probe branch!).
         let w0 = u32::from_le_bytes(must_ok(code.bytes[8..12].try_into()));
-        assert_eq!(w0 & 0xff80_0000, 0xd100_0000, "compact frame uses inline `sub sp`, not probe branch: {w0:#010x}");
+        assert_eq!(
+            w0 & 0xff80_0000,
+            0xd100_0000,
+            "compact frame uses inline `sub sp`, not probe branch: {w0:#010x}"
+        );
         let exec = crate::tests::run::place(&code, |_: crate::Fixup| 0);
         // SAFETY: `func` has signature `extern "C" fn(u64) -> u64`.
         let got = unsafe { exec.as_fn::<extern "C" fn(u64) -> u64>() }(42);
@@ -3838,7 +4330,10 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed = must_ok_msg(crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT), "packs");
+        let packed = must_ok_msg(
+            crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT),
+            "packs",
+        );
         assert!(
             packed.end <= 2048,
             "32x1KiB dead temps + 2x2KiB disjoint arms must pack into <= 2048 B, got {} B",
@@ -3876,8 +4371,15 @@ pub(super) mod std_readiness_tests {
             must_ok(b2.finish_checked())
         };
 
-        let packed2 = must_ok_msg(crate::pass::frame::pack_slots(func2.view(), 0, crate::pass::FRAME_LIMIT), "packs");
-        assert_ne!(packed2.slot_at.as_slice()[0], packed2.slot_at.as_slice()[1], "live slots must not overlap");
+        let packed2 = must_ok_msg(
+            crate::pass::frame::pack_slots(func2.view(), 0, crate::pass::FRAME_LIMIT),
+            "packs",
+        );
+        assert_ne!(
+            packed2.slot_at.as_slice()[0],
+            packed2.slot_at.as_slice()[1],
+            "live slots must not overlap"
+        );
         let code2 = must_ok_msg(crate::tests::emitted(func2.view(), &[]), "emits");
         let exec2 = crate::tests::run::place(&code2, |_: crate::Fixup| 0);
         // SAFETY: `func2` has signature `extern "C" fn() -> u64`.
@@ -3984,9 +4486,13 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed = must_ok_msg(crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT), "packs");
+        let packed = must_ok_msg(
+            crate::pass::frame::pack_slots(func.view(), 0, crate::pass::FRAME_LIMIT),
+            "packs",
+        );
         assert_ne!(
-            packed.slot_at.as_slice()[0], packed.slot_at.as_slice()[1],
+            packed.slot_at.as_slice()[0],
+            packed.slot_at.as_slice()[1],
             "loop-carried live slots must never share an offset"
         );
         let code = must_ok_msg(crate::tests::emitted(func.view(), &[]), "emits");
@@ -4028,7 +4534,10 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed_big = must_ok_msg(crate::pass::frame::pack_slots(func_big.view(), 0, crate::pass::FRAME_LIMIT), "packs 2048 slots");
+        let packed_big = must_ok_msg(
+            crate::pass::frame::pack_slots(func_big.view(), 0, crate::pass::FRAME_LIMIT),
+            "packs 2048 slots",
+        );
         assert_eq!(packed_big.end, n_slots.widen_to::<u64>() * 8);
         let mut seen = { CapVec::with_capacity(n_slots) };
         for &off in packed_big.slot_at.as_slice().iter() {
@@ -4036,7 +4545,11 @@ pub(super) mod std_readiness_tests {
         }
         seen.as_mut_slice().sort_unstable();
         for (i, &off) in seen.as_slice().iter().enumerate() {
-            assert_eq!(off, must_ok(u32::try_from(i)) * 8, "every mutually-live slot must get a unique 8-byte offset");
+            assert_eq!(
+                off,
+                must_ok(u32::try_from(i)) * 8,
+                "every mutually-live slot must get a unique 8-byte offset"
+            );
         }
         drop(seen);
 
@@ -4070,11 +4583,18 @@ pub(super) mod std_readiness_tests {
             must_ok(b.finish_checked())
         };
 
-        let packed_gap = must_ok_msg(crate::pass::frame::pack_slots(func_gap.view(), 0, crate::pass::FRAME_LIMIT), "packs gap");
+        let packed_gap = must_ok_msg(
+            crate::pass::frame::pack_slots(func_gap.view(), 0, crate::pass::FRAME_LIMIT),
+            "packs gap",
+        );
         assert_eq!(packed_gap.slot_at.as_slice()[0], 0);
         assert_eq!(packed_gap.slot_at.as_slice()[1], 64);
         assert_eq!(packed_gap.slot_at.as_slice()[2], 0);
-        assert_eq!(packed_gap.slot_at.as_slice()[3], 32, "s3 must first-fit into the 32..64 gap between s2 and s1");
+        assert_eq!(
+            packed_gap.slot_at.as_slice()[3],
+            32,
+            "s3 must first-fit into the 32..64 gap between s2 and s1"
+        );
         assert_eq!(packed_gap.end, 128);
     }
 
@@ -4107,8 +4627,10 @@ pub(super) mod std_readiness_tests {
         };
 
         let verified = must_ok_msg(verify(func.view()), "LIR verifies");
-        let a64 = must_ok_msg(crate::opt::Optimizer::fast()
-            .emit(verified, &NoNames, MAC_ARM64), "AArch64 Fast-tier emits");
+        let a64 = must_ok_msg(
+            crate::opt::Optimizer::fast().emit(verified, &NoNames, MAC_ARM64),
+            "AArch64 Fast-tier emits",
+        );
         // Verify AArch64 prologue allocates <= 4 KiB (not 32 KiB): scan for `sub sp, sp, #imm12`
         // (encoded as `0xd100_03ff` | `(imm12 << 10)` or shifted by 12 with `shift=1` `0xd140_03ff`).
         let mut max_sub_sp = 0u32;
@@ -4132,13 +4654,16 @@ pub(super) mod std_readiness_tests {
             assert_eq!(f(10), 10 + 528);
         }
 
-        let x64 = must_ok_msg(crate::opt::x86_64::emit_opt_x64(
-            func.view(),
-            &NoNames,
-            crate::opt::CallMode::DirectBl,
-            0,
-            true,
-        ), "x86-64 emits packed disjoint slots");
+        let x64 = must_ok_msg(
+            crate::opt::x86_64::emit_opt_x64(
+                func.view(),
+                &NoNames,
+                crate::opt::CallMode::DirectBl,
+                0,
+                true,
+            ),
+            "x86-64 emits packed disjoint slots",
+        );
         assert!(!x64.code.is_empty());
     }
 
@@ -4203,15 +4728,18 @@ pub(super) mod std_readiness_tests {
             must_ok(eval::run_in(func.view(), &[], 10_000)),
             Outcome::Returned(ref v) if v.as_slice() == [Val::Int(3)]
         ));
-        let late = must_ok_msg(crate::opt::optimize_opt_midend(
-            must_ok(verify(func.view())),
-            None,
-            MAC_ARM64,
-            3,
-            true,
-            Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
-            crate::opt::Plant::None,
-        ), "every mid-end pass takes the loop");
+        let late = must_ok_msg(
+            crate::opt::optimize_opt_midend(
+                must_ok(verify(func.view())),
+                None,
+                MAC_ARM64,
+                3,
+                true,
+                Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
+                crate::opt::Plant::None,
+            ),
+            "every mid-end pass takes the loop",
+        );
         let misel_opts = crate::opt::misel::MIseOpts {
             machine: MAC_ARM64,
             call_mode: crate::opt::CallMode::GotSlot,
@@ -4264,7 +4792,10 @@ block4 normal:
                 let output = rpo.func().view();
                 let map = rpo.old_inst_of_new();
                 map.len() == output.len()
-                    && map.iter().enumerate().all(|(new, &old)| old < input.len() && output.op(new) == input.op(old))
+                    && map
+                        .iter()
+                        .enumerate()
+                        .all(|(new, &old)| old < input.len() && output.op(new) == input.op(old))
             }),
             "reordering must map every output instruction to its original opcode"
         );
@@ -4320,8 +4851,14 @@ block4 normal:
             b.ret(&[acc]);
             must_ok(b.finish_checked())
         };
-        let emitted1 = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(i128_spill_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer emits spilled i128 across call");
+        let emitted1 = must_ok_msg(
+            Optimizer::standalone().emit(
+                must_ok(verify(i128_spill_fn.view())),
+                &CalleeName(sym),
+                MAC_ARM64,
+            ),
+            "Optimizer emits spilled i128 across call",
+        );
         let (ex1, _ks1) = load_exec_with_syms(emitted1, &[(sym, helper_addr)]);
         let f1: extern "C" fn(u128, u64) -> u128 = unsafe { ex1.as_fn() };
         for (seed, tag) in [
@@ -4336,7 +4873,11 @@ block4 normal:
                 cur = cur.wrapping_add(k);
                 expected = expected.wrapping_add(cur << (k - 1));
             }
-            assert_eq!(f1(seed, tag), expected, "spilled i128 mismatch for seed={seed:#x}, tag={tag}");
+            assert_eq!(
+                f1(seed, tag),
+                expected,
+                "spilled i128 mismatch for seed={seed:#x}, tag={tag}"
+            );
         }
 
         // 2. Spilled `UmulOverflow` and `SmulOverflow` with spilled inputs and spilled pair results.
@@ -4386,8 +4927,14 @@ block4 normal:
             b.ret(&[out]);
             must_ok(b.finish_checked())
         };
-        let emitted2 = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(mul_ov_fn.view())), &CalleeName(sym), MAC_ARM64), "Optimizer emits spilled UmulOverflow/SmulOverflow");
+        let emitted2 = must_ok_msg(
+            Optimizer::standalone().emit(
+                must_ok(verify(mul_ov_fn.view())),
+                &CalleeName(sym),
+                MAC_ARM64,
+            ),
+            "Optimizer emits spilled UmulOverflow/SmulOverflow",
+        );
         let (ex2, _ks2) = load_exec_with_syms(emitted2, &[(sym, helper_addr)]);
         let f2: extern "C" fn(u64, u64) -> u64 = unsafe { ex2.as_fn() };
         for (a, bv) in [
@@ -4409,13 +4956,16 @@ block4 normal:
                 cur = cur.wrapping_add(k);
                 expected ^= cur;
             }
-            assert_eq!(f2(a, bv), expected, "spilled mul_overflow mismatch for a={a:#x}, b={bv:#x}");
+            assert_eq!(
+                f2(a, bv),
+                expected,
+                "spilled mul_overflow mismatch for a={a:#x}, b={bv:#x}"
+            );
         }
     }
 
     #[test]
     fn explicit_tail_call_direct_and_indirect_baseline_opt_and_x64() {
-
         extern "C" fn add_pair(a: u64, b: u64) -> u64 {
             a.wrapping_add(b).wrapping_add(1)
         }
@@ -4425,7 +4975,12 @@ block4 normal:
         // when `view.slots` is non-empty, unlike implicit TCO).
         let direct_fn = {
             let mut b = Builder::<Full>::new(64);
-            let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let slot = b.slot(16, 3, blaze_lir::func::SlotKind::Named);
             let callee = b.reference(RefKind::Func, 0);
@@ -4449,7 +5004,12 @@ block4 normal:
                 &[Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(Ty::I64)],
                 &[Param::of(Ty::I64)],
             );
-            let callee_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+            let callee_sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[Param::of(Ty::I64)],
+            );
             b.set_signature(sig);
             let slot = b.slot(16, 3, blaze_lir::func::SlotKind::Named);
             let entry = b.create_block(BlockKind::Normal);
@@ -4469,8 +5029,12 @@ block4 normal:
             fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
                 match of {
                     Outside::Func(0) => Some(blaze_tier::Named::Symbol(self.0)),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                    | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> blaze_tier::RoutinePlaces {
@@ -4480,37 +5044,70 @@ block4 normal:
         let sym = Symbol::of_name("add_pair");
 
         // 1. Baseline (Reference) tier: record form + native execution.
-        let isa = crate::Isa { arch: Arch::Arm64, lse: MAC_ARM64.features & Machine::LSE != 0, os: crate::Os::MacOs };
+        let isa = crate::Isa {
+            arch: Arch::Arm64,
+            lse: MAC_ARM64.features & Machine::LSE != 0,
+            os: crate::Os::MacOs,
+        };
         let names = OneSym(sym);
-        let (ref_direct, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(direct_fn.view())), &names, &names.routines(), isa,
-        ), "Reference emits Op::TailCall");
+        let (ref_direct, _) = must_ok_msg(
+            crate::emit_record(must_ok(verify(direct_fn.view())), &names, &names.routines(), isa),
+            "Reference emits Op::TailCall",
+        );
         let (ex_rd, _k1) = load_exec_with_syms(ref_direct, &[(sym, target_addr)]);
         let f_rd: extern "C" fn(u64, u64) -> u64 = unsafe { ex_rd.as_fn() };
         assert_eq!(f_rd(19, 22), 42, "Reference Op::TailCall mismatch");
 
-        let (ref_indirect, _) = must_ok_msg(crate::emit_record(
-            must_ok(verify(indirect_fn.view())), &NoNames, &NoNames.routines(), isa,
-        ), "Reference emits Op::TailCallIndirect");
+        let (ref_indirect, _) = must_ok_msg(
+            crate::emit_record(
+                must_ok(verify(indirect_fn.view())),
+                &NoNames,
+                &NoNames.routines(),
+                isa,
+            ),
+            "Reference emits Op::TailCallIndirect",
+        );
         let (ex_ri, _k2) = load_exec_with_syms(ref_indirect, &[]);
         let f_ri: extern "C" fn(*const (), u64, u64) -> u64 = unsafe { ex_ri.as_fn() };
-        assert_eq!(f_ri(add_pair as *const (), 19, 22), 42, "Reference Op::TailCallIndirect mismatch");
+        assert_eq!(
+            f_ri(add_pair as *const (), 19, 22),
+            42,
+            "Reference Op::TailCallIndirect mismatch"
+        );
 
         // 2. Optimizer ARM64 (GotSlot JIT mode AND DirectBl export mode): native execution.
-        let opt_direct = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), MAC_ARM64), "Optimizer ARM64 GotSlot emits Op::TailCall");
+        let opt_direct = must_ok_msg(
+            Optimizer::standalone().emit(
+                must_ok(verify(direct_fn.view())),
+                &OneSym(sym),
+                MAC_ARM64,
+            ),
+            "Optimizer ARM64 GotSlot emits Op::TailCall",
+        );
         let (ex_sd, _k3) = load_exec_with_syms(opt_direct, &[(sym, target_addr)]);
         let f_sd: extern "C" fn(u64, u64) -> u64 = unsafe { ex_sd.as_fn() };
         assert_eq!(f_sd(19, 22), 42, "Optimizer ARM64 GotSlot Op::TailCall mismatch");
 
-        let opt_indirect = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(indirect_fn.view())), &NoNames, MAC_ARM64), "Optimizer ARM64 emits Op::TailCallIndirect");
+        let opt_indirect = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(indirect_fn.view())), &NoNames, MAC_ARM64),
+            "Optimizer ARM64 emits Op::TailCallIndirect",
+        );
         let (ex_si, _k4) = load_exec_with_syms(opt_indirect, &[]);
         let f_si: extern "C" fn(*const (), u64, u64) -> u64 = unsafe { ex_si.as_fn() };
-        assert_eq!(f_si(add_pair as *const (), 19, 22), 42, "Optimizer ARM64 Op::TailCallIndirect mismatch");
+        assert_eq!(
+            f_si(add_pair as *const (), 19, 22),
+            42,
+            "Optimizer ARM64 Op::TailCallIndirect mismatch"
+        );
 
-        let opt_direct_bl = must_ok_msg(Optimizer::for_export()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), MAC_ARM64), "Optimizer ARM64 DirectBl emits Op::TailCall");
+        let opt_direct_bl = must_ok_msg(
+            Optimizer::for_export().emit(
+                must_ok(verify(direct_fn.view())),
+                &OneSym(sym),
+                MAC_ARM64,
+            ),
+            "Optimizer ARM64 DirectBl emits Op::TailCall",
+        );
         assert!(
             opt_direct_bl.relocs.iter().any(|r| r.kind == blaze_tier::RelocKind::Branch26),
             "Optimizer DirectBl Op::TailCall must emit a Branch26 tail branch"
@@ -4518,14 +5115,28 @@ block4 normal:
 
         // 3. Optimizer x86-64 (GotSlot and DirectBl): emit cleanly without refusal.
         let linux_x64 = Machine { arch: Arch::X86_64, os: Os::Linux, features: 0 };
-        let x64_d_got = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), linux_x64), "Optimizer x86-64 GotSlot emits Op::TailCall");
+        let x64_d_got = must_ok_msg(
+            Optimizer::standalone().emit(
+                must_ok(verify(direct_fn.view())),
+                &OneSym(sym),
+                linux_x64,
+            ),
+            "Optimizer x86-64 GotSlot emits Op::TailCall",
+        );
         assert!(!x64_d_got.code.is_empty());
-        let x64_d_rel = must_ok_msg(Optimizer::for_export()
-            .emit(must_ok(verify(direct_fn.view())), &OneSym(sym), linux_x64), "Optimizer x86-64 DirectBl emits Op::TailCall");
+        let x64_d_rel = must_ok_msg(
+            Optimizer::for_export().emit(
+                must_ok(verify(direct_fn.view())),
+                &OneSym(sym),
+                linux_x64,
+            ),
+            "Optimizer x86-64 DirectBl emits Op::TailCall",
+        );
         assert!(!x64_d_rel.code.is_empty());
-        let x64_ind = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(indirect_fn.view())), &NoNames, linux_x64), "Optimizer x86-64 emits Op::TailCallIndirect");
+        let x64_ind = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(indirect_fn.view())), &NoNames, linux_x64),
+            "Optimizer x86-64 emits Op::TailCallIndirect",
+        );
         assert!(!x64_ind.code.is_empty());
     }
 
@@ -4566,7 +5177,8 @@ block4 normal:
 
         for s in 0..n_stages {
             let (hdr, then_b, else_b, merge) = stage_blocks.as_slice()[s];
-            let next_target = if s + 1 < n_stages { stage_blocks.as_slice()[s + 1].0 } else { exit };
+            let next_target =
+                if s + 1 < n_stages { stage_blocks.as_slice()[s + 1].0 } else { exit };
 
             b.begin(hdr);
             let x = b.param(Ty::I64);
@@ -4690,21 +5302,24 @@ block4 normal:
         let verified = must_ok(verify(func.view()));
 
         // 1. Direct `misel` fast mode skips all mopt/msched passes and executes identically to opt.
-        let (em_fast, clob_fast, stats_fast) = must_ok_msg(super::super::misel::emit_mfunc_ssa_a64(
-            verified,
-            &NoNames,
-            super::super::misel::MIseOpts {
-                machine: MAC_ARM64,
-                call_mode: crate::CallMode::DirectBl,
-                scratch_gpr_order: None,
-                preserve_all_cold: false,
-                call_clobbers: &[],
-                internal_fast: false,
-                internal_fast_calls: &[],
-                fast_mode: true,
-                sfi: None,
-            },
-        ), "misel fast_mode emit must succeed");
+        let (em_fast, clob_fast, stats_fast) = must_ok_msg(
+            super::super::misel::emit_mfunc_ssa_a64(
+                verified,
+                &NoNames,
+                super::super::misel::MIseOpts {
+                    machine: MAC_ARM64,
+                    call_mode: crate::CallMode::DirectBl,
+                    scratch_gpr_order: None,
+                    preserve_all_cold: false,
+                    call_clobbers: &[],
+                    internal_fast: false,
+                    internal_fast_calls: &[],
+                    fast_mode: true,
+                    sfi: None,
+                },
+            ),
+            "misel fast_mode emit must succeed",
+        );
         assert_eq!(stats_fast.mopt_pre, Default::default());
         assert_eq!(stats_fast.msched_pre, Default::default());
         assert_eq!(stats_fast.mopt_post, Default::default());
@@ -4715,24 +5330,29 @@ block4 normal:
             "fast_mode leaf must still report narrowed IPRA CallClobbers"
         );
 
-        let (em_opt, _clob_opt, _stats_opt) = must_ok_msg(super::super::misel::emit_mfunc_ssa_a64(
-            verified,
-            &NoNames,
-            super::super::misel::MIseOpts {
-                machine: MAC_ARM64,
-                call_mode: crate::CallMode::DirectBl,
-                scratch_gpr_order: None,
-                preserve_all_cold: false,
-                call_clobbers: &[],
-                internal_fast: false,
-                internal_fast_calls: &[],
-                fast_mode: false,
-                sfi: None,
-            },
-        ), "misel full opt emit must succeed");
+        let (em_opt, _clob_opt, _stats_opt) = must_ok_msg(
+            super::super::misel::emit_mfunc_ssa_a64(
+                verified,
+                &NoNames,
+                super::super::misel::MIseOpts {
+                    machine: MAC_ARM64,
+                    call_mode: crate::CallMode::DirectBl,
+                    scratch_gpr_order: None,
+                    preserve_all_cold: false,
+                    call_clobbers: &[],
+                    internal_fast: false,
+                    internal_fast_calls: &[],
+                    fast_mode: false,
+                    sfi: None,
+                },
+            ),
+            "misel full opt emit must succeed",
+        );
 
-        let em_isel_fast = must_ok_msg(Optimizer::fast()
-            .emit(verified, &NoNames, MAC_ARM64), "Optimizer::fast() Tier emit must succeed");
+        let em_isel_fast = must_ok_msg(
+            Optimizer::fast().emit(verified, &NoNames, MAC_ARM64),
+            "Optimizer::fast() Tier emit must succeed",
+        );
 
         let (ex_fast, _) = load_exec(em_fast);
         let (ex_opt, _) = load_exec(em_opt);
@@ -4744,26 +5364,36 @@ block4 normal:
         for &(n, seed) in &[(0u64, 0u64), (1, 42), (7, 12345), (50, 0xdead_beef_cafe_0001u64)] {
             let expected = f_opt(n, seed);
             assert_eq!(f_fast(n, seed), expected, "misel fast_mode mismatch for ({n}, {seed})");
-            assert_eq!(f_isel_fast(n, seed), expected, "Optimizer::fast() mismatch for ({n}, {seed})");
+            assert_eq!(
+                f_isel_fast(n, seed),
+                expected,
+                "Optimizer::fast() mismatch for ({n}, {seed})"
+            );
         }
 
         // 2. Both `EmitProfile::Fast` and `EmitProfile::Opt` seal valid `CodeRecord`s.
-        let (rec_fast, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            verified,
-            &NoNames,
-            &RoutinePlaces::NONE,
-            MAC_ARM64,
-            crate::EmitProfile::Fast,
-            &[],
-        ), "EmitProfile::Fast record emit must succeed");
-        let (rec_opt, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            verified,
-            &NoNames,
-            &RoutinePlaces::NONE,
-            MAC_ARM64,
-            crate::EmitProfile::Opt,
-            &[],
-        ), "EmitProfile::Opt record emit must succeed");
+        let (rec_fast, _, _) = must_ok_msg(
+            crate::emit_opt_record_with_profile(
+                verified,
+                &NoNames,
+                &RoutinePlaces::NONE,
+                MAC_ARM64,
+                crate::EmitProfile::Fast,
+                &[],
+            ),
+            "EmitProfile::Fast record emit must succeed",
+        );
+        let (rec_opt, _, _) = must_ok_msg(
+            crate::emit_opt_record_with_profile(
+                verified,
+                &NoNames,
+                &RoutinePlaces::NONE,
+                MAC_ARM64,
+                crate::EmitProfile::Opt,
+                &[],
+            ),
+            "EmitProfile::Opt record emit must succeed",
+        );
         assert!(blaze_tier::record::seal(rec_fast).is_ok());
         assert!(blaze_tier::record::seal(rec_opt).is_ok());
     }
@@ -4783,25 +5413,31 @@ block4 normal:
 
             if run_full_record {
                 let t_opt = std::time::Instant::now();
-                let (rec_opt, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-                    verified,
-                    &NoNames,
-                    &RoutinePlaces::NONE,
-                    MAC_ARM64,
-                    crate::EmitProfile::Opt,
-                    &[],
-                ), "Opt profile emit must succeed");
+                let (rec_opt, _, _) = must_ok_msg(
+                    crate::emit_opt_record_with_profile(
+                        verified,
+                        &NoNames,
+                        &RoutinePlaces::NONE,
+                        MAC_ARM64,
+                        crate::EmitProfile::Opt,
+                        &[],
+                    ),
+                    "Opt profile emit must succeed",
+                );
                 let opt_us = t_opt.elapsed().as_secs_f64() * 1e6;
 
                 let t_fast = std::time::Instant::now();
-                let (rec_fast, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-                    verified,
-                    &NoNames,
-                    &RoutinePlaces::NONE,
-                    MAC_ARM64,
-                    crate::EmitProfile::Fast,
-                    &[],
-                ), "Fast profile emit must succeed");
+                let (rec_fast, _, _) = must_ok_msg(
+                    crate::emit_opt_record_with_profile(
+                        verified,
+                        &NoNames,
+                        &RoutinePlaces::NONE,
+                        MAC_ARM64,
+                        crate::EmitProfile::Fast,
+                        &[],
+                    ),
+                    "Fast profile emit must succeed",
+                );
                 let fast_us = t_fast.elapsed().as_secs_f64() * 1e6;
 
                 let speedup = opt_us / fast_us.max(1.0);
@@ -4816,14 +5452,17 @@ block4 normal:
                 // Mega-function past `OPT_MIDEND_MAX_INSTS` (65_536) / `OPT_MIDEND_MAX_BLOCKS`
                 // (4_096): both profiles route through fast-tier emit cleanly in linear time.
                 let t_fast = std::time::Instant::now();
-                let (rec_fast, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-                    verified,
-                    &NoNames,
-                    &RoutinePlaces::NONE,
-                    MAC_ARM64,
-                    crate::EmitProfile::Fast,
-                    &[],
-                ), "Mega-fn Fast profile emit must succeed");
+                let (rec_fast, _, _) = must_ok_msg(
+                    crate::emit_opt_record_with_profile(
+                        verified,
+                        &NoNames,
+                        &RoutinePlaces::NONE,
+                        MAC_ARM64,
+                        crate::EmitProfile::Fast,
+                        &[],
+                    ),
+                    "Mega-fn Fast profile emit must succeed",
+                );
                 let fast_us = t_fast.elapsed().as_secs_f64() * 1e6;
                 std::eprintln!(
                     "[bench:record:{label}] insts={inst_count} blocks={block_count} fast={fast_us:.0}us code_fast={}B",
@@ -4834,39 +5473,45 @@ block4 normal:
 
             // Measure backend-only `misel` (full vs fast_mode) AND verify identical native ARM64 execution.
             let t_mopt = std::time::Instant::now();
-            let (em_opt, _, _) = must_ok_msg(super::super::misel::emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                super::super::misel::MIseOpts {
-                    machine: MAC_ARM64,
-                    call_mode: crate::CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: false,
-                    sfi: None,
-                },
-            ), "misel opt emit on large fn");
+            let (em_opt, _, _) = must_ok_msg(
+                super::super::misel::emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    super::super::misel::MIseOpts {
+                        machine: MAC_ARM64,
+                        call_mode: crate::CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: false,
+                        sfi: None,
+                    },
+                ),
+                "misel opt emit on large fn",
+            );
             let mopt_us = t_mopt.elapsed().as_secs_f64() * 1e6;
 
             let t_mfast = std::time::Instant::now();
-            let (em_fast, _, _) = must_ok_msg(super::super::misel::emit_mfunc_ssa_a64(
-                verified,
-                &NoNames,
-                super::super::misel::MIseOpts {
-                    machine: MAC_ARM64,
-                    call_mode: crate::CallMode::DirectBl,
-                    scratch_gpr_order: None,
-                    preserve_all_cold: false,
-                    call_clobbers: &[],
-                    internal_fast: false,
-                    internal_fast_calls: &[],
-                    fast_mode: true,
-                    sfi: None,
-                },
-            ), "misel fast emit on large fn");
+            let (em_fast, _, _) = must_ok_msg(
+                super::super::misel::emit_mfunc_ssa_a64(
+                    verified,
+                    &NoNames,
+                    super::super::misel::MIseOpts {
+                        machine: MAC_ARM64,
+                        call_mode: crate::CallMode::DirectBl,
+                        scratch_gpr_order: None,
+                        preserve_all_cold: false,
+                        call_clobbers: &[],
+                        internal_fast: false,
+                        internal_fast_calls: &[],
+                        fast_mode: true,
+                        sfi: None,
+                    },
+                ),
+                "misel fast emit on large fn",
+            );
             let mfast_us = t_mfast.elapsed().as_secs_f64() * 1e6;
 
             let mspeedup = mopt_us / mfast_us.max(1.0);
@@ -4940,9 +5585,17 @@ block4 normal:
             let d = b.load(Ty::F64, Flags::NONE, at, 0, MemAttrs::aligned(3));
             let v6 = b.iconst(Ty::I64, 6);
             let v7 = b.iconst(Ty::I32, 7);
-            let written = b.call(Flags::NONE, callee, snprintf_sig, &[buf, n, fmt, v1, v2, s, v4, d, v6, v7, s]);
+            let written = b.call(
+                Flags::NONE,
+                callee,
+                snprintf_sig,
+                &[buf, n, fmt, v1, v2, s, v4, d, v6, v7, s],
+            );
             b.ret(&[written]);
-            must_ok_msg(b.finish_checked(), "the variadic call verifies: values past the declared params")
+            must_ok_msg(
+                b.finish_checked(),
+                "the variadic call verifies: values past the declared params",
+            )
         };
         let view = func.view();
         let fmt = c"%d %ld %s %d %.1f %ld %d %s";
@@ -4951,7 +5604,14 @@ block4 normal:
         let want_text: &[u8] = b"1 2 ab 4 2.5 6 7 ab\0";
 
         // The baseline emitter's code (pass/variadic.rs `place_varargs`).
-        let code = must_ok_msg(crate::tests::emitted_for(view, &[crate::Via::Address], crate::Isa { arch: crate::Arch::Arm64, lse: true, os: crate::Os::MacOs }), "the baseline emits the variadic call");
+        let code = must_ok_msg(
+            crate::tests::emitted_for(
+                view,
+                &[crate::Via::Address],
+                crate::Isa { arch: crate::Arch::Arm64, lse: true, os: crate::Os::MacOs },
+            ),
+            "the baseline emits the variadic call",
+        );
         let base_exec = crate::tests::run::place_all(
             &code,
             |_| addr_u64(snprintf as *const ()),
@@ -4966,15 +5626,30 @@ block4 normal:
                 addr_u64(core::ptr::addr_of!(double)),
                 addr_u64(s.as_ptr()),
             ],
-        ) as u32).cast_signed();
-        assert_eq!((base_ret, &base_buf[..want_text.len()]), (19, want_text), "the baseline's answer is C's");
+        ) as u32)
+            .cast_signed();
+        assert_eq!(
+            (base_ret, &base_buf[..want_text.len()]),
+            (19, want_text),
+            "the baseline's answer is C's"
+        );
 
         // `isel`'s code, without the mid-end and with it.
-        for (label, tier) in [("fast", Optimizer::fast()), ("standalone", Optimizer::standalone())] {
-            let em = tier.emit(must_ok_msg(verify(view), "the test's function is LIR"), &SnprintfByC, MAC_ARM64)
+        for (label, tier) in [("fast", Optimizer::fast()), ("standalone", Optimizer::standalone())]
+        {
+            let em = tier
+                .emit(
+                    must_ok_msg(verify(view), "the test's function is LIR"),
+                    &SnprintfByC,
+                    MAC_ARM64,
+                )
                 .unwrap_or_else(|why| panic!("{label}: isel must emit a C-variadic call: {why}"));
-            let (ex, ()) = load_exec_with_syms(em, &[(Symbol::of_name("snprintf"), addr_u64(snprintf as *const ()))]);
-            let f: extern "C" fn(*mut u8, *const u8, *const f64, *const u8) -> i32 = unsafe { ex.as_fn() };
+            let (ex, ()) = load_exec_with_syms(
+                em,
+                &[(Symbol::of_name("snprintf"), addr_u64(snprintf as *const ()))],
+            );
+            let f: extern "C" fn(*mut u8, *const u8, *const f64, *const u8) -> i32 =
+                unsafe { ex.as_fn() };
             let mut buf = [0xffu8; 64];
             let ret = f(buf.as_mut_ptr(), fmt.as_ptr().cast(), &double, s.as_ptr().cast());
             assert_eq!(ret, base_ret, "{label}: isel's call returns what the baseline's does");
@@ -4990,8 +5665,12 @@ block4 normal:
                 match of {
                     Outside::Func(0) => Some(blaze_tier::Named::C("__rust_alloc")),
                     Outside::Func(1) => Some(blaze_tier::Named::C("__rust_dealloc")),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                    | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
@@ -5043,15 +5722,18 @@ block4 normal:
         let before = func.view();
         assert_eq!((0..before.len()).filter(|&i| before.op(i) == Op::Call).count(), 2);
 
-        let staged = must_ok_msg(crate::opt::optimize_opt_midend(
-            must_ok(verify(before)),
-            Some(&AllocNames),
-            MAC_ARM64,
-            3,
-            true,
-            None,
-            crate::opt::Plant::None,
-        ), "mid-end optimizes non-escaping __rust_alloc");
+        let staged = must_ok_msg(
+            crate::opt::optimize_opt_midend(
+                must_ok(verify(before)),
+                Some(&AllocNames),
+                MAC_ARM64,
+                3,
+                true,
+                None,
+                crate::opt::Plant::None,
+            ),
+            "mid-end optimizes non-escaping __rust_alloc",
+        );
         let after = staged.view();
         assert_eq!(
             (0..after.len()).filter(|&i| after.op(i) == Op::Call).count(),
@@ -5065,8 +5747,10 @@ block4 normal:
         );
 
         // Emit native AArch64 code (no allocator symbols even needed!) and run it!
-        let em = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(before)), &AllocNames, MAC_ARM64), "Optimizer emits promoted function");
+        let em = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(before)), &AllocNames, MAC_ARM64),
+            "Optimizer emits promoted function",
+        );
         assert!(em.relocs.is_empty(), "zero external allocator relocs must remain");
         let (ex, _) = load_exec(em);
         let f: extern "C" fn(i64, i64) -> i64 = unsafe { ex.as_fn() };
@@ -5075,7 +5759,8 @@ block4 normal:
     }
 
     #[test]
-    fn func_opt_smart_tco_with_non_escaping_local_stack_slot_emits_tail_branch_and_rejects_escaping_slot() {
+    fn func_opt_smart_tco_with_non_escaping_local_stack_slot_emits_tail_branch_and_rejects_escaping_slot()
+     {
         extern "C" fn helper_add(a: i64, b: i64) -> i64 {
             a.wrapping_mul(3).wrapping_add(b)
         }
@@ -5083,16 +5768,21 @@ block4 normal:
         impl Names for HelperNames {
             fn name(&self, of: Outside) -> Option<blaze_tier::Named<'_>> {
                 match of {
-                    Outside::Func(0) => Some(blaze_tier::Named::Symbol(Symbol::of_name("helper_add"))),
-                    Outside::Func(_) | Outside::Static(_) | Outside::Vtable(_)
-                    | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+                    Outside::Func(0) => {
+                        Some(blaze_tier::Named::Symbol(Symbol::of_name("helper_add")))
+                    }
+                    Outside::Func(_)
+                    | Outside::Static(_)
+                    | Outside::Vtable(_)
+                    | Outside::Tls(_)
+                    | Outside::TlsDesc
+                    | Outside::TlsGetter => None,
                 }
             }
             fn routines(&self) -> RoutinePlaces {
                 RoutinePlaces::NONE
             }
         }
-
 
         // 1. Non-escaping local stack slot (`!view.slots.is_empty()`, volatile store+load keeps slot live)
         //    followed by `r = call helper_add(loaded, y); return r` -> MUST get TCO (`b helper_add`)!
@@ -5123,16 +5813,24 @@ block4 normal:
         let a64_tails = crate::opt::release_opts::detect_tail_calls(&nv, true, crate::Os::MacOs);
         let x64_tails = crate::opt::release_opts::detect_tail_calls_x64(&nv, true);
         let call_idx = must_some((0..nv.len()).find(|&i| nv.op(i) == Op::Call));
-        assert!(a64_tails.as_slice()[call_idx], "AArch64 detect_tail_calls must allow TCO with non-escaping local slot");
-        assert!(x64_tails.as_slice()[call_idx], "x86-64 detect_tail_calls_x64 must allow TCO with non-escaping local slot");
+        assert!(
+            a64_tails.as_slice()[call_idx],
+            "AArch64 detect_tail_calls must allow TCO with non-escaping local slot"
+        );
+        assert!(
+            x64_tails.as_slice()[call_idx],
+            "x86-64 detect_tail_calls_x64 must allow TCO with non-escaping local slot"
+        );
 
         // Emit in DirectBl mode: must emit `Branch26` tail branch (`b` = opcode 0x1400_0000, NOT `bl` 0x9400_0000)!
-        let em_bl = must_ok_msg(Optimizer::for_export()
-            .emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64), "DirectBl emits implicit tail call with non-escaping slot");
-        let b26 = must_some_msg(em_bl
-            .relocs
-            .iter()
-            .find(|r| r.kind == blaze_tier::RelocKind::Branch26), "DirectBl implicit TCO must emit a Branch26 relocation");
+        let em_bl = must_ok_msg(
+            Optimizer::for_export().emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64),
+            "DirectBl emits implicit tail call with non-escaping slot",
+        );
+        let b26 = must_some_msg(
+            em_bl.relocs.iter().find(|r| r.kind == blaze_tier::RelocKind::Branch26),
+            "DirectBl implicit TCO must emit a Branch26 relocation",
+        );
         let insn_at = must_ok(usize::try_from(b26.at));
         let word = u32::from_le_bytes(must_ok(em_bl.code[insn_at..insn_at + 4].try_into()));
         assert_eq!(
@@ -5143,9 +5841,14 @@ block4 normal:
         );
 
         // Execute natively in GotSlot mode to verify exact runtime semantics!
-        let em_run = must_ok_msg(Optimizer::standalone()
-            .emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64), "GotSlot emits function");
-        let (ex, ()) = load_exec_with_syms(em_run, &[(Symbol::of_name("helper_add"), addr_u64(helper_add as *const ()))]);
+        let em_run = must_ok_msg(
+            Optimizer::standalone().emit(must_ok(verify(nv)), &HelperNames, MAC_ARM64),
+            "GotSlot emits function",
+        );
+        let (ex, ()) = load_exec_with_syms(
+            em_run,
+            &[(Symbol::of_name("helper_add"), addr_u64(helper_add as *const ()))],
+        );
         let f: extern "C" fn(i64, i64) -> i64 = unsafe { ex.as_fn() };
         assert_eq!(f(10, 7), 37);
 
@@ -5175,7 +5878,8 @@ block4 normal:
         let ev = escaping.view();
         let esc_call_idx = must_some((0..ev.len()).find(|&i| ev.op(i) == Op::Call));
         assert!(
-            !crate::opt::release_opts::detect_tail_calls(&ev, true, crate::Os::MacOs).as_slice()[esc_call_idx],
+            !crate::opt::release_opts::detect_tail_calls(&ev, true, crate::Os::MacOs).as_slice()
+                [esc_call_idx],
             "AArch64 TCO must refuse call taking local SlotAddr"
         );
         assert!(
@@ -5290,28 +5994,45 @@ block4 normal:
         let tiny_fns = [&fn_ret, &fn_getter, &fn_arith, &fn_branch];
         let mut fast_path_hits = 0usize;
         for f in tiny_fns {
-            assert!(crate::opt::is_tiny_loop_free_fn(f.view()), "tiny fn must match structural predicate");
-            assert!(crate::opt::is_tiny_backend_fast_fn(f.view()), "tiny scalar fn must select fast backend");
-            let staged_rel = must_ok_msg(crate::opt::optimize_opt_midend_with_verify(
-                f.verified(),
-                Some(&NoNames),
-                MAC_ARM64,
-                3,
-                true,
-                Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
-                crate::opt::Plant::None,
-                false,
-            ), "tiny midend (release-gated verify) must succeed");
+            assert!(
+                crate::opt::is_tiny_loop_free_fn(f.view()),
+                "tiny fn must match structural predicate"
+            );
+            assert!(
+                crate::opt::is_tiny_backend_fast_fn(f.view()),
+                "tiny scalar fn must select fast backend"
+            );
+            let staged_rel = must_ok_msg(
+                crate::opt::optimize_opt_midend_with_verify(
+                    f.verified(),
+                    Some(&NoNames),
+                    MAC_ARM64,
+                    3,
+                    true,
+                    Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
+                    crate::opt::Plant::None,
+                    false,
+                ),
+                "tiny midend (release-gated verify) must succeed",
+            );
             assert!(staged_rel.fast_path_hit(), "tiny loop-free fn must hit mid-end fast path");
-            assert_eq!(staged_rel.verify_runs(), 0, "slot-free tiny fn must stay AtInput with zero mid-end verifies");
+            assert_eq!(
+                staged_rel.verify_runs(),
+                0,
+                "slot-free tiny fn must stay AtInput with zero mid-end verifies"
+            );
             fast_path_hits += 1;
 
             // Emit both AArch64 and x86-64 cleanly and assert valid non-empty machine code.
-            let em_a64 = must_ok_msg(Optimizer::standalone()
-                .emit(f.verified(), &NoNames, MAC_ARM64), "AArch64 emit of tiny fn must succeed");
+            let em_a64 = must_ok_msg(
+                Optimizer::standalone().emit(f.verified(), &NoNames, MAC_ARM64),
+                "AArch64 emit of tiny fn must succeed",
+            );
             assert!(!em_a64.code.is_empty());
-            let em_x64 = must_ok_msg(Optimizer::standalone()
-                .emit(f.verified(), &NoNames, x64), "x86-64 emit of tiny fn must succeed");
+            let em_x64 = must_ok_msg(
+                Optimizer::standalone().emit(f.verified(), &NoNames, x64),
+                "x86-64 emit of tiny fn must succeed",
+            );
             assert!(!em_x64.code.is_empty());
 
             // Gated `mverify` in `misel` must run exactly 1 final PostRa check in release mode
@@ -5328,16 +6049,43 @@ block4 normal:
                     fast_mode,
                     sfi: None,
                 };
-                let (em_dbg, clob_dbg, st_dbg) =
-                    must_ok_msg(super::super::misel::emit_mfunc_ssa_a64_with_verify(f.verified(), &NoNames, opts, true), "misel debug-verify emit");
-                let (em_rel, clob_rel, st_rel) =
-                    must_ok_msg(super::super::misel::emit_mfunc_ssa_a64_with_verify(f.verified(), &NoNames, opts, false), "misel release-verify emit");
-                assert_eq!(st_rel.mverify_runs, 1, "release mode must run exactly 1 final PostRa mverify");
+                let (em_dbg, clob_dbg, st_dbg) = must_ok_msg(
+                    super::super::misel::emit_mfunc_ssa_a64_with_verify(
+                        f.verified(),
+                        &NoNames,
+                        opts,
+                        true,
+                    ),
+                    "misel debug-verify emit",
+                );
+                let (em_rel, clob_rel, st_rel) = must_ok_msg(
+                    super::super::misel::emit_mfunc_ssa_a64_with_verify(
+                        f.verified(),
+                        &NoNames,
+                        opts,
+                        false,
+                    ),
+                    "misel release-verify emit",
+                );
+                assert_eq!(
+                    st_rel.mverify_runs, 1,
+                    "release mode must run exactly 1 final PostRa mverify"
+                );
                 let expected_dbg = if fast_mode { 3 } else { 6 };
-                assert_eq!(st_dbg.mverify_runs, expected_dbg, "debug mode must run all intermediate + final mverify checks");
+                assert_eq!(
+                    st_dbg.mverify_runs, expected_dbg,
+                    "debug mode must run all intermediate + final mverify checks"
+                );
                 assert_eq!(st_rel.fast_path_hit, fast_mode);
-                assert_eq!(em_rel.code.as_slice(), em_dbg.code.as_slice(), "gated mverify must emit bit-identical ARM64 bytes");
-                assert_eq!(clob_rel, clob_dbg, "gated mverify must report identical IPRA CallClobbers");
+                assert_eq!(
+                    em_rel.code.as_slice(),
+                    em_dbg.code.as_slice(),
+                    "gated mverify must emit bit-identical ARM64 bytes"
+                );
+                assert_eq!(
+                    clob_rel, clob_dbg,
+                    "gated mverify must report identical IPRA CallClobbers"
+                );
             }
         }
         assert_eq!(fast_path_hits, 4, "all 4 tiny loop-free functions must hit the fast path");
@@ -5345,28 +6093,38 @@ block4 normal:
         // Loop-bearing function: MUST bypass tiny fast-path, and release-gated verify MUST drop
         // intermediate `VerifiedFunc::new` calls from multiple to exactly 1 final verify!
         assert!(!crate::opt::is_tiny_loop_free_fn(fn_loop.view()));
-        let loop_dbg = must_ok_msg(crate::opt::optimize_opt_midend_with_verify(
-            fn_loop.verified(),
-            Some(&NoNames),
-            MAC_ARM64,
-            3,
-            true,
-            Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
-            crate::opt::Plant::None,
-            true,
-        ), "loop midend debug-verify");
-        let loop_rel = must_ok_msg(crate::opt::optimize_opt_midend_with_verify(
-            fn_loop.verified(),
-            Some(&NoNames),
-            MAC_ARM64,
-            3,
-            true,
-            Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
-            crate::opt::Plant::None,
-            false,
-        ), "loop midend release-verify");
+        let loop_dbg = must_ok_msg(
+            crate::opt::optimize_opt_midend_with_verify(
+                fn_loop.verified(),
+                Some(&NoNames),
+                MAC_ARM64,
+                3,
+                true,
+                Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
+                crate::opt::Plant::None,
+                true,
+            ),
+            "loop midend debug-verify",
+        );
+        let loop_rel = must_ok_msg(
+            crate::opt::optimize_opt_midend_with_verify(
+                fn_loop.verified(),
+                Some(&NoNames),
+                MAC_ARM64,
+                3,
+                true,
+                Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
+                crate::opt::Plant::None,
+                false,
+            ),
+            "loop midend release-verify",
+        );
         assert!(!loop_rel.fast_path_hit(), "loop-bearing fn must not hit tiny fast path");
-        assert_eq!(loop_rel.verify_runs(), 1, "release-gated mid-end must verify modified loop fn exactly once");
+        assert_eq!(
+            loop_rel.verify_runs(),
+            1,
+            "release-gated mid-end must verify modified loop fn exactly once"
+        );
         assert!(
             loop_dbg.verify_runs() > loop_rel.verify_runs(),
             "debug verify ({}) must run more per-pass verifies than release-gated ({})",
@@ -5382,13 +6140,15 @@ block4 normal:
         // Native ARM64 execution verification on tiny functions!
         #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
         {
-            let em_arith = must_ok(Optimizer::standalone().emit(fn_arith.verified(), &NoNames, MAC_ARM64));
+            let em_arith =
+                must_ok(Optimizer::standalone().emit(fn_arith.verified(), &NoNames, MAC_ARM64));
             let (ex_arith, _) = load_exec(em_arith);
             let f_arith: extern "C" fn(i64, i64) -> i64 = unsafe { ex_arith.as_fn() };
             assert_eq!(f_arith(10, 7), 37);
             assert_eq!(f_arith(-4, 20), 8);
 
-            let em_br = must_ok(Optimizer::standalone().emit(fn_branch.verified(), &NoNames, MAC_ARM64));
+            let em_br =
+                must_ok(Optimizer::standalone().emit(fn_branch.verified(), &NoNames, MAC_ARM64));
             let (ex_br, _) = load_exec(em_br);
             let f_br: extern "C" fn(i64, i64) -> i64 = unsafe { ex_br.as_fn() };
             assert_eq!(f_br(0, 50), 50);
@@ -5465,25 +6225,34 @@ block4 normal:
         assert!(func.view().slots.is_empty(), "clean SSA loop has zero stack slots");
 
         // 1. Causal counter check: `MidOpt` vs `Opt` (release-mode single final verify).
-        let mid_staged = must_ok_msg(crate::opt::optimize_midopt_midend_with_verify(
-            func.verified(),
-            MAC_ARM64,
-            crate::opt::Plant::None,
-            false,
-        ), "MidOpt midend must succeed");
-        let opt_staged = must_ok_msg(crate::opt::optimize_opt_midend_with_verify(
-            func.verified(),
-            Some(&NoNames),
-            MAC_ARM64,
-            3,
-            true,
-            Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
-            crate::opt::Plant::None,
-            false,
-        ), "Opt midend must succeed");
+        let mid_staged = must_ok_msg(
+            crate::opt::optimize_midopt_midend_with_verify(
+                func.verified(),
+                MAC_ARM64,
+                crate::opt::Plant::None,
+                false,
+            ),
+            "MidOpt midend must succeed",
+        );
+        let opt_staged = must_ok_msg(
+            crate::opt::optimize_opt_midend_with_verify(
+                func.verified(),
+                Some(&NoNames),
+                MAC_ARM64,
+                3,
+                true,
+                Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
+                crate::opt::Plant::None,
+                false,
+            ),
+            "Opt midend must succeed",
+        );
 
         let mc = mid_staged.counters();
-        assert_eq!(mc.pre_sroa_runs, 0, "MidOpt must skip redundant pre-aegraph SROA when slot-free");
+        assert_eq!(
+            mc.pre_sroa_runs, 0,
+            "MidOpt must skip redundant pre-aegraph SROA when slot-free"
+        );
         assert_eq!(mc.aegraph_runs, 1, "MidOpt must run single-pass aegraph");
         assert_eq!(mc.licm_runs, 1, "MidOpt must run LICM on loop-bearing function");
         assert_eq!(mc.bce_runs, 1, "MidOpt must run linear BCE on multi-block function");
@@ -5518,35 +6287,47 @@ block4 normal:
             let r_orig = must_ok(eval::run_in(func.view(), &args, 100_000));
             let r_mid = must_ok(eval::run_in(mid_staged.view(), &args, 100_000));
             let r_opt = must_ok(eval::run_in(opt_staged.view(), &args, 100_000));
-            assert_eq!(r_mid, r_orig, "MidOpt IR diverged from Reference eval on ({nv}, {av}, {kv})");
+            assert_eq!(
+                r_mid, r_orig,
+                "MidOpt IR diverged from Reference eval on ({nv}, {av}, {kv})"
+            );
             assert_eq!(r_opt, r_orig, "Opt IR diverged from Reference eval on ({nv}, {av}, {kv})");
         }
 
         // 3. All 3 `EmitProfile`s seal valid `CodeRecord`s and execute identically on native ARM64!
-        let (rec_fast, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            func.verified(),
-            &NoNames,
-            &RoutinePlaces::NONE,
-            MAC_ARM64,
-            crate::EmitProfile::Fast,
-            &[],
-        ), "EmitProfile::Fast record emit must succeed");
-        let (rec_mid, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            func.verified(),
-            &NoNames,
-            &RoutinePlaces::NONE,
-            MAC_ARM64,
-            crate::EmitProfile::MidOpt,
-            &[],
-        ), "EmitProfile::MidOpt record emit must succeed");
-        let (rec_opt, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            func.verified(),
-            &NoNames,
-            &RoutinePlaces::NONE,
-            MAC_ARM64,
-            crate::EmitProfile::Opt,
-            &[],
-        ), "EmitProfile::Opt record emit must succeed");
+        let (rec_fast, _, _) = must_ok_msg(
+            crate::emit_opt_record_with_profile(
+                func.verified(),
+                &NoNames,
+                &RoutinePlaces::NONE,
+                MAC_ARM64,
+                crate::EmitProfile::Fast,
+                &[],
+            ),
+            "EmitProfile::Fast record emit must succeed",
+        );
+        let (rec_mid, _, _) = must_ok_msg(
+            crate::emit_opt_record_with_profile(
+                func.verified(),
+                &NoNames,
+                &RoutinePlaces::NONE,
+                MAC_ARM64,
+                crate::EmitProfile::MidOpt,
+                &[],
+            ),
+            "EmitProfile::MidOpt record emit must succeed",
+        );
+        let (rec_opt, _, _) = must_ok_msg(
+            crate::emit_opt_record_with_profile(
+                func.verified(),
+                &NoNames,
+                &RoutinePlaces::NONE,
+                MAC_ARM64,
+                crate::EmitProfile::Opt,
+                &[],
+            ),
+            "EmitProfile::Opt record emit must succeed",
+        );
         assert!(blaze_tier::record::seal(rec_fast).is_ok());
         assert!(blaze_tier::record::seal(rec_mid).is_ok());
         assert!(blaze_tier::record::seal(rec_opt).is_ok());
@@ -5555,7 +6336,8 @@ block4 normal:
         {
             let em_fast = must_ok(Optimizer::fast().emit(func.verified(), &NoNames, MAC_ARM64));
             let em_mid = must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64));
-            let em_opt = must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64));
+            let em_opt =
+                must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64));
             let (ex_fast, _) = load_exec(em_fast);
             let (ex_mid, _) = load_exec(em_mid);
             let (ex_opt, _) = load_exec(em_opt);
@@ -5568,15 +6350,24 @@ block4 normal:
                     Val::Int(u128::from(av.cast_unsigned())),
                     Val::Int(u128::from(kv.cast_unsigned())),
                 ];
-                let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, 100_000)) else {
+                let Outcome::Returned(vals) = must_ok(eval::run_in(func.view(), &args, 100_000))
+                else {
                     panic!("expected Returned");
                 };
                 let Val::Int(want) = vals[0] else {
                     panic!("expected Int");
                 };
                 let expected = (want as u64).cast_signed();
-                assert_eq!(f_fast(nv, av, kv), expected, "Fast ARM64 mismatch on ({nv}, {av}, {kv})");
-                assert_eq!(f_mid(nv, av, kv), expected, "MidOpt ARM64 mismatch on ({nv}, {av}, {kv})");
+                assert_eq!(
+                    f_fast(nv, av, kv),
+                    expected,
+                    "Fast ARM64 mismatch on ({nv}, {av}, {kv})"
+                );
+                assert_eq!(
+                    f_mid(nv, av, kv),
+                    expected,
+                    "MidOpt ARM64 mismatch on ({nv}, {av}, {kv})"
+                );
                 assert_eq!(f_opt(nv, av, kv), expected, "Opt ARM64 mismatch on ({nv}, {av}, {kv})");
             }
         }
@@ -5605,47 +6396,47 @@ block4 normal:
 
         let t_mid_me = std::time::Instant::now();
         for _ in 0..ITERS {
-            let _ = std::hint::black_box(
-                must_ok(crate::opt::optimize_midopt_midend_with_verify(
-                    func.verified(),
-                    MAC_ARM64,
-                    crate::opt::Plant::None,
-                    false,
-                )),
-            );
+            let _ = std::hint::black_box(must_ok(crate::opt::optimize_midopt_midend_with_verify(
+                func.verified(),
+                MAC_ARM64,
+                crate::opt::Plant::None,
+                false,
+            )));
         }
         let mid_me_us = t_mid_me.elapsed().as_secs_f64() * 1e6;
 
         let t_opt_me = std::time::Instant::now();
         for _ in 0..ITERS {
-            let _ = std::hint::black_box(
-                must_ok(crate::opt::optimize_opt_midend_with_verify(
-                    func.verified(),
-                    Some(&NoNames),
-                    MAC_ARM64,
-                    3,
-                    true,
-                    Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
-                    crate::opt::Plant::None,
-                    false,
-                )),
-            );
+            let _ = std::hint::black_box(must_ok(crate::opt::optimize_opt_midend_with_verify(
+                func.verified(),
+                Some(&NoNames),
+                MAC_ARM64,
+                3,
+                true,
+                Some(blaze_lir::superopt::SuperoptOpts::apple_silicon()),
+                crate::opt::Plant::None,
+                false,
+            )));
         }
         let opt_me_us = t_opt_me.elapsed().as_secs_f64() * 1e6;
 
         let t_mid_e2e = std::time::Instant::now();
         for _ in 0..ITERS {
-            let _ = std::hint::black_box(
-                must_ok(Optimizer::mid_opt().emit(func.verified(), &NoNames, MAC_ARM64)),
-            );
+            let _ = std::hint::black_box(must_ok(Optimizer::mid_opt().emit(
+                func.verified(),
+                &NoNames,
+                MAC_ARM64,
+            )));
         }
         let mid_e2e_us = t_mid_e2e.elapsed().as_secs_f64() * 1e6;
 
         let t_opt_e2e = std::time::Instant::now();
         for _ in 0..ITERS {
-            let _ = std::hint::black_box(
-                must_ok(Optimizer::for_jit_hot().emit(func.verified(), &NoNames, MAC_ARM64)),
-            );
+            let _ = std::hint::black_box(must_ok(Optimizer::for_jit_hot().emit(
+                func.verified(),
+                &NoNames,
+                MAC_ARM64,
+            )));
         }
         let opt_e2e_us = t_opt_e2e.elapsed().as_secs_f64() * 1e6;
 
@@ -5750,11 +6541,18 @@ block4 normal:
         // 1. Reference evaluator oracle values.
         let mut expected = alloc::vec::Vec::new();
         for &(sz, al, tag) in &cases {
-            let out = must_ok_msg(eval::run_in(
-                func.view(),
-                &[Val::Int(u128::from(sz)), Val::Int(u128::from(al)), Val::Int(u128::from(tag))],
-                100_000,
-            ), "Reference eval succeeds");
+            let out = must_ok_msg(
+                eval::run_in(
+                    func.view(),
+                    &[
+                        Val::Int(u128::from(sz)),
+                        Val::Int(u128::from(al)),
+                        Val::Int(u128::from(tag)),
+                    ],
+                    100_000,
+                ),
+                "Reference eval succeeds",
+            );
             let Outcome::Returned(vals) = out else {
                 panic!("expected Returned for ({sz}, {al}, {tag}), got {out:?}");
             };
@@ -5766,11 +6564,21 @@ block4 normal:
 
         // 2. Compile under both the Fast and Opt profiles.
         // Both run mandatory `mverify(PostRa) == Ok(())` before binary encoding!
-        let (emitted_fast, _, _) = must_ok_msg(crate::emit_opt_record_with_profile(
-            verified, &NoNames, &NoNames.routines(), MAC_ARM64, crate::EmitProfile::Fast, &[],
-        ), "Fast emits dyn_alloca with mverify(PostRa) == Ok(())");
-        let emitted_opt = must_ok_msg(Optimizer::for_jit_hot()
-            .emit(verified, &NoNames, MAC_ARM64), "Optimizer(Opt) emits dyn_alloca with mverify(PostRa) == Ok(())");
+        let (emitted_fast, _, _) = must_ok_msg(
+            crate::emit_opt_record_with_profile(
+                verified,
+                &NoNames,
+                &NoNames.routines(),
+                MAC_ARM64,
+                crate::EmitProfile::Fast,
+                &[],
+            ),
+            "Fast emits dyn_alloca with mverify(PostRa) == Ok(())",
+        );
+        let emitted_opt = must_ok_msg(
+            Optimizer::for_jit_hot().emit(verified, &NoNames, MAC_ARM64),
+            "Optimizer(Opt) emits dyn_alloca with mverify(PostRa) == Ok(())",
+        );
         assert!(!emitted_fast.code.is_empty());
         assert!(!emitted_opt.code.is_empty());
 
@@ -5837,8 +6645,10 @@ block4 normal:
                 must_ok_msg(b.finish_checked(), "align loop builds")
             };
             let align_ver = must_ok_msg(verify(align_func.view()), "align loop verifies");
-            let align_emitted = must_ok_msg(Optimizer::for_jit_hot()
-                .emit(align_ver, &NoNames, MAC_ARM64), "align loop emits");
+            let align_emitted = must_ok_msg(
+                Optimizer::for_jit_hot().emit(align_ver, &NoNames, MAC_ARM64),
+                "align loop emits",
+            );
             let (exec, _) = load_exec(align_emitted);
             let f_align = unsafe { exec.as_fn::<extern "C" fn(u64, u64) -> u64>() };
             for (sz, al) in [(0u64, 64u64), (8, 8), (64, 64), (8192, 64)] {
@@ -5852,13 +6662,16 @@ block4 normal:
 
         // 4. Verify x86-64 cross-compilation (`x86_64-linux`, both Fast and Opt profiles).
         for fast_mode in [true, false] {
-            let x64 = must_ok_msg(crate::opt::x86_64::emit_opt_x64(
-                func.view(),
-                &NoNames,
-                crate::opt::CallMode::DirectBl,
-                0,
-                fast_mode,
-            ), "x86-64 emits Op::DynAlloca + StackSave/StackRestore cleanly");
+            let x64 = must_ok_msg(
+                crate::opt::x86_64::emit_opt_x64(
+                    func.view(),
+                    &NoNames,
+                    crate::opt::CallMode::DirectBl,
+                    0,
+                    fast_mode,
+                ),
+                "x86-64 emits Op::DynAlloca + StackSave/StackRestore cleanly",
+            );
             assert!(!x64.code.is_empty());
         }
     }
@@ -5928,12 +6741,36 @@ block4 normal:
 
         let func = must_ok_msg(b.finish_verified(), "reference loop LIR verifies");
 
-        let (em_fast, st_fast) =
-            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::FastDev, CallMode::GotSlot), "OptTier::FastDev must emit cleanly");
-        let (em_bal, st_bal) =
-            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::Balanced, CallMode::GotSlot), "OptTier::Balanced must emit cleanly");
-        let (em_rel, st_rel) =
-            must_ok_msg(emit_with_opt_tier(func.verified(), &NoNames, MAC_ARM64, OptTier::Release, CallMode::DirectBl), "OptTier::Release must emit cleanly");
+        let (em_fast, st_fast) = must_ok_msg(
+            emit_with_opt_tier(
+                func.verified(),
+                &NoNames,
+                MAC_ARM64,
+                OptTier::FastDev,
+                CallMode::GotSlot,
+            ),
+            "OptTier::FastDev must emit cleanly",
+        );
+        let (em_bal, st_bal) = must_ok_msg(
+            emit_with_opt_tier(
+                func.verified(),
+                &NoNames,
+                MAC_ARM64,
+                OptTier::Balanced,
+                CallMode::GotSlot,
+            ),
+            "OptTier::Balanced must emit cleanly",
+        );
+        let (em_rel, st_rel) = must_ok_msg(
+            emit_with_opt_tier(
+                func.verified(),
+                &NoNames,
+                MAC_ARM64,
+                OptTier::Release,
+                CallMode::DirectBl,
+            ),
+            "OptTier::Release must emit cleanly",
+        );
 
         // Causal proof: FastDev executes 0 mid-end opt passes and runs fast linear backend.
         assert_eq!(st_fast.tier, Some(OptTier::FastDev));
@@ -5970,12 +6807,17 @@ block4 normal:
             let f_bal = unsafe { ex_bal.as_fn::<extern "C" fn(i64, i64) -> i64>() };
             let f_rel = unsafe { ex_rel.as_fn::<extern "C" fn(i64, i64) -> i64>() };
             for &(nv, sv) in &[(0i64, 17i64), (1, -5), (12, 42), (64, 999)] {
-                let Outcome::Returned(vals) = must_ok_msg(eval::run_in(
-                    func.view(),
-                    &[Val::Int(u128::from(nv.cast_unsigned())), Val::Int(u128::from(sv.cast_unsigned()))],
-                    100_000,
-                ), "reference eval")
-                else {
+                let Outcome::Returned(vals) = must_ok_msg(
+                    eval::run_in(
+                        func.view(),
+                        &[
+                            Val::Int(u128::from(nv.cast_unsigned())),
+                            Val::Int(u128::from(sv.cast_unsigned())),
+                        ],
+                        100_000,
+                    ),
+                    "reference eval",
+                ) else {
                     panic!("expected Returned");
                 };
                 let Val::Int(want) = vals[0] else {
@@ -5991,8 +6833,8 @@ block4 normal:
 
     #[test]
     fn misel_a64_int_float_and_i128_conversions() {
-        use blaze_lir::VerifiedFunc;
         use crate::opt::{CallMode, misel};
+        use blaze_lir::VerifiedFunc;
 
         let alloc = test_alloc();
         let build_conv = |op: Op, flags: Flags, from: Ty, to: Ty| {
@@ -6081,10 +6923,14 @@ block4 normal:
 
         for &(case, op, flags, from, to) in cases {
             let vf = build_conv(op, flags, from, to);
-            misel::check_misel_subset(&vf.view(), &NoNames, opts)
-                .unwrap_or_else(|e| panic!("misel subset must accept {op:?} {from:?}->{to:?}: {e}"));
-            let (emitted, _, _) = misel::emit_mfunc_ssa_a64_with_verify(vf.verified(), &NoNames, opts, true)
-                .unwrap_or_else(|e| panic!("misel emit failed for {op:?} {from:?}->{to:?}: {e}"));
+            misel::check_misel_subset(&vf.view(), &NoNames, opts).unwrap_or_else(|e| {
+                panic!("misel subset must accept {op:?} {from:?}->{to:?}: {e}")
+            });
+            let (emitted, _, _) =
+                misel::emit_mfunc_ssa_a64_with_verify(vf.verified(), &NoNames, opts, true)
+                    .unwrap_or_else(|e| {
+                        panic!("misel emit failed for {op:?} {from:?}->{to:?}: {e}")
+                    });
             assert!(!emitted.code.is_empty());
 
             #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
@@ -6100,7 +6946,10 @@ block4 normal:
                     ConvCase::I64ToF64 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(i64) -> f64>() };
                         for (v, expected) in [
-                            (i64::MIN, -2.0f64.powi(63)), (-42, -42.0), (0, 0.0), (42, 42.0),
+                            (i64::MIN, -2.0f64.powi(63)),
+                            (-42, -42.0),
+                            (0, 0.0),
+                            (42, 42.0),
                             (i64::MAX, 2.0f64.powi(63)),
                         ] {
                             assert_eq!(f(v).to_bits(), expected.to_bits());
@@ -6109,8 +6958,12 @@ block4 normal:
                     ConvCase::I128ToF64 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(*const i128) -> f64>() };
                         for (v, expected) in [
-                            (i128::MIN, -2.0f64.powi(127)), (-1_000_000_000_000_000_000_000i128, -1e21),
-                            (-1, -1.0), (0, 0.0), (1, 1.0), (i128::MAX, 2.0f64.powi(127)),
+                            (i128::MIN, -2.0f64.powi(127)),
+                            (-1_000_000_000_000_000_000_000i128, -1e21),
+                            (-1, -1.0),
+                            (0, 0.0),
+                            (1, 1.0),
+                            (i128::MAX, 2.0f64.powi(127)),
                         ] {
                             assert_eq!(f(&v).to_bits(), expected.to_bits());
                         }
@@ -6118,7 +6971,9 @@ block4 normal:
                     ConvCase::U128ToF64 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(*const u128) -> f64>() };
                         for (v, expected) in [
-                            (0u128, 0.0), (1, 1.0), (1u128 << 100, 2.0f64.powi(100)),
+                            (0u128, 0.0),
+                            (1, 1.0),
+                            (1u128 << 100, 2.0f64.powi(100)),
                             (u128::MAX, 2.0f64.powi(128)),
                         ] {
                             assert_eq!(f(&v).to_bits(), expected.to_bits());
@@ -6127,7 +6982,10 @@ block4 normal:
                     ConvCase::I128ToF32 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(*const i128) -> f32>() };
                         for (v, expected) in [
-                            (i128::MIN, -2.0f32.powi(127)), (-42, -42.0), (0, 0.0), (42, 42.0),
+                            (i128::MIN, -2.0f32.powi(127)),
+                            (-42, -42.0),
+                            (0, 0.0),
+                            (42, 42.0),
                             (i128::MAX, 2.0f32.powi(127)),
                         ] {
                             assert_eq!(f(&v).to_bits(), expected.to_bits());
@@ -6136,7 +6994,9 @@ block4 normal:
                     ConvCase::U128ToF32 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(*const u128) -> f32>() };
                         for (v, expected) in [
-                            (0u128, 0.0), (42, 42.0), (1u128 << 100, 2.0f32.powi(100)),
+                            (0u128, 0.0),
+                            (42, 42.0),
+                            (1u128 << 100, 2.0f32.powi(100)),
                             (u128::MAX, f32::INFINITY),
                         ] {
                             assert_eq!(f(&v).to_bits(), expected.to_bits());
@@ -6145,9 +7005,15 @@ block4 normal:
                     ConvCase::F64ToI64 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f64) -> i64>() };
                         for (v, expected) in [
-                            (f64::NAN, 0), (f64::NEG_INFINITY, i64::MIN), (f64::MIN, i64::MIN),
-                            (-42.9, -42), (-0.0, 0), (0.0, 0), (42.9, 42),
-                            (f64::MAX, i64::MAX), (f64::INFINITY, i64::MAX),
+                            (f64::NAN, 0),
+                            (f64::NEG_INFINITY, i64::MIN),
+                            (f64::MIN, i64::MIN),
+                            (-42.9, -42),
+                            (-0.0, 0),
+                            (0.0, 0),
+                            (42.9, 42),
+                            (f64::MAX, i64::MAX),
+                            (f64::INFINITY, i64::MAX),
                         ] {
                             assert_eq!(f(v), expected);
                         }
@@ -6155,8 +7021,15 @@ block4 normal:
                     ConvCase::F64ToU64 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f64) -> u64>() };
                         for (v, expected) in [
-                            (f64::NAN, 0), (f64::NEG_INFINITY, 0), (-1.0, 0), (-0.5, 0),
-                            (-0.0, 0), (0.0, 0), (42.9, 42), (f64::MAX, u64::MAX), (f64::INFINITY, u64::MAX),
+                            (f64::NAN, 0),
+                            (f64::NEG_INFINITY, 0),
+                            (-1.0, 0),
+                            (-0.5, 0),
+                            (-0.0, 0),
+                            (0.0, 0),
+                            (42.9, 42),
+                            (f64::MAX, u64::MAX),
+                            (f64::INFINITY, u64::MAX),
                         ] {
                             assert_eq!(f(v), expected);
                         }
@@ -6164,9 +7037,17 @@ block4 normal:
                     ConvCase::F64ToI128 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f64, *mut i128)>() };
                         for (v, expected) in [
-                            (f64::NAN, 0), (f64::NEG_INFINITY, i128::MIN), (f64::MIN, i128::MIN),
-                            (-2.0f64.powi(127), i128::MIN), (-42.9, -42), (-0.0, 0), (0.0, 0), (42.9, 42),
-                            (2.0f64.powi(127), i128::MAX), (f64::MAX, i128::MAX), (f64::INFINITY, i128::MAX),
+                            (f64::NAN, 0),
+                            (f64::NEG_INFINITY, i128::MIN),
+                            (f64::MIN, i128::MIN),
+                            (-2.0f64.powi(127), i128::MIN),
+                            (-42.9, -42),
+                            (-0.0, 0),
+                            (0.0, 0),
+                            (42.9, 42),
+                            (2.0f64.powi(127), i128::MAX),
+                            (f64::MAX, i128::MAX),
+                            (f64::INFINITY, i128::MAX),
                         ] {
                             let mut got = 0i128;
                             f(v, &mut got);
@@ -6176,9 +7057,18 @@ block4 normal:
                     ConvCase::F64ToU128 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f64, *mut u128)>() };
                         for (v, expected) in [
-                            (f64::NAN, 0), (f64::NEG_INFINITY, 0), (-1.0, 0), (-0.5, 0), (-0.0, 0),
-                            (0.0, 0), (0.9999, 0), (1.0, 1), (42.9, 42), (2.0f64.powi(128), u128::MAX),
-                            (f64::MAX, u128::MAX), (f64::INFINITY, u128::MAX),
+                            (f64::NAN, 0),
+                            (f64::NEG_INFINITY, 0),
+                            (-1.0, 0),
+                            (-0.5, 0),
+                            (-0.0, 0),
+                            (0.0, 0),
+                            (0.9999, 0),
+                            (1.0, 1),
+                            (42.9, 42),
+                            (2.0f64.powi(128), u128::MAX),
+                            (f64::MAX, u128::MAX),
+                            (f64::INFINITY, u128::MAX),
                         ] {
                             let mut got = 0u128;
                             f(v, &mut got);
@@ -6188,8 +7078,14 @@ block4 normal:
                     ConvCase::F32ToI128 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f32, *mut i128)>() };
                         for (v, expected) in [
-                            (f32::NAN, 0), (f32::NEG_INFINITY, i128::MIN), (f32::MIN, i128::MIN),
-                            (-42.9, -42), (0.0, 0), (42.9, 42), (f32::MAX, i128::MAX), (f32::INFINITY, i128::MAX),
+                            (f32::NAN, 0),
+                            (f32::NEG_INFINITY, i128::MIN),
+                            (f32::MIN, i128::MIN),
+                            (-42.9, -42),
+                            (0.0, 0),
+                            (42.9, 42),
+                            (f32::MAX, i128::MAX),
+                            (f32::INFINITY, i128::MAX),
                         ] {
                             let mut got = 0i128;
                             f(v, &mut got);
@@ -6199,10 +7095,17 @@ block4 normal:
                     ConvCase::F32ToU128 => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f32, *mut u128)>() };
                         for (v, expected) in [
-                            (f32::NAN, 0), (f32::NEG_INFINITY, 0), (-1.0, 0), (-0.5, 0), (0.0, 0),
-                            (0.5, 0), (1.0, 1), (42.9, 42),
+                            (f32::NAN, 0),
+                            (f32::NEG_INFINITY, 0),
+                            (-1.0, 0),
+                            (-0.5, 0),
+                            (0.0, 0),
+                            (0.5, 0),
+                            (1.0, 1),
+                            (42.9, 42),
                             // The largest f32 has 24 significant bits followed by 104 zero bits.
-                            (f32::MAX, u128::MAX << 104), (f32::INFINITY, u128::MAX),
+                            (f32::MAX, u128::MAX << 104),
+                            (f32::INFINITY, u128::MAX),
                         ] {
                             let mut got = 0u128;
                             f(v, &mut got);
@@ -6212,8 +7115,11 @@ block4 normal:
                     ConvCase::F64ToI128InRange => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f64, *mut i128)>() };
                         for (v, expected) in [
-                            (-42.9, -42i128), (0.0, 0), (42.9, 42),
-                            (1e20, 10i128.pow(20)), (-1e20, -10i128.pow(20)),
+                            (-42.9, -42i128),
+                            (0.0, 0),
+                            (42.9, 42),
+                            (1e20, 10i128.pow(20)),
+                            (-1e20, -10i128.pow(20)),
                         ] {
                             let mut got = 0i128;
                             f(v, &mut got);
@@ -6222,9 +7128,9 @@ block4 normal:
                     }
                     ConvCase::F64ToU128InRange => {
                         let f = unsafe { exec.as_fn::<extern "C" fn(f64, *mut u128)>() };
-                        for (v, expected) in [
-                            (0.0, 0u128), (1.0, 1), (42.9, 42), (1e20, 10u128.pow(20)),
-                        ] {
+                        for (v, expected) in
+                            [(0.0, 0u128), (1.0, 1), (42.9, 42), (1e20, 10u128.pow(20))]
+                        {
                             let mut got = 0u128;
                             f(v, &mut got);
                             assert_eq!(got, expected);
@@ -6252,7 +7158,10 @@ block4 normal:
 
 mod argument_tests {
     use crate::test_support::{must_ok_msg, must_some};
-    use blaze_lir::{Ty, func::{ParamFactsRec, ParamKind, ParamRec}};
+    use blaze_lir::{
+        Ty,
+        func::{ParamFactsRec, ParamKind, ParamRec},
+    };
     use blaze_tier::Os;
 
     use super::super::plans::{AbiLoc, AbiWalk, ArgumentPlan, ArgumentReject, ByvalSpec};
@@ -6263,7 +7172,12 @@ mod argument_tests {
 
     #[test]
     fn byval_copy_offsets_use_decoded_alignment_and_pass_pointers() {
-        let p = ParamRec { ty: Ty::PTR.0, kind: kind_byte(ParamKind::Byval), facts: 1, ..ParamRec::default() };
+        let p = ParamRec {
+            ty: Ty::PTR.0,
+            kind: kind_byte(ParamKind::Byval),
+            facts: 1,
+            ..ParamRec::default()
+        };
         for align in 0..=4 {
             let mut walk = AbiWalk::new(Os::Linux, false);
             let row = ParamFactsRec { size: 3, align, ..ParamFactsRec::default() };
@@ -6287,19 +7201,42 @@ mod argument_tests {
 
     #[test]
     fn argument_rejections_leave_the_register_cursor_unchanged() {
-        let p = ParamRec { ty: Ty::PTR.0, kind: kind_byte(ParamKind::Byval), facts: 1, ..ParamRec::default() };
+        let p = ParamRec {
+            ty: Ty::PTR.0,
+            kind: kind_byte(ParamKind::Byval),
+            facts: 1,
+            ..ParamRec::default()
+        };
         let row = ParamFactsRec { size: 8, align: 3, ..ParamFactsRec::default() };
         let mut walk = AbiWalk::new(Os::MacOs, false);
         assert_eq!(walk.next_param(&p, &[]), Err(ArgumentReject::MissingFacts));
-        assert_eq!(walk.next_param(&ParamRec { facts: 0, ..p }, &[row]), Err(ArgumentReject::MissingFacts));
-        assert_eq!(walk.next_param(&ParamRec { ty: Ty::I64.0, ..p }, &[row]), Err(ArgumentReject::NonPointerByval));
-        assert_eq!(walk.next_param(&ParamRec { kind: u8::MAX, ..p }, &[row]), Err(ArgumentReject::InvalidKind));
+        assert_eq!(
+            walk.next_param(&ParamRec { facts: 0, ..p }, &[row]),
+            Err(ArgumentReject::MissingFacts)
+        );
+        assert_eq!(
+            walk.next_param(&ParamRec { ty: Ty::I64.0, ..p }, &[row]),
+            Err(ArgumentReject::NonPointerByval)
+        );
+        assert_eq!(
+            walk.next_param(&ParamRec { kind: u8::MAX, ..p }, &[row]),
+            Err(ArgumentReject::InvalidKind)
+        );
         for align in [5, 32, u8::MAX] {
-            assert_eq!(walk.next_param(&p, &[ParamFactsRec { align, ..row }]), Err(ArgumentReject::Overaligned));
+            assert_eq!(
+                walk.next_param(&p, &[ParamFactsRec { align, ..row }]),
+                Err(ArgumentReject::Overaligned)
+            );
         }
-        assert_eq!(AbiWalk::new(Os::MacOs, true).next_param(&p, &[row]), Err(ArgumentReject::FastByval));
+        assert_eq!(
+            AbiWalk::new(Os::MacOs, true).next_param(&p, &[row]),
+            Err(ArgumentReject::FastByval)
+        );
         let sret = ParamRec { kind: kind_byte(ParamKind::Sret), ..p };
-        assert_eq!(walk.next_param(&ParamRec { ty: Ty::I64.0, ..sret }, &[]), Err(ArgumentReject::InvalidSret));
+        assert_eq!(
+            walk.next_param(&ParamRec { ty: Ty::I64.0, ..sret }, &[]),
+            Err(ArgumentReject::InvalidSret)
+        );
         assert_eq!(walk.next_param(&sret, &[]), Ok(ArgumentPlan::Sret));
         assert_eq!(ArgumentPlan::Sret.loc(), AbiLoc::Gpr(8));
         assert_eq!(walk.next_param(&sret, &[]), Err(ArgumentReject::InvalidSret));
@@ -6315,20 +7252,27 @@ mod argument_tests {
         let stack = must_ok_msg(walk.next_param(&value, &[]), "stack parameter");
         assert_eq!(stack, ArgumentPlan::Value(AbiLoc::Stack { off: 0, access: Ty::I64 }));
         assert_eq!(stack.tail_loc(), Err(ArgumentReject::TailStack));
-        assert_eq!(must_ok_msg(walk.next_param(&p, &[row]), "stacked copy").loc(), AbiLoc::Stack { off: 8, access: Ty::I64 });
+        assert_eq!(
+            must_ok_msg(walk.next_param(&p, &[row]), "stacked copy").loc(),
+            AbiLoc::Stack { off: 8, access: Ty::I64 }
+        );
         let fp = ParamRec { ty: Ty::F64.0, ..value };
         assert_eq!(walk.next_param(&fp, &[]), Ok(ArgumentPlan::Value(AbiLoc::Fp(0))));
     }
 
     #[test]
     fn wide_spill_exhausts_gprs_and_respects_target_slot_widths() {
-        let param = |ty: Ty| ParamRec { ty: ty.0, kind: kind_byte(ParamKind::Value), ..ParamRec::default() };
-        for (os, byte, half, next) in [
-            (Os::MacOs, Ty::I8, Ty::I16, 18),
-            (Os::Linux, Ty::I64, Ty::I64, 24),
-        ] {
+        let param = |ty: Ty| ParamRec {
+            ty: ty.0,
+            kind: kind_byte(ParamKind::Value),
+            ..ParamRec::default()
+        };
+        for (os, byte, half, next) in
+            [(Os::MacOs, Ty::I8, Ty::I16, 18), (Os::Linux, Ty::I64, Ty::I64, 24)]
+        {
             let mut walk = AbiWalk::new(os, false);
-            let mut place = |ty| must_ok_msg(walk.next_param(&param(ty), &[]), "valid argument").loc();
+            let mut place =
+                |ty| must_ok_msg(walk.next_param(&param(ty), &[]), "valid argument").loc();
             for r in 0..7 {
                 assert_eq!(place(Ty::I64), AbiLoc::Gpr(r));
             }
@@ -6342,12 +7286,16 @@ mod argument_tests {
 
     #[test]
     fn wide_argument_pairs_follow_the_target_abi() {
-        let narrow = ParamRec { ty: Ty::I64.0, kind: kind_byte(ParamKind::Value), ..ParamRec::default() };
+        let narrow =
+            ParamRec { ty: Ty::I64.0, kind: kind_byte(ParamKind::Value), ..ParamRec::default() };
         let wide = ParamRec { ty: Ty::I128.0, ..narrow };
         for (os, low) in [(Os::MacOs, 1), (Os::Linux, 2)] {
             let mut walk = AbiWalk::new(os, false);
             assert_eq!(walk.next_param(&narrow, &[]), Ok(ArgumentPlan::Value(AbiLoc::Gpr(0))));
-            assert_eq!(walk.next_param(&wide, &[]), Ok(ArgumentPlan::Value(AbiLoc::GprPair(low, low + 1))));
+            assert_eq!(
+                walk.next_param(&wide, &[]),
+                Ok(ArgumentPlan::Value(AbiLoc::GprPair(low, low + 1)))
+            );
         }
     }
 }
@@ -6357,7 +7305,9 @@ mod argument_tests {
     all(target_arch = "x86_64", target_os = "linux"),
 ))]
 pub(super) mod conversion_runs {
-    use super::{BlockKind, Builder, Conv, Flags, MemAttrs, Op, Param, Ty, Variadic, must_ok, must_some};
+    use super::{
+        BlockKind, Builder, Conv, Flags, MemAttrs, Op, Param, Ty, Variadic, must_ok, must_some,
+    };
     use blaze_launch_rt::exec::Executable;
     use blaze_lir::builder::Sink;
 
@@ -6387,9 +7337,10 @@ pub(super) mod conversion_runs {
             (Ty::I32, Ty::F32, 8),
             (Ty::I8, Ty::F32, 8),
             (Ty::I32, Ty::F64, 4),
-        ].into_iter().filter(move |&(int, fp, lanes)| {
-            (int.bits(64).max(fp.bits(64)) * lanes > 128) == wide
-        }).flat_map(move |(int, fp, lanes)| {
+        ]
+        .into_iter()
+        .filter(move |&(int, fp, lanes)| (int.bits(64).max(fp.bits(64)) * lanes > 128) == wide)
+        .flat_map(move |(int, fp, lanes)| {
             let i = vector(int, lanes);
             let f = vector(fp, lanes);
             [
@@ -6417,27 +7368,43 @@ pub(super) mod conversion_runs {
             let double = |x: f32| f64::from(x).to_bits();
             if self.src.is_float() && self.dst.is_float() {
                 let values = [
-                    -0.0f32, 1.25, -31.5, 7.75, 4096.5, -23.0, 0.03125, 127.875,
-                    f32::INFINITY, f32::NEG_INFINITY, f32::MIN, f32::MAX,
-                    -0.125, 0.5, 83.0, 16_777_216.0,
+                    -0.0f32,
+                    1.25,
+                    -31.5,
+                    7.75,
+                    4096.5,
+                    -23.0,
+                    0.03125,
+                    127.875,
+                    f32::INFINITY,
+                    f32::NEG_INFINITY,
+                    f32::MIN,
+                    f32::MAX,
+                    -0.125,
+                    0.5,
+                    83.0,
+                    16_777_216.0,
                 ];
-                return values.map(|x| if self.op == Op::Fpext {
-                    (single(x), double(x))
-                } else if x == 16_777_216.0 {
-                    (16_777_217.0f64.to_bits(), single(x))
-                } else {
-                    (double(x), single(x))
+                return values.map(|x| {
+                    if self.op == Op::Fpext {
+                        (single(x), double(x))
+                    } else if x == 16_777_216.0 {
+                        (16_777_217.0f64.to_bits(), single(x))
+                    } else {
+                        (double(x), single(x))
+                    }
                 });
             }
             let to_fp = self.src.is_int();
             let (int, fp) = if to_fp { (self.src, self.dst) } else { (self.dst, self.src) };
             let bits = int.lane().bits(64);
             let encode = |x| if fp.lane() == Ty::F32 { single(x) } else { double(x) };
-            let mut pairs = [1u8, 3, 7, 15, 31, 63, 95, 127, 2, 4, 8, 16, 32, 64, 96, 119].map(|x| {
-                let i = u64::from(x);
-                let f = encode(f32::from(x));
-                if to_fp { (i, f) } else { (f, i) }
-            });
+            let mut pairs =
+                [1u8, 3, 7, 15, 31, 63, 95, 127, 2, 4, 8, 16, 32, 64, 96, 119].map(|x| {
+                    let i = u64::from(x);
+                    let f = encode(f32::from(x));
+                    if to_fp { (i, f) } else { (f, i) }
+                });
             let sign = 1u64 << (bits - 1);
             let mask = u64::MAX >> (64 - bits);
             let tail = must_some(pairs.get_mut(8..));
@@ -6455,19 +7422,30 @@ pub(super) mod conversion_runs {
                     encode(2.0 * power)
                 };
                 let rounded = if bits == 32 {
-                    let want = if fp.lane() == Ty::F64 { 16_777_219.0f64.to_bits() } else { single(16_777_220.0) };
+                    let want = if fp.lane() == Ty::F64 {
+                        16_777_219.0f64.to_bits()
+                    } else {
+                        single(16_777_220.0)
+                    };
                     (16_777_219, want)
                 } else {
                     (113, encode(113.0))
                 };
                 tail.copy_from_slice(&[
-                    (mask, all_ones), (sign, encode(high)), (sign + sign / 2, encode(high + power / 2.0)),
-                    (0, encode(0.0)), rounded, (42, encode(42.0)), (79, encode(79.0)), (101, encode(101.0)),
+                    (mask, all_ones),
+                    (sign, encode(high)),
+                    (sign + sign / 2, encode(high + power / 2.0)),
+                    (0, encode(0.0)),
+                    rounded,
+                    (42, encode(42.0)),
+                    (79, encode(79.0)),
+                    (101, encode(101.0)),
                 ]);
             } else if self.flags.contains(Flags::IN_RANGE) {
                 // Both signs must truncate toward zero even when saturation is unnecessary.
                 must_some(tail.get_mut(..2)).copy_from_slice(&[
-                    (encode(42.75), 42), (encode(-42.75), (-42i64).cast_unsigned()),
+                    (encode(42.75), 42),
+                    (encode(-42.75), (-42i64).cast_unsigned()),
                 ]);
             } else {
                 let (min, max, neg) = if self.op == Op::FptoSi {
@@ -6478,7 +7456,8 @@ pub(super) mod conversion_runs {
                 // Values just below the bounds detect an accidental f32
                 // intermediate even when the final result is saturated.
                 let positive = if fp.lane() == Ty::F32 {
-                    let want = if bits == 32 && self.op == Op::FptoUi { 3_221_225_472 } else { max };
+                    let want =
+                        if bits == 32 && self.op == Op::FptoUi { 3_221_225_472 } else { max };
                     (encode(3_221_225_472.0), want)
                 } else if bits == 32 {
                     let want = max - 1;
@@ -6489,17 +7468,20 @@ pub(super) mod conversion_runs {
                     (9_223_372_036_854_774_784.0f64.to_bits(), sign - 1024)
                 };
                 tail.copy_from_slice(&[
-                    (encode(f32::NAN), 0), (encode(f32::INFINITY), max), (encode(f32::NEG_INFINITY), min),
-                    (encode(-42.75), neg), (encode(f32::MAX), max), (encode(f32::MIN), min),
-                    (encode(42.75), 42), positive,
+                    (encode(f32::NAN), 0),
+                    (encode(f32::INFINITY), max),
+                    (encode(f32::NEG_INFINITY), min),
+                    (encode(-42.75), neg),
+                    (encode(f32::MAX), max),
+                    (encode(f32::MIN), min),
+                    (encode(42.75), 42),
+                    positive,
                 ]);
             }
             pairs
         }
 
-        pub(in crate::opt) fn build<S: Sink>(
-            self, b: &mut Builder<S>, conv: Conv,
-        ) {
+        pub(in crate::opt) fn build<S: Sink>(self, b: &mut Builder<S>, conv: Conv) {
             let sig = b.sig(conv, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
@@ -6549,9 +7531,11 @@ pub(super) mod conversion_runs {
             let mut output = [0xa5u8; BYTES];
             let mut expected = output;
             let region = SPILLS..SPILLS + LIVE * 32;
-            must_some(expected.get_mut(region.clone())).copy_from_slice(must_some(input.get(region)));
+            must_some(expected.get_mut(region.clone()))
+                .copy_from_slice(must_some(input.get(region)));
             for (i, (src, dst)) in self.pairs().into_iter().enumerate() {
-                for (buf, ty, bits) in [(&mut input, self.src, src), (&mut expected, self.dst, dst)] {
+                for (buf, ty, bits) in [(&mut input, self.src, src), (&mut expected, self.dst, dst)]
+                {
                     let bytes = must_ok(usize::try_from(ty.lane().bits(64) / 8));
                     let group = i / must_ok(usize::try_from(ty.lanes()));
                     let start = (group + 1) * GUARD + i * bytes;
@@ -6580,9 +7564,15 @@ fn a64_conversion_lanes_and_live_spills_run_in_both_selectors() {
         probe.build(&mut full, Conv::C);
         let function = must_ok(full.finish_verified());
         let opts = MIseOpts {
-            machine: MAC_ARM64, call_mode: CallMode::GotSlot, scratch_gpr_order: None,
-            preserve_all_cold: false, call_clobbers: &[], internal_fast: false,
-            internal_fast_calls: &[], fast_mode: false, sfi: None,
+            machine: MAC_ARM64,
+            call_mode: CallMode::GotSlot,
+            scratch_gpr_order: None,
+            preserve_all_cold: false,
+            call_clobbers: &[],
+            internal_fast: false,
+            internal_fast_calls: &[],
+            fast_mode: false,
+            sfi: None,
         };
         let (emitted, _, stats) = must_ok(emit_mfunc_ssa_a64(function.verified(), &NoNames, opts));
         assert!(stats.mra.spill_slots_used > 0);
@@ -6605,10 +7595,9 @@ fn a64_shuffle_skips_padding_before_the_second_vector() {
 
     let words = must_some(Ty::vector(Ty::I32.elem(), 2));
     let predicate = must_some(Ty::vector(Ty::I1.elem(), 1));
-    for (ty, mask, low) in [
-        (words, &[2, 1][..], [16, 17, 18, 19, 4, 5, 6, 7]),
-        (predicate, &[1][..], [16; 8]),
-    ] {
+    for (ty, mask, low) in
+        [(words, &[2, 1][..], [16, 17, 18, 19, 4, 5, 6, 7]), (predicate, &[1][..], [16; 8])]
+    {
         let plan = must_some(A64Shuffle::plan(ty, ty, ty, mask));
         let indices = must_some(plan.byte_indices());
         assert_eq!(indices.get(..8), Some(low.as_slice()));
@@ -6618,8 +7607,12 @@ fn a64_shuffle_skips_padding_before_the_second_vector() {
         let words = must_some(Ty::vector(Ty::I32.elem(), 2));
         let singleton = must_some(Ty::vector(Ty::I64.elem(), 1));
         let predicate = must_some(Ty::vector(Ty::I1.elem(), 1));
-        let sig = b.sig(Conv::C, Variadic::No,
-            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+        let sig = b.sig(
+            Conv::C,
+            Variadic::No,
+            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::I64)],
+            &[Param::of(Ty::I64)],
+        );
         b.set_signature(sig);
         let entry = b.create_block(BlockKind::Normal);
         b.begin(entry);
@@ -6668,8 +7661,14 @@ fn a64_predicate_shuffles_change_lane_count_in_both_selectors() {
     let four = must_some(Ty::vector(Ty::I1.elem(), 4));
     let expand = must_some(A64Shuffle::plan(two, two, four, &INTERLEAVE));
     let shrink = must_some(A64Shuffle::plan(four, four, two, &PICK));
-    assert_eq!(must_some(expand.byte_indices()), [0, 0, 0, 0, 16, 16, 16, 16, 8, 8, 8, 8, 24, 24, 24, 24]);
-    assert_eq!(must_some(shrink.byte_indices()), [4, 4, 4, 4, 4, 4, 4, 4, 24, 24, 24, 24, 24, 24, 24, 24]);
+    assert_eq!(
+        must_some(expand.byte_indices()),
+        [0, 0, 0, 0, 16, 16, 16, 16, 8, 8, 8, 8, 24, 24, 24, 24]
+    );
+    assert_eq!(
+        must_some(shrink.byte_indices()),
+        [4, 4, 4, 4, 4, 4, 4, 4, 24, 24, 24, 24, 24, 24, 24, 24]
+    );
 
     fn build<S: blaze_lir::builder::Sink>(b: &mut Builder<S>) {
         let ints = must_some(Ty::vector(Ty::I64.elem(), 2));
@@ -6703,8 +7702,10 @@ fn a64_predicate_shuffles_change_lane_count_in_both_selectors() {
         let run: extern "C" fn(*const i64, *mut u8) = unsafe { exec.as_fn() };
         for a in [-1i64, 0, 1] {
             for b in [-1i64, 0, 1] {
-                let all = u8::from(a < 0) | (u8::from(a == 0) << 1)
-                    | (u8::from(b < 0) << 2) | (u8::from(b == 0) << 3);
+                let all = u8::from(a < 0)
+                    | (u8::from(a == 0) << 1)
+                    | (u8::from(b < 0) << 2)
+                    | (u8::from(b == 0) << 3);
                 let subset = u8::from(a == 0) | (u8::from(b >= 0) << 1);
                 let input = [a, b];
                 let mut output = [0xff; 2];

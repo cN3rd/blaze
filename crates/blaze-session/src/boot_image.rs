@@ -33,15 +33,10 @@ use blaze_code::eh::{self, EhError, Placed};
 use blaze_code::image::ImageError;
 use blaze_code::place::{At, PlaceError, Words};
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol as CodeSymbol, Target};
-use blaze_tier::record::{FormError, RecordView, place_resolved, read as read_record};
 use blaze_code::tls::{CAP as TLS_CAP, DESC_BYTES as TLS_DESC_BYTES, ROW_BYTES as TLS_ROW_BYTES};
 use blaze_code::unwind::UnwindError;
 use blaze_core::Mapping;
 use blaze_emit::Isa;
-use foldhash::fast::FixedState as BuildKeyHasher;
-use hashbrown::HashMap as ByHash;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
 use blaze_ids::extent::{
     ExtentEntry, ExtentManifestMode, ExtentRef, MANIFEST_HEADER_LEN, MANIFEST_MAGIC,
     ManifestHeader, ManifestRole, UnifiedExtentManifest,
@@ -52,9 +47,14 @@ use blaze_ladder::code_records::{CodeStore, EntryError, StoreError};
 use blaze_ladder::run::special::{EntryForm, StartHead};
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
-use std::vec::Vec as CapVec;
+use blaze_tier::record::{FormError, RecordView, place_resolved, read as read_record};
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as ByHash;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::vec::Vec as CapVec;
 
 use crate::guarded::dedup_sorted;
 use crate::run_bytes::admit_record;
@@ -64,12 +64,11 @@ use crate::store::plain_place::StoreAlloc;
 
 /// Canonical `BZEX01` constants and schema types owned by `blaze-launch-rt::bzex` (Rule 30).
 pub(crate) use blaze_launch_rt::bzex::{
-    BzexError, BzexView, DATA_BYTES, FLAG_CLOSED_PREFIX, FLAG_HAS_TLS,
-    FLAG_OPT_PROMOTED, FixEntry, FixKind, HEADER_LEN, HOT_BYTES, MOST_FIXES,
-    MOST_IMAGE_BYTES, MOST_OUTSIDE, MOST_OUTSIDE_TEXT, MOST_SLOTS, MOST_STATICS,
-    MOST_UNWIND_SPANS, NONE_U32, OutsideEntry, REACH_BYTES, SLOT_FLAG_NO_TIERUP,
-    SLOT_FLAG_OPT, SLOT_FLAGS_KNOWN, Slab, SlotEntry, StaticEntry, TABLE_START, TlsVarEntry,
-    UnwindSpanEntry, opt_digest_of,
+    BzexError, BzexView, DATA_BYTES, FLAG_CLOSED_PREFIX, FLAG_HAS_TLS, FLAG_OPT_PROMOTED, FixEntry,
+    FixKind, HEADER_LEN, HOT_BYTES, MOST_FIXES, MOST_IMAGE_BYTES, MOST_OUTSIDE, MOST_OUTSIDE_TEXT,
+    MOST_SLOTS, MOST_STATICS, MOST_UNWIND_SPANS, NONE_U32, OutsideEntry, REACH_BYTES,
+    SLOT_FLAG_NO_TIERUP, SLOT_FLAG_OPT, SLOT_FLAGS_KNOWN, Slab, SlotEntry, StaticEntry,
+    TABLE_START, TlsVarEntry, UnwindSpanEntry, opt_digest_of,
 };
 
 /// Cache / key domain strings (also documented in `docs/plan/design/caches.md`).
@@ -107,9 +106,7 @@ impl Geometry {
 
     /// Computes geometry for the current host OS page size.
     pub(crate) fn for_host() -> Result<Geometry, BootImageError> {
-        blaze_launch_rt::bzex::Geometry::for_host()
-            .map(Geometry)
-            .map_err(BootImageError::from_bzex)
+        blaze_launch_rt::bzex::Geometry::for_host().map(Geometry).map_err(BootImageError::from_bzex)
     }
 
     fn hash_into(self, h: &mut Hasher) {
@@ -220,7 +217,15 @@ impl ImageKey {
         isa: Isa,
         native_library: Option<[u8; 32]>,
     ) -> ImageKey {
-        Self::for_suite(TEST_KEY_DOMAIN, certificate, ContentId(suite_cert), head, geometry, isa, native_library)
+        Self::for_suite(
+            TEST_KEY_DOMAIN,
+            certificate,
+            ContentId(suite_cert),
+            head,
+            geometry,
+            isa,
+            native_library,
+        )
     }
 
     fn for_suite(
@@ -460,31 +465,75 @@ pub enum BootImageError {
 impl fmt::Display for BootImageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BootImageError::Oversized { len } => write!(f, "BZEX01 image is {len} bytes, past cap {MOST_IMAGE_BYTES}"),
-            BootImageError::Short { len, want } => write!(f, "BZEX01 image is {len} bytes, expected {want}"),
+            BootImageError::Oversized { len } => {
+                write!(f, "BZEX01 image is {len} bytes, past cap {MOST_IMAGE_BYTES}")
+            }
+            BootImageError::Short { len, want } => {
+                write!(f, "BZEX01 image is {len} bytes, expected {want}")
+            }
             BootImageError::Manifest(why) => write!(f, "boot image: {why}"),
             BootImageError::BadFlags { found } => write!(f, "BZEX01 unknown flags {found:#x}"),
             BootImageError::DigestMismatch => f.write_str("BZEX01 content digest mismatch"),
-            BootImageError::InvalidGeometry { what } => write!(f, "BZEX01 invalid geometry: {what}"),
+            BootImageError::InvalidGeometry { what } => {
+                write!(f, "BZEX01 invalid geometry: {what}")
+            }
             BootImageError::Overflow { what } => write!(f, "BZEX01 arithmetic overflow in {what}"),
-            BootImageError::LimitExceeded { what, count, cap } => write!(f, "BZEX01 {what} count {count} exceeds cap {cap}"),
+            BootImageError::LimitExceeded { what, count, cap } => {
+                write!(f, "BZEX01 {what} count {count} exceeds cap {cap}")
+            }
             BootImageError::BadSection { what } => write!(f, "BZEX01 malformed section: {what}"),
-            BootImageError::MissingRecord { symbol } => write!(f, "BZEX01 missing code or datum record {}", const_hex::display(symbol)),
-            BootImageError::MissingStatic { symbol } => write!(f, "BZEX01 referenced static {} missing from image groups", const_hex::display(symbol)),
-            BootImageError::MissingOutsideName { symbol } => write!(f, "BZEX01 outside target {} missing C symbol name", const_hex::display(symbol)),
-            BootImageError::DuplicateSlot { symbol } => write!(f, "BZEX01 duplicate bound function slot {}", const_hex::display(symbol)),
-            BootImageError::DuplicateStatic { symbol } => write!(f, "BZEX01 duplicate static symbol {}", const_hex::display(symbol)),
-            BootImageError::DecodeCode { symbol, why } => write!(f, "BZEX01 code decode {}: {why}", const_hex::display(symbol)),
-            BootImageError::DecodeDatum { symbol, why } => write!(f, "BZEX01 datum decode {}: {why}", const_hex::display(symbol)),
-            BootImageError::Place { symbol, why } => write!(f, "BZEX01 place {}: {why}", const_hex::display(symbol)),
-            BootImageError::Fill { symbol, why } => write!(f, "BZEX01 datum fill {}: {why}", const_hex::display(symbol)),
-            BootImageError::Unwind { symbol, why } => write!(f, "BZEX01 unwind {}: {why}", const_hex::display(symbol)),
-            BootImageError::Eh { symbol, why } => write!(f, "BZEX01 eh {}: {why}", const_hex::display(symbol)),
-            BootImageError::EhOffsetMismatch { symbol, what } => write!(f, "BZEX01 eh ABSPTR offset mismatch for {what} in {}", const_hex::display(symbol)),
-            BootImageError::UnsupportedTarget { symbol, space } => write!(f, "BZEX01 unsupported target space {space:?} for {}", const_hex::display(symbol)),
+            BootImageError::MissingRecord { symbol } => {
+                write!(f, "BZEX01 missing code or datum record {}", const_hex::display(symbol))
+            }
+            BootImageError::MissingStatic { symbol } => write!(
+                f,
+                "BZEX01 referenced static {} missing from image groups",
+                const_hex::display(symbol)
+            ),
+            BootImageError::MissingOutsideName { symbol } => write!(
+                f,
+                "BZEX01 outside target {} missing C symbol name",
+                const_hex::display(symbol)
+            ),
+            BootImageError::DuplicateSlot { symbol } => {
+                write!(f, "BZEX01 duplicate bound function slot {}", const_hex::display(symbol))
+            }
+            BootImageError::DuplicateStatic { symbol } => {
+                write!(f, "BZEX01 duplicate static symbol {}", const_hex::display(symbol))
+            }
+            BootImageError::DecodeCode { symbol, why } => {
+                write!(f, "BZEX01 code decode {}: {why}", const_hex::display(symbol))
+            }
+            BootImageError::DecodeDatum { symbol, why } => {
+                write!(f, "BZEX01 datum decode {}: {why}", const_hex::display(symbol))
+            }
+            BootImageError::Place { symbol, why } => {
+                write!(f, "BZEX01 place {}: {why}", const_hex::display(symbol))
+            }
+            BootImageError::Fill { symbol, why } => {
+                write!(f, "BZEX01 datum fill {}: {why}", const_hex::display(symbol))
+            }
+            BootImageError::Unwind { symbol, why } => {
+                write!(f, "BZEX01 unwind {}: {why}", const_hex::display(symbol))
+            }
+            BootImageError::Eh { symbol, why } => {
+                write!(f, "BZEX01 eh {}: {why}", const_hex::display(symbol))
+            }
+            BootImageError::EhOffsetMismatch { symbol, what } => write!(
+                f,
+                "BZEX01 eh ABSPTR offset mismatch for {what} in {}",
+                const_hex::display(symbol)
+            ),
+            BootImageError::UnsupportedTarget { symbol, space } => write!(
+                f,
+                "BZEX01 unsupported target space {space:?} for {}",
+                const_hex::display(symbol)
+            ),
             BootImageError::Store(why) => write!(f, "BZEX01 code store: {why}"),
             BootImageError::Entry(why) => write!(f, "BZEX01 entry decode: {why}"),
-            BootImageError::AdmissionRecord { record, why } => write!(f, "BZEX01 group admission record {}: {why}", const_hex::display(record)),
+            BootImageError::AdmissionRecord { record, why } => {
+                write!(f, "BZEX01 group admission record {}: {why}", const_hex::display(record))
+            }
             BootImageError::Admission(why) => write!(f, "BZEX01 group admission: {why}"),
             BootImageError::Cas(why) => write!(f, "BZEX01 CAS store: {why}"),
             BootImageError::Io(why) => write!(f, "BZEX01 fs: {why}"),
@@ -496,7 +545,7 @@ impl BootImageError {
     // Image workers return Send errors. ParentError also carries non-Send walk
     // state. Keep all admission causes typed. A custom Front can also return
     // arbitrary walk errors. Their text must outlive the caller's local scratch.
-    fn admission( error: ParentError) -> Self {
+    fn admission(error: ParentError) -> Self {
         if let ParentError::Store { why, .. } = error {
             Self::Store(why)
         } else if let ParentError::Entry { why, .. } = error {
@@ -555,7 +604,13 @@ impl<'a> OptOverride<'a> {
         code_bytes: blaze_tier::record::VerifiedRecordBytes<'a>,
         values: &'a [u8],
     ) -> Self {
-        Self { baseline, inlined, record_id: *blake3::hash(code_bytes.bytes()).as_bytes(), code_bytes, values }
+        Self {
+            baseline,
+            inlined,
+            record_id: *blake3::hash(code_bytes.bytes()).as_bytes(),
+            code_bytes,
+            values,
+        }
     }
 
     pub(crate) fn record_id(&self) -> [u8; 32] {
@@ -609,7 +664,8 @@ impl<'b> ImageView<'b> {
 
     pub(crate) fn verify_record(bytes: &'b [u8], expected: CasKey) -> Result<Self, BootImageError> {
         let inner = blaze_launch_rt::bzex::VerifiedImage::verify(bytes, Some(expected.0.0))
-            .map_err(BootImageError::from_bzex)?.view();
+            .map_err(BootImageError::from_bzex)?
+            .view();
         Ok(Self { header: Header::from_bzex(inner.header), inner })
     }
 
@@ -636,7 +692,10 @@ impl<'b> ImageView<'b> {
 
     /// Stub slots are callable on demand but carry no start-list proof.
     pub(crate) fn bound_symbols(&self) -> ByHash<[u8; 32], (), foldhash::fast::FixedState> {
-        let mut bound = ByHash::with_capacity_and_hasher(self.slot_count(), foldhash::fast::FixedState::default());
+        let mut bound = ByHash::with_capacity_and_hasher(
+            self.slot_count(),
+            foldhash::fast::FixedState::default(),
+        );
         for index in 0..self.slot_count() {
             let slot = self.slot(index);
             if slot.code_off != NONE_U32 {
@@ -746,10 +805,8 @@ fn image_rows<T: Copy + Send>(
         let chunks = par.map_range(count, grain, alloc, |lo, hi| {
             let mut scratch = Vec::new();
             // Only the shared allocator may cross the worker boundary.
-            let mut chunk = { 
-                CapVec::<T>::with_capacity(hi - lo)
-            };
-            { 
+            let mut chunk = { CapVec::<T>::with_capacity(hi - lo) };
+            {
                 for i in lo..hi {
                     chunk.push(row(i, &mut scratch)?);
                 }
@@ -806,7 +863,11 @@ fn build_image_with_cx(
 
     // Every group binds a distinct slot. Bound the worker tables before decoding.
     if groups.len() > MOST_SLOTS {
-        return Err(BootImageError::LimitExceeded { what: "groups", count: groups.len(), cap: MOST_SLOTS });
+        return Err(BootImageError::LimitExceeded {
+            what: "groups",
+            count: groups.len(),
+            cap: MOST_SLOTS,
+        });
     }
     let bad_group = || BootImageError::BadSection { what: "group index" };
     let bad_datum = || BootImageError::BadSection { what: "datum index" };
@@ -814,15 +875,18 @@ fn build_image_with_cx(
     let decoded = image_rows(groups.len(), workers, |gi, _| {
         let g = groups.get(gi).ok_or_else(bad_group)?;
         let record = match g.proof {
-            Some(proof) if core::ptr::eq(proof.bytes(), g.code_bytes) => blaze_tier::record::read_preverified(proof),
+            Some(proof) if core::ptr::eq(proof.bytes(), g.code_bytes) => {
+                blaze_tier::record::read_preverified(proof)
+            }
             Some(_) => Err(FormError::Digest),
             None => read_record(g.code_bytes),
         };
         Ok(record.map(|view| {
-            let tls = g.names_tls_desc || (0..view.targets()).any(|i| {
-                let target = view.target(i);
-                target.space == Space::Tls || target.symbol.0 == tls_desc_sym
-            });
+            let tls = g.names_tls_desc
+                || (0..view.targets()).any(|i| {
+                    let target = view.target(i);
+                    target.space == Space::Tls || target.symbol.0 == tls_desc_sym
+                });
             (view, tls)
         }))
     })?;
@@ -845,7 +909,11 @@ fn build_image_with_cx(
         for d in group.datums {
             if datum_seen.insert(d.symbol, ()).is_none() {
                 if unique.len() >= MOST_STATICS {
-                    return Err(BootImageError::LimitExceeded { what: "statics", count: unique.len() + 1, cap: MOST_STATICS });
+                    return Err(BootImageError::LimitExceeded {
+                        what: "statics",
+                        count: unique.len() + 1,
+                        cap: MOST_STATICS,
+                    });
                 }
                 unique.push(*d);
             }
@@ -856,7 +924,8 @@ fn build_image_with_cx(
     let unique = unique.as_slice();
     let all_datums = image_rows(unique.len(), workers, |i, _| {
         let d = unique.get(i).ok_or_else(bad_datum)?;
-        let view = DatumView::read(d.bytes).map_err(|why| BootImageError::DecodeDatum { symbol: d.symbol, why })?;
+        let view = DatumView::read(d.bytes)
+            .map_err(|why| BootImageError::DecodeDatum { symbol: d.symbol, why })?;
         Ok((d.symbol, view))
     })?;
     let all_datums = all_datums.as_slice();
@@ -869,15 +938,31 @@ fn build_image_with_cx(
     //    then each group's code symbol, then every Space::Func target referenced anywhere.
     let mut slot_list = { Vec::<SlotEntry>::new() };
     let mut slot_map = Map::<[u8; 32], u32, _>::with_hasher(BuildKeyHasher::default());
-    let ensure_slot = |sym: [u8; 32], list: &mut CapVec<SlotEntry>, map: &mut Map<[u8; 32], u32, BuildKeyHasher>| -> Result<u32, BootImageError> {
+    let ensure_slot = |sym: [u8; 32],
+                       list: &mut CapVec<SlotEntry>,
+                       map: &mut Map<[u8; 32], u32, BuildKeyHasher>|
+     -> Result<u32, BootImageError> {
         if let Some(&idx) = map.get(&sym) {
             return Ok(idx);
         }
         if list.len() >= MOST_SLOTS {
-            return Err(BootImageError::LimitExceeded { what: "slots", count: list.len() + 1, cap: MOST_SLOTS });
+            return Err(BootImageError::LimitExceeded {
+                what: "slots",
+                count: list.len() + 1,
+                cap: MOST_SLOTS,
+            });
         }
-        let idx = u32::try_from(list.len()).map_err(|_| BootImageError::Overflow { what: "slot index" })?;
-        list.push(SlotEntry { symbol: sym, record_id: [0; 32], code_off: NONE_U32, code_len: 0, relro_off: 0, relro_len: 0, flags: 0 });
+        let idx = u32::try_from(list.len())
+            .map_err(|_| BootImageError::Overflow { what: "slot index" })?;
+        list.push(SlotEntry {
+            symbol: sym,
+            record_id: [0; 32],
+            code_off: NONE_U32,
+            code_len: 0,
+            relro_off: 0,
+            relro_len: 0,
+            flags: 0,
+        });
         map.insert(sym, idx);
         Ok(idx)
     };
@@ -887,16 +972,14 @@ fn build_image_with_cx(
         Some(p) => ensure_slot(p.0, &mut slot_list, &mut slot_map)?,
         None => NONE_U32,
     };
-    let tls_ender_slot = if has_tls {
-        ensure_slot(tls_ender_sym, &mut slot_list, &mut slot_map)?
-    } else {
-        NONE_U32
-    };
+    let tls_ender_slot =
+        if has_tls { ensure_slot(tls_ender_sym, &mut slot_list, &mut slot_map)? } else { NONE_U32 };
 
     let mut group_slots = { Vec::with_capacity(groups.len()) };
     let mut bound_groups = SymbolIndices::with_hasher(BuildKeyHasher::default());
     for (gi, g) in groups.iter().enumerate() {
-        let index = u32::try_from(gi).map_err(|_| BootImageError::Overflow { what: "group index" })?;
+        let index =
+            u32::try_from(gi).map_err(|_| BootImageError::Overflow { what: "group index" })?;
         if ({ bound_groups.insert(g.symbol, index) }).is_some() {
             return Err(BootImageError::DuplicateSlot { symbol: g.symbol });
         }
@@ -940,15 +1023,20 @@ fn build_image_with_cx(
         let gi = gi?;
         let view = *code_views.get(gi).ok_or_else(bad_group)?;
         // The record reader checks LEAST_CODE_ALIGN. Pad between bodies, never inside a PC range.
-        let align = 1usize.checked_shl(u32::from(view.code_align()))
+        let align = 1usize
+            .checked_shl(u32::from(view.code_align()))
             .ok_or_else(|| BootImageError::Overflow { what: "code_align shift" })?;
-        let off = aligned_offset(code_cursor, align).ok_or_else(|| BootImageError::Overflow { what: "code align" })?;
-        let end = off.checked_add(view.code().len()).ok_or_else(|| BootImageError::Overflow { what: "code len" })?;
+        let off = aligned_offset(code_cursor, align)
+            .ok_or_else(|| BootImageError::Overflow { what: "code align" })?;
+        let end = off
+            .checked_add(view.code().len())
+            .ok_or_else(|| BootImageError::Overflow { what: "code len" })?;
         *group_code_off.get_mut(gi).ok_or_else(bad_group)? =
             u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "code_off" })?;
         code_cursor = end;
     }
-    let code_exec_len = aligned_offset(code_cursor, 16).ok_or_else(|| BootImageError::Overflow { what: "code_exec_len" })?;
+    let code_exec_len = aligned_offset(code_cursor, 16)
+        .ok_or_else(|| BootImageError::Overflow { what: "code_exec_len" })?;
 
     // 4. Layout pass 1: non-executable area data (RO statics, relro, eh, TLS index words) + writable/zeroed data.
     let mut area_cursor = code_exec_len;
@@ -960,28 +1048,59 @@ fn build_image_with_cx(
     // 4a. Read-only and initialized writable statics first.
     let mut zeroed_indices = Vec::new();
     for (di, &(sym, dview)) in all_datums.iter().enumerate() {
-        let idx = u32::try_from(static_list.len()).map_err(|_| BootImageError::Overflow { what: "static index" })?;
-        let align_usize = usize::try_from(dview.align()).map_err(|_| BootImageError::Overflow { what: "static align" })?;
-        let align_u32 = u32::try_from(align_usize).map_err(|_| BootImageError::Overflow { what: "static align u32" })?;
-        let len_usize = usize::try_from(dview.len()).map_err(|_| BootImageError::Overflow { what: "static len" })?;
-        let len_u32 = u32::try_from(len_usize).map_err(|_| BootImageError::Overflow { what: "static len u32" })?;
+        let idx = u32::try_from(static_list.len())
+            .map_err(|_| BootImageError::Overflow { what: "static index" })?;
+        let align_usize = usize::try_from(dview.align())
+            .map_err(|_| BootImageError::Overflow { what: "static align" })?;
+        let align_u32 = u32::try_from(align_usize)
+            .map_err(|_| BootImageError::Overflow { what: "static align u32" })?;
+        let len_usize = usize::try_from(dview.len())
+            .map_err(|_| BootImageError::Overflow { what: "static len" })?;
+        let len_u32 = u32::try_from(len_usize)
+            .map_err(|_| BootImageError::Overflow { what: "static len u32" })?;
         match dview.place() {
             DatumPlace::ReadOnly => {
-                let off = aligned_offset(area_cursor, align_usize).ok_or_else(|| BootImageError::Overflow { what: "ro static align" })?;
-                area_cursor = off.checked_add(len_usize.max(1)).ok_or_else(|| BootImageError::Overflow { what: "ro static len" })?;
-                let off_u32 = u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "ro static off" })?;
-                static_list.push(StaticEntry { symbol: sym, off: off_u32, len: len_u32, align: align_u32, room: Slab::Area });
+                let off = aligned_offset(area_cursor, align_usize)
+                    .ok_or_else(|| BootImageError::Overflow { what: "ro static align" })?;
+                area_cursor = off
+                    .checked_add(len_usize.max(1))
+                    .ok_or_else(|| BootImageError::Overflow { what: "ro static len" })?;
+                let off_u32 = u32::try_from(off)
+                    .map_err(|_| BootImageError::Overflow { what: "ro static off" })?;
+                static_list.push(StaticEntry {
+                    symbol: sym,
+                    off: off_u32,
+                    len: len_u32,
+                    align: align_u32,
+                    room: Slab::Area,
+                });
             }
             DatumPlace::Writable => {
-                let off = aligned_offset(data_cursor, align_usize).ok_or_else(|| BootImageError::Overflow { what: "rw static align" })?;
-                data_cursor = off.checked_add(len_usize.max(1)).ok_or_else(|| BootImageError::Overflow { what: "rw static len" })?;
-                let off_u32 = u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "rw static off" })?;
-                static_list.push(StaticEntry { symbol: sym, off: off_u32, len: len_u32, align: align_u32, room: Slab::Data });
+                let off = aligned_offset(data_cursor, align_usize)
+                    .ok_or_else(|| BootImageError::Overflow { what: "rw static align" })?;
+                data_cursor = off
+                    .checked_add(len_usize.max(1))
+                    .ok_or_else(|| BootImageError::Overflow { what: "rw static len" })?;
+                let off_u32 = u32::try_from(off)
+                    .map_err(|_| BootImageError::Overflow { what: "rw static off" })?;
+                static_list.push(StaticEntry {
+                    symbol: sym,
+                    off: off_u32,
+                    len: len_u32,
+                    align: align_u32,
+                    room: Slab::Data,
+                });
             }
             DatumPlace::Zeroed { .. } => {
                 // Placeholder offset; placed in demand-zero tail `[data_bytes_len .. data_reserved_len)` below.
                 let st_pos = static_list.len();
-                static_list.push(StaticEntry { symbol: sym, off: 0, len: len_u32, align: align_u32, room: Slab::Data });
+                static_list.push(StaticEntry {
+                    symbol: sym,
+                    off: 0,
+                    len: len_u32,
+                    align: align_u32,
+                    room: Slab::Data,
+                });
                 zeroed_indices.push((di, st_pos));
             }
         }
@@ -992,12 +1111,20 @@ fn build_image_with_cx(
     let data_bytes_len = data_cursor;
     let mut data_reserved_cursor = data_bytes_len;
     for &(_, st_pos) in zeroed_indices.iter() {
-        let st = static_list.get_mut(st_pos).ok_or_else(|| BootImageError::BadSection { what: "zeroed static index out of range" })?;
-        let align_usize = usize::try_from(st.align).map_err(|_| BootImageError::Overflow { what: "zeroed align" })?;
-        let len_usize = usize::try_from(st.len).map_err(|_| BootImageError::Overflow { what: "zeroed len" })?;
-        let off = aligned_offset(data_reserved_cursor, align_usize).ok_or_else(|| BootImageError::Overflow { what: "zeroed off" })?;
-        data_reserved_cursor = off.checked_add(len_usize.max(1)).ok_or_else(|| BootImageError::Overflow { what: "zeroed end" })?;
-        st.off = u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "zeroed off u32" })?;
+        let st = static_list.get_mut(st_pos).ok_or_else(|| BootImageError::BadSection {
+            what: "zeroed static index out of range",
+        })?;
+        let align_usize = usize::try_from(st.align)
+            .map_err(|_| BootImageError::Overflow { what: "zeroed align" })?;
+        let len_usize =
+            usize::try_from(st.len).map_err(|_| BootImageError::Overflow { what: "zeroed len" })?;
+        let off = aligned_offset(data_reserved_cursor, align_usize)
+            .ok_or_else(|| BootImageError::Overflow { what: "zeroed off" })?;
+        data_reserved_cursor = off
+            .checked_add(len_usize.max(1))
+            .ok_or_else(|| BootImageError::Overflow { what: "zeroed end" })?;
+        st.off =
+            u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "zeroed off u32" })?;
     }
     let data_reserved_len = data_reserved_cursor;
 
@@ -1008,11 +1135,17 @@ fn build_image_with_cx(
         if view.relro().is_empty() {
             group_relro_off.push(0);
         } else {
-            let align = 1usize.checked_shl(u32::from(view.relro_align()))
+            let align = 1usize
+                .checked_shl(u32::from(view.relro_align()))
                 .ok_or_else(|| BootImageError::Overflow { what: "relro_align shift" })?;
-            let off = aligned_offset(area_cursor, align).ok_or_else(|| BootImageError::Overflow { what: "relro align" })?;
-            area_cursor = off.checked_add(view.relro().len()).ok_or_else(|| BootImageError::Overflow { what: "relro len" })?;
-            group_relro_off.push(u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "relro off" })?);
+            let off = aligned_offset(area_cursor, align)
+                .ok_or_else(|| BootImageError::Overflow { what: "relro align" })?;
+            area_cursor = off
+                .checked_add(view.relro().len())
+                .ok_or_else(|| BootImageError::Overflow { what: "relro len" })?;
+            group_relro_off.push(
+                u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "relro off" })?,
+            );
         }
     }
 
@@ -1032,9 +1165,14 @@ fn build_image_with_cx(
         if uw.frame().is_none() {
             return Ok((0, relro_fixes));
         }
-        let code_at = u64::from(geometry.area_start) + u64::from(*group_code_off.get(gi).ok_or_else(bad_group)?);
-        let parts = eh::entry(&uw, Placed { entry_at: 0, code_at, personality: personality_thunk }, scratch)
-            .map_err(|why| BootImageError::Eh { symbol, why })?;
+        let code_at = u64::from(geometry.area_start)
+            + u64::from(*group_code_off.get(gi).ok_or_else(bad_group)?);
+        let parts = eh::entry(
+            &uw,
+            Placed { entry_at: 0, code_at, personality: personality_thunk },
+            scratch,
+        )
+        .map_err(|why| BootImageError::Eh { symbol, why })?;
         let eh_fixes = 1 + usize::from(uw.lands()) + usize::from(parts.lsda.is_some());
         Ok((scratch.len(), relro_fixes + eh_fixes))
     })?;
@@ -1043,8 +1181,10 @@ fn build_image_with_cx(
         let offset = if len == 0 {
             NONE_U32
         } else {
-            let off = aligned_offset(area_cursor, 8).ok_or_else(|| BootImageError::Overflow { what: "eh align" })?;
-            area_cursor = off.checked_add(len).ok_or_else(|| BootImageError::Overflow { what: "eh len" })?;
+            let off = aligned_offset(area_cursor, 8)
+                .ok_or_else(|| BootImageError::Overflow { what: "eh align" })?;
+            area_cursor =
+                off.checked_add(len).ok_or_else(|| BootImageError::Overflow { what: "eh len" })?;
             u32::try_from(off).map_err(|_| BootImageError::Overflow { what: "eh off" })?
         };
         group_eh_off.push(offset);
@@ -1058,31 +1198,50 @@ fn build_image_with_cx(
     if has_tls {
         tls_symbols.sort_unstable();
         dedup_sorted(&mut tls_symbols);
-        let tls_cap = usize::try_from(TLS_CAP).map_err(|_| BootImageError::Overflow { what: "tls_cap" })?;
+        let tls_cap =
+            usize::try_from(TLS_CAP).map_err(|_| BootImageError::Overflow { what: "tls_cap" })?;
         if tls_symbols.len() > tls_cap {
-            return Err(BootImageError::LimitExceeded { what: "tls_vars", count: tls_symbols.len(), cap: tls_cap });
+            return Err(BootImageError::LimitExceeded {
+                what: "tls_vars",
+                count: tls_symbols.len(),
+                cap: tls_cap,
+            });
         }
     }
     let mut tls_vars = { Vec::with_capacity(tls_symbols.len()) };
     let mut tls_var_map = Map::<[u8; 32], u32, _>::with_hasher(BuildKeyHasher::default());
     let (tls_desc_static_index, tls_desc_area_off, area_reserved_len) = if has_tls {
         if static_list.len() >= MOST_STATICS {
-            return Err(BootImageError::LimitExceeded { what: "statics", count: static_list.len() + 1, cap: MOST_STATICS });
+            return Err(BootImageError::LimitExceeded {
+                what: "statics",
+                count: static_list.len() + 1,
+                cap: MOST_STATICS,
+            });
         }
-        let desc_off = aligned_offset(area_bytes_len, 16).ok_or_else(|| BootImageError::Overflow { what: "tls desc align" })?;
-        let desc_total = usize::try_from(TLS_CAP).map_err(|_| BootImageError::Overflow { what: "tls cap" })?
+        let desc_off = aligned_offset(area_bytes_len, 16)
+            .ok_or_else(|| BootImageError::Overflow { what: "tls desc align" })?;
+        let desc_total = usize::try_from(TLS_CAP)
+            .map_err(|_| BootImageError::Overflow { what: "tls cap" })?
             .checked_mul(TLS_ROW_BYTES)
             .and_then(|rows| TLS_DESC_BYTES.checked_add(rows))
             .ok_or_else(|| BootImageError::Overflow { what: "tls desc size" })?;
-        let desc_end = desc_off.checked_add(desc_total).ok_or_else(|| BootImageError::Overflow { what: "tls desc end" })?;
+        let desc_end = desc_off
+            .checked_add(desc_total)
+            .ok_or_else(|| BootImageError::Overflow { what: "tls desc end" })?;
         for (vi, &sym) in tls_symbols.iter().enumerate() {
             let Some(&tpl_idx) = static_map.get(&sym) else {
                 return Err(BootImageError::MissingStatic { symbol: sym });
             };
             let word_off = desc_end
-                .checked_add(vi.checked_mul(8).ok_or_else(|| BootImageError::Overflow { what: "tls word off" })?).ok_or_else(|| BootImageError::Overflow { what: "tls word off" })?;
-            let word_off_u32 = u32::try_from(word_off).map_err(|_| BootImageError::Overflow { what: "tls word off" })?;
-            let var_index = u32::try_from(vi).map_err(|_| BootImageError::Overflow { what: "tls var index" })?;
+                .checked_add(
+                    vi.checked_mul(8)
+                        .ok_or_else(|| BootImageError::Overflow { what: "tls word off" })?,
+                )
+                .ok_or_else(|| BootImageError::Overflow { what: "tls word off" })?;
+            let word_off_u32 = u32::try_from(word_off)
+                .map_err(|_| BootImageError::Overflow { what: "tls word off" })?;
+            let var_index = u32::try_from(vi)
+                .map_err(|_| BootImageError::Overflow { what: "tls var index" })?;
             tls_vars.push(TlsVarEntry {
                 symbol: sym,
                 template_static_index: tpl_idx,
@@ -1092,10 +1251,19 @@ fn build_image_with_cx(
             tls_var_map.insert(sym, word_off_u32);
         }
         let reserved = desc_end
-            .checked_add(tls_symbols.len().checked_mul(8).ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?).ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?;
-        let desc_off_u32 = u32::try_from(desc_off).map_err(|_| BootImageError::Overflow { what: "tls_desc_area_off" })?;
-        let st_idx = u32::try_from(static_list.len()).map_err(|_| BootImageError::Overflow { what: "tls desc static index" })?;
-        let desc_len_u32 = u32::try_from(TLS_DESC_BYTES).map_err(|_| BootImageError::Overflow { what: "tls desc len" })?;
+            .checked_add(
+                tls_symbols
+                    .len()
+                    .checked_mul(8)
+                    .ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?,
+            )
+            .ok_or_else(|| BootImageError::Overflow { what: "area_reserved_len" })?;
+        let desc_off_u32 = u32::try_from(desc_off)
+            .map_err(|_| BootImageError::Overflow { what: "tls_desc_area_off" })?;
+        let st_idx = u32::try_from(static_list.len())
+            .map_err(|_| BootImageError::Overflow { what: "tls desc static index" })?;
+        let desc_len_u32 = u32::try_from(TLS_DESC_BYTES)
+            .map_err(|_| BootImageError::Overflow { what: "tls desc len" })?;
         static_list.push(StaticEntry {
             symbol: tls_desc_sym,
             off: desc_off_u32,
@@ -1109,8 +1277,10 @@ fn build_image_with_cx(
         (NONE_U32, 0u32, area_bytes_len)
     };
 
-    let area_reserved_u64 = u64::try_from(area_reserved_len).map_err(|_| BootImageError::Overflow { what: "area_reserved_len" })?;
-    let max_area_u64 = u64::try_from(REACH_BYTES - HOT_BYTES).map_err(|_| BootImageError::Overflow { what: "max area" })?;
+    let area_reserved_u64 = u64::try_from(area_reserved_len)
+        .map_err(|_| BootImageError::Overflow { what: "area_reserved_len" })?;
+    let max_area_u64 = u64::try_from(REACH_BYTES - HOT_BYTES)
+        .map_err(|_| BootImageError::Overflow { what: "max area" })?;
     if u64::from(geometry.area_start).saturating_add(area_reserved_u64) > max_area_u64 {
         return Err(BootImageError::Overflow { what: "area_reserved_len exceeds code area" });
     }
@@ -1125,8 +1295,15 @@ fn build_image_with_cx(
     let mut outside_text = { Vec::<u8>::new() };
     let mut outside_map = Map::<[u8; 32], u32, _>::with_hasher(BuildKeyHasher::default());
     collect_outside(
-        all_datums, code_views, &slot_map, &static_map,
-        &mut OutsideTable { map: &mut outside_map, list: &mut outside_list, text: &mut outside_text },
+        all_datums,
+        code_views,
+        &slot_map,
+        &static_map,
+        &mut OutsideTable {
+            map: &mut outside_map,
+            list: &mut outside_list,
+            text: &mut outside_text,
+        },
     )?;
     // Borrow the immutable tables directly. Their allocation guards are caller-local.
     let slot_map = &slot_map;
@@ -1135,24 +1312,36 @@ fn build_image_with_cx(
     let tls_var_map = &tls_var_map;
     let outside_map = &outside_map;
     let binder_for_row = || BuildBinder {
-        geometry, slot_map, static_map, static_list, tls_var_map, outside_map, refused: None,
+        geometry,
+        slot_map,
+        static_map,
+        static_list,
+        tls_var_map,
+        outside_map,
+        refused: None,
     };
 
     // Assign fix ranges before dispatch. This merges in wire order without
     // allocating or copying a second fix table, regardless of worker count.
-    let datum_counts = all_datums.iter()
+    let datum_counts = all_datums
+        .iter()
         .filter(|(_, d)| !matches!(d.place(), DatumPlace::Zeroed { .. }))
         .map(|(_, d)| d.words());
     let group_counts = sizes.iter().map(|&(_, n)| n);
     let fix_count = datum_counts.chain(group_counts).try_fold(0usize, |total, count| {
-        let count = total.checked_add(count).ok_or_else(|| BootImageError::Overflow { what: "fix count" })?;
+        let count = total
+            .checked_add(count)
+            .ok_or_else(|| BootImageError::Overflow { what: "fix count" })?;
         if count > MOST_FIXES {
             return Err(BootImageError::LimitExceeded { what: "fixes", count, cap: MOST_FIXES });
         }
         Ok(count)
     })?;
     let mut fixes = { Vec::with_capacity(fix_count) };
-    fixes.resize(fix_count, FixEntry { offset: 0, index: 0, slab: Slab::Area, kind: FixKind::CodeBase });
+    fixes.resize(
+        fix_count,
+        FixEntry { offset: 0, index: 0, slab: Slab::Area, kind: FixKind::CodeBase },
+    );
     let mut remaining = fixes.as_mut_slice();
     if code_exec_len > relro_start || relro_start > eh_start || eh_start > area_bytes.len() {
         return Err(BootImageError::BadSection { what: "slab boundaries" });
@@ -1196,14 +1385,20 @@ fn build_image_with_cx(
         // Record rebase fixes for every word of the datum.
         for (w, fix) in row_fixes.iter_mut().enumerate() {
             let word = dview.word(w);
-            let fix_off = st.off.checked_add(word.at).ok_or_else(|| BootImageError::Overflow { what: "datum word off" })?;
+            let fix_off = st
+                .off
+                .checked_add(word.at)
+                .ok_or_else(|| BootImageError::Overflow { what: "datum word off" })?;
             let (kind, index) = match word.target {
                 OWN_DATUM => match st.room {
                     Slab::Area => (FixKind::CodeBase, 0),
                     Slab::Data => (FixKind::DataBase, 0),
                 },
                 t_idx => {
-                    let target = dview.target(usize::try_from(t_idx).map_err(|_| BootImageError::Overflow { what: "datum target" })?);
+                    let target = dview.target(
+                        usize::try_from(t_idx)
+                            .map_err(|_| BootImageError::Overflow { what: "datum target" })?,
+                    );
                     binder.fix_for_value(target)?
                 }
             };
@@ -1235,13 +1430,17 @@ fn build_image_with_cx(
         });
         let slot = usize::try_from(*group_slots.get(gi).ok_or_else(bad_group)?)
             .map_err(|_| BootImageError::Overflow { what: "slot index" })?;
-        *slot_list.get_mut(slot).ok_or_else(|| BootImageError::BadSection { what: "slot index" })? = SlotEntry {
+        *slot_list
+            .get_mut(slot)
+            .ok_or_else(|| BootImageError::BadSection { what: "slot index" })? = SlotEntry {
             symbol: g.symbol,
             record_id: g.record_id,
             code_off,
-            code_len: u32::try_from(view.code().len()).map_err(|_| BootImageError::Overflow { what: "code_len" })?,
+            code_len: u32::try_from(view.code().len())
+                .map_err(|_| BootImageError::Overflow { what: "code_len" })?,
             relro_off,
-            relro_len: u32::try_from(view.relro().len()).map_err(|_| BootImageError::Overflow { what: "relro_len" })?,
+            relro_len: u32::try_from(view.relro().len())
+                .map_err(|_| BootImageError::Overflow { what: "relro_len" })?,
             flags: g.slot_flags & SLOT_FLAGS_KNOWN,
         };
     }
@@ -1261,14 +1460,17 @@ fn build_image_with_cx(
         let g = groups.get(gi).ok_or_else(bad_group)?;
         let view = *code_views.get(gi).ok_or_else(bad_group)?;
         let code_off = *group_code_off.get(gi).ok_or_else(bad_group)?;
-        let code_len = u32::try_from(dst.code.len()).map_err(|_| BootImageError::Overflow { what: "code_len" })?;
+        let code_len = u32::try_from(dst.code.len())
+            .map_err(|_| BootImageError::Overflow { what: "code_len" })?;
         let relro_off = *group_relro_off.get(gi).ok_or_else(bad_group)?;
         let code_at = u64::from(geometry.area_start) + u64::from(code_off);
         let relro_at = u64::from(geometry.area_start) + u64::from(relro_off);
         let mut binder = binder_for_row();
         let mut entries = dst.fixes.iter_mut();
         let mut emit = |fix| {
-            *entries.next().ok_or_else(|| BootImageError::BadSection { what: "too many group fixes" })? = fix;
+            *entries
+                .next()
+                .ok_or_else(|| BootImageError::BadSection { what: "too many group fixes" })? = fix;
             Ok::<(), BootImageError>(())
         };
         let placed = place_resolved(
@@ -1287,11 +1489,16 @@ fn build_image_with_cx(
 
         // Placement already included the addend. Rebase only the target base.
         for (at, target_index) in relro_sites(&view) {
-            let fix_off = relro_off.checked_add(at).ok_or_else(|| BootImageError::Overflow { what: "relro word off" })?;
+            let fix_off = relro_off
+                .checked_add(at)
+                .ok_or_else(|| BootImageError::Overflow { what: "relro word off" })?;
             let (kind, index) = match target_index {
                 OWN_CODE | OWN_RELRO => (FixKind::CodeBase, 0),
                 t_idx => {
-                    let target = view.target(usize::try_from(t_idx).map_err(|_| BootImageError::Overflow { what: "code word target" })?);
+                    let target = view.target(
+                        usize::try_from(t_idx)
+                            .map_err(|_| BootImageError::Overflow { what: "code word target" })?,
+                    );
                     binder.fix_for_value(target)?
                 }
             };
@@ -1300,43 +1507,82 @@ fn build_image_with_cx(
 
         let eh_off = *group_eh_off.get(gi).ok_or_else(bad_group)?;
         if eh_off != NONE_U32 {
-            let uw = view.unwind().map_err(|why| BootImageError::Unwind { symbol: g.symbol, why })?;
+            let uw =
+                view.unwind().map_err(|why| BootImageError::Unwind { symbol: g.symbol, why })?;
             let entry_at = u64::from(geometry.area_start) + u64::from(eh_off);
-            let parts = eh::entry(&uw, Placed { entry_at, code_at, personality: personality_thunk }, eh_scratch)
-                .map_err(|why| BootImageError::Eh { symbol: g.symbol, why })?;
+            let parts = eh::entry(
+                &uw,
+                Placed { entry_at, code_at, personality: personality_thunk },
+                eh_scratch,
+            )
+            .map_err(|why| BootImageError::Eh { symbol: g.symbol, why })?;
             let eh_scratch = eh_scratch.as_slice();
             if dst.eh.len() != eh_scratch.len() {
-                return Err(BootImageError::BadSection { what: "EH size changed during placement" });
+                return Err(BootImageError::BadSection {
+                    what: "EH size changed during placement",
+                });
             }
             dst.eh.copy_from_slice(eh_scratch);
 
             // Verify exact ABSPTR byte offsets written by `blaze_code::eh::entry` before recording fixes.
             if uw.lands() {
-                let p_addr = personality_thunk.ok_or_else(|| BootImageError::Eh { symbol: g.symbol, why: EhError::NoPersonality })?;
+                let p_addr = personality_thunk.ok_or_else(|| BootImageError::Eh {
+                    symbol: g.symbol,
+                    why: EhError::NoPersonality,
+                })?;
                 if eh_scratch.get(19..27) != Some(&p_addr.to_le_bytes()) {
-                    return Err(BootImageError::EhOffsetMismatch { symbol: g.symbol, what: "CIE personality" });
+                    return Err(BootImageError::EhOffsetMismatch {
+                        symbol: g.symbol,
+                        what: "CIE personality",
+                    });
                 }
-                emit(FixEntry { offset: eh_off + 19, index: 0, slab: Slab::Area, kind: FixKind::CodeBase })?;
+                emit(FixEntry {
+                    offset: eh_off + 19,
+                    index: 0,
+                    slab: Slab::Area,
+                    kind: FixKind::CodeBase,
+                })?;
             }
             let fde_code_off = parts.fde + 8;
             if eh_scratch.get(fde_code_off..fde_code_off + 8) != Some(&code_at.to_le_bytes()) {
-                return Err(BootImageError::EhOffsetMismatch { symbol: g.symbol, what: "FDE code_at" });
+                return Err(BootImageError::EhOffsetMismatch {
+                    symbol: g.symbol,
+                    what: "FDE code_at",
+                });
             }
-            let fde_code_u32 = u32::try_from(fde_code_off).map_err(|_| BootImageError::Overflow { what: "fde_code_off" })?;
-            emit(FixEntry { offset: eh_off + fde_code_u32, index: 0, slab: Slab::Area, kind: FixKind::CodeBase })?;
+            let fde_code_u32 = u32::try_from(fde_code_off)
+                .map_err(|_| BootImageError::Overflow { what: "fde_code_off" })?;
+            emit(FixEntry {
+                offset: eh_off + fde_code_u32,
+                index: 0,
+                slab: Slab::Area,
+                kind: FixKind::CodeBase,
+            })?;
 
             if let Some(lsda_rel) = parts.lsda {
                 let fde_lsda_off = parts.fde + 25;
-                let lsda_rel_u64 = u64::try_from(lsda_rel).map_err(|_| BootImageError::Overflow { what: "lsda_rel" })?;
+                let lsda_rel_u64 = u64::try_from(lsda_rel)
+                    .map_err(|_| BootImageError::Overflow { what: "lsda_rel" })?;
                 let lsda_addr = entry_at + lsda_rel_u64;
-                if eh_scratch.get(fde_lsda_off..fde_lsda_off + 8) != Some(&lsda_addr.to_le_bytes()) {
-                    return Err(BootImageError::EhOffsetMismatch { symbol: g.symbol, what: "FDE lsda" });
+                if eh_scratch.get(fde_lsda_off..fde_lsda_off + 8) != Some(&lsda_addr.to_le_bytes())
+                {
+                    return Err(BootImageError::EhOffsetMismatch {
+                        symbol: g.symbol,
+                        what: "FDE lsda",
+                    });
                 }
-                let fde_lsda_u32 = u32::try_from(fde_lsda_off).map_err(|_| BootImageError::Overflow { what: "fde_lsda_off" })?;
-                emit(FixEntry { offset: eh_off + fde_lsda_u32, index: 0, slab: Slab::Area, kind: FixKind::CodeBase })?;
+                let fde_lsda_u32 = u32::try_from(fde_lsda_off)
+                    .map_err(|_| BootImageError::Overflow { what: "fde_lsda_off" })?;
+                emit(FixEntry {
+                    offset: eh_off + fde_lsda_u32,
+                    index: 0,
+                    slab: Slab::Area,
+                    kind: FixKind::CodeBase,
+                })?;
             }
 
-            let eh_len = u32::try_from(parts.lsda.unwrap_or(eh_scratch.len())).map_err(|_| BootImageError::Overflow { what: "eh_len" })?;
+            let eh_len = u32::try_from(parts.lsda.unwrap_or(eh_scratch.len()))
+                .map_err(|_| BootImageError::Overflow { what: "eh_len" })?;
             if code_len > 0 && eh_len > 0 {
                 dst.span = Some(UnwindSpanEntry {
                     code_lo_off: code_off,
@@ -1356,7 +1602,11 @@ fn build_image_with_cx(
     for gi in code_order {
         let Some(span) = destinations.get(gi?).ok_or_else(bad_group)?.span else { continue };
         if unwind_spans.len() >= MOST_UNWIND_SPANS {
-            return Err(BootImageError::LimitExceeded { what: "unwind_spans", count: unwind_spans.len() + 1, cap: MOST_UNWIND_SPANS });
+            return Err(BootImageError::LimitExceeded {
+                what: "unwind_spans",
+                count: unwind_spans.len() + 1,
+                cap: MOST_UNWIND_SPANS,
+            });
         }
         {
             unwind_spans.push(span);
@@ -1371,7 +1621,8 @@ fn build_image_with_cx(
             opt_entries.push((s.symbol, s.record_id));
         }
     }
-    let opt_slot_count = u32::try_from(opt_entries.len()).map_err(|_| BootImageError::Overflow { what: "opt_slot_count" })?;
+    let opt_slot_count = u32::try_from(opt_entries.len())
+        .map_err(|_| BootImageError::Overflow { what: "opt_slot_count" })?;
     let opt_digest = opt_digest_of(&mut opt_entries);
     let has_opt_slots = opt_slot_count > 0;
 
@@ -1380,7 +1631,9 @@ fn build_image_with_cx(
         | (if closed_prefix { FLAG_CLOSED_PREFIX } else { 0 })
         | (if has_opt_slots { FLAG_OPT_PROMOTED } else { 0 });
 
-    let to_u32 = |v: usize, what: &'static str| u32::try_from(v).map_err(|_| BootImageError::Overflow { what });
+    let to_u32 = |v: usize, what: &'static str| {
+        u32::try_from(v).map_err(|_| BootImageError::Overflow { what })
+    };
     let meta_words: [u32; 24] = [
         geometry.page_size,
         geometry.area_start,
@@ -1517,12 +1770,18 @@ fn build_image_with_cx(
         pad8(out, start_pos);
     }
 
-    let total_len = out.len().checked_sub(start_pos).ok_or_else(|| BootImageError::BadSection { what: "image start" })?;
+    let total_len = out
+        .len()
+        .checked_sub(start_pos)
+        .ok_or_else(|| BootImageError::BadSection { what: "image start" })?;
     if total_len > MOST_IMAGE_BYTES {
         out.truncate(start_pos);
         return Err(BootImageError::Oversized { len: total_len });
     }
-    let bytes = out.as_mut_slice().get_mut(start_pos..).ok_or_else(|| BootImageError::BadSection { what: "image start" })?;
+    let bytes = out
+        .as_mut_slice()
+        .get_mut(start_pos..)
+        .ok_or_else(|| BootImageError::BadSection { what: "image start" })?;
     let sealed = if let Some((par, _)) = workers {
         blaze_launch_rt::bzex::seal_image_with(bytes, |jobs| {
             // CxPar assigns contiguous ranges. Separate the code and RO slabs.
@@ -1557,9 +1816,13 @@ impl<'a> SlabCursor<'a> {
         if len == 0 {
             return Ok(&mut []);
         }
-        let off = usize::try_from(off).map_err(|_| BootImageError::Overflow { what: "slab offset" })?;
-        let gap = off.checked_sub(self.offset).ok_or_else(|| BootImageError::BadSection { what: "overlapping slab rows" })?;
-        let tail = core::mem::take(&mut self.rest).get_mut(gap..)
+        let off =
+            usize::try_from(off).map_err(|_| BootImageError::Overflow { what: "slab offset" })?;
+        let gap = off
+            .checked_sub(self.offset)
+            .ok_or_else(|| BootImageError::BadSection { what: "overlapping slab rows" })?;
+        let tail = core::mem::take(&mut self.rest)
+            .get_mut(gap..)
             .filter(|tail| len <= tail.len())
             .ok_or_else(|| BootImageError::BadSection { what: "slab row out of range" })?;
         let (row, rest) = tail.split_at_mut(len);
@@ -1576,7 +1839,6 @@ fn place_rows<T: Send>(
     workers: Option<&Workers<'_>>,
     place: impl Fn(usize, &mut T, &mut Vec<u8>) -> Result<(), BootImageError> + Sync,
 ) -> Result<(), BootImageError> {
-
     let run = |start: usize, chunk: &mut [T]| {
         let mut scratch = Vec::new();
         for (i, row) in chunk.iter_mut().enumerate() {
@@ -1656,7 +1918,6 @@ fn collect_outside(
     statics: &SymbolIndices,
     table: &mut OutsideTable<'_>,
 ) -> Result<(), BootImageError> {
-
     fn visit<'a>(
         target: Target,
         name: impl FnOnce(CodeSymbol) -> Option<&'a str>,
@@ -1671,8 +1932,11 @@ fn collect_outside(
         let weak = target.space == Space::WeakOutside;
         if let Some(&idx) = table.map.get(&sym) {
             if !weak {
-                let i = usize::try_from(idx).map_err(|_| BootImageError::Overflow { what: "outside index" })?;
-                let row = table.list.get_mut(i).ok_or_else(|| BootImageError::BadSection { what: "outside index out of range" })?;
+                let i = usize::try_from(idx)
+                    .map_err(|_| BootImageError::Overflow { what: "outside index" })?;
+                let row = table.list.get_mut(i).ok_or_else(|| BootImageError::BadSection {
+                    what: "outside index out of range",
+                })?;
                 row.weak = false;
             }
             return Ok(());
@@ -1681,7 +1945,11 @@ fn collect_outside(
             return Err(BootImageError::MissingOutsideName { symbol: sym });
         };
         if table.list.len() >= MOST_OUTSIDE {
-            return Err(BootImageError::LimitExceeded { what: "outside", count: table.list.len() + 1, cap: MOST_OUTSIDE });
+            return Err(BootImageError::LimitExceeded {
+                what: "outside",
+                count: table.list.len() + 1,
+                cap: MOST_OUTSIDE,
+            });
         }
         if table.text.len().saturating_add(name.len()) > MOST_OUTSIDE_TEXT {
             return Err(BootImageError::LimitExceeded {
@@ -1690,9 +1958,12 @@ fn collect_outside(
                 cap: MOST_OUTSIDE_TEXT,
             });
         }
-        let name_off = u32::try_from(table.text.len()).map_err(|_| BootImageError::Overflow { what: "outside_text off" })?;
-        let name_len = u32::try_from(name.len()).map_err(|_| BootImageError::Overflow { what: "outside_text len" })?;
-        let idx = u32::try_from(table.list.len()).map_err(|_| BootImageError::Overflow { what: "outside index" })?;
+        let name_off = u32::try_from(table.text.len())
+            .map_err(|_| BootImageError::Overflow { what: "outside_text off" })?;
+        let name_len = u32::try_from(name.len())
+            .map_err(|_| BootImageError::Overflow { what: "outside_text len" })?;
+        let idx = u32::try_from(table.list.len())
+            .map_err(|_| BootImageError::Overflow { what: "outside index" })?;
         table.text.extend_from_slice(name.as_bytes());
         table.list.push(OutsideEntry { symbol: sym, name_off, name_len, weak });
         table.map.insert(sym, idx);
@@ -1707,7 +1978,8 @@ fn collect_outside(
         for w in 0..datum.words() {
             let index = datum.word(w).target;
             if index != OWN_DATUM {
-                let i = usize::try_from(index).map_err(|_| BootImageError::Overflow { what: "datum target" })?;
+                let i = usize::try_from(index)
+                    .map_err(|_| BootImageError::Overflow { what: "datum target" })?;
                 visit(datum.target(i), |sym| datum.name(sym), slots, statics, table)?;
             }
         }
@@ -1719,7 +1991,8 @@ fn collect_outside(
         let words = (0..view.words()).map(|i| view.word(i).target);
         for index in relocs.chain(words) {
             if !matches!(index, OWN_CODE | OWN_RELRO) {
-                let i = usize::try_from(index).map_err(|_| BootImageError::Overflow { what: "code target" })?;
+                let i = usize::try_from(index)
+                    .map_err(|_| BootImageError::Overflow { what: "code target" })?;
                 visit(view.target(i), |sym| view.name(sym), slots, statics, table)?;
             }
         }
@@ -1739,7 +2012,10 @@ struct BuildBinder<'b> {
 
 impl BuildBinder<'_> {
     fn outside_index(&self, symbol: [u8; 32]) -> Result<u32, BootImageError> {
-        self.outside_map.get(&symbol).copied().ok_or_else(|| BootImageError::MissingOutsideName { symbol })
+        self.outside_map
+            .get(&symbol)
+            .copied()
+            .ok_or_else(|| BootImageError::MissingOutsideName { symbol })
     }
 
     fn fix_for_value(&self, target: Target) -> Result<(FixKind, u32), BootImageError> {
@@ -1749,8 +2025,12 @@ impl BuildBinder<'_> {
                 let Some(&st_idx) = self.static_map.get(&target.symbol.0) else {
                     return Err(BootImageError::MissingStatic { symbol: target.symbol.0 });
                 };
-                let st_usize = usize::try_from(st_idx).map_err(|_| BootImageError::Overflow { what: "st_idx" })?;
-                let st = *self.static_list.get(st_usize).ok_or_else(|| BootImageError::MissingStatic { symbol: target.symbol.0 })?;
+                let st_usize = usize::try_from(st_idx)
+                    .map_err(|_| BootImageError::Overflow { what: "st_idx" })?;
+                let st = *self
+                    .static_list
+                    .get(st_usize)
+                    .ok_or_else(|| BootImageError::MissingStatic { symbol: target.symbol.0 })?;
                 Ok(match st.room {
                     Slab::Area => (FixKind::CodeBase, 0),
                     Slab::Data => (FixKind::DataBase, 0),
@@ -1761,8 +2041,12 @@ impl BuildBinder<'_> {
                     return Ok((FixKind::CodeBase, 0));
                 }
                 if let Some(&st_idx) = self.static_map.get(&target.symbol.0) {
-                    let st_usize = usize::try_from(st_idx).map_err(|_| BootImageError::Overflow { what: "st_idx" })?;
-                    let st = *self.static_list.get(st_usize).ok_or_else(|| BootImageError::MissingStatic { symbol: target.symbol.0 })?;
+                    let st_usize = usize::try_from(st_idx)
+                        .map_err(|_| BootImageError::Overflow { what: "st_idx" })?;
+                    let st = *self
+                        .static_list
+                        .get(st_usize)
+                        .ok_or_else(|| BootImageError::MissingStatic { symbol: target.symbol.0 })?;
                     return Ok(match st.room {
                         Slab::Area => (FixKind::CodeBase, 0),
                         Slab::Data => (FixKind::DataBase, 0),
@@ -1771,7 +2055,10 @@ impl BuildBinder<'_> {
                 let idx = self.outside_index(target.symbol.0)?;
                 Ok((FixKind::Outside, idx))
             }
-            Space::Tls => Err(BootImageError::UnsupportedTarget { symbol: target.symbol.0, space: Space::Tls }),
+            Space::Tls => Err(BootImageError::UnsupportedTarget {
+                symbol: target.symbol.0,
+                space: Space::Tls,
+            }),
         }
     }
 
@@ -1790,17 +2077,32 @@ impl Words for BuildBinder<'_> {
         match target.space {
             Space::Func => {
                 let Some(&slot) = self.slot_map.get(&target.symbol.0) else {
-                    return Err(self.fail(target, BootImageError::MissingRecord { symbol: target.symbol.0 }));
+                    return Err(self
+                        .fail(target, BootImageError::MissingRecord { symbol: target.symbol.0 }));
                 };
-                Ok(if call { self.geometry.slot_word_off(slot) } else { self.geometry.address_word_off(slot) })
+                Ok(if call {
+                    self.geometry.slot_word_off(slot)
+                } else {
+                    self.geometry.address_word_off(slot)
+                })
             }
             Space::Outside | Space::WeakOutside => {
                 if let Some(&slot) = self.slot_map.get(&target.symbol.0) {
-                    return Ok(if call { self.geometry.slot_word_off(slot) } else { self.geometry.address_word_off(slot) });
+                    return Ok(if call {
+                        self.geometry.slot_word_off(slot)
+                    } else {
+                        self.geometry.address_word_off(slot)
+                    });
                 }
                 if let Some(&st_idx) = self.static_map.get(&target.symbol.0) {
                     if call {
-                        return Err(self.fail(target, BootImageError::UnsupportedTarget { symbol: target.symbol.0, space: target.space }));
+                        return Err(self.fail(
+                            target,
+                            BootImageError::UnsupportedTarget {
+                                symbol: target.symbol.0,
+                                space: target.space,
+                            },
+                        ));
                     }
                     return Ok(self.geometry.static_word_off(st_idx));
                 }
@@ -1812,19 +2114,22 @@ impl Words for BuildBinder<'_> {
             }
             Space::Static | Space::Vtable if !call => {
                 let Some(&st_idx) = self.static_map.get(&target.symbol.0) else {
-                    return Err(self.fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
+                    return Err(self
+                        .fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
                 };
                 Ok(self.geometry.static_word_off(st_idx))
             }
             Space::Tls if !call => {
                 let Some(&word_off) = self.tls_var_map.get(&target.symbol.0) else {
-                    return Err(self.fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
+                    return Err(self
+                        .fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
                 };
                 Ok(u64::from(self.geometry.area_start) + u64::from(word_off))
             }
-            Space::Static | Space::Vtable | Space::Tls => {
-                Err(self.fail(target, BootImageError::UnsupportedTarget { symbol: target.symbol.0, space: target.space }))
-            }
+            Space::Static | Space::Vtable | Space::Tls => Err(self.fail(
+                target,
+                BootImageError::UnsupportedTarget { symbol: target.symbol.0, space: target.space },
+            )),
         }
     }
 
@@ -1832,7 +2137,8 @@ impl Words for BuildBinder<'_> {
         match target.space {
             Space::Func => {
                 let Some(&slot) = self.slot_map.get(&target.symbol.0) else {
-                    return Err(self.fail(target, BootImageError::MissingRecord { symbol: target.symbol.0 }));
+                    return Err(self
+                        .fail(target, BootImageError::MissingRecord { symbol: target.symbol.0 }));
                 };
                 Ok(self.geometry.thunk_off(slot))
             }
@@ -1841,8 +2147,13 @@ impl Words for BuildBinder<'_> {
                     return Ok(self.geometry.thunk_off(slot));
                 }
                 if let Some(&st_idx) = self.static_map.get(&target.symbol.0) {
-                    let Some(st) = usize::try_from(st_idx).ok().and_then(|i| self.static_list.get(i)).copied() else {
-                        return Err(self.fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
+                    let Some(st) =
+                        usize::try_from(st_idx).ok().and_then(|i| self.static_list.get(i)).copied()
+                    else {
+                        return Err(self.fail(
+                            target,
+                            BootImageError::MissingStatic { symbol: target.symbol.0 },
+                        ));
                     };
                     return Ok(match st.room {
                         Slab::Area => u64::from(self.geometry.area_start) + u64::from(st.off),
@@ -1856,19 +2167,24 @@ impl Words for BuildBinder<'_> {
             }
             Space::Static | Space::Vtable => {
                 let Some(&st_idx) = self.static_map.get(&target.symbol.0) else {
-                    return Err(self.fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
+                    return Err(self
+                        .fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
                 };
-                let Some(st) = usize::try_from(st_idx).ok().and_then(|i| self.static_list.get(i)).copied() else {
-                    return Err(self.fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
+                let Some(st) =
+                    usize::try_from(st_idx).ok().and_then(|i| self.static_list.get(i)).copied()
+                else {
+                    return Err(self
+                        .fail(target, BootImageError::MissingStatic { symbol: target.symbol.0 }));
                 };
                 Ok(match st.room {
                     Slab::Area => u64::from(self.geometry.area_start) + u64::from(st.off),
                     Slab::Data => u64::from(st.off),
                 })
             }
-            Space::Tls => {
-                Err(self.fail(target, BootImageError::UnsupportedTarget { symbol: target.symbol.0, space: Space::Tls }))
-            }
+            Space::Tls => Err(self.fail(
+                target,
+                BootImageError::UnsupportedTarget { symbol: target.symbol.0, space: Space::Tls },
+            )),
         }
     }
 }
@@ -1901,12 +2217,8 @@ pub(crate) fn standing(
     mut named: impl Iterator<Item = Symbol>,
 ) -> bool {
     let descriptor = blaze_ladder::symbols::tls_desc_symbol().0;
-    let mut own = {
-        Set::with_capacity_and_hasher(
-            data.len().min(MOST_STATICS),
-            BuildKeyHasher::default()
-        )
-    };
+    let mut own =
+        { Set::with_capacity_and_hasher(data.len().min(MOST_STATICS), BuildKeyHasher::default()) };
     for datum in data {
         own.insert(datum.symbol.0);
     }
@@ -1956,11 +2268,16 @@ pub(crate) fn build_from_groups_with_opt<'g, F: Front, I: Iterator<Item = Group<
     closed_prefix: bool,
     out: &mut CapVec<u8>,
 ) -> Result<BootImageBuild, BootImageError> {
-    let rows = groups.map(|g| (g.code, g.data.iter().copied(), g.named.iter().copied(), core::iter::once(g.values)));
+    let rows = groups.map(|g| {
+        (g.code, g.data.iter().copied(), g.named.iter().copied(), core::iter::once(g.values))
+    });
     build_admitted(head, rows, front, store, opt, no_tierup, geometry, closed_prefix, out)
 }
 
-#[expect(clippy::too_many_arguments, reason = "closed-prefix image builder with optional opt record overrides")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "closed-prefix image builder with optional opt record overrides"
+)]
 pub(crate) fn build_from_today_groups_with_opt<F: Front>(
     head: StartHead,
     groups: &[TodayGroup<'_>],
@@ -2005,24 +2322,35 @@ where
     for (code, data, mut named, chunks) in groups {
         let mut baseline = None;
         let mut datums = { Vec::with_capacity(data.len().min(MOST_STATICS)) };
-        let mut missing = if standing(|sym| available.contains_key(sym), data.clone(), named.clone()) {
-            crate::run_bytes::admit_code(code, front, store, |bytes, _, entry| {
-                baseline = Some((bytes, entry.bytes(), entry.proof()));
-                Ok(())
-            }).map_err(BootImageError::admission)?
-        } else {
-            Some(BootImageMissReason::MissingDatum)
-        };
+        let mut missing =
+            if standing(|sym| available.contains_key(sym), data.clone(), named.clone()) {
+                crate::run_bytes::admit_code(code, front, store, |bytes, _, entry| {
+                    baseline = Some((bytes, entry.bytes(), entry.proof()));
+                    Ok(())
+                })
+                .map_err(BootImageError::admission)?
+            } else {
+                Some(BootImageMissReason::MissingDatum)
+            };
         if missing.is_none() {
             for datum in data {
-                missing = admit_record(datum.symbol, datum.record, None, front, store, &mut vtables, |bytes, _| {
-                    {
-                        let mut owned = Vec::with_capacity(bytes.len());
-                        owned.extend_from_slice(bytes);
-                        datums.push((datum.symbol.0, owned));
-                    }
-                    Ok(())
-                }).map_err(BootImageError::admission)?;
+                missing = admit_record(
+                    datum.symbol,
+                    datum.record,
+                    None,
+                    front,
+                    store,
+                    &mut vtables,
+                    |bytes, _| {
+                        {
+                            let mut owned = Vec::with_capacity(bytes.len());
+                            owned.extend_from_slice(bytes);
+                            datums.push((datum.symbol.0, owned));
+                        }
+                        Ok(())
+                    },
+                )
+                .map_err(BootImageError::admission)?;
                 if missing.is_some() {
                     break;
                 }
@@ -2033,11 +2361,14 @@ where
             result.first_omission.get_or_insert(reason);
             continue;
         }
-        let (code_bytes, entry, proof) = baseline.ok_or_else(|| BootImageError::BadSection { what: "admitted code without entry" })?;
+        let (code_bytes, entry, proof) = baseline
+            .ok_or_else(|| BootImageError::BadSection { what: "admitted code without entry" })?;
         for (symbol, _) in datums.iter() {
             available.insert(*symbol, ());
         }
-        { symbols.insert(code.symbol.0, code); }
+        {
+            symbols.insert(code.symbol.0, code);
+        }
         let mut values = Vec::new();
         for chunk in chunks {
             values.extend_from_slice(chunk);
@@ -2078,7 +2409,9 @@ where
     let mut inputs = { Vec::with_capacity(staged.len()) };
     let symbols = &symbols;
     for (sg, &(from, to)) in staged.iter().zip(datum_spans.iter()) {
-        let datums = flat_datums.get(from..to).ok_or_else(|| BootImageError::BadSection { what: "datum span out of range" })?;
+        let datums = flat_datums
+            .get(from..to)
+            .ok_or_else(|| BootImageError::BadSection { what: "datum span out of range" })?;
         let mut input = GroupInput {
             symbol: sg.symbol,
             record_id: sg.record_id,
@@ -2093,20 +2426,32 @@ where
         // A declaration introduced by optimized code alone is insufficient.
         let promoted = opt.and_then(|map| map.get(&sg.symbol)).filter(|promoted| {
             symbols.get(&sg.symbol) == Some(&promoted.baseline)
-                && promoted.inlined.iter().all(|(s, key)| symbols.get(s).map_or(false, |r| r.key.0.0 == *key))
+                && promoted
+                    .inlined
+                    .iter()
+                    .all(|(s, key)| symbols.get(s).map_or(false, |r| r.key.0.0 == *key))
         });
         if let Some(promoted) = promoted {
             let view = blaze_tier::record::read_preverified(promoted.code_bytes)
                 .map_err(|why| BootImageError::DecodeCode { symbol: sg.symbol, why })?;
-            let cold = if crate::run_parent::opt_functions_known(&view, |target| symbols.contains_key(&target.0)) {
+            let cold = if crate::run_parent::opt_functions_known(&view, |target| {
+                symbols.contains_key(&target.0)
+            }) {
                 None
             } else {
-                Some(crate::run_bytes::staged_functions(front, sg.symbol, sg.entry, sg.proof)
-                    .map_err(BootImageError::admission)?)
+                Some(
+                    crate::run_bytes::staged_functions(front, sg.symbol, sg.entry, sg.proof)
+                        .map_err(BootImageError::admission)?,
+                )
             };
             if let Some(names_tls_desc) = admitted_opt(
-                sg.symbol, promoted, head.personality.is_some(),
-                |target| symbols.contains_key(&target.0) || cold.as_ref().map_or(false, |set| set.contains(&target.0)),
+                sg.symbol,
+                promoted,
+                head.personality.is_some(),
+                |target| {
+                    symbols.contains_key(&target.0)
+                        || cold.as_ref().map_or(false, |set| set.contains(&target.0))
+                },
                 &available,
             )? {
                 input.record_id = promoted.record_id;
@@ -2142,10 +2487,14 @@ pub(crate) fn admitted_opt(
         function_known,
         |target| available.contains_key(&target.0),
         |target| names_tls_desc |= target.0 == descriptor,
-    ).map_err(|why| BootImageError::DecodeCode { symbol, why })? else {
+    )
+    .map_err(|why| BootImageError::DecodeCode { symbol, why })?
+    else {
         return Ok(None);
     };
-    if !has_personality && view.unwind().map_err(|why| BootImageError::Unwind { symbol, why })?.lands() {
+    if !has_personality
+        && view.unwind().map_err(|why| BootImageError::Unwind { symbol, why })?.lands()
+    {
         return Ok(None);
     }
     if view.position_slots().checked_mul(4) != Some(promoted.values.len()) {
@@ -2245,7 +2594,8 @@ fn load_extent(
     let Some(held) = lent.get(&keys.record).map_err(BootImageError::Cas)? else {
         return Ok(None);
     };
-    if held.tag != ReservedTag::Image.tag() || (held.bytes.len() as u64) != extent.len
+    if held.tag != ReservedTag::Image.tag()
+        || (held.bytes.len() as u64) != extent.len
         || blaze_launch_rt::bzex::record_id(held.bytes) != extent.id.0
     {
         return Err(BootImageError::DigestMismatch);
@@ -2281,16 +2631,21 @@ pub(crate) fn save_record(
     let table = ExtentEntry { extent, startup: true }.encode();
     let contract = &key.0.0;
     let header = UnifiedExtentManifest::encode(
-        ExtentManifestMode::LocalStore, ManifestRole::BootImage, contract, &table,
-    ).map_err(BootImageError::Manifest)?;
-    let manifest = CasKey(ContentId(ManifestHeader::parse(&header)
-        .map_err(BootImageError::Manifest)?.root));
+        ExtentManifestMode::LocalStore,
+        ManifestRole::BootImage,
+        contract,
+        &table,
+    )
+    .map_err(BootImageError::Manifest)?;
+    let manifest =
+        CasKey(ContentId(ManifestHeader::parse(&header).map_err(BootImageError::Manifest)?.root));
     let tag = ReservedTag::Image.tag();
     // The command commits the image, its pointer and its roots together. Keep
     // that commit durable even when this store opened for derived caches.
     lent.set_commit_durability(blaze_cas::plain::CommitDurability::Full);
     lent.put(&backing, Namespace::LOCAL, tag, bytes).map_err(BootImageError::Cas)?;
-    lent.put_parts(&manifest, Namespace::LOCAL, tag, &[&header, contract, &table]).map_err(BootImageError::Cas)?;
+    lent.put_parts(&manifest, Namespace::LOCAL, tag, &[&header, contract, &table])
+        .map_err(BootImageError::Cas)?;
     lent.point(tag, &ptr, &manifest).map_err(BootImageError::Cas)?;
     Ok(ImageKeys { pointer: ptr, manifest, record: backing })
 }
@@ -2374,7 +2729,7 @@ pub(crate) fn load_warm_image<'m>(
         return Ok(None);
     }
     let Some((ptr, rec, frontier)) = load_bin_frontier(lent, record)? else { return Ok(None) };
-    materialize_record( records_dir, record, bytes)?;
+    materialize_record(records_dir, record, bytes)?;
     let root = WarmRoot { root_id: key.root_id(), keys: keys.with_companion(ptr, rec) };
     Ok(Some(WarmImage { view, frontier, record, root }))
 }
@@ -2388,7 +2743,7 @@ pub(crate) fn save_warm_image(
 ) -> Result<(CasKey, WarmRoot), BootImageError> {
     let keys = save_cas(lent, key, bytes)?;
     let (ptr, rec) = save_bin_frontier(lent, keys.record, frontier)?;
-    materialize_record( records_dir, keys.record, bytes)?;
+    materialize_record(records_dir, keys.record, bytes)?;
     Ok((keys.record, WarmRoot { root_id: key.root_id(), keys: keys.with_companion(ptr, rec) }))
 }
 
@@ -2456,14 +2811,14 @@ pub(crate) fn materialize_record(
     bytes: &[u8],
 ) -> Result<(), BootImageError> {
     let path = record_path(record);
-    if let Some(mapping) = mapped_record( records_dir, &path, bytes.len() as u64)? {
+    if let Some(mapping) = mapped_record(records_dir, &path, bytes.len() as u64)? {
         // An intact header does not certify the code pages under this name.
         if mapping.bytes() != bytes {
             return Err(BootImageError::DigestMismatch);
         }
         blaze_launch_rt::bzex::image_header(bytes).map_err(BootImageError::from_bzex)?;
     } else {
-        publish_record( records_dir, &path, bytes)?;
+        publish_record(records_dir, &path, bytes)?;
     }
     Ok(())
 }
@@ -2481,21 +2836,27 @@ pub(crate) fn find_and_materialize(
         Err(reason) => return Ok(Err(reason)),
     };
     let path = record_path(keys.record);
-    if let Some(mapping) = mapped_record( records_dir, &path, extent.len)? {
+    if let Some(mapping) = mapped_record(records_dir, &path, extent.len)? {
         return Ok(Ok((keys, mapping)));
     }
     let Some((_, bytes)) = load_extent(lent, keys, extent)? else {
         return Ok(Err(BootImageMissReason::MissingExtent));
     };
-    publish_record( records_dir, &path, bytes)?;
-    let Some(mapping) = mapped_record( records_dir, &path, extent.len)? else {
-        return Err(BootImageError::BadSection { what: "missing or invalid boot extent after publication" });
+    publish_record(records_dir, &path, bytes)?;
+    let Some(mapping) = mapped_record(records_dir, &path, extent.len)? else {
+        return Err(BootImageError::BadSection {
+            what: "missing or invalid boot extent after publication",
+        });
     };
     Ok(Ok((keys, mapping)))
 }
 
 /// Authenticate the standalone launcher ABI and bundle scope in one pass.
-pub(crate) fn set_bundle_flags(bytes: &mut [u8], form: EntryForm, hot: bool) -> Result<(), BootImageError> {
+pub(crate) fn set_bundle_flags(
+    bytes: &mut [u8],
+    form: EntryForm,
+    hot: bool,
+) -> Result<(), BootImageError> {
     let entry_flag = match form {
         EntryForm::CMain => blaze_launch::BUNDLE_C_MAIN_IMAGE_FLAG,
         EntryForm::Hosted => blaze_launch::BUNDLE_HOSTED_IMAGE_FLAG,
@@ -2513,25 +2874,26 @@ fn read_u32(bytes: &[u8], at: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        BootImageBuild, BootImageError, BootImageMissReason, ByHash, CapVec, CasKey,
-        Certificate, CodeStore, CodeSymbol, ContentId, Datum, DatumInput,
-        EntryError, EntryForm, ExtentManifestMode, ExtentRef, FLAG_CLOSED_PREFIX,
-        FLAG_HAS_TLS, FLAG_OPT_PROMOTED, Front, Geometry, Group, GroupInput, HEADER_LEN,
-        ImageKey, ImageView, Isa, LentError, ManifestRole, NONE_U32, Namespace, OWN_CODE, OWN_RELRO,
-        OptOverride, ParentError, Path, ReservedTag, Row, SLOT_FLAG_NO_TIERUP,
-        SLOT_FLAG_OPT, Space, StartHead, StoreError, Symbol, Target, UnifiedExtentManifest,
-        build_from_groups_with_opt, build_image, build_image_par, find_and_materialize,
-        load_cas, manifest_target, materialize_record, probe_cas, read_record, read_u32,
-        rebase_buffers, record_file_name, record_path, save_cas,
+        BootImageBuild, BootImageError, BootImageMissReason, ByHash, CapVec, CasKey, Certificate,
+        CodeStore, CodeSymbol, ContentId, Datum, DatumInput, EntryError, EntryForm,
+        ExtentManifestMode, ExtentRef, FLAG_CLOSED_PREFIX, FLAG_HAS_TLS, FLAG_OPT_PROMOTED, Front,
+        Geometry, Group, GroupInput, HEADER_LEN, ImageKey, ImageView, Isa, LentError, ManifestRole,
+        NONE_U32, Namespace, OWN_CODE, OWN_RELRO, OptOverride, ParentError, Path, ReservedTag, Row,
+        SLOT_FLAG_NO_TIERUP, SLOT_FLAG_OPT, Space, StartHead, StoreError, Symbol, Target,
+        UnifiedExtentManifest, build_from_groups_with_opt, build_image, build_image_par,
+        find_and_materialize, load_cas, manifest_target, materialize_record, probe_cas,
+        read_record, read_u32, rebase_buffers, record_file_name, record_path, save_cas,
     };
+    use crate::run_parent::{Gate, Publication, Start};
     use blaze_code::datum::{Datum as CodeDatum, OWN_DATUM, Place as DatumPlace};
     use blaze_code::record::{PositionField, PositionPart, PositionRow, Word};
     use blaze_code::unwind::{Action, Frame as UnwindFrame, Row as UnwindRow};
     use blaze_ladder::code_records::{CodeClass, CodeKey, MemoryStore};
     use blaze_ladder::run::special::EntryLine;
     use blaze_launch::wire::RecordId;
-    use blaze_tier::record::{BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, seal};
-    use crate::run_parent::{Gate, Publication, Start};
+    use blaze_tier::record::{
+        BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, seal,
+    };
 
     fn make_test_code_record(
         callee_sym: [u8; 32],
@@ -2570,26 +2932,81 @@ mod tests {
             // [24..32]: Outside(outside_name)
             // [32..40]: position slot (u32 line + u32 col)
             rec.relro.resize(40, 0);
-            let t_callee = rec.target(Target { space: Space::Func, symbol: CodeSymbol(callee_sym) });
-            let t_static = rec.target(Target { space: Space::Static, symbol: CodeSymbol(static_sym) });
+            let t_callee =
+                rec.target(Target { space: Space::Func, symbol: CodeSymbol(callee_sym) });
+            let t_static =
+                rec.target(Target { space: Space::Static, symbol: CodeSymbol(static_sym) });
             let t_outside = rec.outside(outside_name);
-            rec.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: t_callee, addend: 0 });
-            rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: t_callee, addend: 0 });
-            rec.relocs.push(Reloc { at: 20, in_relro: false, kind: RelocKind::GotPage21, target: t_static, addend: 0 });
-            rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPageOff12, target: t_static, addend: 0 });
-            rec.relocs.push(Reloc { at: 28, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend: 0 });
-            rec.relocs.push(Reloc { at: 32, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: OWN_RELRO, addend: 0 });
+            rec.relocs.push(Reloc {
+                at: 8,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: t_callee,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 12,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: t_callee,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 20,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: t_static,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 24,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: t_static,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 28,
+                in_relro: false,
+                kind: RelocKind::Page21,
+                target: OWN_RELRO,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 32,
+                in_relro: false,
+                kind: RelocKind::PageOff12 { scale: 0 },
+                target: OWN_RELRO,
+                addend: 0,
+            });
             rec.words.push(Word { at: 0, target: OWN_CODE, addend: 4 });
             rec.words.push(Word { at: 8, target: t_callee, addend: 0 });
             rec.words.push(Word { at: 16, target: t_static, addend: 8 });
             rec.words.push(Word { at: 24, target: t_outside, addend: 0 });
             if with_position {
-                rec.position_slots.push(PositionRow { part: PositionPart::Relro, at: 32, item: 7, site: 1, field: PositionField::Line });
-                rec.position_slots.push(PositionRow { part: PositionPart::Relro, at: 36, item: 7, site: 1, field: PositionField::Col });
+                rec.position_slots.push(PositionRow {
+                    part: PositionPart::Relro,
+                    at: 32,
+                    item: 7,
+                    site: 1,
+                    field: PositionField::Line,
+                });
+                rec.position_slots.push(PositionRow {
+                    part: PositionPart::Relro,
+                    at: 36,
+                    item: 7,
+                    site: 1,
+                    field: PositionField::Col,
+                });
             }
             if with_unwind {
                 rec.unwind_frame = Some(UnwindFrame::PLAIN);
-                rec.unwind.push(UnwindRow { start: 8, len: 12, landing: 36, action: Action::Cleanup });
+                rec.unwind.push(UnwindRow {
+                    start: 8,
+                    len: 12,
+                    landing: 36,
+                    action: Action::Cleanup,
+                });
             }
         }
         declare(&mut rec, &BasicDeclares).expect("declared code record");
@@ -2601,12 +3018,10 @@ mod tests {
         match place {
             DatumPlace::Zeroed { .. } => {}
             DatumPlace::ReadOnly | DatumPlace::Writable => {
-                {
-                    d.bytes.resize(16, 0);
-                    let t_fn = d.target(Target { space: Space::Func, symbol: CodeSymbol(fn_sym) });
-                    d.words.push(Word { at: 0, target: OWN_DATUM, addend: 8 });
-                    d.words.push(Word { at: 8, target: t_fn, addend: 0 });
-                }
+                d.bytes.resize(16, 0);
+                let t_fn = d.target(Target { space: Space::Func, symbol: CodeSymbol(fn_sym) });
+                d.words.push(Word { at: 0, target: OWN_DATUM, addend: 8 });
+                d.words.push(Word { at: 8, target: t_fn, addend: 0 });
             }
         }
         let mut out = Vec::new();
@@ -2625,7 +3040,11 @@ mod tests {
         encoded(&seal(rec).expect("seal inline data record"))
     }
 
-    fn test_group<'a>(symbol: [u8; 32], code_bytes: &'a [u8], datums: &'a [DatumInput<'a>]) -> GroupInput<'a> {
+    fn test_group<'a>(
+        symbol: [u8; 32],
+        code_bytes: &'a [u8],
+        datums: &'a [DatumInput<'a>],
+    ) -> GroupInput<'a> {
         GroupInput {
             symbol,
             record_id: *blake3::hash(code_bytes).as_bytes(),
@@ -2651,7 +3070,10 @@ mod tests {
         let datums = [DatumInput { symbol: rw, bytes: &data }];
         let groups = [
             test_group(cold, leaf.as_slice(), &[]),
-            GroupInput { names_tls_desc: true, ..test_group(caller_symbol, caller.as_slice(), &datums) },
+            GroupInput {
+                names_tls_desc: true,
+                ..test_group(caller_symbol, caller.as_slice(), &datums)
+            },
             test_group(entry, leaf.as_slice(), &[]),
         ];
         let head = StartHead {
@@ -2678,7 +3100,8 @@ mod tests {
         let base = 0x1_0000_0000u64;
         let mut area = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
         let area = area.as_mut_slice();
-        rebase_buffers(&view, base, 0, &[0x2000], area, &mut [0; 16]).expect("rebase ordered image");
+        rebase_buffers(&view, base, 0, &[0x2000], area, &mut [0; 16])
+            .expect("rebase ordered image");
         // Input order: a 20-byte leaf, a 40-byte caller, then a 20-byte leaf.
         for (i, (slot, group, off)) in [(3, 0, 0), (4, 1, 32), (0, 2, 80)].into_iter().enumerate() {
             let row = view.slot(slot);
@@ -2700,7 +3123,8 @@ mod tests {
     #[test]
     fn inline_rodata_preserves_raw_unwind_ranges_and_aligns_the_next_entry() {
         let code = inline_rodata_record();
-        let groups = [test_group([1; 32], code.as_slice(), &[]), test_group([2; 32], code.as_slice(), &[])];
+        let groups =
+            [test_group([1; 32], code.as_slice(), &[]), test_group([2; 32], code.as_slice(), &[])];
         let head = StartHead {
             line: EntryLine { form: EntryForm::CMain, symbol: CodeSymbol(groups[0].symbol) },
             personality: None,
@@ -2801,30 +3225,39 @@ mod tests {
         let zeros = [DatumInput { symbol: rw, bytes: &zero }];
         let zeroed_only = [test_group(entry, read.as_slice(), &zeros)];
         for requested in [1, 2, 4] {
-                let par = crate::store::CxPar::with_workers(core::num::NonZeroU32::new(requested).expect("worker count"));
-                let width = par.workers();
-                let workers = (par, shared);
-                let mut attempted = [false; 4];
-                let failed = super::place_rows(&mut attempted, Some(&workers), |i, seen, _| {
-                    *seen = true;
-                    Err(BootImageError::MissingOutsideName { symbol: [u8::try_from(i).expect("row index"); 32] })
-                });
-                match failed.unwrap_err() {
-                    BootImageError::MissingOutsideName { symbol } => assert_eq!(symbol, [0; 32]),
-                    other => panic!("unexpected placement failure: {other:?}"),
-                }
-                assert_eq!(attempted, [true, width >= 4, width >= 2, width >= 4]);
-                let mut parallel = Vec::new();
-                build_image_par(head, &groups, geom, false, &mut parallel).expect("parallel image");
-                assert_eq!(parallel.as_slice(), serial.as_slice(), "{width} workers");
-                for subset in [&groups[..0], &groups[..1], &zeroed_only[..]] {
-                    let mut expected = Vec::new();
-                    build_image(head, subset, geom, true, &mut expected).expect("serial prefix");
-                    parallel.clear();
-                    build_image_par(head, subset, geom, true, &mut parallel).expect("parallel prefix");
-                    assert_eq!(parallel.as_slice(), expected.as_slice(), "{width} workers, {} groups", subset.len());
-                    ImageView::verify(&parallel).expect("verify sparse prefix");
-                }
+            let par = crate::store::CxPar::with_workers(
+                core::num::NonZeroU32::new(requested).expect("worker count"),
+            );
+            let width = par.workers();
+            let workers = (par, shared);
+            let mut attempted = [false; 4];
+            let failed = super::place_rows(&mut attempted, Some(&workers), |i, seen, _| {
+                *seen = true;
+                Err(BootImageError::MissingOutsideName {
+                    symbol: [u8::try_from(i).expect("row index"); 32],
+                })
+            });
+            match failed.unwrap_err() {
+                BootImageError::MissingOutsideName { symbol } => assert_eq!(symbol, [0; 32]),
+                other => panic!("unexpected placement failure: {other:?}"),
+            }
+            assert_eq!(attempted, [true, width >= 4, width >= 2, width >= 4]);
+            let mut parallel = Vec::new();
+            build_image_par(head, &groups, geom, false, &mut parallel).expect("parallel image");
+            assert_eq!(parallel.as_slice(), serial.as_slice(), "{width} workers");
+            for subset in [&groups[..0], &groups[..1], &zeroed_only[..]] {
+                let mut expected = Vec::new();
+                build_image(head, subset, geom, true, &mut expected).expect("serial prefix");
+                parallel.clear();
+                build_image_par(head, subset, geom, true, &mut parallel).expect("parallel prefix");
+                assert_eq!(
+                    parallel.as_slice(),
+                    expected.as_slice(),
+                    "{width} workers, {} groups",
+                    subset.len()
+                );
+                ImageView::verify(&parallel).expect("verify sparse prefix");
+            }
         }
     }
 
@@ -2835,9 +3268,21 @@ mod tests {
             rec.code.extend_from_slice(&0xd65f_03c0u32.to_le_bytes()); // ret
             rec.relro.resize(24, 0);
             let outside = rec.outside("write");
-            rec.relocs.push(Reloc { at: 0, in_relro: true, kind: RelocKind::Abs64, target: OWN_RELRO, addend: 8 });
+            rec.relocs.push(Reloc {
+                at: 0,
+                in_relro: true,
+                kind: RelocKind::Abs64,
+                target: OWN_RELRO,
+                addend: 8,
+            });
             rec.words.push(Word { at: 8, target: OWN_CODE, addend: 0 });
-            rec.relocs.push(Reloc { at: 16, in_relro: true, kind: RelocKind::Abs64, target: outside, addend: 0 });
+            rec.relocs.push(Reloc {
+                at: 16,
+                in_relro: true,
+                kind: RelocKind::Abs64,
+                target: outside,
+                addend: 0,
+            });
         }
         declare(&mut rec, &BasicDeclares).expect("declare Abs64 record");
         let bytes = encoded(&seal(rec).expect("seal Abs64 record"));
@@ -2866,7 +3311,6 @@ mod tests {
 
     #[test]
     fn round_trip_verify_determinism_and_rebase() {
-
         let entry_sym = [0x11u8; 32];
         let pers_sym = [0x22u8; 32];
         let callee_sym = [0x33u8; 32];
@@ -2928,7 +3372,10 @@ mod tests {
         assert_eq!(view.outside_count(), 1);
         assert_eq!(view.outside_name(view.outside_entry(0).expect("outside 0")), Some("write"));
         assert_eq!(view.unwind_count(), 1);
-        assert!(view.header.data_reserved_len >= view.header.data_bytes_len + 64, "zeroed static reserved without disk bytes");
+        assert!(
+            view.header.data_reserved_len >= view.header.data_bytes_len + 64,
+            "zeroed static reserved without disk bytes"
+        );
 
         // Verify rebase determinism at two arbitrary runtime bases.
         let code_base = 0x0000_0001_2000_0000u64;
@@ -2938,18 +3385,22 @@ mod tests {
         let area_1 = area_1.as_mut_slice();
         let mut data_1 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.data_bytes().len())) };
         let data_1 = data_1.as_mut_slice();
-        rebase_buffers(&view, code_base, data_base, &[write_addr], area_1, data_1).expect("rebase 1");
+        rebase_buffers(&view, code_base, data_base, &[write_addr], area_1, data_1)
+            .expect("rebase 1");
         let mut area_2 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.area_bytes().len())) };
         let area_2 = area_2.as_mut_slice();
         let mut data_2 = { CapVec::from_iter(core::iter::repeat_n(0u8, view.data_bytes().len())) };
         let data_2 = data_2.as_mut_slice();
-        rebase_buffers(&view, code_base, data_base, &[write_addr], area_2, data_2).expect("rebase 2");
+        rebase_buffers(&view, code_base, data_base, &[write_addr], area_2, data_2)
+            .expect("rebase 2");
         assert_eq!(area_1, area_2);
         assert_eq!(data_1, data_2);
 
         // Check rebased relro words directly.
         let relro_off = usize::try_from(view.slot(0).relro_off).expect("relro_off");
-        let read_u64 = |buf: &[u8], at: usize| u64::from_le_bytes(buf[at..at + 8].try_into().expect("8 bytes"));
+        let read_u64 = |buf: &[u8], at: usize| {
+            u64::from_le_bytes(buf[at..at + 8].try_into().expect("8 bytes"))
+        };
         let expected_own_code = code_base + u64::from(geom.area_start) + 4;
         let expected_callee_thunk = code_base + geom.thunk_off(2);
         let rw_static = view.static_entry(1).expect("rw static");
@@ -2980,11 +3431,11 @@ mod tests {
 
     #[test]
     fn closed_prefix_keeps_workspace_entry_stubbed() {
-
         let workspace_entry = [0xaa; 32];
         let closed_fn = [0xbb; 32];
         let closed_static = [0xcc; 32];
-        let code_bytes = make_test_code_record(workspace_entry, closed_static, "getpid", false, false);
+        let code_bytes =
+            make_test_code_record(workspace_entry, closed_static, "getpid", false, false);
         let ro_bytes = make_test_datum(DatumPlace::ReadOnly, closed_fn);
         let datums = [DatumInput { symbol: closed_static, bytes: &ro_bytes }];
         let groups = [GroupInput {
@@ -3007,14 +3458,17 @@ mod tests {
         let view = ImageView::verify(&img).expect("verified");
         assert_ne!(view.header.flags & FLAG_CLOSED_PREFIX, 0);
         assert_eq!(view.slot(0).symbol, workspace_entry);
-        assert_eq!(view.slot(0).code_off, NONE_U32, "workspace entry must remain stubbed in closed prefix");
+        assert_eq!(
+            view.slot(0).code_off,
+            NONE_U32,
+            "workspace entry must remain stubbed in closed prefix"
+        );
         assert_eq!(view.slot(1).symbol, closed_fn);
         assert_ne!(view.slot(1).code_off, NONE_U32, "closed dependency fn is pre-placed");
     }
 
     #[test]
     fn tls_image_places_descriptor_and_index_words_in_reserved_tail() {
-
         let entry_sym = [0x12u8; 32];
         let tls_sym = [0x34u8; 32];
         let mut rec = Emitted::new();
@@ -3030,8 +3484,20 @@ mod tests {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let t_tls = rec.target(Target { space: Space::Tls, symbol: CodeSymbol(tls_sym) });
-            rec.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: t_tls, addend: 0 });
-            rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: t_tls, addend: 0 });
+            rec.relocs.push(Reloc {
+                at: 8,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: t_tls,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 12,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: t_tls,
+                addend: 0,
+            });
         }
         declare(&mut rec, &BasicDeclares).expect("declared");
         let code_bytes = encoded(&seal(rec).expect("sealed"));
@@ -3071,29 +3537,62 @@ mod tests {
 
     struct DummyFront;
     impl Publication for DummyFront {
-        fn for_publication(&mut self, _: [u8; 32], _: &[u8], _: bool, _: &mut std::vec::Vec<u8>) -> Result<bool, ParentError> {
+        fn for_publication(
+            &mut self,
+            _: [u8; 32],
+            _: &[u8],
+            _: bool,
+            _: &mut std::vec::Vec<u8>,
+        ) -> Result<bool, ParentError> {
             unreachable!("image construction reads the start list's resolved position values")
         }
     }
     struct DummyStart;
     impl Start for DummyStart {
-        fn head(&self) -> StartHead { unreachable!() }
-        fn root_count(&self) -> usize { 0 }
-        fn root_row(&self, _: usize) -> (blaze_typeck::ItemKey, &[u8]) { unreachable!() }
-        fn maker_entry(&self) -> Option<blaze_typeck::ItemKey> { None }
-        fn special(&self, _: &CodeSymbol, _: &blaze_ladder::code_records::Builder, _: &mut dyn CodeStore) -> Result<Option<blaze_ladder::run::special::SpecialMade>, ParentError> {
+        fn head(&self) -> StartHead {
+            unreachable!()
+        }
+        fn root_count(&self) -> usize {
+            0
+        }
+        fn root_row(&self, _: usize) -> (blaze_typeck::ItemKey, &[u8]) {
+            unreachable!()
+        }
+        fn maker_entry(&self) -> Option<blaze_typeck::ItemKey> {
+            None
+        }
+        fn special(
+            &self,
+            _: &CodeSymbol,
+            _: &blaze_ladder::code_records::Builder,
+            _: &mut dyn CodeStore,
+        ) -> Result<Option<blaze_ladder::run::special::SpecialMade>, ParentError> {
             Ok(None)
         }
     }
     struct DummyIds;
     impl blaze_ladder::body_ids::BodyIds for DummyIds {
-        fn body_check(&self, _: blaze_typeck::ItemKey) -> Option<blaze_ladder::body_ids::BodyId<'_>> { None }
-        fn crate_fact(&self, _: blaze_typeck::ItemKey) -> Option<blaze_ladder::body_ids::Read> { None }
-        fn today(&self, _: &[u8; 32]) -> Option<[u8; 32]> { None }
-        fn class(&self, _: blaze_typeck::ItemKey) -> CodeClass { CodeClass::Program }
+        fn body_check(
+            &self,
+            _: blaze_typeck::ItemKey,
+        ) -> Option<blaze_ladder::body_ids::BodyId<'_>> {
+            None
+        }
+        fn crate_fact(&self, _: blaze_typeck::ItemKey) -> Option<blaze_ladder::body_ids::Read> {
+            None
+        }
+        fn today(&self, _: &[u8; 32]) -> Option<[u8; 32]> {
+            None
+        }
+        fn class(&self, _: blaze_typeck::ItemKey) -> CodeClass {
+            CodeClass::Program
+        }
     }
     impl Gate for DummyIds {
-        fn runnable(&self, _: blaze_typeck::ItemKey) -> Result<crate::run_ids::Runnable, crate::run_ids::NotRunnable> {
+        fn runnable(
+            &self,
+            _: blaze_typeck::ItemKey,
+        ) -> Result<crate::run_ids::Runnable, crate::run_ids::NotRunnable> {
             unreachable!()
         }
     }
@@ -3101,16 +3600,37 @@ mod tests {
     impl blaze_ladder::body_ids::Make for DummyMaker {
         type Error = blaze_ladder::run::RunError;
         type Grant = crate::code_pool::PoolGrant<crate::run_ids::Runnable>;
-        fn make(&mut self, _: &Self::Grant, _: blaze_typeck::ItemKey, _: &[u8], _: &mut blaze_ladder::body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make(
+            &mut self,
+            _: &Self::Grant,
+            _: blaze_typeck::ItemKey,
+            _: &[u8],
+            _: &mut blaze_ladder::body_ids::EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             unreachable!()
         }
-        fn make_static(&mut self, _: &Self::Grant, _: blaze_typeck::ItemKey, _: &mut blaze_ladder::body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_static(
+            &mut self,
+            _: &Self::Grant,
+            _: blaze_typeck::ItemKey,
+            _: &mut blaze_ladder::body_ids::EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             unreachable!()
         }
-        fn make_thread_local(&mut self, _: &Self::Grant, _: blaze_typeck::ItemKey, _: &mut blaze_ladder::body_ids::EntryBuffer<'_>) -> Result<(), Self::Error> {
+        fn make_thread_local(
+            &mut self,
+            _: &Self::Grant,
+            _: blaze_typeck::ItemKey,
+            _: &mut blaze_ladder::body_ids::EntryBuffer<'_>,
+        ) -> Result<(), Self::Error> {
             unreachable!()
         }
-        fn verify(&mut self, _: blaze_typeck::ItemKey, _: &[u8], _: &[u8]) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
+        fn verify(
+            &mut self,
+            _: blaze_typeck::ItemKey,
+            _: &[u8],
+            _: &[u8],
+        ) -> Result<Option<blaze_ladder::code_records::reads::Verdict>, Self::Error> {
             Ok(None)
         }
     }
@@ -3118,11 +3638,21 @@ mod tests {
         type Start = DummyStart;
         type Ids = DummyIds;
         type Maker = DummyMaker;
-        fn start(&mut self) -> Result<Self::Start, ParentError> { Ok(DummyStart) }
-        fn ids(&mut self) -> Result<Self::Ids, ParentError> { Ok(DummyIds) }
-        fn maker(&mut self, _: &Self::Start, _: &Self::Ids) -> Result<Self::Maker, ParentError> { Ok(DummyMaker) }
-        fn form(&self) -> &dyn blaze_ladder::body_ids::Form { &crate::run_bytes::RawRecordForm }
-        fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> { Ok(entry) }
+        fn start(&mut self) -> Result<Self::Start, ParentError> {
+            Ok(DummyStart)
+        }
+        fn ids(&mut self) -> Result<Self::Ids, ParentError> {
+            Ok(DummyIds)
+        }
+        fn maker(&mut self, _: &Self::Start, _: &Self::Ids) -> Result<Self::Maker, ParentError> {
+            Ok(DummyMaker)
+        }
+        fn form(&self) -> &dyn blaze_ladder::body_ids::Form {
+            &crate::run_bytes::RawRecordForm
+        }
+        fn record_of<'e>(&self, entry: &'e [u8]) -> Result<&'e [u8], EntryError> {
+            Ok(entry)
+        }
     }
 
     fn return_constant(value: u16) -> RecordBytes {
@@ -3135,7 +3665,6 @@ mod tests {
 
     #[test]
     fn opt_override_supersedes_o0_and_sets_flag() {
-
         let hot_sym = [0x11u8; 32];
         let cold_sym = [0x22u8; 32];
 
@@ -3170,11 +3699,15 @@ mod tests {
         };
         let geom = Geometry::for_page_size(16_384).expect("16K geometry");
 
-        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> = ByHash::with_hasher(foldhash::fast::FixedState::default());
+        let mut opt_map: ByHash<[u8; 32], OptOverride<'_>, foldhash::fast::FixedState> =
+            ByHash::with_hasher(foldhash::fast::FixedState::default());
         opt_map.insert(
             hot_sym,
             OptOverride::new(
-                groups[0].code, &[], read_record(opt_hot_bytes.as_slice()).expect("hot code").verified_bytes(), &[],
+                groups[0].code,
+                &[],
+                read_record(opt_hot_bytes.as_slice()).expect("hot code").verified_bytes(),
+                &[],
             ),
         );
 
@@ -3212,34 +3745,69 @@ mod tests {
 
     #[test]
     fn partial_boot_reopens_only_the_admitted_groups_after_commit() {
-        use blaze_cas::plain::Settings;
-        use blaze_core::FileName;
         use crate::run_bytes::{VTABLE_OF, pointer};
         use crate::start_list;
         use crate::store::plain_place::{Facts, config, open};
+        use blaze_cas::plain::Settings;
+        use blaze_core::FileName;
 
         let alloc = std::alloc::Global;
         let mut store = MemoryStore::new();
         let code = inline_rodata_record();
-        let live = Row { symbol: Symbol([1; 32]), key: CodeKey(ContentId([2; 32])), record: RecordId(*blake3::hash(code.as_slice()).as_bytes()) };
-        let stale = Row { symbol: Symbol([3; 32]), key: CodeKey(ContentId([4; 32])), record: RecordId([5; 32]) };
+        let live = Row {
+            symbol: Symbol([1; 32]),
+            key: CodeKey(ContentId([2; 32])),
+            record: RecordId(*blake3::hash(code.as_slice()).as_bytes()),
+        };
+        let stale = Row {
+            symbol: Symbol([3; 32]),
+            key: CodeKey(ContentId([4; 32])),
+            record: RecordId([5; 32]),
+        };
         let missing = Group::code(stale);
         let good = Group::code(live);
-        let head = StartHead { line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol(live.symbol.0) }, personality: None };
+        let head = StartHead {
+            line: EntryLine { form: EntryForm::Unit, symbol: CodeSymbol(live.symbol.0) },
+            personality: None,
+        };
         let geom = Geometry::for_page_size(16_384).expect("geometry");
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs };
         store.put(CodeClass::Program, live.key, code.as_slice()).expect("put baseline");
         let mut refused = Vec::new();
         let empty = build_from_groups_with_opt(
-            head, core::iter::empty(), &DummyFront, &store, None, None, geom, false, &mut refused,
-        ).expect("empty admission");
-        assert_eq!(empty, BootImageBuild {
-            built: false, omitted: 0, first_omission: Some(BootImageMissReason::EmptyGroups),
-        });
+            head,
+            core::iter::empty(),
+            &DummyFront,
+            &store,
+            None,
+            None,
+            geom,
+            false,
+            &mut refused,
+        )
+        .expect("empty admission");
+        assert_eq!(
+            empty,
+            BootImageBuild {
+                built: false,
+                omitted: 0,
+                first_omission: Some(BootImageMissReason::EmptyGroups),
+            }
+        );
         let corrupt = Group::code(Row { key: live.key, ..stale });
         match build_from_groups_with_opt(
-            head, [corrupt, good].into_iter(), &DummyFront, &store, None, None, geom, false, &mut refused,
-        ).unwrap_err() {
+            head,
+            [corrupt, good].into_iter(),
+            &DummyFront,
+            &store,
+            None,
+            None,
+            geom,
+            false,
+            &mut refused,
+        )
+        .unwrap_err()
+        {
             BootImageError::Store(StoreError::Failed { .. }) => {}
             other => panic!("expected a store failure, got {other:?}"),
         }
@@ -3247,9 +3815,21 @@ mod tests {
         let check = |source: &dyn CodeStore, bad: Group<'_>, reason| {
             let mut image = Vec::new();
             let built = build_from_groups_with_opt(
-                head, [bad, good].into_iter(), &DummyFront, source, None, None, geom, false, &mut image,
-            ).expect("admit good sibling");
-            assert_eq!(built, BootImageBuild { built: true, omitted: 1, first_omission: Some(reason) });
+                head,
+                [bad, good].into_iter(),
+                &DummyFront,
+                source,
+                None,
+                None,
+                geom,
+                false,
+                &mut image,
+            )
+            .expect("admit good sibling");
+            assert_eq!(
+                built,
+                BootImageBuild { built: true, omitted: 1, first_omission: Some(reason) }
+            );
             let view = ImageView::verify(&image).expect("verify partial image");
             assert_eq!(view.slot_count(), 1);
             assert_eq!(view.slot(0).record_id, live.record.0);
@@ -3266,19 +3846,36 @@ mod tests {
         ] {
             let promoted = make_test_code_record(callee, data, "getpid", lands, false);
             let mut overrides = ByHash::with_hasher(foldhash::fast::FixedState::default());
-            overrides.insert(live.symbol.0, OptOverride::new(
-                live, &[], read_record(promoted.as_slice()).expect("promoted code").verified_bytes(), &[],
-            ));
+            overrides.insert(
+                live.symbol.0,
+                OptOverride::new(
+                    live,
+                    &[],
+                    read_record(promoted.as_slice()).expect("promoted code").verified_bytes(),
+                    &[],
+                ),
+            );
             let mut baseline = Vec::new();
             let built = build_from_groups_with_opt(
-                head, [missing, good].into_iter(), &DummyFront, &store, Some(&overrides), None,
-                geom, false, &mut baseline,
-            ).expect("retain the valid baseline");
+                head,
+                [missing, good].into_iter(),
+                &DummyFront,
+                &store,
+                Some(&overrides),
+                None,
+                geom,
+                false,
+                &mut baseline,
+            )
+            .expect("retain the valid baseline");
             assert_eq!(built.omitted, 1);
             assert_eq!(baseline.as_slice(), image.as_slice());
         }
         store.point(CodeClass::Program, stale.key, live.key).expect("move code pointer");
-        assert_eq!(image.as_slice(), check(&store, missing, BootImageMissReason::MovedCode).as_slice());
+        assert_eq!(
+            image.as_slice(),
+            check(&store, missing, BootImageMissReason::MovedCode).as_slice()
+        );
         let datum = Datum { symbol: Symbol([6; 32]), record: RecordId([7; 32]) };
         let with_data = Group {
             code: Row { symbol: stale.symbol, ..live },
@@ -3286,17 +3883,35 @@ mod tests {
             named: &[datum.symbol],
             values: &[],
         };
-        assert_eq!(image.as_slice(), check(&store, with_data, BootImageMissReason::MissingDatum).as_slice());
+        assert_eq!(
+            image.as_slice(),
+            check(&store, with_data, BootImageMissReason::MissingDatum).as_slice()
+        );
         let gone_entry = CodeKey(ContentId([12; 32]));
-        store.point(CodeClass::Program, pointer(VTABLE_OF, &datum.record.0), gone_entry).expect("lost vtable entry");
-        assert_eq!(image.as_slice(), check(&store, with_data, BootImageMissReason::MissingVtable).as_slice());
+        store
+            .point(CodeClass::Program, pointer(VTABLE_OF, &datum.record.0), gone_entry)
+            .expect("lost vtable entry");
+        assert_eq!(
+            image.as_slice(),
+            check(&store, with_data, BootImageMissReason::MissingVtable).as_slice()
+        );
 
         // A sibling requiring the omitted datum must not inherit its uncommitted data.
-        let dependent = Group { code: Row { symbol: Symbol([8; 32]), ..live }, data: &[], ..with_data };
+        let dependent =
+            Group { code: Row { symbol: Symbol([8; 32]), ..live }, data: &[], ..with_data };
         let mut partial = Vec::new();
         let result = build_from_groups_with_opt(
-            head, [with_data, dependent, good].into_iter(), &DummyFront, &store, None, None, geom, false, &mut partial,
-        ).expect("dependent omission");
+            head,
+            [with_data, dependent, good].into_iter(),
+            &DummyFront,
+            &store,
+            None,
+            None,
+            geom,
+            false,
+            &mut partial,
+        )
+        .expect("dependent omission");
         assert_eq!(result.omitted, 2);
         assert_eq!(partial.as_slice(), image.as_slice());
 
@@ -3305,8 +3920,10 @@ mod tests {
         std::fs::create_dir(&records).expect("records directory");
         let reopen = |nonce| {
             let cfg = config(
-                FileName::new("partial").expect("store path"), &Settings::default(),
-                Facts { boot: Some(1), nonce }, alloc,
+                FileName::new("partial").expect("store path"),
+                &Settings::default(),
+                Facts { boot: Some(1), nonce },
+                alloc,
             );
             open(blaze_cas::storage::StoreIo::native(temp.path()), cfg, alloc).expect("open store")
         };
@@ -3324,30 +3941,37 @@ mod tests {
             lent = reopen(nonce);
             let held = start_list::held(&lent, &name).expect("read list").expect("committed");
             assert_eq!(held, bytes.as_slice());
-            let start_list::Held::Today(rows) = start_list::read(held).expect("list").under(&cert) else {
+            let start_list::Held::Today(rows) = start_list::read(held).expect("list").under(&cert)
+            else {
                 panic!("same certificate");
             };
             let key = ImageKey::full(&cert, rows.head(), held, geom, isa, None);
-            let (keys, mapping) = find_and_materialize(&records, &lent, key).expect("probe").expect("reused");
+            let (keys, mapping) =
+                find_and_materialize(&records, &lent, key).expect("probe").expect("reused");
             assert_eq!(keys, saved);
             let view = ImageView::verify(mapping.bytes()).expect("authenticated partial image");
             let bound = view.bound_symbols();
-            let mut admitted = rows.groups().filter(|group| bound.contains_key(&group.code().symbol.0));
+            let mut admitted =
+                rows.groups().filter(|group| bound.contains_key(&group.code().symbol.0));
             assert_eq!(admitted.next().expect("admitted group").code(), live);
             assert!(admitted.next().is_none());
-            assert_eq!(start_list::write(&lent, &name, Some(held), held).expect("unchanged"), start_list::Wrote::Nothing);
+            assert_eq!(
+                start_list::write(&lent, &name, Some(held), held).expect("unchanged"),
+                start_list::Wrote::Nothing
+            );
         }
     }
 
     #[test]
     fn revisions_under_one_start_list_key_keep_both_materialized_images() {
+        use crate::store::plain_place::{Facts, config, open};
         use blaze_cas::plain::{Liveness, Settings};
         use blaze_core::FileName;
-        use crate::store::plain_place::{Facts, config, open};
 
         let alloc = std::alloc::Global;
         let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary store");
-        let other_temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("sparse store");
+        let other_temp =
+            tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("sparse store");
         let records = temp.path().join("records");
         std::fs::create_dir(&records).expect("records directory");
         let store = |path: &Path| {
@@ -3374,11 +3998,17 @@ mod tests {
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: blaze_emit::Os::MacOs };
         let cert = Certificate::for_tests([0x5a; 32]);
         let key = ImageKey::full(&cert, head, b"one start list", geom, isa, None);
-        assert_eq!(find_and_materialize(&records, &lent, key).expect("no pointer").err(),
-            Some(BootImageMissReason::NoImagePointer));
+        assert_eq!(
+            find_and_materialize(&records, &lent, key).expect("no pointer").err(),
+            Some(BootImageMissReason::NoImagePointer)
+        );
         // Lent::point rejects dangling targets, so inject the exact GC read result.
-        let gone = LentError::TargetGone { name: key.ptr_key(), target: CasKey(ContentId([9; 32])) };
-        assert_eq!(manifest_target(Err(gone)).expect("collected manifest"), Err(BootImageMissReason::MissingManifest));
+        let gone =
+            LentError::TargetGone { name: key.ptr_key(), target: CasKey(ContentId([9; 32])) };
+        assert_eq!(
+            manifest_target(Err(gone)).expect("collected manifest"),
+            Err(BootImageMissReason::MissingManifest)
+        );
         let static_symbol = [0x33; 32];
         let code = make_test_code_record(entry, static_symbol, "getpid", false, false);
         let datum = make_test_datum(DatumPlace::ReadOnly, entry);
@@ -3408,17 +4038,21 @@ mod tests {
         let (old_name, old_image) = save_revision(0);
         let (new_name, new_image) = save_revision(SLOT_FLAG_NO_TIERUP);
         assert_ne!(old_name, new_name);
-        let (selected, _) = load_cas(&lent, key).expect("resolve revision").expect("selected revision");
+        let (selected, _) =
+            load_cas(&lent, key).expect("resolve revision").expect("selected revision");
 
         // A store with just the pointer and manifest cannot serve a payload read.
         let sparse = store(other_temp.path());
         let manifest = lent.get(&selected.manifest).expect("get manifest").expect("saved manifest");
         let tag = ReservedTag::Image.tag();
-        sparse.put(&selected.manifest, Namespace::LOCAL, tag, manifest.bytes).expect("copy manifest");
+        sparse
+            .put(&selected.manifest, Namespace::LOCAL, tag, manifest.bytes)
+            .expect("copy manifest");
         sparse.point(tag, &selected.pointer, &selected.manifest).expect("point to manifest");
         assert!(load_cas(&sparse, key).expect("no backing").is_none());
         let (warm, mapping) = find_and_materialize(&records, &sparse, key)
-            .expect("warm lookup").expect("standalone extent");
+            .expect("warm lookup")
+            .expect("standalone extent");
         assert_eq!(warm, selected);
         assert_eq!(mapping.bytes(), new_image.as_slice());
         let path = record_path(selected.record);
@@ -3440,13 +4074,21 @@ mod tests {
             std::fs::rename(next, records.join(&path)).expect("replace image inode");
         };
         replace(&new_image);
-        assert_eq!(find_and_materialize(&records, &sparse, key).expect("writable lookup").err(),
-            Some(BootImageMissReason::MissingExtent));
+        assert_eq!(
+            find_and_materialize(&records, &sparse, key).expect("writable lookup").err(),
+            Some(BootImageMissReason::MissingExtent)
+        );
         replace(&new_image[..HEADER_LEN]);
         set_readonly(true);
-        assert_eq!(find_and_materialize(&records, &sparse, key).expect("short lookup").err(),
-            Some(BootImageMissReason::MissingExtent));
-        assert_eq!(mapping.bytes(), new_image.as_slice(), "old mapping survives a truncated replacement");
+        assert_eq!(
+            find_and_materialize(&records, &sparse, key).expect("short lookup").err(),
+            Some(BootImageMissReason::MissingExtent)
+        );
+        assert_eq!(
+            mapping.bytes(),
+            new_image.as_slice(),
+            "old mapping survives a truncated replacement"
+        );
         materialize_record(&records, selected.record, &new_image).expect("replace truncated inode");
         let mut corrupt = { <[_]>::to_vec(new_image.as_slice()) };
         let corrupt = corrupt.as_mut_slice();
@@ -3455,7 +4097,8 @@ mod tests {
         std::fs::write(records.join(&path), corrupt).expect("corrupt copy");
         set_readonly(true);
         assert!((materialize_record(&records, selected.record, &new_image)).is_err());
-        let (_, bad) = find_and_materialize(&records, &lent, key).expect("lookup").expect("mapped file");
+        let (_, bad) =
+            find_and_materialize(&records, &lent, key).expect("lookup").expect("mapped file");
         assert!((ImageView::read(bad.bytes())).is_err());
         drop(bad);
         set_readonly(false);
@@ -3468,7 +4111,8 @@ mod tests {
         let shared = save_cas(&lent, other, &new_image).expect("reuse backing");
         assert_eq!(selected.record, shared.record);
         assert_ne!(selected.manifest, shared.manifest);
-        lent.point(ReservedTag::Image.tag(), &shared.pointer, &selected.manifest).expect("swap manifest");
+        lent.point(ReservedTag::Image.tag(), &shared.pointer, &selected.manifest)
+            .expect("swap manifest");
         let error = load_cas(&lent, other).unwrap_err();
         match error {
             BootImageError::DigestMismatch => {}
@@ -3494,7 +4138,10 @@ mod tests {
         let key = ImageKey::for_test(&cert, suite, head, geom, isa, None);
         assert_eq!(key, ImageKey::for_test(&cert, suite, head, geom, isa, None));
         assert_ne!(key, ImageKey::for_bin(&cert, ContentId(suite), head, geom, isa, None));
-        assert_ne!(key, ImageKey::for_test(&Certificate::for_tests([4; 32]), suite, head, geom, isa, None));
+        assert_ne!(
+            key,
+            ImageKey::for_test(&Certificate::for_tests([4; 32]), suite, head, geom, isa, None)
+        );
         assert_ne!(key, ImageKey::for_test(&cert, [5; 32], head, geom, isa, None));
         for other in [
             StartHead { line: EntryLine { symbol: CodeSymbol([6; 32]), ..head.line }, ..head },
@@ -3505,7 +4152,10 @@ mod tests {
         }
         let small = Geometry::for_page_size(4096).expect("4K geometry");
         assert_ne!(key, ImageKey::for_test(&cert, suite, head, small, isa, None));
-        assert_ne!(key, ImageKey::for_test(&cert, suite, head, geom, Isa { lse: false, ..isa }, None));
+        assert_ne!(
+            key,
+            ImageKey::for_test(&cert, suite, head, geom, Isa { lse: false, ..isa }, None)
+        );
         assert_ne!(key, ImageKey::for_test(&cert, suite, head, geom, isa, Some([8; 32])));
     }
 
@@ -3528,7 +4178,10 @@ mod tests {
         let small = Geometry::for_page_size(4096).expect("4K geometry");
         assert_ne!(full_none, ImageKey::full(&other, head, start_list_bytes, geom, isa, None));
         assert_ne!(full_none, ImageKey::full(&cert, head, start_list_bytes, small, isa, None));
-        assert_ne!(full_none, ImageKey::full(&cert, head, start_list_bytes, geom, Isa { lse: false, ..isa }, None));
+        assert_ne!(
+            full_none,
+            ImageKey::full(&cert, head, start_list_bytes, geom, Isa { lse: false, ..isa }, None)
+        );
         assert_ne!(full_none, ImageKey::full(&cert, head, b"other list", geom, isa, None));
         let full_a = ImageKey::full(&cert, head, start_list_bytes, geom, isa, Some(a));
         let full_b = ImageKey::full(&cert, head, start_list_bytes, geom, isa, Some(b));

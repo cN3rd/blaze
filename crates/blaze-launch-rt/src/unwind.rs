@@ -32,7 +32,8 @@ pub fn entry(
     lsda: Option<u64>,
     out: &mut impl blaze_launch::sink::Bytes,
 ) -> Result<usize, blaze_launch::frame::FrameError> {
-    blaze_launch::frame::write_entry(unwind, start, len, personality, lsda, out).map(|made| made.fde)
+    blaze_launch::frame::write_entry(unwind, start, len, personality, lsda, out)
+        .map(|made| made.fde)
 }
 
 /// What [`register`] takes of an entry at `at` whose FDE is `fde` bytes in.

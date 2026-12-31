@@ -26,9 +26,18 @@ fn symbol() -> CodeSymbol {
 #[test]
 fn a_hosted_entry_line_reads_as_the_hosted_form() {
     let line = format!("hosted:{HEX}");
-    assert_eq!(Start::parse(line.as_bytes()), Ok(Start { entry: symbol(), form: EntryForm::Hosted }));
-    assert_eq!(Start::parse(format!("unit:{HEX}").as_bytes()).map(|it| it.form), Ok(EntryForm::Unit));
-    assert_eq!(Start::parse(format!("c-main:{HEX}").as_bytes()).map(|it| it.form), Ok(EntryForm::CMain));
+    assert_eq!(
+        Start::parse(line.as_bytes()),
+        Ok(Start { entry: symbol(), form: EntryForm::Hosted })
+    );
+    assert_eq!(
+        Start::parse(format!("unit:{HEX}").as_bytes()).map(|it| it.form),
+        Ok(EntryForm::Unit)
+    );
+    assert_eq!(
+        Start::parse(format!("c-main:{HEX}").as_bytes()).map(|it| it.form),
+        Ok(EntryForm::CMain)
+    );
 }
 
 /// `comptime:<64 hex>` (D175) reads as [`EntryForm::Comptime`] with the symbol's bytes; a
@@ -37,8 +46,14 @@ fn a_hosted_entry_line_reads_as_the_hosted_form() {
 #[test]
 fn a_comptime_entry_line_reads_as_the_comptime_form() {
     let line = format!("comptime:{HEX}");
-    assert_eq!(Start::parse(line.as_bytes()), Ok(Start { entry: symbol(), form: EntryForm::Comptime }));
-    assert_eq!(Start::parse(b"comptime:abcd").map_err(|why| why.why), Err("the symbol is not 64 hex digits"));
+    assert_eq!(
+        Start::parse(line.as_bytes()),
+        Ok(Start { entry: symbol(), form: EntryForm::Comptime })
+    );
+    assert_eq!(
+        Start::parse(b"comptime:abcd").map_err(|why| why.why),
+        Err("the symbol is not 64 hex digits")
+    );
 }
 
 /// An unknown form is refused, naming the four there are; a hosted line with a short symbol or
@@ -51,7 +66,10 @@ fn an_unknown_form_or_a_bad_symbol_is_refused_by_name() {
     assert_eq!(refused(&format!("Hosted:{HEX}")), Err(none));
     assert_eq!(refused(&format!("comptime-{HEX}")), Err(none));
     assert_eq!(refused("hosted:abcd"), Err("the symbol is not 64 hex digits"));
-    assert_eq!(refused(&format!("hosted:{}", "g".repeat(64))), Err("the symbol holds a character that is no hex digit"));
+    assert_eq!(
+        refused(&format!("hosted:{}", "g".repeat(64))),
+        Err("the symbol holds a character that is no hex digit")
+    );
     let said = Start::parse(b"lib:00").expect_err("an unknown form").to_string();
     assert!(said.contains("`unit`, `c-main`, `hosted` or `comptime`"), "{said}");
 }
@@ -64,11 +82,20 @@ fn a_comptime_entry_is_called_with_the_hosts_arguments() {
     extern "C-unwind" fn count(argc: c_int, argv: *const *const core::ffi::c_char) -> c_int {
         // SAFETY: both calls forward the nonnegative count and matching live pointer
         // array from build_guest_args, including the aligned slot at index argc.
-        if unsafe { !(*argv.add(usize::try_from(argc).expect("nonnegative argc"))).is_null() } { -1 } else { argc }
+        if unsafe { !(*argv.add(usize::try_from(argc).expect("nonnegative argc"))).is_null() } {
+            -1
+        } else {
+            argc
+        }
     }
     // SAFETY: count has the guest C main signature.
-    let entry = unsafe { crate::fn_address::<extern "C-unwind" fn(c_int, *const *const core::ffi::c_char) -> c_int>(count) };
-    let (argc, words) = super::in_process::build_guest_args(&["macro", "--derive"]).expect("guest args");
+    let entry = unsafe {
+        crate::fn_address::<extern "C-unwind" fn(c_int, *const *const core::ffi::c_char) -> c_int>(
+            count,
+        )
+    };
+    let (argc, words) =
+        super::in_process::build_guest_args(&["macro", "--derive"]).expect("guest args");
     // SAFETY: the builder retains both C strings and the null-terminated array for
     // the process lifetime. The only consumer, count, reads the terminator.
     let two = unsafe { ComptimeArgs::new(argc, words) };
@@ -95,7 +122,8 @@ fn a_hosted_entry_returning_seven_ends_with_seven() {
     // These fixtures are address tokens only. Keep them private to hosted_seven,
     // which compares pointers and never reads a wire table.
     // SAFETY: hosted_seven takes the host table pointer and returns a C status.
-    let entry = unsafe { crate::fn_address::<extern "C-unwind" fn(*const c_void) -> c_int>(hosted_seven) };
+    let entry =
+        unsafe { crate::fn_address::<extern "C-unwind" fn(*const c_void) -> c_int>(hosted_seven) };
     let table = HostTableAt(NonNull::from(&TABLE).cast::<c_void>());
     assert_eq!(call_entry(entry, Handed::Hosted(table)), EntryExit::Returned(7));
     static OTHER: [u64; 4] = [0; 4];
@@ -172,12 +200,21 @@ fn a_guest_unwind_with_foreign_canary_is_caught_at_the_entry_boundary() {
 
     // SAFETY: both unit entries are thin C-unwind pointers taking no arguments.
     let (returns, unwinds) = unsafe {
-        (crate::fn_address::<extern "C-unwind" fn()>(guest_returns), crate::fn_address::<extern "C-unwind" fn()>(guest_unwinds))
+        (
+            crate::fn_address::<extern "C-unwind" fn()>(guest_returns),
+            crate::fn_address::<extern "C-unwind" fn()>(guest_unwinds),
+        )
     };
     assert_eq!(call_entry(returns, Handed::Unit), EntryExit::Returned(0));
     assert_eq!(call_entry(unwinds, Handed::Unit), EntryExit::Unwound);
-    assert!(DROPPED.load(Ordering::Relaxed), "phase 2 unwinding must run guest destructors before stopping at call_entry");
-    assert!(!CLEANUP_CALLED.load(Ordering::Relaxed), "call_entry must not invoke _Unwind_DeleteException on a guest panic");
+    assert!(
+        DROPPED.load(Ordering::Relaxed),
+        "phase 2 unwinding must run guest destructors before stopping at call_entry"
+    );
+    assert!(
+        !CLEANUP_CALLED.load(Ordering::Relaxed),
+        "call_entry must not invoke _Unwind_DeleteException on a guest panic"
+    );
 }
 
 /// Causal proof (Bug 2 / Rule 23): `should_use_large_entry_thread` triggers on an 8 MiB main
@@ -208,7 +245,8 @@ fn jit_stack_headroom_policy_and_deep_large_frame_execution() {
     fn deep_stack_sum(depth: usize, seed: u64) -> u64 {
         let mut buf = [0u8; 64 * 1024];
         let idx = depth % buf.len();
-        buf[idx] = u8::try_from((seed.wrapping_add(u64::try_from(depth).unwrap_or(0))) & 0xff).unwrap_or(0);
+        buf[idx] = u8::try_from((seed.wrapping_add(u64::try_from(depth).unwrap_or(0))) & 0xff)
+            .unwrap_or(0);
         let here = core::hint::black_box(u64::from(buf[idx]));
         if depth == 0 {
             here

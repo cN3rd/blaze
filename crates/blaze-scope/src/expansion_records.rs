@@ -37,13 +37,13 @@
 //! origins); then the blob, the call parts in row order. A function of the crate's expansions
 //! only. Sans-IO: the caller puts the records and reads them back.
 
-use blaze_ids::id::{ContentId, ItemKey};
-use blaze_ids::{Domain, Hasher};
 use alloc::borrow::Cow;
 use alloc::collections::TryReserveError;
-use alloc::vec::Vec;
 use alloc::string::String;
 use alloc::string::ToString;
+use alloc::vec::Vec;
+use blaze_ids::id::{ContentId, ItemKey};
+use blaze_ids::{Domain, Hasher};
 
 use crate::expansion_origins::{OriginsError, OriginsView};
 use crate::names_record::{find_row, key_at, unordered_key};
@@ -113,7 +113,8 @@ fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>) -> Result<bool, TryRes
     if row_count == 0 {
         return Ok(false);
     }
-    let Some(marks_end) = mark_count.checked_mul(COL_MARK).and_then(|n| n.checked_add(COL_HEAD)) else {
+    let Some(marks_end) = mark_count.checked_mul(COL_MARK).and_then(|n| n.checked_add(COL_HEAD))
+    else {
         return Ok(false);
     };
     let Some(want) = row_count.checked_mul(COL_ROW).and_then(|n| n.checked_add(marks_end)) else {
@@ -124,7 +125,9 @@ fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>) -> Result<bool, TryRes
     }
     // Four varints (five bytes each) and a tag per row. Keep the raw
     // encoding when the transformed buffer could exceed a slice.
-    let limit = row_count.checked_mul(21).and_then(|bytes| bytes.checked_add(marks_end))
+    let limit = row_count
+        .checked_mul(21)
+        .and_then(|bytes| bytes.checked_add(marks_end))
         .and_then(|bytes| bytes.checked_add(out.len()));
     if limit.map_or(true, |bytes| isize::try_from(bytes).is_err()) {
         return Ok(false);
@@ -178,16 +181,23 @@ fn try_encode_col_delta(column: &[u8], out: &mut Vec<u8>) -> Result<bool, TryRes
 
 /// Exact inverse of [`try_encode_col_delta`]: reconstructs canonical `OriginColumn` bytes.
 fn decode_col_delta(src: &[u8], want_col_len: usize) -> Result<Vec<u8>, ExpansionRecordsError> {
-    let short = || ExpansionRecordsError::Short { what: "an expansion record", len: src.len(), want: want_col_len };
+    let short = || ExpansionRecordsError::Short {
+        what: "an expansion record",
+        len: src.len(),
+        want: want_col_len,
+    };
     if src.len() < COL_HEAD {
         return Err(short());
     }
     let row_count = usize::try_from(u32_at(src, 0)).unwrap_or(usize::MAX);
     let mark_count = usize::try_from(u32_at(src, 4)).unwrap_or(usize::MAX);
-    let marks_end = mark_count.checked_mul(COL_MARK).and_then(|n| n.checked_add(COL_HEAD)).ok_or_else(short)?;
-    let expected = row_count.checked_mul(COL_ROW).and_then(|n| n.checked_add(marks_end)).ok_or_else(short)?;
+    let marks_end =
+        mark_count.checked_mul(COL_MARK).and_then(|n| n.checked_add(COL_HEAD)).ok_or_else(short)?;
+    let expected =
+        row_count.checked_mul(COL_ROW).and_then(|n| n.checked_add(marks_end)).ok_or_else(short)?;
     // Each row needs at least four varints and one tag. Check before allocating from the header.
-    if expected != want_col_len || src.len() < marks_end || row_count > (src.len() - marks_end) / 5 {
+    if expected != want_col_len || src.len() < marks_end || row_count > (src.len() - marks_end) / 5
+    {
         return Err(short());
     }
     let mut dst = Vec::new();
@@ -202,13 +212,16 @@ fn decode_col_delta(src: &[u8], want_col_len: usize) -> Result<Vec<u8>, Expansio
     let read_delta = |cursor: &mut usize| {
         let start = *cursor;
         let tail = src.get(start..).ok_or(ExpansionRecordsError::Delta {
-            at: start, error: "delta cursor past end".into(),
+            at: start,
+            error: "delta cursor past end".into(),
         })?;
         let mut input = &tail[..tail.len().min(5)];
-        let value = leb128::read::unsigned(&mut input)
-            .map_err(|error| ExpansionRecordsError::Delta { at: start, error: error.to_string() })?;
+        let value = leb128::read::unsigned(&mut input).map_err(|error| {
+            ExpansionRecordsError::Delta { at: start, error: error.to_string() }
+        })?;
         let value = u32::try_from(value).map_err(|error| ExpansionRecordsError::Delta {
-            at: start, error: error.to_string(),
+            at: start,
+            error: error.to_string(),
         })?;
         *cursor = start + tail.len().min(5) - input.len();
         Ok(zigzag_dec(value))
@@ -325,22 +338,56 @@ impl core::fmt::Display for ExpansionRecordsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         const RULE: &str = "(rule: blaze-scope expansion_records.rs)";
         match self {
-            ExpansionRecordsError::TooBig { what, bytes } => write!(f, "{what} of {bytes} do not fit a u32 {RULE}"),
-            ExpansionRecordsError::Origins { call, error } => write!(f, "the origins of macro call {call:?} do not cut into a call part and a column: {error} {RULE}"),
-            ExpansionRecordsError::TwoValues { key, first, second } => {
-                write!(f, "macro calls {first:?} and {second:?} made other expansions under one record key {key:?} {RULE}")
+            ExpansionRecordsError::TooBig { what, bytes } => {
+                write!(f, "{what} of {bytes} do not fit a u32 {RULE}")
             }
-            ExpansionRecordsError::Short { what, len, want } => write!(f, "{what} has length {len}, expected {want} {RULE}"),
-            ExpansionRecordsError::OldForm { what, found } => write!(f, "{what} of form {found}: the crate's record is rebuilt (rule 26) {RULE}"),
-            ExpansionRecordsError::OutOfOrder { what, row } => write!(f, "{what} are not strictly increasing at row {row} {RULE}"),
-            ExpansionRecordsError::RecordIndex { call, index, records } => write!(f, "macro call {call:?} names record index {index} outside {records} records {RULE}"),
-            ExpansionRecordsError::Range { call, start, len } => write!(f, "the call part of macro call {call:?} at {start}+{len} is not packed in its directory {RULE}"),
-            ExpansionRecordsError::Utf8(error) => write!(f, "an expansion record's text is not UTF-8: {error} {RULE}"),
-            ExpansionRecordsError::Delta { at, error } => write!(f, "expansion origin delta at byte {at}: {error} {RULE}"),
-            ExpansionRecordsError::NotItsRecord { call, key } => write!(f, "the expansion record {key:?} served for macro call {call:?} is not the one its directory row names {RULE}"),
-            ExpansionRecordsError::Missing { call, key } => write!(f, "the store holds no expansion record {key:?} for macro call {call:?} {RULE}"),
-            ExpansionRecordsError::BadFlags { found } => write!(f, "an expansion record has unknown flags {found} {RULE}"),
-            ExpansionRecordsError::Zstd(error) => write!(f, "an expansion record's zstd codec failed: {error} {RULE}"),
+            ExpansionRecordsError::Origins { call, error } => write!(
+                f,
+                "the origins of macro call {call:?} do not cut into a call part and a column: {error} {RULE}"
+            ),
+            ExpansionRecordsError::TwoValues { key, first, second } => {
+                write!(
+                    f,
+                    "macro calls {first:?} and {second:?} made other expansions under one record key {key:?} {RULE}"
+                )
+            }
+            ExpansionRecordsError::Short { what, len, want } => {
+                write!(f, "{what} has length {len}, expected {want} {RULE}")
+            }
+            ExpansionRecordsError::OldForm { what, found } => {
+                write!(f, "{what} of form {found}: the crate's record is rebuilt (rule 26) {RULE}")
+            }
+            ExpansionRecordsError::OutOfOrder { what, row } => {
+                write!(f, "{what} are not strictly increasing at row {row} {RULE}")
+            }
+            ExpansionRecordsError::RecordIndex { call, index, records } => write!(
+                f,
+                "macro call {call:?} names record index {index} outside {records} records {RULE}"
+            ),
+            ExpansionRecordsError::Range { call, start, len } => write!(
+                f,
+                "the call part of macro call {call:?} at {start}+{len} is not packed in its directory {RULE}"
+            ),
+            ExpansionRecordsError::Utf8(error) => {
+                write!(f, "an expansion record's text is not UTF-8: {error} {RULE}")
+            }
+            ExpansionRecordsError::Delta { at, error } => {
+                write!(f, "expansion origin delta at byte {at}: {error} {RULE}")
+            }
+            ExpansionRecordsError::NotItsRecord { call, key } => write!(
+                f,
+                "the expansion record {key:?} served for macro call {call:?} is not the one its directory row names {RULE}"
+            ),
+            ExpansionRecordsError::Missing { call, key } => write!(
+                f,
+                "the store holds no expansion record {key:?} for macro call {call:?} {RULE}"
+            ),
+            ExpansionRecordsError::BadFlags { found } => {
+                write!(f, "an expansion record has unknown flags {found} {RULE}")
+            }
+            ExpansionRecordsError::Zstd(error) => {
+                write!(f, "an expansion record's zstd codec failed: {error} {RULE}")
+            }
         }
     }
 }
@@ -369,7 +416,11 @@ fn fits(n: usize, what: &'static str) -> Result<u32, ExpansionRecordsError> {
 }
 
 /// The head of the record of `text` with `column` and `flags`.
-fn head_with_flags(text: &str, column: &[u8], flags: u32) -> Result<[u8; RECORD_HEAD], ExpansionRecordsError> {
+fn head_with_flags(
+    text: &str,
+    column: &[u8],
+    flags: u32,
+) -> Result<[u8; RECORD_HEAD], ExpansionRecordsError> {
     let mut head = [0u8; RECORD_HEAD];
     head[..4].copy_from_slice(&RECORD_FORM.to_le_bytes());
     head[4..8].copy_from_slice(&fits(text.len(), "an expansion's text")?.to_le_bytes());
@@ -406,40 +457,48 @@ impl ExpansionPayload<'_> {
 }
 
 fn decode(bytes: &[u8]) -> Result<ExpansionPayload<'static>, ExpansionRecordsError> {
-        let payload = bytes.get(RECORD_HEAD..).ok_or(ExpansionRecordsError::Short {
-            what: "an expansion record", len: bytes.len(), want: RECORD_HEAD,
-        })?;
-        let text_len = usize::try_from(u32_at(bytes, 4)).unwrap_or(usize::MAX);
-        let column_len = usize::try_from(u32_at(bytes, 8)).unwrap_or(usize::MAX);
-        let delta = u32_at(bytes, 12) == FLAG_ZSTD_COL;
-        let want = pad4(text_len).saturating_add(column_len);
-        // Delta-varints take at most ~1.25x the raw column even on pathological inputs.
-        let most = if delta { want.saturating_add(column_len / 2).saturating_add(64) } else { want };
-        let frame = zstd::zstd_safe::find_frame_compressed_size(payload)
-            .map_err(|error| ExpansionRecordsError::zstd(zstd::zstd_safe::get_error_name(error)))?;
-        if frame != payload.len() {
-            return Err(ExpansionRecordsError::zstd("expansion payload must contain one zstd frame"));
-        }
-        let mut decoder = zstd::bulk::Decompressor::new().map_err(ExpansionRecordsError::zstd)?;
-        decoder.set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(23))
-            .map_err(ExpansionRecordsError::zstd)?;
-        let mut decoded = decoder.decompress(payload, most).map_err(ExpansionRecordsError::zstd)?;
-        if !delta && decoded.len() != want {
-            return Err(ExpansionRecordsError::Short { what: "an expansion record", len: decoded.len(), want });
-        }
-        let record = ExpansionRecord::from_payload(&decoded, text_len)?;
-        let column = if delta {
-            decode_col_delta(record.column, column_len)?
-        } else {
-            let mut column = Vec::new();
-            column.try_reserve_exact(record.column.len()).map_err(ExpansionRecordsError::zstd)?;
-            column.extend_from_slice(record.column);
-            column
-        };
-        decoded.truncate(text_len);
-        decoded.shrink_to_fit();
-        let text = String::from_utf8(decoded).map_err(|error| ExpansionRecordsError::Utf8(error.utf8_error()))?;
-        Ok(ExpansionPayload { text: Cow::Owned(text), column: Cow::Owned(column) })
+    let payload = bytes.get(RECORD_HEAD..).ok_or(ExpansionRecordsError::Short {
+        what: "an expansion record",
+        len: bytes.len(),
+        want: RECORD_HEAD,
+    })?;
+    let text_len = usize::try_from(u32_at(bytes, 4)).unwrap_or(usize::MAX);
+    let column_len = usize::try_from(u32_at(bytes, 8)).unwrap_or(usize::MAX);
+    let delta = u32_at(bytes, 12) == FLAG_ZSTD_COL;
+    let want = pad4(text_len).saturating_add(column_len);
+    // Delta-varints take at most ~1.25x the raw column even on pathological inputs.
+    let most = if delta { want.saturating_add(column_len / 2).saturating_add(64) } else { want };
+    let frame = zstd::zstd_safe::find_frame_compressed_size(payload)
+        .map_err(|error| ExpansionRecordsError::zstd(zstd::zstd_safe::get_error_name(error)))?;
+    if frame != payload.len() {
+        return Err(ExpansionRecordsError::zstd("expansion payload must contain one zstd frame"));
+    }
+    let mut decoder = zstd::bulk::Decompressor::new().map_err(ExpansionRecordsError::zstd)?;
+    decoder
+        .set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(23))
+        .map_err(ExpansionRecordsError::zstd)?;
+    let mut decoded = decoder.decompress(payload, most).map_err(ExpansionRecordsError::zstd)?;
+    if !delta && decoded.len() != want {
+        return Err(ExpansionRecordsError::Short {
+            what: "an expansion record",
+            len: decoded.len(),
+            want,
+        });
+    }
+    let record = ExpansionRecord::from_payload(&decoded, text_len)?;
+    let column = if delta {
+        decode_col_delta(record.column, column_len)?
+    } else {
+        let mut column = Vec::new();
+        column.try_reserve_exact(record.column.len()).map_err(ExpansionRecordsError::zstd)?;
+        column.extend_from_slice(record.column);
+        column
+    };
+    decoded.truncate(text_len);
+    decoded.shrink_to_fit();
+    let text = String::from_utf8(decoded)
+        .map_err(|error| ExpansionRecordsError::Utf8(error.utf8_error()))?;
+    Ok(ExpansionPayload { text: Cow::Owned(text), column: Cow::Owned(column) })
 }
 
 /// Result of opening a record without a decoder or allocator.
@@ -466,11 +525,17 @@ impl<'s> ExpansionRecord<'s> {
     }
 
     /// Writes the raw (uncompressed, `FLAG_RAW`) record of `text` with `column` to `out`.
-    pub fn write_raw(text: &str, column: &[u8], out: &mut Vec<u8>) -> Result<(), ExpansionRecordsError> {
+    pub fn write_raw(
+        text: &str,
+        column: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<(), ExpansionRecordsError> {
         let head = head_with_flags(text, column, FLAG_RAW)?;
         let padded = pad4(text.len());
-        let additional = RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len()))
-            .ok_or(ExpansionRecordsError::TooBig { what: "an expansion record", bytes: usize::MAX })?;
+        let additional =
+            RECORD_HEAD.checked_add(padded).and_then(|n| n.checked_add(column.len())).ok_or(
+                ExpansionRecordsError::TooBig { what: "an expansion record", bytes: usize::MAX },
+            )?;
         out.try_reserve(additional).map_err(ExpansionRecordsError::zstd)?;
         out.extend_from_slice(&head);
         out.extend_from_slice(text.as_bytes());
@@ -486,28 +551,32 @@ impl<'s> ExpansionRecord<'s> {
         column: &[u8],
         encoder: &mut zstd::bulk::Compressor<'_>,
         raw_buf: &mut Vec<u8>,
-        out: &mut Vec<u8>
+        out: &mut Vec<u8>,
     ) -> Result<(), ExpansionRecordsError> {
         fits(text.len(), "an expansion's text")?;
         fits(column.len(), "an expansion's column")?;
         let padded = pad4(text.len());
-        let raw_len = padded.checked_add(column.len())
-            .ok_or(ExpansionRecordsError::TooBig { what: "an expansion payload", bytes: usize::MAX })?;
+        let raw_len = padded.checked_add(column.len()).ok_or(ExpansionRecordsError::TooBig {
+            what: "an expansion payload",
+            bytes: usize::MAX,
+        })?;
         if raw_len >= COMPRESS_MIN {
             raw_buf.clear();
             raw_buf.try_reserve(raw_len).map_err(ExpansionRecordsError::zstd)?;
             raw_buf.extend_from_slice(text.as_bytes());
             raw_buf.extend_from_slice(padding(text.len()));
-            let col_transformed = try_encode_col_delta(column, raw_buf)
-                .map_err(ExpansionRecordsError::zstd)?;
+            let col_transformed =
+                try_encode_col_delta(column, raw_buf).map_err(ExpansionRecordsError::zstd)?;
             if !col_transformed {
                 raw_buf.extend_from_slice(column);
             }
-            let compressed = encoder.compress(raw_buf.as_slice()).map_err(ExpansionRecordsError::zstd)?;
+            let compressed =
+                encoder.compress(raw_buf.as_slice()).map_err(ExpansionRecordsError::zstd)?;
             if compressed.len() < raw_len {
                 let flag = if col_transformed { FLAG_ZSTD_COL } else { FLAG_ZSTD };
                 let head = head_with_flags(text, column, flag)?;
-                out.try_reserve(RECORD_HEAD + compressed.len()).map_err(ExpansionRecordsError::zstd)?;
+                out.try_reserve(RECORD_HEAD + compressed.len())
+                    .map_err(ExpansionRecordsError::zstd)?;
                 out.extend_from_slice(&head);
                 out.extend_from_slice(&compressed);
                 return Ok(());
@@ -517,7 +586,11 @@ impl<'s> ExpansionRecord<'s> {
     }
 
     /// The record of `text` with `column`, appended to `out` (zstd-compressed when smaller).
-    pub fn write(text: &str, column: &[u8], out: &mut Vec<u8>) -> Result<(), ExpansionRecordsError> {
+    pub fn write(
+        text: &str,
+        column: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<(), ExpansionRecordsError> {
         let mut encoder = zstd::bulk::Compressor::new(1).map_err(ExpansionRecordsError::zstd)?;
         let mut raw_buf = Vec::new();
         Self::write_with_encoder(text, column, &mut encoder, &mut raw_buf, out)
@@ -526,7 +599,11 @@ impl<'s> ExpansionRecord<'s> {
     /// Open a raw payload in place. Compressed records need a scoped decoder.
     pub fn open_raw(bytes: &'s [u8]) -> Result<OpenedExpansion<'s>, ExpansionRecordsError> {
         if bytes.len() < RECORD_HEAD {
-            return Err(ExpansionRecordsError::Short { what: "an expansion record", len: bytes.len(), want: RECORD_HEAD });
+            return Err(ExpansionRecordsError::Short {
+                what: "an expansion record",
+                len: bytes.len(),
+                want: RECORD_HEAD,
+            });
         }
         let found = u32_at(bytes, 0);
         if found != RECORD_FORM {
@@ -538,10 +615,16 @@ impl<'s> ExpansionRecord<'s> {
                 let column_len = usize::try_from(u32_at(bytes, 8)).unwrap_or(usize::MAX);
                 let want = RECORD_HEAD.saturating_add(pad4(text_len)).saturating_add(column_len);
                 if bytes.len() != want {
-                    return Err(ExpansionRecordsError::Short { what: "an expansion record", len: bytes.len(), want });
+                    return Err(ExpansionRecordsError::Short {
+                        what: "an expansion record",
+                        len: bytes.len(),
+                        want,
+                    });
                 }
                 let payload = bytes.get(RECORD_HEAD..).ok_or(ExpansionRecordsError::Short {
-                    what: "an expansion record", len: bytes.len(), want,
+                    what: "an expansion record",
+                    len: bytes.len(),
+                    want,
                 })?;
                 Self::from_payload(payload, text_len).map(OpenedExpansion::Raw)
             }
@@ -552,8 +635,16 @@ impl<'s> ExpansionRecord<'s> {
 
     fn from_payload(payload: &'s [u8], text_len: usize) -> Result<Self, ExpansionRecordsError> {
         let want = pad4(text_len);
-        let column = payload.get(want..).ok_or(ExpansionRecordsError::Short { what: "an expansion record", len: payload.len(), want })?;
-        let raw = payload.get(..text_len).ok_or(ExpansionRecordsError::Short { what: "an expansion record", len: payload.len(), want })?;
+        let column = payload.get(want..).ok_or(ExpansionRecordsError::Short {
+            what: "an expansion record",
+            len: payload.len(),
+            want,
+        })?;
+        let raw = payload.get(..text_len).ok_or(ExpansionRecordsError::Short {
+            what: "an expansion record",
+            len: payload.len(),
+            want,
+        })?;
         let text = core::str::from_utf8(raw).map_err(ExpansionRecordsError::Utf8)?;
         Ok(ExpansionRecord { text, column })
     }
@@ -612,11 +703,18 @@ impl<'n> Prepared<'n> {
     /// Encodes the directory section (form 5) given `stored_keys` (one [`record_key`] per entry
     /// in [`Prepared::unique`], in the same order). Returns `(directory_bytes, unique_to_sorted_order)`
     /// where `unique_to_sorted_order` is the permutation of `0..unique.len()` sorted by `stored_keys`.
-    pub fn finish_directory(self, stored_keys: &[ContentId]) -> Result<(Vec<u8>, Vec<usize>), ExpansionRecordsError> {
+    pub fn finish_directory(
+        self,
+        stored_keys: &[ContentId],
+    ) -> Result<(Vec<u8>, Vec<usize>), ExpansionRecordsError> {
         let count = fits(self.calls.len(), "a crate's macro calls")?;
         let n_rec = stored_keys.len();
         if n_rec != self.unique.len() {
-            return Err(ExpansionRecordsError::Short { what: "stored expansion keys", len: n_rec, want: self.unique.len() });
+            return Err(ExpansionRecordsError::Short {
+                what: "stored expansion keys",
+                len: n_rec,
+                want: self.unique.len(),
+            });
         }
         let rec_count = fits(n_rec, "a crate's expansion records")?;
         // Deterministic record-key order (sorted by stored ContentId, rule 25).
@@ -625,7 +723,9 @@ impl<'n> Prepared<'n> {
         let mut rank: Vec<u32> = Vec::new();
         rank.resize(n_rec, 0);
         let missing = |slot: usize| ExpansionRecordsError::Short {
-            what: "stored expansion keys", len: n_rec, want: slot.saturating_add(1),
+            what: "stored expansion keys",
+            len: n_rec,
+            want: slot.saturating_add(1),
         };
         let mut previous = None;
         for (sorted_idx, &u) in (0..rec_count).zip(order.iter()) {
@@ -634,28 +734,42 @@ impl<'n> Prepared<'n> {
             if let Some((prior, first)) = previous {
                 if prior == key {
                     let representative = |slot: usize| {
-                        self.call_to_unique.iter().zip(self.calls.iter())
+                        self.call_to_unique
+                            .iter()
+                            .zip(self.calls.iter())
                             .find(|&(&index, _)| (index as usize) == slot)
                             .map(|(_, call)| call.call)
-                            .ok_or(ExpansionRecordsError::Short { what: "expansion representatives", len: slot, want: n_rec })
+                            .ok_or(ExpansionRecordsError::Short {
+                                what: "expansion representatives",
+                                len: slot,
+                                want: n_rec,
+                            })
                     };
                     return Err(ExpansionRecordsError::TwoValues {
-                        key, first: representative(first)?, second: representative(u)?,
+                        key,
+                        first: representative(first)?,
+                        second: representative(u)?,
                     });
                 }
             }
             previous = Some((key, u));
             *rank.get_mut(u).ok_or_else(|| missing(u))? = sorted_idx;
         }
-        let blob = self.calls.iter().try_fold(0usize, |len, c| len.checked_add(c.call_part.len()))
-            .ok_or(ExpansionRecordsError::TooBig { what: "a crate's call parts", bytes: usize::MAX })?;
+        let blob =
+            self.calls.iter().try_fold(0usize, |len, c| len.checked_add(c.call_part.len())).ok_or(
+                ExpansionRecordsError::TooBig { what: "a crate's call parts", bytes: usize::MAX },
+            )?;
         fits(blob, "a crate's call parts")?;
-        let capacity = n_rec.checked_mul(32)
+        let capacity = n_rec
+            .checked_mul(32)
             .and_then(|keys| keys.checked_add(DIRECTORY_HEAD))
             .and_then(|head| head.checked_add(self.calls.len().checked_mul(DIRECTORY_ROW)?))
             .and_then(|rows| rows.checked_add(blob))
             .filter(|&len| isize::try_from(len).is_ok())
-            .ok_or(ExpansionRecordsError::TooBig { what: "an expansions directory", bytes: usize::MAX })?;
+            .ok_or(ExpansionRecordsError::TooBig {
+                what: "an expansions directory",
+                bytes: usize::MAX,
+            })?;
         let mut directory = Vec::with_capacity(capacity);
         directory.extend_from_slice(&count.to_le_bytes());
         directory.extend_from_slice(&DIRECTORY_FORM.to_le_bytes());
@@ -668,7 +782,9 @@ impl<'n> Prepared<'n> {
         for (c, &u) in self.calls.iter().zip(self.call_to_unique.iter()) {
             directory.extend_from_slice(&c.call.0.0);
             let r = *rank.get(u as usize).ok_or(ExpansionRecordsError::RecordIndex {
-                call: c.call, index: u, records: rec_count,
+                call: c.call,
+                index: u,
+                records: rec_count,
             })?;
             directory.extend_from_slice(&r.to_le_bytes());
             let text_len = fits(c.text.len(), "an expansion's text")?;
@@ -693,14 +809,16 @@ fn compress_one(
     column: &[u8],
     encoder: &mut zstd::bulk::Compressor<'_>,
     raw_buf: &mut Vec<u8>,
-    out: &mut Vec<u8>
+    out: &mut Vec<u8>,
 ) -> Result<ContentId, ExpansionRecordsError> {
     ExpansionRecord::write_with_encoder(text, column, encoder, raw_buf, out)?;
     Ok(record_key(out))
 }
 
 /// Compresses unique `(text, column)` entries with one reusable encoder and scratch buffer.
-pub fn compress_chunk(chunk: &[(&str, &[u8])]) -> Result<Vec<(ContentId, Vec<u8>)>, ExpansionRecordsError> {
+pub fn compress_chunk(
+    chunk: &[(&str, &[u8])],
+) -> Result<Vec<(ContentId, Vec<u8>)>, ExpansionRecordsError> {
     let mut encoder = zstd::bulk::Compressor::new(1).map_err(ExpansionRecordsError::zstd)?;
     let mut raw_buf = Vec::new();
     let mut out = Vec::new();
@@ -714,8 +832,12 @@ pub fn compress_chunk(chunk: &[(&str, &[u8])]) -> Result<Vec<(ContentId, Vec<u8>
 }
 
 /// The call part and column call `call`'s directory row and record keep of its `origins`.
-pub(crate) fn stored_parts<'s>(call: ItemKey, origins: Result<&'s [u8], OriginsError>) -> Result<(&'s [u8], &'s [u8]), ExpansionRecordsError> {
-    crate::expansion_origins::stored_parts(origins).map_err(|error| ExpansionRecordsError::Origins { call, error })
+pub(crate) fn stored_parts<'s>(
+    call: ItemKey,
+    origins: Result<&'s [u8], OriginsError>,
+) -> Result<(&'s [u8], &'s [u8]), ExpansionRecordsError> {
+    crate::expansion_origins::stored_parts(origins)
+        .map_err(|error| ExpansionRecordsError::Origins { call, error })
 }
 
 /// Collects and deduplicates `names`' expansions on canonical uncompressed content before
@@ -725,7 +847,13 @@ pub fn prepare<'n>(names: &'n CrateNames<'n>) -> Result<Prepared<'n>, ExpansionR
     for (call, expansion) in crate::resolve::by_item_key(&names.expansions) {
         let Some(made) = expansion.made else { continue };
         let (call_part, column) = stored_parts(*call, made.origins)?;
-        calls.push(Call { call: *call, text: made.text, call_part, column, key: ContentId::default() });
+        calls.push(Call {
+            call: *call,
+            text: made.text,
+            call_part,
+            column,
+            key: ContentId::default(),
+        });
     }
     fill_keys(&mut calls)?;
     fits(calls.len(), "a crate's macro calls")?;
@@ -741,8 +869,13 @@ pub fn prepare<'n>(names: &'n CrateNames<'n>) -> Result<Prepared<'n>, ExpansionR
     for &(dedup_key, i) in by_key.iter() {
         let Some(ci) = calls.get(i) else { continue };
         if let Some((_, first, uid)) = last.filter(|(held, _, _)| *held == dedup_key) {
-            if let Some(a) = calls.get(first).filter(|a| a.text != ci.text || a.column != ci.column) {
-                return Err(ExpansionRecordsError::TwoValues { key: dedup_key, first: a.call, second: ci.call });
+            if let Some(a) = calls.get(first).filter(|a| a.text != ci.text || a.column != ci.column)
+            {
+                return Err(ExpansionRecordsError::TwoValues {
+                    key: dedup_key,
+                    first: a.call,
+                    second: ci.call,
+                });
             }
             if let Some(slot) = call_to_unique.get_mut(i) {
                 *slot = uid;
@@ -775,9 +908,7 @@ pub fn write(names: &CrateNames<'_>) -> Result<Split, ExpansionRecordsError> {
     let mut raw_buf = Vec::new();
     for &(text, column) in prepared.unique.iter() {
         let mut bytes = Vec::new();
-        let key = {
-            compress_one(text, column, &mut encoder, &mut raw_buf, &mut bytes)
-        }?;
+        let key = { compress_one(text, column, &mut encoder, &mut raw_buf, &mut bytes) }?;
         stored_keys.push(key);
         raw_records.push(bytes);
     }
@@ -814,7 +945,8 @@ fn fill_keys(calls: &mut [Call<'_>]) -> Result<(), ExpansionRecordsError> {
     let mut count = 0;
     for at in 0..calls.len() {
         let (text, column) = (calls[at].text, calls[at].column);
-        if RECORD_HEAD.saturating_add(pad4(text.len())).saturating_add(column.len()) > SHORT_RECORD {
+        if RECORD_HEAD.saturating_add(pad4(text.len())).saturating_add(column.len()) > SHORT_RECORD
+        {
             calls[at].key = key_of(text, column)?;
             continue;
         }
@@ -834,30 +966,54 @@ fn fill_keys(calls: &mut [Call<'_>]) -> Result<(), ExpansionRecordsError> {
 
 /// The keys of the records `scratch[ends[i]..ends[i + 1]]`, side by side, into the calls
 /// `members[i]`.
-fn hash_keys(calls: &mut [Call<'_>], members: &[usize], ends: &[usize], scratch: &[u8]) -> Result<(), ExpansionRecordsError> {
+fn hash_keys(
+    calls: &mut [Call<'_>],
+    members: &[usize],
+    ends: &[usize],
+    scratch: &[u8],
+) -> Result<(), ExpansionRecordsError> {
     let count = members.len();
-    let batch = || ExpansionRecordsError::Short { what: "expansion digest slots", len: KEY_BATCH, want: count };
+    let batch = || ExpansionRecordsError::Short {
+        what: "expansion digest slots",
+        len: KEY_BATCH,
+        want: count,
+    };
     let mut inputs: [&[u8]; KEY_BATCH] = [&[]; KEY_BATCH];
     let inputs = inputs.get_mut(..count).ok_or_else(batch)?;
     if ends.len() != count + 1 {
-        return Err(ExpansionRecordsError::Short { what: "expansion boundaries", len: ends.len(), want: count + 1 });
+        return Err(ExpansionRecordsError::Short {
+            what: "expansion boundaries",
+            len: ends.len(),
+            want: count + 1,
+        });
     }
     for (input, pair) in inputs.iter_mut().zip(ends.windows(2)) {
         let &[start, end] = pair else { return Err(batch()) };
         *input = scratch.get(start..end).ok_or(ExpansionRecordsError::Short {
-            what: "expansion digest input", len: scratch.len(), want: end,
+            what: "expansion digest input",
+            len: scratch.len(),
+            want: end,
         })?;
     }
     let mut keys = [ContentId::default(); KEY_BATCH];
     let keys = keys.get_mut(..count).ok_or_else(batch)?;
-    ContentId::of_each_domain(&DEDUP, inputs, keys).map_err(|why| ExpansionRecordsError::Short {
-        what: "expansion digest slots", len: why.digests, want: why.inputs,
+    ContentId::of_each_domain(&DEDUP, inputs, keys).map_err(|why| {
+        ExpansionRecordsError::Short {
+            what: "expansion digest slots",
+            len: why.digests,
+            want: why.inputs,
+        }
     })?;
     let len = calls.len();
     for (&member, &key) in members.iter().zip(keys.iter()) {
-        calls.get_mut(member).ok_or(ExpansionRecordsError::Short {
-            what: "expansion calls", len, want: member.saturating_add(1),
-        })?.key = key;
+        calls
+            .get_mut(member)
+            .ok_or(ExpansionRecordsError::Short {
+                what: "expansion calls",
+                len,
+                want: member.saturating_add(1),
+            })?
+            .key = key;
     }
     Ok(())
 }
@@ -885,7 +1041,10 @@ impl<'s> Entry<'s> {
 
     /// The origins of this call's text, read where they lie (the call part in the directory,
     /// the column in the record): `None` when the text keeps none.
-    pub fn origins<'r>(&self, record: &ExpansionRecord<'r>) -> Result<Option<OriginsView<'r>>, ExpansionRecordsError>
+    pub fn origins<'r>(
+        &self,
+        record: &ExpansionRecord<'r>,
+    ) -> Result<Option<OriginsView<'r>>, ExpansionRecordsError>
     where
         's: 'r,
     {
@@ -893,11 +1052,15 @@ impl<'s> Entry<'s> {
         if self.call_part.is_empty() {
             return Ok(None);
         }
-        OriginsView::open_parts(self.call_part, record.column).map(Some).map_err(|error| ExpansionRecordsError::Origins { call: self.call, error })
+        OriginsView::open_parts(self.call_part, record.column)
+            .map(Some)
+            .map_err(|error| ExpansionRecordsError::Origins { call: self.call, error })
     }
 
     fn check(&self, record: &ExpansionRecord<'_>) -> Result<(), ExpansionRecordsError> {
-        if record.text.len() != (self.text_len as usize) || record.column.len() != (self.column_len as usize) {
+        if record.text.len() != (self.text_len as usize)
+            || record.column.len() != (self.column_len as usize)
+        {
             return Err(ExpansionRecordsError::NotItsRecord { call: self.call, key: self.record });
         }
         Ok(())
@@ -920,7 +1083,11 @@ impl<'s> Directory<'s> {
             return Ok(Directory { record_keys: &[], rows: &[], blob: &[], records: 0 });
         }
         if bytes.len() < DIRECTORY_HEAD {
-            return Err(ExpansionRecordsError::Short { what: "an expansions directory", len: bytes.len(), want: DIRECTORY_HEAD });
+            return Err(ExpansionRecordsError::Short {
+                what: "an expansions directory",
+                len: bytes.len(),
+                want: DIRECTORY_HEAD,
+            });
         }
         let found = u32_at(bytes, 4);
         if found != DIRECTORY_FORM {
@@ -930,17 +1097,36 @@ impl<'s> Directory<'s> {
         let records = u32_at(bytes, 8);
         let record_count = records as usize;
         if record_count > count {
-            return Err(ExpansionRecordsError::Short { what: "calls for distinct expansion records", len: count, want: record_count });
+            return Err(ExpansionRecordsError::Short {
+                what: "calls for distinct expansion records",
+                len: count,
+                want: record_count,
+            });
         }
-        let keys_end = record_count.checked_mul(32)
+        let keys_end = record_count
+            .checked_mul(32)
             .and_then(|k| k.checked_add(DIRECTORY_HEAD))
-            .ok_or(ExpansionRecordsError::Short { what: "an expansions directory", len: bytes.len(), want: usize::MAX })?;
+            .ok_or(ExpansionRecordsError::Short {
+                what: "an expansions directory",
+                len: bytes.len(),
+                want: usize::MAX,
+            })?;
         let want = count
             .checked_mul(DIRECTORY_ROW)
             .and_then(|rows| rows.checked_add(keys_end))
-            .ok_or(ExpansionRecordsError::Short { what: "an expansions directory", len: bytes.len(), want: usize::MAX })?;
-        let (Some(record_keys), Some(rows), Some(blob)) = (bytes.get(DIRECTORY_HEAD..keys_end), bytes.get(keys_end..want), bytes.get(want..)) else {
-            return Err(ExpansionRecordsError::Short { what: "an expansions directory", len: bytes.len(), want });
+            .ok_or(ExpansionRecordsError::Short {
+                what: "an expansions directory",
+                len: bytes.len(),
+                want: usize::MAX,
+            })?;
+        let (Some(record_keys), Some(rows), Some(blob)) =
+            (bytes.get(DIRECTORY_HEAD..keys_end), bytes.get(keys_end..want), bytes.get(want..))
+        else {
+            return Err(ExpansionRecordsError::Short {
+                what: "an expansions directory",
+                len: bytes.len(),
+                want,
+            });
         };
         if let Some(row) = unordered_key(record_keys, 32) {
             return Err(ExpansionRecordsError::OutOfOrder { what: "expansion record keys", row });
@@ -962,13 +1148,26 @@ impl<'s> Directory<'s> {
                 if first == 0 {
                     let call = || key_at(row, 0);
                     if index >= records {
-                        return Err(ExpansionRecordsError::RecordIndex { call: call(), index, records });
+                        return Err(ExpansionRecordsError::RecordIndex {
+                            call: call(),
+                            index,
+                            records,
+                        });
                     }
-                    let (column_len, start, len) = (u32_at(row, 40), u32_at(row, 44), u32_at(row, 48));
+                    let (column_len, start, len) =
+                        (u32_at(row, 40), u32_at(row, 44), u32_at(row, 48));
                     if (len == 0) != (column_len == 0) {
-                        return Err(ExpansionRecordsError::Origins { call: call(), error: OriginsError::Head { what: "column length inconsistent with call part", word: column_len } });
+                        return Err(ExpansionRecordsError::Origins {
+                            call: call(),
+                            error: OriginsError::Head {
+                                what: "column length inconsistent with call part",
+                                word: column_len,
+                            },
+                        });
                     }
-                    end = start.checked_add(len).filter(|&next| start == end && (next as usize) <= blob.len())
+                    end = start
+                        .checked_add(len)
+                        .filter(|&next| start == end && (next as usize) <= blob.len())
                         .ok_or_else(|| ExpansionRecordsError::Range { call: call(), start, len })?;
                 }
                 let bit = (index as usize).wrapping_sub(first);
@@ -977,23 +1176,29 @@ impl<'s> Directory<'s> {
                 }
             }
             if (end as usize) != blob.len() {
-                return Err(ExpansionRecordsError::Short { what: "a crate's call parts", len: blob.len(), want: (end as usize) });
+                return Err(ExpansionRecordsError::Short {
+                    what: "a crate's call parts",
+                    len: blob.len(),
+                    want: (end as usize),
+                });
             }
-            let used: usize = seen[..blaze_ids::bits::words_for(slots)].iter().map(|word| word.count_ones() as usize).sum();
+            let used: usize = seen[..blaze_ids::bits::words_for(slots)]
+                .iter()
+                .map(|word| word.count_ones() as usize)
+                .sum();
             if used != slots {
-                return Err(ExpansionRecordsError::Short { what: "referenced expansion record keys in window", len: used, want: slots });
+                return Err(ExpansionRecordsError::Short {
+                    what: "referenced expansion record keys in window",
+                    len: used,
+                    want: slots,
+                });
             }
             first += slots;
             if first == record_count {
                 break;
             }
         }
-        Ok(Directory {
-            record_keys,
-            rows,
-            blob,
-            records,
-        })
+        Ok(Directory { record_keys, rows, blob, records })
     }
 
     /// How many calls made a text.
@@ -1013,17 +1218,28 @@ impl<'s> Directory<'s> {
     /// Row `i`, in call-key order.
     pub fn entry_at(&self, i: usize) -> Result<Entry<'s>, ExpansionRecordsError> {
         if i >= self.len() {
-            return Err(ExpansionRecordsError::Short { what: "expansion directory rows", len: self.len(), want: i.saturating_add(1) });
+            return Err(ExpansionRecordsError::Short {
+                what: "expansion directory rows",
+                len: self.len(),
+                want: i.saturating_add(1),
+            });
         }
         let r = i * DIRECTORY_ROW;
         let call = key_at(self.rows, r);
         let rec_idx = u32_at(self.rows, r + 32);
-        let bad_index = ExpansionRecordsError::RecordIndex { call, index: rec_idx, records: self.records };
-        let bytes = self.record_keys.chunks_exact(32).nth(rec_idx as usize).ok_or_else(|| bad_index.clone())?;
+        let bad_index =
+            ExpansionRecordsError::RecordIndex { call, index: rec_idx, records: self.records };
+        let bytes = self
+            .record_keys
+            .chunks_exact(32)
+            .nth(rec_idx as usize)
+            .ok_or_else(|| bad_index.clone())?;
         let record = <[u8; 32]>::try_from(bytes).map_err(|_| bad_index)?;
         let (text_len, column_len) = (u32_at(self.rows, r + 36), u32_at(self.rows, r + 40));
         let (start, len) = (u32_at(self.rows, r + 44), u32_at(self.rows, r + 48));
-        let call_part = start.checked_add(len).and_then(|end| self.blob.get((start as usize)..(end as usize)))
+        let call_part = start
+            .checked_add(len)
+            .and_then(|end| self.blob.get((start as usize)..(end as usize)))
             .ok_or(ExpansionRecordsError::Range { call, start, len })?;
         Ok(Entry { call, record: ContentId(record), text_len, column_len, call_part })
     }
@@ -1053,9 +1269,18 @@ mod tests {
 
     #[test]
     fn digest_batch_rejects_invalid_ranges_and_missing_calls() {
-        assert!(matches!(hash_keys(&mut [], &[0], &[0], &[]), Err(ExpansionRecordsError::Short { what: "expansion boundaries", .. })));
-        assert!(matches!(hash_keys(&mut [], &[0], &[0, 1], &[]), Err(ExpansionRecordsError::Short { what: "expansion digest input", .. })));
-        assert!(matches!(hash_keys(&mut [], &[0], &[0, 0], &[]), Err(ExpansionRecordsError::Short { what: "expansion calls", .. })));
+        assert!(matches!(
+            hash_keys(&mut [], &[0], &[0], &[]),
+            Err(ExpansionRecordsError::Short { what: "expansion boundaries", .. })
+        ));
+        assert!(matches!(
+            hash_keys(&mut [], &[0], &[0, 1], &[]),
+            Err(ExpansionRecordsError::Short { what: "expansion digest input", .. })
+        ));
+        assert!(matches!(
+            hash_keys(&mut [], &[0], &[0, 0], &[]),
+            Err(ExpansionRecordsError::Short { what: "expansion calls", .. })
+        ));
     }
 
     #[test]
@@ -1092,7 +1317,10 @@ mod tests {
         for (at, width) in [(first, DIRECTORY_ROW), (DIRECTORY_HEAD, 32)] {
             for bad in [keys[1], ContentId([3; 32])] {
                 bytes[at..at + 32].copy_from_slice(&bad.0);
-                assert!(matches!(Directory::open(&bytes), Err(ExpansionRecordsError::OutOfOrder { row: 1, .. })));
+                assert!(matches!(
+                    Directory::open(&bytes),
+                    Err(ExpansionRecordsError::OutOfOrder { row: 1, .. })
+                ));
                 bytes[at..at + 32].copy_from_slice(&keys[0].0);
                 assert_eq!(&bytes[at + width..at + width + 32], &keys[1].0);
             }
@@ -1118,7 +1346,8 @@ mod tests {
                 } else {
                     ExpansionRecord::write(text, column, &mut encoded)
                 }
-            }).expect("encode");
+            })
+            .expect("encode");
             let bytes = encoded.as_slice();
             assert_eq!(u32_at(bytes, 12), flag);
             let opened = ExpansionRecord::open_raw(bytes).expect("header");
@@ -1126,14 +1355,21 @@ mod tests {
             assert_eq!(record.as_record(), expected);
             if flag == FLAG_RAW {
                 assert_eq!(opened, OpenedExpansion::Raw(expected));
-                assert!(matches!(record.text, Cow::Borrowed(s) if s.as_ptr() == bytes[RECORD_HEAD..].as_ptr()));
-                assert!(matches!(record.column, Cow::Borrowed(c) if c.as_ptr() == bytes[RECORD_HEAD + pad4(text.len())..].as_ptr()));
+                assert!(
+                    matches!(record.text, Cow::Borrowed(s) if s.as_ptr() == bytes[RECORD_HEAD..].as_ptr())
+                );
+                assert!(
+                    matches!(record.column, Cow::Borrowed(c) if c.as_ptr() == bytes[RECORD_HEAD + pad4(text.len())..].as_ptr())
+                );
             } else {
                 assert_eq!(opened, OpenedExpansion::NeedsDecode);
                 assert!(matches!(record.text, Cow::Owned(_)));
                 assert!(matches!(record.column, Cow::Owned(_)));
                 encoded.extend_from_within(RECORD_HEAD..);
-                assert!(matches!(ExpansionRecord::open(&encoded), Err(ExpansionRecordsError::Zstd(_))));
+                assert!(matches!(
+                    ExpansionRecord::open(&encoded),
+                    Err(ExpansionRecordsError::Zstd(_))
+                ));
             }
         }
     }
@@ -1141,18 +1377,33 @@ mod tests {
     #[test]
     fn open_raw_rejects_invalid_headers_before_decode() {
         let mut head = head_with_flags("", &[], 3).expect("header");
-        assert_eq!(ExpansionRecord::open_raw(&head), Err(ExpansionRecordsError::BadFlags { found: 3 }));
+        assert_eq!(
+            ExpansionRecord::open_raw(&head),
+            Err(ExpansionRecordsError::BadFlags { found: 3 })
+        );
         head[..4].copy_from_slice(&0u32.to_le_bytes());
-        assert!(matches!(ExpansionRecord::open_raw(&head), Err(ExpansionRecordsError::OldForm { .. })));
+        assert!(matches!(
+            ExpansionRecord::open_raw(&head),
+            Err(ExpansionRecordsError::OldForm { .. })
+        ));
         assert!(matches!(ExpansionRecord::open_raw(&[]), Err(ExpansionRecordsError::Short { .. })));
         let missing = head_with_flags("x", &[], FLAG_RAW).expect("header");
-        assert!(matches!(ExpansionRecord::open_raw(&missing), Err(ExpansionRecordsError::Short { .. })));
+        assert!(matches!(
+            ExpansionRecord::open_raw(&missing),
+            Err(ExpansionRecordsError::Short { .. })
+        ));
         let mut huge = missing;
         huge[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(matches!(ExpansionRecord::open_raw(&huge), Err(ExpansionRecordsError::Short { .. })));
+        assert!(matches!(
+            ExpansionRecord::open_raw(&huge),
+            Err(ExpansionRecordsError::Short { .. })
+        ));
         let mut truncated = [0u8; COL_HEAD];
         truncated[..4].copy_from_slice(&1u32.to_le_bytes());
-        assert!(matches!(decode_col_delta(&truncated, COL_HEAD + COL_ROW), Err(ExpansionRecordsError::Short { .. })));
+        assert!(matches!(
+            decode_col_delta(&truncated, COL_HEAD + COL_ROW),
+            Err(ExpansionRecordsError::Short { .. })
+        ));
     }
 
     /// A length near where a record stops being short, or any up to past a chunk.
@@ -1188,7 +1439,13 @@ mod tests {
             let mut call = [0u8; 32];
             call[..8].copy_from_slice(&u64::try_from(at).expect("a count fits u64").to_le_bytes());
             let text = core::str::from_utf8(bytes).expect("ASCII");
-            calls.push(Call { call: ItemKey(ContentId(call)), text, call_part: &[], column, key: ContentId::default() });
+            calls.push(Call {
+                call: ItemKey(ContentId(call)),
+                text,
+                call_part: &[],
+                column,
+                key: ContentId::default(),
+            });
         }
         calls
     }
@@ -1204,11 +1461,23 @@ mod tests {
             for (at, call) in calls.iter().enumerate() {
                 let alone = key_of(call.text, call.column).expect("drawn records fit a u32");
                 let mut raw = Vec::new();
-                ({ ExpansionRecord::write_raw(call.text, call.column, &mut raw) }).expect("drawn records fit a u32");
-                assert_eq!(call.key, alone, "call {at}: {} B of text, {} B of column", call.text.len(), call.column.len());
-                assert_eq!(call.key, ContentId::of_domain(&DEDUP, &raw), "call {at}: the raw record's dedup digest");
+                ({ ExpansionRecord::write_raw(call.text, call.column, &mut raw) })
+                    .expect("drawn records fit a u32");
+                assert_eq!(
+                    call.key,
+                    alone,
+                    "call {at}: {} B of text, {} B of column",
+                    call.text.len(),
+                    call.column.len()
+                );
+                assert_eq!(
+                    call.key,
+                    ContentId::of_domain(&DEDUP, &raw),
+                    "call {at}: the raw record's dedup digest"
+                );
                 let mut encoded = Vec::new();
-                ({ ExpansionRecord::write(call.text, call.column, &mut encoded) }).expect("drawn records fit a u32");
+                ({ ExpansionRecord::write(call.text, call.column, &mut encoded) })
+                    .expect("drawn records fit a u32");
                 let reopened = ExpansionRecord::open(&encoded).expect("encoded record round-trips");
                 assert_eq!(reopened.text, call.text, "call {at}: round-trip text");
                 assert_eq!(reopened.column, call.column, "call {at}: round-trip column");
@@ -1226,7 +1495,9 @@ mod tests {
         for chunks in [1usize, 2, 3, 4, 8, 16] {
             for delta in -5i64..=5 {
                 for column in [0usize, 1, 3, 70, 600] {
-                    let target = usize::try_from(i64::try_from(chunks * 1024).expect("small") + delta).expect("positive");
+                    let target =
+                        usize::try_from(i64::try_from(chunks * 1024).expect("small") + delta)
+                            .expect("positive");
                     let room = target - RECORD_HEAD - column;
                     // A text of a multiple of four bytes, the column taking the rest, so the
                     // record is `target` bytes exactly.
@@ -1240,12 +1511,19 @@ mod tests {
         }
         blaze_sim::check(Config::cases(if cfg!(miri) { 2 } else { 16 }), |tape| {
             let mut order = Vec::with_capacity(shapes.len());
-            order.extend(shapes.iter().copied().filter(|&(text, column)| !cfg!(miri) || RECORD_HEAD + text + column <= 3 * 1024));
+            order.extend(
+                shapes.iter().copied().filter(|&(text, column)| {
+                    !cfg!(miri) || RECORD_HEAD + text + column <= 3 * 1024
+                }),
+            );
             tape.shuffle(&mut order, "order");
             let mut data = Vec::with_capacity(order.len());
             for &(text, column) in order.iter() {
-                let bytes = Vec::from_iter((0..text).map(|at| b'a' + u8::try_from(at % 26).expect("small")));
-                let column = Vec::from_iter((0..column).map(|at| u8::try_from(at % 251).expect("small")));
+                let bytes = Vec::from_iter(
+                    (0..text).map(|at| b'a' + u8::try_from(at % 26).expect("small")),
+                );
+                let column =
+                    Vec::from_iter((0..column).map(|at| u8::try_from(at % 251).expect("small")));
                 data.push((bytes, column));
             }
             let mut calls = test_calls(&data);
@@ -1253,10 +1531,18 @@ mod tests {
             for call in &calls {
                 let alone = key_of(call.text, call.column).expect("records fit a u32");
                 let mut bytes = Vec::new();
-                ({ ExpansionRecord::write_raw(call.text, call.column, &mut bytes) }).expect("records fit a u32");
+                ({ ExpansionRecord::write_raw(call.text, call.column, &mut bytes) })
+                    .expect("records fit a u32");
                 let sizes = (bytes.len(), call.text.len(), call.column.len());
-                assert_eq!(call.key, alone, "record, text, column {sizes:?}: batched against key_of");
-                assert_eq!(alone, ContentId::of_domain(&DEDUP, &bytes), "record, text, column {sizes:?}: key_of against the raw record's one-shot digest");
+                assert_eq!(
+                    call.key, alone,
+                    "record, text, column {sizes:?}: batched against key_of"
+                );
+                assert_eq!(
+                    alone,
+                    ContentId::of_domain(&DEDUP, &bytes),
+                    "record, text, column {sizes:?}: key_of against the raw record's one-shot digest"
+                );
             }
         });
     }

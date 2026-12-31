@@ -4,33 +4,35 @@
 
 use core::fmt;
 
+use alloc::{string::String, vec::Vec};
 use blaze_code::record::{PositionPart, PositionRow, Space, Symbol, Target};
-use hashbrown::HashMap as Map;
 use blaze_ids::Hasher;
 #[cfg(feature = "native")]
 use blaze_native::Platform as NativePlatform;
 #[cfg(feature = "native")]
-use blaze_native::image::{FixTo as NativeFixTo, Region as NativeRegion, TlsReloc as NativeTlsReloc};
-use alloc::{string::String, vec::Vec};
+use blaze_native::image::{
+    FixTo as NativeFixTo, Region as NativeRegion, TlsReloc as NativeTlsReloc,
+};
 use blaze_tier::record::{
     Emitted, FormError, RecordView, Sealed, encoded, read as read_record, seal, seal_x86_64,
 };
+use hashbrown::HashMap as Map;
 
 use crate::bytes::{eq_name16, rd_u16, rd_u32, rd_u64};
 use crate::dwarf::{DebugLineInfo, encode_debug_line_for_layout};
-use crate::eh_out::{eh_room_with_par, eh_sections_with_par};
 #[cfg(feature = "native")]
 use crate::eh_out::Outside;
+use crate::eh_out::{eh_room_with_par, eh_sections_with_par};
 use crate::error::ExportError;
 use crate::input::{
-    CExport, DEFAULT_PRODUCER, Data, DataPlace, ElfLinkMode, Entry, InitStatic, Panic, Platform, Profile,
-    RecordFunction, RecordsProgramIn, SectionStatic, Tier,
+    CExport, DEFAULT_PRODUCER, Data, DataPlace, ElfLinkMode, Entry, InitStatic, Panic, Platform,
+    Profile, RecordFunction, RecordsProgramIn, SectionStatic, Tier,
 };
 use crate::layout::{
-    DeltaPlan, DeltaSlotRelocError, InitPlan, Laid, Member, PatchOutcome, PatchSkipReason, PatchedSlot,
-    IncrementalLayoutConfig, SlotExportContext, SlotPadding, SlotTable, TlsPlan,
-    count_shared_stencils as layout_count_shared_stencils, dedup_by,
-    hash_fn_code, hash_raw_record, hash_record_relro, hash_record_unwind, lay_out_plan_par, parse_link_section,
+    DeltaPlan, DeltaSlotRelocError, IncrementalLayoutConfig, InitPlan, Laid, Member, PatchOutcome,
+    PatchSkipReason, PatchedSlot, SlotExportContext, SlotPadding, SlotTable, TlsPlan,
+    count_shared_stencils as layout_count_shared_stencils, dedup_by, hash_fn_code, hash_raw_record,
+    hash_record_relro, hash_record_unwind, lay_out_plan_par, parse_link_section,
     relocate_delta_slot_bytes,
 };
 #[cfg(feature = "native")]
@@ -84,7 +86,10 @@ impl Exported {
     /// tier the records were not made at.
     pub fn report(&self, f: &mut impl fmt::Write) -> fmt::Result {
         match (self.fast, self.optimized) {
-            (fast, 0) => writeln!(f, "exported at the fast tier: {fast} functions; the optimized tier is not built yet")?,
+            (fast, 0) => writeln!(
+                f,
+                "exported at the fast tier: {fast} functions; the optimized tier is not built yet"
+            )?,
             (0, optimized) => writeln!(f, "exported at the optimized tier: {optimized} functions")?,
             (fast, optimized) => writeln!(
                 f,
@@ -95,15 +100,22 @@ impl Exported {
             writeln!(f, "folded: {} functions share an equal function's code", self.folded)?;
         }
         match self.panics {
-            Panics::Unwind { functions } => writeln!(f, "panics: unwind tables for {functions} functions")?,
-            Panics::Abort { functions } => {
-                writeln!(f, "panics: abort (the profile's `panic = \"abort\"`); unwind tables for {functions} functions, for backtraces")?
+            Panics::Unwind { functions } => {
+                writeln!(f, "panics: unwind tables for {functions} functions")?
             }
+            Panics::Abort { functions } => writeln!(
+                f,
+                "panics: abort (the profile's `panic = \"abort\"`); unwind tables for {functions} functions, for backtraces"
+            )?,
         }
         match self.profile {
             None => writeln!(f, "profile: none; functions in call-graph order from the entry")?,
             Some(digest) => {
-                writeln!(f, "profile: {}; its hot functions first", const_hex::display(digest.get(..6).ok_or(fmt::Error)?))?;
+                writeln!(
+                    f,
+                    "profile: {}; its hot functions first",
+                    const_hex::display(digest.get(..6).ok_or(fmt::Error)?)
+                )?;
             }
         }
         let form = match self.platform {
@@ -206,10 +218,18 @@ fn sealed_positions_reuse_storage_and_resolve_each_adjacent_site_once() {
     record.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0, 0, 0, 0, 0xc3]);
     record.relro.resize(8, 0);
     record.position_slots.push(PositionRow {
-        part: PositionPart::Code, at: 4, item: 17, site: 3, field: PositionField::Line,
+        part: PositionPart::Code,
+        at: 4,
+        item: 17,
+        site: 3,
+        field: PositionField::Line,
     });
     record.position_slots.push(PositionRow {
-        part: PositionPart::Relro, at: 0, item: 17, site: 3, field: PositionField::Col,
+        part: PositionPart::Relro,
+        at: 0,
+        item: 17,
+        site: 3,
+        field: PositionField::Col,
     });
     let Ok(sealed) = seal_x86_64(record) else {
         panic!("failed to seal x86-64 test record");
@@ -279,9 +299,11 @@ fn count_macho_custom_sections(
     if sections.is_empty() {
         return Ok((0, 0));
     }
-    let mut writable_by_symbol = Map::<Symbol, bool, foldhash::fast::FixedState>::with_capacity_and_hasher(
-        sections.len(), foldhash::fast::FixedState::default(),
-    );
+    let mut writable_by_symbol =
+        Map::<Symbol, bool, foldhash::fast::FixedState>::with_capacity_and_hasher(
+            sections.len(),
+            foldhash::fast::FixedState::default(),
+        );
     for sec in sections {
         writable_by_symbol.insert(sec.symbol, false);
     }
@@ -292,8 +314,10 @@ fn count_macho_custom_sections(
             }
         }
     }
-    let mut parsed = crate::error::reserved::<(&str, &str, bool)>(sections.len())
-        .map_err(|cause| ExportError::Allocation { what: "Mach-O custom sections", cause: cause.into() })?;
+    let mut parsed =
+        crate::error::reserved::<(&str, &str, bool)>(sections.len()).map_err(|cause| {
+            ExportError::Allocation { what: "Mach-O custom sections", cause: cause.into() }
+        })?;
     for sec in sections {
         let (seg, name) = parse_link_section(Platform::MacosArm64, sec.section)
             .map_err(|why| ExportError::SectionBadDatum { symbol: sec.symbol, why })?;
@@ -331,20 +355,28 @@ fn count_bound_imports(
     let mut kept = 0usize;
     for (k, imp) in laid.imports.iter().enumerate() {
         let k_u32 = u32::try_from(k).map_err(|cause| ExportError::Integer {
-            cause, what: "import index", len: usize_to_u64(k),
+            cause,
+            what: "import index",
+            len: usize_to_u64(k),
         })?;
         let in_native = native_direct.binary_search_by_key(&k_u32, |&(row, _)| row).is_ok();
         if !in_native && laid.resolve_synthetic(platform, is_dylib, imp.name).is_none() {
             kept += 1;
         }
     }
-    kept.checked_add(native_imports).ok_or(ExportError::TooLarge { what: "bound imports", len: u64::MAX })
+    kept.checked_add(native_imports)
+        .ok_or(ExportError::TooLarge { what: "bound imports", len: u64::MAX })
 }
 
 /// Exports `program` (`bzcode10` [`RecordView`] records) for `platform`: the file's bytes replace
 /// `out`'s contents.
-pub fn export_records(program: &RecordsProgramIn<'_>, platform: Platform, out: &mut Vec<u8>) -> Result<Exported, ExportError> {
-    export_records_par(program, platform, out, &SequentialExportRunner).map(|(exported, _)| exported)
+pub fn export_records(
+    program: &RecordsProgramIn<'_>,
+    platform: Platform,
+    out: &mut Vec<u8>,
+) -> Result<Exported, ExportError> {
+    export_records_par(program, platform, out, &SequentialExportRunner)
+        .map(|(exported, _)| exported)
 }
 
 /// Exports an executable with optional DWARF 4 source line information.
@@ -354,8 +386,14 @@ pub fn export_records_with_debug_lines(
     platform: Platform,
     out: &mut Vec<u8>,
 ) -> Result<Exported, ExportError> {
-    export_records_par_with_debug_lines(program, debug_lines, platform, out, &SequentialExportRunner)
-        .map(|(exported, _)| exported)
+    export_records_par_with_debug_lines(
+        program,
+        debug_lines,
+        platform,
+        out,
+        &SequentialExportRunner,
+    )
+    .map(|(exported, _)| exported)
 }
 
 /// Exports `program` (`bzcode10`) for `platform` under Linux ELF link mode `link_mode`
@@ -366,8 +404,15 @@ pub fn export_records_with_link_mode(
     link_mode: ElfLinkMode,
     out: &mut Vec<u8>,
 ) -> Result<Exported, ExportError> {
-    export_records_par_with_link_mode(program, &[], platform, link_mode, out, &SequentialExportRunner)
-        .map(|(exported, _)| exported)
+    export_records_par_with_link_mode(
+        program,
+        &[],
+        platform,
+        link_mode,
+        out,
+        &SequentialExportRunner,
+    )
+    .map(|(exported, _)| exported)
 }
 
 /// Exports `program` (`bzcode10`) for `platform` with custom `#[link_section]` statics (`sections`).
@@ -377,7 +422,8 @@ pub fn export_records_with_sections(
     platform: Platform,
     out: &mut Vec<u8>,
 ) -> Result<Exported, ExportError> {
-    export_records_par_with_sections(program, sections, platform, out, &SequentialExportRunner).map(|(exported, _)| exported)
+    export_records_par_with_sections(program, sections, platform, out, &SequentialExportRunner)
+        .map(|(exported, _)| exported)
 }
 
 /// Exports `program` (`bzcode10`) for `platform` sequentially and returns a Mach-O [`SlotTable`]
@@ -400,8 +446,15 @@ pub fn export_records_with_padding(
     padding: SlotPadding,
     out: &mut Vec<u8>,
 ) -> Result<(Exported, SlotTable), ExportError> {
-    export_records_par_with_padding(program, platform, link_mode, padding, out, &SequentialExportRunner)
-        .map(|(exported, _, slots)| (exported, slots))
+    export_records_par_with_padding(
+        program,
+        platform,
+        link_mode,
+        padding,
+        out,
+        &SequentialExportRunner,
+    )
+    .map(|(exported, _, slots)| (exported, slots))
 }
 
 /// Exports `program` (`bzcode10`) as a native shared library (`MH_DYLIB` on macOS arm64; `ET_DYN`
@@ -413,8 +466,15 @@ pub fn export_records_dylib(
     install_name: &str,
     out: &mut Vec<u8>,
 ) -> Result<Exported, ExportError> {
-    export_records_dylib_par(program, platform, exported_symbols, install_name, out, &SequentialExportRunner)
-        .map(|(exported, _)| exported)
+    export_records_dylib_par(
+        program,
+        platform,
+        exported_symbols,
+        install_name,
+        out,
+        &SequentialExportRunner,
+    )
+    .map(|(exported, _)| exported)
 }
 
 /// [`export_records_dylib`] with custom `#[link_section]` statics (`sections`).
@@ -426,8 +486,16 @@ pub fn export_records_dylib_with_sections(
     install_name: &str,
     out: &mut Vec<u8>,
 ) -> Result<Exported, ExportError> {
-    export_records_dylib_par_with_sections(program, sections, platform, exported_symbols, install_name, out, &SequentialExportRunner)
-        .map(|(exported, _)| exported)
+    export_records_dylib_par_with_sections(
+        program,
+        sections,
+        platform,
+        exported_symbols,
+        install_name,
+        out,
+        &SequentialExportRunner,
+    )
+    .map(|(exported, _)| exported)
 }
 
 /// Parallel unified `bzcode10` export using `runner` for unwind room sizing, fold hashing, text
@@ -452,8 +520,17 @@ pub fn export_records_par_with_debug_lines<R: ExportRunner>(
     runner: &R,
 ) -> Result<(Exported, ExportLinkTimes), ExportError> {
     with_export_output(out, |out| {
-        export_records_par_vec(program, &[], debug_lines, platform, ElfLinkMode::DynamicGlibc, out, None, runner)
-            .map(|(exported, times, _)| (exported, times))
+        export_records_par_vec(
+            program,
+            &[],
+            debug_lines,
+            platform,
+            ElfLinkMode::DynamicGlibc,
+            out,
+            None,
+            runner,
+        )
+        .map(|(exported, times, _)| (exported, times))
     })
 }
 
@@ -480,7 +557,14 @@ pub fn export_records_par_with_sections<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
 ) -> Result<(Exported, ExportLinkTimes), ExportError> {
-    export_records_par_with_link_mode(program, sections, platform, ElfLinkMode::DynamicGlibc, out, runner)
+    export_records_par_with_link_mode(
+        program,
+        sections,
+        platform,
+        ElfLinkMode::DynamicGlibc,
+        out,
+        runner,
+    )
 }
 
 /// Parallel [`export_records_par`] that also captures a canonical Mach-O [`SlotTable`] when
@@ -493,8 +577,14 @@ pub fn export_records_par_with_slots<R: ExportRunner>(
 ) -> Result<(Exported, ExportLinkTimes, Option<SlotTable>), ExportError> {
     with_export_output(out, |out| {
         export_records_par_vec(
-            program, &[], None, platform, ElfLinkMode::DynamicGlibc, out,
-            (platform == Platform::MacosArm64).then_some(IncrementalLayoutConfig::COMPACT), runner,
+            program,
+            &[],
+            None,
+            platform,
+            ElfLinkMode::DynamicGlibc,
+            out,
+            (platform == Platform::MacosArm64).then_some(IncrementalLayoutConfig::COMPACT),
+            runner,
         )
     })
 }
@@ -513,8 +603,14 @@ pub fn export_records_par_with_padding<R: ExportRunner>(
     }
     with_export_output(out, |out| {
         let (exported, times, slots) = export_records_par_vec(
-            program, &[], None, platform, link_mode, out,
-            Some(IncrementalLayoutConfig::padded_fixed(padding)), runner,
+            program,
+            &[],
+            None,
+            platform,
+            link_mode,
+            out,
+            Some(IncrementalLayoutConfig::padded_fixed(padding)),
+            runner,
         )?;
         Ok((exported, times, slots.ok_or(ExportError::IncompleteWorker { what: "slot capture" })?))
     })
@@ -529,9 +625,17 @@ pub fn export_records_par_into_sink_with_slots<R: ExportRunner, S: ImageSink>(
     sink: &mut S,
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable>), ExportError>, S::Error>
-where S::Error: Send {
+where
+    S::Error: Send,
+{
     export_records_par_into_sink_with_slots_and_link_mode(
-        program, sections, platform, ElfLinkMode::DynamicGlibc, incremental, sink, runner,
+        program,
+        sections,
+        platform,
+        ElfLinkMode::DynamicGlibc,
+        incremental,
+        sink,
+        runner,
     )
 }
 
@@ -545,9 +649,19 @@ pub fn export_records_par_into_sink_with_slots_and_link_mode<R: ExportRunner, S:
     sink: &mut S,
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable>), ExportError>, S::Error>
-where S::Error: Send {
+where
+    S::Error: Send,
+{
     match export_records_par_inner(
-        program, sections, None, platform, link_mode, incremental, &mut ContiguousSink(sink), true, runner,
+        program,
+        sections,
+        None,
+        platform,
+        link_mode,
+        incremental,
+        &mut ContiguousSink(sink),
+        true,
+        runner,
     ) {
         Ok(export) => Ok(Ok(export)),
         Err(EmitError::Export(error)) => Ok(Err(error)),
@@ -565,12 +679,21 @@ pub fn export_records_par_into_slices_with_slots<R: ExportRunner, S: SliceOutput
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable>), ExportError>, S::Error> {
     export_records_par_into_slices_with_slots_and_link_mode(
-        program, sections, platform, ElfLinkMode::DynamicGlibc, incremental, sink, runner,
+        program,
+        sections,
+        platform,
+        ElfLinkMode::DynamicGlibc,
+        incremental,
+        sink,
+        runner,
     )
 }
 
 /// Like [`export_records_par_into_slices_with_slots`], with an explicit Linux ELF link mode.
-pub fn export_records_par_into_slices_with_slots_and_link_mode<R: ExportRunner, S: SliceOutputSink>(
+pub fn export_records_par_into_slices_with_slots_and_link_mode<
+    R: ExportRunner,
+    S: SliceOutputSink,
+>(
     program: &RecordsProgramIn<'_>,
     sections: &[SectionStatic<'_>],
     platform: Platform,
@@ -580,7 +703,15 @@ pub fn export_records_par_into_slices_with_slots_and_link_mode<R: ExportRunner, 
     runner: &R,
 ) -> Result<Result<(Exported, ExportLinkTimes, Option<SlotTable>), ExportError>, S::Error> {
     match export_records_par_inner(
-        program, sections, None, platform, link_mode, incremental, &mut OffsetSink(sink), true, runner,
+        program,
+        sections,
+        None,
+        platform,
+        link_mode,
+        incremental,
+        &mut OffsetSink(sink),
+        true,
+        runner,
     ) {
         Ok(export) => Ok(Ok(export)),
         Err(EmitError::Export(error)) => Ok(Err(error)),
@@ -604,8 +735,15 @@ pub fn export_records_par_vec<R: ExportRunner>(
 ) -> Result<(Exported, ExportLinkTimes, Option<SlotTable>), ExportError> {
     let mut sink = ContiguousSink(VecImageSink::new(out));
     match export_records_par_inner(
-        program, sections, debug_lines, platform, link_mode,
-        slots.unwrap_or(IncrementalLayoutConfig::COMPACT), &mut sink, slots.is_some(), runner,
+        program,
+        sections,
+        debug_lines,
+        platform,
+        link_mode,
+        slots.unwrap_or(IncrementalLayoutConfig::COMPACT),
+        &mut sink,
+        slots.is_some(),
+        runner,
     ) {
         Ok(export) => Ok(export),
         Err(EmitError::Export(error)) => Err(error),
@@ -619,7 +757,8 @@ struct ObservedImageSink<'s, S, F> {
 }
 
 impl<S: EmitSink, F> EmitSink for ObservedImageSink<'_, S, F>
-where F: FnMut(&OutputImage<'_, S::Error>, usize) -> Result<(), EmitError<S::Error>>,
+where
+    F: FnMut(&OutputImage<'_, S::Error>, usize) -> Result<(), EmitError<S::Error>>,
 {
     type Error = S::Error;
 
@@ -646,11 +785,11 @@ fn export_records_par_inner<R: ExportRunner, S: EmitSink>(
     sink: &mut S,
     capture_slots: bool,
     runner: &R,
-
 ) -> Result<(Exported, ExportLinkTimes, Option<SlotTable>), EmitError<S::Error>> {
     let mut times = ExportLinkTimes::default();
     let capture_slots = capture_slots && !platform.is_windows();
-    let incremental = if platform.is_windows() { IncrementalLayoutConfig::COMPACT } else { incremental };
+    let incremental =
+        if platform.is_windows() { IncrementalLayoutConfig::COMPACT } else { incremental };
     if link_mode == ElfLinkMode::StaticPie && !platform.is_linux() {
         return Err(ExportError::StaticPieUnsupportedPlatform { platform }.into());
     }
@@ -673,8 +812,15 @@ fn export_records_par_inner<R: ExportRunner, S: EmitSink>(
     }
     let start = start_with_mode(program.entry, program.tls, platform, link_mode)?;
     let pinned_exports = sorted_export_symbols(program.exports, &[])?;
-    let init_plan = InitPlan::for_export(program, start.tls_init, platform, sections, pinned_exports.as_slice())?;
-    let mut members = combined_vec::<Member<'_>>(program.functions.len(), start.records.len(), "export members")?;
+    let init_plan = InitPlan::for_export(
+        program,
+        start.tls_init,
+        platform,
+        sections,
+        pinned_exports.as_slice(),
+    )?;
+    let mut members =
+        combined_vec::<Member<'_>>(program.functions.len(), start.records.len(), "export members")?;
     for f in program.functions {
         members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
     }
@@ -685,8 +831,14 @@ fn export_records_par_inner<R: ExportRunner, S: EmitSink>(
     // The native image (native_merge.rs): its libraries first, as header / `.dynamic` room depends on them.
     #[cfg(feature = "native")]
     let natives = match (program.natives, platform) {
-        (None, Platform::MacosArm64 | Platform::LinuxArm64 | Platform::LinuxX86_64
-            | Platform::WindowsX86_64 | Platform::WindowsArm64) => None,
+        (
+            None,
+            Platform::MacosArm64
+            | Platform::LinuxArm64
+            | Platform::LinuxX86_64
+            | Platform::WindowsX86_64
+            | Platform::WindowsArm64,
+        ) => None,
         (Some(image), Platform::MacosArm64) => {
             if image.platform != NativePlatform::MacosArm64 {
                 return Err(ExportError::Native(MergeError::Platform).into());
@@ -713,8 +865,9 @@ fn export_records_par_inner<R: ExportRunner, S: EmitSink>(
     let (plan, initial_root, ver_tail) = match platform {
         Platform::MacosArm64 => {
             let (extra_const, extra_data) = count_macho_custom_sections(program.data, sections)?;
-            let ver_tail = u64::try_from(producer.len().saturating_add(1))
-                .map_err(|cause| ExportError::Integer { cause, what: "__TEXT,__blaze_ver", len: u64::MAX })?;
+            let ver_tail = u64::try_from(producer.len().saturating_add(1)).map_err(|cause| {
+                ExportError::Integer { cause, what: "__TEXT,__blaze_ver", len: u64::MAX }
+            })?;
             #[cfg(feature = "native")]
             let libraries = natives.as_ref().map(|(_, libraries)| libraries.as_slice());
             #[cfg(not(feature = "native"))]
@@ -733,7 +886,9 @@ fn export_records_par_inner<R: ExportRunner, S: EmitSink>(
             #[cfg(not(feature = "native"))]
             let libs = None;
             #[cfg(feature = "native")]
-            let root_off = elf::tls_root_offset_for(arch, natives.as_ref().map(|(image, _)| *image)).map_err(ExportError::Native)?;
+            let root_off =
+                elf::tls_root_offset_for(arch, natives.as_ref().map(|(image, _)| *image))
+                    .map_err(ExportError::Native)?;
             #[cfg(not(feature = "native"))]
             let root_off = elf::tls_root_offset_without_native(arch);
             let plan = elf::plan_for_arch_with_mode(arch, link_mode, libs, init_plan.has_inits());
@@ -746,215 +901,274 @@ fn export_records_par_inner<R: ExportRunner, S: EmitSink>(
     let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner)?;
     times.eh_room_ns = runner.now_ns().saturating_sub(t_eh_room);
     {
-    let (laid, text_plan) = lay_out_plan_par(
-        &members,
-        program.data,
-        start.entry,
-        program.profile,
-        plan,
-        room.checked_add(ver_tail).ok_or(ExportError::TooLarge { what: "unwind and producer", len: u64::MAX })?,
-        tls_plan,
-        init_plan,
-        platform.is_x86_64(),
-        incremental,
-        runner,
-        &mut times,
-    )?;
-    let laid = laid;
-    let text_plan = text_plan;
-    let debug_bytes = if let Some(info) = debug_lines {
-        let image_base = match platform {
-            Platform::MacosArm64 => macho::BASE,
-            Platform::LinuxArm64 | Platform::LinuxX86_64 => 0,
-            Platform::WindowsX86_64 | Platform::WindowsArm64 => pe::DEFAULT_EXE_IMAGE_BASE,
+        let (laid, text_plan) = lay_out_plan_par(
+            &members,
+            program.data,
+            start.entry,
+            program.profile,
+            plan,
+            room.checked_add(ver_tail)
+                .ok_or(ExportError::TooLarge { what: "unwind and producer", len: u64::MAX })?,
+            tls_plan,
+            init_plan,
+            platform.is_x86_64(),
+            incremental,
+            runner,
+            &mut times,
+        )?;
+        let laid = laid;
+        let text_plan = text_plan;
+        let debug_bytes = if let Some(info) = debug_lines {
+            let image_base = match platform {
+                Platform::MacosArm64 => macho::BASE,
+                Platform::LinuxArm64 | Platform::LinuxX86_64 => 0,
+                Platform::WindowsX86_64 | Platform::WindowsArm64 => pe::DEFAULT_EXE_IMAGE_BASE,
+            };
+            encode_debug_line_for_layout(info, &laid.placed, platform, image_base)
+                .map_err(ExportError::DebugLine)?
+        } else {
+            Vec::new()
         };
-        encode_debug_line_for_layout(info, &laid.placed, platform, image_base)
-            .map_err(ExportError::DebugLine)?
-    } else {
-        Vec::new()
-    };
-    let debug_bytes = debug_bytes;
-    let debug_line_bytes = debug_bytes.as_slice();
-    let seed = program.profile.map_or([0u8; 32], |p| p.digest);
-    let inputs_digest = if capture_slots { records_delta_inputs_digest_using(program) } else { [0; 32] };
-    let mut tls_symbols = Vec::<Symbol>::new();
-    if capture_slots {
-        for datum in program.data {
-            if datum.target.space == Space::Tls {
-                tls_symbols.push(datum.target.symbol);
-            }
-        }
-        tls_symbols.sort_unstable();
-        dedup_by(&mut tls_symbols, |a, b| a == b);
-    }
-    let mut image_len = 0;
-    let mut slots = None;
-    let mut capture = |image: &OutputImage<'_, S::Error>, len, aux_digest: [u8; 32], bound: usize, eh_functions| {
-        image_len = len;
+        let debug_bytes = debug_bytes;
+        let debug_line_bytes = debug_bytes.as_slice();
+        let seed = program.profile.map_or([0u8; 32], |p| p.digest);
+        let inputs_digest =
+            if capture_slots { records_delta_inputs_digest_using(program) } else { [0; 32] };
+        let mut tls_symbols = Vec::<Symbol>::new();
         if capture_slots {
-            let ctx = SlotExportContext {
-                aux_digest,
-                inputs_digest,
-                uuid_seed: seed,
-                binary_uuid: [0; 16],
-                bound_imports: u32::try_from(bound)
-                    .map_err(|cause| ExportError::Integer { cause, what: "bound import count", len: usize_to_u64(bound) })?,
-                eh_functions,
-                tls_indices_at: text_plan.tls_indices_at(),
-                tls_symbols: tls_symbols.as_slice(),
-                raw_record_digests: None,
-            };
-            slots = Some(SlotTable::from_laid_with_context_and_reader(
-                &laid, &members, &ctx, &text_plan, |offset, dst| image.read(offset, dst),
-            )?);
+            for datum in program.data {
+                if datum.target.space == Space::Tls {
+                    tls_symbols.push(datum.target.symbol);
+                }
+            }
+            tls_symbols.sort_unstable();
+            dedup_by(&mut tls_symbols, |a, b| a == b);
         }
-        Ok::<(), EmitError<S::Error>>(())
-    };
-    let (eh_functions, identity, bound, fn_got_rela_at) = match platform {
-        Platform::MacosArm64 => {
-            #[cfg(feature = "native")]
-            let merged = match natives {
-                None => None,
-                Some((image, libraries)) => Some(native_merge::merge(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
-            };
-            #[cfg(feature = "native")]
-            let outside = match (program.natives, merged.as_ref()) {
-                (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
-                (None, None | Some(_)) | (Some(_), None) => None,
-            };
-            #[cfg(not(feature = "native"))]
-            let outside = None;
-            #[cfg(not(feature = "native"))]
-            let merged = None;
-            let t_eh = runner.now_ns();
-            let eh = eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?;
-            times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
-            let bound = count_bound_imports(
-                &laid,
+        let mut image_len = 0;
+        let mut slots = None;
+        let mut capture = |image: &OutputImage<'_, S::Error>,
+                           len,
+                           aux_digest: [u8; 32],
+                           bound: usize,
+                           eh_functions| {
+            image_len = len;
+            if capture_slots {
+                let ctx = SlotExportContext {
+                    aux_digest,
+                    inputs_digest,
+                    uuid_seed: seed,
+                    binary_uuid: [0; 16],
+                    bound_imports: u32::try_from(bound).map_err(|cause| ExportError::Integer {
+                        cause,
+                        what: "bound import count",
+                        len: usize_to_u64(bound),
+                    })?,
+                    eh_functions,
+                    tls_indices_at: text_plan.tls_indices_at(),
+                    tls_symbols: tls_symbols.as_slice(),
+                    raw_record_digests: None,
+                };
+                slots = Some(SlotTable::from_laid_with_context_and_reader(
+                    &laid,
+                    &members,
+                    &ctx,
+                    &text_plan,
+                    |offset, dst| image.read(offset, dst),
+                )?);
+            }
+            Ok::<(), EmitError<S::Error>>(())
+        };
+        let (eh_functions, identity, bound, fn_got_rela_at) = match platform {
+            Platform::MacosArm64 => {
+                #[cfg(feature = "native")]
+                let merged = match natives {
+                    None => None,
+                    Some((image, libraries)) => Some(
+                        native_merge::merge(&laid, image, program.exports, libraries)
+                            .map_err(ExportError::Native)?,
+                    ),
+                };
+                #[cfg(feature = "native")]
+                let outside = match (program.natives, merged.as_ref()) {
+                    (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
+                    (None, None | Some(_)) | (Some(_), None) => None,
+                };
+                #[cfg(not(feature = "native"))]
+                let outside = None;
+                #[cfg(not(feature = "native"))]
+                let merged = None;
+                let t_eh = runner.now_ns();
+                let eh = eh_sections_with_par(
+                    &laid,
+                    &members,
+                    program.personality,
+                    platform,
+                    outside.as_ref(),
+                    runner,
+                )?;
+                times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
+                let bound = count_bound_imports(
+                    &laid,
+                    platform,
+                    false,
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(0, |m| m.imports()),
+                    #[cfg(not(feature = "native"))]
+                    &[],
+                    #[cfg(not(feature = "native"))]
+                    0,
+                )?;
+                let aux_digest = if capture_slots {
+                    macho::macho_aux_digest(&eh, program.symbol_names, program.name)
+                } else {
+                    [0; 32]
+                };
+                let mut observed = ObservedImageSink {
+                    sink,
+                    observe: |image: &OutputImage<'_, S::Error>, len| {
+                        capture(image, len, aux_digest, bound, eh.functions)
+                    },
+                };
+                let identity = macho::write_native_with_producer_direct_par_into_sink(
+                    &laid,
+                    &members,
+                    &text_plan,
+                    &eh,
+                    debug_line_bytes,
+                    #[cfg(feature = "native")]
+                    merged.as_ref(),
+                    #[cfg(not(feature = "native"))]
+                    merged,
+                    program.symbol_names,
+                    program.name,
+                    producer,
+                    &seed,
+                    &mut observed,
+                    runner,
+                    &mut times,
+                )
+                .map_err(EmitError::Storage)??;
+                (eh.functions, identity, bound, 0)
+            }
+            Platform::LinuxArm64 | Platform::LinuxX86_64 => {
+                let arch = elf::ElfArch::of_platform(platform);
+                #[cfg(feature = "native")]
+                let merged = match natives {
+                    None => None,
+                    Some((image, libraries)) => Some(
+                        native_merge::merge_elf(&laid, image, program.exports, libraries)
+                            .map_err(ExportError::Native)?,
+                    ),
+                };
+                #[cfg(feature = "native")]
+                let outside = match (program.natives, merged.as_ref()) {
+                    (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
+                    (None, None | Some(_)) | (Some(_), None) => None,
+                };
+                #[cfg(not(feature = "native"))]
+                let outside = None;
+                #[cfg(not(feature = "native"))]
+                let merged = None;
+                let t_eh = runner.now_ns();
+                let eh = eh_sections_with_par(
+                    &laid,
+                    &members,
+                    program.personality,
+                    platform,
+                    outside.as_ref(),
+                    runner,
+                )?;
+                times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
+                let bound = count_bound_imports(
+                    &laid,
+                    platform,
+                    false,
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(0, |m| m.imports()),
+                    #[cfg(not(feature = "native"))]
+                    &[],
+                    #[cfg(not(feature = "native"))]
+                    0,
+                )?;
+                let mut observed = ObservedImageSink {
+                    sink,
+                    observe: |image: &OutputImage<'_, S::Error>, len| {
+                        capture(image, len, [0; 32], bound, eh.functions)
+                    },
+                };
+                let (identity, fn_got_rela_at) =
+                    elf::write_native_with_producer_for_direct_par_into_sink(
+                        arch,
+                        link_mode,
+                        &laid,
+                        &members,
+                        &text_plan,
+                        &eh,
+                        debug_line_bytes,
+                        #[cfg(feature = "native")]
+                        merged.as_ref(),
+                        #[cfg(not(feature = "native"))]
+                        merged,
+                        producer,
+                        &seed,
+                        &mut observed,
+                        runner,
+                        &mut times,
+                    )
+                    .map_err(EmitError::Storage)??;
+                (eh.functions, identity, bound, fn_got_rela_at)
+            }
+            Platform::WindowsX86_64 | Platform::WindowsArm64 => {
+                #[cfg(feature = "native")]
+                drop(natives);
+                let arch =
+                    pe::PeArch::of_platform(platform).ok_or(ExportError::UnsupportedPlatform)?;
+                let bound = count_bound_imports(&laid, platform, false, &[], 0)?;
+                let mut observed = ObservedImageSink {
+                    sink,
+                    observe: |image: &OutputImage<'_, S::Error>, len| {
+                        capture(image, len, [0; 32], bound, 0)
+                    },
+                };
+                let (unwind_fns, identity) = pe::write_laid_par_into_sink(
+                    arch,
+                    &laid,
+                    &members,
+                    &text_plan,
+                    &seed,
+                    &mut observed,
+                    runner,
+                    &mut times,
+                )
+                .map_err(EmitError::Storage)??;
+                (unwind_fns, identity, bound, 0)
+            }
+        };
+        if let Some(slots) = slots.as_mut() {
+            slots.set_image_metadata(
                 platform,
-                false,
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(0, |m| m.imports()),
-                #[cfg(not(feature = "native"))]
-                &[],
-                #[cfg(not(feature = "native"))]
-                0,
+                incremental.enabled,
+                usize_to_u64(image_len),
+                identity,
+                fn_got_rela_at,
             )?;
-            let aux_digest = if capture_slots {
-                macho::macho_aux_digest(&eh, program.symbol_names, program.name)
-            } else {
-                [0; 32]
-            };
-            let mut observed = ObservedImageSink {
-                sink,
-                observe: |image: &OutputImage<'_, S::Error>, len| capture(image, len, aux_digest, bound, eh.functions),
-            };
-            let identity = macho::write_native_with_producer_direct_par_into_sink(
-                &laid,
-                &members,
-                &text_plan,
-                &eh,
-                debug_line_bytes,
-                #[cfg(feature = "native")]
-                merged.as_ref(),
-                #[cfg(not(feature = "native"))]
-                merged,
-                program.symbol_names,
-                program.name,
-                producer,
-                &seed,
-                &mut observed,
-                runner,
-                &mut times,
-            ).map_err(EmitError::Storage)??;
-            (eh.functions, identity, bound, 0)
         }
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => {
-            let arch = elf::ElfArch::of_platform(platform);
-            #[cfg(feature = "native")]
-            let merged = match natives {
-                None => None,
-                Some((image, libraries)) => Some(native_merge::merge_elf(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
-            };
-            #[cfg(feature = "native")]
-            let outside = match (program.natives, merged.as_ref()) {
-                (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
-                (None, None | Some(_)) | (Some(_), None) => None,
-            };
-            #[cfg(not(feature = "native"))]
-            let outside = None;
-            #[cfg(not(feature = "native"))]
-            let merged = None;
-            let t_eh = runner.now_ns();
-            let eh = eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?;
-            times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
-            let bound = count_bound_imports(
-                &laid,
-                platform,
-                false,
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(0, |m| m.imports()),
-                #[cfg(not(feature = "native"))]
-                &[],
-                #[cfg(not(feature = "native"))]
-                0,
-            )?;
-            let mut observed = ObservedImageSink {
-                sink,
-                observe: |image: &OutputImage<'_, S::Error>, len| capture(image, len, [0; 32], bound, eh.functions),
-            };
-            let (identity, fn_got_rela_at) = elf::write_native_with_producer_for_direct_par_into_sink(
-                arch,
-                link_mode,
-                &laid,
-                &members,
-                &text_plan,
-                &eh,
-                debug_line_bytes,
-                #[cfg(feature = "native")]
-                merged.as_ref(),
-                #[cfg(not(feature = "native"))]
-                merged,
-                producer,
-                &seed,
-                &mut observed,
-                runner,
-                &mut times,
-            ).map_err(EmitError::Storage)??;
-            (eh.functions, identity, bound, fn_got_rela_at)
-        }
-        Platform::WindowsX86_64 | Platform::WindowsArm64 => {
-            #[cfg(feature = "native")]
-            drop(natives);
-            let arch = pe::PeArch::of_platform(platform).ok_or(ExportError::UnsupportedPlatform)?;
-            let bound = count_bound_imports(&laid, platform, false, &[], 0)?;
-            let mut observed = ObservedImageSink {
-                sink,
-                observe: |image: &OutputImage<'_, S::Error>, len| capture(image, len, [0; 32], bound, 0),
-            };
-            let (unwind_fns, identity) = pe::write_laid_par_into_sink(
-                arch,
-                &laid,
-                &members,
-                &text_plan,
-                &seed,
-                &mut observed,
-                runner,
-                &mut times,
-            )
-            .map_err(EmitError::Storage)??;
-            (unwind_fns, identity, bound, 0)
-        }
-    };
-    if let Some(slots) = slots.as_mut() {
-        slots.set_image_metadata(platform, incremental.enabled, usize_to_u64(image_len), identity, fn_got_rela_at)?;
-    }
-    let exported = summarize_exported(program.panic, program.profile, platform, &laid, text_plan.icf, eh_functions, bound, image_len, identity)?;
-    Ok((exported, times, slots))
+        let exported = summarize_exported(
+            program.panic,
+            program.profile,
+            platform,
+            &laid,
+            text_plan.icf,
+            eh_functions,
+            bound,
+            image_len,
+            identity,
+        )?;
+        Ok((exported, times, slots))
     }
 }
 
@@ -968,7 +1182,15 @@ pub fn export_records_dylib_par<R: ExportRunner>(
     out: &mut Vec<u8>,
     runner: &R,
 ) -> Result<(Exported, ExportLinkTimes), ExportError> {
-    export_records_dylib_par_with_sections(program, &[], platform, exported_symbols, install_name, out, runner)
+    export_records_dylib_par_with_sections(
+        program,
+        &[],
+        platform,
+        exported_symbols,
+        install_name,
+        out,
+        runner,
+    )
 }
 
 /// Parallel [`export_records_dylib_with_sections`].
@@ -982,7 +1204,15 @@ pub fn export_records_dylib_par_with_sections<R: ExportRunner>(
     runner: &R,
 ) -> Result<(Exported, ExportLinkTimes), ExportError> {
     with_export_output(out, |out| {
-        export_records_dylib_inner(program, sections, platform, exported_symbols, install_name, out, runner)
+        export_records_dylib_inner(
+            program,
+            sections,
+            platform,
+            exported_symbols,
+            install_name,
+            out,
+            runner,
+        )
     })
 }
 
@@ -1018,7 +1248,8 @@ pub(crate) fn export_records_dylib_inner<R: ExportRunner>(
     };
     let tls_init_sym = tls_init_rec.as_ref().map(|(sym, _)| *sym);
     let pinned_exports = sorted_export_symbols(program.exports, exported_symbols)?;
-    let init_plan = InitPlan::for_export(program, tls_init_sym, platform, sections, pinned_exports.as_slice())?;
+    let init_plan =
+        InitPlan::for_export(program, tls_init_sym, platform, sections, pinned_exports.as_slice())?;
     let layout_entry = exported_symbols
         .iter()
         .find_map(|&(_, sym)| has(sym).then_some(sym))
@@ -1030,19 +1261,30 @@ pub(crate) fn export_records_dylib_inner<R: ExportRunner>(
         .or(tls_init_sym)
         .ok_or(ExportError::NoEntry { symbol: main_of(program.entry) })?;
 
-    let mut members = combined_vec::<Member<'_>>(program.functions.len(), usize::from(tls_init_rec.is_some()), "export members")?;
+    let mut members = combined_vec::<Member<'_>>(
+        program.functions.len(),
+        usize::from(tls_init_rec.is_some()),
+        "export members",
+    )?;
     for f in program.functions {
         members.push(Member { symbol: f.symbol, record: f.record, tier: Some(f.tier) });
     }
     if let Some((sym, bytes)) = tls_init_rec.as_ref() {
-        let view = read_record(bytes.as_slice()).map_err(|error| ExportError::Record { symbol: *sym, error })?;
+        let view = read_record(bytes.as_slice())
+            .map_err(|error| ExportError::Record { symbol: *sym, error })?;
         members.push(Member { symbol: *sym, record: view, tier: None });
     }
 
     #[cfg(feature = "native")]
     let natives = match (program.natives, platform) {
-        (None, Platform::MacosArm64 | Platform::LinuxArm64 | Platform::LinuxX86_64
-            | Platform::WindowsX86_64 | Platform::WindowsArm64) => None,
+        (
+            None,
+            Platform::MacosArm64
+            | Platform::LinuxArm64
+            | Platform::LinuxX86_64
+            | Platform::WindowsX86_64
+            | Platform::WindowsArm64,
+        ) => None,
         (Some(image), Platform::MacosArm64) => {
             if image.platform != NativePlatform::MacosArm64 {
                 return Err(ExportError::Native(MergeError::Platform));
@@ -1068,14 +1310,20 @@ pub(crate) fn export_records_dylib_inner<R: ExportRunner>(
     let (plan, initial_root, ver_tail) = match platform {
         Platform::MacosArm64 => {
             let (extra_const, extra_data) = count_macho_custom_sections(program.data, sections)?;
-            let ver_tail = u64::try_from(producer.len().saturating_add(1))
-                .map_err(|cause| ExportError::Integer { cause, what: "__TEXT,__blaze_ver", len: u64::MAX })?;
+            let ver_tail = u64::try_from(producer.len().saturating_add(1)).map_err(|cause| {
+                ExportError::Integer { cause, what: "__TEXT,__blaze_ver", len: u64::MAX }
+            })?;
             #[cfg(feature = "native")]
             let libraries = natives.as_ref().map(|(_, libraries)| libraries.as_slice());
             #[cfg(not(feature = "native"))]
             let libraries = None;
             (
-                macho::plan_for_dylib_with_sections(install_name, libraries, extra_const, extra_data),
+                macho::plan_for_dylib_with_sections(
+                    install_name,
+                    libraries,
+                    extra_const,
+                    extra_data,
+                ),
                 0u64,
                 ver_tail,
             )
@@ -1087,7 +1335,9 @@ pub(crate) fn export_records_dylib_inner<R: ExportRunner>(
             #[cfg(not(feature = "native"))]
             let libs = None;
             #[cfg(feature = "native")]
-            let root_off = elf::tls_root_offset_for(arch, natives.as_ref().map(|(image, _)| *image)).map_err(ExportError::Native)?;
+            let root_off =
+                elf::tls_root_offset_for(arch, natives.as_ref().map(|(image, _)| *image))
+                    .map_err(ExportError::Native)?;
             #[cfg(not(feature = "native"))]
             let root_off = elf::tls_root_offset_without_native(arch);
             let plan = elf::plan_for_arch(arch, libs, init_plan.has_inits());
@@ -1100,225 +1350,279 @@ pub(crate) fn export_records_dylib_inner<R: ExportRunner>(
     let room = eh_room_with_par(&members, program.personality, platform, program.natives, runner)?;
     times.eh_room_ns = runner.now_ns().saturating_sub(t_eh_room);
     {
-    let (laid, text_plan) = lay_out_plan_par(
-        &members,
-        program.data,
-        layout_entry,
-        program.profile,
-        plan,
-        room.checked_add(ver_tail).ok_or(ExportError::TooLarge { what: "unwind and producer", len: u64::MAX })?,
-        tls_plan,
-        init_plan,
-        platform.is_x86_64(),
-        IncrementalLayoutConfig::COMPACT,
-        runner,
-        &mut times,
-    )?;
-    let laid = laid;
-    let text_plan = text_plan;
+        let (laid, text_plan) = lay_out_plan_par(
+            &members,
+            program.data,
+            layout_entry,
+            program.profile,
+            plan,
+            room.checked_add(ver_tail)
+                .ok_or(ExportError::TooLarge { what: "unwind and producer", len: u64::MAX })?,
+            tls_plan,
+            init_plan,
+            platform.is_x86_64(),
+            IncrementalLayoutConfig::COMPACT,
+            runner,
+            &mut times,
+        )?;
+        let laid = laid;
+        let text_plan = text_plan;
 
-    // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
-    let mut fn_homes = Map::<Symbol, Option<u64>, foldhash::fast::FixedState>::with_capacity_and_hasher(
-        exported_symbols.len(), foldhash::fast::FixedState::default(),
-    );
-    for &(_, sym) in exported_symbols {
-        fn_homes.insert(sym, None);
-    }
-    if !exported_symbols.is_empty() {
-        for p in laid.placed.iter() {
-            if let Some(slot) = fn_homes.get_mut(&p.symbol) {
-                *slot = Some(p.at);
+        // Resolve every requested `(c_name, Symbol)` to its placed function or static/vtable address.
+        let mut fn_homes =
+            Map::<Symbol, Option<u64>, foldhash::fast::FixedState>::with_capacity_and_hasher(
+                exported_symbols.len(),
+                foldhash::fast::FixedState::default(),
+            );
+        for &(_, sym) in exported_symbols {
+            fn_homes.insert(sym, None);
+        }
+        if !exported_symbols.is_empty() {
+            for p in laid.placed.iter() {
+                if let Some(slot) = fn_homes.get_mut(&p.symbol) {
+                    *slot = Some(p.at);
+                }
             }
         }
-    }
-    let mut resolved = crate::error::reserved::<(&str, u64, bool)>(exported_symbols.len())
-        .map_err(|cause| ExportError::Allocation { what: "resolved exports", cause: cause.into() })?;
-    for &(c_name, sym) in exported_symbols {
-        if let Some(Some(at)) = fn_homes.get(&sym).copied() {
-            resolved.push((c_name, at, true));
-        } else if let Some(at) = laid
-            .data_home(Target { space: Space::Static, symbol: sym })
-            .or_else(|| laid.data_home(Target { space: Space::Vtable, symbol: sym }))
-        {
-            resolved.push((c_name, at, false));
-        } else {
-            return Err(ExportError::ExportNotPlaced { symbol: sym });
-        }
-    }
-    resolved.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-    for pair in resolved.windows(2) {
-        if let (Some(a), Some(b)) = (pair.first(), pair.get(1)) {
-            if a.0 == b.0 {
-                return Err(ExportError::InvalidExportName { what: "duplicate dylib exported symbol name" });
+        let mut resolved =
+            crate::error::reserved::<(&str, u64, bool)>(exported_symbols.len()).map_err(
+                |cause| ExportError::Allocation { what: "resolved exports", cause: cause.into() },
+            )?;
+        for &(c_name, sym) in exported_symbols {
+            if let Some(Some(at)) = fn_homes.get(&sym).copied() {
+                resolved.push((c_name, at, true));
+            } else if let Some(at) = laid
+                .data_home(Target { space: Space::Static, symbol: sym })
+                .or_else(|| laid.data_home(Target { space: Space::Vtable, symbol: sym }))
+            {
+                resolved.push((c_name, at, false));
+            } else {
+                return Err(ExportError::ExportNotPlaced { symbol: sym });
             }
         }
-    }
+        resolved.sort_unstable_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+        for pair in resolved.windows(2) {
+            if let (Some(a), Some(b)) = (pair.first(), pair.get(1)) {
+                if a.0 == b.0 {
+                    return Err(ExportError::InvalidExportName {
+                        what: "duplicate dylib exported symbol name",
+                    });
+                }
+            }
+        }
 
-    let seed = program.profile.map_or([0u8; 32], |p| p.digest);
-    let identifier = if program.name.is_empty() { install_name } else { program.name };
-    let (eh_functions, identity, bound) = match platform {
-        Platform::MacosArm64 => {
-            #[cfg(feature = "native")]
-            let merged = match natives {
-                None => None,
-                Some((image, libraries)) => Some(native_merge::merge(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
-            };
-            #[cfg(feature = "native")]
-            let outside = match (program.natives, merged.as_ref()) {
-                (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
-                (None, None | Some(_)) | (Some(_), None) => None,
-            };
-            #[cfg(not(feature = "native"))]
-            let outside = None;
-            #[cfg(not(feature = "native"))]
-            let merged = None;
-            let t_eh = runner.now_ns();
-            let eh = eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?;
-            times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
-            // macOS C ABI: Apple's `dlsym(handle, c_name)` always prepends `_` when searching
-            // `LC_DYLD_EXPORTS_TRIE`, so every exported C symbol name gets a single leading `_`.
-            let mut prefixed_names = crate::error::reserved::<String>(resolved.len())
-                .map_err(|cause| ExportError::Allocation { what: "export names", cause: cause.into() })?;
-            for &(c_name, _, _) in resolved.iter() {
-                let len = c_name.len().checked_add(1).ok_or(ExportError::TooLarge {
-                    what: "prefixed export name", len: u64::MAX,
+        let seed = program.profile.map_or([0u8; 32], |p| p.digest);
+        let identifier = if program.name.is_empty() { install_name } else { program.name };
+        let (eh_functions, identity, bound) = match platform {
+            Platform::MacosArm64 => {
+                #[cfg(feature = "native")]
+                let merged = match natives {
+                    None => None,
+                    Some((image, libraries)) => Some(
+                        native_merge::merge(&laid, image, program.exports, libraries)
+                            .map_err(ExportError::Native)?,
+                    ),
+                };
+                #[cfg(feature = "native")]
+                let outside = match (program.natives, merged.as_ref()) {
+                    (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
+                    (None, None | Some(_)) | (Some(_), None) => None,
+                };
+                #[cfg(not(feature = "native"))]
+                let outside = None;
+                #[cfg(not(feature = "native"))]
+                let merged = None;
+                let t_eh = runner.now_ns();
+                let eh = eh_sections_with_par(
+                    &laid,
+                    &members,
+                    program.personality,
+                    platform,
+                    outside.as_ref(),
+                    runner,
+                )?;
+                times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
+                // macOS C ABI: Apple's `dlsym(handle, c_name)` always prepends `_` when searching
+                // `LC_DYLD_EXPORTS_TRIE`, so every exported C symbol name gets a single leading `_`.
+                let mut prefixed_names =
+                    crate::error::reserved::<String>(resolved.len()).map_err(|cause| {
+                        ExportError::Allocation { what: "export names", cause: cause.into() }
+                    })?;
+                for &(c_name, _, _) in resolved.iter() {
+                    let len = c_name.len().checked_add(1).ok_or(ExportError::TooLarge {
+                        what: "prefixed export name",
+                        len: u64::MAX,
+                    })?;
+                    let mut s = String::new();
+                    s.try_reserve_exact(len).map_err(|cause| ExportError::Allocation {
+                        what: "prefixed export name",
+                        cause,
+                    })?;
+                    s.push('_');
+                    s.push_str(c_name);
+                    prefixed_names.push(s);
+                }
+                let mut macho_exports = crate::error::reserved::<macho::DylibExport<'_>>(
+                    resolved.len(),
+                )
+                .map_err(|cause| ExportError::Allocation {
+                    what: "Mach-O exports",
+                    cause: cause.into(),
                 })?;
-                let mut s = String::new();
-                s.try_reserve_exact(len)
-                    .map_err(|cause| ExportError::Allocation { what: "prefixed export name", cause })?;
-                s.push('_');
-                s.push_str(c_name);
-                prefixed_names.push(s);
+                for (name, &(_, at, _)) in prefixed_names.iter().zip(resolved.iter()) {
+                    macho_exports.push(macho::DylibExport { name: name.as_bytes(), at });
+                }
+                let identity = macho::write_dylib_direct_par(
+                    &laid,
+                    &members,
+                    &text_plan,
+                    &eh,
+                    #[cfg(feature = "native")]
+                    merged.as_ref(),
+                    #[cfg(not(feature = "native"))]
+                    merged,
+                    program.symbol_names,
+                    identifier,
+                    install_name,
+                    &macho_exports,
+                    producer,
+                    &seed,
+                    out,
+                    runner,
+                    &mut times,
+                )?;
+                let bound = count_bound_imports(
+                    &laid,
+                    Platform::MacosArm64,
+                    true,
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(0, |m| m.imports()),
+                    #[cfg(not(feature = "native"))]
+                    &[],
+                    #[cfg(not(feature = "native"))]
+                    0,
+                )?;
+                (eh.functions, identity, bound)
             }
-            let mut macho_exports = crate::error::reserved::<macho::DylibExport<'_>>(resolved.len())
-                .map_err(|cause| ExportError::Allocation { what: "Mach-O exports", cause: cause.into() })?;
-            for (name, &(_, at, _)) in prefixed_names.iter().zip(resolved.iter()) {
-                macho_exports.push(macho::DylibExport { name: name.as_bytes(), at });
+            Platform::LinuxArm64 | Platform::LinuxX86_64 => {
+                let arch = elf::ElfArch::of_platform(platform);
+                #[cfg(feature = "native")]
+                let merged = match natives {
+                    None => None,
+                    Some((image, libraries)) => Some(
+                        native_merge::merge_elf(&laid, image, program.exports, libraries)
+                            .map_err(ExportError::Native)?,
+                    ),
+                };
+                #[cfg(feature = "native")]
+                let outside = match (program.natives, merged.as_ref()) {
+                    (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
+                    (None, None | Some(_)) | (Some(_), None) => None,
+                };
+                #[cfg(not(feature = "native"))]
+                let outside = None;
+                #[cfg(not(feature = "native"))]
+                let merged = None;
+                let t_eh = runner.now_ns();
+                let eh = eh_sections_with_par(
+                    &laid,
+                    &members,
+                    program.personality,
+                    platform,
+                    outside.as_ref(),
+                    runner,
+                )?;
+                times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
+                let mut elf_exports = crate::error::reserved::<elf::ElfExport<'_>>(resolved.len())
+                    .map_err(|cause| ExportError::Allocation {
+                        what: "ELF exports",
+                        cause: cause.into(),
+                    })?;
+                for &(name, at, is_func) in resolved.iter() {
+                    elf_exports.push(elf::ElfExport { name, at, is_func });
+                }
+                let identity = elf::write_dylib_for_direct_par(
+                    arch,
+                    &laid,
+                    &members,
+                    &text_plan,
+                    &eh,
+                    #[cfg(feature = "native")]
+                    merged.as_ref(),
+                    #[cfg(not(feature = "native"))]
+                    merged,
+                    install_name,
+                    &elf_exports,
+                    producer,
+                    &seed,
+                    out,
+                    runner,
+                    &mut times,
+                )?;
+                let bound = count_bound_imports(
+                    &laid,
+                    platform,
+                    true,
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
+                    #[cfg(feature = "native")]
+                    merged.as_ref().map_or(0, |m| m.imports()),
+                    #[cfg(not(feature = "native"))]
+                    &[],
+                    #[cfg(not(feature = "native"))]
+                    0,
+                )?;
+                (eh.functions, identity, bound)
             }
-            let identity = macho::write_dylib_direct_par(
-                &laid,
-                &members,
-                &text_plan,
-                &eh,
+            Platform::WindowsX86_64 | Platform::WindowsArm64 => {
                 #[cfg(feature = "native")]
-                merged.as_ref(),
-                #[cfg(not(feature = "native"))]
-                merged,
-                program.symbol_names,
-                identifier,
-                install_name,
-                &macho_exports,
-                producer,
-                &seed,
-                out,
-                runner,
-                &mut times,
-            )?;
-            let bound = count_bound_imports(
-                &laid,
-                Platform::MacosArm64,
-                true,
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(0, |m| m.imports()),
-                #[cfg(not(feature = "native"))]
-                &[],
-                #[cfg(not(feature = "native"))]
-                0,
-            )?;
-            (eh.functions, identity, bound)
-        }
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => {
-            let arch = elf::ElfArch::of_platform(platform);
-            #[cfg(feature = "native")]
-            let merged = match natives {
-                None => None,
-                Some((image, libraries)) => Some(native_merge::merge_elf(&laid, image, program.exports, libraries).map_err(ExportError::Native)?),
-            };
-            #[cfg(feature = "native")]
-            let outside = match (program.natives, merged.as_ref()) {
-                (Some(image), Some(m)) => Some(Outside { image, shift: m.shift }),
-                (None, None | Some(_)) | (Some(_), None) => None,
-            };
-            #[cfg(not(feature = "native"))]
-            let outside = None;
-            #[cfg(not(feature = "native"))]
-            let merged = None;
-            let t_eh = runner.now_ns();
-            let eh = eh_sections_with_par(&laid, &members, program.personality, platform, outside.as_ref(), runner)?;
-            times.eh_sections_ns = runner.now_ns().saturating_sub(t_eh);
-            let mut elf_exports = crate::error::reserved::<elf::ElfExport<'_>>(resolved.len())
-                .map_err(|cause| ExportError::Allocation { what: "ELF exports", cause: cause.into() })?;
-            for &(name, at, is_func) in resolved.iter() {
-                elf_exports.push(elf::ElfExport { name, at, is_func });
+                drop(natives);
+                let arch =
+                    pe::PeArch::of_platform(platform).ok_or(ExportError::UnsupportedPlatform)?;
+                let mut pe_exports =
+                    crate::error::reserved::<(&str, u64)>(resolved.len()).map_err(|cause| {
+                        ExportError::Allocation { what: "PE exports", cause: cause.into() }
+                    })?;
+                for &(name, at, _) in resolved.iter() {
+                    pe_exports.push((name, at));
+                }
+                let (unwind_fns, identity) = pe::write_dylib_laid_par(
+                    arch,
+                    &laid,
+                    &members,
+                    &text_plan,
+                    install_name,
+                    &pe_exports,
+                    &seed,
+                    out,
+                    runner,
+                    &mut times,
+                )?;
+                let bound = count_bound_imports(&laid, platform, true, &[], 0)?;
+                (unwind_fns, identity, bound)
             }
-            let identity = elf::write_dylib_for_direct_par(
-                arch,
-                &laid,
-                &members,
-                &text_plan,
-                &eh,
-                #[cfg(feature = "native")]
-                merged.as_ref(),
-                #[cfg(not(feature = "native"))]
-                merged,
-                install_name,
-                &elf_exports,
-                producer,
-                &seed,
-                out,
-                runner,
-                &mut times,
-            )?;
-            let bound = count_bound_imports(
-                &laid,
-                platform,
-                true,
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(&[], |m| m.direct.as_slice()),
-                #[cfg(feature = "native")]
-                merged.as_ref().map_or(0, |m| m.imports()),
-                #[cfg(not(feature = "native"))]
-                &[],
-                #[cfg(not(feature = "native"))]
-                0,
-            )?;
-            (eh.functions, identity, bound)
-        }
-        Platform::WindowsX86_64 | Platform::WindowsArm64 => {
-            #[cfg(feature = "native")]
-            drop(natives);
-            let arch = pe::PeArch::of_platform(platform).ok_or(ExportError::UnsupportedPlatform)?;
-            let mut pe_exports = crate::error::reserved::<(&str, u64)>(resolved.len())
-                .map_err(|cause| ExportError::Allocation { what: "PE exports", cause: cause.into() })?;
-            for &(name, at, _) in resolved.iter() {
-                pe_exports.push((name, at));
-            }
-            let (unwind_fns, identity) = pe::write_dylib_laid_par(
-                arch,
-                &laid,
-                &members,
-                &text_plan,
-                install_name,
-                &pe_exports,
-                &seed,
-                out,
-                runner,
-                &mut times,
-            )?;
-            let bound = count_bound_imports(&laid, platform, true, &[], 0)?;
-            (unwind_fns, identity, bound)
-        }
-    };
-    let exported = summarize_exported(program.panic, program.profile, platform, &laid, text_plan.icf, eh_functions, bound, out.len(), identity)?;
-    Ok((exported, times))
+        };
+        let exported = summarize_exported(
+            program.panic,
+            program.profile,
+            platform,
+            &laid,
+            text_plan.icf,
+            eh_functions,
+            bound,
+            out.len(),
+            identity,
+        )?;
+        Ok((exported, times))
     }
 }
 
 fn combined_vec<T>(a: usize, b: usize, what: &'static str) -> Result<Vec<T>, ExportError> {
     let count = a.checked_add(b).ok_or(ExportError::TooLarge { what, len: u64::MAX })?;
-    crate::error::reserved(count).map_err(|cause| ExportError::Allocation { what, cause: cause.into() })
+    crate::error::reserved(count)
+        .map_err(|cause| ExportError::Allocation { what, cause: cause.into() })
 }
 
 #[cfg(test)]
@@ -1339,9 +1643,10 @@ fn combined_vec_rejects_count_and_allocation_overflow() {
 
 fn sorted_export_symbols(
     exports: &[CExport<'_>],
-    exported_symbols: &[(&str, Symbol)]
+    exported_symbols: &[(&str, Symbol)],
 ) -> Result<Vec<Symbol>, ExportError> {
-    let mut symbols = combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols")?;
+    let mut symbols =
+        combined_vec::<Symbol>(exports.len(), exported_symbols.len(), "export symbols")?;
     for export in exports {
         symbols.push(export.symbol);
     }
@@ -1367,7 +1672,9 @@ fn summarize_exported(
     let panics = panics_of(panic, eh_functions);
     // Every report counter is bounded by the total number of placements.
     u32::try_from(laid.placed.len()).map_err(|cause| ExportError::Integer {
-        cause, what: "placement count", len: usize_to_u64(laid.placed.len()),
+        cause,
+        what: "placement count",
+        len: usize_to_u64(laid.placed.len()),
     })?;
     let (mut functions, mut fast, mut optimized, mut made) = (0u32, 0u32, 0u32, 0u32);
     let mut folded = 0u32;
@@ -1384,8 +1691,16 @@ fn summarize_exported(
             }
         }
     }
-    let imports = u32::try_from(bound).map_err(|cause| ExportError::Integer { cause, what: "bound import count", len: usize_to_u64(bound) })?;
-    let len = u64::try_from(out_len).map_err(|cause| ExportError::Integer { cause, what: "output length", len: u64::MAX })?;
+    let imports = u32::try_from(bound).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "bound import count",
+        len: usize_to_u64(bound),
+    })?;
+    let len = u64::try_from(out_len).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "output length",
+        len: u64::MAX,
+    })?;
     Ok(Exported {
         platform,
         functions,
@@ -1464,7 +1779,8 @@ pub fn read_producer(bytes: &[u8]) -> Option<&str> {
                     let offset = usize::try_from(rd_u32(section, 48)?).ok()?;
                     let file = usize::try_from(rd_u64(command, 40)?).ok()?;
                     let span = usize::try_from(rd_u64(command, 48)?).ok()?;
-                    if producer.is_some() || !eq_name16(section.get(16..32)?, b"__TEXT")
+                    if producer.is_some()
+                        || !eq_name16(section.get(16..32)?, b"__TEXT")
                         || file.checked_add(span)? > bytes.len()
                         || offset.checked_sub(file)?.checked_add(size)? > span
                     {
@@ -1621,12 +1937,18 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
     }
 
     match program.panic {
-        Panic::Unwind => { h.update(&[0]); }
-        Panic::Abort => { h.update(&[1]); }
+        Panic::Unwind => {
+            h.update(&[0]);
+        }
+        Panic::Abort => {
+            h.update(&[1]);
+        }
     }
 
     match program.personality {
-        None => { h.update(&[0]); }
+        None => {
+            h.update(&[0]);
+        }
         Some(sym) => {
             h.update(&[1]);
             h.update(&sym.0);
@@ -1634,7 +1956,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
     }
 
     match program.tls {
-        None => { h.update(&[0]); }
+        None => {
+            h.update(&[0]);
+        }
         Some(tls) => {
             h.update(&[1]);
             h.update(&tls.descriptor.0);
@@ -1643,7 +1967,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
     }
 
     match program.profile {
-        None => { h.update(&[0]); }
+        None => {
+            h.update(&[0]);
+        }
         Some(prof) => {
             h.update(&[1]);
             h.update(&prof.digest);
@@ -1658,13 +1984,21 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
     h.update(&[0]);
     #[cfg(feature = "native")]
     match program.natives {
-        None => { h.update(&[0]); }
+        None => {
+            h.update(&[0]);
+        }
         Some(img) => {
             h.update(&[1]);
             match img.platform {
-                NativePlatform::MacosArm64 => { h.update(&[0]); }
-                NativePlatform::LinuxArm64 => { h.update(&[1]); }
-                NativePlatform::LinuxX86_64 => { h.update(&[2]); }
+                NativePlatform::MacosArm64 => {
+                    h.update(&[0]);
+                }
+                NativePlatform::LinuxArm64 => {
+                    h.update(&[1]);
+                }
+                NativePlatform::LinuxX86_64 => {
+                    h.update(&[2]);
+                }
             }
             h.update(&img.file_start.to_le_bytes());
             h.update(&img.end.to_le_bytes());
@@ -1744,14 +2078,18 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
                 h.update(&row.length.to_le_bytes());
                 h.update(&row.encoding.to_le_bytes());
                 match row.personality {
-                    None => { h.update(&[0]); }
+                    None => {
+                        h.update(&[0]);
+                    }
                     Some(p) => {
                         h.update(&[1]);
                         h.update(&p.to_le_bytes());
                     }
                 }
                 match row.lsda {
-                    None => { h.update(&[0]); }
+                    None => {
+                        h.update(&[0]);
+                    }
                     Some(l) => {
                         h.update(&[1]);
                         h.update(&l.to_le_bytes());
@@ -1789,7 +2127,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
 
     // The bootstrap rebase precedes the user initializers and can change independently.
     match program.bootstrap_init {
-        None => { h.update(&[0]); }
+        None => {
+            h.update(&[0]);
+        }
         Some(symbol) => {
             h.update(&[1]);
             h.update(&symbol.0);
@@ -1808,7 +2148,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
     for init in inits_sorted.iter() {
         h.update(&init.symbol.0);
         match init.priority {
-            None => { h.update(&[0]); }
+            None => {
+                h.update(&[0]);
+            }
             Some(p) => {
                 h.update(&[1]);
                 h.update(&p.to_le_bytes());
@@ -1849,8 +2191,12 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
         h.update(&d.target.symbol.0);
         h.update(&d.align.to_le_bytes());
         match d.place {
-            DataPlace::ReadOnly => { h.update(&[0]); }
-            DataPlace::Writable => { h.update(&[1]); }
+            DataPlace::ReadOnly => {
+                h.update(&[0]);
+            }
+            DataPlace::Writable => {
+                h.update(&[1]);
+            }
             DataPlace::Zeroed { len } => {
                 h.update(&[2]);
                 h.update(&len.to_le_bytes());
@@ -1862,7 +2208,9 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
         for w in d.words {
             h.update(&w.at.to_le_bytes());
             match w.target {
-                None => { h.update(&[0]); }
+                None => {
+                    h.update(&[0]);
+                }
                 Some(t) => {
                     h.update(&[1, t.space.wire_byte()]);
                     h.update(&t.symbol.0);
@@ -1885,39 +2233,74 @@ fn records_delta_inputs_digest_using(program: &RecordsProgramIn<'_>) -> [u8; 32]
 /// binary in place and the caller must run a full [`export_records_par`] (Rule 3: never silently corrupt).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DeltaRefusal {
-    Integer { what: &'static str, error: core::num::TryFromIntError },
-    GotStub { symbol: Symbol, error: ExportError },
-    Relocation { symbol: Symbol, error: ExportError },
+    Integer {
+        what: &'static str,
+        error: core::num::TryFromIntError,
+    },
+    GotStub {
+        symbol: Symbol,
+        error: ExportError,
+    },
+    Relocation {
+        symbol: Symbol,
+        error: ExportError,
+    },
     /// The image length or format identity does not match the baseline.
     ImageMismatch,
     /// The slot table records an interrupted patch commit.
     PatchInProgress,
     /// A changed function (or one of its direct call/load targets) is absent from [`SlotTable`].
-    FunctionNotInSlots { symbol: Symbol },
+    FunctionNotInSlots {
+        symbol: Symbol,
+    },
     /// A changed function (`need` bytes) outgrew its baseline aligned slot (`have` bytes).
-    SlotOverflow { symbol: Symbol, need: u64, have: u64 },
+    SlotOverflow {
+        symbol: Symbol,
+        need: u64,
+        have: u64,
+    },
     /// A changed function shares a folded physical slot with another symbol; patching in place
     /// would corrupt its folded twin.
-    FoldedSlotShared { symbol: Symbol },
+    FoldedSlotShared {
+        symbol: Symbol,
+    },
     /// A changed function carries unresolved item-relative source positions (`positions() != 0`).
-    UnresolvedPosition { symbol: Symbol },
+    UnresolvedPosition {
+        symbol: Symbol,
+    },
     /// A changed function carries relro bytes/words or a `SiteKind::Relro` relocation.
-    RelroNotSupported { symbol: Symbol },
+    RelroNotSupported {
+        symbol: Symbol,
+    },
     /// A changed function's unwind metadata changed, or a function grew past its
     /// baseline FDE `pc_range`.
-    UnwindChanged { symbol: Symbol },
+    UnwindChanged {
+        symbol: Symbol,
+    },
     /// A changed function references a C import absent from the baseline GOT or upgrades a weak
     /// import to strong.
-    ImportsChanged { symbol: Symbol },
+    ImportsChanged {
+        symbol: Symbol,
+    },
     /// A changed function references a static or vtable target absent from the baseline data layout.
-    DataLayoutChanged { target: Target },
+    DataLayoutChanged {
+        target: Target,
+    },
     /// A changed function references a thread-local variable absent from the baseline TLS table.
-    TlsLayoutChanged { symbol: Symbol },
+    TlsLayoutChanged {
+        symbol: Symbol,
+    },
     /// A changed function has invalid ARM64 instruction alignment, malformed site/relocation, or
     /// duplicate symbols in the changed slice.
-    RelocLayoutChanged { symbol: Symbol },
+    RelocLayoutChanged {
+        symbol: Symbol,
+    },
     /// A changed function's ABI signature digest does not match the baseline slot's `abi_hash`.
-    AbiMismatch { symbol: Symbol, expected: [u8; 32], actual: [u8; 32] },
+    AbiMismatch {
+        symbol: Symbol,
+        expected: [u8; 32],
+        actual: [u8; 32],
+    },
     /// The existing Mach-O binary failed header, `LC_UUID`, `__TEXT,__text`, or
     /// `LC_CODE_SIGNATURE` validation.
     MachoPatchRefused(PatchSkipReason),
@@ -1928,14 +2311,23 @@ impl fmt::Display for DeltaRefusal {
         match self {
             DeltaRefusal::Integer { what, error } => write!(f, "{what}: {error}"),
             DeltaRefusal::GotStub { symbol, error } => write!(f, "GOT stub for {symbol}: {error}"),
-            DeltaRefusal::Relocation { symbol, error } => write!(f, "relocation for {symbol}: {error}"),
-            DeltaRefusal::ImageMismatch => write!(f, "image length or identity does not match the baseline SlotTable"),
-            DeltaRefusal::PatchInProgress => write!(f, "the baseline SlotTable records a patch commit in progress"),
+            DeltaRefusal::Relocation { symbol, error } => {
+                write!(f, "relocation for {symbol}: {error}")
+            }
+            DeltaRefusal::ImageMismatch => {
+                write!(f, "image length or identity does not match the baseline SlotTable")
+            }
+            DeltaRefusal::PatchInProgress => {
+                write!(f, "the baseline SlotTable records a patch commit in progress")
+            }
             DeltaRefusal::FunctionNotInSlots { symbol } => {
                 write!(f, "function {symbol} is not present in baseline SlotTable")
             }
             DeltaRefusal::SlotOverflow { symbol, need, have } => {
-                write!(f, "function {symbol} grew to {need} bytes, exceeding baseline slot capacity {have}")
+                write!(
+                    f,
+                    "function {symbol} grew to {need} bytes, exceeding baseline slot capacity {have}"
+                )
             }
             DeltaRefusal::FoldedSlotShared { symbol } => {
                 write!(f, "function {symbol} shares a folded physical slot with another symbol")
@@ -1953,20 +2345,32 @@ impl fmt::Display for DeltaRefusal {
                 write!(f, "changed function requires new or stronger GOT import {symbol}")
             }
             DeltaRefusal::DataLayoutChanged { target } => {
-                write!(f, "changed function references {:?} {} absent from baseline data layout", target.space, target.symbol)
+                write!(
+                    f,
+                    "changed function references {:?} {} absent from baseline data layout",
+                    target.space, target.symbol
+                )
             }
             DeltaRefusal::TlsLayoutChanged { symbol } => {
-                write!(f, "changed function references TLS variable {symbol} absent from baseline TLS table")
+                write!(
+                    f,
+                    "changed function references TLS variable {symbol} absent from baseline TLS table"
+                )
             }
             DeltaRefusal::RelocLayoutChanged { symbol } => {
-                write!(f, "changed function {symbol} has invalid instruction alignment, relocation, or duplicate entry")
+                write!(
+                    f,
+                    "changed function {symbol} has invalid instruction alignment, relocation, or duplicate entry"
+                )
             }
             DeltaRefusal::AbiMismatch { symbol, expected, actual } => {
                 let exp_s = const_hex::display(expected.get(..8).ok_or(fmt::Error)?);
                 let act_s = const_hex::display(actual.get(..8).ok_or(fmt::Error)?);
                 write!(f, "function {symbol} ABI hash mismatch (baseline {exp_s}.., new {act_s}..)")
             }
-            DeltaRefusal::MachoPatchRefused(reason) => write!(f, "Mach-O in-place patch refused: {reason}"),
+            DeltaRefusal::MachoPatchRefused(reason) => {
+                write!(f, "Mach-O in-place patch refused: {reason}")
+            }
         }
     }
 }
@@ -1986,17 +2390,16 @@ impl core::error::Error for DeltaRefusal {
 /// Outcome of [`export_records_par_macho_delta`] / [`export_records_macho_delta`].
 #[cfg_attr(
     not(mblaze),
-    expect(clippy::large_enum_variant, reason = "Keep the patched bytes and slot table by value on the hot path")
+    expect(
+        clippy::large_enum_variant,
+        reason = "Keep the patched bytes and slot table by value on the hot path"
+    )
 )]
 pub enum DeltaResult {
     /// Delta patch succeeded: `bytes` is a complete, valid, ad-hoc re-signed Mach-O executable;
     /// `updated_slots` is the refreshed [`SlotTable`]; `touched_pages` is the exact count of
     /// `4 KiB` pages re-hashed in `LC_CODE_SIGNATURE`.
-    Patched {
-        bytes: Vec<u8>,
-        updated_slots: SlotTable,
-        touched_pages: usize,
-    },
+    Patched { bytes: Vec<u8>, updated_slots: SlotTable, touched_pages: usize },
     /// In-place delta patch could not safely apply; caller must run a full [`export_records_par`].
     RequiresFullLink(DeltaRefusal),
 }
@@ -2018,10 +2421,16 @@ struct PreparedDelta<'r> {
 fn map_reloc_error(symbol: Symbol, err: DeltaSlotRelocError) -> DeltaRefusal {
     match err {
         DeltaSlotRelocError::RelroSite => DeltaRefusal::RelroNotSupported { symbol },
-        DeltaSlotRelocError::FunctionMissing { symbol: missing } => DeltaRefusal::FunctionNotInSlots { symbol: missing },
-        DeltaSlotRelocError::ImportChanged { symbol: imp } => DeltaRefusal::ImportsChanged { symbol: imp },
+        DeltaSlotRelocError::FunctionMissing { symbol: missing } => {
+            DeltaRefusal::FunctionNotInSlots { symbol: missing }
+        }
+        DeltaSlotRelocError::ImportChanged { symbol: imp } => {
+            DeltaRefusal::ImportsChanged { symbol: imp }
+        }
         DeltaSlotRelocError::DataMissing { target } => DeltaRefusal::DataLayoutChanged { target },
-        DeltaSlotRelocError::TlsMissing { symbol: tls } => DeltaRefusal::TlsLayoutChanged { symbol: tls },
+        DeltaSlotRelocError::TlsMissing { symbol: tls } => {
+            DeltaRefusal::TlsLayoutChanged { symbol: tls }
+        }
         DeltaSlotRelocError::Encoding(error) => DeltaRefusal::Relocation { symbol, error },
         DeltaSlotRelocError::BadInstructionOrSite => DeltaRefusal::RelocLayoutChanged { symbol },
     }
@@ -2079,7 +2488,9 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
         if let [a, b] = *win {
             if let (Some(&(sa, _)), Some(&(sb, _))) = (changed.get(a), changed.get(b)) {
                 if sa == sb {
-                    return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol: sa }));
+                    return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged {
+                        symbol: sa,
+                    }));
                 }
             }
         }
@@ -2116,14 +2527,20 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
         if record.position_slots() != 0 {
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::UnresolvedPosition { symbol }));
         }
-        if !record.relro().is_empty() || record.words() != 0 || hash_record_relro(record) != meta.relro_digest {
+        if !record.relro().is_empty()
+            || record.words() != 0
+            || hash_record_relro(record) != meta.relro_digest
+        {
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelroNotSupported { symbol }));
         }
         let new_len = match u64::try_from(record.code().len()) {
             Ok(value) => value,
-            Err(error) => return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
-                what: "new code length", error,
-            })),
+            Err(error) => {
+                return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
+                    what: "new code length",
+                    error,
+                }));
+            }
         };
         if new_len > prev_slot.slot_cap {
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::SlotOverflow {
@@ -2145,14 +2562,17 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
                 actual: actual_abi,
             }));
         }
-        if let Err(reason) = crate::inplace_patch::validate_fixed_relocations(prev_slots, symbol, record) {
+        if let Err(reason) =
+            crate::inplace_patch::validate_fixed_relocations(prev_slots, symbol, record)
+        {
             return Ok(DeltaResult::RequiresFullLink(reason));
         }
         if (new_len | prev_slot.code_len | prev_slot.at) % 4 != 0 {
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol }));
         }
         if crate::inplace_patch::image_range(prev_binary, prev_slot.at, prev_slot.code_len)
-            .map(hash_fn_code) != Some(prev_slot.code_digest)
+            .map(hash_fn_code)
+            != Some(prev_slot.code_digest)
         {
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::ImageMismatch));
         }
@@ -2166,9 +2586,12 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
         }
         let write_len = match usize::try_from(write_len_u64) {
             Ok(value) => value,
-            Err(error) => return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
-                what: "slot write length", error,
-            })),
+            Err(error) => {
+                return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
+                    what: "slot write length",
+                    error,
+                }));
+            }
         };
         let Some(next_total) = total_staging.checked_add(write_len) else {
             return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol }));
@@ -2200,32 +2623,45 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
     // multiple functions changed; 100% deterministic error selection and output bytes).
     let mut staging = crate::error::filled(0u8, total_staging)
         .map_err(|cause| ExportError::Allocation { what: "delta staging", cause })?;
-    let mut reloc_results = crate::error::reserved::<Option<Result<[u8; 32], DeltaSlotRelocError>>>(prepared.len())
-        .map_err(|cause| ExportError::Allocation { what: "delta relocation results", cause: cause.into() })?;
+    let mut reloc_results =
+        crate::error::reserved::<Option<Result<[u8; 32], DeltaSlotRelocError>>>(prepared.len())
+            .map_err(|cause| ExportError::Allocation {
+                what: "delta relocation results",
+                cause: cause.into(),
+            })?;
     for _ in 0..prepared.len() {
         reloc_results.push(None);
     }
     let slots_view = prev_slots.view();
     let prepared_slice = prepared.as_slice();
     if !prepared_slice.is_empty() {
-        runner.try_map_splits_mut(
-            staging.as_mut_slice(),
-            splits.as_slice(),
-            reloc_results.as_mut_slice(),
-            |part_idx, dst| {
-                let Some(item) = prepared_slice.get(part_idx) else {
-                    return Err(DeltaSlotRelocError::BadInstructionOrSite);
-                };
-                relocate_delta_slot_bytes(slots_view, item.symbol, item.record, item.file_offset, dst)
-            },
-        ).map_err(|error| ExportError::Runner { what: "delta relocation", error })?;
+        runner
+            .try_map_splits_mut(
+                staging.as_mut_slice(),
+                splits.as_slice(),
+                reloc_results.as_mut_slice(),
+                |part_idx, dst| {
+                    let Some(item) = prepared_slice.get(part_idx) else {
+                        return Err(DeltaSlotRelocError::BadInstructionOrSite);
+                    };
+                    relocate_delta_slot_bytes(
+                        slots_view,
+                        item.symbol,
+                        item.record,
+                        item.file_offset,
+                        dst,
+                    )
+                },
+            )
+            .map_err(|error| ExportError::Runner { what: "delta relocation", error })?;
     }
 
     // Collect every actually-changed slot in deterministic file-offset order for `DeltaPlan`.
     let mut patches = crate::error::reserved::<PatchedSlot>(prepared.len())
         .map_err(|cause| ExportError::Allocation { what: "delta patches", cause: cause.into() })?;
-    let mut patch_bytes = crate::error::reserved::<u8>(total_staging)
-        .map_err(|cause| ExportError::Allocation { what: "delta patch bytes", cause: cause.into() })?;
+    let mut patch_bytes = crate::error::reserved::<u8>(total_staging).map_err(|cause| {
+        ExportError::Allocation { what: "delta patch bytes", cause: cause.into() }
+    })?;
 
     for (part_idx, item) in prepared.iter().enumerate() {
         let Some(Some(res)) = reloc_results.get(part_idx) else {
@@ -2233,31 +2669,48 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
         };
         let code_digest = match res {
             Ok(d) => *d,
-            Err(err) => return Ok(DeltaResult::RequiresFullLink(map_reloc_error(item.symbol, err.clone()))),
+            Err(err) => {
+                return Ok(DeltaResult::RequiresFullLink(map_reloc_error(
+                    item.symbol,
+                    err.clone(),
+                )));
+            }
         };
         if item.new_len == item.prev_code_len && code_digest == item.prev_code_digest {
             continue;
         }
         let Some(&start) = splits.get(part_idx) else {
-            return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol: item.symbol }));
+            return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged {
+                symbol: item.symbol,
+            }));
         };
         let Some(&end) = splits.get(part_idx.saturating_add(1)) else {
-            return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol: item.symbol }));
+            return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged {
+                symbol: item.symbol,
+            }));
         };
         let Some(relocated) = staging.get(start..end) else {
-            return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol: item.symbol }));
+            return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged {
+                symbol: item.symbol,
+            }));
         };
         let bytes_offset = match u32::try_from(patch_bytes.len()) {
             Ok(value) => value,
-            Err(error) => return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
-                what: "patch byte offset", error,
-            })),
+            Err(error) => {
+                return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
+                    what: "patch byte offset",
+                    error,
+                }));
+            }
         };
         let bytes_len = match u32::try_from(item.write_len) {
             Ok(value) => value,
-            Err(error) => return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
-                what: "patch byte length", error,
-            })),
+            Err(error) => {
+                return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::Integer {
+                    what: "patch byte length",
+                    error,
+                }));
+            }
         };
         patch_bytes.extend_from_slice(relocated);
         patches.push(PatchedSlot::new(
@@ -2276,17 +2729,14 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
             if a.file_offset == b.file_offset
                 || a.file_offset.checked_add(a.slot_cap).map_or(true, |end| end > b.file_offset)
             {
-                return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged { symbol: a.symbol }));
+                return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::RelocLayoutChanged {
+                    symbol: a.symbol,
+                }));
             }
         }
     }
 
-    let plan = DeltaPlan::from_parts(
-        prev_slots.text_at,
-        prev_slots.text_len,
-        patches,
-        patch_bytes,
-    );
+    let plan = DeltaPlan::from_parts(prev_slots.text_at, prev_slots.text_len, patches, patch_bytes);
     // Patch the caller's final buffer directly. A successful delta needs only the baseline copy.
     let mut bytes = <[_]>::to_vec(prev_binary);
 
@@ -2302,11 +2752,19 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
                 let Some(Ok(digest)) = *result else {
                     return Err(ExportError::IncompleteWorker { what: "delta relocation" });
                 };
-                let count = u32::try_from(item.record.relocs()).map_err(|cause| ExportError::Integer { cause,
-                    what: "slot relocation count",
-                    len: usize_to_u64(item.record.relocs()),
-                })?;
-                updated_slots.update_slot(item.slot_idx, item.new_len, digest, item.raw_digest, count);
+                let count =
+                    u32::try_from(item.record.relocs()).map_err(|cause| ExportError::Integer {
+                        cause,
+                        what: "slot relocation count",
+                        len: usize_to_u64(item.record.relocs()),
+                    })?;
+                updated_slots.update_slot(
+                    item.slot_idx,
+                    item.new_len,
+                    digest,
+                    item.raw_digest,
+                    count,
+                );
             }
             if updated_slots.reloc_first(updated_slots.slots().len()).is_none() {
                 return Ok(DeltaResult::RequiresFullLink(DeltaRefusal::ImageMismatch));
@@ -2314,11 +2772,7 @@ pub fn export_records_par_macho_delta<R: ExportRunner>(
             if let Some(new_uuid) = read_macho_uuid(bytes.as_slice()) {
                 updated_slots.set_binary_uuid(new_uuid);
             }
-            Ok(DeltaResult::Patched {
-                bytes: bytes,
-                updated_slots,
-                touched_pages: rehashed_pages,
-            })
+            Ok(DeltaResult::Patched { bytes: bytes, updated_slots, touched_pages: rehashed_pages })
         }
     }
 }
@@ -2340,10 +2794,15 @@ fn summarize_incremental(
     image_len: usize,
     identity: [u8; 16],
 ) -> Result<Exported, ExportError> {
-    let functions = u32::try_from(tiers.len())
-        .map_err(|cause| ExportError::Integer { cause, what: "function count", len: usize_to_u64(tiers.len()) })?;
+    let functions = u32::try_from(tiers.len()).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "function count",
+        len: usize_to_u64(tiers.len()),
+    })?;
     u32::try_from(slots.slots().len()).map_err(|cause| ExportError::Integer {
-        cause, what: "slot count", len: usize_to_u64(slots.slots().len()),
+        cause,
+        what: "slot count",
+        len: usize_to_u64(slots.slots().len()),
     })?;
     let mut fast = 0u32;
     let mut optimized = 0u32;
@@ -2363,8 +2822,11 @@ fn summarize_incremental(
             made = made.saturating_add(1);
         }
     }
-    let len = u64::try_from(image_len)
-        .map_err(|cause| ExportError::Integer { cause, what: "output length", len: u64::MAX })?;
+    let len = u64::try_from(image_len).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "output length",
+        len: u64::MAX,
+    })?;
     Ok(Exported {
         platform: slots.platform(),
         functions,

@@ -15,13 +15,13 @@ use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::export_lto::decode_lto_scc_header;
 use blaze_ladder::run::make_one::{Maker, RecordsProgram, Typing};
 use blaze_ladder::run::special::{Special, make_special};
-use elsa::FrozenVec;
-use std::vec::Vec;
 use blaze_typeck::ItemKey;
+use elsa::FrozenVec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as CapMap;
 use hashbrown::HashMap as Map;
 use std::path::Path;
+use std::vec::Vec;
 
 use crate::body_types::TreesSeen;
 use crate::phases::Phases;
@@ -96,15 +96,10 @@ pub(super) fn format_symbol_name_fast<'a, 'n, G, T>(
 where
     G: blaze_ladder::body_ids::Grant,
     T: Typing<RecordsProgram<'n>>,
-
 {
-    if let Some(formatted) = maker.format_instance_symbol(
-        tabled,
-        instance_name,
-        item_paths,
-        buf,
-        spellings,
-    ) {
+    if let Some(formatted) =
+        maker.format_instance_symbol(tabled, instance_name, item_paths, buf, spellings)
+    {
         return formatted;
     }
     let lib_path = {
@@ -202,32 +197,31 @@ pub(super) fn materialize_positionless<'a, E: core::fmt::Display>(
     storage: &'a ExportStorage<'_>,
 ) -> Result<RecordView<'a>, ExportCliError> {
     let mut encoded = Vec::new();
-    let out = materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
-        .map_err(|err| match err {
-        MaterializeRecordError::Decode(why) => ExportCliError::Decode {
-            symbol: symbol.0,
-            what,
-            shown: owned_fmt(format_args!("{why}")),
-        },
-        MaterializeRecordError::Source { row, error } => ExportCliError::Position {
-            symbol: symbol.0,
-            shown: owned_fmt(format_args!("{row:?}: {error}")),
-        },
-        MaterializeRecordError::ZeroPosition { row } => ExportCliError::Position {
-            symbol: symbol.0,
-            shown: owned_fmt(format_args!("{row:?}: resolved to 0")),
-        },
-        MaterializeRecordError::PositionOutOfBounds { at } => ExportCliError::Position {
-            symbol: symbol.0,
-            shown: owned_fmt(
-                format_args!("position offset {at} out of bounds"),
-            ),
-        },
-        MaterializeRecordError::Seal(why) => ExportCliError::Materialize {
-            symbol: symbol.0,
-            shown: owned_fmt(format_args!("seal: {why}")),
-        },
-    })?;
+    let out =
+        materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
+            .map_err(|err| match err {
+                MaterializeRecordError::Decode(why) => ExportCliError::Decode {
+                    symbol: symbol.0,
+                    what,
+                    shown: owned_fmt(format_args!("{why}")),
+                },
+                MaterializeRecordError::Source { row, error } => ExportCliError::Position {
+                    symbol: symbol.0,
+                    shown: owned_fmt(format_args!("{row:?}: {error}")),
+                },
+                MaterializeRecordError::ZeroPosition { row } => ExportCliError::Position {
+                    symbol: symbol.0,
+                    shown: owned_fmt(format_args!("{row:?}: resolved to 0")),
+                },
+                MaterializeRecordError::PositionOutOfBounds { at } => ExportCliError::Position {
+                    symbol: symbol.0,
+                    shown: owned_fmt(format_args!("position offset {at} out of bounds")),
+                },
+                MaterializeRecordError::Seal(why) => ExportCliError::Materialize {
+                    symbol: symbol.0,
+                    shown: owned_fmt(format_args!("seal: {why}")),
+                },
+            })?;
     match out {
         MaterializedRecord::Borrowed(view) => Ok(view),
         MaterializedRecord::Encoded => {
@@ -257,13 +251,11 @@ pub(super) fn push_datum<'a>(
     let first_datum = { seen_data.insert(target) };
     if first_datum {
         let view = DatumView::read(datum_bytes).map_err(|why| {
-            box_err(
-                ExportCliError::Decode {
-                    symbol: target.symbol.0,
-                    what: "datum record",
-                    shown: owned_fmt(format_args!("{why}")),
-                },
-            )
+            box_err(ExportCliError::Decode {
+                symbol: target.symbol.0,
+                what: "datum record",
+                shown: owned_fmt(format_args!("{why}")),
+            })
         })?;
         let datum = datum_to_export(target, &view, storage).map_err(|e| box_err(e))?;
         {
@@ -325,9 +317,7 @@ impl AssemblePayload<'_> {
 /// Computes a deterministic Longest-Processing-Time-first (LPT) row dispatch permutation over
 /// `inputs` (largest payload bytes first, tie-broken ascending by `(symbol, row_idx)`, Rule 25)
 /// so straggler functions and vtable-heavy records launch at `t = 0 ms`.
-pub(super) fn lpt_assemble_dispatch_order(
-    inputs: &[AssembleRowInput<'_>],
-) -> std::vec::Vec<usize> {
+pub(super) fn lpt_assemble_dispatch_order(inputs: &[AssembleRowInput<'_>]) -> std::vec::Vec<usize> {
     let mut order = std::vec::Vec::with_capacity(inputs.len());
     for idx in 0..inputs.len() {
         order.push(idx);
@@ -401,18 +391,15 @@ impl AssembleWorkerError {
                     error,
                 })
             }
-            AssembleWorkerError::Decode { symbol, what, shown } => ExportCliError::Decode {
-                symbol,
-                what,
-                shown: owned_str(shown.as_str()),
-            },
+            AssembleWorkerError::Decode { symbol, what, shown } => {
+                ExportCliError::Decode { symbol, what, shown: owned_str(shown.as_str()) }
+            }
             AssembleWorkerError::Position { symbol, shown } => {
                 ExportCliError::Position { symbol, shown: owned_str(shown.as_str()) }
             }
-            AssembleWorkerError::Materialize { symbol, shown } => ExportCliError::Materialize {
-                symbol,
-                shown: owned_str(shown.as_str()),
-            },
+            AssembleWorkerError::Materialize { symbol, shown } => {
+                ExportCliError::Materialize { symbol, shown: owned_str(shown.as_str()) }
+            }
             AssembleWorkerError::Names { worker, why } => {
                 ExportCliError::WorkerNames { worker, why }
             }
@@ -476,30 +463,35 @@ pub(super) fn materialize_positionless_shared<'a, E: core::fmt::Display>(
     mut source: impl FnMut(ItemKey, u32) -> Result<(u32, u32), E>,
 ) -> Result<AssembledRecord<'a>, AssembleWorkerError> {
     let mut encoded = Vec::new();
-    let out = materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
-        .map_err(|err| match err {
-        MaterializeRecordError::Decode(why) => AssembleWorkerError::Decode {
-            symbol: symbol.0,
-            what,
-            shown: export_err_string(format_args!("{why}")),
-        },
-        MaterializeRecordError::Source { row, error } => AssembleWorkerError::Position {
-            symbol: symbol.0,
-            shown: export_err_string(format_args!("{row:?}: {error}")),
-        },
-        MaterializeRecordError::ZeroPosition { row } => AssembleWorkerError::Position {
-            symbol: symbol.0,
-            shown: export_err_string(format_args!("{row:?}: resolved to 0")),
-        },
-        MaterializeRecordError::PositionOutOfBounds { at } => AssembleWorkerError::Position {
-            symbol: symbol.0,
-            shown: export_err_string(format_args!("position offset {at} out of bounds")),
-        },
-        MaterializeRecordError::Seal(why) => AssembleWorkerError::Materialize {
-            symbol: symbol.0,
-            shown: export_err_string(format_args!("seal: {why}")),
-        },
-    })?;
+    let out =
+        materialize_record_bytes(bytes, |item, site| source(ItemKey(item), site), &mut encoded)
+            .map_err(|err| match err {
+                MaterializeRecordError::Decode(why) => AssembleWorkerError::Decode {
+                    symbol: symbol.0,
+                    what,
+                    shown: export_err_string(format_args!("{why}")),
+                },
+                MaterializeRecordError::Source { row, error } => AssembleWorkerError::Position {
+                    symbol: symbol.0,
+                    shown: export_err_string(format_args!("{row:?}: {error}")),
+                },
+                MaterializeRecordError::ZeroPosition { row } => AssembleWorkerError::Position {
+                    symbol: symbol.0,
+                    shown: export_err_string(format_args!("{row:?}: resolved to 0")),
+                },
+                MaterializeRecordError::PositionOutOfBounds { at } => {
+                    AssembleWorkerError::Position {
+                        symbol: symbol.0,
+                        shown: export_err_string(format_args!(
+                            "position offset {at} out of bounds"
+                        )),
+                    }
+                }
+                MaterializeRecordError::Seal(why) => AssembleWorkerError::Materialize {
+                    symbol: symbol.0,
+                    shown: export_err_string(format_args!("seal: {why}")),
+                },
+            })?;
     match out {
         MaterializedRecord::Borrowed(view) => Ok(AssembledRecord::Borrowed(view)),
         MaterializedRecord::Encoded => Ok(AssembledRecord::Materialized(encoded)),
@@ -513,11 +505,7 @@ pub(super) fn format_symbol_name_lib_shared<'n>(
     tabled: ItemKey,
     records: &'n blaze_ladder::front2::source::Records<'n>,
     crate_names: &Map<[u8; 8], &str, FixedState>,
-    lib_paths: &mut CapMap<
-        ItemKey,
-        Option<String>,
-        foldhash::fast::FixedState,
-    >,
+    lib_paths: &mut CapMap<ItemKey, Option<String>, foldhash::fast::FixedState>,
 ) -> String {
     let cached = {
         lib_paths.entry(tabled).or_insert_with(|| {
@@ -565,11 +553,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
     format_symbol: bool,
     records: &'n blaze_ladder::front2::source::Records<'n>,
     crate_names: &Map<[u8; 8], &str, FixedState>,
-    lib_paths: &mut CapMap<
-        ItemKey,
-        Option<String>,
-        foldhash::fast::FixedState,
-    >,
+    lib_paths: &mut CapMap<ItemKey, Option<String>, foldhash::fast::FixedState>,
     pos_cache: &mut CapMap<(ItemKey, u32), (u32, u32), foldhash::fast::FixedState>,
 ) -> Result<AssembledRow<'a>, AssembleWorkerError> {
     let symbol = input.symbol;
@@ -582,13 +566,7 @@ pub(super) fn assemble_one_row<'a, 'n>(
         });
     }
     let sym_name = if format_symbol && input.kind == RowKind::Instance {
-        Some(format_symbol_name_lib_shared(
-            symbol,
-            input.tabled,
-            records,
-            crate_names,
-            lib_paths,
-        ))
+        Some(format_symbol_name_lib_shared(symbol, input.tabled, records, crate_names, lib_paths))
     } else {
         None
     };
@@ -762,20 +740,16 @@ fn emit_tls_specials_into_codes(
     builder: &blaze_ladder::code_records::Builder,
 ) -> Result<(CodeKey, CodeKey), CliError> {
     let getter = make_special(Special::Getter, builder, codes).map_err(|why| {
-        box_err(
-            ExportCliError::Special {
-                what: "TLS getter",
-                shown: owned_fmt(format_args!("{why:?}")),
-            },
-        )
+        box_err(ExportCliError::Special {
+            what: "TLS getter",
+            shown: owned_fmt(format_args!("{why:?}")),
+        })
     })?;
     let ender = make_special(Special::Ender, builder, codes).map_err(|why| {
-        box_err(
-            ExportCliError::Special {
-                what: "TLS ender",
-                shown: owned_fmt(format_args!("{why:?}")),
-            },
-        )
+        box_err(ExportCliError::Special {
+            what: "TLS ender",
+            shown: owned_fmt(format_args!("{why:?}")),
+        })
     })?;
     Ok((getter.key, ender.key))
 }
@@ -832,9 +806,7 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
 ) -> Result<(), CliError> {
     let inputs_slice = assemble_inputs;
     let row_count = inputs_slice.len();
-    let dispatch_order = {
-        lpt_assemble_dispatch_order(inputs_slice)
-    };
+    let dispatch_order = { lpt_assemble_dispatch_order(inputs_slice) };
     let dispatch_slice = dispatch_order.as_slice();
     let format_symbols_in_workers = maker.program().is_none();
     let num_chunks =
@@ -868,18 +840,13 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     Err(why) => return Err(AssembleWorkerError::Names { worker, why }),
                 };
                 let mut lib_paths = {
-                    CapMap::with_capacity_and_hasher(
-                            256,
-                            foldhash::fast::FixedState::default(),
-                        )
+                    CapMap::with_capacity_and_hasher(256, foldhash::fast::FixedState::default())
                 };
                 let mut pos_cache = {
-                    CapMap::with_capacity_and_hasher(
-                            128,
-                            foldhash::fast::FixedState::default(),
-                        )
+                    CapMap::with_capacity_and_hasher(128, foldhash::fast::FixedState::default())
                 };
-                let mut local: Vec<(usize, Result<AssembledRow<'p>, AssembleWorkerError>)> = Vec::with_capacity(est_per_worker);
+                let mut local: Vec<(usize, Result<AssembledRow<'p>, AssembleWorkerError>)> =
+                    Vec::with_capacity(est_per_worker);
 
                 while let Some((start, end)) =
                     steal_next_batch(next_ref, ASSEMBLE_CHUNK_SIZE, row_count)
@@ -947,15 +914,12 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         if !format_symbols_in_workers {
             let mut sym_name_buf = String::new();
             let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
-                Map::with_capacity_and_hasher(
-                    row_count / 4,
-                    FixedState::default()
-                );
+                Map::with_capacity_and_hasher(row_count / 4, FixedState::default());
             let mut lib_paths = {
                 CapMap::with_capacity_and_hasher(
-                        row_count / 8,
-                        foldhash::fast::FixedState::default(),
-                    )
+                    row_count / 8,
+                    foldhash::fast::FixedState::default(),
+                )
             };
             for row in 0..row_count {
                 if inputs_slice
@@ -987,7 +951,8 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         }
 
         // Join all workers with panic isolation (Rule 20) and scatter results into exact `0..N` order.
-        let mut assembled_slots: Vec<Option<Result<AssembledRow<'p>, AssembleWorkerError>>> = Vec::with_capacity(row_count);
+        let mut assembled_slots: Vec<Option<Result<AssembledRow<'p>, AssembleWorkerError>>> =
+            Vec::with_capacity(row_count);
         for _ in 0..row_count {
             assembled_slots.push(None);
         }
@@ -1038,9 +1003,10 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
         let tls_desc_sym = blaze_ladder::symbols::tls_desc_symbol();
         for (row_idx, slot) in assembled_slots.into_iter().enumerate() {
             let Some(res) = slot else {
-                return Err(box_err(
-                    ExportCliError::AssembleRow { row: row_idx, what: "missing result" },
-                ));
+                return Err(box_err(ExportCliError::AssembleRow {
+                    row: row_idx,
+                    what: "missing result",
+                }));
             };
             let assembled = res.map_err(|err| err.into_cli_error())?;
             if assembled.touches_tls {
@@ -1048,9 +1014,10 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
             }
             if let Some(name) = assembled.sym_name {
                 let Some(input) = inputs_slice.get(row_idx) else {
-                    return Err(box_err(
-                        ExportCliError::AssembleRow { row: row_idx, what: "missing symbol input" },
-                    ));
+                    return Err(box_err(ExportCliError::AssembleRow {
+                        row: row_idx,
+                        what: "missing symbol input",
+                    }));
                 };
                 {
                     symbol_names.push((input.symbol, storage.symbols.push_get(name)));
@@ -1062,14 +1029,10 @@ pub(super) fn assemble_rows_parallel<'p, 'n>(
                     AssembledRecord::Materialized(bytes) => {
                         let copied = storage.records.push_get(bytes);
                         let view = read_record(copied).map_err(|why| {
-                            box_err(
-                                ExportCliError::Materialize {
-                                    symbol: sym.0,
-                                    shown: owned_fmt(
-                                        format_args!("read back: {why}"),
-                                    ),
-                                },
-                            )
+                            box_err(ExportCliError::Materialize {
+                                symbol: sym.0,
+                                shown: owned_fmt(format_args!("read back: {why}")),
+                            })
                         })?;
                         if !*detected_tls && code_touches_tls(&view, tls_getter_sym, tls_desc_sym) {
                             *detected_tls = true;
@@ -1136,15 +1099,12 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
 ) -> Result<(), CliError> {
     let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&'p str>, FixedState> =
-        Map::with_capacity_and_hasher(
-            assemble_inputs.len() / 4,
-            FixedState::default()
-        );
+        Map::with_capacity_and_hasher(assemble_inputs.len() / 4, FixedState::default());
     let mut lib_paths = {
         CapMap::with_capacity_and_hasher(
-                assemble_inputs.len() / 8,
-                foldhash::fast::FixedState::default(),
-            )
+            assemble_inputs.len() / 8,
+            foldhash::fast::FixedState::default(),
+        )
     };
     let tls_getter_sym = blaze_ladder::symbols::tls_getter_symbol();
     let tls_desc_sym = blaze_ladder::symbols::tls_desc_symbol();
@@ -1186,13 +1146,11 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
         match input.payload {
             AssemblePayload::LtoCached { raw_lto_bytes } => {
                 let hdr = decode_lto_scc_header(raw_lto_bytes).ok_or_else(|| {
-                    box_err(
-                        ExportCliError::Decode {
-                            symbol: symbol.0,
-                            what: "BLZOLT01 header",
-                            shown: owned_str("corrupt BLZOLT01 record"),
-                        },
-                    )
+                    box_err(ExportCliError::Decode {
+                        symbol: symbol.0,
+                        what: "BLZOLT01 header",
+                        shown: owned_str("corrupt BLZOLT01 record"),
+                    })
                 })?;
                 let view = materialize_positionless(
                     symbol,
@@ -1264,13 +1222,11 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
             AssemblePayload::DeadStripped => {}
             AssemblePayload::Entry { entry_bytes } => {
                 let rec_bytes = statics::entry_record(entry_bytes).map_err(|why| {
-                    box_err(
-                        ExportCliError::Decode {
-                            symbol: symbol.0,
-                            what: "code entry",
-                            shown: owned_fmt(format_args!("{why}")),
-                        },
-                    )
+                    box_err(ExportCliError::Decode {
+                        symbol: symbol.0,
+                        what: "code entry",
+                        shown: owned_fmt(format_args!("{why}")),
+                    })
                 })?;
                 match input.kind {
                     RowKind::Instance => {
@@ -1305,15 +1261,11 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                 )
                             },
                             |why| {
-                                box_err(
-                                    ExportCliError::Decode {
-                                        symbol: symbol.0,
-                                        what: "vtable entry",
-                                        shown: owned_fmt(
-                                            format_args!("{why}"),
-                                        ),
-                                    },
-                                )
+                                box_err(ExportCliError::Decode {
+                                    symbol: symbol.0,
+                                    what: "vtable entry",
+                                    shown: owned_fmt(format_args!("{why}")),
+                                })
                             },
                         )?;
                     }
@@ -1339,15 +1291,11 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                 )
                             },
                             |why| {
-                                box_err(
-                                    ExportCliError::Decode {
-                                        symbol: symbol.0,
-                                        what: "vtable entry",
-                                        shown: owned_fmt(
-                                            format_args!("{why}"),
-                                        ),
-                                    },
-                                )
+                                box_err(ExportCliError::Decode {
+                                    symbol: symbol.0,
+                                    what: "vtable entry",
+                                    shown: owned_fmt(format_args!("{why}")),
+                                })
                             },
                         )?;
                     }
@@ -1373,15 +1321,11 @@ pub(super) fn assemble_rows_serial<'p, 'n>(
                                 )
                             },
                             |why| {
-                                box_err(
-                                    ExportCliError::Decode {
-                                        symbol: symbol.0,
-                                        what: "vtable entry",
-                                        shown: owned_fmt(
-                                            format_args!("{why}"),
-                                        ),
-                                    },
-                                )
+                                box_err(ExportCliError::Decode {
+                                    symbol: symbol.0,
+                                    what: "vtable entry",
+                                    shown: owned_fmt(format_args!("{why}")),
+                                })
                             },
                         )?;
                     }
@@ -1413,7 +1357,10 @@ pub(super) fn assemble_export_rows<'p, 'n>(
         SharedTyping<crate::engine_body_record::StoreTyped<'n>>,
     >,
     records: &'n blaze_ladder::front2::source::Records<'n>,
-    lent: &'p blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &'p blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     codes: &'p HomeCodeStore<'_>,
     builder: &blaze_ladder::code_records::Builder,
     outcomes: &'p [RowOutcome],
@@ -1424,21 +1371,15 @@ pub(super) fn assemble_export_rows<'p, 'n>(
     bin_label: &str,
     storage: &'p ExportStorage<'p>,
 ) -> Result<AssembledProgram<'p>, CliError> {
-    let mut functions = {
-        std::vec::Vec::with_capacity(outcomes.len() + 2)
-    };
-    let mut symbol_names = {
-        std::vec::Vec::with_capacity(outcomes.len() + 2)
-    };
+    let mut functions = { std::vec::Vec::with_capacity(outcomes.len() + 2) };
+    let mut symbol_names = { std::vec::Vec::with_capacity(outcomes.len() + 2) };
     let crate_names = build_crate_name_map(list);
-    let mut data = {
-        std::vec::Vec::new()
-    };
+    let mut data = { std::vec::Vec::new() };
     let mut seen_data = {
         hashbrown::HashSet::with_capacity_and_hasher(
-                outcomes.len() / 4,
-                foldhash::fast::FixedState::default(),
-            )
+            outcomes.len() / 4,
+            foldhash::fast::FixedState::default(),
+        )
     };
     let mut tls_count = 0usize;
     let mut detected_tls = tls_keys.is_some();
@@ -1452,12 +1393,8 @@ pub(super) fn assemble_export_rows<'p, 'n>(
             RowOutcome::LtoCached(cas_key) => {
                 let rec = lent
                     .get(cas_key)
-                    .map_err(|why| {
-                        box_err(ExportCliError::StoreRead { symbol: symbol.0, why })
-                    })?
-                    .ok_or_else(|| {
-                        box_err(ExportCliError::MissingEntry { symbol: symbol.0 })
-                    })?;
+                    .map_err(|why| box_err(ExportCliError::StoreRead { symbol: symbol.0, why }))?
+                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: symbol.0 }))?;
                 AssemblePayload::LtoCached { raw_lto_bytes: rec.bytes }
             }
             RowOutcome::Lto { record, vtable_data } => AssemblePayload::LtoInline {
@@ -1470,39 +1407,29 @@ pub(super) fn assemble_export_rows<'p, 'n>(
             RowOutcome::Keyed(key) => {
                 let entry_bytes = entry_of(codes, *key)
                     .map_err(|why| {
-                        box_err(
-                            ExportCliError::Store {
-                                symbol: symbol.0,
-                                shown: owned_fmt(format_args!("{why}")),
-                            },
-                        )
+                        box_err(ExportCliError::Store {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!("{why}")),
+                        })
                     })?
-                    .ok_or_else(|| {
-                        box_err(ExportCliError::MissingEntry { symbol: symbol.0 })
-                    })?;
+                    .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: symbol.0 }))?;
                 AssemblePayload::Entry { entry_bytes }
             }
             RowOutcome::Unkeyed(bytes) => AssemblePayload::Entry { entry_bytes: bytes.as_slice() },
             RowOutcome::DeadStripped => AssemblePayload::DeadStripped,
             RowOutcome::Failed => {
-                return Err(box_err(
-                    ExportCliError::Decode {
-                        symbol: symbol.0,
-                        what: "failed walk row",
-                        shown: owned_str(
-                            "failed walk row reached assemble phase (Rule 3)",
-                        ),
-                    },
-                ));
+                return Err(box_err(ExportCliError::Decode {
+                    symbol: symbol.0,
+                    what: "failed walk row",
+                    shown: owned_str("failed walk row reached assemble phase (Rule 3)"),
+                }));
             }
             RowOutcome::LirStub { .. } | RowOutcome::LirStubKeyed(_) => {
-                return Err(box_err(
-                    ExportCliError::Decode {
-                        symbol: symbol.0,
-                        what: "unemitted LIR-only walk stub",
-                        shown: owned_str("BLZLRS01 stub remained at assemble time"),
-                    },
-                ));
+                return Err(box_err(ExportCliError::Decode {
+                    symbol: symbol.0,
+                    what: "unemitted LIR-only walk stub",
+                    shown: owned_str("BLZLRS01 stub remained at assemble time"),
+                }));
             }
         };
         assemble_inputs.push(AssembleRowInput { symbol, tabled, kind, payload });
@@ -1556,12 +1483,8 @@ pub(super) fn assemble_export_rows<'p, 'n>(
     drop(assemble_inputs);
     drop(seen_data);
 
-    let mut late_tls_program_roots = {
-        std::vec::Vec::new()
-    };
-    let mut late_tls_toolchain_roots = {
-        std::vec::Vec::new()
-    };
+    let mut late_tls_program_roots = { std::vec::Vec::new() };
+    let mut late_tls_toolchain_roots = { std::vec::Vec::new() };
     let tls_runtime = match tls_keys {
         Some((getter_key, ender_key)) => {
             let tls_getter_sym = blaze_ladder::symbols::tls_getter_symbol();
@@ -1573,22 +1496,18 @@ pub(super) fn assemble_export_rows<'p, 'n>(
             ] {
                 let entry_bytes = entry_of(codes, key)
                     .map_err(|why| {
-                        box_err(
-                            ExportCliError::Store {
-                                symbol: sym.0,
-                                shown: owned_fmt(format_args!("{why}")),
-                            },
-                        )
+                        box_err(ExportCliError::Store {
+                            symbol: sym.0,
+                            shown: owned_fmt(format_args!("{why}")),
+                        })
                     })?
                     .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: sym.0 }))?;
                 let rec_bytes = statics::entry_record(entry_bytes).map_err(|why| {
-                    box_err(
-                        ExportCliError::Decode {
-                            symbol: sym.0,
-                            what,
-                            shown: owned_fmt(format_args!("{why}")),
-                        },
-                    )
+                    box_err(ExportCliError::Decode {
+                        symbol: sym.0,
+                        what,
+                        shown: owned_fmt(format_args!("{why}")),
+                    })
                 })?;
                 let view = materialize_positionless(
                     sym,
@@ -1613,8 +1532,7 @@ pub(super) fn assemble_export_rows<'p, 'n>(
             // into `lent` via a local `HomeCodeStore`, materialize them into `storage`, and
             // hand back their CAS keys for post-link GC rooting.
             let mut tls_codes = HomeCodeStore::new(lent);
-            let (getter_key, ender_key) =
-                emit_tls_specials_into_codes(&mut tls_codes, builder)?;
+            let (getter_key, ender_key) = emit_tls_specials_into_codes(&mut tls_codes, builder)?;
             let tls_getter_sym = blaze_ladder::symbols::tls_getter_symbol();
             let tls_desc_sym = blaze_ladder::symbols::tls_desc_symbol();
             let tls_ender_sym = blaze_ladder::tls_index::tls_ender_symbol();
@@ -1624,22 +1542,18 @@ pub(super) fn assemble_export_rows<'p, 'n>(
             ] {
                 let entry_bytes = entry_of(&tls_codes, key)
                     .map_err(|why| {
-                        box_err(
-                            ExportCliError::Store {
-                                symbol: sym.0,
-                                shown: owned_fmt(format_args!("{why}")),
-                            },
-                        )
+                        box_err(ExportCliError::Store {
+                            symbol: sym.0,
+                            shown: owned_fmt(format_args!("{why}")),
+                        })
                     })?
                     .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: sym.0 }))?;
                 let rec_bytes = statics::entry_record(entry_bytes).map_err(|why| {
-                    box_err(
-                        ExportCliError::Decode {
-                            symbol: sym.0,
-                            what,
-                            shown: owned_fmt(format_args!("{why}")),
-                        },
-                    )
+                    box_err(ExportCliError::Decode {
+                        symbol: sym.0,
+                        what,
+                        shown: owned_fmt(format_args!("{why}")),
+                    })
                 })?;
                 let copied_rec = storage.records.push_get(rec_bytes.to_vec());
                 let view = materialize_positionless(

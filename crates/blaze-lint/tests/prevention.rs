@@ -14,22 +14,30 @@ const FILE: Scope = Scope::file(TestBits::NONE, false, false);
 
 #[test]
 fn stacked_attributes_stop_at_their_own_target() {
-    blaze_spans(Rule::ConstantTime, "
+    blaze_spans(
+        Rule::ConstantTime,
+        "
         mod m { #![blaze::constant_time] #![blaze::constant_time] fn a() { x / y } }
         #[blaze::constant_time] #[blaze::reflect] #[blaze::constant_time]
         fn b() using alloc: Alloc<'_> { x % y }
         fn c() { x / y }
-    ", &["/", "%"]);
-    blaze_spans(Rule::NoExpectTooManyArgs, "
+    ",
+        &["/", "%"],
+    );
+    blaze_spans(
+        Rule::NoExpectTooManyArgs,
+        "
         #[allow(too_many_arguments)] #[expect(too_many_arguments)] #[test] fn t() {}
         #[allow(too_many_arguments)] #[cold] #[expect(too_many_arguments)] fn f() {}
-    ", &["#[allow(too_many_arguments)]", "#[expect(too_many_arguments)]"]);
+    ",
+        &["#[allow(too_many_arguments)]", "#[expect(too_many_arguments)]"],
+    );
 }
 
 #[test]
 fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
     let depth = 2048u32;
-    { 
+    {
         for (prefix, open, middle, close, suffix) in [
             ("fn f() { ", "{", "x", "}", " }"),
             ("fn f() { ", "x.match { _ => ", "x", " }", " }"),
@@ -65,8 +73,10 @@ fn deep_and_incomplete_token_streams_reach_the_end_of_the_item_pass() {
             if open == "{" {
                 // The file-wide enum pass has its own explicit nesting limit.
                 source.push_str(" enum E { A, B, C }");
-                assert!(matches!(blaze_lint::Variants::gather(source.as_str()),
-                    Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })));
+                assert!(matches!(
+                    blaze_lint::Variants::gather(source.as_str()),
+                    Err(blaze_lint::LintError::Capped { what: "bracket nesting in one file", .. })
+                ));
             }
             drop(source);
         }
@@ -138,7 +148,11 @@ fn direct_and_qualified_pipe_targets_are_calls() {
     blaze_spans(Rule::AmbientHeap, "fn f(x: T) { x |> to_vec }", &["to_vec"]);
     blaze_spans(Rule::AmbientHeap, "fn f(x: T) { x |> bstd::cap::Box::new }", &[]);
     blaze_spans(Rule::BlockingOnPool, text, &["thread::sleep"]);
-    blaze_spans(Rule::Recursion, "fn recur(x: T) { x |> recur } fn other() { x |> other::f }", &["recur"]);
+    blaze_spans(
+        Rule::Recursion,
+        "fn recur(x: T) { x |> recur } fn other() { x |> other::f }",
+        &["recur"],
+    );
 }
 
 #[test]
@@ -150,8 +164,11 @@ fn loop_header_match_arms_run_once_and_while_conditions_repeat() {
     ] {
         blaze_spans(Rule::CloneInLoop, text, &[".clone()"]);
     }
-    blaze_spans(Rule::CloneInLoop, "fn f() { while x.match { A => x.clone(), B => y } { z.clone(); } }",
-        &[".clone()", ".clone()"]);
+    blaze_spans(
+        Rule::CloneInLoop,
+        "fn f() { while x.match { A => x.clone(), B => y } { z.clone(); } }",
+        &[".clone()", ".clone()"],
+    );
 }
 
 #[test]
@@ -171,7 +188,11 @@ fn parameter_qualifiers_and_grouped_capabilities_keep_header_boundaries() {
     blaze_spans(Rule::BoolParam, generated, &["enabled: bool"]);
     blaze_spans(Rule::SwappableParameters, generated, &[]);
     blaze_spans(Rule::Untyped, generated, &[]);
-    blaze_spans(Rule::Untyped, "type Bad = Outer<; type Good = Result<(), String>;", &["type Good"]);
+    blaze_spans(
+        Rule::Untyped,
+        "type Bad = Outer<; type Good = Result<(), String>;",
+        &["type Good"],
+    );
 }
 
 #[test]
@@ -237,7 +258,11 @@ fn bounds_and_unrelated_counts_do_not_trigger_reservation_lint() {
         expect(CAPACITY, text, 0);
     }
     expect(CAPACITY, "fn f() { let n = read_usize(r)?; if m > MAX { return; } v.reserve(n); }", 1);
-    expect(CAPACITY, "fn f() { let n = read_usize(r)?; if n <= MAX { v.reserve(n); } v.reserve(n); }", 1);
+    expect(
+        CAPACITY,
+        "fn f() { let n = read_usize(r)?; if n <= MAX { v.reserve(n); } v.reserve(n); }",
+        1,
+    );
 }
 
 #[test]
@@ -273,7 +298,9 @@ fn unsupported_std_requires_call_syntax() {
     ] {
         expect(STAGE0, text, 1);
     }
-    expect(STAGE0, r#"
+    expect(
+        STAGE0,
+        r#"
         fn div_ceil() {}
         fn f() {
             // x.div_ceil(n)
@@ -288,7 +315,9 @@ fn unsupported_std_requires_call_syntax() {
             math::div_ceil(x, n);
             x.div_ceil_custom(n);
         }
-    "#, 0);
+    "#,
+        0,
+    );
 }
 
 #[test]
@@ -319,17 +348,30 @@ fn unordered_iteration_needs_codegen_context_and_an_unordered_source() {
 
 #[test]
 fn local_allows_stop_at_the_next_item() {
-    expect(CAPACITY, "#[allow(blaze::unbounded_with_capacity)]
-        fn a() { v.reserve(read_usize(r)?); } fn b() { v.reserve(read_usize(r)?); }", 1);
-    expect(STAGE0, "#[allow(blaze::stage0_unsupported_std)]
-        fn a() { x.div_ceil(n); } fn b() { x.div_ceil(n); }", 1);
-    expect(ORDER, "#[allow(blaze::unordered_map_iter_in_codegen)]
+    expect(
+        CAPACITY,
+        "#[allow(blaze::unbounded_with_capacity)]
+        fn a() { v.reserve(read_usize(r)?); } fn b() { v.reserve(read_usize(r)?); }",
+        1,
+    );
+    expect(
+        STAGE0,
+        "#[allow(blaze::stage0_unsupported_std)]
+        fn a() { x.div_ceil(n); } fn b() { x.div_ceil(n); }",
+        1,
+    );
+    expect(
+        ORDER,
+        "#[allow(blaze::unordered_map_iter_in_codegen)]
         fn emit_a(m: HashMap<K, V>) { for kv in m { write(kv); } }
-        fn emit_b(m: HashMap<K, V>) { for kv in m { write(kv); } }", 1);
+        fn emit_b(m: HashMap<K, V>) { for kv in m { write(kv); } }",
+        1,
+    );
 }
 
 #[test]
-fn third_word_subsets_preserve_cost_and_absolute_spans_across_item_holes() -> Result<(), core::num::TryFromIntError> {
+fn third_word_subsets_preserve_cost_and_absolute_spans_across_item_holes()
+-> Result<(), core::num::TryFromIntError> {
     let text = "mod outer { fn emit(m: HashMap<K, V>) {
         v.reserve(read_usize(r)?); x.div_ceil(n); for kv in m { write(kv); }
     } }";

@@ -1,13 +1,13 @@
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{ChildModDecl, DirModuleError, Edition, WrittenVis, discover_dir_modules};
 use blaze_zir::file_items::{Outline, outline};
 
-use crate::{LowerDirModulesError, PositionOverflow, lower, lower_with_dir_modules};
 use crate::task::{
     AttrOrder, Cfg, Files, Fragment, FragmentTokens, LowerCx, Lowered, ProcDecls, Tree, Where,
     item_attrs, key_of, root_key, walk,
 };
+use crate::{LowerDirModulesError, PositionOverflow, lower, lower_with_dir_modules};
 
 const KRATE: CrateItemKey = CrateItemKey(ContentId([1; 32]));
 
@@ -127,26 +127,27 @@ fn fragment_plain_modules_claim_both_file_layouts_before_discovery() {
 
 #[test]
 fn fragment_filters_claimed_files_before_discovery() {
-    with_root(r#"
+    with_root(
+        r#"
         #[path = "./legacy-name.rs"] mod helper;
         #[cfg(any())] #[path = "sub/alt.rs"] mod hidden;
-    "#, |cx, fragment, bump| {
-        let paths = ["src/pkg/legacy-name.rs", "src/pkg/sub/alt.rs", "src/pkg/leaf.rs"];
-        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "pkg", "pkg", |child| {
-            assert_eq!(child.path, "pkg/leaf");
-            ItemKey(ContentId([8; 32]))
-        });
-        let Ok(lowered) = result else { panic!("claimed targets are not implicit modules") };
-        assert_eq!(lowered.decls.mods.len(), 1);
-    });
+    "#,
+        |cx, fragment, bump| {
+            let paths = ["src/pkg/legacy-name.rs", "src/pkg/sub/alt.rs", "src/pkg/leaf.rs"];
+            let result =
+                lower_with_dir_modules(cx, fragment, bump, &paths, "pkg", "pkg", |child| {
+                    assert_eq!(child.path, "pkg/leaf");
+                    ItemKey(ContentId([8; 32]))
+                });
+            let Ok(lowered) = result else { panic!("claimed targets are not implicit modules") };
+            assert_eq!(lowered.decls.mods.len(), 1);
+        },
+    );
 }
 
 #[test]
 fn fragment_paths_outside_the_inventory_leave_the_implicit_child_visible() {
-    for text in [
-        r#"#[path = "../alt.rs"] mod alias;"#,
-        r#"#[path = "/alt.rs"] mod alias;"#,
-    ] {
+    for text in [r#"#[path = "../alt.rs"] mod alias;"#, r#"#[path = "/alt.rs"] mod alias;"#] {
         with_root(text, |cx, fragment, bump| {
             let key = ItemKey(ContentId([8; 32]));
             let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", |child| {
@@ -172,7 +173,10 @@ fn absolute_walk_claims_can_reach_root_but_cannot_pop_it() {
     let underflow = "../../../pkg/src/alt.rs";
     let target = "/pkg/src/alt.rs";
     assert_eq!(crate::task::joined(base, &[underflow]).as_str(), target);
-    assert_eq!(crate::task::module_path_target(base, "../../pkg/src/alt.rs").as_deref(), Some(target));
+    assert_eq!(
+        crate::task::module_path_target(base, "../../pkg/src/alt.rs").as_deref(),
+        Some(target)
+    );
     assert!(crate::task::module_path_target(base, underflow).is_none());
     assert!(crate::task::module_path_target("/../pkg/src", "alt.rs").is_none());
 }
@@ -180,8 +184,14 @@ fn absolute_walk_claims_can_reach_root_but_cannot_pop_it() {
 #[test]
 fn inventory_rejects_drive_prefixes_and_backslashes_before_normalization() {
     for path in [
-        "C:/alt.rs", "C:/../alt.rs", "c:alt.rs", "/alt.rs",
-        r"\alt.rs", r"\\server\share\alt.rs", r"sub\alt.rs", "bad\0/../alt.rs",
+        "C:/alt.rs",
+        "C:/../alt.rs",
+        "c:alt.rs",
+        "/alt.rs",
+        r"\alt.rs",
+        r"\\server\share\alt.rs",
+        r"sub\alt.rs",
+        "bad\0/../alt.rs",
     ] {
         assert!(crate::task::inventory_target("", path).is_none(), "{path:?}");
     }
@@ -189,35 +199,44 @@ fn inventory_rejects_drive_prefixes_and_backslashes_before_normalization() {
 
 #[test]
 fn flat_fragment_claims_computed_paths_beside_its_file() {
-    with_root(r#"
+    with_root(
+        r#"
         #[path = concat!("legacy-name", ".rs")] mod helper;
         #[cfg_attr(all(), cfg(any()), path = "alt.rs")] mod hidden;
         #[cfg(any())] #[path = concat!("child/", "reserved.rs")] mod gated;
-    "#, |cx, mut fragment, bump| {
-        fragment.written = "/src/child.rs";
-        let paths = ["src/child.rs", "src/legacy-name.rs", "src/child/alt.rs", "src/child/reserved.rs"];
-        let result = lower_with_dir_modules(cx, fragment, bump, &paths, "child", "", |child| {
-            assert_eq!(child.path, "child/alt");
-            ItemKey(ContentId([8; 32]))
-        });
-        let Ok(lowered) = result else { panic!("the sibling with a hyphen was claimed") };
-        assert_eq!(lowered.decls.mods.len(), 1);
-    });
+    "#,
+        |cx, mut fragment, bump| {
+            fragment.written = "/src/child.rs";
+            let paths =
+                ["src/child.rs", "src/legacy-name.rs", "src/child/alt.rs", "src/child/reserved.rs"];
+            let result = lower_with_dir_modules(cx, fragment, bump, &paths, "child", "", |child| {
+                assert_eq!(child.path, "child/alt");
+                ItemKey(ContentId([8; 32]))
+            });
+            let Ok(lowered) = result else { panic!("the sibling with a hyphen was claimed") };
+            assert_eq!(lowered.decls.mods.len(), 1);
+        },
+    );
 }
 
 #[test]
 fn disabled_cfg_attr_claims_the_remaining_path_without_enabling_the_module() {
-    with_root(r#"#[cfg_attr(all(), cfg(any()), path = "alt.rs")] mod helper;"#, |cx, fragment, bump| {
-        let Some((_, item)) = fragment.outline.children(fragment.items).next() else { panic!("module") };
-        let ordinary = item_attrs(cx.cfg, fragment.outline, item, fragment.text);
-        assert!(!ordinary.cfg_ok);
-        assert_eq!(ordinary.path, None);
-        let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", |_| {
-            panic!("the disabled declaration reserved alt.rs")
-        });
-        let Ok(lowered) = result else { panic!("valid inventory") };
-        assert!(lowered.decls.mods.is_empty());
-    });
+    with_root(
+        r#"#[cfg_attr(all(), cfg(any()), path = "alt.rs")] mod helper;"#,
+        |cx, fragment, bump| {
+            let Some((_, item)) = fragment.outline.children(fragment.items).next() else {
+                panic!("module")
+            };
+            let ordinary = item_attrs(cx.cfg, fragment.outline, item, fragment.text);
+            assert!(!ordinary.cfg_ok);
+            assert_eq!(ordinary.path, None);
+            let result = lower_with_dir_modules(cx, fragment, bump, &["alt.rs"], "", "", |_| {
+                panic!("the disabled declaration reserved alt.rs")
+            });
+            let Ok(lowered) = result else { panic!("valid inventory") };
+            assert!(lowered.decls.mods.is_empty());
+        },
+    );
 }
 
 #[test]
@@ -267,11 +286,13 @@ fn explicit_kelvin_sign_reserves_ascii_k() {
 
 #[test]
 fn unwalked_explicit_modules_still_reserve_their_names() {
-    let mut lowered = lower_root(r#"
+    let mut lowered = lower_root(
+        r#"
         #[path = "missing.rs"] mod foo;
         mod bar;
         #[cfg(any())] mod disabled {}
-    "#);
+    "#,
+    );
     assert!(lowered.decls.mods.is_empty());
     let paths = ["foo.rs", "src/bar.rs", "disabled.rs", "other.rs"];
     let Ok(tree) = discover_dir_modules(&paths) else { panic!("valid paths") };
@@ -311,11 +332,26 @@ fn explicit_mod_keeps_its_identity_and_source_order() {
     });
     assert_eq!(merged, Ok(()));
     assert_eq!(lowered.merge_dir_modules(children, |_| panic!("already present")), Ok(()));
-    assert_eq!(lowered.decls.mods.as_slice(), &[
-        ChildModDecl { name: "foo", module: foo, vis: WrittenVis::Pub, macro_use: true, pos },
-        ChildModDecl { name: "a", module: a, vis: WrittenVis::Private, macro_use: false, pos: last + 1 },
-        ChildModDecl { name: "z", module: z, vis: WrittenVis::Private, macro_use: false, pos: last + 2 },
-    ]);
+    assert_eq!(
+        lowered.decls.mods.as_slice(),
+        &[
+            ChildModDecl { name: "foo", module: foo, vis: WrittenVis::Pub, macro_use: true, pos },
+            ChildModDecl {
+                name: "a",
+                module: a,
+                vis: WrittenVis::Private,
+                macro_use: false,
+                pos: last + 1
+            },
+            ChildModDecl {
+                name: "z",
+                module: z,
+                vis: WrittenVis::Private,
+                macro_use: false,
+                pos: last + 2
+            },
+        ]
+    );
 }
 
 #[test]
@@ -335,9 +371,16 @@ fn both_file_layouts_and_virtual_parents_use_only_direct_children() {
                 module
             });
             assert_eq!(merged, Ok(()));
-            assert_eq!(lowered.decls.mods.as_slice(), &[
-                ChildModDecl { name, module, vis: WrittenVis::Private, macro_use: false, pos: 0 },
-            ]);
+            assert_eq!(
+                lowered.decls.mods.as_slice(),
+                &[ChildModDecl {
+                    name,
+                    module,
+                    vis: WrittenVis::Private,
+                    macro_use: false,
+                    pos: 0
+                },]
+            );
         }
     }
 }

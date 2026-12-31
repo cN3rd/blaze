@@ -15,7 +15,6 @@
 //! - A thread's TABLE: `len`, `rounds`, `desc`, `root_at`, then `len` pointers from
 //!   [`TABLE_SLOTS`], null until touched.
 
-
 /// The descriptor's fields: byte offsets, and its size.
 pub const DESC_KEY: i32 = 0;
 pub const DESC_ROOT: i32 = 8;
@@ -98,7 +97,10 @@ pub fn var_row(size: u64, align: u64, init: u64, init_len: u64) -> [u8; ROW_BYTE
     assert!(align.is_power_of_two(), "TLS alignment must be a power of two");
     // Mirror blaze-build's tls::index getter. It rounds before aligned_alloc
     // and then writes the original size, even if the rounded size wrapped.
-    assert!(size.max(1).checked_add(align.max(16) - 1).is_some(), "TLS allocation rounding overflow");
+    assert!(
+        size.max(1).checked_add(align.max(16) - 1).is_some(),
+        "TLS allocation rounding overflow"
+    );
     assert!(init_len <= size, "TLS initializer exceeds variable size");
     assert!(init.checked_add(init_len).is_some(), "TLS initializer address overflow");
     let mut row = [0u8; ROW_BYTES];
@@ -118,7 +120,13 @@ pub fn descriptor(key: u64, root: u64, count: u64, cap: u64, vars: u64) -> [u8; 
     let stride = ROW_BYTES as u64;
     assert!(vars.checked_add(cap * stride).is_some(), "TLS row array address overflow");
     let mut desc = [0u8; DESC_BYTES];
-    let fields = [(DESC_KEY, key), (DESC_ROOT, root), (DESC_COUNT, count), (DESC_CAP, cap), (DESC_VARS, vars)];
+    let fields = [
+        (DESC_KEY, key),
+        (DESC_ROOT, root),
+        (DESC_COUNT, count),
+        (DESC_CAP, cap),
+        (DESC_VARS, vars),
+    ];
     for (at, value) in fields {
         let at = usize::try_from(at).expect("TLS field offset fits usize");
         desc[at..at + 8].copy_from_slice(&value.to_le_bytes());

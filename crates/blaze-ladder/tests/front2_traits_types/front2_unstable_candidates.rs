@@ -87,12 +87,18 @@ fn main() {}
 /// Checks each of `bodies` of the one-crate program `source`, handing each verdict to `see`.
 fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/unstable/src/main.rs";
     let files = [(root.to_owned(), source.to_owned())];
     let user = UserCrate {
-        name: "unstable", dir: "/unstable/", root, files: &files,
-        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "unstable",
+        dir: "/unstable/",
+        root,
+        files: &files,
+        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&user, &tc).must("fixture crate");
     let crates = inputs.crates();
@@ -101,20 +107,32 @@ fn check_each(source: &str, bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerd
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = ProjectWorld::new(&names, &frame, &sources).must("body checker");
     for &name in bodies {
-        let key = names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
+        let key = names
+            .items(0)
+            .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key))
+            .must(name);
         let v = world.check(BodyRef::Free(key));
         see(name, &v);
     }
 }
 
 fn clean(what: &str, name: &str, v: &BodyVerdict) {
-    assert!(v.is_clean() && v.reads.is_some(), "{what}: `{name}` must be clean (the trait's item picked): {v:?}");
+    assert!(
+        v.is_clean() && v.reads.is_some(),
+        "{what}: `{name}` must be clean (the trait's item picked): {v:?}"
+    );
     println!("{what} {name}: clean");
 }
 
 fn mismatch(what: &str, name: &str, v: &BodyVerdict) {
-    assert!(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(), "{what}: `{name}`: a gap or a refusal: {v:?}");
-    assert!(!v.diagnostics.is_empty() && v.diagnostics.iter().all(|d| d.code == "E0308"), "{what}: `{name}` must be E0308 (std's inherent item picked): {v:?}");
+    assert!(
+        v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none(),
+        "{what}: `{name}`: a gap or a refusal: {v:?}"
+    );
+    assert!(
+        !v.diagnostics.is_empty() && v.diagnostics.iter().all(|d| d.code == "E0308"),
+        "{what}: `{name}` must be E0308 (std's inherent item picked): {v:?}"
+    );
     println!("{what} {name}: E0308 (std's inherent item picked)");
 }
 
@@ -125,17 +143,27 @@ fn an_unstable_inherent_item_yields_to_a_trait_without_its_feature() {
 
 #[test]
 fn the_feature_or_its_implied_by_makes_the_inherent_item_the_pick() {
-    check_each(&format!("#![feature(map_try_insert)]\n{PLAIN}"), &["by_method", "by_path"], &mut |name, v| match name {
-        "by_method" => mismatch("TWIN map_try_insert", name, v),
-        _ => clean("TWIN map_try_insert", name, v),
-    });
-    check_each(&format!("#![feature(allocator_api)]\n{PLAIN}"), &["by_method", "by_path"], &mut |name, v| match name {
-        "by_path" => mismatch("TWIN allocator_api (implied_by)", name, v),
-        _ => clean("TWIN allocator_api (implied_by)", name, v),
-    });
+    check_each(
+        &format!("#![feature(map_try_insert)]\n{PLAIN}"),
+        &["by_method", "by_path"],
+        &mut |name, v| match name {
+            "by_method" => mismatch("TWIN map_try_insert", name, v),
+            _ => clean("TWIN map_try_insert", name, v),
+        },
+    );
+    check_each(
+        &format!("#![feature(allocator_api)]\n{PLAIN}"),
+        &["by_method", "by_path"],
+        &mut |name, v| match name {
+            "by_path" => mismatch("TWIN allocator_api (implied_by)", name, v),
+            _ => clean("TWIN allocator_api (implied_by)", name, v),
+        },
+    );
 }
 
 #[test]
 fn a_stable_inherent_item_still_shadows_the_trait() {
-    check_each(CONTROL, &["stable_method", "stable_path"], &mut |name, v| mismatch("CONTROL", name, v));
+    check_each(CONTROL, &["stable_method", "stable_path"], &mut |name, v| {
+        mismatch("CONTROL", name, v)
+    });
 }

@@ -175,7 +175,10 @@ pub fn named(link_name: &str) -> Result<Target, UnknownTarget> {
     if let Some(f) = pmull::named(link_name) {
         return Ok(Target::Pmull(f));
     }
-    ALL.iter().copied().find(|t| t.link_name() == link_name).ok_or_else(|| UnknownTarget::of(link_name))
+    ALL.iter()
+        .copied()
+        .find(|t| t.link_name() == link_name)
+        .ok_or_else(|| UnknownTarget::of(link_name))
 }
 
 impl Target {
@@ -210,36 +213,72 @@ pub fn build<S: Sink>(b: &mut Builder<S>, t: Target, imm: Value) -> Result<(), B
     // `target_intrinsic` of `fn(i32)`.
     match t {
         Target::Float(_) => {
-            return Err(BuildError::Target { target: t, expr: None, why: "a generic float function built as a barrier (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "a generic float function built as a barrier (a build bug)",
+            });
         }
         Target::Neon(_) => {
-            return Err(BuildError::Target { target: t, expr: None, why: "a NEON integer function built as a barrier (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "a NEON integer function built as a barrier (a build bug)",
+            });
         }
         Target::Sha3(_) => {
-            return Err(BuildError::Target { target: t, expr: None, why: "a SHA3 function built as a barrier (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "a SHA3 function built as a barrier (a build bug)",
+            });
         }
         Target::Sha2(_) | Target::Crc32(_) | Target::Pmull(_) => {
-            return Err(BuildError::Target { target: t, expr: None, why: "a crypto/CRC/PMULL function built as a barrier (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "a crypto/CRC/PMULL function built as a barrier (a build bug)",
+            });
         }
         Target::X86Pause => {
-            return Err(BuildError::Target { target: t, expr: None, why: "`pause` built as a barrier with an immediate (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "`pause` built as a barrier with an immediate (a build bug)",
+            });
         }
         Target::X86Xgetbv => {
-            return Err(BuildError::Target { target: t, expr: None, why: "`xgetbv` built as a barrier with an immediate (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "`xgetbv` built as a barrier with an immediate (a build bug)",
+            });
         }
         Target::X86Pshufb128 | Target::X86Pshufb256 => {
-            return Err(BuildError::Target { target: t, expr: None, why: "`pshufb` built as a barrier with an immediate (a build bug)" });
+            return Err(BuildError::Target {
+                target: t,
+                expr: None,
+                why: "`pshufb` built as a barrier with an immediate (a build bug)",
+            });
         }
         Target::Aarch64Isb | Target::Aarch64Dmb | Target::Aarch64Dsb | Target::Aarch64Hint => {}
     }
     // `ty` answers `Ty::NONE` for a value past the function's, so the index below is in range
     // once the type is `i32`.
     if b.ty(imm) != Ty::I32 {
-        return Err(BuildError::Target { target: t, expr: None, why: "an immediate that is not an `i32`" });
+        return Err(BuildError::Target {
+            target: t,
+            expr: None,
+            why: "an immediate that is not an `i32`",
+        });
     }
     let view = b.func();
     if imm.index() >= view.len() || view.op(imm.index()) != Op::Iconst {
-        return Err(BuildError::Target { target: t, expr: None, why: "an immediate that is not a constant" });
+        return Err(BuildError::Target {
+            target: t,
+            expr: None,
+            why: "an immediate that is not a constant",
+        });
     }
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[]);
     let id = b.intrinsic(t.link_name(), sig);
@@ -259,7 +298,11 @@ pub fn build_pause<S: Sink>(b: &mut Builder<S>) {
 /// `target_intrinsic` returning the 64-bit `XCR[xcr]` value.
 pub fn build_xgetbv<S: Sink>(b: &mut Builder<S>, xcr: Value) -> Result<Value, BuildError> {
     if b.ty(xcr) != Ty::I32 {
-        return Err(BuildError::Target { target: Target::X86Xgetbv, expr: None, why: "an `xgetbv` register index that is not an `i32`" });
+        return Err(BuildError::Target {
+            target: Target::X86Xgetbv,
+            expr: None,
+            why: "an `xgetbv` register index that is not an `i32`",
+        });
     }
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I64)]);
     let id = b.intrinsic(Target::X86Xgetbv.link_name(), sig);
@@ -268,7 +311,13 @@ pub fn build_xgetbv<S: Sink>(b: &mut Builder<S>, xcr: Value) -> Result<Value, Bu
 
 /// Builds `llvm.x86.ssse3.pshuf.b.128` (`vty = <16 x i8>`) or `llvm.x86.avx2.pshuf.b`
 /// (`vty = <32 x i8>`) as a native `Op::TargetIntrinsic` lowered directly to `(v)pshufb`.
-pub fn build_x86_pshufb<S: Sink>(b: &mut Builder<S>, t: Target, vty: Ty, tbl: Value, mask: Value) -> Value {
+pub fn build_x86_pshufb<S: Sink>(
+    b: &mut Builder<S>,
+    t: Target,
+    vty: Ty,
+    tbl: Value,
+    mask: Value,
+) -> Value {
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(vty), Param::of(vty)], &[Param::of(vty)]);
     let id = b.intrinsic(t.link_name(), sig);
     b.target_intrinsic(id, &[tbl, mask])

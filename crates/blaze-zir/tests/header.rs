@@ -2,14 +2,13 @@
 //! that knew neither `const impl` nor `impl const`), and the outline of core's nightly items
 //! (`final fn` in a trait, a const closure in a body) without a syntax error.
 
-
 use blaze_surface::{Edition, ImplFlags};
 use blaze_zir::file_items::{
     GenericsError, HeaderError, OutlineScratch, declared_lifetimes, impl_header,
 };
 
 fn read(text: &str) -> (ImplFlags, Vec<&str>, Option<&str>, &str) {
-    let header = {  impl_header(text, Edition::E2024) };
+    let header = { impl_header(text, Edition::E2024) };
     match header {
         Ok(h) => (h.flags, h.params.iter().copied().collect(), h.trait_, h.self_ty),
         Err(error) => panic!("`{text}` does not read: {error}"),
@@ -82,9 +81,7 @@ fn headers_read_by_tokens() {
     assert_eq!((trait_, self_ty), (None, "dyn Error + 'static"));
     let (_, _, trait_, self_ty) = read("impl<T> Fn<()> for for<'a> fn(&'a T)");
     assert_eq!((trait_, self_ty), (Some("Fn<()>"), "for<'a> fn(&'a T)"));
-    let refused = |text| {
-        impl_header(text, Edition::E2024).map(|_| ())
-    };
+    let refused = |text| impl_header(text, Edition::E2024).map(|_| ());
     assert_eq!(refused("struct S"), Err(HeaderError::NoImpl));
     assert_eq!(refused("impl<T"), Err(HeaderError::Unclosed));
     assert_eq!(refused("impl Trait for"), Err(HeaderError::NoSelfType));
@@ -315,10 +312,7 @@ fn cores_nightly_items_outline_without_errors() {
     let text = "pub trait Share: Clone {\n    /// Doc.\n    final fn share(&self) -> Self { self.clone() }\n}\n\
                 fn f<T>(mut f: impl FnMut(T) -> bool) -> impl FnMut((), T) {\n    const move |(), x| { f(x); }\n}\n\
                 const impl<T: ?Sized> Borrow<T> for T {}\n";
-    let outline = OutlineScratch::new().outline(
-        text,
-        Edition::E2024,
-    );
+    let outline = OutlineScratch::new().outline(text, Edition::E2024);
     let errors: Vec<String> =
         outline.errors().iter().map(|it| outline.message(it).to_string()).collect();
     assert_eq!(errors, Vec::<String>::new());
@@ -330,17 +324,36 @@ fn trait_delegation_impl_header_and_delegate_expr() {
 
     let cases = [
         ("impl Greeter for Wrapper by self.inner;", Some("Greeter"), "Wrapper", Some("self.inner")),
-        ("impl Greeter for Wrapper by self.inner { fn bye(&self) {} }", Some("Greeter"), "Wrapper", Some("self.inner")),
-        ("impl<T: Greeter> Greeter for Wrapper<T> where T: Clone by self.0;", Some("Greeter"), "Wrapper<T>", Some("self.0")),
-        ("impl<T: Greeter> Greeter for Wrapper<T> where T: Clone, by self.0;", Some("Greeter"), "Wrapper<T>", Some("self.0")),
-        ("impl<T> Greeter for (T,) by self.get_inner() where T: Clone {}", Some("Greeter"), "(T,)", Some("self.get_inner()")),
+        (
+            "impl Greeter for Wrapper by self.inner { fn bye(&self) {} }",
+            Some("Greeter"),
+            "Wrapper",
+            Some("self.inner"),
+        ),
+        (
+            "impl<T: Greeter> Greeter for Wrapper<T> where T: Clone by self.0;",
+            Some("Greeter"),
+            "Wrapper<T>",
+            Some("self.0"),
+        ),
+        (
+            "impl<T: Greeter> Greeter for Wrapper<T> where T: Clone, by self.0;",
+            Some("Greeter"),
+            "Wrapper<T>",
+            Some("self.0"),
+        ),
+        (
+            "impl<T> Greeter for (T,) by self.get_inner() where T: Clone {}",
+            Some("Greeter"),
+            "(T,)",
+            Some("self.get_inner()"),
+        ),
         // Negative control: `by` as the self-type name itself is NOT a delegation clause.
         ("impl Greeter for by {}", Some("Greeter"), "by", None),
         ("impl Wrapper {}", None, "Wrapper", None),
     ];
     for (src, exp_trait, exp_self, exp_del) in cases {
-        let h = { impl_header(src, Edition::E2024) }
-            .unwrap_or_else(|e| panic!("`{src}`: {e}"));
+        let h = { impl_header(src, Edition::E2024) }.unwrap_or_else(|e| panic!("`{src}`: {e}"));
         assert_eq!(h.trait_, exp_trait, "{src}");
         assert_eq!(h.self_ty, exp_self, "{src}");
         assert_eq!(h.delegate_expr, exp_del, "{src}");

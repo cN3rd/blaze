@@ -23,10 +23,12 @@
 //! reversals work word by word (`wide_bits`). Refused by name: rotations, min and max, the high
 //! multiplies (no reached function asks: the census of 2026-11-17).
 
-
 use blaze_lir::{IntCond, Op, Scalar, Ty, Value, View, func::NONE};
 
-use super::{BitOp, EmitError, FloatWidth, OverflowOp, Pass, WideAlu, WideOp, WideSat, WideShift, unsupported};
+use super::{
+    BitOp, EmitError, FloatWidth, OverflowOp, Pass, WideAlu, WideOp, WideSat, WideShift,
+    unsupported,
+};
 use crate::enc::{self, Cond, Reg, X0, X1, X2, X9, X10, X11};
 
 /// Whether `ty` is a wide pair (lib.rs, "Pairs"): `{i128, iN}` with N at most 64, the result
@@ -36,7 +38,10 @@ pub(super) fn is_wide_pair(view: View<'_>, ty: Ty) -> bool {
         return false;
     }
     let members = view.members(ty);
-    let narrow = |t: Ty| t.is_scalar() && matches!(t.elem(), Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64);
+    let narrow = |t: Ty| {
+        t.is_scalar()
+            && matches!(t.elem(), Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64)
+    };
     matches!(members, &[first, second] if Ty(first) == Ty::I128 && narrow(Ty(second)))
 }
 
@@ -78,7 +83,11 @@ impl Pass<'_, '_> {
             }
             WideOp::IconstWide => {
                 let &[a, b, c, d] = o.constant() else {
-                    return Err(unsupported(inst, op, "a 128-bit constant of other than four words"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a 128-bit constant of other than four words",
+                    ));
                 };
                 self.mov_imm(X0, u64::from(a) | (u64::from(b) << 32));
                 self.mov_imm(X1, u64::from(c) | (u64::from(d) << 32));
@@ -312,7 +321,8 @@ impl Pass<'_, '_> {
         self.ld2(X0, X1, a);
         match kind {
             BitOp::Bswap | BitOp::Bitrev => {
-                let each = |rd, rn| if op == Op::Bswap { enc::rev(rd, rn) } else { enc::rbit(rd, rn) };
+                let each =
+                    |rd, rn| if op == Op::Bswap { enc::rev(rd, rn) } else { enc::rbit(rd, rn) };
                 self.put(each(X2, X1));
                 self.put(each(X1, X0));
                 self.st2(X2, X1, inst);
@@ -351,7 +361,11 @@ impl Pass<'_, '_> {
             false => {
                 let width = self.result_width(inst, op)?;
                 if width < 8 {
-                    return Err(unsupported(inst, op, "an `i128` count into an integer narrower than 8 bits"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `i128` count into an integer narrower than 8 bits",
+                    ));
                 }
                 self.st(X0, inst);
             }
@@ -365,12 +379,20 @@ impl Pass<'_, '_> {
         let op = self.view.op(inst);
         let side = self.wide_pair_at.get(inst).copied().unwrap_or(NONE);
         if side == NONE {
-            return Err(unsupported(inst, op, "a 128-bit overflow operation whose result is not `{i128, i1}`"));
+            return Err(unsupported(
+                inst,
+                op,
+                "a 128-bit overflow operation whose result is not `{i128, i1}`",
+            ));
         }
         let mut o = self.view.operands(inst);
         let (a, b) = (o.value(), o.value());
         if !Self::is_wide(self.view.ty(b)) {
-            return Err(unsupported(inst, op, "an overflow operation over an `i128` and a value of another type"));
+            return Err(unsupported(
+                inst,
+                op,
+                "an overflow operation over an `i128` and a value of another type",
+            ));
         }
         self.ld2(X0, X1, a);
         self.ld2(X2, X3, b);
@@ -455,7 +477,12 @@ impl Pass<'_, '_> {
 
     /// `project` of a wide pair: member 0 the `i128` in its cell, member 1 the narrow integer
     /// in its third word.
-    pub(super) fn wide_project(&mut self, inst: usize, pair: Value, k: u32) -> Result<(), EmitError> {
+    pub(super) fn wide_project(
+        &mut self,
+        inst: usize,
+        pair: Value,
+        k: u32,
+    ) -> Result<(), EmitError> {
         let result = self.view.ty(super::inst_value(inst)?);
         match k {
             0 if Self::is_wide(result) => {
@@ -463,7 +490,11 @@ impl Pass<'_, '_> {
                 self.st2(X0, X1, inst);
             }
             1 if self.width(result).is_some() => {
-                let side = self.wide_pair_at.get(pair.index()).copied().filter(|&off| off != NONE)
+                let side = self
+                    .wide_pair_at
+                    .get(pair.index())
+                    .copied()
+                    .filter(|&off| off != NONE)
                     .ok_or(unsupported(inst, Op::Project, "missing wide pair storage"))?;
                 self.ld_sp(X9, side);
                 self.st(X9, inst);

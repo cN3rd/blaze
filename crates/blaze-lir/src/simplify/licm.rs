@@ -6,8 +6,6 @@
 //!
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic, explicit allocator only.
 
-
-
 use super::{
     SimplifyError,
     dce::{NONE, ValFixup, apply_val_fixups, copy_remapped_with_fixups, for_each_operand_use},
@@ -126,11 +124,7 @@ struct HeaderGroupedLoops {
 }
 
 impl HeaderGroupedLoops {
-    fn build(
-        blocks: usize,
-        dom: &CfgAnalysis,
-    ) -> Self {
-
+    fn build(blocks: usize, dom: &CfgAnalysis) -> Self {
         let mut latch_deg = scratch_filled(blocks, 0u32);
         let mut total_back_edges: usize = 0;
 
@@ -248,7 +242,12 @@ pub(super) enum LoopPass {
 
 impl LoopPass {
     #[inline]
-    pub(super) const fn is_pure(self, op: Op) -> bool { match self { Self::Licm => op.properties().licm_pure, Self::Nest => op.properties().nest_pure } }
+    pub(super) const fn is_pure(self, op: Op) -> bool {
+        match self {
+            Self::Licm => op.properties().licm_pure,
+            Self::Nest => op.properties().nest_pure,
+        }
+    }
 }
 
 /// Returns `true` if 64-bit value `v` encodes as a single AArch64 logical bitmask immediate
@@ -304,10 +303,7 @@ fn is_expensive_wide_const(v: u64) -> bool {
 /// enclosing loops (including multi-back-edge loops) to the nearest dominating non-loop block.
 ///
 /// Returns `(rewritten_func, hoisted_count)`.
-pub fn hoist_loop_invariants(
-    view: View<'_>,
-) -> Result<(Func, u32), SimplifyError> {
-
+pub fn hoist_loop_invariants(view: View<'_>) -> Result<(Func, u32), SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 {
@@ -634,8 +630,7 @@ mod tests {
         let out = b.param(Ty::I64);
         b.ret(&[out]);
         let func = must_ok_msg(b.finish_checked(), "intrinsic loop");
-        let (hoisted, count) =
-            must_ok_msg(hoist_loop_invariants(func.view()), "LICM");
+        let (hoisted, count) = must_ok_msg(hoist_loop_invariants(func.view()), "LICM");
         let view = hoisted.view();
         must_ok_msg(verify::verify_in(view), "valid hoisted loop");
         assert_eq!(count, 1);
@@ -708,8 +703,7 @@ mod tests {
         assert!(!uitofp_elsewhere, "no UitoFp should remain inside the loop");
         for (nv, cv) in [(7u128, 0u128), (7, 5), (1024, 3)] {
             let args = [Val::Int(nv), Val::Int(cv)];
-            let before =
-                must_ok_msg(eval::run_in(func_licm.view(), &args, 10_000), "eval before");
+            let before = must_ok_msg(eval::run_in(func_licm.view(), &args, 10_000), "eval before");
             let after = must_ok_msg(eval::run_in(hv, &args, 10_000), "eval after");
             assert_eq!(after, before);
         }

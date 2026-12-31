@@ -17,10 +17,12 @@
 //! column (blaze-expand `OriginColumn::write`). A function of the call's text and its expansion's
 //! tokens only: equal for any builder (rule 25).
 
-use blaze_expand::origin_column::{ColumnError, InputShape, OriginColumn, OriginsRef, TextMark, input_places};
-use blaze_ids::id::{ContentId, ItemKey};
 use crate::resolve::ScopeStorage;
 use alloc::vec::Vec;
+use blaze_expand::origin_column::{
+    ColumnError, InputShape, OriginColumn, OriginsRef, TextMark, input_places,
+};
+use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::{Edition, ItemIndex};
 
 use crate::resolve::At;
@@ -79,21 +81,40 @@ pub enum OriginsError {
 impl core::fmt::Display for OriginsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            OriginsError::Unplaced { call } => write!(f, "the macro call {call:?} has no calling text placed (rule: blaze-scope expansion_origins.rs)"),
-            OriginsError::Rewritten { what } => write!(f, "{what} is not a rendering the origin column places (rule: blaze-scope expansion_origins.rs)"),
+            OriginsError::Unplaced { call } => write!(
+                f,
+                "the macro call {call:?} has no calling text placed (rule: blaze-scope expansion_origins.rs)"
+            ),
+            OriginsError::Rewritten { what } => write!(
+                f,
+                "{what} is not a rendering the origin column places (rule: blaze-scope expansion_origins.rs)"
+            ),
             OriginsError::InputNotInText { call } => {
-                write!(f, "the input of macro call {call:?} is not a slice of the text it was lowered from (rule: blaze-scope expansion_origins.rs)")
+                write!(
+                    f,
+                    "the input of macro call {call:?} is not a slice of the text it was lowered from (rule: blaze-scope expansion_origins.rs)"
+                )
             }
-            OriginsError::Column { call: Some(call), error } => write!(f, "the origins of macro call {call:?}: {error}"),
-            OriginsError::Column { call: None, error } => write!(f, "an expansion's origins: {error}"),
+            OriginsError::Column { call: Some(call), error } => {
+                write!(f, "the origins of macro call {call:?}: {error}")
+            }
+            OriginsError::Column { call: None, error } => {
+                write!(f, "an expansion's origins: {error}")
+            }
             OriginsError::Places { call, tokens, places } => write!(
                 f,
                 "the expansion of macro call {call:?} rendered {places} token places for {tokens} tokens (rule: blaze-scope expansion_origins.rs)"
             ),
             OriginsError::Short { len, want } => {
-                write!(f, "an expansion's origins of {len} bytes are shorter than the {want} their head says (rule: blaze-scope expansion_origins.rs)")
+                write!(
+                    f,
+                    "an expansion's origins of {len} bytes are shorter than the {want} their head says (rule: blaze-scope expansion_origins.rs)"
+                )
             }
-            OriginsError::Head { what, word } => write!(f, "an expansion's origins hold {word} as its {what} (rule: blaze-scope expansion_origins.rs)"),
+            OriginsError::Head { what, word } => write!(
+                f,
+                "an expansion's origins hold {word} as its {what} (rule: blaze-scope expansion_origins.rs)"
+            ),
             OriginsError::MacroPath(error) => write!(f, "invalid expansion macro path: {error}"),
             OriginsError::KeptLex { call, error } => {
                 write!(f, "the kept item's text of call {call:?} does not lex: {error}")
@@ -122,15 +143,26 @@ pub fn write_bytes(
         At::File(file) => (0u32, file, [0u8; 32]),
         At::Expansion(parent) => (1, 0, parent.0.0),
     };
-    let name_len = u32::try_from(macro_name.len()).map_err(|_| OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: macro_name.len() } })?;
+    let name_len = u32::try_from(macro_name.len()).map_err(|_| OriginsError::Column {
+        call: Some(call),
+        error: ColumnError::TooLarge { at: macro_name.len() },
+    })?;
     {
-        let column_at = macro_name.len().checked_add(FIXED + 3)
-            .ok_or(OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: macro_name.len() } })? & !3;
-        let capacity = column.rows().len().checked_mul(blaze_expand::origin_column::ROW)
+        let column_at = macro_name.len().checked_add(FIXED + 3).ok_or(OriginsError::Column {
+            call: Some(call),
+            error: ColumnError::TooLarge { at: macro_name.len() },
+        })? & !3;
+        let capacity = column
+            .rows()
+            .len()
+            .checked_mul(blaze_expand::origin_column::ROW)
             .and_then(|rows| rows.checked_add(column_at))
             .and_then(|len| len.checked_add(8))
             .filter(|&len| len <= (usize::MAX >> 1))
-            .ok_or(OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: column.rows().len() } })?;
+            .ok_or(OriginsError::Column {
+                call: Some(call),
+                error: ColumnError::TooLarge { at: column.rows().len() },
+            })?;
         let mut out = Vec::with_capacity(capacity);
         out.extend_from_slice(&tag.to_le_bytes());
         out.extend_from_slice(&file.to_le_bytes());
@@ -180,17 +212,19 @@ pub fn kept<'a>(
     parent: Option<crate::crate_roots::TextMarks<'_>>,
     alloc: &'a ScopeStorage<'a>,
 ) -> Result<&'a [u8], OriginsError> {
-    let places = input_places(text, InputShape::Whole, edition).map_err(|error| OriginsError::KeptLex { call, error })?;
+    let places = input_places(text, InputShape::Whole, edition)
+        .map_err(|error| OriginsError::KeptLex { call, error })?;
     let parent_offset = match parent {
-        Some(marks) => Some((marks, offset_in(marks.text, text).ok_or(OriginsError::InputNotInText { call })?)),
+        Some(marks) => {
+            Some((marks, offset_in(marks.text, text).ok_or(OriginsError::InputNotInText { call })?))
+        }
         None => None,
     };
     // One row a PLACE, not a token: a doc comment's tokens, a lifetime's two and the groups one
     // closer closes share one (blaze-expand `OriginColumn::input_identity`).
-    let column = OriginColumn::input_identity(
-        &places,
-        |start| parent_offset.and_then(|(marks, base)| marks.mark_at(base.checked_add(start)?)),
-    )
+    let column = OriginColumn::input_identity(&places, |start| {
+        parent_offset.and_then(|(marks, base)| marks.mark_at(base.checked_add(start)?))
+    })
     .map_err(|error| OriginsError::Column { call: Some(call), error })?;
     write(call, place, InputShape::Whole, macro_name, &column, alloc)
 }
@@ -227,15 +261,30 @@ pub fn column_of(
     for (place, &(start, end, token)) in places.iter().enumerate() {
         let (token, start, end) = ((token as usize), (start as usize), (end as usize));
         let root = roots.next_if(|(at, _)| ((*at) as usize) == place).map(|(_, krate)| *krate);
-        let origin = origins.get(token).and_then(|origin| origin.token_origin())
-            .ok_or(OriginsError::Places { call, tokens: count(origins.len()), places: count(places.len()) })?;
+        let origin = origins.get(token).and_then(|origin| origin.token_origin()).ok_or(
+            OriginsError::Places {
+                call,
+                tokens: count(origins.len()),
+                places: count(places.len()),
+            },
+        )?;
         // Paired `$` + `crate` takes the context of the keyword.
         let last = token + stream.dollar_crate_len(token).unwrap_or(1) - 1;
-        let ctx = stream.tokens().get(last)
-            .ok_or(OriginsError::Places { call, tokens: count(stream.len()), places: count(places.len()) })?.ctx;
+        let ctx = stream
+            .tokens()
+            .get(last)
+            .ok_or(OriginsError::Places {
+                call,
+                tokens: count(stream.len()),
+                places: count(places.len()),
+            })?
+            .ctx;
         let mark = if let Some(index) = ctx.node() {
-            let slot = marks.get_mut(index as usize)
-                .ok_or(OriginsError::Places { call, tokens: count(stream.len()), places: count(places.len()) })?;
+            let slot = marks.get_mut(index as usize).ok_or(OriginsError::Places {
+                call,
+                tokens: count(stream.len()),
+                places: count(places.len()),
+            })?;
             if slot.is_none() {
                 *slot = stream.text_mark_of(ctx, this);
             }
@@ -286,10 +335,14 @@ pub fn split(bytes: &[u8]) -> Result<(&[u8], &[u8]), OriginsError> {
 
 /// Rewritten and unplaced texts have no origins by construction. Every other
 /// error means a required column is missing and must invalidate the record.
-pub(crate) fn stored_parts(origins: Result<&[u8], OriginsError>) -> Result<(&[u8], &[u8]), OriginsError> {
+pub(crate) fn stored_parts(
+    origins: Result<&[u8], OriginsError>,
+) -> Result<(&[u8], &[u8]), OriginsError> {
     match origins {
         Ok(bytes) => split(bytes),
-        Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => Ok((&[][..], &[][..])),
+        Err(OriginsError::Rewritten { .. } | OriginsError::Unplaced { .. }) => {
+            Ok((&[][..], &[][..]))
+        }
         Err(error) => Err(error),
     }
 }
@@ -314,8 +367,10 @@ fn call_len(bytes: &[u8]) -> Result<usize, OriginsError> {
     }
     // The path's length is the sixth word after the 40 bytes of tag, file and calling call.
     let path_len = u32_at(bytes, 40 + 4 * 5) as usize;
-    let column_at = path_len.checked_add(FIXED + 3)
-        .ok_or(OriginsError::Short { len: bytes.len(), want: usize::MAX })? & !3;
+    let column_at = path_len
+        .checked_add(FIXED + 3)
+        .ok_or(OriginsError::Short { len: bytes.len(), want: usize::MAX })?
+        & !3;
     if bytes.len() < column_at {
         return Err(OriginsError::Short { len: bytes.len(), want: column_at });
     }
@@ -332,10 +387,15 @@ impl<'s> OriginsView<'s> {
     /// lies (an expansion record's column, its crate directory's call part): equal to
     /// [`OriginsView::open`] of the two joined.
     pub fn open_parts(call: &'s [u8], column: &'s [u8]) -> Result<OriginsView<'s>, OriginsError> {
-        let CallView { text, item, input_start, input_len, shape, macro_name } = CallView::open(call)?;
-        let (column, rest) = OriginsRef::open(column).map_err(|error| OriginsError::Column { call: None, error })?;
+        let CallView { text, item, input_start, input_len, shape, macro_name } =
+            CallView::open(call)?;
+        let (column, rest) =
+            OriginsRef::open(column).map_err(|error| OriginsError::Column { call: None, error })?;
         if !rest.is_empty() {
-            return Err(OriginsError::Head { what: "trailing bytes after origin column", word: u32::try_from(rest.len()).unwrap_or(u32::MAX) });
+            return Err(OriginsError::Head {
+                what: "trailing bytes after origin column",
+                word: u32::try_from(rest.len()).unwrap_or(u32::MAX),
+            });
         }
         Ok(OriginsView { text, item, input_start, input_len, shape, macro_name, column })
     }
@@ -362,29 +422,51 @@ impl<'s> CallView<'s> {
     pub fn open(call: &'s [u8]) -> Result<CallView<'s>, OriginsError> {
         let at = call_len(call)?;
         if at != call.len() {
-            return Err(OriginsError::Head { what: "call part's length (not its path's padded end)", word: u32::try_from(call.len()).unwrap_or(u32::MAX) });
+            return Err(OriginsError::Head {
+                what: "call part's length (not its path's padded end)",
+                word: u32::try_from(call.len()).unwrap_or(u32::MAX),
+            });
         }
         let bytes = call;
         let mut key = [0u8; 32];
         key.copy_from_slice(&bytes[8..40]);
         let text = match u32_at(bytes, 0) {
-            0 if key != [0; 32] => return Err(OriginsError::Head { what: "file tag with expansion parent", word: 0 }),
+            0 if key != [0; 32] => {
+                return Err(OriginsError::Head { what: "file tag with expansion parent", word: 0 });
+            }
             0 => At::File(u32_at(bytes, 4)),
-            1 if u32_at(bytes, 4) != 0 => return Err(OriginsError::Head { what: "file index for an expansion", word: u32_at(bytes, 4) }),
+            1 if u32_at(bytes, 4) != 0 => {
+                return Err(OriginsError::Head {
+                    what: "file index for an expansion",
+                    word: u32_at(bytes, 4),
+                });
+            }
             1 => At::Expansion(ItemKey(ContentId(key))),
             word => return Err(OriginsError::Head { what: "text tag", word }),
         };
         let word = |k: usize| u32_at(bytes, 40 + 4 * k);
         if word(1).checked_add(word(2)).is_none() {
-            return Err(OriginsError::Head { what: "input length overflowing its item", word: word(2) });
+            return Err(OriginsError::Head {
+                what: "input length overflowing its item",
+                word: word(2),
+            });
         }
-        let shape = InputShape::of_word(word(3)).ok_or(OriginsError::Head { what: "input shape", word: word(3) })?;
+        let shape = InputShape::of_word(word(3))
+            .ok_or(OriginsError::Head { what: "input shape", word: word(3) })?;
         if word(4) != 0 {
             return Err(OriginsError::Head { what: "reserved call flag", word: word(4) });
         }
         let name_end = FIXED + (word(5) as usize);
-        let macro_name = core::str::from_utf8(&bytes[FIXED..name_end]).map_err(OriginsError::MacroPath)?;
-        Ok(CallView { text, item: ItemIndex(word(0)), input_start: word(1), input_len: word(2), shape, macro_name })
+        let macro_name =
+            core::str::from_utf8(&bytes[FIXED..name_end]).map_err(OriginsError::MacroPath)?;
+        Ok(CallView {
+            text,
+            item: ItemIndex(word(0)),
+            input_start: word(1),
+            input_len: word(2),
+            shape,
+            macro_name,
+        })
     }
 }
 
@@ -395,7 +477,10 @@ fn origins_reject_inconsistent_places_and_trailing_column_bytes() {
     assert!(OriginsView::open_parts(&call, &[0; 8]).is_ok());
     assert!(OriginsView::open_parts(&call, &[0; 9]).is_err());
     call[56..60].copy_from_slice(&1u32.to_le_bytes());
-    assert!(matches!(CallView::open(&call), Err(OriginsError::Head { what: "reserved call flag", .. })));
+    assert!(matches!(
+        CallView::open(&call),
+        Err(OriginsError::Head { what: "reserved call flag", .. })
+    ));
     call[56..60].fill(0);
     call[8] = 1;
     assert!(CallView::open(&call).is_err());
@@ -410,15 +495,20 @@ fn origins_reject_inconsistent_places_and_trailing_column_bytes() {
 #[cfg(test)]
 #[test]
 fn repeated_contexts_match_direct_projection_before_and_after_dollar_crate() {
-    use blaze_expand::{Ctx, CtxNode, DefSite, Mark, MarkOf, Spacing, TokenOrigin, TokenStream, Transparency};
     use blaze_expand::origin_column::InputIndex;
+    use blaze_expand::{
+        Ctx, CtxNode, DefSite, Mark, MarkOf, Spacing, TokenOrigin, TokenStream, Transparency,
+    };
     use blaze_ids::id::CrateItemKey;
 
     let call = ItemKey(ContentId([1; 32]));
     let krate = CrateItemKey(ContentId([2; 32]));
     let mark = Mark {
-        of: MarkOf::This, transparency: Transparency::SemiOpaque, edition: Edition::E2024,
-        site: DefSite { krate, module: None }, local_inner: false,
+        of: MarkOf::This,
+        transparency: Transparency::SemiOpaque,
+        edition: Edition::E2024,
+        site: DefSite { krate, module: None },
+        local_inner: false,
     };
     // Same innermost mark, different parent chains. Exercise both storage sizes.
     for depth in [2, 5] {
@@ -439,8 +529,14 @@ fn repeated_contexts_match_direct_projection_before_and_after_dollar_crate() {
         let origins = [blaze_zir::Origin::from_token_origin(TokenOrigin::Def(0)); 6];
         for this in [ContentId([3; 32]), ContentId([4; 32])] {
             let column = column_of(
-                call, &places, &[(2, krate)], &origins, InputIndex::AsWritten, (&stream, this),
-            ).unwrap();
+                call,
+                &places,
+                &[(2, krate)],
+                &origins,
+                InputIndex::AsWritten,
+                (&stream, this),
+            )
+            .unwrap();
             let rows = column.rows();
             assert_eq!(rows[0].mark, stream.text_mark_of(first, this));
             assert_eq!(rows[1].mark, stream.text_mark_of(nested, this));

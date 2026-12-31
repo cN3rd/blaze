@@ -1,7 +1,5 @@
 //! Regression tests through type checking, region lowering and linear flow.
 
-
-
 mod await_cases {
     use blaze_typeck::fixture::{Bb, Fx};
     use blaze_typeck::{List, Mutbl, Name, PNode};
@@ -28,7 +26,12 @@ mod await_cases {
         let future = fx.tr("Future", 1, Default::default(), &["Output"]);
         let self_ty = fx.param(0);
         let bound = fx.bound(future, &[self_ty]);
-        let job = fx.tr("Job", if matches!(head, Head::GenericJob) { 2 } else { 1 }, std::vec![bound], &[]);
+        let job = fx.tr(
+            "Job",
+            if matches!(head, Head::GenericJob) { 2 } else { 1 },
+            std::vec![bound],
+            &[],
+        );
         let other = fx.tr("Other", 1, Default::default(), &["Output"]);
         let pin = fx.strukt("Pin", 1, &[]);
         let owned_box = fx.strukt("Box", 1, &[]);
@@ -52,11 +55,18 @@ mod await_cases {
                 decls.opaque_clause(key, 1, 0, 0, clause, &[P0, Region::Static]);
                 (opaque, &[P0])
             }
-            Head::OtherProjection | Head::Job | Head::GenericJob | Head::OrdinaryWrapper | Head::PinnedBox | Head::NestedBox => {
-                let principal = if matches!(head, Head::Job | Head::GenericJob) { job } else { future };
+            Head::OtherProjection
+            | Head::Job
+            | Head::GenericJob
+            | Head::OrdinaryWrapper
+            | Head::PinnedBox
+            | Head::NestedBox => {
+                let principal =
+                    if matches!(head, Head::Job | Head::GenericJob) { job } else { future };
                 let trait_ = if matches!(head, Head::OtherProjection) { other } else { future };
                 // dyn Job<&'0 u8, Output = &'static u8> + '0
-                let args = if matches!(head, Head::GenericJob) { fx.list(&[term]) } else { List::EMPTY };
+                let args =
+                    if matches!(head, Head::GenericJob) { fx.list(&[term]) } else { List::EMPTY };
                 let tr = fx.ty(PNode::ExTrait(principal, args));
                 let proj = fx.ty(PNode::ExProj { trait_, name, args: List::EMPTY, term });
                 let preds = fx.list(&[tr, proj]);
@@ -95,12 +105,16 @@ mod await_cases {
         let facts = WithRegions { base: &base, regions: &regions };
         let lower = Lower::<_, Production>::new(&view, &ck, &facts);
         let sig = crate::must_ok(facts.sig(open), "declared return type");
-        crate::must_ok(lower.opaque_output(sig, root), "readable head").map(|(_, slots)| slots.to_vec())
+        crate::must_ok(lower.opaque_output(sig, root), "readable head")
+            .map(|(_, slots)| slots.to_vec())
     }
 
     #[test]
     fn opaque_output_requires_the_future_trait() {
-        assert!(matches!(output(Head::OpaqueOtherOutput), Err(AwaitUnrelated::OpaqueOutputUnread { .. })));
+        assert!(matches!(
+            output(Head::OpaqueOtherOutput),
+            Err(AwaitUnrelated::OpaqueOutputUnread { .. })
+        ));
     }
 
     #[test]
@@ -119,11 +133,11 @@ mod await_cases {
 }
 
 mod closure_cases {
-    use blaze_typeck::fixture::{Bb, Fx};
-    use blaze_typeck::{CaptureKind, ClosureKind, Mutbl};
-    use crate::lower::{External, lower_closure_with_kind};
     use super::super::adversarial_soundness_tests::AdvFacts;
     use super::super::region_fixture::{Decls, FnHead, P0, WithRegions, checked};
+    use crate::lower::{External, lower_closure_with_kind};
+    use blaze_typeck::fixture::{Bb, Fx};
+    use blaze_typeck::{CaptureKind, ClosureKind, Mutbl};
 
     // fn f<'a>(p: (&'a u8,)) { [move] || { &p; }; }
     // Compare the actual checked tuple with several possible input columns. An associated
@@ -154,7 +168,10 @@ mod closure_cases {
         let root = b.block(&[stmt], None);
         let view = b.view(owner, root);
         let mut ck = checked(&fx, &view);
-        let field = crate::must_some(ck.env_fields_by::<blaze_typeck::Places>(closure).next(), "p is captured");
+        let field = crate::must_some(
+            ck.env_fields_by::<blaze_typeck::Places>(closure).next(),
+            "p is captured",
+        );
         assert!(field.is_whole());
         assert_eq!(field.how, if by_move { CaptureKind::ByValue } else { CaptureKind::ByRef });
 
@@ -162,14 +179,33 @@ mod closure_cases {
             let mut heads = Decls::new();
             heads.trait_(tr, 0);
             heads.alias(tr, "Item", 1);
-            heads.func(owner, FnHead { lifetimes: 1, late: &[], outlives: &[], inputs: &[declared], output: unit, slots: &[P0] });
+            heads.func(
+                owner,
+                FnHead {
+                    lifetimes: 1,
+                    late: &[],
+                    outlives: &[],
+                    inputs: &[declared],
+                    output: unit,
+                    slots: &[P0],
+                },
+            );
             let regions = heads.lay(fx.t.view(), &mut ck.types);
             let facts = WithRegions { base: &AdvFacts::default(), regions: &regions };
-            let flow = crate::must_ok(lower_closure_with_kind(&view, &ck, closure, kind, &facts), "lower closure");
+            let flow = crate::must_ok(
+                lower_closure_with_kind(&view, &ck, closure, kind, &facts),
+                "lower closure",
+            );
             let origin = |what| flow.externals.iter().find_map(|&(o, w)| (w == what).then_some(o));
             let known = flow.lowered.flow.known.as_slice();
-            let tied = |o| origin(External::OwnerParam(0)).is_some_and(|u| known.contains(&(o, u)) && known.contains(&(u, o)));
-            let value = crate::must_some(origin(External::Capture(u32::from(!by_move))), "captured tuple lifetime");
+            let tied = |o| {
+                origin(External::OwnerParam(0))
+                    .is_some_and(|u| known.contains(&(o, u)) && known.contains(&(u, o)))
+            };
+            let value = crate::must_some(
+                origin(External::Capture(u32::from(!by_move))),
+                "captured tuple lifetime",
+            );
             assert_eq!(tied(value), matches, "declared {declared:?}, kind {kind:?}");
             if !by_move {
                 assert!(!tied(crate::must_some(origin(External::Capture(0)), "capture reference")));

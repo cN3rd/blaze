@@ -16,7 +16,6 @@
 
 use alloc::vec::Vec;
 
-
 use crate::assembly::{BuiltinSource, Cand, Rule, Source};
 use crate::error::{Limit, SolveError};
 use crate::term::{Certainty, Def, List, Pred, TyKind};
@@ -115,7 +114,9 @@ impl Emit for Derivations {
             return Err(SolveError::Limit(Limit::Table));
         }
         if self.rows.len() <= i {
-            {  self.rows.resize(i + 1, None) };
+            {
+                self.rows.resize(i + 1, None)
+            };
         }
         *self.rows.get_mut(i).ok_or(SolveError::Limit(Limit::Table))? = Some(c);
         self.recorded = self.recorded.saturating_add(1);
@@ -210,10 +211,16 @@ pub enum Fate {
     Refused(Refusal),
     /// A nested goal of the candidate (an impl's where-clause) has no solution: that goal's
     /// trait (`None`: not a trait goal) and its self type's kind.
-    NestedNo { trait_: Option<Def>, self_kind: Option<TyKind> },
+    NestedNo {
+        trait_: Option<Def>,
+        self_kind: Option<TyKind>,
+    },
     /// The candidate holds with `certainty`; `constrains`: its response binds the goal's
     /// variables (or has goals), so it is no identity.
-    Held { certainty: Certainty, constrains: bool },
+    Held {
+        certainty: Certainty,
+        constrains: bool,
+    },
 }
 
 /// A goal the trace follows: its canonical input, its trait and argument kinds as its first
@@ -291,8 +298,12 @@ const _: () = assert!(MAX_TRACED_ROWS <= (u16::MAX as usize));
 const _: () = assert!(core::mem::size_of::<TraceColumns>() == 96);
 
 impl Trace {
-    pub fn new(ask: TraceAsk, ) -> Trace {
-        let ask = TraceAsk { goals: ask.goals.min(MAX_TRACED_GOALS), cands: ask.cands.min(MAX_TRACED_CANDS), ..ask };
+    pub fn new(ask: TraceAsk) -> Trace {
+        let ask = TraceAsk {
+            goals: ask.goals.min(MAX_TRACED_GOALS),
+            cands: ask.cands.min(MAX_TRACED_CANDS),
+            ..ask
+        };
         let columns = TraceColumns {
             goals: Vec::new(),
             cands: Vec::new(),
@@ -344,7 +355,16 @@ impl Trace {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        {  self.columns.goals.push(TracedGoal { input, trait_, args, frames: 1, cands: 0, cands_dropped: 0 }) };
+        {
+            self.columns.goals.push(TracedGoal {
+                input,
+                trait_,
+                args,
+                frames: 1,
+                cands: 0,
+                cands_dropped: 0,
+            })
+        };
     }
 
     /// Candidate `choice` of a frame for `input` met `fate` (nothing when `input` is not followed).
@@ -356,7 +376,9 @@ impl Trace {
             return;
         }
         g.cands += 1;
-        {  self.columns.cands.push(TracedCand { input, choice, fate }) };
+        {
+            self.columns.cands.push(TracedCand { input, choice, fate })
+        };
     }
 
     /// A frame for `input` merged (nothing when `input` is not followed).
@@ -368,7 +390,9 @@ impl Trace {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        {  self.columns.merges.push(TracedMerge { input, kept, verdict }) };
+        {
+            self.columns.merges.push(TracedMerge { input, kept, verdict })
+        };
     }
 
     pub(crate) fn root(&mut self, row: TracedRoot) {
@@ -376,6 +400,8 @@ impl Trace {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        {  self.columns.roots.push(row) };
+        {
+            self.columns.roots.push(row)
+        };
     }
 }

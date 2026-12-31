@@ -15,14 +15,14 @@
 //! of the body's `type_lists` and `OwnTys` overlay with the resulting `ConstValue`, and lets
 //! `check_body` re-check the body with the real constant value.
 
-use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::zir::{ConstGapWhy, ConstSite};
 use blaze_typeck::{List, PNode, PTy, PTys};
+use std::vec::Vec;
 
 use super::body::{Body, trim_marks};
-use super::const_words::identifiers;
 use super::check::{CheckFail, Records, const_eval_fail, const_nested_fail, eval_len};
+use super::const_words::identifiers;
 use super::locals::LocalNs;
 use super::source::NamesSource;
 use super::types::Heads as _;
@@ -70,7 +70,9 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
         if patched.as_ref().is_some_and(|p| p.is_resolved(gap_idx)) {
             continue;
         }
-        if gap.site != ConstSite::Arg || !matches!(gap.why, ConstGapWhy::AnonInBody(_) | ConstGapWhy::NegativeNoSuffix) {
+        if gap.site != ConstSite::Arg
+            || !matches!(gap.why, ConstGapWhy::AnonInBody(_) | ConstGapWhy::NegativeNoSuffix)
+        {
             continue;
         }
         let want_range = tc::Range { start: gap.range.start, end: gap.range.end };
@@ -98,26 +100,40 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
         let Ok(source) = lowered.text_at(at) else { continue };
         let Ok(marks) = ({ lowered.marks_in(at) }) else { continue };
         let text = source.trim();
-        let inner = text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map_or(text, str::trim);
+        let inner =
+            text.strip_prefix('{').and_then(|t| t.strip_suffix('}')).map_or(text, str::trim);
 
         let edition = super::const_words::module_edition(r.names, types_at);
-        let self_ = super::const_open::ground_self_in(r.store.tys.view(), body.self_, &body.params, edition, inner);
+        let self_ = super::const_open::ground_self_in(
+            r.store.tys.view(),
+            body.self_,
+            &body.params,
+            edition,
+            inner,
+        );
         if self_.is_none() && super::anon::named(edition, inner, &body.params).any() {
             continue;
         }
         let local = expr_scope.is_some_and(|scope| {
             identifiers(edition, inner).any(|ident| {
                 r.store.locals.find(body.owner, Some(scope.0), ident, LocalNs::Value).is_some()
-                    || r.store.locals.find(body.owner, Some(scope.0), ident, LocalNs::Type).is_some()
+                    || r.store
+                        .locals
+                        .find(body.owner, Some(scope.0), ident, LocalNs::Type)
+                        .is_some()
             })
         });
         let use_body = local || (!marks.is_empty() && identifiers(edition, inner).next().is_some());
         let ask = if use_body {
             let Some(scope) = expr_scope else { continue };
-            let Ok(leading) = u32::try_from(source.len().saturating_sub(source.trim_start().len())) else { continue };
+            let Ok(leading) = u32::try_from(source.len().saturating_sub(source.trim_start().len()))
+            else {
+                continue;
+            };
             let Ok(text_len) = u32::try_from(text.len()) else { continue };
             let marks = trim_marks(&marks, leading, text_len);
-            super::anon::Ask::in_body(types_at, ty_node, edition, text, body.owner, scope.0, self_).map(|a| a.attach_marks(marks, leading))
+            super::anon::Ask::in_body(types_at, ty_node, edition, text, body.owner, scope.0, self_)
+                .map(|a| a.attach_marks(marks, leading))
         } else if let Some((self_ty, self_node)) = self_ {
             super::anon::Ask::of_self(types_at, ty_node, edition, inner, self_ty, self_node)
         } else {
@@ -154,10 +170,14 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
 
         let p = patched.get_or_insert_with(|| {
             let type_lists = <[_]>::to_vec(&body.typeck.type_lists);
-            let resolved = Vec::from_iter(core::iter::repeat_n(false, body.typeck.const_gaps.len()));
+            let resolved =
+                Vec::from_iter(core::iter::repeat_n(false, body.typeck.const_gaps.len()));
             PatchedConsts { tys: body.tys.clone(), type_lists, resolved }
         });
-        let ty_pty = p.tys.push_node(&mut r.store.tys, ty_node).map_err(|error| CheckFail::Check { owner: body.owner, error })?;
+        let ty_pty = p
+            .tys
+            .push_node(&mut r.store.tys, ty_node)
+            .map_err(|error| CheckFail::Check { owner: body.owner, error })?;
         let val_pty = p
             .tys
             .push_node(&mut r.store.tys, PNode::ConstValue { ty: ty_pty, bits })
@@ -174,7 +194,12 @@ pub(super) fn resolve<'n, S: NamesSource<'n>>(
     Ok(progress)
 }
 
-fn find_gap_slot(lists: &[PTy], ranges: &[tc::Range], tys: PTys<'_>, want: tc::Range) -> Option<usize> {
+fn find_gap_slot(
+    lists: &[PTy],
+    ranges: &[tc::Range],
+    tys: PTys<'_>,
+    want: tc::Range,
+) -> Option<usize> {
     for (slot, (&ty, &r)) in lists.iter().zip(ranges.iter()).enumerate() {
         if r == want && tys.get(ty) == Some(&PNode::Infer) {
             return Some(slot);
@@ -204,7 +229,8 @@ fn find_param_ty<'n, S: NamesSource<'n>>(
                 let pos = done.callees.column::<0>().iter().position(|&e| e == expr_id)?;
                 let callee = *done.callees.column::<1>().get(pos)?;
                 let parent = r.store.fns.get(&callee)?.parent;
-                let consts = super::by_origin::const_params_of(r.names, r.keys, r.store, callee).ok()?;
+                let consts =
+                    super::by_origin::const_params_of(r.names, r.keys, r.store, callee).ok()?;
                 let (_, ty_pty) = consts.iter().find(|&&(i, _)| i == parent + arg_idx)?;
                 return Some((r.store.tys.view().get(*ty_pty).copied()?, Some(*scope)));
             }
@@ -222,7 +248,12 @@ fn find_param_ty<'n, S: NamesSource<'n>>(
                                 (callee, parent + arg_idx)
                             }
                             tc::Def::Adt(adt) | tc::Def::Ctor { adt, .. } => (adt, arg_idx),
-                            tc::Def::Const(..) | tc::Def::Static(..) | tc::Def::Trait(..) | tc::Def::TyParam(..) | tc::Def::Prim(..) | tc::Def::SelfTy
+                            tc::Def::Const(..)
+                            | tc::Def::Static(..)
+                            | tc::Def::Trait(..)
+                            | tc::Def::TyParam(..)
+                            | tc::Def::Prim(..)
+                            | tc::Def::SelfTy
                             | tc::Def::Alias(..) => return None,
                         }
                     } else if seg_ix + 2 == segs.len() {
@@ -230,42 +261,88 @@ fn find_param_ty<'n, S: NamesSource<'n>>(
                             tc::Def::Ctor { adt, .. } => (adt, arg_idx),
                             tc::Def::Fn(callee) => {
                                 let container = r.store.fns.get(&callee)?.container?;
-                                if let Some(PNode::Adt(adt, _)) = r.store.impls.get(&container)
-                                    .and_then(|imp| r.store.tys.view().get(imp.self_ty).copied())
+                                if let Some(PNode::Adt(adt, _)) =
+                                    r.store.impls.get(&container).and_then(|imp| {
+                                        r.store.tys.view().get(imp.self_ty).copied()
+                                    })
                                 {
                                     (adt, arg_idx)
-                                } else if r.keys.library_in(r.names, container).is_some_and(|lib| r.store.maps.traits.contains_key(&lib)) {
+                                } else if r
+                                    .keys
+                                    .library_in(r.names, container)
+                                    .is_some_and(|lib| r.store.maps.traits.contains_key(&lib))
+                                {
                                     (container, arg_idx + 1)
                                 } else {
                                     return None;
                                 }
                             }
-                            tc::Def::Const(..) | tc::Def::Static(..) | tc::Def::Adt(..) | tc::Def::Trait(..) | tc::Def::TyParam(..) | tc::Def::Prim(..)
-                            | tc::Def::SelfTy | tc::Def::Alias(..) => return None,
+                            tc::Def::Const(..)
+                            | tc::Def::Static(..)
+                            | tc::Def::Adt(..)
+                            | tc::Def::Trait(..)
+                            | tc::Def::TyParam(..)
+                            | tc::Def::Prim(..)
+                            | tc::Def::SelfTy
+                            | tc::Def::Alias(..) => return None,
                         }
                     } else {
                         return None;
                     };
-                    let consts = super::by_origin::const_params_of(r.names, r.keys, r.store, target).ok()?;
+                    let consts =
+                        super::by_origin::const_params_of(r.names, r.keys, r.store, target).ok()?;
                     let (_, ty_pty) = consts.iter().find(|&&(i, _)| i == param_idx)?;
                     return Some((r.store.tys.view().get(*ty_pty).copied()?, Some(bp.scope)));
                 }
             }
-            tc::Expr::Missing | tc::Expr::Lit(..) | tc::Expr::Local(..) | tc::Expr::Paren(..) | tc::Expr::Block { .. }
-            | tc::Expr::If { .. } | tc::Expr::Let { .. } | tc::Expr::Match { .. } | tc::Expr::Loop { .. } | tc::Expr::Break { .. }
-            | tc::Expr::Continue { .. } | tc::Expr::Return { .. } | tc::Expr::Become { .. } | tc::Expr::Call { .. } | tc::Expr::Field { .. }
-            | tc::Expr::TupleField { .. } | tc::Expr::Unary { .. } | tc::Expr::Binary { .. } | tc::Expr::Assign { .. }
-            | tc::Expr::AssignOp { .. } | tc::Expr::Ref { .. } | tc::Expr::Cast { .. } | tc::Expr::Tuple { .. } | tc::Expr::Array { .. }
-            | tc::Expr::Repeat { .. } | tc::Expr::Record { .. } | tc::Expr::Index { .. } | tc::Expr::Closure { .. } | tc::Expr::FormatArgs { .. }
-            | tc::Expr::Await(..) | tc::Expr::Do(..) | tc::Expr::Defer(..) | tc::Expr::AsyncBlock { .. } | tc::Expr::Underscore
-            | tc::Expr::OffsetOf { .. } | tc::Expr::RawRef { .. } | tc::Expr::OutRef { .. } | tc::Expr::ConstBlock { .. }
+            tc::Expr::Missing
+            | tc::Expr::Lit(..)
+            | tc::Expr::Local(..)
+            | tc::Expr::Paren(..)
+            | tc::Expr::Block { .. }
+            | tc::Expr::If { .. }
+            | tc::Expr::Let { .. }
+            | tc::Expr::Match { .. }
+            | tc::Expr::Loop { .. }
+            | tc::Expr::Break { .. }
+            | tc::Expr::Continue { .. }
+            | tc::Expr::Return { .. }
+            | tc::Expr::Become { .. }
+            | tc::Expr::Call { .. }
+            | tc::Expr::Field { .. }
+            | tc::Expr::TupleField { .. }
+            | tc::Expr::Unary { .. }
+            | tc::Expr::Binary { .. }
+            | tc::Expr::Assign { .. }
+            | tc::Expr::AssignOp { .. }
+            | tc::Expr::Ref { .. }
+            | tc::Expr::Cast { .. }
+            | tc::Expr::Tuple { .. }
+            | tc::Expr::Array { .. }
+            | tc::Expr::Repeat { .. }
+            | tc::Expr::Record { .. }
+            | tc::Expr::Index { .. }
+            | tc::Expr::Closure { .. }
+            | tc::Expr::FormatArgs { .. }
+            | tc::Expr::Await(..)
+            | tc::Expr::Do(..)
+            | tc::Expr::Defer(..)
+            | tc::Expr::AsyncBlock { .. }
+            | tc::Expr::Underscore
+            | tc::Expr::OffsetOf { .. }
+            | tc::Expr::RawRef { .. }
+            | tc::Expr::OutRef { .. }
+            | tc::Expr::ConstBlock { .. }
             | tc::Expr::Asm { .. } => {}
         }
     }
     None
 }
 
-fn find_body_range(view: &blaze_zir::body::ZirBodyView<'_>, want: blaze_surface::Range) -> Option<blaze_zir::body::BodyRange> {
+fn find_body_range(
+    view: &blaze_zir::body::ZirBodyView<'_>,
+    want: blaze_surface::Range,
+) -> Option<blaze_zir::body::BodyRange> {
     for at in view.consts() {
         if view.site(at).ok() == Some(want) {
             return Some(at);

@@ -59,7 +59,9 @@ impl core::fmt::Display for TlsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             TlsError::Data(e) => write!(f, "a thread-local's initialiser: {e}"),
-            TlsError::SelfPointer(s) => write!(f, "thread-local {:#x} points into its own value", s.static_.0),
+            TlsError::SelfPointer(s) => {
+                write!(f, "thread-local {:#x} points into its own value", s.static_.0)
+            }
         }
     }
 }

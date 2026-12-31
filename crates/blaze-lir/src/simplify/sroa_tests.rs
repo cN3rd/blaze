@@ -7,7 +7,6 @@
 //! The rule checked is the Reference's (Behavior considered undefined; Place expressions): a
 //! place holds the value last written to it, wherever that value now lives.
 
-
 use blaze_sim::{Broke, Config, Tape, check};
 
 use super::sound_tests::{must_ok, must_ok_msg};
@@ -344,10 +343,7 @@ fn a_saved_poll_argument_survives_suspend() {
     b.begin(cancel);
     b.cancelled();
     let func = must_ok_msg(b.finish_checked(), "valid coroutine");
-    let out = must_ok_msg(
-        scalar_replace(func.view()),
-        "preserve the saved context",
-    );
+    let out = must_ok_msg(scalar_replace(func.view()), "preserve the saved context");
     assert_eq!(out.view(), func.view());
 }
 
@@ -372,10 +368,7 @@ fn split_accesses_preserve_unspecified_bytes_until_freeze_or_overwrite() {
         let result = if freeze { b.unary(Op::Freeze, Flags::NONE, wide) } else { wide };
         b.ret(&[result]);
         let func = must_ok_msg(b.finish_checked(), "valid mixed-width slot");
-        let out = must_ok_msg(
-            scalar_replace(func.view()),
-            "preserve unspecified bytes",
-        );
+        let out = must_ok_msg(scalar_replace(func.view()), "preserve unspecified bytes");
         assert_eq!(out.view(), func.view());
     }
 }
@@ -407,10 +400,7 @@ fn split_stores_reject_unspecified_arguments_selects_and_block_parameters() {
     }
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "valid forwarded stores");
-    let out = must_ok_msg(
-        scalar_replace(func.view()),
-        "avoid observing unspecified bytes",
-    );
+    let out = must_ok_msg(scalar_replace(func.view()), "avoid observing unspecified bytes");
     assert_eq!(out.view(), func.view());
 }
 
@@ -426,10 +416,7 @@ fn scalar_replace_rejects_bad_value_even_without_slots() {
     let func = must_ok_msg(b.finish_checked(), "valid return");
     let mut bad = func.view();
     bad.extra = &[1, u32::MAX];
-    assert!(matches!(
-        scalar_replace(bad),
-        Err(super::SimplifyError::Verify(_))
-    ));
+    assert!(matches!(scalar_replace(bad), Err(super::SimplifyError::Verify(_))));
 }
 
 /// `f(a, b)`: two cells of one slot written with `a` and `b`, read back, subtracted. The slot
@@ -453,19 +440,14 @@ fn a_slot_only_loaded_and_stored_becomes_values() {
     let difference = b.binary(Op::Sub, Flags::NONE, p, q);
     b.ret(&[difference]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
-    let out = must_ok_msg(
-        scalar_replace(func.view()),
-        "the pass takes a verified function",
-    );
+    let out = must_ok_msg(scalar_replace(func.view()), "the pass takes a verified function");
     must_ok_msg(verify(out.view()), "the output verifies");
     assert_eq!(out.slots.len(), 0, "the slot is gone:\n{}", print(out.view()));
     for op in [Op::SlotAddr, Op::Load, Op::Store] {
         assert_eq!(count(&out, op), 0, "no `{}` is left:\n{}", op.name(), print(out.view()));
     }
-    let outcome = must_ok_msg(
-        run_in(out.view(), &[Val::Int(7), Val::Int(3)], FUEL),
-        "the output runs",
-    );
+    let outcome =
+        must_ok_msg(run_in(out.view(), &[Val::Int(7), Val::Int(3)], FUEL), "the output runs");
     assert!(
         matches!(outcome, Outcome::Returned(ref values) if values[..] == [Val::Int(4)]),
         "{outcome:?}"
@@ -498,10 +480,7 @@ fn a_cell_written_on_two_arms_meets_in_a_parameter() {
     let value = b.load(Ty::I64, Flags::NONE, ptr, 0, MemAttrs::default());
     b.ret(&[value]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
-    let out = must_ok_msg(
-        scalar_replace(func.view()),
-        "the pass takes a verified function",
-    );
+    let out = must_ok_msg(scalar_replace(func.view()), "the pass takes a verified function");
     must_ok_msg(verify(out.view()), "the output verifies");
     assert_eq!(
         out.view().params(join).len(),
@@ -511,8 +490,7 @@ fn a_cell_written_on_two_arms_meets_in_a_parameter() {
     );
     for (args, want) in [([2, 5], 2), ([9, 4], 4)] {
         let args = args.map(Val::Int);
-        let outcome =
-            must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs");
+        let outcome = must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs");
         assert!(
             matches!(outcome, Outcome::Returned(ref values) if values[..] == [Val::Int(want)]),
             "{outcome:?}"
@@ -521,10 +499,7 @@ fn a_cell_written_on_two_arms_meets_in_a_parameter() {
 }
 
 /// Check the actual byte layout against the evaluator before and after promotion.
-fn check_split(
-    b: Builder<Full>,
-    cases: &[[u128; 2]],
-) -> Func {
+fn check_split(b: Builder<Full>, cases: &[[u128; 2]]) -> Func {
     let input = must_ok_msg(b.finish_checked(), "slot accesses verify");
     let out = must_ok_msg(scalar_replace(input.view()), "split and promote");
     must_ok_msg(verify(out.view()), "split fields verify");
@@ -534,11 +509,9 @@ fn check_split(
     }
     for &case in cases {
         let args = case.map(Val::Int);
-        let before =
-            must_ok_msg(run_in(input.view(), &args, FUEL), "input runs");
+        let before = must_ok_msg(run_in(input.view(), &args, FUEL), "input runs");
         assert!(matches!(&before, Outcome::Returned(..)), "{before:?}");
-        let after =
-            must_ok_msg(run_in(out.view(), &args, FUEL), "output runs");
+        let after = must_ok_msg(run_in(out.view(), &args, FUEL), "output runs");
         assert_eq!(before, after, "{}", print(out.view()));
     }
     out
@@ -658,10 +631,7 @@ fn external_point_copy_splits_only_for_a_plain_single_use_outside_loops() {
         let extra = if reused { packed } else { b.iconst(Ty::I64, 0) };
         b.ret(&[x, y, extra]);
         let input = must_ok_msg(b.finish_checked(), "point import builds");
-        let out = must_ok_msg(
-            scalar_replace(input.view()),
-            "point import promotes",
-        );
+        let out = must_ok_msg(scalar_replace(input.view()), "point import promotes");
         let v = out.view();
         must_ok_msg(verify(v), "point import verifies");
         let loads = |ty| {
@@ -743,18 +713,13 @@ fn a_slot_offset_by_a_value_or_read_across_types_stays() {
     let sum = b.binary(Op::Add, Flags::NONE, first, wide);
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
-    let out = must_ok_msg(
-        scalar_replace(func.view()),
-        "the pass takes a verified function",
-    );
+    let out = must_ok_msg(scalar_replace(func.view()), "the pass takes a verified function");
     must_ok_msg(verify(out.view()), "the output verifies");
     assert_eq!(out.slots.len(), 2, "both slots stay:\n{}", print(out.view()));
     assert_eq!(count(&out, Op::Load), 2, "both loads stay:\n{}", print(out.view()));
     let args = [Val::Int(5), Val::Int(1)];
-    let before =
-        must_ok_msg(run_in(func.view(), &args, FUEL), "the input runs");
-    let after =
-        must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs");
+    let before = must_ok_msg(run_in(func.view(), &args, FUEL), "the input runs");
+    let after = must_ok_msg(run_in(out.view(), &args, FUEL), "the output runs");
     assert_eq!(before, after, "the same run");
 }
 
@@ -769,10 +734,7 @@ fn a_function_with_no_slots_takes_the_fast_path() {
     let sum = b.binary(Op::Add, Flags::NONE, x, y);
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "the function builds");
-    let out = must_ok_msg(
-        scalar_replace(func.view()),
-        "the pass takes a verified function",
-    );
+    let out = must_ok_msg(scalar_replace(func.view()), "the pass takes a verified function");
     must_ok_msg(verify(out.view()), "the output verifies");
     assert_eq!(out.slots.len(), 0);
     let args = [Val::Int(19), Val::Int(23)];
@@ -874,8 +836,7 @@ fn accumulator(escape: Escape) -> (Func, Block) {
     b.ret(&[result]);
 
     let input = must_ok_msg(b.finish_checked(), "accumulator builds");
-    let out =
-        must_ok_msg(scalar_replace(input.view()), "accumulator promotes");
+    let out = must_ok_msg(scalar_replace(input.view()), "accumulator promotes");
     let v = out.view();
     must_ok_msg(verify(v), "partial promotion verifies");
     let before = observe_sum(&input);

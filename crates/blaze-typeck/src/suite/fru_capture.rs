@@ -77,8 +77,10 @@ fn replaying_nested_captures_excludes_the_outer_closures_own_locals() {
     let root = b.block(&[st], None);
     let c = check_body(&w.fx, &b, w.copy_case, root, Plant::None, InferPlant::None);
     assert_eq!(c.diags.len(), 0, "{:?}", c.diags);
-    let inner_fields: Vec<_> = c.env_fields_by::<crate::Places>(inner).map(|f| (f.base, f.len)).collect();
-    let outer_fields: Vec<_> = c.env_fields_by::<crate::Places>(outer).map(|f| (f.base, f.len)).collect();
+    let inner_fields: Vec<_> =
+        c.env_fields_by::<crate::Places>(inner).map(|f| (f.base, f.len)).collect();
+    let outer_fields: Vec<_> =
+        c.env_fields_by::<crate::Places>(outer).map(|f| (f.base, f.len)).collect();
     assert_eq!(inner_fields, [(job, 2), (local, 0)]);
     assert_eq!(outer_fields, [(job, 2)]);
 }
@@ -110,9 +112,15 @@ fn repeated_reverse_order_field_reads_merge_at_the_packed_boundary() {
         for (i, f) in fields.iter().enumerate() {
             assert_eq!((f.base, f.how), (job, CaptureKind::ByRef));
             assert_eq!(f.len, if packed { 1 } else { 2 });
-            assert_eq!(f.proj(&c, 0).map(|(p, _)| p), Some(CaptureProj::Field { variant: 0, field: 0 }));
+            assert_eq!(
+                f.proj(&c, 0).map(|(p, _)| p),
+                Some(CaptureProj::Field { variant: 0, field: 0 })
+            );
             if !packed {
-                assert_eq!(f.proj(&c, 1).map(|(p, _)| p), Some(CaptureProj::Field { variant: 0, field: crate::fixture::ordinal(i) }));
+                assert_eq!(
+                    f.proj(&c, 1).map(|(p, _)| p),
+                    Some(CaptureProj::Field { variant: 0, field: crate::fixture::ordinal(i) })
+                );
             }
         }
     }

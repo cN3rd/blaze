@@ -24,37 +24,43 @@ pub(crate) fn flat_entries(results: &[CrateResult], kind: Kind) -> BTreeMap<Stri
     args.harness.promote = false;
     args.harness.budgets.max_ms_per_kloc = u64::MAX;
     args.harness.budgets.max_rss_mb_per_kloc = u64::MAX;
-    results.iter().map(|row| {
-        args.kind = row.checkpoint.as_ref().map_or(kind, |checkpoint| checkpoint.kind);
-        let mut metrics = RunMetrics::default();
-        // Older flat rows retain only the first diagnostic, which can still prove exhaustion.
-        if row.fail_kind.is_none() && row.status == super::Status::CompileErr {
-            metrics.diagnostics.clone_from(&row.first_error);
-        }
-        let mut entry = build_ledger_entry(row, &metrics, &args, "");
-        if let Some(stages) = row.stages {
-            entry.pass_layer = stages.pass_layer;
-            entry.first_fail_layer = stages.first_fail_layer;
-            entry.check_passed = stages.check_passed;
-            entry.build_passed = stages.build_passed;
-            entry.test_passed = stages.test_passed;
-        }
-        // Never substitute the current invocation's defaults for a recorded profile.
-        if row.checkpoint.is_none() {
-            entry.execution_profile.clear();
-        }
-        (entry.id(), entry)
-    }).collect()
+    results
+        .iter()
+        .map(|row| {
+            args.kind = row.checkpoint.as_ref().map_or(kind, |checkpoint| checkpoint.kind);
+            let mut metrics = RunMetrics::default();
+            // Older flat rows retain only the first diagnostic, which can still prove exhaustion.
+            if row.fail_kind.is_none() && row.status == super::Status::CompileErr {
+                metrics.diagnostics.clone_from(&row.first_error);
+            }
+            let mut entry = build_ledger_entry(row, &metrics, &args, "");
+            if let Some(stages) = row.stages {
+                entry.pass_layer = stages.pass_layer;
+                entry.first_fail_layer = stages.first_fail_layer;
+                entry.check_passed = stages.check_passed;
+                entry.build_passed = stages.build_passed;
+                entry.test_passed = stages.test_passed;
+            }
+            // Never substitute the current invocation's defaults for a recorded profile.
+            if row.checkpoint.is_none() {
+                entry.execution_profile.clear();
+            }
+            (entry.id(), entry)
+        })
+        .collect()
 }
 
 /// Append-only ledgers use last-write wins. Reports require unique rows.
 pub(crate) fn load_baseline(path: &Path) -> Result<BTreeMap<String, LedgerEntry>, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("read baseline {}: {e}", path.display()))?;
-    let first = text.lines().find(|line| !line.trim().is_empty())
+    let first = text
+        .lines()
+        .find(|line| !line.trim().is_empty())
         .ok_or_else(|| format!("empty baseline {}", path.display()))?;
     if first.trim_end().ends_with('}')
-        && json::parse(first).is_ok_and(|v| v.as_object().is_some_and(|m| m.get("crate_name").is_some()))
+        && json::parse(first)
+            .is_ok_and(|v| v.as_object().is_some_and(|m| m.get("crate_name").is_some()))
     {
         return CorpusLedger::parse_jsonl(path, &text);
     }
@@ -66,7 +72,8 @@ pub(crate) fn load_baseline(path: &Path) -> Result<BTreeMap<String, LedgerEntry>
     let obj = report.as_object().ok_or_else(|| "baseline report must be an object".to_owned())?;
     if let Some(ledger) = obj.get("ledger") {
         let mut entries = BTreeMap::new();
-        let rows = ledger.as_array().ok_or_else(|| "baseline ledger must be an array".to_owned())?;
+        let rows =
+            ledger.as_array().ok_or_else(|| "baseline ledger must be an array".to_owned())?;
         for (idx, row) in rows.iter().enumerate() {
             let entry = LedgerEntry::from_json_value(row)
                 .map_err(|e| format!("baseline ledger[{idx}]: {e}"))?;
@@ -77,7 +84,9 @@ pub(crate) fn load_baseline(path: &Path) -> Result<BTreeMap<String, LedgerEntry>
         Ok(entries)
     } else {
         if obj.get("top_clusters").is_some() && obj.get("results").is_none() {
-            return Err("ratchet summary has no per-crate baseline, use a ledger or full report".to_owned());
+            return Err(
+                "ratchet summary has no per-crate baseline, use a ledger or full report".to_owned()
+            );
         }
         let kind = super::parse_report_kind(&report)?;
         Ok(flat_entries(&parse_report_rows(&report)?, kind))
@@ -158,7 +167,11 @@ impl PerfRssRegression {
             increased(prev.peak_rss_kb, cur.peak_rss_kb)
         };
         (time.is_some() || rss.is_some()).then(|| Self {
-            crate_id: id.to_owned(), prev_loc: prev.loc, cur_loc: cur.loc, time, rss,
+            crate_id: id.to_owned(),
+            prev_loc: prev.loc,
+            cur_loc: cur.loc,
+            time,
+            rss,
         })
     }
 }
@@ -166,11 +179,13 @@ impl PerfRssRegression {
 #[cfg(test)]
 #[test]
 fn ratchet_pairs_only_comparable_samples() -> Result<(), String> {
-    let mut prev = LedgerEntry::from_json_line(r#"{
+    let mut prev = LedgerEntry::from_json_line(
+        r#"{
         "crate_name":"lib","crate_version":"1","pass_layer":"l4","fail_kind":{"kind":"none"},
         "compiler_build_id":"old","loc":0,"elapsed_ms":40,"peak_rss_kb":0,
         "fuel_used":0,"fuel_exhausted":false,"first_error":"","signature":"ok"
-    }"#)?;
+    }"#,
+    )?;
     let mut cur = LedgerEntry { peak_rss_kb: 5000, ..prev.clone() };
     assert!(PerfRssRegression::compare("lib", &prev, &cur).is_none());
     cur.elapsed_ms = 51;
@@ -198,21 +213,27 @@ fn ratchet_pairs_only_comparable_samples() -> Result<(), String> {
 #[cfg(test)]
 #[test]
 fn sub_unit_regressions_keep_raw_counts_and_rates() -> Result<(), String> {
-    let prev = LedgerEntry::from_json_line(r#"{
+    let prev = LedgerEntry::from_json_line(
+        r#"{
         "crate_name":"lib","crate_version":"1","pass_layer":"l4","fail_kind":{"kind":"none"},
         "compiler_build_id":"old","loc":30000,"elapsed_ms":10,"peak_rss_kb":20,
         "fuel_used":0,"fuel_exhausted":false,"first_error":"","signature":"ok"
-    }"#)?;
+    }"#,
+    )?;
     let cur = LedgerEntry { elapsed_ms: 14, peak_rss_kb: 28, ..prev.clone() };
     let report = RatchetReport::compare(
-        &BTreeMap::from([(prev.id(), prev)]), &BTreeMap::from([(cur.id(), cur)]),
+        &BTreeMap::from([(prev.id(), prev)]),
+        &BTreeMap::from([(cur.id(), cur)]),
     );
     let markdown = report.markdown();
     assert!(markdown.contains("10 ms → 14 ms, 30000 → 30000 LOC (0.33 → 0.47 ms/KLOC)"));
     assert!(markdown.contains("20 KiB RSS → 28 KiB RSS"));
     let json = report.regressions_json();
-    let row = json.get("perf_rss_regressions").and_then(|v| v.as_array())
-        .and_then(|rows| rows.first()).ok_or("missing regression")?;
+    let row = json
+        .get("perf_rss_regressions")
+        .and_then(|v| v.as_array())
+        .and_then(|rows| rows.first())
+        .ok_or("missing regression")?;
     assert_eq!(row.get("prev_loc"), Some(&json::of(&30_000_u64)));
     assert_eq!(row.get("cur_loc"), Some(&json::of(&30_000_u64)));
     let time = row.get("ms_per_kloc").ok_or("missing time regression")?;
@@ -226,21 +247,22 @@ fn sub_unit_regressions_keep_raw_counts_and_rates() -> Result<(), String> {
 #[cfg(test)]
 #[test]
 fn missing_loc_on_either_side_compares_raw_time_and_rss() -> Result<(), String> {
-    let mut prev = LedgerEntry::from_json_line(r#"{
+    let mut prev = LedgerEntry::from_json_line(
+        r#"{
         "crate_name":"lib","crate_version":"1","pass_layer":"l4","fail_kind":{"kind":"none"},
         "compiler_build_id":"old","loc":0,"elapsed_ms":40,"peak_rss_kb":4000,
         "fuel_used":0,"fuel_exhausted":false,"first_error":"","signature":"ok"
-    }"#)?;
+    }"#,
+    )?;
     for (old_loc, new_loc) in [(0, 30_000), (30_000, 0)] {
         prev.loc = old_loc;
-        let mut cur = LedgerEntry {
-            loc: new_loc, elapsed_ms: 50, peak_rss_kb: 5000, ..prev.clone()
-        };
+        let mut cur =
+            LedgerEntry { loc: new_loc, elapsed_ms: 50, peak_rss_kb: 5000, ..prev.clone() };
         assert!(PerfRssRegression::compare("lib", &prev, &cur).is_none());
         cur.elapsed_ms = 51;
         cur.peak_rss_kb = 5001;
-        let regression = PerfRssRegression::compare("lib", &prev, &cur)
-            .ok_or("missed raw regression")?;
+        let regression =
+            PerfRssRegression::compare("lib", &prev, &cur).ok_or("missed raw regression")?;
         assert!(!regression.normalized());
         assert_eq!(regression.time, Some((40, 51)));
         assert_eq!(regression.rss, Some((4000, 5001)));
@@ -263,17 +285,21 @@ pub(crate) struct RatchetReport {
 
 fn passed(entry: &LedgerEntry) -> bool {
     // A successful invocation can independently breach an absolute budget.
-    entry.blocked_by.is_none() && entry.first_fail_layer.is_none() && matches!(
-        entry.fail_kind,
-        FailKind::None | FailKind::PerfAnomaly { .. } | FailKind::RssAnomaly { .. }
-    )
+    entry.blocked_by.is_none()
+        && entry.first_fail_layer.is_none()
+        && matches!(
+            entry.fail_kind,
+            FailKind::None | FailKind::PerfAnomaly { .. } | FailKind::RssAnomaly { .. }
+        )
 }
 
 /// Short successful runs and blocked dependents provide no evidence of
 /// failure at later stages. Infrastructure and budget failures are separate.
 fn direct_failure(entry: &LedgerEntry) -> Option<PassLayer> {
-    if entry.blocked_by.is_some() || entry.root_failing_crate.is_some()
-        || !entry.fail_kind.is_direct_failure() || entry.fail_kind.is_anomaly()
+    if entry.blocked_by.is_some()
+        || entry.root_failing_crate.is_some()
+        || !entry.fail_kind.is_direct_failure()
+        || entry.fail_kind.is_anomaly()
         || matches!(entry.fail_kind, FailKind::FetchError { .. })
     {
         return None;
@@ -319,7 +345,8 @@ impl RatchetReport {
                 && cur.blocked_by.is_none()
             {
                 report.newly_fixed.push(id.clone());
-            } else if now_passed && passed(prev)
+            } else if now_passed
+                && passed(prev)
                 && let Some(regression) = PerfRssRegression::compare(id, prev, cur)
             {
                 report.perf_rss_regressions.push(regression);
@@ -334,26 +361,38 @@ impl RatchetReport {
         }
         let mut out = String::from("## Regressions\n\n");
         for row in &self.correctness_regressions {
-            push_line(&mut out, format_args!(
-                "- {} PASS → FAIL ({} → {}) {}",
-                md_code(&row.crate_id), row.previous_layer, row.failure,
-                md_code(&super::collapse_whitespace(&row.first_error)),
-            ));
+            push_line(
+                &mut out,
+                format_args!(
+                    "- {} PASS → FAIL ({} → {}) {}",
+                    md_code(&row.crate_id),
+                    row.previous_layer,
+                    row.failure,
+                    md_code(&super::collapse_whitespace(&row.first_error)),
+                ),
+            );
         }
         for row in &self.perf_rss_regressions {
             for (unit, values) in [("ms", row.time), ("KiB RSS", row.rss)] {
                 if let Some((before, after)) = values {
                     let rates = if row.normalized() {
-                        format!(" ({} → {} {unit}/KLOC)",
+                        format!(
+                            " ({} → {} {unit}/KLOC)",
                             display_per_kloc(before, row.prev_loc),
-                            display_per_kloc(after, row.cur_loc))
+                            display_per_kloc(after, row.cur_loc)
+                        )
                     } else {
                         String::new()
                     };
-                    push_line(&mut out, format_args!(
-                        "- {} {before} {unit} → {after} {unit}, {} → {} LOC{rates}",
-                        md_code(&row.crate_id), row.prev_loc, row.cur_loc,
-                    ));
+                    push_line(
+                        &mut out,
+                        format_args!(
+                            "- {} {before} {unit} → {after} {unit}, {} → {} LOC{rates}",
+                            md_code(&row.crate_id),
+                            row.prev_loc,
+                            row.cur_loc,
+                        ),
+                    );
                 }
             }
         }
@@ -363,23 +402,35 @@ impl RatchetReport {
 
     pub(crate) fn regressions_json(&self) -> Value {
         json::object([
-            ("correctness_regressions", json::list(self.correctness_regressions.iter().map(|row| {
-                json::object([
-                    ("crate_id", json::text(&row.crate_id)),
-                    ("previous_layer", json::text(row.previous_layer)),
-                    ("failure", json::text(row.failure)),
-                    ("first_error", json::text(&row.first_error)),
-                ])
-            }))),
-            ("perf_rss_regressions", json::list(self.perf_rss_regressions.iter().map(|row| {
-                json::object([
-                    ("crate_id", json::text(&row.crate_id)),
-                    ("prev_loc", json::of(&row.prev_loc)),
-                    ("cur_loc", json::of(&row.cur_loc)),
-                    (if row.normalized() { "ms_per_kloc" } else { "elapsed_ms" }, row.pair(row.time)),
-                    (if row.normalized() { "rss_kb_per_kloc" } else { "peak_rss_kb" }, row.pair(row.rss)),
-                ])
-            }))),
+            (
+                "correctness_regressions",
+                json::list(self.correctness_regressions.iter().map(|row| {
+                    json::object([
+                        ("crate_id", json::text(&row.crate_id)),
+                        ("previous_layer", json::text(row.previous_layer)),
+                        ("failure", json::text(row.failure)),
+                        ("first_error", json::text(&row.first_error)),
+                    ])
+                })),
+            ),
+            (
+                "perf_rss_regressions",
+                json::list(self.perf_rss_regressions.iter().map(|row| {
+                    json::object([
+                        ("crate_id", json::text(&row.crate_id)),
+                        ("prev_loc", json::of(&row.prev_loc)),
+                        ("cur_loc", json::of(&row.cur_loc)),
+                        (
+                            if row.normalized() { "ms_per_kloc" } else { "elapsed_ms" },
+                            row.pair(row.time),
+                        ),
+                        (
+                            if row.normalized() { "rss_kb_per_kloc" } else { "peak_rss_kb" },
+                            row.pair(row.rss),
+                        ),
+                    ])
+                })),
+            ),
             ("newly_fixed", json::of(&self.newly_fixed)),
         ])
     }
@@ -398,20 +449,29 @@ impl RatchetReport {
             ("build_pass", json::of(&self.build_pass)),
             ("test_pass", json::of(&self.test_pass)),
             ("newly_fixed", json::of(&self.newly_fixed)),
-            ("correctness_regressions", json::list(self.correctness_regressions.iter()
-                .map(|row| json::text(&row.crate_id)))),
-            ("perf_rss_regressions", json::list(self.perf_rss_regressions.iter()
-                .map(|row| json::text(&row.crate_id)))),
+            (
+                "correctness_regressions",
+                json::list(
+                    self.correctness_regressions.iter().map(|row| json::text(&row.crate_id)),
+                ),
+            ),
+            (
+                "perf_rss_regressions",
+                json::list(self.perf_rss_regressions.iter().map(|row| json::text(&row.crate_id))),
+            ),
             ("blaze_binary_digest", json::text(digest)),
             ("blaze_version", json::text(version.trim())),
-            ("top_clusters", json::list(clusters.iter().take(10).map(|c| {
-                json::object([
-                    ("rank", json::of(&c.rank)),
-                    ("cluster_id", json::text(&c.cluster_id)),
-                    ("layer", json::text(c.compiler_layer.as_str())),
-                    ("unique_crates_unblocked", json::of(&c.unique_crates_unblocked)),
-                ])
-            }))),
+            (
+                "top_clusters",
+                json::list(clusters.iter().take(10).map(|c| {
+                    json::object([
+                        ("rank", json::of(&c.rank)),
+                        ("cluster_id", json::text(&c.cluster_id)),
+                        ("layer", json::text(c.compiler_layer.as_str())),
+                        ("unique_crates_unblocked", json::of(&c.unique_crates_unblocked)),
+                    ])
+                })),
+            ),
         ])
     }
 
@@ -461,15 +521,13 @@ pub(crate) fn render_fix_queue(clusters: &[BlastRadiusCluster]) -> String {
 fn bare_atom(raw: &str) -> bool {
     raw.as_bytes().first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
         && !matches!(raw, "null" | "true" | "false" | "inf" | "nan" | "_")
-        && raw.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/' | b':'))
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/' | b':'))
 }
 
 fn tab_atom(raw: &str) -> String {
-    if bare_atom(raw) {
-        raw.to_owned()
-    } else {
-        tab_quoted(raw)
-    }
+    if bare_atom(raw) { raw.to_owned() } else { tab_quoted(raw) }
 }
 
 fn tab_quoted(raw: &str) -> String {
@@ -494,14 +552,24 @@ pub(crate) fn render_clusters_tab(clusters: &[BlastRadiusCluster]) -> String {
         "[[rank cluster_id layer suspected_crate unblocked direct cascade smallest_crate smallest_loc repro_path signature verify_cmd];\n",
     );
     for c in clusters {
-        push_line(&mut out, format_args!(
-            "  [{} {} {} {} {} {} {} {} {} {} {} {}]",
-            c.rank, tab_atom(&c.cluster_id), tab_atom(c.compiler_layer.as_str()),
-            tab_atom(&c.suspected_compiler_crate), c.unique_crates_unblocked,
-            c.direct_failures.len(), c.cascade_crates.len(), tab_atom(&c.smallest_crate),
-            c.smallest_crate_loc, tab_atom(c.repro_path.as_deref().unwrap_or("")),
-            tab_atom(&c.signature), tab_atom(&c.verify_cmd),
-        ));
+        push_line(
+            &mut out,
+            format_args!(
+                "  [{} {} {} {} {} {} {} {} {} {} {} {}]",
+                c.rank,
+                tab_atom(&c.cluster_id),
+                tab_atom(c.compiler_layer.as_str()),
+                tab_atom(&c.suspected_compiler_crate),
+                c.unique_crates_unblocked,
+                c.direct_failures.len(),
+                c.cascade_crates.len(),
+                tab_atom(&c.smallest_crate),
+                c.smallest_crate_loc,
+                tab_atom(c.repro_path.as_deref().unwrap_or("")),
+                tab_atom(&c.signature),
+                tab_atom(&c.verify_cmd),
+            ),
+        );
     }
     out.push_str("]\n");
     out
@@ -519,7 +587,9 @@ pub(crate) fn render_ratchet_tab(summary: &Value) -> String {
                 out.push_str(&format!("[{}];\n", fields.join(" ")));
                 for row in values {
                     let cells = fields.map(|field| {
-                        let cell = row.get(field).unwrap_or_else(|| super::fail(SCRIPT, "missing cluster field"));
+                        let cell = row
+                            .get(field)
+                            .unwrap_or_else(|| super::fail(SCRIPT, "missing cluster field"));
                         cell.as_str().map_or_else(|| json::to_string(cell), tab_atom)
                     });
                     push_line(&mut out, format_args!("    [{}]", cells.join(" ")));
@@ -530,8 +600,10 @@ pub(crate) fn render_ratchet_tab(summary: &Value) -> String {
                     if i != 0 {
                         out.push(' ');
                     }
-                    out.push_str(&tab_atom(item.as_str()
-                        .unwrap_or_else(|| super::fail(SCRIPT, "expected ratchet crate ID"))));
+                    out.push_str(&tab_atom(
+                        item.as_str()
+                            .unwrap_or_else(|| super::fail(SCRIPT, "expected ratchet crate ID")),
+                    ));
                 }
             }
             out.push(']');
@@ -586,9 +658,12 @@ impl<'a> TabReader<'a> {
 
     fn key(&mut self) -> Result<&'a str, String> {
         let start = self.0.trim_start();
-        self.0 = start.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || "_-./".contains(c));
-        start.get(..start.len().saturating_sub(self.0.len()))
-            .filter(|name| bare_atom(name)).ok_or_else(|| "invalid TAB key".to_owned())
+        self.0 =
+            start.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || "_-./".contains(c));
+        start
+            .get(..start.len().saturating_sub(self.0.len()))
+            .filter(|name| bare_atom(name))
+            .ok_or_else(|| "invalid TAB key".to_owned())
     }
 
     fn table(&mut self, depth: u8) -> Result<Value, String> {
@@ -667,9 +742,11 @@ impl<'a> TabReader<'a> {
             }
             self.0 = chars.as_str();
         } else {
-            self.0 = start.trim_start_matches(|c: char| !c.is_whitespace() && !"[]{};\"".contains(c));
+            self.0 =
+                start.trim_start_matches(|c: char| !c.is_whitespace() && !"[]{};\"".contains(c));
         }
-        let token = start.get(..start.len().saturating_sub(self.0.len())).ok_or("invalid TAB token")?;
+        let token =
+            start.get(..start.len().saturating_sub(self.0.len())).ok_or("invalid TAB token")?;
         if bare_atom(token) {
             return Ok(json::text(token));
         }

@@ -164,7 +164,11 @@ fn an_array_of_another_length_is_e0308() {
 #[test]
 fn control_any_length() {
     let (_, _, c) = array_body(5, InferPlant::AnyLength);
-    assert!(!c.diags.iter().any(|d| d.code == DiagCode::Mismatch), "the plant was not reached: {:?}", c.diags);
+    assert!(
+        !c.diags.iter().any(|d| d.code == DiagCode::Mismatch),
+        "the plant was not reached: {:?}",
+        c.diags
+    );
 }
 
 /// `fn take(b: [u8; 1024]); fn main() { take([0; 1024]); let a: [u8; 1024] = [0; 1024]; }`,

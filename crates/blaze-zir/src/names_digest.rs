@@ -49,9 +49,8 @@
 //! `no_std`, `no_core`, `recursion_limit`, a module's `cfg`, `macro_use`, `no_implicit_prelude`),
 //! and [`surface_digest`] hashes it first (names-attr-4).
 
-
-use blaze_ids::{ContentId, Domain};
 use alloc::vec::Vec;
+use blaze_ids::{ContentId, Domain};
 
 use crate::{Extensions, split::Compress};
 use blaze_surface::builtin_attrs::BUILTIN_ATTRS;
@@ -102,9 +101,10 @@ pub(crate) fn names_digests<C: Compress>(
     let mut ends = [0usize; BATCH + 1];
     let mut count = 0;
     for (at, item) in items.iter().enumerate() {
-        let calls_macros =
-            item.parent.map_or(true, |parent| items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail)));
-        let mut sink = Message(|bytes: &[u8]| { scratch.extend_from_slice(bytes) });
+        let calls_macros = item.parent.map_or(true, |parent| {
+            items.get(parent.at()).map_or(true, |owner| lowered_one_by_one(owner.detail))
+        });
+        let mut sink = Message(|bytes: &[u8]| scratch.extend_from_slice(bytes));
         if let Some(attrs) = attrs.get(item.attrs.to_usize()) {
             message(&mut sink, text, edition, item, attrs, calls_macros);
         } else {
@@ -128,7 +128,7 @@ pub(crate) fn names_digests<C: Compress>(
             let mut digests = [[0u8; 32]; BATCH];
             let Some(digests) = digests.get_mut(..count) else { return };
             C::derive_many(NAMES.context_key(), inputs, digests);
-            { 
+            {
                 out.extend(digests.iter().map(|digest| ContentId(*digest)));
             }
             scratch.clear();
@@ -248,10 +248,9 @@ fn message(
                 sink.id(&item.signature_hash);
             }
             if body_holds_items {
-                whole |=
-                    crate::nested::digest_body_blocks(source, &mut |bytes| {
-                        sink.part(bytes);
-                    });
+                whole |= crate::nested::digest_body_blocks(source, &mut |bytes| {
+                    sink.part(bytes);
+                });
             }
         }
         ItemDetail::Struct => {

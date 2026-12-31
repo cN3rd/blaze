@@ -48,10 +48,18 @@ static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)]]);
 fn a_global_allocator_declares_the_static_and_the_four_fns() {
     let erased = crate::resolve::ScopeStorage::default();
     let crates = [input("user", "/user/lib.rs", &[])];
-    let (all, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), &erased)
-        .unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (all, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
     let user = all[0].names;
-    let wanted = ["ALLOC", "__rust_alloc", "__rust_alloc_zeroed", "__rust_dealloc", "__rust_realloc"];
+    let wanted =
+        ["ALLOC", "__rust_alloc", "__rust_alloc_zeroed", "__rust_dealloc", "__rust_realloc"];
     let mut in_root: Vec<&str> = user
         .tables
         .texts
@@ -61,15 +69,30 @@ fn a_global_allocator_declares_the_static_and_the_four_fns() {
         .filter(|name| wanted.contains(name))
         .collect();
     in_root.sort_unstable();
-    assert_eq!(in_root, wanted, "the static and the four fns, each once, in the root; notes {:?}", user.notes);
+    assert_eq!(
+        in_root, wanted,
+        "the static and the four fns, each once, in the root; notes {:?}",
+        user.notes
+    );
     let rows: Vec<_> = user.tables.langs.iter().filter(|l| l.name == "global_allocator").collect();
     assert_eq!(rows.len(), 1, "one `global_allocator` lang row: {rows:?}");
     let named = user.tables.texts.get(&rows[0].key).and_then(|(t, _)| t.name);
-    assert_eq!(named, Some("ALLOC"), "{}", format!("the row names the expansion's static: {:?}", rows[0]));
-    let handlers: Vec<_> = user.tables.langs.iter().filter(|l| l.name == "alloc_error_handler").collect();
+    assert_eq!(
+        named,
+        Some("ALLOC"),
+        "{}",
+        format!("the row names the expansion's static: {:?}", rows[0])
+    );
+    let handlers: Vec<_> =
+        user.tables.langs.iter().filter(|l| l.name == "alloc_error_handler").collect();
     assert_eq!(handlers.len(), 1, "the handler is registered once: {:?}", user.notes);
-    let handler = user.tables.texts.get(&handlers[0].key).expect("registered handler has its own text");
+    let handler =
+        user.tables.texts.get(&handlers[0].key).expect("registered handler has its own text");
     assert_eq!(handler.0.name, Some("rust_oom"));
-    assert!(user.expansions.values().all(|expansion| expansion.refusal.is_none()), "{:?}", user.notes);
+    assert!(
+        user.expansions.values().all(|expansion| expansion.refusal.is_none()),
+        "{:?}",
+        user.notes
+    );
     println!("global allocator expansion in the root: {in_root:?}; lang row names ALLOC");
 }

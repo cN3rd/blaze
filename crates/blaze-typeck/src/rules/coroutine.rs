@@ -43,12 +43,19 @@ impl crate::columns::Checked<'_> {
     /// An async closure's expression is the closure. Its call signature returns
     /// the future, while a block's expression already has the future type.
     pub fn coroutine_at(
-        &self, body: &crate::body::BodyView<'_>, e: ExprId,
+        &self,
+        body: &crate::body::BodyView<'_>,
+        e: ExprId,
     ) -> Result<Option<(u32, crate::portable::PTy, crate::portable::PTy)>, CheckError> {
         use crate::portable::PNode;
-        let Some(ordinal) = crate::coroutine_id::coroutine_ordinal(body, e) else { return Ok(None) };
+        let Some(ordinal) = crate::coroutine_id::coroutine_ordinal(body, e) else {
+            return Ok(None);
+        };
         let refused = CheckError::Malformed(Malformed::CoroutineFactsMissing {
-            reader: body.owner, at: body.expr_range(e), owner: body.owner, ordinal,
+            reader: body.owner,
+            at: body.expr_range(e),
+            owner: body.owner,
+            ordinal,
         });
         let types = self.types.view();
         let ty = if ordinal < crate::coroutine_id::CLOSURE_BASE {
@@ -70,10 +77,15 @@ impl crate::columns::Checked<'_> {
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `async { body }`: `f.t` is the future, `f.u` its output, `f.a` the body's return site,
     /// `f.b` the divergence before it.
-    pub(crate) fn expr_async_block(&mut self, mut f: Frame, e: ExprId, body: ExprId, capture: Capture) -> Result<Flow, Stop> {
+    pub(crate) fn expr_async_block(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        body: ExprId,
+        capture: Capture,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
-            if e != self.body.root || self.body.coroutine.is_none() {
-            }
+            if e != self.body.root || self.body.coroutine.is_none() {}
             // The root block of an `async fn` returns the fn's written type (the Reference,
             // "Async functions"; rules/opaque_def.rs `async_fn_output`).
             let written = self.async_fn_output(e)?;
@@ -136,7 +148,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if let TyView::ExProj { trait_, name, args_term } = self.view(predicate) {
                 if trait_ == future && name == Name::of("Output") {
                     if self.ty.list_len(args_term) != 1 {
-                        return Err(CheckError::Malformed(crate::error::Malformed::ObjectPreds { node: predicate.0 }).into());
+                        return Err(CheckError::Malformed(crate::error::Malformed::ObjectPreds {
+                            node: predicate.0,
+                        })
+                        .into());
                     }
                     return Ok(Some(self.ty.list_get(args_term, 0)));
                 }
@@ -147,12 +162,23 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Makes the future of the async block or async closure `e` with `body` and `output`, opens
     /// its async site (the caller pops it), and queues its interior for `analyze_futures`.
-    pub(crate) fn open_future(&mut self, e: ExprId, body: ExprId, output: Ty, capture: Capture) -> Result<Ty, Stop> {
+    pub(crate) fn open_future(
+        &mut self,
+        e: ExprId,
+        body: ExprId,
+        output: Ty,
+        capture: Capture,
+    ) -> Result<Ty, Stop> {
         let interior = self.fresh()?;
         let fut = self.mk(TyView::Future(e, output, interior))?;
         self.async_sites.push(true);
         self.futures.push(PendingFuture {
-            expr: e, body, interior, capture, initial: None, witness: crate::CoroutineWitness::NeedsCapturePlaces,
+            expr: e,
+            body,
+            interior,
+            capture,
+            initial: None,
+            witness: crate::CoroutineWitness::NeedsCapturePlaces,
         });
         Ok(fut)
     }
@@ -181,8 +207,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut pats = alloc::vec::Vec::<PatId>::new();
         let mut locals = alloc::vec::Vec::<(PatId, Ty)>::new();
         let mut held = alloc::vec::Vec::<Ty>::new();
-        let bound_steps = self.body.exprs.len().saturating_add(self.body.pats.len())
-            .saturating_add(self.body.stmts.len()).saturating_add(1);
+        let bound_steps = self
+            .body
+            .exprs
+            .len()
+            .saturating_add(self.body.pats.len())
+            .saturating_add(self.body.stmts.len())
+            .saturating_add(1);
         for fi in 0..self.futures.len() {
             let future = *self.futures.get(fi).ok_or(CheckError::Limit(Limit::Table))?;
             let PendingFuture { expr, body, interior, capture, .. } = future;
@@ -203,8 +234,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     held.push(pending);
                     let state = self.witness_tuple(&mut held)?;
                     self.demand_eq(At::Expr(expr), interior, state)?;
-                    self.futures.get_mut(fi).ok_or(CheckError::Malformed(Malformed::Expr(expr)))?.witness =
-                        crate::CoroutineWitness::Complete;
+                    self.futures
+                        .get_mut(fi)
+                        .ok_or(CheckError::Malformed(Malformed::Expr(expr)))?
+                        .witness = crate::CoroutineWitness::Complete;
                     continue;
                 }
             }
@@ -284,7 +317,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             return Ok(None);
                         }
                         for &s in self.body.stmt_list(stmts)? {
-                            let Stmt::Let { pat, init: Some(init), ty: None, else_: None } = self.body.stmt(s)? else { return Ok(None) };
+                            let Stmt::Let { pat, init: Some(init), ty: None, else_: None } =
+                                self.body.stmt(s)?
+                            else {
+                                return Ok(None);
+                            };
                             let Expr::Local(arg) = self.body.expr(init)? else { return Ok(None) };
                             if !self.body.params.contains(&arg)
                                 || !matches!(self.body.pat(pat)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none())
@@ -302,33 +339,72 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         Expr::Call { callee, args } => {
                             let callee_ty = self.checked_expr_ty(callee)?;
                             let callee_ty = self.ty.shallow_resolve(callee_ty);
-                            if !matches!(self.body.expr(callee)?, Expr::Path(_)) || !matches!(self.view(callee_ty), TyView::FnDef(..)) {
-                                return Ok(None);
-                            }
-                            self.body.expr_list(args)?
-                        }
-                        Expr::MethodCall { receiver, args, .. } if matches!(self.body.expr(receiver)?, Expr::Local(_)) => {
-                            // Borrowing a local receiver needs no backing temporary.
-                            // An arbitrary receiver adjustment can create one.
-                            let kinds = self.adjust.column::<1>();
-                            let mut adjustments = self.adjust.rows_rev(receiver).map(|i| kinds.get(i));
-                            if !matches!(adjustments.next(), None | Some(Some(crate::columns::AdjustKind::Borrow { raw: false, .. })))
-                                || adjustments.next().is_some()
+                            if !matches!(self.body.expr(callee)?, Expr::Path(_))
+                                || !matches!(self.view(callee_ty), TyView::FnDef(..))
                             {
                                 return Ok(None);
                             }
                             self.body.expr_list(args)?
                         }
-                        Expr::Missing | Expr::Lit(..) | Expr::Path(..) | Expr::Paren(..) | Expr::Block { .. }
-                        | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. }
-                        | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. }
-                        | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. }
-                        | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. }
-                        | Expr::Ref { .. } | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. }
-                        | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. }
-                        | Expr::Closure { .. } | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..)
-                        | Expr::Defer(..) | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                        | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => return Ok(None),
+                        Expr::MethodCall { receiver, args, .. }
+                            if matches!(self.body.expr(receiver)?, Expr::Local(_)) =>
+                        {
+                            // Borrowing a local receiver needs no backing temporary.
+                            // An arbitrary receiver adjustment can create one.
+                            let kinds = self.adjust.column::<1>();
+                            let mut adjustments =
+                                self.adjust.rows_rev(receiver).map(|i| kinds.get(i));
+                            if !matches!(
+                                adjustments.next(),
+                                None | Some(Some(crate::columns::AdjustKind::Borrow {
+                                    raw: false,
+                                    ..
+                                }))
+                            ) || adjustments.next().is_some()
+                            {
+                                return Ok(None);
+                            }
+                            self.body.expr_list(args)?
+                        }
+                        Expr::Missing
+                        | Expr::Lit(..)
+                        | Expr::Path(..)
+                        | Expr::Paren(..)
+                        | Expr::Block { .. }
+                        | Expr::If { .. }
+                        | Expr::Let { .. }
+                        | Expr::Match { .. }
+                        | Expr::Loop { .. }
+                        | Expr::Break { .. }
+                        | Expr::Continue { .. }
+                        | Expr::Return { .. }
+                        | Expr::Become { .. }
+                        | Expr::MethodCall { .. }
+                        | Expr::Field { .. }
+                        | Expr::TupleField { .. }
+                        | Expr::Unary { .. }
+                        | Expr::Binary { .. }
+                        | Expr::Assign { .. }
+                        | Expr::AssignOp { .. }
+                        | Expr::Ref { .. }
+                        | Expr::Cast { .. }
+                        | Expr::Tuple { .. }
+                        | Expr::Array { .. }
+                        | Expr::Repeat { .. }
+                        | Expr::Struct { .. }
+                        | Expr::Record { .. }
+                        | Expr::Index { .. }
+                        | Expr::Closure { .. }
+                        | Expr::FormatArgs { .. }
+                        | Expr::Await(..)
+                        | Expr::Do(..)
+                        | Expr::Defer(..)
+                        | Expr::Underscore
+                        | Expr::OffsetOf { .. }
+                        | Expr::RawRef { .. }
+                        | Expr::OutRef { .. }
+                        | Expr::ConstBlock { .. }
+                        | Expr::Asm { .. } => return Ok(None),
                     };
                     for &arg in args {
                         if self.adjust.has(arg) {
@@ -336,7 +412,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         }
                         let expr = self.body.expr(arg)?;
                         if let Expr::Ref { operand, .. } = expr {
-                            if !matches!(self.body.expr(operand)?, Expr::Local(_)) || self.adjust.has(operand) {
+                            if !matches!(self.body.expr(operand)?, Expr::Local(_))
+                                || self.adjust.has(operand)
+                            {
                                 return Ok(None);
                             }
                         } else if !matches!(expr, Expr::Local(_) | Expr::Lit(_) | Expr::Path(_)) {
@@ -345,16 +423,46 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                     return Ok(self.awaited.iter().find_map(|&(e, ty)| (e == at).then_some(ty)));
                 }
-                Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
-                | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
-                | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-                | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. }
-                | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                | Expr::FormatArgs { .. } | Expr::Do(..) | Expr::Defer(..) | Expr::AsyncBlock { .. }
-                | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. }
-                | Expr::ConstBlock { .. } | Expr::Asm { .. } => return Ok(None),
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local(..)
+                | Expr::Path(..)
+                | Expr::Block { .. }
+                | Expr::If { .. }
+                | Expr::Let { .. }
+                | Expr::Match { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::Closure { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::ConstBlock { .. }
+                | Expr::Asm { .. } => return Ok(None),
             }
         }
         Err(CheckError::Limit(Limit::Steps).into())
@@ -367,9 +475,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     pub(super) fn stored_capture(&mut self, row: usize) -> Result<Ty, Stop> {
-        let &(_, p, kind) = self.captures.get(row).ok_or(CheckError::Malformed(Malformed::List {
-            column: "captures", start: u32::try_from(row).unwrap_or(u32::MAX), len: 1,
-        }))?;
+        let &(_, p, kind) =
+            self.captures.get(row).ok_or(CheckError::Malformed(Malformed::List {
+                column: "captures",
+                start: u32::try_from(row).unwrap_or(u32::MAX),
+                len: 1,
+            }))?;
         let t = self.checked_local_ty(p)?;
         match kind {
             CaptureKind::ByValue => Ok(t),
@@ -395,24 +506,35 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         pats.clear();
         if !rows.is_empty() {
             whole.clear();
-            let captures = self.captures.get(rows.clone()).ok_or(CheckError::Malformed(Malformed::Expr(body)))?;
+            let captures = self
+                .captures
+                .get(rows.clone())
+                .ok_or(CheckError::Malformed(Malformed::Expr(body)))?;
             for &(p, mode) in inherited {
                 if let Ok(i) = captures.binary_search_by_key(&p, |&(_, pat, _)| pat) {
-                    if captures.get(i).ok_or(CheckError::Malformed(Malformed::Pat(p)))?.2 == mode && !whole.insert_checked(p) {
+                    if captures.get(i).ok_or(CheckError::Malformed(Malformed::Pat(p)))?.2 == mode
+                        && !whole.insert_checked(p)
+                    {
                         return Err(CheckError::Malformed(Malformed::Pat(p)).into());
                     }
                 }
             }
             self.mark_whole_capture(capture, rows, body, None, whole)?;
         }
-        let needs_places = self.captures.get(rows.clone()).ok_or(CheckError::Malformed(Malformed::Expr(body)))?
-            .iter().any(|&(_, p, _)| !whole.contains(p));
+        let needs_places = self
+            .captures
+            .get(rows.clone())
+            .ok_or(CheckError::Malformed(Malformed::Expr(body)))?
+            .iter()
+            .any(|&(_, p, _)| !whole.contains(p));
         exprs.push(body);
         let mut steps = 0;
         let mut suspends = false;
         while let Some(e) = exprs.pop() {
             steps += 1;
-            if steps > self.body.exprs.len() || exprs.len() > self.body.exprs.len().saturating_sub(steps) {
+            if steps > self.body.exprs.len()
+                || exprs.len() > self.body.exprs.len().saturating_sub(steps)
+            {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             if self.body.verification_block(e) {
@@ -423,7 +545,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 suspends = true;
             } else if matches!(node, Expr::Missing) {
                 return Ok(None);
-            } else if matches!(node, Expr::AsyncBlock { .. } | Expr::Closure { .. } | Expr::ConstBlock { .. }) {
+            } else if matches!(
+                node,
+                Expr::AsyncBlock { .. } | Expr::Closure { .. } | Expr::ConstBlock { .. }
+            ) {
                 // Creating a nested coroutine or closure does not poll or call it.
                 continue;
             }
@@ -434,11 +559,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             continue;
                         }
                         match self.body.stmt(s)? {
-                            Stmt::Expr { expr, .. } => self.mark_whole_capture(capture, rows, expr, None, whole)?,
+                            Stmt::Expr { expr, .. } => {
+                                self.mark_whole_capture(capture, rows, expr, None, whole)?
+                            }
                             // An async fn moves each argument into its root block with a
                             // plain binding. A wildcard or a destructure need not move it.
-                            Stmt::Let { init: Some(init), pat, .. }
-                                if matches!(self.body.pat(pat)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none()) =>
+                            Stmt::Let { init: Some(init), pat, .. } if matches!(self.body.pat(pat)?, Pat::Bind { ann, sub: None, .. } if ann.by_ref.is_none()) =>
                             {
                                 self.mark_whole_capture(capture, rows, init, None, whole)?;
                             }
@@ -461,14 +587,21 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     }
                     Expr::Binary { op, lhs, rhs } => {
                         use crate::body::BinOp;
-                        let borrow = matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
-                            .then_some(Mutbl::Not);
+                        let borrow = matches!(
+                            op,
+                            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+                        )
+                        .then_some(Mutbl::Not);
                         self.mark_whole_capture(capture, rows, lhs, borrow, whole)?;
                         self.mark_whole_capture(capture, rows, rhs, borrow, whole)?;
                         &[]
                     }
                     Expr::Assign { lhs, rhs }
-                        if matches!(self.body.expr(lhs)?, Expr::Underscore) && self.discarded_local(rhs)? => &[],
+                        if matches!(self.body.expr(lhs)?, Expr::Underscore)
+                            && self.discarded_local(rhs)? =>
+                    {
+                        &[]
+                    }
                     Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
                         self.mark_whole_capture(capture, rows, lhs, Some(Mutbl::Mut), whole)?;
                         self.mark_whole_capture(capture, rows, rhs, None, whole)?;
@@ -496,19 +629,41 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         &[]
                     }
                     Expr::If { ref cond, .. } => core::slice::from_ref(cond),
-                    Expr::Unary { op, ref operand } if op != crate::body::UnOp::Deref => core::slice::from_ref(operand),
+                    Expr::Unary { op, ref operand } if op != crate::body::UnOp::Deref => {
+                        core::slice::from_ref(operand)
+                    }
                     Expr::Block { tail: Some(ref value), .. }
                     | Expr::Return { value: Some(ref value) }
                     | Expr::Become { ref value }
                     | Expr::Await(ref value)
                     | Expr::Do(ref value) => core::slice::from_ref(value),
-                    Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
-                    | Expr::Block { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. }
-                    | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. } | Expr::Field { .. }
-                    | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Cast { .. } | Expr::Repeat { .. }
-                    | Expr::Index { .. } | Expr::Closure { .. } | Expr::Defer(..) | Expr::AsyncBlock { .. }
-                    | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. }
-                    | Expr::ConstBlock { .. } | Expr::Asm { .. } => &[],
+                    Expr::Missing
+                    | Expr::Lit(..)
+                    | Expr::Local(..)
+                    | Expr::Path(..)
+                    | Expr::Paren(..)
+                    | Expr::Block { .. }
+                    | Expr::Let { .. }
+                    | Expr::Match { .. }
+                    | Expr::Loop { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Return { .. }
+                    | Expr::Field { .. }
+                    | Expr::TupleField { .. }
+                    | Expr::Unary { .. }
+                    | Expr::Cast { .. }
+                    | Expr::Repeat { .. }
+                    | Expr::Index { .. }
+                    | Expr::Closure { .. }
+                    | Expr::Defer(..)
+                    | Expr::AsyncBlock { .. }
+                    | Expr::Underscore
+                    | Expr::OffsetOf { .. }
+                    | Expr::RawRef { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::ConstBlock { .. }
+                    | Expr::Asm { .. } => &[],
                 };
                 for &value in values {
                     self.mark_whole_capture(capture, rows, value, None, whole)?;
@@ -517,7 +672,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             pats.clear();
             self.expr_children(e, exprs, pats)?;
         }
-        for &(_, p, _) in self.captures.get(rows.clone()).ok_or(CheckError::Malformed(Malformed::Expr(body)))? {
+        for &(_, p, _) in
+            self.captures.get(rows.clone()).ok_or(CheckError::Malformed(Malformed::Expr(body)))?
+        {
             if !whole.contains(p) {
                 return Ok(None);
             }
@@ -542,11 +699,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     return Err(CheckError::Limit(Limit::Steps).into());
                 }
                 let expr = self.body.expr(place)?;
-                if let Expr::Paren(inner) | Expr::Unary { op: crate::body::UnOp::Deref, operand: inner } = expr {
+                if let Expr::Paren(inner)
+                | Expr::Unary { op: crate::body::UnOp::Deref, operand: inner } = expr
+                {
                     place = inner;
                 } else if let Expr::Field { base, .. } | Expr::TupleField { base, .. } = expr {
                     let kinds = self.adjust.column::<1>();
-                    if !self.adjust.rows_rev(base).any(|i| matches!(kinds.get(i), Some(crate::columns::AdjustKind::Deref { .. }))) {
+                    if !self.adjust.rows_rev(base).any(|i| {
+                        matches!(kinds.get(i), Some(crate::columns::AdjustKind::Deref { .. }))
+                    }) {
                         break;
                     }
                     place = base;
@@ -576,14 +737,26 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let is_deref_borrow = {
             let kinds = self.adjust.column::<1>();
             let mut rev_steps = self.adjust.rows_rev(value).map(|idx| kinds.get(idx));
-            matches!(rev_steps.next(), Some(Some(crate::columns::AdjustKind::Borrow { raw: false, mutbl: Mutbl::Not, .. })))
-                && matches!(rev_steps.last(), Some(Some(crate::columns::AdjustKind::Deref { overloaded: Some(Mutbl::Not) })))
+            matches!(
+                rev_steps.next(),
+                Some(Some(crate::columns::AdjustKind::Borrow {
+                    raw: false,
+                    mutbl: Mutbl::Not,
+                    ..
+                }))
+            ) && matches!(
+                rev_steps.last(),
+                Some(Some(crate::columns::AdjustKind::Deref { overloaded: Some(Mutbl::Not) }))
+            )
         };
         if is_deref_borrow && borrow.is_none() {
             let local = self.checked_local_ty(p)?;
             let ty = self.ty.shallow_resolve(local);
             if let TyView::Adt(adt, _) = self.view(ty) {
-                if self.lang(LangItem::OwnedBox)? != Some(adt) && actual == CaptureKind::ByRef && !whole.insert_checked(p) {
+                if self.lang(LangItem::OwnedBox)? != Some(adt)
+                    && actual == CaptureKind::ByRef
+                    && !whole.insert_checked(p)
+                {
                     return Err(malformed.into());
                 }
             }
@@ -591,10 +764,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         let kinds = self.adjust.column::<1>();
         for idx in self.adjust.rows_rev(value) {
-            let &adjustment = kinds.get(idx).ok_or(CheckError::Malformed(Malformed::Expr(value)))?;
+            let &adjustment =
+                kinds.get(idx).ok_or(CheckError::Malformed(Malformed::Expr(value)))?;
             // Borrowing the unprojected receiver still uses the entire binding. An
             // autoderef, unsizing, or other coercion needs the adjusted place instead.
-            let crate::columns::AdjustKind::Borrow { mutbl, raw: false, .. } = adjustment else { return Ok(()) };
+            let crate::columns::AdjustKind::Borrow { mutbl, raw: false, .. } = adjustment else {
+                return Ok(());
+            };
             if borrow.is_some() && borrow != Some(mutbl) {
                 return Ok(());
             }
@@ -617,8 +793,15 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Sending or sharing the unpolled future already requires its initial state to
     /// satisfy the trait. Losing a local at a later suspension cannot change this.
-    pub(super) fn initial_state_fails(&mut self, block: ExprId, trait_: ItemKey) -> Result<bool, Stop> {
-        let Some(initial) = self.futures.iter().find(|f| f.expr == block).and_then(|f| f.initial) else { return Ok(false) };
+    pub(super) fn initial_state_fails(
+        &mut self,
+        block: ExprId,
+        trait_: ItemKey,
+    ) -> Result<bool, Stop> {
+        let Some(initial) = self.futures.iter().find(|f| f.expr == block).and_then(|f| f.initial)
+        else {
+            return Ok(false);
+        };
         if self.witness_source(initial)? != super::async_fn::Witness::Fixed {
             return Ok(false);
         }
@@ -639,7 +822,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     }
 
     /// The direct child expressions of `x` into `exprs`, and the patterns it binds into `pats`.
-    pub(crate) fn expr_children(&self, x: ExprId, exprs: &mut Vec<ExprId>, pats: &mut Vec<PatId>) -> Result<(), Stop> {
+    pub(crate) fn expr_children(
+        &self,
+        x: ExprId,
+        exprs: &mut Vec<ExprId>,
+        pats: &mut Vec<PatId>,
+    ) -> Result<(), Stop> {
         self.collect_expr_children(x, exprs, pats, false)
     }
 
@@ -662,7 +850,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             | Expr::Continue { .. }
             | Expr::Underscore
             | Expr::OffsetOf { .. } => {}
-            Expr::Paren(i) | Expr::Loop { body: i } | Expr::Await(i) | Expr::Do(i) | Expr::Defer(i) | Expr::OutRef { operand: i } => exprs.push(i),
+            Expr::Paren(i)
+            | Expr::Loop { body: i }
+            | Expr::Await(i)
+            | Expr::Do(i)
+            | Expr::Defer(i)
+            | Expr::OutRef { operand: i } => exprs.push(i),
             Expr::Block { stmts, tail, .. } | Expr::ConstBlock { stmts, tail, .. } => {
                 for &s in b.stmt_list(stmts)? {
                     if !include_logical && b.ghost_let(s) {
@@ -701,23 +894,29 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             Expr::Become { value } => exprs.push(value),
             Expr::Call { callee, args } => {
                 exprs.push(callee);
-                ({  crate::error::extend(&mut *exprs, b.expr_list(args)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut *exprs, b.expr_list(args)?) }).map_err(table_alloc)?;
             }
             Expr::MethodCall { receiver, args, .. } => {
                 exprs.push(receiver);
-                ({  crate::error::extend(&mut *exprs, b.expr_list(args)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut *exprs, b.expr_list(args)?) }).map_err(table_alloc)?;
             }
             Expr::Field { base, .. } | Expr::TupleField { base, .. } => exprs.push(base),
             Expr::Unary { operand, .. }
             | Expr::Ref { operand, .. }
             | Expr::RawRef { operand, .. }
             | Expr::Cast { operand, .. } => exprs.push(operand),
-            Expr::Binary { lhs, rhs, .. } | Expr::Assign { lhs, rhs } | Expr::AssignOp { lhs, rhs, .. } => {
+            Expr::Binary { lhs, rhs, .. }
+            | Expr::Assign { lhs, rhs }
+            | Expr::AssignOp { lhs, rhs, .. } => {
                 exprs.push(lhs);
                 exprs.push(rhs);
             }
-            Expr::Tuple { elems } | Expr::Array { elems } => {  crate::error::extend(&mut *exprs, b.expr_list(elems)?) }.map_err(table_alloc)?,
-            Expr::FormatArgs { args, .. } => {  crate::error::extend(&mut *exprs, b.expr_list(args)?) }.map_err(table_alloc)?,
+            Expr::Tuple { elems } | Expr::Array { elems } => {
+                { crate::error::extend(&mut *exprs, b.expr_list(elems)?) }.map_err(table_alloc)?
+            }
+            Expr::FormatArgs { args, .. } => {
+                { crate::error::extend(&mut *exprs, b.expr_list(args)?) }.map_err(table_alloc)?
+            }
             Expr::Asm { operands, .. } => {
                 for o in b.asm_operand_list(operands)? {
                     exprs.push(o.expr);
@@ -738,7 +937,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 exprs.push(index);
             }
             Expr::Closure { params, body, .. } => {
-                ({  crate::error::extend(&mut *pats, b.pat_list(params)?) }).map_err(table_alloc)?;
+                ({ crate::error::extend(&mut *pats, b.pat_list(params)?) }).map_err(table_alloc)?;
                 exprs.push(body);
             }
             Expr::AsyncBlock { body, .. } => exprs.push(body),
@@ -750,10 +949,19 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(super) fn pat_children(&self, p: PatId, pats: &mut Vec<PatId>) -> Result<(), Stop> {
         let b = self.body;
         match b.pat(p)? {
-            Pat::Missing | Pat::Wild | Pat::Bind { sub: None, .. } | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::Regex { .. } => {}
+            Pat::Missing
+            | Pat::Wild
+            | Pat::Bind { sub: None, .. }
+            | Pat::Lit(_)
+            | Pat::NegLit(_)
+            | Pat::Path(_)
+            | Pat::Regex { .. } => {}
             Pat::Bind { sub: Some(s), .. } | Pat::Ref { inner: s, .. } => pats.push(s),
-            Pat::Tuple { elems, .. } | Pat::TupleStruct { elems, .. } | Pat::Or { alts: elems } | Pat::Slice { elems, .. } => {
-                ({  crate::error::extend(&mut *pats, b.pat_list(elems)?) }).map_err(table_alloc)?;
+            Pat::Tuple { elems, .. }
+            | Pat::TupleStruct { elems, .. }
+            | Pat::Or { alts: elems }
+            | Pat::Slice { elems, .. } => {
+                ({ crate::error::extend(&mut *pats, b.pat_list(elems)?) }).map_err(table_alloc)?;
             }
             Pat::Struct { fields, .. } | Pat::Record { fields, .. } => {
                 for fp in b.field_pat_list(fields)? {

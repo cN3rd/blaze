@@ -15,8 +15,6 @@
 //! (its package name), so it exports the routine itself; its body is a stand-in (the test
 //! builds, it does not run).
 
-
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::program_texts::ProgramTexts;
@@ -59,24 +57,45 @@ pub fn add(a: f128, b: f128) -> f128 {
 fn survey(package: &'static str) -> (Vec<String>, usize, usize) {
     let files = [SourceFile { path: "src/lib.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package, edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let texts = ProgramTexts::new(&files, "src/lib.rs", new, &tc, blaze_build::Panic::Abort).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package,
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
+    let texts = ProgramTexts::new(&files, "src/lib.rs", new, &tc, blaze_build::Panic::Abort)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let segments: &[&str] = &["add"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments }).unwrap_or_else(|e| panic!("`add` by path: {e:?}"));
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments },
+    )
+    .unwrap_or_else(|e| panic!("`add` by path: {e:?}"));
     let add = found.whole(1).unwrap_or_else(|| panic!("`add` resolves whole")).key;
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey_from(&names, &frame, &files, &[add], &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program =
+        Front2Program::survey_from(&names, &frame, &files, &[add], &mut left_out, None)
+            .unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off)
+        .unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("F128 SURVEY ({package}): built {} of {} ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
+    println!(
+        "F128 SURVEY ({package}): built {} of {} ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        rows.join("; ")
+    );
     (rows, counts.built, counts.tried)
 }
 
@@ -98,6 +117,11 @@ fn an_f128_add_builds_through_the_survey_with_its_routine_bound() {
 fn an_f128_add_with_no_compiler_builtins_is_refused_naming_its_routine() {
     let (rows, built, tried) = survey("ladder");
     assert_eq!(rows.len(), 1, "one refusal: {rows:?}");
-    assert!(rows[0].contains("add") && rows[0].contains("__addtf3") && rows[0].contains("compiler_builtins"), "names the routine and the crate: {rows:?}");
+    assert!(
+        rows[0].contains("add")
+            && rows[0].contains("__addtf3")
+            && rows[0].contains("compiler_builtins"),
+        "names the routine and the crate: {rows:?}"
+    );
     assert_eq!((built, tried), (0, 1), "`add` tried and refused: {rows:?}");
 }

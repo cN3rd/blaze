@@ -169,7 +169,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
     250
 }
 ",
-    ].concat()
+    ]
+    .concat()
 }
 
 /// (c2): `valid` first, then the transmute in a `const fn` called at run time. Over n in 0..63:
@@ -217,7 +218,8 @@ pub extern \"C-unwind\" fn main() -> i32 {
     250
 }
 ",
-    ].concat()
+    ]
+    .concat()
 }
 
 /// `text` walked over names records and run whole, both before either is asserted (as
@@ -228,16 +230,27 @@ fn small(name: &str, text: &str) {
     let walked = walk_into(&f, &mut store);
     let ran = run_whole(text);
     match (&walked, &ran) {
-        (Ok(counts), Ok(status)) => println!("match layouts {name}: walk {counts}; status {status}"),
-        (Ok(counts), Err(e)) => println!("match layouts {name}: walk {counts}; status REFUSED: {e}"),
-        (Err(e), Ok(status)) => println!("match layouts {name}: walk REFUSED: {e}; status {status}"),
-        (Err(e), Err(r)) => println!("match layouts {name}: walk REFUSED: {e}; status REFUSED: {r}"),
+        (Ok(counts), Ok(status)) => {
+            println!("match layouts {name}: walk {counts}; status {status}")
+        }
+        (Ok(counts), Err(e)) => {
+            println!("match layouts {name}: walk {counts}; status REFUSED: {e}")
+        }
+        (Err(e), Ok(status)) => {
+            println!("match layouts {name}: walk REFUSED: {e}; status {status}")
+        }
+        (Err(e), Err(r)) => {
+            println!("match layouts {name}: walk REFUSED: {e}; status REFUSED: {r}")
+        }
     }
     if let Err(e) = walked {
         panic!("{name}: the lazy path: {e}");
     }
     match ran {
-        Ok(status) => assert_eq!(status, PASSED, "{name}: 250 is every n passed; 1 + n a wrong copy of 1 << n; 100 + n `valid` refused it\n{text}"),
+        Ok(status) => assert_eq!(
+            status, PASSED,
+            "{name}: 250 is every n passed; 1 + n a wrong copy of 1 << n; 100 + n `valid` refused it\n{text}"
+        ),
         Err(e) => panic!("{name}: the whole run refused: {e}"),
     }
 }

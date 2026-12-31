@@ -26,17 +26,19 @@
 //! after it: each written type's inner binders, as the sink numbers them from 0 within that
 //! type, are shifted past every binder before them in the column ([`St::next_binder`]).
 
-use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::{Edition, Range};
 use blaze_typeck::region_facts::{ClauseRegions, HeadRegions, Outlives};
-use blaze_typeck::regions::{Arity, LifetimeParams, Region, RegionCol, RegionError, each_slot_node, region_arity, slots as slot_count};
+use blaze_typeck::regions::{
+    Arity, LifetimeParams, Region, RegionCol, RegionError, each_slot_node, region_arity,
+    slots as slot_count,
+};
 use blaze_typeck::{ItemKey, List, PClause, PNode, PTy, PTys, PortableTys};
+use blaze_zir::body::{ZirBodyView, form as lf, head};
 
 use super::preds::Preds;
 use super::types::{NotLaidWhy, RegionRefusal, is_binder};
 
 /// The allocator a head's regions are kept in: the store's.
-
 
 /// The most type nodes [`captures`] walks in one opaque type's bounds (rule 18).
 const MOST_CAPTURE_STEPS: u32 = 4096;
@@ -71,7 +73,10 @@ impl Binders {
         if self.inner.len == 0 {
             return Ok(Binders { outer: self.outer, inner: bound });
         }
-        Err(RegionsRefusal::Unsupported { what: "a `for<..>` on an associated type bound inside a bound that has its own `for<..>`", at: Range::new(0, 0) })
+        Err(RegionsRefusal::Unsupported {
+            what: "a `for<..>` on an associated type bound inside a bound that has its own `for<..>`",
+            at: Range::new(0, 0),
+        })
     }
 }
 
@@ -186,7 +191,10 @@ impl DeclaredAt {
     /// it.
     fn from_inside(self, r: Region) -> DeclaredAt {
         match self {
-            DeclaredAt::Here(at) => DeclaredAt::Container { at: Some(at), param: if let Region::Param(i) = r { Some(i) } else { None } },
+            DeclaredAt::Here(at) => DeclaredAt::Container {
+                at: Some(at),
+                param: if let Region::Param(i) = r { Some(i) } else { None },
+            },
             c @ DeclaredAt::Container { .. } => c,
         }
     }
@@ -201,36 +209,80 @@ impl From<RegionError> for RegionsRefusal {
 impl core::fmt::Display for RegionsRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            RegionsRefusal::Missing { at } => write!(f, "missing lifetime specifier at {at:?} (E0106; D148)"),
-            RegionsRefusal::Undeclared { at } => write!(f, "use of an undeclared lifetime name at {at:?} (E0261; D148)"),
-            RegionsRefusal::NotHere { at } => write!(f, "`'_` or `&` without a lifetime name cannot be used here, at {at:?} (E0637; D148)"),
+            RegionsRefusal::Missing { at } => {
+                write!(f, "missing lifetime specifier at {at:?} (E0106; D148)")
+            }
+            RegionsRefusal::Undeclared { at } => {
+                write!(f, "use of an undeclared lifetime name at {at:?} (E0261; D148)")
+            }
+            RegionsRefusal::NotHere { at } => write!(
+                f,
+                "`'_` or `&` without a lifetime name cannot be used here, at {at:?} (E0637; D148)"
+            ),
             RegionsRefusal::LifetimeArgs { at, want, got } => {
-                write!(f, "a trait path written with {got} lifetime arguments where it takes {want}, at {at:?} (E0107; D148)")
+                write!(
+                    f,
+                    "a trait path written with {got} lifetime arguments where it takes {want}, at {at:?} (E0107; D148)"
+                )
             }
             RegionsRefusal::Derived { nth } => {
-                write!(f, "clause {nth} was made from other clauses and its types carry lifetimes this head does not know (D148)")
+                write!(
+                    f,
+                    "clause {nth} was made from other clauses and its types carry lifetimes this head does not know (D148)"
+                )
             }
-            RegionsRefusal::HeaderDefault { at } => write!(f, "an impl header's defaulted trait argument carries lifetimes, at {at:?} (D148)"),
-            RegionsRefusal::Unaligned { nth } => write!(f, "clause {nth}'s written arguments do not line up with its list (D148, a producer's bug)"),
+            RegionsRefusal::HeaderDefault { at } => write!(
+                f,
+                "an impl header's defaulted trait argument carries lifetimes, at {at:?} (D148)"
+            ),
+            RegionsRefusal::Unaligned { nth } => write!(
+                f,
+                "clause {nth}'s written arguments do not line up with its list (D148, a producer's bug)"
+            ),
             RegionsRefusal::Sources { clauses, sources } => {
-                write!(f, "{clauses} clauses with {sources} sources: the producer's lists are out of step (D148, a producer's bug)")
+                write!(
+                    f,
+                    "{clauses} clauses with {sources} sources: the producer's lists are out of step (D148, a producer's bug)"
+                )
             }
-            RegionsRefusal::Inherited { nth } => write!(f, "inherited clause {nth} has no column in the container's regions (D148)"),
+            RegionsRefusal::Inherited { nth } => {
+                write!(f, "inherited clause {nth} has no column in the container's regions (D148)")
+            }
             RegionsRefusal::FieldOrder { variant, field } => {
-                write!(f, "field {field} of variant {variant} is not in (variant, field) order (D148, a producer's bug)")
+                write!(
+                    f,
+                    "field {field} of variant {variant} is not in (variant, field) order (D148, a producer's bug)"
+                )
             }
-            RegionsRefusal::Unsupported { what, at } => write!(f, "{what} at {at:?}: not taken by the region producer yet (D148)"),
-            RegionsRefusal::Text { what } => write!(f, "the lowered text could not be read: {what} (D148)"),
+            RegionsRefusal::Unsupported { what, at } => {
+                write!(f, "{what} at {at:?}: not taken by the region producer yet (D148)")
+            }
+            RegionsRefusal::Text { what } => {
+                write!(f, "the lowered text could not be read: {what} (D148)")
+            }
             RegionsRefusal::Region(e) => write!(f, "{e}"),
             RegionsRefusal::Table => f.write_str("the type table is full (D148)"),
             RegionsRefusal::InnerBinder { binder, binders } => {
-                write!(f, "a written type's slot names inner binder {binder} of a type with {binders} binder nodes (D148, a producer's bug)")
+                write!(
+                    f,
+                    "a written type's slot names inner binder {binder} of a type with {binders} binder nodes (D148, a producer's bug)"
+                )
             }
-            RegionsRefusal::Walk(why) => write!(f, "a written type's slots were not laid by the head's walk: {why} (D148)"),
-            RegionsRefusal::Disagree { what } => write!(f, "the head's two region numberings disagree at {what} (D148, a producer's bug)"),
-            RegionsRefusal::AssocTwice { name } => write!(f, "the associated type {name:?} is defined twice in one impl (E0201; D148)"),
+            RegionsRefusal::Walk(why) => {
+                write!(f, "a written type's slots were not laid by the head's walk: {why} (D148)")
+            }
+            RegionsRefusal::Disagree { what } => write!(
+                f,
+                "the head's two region numberings disagree at {what} (D148, a producer's bug)"
+            ),
+            RegionsRefusal::AssocTwice { name } => {
+                write!(f, "the associated type {name:?} is defined twice in one impl (E0201; D148)")
+            }
             RegionsRefusal::Shadowed { at, outer } => {
-                write!(f, "the lifetime declared at {at:?} shadows a lifetime name that is already in scope, declared ")?;
+                write!(
+                    f,
+                    "the lifetime declared at {at:?} shadows a lifetime name that is already in scope, declared "
+                )?;
                 match outer {
                     DeclaredAt::Here(r) => write!(f, "at {r:?} of this item")?,
                     DeclaredAt::Container { at, param } => {
@@ -264,7 +316,9 @@ fn type_site(v: &ZirBodyView<'_>, t: lf::TypeId) -> Result<Range, RegionsRefusal
 }
 
 fn index(i: usize) -> Result<u32, RegionsRefusal> {
-    u32::try_from(i).map_err(|_| RegionsRefusal::Region(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX }))
+    u32::try_from(i).map_err(|_| {
+        RegionsRefusal::Region(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -274,7 +328,6 @@ fn index(i: usize) -> Result<u32, RegionsRefusal> {
 /// declaration order (`regions::Numbering`'s first two groups), each its `Param`.
 #[derive(Clone, Debug)]
 pub(crate) struct Scope {
-
     /// (the name's hash, as `ZirBodyView::name` gives it, its region, where it is declared),
     /// innermost last.
     names: Vec<(u64, Region, DeclaredAt)>,
@@ -289,10 +342,8 @@ pub(crate) struct Scope {
 impl Scope {
     /// No lifetime in scope.
     pub(crate) fn new() -> Scope {
-
         Scope { names: Vec::new(), params: 0, elided: None }
     }
-
 
     /// This scope, with `'_` naming `elided` (the position's elision rule's answer, or why
     /// it has none): a return opaque's bounds' scope.
@@ -308,7 +359,11 @@ impl Scope {
     /// `HeadRegions::params.count()`), a trait's own. An own lifetime named as one of the
     /// container's is E0496 ([`RegionsRefusal::Shadowed`]): `impl<'a> L<'a> { fn f<'a>() }`
     /// was read as the impl's `'a` before.
-    pub(crate) fn item(v: &ZirBodyView<'_>, container: Option<&Scope>, base: u32) -> Result<Scope, RegionsRefusal> {
+    pub(crate) fn item(
+        v: &ZirBodyView<'_>,
+        container: Option<&Scope>,
+        base: u32,
+    ) -> Result<Scope, RegionsRefusal> {
         let mut s = match container {
             Some(c) => c.inside(),
             None => Scope::new(),
@@ -316,12 +371,17 @@ impl Scope {
         let outer = s.names.len();
         s.params = base;
         for &n in read(v.rows(v.list(head::GENERICS)), "an item's generics")? {
-            if let lf::GenericParam::Lifetime { name, .. } = read(lf::GenericParam::decode(n), "a generic parameter")? {
+            if let lf::GenericParam::Lifetime { name, .. } =
+                read(lf::GenericParam::decode(n), "a generic parameter")?
+            {
                 let h = read(v.name(name), "a lifetime's name")?;
                 let at = name_site(v, name)?;
                 s.refuse_shadow(h, at, outer)?;
                 s.names.push((h, Region::Param(s.params), DeclaredAt::Here(at)));
-                s.params = s.params.checked_add(1).ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
+                s.params = s
+                    .params
+                    .checked_add(1)
+                    .ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
             }
         }
         Ok(s)
@@ -336,12 +396,20 @@ impl Scope {
         let outer = s.names.len();
         let mut gat = 0u32;
         for &n in read(v.rows(v.list(head::GENERICS)), "a GAT's generics")? {
-            if let lf::GenericParam::Lifetime { name, .. } = read(lf::GenericParam::decode(n), "a GAT generic parameter")? {
+            if let lf::GenericParam::Lifetime { name, .. } =
+                read(lf::GenericParam::decode(n), "a GAT generic parameter")?
+            {
                 let h = read(v.name(name), "a GAT lifetime's name")?;
                 let at = name_site(v, name)?;
                 s.refuse_shadow(h, at, outer)?;
-                s.names.push((h, Region::Late { binder: u32::MAX, var: gat }, DeclaredAt::Here(at)));
-                gat = gat.checked_add(1).ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
+                s.names.push((
+                    h,
+                    Region::Late { binder: u32::MAX, var: gat },
+                    DeclaredAt::Here(at),
+                ));
+                gat = gat
+                    .checked_add(1)
+                    .ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
             }
         }
         Ok(s)
@@ -361,7 +429,8 @@ impl Scope {
     /// is declared inside). A name repeated within one list is another error (E0403), not
     /// this one, and is not looked for here.
     fn refuse_shadow(&self, name: u64, at: Range, outer: usize) -> Result<(), RegionsRefusal> {
-        match self.names.as_slice().get(..outer).and_then(|o| o.iter().rev().find(|e| e.0 == name)) {
+        match self.names.as_slice().get(..outer).and_then(|o| o.iter().rev().find(|e| e.0 == name))
+        {
             Some(e) => Err(RegionsRefusal::Shadowed { at, outer: e.2 }),
             None => Ok(()),
         }
@@ -376,8 +445,10 @@ impl Scope {
     /// declared lifetime's hash, declaration order) is `Param(i)`, and `params` counts its
     /// declared and its header's elided lifetimes. More names than `params` is the producer's
     /// bug, refused.
-    pub(crate) fn container(names: &[blaze_typeck::Name], params: u32) -> Result<Scope, RegionsRefusal> {
-
+    pub(crate) fn container(
+        names: &[blaze_typeck::Name],
+        params: u32,
+    ) -> Result<Scope, RegionsRefusal> {
         let n = index(names.len())?;
         if n > params {
             return Err(RegionError::LifetimePast { index: n, count: params }.into());
@@ -385,7 +456,11 @@ impl Scope {
         let mut s = Scope { names: Vec::with_capacity(names.len()), params, elided: None };
         for (i, &h) in names.iter().enumerate() {
             let i = index(i)?;
-            s.names.push((h.0, Region::Param(i), DeclaredAt::Container { at: None, param: Some(i) }));
+            s.names.push((
+                h.0,
+                Region::Param(i),
+                DeclaredAt::Container { at: None, param: Some(i) },
+            ));
         }
         Ok(s)
     }
@@ -418,7 +493,6 @@ impl ClauseBinder {
         ClauseBinder { names: Vec::new(), vars: 0 }
     }
 
-
     /// The binder of a clause written under `b`, inside `scope`. A `for<'a>` naming a lifetime
     /// of `scope`, or the bound's `for<'a>` naming one of its where predicate's, is E0496
     /// (`fn f<'a>() where for<'a> &'a u8: Tr` was read as the binder's `'a` before, silently).
@@ -437,9 +511,16 @@ impl ClauseBinder {
                         }
                         // The bound's list inside the where predicate's.
                         if k == 1 {
-                            if let Some(i) = names.as_slice().get(..outer_len).and_then(|o| o.iter().position(|&x| x == h)) {
+                            if let Some(i) = names
+                                .as_slice()
+                                .get(..outer_len)
+                                .and_then(|o| o.iter().position(|&x| x == h))
+                            {
                                 if let Some(&o) = outer_at.as_slice().get(i) {
-                                    return Err(RegionsRefusal::Shadowed { at, outer: DeclaredAt::Here(o) });
+                                    return Err(RegionsRefusal::Shadowed {
+                                        at,
+                                        outer: DeclaredAt::Here(o),
+                                    });
                                 }
                             }
                         }
@@ -447,7 +528,10 @@ impl ClauseBinder {
                         outer_at.push(at);
                     }
                     lf::GenericParam::Type { .. } | lf::GenericParam::Const { .. } => {
-                        return Err(RegionsRefusal::Unsupported { what: "a type or const in a `for<..>` binder (non-lifetime binders)", at: Range::new(0, 0) });
+                        return Err(RegionsRefusal::Unsupported {
+                            what: "a type or const in a `for<..>` binder (non-lifetime binders)",
+                            at: Range::new(0, 0),
+                        });
                     }
                 }
             }
@@ -463,7 +547,9 @@ impl ClauseBinder {
 
     fn fresh(&mut self) -> Result<Region, RegionsRefusal> {
         let var = self.vars;
-        self.vars = var.checked_add(1).ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
+        self.vars = var
+            .checked_add(1)
+            .ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
         Ok(Region::Late { binder: 0, var })
     }
 }
@@ -475,7 +561,12 @@ enum Named {
     Underscore(Range),
 }
 
-fn named(v: &ZirBodyView<'_>, scope: &Scope, b: &ClauseBinder, n: lf::NameIdx) -> Result<Named, RegionsRefusal> {
+fn named(
+    v: &ZirBodyView<'_>,
+    scope: &Scope,
+    b: &ClauseBinder,
+    n: lf::NameIdx,
+) -> Result<Named, RegionsRefusal> {
     let text = read(v.name_text(n), "a lifetime's text")?;
     if text == "'static" {
         return Ok(Named::Is(Region::Static));
@@ -497,7 +588,12 @@ fn named(v: &ZirBodyView<'_>, scope: &Scope, b: &ClauseBinder, n: lf::NameIdx) -
 /// The region a lifetime written in a clause names (`T: 'a`, `'a: 'b`, under `binders`): a
 /// variable of the clause's binder, a parameter of `scope`, or `'static`. `'_` is E0637 there.
 /// What preds.rs puts in `PClause::TypeOutlives` and `RegionOutlives`.
-pub(crate) fn lifetime(v: &ZirBodyView<'_>, scope: &Scope, binders: Binders, n: lf::NameIdx) -> Result<Region, RegionsRefusal> {
+pub(crate) fn lifetime(
+    v: &ZirBodyView<'_>,
+    scope: &Scope,
+    binders: Binders,
+    n: lf::NameIdx,
+) -> Result<Region, RegionsRefusal> {
     let b = ClauseBinder::of(v, scope, binders)?;
     match named(v, scope, &b, n)? {
         Named::Is(r) => Ok(r),
@@ -509,7 +605,10 @@ pub(crate) fn lifetime(v: &ZirBodyView<'_>, scope: &Scope, binders: Binders, n: 
 /// segment `seg` writes, in the order preds.rs `segment_args` gives its bindings: `Fn(..) ->
 /// T`'s output only, or each `Name = T` whose arguments are lifetimes only (a binding with type
 /// arguments is gat.rs's, made as a [`Src::Derived`] clause).
-pub(crate) fn binding_terms(v: &ZirBodyView<'_>, seg: &lf::Segment) -> Result<Vec<(Option<lf::TypeId>, lf::List)>, RegionsRefusal> {
+pub(crate) fn binding_terms(
+    v: &ZirBodyView<'_>,
+    seg: &lf::Segment,
+) -> Result<Vec<(Option<lf::TypeId>, lf::List)>, RegionsRefusal> {
     let mut out = Vec::new();
     if seg.parenthesized {
         out.push((seg.ty, List::EMPTY));
@@ -519,7 +618,9 @@ pub(crate) fn binding_terms(v: &ZirBodyView<'_>, seg: &lf::Segment) -> Result<Ve
         return Ok(out);
     }
     for &n in read(v.rows(seg.args), "a segment's arguments")? {
-        if let lf::GenericArg::AssocType { args, ty, .. } = read(lf::GenericArg::decode(n), "a generic argument")? {
+        if let lf::GenericArg::AssocType { args, ty, .. } =
+            read(lf::GenericArg::decode(n), "a generic argument")?
+        {
             if lifetimes_only(v, args)? {
                 out.push((Some(ty), args));
             }
@@ -530,13 +631,18 @@ pub(crate) fn binding_terms(v: &ZirBodyView<'_>, seg: &lf::Segment) -> Result<Ve
 
 /// The lifetime arguments written on the name of each `Name: Bounds` the segment writes, in
 /// the order preds.rs `segment_args` gives them (those whose arguments are lifetimes only).
-pub(crate) fn nested_gats(v: &ZirBodyView<'_>, seg: &lf::Segment) -> Result<Vec<lf::List>, RegionsRefusal> {
+pub(crate) fn nested_gats(
+    v: &ZirBodyView<'_>,
+    seg: &lf::Segment,
+) -> Result<Vec<lf::List>, RegionsRefusal> {
     let mut out = Vec::new();
     if seg.parenthesized || !seg.has_args {
         return Ok(out);
     }
     for &n in read(v.rows(seg.args), "a segment's arguments")? {
-        if let lf::GenericArg::AssocBound { args, .. } = read(lf::GenericArg::decode(n), "a generic argument")? {
+        if let lf::GenericArg::AssocBound { args, .. } =
+            read(lf::GenericArg::decode(n), "a generic argument")?
+        {
             if lifetimes_only(v, args)? {
                 out.push(args);
             }
@@ -547,7 +653,10 @@ pub(crate) fn nested_gats(v: &ZirBodyView<'_>, seg: &lf::Segment) -> Result<Vec<
 
 fn lifetimes_only(v: &ZirBodyView<'_>, args: lf::List) -> Result<bool, RegionsRefusal> {
     for &n in read(v.rows(args), "generic arguments")? {
-        if !matches!(read(lf::GenericArg::decode(n), "a generic argument")?, lf::GenericArg::Lifetime(_)) {
+        if !matches!(
+            read(lf::GenericArg::decode(n), "a generic argument")?,
+            lf::GenericArg::Lifetime(_)
+        ) {
             return Ok(false);
         }
     }
@@ -556,12 +665,18 @@ fn lifetimes_only(v: &ZirBodyView<'_>, args: lf::List) -> Result<bool, RegionsRe
 
 fn last_segment(v: &ZirBodyView<'_>, path: lf::TypeId) -> Result<lf::Segment, RegionsRefusal> {
     let lf::TypeRef::Path(p) = read(v.ty(path), "a bound's type")? else {
-        return Err(RegionsRefusal::Unsupported { what: "a bound that is no path", at: type_site(v, path)? });
+        return Err(RegionsRefusal::Unsupported {
+            what: "a bound that is no path",
+            at: type_site(v, path)?,
+        });
     };
     let path_ref = read(v.path(p), "a bound's path")?;
     let segs = read(v.segments(path_ref), "a bound's segments")?;
     let Some(&last) = segs.last() else {
-        return Err(RegionsRefusal::Unsupported { what: "a bound's path with no segment (a lang item's)", at: type_site(v, path)? });
+        return Err(RegionsRefusal::Unsupported {
+            what: "a bound's path with no segment (a lang item's)",
+            at: type_site(v, path)?,
+        });
     };
     read(lf::Segment::decode(last), "a bound's segment")
 }
@@ -596,7 +711,13 @@ pub(crate) trait Written {
     /// The slots of the type written at `t` in `v`, which the lowering made into `made`: exactly
     /// one per region slot of `made`, in `regions::each_slot_node` order (an alias expanded, a
     /// default filled in, as the type was made).
-    fn slots(&self, v: &ZirBodyView<'_>, t: lf::TypeId, made: PTy, out: &mut Vec<Slot>) -> Result<(), RegionsRefusal>;
+    fn slots(
+        &self,
+        v: &ZirBodyView<'_>,
+        t: lf::TypeId,
+        made: PTy,
+        out: &mut Vec<Slot>,
+    ) -> Result<(), RegionsRefusal>;
 }
 
 /// The [`Written`] of one head over L1a's walk: each written type a producer here reads,
@@ -637,18 +758,31 @@ impl Laid {
 
     /// `t`, made into `made` by a walk whose sink is `sink` (fresh for this type: its top
     /// fragment is `t`'s).
-    pub(crate) fn add(&mut self, t: lf::TypeId, made: PTy, sink: &super::types::RegionSink) -> Result<(), RegionsRefusal> {
+    pub(crate) fn add(
+        &mut self,
+        t: lf::TypeId,
+        made: PTy,
+        sink: &super::types::RegionSink,
+    ) -> Result<(), RegionsRefusal> {
         use super::types::SlotKind;
         if let Some(why) = sink.refused() {
             self.rows.push((t, Some(made), Err(why)));
             return Ok(());
         }
         let Some(&f) = sink.frags().last() else {
-            self.rows.push((t, Some(made), Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))));
+            self.rows.push((
+                t,
+                Some(made),
+                Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0))),
+            ));
             return Ok(());
         };
         if sink.frags().len() != 1 {
-            self.rows.push((t, Some(made), Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0)))));
+            self.rows.push((
+                t,
+                Some(made),
+                Err(RegionRefusal::not_laid(NotLaidWhy::Stack, Range::new(0, 0))),
+            ));
             return Ok(());
         }
         let saved = self.slots.len();
@@ -669,7 +803,10 @@ impl Laid {
                         match sink.elided_at(id) {
                             Some(at) => Slot::Elided(at),
                             None => {
-                                refusal = Some(RegionRefusal::not_laid(NotLaidWhy::ElidedOutput, Range::new(0, 0)));
+                                refusal = Some(RegionRefusal::not_laid(
+                                    NotLaidWhy::ElidedOutput,
+                                    Range::new(0, 0),
+                                ));
                                 break;
                             }
                         }
@@ -684,7 +821,8 @@ impl Laid {
                 // neither of those rules apply ... `'static`").
                 SlotKind::ObjectDefault(_) => Slot::Static,
                 SlotKind::Given(_) | SlotKind::Bound(_) => {
-                    refusal = Some(RegionRefusal::not_laid(NotLaidWhy::BoundVariable, Range::new(0, 0)));
+                    refusal =
+                        Some(RegionRefusal::not_laid(NotLaidWhy::BoundVariable, Range::new(0, 0)));
                     break;
                 }
             };
@@ -708,14 +846,25 @@ impl Laid {
 }
 
 impl Written for Laid {
-    fn slots(&self, _v: &ZirBodyView<'_>, t: lf::TypeId, made: PTy, out: &mut Vec<Slot>) -> Result<(), RegionsRefusal> {
-        let not_laid = RegionsRefusal::Walk(RegionRefusal::not_laid(NotLaidWhy::Unlisted, Range::new(0, 0)));
+    fn slots(
+        &self,
+        _v: &ZirBodyView<'_>,
+        t: lf::TypeId,
+        made: PTy,
+        out: &mut Vec<Slot>,
+    ) -> Result<(), RegionsRefusal> {
+        let not_laid =
+            RegionsRefusal::Walk(RegionRefusal::not_laid(NotLaidWhy::Unlisted, Range::new(0, 0)));
         // A type not listed is refused with why the listing stopped, when it did.
-        let (_, was, got) = *self.rows.iter().find(|r| r.0 == t).ok_or(self.unlisted.unwrap_or(not_laid))?;
+        let (_, was, got) =
+            *self.rows.iter().find(|r| r.0 == t).ok_or(self.unlisted.unwrap_or(not_laid))?;
         let (start, len) = got.map_err(RegionsRefusal::Walk)?;
         // The producer's type and the walk's must be one: else the slots are another type's.
         if was != Some(made) {
-            return Err(RegionsRefusal::Walk(RegionRefusal::not_laid(NotLaidWhy::OutOfStep, Range::new(0, 0))));
+            return Err(RegionsRefusal::Walk(RegionRefusal::not_laid(
+                NotLaidWhy::OutOfStep,
+                Range::new(0, 0),
+            )));
         }
         let end = start.checked_add(len).ok_or(not_laid)?;
         let start = usize::try_from(start).map_err(|_| not_laid)?;
@@ -730,7 +879,11 @@ impl Written for Laid {
 /// [`Written`]: each trait bound's `Self` when written and its last segment's type arguments
 /// (`Fn(..)` sugar's inputs too), each binding's term, each `T: 'a`'s `T` when written. Into
 /// `out`, each once.
-pub(crate) fn written_types(v: &ZirBodyView<'_>, preds: &Preds, out: &mut Vec<lf::TypeId>) -> Result<(), RegionsRefusal> {
+pub(crate) fn written_types(
+    v: &ZirBodyView<'_>,
+    preds: &Preds,
+    out: &mut Vec<lf::TypeId>,
+) -> Result<(), RegionsRefusal> {
     let add = |t: lf::TypeId, out: &mut Vec<lf::TypeId>| {
         if !out.contains(&t) {
             out.push(t);
@@ -745,7 +898,9 @@ pub(crate) fn written_types(v: &ZirBodyView<'_>, preds: &Preds, out: &mut Vec<lf
                 let seg = last_segment(v, bound)?;
                 if seg.has_args || seg.parenthesized {
                     for &n in read(v.rows(seg.args), "a bound's arguments")? {
-                        if let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")? {
+                        if let lf::GenericArg::Type(t) =
+                            read(lf::GenericArg::decode(n), "a generic argument")?
+                        {
                             add(t, out);
                         }
                     }
@@ -753,7 +908,11 @@ pub(crate) fn written_types(v: &ZirBodyView<'_>, preds: &Preds, out: &mut Vec<lf
             }
             Src::Binding { term: Some(t), .. } => add(t, out),
             Src::TypeOutlives { on: On::Written(t), .. } => add(t, out),
-            Src::Binding { term: None, .. } | Src::TypeOutlives { .. } | Src::RegionOutlives { .. } | Src::Derived | Src::Inherited { .. } => {}
+            Src::Binding { term: None, .. }
+            | Src::TypeOutlives { .. }
+            | Src::RegionOutlives { .. }
+            | Src::Derived
+            | Src::Inherited { .. } => {}
         }
     }
     Ok(())
@@ -762,8 +921,14 @@ pub(crate) fn written_types(v: &ZirBodyView<'_>, preds: &Preds, out: &mut Vec<lf
 /// Written types of non-higher-ranked `Param(p): Trait<...>` clauses of `preds`, collected for
 /// pre-laying local parameter bounds before laying the item's other types (e.g. `M::Visitor`
 /// under `where M: MakeOutput<Writer<'writer>, Out>`).
-pub(crate) fn param_bound_types(v: &ZirBodyView<'_>, tys: PTys<'_>, preds: &Preds, out: &mut Vec<lf::TypeId>) -> Result<(), RegionsRefusal> {
-    let mut seen = hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), *out.allocator());
+pub(crate) fn param_bound_types(
+    v: &ZirBodyView<'_>,
+    tys: PTys<'_>,
+    preds: &Preds,
+    out: &mut Vec<lf::TypeId>,
+) -> Result<(), RegionsRefusal> {
+    let mut seen =
+        hashbrown::HashSet::with_hasher_in(foldhash::fast::FixedState::default(), *out.allocator());
     for &t in out.iter() {
         seen.insert(t);
     }
@@ -788,7 +953,9 @@ pub(crate) fn param_bound_types(v: &ZirBodyView<'_>, tys: PTys<'_>, preds: &Pred
         let seg = last_segment(v, bound)?;
         if seg.has_args || seg.parenthesized {
             for &n in read(v.rows(seg.args), "a bound's arguments")? {
-                if let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")? {
+                if let lf::GenericArg::Type(t) =
+                    read(lf::GenericArg::decode(n), "a generic argument")?
+                {
                     add(t, out);
                 }
             }
@@ -799,12 +966,18 @@ pub(crate) fn param_bound_types(v: &ZirBodyView<'_>, tys: PTys<'_>, preds: &Pred
 
 /// The written types of an impl header that [`impl_header_regions`] reads: the self type, then the
 /// trait reference's type arguments.
-pub(crate) fn header_types(v: &ZirBodyView<'_>, self_written: lf::TypeId, trait_path: Option<lf::TypeId>, out: &mut Vec<lf::TypeId>) -> Result<(), RegionsRefusal> {
+pub(crate) fn header_types(
+    v: &ZirBodyView<'_>,
+    self_written: lf::TypeId,
+    trait_path: Option<lf::TypeId>,
+    out: &mut Vec<lf::TypeId>,
+) -> Result<(), RegionsRefusal> {
     out.push(self_written);
     if let Some(p) = trait_path {
         let seg = last_segment(v, p)?;
         for &n in read(v.rows(seg.args), "a trait reference's arguments")? {
-            if let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")? {
+            if let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")?
+            {
                 if !out.contains(&t) {
                     out.push(t);
                 }
@@ -821,7 +994,13 @@ pub(crate) trait SuperSlots {
     /// Maps `sub`'s own lifetime slots `sub_slots` along transitive supertrait edges to `sup`,
     /// pushing `sup`'s own lifetime slots onto `out`. Returns `true` iff a unique, unambiguous
     /// mapping exists (every supertrait path to `sup` agrees and contains no `SuperLifetime::Other`).
-    fn resolve(&self, sub: ItemKey, sup: ItemKey, sub_slots: &[Region], out: &mut Vec<Region>) -> bool;
+    fn resolve(
+        &self,
+        sub: ItemKey,
+        sup: ItemKey,
+        sub_slots: &[Region],
+        out: &mut Vec<Region>,
+    ) -> bool;
 }
 
 /// What a producer here reads.
@@ -836,7 +1015,6 @@ pub(crate) struct Cx<'c, 'n> {
     /// the head knows: its own opaque type (its captures), an associated type in its own bounds
     /// (its own lifetimes, `Param(0..)`).
     pub(crate) made: &'c [(PTy, &'c [Region])],
-
 }
 
 /// How a slot with no lifetime written is filled.
@@ -880,7 +1058,10 @@ fn elided(st: &mut St, mode: Elide, at: Range) -> Result<Region, RegionsRefusal>
         Elide::FreshLate => st.binder.fresh(),
         Elide::FreshParam => {
             let r = Region::Param(st.anon);
-            st.anon = st.anon.checked_add(1).ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
+            st.anon = st
+                .anon
+                .checked_add(1)
+                .ok_or(RegionError::LifetimePast { index: u32::MAX, count: u32::MAX })?;
             Ok(r)
         }
         Elide::Output(Some(r)) => Ok(r),
@@ -889,7 +1070,15 @@ fn elided(st: &mut St, mode: Elide, at: Range) -> Result<Region, RegionsRefusal>
 }
 
 /// The slots of the written type `t`, made into `made`, appended to `out`.
-fn written(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, mode: Elide, t: lf::TypeId, made: PTy, out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
+fn written(
+    cx: &Cx<'_, '_>,
+    tys: PTys<'_>,
+    st: &mut St,
+    mode: Elide,
+    t: lf::TypeId,
+    made: PTy,
+    out: &mut Vec<Region>,
+) -> Result<(), RegionsRefusal> {
     // The slots and the binder nodes (fn pointers, trait objects) of `made`, by the one walk:
     // the column's binders are numbered in its pre-order (regions.rs `Region::Late`), so the
     // types after this one start past ALL of its binder nodes, binding or not.
@@ -899,7 +1088,8 @@ fn written(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, mode: Elide, t: lf::Type
         Ok(())
     })?;
     if n == 0 {
-        st.next_binder = st.next_binder.checked_add(binders).ok_or(RegionError::Overflow { ty: made })?;
+        st.next_binder =
+            st.next_binder.checked_add(binders).ok_or(RegionError::Overflow { ty: made })?;
         return Ok(());
     }
     let mut raw: Vec<Slot> = Vec::new();
@@ -913,21 +1103,33 @@ fn written(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, mode: Elide, t: lf::Type
     for &s in raw.iter() {
         let r = match s {
             Slot::Static => Region::Static,
-            Slot::Named { name, at } => st.binder.find(name).or_else(|| cx.scope.find(name)).ok_or(RegionsRefusal::Undeclared { at })?,
+            Slot::Named { name, at } => st
+                .binder
+                .find(name)
+                .or_else(|| cx.scope.find(name))
+                .ok_or(RegionsRefusal::Undeclared { at })?,
             // In a return opaque's bounds a bound's elided argument (`-> impl Iterator<Item =
             // &u8>`) is the output rule's ([`Scope::with_elided`]); `Fn(..)` sugar's inputs and
             // output keep their own rules.
             Slot::Elided(at) => match (mode, cx.scope.elided) {
                 (Elide::Clause, Some(e)) => e.map_err(RegionsRefusal::Walk)?,
-                (Elide::Clause, None) | (Elide::Field | Elide::FreshLate | Elide::FreshParam | Elide::Output(_), _) => elided(st, mode, at)?,
+                (Elide::Clause, None)
+                | (Elide::Field | Elide::FreshLate | Elide::FreshParam | Elide::Output(_), _) => {
+                    elided(st, mode, at)?
+                }
             },
             Slot::Inner(Region::Late { binder, var }) => {
                 deepest = Some(deepest.map_or(binder, |d| d.max(binder)));
-                let binder = binder.checked_add(st.next_binder).ok_or(RegionError::Overflow { ty: made })?;
+                let binder =
+                    binder.checked_add(st.next_binder).ok_or(RegionError::Overflow { ty: made })?;
                 Region::Late { binder, var }
             }
             Slot::Inner(r) => r,
-            Slot::SameAs(j) => *out.as_slice().get(base..).and_then(|prior| prior.get(usize::try_from(j).ok()?)).ok_or(RegionError::Length { ty: made, want: n, got })?,
+            Slot::SameAs(j) => *out
+                .as_slice()
+                .get(base..)
+                .and_then(|prior| prior.get(usize::try_from(j).ok()?))
+                .ok_or(RegionError::Length { ty: made, want: n, got })?,
         };
         out.push(r);
     }
@@ -938,13 +1140,20 @@ fn written(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, mode: Elide, t: lf::Type
             return Err(RegionsRefusal::InnerBinder { binder: d, binders });
         }
     }
-    st.next_binder = st.next_binder.checked_add(binders).ok_or(RegionError::Overflow { ty: made })?;
+    st.next_binder =
+        st.next_binder.checked_add(binders).ok_or(RegionError::Overflow { ty: made })?;
     Ok(())
 }
 
 /// The slots of a type made with no text: none, or the head's own ([`Cx::made`]); any other is
 /// refused (`nth` the clause it is in).
-fn made(cx: &Cx<'_, '_>, tys: PTys<'_>, ty: PTy, nth: u32, out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
+fn made(
+    cx: &Cx<'_, '_>,
+    tys: PTys<'_>,
+    ty: PTy,
+    nth: u32,
+    out: &mut Vec<Region>,
+) -> Result<(), RegionsRefusal> {
     let n = slot_count(tys, ty, cx.facts)?;
     if n == 0 {
         return Ok(());
@@ -962,7 +1171,12 @@ fn intern(tys: &mut PortableTys<'_>, n: PNode) -> Result<PTy, RegionsRefusal> {
     tys.intern(n).map_err(|_| RegionsRefusal::Table)
 }
 
-fn lay(cx: &Cx<'_, '_>, tys: &PTys<'_>, ty: PTy, slots: &[Region]) -> Result<RegionCol, RegionsRefusal> {
+fn lay(
+    cx: &Cx<'_, '_>,
+    tys: &PTys<'_>,
+    ty: PTy,
+    slots: &[Region],
+) -> Result<RegionCol, RegionsRefusal> {
     Ok(RegionCol::lay(tys, ty, cx.facts, slots)?)
 }
 
@@ -992,26 +1206,53 @@ struct Parts {
 
 /// The column of `on`, the clause's `Self` (made into `self_ty`), appended to `out`.
 #[expect(clippy::too_many_arguments, reason = "the clause, its Self, and the column it goes in")]
-fn self_col(cx: &Cx<'_, '_>, tys: PTys<'_>, st: &mut St, nth: u32, on: On, self_ty: PTy, parts: &[Option<Parts>], out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
+fn self_col(
+    cx: &Cx<'_, '_>,
+    tys: PTys<'_>,
+    st: &mut St,
+    nth: u32,
+    on: On,
+    self_ty: PTy,
+    parts: &[Option<Parts>],
+    out: &mut Vec<Region>,
+) -> Result<(), RegionsRefusal> {
     match on {
         On::Written(t) => written(cx, tys, st, Elide::Clause, t, self_ty, out),
         On::Made => made(cx, tys, self_ty, nth, out),
         On::Nested { of, gat } => {
-            let parent = parts.get(usize::try_from(of).map_err(|_| RegionsRefusal::Unaligned { nth })?).and_then(Option::as_ref).ok_or(RegionsRefusal::Unaligned { nth })?;
+            let parent = parts
+                .get(usize::try_from(of).map_err(|_| RegionsRefusal::Unaligned { nth })?)
+                .and_then(Option::as_ref)
+                .ok_or(RegionsRefusal::Unaligned { nth })?;
             let &PNode::Alias { trait_: owner, args: oargs, .. } = tys.region_node(self_ty)? else {
                 return Err(RegionsRefusal::Unaligned { nth });
             };
-            let same = owner == parent.trait_ && tys.region_list(oargs)? == tys.region_list(parent.args)?;
+            let same = owner == parent.trait_
+                && tys.region_list(oargs)? == tys.region_list(parent.args)?;
             if same {
-                out.extend_from_slice(parent.slots.as_slice().get(..parent.own).ok_or(RegionsRefusal::Unaligned { nth })?);
+                out.extend_from_slice(
+                    parent
+                        .slots
+                        .as_slice()
+                        .get(..parent.own)
+                        .ok_or(RegionsRefusal::Unaligned { nth })?,
+                );
             }
             for &n in read(cx.v.rows(gat), "an associated type bound's arguments")? {
-                if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
+                if let lf::GenericArg::Lifetime(l) =
+                    read(lf::GenericArg::decode(n), "a generic argument")?
+                {
                     out.push(clause_name(cx, st, l)?);
                 }
             }
             if same {
-                out.extend_from_slice(parent.slots.as_slice().get(parent.own..).ok_or(RegionsRefusal::Unaligned { nth })?);
+                out.extend_from_slice(
+                    parent
+                        .slots
+                        .as_slice()
+                        .get(parent.own..)
+                        .ok_or(RegionsRefusal::Unaligned { nth })?,
+                );
             } else {
                 for &a in tys.region_list(oargs)? {
                     made(cx, tys, a, nth, out)?;
@@ -1049,14 +1290,20 @@ fn trait_clause(
     let mut lts = 0u32;
     if !seg.parenthesized {
         for &n in read(v.rows(seg.args), "a bound's arguments")? {
-            if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
+            if let lf::GenericArg::Lifetime(l) =
+                read(lf::GenericArg::decode(n), "a generic argument")?
+            {
                 out.push(clause_name(cx, &st, l)?);
                 lts += 1;
             }
         }
     }
     if lts != own_n {
-        return Err(if lts == 0 { RegionsRefusal::Missing { at } } else { RegionsRefusal::LifetimeArgs { at, want: own_n, got: lts } });
+        return Err(if lts == 0 {
+            RegionsRefusal::Missing { at }
+        } else {
+            RegionsRefusal::LifetimeArgs { at, want: own_n, got: lts }
+        });
     }
     let own = out.len();
     let Some(&self_ty) = list.first() else { return Err(RegionsRefusal::Unaligned { nth }) };
@@ -1067,12 +1314,15 @@ fn trait_clause(
     if seg.parenthesized {
         // `Fn(A, B) -> C`: the one argument is the tuple of the inputs (preds.rs `segment_args`).
         let &tuple = list.get(1).ok_or(RegionsRefusal::Unaligned { nth })?;
-        let &PNode::Tuple(l) = view.region_node(tuple)? else { return Err(RegionsRefusal::Unaligned { nth }) };
+        let &PNode::Tuple(l) = view.region_node(tuple)? else {
+            return Err(RegionsRefusal::Unaligned { nth });
+        };
         let kids = view.region_list(l)?;
         let start = out.len();
         let mut j = 0usize;
         for &n in read(v.rows(seg.args), "a bound's inputs")? {
-            let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")? else {
+            let lf::GenericArg::Type(t) = read(lf::GenericArg::decode(n), "a generic argument")?
+            else {
                 return Err(RegionsRefusal::Unaligned { nth });
             };
             let &made_ty = kids.get(j).ok_or(RegionsRefusal::Unaligned { nth })?;
@@ -1099,7 +1349,10 @@ fn trait_clause(
                     }
                     k += 1;
                 }
-                lf::GenericArg::Lifetime(_) | lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocBound { .. } | lf::GenericArg::AssocConst { .. } => {}
+                lf::GenericArg::Lifetime(_)
+                | lf::GenericArg::AssocType { .. }
+                | lf::GenericArg::AssocBound { .. }
+                | lf::GenericArg::AssocConst { .. } => {}
             }
         }
     }
@@ -1108,7 +1361,9 @@ fn trait_clause(
     // regions; any other is refused by name.
     for &d in list.get(1 + k..).ok_or(RegionsRefusal::Unaligned { nth })? {
         if d == self_ty {
-            let copy: Vec<Region> = <[_]>::to_vec(out.as_slice().get(own..self_end).ok_or(RegionsRefusal::Unaligned { nth })?);
+            let copy: Vec<Region> = <[_]>::to_vec(
+                out.as_slice().get(own..self_end).ok_or(RegionsRefusal::Unaligned { nth })?,
+            );
             out.extend_from_slice(&copy);
         } else {
             made(cx, view, d, nth, &mut out)?;
@@ -1138,7 +1393,8 @@ fn binding(
     // The owner's lifetimes are the bound's when the owner is the bound's trait at the same
     // arguments; else (`Choice<'a, Error = E>` where `Choice<'a>: Decode<'a>` declares `type Error`)
     // resolve the supertrait's lifetime slots from `parent.trait_` via `cx.supers`.
-    let same = owner == parent.trait_ && view.region_list(oargs)? == view.region_list(parent.args)?;
+    let same =
+        owner == parent.trait_ && view.region_list(oargs)? == view.region_list(parent.args)?;
     if same {
         if let Some(own_slots) = parent.slots.as_slice().get(..parent.own) {
             out.extend_from_slice(own_slots);
@@ -1148,8 +1404,12 @@ fn binding(
             if owner_own > 0 {
                 if let Some(parent_own_slots) = parent.slots.as_slice().get(..parent.own) {
                     let lo = out.len();
-                    let want_own = usize::try_from(owner_own)
-                        .map_err(|_| RegionsRefusal::Region(RegionError::LifetimePast { index: owner_own, count: owner_own }))?;
+                    let want_own = usize::try_from(owner_own).map_err(|_| {
+                        RegionsRefusal::Region(RegionError::LifetimePast {
+                            index: owner_own,
+                            count: owner_own,
+                        })
+                    })?;
                     if !supers.resolve(parent.trait_, owner, parent_own_slots, &mut out)
                         || out.len().saturating_sub(lo) != want_own
                     {
@@ -1160,7 +1420,8 @@ fn binding(
         }
     }
     for &n in read(cx.v.rows(gat), "a binding's arguments")? {
-        if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
+        if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")?
+        {
             out.push(clause_name(cx, &st, l)?);
         }
     }
@@ -1181,8 +1442,9 @@ fn binding(
             for (idx, &a) in oargs_list.iter().enumerate() {
                 if idx == 0 && parent_args.first() == Some(&a) {
                     let n = slot_count(view, a, cx.facts)?;
-                    let n_usize = usize::try_from(n)
-                        .map_err(|_| RegionsRefusal::Region(RegionError::LifetimePast { index: n, count: n }))?;
+                    let n_usize = usize::try_from(n).map_err(|_| {
+                        RegionsRefusal::Region(RegionError::LifetimePast { index: n, count: n })
+                    })?;
                     if let Some(end) = parent.own.checked_add(n_usize) {
                         if let Some(self_slots) = parent.slots.as_slice().get(parent.own..end) {
                             out.extend_from_slice(self_slots);
@@ -1199,7 +1461,11 @@ fn binding(
             let mode = match parent.inputs {
                 // The Reference, "Lifetime elision", "Function elision rules", as for a fn
                 // pointer: exactly one lifetime position among the inputs is the output's.
-                Some((s, e)) => Elide::Output(if e - s == 1 { parent.slots.as_slice().get(s).copied() } else { None }),
+                Some((s, e)) => Elide::Output(if e - s == 1 {
+                    parent.slots.as_slice().get(s).copied()
+                } else {
+                    None
+                }),
                 None => Elide::Clause,
             };
             written(cx, view, &mut st, mode, t, term, &mut out)?;
@@ -1224,9 +1490,18 @@ fn binding(
 /// clause into `head.outlives` (`'a: 'b` into `head.params` too). `container` is the regions of
 /// the container a member inherits clauses from. `head.params` must already have the item's
 /// count.
-pub(crate) fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, container: Option<&HeadRegions>, head: &mut HeadRegions) -> Result<(), RegionsRefusal> {
+pub(crate) fn fill_clauses(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    preds: &Preds,
+    container: Option<&HeadRegions>,
+    head: &mut HeadRegions,
+) -> Result<(), RegionsRefusal> {
     if preds.sources.len() != preds.clauses.len() {
-        return Err(RegionsRefusal::Sources { clauses: index(preds.clauses.len())?, sources: index(preds.sources.len())? });
+        return Err(RegionsRefusal::Sources {
+            clauses: index(preds.clauses.len())?,
+            sources: index(preds.sources.len())?,
+        });
     }
     // Sources the clauses' maker could not read as written (preds.rs `Preds::regions_gap`).
     if let Some(why) = preds.regions_gap {
@@ -1236,16 +1511,28 @@ pub(crate) fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &P
     for (i, (&c, &src)) in preds.clauses.iter().zip(preds.sources.iter()).enumerate() {
         let nth = index(i)?;
         match c {
-            PClause::TypeOutlives { region, .. } => head.outlives.push(Outlives::Type { clause: nth, region }),
+            PClause::TypeOutlives { region, .. } => {
+                head.outlives.push(Outlives::Type { clause: nth, region })
+            }
             PClause::RegionOutlives { long, short } => {
                 head.outlives.push(Outlives::Region { long, short });
                 head.params.add_outlives(long, short)?;
             }
-            PClause::Trait { .. } | PClause::Projection { .. } | PClause::Const { .. } | PClause::ForFields { .. } | PClause::RowLacks { .. } => {}
+            PClause::Trait { .. }
+            | PClause::Projection { .. }
+            | PClause::Const { .. }
+            | PClause::ForFields { .. }
+            | PClause::RowLacks { .. } => {}
         }
         let mut part = None;
         let laid = match (c, src) {
-            (PClause::Const { .. } | PClause::RegionOutlives { .. } | PClause::ForFields { .. } | PClause::RowLacks { .. }, _) => None,
+            (
+                PClause::Const { .. }
+                | PClause::RegionOutlives { .. }
+                | PClause::ForFields { .. }
+                | PClause::RowLacks { .. },
+                _,
+            ) => None,
             (_, Src::Inherited { nth: k }) => {
                 // The container's columns were filled by this same function (or
                 // `trait_inherited`): a trait, projection or type-outlives clause there with no
@@ -1253,20 +1540,31 @@ pub(crate) fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &P
                 // container at all is refused.
                 let h = container.ok_or(RegionsRefusal::Inherited { nth: k })?;
                 match h.clauses.iter().find(|r| r.nth == k) {
-                    Some(from) => Some((lay(cx, &tys.view(), from.col.ty(), from.col.as_slice())?, from.binders)),
+                    Some(from) => Some((
+                        lay(cx, &tys.view(), from.col.ty(), from.col.as_slice())?,
+                        from.binders,
+                    )),
                     None => None,
                 }
             }
             // No column (see above `fill_clauses`).
             (_, Src::Derived) => None,
             (PClause::Trait { trait_, args }, Src::Trait { on, bound, binders }) => {
-                let (col, p) = trait_clause(cx, tys, nth, trait_, args, on, bound, binders, &parts)?;
+                let (col, p) =
+                    trait_clause(cx, tys, nth, trait_, args, on, bound, binders, &parts)?;
                 let vars = p.binder.vars;
                 part = Some(p);
                 Some((col, vars))
             }
-            (PClause::Projection { trait_, args, name, term }, Src::Binding { of, term: written_term, gat }) => {
-                let parent = parts.as_slice().get(usize::try_from(of).map_err(|_| RegionsRefusal::Unaligned { nth })?).and_then(Option::as_ref).ok_or(RegionsRefusal::Unaligned { nth })?;
+            (
+                PClause::Projection { trait_, args, name, term },
+                Src::Binding { of, term: written_term, gat },
+            ) => {
+                let parent = parts
+                    .as_slice()
+                    .get(usize::try_from(of).map_err(|_| RegionsRefusal::Unaligned { nth })?)
+                    .and_then(Option::as_ref)
+                    .ok_or(RegionsRefusal::Unaligned { nth })?;
                 Some(binding(cx, tys, nth, (trait_, args, name, term), parent, written_term, gat)?)
             }
             (PClause::TypeOutlives { ty, .. }, Src::TypeOutlives { on, binders, .. }) => {
@@ -1276,9 +1574,18 @@ pub(crate) fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &P
                 self_col(cx, view, &mut st, nth, on, ty, &parts, &mut out)?;
                 Some((lay(cx, &view, ty, &out)?, st.binder.vars))
             }
-            (PClause::Trait { .. }, Src::Binding { .. } | Src::TypeOutlives { .. } | Src::RegionOutlives { .. })
-            | (PClause::Projection { .. }, Src::Trait { .. } | Src::TypeOutlives { .. } | Src::RegionOutlives { .. })
-            | (PClause::TypeOutlives { .. }, Src::Trait { .. } | Src::Binding { .. } | Src::RegionOutlives { .. }) => return Err(RegionsRefusal::Unaligned { nth }),
+            (
+                PClause::Trait { .. },
+                Src::Binding { .. } | Src::TypeOutlives { .. } | Src::RegionOutlives { .. },
+            )
+            | (
+                PClause::Projection { .. },
+                Src::Trait { .. } | Src::TypeOutlives { .. } | Src::RegionOutlives { .. },
+            )
+            | (
+                PClause::TypeOutlives { .. },
+                Src::Trait { .. } | Src::Binding { .. } | Src::RegionOutlives { .. },
+            ) => return Err(RegionsRefusal::Unaligned { nth }),
         };
         if let Some((col, binders)) = laid {
             head.clauses.push(ClauseRegions { nth, binders, col });
@@ -1291,7 +1598,12 @@ pub(crate) fn fill_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &P
 /// Pre-lays non-higher-ranked `Param(p): Trait<...>` clauses from `preds` into `out`. Any clause
 /// whose bound type itself cannot yet be laid (e.g. chained projections) is skipped here and
 /// handled by the full [`fill_clauses`] pass.
-pub(crate) fn param_bound_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, out: &mut Vec<ClauseRegions>) {
+pub(crate) fn param_bound_clauses(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    preds: &Preds,
+    out: &mut Vec<ClauseRegions>,
+) {
     if preds.sources.len() != preds.clauses.len() || preds.regions_gap.is_some() {
         return;
     }
@@ -1316,7 +1628,13 @@ pub(crate) fn param_bound_clauses(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, pr
 
 /// A head with only clauses (a trait's, an associated type's or const's, a type alias's): `count`
 /// lifetime parameters, all early-bound, its clauses' columns and outlives.
-pub(crate) fn clause_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, count: u32, container: Option<&HeadRegions>) -> Result<HeadRegions, RegionsRefusal> {
+pub(crate) fn clause_regions(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    preds: &Preds,
+    count: u32,
+    container: Option<&HeadRegions>,
+) -> Result<HeadRegions, RegionsRefusal> {
     let mut head = HeadRegions::new_in(LifetimeParams::new_in(count));
     fill_clauses(cx, tys, preds, container, &mut head)?;
     Ok(head)
@@ -1328,26 +1646,46 @@ pub(crate) fn clause_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: 
 /// of `trait_head`'s clause columns one place later, then `after` (an implied sizedness of
 /// `Self`, made with no text: [`Src::Derived`], so no column, only its place). Its count is the
 /// trait's.
-pub(crate) fn trait_inherited(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, self_clause: PClause, trait_head: &HeadRegions, own_clauses: u32, after: &[PClause]) -> Result<HeadRegions, RegionsRefusal> {
+pub(crate) fn trait_inherited(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    self_clause: PClause,
+    trait_head: &HeadRegions,
+    own_clauses: u32,
+    after: &[PClause],
+) -> Result<HeadRegions, RegionsRefusal> {
     let count = trait_head.params.count();
     let mut head = HeadRegions::new_in(LifetimeParams::new_in(count));
-    let PClause::Trait { trait_, args } = self_clause else { return Err(RegionsRefusal::Unaligned { nth: 0 }) };
+    let PClause::Trait { trait_, args } = self_clause else {
+        return Err(RegionsRefusal::Unaligned { nth: 0 });
+    };
     let node_ty = intern(tys, PNode::ExTrait(trait_, args))?;
     let mut own: Vec<Region> = Vec::new();
     for i in 0..count {
         own.push(Region::Param(i));
     }
-    head.clauses.push(ClauseRegions { nth: 0, binders: 0, col: lay(cx, &tys.view(), node_ty, &own)? });
+    head.clauses.push(ClauseRegions {
+        nth: 0,
+        binders: 0,
+        col: lay(cx, &tys.view(), node_ty, &own)?,
+    });
     for c in trait_head.clauses.iter() {
         if c.nth >= own_clauses {
             return Err(RegionsRefusal::Unaligned { nth: c.nth });
         }
-        head.clauses.push(ClauseRegions { nth: c.nth + 1, binders: c.binders, col: lay(cx, &tys.view(), c.col.ty(), c.col.as_slice())? });
+        head.clauses.push(ClauseRegions {
+            nth: c.nth + 1,
+            binders: c.binders,
+            col: lay(cx, &tys.view(), c.col.ty(), c.col.as_slice())?,
+        });
     }
     // `after` sits after every clause of the trait, columned or not (`'a: 'b` and `where const`
     // have none): the caller's `inherited[1 + own_clauses + j]`. Each is derived, so it has no
     // column (above `fill_clauses`); only its numbering is checked.
-    index(after.len())?.checked_add(1).and_then(|n| n.checked_add(own_clauses)).ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })?;
+    index(after.len())?
+        .checked_add(1)
+        .and_then(|n| n.checked_add(own_clauses))
+        .ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })?;
     Ok(head)
 }
 
@@ -1366,7 +1704,12 @@ pub(crate) struct FieldAt {
 /// An ADT's regions: its lifetime parameters (its own, all early-bound: [`Cx::scope`]), its
 /// clauses, and one column per field (`fields` in strict (variant, field) order). A field's
 /// elided lifetime is E0106 (`struct S { x: &u8 }`); an object default is the sink's.
-pub(crate) fn adt_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, fields: &[FieldAt]) -> Result<HeadRegions, RegionsRefusal> {
+pub(crate) fn adt_regions(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    preds: &Preds,
+    fields: &[FieldAt],
+) -> Result<HeadRegions, RegionsRefusal> {
     let mut head = clause_regions(cx, tys, preds, cx.scope.params(), None)?;
     let view = tys.view();
     let mut last: Option<(u32, u32)> = None;
@@ -1414,10 +1757,22 @@ pub(crate) struct ImplAt {
 /// `type X = ..;` values as in its members, so those are walked after it, given it, and
 /// filed into this head by the caller ([`fill_clauses`], [`file_impl_assoc`]; heads.rs
 /// `impl_`). `cx.written` is the header types' walk ([`header_types`]).
-pub(crate) fn impl_header_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, at: ImplAt) -> Result<HeadRegions, RegionsRefusal> {
+pub(crate) fn impl_header_regions(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    at: ImplAt,
+) -> Result<HeadRegions, RegionsRefusal> {
     let mut st = St { binder: ClauseBinder::none(), anon: cx.scope.params(), next_binder: 0 };
     let mut self_slots: Vec<Region> = Vec::new();
-    written(cx, tys.view(), &mut st, Elide::FreshParam, at.self_written, at.self_ty, &mut self_slots)?;
+    written(
+        cx,
+        tys.view(),
+        &mut st,
+        Elide::FreshParam,
+        at.self_written,
+        at.self_ty,
+        &mut self_slots,
+    )?;
     let trait_slots = match at.trait_ref {
         Some(tr) => Some(header_trait(cx, tys, &mut st, tr, at.self_ty, &self_slots)?),
         None => None,
@@ -1435,7 +1790,14 @@ pub(crate) fn impl_header_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, at
 
 /// The trait reference's node and slots: the trait's own lifetime arguments (each elided one
 /// fresh), `Self`'s (the self type's), then each written argument's, then the defaults'.
-fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: TraitRef, self_ty: PTy, self_slots: &[Region]) -> Result<(PTy, Vec<Region>), RegionsRefusal> {
+fn header_trait(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    st: &mut St,
+    tr: TraitRef,
+    self_ty: PTy,
+    self_slots: &[Region],
+) -> Result<(PTy, Vec<Region>), RegionsRefusal> {
     let v = cx.v;
     let node = PNode::ExTrait(tr.trait_, tr.args);
     let node_ty = intern(tys, node)?;
@@ -1450,7 +1812,8 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
     let mut out: Vec<Region> = Vec::new();
     let mut lts = 0u32;
     for &n in read(v.rows(seg.args), "a trait reference's arguments")? {
-        if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")? {
+        if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(n), "a generic argument")?
+        {
             let r = match named(v, cx.scope, &st.binder, l)? {
                 Named::Is(r) => r,
                 Named::Underscore(at) => elided(st, Elide::FreshParam, at)?,
@@ -1477,18 +1840,23 @@ fn header_trait(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, st: &mut St, tr: Tra
         for &n in read(v.rows(seg.args), "a trait reference's arguments")? {
             match read(lf::GenericArg::decode(n), "a generic argument")? {
                 lf::GenericArg::Type(t) => {
-                    let &made_ty = list.get(1 + k).ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })?;
+                    let &made_ty =
+                        list.get(1 + k).ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })?;
                     written(cx, view, st, Elide::FreshParam, t, made_ty, &mut out)?;
                     k += 1;
                 }
                 lf::GenericArg::Const(_) => {
-                    let &made_ty = list.get(1 + k).ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })?;
+                    let &made_ty =
+                        list.get(1 + k).ok_or(RegionsRefusal::Unaligned { nth: u32::MAX })?;
                     if slot_count(view, made_ty, cx.facts)? != 0 {
                         return Err(RegionsRefusal::Unaligned { nth: u32::MAX });
                     }
                     k += 1;
                 }
-                lf::GenericArg::Lifetime(_) | lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocBound { .. } | lf::GenericArg::AssocConst { .. } => {}
+                lf::GenericArg::Lifetime(_)
+                | lf::GenericArg::AssocType { .. }
+                | lf::GenericArg::AssocBound { .. }
+                | lf::GenericArg::AssocConst { .. } => {}
             }
         }
     }
@@ -1519,7 +1887,11 @@ pub(crate) struct AssocAt {
 /// field's is (E0106; `'_` there is rustc's E0637, the same slot: [`Slot::Elided`]); a name the
 /// impl does not declare is E0261. A trait object's default bound there is `'static` (the
 /// walk's `ObjectDefault`, [`Laid::add`]).
-pub(crate) fn impl_assoc(cx: &Cx<'_, '_>, tys: PTys<'_>, at: AssocAt) -> Result<(blaze_typeck::Name, RegionCol), RegionsRefusal> {
+pub(crate) fn impl_assoc(
+    cx: &Cx<'_, '_>,
+    tys: PTys<'_>,
+    at: AssocAt,
+) -> Result<(blaze_typeck::Name, RegionCol), RegionsRefusal> {
     let mut st = St::plain();
     let mut out: Vec<Region> = Vec::new();
     written(cx, tys, &mut st, Elide::Field, at.written, at.ty, &mut out)?;
@@ -1528,7 +1900,11 @@ pub(crate) fn impl_assoc(cx: &Cx<'_, '_>, tys: PTys<'_>, at: AssocAt) -> Result<
 
 /// `col` into `head`'s associated type columns, kept in strict name order (the head record's
 /// one order, rule 25); a name filed twice is E0201.
-pub(crate) fn file_impl_assoc(head: &mut HeadRegions, name: blaze_typeck::Name, col: RegionCol) -> Result<(), RegionsRefusal> {
+pub(crate) fn file_impl_assoc(
+    head: &mut HeadRegions,
+    name: blaze_typeck::Name,
+    col: RegionCol,
+) -> Result<(), RegionsRefusal> {
     match head.impl_assoc.binary_search_by(|e| e.0.cmp(&name)) {
         Ok(_) => Err(RegionsRefusal::AssocTwice { name }),
         Err(i) => {
@@ -1557,8 +1933,16 @@ pub(crate) enum Capture {
 impl Capture {
     #[cfg(test)]
     /// The rule for an opaque type of a fn written in `edition`.
-    pub(crate) fn rule(edition: Edition, in_trait_or_trait_impl: bool, async_future: bool) -> Capture {
-        if async_future || in_trait_or_trait_impl || matches!(edition, Edition::E2024) { Capture::All } else { Capture::Named }
+    pub(crate) fn rule(
+        edition: Edition,
+        in_trait_or_trait_impl: bool,
+        async_future: bool,
+    ) -> Capture {
+        if async_future || in_trait_or_trait_impl || matches!(edition, Edition::E2024) {
+            Capture::All
+        } else {
+            Capture::Named
+        }
     }
 }
 
@@ -1570,15 +1954,29 @@ impl Capture {
 /// the fn's signature column. It reads only the text (`v`), the fn's names (`scope`) and the
 /// allocator, so a fn's head asks it before the signature's column is laid (heads.rs
 /// `fn_head`, the opaques' captures) as well as after (`opaque_filed`).
-#[expect(clippy::too_many_arguments, reason = "the opaque's text and names, its rule, and the out list")]
-pub(crate) fn captures(v: &ZirBodyView<'_>, scope: &Scope, bounds: Option<lf::TypeId>, rule: Capture, count: u32, output_elided: Option<Region>, out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the opaque's text and names, its rule, and the out list"
+)]
+pub(crate) fn captures(
+    v: &ZirBodyView<'_>,
+    scope: &Scope,
+    bounds: Option<lf::TypeId>,
+    rule: Capture,
+    count: u32,
+    output_elided: Option<Region>,
+    out: &mut Vec<Region>,
+) -> Result<(), RegionsRefusal> {
     let alloc = std::alloc::Global;
 
     let start = out.len();
     let list = match bounds {
         Some(t) => {
             let lf::TypeRef::Impl(l) = read(v.ty(t), "an opaque type")? else {
-                return Err(RegionsRefusal::Unsupported { what: "an opaque type that is no `impl Trait`", at: type_site(v, t)? });
+                return Err(RegionsRefusal::Unsupported {
+                    what: "an opaque type that is no `impl Trait`",
+                    at: type_site(v, t)?,
+                });
             };
             Some(l)
         }
@@ -1599,7 +1997,10 @@ pub(crate) fn captures(v: &ZirBodyView<'_>, scope: &Scope, bounds: Option<lf::Ty
                 }
                 match named(v, scope, &none, name)? {
                     Named::Is(Region::Static) => {
-                        return Err(RegionsRefusal::Unsupported { what: "`'static` in `use<..>`", at: name_site(v, name)? });
+                        return Err(RegionsRefusal::Unsupported {
+                            what: "`'static` in `use<..>`",
+                            at: name_site(v, name)?,
+                        });
                     }
                     Named::Is(r) => out.push(r),
                     Named::Underscore(at) => out.push(elided_at(at)?),
@@ -1616,7 +2017,10 @@ pub(crate) fn captures(v: &ZirBodyView<'_>, scope: &Scope, bounds: Option<lf::Ty
             }
             (Capture::Named, Some(l)) => named_in_bounds((v, scope, alloc), l, output_elided, out)?,
             (Capture::Named, None) => {
-                return Err(RegionsRefusal::Unsupported { what: "an opaque type with no text under the named-lifetimes capture rule", at: Range::new(0, 0) });
+                return Err(RegionsRefusal::Unsupported {
+                    what: "an opaque type with no text under the named-lifetimes capture rule",
+                    at: Range::new(0, 0),
+                });
             }
         }
     }
@@ -1640,7 +2044,12 @@ pub(crate) fn captures(v: &ZirBodyView<'_>, scope: &Scope, bounds: Option<lf::Ty
 /// What the bounds of an `impl ..` name, pre-2024: each lifetime written in them that the
 /// scope declares (not one their own `for<..>` binds), and the elided output lifetime for a
 /// `'_` or a `&` with none outside a fn pointer.
-fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global), bounds: lf::List, output_elided: Option<Region>, out: &mut Vec<Region>) -> Result<(), RegionsRefusal> {
+fn named_in_bounds(
+    (v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global),
+    bounds: lf::List,
+    output_elided: Option<Region>,
+    out: &mut Vec<Region>,
+) -> Result<(), RegionsRefusal> {
     let none = ClauseBinder::none();
     // The names `for<..>` binds anywhere in the bounds (a lifetime name may not shadow one in
     // scope: E0496), so those are not captured.
@@ -1653,7 +2062,10 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
     let mut todo: Vec<Work> = Vec::new();
     todo.push(Work::Bounds(bounds));
     let mut steps = 0u32;
-    let note = |n: lf::NameIdx, bound_here: &[u64], out: &mut Vec<Region>| -> Result<(), RegionsRefusal> {
+    let note = |n: lf::NameIdx,
+                bound_here: &[u64],
+                out: &mut Vec<Region>|
+     -> Result<(), RegionsRefusal> {
         let text = read(v.name_text(n), "a lifetime's text")?;
         if text == "'static" {
             return Ok(());
@@ -1674,7 +2086,9 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
     };
     let binder_names = |list: lf::List, into: &mut Vec<u64>| -> Result<(), RegionsRefusal> {
         for &n in read(v.rows(list), "a `for<..>` binder")? {
-            if let lf::GenericParam::Lifetime { name, .. } = read(lf::GenericParam::decode(n), "a binder's parameter")? {
+            if let lf::GenericParam::Lifetime { name, .. } =
+                read(lf::GenericParam::decode(n), "a binder's parameter")?
+            {
                 into.push(read(v.name(name), "a binder's lifetime name")?);
             }
         }
@@ -1683,7 +2097,10 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
     while let Some(w) = todo.pop() {
         steps += 1;
         if steps > MOST_CAPTURE_STEPS {
-            return Err(RegionsRefusal::Unsupported { what: "an opaque type's bounds past 4096 nodes", at: Range::new(0, 0) });
+            return Err(RegionsRefusal::Unsupported {
+                what: "an opaque type's bounds past 4096 nodes",
+                at: Range::new(0, 0),
+            });
         }
         match w {
             Work::Bounds(l) => {
@@ -1706,13 +2123,20 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
                         // An elided lifetime of a fn pointer's input or output is the fn
                         // pointer's own (late); elsewhere in return position it is the output's.
                         None if in_fn => {}
-                        None => out.push(output_elided.ok_or(RegionsRefusal::Missing { at: type_site(v, t)? })?),
+                        None => out.push(
+                            output_elided
+                                .ok_or(RegionsRefusal::Missing { at: type_site(v, t)? })?,
+                        ),
                     }
                     todo.push(Work::Ty(inner, in_fn));
                 }
-                lf::TypeRef::Ptr { inner, .. } | lf::TypeRef::Slice(inner) | lf::TypeRef::InRegion { ty: inner, .. } => todo.push(Work::Ty(inner, in_fn)),
+                lf::TypeRef::Ptr { inner, .. }
+                | lf::TypeRef::Slice(inner)
+                | lf::TypeRef::InRegion { ty: inner, .. } => todo.push(Work::Ty(inner, in_fn)),
                 lf::TypeRef::Array { elem, .. } => todo.push(Work::Ty(elem, in_fn)),
-                lf::TypeRef::Pat { base, .. } | lf::TypeRef::Refined { base, .. } => todo.push(Work::Ty(base, in_fn)),
+                lf::TypeRef::Pat { base, .. } | lf::TypeRef::Refined { base, .. } => {
+                    todo.push(Work::Ty(base, in_fn))
+                }
                 lf::TypeRef::Record(fields) => {
                     for &n in read(v.rows(fields), "a record's fields")? {
                         let f = read(lf::Field::decode(n), "a record's field")?;
@@ -1732,7 +2156,8 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
                 }
                 lf::TypeRef::FnPtr { params, ret, .. } => {
                     for &n in read(v.rows(params), "a fn pointer's parameters")? {
-                        if let Some(pt) = read(lf::Param::decode(n), "a fn pointer's parameter")?.ty {
+                        if let Some(pt) = read(lf::Param::decode(n), "a fn pointer's parameter")?.ty
+                        {
                             todo.push(Work::Ty(pt, true));
                         }
                     }
@@ -1747,17 +2172,23 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
                         let seg = read(lf::Segment::decode(s), "a segment")?;
                         for &n in read(v.rows(seg.args), "a segment's arguments")? {
                             match read(lf::GenericArg::decode(n), "a generic argument")? {
-                                lf::GenericArg::Type(a) => todo.push(Work::Ty(a, in_fn || seg.parenthesized)),
+                                lf::GenericArg::Type(a) => {
+                                    todo.push(Work::Ty(a, in_fn || seg.parenthesized))
+                                }
                                 lf::GenericArg::Lifetime(l) => note(l, &bound_here, out)?,
                                 lf::GenericArg::AssocType { args, ty, .. } => {
                                     for &g in read(v.rows(args), "a binding's arguments")? {
-                                        if let lf::GenericArg::Lifetime(l) = read(lf::GenericArg::decode(g), "a generic argument")? {
+                                        if let lf::GenericArg::Lifetime(l) =
+                                            read(lf::GenericArg::decode(g), "a generic argument")?
+                                        {
                                             note(l, &bound_here, out)?;
                                         }
                                     }
                                     todo.push(Work::Ty(ty, in_fn));
                                 }
-                                lf::GenericArg::AssocBound { bounds, .. } => todo.push(Work::Bounds(bounds)),
+                                lf::GenericArg::AssocBound { bounds, .. } => {
+                                    todo.push(Work::Bounds(bounds))
+                                }
                                 lf::GenericArg::Const(_) | lf::GenericArg::AssocConst { .. } => {}
                             }
                         }
@@ -1771,7 +2202,12 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
                         }
                     }
                 }
-                lf::TypeRef::Macro(_) => return Err(RegionsRefusal::Unsupported { what: "a type macro in an opaque type's bounds", at: type_site(v, t)? }),
+                lf::TypeRef::Macro(_) => {
+                    return Err(RegionsRefusal::Unsupported {
+                        what: "a type macro in an opaque type's bounds",
+                        at: type_site(v, t)?,
+                    });
+                }
                 lf::TypeRef::Never | lf::TypeRef::Infer | lf::TypeRef::Error => {}
             },
         }
@@ -1782,7 +2218,13 @@ fn named_in_bounds((v, scope, _): (&ZirBodyView<'_>, &Scope, std::alloc::Global)
 /// An opaque type's regions: the fn's `count` lifetimes (its clause columns are in the fn's
 /// numbering), its captured lifetimes' count, and its own clauses (its bounds with it as
 /// `Self`: [`Cx::made`] must hold it with `captured`).
-pub(crate) fn opaque_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: &Preds, count: u32, captured: &[Region]) -> Result<HeadRegions, RegionsRefusal> {
+pub(crate) fn opaque_regions(
+    cx: &Cx<'_, '_>,
+    tys: &mut PortableTys<'_>,
+    preds: &Preds,
+    count: u32,
+    captured: &[Region],
+) -> Result<HeadRegions, RegionsRefusal> {
     let mut head = clause_regions(cx, tys, preds, count, None)?;
     head.opaque_captures = Some(index(captured.len())?);
     Ok(head)
@@ -1790,10 +2232,16 @@ pub(crate) fn opaque_regions(cx: &Cx<'_, '_>, tys: &mut PortableTys<'_>, preds: 
 
 #[cfg(test)]
 mod tests {
-    use super::{Arity, Binders, Capture, ClauseBinder, Cx, DeclaredAt, Edition, FieldAt, HeadRegions, ImplAt, ItemKey, List, On, Outlives, PClause, PNode, PTy, PortableTys, Preds, Region, RegionError, RegionsRefusal, Scope, Slot, Src, SuperSlots, TraitRef, Written, ZirBodyView, adt_regions, binding_terms, captures, clause_regions, head, impl_header_regions, last_segment, lf, lifetime, name_site, region_arity, type_site};
-    use blaze_zir::body::{Cfg, CfgAnswer, ZirBody, lower_signature};
+    use super::{
+        Arity, Binders, Capture, ClauseBinder, Cx, DeclaredAt, Edition, FieldAt, HeadRegions,
+        ImplAt, ItemKey, List, On, Outlives, PClause, PNode, PTy, PortableTys, Preds, Region,
+        RegionError, RegionsRefusal, Scope, Slot, Src, SuperSlots, TraitRef, Written, ZirBodyView,
+        adt_regions, binding_terms, captures, clause_regions, head, impl_header_regions,
+        last_segment, lf, lifetime, name_site, region_arity, type_site,
+    };
     use blaze_typeck::regions::Count;
     use blaze_typeck::{Mutbl, Name, UintTy};
+    use blaze_zir::body::{Cfg, CfgAnswer, ZirBody, lower_signature};
 
     struct NoCfg;
 
@@ -1802,7 +2250,6 @@ mod tests {
             panic!("a signature in these tests asked the cfg atom `{name}`")
         }
     }
-
 
     fn lower(text: &'static str) -> ZirBody<'static> {
         match lower_signature(text, Edition::E2021, &mut NoCfg) {
@@ -1848,13 +2295,19 @@ mod tests {
     }
 
     impl Written for Syntax {
-        fn slots(&self, v: &ZirBodyView<'_>, t: lf::TypeId, _made: PTy, out: &mut Vec<Slot>) -> Result<(), RegionsRefusal> {
+        fn slots(
+            &self,
+            v: &ZirBodyView<'_>,
+            t: lf::TypeId,
+            _made: PTy,
+            out: &mut Vec<Slot>,
+        ) -> Result<(), RegionsRefusal> {
             let mut todo: Vec<lf::TypeId> = Vec::new();
             todo.push(t);
             while let Some(t) = todo.pop() {
                 match crate::must_ok(v.ty(t), "written type") {
                     lf::TypeRef::Ref { lifetime, inner, .. }
-                | lf::TypeRef::OutRef { lifetime, inner } => {
+                    | lf::TypeRef::OutRef { lifetime, inner } => {
                         out.push(match lifetime {
                             Some(n) => named_slot(v, n),
                             None => Slot::Elided(type_site(v, t)?),
@@ -1868,21 +2321,39 @@ mod tests {
                         let seg = crate::must_ok(lf::Segment::decode(*last), "decode path segment");
                         let mut kids: Vec<lf::TypeId> = Vec::new();
                         for &n in crate::must_ok(v.rows(seg.args), "rows") {
-                            match crate::must_ok(lf::GenericArg::decode(n), "lf::GenericArg::decode") {
+                            match crate::must_ok(
+                                lf::GenericArg::decode(n),
+                                "lf::GenericArg::decode",
+                            ) {
                                 lf::GenericArg::Lifetime(l) => out.push(named_slot(v, l)),
                                 lf::GenericArg::Type(k) => kids.push(k),
-                                lf::GenericArg::Const(_) | lf::GenericArg::AssocType { .. }
-                                | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {}
+                                lf::GenericArg::Const(_)
+                                | lf::GenericArg::AssocType { .. }
+                                | lf::GenericArg::AssocConst { .. }
+                                | lf::GenericArg::AssocBound { .. } => {}
                             }
                         }
                         kids.iter().rev().for_each(|&k| todo.push(k));
                     }
-                    lf::TypeRef::Tuple(l) => crate::must_ok(v.ids(l), "ids").iter().rev().for_each(|&id| todo.push(lf::TypeId(id))),
-                    lf::TypeRef::Ptr { .. } | lf::TypeRef::Array { .. } | lf::TypeRef::Slice(_)
-                    | lf::TypeRef::FnPtr { .. } | lf::TypeRef::Dyn(_) | lf::TypeRef::Impl(_)
-                    | lf::TypeRef::Never | lf::TypeRef::Infer | lf::TypeRef::Macro(_)
-                    | lf::TypeRef::For { .. } | lf::TypeRef::Pat { .. } | lf::TypeRef::Record(_)
-                    | lf::TypeRef::Union(_) | lf::TypeRef::InRegion { .. } | lf::TypeRef::Refined { .. }
+                    lf::TypeRef::Tuple(l) => crate::must_ok(v.ids(l), "ids")
+                        .iter()
+                        .rev()
+                        .for_each(|&id| todo.push(lf::TypeId(id))),
+                    lf::TypeRef::Ptr { .. }
+                    | lf::TypeRef::Array { .. }
+                    | lf::TypeRef::Slice(_)
+                    | lf::TypeRef::FnPtr { .. }
+                    | lf::TypeRef::Dyn(_)
+                    | lf::TypeRef::Impl(_)
+                    | lf::TypeRef::Never
+                    | lf::TypeRef::Infer
+                    | lf::TypeRef::Macro(_)
+                    | lf::TypeRef::For { .. }
+                    | lf::TypeRef::Pat { .. }
+                    | lf::TypeRef::Record(_)
+                    | lf::TypeRef::Union(_)
+                    | lf::TypeRef::InRegion { .. }
+                    | lf::TypeRef::Refined { .. }
                     | lf::TypeRef::Error => {}
                 }
             }
@@ -1895,7 +2366,10 @@ mod tests {
     }
 
     fn generic_rows<'v>(v: &ZirBodyView<'v>) -> std::vec::Vec<lf::GenericParam> {
-        crate::must_ok(v.rows(v.list(head::GENERICS)), "rows").iter().map(|&n| crate::must_ok(lf::GenericParam::decode(n), "lf::GenericParam::decode")).collect()
+        crate::must_ok(v.rows(v.list(head::GENERICS)), "rows")
+            .iter()
+            .map(|&n| crate::must_ok(lf::GenericParam::decode(n), "lf::GenericParam::decode"))
+            .collect()
     }
 
     const SIZED: ItemKey = ItemKey(0x51);
@@ -1918,26 +2392,50 @@ mod tests {
         let mut tys = PortableTys::new();
         let t = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let mut preds = Preds::new_in(scope.clone());
-        let lf::GenericParam::Type { bounds, .. } = *crate::must_some(generic_rows(&v).get(1), "second generic parameter T") else { panic!("T") };
+        let lf::GenericParam::Type { bounds, .. } =
+            *crate::must_some(generic_rows(&v).get(1), "second generic parameter T")
+        else {
+            panic!("T")
+        };
         let bounds = crate::must_ok(v.rows(bounds), "T's bounds");
         let bound = *crate::must_some(bounds.first(), "T's lifetime bound");
-        let lf::Bound::Lifetime(n) = crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode") else { panic!("'a") };
+        let lf::Bound::Lifetime(n) = crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode")
+        else {
+            panic!("'a")
+        };
         let region = crate::must_ok(lifetime(&v, &scope, Binders::NONE, n), "lifetime");
         assert_eq!(region, Region::Param(0));
-        preds.push(PClause::TypeOutlives { ty: t, region }, Src::TypeOutlives { on: On::Made, lifetime: n, binders: Binders::NONE });
+        preds.push(
+            PClause::TypeOutlives { ty: t, region },
+            Src::TypeOutlives { on: On::Made, lifetime: n, binders: Binders::NONE },
+        );
         let sized_args = crate::must_ok(tys.intern_list(&[t]), "intern type list");
         preds.push(PClause::Trait { trait_: SIZED, args: sized_args }, Src::Derived);
         let fields = crate::must_ok(v.rows(v.list(head::FIELDS)), "W's fields");
-        let field = crate::must_ok(lf::Field::decode(*crate::must_some(fields.first(), "W's first field")), "lf::Field::decode");
+        let field = crate::must_ok(
+            lf::Field::decode(*crate::must_some(fields.first(), "W's first field")),
+            "lf::Field::decode",
+        );
         let field_ty = crate::must_ok(tys.intern(PNode::Ref(Mutbl::Not, t)), "intern type");
         let c = cx(&v, &facts, &scope);
-        let head = crate::must_ok(adt_regions(&c, &mut tys, &preds, &[FieldAt { variant: 0, field: 0, written: field.ty, ty: field_ty }]), "adt regions");
+        let head = crate::must_ok(
+            adt_regions(
+                &c,
+                &mut tys,
+                &preds,
+                &[FieldAt { variant: 0, field: 0, written: field.ty, ty: field_ty }],
+            ),
+            "adt regions",
+        );
         assert_eq!(head.params.count(), 1);
         assert_eq!(head.fields.len(), 1);
         let column = crate::must_some(head.fields.first(), "W's field column");
         assert_eq!((column.0, column.1), (0, 0));
         assert_eq!(column.2.as_slice(), [Region::Param(0)]);
-        assert_eq!(head.outlives.as_slice(), [Outlives::Type { clause: 0, region: Region::Param(0) }]);
+        assert_eq!(
+            head.outlives.as_slice(),
+            [Outlives::Type { clause: 0, region: Region::Param(0) }]
+        );
         // `T: 'a` (clause 0) has its empty column over `T`; the implied `Sized` (clause 1,
         // derived) has none, whatever counts the facts hold (rule 25).
         assert_eq!(head.clauses.len(), 1);
@@ -1948,9 +2446,20 @@ mod tests {
         // no count).
         let no_sized = Facts { traits: &[] };
         let c = cx(&v, &no_sized, &scope);
-        let bare = crate::must_ok(adt_regions(&c, &mut tys, &preds, &[FieldAt { variant: 0, field: 0, written: field.ty, ty: field_ty }]), "adt regions");
+        let bare = crate::must_ok(
+            adt_regions(
+                &c,
+                &mut tys,
+                &preds,
+                &[FieldAt { variant: 0, field: 0, written: field.ty, ty: field_ty }],
+            ),
+            "adt regions",
+        );
         assert_eq!(bare.clauses.len(), 1);
-        assert_eq!(crate::must_some(bare.clauses.first(), "outlives clause without Sized count").nth, 0);
+        assert_eq!(
+            crate::must_some(bare.clauses.first(), "outlives clause without Sized count").nth,
+            0
+        );
 
         // CONTROL: the same field with its lifetime elided is the language's E0106.
         let low = lower("struct V<T>(&T);");
@@ -1958,10 +2467,21 @@ mod tests {
         let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
         let preds = Preds::new_in(scope.clone());
         let fields = crate::must_ok(v.rows(v.list(head::FIELDS)), "V's fields");
-        let field = crate::must_ok(lf::Field::decode(*crate::must_some(fields.first(), "V's first field")), "lf::Field::decode");
+        let field = crate::must_ok(
+            lf::Field::decode(*crate::must_some(fields.first(), "V's first field")),
+            "lf::Field::decode",
+        );
         let c = cx(&v, &facts, &scope);
-        let got = adt_regions(&c, &mut tys, &preds, &[FieldAt { variant: 0, field: 0, written: field.ty, ty: field_ty }]);
-        assert!(matches!(got, Err(RegionsRefusal::Missing { .. })), "CONTROL: an elided field lifetime was filled: {got:?}");
+        let got = adt_regions(
+            &c,
+            &mut tys,
+            &preds,
+            &[FieldAt { variant: 0, field: 0, written: field.ty, ty: field_ty }],
+        );
+        assert!(
+            matches!(got, Err(RegionsRefusal::Missing { .. })),
+            "CONTROL: an elided field lifetime was filled: {got:?}"
+        );
     }
 
     /// `impl<'a> Tr<'a> for &'a S`: one parameter; the self column [Param(0)]; the trait
@@ -1979,13 +2499,20 @@ mod tests {
         let header = |v: &ZirBodyView<'_>| ImplAt {
             self_written: lf::TypeId(v.head[head::SELF_TY]),
             self_ty,
-            trait_ref: Some(TraitRef { path: lf::TypeId(crate::must_some(v.head_opt(head::TRAIT), "head type")), trait_: TR, args }),
+            trait_ref: Some(TraitRef {
+                path: lf::TypeId(crate::must_some(v.head_opt(head::TRAIT), "head type")),
+                trait_: TR,
+                args,
+            }),
         };
 
         let low = lower("impl<'a> Tr<'a> for &'a S {}");
         let v = low.view();
         let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
-        let head = crate::must_ok(impl_header_regions(&cx(&v, &facts, &scope), &mut tys, header(&v)), "impl header regions");
+        let head = crate::must_ok(
+            impl_header_regions(&cx(&v, &facts, &scope), &mut tys, header(&v)),
+            "impl header regions",
+        );
         assert_eq!(head.params.count(), 1);
         let (self_col, trait_col) = crate::must_some(head.impl_header.as_ref(), "impl header");
         assert_eq!(self_col.as_slice(), [Region::Param(0)]);
@@ -1997,11 +2524,18 @@ mod tests {
         let low = lower("impl Tr<'_> for &S {}");
         let v = low.view();
         let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
-        let head = crate::must_ok(impl_header_regions(&cx(&v, &facts, &scope), &mut tys, header(&v)), "impl header regions");
+        let head = crate::must_ok(
+            impl_header_regions(&cx(&v, &facts, &scope), &mut tys, header(&v)),
+            "impl header regions",
+        );
         assert_eq!(head.params.count(), 2);
         let (self_col, trait_col) = crate::must_some(head.impl_header.as_ref(), "impl header");
         assert_eq!(self_col.as_slice(), [Region::Param(0)]);
-        assert_eq!(crate::must_some(trait_col.as_ref(), "trait column").as_slice(), [Region::Param(1), Region::Param(0)], "CONTROL: elided header lifetimes not fresh");
+        assert_eq!(
+            crate::must_some(trait_col.as_ref(), "trait column").as_slice(),
+            [Region::Param(1), Region::Param(0)],
+            "CONTROL: elided header lifetimes not fresh"
+        );
     }
 
     /// `where T: Tr<'a>` with `trait Tr<'a>`: the clause's own slots as `trait_clause` writes
@@ -2019,27 +2553,48 @@ mod tests {
         let args = crate::must_ok(tys.intern_list(&[t]), "intern type list");
         let predicates = crate::must_ok(v.rows(v.list(head::WHERE)), "where predicates");
         let predicate = *crate::must_some(predicates.first(), "first where predicate");
-        let lf::WherePred::Type { binder, ty, bounds } = crate::must_ok(lf::WherePred::decode(predicate), "lf::WherePred::decode") else { panic!("a where predicate") };
+        let lf::WherePred::Type { binder, ty, bounds } =
+            crate::must_ok(lf::WherePred::decode(predicate), "lf::WherePred::decode")
+        else {
+            panic!("a where predicate")
+        };
         let bounds = crate::must_ok(v.rows(bounds), "where predicate bounds");
         let bound = *crate::must_some(bounds.first(), "first trait bound");
-        let lf::Bound::Trait { ty: path, binder: inner, .. } = crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode") else { panic!("a trait bound") };
+        let lf::Bound::Trait { ty: path, binder: inner, .. } =
+            crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode")
+        else {
+            panic!("a trait bound")
+        };
         let binders = crate::must_ok(Binders::outer(binder).with(inner), "combine binders");
         let mut preds = Preds::new_in(scope.clone());
-        preds.push(PClause::Trait { trait_: TR, args }, Src::Trait { on: On::Written(ty), bound: path, binders });
+        preds.push(
+            PClause::Trait { trait_: TR, args },
+            Src::Trait { on: On::Written(ty), bound: path, binders },
+        );
         let facts = Facts { traits: &[(TR, 1)] };
         let node = PNode::ExTrait(TR, args);
         let node_ty = crate::must_ok(tys.intern(node), "intern type");
         assert_eq!(region_arity(node_ty, node, &facts), Ok(1), "the one counter: `Tr`'s own slots");
-        let head = crate::must_ok(clause_regions(&cx(&v, &facts, &scope), &mut tys, &preds, scope.params(), None), "clause regions");
+        let head = crate::must_ok(
+            clause_regions(&cx(&v, &facts, &scope), &mut tys, &preds, scope.params(), None),
+            "clause regions",
+        );
         assert_eq!(head.clauses.len(), 1);
         let clause = crate::must_some(head.clauses.first(), "T's trait clause");
         assert_eq!(clause.col.as_slice(), [Region::Param(0)], "ORACLE: `T: Tr<'a>`'s column");
-        assert_eq!(clause.col.own(), [Region::Param(0)], "ORACLE: the clause's own slots are `Tr`'s arguments");
+        assert_eq!(
+            clause.col.own(),
+            [Region::Param(0)],
+            "ORACLE: the clause's own slots are `Tr`'s arguments"
+        );
 
         // CONTROL: the counter that gave `ExTrait` none of its own.
         let none = Facts { traits: &[(TR, 0)] };
         let got = clause_regions(&cx(&v, &none, &scope), &mut tys, &preds, scope.params(), None);
-        assert!(matches!(got, Err(RegionsRefusal::LifetimeArgs { want: 0, got: 1, .. })), "CONTROL: a trait with no own slots took `'a`: {got:?}");
+        assert!(
+            matches!(got, Err(RegionsRefusal::LifetimeArgs { want: 0, got: 1, .. })),
+            "CONTROL: a trait with no own slots took `'a`: {got:?}"
+        );
     }
 
     /// `fn g<T: 'static>(t: T)` has `TypeOutlives(T, Static)`. CONTROL: `fn g<'a, T: 'a>` has
@@ -2050,47 +2605,86 @@ mod tests {
         let facts = Facts { traits: &[] };
         let mut tys = PortableTys::new();
         let t = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
-        let outlives_of = |text: &'static str, tys: &mut PortableTys<'static>| -> Result<(PClause, HeadRegions), RegionsRefusal> {
+        let outlives_of = |text: &'static str,
+                           tys: &mut PortableTys<'static>|
+         -> Result<(PClause, HeadRegions), RegionsRefusal> {
             let low = lower(text);
             let v = low.view();
             let scope = Scope::item(&v, None, 0)?;
-            let ty_param = crate::must_some(generic_rows(&v).into_iter().find(|g| matches!(g, lf::GenericParam::Type { .. })), "generic rows");
+            let ty_param = crate::must_some(
+                generic_rows(&v).into_iter().find(|g| matches!(g, lf::GenericParam::Type { .. })),
+                "generic rows",
+            );
             let lf::GenericParam::Type { bounds, .. } = ty_param else { unreachable!() };
             let bounds = crate::must_ok(v.rows(bounds), "T's bounds");
             let bound = *crate::must_some(bounds.first(), "T's lifetime bound");
-            let lf::Bound::Lifetime(n) = crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode") else { panic!("a lifetime bound") };
+            let lf::Bound::Lifetime(n) =
+                crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode")
+            else {
+                panic!("a lifetime bound")
+            };
             let region = lifetime(&v, &scope, Binders::NONE, n)?;
             let mut preds = Preds::new_in(scope.clone());
             let clause = PClause::TypeOutlives { ty: t, region };
-            preds.push(clause, Src::TypeOutlives { on: On::Made, lifetime: n, binders: Binders::NONE });
+            preds.push(
+                clause,
+                Src::TypeOutlives { on: On::Made, lifetime: n, binders: Binders::NONE },
+            );
             let head = clause_regions(&cx(&v, &facts, &scope), tys, &preds, scope.params(), None)?;
             Ok((clause, head))
         };
-        let (clause, head) = crate::must_ok(outlives_of("fn g<T: 'static>(t: T) {}", &mut tys), "outlives clause");
+        let (clause, head) =
+            crate::must_ok(outlives_of("fn g<T: 'static>(t: T) {}", &mut tys), "outlives clause");
         assert_eq!(clause, PClause::TypeOutlives { ty: t, region: Region::Static });
-        assert_eq!(head.outlives.as_slice(), [Outlives::Type { clause: 0, region: Region::Static }]);
+        assert_eq!(
+            head.outlives.as_slice(),
+            [Outlives::Type { clause: 0, region: Region::Static }]
+        );
         assert_eq!(head.clauses.len(), 1);
-        assert_eq!(crate::must_some(head.clauses.first(), "T's static outlives clause").col.ty(), t);
+        assert_eq!(
+            crate::must_some(head.clauses.first(), "T's static outlives clause").col.ty(),
+            t
+        );
 
         // CONTROL: a named lifetime is that parameter, and an undeclared one is refused.
-        let (clause, _) = crate::must_ok(outlives_of("fn g<'a, T: 'a>(t: T) {}", &mut tys), "outlives clause");
-        assert_eq!(clause, PClause::TypeOutlives { ty: t, region: Region::Param(0) }, "CONTROL: `'a` read as `'static`");
+        let (clause, _) =
+            crate::must_ok(outlives_of("fn g<'a, T: 'a>(t: T) {}", &mut tys), "outlives clause");
+        assert_eq!(
+            clause,
+            PClause::TypeOutlives { ty: t, region: Region::Param(0) },
+            "CONTROL: `'a` read as `'static`"
+        );
         let got = outlives_of("fn g<T: 'b>(t: T) {}", &mut tys);
-        assert!(matches!(got, Err(RegionsRefusal::Undeclared { .. })), "CONTROL: an undeclared lifetime was taken: {got:?}");
+        assert!(
+            matches!(got, Err(RegionsRefusal::Undeclared { .. })),
+            "CONTROL: an undeclared lifetime was taken: {got:?}"
+        );
     }
 
     /// The trait and projection clauses of `where F: Fn(INPUTS) -> OUT` as preds.rs makes them.
-    fn fn_clauses(text: &'static str, inputs: usize, tys: &mut PortableTys<'static>) -> Result<HeadRegions, RegionsRefusal> {
+    fn fn_clauses(
+        text: &'static str,
+        inputs: usize,
+        tys: &mut PortableTys<'static>,
+    ) -> Result<HeadRegions, RegionsRefusal> {
         let low = lower(text);
         let v = low.view();
         let scope = Scope::item(&v, None, 0)?;
         let facts = Facts { traits: &[(FN, 0), (FN_ONCE, 0)] };
         let predicates = crate::must_ok(v.rows(v.list(head::WHERE)), "where predicates");
         let predicate = *crate::must_some(predicates.first(), "first where predicate");
-        let lf::WherePred::Type { binder, ty, bounds } = crate::must_ok(lf::WherePred::decode(predicate), "lf::WherePred::decode") else { panic!("a where predicate") };
+        let lf::WherePred::Type { binder, ty, bounds } =
+            crate::must_ok(lf::WherePred::decode(predicate), "lf::WherePred::decode")
+        else {
+            panic!("a where predicate")
+        };
         let bounds = crate::must_ok(v.rows(bounds), "where predicate bounds");
         let bound = *crate::must_some(bounds.first(), "first trait bound");
-        let lf::Bound::Trait { ty: path, binder: inner, .. } = crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode") else { panic!("a trait bound") };
+        let lf::Bound::Trait { ty: path, binder: inner, .. } =
+            crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode")
+        else {
+            panic!("a trait bound")
+        };
         let f = crate::must_ok(tys.intern(PNode::Param(0)), "intern type");
         let u8_ = crate::must_ok(tys.intern(PNode::Uint(UintTy::U8)), "intern type");
         let r = crate::must_ok(tys.intern(PNode::Ref(Mutbl::Not, u8_)), "intern type");
@@ -2101,11 +2695,17 @@ mod tests {
         let seg = last_segment(&v, path)?;
         let binders = Binders::outer(binder).with(inner)?;
         let mut preds = Preds::new_in(scope.clone());
-        preds.push(PClause::Trait { trait_: FN, args }, Src::Trait { on: On::Written(ty), bound: path, binders });
+        preds.push(
+            PClause::Trait { trait_: FN, args },
+            Src::Trait { on: On::Written(ty), bound: path, binders },
+        );
         let terms = binding_terms(&v, &seg)?;
         assert_eq!(terms.len(), 1);
         let (term, gat) = *crate::must_some(terms.first(), "Fn's Output binding");
-        preds.push(PClause::Projection { trait_: FN_ONCE, args, name: Name::of("Output"), term: r }, Src::Binding { of: 0, term, gat });
+        preds.push(
+            PClause::Projection { trait_: FN_ONCE, args, name: Name::of("Output"), term: r },
+            Src::Binding { of: 0, term, gat },
+        );
         clause_regions(&cx(&v, &facts, &scope), tys, &preds, scope.params(), None)
     }
 
@@ -2118,7 +2718,10 @@ mod tests {
     fn higher_ranked_bound_keeps_its_binder() {
         let mut tys = PortableTys::new();
         let x = Region::Late { binder: 0, var: 0 };
-        let head = crate::must_ok(fn_clauses("fn h<F>(f: F) where for<'x> F: Fn(&'x u8) -> &'x u8 {}", 1, &mut tys), "fn clauses");
+        let head = crate::must_ok(
+            fn_clauses("fn h<F>(f: F) where for<'x> F: Fn(&'x u8) -> &'x u8 {}", 1, &mut tys),
+            "fn clauses",
+        );
         assert_eq!(head.clauses.len(), 2);
         let input = crate::must_some(head.clauses.first(), "Fn trait clause");
         let output = crate::must_some(head.clauses.get(1), "Output projection clause");
@@ -2127,13 +2730,24 @@ mod tests {
         assert_eq!((output.nth, output.binders), (1, 1));
         assert_eq!(output.col.as_slice(), [x, x]);
 
-        let elided = crate::must_ok(fn_clauses("fn h<F>(f: F) where F: Fn(&u8) -> &u8 {}", 1, &mut tys), "fn clauses");
+        let elided = crate::must_ok(
+            fn_clauses("fn h<F>(f: F) where F: Fn(&u8) -> &u8 {}", 1, &mut tys),
+            "fn clauses",
+        );
         assert_eq!(crate::must_some(elided.clauses.first(), "elided Fn trait clause").binders, 1);
-        assert_eq!(crate::must_some(elided.clauses.get(1), "elided Output projection clause").col.as_slice(), [x, x]);
+        assert_eq!(
+            crate::must_some(elided.clauses.get(1), "elided Output projection clause")
+                .col
+                .as_slice(),
+            [x, x]
+        );
 
         // CONTROL: two input lifetimes leave the output's elided lifetime with no rule.
         let got = fn_clauses("fn h<F>(f: F) where F: Fn(&u8, &u8) -> &u8 {}", 2, &mut tys);
-        assert!(matches!(got, Err(RegionsRefusal::Missing { .. })), "CONTROL: an ambiguous elided output was filled: {got:?}");
+        assert!(
+            matches!(got, Err(RegionsRefusal::Missing { .. })),
+            "CONTROL: an ambiguous elided output was filled: {got:?}"
+        );
     }
 
     /// Captures: 2024 takes every lifetime in scope, 2021 the named ones, `use<..>` exactly
@@ -2146,15 +2760,33 @@ mod tests {
             let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
             let ret = lf::TypeId(crate::must_some(v.head_opt(head::TY), "head type"));
             let mut out: Vec<Region> = Vec::new();
-            crate::must_ok(captures(&v, &scope, Some(ret), rule, scope.params(), None, &mut out), "captures");
+            crate::must_ok(
+                captures(&v, &scope, Some(ret), rule, scope.params(), None, &mut out),
+                "captures",
+            );
             out.iter().copied().collect()
         };
-        assert_eq!(caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized {}", Capture::All), [Region::Param(0), Region::Param(1)]);
-        assert_eq!(caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Tr<'b> {}", Capture::Named), [Region::Param(1)]);
-        assert_eq!(caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized + use<'b, 'a> {}", Capture::All), [Region::Param(0), Region::Param(1)]);
-        assert_eq!(caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized + use<'b> {}", Capture::All), [Region::Param(1)]);
+        assert_eq!(
+            caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized {}", Capture::All),
+            [Region::Param(0), Region::Param(1)]
+        );
+        assert_eq!(
+            caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Tr<'b> {}", Capture::Named),
+            [Region::Param(1)]
+        );
+        assert_eq!(
+            caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized + use<'b, 'a> {}", Capture::All),
+            [Region::Param(0), Region::Param(1)]
+        );
+        assert_eq!(
+            caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized + use<'b> {}", Capture::All),
+            [Region::Param(1)]
+        );
         // CONTROL: the 2021 rule is not the 2024 one.
-        assert!(caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized {}", Capture::Named).is_empty(), "CONTROL: 2021 captured unnamed lifetimes");
+        assert!(
+            caps("fn f<'a, 'b>(x: &'a u8, y: &'b u8) -> impl Sized {}", Capture::Named).is_empty(),
+            "CONTROL: 2021 captured unnamed lifetimes"
+        );
         assert_eq!(Capture::rule(Edition::E2021, false, false), Capture::Named);
         assert_eq!(Capture::rule(Edition::E2021, false, true), Capture::All);
         assert_eq!(Capture::rule(Edition::E2024, false, false), Capture::All);
@@ -2170,23 +2802,44 @@ mod tests {
         let l = crate::must_ok(tys.intern_list(&[t]), "intern type list");
         let mut preds = Preds::new_in(Scope::new());
         preds.push(PClause::Trait { trait_: SIZED, args: l }, Src::Derived);
-        preds.push(PClause::Trait { trait_: TR, args: l }, Src::Trait { on: On::Made, bound: lf::TypeId(0), binders: Binders::NONE });
-        preds.push(PClause::Projection { trait_: TR, args: l, name: Name::of("X"), term: t }, Src::Binding { of: 1, term: None, gat: List::EMPTY });
+        preds.push(
+            PClause::Trait { trait_: TR, args: l },
+            Src::Trait { on: On::Made, bound: lf::TypeId(0), binders: Binders::NONE },
+        );
+        preds.push(
+            PClause::Projection { trait_: TR, args: l, name: Name::of("X"), term: t },
+            Src::Binding { of: 1, term: None, gat: List::EMPTY },
+        );
         preds.remove_clause(0);
         assert_eq!(preds.clauses.len(), 2);
         assert_eq!(preds.sources.len(), 2);
-        let source = crate::must_some(preds.sources.as_slice().get(1), "projection source after clause removal");
-        assert_eq!(*source, Src::Binding { of: 0, term: None, gat: List::EMPTY }, "CONTROL: a binding's link was not moved");
+        let source = crate::must_some(
+            preds.sources.as_slice().get(1),
+            "projection source after clause removal",
+        );
+        assert_eq!(
+            *source,
+            Src::Binding { of: 0, term: None, gat: List::EMPTY },
+            "CONTROL: a binding's link was not moved"
+        );
     }
 
     /// The first where predicate's binders (its `for<..>`, then its first bound's).
     fn first_binders(v: &ZirBodyView<'_>) -> Binders {
         let predicates = crate::must_ok(v.rows(v.list(head::WHERE)), "where predicates");
         let predicate = *crate::must_some(predicates.first(), "first where predicate");
-        let lf::WherePred::Type { binder, bounds, .. } = crate::must_ok(lf::WherePred::decode(predicate), "lf::WherePred::decode") else { panic!("a where predicate") };
+        let lf::WherePred::Type { binder, bounds, .. } =
+            crate::must_ok(lf::WherePred::decode(predicate), "lf::WherePred::decode")
+        else {
+            panic!("a where predicate")
+        };
         let bounds = crate::must_ok(v.rows(bounds), "where predicate bounds");
         let bound = *crate::must_some(bounds.first(), "first trait bound");
-        let lf::Bound::Trait { binder: inner, .. } = crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode") else { panic!("a trait bound") };
+        let lf::Bound::Trait { binder: inner, .. } =
+            crate::must_ok(lf::Bound::decode(bound), "lf::Bound::decode")
+        else {
+            panic!("a trait bound")
+        };
         crate::must_ok(Binders::outer(binder).with(inner), "combine binders")
     }
 
@@ -2200,7 +2853,9 @@ mod tests {
         let iv = imp.view();
         let outer = crate::must_ok(Scope::item(&iv, None, 0), "Scope::item");
         let params = generic_rows(&iv);
-        let &lf::GenericParam::Lifetime { name, .. } = crate::must_some(params.first(), "impl parameter") else {
+        let &lf::GenericParam::Lifetime { name, .. } =
+            crate::must_some(params.first(), "impl parameter")
+        else {
             panic!("the impl's `'a`");
         };
         let outer_at = crate::must_ok(name_site(&iv, name), "impl lifetime range");
@@ -2209,8 +2864,14 @@ mod tests {
         let f = lower("fn f<'a>(&self, x: &'a u8) -> &'a u8 { x }");
         let fv = f.view();
         match Scope::item(&fv, Some(&outer), outer.params()) {
-            Err(RegionsRefusal::Shadowed { at, outer: DeclaredAt::Container { at: Some(o), param: Some(0) } }) => {
-                assert!(at.start < at.end && o == outer_at, "both declarations named: {at:?}, {o:?}");
+            Err(RegionsRefusal::Shadowed {
+                at,
+                outer: DeclaredAt::Container { at: Some(o), param: Some(0) },
+            }) => {
+                assert!(
+                    at.start < at.end && o == outer_at,
+                    "both declarations named: {at:?}, {o:?}"
+                );
             }
             got => panic!("`fn f<'a>` in `impl<'a>` must be E0496 naming the impl's `'a`: {got:?}"),
         }
@@ -2218,13 +2879,25 @@ mod tests {
         let outer_name = Name(crate::must_ok(iv.name(name), "impl lifetime name"));
         let filed = crate::must_ok(Scope::container(&[outer_name], 1), "filed impl scope");
         let got = Scope::item(&fv, Some(&filed), filed.params());
-        assert!(matches!(got, Err(RegionsRefusal::Shadowed { outer: DeclaredAt::Container { at: None, param: Some(0) }, .. })), "restored container: {got:?}");
+        assert!(
+            matches!(
+                got,
+                Err(RegionsRefusal::Shadowed {
+                    outer: DeclaredAt::Container { at: None, param: Some(0) },
+                    ..
+                })
+            ),
+            "restored container: {got:?}"
+        );
 
         // CONTROLS: another name inside the impl; `'b` in two sibling methods; `'a` in two free fns.
         for text in ["fn g<'b>(&self, x: &'b u8) -> &'b u8 { x }", "fn h<'b>(&self) {}"] {
             let low = lower(text);
             let v = low.view();
-            assert!(Scope::item(&v, Some(&outer), outer.params()).is_ok(), "CONTROL: `{text}` in `impl<'a>`");
+            assert!(
+                Scope::item(&v, Some(&outer), outer.params()).is_ok(),
+                "CONTROL: `{text}` in `impl<'a>`"
+            );
         }
         for text in ["fn p<'a>(x: &'a u8) -> &'a u8 { x }", "fn q<'a>(x: &'a u8) {}"] {
             let low = lower(text);
@@ -2236,7 +2909,16 @@ mod tests {
         let gat = lower("type X<'a> = &'a u8;");
         let gv = gat.view();
         let got = outer.with_gat_lifetimes(&gv);
-        assert!(matches!(got, Err(RegionsRefusal::Shadowed { outer: DeclaredAt::Container { at: Some(_), param: Some(0) }, .. })), "GAT `type X<'a>` in `impl<'a>`: {got:?}");
+        assert!(
+            matches!(
+                got,
+                Err(RegionsRefusal::Shadowed {
+                    outer: DeclaredAt::Container { at: Some(_), param: Some(0) },
+                    ..
+                })
+            ),
+            "GAT `type X<'a>` in `impl<'a>`: {got:?}"
+        );
         let gat = lower("type X<'b> = &'b u8;");
         let gv = gat.view();
         assert!(outer.with_gat_lifetimes(&gv).is_ok(), "CONTROL: GAT `type X<'b>` in `impl<'a>`");
@@ -2247,17 +2929,26 @@ mod tests {
         let v = low.view();
         let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
         let got = ClauseBinder::of(&v, &scope, first_binders(&v));
-        assert!(matches!(got, Err(RegionsRefusal::Shadowed { outer: DeclaredAt::Here(_), .. })), "`for<'a>` in `fn f<'a>`: {got:?}");
+        assert!(
+            matches!(got, Err(RegionsRefusal::Shadowed { outer: DeclaredAt::Here(_), .. })),
+            "`for<'a>` in `fn f<'a>`: {got:?}"
+        );
         let low = lower("fn f() where for<'a> &'a u8: for<'a> Tr<'a> {}");
         let v = low.view();
         let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
         let got = ClauseBinder::of(&v, &scope, first_binders(&v));
-        assert!(matches!(got, Err(RegionsRefusal::Shadowed { outer: DeclaredAt::Here(_), .. })), "a bound's `for<'a>` under the predicate's: {got:?}");
+        assert!(
+            matches!(got, Err(RegionsRefusal::Shadowed { outer: DeclaredAt::Here(_), .. })),
+            "a bound's `for<'a>` under the predicate's: {got:?}"
+        );
         // CONTROL: a binder of another name.
         let low = lower("fn f<'b>(x: &'b u8) where for<'a> &'a u8: Tr {}");
         let v = low.view();
         let scope = crate::must_ok(Scope::item(&v, None, 0), "Scope::item");
-        assert!(ClauseBinder::of(&v, &scope, first_binders(&v)).is_ok(), "CONTROL: `for<'a>` in `fn f<'b>`");
+        assert!(
+            ClauseBinder::of(&v, &scope, first_binders(&v)).is_ok(),
+            "CONTROL: `for<'a>` in `fn f<'b>`"
+        );
     }
 
     /// Wave 19B (4): `named_in_bounds` treats parenthesized `FnMut(&T, &T) -> Ordering` input
@@ -2278,11 +2969,20 @@ mod tests {
             Ok(out)
         };
 
-        let cmp_caps = crate::must_ok(run_caps("fn key_to_cmp<T, K, F>(key: F) -> impl FnMut(&T, &T) -> Ordering {}"), "POSITIVE 1: FnMut(&T, &T) -> Ordering inputs are late-bound");
+        let cmp_caps = crate::must_ok(
+            run_caps("fn key_to_cmp<T, K, F>(key: F) -> impl FnMut(&T, &T) -> Ordering {}"),
+            "POSITIVE 1: FnMut(&T, &T) -> Ordering inputs are late-bound",
+        );
         assert!(cmp_caps.is_empty(), "POSITIVE 1: expected 0 captured lifetimes, got {cmp_caps:?}");
 
-        let ret_caps = crate::must_ok(run_caps("fn capture_ret<'a, T>(x: &'a T) -> impl FnMut(&T) -> &'a T {}"), "POSITIVE 2: FnMut(&T) -> &'a T captures 'a");
-        assert!(ret_caps.as_slice() == [Region::Param(0)], "POSITIVE 2: expected ['a], got {ret_caps:?}");
+        let ret_caps = crate::must_ok(
+            run_caps("fn capture_ret<'a, T>(x: &'a T) -> impl FnMut(&T) -> &'a T {}"),
+            "POSITIVE 2: FnMut(&T) -> &'a T captures 'a",
+        );
+        assert!(
+            ret_caps.as_slice() == [Region::Param(0)],
+            "POSITIVE 2: expected ['a], got {ret_caps:?}"
+        );
 
         let bad_assoc = run_caps("fn bad_assoc<T>() -> impl Iterator<Item = &T> {}");
         assert!(
@@ -2314,7 +3014,13 @@ mod tests {
         mode: u8, // 0 = forward Param(0), 1 = Static, 2 = reject (false)
     }
     impl SuperSlots for MockSupers {
-        fn resolve(&self, sub: ItemKey, sup: ItemKey, sub_slots: &[Region], out: &mut Vec<Region>) -> bool {
+        fn resolve(
+            &self,
+            sub: ItemKey,
+            sup: ItemKey,
+            sub_slots: &[Region],
+            out: &mut Vec<Region>,
+        ) -> bool {
             if sub != CHOICE_TR || sup != DECODE_TR {
                 return false;
             }
@@ -2354,46 +3060,75 @@ mod tests {
             let args = crate::must_ok(tys.intern_list(&[p]), "args");
             let where_rows = crate::must_ok(v.rows(v.list(head::WHERE)), "where rows");
             let first_where = *crate::must_some(where_rows.first(), "first where");
-            let lf::WherePred::Type { binder, ty, bounds } = crate::must_ok(lf::WherePred::decode(first_where), "where pred") else {
+            let lf::WherePred::Type { binder, ty, bounds } =
+                crate::must_ok(lf::WherePred::decode(first_where), "where pred")
+            else {
                 panic!("expected type where pred");
             };
             let bound_rows = crate::must_ok(v.rows(bounds), "bound rows");
             let first_bound = *crate::must_some(bound_rows.first(), "first bound");
-            let lf::Bound::Trait { ty: path, binder: inner, .. } = crate::must_ok(lf::Bound::decode(first_bound), "trait bound") else {
+            let lf::Bound::Trait { ty: path, binder: inner, .. } =
+                crate::must_ok(lf::Bound::decode(first_bound), "trait bound")
+            else {
                 panic!("expected trait bound");
             };
             let seg = last_segment(&v, path)?;
             let binders = Binders::outer(binder).with(inner)?;
             let preds_scope = Scope::item(&v, None, 0)?;
             let mut preds = Preds::new_in(preds_scope);
-            preds.push(PClause::Trait { trait_: CHOICE_TR, args }, Src::Trait { on: On::Written(ty), bound: path, binders });
+            preds.push(
+                PClause::Trait { trait_: CHOICE_TR, args },
+                Src::Trait { on: On::Written(ty), bound: path, binders },
+            );
             let terms = binding_terms(&v, &seg)?;
             let first_term = *crate::must_some(terms.first(), "Error binding term");
             preds.push(
-                PClause::Projection { trait_: DECODE_TR, args, name: Name::of("Error"), term: ref_u8 },
+                PClause::Projection {
+                    trait_: DECODE_TR,
+                    args,
+                    name: Name::of("Error"),
+                    term: ref_u8,
+                },
                 Src::Binding { of: 0, term: first_term.0, gat: first_term.1 },
             );
             let supers = MockSupers { mode };
-            let c = Cx { v: &v, facts: &SuperFacts, supers: Some(&supers), written: &Syntax, scope: &scope, made: &[] };
+            let c = Cx {
+                v: &v,
+                facts: &SuperFacts,
+                supers: Some(&supers),
+                written: &Syntax,
+                scope: &scope,
+                made: &[],
+            };
             clause_regions(&c, &mut tys, &preds, scope.params(), None)
         };
 
         let ok_fwd = crate::must_ok(run_mode(0), "POSITIVE 1: Choice<'a>: Decode<'a> lays cleanly");
         assert!(ok_fwd.clauses.len() == 2, "POSITIVE 1: expected 2 clauses");
         assert!(
-            ok_fwd.clauses.get(1).is_some_and(|c| c.col.as_slice() == [Region::Param(0), Region::Param(0)]),
+            ok_fwd
+                .clauses
+                .get(1)
+                .is_some_and(|c| c.col.as_slice() == [Region::Param(0), Region::Param(0)]),
             "POSITIVE 1: Decode<'a>::Error == &'a u8 must have ['a, 'a]"
         );
 
-        let ok_static = crate::must_ok(run_mode(1), "POSITIVE 2: Choice<'a>: Decode<'static> lays cleanly");
+        let ok_static =
+            crate::must_ok(run_mode(1), "POSITIVE 2: Choice<'a>: Decode<'static> lays cleanly");
         assert!(
-            ok_static.clauses.get(1).is_some_and(|c| c.col.as_slice() == [Region::Static, Region::Param(0)]),
+            ok_static
+                .clauses
+                .get(1)
+                .is_some_and(|c| c.col.as_slice() == [Region::Static, Region::Param(0)]),
             "POSITIVE 2: Decode<'static>::Error == &'a u8 must have ['static, 'a]"
         );
 
         let err_reject = run_mode(2);
         assert!(
-            matches!(err_reject, Err(RegionsRefusal::Region(RegionError::Length { want: 2, got: 1, .. }))),
+            matches!(
+                err_reject,
+                Err(RegionsRefusal::Region(RegionError::Length { want: 2, got: 1, .. }))
+            ),
             "NEGATIVE CONTROL: rejected supertrait mapping must refuse cleanly with Length: {err_reject:?}"
         );
     }

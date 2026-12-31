@@ -18,7 +18,6 @@
 //! and `.tar.zst` (zstd). `.tar.xz` is refused naming the decoder the tree does not have
 //! yet (native-inputs.md, "Open").
 
-
 use crate::unpack::Inflate;
 use alloc::collections::TryReserveError;
 use alloc::string::String;
@@ -311,7 +310,6 @@ pub fn record_in<S: Sink>(
     limits: &Limits,
     out: S,
 ) -> Result<(S, Made), NativeError> {
-
     let bytes = verified.bytes;
     // The caller can supply a different pin or tighter limits after verification.
     let format = admit(archive, limits)?;
@@ -332,11 +330,8 @@ pub fn record_in<S: Sink>(
     let tar_limits = unpack::tar_limits(pack, pack.most_bytes, most_unpacked);
     let builder = Builder::with_sink(pack::Kind::Tree, verified.sha256, pack, archive.size, out)
         .map_err(|e| NativeError::Unpack(UnpackError::Pack(e)))?;
-    let mut into = unpack::TarInto::new(
-        tar_limits,
-        builder,
-        archive.top.as_ref().map(|top| top.as_str()),
-    );
+    let mut into =
+        unpack::TarInto::new(tar_limits, builder, archive.top.as_ref().map(|top| top.as_str()));
     match format {
         Format::Tar if archive.size > most_unpacked => {
             return Err(NativeError::TooBig { pinned: archive.size, most: most_unpacked });

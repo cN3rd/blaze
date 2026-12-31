@@ -53,7 +53,11 @@ pub(crate) struct QosError {
 
 impl core::fmt::Display for QosError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{} of the calling thread ({:?}) failed with error {}", self.call, self.class, self.errno)
+        write!(
+            f,
+            "{} of the calling thread ({:?}) failed with error {}",
+            self.call, self.class, self.errno
+        )
     }
 }
 
@@ -95,7 +99,11 @@ impl Qos {
     pub(crate) const fn settable(self) -> Qos {
         match self {
             Qos::Unspecified => Qos::Default,
-            Qos::UserInteractive | Qos::UserInitiated | Qos::Default | Qos::Utility | Qos::Background => self,
+            Qos::UserInteractive
+            | Qos::UserInitiated
+            | Qos::Default
+            | Qos::Utility
+            | Qos::Background => self,
         }
     }
 
@@ -106,7 +114,11 @@ impl Qos {
         const fn rank(class: Qos) -> u32 {
             match class {
                 Qos::Unspecified => u32::MAX,
-                Qos::UserInteractive | Qos::UserInitiated | Qos::Default | Qos::Utility | Qos::Background => class.raw(),
+                Qos::UserInteractive
+                | Qos::UserInitiated
+                | Qos::Default
+                | Qos::Utility
+                | Qos::Background => class.raw(),
             }
         }
         rank(self) > rank(other)
@@ -118,12 +130,22 @@ pub(crate) fn this_thread() -> Result<(Qos, i32), QosError> {
     let mut class = sys_thread::qos_class_t::QOS_CLASS_UNSPECIFIED;
     let mut relative = 0;
     // SAFETY: the calling thread's own handle; the two locals are written by the call.
-    let got = unsafe { sys_thread::pthread_get_qos_class_np(sys_thread::pthread_self(), &mut class, &mut relative) };
+    let got = unsafe {
+        sys_thread::pthread_get_qos_class_np(sys_thread::pthread_self(), &mut class, &mut relative)
+    };
     if got != 0 {
-        return Err(QosError { call: "pthread_get_qos_class_np", errno: got, class: Qos::Unspecified });
+        return Err(QosError {
+            call: "pthread_get_qos_class_np",
+            errno: got,
+            class: Qos::Unspecified,
+        });
     }
     // The kernel holds only the classes `sys/qos.h` lists.
-    let class = Qos::of_raw(class as u32).ok_or(QosError { call: "pthread_get_qos_class_np (a class sys/qos.h does not list)", errno: 0, class: Qos::Unspecified })?;
+    let class = Qos::of_raw(class as u32).ok_or(QosError {
+        call: "pthread_get_qos_class_np (a class sys/qos.h does not list)",
+        errno: 0,
+        class: Qos::Unspecified,
+    })?;
     Ok((class, relative))
 }
 
@@ -198,7 +220,14 @@ mod tests {
         assert_eq!(Qos::Unspecified.settable(), Qos::Default);
         assert_eq!(Qos::Utility.settable(), Qos::Utility);
         assert!(Qos::Default.above(AFTER_ANSWER) && AFTER_ANSWER.above(Qos::Background));
-        for class in [Qos::UserInteractive, Qos::UserInitiated, Qos::Default, Qos::Utility, Qos::Background, Qos::Unspecified] {
+        for class in [
+            Qos::UserInteractive,
+            Qos::UserInitiated,
+            Qos::Default,
+            Qos::Utility,
+            Qos::Background,
+            Qos::Unspecified,
+        ] {
             assert_eq!(Qos::of_raw(class.raw()), Some(class));
         }
     }

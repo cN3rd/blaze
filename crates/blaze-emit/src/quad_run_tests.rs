@@ -89,7 +89,10 @@ fn address(r: SoftFloat) -> Option<u64> {
         SoftFloat::GtTf2 => __gttf2 as *const (),
         SoftFloat::GeTf2 => __getf2 as *const (),
         SoftFloat::UnordTf2 => __unordtf2 as *const (),
-        SoftFloat::ExtendHfTf2 | SoftFloat::TruncTfHf2 | SoftFloat::ExtendSfTf2 | SoftFloat::TruncTfSf2 => return None,
+        SoftFloat::ExtendHfTf2
+        | SoftFloat::TruncTfHf2
+        | SoftFloat::ExtendSfTf2
+        | SoftFloat::TruncTfSf2 => return None,
     };
     Some(crate::tests::addr_u64(at))
 }
@@ -108,9 +111,20 @@ fn places(without: Option<SoftFloat>) -> RoutinePlaces {
 
 /// `func` legalized with `places` and emitted (literal-word form, every place called
 /// [`Via::Address`]), in the allocator of a code the shared helper made.
-fn emit_bound(func: blaze_lir::View<'_>, places: &RoutinePlaces, like: &Code) -> (Result<(), EmitError>, Code) {
+fn emit_bound(
+    func: blaze_lir::View<'_>,
+    places: &RoutinePlaces,
+    like: &Code,
+) -> (Result<(), EmitError>, Code) {
     let mut out = Code::new();
-    let got = emit_with_routines(must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"), &[Via::Address; COUNT], places, ISA, &mut out).map(|_| ());
+    let got = emit_with_routines(
+        must_ok_msg(blaze_lir::verify(func), "the test's function is LIR"),
+        &[Via::Address; COUNT],
+        places,
+        ISA,
+        &mut out,
+    )
+    .map(|_| ());
     (got, out)
 }
 
@@ -125,7 +139,9 @@ fn placed(func: &blaze_lir::Func) -> (Executable, usize) {
         let r = SoftFloat::ALL
             .into_iter()
             .find(|&r| r.bit().trailing_zeros() == fixup.place)
-            .unwrap_or_else(|| panic!("a literal word of place {}, which names no routine", fixup.place));
+            .unwrap_or_else(|| {
+                panic!("a literal word of place {}, which names no routine", fixup.place)
+            });
         address(r).unwrap_or_else(|| panic!("a call of {} (not declared here)", r.symbol()))
     });
     (exec, code.bytes.len())
@@ -163,7 +179,8 @@ fn f128_arithmetic_runs_through_the_routines() {
         (Op::Fadd, SIGN, 0, 0),
     ];
     for (op, a, b, want) in cases {
-        let func = one(&[Ty::F128, Ty::F128], Ty::F128, |bd, v| bd.binary(op, Flags::NONE, v[0], v[1]));
+        let func =
+            one(&[Ty::F128, Ty::F128], Ty::F128, |bd, v| bd.binary(op, Flags::NONE, v[0], v[1]));
         let (exec, bytes) = placed(&func);
         if op == Op::Fadd && a == ONE {
             println!("f128 add: {bytes} bytes, 1 call");
@@ -212,7 +229,8 @@ fn f128_comparisons_with_nan_and_negative_zero() {
 /// Prints: `test quad_run_tests::f128_conversions_round_trip_exact_values ... ok`
 #[test]
 fn f128_conversions_round_trip_exact_values() {
-    let from_i128 = one(&[Ty::I128], Ty::F128, |bd, v| bd.convert(Op::SitoFp, Flags::NONE, Ty::F128, v[0]));
+    let from_i128 =
+        one(&[Ty::I128], Ty::F128, |bd, v| bd.convert(Op::SitoFp, Flags::NONE, Ty::F128, v[0]));
     let (exec, _) = placed(&from_i128);
     // SAFETY: an emitted C function of an `i128` (x0:x1) returning a quad (q0).
     let f: extern "C" fn(i128) -> f128 = unsafe { exec.as_fn() };
@@ -220,13 +238,15 @@ fn f128_conversions_round_trip_exact_values() {
     assert_eq!(f(i128::MAX).to_bits(), P127, "i128::MAX as f128 rounds to 2^127");
     assert_eq!(f(-1).to_bits(), SIGN | ONE, "-1i128 as f128");
 
-    let from_i64 = one(&[Ty::I64], Ty::F128, |bd, v| bd.convert(Op::SitoFp, Flags::NONE, Ty::F128, v[0]));
+    let from_i64 =
+        one(&[Ty::I64], Ty::F128, |bd, v| bd.convert(Op::SitoFp, Flags::NONE, Ty::F128, v[0]));
     let (exec, _) = placed(&from_i64);
     // SAFETY: an emitted C function of an `i64` (x0) returning a quad (q0).
     let f: extern "C" fn(i64) -> f128 = unsafe { exec.as_fn() };
     assert_eq!(f(-1).to_bits(), SIGN | ONE, "-1i64 as f128");
 
-    let to_i128 = one(&[Ty::F128], Ty::I128, |bd, v| bd.convert(Op::FptoSi, Flags::NONE, Ty::I128, v[0]));
+    let to_i128 =
+        one(&[Ty::F128], Ty::I128, |bd, v| bd.convert(Op::FptoSi, Flags::NONE, Ty::I128, v[0]));
     let (exec, _) = placed(&to_i128);
     // SAFETY: an emitted C function of a quad (q0) returning an `i128` (x0:x1).
     let f: extern "C" fn(f128) -> i128 = unsafe { exec.as_fn() };
@@ -235,27 +255,31 @@ fn f128_conversions_round_trip_exact_values() {
     assert_eq!(f(q(SIGN | P127)), i128::MIN, "-2^127 as i128 is MIN exactly");
     assert_eq!(f(q(NAN)), 0, "NaN as i128");
 
-    let to_i64 = one(&[Ty::F128], Ty::I64, |bd, v| bd.convert(Op::FptoSi, Flags::NONE, Ty::I64, v[0]));
+    let to_i64 =
+        one(&[Ty::F128], Ty::I64, |bd, v| bd.convert(Op::FptoSi, Flags::NONE, Ty::I64, v[0]));
     let (exec, _) = placed(&to_i64);
     // SAFETY: an emitted C function of a quad (q0) returning an `i64` (x0).
     let f: extern "C" fn(f128) -> i64 = unsafe { exec.as_fn() };
     assert_eq!(f(q(SIGN | ONE)), -1, "-1.0 as i64");
     assert_eq!(f(q(P70)), i64::MAX, "2^70 as i64 saturates");
 
-    let to_u64 = one(&[Ty::F128], Ty::I64, |bd, v| bd.convert(Op::FptoUi, Flags::NONE, Ty::I64, v[0]));
+    let to_u64 =
+        one(&[Ty::F128], Ty::I64, |bd, v| bd.convert(Op::FptoUi, Flags::NONE, Ty::I64, v[0]));
     let (exec, _) = placed(&to_u64);
     // SAFETY: as above.
     let f: extern "C" fn(f128) -> u64 = unsafe { exec.as_fn() };
     assert_eq!(f(q(SIGN | ONE)), 0, "-1.0 as u64 saturates to 0");
     assert_eq!(f(q(THREE)), 3, "3.0 as u64");
 
-    let widen = one(&[Ty::F64], Ty::F128, |bd, v| bd.convert(Op::Fpext, Flags::NONE, Ty::F128, v[0]));
+    let widen =
+        one(&[Ty::F64], Ty::F128, |bd, v| bd.convert(Op::Fpext, Flags::NONE, Ty::F128, v[0]));
     let (exec, _) = placed(&widen);
     // SAFETY: an emitted C function of an `f64` (d0) returning a quad (q0).
     let f: extern "C" fn(f64) -> f128 = unsafe { exec.as_fn() };
     assert_eq!(f(1.5).to_bits(), ONE_HALF, "1.5f64 as f128");
 
-    let narrow = one(&[Ty::F128], Ty::F64, |bd, v| bd.convert(Op::Fptrunc, Flags::NONE, Ty::F64, v[0]));
+    let narrow =
+        one(&[Ty::F128], Ty::F64, |bd, v| bd.convert(Op::Fptrunc, Flags::NONE, Ty::F64, v[0]));
     let (exec, _) = placed(&narrow);
     // SAFETY: an emitted C function of a quad (q0) returning an `f64` (d0).
     let f: extern "C" fn(f128) -> f64 = unsafe { exec.as_fn() };
@@ -274,7 +298,9 @@ fn a_quad_third_argument_is_passed_and_returned() {
     // quad (q0).
     let f: extern "C" fn(f128, f64, f128) -> f128 = unsafe { exec.as_fn() };
     assert_eq!(f(q(ONE), 9.0, q(SEVEN)).to_bits(), SEVEN, "the third argument returned");
-    let sum = one(&[Ty::F128, Ty::F64, Ty::F128], Ty::F128, |bd, v| bd.binary(Op::Fadd, Flags::NONE, v[0], v[2]));
+    let sum = one(&[Ty::F128, Ty::F64, Ty::F128], Ty::F128, |bd, v| {
+        bd.binary(Op::Fadd, Flags::NONE, v[0], v[2])
+    });
     let (exec, _) = placed(&sum);
     // SAFETY: as above.
     let f: extern "C" fn(f128, f64, f128) -> f128 = unsafe { exec.as_fn() };
@@ -289,11 +315,21 @@ fn a_quad_third_argument_is_passed_and_returned() {
 #[test]
 fn unbound_routines_are_refused_by_name() {
     let base = must_ok_msg(emitted(sum_func().view(), &[]), "the shared sum emits");
-    let add = one(&[Ty::F128, Ty::F128], Ty::F128, |bd, v| bd.binary(Op::Fadd, Flags::NONE, v[0], v[1]));
+    let add =
+        one(&[Ty::F128, Ty::F128], Ty::F128, |bd, v| bd.binary(Op::Fadd, Flags::NONE, v[0], v[1]));
     let (got, _) = emit_bound(add.view(), &RoutinePlaces::NONE, &base);
-    assert_eq!(got, Err(EmitError::Legalize(LegalizeError::NoRoutine(SoftFloat::AddTf3))), "an add with nothing bound");
-    let rem = one(&[Ty::F128, Ty::F128], Ty::F128, |bd, v| bd.binary(Op::Frem, Flags::NONE, v[0], v[1]));
+    assert_eq!(
+        got,
+        Err(EmitError::Legalize(LegalizeError::NoRoutine(SoftFloat::AddTf3))),
+        "an add with nothing bound"
+    );
+    let rem =
+        one(&[Ty::F128, Ty::F128], Ty::F128, |bd, v| bd.binary(Op::Frem, Flags::NONE, v[0], v[1]));
     let (got, _) = emit_bound(rem.view(), &places(Some(SoftFloat::FmodF128)), &base);
-    assert_eq!(got, Err(EmitError::Legalize(LegalizeError::NoRoutine(SoftFloat::FmodF128))), "a frem without fmodf128");
+    assert_eq!(
+        got,
+        Err(EmitError::Legalize(LegalizeError::NoRoutine(SoftFloat::FmodF128))),
+        "a frem without fmodf128"
+    );
     assert_eq!(SoftFloat::FmodF128.symbol(), "fmodf128");
 }

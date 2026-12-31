@@ -22,7 +22,8 @@ use crate::{
 };
 
 /// What the short-only pass refuses a far function with.
-const REFUSED: EmitError = EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
+const REFUSED: EmitError =
+    EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
 
 /// `from + step + step + ...`, `n` adds: straight-line code, at least 12 bytes per add (each
 /// value has its own stack cell: a load, the add, a store).
@@ -32,9 +33,23 @@ fn fill<S: Sink>(b: &mut Builder<S>, from: Value, step: Value, n: usize) -> Valu
 
 /// `view` emitted again in `like`'s allocator with the pass's `reach`: the outcome and the code
 /// (whole even when refused: the refusal is `settle`'s, after every byte is written).
-fn emit_with(view: View<'_>, via: &[Via], reach: Reach, like: &Code) -> (Result<(), EmitError>, Code) {
+fn emit_with(
+    view: View<'_>,
+    via: &[Via],
+    reach: Reach,
+    like: &Code,
+) -> (Result<(), EmitError>, Code) {
     let mut out = Code::new();
-    let got = emit_reaching(must_ok_msg(blaze_lir::verify(view), "the test's function is LIR"), via, &RoutinePlaces::NONE, ISA, BULK_INLINE_MOST, reach, &mut out).map(|_| ());
+    let got = emit_reaching(
+        must_ok_msg(blaze_lir::verify(view), "the test's function is LIR"),
+        via,
+        &RoutinePlaces::NONE,
+        ISA,
+        BULK_INLINE_MOST,
+        reach,
+        &mut out,
+    )
+    .map(|_| ());
     (got, out)
 }
 
@@ -52,15 +67,16 @@ fn refused_short_only(name: &str, view: View<'_>, via: &[Via], far: &Code) {
     let (again, twice) = emit_with(view, via, Reach::Islands, far);
     assert_eq!(again, Ok(()), "{name}: emits twice");
     assert!(twice.bytes[..] == far.bytes[..], "{name}: two emissions are equal in bytes");
-    assert!(twice.fixups[..] == far.fixups[..] && twice.relocs[..] == far.relocs[..], "{name}: and in their words");
+    assert!(
+        twice.fixups[..] == far.fixups[..] && twice.relocs[..] == far.relocs[..],
+        "{name}: and in their words"
+    );
 }
 
 /// Runs `f` on a thread with room for these functions' frames (16 bytes per value: up to 5 MiB).
 fn on_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|s| {
-        let thread = std::thread::Builder::new()
-            .stack_size(256 << 20)
-            .spawn_scoped(s, f);
+        let thread = std::thread::Builder::new().stack_size(256 << 20).spawn_scoped(s, f);
         let handle = must_ok_msg(thread, "a thread for the run");
         must_ok_msg(handle.join(), "the run returns")
     })
@@ -126,9 +142,17 @@ fn a_far_back_edge_is_long_at_once() {
         b.load(Ty::I64, Flags::NONE, acc, 0, MemAttrs::default())
     });
     let code = emitted(func.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
-    assert!(code.bytes.len() > 1 << 20, "the loop's body is past 1 MiB: {} bytes", code.bytes.len());
+    assert!(
+        code.bytes.len() > 1 << 20,
+        "the loop's body is past 1 MiB: {} bytes",
+        code.bytes.len()
+    );
     assert_eq!(run_plain(&code, 1), must_ok(u64::try_from(BODY)), "once round");
-    assert_eq!(run_plain(&code, 3), 3 * must_ok(u64::try_from(BODY)), "three times round the far back edge");
+    assert_eq!(
+        run_plain(&code, 3),
+        3 * must_ok(u64::try_from(BODY)),
+        "three times round the far back edge"
+    );
     refused_short_only("a back edge over 1.4 MiB", func.view(), &[], &code);
 }
 
@@ -147,7 +171,11 @@ fn an_adr_of_far_data_goes_through_a_veneer() {
     });
     let code = emitted(func.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
     let word = u64::from_le_bytes([9, 10, 11, 12, 13, 14, 15, 16]);
-    assert_eq!(run_plain(&code, 7), (7 + must_ok(u64::try_from(FAR))).wrapping_add(word), "the row's second word, 2 MiB on");
+    assert_eq!(
+        run_plain(&code, 7),
+        (7 + must_ok(u64::try_from(FAR))).wrapping_add(word),
+        "the row's second word, 2 MiB on"
+    );
     refused_short_only("adr over 2 MiB", func.view(), &[], &code);
 }
 
@@ -155,7 +183,8 @@ fn an_adr_of_far_data_goes_through_a_veneer() {
 const BIG_LEN: usize = 300 << 10;
 static BIG: [u8; BIG_LEN] = {
     let mut row = [0u8; BIG_LEN];
-    let (first, last) = (0x0102_0304_0506_0708u64.to_le_bytes(), 0x1112_1314_1516_1718u64.to_le_bytes());
+    let (first, last) =
+        (0x0102_0304_0506_0708u64.to_le_bytes(), 0x1112_1314_1516_1718u64.to_le_bytes());
     let mut i = 0;
     while i < 8 {
         row[i] = first[i];
@@ -172,7 +201,13 @@ fn a_large_row_is_reached_at_both_ends() {
         let row = b.data(&BIG, 3, &[]);
         let at = b.data_addr(row);
         let first = b.load(Ty::I64, Flags::NONE, at, 0, MemAttrs::default());
-        let last = b.load(Ty::I64, Flags::NONE, at, must_ok(i32::try_from(BIG_LEN - 8)), MemAttrs::default());
+        let last = b.load(
+            Ty::I64,
+            Flags::NONE,
+            at,
+            must_ok(i32::try_from(BIG_LEN - 8)),
+            MemAttrs::default(),
+        );
         let both = b.binary(Op::Xor, Flags::NONE, first, last);
         b.binary(Op::Add, Flags::NONE, both, v[0])
     });
@@ -196,7 +231,8 @@ fn a_switch_of_3000_cases_reaches_every_case() {
         let blocks: [_; CASES] = core::array::from_fn(|_| b.create_block(BlockKind::Normal));
         let default = b.create_block(BlockKind::Normal);
         let step = b.iconst(Ty::I64, 1);
-        let cases: [(u128, To<'_>); CASES] = core::array::from_fn(|i| (must_ok(u128::try_from(i)), (blocks[i], &[][..])));
+        let cases: [(u128, To<'_>); CASES] =
+            core::array::from_fn(|i| (must_ok(u128::try_from(i)), (blocks[i], &[][..])));
         b.switch(v[0], (default, &[]), &cases);
         for (i, &block) in blocks.iter().enumerate() {
             b.begin(block);
@@ -208,7 +244,11 @@ fn a_switch_of_3000_cases_reaches_every_case() {
         b.iconst(Ty::I64, 0xdead)
     });
     let code = emitted(func.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
-    assert!(code.bytes.len() > 1 << 20, "the cases' blocks are past 1 MiB: {} bytes", code.bytes.len());
+    assert!(
+        code.bytes.len() > 1 << 20,
+        "the cases' blocks are past 1 MiB: {} bytes",
+        code.bytes.len()
+    );
     for x in [0u64, 1, 1500, 2998, 2999] {
         assert_eq!(run_plain(&code, x), x * 1000 + must_ok(u64::try_from(EACH)), "case {x}");
     }
@@ -227,7 +267,8 @@ fn a_1_mib_frame_is_written_at_both_ends() {
         b.store(Flags::NONE, v[0], at, 0, MemAttrs::default());
         b.store(Flags::NONE, thousand, at, must_ok(i32::try_from(SIZE - 8)), MemAttrs::default());
         let first = b.load(Ty::I64, Flags::NONE, at, 0, MemAttrs::default());
-        let last = b.load(Ty::I64, Flags::NONE, at, must_ok(i32::try_from(SIZE - 8)), MemAttrs::default());
+        let last =
+            b.load(Ty::I64, Flags::NONE, at, must_ok(i32::try_from(SIZE - 8)), MemAttrs::default());
         b.binary(Op::Add, Flags::NONE, first, last)
     });
     let code = emitted(func.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
@@ -281,7 +322,12 @@ fn a_far_literal_word_is_copied_into_an_island() {
         fill(b, got, step, FAR)
     });
     let code = emitted(func.view(), &[Via::Address]).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(code.fixups.len(), 2, "the pool's word and the island's copy: {:?}", &code.fixups[..]);
+    assert_eq!(
+        code.fixups.len(),
+        2,
+        "the pool's word and the island's copy: {:?}",
+        &code.fixups[..]
+    );
     assert!(code.fixups.iter().all(|it| it.place == 0), "both name the one callee");
     let got = on_big_stack(|| {
         let exec = run::place(&code, |_| crate::tests::addr_u64(plus_three as *const ()));
@@ -312,7 +358,8 @@ fn a_far_routine_word_is_copied_into_an_island() {
         b.binary(Op::Add, Flags::NONE, sum, word)
     });
     let code = emitted(func.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
-    let memsets = code.relocs.iter().filter(|it| it.to == RelocTo::Routine(Routine::Memset)).count();
+    let memsets =
+        code.relocs.iter().filter(|it| it.to == RelocTo::Routine(Routine::Memset)).count();
     assert_eq!(memsets, 2, "the pool's word and the island's copy");
     let got = on_big_stack(|| {
         let exec = run::place_all(
@@ -321,19 +368,23 @@ fn a_far_routine_word_is_copied_into_an_island() {
             |to| match to {
                 RelocTo::Routine(Routine::Memset) => crate::tests::addr_u64(memset as *const ()),
                 other @ (RelocTo::Static(_)
-                    | RelocTo::Vtable(_)
-                    | RelocTo::Code(_)
-                    | RelocTo::Func(_)
-                    | RelocTo::SlotStub(_)
-                    | RelocTo::Routine(_)
-                    | RelocTo::TlsDesc
-                    | RelocTo::TlsGetter
-                    | RelocTo::TlsIndex(_)) => panic!("an unexpected relocation {other:?}"),
+                | RelocTo::Vtable(_)
+                | RelocTo::Code(_)
+                | RelocTo::Func(_)
+                | RelocTo::SlotStub(_)
+                | RelocTo::Routine(_)
+                | RelocTo::TlsDesc
+                | RelocTo::TlsGetter
+                | RelocTo::TlsIndex(_)) => panic!("an unexpected relocation {other:?}"),
             },
         );
         run::call(&exec, [8, 0, 0, 0])
     });
-    assert_eq!(got, (8 + must_ok(u64::try_from(FAR))).wrapping_add(0x5a5a_5a5a_5a5a_5a5a), "memset through the copied word");
+    assert_eq!(
+        got,
+        (8 + must_ok(u64::try_from(FAR))).wrapping_add(0x5a5a_5a5a_5a5a_5a5a),
+        "memset through the copied word"
+    );
     refused_short_only("a routine word 2 MiB on", func.view(), &[], &code);
 }
 
@@ -359,7 +410,8 @@ fn a_small_function_is_byte_equal() {
         one(&[Ty::I64], Ty::I64, |b, v| {
             let blocks: [_; 8] = core::array::from_fn(|_| b.create_block(BlockKind::Normal));
             let default = b.create_block(BlockKind::Normal);
-            let cases: [(u128, To<'_>); 8] = core::array::from_fn(|i| (must_ok(u128::try_from(i)) * 5000, (blocks[i], &[][..])));
+            let cases: [(u128, To<'_>); 8] =
+                core::array::from_fn(|i| (must_ok(u128::try_from(i)) * 5000, (blocks[i], &[][..])));
             b.switch(v[0], (default, &[]), &cases);
             for (i, &block) in blocks.iter().enumerate() {
                 b.begin(block);
@@ -387,8 +439,14 @@ fn a_small_function_is_byte_equal() {
         let code = emitted(func.view(), &[]).unwrap_or_else(|e| panic!("{e}"));
         let (short, same) = emit_with(func.view(), &[], Reach::ShortOnly, &code);
         assert_eq!(short, Ok(()), "function {i}: the short-only pass emits it");
-        assert!(same.bytes[..] == code.bytes[..], "function {i}: the same bytes with islands on and off");
-        assert!(same.fixups[..] == code.fixups[..] && same.relocs[..] == code.relocs[..], "function {i}: the same words");
+        assert!(
+            same.bytes[..] == code.bytes[..],
+            "function {i}: the same bytes with islands on and off"
+        );
+        assert!(
+            same.fixups[..] == code.fixups[..] && same.relocs[..] == code.relocs[..],
+            "function {i}: the same words"
+        );
     }
     // And a call: one literal word, near.
     let call = one(&[Ty::I64], Ty::I64, |b, v| {
@@ -399,5 +457,8 @@ fn a_small_function_is_byte_equal() {
     let code = emitted(call.view(), &[Via::Address]).unwrap_or_else(|e| panic!("{e}"));
     let (short, same) = emit_with(call.view(), &[Via::Address], Reach::ShortOnly, &code);
     assert_eq!(short, Ok(()), "the call: the short-only pass emits it");
-    assert!(same.bytes[..] == code.bytes[..] && same.fixups[..] == code.fixups[..], "the call: the same bytes");
+    assert!(
+        same.bytes[..] == code.bytes[..] && same.fixups[..] == code.fixups[..],
+        "the call: the same bytes"
+    );
 }

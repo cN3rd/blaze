@@ -31,8 +31,14 @@ pub(crate) const RULE: Module = Module {
     version: 1,
     exempt: TestBits::ANY,
     kinds: &[
-        Kind { name: "cfg-macro", message: "the host's target decides a fact of the program: read it from the `Machine` the build is for, or mark a file that selects blaze's own host system calls `#![blaze::host_glue]`" },
-        Kind { name: "cfg-attr", message: "the host's target decides which item the program gets: read it from the `Machine` the build is for, or mark a file that selects blaze's own host system calls `#![blaze::host_glue]`" },
+        Kind {
+            name: "cfg-macro",
+            message: "the host's target decides a fact of the program: read it from the `Machine` the build is for, or mark a file that selects blaze's own host system calls `#![blaze::host_glue]`",
+        },
+        Kind {
+            name: "cfg-attr",
+            message: "the host's target decides which item the program gets: read it from the `Machine` the build is for, or mark a file that selects blaze's own host system calls `#![blaze::host_glue]`",
+        },
     ],
 };
 
@@ -108,7 +114,7 @@ pub(crate) fn target_key(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, kinds, none};
-    use crate::{Rule, RootMarks, Scope, TestBits};
+    use crate::{RootMarks, Rule, Scope, TestBits};
 
     const R: Rule = Rule::HostTargetFact;
 
@@ -118,26 +124,35 @@ mod tests {
             found(R, "fn f() -> bool { cfg!(target_os = \"macos\") }", FILE),
             [("cfg-macro", "cfg!(target_os = \"macos\")")]
         );
-        assert_eq!(kinds(R, "fn f() { if cfg!(all(unix, not(target_endian = \"big\"))) {} }"), ["cfg-macro"]);
+        assert_eq!(
+            kinds(R, "fn f() { if cfg!(all(unix, not(target_endian = \"big\"))) {} }"),
+            ["cfg-macro"]
+        );
         assert_eq!(
             found(R, "#[cfg(target_pointer_width = \"64\")]\nconst PTR_BYTES: u64 = 8;", FILE),
             [("cfg-attr", "#[cfg(target_pointer_width = \"64\")]")]
         );
         assert_eq!(kinds(R, "#![cfg(windows)]\nfn f() {}"), ["cfg-attr"]);
-        assert_eq!(kinds(R, "#[cfg_attr(target_arch = \"x86_64\", inline)]\nfn f() {}"), ["cfg-attr"]);
+        assert_eq!(
+            kinds(R, "#[cfg_attr(target_arch = \"x86_64\", inline)]\nfn f() {}"),
+            ["cfg-attr"]
+        );
     }
 
     #[test]
     fn build_facts_and_host_glue_are_not() {
-        none(R, &[
-            "fn f() -> bool { cfg!(feature = \"x\") }",
-            "#[cfg(test)]\nmod t {}",
-            "#[cfg(debug_assertions)]\nfn f() {}",
-            // `cfg_attr`'s attributes after the predicate are not its predicate.
-            "#[cfg_attr(feature = \"x\", doc = \"target_os\")]\nfn f() {}",
-            // A function named like a key, not in a cfg.
-            "fn f() { target_os(); }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() -> bool { cfg!(feature = \"x\") }",
+                "#[cfg(test)]\nmod t {}",
+                "#[cfg(debug_assertions)]\nfn f() {}",
+                // `cfg_attr`'s attributes after the predicate are not its predicate.
+                "#[cfg_attr(feature = \"x\", doc = \"target_os\")]\nfn f() {}",
+                // A function named like a key, not in a cfg.
+                "fn f() { target_os(); }",
+            ],
+        );
         // The named escape: removing the `HOST_GLUE` check in `check` flips the first.
         let text = "fn f() -> bool { cfg!(target_os = \"macos\") }";
         let glue = RootMarks::read("#![blaze::host_glue]\n");

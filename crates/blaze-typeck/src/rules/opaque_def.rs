@@ -45,7 +45,12 @@ use crate::world::{PClause, World};
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// The owner's output `t` of `types` with each opaque it defines as its hidden-type
     /// variable; a projection in it that fails is a finding at `cause`.
-    pub(crate) fn lower_defining_output(&mut self, types: PTys<'_>, t: PTy, cause: Cause) -> Result<Ty, Stop> {
+    pub(crate) fn lower_defining_output(
+        &mut self,
+        types: PTys<'_>,
+        t: PTy,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         #[cfg(test)]
         if self.plant == crate::machine::Plant::OpaqueNotOpened {
             return self.lower_sig_ty(types, t, cause);
@@ -75,7 +80,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if e != self.body.root || !self.async_root()? {
             return Ok(None);
         }
-        let Some(crate::body::CoroutineKind::Async { output }) = self.body.coroutine else { return Ok(None) };
+        let Some(crate::body::CoroutineKind::Async { output }) = self.body.coroutine else {
+            return Ok(None);
+        };
         let was_opening = core::mem::replace(&mut self.opening, true);
         let got = self.lower_body_ty(output, crate::diag::At::Expr(e));
         self.opening = was_opening;
@@ -144,7 +151,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     ///    right, outermost first) that this body does not define and whose hidden type the world
     ///    does not give is the gap. A superset: if that opaque was not the cause, the next round
     ///    has its hidden type and reports the ordinary E0283 (this rule then passes it by).
-    pub(crate) fn opaque_ambiguity_gap(&mut self, goal: Goal) -> Result<Option<crate::error::CheckError>, Stop> {
+    pub(crate) fn opaque_ambiguity_gap(
+        &mut self,
+        goal: Goal,
+    ) -> Result<Option<crate::error::CheckError>, Stop> {
         // The most type nodes one goal's walk visits (rule 18); interned types are acyclic, so
         // only a shared subtree met many times can reach it.
         const MOST_GOAL_NODES: usize = 1 << 16;
@@ -159,7 +169,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 Some(def) => def.flags.0 & crate::world::TraitFlags::AUTO != 0,
                 None => false,
             };
-            return Ok(auto.then_some(crate::error::CheckError::OpaqueHiddenUnknown { opaque, trait_ }));
+            return Ok(
+                auto.then_some(crate::error::CheckError::OpaqueHiddenUnknown { opaque, trait_ })
+            );
         }
         let mut work = alloc::vec::Vec::<Ty>::new();
         let mut kids = alloc::vec::Vec::<Ty>::new();
@@ -177,8 +189,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             }
             let v = self.view(t);
             if let crate::ty::TyView::Opaque(opaque, _) = v {
-                if !self.deferred.defining.iter().any(|&(d, _)| d == opaque) && self.reads.opaque_hidden(opaque)?.is_none() {
-                    return Ok(Some(crate::error::CheckError::OpaqueHiddenUnknown { opaque, trait_ }));
+                if !self.deferred.defining.iter().any(|&(d, _)| d == opaque)
+                    && self.reads.opaque_hidden(opaque)?.is_none()
+                {
+                    return Ok(Some(crate::error::CheckError::OpaqueHiddenUnknown {
+                        opaque,
+                        trait_,
+                    }));
                 }
             }
             kids.clear();
@@ -203,27 +220,38 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let preds = self.reads.predicates(k)?;
         for clause in preds.clauses {
             let goal = match *clause {
-                PClause::Trait { trait_, args } => Goal::Trait { trait_, args: self.lower_list_for(preds.types, args, cause)? },
+                PClause::Trait { trait_, args } => {
+                    Goal::Trait { trait_, args: self.lower_list_for(preds.types, args, cause)? }
+                }
                 PClause::Projection { trait_, args, name, term } => {
                     let args = self.lower_list_for(preds.types, args, cause)?;
                     let term = self.lower(preds.types, term, Lower::Body, cause)?;
                     Goal::Projection { trait_, args, name, term }
                 }
-                PClause::Const { cond, args } => Goal::ConstHolds { cond, args: self.lower_list_for(preds.types, args, cause)? },
+                PClause::Const { cond, args } => {
+                    Goal::ConstHolds { cond, args: self.lower_list_for(preds.types, args, cause)? }
+                }
                 PClause::ForFields { container, trait_, args } => Goal::ForFields {
                     container: self.lower(preds.types, container, Lower::Body, cause)?,
                     trait_,
                     args: self.lower_list_for(preds.types, args, cause)?,
                 },
                 // Outlives clauses are the borrow checker's (D148); the checker takes them as true.
-                PClause::TypeOutlives { .. } | PClause::RegionOutlives { .. } | PClause::RowLacks { .. } => continue,
+                PClause::TypeOutlives { .. }
+                | PClause::RegionOutlives { .. }
+                | PClause::RowLacks { .. } => continue,
             };
             self.ty.register(crate::ty::Obligation { goal, cause })?;
         }
         Ok(())
     }
 
-    fn lower_list_for(&mut self, types: PTys<'_>, l: crate::ids::List, cause: Cause) -> Result<crate::ty::TyList, Stop> {
+    fn lower_list_for(
+        &mut self,
+        types: PTys<'_>,
+        l: crate::ids::List,
+        cause: Cause,
+    ) -> Result<crate::ty::TyList, Stop> {
         let src = types.list(l)?;
         self.map_types(src.iter().copied(), |m, t| m.lower(types, t, Lower::Body, cause))
     }

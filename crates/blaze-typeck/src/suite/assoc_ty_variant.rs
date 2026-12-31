@@ -37,7 +37,8 @@ fn world() -> (Fx, ItemKey, PTy) {
     let p0 = fx.param(0);
     let error = fx.alias(has_err, "Error", &[p0]);
     fx.trait_fn(has_err, "make", false, &[], error);
-    let imp = fx.imp("impl HasErr for S", 0, s_t, Some((has_err, &[])), &[("Error", e_t)], Vec::new());
+    let imp =
+        fx.imp("impl HasErr for S", 0, s_t, Some((has_err, &[])), &[("Error", e_t)], Vec::new());
     let make = fx.impl_fn(imp, "make", false, &[], e_t);
     fx.finish();
     (fx, make, e_t)
@@ -57,7 +58,12 @@ fn through_assoc(variant: &str) -> (Fx, Bb, ItemKey, ExprId) {
 fn a_variant_through_an_associated_type_is_the_variants_ctor() {
     let (fx, b, make, root) = through_assoc("Overflow");
     let c = check_body(&fx, &b, make, root, Plant::None, InferPlant::None);
-    expect(&fx, &b, &c, &Want { exprs: &[(ExprId(0), "E"), (ExprId(1), "E")], pats: &[], diags: &[] });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want { exprs: &[(ExprId(0), "E"), (ExprId(1), "E")], pats: &[], diags: &[] },
+    );
 }
 
 /// The negative beside it: a name that is no variant of `E` and no associated item of it is
@@ -82,5 +88,10 @@ fn a_variant_through_a_qualified_path_is_the_variants_ctor() {
     let p = b.qpath(e_t, &["Other"]);
     let root = b.block(&[], Some(p));
     let c = check_body(&fx, &b, make, root, Plant::None, InferPlant::None);
-    expect(&fx, &b, &c, &Want { exprs: &[(ExprId(0), "E"), (ExprId(1), "E")], pats: &[], diags: &[] });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want { exprs: &[(ExprId(0), "E"), (ExprId(1), "E")], pats: &[], diags: &[] },
+    );
 }

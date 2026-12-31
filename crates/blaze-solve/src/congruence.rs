@@ -1,13 +1,12 @@
 //! Rollback congruence closure over canonical postfix terms and goal keys.
 
-
 use crate::fnv::Fnv1a64;
-use hashbrown::HashMap as Map;
 use alloc::vec::Vec;
+use hashbrown::HashMap as Map;
 
-use crate::{index, len64};
 use crate::canon::{self, WordKind};
 use crate::share::{MOST_KEY_WORDS, SOLVER_CODE_ID};
+use crate::{index, len64};
 
 const GOAL: u16 = 256;
 const CLAUSE: u16 = 257;
@@ -193,7 +192,7 @@ impl CongruenceTable {
     }
 
     /// Begin a new fact epoch. All prior IDs and checkpoint marks expire.
-    pub fn clear(&mut self, ) {
+    pub fn clear(&mut self) {
         let epoch = self.epoch.saturating_add(1);
         drop(core::mem::replace(self, Self::new()));
         self.epoch = epoch;
@@ -221,7 +220,7 @@ impl CongruenceTable {
     /// Restore the forest, its indexed signatures and the use lists in reverse
     /// mutation order. The work is proportional to the recorded changes.
     /// A successful rollback expires every mark from the previous epoch.
-    pub fn rollback(&mut self, mark: CongruenceMark, ) {
+    pub fn rollback(&mut self, mark: CongruenceMark) {
         if !self.valid_mark(mark) {
             return;
         }
@@ -230,7 +229,7 @@ impl CongruenceTable {
     }
 
     // Failed parses never publish their temporary changes or invalidate caller marks.
-    fn undo_to(&mut self, len: usize, ) {
+    fn undo_to(&mut self, len: usize) {
         for _ in len..self.trail.len() {
             let Some(undo) = self.trail.pop() else { break };
             match undo {
@@ -249,7 +248,9 @@ impl CongruenceTable {
                         self.parent_proof.get_mut(index(loser.0)),
                         self.size.get_mut(index(winner.0)),
                         self.uses.get_mut(index(winner.0)),
-                    ) else { return };
+                    ) else {
+                        return;
+                    };
                     if uses.last != NO_LINK {
                         let Some(edge) = self.edges.get_mut(index(uses.last)) else { return };
                         edge.next = NO_LINK;
@@ -288,8 +289,7 @@ impl CongruenceTable {
     pub fn intern_canon_term(
         &mut self,
         words: &[u32],
-
-) -> Result<(CanonTyId, bool), CongruenceError> {
+    ) -> Result<(CanonTyId, bool), CongruenceError> {
         let form = self.read_term(words)?;
         Ok((self.class_id(form.root.id), form.hit))
     }
@@ -298,8 +298,7 @@ impl CongruenceTable {
     pub fn intern_canon_goal_key(
         &mut self,
         words: &[u32],
-
-) -> Result<(CanonTyId, bool), CongruenceError> {
+    ) -> Result<(CanonTyId, bool), CongruenceError> {
         let form = self.read_goal(words)?;
         Ok((self.class_id(form.root.id), form.hit))
     }
@@ -310,8 +309,7 @@ impl CongruenceTable {
         &mut self,
         words: &[u32],
         labels: &mut Vec<u32>,
-
-) -> Result<CanonTyId, CongruenceError> {
+    ) -> Result<CanonTyId, CongruenceError> {
         self.explaining = true;
         let parsed = self.read_goal(words);
         self.finish_explanation(parsed, labels)
@@ -321,8 +319,7 @@ impl CongruenceTable {
         &mut self,
         words: &[u32],
         labels: &mut Vec<u32>,
-
-) -> Result<CanonTyId, CongruenceError> {
+    ) -> Result<CanonTyId, CongruenceError> {
         self.explaining = true;
         let parsed = self.read_term(words);
         self.finish_explanation(parsed, labels)
@@ -334,7 +331,7 @@ impl CongruenceTable {
         &mut self,
         left: CanonTyId,
         right: CanonTyId,
-        labels: &mut Vec<u32>
+        labels: &mut Vec<u32>,
     ) -> Result<(), CongruenceError> {
         if let Err(error) = self.note_equivalence(left, right, NO_LINK) {
             self.clear_explanation();
@@ -367,7 +364,7 @@ impl CongruenceTable {
     fn finish_explanation(
         &mut self,
         parsed: Result<Form, CongruenceError>,
-        labels: &mut Vec<u32>
+        labels: &mut Vec<u32>,
     ) -> Result<CanonTyId, CongruenceError> {
         self.explaining = false;
         match parsed {
@@ -384,7 +381,10 @@ impl CongruenceTable {
     }
 
     fn note_edge(&mut self, stamp: u32) -> Result<(), CongruenceError> {
-        let proof = self.proofs.get_mut(index(stamp)).ok_or(CongruenceError::Malformed { at: index(stamp) })?;
+        let proof = self
+            .proofs
+            .get_mut(index(stamp))
+            .ok_or(CongruenceError::Malformed { at: index(stamp) })?;
         if !proof.seen {
             proof.seen = true;
             self.explain_pending.push(stamp);
@@ -398,7 +398,7 @@ impl CongruenceTable {
         &mut self,
         mut a: CanonTyId,
         mut b: CanonTyId,
-        before: u32
+        before: u32,
     ) -> Result<(), CongruenceError> {
         if !self.valid(a) {
             return Err(CongruenceError::InvalidId(a));
@@ -422,28 +422,47 @@ impl CongruenceTable {
         Ok(())
     }
 
-    fn note_previous_root(&mut self, mut node: CanonTyId, before: u32) -> Result<(), CongruenceError> {
+    fn note_previous_root(
+        &mut self,
+        mut node: CanonTyId,
+        before: u32,
+    ) -> Result<(), CongruenceError> {
         loop {
-            let stamp = *self.parent_proof.get(index(node.0)).ok_or(CongruenceError::InvalidId(node))?;
+            let stamp =
+                *self.parent_proof.get(index(node.0)).ok_or(CongruenceError::InvalidId(node))?;
             if stamp >= before {
                 return Ok(());
             }
             self.note_edge(stamp)?;
-            node = CanonTyId(*self.parent.get(index(node.0)).ok_or(CongruenceError::InvalidId(node))?);
+            node =
+                CanonTyId(*self.parent.get(index(node.0)).ok_or(CongruenceError::InvalidId(node))?);
         }
     }
 
     fn expand_proof(&mut self, stamp: u32, labels: &mut Vec<u32>) -> Result<(), CongruenceError> {
-        let Equality { left, right, reason } = self.proofs.get(index(stamp))
-            .ok_or(CongruenceError::Malformed { at: index(stamp) })?.equality;
+        let Equality { left, right, reason } = self
+            .proofs
+            .get(index(stamp))
+            .ok_or(CongruenceError::Malformed { at: index(stamp) })?
+            .equality;
         self.note_previous_root(left, stamp)?;
         self.note_previous_root(right, stamp)?;
         match reason {
             EqualityReason::Assumed => {}
             EqualityReason::Proven(label) => labels.push(label),
             EqualityReason::Congruent => {
-                let a = self.nodes.get(index(left.0)).ok_or(CongruenceError::InvalidId(left))?.children.range();
-                let b = self.nodes.get(index(right.0)).ok_or(CongruenceError::InvalidId(right))?.children.range();
+                let a = self
+                    .nodes
+                    .get(index(left.0))
+                    .ok_or(CongruenceError::InvalidId(left))?
+                    .children
+                    .range();
+                let b = self
+                    .nodes
+                    .get(index(right.0))
+                    .ok_or(CongruenceError::InvalidId(right))?
+                    .children
+                    .range();
                 for (i, j) in a.zip(b) {
                     let lhs = *self.children.get(i).ok_or(CongruenceError::Malformed { at: i })?;
                     let rhs = *self.children.get(j).ok_or(CongruenceError::Malformed { at: j })?;
@@ -459,8 +478,7 @@ impl CongruenceTable {
     pub(crate) fn intern_goal_projection(
         &mut self,
         words: &[u32],
-
-) -> Result<Option<(CanonTyId, CanonTyId)>, CongruenceError> {
+    ) -> Result<Option<(CanonTyId, CanonTyId)>, CongruenceError> {
         Ok(self.ground_projection(words)?.and_then(|(alias, term)| {
             (term.groundness == Groundness::Concrete).then_some((alias.id, term.id))
         }))
@@ -472,8 +490,7 @@ impl CongruenceTable {
         &mut self,
         words: &[u32],
         value: &[u32],
-
-) -> Result<Option<(CanonTyId, CanonTyId)>, CongruenceError> {
+    ) -> Result<Option<(CanonTyId, CanonTyId)>, CongruenceError> {
         let start = self.trail.len();
         let Some((alias, output)) = self.ground_projection(words)? else { return Ok(None) };
         if !output.first_ty_var {
@@ -492,14 +509,13 @@ impl CongruenceTable {
     fn ground_projection(
         &mut self,
         words: &[u32],
-
-) -> Result<Option<(Parsed, Parsed)>, CongruenceError> {
+    ) -> Result<Option<(Parsed, Parsed)>, CongruenceError> {
         Ok(self.read_goal(words)?.projection.filter(|(alias, _)| {
             alias.projection_alias && alias.groundness == Groundness::GroundWithAlias
         }))
     }
 
-    fn read_term(&mut self, words: &[u32], ) -> Result<Form, CongruenceError> {
+    fn read_term(&mut self, words: &[u32]) -> Result<Form, CongruenceError> {
         if words.len() > canon::MAX_WORDS {
             return Err(CongruenceError::Limit);
         }
@@ -516,7 +532,7 @@ impl CongruenceTable {
         result
     }
 
-    fn read_goal(&mut self, words: &[u32], ) -> Result<Form, CongruenceError> {
+    fn read_goal(&mut self, words: &[u32]) -> Result<Form, CongruenceError> {
         if words.len() > MOST_KEY_WORDS {
             return Err(CongruenceError::Limit);
         }
@@ -529,7 +545,9 @@ impl CongruenceTable {
         if *mode > 2 {
             return Err(CongruenceError::Malformed { at: 2 });
         }
-        let env_end = 5usize.checked_add(index(*env_len)).filter(|&end| end < words.len())
+        let env_end = 5usize
+            .checked_add(index(*env_len))
+            .filter(|&end| end < words.len())
             .ok_or(CongruenceError::Malformed { at: 4 })?;
         let start = self.trail.len();
         let scratch = core::mem::replace(&mut self.parser, Vec::new());
@@ -548,8 +566,7 @@ impl CongruenceTable {
         words: &[u32],
         env_end: usize,
         parser: &mut Vec<Parsed>,
-
-) -> Result<Form, CongruenceError> {
+    ) -> Result<Form, CongruenceError> {
         let mut at = 5;
         let mut env = None;
         let env_words = words.get(..env_end).ok_or(CongruenceError::Malformed { at })?;
@@ -576,8 +593,7 @@ impl CongruenceTable {
         at: &mut usize,
         expected: WordKind,
         parser: &mut Vec<Parsed>,
-
-) -> Result<Form, CongruenceError> {
+    ) -> Result<Form, CongruenceError> {
         parser.clear();
         let mut last_hit = false;
         while *at < words.len() {
@@ -594,7 +610,11 @@ impl CongruenceTable {
                 Groundness::Concrete
             };
             for (i, operand) in operands.iter().enumerate() {
-                let kind = if spec.list_operand && i + 1 == operands.len() { WordKind::List } else { WordKind::Term };
+                let kind = if spec.list_operand && i + 1 == operands.len() {
+                    WordKind::List
+                } else {
+                    WordKind::Term
+                };
                 if operand.kind != kind {
                     return Err(malformed);
                 }
@@ -620,7 +640,8 @@ impl CongruenceTable {
                 let mut written = 0;
                 for offset in (0..len).step_by(FANOUT) {
                     let chunk = row.get(offset..len.min(offset + FANOUT)).ok_or(malformed)?;
-                    let (group, _) = self.intern(OPERANDS, &[], chunk.iter().map(|child| child.id))?;
+                    let (group, _) =
+                        self.intern(OPERANDS, &[], chunk.iter().map(|child| child.id))?;
                     row.get_mut(written).ok_or(malformed)?.id = group;
                     written += 1;
                 }
@@ -679,7 +700,12 @@ impl CongruenceTable {
             let node = self.nodes.get(index(id.0))?;
             let equivalent = node.tag == tag
                 && self.payload.get(node.payload.range())? == payload
-                && self.children.get(node.children.range())?.iter().copied().map(|child| self.class_id(child))
+                && self
+                    .children
+                    .get(node.children.range())?
+                    .iter()
+                    .copied()
+                    .map(|child| self.class_id(child))
                     .eq(children.clone().map(|child| self.class_id(child)));
             if equivalent {
                 return Some(id);
@@ -694,14 +720,19 @@ impl CongruenceTable {
         tag: u16,
         payload: &[u32],
         children: impl Iterator<Item = CanonTyId> + Clone,
-
-) -> Result<(CanonTyId, bool), CongruenceError> {
+    ) -> Result<(CanonTyId, bool), CongruenceError> {
         let hash = self.signature(tag, payload, children.clone());
         if let Some(id) = self.lookup(hash, tag, payload, children.clone()) {
             if self.explaining {
-                let old = self.nodes.get(index(id.0)).ok_or(CongruenceError::InvalidId(id))?.children.range();
+                let old = self
+                    .nodes
+                    .get(index(id.0))
+                    .ok_or(CongruenceError::InvalidId(id))?
+                    .children
+                    .range();
                 for (i, child) in old.zip(children) {
-                    let original = *self.children.get(i).ok_or(CongruenceError::Malformed { at: i })?;
+                    let original =
+                        *self.children.get(i).ok_or(CongruenceError::Malformed { at: i })?;
                     self.note_equivalence(child, original, NO_LINK)?;
                 }
             }
@@ -757,7 +788,9 @@ impl CongruenceTable {
         // Each operand and its use edge are appended in lockstep. Unlink
         // newest first, then discard both tails at the same boundary.
         let operands = self.children.iter().rev().zip(self.edges.iter().rev());
-        for (&child, edge) in operands.take(self.children.len().saturating_sub(index(node.children.start))) {
+        for (&child, edge) in
+            operands.take(self.children.len().saturating_sub(index(node.children.start)))
+        {
             let class = index(self.class_id(child).0);
             let Some(list) = self.uses.get_mut(class) else { return };
             list.first = edge.next;
@@ -775,7 +808,7 @@ impl CongruenceTable {
         self.uses.truncate(index(id.0));
     }
 
-    fn insert_signature(&mut self, id: CanonTyId, hash: u64, ) {
+    fn insert_signature(&mut self, id: CanonTyId, hash: u64) {
         let Some(node) = self.nodes.get_mut(index(id.0)) else { return };
         node.hash_next = self.hashcons.insert(hash, id).map_or(NO_LINK, |next| next.0);
         node.hash = hash;
@@ -810,7 +843,7 @@ impl CongruenceTable {
         }
     }
 
-    pub fn merge(&mut self, a: CanonTyId, b: CanonTyId, ) -> Result<CanonTyId, CongruenceError> {
+    pub fn merge(&mut self, a: CanonTyId, b: CanonTyId) -> Result<CanonTyId, CongruenceError> {
         self.merge_with_plant(a, b, CongruencePlant::None)
     }
 
@@ -819,8 +852,7 @@ impl CongruenceTable {
         a: CanonTyId,
         b: CanonTyId,
         plant: CongruencePlant,
-
-) -> Result<CanonTyId, CongruenceError> {
+    ) -> Result<CanonTyId, CongruenceError> {
         self.merge_equality(Equality { left: a, right: b, reason: EqualityReason::Assumed }, plant)
     }
 
@@ -830,17 +862,18 @@ impl CongruenceTable {
         b: CanonTyId,
         plant: CongruencePlant,
         proof: u32,
-
-) -> Result<CanonTyId, CongruenceError> {
-        self.merge_equality(Equality { left: a, right: b, reason: EqualityReason::Proven(proof) }, plant)
+    ) -> Result<CanonTyId, CongruenceError> {
+        self.merge_equality(
+            Equality { left: a, right: b, reason: EqualityReason::Proven(proof) },
+            plant,
+        )
     }
 
     fn merge_equality(
         &mut self,
         equality: Equality,
         plant: CongruencePlant,
-
-) -> Result<CanonTyId, CongruenceError> {
+    ) -> Result<CanonTyId, CongruenceError> {
         let Equality { left: a, right: b, .. } = equality;
         for id in [a, b] {
             if !self.valid(id) {
@@ -858,7 +891,7 @@ impl CongruenceTable {
         Ok(self.class_id(a))
     }
 
-    fn propagate(&mut self, plant: CongruencePlant, ) -> Result<(), CongruenceError> {
+    fn propagate(&mut self, plant: CongruencePlant) -> Result<(), CongruenceError> {
         while let Some(next) = self.pending.pop() {
             let mut winner = self.class_id(next.left);
             let mut loser = self.class_id(next.right);
@@ -884,12 +917,16 @@ impl CongruenceTable {
     }
 
     fn remove_dirty(&mut self, loser: CanonTyId) -> Result<(), CongruenceError> {
-        let mut edge = self.uses.get(index(loser.0)).ok_or(CongruenceError::InvalidId(loser))?.first;
+        let mut edge =
+            self.uses.get(index(loser.0)).ok_or(CongruenceError::InvalidId(loser))?.first;
         while edge != NO_LINK {
-            let UseEdge { parent, next } = *self.edges.get(index(edge))
+            let UseEdge { parent, next } = *self
+                .edges
+                .get(index(edge))
                 .ok_or(CongruenceError::Malformed { at: index(edge) })?;
             edge = next;
-            let node = self.nodes.get_mut(index(parent.0)).ok_or(CongruenceError::InvalidId(parent))?;
+            let node =
+                self.nodes.get_mut(index(parent.0)).ok_or(CongruenceError::InvalidId(parent))?;
             if !node.queued {
                 node.queued = true;
                 let old = node.indexed.then_some(node.hash);
@@ -905,11 +942,13 @@ impl CongruenceTable {
         &mut self,
         winner: CanonTyId,
         loser: CanonTyId,
-        equality: Equality
+        equality: Equality,
     ) -> Result<(), CongruenceError> {
         let win = index(winner.0);
         let lose = index(loser.0);
-        let Ok(proof) = u32::try_from(self.proofs.len()) else { return Err(CongruenceError::Limit) };
+        let Ok(proof) = u32::try_from(self.proofs.len()) else {
+            return Err(CongruenceError::Limit);
+        };
         let losing_uses = *self.uses.get(lose).ok_or(CongruenceError::InvalidId(loser))?;
         let losing_size = *self.size.get(lose).ok_or(CongruenceError::InvalidId(loser))?;
         let uses = self.uses.get_mut(win).ok_or(CongruenceError::InvalidId(winner))?;
@@ -922,7 +961,9 @@ impl CongruenceTable {
             if uses.last == NO_LINK {
                 merged = losing_uses;
             } else {
-                let tail = self.edges.get_mut(index(uses.last))
+                let tail = self
+                    .edges
+                    .get_mut(index(uses.last))
                     .ok_or(CongruenceError::Malformed { at: index(uses.last) })?;
                 tail.next = losing_uses.first;
                 merged.last = losing_uses.last;
@@ -937,16 +978,26 @@ impl CongruenceTable {
         Ok(())
     }
 
-    fn rehash(&mut self, id: CanonTyId, ) -> Result<(), CongruenceError> {
+    fn rehash(&mut self, id: CanonTyId) -> Result<(), CongruenceError> {
         let node = self.nodes.get_mut(index(id.0)).ok_or(CongruenceError::InvalidId(id))?;
         node.queued = false;
         let node = *node;
-        let kids = self.children.get(node.children.range()).ok_or(CongruenceError::InvalidId(id))?.iter().copied();
-        let payload = self.payload.get(node.payload.range()).ok_or(CongruenceError::InvalidId(id))?;
+        let kids = self
+            .children
+            .get(node.children.range())
+            .ok_or(CongruenceError::InvalidId(id))?
+            .iter()
+            .copied();
+        let payload =
+            self.payload.get(node.payload.range()).ok_or(CongruenceError::InvalidId(id))?;
         let hash = self.signature(node.tag, payload, kids.clone());
         match self.lookup(hash, node.tag, payload, kids) {
             Some(other) if !self.equiv(id, other) => {
-                self.pending.push(Equality { left: id, right: other, reason: EqualityReason::Congruent });
+                self.pending.push(Equality {
+                    left: id,
+                    right: other,
+                    reason: EqualityReason::Congruent,
+                });
             }
             Some(_) => {}
             None => self.insert_signature(id, hash),
@@ -960,7 +1011,6 @@ impl CongruenceTable {
 fn wide_signatures_bound_rehash_work_and_rollback_the_whole_path() -> Result<(), CongruenceError> {
     use crate::testing::tys::TestTys;
     use crate::{TyKind, Tys};
-
 
     let signatures = || {
         let mut tys = TestTys::new();

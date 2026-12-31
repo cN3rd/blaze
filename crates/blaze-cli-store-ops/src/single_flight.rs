@@ -317,16 +317,17 @@ impl OsSingleFlight {
         published.map_err(|publish| match std::fs::remove_file(&temp) {
             Ok(()) => publish,
             Err(cleanup) if cleanup.kind() == io::ErrorKind::NotFound => publish,
-            Err(cleanup) => io::Error::new(publish.kind(), format!(
-                "publishing handoff failed ({publish}); removing {} also failed ({cleanup})", temp.display()
-            )),
+            Err(cleanup) => io::Error::new(
+                publish.kind(),
+                format!(
+                    "publishing handoff failed ({publish}); removing {} also failed ({cleanup})",
+                    temp.display()
+                ),
+            ),
         })
     }
 
-    pub fn load_handoff_bytes(
-        &self,
-        key: FlightKey,
-    ) -> io::Result<Option<std::vec::Vec<u8>>> {
+    pub fn load_handoff_bytes(&self, key: FlightKey) -> io::Result<Option<std::vec::Vec<u8>>> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -392,14 +393,15 @@ impl OsSingleFlight {
             .map_err(FlightRunError::Flight)?;
         match decision {
             FlightDecision::CacheHit | FlightDecision::SavedAfterWait => {
-                let value = backend
-                    .probe
-                    .into_inner()
-                    .1
-                    .ok_or_else(|| FlightRunError::Flight(FlightError::Io {
+                let value = backend.probe.into_inner().1.ok_or_else(|| {
+                    FlightRunError::Flight(FlightError::Io {
                         path: backend.path,
-                        source: io::Error::new(io::ErrorKind::InvalidData, "single-flight hit without a cached result"),
-                    }))??;
+                        source: io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "single-flight hit without a cached result",
+                        ),
+                    })
+                })??;
                 if decision == FlightDecision::SavedAfterWait {
                     record_saved_compile();
                 }
@@ -487,7 +489,10 @@ type LockFile = std::fs::File;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
     use std::os::unix::fs::OpenOptionsExt as _;
-    let file = std::fs::OpenOptions::new().read(true).write(true).create(true)
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
         .mode(0o600)
         .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
@@ -514,11 +519,8 @@ type LockFile = std::fs::File;
 
 #[cfg(windows)]
 fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
-    use windows_sys::Win32::{
-        Foundation::ERROR_LOCK_VIOLATION,
-        Storage::FileSystem::LockFile,
-    };
     use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{Foundation::ERROR_LOCK_VIOLATION, Storage::FileSystem::LockFile};
 
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -527,19 +529,17 @@ fn try_lock(path: &Path) -> io::Result<Option<LockFile>> {
         .truncate(false)
         .open(path)?;
     let locked = unsafe { LockFile(file.as_raw_handle().cast(), 0, 0, 1, 0) };
-    if locked != 0 { return Ok(Some(file)) }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) {
-        Ok(None)
-    } else {
-        Err(error)
+    if locked != 0 {
+        return Ok(Some(file));
     }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) { Ok(None) } else { Err(error) }
 }
 
 #[cfg(windows)]
 fn unlock_file(file: &LockFile) {
-    use windows_sys::Win32::Storage::FileSystem::UnlockFile;
     use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::UnlockFile;
 
     let _ = unsafe { UnlockFile(file.as_raw_handle().cast(), 0, 0, 1, 0) };
 }
@@ -565,9 +565,9 @@ mod tests {
     };
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     use super::{FlightLease, FlightRunError, OsSingleFlight, inflight_lock_rel_path};
+    use blaze_sim::{Broke, Config, Origin, Tape, Verdict, check, search};
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     use std::io;
-    use blaze_sim::{Broke, Config, Origin, Tape, Verdict, check, search};
 
     const KEY: FlightKey = FlightKey { kind: FlightKind::CodeKey, digest: [0xab; 32] };
     const PEERS: usize = 4;
@@ -705,7 +705,8 @@ mod tests {
         let config = Config::cases(128);
         let run_case = |tape: &Tape, plant| run(tape, plant, tape.one_in(2, "SIGKILL holder"));
         check(config.clone(), |tape| run_case(tape, SingleFlightPlant::None));
-        let verdict = search(config, |tape| run_case(tape, SingleFlightPlant::SkipSingleFlightLock));
+        let verdict =
+            search(config, |tape| run_case(tape, SingleFlightPlant::SkipSingleFlightLock));
         assert!(
             matches!(&verdict, Verdict::Failed(failed)
                 if failed.failure.origin == Origin::Oracle && failed.failure.text.contains(DUPLICATE)),
@@ -745,8 +746,10 @@ mod tests {
 
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
-    fn os_driver_double_checks_and_holds_lease_through_compile() -> Result<(), Box<dyn std::error::Error>> {
-        let temp = tempfile::Builder::new().prefix("blaze-single-flight-driver-").tempdir().unwrap();
+    fn os_driver_double_checks_and_holds_lease_through_compile()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let temp =
+            tempfile::Builder::new().prefix("blaze-single-flight-driver-").tempdir().unwrap();
         let limits = SingleFlightLimits { max_wait_ms: 0, poll_interval_ms: 1, max_polls: 0 };
         let driver = OsSingleFlight::new(temp.path().to_path_buf(), limits);
         let probes = core::cell::Cell::new(0);
@@ -769,8 +772,12 @@ mod tests {
             || Ok(None),
             || -> Result<i32, FlightRunError<io::Error>> {
                 let path = temp.path().join(inflight_lock_rel_path(KEY));
-                assert!(FlightLease::try_acquire(&path).map_err(FlightRunError::Compile)?.is_none());
-                driver.store_handoff_bytes(KEY, b"compiled entry").map_err(FlightRunError::Compile)?;
+                assert!(
+                    FlightLease::try_acquire(&path).map_err(FlightRunError::Compile)?.is_none()
+                );
+                driver
+                    .store_handoff_bytes(KEY, b"compiled entry")
+                    .map_err(FlightRunError::Compile)?;
                 Ok(43)
             },
         );

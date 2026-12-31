@@ -53,10 +53,7 @@ impl<const CAP: usize> InlineText<CAP> {
         }
         let mut bytes = [0u8; CAP];
         bytes.split_at_mut(len).0.copy_from_slice(text.as_bytes().split_at(len).0);
-        Self {
-            bytes,
-            len: u16::try_from(len).unwrap_or(u16::MAX),
-        }
+        Self { bytes, len: u16::try_from(len).unwrap_or(u16::MAX) }
     }
 
     /// Returns the stored UTF-8 slice.
@@ -217,10 +214,7 @@ impl fmt::Display for CodeTableError {
                 write!(f, "JIT code table is full ({capacity} entries)")
             }
             CodeTableError::Overlap { pc_start, pc_end } => {
-                write!(
-                    f,
-                    "JIT code entry [{pc_start:#x}, {pc_end:#x}) overlaps an existing entry"
-                )
+                write!(f, "JIT code entry [{pc_start:#x}, {pc_end:#x}) overlaps an existing entry")
             }
         }
     }
@@ -242,10 +236,7 @@ pub struct JitCodeTable<const N: usize> {
 impl<const N: usize> JitCodeTable<N> {
     /// Creates an empty code table.
     pub const fn new() -> Self {
-        Self {
-            entries: [JitCodeEntry::EMPTY; N],
-            len: 0,
-        }
+        Self { entries: [JitCodeEntry::EMPTY; N], len: 0 }
     }
 
     /// Number of registered entries.
@@ -282,10 +273,7 @@ impl<const N: usize> JitCodeTable<N> {
         if before.last().is_some_and(|prev| prev.pc_end > entry.pc_start)
             || after.first().is_some_and(|next| entry.pc_end > next.pc_start)
         {
-            return Err(CodeTableError::Overlap {
-                pc_start: entry.pc_start,
-                pc_end: entry.pc_end,
-            });
+            return Err(CodeTableError::Overlap { pc_start: entry.pc_start, pc_end: entry.pc_end });
         }
         let mut carry = *entry;
         for slot in self.entries.iter_mut().take(self.len + 1).skip(pos) {
@@ -356,7 +344,8 @@ unsafe impl Sync for GlobalStorage {}
 
 #[cfg(not(unix))]
 static INLINE_GLOBAL_STORAGE: GlobalStorage = GlobalStorage {
-    lanes: [const { [const { UnsafeCell::new(JitCodeEntry::EMPTY) }; GLOBAL_LANE_CAP] }; GLOBAL_LANES],
+    lanes: [const { [const { UnsafeCell::new(JitCodeEntry::EMPTY) }; GLOBAL_LANE_CAP] };
+        GLOBAL_LANES],
     lane_lens: [const { AtomicUsize::new(0) }; GLOBAL_LANES],
     lane_max_end: [const { AtomicUsize::new(0) }; GLOBAL_LANES],
     overflow: [const { UnsafeCell::new(JitCodeEntry::EMPTY) }; GLOBAL_OVERFLOW_CAP],
@@ -487,9 +476,8 @@ impl GlobalJitCodeTable {
 
         let mut stored = false;
         let mut chosen_lane = None;
-        for ((slots, count), end) in storage.lanes.iter()
-            .zip(&storage.lane_lens)
-            .zip(&storage.lane_max_end)
+        for ((slots, count), end) in
+            storage.lanes.iter().zip(&storage.lane_lens).zip(&storage.lane_max_end)
         {
             let len = count.load(Ordering::Relaxed);
             let Some(slot) = slots.get(len) else { continue };
@@ -566,10 +554,7 @@ impl GlobalJitCodeTable {
         // SAFETY: `storage_ptr` is initialized and lives for `'static`; we only read slots
         // strictly below the `Acquire`-loaded `evicted_len`.
         let storage = unsafe { &*storage_ptr };
-        let len = storage
-            .evicted_len
-            .load(Ordering::Acquire)
-            .min(GLOBAL_EVICTED_CAP);
+        let len = storage.evicted_len.load(Ordering::Acquire).min(GLOBAL_EVICTED_CAP);
         for slot in storage.evicted.iter().take(len) {
             // SAFETY: slot index `< len` was written before `evicted_len` Release-published it
             // and is never modified again.
@@ -592,10 +577,7 @@ impl GlobalJitCodeTable {
         // SAFETY: `storage_ptr` is initialized and lives for `'static`; we only read slots
         // strictly below each `Acquire`-loaded length, which are immutable once published.
         let storage = unsafe { &*storage_ptr };
-        let ov_len = storage
-            .overflow_len
-            .load(Ordering::Acquire)
-            .min(GLOBAL_OVERFLOW_CAP);
+        let ov_len = storage.overflow_len.load(Ordering::Acquire).min(GLOBAL_OVERFLOW_CAP);
         for slot in storage.overflow.iter().take(ov_len).rev() {
             // SAFETY: published slot `< ov_len` is immutable.
             let entry = unsafe { &*slot.get() };
@@ -604,9 +586,7 @@ impl GlobalJitCodeTable {
             }
         }
         for (slots, count) in storage.lanes.iter().zip(&storage.lane_lens).rev() {
-            let len = count
-                .load(Ordering::Acquire)
-                .min(GLOBAL_LANE_CAP);
+            let len = count.load(Ordering::Acquire).min(GLOBAL_LANE_CAP);
             if len == 0 {
                 continue;
             }
@@ -707,21 +687,12 @@ pub struct WalkedFrame {
 
 impl WalkedFrame {
     /// Empty frame sentinel for array initialization.
-    pub const EMPTY: Self = Self {
-        pc: 0,
-        fp: 0,
-        observed_frame_bytes: 0,
-        is_fault_pc: false,
-    };
+    pub const EMPTY: Self = Self { pc: 0, fp: 0, observed_frame_bytes: 0, is_fault_pc: false };
 
     /// PC adjusted for symbol lookup: return addresses point one instruction after the call, so
     /// subtracting 1 resolves a call at the final byte of a function back to the caller.
     pub const fn lookup_pc(&self) -> usize {
-        if self.is_fault_pc {
-            self.pc
-        } else {
-            self.pc.saturating_sub(1)
-        }
+        if self.is_fault_pc { self.pc } else { self.pc.saturating_sub(1) }
     }
 }
 
@@ -749,34 +720,20 @@ pub fn walk_jit_frames(
 ) -> WalkResult {
     let limit = out.len().min(MAX_WALK_FRAMES);
     if limit == 0 {
-        return WalkResult {
-            len: 0,
-            stop: FrameWalkStop::FrameCap,
-        };
+        return WalkResult { len: 0, stop: FrameWalkStop::FrameCap };
     }
 
     let mut n = 0usize;
     if let (Some(pc), Some(first)) = (fault_pc.filter(|&pc| pc != 0), out.first_mut()) {
-        *first = WalkedFrame {
-            pc,
-            fp: initial_fp,
-            observed_frame_bytes: 0,
-            is_fault_pc: true,
-        };
+        *first = WalkedFrame { pc, fp: initial_fp, observed_frame_bytes: 0, is_fault_pc: true };
         n += 1;
     }
 
     let Some((lo, hi)) = stack_bounds else {
-        return WalkResult {
-            len: n,
-            stop: FrameWalkStop::NoBounds,
-        };
+        return WalkResult { len: n, stop: FrameWalkStop::NoBounds };
     };
     if lo >= hi {
-        return WalkResult {
-            len: n,
-            stop: FrameWalkStop::NoBounds,
-        };
+        return WalkResult { len: n, stop: FrameWalkStop::NoBounds };
     }
 
     let align_mask = arch.fp_align_mask();
@@ -816,7 +773,11 @@ pub fn walk_jit_frames(
         } else {
             0
         };
-        if let Some(prev) = out.get_mut(..n).and_then(|frames| frames.last_mut()).filter(|prev| prev.observed_frame_bytes == 0) {
+        if let Some(prev) = out
+            .get_mut(..n)
+            .and_then(|frames| frames.last_mut())
+            .filter(|prev| prev.observed_frame_bytes == 0)
+        {
             prev.observed_frame_bytes = observed_delta;
         }
 
@@ -825,12 +786,8 @@ pub fn walk_jit_frames(
         }
 
         let Some(slot) = out.get_mut(n) else { break FrameWalkStop::FrameCap };
-        *slot = WalkedFrame {
-            pc: ret_pc,
-            fp: next_fp,
-            observed_frame_bytes: 0,
-            is_fault_pc: false,
-        };
+        *slot =
+            WalkedFrame { pc: ret_pc, fp: next_fp, observed_frame_bytes: 0, is_fault_pc: false };
         n += 1;
         next_min = record_end;
         fp = next_fp;
@@ -999,11 +956,7 @@ pub fn analyze_crash_frames(
                 };
                 (fb, info.item_key, fnv1a_64(sym_bytes))
             }
-            None => (
-                frame.observed_frame_bytes,
-                [0; 16],
-                fnv1a_64(b"<unknown>"),
-            ),
+            None => (frame.observed_frame_bytes, [0; 16], fnv1a_64(b"<unknown>")),
         };
         total_frame_bytes = total_frame_bytes.saturating_add(u64::from(eff_bytes));
 
@@ -1051,10 +1004,8 @@ pub fn analyze_crash_frames(
 
     let top_offender = winner.map(|slot| {
         let idx = usize::from(slot.first_frame_idx);
-        let (symbol, file, line) = frames
-            .get(idx)
-            .and_then(|f| table.lookup_code(f.lookup_pc()))
-            .map_or_else(
+        let (symbol, file, line) =
+            frames.get(idx).and_then(|f| table.lookup_code(f.lookup_pc())).map_or_else(
                 || (InlineText::from_str("<unknown>"), InlineText::EMPTY, 0),
                 |info| {
                     let sym = if info.symbol.is_empty() {
@@ -1083,9 +1034,7 @@ pub fn analyze_crash_frames(
             if sp <= lo {
                 u64::try_from(hi - lo).unwrap_or(u64::MAX)
             } else if sp <= hi {
-                u64::try_from(hi - sp)
-                    .unwrap_or(u64::MAX)
-                    .max(total_frame_bytes)
+                u64::try_from(hi - sp).unwrap_or(u64::MAX).max(total_frame_bytes)
             } else {
                 total_frame_bytes
             }
@@ -1172,19 +1121,13 @@ impl<'a> BufWriter<'a> {
         const KIB: u64 = 1024;
         const MIB: u64 = 1024 * 1024;
         if bytes >= MIB {
-            let tenths = bytes
-                .saturating_mul(10)
-                .saturating_add(MIB / 2)
-                / MIB;
+            let tenths = bytes.saturating_mul(10).saturating_add(MIB / 2) / MIB;
             self.dec(tenths / 10);
             self.bytes(b".");
             self.dec(tenths % 10);
             self.bytes(b" MiB");
         } else if bytes >= KIB {
-            let tenths = bytes
-                .saturating_mul(10)
-                .saturating_add(KIB / 2)
-                / KIB;
+            let tenths = bytes.saturating_mul(10).saturating_add(KIB / 2) / KIB;
             self.dec(tenths / 10);
             self.bytes(b".");
             self.dec(tenths % 10);
@@ -1421,7 +1364,8 @@ mod tests {
         assert_eq!(offender.total_bytes, u64::from(RATCHET_FRAME) * 6);
 
         let mut report_buf = [0u8; 4096];
-        let written = format_crash_report(&frames[..walked.len], &analysis, &table, &mut report_buf);
+        let written =
+            format_crash_report(&frames[..walked.len], &analysis, &table, &mut report_buf);
         let text = core::str::from_utf8(&report_buf[..written]).expect("valid utf8");
         assert!(
             text.contains(
@@ -1473,9 +1417,8 @@ mod tests {
 
         // Empty output slice must perform zero reads.
         let mut empty_frames: [WalkedFrame; 0] = [];
-        let mut never = |addr: usize| -> Option<usize> {
-            panic!("empty output slice must not read {addr:#x}")
-        };
+        let mut never =
+            |addr: usize| -> Option<usize> { panic!("empty output slice must not read {addr:#x}") };
         let empty_walk = walk_jit_frames(
             FrameArch::Aarch64,
             Some(CODE_BASE + 0x1040),
@@ -1568,11 +1511,7 @@ mod tests {
         let mut reader = |addr: usize| -> Option<usize> {
             reads += 1;
             let off = addr.checked_sub(STACK_LO)?;
-            if off % 16 == 0 {
-                Some(addr + 16)
-            } else {
-                Some(CODE_BASE + 0x40)
-            }
+            if off % 16 == 0 { Some(addr + 16) } else { Some(CODE_BASE + 0x40) }
         };
         let cap_res = walk_jit_frames(
             FrameArch::X86_64,

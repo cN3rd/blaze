@@ -3,8 +3,8 @@
 //! the previous one with the same hash. One `hashbrown` table; a lookup compares
 //! content only among lists of equal hash.
 
-use hashbrown::HashMap as ByHash;
 use alloc::vec::Vec;
+use hashbrown::HashMap as ByHash;
 
 use crate::error::{CheckError, Limit, table_alloc};
 
@@ -19,7 +19,10 @@ pub(crate) struct ListIndex {
 
 impl ListIndex {
     pub(crate) fn new() -> ListIndex {
-        ListIndex { newest: ByHash::with_hasher(foldhash::fast::FixedState::default()), prev: Vec::new() }
+        ListIndex {
+            newest: ByHash::with_hasher(foldhash::fast::FixedState::default()),
+            prev: Vec::new(),
+        }
     }
 
     /// The list of `hash` for which `eq` holds. The chain is at most every list.
@@ -37,7 +40,6 @@ impl ListIndex {
         }
         None
     }
-
 
     /// Finish all growth before the caller commits a stable list column.
     pub(crate) fn reserve_one(&mut self) -> Result<(), CheckError> {

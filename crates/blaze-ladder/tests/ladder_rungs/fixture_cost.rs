@@ -20,8 +20,8 @@
 //! fixture cost: a cfg atom more is another key, not made
 //! ```
 
-use crate::test_assert::Must;
 use super::toolchain_store;
+use crate::test_assert::Must;
 
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -31,7 +31,9 @@ use blaze_ladder::resolve::{Ns, Paths};
 use blaze_scope::resolve::CrateInput;
 use blaze_toolchain::PINNED;
 
-use toolchain_store::{Made, OverRecords, front_over_records, is_made, shelf_dir, toolchain_only, world_key};
+use toolchain_store::{
+    Made, OverRecords, front_over_records, is_made, shelf_dir, toolchain_only, world_key,
+};
 
 const EDITION: &str = "2024";
 
@@ -51,9 +53,17 @@ const CHILD: &str = "BLAZE_FIXTURE_COST_CHILD";
 const CHILD_TIMEOUT: Duration = Duration::from_secs(300);
 
 fn user() -> &'static UserCrate<'static> {
-    let files: &'static [(String, String)] = Vec::leak(vec![("/hello-world/src/main.rs".to_string(), MAIN.to_string())]);
+    let files: &'static [(String, String)] =
+        Vec::leak(vec![("/hello-world/src/main.rs".to_string(), MAIN.to_string())]);
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    Box::leak(Box::new(UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files, edition, panic: blaze_build::Panic::Unwind }))
+    Box::leak(Box::new(UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    }))
 }
 
 fn world() -> OverRecords {
@@ -69,14 +79,26 @@ fn a_second_world_in_one_process_parses_no_toolchain_source() {
     let first = world();
     if let Made::Written { crates } = first.made {
         assert!(crates > 0, "a written world holds the toolchain's crates");
-        assert!(first.toolchain_files_read > 0, "the world was made from source but the counter read {} files: it counts nothing", first.toolchain_files_read);
+        assert!(
+            first.toolchain_files_read > 0,
+            "the world was made from source but the counter read {} files: it counts nothing",
+            first.toolchain_files_read
+        );
     }
     let start = Instant::now();
     let second = world();
     let second_ms = start.elapsed().as_millis();
 
-    assert_eq!(second.made, Made::Read, "the second construction in this process made the world again");
-    assert_eq!(second.toolchain_files_read, 0, "the second construction read {} toolchain source files", second.toolchain_files_read);
+    assert_eq!(
+        second.made,
+        Made::Read,
+        "the second construction in this process made the world again"
+    );
+    assert_eq!(
+        second.toolchain_files_read, 0,
+        "the second construction read {} toolchain source files",
+        second.toolchain_files_read
+    );
     assert_eq!(first.world, second.world, "one program over one shelf is one world");
     assert_eq!(first.store, second.store);
     let base = match toolchain_store::store_base() {
@@ -85,8 +107,12 @@ fn a_second_world_in_one_process_parses_no_toolchain_source() {
     };
     assert!(second.store.starts_with(base));
 
-    let some = Paths { names: second.records }.path(second.root, false, &["Option", "Some"], Ns::Value);
-    assert!(some.is_ok(), "`Option::Some` from the program's root over the store's records: {some:?}");
+    let some =
+        Paths { names: second.records }.path(second.root, false, &["Option", "Some"], Ns::Value);
+    assert!(
+        some.is_ok(),
+        "`Option::Some` from the program's root over the store's records: {some:?}"
+    );
 
     let program_ms = second.program_took.as_secs_f64() * 1e3;
     println!(
@@ -109,7 +135,10 @@ fn fixture_cost_child() {
         return;
     }
     let w = world();
-    println!("fixture cost child: made={:?} toolchain_files_read={}", w.made, w.toolchain_files_read);
+    println!(
+        "fixture cost child: made={:?} toolchain_files_read={}",
+        w.made, w.toolchain_files_read
+    );
 }
 
 #[test]
@@ -130,20 +159,29 @@ fn a_fresh_process_reads_the_world_an_earlier_one_made() {
             Some(_) => break,
             None if Instant::now() >= deadline => {
                 child.kill().must("killing the child");
-                panic!("the child `fixture_cost_child` did not finish in {CHILD_TIMEOUT:?}: a world read is well under a second");
+                panic!(
+                    "the child `fixture_cost_child` did not finish in {CHILD_TIMEOUT:?}: a world read is well under a second"
+                );
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
     }
     let out = child.wait_with_output().must("the child's output");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "the child failed ({}):\n{stdout}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "the child failed ({}):\n{stdout}\n{}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
     // The harness prints `test fixture_cost_child ... ` before the child's own line with no
     // newline between (observed 2026-11-19), so the report is found inside a line, not at its start.
     let line = stdout
         .lines()
         .find_map(|l| l.find("fixture cost child: ").map(|at| &l[at..]))
-        .unwrap_or_else(|| panic!("the child printed no report line (it did not run its construction):\n{stdout}"));
+        .unwrap_or_else(|| {
+            panic!("the child printed no report line (it did not run its construction):\n{stdout}")
+        });
     assert_eq!(
         line, "fixture cost child: made=Read toolchain_files_read=0",
         "a fresh process after a first (which said {:?}) made the world again or parsed toolchain source",
@@ -157,8 +195,11 @@ fn a_changed_key_makes_the_world_again() {
     // The world made under the real key, so "not made" below is the key's doing, not an
     // empty store's.
     let made = world();
-    let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf_dir())).must("the toolchain shelf")));
-    let inputs: &'static Inputs<'static> = Box::leak(Box::new(Inputs::new(user(), tc).must("the program's crates")));
+    let tc: &'static Toolchain = Box::leak(Box::new(
+        Toolchain::open(&mut DirShelf::new(shelf_dir())).must("the toolchain shelf"),
+    ));
+    let inputs: &'static Inputs<'static> =
+        Box::leak(Box::new(Inputs::new(user(), tc).must("the program's crates")));
     let crates: &'static [CrateInput<'static>] = Vec::leak(inputs.crates());
     let toolchain = match toolchain_only(crates) {
         Ok(tc) => tc,
@@ -168,7 +209,11 @@ fn a_changed_key_makes_the_world_again() {
     let build_id = build_id.as_slice();
 
     let key = world_key(PINNED, build_id, toolchain);
-    assert_eq!(key, world_key(PINNED, build_id, toolchain), "one set of inputs, two keys: the key holds something not of its inputs");
+    assert_eq!(
+        key,
+        world_key(PINNED, build_id, toolchain),
+        "one set of inputs, two keys: the key holds something not of its inputs"
+    );
     assert_eq!(key, made.world, "the harness keys the world as `world_key` does");
     let found = match is_made(key) {
         Ok(found) => found,
@@ -208,8 +253,16 @@ fn a_changed_key_makes_the_world_again() {
     for at in 0..build_id.len() {
         let mut moved_id = build_id.to_vec();
         moved_id[at] ^= 1;
-        assert_ne!(key, world_key(PINNED, &moved_id, toolchain), "build id byte {at} moved and the world's key did not");
+        assert_ne!(
+            key,
+            world_key(PINNED, &moved_id, toolchain),
+            "build id byte {at} moved and the world's key did not"
+        );
     }
-    assert_ne!(key, world_key(PINNED, &build_id[..build_id.len() - 1], toolchain), "the build id's length moved and the world's key did not");
+    assert_ne!(
+        key,
+        world_key(PINNED, &build_id[..build_id.len() - 1], toolchain),
+        "the build id's length moved and the world's key did not"
+    );
     println!("fixture cost: a cfg atom more is another key, not made");
 }

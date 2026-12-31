@@ -30,7 +30,6 @@
 //! The answer is plain rows, read in place from the records ([`IndexView`]). No resolver reads
 //! them today: blaze-resolve, which did, was deleted with the cargo layer (2544cddab3).
 
-
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
@@ -366,7 +365,6 @@ pub struct Index {
     fetched_bytes: u64,
     parsed: u32,
     rebuilt: u32,
-
 }
 
 impl Index {
@@ -393,7 +391,6 @@ impl Index {
         file_limits: IndexLimits,
         auth: IndexAuth,
     ) -> Result<Index, Refused> {
-
         let Some(base) = index_url
             .strip_prefix("sparse+")
             .filter(|it| it.starts_with("https://") && it.ends_with('/'))

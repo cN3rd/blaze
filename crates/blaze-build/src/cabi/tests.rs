@@ -1,10 +1,11 @@
 //! Each test names the AAPCS64 rule (section 6.8, stage C; 6.9) or Apple arm64 rule it checks.
 
-
 use blaze_lir::{Ty, func::Conv};
 use blaze_typeck::{AdtKind, FloatTy, IntTy, PNode, PTy, UintTy};
 
-use super::{ArgLoc, CAbiError, Class, Ext, Place, Platform, RetLoc, assign, class_of, pass_of, ret};
+use super::{
+    ArgLoc, CAbiError, Class, Ext, Place, Platform, RetLoc, assign, class_of, pass_of, ret,
+};
 use crate::abi::Pass;
 use crate::layout::tests::{F, G, World};
 use crate::layout::{LayoutCx, Layouts, ReprAttrs};
@@ -84,8 +85,10 @@ fn all_hfa_widths_reach_the_lir_signature() -> Result<(), crate::BuildError> {
     let mut g = G::new();
     let mut layouts = Layouts::new();
     for (float, ty) in [
-        (FloatTy::F16, Ty::F16), (FloatTy::F32, Ty::F32),
-        (FloatTy::F64, Ty::F64), (FloatTy::F128, Ty::F128),
+        (FloatTy::F16, Ty::F16),
+        (FloatTy::F32, Ty::F32),
+        (FloatTy::F64, Ty::F64),
+        (FloatTy::F128, Ty::F128),
     ] {
         let elem = g.n(PNode::Float(float));
         let array = g.array(elem, 4);
@@ -130,13 +133,28 @@ fn stack_alignment_must_fit_the_address_width() {
 #[test]
 fn classes_follow_the_fundamental_types_and_homogeneous_aggregates() -> Result<(), CAbiError> {
     let mut w = World::default();
-    let three_f32 = w.strukt(0, &[F::Leaf(F32), F::Leaf(F32), F::Leaf(F32)], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let mixed = w.strukt(0, &[F::Leaf(F32), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let twelve = w.strukt(0, &[F::Leaf(U32), F::Leaf(U32), F::Leaf(U32)], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let three_f32 = w.strukt(
+        0,
+        &[F::Leaf(F32), F::Leaf(F32), F::Leaf(F32)],
+        ReprAttrs { c: true, ..ReprAttrs::RUST },
+    );
+    let mixed =
+        w.strukt(0, &[F::Leaf(F32), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let twelve = w.strukt(
+        0,
+        &[F::Leaf(U32), F::Leaf(U32), F::Leaf(U32)],
+        ReprAttrs { c: true, ..ReprAttrs::RUST },
+    );
     let newtype = w.strukt(0, &[F::Leaf(U8)], ReprAttrs { transparent: true, ..ReprAttrs::RUST });
     let unit = w.strukt(0, &[], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let union = w.def(AdtKind::Union, 0, &[&[F::Leaf(U32), F::Leaf(F32)]], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let data_enum = w.def(AdtKind::Enum, 0, &[&[F::Leaf(U32)], &[]], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let union = w.def(
+        AdtKind::Union,
+        0,
+        &[&[F::Leaf(U32), F::Leaf(F32)]],
+        ReprAttrs { c: true, ..ReprAttrs::RUST },
+    );
+    let data_enum =
+        w.def(AdtKind::Enum, 0, &[&[F::Leaf(U32)], &[]], ReprAttrs { c: true, ..ReprAttrs::RUST });
     let mut g = G::new();
     let f32_ = g.n(F32);
     let f64_ = g.n(F64);
@@ -164,7 +182,11 @@ fn classes_follow_the_fundamental_types_and_homogeneous_aggregates() -> Result<(
     for (t, want) in cases {
         assert_eq!(class(&w, &mut g, t)?, want, "type {t:?}");
     }
-    for (t, why) in [(g.adt(union, &[]), "a union"), (g.adt(data_enum, &[]), "an enum with fields"), (slice, "an unsized value")] {
+    for (t, why) in [
+        (g.adt(union, &[]), "a union"),
+        (g.adt(data_enum, &[]), "an enum with fields"),
+        (slice, "an unsized value"),
+    ] {
         match class(&w, &mut g, t) {
             Err(CAbiError::Refused { why: w, .. }) => assert_eq!(w, why),
             other => panic!("{t:?}: {other:?}"),
@@ -190,10 +212,13 @@ fn the_ninth_integer_is_stacked_by_each_platform_rule() {
     assert_eq!(&generic[..8], &(0..8).map(|i| gpr(i, 1)).collect::<Vec<_>>()[..]);
     assert_eq!(&generic[8..], &[stack(0, 8), stack(8, 8)]);
     let apple = locs(&args, None, Platform::Apple);
-    assert_eq!(&apple[8..], &[
-        ArgLoc::Direct { at: Place::Stack { offset: 0, size: 1 }, ext: Ext::Zext32 },
-        ArgLoc::Direct { at: Place::Stack { offset: 4, size: 4 }, ext: Ext::None },
-    ]);
+    assert_eq!(
+        &apple[8..],
+        &[
+            ArgLoc::Direct { at: Place::Stack { offset: 0, size: 1 }, ext: Ext::Zext32 },
+            ArgLoc::Direct { at: Place::Stack { offset: 4, size: 4 }, ext: Ext::None },
+        ]
+    );
 }
 
 /// C.2/C.3: an HFA takes consecutive SIMD registers if all fit; otherwise NSRN becomes 8 and
@@ -217,10 +242,19 @@ fn sixteen_byte_alignment_rounds_to_an_even_register() {
     let twelve = Class::Composite { size: 12, align: 2 };
     assert_eq!(locs(&[I64, i128_], None, Platform::Aapcs), [gpr(0, 1), gpr(2, 2)]);
     for wide in [i128_, Class::Composite { size: 16, align: 4 }] {
-        assert_eq!(locs(&[I64, wide, I64], None, Platform::Apple), [gpr(0, 1), gpr(1, 2), gpr(3, 1)]);
-        assert_eq!(locs(&[I64, wide, I64], None, Platform::Aapcs), [gpr(0, 1), gpr(2, 2), gpr(4, 1)]);
+        assert_eq!(
+            locs(&[I64, wide, I64], None, Platform::Apple),
+            [gpr(0, 1), gpr(1, 2), gpr(3, 1)]
+        );
+        assert_eq!(
+            locs(&[I64, wide, I64], None, Platform::Aapcs),
+            [gpr(0, 1), gpr(2, 2), gpr(4, 1)]
+        );
     }
-    assert_eq!(locs(&[I64, pair, twelve], None, Platform::Aapcs), [gpr(0, 1), gpr(1, 2), gpr(3, 2)]);
+    assert_eq!(
+        locs(&[I64, pair, twelve], None, Platform::Aapcs),
+        [gpr(0, 1), gpr(1, 2), gpr(3, 2)]
+    );
     // C.11: seven registers taken, a two-word composite does not fit and closes them.
     let mut args = vec![I64; 7];
     args.extend([pair, I64]);
@@ -232,10 +266,19 @@ fn sixteen_byte_alignment_rounds_to_an_even_register() {
 #[test]
 fn large_composites_go_through_memory() {
     let big = Class::Composite { size: 24, align: 3 };
-    assert_eq!(locs(&[I64, big], None, Platform::Aapcs), [gpr(0, 1), ArgLoc::Indirect { at: Place::Gpr { first: 1, count: 1 } }]);
+    assert_eq!(
+        locs(&[I64, big], None, Platform::Aapcs),
+        [gpr(0, 1), ArgLoc::Indirect { at: Place::Gpr { first: 1, count: 1 } }]
+    );
     assert_eq!(ret(big), RetLoc::Indirect);
-    assert_eq!(ret(Class::Composite { size: 12, align: 2 }), RetLoc::Direct(Place::Gpr { first: 0, count: 2 }));
-    assert_eq!(ret(Class::Hfa { count: 4, size: 8 }), RetLoc::Direct(Place::Fpr { first: 0, count: 4 }));
+    assert_eq!(
+        ret(Class::Composite { size: 12, align: 2 }),
+        RetLoc::Direct(Place::Gpr { first: 0, count: 2 })
+    );
+    assert_eq!(
+        ret(Class::Hfa { count: 4, size: 8 }),
+        RetLoc::Direct(Place::Fpr { first: 0, count: 4 })
+    );
     assert_eq!(ret(Class::Ignore), RetLoc::Ignore);
 }
 
@@ -243,19 +286,30 @@ fn large_composites_go_through_memory() {
 /// the stack in an 8-byte slot (so `printf("%d", 1)`'s 1 is at the stack pointer).
 #[test]
 fn apple_extends_small_integers_and_stacks_variadic_arguments() {
-    let args = [Class::Int { size: 8, signed: false }, Class::Int { size: 2, signed: true }, Class::Int { size: 4, signed: true }, D];
-    assert_eq!(locs(&args, None, Platform::Apple), [
-        gpr(0, 1),
-        ArgLoc::Direct { at: Place::Gpr { first: 1, count: 1 }, ext: Ext::Sext32 },
-        gpr(2, 1),
-        fpr(0, 1),
-    ]);
-    assert_eq!(locs(&args, Some(1), Platform::Apple), [
-        gpr(0, 1),
-        ArgLoc::Direct { at: Place::Stack { offset: 0, size: 8 }, ext: Ext::Sext32 },
-        stack(8, 8),
-        stack(16, 8),
-    ]);
+    let args = [
+        Class::Int { size: 8, signed: false },
+        Class::Int { size: 2, signed: true },
+        Class::Int { size: 4, signed: true },
+        D,
+    ];
+    assert_eq!(
+        locs(&args, None, Platform::Apple),
+        [
+            gpr(0, 1),
+            ArgLoc::Direct { at: Place::Gpr { first: 1, count: 1 }, ext: Ext::Sext32 },
+            gpr(2, 1),
+            fpr(0, 1),
+        ]
+    );
+    assert_eq!(
+        locs(&args, Some(1), Platform::Apple),
+        [
+            gpr(0, 1),
+            ArgLoc::Direct { at: Place::Stack { offset: 0, size: 8 }, ext: Ext::Sext32 },
+            stack(8, 8),
+            stack(16, 8),
+        ]
+    );
     // AAPCS64 passes variadic arguments as any other.
     assert_eq!(locs(&args, Some(1), Platform::Aapcs), [gpr(0, 1), gpr(1, 1), gpr(2, 1), fpr(0, 1)]);
 }
@@ -265,13 +319,31 @@ fn apple_extends_small_integers_and_stacks_variadic_arguments() {
 #[test]
 fn nested_hfa_and_padding_boundaries() -> Result<(), CAbiError> {
     let mut w = World::default();
-    let cg_point = w.strukt(0, &[F::Leaf(F64), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let cg_size = w.strukt(0, &[F::Leaf(F64), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let cg_rect = w.strukt(0, &[F::Adt0(cg_point), F::Adt0(cg_size)], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let cg_point =
+        w.strukt(0, &[F::Leaf(F64), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let cg_size =
+        w.strukt(0, &[F::Leaf(F64), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
+    let cg_rect = w.strukt(
+        0,
+        &[F::Adt0(cg_point), F::Adt0(cg_size)],
+        ReprAttrs { c: true, ..ReprAttrs::RUST },
+    );
     let unit = w.strukt(0, &[], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let with_zst = w.strukt(0, &[F::Leaf(F64), F::Adt0(unit), F::Leaf(F64)], ReprAttrs { c: true, ..ReprAttrs::RUST });
-    let over_aligned = w.strukt(0, &[F::Leaf(F32), F::Leaf(F32)], ReprAttrs { c: true, align: Some(4), ..ReprAttrs::RUST });
-    let packed = w.strukt(0, &[F::Leaf(F64), F::Leaf(F64)], ReprAttrs { c: true, packed: Some(0), ..ReprAttrs::RUST });
+    let with_zst = w.strukt(
+        0,
+        &[F::Leaf(F64), F::Adt0(unit), F::Leaf(F64)],
+        ReprAttrs { c: true, ..ReprAttrs::RUST },
+    );
+    let over_aligned = w.strukt(
+        0,
+        &[F::Leaf(F32), F::Leaf(F32)],
+        ReprAttrs { c: true, align: Some(4), ..ReprAttrs::RUST },
+    );
+    let packed = w.strukt(
+        0,
+        &[F::Leaf(F64), F::Leaf(F64)],
+        ReprAttrs { c: true, packed: Some(0), ..ReprAttrs::RUST },
+    );
 
     let mut g = G::new();
     let f64_ = g.n(F64);

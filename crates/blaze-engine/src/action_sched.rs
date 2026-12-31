@@ -31,7 +31,6 @@
 //!   `engine_check.rs` to cut over its 4 legacy phase loops + `CoordinatorOp::Merge` in one
 //!   subtraction port.
 
-
 use core::hint;
 use core::sync::atomic::{self, AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
 
@@ -362,12 +361,7 @@ impl ChaseLevDeque {
                 let won = self
                     .top
                     .value
-                    .compare_exchange(
-                        t,
-                        bottom,
-                        Ordering::SeqCst,
-                        Ordering::Acquire,
-                    )
+                    .compare_exchange(t, bottom, Ordering::SeqCst, Ordering::Acquire)
                     .is_ok();
                 self.bottom.value.store(bottom, Ordering::Release);
                 if won { Some(ActionId(val)) } else { None }
@@ -400,12 +394,7 @@ impl ChaseLevDeque {
             if self
                 .top
                 .value
-                .compare_exchange(
-                    t,
-                    t + 1,
-                    Ordering::SeqCst,
-                    Ordering::Relaxed,
-                )
+                .compare_exchange(t, t + 1, Ordering::SeqCst, Ordering::Relaxed)
                 .is_ok()
             {
                 Steal::Success(ActionId(val))
@@ -582,9 +571,8 @@ impl ActionGraphBuilder {
         &mut self,
         kind: ActionKind,
         weight_bytes: u32,
-        payload_tag: u64
-    ) -> Result<ActionId, SchedError>
-{
+        payload_tag: u64,
+    ) -> Result<ActionId, SchedError> {
         let Ok(raw_id) = u32::try_from(self.nodes.len()) else {
             return Err(SchedError::TooManyNodes);
         };
@@ -598,8 +586,7 @@ impl ActionGraphBuilder {
 
     /// Adds a directed dependency edge `producer -> consumer` (`consumer` wakes once every
     /// producer completes). Rejects self-loops immediately by construction.
-    pub fn add_dep(&mut self, producer: ActionId, consumer: ActionId) -> Result<(), SchedError>
-{
+    pub fn add_dep(&mut self, producer: ActionId, consumer: ActionId) -> Result<(), SchedError> {
         if producer == consumer {
             return Err(SchedError::SelfLoop { action: producer });
         }
@@ -638,12 +625,15 @@ impl ActionGraphBuilder {
         }
 
         // 2. Sort & deduplicate edges so `in_degree` counts unique producers exactly.
-        raw_edges
-            .as_mut_slice()
-            .sort_unstable_by_key(|&(p, c)| (p.0, c.0));
+        raw_edges.as_mut_slice().sort_unstable_by_key(|&(p, c)| (p.0, c.0));
         raw_edges.dedup();
         // The graph owns every partially filled column through validation.
-        let mut graph = ActionGraph { nodes, offsets: Vec::new(), edges: Vec::new(), initial_in_degree: Vec::new() };
+        let mut graph = ActionGraph {
+            nodes,
+            offsets: Vec::new(),
+            edges: Vec::new(),
+            initial_in_degree: Vec::new(),
+        };
         let ActionGraph { nodes, offsets, edges, initial_in_degree: degrees } = &mut graph;
         let raw_edges = raw_edges;
         let unique_edges = raw_edges.len();
@@ -680,7 +670,9 @@ impl ActionGraphBuilder {
                     return Err(SchedError::InvalidIndex(consumer));
                 };
                 let degree = degrees.get_mut(idx).ok_or(SchedError::InvalidEndpoint {
-                    producer: id, consumer, node_count: node_count_u32,
+                    producer: id,
+                    consumer,
+                    node_count: node_count_u32,
                 })?;
                 *degree = degree.checked_add(1).ok_or(SchedError::TooManyEdges)?;
                 edges.push(consumer);
@@ -716,7 +708,11 @@ fn action_weight(nodes: &[ActionNode], id: ActionId) -> Option<u32> {
 }
 
 #[inline]
-fn dependent_row<'a>(offsets: &[u32], edges: &'a [ActionId], id: ActionId) -> Option<&'a [ActionId]> {
+fn dependent_row<'a>(
+    offsets: &[u32],
+    edges: &'a [ActionId],
+    id: ActionId,
+) -> Option<&'a [ActionId]> {
     let Ok(idx) = usize::try_from(id.0) else { return None };
     let [start, end, ..] = offsets.get(idx..)? else { return None };
     let Ok(start) = usize::try_from(*start) else { return None };
@@ -1009,7 +1005,7 @@ pub trait ActionExecutor: Sync {
         &self,
         worker_id: usize,
         node: ActionNode,
-        payload_out: &mut Vec<u8>
+        payload_out: &mut Vec<u8>,
     ) -> Result<ResultDigest, ActionFailCode>;
 }
 
@@ -1097,11 +1093,9 @@ impl BridgePlan {
     pub fn add_outline_chunk(
         &mut self,
         chunk_tag: u64,
-        chunk_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
-        self.builder
-            .add_action(ActionKind::OutlineChunk, chunk_bytes, chunk_tag)
+        chunk_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
+        self.builder.add_action(ActionKind::OutlineChunk, chunk_bytes, chunk_tag)
     }
 
     /// A refused edge must never leave a dependency-free action in the plan.
@@ -1110,9 +1104,8 @@ impl BridgePlan {
         kind: ActionKind,
         item_tag: u64,
         producer: ActionId,
-        weight_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
+        weight_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
         let before = self.builder.len();
         let id = self.builder.add_action(kind, weight_bytes, item_tag)?;
         if let Err(error) = self.builder.add_dep(producer, id) {
@@ -1127,9 +1120,8 @@ impl BridgePlan {
         &mut self,
         item_tag: u64,
         outline_dep: ActionId,
-        weight_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
+        weight_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
         self.add_dependent(ActionKind::ResolveItem, item_tag, outline_dep, weight_bytes)
     }
 
@@ -1138,9 +1130,8 @@ impl BridgePlan {
         &mut self,
         item_tag: u64,
         resolve_dep: ActionId,
-        weight_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
+        weight_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
         self.add_dependent(ActionKind::CheckHead, item_tag, resolve_dep, weight_bytes)
     }
 
@@ -1149,9 +1140,8 @@ impl BridgePlan {
         &mut self,
         item_tag: u64,
         head_dep: ActionId,
-        weight_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
+        weight_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
         self.add_dependent(ActionKind::CheckBody, item_tag, head_dep, weight_bytes)
     }
 
@@ -1160,9 +1150,8 @@ impl BridgePlan {
         &mut self,
         item_tag: u64,
         body_dep: ActionId,
-        weight_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
+        weight_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
         self.add_dependent(ActionKind::LowerAir, item_tag, body_dep, weight_bytes)
     }
 
@@ -1171,15 +1160,13 @@ impl BridgePlan {
         &mut self,
         item_tag: u64,
         lower_dep: ActionId,
-        weight_bytes: u32
-    ) -> Result<ActionId, SchedError>
-{
+        weight_bytes: u32,
+    ) -> Result<ActionId, SchedError> {
         self.add_dependent(ActionKind::EmitCode, item_tag, lower_dep, weight_bytes)
     }
 
     /// Adds any additional cross-item dependency edge (`producer -> consumer`).
-    pub fn add_edge(&mut self, producer: ActionId, consumer: ActionId) -> Result<(), SchedError>
-{
+    pub fn add_edge(&mut self, producer: ActionId, consumer: ActionId) -> Result<(), SchedError> {
         self.builder.add_dep(producer, consumer)
     }
 
@@ -1314,9 +1301,7 @@ impl ActionScheduler {
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
-            return {
-                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
-            };
+            return { empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns)) };
         }
 
         let (state, slots) = { init_run_state(graph, cfg) }?;
@@ -1331,9 +1316,7 @@ impl ActionScheduler {
         let exec_ctx = ExecCtx { graph, executor, clock, state, plant };
 
         scope.run_workers(slots.as_mut_slice(), |_, slot| {
-            let mut exit = WorkerExit {
-                state, active: false, productive: false, finished: false,
-            };
+            let mut exit = WorkerExit { state, active: false, productive: false, finished: false };
             // The exclusive slot, not a host-supplied callback index, owns this bottom.
             let worker_id = slot.worker_id;
             let mut rng = splitmix64(
@@ -1374,7 +1357,8 @@ impl ActionScheduler {
                             // still be active, have advanced the epoch, or have aborted.
                             atomic::fence(Ordering::SeqCst);
                             let s2 = state.active_state.value.load(Ordering::SeqCst);
-                            if s2 == s1 && !state.aborted.load(Ordering::Acquire)
+                            if s2 == s1
+                                && !state.aborted.load(Ordering::Acquire)
                                 && state.remaining.value.load(Ordering::Acquire) > 0
                             {
                                 idle_stall_rounds = idle_stall_rounds.saturating_add(1);
@@ -1398,24 +1382,12 @@ impl ActionScheduler {
                     exit.activate();
                 }
 
-                let claimed = claim_next_action(
-                    worker_id,
-                    p,
-                    &mut rng,
-                    state,
-                    nodes,
-                    slot,
-                );
+                let claimed = claim_next_action(worker_id, p, &mut rng, state, nodes, slot);
 
                 match claimed {
                     Some(action) => {
                         idle_stall_rounds = 0;
-                        let res = execute_and_wake(
-                            worker_id,
-                            action,
-                            &exec_ctx,
-                            slot,
-                        );
+                        let res = execute_and_wake(worker_id, action, &exec_ctx, slot);
                         if let Err(err) = res {
                             slot.error = Some(err);
                             state.aborted.store(true, Ordering::Release);
@@ -1432,7 +1404,8 @@ impl ActionScheduler {
                         if (s1 & ACTIVE_COUNT_MASK) == 0 && all_queues_approx_empty(state) {
                             atomic::fence(Ordering::SeqCst);
                             let s2 = state.active_state.value.load(Ordering::SeqCst);
-                            if s2 == s1 && !state.aborted.load(Ordering::Acquire)
+                            if s2 == s1
+                                && !state.aborted.load(Ordering::Acquire)
                                 && state.remaining.value.load(Ordering::Acquire) > 0
                             {
                                 idle_stall_rounds = idle_stall_rounds.saturating_add(1);
@@ -1485,9 +1458,7 @@ impl ActionScheduler {
         let start_ns = clock.now_ns();
 
         if graph.is_empty() {
-            return {
-                empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns))
-            };
+            return { empty_run_output(cfg.workers, clock.now_ns().saturating_sub(start_ns)) };
         }
 
         let (state, slots) = { init_run_state(graph, cfg) }?;
@@ -1517,12 +1488,7 @@ impl ActionScheduler {
             match claim_next_action(worker_id, p, rng, state, nodes, slot) {
                 Some(action) => {
                     consecutive_misses = 0;
-                    if let Err(err) = execute_and_wake(
-                        worker_id,
-                        action,
-                        &exec_ctx,
-                        slot,
-                    ) {
+                    if let Err(err) = execute_and_wake(worker_id, action, &exec_ctx, slot) {
                         slot.error = Some(err);
                         state.aborted.store(true, Ordering::Release);
                         break;
@@ -1537,10 +1503,8 @@ impl ActionScheduler {
                             total_exec = total_exec.saturating_add(s.actions_executed);
                         }
                         let stalled = slots.get_mut(worker_id).ok_or(SchedError::TooManyNodes)?;
-                        stalled.error = Some(SchedError::Stalled {
-                            remaining: rem,
-                            executed: total_exec,
-                        });
+                        stalled.error =
+                            Some(SchedError::Stalled { remaining: rem, executed: total_exec });
                         state.aborted.store(true, Ordering::Release);
                         break;
                     }
@@ -1559,11 +1523,7 @@ fn init_rngs(p: usize, seed: u64) -> Result<Vec<u64>, SchedError> {
         .map_err(alloc::collections::TryReserveError::from)
         .map_err(|error| SchedError::AllocFailed(error.into()))?;
     for w in (0u64..).take(p) {
-        let s = splitmix64(
-            seed ^ w
-                .wrapping_add(1)
-                .wrapping_mul(0x9E37_79B9_7F4A_7C15),
-        );
+        let s = splitmix64(seed ^ w.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         v.push(s);
     }
     Ok(v)
@@ -1616,7 +1576,8 @@ fn init_run_state(
 
     let deque_cap = if cfg.deque_capacity == 0 {
         n.clamp(DEFAULT_MIN_DEQUE_CAPACITY, DEFAULT_MAX_DEQUE_CAPACITY)
-    } else if cfg.deque_capacity < 2 || u32::try_from(cfg.deque_capacity).is_err()
+    } else if cfg.deque_capacity < 2
+        || u32::try_from(cfg.deque_capacity).is_err()
         || cfg.deque_capacity.checked_next_power_of_two().is_none()
     {
         return Err(SchedError::InvalidDequeCapacity { requested: cfg.deque_capacity });
@@ -1699,7 +1660,11 @@ fn init_run_state(
     let queues = deques.as_slice();
     let ordered = roots.as_slice();
     let local_limit = queues.first().map_or(0, |q| p.saturating_mul(q.capacity() - 1));
-    let overflow = ordered.iter().skip(top_p).zip(queues.iter().cycle()).enumerate()
+    let overflow = ordered
+        .iter()
+        .skip(top_p)
+        .zip(queues.iter().cycle())
+        .enumerate()
         .map(|(rank, (root, deque))| (root, (rank < local_limit).then_some(deque)));
     let heaviest = ordered.iter().take(top_p).zip(queues.iter().map(Some));
     for (&root, local) in overflow.chain(heaviest) {
@@ -1823,11 +1788,7 @@ fn try_steal_heaviest_first(
         let w1 = deques.get(first_victim)?.peek_top_weight(nodes);
         let w2 = deques.get(second_victim)?.peek_top_weight(nodes);
         // Option orders an empty deque below every weight, including zero.
-        if w2 > w1 {
-            second_victim
-        } else {
-            first_victim
-        }
+        if w2 > w1 { second_victim } else { first_victim }
     } else {
         first_victim
     };
@@ -1868,8 +1829,17 @@ fn pick_other_worker(worker_id: usize, p: usize, rng: &mut u64) -> Option<usize>
     if pick >= worker_id { pick.checked_add(1) } else { Some(pick) }
 }
 
-fn push_local_or_global(worker_id: usize, action: ActionId, state: &SharedState) -> Result<(), SchedError> {
-    state.deques.as_slice().get(worker_id).ok_or(SchedError::TooManyNodes)?.push(action)
+fn push_local_or_global(
+    worker_id: usize,
+    action: ActionId,
+    state: &SharedState,
+) -> Result<(), SchedError> {
+    state
+        .deques
+        .as_slice()
+        .get(worker_id)
+        .ok_or(SchedError::TooManyNodes)?
+        .push(action)
         .or_else(|id| state.global.try_push(id))
         .map_err(SchedError::QueueFull)
 }
@@ -1916,7 +1886,8 @@ where
     let duration_ns = ctx.clock.now_ns().saturating_sub(t0);
 
     let payload_end = payload_size(slot.slab.payload_bytes.len())?;
-    let payload_len = payload_end.checked_sub(payload_offset)
+    let payload_len = payload_end
+        .checked_sub(payload_offset)
         .ok_or(SchedError::PayloadOverflow { action, bytes: slot.slab.payload_bytes.len() })?;
 
     let entry = DeltaEntry {
@@ -2079,11 +2050,8 @@ fn finish_run(
     drop(slots);
 
     let deltas = FinalizedDeltas::finalize(slabs)?;
-    let critical_path_ratio = if wall_ns == 0 {
-        0.0
-    } else {
-        u64_to_f64(max_single_action_ns) / u64_to_f64(wall_ns)
-    };
+    let critical_path_ratio =
+        if wall_ns == 0 { 0.0 } else { u64_to_f64(max_single_action_ns) / u64_to_f64(wall_ns) };
     let stats = SchedStats {
         actions_executed,
         local_lifo_hits,
@@ -2300,7 +2268,6 @@ mod tests {
             &clock,
             &StdYield,
             cfg,
-
         ) {
             Ok(out) => out,
             Err(_) => panic!("mega-crate run must succeed"),
@@ -2313,17 +2280,15 @@ mod tests {
             &clock,
             &StdYield,
             cfg,
-
         ) {
             Ok(out) => out,
             Err(_) => panic!("20-crate run must succeed"),
         };
 
         // Causal assertions on both partitionings.
-        for (label, out, exec) in [
-            ("mega-crate", &mega_out, &mega_exec),
-            ("20-small-crates", &split_out, &split_exec),
-        ] {
+        for (label, out, exec) in
+            [("mega-crate", &mega_out, &mega_exec), ("20-small-crates", &split_out, &split_exec)]
+        {
             assert_eq!(out.stats.actions_executed, 1000, "{label}: exact execution count");
             assert_eq!(out.deltas.total_entries(), 1000, "{label}: exact delta count");
             assert_eq!(
@@ -2370,7 +2335,10 @@ mod tests {
             let s_entry = split_out.deltas.entry_by_ref(s_ref).require("split entry");
             assert_eq!(m_entry.action, s_entry.action);
             assert_eq!(m_entry.kind.index(), s_entry.kind.index());
-            assert_eq!(m_entry.digest, s_entry.digest, "action {id} digest must be partition-invariant");
+            assert_eq!(
+                m_entry.digest, s_entry.digest,
+                "action {id} digest must be partition-invariant"
+            );
             let m_bytes = mega_out
                 .deltas
                 .payload_of(usize::try_from(m_ref.worker_id).require("fits"), m_entry.payload)
@@ -2464,7 +2432,6 @@ mod tests {
             &clock,
             &StdYield,
             SchedConfig::new(4),
-
         ) {
             Ok(out) => out,
             Err(_) => panic!("8-chain streaming run must succeed"),
@@ -2694,8 +2661,7 @@ mod tests {
             for i in 0..n {
                 let kind = ALL_KINDS[tape.index(ALL_KINDS.len(), "action kind")];
                 let weight = u32::try_from(1 + tape.below(4096, "weight")).require("small");
-                b.add_action(kind, weight, u64::try_from(i).require("fits"))
-                    .require("add_action");
+                b.add_action(kind, weight, u64::try_from(i).require("fits")).require("add_action");
             }
             // Guarantee at least one forward edge 0 -> 1 so planted controls always fire.
             b.add_dep(ActionId(0), ActionId(1)).require("guaranteed edge");
@@ -2722,7 +2688,6 @@ mod tests {
             &ZeroClock,
             &mut picker,
             cfg,
-
             plant,
         );
 
@@ -2775,7 +2740,9 @@ mod tests {
                     drop(out);
                     drop(graph);
                     return Err(Broken::Oracle(SchedBroken::OrderViolation {
-                        text: format!("producer {u} (seq {u_seq}) ran after consumer {v} (seq {v_seq})"),
+                        text: format!(
+                            "producer {u} (seq {u_seq}) ran after consumer {v} (seq {v_seq})"
+                        ),
                     }));
                 }
             }
@@ -2788,7 +2755,9 @@ mod tests {
             drop(out);
             drop(graph);
             return Err(Broken::Oracle(SchedBroken::DuplicateClaim {
-                text: format!("expected {n} entries across {workers} slabs, got {got} across {slabs}"),
+                text: format!(
+                    "expected {n} entries across {workers} slabs, got {got} across {slabs}"
+                ),
             }));
         }
 
@@ -2857,7 +2826,10 @@ mod tests {
     fn refused_bridge_edge_leaves_no_runnable_action() {
         {
             let mut plan = BridgePlan::new();
-            assert_eq!(plan.add_resolve_item(1, ActionId(0), 1), Err(SchedError::SelfLoop { action: ActionId(0) }));
+            assert_eq!(
+                plan.add_resolve_item(1, ActionId(0), 1),
+                Err(SchedError::SelfLoop { action: ActionId(0) })
+            );
             let outline = plan.add_outline_chunk(2, 1).require("outline");
             assert_eq!(outline, ActionId(0));
             let graph = plan.into_graph().require("recovered plan");
@@ -2908,7 +2880,9 @@ mod tests {
             drop(b);
             res
         };
-        assert!(matches!(self_loop_res, Err(SchedError::SelfLoop { action }) if action == ActionId(0)));
+        assert!(
+            matches!(self_loop_res, Err(SchedError::SelfLoop { action }) if action == ActionId(0))
+        );
 
         let cycle_res = {
             let mut b = ActionGraphBuilder::new();

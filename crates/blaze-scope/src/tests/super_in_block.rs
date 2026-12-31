@@ -69,7 +69,12 @@ impl LoadNames<'static> for Loaded {
 /// The one module of crate `c` made under `parent` named `name` (a block's module: the only
 /// body of each module here, so its blocks' names are unique under it).
 fn made_under(c: &CrateNames<'static>, parent: ItemKey, name: &str) -> ItemKey {
-    let found: Vec<ItemKey> = c.made.iter().filter(|(_, m)| m.info.parent == Some(parent) && m.info.name == Some(name)).map(|(k, _)| *k).collect();
+    let found: Vec<ItemKey> = c
+        .made
+        .iter()
+        .filter(|(_, m)| m.info.parent == Some(parent) && m.info.name == Some(name))
+        .map(|(k, _)| *k)
+        .collect();
     assert_eq!(found.len(), 1, "one module `{name}` made under {parent:x}");
     found[0]
 }
@@ -117,19 +122,22 @@ fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
         }
     }
 
-    let record: &'static [u8] = aligned(&encode(c).unwrap_or_else(|e| panic!("encode: {e:?}")), crate::tests::retained());
+    let record: &'static [u8] =
+        aligned(&encode(c).unwrap_or_else(|e| panic!("encode: {e:?}")), crate::tests::retained());
     let keys: Vec<CrateItemKey> = std::vec![c.key];
     let read = RecordNames::new(&keys, Loaded(std::vec![record]));
 
     let root = fresh.root(0);
     let def = |module: ItemKey, w: Written<'_, &'static str>| -> ItemKey {
-        let r = path(&fresh, module, Namespace::Types, w).unwrap_or_else(|e| panic!("{:?} {:?} in {module:x}: {e}", w.kind, w.segments));
+        let r = path(&fresh, module, Namespace::Types, w)
+            .unwrap_or_else(|e| panic!("{:?} {:?} in {module:x}: {e}", w.kind, w.segments));
         assert_eq!(r.consumed, w.segments.len(), "{:?} {:?} named whole", w.kind, w.segments);
         r.def.key
     };
     let plain = |segments: &'static [&'static str]| def(root, written(PathKind::Plain, segments));
     let read_enum = plain(&["block", "Read"]);
-    let (a, s, n, outer, p) = (plain(&["a"]), plain(&["s"]), plain(&["n"]), plain(&["outer"]), plain(&["outer", "p"]));
+    let (a, s, n, outer, p) =
+        (plain(&["a"]), plain(&["s"]), plain(&["n"]), plain(&["outer"]), plain(&["outer", "p"]));
     let (a_outer, s_sh, n_in) = (plain(&["a", "Outer"]), plain(&["s", "Sh"]), plain(&["n", "InN"]));
 
     let block_a = made_under(c, a, "__blaze_block_0");
@@ -154,26 +162,104 @@ fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
     let local = def(inner, written(PathKind::Plain, &["Inner"]));
 
     let probes = [
-        Probe { what: "user module keeps self", module: sibling, kind: PathKind::SelfMod, segments: &["Real"], want: Want::Is(real) },
-        Probe { what: "only the named sibling binds", module: body, kind: PathKind::Plain, segments: &["__blaze_block_1", "Real"], want: Want::Is(real) },
-        Probe { what: "block keeps its own scope", module: inner, kind: PathKind::Plain, segments: &["Inner"], want: Want::Is(local) },
+        Probe {
+            what: "user module keeps self",
+            module: sibling,
+            kind: PathKind::SelfMod,
+            segments: &["Real"],
+            want: Want::Is(real),
+        },
+        Probe {
+            what: "only the named sibling binds",
+            module: body,
+            kind: PathKind::Plain,
+            segments: &["__blaze_block_1", "Real"],
+            want: Want::Is(real),
+        },
+        Probe {
+            what: "block keeps its own scope",
+            module: inner,
+            kind: PathKind::Plain,
+            segments: &["Inner"],
+            want: Want::Is(local),
+        },
         // tokio's shape: the import, and the same path walked by the names library.
-        Probe { what: "a: use super::block::Read", module: block_a, kind: PathKind::Plain, segments: &["Read"], want: Want::Is(read_enum) },
-        Probe { what: "a: super::block::Read walked", module: block_a, kind: PathKind::Super(1), segments: &["block", "Read"], want: Want::Is(read_enum) },
+        Probe {
+            what: "a: use super::block::Read",
+            module: block_a,
+            kind: PathKind::Plain,
+            segments: &["Read"],
+            want: Want::Is(read_enum),
+        },
+        Probe {
+            what: "a: super::block::Read walked",
+            module: block_a,
+            kind: PathKind::Super(1),
+            segments: &["block", "Read"],
+            want: Want::Is(read_enum),
+        },
         // CONTROL: the body's module's name, through the block's lexical glob.
-        Probe { what: "a: Outer through the glob", module: block_a, kind: PathKind::Plain, segments: &["Outer"], want: Want::Is(a_outer) },
+        Probe {
+            what: "a: Outer through the glob",
+            module: block_a,
+            kind: PathKind::Plain,
+            segments: &["Outer"],
+            want: Want::Is(a_outer),
+        },
         // `self` is `s`, not the block: its `Sh`, not the block's.
-        Probe { what: "s: use self::Sh as S2", module: block_s, kind: PathKind::Plain, segments: &["S2"], want: Want::Is(s_sh) },
-        Probe { what: "s: self::Sh walked", module: block_s, kind: PathKind::SelfMod, segments: &["Sh"], want: Want::Is(s_sh) },
+        Probe {
+            what: "s: use self::Sh as S2",
+            module: block_s,
+            kind: PathKind::Plain,
+            segments: &["S2"],
+            want: Want::Is(s_sh),
+        },
+        Probe {
+            what: "s: self::Sh walked",
+            module: block_s,
+            kind: PathKind::SelfMod,
+            segments: &["Sh"],
+            want: Want::Is(s_sh),
+        },
         // CONTROL: a plain `Sh` in the block is the block's own.
-        Probe { what: "s: Sh is the block's", module: block_s, kind: PathKind::Plain, segments: &["Sh"], want: Want::IsNot(s_sh) },
+        Probe {
+            what: "s: Sh is the block's",
+            module: block_s,
+            kind: PathKind::Plain,
+            segments: &["Sh"],
+            want: Want::IsNot(s_sh),
+        },
         // A block in a block: `super` passes over both.
-        Probe { what: "n: use super::block::Read as R2", module: inner_n, kind: PathKind::Plain, segments: &["R2"], want: Want::Is(read_enum) },
-        Probe { what: "n: super::block::Read walked", module: inner_n, kind: PathKind::Super(1), segments: &["block", "Read"], want: Want::Is(read_enum) },
+        Probe {
+            what: "n: use super::block::Read as R2",
+            module: inner_n,
+            kind: PathKind::Plain,
+            segments: &["R2"],
+            want: Want::Is(read_enum),
+        },
+        Probe {
+            what: "n: super::block::Read walked",
+            module: inner_n,
+            kind: PathKind::Super(1),
+            segments: &["block", "Read"],
+            want: Want::Is(read_enum),
+        },
         // CONTROL: the inner block's glob reaches the OUTER BLOCK (its immediate parent), and
         // through its glob the body's module.
-        Probe { what: "n: use InOuter as IO", module: inner_n, kind: PathKind::Plain, segments: &["IO"], want: Want::Is(in_outer) },
-        Probe { what: "n: use InN as IN2", module: inner_n, kind: PathKind::Plain, segments: &["IN2"], want: Want::Is(n_in) },
+        Probe {
+            what: "n: use InOuter as IO",
+            module: inner_n,
+            kind: PathKind::Plain,
+            segments: &["IO"],
+            want: Want::Is(in_outer),
+        },
+        Probe {
+            what: "n: use InN as IN2",
+            module: inner_n,
+            kind: PathKind::Plain,
+            segments: &["IN2"],
+            want: Want::Is(n_in),
+        },
     ];
     for probe in probes.iter() {
         let w = written(probe.kind, probe.segments);
@@ -200,8 +286,12 @@ fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
 
     // `pub(super)` in `outer::p`'s body's block is `outer`'s; `pub(self)` and private are `p`'s.
     for (name, want) in [("PS", outer), ("PSelf", p), ("Priv", p)] {
-        let x = World::<&'static str>::scope(&fresh, block_p).and_then(|sc| sc.get(Namespace::Types, name)).map(|b| b.vis);
-        let y = World::<&'static str>::scope(&read, block_p).and_then(|sc| sc.get(Namespace::Types, name)).map(|b| b.vis);
+        let x = World::<&'static str>::scope(&fresh, block_p)
+            .and_then(|sc| sc.get(Namespace::Types, name))
+            .map(|b| b.vis);
+        let y = World::<&'static str>::scope(&read, block_p)
+            .and_then(|sc| sc.get(Namespace::Types, name))
+            .map(|b| b.vis);
         if x != y {
             wrong.push(format!("{name}: fresh {x:?}, record {y:?}"));
         }
@@ -211,5 +301,7 @@ fn written_self_and_super_in_a_block_name_the_module_around_the_body() {
     }
 
     assert!(wrong.is_empty(), "{wrong:#?}");
-    std::println!("SUPER IN BLOCK: written self and super pass over blocks; the lexical glob reaches the scope around");
+    std::println!(
+        "SUPER IN BLOCK: written self and super pass over blocks; the lexical glob reaches the scope around"
+    );
 }

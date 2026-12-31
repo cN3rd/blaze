@@ -40,7 +40,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use blaze_expand::{Edition, HostAsk, HostError, HostWhy, ProcCall, ProcLimit, Produced, ReadAnswer, ReadKind, Reads};
+use blaze_expand::{
+    Edition, HostAsk, HostError, HostWhy, ProcCall, ProcLimit, Produced, ReadAnswer, ReadKind,
+    Reads,
+};
 use std::sync::OnceLock as PublishOnce;
 
 use crate::{
@@ -54,7 +57,9 @@ use crate::{
     vfs::{Errno, Stop},
 };
 pub use crate::{
-    confined_worker::{SandboxError, is_worker_invocation, maybe_run_worker_and_exit, run_worker_main},
+    confined_worker::{
+        SandboxError, is_worker_invocation, maybe_run_worker_and_exit, run_worker_main,
+    },
     module::ProcMacroExecTier,
 };
 
@@ -87,7 +92,13 @@ pub struct BlazePmHostCallbacks {
     pub dispatch: unsafe extern "C" fn(ctx: *mut u8, request: *const u8, len: usize) -> usize,
     pub reply: unsafe extern "C" fn(ctx: *mut u8, into: *mut u8),
     pub output: unsafe extern "C" fn(ctx: *mut u8, bytes: *const u8, len: usize),
-    pub env_var: unsafe extern "C" fn(ctx: *mut u8, name: *const u8, len: usize, into: *mut u8, capacity: usize) -> isize,
+    pub env_var: unsafe extern "C" fn(
+        ctx: *mut u8,
+        name: *const u8,
+        len: usize,
+        into: *mut u8,
+        capacity: usize,
+    ) -> isize,
     pub current_dir: unsafe extern "C" fn(ctx: *mut u8, into: *mut u8, capacity: usize) -> isize,
     /// Optional `blaze-comptime` wire frame exchange callback for `VerifiedSafe` in-process proc
     /// macros (appended at the end of the `#[repr(C)]` struct so existing 6-field shims stay
@@ -118,7 +129,8 @@ pub struct Limits {
 
 impl Limits {
     /// Standard limits for proc-macro expansion.
-    pub const STANDARD: Limits = Limits { fuel: 1 << 34, memory: 1 << 30, output: 1 << 28, server: ServerLimits::STANDARD };
+    pub const STANDARD: Limits =
+        Limits { fuel: 1 << 34, memory: 1 << 30, output: 1 << 28, server: ServerLimits::STANDARD };
 }
 
 /// Why the runtime could not be made or a module loaded.
@@ -152,17 +164,34 @@ pub enum RuntimeError {
 impl core::fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            RuntimeError::Engine(why) => write!(f, "the proc-macro runtime could not initialize: {why}"),
-            RuntimeError::Linker(why) => write!(f, "the proc-macro host's calls could not be prepared: {why}"),
-            RuntimeError::Compile { module, why } => write!(f, "the native module of {module} does not load: {why}"),
+            RuntimeError::Engine(why) => {
+                write!(f, "the proc-macro runtime could not initialize: {why}")
+            }
+            RuntimeError::Linker(why) => {
+                write!(f, "the proc-macro host's calls could not be prepared: {why}")
+            }
+            RuntimeError::Compile { module, why } => {
+                write!(f, "the native module of {module} does not load: {why}")
+            }
             RuntimeError::PreviousLoad(message) => f.write_str(message),
             RuntimeError::Io { path, error } => write!(f, "{}: {error}", path.display()),
             RuntimeError::OpenStore { dir, mode } => {
-                write!(f, "{}: mode {mode:o} lets group or others write it (or owner mismatch), so no native module is loaded from it", dir.display())
+                write!(
+                    f,
+                    "{}: mode {mode:o} lets group or others write it (or owner mismatch), so no native module is loaded from it",
+                    dir.display()
+                )
             }
-            RuntimeError::Wait { module, waited } => write!(f, "the module of {module} was still being loaded by another worker after {waited:?}"),
-            RuntimeError::Spawn(error) => write!(f, "a thread to load proc-macro modules could not be started: {error}"),
-            RuntimeError::Wasm(error) => write!(f, "a proc-macro module's library could not be verified: {error}"),
+            RuntimeError::Wait { module, waited } => write!(
+                f,
+                "the module of {module} was still being loaded by another worker after {waited:?}"
+            ),
+            RuntimeError::Spawn(error) => {
+                write!(f, "a thread to load proc-macro modules could not be started: {error}")
+            }
+            RuntimeError::Wasm(error) => {
+                write!(f, "a proc-macro module's library could not be verified: {error}")
+            }
             RuntimeError::Sandbox(error) => write!(f, "{error}"),
         }
     }
@@ -229,9 +258,14 @@ impl core::fmt::Display for CompiledFinding {
                 "the compiled record {record} of {module} has mode {mode:o} and owner {uid} (its folder's is {owner}): others could have written it"
             ),
             Refused::Size { held, found } => {
-                write!(f, "the compiled record {record} of {module} is {found} bytes, its seal says {held:?}")
+                write!(
+                    f,
+                    "the compiled record {record} of {module} is {found} bytes, its seal says {held:?}"
+                )
             }
-            Refused::Key { held } => write!(f, "the seal of {record} of {module} holds another key ({held:?})"),
+            Refused::Key { held } => {
+                write!(f, "the seal of {record} of {module} holds another key ({held:?})")
+            }
         }
     }
 }
@@ -268,8 +302,11 @@ impl Slot {
     }
 
     fn matches(&self, module: &ModuleRecord, tier: ProcMacroExecTier) -> bool {
-        self.tier == tier && self.key == module.key && self.dir == module.dir
-            && self.digest == module.wasm_sha256 && self.decls == module.decls
+        self.tier == tier
+            && self.key == module.key
+            && self.dir == module.dir
+            && self.digest == module.wasm_sha256
+            && self.decls == module.decls
     }
 
     fn publish(&self, outcome: SlotOutcome) {
@@ -324,7 +361,9 @@ impl Drop for NativeLib {
             }
             #[cfg(windows)]
             // SAFETY: `self.handle` was returned non-null by `LoadLibraryW` in `NativeLib::open`.
-            unsafe { windows_sys::Win32::Foundation::FreeLibrary(self.handle); }
+            unsafe {
+                windows_sys::Win32::Foundation::FreeLibrary(self.handle);
+            }
         }
     }
 }
@@ -343,19 +382,31 @@ impl NativeLib {
     ///
     /// Loading a shared library runs its module initializers inside this process; callers must
     /// verify the file before calling.
-    pub(crate) unsafe fn open<E>(path: &Path, on_err: impl FnOnce(&str) -> E) -> Result<NativeLib, E> {
+    pub(crate) unsafe fn open<E>(
+        path: &Path,
+        on_err: impl FnOnce(&str) -> E,
+    ) -> Result<NativeLib, E> {
         #[cfg(unix)]
         {
             let c_path = match CString::new(path.as_os_str().as_bytes()) {
                 Ok(c) => c,
-                Err(_err) => return Err(on_err(&format!("{}: path contains interior NUL byte", path.display()))),
+                Err(_err) => {
+                    return Err(on_err(&format!(
+                        "{}: path contains interior NUL byte",
+                        path.display()
+                    )));
+                }
             };
             // SAFETY: Reading and clearing the thread-local loader error takes no pointers.
             unsafe { libc::dlerror() };
             // SAFETY: The caller verified the module and c_path stays NUL-terminated through dlopen.
             let handle = unsafe { libc::dlopen(c_path.as_ptr(), dlopen_flags()) };
             if handle.is_null() {
-                return Err(on_err(&format!("dlopen({}) failed: {}", path.display(), last_dlerror())));
+                return Err(on_err(&format!(
+                    "dlopen({}) failed: {}",
+                    path.display(),
+                    last_dlerror()
+                )));
             }
             Ok(NativeLib { handle })
         }
@@ -378,9 +429,14 @@ impl NativeLib {
                 return Err(on_err("path exceeds 4095 UTF-16 code units"));
             };
             // SAFETY: Verified shared library path, NUL-terminated UTF-16.
-            let handle = unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(wide.as_ptr()) };
+            let handle =
+                unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(wide.as_ptr()) };
             if handle.is_null() {
-                return Err(on_err(&format!("LoadLibraryW({}) failed: {}", path.display(), std::io::Error::last_os_error())));
+                return Err(on_err(&format!(
+                    "LoadLibraryW({}) failed: {}",
+                    path.display(),
+                    std::io::Error::last_os_error()
+                )));
             }
             Ok(NativeLib { handle })
         }
@@ -401,20 +457,33 @@ impl NativeLib {
         {
             // SAFETY: `self.handle` is a live `HMODULE` and `name` is NUL-terminated ASCII.
             let sym = unsafe {
-                windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.handle, name.as_ptr().cast::<u8>())
+                windows_sys::Win32::System::LibraryLoader::GetProcAddress(
+                    self.handle,
+                    name.as_ptr().cast::<u8>(),
+                )
             }?;
             Some(sym as *mut c_void)
         }
     }
 
     /// Resolves a required symbol address or maps the OS loader error via `on_err`.
-    pub(crate) fn require<E>(&self, path: &Path, sym_name: &str, c_name: &CStr, on_err: impl FnOnce(&str) -> E) -> Result<*mut c_void, E> {
+    pub(crate) fn require<E>(
+        &self,
+        path: &Path,
+        sym_name: &str,
+        c_name: &CStr,
+        on_err: impl FnOnce(&str) -> E,
+    ) -> Result<*mut c_void, E> {
         match self.lookup(c_name) {
             Some(sym) => Ok(sym),
             None => {
                 #[cfg(unix)]
                 {
-                    Err(on_err(&format!("dlsym({sym_name}) in {} failed: {}", path.display(), last_dlerror())))
+                    Err(on_err(&format!(
+                        "dlsym({sym_name}) in {} failed: {}",
+                        path.display(),
+                        last_dlerror()
+                    )))
                 }
                 #[cfg(windows)]
                 {
@@ -432,11 +501,7 @@ impl NativeLib {
 /// Execution backend backing a [`Loaded`] proc-macro module.
 enum LoadedBackend {
     /// Zero-`unsafe` verified closure: `dlopen` + `dlsym` directly in-process (~2 ns overhead).
-    InProcVerifiedSafe {
-        _lib: NativeLib,
-        expand: NativeExpandFn,
-        decls_ptr: *const c_void,
-    },
+    InProcVerifiedSafe { _lib: NativeLib, expand: NativeExpandFn, decls_ptr: *const c_void },
     /// Reserved slot for Lean-4 SFI-verified in-process executor (Batch #14 Car #1).
     InProcSfiVerified,
     /// Pooled per-module OS-confined worker child process over FD 4 (Seatbelt / Landlock+seccomp).
@@ -599,7 +664,9 @@ impl Runtime {
 
     /// Key for `module` under this host runtime's [`Runtime::code_id`].
     pub fn code_key(&self, module: &ModuleRecord) -> String {
-        sha256_hex(format!("blaze native module 1\n{}\n{}\n", module.wasm_sha256, self.code_id).as_bytes())
+        sha256_hex(
+            format!("blaze native module 1\n{}\n{}\n", module.wasm_sha256, self.code_id).as_bytes(),
+        )
     }
 
     /// How many modules this runtime compiled (always 0 for direct native `dlopen`).
@@ -651,7 +718,9 @@ impl Runtime {
             impl Drop for PanicGuard<'_> {
                 fn drop(&mut self) {
                     if !self.published {
-                        self.slot.publish(SlotOutcome::Failed("proc-macro module loader panicked".into()));
+                        self.slot.publish(SlotOutcome::Failed(
+                            "proc-macro module loader panicked".into(),
+                        ));
                     }
                 }
             }
@@ -684,13 +753,22 @@ impl Runtime {
                     SlotOutcome::Failed(why) => Err(RuntimeError::PreviousLoad(why.clone())),
                 };
             }
-            match blaze_core::wait::wait_shared("proc_macro.host.slot.done", &slot.state, 0, deadline, &clock) {
+            match blaze_core::wait::wait_shared(
+                "proc_macro.host.slot.done",
+                &slot.state,
+                0,
+                deadline,
+                &clock,
+            ) {
                 Ok(blaze_core::wait::Waited::Ready(())) => {}
                 Ok(blaze_core::wait::Waited::Deadline) => {
                     return Err(RuntimeError::Wait { module: label(), waited: started.elapsed() });
                 }
                 Err(error) => {
-                    return Err(RuntimeError::Io { path: module.module_path(), error: error.into() });
+                    return Err(RuntimeError::Io {
+                        path: module.module_path(),
+                        error: error.into(),
+                    });
                 }
             }
         }
@@ -698,14 +776,18 @@ impl Runtime {
 
     /// Loads each of `modules` ([`Runtime::load`]) on `workers` threads, returning results in
     /// `modules`' order.
-    pub fn load_all(&self, modules: &[&ModuleRecord], workers: usize) -> Result<Vec<Result<Arc<Loaded>, RuntimeError>>, RuntimeError> {
+    pub fn load_all(
+        &self,
+        modules: &[&ModuleRecord],
+        workers: usize,
+    ) -> Result<Vec<Result<Arc<Loaded>, RuntimeError>>, RuntimeError> {
         let next = AtomicUsize::new(0);
         let worker = || {
             let mut done = std::vec::Vec::new();
             loop {
                 let at = next.fetch_add(1, Ordering::Relaxed);
                 let Some(module) = modules.get(at) else { return done };
-                { 
+                {
                     done.push((at, self.load(module)));
                 }
             }
@@ -737,7 +819,10 @@ impl Runtime {
                     }
                     Err(payload) => {
                         failure.get_or_insert_with(|| {
-                            RuntimeError::Engine(format!("module loader thread panicked: {}", panic_payload_message(&*payload)))
+                            RuntimeError::Engine(format!(
+                                "module loader thread panicked: {}",
+                                panic_payload_message(&*payload)
+                            ))
                         });
                     }
                 }
@@ -753,7 +838,11 @@ impl Runtime {
 
     /// Verifies permissions and SHA-256 of `module.module_path()`, opens it with `dlopen`,
     /// and resolves `blaze_proc_macro_expand` and `module.decls` with `dlsym`.
-    fn load_now(&self, module: &ModuleRecord, tier: ProcMacroExecTier) -> Result<Arc<Loaded>, RuntimeError> {
+    fn load_now(
+        &self,
+        module: &ModuleRecord,
+        tier: ProcMacroExecTier,
+    ) -> Result<Arc<Loaded>, RuntimeError> {
         let started = Instant::now();
         let crate_name = format!("{} {}", module.name, module.version);
         let compile = |why: String| RuntimeError::Compile { module: crate_name.clone(), why };
@@ -803,8 +892,12 @@ impl Runtime {
         if decls_name.is_empty() {
             return Err(compile("module record has an empty `decls` symbol name".to_owned()));
         }
-        let c_decls = CString::new(decls_name)
-            .map_err(|error| compile(format!("decls symbol `{decls_name}` contains interior NUL byte at {}", error.nul_position())))?;
+        let c_decls = CString::new(decls_name).map_err(|error| {
+            compile(format!(
+                "decls symbol `{decls_name}` contains interior NUL byte at {}",
+                error.nul_position()
+            ))
+        })?;
 
         let backend = match tier {
             ProcMacroExecTier::InProcVerifiedSafe => {
@@ -813,14 +906,20 @@ impl Runtime {
                 let lib = unsafe { NativeLib::open(&path, compile_str) }?;
                 let symbol = CStr::from_bytes_with_nul(b"blaze_proc_macro_expand\0")
                     .map_err(|err| compile(format!("invalid expansion symbol: {err}")))?;
-                let expand_sym = lib.require(&path, "blaze_proc_macro_expand", symbol, compile_str)?;
+                let expand_sym =
+                    lib.require(&path, "blaze_proc_macro_expand", symbol, compile_str)?;
                 let decls_sym = lib.require(&path, decls_name, &c_decls, compile_str)?;
                 // SAFETY: The verified shim exports a non-null C entry point with these
                 // arguments and result. C-unwind callers can call a non-unwinding C
                 // function. The backend retains the library and the shim reads only
                 // the common repr(C) prefix of the callbacks.
-                let expand: NativeExpandFn = unsafe { core::mem::transmute::<*mut c_void, NativeExpandFn>(expand_sym) };
-                LoadedBackend::InProcVerifiedSafe { _lib: lib, expand, decls_ptr: decls_sym.cast_const() }
+                let expand: NativeExpandFn =
+                    unsafe { core::mem::transmute::<*mut c_void, NativeExpandFn>(expand_sym) };
+                LoadedBackend::InProcVerifiedSafe {
+                    _lib: lib,
+                    expand,
+                    decls_ptr: decls_sym.cast_const(),
+                }
             }
             ProcMacroExecTier::InProcSfiVerified => LoadedBackend::InProcSfiVerified,
             ProcMacroExecTier::ConfinedWorker => {
@@ -871,7 +970,8 @@ fn last_dlerror() -> String {
 /// The owner of `dir`, when group and others cannot write it and (on macOS) no extended ACL
 /// (`ACL_TYPE_EXTENDED`, issue #1617) is attached.
 fn private_dir(dir: &Path) -> Result<u32, RuntimeError> {
-    let meta = fs::metadata(dir).map_err(|error| RuntimeError::Io { path: dir.to_owned(), error })?;
+    let meta =
+        fs::metadata(dir).map_err(|error| RuntimeError::Io { path: dir.to_owned(), error })?;
     #[cfg(not(unix))]
     {
         if !meta.is_dir() {
@@ -885,14 +985,20 @@ fn private_dir(dir: &Path) -> Result<u32, RuntimeError> {
     #[cfg(unix)]
     {
         if meta.mode() & 0o022 != 0 {
-            return Err(RuntimeError::OpenStore { dir: dir.to_owned(), mode: meta.mode() & 0o7777 });
+            return Err(RuntimeError::OpenStore {
+                dir: dir.to_owned(),
+                mode: meta.mode() & 0o7777,
+            });
         }
         #[cfg(target_os = "macos")]
         {
-            let cpath = CString::new(crate::sandbox::os_bytes(dir.as_os_str())).map_err(|error| RuntimeError::Io {
-                path: dir.to_owned(),
-                error: io::Error::new(io::ErrorKind::InvalidInput, error),
-            })?;
+            let cpath =
+                CString::new(crate::sandbox::os_bytes(dir.as_os_str())).map_err(|error| {
+                    RuntimeError::Io {
+                        path: dir.to_owned(),
+                        error: io::Error::new(io::ErrorKind::InvalidInput, error),
+                    }
+                })?;
             match crate::macos_host::has_extended_acl(&cpath) {
                 Ok(false) => {}
                 Ok(true) => {
@@ -977,7 +1083,11 @@ pub(crate) unsafe fn callback_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'
     if len == 0 {
         return Some(&[]);
     }
-    if len > MAX_PAYLOAD_BYTES || ptr.is_null() || isize::try_from(len).is_err() || ptr.addr().checked_add(len).is_none() {
+    if len > MAX_PAYLOAD_BYTES
+        || ptr.is_null()
+        || isize::try_from(len).is_err()
+        || ptr.addr().checked_add(len).is_none()
+    {
         return None;
     }
     // SAFETY: Non-null, non-wrapping byte range within isize. The caller guarantees its
@@ -991,17 +1101,26 @@ pub(crate) unsafe fn callback_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'
 /// # Safety
 /// When `!value.is_empty()` and `value.len() <= capacity`, `into` must be valid for writes of
 /// `value.len()` bytes and disjoint from `value` and `ctx`.
-pub(crate) unsafe fn write_sized_reply(ctx: Option<&mut CallContext>, into: *mut u8, capacity: usize, value: &[u8]) -> isize {
+pub(crate) unsafe fn write_sized_reply(
+    ctx: Option<&mut CallContext>,
+    into: *mut u8,
+    capacity: usize,
+    value: &[u8],
+) -> isize {
     let Ok(n) = isize::try_from(value.len()) else {
         if let Some(ctx) = ctx {
-            ctx.stop.get_or_insert_with(|| Stop(format!("value of {} bytes exceeds host isize", value.len())));
+            ctx.stop.get_or_insert_with(|| {
+                Stop(format!("value of {} bytes exceeds host isize", value.len()))
+            });
         }
         return -2;
     };
     if !value.is_empty() && value.len() <= capacity {
         if into.is_null() || into.addr().checked_add(value.len()).is_none() {
             if let Some(ctx) = ctx {
-                ctx.stop.get_or_insert_with(|| Stop("null or wrapping destination buffer passed to host callback".to_owned()));
+                ctx.stop.get_or_insert_with(|| {
+                    Stop("null or wrapping destination buffer passed to host callback".to_owned())
+                });
             }
             return -2;
         }
@@ -1052,14 +1171,24 @@ pub(crate) fn output_from_host(ctx: &mut CallContext, slice: &[u8]) {
     }
     if slice.len() > ctx.output_limit {
         ctx.over_output = true;
-        ctx.stop = Some(Stop(format!("gave {} bytes of output, more than its {}", slice.len(), ctx.output_limit)));
+        ctx.stop = Some(Stop(format!(
+            "gave {} bytes of output, more than its {}",
+            slice.len(),
+            ctx.output_limit
+        )));
         return;
     }
     {
         let mut output = Vec::new();
-        match { let append = slice; output.try_reserve(append.len()).map(|()| output.extend_from_slice(append)) } {
+        match {
+            let append = slice;
+            output.try_reserve(append.len()).map(|()| output.extend_from_slice(append))
+        } {
             Ok(()) => ctx.output = Some(output),
-            Err(error) => ctx.stop = Some(Stop(format!("copying {} bytes of macro output: {error:?}", slice.len()))),
+            Err(error) => {
+                ctx.stop =
+                    Some(Stop(format!("copying {} bytes of macro output: {error:?}", slice.len())))
+            }
         }
     }
 }
@@ -1085,7 +1214,8 @@ unsafe extern "C" fn host_dispatch(ctx_ptr: *mut u8, request: *const u8, len: us
         }
         // SAFETY: The guest keeps the request buffer immutable and live for this callback.
         let Some(req) = (unsafe { callback_bytes(request, len) }) else {
-            ctx.stop = Some(Stop("null or oversized request buffer passed to host dispatch".to_owned()));
+            ctx.stop =
+                Some(Stop("null or oversized request buffer passed to host dispatch".to_owned()));
             ctx.reply.clear();
             return 0;
         };
@@ -1111,7 +1241,9 @@ unsafe extern "C" fn host_reply(ctx_ptr: *mut u8, into: *mut u8) {
     let res = catch_unwind(AssertUnwindSafe(|| {
         if !ctx.reply.is_empty() {
             if into.is_null() || into.addr().checked_add(ctx.reply.len()).is_none() {
-                ctx.stop.get_or_insert_with(|| Stop("null or wrapping reply buffer passed to host reply".to_owned()));
+                ctx.stop.get_or_insert_with(|| {
+                    Stop("null or wrapping reply buffer passed to host reply".to_owned())
+                });
                 ctx.reply.clear();
                 return;
             }
@@ -1140,12 +1272,16 @@ unsafe extern "C" fn host_output(ctx_ptr: *mut u8, bytes: *const u8, len: usize)
         }
         if len > MAX_PAYLOAD_BYTES {
             ctx.over_output = true;
-            ctx.stop = Some(Stop(format!("gave {len} bytes of output, more than its {}", ctx.output_limit)));
+            ctx.stop = Some(Stop(format!(
+                "gave {len} bytes of output, more than its {}",
+                ctx.output_limit
+            )));
             return;
         }
         // SAFETY: The guest keeps the output buffer immutable and live for this callback.
         let Some(slice) = (unsafe { callback_bytes(bytes, len) }) else {
-            ctx.stop = Some(Stop("null or oversized output buffer passed to host output".to_owned()));
+            ctx.stop =
+                Some(Stop("null or oversized output buffer passed to host output".to_owned()));
             return;
         };
         output_from_host(ctx, slice);
@@ -1156,7 +1292,13 @@ unsafe extern "C" fn host_output(ctx_ptr: *mut u8, bytes: *const u8, len: usize)
 }
 
 /// `BlazePmHostCallbacks::env_var` trampoline.
-unsafe extern "C" fn host_env_var(ctx_ptr: *mut u8, name: *const u8, len: usize, into: *mut u8, capacity: usize) -> isize {
+unsafe extern "C" fn host_env_var(
+    ctx_ptr: *mut u8,
+    name: *const u8,
+    len: usize,
+    into: *mut u8,
+    capacity: usize,
+) -> isize {
     if ctx_ptr.is_null() {
         return -1;
     }
@@ -1167,15 +1309,19 @@ unsafe extern "C" fn host_env_var(ctx_ptr: *mut u8, name: *const u8, len: usize,
             return -1;
         }
         if len > crate::wide(blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name) {
-            ctx.stop = Some(Stop(format!("environment variable name of {len} bytes exceeds wire limit")));
+            ctx.stop =
+                Some(Stop(format!("environment variable name of {len} bytes exceeds wire limit")));
             return -1;
         }
         // SAFETY: The guest keeps the name buffer immutable and live for this callback.
         let Some(name_bytes) = (unsafe { callback_bytes(name, len) }) else {
-            ctx.stop = Some(Stop("null or oversized variable name passed to host env_var".to_owned()));
+            ctx.stop =
+                Some(Stop("null or oversized variable name passed to host env_var".to_owned()));
             return -1;
         };
-        let Some(name_str) = ctx.request_text("environment variable name", name_bytes) else { return -1 };
+        let Some(name_str) = ctx.request_text("environment variable name", name_bytes) else {
+            return -1;
+        };
         match ctx.sandbox.var(name_str) {
             Ok(Some(value)) => {
                 // SAFETY: Guest guarantees `into` is valid for writes up to `capacity` bytes.
@@ -1223,13 +1369,21 @@ unsafe extern "C" fn host_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity:
 }
 
 /// Encodes `answer` into `ctx.comptime_reply` as a length-prefixed `blaze-comptime` wire frame.
-fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime_sys::comptime::Answer<'_>) -> Result<(), ()> {
+fn write_comptime_answer(
+    ctx: &mut CallContext,
+    answer: &blaze_comptime_sys::comptime::Answer<'_>,
+) -> Result<(), ()> {
     ctx.comptime_reply.clear();
-    let encoded = { 
-        blaze_comptime_sys::comptime::wire::write_answer(answer, &mut ctx.comptime_reply, blaze_comptime_sys::comptime::WireLimits::SHIPPED)
+    let encoded = {
+        blaze_comptime_sys::comptime::wire::write_answer(
+            answer,
+            &mut ctx.comptime_reply,
+            blaze_comptime_sys::comptime::WireLimits::SHIPPED,
+        )
     };
     if let Err(err) = encoded {
-        ctx.stop.get_or_insert_with(|| Stop(format!("failed to encode comptime reply frame: {err:?}")));
+        ctx.stop
+            .get_or_insert_with(|| Stop(format!("failed to encode comptime reply frame: {err:?}")));
         ctx.comptime_reply.clear();
         return Err(());
     }
@@ -1243,11 +1397,11 @@ fn write_comptime_answer(ctx: &mut CallContext, answer: &blaze_comptime_sys::com
 /// On return `0`, the encoded reply frame (if any) sits in `ctx.comptime_reply`. On `-1`, the
 /// frame was refused and any fatal stop is recorded in `ctx.stop` / `ctx.sandbox`.
 pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::ffi::c_int {
+    use crate::sandbox::{ComptimeFound, ComptimeWant};
     use blaze_comptime_sys::comptime::{
         Answer, Call, FileKind, PROTOCOL, SysError, Want, WireLimits, Words,
         wire::{read_call, split_frame},
     };
-    use crate::sandbox::{ComptimeFound, ComptimeWant};
 
     if ctx.stop.is_some() || ctx.sandbox.env_refused.is_some() || ctx.sandbox.refused.is_some() {
         return -1;
@@ -1255,11 +1409,14 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
     let body = match split_frame(req, WireLimits::SHIPPED) {
         Ok(Some((body, consumed))) if consumed == req.len() => body,
         Ok(Some(_)) => {
-            ctx.stop.get_or_insert_with(|| Stop("trailing bytes in comptime_frame request".to_owned()));
+            ctx.stop
+                .get_or_insert_with(|| Stop("trailing bytes in comptime_frame request".to_owned()));
             return -1;
         }
         Ok(None) => {
-            ctx.stop.get_or_insert_with(|| Stop("truncated frame passed to host comptime_frame".to_owned()));
+            ctx.stop.get_or_insert_with(|| {
+                Stop("truncated frame passed to host comptime_frame".to_owned())
+            });
             return -1;
         }
         Err(err) => {
@@ -1278,7 +1435,9 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
     let wrote = match call {
         Call::Hello { protocol } => {
             if protocol != PROTOCOL {
-                ctx.stop.get_or_insert_with(|| Stop(format!("comptime protocol mismatch: guest={protocol}, host={PROTOCOL}")));
+                ctx.stop.get_or_insert_with(|| {
+                    Stop(format!("comptime protocol mismatch: guest={protocol}, host={PROTOCOL}"))
+                });
                 return -1;
             }
             write_comptime_answer(ctx, &Answer::Hello { protocol: PROTOCOL })
@@ -1289,9 +1448,13 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
         }
         Call::Args => write_comptime_answer(ctx, &Answer::Words { words: Words::EMPTY }),
         Call::Env { name } => {
-            let Some(name_str) = ctx.request_text("environment variable name", name) else { return -1 };
+            let Some(name_str) = ctx.request_text("environment variable name", name) else {
+                return -1;
+            };
             match ctx.sandbox.var(name_str) {
-                Ok(Some(value)) => write_comptime_answer(ctx, &Answer::Value { value: Some(value.as_bytes()) }),
+                Ok(Some(value)) => {
+                    write_comptime_answer(ctx, &Answer::Value { value: Some(value.as_bytes()) })
+                }
                 Ok(None) => write_comptime_answer(ctx, &Answer::Value { value: None }),
                 Err(refused) => {
                     ctx.stop.get_or_insert_with(|| Stop(refused.to_string()));
@@ -1306,16 +1469,21 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                 match ctx.sandbox.var(name) {
                     Ok(Some(val)) => {
                         // Include '=' and the terminating NUL before growing the list.
-                        let additional = name.len().checked_add(val.len())
-                            .and_then(|n| n.checked_add(2));
-                        let remaining = crate::wide(WireLimits::SHIPPED.most_words).saturating_sub(words.len());
+                        let additional =
+                            name.len().checked_add(val.len()).and_then(|n| n.checked_add(2));
+                        let remaining =
+                            crate::wide(WireLimits::SHIPPED.most_words).saturating_sub(words.len());
                         let Some(additional) = additional.filter(|&n| n <= remaining) else {
-                            ctx.stop = Some(Stop("environment list exceeds comptime wire limit".to_owned()));
+                            ctx.stop = Some(Stop(
+                                "environment list exceeds comptime wire limit".to_owned(),
+                            ));
                             return -1;
                         };
                         {
                             if let Err(error) = words.try_reserve(additional) {
-                                ctx.stop = Some(Stop(format!("allocating the environment list: {error:?}")));
+                                ctx.stop = Some(Stop(format!(
+                                    "allocating the environment list: {error:?}"
+                                )));
                                 return -1;
                             }
                             words.extend_from_slice(name.as_bytes());
@@ -1344,7 +1512,9 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                 Want::List => ComptimeWant::List,
             };
             match ctx.sandbox.comptime_look(path, mapped) {
-                Ok(ComptimeFound::File(bytes)) => write_comptime_answer(ctx, &Answer::File { bytes: &bytes }),
+                Ok(ComptimeFound::File(bytes)) => {
+                    write_comptime_answer(ctx, &Answer::File { bytes: &bytes })
+                }
                 Ok(ComptimeFound::StatFile(len)) => {
                     write_comptime_answer(ctx, &Answer::Stat { kind: FileKind::File, len })
                 }
@@ -1358,9 +1528,15 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                     };
                     write_comptime_answer(ctx, &Answer::Listing { names })
                 }
-                Ok(ComptimeFound::NotFound) => write_comptime_answer(ctx, &Answer::Error(SysError::NotFound)),
-                Ok(ComptimeFound::IsADir) => write_comptime_answer(ctx, &Answer::Error(SysError::IsADir)),
-                Ok(ComptimeFound::NotADir) => write_comptime_answer(ctx, &Answer::Error(SysError::NotADir)),
+                Ok(ComptimeFound::NotFound) => {
+                    write_comptime_answer(ctx, &Answer::Error(SysError::NotFound))
+                }
+                Ok(ComptimeFound::IsADir) => {
+                    write_comptime_answer(ctx, &Answer::Error(SysError::IsADir))
+                }
+                Ok(ComptimeFound::NotADir) => {
+                    write_comptime_answer(ctx, &Answer::Error(SysError::NotADir))
+                }
                 Err(stop) => {
                     ctx.stop.get_or_insert(stop);
                     return -1;
@@ -1368,7 +1544,9 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             }
         }
         Call::TrackPath { path } => {
-            let Some(path_str) = ctx.request_text("comptime TrackPath path", path) else { return -1 };
+            let Some(path_str) = ctx.request_text("comptime TrackPath path", path) else {
+                return -1;
+            };
             if let Err(stop) = ctx.sandbox.track_path(path_str) {
                 ctx.stop.get_or_insert(stop);
                 return -1;
@@ -1376,7 +1554,9 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
             write_comptime_answer(ctx, &Answer::Done)
         }
         Call::TrackEnv { name, .. } => {
-            let Some(name_str) = ctx.request_text("comptime TrackEnv variable", name) else { return -1 };
+            let Some(name_str) = ctx.request_text("comptime TrackEnv variable", name) else {
+                return -1;
+            };
             if let Err(refused) = ctx.sandbox.var(name_str) {
                 ctx.stop.get_or_insert_with(|| Stop(refused.to_string()));
                 return -1;
@@ -1389,8 +1569,17 @@ pub(crate) fn handle_comptime_frame(ctx: &mut CallContext, req: &[u8]) -> core::
                 write_comptime_answer(ctx, &Answer::Error(SysError::TooLarge))
             } else {
                 let mut zeros = Vec::new();
-                if let Err(error) = { { let len = crate::wide(len); zeros.try_reserve(len.saturating_sub(zeros.len())).map(|()| zeros.resize(len, 0u8)) } } {
-                    ctx.stop = Some(Stop(format!("allocating {len} bytes of deterministic entropy: {error:?}")));
+                if let Err(error) = {
+                    {
+                        let len = crate::wide(len);
+                        zeros
+                            .try_reserve(len.saturating_sub(zeros.len()))
+                            .map(|()| zeros.resize(len, 0u8))
+                    }
+                } {
+                    ctx.stop = Some(Stop(format!(
+                        "allocating {len} bytes of deterministic entropy: {error:?}"
+                    )));
                     return -1;
                 }
                 write_comptime_answer(ctx, &Answer::Random { bytes: &zeros })
@@ -1440,13 +1629,16 @@ unsafe extern "C" fn host_comptime_frame(
     // SAFETY: The serial callback has exclusive access to the live CallContext in expand_with_fn.
     let ctx = unsafe { &mut *ctx_ptr.cast::<CallContext>() };
     let res = catch_unwind(AssertUnwindSafe(|| -> core::ffi::c_int {
-        if ctx.stop.is_some() || ctx.sandbox.env_refused.is_some() || ctx.sandbox.refused.is_some() {
+        if ctx.stop.is_some() || ctx.sandbox.env_refused.is_some() || ctx.sandbox.refused.is_some()
+        {
             return -1;
         }
         // SAFETY: The guest keeps the request immutable and live through handle_comptime_frame.
         let req = unsafe { callback_bytes(req_ptr, req_len) };
         let Some(req) = req.filter(|bytes| !bytes.is_empty()) else {
-            ctx.stop.get_or_insert_with(|| Stop("empty, null or oversized request passed to host comptime_frame".to_owned()));
+            ctx.stop.get_or_insert_with(|| {
+                Stop("empty, null or oversized request passed to host comptime_frame".to_owned())
+            });
             return -1;
         };
         let rc = handle_comptime_frame(ctx, req);
@@ -1493,9 +1685,15 @@ pub enum CallError {
 
 impl CallError {
     /// The client decodes one handle for expand1 and two for expand2.
-    pub(crate) fn check_kind(expected: blaze_expand::ProcKind, call: &ProcCall<'_>) -> Result<(), Self> {
+    pub(crate) fn check_kind(
+        expected: blaze_expand::ProcKind,
+        call: &ProcCall<'_>,
+    ) -> Result<(), Self> {
         if expected != call.kind {
-            return Err(Self::Failed(format!("a {:?} call targets a {expected:?} export", call.kind)));
+            return Err(Self::Failed(format!(
+                "a {:?} call targets a {expected:?} export",
+                call.kind
+            )));
         }
         Ok(())
     }
@@ -1515,7 +1713,9 @@ impl core::fmt::Display for CallError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             // The sandbox's own refusal (rule 9): its words name the path as the macro named it.
-            CallError::Limit { limit: ProcLimit::Paths, why } => write!(f, "was refused a path by its sandbox: {why}"),
+            CallError::Limit { limit: ProcLimit::Paths, why } => {
+                write!(f, "was refused a path by its sandbox: {why}")
+            }
             CallError::Limit { limit, why } => write!(f, "ran past its {limit:?} limit: {why}"),
             CallError::Refused(why) => write!(f, "asked what blaze does not answer: {why}"),
             CallError::EnvUnknown(refused) => write!(f, "{refused}"),
@@ -1612,13 +1812,14 @@ impl Runtime {
     ) -> Result<(CallContext, Vec<u8>), CallError> {
         CallError::check_kind(export.kind, call)?;
         let mut run_input = Vec::new();
-        let server = Server::new(edition, limits.server, call, &mut run_input).map_err(|error| {
-            if let ServerError::Limit(limit) = error {
-                CallError::Limit { limit, why: error.to_string() }
-            } else {
-                CallError::Failed(format!("its input could not be served: {error}"))
-            }
-        })?;
+        let server =
+            Server::new(edition, limits.server, call, &mut run_input).map_err(|error| {
+                if let ServerError::Limit(limit) = error {
+                    CallError::Limit { limit, why: error.to_string() }
+                } else {
+                    CallError::Failed(format!("its input could not be served: {error}"))
+                }
+            })?;
         mark.lap(Part::Serve);
 
         let call_ctx = CallContext {
@@ -1658,8 +1859,8 @@ impl Runtime {
         };
         let failed = |why: String| named(CallError::Failed(why));
         let mut mark = self.parts.start();
-        let (mut call_ctx, run_input) = self.prepare_call(export, call, edition, package, limits, &mut mark)
-            .map_err(&named)?;
+        let (mut call_ctx, run_input) =
+            self.prepare_call(export, call, edition, package, limits, &mut mark).map_err(&named)?;
 
         let call_result = pool
             .expand(&mut call_ctx, export.index, &run_input, WORKER_EXPAND_DEADLINE)
@@ -1700,8 +1901,8 @@ impl Runtime {
         };
         let failed = |why: String| named(CallError::Failed(why));
         let mut mark = self.parts.start();
-        let (mut call_ctx, run_input) = self.prepare_call(export, call, edition, package, limits, &mut mark)
-            .map_err(&named)?;
+        let (mut call_ctx, run_input) =
+            self.prepare_call(export, call, edition, package, limits, &mut mark).map_err(&named)?;
 
         let callbacks = BlazePmHostCallbacks {
             ctx: core::ptr::addr_of_mut!(call_ctx).cast::<u8>(),
@@ -1717,7 +1918,9 @@ impl Runtime {
             // SAFETY: Caller guarantees `expand_fn` and `decls_ptr` follow the `NativeExpandFn`
             // ABI; `callbacks` and `call_ctx` remain valid on this stack frame for the entire call,
             // and `run_input` is readable for `run_input.len()` bytes.
-            unsafe { expand_fn(&callbacks, decls_ptr, export.index, run_input.as_ptr(), run_input.len()) }
+            unsafe {
+                expand_fn(&callbacks, decls_ptr, export.index, run_input.as_ptr(), run_input.len())
+            }
         }));
 
         let in_call = mark.split();
@@ -1764,11 +1967,15 @@ fn finish_expansion(
     let mut reads = Reads::new();
     for read in &call_ctx.sandbox.reads {
         let answer = read.digest.map_or(ReadAnswer::Absent, ReadAnswer::Digest);
-        reads.push(ReadKind::ProcMacro, &read.subject, answer).map_err(|e| failed(format!("its reads do not fit: {e:?}")))?;
+        reads
+            .push(ReadKind::ProcMacro, &read.subject, answer)
+            .map_err(|e| failed(format!("its reads do not fit: {e:?}")))?;
     }
     if let (true, Ok(file)) = (call_ctx.server.asked_file, call.file) {
         let answer = ReadAnswer::Digest(crate::sandbox::call_file_digest(file));
-        reads.push(ReadKind::ProcMacro, crate::sandbox::CALL_FILE, answer).map_err(|e| failed(format!("its reads do not fit: {e:?}")))?;
+        reads
+            .push(ReadKind::ProcMacro, crate::sandbox::CALL_FILE, answer)
+            .map_err(|e| failed(format!("its reads do not fit: {e:?}")))?;
     }
     mark.lap(Part::Reads);
 
@@ -1830,31 +2037,47 @@ fn resolve_outcome(
 
     match call_result {
         Ok(0) => match ctx.output.take() {
-            Some(bytes) => ctx.server.outcome(&bytes).map_err(|e| CallError::Failed(format!("its output is not the bridge's: {e}"))),
+            Some(bytes) => ctx
+                .server
+                .outcome(&bytes)
+                .map_err(|e| CallError::Failed(format!("its output is not the bridge's: {e}"))),
             None => Err(CallError::Failed("returned without giving an output".to_owned())),
         },
         Ok(1) => Err(CallError::Failed(format!("the module has no macro at index {index}"))),
         Ok(status) if status & 0xff == 2 => {
             let errno = status >> 8;
             let name = u16::try_from(errno).ok().and_then(|it| Errno(it).name()).unwrap_or("?");
-            Err(CallError::Failed(format!("the shim could not enter its package's folder: {name} (errno {errno})")))
+            Err(CallError::Failed(format!(
+                "the shim could not enter its package's folder: {name} (errno {errno})"
+            )))
         }
         Ok(status) => {
             if let Some(bytes) = ctx.output.take() {
                 match ctx.server.outcome(&bytes) {
                     Ok(Outcome::Panicked(message)) => return Ok(Outcome::Panicked(message)),
                     Ok(Outcome::Tokens(_)) => {}
-                    Err(error) => return Err(CallError::Failed(format!("module status {status}, invalid output: {error}"))),
+                    Err(error) => {
+                        return Err(CallError::Failed(format!(
+                            "module status {status}, invalid output: {error}"
+                        )));
+                    }
                 }
             }
-            Err(CallError::Failed(format!("the module returned status {status}, which the shim has not")))
+            Err(CallError::Failed(format!(
+                "the module returned status {status}, which the shim has not"
+            )))
         }
         Err(payload) => {
             if let Some(bytes) = ctx.output.take() {
                 return match ctx.server.outcome(&bytes) {
                     Ok(Outcome::Panicked(message)) => Ok(Outcome::Panicked(message)),
-                    Ok(Outcome::Tokens(_)) => Err(CallError::Failed(format!("panicked after it gave its output: {}", panic_payload_message(&*payload)))),
-                    Err(e) => Err(CallError::Failed(format!("its output is not the bridge's: {e}"))),
+                    Ok(Outcome::Tokens(_)) => Err(CallError::Failed(format!(
+                        "panicked after it gave its output: {}",
+                        panic_payload_message(&*payload)
+                    ))),
+                    Err(e) => {
+                        Err(CallError::Failed(format!("its output is not the bridge's: {e}")))
+                    }
                 };
             }
             Ok(Outcome::Panicked(panic_payload_message(&*payload)))

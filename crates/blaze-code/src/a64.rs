@@ -44,7 +44,13 @@ pub fn write32(code: &mut [u8], at: u64, value: u32) {
 /// The instruction at `at`, refused unless it is the `want` the site says.
 /// A generic `LDR64` relocation must be relaxable to ADD. Polls use a
 /// separate, exact form because they deliberately load into XZR.
-pub fn expect(code: &[u8], at: u64, (mask, value): (u32, u32), symbol: Symbol, want: &'static str) -> Result<u32, ImageError> {
+pub fn expect(
+    code: &[u8],
+    at: u64,
+    (mask, value): (u32, u32),
+    symbol: Symbol,
+    want: &'static str,
+) -> Result<u32, ImageError> {
     let invalid = ImageError::NotInstruction { symbol, at, want };
     if at & 3 != 0 || (code.len() as u64).saturating_sub(at) < 4 {
         return Err(invalid);
@@ -54,7 +60,11 @@ pub fn expect(code: &[u8], at: u64, (mask, value): (u32, u32), symbol: Symbol, w
         return Err(invalid);
     }
     if (mask, value) == LDR64 && inst & 31 == 31 {
-        return Err(ImageError::NotInstruction { symbol, at, want: "a GOT load into a register other than xzr" });
+        return Err(ImageError::NotInstruction {
+            symbol,
+            at,
+            want: "a GOT load into a register other than xzr",
+        });
     }
     Ok(inst)
 }
@@ -201,7 +211,12 @@ pub fn adrp_ldr_target(first: u32, second: u32, pc: u64) -> Option<u64> {
 fn adrp_pair_target(first: u32, second: u32, pc: u64, form: (u32, u32), scale: u64) -> Option<u64> {
     let rd = first & 31;
     // ADRP discards writes to XZR, whereas register 31 as a base denotes SP.
-    if pc & 3 != 0 || first & ADRP.0 != ADRP.1 || second & form.0 != form.1 || rd == 31 || rd != ((second >> 5) & 31) {
+    if pc & 3 != 0
+        || first & ADRP.0 != ADRP.1
+        || second & form.0 != form.1
+        || rd == 31
+        || rd != ((second >> 5) & 31)
+    {
         return None;
     }
     let imm = (((first >> 5) & 0x7_FFFF) << 2) | ((first >> 29) & 3);
@@ -367,7 +382,11 @@ pub const fn brk_code(inst: u32) -> Option<u16> {
 /// Whether control never falls through `inst`: `b`, `br`, a return, `brk` or `udf` (what a
 /// layout scan or an unwinder takes as the end of a run of code).
 pub const fn is_terminator(inst: u32) -> bool {
-    inst & B.0 == B.1 || inst & BR.0 == BR.1 || is_ret(inst) || inst & BRK.0 == BRK.1 || inst & UDF.0 == UDF.1
+    inst & B.0 == B.1
+        || inst & BR.0 == BR.1
+        || is_ret(inst)
+        || inst & BRK.0 == BRK.1
+        || inst & UDF.0 == UDF.1
 }
 
 /// `b to` at `pc` (plus or minus 128 MiB).
@@ -492,7 +511,10 @@ pub const fn mov_u64_fixed_value(words: [u32; 4]) -> Option<u64> {
     while at < 4 {
         let form = if at == 0 { MOVZ64 } else { MOVK64 };
         let inst = words[at];
-        if inst & form.0 != form.1 || inst & 0x1F != rd || ((inst >> 21).to_le_bytes()[0] & 3) != at.to_le_bytes()[0] {
+        if inst & form.0 != form.1
+            || inst & 0x1F != rd
+            || ((inst >> 21).to_le_bytes()[0] & 3) != at.to_le_bytes()[0]
+        {
             return None;
         }
         let [a, b, ..] = (inst >> 5).to_le_bytes();
@@ -527,7 +549,9 @@ pub const fn stp_pre(rt: Reg, rt2: Reg, rn: Reg, off: i32) -> Option<u32> {
         return None;
     }
     match pair_offset(off) {
-        Some(imm) => Some(STP64_PRE.1 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number()),
+        Some(imm) => Some(
+            STP64_PRE.1 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number(),
+        ),
         None => None,
     }
 }
@@ -538,7 +562,9 @@ pub const fn ldp_post(rt: Reg, rt2: Reg, rn: Reg, off: i32) -> Option<u32> {
         return None;
     }
     match pair_offset(off) {
-        Some(imm) => Some(LDP64_POST.1 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number()),
+        Some(imm) => Some(
+            LDP64_POST.1 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number(),
+        ),
         None => None,
     }
 }
@@ -546,7 +572,9 @@ pub const fn ldp_post(rt: Reg, rt2: Reg, rn: Reg, off: i32) -> Option<u32> {
 /// `stp xT, xT2, [xN, #off]` (signed offset), as [`stp_pre`].
 pub const fn stp(rt: Reg, rt2: Reg, rn: Reg, off: i32) -> Option<u32> {
     match pair_offset(off) {
-        Some(imm) => Some(0xA900_0000 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number()),
+        Some(imm) => Some(
+            0xA900_0000 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number(),
+        ),
         None => None,
     }
 }
@@ -557,7 +585,9 @@ pub const fn ldp(rt: Reg, rt2: Reg, rn: Reg, off: i32) -> Option<u32> {
         return None;
     }
     match pair_offset(off) {
-        Some(imm) => Some(0xA940_0000 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number()),
+        Some(imm) => Some(
+            0xA940_0000 | (imm << 15) | (rt2.number() << 10) | (rn.number() << 5) | rt.number(),
+        ),
         None => None,
     }
 }

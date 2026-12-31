@@ -4,10 +4,13 @@
 
 use blaze_sim::{Broke, Config, Tape};
 
-use super::{doc_comment_value, has_bare_cr, is_bare_cr, line_break_len, line_comment_text, without_break_crs};
+use super::{
+    doc_comment_value, has_bare_cr, is_bare_cr, line_break_len, line_comment_text,
+    without_break_crs,
+};
 use crate::unescape::{
-    EscapeError, check_raw_byte_str, check_raw_c_str, check_raw_str, unescape_byte, unescape_byte_str,
-    unescape_c_str, unescape_char, unescape_str_breaking,
+    EscapeError, check_raw_byte_str, check_raw_c_str, check_raw_str, unescape_byte,
+    unescape_byte_str, unescape_c_str, unescape_char, unescape_str_breaking,
 };
 use crate::{Edition, LexedStr, SyntaxKind};
 
@@ -45,7 +48,8 @@ const PIECES: &[&str] = &[
 ];
 
 /// Frontmatters a drawn source may open with (after its shebang), in their LF form.
-const FRONTMATTERS: &[&str] = &["---\n---\n", "---cargo\n[package]\nedition = \"2024\"\n---\n", "----  x.toml \n\n----\n"];
+const FRONTMATTERS: &[&str] =
+    &["---\n---\n", "---cargo\n[package]\nedition = \"2024\"\n---\n", "----  x.toml \n\n----\n"];
 
 /// Which rules the values are read by: the tree's, or a planted bug.
 #[derive(Clone, Copy, Debug)]
@@ -89,9 +93,18 @@ struct Seen {
 
 /// The value of the literal or doc comment `token`, at `start` in `text`: each unit with its
 /// normalised range.
-fn value(text: &str, start: usize, token: &str, kind: SyntaxKind, map: &[usize], rule: Rule) -> Vec<String> {
+fn value(
+    text: &str,
+    start: usize,
+    token: &str,
+    kind: SyntaxKind,
+    map: &[usize],
+    rule: Rule,
+) -> Vec<String> {
     let mut out = Vec::new();
-    let at = |r: core::ops::Range<usize>, inner: usize| map[start + inner + r.start]..map[start + inner + r.end];
+    let at = |r: core::ops::Range<usize>, inner: usize| {
+        map[start + inner + r.start]..map[start + inner + r.end]
+    };
     let Some(lit) = rustc_lexer::tokenize(token, rustc_lexer::FrontmatterAllowed::No).next() else {
         return out;
     };
@@ -120,11 +133,17 @@ fn value(text: &str, start: usize, token: &str, kind: SyntaxKind, map: &[usize],
                 };
                 unescape_str_breaking(inside, line_break, |r, v| push(r, v.map(String::from)));
             }
-            L::ByteStr { .. } => unescape_byte_str(inside, |r, v| push(r, v.map(|b| format!("{b}")))),
+            L::ByteStr { .. } => {
+                unescape_byte_str(inside, |r, v| push(r, v.map(|b| format!("{b}"))))
+            }
             L::CStr { .. } => unescape_c_str(inside, |r, v| push(r, v.map(|u| format!("{u:?}")))),
             L::RawStr { .. } => check_raw_str(inside, |r, v| push(r, v.map(String::from))),
-            L::RawByteStr { .. } => check_raw_byte_str(inside, |r, v| push(r, v.map(|b| format!("{b}")))),
-            L::RawCStr { .. } => check_raw_c_str(inside, |r, v| push(r, v.map(|c| format!("{c:?}")))),
+            L::RawByteStr { .. } => {
+                check_raw_byte_str(inside, |r, v| push(r, v.map(|b| format!("{b}"))))
+            }
+            L::RawCStr { .. } => {
+                check_raw_c_str(inside, |r, v| push(r, v.map(|c| format!("{c:?}"))))
+            }
             L::Char { .. } => push(0..inside.len(), unescape_char(inside).map(String::from)),
             L::Byte { .. } => push(0..inside.len(), unescape_byte(inside).map(|b| format!("{b}"))),
             L::Int { .. } | L::Float { .. } => {}
@@ -201,7 +220,8 @@ fn same(tape: &Tape, rule: Rule) -> Result<(), Broke> {
     let (lf, mixed) = drawn(tape);
     let (want, got) = (seen(&lf, rule), seen(&mixed, rule));
     if want != got {
-        let at = want.iter().zip(&got).position(|(a, b)| a != b).unwrap_or(want.len().min(got.len()));
+        let at =
+            want.iter().zip(&got).position(|(a, b)| a != b).unwrap_or(want.len().min(got.len()));
         return Err(Broke::Oracle(format!(
             "the CR LF form lexes otherwise than the LF form at token {at}: {:?} against {:?}\nLF: {lf:?}\nCR LF: {mixed:?}",
             want.get(at),
@@ -224,15 +244,20 @@ fn crlf_lexes_as_its_lf_form() {
 
 #[test]
 fn the_oracle_catches_a_continuation_that_takes_only_lf() {
-    let verdict = blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::ContinuationLfOnly));
-    let blaze_sim::Verdict::Failed(failed) = verdict else { panic!("the plant was not caught: {verdict:?}") };
+    let verdict =
+        blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::ContinuationLfOnly));
+    let blaze_sim::Verdict::Failed(failed) = verdict else {
+        panic!("the plant was not caught: {verdict:?}")
+    };
     assert!(failed.failure.text.contains("lexes otherwise"));
 }
 
 #[test]
 fn the_oracle_catches_a_block_doc_comment_that_keeps_its_crs() {
     let verdict = blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::BlockDocRaw));
-    let blaze_sim::Verdict::Failed(failed) = verdict else { panic!("the plant was not caught: {verdict:?}") };
+    let blaze_sim::Verdict::Failed(failed) = verdict else {
+        panic!("the plant was not caught: {verdict:?}")
+    };
     assert!(failed.failure.text.contains("lexes otherwise"));
 }
 
@@ -242,7 +267,8 @@ fn the_oracle_catches_a_block_doc_comment_that_keeps_its_crs() {
 #[test]
 fn a_frontmatter_fence_before_cr_lf_is_no_error() {
     let text = "---\r\n[package]\r\n---\r\nfn f() {}\r\n";
-    let Some(token) = rustc_lexer::tokenize(text, rustc_lexer::FrontmatterAllowed::Yes).next() else {
+    let Some(token) = rustc_lexer::tokenize(text, rustc_lexer::FrontmatterAllowed::Yes).next()
+    else {
         panic!("expected a frontmatter token");
     };
     assert!(
@@ -257,8 +283,11 @@ fn a_frontmatter_fence_before_cr_lf_is_no_error() {
 /// The planted rule (a continuation before CR LF lexed as LF only) is caught.
 #[test]
 fn the_plant_is_caught() {
-    let verdict = blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::ContinuationLfOnly));
-    let blaze_sim::Verdict::Failed(failed) = &verdict else { panic!("the plant was not caught: {verdict:?}") };
+    let verdict =
+        blaze_sim::search(Config::cases(2000), |tape| same(tape, Rule::ContinuationLfOnly));
+    let blaze_sim::Verdict::Failed(failed) = &verdict else {
+        panic!("the plant was not caught: {verdict:?}")
+    };
     assert!(failed.failure.text.contains("CR LF"), "{}", failed.failure.text);
 }
 

@@ -17,36 +17,42 @@
 
 use blaze_borrow::lower::{CallLacks, Refusal};
 use blaze_flow::loans::{Access, conflicts, for_each_access};
-use blaze_flow::{BorrowFinding, BorrowKind, Flow, Loan, MoveFindingKind, MoveOut, Point, StmtKind, Value};
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
-use std::vec::Vec;
-use std::sync::Arc;
+use blaze_flow::{
+    BorrowFinding, BorrowKind, Flow, Loan, MoveFindingKind, MoveOut, Point, StmtKind, Value,
+};
 use blaze_typeck as tc;
 use blaze_typeck::borrow_air::{
-    AdtFacts, CalleeFacts, Facts, FieldLead, FieldRegion, NoRegions, RegionFacts, ShapeRefusal, SigLife,
+    AdtFacts, CalleeFacts, Facts, FieldLead, FieldRegion, NoRegions, RegionFacts, ShapeRefusal,
+    SigLife,
 };
 use core::fmt::Write as _;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use std::sync::Arc;
+use std::vec::Vec;
 
-use crate::sorted::dedup_sorted;
 use super::body::Body;
-use super::borrow_reads::{AdtAnswer, HeadAnswer, adt_read, assoc_copy_read, clauses_read, copy_supertrait_read, file_borrow_reads, head_read, impl_read};
-use super::check::{Records, answer_impls, eval_len};
-use super::reads::Read;
-use super::borrows_nested::{
-    ClosureEnvUse, FlowOf, NestedFacts, Requirements, classify_closure_env_use, env_escapes_closure, flow_of,
-    nested_inner_first, nested_range,
-    next_nested, prepare_closure_env, propagate_nested_requirement,
+use super::borrow_reads::{
+    AdtAnswer, HeadAnswer, adt_read, assoc_copy_read, clauses_read, copy_supertrait_read,
+    file_borrow_reads, head_read, impl_read,
 };
-use super::stalled_goals::{AsyncInteriors, Decision, Stalls, decide_stalled_goals};
+use super::borrows_nested::{
+    ClosureEnvUse, FlowOf, NestedFacts, Requirements, classify_closure_env_use,
+    env_escapes_closure, flow_of, nested_inner_first, nested_range, next_nested,
+    prepare_closure_env, propagate_nested_requirement,
+};
 use super::borrows_unmade::{AdtUnmade, HeadClass};
+use super::check::{Records, answer_impls, eval_len};
 use super::heads::{Want, member_fn_want};
 use super::index::Index;
 use super::keys::{Origin, checker_of};
 use super::project::{BodyRef, BodyVerdict, MOST_LENS, ProjectWorld};
 use super::project_records::BodySource;
+use super::reads::Read;
 use super::source::NamesSource;
+use super::stalled_goals::{AsyncInteriors, Decision, Stalls, decide_stalled_goals};
 use super::tables::view::BodyHeadFacts;
+use crate::sorted::dedup_sorted;
 
 /// The facts a callee's generic shape is counted by (D148: the same as its signature column's):
 /// each declared count from the names (`HeadsArity`), an opaque's captures from its head record
@@ -58,12 +64,16 @@ struct ShapeArity<'a, H: super::types::Heads + ?Sized, S, R: RegionFacts + ?Size
     regions: &'a R,
 }
 
-impl<'n, H: super::types::Heads + ?Sized, S: NamesSource<'n>, R: RegionFacts + ?Sized> tc::regions::Arity for ShapeArity<'_, H, S, R> {
+impl<'n, H: super::types::Heads + ?Sized, S: NamesSource<'n>, R: RegionFacts + ?Sized>
+    tc::regions::Arity for ShapeArity<'_, H, S, R>
+{
     fn adt_lifetimes(&self, adt: tc::ItemKey) -> tc::regions::Count {
         tc::regions::Arity::adt_lifetimes(&self.declared, adt)
     }
     fn opaque_captures(&self, opaque: tc::ItemKey) -> tc::regions::Count {
-        self.regions.opaque_captures(opaque).map_or(tc::regions::Count::NotKnown, tc::regions::Count::Known)
+        self.regions
+            .opaque_captures(opaque)
+            .map_or(tc::regions::Count::NotKnown, tc::regions::Count::Known)
     }
     fn alias_lifetimes(&self, trait_: tc::ItemKey, name: tc::Name) -> tc::regions::Count {
         tc::regions::Arity::alias_lifetimes(&self.declared, trait_, name)
@@ -165,7 +175,12 @@ pub enum BorrowRefused {
     /// as no `Drop` would accept a move out of such a type's field): the ADT's checker key and
     /// which trait, the ADT's library item when its key begins one, and why the selection gave
     /// no answer (the refused candidate impl, by key and crate, for a gap).
-    FactUnknown { adt: tc::ItemKey, item: Option<blaze_ids::id::ItemKey>, fact: &'static str, why: ImplsUnknown },
+    FactUnknown {
+        adt: tc::ItemKey,
+        item: Option<blaze_ids::id::ItemKey>,
+        fact: &'static str,
+        why: ImplsUnknown,
+    },
     /// A fact the gathering reads could not be read (a head the store could not make, a node of
     /// the type table, a head's region facts, a nested ADT's `Copy` or `Drop` answer, a walk
     /// past its bound): the first such, by what and where ([`FactUnread`]). Never checked under
@@ -191,7 +206,12 @@ pub enum BorrowRefused {
     /// borrows_nested.rs `Requirements`, closures and async blocks alike; one that names a
     /// closure's parameter or result, an async block's output or a closure's environment
     /// reference is this): at the item-relative range of the first.
-    NestedOutlives { from: Option<blaze_typeck::borrow_air::External>, into: Option<blaze_typeck::borrow_air::External>, start: u32, end: u32 },
+    NestedOutlives {
+        from: Option<blaze_typeck::borrow_air::External>,
+        into: Option<blaze_typeck::borrow_air::External>,
+        start: u32,
+        end: u32,
+    },
     /// The lowering refused an ADT it has no facts for (`Form::UnknownAdt`, at the
     /// item-relative `start..end`) because the store could not make the ADT's row: the first
     /// such ADT of the body by checker key, why its row was not made, and how many others of
@@ -249,27 +269,38 @@ impl BorrowRefused {
             BorrowRefused::FactUnread(_) => "a fact the borrow check reads could not be read",
             BorrowRefused::TypeTable(_) => "the body's type table could not be read",
             BorrowRefused::Lower(_) => "the flow lowering refused a form",
-            BorrowRefused::Stricter(_) => "a borrow finding under a relation stricter than Rust's, which may be the relation's own",
+            BorrowRefused::Stricter(_) => {
+                "a borrow finding under a relation stricter than Rust's, which may be the relation's own"
+            }
             BorrowRefused::Bound(_) => "the check went past its bound",
             BorrowRefused::NestedOutlives { .. } => {
                 "a closure or async block needs a lifetime relation its owner must prove that is no requirement on the closure value's regions"
             }
-            BorrowRefused::AdtNotMade { .. } => "an ADT the body moves or drops could not be made from the records",
+            BorrowRefused::AdtNotMade { .. } => {
+                "an ADT the body moves or drops could not be made from the records"
+            }
             BorrowRefused::RegionsUnread { .. } => "a callee's head regions were not read",
-            BorrowRefused::CallUnrelated { .. } => "the call could not be related through the callee's signature",
+            BorrowRefused::CallUnrelated { .. } => {
+                "the call could not be related through the callee's signature"
+            }
         }
     }
 
     /// The item-relative range the refusal is about: the refused form's, else none.
     pub fn range(&self) -> Option<(u32, u32)> {
         match self {
-            BorrowRefused::Lower(r) | BorrowRefused::Stricter(r) => Some((r.range.start, r.range.end)),
+            BorrowRefused::Lower(r) | BorrowRefused::Stricter(r) => {
+                Some((r.range.start, r.range.end))
+            }
             BorrowRefused::NestedOutlives { start, end, .. } => Some((*start, *end)),
             BorrowRefused::AdtNotMade { start, end, .. } => Some((*start, *end)),
             BorrowRefused::RegionsUnread { start, end, .. } => Some((*start, *end)),
             BorrowRefused::CallUnrelated { start, end, .. } => Some((*start, *end)),
-            BorrowRefused::Untyped(_) | BorrowRefused::FactUnknown { .. } | BorrowRefused::FactUnread(_)
-            | BorrowRefused::TypeTable(_) | BorrowRefused::Bound(_) => None,
+            BorrowRefused::Untyped(_)
+            | BorrowRefused::FactUnknown { .. }
+            | BorrowRefused::FactUnread(_)
+            | BorrowRefused::TypeTable(_)
+            | BorrowRefused::Bound(_) => None,
         }
     }
 }
@@ -291,9 +322,16 @@ impl core::fmt::Display for BorrowRefused {
                         use super::head_record::Unlaid;
                         match u {
                             Unlaid::NotLaid { part, .. } => write!(f, "] {what}, in {part}. ")?,
-                            Unlaid::Counts | Unlaid::NoContainer | Unlaid::Undeclared | Unlaid::LifetimeArgs
-                            | Unlaid::ObjectDefault | Unlaid::NoType | Unlaid::Form | Unlaid::Columns
-                            | Unlaid::NotMade | Unlaid::Disagree => write!(f, "] {what}. ")?,
+                            Unlaid::Counts
+                            | Unlaid::NoContainer
+                            | Unlaid::Undeclared
+                            | Unlaid::LifetimeArgs
+                            | Unlaid::ObjectDefault
+                            | Unlaid::NoType
+                            | Unlaid::Form
+                            | Unlaid::Columns
+                            | Unlaid::NotMade
+                            | Unlaid::Disagree => write!(f, "] {what}. ")?,
                         }
                     }
                     (UnreadWhy::Refused { what }, None) => write!(f, "[Refused: {what}] ")?,
@@ -303,7 +341,9 @@ impl core::fmt::Display for BorrowRefused {
                     write!(f, "[{}] ", gap.as_str())?;
                 }
             }
-            Self::CallUnrelated { lacks, shape_why, .. } => write!(f, "[{}] ", call_relation_reason(*lacks, *shape_why))?,
+            Self::CallUnrelated { lacks, shape_why, .. } => {
+                write!(f, "[{}] ", call_relation_reason(*lacks, *shape_why))?
+            }
             // The unread fact's class first: what the "refused by cause" line counts by.
             Self::FactUnread(u) => write!(f, "[{}] ", u.class())?,
             // The class first, then the ADT by path and where it was met (rule 19).
@@ -336,7 +376,10 @@ impl core::fmt::Display for BorrowRefused {
                     write!(f, "[Closure/{why:?}] ")?;
                 }
             }
-            Self::Untyped(_) | Self::FactUnknown { .. } | Self::TypeTable(_) | Self::Bound(_)
+            Self::Untyped(_)
+            | Self::FactUnknown { .. }
+            | Self::TypeTable(_)
+            | Self::Bound(_)
             | Self::AdtNotMade { .. } => {}
         }
         write!(f, "{}: {self:?}", self.text())
@@ -377,7 +420,9 @@ fn call_relation_reason(lacks: CallLacks, shape: Option<ShapeRefusal>) -> &'stat
 fn stricter_reason(form: blaze_borrow::lower::Form) -> Option<(&'static str, &'static str)> {
     use blaze_borrow::lower::{AwaitUnrelated as A, Form, ProjectionUnbound as P};
     Some(match form {
-        Form::CallGenericUnaligned { lacks, .. } => ("CallGenericUnaligned", call_relation_reason(lacks, None)),
+        Form::CallGenericUnaligned { lacks, .. } => {
+            ("CallGenericUnaligned", call_relation_reason(lacks, None))
+        }
         Form::AwaitValueUnrelated { why, .. } => (
             "AwaitValueUnrelated",
             match why {
@@ -439,21 +484,65 @@ fn stricter_reason(form: blaze_borrow::lower::Form) -> Option<(&'static str, &'s
         Form::ClosureObjectSigUnread => ("ClosureObjectSigUnread", "ObjectUnread"),
         // blaze-borrow records no other form as `coarse` (lib.rs `Lowered::coarse`): no
         // bracket, the note's rest names the form by its `Debug`.
-        Form::Closure { .. } | Form::ConstBlockBodyUnchecked | Form::ConstBlockResultStatic | Form::AsyncBlock
-        | Form::Await | Form::Coroutine | Form::InlineAsm | Form::AsyncClosure | Form::AwaitOperand
-        | Form::InteriorTable | Form::Union | Form::StaticMut | Form::DestructuringAssign | Form::OrPatternBinding
-        | Form::SlicePatternBinding | Form::PeelUnderAdtField | Form::BindingMode | Form::FieldRegionsUnaligned { .. }
-        | Form::CopyArgsUnaligned { .. } | Form::GuardMovesBinding | Form::CallWritesLifetimes { .. }
-        | Form::CalleeUnknown | Form::RegionsUnread { .. } | Form::CalleeValueUnknown | Form::CapturePlace
-        | Form::CalleeParamPastArgs { .. } | Form::CallOutlivesUnread { .. } | Form::CallTieUnplaced { .. }
-        | Form::ParamOutlivesUnread { .. } | Form::SigUnaligned | Form::SigPositionsUnaligned { .. }
-        | Form::SigColumnRoot | Form::CallOutputUntied { .. } | Form::SigColumnType | Form::AsyncOutputUnread
-        | Form::AsyncFnCapture | Form::RpitCapturesUnread | Form::ElisionAmbiguous | Form::LetOutsideCondition
-        | Form::Missing | Form::UnknownAdt | Form::UnknownLocal | Form::UnknownField | Form::UnknownVariant
-        | Form::BreakTarget | Form::TypeNode | Form::Malformed | Form::Bound | Form::Builder | Form::IdentityTwice
-        | Form::SuperLet | Form::ClosureClauseUnread { .. } | Form::ClosureSigUnaligned { .. }
-        | Form::ClosureCallUnaligned { .. } | Form::ClosureSigHigherRanked { .. } | Form::ClosureSigErased
-        | Form::OneRule { .. } | Form::DropFactUnread { .. } | Form::DropFactUnaligned { .. } => return None,
+        Form::Closure { .. }
+        | Form::ConstBlockBodyUnchecked
+        | Form::ConstBlockResultStatic
+        | Form::AsyncBlock
+        | Form::Await
+        | Form::Coroutine
+        | Form::InlineAsm
+        | Form::AsyncClosure
+        | Form::AwaitOperand
+        | Form::InteriorTable
+        | Form::Union
+        | Form::StaticMut
+        | Form::DestructuringAssign
+        | Form::OrPatternBinding
+        | Form::SlicePatternBinding
+        | Form::PeelUnderAdtField
+        | Form::BindingMode
+        | Form::FieldRegionsUnaligned { .. }
+        | Form::CopyArgsUnaligned { .. }
+        | Form::GuardMovesBinding
+        | Form::CallWritesLifetimes { .. }
+        | Form::CalleeUnknown
+        | Form::RegionsUnread { .. }
+        | Form::CalleeValueUnknown
+        | Form::CapturePlace
+        | Form::CalleeParamPastArgs { .. }
+        | Form::CallOutlivesUnread { .. }
+        | Form::CallTieUnplaced { .. }
+        | Form::ParamOutlivesUnread { .. }
+        | Form::SigUnaligned
+        | Form::SigPositionsUnaligned { .. }
+        | Form::SigColumnRoot
+        | Form::CallOutputUntied { .. }
+        | Form::SigColumnType
+        | Form::AsyncOutputUnread
+        | Form::AsyncFnCapture
+        | Form::RpitCapturesUnread
+        | Form::ElisionAmbiguous
+        | Form::LetOutsideCondition
+        | Form::Missing
+        | Form::UnknownAdt
+        | Form::UnknownLocal
+        | Form::UnknownField
+        | Form::UnknownVariant
+        | Form::BreakTarget
+        | Form::TypeNode
+        | Form::Malformed
+        | Form::Bound
+        | Form::Builder
+        | Form::IdentityTwice
+        | Form::SuperLet
+        | Form::ClosureClauseUnread { .. }
+        | Form::ClosureSigUnaligned { .. }
+        | Form::ClosureCallUnaligned { .. }
+        | Form::ClosureSigHigherRanked { .. }
+        | Form::ClosureSigErased
+        | Form::OneRule { .. }
+        | Form::DropFactUnread { .. }
+        | Form::DropFactUnaligned { .. } => return None,
     })
 }
 
@@ -532,7 +621,12 @@ impl BorrowLangs {
             manually_drop: lang("manually_drop"),
             phantom_data: lang("phantom_data"),
             clone: lang("clone"),
-            relates_nothing: [lang("sized"), lang("meta_sized"), lang("pointee_sized"), lang("destruct")],
+            relates_nothing: [
+                lang("sized"),
+                lang("meta_sized"),
+                lang("pointee_sized"),
+                lang("destruct"),
+            ],
             fn_traits: [lang("fn"), lang("fn_mut"), lang("fn_once")],
             deref: lang("deref"),
             future: lang("future_trait"),
@@ -715,10 +809,17 @@ pub(crate) struct ReadBy<'f> {
 impl BorrowFacts {
     /// These facts with `regions`, the head records' region facts, and `tys`, the table their
     /// columns are laid over (`r.store.tys.view()`), as the lowering's [`Facts`].
-    pub(crate) fn read_by<'f>(&'f self, regions: &'f dyn RegionFacts, tys: tc::PTys<'f>) -> ReadBy<'f> {
+    pub(crate) fn read_by<'f>(
+        &'f self,
+        regions: &'f dyn RegionFacts,
+        tys: tc::PTys<'f>,
+    ) -> ReadBy<'f> {
         ReadBy {
-            facts: self, regions: CallRegions { base: regions, omit_fields: false },
-            bindings: &[], specs: &[], tys,
+            facts: self,
+            regions: CallRegions { base: regions, omit_fields: false },
+            bindings: &[],
+            specs: &[],
+            tys,
         }
     }
 
@@ -726,11 +827,18 @@ impl BorrowFacts {
     /// inputs and output well-formed, an impl its header types), in the owner's numbering:
     /// `(type parameter, region)` and `(long, short)`, each sorted. `Ok(None)`: not computed
     /// (the control `FactsPlant::NoVariances`); `Err(why)`: refused, nothing implied.
-    pub(crate) fn implied(&self) -> Result<Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])>, super::adt_facts::ImpliedRefusal> {
+    pub(crate) fn implied(
+        &self,
+    ) -> Result<
+        Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])>,
+        super::adt_facts::ImpliedRefusal,
+    > {
         match self.implied_state {
             None => Ok(None),
             Some(Err(why)) => Err(why),
-            Some(Ok(())) => Ok(Some((self.implied.params.as_slice(), self.implied.regions.as_slice()))),
+            Some(Ok(())) => {
+                Ok(Some((self.implied.params.as_slice(), self.implied.regions.as_slice())))
+            }
         }
     }
 
@@ -832,12 +940,17 @@ impl BorrowFacts {
     }
 
     fn variant(&self, adt: tc::ItemKey, variant: u32) -> Option<(u32, u32)> {
-        let at = self.variants.binary_search_by_key(&(adt.0, variant), |&(a, v, _, _)| (a, v)).ok()?;
+        let at =
+            self.variants.binary_search_by_key(&(adt.0, variant), |&(a, v, _, _)| (a, v)).ok()?;
         self.variants.as_slice().get(at).map(|&(_, _, first, count)| (first, count))
     }
 }
 
-fn argument_flags<'a>(adt: tc::ItemKey, rows: &[(u128, u32, u32)], flags: &'a [bool]) -> Option<&'a [bool]> {
+fn argument_flags<'a>(
+    adt: tc::ItemKey,
+    rows: &[(u128, u32, u32)],
+    flags: &'a [bool],
+) -> Option<&'a [bool]> {
     let at = rows.binary_search_by_key(&adt.0, |&(k, _, _)| k).ok()?;
     let &(_, start, len) = rows.get(at)?;
     flag_slice(flags, Some((start, len)))
@@ -892,7 +1005,12 @@ impl Facts for ReadBy<'_> {
     }
     fn field(&self, adt: tc::ItemKey, variant: u32, name: tc::Name) -> Option<u32> {
         let (first, count) = self.facts.variant(adt, variant)?;
-        let names = self.facts.fields.as_slice().get(usize::try_from(first).ok()?..)?.get(..usize::try_from(count).ok()?)?;
+        let names = self
+            .facts
+            .fields
+            .as_slice()
+            .get(usize::try_from(first).ok()?..)?
+            .get(..usize::try_from(count).ok()?)?;
         u32::try_from(names.iter().position(|n| *n == name)?).ok()
     }
     fn field_count(&self, adt: tc::ItemKey, variant: u32) -> Option<u32> {
@@ -903,14 +1021,23 @@ impl Facts for ReadBy<'_> {
         if field >= count {
             return None;
         }
-        self.facts.field_params.as_slice().get(usize::try_from(first.checked_add(field)?).ok()?).copied().flatten()
+        self.facts
+            .field_params
+            .as_slice()
+            .get(usize::try_from(first.checked_add(field)?).ok()?)
+            .copied()
+            .flatten()
     }
     fn field_lead(&self, adt: tc::ItemKey, variant: u32, field: u32) -> Option<FieldLead> {
         let (first, count) = self.facts.variant(adt, variant)?;
         if field >= count {
             return None;
         }
-        self.facts.field_leads.as_slice().get(usize::try_from(first.checked_add(field)?).ok()?).copied()
+        self.facts
+            .field_leads
+            .as_slice()
+            .get(usize::try_from(first.checked_add(field)?).ok()?)
+            .copied()
     }
     fn field_regions(&self, adt: tc::ItemKey, variant: u32, field: u32) -> Option<&[FieldRegion]> {
         let row = self.facts.field_regions.get(&adt)?;
@@ -918,15 +1045,23 @@ impl Facts for ReadBy<'_> {
         if variant >= row.variant_count {
             return None;
         }
-        let &(_, _, first, count) = self.facts.variants.as_slice().get(row.first_variant.checked_add(variant)?)?;
+        let &(_, _, first, count) =
+            self.facts.variants.as_slice().get(row.first_variant.checked_add(variant)?)?;
         if field >= count {
             return None;
         }
-        let field_idx = usize::try_from(first).ok()?.checked_sub(row.first_field)?.checked_add(usize::try_from(field).ok()?)?;
+        let field_idx = usize::try_from(first)
+            .ok()?
+            .checked_sub(row.first_field)?
+            .checked_add(usize::try_from(field).ok()?)?;
         if let Some((start, len)) = row.suppressed {
             if let Ok(fi) = u32::try_from(field_idx) {
-                if self.facts.suppressed_field_regions.as_slice()
-                    .get(usize::try_from(start).ok()?..)?.get(..usize::try_from(len).ok()?)
+                if self
+                    .facts
+                    .suppressed_field_regions
+                    .as_slice()
+                    .get(usize::try_from(start).ok()?..)?
+                    .get(..usize::try_from(len).ok()?)
                     .is_some_and(|sl| sl.iter().any(|&x| x == fi))
                 {
                     return None;
@@ -946,7 +1081,9 @@ impl Facts for ReadBy<'_> {
             InstCopyEntry::IfOutlives(start, len) => {
                 let s = usize::try_from(start).ok()?;
                 let e = s.checked_add(usize::try_from(len).ok()?)?;
-                Some(blaze_typeck::borrow_air::InstCopy::IfOutlives(self.facts.inst_copy_outlives.as_slice().get(s..e)?))
+                Some(blaze_typeck::borrow_air::InstCopy::IfOutlives(
+                    self.facts.inst_copy_outlives.as_slice().get(s..e)?,
+                ))
             }
             InstCopyEntry::Unknown => Some(blaze_typeck::borrow_air::InstCopy::Unknown),
         }
@@ -983,7 +1120,11 @@ impl Facts for ReadBy<'_> {
         self.facts.trait_counts.as_slice().get(at).and_then(|&(_, n)| n)
     }
     fn alias_lifetimes(&self, trait_: tc::ItemKey, name: tc::Name) -> Option<u32> {
-        let at = self.facts.alias_counts.binary_search_by_key(&(trait_.0, name), |&(k, n, _)| (k, n)).ok()?;
+        let at = self
+            .facts
+            .alias_counts
+            .binary_search_by_key(&(trait_.0, name), |&(k, n, _)| (k, n))
+            .ok()?;
         self.facts.alias_counts.as_slice().get(at).and_then(|&(_, _, n)| n)
     }
     fn trait_relates_nothing(&self, trait_: tc::ItemKey) -> bool {
@@ -1010,10 +1151,17 @@ impl Facts for ReadBy<'_> {
         Some(trait_) == self.facts.into_future_trait
     }
     fn assoc_item(&self, trait_: tc::ItemKey, name: tc::Name) -> Option<tc::ItemKey> {
-        let at = self.facts.assoc_items.binary_search_by_key(&(trait_.0, name), |&(k, n, _)| (k, n)).ok()?;
+        let at = self
+            .facts
+            .assoc_items
+            .binary_search_by_key(&(trait_.0, name), |&(k, n, _)| (k, n))
+            .ok()?;
         Some(self.facts.assoc_items.as_slice().get(at)?.2)
     }
-    fn owner_trait_impl(&self, trait_: tc::ItemKey) -> Option<blaze_typeck::borrow_air::OwnerTraitImpl> {
+    fn owner_trait_impl(
+        &self,
+        trait_: tc::ItemKey,
+    ) -> Option<blaze_typeck::borrow_air::OwnerTraitImpl> {
         self.facts.owner_trait_impls.iter().copied().find(|oti| oti.trait_ == trait_)
     }
     fn deref_impl(&self, adt: tc::ItemKey) -> Option<tc::ItemKey> {
@@ -1029,17 +1177,27 @@ impl Facts for ReadBy<'_> {
         self.facts.rpitit_opaques.as_slice().get(at).map(|&(_, v)| v)
     }
     fn impl_fn(&self, imp: tc::ItemKey, fn_name: tc::Name) -> Option<tc::ItemKey> {
-        let at = self.facts.impl_fns.binary_search_by_key(&(imp.0, fn_name), |&(k, n, _)| (k, n)).ok()?;
+        let at = self
+            .facts
+            .impl_fns
+            .binary_search_by_key(&(imp.0, fn_name), |&(k, n, _)| (k, n))
+            .ok()?;
         self.facts.impl_fns.as_slice().get(at).map(|&(_, _, v)| v)
     }
     fn adt_variances(&self, adt: tc::ItemKey) -> Option<&[blaze_typeck::borrow_air::Variance]> {
         let at = self.facts.variance_at.binary_search_by_key(&adt.0, |&(k, _, _)| k).ok()?;
         let &(_, lo, hi) = self.facts.variance_at.as_slice().get(at)?;
-        self.facts.variance_list.as_slice().get(usize::try_from(lo).ok()?..usize::try_from(hi).ok()?)
+        self.facts
+            .variance_list
+            .as_slice()
+            .get(usize::try_from(lo).ok()?..usize::try_from(hi).ok()?)
     }
     // A refused answer is no answer: nothing implied beyond what `signature` reads itself, so
     // the lowering's own unsure marks stand (stricter, never a guess).
-    fn implied_bounds(&self) -> Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])>
+    {
         self.facts.implied().ok().flatten()
     }
     fn constant_initializer(&self) -> bool {
@@ -1090,15 +1248,19 @@ fn trait_self_supers(
     def: &super::heads::TraitExtra,
     tys: tc::PTys<'_>,
     direct: &mut Vec<u128>,
-    self_outlives: &mut Vec<tc::regions::Region>
+    self_outlives: &mut Vec<tc::regions::Region>,
 ) {
     direct.clear();
     self_outlives.clear();
     for sc in def.supertraits.iter() {
-        if let Some((sup, _)) = trait_subject(tys, sc).filter(|&(_, first)| matches!(tys.node(first), Ok(tc::PNode::Param(0)))) {
+        if let Some((sup, _)) = trait_subject(tys, sc)
+            .filter(|&(_, first)| matches!(tys.node(first), Ok(tc::PNode::Param(0))))
+        {
             direct.push(sup.0);
         } else if let tc::PClause::TypeOutlives { ty, region } = *sc {
-            if matches!(tys.node(ty), Ok(tc::PNode::Param(0))) && !matches!(region, tc::regions::Region::Late { .. }) {
+            if matches!(tys.node(ty), Ok(tc::PNode::Param(0)))
+                && !matches!(region, tc::regions::Region::Late { .. })
+            {
                 self_outlives.push(region);
             }
         }
@@ -1142,24 +1304,70 @@ fn pty_eq_across(ta: tc::PTys<'_>, a: tc::PTy, tb: tc::PTys<'_>, b: tc::PTy) -> 
             true
         };
         let equal = match (nx, ny) {
-            (N::Bool | N::Char | N::Str | N::Never | N::Int(_) | N::Uint(_) | N::Float(_)
-                | N::Param(_) | N::ConstParam(_), _) => nx == ny,
-            (N::ConstValue { ty: x, bits: a }, N::ConstValue { ty: y, bits: b }) => a == b && push(x, y, &mut stack, &mut sp),
-            (N::Ref(a, x), N::Ref(b, y)) | (N::Ptr(a, x), N::Ptr(b, y)) => a == b && push(x, y, &mut stack, &mut sp),
+            (
+                N::Bool
+                | N::Char
+                | N::Str
+                | N::Never
+                | N::Int(_)
+                | N::Uint(_)
+                | N::Float(_)
+                | N::Param(_)
+                | N::ConstParam(_),
+                _,
+            ) => nx == ny,
+            (N::ConstValue { ty: x, bits: a }, N::ConstValue { ty: y, bits: b }) => {
+                a == b && push(x, y, &mut stack, &mut sp)
+            }
+            (N::Ref(a, x), N::Ref(b, y)) | (N::Ptr(a, x), N::Ptr(b, y)) => {
+                a == b && push(x, y, &mut stack, &mut sp)
+            }
             (N::Slice(x), N::Slice(y)) => push(x, y, &mut stack, &mut sp),
             // Lengths are table-local type IDs too. Compare their const nodes.
-            (N::Array(x, a), N::Array(y, b)) => push(x, y, &mut stack, &mut sp) && push(a, b, &mut stack, &mut sp),
-            (N::Tuple(x), N::Tuple(y)) | (N::Union(x), N::Union(y)) | (N::Dynamic(x), N::Dynamic(y)) => lists(x, y, &mut stack, &mut sp),
-            (N::Adt(a, x), N::Adt(b, y)) | (N::Opaque(a, x), N::Opaque(b, y))
-            | (N::FnDef(a, x), N::FnDef(b, y)) | (N::ExTrait(a, x), N::ExTrait(b, y)) => a == b && lists(x, y, &mut stack, &mut sp),
+            (N::Array(x, a), N::Array(y, b)) => {
+                push(x, y, &mut stack, &mut sp) && push(a, b, &mut stack, &mut sp)
+            }
+            (N::Tuple(x), N::Tuple(y))
+            | (N::Union(x), N::Union(y))
+            | (N::Dynamic(x), N::Dynamic(y)) => lists(x, y, &mut stack, &mut sp),
+            (N::Adt(a, x), N::Adt(b, y))
+            | (N::Opaque(a, x), N::Opaque(b, y))
+            | (N::FnDef(a, x), N::FnDef(b, y))
+            | (N::ExTrait(a, x), N::ExTrait(b, y)) => a == b && lists(x, y, &mut stack, &mut sp),
             (N::FnPtr(x, a), N::FnPtr(y, b)) => a == b && lists(x, y, &mut stack, &mut sp),
-            (N::Alias { trait_: a, name: m, args: x }, N::Alias { trait_: b, name: n, args: y }) => a == b && m == n && lists(x, y, &mut stack, &mut sp),
+            (
+                N::Alias { trait_: a, name: m, args: x },
+                N::Alias { trait_: b, name: n, args: y },
+            ) => a == b && m == n && lists(x, y, &mut stack, &mut sp),
             // Mismatched constructors, or forms for which this owner-bound check proves no equality.
-            (N::ConstValue { .. } | N::Ref(..) | N::Ptr(..) | N::Slice(_) | N::Array(..)
-                | N::Tuple(_) | N::Union(_) | N::Dynamic(_) | N::Adt(..) | N::Opaque(..)
-                | N::FnDef(..) | N::ExTrait(..) | N::FnPtr(..) | N::Alias { .. }
-                | N::OutRef(_) | N::Pat(..) | N::Record(..) | N::Closure { .. } | N::Future(..)
-                | N::Coroutine { .. } | N::Infer | N::Error | N::ExProj { .. } | N::ExAuto(_) | N::Foreign(_), _) => false,
+            (
+                N::ConstValue { .. }
+                | N::Ref(..)
+                | N::Ptr(..)
+                | N::Slice(_)
+                | N::Array(..)
+                | N::Tuple(_)
+                | N::Union(_)
+                | N::Dynamic(_)
+                | N::Adt(..)
+                | N::Opaque(..)
+                | N::FnDef(..)
+                | N::ExTrait(..)
+                | N::FnPtr(..)
+                | N::Alias { .. }
+                | N::OutRef(_)
+                | N::Pat(..)
+                | N::Record(..)
+                | N::Closure { .. }
+                | N::Future(..)
+                | N::Coroutine { .. }
+                | N::Infer
+                | N::Error
+                | N::ExProj { .. }
+                | N::ExAuto(_)
+                | N::Foreign(_),
+                _,
+            ) => false,
         };
         if !equal {
             return false;
@@ -1179,12 +1387,39 @@ fn field_lead(tys: tc::PTys<'_>, t: tc::PTy) -> FieldLead {
     };
     let param = match lead {
         N::Param(p) => Some(p),
-        N::Bool | N::Char | N::Int(_) | N::Uint(_) | N::Float(_) | N::Str | N::Never
-        | N::Tuple(_) | N::Record(..) | N::Union(_) | N::Ptr(..) | N::Array(..) | N::Slice(_)
-        | N::Adt(..) | N::FnDef(..) | N::FnPtr(..) => None,
-        N::Ref(..) | N::OutRef(_) | N::Pat(..) | N::Closure { .. } | N::Future(..) | N::Coroutine { .. }
-        | N::Alias { .. } | N::Opaque(..) | N::Infer | N::Error | N::ConstValue { .. } | N::ConstParam(_)
-        | N::Dynamic(_) | N::ExTrait(..) | N::ExProj { .. } | N::ExAuto(_) | N::Foreign(_) => return FieldLead::Unread,
+        N::Bool
+        | N::Char
+        | N::Int(_)
+        | N::Uint(_)
+        | N::Float(_)
+        | N::Str
+        | N::Never
+        | N::Tuple(_)
+        | N::Record(..)
+        | N::Union(_)
+        | N::Ptr(..)
+        | N::Array(..)
+        | N::Slice(_)
+        | N::Adt(..)
+        | N::FnDef(..)
+        | N::FnPtr(..) => None,
+        N::Ref(..)
+        | N::OutRef(_)
+        | N::Pat(..)
+        | N::Closure { .. }
+        | N::Future(..)
+        | N::Coroutine { .. }
+        | N::Alias { .. }
+        | N::Opaque(..)
+        | N::Infer
+        | N::Error
+        | N::ConstValue { .. }
+        | N::ConstParam(_)
+        | N::Dynamic(_)
+        | N::ExTrait(..)
+        | N::ExProj { .. }
+        | N::ExAuto(_)
+        | N::Foreign(_) => return FieldLead::Unread,
     };
     match mutbl {
         Some(mutbl) => FieldLead::Ref { mutbl, param },
@@ -1196,7 +1431,10 @@ fn field_lead(tys: tc::PTys<'_>, t: tc::PTy) -> FieldLead {
 /// with the store's refusal kept, by its class: the last `HeadError` met (an array length that
 /// did not evaluate is the `NeedConst` that asked for it). A gathering site asks
 /// [`ensure_fact`], which names what the head was for.
-fn ensure_why<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, w: Want) -> Result<(), HeadClass> {
+fn ensure_why<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    w: Want,
+) -> Result<(), HeadClass> {
     let mut lens = 0;
     while let Err(e) = r.store.ensure(r.names, r.keys, w) {
         let class = HeadClass::of(&e);
@@ -1212,13 +1450,27 @@ fn ensure_why<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, w: Want) -> Re
 /// [`ensure_why`] of `want`, the head of checker key `item` a fact is read from, its refusal
 /// the fact's ([`FactUnread::Unmade`], `what` naming the fact). Before, a refusal here was a
 /// `bool` the gathering dropped (`ensure_one`), and the fact was read from no head.
-fn ensure_fact<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: tc::ItemKey, want: Want, what: &'static str) -> Result<(), FactUnread> {
-    ensure_why(r, want).map_err(|class| FactUnread::Unmade { item, why: AdtUnmade::Head(class), what })
+fn ensure_fact<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    item: tc::ItemKey,
+    want: Want,
+    what: &'static str,
+) -> Result<(), FactUnread> {
+    ensure_why(r, want).map_err(|class| FactUnread::Unmade {
+        item,
+        why: AdtUnmade::Head(class),
+        what,
+    })
 }
 
 /// A container's head (an impl's, or a trait's with its members) made, `item` its checker key;
 /// the store's refusal of either want is the fact's.
-fn container_head<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, item: tc::ItemKey, lib: blaze_ids::id::ItemKey, is_trait: bool) -> Result<(), FactUnread> {
+fn container_head<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    item: tc::ItemKey,
+    lib: blaze_ids::id::ItemKey,
+    is_trait: bool,
+) -> Result<(), FactUnread> {
     if is_trait {
         ensure_fact(r, item, Want::Head(lib), "a trait's head")?;
         ensure_fact(r, item, Want::Members(lib), "a trait's members")
@@ -1322,8 +1574,12 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
         // The impl's polarity is its head's: one not made is not known, never taken as
         // positive (that took the ADT as `Copy` on no answer and accepted a use after a move).
         if !r.store.impls.contains_key(&imp) {
-            let lib = r.keys.library_in(r.names, imp).ok_or(ImplsUnknown::ImplUnmade { imp, why: AdtUnmade::NoLibraryKey })?;
-            ensure_why(r, Want::Impl(lib)).map_err(|class| ImplsUnknown::ImplUnmade { imp, why: AdtUnmade::Head(class) })?;
+            let lib = r
+                .keys
+                .library_in(r.names, imp)
+                .ok_or(ImplsUnknown::ImplUnmade { imp, why: AdtUnmade::NoLibraryKey })?;
+            ensure_why(r, Want::Impl(lib))
+                .map_err(|class| ImplsUnknown::ImplUnmade { imp, why: AdtUnmade::Head(class) })?;
         }
         match r.store.impls.get(&imp).map(|h| h.polarity) {
             Some(tc::ImplPolarity::Positive) => return Ok(CopyImpl::Positive),
@@ -1337,7 +1593,11 @@ fn copy_impl_state<'n, S: NamesSource<'n>>(
 
 /// Whether `trait_` has an impl for the ADT `adt`: refused when the question could not be
 /// answered (no such lang item, or the selection could not be made), with why.
-fn has_impl<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, trait_: Option<tc::ItemKey>, adt: tc::ItemKey) -> Result<bool, ImplsUnknown> {
+fn has_impl<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    trait_: Option<tc::ItemKey>,
+    adt: tc::ItemKey,
+) -> Result<bool, ImplsUnknown> {
     let trait_ = trait_.ok_or(ImplsUnknown::NoLangItem)?;
     let shape = tc::Shape::Adt(adt);
     if let Some(v) = answer_impls(r, trait_, shape) {
@@ -1387,7 +1647,8 @@ impl Words {
 
     pub fn as_str(&self) -> &str {
         // Only whole characters are ever written ([`Words::write_str`]): always UTF-8.
-        core::str::from_utf8(self.bytes.get(..usize::from(self.len)).unwrap_or_default()).unwrap_or("")
+        core::str::from_utf8(self.bytes.get(..usize::from(self.len)).unwrap_or_default())
+            .unwrap_or("")
     }
 }
 
@@ -1404,7 +1665,9 @@ impl core::fmt::Write for Words {
         while !s.is_char_boundary(end) {
             end -= 1;
         }
-        self.bytes.get_mut(at..at + end).ok_or(core::fmt::Error)?
+        self.bytes
+            .get_mut(at..at + end)
+            .ok_or(core::fmt::Error)?
             .copy_from_slice(s.as_bytes().get(..end).ok_or(core::fmt::Error)?);
         let mut len = at + end;
         if end < s.len() {
@@ -1449,7 +1712,12 @@ pub enum ImplsUnknown {
 /// fn's text is read: the lowering reads the signature column itself, [`BorrowFacts::read_by`]).
 /// THE ONE HOME of this gathering: the command
 /// ([`ProjectWorld::check_borrows`]) and the census (tests/flow_census.rs) both call it.
-pub(crate) fn gather_facts<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, c: &tc::Checked<'_>, langs: BorrowLangs) -> BorrowFacts {
+pub(crate) fn gather_facts<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    owner: tc::ItemKey,
+    c: &tc::Checked<'_>,
+    langs: BorrowLangs,
+) -> BorrowFacts {
     gather_facts_planted(r, owner, c, langs, FactsPlant::None)
 }
 
@@ -1518,12 +1786,7 @@ struct GatherWork {
 
 impl GatherWork {
     fn new() -> Self {
-        Self {
-            items: Vec::new(),
-            opaques: Vec::new(),
-            traits: Vec::new(),
-            selected: Vec::new(),
-        }
+        Self { items: Vec::new(), opaques: Vec::new(), traits: Vec::new(), selected: Vec::new() }
     }
 }
 
@@ -1541,8 +1804,19 @@ fn gather_facts_in<'n, S: NamesSource<'n>>(
     g.fn_traits = langs.fn_traits;
     g.future_trait = langs.future;
     g.pin = langs.pin;
-    g.into_future_trait = super::langs::find(r.index, crate::resolve::Paths { names: r.names }, tc::LangItem::IntoFuture).ok().flatten().map(checker_of);
-    g.from_trait = super::langs::find(r.index, crate::resolve::Paths { names: r.names }, tc::LangItem::From).ok().flatten().map(checker_of);
+    g.into_future_trait = super::langs::find(
+        r.index,
+        crate::resolve::Paths { names: r.names },
+        tc::LangItem::IntoFuture,
+    )
+    .ok()
+    .flatten()
+    .map(checker_of);
+    g.from_trait =
+        super::langs::find(r.index, crate::resolve::Paths { names: r.names }, tc::LangItem::From)
+            .ok()
+            .flatten()
+            .map(checker_of);
     g.discriminant_kind = langs.discriminant_kind;
     g.pointee = langs.pointee;
     g.try_as_dyn = langs.try_as_dyn;
@@ -1551,11 +1825,10 @@ fn gather_facts_in<'n, S: NamesSource<'n>>(
     // (the Reference, "Temporary lifetime extension").
     g.constant_initializer = matches!(
         super::by_origin::kind_of_key(r.names, &*r.keys, owner),
-        Ok(
-            super::by_origin::KeyKind::Item(super::by_origin::ItemKind::Const(_) | super::by_origin::ItemKind::Static(_))
-                | super::by_origin::KeyKind::MemberConst { .. }
-                | super::by_origin::KeyKind::Anon { .. }
-        )
+        Ok(super::by_origin::KeyKind::Item(
+            super::by_origin::ItemKind::Const(_) | super::by_origin::ItemKind::Static(_)
+        ) | super::by_origin::KeyKind::MemberConst { .. }
+            | super::by_origin::KeyKind::Anon { .. })
     );
     let param_outlives = gather_owner_param_bounds(r, owner, langs, &mut g);
     let mut work = GatherWork::new();
@@ -1580,12 +1853,17 @@ fn gather_facts_in<'n, S: NamesSource<'n>>(
     // fields name, and their outlives requirements (adt_facts.rs, D190 point 2): one fixed
     // point per group, before the rows below take each answer. Each ADT it read is a row of
     // the body's read list (rule 21).
-    let adt_facts = if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots)) };
+    let adt_facts =
+        if plant == FactsPlant::NoVariances { None } else { Some(adt_facts_of(r, &roots)) };
     if let Some(t) = &adt_facts {
         for (k, input) in t.reads() {
             adts.push(k);
             g.reads.push(Read {
-                fact: super::reads::Fact { kind: super::reads::FactKind::BorrowAdt, key: k, detail: super::adt_facts::ADT_FACTS_DETAIL },
+                fact: super::reads::Fact {
+                    kind: super::reads::FactKind::BorrowAdt,
+                    key: k,
+                    detail: super::adt_facts::ADT_FACTS_DETAIL,
+                },
                 answer: Some(input),
             });
         }
@@ -1594,7 +1872,11 @@ fn gather_facts_in<'n, S: NamesSource<'n>>(
         g.implied_state = Some(implied_in.solve(t, &mut g.implied));
         for (k, digest) in implied_in.reads() {
             g.reads.push(Read {
-                fact: super::reads::Fact { kind: super::reads::FactKind::BorrowHead, key: k, detail: super::adt_facts::IMPLIED_DETAIL },
+                fact: super::reads::Fact {
+                    kind: super::reads::FactKind::BorrowHead,
+                    key: k,
+                    detail: super::adt_facts::IMPLIED_DETAIL,
+                },
                 answer: Some(digest),
             });
         }
@@ -1643,7 +1925,13 @@ fn collect_owner_param_traits<'n, S: NamesSource<'n>>(
         Ok(os) => has_type_bounds(os),
         Err(unread) => {
             if !(g.constant_initializer && unread.why == tc::region_facts::UnreadWhy::NoHead) {
-                note_unread(&mut g.unread, FactUnread::Regions { what: "the owner's outlives, for whether its clause columns are read", unread });
+                note_unread(
+                    &mut g.unread,
+                    FactUnread::Regions {
+                        what: "the owner's outlives, for whether its clause columns are read",
+                        unread,
+                    },
+                );
             }
             true
         }
@@ -1678,7 +1966,13 @@ fn collect_owner_param_traits<'n, S: NamesSource<'n>>(
                         let views = match owner_views {
                             Ok(views) => Some(views),
                             Err(unread) => {
-                                note_unread(&mut g.unread, FactUnread::Regions { what: "the owner's clause columns, for a parameter's trait lifetimes", unread });
+                                note_unread(
+                                    &mut g.unread,
+                                    FactUnread::Regions {
+                                        what: "the owner's clause columns, for a parameter's trait lifetimes",
+                                        unread,
+                                    },
+                                );
                                 None
                             }
                         };
@@ -1689,7 +1983,8 @@ fn collect_owner_param_traits<'n, S: NamesSource<'n>>(
                                         read_owner_clauses = true;
                                         for &reg in cv.col.own() {
                                             lt_pool.push(match reg {
-                                                tc::regions::Region::Static | tc::regions::Region::Param(_) => Some(reg),
+                                                tc::regions::Region::Static
+                                                | tc::regions::Region::Param(_) => Some(reg),
                                                 tc::regions::Region::Late { .. } => None,
                                             });
                                         }
@@ -1718,7 +2013,10 @@ fn trait_subject(tys: tc::PTys<'_>, clause: &tc::PClause) -> Option<(tc::ItemKey
 }
 
 fn ensure_trait_members<'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>, t: tc::ItemKey, unread: &mut Option<FactUnread>, what: &'static str,
+    r: &mut Records<'_, 'n, S>,
+    t: tc::ItemKey,
+    unread: &mut Option<FactUnread>,
+    what: &'static str,
 ) {
     if matches!(r.store.trait_defs.probe(t), super::heads::CacheHit::Unknown) {
         if let Some(lib) = r.keys.library_in(r.names, t) {
@@ -1747,7 +2045,11 @@ impl CopySupers {
     }
 
     fn read<'n, S: NamesSource<'n>>(
-        &mut self, r: &mut Records<'_, 'n, S>, t: tc::ItemKey, g: &mut BorrowFacts, what: &'static str,
+        &mut self,
+        r: &mut Records<'_, 'n, S>,
+        t: tc::ItemKey,
+        g: &mut BorrowFacts,
+        what: &'static str,
     ) -> bool {
         ensure_trait_members(r, t, &mut g.unread, what);
         let Some(def) = r.store.trait_defs.probe(t).loaded() else {
@@ -1779,13 +2081,16 @@ fn gather_owner_param_bounds<'n, S: NamesSource<'n>>(
         let mut stack = Vec::<(tc::ItemKey, usize, usize)>::new();
         let mut supers = CopySupers::new();
         let mut clauses_recorded = Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
-        let mut known = Map::<u32, (bool, bool), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut known = Map::<u32, (bool, bool), foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         for &param in g.param_copy.iter() {
             known.insert(param, (true, false));
         }
         let mut next_view = Vec::new();
         for &(param, start_trait, start_lo, start_len) in param_traits.iter() {
-            let (mut found_copy, mut found_static) = known.get(&param).copied().unwrap_or((false, false));
+            let (mut found_copy, mut found_static) =
+                known.get(&param).copied().unwrap_or((false, false));
             if found_copy && found_static {
                 continue;
             }
@@ -1804,20 +2109,31 @@ fn gather_owner_param_bounds<'n, S: NamesSource<'n>>(
                     continue;
                 }
                 for &(vk, vlo, vlen) in visited.iter() {
-                    if vk == t && lt_pool.as_slice().get(vlo..).and_then(|v| v.get(..vlen))
-                        .is_some_and(|v| Some(v) == lt_pool.as_slice().get(t_lo..).and_then(|u| u.get(..t_len)))
+                    if vk == t
+                        && lt_pool.as_slice().get(vlo..).and_then(|v| v.get(..vlen)).is_some_and(
+                            |v| {
+                                Some(v)
+                                    == lt_pool.as_slice().get(t_lo..).and_then(|u| u.get(..t_len))
+                            },
+                        )
                     {
                         continue 'walk;
                     }
                 }
                 visited.push((t, t_lo, t_len));
-                if !supers.read(r, t, g, "a parameter's trait, for its `Copy` and outlives supertraits") {
+                if !supers.read(
+                    r,
+                    t,
+                    g,
+                    "a parameter's trait, for its `Copy` and outlives supertraits",
+                ) {
                     continue;
                 }
                 let tys = r.store.tys.view();
                 let map_region = |reg, pool: &[Option<tc::regions::Region>]| match reg {
                     tc::regions::Region::Static => Some(reg),
-                    tc::regions::Region::Param(k) => usize::try_from(k).ok()
+                    tc::regions::Region::Param(k) => usize::try_from(k)
+                        .ok()
                         .and_then(|i| pool.get(t_lo..t_lo + t_len)?.get(i).copied().flatten()),
                     tc::regions::Region::Late { .. } => None,
                 };
@@ -1838,7 +2154,13 @@ fn gather_owner_param_bounds<'n, S: NamesSource<'n>>(
                     match t_regions.clauses(t) {
                         Ok(views) => Some(views),
                         Err(unread) => {
-                            note_unread(&mut g.unread, FactUnread::Regions { what: "a supertrait's clause columns, for its lifetimes", unread });
+                            note_unread(
+                                &mut g.unread,
+                                FactUnread::Regions {
+                                    what: "a supertrait's clause columns, for its lifetimes",
+                                    unread,
+                                },
+                            );
                             None
                         }
                     }
@@ -1856,7 +2178,9 @@ fn gather_owner_param_bounds<'n, S: NamesSource<'n>>(
                     let mut next = None;
                     if let Ok(tc::PNode::ExTrait(ct, args)) = tys.node(cv.col.ty()) {
                         if let Ok(list) = tys.list(args) {
-                            if list.first().is_some_and(|&first| matches!(tys.node(first), Ok(tc::PNode::Param(0)))) {
+                            if list.first().is_some_and(|&first| {
+                                matches!(tys.node(first), Ok(tc::PNode::Param(0)))
+                            }) {
                                 next = by_trait.insert(ct, index);
                             }
                         }
@@ -1871,11 +2195,17 @@ fn gather_owner_param_bounds<'n, S: NamesSource<'n>>(
                     }
                     while let Some(i) = cursor {
                         let Some(&(at, next)) = next_view.as_slice().get(i) else {
-                            note_unread(&mut g.unread, FactUnread::Malformed { item: key, what: "supertrait view link" });
+                            note_unread(
+                                &mut g.unread,
+                                FactUnread::Malformed { item: key, what: "supertrait view link" },
+                            );
                             break;
                         };
                         let Some(view) = views.get(at) else {
-                            note_unread(&mut g.unread, FactUnread::Malformed { item: key, what: "supertrait view" });
+                            note_unread(
+                                &mut g.unread,
+                                FactUnread::Malformed { item: key, what: "supertrait view" },
+                            );
                             break;
                         };
                         let start = lt_pool.len();
@@ -1923,7 +2253,10 @@ fn gather_callees_and_seeds<'n, S: NamesSource<'n>>(
             items.push(k.0);
         } else if let tc::PNode::Opaque(k, _) = node {
             opaques.push(k.0);
-        } else if let tc::PNode::ExTrait(k, _) | tc::PNode::ExProj { trait_: k, .. } | tc::PNode::Alias { trait_: k, .. } = node {
+        } else if let tc::PNode::ExTrait(k, _)
+        | tc::PNode::ExProj { trait_: k, .. }
+        | tc::PNode::Alias { trait_: k, .. } = node
+        {
             traits.push(k.0);
         } else if matches!(node, tc::PNode::FnPtr(..) | tc::PNode::Dynamic(_)) {
             has_value_callable = true;
@@ -1954,7 +2287,15 @@ fn gather_callees_and_seeds<'n, S: NamesSource<'n>>(
                     let detail = r.names.detail_of(lib);
                     if let Some(Detail::Variant { .. }) = detail {
                         if let Some((parent, _)) = r.names.variant_of(lib) {
-                            noted(&mut g.unread, ensure_fact(r, checker_of(parent), Want::Adt(parent), "a variant's enum, a constructor the body names"));
+                            noted(
+                                &mut g.unread,
+                                ensure_fact(
+                                    r,
+                                    checker_of(parent),
+                                    Want::Adt(parent),
+                                    "a variant's enum, a constructor the body names",
+                                ),
+                            );
                         }
                     } else if let Some(Detail::Struct | Detail::Enum | Detail::Union) = detail {
                         noted(&mut g.unread, ensure_fact(r, key, Want::Adt(lib), CTOR));
@@ -1966,12 +2307,29 @@ fn gather_callees_and_seeds<'n, S: NamesSource<'n>>(
                     if let Some(lib) = r.keys.library_in(r.names, container) {
                         let detail = r.names.detail_of(lib);
                         if let Some(Detail::Impl | Detail::Trait) = detail {
-                            noted(&mut g.unread, container_head(r, container, lib, matches!(detail, Some(Detail::Trait))));
-                        } else if kind == super::keys::MemberKind::Ctor && matches!(detail, Some(Detail::Struct | Detail::Enum | Detail::Union)) {
+                            noted(
+                                &mut g.unread,
+                                container_head(
+                                    r,
+                                    container,
+                                    lib,
+                                    matches!(detail, Some(Detail::Trait)),
+                                ),
+                            );
+                        } else if kind == super::keys::MemberKind::Ctor
+                            && matches!(detail, Some(Detail::Struct | Detail::Enum | Detail::Union))
+                        {
                             noted(&mut g.unread, ensure_fact(r, container, Want::Adt(lib), CTOR));
                         }
                     } else {
-                        note_unread(&mut g.unread, FactUnread::Unmade { item: container, why: AdtUnmade::NoLibraryKey, what: "a member's container" });
+                        note_unread(
+                            &mut g.unread,
+                            FactUnread::Unmade {
+                                item: container,
+                                why: AdtUnmade::NoLibraryKey,
+                                what: "a member's container",
+                            },
+                        );
                     }
                     if let Some(w) = member_fn_want(r.names, &*r.keys, key) {
                         noted(&mut g.unread, ensure_fact(r, key, w, CALLEE));
@@ -1983,30 +2341,40 @@ fn gather_callees_and_seeds<'n, S: NamesSource<'n>>(
         if let Some(f) = r.store.fns.get(&key) {
             g.callees.push((k, callee_facts(r.store.tys.view(), f)));
         } else if r.store.ctors.contains_key(&key) {
-            g.callees.push((k, CalleeFacts { writes_lifetimes: true, self_ref: false, c_variadic: false }));
+            g.callees.push((
+                k,
+                CalleeFacts { writes_lifetimes: true, self_ref: false, c_variadic: false },
+            ));
         } else {
             g.reads.push(head_read(k, HeadAnswer::NotMade));
         }
     }
-    noted(&mut g.unread, gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views));
+    noted(
+        &mut g.unread,
+        gather_callee_param_views(r, owner, items.as_slice(), &mut g.callee_param_views),
+    );
 }
-
 
 type ViewRead = super::tables::recorder::TableRead;
 type Summary = Arc<MethodSummary>;
 type ViewCell = std::sync::OnceLock<Option<Summary>>;
-type ViewKey = (blaze_ids::id::ContentId, blaze_ids::id::ContentId, Option<blaze_ids::id::ContentId>, tc::ItemKey, bool, bool);
+type ViewKey = (
+    blaze_ids::id::ContentId,
+    blaze_ids::id::ContentId,
+    Option<blaze_ids::id::ContentId>,
+    tc::ItemKey,
+    bool,
+    bool,
+);
 
 /// One request's immutable member groups. Only direct facts are caller-independent.
 /// Never put the owner's exclusion or the bounded transitive closure in this table.
 pub struct MethodViews {
     entries: papaya::HashMap<ViewKey, ViewCell, foldhash::fast::FixedState>,
-
 }
 
 impl MethodViews {
     pub fn new() -> Self {
-
         Self { entries: papaya::HashMap::with_hasher(foldhash::fast::FixedState::default()) }
     }
 }
@@ -2034,7 +2402,9 @@ impl LocalMethodViews {
         self.local.clear();
         self.active.clear();
         #[cfg(test)]
-        { self.checks = 0; }
+        {
+            self.checks = 0;
+        }
     }
 }
 
@@ -2047,18 +2417,25 @@ struct Method {
 }
 
 fn inferable_receiver<'n>(
-    _names: impl NamesSource<'n>, store: &super::heads::Store<'n>, key: tc::ItemKey,
+    _names: impl NamesSource<'n>,
+    store: &super::heads::Store<'n>,
+    key: tc::ItemKey,
 ) -> Result<Option<Method>, FactUnread> {
     let Some(f) = store.fns.get(&key) else { return Ok(None) };
     if !f.self_param || !f.has_body || f.param_views.iter().any(|v| v.0 == 0) {
         return Ok(None);
     }
-    let Some(ih) = f.container.and_then(|container| store.impls.get(&container)) else { return Ok(None) };
+    let Some(ih) = f.container.and_then(|container| store.impls.get(&container)) else {
+        return Ok(None);
+    };
     if ih.trait_.is_some() {
         return Ok(None);
     }
     // The impl head normalizes both inherited visibility and pub(self) to SelfMod.
-    let vis = ih.fns.iter().position(|&(_, member)| member == key)
+    let vis = ih
+        .fns
+        .iter()
+        .position(|&(_, member)| member == key)
         .and_then(|at| ih.fn_vis.as_slice().get(at))
         .ok_or(FactUnread::Malformed { item: key, what: "method's visibility in its impl head" })?;
     if *vis != super::heads::MemberVis::SelfMod {
@@ -2068,8 +2445,9 @@ fn inferable_receiver<'n>(
     let Ok(tc::PNode::Adt(_, _)) = tys.node(ih.self_ty) else { return Ok(None) };
     let Some(&receiver) = f.inputs.first() else { return Ok(None) };
     let Ok(tc::PNode::Ref(kind, _)) = tys.node(receiver) else { return Ok(None) };
-    let whole = if kind == tc::Mutbl::Mut { tc::FieldView::WHOLE_MUT } else { tc::FieldView::WHOLE_SHARED };
-    Ok(Some(Method { key, lib: f.lib,  whole }))
+    let whole =
+        if kind == tc::Mutbl::Mut { tc::FieldView::WHOLE_MUT } else { tc::FieldView::WHOLE_SHARED };
+    Ok(Some(Method { key, lib: f.lib, whole }))
 }
 
 struct ViewUse {
@@ -2085,7 +2463,10 @@ struct MethodSummary {
     reads: Vec<ViewRead>,
 }
 
-fn direct_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<MethodSummary, FactUnread> {
+fn direct_view<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    method: Method,
+) -> Result<MethodSummary, FactUnread> {
     let _ = r;
     Ok(MethodSummary { direct: method.whole, uses: Vec::new(), reads: Vec::new() })
 }
@@ -2118,7 +2499,12 @@ impl super::body_host::BodySources for ViewSources<'_> {
         self.observe();
         self.inner.read_data(krate, from, path)
     }
-    fn source_data(&self, krate: usize, from: &str, path: &str) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
+    fn source_data(
+        &self,
+        krate: usize,
+        from: &str,
+        path: &str,
+    ) -> Result<Option<&[u8]>, blaze_scope::resolve::Unread<'_>> {
         self.observe();
         self.inner.source_data(krate, from, path)
     }
@@ -2127,7 +2513,9 @@ impl super::body_host::BodySources for ViewSources<'_> {
         self.inner.env(krate, name)
     }
     fn code_environment(
-        &self, krate: usize, inputs: &mut blaze_consteval::code_id::CrateInputs,
+        &self,
+        krate: usize,
+        inputs: &mut blaze_consteval::code_id::CrateInputs,
     ) -> Option<blaze_consteval::code_id::HashedEnvironment> {
         self.observe();
         self.inner.code_environment(krate, inputs)
@@ -2142,15 +2530,30 @@ impl super::body_host::BodySources for ViewSources<'_> {
         self.observe();
         self.inner.shown_file(krate, path)
     }
-    fn script_file(&self, krate: usize, path: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> {
+    fn script_file(
+        &self,
+        krate: usize,
+        path: &str,
+    ) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> {
         self.observe();
         self.inner.script_file(krate, path)
     }
-    fn run_proc_macro(&self, krate: usize, def: &blaze_expand::MacroDefinition, call: blaze_expand::ProcCall<'_>) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
+    fn run_proc_macro(
+        &self,
+        krate: usize,
+        def: &blaze_expand::MacroDefinition,
+        call: blaze_expand::ProcCall<'_>,
+    ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
         self.observe();
         self.inner.run_proc_macro(krate, def, call)
     }
-    fn file_left_reads(&self, krate: usize, call: blaze_scope::left_reads::CallAt<'_>, reads: &blaze_expand::Reads, span: core::ops::Range<usize>) -> u32 {
+    fn file_left_reads(
+        &self,
+        krate: usize,
+        call: blaze_scope::left_reads::CallAt<'_>,
+        reads: &blaze_expand::Reads,
+        span: core::ops::Range<usize>,
+    ) -> u32 {
         self.observe();
         self.inner.file_left_reads(krate, call, reads, span)
     }
@@ -2170,12 +2573,16 @@ struct ViewSeeds<'n> {
 
 impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
     fn seed(
-        &self, store: &super::heads::Store<'n>, keys: &super::keys::Keys, need: Want
+        &self,
+        store: &super::heads::Store<'n>,
+        keys: &super::keys::Keys,
+        need: Want,
     ) -> Result<super::heads::Seeded, super::tables::seeds::SeedError> {
         use super::tables::recorder::ReadSink;
         let seeded = self.inner.seed(store, keys, need)?;
         if seeded == super::heads::Seeded::Filed {
-            let cell = super::tables::head::cell_of(self.records, need).map_err(super::tables::seeds::SeedError::Freeze)?;
+            let cell = super::tables::head::cell_of(self.records, need)
+                .map_err(super::tables::seeds::SeedError::Freeze)?;
             let id = super::tables::head::cell_id(cell);
             let mut item = [0; 16];
             for (byte, &source) in item.iter_mut().zip(id.of.subject.0.iter()) {
@@ -2183,9 +2590,12 @@ impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
             }
             let recorder = store.maps.const_text_reads.as_ref().ok_or_else(|| {
                 use super::tables::head::{FreezeError, FreezeFailure};
-                super::tables::seeds::SeedError::Freeze(FreezeError::failed(FreezeFailure::OwnerScope {
-                    want: need, why: "missing receiver input recorder",
-                }))
+                super::tables::seeds::SeedError::Freeze(FreezeError::failed(
+                    FreezeFailure::OwnerScope {
+                        want: need,
+                        why: "missing receiver input recorder",
+                    },
+                ))
             })?;
             recorder.read(ViewRead::Head { item, part: 0 });
         }
@@ -2197,29 +2607,44 @@ impl<'n> super::tables::seeds::HeadSeed<'n> for ViewSeeds<'n> {
 /// closure rows, goal hits, gate, or partially imported heads on either path.
 /// Every edge carries its signature answer, so a hit needs no foreign type IDs.
 fn shared_view<'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>, method: Method, records: &'n super::source::Records<'n>,
-    langs: &'n [usize]
+    r: &mut Records<'_, 'n, S>,
+    method: Method,
+    records: &'n super::source::Records<'n>,
+    langs: &'n [usize],
 ) -> Result<(Summary, bool), FactUnread> {
-
-
-    use super::tables::recorder::{Recorder, MOST_READS};
+    use super::tables::recorder::{MOST_READS, Recorder};
     use super::tables::view::{Tables, TablesOpts};
     // The private head store requires item-lifetime handles. Its receiver
     // inference and temporary table recorder only live through this probe.
     let reads = Recorder::new();
-    let names = Tables::new(TablesOpts { records, impls: r.names.impl_tables(), lang_crates: langs, reads: &reads });
-    let mut store = super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources);
+    let names = Tables::new(TablesOpts {
+        records,
+        impls: r.names.impl_tables(),
+        lang_crates: langs,
+        reads: &reads,
+    });
+    let mut store =
+        super::tables::head::store_boxed(r.store.sized, r.store.pointers, r.store.locals.sources);
     // Even a seed or lowering can evaluate a constant with a stalled
     // async witness. Such a nested gather must not enter this flight.
-    {  store.method_views.active.push(method.key); }
+    {
+        store.method_views.active.push(method.key);
+    }
     store.sources = r.store.sources;
-    let host = store.sources.map(|inner| std::rc::Rc::new(ViewSources {
-        inner, observed: core::cell::Cell::new(false), parent: r.store.observed_sources.clone(),
-    }));
+    let host = store.sources.map(|inner| {
+        std::rc::Rc::new(ViewSources {
+            inner,
+            observed: core::cell::Cell::new(false),
+            parent: r.store.observed_sources.clone(),
+        })
+    });
     store.observed_sources = host.clone();
     store.prepared = r.store.prepared;
     if let Some(seeds) = r.store.seeds.clone() {
-        store.seeds = Some(super::tables::seeds::Heads::Shared(std::rc::Rc::new(ViewSeeds { inner: seeds, records })));
+        store.seeds = Some(super::tables::seeds::Heads::Shared(std::rc::Rc::new(ViewSeeds {
+            inner: seeds,
+            records,
+        })));
     }
     store.maps.const_text_reads = Some(Recorder::new());
     store.maps.const_proofs = Some(super::heads::ConstProofs::new());
@@ -2229,15 +2654,23 @@ fn shared_view<'n, S: NamesSource<'n>>(
     // recording view, including the seeded path before round zero.
     let mut buckets = None;
     let mut probe = Records {
-        names, keys: &mut keys, index: r.index, store: &mut *store, buckets: &mut buckets,
-        order: r.order, consts: r.prepared().map(|prepared| (&mut consts, prepared)),
+        names,
+        keys: &mut keys,
+        index: r.index,
+        store: &mut *store,
+        buckets: &mut buckets,
+        order: r.order,
+        consts: r.prepared().map(|prepared| (&mut consts, prepared)),
     };
     let answer = ensure_method(&mut probe, method).and_then(|()| {
         // source_member records the actual method body (or expansion),
         // which can change independently of the frozen signature.
         // Only the caller has the worker's D189 BodyScopes provider. Never
         // resolve a block's local items against a different set of modules.
-        let source = probe.store.fns.get(&method.key)
+        let source = probe
+            .store
+            .fns
+            .get(&method.key)
             .and_then(|head| probe.keys.source_member(names, method.key, head.text))
             .ok_or(FactUnread::Malformed { item: method.key, what: "method's member row" })?;
         if source.1.body_holds_items {
@@ -2250,11 +2683,17 @@ fn shared_view<'n, S: NamesSource<'n>>(
         r.store.seed_error.get_or_insert(error);
     }
     let full = |_| FactUnread::Bound {
-        item: method.key, what: "receiver dependency reads", most: u32::try_from(MOST_READS).unwrap_or(u32::MAX),
+        item: method.key,
+        what: "receiver dependency reads",
+        most: u32::try_from(MOST_READS).unwrap_or(u32::MAX),
     };
-    let inputs = store.maps.const_text_reads.take().ok_or(FactUnread::Malformed {
-        item: method.key, what: "receiver constant recorder",
-    })?.finish().map_err(full)?;
+    let inputs = store
+        .maps
+        .const_text_reads
+        .take()
+        .ok_or(FactUnread::Malformed { item: method.key, what: "receiver constant recorder" })?
+        .finish()
+        .map_err(full)?;
     reads.replay(Ok(&inputs));
     let inputs = reads.finish().map_err(full)?;
     for &read in inputs.iter() {
@@ -2263,8 +2702,11 @@ fn shared_view<'n, S: NamesSource<'n>>(
     let Some(mut summary) = answer? else {
         return local_view(r, method).map(|summary| (summary, false));
     };
-    let reusable = !seed_failed && records.errors().is_empty() && !host.is_some_and(|h| h.observed.get());
-    if reusable { summary.reads.extend(inputs.iter().copied()); }
+    let reusable =
+        !seed_failed && records.errors().is_empty() && !host.is_some_and(|h| h.observed.get());
+    if reusable {
+        summary.reads.extend(inputs.iter().copied());
+    }
     Ok((Arc::new(summary), reusable))
 }
 
@@ -2278,7 +2720,10 @@ impl Drop for ViewFlight<'_> {
     }
 }
 
-fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<Summary, FactUnread> {
+fn method_summary<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    method: Method,
+) -> Result<Summary, FactUnread> {
     let key = method.key;
     if r.store.method_views.active.is_empty() && !method.lib.is_inner() {
         if let Some(records) = r.names.obligation_records() {
@@ -2291,7 +2736,14 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
                         let incoherent = records.incoherent_crates().map(|(_, id)| id);
                         // Lowering heads directly and importing them produce different read
                         // sets. A hostless refusal must not stand for a host-backed expansion.
-                        let identity = (snapshot, lang_id, incoherent, key, r.store.seeds.is_some(), r.store.sources.is_some());
+                        let identity = (
+                            snapshot,
+                            lang_id,
+                            incoherent,
+                            key,
+                            r.store.seeds.is_some(),
+                            r.store.sources.is_some(),
+                        );
                         let entry = pinned.get_or_insert(identity, ViewCell::new());
                         let mut produced = None;
                         let cached = entry.get_or_init(|| {
@@ -2321,15 +2773,23 @@ fn method_summary<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Me
     local_view(r, method)
 }
 
-fn ensure_method<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<(), FactUnread> {
+fn ensure_method<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    method: Method,
+) -> Result<(), FactUnread> {
     ensure_fact(r, checker_of(method.lib), Want::Impl(method.lib), "method's impl")?;
     ensure_fact(r, method.key, Want::MemberFn(method.lib, method.key), "method's signature")
 }
 
-fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method) -> Result<Summary, FactUnread> {
+fn local_view<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    method: Method,
+) -> Result<Summary, FactUnread> {
     let key = method.key;
     let unrecorded = r.names.unrecorded();
-    let local = r.store.method_views.active.is_empty() && r.store.seeds.is_none() && r.store.maps.const_text_reads.is_none()
+    let local = r.store.method_views.active.is_empty()
+        && r.store.seeds.is_none()
+        && r.store.maps.const_text_reads.is_none()
         && (unrecorded || (r.names.solved().is_some() && r.store.sources.is_none()));
     if local {
         if let Some(hit) = r.store.method_views.local.get(&key) {
@@ -2338,33 +2798,45 @@ fn local_view<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, method: Method
     }
     let host = if let (true, true, Some(inner)) = (local, unrecorded, r.store.sources) {
         Some(std::rc::Rc::new(ViewSources {
-            inner, observed: core::cell::Cell::new(false), parent: r.store.observed_sources.clone(),
+            inner,
+            observed: core::cell::Cell::new(false),
+            parent: r.store.observed_sources.clone(),
         }))
     } else {
         None
     };
     let previous = r.store.observed_sources.clone();
-    if host.is_some() { r.store.observed_sources = host.clone(); }
-    {  r.store.method_views.active.push(key); }
+    if host.is_some() {
+        r.store.observed_sources = host.clone();
+    }
+    {
+        r.store.method_views.active.push(key);
+    }
     // A transitive edge can come from another worker's probe. Its local
     // signatures and member key origins do not travel with the summary.
     let result = r.with_callee_facts(|r| {
         ensure_method(r, method)?;
-        r.store.read_const_body(r.names, r.keys, key)
+        r.store
+            .read_const_body(r.names, r.keys, key)
             .map_err(|_| FactUnread::Malformed { item: key, what: "method's defining text" })?;
         direct_view(r, method)
     });
     r.store.observed_sources = previous;
     assert_eq!(r.store.method_views.active.pop(), Some(key));
     let summary = Arc::new(result?);
-    if local && !host.is_some_and(|h| h.observed.get()) && r.names.obligation_records().map_or(true, |records| records.errors().is_empty()) {
+    if local
+        && !host.is_some_and(|h| h.observed.get())
+        && r.names.obligation_records().map_or(true, |records| records.errors().is_empty())
+    {
         r.store.method_views.local.insert(key, summary.clone());
     }
     Ok(summary)
 }
 
 fn gather_callee_param_views<'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>, owner: tc::ItemKey, items: &[u128],
+    r: &mut Records<'_, 'n, S>,
+    owner: tc::ItemKey,
+    items: &[u128],
     out: &mut Vec<(u128, u16, tc::FieldView)>,
 ) -> Result<(), FactUnread> {
     const MAX_METHODS: usize = 32;
@@ -2399,7 +2871,10 @@ fn gather_callee_param_views<'n, S: NamesSource<'n>>(
         for edge in summary.uses.iter() {
             if queue.len() < MAX_METHODS {
                 if let Some(next) = edge.method {
-                    if next.key != owner && !slots.contains_key(&next.key) && !r.store.method_views.active.contains(&next.key) {
+                    if next.key != owner
+                        && !slots.contains_key(&next.key)
+                        && !r.store.method_views.active.contains(&next.key)
+                    {
                         slots.insert(next.key, queue.len());
                         queue.push(next);
                     }
@@ -2416,18 +2891,27 @@ fn gather_callee_param_views<'n, S: NamesSource<'n>>(
         for (i, (summary, method)) in summaries.iter().zip(queue.iter()).enumerate() {
             let missing = FactUnread::Malformed { item: method.key, what: "receiver view" };
             let current = *views.as_slice().get(i).ok_or(missing)?;
-            if current.is_whole() { continue; }
+            if current.is_whole() {
+                continue;
+            }
             let mut next = current;
             for edge in summary.uses.iter() {
                 let inferred = if edge.param == 0 {
-                    slots.get(&edge.key).map(|&j| views.as_slice().get(j).copied().ok_or(missing)).transpose()?
-                } else { None };
+                    slots
+                        .get(&edge.key)
+                        .map(|&j| views.as_slice().get(j).copied().ok_or(missing))
+                        .transpose()?
+                } else {
+                    None
+                };
                 next = next.union(&inferred.or(edge.declared).unwrap_or(method.whole));
             }
             changed |= next != current;
             *views.as_mut_slice().get_mut(i).ok_or(missing)? = next;
         }
-        if !changed { break; }
+        if !changed {
+            break;
+        }
     }
     for (method, &view) in queue.iter().zip(views.iter()).take(roots) {
         if !view.is_whole() {
@@ -2441,8 +2925,13 @@ fn gather_callee_param_views<'n, S: NamesSource<'n>>(
 }
 
 fn callee_facts(tys: tc::PTys<'_>, f: &super::heads::FnHead<'_>) -> CalleeFacts {
-    let self_ref = f.self_param && f.inputs.first().is_some_and(|&t| matches!(tys.node(t), Ok(tc::PNode::Ref(..))));
-    CalleeFacts { writes_lifetimes: f.qualifiers.writes_lifetimes(), self_ref, c_variadic: f.c_variadic }
+    let self_ref = f.self_param
+        && f.inputs.first().is_some_and(|&t| matches!(tys.node(t), Ok(tc::PNode::Ref(..))));
+    CalleeFacts {
+        writes_lifetimes: f.qualifiers.writes_lifetimes(),
+        self_ref,
+        c_variadic: f.c_variadic,
+    }
 }
 
 fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
@@ -2460,27 +2949,70 @@ fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
             if let Some(tr) = ih.trait_ {
                 let tys = r.store.tys.view();
                 let (self_shape, tc_shape) = match tys.node(ih.self_ty) {
-                    Ok(tc::PNode::Adt(k, _)) => (Some(blaze_typeck::borrow_air::SelfShape::Adt(k)), Some(tc::Shape::Adt(k))),
-                    Ok(tc::PNode::Ref(m, _)) => (Some(blaze_typeck::borrow_air::SelfShape::Ref(m)), Some(tc::Shape::Ref(m))),
-                    Ok(tc::PNode::Ptr(m, _)) => (Some(blaze_typeck::borrow_air::SelfShape::Ptr(m)), Some(tc::Shape::Ptr(m))),
+                    Ok(tc::PNode::Adt(k, _)) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Adt(k)), Some(tc::Shape::Adt(k)))
+                    }
+                    Ok(tc::PNode::Ref(m, _)) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Ref(m)), Some(tc::Shape::Ref(m)))
+                    }
+                    Ok(tc::PNode::Ptr(m, _)) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Ptr(m)), Some(tc::Shape::Ptr(m)))
+                    }
                     Ok(tc::PNode::Tuple(l)) => {
                         let n = tys.list(l).ok().and_then(|ks| u32::try_from(ks.len()).ok());
                         (n.map(blaze_typeck::borrow_air::SelfShape::Tuple), n.map(tc::Shape::Tuple))
                     }
-                    Ok(tc::PNode::Bool) => (Some(blaze_typeck::borrow_air::SelfShape::Bool), Some(tc::Shape::Bool)),
-                    Ok(tc::PNode::Char) => (Some(blaze_typeck::borrow_air::SelfShape::Char), Some(tc::Shape::Char)),
-                    Ok(tc::PNode::Int(i)) => (Some(blaze_typeck::borrow_air::SelfShape::Int(i)), Some(tc::Shape::Int(i))),
-                    Ok(tc::PNode::Uint(u)) => (Some(blaze_typeck::borrow_air::SelfShape::Uint(u)), Some(tc::Shape::Uint(u))),
-                    Ok(tc::PNode::Float(f)) => (Some(blaze_typeck::borrow_air::SelfShape::Float(f)), Some(tc::Shape::Float(f))),
-                    Ok(tc::PNode::Str) => (Some(blaze_typeck::borrow_air::SelfShape::Str), Some(tc::Shape::Str)),
-                    Ok(tc::PNode::Slice(_)) => (Some(blaze_typeck::borrow_air::SelfShape::Slice), Some(tc::Shape::Slice)),
-                    Ok(tc::PNode::Array(..)) => (Some(blaze_typeck::borrow_air::SelfShape::Array), Some(tc::Shape::Array)),
-                    Err(_) | Ok(tc::PNode::Never | tc::PNode::Record(..) | tc::PNode::Union(_) | tc::PNode::OutRef(_)
-                        | tc::PNode::Pat(..) | tc::PNode::FnDef(..) | tc::PNode::FnPtr(..) | tc::PNode::Closure { .. }
-                        | tc::PNode::Future(..) | tc::PNode::Coroutine { .. } | tc::PNode::Param(_) | tc::PNode::Alias { .. }
-                        | tc::PNode::Opaque(..) | tc::PNode::Infer | tc::PNode::Error | tc::PNode::ConstValue { .. }
-                        | tc::PNode::ConstParam(_) | tc::PNode::Dynamic(_) | tc::PNode::ExTrait(..) | tc::PNode::ExProj { .. }
-                        | tc::PNode::ExAuto(_) | tc::PNode::Foreign(_)) => (None, None),
+                    Ok(tc::PNode::Bool) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Bool), Some(tc::Shape::Bool))
+                    }
+                    Ok(tc::PNode::Char) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Char), Some(tc::Shape::Char))
+                    }
+                    Ok(tc::PNode::Int(i)) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Int(i)), Some(tc::Shape::Int(i)))
+                    }
+                    Ok(tc::PNode::Uint(u)) => (
+                        Some(blaze_typeck::borrow_air::SelfShape::Uint(u)),
+                        Some(tc::Shape::Uint(u)),
+                    ),
+                    Ok(tc::PNode::Float(f)) => (
+                        Some(blaze_typeck::borrow_air::SelfShape::Float(f)),
+                        Some(tc::Shape::Float(f)),
+                    ),
+                    Ok(tc::PNode::Str) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Str), Some(tc::Shape::Str))
+                    }
+                    Ok(tc::PNode::Slice(_)) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Slice), Some(tc::Shape::Slice))
+                    }
+                    Ok(tc::PNode::Array(..)) => {
+                        (Some(blaze_typeck::borrow_air::SelfShape::Array), Some(tc::Shape::Array))
+                    }
+                    Err(_)
+                    | Ok(
+                        tc::PNode::Never
+                        | tc::PNode::Record(..)
+                        | tc::PNode::Union(_)
+                        | tc::PNode::OutRef(_)
+                        | tc::PNode::Pat(..)
+                        | tc::PNode::FnDef(..)
+                        | tc::PNode::FnPtr(..)
+                        | tc::PNode::Closure { .. }
+                        | tc::PNode::Future(..)
+                        | tc::PNode::Coroutine { .. }
+                        | tc::PNode::Param(_)
+                        | tc::PNode::Alias { .. }
+                        | tc::PNode::Opaque(..)
+                        | tc::PNode::Infer
+                        | tc::PNode::Error
+                        | tc::PNode::ConstValue { .. }
+                        | tc::PNode::ConstParam(_)
+                        | tc::PNode::Dynamic(_)
+                        | tc::PNode::ExTrait(..)
+                        | tc::PNode::ExProj { .. }
+                        | tc::PNode::ExAuto(_)
+                        | tc::PNode::Foreign(_),
+                    ) => (None, None),
                 };
                 if let (Some(self_shape), Some(tc_shape)) = (self_shape, tc_shape) {
                     g.owner_trait_impls.push(blaze_typeck::borrow_air::OwnerTraitImpl {
@@ -2502,13 +3034,20 @@ fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
                         if seen.len() >= 32 {
                             break;
                         }
-                        ensure_trait_members(r, cur, &mut g.unread, "the enclosing impl's trait or a supertrait of it");
+                        ensure_trait_members(
+                            r,
+                            cur,
+                            &mut g.unread,
+                            "the enclosing impl's trait or a supertrait of it",
+                        );
                         let start = work.len();
                         if let Some(def) = r.store.trait_defs.probe(cur).loaded() {
                             let tys = r.store.tys.view();
                             for sc in def.supertraits.iter() {
                                 if let Some((sup, first)) = trait_subject(tys, sc) {
-                                    if matches!(tys.node(first), Ok(tc::PNode::Param(0))) && seen.insert(sup) {
+                                    if matches!(tys.node(first), Ok(tc::PNode::Param(0)))
+                                        && seen.insert(sup)
+                                    {
                                         work.push(sup);
                                     }
                                 }
@@ -2518,15 +3057,19 @@ fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
                             if let Some(impls) = answer_impls(r, sup, tc_shape) {
                                 if let &[imp] = impls.as_slice() {
                                     if let Some(lib) = r.keys.library_in(r.names, imp) {
-                                        if noted(&mut g.unread, container_head(r, imp, lib, false)).is_some() {
+                                        if noted(&mut g.unread, container_head(r, imp, lib, false))
+                                            .is_some()
+                                        {
                                             if let Some(sup_ih) = r.store.impls.get(&imp) {
-                                                g.owner_trait_impls.push(blaze_typeck::borrow_air::OwnerTraitImpl {
-                                                    imp,
-                                                    trait_: sup,
-                                                    generics: sup_ih.generics,
-                                                    self_shape,
-                                                    is_enclosing: false,
-                                                });
+                                                g.owner_trait_impls.push(
+                                                    blaze_typeck::borrow_air::OwnerTraitImpl {
+                                                        imp,
+                                                        trait_: sup,
+                                                        generics: sup_ih.generics,
+                                                        self_shape,
+                                                        is_enclosing: false,
+                                                    },
+                                                );
                                                 traits.push(sup.0);
                                                 selected.push((imp.0, None));
                                             }
@@ -2548,7 +3091,8 @@ fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
     }
     if let Some(p) = r.store.preds.get(&owner) {
         for cl in p.clauses.iter() {
-            if let tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } = *cl {
+            if let tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } = *cl
+            {
                 traits.push(trait_.0);
             }
         }
@@ -2562,7 +3106,9 @@ fn gather_selected_impls_and_traits<'n, S: NamesSource<'n>>(
         previous = Some(k);
         if let Some(p) = r.store.preds.get(&tc::ItemKey(k)) {
             for cl in p.clauses.iter() {
-                if let tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } = *cl {
+                if let tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } =
+                    *cl
+                {
                     traits.push(trait_.0);
                 }
             }
@@ -2608,35 +3154,52 @@ fn gather_transitive_trait_heads<'n, S: NamesSource<'n>>(
     for &k in traits.iter() {
         seen_traits.insert(k);
     }
-    let mut push_clause_traits = |tys: tc::PTys<'_>, cl: &tc::PClause, traits: &mut Vec<u128>, unread: &mut Option<FactUnread>| {
-        match *cl {
-            tc::PClause::Trait { trait_, args } | tc::PClause::Projection { trait_, args, .. } => {
-                if seen_traits.insert(trait_.0) {
-                    traits.push(trait_.0);
+    let mut push_clause_traits =
+        |tys: tc::PTys<'_>,
+         cl: &tc::PClause,
+         traits: &mut Vec<u128>,
+         unread: &mut Option<FactUnread>| {
+            match *cl {
+                tc::PClause::Trait { trait_, args }
+                | tc::PClause::Projection { trait_, args, .. } => {
+                    if seen_traits.insert(trait_.0) {
+                        traits.push(trait_.0);
+                    }
+                    walk.list(tys, args);
+                    if let tc::PClause::Projection { term, .. } = *cl {
+                        walk.push(term);
+                    }
                 }
-                walk.list(tys, args);
-                if let tc::PClause::Projection { term, .. } = *cl {
-                    walk.push(term);
-                }
+                tc::PClause::TypeOutlives { ty, .. } => walk.push(ty),
+                tc::PClause::ForFields { .. }
+                | tc::PClause::RegionOutlives { .. }
+                | tc::PClause::Const { .. }
+                | tc::PClause::RowLacks { .. } => return,
             }
-            tc::PClause::TypeOutlives { ty, .. } => walk.push(ty),
-            tc::PClause::ForFields { .. } | tc::PClause::RegionOutlives { .. }
-            | tc::PClause::Const { .. } | tc::PClause::RowLacks { .. } => return,
-        }
-        let most = super::adt_variance::MOST_LAID_NODES;
-        let complete = walk.visit(tys, Some(most), |node| {
-            if let tc::PNode::Alias { trait_: k, .. } | tc::PNode::ExTrait(k, _) | tc::PNode::ExProj { trait_: k, .. } = node {
-                if seen_traits.insert(k.0) {
-                    traits.push(k.0);
+            let most = super::adt_variance::MOST_LAID_NODES;
+            let complete = walk.visit(tys, Some(most), |node| {
+                if let tc::PNode::Alias { trait_: k, .. }
+                | tc::PNode::ExTrait(k, _)
+                | tc::PNode::ExProj { trait_: k, .. } = node
+                {
+                    if seen_traits.insert(k.0) {
+                        traits.push(k.0);
+                    }
+                } else if let tc::PNode::Opaque(k, _) = node {
+                    opaques.push(k.0);
                 }
-            } else if let tc::PNode::Opaque(k, _) = node {
-                opaques.push(k.0);
+            });
+            if !complete {
+                note_unread(
+                    unread,
+                    FactUnread::Bound {
+                        item: owner,
+                        what: "a clause's nested trait and opaque types",
+                        most,
+                    },
+                );
             }
-        });
-        if !complete {
-            note_unread(unread, FactUnread::Bound { item: owner, what: "a clause's nested trait and opaque types", most });
-        }
-    };
+        };
 
     // Gather nested traits and opaques inside `owner`'s `TypeOutlives` subjects (e.g.
     // `where (<() as UnusedProj<'a>>::Assoc, &'b U): 'k`) so their heads, RPITIT rows,
@@ -2654,7 +3217,8 @@ fn gather_transitive_trait_heads<'n, S: NamesSource<'n>>(
     // body reads (Rule 21) even when the body's own type table holds only the hidden type.
     if let Some(f) = r.store.fns.get(&owner) {
         let stys = r.store.tys.view();
-        let out_cl = tc::PClause::TypeOutlives { ty: f.output, region: tc::regions::Region::Static };
+        let out_cl =
+            tc::PClause::TypeOutlives { ty: f.output, region: tc::regions::Region::Static };
         push_clause_traits(stys, &out_cl, traits, &mut g.unread);
     }
 
@@ -2669,10 +3233,14 @@ fn gather_transitive_trait_heads<'n, S: NamesSource<'n>>(
             if matches!(r.names.detail_of(lib), Some(blaze_surface::ItemDetail::Trait)) {
                 noted(&mut g.unread, container_head(r, tk, lib, true));
                 if let Err(error) = r.store.ensure_assoc_regions_checked(r.names, r.keys, lib) {
-                    note_unread(&mut g.unread, FactUnread::Unmade {
-                        item: tk, why: AdtUnmade::Head(HeadClass::of(&error)),
-                        what: "a trait's associated regions",
-                    });
+                    note_unread(
+                        &mut g.unread,
+                        FactUnread::Unmade {
+                            item: tk,
+                            why: AdtUnmade::Head(HeadClass::of(&error)),
+                            what: "a trait's associated regions",
+                        },
+                    );
                 }
             }
         }
@@ -2726,7 +3294,8 @@ fn gather_alias_copy<'n, S: NamesSource<'n>>(
             if t == copy_tr {
                 return true;
             }
-            if visited.len() < 64 && visited.insert(t)
+            if visited.len() < 64
+                && visited.insert(t)
                 && supers.read(r, t, g, "a trait bounding an alias, for whether it reaches `Copy`")
             {
                 for &sup in supers.direct.iter() {
@@ -2739,7 +3308,10 @@ fn gather_alias_copy<'n, S: NamesSource<'n>>(
 
     // Index owner bounds by the outer item, keeping clause order within each
     // chain. Actual type equality still compares all arguments across tables.
-    let mut first = Map::<(tc::ItemKey, Option<tc::Name>), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut first =
+        Map::<(tc::ItemKey, Option<tc::Name>), usize, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
     let mut bounds = Vec::new();
     let mut owner_adt_traits = Vec::new();
     if let Some(p) = r.store.preds.get(&owner) {
@@ -2756,15 +3328,20 @@ fn gather_alias_copy<'n, S: NamesSource<'n>>(
         }
     }
 
-    let mut cache = Map::<tc::ItemKey, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut cache = Map::<tc::ItemKey, bool, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     let mut candidates = Vec::new();
     let body_tys = c.types.view();
     for (idx, &node) in body_tys.nodes().enumerate() {
         let Some(key) = copy_subject(node) else { continue };
         let (subject, name) = key;
         let item = if let Some(name) = name {
-            g.assoc_items.binary_search_by_key(&(subject.0, name), |&(k, n, _)| (k, n)).ok()
-                .and_then(|i| g.assoc_items.as_slice().get(i)).map(|&(_, _, item)| item)
+            g.assoc_items
+                .binary_search_by_key(&(subject.0, name), |&(k, n, _)| (k, n))
+                .ok()
+                .and_then(|i| g.assoc_items.as_slice().get(i))
+                .map(|&(_, _, item)| item)
         } else {
             Some(subject)
         };
@@ -2799,10 +3376,15 @@ fn gather_alias_copy<'n, S: NamesSource<'n>>(
             let mut cursor = first.get(&key).copied();
             while let Some(i) = cursor {
                 let Some(&(sup, ty, next)) = bounds.as_slice().get(i) else {
-                    note_unread(&mut g.unread, FactUnread::Malformed { item: owner, what: "owner bound link" });
+                    note_unread(
+                        &mut g.unread,
+                        FactUnread::Malformed { item: owner, what: "owner bound link" },
+                    );
                     break;
                 };
-                if pty_eq_across(r.store.tys.view(), ty, body_tys, tc::PTy(id)) && reaches_copy(r, sup, g) {
+                if pty_eq_across(r.store.tys.view(), ty, body_tys, tc::PTy(id))
+                    && reaches_copy(r, sup, g)
+                {
                     is_copy = true;
                     break;
                 }
@@ -2854,7 +3436,12 @@ fn gather_rpitit_metadata<'n, S: NamesSource<'n>>(
         let tk = tc::ItemKey(tk_u128);
         ensure_rpitit_trait_rows(r, tk, &mut g.unread);
         let Some(tr_rows) = r.store.rpitit_traits.get(&tk) else { continue };
-        let Some(trait_types) = r.keys.library_in(r.names, tk).and_then(|lib| r.store.maps.traits.get(&lib)).map(|th| th.generics) else {
+        let Some(trait_types) = r
+            .keys
+            .library_in(r.names, tk)
+            .and_then(|lib| r.store.maps.traits.get(&lib))
+            .map(|th| th.generics)
+        else {
             continue;
         };
         for s in tr_rows.rows.iter() {
@@ -2900,7 +3487,10 @@ fn gather_rpitit_metadata<'n, S: NamesSource<'n>>(
         for s in tr_rows.rows.iter() {
             if let Some(&impl_fn) = functions.get(&s.fn_name) {
                 g.impl_fns.push((imp_u128, s.fn_name, impl_fn));
-                if items.as_slice().get(..initial).is_some_and(|prefix| prefix.binary_search(&impl_fn.0).is_err())
+                if items
+                    .as_slice()
+                    .get(..initial)
+                    .is_some_and(|prefix| prefix.binary_search(&impl_fn.0).is_err())
                     && new_impl_fns.insert(impl_fn)
                 {
                     items.push(impl_fn.0);
@@ -2913,7 +3503,15 @@ fn gather_rpitit_metadata<'n, S: NamesSource<'n>>(
         let impl_fn = tc::ItemKey(k);
         if !r.store.fns.contains_key(&impl_fn) {
             if let Some(w) = member_fn_want(r.names, &*r.keys, impl_fn) {
-                noted(&mut g.unread, ensure_fact(r, impl_fn, w, "an impl's fn defining a trait's `impl Trait` return"));
+                noted(
+                    &mut g.unread,
+                    ensure_fact(
+                        r,
+                        impl_fn,
+                        w,
+                        "an impl's fn defining a trait's `impl Trait` return",
+                    ),
+                );
             }
         }
         if let Some(f) = r.store.fns.get(&impl_fn) {
@@ -2947,7 +3545,11 @@ fn gather_rpitit_metadata<'n, S: NamesSource<'n>>(
 // The budgets count occurrences per root. Reuse storage, but keep the old LIFO
 // order even when two paths share a child near the cutoff.
 fn walk_bounded(
-    tys: tc::PTys<'_>, root: tc::PTy, stack: &mut Vec<tc::PTy>, limit: u32, mut visit: impl FnMut(tc::PNode)
+    tys: tc::PTys<'_>,
+    root: tc::PTy,
+    stack: &mut Vec<tc::PTy>,
+    limit: u32,
+    mut visit: impl FnMut(tc::PNode),
 ) {
     stack.clear();
     stack.push(root);
@@ -2976,8 +3578,11 @@ fn impl_roots(regions: &dyn RegionFacts, key: tc::ItemKey, mut visit: impl FnMut
 // Region records shared by ADT discovery and lifetime counts. The latter
 // additionally needs raw heads and the owner's enclosing impl.
 fn region_roots<'n, S: NamesSource<'n>>(
-    r: &Records<'_, 'n, S>, work: &GatherWork, assoc: &[(u128, tc::Name, tc::ItemKey)],
-    regions: &dyn RegionFacts, mut visit: impl FnMut(tc::PTy),
+    r: &Records<'_, 'n, S>,
+    work: &GatherWork,
+    assoc: &[(u128, tc::Name, tc::ItemKey)],
+    regions: &dyn RegionFacts,
+    mut visit: impl FnMut(tc::PTy),
 ) {
     let mut last = None;
     for &(k, name) in work.selected.iter() {
@@ -3107,7 +3712,8 @@ fn gather_copy_drop<'n, S: NamesSource<'n>>(
             let copy_need = if plant == FactsPlant::NoCopyArgs {
                 None
             } else {
-                noted(&mut g.unread, fields::copy_args_of(r, langs, key, copy, &mut g.copy_need)).flatten()
+                noted(&mut g.unread, fields::copy_args_of(r, langs, key, copy, &mut g.copy_need))
+                    .flatten()
             };
             (copy, copy_need)
         }
@@ -3153,15 +3759,26 @@ fn gather_one_adt<'n, S: NamesSource<'n>>(
     let (variants_from, fields_from) = (g.variants.len(), g.fields.len());
     for (vi, v) in row.variants.iter().enumerate() {
         let Some(fields) = row.fields.as_slice().get(v.fields.range()) else {
-            note_unread(&mut g.unread, FactUnread::Malformed { item: key, what: "ADT variant field range" });
+            note_unread(
+                &mut g.unread,
+                FactUnread::Malformed { item: key, what: "ADT variant field range" },
+            );
             return;
         };
-        let (Ok(vi), Ok(first), Ok(count)) = (u32::try_from(vi), u32::try_from(g.fields.len()), u32::try_from(fields.len())) else {
-            note_unread(&mut g.unread, FactUnread::Bound { item: key, what: "ADT variant or field index", most: u32::MAX });
+        let (Ok(vi), Ok(first), Ok(count)) =
+            (u32::try_from(vi), u32::try_from(g.fields.len()), u32::try_from(fields.len()))
+        else {
+            note_unread(
+                &mut g.unread,
+                FactUnread::Bound { item: key, what: "ADT variant or field index", most: u32::MAX },
+            );
             return;
         };
         if first.checked_add(count).is_none() {
-            note_unread(&mut g.unread, FactUnread::Bound { item: key, what: "ADT field table", most: u32::MAX });
+            note_unread(
+                &mut g.unread,
+                FactUnread::Bound { item: key, what: "ADT field table", most: u32::MAX },
+            );
             return;
         }
         for f in fields {
@@ -3261,7 +3878,12 @@ fn gather_one_adt<'n, S: NamesSource<'n>>(
         absent.as_slice()
     } else if let Some((s, len)) = suppressed {
         absent.extend_from_slice(regions.at.as_slice());
-        if let Some(sl) = g.suppressed_field_regions.as_slice().get((s as usize)..).and_then(|tail| tail.get(..(len as usize))) {
+        if let Some(sl) = g
+            .suppressed_field_regions
+            .as_slice()
+            .get((s as usize)..)
+            .and_then(|tail| tail.get(..(len as usize)))
+        {
             for &fi in sl {
                 if let Some(slot) = absent.as_mut_slice().get_mut(fi as usize) {
                     *slot = NO_ROW;
@@ -3304,7 +3926,13 @@ fn gather_one_adt<'n, S: NamesSource<'n>>(
     if plant != FactsPlant::NoFieldRegions {
         g.field_regions.insert(
             key,
-            RegionFields { first_variant: variants_from, variant_count, first_field: fields_from, regions, suppressed },
+            RegionFields {
+                first_variant: variants_from,
+                variant_count,
+                first_field: fields_from,
+                regions,
+                suppressed,
+            },
         );
     }
 }
@@ -3382,7 +4010,7 @@ fn gather_inst_drop_and_copy<'n, 'a, S: NamesSource<'n>>(
 fn ensure_deref_selected_impls<'n, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     g: &mut BorrowFacts,
-    selected: &mut Vec<(u128, Option<tc::Name>)>
+    selected: &mut Vec<(u128, Option<tc::Name>)>,
 ) {
     let target_name = tc::Name::of("Target");
     let prev_selected_len = selected.len();
@@ -3422,7 +4050,9 @@ fn gather_head_reads_and_shapes<'n, S: NamesSource<'n>>(
     while let Some(&(imp, _)) = selected.get(i) {
         names.clear();
         while let Some(&(key, name)) = selected.get(i) {
-            if key != imp { break; }
+            if key != imp {
+                break;
+            }
             if let Some(n) = name {
                 names.push(n);
             }
@@ -3462,10 +4092,23 @@ fn gather_head_reads_and_shapes<'n, S: NamesSource<'n>>(
         // the names' (D155: no ADT head is imported to count it), an opaque's captures as
         // the head record filed them (the signature column's own count, head_record.rs
         // `RegionReader::opaque_captures`), never the in-process maps ([`ShapeArity`]).
-        let arity = ShapeArity { declared: super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names }, regions };
+        let arity = ShapeArity {
+            declared: super::types::HeadsArity {
+                heads: &r.store.maps,
+                opaques: &[],
+                names: r.names,
+            },
+            regions,
+        };
         let mut shape = blaze_typeck::borrow_air::ShapeBuf::new();
         let out = r.store.fn_output(key).unwrap_or(f.output);
-        match blaze_typeck::borrow_air::read_shape(r.store.tys.view(), f.inputs.as_slice(), out, &arity, &mut shape) {
+        match blaze_typeck::borrow_air::read_shape(
+            r.store.tys.view(),
+            f.inputs.as_slice(),
+            out,
+            &arity,
+            &mut shape,
+        ) {
             Ok(()) => g.shapes.push((k, shape)),
             Err(why) => g.shape_refused.push((k, why)),
         }
@@ -3478,7 +4121,8 @@ fn gather_head_reads_and_shapes<'n, S: NamesSource<'n>>(
         let key = tc::ItemKey(k);
         let head = r.store.fns.get(&key);
         let clauses = r.store.preds.get(&key).map(|p| p.clauses.as_slice());
-        let extra_outlives: &[(u32, tc::regions::Region)] = if k == owner.0 { param_outlives } else { &[] };
+        let extra_outlives: &[(u32, tc::regions::Region)] =
+            if k == owner.0 { param_outlives } else { &[] };
         g.calls.gather(k, head, clauses, r.store.tys.view(), regions, future, extra_outlives);
         g.ties.gather(k, head, clauses, r.store.tys.view(), regions);
     }
@@ -3564,7 +4208,9 @@ fn gather_trait_and_alias_counts<'n, S: NamesSource<'n>>(
 fn count_node(node: tc::PNode, g: &mut BorrowFacts) {
     if let tc::PNode::ExTrait(tr, _) = node {
         g.trait_counts.push((tr.0, None));
-    } else if let tc::PNode::Alias { trait_, name, .. } | tc::PNode::ExProj { trait_, name, .. } = node {
+    } else if let tc::PNode::Alias { trait_, name, .. } | tc::PNode::ExProj { trait_, name, .. } =
+        node
+    {
         g.alias_counts.push((trait_.0, name, None));
         g.trait_counts.push((trait_.0, None));
     }
@@ -3596,7 +4242,12 @@ impl TypeWalk {
         }
     }
 
-    fn visit(&mut self, tys: tc::PTys<'_>, mut limit: Option<u32>, mut visit: impl FnMut(tc::PNode)) -> bool {
+    fn visit(
+        &mut self,
+        tys: tc::PTys<'_>,
+        mut limit: Option<u32>,
+        mut visit: impl FnMut(tc::PNode),
+    ) -> bool {
         while let Some(t) = self.stack.pop() {
             if let Some(left) = limit {
                 if left == 0 {
@@ -3705,7 +4356,10 @@ fn walk_store_trait_and_alias_counts<'n, S: NamesSource<'n>>(
     }
     for i in 0..g.assoc_items.len() {
         let Some(&(_, _, item)) = g.assoc_items.as_slice().get(i) else {
-            note_unread(&mut g.unread, FactUnread::Malformed { item: owner, what: "associated item row" });
+            note_unread(
+                &mut g.unread,
+                FactUnread::Malformed { item: owner, what: "associated item row" },
+            );
             return;
         };
         predicates(item, &mut walk, g);
@@ -3752,7 +4406,12 @@ fn resolve_rpitit_alias_counts<'n, S: NamesSource<'n>>(
             indexed = Some(tk);
         }
         if let Some(&opaque) = by_name.get(&(tk, a.1)) {
-            a.2 = r.store.regions.made(opaque).and_then(|f| f.regions().opaque_captures).or_else(|| r.store.maps.opaque_lifetimes.get(&opaque).copied());
+            a.2 = r
+                .store
+                .regions
+                .made(opaque)
+                .and_then(|f| f.regions().opaque_captures)
+                .or_else(|| r.store.maps.opaque_lifetimes.get(&opaque).copied());
         }
     }
 }
@@ -3794,8 +4453,13 @@ impl tc::regions::Arity for TwinArity<'_> {
 /// `Opaque(twin, args)` in each clause column root. The source's owner fn not made is the
 /// body's refusal, kept in `unread`. Publish captures and regions together only after
 /// every clause has been rewritten and laid.
-fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, twin_k: tc::ItemKey, unread: &mut Option<FactUnread>) {
-    let Some((source, owner)) = r.store.rpitit_defaults.get(&twin_k).map(|t| (t.source, t.owner)) else {
+fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    twin_k: tc::ItemKey,
+    unread: &mut Option<FactUnread>,
+) {
+    let Some((source, owner)) = r.store.rpitit_defaults.get(&twin_k).map(|t| (t.source, t.owner))
+    else {
         return;
     };
     if r.store.regions.made(twin_k).is_some() {
@@ -3803,7 +4467,15 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
     }
     if r.store.regions.made(source).is_none() {
         if let Some(w) = member_fn_want(r.names, &*r.keys, owner) {
-            noted(unread, ensure_fact(r, owner, w, "a provided trait fn, for its `impl Trait` return's regions"));
+            noted(
+                unread,
+                ensure_fact(
+                    r,
+                    owner,
+                    w,
+                    "a provided trait fn, for its `impl Trait` return's regions",
+                ),
+            );
         }
     }
     let Some(src_filed) = r.store.regions.made(source) else {
@@ -3812,15 +4484,27 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
     let src = src_filed.regions();
     let mut lifetimes = tc::regions::LifetimeParams::new_in(src.params.count());
     for i in 0..src.params.count() {
-        let copied = src.params.is_late(i).and_then(|late| if late { lifetimes.set_late(i) } else { Ok(()) });
+        let copied = src
+            .params
+            .is_late(i)
+            .and_then(|late| if late { lifetimes.set_late(i) } else { Ok(()) });
         if copied.is_err() {
-            note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's late lifetime parameter" });
+            note_unread(
+                unread,
+                FactUnread::Malformed {
+                    item: twin_k,
+                    what: "a provided opaque's late lifetime parameter",
+                },
+            );
             return;
         }
     }
     for &(longer, shorter) in src.params.outlives() {
         if lifetimes.add_outlives(longer, shorter).is_err() {
-            note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's lifetime bound" });
+            note_unread(
+                unread,
+                FactUnread::Malformed { item: twin_k, what: "a provided opaque's lifetime bound" },
+            );
             return;
         }
     }
@@ -3844,7 +4528,9 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
             for (i, &it) in items.iter().enumerate() {
                 let sw = swap_one(it)?;
                 if out.is_empty() {
-                    if sw == it { continue; }
+                    if sw == it {
+                        continue;
+                    }
                     out.extend_from_slice(items.get(..i)?);
                 }
                 out.push(sw);
@@ -3853,11 +4539,15 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
         }
     };
 
-    let arity = TwinArity { inner: src_filed.arity(), twin: twin_k, source, captures: src.opaque_captures };
+    let arity =
+        TwinArity { inner: src_filed.arity(), twin: twin_k, source, captures: src.opaque_captures };
     for cl in src.clauses.iter() {
         let root_ty = cl.col.ty();
         let Ok(node) = r.store.tys.view().node(root_ty) else {
-            note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's clause root" });
+            note_unread(
+                unread,
+                FactUnread::Malformed { item: twin_k, what: "a provided opaque's clause root" },
+            );
             return;
         };
         let new_ty = if let tc::PNode::ExTrait(tr, args) = node {
@@ -3871,11 +4561,22 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
             swap_one(root_ty)
         };
         let Some(new_ty) = new_ty else {
-            note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's rewritten clause" });
+            note_unread(
+                unread,
+                FactUnread::Malformed {
+                    item: twin_k,
+                    what: "a provided opaque's rewritten clause",
+                },
+            );
             return;
         };
-        let Ok(col) = tc::regions::RegionCol::lay(&r.store.tys.view(), new_ty, &arity, cl.col.as_slice()) else {
-            note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's clause regions" });
+        let Ok(col) =
+            tc::regions::RegionCol::lay(&r.store.tys.view(), new_ty, &arity, cl.col.as_slice())
+        else {
+            note_unread(
+                unread,
+                FactUnread::Malformed { item: twin_k, what: "a provided opaque's clause regions" },
+            );
             return;
         };
         hr.clauses.push(tc::region_facts::ClauseRegions { nth: cl.nth, binders: cl.binders, col });
@@ -3884,7 +4585,9 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
         let publish = || {
             let captures = &r.store.maps.opaque_lifetimes;
             let previous = match src.opaque_captures {
-                Some(n) if !captures.contains_key(&twin_k) => Some(captures.push_override(twin_k, n)?),
+                Some(n) if !captures.contains_key(&twin_k) => {
+                    Some(captures.push_override(twin_k, n)?)
+                }
                 Some(_) | None => None,
             };
             if let Err(error) = r.store.regions.file(twin_k, filed) {
@@ -3898,12 +4601,17 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
         if let Err(error) = publish() {
             let what = match error {
                 super::rows::RowsError::Full { .. } => "provided opaque region table full",
-                super::rows::RowsError::ReentrantInsert => "reentrant provided opaque region insertion",
+                super::rows::RowsError::ReentrantInsert => {
+                    "reentrant provided opaque region insertion"
+                }
             };
             note_unread(unread, FactUnread::Malformed { item: twin_k, what });
         }
     } else {
-        note_unread(unread, FactUnread::Malformed { item: twin_k, what: "a provided opaque's filed regions" });
+        note_unread(
+            unread,
+            FactUnread::Malformed { item: twin_k, what: "a provided opaque's filed regions" },
+        );
     }
 }
 
@@ -3912,7 +4620,11 @@ fn ensure_twin_opaque_regions<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>
 /// What it could not read (the trait's head, a fn its rows need, the rows' own refusal) is
 /// kept in `unread`, the body's refusal; before, each was dropped and the trait read as having
 /// no rows.
-fn ensure_rpitit_trait_rows<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, trait_: tc::ItemKey, unread: &mut Option<FactUnread>) {
+fn ensure_rpitit_trait_rows<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    trait_: tc::ItemKey,
+    unread: &mut Option<FactUnread>,
+) {
     if r.store.rpitit_traits.contains_key(&trait_) {
         return;
     }
@@ -3930,11 +4642,25 @@ fn ensure_rpitit_trait_rows<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, 
     for _ in 0..MOST_RPITIT_STEPS {
         let fk = {
             let Some(t) = r.store.maps.traits.get(&lib) else {
-                note_unread(unread, FactUnread::Unmade { item: trait_, why: AdtUnmade::NoRow, what: "a trait's head, for its `impl Trait` return rows" });
+                note_unread(
+                    unread,
+                    FactUnread::Unmade {
+                        item: trait_,
+                        why: AdtUnmade::NoRow,
+                        what: "a trait's head, for its `impl Trait` return rows",
+                    },
+                );
                 return;
             };
             let Some(extra) = r.store.trait_defs.probe(trait_).loaded() else {
-                note_unread(unread, FactUnread::Unmade { item: trait_, why: AdtUnmade::NoRow, what: "a trait's members, for its `impl Trait` return rows" });
+                note_unread(
+                    unread,
+                    FactUnread::Unmade {
+                        item: trait_,
+                        why: AdtUnmade::NoRow,
+                        what: "a trait's members, for its `impl Trait` return rows",
+                    },
+                );
                 return;
             };
             match super::rpitit::trait_rows(r.store, trait_, t, &extra.assoc) {
@@ -3947,14 +4673,27 @@ fn ensure_rpitit_trait_rows<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, 
             }
         };
         let Some(w) = member_fn_want(r.names, &*r.keys, fk) else {
-            note_unread(unread, FactUnread::Malformed { item: fk, what: "a fn a trait's `impl Trait` return rows need, which is no member fn" });
+            note_unread(
+                unread,
+                FactUnread::Malformed {
+                    item: fk,
+                    what: "a fn a trait's `impl Trait` return rows need, which is no member fn",
+                },
+            );
             return;
         };
         if noted(unread, ensure_fact(r, fk, w, WHAT)).is_none() {
             return;
         }
     }
-    note_unread(unread, FactUnread::Bound { item: trait_, what: "the fns a trait's `impl Trait` return rows need", most: MOST_RPITIT_STEPS });
+    note_unread(
+        unread,
+        FactUnread::Bound {
+            item: trait_,
+            what: "the fns a trait's `impl Trait` return rows need",
+            most: MOST_RPITIT_STEPS,
+        },
+    );
 }
 
 /// The most fns [`ensure_rpitit_trait_rows`] makes for one trait's rows (rule 18).
@@ -3966,7 +4705,11 @@ const MOST_RPITIT_STEPS: u32 = 256;
 /// `None`: its facts were refused (its head unmade, a field's column unread, an ADT it names
 /// refused): the ADT gets no row, and the lowering records each relation through it as
 /// `Unified::VarianceUnknown` (blaze-borrow variance.rs), never a silent `In`.
-fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &mut Vec<blaze_typeck::borrow_air::Variance>) -> Option<(u32, u32)> {
+fn adt_variances_in(
+    table: &super::adt_facts::AdtFactsTable,
+    key: u128,
+    list: &mut Vec<blaze_typeck::borrow_air::Variance>,
+) -> Option<(u32, u32)> {
     let given = table.variances(key)?;
     let lo = u32::try_from(list.len()).ok()?;
     let hi = lo.checked_add(u32::try_from(given.len()).ok()?)?;
@@ -3983,7 +4726,10 @@ fn adt_variances_in(table: &super::adt_facts::AdtFactsTable, key: u128, list: &m
 /// parameters first, as the impl does: heads_regions.rs `impl_header_regions`). A trait's member
 /// assumes no header. Each laid by the one region counter; one not read is the answer's
 /// refusal, by name ([`super::adt_facts::ImpliedRefusal`]).
-fn owner_implied_input<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc::ItemKey) -> super::adt_facts::ImpliedInput {
+fn owner_implied_input<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    owner: tc::ItemKey,
+) -> super::adt_facts::ImpliedInput {
     let mut input = super::adt_facts::ImpliedInput::new();
     let arity = super::types::HeadsArity { heads: &r.store.maps, opaques: &[], names: r.names };
     let reader = r.store.regions.reader();
@@ -4021,7 +4767,10 @@ fn owner_implied_input<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: tc
 /// fields' region columns (head_record.rs `RegionReader::field`, the one home of a field's
 /// regions) and solved group by group. An ADT whose head cannot be made is a typed refusal,
 /// and so is every ADT whose answer needs it.
-fn adt_facts_of<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u128]) -> super::adt_facts::AdtFactsTable {
+fn adt_facts_of<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    roots: &[u128],
+) -> super::adt_facts::AdtFactsTable {
     use super::adt_facts::{AdtFactsInput, AdtFactsRefusal, MOST_ADTS};
     use super::adt_variance::{AdtLang, MOST_LAID_NODES, children};
     let cell = r.index.lang("unsafe_cell").map(checker_of);
@@ -4088,7 +4837,10 @@ fn adt_facts_of<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u12
                         if seen.len() < MOST_ADTS && seen.insert(a.0) {
                             todo.push(a.0);
                         }
-                    } else if let tc::PNode::ExTrait(tr, _) | tc::PNode::ExProj { trait_: tr, .. } | tc::PNode::Alias { trait_: tr, .. } = node {
+                    } else if let tc::PNode::ExTrait(tr, _)
+                    | tc::PNode::ExProj { trait_: tr, .. }
+                    | tc::PNode::Alias { trait_: tr, .. } = node
+                    {
                         if traits_seen.insert(tr) {
                             traits_found.push(tr);
                         }
@@ -4138,7 +4890,12 @@ fn adt_facts_of<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u12
         // Its declared outlives bounds (where-clauses and parameters' bounds), the seeds of its
         // requirements (RFC 2093: explicit predicates are part of what a use requires). A bound
         // under its own `for<..>` binds its region and is no requirement.
-        let refused = |what: &'static str| AdtFactsRefusal::Regions(tc::region_facts::RegionsUnread { item: key, why: tc::region_facts::UnreadWhy::Refused { what } });
+        let refused = |what: &'static str| {
+            AdtFactsRefusal::Regions(tc::region_facts::RegionsUnread {
+                item: key,
+                why: tc::region_facts::UnreadWhy::Refused { what },
+            })
+        };
         match (reader.outlives(key), reader.clauses(key)) {
             (Ok(outlives), Ok(clauses)) => {
                 let mut by_number = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -4149,12 +4906,24 @@ fn adt_facts_of<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u12
                 }
                 for o in outlives.iter() {
                     match *o {
-                        tc::region_facts::Outlives::Region { long, short } => input.declared_region(long, short),
-                        tc::region_facts::Outlives::Type { clause, region } => match Map::get(&by_number, &clause).and_then(|&i| clauses.get(i)) {
-                            Some(c) if c.binders == 0 => input.declared_type(tys, &arity, c.col.ty(), Ok(c.col.as_slice()), region),
-                            Some(_) => {}
-                            None => input.outlives_refused(refused("a declared `T: 'r` of an ADT has no clause column")),
-                        },
+                        tc::region_facts::Outlives::Region { long, short } => {
+                            input.declared_region(long, short)
+                        }
+                        tc::region_facts::Outlives::Type { clause, region } => {
+                            match Map::get(&by_number, &clause).and_then(|&i| clauses.get(i)) {
+                                Some(c) if c.binders == 0 => input.declared_type(
+                                    tys,
+                                    &arity,
+                                    c.col.ty(),
+                                    Ok(c.col.as_slice()),
+                                    region,
+                                ),
+                                Some(_) => {}
+                                None => input.outlives_refused(refused(
+                                    "a declared `T: 'r` of an ADT has no clause column",
+                                )),
+                            }
+                        }
                     }
                 }
             }
@@ -4168,10 +4937,16 @@ fn adt_facts_of<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, roots: &[u12
 fn move_words(kind: MoveFindingKind) -> (&'static str, &'static str) {
     match kind {
         MoveFindingKind::UseOfMoved => ("E0382", "a use of a value after it was moved"),
-        MoveFindingKind::AssignToMovedPart => ("E0382", "an assignment to a part of a value after it was moved"),
-        MoveFindingKind::MoveOut(MoveOut::Deref) => ("E0507", "a move out of a place behind a reference or raw pointer"),
+        MoveFindingKind::AssignToMovedPart => {
+            ("E0382", "an assignment to a part of a value after it was moved")
+        }
+        MoveFindingKind::MoveOut(MoveOut::Deref) => {
+            ("E0507", "a move out of a place behind a reference or raw pointer")
+        }
         MoveFindingKind::MoveOut(MoveOut::Index) => ("E0508", "a move out of an indexed place"),
-        MoveFindingKind::MoveOut(MoveOut::DropField) => ("E0509", "a move out of a field of a type that implements `Drop`"),
+        MoveFindingKind::MoveOut(MoveOut::DropField) => {
+            ("E0509", "a move out of a field of a type that implements `Drop`")
+        }
     }
 }
 
@@ -4189,7 +4964,12 @@ pub(super) fn reads_regions(d: &BorrowDiagnostic) -> bool {
 /// mutation while it is live). `returned`: the return place holds the loan there (blaze-flow
 /// `BorrowFinding::Invalidated`), so a local's or temporary's end is the returned value
 /// outliving what it borrows: E0515, never E0597 or E0505.
-fn invalidated_words(flow: &Flow, at: Point, loan: Loan, returned: bool) -> (&'static str, &'static str) {
+fn invalidated_words(
+    flow: &Flow,
+    at: Point,
+    loan: Loan,
+    returned: bool,
+) -> (&'static str, &'static str) {
     let s = at.stmt();
     let held_mut = matches!(flow.loan(loan).kind, BorrowKind::Mut | BorrowKind::TwoPhase);
     let mut found: Option<Access> = None;
@@ -4202,25 +4982,49 @@ fn invalidated_words(flow: &Flow, at: Point, loan: Loan, returned: bool) -> (&'s
         return ("E0502", "a live borrow is invalidated here");
     };
     match flow.stmt(s).kind {
-        StmtKind::StorageDead(_) | StmtKind::Drop(_) if returned => {
-            ("E0515", "a reference to a local or temporary value is returned: the value ends with the fn")
+        StmtKind::StorageDead(_) | StmtKind::Drop(_) if returned => (
+            "E0515",
+            "a reference to a local or temporary value is returned: the value ends with the fn",
+        ),
+        StmtKind::StorageDead(_) => {
+            ("E0597", "a borrowed value goes out of scope while the borrow is live")
         }
-        StmtKind::StorageDead(_) => ("E0597", "a borrowed value goes out of scope while the borrow is live"),
         StmtKind::Drop(_) => ("E0505", "a borrowed value is dropped while the borrow is live"),
         // A two-phase borrow is a mutable one (RFC 2025): under a live mutable loan its
         // reservation or its activation is a second mutable borrow (E0499), under a shared one
         // its activation is E0502.
-        StmtKind::Activate(_) if held_mut => ("E0499", "a two-phase mutable borrow is used while a mutable borrow is live"),
-        StmtKind::Activate(_) => ("E0502", "a two-phase mutable borrow is used while another borrow is live (conflicting view/field borrow)"),
-        StmtKind::Assign { value: Value::Borrow { kind, place, .. }, .. } if place == a.place && a.deep && a.write == (kind == BorrowKind::Mut) => {
+        StmtKind::Activate(_) if held_mut => {
+            ("E0499", "a two-phase mutable borrow is used while a mutable borrow is live")
+        }
+        StmtKind::Activate(_) => (
+            "E0502",
+            "a two-phase mutable borrow is used while another borrow is live (conflicting view/field borrow)",
+        ),
+        StmtKind::Assign { value: Value::Borrow { kind, place, .. }, .. }
+            if place == a.place && a.deep && a.write == (kind == BorrowKind::Mut) =>
+        {
             match (kind, held_mut) {
-                (BorrowKind::Mut | BorrowKind::TwoPhase, true) => ("E0499", "a second mutable borrow while a mutable borrow is live"),
-                (BorrowKind::Mut, false) => ("E0502", "a mutable borrow while a shared borrow is live"),
-                (BorrowKind::Shared | BorrowKind::Shallow | BorrowKind::Out, _) | (BorrowKind::TwoPhase, false) => ("E0502", "a shared borrow while a mutable borrow is live"),
+                (BorrowKind::Mut | BorrowKind::TwoPhase, true) => {
+                    ("E0499", "a second mutable borrow while a mutable borrow is live")
+                }
+                (BorrowKind::Mut, false) => {
+                    ("E0502", "a mutable borrow while a shared borrow is live")
+                }
+                (BorrowKind::Shared | BorrowKind::Shallow | BorrowKind::Out, _)
+                | (BorrowKind::TwoPhase, false) => {
+                    ("E0502", "a shared borrow while a mutable borrow is live")
+                }
             }
         }
-        StmtKind::Assign { .. } | StmtKind::Call { .. } | StmtKind::StorageLive(_) | StmtKind::Mention(_)
-        | StmtKind::Goto(_) | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable | StmtKind::Suspend { .. } => {
+        StmtKind::Assign { .. }
+        | StmtKind::Call { .. }
+        | StmtKind::StorageLive(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Switch { .. }
+        | StmtKind::Return
+        | StmtKind::Unreachable
+        | StmtKind::Suspend { .. } => {
             if a.write && a.deep {
                 ("E0505", "a move out of a value while it is borrowed")
             } else if a.write {
@@ -4233,22 +5037,43 @@ fn invalidated_words(flow: &Flow, at: Point, loan: Loan, returned: bool) -> (&'s
 }
 
 /// Attach the named ADT or callee and its head refusal when the lowering has one.
-fn lower_refused<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, lowering: &ReadBy<'_>, refusal: Refusal) -> BorrowRefused {
+fn lower_refused<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    lowering: &ReadBy<'_>,
+    refusal: Refusal,
+) -> BorrowRefused {
     use blaze_borrow::lower::Form;
     let facts = lowering.facts;
     let (start, end) = (refusal.range.start, refusal.range.end);
     if let Form::RegionsUnread { item: callee, why } = refusal.form {
         let (head, item) = (head_words(r, callee), r.keys.library_in(r.names, callee));
         let unlaid = r.store.regions.unlaid_of(callee);
-        BorrowRefused::RegionsUnread { callee, item, head, why, unlaid, gap: gap_words(r, callee), start, end }
+        BorrowRefused::RegionsUnread {
+            callee,
+            item,
+            head,
+            why,
+            unlaid,
+            gap: gap_words(r, callee),
+            start,
+            end,
+        }
     } else if let Form::CallWritesLifetimes { callee, lacks } = refusal.form {
         let (head, item) = (head_words(r, callee), r.keys.library_in(r.names, callee));
         let shape_why = if let CallLacks::Shape = lacks {
-            facts.shape_refused.binary_search_by_key(&callee.0, |&(k, _)| k).ok()
-                .and_then(|i| facts.shape_refused.as_slice().get(i)).map(|&(_, why)| why)
-        } else { None };
+            facts
+                .shape_refused
+                .binary_search_by_key(&callee.0, |&(k, _)| k)
+                .ok()
+                .and_then(|i| facts.shape_refused.as_slice().get(i))
+                .map(|&(_, why)| why)
+        } else {
+            None
+        };
         BorrowRefused::CallUnrelated { callee, item, head, lacks, shape_why, start, end }
-    } else if let Some(&(adt, why)) = facts.unmade().first().filter(|_| refusal.form == Form::UnknownAdt) {
+    } else if let Some(&(adt, why)) =
+        facts.unmade().first().filter(|_| refusal.form == Form::UnknownAdt)
+    {
         let others = u32::try_from(facts.unmade().len() - 1).unwrap_or(u32::MAX);
         BorrowRefused::AdtNotMade { adt: tc::ItemKey(adt), why, others, start, end }
     } else {
@@ -4261,7 +5086,9 @@ fn head_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, callee: tc::ItemKe
     let mut head = Words::EMPTY;
     if let Some(f) = r.store.fns.get(&callee) {
         let text = super::head_text::after_outer_trivia(f.text);
-        for (i, word) in text.split('{').next().unwrap_or(text).split_whitespace().take(24).enumerate() {
+        for (i, word) in
+            text.split('{').next().unwrap_or(text).split_whitespace().take(24).enumerate()
+        {
             let _ = write!(head, "{}{word}", if i == 0 { "" } else { " " });
         }
     }
@@ -4301,20 +5128,22 @@ pub(super) fn witness_and_decide<'n, S: NamesSource<'n>>(
     done: &tc::Checked<'_>,
     reads: &mut impl Extend<Read>,
 ) -> Decision {
-
-    if body.typeck.fn_mode != tc::FnMode::Exec || done.stalled.is_empty() || !done.diags.is_empty() {
+    if body.typeck.fn_mode != tc::FnMode::Exec || done.stalled.is_empty() || !done.diags.is_empty()
+    {
         return Decision::Nothing;
     }
     {
         // This path also runs directly from body_reads, before publication.
         let source = body.typeck.view(tc::PTys::EMPTY);
-        let projected = {  tc::project_exec(&source, done) };
+        let projected = { tc::project_exec(&source, done) };
         let exec = match projected {
             Ok(Some(exec)) => exec,
             Ok(None) => return Decision::Nothing,
-            Err(error) => return Decision::Refused(super::project::Refused::Check(
-                super::check::CheckFail::Check { owner: body.owner, error },
-            )),
+            Err(error) => {
+                return Decision::Refused(super::project::Refused::Check(
+                    super::check::CheckFail::Check { owner: body.owner, error },
+                ));
+            }
         };
         let done = exec.checked();
         let mut interiors = AsyncInteriors::new(done);
@@ -4335,10 +5164,14 @@ pub(super) fn witness_and_decide<'n, S: NamesSource<'n>>(
                 let mut lowering = facts.read_by(&reader, r.store.tys.view());
                 lowering.bind_calls(&calls);
                 let requirements = Requirements::new();
-                interiors.witness_all(&view, done, &NestedFacts::with_requirements(lowering, &requirements));
+                interiors.witness_all(
+                    &view,
+                    done,
+                    &NestedFacts::with_requirements(lowering, &requirements),
+                );
             }
         }
-        decide_stalled_goals(r, body, &exec, &interiors, reads, )
+        decide_stalled_goals(r, body, &exec, &interiors, reads)
     }
 }
 
@@ -4349,31 +5182,61 @@ struct CallRegions<'a> {
 }
 
 impl RegionFacts for CallRegions<'_> {
-    fn sig(&self, item: tc::ItemKey) -> Result<tc::region_facts::SigRegions<'_>, tc::region_facts::RegionsUnread> {
+    fn sig(
+        &self,
+        item: tc::ItemKey,
+    ) -> Result<tc::region_facts::SigRegions<'_>, tc::region_facts::RegionsUnread> {
         self.base.sig(item)
     }
-    fn clauses(&self, item: tc::ItemKey) -> Result<&[tc::region_facts::ClauseView<'_>], tc::region_facts::RegionsUnread> {
+    fn clauses(
+        &self,
+        item: tc::ItemKey,
+    ) -> Result<&[tc::region_facts::ClauseView<'_>], tc::region_facts::RegionsUnread> {
         self.base.clauses(item)
     }
-    fn outlives(&self, item: tc::ItemKey) -> Result<&[tc::region_facts::Outlives], tc::region_facts::RegionsUnread> {
+    fn outlives(
+        &self,
+        item: tc::ItemKey,
+    ) -> Result<&[tc::region_facts::Outlives], tc::region_facts::RegionsUnread> {
         self.base.outlives(item)
     }
-    fn field(&self, adt: tc::ItemKey, variant: u32, field: u32) -> Result<tc::region_facts::ColView<'_>, tc::region_facts::RegionsUnread> {
+    fn field(
+        &self,
+        adt: tc::ItemKey,
+        variant: u32,
+        field: u32,
+    ) -> Result<tc::region_facts::ColView<'_>, tc::region_facts::RegionsUnread> {
         if self.omit_fields {
-            return Err(tc::region_facts::RegionsUnread { item: adt, why: tc::region_facts::UnreadWhy::NoHead });
+            return Err(tc::region_facts::RegionsUnread {
+                item: adt,
+                why: tc::region_facts::UnreadWhy::NoHead,
+            });
         }
         self.base.field(adt, variant, field)
     }
-    fn impl_header(&self, impl_: tc::ItemKey) -> Result<(tc::region_facts::ColView<'_>, Option<tc::region_facts::ColView<'_>>), tc::region_facts::RegionsUnread> {
+    fn impl_header(
+        &self,
+        impl_: tc::ItemKey,
+    ) -> Result<
+        (tc::region_facts::ColView<'_>, Option<tc::region_facts::ColView<'_>>),
+        tc::region_facts::RegionsUnread,
+    > {
         self.base.impl_header(impl_)
     }
     fn opaque_captures(&self, opaque: tc::ItemKey) -> Result<u32, tc::region_facts::RegionsUnread> {
         self.base.opaque_captures(opaque)
     }
-    fn lifetime_params(&self, item: tc::ItemKey) -> Result<tc::region_facts::ParamsView<'_>, tc::region_facts::RegionsUnread> {
+    fn lifetime_params(
+        &self,
+        item: tc::ItemKey,
+    ) -> Result<tc::region_facts::ParamsView<'_>, tc::region_facts::RegionsUnread> {
         self.base.lifetime_params(item)
     }
-    fn impl_assoc(&self, impl_: tc::ItemKey, name: tc::Name) -> Result<tc::region_facts::ColView<'_>, tc::region_facts::RegionsUnread> {
+    fn impl_assoc(
+        &self,
+        impl_: tc::ItemKey,
+        name: tc::Name,
+    ) -> Result<tc::region_facts::ColView<'_>, tc::region_facts::RegionsUnread> {
         self.base.impl_assoc(impl_, name)
     }
 }
@@ -4388,7 +5251,8 @@ impl CallArguments {
     /// Preserve the checker's actual plans, including positional defaults. A
     /// projected body with different expression IDs replays only its live calls.
     pub(super) fn from_report(
-        report: super::check::CallReport, body: &Body<'_>,
+        report: super::check::CallReport,
+        body: &Body<'_>,
     ) -> Result<Option<std::boxed::Box<Self>>, super::check::CheckFail> {
         let Some(report) = report.filter(|r| !r.bindings.is_empty()) else { return Ok(None) };
         let mut specs = Vec::new();
@@ -4432,16 +5296,16 @@ impl CallArguments {
 /// Replay the checker binder for labels. Positional omissions need no plan:
 /// both lowerers map the supplied prefix and use the full signature for the tail.
 pub(super) fn call_arguments(
-    store: &super::heads::Store<'_>, body: &Body<'_>, view: tc::BodyView<'_>, done: &tc::Checked<'_>,
-    project: impl Fn(tc::ExprId) -> Option<tc::ExprId>
+    store: &super::heads::Store<'_>,
+    body: &Body<'_>,
+    view: tc::BodyView<'_>,
+    done: &tc::Checked<'_>,
+    project: impl Fn(tc::ExprId) -> Option<tc::ExprId>,
 ) -> Result<CallArguments, super::check::CheckFail> {
     use super::check::CheckFail;
 
-
     let mut calls = CallArguments {
-        report: tc::CheckExtrasReport {
-            named_fixes: Vec::new(), bindings: Vec::new(),
-        },
+        report: tc::CheckExtrasReport { named_fixes: Vec::new(), bindings: Vec::new() },
         specs: Vec::new(),
     };
     if !body.lowered.view().has_call_arg_labels() {
@@ -4471,7 +5335,11 @@ pub(super) fn call_arguments(
         let end = head.fn_sig(head.output, store.tys.view()).explicit_input_count();
         let names = head.input_names.as_slice().get(receiver..end).ok_or_else(bad)?;
         let start = calls.specs.len();
-        calls.specs.extend(ids.iter().map(|&expr| tc::CallArgSpec { expr, label: None, span_start: None }));
+        calls.specs.extend(ids.iter().map(|&expr| tc::CallArgSpec {
+            expr,
+            label: None,
+            span_start: None,
+        }));
         let specs = calls.specs.as_mut_slice().get_mut(start..).ok_or_else(bad)?;
         for &(_, input, spec) in group {
             let source = input.checked_sub(receiver).ok_or_else(bad)?;
@@ -4490,26 +5358,36 @@ pub(super) fn call_arguments(
                 written.try_reserve(1).map_err(|error| allocation(error.into()))?;
                 written.insert(label);
             }
-            let last = names.iter().rposition(|name| name.is_some_and(|n| written.contains(&n))).ok_or_else(bad)?;
+            let last = names
+                .iter()
+                .rposition(|name| name.is_some_and(|n| written.contains(&n)))
+                .ok_or_else(bad)?;
             last.checked_add(1).ok_or_else(bad)?
         } else {
             names.len()
         };
         let params = names.get(..through).ok_or_else(bad)?;
-        let plan = { tc::bind_named_call_args(params, specs) }
-            .map_err(|error| match error {
-                tc::ArgBindingError::Alloc(cause) => allocation(cause),
-                tc::ArgBindingError::DuplicateLabel(_) | tc::ArgBindingError::UnknownLabel(_)
-                | tc::ArgBindingError::MissingRequiredParam(_) | tc::ArgBindingError::PositionalAfterNamed(_)
-                | tc::ArgBindingError::ArityMismatch => bad(),
-            })?;
+        let plan = { tc::bind_named_call_args(params, specs) }.map_err(|error| match error {
+            tc::ArgBindingError::Alloc(cause) => allocation(cause),
+            tc::ArgBindingError::DuplicateLabel(_)
+            | tc::ArgBindingError::UnknownLabel(_)
+            | tc::ArgBindingError::MissingRequiredParam(_)
+            | tc::ArgBindingError::PositionalAfterNamed(_)
+            | tc::ArgBindingError::ArityMismatch => bad(),
+        })?;
         let mut plan = plan;
         if ids.len() < names.len() {
-            plan.param_to_source.try_reserve(names.len().saturating_sub(plan.param_to_source.len()))
+            plan.param_to_source
+                .try_reserve(names.len().saturating_sub(plan.param_to_source.len()))
                 .map_err(|error| allocation(error.into()))?;
             plan.param_to_source.resize(names.len(), usize::MAX);
             let defaults = head.param_defaults.as_slice().get(receiver..end).ok_or_else(bad)?;
-            if plan.param_to_source.iter().zip(defaults).any(|(&source, &default)| source == usize::MAX && !default) {
+            if plan
+                .param_to_source
+                .iter()
+                .zip(defaults)
+                .any(|(&source, &default)| source == usize::MAX && !default)
+            {
                 return Err(bad());
             }
         }
@@ -4521,7 +5399,6 @@ pub(super) fn call_arguments(
     Ok(calls)
 }
 
-
 enum Inspection<'a, 'v> {
     None,
     Flow(&'a mut (dyn core::fmt::Write + 'v)),
@@ -4529,7 +5406,10 @@ enum Inspection<'a, 'v> {
 
 /// The move and borrow check of `body`, whose type check gave `done`: the facts gathered, the
 /// body lowered to its flow, then the move check and the loans tiers.
-#[expect(clippy::too_many_arguments, reason = "the records, the body and its check, the two outputs, the test view, the control's plant and the allocator")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the records, the body and its check, the two outputs, the test view, the control's plant and the allocator"
+)]
 fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     r: &mut Records<'_, 'n, S>,
     body: &Body<'n>,
@@ -4557,8 +5437,13 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     let reader = r.store.regions.reader();
     let regions: &dyn RegionFacts = match plant {
         FactsPlant::NoAliases => &NoRegions,
-        FactsPlant::NoFieldRegions | FactsPlant::None | FactsPlant::NoCopyArgs | FactsPlant::NoClosureRequirements
-        | FactsPlant::NoVariances | FactsPlant::FnBindersFree | FactsPlant::NoTraitCounts => &reader,
+        FactsPlant::NoFieldRegions
+        | FactsPlant::None
+        | FactsPlant::NoCopyArgs
+        | FactsPlant::NoClosureRequirements
+        | FactsPlant::NoVariances
+        | FactsPlant::FnBindersFree
+        | FactsPlant::NoTraitCounts => &reader,
     };
     let mut lowering = facts.read_by(regions, r.store.tys.view());
     lowering.regions.omit_fields = matches!(plant, FactsPlant::NoFieldRegions);
@@ -4571,9 +5456,11 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     }
     // Everything below reads these facts, a refusal included: all of them are the body's reads.
     append_fact_reads(&facts, reads);
-    if let (Some(&(adt, fact)), Some(&why)) = (facts.unknown().first(), facts.unknown_why().first()) {
+    if let (Some(&(adt, fact)), Some(&why)) = (facts.unknown().first(), facts.unknown_why().first())
+    {
         let item = r.keys.library_in(r.names, tc::ItemKey(adt));
-        verdict.refused = Some(BorrowRefused::FactUnknown { adt: tc::ItemKey(adt), item, fact, why });
+        verdict.refused =
+            Some(BorrowRefused::FactUnknown { adt: tc::ItemKey(adt), item, fact, why });
         return verdict;
     }
     // A fact the gathering could not read refuses the body by what and where, before any
@@ -4584,11 +5471,17 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     if let Some(why) = facts.unread() {
         verdict.refused = Some(match why {
             FactUnread::Regions { unread, .. } if unread.item == body.owner => {
-                let range = body.tys.view(&r.store.tys).ok().and_then(|tys| {
-                    let view = body.typeck.view(tys);
-                    view.expr_ranges.get(view.root.ix()).copied()
-                }).unwrap_or_default();
-                let form = blaze_borrow::lower::Form::RegionsUnread { item: unread.item, why: unread.why };
+                let range = body
+                    .tys
+                    .view(&r.store.tys)
+                    .ok()
+                    .and_then(|tys| {
+                        let view = body.typeck.view(tys);
+                        view.expr_ranges.get(view.root.ix()).copied()
+                    })
+                    .unwrap_or_default();
+                let form =
+                    blaze_borrow::lower::Form::RegionsUnread { item: unread.item, why: unread.why };
                 lower_refused(r, &lowering, Refusal { form, range })
             }
             other => BorrowRefused::FactUnread(other),
@@ -4604,24 +5497,27 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     };
     let view = body.typeck.view(tys);
     let replay;
-    let calls = if let Some(calls) = body.call_plans.as_deref().filter(|_| view.source_exprs.is_empty()) {
-        calls
-    } else {
-        replay = match call_arguments(r.store, body, view, done, Some) {
-            Ok(calls) => calls,
-            Err(error) => {
-                verdict.refused = Some(if let super::check::CheckFail::Check { error, .. } = error {
-                    BorrowRefused::TypeTable(error)
-                } else {
-                    BorrowRefused::FactUnread(FactUnread::Malformed {
-                        item: body.owner, what: "named call parameter mapping",
-                    })
-                });
-                return verdict;
-            }
+    let calls =
+        if let Some(calls) = body.call_plans.as_deref().filter(|_| view.source_exprs.is_empty()) {
+            calls
+        } else {
+            replay = match call_arguments(r.store, body, view, done, Some) {
+                Ok(calls) => calls,
+                Err(error) => {
+                    verdict.refused =
+                        Some(if let super::check::CheckFail::Check { error, .. } = error {
+                            BorrowRefused::TypeTable(error)
+                        } else {
+                            BorrowRefused::FactUnread(FactUnread::Malformed {
+                                item: body.owner,
+                                what: "named call parameter mapping",
+                            })
+                        });
+                    return verdict;
+                }
+            };
+            &replay
         };
-        &replay
-    };
     lowering.bind_calls(calls);
     // Each closure's and nested async block's body first, innermost first (borrows_nested.rs
     // `nested_inner_first`): an outlives result of one between two positions of its value (or
@@ -4643,10 +5539,13 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
         let of = next?;
         next = next_nested(&view, of);
         Some(of)
-    }).filter(|of| !of.is_nested(&view));
+    })
+    .filter(|of| !of.is_nested(&view));
     let mut forbid_env_escape = Vec::new();
     for of in nested_inner_first(&view).iter().copied().chain(outer) {
-        let closure_usage = if let (true, FlowOf::Closure(closure)) = (plant != FactsPlant::NoClosureRequirements, of) {
+        let closure_usage = if let (true, FlowOf::Closure(closure)) =
+            (plant != FactsPlant::NoClosureRequirements, of)
+        {
             Some(classify_closure_env_use(closure, &view, done, r.store, &langs, &lowering))
         } else {
             None
@@ -4675,19 +5574,39 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
                 if let FlowOf::Closure(closure) = of {
                     let Some(external_rows) = externals.as_deref_mut() else {
                         verdict.refused = Some(BorrowRefused::FactUnread(FactUnread::Malformed {
-                            item: body.owner, what: "closure flow externals",
+                            item: body.owner,
+                            what: "closure flow externals",
                         }));
                         verdict.within = nested_range(&view, of);
                         break;
                     };
-                    prepare_closure_env(closure, done, usage, external_rows, &mut forbid_env_escape);
+                    prepare_closure_env(
+                        closure,
+                        done,
+                        usage,
+                        external_rows,
+                        &mut forbid_env_escape,
+                    );
                 }
             }
         }
         // The control (FactsPlant::NoClosureRequirements): no externals, so no requirement is
         // mapped and each outlives result stays the refusal.
-        let externals = if of.is_nested(&view) && plant != FactsPlant::NoClosureRequirements { externals.as_deref() } else { None };
-        if file_flow(&flow, &params, of, &view, externals, &forbid_env_escape, &mut requirements, &mut verdict) {
+        let externals = if of.is_nested(&view) && plant != FactsPlant::NoClosureRequirements {
+            externals.as_deref()
+        } else {
+            None
+        };
+        if file_flow(
+            &flow,
+            &params,
+            of,
+            &view,
+            externals,
+            &forbid_env_escape,
+            &mut requirements,
+            &mut verdict,
+        ) {
             break;
         }
     }
@@ -4712,12 +5631,14 @@ fn borrows_of<'n, 'a, S: NamesSource<'n>>(
     verdict
 }
 
-
 /// Checks one lowered flow `of` and files what it found into `verdict`: its findings, a
 /// nested flow's outlives result as a closure requirement in `requirements` (when `externals`
 /// is a closure's and blaze-borrow `requirement` maps it) or else a `NestedOutlives`
 /// refusal. `true`: the body's check stops here (`verdict.refused` is set, `within` with it).
-#[expect(clippy::too_many_arguments, reason = "the flow, its parameters, which flow, the body's view, the closure's externals and env-escape list, the two outputs and the allocator")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the flow, its parameters, which flow, the body's view, the closure's externals and env-escape list, the two outputs and the allocator"
+)]
 fn file_flow(
     flow: &Flow,
     params: &[blaze_typeck::borrow_air::ParamOrigin],
@@ -4741,7 +5662,16 @@ fn file_flow(
         let endpoint = |origin| externals?.iter().find(|(o, _)| *o == origin).map(|&(_, end)| end);
         for m in record.moves.iter() {
             let (code, text) = move_words(m.kind);
-            {  verdict.findings.push(BorrowDiagnostic { start: m.span.lo, end: m.span.hi, code, text, borrowed: None, kept: None }); }
+            {
+                verdict.findings.push(BorrowDiagnostic {
+                    start: m.span.lo,
+                    end: m.span.hi,
+                    code,
+                    text,
+                    borrowed: None,
+                    kept: None,
+                });
+            }
         }
         // Keep the first placeholder for each origin, as the parameter list does.
         let mut by_origin = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -4756,8 +5686,14 @@ fn file_flow(
             let mut parts: Option<Option<blaze_flow::LoanParts>> = None;
             let (span, (code, text)) = match (*b, of) {
                 (BorrowFinding::Invalidated { at, loan, span, returned }, _) => {
-                    parts = Some(record.loan_parts.binary_search_by_key(&(at, loan), |p| (p.at, p.loan)).ok()
-                        .and_then(|i| record.loan_parts.as_slice().get(i)).copied());
+                    parts = Some(
+                        record
+                            .loan_parts
+                            .binary_search_by_key(&(at, loan), |p| (p.at, p.loan))
+                            .ok()
+                            .and_then(|i| record.loan_parts.as_slice().get(i))
+                            .copied(),
+                    );
                     (span, invalidated_words(flow, at, loan, returned))
                 }
                 // A nested body's outlives result is its owner's to prove: a closure's, between
@@ -4765,8 +5701,13 @@ fn file_flow(
                 // non-local upper/lower bound in `flow.known`), is a requirement its maker's flow
                 // emits; a region the call chooses escaping into one the closure keeps is E0521;
                 // any other is refused (never dropped).
-                (BorrowFinding::UnprovenOutlives { span, from, into, .. }, FlowOf::Closure(e) | FlowOf::AsyncBlock(e)) if of.is_nested(view) => {
-                    if let Some(req) = externals.and_then(|ext| propagate_nested_requirement(ext, &flow.known, from, into)) {
+                (
+                    BorrowFinding::UnprovenOutlives { span, from, into, .. },
+                    FlowOf::Closure(e) | FlowOf::AsyncBlock(e),
+                ) if of.is_nested(view) => {
+                    if let Some(req) = externals
+                        .and_then(|ext| propagate_nested_requirement(ext, &flow.known, from, into))
+                    {
                         requirements.add(e, req);
                         continue;
                     }
@@ -4774,13 +5715,34 @@ fn file_flow(
                     // the owner names, that must outlive one the owner names: rustc's E0521 in
                     // the closure (region_infer `try_propagate_universal_region_error`), never a
                     // requirement on the owner (blaze-borrow closure.rs `escapes_closure`).
-                    if externals.is_some_and(|ext| blaze_borrow::lower::escapes_closure(ext, &flow.known, from, into)) {
-                        (span, ("E0521", "borrowed data escapes outside of closure: a region each call chooses must outlive one the closure keeps"))
-                    } else if externals.is_some_and(|ext| env_escapes_closure(ext, &flow.known, forbid_env_escape, from, into)) {
-                        (span, ("E0521", "captured variable cannot escape closure body: a per-call environment reference must outlive a region the closure's owner names"))
+                    if externals.is_some_and(|ext| {
+                        blaze_borrow::lower::escapes_closure(ext, &flow.known, from, into)
+                    }) {
+                        (
+                            span,
+                            (
+                                "E0521",
+                                "borrowed data escapes outside of closure: a region each call chooses must outlive one the closure keeps",
+                            ),
+                        )
+                    } else if externals.is_some_and(|ext| {
+                        env_escapes_closure(ext, &flow.known, forbid_env_escape, from, into)
+                    }) {
+                        (
+                            span,
+                            (
+                                "E0521",
+                                "captured variable cannot escape closure body: a per-call environment reference must outlive a region the closure's owner names",
+                            ),
+                        )
                     } else {
                         if verdict.refused.is_none() {
-                            verdict.refused = Some(BorrowRefused::NestedOutlives { from: endpoint(from), into: endpoint(into), start: span.lo, end: span.hi });
+                            verdict.refused = Some(BorrowRefused::NestedOutlives {
+                                from: endpoint(from),
+                                into: endpoint(into),
+                                start: span.lo,
+                                end: span.hi,
+                            });
                         }
                         continue;
                     }
@@ -4788,29 +5750,54 @@ fn file_flow(
                 // From a placeholder of the body's type parameter (blaze-borrow
                 // param_outlives.rs): E0310 when every bound on it was read; else not checked,
                 // by name (as the nested arm above: findings already made are kept).
-                (BorrowFinding::UnprovenOutlives { span, from, .. }, _) => match Map::get(&by_origin, &from).and_then(|&i| params.get(i)) {
-                    Some(p) if p.certain => {
-                        (span, ("E0310", "the parameter type may not live long enough: the callee needs a bound the caller does not declare"))
-                    }
-                    Some(p) => {
-                        if verdict.refused.is_none() {
-                            verdict.refused = Some(BorrowRefused::Lower(Refusal {
-                                form: blaze_borrow::lower::Form::ParamOutlivesUnread { param: p.param },
-                                range: tc::Range { start: span.lo, end: span.hi },
-                            }));
+                (BorrowFinding::UnprovenOutlives { span, from, .. }, _) => {
+                    match Map::get(&by_origin, &from).and_then(|&i| params.get(i)) {
+                        Some(p) if p.certain => (
+                            span,
+                            (
+                                "E0310",
+                                "the parameter type may not live long enough: the callee needs a bound the caller does not declare",
+                            ),
+                        ),
+                        Some(p) => {
+                            if verdict.refused.is_none() {
+                                verdict.refused = Some(BorrowRefused::Lower(Refusal {
+                                    form: blaze_borrow::lower::Form::ParamOutlivesUnread {
+                                        param: p.param,
+                                    },
+                                    range: tc::Range { start: span.lo, end: span.hi },
+                                }));
+                            }
+                            continue;
                         }
-                        continue;
+                        None => (
+                            span,
+                            (
+                                "outlives",
+                                "a lifetime must outlive another and the signature does not say so",
+                            ),
+                        ),
                     }
-                    None => (span, ("outlives", "a lifetime must outlive another and the signature does not say so")),
-                },
+                }
             };
             let borrowed = parts.flatten().map(|p| (p.issued.lo, p.issued.hi));
             let kept = parts.map(|row| match row.map(|p| p.kept) {
-                Some(blaze_flow::Kept::Use { span, .. }) => KeptAt::Use { start: span.lo, end: span.hi },
+                Some(blaze_flow::Kept::Use { span, .. }) => {
+                    KeptAt::Use { start: span.lo, end: span.hi }
+                }
                 Some(blaze_flow::Kept::Signature { .. }) => KeptAt::Signature,
                 Some(blaze_flow::Kept::Unfound) | None => KeptAt::Unfound,
             });
-            {  verdict.findings.push(BorrowDiagnostic { start: span.lo, end: span.hi, code, text, borrowed, kept }); }
+            {
+                verdict.findings.push(BorrowDiagnostic {
+                    start: span.lo,
+                    end: span.hi,
+                    code,
+                    text,
+                    borrowed,
+                    kept,
+                });
+            }
         }
     }
     if verdict.refused.is_some() {
@@ -4825,7 +5812,11 @@ fn file_flow(
 /// relations and each loan's statement. For a test that must show why a finding was made.
 fn show_flow(flow: &Flow, of: FlowOf, out: &mut (dyn core::fmt::Write + '_)) -> core::fmt::Result {
     let mut w = out;
-    writeln!(w, "flow of {of:?}: {} locals, {} args, {} origins", flow.locals, flow.args, flow.origins)?;
+    writeln!(
+        w,
+        "flow of {of:?}: {} locals, {} args, {} origins",
+        flow.locals, flow.args, flow.origins
+    )?;
     flow.print(&mut w)?;
     w.write_str("spans:")?;
     for (s, row) in flow.stmts.iter().enumerate() {
@@ -4859,9 +5850,14 @@ fn show_facts(facts: ReadBy<'_>, out: &mut (dyn core::fmt::Write + '_)) -> core:
         let key = tc::ItemKey(k);
         writeln!(out, "head {k:x}: {:?}", Facts::callee(&facts, key))?;
         match Facts::sig(&facts, key) {
-            Ok(life) => {
-                writeln!(out, "  sig {:?} inputs {} bounds {:?} body {:?}", life.slots(), life.inputs(), life.bounds(), life.body())?
-            }
+            Ok(life) => writeln!(
+                out,
+                "  sig {:?} inputs {} bounds {:?} body {:?}",
+                life.slots(),
+                life.inputs(),
+                life.bounds(),
+                life.body()
+            )?,
             Err(unread) => writeln!(out, "  sig unread {:?}", unread.why)?,
         }
         match Facts::shape(&facts, key) {
@@ -4887,14 +5883,22 @@ fn show_facts(facts: ReadBy<'_>, out: &mut (dyn core::fmt::Write + '_)) -> core:
 impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// As [`ProjectWorld::check_borrows`], writing each flow the borrow check ran over to `show`
     /// ([`show_flow`]'s form) before its check: a test's view of why a finding was made.
-    pub fn check_borrows_shown(&mut self, body: BodyRef<'n>, show: &mut (dyn core::fmt::Write + '_)) -> (BodyVerdict, BorrowVerdict) {
+    pub fn check_borrows_shown(
+        &mut self,
+        body: BodyRef<'n>,
+        show: &mut (dyn core::fmt::Write + '_),
+    ) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::Flow(show), FactsPlant::None)
     }
 
     /// As [`ProjectWorld::check_borrows`] with one fact provider turned off ([`FactsPlant`]):
     /// a test's control only.
     #[doc(hidden)]
-    pub fn check_borrows_planted(&mut self, body: BodyRef<'n>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
+    pub fn check_borrows_planted(
+        &mut self,
+        body: BodyRef<'n>,
+        plant: FactsPlant,
+    ) -> (BodyVerdict, BorrowVerdict) {
         self.check_borrows_in(body, Inspection::None, plant)
     }
 
@@ -4913,15 +5917,25 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// a required typing side effect cannot be restored. `Some` can contain errors/refusals.
     /// The returned type verdict holds fresh borrow facts, with `reads: None`: canonical
     /// records omit type reads and lint findings, which the caller must retain separately.
-    pub fn check_borrows_from_checked(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>) -> Option<(BodyVerdict, BorrowVerdict)> {
+    pub fn check_borrows_from_checked(
+        &mut self,
+        body: BodyRef<'n>,
+        checked: &tc::Checked<'_>,
+    ) -> Option<(BodyVerdict, BorrowVerdict)> {
         self.replay_borrows(body, checked, Inspection::None)
     }
 
-    fn replay_borrows(&mut self, body: BodyRef<'n>, checked: &tc::Checked<'_>, inspection: Inspection<'_, '_>) -> Option<(BodyVerdict, BorrowVerdict)> {
+    fn replay_borrows(
+        &mut self,
+        body: BodyRef<'n>,
+        checked: &tc::Checked<'_>,
+        inspection: Inspection<'_, '_>,
+    ) -> Option<(BodyVerdict, BorrowVerdict)> {
         let mut outcome = None;
         let mut reads = Vec::new();
         let verdict = self.check_from_checked_then(body, checked, |r, lowered, done| {
-            outcome = Some(borrow_and_decide(r, lowered, done, &mut reads, inspection, FactsPlant::None));
+            outcome =
+                Some(borrow_and_decide(r, lowered, done, &mut reads, inspection, FactsPlant::None));
         })?;
         Some(finish_borrows(verdict, outcome, &reads))
     }
@@ -4930,7 +5944,12 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// they were checked clean, its moves and borrows over the same lowered body and `Checked`
     /// record (nothing lowered or checked twice). A body whose types were not checked clean is
     /// [`BorrowRefused::Untyped`]: not checked, never clean.
-    fn check_borrows_in(&mut self, body: BodyRef<'n>, inspection: Inspection<'_, '_>, plant: FactsPlant) -> (BodyVerdict, BorrowVerdict) {
+    fn check_borrows_in(
+        &mut self,
+        body: BodyRef<'n>,
+        inspection: Inspection<'_, '_>,
+        plant: FactsPlant,
+    ) -> (BodyVerdict, BorrowVerdict) {
         let mut outcome = None;
         let mut reads = Vec::new();
         let mut typed = None;
@@ -4938,13 +5957,17 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         // interior as a stalled row; the borrow check lowers each async body once, and the
         // rows are decided on the exact interiors of those lowerings (stalled_goals.rs).
         let then = |r: &mut Records<'_, 'n, S>, lowered: &Body<'n>, done: &tc::Checked<'_>| {
-            let (borrows, decided) = borrow_and_decide(r, lowered, done, &mut reads, inspection, plant);
+            let (borrows, decided) =
+                borrow_and_decide(r, lowered, done, &mut reads, inspection, plant);
             // The checked record (D163 R1), encoded once here where the columns are, AFTER the
             // stalled goals are decided (F18): a check whose stalled goals all held on their exact
             // interiors (`Proved`) keeps the record a clean check keeps; any other decision files
             // a diagnostic, a gap or a refusal, and the record refuses its stalled rows by name
             // (`NotClean { what: "stalled" }`, counted by tables/task.rs).
-            if lowered.typeck.fn_mode == tc::FnMode::Exec && done.diags.is_empty() && done.undecided.is_empty() {
+            if lowered.typeck.fn_mode == tc::FnMode::Exec
+                && done.diags.is_empty()
+                && done.undecided.is_empty()
+            {
                 typed = Some(if matches!(decided, Decision::Proved) {
                     blaze_typeck::checked_record::encode_decided(done)
                 } else {
@@ -4960,10 +5983,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 }
 
 fn borrow_and_decide<'n, S: NamesSource<'n>>(
-    r: &mut Records<'_, 'n, S>, body: &Body<'n>, done: &tc::Checked<'_>, reads: &mut Vec<Read>,
-    inspection: Inspection<'_, '_>, plant: FactsPlant
+    r: &mut Records<'_, 'n, S>,
+    body: &Body<'n>,
+    done: &tc::Checked<'_>,
+    reads: &mut Vec<Read>,
+    inspection: Inspection<'_, '_>,
+    plant: FactsPlant,
 ) -> (BorrowVerdict, Decision) {
-
     // Both the fresh and cached check callbacks supply the projected pair
     // for executable owners. Verification owners have no runtime flow.
     if body.typeck.fn_mode != tc::FnMode::Exec {
@@ -4975,15 +6001,19 @@ fn borrow_and_decide<'n, S: NamesSource<'n>>(
     {
         let mut interiors = AsyncInteriors::new(done);
         let mut rows = Vec::new();
-        let checked = {  borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
+        let checked = { borrows_of(r, body, done, &mut rows, &mut interiors, inspection, plant) };
         let decision = if done.stalled.is_empty() || !done.diags.is_empty() {
             Decision::Nothing
-        } else if let Some(exec) = tc::CheckedExecBody::from_published(&body.typeck.view(tc::PTys::EMPTY), done) {
-            decide_stalled_goals(r, body, &exec, &interiors, &mut rows, )
+        } else if let Some(exec) =
+            tc::CheckedExecBody::from_published(&body.typeck.view(tc::PTys::EMPTY), done)
+        {
+            decide_stalled_goals(r, body, &exec, &interiors, &mut rows)
         } else {
             Decision::Refused(super::project::Refused::Check(super::check::CheckFail::Check {
                 owner: body.owner,
-                error: tc::CheckError::Malformed(tc::Malformed::ExecProjection { owner: body.owner }),
+                error: tc::CheckError::Malformed(tc::Malformed::ExecProjection {
+                    owner: body.owner,
+                }),
             }))
         };
         let mut verdict = BorrowVerdict::new();
@@ -4997,7 +6027,11 @@ fn borrow_and_decide<'n, S: NamesSource<'n>>(
 
 /// File the fresh borrow and stalled-goal facts on both the full and reused type verdicts.
 /// A reused verdict keeps `reads: None`: these facts cannot certify omitted type reads.
-fn finish_borrows(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Decision)>, reads: &[Read]) -> (BodyVerdict, BorrowVerdict) {
+fn finish_borrows(
+    mut verdict: BodyVerdict,
+    outcome: Option<(BorrowVerdict, Decision)>,
+    reads: &[Read],
+) -> (BodyVerdict, BorrowVerdict) {
     file_borrow_reads(&mut verdict, reads);
     let borrows = match outcome {
         Some((borrows, decision)) => {
@@ -5005,8 +6039,16 @@ fn finish_borrows(mut verdict: BodyVerdict, outcome: Option<(BorrowVerdict, Deci
             borrows
         }
         None => {
-            let why = if verdict.diagnostics.is_empty() { Untyped::TypesNotChecked } else { Untyped::TypeErrors };
-            BorrowVerdict { findings: Vec::new(), refused: Some(BorrowRefused::Untyped(why)), within: None }
+            let why = if verdict.diagnostics.is_empty() {
+                Untyped::TypesNotChecked
+            } else {
+                Untyped::TypeErrors
+            };
+            BorrowVerdict {
+                findings: Vec::new(),
+                refused: Some(BorrowRefused::Untyped(why)),
+                within: None,
+            }
         }
     };
     (verdict, borrows)
@@ -5020,9 +6062,7 @@ pub fn lower_and_encode_air(
     subst: &mut blaze_build::Subst<'_, '_>,
     adts: &dyn blaze_build::Adts,
 ) -> Result<Vec<u8>, blaze_build::BuildError> {
-
     use tc::typed_body::encode_air_record;
-
 
     let air = blaze_build::lower_checked_to_air(view, checked, sig, subst, adts)?;
     let air = air;
@@ -5079,8 +6119,10 @@ mod region_record_tests {
     /// local registrations and closure/opaque facts. A borrow error must survive reuse.
     #[test]
     fn checked_record_reuse_preserves_checks_and_store_facts() {
-        const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
-        const FUTURE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
+        const PRELUDE: &str =
+            include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+        const FUTURE: &str =
+            include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
         const REUSE: &str = r#"
 #![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
 #![no_core]
@@ -5114,27 +6156,47 @@ fn main() {}
             SourceFile { path: "src/future.rs", text: FUTURE },
         ];
         let [main, prelude, future] = &sources;
-        let files = [main, prelude, future].map(|source| (std::format!("/reuse/{}", source.path), source.text.into()));
+        let files = [main, prelude, future]
+            .map(|source| (std::format!("/reuse/{}", source.path), source.text.into()));
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "reuse", dir: "/reuse/", root: "/reuse/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "reuse",
+            dir: "/reuse/",
+            root: "/reuse/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
         let names = crate::must_ok(inputs.resolve(&crates), "fixture names");
         let mut producer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "producer");
         let bodies = producer.bodies();
-        for name in ["local_owner", "closure_owner", "future_owner", "borrow_bad", "rewritten", "pass"] {
-            let body = bodies.iter().find_map(|&(body, _)| {
-                let found = match body {
-                    BodyRef::Free(key) => names.item_text(key).and_then(|item| item.name) == Some(name),
-                    BodyRef::Member { name: member, .. } => member == name,
-                };
-                found.then_some(body)
-            }).unwrap_or_else(|| panic!("missing {name}"));
+        for name in
+            ["local_owner", "closure_owner", "future_owner", "borrow_bad", "rewritten", "pass"]
+        {
+            let body = bodies
+                .iter()
+                .find_map(|&(body, _)| {
+                    let found = match body {
+                        BodyRef::Free(key) => {
+                            names.item_text(key).and_then(|item| item.name) == Some(name)
+                        }
+                        BodyRef::Member { name: member, .. } => member == name,
+                    };
+                    found.then_some(body)
+                })
+                .unwrap_or_else(|| panic!("missing {name}"));
             let (full, full_borrows) = producer.check_borrows(body);
-            let bytes = crate::must_ok(crate::must_some(full.typed.as_ref(), "type check finished").as_ref(), "canonical clean types");
-            let mut checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
-            let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fresh consumer");
+            let bytes = crate::must_ok(
+                crate::must_some(full.typed.as_ref(), "type check finished").as_ref(),
+                "canonical clean types",
+            );
+            let mut checked =
+                crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
+            let mut consumer =
+                crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "fresh consumer");
             if matches!(body, BodyRef::Member { .. }) {
                 assert!(consumer.body_key(body).is_none(), "lookup must not make the member head");
             }
@@ -5148,29 +6210,60 @@ fn main() {}
             assert_eq!(borrows.findings.as_slice(), full_borrows.findings.as_slice(), "{name}");
             assert_eq!(borrows.refused, full_borrows.refused, "{name}");
             assert!(types.reads.is_none(), "borrow facts alone cannot certify omitted type reads");
-            let encoded = crate::must_ok(crate::must_some(types.typed.as_ref(), "reused record").as_ref(), "canonical record");
+            let encoded = crate::must_ok(
+                crate::must_some(types.typed.as_ref(), "reused record").as_ref(),
+                "canonical record",
+            );
             assert_eq!(encoded.as_slice(), bytes.as_slice());
             let owner = crate::must_some(consumer.body_key(body), "lowering files the body's key");
             assert_eq!(Some(owner), producer.body_key(body));
             if name == "local_owner" {
-                assert!(crate::must_some(consumer.store.locals.body(owner), "locals registered").rows.iter().any(|row| row.name == "local"));
+                assert!(
+                    crate::must_some(consumer.store.locals.body(owner), "locals registered")
+                        .rows
+                        .iter()
+                        .any(|row| row.name == "local")
+                );
                 assert!(types.is_clean() && borrows.is_clean(), "{types:?} {borrows:?}");
-                checked.undecided.push(blaze_typeck::Undecided::TargetFeatureCall { callee: owner, at: blaze_typeck::Range { start: 0, end: 0 } });
-                assert!(consumer.check_borrows_from_checked(body, &checked).is_none(), "undecided safety is not a clean record");
+                checked.undecided.push(blaze_typeck::Undecided::TargetFeatureCall {
+                    callee: owner,
+                    at: blaze_typeck::Range { start: 0, end: 0 },
+                });
+                assert!(
+                    consumer.check_borrows_from_checked(body, &checked).is_none(),
+                    "undecided safety is not a clean record"
+                );
                 checked.undecided.clear();
                 // A stale shape must request a full check, not index a different body.
                 crate::must_some(checked.expr_ty.pop(), "fixture has expressions");
                 assert!(consumer.check_borrows_from_checked(body, &checked).is_none());
             } else if name == "closure_owner" {
                 assert!(!checked.closures.is_empty());
-                assert!(consumer.store.closures.get(owner, 0).is_ok(), "closure signature restored");
+                assert!(
+                    consumer.store.closures.get(owner, 0).is_ok(),
+                    "closure signature restored"
+                );
             } else if name == "future_owner" {
                 assert!(!checked.hidden.is_empty());
                 for &(opaque, _) in checked.hidden.iter() {
-                    assert!(matches!(consumer.store.hidden.answer(opaque, opaque, owner, crate::front2::opaque_auto::Reveal::All), crate::front2::opaque_auto::HiddenAnswer::Known(_)), "opaque hidden type restored");
+                    assert!(
+                        matches!(
+                            consumer.store.hidden.answer(
+                                opaque,
+                                opaque,
+                                owner,
+                                crate::front2::opaque_auto::Reveal::All
+                            ),
+                            crate::front2::opaque_auto::HiddenAnswer::Known(_)
+                        ),
+                        "opaque hidden type restored"
+                    );
                 }
             } else if name == "borrow_bad" {
-                assert!(!borrows.findings.is_empty(), "the reuse must actually run borrow checking");
+                assert!(
+                    !borrows.findings.is_empty(),
+                    "the reuse must actually run borrow checking"
+                );
             }
         }
     }
@@ -5184,7 +6277,8 @@ fn main() {}
     /// and refusing borrow checking with `BorrowRefused::Lower`.
     #[test]
     fn issue_2919_checked_record_reuse_handles_unmaterialized_member_fn_item_arg() {
-        const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+        const PRELUDE: &str =
+            include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
         const SRC: &str = r#"
 #![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
 #![no_core]
@@ -5218,9 +6312,17 @@ fn main() {}
             SourceFile { path: "src/prelude.rs", text: PRELUDE },
         ];
         let [main, prelude] = &sources;
-        let files = [main, prelude].map(|source| (std::format!("/reuse_fndef/{}", source.path), source.text.into()));
+        let files = [main, prelude]
+            .map(|source| (std::format!("/reuse_fndef/{}", source.path), source.text.into()));
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "reuse_fndef", dir: "/reuse_fndef/", root: "/reuse_fndef/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "reuse_fndef",
+            dir: "/reuse_fndef/",
+            root: "/reuse_fndef/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -5232,7 +6334,9 @@ fn main() {}
                 .iter()
                 .find_map(|&(body, _)| {
                     let found = match body {
-                        BodyRef::Free(key) => names.item_text(key).and_then(|item| item.name) == Some(want),
+                        BodyRef::Free(key) => {
+                            names.item_text(key).and_then(|item| item.name) == Some(want)
+                        }
                         BodyRef::Member { name: member, .. } => member == want,
                     };
                     found.then_some(body)
@@ -5244,8 +6348,14 @@ fn main() {}
         let target_body = find_body("take_via_fn_item");
 
         let (full, full_borrows) = producer.check_borrows(target_body);
-        assert!(full.is_clean() && full_borrows.is_clean(), "producer check must be clean: {full:?} {full_borrows:?}");
-        let bytes = crate::must_ok(crate::must_some(full.typed.as_ref(), "type check finished").as_ref(), "canonical clean types");
+        assert!(
+            full.is_clean() && full_borrows.is_clean(),
+            "producer check must be clean: {full:?} {full_borrows:?}"
+        );
+        let bytes = crate::must_ok(
+            crate::must_some(full.typed.as_ref(), "type check finished").as_ref(),
+            "canonical clean types",
+        );
         let checked = crate::must_ok(blaze_typeck::checked_record::decode(bytes), "decoded types");
 
         // Fresh consumer world: warm `apply` via `warm_apply` (which never touches `Poison::into_inner`),
@@ -5253,7 +6363,10 @@ fn main() {}
         // while `PoisonError::into_inner` is not.
         let mut consumer = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "consumer");
         let (w_types, w_borrows) = consumer.check_borrows(warm_body);
-        assert!(w_types.is_clean() && w_borrows.is_clean(), "warm_apply must be clean: {w_types:?} {w_borrows:?}");
+        assert!(
+            w_types.is_clean() && w_borrows.is_clean(),
+            "warm_apply must be clean: {w_types:?} {w_borrows:?}"
+        );
 
         let reused = consumer.check_borrows_from_checked(target_body, &checked);
         assert!(
@@ -5265,10 +6378,14 @@ fn main() {}
             types.is_clean() && borrows.is_clean(),
             "reuse + fallback for unmaterialized FnDef member must be clean (no BorrowRefused::Lower): types={types:?} borrows={borrows:?}"
         );
-        let (types2, borrows2) = crate::must_some(consumer
-            .check_borrows_from_checked(target_body, &checked),
-            "reuse succeeds once Poison::into_inner is materialized");
-        assert!(types2.is_clean() && borrows2.is_clean(), "warm reuse must be clean: {types2:?} {borrows2:?}");
+        let (types2, borrows2) = crate::must_some(
+            consumer.check_borrows_from_checked(target_body, &checked),
+            "reuse succeeds once Poison::into_inner is materialized",
+        );
+        assert!(
+            types2.is_clean() && borrows2.is_clean(),
+            "warm reuse must be clean: {types2:?} {borrows2:?}"
+        );
     }
 
     const SOURCE: &str = r#"
@@ -5405,10 +6522,23 @@ fn main() {}
     #[test]
     fn signature_regions_come_from_the_head_record() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/l3/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "l3", dir: "/l3/", root: "/l3/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "l3",
+            dir: "/l3/",
+            root: "/l3/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -5435,12 +6565,22 @@ fn main() {}
         std::println!("order_control: {borrows:?}");
         assert!(types.is_clean(), "order_control: {types:?}");
         assert!(borrows.refused.is_none(), "order_control: {borrows:?}");
-        assert!(borrows.findings.iter().any(|d| d.code == "E0597"), "order_control is E0597: {borrows:?}");
+        assert!(
+            borrows.findings.iter().any(|d| d.code == "E0597"),
+            "order_control is E0597: {borrows:?}"
+        );
 
-        let (_, planted) = world.check_borrows_planted(body("order_control"), FactsPlant::NoAliases);
+        let (_, planted) =
+            world.check_borrows_planted(body("order_control"), FactsPlant::NoAliases);
         std::println!("order_control with no head regions: {planted:?}");
-        assert!(planted.findings.is_empty(), "CONTROL: a finding with no head regions: {planted:?}");
-        assert!(matches!(planted.refused, Some(BorrowRefused::RegionsUnread { .. })), "CONTROL: not refused by name: {planted:?}");
+        assert!(
+            planted.findings.is_empty(),
+            "CONTROL: a finding with no head regions: {planted:?}"
+        );
+        assert!(
+            matches!(planted.refused, Some(BorrowRefused::RegionsUnread { .. })),
+            "CONTROL: not refused by name: {planted:?}"
+        );
 
         // `let _ = *result;` uses `result` only by MENTIONING `*result` (blaze-flow
         // `StmtKind::Mention`): evaluating the place dereferences `result`, so `result` is live
@@ -5453,7 +6593,10 @@ fn main() {}
             std::println!("{name}: {mention:?}");
             assert!(types.is_clean(), "{name}: {types:?}");
             assert!(mention.refused.is_none(), "{name}: {mention:?}");
-            assert!(mention.findings.iter().any(|d| d.code == "E0597"), "{name} is E0597: {mention:?}");
+            assert!(
+                mention.findings.iter().any(|d| d.code == "E0597"),
+                "{name} is E0597: {mention:?}"
+            );
         }
         // A mention is no access (the Reference, "Wildcard pattern": it "does not copy, move or
         // borrow the value it matches"): `let _ = x;` under a live `&mut x` invalidates
@@ -5471,7 +6614,10 @@ fn main() {}
         std::println!("calls_refused: {types:?} {refused:?}");
         assert!(refused.findings.is_empty(), "calls_refused is checked under a guess: {refused:?}");
         assert!(
-            matches!(refused.refused, Some(BorrowRefused::Untyped(super::Untyped::TypesNotChecked))),
+            matches!(
+                refused.refused,
+                Some(BorrowRefused::Untyped(super::Untyped::TypesNotChecked))
+            ),
             "calls_refused: the caller of a head in error is untyped: {refused:?}"
         );
         // `h`'s E0106 is its own check's (a diagnostic, or the refusal that stopped it: the
@@ -5496,7 +6642,10 @@ fn main() {}
             Some(refused @ BorrowRefused::RegionsUnread { why, item, unlaid, .. }) => {
                 // Its head is filed whole: its regions are refused by their kind's name, never
                 // said as a refused head (heads.rs `file_regions`).
-                assert!(matches!(why, blaze_typeck::region_facts::UnreadWhy::Refused { .. }), "calls_soft_refused: why: {why:?}");
+                assert!(
+                    matches!(why, blaze_typeck::region_facts::UnreadWhy::Refused { .. }),
+                    "calls_soft_refused: why: {why:?}"
+                );
                 let named = item.and_then(|lib| names.item_text(lib)).and_then(|t| t.name);
                 assert_eq!(named, Some("m"), "calls_soft_refused names the callee");
                 // By its typed cause and part: `m`'s input 1 is `fn(&u8, &u8) -> &u8`, whose
@@ -5505,19 +6654,56 @@ fn main() {}
                 // `] `).
                 use crate::front2::head_record::Unlaid;
                 use crate::front2::types::{NotLaidWhy, SigPart};
-                assert_eq!(unlaid, Some(Unlaid::NotLaid { why: NotLaidWhy::FnPtrElision, part: SigPart::Input(1) }), "calls_soft_refused: the typed kind");
+                assert_eq!(
+                    unlaid,
+                    Some(Unlaid::NotLaid {
+                        why: NotLaidWhy::FnPtrElision,
+                        part: SigPart::Input(1)
+                    }),
+                    "calls_soft_refused: the typed kind"
+                );
                 let mut said = super::Words::EMPTY;
-                crate::must_ok(core::fmt::Write::write_fmt(&mut said, format_args!("{refused}")), "write diagnostic");
+                crate::must_ok(
+                    core::fmt::Write::write_fmt(&mut said, format_args!("{refused}")),
+                    "write diagnostic",
+                );
                 let said = said.as_str();
-                assert!(said.starts_with("[NotLaid/FnPtrElision/Input] "), "calls_soft_refused: the class is not first: {said}");
-                assert!(said.contains("input 1"), "calls_soft_refused: the input is not named: {said}");
+                assert!(
+                    said.starts_with("[NotLaid/FnPtrElision/Input] "),
+                    "calls_soft_refused: the class is not first: {said}"
+                );
+                assert!(
+                    said.contains("input 1"),
+                    "calls_soft_refused: the input is not named: {said}"
+                );
                 // CONTROL (rule 23): the same refusal with no typed kind prints the old class,
                 // so the bracket above is the kind's, not the text's.
-                let BorrowRefused::RegionsUnread { callee, item, head, why, gap, start, end, .. } = refused else { unreachable!() };
-                let untyped = BorrowRefused::RegionsUnread { callee, item, head, why, unlaid: None, gap, start, end };
+                let BorrowRefused::RegionsUnread {
+                    callee, item, head, why, gap, start, end, ..
+                } = refused
+                else {
+                    unreachable!()
+                };
+                let untyped = BorrowRefused::RegionsUnread {
+                    callee,
+                    item,
+                    head,
+                    why,
+                    unlaid: None,
+                    gap,
+                    start,
+                    end,
+                };
                 let mut said = super::Words::EMPTY;
-                crate::must_ok(core::fmt::Write::write_fmt(&mut said, format_args!("{untyped}")), "write diagnostic");
-                assert!(said.as_str().starts_with("[Refused: "), "CONTROL: an untyped refusal printed a typed class: {}", said.as_str());
+                crate::must_ok(
+                    core::fmt::Write::write_fmt(&mut said, format_args!("{untyped}")),
+                    "write diagnostic",
+                );
+                assert!(
+                    said.as_str().starts_with("[Refused: "),
+                    "CONTROL: an untyped refusal printed a typed class: {}",
+                    said.as_str()
+                );
             }
             other => panic!("calls_soft_refused is not refused by the callee's name: {other:?}"),
         }
@@ -5568,10 +6754,23 @@ fn main() {}
     #[test]
     fn a_body_whose_stalled_goals_were_proved_keeps_its_typed_record() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/f18/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "f18", dir: "/f18/", root: "/f18/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "f18",
+            dir: "/f18/",
+            root: "/f18/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -5595,8 +6794,10 @@ fn main() {}
             Some(Ok(bytes)) => bytes,
             other => panic!("local_send keeps no typed record: {other:?}"),
         };
-        let read = checked_record::decode(bytes).unwrap_or_else(|e| panic!("local_send's record: {e}"));
-        let again = checked_record::encode(&read).unwrap_or_else(|e| panic!("local_send's record re-encoded: {e}"));
+        let read =
+            checked_record::decode(bytes).unwrap_or_else(|e| panic!("local_send's record: {e}"));
+        let again = checked_record::encode(&read)
+            .unwrap_or_else(|e| panic!("local_send's record re-encoded: {e}"));
         assert_eq!(again.as_slice(), bytes.as_slice(), "local_send's record round-trips");
 
         // CONTROL: the columns as the check left them, before the decision.
@@ -5608,13 +6809,27 @@ fn main() {}
         });
         assert!(stalled > 0, "CONTROL: local_send stalls its `Send` at the check");
         let control = crate::must_some(before, "the check finished");
-        assert!(matches!(control, Err(CheckedRecordError::NotClean { what: "stalled", .. })), "CONTROL: encoded before the decision: {control:?}");
+        assert!(
+            matches!(control, Err(CheckedRecordError::NotClean { what: "stalled", .. })),
+            "CONTROL: encoded before the decision: {control:?}"
+        );
 
         // TWIN: a stalled goal that fails.
         let (twin, _) = world.check_borrows(body("local_send_rc"));
-        assert!(!twin.is_clean() && twin.diagnostics.iter().any(|d| d.code == "E0277"), "local_send_rc: {twin:?}");
-        assert!(!matches!(twin.typed, Some(Ok(_))), "local_send_rc keeps a record: {:?}", twin.typed);
-        std::println!("F18: local_send keeps {} bytes; control: {control:?}; twin: {:?}", bytes.len(), twin.typed.as_ref().map(|t| t.as_ref().map(|b| b.len())));
+        assert!(
+            !twin.is_clean() && twin.diagnostics.iter().any(|d| d.code == "E0277"),
+            "local_send_rc: {twin:?}"
+        );
+        assert!(
+            !matches!(twin.typed, Some(Ok(_))),
+            "local_send_rc keeps a record: {:?}",
+            twin.typed
+        );
+        std::println!(
+            "F18: local_send keeps {} bytes; control: {control:?}; twin: {:?}",
+            bytes.len(),
+            twin.typed.as_ref().map(|t| t.as_ref().map(|b| b.len()))
+        );
     }
 }
 
@@ -5695,10 +6910,23 @@ fn main() {}
     #[test]
     fn closure_fnonce_env_and_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/cenv/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "cenv", dir: "/cenv/", root: "/cenv/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "cenv",
+            dir: "/cenv/",
+            root: "/cenv/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -5724,8 +6952,14 @@ fn main() {}
 
         // CONTROL (rule 23): without closure requirements, `fnonce_and_then_mut_capture` falls
         // back to `NestedOutlives`.
-        let (_, planted) = world.check_borrows_planted(body("fnonce_and_then_mut_capture"), FactsPlant::NoClosureRequirements);
-        assert!(matches!(planted.refused, Some(BorrowRefused::NestedOutlives { .. })), "CONTROL: {planted:?}");
+        let (_, planted) = world.check_borrows_planted(
+            body("fnonce_and_then_mut_capture"),
+            FactsPlant::NoClosureRequirements,
+        );
+        assert!(
+            matches!(planted.refused, Some(BorrowRefused::NestedOutlives { .. })),
+            "CONTROL: {planted:?}"
+        );
 
         // NEGATIVE 1: owner still enforces mutable borrow lifetime of the captured place.
         let (types, aliasing) = world.check_borrows(body("fnonce_aliasing_conflict_rejected"));
@@ -5838,10 +7072,23 @@ fn main() {}
     #[test]
     fn dyn_trait_lifetimes_and_defaults_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/dynr/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "dynr", dir: "/dynr/", root: "/dynr/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "dynr",
+            dir: "/dynr/",
+            root: "/dynr/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -5874,7 +7121,8 @@ fn main() {}
         }
 
         // NEGATIVE 1: trait lifetime `'m` of `&'a dyn Store<'m>` cannot satisfy unrelated `'a`.
-        let (types, bad_trait_lt) = world.check_borrows(body("dyn_store_dangling_trait_lifetime_rejected"));
+        let (types, bad_trait_lt) =
+            world.check_borrows(body("dyn_store_dangling_trait_lifetime_rejected"));
         assert!(types.is_clean(), "bad_trait_lt types: {types:?}");
         assert!(bad_trait_lt.refused.is_none(), "bad_trait_lt refused: {bad_trait_lt:?}");
         assert!(
@@ -5883,7 +7131,8 @@ fn main() {}
         );
 
         // NEGATIVE 2: default object lifetime `'a` of `&'a dyn Store<'m>` cannot satisfy unrelated `'m`.
-        let (types, bad_obj_lt) = world.check_borrows(body("dyn_store_object_default_dangling_rejected"));
+        let (types, bad_obj_lt) =
+            world.check_borrows(body("dyn_store_object_default_dangling_rejected"));
         assert!(types.is_clean(), "bad_obj_lt types: {types:?}");
         assert!(bad_obj_lt.refused.is_none(), "bad_obj_lt refused: {bad_obj_lt:?}");
         assert!(
@@ -6001,10 +7250,23 @@ fn main() {}
     #[test]
     fn defaulted_type_arg_lifetimes_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/defarg/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "defarg", dir: "/defarg/", root: "/defarg/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "defarg",
+            dir: "/defarg/",
+            root: "/defarg/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -6054,7 +7316,10 @@ fn main() {}
         let (elision_types, _) = world.check_borrows(body("def_elision_rejected"));
         let elision_text = std::format!("{elision_types:?}");
         assert!(!elision_types.is_clean(), "def_elision_rejected must fail E0106: {elision_text}");
-        assert!(elision_text.contains("E0106"), "def_elision_rejected must report E0106: {elision_text}");
+        assert!(
+            elision_text.contains("E0106"),
+            "def_elision_rejected must report E0106: {elision_text}"
+        );
     }
 
     #[test]
@@ -6125,10 +7390,23 @@ fn closure_records_return_static_rejected() {
 fn main() {}
 "#;
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/clrec/src/main.rs".to_string(), SRC.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "clrec", dir: "/clrec/", root: "/clrec/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "clrec",
+            dir: "/clrec/",
+            root: "/clrec/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -6154,7 +7432,10 @@ fn main() {}
         }
 
         // NEGATIVE 1-2: genuinely independent late lifetimes must still fail `NestedOutlives(Late -> Late)`.
-        for name in ["closure_records_distinct_elided_rejected", "closure_independent_late_equated_rejected"] {
+        for name in [
+            "closure_records_distinct_elided_rejected",
+            "closure_independent_late_equated_rejected",
+        ] {
             let (types, bad) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(
@@ -6173,7 +7454,10 @@ fn main() {}
         // NEGATIVE 3: returning a late-bound defaulted lifetime as `'static` must produce a borrow finding.
         let (types, bad_ret) = world.check_borrows(body("closure_records_return_static_rejected"));
         assert!(types.is_clean(), "closure_records_return_static_rejected types: {types:?}");
-        assert!(bad_ret.refused.is_none(), "closure_records_return_static_rejected must not refuse: {bad_ret:?}");
+        assert!(
+            bad_ret.refused.is_none(),
+            "closure_records_return_static_rejected must not refuse: {bad_ret:?}"
+        );
         assert!(
             !bad_ret.findings.is_empty(),
             "closure_records_return_static_rejected must reject returning `'n` as `'static`: {bad_ret:?}"
@@ -6315,10 +7599,23 @@ fn main() {}
     #[test]
     fn nested_outlives_into_late_propagation_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/nlate/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "nlate", dir: "/nlate/", root: "/nlate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "nlate",
+            dir: "/nlate/",
+            root: "/nlate/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -6336,7 +7633,13 @@ fn main() {}
                 .unwrap_or_else(|| panic!("missing fixture body {name}"))
         };
 
-        for name in ["nested_writer_ok", "nested_find_ok", "scope_mut_capture_ok", "scope_generic_param_ok", "unbounded_late_static_capture_ok"] {
+        for name in [
+            "nested_writer_ok",
+            "nested_find_ok",
+            "scope_mut_capture_ok",
+            "scope_generic_param_ok",
+            "unbounded_late_static_capture_ok",
+        ] {
             let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
@@ -6345,24 +7648,37 @@ fn main() {}
         for name in ["nested_writer_escape", "nested_find_escape"] {
             let (types, borrows) = world.check_borrows(body(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
-            assert!(borrows.refused.is_none() && !borrows.findings.is_empty(), "{name} borrows: {borrows:?}");
+            assert!(
+                borrows.refused.is_none() && !borrows.findings.is_empty(),
+                "{name} borrows: {borrows:?}"
+            );
         }
 
         // CONTROL (rule 23): without closure requirements, `scope_mut_capture_ok` falls back to `NestedOutlives`.
-        let (_, planted) = world.check_borrows_planted(body("scope_mut_capture_ok"), FactsPlant::NoClosureRequirements);
-        assert!(matches!(planted.refused, Some(BorrowRefused::NestedOutlives { .. })), "CONTROL: {planted:?}");
+        let (_, planted) = world
+            .check_borrows_planted(body("scope_mut_capture_ok"), FactsPlant::NoClosureRequirements);
+        assert!(
+            matches!(planted.refused, Some(BorrowRefused::NestedOutlives { .. })),
+            "CONTROL: {planted:?}"
+        );
 
         // NEGATIVE 1: unbounded `for<'a>` with local borrow capture propagates to `'static` and rejects (E0597).
         let (types, bad_local) = world.check_borrows(body("unbounded_late_local_capture_rejected"));
         assert!(types.is_clean(), "bad_local types: {types:?}");
         assert!(bad_local.refused.is_none(), "bad_local refused: {bad_local:?}");
-        assert!(bad_local.findings.iter().any(|d| d.code == "E0597"), "bad_local must be E0597: {bad_local:?}");
+        assert!(
+            bad_local.findings.iter().any(|d| d.code == "E0597"),
+            "bad_local must be E0597: {bad_local:?}"
+        );
 
         // NEGATIVE 2: unbounded `for<'a>` with generic param `T` propagates to `T: 'static` and rejects (E0310).
         let (types, bad_param) = world.check_borrows(body("unbounded_late_param_rejected"));
         assert!(types.is_clean(), "bad_param types: {types:?}");
         assert!(bad_param.refused.is_none(), "bad_param refused: {bad_param:?}");
-        assert!(bad_param.findings.iter().any(|d| d.code == "E0310"), "bad_param must be E0310: {bad_param:?}");
+        assert!(
+            bad_param.findings.iter().any(|d| d.code == "E0310"),
+            "bad_param must be E0310: {bad_param:?}"
+        );
 
         // NEGATIVE 3: `Late -> Late` (`'b: 'a`) with no lower bound must never be accepted.
         let (types, bad_late) = world.check_borrows(body("late_to_late_rejected"));
@@ -6373,7 +7689,10 @@ fn main() {}
         let (types, bad_scope) = world.check_borrows(body("fake_scope_short_capture_rejected"));
         assert!(types.is_clean(), "bad_scope types: {types:?}");
         assert!(bad_scope.refused.is_none(), "bad_scope refused: {bad_scope:?}");
-        assert!(bad_scope.findings.iter().any(|d| d.code == "E0597"), "bad_scope must be E0597: {bad_scope:?}");
+        assert!(
+            bad_scope.findings.iter().any(|d| d.code == "E0597"),
+            "bad_scope must be E0597: {bad_scope:?}"
+        );
     }
 }
 
@@ -6435,10 +7754,23 @@ fn main() {}
     #[test]
     fn closure_self_param_regions_and_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/cself/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "cself", dir: "/cself/", root: "/cself/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "cself",
+            dir: "/cself/",
+            root: "/cself/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -6616,10 +7948,23 @@ fn main() {}
     #[test]
     fn impl_assoc_param_bounds_and_fn_once_by_value_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/w4sound/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "w4sound", dir: "/w4sound/", root: "/w4sound/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "w4sound",
+            dir: "/w4sound/",
+            root: "/w4sound/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -6646,7 +7991,10 @@ fn main() {}
         let (types, bad_static) = world.check_borrows(body("cbor_visit_seq_bad_static"));
         assert!(types.is_clean(), "cbor_visit_seq_bad_static types: {types:?}");
         assert!(bad_static.refused.is_none(), "cbor_visit_seq_bad_static refused: {bad_static:?}");
-        assert!(!bad_static.findings.is_empty(), "cbor_visit_seq_bad_static must be rejected: {bad_static:?}");
+        assert!(
+            !bad_static.findings.is_empty(),
+            "cbor_visit_seq_bad_static must be rejected: {bad_static:?}"
+        );
 
         // POSITIVE 2: `scope.may_overlap(..., move |cx| Ok(fetch_chunk(cx, bufs_chunk)))` passes clean.
         let (types, borrows) = world.check_borrows(body("may_overlap_by_value_mut_ok"));
@@ -6656,8 +8004,14 @@ fn main() {}
         // NEGATIVE 2: returning a borrow of an owned `move`-captured local MUST still be rejected.
         let (types, bad_local) = world.check_borrows(body("may_overlap_by_value_local_ref_bad"));
         assert!(types.is_clean(), "may_overlap_by_value_local_ref_bad types: {types:?}");
-        assert!(bad_local.refused.is_none(), "may_overlap_by_value_local_ref_bad refused: {bad_local:?}");
-        assert!(!bad_local.findings.is_empty(), "may_overlap_by_value_local_ref_bad must be rejected: {bad_local:?}");
+        assert!(
+            bad_local.refused.is_none(),
+            "may_overlap_by_value_local_ref_bad refused: {bad_local:?}"
+        );
+        assert!(
+            !bad_local.findings.is_empty(),
+            "may_overlap_by_value_local_ref_bad must be rejected: {bad_local:?}"
+        );
 
         // NEGATIVE 3: under `FnMut`, escaping a reborrow of a `ByValue` `&mut` capture stays E0521.
         let (types, bad_fn_mut) = world.check_borrows(body("fn_mut_by_value_escape_bad"));
@@ -6770,50 +8124,67 @@ fn main() {}
 
     #[test]
     fn syn_toml_and_any_param_outlives_e2e_soundness() {
-        with_single_file_world("w24bsound", "/w24bsound/", "/w24bsound/src/main.rs", SOURCE, |names, world| {
-            let bodies = world.bodies();
-            let find = |want: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(b, _)| match b {
-                        BodyRef::Free(k) => (names.item_text(k).and_then(|i| i.name) == Some(want)).then_some(b),
-                        BodyRef::Member { name, .. } => (name == want).then_some(b),
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture body {want}"))
-            };
+        with_single_file_world(
+            "w24bsound",
+            "/w24bsound/",
+            "/w24bsound/src/main.rs",
+            SOURCE,
+            |names, world| {
+                let bodies = world.bodies();
+                let find = |want: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(b, _)| match b {
+                            BodyRef::Free(k) => {
+                                (names.item_text(k).and_then(|i| i.name) == Some(want)).then_some(b)
+                            }
+                            BodyRef::Member { name, .. } => (name == want).then_some(b),
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture body {want}"))
+                };
 
-            // POSITIVE 1: `syn::punctuated::empty_punctuated_iter_mut` passes cleanly.
-            let (types, borrows) = world.check_borrows(find("syn_empty_punctuated_iter_mut"));
-            assert!(types.is_clean(), "syn_empty_punctuated_iter_mut types: {types:?}");
-            assert!(borrows.is_clean(), "syn_empty_punctuated_iter_mut borrows: {borrows:?}");
+                // POSITIVE 1: `syn::punctuated::empty_punctuated_iter_mut` passes cleanly.
+                let (types, borrows) = world.check_borrows(find("syn_empty_punctuated_iter_mut"));
+                assert!(types.is_clean(), "syn_empty_punctuated_iter_mut types: {types:?}");
+                assert!(borrows.is_clean(), "syn_empty_punctuated_iter_mut borrows: {borrows:?}");
 
-            // POSITIVE 2: `toml::de::parser::dearray::DeArray::index` passes cleanly.
-            let (types, borrows) = world.check_borrows(find("index"));
-            assert!(types.is_clean(), "DeArray::index types: {types:?}");
-            assert!(borrows.is_clean(), "DeArray::index borrows: {borrows:?}");
+                // POSITIVE 2: `toml::de::parser::dearray::DeArray::index` passes cleanly.
+                let (types, borrows) = world.check_borrows(find("index"));
+                assert!(types.is_clean(), "DeArray::index types: {types:?}");
+                assert!(borrows.is_clean(), "DeArray::index borrows: {borrows:?}");
 
-            // POSITIVE 3: `U: Any` implies `U: 'static`.
-            let (types, borrows) = world.check_borrows(find("any_implies_static_ok"));
-            assert!(types.is_clean(), "any_implies_static_ok types: {types:?}");
-            assert!(borrows.is_clean(), "any_implies_static_ok borrows: {borrows:?}");
+                // POSITIVE 3: `U: Any` implies `U: 'static`.
+                let (types, borrows) = world.check_borrows(find("any_implies_static_ok"));
+                assert!(types.is_clean(), "any_implies_static_ok types: {types:?}");
+                assert!(borrows.is_clean(), "any_implies_static_ok borrows: {borrows:?}");
 
-            // NEGATIVE 1: `IterMut<'a, T: 'a>` must NOT imply `T: 'static`.
-            let (types, bad_syn) = world.check_borrows(find("syn_iter_mut_bad_static"));
-            assert!(types.is_clean(), "syn_iter_mut_bad_static types: {types:?}");
-            assert!(bad_syn.refused.is_none(), "syn_iter_mut_bad_static refused: {bad_syn:?}");
-            assert!(bad_syn.findings.iter().any(|d| d.code == "E0310"), "syn_iter_mut_bad_static must fail E0310: {bad_syn:?}");
+                // NEGATIVE 1: `IterMut<'a, T: 'a>` must NOT imply `T: 'static`.
+                let (types, bad_syn) = world.check_borrows(find("syn_iter_mut_bad_static"));
+                assert!(types.is_clean(), "syn_iter_mut_bad_static types: {types:?}");
+                assert!(bad_syn.refused.is_none(), "syn_iter_mut_bad_static refused: {bad_syn:?}");
+                assert!(
+                    bad_syn.findings.iter().any(|d| d.code == "E0310"),
+                    "syn_iter_mut_bad_static must fail E0310: {bad_syn:?}"
+                );
 
-            // NEGATIVE 2: unrelated return lifetime `'b` on `DeArray<'i>::items.index(index)` must fail borrowck.
-            let (types, bad_toml) = world.check_borrows(find("toml_dearray_bad_lt"));
-            assert!(types.is_clean(), "toml_dearray_bad_lt types: {types:?}");
-            assert!(!bad_toml.is_clean(), "toml_dearray_bad_lt must fail borrowck: {bad_toml:?}");
+                // NEGATIVE 2: unrelated return lifetime `'b` on `DeArray<'i>::items.index(index)` must fail borrowck.
+                let (types, bad_toml) = world.check_borrows(find("toml_dearray_bad_lt"));
+                assert!(types.is_clean(), "toml_dearray_bad_lt types: {types:?}");
+                assert!(
+                    !bad_toml.is_clean(),
+                    "toml_dearray_bad_lt must fail borrowck: {bad_toml:?}"
+                );
 
-            // NEGATIVE 3: unbounded `U` passed to `need_static` must fail E0310.
-            let (types, bad_u) = world.check_borrows(find("unbounded_static_bad"));
-            assert!(types.is_clean(), "unbounded_static_bad types: {types:?}");
-            assert!(bad_u.refused.is_none(), "unbounded_static_bad refused: {bad_u:?}");
-            assert!(bad_u.findings.iter().any(|d| d.code == "E0310"), "unbounded_static_bad must fail E0310: {bad_u:?}");
-        });
+                // NEGATIVE 3: unbounded `U` passed to `need_static` must fail E0310.
+                let (types, bad_u) = world.check_borrows(find("unbounded_static_bad"));
+                assert!(types.is_clean(), "unbounded_static_bad types: {types:?}");
+                assert!(bad_u.refused.is_none(), "unbounded_static_bad refused: {bad_u:?}");
+                assert!(
+                    bad_u.findings.iter().any(|d| d.code == "E0310"),
+                    "unbounded_static_bad must fail E0310: {bad_u:?}"
+                );
+            },
+        );
     }
 }
 
@@ -7144,10 +8515,23 @@ fn main() {}
     #[test]
     fn wave5_front2_blockers_and_soundness() {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
-        let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(std::format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+        let tc = crate::must_ok(
+            Toolchain::open(&mut DirShelf::new(std::format!(
+                "{home}/{}",
+                blaze_paths::home::TOOLCHAIN
+            ))),
+            "installed toolchain",
+        );
         let files = [("/w5sound/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "w5sound", dir: "/w5sound/", root: "/w5sound/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "w5sound",
+            dir: "/w5sound/",
+            root: "/w5sound/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -7235,11 +8619,17 @@ fn main() {}
             let (types, bad) = world.check_borrows(free("alias_object_default_short_bad"));
             assert!(types.is_clean(), "alias_object_default_short_bad types: {types:?}");
             assert!(bad.refused.is_none(), "alias_object_default_short_bad refused: {bad:?}");
-            assert!(!bad.findings.is_empty(), "alias_object_default_short_bad must reject short borrow: {bad:?}");
+            assert!(
+                !bad.findings.is_empty(),
+                "alias_object_default_short_bad must reject short borrow: {bad:?}"
+            );
 
             let (types, refused) = world.check_borrows(free("alias_with_lifetime_refused"));
             assert!(types.is_clean(), "alias_with_lifetime_refused types: {types:?}");
-            assert!(!refused.is_clean(), "alias_with_lifetime_refused must NOT silently default to 'static: {refused:?}");
+            assert!(
+                !refused.is_clean(),
+                "alias_with_lifetime_refused must NOT silently default to 'static: {refused:?}"
+            );
         }
 
         // 5. `dyn T: TryAsDynCompatible<'a>` (`blaze-text/src/debug.rs`)
@@ -7253,7 +8643,10 @@ fn main() {}
             let (types, bad) = world.check_borrows(free("try_as_dyn_short_as_static_bad"));
             assert!(types.is_clean(), "try_as_dyn_short_as_static_bad types: {types:?}");
             assert!(bad.refused.is_none(), "try_as_dyn_short_as_static_bad refused: {bad:?}");
-            assert!(!bad.findings.is_empty(), "try_as_dyn_short_as_static_bad must be rejected: {bad:?}");
+            assert!(
+                !bad.findings.is_empty(),
+                "try_as_dyn_short_as_static_bad must be rejected: {bad:?}"
+            );
         }
     }
 }
@@ -7519,7 +8912,14 @@ fn main() {}
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
         let files = [("/w6sound/src/main.rs".to_string(), SOURCE.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name: "w6sound", dir: "/w6sound/", root: "/w6sound/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "w6sound",
+            dir: "/w6sound/",
+            root: "/w6sound/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -7570,11 +8970,15 @@ fn main() {}
         {
             let (_, bad) = world.check_borrows(free("flatten_take_vec_drop_bad"));
             assert!(bad.refused.is_none(), "flatten_take_vec_drop_bad refused: {bad:?}");
-            assert!(!bad.findings.is_empty(), "flatten_take_vec_drop_bad must report borrow error: {bad:?}");
+            assert!(
+                !bad.findings.is_empty(),
+                "flatten_take_vec_drop_bad must report borrow error: {bad:?}"
+            );
         }
 
         // 4. Negative soundness controls (methods): MUST be rejected!
-        for name in ["lazy_bad_r_as_a", "lazy_lowering_bad_static", "root_bad_s", "root_bad_static"] {
+        for name in ["lazy_bad_r_as_a", "lazy_lowering_bad_static", "root_bad_s", "root_bad_static"]
+        {
             let (types, bad) = world.check_borrows(member(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(!bad.is_clean(), "{name} must NOT be accepted: {bad:?}");
@@ -7833,14 +9237,22 @@ pub fn if_let_local_guard_in_then_bad_2021(mut v: Vec<i32>, opt: Option<&i32>) {
 fn main() {}
 "#;
 
-        let check_crate = |crate_name: &str, ed_str: &str, source: &str, positives: &[&str], negatives: &[&str]| {
+        let check_crate = |crate_name: &str,
+                           ed_str: &str,
+                           source: &str,
+                           positives: &[&str],
+                           negatives: &[&str]| {
             let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
             let tc_path = std::fmt::format(format_args!("{home}/{}", blaze_paths::home::TOOLCHAIN));
-            let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(tc_path.as_str().into())), "installed toolchain");
+            let tc = crate::must_ok(
+                Toolchain::open(&mut DirShelf::new(tc_path.as_str().into())),
+                "installed toolchain",
+            );
             let root_path = std::fmt::format(format_args!("/{crate_name}/src/main.rs"));
             let dir_path = std::fmt::format(format_args!("/{crate_name}/"));
             let files = [(root_path.as_str().into(), source.into())];
-            let edition = crate::must_ok(edition::PackageEdition::of_manifest(ed_str), "valid edition");
+            let edition =
+                crate::must_ok(edition::PackageEdition::of_manifest(ed_str), "valid edition");
             let user = UserCrate {
                 name: crate_name,
                 dir: dir_path.as_str(),
@@ -7861,7 +9273,8 @@ fn main() {}
                     .iter()
                     .find_map(|&(body, _)| {
                         let BodyRef::Free(key) = body else { return None };
-                        (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
+                        (names.item_text(key).and_then(|item| item.name) == Some(name))
+                            .then_some(body)
                     })
                     .unwrap_or_else(|| panic!("missing fixture body {name}"))
             };
@@ -7910,10 +9323,7 @@ fn main() {}
                 "if_and_mut_ok_2021",
                 "lazy_or_mut_ok_2021",
             ],
-            &[
-                "if_let_scrutinee_temp_bad_2021",
-                "if_let_local_guard_in_then_bad_2021",
-            ],
+            &["if_let_scrutinee_temp_bad_2021", "if_let_local_guard_in_then_bad_2021"],
         );
     }
 }
@@ -8095,7 +9505,11 @@ fn crc_for_loop_ok() -> u32 {
             root: "/cval/src/lib.rs",
             shown_from: "/cval/",
             edition: Edition::E2024,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2024), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2024),
+                proc_macro: false,
+            },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -8107,7 +9521,16 @@ fn crc_for_loop_ok() -> u32 {
     fn callee_value_workspace_patterns_end_to_end() {
         let scope_storage = blaze_scope::resolve::ScopeStorage::default();
         let frame = crate::front2::locals::LocalSources::default();
-        let names = crate::must_ok(resolve_crates(&[input()], Sysroot::default(), &OneFile(SOURCE), &Serial, &scope_storage), "resolve");
+        let names = crate::must_ok(
+            resolve_crates(
+                &[input()],
+                Sysroot::default(),
+                &OneFile(SOURCE),
+                &Serial,
+                &scope_storage,
+            ),
+            "resolve",
+        );
         let sources = [SourceFile { path: "src/lib.rs", text: SOURCE }];
         let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
         let bodies = world.bodies();
@@ -8116,12 +9539,15 @@ fn crc_for_loop_ok() -> u32 {
                 .iter()
                 .find_map(|&(body, _)| {
                     let BodyRef::Free(key) = body else { return None };
-                    (names.item_text(key).and_then(|item| item.name) == Some(fn_name)).then_some(body)
+                    (names.item_text(key).and_then(|item| item.name) == Some(fn_name))
+                        .then_some(body)
                 })
                 .unwrap_or_else(|| panic!("missing fixture fn {fn_name}"))
         };
 
-        for name in ["ambient_pick_ok", "isel_static_arg_ok", "shapes_written_ok", "crc_for_loop_ok"] {
+        for name in
+            ["ambient_pick_ok", "isel_static_arg_ok", "shapes_written_ok", "crc_for_loop_ok"]
+        {
             let (types, borrows) = world.check_borrows(item(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
@@ -8131,7 +9557,10 @@ fn crc_for_loop_ok() -> u32 {
             let (types, borrows) = world.check_borrows(item(bad));
             assert!(types.is_clean(), "{bad} types: {types:?}");
             assert!(borrows.refused.is_none(), "{bad} must not refuse: {borrows:?}");
-            assert!(!borrows.findings.is_empty(), "{bad} must report a borrow/lifetime error: {borrows:?}");
+            assert!(
+                !borrows.findings.is_empty(),
+                "{bad} must report a borrow/lifetime error: {borrows:?}"
+            );
         }
     }
 }
@@ -8407,7 +9836,10 @@ fn main() {}
             let (types, bad) = world.check_borrows(free(name));
             assert!(types.is_clean(), "{name} types: {types:?}");
             assert!(
-                matches!(bad.refused, Some(BorrowRefused::RegionsUnread { unlaid: Some(Unlaid::ObjectDefault), .. })),
+                matches!(
+                    bad.refused,
+                    Some(BorrowRefused::RegionsUnread { unlaid: Some(Unlaid::ObjectDefault), .. })
+                ),
                 "{name} must refuse with Unlaid::ObjectDefault, got: {bad:?}"
             );
         }
@@ -8430,7 +9862,7 @@ mod opaque_output_free_regions_tests {
 
     impl core::fmt::Write for ShowBuffer<'_> {
         fn write_str(&mut self, text: &str) -> core::fmt::Result {
-            { 
+            {
                 self.0.push_str(text);
             }
             Ok(())
@@ -8519,8 +9951,13 @@ impl<'a> Inputs<'a> {
 fn main() {}
 "#;
 
-    pub(super) fn with_single_file_world<F>(name: &'static str, dir: &'static str, root: &'static str, source: &'static str, f: F)
-    where
+    pub(super) fn with_single_file_world<F>(
+        name: &'static str,
+        dir: &'static str,
+        root: &'static str,
+        source: &'static str,
+        f: F,
+    ) where
         F: for<'n> FnOnce(&'n crate::front2::Names<'n>, &mut ProjectWorld<'n>),
     {
         let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
@@ -8528,7 +9965,14 @@ fn main() {}
         let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(shelf)), "installed toolchain");
         let files = [(root.to_string(), source.to_string())];
         let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-        let user = UserCrate { name, dir, root, files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name,
+            dir,
+            root,
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let frame = crate::front2::locals::LocalSources::default();
         let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
         let crates = inputs.crates();
@@ -8540,39 +9984,56 @@ fn main() {}
 
     #[test]
     fn an_opaque_output_relates_free_regions_only() {
-        with_single_file_world("opaque_free", "/opaque_free/", "/opaque_free/src/main.rs", SOURCE, |_names, world| { let alloc = ::std::alloc::Global;
-            let bodies = world.bodies();
-            let member = |method: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(body, _)| {
-                        let BodyRef::Member { name, .. } = body else { return None };
-                        (name == method).then_some(body)
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture method {method}"))
-            };
-            // Positives: Rust accepts each. A failure prints the flows the check ran over (which
-            // origin pair it could not prove: the deciding output if the cause is another).
-            for name in ["plain_iter", "dyn_capture_iter", "dyn_returned", "granted_where", "granted_implied"] {
-                let mut shown = std::string::String::new();
-                let (types, borrows) = world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown, alloc));
-                assert!(types.is_clean(), "{name} types: {types:?}");
-                assert!(borrows.is_clean(), "{name} borrows: {borrows:?}\n{}", shown.as_str());
-            }
-            // Negatives: rustc rejects each (`+ 'static` / `+ 'b` over a `'s` hidden type or future; E0700 for `'o`).
-            for name in [
-                "static_bound_bad",
-                "nested_static_bound_bad",
-                "other_lt_bound_bad",
-                "future_static_bound_bad",
-                "uncaptured_bad",
-            ] {
-                let (types, bad) = world.check_borrows(member(name));
-                assert!(types.is_clean(), "{name} types: {types:?}");
-                assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
-                assert!(!bad.findings.is_empty(), "{name} must report a lifetime error: {bad:?}");
-            }
-        });
+        with_single_file_world(
+            "opaque_free",
+            "/opaque_free/",
+            "/opaque_free/src/main.rs",
+            SOURCE,
+            |_names, world| {
+                let alloc = ::std::alloc::Global;
+                let bodies = world.bodies();
+                let member = |method: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(body, _)| {
+                            let BodyRef::Member { name, .. } = body else { return None };
+                            (name == method).then_some(body)
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture method {method}"))
+                };
+                // Positives: Rust accepts each. A failure prints the flows the check ran over (which
+                // origin pair it could not prove: the deciding output if the cause is another).
+                for name in [
+                    "plain_iter",
+                    "dyn_capture_iter",
+                    "dyn_returned",
+                    "granted_where",
+                    "granted_implied",
+                ] {
+                    let mut shown = std::string::String::new();
+                    let (types, borrows) =
+                        world.check_borrows_shown(member(name), &mut ShowBuffer(&mut shown, alloc));
+                    assert!(types.is_clean(), "{name} types: {types:?}");
+                    assert!(borrows.is_clean(), "{name} borrows: {borrows:?}\n{}", shown.as_str());
+                }
+                // Negatives: rustc rejects each (`+ 'static` / `+ 'b` over a `'s` hidden type or future; E0700 for `'o`).
+                for name in [
+                    "static_bound_bad",
+                    "nested_static_bound_bad",
+                    "other_lt_bound_bad",
+                    "future_static_bound_bad",
+                    "uncaptured_bad",
+                ] {
+                    let (types, bad) = world.check_borrows(member(name));
+                    assert!(types.is_clean(), "{name} types: {types:?}");
+                    assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
+                    assert!(
+                        !bad.findings.is_empty(),
+                        "{name} must report a lifetime error: {bad:?}"
+                    );
+                }
+            },
+        );
     }
 }
 
@@ -8611,25 +10072,44 @@ pub fn escape<'b>(writes: &[Write], one: &'b SegmentRef) -> Option<&'b [u8]> {
 pub fn stale<'b>(write: &'b Write<'_>) -> &'b [u8] { bytes_of(write) }
 fn main() {}
 "#;
-    with_single_file_world("write_args", "/write_args/", "/write_args/src/main.rs", SOURCE, |names, world| {
-        let bodies = world.bodies();
-        let item = |name: &str| {
-            bodies.iter().find_map(|&(body, _)| {
-                let BodyRef::Free(key) = body else { return None };
-                (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
-            }).unwrap_or_else(|| panic!("missing fixture fn {name}"))
-        };
-        for name in ["bytes_of", "segment", "same_writes", "borrowed"] {
-            let (types, borrows) = world.check_borrows(item(name));
-            assert!(types.is_clean(), "{name} types: {types:?}");
-            assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
-        }
-        let (types, bad) = world.check_borrows(item("escape"));
-        assert!(types.is_clean(), "{types:?}");
-        assert!(bad.refused.is_none() && !bad.findings.is_empty(), "the result borrows writes, not one: {bad:?}");
-        let (_, stale) = world.check_borrows(item("stale"));
-        assert!(matches!(stale.refused, Some(BorrowRefused::RegionsUnread { unlaid: Some(Unlaid::LifetimeArgs), .. })), "{stale:?}");
-    });
+    with_single_file_world(
+        "write_args",
+        "/write_args/",
+        "/write_args/src/main.rs",
+        SOURCE,
+        |names, world| {
+            let bodies = world.bodies();
+            let item = |name: &str| {
+                bodies
+                    .iter()
+                    .find_map(|&(body, _)| {
+                        let BodyRef::Free(key) = body else { return None };
+                        (names.item_text(key).and_then(|item| item.name) == Some(name))
+                            .then_some(body)
+                    })
+                    .unwrap_or_else(|| panic!("missing fixture fn {name}"))
+            };
+            for name in ["bytes_of", "segment", "same_writes", "borrowed"] {
+                let (types, borrows) = world.check_borrows(item(name));
+                assert!(types.is_clean(), "{name} types: {types:?}");
+                assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
+            }
+            let (types, bad) = world.check_borrows(item("escape"));
+            assert!(types.is_clean(), "{types:?}");
+            assert!(
+                bad.refused.is_none() && !bad.findings.is_empty(),
+                "the result borrows writes, not one: {bad:?}"
+            );
+            let (_, stale) = world.check_borrows(item("stale"));
+            assert!(
+                matches!(
+                    stale.refused,
+                    Some(BorrowRefused::RegionsUnread { unlaid: Some(Unlaid::LifetimeArgs), .. })
+                ),
+                "{stale:?}"
+            );
+        },
+    );
 }
 
 #[cfg(test)]
@@ -8734,42 +10214,51 @@ fn main() {}
 
     #[test]
     fn verified_text_and_between_as_do_not_refuse_bound() {
-        with_single_file_world("verified_bound", "/verified_bound/", "/verified_bound/src/main.rs", SOURCE, |names, world| {
-            let bodies = world.bodies();
-            let free = |name: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(body, _)| {
-                        let BodyRef::Free(key) = body else { return None };
-                        (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture body {name}"))
-            };
-            let member = |method: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(body, _)| {
-                        let BodyRef::Member { name, .. } = body else { return None };
-                        (name == method).then_some(body)
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture method {method}"))
-            };
+        with_single_file_world(
+            "verified_bound",
+            "/verified_bound/",
+            "/verified_bound/src/main.rs",
+            SOURCE,
+            |names, world| {
+                let bodies = world.bodies();
+                let free = |name: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(body, _)| {
+                            let BodyRef::Free(key) = body else { return None };
+                            (names.item_text(key).and_then(|item| item.name) == Some(name))
+                                .then_some(body)
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture body {name}"))
+                };
+                let member = |method: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(body, _)| {
+                            let BodyRef::Member { name, .. } = body else { return None };
+                            (name == method).then_some(body)
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture method {method}"))
+                };
 
-            for body in [member("between_as"), free("copy_text_ok"), free("copy_slice_ok")] {
-                let (types, borrows) = world.check_borrows(body);
-                assert!(types.is_clean(), "{body:?} types: {types:?}");
-                assert!(borrows.is_clean(), "{body:?} borrows: {borrows:?}");
-            }
+                for body in [member("between_as"), free("copy_text_ok"), free("copy_slice_ok")] {
+                    let (types, borrows) = world.check_borrows(body);
+                    assert!(types.is_clean(), "{body:?} types: {types:?}");
+                    assert!(borrows.is_clean(), "{body:?} borrows: {borrows:?}");
+                }
 
-            // Negative controls: `#[derive(Copy)]` on `Slice<T, O>` requires `T: Copy`, and an
-            // associated type without a `Copy` bound (`NonCopyAssocOffset::Len`) is NOT `Copy`!
-            for name in ["copy_slice_non_copy_bad", "copy_generic_t_bad", "copy_non_copy_assoc_bad"] {
-                let (types, bad) = world.check_borrows(free(name));
-                assert!(types.is_clean(), "{name} types: {types:?}");
-                assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
-                assert!(!bad.findings.is_empty(), "{name} must report move error: {bad:?}");
-            }
-        });
+                // Negative controls: `#[derive(Copy)]` on `Slice<T, O>` requires `T: Copy`, and an
+                // associated type without a `Copy` bound (`NonCopyAssocOffset::Len`) is NOT `Copy`!
+                for name in
+                    ["copy_slice_non_copy_bad", "copy_generic_t_bad", "copy_non_copy_assoc_bad"]
+                {
+                    let (types, bad) = world.check_borrows(free(name));
+                    assert!(types.is_clean(), "{name} types: {types:?}");
+                    assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
+                    assert!(!bad.findings.is_empty(), "{name} must report move error: {bad:?}");
+                }
+            },
+        );
     }
 }
 
@@ -8908,46 +10397,53 @@ fn main() {}
 
     #[test]
     fn miniz_oxide_guard_and_typenum_where_adt_copy() {
-        with_single_file_world("top100_w19c", "/top100_w19c/", "/top100_w19c/src/main.rs", SOURCE, |names, world| {
-            let bodies = world.bodies();
-            let free = |name: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(body, _)| {
-                        let BodyRef::Free(key) = body else { return None };
-                        (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture body {name}"))
-            };
+        with_single_file_world(
+            "top100_w19c",
+            "/top100_w19c/",
+            "/top100_w19c/src/main.rs",
+            SOURCE,
+            |names, world| {
+                let bodies = world.bodies();
+                let free = |name: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(body, _)| {
+                            let BodyRef::Free(key) = body else { return None };
+                            (names.item_text(key).and_then(|item| item.name) == Some(name))
+                                .then_some(body)
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture body {name}"))
+                };
 
-            for name in [
-                "miniz_ref_mut_guard_ok",
-                "ref_mut_whole_guard_ok",
-                "typenum_where_adt_copy_ok",
-                "typenum_where_adt_supertrait_copy_ok",
-                "typenum_where_plus_concrete_ok",
-            ] {
-                let (types, borrows) = world.check_borrows(free(name));
-                assert!(types.is_clean(), "{name} types: {types:?}");
-                assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
-            }
+                for name in [
+                    "miniz_ref_mut_guard_ok",
+                    "ref_mut_whole_guard_ok",
+                    "typenum_where_adt_copy_ok",
+                    "typenum_where_adt_supertrait_copy_ok",
+                    "typenum_where_plus_concrete_ok",
+                ] {
+                    let (types, borrows) = world.check_borrows(free(name));
+                    assert!(types.is_clean(), "{name} types: {types:?}");
+                    assert!(borrows.is_clean(), "{name} borrows: {borrows:?}");
+                }
 
-            for (name, expect_code) in [
-                ("guard_mutates_scrutinee_bad", "E0506"),
-                ("switch_while_mut_borrowed_bad", "E0503"),
-                ("typenum_unrelated_generic_bad", "E0507"),
-                ("typenum_concrete_non_copy_bad", "E0507"),
-            ] {
-                let (types, bad) = world.check_borrows(free(name));
-                assert!(types.is_clean(), "{name} types: {types:?}");
-                assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
-                assert!(
-                    bad.findings.iter().any(|f| f.code == expect_code),
-                    "{name} must report {expect_code}: {:?}",
-                    bad.findings
-                );
-            }
-        });
+                for (name, expect_code) in [
+                    ("guard_mutates_scrutinee_bad", "E0506"),
+                    ("switch_while_mut_borrowed_bad", "E0503"),
+                    ("typenum_unrelated_generic_bad", "E0507"),
+                    ("typenum_concrete_non_copy_bad", "E0507"),
+                ] {
+                    let (types, bad) = world.check_borrows(free(name));
+                    assert!(types.is_clean(), "{name} types: {types:?}");
+                    assert!(bad.refused.is_none(), "{name} refused: {bad:?}");
+                    assert!(
+                        bad.findings.iter().any(|f| f.code == expect_code),
+                        "{name} must report {expect_code}: {:?}",
+                        bad.findings
+                    );
+                }
+            },
+        );
     }
 }
 
@@ -9051,41 +10547,48 @@ fn main() {}
 
     #[test]
     fn typenum_array_size_bucket_skips_non_matching_default_scans() {
-        with_single_file_world("w22d_inst_drop", "/w22d_inst_drop/", "/w22d_inst_drop/src/main.rs", SOURCE, |names, world| {
-            let bodies = world.bodies();
-            let free = |name: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(body, _)| {
-                        let BodyRef::Free(key) = body else { return None };
-                        (names.item_text(key).and_then(|item| item.name) == Some(name)).then_some(body)
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture body {name}"))
-            };
+        with_single_file_world(
+            "w22d_inst_drop",
+            "/w22d_inst_drop/",
+            "/w22d_inst_drop/src/main.rs",
+            SOURCE,
+            |names, world| {
+                let bodies = world.bodies();
+                let free = |name: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(body, _)| {
+                            let BodyRef::Free(key) = body else { return None };
+                            (names.item_text(key).and_then(|item| item.name) == Some(name))
+                                .then_some(body)
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture body {name}"))
+                };
 
-            NO_DEFAULT_SCANS.set(0);
-            let (types, borrows) = world.check_borrows(free("copy_array_u8_u24_ok"));
-            let scans = NO_DEFAULT_SCANS.get();
-            assert!(types.is_clean(), "copy_array_u8_u24_ok types: {types:?}");
-            assert!(borrows.is_clean(), "copy_array_u8_u24_ok borrows: {borrows:?}");
-            // Out of 32 `impl ArraySize for U0..U31` candidates in the `Shape::Adt(UInt)` bucket,
-            // only matched impls (`Copy` for `Array` + `ArraySize` for `U24` + array `Copy`) may
-            // invoke `compute_impl_has_no_default`; before this fix all 32+ impls were re-parsed.
-            assert!(
-                scans <= 8,
-                "InstDropEval must not re-parse non-matching bucket candidates (got {scans} default scans across 32 ArraySize impls)"
-            );
+                NO_DEFAULT_SCANS.set(0);
+                let (types, borrows) = world.check_borrows(free("copy_array_u8_u24_ok"));
+                let scans = NO_DEFAULT_SCANS.get();
+                assert!(types.is_clean(), "copy_array_u8_u24_ok types: {types:?}");
+                assert!(borrows.is_clean(), "copy_array_u8_u24_ok borrows: {borrows:?}");
+                // Out of 32 `impl ArraySize for U0..U31` candidates in the `Shape::Adt(UInt)` bucket,
+                // only matched impls (`Copy` for `Array` + `ArraySize` for `U24` + array `Copy`) may
+                // invoke `compute_impl_has_no_default`; before this fix all 32+ impls were re-parsed.
+                assert!(
+                    scans <= 8,
+                    "InstDropEval must not re-parse non-matching bucket candidates (got {scans} default scans across 32 ArraySize impls)"
+                );
 
-            // Negative soundness control: moving out of `&Array<NonCopy, U24>` MUST still report E0507.
-            let (types_bad, bad) = world.check_borrows(free("move_non_copy_array_bad"));
-            assert!(types_bad.is_clean(), "move_non_copy_array_bad types: {types_bad:?}");
-            assert!(bad.refused.is_none(), "move_non_copy_array_bad refused: {bad:?}");
-            assert!(
-                bad.findings.iter().any(|f| f.code == "E0507"),
-                "move_non_copy_array_bad must report E0507: {:?}",
-                bad.findings
-            );
-        });
+                // Negative soundness control: moving out of `&Array<NonCopy, U24>` MUST still report E0507.
+                let (types_bad, bad) = world.check_borrows(free("move_non_copy_array_bad"));
+                assert!(types_bad.is_clean(), "move_non_copy_array_bad types: {types_bad:?}");
+                assert!(bad.refused.is_none(), "move_non_copy_array_bad refused: {bad:?}");
+                assert!(
+                    bad.findings.iter().any(|f| f.code == "E0507"),
+                    "move_non_copy_array_bad must report E0507: {:?}",
+                    bad.findings
+                );
+            },
+        );
     }
 }
 
@@ -9273,56 +10776,71 @@ fn main() {}
 
     #[test]
     fn wave26c_top1k_front2_borrowck_classes() {
-        with_single_file_world("w26c_top1k", "/w26c_top1k/", "/w26c_top1k/src/main.rs", SOURCE, |names, world| {
-            let bodies = world.bodies();
-            let by_name = |name: &str| {
-                bodies
-                    .iter()
-                    .find_map(|&(body, _)| match body {
-                        BodyRef::Free(k) => (names.item_text(k).and_then(|item| item.name) == Some(name)).then_some(body),
-                        BodyRef::Member { is_trait: false, name: mname, .. } => (mname == name).then_some(body),
-                        BodyRef::Member { is_trait: true, .. } => None,
-                    })
-                    .unwrap_or_else(|| panic!("missing fixture body {name}"))
-            };
+        with_single_file_world(
+            "w26c_top1k",
+            "/w26c_top1k/",
+            "/w26c_top1k/src/main.rs",
+            SOURCE,
+            |names, world| {
+                let bodies = world.bodies();
+                let by_name = |name: &str| {
+                    bodies
+                        .iter()
+                        .find_map(|&(body, _)| match body {
+                            BodyRef::Free(k) => (names.item_text(k).and_then(|item| item.name)
+                                == Some(name))
+                            .then_some(body),
+                            BodyRef::Member { is_trait: false, name: mname, .. } => {
+                                (mname == name).then_some(body)
+                            }
+                            BodyRef::Member { is_trait: true, .. } => None,
+                        })
+                        .unwrap_or_else(|| panic!("missing fixture body {name}"))
+                };
 
-            // Positive cases across Fixes A, B, C, E, G:
-            for name in [
-                "invoke",
-                "run_ok",
-                "defaulted_rhs_self_ok",
-                "defaulted_from_param_ok",
-                "adt_self_field_ok",
-                "raw_try_macro_ok",
-                "curve_assoc_copy_ok",
-            ] {
-                let (types, borrows) = world.check_borrows(by_name(name));
-                assert!(types.is_clean(), "POSITIVE {name} types: {types:?}");
-                assert!(borrows.is_clean(), "POSITIVE {name} borrows: {borrows:?}");
-            }
+                // Positive cases across Fixes A, B, C, E, G:
+                for name in [
+                    "invoke",
+                    "run_ok",
+                    "defaulted_rhs_self_ok",
+                    "defaulted_from_param_ok",
+                    "adt_self_field_ok",
+                    "raw_try_macro_ok",
+                    "curve_assoc_copy_ok",
+                ] {
+                    let (types, borrows) = world.check_borrows(by_name(name));
+                    assert!(types.is_clean(), "POSITIVE {name} types: {types:?}");
+                    assert!(borrows.is_clean(), "POSITIVE {name} borrows: {borrows:?}");
+                }
 
-            // Negative lifetime soundness controls (Fixes A, B, C):
-            for name in ["hrtb_arg_bad", "defaulted_rhs_self_bad", "defaulted_from_param_bad", "adt_self_field_bad"] {
-                let (types, bad) = world.check_borrows(by_name(name));
-                assert!(types.is_clean(), "NEGATIVE {name} types: {types:?}");
-                assert!(bad.refused.is_none(), "NEGATIVE {name} refused: {bad:?}");
-                assert!(
-                    !bad.findings.is_empty(),
-                    "NEGATIVE {name} must report a borrow/lifetime error, got clean"
-                );
-            }
+                // Negative lifetime soundness controls (Fixes A, B, C):
+                for name in [
+                    "hrtb_arg_bad",
+                    "defaulted_rhs_self_bad",
+                    "defaulted_from_param_bad",
+                    "adt_self_field_bad",
+                ] {
+                    let (types, bad) = world.check_borrows(by_name(name));
+                    assert!(types.is_clean(), "NEGATIVE {name} types: {types:?}");
+                    assert!(bad.refused.is_none(), "NEGATIVE {name} refused: {bad:?}");
+                    assert!(
+                        !bad.findings.is_empty(),
+                        "NEGATIVE {name} must report a borrow/lifetime error, got clean"
+                    );
+                }
 
-            // Negative Copy soundness controls (Fix G):
-            for name in ["curve_assoc_copy_missing_bound_bad", "curve_assoc_copy_unsized_bad"] {
-                let (types, bad) = world.check_borrows(by_name(name));
-                assert!(types.is_clean(), "NEGATIVE {name} types: {types:?}");
-                assert!(bad.refused.is_none(), "NEGATIVE {name} refused: {bad:?}");
-                assert!(
-                    bad.findings.iter().any(|f| f.code == "E0507"),
-                    "NEGATIVE {name} must report E0507, got {:?}",
-                    bad.findings
-                );
-            }
-        });
+                // Negative Copy soundness controls (Fix G):
+                for name in ["curve_assoc_copy_missing_bound_bad", "curve_assoc_copy_unsized_bad"] {
+                    let (types, bad) = world.check_borrows(by_name(name));
+                    assert!(types.is_clean(), "NEGATIVE {name} types: {types:?}");
+                    assert!(bad.refused.is_none(), "NEGATIVE {name} refused: {bad:?}");
+                    assert!(
+                        bad.findings.iter().any(|f| f.code == "E0507"),
+                        "NEGATIVE {name} must report E0507, got {:?}",
+                        bad.findings
+                    );
+                }
+            },
+        );
     }
 }

@@ -10,22 +10,22 @@
 //! - depth: 100,000 nested parentheses and 100,000 nested binary operators check without
 //!   growing the native stack.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use blaze_sim::{Broke, Config, Ended, Origin, Tape, Verdict};
 use std::format;
-use alloc::string::String;
 
 use crate::body::{BinOp, BindAnn, BodyView, Expr, IntSuffix, Lit, Pat, Stmt};
 use crate::columns::Checked;
 use crate::error::CheckError;
 use crate::fixture::ordinal;
 use crate::ids::{Edition, ExprId, IntTy, ItemKey, List, Name, PatId, Range, ScopeId, StmtId};
+use crate::infer::InferCtx;
 use crate::machine::{Machine, Plant};
 use crate::portable::PTys;
-use crate::infer::InferCtx;
 use crate::toy::{FieldTy, ToyStruct, ToyWorld, struct_key};
-use crate::world::{HolePlant, Needs, Question, ReadList, Reads};
 use crate::ty::TypeCtx;
+use crate::world::{HolePlant, Needs, Question, ReadList, Reads};
 use crate::{Outcome, check_with};
 
 #[track_caller]
@@ -60,12 +60,18 @@ pub(crate) fn control<P: Copy, O: blaze_sim::Outcome>(
 ) {
     blaze_sim::check(config.clone(), |tape| run(tape, clean));
     let verdict = blaze_sim::search(config, |tape| match run(tape, plant).ended() {
-        Ended::Failed(failure) if failure.origin != Origin::Oracle => Err(Broke::Harness(failure.text)),
-        Ended::Failed(failure) if failure.text.contains(expected) => Err(Broke::Oracle(failure.text)),
+        Ended::Failed(failure) if failure.origin != Origin::Oracle => {
+            Err(Broke::Harness(failure.text))
+        }
+        Ended::Failed(failure) if failure.text.contains(expected) => {
+            Err(Broke::Oracle(failure.text))
+        }
         _ => Ok(()),
     });
-    assert!(matches!(&verdict, Verdict::Failed(case) if case.failure.origin == Origin::Oracle),
-        "expected oracle failure containing {expected:?}, got {verdict:?}");
+    assert!(
+        matches!(&verdict, Verdict::Failed(case) if case.failure.origin == Origin::Oracle),
+        "expected oracle failure containing {expected:?}, got {verdict:?}"
+    );
 }
 
 /// A body under construction: owned columns a `BodyView` borrows.
@@ -103,7 +109,12 @@ impl BodyBuf {
 
     fn bind(&mut self, name: u64) -> PatId {
         let at = ordinal(self.pats.len());
-        self.pats.push(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name(name), sub: None, ty: None });
+        self.pats.push(Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name(name),
+            sub: None,
+            ty: None,
+        });
         self.pat_ranges.push(Range { start: at, end: at + 1 });
         PatId(at)
     }
@@ -194,7 +205,9 @@ fn draw_case(tape: &Tape) -> Case {
                 0 => FieldTy::I32,
                 1 => FieldTy::U8,
                 2 => FieldTy::Bool,
-                _ => FieldTy::Struct(u32::try_from(tape.below(u64::from(i), "inner struct")).expect("bounded draw")),
+                _ => FieldTy::Struct(
+                    u32::try_from(tape.below(u64::from(i), "inner struct")).expect("bounded draw"),
+                ),
             };
             fields.push((field_name(j), ty));
         }
@@ -207,7 +220,8 @@ fn draw_case(tape: &Tape) -> Case {
     // Each binding and, for a struct-typed one, its struct.
     let mut locals: Vec<(PatId, Option<u32>)> = Vec::new();
     for k in 0..n_params {
-        let s = u32::try_from(tape.below(u64::from(n_structs), "param struct")).expect("bounded draw");
+        let s =
+            u32::try_from(tape.below(u64::from(n_structs), "param struct")).expect("bounded draw");
         params.push(FieldTy::Struct(s));
         let p = body.bind(u64::from(k));
         body.params.push(p);
@@ -262,10 +276,14 @@ fn draw_expr(
                 let j = u32::try_from(tape.below(4, "field")).expect("bounded draw");
                 base = body.expr(Expr::Field { base, name: field_name(j) });
                 at = at.and_then(|i| {
-                    structs[crate::u32_to_usize(i)].fields.iter().find(|(n, _)| *n == field_name(j)).and_then(|(_, t)| match *t {
-                        FieldTy::Struct(k) => Some(k),
-                        FieldTy::I32 | FieldTy::U8 | FieldTy::Bool => None,
-                    })
+                    structs[crate::u32_to_usize(i)]
+                        .fields
+                        .iter()
+                        .find(|(n, _)| *n == field_name(j))
+                        .and_then(|(_, t)| match *t {
+                            FieldTy::Struct(k) => Some(k),
+                            FieldTy::I32 | FieldTy::U8 | FieldTy::Bool => None,
+                        })
                 });
             }
             (base, at)
@@ -290,7 +308,12 @@ fn world(case: &Case) -> ToyWorld {
     }
 }
 
-fn run(case: &Case, w: &ToyWorld, hints: &Needs, plant: Plant) -> Result<Outcome<'static>, CheckError> {
+fn run(
+    case: &Case,
+    w: &ToyWorld,
+    hints: &Needs,
+    plant: Plant,
+) -> Result<Outcome<'static>, CheckError> {
     let mut ty = InferCtx::new();
     let body = case.body.view(w.owner, case.root);
     check_with(&body, w, &mut ty, hints, plant)
@@ -299,7 +322,9 @@ fn run(case: &Case, w: &ToyWorld, hints: &Needs, plant: Plant) -> Result<Outcome
 fn done(case: &Case, w: &ToyWorld, plant: Plant) -> Result<Checked<'static>, Broke> {
     match run(case, w, &Needs::new(), plant) {
         Ok(Outcome::Done(c)) => Ok(c),
-        Ok(Outcome::Need(n)) => Err(Broke::Harness(format!("a full world was missing {:?}", n.questions))),
+        Ok(Outcome::Need(n)) => {
+            Err(Broke::Harness(format!("a full world was missing {:?}", n.questions)))
+        }
         Err(e) => Err(Broke::Oracle(format!("the check failed: {e}"))),
     }
 }
@@ -345,11 +370,16 @@ fn an_answer_not_read_changes_nothing() {
     blaze_sim::check(Config::cases(300), |tape: &Tape| read_list_property(tape, Plant::None));
 }
 
-fn walked_result(case: &Case, world: &ToyWorld, plant: Plant) -> Result<(alloc::vec::Vec<crate::ty::TyView>, ReadList), Broke> {
+fn walked_result(
+    case: &Case,
+    world: &ToyWorld,
+    plant: Plant,
+) -> Result<(alloc::vec::Vec<crate::ty::TyView>, ReadList), Broke> {
     let mut ty = InferCtx::new();
     let reads = Reads::new_in(world);
-    let mut machine = Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant)
-        .map_err(|e| Broke::Harness(format!("start walk: {e:?}")))?;
+    let mut machine =
+        Machine::new_in(case.body.view(world.owner, case.root), reads, &mut ty, plant)
+            .map_err(|e| Broke::Harness(format!("start walk: {e:?}")))?;
     crate::walk(&mut machine, None).map_err(|e| Broke::Harness(format!("walk: {e:?}")))?;
     let mut types = alloc::vec::Vec::with_capacity(machine.expr_ty.len());
     for &expr_ty in machine.expr_ty.iter() {
@@ -374,7 +404,9 @@ fn walked_read_list_property(tape: &Tape, plant: Plant) -> Result<(), Broke> {
         changed.perturb(i);
         let (after, _) = walked_result(&case, &changed, plant)?;
         if before != after {
-            return Err(Broke::Oracle(format!("the read list missed struct {i}: changing it changed the walk")));
+            return Err(Broke::Oracle(format!(
+                "the read list missed struct {i}: changing it changed the walk"
+            )));
         }
     }
     Ok(())
@@ -382,11 +414,22 @@ fn walked_read_list_property(tape: &Tape, plant: Plant) -> Result<(), Broke> {
 
 #[test]
 fn the_oracle_catches_an_unrecorded_read() {
-    crate::tests::control(Config::cases(300), Plant::None, Plant::PeekFields, "read list missed", walked_read_list_property);
+    crate::tests::control(
+        Config::cases(300),
+        Plant::None,
+        Plant::PeekFields,
+        "read list missed",
+        walked_read_list_property,
+    );
 }
 
 /// `run` with a planted bug of the hole tests.
-fn run_holes(case: &Case, w: &ToyWorld, hints: &Needs, plant: HolePlant) -> Result<Outcome<'static>, CheckError> {
+fn run_holes(
+    case: &Case,
+    w: &ToyWorld,
+    hints: &Needs,
+    plant: HolePlant,
+) -> Result<Outcome<'static>, CheckError> {
     let mut ty = InferCtx::new();
     let body = case.body.view(w.owner, case.root);
     crate::check_hole_plant(&body, w, &mut ty, hints, plant)
@@ -402,13 +445,25 @@ fn a_need_then_reentry_equals_one_run() {
 /// hints (an earlier round's questions) into the read list.
 #[test]
 fn the_rounds_oracle_catches_an_earlier_read_kept() {
-    crate::tests::control(Config::cases(300), HolePlant::None, HolePlant::KeepEarlierReads, "re-entry differs", reentry_property);
+    crate::tests::control(
+        Config::cases(300),
+        HolePlant::None,
+        HolePlant::KeepEarlierReads,
+        "re-entry differs",
+        reentry_property,
+    );
 }
 
 /// A run that met a hole makes no result. Its control makes a result from the stand-ins.
 #[test]
 fn the_rounds_oracle_catches_an_answer_through_a_hole() {
-    crate::tests::control(Config::cases(300), HolePlant::None, HolePlant::AnswerThroughHoles, "re-entry differs", reentry_property);
+    crate::tests::control(
+        Config::cases(300),
+        HolePlant::None,
+        HolePlant::AnswerThroughHoles,
+        "re-entry differs",
+        reentry_property,
+    );
 }
 
 fn reentry_property(tape: &Tape, plant: HolePlant) -> Result<(), Broke> {
@@ -429,13 +484,18 @@ fn reentry_property(tape: &Tape, plant: HolePlant) -> Result<(), Broke> {
                     return if c == full {
                         Ok(())
                     } else {
-                        Err(Broke::Oracle(format!("re-entry differs from one run:\n{full:?}\n{c:?}")))
+                        Err(Broke::Oracle(format!(
+                            "re-entry differs from one run:\n{full:?}\n{c:?}"
+                        )))
                     };
                 }
                 Ok(Outcome::Need(n)) => {
                     let missed = n.missing.iter().filter(|q| w.missing.contains(q)).count();
                     if missed == 0 {
-                        return Err(Broke::Oracle(format!("a need named nothing missing: {:?}", n.questions)));
+                        return Err(Broke::Oracle(format!(
+                            "a need named nothing missing: {:?}",
+                            n.questions
+                        )));
                     }
                     let mut kept = Vec::new();
                     for &q in w.missing.iter() {
@@ -488,7 +548,11 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
     };
     match o {
         Outcome::Done(c) if c == full => {}
-        Outcome::Done(_) | Outcome::Need(_) => return Err(Broke::Oracle(String::from("the logged run's outcome differs from the unlogged one"))),
+        Outcome::Done(_) | Outcome::Need(_) => {
+            return Err(Broke::Oracle(String::from(
+                "the logged run's outcome differs from the unlogged one",
+            )));
+        }
     }
     if log.asks.iter().any(|a| a.missing) {
         return Err(Broke::Oracle(String::from("a full world's log has a missing ask")));
@@ -520,7 +584,8 @@ fn restarts_property(tape: &Tape, hints_mode: Hints) -> Result<(), Broke> {
             Ok(Outcome::Need(n)) => {
                 // The control loses the fetches of as many rounds as the bound allows: the next
                 // round past them still misses, so the bound is exceeded.
-                let lose = matches!(hints_mode, Hints::LoseFirstFetch) && entries <= predicted.entries;
+                let lose =
+                    matches!(hints_mode, Hints::LoseFirstFetch) && entries <= predicted.entries;
                 let mut kept = Vec::new();
                 for &q in w.missing.iter() {
                     if !n.questions.contains(&q) || lose {
@@ -580,14 +645,15 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
         Err(e) => panic!("{e:?}"),
     };
     // Every undoable write a rule makes, then the variable's binding.
-    let write = |m: &mut Machine<'_, '_, '_, ToyWorld, InferCtx<'static>>| -> Result<Option<()>, Stop> {
-        m.diag(DiagCode::Mismatch, At::Body, crate::diag::About::found(var));
-        let n = m.fresh_int()?;
-        let unit = m.common.unit;
-        m.ty.register(Obligation { goal: Goal::WellFormed(unit), cause: Cause::Body })?;
-        m.unify(var, n)?;
-        Ok(Some(()))
-    };
+    let write =
+        |m: &mut Machine<'_, '_, '_, ToyWorld, InferCtx<'static>>| -> Result<Option<()>, Stop> {
+            m.diag(DiagCode::Mismatch, At::Body, crate::diag::About::found(var));
+            let n = m.fresh_int()?;
+            let unit = m.common.unit;
+            m.ty.register(Obligation { goal: Goal::WellFormed(unit), cause: Cause::Body })?;
+            m.unify(var, n)?;
+            Ok(Some(()))
+        };
     let before = (m.diags.len(), m.errors, m.numeric.len(), m.ty.pending_len());
     let left = |m: &mut Machine<'_, '_, '_, ToyWorld, InferCtx<'static>>| {
         // `var` is bound to `n`, itself an unbound integer variable, so "bound" is "resolves
@@ -598,14 +664,22 @@ fn a_rolled_back_snapshot_leaves_nothing_behind() {
 
     let probed = m.probe(|m| write(m));
     assert!(matches!(probed, Ok(Some(()))));
-    assert_eq!(left(&mut m), (before.0, before.1, before.2, before.3, false), "a probe left a write behind");
+    assert_eq!(
+        left(&mut m),
+        (before.0, before.1, before.2, before.3, false),
+        "a probe left a write behind"
+    );
 
     let failed: Result<Option<()>, Stop> = m.commit_if(|m| {
         write(m)?;
         Ok(None)
     });
     assert!(matches!(failed, Ok(None)));
-    assert_eq!(left(&mut m), (before.0, before.1, before.2, before.3, false), "a failed commit_if left a write behind");
+    assert_eq!(
+        left(&mut m),
+        (before.0, before.1, before.2, before.3, false),
+        "a failed commit_if left a write behind"
+    );
 
     let kept = m.commit_if(|m| write(m));
     assert!(matches!(kept, Ok(Some(()))));
@@ -650,7 +724,10 @@ fn a_diagnostic_with_no_place_is_an_internal_error() {
         Err(CheckError::DiagWithoutPlace { code: DiagCode::Unsatisfied, name: None }) => {}
         other => panic!("an E0277 with an empty range passed: {other:?}"),
     }
-    assert!(matches!(outcome(DiagCode::MissingLangItem), Ok(1)), "a whole-item finding was refused");
+    assert!(
+        matches!(outcome(DiagCode::MissingLangItem), Ok(1)),
+        "a whole-item finding was refused"
+    );
 }
 
 /// A body of `depth` nested nodes made by `wrap` around an integer literal.
@@ -711,7 +788,11 @@ fn five_fields() -> Case {
     let start = ordinal(body.stmt_lists.len());
     body.stmt_lists.extend_from_slice(&stmt_ids);
     let tail = Some(body.expr(Expr::Lit(Lit::Int(None))));
-    let root = body.expr(Expr::Block { stmts: List { start, len: ordinal(stmt_ids.len()) }, tail, scope: ScopeId(0) });
+    let root = body.expr(Expr::Block {
+        stmts: List { start, len: ordinal(stmt_ids.len()) },
+        tail,
+        scope: ScopeId(0),
+    });
     Case { structs, params, body, root }
 }
 
@@ -725,7 +806,11 @@ fn five_withheld(case: &Case) -> ToyWorld {
 }
 
 /// Runs `case` over `w` until it is done, fetching each round's missing records; the rounds.
-fn rounds_to_done(case: &Case, w: &mut ToyWorld, plant: Plant) -> Result<(Checked<'static>, u32), String> {
+fn rounds_to_done(
+    case: &Case,
+    w: &mut ToyWorld,
+    plant: Plant,
+) -> Result<(Checked<'static>, u32), String> {
     let mut hints = Needs::new();
     for round in 1..=8u32 {
         match run(case, w, &hints, plant) {
@@ -734,7 +819,10 @@ fn rounds_to_done(case: &Case, w: &mut ToyWorld, plant: Plant) -> Result<(Checke
                 let before = w.missing.len();
                 w.missing.retain(|q| !n.questions.contains(q));
                 if w.missing.len() == before {
-                    return Err(format!("round {round} needed nothing withheld: {:?}", n.questions));
+                    return Err(format!(
+                        "round {round} needed nothing withheld: {:?}",
+                        n.questions
+                    ));
                 }
                 hints = n;
             }
@@ -750,7 +838,9 @@ fn five_missing_records_come_back_in_one_round() {
     let w = five_withheld(&case);
     let n = match run(&case, &w, &Needs::new(), Plant::None) {
         Ok(Outcome::Need(n)) => n,
-        Ok(Outcome::Done(c)) => panic!("a check over a world missing five records made a result: {c:?}"),
+        Ok(Outcome::Done(c)) => {
+            panic!("a check over a world missing five records made a result: {c:?}")
+        }
         Err(e) => panic!("the first round failed: {e}"),
     };
     let named: Vec<Question> = {
@@ -758,9 +848,19 @@ fn five_missing_records_come_back_in_one_round() {
         v.extend(n.questions.iter().copied().filter(|q| w.missing.contains(q)));
         v
     };
-    assert_eq!(named.len(), 5, "the first round named {} of the 5 missing records: {:?}", named.len(), n.questions);
+    assert_eq!(
+        named.len(),
+        5,
+        "the first round named {} of the 5 missing records: {:?}",
+        named.len(),
+        n.questions
+    );
     assert_eq!(&n.missing[..], &w.missing[..], "the holes are the five withheld records, sorted");
-    assert_eq!(n.first, Some(Question::Adt(struct_key(0))), "the first hole is the first field's struct");
+    assert_eq!(
+        n.first,
+        Some(Question::Adt(struct_key(0))),
+        "the first hole is the first field's struct"
+    );
     let mut w = five_withheld(&case);
     let (c, rounds) = match rounds_to_done(&case, &mut w, Plant::None) {
         Ok(v) => v,
@@ -783,7 +883,9 @@ fn a_hole_never_makes_a_diagnostic() {
         Err(e) => panic!("a holed run failed: {e}"),
     }
     match first(HolePlant::AnswerThroughHoles) {
-        Ok(Outcome::Done(c)) => assert!(!c.diags.is_empty(), "the control made no diagnostic: the test shows nothing"),
+        Ok(Outcome::Done(c)) => {
+            assert!(!c.diags.is_empty(), "the control made no diagnostic: the test shows nothing")
+        }
         Ok(Outcome::Need(n)) => panic!("the control still needed {:?}", n.missing),
         Err(e) => panic!("the control failed: {e}"),
     }
@@ -804,7 +906,10 @@ fn an_unreadable_handle_fails_its_body_not_the_process() {
     assert_eq!(cx.take_malformed(), None, "a handle the context made noted a failure");
     let past = Ty(u32::MAX >> 3);
     assert_eq!(cx.view(past), TyView::Error);
-    assert_eq!(cx.take_malformed(), Some(Malformed::Unreadable { node: past.0, what: Unreadable::NotInArena }));
+    assert_eq!(
+        cx.take_malformed(),
+        Some(Malformed::Unreadable { node: past.0, what: Unreadable::NotInArena })
+    );
     assert_eq!(cx.take_malformed(), None, "the note is taken once");
 }
 
@@ -879,7 +984,11 @@ impl<'a> SigWorld<'a> {
 }
 
 impl crate::world::World for SigWorld<'_> {
-    fn fn_sig(&self, _: crate::world::Seal, item: ItemKey) -> crate::world::Fetch<Option<crate::world::FnSig<'_>>> {
+    fn fn_sig(
+        &self,
+        _: crate::world::Seal,
+        item: ItemKey,
+    ) -> crate::world::Fetch<Option<crate::world::FnSig<'_>>> {
         if item != self.owner {
             return Ok(None);
         }
@@ -903,58 +1012,134 @@ impl crate::world::World for SigWorld<'_> {
             param_views: &[],
         }))
     }
-    fn predicates(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<crate::world::Predicates<'_>> {
+    fn predicates(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<crate::world::Predicates<'_>> {
         Ok(crate::world::Predicates { clauses: &[], types: PTys::EMPTY, regions: None })
     }
-    fn adt(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<Option<crate::world::Adt<'_>>> {
+    fn adt(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<Option<crate::world::Adt<'_>>> {
         Ok(None)
     }
-    fn impls_of(&self, _: crate::world::Seal, _: ItemKey, _: crate::world::Shape) -> crate::world::Fetch<&[ItemKey]> {
+    fn impls_of(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+        _: crate::world::Shape,
+    ) -> crate::world::Fetch<&[ItemKey]> {
         Ok(&[])
     }
-    fn impl_header(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<Option<crate::world::ImplHeader<'_>>> {
+    fn impl_header(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<Option<crate::world::ImplHeader<'_>>> {
         Ok(None)
     }
-    fn inherent(&self, _: crate::world::Seal, _: crate::world::Shape, _: Name) -> crate::world::Fetch<&[crate::world::AssocItem]> {
+    fn inherent(
+        &self,
+        _: crate::world::Seal,
+        _: crate::world::Shape,
+        _: Name,
+    ) -> crate::world::Fetch<&[crate::world::AssocItem]> {
         Ok(&[])
     }
-    fn assoc_item(&self, _: crate::world::Seal, _: ItemKey, _: Name) -> crate::world::Fetch<Option<crate::world::AssocItem>> {
+    fn assoc_item(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+        _: Name,
+    ) -> crate::world::Fetch<Option<crate::world::AssocItem>> {
         Ok(None)
     }
-    fn traits_in_scope(&self, _: crate::world::Seal, _: ScopeId) -> crate::world::Fetch<&[ItemKey]> {
+    fn traits_in_scope(
+        &self,
+        _: crate::world::Seal,
+        _: ScopeId,
+    ) -> crate::world::Fetch<&[ItemKey]> {
         Ok(&[])
     }
-    fn resolve_path(&self, _: crate::world::Seal, _: ScopeId, _: crate::ids::PathIdx, _: &[Name]) -> crate::world::Fetch<crate::path_miss::PathAnswer> {
+    fn resolve_path(
+        &self,
+        _: crate::world::Seal,
+        _: ScopeId,
+        _: crate::ids::PathIdx,
+        _: &[Name],
+    ) -> crate::world::Fetch<crate::path_miss::PathAnswer> {
         Ok(Err(crate::path_miss::PathMiss::Whole))
     }
-    fn lang_item(&self, _: crate::world::Seal, _: crate::ids::LangItem) -> crate::world::Fetch<Option<ItemKey>> {
+    fn lang_item(
+        &self,
+        _: crate::world::Seal,
+        _: crate::ids::LangItem,
+    ) -> crate::world::Fetch<Option<ItemKey>> {
         Ok(None)
     }
-    fn lang_path(&self, _: crate::world::Seal, _: crate::ids::LangItem) -> crate::world::Fetch<Option<crate::world::Def>> {
+    fn lang_path(
+        &self,
+        _: crate::world::Seal,
+        _: crate::ids::LangItem,
+    ) -> crate::world::Fetch<Option<crate::world::Def>> {
         Ok(None)
     }
     fn const_value(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<Option<u64>> {
         Ok(None)
     }
-    fn opaque_hidden(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<Option<crate::world::Hidden<'_>>> {
+    fn opaque_hidden(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<Option<crate::world::Hidden<'_>>> {
         Ok(None)
     }
-    fn closure(&self, _: crate::world::Seal, _: ItemKey, _: u32) -> crate::world::Fetch<Option<crate::world::ClosureFacts<'_>>> {
+    fn closure(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+        _: u32,
+    ) -> crate::world::Fetch<Option<crate::world::ClosureFacts<'_>>> {
         Ok(None)
     }
-    fn attrs(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<crate::world::TypeAttrs> {
+    fn attrs(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<crate::world::TypeAttrs> {
         Ok(crate::world::TypeAttrs(0))
     }
-    fn trait_def(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<Option<crate::world::TraitDef<'_>>> {
+    fn trait_def(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<Option<crate::world::TraitDef<'_>>> {
         Ok(None)
     }
-    fn assoc_parent(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<Option<crate::world::AssocParent>> {
+    fn assoc_parent(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<Option<crate::world::AssocParent>> {
         Ok(None)
     }
-    fn const_holds(&self, _: crate::world::Seal, _: ItemKey, _: &[crate::portable::PTy], _: PTys<'_>) -> crate::world::Fetch<crate::world::ConstHolds> {
+    fn const_holds(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+        _: &[crate::portable::PTy],
+        _: PTys<'_>,
+    ) -> crate::world::Fetch<crate::world::ConstHolds> {
         Ok(crate::world::ConstHolds::Error)
     }
-    fn const_params(&self, _: crate::world::Seal, _: ItemKey) -> crate::world::Fetch<crate::world::ConstParams<'_>> {
+    fn const_params(
+        &self,
+        _: crate::world::Seal,
+        _: ItemKey,
+    ) -> crate::world::Fetch<crate::world::ConstParams<'_>> {
         Ok(crate::world::ConstParams { params: &[], types: PTys::EMPTY })
     }
 }
@@ -1099,7 +1284,12 @@ fn union_widening_coercion_and_rejection() {
 
     // 1. `fn f(x: i32 | u8) -> i32 | u8 | bool { x }` -> `UnionWiden`.
     let world = SigWorld::new(owner, tys.fork_in().expect("fork"), &[ab], abc);
-    let pats = [Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("x"), sub: None, ty: None }];
+    let pats = [Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of("x"),
+        sub: None,
+        ty: None,
+    }];
     let pat_ranges = [Range { start: 0, end: 1 }];
     let params = [PatId(0)];
     let exprs = [Expr::Local(PatId(0))];
@@ -1134,7 +1324,6 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
     use crate::ids::UintTy;
     use crate::portable::{PNode, PortableTys};
 
-
     // 1. Sub-pattern gap on top-level union: `match x { b: bool @ true => 1, a: i32 => 2 }`
     //    on `bool | i32` must report `NonExhaustiveMatch` naming `bool` (false is uncovered!).
     {
@@ -1151,12 +1340,32 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
 
         let world = SigWorld::new(owner, tys, &[u_ty], i32_t);
         let params = [PatId(0)];
-        let p_x = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("x"), sub: None, ty: None };
+        let p_x = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("x"),
+            sub: None,
+            ty: None,
+        };
         let p_true = Pat::Lit(Lit::Bool(true));
         let p_false = Pat::Lit(Lit::Bool(false));
-        let p_b_true = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("b"), sub: Some(PatId(1)), ty: Some(b_bool) };
-        let p_b_false = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("b2"), sub: Some(PatId(2)), ty: Some(b_bool) };
-        let p_a = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("a"), sub: None, ty: Some(b_i32) };
+        let p_b_true = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("b"),
+            sub: Some(PatId(1)),
+            ty: Some(b_bool),
+        };
+        let p_b_false = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("b2"),
+            sub: Some(PatId(2)),
+            ty: Some(b_bool),
+        };
+        let p_a = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("a"),
+            sub: None,
+            ty: Some(b_i32),
+        };
 
         let e_x = Expr::Local(PatId(0));
         let e_1 = Expr::Lit(Lit::Int(Some(IntSuffix::Int(IntTy::I32))));
@@ -1173,7 +1382,8 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
             Range { start: 26, end: 40 },
             Range { start: 41, end: 48 },
         ];
-        let exprs_miss = [e_x, e_1, e_2, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 2 } }];
+        let exprs_miss =
+            [e_x, e_1, e_2, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 2 } }];
         let expr_r_miss = [
             Range { start: 50, end: 51 },
             Range { start: 52, end: 53 },
@@ -1194,10 +1404,19 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         let c_miss = run_sig_check(&bv, &world);
         assert_eq!(c_miss.diags.len(), 1, "expected 1 diag, got {:?}", c_miss.diags);
         assert_eq!(c_miss.diags[0].code, DiagCode::NonExhaustiveMatch);
-        assert_eq!(c_miss.diags[0].expected.and_then(|t| c_miss.types.view().node(t).ok()), Some(PNode::Bool));
+        assert_eq!(
+            c_miss.diags[0].expected.and_then(|t| c_miss.types.view().node(t).ok()),
+            Some(PNode::Bool)
+        );
 
         // Exhaustive: `b: bool @ true => 1, b2: bool @ false => 2, a: i32 => 3` -> 0 diags.
-        let exprs_ok = [e_x, e_1, e_2, e_3, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 3 } }];
+        let exprs_ok = [
+            e_x,
+            e_1,
+            e_2,
+            e_3,
+            Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 3 } },
+        ];
         let expr_r_ok = [
             Range { start: 50, end: 51 },
             Range { start: 52, end: 53 },
@@ -1240,10 +1459,30 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
 
         let world = SigWorld::new(owner, tys, &[pair_ty], i32_t);
         let params = [PatId(0)];
-        let p_pair = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("pair"), sub: None, ty: None };
-        let p_a = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("a"), sub: None, ty: Some(b_i32) };
-        let p_b1 = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("b1"), sub: None, ty: Some(b_u8) };
-        let p_b2 = Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of("b2"), sub: None, ty: Some(b_u8) };
+        let p_pair = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("pair"),
+            sub: None,
+            ty: None,
+        };
+        let p_a = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("a"),
+            sub: None,
+            ty: Some(b_i32),
+        };
+        let p_b1 = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("b1"),
+            sub: None,
+            ty: Some(b_u8),
+        };
+        let p_b2 = Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: false },
+            name: Name::of("b2"),
+            sub: None,
+            ty: Some(b_u8),
+        };
         let p_wild = Pat::Wild;
         let p_true = Pat::Lit(Lit::Bool(true));
         let p_false = Pat::Lit(Lit::Bool(false));
@@ -1270,7 +1509,12 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         let e_3 = Expr::Lit(Lit::Int(Some(IntSuffix::Int(IntTy::I32))));
 
         // Missing `(b2: u8, false)` -> NonExhaustiveMatch.
-        let exprs_miss = [e_pair, e_1, e_2, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 2 } }];
+        let exprs_miss = [
+            e_pair,
+            e_1,
+            e_2,
+            Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 2 } },
+        ];
         let expr_r_miss = [
             Range { start: 80, end: 84 },
             Range { start: 85, end: 86 },
@@ -1290,11 +1534,22 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         bv.expr_ranges = &expr_r_miss;
         bv.arms = &arms_miss;
         let c_miss = run_sig_check(&bv, &world);
-        assert_eq!(c_miss.diags.len(), 1, "expected nested union NonExhaustiveMatch, got {:?}", c_miss.diags);
+        assert_eq!(
+            c_miss.diags.len(),
+            1,
+            "expected nested union NonExhaustiveMatch, got {:?}",
+            c_miss.diags
+        );
         assert_eq!(c_miss.diags[0].code, DiagCode::NonExhaustiveMatch);
 
         // Exhaustive: adding `(b2: u8, false)` clears the diagnostic.
-        let exprs_ok = [e_pair, e_1, e_2, e_3, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 3 } }];
+        let exprs_ok = [
+            e_pair,
+            e_1,
+            e_2,
+            e_3,
+            Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 3 } },
+        ];
         let expr_r_ok = [
             Range { start: 80, end: 84 },
             Range { start: 85, end: 86 },
@@ -1316,7 +1571,11 @@ fn match_exhaust_checks_structural_unions_and_nested_union_patterns() {
         bv_ok.expr_ranges = &expr_r_ok;
         bv_ok.arms = &arms_ok;
         let c_ok = run_sig_check(&bv_ok, &world);
-        assert!(c_ok.diags.is_empty(), "expected exhaustive nested union match, got {:?}", c_ok.diags);
+        assert!(
+            c_ok.diags.is_empty(),
+            "expected exhaustive nested union match, got {:?}",
+            c_ok.diags
+        );
     }
 }
 
@@ -1342,7 +1601,8 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let t_u4 = fx.ty(PNode::Uint(u4));
     let t_u6 = fx.ty(PNode::Uint(u6));
     let t_u2 = fx.ty(PNode::Uint(u2));
-    let header = fx.strukt("Header", 0, &[("version", t_u4), ("ihl", t_u4), ("dscp", t_u6), ("ecn", t_u2)]);
+    let header =
+        fx.strukt("Header", 0, &[("version", t_u4), ("ihl", t_u4), ("dscp", t_u6), ("ecn", t_u2)]);
     fx.set_attrs(header, TypeAttrs(TypeAttrs::PACKED));
     let t_header = fx.adt(header, &[]);
     let t_ref_u6 = fx.ty(PNode::Ref(Mutbl::Not, t_u6));
@@ -1363,11 +1623,16 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let root_ok = b_ok.block(&[s_assign], Some(e_ver));
     let view_ok = b_ok.view(fn_ok, root_ok);
     let mut ctx_ok = crate::InferCtx::new();
-    let checked_ok = match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new()).expect("check ok") {
-        crate::Outcome::Done(c) => c,
-        crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
-    };
-    assert!(checked_ok.diags.is_empty(), "value bitfield read/write should succeed: {:?}", checked_ok.diags);
+    let checked_ok =
+        match crate::check(&view_ok, &fx, &mut ctx_ok, &crate::Needs::new()).expect("check ok") {
+            crate::Outcome::Done(c) => c,
+            crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
+        };
+    assert!(
+        checked_ok.diags.is_empty(),
+        "value bitfield read/write should succeed: {:?}",
+        checked_ok.diags
+    );
 
     // 2. Taking `&h.dscp` on a bit-packed field must be rejected with DiagCode::UnalignedBitfieldRef (E0793).
     let mut b_bad = Bb::new();
@@ -1377,7 +1642,9 @@ fn bitfield_value_access_allowed_and_unaligned_ref_refused() {
     let e_ref = b_bad.borrow(Mutbl::Not, e_dscp);
     let view_bad = b_bad.view(fn_bad, e_ref);
     let mut ctx_bad = crate::InferCtx::new();
-    let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new()).expect("check bad") {
+    let checked_bad = match crate::check(&view_bad, &fx, &mut ctx_bad, &crate::Needs::new())
+        .expect("check bad")
+    {
         crate::Outcome::Done(c) => c,
         crate::Outcome::Need(n) => panic!("unexpected need: {n:?}"),
     };
@@ -1399,7 +1666,6 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
     use crate::fixture::Fx;
     use crate::ids::{Mutbl, UintTy};
     use crate::portable::PNode;
-
 
     let mut fx = Fx::new();
     let t_str = fx.ty(PNode::Str);
@@ -1447,19 +1713,15 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
 
     // 1. Shadowed arm: `re".*\.gz"` shadows `re".*\.tar\.gz"` with exact witness `".tar.gz"`.
     let text1 = r".*\.gz.*\.tar\.gz";
-    let pats1 = [
-        p_s,
-        Pat::Regex { first: 0, len: 6 },
-        Pat::Regex { first: 6, len: 11 },
-        Pat::Wild,
-    ];
+    let pats1 = [p_s, Pat::Regex { first: 0, len: 6 }, Pat::Regex { first: 6, len: 11 }, Pat::Wild];
     let pat_r1 = [
         Range { start: 0, end: 1 },
         Range { start: 2, end: 10 },
         Range { start: 11, end: 24 },
         Range { start: 25, end: 26 },
     ];
-    let exprs1 = [e_s, e_1, e_2, e_3, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 3 } }];
+    let exprs1 =
+        [e_s, e_1, e_2, e_3, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 3 } }];
     let expr_r1 = [
         Range { start: 30, end: 31 },
         Range { start: 32, end: 33 },
@@ -1481,8 +1743,10 @@ fn regex_match_exhaustiveness_shadowing_and_witnesses() {
     // 2. Non-exhaustive: `re"[a-z]+"` + `re"[0-9]+"` misses `""` (empty string).
     let text2 = "[a-z]+[0-9]+";
     let pats2 = [p_s, Pat::Regex { first: 0, len: 6 }, Pat::Regex { first: 6, len: 6 }];
-    let pat_r2 = [Range { start: 0, end: 1 }, Range { start: 2, end: 10 }, Range { start: 11, end: 19 }];
-    let exprs2 = [e_s, e_1, e_2, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 2 } }];
+    let pat_r2 =
+        [Range { start: 0, end: 1 }, Range { start: 2, end: 10 }, Range { start: 11, end: 19 }];
+    let exprs2 =
+        [e_s, e_1, e_2, Expr::Match { scrutinee: ExprId(0), arms: List { start: 0, len: 2 } }];
     let expr_r2 = [
         Range { start: 20, end: 21 },
         Range { start: 22, end: 23 },
@@ -1534,7 +1798,6 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     use crate::fixture::Fx;
     use crate::ids::{LangItem, Mutbl};
     use crate::portable::PNode;
-
 
     let mut fx = Fx::new();
     let copy = fx.tr("Copy", 1, [].into(), &[]);
@@ -1647,7 +1910,9 @@ fn large_body_expr_buckets_and_linear_closure_analysis() -> Result<(), crate::Ch
     for i in 0..N_LETS {
         let pty = checked.expr_ty[i];
         match i % 3 {
-            0 => assert!(matches!(view.node(pty), Ok(PNode::Ref(Mutbl::Not, inner)) if matches!(view.node(inner), Ok(PNode::Str)))),
+            0 => assert!(
+                matches!(view.node(pty), Ok(PNode::Ref(Mutbl::Not, inner)) if matches!(view.node(inner), Ok(PNode::Str)))
+            ),
             1 => assert!(matches!(view.node(pty), Ok(PNode::Bool))),
             _ => assert!(matches!(view.node(pty), Ok(PNode::Char))),
         }

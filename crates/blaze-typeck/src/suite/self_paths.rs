@@ -154,7 +154,12 @@ fn a_parameters_constant_comes_from_its_bound() {
 #[test]
 fn a_parameters_constant_comes_from_a_blanket_impl() {
     let (fx, [_, _, _, blanket]) = param_world();
-    let d = param_path(&fx, blanket, "Z", &Want { exprs: &[(ExprId(0), "bool")], pats: &[], diags: &[] });
+    let d = param_path(
+        &fx,
+        blanket,
+        "Z",
+        &Want { exprs: &[(ExprId(0), "bool")], pats: &[], diags: &[] },
+    );
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
 
@@ -163,7 +168,8 @@ fn a_parameters_constant_comes_from_a_blanket_impl() {
 #[test]
 fn a_parameters_bound_comes_before_the_traits_in_scope() {
     let (fx, [_, _, first, _]) = param_world();
-    let d = param_path(&fx, first, "Z", &Want { exprs: &[(ExprId(0), "bool")], pats: &[], diags: &[] });
+    let d =
+        param_path(&fx, first, "Z", &Want { exprs: &[(ExprId(0), "bool")], pats: &[], diags: &[] });
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
 
@@ -171,7 +177,12 @@ fn a_parameters_bound_comes_before_the_traits_in_scope() {
 #[test]
 fn two_bounds_with_one_name_are_ambiguous() {
     let (fx, [_, both, _, _]) = param_world();
-    let d = param_path(&fx, both, "N", &Want { exprs: &[], pats: &[], diags: &[(DiagCode::AmbiguousMethod, ExprId(0))] });
+    let d = param_path(
+        &fx,
+        both,
+        "N",
+        &Want { exprs: &[], pats: &[], diags: &[(DiagCode::AmbiguousMethod, ExprId(0))] },
+    );
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
 
@@ -197,7 +208,11 @@ fn two_bounds_with_one_name_are_ambiguous() {
 /// E0423 at expression 0; `g` fails if the ctor took fresh arguments instead of the impl's.
 /// The world of one struct `name` and an inherent impl of it: `fields` gives a unit or tuple
 /// struct's field types in the world's table (`None`: braced, `{ a: u8 }`).
-fn self_ctor_world(name: &str, generics: u32, fields: Option<fn(&mut Fx) -> Vec<crate::portable::PTy>>) -> (Fx, ItemKey, ItemKey) {
+fn self_ctor_world(
+    name: &str,
+    generics: u32,
+    fields: Option<fn(&mut Fx) -> Vec<crate::portable::PTy>>,
+) -> (Fx, ItemKey, ItemKey) {
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
     fx.lang(LangItem::Sized, sized);
@@ -236,10 +251,14 @@ fn self_is_a_unit_structs_value() {
 /// coerces to `fn(u8, u8) -> T2`.
 #[test]
 fn self_is_a_tuple_structs_constructor() {
-    let (mut fx, k, imp) = self_ctor_world("T2", 0, Some(|fx| {
-        let u8_ = fx.u8();
-        std::vec![u8_, u8_]
-    }));
+    let (mut fx, k, imp) = self_ctor_world(
+        "T2",
+        0,
+        Some(|fx| {
+            let u8_ = fx.u8();
+            std::vec![u8_, u8_]
+        }),
+    );
     let u8_ = fx.u8();
     let t_t = fx.adt(k, &[]);
     let mk = fx.impl_fn(imp, "mk", false, &[], t_t);
@@ -255,7 +274,17 @@ fn self_is_a_tuple_structs_constructor() {
     let call = b.call(s, &[one, two]);
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, mk, root, Plant::None, InferPlant::None);
-    let want = Want { exprs: &[(ExprId(0), "fn T2"), (ExprId(1), "u8"), (ExprId(2), "u8"), (ExprId(3), "T2"), (ExprId(4), "T2")], pats: &[], diags: &[] };
+    let want = Want {
+        exprs: &[
+            (ExprId(0), "fn T2"),
+            (ExprId(1), "u8"),
+            (ExprId(2), "u8"),
+            (ExprId(3), "T2"),
+            (ExprId(4), "T2"),
+        ],
+        pats: &[],
+        diags: &[],
+    };
     let d = written(differences(&fx, &b, &c, &want));
     assert!(d.is_empty(), "mk:\n{}", d.join("\n"));
 
@@ -288,7 +317,11 @@ fn self_constructor_takes_the_impls_arguments() {
     let call = b.call(s, &[arg]);
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, new, root, Plant::None, InferPlant::None);
-    let want = Want { exprs: &[(ExprId(1), "P0"), (ExprId(2), "W<P0>"), (ExprId(3), "W<P0>")], pats: &[], diags: &[] };
+    let want = Want {
+        exprs: &[(ExprId(1), "P0"), (ExprId(2), "W<P0>"), (ExprId(3), "W<P0>")],
+        pats: &[],
+        diags: &[],
+    };
     let d = written(differences(&fx, &b, &c, &want));
     assert!(d.is_empty(), "new:\n{}", d.join("\n"));
 
@@ -298,7 +331,11 @@ fn self_constructor_takes_the_impls_arguments() {
     let call = b.call(s, &[one]);
     let root = b.block(&[], Some(call));
     let c = check_body(&fx, &b, g, root, Plant::None, InferPlant::None);
-    assert!(c.diags.iter().any(|d| d.code == DiagCode::Mismatch), "g: want E0308, got {:?}", c.diags.iter().map(|d| d.code).collect::<Vec<_>>());
+    assert!(
+        c.diags.iter().any(|d| d.code == DiagCode::Mismatch),
+        "g: want E0308, got {:?}",
+        c.diags.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
 }
 
 /// `struct B { a: u8 } impl B { fn bad() -> Self { Self } }`: E0423 (a braced struct has no
@@ -364,11 +401,21 @@ impl StructBody {
     fn path(&mut self, segments: &[&str]) -> crate::ids::PathIdx {
         let start = crate::fixture::ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(crate::body::Segment { name: crate::ids::Name::of(s), generic_args: crate::ids::List::EMPTY, has_args: false });
+            self.segments.push(crate::body::Segment {
+                name: crate::ids::Name::of(s),
+                generic_args: crate::ids::List::EMPTY,
+                has_args: false,
+            });
         }
         let at = crate::fixture::ordinal(self.paths.len());
         let segs = crate::ids::List { start, len: crate::fixture::ordinal(segments.len()) };
-        self.paths.push(crate::body::BodyPath { scope: crate::ids::ScopeId(0), segments: segs, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(crate::body::BodyPath {
+            scope: crate::ids::ScopeId(0),
+            segments: segs,
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         crate::ids::PathIdx(at)
     }
 }
@@ -379,14 +426,21 @@ fn check_view(fx: &Fx, v: &crate::body::BodyView<'_>) -> crate::columns::Checked
     let hints = crate::world::Needs::new();
     match crate::check_with(v, fx, &mut cx, &hints, Plant::None) {
         Ok(crate::Outcome::Done(c)) => c,
-        Ok(crate::Outcome::Need(n)) => panic!("`{}`: the world missed {:?}", fx.name_of(v.owner), n.questions),
+        Ok(crate::Outcome::Need(n)) => {
+            panic!("`{}`: the world missed {:?}", fx.name_of(v.owner), n.questions)
+        }
         Err(e) => panic!("`{}`: {e:?}", fx.name_of(v.owner)),
     }
 }
 
 /// `Self::A { 0: <one> }` (or `<prefix>::<variant>`) as the body's struct expression, its
 /// field list the view's `field_inits[0..1]`.
-fn struct_expr(b: &mut Bb, sp: &mut StructBody, path: &[&str], one: ExprId) -> (ExprId, [crate::body::FieldInit; 1]) {
+fn struct_expr(
+    b: &mut Bb,
+    sp: &mut StructBody,
+    path: &[&str],
+    one: ExprId,
+) -> (ExprId, [crate::body::FieldInit; 1]) {
     let p = sp.path(path);
     let fields = crate::ids::List { start: 0, len: 1 };
     let s = b.e(crate::body::Expr::Struct { path: p, fields, base: crate::body::StructBase::None });
@@ -422,7 +476,11 @@ fn self_struct_variant() {
         v.segments = &sp.segments;
         v.field_inits = &inits;
         let c = check_view(&fx, &v);
-        let want = Want { exprs: &[(ExprId(0), "u8"), (ExprId(1), "E"), (ExprId(2), "E")], pats: &[], diags: &[] };
+        let want = Want {
+            exprs: &[(ExprId(0), "u8"), (ExprId(1), "E"), (ExprId(2), "E")],
+            pats: &[],
+            diags: &[],
+        };
         let d = differences(&fx, &b, &c, &want);
         assert!(d.is_empty(), "{prefix}::A {{ 0: 1u8 }}:\n{}", d.join("\n"));
     }
@@ -451,8 +509,16 @@ fn self_struct_variant() {
     let pats = [
         bind("e"),
         bind("x"),
-        crate::body::Pat::Struct { path: path_a, fields: crate::ids::List { start: 0, len: 1 }, rest: false },
-        crate::body::Pat::Struct { path: path_b, fields: crate::ids::List { start: 1, len: 0 }, rest: true },
+        crate::body::Pat::Struct {
+            path: path_a,
+            fields: crate::ids::List { start: 0, len: 1 },
+            rest: false,
+        },
+        crate::body::Pat::Struct {
+            path: path_b,
+            fields: crate::ids::List { start: 1, len: 0 },
+            rest: true,
+        },
     ];
     assert_eq!((arm_a.0, arm_b.0), (2, 3), "the placeholders are patterns 2 and 3");
     let field_pats = [crate::body::FieldPat { name: crate::ids::Name::of_index(0), pat: x }];
@@ -463,12 +529,22 @@ fn self_struct_variant() {
     v.field_pats = &field_pats;
     let c = check_view(&fx, &v);
     let want = Want {
-        exprs: &[(ExprId(0), "E"), (ExprId(1), "u8"), (ExprId(2), "u8"), (ExprId(3), "u8"), (ExprId(4), "u8")],
+        exprs: &[
+            (ExprId(0), "E"),
+            (ExprId(1), "u8"),
+            (ExprId(2), "u8"),
+            (ExprId(3), "u8"),
+            (ExprId(4), "u8"),
+        ],
         pats: &[(e_p, "E"), (x, "u8")],
         diags: &[],
     };
     let d = differences(&fx, &b, &c, &want);
-    assert!(d.is_empty(), "match e {{ Self::A {{ 0: x }} => x, Self::B {{ .. }} => 0u8 }}:\n{}", d.join("\n"));
+    assert!(
+        d.is_empty(),
+        "match e {{ Self::A {{ 0: x }} => x, Self::B {{ .. }} => 0u8 }}:\n{}",
+        d.join("\n")
+    );
 
     // `fn bad() -> E { Self::C { 0: 1u8 } }`: E0574 at the struct expression, naming `C`.
     let mut sp = StructBody::new();
@@ -484,8 +560,15 @@ fn self_struct_variant() {
     let want = Want { exprs: &[], pats: &[], diags: &[(DiagCode::NotAStruct, s)] };
     let d = written(differences(&fx, &b, &c, &want));
     assert!(d.is_empty(), "Self::C {{ 0: 1u8 }}:\n{}", d.join("\n"));
-    let named = c.diags.iter().any(|d| d.code == DiagCode::NotAStruct && d.name == Some(crate::ids::Name::of("C")));
-    assert!(named, "E0574 must name `C`: {:?}", c.diags.iter().map(|d| (d.code, d.name)).collect::<Vec<_>>());
+    let named = c
+        .diags
+        .iter()
+        .any(|d| d.code == DiagCode::NotAStruct && d.name == Some(crate::ids::Name::of("C")));
+    assert!(
+        named,
+        "E0574 must name `C`: {:?}",
+        c.diags.iter().map(|d| (d.code, d.name)).collect::<Vec<_>>()
+    );
 
     // `impl<T> G<T> { fn k() -> G<u8> { Self::A { 0: 1u8 } } }`: E0308, `Self` being `G<T>`.
     let mut gx = Fx::new();
@@ -512,7 +595,10 @@ fn self_struct_variant() {
     let c = check_view(&gx, &v);
     let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
     assert!(codes.contains(&DiagCode::Mismatch), "k: want E0308 (`Self` is `G<T>`), got {codes:?}");
-    assert!(!codes.contains(&DiagCode::NotAStruct), "k: the variant step must find `A`, got {codes:?}");
+    assert!(
+        !codes.contains(&DiagCode::NotAStruct),
+        "k: the variant step must find `A`, got {codes:?}"
+    );
 
     std::println!("self_struct_variant: clean");
 }

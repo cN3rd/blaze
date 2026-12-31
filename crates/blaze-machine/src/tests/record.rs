@@ -66,12 +66,8 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     // 1. Record a full multi-step live run (3 partial sends + 3 partial recvs + 1 close = 7 steps).
     let mut live = LiveTransportHandler { step: 0, cancel_at_step: None };
     let mut recorder = RecordHandler::new(&mut live);
-    let live_res = drive(
-        &mut recorder,
-        &mut (),
-        HttpExchange::new(conn, 10, 8),
-        DriveOpts { max_steps: 16 },
-    );
+    let live_res =
+        drive(&mut recorder, &mut (), HttpExchange::new(conn, 10, 8), DriveOpts { max_steps: 16 });
     assert_eq!(live_res, Ok(9));
     assert_eq!(recorder.entries().len(), 7);
     assert!(matches!(
@@ -84,12 +80,8 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
 
     // Convert the recording into a zero-IO `Script` and replay the exact same machine.
     let mut replay = recorder.into_script();
-    let replay_res = drive(
-        &mut replay,
-        &mut (),
-        HttpExchange::new(conn, 10, 8),
-        DriveOpts { max_steps: 16 },
-    );
+    let replay_res =
+        drive(&mut replay, &mut (), HttpExchange::new(conn, 10, 8), DriveOpts { max_steps: 16 });
     assert_eq!(replay_res, Ok(9));
     assert_eq!(replay.finish(), Ok(()));
 
@@ -136,7 +128,10 @@ fn record_handler_replays_live_machine_as_zero_io_script() {
     assert_eq!(cancel_rec.emit_script_source(&mut cancel_src), Ok(()));
     let cancel_text = cancel_src.as_str();
     assert!(cancel_text.contains("script.expect_stop("), "missing expect_stop:\n{cancel_text}");
-    assert!(cancel_text.contains("Stopped::cancelled("), "missing Stopped::cancelled:\n{cancel_text}");
+    assert!(
+        cancel_text.contains("Stopped::cancelled("),
+        "missing Stopped::cancelled:\n{cancel_text}"
+    );
 
     let mut live = LiveTransportHandler { step: 0, cancel_at_step: None };
     let mut custom = RecordHandler::<_, TransportReq, TransportAns, 65>::with_capacity(&mut live);

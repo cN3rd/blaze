@@ -82,7 +82,7 @@ const CONTRIBUTION_DOMAIN: &str = "blaze-source-tree contribution v1";
 pub(crate) fn file_contribution(path: &str, bytes: &[u8], rust: bool) -> Digest {
     let mut hash = blake3::Hasher::new_derive_key(CONTRIBUTION_DOMAIN);
     hash.update(&[u8::from(rust)]);
-    hash.update(&((path.len() as u64)).to_le_bytes());
+    hash.update(&(path.len() as u64).to_le_bytes());
     hash.update(path.as_bytes());
     hash.update(bytes);
     *hash.finalize().as_bytes()
@@ -113,9 +113,13 @@ impl core::fmt::Display for SourceError {
                         write!(f, "at byte {byte}, {message}")
                     }
                     blaze_zir::ParseError::Utf8(error) => write!(f, "{error}"),
-                    blaze_zir::ParseError::TooLarge => f.write_str("file exceeds the parser size limit"),
-                    blaze_zir::ParseError::Surface(_) | blaze_zir::ParseError::SurfaceRecord(_)
-                    | blaze_zir::ParseError::NotBody(_) | blaze_zir::ParseError::BadExpansion(_) => write!(f, "{error:?}"),
+                    blaze_zir::ParseError::TooLarge => {
+                        f.write_str("file exceeds the parser size limit")
+                    }
+                    blaze_zir::ParseError::Surface(_)
+                    | blaze_zir::ParseError::SurfaceRecord(_)
+                    | blaze_zir::ParseError::NotBody(_)
+                    | blaze_zir::ParseError::BadExpansion(_) => write!(f, "{error:?}"),
                 }
             }
         }
@@ -168,18 +172,33 @@ fn summarize_rust(
     let outline = view.outline();
     if validate {
         if let Some(error) = outline.errors().next() {
-            let message = outline.message(&error).ok_or_else(|| SourceError::Syntax {
-                crate_name: rust.crate_name.to_owned(), byte: error.range.start, message: "missing outline diagnostic".to_owned(),
-            })?.to_owned();
-            return Err(SourceError::Syntax { crate_name: rust.crate_name.to_owned(), byte: error.range.start, message });
+            let message = outline
+                .message(&error)
+                .ok_or_else(|| SourceError::Syntax {
+                    crate_name: rust.crate_name.to_owned(),
+                    byte: error.range.start,
+                    message: "missing outline diagnostic".to_owned(),
+                })?
+                .to_owned();
+            return Err(SourceError::Syntax {
+                crate_name: rust.crate_name.to_owned(),
+                byte: error.range.start,
+                message,
+            });
         }
     }
     let mut summary = ItemSummary::new();
     for i in 0..file.item_count() {
-        if file.item_parent(u32::try_from(i).map_err(|_| parse(blaze_zir::ParseError::TooLarge))?).is_none() {
-            let kind = file.item_kind.get(i).ok_or_else(|| parse(blaze_zir::ParseError::TooLarge))?;
-            let sig = view.item_sig_hash.get(i).ok_or_else(|| parse(blaze_zir::ParseError::TooLarge))?;
-            let body = view.item_body_hash.get(i).ok_or_else(|| parse(blaze_zir::ParseError::TooLarge))?;
+        if file
+            .item_parent(u32::try_from(i).map_err(|_| parse(blaze_zir::ParseError::TooLarge))?)
+            .is_none()
+        {
+            let kind =
+                file.item_kind.get(i).ok_or_else(|| parse(blaze_zir::ParseError::TooLarge))?;
+            let sig =
+                view.item_sig_hash.get(i).ok_or_else(|| parse(blaze_zir::ParseError::TooLarge))?;
+            let body =
+                view.item_body_hash.get(i).ok_or_else(|| parse(blaze_zir::ParseError::TooLarge))?;
             let key = (*kind, view.item_name_text(i).to_owned());
             summary.entry(key).or_default().push((*sig, *body));
         }
@@ -210,9 +229,13 @@ fn item_deltas(before: Option<&ItemSummary>, after: Option<&ItemSummary>) -> Vec
                 }
             }
         }
-        deltas.extend(core::iter::repeat(ItemDelta::Modified).take(old.len().min(new.len()) - equal));
-        deltas.extend(core::iter::repeat(ItemDelta::Removed).take(old.len().saturating_sub(new.len())));
-        deltas.extend(core::iter::repeat(ItemDelta::Added).take(new.len().saturating_sub(old.len())));
+        deltas
+            .extend(core::iter::repeat(ItemDelta::Modified).take(old.len().min(new.len()) - equal));
+        deltas.extend(
+            core::iter::repeat(ItemDelta::Removed).take(old.len().saturating_sub(new.len())),
+        );
+        deltas
+            .extend(core::iter::repeat(ItemDelta::Added).take(new.len().saturating_sub(old.len())));
     }
     for (key, new) in after {
         if !before.contains_key(key) {
@@ -269,13 +292,22 @@ impl WorkspaceOverlay {
             }
             return Ok(false);
         }
-        let after = bytes.map(|bytes| -> Result<FileState, SourceError> {
-            let items = rust.map(|rust| summarize_rust(bytes, rust, true)).transpose()?;
-            Ok(FileState { contribution: file_contribution(path, bytes, edition.is_some()), edition, items })
-        }).transpose()?;
+        let after = bytes
+            .map(|bytes| -> Result<FileState, SourceError> {
+                let items = rust.map(|rust| summarize_rust(bytes, rust, true)).transpose()?;
+                Ok(FileState {
+                    contribution: file_contribution(path, bytes, edition.is_some()),
+                    edition,
+                    items,
+                })
+            })
+            .transpose()?;
         // Base files start with no item summary. Only parse one after a live edit touches it.
-        let base_items = if let (Some(FileState { items: None, edition: Some(edition), .. }), Some(old), Some(mut rust)) =
-            (old_state, old_bytes, inferred_rust_file(path))
+        let base_items = if let (
+            Some(FileState { items: None, edition: Some(edition), .. }),
+            Some(old),
+            Some(mut rust),
+        ) = (old_state, old_bytes, inferred_rust_file(path))
         {
             if self.pending.contains_key(path) {
                 None
@@ -286,7 +318,8 @@ impl WorkspaceOverlay {
         } else {
             None
         };
-        let content_changed = old_state.map(|state| state.contribution) != after.as_ref().map(|state| state.contribution);
+        let content_changed = old_state.map(|state| state.contribution)
+            != after.as_ref().map(|state| state.contribution);
         let mut before = self.state.remove(path);
         if let Some(state) = before.as_mut() {
             if content_changed {
@@ -351,14 +384,17 @@ impl BaseTree {
     fn from_files(files: BTreeMap<String, Vec<u8>>) -> Self {
         let mut state = BTreeMap::new();
         let mut root = LtHash::zero();
-        let file_meta = files.iter().map(|(path, bytes)| {
-            let edition = inferred_rust_file(path).map(|rust| rust.edition);
-            let contribution = file_contribution(path, bytes, edition.is_some());
-            root.add(&contribution);
-            state.insert(path.clone(), FileState { contribution, edition, items: None });
-            let content_id = ContentId::of(sweep::FILE_DOMAIN, bytes);
-            (path.clone(), FileMeta { content_id, stamp: None })
-        }).collect();
+        let file_meta = files
+            .iter()
+            .map(|(path, bytes)| {
+                let edition = inferred_rust_file(path).map(|rust| rust.edition);
+                let contribution = file_contribution(path, bytes, edition.is_some());
+                root.add(&contribution);
+                state.insert(path.clone(), FileState { contribution, edition, items: None });
+                let content_id = ContentId::of(sweep::FILE_DOMAIN, bytes);
+                (path.clone(), FileMeta { content_id, stamp: None })
+            })
+            .collect();
         Self::indexed(files, file_meta, state, root)
     }
 
@@ -372,8 +408,15 @@ impl BaseTree {
         for path in files.keys() {
             record_path_in_dirs(&mut dir_sets, path);
         }
-        let dirs = dir_sets.into_iter().map(|(dir, set)| (dir, set.into_iter().collect())).collect();
-        let overlay = WorkspaceOverlay { files, state, pending: BTreeMap::new(), root, stats: OverlayStats::default() };
+        let dirs =
+            dir_sets.into_iter().map(|(dir, set)| (dir, set.into_iter().collect())).collect();
+        let overlay = WorkspaceOverlay {
+            files,
+            state,
+            pending: BTreeMap::new(),
+            root,
+            stats: OverlayStats::default(),
+        };
         Self { index: BaseIndex { files: file_meta, dirs }, overlay }
     }
 }
@@ -397,7 +440,6 @@ struct OverlayHolder {
 
 /// A checkout snapshot with live file edits.
 pub(crate) struct SourceTree {
-
     base: BaseIndex,
     overlay: RwLock<OverlayHolder>,
     /// `true` for local checkouts (disk fallback allowed on uncached misses); `false` for
@@ -408,18 +450,11 @@ pub(crate) struct SourceTree {
 
 impl SourceTree {
     /// Constructs a [`SourceTree`] directly from a [`BaseTree`] and overlay mode.
-    fn from_base(
-        base: BaseTree,
-        has_disk_backing: bool,
-    ) -> Self {
-
+    fn from_base(base: BaseTree, has_disk_backing: bool) -> Self {
         let BaseTree { index, overlay } = base;
         Self {
             base: index,
-            overlay: RwLock::new(OverlayHolder {
-                overlay,
-                entries: BTreeMap::new(),
-            }),
+            overlay: RwLock::new(OverlayHolder { overlay, entries: BTreeMap::new() }),
             has_disk_backing,
             stats: SourceTreeStats::default(),
         }
@@ -459,7 +494,12 @@ impl SourceTree {
         let content_id = if changed {
             ContentId::of(sweep::FILE_DOMAIN, bytes)
         } else {
-            guard.entries.get(norm).copied().flatten().or_else(|| self.base.files.get(norm).copied())
+            guard
+                .entries
+                .get(norm)
+                .copied()
+                .flatten()
+                .or_else(|| self.base.files.get(norm).copied())
                 .map_or_else(|| ContentId::of(sweep::FILE_DOMAIN, bytes), |meta| meta.content_id)
         };
         guard.entries.insert(norm.to_owned(), Some(FileMeta { content_id, stamp }));
@@ -584,8 +624,10 @@ impl SourceTree {
                 &meta.content_id,
                 meta.stamp,
             ))),
-            Lookup::Hit(None) if !self.has_disk_backing
-                && (norm.is_empty() || self.dir_has_any_live_file(norm, &guard)) => {
+            Lookup::Hit(None)
+                if !self.has_disk_backing
+                    && (norm.is_empty() || self.dir_has_any_live_file(norm, &guard)) =>
+            {
                 Lookup::Hit(Some(virtual_dir_meta(norm)))
             }
             Lookup::Hit(None) => Lookup::Hit(None),
@@ -594,7 +636,11 @@ impl SourceTree {
     }
 
     /// Answers `read_checkout_file` from `DirtyOverlay` -> `BaseTree` before falling back to disk.
-    pub(crate) fn read_file(&self, path: &str, into: &mut Vec<u8>) -> std::io::Result<Lookup<Option<usize>>> {
+    pub(crate) fn read_file(
+        &self,
+        path: &str,
+        into: &mut Vec<u8>,
+    ) -> std::io::Result<Lookup<Option<usize>>> {
         if sweep::split_above(path).is_some() {
             self.stats.disk_fallbacks.fetch_add(1, Ordering::Relaxed);
             return Ok(Lookup::Miss);
@@ -754,11 +800,7 @@ impl SourceTree {
                     }
                 }
                 if hits >= 2 {
-                    Lookup::Hit((
-                        base_flag | sweep::BOTH,
-                        None,
-                        sweep::both_id(path, mask),
-                    ))
+                    Lookup::Hit((base_flag | sweep::BOTH, None, sweep::both_id(path, mask)))
                 } else if let Some((stamp, id, extra)) = hit {
                     Lookup::Hit((base_flag | extra, stamp, id))
                 } else {
@@ -793,9 +835,14 @@ impl SourceTree {
                 Lookup::Hit(None) => Lookup::Hit((sweep::ABSENT, None, ContentId([0; 32]))),
                 Lookup::Miss => Lookup::Miss,
             },
-            sweep::LeafKind::HomeListing | sweep::LeafKind::MacroFiles | sweep::LeafKind::MacroFolder
-            | sweep::LeafKind::ScriptFile | sweep::LeafKind::ScriptListing | sweep::LeafKind::ScriptStat
-            | sweep::LeafKind::ScriptGit | sweep::LeafKind::DepProbes => Lookup::Miss,
+            sweep::LeafKind::HomeListing
+            | sweep::LeafKind::MacroFiles
+            | sweep::LeafKind::MacroFolder
+            | sweep::LeafKind::ScriptFile
+            | sweep::LeafKind::ScriptListing
+            | sweep::LeafKind::ScriptStat
+            | sweep::LeafKind::ScriptGit
+            | sweep::LeafKind::DepProbes => Lookup::Miss,
         }
     }
 
@@ -831,7 +878,8 @@ pub(crate) struct ActiveSourceTreeGuard {
 
 impl ActiveSourceTreeGuard {
     pub(crate) fn enter(tree: Option<Arc<SourceTree>>) -> Self {
-        let prev = ACTIVE_SOURCE_TREE.with(|cell| core::mem::replace(&mut *cell.borrow_mut(), tree));
+        let prev =
+            ACTIVE_SOURCE_TREE.with(|cell| core::mem::replace(&mut *cell.borrow_mut(), tree));
         Self { prev }
     }
 }
@@ -940,27 +988,19 @@ fn virtual_stamp(len: u64, id: &ContentId) -> sweep::Stamp {
 
 fn virtual_file_meta(len: u64, id: &ContentId, stamp: Option<sweep::Stamp>) -> sweep::Stat {
     let st = stamp.unwrap_or_else(|| virtual_stamp(len, id));
-    sweep::Stat {
-        dir: false,
-        len,
-        stamp: Some(st),
-    }
+    sweep::Stat { dir: false, len, stamp: Some(st) }
 }
 
 fn virtual_dir_meta(dir: &str) -> sweep::Stat {
     let id = ContentId::of("blaze-cli source_tree virtual dir 1", dir.as_bytes());
-    sweep::Stat {
-        dir: true,
-        len: 0,
-        stamp: Some(virtual_stamp(0, &id)),
-    }
+    sweep::Stat { dir: true, len: 0, stamp: Some(virtual_stamp(0, &id)) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        ActiveSourceTreeGuard, Arc, BTreeMap, BaseTree,
-        ContentId, Edition, ItemDelta, LtHash, RustFile, SourceTree, file_contribution, sweep,
+        ActiveSourceTreeGuard, Arc, BTreeMap, BaseTree, ContentId, Edition, ItemDelta, LtHash,
+        RustFile, SourceTree, file_contribution, sweep,
     };
 
     #[test]
@@ -971,7 +1011,9 @@ mod tests {
             let paths: Vec<_> = (0..file_count).map(|i| format!("src/file_{i}.rs")).collect();
             let mut live: BTreeMap<&str, &[u8]> =
                 paths.iter().map(|name| (name.as_str(), original.as_slice())).collect();
-            let base = BaseTree::from_files(live.iter().map(|(&path, &bytes)| (path.to_owned(), bytes.to_vec())).collect());
+            let base = BaseTree::from_files(
+                live.iter().map(|(&path, &bytes)| (path.to_owned(), bytes.to_vec())).collect(),
+            );
             let tree = SourceTree::from_base(base, false);
             let rust = Some(RustFile { crate_name: "demo", edition: Edition::CURRENT });
             let changes = [
@@ -1007,10 +1049,7 @@ mod tests {
                 let after = tree.overlay_stats();
                 assert_eq!(after.overlay_delta_hits - before.overlay_delta_hits, 1);
                 assert_eq!(tree.stats_snapshot().overlay_delta_hits, after.overlay_delta_hits);
-                (
-                    after.hash_updates - before.hash_updates,
-                    items,
-                )
+                (after.hash_updates - before.hash_updates, items)
             })
         }
 
@@ -1025,10 +1064,13 @@ mod tests {
         let original = b"fn value() -> u32 { 1 } fn value() -> u32 { 2 }";
         let modified = b"fn value() -> u32 { 2 } fn value() -> u32 { 3 }";
         tree.apply_workspace_edit("lib.rs", original, None).expect("insert duplicate names");
-        assert_eq!(tree.drain_deltas(|file| {
-            assert_eq!(file.path, "lib.rs");
-            assert_eq!(file.items, &[ItemDelta::Added, ItemDelta::Added]);
-        }), 1);
+        assert_eq!(
+            tree.drain_deltas(|file| {
+                assert_eq!(file.path, "lib.rs");
+                assert_eq!(file.items, &[ItemDelta::Added, ItemDelta::Added]);
+            }),
+            1
+        );
 
         tree.apply_workspace_edit("lib.rs", modified, None).expect("edit duplicate name");
         let before_save = tree.overlay_stats();
@@ -1039,18 +1081,25 @@ mod tests {
         assert_eq!(tree.drain_deltas(|file| assert_eq!(file.items, &[ItemDelta::Modified])), 1);
         assert_eq!(tree.drain_deltas(|_| panic!("identical save cannot add a delta")), 0);
 
-        tree.apply_workspace_edit("lib.rs", b"fn value() -> u32 { 3 }", None).expect("remove one duplicate");
+        tree.apply_workspace_edit("lib.rs", b"fn value() -> u32 { 3 }", None)
+            .expect("remove one duplicate");
         tree.apply_workspace_edit("settings.txt", b"asset", None).expect("insert asset");
-        assert_eq!(tree.drain_deltas(|file| match file.path {
-            "lib.rs" => assert_eq!(file.items, &[ItemDelta::Removed]),
-            "settings.txt" => assert!(file.items.is_empty()),
-            path => panic!("unexpected delta for {path}"),
-        }), 2);
+        assert_eq!(
+            tree.drain_deltas(|file| match file.path {
+                "lib.rs" => assert_eq!(file.items, &[ItemDelta::Removed]),
+                "settings.txt" => assert!(file.items.is_empty()),
+                path => panic!("unexpected delta for {path}"),
+            }),
+            2
+        );
     }
 
     fn sample_workspace_files() -> [(&'static str, &'static [u8]); 3] {
         [
-            ("Cargo.toml", b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+            (
+                "Cargo.toml",
+                b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
             ("src/lib.rs", b"pub mod helper;\npub fn answer() -> u32 { helper::value() }\n"),
             ("src/helper.rs", b"pub fn value() -> u32 { 42 }\n"),
         ]
@@ -1067,8 +1116,10 @@ mod tests {
         let tree = Arc::new(SourceTree::from_base(base, false));
         assert_eq!(tree.base_file_count(), 3);
         // Layer a modified file + an untracked file in DirtyOverlay.
-        tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 99 }\n", None).expect("edit helper");
-        tree.apply_workspace_edit("src/extra.rs", b"pub fn extra() -> u32 { 7 }\n", None).expect("add file");
+        tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 99 }\n", None)
+            .expect("edit helper");
+        tree.apply_workspace_edit("src/extra.rs", b"pub fn extra() -> u32 { 7 }\n", None)
+            .expect("add file");
 
         // An empty real checkout ensures every read comes from the virtual tree.
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
@@ -1079,14 +1130,9 @@ mod tests {
         // 1. `units::lay` reads Cargo.toml & lists src/ purely through `SourceTree`!
         let mut rows = sweep::Rows::new();
         let locks = crate::fetch::FetchStorage::default();
-        let laid = crate::units::lay(
-            root.path(),
-            &stamps,
-            &mut rows,
-            blaze_toolchain::PINNED,
-            &locks
-        )
-        .expect("units::lay over virtual BaseTree + DirtyOverlay");
+        let laid =
+            crate::units::lay(root.path(), &stamps, &mut rows, blaze_toolchain::PINNED, &locks)
+                .expect("units::lay over virtual BaseTree + DirtyOverlay");
         assert_eq!(
             laid.members.len(),
             1,
@@ -1101,16 +1147,14 @@ mod tests {
                 && expected_lib_text.contains("helper::value()"),
             "BaseTree src/lib.rs must preserve semantic items: {expected_lib_text:?}"
         );
-        let Ok(lib_probed) = sweep::probe_slot(root.path(), &stamps, "src/lib.rs", false)
-        else {
+        let Ok(lib_probed) = sweep::probe_slot(root.path(), &stamps, "src/lib.rs", false) else {
             panic!("probe clean src/lib.rs failed");
         };
         let lib_id =
             sweep::opened("src/lib.rs", lib_probed, &mut rows).expect("src/lib.rs present");
         assert_eq!(lib_id, ContentId::of(sweep::FILE_DOMAIN, expected_lib));
 
-        let Ok(helper_probed) =
-            sweep::probe_slot(root.path(), &stamps, "src/helper.rs", true)
+        let Ok(helper_probed) = sweep::probe_slot(root.path(), &stamps, "src/helper.rs", true)
         else {
             panic!("probe dirty src/helper.rs failed");
         };
@@ -1141,7 +1185,8 @@ mod tests {
         }
 
         // Now mutate `src/helper.rs` in DirtyOverlay and re-run `Follow`: ONLY `src/helper.rs` moves!
-        tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 123 }\n", None).expect("edit helper");
+        tree.apply_workspace_edit("src/helper.rs", b"pub fn value() -> u32 { 123 }\n", None)
+            .expect("edit helper");
         let followed_edited = follow.follow(root.path(), None, &leaves).expect("follow 2");
         let mut changed_paths = Vec::new();
         for i in 0..leaves.len() {
@@ -1162,7 +1207,11 @@ mod tests {
     #[test]
     fn local_disk_reads_do_not_index_source() {
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
-        std::fs::write(root.path().join("Cargo.toml"), b"[package]\nname = \"plain\"\nversion = \"0.1.0\"\n").unwrap();
+        std::fs::write(
+            root.path().join("Cargo.toml"),
+            b"[package]\nname = \"plain\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
 
         let tree = Arc::new(SourceTree::open_local(root.path()));
         assert_eq!(tree.base_file_count(), 0);
@@ -1186,5 +1235,4 @@ mod tests {
         assert_eq!(after.lthash_updates, 0);
         assert_eq!(tree.drain_deltas(|_| panic!("disk read cannot add a delta")), 0);
     }
-
 }

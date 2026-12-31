@@ -18,11 +18,15 @@
 //! Prints: `TRAIT FN ITEM trait_item: ran to status 5`, `.. qualified: ran to status 5`,
 //! `.. control: ran to status 5`, then `test trait_fn_items_run_as_the_impls_fn ... ok`.
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 /// The declarations, as core's (clone.rs, marker.rs, ops/function.rs), `no_core`.
 const PRELUDE: &str = "#![feature(no_core, lang_items, unboxed_closures, fn_traits, rustc_attrs)]
@@ -98,16 +102,31 @@ fn run(main: &str) -> String {
 #[test]
 fn trait_fn_items_run_as_the_impls_fn() {
     let cases = [
-        ("trait_item", "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let five: u8 = 5; apply(Clone::clone, &five) as i32 }"),
-        ("qualified", "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let five: u8 = 5; apply(<u8 as Clone>::clone, &five) as i32 }"),
-        ("control", "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let five: u8 = 5; apply(own, &five) as i32 }"),
+        (
+            "trait_item",
+            "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let five: u8 = 5; apply(Clone::clone, &five) as i32 }",
+        ),
+        (
+            "qualified",
+            "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let five: u8 = 5; apply(<u8 as Clone>::clone, &five) as i32 }",
+        ),
+        (
+            "control",
+            "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let five: u8 = 5; apply(own, &five) as i32 }",
+        ),
         // Language-given `Clone::clone` for a tuple passed as an `FnMut` fn item (`iter.map(Clone::clone)` / `slice::concat`).
-        ("tuple_clone_fn_mut", "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let pair: (u8, i32) = (1, 4); let out = apply_mut(Clone::clone, &pair); (out.0 as i32) | out.1 }"),
+        (
+            "tuple_clone_fn_mut",
+            "#[unsafe(no_mangle)] pub extern \"C\" fn main() -> i32 { let pair: (u8, i32) = (1, 4); let out = apply_mut(Clone::clone, &pair); (out.0 as i32) | out.1 }",
+        ),
     ];
     for (name, main) in cases {
         let said = run(main);
         println!("TRAIT FN ITEM {name}: {said}");
-        assert!(!said.contains("tabled with no body"), "{name}: the shim was tabled at the trait's declaration: {said}");
+        assert!(
+            !said.contains("tabled with no body"),
+            "{name}: the shim was tabled at the trait's declaration: {said}"
+        );
         assert_eq!(said, "ran to status 5", "{name}");
     }
 }

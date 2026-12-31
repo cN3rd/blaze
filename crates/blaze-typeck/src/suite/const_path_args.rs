@@ -55,7 +55,8 @@ fn world() -> (Fx, [ItemKey; 3]) {
 fn holds(fx: &Fx, c: &Checked<'_>, e: ExprId, want: &[&str]) -> bool {
     let Some(l) = c.const_args_of(e) else { return false };
     let got = c.types.view().list(l).expect("the callee's arguments in the body's table");
-    got.len() == want.len() && got.iter().zip(want.iter()).all(|(&t, w)| show(fx, c.types.view(), t) == *w)
+    got.len() == want.len()
+        && got.iter().zip(want.iter()).all(|(&t, w)| show(fx, c.types.view(), t) == *w)
 }
 
 /// "a trait constant's path records `[Self, ..]` (front2 const_qpath.rs OWED)": `T::S` in
@@ -110,7 +111,8 @@ fn a_constant_pattern_records_its_arguments() {
     let root = b.block(&[], Some(m));
     let c = check_body(&fx, &b, g, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
-    let l = c.pat_const_args_of(p).unwrap_or_else(|| panic!("no row at the pattern: {:?}", c.pat_defs));
+    let l =
+        c.pat_const_args_of(p).unwrap_or_else(|| panic!("no row at the pattern: {:?}", c.pat_defs));
     let got = c.types.view().list(l).expect("the pattern's arguments in the body's table");
     assert_eq!(got.len(), 1);
     assert_eq!(show(&fx, c.types.view(), got[0]), "u8");
@@ -129,5 +131,9 @@ fn a_free_constant_has_no_row() {
     let c = check_body(&fx, &b, h, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     assert_eq!(c.const_args_of(e), None);
-    assert!(c.expr_defs.column::<1>().iter().any(|d| matches!(d, Def::Const(_))), "{:?}", c.expr_defs);
+    assert!(
+        c.expr_defs.column::<1>().iter().any(|d| matches!(d, Def::Const(_))),
+        "{:?}",
+        c.expr_defs
+    );
 }

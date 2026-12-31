@@ -46,15 +46,26 @@ impl fmt::Display for PlaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             PlaceError::Size { symbol, what, want, got } => {
-                write!(f, "function {symbol}: the {what} buffer is {got} bytes, the record's is {want}")
+                write!(
+                    f,
+                    "function {symbol}: the {what} buffer is {got} bytes, the record's is {want}"
+                )
             }
             PlaceError::Misaligned { symbol, what, at, align } => {
-                write!(f, "function {symbol}: {what} at {at:#x} is not {align}-aligned (run.md, \"Slot table\")")
+                write!(
+                    f,
+                    "function {symbol}: {what} at {at:#x} is not {align}-aligned (run.md, \"Slot table\")"
+                )
             }
             PlaceError::PositionBytes { symbol, rows, bytes } => {
-                write!(f, "function {symbol}: {rows} source position fields need one u32 each, received {bytes} bytes")
+                write!(
+                    f,
+                    "function {symbol}: {rows} source position fields need one u32 each, received {bytes} bytes"
+                )
             }
-            PlaceError::Site(error) => write!(f, "{error} (placing one record; offsets are the record's)"),
+            PlaceError::Site(error) => {
+                write!(f, "{error} (placing one record; offsets are the record's)")
+            }
         }
     }
 }

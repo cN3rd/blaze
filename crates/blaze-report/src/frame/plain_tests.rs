@@ -3,12 +3,12 @@
 //! closing lines.
 
 use super::plain::{
-    Plain, PlainClosing, View, agent_into as agent, agent_closing_into as agent_closing, json_into as json,
-    json_closing_into as json_closing, view,
+    Plain, PlainClosing, View, agent_closing_into as agent_closing, agent_into as agent,
+    json_closing_into as json_closing, json_into as json, view,
 };
 use super::{Counts, Coverage, Edit};
-use std::string::String;
 use crate::Severity;
+use std::string::String;
 
 const OWNERS: &str = "fn add(a: u32, b: u32) -> u32 { a + c }\n";
 const SYNTAX: &str = "fn ok() {}\n\nfn f() { let x = ; }\n";
@@ -31,7 +31,10 @@ fn owners() -> Plain<'static> {
         start: c,
         end: c + 1,
         message: "cannot find value `c` in this scope",
-        fix: Some((Edit { start: c, end: c + 1, insert: &OWNERS[b..b + 1] }, "`b` is in scope, is a `u32`, and is never used")),
+        fix: Some((
+            Edit { start: c, end: c + 1, insert: &OWNERS[b..b + 1] },
+            "`b` is in scope, is a `u32`, and is never used",
+        )),
     }
 }
 
@@ -77,9 +80,19 @@ fn json_of(plain: &Plain<'_>) -> String {
     out.as_str().to_string()
 }
 
-fn closing_of(errors: u32, fixes: &[&str], coverage: Option<Coverage<'_>>, as_json: bool) -> String {
+fn closing_of(
+    errors: u32,
+    fixes: &[&str],
+    coverage: Option<Coverage<'_>>,
+    as_json: bool,
+) -> String {
     let mut out = String::new();
-    let closing = PlainClosing { counts: Counts { errors, ..Counts::default() }, fixes, coverage, command: "blaze check" };
+    let closing = PlainClosing {
+        counts: Counts { errors, ..Counts::default() },
+        fixes,
+        coverage,
+        command: "blaze check",
+    };
     match as_json {
         false => agent_closing(&mut out, &closing),
         true => json_closing(&mut out, &closing),
@@ -100,7 +113,10 @@ fn the_agent_view_of_the_owners_case_is_d70s_text() {
 #[test]
 fn the_agent_view_of_a_finding_without_a_fix_is_one_line() {
     assert_eq!(agent_of(&syntax()), "4hx9m  error[syntax]  src/lib.rs:3:18  expected expression\n");
-    assert_eq!(agent_of(&import()), "s3ta8  error[unresolved]  src/lib.rs:2:12  no `nope` in `crate`\n");
+    assert_eq!(
+        agent_of(&import()),
+        "s3ta8  error[unresolved]  src/lib.rs:2:12  no `nope` in `crate`\n"
+    );
 }
 
 /// What a check did not run is said in the agent view too, on its own line: an agent never
@@ -108,9 +124,18 @@ fn the_agent_view_of_a_finding_without_a_fix_is_one_line() {
 #[test]
 fn the_agent_closing_names_what_was_not_checked() {
     let coverage = Coverage { ran: &["manifests", "names"], not: &["types", "borrows"] };
-    assert_eq!(closing_of(0, &[], Some(coverage), false), "incomplete: NOT checked: types, borrows\n0 errors: blaze check\n");
-    assert_eq!(closing_of(2, &["s3ta8"], Some(coverage), false), "incomplete: NOT checked: types, borrows\n2 errors, 1 fix: blaze check --fix s3ta8\n");
-    assert_eq!(closing_of(3, &["s3ta8", "e7k2q"], None, false), "3 errors, 2 fixes: blaze check --fix all\n");
+    assert_eq!(
+        closing_of(0, &[], Some(coverage), false),
+        "incomplete: NOT checked: types, borrows\n0 errors: blaze check\n"
+    );
+    assert_eq!(
+        closing_of(2, &["s3ta8"], Some(coverage), false),
+        "incomplete: NOT checked: types, borrows\n2 errors, 1 fix: blaze check --fix s3ta8\n"
+    );
+    assert_eq!(
+        closing_of(3, &["s3ta8", "e7k2q"], None, false),
+        "3 errors, 2 fixes: blaze check --fix all\n"
+    );
 }
 
 #[test]
@@ -148,14 +173,21 @@ fn a_deleted_line_and_an_escaped_quote() {
         start,
         end: super::frame_size(text.len()),
         message: "names \"bstd\"",
-        fix: Some((Edit { start, end: super::frame_size(text.len()), insert: "" }, "the crate is `std` with no line")),
+        fix: Some((
+            Edit { start, end: super::frame_size(text.len()), insert: "" },
+            "the crate is `std` with no line",
+        )),
     };
     assert_eq!(
         agent_of(&plain),
         "m2c4v  error[toolchain-crate-named]  Cargo.toml:2:1  names \"bstd\"\n       fix: delete `bstd = { path = \"x\" }` (2:1-3:1): the crate is `std` with no line\n"
     );
     assert!(json_of(&plain).contains("\"message\":\"names \\\"bstd\\\"\""), "{}", json_of(&plain));
-    assert!(json_of(&plain).contains("\"replace\":\"bstd = { path = \\\"x\\\" }\\n\""), "{}", json_of(&plain));
+    assert!(
+        json_of(&plain).contains("\"replace\":\"bstd = { path = \\\"x\\\" }\\n\""),
+        "{}",
+        json_of(&plain)
+    );
 }
 
 /// One test of the output, one home: a terminal gets the drawing, anything else the agent view,
@@ -268,12 +300,13 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
         assert_eq!(agent_report(&mut lines, &report), Ok(()));
         assert_eq!(
             lines.as_str(),
-            agent_of(&plain) + concat!(
-                "       witness[effect_call]: callee adds / {state} via Foo::bar:42\n",
-                "       witness[counterexample]: SMT counterexample: idx=0, len=0\n",
-                "       witness[note]: line break via file name\n",
-                "       patch: replace `add` with `sum` (1:4-1:7): rename\n",
-            )
+            agent_of(&plain)
+                + concat!(
+                    "       witness[effect_call]: callee adds / {state} via Foo::bar:42\n",
+                    "       witness[counterexample]: SMT counterexample: idx=0, len=0\n",
+                    "       witness[note]: line break via file name\n",
+                    "       patch: replace `add` with `sum` (1:4-1:7): rename\n",
+                )
         );
         drop(lines);
 
@@ -289,7 +322,8 @@ fn evidence_and_patches_follow_the_finding_in_both_views() {
         assert!(object.contains(r#"{"at":"file\u001bname","kind":"note","detail":"line\nbreak"}"#));
         assert!(object.ends_with(concat!(
             r#""patches":[{"start_line":1,"start_col":4,"end_line":1,"end_col":7,"#,
-            r#""replace":"add","with":"sum","reason":"rename"}]}"#, "\n",
+            r#""replace":"add","with":"sum","reason":"rename"}]}"#,
+            "\n",
         )));
         drop(data);
     }
@@ -305,7 +339,11 @@ fn a_bad_later_patch_leaves_both_outputs_untouched() {
     {
         let mut out = std::string::String::from("prior\n");
         for (start, end) in [(1, 1), (2, 1), (0, 3)] {
-            let report = PlainReport { plain, witness: &[], patches: &[valid, PatchRef { start, end, ..valid }] };
+            let report = PlainReport {
+                plain,
+                witness: &[],
+                patches: &[valid, PatchRef { start, end, ..valid }],
+            };
             let bad = PlainError::OutOfText { start, end, len: 2 };
             assert_eq!(agent_report(&mut out, &report), Err(bad));
             assert_eq!(json_report(&mut out, &report), Err(bad));
@@ -322,12 +360,19 @@ fn colliding_edits_leave_both_outputs_untouched() {
 
     {
         let mut out = std::string::String::from("prior\n");
-        for (first_start, first_end, second_start, second_end) in [(1, 4, 3, 5), (2, 2, 2, 2), (1, 4, 2, 2)] {
+        for (first_start, first_end, second_start, second_end) in
+            [(1, 4, 3, 5), (2, 2, 2, 2), (1, 4, 2, 2)]
+        {
             let first = PatchRef { start: first_start, end: first_end, with: "a", reason: "first" };
-            let second = PatchRef { start: second_start, end: second_end, with: "b", reason: "second" };
-            let bad = PlainError::OverlappingEdits { first_start, first_end, second_start, second_end };
+            let second =
+                PatchRef { start: second_start, end: second_end, with: "b", reason: "second" };
+            let bad =
+                PlainError::OverlappingEdits { first_start, first_end, second_start, second_end };
             let patches = [second, first];
-            let fix = Some((Edit { start: first_start, end: first_end, insert: first.with }, first.reason));
+            let fix = Some((
+                Edit { start: first_start, end: first_end, insert: first.with },
+                first.reason,
+            ));
             for report in [
                 PlainReport { plain: syntax(), witness: &[], patches: &patches },
                 PlainReport { plain: Plain { fix, ..syntax() }, witness: &[], patches: &[second] },
@@ -365,13 +410,16 @@ fn out_of_order_patches_keep_their_order_and_character_columns() {
     {
         let mut lines = std::string::String::new();
         assert_eq!(agent_report(&mut lines, &report), Ok(()));
-        assert_eq!(lines.as_str(), concat!(
-            "4hx9m  error[syntax]  src/lib.rs:1:2  expected expression\n",
-            "       fix: replace `bc` with `x` (2:1-2:3): middle\n",
-            "       patch: replace `d` with `z` (3:1-3:2): last\n",
-            "       patch: replace `éa` with `y` (1:1-1:3): first\n",
-            "       patch: insert `w` (2:1-2:1): boundary\n",
-        ));
+        assert_eq!(
+            lines.as_str(),
+            concat!(
+                "4hx9m  error[syntax]  src/lib.rs:1:2  expected expression\n",
+                "       fix: replace `bc` with `x` (2:1-2:3): middle\n",
+                "       patch: replace `d` with `z` (3:1-3:2): last\n",
+                "       patch: replace `éa` with `y` (1:1-1:3): first\n",
+                "       patch: insert `w` (2:1-2:1): boundary\n",
+            )
+        );
         drop(lines);
 
         let mut data = std::string::String::new();
@@ -406,11 +454,12 @@ fn agent_patches_distinguish_newlines_from_spaces_and_literal_escapes() {
         assert_eq!(agent_report(&mut lines, &report), Ok(()));
         assert_eq!(
             lines.as_str(),
-            agent_of(&plain) + concat!(
-                "       patch: insert `\\n` (1:1-1:1): newline\n",
-                "       patch: insert ` ` (1:2-1:2): space\n",
-                "       patch: insert `\\t\\r\\u{1b}\\\\n` (1:3-1:3): escapes\n",
-            )
+            agent_of(&plain)
+                + concat!(
+                    "       patch: insert `\\n` (1:1-1:1): newline\n",
+                    "       patch: insert ` ` (1:2-1:2): space\n",
+                    "       patch: insert `\\t\\r\\u{1b}\\\\n` (1:3-1:3): escapes\n",
+                )
         );
         drop(lines);
     }

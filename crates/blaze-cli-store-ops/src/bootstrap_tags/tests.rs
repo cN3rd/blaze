@@ -2,10 +2,9 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
-
 use super::{
-    BootstrapProvenance, BootstrapSelector, BootstrapTagError, BootstrapTagStore, PublishBootstrapRequest,
-    MAX_INDEX_BYTES,
+    BootstrapProvenance, BootstrapSelector, BootstrapTagError, BootstrapTagStore, MAX_INDEX_BYTES,
+    PublishBootstrapRequest,
 };
 
 type TestResult = Result<(), std::boxed::Box<dyn core::error::Error>>;
@@ -42,7 +41,9 @@ fn latest_advances_and_prior_tags_survive_reopen() -> TestResult {
         git_commit: "123456789abc2222222222222222222222222222",
         tree_digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         target_triple: "x86_64-unknown-linux-gnu",
-        provenance: BootstrapProvenance::FromPrior { parent_digest: old.entry.binary_digest.clone() },
+        provenance: BootstrapProvenance::FromPrior {
+            parent_digest: old.entry.binary_digest.clone(),
+        },
         published_at_epoch_s: 2000,
         ..scratch(&binary)
     };
@@ -150,14 +151,23 @@ fn invalid_publication_leaves_registry_empty() -> TestResult {
     let invalid = PublishBootstrapRequest { git_commit: "not-hex", ..scratch(&binary) };
     assert!(matches!(store.publish(&invalid), Err(BootstrapTagError::InvalidField { .. })));
     let placeholder = PublishBootstrapRequest { version: "0.0.0", ..scratch(&binary) };
-    assert!(matches!(store.publish(&placeholder), Err(BootstrapTagError::InvalidField { field: "version" })));
+    assert!(matches!(
+        store.publish(&placeholder),
+        Err(BootstrapTagError::InvalidField { field: "version" })
+    ));
     let latest = BootstrapSelector::parse("latest")?;
     assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::EmptyRegistry)));
     for raw in ["", " ", "dev build", "dev\0", "latest\n"] {
-        assert!(matches!(BootstrapSelector::parse(raw), Err(BootstrapTagError::InvalidField { .. })));
+        assert!(matches!(
+            BootstrapSelector::parse(raw),
+            Err(BootstrapTagError::InvalidField { .. })
+        ));
     }
     fs::write(&binary, b"")?;
-    assert!(matches!(store.publish(&scratch(&binary)), Err(BootstrapTagError::InvalidField { .. })));
+    assert!(matches!(
+        store.publish(&scratch(&binary)),
+        Err(BootstrapTagError::InvalidField { .. })
+    ));
     Ok(())
 }
 
@@ -224,14 +234,18 @@ fn rejects_empty_or_dangling_indexes_without_overwriting_them() -> TestResult {
     let latest = BootstrapSelector::parse("latest")?;
     let installed = store.publish(&scratch(&binary))?;
     let target = Some(installed.entry.target_triple.as_str());
-    let index = super::Index { latest: Some("0".repeat(64)), entries: vec![installed.entry.clone()] };
+    let index =
+        super::Index { latest: Some("0".repeat(64)), entries: vec![installed.entry.clone()] };
     let dangling = super::index::encode(&index)?;
     for bytes in [b"".as_slice(), dangling.as_bytes()] {
         fs::write(store.index_path(), bytes)?;
         assert!(matches!(store.list(), Err(BootstrapTagError::InvalidIndex(..))));
         assert!(matches!(store.resolve(&latest, None), Err(BootstrapTagError::InvalidIndex(..))));
         assert!(matches!(store.resolve(&latest, target), Err(BootstrapTagError::InvalidIndex(..))));
-        assert!(matches!(store.publish(&scratch(&binary)), Err(BootstrapTagError::InvalidIndex(..))));
+        assert!(matches!(
+            store.publish(&scratch(&binary)),
+            Err(BootstrapTagError::InvalidIndex(..))
+        ));
         assert_eq!(fs::read(store.index_path())?, bytes);
     }
     let missing = super::Index { latest: None, ..index };
@@ -255,7 +269,8 @@ fn target_latest_breaks_timestamp_ties_by_publication_order() -> TestResult {
     let older = PublishBootstrapRequest { published_at_epoch_s: 999, ..scratch(&binary) };
     let third = store.publish(&older)?;
     fs::write(&binary, b"linux")?;
-    let linux = PublishBootstrapRequest { target_triple: "x86_64-unknown-linux-gnu", ..scratch(&binary) };
+    let linux =
+        PublishBootstrapRequest { target_triple: "x86_64-unknown-linux-gnu", ..scratch(&binary) };
     let global = store.publish(&linux)?;
     let latest = BootstrapSelector::parse("latest")?;
     assert_ne!(first, second);
@@ -300,7 +315,10 @@ fn registry_rejects_symlinks_even_when_their_contents_are_valid() -> TestResult 
     ] {
         fs::rename(&path, &moved)?;
         symlink(&moved, &path)?;
-        if path == store.store_dir() || path == root || path == index || path == lock
+        if path == store.store_dir()
+            || path == root
+            || path == index
+            || path == lock
             || path == root.join(super::BOOTSTRAP_TAGS_BLOBS)
         {
             assert!(store.list().is_err(), "listed through {path:?}");

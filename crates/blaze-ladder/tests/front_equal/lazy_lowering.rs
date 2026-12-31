@@ -32,7 +32,8 @@ enum Shape {
 }
 
 fn source(shape: Shape, n: usize) -> String {
-    let mut text = String::from(r#"#![feature(no_core, lang_items)]
+    let mut text = String::from(
+        r#"#![feature(no_core, lang_items)]
 #![no_core]
 #![no_main]
 #[lang = "pointee_sized"] trait PointeeSized {}
@@ -44,8 +45,12 @@ impl Copy for u16 {}
 #[unsafe(no_mangle)]
 pub extern "C" fn main() -> u32 {
     let pair: (u8, u16) = (1u8, 2u16);
-"#);
-    let calls = match shape { Shape::Chain => 1, Shape::Fan => n };
+"#,
+    );
+    let calls = match shape {
+        Shape::Chain => 1,
+        Shape::Fan => n,
+    };
     for i in 0..calls {
         must_ok(writeln!(text, "    f{i}();"), "write call");
     }
@@ -70,22 +75,45 @@ struct Side<'n> {
 
 impl<'n> Side<'n> {
     fn new(program: LazyProgram<'n>, entry: ItemKey) -> Self {
-        let state = must_ok(MakerState::new(&program, entry, Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs }, OverflowChecks::Off, UbChecks::Off, Panic::Abort), "maker state");
+        let state = must_ok(
+            MakerState::new(
+                &program,
+                entry,
+                Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs },
+                OverflowChecks::Off,
+                UbChecks::Off,
+                Panic::Abort,
+            ),
+            "maker state",
+        );
         Self { program, state, checks: CheckCount::default() }
     }
 
     fn make(&mut self, item: ItemKey, name: &[u8]) -> EntryBuffer<'static> {
         let mut bytes = EntryBuffer::new();
-        make_instance(&mut self.program, &mut SecondCheck, &mut self.state, &mut self.checks, item, name, &mut bytes)
-            .unwrap_or_else(|e| panic!("make instance {item:?}: {e}"));
+        make_instance(
+            &mut self.program,
+            &mut SecondCheck,
+            &mut self.state,
+            &mut self.checks,
+            item,
+            name,
+            &mut bytes,
+        )
+        .unwrap_or_else(|e| panic!("make instance {item:?}: {e}"));
         bytes
     }
 }
 
-fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>)) {
+fn with_programs(
+    files: &[SourceFile<'_>],
+    compare: impl for<'n> FnOnce(&'n Names<'n>, ItemKey, Side<'n>, Side<'n>),
+) {
     let tc = Toolchain::none();
-    let opts = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
-    let texts = must_ok(ProgramTexts::new(files, "src/main.rs", opts, &tc, Panic::Abort), "fixture texts");
+    let opts =
+        NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+    let texts =
+        must_ok(ProgramTexts::new(files, "src/main.rs", opts, &tc, Panic::Abort), "fixture texts");
     let user = texts.user();
     let frame = LocalSources::default();
     let inputs = must_ok(Inputs::new(&user, &tc), "fixture inputs");
@@ -95,12 +123,18 @@ fn with_programs(files: &[SourceFile<'_>], compare: impl for<'n> FnOnce(&'n Name
     let old_frame = LocalSources::default();
     let program = must_ok(LazyProgram::new(&names, &frame, files, Some(entry)), "lazy program");
     let new = Side::new(program, entry);
-    let mut old_program = must_ok(LazyProgram::new(&names, &old_frame, files, Some(entry)), "oracle program");
+    let mut old_program =
+        must_ok(LazyProgram::new(&names, &old_frame, files, Some(entry)), "oracle program");
     old_program.use_refork_oracle();
     compare(&names, entry, new, Side::new(old_program, entry));
 }
 
-fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usize) -> HashSet<(ItemKey, Vec<u8>)> {
+fn walk_equal(
+    new: &mut Side<'_>,
+    old: &mut Side<'_>,
+    entry: ItemKey,
+    limit: usize,
+) -> HashSet<(ItemKey, Vec<u8>)> {
     let mut main_name = EntryBuffer::new();
     must_ok(encode_instance_into(entry, List::EMPTY, PTys::EMPTY, &mut main_name), "encode entry");
     let mut todo = vec![(entry, main_name.to_vec())];
@@ -114,10 +148,16 @@ fn walk_equal(new: &mut Side<'_>, old: &mut Side<'_>, entry: ItemKey, limit: usi
         let expected = old.make(item, &name);
         assert_eq!(bytes.as_slice(), expected.as_slice(), "instance {item:?} at {name:?}");
         let view = must_ok(EntryView::read(&bytes), "read instance");
-        must_ok(view.each_declared(|d| {
-            todo.push((d.tabled, d.name.to_vec()));
-            Ok(())
-        }, |e| e), "walk declared instances");
+        must_ok(
+            view.each_declared(
+                |d| {
+                    todo.push((d.tabled, d.name.to_vec()));
+                    Ok(())
+                },
+                |e| e,
+            ),
+            "walk declared instances",
+        );
     }
     seen
 }
@@ -130,17 +170,34 @@ fn compare(shape: Shape, n: usize) {
     });
 }
 
-fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>, old: &mut Side<'_>) {
+fn compare_call_graph(
+    shape: Shape,
+    n: usize,
+    entry: ItemKey,
+    new: &mut Side<'_>,
+    old: &mut Side<'_>,
+) {
     let seen = walk_equal(new, old, entry, n + 1);
     assert_eq!(seen.len(), n + 1, "main and every helper must have a code record");
     // Rebuild the oldest body after every later head was made. Its written tuple still
     // has the same two elements, including their order in its original type list.
     let i = must_some(new.program.entry(), "program entry");
-    let (body, _) = must_some(must_some(new.program.function(i), "indexed function row").body, "fixture body");
+    let (body, _) =
+        must_some(must_some(new.program.function(i), "indexed function row").body, "fixture body");
     let tys = new.program.body_types(i);
-    let pair = must_some(body.stmts.iter().find_map(|s| match s { Stmt::Let { ty, .. } => *ty, Stmt::Expr { .. } | Stmt::Item => None }), "annotated local");
-    let PNode::Tuple(fields) = must_ok(tys.node(pair), "tuple type") else { panic!("main's annotated local is a tuple") };
-    let [a, b] = must_ok(tys.list(fields), "tuple fields") else { panic!("the tuple has two fields") };
+    let pair = must_some(
+        body.stmts.iter().find_map(|s| match s {
+            Stmt::Let { ty, .. } => *ty,
+            Stmt::Expr { .. } | Stmt::Item => None,
+        }),
+        "annotated local",
+    );
+    let PNode::Tuple(fields) = must_ok(tys.node(pair), "tuple type") else {
+        panic!("main's annotated local is a tuple")
+    };
+    let [a, b] = must_ok(tys.list(fields), "tuple fields") else {
+        panic!("the tuple has two fields")
+    };
     assert_eq!(must_ok(tys.node(*a), "first field"), PNode::Uint(UintTy::U8));
     assert_eq!(must_ok(tys.node(*b), "second field"), PNode::Uint(UintTy::U16));
     let (_, main_name) = must_some(seen.iter().find(|(item, _)| *item == entry), "entry record");
@@ -151,11 +208,25 @@ fn compare_call_graph(shape: Shape, n: usize, entry: ItemKey, new: &mut Side<'_>
     let planted = old.program.lowering_counts();
     let bound = |c: LoweringCounts| c.bodies_lowered + c.lower_again <= bodies;
     assert!(bound(counts), "{shape:?}({n}): {counts}");
-    assert_eq!(counts, LoweringCounts { bodies_lowered: bodies, lower_again: 0, forks: 0, typing: None });
+    assert_eq!(
+        counts,
+        LoweringCounts { bodies_lowered: bodies, lower_again: 0, forks: 0, typing: None }
+    );
     assert_eq!(u64::from(new.program.counts().live), bodies);
-    assert_eq!(planted, LoweringCounts { bodies_lowered: bodies, lower_again: bodies * (bodies + 1) / 2, forks: bodies, typing: None });
+    assert_eq!(
+        planted,
+        LoweringCounts {
+            bodies_lowered: bodies,
+            lower_again: bodies * (bodies + 1) / 2,
+            forks: bodies,
+            typing: None
+        }
+    );
     assert!(!bound(planted), "the same bound must catch the actual re-lower-all loop");
-    println!("{shape:?} N={n}: {bodies} equal records, {counts}, control caught {} re-lowerings", planted.lower_again);
+    println!(
+        "{shape:?} N={n}: {bodies} equal records, {counts}, control caught {} re-lowerings",
+        planted.lower_again
+    );
 }
 
 #[test]
@@ -182,14 +253,18 @@ fn pair_fields(types: PTys<'_>, ty: PTy) -> Option<[PNode; 2]> {
 #[test]
 fn ground_instances_read_their_owners_after_head_growth() {
     // The same stack size as the front_equal record walk through the async rung.
-    let thread = must_ok(std::thread::Builder::new().stack_size(256 << 20).spawn(compare_ground_instances), "spawn comparison");
+    let thread = must_ok(
+        std::thread::Builder::new().stack_size(256 << 20).spawn(compare_ground_instances),
+        "spawn comparison",
+    );
     if let Err(panic) = thread.join() {
         std::panic::resume_unwind(panic);
     }
 }
 
 fn compare_ground_instances() {
-    let mut text = String::from(r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
+    let mut text = String::from(
+        r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
 #![no_core]
 #![no_main]
 mod prelude;
@@ -225,11 +300,20 @@ fn drive<F: Future<Output = u32>>(mut fut: F) -> u32 {
 pub extern "C" fn main() -> u32 {
     drive(ready(closed(project(3u8) as u32 + project(4u64) as u32)))
 }
-"#);
+"#,
+    );
     // Checking grow reads these signatures. Each adds a distinct tuple to the head table,
     // including list entries. None of these helpers is needed by main.
     for width in 1..=32 {
-        must_ok(writeln!(text, "fn later{width}() -> ({}) {{ ({}) }}", "bool,".repeat(width), "false,".repeat(width)), "write tuple helper");
+        must_ok(
+            writeln!(
+                text,
+                "fn later{width}() -> ({}) {{ ({}) }}",
+                "bool,".repeat(width),
+                "false,".repeat(width)
+            ),
+            "write tuple helper",
+        );
     }
     text.push_str("fn grow() {");
     for width in 1..=32 {
@@ -238,18 +322,32 @@ pub extern "C" fn main() -> u32 {
     text.push('}');
     let files = [
         SourceFile { path: "src/main.rs", text: &text },
-        SourceFile { path: "src/prelude.rs", text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs") },
-        SourceFile { path: "src/future.rs", text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs") },
+        SourceFile {
+            path: "src/prelude.rs",
+            text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs"),
+        },
+        SourceFile {
+            path: "src/future.rs",
+            text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs"),
+        },
     ];
     with_programs(&files, |names, entry, mut new, mut old| {
         let key = |name: &str| {
-            let (lib, _, _) = must_some(names.items(0).find(|(lib, _, _)| names.item_text(*lib).is_some_and(|t| t.name == Some(name))), "named fixture item");
+            let (lib, _, _) = must_some(
+                names.items(0).find(|(lib, _, _)| {
+                    names.item_text(*lib).is_some_and(|t| t.name == Some(name))
+                }),
+                "named fixture item",
+            );
             checker_of(lib)
         };
         let [project, closed, ready, grow] = ["project", "closed", "ready", "grow"].map(key);
         for owner in [project, closed, ready, grow] {
             for side in [&mut new, &mut old] {
-                let body = must_ok(side.state.ensure(&mut side.program, &mut SecondCheck, owner, &mut side.checks), "ensure fixture owner");
+                let body = must_ok(
+                    side.state.ensure(&mut side.program, &mut SecondCheck, owner, &mut side.checks),
+                    "ensure fixture owner",
+                );
                 must_some(body, "a fixture body");
             }
         }
@@ -261,20 +359,41 @@ pub extern "C" fn main() -> u32 {
         ] {
             let i = must_some(new.program.fn_index(owner), "owner index");
             let types = new.program.body_types(i);
-            let (body, _) = must_some(must_some(new.program.function(i), "indexed function row").body, "fixture body");
-            let ty = must_some(body.stmts.iter().find_map(|stmt| match *stmt {
-                Stmt::Let { ty: Some(t), .. } if pair_fields(types, t) == Some(fields) => Some(t),
-                Stmt::Let { .. } | Stmt::Expr { .. } | Stmt::Item => None,
-            }), "the written pair in its owner's table");
+            let (body, _) = must_some(
+                must_some(new.program.function(i), "indexed function row").body,
+                "fixture body",
+            );
+            let ty = must_some(
+                body.stmts.iter().find_map(|stmt| match *stmt {
+                    Stmt::Let { ty: Some(t), .. } if pair_fields(types, t) == Some(fields) => {
+                        Some(t)
+                    }
+                    Stmt::Let { .. } | Stmt::Expr { .. } | Stmt::Item => None,
+                }),
+                "the written pair in its owner's table",
+            );
             let heads = new.program.types();
             let index = must_ok(usize::try_from(ty.0), "tuple index");
-            assert!((types.base_len()..heads.len()).contains(&index), "a later head must occupy {owner:?}'s tuple index");
-            assert_ne!(pair_fields(heads, ty), Some(fields), "the reused head index must denote a different type");
+            assert!(
+                (types.base_len()..heads.len()).contains(&index),
+                "a later head must occupy {owner:?}'s tuple index"
+            );
+            assert_ne!(
+                pair_fields(heads, ty),
+                Some(fields),
+                "the reused head index must denote a different type"
+            );
         }
 
         let seen = walk_equal(&mut new, &mut old, entry, 128);
-        let call_once = must_some(new.program.lang_trait_fn(LangItem::FnOnce, "call_once"), "FnOnce::call_once");
-        let poll = must_some(must_ok(new.program.lang_item(LangItem::FuturePoll), "resolve poll"), "future poll");
+        let call_once = must_some(
+            new.program.lang_trait_fn(LangItem::FnOnce, "call_once"),
+            "FnOnce::call_once",
+        );
+        let poll = must_some(
+            must_ok(new.program.lang_item(LangItem::FuturePoll), "resolve poll"),
+            "future poll",
+        );
         let mut ground = PortableTys::new();
         let mut args_seen = Vec::new();
         let mut functions = HashSet::new();
@@ -283,8 +402,12 @@ pub extern "C" fn main() -> u32 {
             functions.insert((owner, item));
             if owner == project && item == project {
                 let view = ground.view();
-                let [arg] = must_ok(view.list(args), "type arguments") else { panic!("project takes one type argument") };
-                let PNode::Uint(width) = must_ok(view.node(*arg), "project argument") else { panic!("main passes unsigned integers to project") };
+                let [arg] = must_ok(view.list(args), "type arguments") else {
+                    panic!("project takes one type argument")
+                };
+                let PNode::Uint(width) = must_ok(view.node(*arg), "project argument") else {
+                    panic!("main passes unsigned integers to project")
+                };
                 args_seen.push(width);
             }
         }
@@ -293,6 +416,8 @@ pub extern "C" fn main() -> u32 {
         for record in [(closed, closed), (closed, call_once), (ready, ready), (ready, poll)] {
             assert!(functions.contains(&record), "missing record for (owner, function) {record:?}");
         }
-        println!("after head index reuse: equal records for project<u8>, project<u64>, closure owner and call_once, async fn and poll");
+        println!(
+            "after head index reuse: equal records for project<u8>, project<u64>, closure owner and call_once, async fn and poll"
+        );
     });
 }

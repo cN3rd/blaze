@@ -66,13 +66,31 @@ fn builtin_attributes_reach_the_cells_on_the_real_path() {
     let user = names.krate(0);
     let root = names.root(0);
     let decls = &user.decls.get(&root).expect("the root is lowered").1;
-    let attr_calls: Vec<(String, ItemKey, u32)> =
-        decls.calls.iter().filter(|c| c.kind == CallShape::Attr).map(|c| (c.path.segments.join("::"), c.call, c.pos)).collect();
-    let named = |path: &str| attr_calls.iter().filter(|(p, ..)| p == path).map(|&(_, call, pos)| (call, pos)).collect::<Vec<_>>();
+    let attr_calls: Vec<(String, ItemKey, u32)> = decls
+        .calls
+        .iter()
+        .filter(|c| c.kind == CallShape::Attr)
+        .map(|c| (c.path.segments.join("::"), c.call, c.pos))
+        .collect();
+    let named = |path: &str| {
+        attr_calls
+            .iter()
+            .filter(|(p, ..)| p == path)
+            .map(|&(_, call, pos)| (call, pos))
+            .collect::<Vec<_>>()
+    };
     let mut inline = named("inline");
     inline.sort_by_key(|&(_, pos)| pos);
-    assert_eq!(inline.len(), 2, "built-in attributes reach the cells, one per textual span: {attr_calls:?}");
-    assert_eq!(named("rustfmt::skip").len(), 1, "a tool attribute reaches the cells: {attr_calls:?}");
+    assert_eq!(
+        inline.len(),
+        2,
+        "built-in attributes reach the cells, one per textual span: {attr_calls:?}"
+    );
+    assert_eq!(
+        named("rustfmt::skip").len(),
+        1,
+        "a tool attribute reaches the cells: {attr_calls:?}"
+    );
     assert_eq!(named("dep::wrap").len(), 1, "the attribute macro is a call: {attr_calls:?}");
     assert!(named("derive").is_empty(), "the derive is the lowering's: {attr_calls:?}");
 
@@ -80,7 +98,9 @@ fn builtin_attributes_reach_the_cells_on_the_real_path() {
     let macro_errors: Vec<(ItemKey, String, Unresolved)> = errors
         .iter()
         .filter_map(|e| match e {
-            ScopeError::Macro { call, path, why, .. } => Some((*call, path.segments.join("::"), *why)),
+            ScopeError::Macro { call, path, why, .. } => {
+                Some((*call, path.segments.join("::"), *why))
+            }
             _ => None,
         })
         .collect();
@@ -98,5 +118,8 @@ fn builtin_attributes_reach_the_cells_on_the_real_path() {
         assert!(texts.contains(&Some(name)), "`{name}` is declared with its text: {texts:?}");
     }
     let headers: Vec<&str> = user.tables.impls.iter().map(|i| i.header).collect();
-    assert!(headers.iter().any(|h| h.contains("Clone") && h.contains("Derived")), "the derive ran: {headers:?}");
+    assert!(
+        headers.iter().any(|h| h.contains("Clone") && h.contains("Derived")),
+        "the derive ran: {headers:?}"
+    );
 }

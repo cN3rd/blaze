@@ -10,17 +10,24 @@ use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
 
 use super::{
-    CapError, Certificate, CodeKey, EntryForm, EntryLine, Group, HEAD, Held, Line,
-    MOST_ROWS, ROW, ReadError, Row, Rows, StartHead, VERSION, encode, encode_lines, read,
+    CapError, Certificate, CodeKey, EntryForm, EntryLine, Group, HEAD, Held, Line, MOST_ROWS, ROW,
+    ReadError, Row, Rows, StartHead, VERSION, encode, encode_lines, read,
 };
 
 const TODAY: Certificate = Certificate::for_tests([0x7a; 32]);
 const OTHER: Certificate = Certificate::for_tests([0x7b; 32]);
 
-const HEAD_OF: StartHead = StartHead { line: EntryLine { form: EntryForm::Hosted, symbol: blaze_code::record::Symbol([0x5e; 32]) }, personality: None };
+const HEAD_OF: StartHead = StartHead {
+    line: EntryLine { form: EntryForm::Hosted, symbol: blaze_code::record::Symbol([0x5e; 32]) },
+    personality: None,
+};
 
 fn code(n: u8) -> Row {
-    Row { symbol: Symbol([n; 32]), key: CodeKey(ContentId([n.wrapping_add(1); 32])), record: RecordId([n.wrapping_add(2); 32]) }
+    Row {
+        symbol: Symbol([n; 32]),
+        key: CodeKey(ContentId([n.wrapping_add(1); 32])),
+        record: RecordId([n.wrapping_add(2); 32]),
+    }
 }
 
 fn datum(n: u8) -> Datum {
@@ -81,11 +88,20 @@ fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
     assert_eq!(lines, model, "the rows read are not the rows written");
     assert_eq!(bytes_of(&lines), bytes, "a rewrite of the rows read is other bytes");
     // Finding 10: the groups' writer and the row-by-row writer lay equal bytes.
-    assert_eq!(groups_bytes(), bytes, "encoding the groups is other bytes than encoding their rows");
+    assert_eq!(
+        groups_bytes(),
+        bytes,
+        "encoding the groups is other bytes than encoding their rows"
+    );
     let codes: std::vec::Vec<Row> = view.iter().collect();
     assert_eq!(codes, [code(1), code(2), code(3), code(4)]);
-    let read_groups: std::vec::Vec<std::vec::Vec<Line>> = view.groups().map(|group| group.lines().collect()).collect();
-    assert_eq!(read_groups.len(), 4, "the reader's groups are not one per code row: {read_groups:?}");
+    let read_groups: std::vec::Vec<std::vec::Vec<Line>> =
+        view.groups().map(|group| group.lines().collect()).collect();
+    assert_eq!(
+        read_groups.len(),
+        4,
+        "the reader's groups are not one per code row: {read_groups:?}"
+    );
     assert_eq!(read_groups.concat(), model, "the reader's groups are not the rows in order");
     match view.under(&TODAY) {
         Held::Today(today) => {
@@ -97,11 +113,19 @@ fn groups_round_trip_and_another_certificate_yields_code_symbols_only() {
     match view.under(&OTHER) {
         Held::Other(symbols) => {
             let got: std::vec::Vec<Symbol> = symbols.iter().collect();
-            assert_eq!(got, [Symbol([1; 32]), Symbol([2; 32]), Symbol([3; 32]), Symbol([4; 32])], "another certificate's list handed out a static or lost a fn");
+            assert_eq!(
+                got,
+                [Symbol([1; 32]), Symbol([2; 32]), Symbol([3; 32]), Symbol([4; 32])],
+                "another certificate's list handed out a static or lost a fn"
+            );
         }
-        Held::Today(_) => panic!("another certificate's rows were handed out with keys and records"),
+        Held::Today(_) => {
+            panic!("another certificate's rows were handed out with keys and records")
+        }
     }
-    std::println!("start list v4: 9 rows (4 code, 2 data, 3 names) round trip, equal bytes; another certificate yields 4 symbols");
+    std::println!(
+        "start list v4: 9 rows (4 code, 2 data, 3 names) round trip, equal bytes; another certificate yields 4 symbols"
+    );
 }
 
 /// Asserts: `Rows::push_answer` keeps a group whole or refuses it whole by its code row's
@@ -115,13 +139,23 @@ fn a_group_past_the_cap_is_refused_whole() {
         let mut symbol = [0u8; 32];
         symbol[..4].copy_from_slice(&n.to_le_bytes());
         symbol[31] = 0xcc;
-        rows.push(Row { symbol: Symbol(symbol), key: CodeKey(ContentId(symbol)), record: RecordId(symbol) }).expect("under the cap");
+        rows.push(Row {
+            symbol: Symbol(symbol),
+            key: CodeKey(ContentId(symbol)),
+            record: RecordId(symbol),
+        })
+        .expect("under the cap");
     }
     let before = rows.len();
     let big = rows.push_answer(&[datum(0x51), datum(0x61)], &[Symbol([0x51; 32])], &[], code(9));
-    assert_eq!(big, Err(CapError::Full { symbol: code(9).symbol }), "a group past the cap was taken, or refused without its row's name");
+    assert_eq!(
+        big,
+        Err(CapError::Full { symbol: code(9).symbol }),
+        "a group past the cap was taken, or refused without its row's name"
+    );
     assert_eq!(rows.len(), before, "a refused group left rows behind");
-    rows.push_answer(&[datum(0x51)], &[Symbol([0x51; 32])], &[], code(8)).expect("a group of exactly the room left fits");
+    rows.push_answer(&[datum(0x51)], &[Symbol([0x51; 32])], &[], code(8))
+        .expect("a group of exactly the room left fits");
     assert!(rows.is_full());
     std::println!("start list v4: a group past the cap refused whole by its row's symbol");
 }
@@ -138,7 +172,9 @@ fn a_malformed_group_is_a_typed_error() {
     for cut in 0..whole.len() {
         match read(&whole[..cut]) {
             Err(ReadError::Short { len }) => assert!(cut < HEAD && len == cut),
-            Err(ReadError::Length { len, want }) => assert!(cut >= HEAD && len == cut && want == whole.len()),
+            Err(ReadError::Length { len, want }) => {
+                assert!(cut >= HEAD && len == cut && want == whole.len())
+            }
             other => panic!("a list cut at {cut} of {} read as {other:?}", whole.len()),
         }
     }
@@ -148,20 +184,57 @@ fn a_malformed_group_is_a_typed_error() {
     assert_eq!(read(&count).map(|_| ()), Err(ReadError::TooMany { rows: too_many }));
     let mut kind = whole.clone();
     kind[HEAD + ROW] = 7;
-    assert_eq!(read(&kind).map(|_| ()), Err(ReadError::Kind { row: 1, found: 7 }), "a row of no kind was read");
+    assert_eq!(
+        read(&kind).map(|_| ()),
+        Err(ReadError::Kind { row: 1, found: 7 }),
+        "a row of no kind was read"
+    );
     let mut padding = whole.clone();
     // Row 2 is a named row: its key word must be zero.
     padding[HEAD + 2 * ROW + 40] = 1;
-    assert_eq!(read(&padding).map(|_| ()), Err(ReadError::Padding { row: 2 }), "a named row with stray bytes was read");
+    assert_eq!(
+        read(&padding).map(|_| ()),
+        Err(ReadError::Padding { row: 2 }),
+        "a named row with stray bytes was read"
+    );
     let late = [Line::Named(Symbol([0x51; 32])), Line::Datum(datum(0x51)), Line::Code(code(1))];
-    assert_eq!(read(&bytes_of(&late)).map(|_| ()), Err(ReadError::Order { row: 1 }), "a datum after a name was read");
-    let unsorted = [Line::Datum(datum(0x51)), Line::Datum(datum(0x61)), Line::Named(Symbol([0x61; 32])), Line::Named(Symbol([0x51; 32])), Line::Code(code(1))];
-    assert_eq!(read(&bytes_of(&unsorted)).map(|_| ()), Err(ReadError::Order { row: 3 }), "names not ascending were read");
+    assert_eq!(
+        read(&bytes_of(&late)).map(|_| ()),
+        Err(ReadError::Order { row: 1 }),
+        "a datum after a name was read"
+    );
+    let unsorted = [
+        Line::Datum(datum(0x51)),
+        Line::Datum(datum(0x61)),
+        Line::Named(Symbol([0x61; 32])),
+        Line::Named(Symbol([0x51; 32])),
+        Line::Code(code(1)),
+    ];
+    assert_eq!(
+        read(&bytes_of(&unsorted)).map(|_| ()),
+        Err(ReadError::Order { row: 3 }),
+        "names not ascending were read"
+    );
     let dangling = [Line::Code(code(1)), Line::Datum(datum(0x51))];
-    assert_eq!(read(&bytes_of(&dangling)).map(|_| ()), Err(ReadError::Dangling { rows: 1 }), "a datum with no code row after it was read");
-    let twice = [Line::Datum(datum(0x51)), Line::Code(code(1)), Line::Datum(datum(0x51)), Line::Code(code(2))];
-    assert_eq!(read(&bytes_of(&twice)).map(|_| ()), Err(ReadError::DatumTwice { symbol: Symbol([0x51; 32]) }), "a static's datum in two rows was read");
-    std::println!("start list v4: cuts, the cap, an unknown kind, padding, order, a dangling group and a datum twice each refused by name");
+    assert_eq!(
+        read(&bytes_of(&dangling)).map(|_| ()),
+        Err(ReadError::Dangling { rows: 1 }),
+        "a datum with no code row after it was read"
+    );
+    let twice = [
+        Line::Datum(datum(0x51)),
+        Line::Code(code(1)),
+        Line::Datum(datum(0x51)),
+        Line::Code(code(2)),
+    ];
+    assert_eq!(
+        read(&bytes_of(&twice)).map(|_| ()),
+        Err(ReadError::DatumTwice { symbol: Symbol([0x51; 32]) }),
+        "a static's datum in two rows was read"
+    );
+    std::println!(
+        "start list v4: cuts, the cap, an unknown kind, padding, order, a dangling group and a datum twice each refused by name"
+    );
 }
 
 /// Asserts (rule 26): a list of version 3, the form before data rows (96-byte rows, no kind
@@ -179,9 +252,17 @@ fn a_version_3_list_is_an_older_form_and_not_read() {
     three.extend_from_slice(&row.key.0.0);
     three.extend_from_slice(&row.record.0);
     let refused = read(&three).map(|_| ());
-    assert_eq!(refused, Err(ReadError::Old { found: 3 }), "a version 3 list was read, or refused as something else");
+    assert_eq!(
+        refused,
+        Err(ReadError::Old { found: 3 }),
+        "a version 3 list was read, or refused as something else"
+    );
     let said = std::format!("{}", ReadError::Old { found: 3 });
-    assert!(said.contains("version 3, an older form") && said.contains(&std::format!("writes version {VERSION}")), "{said}");
+    assert!(
+        said.contains("version 3, an older form")
+            && said.contains(&std::format!("writes version {VERSION}")),
+        "{said}"
+    );
     let mut newer = bytes_of(&model());
     newer[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
     assert_eq!(read(&newer).map(|_| ()), Err(ReadError::Version { found: VERSION + 1 }));

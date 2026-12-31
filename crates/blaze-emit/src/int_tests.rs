@@ -78,7 +78,14 @@ fn overflow_flags_match_rusts_overflowing_ops() {
         (Op::UsubOverflow, Ty::I32, 0, 1, u32::MAX.into(), true),
         (Op::SsubOverflow, Ty::I8, 0x80, 1, 0x7f, true),
         (Op::UmulOverflow, Ty::I64, 1 << 32, 1 << 32, 0, true),
-        (Op::SmulOverflow, Ty::I64, i64::MIN.cast_unsigned(), u64::MAX, i64::MIN.cast_unsigned(), true),
+        (
+            Op::SmulOverflow,
+            Ty::I64,
+            i64::MIN.cast_unsigned(),
+            u64::MAX,
+            i64::MIN.cast_unsigned(),
+            true,
+        ),
         (Op::SmulOverflow, Ty::I16, 0xffff, 0xffff, 1, false),
         (Op::UmulOverflow, Ty::I32, 0xffff, 0x10001, 0xffff_ffff, false),
     ];
@@ -125,7 +132,13 @@ fn far_cells_keep_overflow_flags() {
         (Op::UsubOverflow, Ty::I64, 200, 128, (72, false)),
         (Op::UsubOverflow, Ty::I8, 128, 1, (127, false)),
         (Op::UaddOverflow, Ty::I64, 16, 6, (22, false)),
-        (Op::SsubOverflow, Ty::I32, u64::from((-5i32).cast_unsigned()), 3, (u64::from((-8i32).cast_unsigned()), false)),
+        (
+            Op::SsubOverflow,
+            Ty::I32,
+            u64::from((-5i32).cast_unsigned()),
+            3,
+            (u64::from((-8i32).cast_unsigned()), false),
+        ),
         (Op::SsubOverflow, Ty::I64, 0, 1, (u64::MAX, false)),
         (Op::SaddOverflow, Ty::I8, 0x7e, 1, (0x7f, false)),
         (Op::UmulOverflow, Ty::I16, 255, 257, (65535, false)),
@@ -148,10 +161,16 @@ fn far_cells_keep_overflow_flags() {
         127u64.overflowing_sub(128),
         (u64::from(255u8.overflowing_add(1).0), 255u8.overflowing_add(1).1),
         (i64::MIN.overflowing_sub(1).0.cast_unsigned(), i64::MIN.overflowing_sub(1).1),
-        (u64::from(0x4000_0000i32.overflowing_mul(2).0.cast_unsigned()), 0x4000_0000i32.overflowing_mul(2).1),
+        (
+            u64::from(0x4000_0000i32.overflowing_mul(2).0.cast_unsigned()),
+            0x4000_0000i32.overflowing_mul(2).1,
+        ),
     ];
     for (&(op, ty, a, b, expect), want) in cases.iter().zip(wants) {
-        assert_eq!(expect, want, "{op:?} {ty:?} ({a:#x}, {b:#x}): the case's own expectation is Rust's");
+        assert_eq!(
+            expect, want,
+            "{op:?} {ty:?} ({a:#x}, {b:#x}): the case's own expectation is Rust's"
+        );
     }
     for pad in [2040u32, 2045, 2046, 2047, 2048, 2100, 4200] {
         for &(op, ty, a, b, (result, flag)) in &cases {
@@ -166,7 +185,10 @@ fn far_cells_keep_overflow_flags() {
                 let code = must_ok_msg(emitted(func.view(), &[]), "emits");
                 let exec = run::place(&code, |_| unreachable!());
                 let got = run::call(&exec, [a, b, 0, 0]) & crate::tests::mask(ret.bits(64));
-                assert_eq!(got, want, "{op:?} {ty:?} member {k} of ({a:#x}, {b:#x}) after {pad} values");
+                assert_eq!(
+                    got, want,
+                    "{op:?} {ty:?} member {k} of ({a:#x}, {b:#x}) after {pad} values"
+                );
             }
         }
     }

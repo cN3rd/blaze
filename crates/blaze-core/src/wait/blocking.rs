@@ -17,7 +17,6 @@
 //! reading. The model makes a call at the reading itself, so a real call that starts later is
 //! one read later past its limit.
 
-
 use core::time::Duration;
 
 /// How a call ended, as the kernel says it: `blaze_core::wait::Once` without the value a
@@ -131,7 +130,9 @@ mod tests {
         assert!(!world.allows(Some(ns(30)), &answer(Ended::Spurious, 99, 1)));
         // No room on the clock: refused, not wrapped.
         let end = Blocking { now: Duration::MAX, event: None, late: ns(10) };
-        assert!(!end.allows(None, &Answer { ended: Ended::Spurious, at: Duration::MAX, after: ns(1) }));
+        assert!(
+            !end.allows(None, &Answer { ended: Ended::Spurious, at: Duration::MAX, after: ns(1) })
+        );
     }
 
     #[test]

@@ -136,7 +136,6 @@ impl<'a, T> N<'a, T> {
 }
 ";
 
-
 /// The `(params, regions)` lists of the `implied Ok(Some(([..], [..])))` line, as text.
 fn implied_lists(shown: &str) -> Option<(String, String)> {
     let line = shown.lines().find(|l| l.starts_with("implied "))?;
@@ -150,17 +149,26 @@ fn implied_lists(shown: &str) -> Option<(String, String)> {
 fn inferred_outlives_and_implied_bounds() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/ib/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "ib", dir: "/ib/", root: "/ib/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "ib",
+        dir: "/ib/",
+        root: "/ib/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -168,16 +176,27 @@ fn inferred_outlives_and_implied_bounds() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     // One body's implied bounds: (params, regions), as text.
     let mut implied = |n: &str| -> (String, String) {
         let b = find(n);
         let mut shown = String::new();
         let (types, _) = world.check_borrows_shown(b, &mut shown);
         assert!(types.is_clean(), "{n}'s types: {types:?}");
-        let line = shown.lines().find(|l| l.starts_with("implied ")).unwrap_or("<no implied line>").to_string();
+        let line = shown
+            .lines()
+            .find(|l| l.starts_with("implied "))
+            .unwrap_or("<no implied line>")
+            .to_string();
         println!("{n}: {line}");
-        implied_lists(&shown).unwrap_or_else(|| panic!("{n}: the implied bounds were not computed: {line}"))
+        implied_lists(&shown)
+            .unwrap_or_else(|| panic!("{n}: the implied bounds were not computed: {line}"))
     };
     let has = |(p, r): &(String, String), param: Option<&str>, region: Option<&str>, n: &str| {
         if let Some(x) = param {
@@ -305,17 +324,26 @@ fn param_still_walked<'a, 'e>(w: &mut WrapParam<'a, 'e>) {
 fn zero_param_adt_does_not_poison_implied_outlives() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/zpa/src/main.rs".to_string(), ZERO_PARAM_MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "zpa", dir: "/zpa/", root: "/zpa/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "zpa",
+        dir: "/zpa/",
+        root: "/zpa/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: ZERO_PARAM_MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -323,14 +351,24 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
 
     let mut check = |n: &str| -> (String, bool, bool, Vec<&'static str>, String) {
         let b = find(n);
         let mut shown = String::new();
         let (types, v) = world.check_borrows_shown(b, &mut shown);
         assert!(types.is_clean(), "{n}'s types: {types:?}");
-        let line = shown.lines().find(|l| l.starts_with("implied ")).unwrap_or("<no implied line>").to_string();
+        let line = shown
+            .lines()
+            .find(|l| l.starts_with("implied "))
+            .unwrap_or("<no implied line>")
+            .to_string();
         let codes: Vec<&'static str> = v.findings.iter().map(|d| d.code).collect();
         let dbg = format!("findings={:?} refused={:?}", v.findings, v.refused);
         println!("{n}: {line}; {dbg}");
@@ -342,17 +380,28 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
     // and `w.m()` checks with 0 errors.
     // Lifetimes of `fn<'a, 'e>(w: &Wrap<'a, 'e>)`: `'a` = Param(0), `'e` = Param(1), elided = Param(2).
     let (ok_line, ok_clean, _, _, ok_dbg) = check("ok_with_zero_param");
-    let (_, ok_regions) = implied_lists(&ok_line).unwrap_or_else(|| panic!("ok_with_zero_param implied bounds poisoned: {ok_line}"));
-    assert!(ok_regions.contains("(Param(1), Param(0))"), "ok_with_zero_param missing implied `'e: 'a`: [{ok_regions}]");
+    let (_, ok_regions) = implied_lists(&ok_line)
+        .unwrap_or_else(|| panic!("ok_with_zero_param implied bounds poisoned: {ok_line}"));
+    assert!(
+        ok_regions.contains("(Param(1), Param(0))"),
+        "ok_with_zero_param missing implied `'e: 'a`: [{ok_regions}]"
+    );
     assert!(ok_clean, "ok_with_zero_param must check with 0 errors: {ok_dbg}");
 
     // Negative control: without `Inner<'a, 'e>`, `'e: 'a` is NOT implied, so calling `w.m_no()`
     // MUST still fail with `UnprovenOutlives` (`code == "outlives"`).
     let (bad_line, _, bad_refused, bad_codes, bad_dbg) = check("bad_without_inner");
-    let (_, bad_regions) = implied_lists(&bad_line).unwrap_or_else(|| panic!("bad_without_inner implied bounds poisoned: {bad_line}"));
-    assert!(!bad_regions.contains("(Param(1), Param(0))"), "NEGATIVE CONTROL: bad_without_inner must not imply `'e: 'a`: [{bad_regions}]");
+    let (_, bad_regions) = implied_lists(&bad_line)
+        .unwrap_or_else(|| panic!("bad_without_inner implied bounds poisoned: {bad_line}"));
+    assert!(
+        !bad_regions.contains("(Param(1), Param(0))"),
+        "NEGATIVE CONTROL: bad_without_inner must not imply `'e: 'a`: [{bad_regions}]"
+    );
     assert!(!bad_refused, "NEGATIVE CONTROL: bad_without_inner must not refuse: {bad_dbg}");
-    assert!(bad_codes.contains(&"outlives"), "NEGATIVE CONTROL: bad_without_inner must fail with UnprovenOutlives: {bad_dbg}");
+    assert!(
+        bad_codes.contains(&"outlives"),
+        "NEGATIVE CONTROL: bad_without_inner must fail with UnprovenOutlives: {bad_dbg}"
+    );
 
     // Control 2: when a struct has lifetime parameters, its fields ARE still walked:
     // (a) `ParamComplex<'a>`'s refused field regions still surface in `implied`;
@@ -364,14 +413,21 @@ fn zero_param_adt_does_not_poison_implied_outlives() {
         "CONTROL 2a: ParamComplex<'a> must still have its fields walked (expected Unsolved refusal): {param_line}"
     );
     let (inf_line, inf_clean, _, _, inf_dbg) = check("ok_with_inferred_param");
-    let (_, inf_regions) = implied_lists(&inf_line).unwrap_or_else(|| panic!("CONTROL 2b: ok_with_inferred_param implied bounds poisoned: {inf_line}"));
-    assert!(inf_regions.contains("(Param(1), Param(0))"), "CONTROL 2b: ParamInferred<'a, 'e> must still infer `'e: 'a`: [{inf_regions}]");
+    let (_, inf_regions) = implied_lists(&inf_line).unwrap_or_else(|| {
+        panic!("CONTROL 2b: ok_with_inferred_param implied bounds poisoned: {inf_line}")
+    });
+    assert!(
+        inf_regions.contains("(Param(1), Param(0))"),
+        "CONTROL 2b: ParamInferred<'a, 'e> must still infer `'e: 'a`: [{inf_regions}]"
+    );
     assert!(inf_clean, "CONTROL 2b: ok_with_inferred_param must check with 0 errors: {inf_dbg}");
 }
 
 #[test]
 fn adt_outlives_apply_skips_only_zero_param_adts() {
-    use blaze_ladder::front2::adt_outlives::{Mode, OutlivesBuf, OutlivesRefusal, Required, Requirements, requirements_of};
+    use blaze_ladder::front2::adt_outlives::{
+        Mode, OutlivesBuf, OutlivesRefusal, Required, Requirements, requirements_of,
+    };
     use blaze_ladder::front2::adt_variance::{LaidNode, NO_PARENT};
     use blaze_typeck::regions::Region;
     use blaze_typeck::{ItemKey, List, PNode, PTy};

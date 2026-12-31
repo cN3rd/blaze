@@ -23,12 +23,12 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
-use alloc::vec::Vec;
 use crate::names::{PathError as NameError, Unheld, Why, World, Written};
+use alloc::vec::Vec;
+use blaze_expand::{DefAt, DefSite, Export, LocalInner, MacroDefinition, ProcKind};
 // The one home of the prepared definitions, shared with the item-position expansions.
-pub use crate::prepares::Prepares;
 use crate::prepares::Kept;
+pub use crate::prepares::Prepares;
 use crate::resolve::{ExpandNote, MacroDefError, Names};
 use crate::task::{MacroBody, MacroSrc};
 use crate::{CallShape, Namespace, PathKind};
@@ -46,31 +46,62 @@ pub fn macro_lookup_error(error: MacroDefError<'_>) -> MacroLookupError<'_> {
                 Why::NotFound => MacroLookupError::NotFound(path),
                 Why::NotRead { .. } => MacroLookupError::Need(path),
                 Why::Refused { .. } => MacroLookupError::RefusedPath(path),
-                Why::Private | Why::Ambiguous | Why::NotAModule | Why::SuperPastRoot | Why::Unbounded | Why::Empty => MacroLookupError::Path(path),
+                Why::Private
+                | Why::Ambiguous
+                | Why::NotAModule
+                | Why::SuperPastRoot
+                | Why::Unbounded
+                | Why::Empty => MacroLookupError::Path(path),
             }
         }
         MacroDefError::NoSource { krate, .. } => MacroLookupError::NoSource { krate },
         MacroDefError::Refused(note) => {
             let (category, cause) = match note {
-                ExpandNote::UnknownCall => ("UnknownCall", "the lowering does not know this macro call"),
-                ExpandNote::ItemAttrs { .. } => ("ItemAttrs", "the item's attributes leave no macro input"),
-                ExpandNote::AttrNotFound { .. } => ("AttrNotFound", "the macro is absent from the item's attributes"),
-                ExpandNote::NoDefinition { .. } => ("NoDefinition", "the macro's definition is not held"),
+                ExpandNote::UnknownCall => {
+                    ("UnknownCall", "the lowering does not know this macro call")
+                }
+                ExpandNote::ItemAttrs { .. } => {
+                    ("ItemAttrs", "the item's attributes leave no macro input")
+                }
+                ExpandNote::AttrNotFound { .. } => {
+                    ("AttrNotFound", "the macro is absent from the item's attributes")
+                }
+                ExpandNote::NoDefinition { .. } => {
+                    ("NoDefinition", "the macro's definition is not held")
+                }
                 ExpandNote::Lex { .. } => ("Lex", "the macro's definition does not lex"),
-                ExpandNote::BuiltinUnknown { .. } => ("BuiltinUnknown", "the builtin macro has no expansion form"),
-                ExpandNote::BuiltinOtherCalled { .. } => ("BuiltinOtherCalled", "the builtin macro was called with another shape"),
-                ExpandNote::Eager { .. } => ("Eager", "an eager input's macro call could not be expanded"),
-                ExpandNote::Expand { .. } => ("Expand", "the macro definition could not be constructed"),
+                ExpandNote::BuiltinUnknown { .. } => {
+                    ("BuiltinUnknown", "the builtin macro has no expansion form")
+                }
+                ExpandNote::BuiltinOtherCalled { .. } => {
+                    ("BuiltinOtherCalled", "the builtin macro was called with another shape")
+                }
+                ExpandNote::Eager { .. } => {
+                    ("Eager", "an eager input's macro call could not be expanded")
+                }
+                ExpandNote::Expand { .. } => {
+                    ("Expand", "the macro definition could not be constructed")
+                }
                 ExpandNote::Diagnostic { .. } => ("Diagnostic", "the macro reported a diagnostic"),
                 ExpandNote::Failed { .. } => ("Failed", "the macro expansion failed"),
                 ExpandNote::NotItems { message, .. } => ("NotItems", message),
-                ExpandNote::ForeignDollarCrate { .. } => ("ForeignDollarCrate", "the definition mixes `$crate` tokens from different crates"),
-                ExpandNote::RootsLost { .. } => ("RootsLost", "the expansion lost the marks of its crate roots"),
-                ExpandNote::NestedInput { .. } => ("NestedInput", "the nested call's input is not a range of its expansion"),
+                ExpandNote::ForeignDollarCrate { .. } => (
+                    "ForeignDollarCrate",
+                    "the definition mixes `$crate` tokens from different crates",
+                ),
+                ExpandNote::RootsLost { .. } => {
+                    ("RootsLost", "the expansion lost the marks of its crate roots")
+                }
+                ExpandNote::NestedInput { .. } => {
+                    ("NestedInput", "the nested call's input is not a range of its expansion")
+                }
                 ExpandNote::ProcModule { why, .. } => {
                     let cause = match why {
-                        crate::resolve::ProcUnusable::NoRunner => "no runner holds the procedural macro's crate",
-                        crate::resolve::ProcUnusable::Module(why) | crate::resolve::ProcUnusable::Run(why) => why,
+                        crate::resolve::ProcUnusable::NoRunner => {
+                            "no runner holds the procedural macro's crate"
+                        }
+                        crate::resolve::ProcUnusable::Module(why)
+                        | crate::resolve::ProcUnusable::Run(why) => why,
                     };
                     ("ProcModule", cause)
                 }
@@ -116,17 +147,29 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
     /// Use the body's own source position. A module alone cannot distinguish two
     /// functions separated by a `macro_rules!` definition.
     pub fn for_body(self, body: ItemKey) -> Result<BodyScoped<'d, 'p>, NameError> {
-        let missing = NameError { module: self.module, at: 0, why: Why::NotRead { module: body, layer: Unheld::Step } };
-        let cut = self.names.scope(self.module).and_then(|scope| scope.mark(body)).ok_or(missing)?;
+        let missing = NameError {
+            module: self.module,
+            at: 0,
+            why: Why::NotRead { module: body, layer: Unheld::Step },
+        };
+        let cut =
+            self.names.scope(self.module).and_then(|scope| scope.mark(body)).ok_or(missing)?;
         Ok(BodyScoped { scope: self, cut })
     }
 
-    fn resolve_at<'a>(&self, path: &str, at: PathAt, kind: ProcKind, body: Option<&BodyScoped<'d, 'p>>) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve_at<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+        body: Option<&BodyScoped<'d, 'p>>,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
         let mut segments = Vec::new();
-        segments.extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
+        segments
+            .extend(path.split(|c: char| c == ':' || c.is_whitespace()).filter(|s| !s.is_empty()));
         let absolute = path.trim_start().starts_with(':');
         let Some(&first) = segments.first() else { return Err(NoMacro::NotAPath) };
         if segments.iter().skip(1).any(|s| matches!(*s, "$crate" | "crate")) {
@@ -136,9 +179,15 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
         // (`blaze_zir::body::mark_site::site_of`). For a single-segment bare function-like macro call
         // emitted by a `#[macro_export(local_inner_macros)]` macro, resolve in the defining
         // crate (`$crate::name!`).
-        let site = blaze_zir::body::mark_site::site_of(at.mark, first, absolute, self.module).map_err(NoMacro::Site)?;
+        let site = blaze_zir::body::mark_site::site_of(at.mark, first, absolute, self.module)
+            .map_err(NoMacro::Site)?;
         let local_inner_krate = match (kind, site.dollar_crate) {
-            (ProcKind::FnLike, None) => blaze_zir::body::mark_site::local_inner_crate(at.mark, first, segments.len(), absolute),
+            (ProcKind::FnLike, None) => blaze_zir::body::mark_site::local_inner_crate(
+                at.mark,
+                first,
+                segments.len(),
+                absolute,
+            ),
             (ProcKind::Attr | ProcKind::Derive, _) | (ProcKind::FnLike, Some(_)) => None,
         };
         let (written_kind, rest) = match (first, site.dollar_crate, local_inner_krate) {
@@ -146,13 +195,13 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
             (_, Some(krate), _) => (PathKind::DollarCrate(krate), 1),
             (_, None, Some(krate)) => (PathKind::DollarCrate(krate), 0),
             (first, None, None) => match first {
-            "crate" => (PathKind::Crate, 1),
-            "self" => (PathKind::SelfMod, 1),
-            "super" => {
-                let supers = segments.iter().take_while(|s| **s == "super").count();
-                (PathKind::Super(u8::try_from(supers).map_err(|_| NoMacro::NotAPath)?), supers)
-            }
-            _ => (PathKind::Plain, 0),
+                "crate" => (PathKind::Crate, 1),
+                "self" => (PathKind::SelfMod, 1),
+                "super" => {
+                    let supers = segments.iter().take_while(|s| **s == "super").count();
+                    (PathKind::Super(u8::try_from(supers).map_err(|_| NoMacro::NotAPath)?), supers)
+                }
+                _ => (PathKind::Plain, 0),
             },
         };
         for seg in &mut segments[rest..] {
@@ -168,23 +217,39 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
         let module = if call_site { at.block.unwrap_or(site.module) } else { site.module };
         // Resolve once. The prepared key and its source must agree even under shadowing.
         let found = match body {
-            Some(body) if call_site && module == self.module => self.names.macro_at_cut(module, written, Some(body.cut)),
+            Some(body) if call_site && module == self.module => {
+                self.names.macro_at_cut(module, written, Some(body.cut))
+            }
             Some(_) | None => self.names.item_at(module, Namespace::Macros, written),
         }
         .and_then(|item| item.for_call(module, written.segments.len(), shape))
         .map_err(|error| NoMacro::Names(macro_lookup_error(MacroDefError::Path(error))))?;
         let names: &Names<'p> = self.names;
-        let owner = names.try_krate(found.krate)
+        let owner = names
+            .try_krate(found.krate)
             .ok_or(NoMacro::Names(MacroLookupError::NoSource { krate: found.krate }))?;
         let is_library = names.allows_library_macros(owner.key);
-        if let (Some(prepared), Some(src @ MacroSrc { body: MacroBody::Rules(_) | MacroBody::Macro2 { .. }, .. })) =
-            (self.prepared, found.macro_src)
+        if let (
+            Some(prepared),
+            Some(src @ MacroSrc { body: MacroBody::Rules(_) | MacroBody::Macro2 { .. }, .. }),
+        ) = (self.prepared, found.macro_src)
         {
             let item = found.def.key;
             let kept = match prepared.get(item) {
                 Some(kept) => kept,
-                None => prepared.keep_source(item, src, owner.key, owner.proc_key, owner.edition, shape, is_library)
-                    .map_err(|note| NoMacro::Names(macro_lookup_error(MacroDefError::Refused(note))))?,
+                None => prepared
+                    .keep_source(
+                        item,
+                        src,
+                        owner.key,
+                        owner.proc_key,
+                        owner.edition,
+                        shape,
+                        is_library,
+                    )
+                    .map_err(|note| {
+                        NoMacro::Names(macro_lookup_error(MacroDefError::Refused(note)))
+                    })?,
             };
             // Another graph may have cached this sysroot item as an ordinary dependency.
             return Ok(resolved(kept));
@@ -208,17 +273,27 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
                     local_inner: LocalInner::No,
                     transparency: None,
                 };
-                MacroDefinition::proc_macro(runner, kind, name, &[], at)
-                    .map(Resolved::Def)
-                    .map_err(|error| NoMacro::Names(MacroLookupError::Refused {
-                        category: "ProcMacro",
-                        cause: match error {
-                            blaze_expand::StreamError::TooLarge { .. } => "the procedural macro name exceeds the text table limit",
-                            blaze_expand::StreamError::MalformedAttribute { .. } => "malformed procedural macro attribute",
-                            blaze_expand::StreamError::ForcedKeyword => "unrepresentable procedural macro keyword",
-                            blaze_expand::StreamError::NoSuchContext { .. } => "missing procedural macro token context",
-                        },
-                    }))
+                MacroDefinition::proc_macro(runner, kind, name, &[], at).map(Resolved::Def).map_err(
+                    |error| {
+                        NoMacro::Names(MacroLookupError::Refused {
+                            category: "ProcMacro",
+                            cause: match error {
+                                blaze_expand::StreamError::TooLarge { .. } => {
+                                    "the procedural macro name exceeds the text table limit"
+                                }
+                                blaze_expand::StreamError::MalformedAttribute { .. } => {
+                                    "malformed procedural macro attribute"
+                                }
+                                blaze_expand::StreamError::ForcedKeyword => {
+                                    "unrepresentable procedural macro keyword"
+                                }
+                                blaze_expand::StreamError::NoSuchContext { .. } => {
+                                    "missing procedural macro token context"
+                                }
+                            },
+                        })
+                    },
+                )
             }
             Err(e) => Err(NoMacro::Names(macro_lookup_error(e))),
         }
@@ -226,7 +301,12 @@ impl<'d, 'p: 'd> Scoped<'d, 'p> {
 }
 
 impl<'d, 'p: 'd> MacroNames<'d> for BodyScoped<'d, 'p> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {
@@ -239,7 +319,12 @@ impl<'d, 'p: 'd> MacroNames<'d> for BodyScoped<'d, 'p> {
 }
 
 impl<'d, 'p: 'd> MacroNames<'d> for Scoped<'d, 'p> {
-    fn resolve<'a>(&self, path: &str, at: PathAt, kind: ProcKind) -> Result<Resolved<'d>, NoMacro<'a>>
+    fn resolve<'a>(
+        &self,
+        path: &str,
+        at: PathAt,
+        kind: ProcKind,
+    ) -> Result<Resolved<'d>, NoMacro<'a>>
     where
         'd: 'a,
     {

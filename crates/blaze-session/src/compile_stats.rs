@@ -67,10 +67,27 @@ fn breakdown_key(b: &LowerBreakdown) -> impl Ord {
     use blaze_ladder::seam::TypeRecordSource;
 
     let LowerBreakdown {
-        open_names, lower_body, type_record, type_record_count, type_record_peak,
-        table_facts, fact_adts, fact_heads, fact_opaque, fact_lang, fact_objects,
-        fact_consts, fact_statics, consts, coro_lay, resolve_refs, vtables, seal_reads,
-        ref_fills, ref_retries, regular: RegularBuild { count, checked_to_air, address_scan, stage_b },
+        open_names,
+        lower_body,
+        type_record,
+        type_record_count,
+        type_record_peak,
+        table_facts,
+        fact_adts,
+        fact_heads,
+        fact_opaque,
+        fact_lang,
+        fact_objects,
+        fact_consts,
+        fact_statics,
+        consts,
+        coro_lay,
+        resolve_refs,
+        vtables,
+        seal_reads,
+        ref_fills,
+        ref_retries,
+        regular: RegularBuild { count, checked_to_air, address_scan, stage_b },
     } = *b;
     let peak = type_record_peak.map(|TypeRecordPeak { owner, source, ns, rounds, rounds_ns }| {
         let source = match source {
@@ -83,14 +100,24 @@ fn breakdown_key(b: &LowerBreakdown) -> impl Ord {
     });
     (
         (open_names, lower_body, type_record, type_record_count, peak),
-        (table_facts, fact_adts, fact_heads, fact_opaque, fact_lang, fact_objects, fact_consts, fact_statics),
+        (
+            table_facts,
+            fact_adts,
+            fact_heads,
+            fact_opaque,
+            fact_lang,
+            fact_objects,
+            fact_consts,
+            fact_statics,
+        ),
         (consts, coro_lay, resolve_refs, vtables, seal_reads, ref_fills, ref_retries),
         (count, checked_to_air, address_scan, stage_b),
     )
 }
 
 fn cmp_phases(a: &FnCompileKey<'_>, b: &FnCompileKey<'_>) -> core::cmp::Ordering {
-    b.lower_ns.cmp(&a.lower_ns)
+    b.lower_ns
+        .cmp(&a.lower_ns)
         .then_with(|| b.build_ns.cmp(&a.build_ns))
         .then_with(|| b.emit_ns.cmp(&a.emit_ns))
         .then_with(|| breakdown_key(&b.lower_breakdown).cmp(&breakdown_key(&a.lower_breakdown)))
@@ -205,12 +232,10 @@ fn insert_bounded(
 pub(crate) struct CompileTopStats {
     pub(crate) slowest: Vec<FnCompileStat>,
     pub(crate) largest: Vec<FnCompileStat>,
-
 }
 
 impl CompileTopStats {
     pub(crate) fn new() -> Self {
-
         Self {
             slowest: Vec::with_capacity(TOP_FN_LIMIT),
             largest: Vec::with_capacity(TOP_FN_LIMIT),
@@ -399,13 +424,22 @@ fn format_lower_top_col(b: &LowerBreakdown) -> Result<StackBuf, fmt::Error> {
 
 /// Formats the top-10 slowest and top-10 largest compiled function tables for `.blaze/start.txt`
 /// and `--stats`, including the dominant `lower` sub-phase from [`LowerBreakdown`].
-pub(crate) fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopStats) -> fmt::Result {
+pub(crate) fn format_top_fn_tables(
+    out: &mut impl fmt::Write,
+    top: &CompileTopStats,
+) -> fmt::Result {
     if !top.slowest.is_empty() {
         writeln!(out, "build top-{TOP_FN_LIMIT} slowest compiled fns:")?;
         writeln!(
             out,
             "  {:>2}  {:<30}  {:<22}  {:>8}  {:>6}  {:>12}  {}",
-            "#", "total_ms (lower/build/emit)", "lower_top", "insts", "blocks", "frame_est_kb", "fn"
+            "#",
+            "total_ms (lower/build/emit)",
+            "lower_top",
+            "insts",
+            "blocks",
+            "frame_est_kb",
+            "fn"
         )?;
         for (idx, entry) in top.slowest.iter().enumerate() {
             let time_buf = format_time_col(entry)?;
@@ -426,11 +460,20 @@ pub(crate) fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopSt
         }
     }
     if !top.largest.is_empty() {
-        writeln!(out, "build top-{TOP_FN_LIMIT} largest compiled fns (by LIR insts / frame_estimate):")?;
+        writeln!(
+            out,
+            "build top-{TOP_FN_LIMIT} largest compiled fns (by LIR insts / frame_estimate):"
+        )?;
         writeln!(
             out,
             "  {:>2}  {:>8}  {:>6}  {:>12}  {:<30}  {:<22}  {}",
-            "#", "insts", "blocks", "frame_est_kb", "total_ms (lower/build/emit)", "lower_top", "fn"
+            "#",
+            "insts",
+            "blocks",
+            "frame_est_kb",
+            "total_ms (lower/build/emit)",
+            "lower_top",
+            "fn"
         )?;
         for (idx, entry) in top.largest.iter().enumerate() {
             let time_buf = format_time_col(entry)?;
@@ -456,8 +499,8 @@ pub(crate) fn format_top_fn_tables(out: &mut impl fmt::Write, top: &CompileTopSt
 #[cfg(test)]
 mod tests {
     use super::{
-        CompileTopStats, Duration, FnCompileKey, LowerBreakdown, TOP_FN_LIMIT,
-        Vec, format_lower_top_col, format_top_fn_tables, zero_lower_breakdown,
+        CompileTopStats, Duration, FnCompileKey, LowerBreakdown, TOP_FN_LIMIT, Vec,
+        format_lower_top_col, format_top_fn_tables, zero_lower_breakdown,
     };
 
     #[test]
@@ -548,8 +591,15 @@ mod tests {
     #[test]
     fn breakdown_breaks_cutoff_ties_in_both_rankings() {
         let mut key = FnCompileKey {
-            name: "tied", lower_ns: 10, lower_breakdown: zero_lower_breakdown(),
-            build_ns: 10, emit_ns: 10, insts: 1, blocks: 1, frame_estimate: 0, entry_bytes: 1,
+            name: "tied",
+            lower_ns: 10,
+            lower_breakdown: zero_lower_breakdown(),
+            build_ns: 10,
+            emit_ns: 10,
+            insts: 1,
+            blocks: 1,
+            frame_estimate: 0,
+            entry_bytes: 1,
         };
         let mut forward = CompileTopStats::new();
         let mut reverse = CompileTopStats::new();
@@ -631,8 +681,14 @@ mod tests {
                 }
             }
 
-            assert_eq!(merged.slowest, seq.slowest, "merged top-10 slowest must match sequential oracle");
-            assert_eq!(merged.largest, seq.largest, "merged top-10 largest must match sequential oracle");
+            assert_eq!(
+                merged.slowest, seq.slowest,
+                "merged top-10 slowest must match sequential oracle"
+            );
+            assert_eq!(
+                merged.largest, seq.largest,
+                "merged top-10 largest must match sequential oracle"
+            );
         });
     }
 
@@ -660,7 +716,6 @@ mod tests {
 
     #[test]
     fn top_fn_tables_render_dominant_lower_subphase() -> core::fmt::Result {
-
         let mut top = CompileTopStats::new();
         let mut empty_tables = String::new();
         format_top_fn_tables(&mut empty_tables, &top)?;
@@ -697,10 +752,21 @@ mod tests {
         format_top_fn_tables(&mut tables, &top)?;
         let rendered = tables.as_str();
         assert!(rendered.contains("build top-10 slowest compiled fns:"), "{rendered}");
-        assert!(rendered.contains("build top-10 largest compiled fns (by LIR insts / frame_estimate):"), "{rendered}");
+        assert!(
+            rendered.contains("build top-10 largest compiled fns (by LIR insts / frame_estimate):"),
+            "{rendered}"
+        );
         assert!(rendered.contains("42.3ms (10.1/25.4/6.8)"), "{rendered}");
-        assert_eq!(rendered.matches("regular(n=2 air=1.2ms address_scan=0.2ms stage_b=24.0ms)").count(), 2);
-        assert!(rendered.contains("type_record 7.2ms (n=3 max=Check 5.1ms owner=000000000000000000000000000000ab)"), "{rendered}");
+        assert_eq!(
+            rendered.matches("regular(n=2 air=1.2ms address_scan=0.2ms stage_b=24.0ms)").count(),
+            2
+        );
+        assert!(
+            rendered.contains(
+                "type_record 7.2ms (n=3 max=Check 5.1ms owner=000000000000000000000000000000ab)"
+            ),
+            "{rendered}"
+        );
         assert_eq!(rendered.matches("peak_rounds=3 round_time=4.2ms").count(), 2);
         assert!(rendered.contains("12450"), "{rendered}");
         assert!(rendered.contains("312"), "{rendered}");

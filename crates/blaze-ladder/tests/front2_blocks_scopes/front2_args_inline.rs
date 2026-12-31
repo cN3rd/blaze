@@ -12,7 +12,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_project.rs.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::head_record::{HeadAt, HeadRef, decode, encode, from_store};
@@ -59,7 +58,8 @@ const RESULT: &str = "this body's result";
 fn toolchain() -> Toolchain {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// Each body of `TEXT`, checked: its name, then each finding's lint, words and the text its
@@ -68,18 +68,28 @@ fn findings() -> Vec<(String, Result<Vec<(String, String, String)>, String>)> {
     let tc = toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: TEXT }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let mut out = Vec::new();
     for (b, _) in bodies.iter() {
         let (name, item) = match *b {
-            BodyRef::Free(k) => (names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string(), k),
+            BodyRef::Free(k) => {
+                (names.item_text(k).and_then(|t| t.name).unwrap_or("?").to_string(), k)
+            }
             BodyRef::Member { container, name, .. } => (name.to_string(), container),
         };
         let v = world.check(*b);
@@ -87,7 +97,21 @@ fn findings() -> Vec<(String, Result<Vec<(String, String, String)>, String>)> {
             Err(format!("{v:?}"))
         } else {
             let text = names.item_text(item).map(|t| t.text).unwrap_or("");
-            Ok(v.findings.iter().map(|f| (f.lint.to_string(), f.text.as_str().to_string(), text.get(crate::must_ok(usize::try_from(f.start), "source offset")..crate::must_ok(usize::try_from(f.end), "source offset")).unwrap_or("?").to_string())).collect())
+            Ok(v.findings
+                .iter()
+                .map(|f| {
+                    (
+                        f.lint.to_string(),
+                        f.text.as_str().to_string(),
+                        text.get(
+                            crate::must_ok(usize::try_from(f.start), "source offset")
+                                ..crate::must_ok(usize::try_from(f.end), "source offset"),
+                        )
+                        .unwrap_or("?")
+                        .to_string(),
+                    )
+                })
+                .collect())
         };
         out.push((name, got));
     }
@@ -97,7 +121,10 @@ fn findings() -> Vec<(String, Result<Vec<(String, String, String)>, String>)> {
     out
 }
 
-fn of<'g>(got: &'g [(String, Result<Vec<(String, String, String)>, String>)], n: &str) -> &'g [(String, String, String)] {
+fn of<'g>(
+    got: &'g [(String, Result<Vec<(String, String, String)>, String>)],
+    n: &str,
+) -> &'g [(String, String, String)] {
     match got.iter().find(|(m, _)| m == n) {
         Some((_, Ok(f))) => f,
         Some((_, Err(e))) => panic!("`{n}` was not checked clean: {e}"),
@@ -112,7 +139,10 @@ fn has(got: &[(String, Result<Vec<(String, String, String)>, String>)], n: &str,
     assert_eq!(f.len(), kinds.len(), "`{n}`: {f:?}");
     for ((lint, words, _), kind) in f.iter().zip(kinds) {
         assert_eq!(lint, "args-inline", "`{n}`: {f:?}");
-        assert!(words.contains("`MapOpts`") || words.contains("::MapOpts`"), "`{n}` names the struct: {words}");
+        assert!(
+            words.contains("`MapOpts`") || words.contains("::MapOpts`"),
+            "`{n}` names the struct: {words}"
+        );
         assert!(words.contains(kind), "`{n}`: {kind:?} in {words}");
     }
 }
@@ -123,7 +153,19 @@ fn has(got: &[(String, Result<Vec<(String, String, String)>, String>)], n: &str,
 #[test]
 fn the_literal_in_the_call_is_clean() {
     let got = findings();
-    for n in ["new", "grow", "take", "pair", "as_call_arg", "as_method_arg", "nested", "parens", "rebuilt", "unmarked", "main"] {
+    for n in [
+        "new",
+        "grow",
+        "take",
+        "pair",
+        "as_call_arg",
+        "as_method_arg",
+        "nested",
+        "parens",
+        "rebuilt",
+        "unmarked",
+        "main",
+    ] {
         assert!(of(&got, n).is_empty(), "`{n}` must have no finding: {:?}", of(&got, n));
     }
 }
@@ -141,7 +183,11 @@ fn each_misuse_is_one_finding_naming_the_struct() {
     has(&got, "forwarded_to_method", &[FORWARDED]);
     let helper = of(&got, "helper");
     assert_eq!(helper.len(), 2, "`helper`: {helper:?}");
-    assert!(helper.iter().any(|(_, w, _)| w.contains(LITERAL)) && helper.iter().any(|(_, w, _)| w.contains(RESULT)), "`helper`: {helper:?}");
+    assert!(
+        helper.iter().any(|(_, w, _)| w.contains(LITERAL))
+            && helper.iter().any(|(_, w, _)| w.contains(RESULT)),
+        "`helper`: {helper:?}"
+    );
     // The literal's range covers the literal (rule 71: item-relative).
     let (_, _, covered) = &of(&got, "in_arm")[0];
     assert!(covered.starts_with("MapOpts {"), "the range covers {covered:?}");
@@ -157,7 +203,14 @@ fn the_mark_survives_the_head_record() {
     let tc = toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), TEXT.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -166,16 +219,28 @@ fn the_mark_survives_the_head_record() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     for (n, marked) in [("MapOpts", true), ("Plain", false)] {
-        let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
-        store.ensure(&names, &mut front.keys, Want::Adt(k)).unwrap_or_else(|e| panic!("`{n}`'s head: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Adt(k))
+            .unwrap_or_else(|e| panic!("`{n}`'s head: {e:?}"));
         let head = from_store(&store, HeadAt::Adt(k)).unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let HeadRef::Adt { row, .. } = head else { panic!("`{n}` is no ADT head") };
         assert_eq!(row.args, marked, "`{n}`'s made head");
-        let bytes = encode(head, store.tys.view()).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
+        let bytes =
+            encode(head, store.tys.view()).unwrap_or_else(|e| panic!("`{n}`: not encoded: {e}"));
         let text = head.text();
-        let decoded = decode(&bytes, text, &store.tys).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
-        let HeadRef::Adt { row, .. } = decoded.as_ref() else { panic!("`{n}` decoded as no ADT head") };
+        let decoded =
+            decode(&bytes, text, &store.tys).unwrap_or_else(|e| panic!("`{n}`: not decoded: {e}"));
+        let HeadRef::Adt { row, .. } = decoded.as_ref() else {
+            panic!("`{n}` decoded as no ADT head")
+        };
         assert_eq!(row.args, marked, "`{n}`'s head read back from its record");
         println!("args-inline: `{n}` marked {marked}, kept through its head record");
     }

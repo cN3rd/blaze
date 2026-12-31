@@ -22,8 +22,8 @@ use core::{
 };
 use std::{sync::Arc, thread::ThreadId};
 
+use crate::instructions::Executor;
 use blaze_core::Mapping;
-use crate::instructions::{Executor};
 use papaya::HashMap as SharedMap;
 use parking_lot::Mutex;
 
@@ -35,6 +35,7 @@ use blaze_keyed::{
     },
 };
 
+use super::lent::two_values;
 use super::{
     core::{Held, MachineNeedles, PutError, machine_in},
     driven::Driven,
@@ -43,7 +44,6 @@ use super::{
     sidecar::{SidecarMapped, SnapshotSidecar},
     verified::Proof,
 };
-use super::lent::two_values;
 use crate::Key;
 
 /// At most this many lanes (worker threads that put) in one process: a cap, not a guess at
@@ -102,7 +102,11 @@ struct Lane {
 impl Lane {
     fn get(&self, namespace: Namespace, key: &Key) -> Option<(Tag, &[u8])> {
         let flushing = self.flushing.iter().flat_map(|it| it.iter());
-        self.open.iter().chain(flushing).filter(|it| it.batch().namespace() == namespace).find_map(|it| it.get(key))
+        self.open
+            .iter()
+            .chain(flushing)
+            .filter(|it| it.batch().namespace() == namespace)
+            .find_map(|it| it.get(key))
     }
 
     fn get_any(&self, spaces: &[Namespace], key: &Key) -> Option<(Tag, &[u8])> {
@@ -150,7 +154,11 @@ pub struct PlainStore<D: Executor, A: Allocator + Clone + core::alloc::Allocator
 impl<A: Allocator + Clone + core::alloc::AllocatorClone> PlainStore<crate::storage::StoreIo, A> {
     /// The plain store in `root/plain`, with the namespaces `settings` name, the writer's
     /// store in `alloc`.
-    pub fn open(root: &std::path::Path, settings: &Settings, alloc: A) -> Result<PlainStore<crate::storage::StoreIo, A>, StoreError> {
+    pub fn open(
+        root: &std::path::Path,
+        settings: &Settings,
+        alloc: A,
+    ) -> Result<PlainStore<crate::storage::StoreIo, A>, StoreError> {
         Driven::open(root, settings, alloc).and_then(PlainStore::new)
     }
 }
@@ -210,7 +218,9 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
             let from = self.len.load(Ordering::Relaxed);
             let table = self.table.pin();
             for at in from..core.mapped_count() {
-                let proved = core.try_mapped_at(at).ok_or(StoreError::Unfinished { what: "refreshing the mapped segment table" })?;
+                let proved = core.try_mapped_at(at).ok_or(StoreError::Unfinished {
+                    what: "refreshing the mapped segment table",
+                })?;
                 let seg = *proved.seg();
                 let sidecar = core.sidecar_ref_for(&seg);
                 // A prior refresh may have unwound before publishing len. Never
@@ -310,7 +320,9 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
         let Ok(id) = self.next_lane.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
             (id < LANES_MOST).then(|| id + 1)
         }) else {
-            return Err(StoreError::Other { what: "more threads put into one plain store than its lane cap, LANES_MOST" });
+            return Err(StoreError::Other {
+                what: "more threads put into one plain store than its lane cap, LANES_MOST",
+            });
         };
         let mut open = Vec::with_capacity(self.writes.len());
         open.extend(self.writes.iter().map(|it| Held::new(*it)));
@@ -366,7 +378,14 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
             if entry.tag == tag && kept == value {
                 return Some(Ok(Put::Same));
             }
-            Some(Err(PutError::Mismatch(two_values(&key, Holder::Committed, entry.tag, kept, tag, value))))
+            Some(Err(PutError::Mismatch(two_values(
+                &key,
+                Holder::Committed,
+                entry.tag,
+                kept,
+                tag,
+                value,
+            ))))
         };
         let released = self.released.load(Ordering::Acquire);
         if let Some(answer) = committed() {
@@ -374,11 +393,24 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
         }
         let lanes = self.lanes.pin();
         let mut state = lanes.get(&lane.0).ok_or(PutError::NotWritable { namespace })?.lock();
-        if let Some((kept_tag, kept)) = state.flushing.iter().flat_map(|it| it.iter()).filter(|it| it.batch().namespace() == namespace).find_map(|it| it.get(&key)) {
+        if let Some((kept_tag, kept)) = state
+            .flushing
+            .iter()
+            .flat_map(|it| it.iter())
+            .filter(|it| it.batch().namespace() == namespace)
+            .find_map(|it| it.get(&key))
+        {
             if kept_tag == tag && kept == value {
                 return Ok(Put::Same);
             }
-            return Err(PutError::Mismatch(two_values(&key, Holder::ThisProcess, kept_tag, kept, tag, value)));
+            return Err(PutError::Mismatch(two_values(
+                &key,
+                Holder::ThisProcess,
+                kept_tag,
+                kept,
+                tag,
+                value,
+            )));
         }
         if self.released.load(Ordering::Acquire) != released {
             if let Some(answer) = committed() {
@@ -386,15 +418,18 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
             }
         }
         // A failed commit must be able to restore both batches in one offset space.
-        let flushing = state.flushing.iter().flat_map(|it| it.iter())
-            .find(|it| it.batch().namespace() == namespace).map_or(0, |it| it.batch().bytes());
+        let flushing = state
+            .flushing
+            .iter()
+            .flat_map(|it| it.iter())
+            .find(|it| it.batch().namespace() == namespace)
+            .map_or(0, |it| it.batch().bytes());
         let held = state
             .open
             .iter_mut()
             .find(|it| it.batch().namespace() == namespace)
             .ok_or(PutError::NotWritable { namespace })?;
-        let end =
-            flushing.saturating_add(held.batch().bytes()).saturating_add(value.len() as u64);
+        let end = flushing.saturating_add(held.batch().bytes()).saturating_add(value.len() as u64);
         if (end > format::OFFSET_MOST || format::aligned(end) > ((usize::MAX >> 1) as u64))
             && held.get(&key).is_none()
         {
@@ -405,7 +440,12 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
 
     /// The record under `key` in `lane`'s puts not yet committed, in `self.reads`' order,
     /// copied into `frame`; the frame back on a miss.
-    fn lane_copy<A: Allocator>(&self, lane: LaneId, key: &Key, frame: A) -> Result<(Tag, Vec<u8, A>), A> {
+    fn lane_copy<A: Allocator>(
+        &self,
+        lane: LaneId,
+        key: &Key,
+        frame: A,
+    ) -> Result<(Tag, Vec<u8, A>), A> {
         let lanes = self.lanes.pin();
         let Some(registered) = lanes.get(&lane.0) else { return Err(frame) };
         let state = registered.lock();
@@ -423,13 +463,20 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
     /// under `key`, else the lane's own. The lane is asked after the table, and the table
     /// again when a commit let go of its flushed batches between the two: their records are
     /// in the table by then, as the commit publishes the table before it lets go.
-    pub fn get<A: Allocator>(&self, lane: Option<LaneId>, key: &Key, frame: A) -> Option<(Tag, Vec<u8, A>, Proof)> {
+    pub fn get<A: Allocator>(
+        &self,
+        lane: Option<LaneId>,
+        key: &Key,
+        frame: A,
+    ) -> Option<(Tag, Vec<u8, A>, Proof)> {
         let released = self.released.load(Ordering::Acquire);
         if let Some((mapped, entry)) = self.find(&self.reads, &key.0) {
             return copied(mapped, &entry, frame);
         }
         let frame = match self.lane_copy(lane?, key, frame) {
-            Ok((tag, bytes)) => return Some((tag, bytes, own_proof(self.generation.load(Ordering::Acquire)))),
+            Ok((tag, bytes)) => {
+                return Some((tag, bytes, own_proof(self.generation.load(Ordering::Acquire))));
+            }
             Err(frame) => frame,
         };
         if self.released.load(Ordering::Acquire) != released {
@@ -497,7 +544,9 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> PlainStore
                         }
                         Err(shared) => {
                             state.flushing = Some(shared);
-                            restore = Err(StoreError::Other { what: "a failed commit still has a shared lane batch" });
+                            restore = Err(StoreError::Other {
+                                what: "a failed commit still has a shared lane batch",
+                            });
                         }
                     }
                 }
@@ -541,7 +590,11 @@ fn read_of_another_kind(
 }
 
 /// `entry`'s payload in `mapped`, copied into `frame`, with its tag and proof.
-fn copied<A: Allocator>(mapped: &Mapped, entry: &Entry, frame: A) -> Option<(Tag, Vec<u8, A>, Proof)> {
+fn copied<A: Allocator>(
+    mapped: &Mapped,
+    entry: &Entry,
+    frame: A,
+) -> Option<(Tag, Vec<u8, A>, Proof)> {
     let payload = mapped.payload(entry)?;
     let mut bytes = Vec::with_capacity_in(payload.len(), frame);
     bytes.extend_from_slice(payload);
@@ -556,12 +609,22 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
     /// Copied from its mapped segment into `frame` (the segment is mapped already, so this is
     /// the page cache's bytes with no system call; `Driven::get_into` is the `pread` path for a
     /// caller with no mapping), else from the calling thread's own lane.
-    fn read<K: Kind, A: Allocator>(&self, key: &KeyOf<K>, frame: A) -> Result<Option<Read<Proof, Vec<u8, A>>>, StoreError> {
-        match self.get(self.own_lane(),&Key(key.id()), frame) {
+    fn read<K: Kind, A: Allocator>(
+        &self,
+        key: &KeyOf<K>,
+        frame: A,
+    ) -> Result<Option<Read<Proof, Vec<u8, A>>>, StoreError> {
+        match self.get(self.own_lane(), &Key(key.id()), frame) {
             None => Ok(None),
             Some((tag, bytes, from)) if tag != K::TAG => {
                 let held = if from.is_own() { Holder::ThisProcess } else { Holder::Committed };
-                Err(StoreError::TwoValues(read_of_another_kind(key.id(), K::TAG, held, tag, bytes.len())))
+                Err(StoreError::TwoValues(read_of_another_kind(
+                    key.id(),
+                    K::TAG,
+                    held,
+                    tag,
+                    bytes.len(),
+                )))
             }
             Some((_, bytes, from)) => Ok(Some(Read { bytes, from })),
         }
@@ -575,7 +638,9 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
         if found.is_none() {
             if let Some(lane) = self.own_lane() {
                 let lanes = self.lanes.pin();
-                let registered = lanes.get(&lane.0).ok_or(StoreError::Other { what: "calling thread lost its registered lane" })?;
+                let registered = lanes
+                    .get(&lane.0)
+                    .ok_or(StoreError::Other { what: "calling thread lost its registered lane" })?;
                 if registered.lock().get_any(&self.reads, &Key(key.id())).is_some() {
                     return Err(StoreError::Uncommitted { tag: K::TAG, key: key.id() });
                 }
@@ -595,13 +660,20 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
             )));
         }
         let bytes = mapped.payload(&entry).ok_or(StoreError::Layout {
-            segment: SegmentId(mapped.seg.digest), what: "record outside its payload area", at: entry.at,
+            segment: SegmentId(mapped.seg.digest),
+            what: "record outside its payload area",
+            at: entry.at,
         })?;
         Ok(Some(Read { bytes, from: mapped.proof }))
     }
 
     /// Into the calling thread's lane: no shared lock ([`PlainStore::put_in`]).
-    fn put<K: Kind>(&self, key: &KeyOf<K>, namespace: Namespace, bytes: &[u8]) -> Result<Put, StoreError> {
+    fn put<K: Kind>(
+        &self,
+        key: &KeyOf<K>,
+        namespace: Namespace,
+        bytes: &[u8],
+    ) -> Result<Put, StoreError> {
         let lane = self.thread_lane()?;
         match self.put_in(lane, Key(key.id()), namespace, K::TAG, bytes) {
             Ok(put) => Ok(put),
@@ -632,7 +704,8 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
         writer.commit_with(&[])?;
         // Each slice replaces at least one segment, so one a segment (and one to say there is
         // no more) bounds them.
-        let most = u32::try_from(writer.core().segments().len()).unwrap_or(u32::MAX).saturating_add(1);
+        let most =
+            u32::try_from(writer.core().segments().len()).unwrap_or(u32::MAX).saturating_add(1);
         let slices = writer.compact_foreground(most)?;
         self.refresh(&writer)?;
         let mut out = Compacted::default();
@@ -640,7 +713,8 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
             out.kept = out.kept.saturating_add(it.kept);
             out.freed = out.freed.saturating_add(it.dropped);
             out.kept_bytes = out.kept_bytes.saturating_add(it.bytes_out);
-            out.freed_bytes = out.freed_bytes.saturating_add(it.bytes_in.saturating_sub(it.bytes_out));
+            out.freed_bytes =
+                out.freed_bytes.saturating_add(it.bytes_in.saturating_sub(it.bytes_out));
         }
         Ok(out)
     }
@@ -650,14 +724,16 @@ impl<D: Executor, S: Allocator + Clone + core::alloc::AllocatorClone> Store for 
 mod tests {
     use std::{alloc::Global, path::Path, sync::mpsc, thread};
 
-    use blaze_core::{FileName};
-use crate::storage::{Faults, FaultIo as Sim};
+    use crate::storage::{FaultIo as Sim, Faults};
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::Certificate;
 
-    use super::{Driven, Key, KeyOf, Kind, Namespace, Ordering, PlainStore, Put, PutError, Store, StoreError};
-    use crate::{must_ok, must_some};
+    use super::{
+        Driven, Key, KeyOf, Kind, Namespace, Ordering, PlainStore, Put, PutError, Store, StoreError,
+    };
     use crate::plain::{Liveness, LockStep, PlainConfig};
+    use crate::{must_ok, must_some};
 
     fn store() -> PlainStore<Sim, Global> {
         let cfg = PlainConfig {
@@ -690,7 +766,13 @@ use crate::storage::{Faults, FaultIo as Sim};
         // A later refresh has published replacements for unrelated records.
         store.table_epoch.fetch_add(1, Ordering::Release);
         assert!(store.get(None, &key, Global).is_none());
-        assert_eq!(must_ok(store.put_in(lane, key, Namespace::LOCAL, Certificate::TAG, b"old"), "put again"), Put::Written);
+        assert_eq!(
+            must_ok(
+                store.put_in(lane, key, Namespace::LOCAL, Certificate::TAG, b"old"),
+                "put again"
+            ),
+            Put::Written
+        );
     }
 
     #[test]
@@ -741,7 +823,10 @@ use crate::storage::{Faults, FaultIo as Sim};
                 }
                 drop(ready);
                 let mut waiting = workers.into_iter();
-                let workers = [must_some(waiting.next(), "first worker"), must_some(waiting.next(), "second worker")];
+                let workers = [
+                    must_some(waiting.next(), "first worker"),
+                    must_some(waiting.next(), "second worker"),
+                ];
                 assert!(waiting.next().is_none());
                 must_ok(store.commit_lanes(), "commit both lanes");
                 for published in workers {
@@ -757,7 +842,8 @@ use crate::storage::{Faults, FaultIo as Sim};
         let lane = must_ok(store.lane(), "lane");
         for round in 0..32u8 {
             let key = Key(ContentId::of("lane conflict", &[round]));
-            let put = |value: &[u8]| store.put_in(lane, key, Namespace::LOCAL, Certificate::TAG, value);
+            let put =
+                |value: &[u8]| store.put_in(lane, key, Namespace::LOCAL, Certificate::TAG, value);
             assert_eq!(must_ok(put(b"first"), "put"), Put::Written);
             thread::scope(|scope| {
                 let commit = scope.spawn(|| store.commit_lanes());
@@ -765,7 +851,9 @@ use crate::storage::{Faults, FaultIo as Sim};
                     match put(b"other") {
                         Err(PutError::Mismatch(_)) => {}
                         Err(why) => panic!("unexpected refusal in round {round}: {why:?}"),
-                        Ok(outcome) => panic!("conflicting put accepted in round {round}: {outcome:?}"),
+                        Ok(outcome) => {
+                            panic!("conflicting put accepted in round {round}: {outcome:?}")
+                        }
                     }
                     assert_eq!(must_ok(put(b"first"), "repeat put"), Put::Same);
                     if commit.is_finished() {

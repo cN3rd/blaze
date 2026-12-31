@@ -30,7 +30,7 @@ use alloc::vec::Vec;
 use super::block::GetCost;
 use super::fsst::{self, Decoder, Table};
 use super::ints::{DictUse, IntPolicy, encode_ints, ints_size};
-use super::{EncError, Output, IntView, len32, patch32, read8, read32};
+use super::{EncError, IntView, Output, len32, patch32, read8, read32};
 
 const KIND_PLAIN: u8 = 0;
 const KIND_FSST: u8 = 1;
@@ -49,8 +49,8 @@ pub(crate) enum StrScheme {
 
 impl StrScheme {
     /// In the order a tie goes by.
-    pub(crate) const ALL: [StrScheme; 4] = [StrScheme::Plain, StrScheme::Fsst, StrScheme::DictPlain, StrScheme::DictFsst];
-
+    pub(crate) const ALL: [StrScheme; 4] =
+        [StrScheme::Plain, StrScheme::Fsst, StrScheme::DictPlain, StrScheme::DictFsst];
 }
 
 /// How a string column is chosen.
@@ -84,16 +84,14 @@ fn offset_count(rows: usize) -> Result<usize, EncError> {
 }
 
 /// Each string's end, from a 0 before the first, and the total bytes for sizing.
-fn ends(strs: &[&[u8]]) -> Result<(Vec<u64>, usize), EncError>
-{
+fn ends(strs: &[&[u8]]) -> Result<(Vec<u64>, usize), EncError> {
     let mut ends = super::scratch(offset_count(strs.len())?);
     let mut at = 0u64;
     ends.push(0);
     for s in strs {
-        at = at.checked_add(s.len() as u64).ok_or(EncError::TooLong {
-            what: "a string column's bytes",
-            len: usize::MAX,
-        })?;
+        at = at
+            .checked_add(s.len() as u64)
+            .ok_or(EncError::TooLong { what: "a string column's bytes", len: usize::MAX })?;
         ends.push(at);
     }
     Ok((ends, usize::try_from(at).unwrap_or(usize::MAX)))
@@ -140,14 +138,13 @@ fn fsst_estimate(strs: &[&[u8]]) -> Result<(Table, usize), EncError> {
         let estimate = (total as u128) * (codes.len() as u128) / (raw as u128);
         usize::try_from(estimate).unwrap_or(usize::MAX)
     };
-    let size = coded.saturating_add(13 + table.size()).saturating_add(ints_size(&ends, IntPolicy::CONSTANT)?);
+    let size = coded
+        .saturating_add(13 + table.size())
+        .saturating_add(ints_size(&ends, IntPolicy::CONSTANT)?);
     Ok((table, size))
 }
 
-fn write_plain(
-    strs: &[&[u8]],
-    out: &mut Vec<u8>,
-) -> Result<(), EncError> {
+fn write_plain(strs: &[&[u8]], out: &mut Vec<u8>) -> Result<(), EncError> {
     let (ends, _) = ends(strs)?;
     out.put(&[KIND_PLAIN])?;
     out.put(&len32(strs.len(), "a string column")?.to_le_bytes())?;
@@ -161,11 +158,7 @@ fn write_plain(
     Ok(())
 }
 
-fn write_fsst(
-    strs: &[&[u8]],
-    table: &Table,
-    out: &mut Vec<u8>,
-) -> Result<(), EncError> {
+fn write_fsst(strs: &[&[u8]], table: &Table, out: &mut Vec<u8>) -> Result<(), EncError> {
     let mut ends = super::scratch(offset_count(strs.len())?);
     let mut codes = super::scratch(0);
     ends.push(0u64);
@@ -189,17 +182,13 @@ pub(crate) fn encode_strs(
     strs: &[&[u8]],
     policy: StrPolicy,
     out: &mut Vec<u8>,
-) -> Result<StrChoice, EncError>
-{
+) -> Result<StrChoice, EncError> {
     let count = len32(strs.len(), "a string column")?;
     let start = out.len();
     let codes_policy = IntPolicy { max_get: policy.max_get, dict: DictUse::Never, only: None };
     let wants_dict = !matches!(policy.only, Some(StrScheme::Plain | StrScheme::Fsst));
-    let (distinct, row_codes) = if wants_dict {
-        super::dictionary(strs)?
-    } else {
-        (Vec::new(), Vec::new())
-    };
+    let (distinct, row_codes) =
+        if wants_dict { super::dictionary(strs)? } else { (Vec::new(), Vec::new()) };
     // The tables the estimates built, kept for the write.
     let (mut all_table, mut dict_table) = (None, None);
     let scheme = match policy.only {
@@ -216,7 +205,9 @@ pub(crate) fn encode_strs(
                 codes_size.saturating_add(plain_size(&distinct)?),
                 codes_size.saturating_add(dict_fsst_size),
             ];
-            StrScheme::ALL.into_iter().zip(sizes)
+            StrScheme::ALL
+                .into_iter()
+                .zip(sizes)
                 .min_by_key(|&(_, size)| size)
                 .map(|(scheme, _)| scheme)
                 .ok_or(EncError::Corrupt { what: "no string schemes", at: start })?
@@ -286,7 +277,8 @@ impl<'a> Flat<'a> {
             _ => return Err(corrupt("not a plain or FSST string column", 0)),
         };
         let offsets_size = (read32(bytes, offsets_size_at, "an offsets column's size")?) as usize;
-        let encoded = bytes.get(offsets_at..).ok_or(corrupt("missing string offsets", offsets_at))?;
+        let encoded =
+            bytes.get(offsets_at..).ok_or(corrupt("missing string offsets", offsets_at))?;
         let (offsets, size) = IntView::open_at(encoded, at + offsets_at)?;
         if size != offsets_size || offsets.len().checked_sub(1) != Some(n) {
             return Err(corrupt("offsets of another size or count", offsets_at));
@@ -325,7 +317,8 @@ impl<'a> Flat<'a> {
 
     #[inline(always)]
     fn get<'b>(&'b self, i: usize, buf: &'b mut [u8]) -> Result<&'b [u8], EncError> {
-        let bytes = self.range(i).ok_or(EncError::Corrupt { what: "invalid string offsets", at: i })?;
+        let bytes =
+            self.range(i).ok_or(EncError::Corrupt { what: "invalid string offsets", at: i })?;
         match &self.fsst {
             None => Ok(bytes),
             Some(decoder) => {
@@ -350,15 +343,25 @@ impl<'a> StrView<'a> {
             KIND_DICT => {
                 let n = (read32(bytes, 1, "a string column's count")?) as usize;
                 let inner_size = (read32(bytes, 5, "a dictionary's strings' size")?) as usize;
-                let rest = bytes.get(9..).ok_or(EncError::Corrupt { what: "missing dictionary strings", at: 9 })?;
+                let rest = bytes
+                    .get(9..)
+                    .ok_or(EncError::Corrupt { what: "missing dictionary strings", at: 9 })?;
                 let (strings, size) = Flat::open(rest, 9)?;
                 if size != inner_size {
-                    return Err(EncError::Corrupt { what: "a dictionary's strings of another size", at: 5 });
+                    return Err(EncError::Corrupt {
+                        what: "a dictionary's strings of another size",
+                        at: 5,
+                    });
                 }
-                let encoded = rest.get(size..).ok_or(EncError::Corrupt { what: "missing dictionary codes", at: 9 + size })?;
+                let encoded = rest
+                    .get(size..)
+                    .ok_or(EncError::Corrupt { what: "missing dictionary codes", at: 9 + size })?;
                 let (codes, codes_size) = IntView::open_at(encoded, 9 + size)?;
                 if codes.len() != n || (strings.len() == 0 && n > 0) {
-                    return Err(EncError::Corrupt { what: "a dictionary's codes of another count", at: 1 });
+                    return Err(EncError::Corrupt {
+                        what: "a dictionary's codes of another count",
+                        at: 1,
+                    });
                 }
                 (StrView::Dict { strings, codes }, 9 + size + codes_size)
             }
@@ -376,7 +379,13 @@ impl<'a> StrView<'a> {
     pub(crate) fn len(&self) -> usize {
         match self {
             StrView::Flat(flat) => flat.len(),
-            StrView::Dict { strings, codes } => if strings.len() == 0 { 0 } else { codes.len() },
+            StrView::Dict { strings, codes } => {
+                if strings.len() == 0 {
+                    0
+                } else {
+                    codes.len()
+                }
+            }
         }
     }
 
@@ -394,7 +403,9 @@ impl<'a> StrView<'a> {
         match self {
             StrView::Flat(flat) => Some((flat, i)),
             StrView::Dict { strings, codes } => {
-                let code = usize::try_from(codes.get(i)).unwrap_or(usize::MAX).min(strings.len().saturating_sub(1));
+                let code = usize::try_from(codes.get(i))
+                    .unwrap_or(usize::MAX)
+                    .min(strings.len().saturating_sub(1));
                 Some((strings, code))
             }
         }
@@ -409,15 +420,17 @@ impl<'a> StrView<'a> {
     /// `buf` (at least [`StrView::need`] long).
     #[inline(always)]
     pub(crate) fn get<'b>(&'b self, i: usize, buf: &'b mut [u8]) -> Result<&'b [u8], EncError> {
-        let (flat, row) = self.row(i)
-            .ok_or(EncError::Corrupt { what: "a row without a string", at: 1 })?;
+        let (flat, row) =
+            self.row(i).ok_or(EncError::Corrupt { what: "a row without a string", at: 1 })?;
         flat.get(row, buf)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{EncError, Flat, IntPolicy, IntView, StrView, encode_ints, fsst, fsst_estimate, write_fsst};
+    use super::{
+        EncError, Flat, IntPolicy, IntView, StrView, encode_ints, fsst, fsst_estimate, write_fsst,
+    };
     use alloc::vec::Vec;
 
     #[test]
@@ -443,9 +456,7 @@ mod tests {
     #[test]
     fn a_single_large_string_cannot_extend_the_sample() {
         let mut bytes = alloc::vec![b'a'; 2 * fsst::SAMPLE];
-        let estimate = |s: &[u8]| {
-            ({ fsst_estimate(&[s]) }).expect("a bounded sample").1
-        };
+        let estimate = |s: &[u8]| ({ fsst_estimate(&[s]) }).expect("a bounded sample").1;
         let size = estimate(&bytes);
         bytes[fsst::SAMPLE..].fill(b'z');
         assert_eq!(estimate(&bytes), size);
@@ -455,7 +466,8 @@ mod tests {
     fn a_dictionary_with_no_strings_refuses_its_codes() {
         let mut data = Vec::new();
         let mut rows = Vec::new();
-        {             write_fsst(&[], &fsst::Table::empty(), &mut data).expect("empty strings");
+        {
+            write_fsst(&[], &fsst::Table::empty(), &mut data).expect("empty strings");
             encode_ints(&[0], IntPolicy::CONSTANT, &mut rows).expect("one code");
         };
         let (strings, _) = Flat::open(&data, 0).expect("empty strings");

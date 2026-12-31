@@ -1,6 +1,5 @@
 //! Consolidated closures, async/futures, coroutines, `dyn`, and fn-pointer integration tests.
 
-
 #[path = "../support/assertions.rs"]
 mod assertions;
 use assertions::{must_err, must_ok, must_some};

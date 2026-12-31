@@ -68,9 +68,9 @@
 //! margins places no island and no far form: its bytes are the short-only pass's
 //! (reach_tests.rs `a_small_function_is_byte_equal`).
 
+use alloc::vec::Vec;
 use blaze_lir::View;
 use blaze_lir::func::NONE;
-use alloc::vec::Vec;
 
 use super::{Label, Pass, Patch};
 use crate::{
@@ -134,18 +134,24 @@ impl Far {
             // Mirror settlement's minimum eight-byte alignment. Settlement rejects
             // over-aligned rows if reached, so bound the shift even for unused rows.
             let align = 8u64.max(1u64 << rec.align.min(super::MOST_DATA_ALIGN));
-            bound.saturating_add(u64::from(rec.bytes_len) + (align - 1)).min(LONG_REACH + SHORT_REACH)
+            bound
+                .saturating_add(u64::from(rec.bytes_len) + (align - 1))
+                .min(LONG_REACH + SHORT_REACH)
         });
         Far {
-            reach, pending: Vec::new(), head: 0, owed: 0, fixups: Vec::new(),
-            literal_copies: Vec::new(), word_copies: Vec::new(), data_bound,
+            reach,
+            pending: Vec::new(),
+            head: 0,
+            owed: 0,
+            fixups: Vec::new(),
+            literal_copies: Vec::new(),
+            word_copies: Vec::new(),
+            data_bound,
         }
     }
 }
 
-impl Far {
-    
-}
+impl Far {}
 
 /// The last byte a short field at `at` reaches forward.
 fn deadline(at: u32) -> u64 {
@@ -166,7 +172,10 @@ const fn owed_of(to: Label) -> u64 {
 
 impl Pass<'_, '_> {
     fn pending_patch(&self, index: u32) -> Result<Patch, EmitError> {
-        self.patches.get(index as usize).copied().ok_or(EmitError::Record { why: "missing pending branch patch" })
+        self.patches
+            .get(index as usize)
+            .copied()
+            .ok_or(EmitError::Record { why: "missing pending branch patch" })
     }
 
     /// Whether a patch needs no island: its block is placed (in reach: the
@@ -185,7 +194,9 @@ impl Pass<'_, '_> {
             return;
         }
         if !self.settled(to) {
-            {  self.far.pending.push(index); }
+            {
+                self.far.pending.push(index);
+            }
             self.far.owed += owed_of(to);
         }
     }
@@ -195,8 +206,10 @@ impl Pass<'_, '_> {
     /// `over`, the inverted test branching 8 bytes on, then `b to`.
     pub(super) fn branch_if(&mut self, short: u32, over: u32, to: u32) {
         // Unresolved targets stay on the patch list for settlement.
-        let far = self.far.reach == Reach::Islands && self.block_at.get(to as usize)
-            .is_some_and(|&placed| placed != NONE && self.here().saturating_sub(placed) > 1 << 20);
+        let far = self.far.reach == Reach::Islands
+            && self.block_at.get(to as usize).is_some_and(|&placed| {
+                placed != NONE && self.here().saturating_sub(placed) > 1 << 20
+            });
         match far {
             true => {
                 self.put(over);
@@ -211,8 +224,12 @@ impl Pass<'_, '_> {
     pub(super) fn own_data_addr(&mut self, index: u32) {
         match self.far.reach == Reach::Islands && self.far.data_bound >= MARGIN {
             true => {
-                { 
-                    self.patches.push(Patch { at: self.here(), field: Field::Far32, to: Label::Data(index) });
+                {
+                    self.patches.push(Patch {
+                        at: self.here(),
+                        field: Field::Far32,
+                        to: Label::Data(index),
+                    });
                 }
                 self.far_adr(X9);
             }
@@ -258,14 +275,18 @@ impl Pass<'_, '_> {
     pub(super) fn reach_end(&mut self) -> Result<(), EmitError> {
         let here = u64::from(self.here());
         if here >= LONG_REACH {
-            return Err(EmitError::TooLarge { what: "a function of 128 MiB of instructions or more (past a `b`'s reach)" });
+            return Err(EmitError::TooLarge {
+                what: "a function of 128 MiB of instructions or more (past a `b`'s reach)",
+            });
         }
         if self.far.reach == Reach::ShortOnly {
             return Ok(());
         }
         // Where the last byte after the code may be: this island at its largest, the pool's
         // 8-alignment and its words, the data rows with their alignment.
-        let pool_limit = || EmitError::TooLarge { what: "the combined literal and relocation pool byte count (u64)" };
+        let pool_limit = || EmitError::TooLarge {
+            what: "the combined literal and relocation pool byte count (u64)",
+        };
         let entries = self.out.fixups.len().checked_add(self.words.len()).ok_or(pool_limit())?;
         let Ok(entries) = u64::try_from(entries) else { return Err(pool_limit()) };
         let pool = entries.checked_mul(8).ok_or(pool_limit())?;
@@ -277,7 +298,10 @@ impl Pass<'_, '_> {
     /// is not settled, in emission order; nothing when there is none. `fallthrough`: the code
     /// before may run into it, so it begins with `b over`.
     fn island(&mut self, bound: u64, fallthrough: bool) -> Result<(), EmitError> {
-        let pending = self.far.pending.get(self.far.head..)
+        let pending = self
+            .far
+            .pending
+            .get(self.far.head..)
             .ok_or(EmitError::Record { why: "invalid pending branch cursor" })?;
         let mut due = false;
         for &index in pending {
@@ -293,7 +317,8 @@ impl Pass<'_, '_> {
         if !due {
             return Ok(());
         }
-        let too_far = || EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
+        let too_far =
+            || EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
         let over = self.here();
         if fallthrough {
             self.put(enc::b(0));
@@ -319,11 +344,17 @@ impl Pass<'_, '_> {
                     // in `rd` and branches back to the instruction after the use site.
                     let rd = self.word_at(patch.at)? & 31;
                     let veneer = self.here();
-                    { 
-                        self.patches.push(Patch { at: veneer, field: Field::Far32, to: Label::Data(row) });
+                    {
+                        self.patches.push(Patch {
+                            at: veneer,
+                            field: Field::Far32,
+                            to: Label::Data(row),
+                        });
                     }
                     self.far_adr(rd);
-                    let back = Field::Imm26.patch(enc::b(0), i64::from(patch.at) + 4 - i64::from(self.here())).ok_or(too_far())?;
+                    let back = Field::Imm26
+                        .patch(enc::b(0), i64::from(patch.at) + 4 - i64::from(self.here()))
+                        .ok_or(too_far())?;
                     self.put(back);
                     self.set(patch.at, enc::b(0))?;
                     Patch { at: patch.at, field: Field::Imm26, to: Label::At(veneer) }
@@ -333,12 +364,16 @@ impl Pass<'_, '_> {
                     let missing = || EmitError::Record { why: "missing island literal" };
                     let place = self.out.fixups.get(i).ok_or(missing())?.place;
                     if i >= self.far.literal_copies.len() {
-                        {  self.far.literal_copies.resize(i + 1, NONE); }
+                        {
+                            self.far.literal_copies.resize(i + 1, NONE);
+                        }
                     }
                     let mut at = *self.far.literal_copies.get(i).ok_or(missing())?;
                     if at == NONE || at < over {
                         at = self.word_copy();
-                        {  self.far.fixups.push(Fixup { at, place }); }
+                        {
+                            self.far.fixups.push(Fixup { at, place });
+                        }
                         *self.far.literal_copies.get_mut(i).ok_or(missing())? = at;
                     }
                     Patch { to: Label::At(at), ..patch }
@@ -348,7 +383,9 @@ impl Pass<'_, '_> {
                     let missing = || EmitError::Record { why: "missing island word" };
                     let to = *self.words.get(i).ok_or(missing())?;
                     if i >= self.far.word_copies.len() {
-                        {  self.far.word_copies.resize(i + 1, NONE); }
+                        {
+                            self.far.word_copies.resize(i + 1, NONE);
+                        }
                     }
                     let mut at = *self.far.word_copies.get(i).ok_or(missing())?;
                     if at == NONE || at < over {
@@ -360,11 +397,16 @@ impl Pass<'_, '_> {
                 }
                 Label::At(_) => patch,
             };
-            *self.patches.get_mut(index as usize)
-                .ok_or(EmitError::Record { why: "lost branch patch during island emission" })? = replacement;
+            *self
+                .patches
+                .get_mut(index as usize)
+                .ok_or(EmitError::Record { why: "lost branch patch during island emission" })? =
+                replacement;
         }
         if fallthrough {
-            let word = Field::Imm26.patch(enc::b(0), i64::from(self.here()) - i64::from(over)).ok_or(too_far())?;
+            let word = Field::Imm26
+                .patch(enc::b(0), i64::from(self.here()) - i64::from(over))
+                .ok_or(too_far())?;
             self.set(over, word)?;
         }
         Ok(())

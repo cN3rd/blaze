@@ -99,7 +99,11 @@ pub(crate) const fn link_platform(target: TargetTriple) -> LinkPlatform {
 /// Made from text before the work (rule 65): the program is named with it before the layout is read,
 /// and the image's row is found by the same function (engine_native.rs).
 pub(crate) fn program_name_for(root: &str, target: TargetTriple) -> Name {
-    Name::native(&ContentId::of(PROGRAM_DOMAIN, root.as_bytes()), target.as_str().as_bytes(), PROFILE)
+    Name::native(
+        &ContentId::of(PROGRAM_DOMAIN, root.as_bytes()),
+        target.as_str().as_bytes(),
+        PROFILE,
+    )
 }
 
 /// The `blaze-native` image platform for runtime `target`; `None` for targets without a
@@ -116,7 +120,10 @@ pub(crate) fn platform() -> Option<Platform> {
 
 /// The payload of the record `input` names, read in place from `store` (the lent's bytes for the
 /// whole command): nothing is copied. Absent, a shape or not a record: the input's typed error.
-pub(crate) fn payload_in_place<'m>(store: &mut dyn Store<'m>, input: &Input) -> Result<&'m [u8], CliError> {
+pub(crate) fn payload_in_place<'m>(
+    store: &mut dyn Store<'m>,
+    input: &Input,
+) -> Result<&'m [u8], CliError> {
     let Some(held) = store.get(input.at)? else {
         return Err(CliError::Input { name: input.name, why: InputWhy::Absent });
     };
@@ -160,7 +167,10 @@ pub(crate) fn closure(list: &CrateList<'_>, root: usize, handed: &[[u8; 32]]) ->
         seen[r] = true;
         stack.push((r, true));
         let sysroot = if list.toolchain(r) { [None; 4] } else { list.sysroot() };
-        let reached = sysroot.into_iter().flatten().filter(|s| handed.binary_search(&list.key(*s).0.0).is_ok());
+        let reached = sysroot
+            .into_iter()
+            .flatten()
+            .filter(|s| handed.binary_search(&list.key(*s).0.0).is_ok());
         for d in list.deps(r).chain(reached) {
             if !seen[d] && linked(list, d) {
                 stack.push((d, false));
@@ -193,11 +203,15 @@ pub(crate) enum ScriptOpen {
 /// files (a native script's archives) are mapped from when the link reads them, never read into
 /// memory here. The caller holds the area for as long as it reads the outputs
 /// (`OutputsRef::with_area`). The one opener of the image's scripts (engine_native.rs).
-pub(crate) fn script_outputs<'b>(payload: &'b [u8], home_root: Option<crate::store::HomeRoot<'_>>) -> Result<(blaze_build_script::outputs::OutputsRef<'b>, blaze_world::StoredFiles), ScriptOpen> {
+pub(crate) fn script_outputs<'b>(
+    payload: &'b [u8],
+    home_root: Option<crate::store::HomeRoot<'_>>,
+) -> Result<(blaze_build_script::outputs::OutputsRef<'b>, blaze_world::StoredFiles), ScriptOpen> {
     let Some((_, record)) = crate::scripts::payload_parts(payload) else {
         return Err(ScriptOpen::NotARun);
     };
-    let opened = blaze_build_script::outputs::OutputsRef::open(record).map_err(ScriptOpen::Outputs)?;
+    let opened =
+        blaze_build_script::outputs::OutputsRef::open(record).map_err(ScriptOpen::Outputs)?;
     let area = crate::scripts::file_area(home_root, &opened);
     Ok((opened, area))
 }
@@ -255,13 +269,32 @@ mod tests {
             ),
         ];
 
-        for (target, expected_lp, expected_fmt, expected_native, expected_export, expected_pe) in cases {
+        for (target, expected_lp, expected_fmt, expected_native, expected_export, expected_pe) in
+            cases
+        {
             let lp = link_platform(target);
             assert!(lp == expected_lp, "link_platform mismatch for {}", target.as_str());
-            assert!(lp.object_format() == expected_fmt, "object_format mismatch for {}", target.as_str());
-            assert!(lp.object_format() == target.object_format(), "object_format agrees with TargetTriple");
-            assert_eq!(platform_for(target), expected_native, "native_platform mismatch for {}", target.as_str());
-            assert_eq!(lp.export_platform(), expected_export, "export_platform mismatch for {}", target.as_str());
+            assert!(
+                lp.object_format() == expected_fmt,
+                "object_format mismatch for {}",
+                target.as_str()
+            );
+            assert!(
+                lp.object_format() == target.object_format(),
+                "object_format agrees with TargetTriple"
+            );
+            assert_eq!(
+                platform_for(target),
+                expected_native,
+                "native_platform mismatch for {}",
+                target.as_str()
+            );
+            assert_eq!(
+                lp.export_platform(),
+                expected_export,
+                "export_platform mismatch for {}",
+                target.as_str()
+            );
             assert!(lp.pe_arch() == expected_pe, "pe_arch mismatch for {}", target.as_str());
         }
     }

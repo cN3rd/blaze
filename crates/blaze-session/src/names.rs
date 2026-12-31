@@ -36,7 +36,9 @@ use blaze_fetch::SourceId;
 use blaze_fetch::pack::PackView;
 use blaze_ids::ContentId;
 use blaze_manifest::lock::{Lock, LockId, LockSource};
-use blaze_scope::names_cells::{Section, VerifiedAppend, VerifiedOwned, VerifiedSlot, VerifiedWhole};
+use blaze_scope::names_cells::{
+    Section, VerifiedAppend, VerifiedOwned, VerifiedSlot, VerifiedWhole,
+};
 use blaze_unit_graph::{Records, StoreSources};
 use blaze_world::crate_list::{CrateGraph, CrateList, ListFacts};
 use blaze_world::{Fetched, Listed, Tree, World, WorldError, WorldStorage};
@@ -48,14 +50,15 @@ use crate::store::Store;
 
 pub(crate) use blaze_cli_records::expansion_texts;
 pub(crate) mod failed_call;
-pub(crate) mod module_missing;
 pub(crate) mod include_outside;
-pub(crate) mod test_marks;
+pub(crate) mod module_missing;
 mod scope;
+pub(crate) mod test_marks;
 
 pub(crate) mod sections {
     pub(crate) use blaze_cli_records::sections::{
-        ALIGN, FORM, HEAD, MAGIC, SECTIONS, Section, Sections, SectionsError, next_section, sections,
+        ALIGN, FORM, HEAD, MAGIC, SECTIONS, Section, Sections, SectionsError, next_section,
+        sections,
     };
 
     pub(crate) fn write(unresolved: u32, parts: [&[u8]; SECTIONS]) -> std::boxed::Box<[u8]> {
@@ -86,7 +89,11 @@ pub(crate) mod sections {
     #[cfg(test)]
     pub(crate) fn watch_tests(krate: &str, payload: &[u8], tests: &[u8]) {
         let mut watched = WATCHED_TESTS.lock();
-        if !watched.krate.is_empty() && watched.krate == krate && !tests.is_empty() && watched.payload.is_empty() {
+        if !watched.krate.is_empty()
+            && watched.krate == krate
+            && !tests.is_empty()
+            && watched.payload.is_empty()
+        {
             watched.payload.extend_from_slice(payload);
         }
     }
@@ -183,13 +190,8 @@ impl UnsafePolicy {
 /// Platform crates blessed to contain `unsafe` even under [`UnsafePolicy::ForbidNonBlessed`],
 /// ONLY when verified to come from the trusted toolchain/sysroot origin (never trusting an
 /// arbitrary crates.io or remote checkout crate merely named `"core"` or `"std"`).
-pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] = &[
-    "core",
-    "alloc",
-    "std",
-    "proc_macro",
-    "blaze_own",
-];
+pub(crate) const BLESSED_PLATFORM_CRATES: &[&str] =
+    &["core", "alloc", "std", "proc_macro", "blaze_own"];
 
 /// Anti-spoofing check: returns `true` iff `crate_name` is a blessed platform crate AND its
 /// origin is verified to be the trusted toolchain/sysroot (`Origin::Toolchain(_)` /
@@ -231,8 +233,13 @@ pub(crate) fn scan_stage1_unsafe_tokens(text: &str) -> Option<(&'static str, &'s
         let slice = text.get(offset..offset + len).unwrap_or("");
         offset = offset.saturating_add(len);
 
-        if matches!(token.kind, TokenKind::Whitespace | TokenKind::LineComment { .. }
-            | TokenKind::BlockComment { .. } | TokenKind::Frontmatter { .. }) {
+        if matches!(
+            token.kind,
+            TokenKind::Whitespace
+                | TokenKind::LineComment { .. }
+                | TokenKind::BlockComment { .. }
+                | TokenKind::Frontmatter { .. }
+        ) {
             continue;
         }
         // Track `# [ ... ]` / `# ! [ ... ]` attribute brackets.
@@ -251,9 +258,15 @@ pub(crate) fn scan_stage1_unsafe_tokens(text: &str) -> Option<(&'static str, &'s
 
         if attr_depth > 0 && token.kind == TokenKind::Ident {
             match slice {
-                "no_mangle" => return Some(("#[no_mangle]", "symbol export attribute `#[no_mangle]`")),
-                "export_name" => return Some(("#[export_name]", "symbol export attribute `#[export_name]`")),
-                "link_section" => return Some(("#[link_section]", "linker section attribute `#[link_section]`")),
+                "no_mangle" => {
+                    return Some(("#[no_mangle]", "symbol export attribute `#[no_mangle]`"));
+                }
+                "export_name" => {
+                    return Some(("#[export_name]", "symbol export attribute `#[export_name]`"));
+                }
+                "link_section" => {
+                    return Some(("#[link_section]", "linker section attribute `#[link_section]`"));
+                }
                 _ => {}
             }
         }
@@ -303,7 +316,8 @@ pub(crate) fn check_stage1_unsafe_policy(
     payload: &[u8],
     _checkout_files: &[String],
 ) -> Option<Stage1UnsafeViolation> {
-    let make = |construct: &'static str, detail: String| Stage1UnsafeViolation { construct, detail };
+    let make =
+        |construct: &'static str, detail: String| Stage1UnsafeViolation { construct, detail };
 
     let secs = match sections::sections(payload) {
         Ok(secs) => secs,
@@ -324,7 +338,9 @@ pub(crate) fn check_stage1_unsafe_policy(
             Ok(blaze_ladder::native_links::Table::Refused(why)) => {
                 return Some(make("refused links", std::format!("crate `{crate_name}`: {why}")));
             }
-            Err(why) => return Some(make("invalid links", std::format!("crate `{crate_name}`: {why:?}"))),
+            Err(why) => {
+                return Some(make("invalid links", std::format!("crate `{crate_name}`: {why:?}")));
+            }
         };
         if let Some(decl) = links.decls.first() {
             return Some(make(
@@ -422,10 +438,16 @@ pub(crate) fn check_stage1_unsafe_policy(
     let mut file_buf = std::vec::Vec::new();
     for i in 0..items.files() {
         let Ok(at) = u32::try_from(i) else {
-            return Some(make("too many files", std::format!("crate `{crate_name}`: file {i} exceeds the record index range")));
+            return Some(make(
+                "too many files",
+                std::format!("crate `{crate_name}`: file {i} exceeds the record index range"),
+            ));
         };
         let Ok(Some(file)) = items.file_surface(at) else {
-            return Some(make("invalid file", std::format!("crate `{crate_name}`: file {i} cannot be inspected")));
+            return Some(make(
+                "invalid file",
+                std::format!("crate `{crate_name}`: file {i} cannot be inspected"),
+            ));
         };
         let path_str = file.path.as_str();
         let Some(rest) = path_str.strip_prefix('/') else { continue };
@@ -438,10 +460,9 @@ pub(crate) fn check_stage1_unsafe_policy(
                 .and_then(|_| core::str::from_utf8(file_buf.as_slice()).ok())
                 .and_then(scan_stage1_unsafe_tokens)
         } else {
-            packs
-                .tree(tree_id)
-                .and_then(|pack| pack.read(inner).ok().flatten())
-                .and_then(|file| core::str::from_utf8(file.bytes.as_ref()).ok().and_then(scan_stage1_unsafe_tokens))
+            packs.tree(tree_id).and_then(|pack| pack.read(inner).ok().flatten()).and_then(|file| {
+                core::str::from_utf8(file.bytes.as_ref()).ok().and_then(scan_stage1_unsafe_tokens)
+            })
         };
         if let Some((construct, desc)) = violation {
             return Some(make(
@@ -456,7 +477,6 @@ pub(crate) fn check_stage1_unsafe_policy(
 
     None
 }
-
 
 /// Why the names world of a command could not be made.
 #[derive(Debug)]
@@ -578,11 +598,20 @@ pub(crate) enum FactValue {
     /// A crate key, a pack name, a digest or a subject: its first 8 bytes.
     Id([u8; 8]),
     /// A build script's part name: its kind byte and its subject's first 8 bytes.
-    Part { kind: u8, subject: [u8; 8] },
+    Part {
+        kind: u8,
+        subject: [u8; 8],
+    },
     /// A build script's module: its subject's first 8 bytes and its placement.
-    Module { subject: [u8; 8], ran_as: crate::scripts::RanAs },
+    Module {
+        subject: [u8; 8],
+        ran_as: crate::scripts::RanAs,
+    },
     /// A crate's label: its name's head and whether it is of the macro side.
-    Label { name: TextHead, macro_side: bool },
+    Label {
+        name: TextHead,
+        macro_side: bool,
+    },
     /// A row is there, another than the other side's.
     Other,
     /// The side holds no value (no row, no entry, no tree).
@@ -610,11 +639,17 @@ impl FactValue {
     }
 
     fn of_part(name: Option<[u8; 33]>) -> FactValue {
-        name.map_or(FactValue::None, |name| FactValue::Part { kind: name[0], subject: head8(&name[1..]) })
+        name.map_or(FactValue::None, |name| FactValue::Part {
+            kind: name[0],
+            subject: head8(&name[1..]),
+        })
     }
 
     fn of_module(module: Option<(ContentId, crate::scripts::RanAs)>) -> FactValue {
-        module.map_or(FactValue::None, |(subject, ran_as)| FactValue::Module { subject: head8(&subject.0), ran_as })
+        module.map_or(FactValue::None, |(subject, ran_as)| FactValue::Module {
+            subject: head8(&subject.0),
+            ran_as,
+        })
     }
 }
 
@@ -626,9 +661,15 @@ impl core::fmt::Display for FactValue {
             FactValue::At(at) => write!(f, "{at}"),
             FactValue::Count(count) => write!(f, "{count} entries"),
             FactValue::Id(id) => write!(f, "{}", const_hex::display(id)),
-            FactValue::Part { kind, subject } => write!(f, "part kind {kind}, subject {}", const_hex::display(subject)),
-            FactValue::Module { subject, ran_as } => write!(f, "module {} placed {ran_as:?}", const_hex::display(subject)),
-            FactValue::Label { name, macro_side } => write!(f, "`{name}` (macro side {macro_side})"),
+            FactValue::Part { kind, subject } => {
+                write!(f, "part kind {kind}, subject {}", const_hex::display(subject))
+            }
+            FactValue::Module { subject, ran_as } => {
+                write!(f, "module {} placed {ran_as:?}", const_hex::display(subject))
+            }
+            FactValue::Label { name, macro_side } => {
+                write!(f, "`{name}` (macro side {macro_side})")
+            }
             FactValue::Other => f.write_str("another row"),
             FactValue::None => f.write_str("none"),
         }
@@ -700,7 +741,13 @@ impl Tally {
     }
 
     /// One fact differs: of `krate` (its row and name; `None` for a fact of the whole list).
-    fn note(&mut self, krate: Option<(usize, &str)>, fact: ListedFact, list: FactValue, world: FactValue) {
+    fn note(
+        &mut self,
+        krate: Option<(usize, &str)>,
+        fact: ListedFact,
+        list: FactValue,
+        world: FactValue,
+    ) {
         if self.first.is_none() {
             let krate = krate.map(|(row, name)| CrateAt { row, name: TextHead::of(name) });
             self.first = Some(FirstDiffer { krate, fact, list, world });
@@ -777,8 +824,7 @@ pub(crate) enum NeededBy {
     ReflectElision,
 }
 
-impl NeededBy {
-}
+impl NeededBy {}
 
 /// Why the world a request's crate list stands for was not made by need (rule 19): what needed
 /// it, and why not.
@@ -807,16 +853,26 @@ pub(crate) enum WorldWhy {
 
 impl core::fmt::Display for WorldRefused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "the names world, needed by {:?}, was not made (names.rs `made_or_make`): ", self.needed_by)?;
+        write!(
+            f,
+            "the names world, needed by {:?}, was not made (names.rs `made_or_make`): ",
+            self.needed_by
+        )?;
         match &self.why {
             WorldWhy::NoMaker => f.write_str("these names hold no graph record to make it from"),
             WorldWhy::Back(why) => write!(f, "{why}"),
             WorldWhy::Make(why) => write!(f, "{why}"),
             WorldWhy::ListMoved { row, crates, rows } => {
-                write!(f, "the world made holds another crate at row {row} than the crate list ({crates} crates, {rows} rows): the list and the world under one graph key disagree (rule 21)")
+                write!(
+                    f,
+                    "the world made holds another crate at row {row} than the crate list ({crates} crates, {rows} rows): the list and the world under one graph key disagree (rule 21)"
+                )
             }
             WorldWhy::ListDiffers(differs) => {
-                write!(f, "the world made answers otherwise than the crate list the request planned from: the list and the world under one graph key disagree (rule 21): {differs}")
+                write!(
+                    f,
+                    "the world made answers otherwise than the crate list the request planned from: the list and the world under one graph key disagree (rule 21): {differs}"
+                )
             }
         }
     }
@@ -891,7 +947,12 @@ pub(crate) struct Opened {
 impl<'w, 'm> Folder<'w, 'm> {
     /// The sources store opened read only, with `checkout`'s context and any already-mapped
     /// source records from unit-graph discovery.
-    fn of(reader: &'w Reader, env: &FetchEnv<'_>, opened: &'w Opened, pre_mapped: &'m [(ContentId, &'m blaze_core::Mapping)]) -> Result<Folder<'w, 'm>, NamesError> {
+    fn of(
+        reader: &'w Reader,
+        env: &FetchEnv<'_>,
+        opened: &'w Opened,
+        pre_mapped: &'m [(ContentId, &'m blaze_core::Mapping)],
+    ) -> Result<Folder<'w, 'm>, NamesError> {
         let sources = crate::fetch::sources_dir(env).map_err(NamesError::SourcesDir)?;
         Ok(Folder { store: sources, reader, opened, pre_mapped })
     }
@@ -911,7 +972,12 @@ impl<'w> Records<'w> for Folder<'w, '_> {
         };
         let bytes = self.reader.packs.push_get(Box::new(mapping)).bytes();
         self.opened.records_mapped.set(self.opened.records_mapped.get().saturating_add(1));
-        self.opened.mapped_bytes.set(self.opened.mapped_bytes.get().saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX)));
+        self.opened.mapped_bytes.set(
+            self.opened
+                .mapped_bytes
+                .get()
+                .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX)),
+        );
         Some(bytes)
     }
 }
@@ -1042,7 +1108,11 @@ fn append_section(
     }
 }
 
-fn section_slice<'p>(payload: &'p [u8], places: &[(usize, usize); sections::SECTIONS], idx: usize) -> Option<&'p [u8]> {
+fn section_slice<'p>(
+    payload: &'p [u8],
+    places: &[(usize, usize); sections::SECTIONS],
+    idx: usize,
+) -> Option<&'p [u8]> {
     let &(at, len) = places.get(idx)?;
     payload.get(at..at.checked_add(len)?)
 }
@@ -1068,7 +1138,10 @@ impl KeptSection {
         }
     }
 
-    fn append(self, dst: &mut VerifiedAppend<'_>) -> Result<((usize, usize), Option<VerifiedSlot>), blaze_scope::names_cells::CellsError> {
+    fn append(
+        self,
+        dst: &mut VerifiedAppend<'_>,
+    ) -> Result<((usize, usize), Option<VerifiedSlot>), blaze_scope::names_cells::CellsError> {
         match self {
             Self::Raw(bytes) => Ok((dst.push_aligned(sections::ALIGN, &bytes)?, None)),
             Self::Surface(proof) => {
@@ -1085,7 +1158,11 @@ fn encode_expansions_section<'a>(
     names: &blaze_scope::resolve::CrateNames<'a>,
     crate_name: &str,
 ) -> Result<(KeptSection, crate::work::Extras, ContentId), Unwritten> {
-    let unwritten = |why: &str| Unwritten { crate_name: crate_name.into(), section: "expansions", why: why.into() };
+    let unwritten = |why: &str| Unwritten {
+        crate_name: crate_name.into(),
+        section: "expansions",
+        why: why.into(),
+    };
     let prepared = blaze_scope::expansion_records::prepare(names)
         .map_err(|error| unwritten(std::fmt::format(core::format_args!("{error}")).as_str()))?;
     let unique = prepared.unique();
@@ -1099,7 +1176,8 @@ fn encode_expansions_section<'a>(
     if par_workers > 1 && n_rec >= 128 {
         let chunk_size = (1 + (n_rec - 1) / par_workers).max(32);
         std::thread::scope(|scope| {
-            let jobs: std::vec::Vec<_> = unique.chunks(chunk_size)
+            let jobs: std::vec::Vec<_> = unique
+                .chunks(chunk_size)
                 .map(|chunk| {
                     let compress_chunk = &compress_chunk;
                     scope.spawn(move || compress_chunk(chunk))
@@ -1109,8 +1187,12 @@ fn encode_expansions_section<'a>(
             for job in jobs {
                 match job.join() {
                     Ok(Ok(part)) => flat.extend(part),
-                    Ok(Err(err)) => { first_err.get_or_insert(err); }
-                    Err(_) => { first_err.get_or_insert(unwritten("expansion worker panicked")); }
+                    Ok(Err(err)) => {
+                        first_err.get_or_insert(err);
+                    }
+                    Err(_) => {
+                        first_err.get_or_insert(unwritten("expansion worker panicked"));
+                    }
                 }
             }
             match first_err {
@@ -1129,15 +1211,16 @@ fn encode_expansions_section<'a>(
     let mut records = std::vec::Vec::with_capacity(n_rec);
     for &u in order.iter() {
         if let Some(slot) = flat.get_mut(u) {
-            let (key, bytes) = core::mem::replace(slot, (ContentId::default(), std::vec::Vec::new()));
+            let (key, bytes) =
+                core::mem::replace(slot, (ContentId::default(), std::vec::Vec::new()));
             records.push((key, bytes));
         }
     }
     drop(flat);
     let dir = blaze_scope::expansion_records::Directory::open(&dir_bytes[..])
         .map_err(|error| unwritten(std::fmt::format(core::format_args!("{error}")).as_str()))?;
-    let calls = u32::try_from(dir.len())
-        .map_err(|_| unwritten("more than a u32 of macro calls"))?;
+    let calls =
+        u32::try_from(dir.len()).map_err(|_| unwritten("more than a u32 of macro calls"))?;
     let mut expansions_hash = blaze_ids::Hasher::new(EXPANSIONS_OUT_DOMAIN);
     expansions_hash.update(&u64::from(calls).to_le_bytes());
     for i in 0..dir.len() {
@@ -1169,9 +1252,13 @@ fn encode_tests_section(
         Err(error) => {
             let why = std::fmt::format(core::format_args!("{error}"));
             let msg = std::fmt::format(core::format_args!(
-                    "{}",
-                    Unwritten { crate_name: crate_name.into(), section: "tests", why: why.as_str().into() }
-                ));
+                "{}",
+                Unwritten {
+                    crate_name: crate_name.into(),
+                    section: "tests",
+                    why: why.as_str().into()
+                }
+            ));
             tests_refused = Some(msg);
             None
         }
@@ -1194,7 +1281,11 @@ struct Unwritten {
 
 impl core::fmt::Display for Unwritten {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "crate `{}`: its {} record could not be written: {}", self.crate_name, self.section, self.why)
+        write!(
+            f,
+            "crate `{}`: its {} record could not be written: {}",
+            self.crate_name, self.section, self.why
+        )
     }
 }
 
@@ -1227,70 +1318,132 @@ impl blaze_scope::items_record::ItemsPar for ItemsWorkers {
     }
 }
 
-fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_scope::CrateScope<'a>, crate_name: &str, member: bool, has_surface: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>) -> Result<ScopeRecord, Unwritten> {
+fn scope_record<'a>(
+    workers: core::num::NonZeroU32,
+    done: &blaze_scope::crate_scope::CrateScope<'a>,
+    crate_name: &str,
+    member: bool,
+    has_surface: bool,
+    waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>,
+) -> Result<ScopeRecord, Unwritten> {
     const PLACES: usize = 16;
-    let unwritten = |section: &'static str, why: std::string::String| Unwritten { crate_name: crate_name.into(), section, why };
+    let unwritten = |section: &'static str, why: std::string::String| Unwritten {
+        crate_name: crate_name.into(),
+        section,
+        why,
+    };
     let mut findings = PathFindings::new();
     let mut places = [(0usize, 0usize); sections::SECTIONS];
 
-    let (mut payload, unresolved, tests_refused, test_marks, extras, expansions_out, names_out, items_out, pending) = if workers.get() > 1 {
+    let (
+        mut payload,
+        unresolved,
+        tests_refused,
+        test_marks,
+        extras,
+        expansions_out,
+        names_out,
+        items_out,
+        pending,
+    ) = if workers.get() > 1 {
         let names_ref = done.names.frozen();
-        let (sec2_res, sec3_res, sec4_res, sec5_res, sec6_res, unresolved_count) = std::thread::scope(|scope| {
-        // Only the names and items encoders may access the frozen view on workers.
-        // Test findings and native links need the full crate and stay on its owner.
-        let sec2_job = scope.spawn(move || {
-            let bytes = names_ref.encode_names()
-                .map_err(|error| unwritten("names", std::format!("{error:?}")))?;
-            let digest = ContentId::of(NAMES_OUT_DOMAIN, &bytes);
-            Ok::<_, Unwritten>((KeptSection::new(Section::Names, bytes, has_surface), digest))
-        });
-        let sec3_job = scope.spawn(move || {
-            let bytes = names_ref.encode_items(has_surface, &ItemsWorkers)
-                .map_err(|error| unwritten("items", std::format!("{error:?}")))?;
-            let digest = ContentId::of(ITEMS_OUT_DOMAIN, &bytes);
-            Ok::<_, Unwritten>((KeptSection::new(Section::Items, bytes, has_surface), digest))
-        });
-        let sec4_res = crate::work::unwinding_msg(|| encode_tests_section(done.names, member, crate_name));
-        let sec6_res = crate::work::unwinding_msg(|| {
-            blaze_ladder::native_links::scope_table(done.names)
-                .map_err(|error| unwritten("link table", std::format!("{error:?}")))
-        });
+        let (sec2_res, sec3_res, sec4_res, sec5_res, sec6_res, unresolved_count) =
+            std::thread::scope(|scope| {
+                // Only the names and items encoders may access the frozen view on workers.
+                // Test findings and native links need the full crate and stay on its owner.
+                let sec2_job = scope.spawn(move || {
+                    let bytes = names_ref
+                        .encode_names()
+                        .map_err(|error| unwritten("names", std::format!("{error:?}")))?;
+                    let digest = ContentId::of(NAMES_OUT_DOMAIN, &bytes);
+                    Ok::<_, Unwritten>((
+                        KeptSection::new(Section::Names, bytes, has_surface),
+                        digest,
+                    ))
+                });
+                let sec3_job = scope.spawn(move || {
+                    let bytes = names_ref
+                        .encode_items(has_surface, &ItemsWorkers)
+                        .map_err(|error| unwritten("items", std::format!("{error:?}")))?;
+                    let digest = ContentId::of(ITEMS_OUT_DOMAIN, &bytes);
+                    Ok::<_, Unwritten>((
+                        KeptSection::new(Section::Items, bytes, has_surface),
+                        digest,
+                    ))
+                });
+                let sec4_res = crate::work::unwinding_msg(|| {
+                    encode_tests_section(done.names, member, crate_name)
+                });
+                let sec6_res = crate::work::unwinding_msg(|| {
+                    blaze_ladder::native_links::scope_table(done.names)
+                        .map_err(|error| unwritten("link table", std::format!("{error:?}")))
+                });
 
-        let unresolved_count = u32::try_from(done.names.notes.len())
-            .unwrap_or(u32::MAX)
-            .saturating_add(unresolved(done.names, member, waits, &mut findings));
-        let sec5_res = encode_expansions_section(has_surface, workers, done.names, crate_name);
-        (sec2_job.join(), sec3_job.join(), sec4_res, sec5_res, sec6_res, unresolved_count)
-        });
+                let unresolved_count = u32::try_from(done.names.notes.len())
+                    .unwrap_or(u32::MAX)
+                    .saturating_add(unresolved(done.names, member, waits, &mut findings));
+                let sec5_res =
+                    encode_expansions_section(has_surface, workers, done.names, crate_name);
+                (sec2_job.join(), sec3_job.join(), sec4_res, sec5_res, sec6_res, unresolved_count)
+            });
 
-        let (sec2, names_out) = sec2_res.map_err(|_| unwritten("names", "worker panicked".into()))??;
-        let (sec3, items_out) = sec3_res.map_err(|_| unwritten("items", "worker panicked".into()))??;
-        let TestsSection { bytes: sec4, refused: tests_refused, marks: test_marks } =
-            sec4_res.map_err(|why| unwritten("tests", std::format!("panicked: {}", why.as_str())))?;
+        let (sec2, names_out) =
+            sec2_res.map_err(|_| unwritten("names", "worker panicked".into()))??;
+        let (sec3, items_out) =
+            sec3_res.map_err(|_| unwritten("items", "worker panicked".into()))??;
+        let TestsSection { bytes: sec4, refused: tests_refused, marks: test_marks } = sec4_res
+            .map_err(|why| unwritten("tests", std::format!("panicked: {}", why.as_str())))?;
         let (sec5, extras, expansions_out) = sec5_res?;
-        let sec6 = sec6_res.map_err(|why| unwritten("link table", std::format!("panicked: {}", why.as_str())))??;
+        let sec6 = sec6_res
+            .map_err(|why| unwritten("link table", std::format!("panicked: {}", why.as_str())))??;
 
         // Reserve through the aligned start of cells, initializing only the header.
-        let lens = [done.record.len(), 0, sec2.bytes().len(), sec3.bytes().len(), sec4.len(), sec5.bytes().len(), sec6.len(), 0];
+        let lens = [
+            done.record.len(),
+            0,
+            sec2.bytes().len(),
+            sec3.bytes().len(),
+            sec4.len(),
+            sec5.bytes().len(),
+            sec6.len(),
+            0,
+        ];
         places = blaze_cli_records::sections::layout(lens)
             .ok_or_else(|| unwritten("payload", "section lengths overflow".into()))?;
         let [_, _, _, _, _, _, _, (sec7_start, _)] = places;
         let mut total_len = sec7_start;
         if has_surface {
-            let sec7_est = (sec2.bytes().len().saturating_add(sec3.bytes().len()) / 4).saturating_add(4096);
-            total_len = total_len.checked_add(sec7_est).filter(|&end| end <= (usize::MAX >> 1))
+            let sec7_est =
+                (sec2.bytes().len().saturating_add(sec3.bytes().len()) / 4).saturating_add(4096);
+            total_len = total_len
+                .checked_add(sec7_est)
+                .filter(|&end| end <= (usize::MAX >> 1))
                 .ok_or_else(|| unwritten("payload", "cell table reservation overflow".into()))?;
         }
         let mut payload = std::vec::Vec::with_capacity(total_len);
         payload.resize(sections::HEAD, 0);
         let pending = Some((sec2, sec3, sec4, sec5, sec6));
-        (payload, unresolved_count, tests_refused, test_marks, extras, expansions_out, names_out, items_out, pending)
+        (
+            payload,
+            unresolved_count,
+            tests_refused,
+            test_marks,
+            extras,
+            expansions_out,
+            names_out,
+            items_out,
+            pending,
+        )
     } else {
         let unresolved_count = u32::try_from(done.names.notes.len())
             .unwrap_or(u32::MAX)
             .saturating_add(unresolved(done.names, member, waits, &mut findings));
         // Serial path: append each section before encoding the next.
-        let initial_cap = done.record.len().checked_mul(4).and_then(|n| sections::HEAD.checked_add(n))
+        let initial_cap = done
+            .record
+            .len()
+            .checked_mul(4)
+            .and_then(|n| sections::HEAD.checked_add(n))
             .filter(|&end| end <= (usize::MAX >> 1))
             .ok_or_else(|| unwritten("payload", "initial section reservation overflow".into()))?;
         let mut payload = std::vec::Vec::with_capacity(initial_cap);
@@ -1316,13 +1469,15 @@ fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_sc
         };
         // Section 4: Tests.
         let (tests_refused, test_marks) = {
-            let TestsSection { bytes, refused, marks } = encode_tests_section(done.names, member, crate_name);
+            let TestsSection { bytes, refused, marks } =
+                encode_tests_section(done.names, member, crate_name);
             append_section(&mut payload, &mut places, 4, bytes.as_slice());
             (refused, marks)
         };
         // Section 5: Expansions. As with names and items, hash the final payload
         // slice below, so the serial encoder needs no owned proof.
-        let (dir_bytes, extras, expansions_out) = encode_expansions_section(false, workers, done.names, crate_name)?;
+        let (dir_bytes, extras, expansions_out) =
+            encode_expansions_section(false, workers, done.names, crate_name)?;
         append_section(&mut payload, &mut places, 5, dir_bytes.bytes());
         drop(dir_bytes);
         // Section 6: Link table.
@@ -1331,11 +1486,26 @@ fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_sc
                 .map_err(|error| unwritten("link table", std::format!("{error:?}")))?;
             append_section(&mut payload, &mut places, 6, &links);
         }
-        (payload, unresolved_count, tests_refused, test_marks, extras, expansions_out, names_out, items_out, None)
+        (
+            payload,
+            unresolved_count,
+            tests_refused,
+            test_marks,
+            extras,
+            expansions_out,
+            names_out,
+            items_out,
+            None,
+        )
     };
     {
         let bytes = {
-            let cell_error = |error| unwritten("cell table", std::fmt::format(core::format_args!("{error:?}")).as_str().into());
+            let cell_error = |error| {
+                unwritten(
+                    "cell table",
+                    std::fmt::format(core::format_args!("{error:?}")).as_str().into(),
+                )
+            };
             let invalid = || unwritten("payload", "invalid section layout".into());
             let proofs = if let Some((sec2, sec3, sec4, sec5, sec6)) = pending {
                 let mut dst = VerifiedAppend::new(&mut payload);
@@ -1353,12 +1523,25 @@ fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_sc
                     return Err(invalid());
                 }
                 let verified = dst.finish();
-                (names.and_then(|s| verified.get(s)), items.and_then(|s| verified.get(s)), expansions.and_then(|s| verified.get(s)))
+                (
+                    names.and_then(|s| verified.get(s)),
+                    items.and_then(|s| verified.get(s)),
+                    expansions.and_then(|s| verified.get(s)),
+                )
             } else if has_surface {
                 (
-                    Some(VerifiedWhole::compute(Section::Names, section_slice(&payload, &places, 2).ok_or_else(invalid)?)),
-                    Some(VerifiedWhole::compute(Section::Items, section_slice(&payload, &places, 3).ok_or_else(invalid)?)),
-                    Some(VerifiedWhole::compute(Section::Expansions, section_slice(&payload, &places, 5).ok_or_else(invalid)?)),
+                    Some(VerifiedWhole::compute(
+                        Section::Names,
+                        section_slice(&payload, &places, 2).ok_or_else(invalid)?,
+                    )),
+                    Some(VerifiedWhole::compute(
+                        Section::Items,
+                        section_slice(&payload, &places, 3).ok_or_else(invalid)?,
+                    )),
+                    Some(VerifiedWhole::compute(
+                        Section::Expansions,
+                        section_slice(&payload, &places, 5).ok_or_else(invalid)?,
+                    )),
                 )
             } else {
                 (None, None, None)
@@ -1368,15 +1551,25 @@ fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_sc
                     return Err(unwritten("cell table", "missing verified sections".into()));
                 };
                 let storage = blaze_scope::resolve::ScopeStorage::default();
-                Some(blaze_scope::names_cells::crate_table_with_wholes(done.names, names, items, Some(expansions), &storage)
-                    .map_err(cell_error)?)
+                Some(
+                    blaze_scope::names_cells::crate_table_with_wholes(
+                        done.names,
+                        names,
+                        items,
+                        Some(expansions),
+                        &storage,
+                    )
+                    .map_err(cell_error)?,
+                )
             } else {
                 None
             }
         };
         if let Some(bytes) = bytes {
             let at = sections::next_section(&payload);
-            let final_len = at.checked_add(bytes.len()).filter(|&end| end <= (usize::MAX >> 1))
+            let final_len = at
+                .checked_add(bytes.len())
+                .filter(|&end| end <= (usize::MAX >> 1))
                 .ok_or_else(|| unwritten("payload", "cell table length overflow".into()))?;
             if final_len > payload.capacity() {
                 payload.reserve_exact(final_len - payload.len());
@@ -1410,9 +1603,23 @@ fn scope_record<'a>(workers: core::num::NonZeroU32, done: &blaze_scope::crate_sc
         }
     }
     #[cfg(test)]
-    sections::watch_tests(crate_name, &payload, section_slice(&payload, &places, 4)
-        .ok_or_else(|| unwritten("payload", "invalid tests section".into()))?);
-    Ok(ScopeRecord { payload, findings, unresolved, tests_refused, test_marks, expansions: extras, expansions_out, names_out, items_out })
+    sections::watch_tests(
+        crate_name,
+        &payload,
+        section_slice(&payload, &places, 4)
+            .ok_or_else(|| unwritten("payload", "invalid tests section".into()))?,
+    );
+    Ok(ScopeRecord {
+        payload,
+        findings,
+        unresolved,
+        tests_refused,
+        test_marks,
+        expansions: extras,
+        expansions_out,
+        names_out,
+        items_out,
+    })
 }
 
 /// No binding was found for this segment of a `use` or macro path.
@@ -1442,13 +1649,24 @@ fn rule_of(why: blaze_surface::Unresolved) -> u16 {
 /// Whether a finding of `rule` (blaze-cli's area) is placed by [`place_pieces`]: its message
 /// starts with the file, the item chain and the edition. The one list of them.
 pub(crate) fn placed(rule: u16) -> bool {
-    matches!(rule,
-        UNRESOLVED | UNRESOLVED_PRIVATE | UNRESOLVED_AMBIGUOUS | UNRESOLVED_NOT_A_MODULE |
-        UNRESOLVED_SUPER_ABOVE_ROOT | UNRESOLVED_DOLLAR_CRATE | UNRESOLVED_WRONG_MACRO_KIND |
-        UNRESOLVED_DERIVE_AFTER_ATTRIBUTE | include_outside::INCLUDE_OUTSIDE_PACKAGE |
-        failed_call::FAILED_CALL | test_marks::TEST_REFUSED | test_marks::TEST_DUPLICATED |
-        blaze_drive::task::MODULE_FILE_AMBIGUOUS_RULE | blaze_drive::task::MODULE_FILE_MISSING_RULE |
-        blaze_drive::task::PATH_FILE_MISSING_RULE | module_missing::CFG_VER_GATE_RULE
+    matches!(
+        rule,
+        UNRESOLVED
+            | UNRESOLVED_PRIVATE
+            | UNRESOLVED_AMBIGUOUS
+            | UNRESOLVED_NOT_A_MODULE
+            | UNRESOLVED_SUPER_ABOVE_ROOT
+            | UNRESOLVED_DOLLAR_CRATE
+            | UNRESOLVED_WRONG_MACRO_KIND
+            | UNRESOLVED_DERIVE_AFTER_ATTRIBUTE
+            | include_outside::INCLUDE_OUTSIDE_PACKAGE
+            | failed_call::FAILED_CALL
+            | test_marks::TEST_REFUSED
+            | test_marks::TEST_DUPLICATED
+            | blaze_drive::task::MODULE_FILE_AMBIGUOUS_RULE
+            | blaze_drive::task::MODULE_FILE_MISSING_RULE
+            | blaze_drive::task::PATH_FILE_MISSING_RULE
+            | module_missing::CFG_VER_GATE_RULE
     )
 }
 
@@ -1501,7 +1719,12 @@ fn find_word(text: &str, word: &str, from: usize) -> Option<(u32, u32)> {
 /// waits on a failed dependency (`waits`: written into it, or failing in a scope a glob or
 /// import into it left unknown) is counted too, never a finding: that crate's failure is
 /// reported once, at it (plan row A8, rule 19).
-fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>, own: &mut PathFindings) -> u32 {
+fn unresolved<'a>(
+    c: &blaze_scope::resolve::CrateNames<'a>,
+    member: bool,
+    waits: &blaze_scope::waits_on::WaitsOn<'_, 'a>,
+    own: &mut PathFindings,
+) -> u32 {
     use blaze_surface::ScopeError;
     let project = member && c.files.iter().any(|file| file.path.starts_with("/0/"));
     let mut elsewhere = 0u32;
@@ -1510,13 +1733,29 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
             let (loc, path, segment, why) = match error {
                 ScopeError::Import { site, path, segment, why } => {
                     let fragment = site.expansion.unwrap_or(r.scope.module);
-                    (c.tables.use_locs.get(&fragment).and_then(|locs| locs.get(usize::try_from(site.index).unwrap_or(usize::MAX)).copied()), path, usize::try_from(*segment).unwrap_or(usize::MAX), *why)
+                    (
+                        c.tables.use_locs.get(&fragment).and_then(|locs| {
+                            locs.get(usize::try_from(site.index).unwrap_or(usize::MAX)).copied()
+                        }),
+                        path,
+                        usize::try_from(*segment).unwrap_or(usize::MAX),
+                        *why,
+                    )
                 }
-                ScopeError::Macro { call, path, segment, why } => (c.tables.calls.get(call).map(|src| src.loc), path, usize::try_from(*segment).unwrap_or(usize::MAX), *why),
-                ScopeError::ExternCrate { .. } | ScopeError::RestrictedNotAncestor { .. }
-                | ScopeError::Duplicate { .. } | ScopeError::WiderReexport { .. }
-                | ScopeError::Ambiguous { .. } | ScopeError::Inconsistent { .. }
-                | ScopeError::RecursionLimit { .. } | ScopeError::Refused { .. } => continue,
+                ScopeError::Macro { call, path, segment, why } => (
+                    c.tables.calls.get(call).map(|src| src.loc),
+                    path,
+                    usize::try_from(*segment).unwrap_or(usize::MAX),
+                    *why,
+                ),
+                ScopeError::ExternCrate { .. }
+                | ScopeError::RestrictedNotAncestor { .. }
+                | ScopeError::Duplicate { .. }
+                | ScopeError::WiderReexport { .. }
+                | ScopeError::Ambiguous { .. }
+                | ScopeError::Inconsistent { .. }
+                | ScopeError::RecursionLimit { .. }
+                | ScopeError::Refused { .. } => continue,
             };
             let into_failed = waits.waits_on(r.scope.module, error).is_some();
             if !project || into_failed {
@@ -1525,8 +1764,14 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
             }
             let mut message = std::vec::Vec::new();
             let mut at = (0u32, 0u32);
-            let file = loc.and_then(|loc| c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX)).map(|file| (loc, *file)));
-            match file.and_then(|(loc, file)| Some((loc, file, crate::work::item_holding(&file.outline, loc.offset)?))) {
+            let file = loc.and_then(|loc| {
+                c.files
+                    .get(usize::try_from(loc.file).unwrap_or(usize::MAX))
+                    .map(|file| (loc, *file))
+            });
+            match file.and_then(|(loc, file)| {
+                Some((loc, file, crate::work::item_holding(&file.outline, loc.offset)?))
+            }) {
                 Some((_, file, item)) => {
                     let text = file.text;
                     let entry = item.range.of(text);
@@ -1535,7 +1780,8 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
                     let mut found = None;
                     for seg in path.segments.iter().take(segment + 1) {
                         found = find_word(entry, seg, from);
-                        from = found.map_or(from, |(_, end)| usize::try_from(end).unwrap_or(usize::MAX));
+                        from = found
+                            .map_or(from, |(_, end)| usize::try_from(end).unwrap_or(usize::MAX));
                     }
                     at = found.unwrap_or((0, 0));
                     message.extend_from_slice(file.path.trim_start_matches("/0/").as_bytes());
@@ -1553,12 +1799,20 @@ fn unresolved<'a>(c: &blaze_scope::resolve::CrateNames<'a>, member: bool, waits:
         }
     }
     // The scopes are a map: its order reaches the record only sorted (rule 25).
-    own.sort_unstable_by(|(ra, a), (rb, b)| (ra, &a.message[..], a.at).cmp(&(rb, &b.message[..], b.at)));
+    own.sort_unstable_by(|(ra, a), (rb, b)| {
+        (ra, &a.message[..], a.at).cmp(&(rb, &b.message[..], b.at))
+    });
     elsewhere
 }
 
 /// Append the arguments of the reason's wording row, separated by the record's 0x1F.
-fn unresolved_args(message: &mut std::vec::Vec<u8>, why: blaze_surface::Unresolved, kind: blaze_surface::PathKind, segments: &[&str], segment: usize) {
+fn unresolved_args(
+    message: &mut std::vec::Vec<u8>,
+    why: blaze_surface::Unresolved,
+    kind: blaze_surface::PathKind,
+    segments: &[&str],
+    segment: usize,
+) {
     use blaze_surface::{PathKind, Unresolved as Reason};
     let through = &segments[..segment.saturating_add(1).min(segments.len())];
     match why {
@@ -1587,7 +1841,10 @@ fn unresolved_args(message: &mut std::vec::Vec<u8>, why: blaze_surface::Unresolv
             message.push(0x1F);
             message.extend_from_slice(ambiguity.name().as_bytes());
         }
-        Reason::NoParent | Reason::NoCrate | Reason::WrongMacroKind | Reason::DeriveAfterAttrMacro => path_arg(message, kind, segments),
+        Reason::NoParent
+        | Reason::NoCrate
+        | Reason::WrongMacroKind
+        | Reason::DeriveAfterAttrMacro => path_arg(message, kind, segments),
     }
 }
 
@@ -1604,7 +1861,9 @@ fn path_arg(message: &mut std::vec::Vec<u8>, kind: blaze_surface::PathKind, segm
         PathKind::Super(depth) => ("super", usize::from(depth)),
         PathKind::DollarCrate(_) => ("$crate", 1),
     };
-    for (i, name) in core::iter::repeat(root).take(count).chain(segments.iter().copied()).enumerate() {
+    for (i, name) in
+        core::iter::repeat(root).take(count).chain(segments.iter().copied()).enumerate()
+    {
         if i > 0 {
             message.extend_from_slice(b"::");
         }
@@ -1624,19 +1883,28 @@ fn chain_hex(chain: u64) -> [u8; 16] {
 /// words. `None` for one with no file: drawn at its crate's name. The item's start in the file
 /// as it is today is found where the file is read, once for all its findings (print.rs
 /// `list`: one whose item is no longer there is drawn at its crate's name too).
-pub(crate) fn place_pieces(message: &[u8]) -> Result<(Option<(&str, u64, blaze_surface::Edition)>, &[u8]), CliError> {
+pub(crate) fn place_pieces(
+    message: &[u8],
+) -> Result<(Option<(&str, u64, blaze_surface::Edition)>, &[u8]), CliError> {
     let mut pieces = message.splitn(PLACE_PIECES + 1, |b| *b == 0x1F);
-    let (Some(path), Some(chain), Some(edition), Some(words)) = (pieces.next(), pieces.next(), pieces.next(), pieces.next()) else {
+    let (Some(path), Some(chain), Some(edition), Some(words)) =
+        (pieces.next(), pieces.next(), pieces.next(), pieces.next())
+    else {
         return Err(CliError::Text { what: "an unresolved path's finding holds no place pieces" });
     };
     if path.is_empty() || chain.len() != 16 {
         return Ok((None, words));
     }
-    let path = core::str::from_utf8(path).map_err(|_| CliError::Text { what: "a path is not UTF-8" })?;
+    let path =
+        core::str::from_utf8(path).map_err(|_| CliError::Text { what: "a path is not UTF-8" })?;
     let chain = const_hex::decode_to_array::<_, 8>(chain)
         .map(u64::from_be_bytes)
         .map_err(|_| CliError::Text { what: "an unresolved path's item digest is not hex" })?;
-    let edition = edition.first().and_then(|b| b.checked_sub(b'0')).and_then(blaze_surface::Edition::from_byte).ok_or_else(|| CliError::Text { what: "an unresolved path's finding holds no edition" })?;
+    let edition = edition
+        .first()
+        .and_then(|b| b.checked_sub(b'0'))
+        .and_then(blaze_surface::Edition::from_byte)
+        .ok_or_else(|| CliError::Text { what: "an unresolved path's finding holds no edition" })?;
     Ok((Some((path, chain, edition)), words))
 }
 
@@ -1722,7 +1990,12 @@ pub(crate) struct Maker<'f> {
 
 impl<'f> Maker<'f> {
     /// The maker of the graph record at `record` (out `out`), with its checkout directories.
-    pub(crate) fn new(record: blaze_drive::Key, out: ContentId, lock: &'f Lock, members: &[crate::graph::CheckoutDir]) -> Maker<'f> {
+    pub(crate) fn new(
+        record: blaze_drive::Key,
+        out: ContentId,
+        lock: &'f Lock,
+        members: &[crate::graph::CheckoutDir],
+    ) -> Maker<'f> {
         Maker { record, out, lock, members: members.to_vec() }
     }
 }
@@ -1837,7 +2110,11 @@ impl<'f> NamesWorld<'f> {
 
     #[cfg(feature = "sandbox")]
     pub(crate) fn pack_mapping(&self, view: PackView<'_>) -> Option<&blaze_core::Mapping> {
-        self.input().reader.packs.iter().find(|mapping| core::ptr::eq(mapping.bytes(), view.record_bytes()))
+        self.input()
+            .reader
+            .packs
+            .iter()
+            .find(|mapping| core::ptr::eq(mapping.bytes(), view.record_bytes()))
     }
 
     /// Each build-script run the world's crates read — plus every transitive `links_closure`
@@ -1845,7 +2122,9 @@ impl<'f> NamesWorld<'f> {
     /// named it, its build-script unit, the side of the crates that read it), sorted by subject,
     /// each once. The runs a `Script` part can name (scripts.rs `Scripts::open`), no unit of the
     /// graph walked beyond them; the list's runs table is written from it.
-    pub(crate) fn script_runs(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs(
+        &self,
+    ) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         let data = self.data();
         let graph = self.graph();
         collect_script_runs_with_links(
@@ -1861,7 +2140,10 @@ impl<'f> NamesWorld<'f> {
 
     /// The build-script module lookup of `subject` whole (its package, version and features:
     /// what the lookup's job asks), if it is one.
-    pub(crate) fn script_module(&self, subject: ContentId) -> Option<&crate::script_modules::ScriptModule<'_>> {
+    pub(crate) fn script_module(
+        &self,
+        subject: ContentId,
+    ) -> Option<&crate::script_modules::ScriptModule<'_>> {
         let modules = &self.data().script_modules;
         let at = modules.partition_point(|module| module.subject < subject);
         modules.get(at).filter(|module| module.subject == subject)
@@ -1889,7 +2171,10 @@ impl<'f> Names<'f> {
     /// The names read from the crate list `list` (its bytes held to the command's end), the
     /// world made by need from `maker`'s record ([`Names::made_or_make`]). No world is made and
     /// no graph decoded here: O(crates), the list's rows read in place (end-state.md D157).
-    pub(crate) fn of_list(list_bytes: &'f [u8], maker: Option<Maker<'f>>) -> Result<Names<'f>, ListRefused> {
+    pub(crate) fn of_list(
+        list_bytes: &'f [u8],
+        maker: Option<Maker<'f>>,
+    ) -> Result<Names<'f>, ListRefused> {
         let list = CrateList::open(list_bytes).map_err(ListRefused::Open)?;
         // Fail-fast by cost order (Rule 88): validate every pure `RunIds` crate-graph invariant
         // (< 1 ms, zero IO) right after loading `CrateList`, BEFORE spawning `Names`/`Heads`/`Bodies`.
@@ -1923,13 +2208,18 @@ impl<'f> Names<'f> {
             return Err(ListRefused::Fact { row, what });
         }
         let n = list.len();
-        let mut by_subject = Vec::from_iter((0..n).map(|r| (blaze_drive::key::crate_scope_name(&list.key(r)).subject, r)));
+        let mut by_subject = Vec::from_iter(
+            (0..n).map(|r| (blaze_drive::key::crate_scope_name(&list.key(r)).subject, r)),
+        );
         by_subject.sort_unstable();
         let mut scripts = Vec::new();
         for r in 0..n {
             if let Some(name) = list.script(r) {
                 if name[0] != Kind::Script.wire_byte() {
-                    return Err(ListRefused::Fact { row: r, what: "a script part of another kind than `Script`" });
+                    return Err(ListRefused::Fact {
+                        row: r,
+                        what: "a script part of another kind than `Script`",
+                    });
                 }
                 let mut subject = [0u8; 32];
                 subject.copy_from_slice(&name[1..]);
@@ -1944,12 +2234,25 @@ impl<'f> Names<'f> {
         for module in list.modules() {
             let ran_as = match module.ran_as {
                 2 => crate::scripts::RanAs::Native,
-                _ => return Err(ListRefused::Fact { row: module.row, what: "a module's placement byte that no `RanAs` has" }),
+                _ => {
+                    return Err(ListRefused::Fact {
+                        row: module.row,
+                        what: "a module's placement byte that no `RanAs` has",
+                    });
+                }
             };
-            module_by_row.get_mut(module.row).ok_or(ListRefused::Fact {
-                row: module.row, what: "a module outside the crate list",
-            })?.get_or_insert(modules.len());
-            modules.push(ModuleAt { subject: ContentId(module.subject), crate_at: module.row, ran_as });
+            module_by_row
+                .get_mut(module.row)
+                .ok_or(ListRefused::Fact {
+                    row: module.row,
+                    what: "a module outside the crate list",
+                })?
+                .get_or_insert(modules.len());
+            modules.push(ModuleAt {
+                subject: ContentId(module.subject),
+                crate_at: module.row,
+                ran_as,
+            });
         }
         let mut modules_by_package = Vec::from_iter(0..modules.len());
         modules_by_package.sort_unstable_by_key(|&index| {
@@ -2069,14 +2372,27 @@ impl<'f> Names<'f> {
             Err(why) => return refused(WorldWhy::Back(why)),
         };
         if view.out != maker.out {
-            return refused(WorldWhy::Back(crate::engine_units::BackRefused::Out { key: maker.record }));
+            return refused(WorldWhy::Back(crate::engine_units::BackRefused::Out {
+                key: maker.record,
+            }));
         }
-        let made = match make_world(root, sections.graph, maker.lock, &maker.members, &[], &[], env, Some(self.list)) {
+        let made = match make_world(
+            root,
+            sections.graph,
+            maker.lock,
+            &maker.members,
+            &[],
+            &[],
+            env,
+            Some(self.list),
+        ) {
             Ok(made) => made,
             Err(why) => return refused(WorldWhy::Make(why)),
         };
         let (crates, rows) = (made.world().crates.len(), self.list.len());
-        if let Some(row) = (0..crates.max(rows)).find(|r| *r >= crates || *r >= rows || self.list.key(*r) != made.world().crates[*r].input.key) {
+        if let Some(row) = (0..crates.max(rows)).find(|r| {
+            *r >= crates || *r >= rows || self.list.key(*r) != made.world().crates[*r].input.key
+        }) {
             return refused(WorldWhy::ListMoved { row, crates, rows });
         }
         // Every answer the planners took from the list, against the world's (rule 21: two values
@@ -2103,9 +2419,18 @@ impl<'f> Names<'f> {
 
 impl<'f> Names<'f> {
     /// File one worker's result in subject order for both check drivers.
-    pub(crate) fn keep_resolution(&mut self, name: Name, resolved: Resolved, ok: bool, unresolved: u32) -> Result<(), TaskFailure> {
+    pub(crate) fn keep_resolution(
+        &mut self,
+        name: Name,
+        resolved: Resolved,
+        ok: bool,
+        unresolved: u32,
+    ) -> Result<(), TaskFailure> {
         match self.made.binary_search_by_key(&name.subject, |row| row.0) {
-            Ok(_) => Err(TaskFailure { name, why: Why::Refused { what: "a second resolution of the same crate", rule: RULE } }),
+            Ok(_) => Err(TaskFailure {
+                name,
+                why: Why::Refused { what: "a second resolution of the same crate", rule: RULE },
+            }),
             Err(at) => {
                 self.made.insert(at, (name.subject, resolved));
                 self.resolved += u32::from(ok);
@@ -2138,20 +2463,42 @@ impl<'f> Names<'f> {
         let mut lists = 0usize;
         let mut payloads = 0usize;
         for (_, resolved) in self.made.iter() {
-            let paths: usize = resolved.files.iter().chain(resolved.absent.iter()).map(|path| path.capacity()).sum();
-            let data: usize = resolved.data.iter().map(|(path, from)| path.capacity() + from.capacity()).sum();
-            let slots = (resolved.files.capacity() + resolved.absent.capacity()) * core::mem::size_of::<String>() + resolved.data.capacity() * core::mem::size_of::<(String, String)>();
-            let placed_bytes: usize = resolved.left_package.iter()
+            let paths: usize = resolved
+                .files
+                .iter()
+                .chain(resolved.absent.iter())
+                .map(|path| path.capacity())
+                .sum();
+            let data: usize =
+                resolved.data.iter().map(|(path, from)| path.capacity() + from.capacity()).sum();
+            let slots = (resolved.files.capacity() + resolved.absent.capacity())
+                * core::mem::size_of::<String>()
+                + resolved.data.capacity() * core::mem::size_of::<(String, String)>();
+            let placed_bytes: usize = resolved
+                .left_package
+                .iter()
                 .chain(resolved.failed_calls.iter())
                 .map(|one| core::mem::size_of::<Unresolved>() + one.message.len())
                 .sum();
-            let path_bytes: usize = resolved.findings.iter().map(|entry| core::mem::size_of_val(entry) + entry.1.message.len()).sum();
-            let mark_bytes: usize = resolved.test_marks.iter().map(|entry| core::mem::size_of_val(entry) + entry.1.message.len()).sum();
+            let path_bytes: usize = resolved
+                .findings
+                .iter()
+                .map(|entry| core::mem::size_of_val(entry) + entry.1.message.len())
+                .sum();
+            let mark_bytes: usize = resolved
+                .test_marks
+                .iter()
+                .map(|entry| core::mem::size_of_val(entry) + entry.1.message.len())
+                .sum();
             let failed = resolved.failed.as_ref().map_or(0, |words| words.capacity());
             lists += paths + data + slots + placed_bytes + path_bytes + mark_bytes + failed;
             payloads += resolved.payload.len();
         }
-        (u64::try_from(self.made.len()).unwrap_or(u64::MAX), u64::try_from(lists).unwrap_or(u64::MAX), u64::try_from(payloads).unwrap_or(u64::MAX))
+        (
+            u64::try_from(self.made.len()).unwrap_or(u64::MAX),
+            u64::try_from(lists).unwrap_or(u64::MAX),
+            u64::try_from(payloads).unwrap_or(u64::MAX),
+        )
     }
 
     /// The `Script` name the crate at world index `at` reads, if its package has a build script.
@@ -2161,30 +2508,45 @@ impl<'f> Names<'f> {
 
     /// The world index of the crate whose `CrateScope` subject is `subject`.
     pub(crate) fn crate_at(&self, subject: ContentId) -> Option<usize> {
-        self.by_subject.binary_search_by_key(&subject, |(subject, _)| *subject).ok().map(|i| self.by_subject[i].1)
+        self.by_subject
+            .binary_search_by_key(&subject, |(subject, _)| *subject)
+            .ok()
+            .map(|i| self.by_subject[i].1)
     }
 
     /// The crate at world index `at` as it is printed: its crate name, and whether it is the
     /// macro side's copy.
     pub(crate) fn crate_label(&self, at: usize) -> (&str, bool) {
-        (CrateGraph::name(&self.list, at), CrateGraph::side(&self.list, at) == blaze_world::Side::Macro)
+        (
+            CrateGraph::name(&self.list, at),
+            CrateGraph::side(&self.list, at) == blaze_world::Side::Macro,
+        )
     }
 
     /// Each build-script run the world's crates read: (its `Script` subject, as the world named
     /// it, its build-script unit, the side of the crates that read it), sorted by subject, each
     /// once: the list's runs table ([`NamesWorld::script_runs`] wrote it). The runs a `Script`
     /// part can name (scripts.rs `Scripts::open`), no unit of the graph walked beyond them.
-    pub(crate) fn script_runs(&self) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
+    pub(crate) fn script_runs(
+        &self,
+    ) -> std::vec::Vec<(ContentId, blaze_unit_graph::UnitId, blaze_world::Side)> {
         {
             let mut runs = std::vec::Vec::new();
-            runs.extend(self.list.runs().map(|run| (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)));
+            runs.extend(
+                self.list.runs().map(|run| {
+                    (ContentId(run.subject), blaze_unit_graph::UnitId(run.unit), run.side)
+                }),
+            );
             runs
         }
     }
 
     /// The run of `subject` as the list holds it: its unit, side, package name and version, and
     /// the `Script` runs its `links` closure reads (engine_scripts.rs `plan`).
-    pub(crate) fn script_run(&self, subject: ContentId) -> Option<blaze_world::crate_list::RunRow<'f>> {
+    pub(crate) fn script_run(
+        &self,
+        subject: ContentId,
+    ) -> Option<blaze_world::crate_list::RunRow<'f>> {
         self.list.run(subject.0)
     }
 
@@ -2203,7 +2565,9 @@ impl<'f> Names<'f> {
     /// source's inputs (scripts.rs `parts`). Includes any transitive `links_closure` producer run
     /// recorded in the crate list's runs table that has no direct crate row on that side
     /// (Issue #2894), so the scripts stage plans every `links` producer before its readers.
-    pub(crate) fn script_keys(&self) -> impl Iterator<Item = (ContentId, ContentId, crate::scripts::RanAs)> + '_ {
+    pub(crate) fn script_keys(
+        &self,
+    ) -> impl Iterator<Item = (ContentId, ContentId, crate::scripts::RanAs)> + '_ {
         let direct = self
             .scripts
             .iter()
@@ -2232,7 +2596,9 @@ impl<'f> Names<'f> {
     /// The module lookup needed by `script`, whether read directly by a crate row in `world.crates`
     /// or reached as a transitive `links_closure` producer on another side (Issue #2894).
     pub(crate) fn script_module_for_run(&self, script: Name) -> Option<ModuleAt> {
-        if let Some(module) = self.script_readers(script).next().and_then(|at| self.script_module_of(at)) {
+        if let Some(module) =
+            self.script_readers(script).next().and_then(|at| self.script_module_of(at))
+        {
             return Some(module);
         }
         let run = self.script_run(script.subject)?;
@@ -2260,14 +2626,28 @@ impl<'f> Names<'f> {
     /// Each build-script module's (subject, package, version), sorted by subject, one a
     /// subject: the roots of the lock walks [`Names::keep_script_closures`] is given the digests
     /// of (the package of the module's first crate, which every crate of one module shares).
-    pub(crate) fn script_module_packages(&self) -> impl Iterator<Item = (ContentId, &'f str, &'f str)> + '_ {
+    pub(crate) fn script_module_packages(
+        &self,
+    ) -> impl Iterator<Item = (ContentId, &'f str, &'f str)> + '_ {
         let mut last = None;
-        self.modules.iter().filter(move |module| last.replace(module.subject) != Some(module.subject)).map(move |module| (module.subject, self.list.package(module.crate_at), self.list.version(module.crate_at)))
+        self.modules
+            .iter()
+            .filter(move |module| last.replace(module.subject) != Some(module.subject))
+            .map(move |module| {
+                (
+                    module.subject,
+                    self.list.package(module.crate_at),
+                    self.list.version(module.crate_at),
+                )
+            })
     }
 
     /// Keeps the lock-closure digests of the build-script modules (`(subject, digest)`, sorted
     /// by subject), once a request: a second keep is a typed refusal, never a replace.
-    pub(crate) fn keep_script_closures(&self, digests: blaze_run::guarded::GuardedVec<(ContentId, ContentId)>) -> Result<(), ScriptClosure> {
+    pub(crate) fn keep_script_closures(
+        &self,
+        digests: blaze_run::guarded::GuardedVec<(ContentId, ContentId)>,
+    ) -> Result<(), ScriptClosure> {
         self.script_closures.set(digests).map_err(|_| ScriptClosure::KeptTwice)
     }
 
@@ -2275,15 +2655,25 @@ impl<'f> Names<'f> {
     /// graph's source, the subject and its lock closure's files digest. Refused, typed, when no
     /// digest was kept this request or none is of `subject` (the setup did not run, or walked
     /// another set of modules): never a lookup keyed without its closure (rule 21).
-    pub(crate) fn script_module_source(&self, graph_source: ContentId, subject: ContentId) -> Result<ContentId, ScriptClosure> {
+    pub(crate) fn script_module_source(
+        &self,
+        graph_source: ContentId,
+        subject: ContentId,
+    ) -> Result<ContentId, ScriptClosure> {
         let digests = self.script_closures.get().ok_or(ScriptClosure::NotKept)?;
-        let at = digests.binary_search_by_key(&subject, |(one, _)| *one).map_err(|_| ScriptClosure::Missing { subject })?;
+        let at = digests
+            .binary_search_by_key(&subject, |(one, _)| *one)
+            .map_err(|_| ScriptClosure::Missing { subject })?;
         Ok(crate::script_modules::part_source(graph_source, subject, digests[at].1))
     }
 
     /// The module lookup the script read by the crate at world index `at` Needs.
     pub(crate) fn script_module_of(&self, at: usize) -> Option<ModuleAt> {
-        self.module_by_row.get(at).copied().flatten().and_then(|index| self.modules.get(index).copied())
+        self.module_by_row
+            .get(at)
+            .copied()
+            .flatten()
+            .and_then(|index| self.modules.get(index).copied())
     }
 
     /// The build-script module lookup of `subject`, if it is one (else a proc-macro crate's):
@@ -2299,10 +2689,20 @@ impl<'f> Names<'f> {
     fn differences_from(&self, made: &NamesWorld<'_>) -> Option<ListDiffers> {
         let world = made.world();
         let mut tally = Tally::new();
-        let packs = if made.has_open_packs() { blaze_world::crate_list::Packs::Compared } else { blaze_world::crate_list::Packs::Skipped };
+        let packs = if made.has_open_packs() {
+            blaze_world::crate_list::Packs::Compared
+        } else {
+            blaze_world::crate_list::Packs::Skipped
+        };
         blaze_world::crate_list::each_difference(world, &self.list, packs, &mut |differs| {
-            let krate = differs.at.and_then(|at| world.crates.get(at).map(|krate| (at, krate.input.name)));
-            tally.note(krate, ListedFact::List(differs.fact), FactValue::of_shown(differs.list), FactValue::of_shown(differs.world));
+            let krate =
+                differs.at.and_then(|at| world.crates.get(at).map(|krate| (at, krate.input.name)));
+            tally.note(
+                krate,
+                ListedFact::List(differs.fact),
+                FactValue::of_shown(differs.list),
+                FactValue::of_shown(differs.world),
+            );
         });
         for (at, krate) in world.crates.iter().enumerate() {
             if at >= self.list.len() {
@@ -2312,41 +2712,86 @@ impl<'f> Names<'f> {
             let subject = blaze_drive::key::crate_scope_name(&krate.input.key).subject;
             let listed_at = self.crate_at(subject);
             if listed_at != Some(at) {
-                tally.note(here, ListedFact::ScopeRow, listed_at.map_or(FactValue::None, FactValue::At), FactValue::At(at));
+                tally.note(
+                    here,
+                    ListedFact::ScopeRow,
+                    listed_at.map_or(FactValue::None, FactValue::At),
+                    FactValue::At(at),
+                );
             }
             let label = (krate.input.name, krate.side == blaze_world::Side::Macro);
             if self.crate_label(at) != label {
-                let shown = |(name, macro_side): (&str, bool)| FactValue::Label { name: TextHead::of(name), macro_side };
+                let shown = |(name, macro_side): (&str, bool)| FactValue::Label {
+                    name: TextHead::of(name),
+                    macro_side,
+                };
                 tally.note(here, ListedFact::Label, shown(self.crate_label(at)), shown(label));
             }
             if self.script_name_of(at) != made.script_name_of(at) {
-                tally.note(here, ListedFact::ScriptPart, FactValue::of_part(self.script_name_of(at)), FactValue::of_part(made.script_name_of(at)));
+                tally.note(
+                    here,
+                    ListedFact::ScriptPart,
+                    FactValue::of_part(self.script_name_of(at)),
+                    FactValue::of_part(made.script_name_of(at)),
+                );
             }
             if self.script_root(at) != made.script_root(at) {
-                let shown = |root: Option<&str>| root.map_or(FactValue::None, |root| FactValue::Text(TextHead::of(root)));
-                tally.note(here, ListedFact::ScriptRoot, shown(self.script_root(at)), shown(made.script_root(at)));
+                let shown = |root: Option<&str>| {
+                    root.map_or(FactValue::None, |root| FactValue::Text(TextHead::of(root)))
+                };
+                tally.note(
+                    here,
+                    ListedFact::ScriptRoot,
+                    shown(self.script_root(at)),
+                    shown(made.script_root(at)),
+                );
             }
             let module = made.script_module_of(at).map(|module| (module.subject, module.ran_as));
-            let listed_module = self.script_module_of(at).map(|module| (module.subject, module.ran_as));
+            let listed_module =
+                self.script_module_of(at).map(|module| (module.subject, module.ran_as));
             if listed_module != module {
-                tally.note(here, ListedFact::ScriptModule, FactValue::of_module(listed_module), FactValue::of_module(module));
+                tally.note(
+                    here,
+                    ListedFact::ScriptModule,
+                    FactValue::of_module(listed_module),
+                    FactValue::of_module(module),
+                );
             }
             if self.list.public(at) != made.public(at) {
-                tally.note(here, ListedFact::Public, FactValue::Flag(self.list.public(at)), FactValue::Flag(made.public(at)));
+                tally.note(
+                    here,
+                    ListedFact::Public,
+                    FactValue::Flag(self.list.public(at)),
+                    FactValue::Flag(made.public(at)),
+                );
             }
         }
         let runs = made.script_runs();
         let listed_runs = self.script_runs();
         if listed_runs.as_slice() != runs.as_slice() {
-            tally.note(None, ListedFact::ScriptRuns, FactValue::Count(listed_runs.len()), FactValue::Count(runs.len()));
+            tally.note(
+                None,
+                ListedFact::ScriptRuns,
+                FactValue::Count(listed_runs.len()),
+                FactValue::Count(runs.len()),
+            );
         }
         let mut each = |run: blaze_world::crate_list::Run<'_>| {
             let listed = self.script_run(ContentId(run.subject));
             let same = listed.map_or(false, |listed| {
-                listed.unit == run.unit && listed.side == run.side && listed.name == run.name && listed.version == run.version && listed.producers().eq(run.producers.iter().copied())
+                listed.unit == run.unit
+                    && listed.side == run.side
+                    && listed.name == run.name
+                    && listed.version == run.version
+                    && listed.producers().eq(run.producers.iter().copied())
             });
             if !same {
-                tally.note(None, ListedFact::ScriptRun, listed.map_or(FactValue::None, |_| FactValue::Other), FactValue::Id(head8(&run.subject)));
+                tally.note(
+                    None,
+                    ListedFact::ScriptRun,
+                    listed.map_or(FactValue::None, |_| FactValue::Other),
+                    FactValue::Id(head8(&run.subject)),
+                );
             }
         };
         blaze_world::crate_list::ListFacts::runs(made, &mut each);
@@ -2355,7 +2800,12 @@ impl<'f> Names<'f> {
             macros.push(subject);
         });
         if !self.list.macros().eq(macros.iter().copied()) {
-            tally.note(None, ListedFact::MacroSubjects, FactValue::Count(self.list.macros().count()), FactValue::Count(macros.len()));
+            tally.note(
+                None,
+                ListedFact::MacroSubjects,
+                FactValue::Count(self.list.macros().count()),
+                FactValue::Count(macros.len()),
+            );
         }
         tally.differs()
     }
@@ -2377,7 +2827,11 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
     fn module(&self, at: usize) -> Option<blaze_world::crate_list::Module<'_>> {
         let module = self.script_module_of(at)?;
         let root = self.script_root(at)?;
-        Some(blaze_world::crate_list::Module { ran_as: module.ran_as.wire_byte(), subject: module.subject.0, root })
+        Some(blaze_world::crate_list::Module {
+            ran_as: module.ran_as.wire_byte(),
+            subject: module.subject.0,
+            root,
+        })
     }
 
     fn runs(&self, each: &mut dyn FnMut(blaze_world::crate_list::Run<'_>)) {
@@ -2388,18 +2842,27 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
             producers.clear();
             // The plan's reads of the run (engine_scripts.rs `plan`): each `Script` run its
             // `links` closure reads, by the subject its side names.
-            for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, *script).iter() {
+            for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, *script).iter()
+            {
                 if let Some(producer) = crate::scripts::name_of(graph, *input, *side) {
                     producers.push(producer.subject.0);
                 }
             }
             let unit = &graph.units[script.index()];
-            each(blaze_world::crate_list::Run { subject: subject.0, unit: script.0, side: *side, name: unit.name.as_str(), version: unit.version.as_str(), producers: &producers });
+            each(blaze_world::crate_list::Run {
+                subject: subject.0,
+                unit: script.0,
+                side: *side,
+                name: unit.name.as_str(),
+                version: unit.version.as_str(),
+                producers: &producers,
+            });
         }
     }
 
     fn macros(&self, each: &mut dyn FnMut([u8; 32])) {
-        let mut subjects: Vec<_> = crate::macros::macro_subjects(self.graph()).map(|subject| subject.0).collect();
+        let mut subjects: Vec<_> =
+            crate::macros::macro_subjects(self.graph()).map(|subject| subject.0).collect();
         subjects.sort_unstable();
         crate::guarded::dedup_sorted(&mut subjects);
         for subject in subjects.iter() {
@@ -2411,7 +2874,9 @@ impl blaze_world::crate_list::ListFacts for NamesWorld<'_> {
 /// Each checkout path package's lock entry, directory (anchor-relative), and kind, from the
 /// layout the command read: the graph job's when it was made, else the members matched to the
 /// lock; `None` when the members were not matched to a lock this command.
-pub(crate) fn member_dirs<'l>(laid: Option<&'l crate::units::Laid<'_>>) -> Option<&'l [crate::graph::CheckoutDir]> {
+pub(crate) fn member_dirs<'l>(
+    laid: Option<&'l crate::units::Laid<'_>>,
+) -> Option<&'l [crate::graph::CheckoutDir]> {
     let laid = laid?;
     match (&laid.graph, &laid.parts) {
         (Some(graph), _) => Some(graph.member_dirs()),
@@ -2437,7 +2902,10 @@ pub(crate) fn world<'f>(
 /// As [`world`], reusing fetched source records already mapped during unit-graph discovery
 /// (`pre_mapped`, sorted by key) and pre-located git package directories (`pre_dirs`) so no
 /// source pack is mapped or laid out a second time.
-#[expect(clippy::too_many_arguments, reason = "world builder taking pre-mapped sources and git dirs from discovery")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "world builder taking pre-mapped sources and git dirs from discovery"
+)]
 pub(crate) fn world_with_mapped<'f>(
     root: &Path,
     graph_record: &[u8],
@@ -2450,7 +2918,8 @@ pub(crate) fn world_with_mapped<'f>(
     let lock = lock.ok_or(NamesError::NoLock)?;
     let members = members.ok_or(NamesError::NoMembers)?;
     let made = make_world(root, graph_record, lock, members, pre_mapped, pre_dirs, env, None)?;
-    let list = blaze_world::crate_list::encode_with(made.world(), &made).map_err(NamesError::List)?;
+    let list =
+        blaze_world::crate_list::encode_with(made.world(), &made).map_err(NamesError::List)?;
     let list = env.locks.keep_crate_list(list);
     let names = Names::of_list(list, None)?;
     // THE ORACLE, under test (names.rs `differences_from`): every answer the planners take from
@@ -2476,9 +2945,15 @@ struct CheckoutOnly<'p, 'w> {
 impl<'w> blaze_world::Packages<'w> for CheckoutOnly<'_, 'w> {
     fn place(&mut self, package: LockId) -> Result<blaze_world::Place<'w>, WorldError<'w>> {
         match self.paths.iter().find(|entry| entry.id == package) {
-            Some(blaze_world::CheckoutPath { dir, kind: blaze_world::PathKind::Member, .. }) => Ok(blaze_world::Place::Checkout { dir }),
-            Some(blaze_world::CheckoutPath { dir, kind: blaze_world::PathKind::External, .. }) => Ok(blaze_world::Place::Path { dir }),
-            None => Err(WorldError::PathNotPlaced { package: self.lock.package(package).name.as_str() }),
+            Some(blaze_world::CheckoutPath {
+                dir, kind: blaze_world::PathKind::Member, ..
+            }) => Ok(blaze_world::Place::Checkout { dir }),
+            Some(blaze_world::CheckoutPath {
+                dir, kind: blaze_world::PathKind::External, ..
+            }) => Ok(blaze_world::Place::Path { dir }),
+            None => {
+                Err(WorldError::PathNotPlaced { package: self.lock.package(package).name.as_str() })
+            }
         }
     }
 }
@@ -2487,7 +2962,10 @@ impl<'w> blaze_world::Packages<'w> for CheckoutOnly<'_, 'w> {
 /// packages' directories, anchor-relative ([`world`], [`Names::made_or_make`]). When `stored_list`
 /// is `Some`, builds lazily via `open_list_light` + `world_from_list` + `SyncLazyTrees` without
 /// opening any toolchain or fetched package pack up front.
-#[expect(clippy::too_many_arguments, reason = "world builder taking pre-mapped sources, git dirs, and optional lazy list")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "world builder taking pre-mapped sources, git dirs, and optional lazy list"
+)]
 fn make_world<'f>(
     root: &Path,
     graph_record: &[u8],
@@ -2499,16 +2977,17 @@ fn make_world<'f>(
     stored_list: Option<CrateList<'f>>,
 ) -> Result<NamesWorld<'f>, NamesError> {
     let Some(home_root) = env.home_root() else { return Err(NamesError::NoHome) };
-    let reader = Reader {
-        root: root.to_path_buf(),
-        files: Default::default(),
-        packs: Default::default(),
-    };
+    let reader =
+        Reader { root: root.to_path_buf(), files: Default::default(), packs: Default::default() };
     let graph = blaze_unit_graph::record::decode(graph_record).map_err(NamesError::Graph)?.graph;
-    let mut shelf = crate::toolchain::HomeShelf::open_ensured(env, home_root).map_err(NamesError::Shelf)?;
+    let mut shelf =
+        crate::toolchain::HomeShelf::open_ensured(env, home_root).map_err(NamesError::Shelf)?;
     let paths = checkout_paths(&graph, lock, members)?;
     let input = WorldInput {
-        reader, graph, lock, paths,
+        reader,
+        graph,
+        lock,
+        paths,
         target: env.target.as_str().to_owned(),
         opened: Opened { graph_decodes: core::cell::Cell::new(1), ..Opened::default() },
         storage: WorldStorage::new(),
@@ -2518,9 +2997,21 @@ fn make_world<'f>(
         // Listing only asks where path packages live; no fetched record is opened here.
         let paths = input.checkout_paths();
         let mut packages = CheckoutOnly { paths: &paths, lock: input.lock };
-        let open = if input.stored_list.is_some() { blaze_world::open_list_light } else { blaze_world::open_list };
-        open(&mut shelf, env.toolchain, &input.target, &input.graph, input.lock, &mut packages, &input.storage)
-            .map_err(world_error)
+        let open = if input.stored_list.is_some() {
+            blaze_world::open_list_light
+        } else {
+            blaze_world::open_list
+        };
+        open(
+            &mut shelf,
+            env.toolchain,
+            &input.target,
+            &input.graph,
+            input.lock,
+            &mut packages,
+            &input.storage,
+        )
+        .map_err(world_error)
     })?;
     let made = MadeWorld::try_new(listing, |listing| {
         make_world_data(listing, members, pre_mapped, pre_dirs, env, home_root)
@@ -2530,9 +3021,14 @@ fn make_world<'f>(
 
 impl WorldInput<'_> {
     fn checkout_paths(&self) -> Vec<blaze_world::CheckoutPath<'_>> {
-        self.paths.iter().map(|entry| blaze_world::CheckoutPath {
-            id: entry.id, dir: entry.dir.as_str(), kind: entry.kind,
-        }).collect()
+        self.paths
+            .iter()
+            .map(|entry| blaze_world::CheckoutPath {
+                id: entry.id,
+                dir: entry.dir.as_str(),
+                kind: entry.kind,
+            })
+            .collect()
     }
 }
 
@@ -2543,35 +3039,54 @@ fn checkout_paths(
 ) -> Result<Vec<crate::graph::CheckoutDir>, NamesError> {
     let mut by_dir = blaze_run::guarded::GuardedVec::with_capacity(members.len());
     for entry in members.iter() {
-        let package = lock.packages.get(entry.id.index()).ok_or_else(|| NamesError::World(
-            std::format!("member package {} is outside the lockfile", entry.id.index())
-        ))?;
+        let package = lock.packages.get(entry.id.index()).ok_or_else(|| {
+            NamesError::World(std::format!(
+                "member package {} is outside the lockfile",
+                entry.id.index()
+            ))
+        })?;
         by_dir.push((entry.dir.as_str(), package.name.as_str()));
     }
     by_dir.sort_unstable();
     if let Some(pair) = by_dir.windows(2).find(|pair| pair[0].0 == pair[1].0) {
-        return Err(NamesError::SharedDirectory { first: String::from(pair[0].1), second: String::from(pair[1].1), dir: String::from(pair[0].0) });
+        return Err(NamesError::SharedDirectory {
+            first: String::from(pair[0].1),
+            second: String::from(pair[1].1),
+            dir: String::from(pair[0].0),
+        });
     }
     drop(by_dir);
     // Keep lock order and the first directory for each id. Both joins are
     // dense by lock id, including when many units share the same package.
     let mut packages = Vec::from_iter(core::iter::repeat((false, None)).take(lock.packages.len()));
     for unit in graph.units.iter() {
-        let slot = packages.get_mut(unit.package.index()).ok_or_else(|| NamesError::World(
-            std::format!("unit {} has package {} outside the lockfile", unit.name.as_str(), unit.package.index())
-        ))?;
+        let slot = packages.get_mut(unit.package.index()).ok_or_else(|| {
+            NamesError::World(std::format!(
+                "unit {} has package {} outside the lockfile",
+                unit.name.as_str(),
+                unit.package.index()
+            ))
+        })?;
         slot.0 = true;
     }
     for entry in members.iter() {
-        packages.get_mut(entry.id.index()).ok_or_else(|| NamesError::World(
-            std::format!("member package {} is outside the lockfile", entry.id.index())
-        ))?.1.get_or_insert(entry);
+        packages
+            .get_mut(entry.id.index())
+            .ok_or_else(|| {
+                NamesError::World(std::format!(
+                    "member package {} is outside the lockfile",
+                    entry.id.index()
+                ))
+            })?
+            .1
+            .get_or_insert(entry);
     }
     let mut paths = std::vec::Vec::with_capacity(members.len());
-    for (at, (package, &(active, member))) in lock.packages.iter().zip(packages.iter()).enumerate() {
-        let id = LockId(u32::try_from(at).map_err(|_| NamesError::World(
-            std::format!("lockfile package index {at} exceeds u32")
-        ))?);
+    for (at, (package, &(active, member))) in lock.packages.iter().zip(packages.iter()).enumerate()
+    {
+        let id = LockId(u32::try_from(at).map_err(|_| {
+            NamesError::World(std::format!("lockfile package index {at} exceeds u32"))
+        })?);
         if !active || !matches!(package.source, LockSource::Path) {
             continue;
         }
@@ -2579,9 +3094,16 @@ fn checkout_paths(
             let dependent = graph
                 .units
                 .iter()
-                .find(|unit| unit.deps.iter().any(|dep| graph.units.get(dep.unit.index()).map_or(false, |unit| unit.package == id)))
+                .find(|unit| {
+                    unit.deps.iter().any(|dep| {
+                        graph.units.get(dep.unit.index()).map_or(false, |unit| unit.package == id)
+                    })
+                })
                 .map(|unit| String::from(unit.name.as_str()));
-            return Err(NamesError::PathNotMember { package: String::from(package.name.as_str()), dependent });
+            return Err(NamesError::PathNotMember {
+                package: String::from(package.name.as_str()),
+                dependent,
+            });
         };
         paths.push((*entry).clone());
     }
@@ -2611,35 +3133,56 @@ fn make_world_data<'w>(
     let lock = *lock;
     let (world, placed, lazy_trees) = if let Some(stored) = input.stored_list {
         let mut packages = CheckoutOnly { paths: &paths, lock };
-        let world = blaze_world::world_from_list(graph, lock, listed, &stored, &mut packages, reader, storage).map_err(world_error)?;
-        let lazy_trees = crate::body_types::SyncLazyTrees::new(Some(home_root), &stored).map_err(|why| NamesError::World(String::from(why)))?;
+        let world = blaze_world::world_from_list(
+            graph,
+            lock,
+            listed,
+            &stored,
+            &mut packages,
+            reader,
+            storage,
+        )
+        .map_err(world_error)?;
+        let lazy_trees = crate::body_types::SyncLazyTrees::new(Some(home_root), &stored)
+            .map_err(|why| NamesError::World(String::from(why)))?;
         let lazy_trees = std::sync::Arc::new(lazy_trees);
         (world, blaze_run::guarded::GuardedVec::new(), Some(lazy_trees))
     } else {
         let mut sources = {
-            StoreSources::new(lock, Folder::of(reader, env, opened, pre_mapped)?, PackView::open_source_put)
-                .map_err(|e| NamesError::Sources(std::format!("{e}")))?
+            StoreSources::new(
+                lock,
+                Folder::of(reader, env, opened, pre_mapped)?,
+                PackView::open_source_put,
+            )
+            .map_err(|e| NamesError::Sources(std::format!("{e}")))?
         };
         for &(id, dir) in pre_dirs {
             sources.seed_dir(id, dir);
         }
         let mut fetched = Fetched { store: &mut sources, paths: &paths, lock, storage };
         let mut packages = blaze_cli_core::proc_callers::Placing::new(&mut fetched);
-        let world = blaze_world::world(graph, lock, listed, &mut packages, reader, storage).map_err(world_error)?;
+        let world = blaze_world::world(graph, lock, listed, &mut packages, reader, storage)
+            .map_err(world_error)?;
         (world, packages.finish().into_places(), None)
     };
     let crate_public = {
         let mut flags = std::vec::Vec::with_capacity(world.crates.len());
         for (row, krate) in world.crates.iter().enumerate() {
-            let public = match krate.origin {
-                blaze_world::Origin::Toolchain(_) => true,
-                blaze_world::Origin::Unit(id) => {
-                    let unit = graph.units.get(id.index()).ok_or(NamesError::ListFact { row, what: "unit id out of range" })?;
-                    let package = lock.packages.get(unit.package.index()).ok_or(NamesError::ListFact { row, what: "lock package id out of range" })?;
-                    matches!(package.source, LockSource::Registry { .. })
-                        && matches!(package.checksum, blaze_manifest::lock::Checksum::Sha256(_))
-                }
-            };
+            let public =
+                match krate.origin {
+                    blaze_world::Origin::Toolchain(_) => true,
+                    blaze_world::Origin::Unit(id) => {
+                        let unit = graph
+                            .units
+                            .get(id.index())
+                            .ok_or(NamesError::ListFact { row, what: "unit id out of range" })?;
+                        let package = lock.packages.get(unit.package.index()).ok_or(
+                            NamesError::ListFact { row, what: "lock package id out of range" },
+                        )?;
+                        matches!(package.source, LockSource::Registry { .. })
+                            && matches!(package.checksum, blaze_manifest::lock::Checksum::Sha256(_))
+                    }
+                };
             flags.push(public);
         }
         flags
@@ -2662,52 +3205,69 @@ fn make_world_data<'w>(
         |script_id| -> Result<ComputedScript<'w>, NamesError> {
             let ran_as = crate::scripts::placement(Some(home_root), graph, script_id);
             let Some(script) = graph.units.get(script_id.index()) else {
-                return Err(NamesError::ListFact { row: script_id.index(), what: "build-script unit id out of range" });
+                return Err(NamesError::ListFact {
+                    row: script_id.index(),
+                    what: "build-script unit id out of range",
+                });
             };
-            let features = storage.paths(script.features.iter().map(|feature| feature.as_str().to_owned()).collect());
-            let files: Option<std::sync::Arc<str>> = match paths.iter().find(|p| p.id == script.package) {
-                Some(p) => match crate::macro_files::script_files_digest_in_dir(
-                    &reader.root,
-                    p.dir,
-                    script.root.as_str()
-                ) {
-                    Ok(digest) => Some(std::sync::Arc::from(digest)),
-                    Err(error) => {
-                        let msg = std::format!("reading build script files of {}: {error}", script.name.as_str());
-                        drop(error);
-                        return Err(NamesError::World(msg));
-                    }
-                },
-                None => match crate::native_module_compile::fetched_script_digest(lock, script) {
-                    Ok(pin) => Some(std::sync::Arc::from(pin.as_str())),
-                    Err(error) => {
-                        let msg = std::format!("pinning build script of {}: {error}", script.name.as_str());
-                        drop(error);
-                        return Err(NamesError::World(msg));
-                    }
-                },
-            };
+            let features = storage
+                .paths(script.features.iter().map(|feature| feature.as_str().to_owned()).collect());
+            let files: Option<std::sync::Arc<str>> =
+                match paths.iter().find(|p| p.id == script.package) {
+                    Some(p) => match crate::macro_files::script_files_digest_in_dir(
+                        &reader.root,
+                        p.dir,
+                        script.root.as_str(),
+                    ) {
+                        Ok(digest) => Some(std::sync::Arc::from(digest)),
+                        Err(error) => {
+                            let msg = std::format!(
+                                "reading build script files of {}: {error}",
+                                script.name.as_str()
+                            );
+                            drop(error);
+                            return Err(NamesError::World(msg));
+                        }
+                    },
+                    None => match crate::native_module_compile::fetched_script_digest(lock, script)
+                    {
+                        Ok(pin) => Some(std::sync::Arc::from(pin.as_str())),
+                        Err(error) => {
+                            let msg = std::format!(
+                                "pinning build script of {}: {error}",
+                                script.name.as_str()
+                            );
+                            drop(error);
+                            return Err(NamesError::World(msg));
+                        }
+                    },
+                };
             let deps = match blaze_proc_macro::script_unit::script_deps_digest_with(
                 graph,
                 None,
                 lock,
                 script_id,
                 |dep_pkg| {
-                    let slot = pkg_files_cache.get_mut(dep_pkg.index())
-                        .ok_or_else(|| CliError::Text { what: "build dependency outside the lock" })?;
+                    let slot = pkg_files_cache.get_mut(dep_pkg.index()).ok_or_else(|| {
+                        CliError::Text { what: "build dependency outside the lock" }
+                    })?;
                     if let Some(hex) = slot {
                         return Ok(hex.clone());
                     }
-                    let member = members.iter().find(|p| p.id == dep_pkg)
-                        .ok_or_else(|| CliError::Text { what: "no checkout directory for path build dependency" })?;
-                    let digest: std::sync::Arc<str> = crate::macro_files::package_files_digest_in_dir(&reader.root, &member.dir)?.into();
+                    let member = members.iter().find(|p| p.id == dep_pkg).ok_or_else(|| {
+                        CliError::Text { what: "no checkout directory for path build dependency" }
+                    })?;
+                    let digest: std::sync::Arc<str> =
+                        crate::macro_files::package_files_digest_in_dir(&reader.root, &member.dir)?
+                            .into();
                     *slot = Some(digest.clone());
                     Ok::<_, CliError>(digest)
                 },
             ) {
                 Ok(opt) => opt.map(std::sync::Arc::from),
                 Err(error) => {
-                    let msg = std::format!("build dependencies of {}: {error}", script.name.as_str());
+                    let msg =
+                        std::format!("build dependencies of {}: {error}", script.name.as_str());
                     drop(error);
                     return Err(NamesError::World(msg));
                 }
@@ -2715,7 +3275,12 @@ fn make_world_data<'w>(
             // The subject is the graph's facts alone (it is in the crate list, under the graph's
             // key); `files` and `deps` are the lookup's own, keyed by its source (rule 21,
             // script_modules.rs `subject`, `part_source`).
-            let subject = crate::script_modules::subject(ran_as, script.name.as_str(), script.version.as_str(), features);
+            let subject = crate::script_modules::subject(
+                ran_as,
+                script.name.as_str(),
+                script.version.as_str(),
+                features,
+            );
             // THE CONTROL (rule 23): the subject as it was before subject 5, holding the files
             // digests (tests/engine_ready_edit_tests.rs `a_build_dependency_edit_*`).
             #[cfg(test)]
@@ -2784,7 +3349,8 @@ fn collect_script_runs_with_links(
         let mut runs = std::vec::Vec::new();
         for (subject, script, side) in initial {
             runs.push((subject, script, side));
-            for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, script).iter() {
+            for (input, _, _) in blaze_proc_macro::script_unit::links_closure(graph, script).iter()
+            {
                 if let Some(producer) = crate::scripts::name_of(graph, *input, side) {
                     runs.push((producer.subject, *input, side));
                 }
@@ -2925,8 +3491,14 @@ pub(crate) fn parts(names: &Names<'_>) -> std::vec::Vec<(Name, ContentId)> {
     let mut parts = std::vec::Vec::with_capacity(list.len());
     for r in 0..list.len() {
         let key = list.key(r);
-        let is_blessed = is_blessed_platform_crate(CrateGraph::name(list, r), CrateGraph::toolchain(list, r));
-        let source = crate_scope_source_with_policy(key, CrateGraph::proc_macro(list, r), policy, is_blessed);
+        let is_blessed =
+            is_blessed_platform_crate(CrateGraph::name(list, r), CrateGraph::toolchain(list, r));
+        let source = crate_scope_source_with_policy(
+            key,
+            CrateGraph::proc_macro(list, r),
+            policy,
+            is_blessed,
+        );
         parts.push((blaze_drive::key::crate_scope_name(&key), source));
     }
     parts.sort_unstable_by_key(|(name, _)| name.subject);
@@ -2975,7 +3547,8 @@ fn names_reader_respects_virtual_files_and_absence() {
     let tree = Arc::new(SourceTree::new_virtual());
     let _guard = ActiveSourceTreeGuard::enter(Some(Arc::clone(&tree)));
     assert_eq!(reader.read("lib.rs"), None);
-    tree.apply_workspace_edit("lib.rs", b"fn live() {}", None).unwrap_or_else(|e| panic!("virtual file: {e:?}"));
+    tree.apply_workspace_edit("lib.rs", b"fn live() {}", None)
+        .unwrap_or_else(|e| panic!("virtual file: {e:?}"));
     assert_eq!(reader.read("lib.rs"), Some(b"fn live() {}".as_slice()));
     assert_eq!(reader.read("./lib.rs"), None);
 }
@@ -2985,54 +3558,119 @@ mod unresolved_tests {
     use blaze_report::frame::words::{Area, say, wording};
     use blaze_surface::{AmbiguityKind, PathKind, Unresolved};
 
-    fn expect(why: Unresolved, kind: PathKind, segments: &[&str], segment: usize, expected_code: &str, expected: &str) {
+    fn expect(
+        why: Unresolved,
+        kind: PathKind,
+        segments: &[&str],
+        segment: usize,
+        expected_code: &str,
+        expected: &str,
+    ) {
         let mut message = std::vec::Vec::new();
         super::unresolved_args(&mut message, why, kind, segments, segment);
-        let args: std::vec::Vec<_> = core::str::from_utf8(&message).unwrap_or_else(|e| panic!("diagnostic text: {e:?}")).split('\x1f').collect();
+        let args: std::vec::Vec<_> = core::str::from_utf8(&message)
+            .unwrap_or_else(|e| panic!("diagnostic text: {e:?}"))
+            .split('\x1f')
+            .collect();
         let mut headline = std::string::String::new();
         let mut label = std::string::String::new();
-        let code = {
-            say(Area::Cli, super::rule_of(why), &args, &mut headline, &mut label)
-        }.unwrap_or_else(|e| panic!("unresolved wording: {e:?}"));
+        let code = { say(Area::Cli, super::rule_of(why), &args, &mut headline, &mut label) }
+            .unwrap_or_else(|e| panic!("unresolved wording: {e:?}"));
         assert_eq!(code, expected_code);
         assert_eq!(headline.as_str(), expected);
     }
 
     #[test]
     fn missing_binding() {
-        expect(Unresolved::NotFound, PathKind::Plain, &["gone"], 0, "unresolved", "no `gone` in this scope");
-        expect(Unresolved::NotFound, PathKind::Crate, &["m", "gone"], 1, "unresolved", "no `gone` in `crate::m`");
+        expect(
+            Unresolved::NotFound,
+            PathKind::Plain,
+            &["gone"],
+            0,
+            "unresolved",
+            "no `gone` in this scope",
+        );
+        expect(
+            Unresolved::NotFound,
+            PathKind::Crate,
+            &["m", "gone"],
+            1,
+            "unresolved",
+            "no `gone` in `crate::m`",
+        );
     }
 
     #[test]
     fn private_binding() {
-        expect(Unresolved::Private, PathKind::Crate, &["hidden", "f"], 0, "unresolved-private", "`crate::hidden` is private in this scope");
+        expect(
+            Unresolved::Private,
+            PathKind::Crate,
+            &["hidden", "f"],
+            0,
+            "unresolved-private",
+            "`crate::hidden` is private in this scope",
+        );
     }
 
     #[test]
     fn non_module_segment() {
-        expect(Unresolved::NotAModule, PathKind::Plain, &["m", "f", "item"], 1, "unresolved-not-a-module", "`m::f` is neither a module nor an enum");
+        expect(
+            Unresolved::NotAModule,
+            PathKind::Plain,
+            &["m", "f", "item"],
+            1,
+            "unresolved-not-a-module",
+            "`m::f` is neither a module nor an enum",
+        );
     }
 
     #[test]
     fn super_above_root() {
-        expect(Unresolved::NoParent, PathKind::Super(2), &["f"], 0, "unresolved-super-above-root", "`super` goes above the crate root in `super::super::f`");
+        expect(
+            Unresolved::NoParent,
+            PathKind::Super(2),
+            &["f"],
+            0,
+            "unresolved-super-above-root",
+            "`super` goes above the crate root in `super::super::f`",
+        );
     }
 
     #[test]
     fn dollar_crate_without_dependency() {
         let kind = PathKind::DollarCrate(blaze_ids::id::CrateItemKey(super::ContentId([1; 32])));
-        expect(Unresolved::NoCrate, kind, &["f"], 0, "unresolved-dollar-crate", "the crate named by `$crate` in `$crate::f` is not a dependency");
+        expect(
+            Unresolved::NoCrate,
+            kind,
+            &["f"],
+            0,
+            "unresolved-dollar-crate",
+            "the crate named by `$crate` in `$crate::f` is not a dependency",
+        );
     }
 
     #[test]
     fn ambiguous_binding() {
-        expect(Unresolved::Ambiguous(AmbiguityKind::GlobVsGlob), PathKind::SelfMod, &["f"], 0, "unresolved-ambiguous", "`self::f` is ambiguous (glob vs glob)");
+        expect(
+            Unresolved::Ambiguous(AmbiguityKind::GlobVsGlob),
+            PathKind::SelfMod,
+            &["f"],
+            0,
+            "unresolved-ambiguous",
+            "`self::f` is ambiguous (glob vs glob)",
+        );
     }
 
     #[test]
     fn wrong_macro_kind() {
-        expect(Unresolved::WrongMacroKind, PathKind::Abs, &["macros", "make"], 1, "unresolved-wrong-macro-kind", "`::macros::make` names a different kind of macro than this call requires");
+        expect(
+            Unresolved::WrongMacroKind,
+            PathKind::Abs,
+            &["macros", "make"],
+            1,
+            "unresolved-wrong-macro-kind",
+            "`::macros::make` names a different kind of macro than this call requires",
+        );
     }
 
     #[test]
@@ -3066,7 +3704,8 @@ mod unresolved_tests {
             let rule = rules[i];
             assert!(!rules[..i].contains(&rule), "{why:?} repeats rule {rule}");
             assert!(super::placed(rule), "{why:?} must be placed at its item");
-            let row = wording(Area::Cli, rule).unwrap_or_else(|| panic!("each unresolved reason has a wording row"));
+            let row = wording(Area::Cli, rule)
+                .unwrap_or_else(|| panic!("each unresolved reason has a wording row"));
             message.clear();
             super::unresolved_args(&mut message, why, PathKind::Plain, &["f"], 0);
             assert_eq!(message.split(|b| *b == 0x1F).count(), usize::from(row.args), "{why:?}");
@@ -3104,7 +3743,11 @@ mod unresolved_tests {
             name: "par_scope_record_demo",
             key: CrateItemKey(super::ContentId::of("scope_record par test", b"demo")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -3129,24 +3772,51 @@ mod unresolved_tests {
         let waits = blaze_scope::waits_on::WaitsOn::of(done.names, &[]);
 
         let run_once = |w: u32| {
-            super::scope_record(core::num::NonZeroU32::new(w).unwrap_or_else(|| panic!("non-zero workers")), &done, input.name, true, true, &waits)
+            super::scope_record(
+                core::num::NonZeroU32::new(w).unwrap_or_else(|| panic!("non-zero workers")),
+                &done,
+                input.name,
+                true,
+                true,
+                &waits,
+            )
             .unwrap_or_else(|e| panic!("scope_record: {e:?}"))
         };
 
         let serial = run_once(1);
         let parallel = run_once(4);
 
-        assert_eq!(parallel.payload.as_slice(), serial.payload.as_slice(), "parallel scope_record payload must be byte-identical to serial");
+        assert_eq!(
+            parallel.payload.as_slice(),
+            serial.payload.as_slice(),
+            "parallel scope_record payload must be byte-identical to serial"
+        );
         assert_eq!(parallel.names_out, serial.names_out, "names_out digest must match");
         assert_eq!(parallel.items_out, serial.items_out, "items_out digest must match");
-        assert_eq!(parallel.expansions_out, serial.expansions_out, "expansions_out digest must match");
+        assert_eq!(
+            parallel.expansions_out, serial.expansions_out,
+            "expansions_out digest must match"
+        );
         assert_eq!(parallel.unresolved, serial.unresolved, "unresolved count must match");
         assert_eq!(parallel.tests_refused, serial.tests_refused, "tests_refused must match");
         assert_eq!(parallel.findings.len(), serial.findings.len(), "findings count must match");
-        assert_eq!(parallel.test_marks.len(), serial.test_marks.len(), "test_marks count must match");
-        assert_eq!(parallel.expansions.calls, serial.expansions.calls, "expansion call count must match");
-        assert_eq!(parallel.expansions.records.len(), serial.expansions.records.len(), "expansion record count must match");
-        for ((pk, pb), (sk, sb)) in parallel.expansions.records.iter().zip(serial.expansions.records.iter()) {
+        assert_eq!(
+            parallel.test_marks.len(),
+            serial.test_marks.len(),
+            "test_marks count must match"
+        );
+        assert_eq!(
+            parallel.expansions.calls, serial.expansions.calls,
+            "expansion call count must match"
+        );
+        assert_eq!(
+            parallel.expansions.records.len(),
+            serial.expansions.records.len(),
+            "expansion record count must match"
+        );
+        for ((pk, pb), (sk, sb)) in
+            parallel.expansions.records.iter().zip(serial.expansions.records.iter())
+        {
             assert_eq!(pk, sk, "expansion record key order must match");
             assert_eq!(pb.as_slice(), sb.as_slice(), "expansion record bytes must match");
         }
@@ -3154,7 +3824,6 @@ mod unresolved_tests {
 
     #[test]
     fn large_crate_parallel_scope_record_matches_serial() {
-        use core::fmt::Write as _;
         use blaze_ids::id::CrateItemKey;
         use blaze_scope::crate_scope::resolve_crate_verified_with;
         use blaze_scope::graph::Sysroot;
@@ -3163,6 +3832,7 @@ mod unresolved_tests {
         use blaze_scope::task::Serial;
         use blaze_surface::Edition;
         use blaze_unit_graph::{Implicit, Prelude, StdIs};
+        use core::fmt::Write as _;
 
         struct OwnedSources<'a>(&'a [(&'a str, &'a str)]);
 
@@ -3181,7 +3851,8 @@ mod unresolved_tests {
                 let _ = writeln!(lib, "    pub fn set_{m}(self, v: u32) -> Self {{ Self(v) }}");
             }
             lib.push_str("}\n");
-            let _ = writeln!(lib, "impl Builder for Op{i} {{ fn build(self) -> u32 {{ self.0 }} }}");
+            let _ =
+                writeln!(lib, "impl Builder for Op{i} {{ fn build(self) -> u32 {{ self.0 }} }}");
         }
         for e in 0..60usize {
             let _ = writeln!(lib, "pub enum Mode{e} {{ A, B, C, D }}");
@@ -3192,7 +3863,11 @@ mod unresolved_tests {
             name: "large_par_scope_demo",
             key: CrateItemKey(super::ContentId::of("large scope_record par test", b"demo")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/pkg/src/lib.rs",
             shown_from: "/pkg",
             features: &[],
@@ -3218,15 +3893,35 @@ mod unresolved_tests {
 
         for has_surface in [false, true] {
             let run_once = |w: u32| {
-                super::scope_record(core::num::NonZeroU32::new(w).unwrap_or_else(|| panic!("non-zero workers")), &done, input.name, has_surface, has_surface, &waits)
+                super::scope_record(
+                    core::num::NonZeroU32::new(w).unwrap_or_else(|| panic!("non-zero workers")),
+                    &done,
+                    input.name,
+                    has_surface,
+                    has_surface,
+                    &waits,
+                )
                 .unwrap_or_else(|e| panic!("scope_record: {e:?}"))
             };
             let serial = run_once(1);
             let parallel = run_once(4);
-            assert_eq!(parallel.payload.as_slice(), serial.payload.as_slice(), "has_surface={has_surface}: payload mismatch");
-            assert_eq!(parallel.names_out, serial.names_out, "has_surface={has_surface}: names_out mismatch");
-            assert_eq!(parallel.items_out, serial.items_out, "has_surface={has_surface}: items_out mismatch");
-            assert_eq!(parallel.expansions_out, serial.expansions_out, "has_surface={has_surface}: expansions_out mismatch");
+            assert_eq!(
+                parallel.payload.as_slice(),
+                serial.payload.as_slice(),
+                "has_surface={has_surface}: payload mismatch"
+            );
+            assert_eq!(
+                parallel.names_out, serial.names_out,
+                "has_surface={has_surface}: names_out mismatch"
+            );
+            assert_eq!(
+                parallel.items_out, serial.items_out,
+                "has_surface={has_surface}: items_out mismatch"
+            );
+            assert_eq!(
+                parallel.expansions_out, serial.expansions_out,
+                "has_surface={has_surface}: expansions_out mismatch"
+            );
         }
     }
 
@@ -3254,7 +3949,11 @@ mod unresolved_tests {
             |at, script_id, val| emitted.push((at, script_id, val)),
         )
         .unwrap_or_else(|e| panic!("ok: {e:?}"));
-        assert_eq!(compute_calls, std::vec![UnitId(2), UnitId(5)], "must compute each unique script_id exactly once");
+        assert_eq!(
+            compute_calls,
+            std::vec![UnitId(2), UnitId(5)],
+            "must compute each unique script_id exactly once"
+        );
         assert_eq!(emitted.len(), 137, "every target must still receive its emitted row");
         assert!(emitted[..134].iter().all(|&(_, id, v)| id == UnitId(2) && v == 20));
         assert!(emitted[134..].iter().all(|&(_, id, v)| id == UnitId(5) && v == 50));
@@ -3283,7 +3982,8 @@ mod unresolved_tests {
                 kind,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Target,
-                edition: edition::PackageEdition::of_manifest("2021").unwrap_or_else(|e| panic!("2021: {e:?}")),
+                edition: edition::PackageEdition::of_manifest("2021")
+                    .unwrap_or_else(|e| panic!("2021: {e:?}")),
                 crate_name: String::from(name),
                 root: String::from(root),
                 features: Vec::new(),
@@ -3298,23 +3998,39 @@ mod unresolved_tests {
         let mut host_units = Vec::new();
         host_units.push(mk_unit(0, "app", UnitKind::BuildScript, &[("unix_host_helper", 1)]));
         host_units.push(mk_unit(1, "unix_host_helper", UnitKind::Lib, &[]));
-        let host_graph = UnitGraph { units: host_units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let host_graph = UnitGraph {
+            units: host_units,
+            resolver: Resolver::V2,
+            meta: Vec::new(),
+            left_out: Vec::new(),
+        };
 
         // Native placement walks `host_graph` directly, so editing the host-only path build-dep
         // invalidates `deps_digest` and the module subject.
-        let d_v1 = blaze_proc_macro::script_unit::script_deps_digest(&host_graph, None, &lock, UnitId(0), |id| {
-            (id == LockId(1)).then(|| std::string::String::from("helper-v1"))
-        })
+        let d_v1 = blaze_proc_macro::script_unit::script_deps_digest(
+            &host_graph,
+            None,
+            &lock,
+            UnitId(0),
+            |id| (id == LockId(1)).then(|| std::string::String::from("helper-v1")),
+        )
         .unwrap_or_else(|e| panic!("ok: {e:?}"));
-        let d_v2 = blaze_proc_macro::script_unit::script_deps_digest(&host_graph, None, &lock, UnitId(0), |id| {
-            (id == LockId(1)).then(|| std::string::String::from("helper-v2"))
-        })
+        let d_v2 = blaze_proc_macro::script_unit::script_deps_digest(
+            &host_graph,
+            None,
+            &lock,
+            UnitId(0),
+            |id| (id == LockId(1)).then(|| std::string::String::from("helper-v2")),
+        )
         .unwrap_or_else(|e| panic!("ok: {e:?}"));
         assert!(d_v1.is_some() && d_v2.is_some());
         // The module's subject is the graph's facts alone (script_modules.rs `subject`); the
         // deps digest is the lookup's own input (`ScriptModule::deps`), so it is the digest that
         // must move here.
-        assert_ne!(d_v1, d_v2, "native script deps_digest must change when host-only path build-dep changes");
+        assert_ne!(
+            d_v1, d_v2,
+            "native script deps_digest must change when host-only path build-dep changes"
+        );
     }
 
     #[test]
@@ -3340,7 +4056,8 @@ mod unresolved_tests {
                 kind,
                 for_host: true,
                 feature_side: blaze_unit_graph::HostFeatureSide::Host,
-                edition: edition::PackageEdition::of_manifest("2021").unwrap_or_else(|e| panic!("2021: {e:?}")),
+                edition: edition::PackageEdition::of_manifest("2021")
+                    .unwrap_or_else(|e| panic!("2021: {e:?}")),
                 crate_name: String::from(name),
                 root: String::from(root),
                 features: Vec::new(),
@@ -3359,28 +4076,57 @@ mod unresolved_tests {
         // 4: base (lib, links="base01", bs=5)
         // 5: base build.rs
         let mut units = Vec::new();
-        units.push(mk_unit(0, "wit-bindgen-rust", UnitKind::Lib, &[("prettyplease", 2)], Some(1), None));
+        units.push(mk_unit(
+            0,
+            "wit-bindgen-rust",
+            UnitKind::Lib,
+            &[("prettyplease", 2)],
+            Some(1),
+            None,
+        ));
         units.push(mk_unit(0, "wit-bindgen-rust", UnitKind::BuildScript, &[], None, None));
-        units.push(mk_unit(1, "prettyplease", UnitKind::Lib, &[("base", 4)], Some(3), Some("prettyplease02")));
+        units.push(mk_unit(
+            1,
+            "prettyplease",
+            UnitKind::Lib,
+            &[("base", 4)],
+            Some(3),
+            Some("prettyplease02"),
+        ));
         units.push(mk_unit(1, "prettyplease", UnitKind::BuildScript, &[], None, None));
         units.push(mk_unit(2, "base", UnitKind::Lib, &[], Some(5), Some("base01")));
         units.push(mk_unit(2, "base", UnitKind::BuildScript, &[], None, None));
-        let graph = UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
+        let graph =
+            UnitGraph { units, resolver: Resolver::V2, meta: Vec::new(), left_out: Vec::new() };
 
         for side in [blaze_world::Side::Target, blaze_world::Side::Macro] {
-            let reader_sub = crate::scripts::name_of(&graph, UnitId(1), side).unwrap_or_else(|| panic!("reader subject")).subject;
-            let mid_sub = crate::scripts::name_of(&graph, UnitId(3), side).unwrap_or_else(|| panic!("prettyplease subject")).subject;
-            let base_sub = crate::scripts::name_of(&graph, UnitId(5), side).unwrap_or_else(|| panic!("base subject")).subject;
+            let reader_sub = crate::scripts::name_of(&graph, UnitId(1), side)
+                .unwrap_or_else(|| panic!("reader subject"))
+                .subject;
+            let mid_sub = crate::scripts::name_of(&graph, UnitId(3), side)
+                .unwrap_or_else(|| panic!("prettyplease subject"))
+                .subject;
+            let base_sub = crate::scripts::name_of(&graph, UnitId(5), side)
+                .unwrap_or_else(|| panic!("base subject"))
+                .subject;
 
             // Only `wit-bindgen-rust` is in the initial `world.crates` scripts list; both direct
             // (`prettyplease`) and transitive (`base`) `links_closure` producers must be included
             // on the reader's `Side`, sorted by subject and deduplicated.
-            let runs = super::collect_script_runs_with_links(&graph, [(reader_sub, UnitId(1), side)], );
-            assert_eq!(runs.len(), 3, "must include reader + direct + transitive links producers on {side:?}");
+            let runs =
+                super::collect_script_runs_with_links(&graph, [(reader_sub, UnitId(1), side)]);
+            assert_eq!(
+                runs.len(),
+                3,
+                "must include reader + direct + transitive links producers on {side:?}"
+            );
             assert!(runs.contains(&(reader_sub, UnitId(1), side)));
             assert!(runs.contains(&(mid_sub, UnitId(3), side)));
             assert!(runs.contains(&(base_sub, UnitId(5), side)));
-            assert!(runs.windows(2).all(|w| w[0].0 < w[1].0), "runs must be strictly sorted by subject");
+            assert!(
+                runs.windows(2).all(|w| w[0].0 < w[1].0),
+                "runs must be strictly sorted by subject"
+            );
         }
     }
 }
@@ -3418,4 +4164,6 @@ pub(crate) fn resolve_with_prepares(
     resolution
 }
 
-pub(crate) use scope::{DepExports, FindingText, Resolution, ScopeJob, SharedPrepares, hand_payload, sysroot_given};
+pub(crate) use scope::{
+    DepExports, FindingText, Resolution, ScopeJob, SharedPrepares, hand_payload, sysroot_given,
+};

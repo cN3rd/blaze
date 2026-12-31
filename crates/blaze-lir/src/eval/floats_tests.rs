@@ -3,7 +3,6 @@
 //! harness uses. Each expectation is from LIR's own semantics (docs/plan/design/lir.md and
 //! the operation's doc in op.rs), quoted at the test, and IEEE 754 binary64.
 
-
 use super::{Outcome, Val, agree, run_in};
 use crate::tests::{must_ok_msg, must_some_msg};
 use crate::{
@@ -45,12 +44,7 @@ fn f64_addition_rounds_as_ieee_754() {
     let sum = b.binary(Op::Fadd, Flags::NONE, a, c);
     b.ret(&[sum]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    assert_eq!(
-        ran(&f),
-        Outcome::Returned(
-            [Val::Int(0x3FD3_3333_3333_3334)].to_vec()
-        )
-    );
+    assert_eq!(ran(&f), Outcome::Returned([Val::Int(0x3FD3_3333_3333_3334)].to_vec()));
 }
 
 /// `fcmp` with a NaN: an unordered condition holds (`uno NaN, 1.0` is 1, `une NaN, NaN` is 1)
@@ -65,12 +59,7 @@ fn comparisons_with_nan_are_unordered() {
     let une = b.fcmp(FloatCond::Une, nan, nan);
     b.ret(&[uno, oeq, une]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    assert_eq!(
-        ran(&f),
-        Outcome::Returned(
-            [Val::Int(1), Val::Int(0), Val::Int(1)].to_vec()
-        )
-    );
+    assert_eq!(ran(&f), Outcome::Returned([Val::Int(1), Val::Int(0), Val::Int(1)].to_vec()));
 }
 
 /// `fptosi`/`fptoui`: "Saturates (Rust's `as`), unless `in_range` (`to_int_unchecked`). NaN is

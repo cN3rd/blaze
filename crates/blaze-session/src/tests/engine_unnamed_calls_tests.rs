@@ -11,9 +11,9 @@
 //! A child of main.rs's tests: its helpers are theirs, and engine_check_tests.rs lends
 //! `engine_from`, `entries` and `error_lines`.
 
-use super::engine_check_tests::{engine_from, entries, error_lines};
 use super::MANIFEST;
 use super::engine_check_tests::TestWorld;
+use super::engine_check_tests::{engine_from, entries, error_lines};
 
 /// Two macros, each writing one fn, called side by side. `p_wrong` and `q_wrong` choose which
 /// written fn returns its `u8` argument as a `u16` (one type error each).
@@ -41,9 +41,19 @@ fn two_macro_calls_side_by_side_are_two_bodies() {
         let said = world.stdout();
         let (notes, clean) = &checked.bodies;
         let wrong = usize::from(p_wrong) + usize::from(q_wrong);
-        println!("two calls (p wrong {p_wrong}, q wrong {q_wrong}): {clean} clean, notes {notes:?}; {}\n{said}", entries(&checked));
-        assert!(notes.iter().all(|note| !note.contains("not checked")), "no body left unchecked (p wrong {p_wrong}, q wrong {q_wrong}): {notes:?}");
-        assert_eq!(error_lines(&said).len(), wrong, "each wrong written body is one error (p wrong {p_wrong}, q wrong {q_wrong}):\n{said}");
+        println!(
+            "two calls (p wrong {p_wrong}, q wrong {q_wrong}): {clean} clean, notes {notes:?}; {}\n{said}",
+            entries(&checked)
+        );
+        assert!(
+            notes.iter().all(|note| !note.contains("not checked")),
+            "no body left unchecked (p wrong {p_wrong}, q wrong {q_wrong}): {notes:?}"
+        );
+        assert_eq!(
+            error_lines(&said).len(),
+            wrong,
+            "each wrong written body is one error (p wrong {p_wrong}, q wrong {q_wrong}):\n{said}"
+        );
         assert_eq!(
             checked.stages[blaze_engine::Stage::Bodies.index()].entered,
             4,

@@ -7,9 +7,9 @@ use super::{
     CRATE_DIGEST_ROW, CRATE_ROW, Cell, Checked, CliError, ContentId, CrateItemKey, CrateTable,
     Eager, Edge, Grain, HEADER, Hasher, ItemKey, Key, Kind, LastError, MOST_ROWS, Missing, Most,
     Name, NonZeroU32, NotRunnable, Place, Proof, ProofFold, READ, Read, Reading, ReadsFrom,
-    ReuseOracle, RunIds, RunIdsError, RunIdsStorage, SHARD_DIR_ROW, SHARD_HEADER, SHARD_KEY_DOMAIN, Seen,
-    SortedToday, Store, TABLE_VERSION, TableError, Today, Tool, ToolchainId, UnitRoot, UnitView,
-    Unread, VerdictTag, ViewKey, WalkFrom, Walked, WorkspaceBody, at_view, body_bucket,
+    ReuseOracle, RunIds, RunIdsError, RunIdsStorage, SHARD_DIR_ROW, SHARD_HEADER, SHARD_KEY_DOMAIN,
+    Seen, SortedToday, Store, TABLE_VERSION, TableError, Today, Tool, ToolchainId, UnitRoot,
+    UnitView, Unread, VerdictTag, ViewKey, WalkFrom, Walked, WorkspaceBody, at_view, body_bucket,
     edge_bucket, fact_of, mark_page_bit, prefix_of, table_key, toolchain_fact, unit_roots,
     workspace_of,
 };
@@ -64,7 +64,12 @@ fn table(a_files: [u8; 32]) -> Table {
     Table(std::vec![
         Row { byte: CORE, name: "core", place: Place::Toolchain, deps: &[] },
         Row { byte: STD, name: "std", place: Place::Toolchain, deps: &[0] },
-        Row { byte: DEP_A, name: "a", place: Place::Fetched { source: ContentId([DEP_A; 32]), files: a_files }, deps: &[1] },
+        Row {
+            byte: DEP_A,
+            name: "a",
+            place: Place::Fetched { source: ContentId([DEP_A; 32]), files: a_files },
+            deps: &[1]
+        },
         Row { byte: DEP_B, name: "b", place: fetched(DEP_B), deps: &[2, 1] },
         Row { byte: APP, name: "app", place: Place::Checkout, deps: &[3, 1] },
     ])
@@ -104,7 +109,13 @@ impl<'m> Store<'m> for Empty {
     fn put_parts(&mut self, _key: Key, _parts: &[&[u8]]) -> Result<(), CliError> {
         Ok(())
     }
-    fn put_record(&mut self, _key: Key, _tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], _bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(
+        &mut self,
+        _key: Key,
+        _tag: blaze_keyed::kind::Tag,
+        _owner: &[&[u8]],
+        _bytes: &[u8],
+    ) -> Result<blaze_keyed::store::Put, CliError> {
         Ok(blaze_keyed::store::Put::Written)
     }
     fn kept(&self) -> crate::store::StoreKept {
@@ -140,16 +151,41 @@ fn outs(owners: bool) -> std::vec::Vec<(Name, ContentId)> {
 }
 
 /// `RunIds` of `table` under `toolchain`, the store empty, today `outs`.
-fn ids_with<'a>(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)], storage: &'a RunIdsStorage<'a>) -> RunIds<'a> {
+fn ids_with<'a>(
+    toolchain: ToolchainId,
+    table: &Table,
+    outs: &[(Name, ContentId)],
+    storage: &'a RunIdsStorage<'a>,
+) -> RunIds<'a> {
     ids_after(toolchain, table, outs, None, storage)
 }
 
 /// `ids_with`, walked forward from the table `previous`.
-fn ids_after<'a>(toolchain: ToolchainId, table: &Table, outs: &[(Name, ContentId)], previous: Option<&RunIds<'_>>, storage: &'a RunIdsStorage<'a>) -> RunIds<'a> {
+fn ids_after<'a>(
+    toolchain: ToolchainId,
+    table: &Table,
+    outs: &[(Name, ContentId)],
+    previous: Option<&RunIds<'_>>,
+    storage: &'a RunIdsStorage<'a>,
+) -> RunIds<'a> {
     let tools = tools();
     let today = SortedToday::new(outs).unwrap();
-    let tree = [Edge::Walked(Name::units()), Edge::Part { parent: Name::units(), child: main_body().file }];
-    RunIds::new(toolchain, table, &tools, &[main_body()], &tree, &mut Looked(today), previous, Most::USUAL, storage).unwrap()
+    let tree = [
+        Edge::Walked(Name::units()),
+        Edge::Part { parent: Name::units(), child: main_body().file },
+    ];
+    RunIds::new(
+        toolchain,
+        table,
+        &tools,
+        &[main_body()],
+        &tree,
+        &mut Looked(today),
+        previous,
+        Most::USUAL,
+        storage,
+    )
+    .unwrap()
 }
 
 /// `RunIds` of `table` under `toolchain`, the store empty, the graph and main's owners known.
@@ -167,12 +203,23 @@ fn a_toolchain_body_id_is_stable_and_moves_with_the_toolchain() {
     let again = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let other = ids(ToolchainId([8; 32]), &table([1; 32]), &storage);
     let f = item(STD, 42);
-    let (a, b, c) = (first.body_check(f).expect("std's item"), again.body_check(f).expect("std's item"), other.body_check(f).expect("std's item"));
+    let (a, b, c) = (
+        first.body_check(f).expect("std's item"),
+        again.body_check(f).expect("std's item"),
+        other.body_check(f).expect("std's item"),
+    );
     assert_eq!(a.key, b.key, "two constructions under one toolchain give one key");
     assert_eq!(a.reads, b.reads);
-    assert_eq!(a.reads, &[Read { fact: toolchain_fact(), digest: [7; 32] }], "one read: the toolchain, its digest the id");
+    assert_eq!(
+        a.reads,
+        &[Read { fact: toolchain_fact(), digest: [7; 32] }],
+        "one read: the toolchain, its digest the id"
+    );
     assert_ne!(a.key, c.key, "another toolchain is another key");
-    assert_ne!(a.reads[0].digest, c.reads[0].digest, "another toolchain is another digest of the one fact");
+    assert_ne!(
+        a.reads[0].digest, c.reads[0].digest,
+        "another toolchain is another digest of the one fact"
+    );
     assert_eq!(first.grain(f), Some(Grain::Toolchain));
 }
 
@@ -205,7 +252,10 @@ fn a_workspace_item_with_no_record_has_empty_reads() {
     let key = looked_key(tool, main.check, main.text, main.file, GRAPH_OUT, OWNERS_OUT);
     assert_eq!(body.key, key, "the key is the answer's own BodyCheck key");
     let other = looked_key(tool, main.check, main.text, main.file, GRAPH_OUT, GRAPH_OUT);
-    assert_ne!(body.key, other, "control: another owners out is another key, so the key is the answer's for today");
+    assert_ne!(
+        body.key, other,
+        "control: another owners out is another key, so the key is the answer's for today"
+    );
     assert_eq!(ids.missing(main.item), Some(Missing::NoRecord));
     assert_eq!(ids.checked(main.item), Some(Checked::Absent(Missing::NoRecord)));
     assert_eq!(ids.grain(main.item), Some(Grain::Workspace));
@@ -225,7 +275,11 @@ fn a_fn_with_no_row_says_which_gap_it_is() {
     let main = main_body();
     assert!(ids.checked(main.item).is_some(), "control: main has a row");
     let sibling = ids.no_row(item(APP, 2));
-    assert_eq!((sibling.workspace, sibling.named, sibling.crates[0]), (1, 1, [APP; 8]), "the one workspace crate row: app");
+    assert_eq!(
+        (sibling.workspace, sibling.named, sibling.crates[0]),
+        (1, 1, [APP; 8]),
+        "the one workspace crate row: app"
+    );
     assert_eq!((sibling.called_held, sibling.under_called), (true, 1));
     let shown = std::format!("{sibling}");
     assert!(shown.contains("with 1 body row(s), none this fn's"), "{shown}");
@@ -246,16 +300,30 @@ fn the_gate_gives_each_grain_its_own_proof() {
     let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let symbol = blaze_launch::wire::run::Symbol([0; 32]);
     let std_fn = item(STD, 42);
-    let toolchain = ids.runnable(std_fn).unwrap_or_else(|why| panic!("a toolchain body runs: {why}"));
-    assert!(toolchain.covers(std_fn, symbol) && !toolchain.covers(item(STD, 43), symbol), "it names its body");
-    let locked = ids.runnable(item(DEP_A, 9)).unwrap_or_else(|why| panic!("a locked body runs: {why}"));
+    let toolchain =
+        ids.runnable(std_fn).unwrap_or_else(|why| panic!("a toolchain body runs: {why}"));
+    assert!(
+        toolchain.covers(std_fn, symbol) && !toolchain.covers(item(STD, 43), symbol),
+        "it names its body"
+    );
+    let locked =
+        ids.runnable(item(DEP_A, 9)).unwrap_or_else(|why| panic!("a locked body runs: {why}"));
     assert_ne!(locked, toolchain, "each grain's own maker");
     let main = main_body();
-    assert_eq!(ids.runnable(main.item), Err(NotRunnable::Checked(Checked::Absent(Missing::NoRecord))));
-    assert!(matches!(ids.runnable(item(APP, 2)), Err(NotRunnable::NoRow(held)) if held.called_held), "a fn of app with no row");
+    assert_eq!(
+        ids.runnable(main.item),
+        Err(NotRunnable::Checked(Checked::Absent(Missing::NoRecord)))
+    );
+    assert!(
+        matches!(ids.runnable(item(APP, 2)), Err(NotRunnable::NoRow(held)) if held.called_held),
+        "a fn of app with no row"
+    );
     let stray = item(0x32, 1);
     assert_eq!(ids.runnable(stray), Err(NotRunnable::NoGrain { function: stray }));
-    assert!(Checked::Clean.runs(main.item).is_ok_and(|proof| proof.covers(main.item, symbol)), "control: a clean verdict runs");
+    assert!(
+        Checked::Clean.runs(main.item).is_ok_and(|proof| proof.covers(main.item, symbol)),
+        "control: a clean verdict runs"
+    );
 }
 
 /// Every compiler-synthesized crate-less item (`blaze_build::synthetic_item::FIXED_KEYS` and
@@ -268,13 +336,22 @@ fn synthetic_items_pass_runnable_gate_and_body_check() {
     let ids = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     let symbol = blaze_launch::wire::run::Symbol([0; 32]);
     let byval = blaze_ladder::body_ids::witness_byval_foreign_key(0);
-    for &key in blaze_ladder::body_ids::SYNTHETIC_FIXED_KEYS.iter().chain(core::iter::once(&byval)) {
-        let proof = ids.runnable(key).unwrap_or_else(|why| panic!("synthetic key {:#x} must be runnable: {why}", key.0));
+    for &key in blaze_ladder::body_ids::SYNTHETIC_FIXED_KEYS.iter().chain(core::iter::once(&byval))
+    {
+        let proof = ids
+            .runnable(key)
+            .unwrap_or_else(|why| panic!("synthetic key {:#x} must be runnable: {why}", key.0));
         assert!(proof.covers(key, symbol), "synthetic proof must cover {:#x}", key.0);
-        let body = ids.body_check(key).unwrap_or_else(|| panic!("synthetic key {:#x} must have a BodyId", key.0));
+        let body = ids
+            .body_check(key)
+            .unwrap_or_else(|| panic!("synthetic key {:#x} must have a BodyId", key.0));
         assert!(!body.reads.is_empty(), "synthetic BodyId for {:#x} must carry a live read", key.0);
         for read in body.reads {
-            assert_eq!(ids.today(&read.fact), Some(read.digest), "synthetic BodyId read must match today");
+            assert_eq!(
+                ids.today(&read.fact),
+                Some(read.digest),
+                "synthetic BodyId read must match today"
+            );
         }
     }
     let stray = item(0x32, 1);
@@ -285,17 +362,34 @@ fn synthetic_items_pass_runnable_gate_and_body_check() {
 /// Helper: returns `(dir_row_offset, shard_start_offset, shard_len)` for the first shard with
 /// `body_count > 0` of a bundled `BZRM` v6 table (`flags == 1`).
 fn bundled_first_body_shard(bytes: &[u8]) -> (usize, usize, usize) {
-    let n_crates = usize::try_from(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]])).unwrap_or(usize::MAX);
-    let n_today = usize::try_from(u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]])).unwrap_or(usize::MAX);
-    let n_shards = usize::try_from(u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]])).unwrap_or(usize::MAX);
-    let n_digests = usize::try_from(u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]])).unwrap_or(usize::MAX);
+    let n_crates = usize::try_from(u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]))
+        .unwrap_or(usize::MAX);
+    let n_today = usize::try_from(u32::from_le_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]))
+        .unwrap_or(usize::MAX);
+    let n_shards =
+        usize::try_from(u32::from_le_bytes([bytes[24], bytes[25], bytes[26], bytes[27]]))
+            .unwrap_or(usize::MAX);
+    let n_digests =
+        usize::try_from(u32::from_le_bytes([bytes[28], bytes[29], bytes[30], bytes[31]]))
+            .unwrap_or(usize::MAX);
     assert!(n_shards > 0, "expected at least one shard");
     let dir_base = HEADER + n_crates * CRATE_ROW + n_digests * CRATE_DIGEST_ROW;
     let mut shard_offset = dir_base + n_shards * SHARD_DIR_ROW + n_today * READ;
     for i in 0..n_shards {
         let dir_row = dir_base + i * SHARD_DIR_ROW;
-        let body_count = u32::from_le_bytes([bytes[dir_row + 4], bytes[dir_row + 5], bytes[dir_row + 6], bytes[dir_row + 7]]);
-        let shard_len = usize::try_from(u32::from_le_bytes([bytes[dir_row + 12], bytes[dir_row + 13], bytes[dir_row + 14], bytes[dir_row + 15]])).unwrap_or(usize::MAX);
+        let body_count = u32::from_le_bytes([
+            bytes[dir_row + 4],
+            bytes[dir_row + 5],
+            bytes[dir_row + 6],
+            bytes[dir_row + 7],
+        ]);
+        let shard_len = usize::try_from(u32::from_le_bytes([
+            bytes[dir_row + 12],
+            bytes[dir_row + 13],
+            bytes[dir_row + 14],
+            bytes[dir_row + 15],
+        ]))
+        .unwrap_or(usize::MAX);
         if body_count > 0 {
             return (dir_row, shard_offset, shard_len);
         }
@@ -321,14 +415,30 @@ fn an_errors_row_with_no_error_is_refused() {
     bytes[row + 56] = VerdictTag::Errors.wire_byte();
     bytes[row + 60..row + 64].copy_from_slice(&0u32.to_le_bytes());
     // Without resealing `dir.key`, digest verification catches the tamper immediately.
-    assert!(matches!(RunIds::read(&bytes, &RunIdsStorage::default()), Err(TableError::ShardDigest { .. })), "tampered shard: digest refused");
+    assert!(
+        matches!(
+            RunIds::read(&bytes, &RunIdsStorage::default()),
+            Err(TableError::ShardDigest { .. })
+        ),
+        "tampered shard: digest refused"
+    );
     reseal_shard_key(&mut bytes, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&bytes, &RunIdsStorage::default()), Err(TableError::NoErrors { at: 0 })), "no error: refused");
+    assert!(
+        matches!(
+            RunIds::read(&bytes, &RunIdsStorage::default()),
+            Err(TableError::NoErrors { at: 0 })
+        ),
+        "no error: refused"
+    );
     bytes[row + 60..row + 64].copy_from_slice(&1u32.to_le_bytes());
     reseal_shard_key(&mut bytes, dir_start, shard_start, shard_len);
     let read_storage = RunIdsStorage::default();
     let read = RunIds::read(&bytes, &read_storage).unwrap();
-    assert_eq!(read.checked(main_body().item), Some(Checked::Errors { errors: NonZeroU32::MIN, first: 0 }), "control: one error");
+    assert_eq!(
+        read.checked(main_body().item),
+        Some(Checked::Errors { errors: NonZeroU32::MIN, first: 0 }),
+        "control: one error"
+    );
 }
 
 /// Two items of equal text (equal low bytes) in two crates get different keys, for two locked
@@ -356,8 +466,15 @@ fn a_locked_crate_read_moves_with_a_dependency_pack() {
     let (x, y) = (before.body_check(b).expect("b's item"), after.body_check(b).expect("b's item"));
     assert_eq!(x.key, y.key, "the key is identity");
     assert_eq!(x.reads[0].fact, y.reads[0].fact, "one fact, the crate's");
-    assert_ne!(x.reads[0].digest, y.reads[0].digest, "a dependency's pack moved the closure digest");
-    assert_eq!(after.today(&y.reads[0].fact), Some(y.reads[0].digest), "today is the digest it carries");
+    assert_ne!(
+        x.reads[0].digest, y.reads[0].digest,
+        "a dependency's pack moved the closure digest"
+    );
+    assert_eq!(
+        after.today(&y.reads[0].fact),
+        Some(y.reads[0].digest),
+        "today is the digest it carries"
+    );
 }
 
 /// A locked crate that depends on a checkout crate whose `CrateScope` inputs are unknown is refused
@@ -371,7 +488,17 @@ fn a_locked_crate_on_the_checkout_without_scope_inputs_is_refused_by_name() {
     t.0[4].deps = &[1];
     t.0[3].deps = &[4];
     let tools = tools();
-    match RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, &storage) {
+    match RunIds::new(
+        ToolchainId([7; 32]),
+        &t,
+        &tools,
+        &[],
+        &[],
+        &mut Looked(SortedToday::EMPTY),
+        None,
+        Most::USUAL,
+        &storage,
+    ) {
         Err(RunIdsError::LockedReadsWorkspace { krate: "b", dep: "app" }) => {}
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a locked crate on a checkout crate with unknown scope inputs was keyed"),
@@ -388,19 +515,52 @@ fn a_scoped_run_ids_skips_out_of_scope_locked_crate_on_the_checkout() {
     t.0[4].deps = &[1];
     t.0[3].deps = &[4];
     let tools = tools();
-    let out_of_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, false, true]);
-    let ids = match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&out_of_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, &storage) {
+    let out_of_scope =
+        crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, false, true]);
+    let ids = match RunIds::new_scoped(
+        ToolchainId([7; 32]),
+        &t,
+        Some(&out_of_scope),
+        &tools,
+        &[],
+        &[],
+        &mut Looked(SortedToday::EMPTY),
+        None,
+        Most::USUAL,
+        &storage,
+    ) {
         Ok(value) => value,
         Err(e) => panic!("out-of-scope locked crate blocked scoped RunIds: {e}"),
     };
-    assert_eq!(ids.grain(item(DEP_A, 1)), Some(Grain::Dependency), "in-scope locked crate is keyed");
+    assert_eq!(
+        ids.grain(item(DEP_A, 1)),
+        Some(Grain::Dependency),
+        "in-scope locked crate is keyed"
+    );
     assert_eq!(ids.grain(item(APP, 1)), Some(Grain::Workspace), "in-scope checkout crate is keyed");
-    assert_eq!(ids.grain(item(DEP_B, 1)), None, "out-of-scope locked crate is omitted from the scoped table");
+    assert_eq!(
+        ids.grain(item(DEP_B, 1)),
+        None,
+        "out-of-scope locked crate is omitted from the scoped table"
+    );
     let in_scope = crate::engine_check::ScopedUnits::from_allowed(&[true, true, true, true, true]);
-    match RunIds::new_scoped(ToolchainId([7; 32]), &t, Some(&in_scope), &tools, &[], &[], &mut Looked(SortedToday::EMPTY), None, Most::USUAL, &storage) {
+    match RunIds::new_scoped(
+        ToolchainId([7; 32]),
+        &t,
+        Some(&in_scope),
+        &tools,
+        &[],
+        &[],
+        &mut Looked(SortedToday::EMPTY),
+        None,
+        Most::USUAL,
+        &storage,
+    ) {
         Err(RunIdsError::LockedReadsWorkspace { krate: "b", dep: "app" }) => {}
         Err(other) => panic!("control refused otherwise: {other}"),
-        Ok(_) => panic!("control: in-scope locked crate on a checkout crate with unknown scope inputs was keyed"),
+        Ok(_) => panic!(
+            "control: in-scope locked crate on a checkout crate with unknown scope inputs was keyed"
+        ),
     }
 }
 
@@ -424,17 +584,30 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         }
     }
     impl Answer for ScopeDigests {
-        fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        fn open(
+            &mut self,
+            _name: Name,
+            _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+        ) -> Result<bool, RunIdsError<'static>> {
             Ok(false)
         }
         fn skipped(&self, _file: Name) -> bool {
             false
         }
-        fn body(&mut self, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        fn body(
+            &mut self,
+            _check: Name,
+            _tool: Tool,
+            _known: Option<(ContentId, Name)>,
+            out: &mut BodyScratch,
+        ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             out.clear();
             Ok(None)
         }
-        fn checkout_dep_digest(&self, scope: Name) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+        fn checkout_dep_digest(
+            &self,
+            scope: Name,
+        ) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
             for (name, digest) in self.entries {
                 if name == scope {
                     return Ok(digest);
@@ -451,11 +624,27 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     // Case 1: transitive `Fetched (b) -> CheckoutDep (vendor_dep) -> Checkout (app)` (matches `quinn -> vendor/rustls -> blaze-ed25519`).
     let mut transitive = table([1; 32]);
     transitive.0[4].deps = &[1]; // `app` depends only on `core` (acyclic)
-    transitive.0.push(Row { byte: VENDOR, name: "vendor_dep", place: Place::CheckoutDep, deps: &[4, 1] });
+    transitive.0.push(Row {
+        byte: VENDOR,
+        name: "vendor_dep",
+        place: Place::CheckoutDep,
+        deps: &[4, 1],
+    });
     transitive.0[3].deps = &[5]; // locked crate `b` depends on `vendor_dep`
     let run_transitive = |app_digest: Option<[u8; 32]>| {
-        let mut ans = ScopeDigests { entries: [(vendor_scope, Some([0xaa; 32])), (app_scope, app_digest)] };
-        RunIds::new(ToolchainId([7; 32]), &transitive, &tools, &[], &[], &mut ans, None, Most::USUAL, &storage)
+        let mut ans =
+            ScopeDigests { entries: [(vendor_scope, Some([0xaa; 32])), (app_scope, app_digest)] };
+        RunIds::new(
+            ToolchainId([7; 32]),
+            &transitive,
+            &tools,
+            &[],
+            &[],
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        )
     };
     let t_before = match run_transitive(Some([0x11; 32])) {
         Ok(value) => value,
@@ -465,7 +654,11 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         Ok(value) => value,
         Err(e) => panic!("transitive after: {e}"),
     };
-    assert_eq!(t_before.grain(item(APP, 1)), Some(Grain::Workspace), "workspace dep retains fine-grained Workspace grain");
+    assert_eq!(
+        t_before.grain(item(APP, 1)),
+        Some(Grain::Workspace),
+        "workspace dep retains fine-grained Workspace grain"
+    );
     assert_eq!(t_before.grain(item(VENDOR, 1)), Some(Grain::Dependency));
     assert_eq!(t_before.grain(item(DEP_B, 1)), Some(Grain::Dependency));
     assert_ne!(
@@ -485,7 +678,8 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
     direct.0[4].deps = &[1];
     direct.0[3].deps = &[4];
     let page_bits = 9u8;
-    let mut ans_before = ScopeDigests { entries: [(vendor_scope, None), (app_scope, Some([0x33; 32]))] };
+    let mut ans_before =
+        ScopeDigests { entries: [(vendor_scope, None), (app_scope, Some([0x33; 32]))] };
     let d_before = match RunIds::new_with_page_bits(
         ToolchainId([7; 32]),
         &direct,
@@ -502,7 +696,8 @@ fn a_locked_crate_on_a_workspace_crate_is_keyed_and_moves_with_it() {
         Ok(value) => value,
         Err(e) => panic!("direct before: {e}"),
     };
-    let mut ans_after = ScopeDigests { entries: [(vendor_scope, None), (app_scope, Some([0x44; 32]))] };
+    let mut ans_after =
+        ScopeDigests { entries: [(vendor_scope, None), (app_scope, Some([0x44; 32]))] };
     let oracle = ShardedTestOracle { changed: &[], page_bits, unit_graph_unchanged: true };
     let d_delta = match RunIds::build_sharded_delta(
         ToolchainId([7; 32]),
@@ -547,17 +742,30 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
         }
     }
     impl Answer for DepAnswer {
-        fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        fn open(
+            &mut self,
+            _name: Name,
+            _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+        ) -> Result<bool, RunIdsError<'static>> {
             Ok(false)
         }
         fn skipped(&self, _file: Name) -> bool {
             false
         }
-        fn body(&mut self, _check: Name, _tool: Tool, _known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+        fn body(
+            &mut self,
+            _check: Name,
+            _tool: Tool,
+            _known: Option<(ContentId, Name)>,
+            out: &mut BodyScratch,
+        ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             out.clear();
             Ok(None)
         }
-        fn checkout_dep_digest(&self, scope: Name) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
+        fn checkout_dep_digest(
+            &self,
+            scope: Name,
+        ) -> Result<Option<[u8; 32]>, RunIdsError<'static>> {
             Ok((scope == self.scope).then_some(self.digest).flatten())
         }
     }
@@ -569,7 +777,17 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
     let tools = tools();
     let run = |digest: Option<[u8; 32]>| {
         let mut ans = DepAnswer { scope, digest };
-        RunIds::new(ToolchainId([7; 32]), &t, &tools, &[], &[], &mut ans, None, Most::USUAL, &storage)
+        RunIds::new(
+            ToolchainId([7; 32]),
+            &t,
+            &tools,
+            &[],
+            &[],
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        )
     };
     let before = match run(Some([0x11; 32])) {
         Ok(value) => value,
@@ -583,7 +801,10 @@ fn a_locked_crate_on_a_checkout_dep_is_keyed_and_moves_with_it() {
     assert_eq!(before.grain(item(DEP_B, 1)), Some(Grain::Dependency));
     let b_before = before.body_check(item(DEP_B, 1)).expect("b before");
     let b_after = after.body_check(item(DEP_B, 1)).expect("b after");
-    assert_ne!(b_before.reads[0].digest, b_after.reads[0].digest, "checkout dep change must move locked crate digest");
+    assert_ne!(
+        b_before.reads[0].digest, b_after.reads[0].digest,
+        "checkout dep change must move locked crate digest"
+    );
     // Control: missing checkout dep digest is refused by name, never guessed.
     // Matched by variant with the rest bound: `matches!`'s `_` arm drops a must-handle error unread.
     match run(None) {
@@ -601,9 +822,15 @@ fn a_body_whose_owners_are_not_known_today_names_them() {
     let storage = RunIdsStorage::default();
     let main = main_body();
     let no_owners = ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false), &storage);
-    assert_eq!(no_owners.checked(main.item), Some(Checked::Absent(Missing::NotToday { name: blaze_drive::key::owners_of(main.file) })));
+    assert_eq!(
+        no_owners.checked(main.item),
+        Some(Checked::Absent(Missing::NotToday { name: blaze_drive::key::owners_of(main.file) }))
+    );
     let nothing = ids_with(ToolchainId([7; 32]), &table([1; 32]), &[], &storage);
-    assert_eq!(nothing.checked(main.item), Some(Checked::Absent(Missing::NotToday { name: Name::unit_graph() })));
+    assert_eq!(
+        nothing.checked(main.item),
+        Some(Checked::Absent(Missing::NotToday { name: Name::unit_graph() }))
+    );
     let both = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
     assert_eq!(both.checked(main.item), Some(Checked::Absent(Missing::NoRecord)), "control");
 }
@@ -622,7 +849,15 @@ fn an_unsorted_today_is_refused() {
 /// The items every query is asked of: a body of each crate, an unnamed workspace body and an
 /// item of no crate.
 fn probes() -> [ItemKey; 7] {
-    [item(CORE, 3), item(STD, 42), item(DEP_A, 9), item(DEP_B, 5), main_body().item, item(APP, 2), item(0x99, 1)]
+    [
+        item(CORE, 3),
+        item(STD, 42),
+        item(DEP_A, 9),
+        item(DEP_B, 5),
+        main_body().item,
+        item(APP, 2),
+        item(0x99, 1),
+    ]
 }
 
 /// Every query's answer of `ids` over `probes`, and `today` of every fact they read plus one
@@ -631,7 +866,12 @@ fn answers(ids: &RunIds<'_>) -> std::vec::Vec<std::string::String> {
     let mut out = std::vec::Vec::new();
     for probe in probes() {
         let body = ids.body_check(probe).map(|b| (b.key, b.reads.to_vec()));
-        out.push(std::format!("{probe:?}: {body:?} {:?} {:?} {:?}", ids.crate_fact(probe), ids.grain(probe), ids.checked(probe)));
+        out.push(std::format!(
+            "{probe:?}: {body:?} {:?} {:?} {:?}",
+            ids.crate_fact(probe),
+            ids.grain(probe),
+            ids.checked(probe)
+        ));
         if let Some((_, reads)) = body {
             for read in reads {
                 out.push(std::format!("today {:?}: {:?}", read.fact, ids.today(&read.fact)));
@@ -667,7 +907,11 @@ fn a_written_table_reads_back_equal() {
         assert_eq!(answers(&back), answers(ids), "the record answers as the built table does");
         assert_eq!(&back.write()[..], &bytes[..], "a rewrite is the same bytes");
     }
-    assert_ne!(&built[0].write()[..], &built[1].write()[..], "control: two tables, two byte strings");
+    assert_ne!(
+        &built[0].write()[..],
+        &built[1].write()[..],
+        "control: two tables, two byte strings"
+    );
 }
 
 /// `put` writes dirty `BZRC` radix shards + the thin `BZRM` manifest at `table_key(cert, ..)`
@@ -707,13 +951,24 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
             self.records.push((key, parts.concat()));
             Ok(())
         }
-        fn put_record(&mut self, key: Key, _tag: blaze_keyed::kind::Tag, _owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+        fn put_record(
+            &mut self,
+            key: Key,
+            _tag: blaze_keyed::kind::Tag,
+            _owner: &[&[u8]],
+            bytes: &[u8],
+        ) -> Result<blaze_keyed::store::Put, CliError> {
             self.records.push((key, bytes.to_vec()));
             Ok(blaze_keyed::store::Put::Written)
         }
         fn kept(&self) -> crate::store::StoreKept {
             let bytes = self.records.iter().map(|(_, bytes)| bytes.len() as u64).sum();
-            crate::store::StoreKept { copies: (self.records.len() as u64), copy_bytes: bytes, held_bytes: bytes, kept_arenas: 0 }
+            crate::store::StoreKept {
+                copies: (self.records.len() as u64),
+                copy_bytes: bytes,
+                held_bytes: bytes,
+                kept_arenas: 0,
+            }
         }
     }
     let tools = tools();
@@ -723,20 +978,36 @@ fn a_table_is_put_at_its_certificate_and_absent_is_none() {
     let mut store = Puts { records: std::vec::Vec::new(), beside: std::vec::Vec::new() };
     ids.put(&mut store, cert, &tools).unwrap();
     let n_shards = ids.shard_dir().len();
-    let expected_shards = if body_bucket(main_body().item) == edge_bucket(Name::units()) { 1 } else { 2 };
-    assert_eq!(n_shards, expected_shards, "single body and root edges occupy {expected_shards} radix shard(s)");
-    assert_eq!(store.records.len(), n_shards + 1, "puts dirty BZRC shard(s) + 1 thin BZRM manifest");
+    let expected_shards =
+        if body_bucket(main_body().item) == edge_bucket(Name::units()) { 1 } else { 2 };
+    assert_eq!(
+        n_shards, expected_shards,
+        "single body and root edges occupy {expected_shards} radix shard(s)"
+    );
+    assert_eq!(
+        store.records.len(),
+        n_shards + 1,
+        "puts dirty BZRC shard(s) + 1 thin BZRM manifest"
+    );
     for (i, dir) in ids.shard_dir().iter().enumerate() {
         assert_eq!(store.records[i].0, dir.key, "shard {i} stored under its BZRC digest key");
         assert_eq!(&store.records[i].1[0..4], b"BZRC", "shard {i} magic");
     }
     assert_eq!(store.records[n_shards].0, manifest_key, "manifest stored under table_key");
-    assert_eq!(&store.records[n_shards].1[..], &ids.write_manifest()[..], "manifest bytes match write_manifest (flags = 0)");
+    assert_eq!(
+        &store.records[n_shards].1[..],
+        &ids.write_manifest()[..],
+        "manifest bytes match write_manifest (flags = 0)"
+    );
     assert_eq!(store.beside.len(), 1, "index_beside written once for manifest");
     assert_eq!(store.beside[0].0, manifest_key);
     let expected_keys: std::vec::Vec<Key> = ids.shard_dir().iter().map(|d| d.key).collect();
     assert_eq!(store.beside[0].1, expected_keys);
-    assert_ne!(table_key(cert, ToolchainId([8; 32]), &tools), manifest_key, "control: the toolchain is in the key");
+    assert_ne!(
+        table_key(cert, ToolchainId([8; 32]), &tools),
+        manifest_key,
+        "control: the toolchain is in the key"
+    );
     match RunIds::from_record(&mut Empty, cert, ToolchainId([7; 32]), &tools, &storage) {
         Ok(None) => {}
         Ok(Some(_)) => panic!("a table was read from an empty store"),
@@ -750,20 +1021,32 @@ fn a_broken_table_is_a_typed_error() {
     let storage = RunIdsStorage::default();
     let bytes = ids(ToolchainId([7; 32]), &table([1; 32]), &storage).write().to_vec();
     let read = |b: &[u8]| RunIds::read(b, &RunIdsStorage::default()).err();
-    assert!(matches!(read(&bytes[..HEADER - 1]), Some(TableError::Short { .. })), "shorter than the header");
-    assert!(matches!(read(&bytes[..bytes.len() - 1]), Some(TableError::Size { .. })), "truncated rows");
+    assert!(
+        matches!(read(&bytes[..HEADER - 1]), Some(TableError::Short { .. })),
+        "shorter than the header"
+    );
+    assert!(
+        matches!(read(&bytes[..bytes.len() - 1]), Some(TableError::Size { .. })),
+        "truncated rows"
+    );
     let mut longer = bytes.clone();
     longer.push(0);
     assert!(matches!(read(&longer), Some(TableError::Size { .. })), "oversized");
     let mut version = bytes.clone();
     version[4..8].copy_from_slice(&(TABLE_VERSION + 1).to_le_bytes());
-    assert!(matches!(read(&version), Some(TableError::Version { found }) if found == TABLE_VERSION + 1), "another version");
+    assert!(
+        matches!(read(&version), Some(TableError::Version { found }) if found == TABLE_VERSION + 1),
+        "another version"
+    );
     let mut magic = bytes.clone();
     magic[0] ^= 1;
     assert!(matches!(read(&magic), Some(TableError::Magic)), "another magic");
     let mut many = bytes.clone();
     many[8..12].copy_from_slice(&(MOST_ROWS + 1).to_le_bytes());
-    assert!(matches!(read(&many), Some(TableError::TooMany { what: "crate rows", .. })), "past the cap");
+    assert!(
+        matches!(read(&many), Some(TableError::TooMany { what: "crate rows", .. })),
+        "past the cap"
+    );
     assert!(read(&bytes).is_none(), "control: the table itself reads");
 }
 
@@ -775,11 +1058,19 @@ fn a_body_the_walk_did_not_reach_is_carried_from_the_last_table() {
     let storage = RunIdsStorage::default();
     let main = main_body().item;
     let last = ids(ToolchainId([7; 32]), &table([1; 32]), &storage);
-    let walked = ids_after(ToolchainId([7; 32]), &table([1; 32]), &outs(false), Some(&last), &storage);
+    let walked =
+        ids_after(ToolchainId([7; 32]), &table([1; 32]), &outs(false), Some(&last), &storage);
     assert_eq!(walked.checked(main), last.checked(main), "the last answer's verdict stands");
-    assert_eq!(walked.body_check(main).map(|b| b.key), last.body_check(main).map(|b| b.key), "and its key");
+    assert_eq!(
+        walked.body_check(main).map(|b| b.key),
+        last.body_check(main).map(|b| b.key),
+        "and its key"
+    );
     let alone = ids_with(ToolchainId([7; 32]), &table([1; 32]), &outs(false), &storage);
-    assert!(matches!(alone.checked(main), Some(Checked::Absent(Missing::NotToday { .. }))), "control");
+    assert!(
+        matches!(alone.checked(main), Some(Checked::Absent(Missing::NotToday { .. }))),
+        "control"
+    );
 }
 
 /// What a `BodyCheck` task of a held answer covered: its file, its entry's text and the checker
@@ -805,8 +1096,14 @@ impl Today for Held {
 }
 
 impl Answer for Held {
-    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
-        let Some((_, parts, _)) = self.0.iter().find(|(n, _, _)| *n == name) else { return Ok(false) };
+    fn open(
+        &mut self,
+        name: Name,
+        seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
+        let Some((_, parts, _)) = self.0.iter().find(|(n, _, _)| *n == name) else {
+            return Ok(false);
+        };
         for part in parts {
             seen(Seen::Part(*part))?;
         }
@@ -828,8 +1125,15 @@ impl Answer for Held {
         out: &mut BodyScratch,
     ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
-        let Some((_, _, covered)) = self.0.iter().find(|(n, _, _)| *n == check) else { return Ok(None) };
-        let none = BodyFacts { key: ABSENT, checked: Checked::Absent(Missing::NoRecord), text: ABSENT, file: check };
+        let Some((_, _, covered)) = self.0.iter().find(|(n, _, _)| *n == check) else {
+            return Ok(None);
+        };
+        let none = BodyFacts {
+            key: ABSENT,
+            checked: Checked::Absent(Missing::NoRecord),
+            text: ABSENT,
+            file: check,
+        };
         let Some(covered) = covered else { return Ok(Some(none)) };
         out.extend_covers(covered.keys.iter().copied());
         Ok(Some(BodyFacts { text: covered.text, file: covered.file, ..none }))
@@ -838,9 +1142,23 @@ impl Answer for Held {
 
 /// The key [`Looked`] hands for a body known today: the answer's own (the engine's task row
 /// key), here a hash of the check, its text and file, and today's `UnitGraph` and `Owners` outs.
-fn looked_key(tool: Tool, check: Name, text: ContentId, file: Name, graph: ContentId, owners: ContentId) -> ContentId {
+fn looked_key(
+    tool: Tool,
+    check: Name,
+    text: ContentId,
+    file: Name,
+    graph: ContentId,
+    owners: ContentId,
+) -> ContentId {
     let mut h = Hasher::new("blaze-cli run ids tests looked key 1");
-    h.id(&tool.0).update(&[check.kind.wire_byte()]).id(&check.subject).id(&text).update(&[file.kind.wire_byte()]).id(&file.subject).id(&graph).id(&owners);
+    h.id(&tool.0)
+        .update(&[check.kind.wire_byte()])
+        .id(&check.subject)
+        .id(&text)
+        .update(&[file.kind.wire_byte()])
+        .id(&file.subject)
+        .id(&graph)
+        .id(&owners);
     h.finish()
 }
 
@@ -859,7 +1177,11 @@ impl Today for Looked<'_> {
 }
 
 impl Answer for Looked<'_> {
-    fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(
+        &mut self,
+        _name: Name,
+        _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
         Ok(false)
     }
 
@@ -879,7 +1201,9 @@ impl Answer for Looked<'_> {
         let (graph, owners) = (Name::unit_graph(), blaze_drive::key::owners_of(file));
         let lookup = |name| self.0.out(name).map_err(|why| RunIdsError::EngineAnswer { name, why });
         let (key, checked) = match (lookup(graph)?, lookup(owners)?) {
-            (Some(g), Some(o)) => (looked_key(tool, check, text, file, g, o), Checked::Absent(Missing::NoRecord)),
+            (Some(g), Some(o)) => {
+                (looked_key(tool, check, text, file, g, o), Checked::Absent(Missing::NoRecord))
+            }
             (None, _) => (ABSENT, Checked::Absent(Missing::NotToday { name: graph })),
             (Some(_), None) => (ABSENT, Checked::Absent(Missing::NotToday { name: owners })),
         };
@@ -915,7 +1239,11 @@ struct Fixture {
 fn fixture() -> Fixture {
     let units = Name::units();
     let app = Name::manifest(b"app/Cargo.toml");
-    let (main_rs, util_rs, data) = (Name::file(b"app/src/main.rs"), Name::file(b"app/src/util.rs"), Name::file(b"app/src/words.txt"));
+    let (main_rs, util_rs, data) = (
+        Name::file(b"app/src/main.rs"),
+        Name::file(b"app/src/util.rs"),
+        Name::file(b"app/src/words.txt"),
+    );
     let outer_check = Name::new(Kind::BodyCheck, ContentId([0x71; 32]));
     let helper_check = Name::new(Kind::BodyCheck, ContentId([0x72; 32]));
     let failed_check = Name::new(Kind::BodyCheck, ContentId([0x73; 32]));
@@ -924,14 +1252,34 @@ fn fixture() -> Fixture {
     let answer = Held(std::vec![
         (units, std::vec![part(app, source)], None),
         (app, std::vec![part(main_rs, rust)], None),
-        (main_rs, std::vec![part(outer_check, source), part(util_rs, rust), part(Name::new(Kind::Surface, main_rs.subject), source)], None),
         (
-            util_rs,
-            std::vec![part(helper_check, source), part(failed_check, source), part(data, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE })],
+            main_rs,
+            std::vec![
+                part(outer_check, source),
+                part(util_rs, rust),
+                part(Name::new(Kind::Surface, main_rs.subject), source)
+            ],
             None
         ),
-        (outer_check, std::vec::Vec::new(), payload(main_rs, ContentId([0x81; 32]), &[item(APP, OUTER), item(APP, INNER)])),
-        (helper_check, std::vec::Vec::new(), payload(util_rs, ContentId([0x82; 32]), &[item(APP, HELPER)])),
+        (
+            util_rs,
+            std::vec![
+                part(helper_check, source),
+                part(failed_check, source),
+                part(data, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE })
+            ],
+            None
+        ),
+        (
+            outer_check,
+            std::vec::Vec::new(),
+            payload(main_rs, ContentId([0x81; 32]), &[item(APP, OUTER), item(APP, INNER)])
+        ),
+        (
+            helper_check,
+            std::vec::Vec::new(),
+            payload(util_rs, ContentId([0x82; 32]), &[item(APP, HELPER)])
+        ),
         (failed_check, std::vec::Vec::new(), None),
     ]);
     Fixture { answer, main_rs, util_rs, outer_check, helper_check }
@@ -957,26 +1305,65 @@ fn a_nested_fn_is_keyed_by_the_check_that_covered_it() {
     assert_eq!(
         rows_of(&walk),
         std::vec![
-            WorkspaceBody { item: item(APP, OUTER), check: f.outer_check, text: outer_text, file: f.main_rs },
-            WorkspaceBody { item: item(APP, INNER), check: f.outer_check, text: outer_text, file: f.main_rs },
-            WorkspaceBody { item: item(APP, HELPER), check: f.helper_check, text: helper_text, file: f.util_rs },
+            WorkspaceBody {
+                item: item(APP, OUTER),
+                check: f.outer_check,
+                text: outer_text,
+                file: f.main_rs
+            },
+            WorkspaceBody {
+                item: item(APP, INNER),
+                check: f.outer_check,
+                text: outer_text,
+                file: f.main_rs
+            },
+            WorkspaceBody {
+                item: item(APP, HELPER),
+                check: f.helper_check,
+                text: helper_text,
+                file: f.util_rs
+            },
         ],
         "both of main.rs's fns under its one check, util.rs's under its own"
     );
-    assert!(walk.edges.iter().all(|edge| edge.pair().1 != Name::file(b"app/src/words.txt")), "the data file is not walked");
+    assert!(
+        walk.edges.iter().all(|edge| edge.pair().1 != Name::file(b"app/src/words.txt")),
+        "the data file is not walked"
+    );
 
-    let mut outs = std::vec![(Name::unit_graph(), GRAPH_OUT), (blaze_drive::key::owners_of(f.main_rs), OWNERS_OUT), (blaze_drive::key::owners_of(f.util_rs), OWNERS_OUT)];
+    let mut outs = std::vec![
+        (Name::unit_graph(), GRAPH_OUT),
+        (blaze_drive::key::owners_of(f.main_rs), OWNERS_OUT),
+        (blaze_drive::key::owners_of(f.util_rs), OWNERS_OUT)
+    ];
     outs.sort_by_key(|(name, _)| *name);
     let today = SortedToday::new(&outs).unwrap();
     let tools = tools();
-    let ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, &storage).unwrap();
+    let ids = RunIds::new(
+        ToolchainId([7; 32]),
+        &table([1; 32]),
+        &tools,
+        &walk.bodies,
+        &walk.edges,
+        &mut Looked(today),
+        None,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
     let key = |low: u64| ids.body_check(item(APP, low)).map(|b| b.key);
     let tool = tools[Kind::BodyCheck.index()];
     let outer_key = looked_key(tool, f.outer_check, outer_text, f.main_rs, GRAPH_OUT, OWNERS_OUT);
-    assert_eq!((key(OUTER), key(INNER)), (Some(outer_key), Some(outer_key)), "the nested fn is keyed by the check that covered it");
+    assert_eq!(
+        (key(OUTER), key(INNER)),
+        (Some(outer_key), Some(outer_key)),
+        "the nested fn is keyed by the check that covered it"
+    );
     assert_ne!(key(HELPER), Some(outer_key), "another check, another key");
     assert!(key(HELPER).is_some());
-    let back = RunIds::read(&ids.write(), &RunIdsStorage::default()).map(|t| t.workspace_rows().to_vec()).unwrap();
+    let back = RunIds::read(&ids.write(), &RunIdsStorage::default())
+        .map(|t| t.workspace_rows().to_vec())
+        .unwrap();
     assert_eq!(back, rows_of(&walk), "the table names each row's check, text and file");
     assert_eq!(key(13), None, "control: a fn no record covers has no row");
 }
@@ -993,8 +1380,25 @@ fn a_forward_walk_crosses_what_it_did_not_reach_by_the_last_table() {
     let full = workspace_of(&mut f.answer, tool, &[], None).unwrap();
     let known = outs(false);
     let today = SortedToday::new(&known).unwrap();
-    let last = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, &full.bodies, &full.edges, &mut Looked(today), None, Most::USUAL, &storage).unwrap();
-    let mut forward = Held(f.answer.0.into_iter().filter(|(name, _, _)| *name == f.main_rs || *name == f.outer_check).collect());
+    let last = RunIds::new(
+        ToolchainId([7; 32]),
+        &table([1; 32]),
+        &tools,
+        &full.bodies,
+        &full.edges,
+        &mut Looked(today),
+        None,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
+    let mut forward = Held(
+        f.answer
+            .0
+            .into_iter()
+            .filter(|(name, _, _)| *name == f.main_rs || *name == f.outer_check)
+            .collect(),
+    );
     let walk = workspace_of(&mut forward, tool, &[], Some(&last)).unwrap();
     assert_eq!(rows_of(&walk), rows_of(&full), "the same bodies");
     let mut edges = walk.edges.to_vec();
@@ -1024,13 +1428,23 @@ impl Today for Skipping {
 }
 
 impl Answer for Skipping {
-    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(
+        &mut self,
+        name: Name,
+        seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
         self.held.open(name, seen)
     }
     fn skipped(&self, file: Name) -> bool {
         self.skipped.contains(&file)
     }
-    fn body(&mut self, check: Name, tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(
+        &mut self,
+        check: Name,
+        tool: Tool,
+        known: Option<(ContentId, Name)>,
+        out: &mut BodyScratch,
+    ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         self.held.body(check, tool, known, out)
     }
 }
@@ -1070,13 +1484,21 @@ fn a_features_skipped_targets_bodies_are_not_walked() {
         Err(e) => panic!("the skipped bin stopped the walk: {e}"),
     };
     assert_eq!(rows_of(&walk), rows_of(&full), "the bodies are the checked targets' alone");
-    assert!(walk.edges.contains(&Edge::Part { parent: app, child: extra }), "the skipped root stays a part of its units");
+    assert!(
+        walk.edges.contains(&Edge::Part { parent: app, child: extra }),
+        "the skipped root stays a part of its units"
+    );
     assert!(!walk.edges.contains(&Edge::Walked(extra)), "the skipped root is not walked");
-    assert!(walk.edges.iter().all(|edge| edge.pair().1 != unchecked), "no body part of it is listed");
+    assert!(
+        walk.edges.iter().all(|edge| edge.pair().1 != unchecked),
+        "no body part of it is listed"
+    );
     // PLANTED: the answer does not say the bin is skipped: its row-less body part is refused by name.
     let mut silent = Skipping { held: with_bin(), skipped: std::vec::Vec::new() };
     match workspace_of(&mut silent, tool, &[], None) {
-        Err(RunIdsError::NotWalked { name }) => assert_eq!(name, unchecked, "the refusal names the body part with no row"),
+        Err(RunIdsError::NotWalked { name }) => {
+            assert_eq!(name, unchecked, "the refusal names the body part with no row")
+        }
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("planted: a body part with no row was walked past"),
     }
@@ -1090,7 +1512,12 @@ const BIN: u8 = 0x43;
 
 fn unit(byte: u8, root: Name) -> UnitRoot {
     let key = CrateItemKey(ContentId([byte; 32]));
-    UnitRoot { root, view: unit_view(byte), prefix: key.prefix(), test_atom: blaze_expand::Tri::of(byte == LIB_TEST) }
+    UnitRoot {
+        root,
+        view: unit_view(byte),
+        prefix: key.prefix(),
+        test_atom: blaze_expand::Tri::of(byte == LIB_TEST),
+    }
 }
 
 /// The view of the unit `byte` (blaze-drive view.rs `ViewKey::of_member`: its own root, the
@@ -1123,8 +1550,16 @@ fn views(planned: bool) -> Views {
     let rust = blaze_drive::Locate::File { edition: 2 };
     let source = blaze_drive::Locate::Source(ContentId([0x70; 32]));
     let pkg = Name::manifest(b"pkg/Cargo.toml");
-    let (lib_rs, main_rs, shared_rs) = (Name::file(b"pkg/src/lib.rs"), Name::file(b"pkg/src/main.rs"), Name::file(b"pkg/src/shared.rs"));
-    let (f, g, main) = (Name::new(Kind::BodyCheck, ContentId([0x91; 32])), Name::new(Kind::BodyCheck, ContentId([0x92; 32])), Name::new(Kind::BodyCheck, ContentId([0x93; 32])));
+    let (lib_rs, main_rs, shared_rs) = (
+        Name::file(b"pkg/src/lib.rs"),
+        Name::file(b"pkg/src/main.rs"),
+        Name::file(b"pkg/src/shared.rs"),
+    );
+    let (f, g, main) = (
+        Name::new(Kind::BodyCheck, ContentId([0x91; 32])),
+        Name::new(Kind::BodyCheck, ContentId([0x92; 32])),
+        Name::new(Kind::BodyCheck, ContentId([0x93; 32])),
+    );
     let units = std::vec![unit(LIB, lib_rs), unit(LIB_TEST, lib_rs), unit(BIN, main_rs)];
     let at = view_name;
     let mut rows = std::vec![
@@ -1138,9 +1573,21 @@ fn views(planned: bool) -> Views {
         (main, std::vec::Vec::new(), payload(main_rs, ContentId([0xa3; 32]), &[item(BIN, 3)])),
     ];
     if planned {
-        rows.push((at(f, LIB_TEST), std::vec::Vec::new(), payload(lib_rs, ContentId([0xa1; 32]), &[item(LIB_TEST, 1)])));
-        rows.push((at(g, BIN), std::vec::Vec::new(), payload(shared_rs, ContentId([0xa2; 32]), &[item(BIN, 2)])));
-        rows.push((at(g, LIB_TEST), std::vec::Vec::new(), payload(shared_rs, ContentId([0xb2; 32]), &[item(LIB_TEST, 2)])));
+        rows.push((
+            at(f, LIB_TEST),
+            std::vec::Vec::new(),
+            payload(lib_rs, ContentId([0xa1; 32]), &[item(LIB_TEST, 1)]),
+        ));
+        rows.push((
+            at(g, BIN),
+            std::vec::Vec::new(),
+            payload(shared_rs, ContentId([0xa2; 32]), &[item(BIN, 2)]),
+        ));
+        rows.push((
+            at(g, LIB_TEST),
+            std::vec::Vec::new(),
+            payload(shared_rs, ContentId([0xb2; 32]), &[item(LIB_TEST, 2)]),
+        ));
     }
     Views { answer: Held(rows), units, f, g, main }
 }
@@ -1169,7 +1616,11 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     assert_eq!(row(item(BIN, 3)), Some(v.main), "the bin's main, one holder: plain");
     assert_eq!(rows.len(), 6, "one row a (body, holder): {rows:?}");
     let g_test = rows.iter().find(|row| row.item == item(LIB_TEST, 2)).map(|row| row.text);
-    assert_eq!(g_test, Some(ContentId([0xb2; 32])), "the test build's g is its own check's, not the base's");
+    assert_eq!(
+        g_test,
+        Some(ContentId([0xb2; 32])),
+        "the test build's g is its own check's, not the base's"
+    );
     // Every library key is under a plain name (the base rows): none under a view's.
     for row in rows.iter().filter(|row| prefix_of(row.item) == [LIB; 8]) {
         assert!(row.check == v.f || row.check == v.g, "a library key under a view's name: {row:?}");
@@ -1181,7 +1632,10 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     let walk = workspace_of(&mut old.answer, tool, &old.units, None).unwrap();
     let rows = rows_of(&walk);
     for key in [item(LIB_TEST, 1), item(LIB_TEST, 2), item(BIN, 2)] {
-        assert!(rows.iter().all(|row| row.item != key), "planted: {key:?} has a row under the old rule");
+        assert!(
+            rows.iter().all(|row| row.item != key),
+            "planted: {key:?} has a row under the old rule"
+        );
     }
     assert_eq!(rows.len(), 3, "the base rows alone: {rows:?}");
     // The table built from those rows: a test-build call is refused with no row at its view.
@@ -1191,9 +1645,22 @@ fn each_unit_that_holds_a_body_has_its_own_row_at_its_view() {
     held.0.push(Row { byte: BIN, name: "pkg (bin)", place: Place::Checkout, deps: &[] });
     let today = SortedToday::new(&[]).unwrap();
     let tools = tools();
-    let ids = RunIds::new(ToolchainId([7; 32]), &held, &tools, &walk.bodies, &walk.edges, &mut Looked(today), None, Most::USUAL, &storage).unwrap();
+    let ids = RunIds::new(
+        ToolchainId([7; 32]),
+        &held,
+        &tools,
+        &walk.bodies,
+        &walk.edges,
+        &mut Looked(today),
+        None,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
     match ids.runnable(item(LIB_TEST, 1)) {
-        Err(NotRunnable::NoRow(no_row)) => assert!(std::format!("{no_row}").contains("no row at this unit's view"), "{no_row}"),
+        Err(NotRunnable::NoRow(no_row)) => {
+            assert!(std::format!("{no_row}").contains("no row at this unit's view"), "{no_row}")
+        }
         other => panic!("planted: the test build's f was {other:?}"),
     }
 
@@ -1212,12 +1679,17 @@ fn a_view_row_of_another_units_keys_is_refused() {
     let wrong = view_name(v.f, LIB_TEST);
     for (name, _, covered) in v.answer.0.iter_mut() {
         if *name == wrong {
-            *covered = payload(Name::file(b"pkg/src/lib.rs"), ContentId([0xa1; 32]), &[item(LIB, 1)]);
+            *covered =
+                payload(Name::file(b"pkg/src/lib.rs"), ContentId([0xa1; 32]), &[item(LIB, 1)]);
         }
     }
     match workspace_of(&mut v.answer, tool, &v.units, None) {
         Err(RunIdsError::ViewOfAnotherUnit { check, unit: at, covered }) => {
-            assert_eq!((check, at, covered), (wrong, [LIB_TEST; 8], [LIB; 8]), "the refusal names the view, its unit and the keys' crate");
+            assert_eq!(
+                (check, at, covered),
+                (wrong, [LIB_TEST; 8], [LIB; 8]),
+                "the refusal names the view, its unit and the keys' crate"
+            );
         }
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a view row of the library's keys was taken for the test build"),
@@ -1274,13 +1746,23 @@ impl Today for Cleanly {
 }
 
 impl Answer for Cleanly {
-    fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(
+        &mut self,
+        _name: Name,
+        _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
         Ok(false)
     }
     fn skipped(&self, _file: Name) -> bool {
         false
     }
-    fn body(&mut self, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(
+        &mut self,
+        check: Name,
+        _tool: Tool,
+        known: Option<(ContentId, Name)>,
+        out: &mut BodyScratch,
+    ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
         Ok(Some(BodyFacts { key: check.subject, checked: Checked::Clean, text, file }))
@@ -1308,7 +1790,11 @@ impl BodyReads for Counted {
             return Err(Unread::NoRow { check });
         }
         if self.each > most {
-            return Err(Unread::TooManyReads { check, count: usize::try_from(self.each).unwrap_or(usize::MAX), most });
+            return Err(Unread::TooManyReads {
+                check,
+                count: usize::try_from(self.each).unwrap_or(usize::MAX),
+                most,
+            });
         }
         let mut fold = ProofFold::new(check);
         for k in 0..self.each {
@@ -1320,14 +1806,30 @@ impl BodyReads for Counted {
 }
 
 /// The table of `n` members, built with the caps `most`.
-fn members_ids<'a>(n: usize, most: Most, storage: &'a RunIdsStorage<'a>) -> Result<RunIds<'a>, RunIdsError<'static>> {
+fn members_ids<'a>(
+    n: usize,
+    most: Most,
+    storage: &'a RunIdsStorage<'a>,
+) -> Result<RunIds<'a>, RunIdsError<'static>> {
     let (table, bodies) = members(n);
-    RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, most, storage)
+    RunIds::new(
+        ToolchainId([7; 32]),
+        &table,
+        &tools(),
+        &bodies,
+        &[],
+        &mut Cleanly,
+        None,
+        most,
+        storage,
+    )
 }
 
 /// What a run that reaches members 0 and 1 sees, by `R`: each one's gate, its id (key and
 /// reads) and today's digest of its one read; and the checks the source was asked.
-fn reach_two<R: Reading>(n: usize) -> (std::vec::Vec<(ContentId, std::vec::Vec<Read>)>, u32, usize) {
+fn reach_two<R: Reading>(
+    n: usize,
+) -> (std::vec::Vec<(ContentId, std::vec::Vec<Read>)>, u32, usize) {
     let storage = RunIdsStorage::default();
     let ids = members_ids(n, Most::USUAL, &storage).unwrap();
     let (source, asked) = (Counted::new(None), Asked::default());
@@ -1338,7 +1840,11 @@ fn reach_two<R: Reading>(n: usize) -> (std::vec::Vec<(ContentId, std::vec::Vec<R
         let _ran = ids.runnable(body).unwrap_or_else(|why| panic!("member {at} runs: {why}"));
         let id = ids.body_check(body).expect("a member's body has an id");
         assert_eq!(id.reads.len(), 1, "one read: its check's proof");
-        assert_eq!(ids.today(&id.reads[0].fact), Some(id.reads[0].digest), "every read stands, so the proof does");
+        assert_eq!(
+            ids.today(&id.reads[0].fact),
+            Some(id.reads[0].digest),
+            "every read stands, so the proof does"
+        );
         seen.push((id.key, id.reads.to_vec()));
     }
     let asked_of = source.asked.borrow().len();
@@ -1357,7 +1863,11 @@ fn a_run_reads_only_the_bodies_it_reaches() {
     assert_eq!((large_read, large_asked), (2, 2), "64 members: still the 2 reached");
     assert_eq!(small, large, "the 2 bodies' ids do not depend on the members around them");
     let (eager, eager_read, eager_asked) = reach_two::<Eager>(64);
-    assert_eq!((eager_read, eager_asked), (64, 64), "control: the eager table reads every member's");
+    assert_eq!(
+        (eager_read, eager_asked),
+        (64, 64),
+        "control: the eager table reads every member's"
+    );
     assert_eq!(eager, large, "control: equal keys and reads");
 }
 
@@ -1372,10 +1882,22 @@ fn a_dropped_row_refuses_its_call_only() {
     let (source, asked) = (Counted::new(Some(dropped)), Asked::default());
     let ids = (ids.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     let gone = item(member(1), 1);
-    assert_eq!(ids.runnable(gone).err(), Some(NotRunnable::Unread(Unread::NoRow { check: dropped })), "refused by name");
-    assert_eq!(ids.runnable(gone).err(), Some(NotRunnable::Unread(Unread::NoRow { check: dropped })), "the same refusal again");
+    assert_eq!(
+        ids.runnable(gone).err(),
+        Some(NotRunnable::Unread(Unread::NoRow { check: dropped })),
+        "refused by name"
+    );
+    assert_eq!(
+        ids.runnable(gone).err(),
+        Some(NotRunnable::Unread(Unread::NoRow { check: dropped })),
+        "the same refusal again"
+    );
     assert!(ids.body_check(gone).is_none(), "no id for a body whose reads cannot be read");
-    assert_eq!(source.asked.borrow().iter().filter(|check| **check == dropped).count(), 1, "asked once, never retried");
+    assert_eq!(
+        source.asked.borrow().iter().filter(|check| **check == dropped).count(),
+        1,
+        "asked once, never retried"
+    );
     assert!(ids.runnable(item(member(0), 1)).is_ok(), "the other body runs");
     let whole = members_ids(8, Most::USUAL, &storage).unwrap();
     let (source, asked) = (Counted::new(None), Asked::default());
@@ -1389,7 +1911,10 @@ fn a_table_with_no_source_reads_nothing() {
     let storage = RunIdsStorage::default();
     let ids = members_ids(2, Most::USUAL, &storage).unwrap();
     let check = member_body(member(0), 1).check;
-    assert_eq!(ids.runnable(item(member(0), 1)).err(), Some(NotRunnable::Unread(Unread::NoSource { check })));
+    assert_eq!(
+        ids.runnable(item(member(0), 1)).err(),
+        Some(NotRunnable::Unread(Unread::NoSource { check }))
+    );
 }
 
 /// (d) Past the body cap the table is a typed error naming the crate with the most rows and
@@ -1402,14 +1927,38 @@ fn a_planted_cap_is_a_typed_error() {
     bodies.push(member_body(member(2), 2));
     bodies.push(member_body(member(2), 3));
     let tiny = Most { bodies: 4, reads: Most::USUAL.reads };
-    match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, tiny, &storage) {
+    match RunIds::new(
+        ToolchainId([7; 32]),
+        &table,
+        &tools(),
+        &bodies,
+        &[],
+        &mut Cleanly,
+        None,
+        tiny,
+        &storage,
+    ) {
         Err(RunIdsError::TooManyBodies { krate, rows, count, most }) => {
-            assert_eq!((krate, rows, count, most), ("member2", 3, 10, 4), "names the crate, its rows, the count and the cap");
+            assert_eq!(
+                (krate, rows, count, most),
+                ("member2", 3, 10, 4),
+                "names the crate, its rows, the count and the cap"
+            );
         }
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("10 bodies past a cap of 4 were taken"),
     }
-    let ids = match RunIds::new(ToolchainId([7; 32]), &table, &tools(), &bodies, &[], &mut Cleanly, None, Most::USUAL, &storage) {
+    let ids = match RunIds::new(
+        ToolchainId([7; 32]),
+        &table,
+        &tools(),
+        &bodies,
+        &[],
+        &mut Cleanly,
+        None,
+        Most::USUAL,
+        &storage,
+    ) {
         Ok(value) => value,
         Err(e) => panic!("control: {e}"),
     };
@@ -1417,7 +1966,10 @@ fn a_planted_cap_is_a_typed_error() {
     let few = Most { bodies: Most::USUAL.bodies, reads: 2 };
     let capped = (ids.reading::<ByNeed>(ReadsFrom::new(&source, &asked, few))).unwrap();
     let check = member_body(member(0), 1).check;
-    assert_eq!(capped.runnable(item(member(0), 1)).err(), Some(NotRunnable::Unread(Unread::TooManyReads { check, count: 3, most: 2 })));
+    assert_eq!(
+        capped.runnable(item(member(0), 1)).err(),
+        Some(NotRunnable::Unread(Unread::TooManyReads { check, count: 3, most: 2 }))
+    );
     let ids = members_ids(8, Most::USUAL, &storage).unwrap();
     let usual = (ids.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     assert!(usual.runnable(item(member(0), 1)).is_ok(), "control: the usual cap folds 3 reads");
@@ -1433,10 +1985,19 @@ fn a_body_row_of_the_last_form_is_a_typed_error() {
     let mut old = bytes.clone();
     old[shard_start + SHARD_HEADER + 52] = 1;
     reseal_shard_key(&mut old, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&old, &RunIdsStorage::default()).err(), Some(TableError::BodyPadding { at: 0 })), "a body row's zero bytes");
+    assert!(
+        matches!(
+            RunIds::read(&old, &RunIdsStorage::default()).err(),
+            Some(TableError::BodyPadding { at: 0 })
+        ),
+        "a body row's zero bytes"
+    );
     let mut header = bytes.clone();
     header[32] = 1;
-    assert!(matches!(RunIds::read(&header, &RunIdsStorage::default()).err(), Some(TableError::Padding)), "the header's zero bytes");
+    assert!(
+        matches!(RunIds::read(&header, &RunIdsStorage::default()).err(), Some(TableError::Padding)),
+        "the header's zero bytes"
+    );
     assert!(RunIds::read(&bytes, &RunIdsStorage::default()).is_ok(), "control");
 }
 
@@ -1463,13 +2024,23 @@ impl Today for HeadFacts {
 }
 
 impl Answer for HeadFacts {
-    fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(
+        &mut self,
+        _name: Name,
+        _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
         Ok(false)
     }
     fn skipped(&self, _file: Name) -> bool {
         false
     }
-    fn body(&mut self, check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+    fn body(
+        &mut self,
+        check: Name,
+        _tool: Tool,
+        known: Option<(ContentId, Name)>,
+        out: &mut BodyScratch,
+    ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         out.clear();
         let Some((text, file)) = known else { return Ok(None) };
         let checked = if check == self.head { self.checked } else { Checked::Clean };
@@ -1503,21 +2074,48 @@ fn a_constructor_is_keyed_and_gated_by_its_adts_head_task() {
     listed.answer.0.push((head, std::vec::Vec::new(), payload(main_rs, head_text, &[ctor])));
     let walk = workspace_of(&mut listed.answer, tool, &[], None).unwrap();
     let rows = rows_of(&walk);
-    assert!(rows.contains(&WorkspaceBody { item: ctor, check: head, text: head_text, file: main_rs }), "the constructor's row is its ADT's head task's: {rows:?}");
+    assert!(
+        rows.contains(&WorkspaceBody { item: ctor, check: head, text: head_text, file: main_rs }),
+        "the constructor's row is its ADT's head task's: {rows:?}"
+    );
 
     let mut plain = fixture();
     let without = workspace_of(&mut plain.answer, tool, &[], None).unwrap();
     let plain_rows = rows_of(&without);
-    assert!(plain_rows.iter().all(|row| row.item != ctor), "control: with no `Signature` part the constructor has no row");
-    assert_eq!(rows.iter().filter(|row| row.item != ctor).copied().collect::<std::vec::Vec<_>>(), plain_rows, "control: the bodies' rows are as they were");
+    assert!(
+        plain_rows.iter().all(|row| row.item != ctor),
+        "control: with no `Signature` part the constructor has no row"
+    );
+    assert_eq!(
+        rows.iter().filter(|row| row.item != ctor).copied().collect::<std::vec::Vec<_>>(),
+        plain_rows,
+        "control: the bodies' rows are as they were"
+    );
 
     let tools = tools();
     let ids_of = |bodies: &[WorkspaceBody], edges: &[Edge], checked: Checked| {
-        RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools, bodies, edges, &mut HeadFacts { head, checked }, None, Most::USUAL, &storage).unwrap()
+        RunIds::new(
+            ToolchainId([7; 32]),
+            &table([1; 32]),
+            &tools,
+            bodies,
+            edges,
+            &mut HeadFacts { head, checked },
+            None,
+            Most::USUAL,
+            &storage,
+        )
+        .unwrap()
     };
     let clean = ids_of(&walk.bodies, &walk.edges, Checked::Clean);
-    let back = RunIds::read(&clean.write(), &RunIdsStorage::default()).map(|t| t.workspace_rows().to_vec()).unwrap();
-    assert_eq!(back.iter().find(|row| row.item == ctor).map(|row| row.check), Some(head), "the table read back names the head task, its kind with it");
+    let back = RunIds::read(&clean.write(), &RunIdsStorage::default())
+        .map(|t| t.workspace_rows().to_vec())
+        .unwrap();
+    assert_eq!(
+        back.iter().find(|row| row.item == ctor).map(|row| row.check),
+        Some(head),
+        "the table read back names the head task, its kind with it"
+    );
     let (source, asked) = (Counted::new(None), Asked::default());
     let clean = (clean.reading::<ByNeed>(ReadsFrom::new(&source, &asked, Most::USUAL))).unwrap();
     assert!(clean.runnable(ctor).is_ok(), "a constructor of a head that froze runs");
@@ -1525,10 +2123,17 @@ fn a_constructor_is_keyed_and_gated_by_its_adts_head_task() {
 
     let untyped = Checked::Incomplete { rule: crate::body_types::TYPES_NOT_CHECKED };
     let broken = ids_of(&walk.bodies, &walk.edges, untyped);
-    assert_eq!(broken.runnable(ctor), Err(NotRunnable::Checked(untyped)), "twin: an ADT's head not frozen refuses its constructor");
+    assert_eq!(
+        broken.runnable(ctor),
+        Err(NotRunnable::Checked(untyped)),
+        "twin: an ADT's head not frozen refuses its constructor"
+    );
 
     let bare = ids_of(&without.bodies, &without.edges, Checked::Clean);
-    assert!(matches!(bare.runnable(ctor), Err(NotRunnable::NoRow(_))), "control: no `Signature` part, no row (`hold nothing`)");
+    assert!(
+        matches!(bare.runnable(ctor), Err(NotRunnable::NoRow(_))),
+        "control: no `Signature` part, no row (`hold nothing`)"
+    );
 }
 
 /// Member row for the minimal `BZCL` v9 fixture with no deps, packs, or scripts.
@@ -1551,7 +2156,6 @@ struct MemberRowSpec<'a> {
 /// `ViewKey::of_member` hashed only `(root, name, test)`) reproduces `RunIdsError::ViewOfAnotherUnit`.
 #[test]
 fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash() {
-
     let encode_list = |specs: &[MemberRowSpec<'_>]| -> std::vec::Vec<u8> {
         {
             let mut str_heap = std::vec::Vec::new();
@@ -1597,7 +2201,9 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
             let mut by_key = std::vec::Vec::with_capacity(specs.len());
             by_key.extend(0..specs.len());
             by_key.sort_unstable_by_key(|&i| [specs[i].key_byte; 32]);
-            let mut out = std::vec::Vec::with_capacity(HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len());
+            let mut out = std::vec::Vec::with_capacity(
+                HEADER_LEN + rows.len() + specs.len() * 4 + str_heap.len(),
+            );
             out.extend_from_slice(b"BZCL");
             out.extend_from_slice(&VERSION.to_le_bytes());
             out.extend_from_slice(&[0, 0]);
@@ -1621,23 +2227,70 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
     };
 
     let encoded = encode_list(&[
-        MemberRowSpec { key_byte: 0x11, name: "blaze_int", pkg: "blaze-int", dir: "crates/blaze-int", root: "/0/crates/blaze-int/src/lib.rs", side: Side::Target, is_test: false },
-        MemberRowSpec { key_byte: 0x22, name: "blaze_int", pkg: "blaze-int", dir: "crates/blaze-int", root: "/0/crates/blaze-int/src/lib.rs", side: Side::Macro, is_test: false },
-        MemberRowSpec { key_byte: 0x33, name: "blaze_int", pkg: "blaze-int", dir: "crates/blaze-int", root: "/0/crates/blaze-int/src/lib.rs", side: Side::Target, is_test: true },
+        MemberRowSpec {
+            key_byte: 0x11,
+            name: "blaze_int",
+            pkg: "blaze-int",
+            dir: "crates/blaze-int",
+            root: "/0/crates/blaze-int/src/lib.rs",
+            side: Side::Target,
+            is_test: false,
+        },
+        MemberRowSpec {
+            key_byte: 0x22,
+            name: "blaze_int",
+            pkg: "blaze-int",
+            dir: "crates/blaze-int",
+            root: "/0/crates/blaze-int/src/lib.rs",
+            side: Side::Macro,
+            is_test: false,
+        },
+        MemberRowSpec {
+            key_byte: 0x33,
+            name: "blaze_int",
+            pkg: "blaze-int",
+            dir: "crates/blaze-int",
+            root: "/0/crates/blaze-int/src/lib.rs",
+            side: Side::Target,
+            is_test: true,
+        },
         // Residual collision: two distinct crates sharing every MemberView field (e.g. Lib + Example).
-        MemberRowSpec { key_byte: 0x44, name: "dup", pkg: "dup", dir: "crates/dup", root: "/0/crates/dup/src/lib.rs", side: Side::Target, is_test: false },
-        MemberRowSpec { key_byte: 0x55, name: "dup", pkg: "dup", dir: "crates/dup", root: "/0/crates/dup/src/lib.rs", side: Side::Target, is_test: false },
+        MemberRowSpec {
+            key_byte: 0x44,
+            name: "dup",
+            pkg: "dup",
+            dir: "crates/dup",
+            root: "/0/crates/dup/src/lib.rs",
+            side: Side::Target,
+            is_test: false,
+        },
+        MemberRowSpec {
+            key_byte: 0x55,
+            name: "dup",
+            pkg: "dup",
+            dir: "crates/dup",
+            root: "/0/crates/dup/src/lib.rs",
+            side: Side::Target,
+            is_test: false,
+        },
     ]);
     let list = CrateList::open(&encoded).unwrap();
 
     // 1. All five member units receive strictly distinct ViewKeys via `unit_roots` -> `unit_view`.
     let roots = unit_roots(&list).unwrap();
     assert_eq!(roots.len(), 5);
-    let [u_target, u_macro, u_test, u_dup0, u_dup1] = [roots[0], roots[1], roots[2], roots[3], roots[4]];
-    assert_ne!(u_target.view, u_macro.view, "Target and Macro side units sharing (root, name, test) must have distinct ViewKeys");
+    let [u_target, u_macro, u_test, u_dup0, u_dup1] =
+        [roots[0], roots[1], roots[2], roots[3], roots[4]];
+    assert_ne!(
+        u_target.view, u_macro.view,
+        "Target and Macro side units sharing (root, name, test) must have distinct ViewKeys"
+    );
     assert_ne!(u_target.view, u_test.view, "Target and Test units must have distinct ViewKeys");
     assert_ne!(u_macro.view, u_test.view, "Macro and Test units must have distinct ViewKeys");
-    assert_ne!(u_dup0.view, u_dup1.view, "residual MemberView collision must be disambiguated by crate key");
+    assert_ne!(
+        u_dup0.view, u_dup1.view,
+        "residual MemberView collision must be disambiguated by crate key"
+    );
 
     // 2. Plan rows under `Full` for `blaze-int`'s three units and verify `workspace_of` resolves all three.
     let rust = blaze_drive::Locate::File { edition: 2 };
@@ -1657,7 +2310,11 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
 
     let mk_held = |r0: Name, r1: Name, r2: Name| {
         let mut entries = std::vec::Vec::new();
-        for (n, p) in [(Name::units(), part(pkg, source)), (pkg, part(lib_rs, rust)), (lib_rs, part(body, source))] {
+        for (n, p) in [
+            (Name::units(), part(pkg, source)),
+            (pkg, part(lib_rs, rust)),
+            (lib_rs, part(body, source)),
+        ] {
             entries.push((n, [p].into(), None));
         }
         for (r, k) in [(r0, 0x11), (r1, 0x22), (r2, 0x33)] {
@@ -1673,7 +2330,11 @@ fn target_and_macro_side_member_units_get_distinct_views_and_walk_without_clash(
         Err(e) => panic!("expected clean walk: {e}"),
     };
     let rows = rows_of(&walk);
-    assert_eq!(rows.len(), 3, "every holder (Target, Macro, Test) resolves its own body row: {rows:?}");
+    assert_eq!(
+        rows.len(),
+        3,
+        "every holder (Target, Macro, Test) resolves its own body row: {rows:?}"
+    );
     assert_eq!(rows.iter().find(|r| r.item == item(0x11, 1)).map(|r| r.check), Some(row_target));
     assert_eq!(rows.iter().find(|r| r.item == item(0x22, 1)).map(|r| r.check), Some(row_macro));
     assert_eq!(rows.iter().find(|r| r.item == item(0x33, 1)).map(|r| r.check), Some(row_test));
@@ -1752,7 +2413,13 @@ impl<'m, S: crate::store::Sharing> Store<'m> for CountingStore<'_, 'm, '_, S> {
         self.puts.push(key);
         self.inner.put_parts(key, parts)
     }
-    fn put_record(&mut self, key: Key, tag: blaze_keyed::kind::Tag, owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(
+        &mut self,
+        key: Key,
+        tag: blaze_keyed::kind::Tag,
+        owner: &[&[u8]],
+        bytes: &[u8],
+    ) -> Result<blaze_keyed::store::Put, CliError> {
         self.puts.push(key);
         self.inner.put_record(key, tag, owner, bytes)
     }
@@ -1796,12 +2463,19 @@ impl BigCrateAnswer {
         let mut checks = std::vec::Vec::with_capacity(n);
         for i in 0..n {
             let i = i as u64;
-            let chk = Name::new(Kind::BodyCheck, ContentId::of("big crate check", &i.to_le_bytes()));
+            let chk =
+                Name::new(Kind::BodyCheck, ContentId::of("big crate check", &i.to_le_bytes()));
             let it = item(APP, i + 1);
             let key = ContentId::of("big crate key", &i.to_le_bytes());
             checks.push((chk, it, key, Checked::Clean));
         }
-        Self { pkg, lib_rs, checks, scope_out: Ok(Some(ContentId([0xaa; 32]))), body_reads: core::cell::Cell::new(0) }
+        Self {
+            pkg,
+            lib_rs,
+            checks,
+            scope_out: Ok(Some(ContentId([0xaa; 32]))),
+            body_reads: core::cell::Cell::new(0),
+        }
     }
 
     fn edges(&self) -> std::vec::Vec<Edge> {
@@ -1847,7 +2521,11 @@ impl Today for BigCrateAnswer {
 }
 
 impl Answer for BigCrateAnswer {
-    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+    fn open(
+        &mut self,
+        name: Name,
+        seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
         let rust = blaze_drive::Locate::File { edition: 2 };
         let src = blaze_drive::Locate::Source(ContentId([0x40; 32]));
         if name == Name::units() {
@@ -1873,7 +2551,9 @@ impl Answer for BigCrateAnswer {
     ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
         self.body_reads.set(self.body_reads.get() + 1);
         out.clear();
-        let Some((i, &(_, it, key, checked))) = self.checks.iter().enumerate().find(|(_, (c, _, _, _))| *c == check) else {
+        let Some((i, &(_, it, key, checked))) =
+            self.checks.iter().enumerate().find(|(_, (c, _, _, _))| *c == check)
+        else {
             return Ok(None);
         };
         out.extend_covers([it]);
@@ -1897,17 +2577,27 @@ fn refused_workspace_out_cannot_reuse_a_previous_digest() {
     let tc = ToolchainId([7; 32]);
     let scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([APP; 32])));
     let mut answer = BigCrateAnswer::new(0);
-    let previous = RunIds::new(
-        tc, &crates, &tools, &[], &[], &mut answer, None, Most::USUAL, &storage,
-    ).unwrap();
+    let previous =
+        RunIds::new(tc, &crates, &tools, &[], &[], &mut answer, None, Most::USUAL, &storage)
+            .unwrap();
     assert_eq!(previous.today_row(&fact_of(scope)).map(|read| read.digest), Some([0xaa; 32]));
 
     let refusal = LastError::Stage { found: 255 };
     answer.scope_out = Err(refusal.clone());
     let result = RunIds::new(
-        tc, &crates, &tools, &[], &[], &mut answer, Some(&previous), Most::USUAL, &storage,
+        tc,
+        &crates,
+        &tools,
+        &[],
+        &[],
+        &mut answer,
+        Some(&previous),
+        Most::USUAL,
+        &storage,
     );
-    assert!(matches!(&result, Err(RunIdsError::EngineAnswer { name, why }) if *name == scope && *why == refusal));
+    assert!(
+        matches!(&result, Err(RunIdsError::EngineAnswer { name, why }) if *name == scope && *why == refusal)
+    );
     assert!((result).is_err());
 }
 
@@ -1920,9 +2610,16 @@ fn refused_workspace_out_cannot_reuse_a_previous_digest() {
 fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mounts() {
     let storage = RunIdsStorage::default();
     let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
-    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(
+        dir.path().to_str().expect("utf-8 home"),
+    )))
+    .expect("home");
     let lent = home
-        .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 71 }, std::alloc::Global)
+        .open_store(
+            &blaze_cas::plain::Settings::default(),
+            crate::store::Facts { boot: Some(1), nonce: 71 },
+            std::alloc::Global,
+        )
         .expect("open store");
     let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0).expect("command store");
 
@@ -1941,10 +2638,24 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
     };
 
     let base_ids = RunIds::new_with_page_bits(
-        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
-    ).unwrap();
+        tc,
+        &crates,
+        None,
+        &tools,
+        &bodies,
+        &edges,
+        &mut ans,
+        None,
+        page_bits,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
     let total_shards = base_ids.shard_dir().len();
-    assert!(total_shards > 128, "single 512-body crate must split across >128 radix shards, got {total_shards}");
+    assert!(
+        total_shards > 128,
+        "single 512-body crate must split across >128 radix shards, got {total_shards}"
+    );
     let cert1 = Key(ContentId([0x11; 32]));
     base_ids.put(&mut cmd_store, cert1, &tools).unwrap();
     cmd_store.commit_puts().expect("commit v1");
@@ -1952,10 +2663,10 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
 
     // Lazy read over committed snapshot mounts 0 shards up front, and `crate_bodies_digest` mounts 0 shards!
     let read_storage = RunIdsStorage::default();
-    let prev_ids = RunIds::from_record_with_snapshot(
-        &mut cmd_store, &snap, cert1, tc, &tools, &read_storage,
-    ).unwrap()
-    .expect("v1 manifest exists");
+    let prev_ids =
+        RunIds::from_record_with_snapshot(&mut cmd_store, &snap, cert1, tc, &tools, &read_storage)
+            .unwrap()
+            .expect("v1 manifest exists");
     assert_eq!(prev_ids.mounted_shard_count(), 0, "lazy read must mount 0 shards up front");
     let base_digest = prev_ids.crate_bodies_digest([APP; 8]).expect("manifest has APP digest");
     assert_eq!(prev_ids.mounted_shard_count(), 0, "crate_bodies_digest must mount 0 shards");
@@ -1971,11 +2682,27 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
 
     let read_storage = RunIdsStorage::default();
     let delta_ids = RunIds::build_sharded_delta(
-        tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, &read_storage,
-    ).unwrap();
+        tc,
+        &crates,
+        None,
+        &tools,
+        &[unit],
+        WalkFrom::Workspace,
+        &mut ans,
+        &prev_ids,
+        &oracle,
+        Some(&snap),
+        Most::USUAL,
+        &read_storage,
+    )
+    .unwrap();
     assert_eq!(ans.body_reads.get(), 1, "only the 1 edited BodyCheck is queried");
     assert_eq!(delta_ids.dirty_shard_count(), 1, "1-body edit marks EXACTLY 1 radix shard dirty");
-    assert_eq!(delta_ids.mounted_shard_count(), 1, "reused clean shards remain unmounted in delta_ids");
+    assert_eq!(
+        delta_ids.mounted_shard_count(),
+        1,
+        "reused clean shards remain unmounted in delta_ids"
+    );
     assert!(
         prev_ids.mounted_shard_count() < total_shards / 4,
         "Bloom page_mask must skip >75% of shards without mounting (mounted {} of {total_shards})",
@@ -1984,21 +2711,55 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
 
     // `put` writes ONLY the 1 dirty `BZRC` shard + 1 thin `BZRM` manifest + `index_beside` of ALL shards!
     let cert2 = Key(ContentId([0x22; 32]));
-    let mut counting = CountingStore { inner: &mut cmd_store, puts: std::vec::Vec::new(), beside_calls: std::vec::Vec::new() };
+    let mut counting = CountingStore {
+        inner: &mut cmd_store,
+        puts: std::vec::Vec::new(),
+        beside_calls: std::vec::Vec::new(),
+    };
     delta_ids.put(&mut counting, cert2, &tools).unwrap();
     assert_eq!(counting.puts.len(), 2, "put writes ONLY 1 dirty BZRC shard + 1 thin BZRM manifest");
     assert_eq!(counting.beside_calls.len(), 1, "index_beside written once");
-    assert_eq!(counting.beside_calls[0].1, total_shards, "index_beside keeps ALL shards (dirty + reused)");
+    assert_eq!(
+        counting.beside_calls[0].1, total_shards,
+        "index_beside keeps ALL shards (dirty + reused)"
+    );
 
     // Fresh build must be 100% byte-identical (manifest + all shards + crate_bodies_digest)!
     let fresh_bodies = ans.workspace_bodies();
     let fresh_ids = RunIds::new_with_page_bits(
-        tc, &crates, None, &tools, &fresh_bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
-    ).unwrap();
-    assert_eq!(delta_ids.crate_bodies_digest([APP; 8]), fresh_ids.crate_bodies_digest([APP; 8]), "incremental additive crate_bodies_digest matches fresh");
-    assert_ne!(delta_ids.crate_bodies_digest([APP; 8]), Some(base_digest), "crate_bodies_digest reflects edited body");
-    assert_eq!(delta_ids.write_manifest().as_slice(), fresh_ids.write_manifest().as_slice(), "external BZRM manifest byte-identical to fresh");
-    assert_eq!(delta_ids.write().as_slice(), fresh_ids.write().as_slice(), "bundled BZRM+BZRC byte-identical to fresh");
+        tc,
+        &crates,
+        None,
+        &tools,
+        &fresh_bodies,
+        &edges,
+        &mut ans,
+        None,
+        page_bits,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
+    assert_eq!(
+        delta_ids.crate_bodies_digest([APP; 8]),
+        fresh_ids.crate_bodies_digest([APP; 8]),
+        "incremental additive crate_bodies_digest matches fresh"
+    );
+    assert_ne!(
+        delta_ids.crate_bodies_digest([APP; 8]),
+        Some(base_digest),
+        "crate_bodies_digest reflects edited body"
+    );
+    assert_eq!(
+        delta_ids.write_manifest().as_slice(),
+        fresh_ids.write_manifest().as_slice(),
+        "external BZRM manifest byte-identical to fresh"
+    );
+    assert_eq!(
+        delta_ids.write().as_slice(),
+        fresh_ids.write().as_slice(),
+        "bundled BZRM+BZRC byte-identical to fresh"
+    );
 }
 
 /// Decoupling the `UnitGraph` cliff: when `!reuse.unit_graph_unchanged()` (e.g., a locked dep's
@@ -2008,9 +2769,16 @@ fn sharded_single_large_crate_one_edit_writes_one_shard_and_zero_unchanged_mount
 fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards() {
     let storage = RunIdsStorage::default();
     let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
-    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(
+        dir.path().to_str().expect("utf-8 home"),
+    )))
+    .expect("home");
     let lent = home
-        .open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 72 }, std::alloc::Global)
+        .open_store(
+            &blaze_cas::plain::Settings::default(),
+            crate::store::Facts { boot: Some(1), nonce: 72 },
+            std::alloc::Global,
+        )
         .expect("open store");
     let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0).expect("command store");
 
@@ -2029,17 +2797,28 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
 
     let base_crates = table([1; 32]);
     let base_ids = RunIds::new_with_page_bits(
-        tc, &base_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
-    ).unwrap();
+        tc,
+        &base_crates,
+        None,
+        &tools,
+        &bodies,
+        &edges,
+        &mut ans,
+        None,
+        page_bits,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
     let cert1 = Key(ContentId([0x31; 32]));
     base_ids.put(&mut cmd_store, cert1, &tools).unwrap();
     cmd_store.commit_puts().expect("commit");
     let snap = cmd_store.snapshot().expect("snapshot").expect("some snapshot");
     let read_storage = RunIdsStorage::default();
-    let prev_ids = RunIds::from_record_with_snapshot(
-        &mut cmd_store, &snap, cert1, tc, &tools, &read_storage,
-    ).unwrap()
-    .expect("prev");
+    let prev_ids =
+        RunIds::from_record_with_snapshot(&mut cmd_store, &snap, cert1, tc, &tools, &read_storage)
+            .unwrap()
+            .expect("prev");
 
     // Locked dep `DEP_A` pack files moved -> `UnitGraph` changed (`unit_graph_unchanged = false`),
     // 0 workspace edits (`changed = &[]`).
@@ -2048,10 +2827,26 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
     ans.body_reads.set(0);
     let read_storage = RunIdsStorage::default();
     let delta_ids = RunIds::build_sharded_delta(
-        tc, &moved_crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev_ids, &oracle, Some(&snap), Most::USUAL, &read_storage,
-    ).unwrap();
+        tc,
+        &moved_crates,
+        None,
+        &tools,
+        &[unit],
+        WalkFrom::Workspace,
+        &mut ans,
+        &prev_ids,
+        &oracle,
+        Some(&snap),
+        Most::USUAL,
+        &read_storage,
+    )
+    .unwrap();
     assert_eq!(ans.body_reads.get(), 0, "0 workspace BodyChecks queried");
-    assert_eq!(prev_ids.mounted_shard_count(), 0, "0 workspace shards mounted when UnitGraph changed");
+    assert_eq!(
+        prev_ids.mounted_shard_count(),
+        0,
+        "0 workspace shards mounted when UnitGraph changed"
+    );
     assert_eq!(delta_ids.dirty_shard_count(), 0, "0 workspace shards marked dirty");
     assert_eq!(delta_ids.mounted_shard_count(), 0, "0 workspace shards mounted in delta");
     assert_ne!(
@@ -2060,9 +2855,24 @@ fn sharded_delta_decouples_unit_graph_change_without_remounting_workspace_shards
         "locked dep closure digest updated when UnitGraph changed",
     );
     let fresh_ids = RunIds::new_with_page_bits(
-        tc, &moved_crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
-    ).unwrap();
-    assert_eq!(delta_ids.write().as_slice(), fresh_ids.write().as_slice(), "UnitGraph-changed delta byte-identical to fresh");
+        tc,
+        &moved_crates,
+        None,
+        &tools,
+        &bodies,
+        &edges,
+        &mut ans,
+        None,
+        page_bits,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
+    assert_eq!(
+        delta_ids.write().as_slice(),
+        fresh_ids.write().as_slice(),
+        "UnitGraph-changed delta byte-identical to fresh"
+    );
 }
 
 /// Corruption, tamper, bucket-mismatch, unsorted-shard, missing-shard, and external-without-snapshot
@@ -2075,7 +2885,10 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     // 1. External manifest (`flags = 0`, `n_shards > 0`) passed to `RunIds::read` is refused.
     let ext = built.write_manifest().to_vec();
     assert!(
-        matches!(RunIds::read(&ext, &RunIdsStorage::default()), Err(TableError::ExternalShardsNeedSnapshot)),
+        matches!(
+            RunIds::read(&ext, &RunIdsStorage::default()),
+            Err(TableError::ExternalShardsNeedSnapshot)
+        ),
         "external BZRM without StoreSnapshot must fail closed"
     );
 
@@ -2086,13 +2899,19 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     let mut bad_magic = bundled.clone();
     bad_magic[shard_start] ^= 0xff;
     reseal_shard_key(&mut bad_magic, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&bad_magic, &RunIdsStorage::default()), Err(TableError::ShardHeader { .. })));
+    assert!(matches!(
+        RunIds::read(&bad_magic, &RunIdsStorage::default()),
+        Err(TableError::ShardHeader { .. })
+    ));
 
     // 3. Wrong BZRC bucket byte (with resealed digest) -> ShardHeader.
     let mut bad_bucket = bundled.clone();
     bad_bucket[shard_start + 8] ^= 1;
     reseal_shard_key(&mut bad_bucket, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&bad_bucket, &RunIdsStorage::default()), Err(TableError::ShardHeader { .. })));
+    assert!(matches!(
+        RunIds::read(&bad_bucket, &RunIdsStorage::default()),
+        Err(TableError::ShardHeader { .. })
+    ));
 
     // 4. Body row whose ItemKey hashes to a different radix bucket -> ShardBucketMismatch.
     let mut wrong_row_bucket = bundled.clone();
@@ -2104,7 +2923,10 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     wrong_row_bucket[shard_start + SHARD_HEADER..shard_start + SHARD_HEADER + 16]
         .copy_from_slice(&item(APP, alt_low).0.to_be_bytes());
     reseal_shard_key(&mut wrong_row_bucket, dir_start, shard_start, shard_len);
-    assert!(matches!(RunIds::read(&wrong_row_bucket, &RunIdsStorage::default()), Err(TableError::ShardBucketMismatch { .. })));
+    assert!(matches!(
+        RunIds::read(&wrong_row_bucket, &RunIdsStorage::default()),
+        Err(TableError::ShardBucketMismatch { .. })
+    ));
 
     // 5. Unsorted body rows inside one BZRC shard -> Unsorted("body rows").
     let target_bucket = body_bucket(item(APP, 1));
@@ -2113,10 +2935,31 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
         second_low += 1;
     }
     let two_bodies = [
-        WorkspaceBody { item: item(APP, 1), check: Name::new(Kind::BodyCheck, ContentId([1; 32])), text: ContentId([1; 32]), file: Name::file(b"a.rs") },
-        WorkspaceBody { item: item(APP, second_low), check: Name::new(Kind::BodyCheck, ContentId([2; 32])), text: ContentId([2; 32]), file: Name::file(b"a.rs") },
+        WorkspaceBody {
+            item: item(APP, 1),
+            check: Name::new(Kind::BodyCheck, ContentId([1; 32])),
+            text: ContentId([1; 32]),
+            file: Name::file(b"a.rs"),
+        },
+        WorkspaceBody {
+            item: item(APP, second_low),
+            check: Name::new(Kind::BodyCheck, ContentId([2; 32])),
+            text: ContentId([2; 32]),
+            file: Name::file(b"a.rs"),
+        },
     ];
-    let two_ids = RunIds::new(ToolchainId([7; 32]), &table([1; 32]), &tools(), &two_bodies, &[], &mut Cleanly, None, Most::USUAL, &storage).unwrap();
+    let two_ids = RunIds::new(
+        ToolchainId([7; 32]),
+        &table([1; 32]),
+        &tools(),
+        &two_bodies,
+        &[],
+        &mut Cleanly,
+        None,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
     let mut two_bytes = two_ids.write().to_vec();
     let (d2, s2, l2) = bundled_first_body_shard(&two_bytes);
     let r0_start = s2 + SHARD_HEADER;
@@ -2126,12 +2969,24 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     two_bytes[r0_start..r0_start + BODY_ROW].copy_from_slice(&row1);
     two_bytes[r1_start..r1_start + BODY_ROW].copy_from_slice(&row0);
     reseal_shard_key(&mut two_bytes, d2, s2, l2);
-    assert!(matches!(RunIds::read(&two_bytes, &RunIdsStorage::default()), Err(TableError::Unsorted { what: "body rows", at: 1 })));
+    assert!(matches!(
+        RunIds::read(&two_bytes, &RunIdsStorage::default()),
+        Err(TableError::Unsorted { what: "body rows", at: 1 })
+    ));
 
     // 6. Missing shard in StoreSnapshot -> MissingShard on lazy mount.
     let dir = tempfile::Builder::new().tempdir_in(".").expect("home");
-    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(dir.path().to_str().expect("utf-8 home")))).expect("home");
-    let lent = home.open_store(&blaze_cas::plain::Settings::default(), crate::store::Facts { boot: Some(1), nonce: 73 }, std::alloc::Global).expect("open");
+    let home = crate::store::Home::of(Some(crate::store::HomeRoot::UserHome(
+        dir.path().to_str().expect("utf-8 home"),
+    )))
+    .expect("home");
+    let lent = home
+        .open_store(
+            &blaze_cas::plain::Settings::default(),
+            crate::store::Facts { boot: Some(1), nonce: 73 },
+            std::alloc::Global,
+        )
+        .expect("open");
     let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0).expect("store");
     let manifest_key = table_key(Key(ContentId([0x44; 32])), ToolchainId([7; 32]), &tools());
     // Put ONLY the external manifest, intentionally omitting the BZRC shard!
@@ -2140,7 +2995,10 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
     let snap = cmd_store.snapshot().expect("snap").expect("some");
     let read_storage = RunIdsStorage::default();
     let loaded = RunIds::read_with_snapshot(&ext, &snap, &read_storage).unwrap();
-    assert!(matches!(loaded.verify_all_shards(), Err(TableError::MissingShard { .. })), "missing shard refused on lazy mount");
+    assert!(
+        matches!(loaded.verify_all_shards(), Err(TableError::MissingShard { .. })),
+        "missing shard refused on lazy mount"
+    );
 }
 
 /// GC reachability under `Liveness::Reached`: both `roots::keep_program` (via `today.tables`
@@ -2150,17 +3008,17 @@ fn sharded_corruption_tamper_and_external_refusal_are_typed_errors() {
 #[test]
 fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     let storage = RunIdsStorage::default();
-    use blaze_cas::Key as CasKey;
-    use blaze_cas::plain::{Liveness, Settings};
-    use blaze_cas::storage::StoreIo as Sim;
     use crate::start_list::{Certificate, ListName, Today as ListToday};
     use crate::store::plain_place::{Facts, config, open};
     use crate::store::roots::{keep_program, keep_run_ids_anchor};
-
+    use blaze_cas::Key as CasKey;
+    use blaze_cas::plain::{Liveness, Settings};
+    use blaze_cas::storage::StoreIo as Sim;
 
     let sim = Sim::simulated(74);
     let dir = blaze_core::FileName::new("gc_store").expect("dir");
-    let mut cfg = config(dir, &Settings::default(), Facts { boot: Some(1), nonce: 7400 }, std::alloc::Global);
+    let mut cfg =
+        config(dir, &Settings::default(), Facts { boot: Some(1), nonce: 7400 }, std::alloc::Global);
     cfg.liveness = Liveness::Reached;
     let lent = open(sim, cfg, std::alloc::Global).expect("open reached store");
     let mut cmd_store = crate::store::CommandStore::new(&lent, false, 0).expect("cmd store");
@@ -2181,8 +3039,19 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
 
     // 1. Put v1 sharded RunIds + commit + root via `keep_program` (today.tables[0]).
     let v1 = RunIds::new_with_page_bits(
-        tc, &crates, None, &tools, &bodies, &edges, &mut ans, None, page_bits, Most::USUAL, &storage,
-    ).unwrap();
+        tc,
+        &crates,
+        None,
+        &tools,
+        &bodies,
+        &edges,
+        &mut ans,
+        None,
+        page_bits,
+        Most::USUAL,
+        &storage,
+    )
+    .unwrap();
     let cert1 = Key(ContentId([0x51; 32]));
     let table1 = table_key(cert1, tc, &tools);
     v1.put(&mut cmd_store, cert1, &tools).unwrap();
@@ -2210,21 +3079,44 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     {
         let snap1 = cmd_store.snapshot().expect("snap1").expect("some");
         let read_storage = RunIdsStorage::default();
-        let prev = RunIds::from_record_with_snapshot(&mut cmd_store, &snap1, cert1, tc, &tools, &read_storage).unwrap().expect("prev");
+        let prev = RunIds::from_record_with_snapshot(
+            &mut cmd_store,
+            &snap1,
+            cert1,
+            tc,
+            &tools,
+            &read_storage,
+        )
+        .unwrap()
+        .expect("prev");
         let edited = ans.checks[0].0;
         ans.checks[0].2 = ContentId([0xee; 32]);
         let changed = [edited];
         let oracle = ShardedTestOracle { changed: &changed, page_bits, unit_graph_unchanged: true };
         let v2 = RunIds::build_sharded_delta(
-            tc, &crates, None, &tools, &[unit], WalkFrom::Workspace, &mut ans, &prev, &oracle, Some(&snap1), Most::USUAL, &read_storage,
-        ).unwrap();
+            tc,
+            &crates,
+            None,
+            &tools,
+            &[unit],
+            WalkFrom::Workspace,
+            &mut ans,
+            &prev,
+            &oracle,
+            Some(&snap1),
+            Most::USUAL,
+            &read_storage,
+        )
+        .unwrap();
         assert_eq!(v2.dirty_shard_count(), 1);
         let table2 = table_key(cert2, tc, &tools);
         v2.put(&mut cmd_store, cert2, &tools).unwrap();
         let anchor_key = CasKey(ContentId([0x62; 32]));
         cmd_store.put(Key(anchor_key.0), b"anchor").expect("put anchor");
         cmd_store.commit_puts().expect("commit v2");
-        let _ = keep_run_ids_anchor(&lent, CasKey(ContentId([0x63; 32])), anchor_key, CasKey(table2.0)).expect("keep_run_ids_anchor v2");
+        let _ =
+            keep_run_ids_anchor(&lent, CasKey(ContentId([0x63; 32])), anchor_key, CasKey(table2.0))
+                .expect("keep_run_ids_anchor v2");
         lent.commit().expect("commit roots");
     }
 
@@ -2234,12 +3126,33 @@ fn sharded_run_ids_reused_shards_survive_liveness_reached_gc() {
     // 4. Verify BOTH v1 (via `keep_program`) and v2 (via `keep_run_ids_anchor`) mount ALL shards cleanly!
     let snap_after = cmd_store.snapshot().expect("snap after").expect("some");
     let read_storage = RunIdsStorage::default();
-    let v1_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert1, tc, &tools, &read_storage).unwrap().expect("v1 survived GC");
+    let v1_after = RunIds::from_record_with_snapshot(
+        &mut cmd_store,
+        &snap_after,
+        cert1,
+        tc,
+        &tools,
+        &read_storage,
+    )
+    .unwrap()
+    .expect("v1 survived GC");
     v1_after.verify_all_shards().unwrap();
-    let v2_after = RunIds::from_record_with_snapshot(&mut cmd_store, &snap_after, cert2, tc, &tools, &read_storage).unwrap().expect("v2 survived GC");
+    let v2_after = RunIds::from_record_with_snapshot(
+        &mut cmd_store,
+        &snap_after,
+        cert2,
+        tc,
+        &tools,
+        &read_storage,
+    )
+    .unwrap()
+    .expect("v2 survived GC");
     v2_after.verify_all_shards().unwrap();
     assert_eq!(v2_after.body(ans.checks[0].1).expect("edited body").key, ContentId([0xee; 32]));
 
     // 5. Planted control: unrooted segment record WAS swept by `Liveness::Reached`.
-    assert!(snap_after.get(unrooted_key).expect("get unrooted").is_none(), "control: unrooted record swept by Liveness::Reached");
+    assert!(
+        snap_after.get(unrooted_key).expect("get unrooted").is_none(),
+        "control: unrooted record swept by Liveness::Reached"
+    );
 }

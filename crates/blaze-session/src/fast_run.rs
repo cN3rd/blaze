@@ -1,13 +1,12 @@
 //! Map fast-run setup failures at the CLI boundary.
 
+use crate::CliError;
 use crate::fast_run_core::FastRunError;
 pub(crate) use crate::fast_run_core::{
-    DirtySlotPatchOutcome, DirtySlotPatchStatus, FastRunEligibility,
-    FastRunExecution, FastRunGate, FastRunMode, FastRunPolicy, FastRunProgramFacts,
-    InprocIneligibleReason, StageBProgram, is_pure_or_sandboxed_inproc_eligible,
-    try_patch_dirty_code_records,
+    DirtySlotPatchOutcome, DirtySlotPatchStatus, FastRunEligibility, FastRunExecution, FastRunGate,
+    FastRunMode, FastRunPolicy, FastRunProgramFacts, InprocIneligibleReason, StageBProgram,
+    is_pure_or_sandboxed_inproc_eligible, try_patch_dirty_code_records,
 };
-use crate::CliError;
 
 impl From<FastRunError> for CliError {
     fn from(error: FastRunError) -> Self {

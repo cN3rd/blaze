@@ -119,8 +119,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if expr_count > MOST_PROMOTION_EXPRS {
             return Err(CheckError::Limit(Limit::Table).into());
         }
-        let bound = expr_count.saturating_add(self.body.pats.len())
-            .saturating_add(self.body.stmts.len()).saturating_add(1);
+        let bound = expr_count
+            .saturating_add(self.body.pats.len())
+            .saturating_add(self.body.stmts.len())
+            .saturating_add(1);
         // Precompute each expression's first adjustment, deref/capture flags, and last recorded
         // def in O(exprs + adjusts + defs + captures): a leading shared non-raw autoref
         // (`AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. }` with no leading derefs, e.g.
@@ -129,7 +131,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut first_adjust = alloc::vec::Vec::<Option<AdjustKind>>::new();
         let mut expr_flags = alloc::vec::Vec::<u8>::new();
         let mut expr_def = alloc::vec::Vec::<Option<Def>>::new();
-        { 
+        {
             crate::error::resize(&mut first_adjust, expr_count, None).map_err(table_alloc)?;
             crate::error::resize(&mut expr_flags, expr_count, 0).map_err(table_alloc)?;
             crate::error::resize(&mut expr_def, expr_count, None).map_err(table_alloc)?;
@@ -210,36 +212,79 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             }
                         }
                     }
-                    Expr::Index { base, .. } => match ctx.first_adjust.get(x.ix()).copied().flatten() {
-                        Some(AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. })
-                            if self.promotable_index_base(x, base, &mut ctx)? =>
-                        {
-                            found.push(x);
+                    Expr::Index { base, .. } => {
+                        match ctx.first_adjust.get(x.ix()).copied().flatten() {
+                            Some(AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. })
+                                if self.promotable_index_base(x, base, &mut ctx)? =>
+                            {
+                                found.push(x);
+                            }
+                            Some(AdjustKind::Borrow { mutbl: Mutbl::Mut, raw: false, .. })
+                                if self.promotable_mut_empty_array(base, &mut ctx)? =>
+                            {
+                                found.push(x);
+                            }
+                            None
+                            | Some(
+                                AdjustKind::Borrow { .. }
+                                | AdjustKind::Deref { .. }
+                                | AdjustKind::NeverToAny
+                                | AdjustKind::ReifyFnPointer
+                                | AdjustKind::ClosureFnPointer
+                                | AdjustKind::UnsafeFnPointer
+                                | AdjustKind::MutToConstPointer
+                                | AdjustKind::Unsize
+                                | AdjustKind::UnionInject { .. }
+                                | AdjustKind::UnionWiden
+                                | AdjustKind::RecordProject
+                                | AdjustKind::UniformityWiden,
+                            ) => {}
                         }
-                        Some(AdjustKind::Borrow { mutbl: Mutbl::Mut, raw: false, .. })
-                            if self.promotable_mut_empty_array(base, &mut ctx)? =>
-                        {
-                            found.push(x);
-                        }
-                        None | Some(AdjustKind::Borrow { .. } | AdjustKind::Deref { .. }
-                            | AdjustKind::NeverToAny | AdjustKind::ReifyFnPointer
-                                | AdjustKind::ClosureFnPointer | AdjustKind::UnsafeFnPointer
-                                | AdjustKind::MutToConstPointer | AdjustKind::Unsize
-                                | AdjustKind::UnionInject { .. } | AdjustKind::UnionWiden
-                                | AdjustKind::RecordProject | AdjustKind::UniformityWiden) => {}
-                    },
-                    Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..)
-                    | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-                    | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-                    | Expr::Become { .. } | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Field { .. }
-                    | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. }
-                    | Expr::AssignOp { .. } | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. }
-                    | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. } | Expr::Closure { .. }
-                    | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                    | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                    | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => match ctx.first_adjust.get(x.ix()).copied().flatten() {
+                    }
+                    Expr::Missing
+                    | Expr::Lit(..)
+                    | Expr::Local(..)
+                    | Expr::Path(..)
+                    | Expr::Paren(..)
+                    | Expr::Block { .. }
+                    | Expr::If { .. }
+                    | Expr::Let { .. }
+                    | Expr::Match { .. }
+                    | Expr::Loop { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Return { .. }
+                    | Expr::Become { .. }
+                    | Expr::Call { .. }
+                    | Expr::MethodCall { .. }
+                    | Expr::Field { .. }
+                    | Expr::TupleField { .. }
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+                    | Expr::Assign { .. }
+                    | Expr::AssignOp { .. }
+                    | Expr::Cast { .. }
+                    | Expr::Tuple { .. }
+                    | Expr::Array { .. }
+                    | Expr::Repeat { .. }
+                    | Expr::Struct { .. }
+                    | Expr::Record { .. }
+                    | Expr::Closure { .. }
+                    | Expr::FormatArgs { .. }
+                    | Expr::Await(..)
+                    | Expr::Do(..)
+                    | Expr::Defer(..)
+                    | Expr::AsyncBlock { .. }
+                    | Expr::Underscore
+                    | Expr::OffsetOf { .. }
+                    | Expr::RawRef { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::ConstBlock { .. }
+                    | Expr::Asm { .. } => match ctx.first_adjust.get(x.ix()).copied().flatten() {
                         Some(AdjustKind::Borrow { mutbl: Mutbl::Not, raw: false, .. }) => {
-                            if self.expr_ty.get(x.ix()).is_some() && self.promotable_value(x, &mut ctx)? {
+                            if self.expr_ty.get(x.ix()).is_some()
+                                && self.promotable_value(x, &mut ctx)?
+                            {
                                 found.push(x);
                             }
                         }
@@ -257,20 +302,30 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                                 }
                             }
                         }
-                        None | Some(AdjustKind::Borrow { raw: true, .. }
+                        None
+                        | Some(
+                            AdjustKind::Borrow { raw: true, .. }
                             | AdjustKind::Deref { overloaded: None | Some(Mutbl::Mut) }
-                            | AdjustKind::NeverToAny | AdjustKind::ReifyFnPointer
-                                | AdjustKind::ClosureFnPointer | AdjustKind::UnsafeFnPointer
-                                | AdjustKind::MutToConstPointer | AdjustKind::Unsize
-                                | AdjustKind::UnionInject { .. } | AdjustKind::UnionWiden
-                                | AdjustKind::RecordProject | AdjustKind::UniformityWiden) => {}
+                            | AdjustKind::NeverToAny
+                            | AdjustKind::ReifyFnPointer
+                            | AdjustKind::ClosureFnPointer
+                            | AdjustKind::UnsafeFnPointer
+                            | AdjustKind::MutToConstPointer
+                            | AdjustKind::Unsize
+                            | AdjustKind::UnionInject { .. }
+                            | AdjustKind::UnionWiden
+                            | AdjustKind::RecordProject
+                            | AdjustKind::UniformityWiden,
+                        ) => {}
                     },
                 }
             }
             kids.clear();
             pats.clear();
             self.expr_children(x, &mut kids, &mut pats)?;
-            if kids.len().saturating_add(work.len()) > bound.saturating_sub(steps).min(MOST_PROMOTION_EXPRS) {
+            if kids.len().saturating_add(work.len())
+                > bound.saturating_sub(steps).min(MOST_PROMOTION_EXPRS)
+            {
                 return Err(CheckError::Limit(Limit::Steps).into());
             }
             for &k in kids.iter() {
@@ -283,7 +338,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         Ok(())
     }
 
-    fn promote_lang_items(&mut self, ctx: &mut PromoteCtx<'_>) -> Result<(Option<ItemKey>, Option<ItemKey>, Option<ItemKey>), Stop> {
+    fn promote_lang_items(
+        &mut self,
+        ctx: &mut PromoteCtx<'_>,
+    ) -> Result<(Option<ItemKey>, Option<ItemKey>, Option<ItemKey>), Stop> {
         let freeze = match ctx.freeze {
             Some(v) => v,
             None => {
@@ -332,7 +390,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             return Ok(false);
         };
         let bt = self.ty.resolve(bt)?;
-        if matches!(self.view(bt), TyView::Ref(..) | TyView::Ptr(..) | TyView::Slice(_) | TyView::Str) {
+        if matches!(
+            self.view(bt),
+            TyView::Ref(..) | TyView::Ptr(..) | TyView::Slice(_) | TyView::Str
+        ) {
             return Ok(false);
         }
         self.promotable_value(base, ctx)
@@ -341,7 +402,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether `op` is a promotable zero-length array `[T; 0]` (e.g. `&mut []`, `[].iter_mut()`,
     /// `[0u8; 0].iter_mut()`). Rust's rvalue static promotion promotes `&mut` borrows only for
     /// empty arrays, which have zero size, no interior mutability, and no drop glue.
-    fn promotable_mut_empty_array(&mut self, op: ExprId, ctx: &mut PromoteCtx<'_>) -> Result<bool, Stop> {
+    fn promotable_mut_empty_array(
+        &mut self,
+        op: ExprId,
+        ctx: &mut PromoteCtx<'_>,
+    ) -> Result<bool, Stop> {
         let Some(&ty) = self.expr_ty.get(op.ix()) else {
             return Ok(false);
         };
@@ -420,9 +485,17 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             return Ok(false);
                         }
                     }
-                    None | Some(Def::Ctor { kind: CtorKind::Braces, .. }
-                        | Def::Static(..) | Def::Adt(..) | Def::Trait(..) | Def::TyParam(..) | Def::Prim(..)
-                        | Def::SelfTy | Def::Alias(..)) => return Ok(false),
+                    None
+                    | Some(
+                        Def::Ctor { kind: CtorKind::Braces, .. }
+                        | Def::Static(..)
+                        | Def::Adt(..)
+                        | Def::Trait(..)
+                        | Def::TyParam(..)
+                        | Def::Prim(..)
+                        | Def::SelfTy
+                        | Def::Alias(..),
+                    ) => return Ok(false),
                 },
                 Expr::Field { base, .. } | Expr::TupleField { base, .. } => {
                     if ctx.has_deref(base) {
@@ -498,7 +571,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                                 let variant = if adt.kind == AdtKind::Struct {
                                     0u32
                                 } else {
-                                    let Some(Def::Ctor { adt: ak, variant, .. }) = ctx.def_of(x) else {
+                                    let Some(Def::Ctor { adt: ak, variant, .. }) = ctx.def_of(x)
+                                    else {
                                         return Ok(false);
                                     };
                                     if ak != k {
@@ -510,7 +584,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                                 let Some(v) = adt.variants.get(index) else {
                                     return Ok(false);
                                 };
-                                if inits.len() < adt.checked_fields(v)?.len() && !self.freeze_without_drop(t, ctx)? {
+                                if inits.len() < adt.checked_fields(v)?.len()
+                                    && !self.freeze_without_drop(t, ctx)?
+                                {
                                     return Ok(false);
                                 }
                             }
@@ -525,7 +601,7 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     if children.len() > remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
                 }
                 Expr::Repeat { elem, .. } => work.push(elem),
                 Expr::Closure { is_async: false, .. } => {
@@ -568,17 +644,44 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     if children.len() > remaining {
                         return Err(CheckError::Limit(Limit::Steps).into());
                     }
-                    ({  crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
+                    ({ crate::error::extend(&mut work, children) }).map_err(table_alloc)?;
                 }
-                Expr::Ref { mutbl: Mutbl::Mut, .. } | Expr::Closure { is_async: true, .. }
-                | Expr::Record { base: crate::body::StructBase::Expr(_) | crate::body::StructBase::Defaults, .. }
-                | Expr::Struct { base: crate::body::StructBase::Expr(_) | crate::body::StructBase::Defaults, .. }
-                | Expr::Missing | Expr::Local(..) | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. }
-                | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. }
-                | Expr::Return { .. } | Expr::Become { .. } | Expr::MethodCall { .. } | Expr::Unary { .. }
-                | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Cast { .. }
-                | Expr::Index { .. } | Expr::FormatArgs { .. } | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..)
-                | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::RawRef { .. } | Expr::OutRef { .. }
+                Expr::Ref { mutbl: Mutbl::Mut, .. }
+                | Expr::Closure { is_async: true, .. }
+                | Expr::Record {
+                    base: crate::body::StructBase::Expr(_) | crate::body::StructBase::Defaults,
+                    ..
+                }
+                | Expr::Struct {
+                    base: crate::body::StructBase::Expr(_) | crate::body::StructBase::Defaults,
+                    ..
+                }
+                | Expr::Missing
+                | Expr::Local(..)
+                | Expr::Block { .. }
+                | Expr::If { .. }
+                | Expr::Let { .. }
+                | Expr::Match { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Cast { .. }
+                | Expr::Index { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
                 | Expr::Asm { .. } => return Ok(false),
             }
         }
@@ -587,7 +690,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Whether `callee` is a path to a tuple ctor or to a fn item carrying
     /// `#[rustc_promotable]`.
-    fn promotable_callee(&mut self, callee: ExprId, ctx: &PromoteCtx<'_>) -> Result<PromotableCallee, Stop> {
+    fn promotable_callee(
+        &mut self,
+        callee: ExprId,
+        ctx: &PromoteCtx<'_>,
+    ) -> Result<PromotableCallee, Stop> {
         let c = self.unparen(callee)?;
         if !matches!(self.body.expr(c)?, Expr::Path(_)) {
             return Ok(PromotableCallee::No);
@@ -628,7 +735,16 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         } else {
             false
         };
-        let _ = { { let table = &mut ctx.adt_drop; let key = k; let value = ans; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
+        let _ = {
+            {
+                let table = &mut ctx.adt_drop;
+                let key = k;
+                let value = ans;
+                let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) };
+                reserved.map(|()| table.insert(key, value))
+            }
+        }
+        .map_err(table_alloc)?;
         Ok(ans)
     }
 
@@ -643,8 +759,22 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if let Some(&cached) = ctx.adt_neg_freeze.get(&k) {
             return Ok(cached);
         }
-        let found = has_adt_marker(&mut self.reads, k, AdtMarker::NegativeFreeze(freeze), HeaderPolicy::Promotion)?;
-        let _ = { { let table = &mut ctx.adt_neg_freeze; let key = k; let value = found; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
+        let found = has_adt_marker(
+            &mut self.reads,
+            k,
+            AdtMarker::NegativeFreeze(freeze),
+            HeaderPolicy::Promotion,
+        )?;
+        let _ = {
+            {
+                let table = &mut ctx.adt_neg_freeze;
+                let key = k;
+                let value = found;
+                let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) };
+                reserved.map(|()| table.insert(key, value))
+            }
+        }
+        .map_err(table_alloc)?;
         Ok(found)
     }
 
@@ -660,11 +790,27 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let (freeze, manually_drop, drop_trait) = self.promote_lang_items(ctx)?;
         let mut work = alloc::vec::Vec::<(Ty, bool)>::new();
         let mut active = alloc::vec::Vec::<Ty>::new();
-        let remember = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>, ty: Ty, answer: bool| -> Result<(), CheckError> {
-            let _ = { { let table = &mut *memo; let key = ty; let value = answer; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
+        let remember = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>,
+                        ty: Ty,
+                        answer: bool|
+         -> Result<(), CheckError> {
+            let _ = {
+                {
+                    let table = &mut *memo;
+                    let key = ty;
+                    let value = answer;
+                    let reserved =
+                        if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.insert(key, value))
+                }
+            }
+            .map_err(table_alloc)?;
             Ok(())
         };
-        let fail = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>, active: &[Ty], t: Ty| -> Result<bool, Stop> {
+        let fail = |memo: &mut Map<Ty, bool, foldhash::fast::FixedState>,
+                    active: &[Ty],
+                    t: Ty|
+         -> Result<bool, Stop> {
             remember(memo, t, false)?;
             for &anc in active {
                 remember(memo, anc, false)?;
@@ -734,10 +880,14 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     work.push((elem, false));
                 }
                 TyView::Adt(k, args) => {
-                    let Some(freeze) = freeze else { return fail(&mut ctx.freeze_memo, &active, t) };
+                    let Some(freeze) = freeze else {
+                        return fail(&mut ctx.freeze_memo, &active, t);
+                    };
                     let one = self.mk_list(&[t])?;
                     let goal = Goal::Trait { trait_: freeze, args: one };
-                    if self.ty.probe_answer(goal, &|_| false, &mut self.reads)?.0 != blaze_solve::Answer::Yes {
+                    if self.ty.probe_answer(goal, &|_| false, &mut self.reads)?.0
+                        != blaze_solve::Answer::Yes
+                    {
                         return fail(&mut ctx.freeze_memo, &active, t);
                     }
                     // core/src/mem/manually_drop.rs: "`ManuallyDrop<T>` ... inhibit[s] the
@@ -750,7 +900,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         return fail(&mut ctx.freeze_memo, &active, t);
                     };
                     if let Some(d) = drop_trait {
-                        if self.ty.may_hold(Goal::Trait { trait_: d, args: one }, &mut self.reads)? {
+                        if self
+                            .ty
+                            .may_hold(Goal::Trait { trait_: d, args: one }, &mut self.reads)?
+                        {
                             return fail(&mut ctx.freeze_memo, &active, t);
                         }
                     }
@@ -769,17 +922,31 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     for f in adt.fields.iter() {
                         // Promotion inspects the field immediately. A deferred projection
                         // (e.g. T::NonZeroInner) would still be an unbound inference variable.
-                        let ft = self.lower(adt.types, f.ty, Lower::NormalizedArgs(args), Cause::Body)?;
+                        let ft =
+                            self.lower(adt.types, f.ty, Lower::NormalizedArgs(args), Cause::Body)?;
                         work.push((ft, false));
                     }
                 }
                 // `&mut T`, parameters, projections, opaques, closures, futures, trait
                 // objects, variables and the error type: not decided here, so not promoted.
-                TyView::Ref(Mutbl::Mut, _) | TyView::OutRef(..) | TyView::Closure(..)
-                | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. } | TyView::Future(..) | TyView::Param(..)
-                | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..) | TyView::Error
-                | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
-                | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..)
+                TyView::Ref(Mutbl::Mut, _)
+                | TyView::OutRef(..)
+                | TyView::Closure(..)
+                | TyView::ClosureOf { .. }
+                | TyView::CoroutineOf { .. }
+                | TyView::Future(..)
+                | TyView::Param(..)
+                | TyView::Alias { .. }
+                | TyView::Opaque(..)
+                | TyView::Infer(..)
+                | TyView::Error
+                | TyView::ConstValue { .. }
+                | TyView::ConstParam(..)
+                | TyView::ConstInfer(..)
+                | TyView::Dynamic(..)
+                | TyView::ExTrait(..)
+                | TyView::ExProj { .. }
+                | TyView::ExAuto(..)
                 | TyView::Foreign(..) => {
                     return fail(&mut ctx.freeze_memo, &active, t);
                 }

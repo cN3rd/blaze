@@ -4,14 +4,13 @@
 //! the old row and an insertion of the new one, even when the impl's Def stays
 //! the same. A query sees its own head (or its numeric family), then blankets.
 
-
 use core::hash::Hash;
 
+use alloc::vec::Vec;
 use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 use indexmap::IndexMap as OrderMap;
 use indexmap::IndexSet as OrderSet;
-use hashbrown::HashSet as Set;
-use alloc::vec::Vec;
 
 use crate::DbspSolveStats;
 use crate::facts::{ImplHeader, ImplPolarity, ImplSet, Question, Read};
@@ -33,11 +32,28 @@ impl SelfHeadKey {
         match self.0 {
             Shape::Int(_) | Shape::Uint(_) => Some(Self(Shape::AnyInt)),
             Shape::Float(_) => Some(Self(Shape::AnyFloat)),
-            Shape::Pat | Shape::Bool | Shape::Char | Shape::Str | Shape::Never
-            | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_) | Shape::Ref(_)
-            | Shape::OutRef | Shape::Ptr(_) | Shape::Array | Shape::Slice | Shape::Adt(_)
-            | Shape::Foreign(_) | Shape::FnDef(_) | Shape::FnPtr(_) | Shape::Closure(_)
-            | Shape::Coroutine(_) | Shape::Dynamic(_) | Shape::AnyInt | Shape::AnyFloat
+            Shape::Pat
+            | Shape::Bool
+            | Shape::Char
+            | Shape::Str
+            | Shape::Never
+            | Shape::Tuple(_)
+            | Shape::Record(..)
+            | Shape::Union(_)
+            | Shape::Ref(_)
+            | Shape::OutRef
+            | Shape::Ptr(_)
+            | Shape::Array
+            | Shape::Slice
+            | Shape::Adt(_)
+            | Shape::Foreign(_)
+            | Shape::FnDef(_)
+            | Shape::FnPtr(_)
+            | Shape::Closure(_)
+            | Shape::Coroutine(_)
+            | Shape::Dynamic(_)
+            | Shape::AnyInt
+            | Shape::AnyFloat
             | Shape::Blanket => None,
         }
     }
@@ -85,7 +101,10 @@ pub struct ImplChange {
 
 impl ImplChange {
     pub fn entry(self) -> ZEntry<ImplKey> {
-        ZEntry { key: ImplKey { trait_id: self.trait_id, head: self.head, row: self.row }, weight: self.weight }
+        ZEntry {
+            key: ImplKey { trait_id: self.trait_id, head: self.head, row: self.row },
+            weight: self.weight,
+        }
     }
 }
 
@@ -107,7 +126,11 @@ pub struct GoalDepChange {
 impl GoalDepChange {
     pub fn entry(self) -> ZEntry<GoalDepKey> {
         ZEntry {
-            key: GoalDepKey { trait_id: self.trait_id, head: self.head, goal_digest: self.goal_digest },
+            key: GoalDepKey {
+                trait_id: self.trait_id,
+                head: self.head,
+                goal_digest: self.goal_digest,
+            },
             weight: self.weight,
         }
     }
@@ -156,7 +179,7 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
         self.weights.iter().map(|(&key, &weight)| ZEntry { key, weight })
     }
 
-    fn set_weight(&mut self, key: K, weight: ZWeight, ) {
+    fn set_weight(&mut self, key: K, weight: ZWeight) {
         if weight == 0 {
             let _ = self.weights.swap_remove(&key);
         } else {
@@ -164,7 +187,7 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
         }
     }
 
-    pub fn add_weight(&mut self, key: K, weight: ZWeight, ) -> Result<(), ZSetError> {
+    pub fn add_weight(&mut self, key: K, weight: ZWeight) -> Result<(), ZSetError> {
         let next = self.weight(&key).checked_add(weight).ok_or(ZSetError::WeightOverflow)?;
         self.set_weight(key, next);
         Ok(())
@@ -172,18 +195,19 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
 
     /// Integrate one consolidated delta in time proportional to its support.
     /// Any unrepresentable result leaves the state unchanged.
-    pub fn integrate(&mut self, delta: &Self, ) -> Result<(), ZSetError> {
+    pub fn integrate(&mut self, delta: &Self) -> Result<(), ZSetError> {
         self.accumulate(delta, 1)
     }
 
-    pub fn subtract(&mut self, other: &Self, ) -> Result<(), ZSetError> {
+    pub fn subtract(&mut self, other: &Self) -> Result<(), ZSetError> {
         self.accumulate(other, -1)
     }
 
-    fn accumulate(&mut self, delta: &Self, sign: i64, ) -> Result<(), ZSetError> {
+    fn accumulate(&mut self, delta: &Self, sign: i64) -> Result<(), ZSetError> {
         for entry in delta.entries() {
             let sum = i64::from(self.weight(&entry.key)) + sign * i64::from(entry.weight);
-            ZWeight::try_from(sum).map_err(|cause| ZSetError::WeightOutOfRange { value: i128::from(sum), cause })?;
+            ZWeight::try_from(sum)
+                .map_err(|cause| ZSetError::WeightOutOfRange { value: i128::from(sum), cause })?;
         }
         for entry in delta.entries() {
             let sum = i64::from(self.weight(&entry.key)) + sign * i64::from(entry.weight);
@@ -194,39 +218,44 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
         Ok(())
     }
 
-    pub fn negate(&self, ) -> Result<Self, ZSetError> {
+    pub fn negate(&self) -> Result<Self, ZSetError> {
         Self::consolidate_wide(self.entries().map(|entry| (entry.key, -i128::from(entry.weight))))
     }
 
-    pub fn differentiate(previous: &Self, current: &Self, ) -> Result<Self, ZSetError> {
+    pub fn differentiate(previous: &Self, current: &Self) -> Result<Self, ZSetError> {
         Self::consolidate_wide(
-            current.entries().map(|entry| (entry.key, i128::from(entry.weight))).chain(
-                previous.entries().map(|entry| (entry.key, -i128::from(entry.weight))),
-            ),
+            current
+                .entries()
+                .map(|entry| (entry.key, i128::from(entry.weight)))
+                .chain(previous.entries().map(|entry| (entry.key, -i128::from(entry.weight)))),
         )
     }
 
-    pub fn consolidate(entries: impl IntoIterator<Item = ZEntry<K>>, ) -> Result<Self, ZSetError> {
-        Self::consolidate_wide(entries.into_iter().map(|entry| (entry.key, i128::from(entry.weight))))
+    pub fn consolidate(entries: impl IntoIterator<Item = ZEntry<K>>) -> Result<Self, ZSetError> {
+        Self::consolidate_wide(
+            entries.into_iter().map(|entry| (entry.key, i128::from(entry.weight))),
+        )
     }
 
-    fn consolidate_wide(
-        entries: impl IntoIterator<Item = (K, i128)>,
-
-) -> Result<Self, ZSetError> {
+    fn consolidate_wide(entries: impl IntoIterator<Item = (K, i128)>) -> Result<Self, ZSetError> {
         // Widen before consolidating so a cancelling batch has the same result
         // in every order, including a batch containing i32::MIN.
         // Narrow and validate in first-seen order, including after a key cancels
         // and reappears. Hash bucket order must never select the reported error.
-        let mut wide = OrderMap::<K, i128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut wide = OrderMap::<K, i128, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         for (key, weight) in entries {
             Self::add_wide(&mut wide, key, weight)?;
         }
         Self::narrow(&wide)
     }
 
-    fn add_wide(wide: &mut OrderMap<K, i128, foldhash::fast::FixedState>, key: K, weight: i128) -> Result<(), ZSetError>
-{
+    fn add_wide(
+        wide: &mut OrderMap<K, i128, foldhash::fast::FixedState>,
+        key: K,
+        weight: i128,
+    ) -> Result<(), ZSetError> {
         if let Some(slot) = wide.get_mut(&key) {
             *slot = slot.checked_add(weight).ok_or(ZSetError::WeightOverflow)?;
         } else {
@@ -235,10 +264,11 @@ impl<K: Copy + Eq + Hash> ZSet<K> {
         Ok(())
     }
 
-    fn narrow(wide: &OrderMap<K, i128, foldhash::fast::FixedState>, ) -> Result<Self, ZSetError> {
+    fn narrow(wide: &OrderMap<K, i128, foldhash::fast::FixedState>) -> Result<Self, ZSetError> {
         let mut result = Self::new();
         for (&key, &weight) in wide.iter() {
-            let narrow = ZWeight::try_from(weight).map_err(|cause| ZSetError::WeightOutOfRange { value: weight, cause })?;
+            let narrow = ZWeight::try_from(weight)
+                .map_err(|cause| ZSetError::WeightOutOfRange { value: weight, cause })?;
             result.set_weight(key, narrow);
         }
         Ok(result)
@@ -255,17 +285,21 @@ pub fn bilinear_join(
     goals: &ZSet<GoalDepKey>,
     impl_delta: &ZSet<ImplKey>,
     goal_delta: &ZSet<GoalDepKey>,
-
 ) -> Result<ZSet<(ImplKey, GoalDepKey)>, ZSetError> {
     // Index each impl under its exact head and optional numeric family. A goal
     // probes its own head and the blanket bucket once each. Work is proportional
     // to the input supports and matching pairs, including for disjoint traits.
-    let mut wide = OrderMap::<(ImplKey, GoalDepKey), i128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut wide = OrderMap::<(ImplKey, GoalDepKey), i128, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     for (left, right) in [(impl_delta, goals), (impls, goal_delta), (impl_delta, goal_delta)] {
         if left.is_empty() || right.is_empty() {
             continue;
         }
-        let mut first = Map::<(TraitId, SelfHeadKey), usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut first =
+            Map::<(TraitId, SelfHeadKey), usize, foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            );
         let mut links = Vec::<(ZEntry<ImplKey>, Option<usize>)>::new();
         for a in left.entries() {
             for head in a.key.head.query_heads() {
@@ -278,10 +312,15 @@ pub fn bilinear_join(
             for head in core::iter::once(b.key.head).chain(blanket) {
                 let mut link = first.get(&(b.key.trait_id, head)).copied();
                 while let Some(i) = link {
-                    let &(a, prev) = links.as_slice().get(i).ok_or(ZSetError::DeltaCountOverflow)?;
+                    let &(a, prev) =
+                        links.as_slice().get(i).ok_or(ZSetError::DeltaCountOverflow)?;
                     // Each pair occurs at most once per product, so three i32
                     // products fit even when the final weight needs cancellation.
-                    ZSet::add_wide(&mut wide, (a.key, b.key), i128::from(a.weight) * i128::from(b.weight))?;
+                    ZSet::add_wide(
+                        &mut wide,
+                        (a.key, b.key),
+                        i128::from(a.weight) * i128::from(b.weight),
+                    )?;
                     link = prev;
                 }
             }
@@ -317,9 +356,14 @@ impl Bucket {
         self.stride = u32::try_from(rows.len()).map_or(0, prefilter::stride_for);
         self.columns.clear();
         self.columns.resize(WIDTH * crate::index(self.stride), 0);
-        prefilter::write_columns(rows.iter().map(|row| &row.fingerprint), self.stride, self.columns.as_mut_slice());
-        self.digest =
-            prefilter::bucket_digest(rows.iter().map(|row| (row.impl_def, row.header_digest, &row.fingerprint)));
+        prefilter::write_columns(
+            rows.iter().map(|row| &row.fingerprint),
+            self.stride,
+            self.columns.as_mut_slice(),
+        );
+        self.digest = prefilter::bucket_digest(
+            rows.iter().map(|row| (row.impl_def, row.header_digest, &row.fingerprint)),
+        );
     }
 
     fn view(&self) -> ImplSet<'_> {
@@ -359,7 +403,7 @@ impl TraitImpls {
         }
     }
 
-    fn set_weight(&mut self, head: SelfHeadKey, row: ImplRow, weight: ZWeight, ) {
+    fn set_weight(&mut self, head: SelfHeadKey, row: ImplRow, weight: ZWeight) {
         let (was_empty, empty) = update_bucket(&mut self.rows, head, ZSet::new, |entries| {
             let was_empty = entries.is_empty();
             entries.set_weight(row, weight);
@@ -383,7 +427,7 @@ impl TraitImpls {
         }
     }
 
-    fn refresh_blankets(&mut self, ) {
+    fn refresh_blankets(&mut self) {
         self.blankets.clear();
         if let Some(bucket) = self.rows.get(&SelfHeadKey::BLANKET) {
             self.blankets.extend(bucket.entries().map(|entry| entry.key));
@@ -399,7 +443,7 @@ impl TraitImpls {
         }
     }
 
-    fn refresh(&mut self, head: SelfHeadKey, rows: &mut Vec<ImplRow>, ) {
+    fn refresh(&mut self, head: SelfHeadKey, rows: &mut Vec<ImplRow>) {
         const FLOATS: [FloatTy; 4] = [FloatTy::F16, FloatTy::F32, FloatTy::F64, FloatTy::F128];
         rows.clear();
         match head.0 {
@@ -413,11 +457,28 @@ impl TraitImpls {
                     self.append(SelfHeadKey(shape), rows);
                 }
             }
-            Shape::Pat | Shape::Bool | Shape::Char | Shape::Str | Shape::Never
-            | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_) | Shape::Ref(_)
-            | Shape::OutRef | Shape::Ptr(_) | Shape::Array | Shape::Slice | Shape::Adt(_)
-            | Shape::Foreign(_) | Shape::FnDef(_) | Shape::FnPtr(_) | Shape::Closure(_)
-            | Shape::Coroutine(_) | Shape::Dynamic(_) | Shape::Int(_) | Shape::Uint(_)
+            Shape::Pat
+            | Shape::Bool
+            | Shape::Char
+            | Shape::Str
+            | Shape::Never
+            | Shape::Tuple(_)
+            | Shape::Record(..)
+            | Shape::Union(_)
+            | Shape::Ref(_)
+            | Shape::OutRef
+            | Shape::Ptr(_)
+            | Shape::Array
+            | Shape::Slice
+            | Shape::Adt(_)
+            | Shape::Foreign(_)
+            | Shape::FnDef(_)
+            | Shape::FnPtr(_)
+            | Shape::Closure(_)
+            | Shape::Coroutine(_)
+            | Shape::Dynamic(_)
+            | Shape::Int(_)
+            | Shape::Uint(_)
             | Shape::Float(_) => self.append(head, rows),
             Shape::Blanket => return, // Already rebuilt before any head consumes its suffix.
         }
@@ -438,7 +499,6 @@ pub(crate) fn update_bucket<K: Eq + Hash, V, R>(
     key: K,
     make: impl FnOnce() -> V,
     update: impl FnOnce(&mut V) -> R,
-
 ) -> R {
     if let Some(bucket) = map.get_mut(&key) {
         return update(bucket);
@@ -461,9 +521,21 @@ enum Dependency {
 pub struct DbspImplIndex {
     impls: OrderMap<TraitId, TraitImpls, foldhash::fast::FixedState>,
     active_impls: Set<Def, foldhash::fast::FixedState>,
-    readers: OrderMap<Dependency, OrderSet<u128, foldhash::fast::FixedState>, foldhash::fast::FixedState>,
-    trait_readers: OrderMap<TraitId, OrderMap<u128, usize, foldhash::fast::FixedState>, foldhash::fast::FixedState>,
-    reads: OrderMap<u128, OrderSet<Dependency, foldhash::fast::FixedState>, foldhash::fast::FixedState>,
+    readers: OrderMap<
+        Dependency,
+        OrderSet<u128, foldhash::fast::FixedState>,
+        foldhash::fast::FixedState,
+    >,
+    trait_readers: OrderMap<
+        TraitId,
+        OrderMap<u128, usize, foldhash::fast::FixedState>,
+        foldhash::fast::FixedState,
+    >,
+    reads: OrderMap<
+        u128,
+        OrderSet<Dependency, foldhash::fast::FixedState>,
+        foldhash::fast::FixedState,
+    >,
 }
 
 impl DbspImplIndex {
@@ -480,7 +552,9 @@ impl DbspImplIndex {
     pub fn bucket_impls(&self, trait_id: TraitId, shape: Shape) -> ImplSet<'_> {
         if let Some(impls) = self.impls.get(&trait_id) {
             let buckets = &impls.buckets;
-            if let Some(bucket) = buckets.get(&SelfHeadKey(shape)).or_else(|| buckets.get(&SelfHeadKey::BLANKET)) {
+            if let Some(bucket) =
+                buckets.get(&SelfHeadKey(shape)).or_else(|| buckets.get(&SelfHeadKey::BLANKET))
+            {
                 return bucket.view();
             }
         }
@@ -497,33 +571,46 @@ impl DbspImplIndex {
         self.impls.get(&trait_id).and_then(|i| i.rows.get(&head)).map_or(0, |rows| rows.weight(row))
     }
 
-    pub fn record_goal(&mut self, digest: u128, reads: &[Read], ) {
+    pub fn record_goal(&mut self, digest: u128, reads: &[Read]) {
         self.retract_goal(digest);
         for read in reads {
             match read.question {
                 Question::Impls(trait_id, shape) => {
                     self.record_read(digest, Dependency::Bucket(trait_id, SelfHeadKey(shape)));
                 }
-                Question::ImplHeader(impl_def) => self.record_read(digest, Dependency::Header(impl_def)),
+                Question::ImplHeader(impl_def) => {
+                    self.record_read(digest, Dependency::Header(impl_def))
+                }
                 Question::Specializes(a, b) => {
                     self.record_read(digest, Dependency::Header(a));
                     self.record_read(digest, Dependency::Header(b));
                 }
-                Question::TraitDef(_) | Question::Adt(_) | Question::FnSig(_)
-                | Question::Assoc(_) | Question::Opaque(_) | Question::Lang(_)
-                | Question::IsLocal(_) | Question::ConstHolds(..) | Question::OpaqueHidden(_)
+                Question::TraitDef(_)
+                | Question::Adt(_)
+                | Question::FnSig(_)
+                | Question::Assoc(_)
+                | Question::Opaque(_)
+                | Question::Lang(_)
+                | Question::IsLocal(_)
+                | Question::ConstHolds(..)
+                | Question::OpaqueHidden(_)
                 | Question::AdtAlwaysSized(_) => {}
             }
         }
     }
 
-    fn record_read(&mut self, digest: u128, dep: Dependency, ) {
-        if update_bucket(&mut self.reads, digest, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |deps| deps.insert(dep)) {
+    fn record_read(&mut self, digest: u128, dep: Dependency) {
+        if update_bucket(
+            &mut self.reads,
+            digest,
+            || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            |deps| deps.insert(dep),
+        ) {
             self.apply_read_delta(digest, dep, 1);
         }
     }
 
-    pub fn retract_goal(&mut self, digest: u128, ) {
+    pub fn retract_goal(&mut self, digest: u128) {
         if let Some(deps) = self.reads.swap_remove(&digest) {
             for &dep in deps.iter() {
                 self.apply_read_delta(digest, dep, -1);
@@ -531,9 +618,14 @@ impl DbspImplIndex {
         }
     }
 
-    fn apply_read_delta(&mut self, digest: u128, dep: Dependency, weight: ZWeight, ) {
+    fn apply_read_delta(&mut self, digest: u128, dep: Dependency, weight: ZWeight) {
         if weight > 0 {
-            update_bucket(&mut self.readers, dep, || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)), |readers| readers.insert(digest));
+            update_bucket(
+                &mut self.readers,
+                dep,
+                || OrderSet::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+                |readers| readers.insert(digest),
+            );
         } else if let Some(readers) = self.readers.get_mut(&dep) {
             readers.swap_remove(&digest);
             if readers.is_empty() {
@@ -546,13 +638,18 @@ impl DbspImplIndex {
         }
     }
 
-    fn apply_trait_read_delta(&mut self, change: ZEntry<GoalDepKey>, ) {
+    fn apply_trait_read_delta(&mut self, change: ZEntry<GoalDepKey>) {
         let key = change.key;
         if change.weight > 0 {
-            update_bucket(&mut self.trait_readers, key.trait_id, || OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)), |readers| {
-                let count = readers.get(&key.goal_digest).copied().unwrap_or(0);
-                let _previous: Option<_> = readers.insert(key.goal_digest, count + 1);
-            });
+            update_bucket(
+                &mut self.trait_readers,
+                key.trait_id,
+                || OrderMap::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+                |readers| {
+                    let count = readers.get(&key.goal_digest).copied().unwrap_or(0);
+                    let _previous: Option<_> = readers.insert(key.goal_digest, count + 1);
+                },
+            );
         } else if let Some(readers) = self.trait_readers.get_mut(&key.trait_id) {
             if let Some(count) = readers.get_mut(&key.goal_digest) {
                 *count -= 1;
@@ -566,8 +663,11 @@ impl DbspImplIndex {
         }
     }
 
-    pub fn apply_impl_delta(&mut self, delta: &[ImplChange], stats: &mut DbspSolveStats, ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError>
-{
+    pub fn apply_impl_delta(
+        &mut self,
+        delta: &[ImplChange],
+        stats: &mut DbspSolveStats,
+    ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
         self.apply_impl_delta_with_plant(delta, DbspPlant::None, stats)
     }
 
@@ -581,19 +681,29 @@ impl DbspImplIndex {
         delta: &[ImplChange],
         plant: DbspPlant,
         stats: &mut DbspSolveStats,
-
-) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
+    ) -> Result<Set<u128, foldhash::fast::FixedState>, ZSetError> {
         let edits = delta
             .iter()
             .copied()
             .filter(|change| plant != DbspPlant::ForgetNegativeRetraction || change.weight >= 0);
         let batch = ZSet::consolidate(edits.map(ImplChange::entry))?;
         let batch = batch;
-        let applied = stats.delta_impls_applied.checked_add(crate::len64(batch.len())).ok_or(ZSetError::DeltaCountOverflow)?;
-        let mut changes = (OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let applied = stats
+            .delta_impls_applied
+            .checked_add(crate::len64(batch.len()))
+            .ok_or(ZSetError::DeltaCountOverflow)?;
+        let mut changes = (
+            OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            ),
+            OrderSet::<Def, foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            ),
+        );
         let (retired, added) = &mut changes;
         for ZEntry { key, weight } in batch.entries() {
-            if key.head.0 != key.row.shape || matches!(key.head.0, Shape::AnyInt | Shape::AnyFloat) {
+            if key.head.0 != key.row.shape || matches!(key.head.0, Shape::AnyInt | Shape::AnyFloat)
+            {
                 return Err(ZSetError::InvalidImplHead {
                     impl_def: key.row.impl_def,
                     head: key.head,
@@ -623,7 +733,14 @@ impl DbspImplIndex {
         for &impl_def in added.iter() {
             self.active_impls.insert(impl_def);
         }
-        let mut affected = (OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)), OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0)));
+        let mut affected = (
+            OrderSet::<(TraitId, SelfHeadKey), foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            ),
+            OrderSet::<TraitId, foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            ),
+        );
         let (touched, blankets) = &mut affected;
         for ZEntry { key, weight } in batch.entries() {
             let old = self.impl_weight(key.trait_id, key.head, &key.row);
@@ -640,8 +757,15 @@ impl DbspImplIndex {
                 }
             }
         }
-        let mut invalid = Set::<u128, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
-        self.invalidate_impl_join(touched, blankets, retired.iter().chain(added.iter()).copied(), &mut invalid);
+        let mut invalid = Set::<u128, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
+        self.invalidate_impl_join(
+            touched,
+            blankets,
+            retired.iter().chain(added.iter()).copied(),
+            &mut invalid,
+        );
         let mut rows = Vec::<ImplRow>::new();
         for &trait_id in blankets.iter() {
             if let Some(impls) = self.impls.get_mut(&trait_id) {
@@ -663,7 +787,8 @@ impl DbspImplIndex {
             }
         }
         stats.delta_impls_applied = applied;
-        stats.invalidated_goals = stats.invalidated_goals.saturating_add(crate::len64(invalid.len()));
+        stats.invalidated_goals =
+            stats.invalidated_goals.saturating_add(crate::len64(invalid.len()));
         Ok(invalid)
     }
 
@@ -677,11 +802,14 @@ impl DbspImplIndex {
         blankets: &OrderSet<TraitId, foldhash::fast::FixedState>,
         headers: impl Iterator<Item = Def>,
         invalid: &mut Set<u128, foldhash::fast::FixedState>,
-
-) {
+    ) {
         for &trait_id in blankets.iter() {
             self.invalidate_readers(invalid, |index| {
-                index.trait_readers.get(&trait_id).and_then(|readers| readers.first()).map(|(&digest, _)| digest)
+                index
+                    .trait_readers
+                    .get(&trait_id)
+                    .and_then(|readers| readers.first())
+                    .map(|(&digest, _)| digest)
             });
         }
         for &(trait_id, head) in touched.iter() {
@@ -691,7 +819,9 @@ impl DbspImplIndex {
             }
         }
         for header in headers {
-            self.invalidate_readers(invalid, |index| index.first_reader(Dependency::Header(header)));
+            self.invalidate_readers(invalid, |index| {
+                index.first_reader(Dependency::Header(header))
+            });
         }
     }
 
@@ -699,8 +829,11 @@ impl DbspImplIndex {
         self.readers.get(&dep).and_then(|readers| readers.first()).copied()
     }
 
-    fn invalidate_readers(&mut self, result: &mut Set<u128, foldhash::fast::FixedState>, first: impl Fn(&Self) -> Option<u128>, )
-{
+    fn invalidate_readers(
+        &mut self,
+        result: &mut Set<u128, foldhash::fast::FixedState>,
+        first: impl Fn(&Self) -> Option<u128>,
+    ) {
         while let Some(digest) = first(self) {
             result.insert(digest);
             self.retract_goal(digest);
@@ -712,7 +845,6 @@ impl DbspImplIndex {
 #[test]
 fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSetError> {
     use crate::term::{IntTy, UintTy};
-
 
     {
         let mut index = DbspImplIndex::new();
@@ -744,7 +876,10 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
             (&[ImplChange { weight: -1, ..blanket }][..], &[][..]),
         ] {
             let before = index.bucket_impls(trait_id, Shape::AnyInt).digest;
-            index.record_goal(42, &[Read { question: Question::Impls(trait_id, Shape::AnyInt), digest: before }]);
+            index.record_goal(
+                42,
+                &[Read { question: Question::Impls(trait_id, Shape::AnyInt), digest: before }],
+            );
             let invalid = index.apply_impl_delta(edits, &mut stats)?;
             assert!(invalid.contains(&42u128));
             let after = index.bucket_impls(trait_id, Shape::AnyInt);
@@ -758,7 +893,6 @@ fn any_int_tracks_arbitrary_width_insertions_and_retractions() -> Result<(), ZSe
 #[cfg(test)]
 #[test]
 fn sparse_join_counts_blankets_once_and_cancels_wide_products() -> Result<(), ZSetError> {
-
     {
         let mut old = ZSet::new();
         let mut delta = ZSet::new();

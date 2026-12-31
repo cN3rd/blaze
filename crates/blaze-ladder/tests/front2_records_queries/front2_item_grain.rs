@@ -35,19 +35,18 @@
 //! `ITEM GRAIN: signature edit: second fresh at item grain, read as edited, first still read; item refusals 0, whole-file stale refusals 0`
 //! It needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
+use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::body::lower_fn;
 use blaze_ladder::front2::check::{self, BuildOrder, CheckFail, check_body};
 use blaze_ladder::front2::consts::Consts;
 use blaze_ladder::front2::heads::Store;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records, SourceError};
 use blaze_ladder::front2::spell::Spelling;
-use blaze_ladder::front2::Front2;
 use blaze_ladder::resolve::{Ns, Paths};
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::resolve::aligned;
@@ -124,7 +123,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -148,16 +151,37 @@ impl Kept {
             }
         }
         assert_eq!(swapped, 1, "crate 0 holds `src/main.rs` once");
-        Kept { names: self.names.clone(), items: self.items.clone(), files, expansions: self.expansions.clone() }
+        Kept {
+            names: self.names.clone(),
+            items: self.items.clone(),
+            files,
+            expansions: self.expansions.clone(),
+        }
     }
 }
 
 /// A reader over `kept` alone (leaked: a `Records` borrows itself for its whole life).
-fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+fn reader(
+    keys: &'static [CrateItemKey],
+    crate_names: &'static [&'static str],
+    kept: Kept,
+) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default()))))), frame)
+    (
+        Box::leak(Box::new(Records::new(
+            keys,
+            load,
+            log,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::source::RecordsStorage::default(),
+            )),
+        ))),
+        frame,
+    )
 }
 
 /// A body's check: its outcome as text and how many diagnostics it reported (`None`: the check
@@ -168,10 +192,17 @@ struct Outcome {
 }
 
 /// Each fn of `fns` lowered and checked over a fresh front end on `records`.
-fn check_all(records: &'static Records<'static>, frame: &'static blaze_ladder::front2::locals::LocalSources, lang_crates: &[usize], fns: &[ItemKey]) -> Vec<Outcome> {
-    let mut front = Front2::from_records(records, frame, lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+fn check_all(
+    records: &'static Records<'static>,
+    frame: &'static blaze_ladder::front2::locals::LocalSources,
+    lang_crates: &[usize],
+    fns: &[ItemKey],
+) -> Vec<Outcome> {
+    let mut front = Front2::from_records(records, frame, lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let prepared = &Prepares::new();
-    let (mut store, mut buckets, mut consts) = (Store::new(front.index.lang("sized"), frame), None, Consts::new());
+    let (mut store, mut buckets, mut consts) =
+        (Store::new(front.index.lang("sized"), frame), None, Consts::new());
     let mut out = Vec::new();
     for key in fns.iter() {
         let body = match lower_fn(records, prepared, &mut front.keys, &mut store, *key) {
@@ -190,11 +221,23 @@ fn check_all(records: &'static Records<'static>, frame: &'static blaze_ladder::f
             }
         };
         let scope = body.scope(&spell);
-        let mut r = check::Records { names: records, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut r = check::Records {
+            names: records,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         out.push(match check_body(&mut r, &body, &scope) {
-            Ok(done) => Outcome { text: format!("checked: {done:?}"), diags: Some(done.diags.len()) },
+            Ok(done) => {
+                Outcome { text: format!("checked: {done:?}"), diags: Some(done.diags.len()) }
+            }
             // A check that finished with errors is returned as `CheckFail::Diags` (check.rs).
-            Err(CheckFail::Diags { owner, diags, filed: _ }) => Outcome { text: format!("reported: {owner:?} {diags:?}"), diags: Some(diags.len()) },
+            Err(CheckFail::Diags { owner, diags, filed: _ }) => {
+                Outcome { text: format!("reported: {owner:?} {diags:?}"), diags: Some(diags.len()) }
+            }
             Err(e @ CheckFail::Gap { .. }) => Outcome { text: format!("gaps: {e:?}"), diags: None },
             Err(e) => Outcome { text: format!("not checked: {e:?}"), diags: None },
         });
@@ -210,29 +253,77 @@ fn errors(records: &Records<'_>) -> Vec<String> {
 fn an_edited_body_is_checked_over_the_old_records() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), BEFORE.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
-    let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
+    let lang_crates: Vec<usize> = [
+        Some(0),
+        Some(core),
+        position("alloc"),
+        position("std"),
+        position("bstd"),
+        position("blaze_std"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
     // The solve and the records written from it; nothing of the solved names leaves the block.
     let (kept, first, second) = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let root = names.root(0);
-        let key = |name: &str| Paths { names: &names }.path(root, false, &[name], Ns::Value).unwrap_or_else(|e| panic!("`{name}` from the crate root: {e}")).key;
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new() };
+        let key = |name: &str| {
+            Paths { names: &names }
+                .path(root, false, &[name], Ns::Value)
+                .unwrap_or_else(|e| panic!("`{name}` from the crate root: {e}"))
+                .key
+        };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-            kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode_with(c, &names)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
+            kept.expansions.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                    .collect(),
+            );
         }
         (kept, key("first"), key("second"))
     };
@@ -252,23 +343,50 @@ fn an_edited_body_is_checked_over_the_old_records() {
     assert!(errors(edited).is_empty(), "body edit: the records filed {:?}", errors(edited));
     assert_eq!(edited.log().stale_files(), 0, "body edit: no whole-file stale refusal");
     let text = edited.text_of(first).must("`first`'s text over the edited file");
-    assert!(text.text.contains("let wrong: bool = x;"), "body edit: `first` is read from TODAY's text, not the record's offsets: {:?}", text.text);
-    let reported = now[0].diags.unwrap_or_else(|| panic!("body edit: `first`'s check finished: {}", now[0].text));
-    assert!(reported >= 1, "body edit: the planted type error in `first` is reported: {}", now[0].text);
+    assert!(
+        text.text.contains("let wrong: bool = x;"),
+        "body edit: `first` is read from TODAY's text, not the record's offsets: {:?}",
+        text.text
+    );
+    let reported = now[0]
+        .diags
+        .unwrap_or_else(|| panic!("body edit: `first`'s check finished: {}", now[0].text));
+    assert!(
+        reported >= 1,
+        "body edit: the planted type error in `first` is reported: {}",
+        now[0].text
+    );
     let second_text = edited.text_of(second).must("`second`'s text over the edited file");
-    assert!(second_text.text.starts_with("fn second() -> u32"), "body edit: `second` is read at its new place: {:?}", second_text.text);
+    assert!(
+        second_text.text.starts_with("fn second() -> u32"),
+        "body edit: `second` is read at its new place: {:?}",
+        second_text.text
+    );
     assert_eq!(now[1].text, base[1].text, "body edit: `second` checks as before at its new place");
-    println!("ITEM GRAIN: body edit: first reported with {reported} diagnostics, second clean and equal at its new place; whole-file stale refusals {}", edited.log().stale_files());
+    println!(
+        "ITEM GRAIN: body edit: first reported with {reported} diagnostics, second clean and equal at its new place; whole-file stale refusals {}",
+        edited.log().stale_files()
+    );
 
     // 3. `second`'s signature edited in type only: fresh, read as it is today.
     let (sig, _) = reader(keys, crate_names, kept.with_main(leak(SIG_EDIT)));
-    let second_text = sig.text_of(second).unwrap_or_else(|| panic!("signature edit: `second` is fresh and reads: {:?}", errors(sig)));
-    assert!(second_text.text.starts_with("fn second() -> u64"), "signature edit: `second` is read from TODAY's text: {:?}", second_text.text);
+    let second_text = sig.text_of(second).unwrap_or_else(|| {
+        panic!("signature edit: `second` is fresh and reads: {:?}", errors(sig))
+    });
+    assert!(
+        second_text.text.starts_with("fn second() -> u64"),
+        "signature edit: `second` is read from TODAY's text: {:?}",
+        second_text.text
+    );
     let named = sig.errors().iter().any(|e| matches!(e, SourceError::ItemStale { .. }));
     assert!(!named, "signature edit: no item is refused as stale: {:?}", errors(sig));
     assert_eq!(sig.log().stale_items(), 0, "signature edit: no item refused: {:?}", errors(sig));
     let first_text = sig.text_of(first).must("signature edit: `first` still reads");
-    assert!(first_text.text.starts_with("fn first() -> u32"), "signature edit: `first` read: {:?}", first_text.text);
+    assert!(
+        first_text.text.starts_with("fn first() -> u32"),
+        "signature edit: `first` read: {:?}",
+        first_text.text
+    );
     assert_eq!(sig.log().stale_files(), 0, "signature edit: no whole-file stale refusal");
     println!(
         "ITEM GRAIN: signature edit: second fresh at item grain, read as edited, first still read; item refusals {}, whole-file stale refusals {}",

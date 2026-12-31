@@ -1,11 +1,11 @@
 //! Unit tests, Rule 23 causal work checks, and `blaze-sim` oracle-parity DST for
 //! [`crate::dbsp_traits`].
 
-use core::fmt;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use std::string::String;
 use alloc::vec;
+use core::fmt;
+use std::string::String;
 use std::vec::Vec;
 
 use blaze_sim::{Broken, Config, Tape, check};
@@ -47,7 +47,6 @@ impl fmt::Display for Invariant {
 
 type Broke = Broken<Invariant>;
 
-
 fn harness(err: impl fmt::Debug) -> Broke {
     Broke::Harness(format!("{err:?}"))
 }
@@ -85,17 +84,11 @@ impl ReferenceWorld {
     }
 
     fn active_impls(&self) -> Vec<ImplEntry> {
-        self.impl_weights
-            .iter()
-            .filter_map(|(&entry, &w)| (w > 0).then_some(entry))
-            .collect()
+        self.impl_weights.iter().filter_map(|(&entry, &w)| (w > 0).then_some(entry)).collect()
     }
 
     fn active_supers(&self) -> Vec<SuperTraitEdge> {
-        self.super_weights
-            .iter()
-            .filter_map(|(&edge, &w)| (w > 0).then_some(edge))
-            .collect()
+        self.super_weights.iter().filter_map(|(&edge, &w)| (w > 0).then_some(edge)).collect()
     }
 
     fn transitive_supers(&self, root: TraitId) -> BTreeSet<TraitId> {
@@ -116,14 +109,17 @@ impl ReferenceWorld {
 
     fn is_trait_coherent(&self, trait_id: TraitId) -> bool {
         let root = self.trait_meta(trait_id);
-        if root.flags.has(TraitFlags::COHERENT) || root.flags.has(TraitFlags::AUTO)
-            || root.intrinsic_inherited || root.intrinsic_root_only
+        if root.flags.has(TraitFlags::COHERENT)
+            || root.flags.has(TraitFlags::AUTO)
+            || root.intrinsic_inherited
+            || root.intrinsic_root_only
         {
             return true;
         }
         self.transitive_supers(trait_id).into_iter().any(|sup| {
             let meta = self.trait_meta(sup);
-            meta.flags.has(TraitFlags::COHERENT) || meta.flags.has(TraitFlags::AUTO)
+            meta.flags.has(TraitFlags::COHERENT)
+                || meta.flags.has(TraitFlags::AUTO)
                 || meta.intrinsic_inherited
         })
     }
@@ -174,11 +170,7 @@ impl ReferenceWorld {
         if is_marker {
             return None;
         }
-        Some(CoherenceConflict::OverlappingImpls {
-            trait_id: a.trait_id,
-            impl_a,
-            impl_b,
-        })
+        Some(CoherenceConflict::OverlappingImpls { trait_id: a.trait_id, impl_a, impl_b })
     }
 
     fn local_match(&self, trait_id: TraitId, query: SelfHeadKey) -> RefLocal {
@@ -300,7 +292,6 @@ enum RefLocal {
 #[test]
 fn zset_algebra_identities_and_bilinear_join() {
     check(Config::cases(32), |t: &Tape| {
-
         let mut a_raw = Vec::new();
         let mut da_raw = Vec::new();
         let mut b_raw = Vec::new();
@@ -342,9 +333,7 @@ fn zset_algebra_identities_and_bilinear_join() {
             let mut a_next = a.clone();
             a_next.integrate(&da).map_err(harness)?;
             let diff = ZSet::differentiate(&a, &a_next).map_err(harness)?;
-            oracle(diff == da, || {
-                format!("D(I(A, dA)) != dA: got {:?}, want {:?}", diff, da)
-            })?;
+            oracle(diff == da, || format!("D(I(A, dA)) != dA: got {:?}, want {:?}", diff, da))?;
 
             // Exact `distinct` semantics: weight > 0 -> 1, weight <= 0 -> dropped.
             let dist1 = a.distinct();
@@ -363,10 +352,8 @@ fn zset_algebra_identities_and_bilinear_join() {
             let matches = |x: &u32, y: &u32| (*x % 3) == (*y % 3);
             let project = |x: u32, y: u32| (x + y) % 3;
             let join_before = zset_join(&a, &b, matches, project).map_err(harness)?;
-            let join_after =
-                zset_join(&a_next, &b_next, matches, project).map_err(harness)?;
-            let cold_delta =
-                ZSet::differentiate(&join_before, &join_after).map_err(harness)?;
+            let join_after = zset_join(&a_next, &b_next, matches, project).map_err(harness)?;
+            let cold_delta = ZSet::differentiate(&join_before, &join_after).map_err(harness)?;
             let inc_delta = bilinear_join(&a, &b, &da, &db, matches, project).map_err(harness)?;
             oracle(inc_delta == cold_delta, || {
                 format!("bilinear join mismatch: inc {:?}, cold {:?}", inc_delta, cold_delta)
@@ -377,7 +364,6 @@ fn zset_algebra_identities_and_bilinear_join() {
 
 #[test]
 fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
-
     {
         let mut z = ZSet::singleton(1u32, i32::MAX);
         let one = ZSet::singleton(1u32, 1);
@@ -397,17 +383,13 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
         }
 
         // Many-to-one join whose intermediate products exceed i32::MAX but cancel cleanly via i128.
-        let a = (
-            ZSet::from_entries([(0u32, 100_000), (1u32, -100_000)])?,
-        );
+        let a = (ZSet::from_entries([(0u32, 100_000), (1u32, -100_000)])?,);
         let b = ZSet::singleton(0u32, 100_000);
         let joined = zset_join(&a.0, &b, |_, _| true, |_, _| 0u32)?;
         assert!(joined.is_empty());
 
         // `distinct` exact threshold on negative, zero, and positive weights.
-        let signed = (
-            ZSet::from_entries([(1u32, -5), (2u32, 0), (3u32, 4)])?,
-        );
+        let signed = (ZSet::from_entries([(1u32, -5), (2u32, 0), (3u32, 4)])?,);
         let dist = signed.0.distinct();
         assert_eq!(dist.as_slice(), &[(3u32, 1)]);
     }
@@ -418,7 +400,6 @@ fn zset_overflow_and_wide_cancellation() -> Result<(), TraitDbspError> {
 /// adding 1 new `impl Display for Foo` must touch only `<= 5` goals and leave `>= 995` untouched.
 #[test]
 fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbspError> {
-
     {
         let mut solver = IncrementalTraitSolver::new();
         let display_trait = tr(0);
@@ -468,7 +449,9 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
             Some(SolveOutcome::Proven { impl_id: imp(1) })
         );
         assert_eq!(
-            solver.cached_answer(GoalKey::new(0, display_trait, foo_head)).map(SolveOutcome::to_answer),
+            solver
+                .cached_answer(GoalKey::new(0, display_trait, foo_head))
+                .map(SolveOutcome::to_answer),
             Some(Answer::Yes)
         );
 
@@ -517,11 +500,7 @@ fn rule23_single_impl_edit_is_o_delta_across_1000_goals() -> Result<(), TraitDbs
 
 // Snapshot the expected-sized result so a failed assertion never owns linear storage.
 #[track_caller]
-fn check_conflicts<const N: usize>(
-     report: DeltaReport,
-    expected: [CoherenceConflict; N],
-
-) {
+fn check_conflicts<const N: usize>(report: DeltaReport, expected: [CoherenceConflict; N]) {
     let count = report.coherence_conflicts.len();
     let actual = <[CoherenceConflict; N]>::try_from(report.coherence_conflicts.as_slice());
     drop(report);
@@ -531,22 +510,30 @@ fn check_conflicts<const N: usize>(
 
 #[test]
 fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(), TraitDbspError> {
-
     {
         let mut solver = IncrementalTraitSolver::new();
         let root = ImplEntry::new(
-            imp(1), tr(1), adt_head(1), ImplPolarity::Positive, ImplFlags(ImplFlags::SCOPED), 1,
+            imp(1),
+            tr(1),
+            adt_head(1),
+            ImplPolarity::Positive,
+            ImplFlags(ImplFlags::SCOPED),
+            1,
         );
         let sub = ImplEntry { impl_id: imp(2), trait_id: tr(3), ..root };
-        let edges = [(SuperTraitEdge::new(tr(2), tr(1)), 1), (SuperTraitEdge::new(tr(3), tr(2)), 1)];
+        let edges =
+            [(SuperTraitEdge::new(tr(2), tr(1)), 1), (SuperTraitEdge::new(tr(3), tr(2)), 1)];
         drop(solver.apply_supertrait_delta(SuperTraitDelta::from_slice(&edges))?);
         drop(solver.apply_impl_delta(ImplDelta::from_slice(&[(sub, 1), (root, 1)]))?);
         assert!(!solver.has_coherence_conflicts());
         let report = solver.register_trait(TraitMeta::new(tr(1), TraitFlags(TraitFlags::AUTO)))?;
-        check_conflicts(report, [
-            CoherenceConflict::ScopedCoherentTrait { trait_id: tr(1), impl_id: imp(1) },
-            CoherenceConflict::ScopedCoherentTrait { trait_id: tr(3), impl_id: imp(2) },
-        ]);
+        check_conflicts(
+            report,
+            [
+                CoherenceConflict::ScopedCoherentTrait { trait_id: tr(1), impl_id: imp(1) },
+                CoherenceConflict::ScopedCoherentTrait { trait_id: tr(3), impl_id: imp(2) },
+            ],
+        );
         drop(solver.register_trait(TraitMeta::new(tr(1), TraitFlags(0)))?);
         assert!(!solver.has_coherence_conflicts());
     }
@@ -555,7 +542,6 @@ fn auto_metadata_reclassifies_scoped_impls_on_root_and_descendants() -> Result<(
 
 #[test]
 fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspError> {
-
     {
         let mut solver = IncrementalTraitSolver::new();
         let behavioral = tr(1);
@@ -566,28 +552,20 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         let marker_tr = tr(6);
         let foo = adt_head(1);
 
-        drop(solver
-
-            .register_trait(TraitMeta::new(coherent_tr, TraitFlags(TraitFlags::COHERENT)))?);
-        drop(solver
-
-            .register_trait(TraitMeta {
-                trait_id: sized_root,
-                flags: TraitFlags(0),
-                intrinsic_inherited: false,
-                intrinsic_root_only: true,
-            })?);
-        drop(solver
-
-            .register_trait(TraitMeta::new(marker_tr, TraitFlags(TraitFlags::MARKER)))?);
+        drop(solver.register_trait(TraitMeta::new(coherent_tr, TraitFlags(TraitFlags::COHERENT)))?);
+        drop(solver.register_trait(TraitMeta {
+            trait_id: sized_root,
+            flags: TraitFlags(0),
+            intrinsic_inherited: false,
+            intrinsic_root_only: true,
+        })?);
+        drop(solver.register_trait(TraitMeta::new(marker_tr, TraitFlags(TraitFlags::MARKER)))?);
 
         let supers = [
             (SuperTraitEdge::new(sub_of_coherent, coherent_tr), 1),
             (SuperTraitEdge::new(sub_of_sized, sized_root), 1),
         ];
-        drop(solver
-
-            .apply_supertrait_delta(SuperTraitDelta::from_slice(&supers))?);
+        drop(solver.apply_supertrait_delta(SuperTraitDelta::from_slice(&supers))?);
 
         // 1. Scoped impl on non-coherent behavioral trait is permitted alongside a global impl
         //    and does not enter ambient global trait selection.
@@ -607,13 +585,15 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         assert_eq!(recomputed, 0);
         assert_eq!(solver.cached_answer(g_beh), Some(SolveOutcome::Unsatisfied));
 
-        let global_beh = ImplEntry::new(imp(2), behavioral, foo, ImplPolarity::Positive, ImplFlags(0), 2);
+        let global_beh =
+            ImplEntry::new(imp(2), behavioral, foo, ImplPolarity::Positive, ImplFlags(0), 2);
         let r2 = solver.apply_impl_delta(ImplDelta::from_slice(&[(global_beh, 1)]))?;
         check_conflicts(r2, []);
         assert_eq!(solver.cached_answer(g_beh), Some(SolveOutcome::Proven { impl_id: imp(2) }));
 
         // Adding a second global impl on the same bucket produces an OverlappingImpls conflict.
-        let global_beh2 = ImplEntry::new(imp(3), behavioral, foo, ImplPolarity::Positive, ImplFlags(0), 3);
+        let global_beh2 =
+            ImplEntry::new(imp(3), behavioral, foo, ImplPolarity::Positive, ImplFlags(0), 3);
         let r3 = solver.apply_impl_delta(ImplDelta::from_slice(&[(global_beh2, 1)]))?;
         check_conflicts(
             r3,
@@ -621,7 +601,8 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
                 trait_id: behavioral,
                 impl_a: imp(2),
                 impl_b: imp(3),
-            }]);
+            }],
+        );
         assert_eq!(solver.cached_answer(g_beh), Some(SolveOutcome::Ambiguous));
         assert_eq!(
             solver.cached_answer(g_beh).map(SolveOutcome::to_answer),
@@ -646,7 +627,8 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         let r5 = solver.apply_impl_delta(ImplDelta::from_slice(&[(bad_scoped, 1)]))?;
         check_conflicts(
             r5,
-            [CoherenceConflict::ScopedCoherentTrait { trait_id: sub_of_coherent, impl_id: imp(4) }]);
+            [CoherenceConflict::ScopedCoherentTrait { trait_id: sub_of_coherent, impl_id: imp(4) }],
+        );
 
         let ok_scoped_sized_sub = ImplEntry::new(
             imp(5),
@@ -662,8 +644,16 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         // 3. Marker trait permits overlapping positive impls, reservation permits anything,
         //    positive + negative always conflicts.
         let m1 = ImplEntry::new(imp(6), marker_tr, foo, ImplPolarity::Positive, ImplFlags(0), 6);
-        let m2 = ImplEntry::new(imp(7), marker_tr, SelfHeadKey::BLANKET, ImplPolarity::Positive, ImplFlags(0), 7);
-        let m_res = ImplEntry::new(imp(8), marker_tr, foo, ImplPolarity::Reservation, ImplFlags(0), 8);
+        let m2 = ImplEntry::new(
+            imp(7),
+            marker_tr,
+            SelfHeadKey::BLANKET,
+            ImplPolarity::Positive,
+            ImplFlags(0),
+            7,
+        );
+        let m_res =
+            ImplEntry::new(imp(8), marker_tr, foo, ImplPolarity::Reservation, ImplFlags(0), 8);
         let r7 = solver.apply_impl_delta(ImplDelta::from_slice(&[(m1, 1), (m2, 1), (m_res, 1)]))?;
         check_conflicts(r7, []);
 
@@ -672,16 +662,24 @@ fn coherence_scoped_marker_reservation_and_polarity() -> Result<(), TraitDbspErr
         check_conflicts(
             r8,
             [
-                CoherenceConflict::PolarityConflict { trait_id: marker_tr, impl_a: imp(6), impl_b: imp(9) },
-                CoherenceConflict::PolarityConflict { trait_id: marker_tr, impl_a: imp(7), impl_b: imp(9) },
-            ]);
+                CoherenceConflict::PolarityConflict {
+                    trait_id: marker_tr,
+                    impl_a: imp(6),
+                    impl_b: imp(9),
+                },
+                CoherenceConflict::PolarityConflict {
+                    trait_id: marker_tr,
+                    impl_a: imp(7),
+                    impl_b: imp(9),
+                },
+            ],
+        );
     }
     Ok(())
 }
 
 #[test]
 fn weighted_multiplicity_and_atomic_rejection() -> Result<(), TraitDbspError> {
-
     {
         let mut solver = IncrementalTraitSolver::new();
         let foo = adt_head(10);
@@ -795,24 +793,21 @@ fn verify_parity(
     prev_answers: &mut [SolveOutcome],
     report: &DeltaReport,
 ) -> Result<(), Broke> {
-
     let total = solver.active_goal_count();
-    oracle(
-        report.goals_recomputed + report.goals_untouched == total,
-        || {
-            format!(
-                "step {step}: recomputed ({}) + untouched ({}) != total ({total})",
-                report.goals_recomputed, report.goals_untouched
-            )
-        },
-    )?;
+    oracle(report.goals_recomputed + report.goals_untouched == total, || {
+        format!(
+            "step {step}: recomputed ({}) + untouched ({}) != total ({total})",
+            report.goals_recomputed, report.goals_untouched
+        )
+    })?;
 
     let mut expected_dirty = Vec::new();
     for (idx, &goal) in goals.iter().enumerate() {
         let got = solver.cached_answer(goal).ok_or_else(|| harness("missing tracked goal"))?;
         let want = reference.solve_goal(goal);
         if got != want {
-            if step <= 1 && (goal.trait_id == tr(1) || goal.trait_id == tr(2))
+            if step <= 1
+                && (goal.trait_id == tr(1) || goal.trait_id == tr(2))
                 && goal.self_head == adt_head(0)
             {
                 return Err(Broke::Oracle(Invariant::StaleSuperTraitGoal { goal, got, want }));
@@ -825,15 +820,12 @@ fn verify_parity(
         }
     }
     expected_dirty.sort_unstable();
-    oracle(
-        report.dirty_answers.as_slice() == expected_dirty.as_slice(),
-        || {
-            format!(
-                "step {step}: dirty_answers mismatch: got {:?}, want {expected_dirty:?}",
-                report.dirty_answers.as_slice()
-            )
-        },
-    )?;
+    oracle(report.dirty_answers.as_slice() == expected_dirty.as_slice(), || {
+        format!(
+            "step {step}: dirty_answers mismatch: got {:?}, want {expected_dirty:?}",
+            report.dirty_answers.as_slice()
+        )
+    })?;
 
     let mut got_conflicts: Vec<_> = solver.coherence_conflicts().collect();
     got_conflicts.sort_unstable();
@@ -848,7 +840,9 @@ fn verify_parity(
 
     // Every conflict reported in `report.coherence_conflicts` must be a live conflict and sorted.
     for w in report.coherence_conflicts.as_slice().windows(2) {
-        oracle(w[0] < w[1], || format!("step {step}: report.coherence_conflicts not strictly sorted"))?;
+        oracle(w[0] < w[1], || {
+            format!("step {step}: report.coherence_conflicts not strictly sorted")
+        })?;
     }
     for &c in report.coherence_conflicts.as_slice() {
         oracle(want_conflicts.binary_search(&c).is_ok(), || {
@@ -856,61 +850,68 @@ fn verify_parity(
         })?;
     }
 
-    let got_zset = {
-        solver.impl_zset().map_err(harness)?
-    };
+    let got_zset = { solver.impl_zset().map_err(harness)? };
     let want_entries: Vec<_> = reference.impl_weights.iter().map(|(&k, &w)| (k, w)).collect();
-    oracle(
-        got_zset.as_slice() == want_entries.as_slice(),
-        || format!("step {step}: impl Z-set diverged from reference"),
-    )?;
+    oracle(got_zset.as_slice() == want_entries.as_slice(), || {
+        format!("step {step}: impl Z-set diverged from reference")
+    })?;
 
-    let got_supers = {
-        solver.supertrait_zset().map_err(harness)?
-    };
+    let got_supers = { solver.supertrait_zset().map_err(harness)? };
     let want_supers: Vec<_> = reference.super_weights.iter().map(|(&k, &w)| (k, w)).collect();
-    oracle(
-        got_supers.as_slice() == want_supers.as_slice(),
-        || format!("step {step}: supertrait Z-set diverged from reference"),
-    )?;
+    oracle(got_supers.as_slice() == want_supers.as_slice(), || {
+        format!("step {step}: supertrait Z-set diverged from reference")
+    })?;
     Ok(())
 }
 
 fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
-
     {
         let mut solver = IncrementalTraitSolver::new();
         let mut reference = ReferenceWorld::default();
 
         // Seed a 3-level supertrait chain T2 -> T1 -> T0 so step 0 always exercises
         // transitive supertrait delta propagation (catching SkipSuperTraitDelta immediately).
-        let init_supers = [
-            (SuperTraitEdge::new(tr(1), tr(0)), 1),
-            (SuperTraitEdge::new(tr(2), tr(1)), 1),
-        ];
+        let init_supers =
+            [(SuperTraitEdge::new(tr(1), tr(0)), 1), (SuperTraitEdge::new(tr(2), tr(1)), 1)];
         reference.apply_super_changes(&init_supers);
-        drop(solver
-
-            .apply_supertrait_delta_with_plant(SuperTraitDelta::from_slice(&init_supers), plant)
-            .map_err(harness)?);
+        drop(
+            solver
+                .apply_supertrait_delta_with_plant(SuperTraitDelta::from_slice(&init_supers), plant)
+                .map_err(harness)?,
+        );
 
         // Track active slots (16 distinct ImplIds) with positive integer multiplicity.
         let mut slots: [Option<(ImplEntry, i32)>; DST_SLOTS] = [None; DST_SLOTS];
         let mut next_digest = 1u64;
 
         // Seed impls for T1 and T2 on A0 (missing T0 initially).
-        let e1 = ImplEntry::new(imp(0), tr(1), adt_head(0), ImplPolarity::Positive, ImplFlags(0), next_digest);
+        let e1 = ImplEntry::new(
+            imp(0),
+            tr(1),
+            adt_head(0),
+            ImplPolarity::Positive,
+            ImplFlags(0),
+            next_digest,
+        );
         next_digest += 1;
-        let e2 = ImplEntry::new(imp(1), tr(2), adt_head(0), ImplPolarity::Positive, ImplFlags(0), next_digest);
+        let e2 = ImplEntry::new(
+            imp(1),
+            tr(2),
+            adt_head(0),
+            ImplPolarity::Positive,
+            ImplFlags(0),
+            next_digest,
+        );
         next_digest += 1;
         slots[0] = Some((e1, 1));
         slots[1] = Some((e2, 1));
         let init_impls = [(e1, 1), (e2, 1)];
         reference.apply_impl_changes(&init_impls);
-        drop(solver
-
-            .apply_impl_delta_with_plant(ImplDelta::from_slice(&init_impls), plant)
-            .map_err(harness)?);
+        drop(
+            solver
+                .apply_impl_delta_with_plant(ImplDelta::from_slice(&init_impls), plant)
+                .map_err(harness)?,
+        );
 
         // Register all (trait x query_head) goals.
         let mut goals = Vec::new();
@@ -921,7 +922,9 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
                 let goal = GoalKey::new(goal_id, tr(t_idx), head);
                 let got = solver.register_goal(goal);
                 let want = reference.solve_goal(goal);
-                oracle(got == want, || format!("initial goal {goal:?}: got {got:?}, want {want:?}"))?;
+                oracle(got == want, || {
+                    format!("initial goal {goal:?}: got {got:?}, want {want:?}")
+                })?;
                 goals.push(goal);
                 prev_answers.push(want);
                 goal_id += 1;
@@ -931,17 +934,21 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
         // Step 0: insert `impl T0 for A0`. Transitive supertrait propagation must transition
         // `A0: T2` from MissingSuperTrait(T0) -> Proven(imp(1)).
         let seeded_digest = next_digest + if tape.coin("T0 impl identity") { 1_000_000 } else { 0 };
-        let e0 = ImplEntry::new(imp(2), tr(0), adt_head(0), ImplPolarity::Positive, ImplFlags(0), seeded_digest);
+        let e0 = ImplEntry::new(
+            imp(2),
+            tr(0),
+            adt_head(0),
+            ImplPolarity::Positive,
+            ImplFlags(0),
+            seeded_digest,
+        );
         next_digest += 1;
         slots[2] = Some((e0, 1));
         let step0_delta = [(e0, 1)];
         reference.apply_impl_changes(&step0_delta);
-        let step0_report = (
-            solver
-
-                .apply_impl_delta_with_plant(ImplDelta::from_slice(&step0_delta), plant)
-                .map_err(harness)?,
-        );
+        let step0_report = (solver
+            .apply_impl_delta_with_plant(ImplDelta::from_slice(&step0_delta), plant)
+            .map_err(harness)?,);
         verify_parity(0, &solver, &reference, &goals, &mut prev_answers, &step0_report.0)?;
 
         // Randomized multi-step edits: impl add/remove/edit/weighted-batch, supertrait batch,
@@ -969,7 +976,11 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
                                     tr(u128::from(tape.below(crate::len64(DST_TRAITS), "trait"))),
                                     dst_impl_head(tape.below(7, "head")),
                                     dst_polarity(tape.below(3, "polarity")),
-                                    ImplFlags(if tape.coin("scoped") { ImplFlags::SCOPED } else { 0 }),
+                                    ImplFlags(if tape.coin("scoped") {
+                                        ImplFlags::SCOPED
+                                    } else {
+                                        0
+                                    }),
                                     next_digest,
                                 );
                                 next_digest += 1;
@@ -1002,12 +1013,9 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
                     changes.push((sample, -1));
                 }
                 reference.apply_impl_changes(&changes);
-                let report = (
-                    solver
-
-                        .apply_impl_delta_with_plant(ImplDelta::from_slice(&changes), plant)
-                        .map_err(harness)?,
-                );
+                let report = (solver
+                    .apply_impl_delta_with_plant(ImplDelta::from_slice(&changes), plant)
+                    .map_err(harness)?,);
                 verify_parity(step, &solver, &reference, &goals, &mut prev_answers, &report.0)?;
             } else if op < 9 {
                 // Multi-edge supertrait delta batch (including diamonds, cycles, mixed +1/-1).
@@ -1022,12 +1030,9 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
                     reference.apply_super_changes(&[(edge, w)]);
                     changes.push((edge, w));
                 }
-                let report = (
-                    solver
-
-                        .apply_supertrait_delta_with_plant(SuperTraitDelta::from_slice(&changes), plant)
-                        .map_err(harness)?,
-                );
+                let report = (solver
+                    .apply_supertrait_delta_with_plant(SuperTraitDelta::from_slice(&changes), plant)
+                    .map_err(harness)?,);
                 verify_parity(step, &solver, &reference, &goals, &mut prev_answers, &report.0)?;
             } else {
                 // TraitMeta toggle (marker / coherent / intrinsic flags).
@@ -1049,9 +1054,7 @@ fn run_dst(tape: &Tape, plant: TraitDbspPlant) -> Result<(), Broke> {
                     intrinsic_root_only: tape.coin("intrinsic root only"),
                 };
                 reference.trait_meta.insert(trait_id, meta);
-                let report = (
-                    solver.register_trait_with_plant(meta, plant).map_err(harness)?,
-                );
+                let report = (solver.register_trait_with_plant(meta, plant).map_err(harness)?,);
                 verify_parity(step, &solver, &reference, &goals, &mut prev_answers, &report.0)?;
             }
         }

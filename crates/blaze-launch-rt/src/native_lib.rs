@@ -46,7 +46,9 @@ use crate::run_mode::{CName, Memory, RunModeError};
 
 /// The descriptor's form has one home, blaze-native's descriptor.rs (BNL2: words, pointer rows,
 /// the names table; BNL1 refused by its tag, never read beside it).
-pub use blaze_native::descriptor::{Descriptor, LEN as DESCRIPTOR_LEN, MAGIC, MAGIC_BNL1, POINTER_ROW_LEN, PointerRow};
+pub use blaze_native::descriptor::{
+    Descriptor, LEN as DESCRIPTOR_LEN, MAGIC, MAGIC_BNL1, POINTER_ROW_LEN, PointerRow,
+};
 /// The descriptor's name as `dlsym` takes it (it adds Mach-O's leading `_` itself).
 pub const DESCRIPTOR_NAME: &core::ffi::CStr = c"__blaze_native_v1";
 /// The longest path a record's file has, its NUL included.
@@ -128,7 +130,8 @@ impl Said {
 impl fmt::Display for Said {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The bytes are a prefix of a `&str` cut at a character boundary (`Said::new`).
-        let text = core::str::from_utf8(self.bytes.get(..usize::from(self.len)).ok_or(fmt::Error)?).map_err(|_| fmt::Error)?;
+        let text = core::str::from_utf8(self.bytes.get(..usize::from(self.len)).ok_or(fmt::Error)?)
+            .map_err(|_| fmt::Error)?;
         write!(f, "`{text}{}`", if self.cut { "..." } else { "" })
     }
 }
@@ -137,9 +140,14 @@ impl fmt::Display for Said {
 /// dyld could not bind when it says one (macOS: "symbol not found in flat namespace '_x'" or
 /// "Symbol not found: _x"; glibc: "undefined symbol: x"), else its words after the path.
 pub fn open_refused(record: RecordId, said: &str) -> NativeError {
-    for (lead, end) in [("symbol not found in flat namespace '", '\''), ("Symbol not found: ", '\n'), ("undefined symbol: ", ' ')] {
+    for (lead, end) in [
+        ("symbol not found in flat namespace '", '\''),
+        ("Symbol not found: ", '\n'),
+        ("undefined symbol: ", ' '),
+    ] {
         if let Some((_, rest)) = said.split_once(lead) {
-            let name = rest.split(end).next().unwrap_or(rest).trim_end_matches(['\'', ')', ' ', '\n']);
+            let name =
+                rest.split(end).next().unwrap_or(rest).trim_end_matches(['\'', ')', ' ', '\n']);
             return NativeError::Unresolved { record, symbol: CName::new(name) };
         }
     }
@@ -149,7 +157,9 @@ pub fn open_refused(record: RecordId, said: &str) -> NativeError {
 
 impl fmt::Display for NativeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let hex = |f: &mut fmt::Formatter<'_>, record: &RecordId| -> fmt::Result { fmt::Display::fmt(&const_hex::display(&record.0[..6]), f) };
+        let hex = |f: &mut fmt::Formatter<'_>, record: &RecordId| -> fmt::Result {
+            fmt::Display::fmt(&const_hex::display(&record.0[..6]), f)
+        };
         match self {
             NativeError::Open { record } => {
                 f.write_str("the native library record ")?;
@@ -159,7 +169,10 @@ impl fmt::Display for NativeError {
             NativeError::Path { record, len } => {
                 f.write_str("the native library record ")?;
                 hex(f, record)?;
-                write!(f, "'s file path is {len} bytes, longer than the {PATH_MOST} a path holds here")
+                write!(
+                    f,
+                    "'s file path is {len} bytes, longer than the {PATH_MOST} a path holds here"
+                )
             }
             NativeError::NoDescriptor { record } => {
                 f.write_str("the native library record ")?;
@@ -174,7 +187,10 @@ impl fmt::Display for NativeError {
             NativeError::Old { record, tag } => {
                 f.write_str("the native library record ")?;
                 hex(f, record)?;
-                write!(f, " has the old descriptor {tag:#010x} (BNL1, no pointer list): an old record, rebuilt (rule 26)")
+                write!(
+                    f,
+                    " has the old descriptor {tag:#010x} (BNL1, no pointer list): an old record, rebuilt (rule 26)"
+                )
             }
             NativeError::Words { record, image, declared } => {
                 f.write_str("the native library record ")?;
@@ -189,7 +205,10 @@ impl fmt::Display for NativeError {
             NativeError::Reserved { record, row } => {
                 f.write_str("the native library record ")?;
                 hex(f, record)?;
-                write!(f, "'s pointer row {row} has a non-zero reserved field (blaze-native descriptor.rs, BNL2)")
+                write!(
+                    f,
+                    "'s pointer row {row} has a non-zero reserved field (blaze-native descriptor.rs, BNL2)"
+                )
             }
             NativeError::Range { record, what, base, offset, len } => {
                 f.write_str("the native library record ")?;
@@ -213,7 +232,10 @@ impl fmt::Display for NativeError {
             NativeError::Unresolved { record, symbol } => {
                 f.write_str("the program did not start: its native library record ")?;
                 hex(f, record)?;
-                write!(f, " imports {symbol}, which none of the libraries it links defines (`dlopen`, NATIVE.md 3.7)")
+                write!(
+                    f,
+                    " imports {symbol}, which none of the libraries it links defines (`dlopen`, NATIVE.md 3.7)"
+                )
             }
             NativeError::Refused { record, said } => {
                 f.write_str("the program did not start: its native library record ")?;
@@ -266,9 +288,14 @@ pub struct NativeLoad;
 
 // The loader supplies the mapped image. Check the entire address calculation before
 // indexing it, including the final cell. C data in packed structs can be unaligned.
-fn native_range(record: RecordId, what: &'static str, base: u64, offset: u64, len: u64, align: u64)
-    -> Result<u64, RunModeError>
-{
+fn native_range(
+    record: RecordId,
+    what: &'static str,
+    base: u64,
+    offset: u64,
+    len: u64,
+    align: u64,
+) -> Result<u64, RunModeError> {
     let invalid = || RunModeError::Native(NativeError::Range { record, what, base, offset, len });
     let start = base.checked_add(offset).ok_or_else(invalid)?;
     if len != 0 && (start == 0 || start % align != 0 || start.checked_add(len).is_none()) {
@@ -298,9 +325,16 @@ impl NativeLoad {
         match d.check() {
             Ok(()) => {}
             Err(DescriptorError::Old { tag }) => return refuse(NativeError::Old { record, tag }),
-            Err(DescriptorError::Magic { got }) => return refuse(NativeError::Magic { record, got }),
-            Err(DescriptorError::NotDylib | DescriptorError::ElfField { .. } | DescriptorError::NoData
-                | DescriptorError::Truncated { .. } | DescriptorError::Unmapped { .. }) => {
+            Err(DescriptorError::Magic { got }) => {
+                return refuse(NativeError::Magic { record, got });
+            }
+            Err(
+                DescriptorError::NotDylib
+                | DescriptorError::ElfField { .. }
+                | DescriptorError::NoData
+                | DescriptorError::Truncated { .. }
+                | DescriptorError::Unmapped { .. },
+            ) => {
                 return refuse(NativeError::NoDescriptor { record });
             }
         }
@@ -316,7 +350,11 @@ impl NativeLoad {
         let rows = native_range(record, "pointer table", base, d.pointer_at, rows_len, 8)?;
         if words_len != 0 && rows_len != 0 && words < rows + rows_len && rows < words + words_len {
             return refuse(NativeError::Range {
-                record, what: "words overlapping rows", base, offset: d.word_at, len: words_len,
+                record,
+                what: "words overlapping rows",
+                base,
+                offset: d.word_at,
+                len: words_len,
             });
         }
         let overlaps_inits = |start: u64, len: u64| {
@@ -324,7 +362,11 @@ impl NativeLoad {
         };
         if overlaps_inits(words, words_len) || overlaps_inits(rows, rows_len) {
             return refuse(NativeError::Range {
-                record, what: "initializers overlapping words or rows", base, offset: d.init_at, len: inits_len,
+                record,
+                what: "initializers overlapping words or rows",
+                base,
+                offset: d.init_at,
+                len: inits_len,
             });
         }
         let relocation = |row: u32, r: PointerRow| -> Result<(u64, SlotId), RunModeError> {
@@ -332,18 +374,31 @@ impl NativeLoad {
                 return Err(RunModeError::Native(NativeError::Reserved { record, row }));
             }
             let Some(word) = slots.get(r.word as usize) else {
-                return Err(RunModeError::Native(NativeError::PointerWord { record, row, word: r.word, words: d.words }));
+                return Err(RunModeError::Native(NativeError::PointerWord {
+                    record,
+                    row,
+                    word: r.word,
+                    words: d.words,
+                }));
             };
             let cell = native_range(record, "pointer cell", base, r.at, 8, 1)?;
             // A cell must never change a later row between validation and use.
             if cell < rows + rows_len && rows < cell + 8 {
                 return Err(RunModeError::Native(NativeError::Range {
-                    record, what: "pointer cell overlapping rows", base, offset: r.at, len: 8,
+                    record,
+                    what: "pointer cell overlapping rows",
+                    base,
+                    offset: r.at,
+                    len: 8,
                 }));
             }
             if overlaps_inits(cell, 8) || (cell < words + words_len && words < cell + 8) {
                 return Err(RunModeError::Native(NativeError::Range {
-                    record, what: "pointer cell overlapping initializers or words", base, offset: r.at, len: 8,
+                    record,
+                    what: "pointer cell overlapping initializers or words",
+                    base,
+                    offset: r.at,
+                    len: 8,
                 }));
             }
             Ok((cell, word.slot))
@@ -368,12 +423,23 @@ impl NativeLoad {
 /// Binds C name `name` (code record symbol `symbol`, named by record `record`) through the
 /// loaded library: its address (or 0 when `weak` is true and no library defines it). `natives`
 /// is `None` before the parent's `Native` was loaded.
-pub fn bind<N: Natives>(natives: Option<&mut N>, record: RecordId, symbol: CodeSymbol, name: &str, weak: bool) -> Result<u64, RunModeError> {
+pub fn bind<N: Natives>(
+    natives: Option<&mut N>,
+    record: RecordId,
+    symbol: CodeSymbol,
+    name: &str,
+    weak: bool,
+) -> Result<u64, RunModeError> {
     let Some(natives) = natives else {
         return Err(RunModeError::NoNativeLibrary { symbol });
     };
     if name.len() >= NAME_MOST || name.as_bytes().contains(&0) {
-        return Err(RunModeError::Outside { record, symbol, name: CName::new(name), why: "its name is longer than 511 bytes or holds a NUL" });
+        return Err(RunModeError::Outside {
+            record,
+            symbol,
+            name: CName::new(name),
+            why: "its name is longer than 511 bytes or holds a NUL",
+        });
     }
     match natives.lookup(name) {
         Some(address) => Ok(address),
@@ -390,7 +456,11 @@ pub fn bind<N: Natives>(natives: Option<&mut N>, record: RecordId, symbol: CodeS
 /// The store's file of `id` under `folder` (no trailing `/`), NUL-terminated, in `out`: its
 /// length without the NUL. The one place a record's file name is made (run_mode's `Folder`
 /// reads through it too).
-pub fn record_path(folder: &[u8], id: RecordId, out: &mut [u8; PATH_MOST]) -> Result<usize, RunModeError> {
+pub fn record_path(
+    folder: &[u8],
+    id: RecordId,
+    out: &mut [u8; PATH_MOST],
+) -> Result<usize, RunModeError> {
     let len = folder.len() + 1 + 64;
     if len + 1 > PATH_MOST || folder.contains(&0) {
         return Err(RunModeError::StorePath { len: len + 1 });
@@ -464,7 +534,9 @@ impl DlNatives {
             return Err(RunModeError::StorePath { len });
         }
         let mut copy = [0u8; PATH_MOST];
-        copy.get_mut(..folder.len()).ok_or(RunModeError::StorePath { len })?.copy_from_slice(folder);
+        copy.get_mut(..folder.len())
+            .ok_or(RunModeError::StorePath { len })?
+            .copy_from_slice(folder);
         Ok(DlNatives {
             folder: copy,
             folder_len: folder.len(),
@@ -523,7 +595,9 @@ impl DlNatives {
                 natives.opened = Some((record, base));
                 Ok(natives)
             }
-            Err(NativeError::Open { record }) => Err(RunModeError::Native(open_refused(record, natives.said()))),
+            Err(NativeError::Open { record }) => {
+                Err(RunModeError::Native(open_refused(record, natives.said())))
+            }
             Err(why) => Err(RunModeError::Native(why)),
         }
     }
@@ -536,7 +610,8 @@ impl DlNatives {
         if path.is_empty() || path.len() >= PATH_MOST || path.contains(&0) {
             return Err(RunModeError::Native(NativeError::Path { record, len: path.len() + 1 }));
         }
-        cpath.get_mut(..path.len())
+        cpath
+            .get_mut(..path.len())
             .ok_or(RunModeError::Native(NativeError::Path { record, len: path.len() + 1 }))?
             .copy_from_slice(path);
         match self.open_primary_cstr(&cpath, record) {
@@ -544,14 +619,20 @@ impl DlNatives {
                 self.opened = Some((record, base));
                 Ok(base)
             }
-            Err(NativeError::Open { record }) => Err(RunModeError::Native(open_refused(record, self.said()))),
+            Err(NativeError::Open { record }) => {
+                Err(RunModeError::Native(open_refused(record, self.said())))
+            }
             Err(why) => Err(RunModeError::Native(why)),
         }
     }
 
     /// Opens an auxiliary embedded dynamic library (`.dylib` / `.so`, no `BNL2` descriptor) from
     /// an explicit verified path and appends its handle in exact declared lookup order.
-    pub fn open_auxiliary_path(&mut self, path: &[u8], record: RecordId) -> Result<(), RunModeError> {
+    pub fn open_auxiliary_path(
+        &mut self,
+        path: &[u8],
+        record: RecordId,
+    ) -> Result<(), RunModeError> {
         if self.extra_len >= MAX_AUX_HANDLES {
             return Err(RunModeError::Native(NativeError::Refused {
                 record,
@@ -562,21 +643,25 @@ impl DlNatives {
         if path.is_empty() || path.len() >= PATH_MOST || path.contains(&0) {
             return Err(RunModeError::Native(NativeError::Path { record, len: path.len() + 1 }));
         }
-        cpath.get_mut(..path.len())
+        cpath
+            .get_mut(..path.len())
             .ok_or(RunModeError::Native(NativeError::Path { record, len: path.len() + 1 }))?
             .copy_from_slice(path);
         match self.dlopen_cstr(&cpath, record) {
             Ok(handle) => {
                 let slot = self.extra_handles.get_mut(self.extra_len).ok_or_else(|| {
                     RunModeError::Native(NativeError::Refused {
-                        record, said: Said::new("too many auxiliary embedded native libraries"),
+                        record,
+                        said: Said::new("too many auxiliary embedded native libraries"),
                     })
                 })?;
                 *slot = handle;
                 self.extra_len += 1;
                 Ok(())
             }
-            Err(NativeError::Open { record }) => Err(RunModeError::Native(open_refused(record, self.said()))),
+            Err(NativeError::Open { record }) => {
+                Err(RunModeError::Native(open_refused(record, self.said())))
+            }
             Err(why) => Err(RunModeError::Native(why)),
         }
     }
@@ -603,7 +688,11 @@ impl DlNatives {
     /// `/proc/self/fd/<fd>` without touching the filesystem. Retains `fd` for the lifetime of
     /// `self` so the fd number is never reused by subsequent `dlopen` calls.
     #[cfg(target_os = "linux")]
-    pub fn open_auxiliary_memfd(&mut self, fd: OwnedFd, record: RecordId) -> Result<(), RunModeError> {
+    pub fn open_auxiliary_memfd(
+        &mut self,
+        fd: OwnedFd,
+        record: RecordId,
+    ) -> Result<(), RunModeError> {
         let mut proc_path = [0u8; 48];
         let path = format_proc_fd_path(fd.as_raw_fd(), &mut proc_path)
             .ok_or(RunModeError::Native(NativeError::Path { record, len: 48 }))?;
@@ -611,7 +700,8 @@ impl DlNatives {
         self.open_auxiliary_path(path, record)?;
         let slot = self.auxiliary_memfds.get_mut(index).ok_or_else(|| {
             RunModeError::Native(NativeError::Refused {
-                record, said: Said::new("too many embedded native memfds"),
+                record,
+                said: Said::new("too many embedded native memfds"),
             })
         })?;
         *slot = Some(fd);
@@ -653,7 +743,9 @@ impl DlNatives {
         impl fmt::Write for Buf<'_> {
             fn write_str(&mut self, s: &str) -> fmt::Result {
                 let take = s.len().min(self.dst.len().saturating_sub(self.len));
-                self.dst.get_mut(self.len..self.len + take).ok_or(fmt::Error)?
+                self.dst
+                    .get_mut(self.len..self.len + take)
+                    .ok_or(fmt::Error)?
                     .copy_from_slice(s.as_bytes().get(..take).ok_or(fmt::Error)?);
                 self.len += take;
                 Ok(())
@@ -666,7 +758,11 @@ impl DlNatives {
         self.said_len = buf.len;
     }
 
-    fn dlopen_cstr(&mut self, cpath: &[u8; PATH_MOST], record: RecordId) -> Result<*mut c_void, NativeError> {
+    fn dlopen_cstr(
+        &mut self,
+        cpath: &[u8; PATH_MOST],
+        record: RecordId,
+    ) -> Result<*mut c_void, NativeError> {
         #[cfg(unix)]
         {
             // `cpath` is NUL-terminated. Assumptions this load rests on:
@@ -708,7 +804,8 @@ impl DlNatives {
             }
             let path = wide.get(..wlen).ok_or(NativeError::Path { record, len: wlen })?;
             // SAFETY: the final zero follows the encoded, verified library path.
-            let handle = unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(path.as_ptr()) };
+            let handle =
+                unsafe { windows_sys::Win32::System::LibraryLoader::LoadLibraryW(path.as_ptr()) };
             if handle.is_null() {
                 self.keep_win_error(unsafe { windows_sys::Win32::Foundation::GetLastError() });
                 Err(NativeError::Open { record })
@@ -718,7 +815,11 @@ impl DlNatives {
         }
     }
 
-    fn open_primary_cstr(&mut self, cpath: &[u8; PATH_MOST], record: RecordId) -> Result<u64, NativeError> {
+    fn open_primary_cstr(
+        &mut self,
+        cpath: &[u8; PATH_MOST],
+        record: RecordId,
+    ) -> Result<u64, NativeError> {
         if !self.handle.is_null() {
             return Err(NativeError::Twice { record });
         }
@@ -757,7 +858,10 @@ impl DlNatives {
             // SAFETY: `handle` is a live `HMODULE` returned by `LoadLibraryW` and `DESCRIPTOR_NAME`
             // is a NUL-terminated static CStr.
             let descriptor = unsafe {
-                windows_sys::Win32::System::LibraryLoader::GetProcAddress(handle, DESCRIPTOR_NAME.as_ptr().cast::<u8>())
+                windows_sys::Win32::System::LibraryLoader::GetProcAddress(
+                    handle,
+                    DESCRIPTOR_NAME.as_ptr().cast::<u8>(),
+                )
             };
             let Some(export) = descriptor else {
                 return Err(NativeError::NoDescriptor { record });
@@ -796,7 +900,9 @@ impl Natives for DlNatives {
             return Err(NativeError::Twice { record });
         }
         let mut path = [0u8; PATH_MOST];
-        let folder = self.folder.get(..self.folder_len)
+        let folder = self
+            .folder
+            .get(..self.folder_len)
             .ok_or(NativeError::Path { record, len: self.folder_len + 66 })?;
         if record_path(folder, record, &mut path).is_err() {
             // `new` checked the length; kept named all the same.
@@ -837,23 +943,37 @@ impl Natives for DlNatives {
         let d = self.layout.expect("missing BNL2 descriptor");
         let rows = base.checked_add(d.pointer_at).expect("native row base overflow");
         let offset = address.checked_sub(rows).expect("address precedes native rows");
-        assert!(rows != 0 && offset % POINTER_ROW_LEN == 0 && offset / POINTER_ROW_LEN < u64::from(d.pointers));
+        assert!(
+            rows != 0
+                && offset % POINTER_ROW_LEN == 0
+                && offset / POINTER_ROW_LEN < u64::from(d.pointers)
+        );
         assert!(address.checked_add(POINTER_ROW_LEN).is_some());
         // SAFETY: the trusted image maps its complete BNL2 row array for its
         // lifetime. The checks above select one complete row, even for direct
         // callers of the public trait. PointerRow has only integer fields.
-        let row = unsafe { core::ptr::with_exposed_provenance::<PointerRow>(usize::from_ne_bytes(address.to_ne_bytes())).read_unaligned() };
-        self.pointer_cell = if row.pad == 0 && row.word < d.words { base.checked_add(row.at) } else { None };
+        let row = unsafe {
+            core::ptr::with_exposed_provenance::<PointerRow>(usize::from_ne_bytes(
+                address.to_ne_bytes(),
+            ))
+            .read_unaligned()
+        };
+        self.pointer_cell =
+            if row.pad == 0 && row.word < d.words { base.checked_add(row.at) } else { None };
         row
     }
 
     fn write_word(&mut self, address: u64, value: u64) {
         let base = self.base.expect("native image must be open");
         let d = self.layout.expect("missing BNL2 descriptor");
-        let word = address.checked_sub(base).and_then(|offset| offset.checked_sub(d.word_at))
+        let word = address
+            .checked_sub(base)
+            .and_then(|offset| offset.checked_sub(d.word_at))
             .is_some_and(|offset| offset % 8 == 0 && offset / 8 < u64::from(d.words));
         let cell = self.pointer_cell.take();
-        assert!(address != 0 && address.checked_add(8).is_some() && (word || cell == Some(address)));
+        assert!(
+            address != 0 && address.checked_add(8).is_some() && (word || cell == Some(address))
+        );
         // SAFETY: the trusted BNL2 image supplies writable words and packed
         // relocation cells. Only a word index or the last row's own destination
         // is accepted. Placement requires exclusive access before guest startup.
@@ -861,7 +981,10 @@ impl Natives for DlNatives {
     }
 
     fn lookup(&mut self, name: &str) -> Option<u64> {
-        if (self.handle.is_null() && self.extra_len == 0) || name.len() >= NAME_MOST || name.as_bytes().contains(&0) {
+        if (self.handle.is_null() && self.extra_len == 0)
+            || name.len() >= NAME_MOST
+            || name.as_bytes().contains(&0)
+        {
             // `bind` refused a long or NUL-holding name first, and binds only once loaded.
             return None;
         }
@@ -893,7 +1016,10 @@ impl Natives for DlNatives {
             if !self.handle.is_null() {
                 // SAFETY: `self.handle` is a live `HMODULE` and `cname` is NUL-terminated.
                 if let Some(proc_fn) = unsafe {
-                    windows_sys::Win32::System::LibraryLoader::GetProcAddress(self.handle, cname.as_ptr())
+                    windows_sys::Win32::System::LibraryLoader::GetProcAddress(
+                        self.handle,
+                        cname.as_ptr(),
+                    )
                 } {
                     // SAFETY: Some(FARPROC's payload) supplies a thin system function pointer.
                     return Some(unsafe { crate::fn_address(proc_fn) });
@@ -917,7 +1043,12 @@ impl Natives for DlNatives {
 /// The exposed address must name eight exclusively writable bytes, possibly packed.
 pub(crate) unsafe fn write_native_cell(address: u64, value: u64) {
     // SAFETY: the caller supplies the entire writable cell. Byte arrays have alignment one.
-    unsafe { core::ptr::with_exposed_provenance_mut::<[u8; 8]>(usize::from_ne_bytes(address.to_ne_bytes())).write_volatile(value.to_ne_bytes()) }
+    unsafe {
+        core::ptr::with_exposed_provenance_mut::<[u8; 8]>(usize::from_ne_bytes(
+            address.to_ne_bytes(),
+        ))
+        .write_volatile(value.to_ne_bytes())
+    }
 }
 
 /// The placed JIT program's synthetic `__dso_handle` when running directly inside the launcher
@@ -970,7 +1101,14 @@ pub(crate) fn jit_glibc_nonshared(name: &str) -> Option<u64> {
     ) -> core::ffi::c_int {
         // SAFETY: forwards to glibc's `__register_atfork` with the JIT guest's own
         // `GUEST_DSO_HANDLE` (never the launcher's `__dso_handle`).
-        unsafe { __register_atfork(prepare, parent, child, (&raw const GUEST_DSO_HANDLE).cast_mut().cast()) }
+        unsafe {
+            __register_atfork(
+                prepare,
+                parent,
+                child,
+                (&raw const GUEST_DSO_HANDLE).cast_mut().cast(),
+            )
+        }
     }
 
     // SAFETY: only registered below, with the guest's no-argument atexit callback
@@ -999,7 +1137,9 @@ pub(crate) fn jit_glibc_nonshared(name: &str) -> Option<u64> {
 
     // SAFETY: The guest must supply a non-null C callback that remains
     // callable without unwinding through quick-exit processing.
-    unsafe extern "C" fn jit_at_quick_exit(func: Option<unsafe extern "C" fn()>) -> core::ffi::c_int {
+    unsafe extern "C" fn jit_at_quick_exit(
+        func: Option<unsafe extern "C" fn()>,
+    ) -> core::ffi::c_int {
         // SAFETY: forwards to glibc's `__cxa_at_quick_exit` with the JIT guest's own
         // `GUEST_DSO_HANDLE` (never the launcher's `__dso_handle`).
         unsafe { __cxa_at_quick_exit(func, (&raw const GUEST_DSO_HANDLE).cast_mut().cast()) }
@@ -1013,9 +1153,13 @@ pub(crate) fn jit_glibc_nonshared(name: &str) -> Option<u64> {
 
     // SAFETY: each explicit signature coerces its wrapper to a thin C function pointer.
     match name {
-        "pthread_atfork" | "__pthread_atfork" => Some(unsafe { crate::fn_address::<unsafe extern "C" fn(_, _, _) -> _>(jit_pthread_atfork) }),
+        "pthread_atfork" | "__pthread_atfork" => Some(unsafe {
+            crate::fn_address::<unsafe extern "C" fn(_, _, _) -> _>(jit_pthread_atfork)
+        }),
         "atexit" => Some(unsafe { crate::fn_address::<unsafe extern "C" fn(_) -> _>(jit_atexit) }),
-        "at_quick_exit" => Some(unsafe { crate::fn_address::<unsafe extern "C" fn(_) -> _>(jit_at_quick_exit) }),
+        "at_quick_exit" => {
+            Some(unsafe { crate::fn_address::<unsafe extern "C" fn(_) -> _>(jit_at_quick_exit) })
+        }
         _ => None,
     }
 }
@@ -1024,7 +1168,11 @@ pub(crate) fn jit_glibc_nonshared(name: &str) -> Option<u64> {
 /// `argc`/`argv`. The launcher must keep the image and arguments live throughout initialization
 /// and exclude concurrent environment mutation, including during lazy resolution.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub fn run_inits_with(loaded: Loaded, argc: core::ffi::c_int, argv: *const *const core::ffi::c_char) -> Result<(), RunModeError> {
+pub fn run_inits_with(
+    loaded: Loaded,
+    argc: core::ffi::c_int,
+    argv: *const *const core::ffi::c_char,
+) -> Result<(), RunModeError> {
     if loaded.inits == 0 {
         return Ok(());
     }
@@ -1049,9 +1197,17 @@ pub fn run_inits_with(loaded: Loaded, argc: core::ffi::c_int, argv: *const *cons
         // 8-aligned and readable for the image's life; dyld (rebase fixup) or ld.so
         // (`R_AARCH64_RELATIVE`, native_so.rs) rebased it at `dlopen`, so it holds an absolute
         // address in the image's text.
-        let address = unsafe { core::ptr::with_exposed_provenance::<*const ()>(usize::from_ne_bytes(cell.to_ne_bytes())).read_volatile() };
+        let address = unsafe {
+            core::ptr::with_exposed_provenance::<*const ()>(usize::from_ne_bytes(
+                cell.to_ne_bytes(),
+            ))
+            .read_volatile()
+        };
         if address.is_null() {
-            return Err(RunModeError::Native(NativeError::NullInit { record: loaded.record, index }));
+            return Err(RunModeError::Native(NativeError::NullInit {
+                record: loaded.record,
+                index,
+            }));
         }
         // SAFETY: a C initializer of a member the program's link pulled (`__mod_init_func` on
         // macOS, `.init_array` on Linux, moved to the image's inits region). Both dyld and glibc
@@ -1087,10 +1243,16 @@ pub fn run_inits(loaded: Loaded) -> Result<(), RunModeError> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn run_inits_with(loaded: Loaded, _argc: core::ffi::c_int, _argv: *const *const core::ffi::c_char) -> Result<(), RunModeError> {
+pub fn run_inits_with(
+    loaded: Loaded,
+    _argc: core::ffi::c_int,
+    _argv: *const *const core::ffi::c_char,
+) -> Result<(), RunModeError> {
     match loaded.inits {
         0 => Ok(()),
-        _ => Err(RunModeError::NotBuilt { what: "a native library's initializers on this platform (NATIVE.md W5)" }),
+        _ => Err(RunModeError::NotBuilt {
+            what: "a native library's initializers on this platform (NATIVE.md W5)",
+        }),
     }
 }
 

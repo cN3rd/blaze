@@ -9,7 +9,6 @@
 //! reads the same. With a width, the lines of the box wrap at words; a command never wraps,
 //! so it pastes whole.
 
-
 use crate::frame::text::{PATH_PUNCTUATION, encoded, escape_edit, wrap_preserving_spaces};
 use crate::ui::visible_width;
 use crate::{PatchEdit, Report, Severity, Span, Text, WitnessChain, WitnessKind};
@@ -25,7 +24,9 @@ pub(crate) fn safe(text: &str) -> std::borrow::Cow<'_, str> {
     for c in rest.chars() {
         if needs_escape(c) {
             let (bytes, len, _) = escape(c, true);
-            if let Some(picture) = bytes.get(..usize::from(len)).and_then(|part| core::str::from_utf8(part).ok()) {
+            if let Some(picture) =
+                bytes.get(..usize::from(len)).and_then(|part| core::str::from_utf8(part).ok())
+            {
                 out.push_str(picture);
             } else {
                 out.extend(c.escape_unicode());
@@ -209,9 +210,16 @@ fn agent_text(out: &mut String, text: &Text, roots: &Roots<'_>) {
     for span in &text.0 {
         match span {
             Span::Plain(words) => out.push_str(&safe(words)),
-            Span::Code(_) | Span::Var(_) | Span::Path(_) | Span::Package { .. }
-            | Span::Version(_) | Span::Hash(_) | Span::Command(_) | Span::Strong(_)
-            | Span::Count(_) | Span::Took(_) => piece(out, span, Caps::PLAIN, roots),
+            Span::Code(_)
+            | Span::Var(_)
+            | Span::Path(_)
+            | Span::Package { .. }
+            | Span::Version(_)
+            | Span::Hash(_)
+            | Span::Command(_)
+            | Span::Strong(_)
+            | Span::Count(_)
+            | Span::Took(_) => piece(out, span, Caps::PLAIN, roots),
         }
     }
 }
@@ -246,17 +254,24 @@ pub(crate) fn witness_lines(out: &mut String, chain: &WitnessChain, before: &str
 }
 
 /// Validate the whole fix before exposing even its first edit.
-fn patch_rows<'a>(patches: &'a [PatchEdit], roots: &Roots<'_>)
-    -> impl Iterator<Item = Result<&'a PatchEdit, crate::PatchError>>
-{
-    let (edits, refusal): (&[PatchEdit], _) = match PatchEdit::validate_group_with_root(patches, roots.workspace) {
-        Ok(()) => (patches, None),
-        Err(error) => (&[], Some(Err(error))),
-    };
+fn patch_rows<'a>(
+    patches: &'a [PatchEdit],
+    roots: &Roots<'_>,
+) -> impl Iterator<Item = Result<&'a PatchEdit, crate::PatchError>> {
+    let (edits, refusal): (&[PatchEdit], _) =
+        match PatchEdit::validate_group_with_root(patches, roots.workspace) {
+            Ok(()) => (patches, None),
+            Err(error) => (&[], Some(Err(error))),
+        };
     edits.iter().map(Ok).chain(refusal)
 }
 
-fn patch_line(out: &mut String, row: Result<&PatchEdit, crate::PatchError>, caps: Caps, roots: &Roots<'_>) {
+fn patch_line(
+    out: &mut String,
+    row: Result<&PatchEdit, crate::PatchError>,
+    caps: Caps,
+    roots: &Roots<'_>,
+) {
     match row {
         Ok(patch) => {
             painted(out, caps, DIM, "patch: ");
@@ -311,7 +326,11 @@ pub fn json_message(report: &Report) -> String {
 fn json_text(report: &Report, message: bool) -> String {
     match write_json(report) {
         Ok(text) => {
-            if message { format!("{{\"reason\":\"blaze-report\",\"report\":{text}}}") } else { text }
+            if message {
+                format!("{{\"reason\":\"blaze-report\",\"report\":{text}}}")
+            } else {
+                text
+            }
         }
         Err(error) => {
             format!(
@@ -323,7 +342,11 @@ fn json_text(report: &Report, message: bool) -> String {
 }
 
 fn write_json(report: &Report) -> Result<String, serde_json::Error> {
-    fn field<T: serde::Serialize>(out: &mut String, name: &str, value: &T) -> Result<(), serde_json::Error> {
+    fn field<T: serde::Serialize>(
+        out: &mut String,
+        name: &str,
+        value: &T,
+    ) -> Result<(), serde_json::Error> {
         out.push_str(name);
         out.push(':');
         out.push_str(&serde_json::to_string(value)?);
@@ -398,7 +421,9 @@ fn headline(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>) {
 /// The box (where, the facts, what it blocks), each line `indent` columns in.
 fn body(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, indent: usize) {
     let blocks = report.blocks.as_ref().map(crate::Blocks::text);
-    let witness: Vec<Text> = report.witness.iter()
+    let witness: Vec<Text> = report
+        .witness
+        .iter()
         .flat_map(|chain| witness_rows(chain, false))
         .map(Text::plain)
         .collect();
@@ -484,9 +509,12 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
     for (at, fix) in report.fixes.iter().enumerate() {
         let label = if at == 0 { "fix" } else { " or" };
         let mut first = true;
-        if let Some(cols) = width.filter(|&cols| cols < prefix + 2 && fix.note.is_none()
-            && fix.lines.is_empty() && !fix.patches().is_empty())
-        {
+        if let Some(cols) = width.filter(|&cols| {
+            cols < prefix + 2
+                && fix.note.is_none()
+                && fix.lines.is_empty()
+                && !fix.patches().is_empty()
+        }) {
             {
                 wrap_preserving_spaces(label.trim_start(), cols, |row, _| {
                     painted(out, caps, DIM, row);
@@ -550,8 +578,12 @@ fn fixes(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, inden
 fn footer(out: &mut String, report: &Report, caps: Caps, roots: &Roots<'_>, indent: usize) {
     // The package's full list of what it blocks when the box names only some, else the rule's
     // long text.
-    let more = report.blocks.as_ref().filter(|blocks| blocks.more())
-        .and_then(|_| report.subject()).or(report.rule.as_deref());
+    let more = report
+        .blocks
+        .as_ref()
+        .filter(|blocks| blocks.more())
+        .and_then(|_| report.subject())
+        .or(report.rule.as_deref());
     if report.log.is_none() && more.is_none() {
         return;
     }
@@ -620,8 +652,11 @@ fn piece(out: &mut String, span: &Span, caps: Caps, roots: &Roots<'_>) {
         }
         Span::Version(version) => painted(out, caps, DIM, version),
         Span::Hash(hash) => {
-            let cut: usize = unicode_segmentation::UnicodeSegmentation::graphemes(hash.as_str(), false)
-                .take(8).map(str::len).sum();
+            let cut: usize =
+                unicode_segmentation::UnicodeSegmentation::graphemes(hash.as_str(), false)
+                    .take(8)
+                    .map(str::len)
+                    .sum();
             painted(out, caps, DIM, hash.get(..cut).unwrap_or(hash));
         }
         Span::Command(command) => match caps.color {
@@ -780,9 +815,16 @@ impl<'t> Atoms<'t> {
                         space = 0;
                     }
                 }
-                Span::Code(_) | Span::Path(_) | Span::Package { .. } | Span::Version(_)
-                | Span::Hash(_) | Span::Var(_) | Span::Count(_) | Span::Took(_)
-                | Span::Command(_) | Span::Strong(_) => {
+                Span::Code(_)
+                | Span::Path(_)
+                | Span::Package { .. }
+                | Span::Version(_)
+                | Span::Hash(_)
+                | Span::Var(_)
+                | Span::Count(_)
+                | Span::Took(_)
+                | Span::Command(_)
+                | Span::Strong(_) => {
                     self.scratch.clear();
                     piece(&mut self.scratch, span, Atoms::caps(caps), roots);
                     let width = visible_width(&self.scratch);
@@ -797,7 +839,9 @@ impl<'t> Atoms<'t> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Caps, PatchEdit, Report, Roots, WitnessChain, render, render_agent, visible_width};
+    use super::{
+        Caps, PatchEdit, Report, Roots, WitnessChain, render, render_agent, visible_width,
+    };
     use crate::{Fix, WitnessStep};
 
     #[test]
@@ -813,13 +857,18 @@ mod tests {
         let relative = PatchEdit::new("src/lib.rs", 0, 2, "ab", "x", "")?;
         let absolute = PatchEdit::new("/w/src/lib.rs", 1, 3, "bc", "y", "")?;
         let report = Report::text("issue", None).fix(Fix::patch(relative)?.with_patch(absolute)?);
-        for text in [render(&report, Caps::PLAIN, &Roots::NONE), render_agent(&report, &Roots::NONE)] {
+        for text in
+            [render(&report, Caps::PLAIN, &Roots::NONE), render_agent(&report, &Roots::NONE)]
+        {
             assert_eq!(text.matches("patch: ").count(), 2, "{text}");
             assert!(!text.contains("refused"), "{text}");
         }
         let roots = Roots { workspace: Some("/w"), home: None };
         for (text, warning) in [
-            (render(&report, Caps::PLAIN, &roots), "patch (refused: overlapping edits in /w/src/lib.rs"),
+            (
+                render(&report, Caps::PLAIN, &roots),
+                "patch (refused: overlapping edits in /w/src/lib.rs",
+            ),
             (render_agent(&report, &roots), "patch-refused: overlapping edits in /w/src/lib.rs"),
         ] {
             assert_eq!(text.matches(warning).count(), 1, "{text}");
@@ -848,7 +897,9 @@ mod tests {
     fn empty_insertion_keeps_its_operand() -> Result<(), crate::PatchError> {
         let edit = PatchEdit::new("a", 0, 0, "", "", "noop")?;
         let report = Report::text("issue", None).fix(Fix::patch(edit)?);
-        for text in [render(&report, Caps::PLAIN, &Roots::NONE), render_agent(&report, &Roots::NONE)] {
+        for text in
+            [render(&report, Caps::PLAIN, &Roots::NONE), render_agent(&report, &Roots::NONE)]
+        {
             assert!(text.contains("insert `` (noop)"), "{text:?}");
         }
         Ok(())
@@ -868,7 +919,8 @@ mod tests {
     }
 
     #[test]
-    fn patch_starts_on_a_new_row_when_the_prefix_fills_the_width() -> Result<(), crate::PatchError> {
+    fn patch_starts_on_a_new_row_when_the_prefix_fills_the_width() -> Result<(), crate::PatchError>
+    {
         let edit = PatchEdit::new("a", 0, 0, "", "  eight   spaces  ", "")?;
         let report = Report::text("issue", None).fix(Fix::patch(edit)?);
         let caps = Caps { width: Some(8), ..Caps::PLAIN };
@@ -894,9 +946,11 @@ mod tests {
                 let report = Report::text("issue", None).fix(Fix::patch(edit)?);
                 let tty = render(&report, caps, &Roots::NONE);
                 assert!(tty.lines().all(|line| visible_width(line) <= 24));
-                let plain = |text: &str| crate::frame::text::chunks(text)
-                    .filter(|part| !part.starts_with('\x1b'))
-                    .collect::<String>();
+                let plain = |text: &str| {
+                    crate::frame::text::chunks(text)
+                        .filter(|part| !part.starts_with('\x1b'))
+                        .collect::<String>()
+                };
                 let full = render(&report, Caps { width: None, ..caps }, &Roots::NONE);
                 assert_eq!(plain(&tty).replace("\n        ", ""), plain(&full));
                 Ok(tty)
@@ -953,7 +1007,11 @@ mod tests {
         let report = Report::text("issue", None)
             .witness_step(WitnessStep::note("detail\nforged", Some("x\x1b[2J\r")));
         assert!(!report.is_text());
-        for text in [render(&report, Caps::PLAIN, &Roots::NONE), render_agent(&report, &Roots::NONE), report.flat()] {
+        for text in [
+            render(&report, Caps::PLAIN, &Roots::NONE),
+            render_agent(&report, &Roots::NONE),
+            report.flat(),
+        ] {
             assert_eq!(text.lines().count(), 2);
             assert!(!text.contains('\x1b'));
             assert!(!text.contains('\r'));

@@ -9,7 +9,9 @@
 
 use core::fmt;
 
-use blaze_build::hot_sig::{FnSigHash, HotSigError, HotSwapDecision, check_hot_swap, fn_sig_hash_from_lir};
+use blaze_build::hot_sig::{
+    FnSigHash, HotSigError, HotSwapDecision, check_hot_swap, fn_sig_hash_from_lir,
+};
 use blaze_code::record::Symbol;
 use blaze_ids::ContentId;
 use blaze_lir::Verified;
@@ -138,7 +140,8 @@ impl CompiledHotMeta {
 
     /// Decodes a canonical [`CompiledHotMeta`] from `bytes`, refusing bad magic or length loudly.
     pub fn decode(bytes: &[u8]) -> Result<Self, HotMetaDecodeError> {
-        let bad_length = HotMetaDecodeError::BadLength { got: bytes.len(), expected: HOT_META_ENCODED_LEN };
+        let bad_length =
+            HotMetaDecodeError::BadLength { got: bytes.len(), expected: HOT_META_ENCODED_LEN };
         if bytes.len() != HOT_META_ENCODED_LEN {
             return Err(bad_length);
         }
@@ -211,15 +214,30 @@ mod tests {
         let f3 = crate::must_ok(b3.finish(), "finish function");
 
         let m1 = crate::must_ok(
-            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f1.view()), "verify function 1"), ContentId([1; 32]), 64),
+            CompiledHotMeta::from_lir(
+                sym,
+                crate::must_ok(verify_in(f1.view()), "verify function 1"),
+                ContentId([1; 32]),
+                64,
+            ),
             "extract metadata for function 1",
         );
         let m2 = crate::must_ok(
-            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f2.view()), "verify function 2"), ContentId([2; 32]), 72),
+            CompiledHotMeta::from_lir(
+                sym,
+                crate::must_ok(verify_in(f2.view()), "verify function 2"),
+                ContentId([2; 32]),
+                72,
+            ),
             "extract metadata for function 2",
         );
         let m3 = crate::must_ok(
-            CompiledHotMeta::from_lir(sym, crate::must_ok(verify_in(f3.view()), "verify function 3"), ContentId([3; 32]), 48),
+            CompiledHotMeta::from_lir(
+                sym,
+                crate::must_ok(verify_in(f3.view()), "verify function 3"),
+                ContentId([3; 32]),
+                48,
+            ),
             "extract metadata for function 3",
         );
 

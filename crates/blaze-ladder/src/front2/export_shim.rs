@@ -30,11 +30,10 @@
 use core::fmt;
 
 use blaze_ids::id::ItemKey as LibKey;
+use blaze_typeck::ItemKey;
 use blaze_zir::body::head;
 use std::string::String;
 use std::vec::Vec;
-use blaze_typeck::ItemKey;
-
 
 use super::check::Records;
 use super::heads::{CrateCfg, Store};
@@ -86,12 +85,24 @@ impl ExportRefused {
     /// The refusal's class, for a survey's grouping.
     pub(crate) fn class(&self) -> &'static str {
         match self {
-            ExportRefused::DefinedTwice { .. } => "an exported symbol defined twice in the program's linked crates",
-            ExportRefused::Attrs { .. } => "a `#[no_mangle]`/`#[export_name]` or `#[link_name]` fn whose attributes do not read",
-            ExportRefused::KeyClash { .. } => "the exported definition's key is another item's in the key map",
-            ExportRefused::Unplaced { .. } => "a foreign declaration the names library does not place (its block's ABI is unknown)",
-            ExportRefused::Roots { .. } => "the program's roots make no link closure for exported symbol lookup",
-            ExportRefused::Unread { .. } => "the names source could not answer the exported symbol lookup",
+            ExportRefused::DefinedTwice { .. } => {
+                "an exported symbol defined twice in the program's linked crates"
+            }
+            ExportRefused::Attrs { .. } => {
+                "a `#[no_mangle]`/`#[export_name]` or `#[link_name]` fn whose attributes do not read"
+            }
+            ExportRefused::KeyClash { .. } => {
+                "the exported definition's key is another item's in the key map"
+            }
+            ExportRefused::Unplaced { .. } => {
+                "a foreign declaration the names library does not place (its block's ABI is unknown)"
+            }
+            ExportRefused::Roots { .. } => {
+                "the program's roots make no link closure for exported symbol lookup"
+            }
+            ExportRefused::Unread { .. } => {
+                "the names source could not answer the exported symbol lookup"
+            }
         }
     }
 }
@@ -106,7 +117,9 @@ impl fmt::Display for ExportRefused {
             ExportRefused::DefinedTwice { symbol, first, second } => {
                 write!(f, "`{symbol}`: {} (`{first}` and `{second}`)", self.class())
             }
-            ExportRefused::Unread { symbol, krate } => write!(f, "`{symbol}` in crate {krate}: {}", self.class()),
+            ExportRefused::Unread { symbol, krate } => {
+                write!(f, "`{symbol}` in crate {krate}: {}", self.class())
+            }
         }
     }
 }
@@ -138,8 +151,13 @@ fn read_decl_attrs<'n, S: NamesSource<'n>>(
     let atoms = names.cfg_atoms(krate).ok_or(())?;
     let edition = names.edition_of(krate).ok_or(())?;
     let extensions = names.blaze_extensions(krate);
-    let sig = blaze_zir::body::lower_signature_with_extensions(text, edition, extensions, &mut CrateCfg::of(names, krate, atoms))
-        .map_err(|_| ())?;
+    let sig = blaze_zir::body::lower_signature_with_extensions(
+        text,
+        edition,
+        extensions,
+        &mut CrateCfg::of(names, krate, atoms),
+    )
+    .map_err(|_| ())?;
     let v = sig.view();
     let mut link_name = None;
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| ())? {
@@ -200,7 +218,9 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(
             if names.is_wasm_import(h.lib).unwrap_or(false) {
                 return Ok(None);
             }
-            names.extern_abi(h.lib).ok_or_else(|| ExportRefused::Unplaced { symbol: own_str(ident) })?
+            names
+                .extern_abi(h.lib)
+                .ok_or_else(|| ExportRefused::Unplaced { symbol: own_str(ident) })?
         }
     };
     let Some(abi) = abi else { return Ok(None) };
@@ -224,8 +244,12 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(
     let c_variadic = h.c_variadic;
     match read_decl_attrs(names, krate, values_at, h.text).map_err(|()| attrs_err())? {
         DeclAttrs::Intrinsic => Ok(None),
-        DeclAttrs::LinkName(symbol) => Ok(Some(Declared { lib: h.lib, symbol, params, c_variadic })),
-        DeclAttrs::Plain => Ok(Some(Declared { lib: h.lib, symbol: own_str(ident), params, c_variadic })),
+        DeclAttrs::LinkName(symbol) => {
+            Ok(Some(Declared { lib: h.lib, symbol, params, c_variadic }))
+        }
+        DeclAttrs::Plain => {
+            Ok(Some(Declared { lib: h.lib, symbol: own_str(ident), params, c_variadic }))
+        }
     }
 }
 
@@ -263,8 +287,13 @@ fn exports_symbol<'n, S: NamesSource<'n>>(
     let atoms = names.cfg_atoms(krate).ok_or_else(unread)?;
     let edition = names.edition_of(krate).ok_or_else(unread)?;
     let extensions = names.blaze_extensions(krate);
-    let sig = blaze_zir::body::lower_signature_with_extensions(text, edition, extensions, &mut CrateCfg::of(names, krate, atoms))
-        .map_err(|_| attrs_err())?;
+    let sig = blaze_zir::body::lower_signature_with_extensions(
+        text,
+        edition,
+        extensions,
+        &mut CrateCfg::of(names, krate, atoms),
+    )
+    .map_err(|_| attrs_err())?;
     let v = sig.view();
     if v.cfg_out() {
         return Ok(false);
@@ -309,7 +338,8 @@ fn exports_symbol<'n, S: NamesSource<'n>>(
             }
             "linkage" => {
                 let args = v.text_at(a.args).map_err(|_| attrs_err())?;
-                if super::program::parse_linkage(a.meta, args) == Ok(super::program::Linkage::Weak) {
+                if super::program::parse_linkage(a.meta, args) == Ok(super::program::Linkage::Weak)
+                {
                     weak = true;
                 }
             }
@@ -352,7 +382,9 @@ pub(crate) fn linked_crates<'n, S: NamesSource<'n>>(
         if names.proc_macro(krate).ok_or_else(unread)? {
             continue;
         }
-        { out.push(krate); }
+        {
+            out.push(krate);
+        }
     }
     out.sort_unstable();
     crate::sorted::dedup_sorted(&mut out);
@@ -383,24 +415,28 @@ fn definition_in_tier<'n, S: NamesSource<'n>>(
         if names.proc_macro(krate).ok_or_else(unread)? {
             continue;
         }
-        if compiler_builtins_weak && !super::builtins_shim::is_compiler_builtins_crate(names, krate) {
+        if compiler_builtins_weak && !super::builtins_shim::is_compiler_builtins_crate(names, krate)
+        {
             continue;
         }
         let mut candidates = Vec::new();
-        let listed = names.each_export_candidate(krate, &mut |key, name, has_no_mangle, has_export_name| {
-            // Fast pre-filter: a `#[no_mangle]`-only item can only export its own identifier, so
-            // skip it without opening its source file unless its name matches `symbol`.
-            if !has_export_name {
-                if !has_no_mangle {
-                    return;
+        let listed =
+            names.each_export_candidate(krate, &mut |key, name, has_no_mangle, has_export_name| {
+                // Fast pre-filter: a `#[no_mangle]`-only item can only export its own identifier, so
+                // skip it without opening its source file unless its name matches `symbol`.
+                if !has_export_name {
+                    if !has_no_mangle {
+                        return;
+                    }
+                    let ident = name.map(|n| n.strip_prefix("r#").unwrap_or(n));
+                    if ident != Some(symbol) {
+                        return;
+                    }
                 }
-                let ident = name.map(|n| n.strip_prefix("r#").unwrap_or(n));
-                if ident != Some(symbol) {
-                    return;
-                }
-            }
-            { candidates.push(key) };
-        });
+                {
+                    candidates.push(key)
+                };
+            });
         if !listed {
             return Err(unread());
         }
@@ -457,11 +493,15 @@ pub(crate) fn definition_in<'n, S: NamesSource<'n>>(
     sig_shape: Option<(usize, bool)>,
 ) -> Result<Option<LibKey>, ExportRefused> {
     if !override_crates.is_empty() {
-        if let Some(found) = definition_in_tier(names, override_crates, &[], symbol, sig_shape, false)? {
+        if let Some(found) =
+            definition_in_tier(names, override_crates, &[], symbol, sig_shape, false)?
+        {
             return Ok(Some(found));
         }
     }
-    if let Some(found) = definition_in_tier(names, crates, override_crates, symbol, sig_shape, false)? {
+    if let Some(found) =
+        definition_in_tier(names, crates, override_crates, symbol, sig_shape, false)?
+    {
         return Ok(Some(found));
     }
     if is_compiler_builtins_runtime_symbol(symbol) {
@@ -488,10 +528,13 @@ pub(crate) fn bound<'n, S: NamesSource<'n>>(
     roots: &[usize],
     d: &Declared,
 ) -> Result<Option<ItemKey>, ExportRefused> {
-    let Some(lib) = definition(names, roots, d.symbol.as_str(), Some((d.params, d.c_variadic)))? else {
+    let Some(lib) = definition(names, roots, d.symbol.as_str(), Some((d.params, d.c_variadic)))?
+    else {
         return Ok(None);
     };
-    let key = keys.item(lib).map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str()) })?;
+    let key = keys
+        .item(lib)
+        .map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str()) })?;
     Ok(Some(key))
 }
 
@@ -504,10 +547,19 @@ pub(crate) fn bound_in<'n, S: NamesSource<'n>>(
     override_crates: &[usize],
     d: &Declared,
 ) -> Result<Option<ItemKey>, ExportRefused> {
-    let Some(lib) = definition_in(names, crates, override_crates, d.symbol.as_str(), Some((d.params, d.c_variadic)))? else {
+    let Some(lib) = definition_in(
+        names,
+        crates,
+        override_crates,
+        d.symbol.as_str(),
+        Some((d.params, d.c_variadic)),
+    )?
+    else {
         return Ok(None);
     };
-    let key = keys.item(lib).map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str()) })?;
+    let key = keys
+        .item(lib)
+        .map_err(|_| ExportRefused::KeyClash { symbol: own_str(d.symbol.as_str()) })?;
     Ok(Some(key))
 }
 
@@ -528,9 +580,11 @@ pub(crate) fn record_search<'n>(
     facts: &super::reads::BodyReads,
 ) {
     use super::reads::FactKind;
-    let searches = facts.rows.iter().filter(|r| r.fact.kind == FactKind::Head).any(|r| {
-        !matches!(declares(tables, store, ItemKey(r.fact.key)), Ok(None))
-    });
+    let searches = facts
+        .rows
+        .iter()
+        .filter(|r| r.fact.kind == FactKind::Head)
+        .any(|r| !matches!(declares(tables, store, ItemKey(r.fact.key)), Ok(None)));
     if searches {
         for k in 0..tables.crate_count() {
             let Some(key) = tables.crate_key(k) else {

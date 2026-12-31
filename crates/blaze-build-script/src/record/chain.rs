@@ -1,12 +1,11 @@
 //! The chain of read-lists under a base, the lookup through it and the filing into it: the
 //! rule is in the module's doc.
 
-
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 
 use crate::record::{
     keys::{AnswerKey, Digest, Slot, list_key},
@@ -207,7 +206,11 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Placement { at } => {
-                write!(f, "cannot reserve space to remember generation {} slot {}", at.generation, at.n)
+                write!(
+                    f,
+                    "cannot reserve space to remember generation {} slot {}",
+                    at.generation, at.n
+                )
             }
             Error::Store { doing, key, error } => write!(f, "{doing} under {key:x}: {error}"),
             Error::List { at, why } => {
@@ -409,8 +412,7 @@ where
         };
         *lists += 1;
         let bytes = S::bytes(&held);
-        let list =
-            ListRef::open(bytes, base).map_err(|why| Error::<S::Error>::List { at, why })?;
+        let list = ListRef::open(bytes, base).map_err(|why| Error::<S::Error>::List { at, why })?;
         if let Some(found) = visit(at, bytes, list)? {
             return Ok(Searched::Hit(found, at));
         }
@@ -488,7 +490,7 @@ impl<'a> Filing<'a> {
 
     fn remember<E>(&mut self, at: Slot, list: &'a [u8]) -> Result<(), Error<E>> {
         if !self.forgetful {
-            { 
+            {
                 self.placed.push((at, list));
             }
         }

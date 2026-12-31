@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 
 use super::check_body;
 use crate::diag::{DiagCode, Node};
-use crate::fixture::{show, Bb, Fx};
+use crate::fixture::{Bb, Fx, show};
 use crate::ids::{ExprId, ItemKey, List, Name, UintTy};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
@@ -65,7 +65,11 @@ fn case(ty: &str, fields: &[&str]) -> (Vec<Finding>, ExprId, alloc::string::Stri
 fn a_private_field_is_e0616() {
     for (ty, fields) in [("P", &["b"][..]), ("Q", &["p", "b"][..])] {
         let (diags, e, shown) = case(ty, fields);
-        assert_eq!(diags, std::vec![(DiagCode::PrivateField, Some(Node::Expr(e)), Some(Name::of("b")))], "`offset_of!({ty}, {fields:?})`");
+        assert_eq!(
+            diags,
+            std::vec![(DiagCode::PrivateField, Some(Node::Expr(e)), Some(Name::of("b")))],
+            "`offset_of!({ty}, {fields:?})`"
+        );
         assert_eq!(shown, "usize");
     }
     assert_eq!(DiagCode::PrivateField.code(), "E0616");

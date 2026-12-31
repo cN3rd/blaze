@@ -7,8 +7,8 @@
 //! - A [`Key`] is H(tool, kind, subject, source): what the record is. It never holds another
 //!   record's key; what a task read of another record is its read list (bottom.md 3).
 
-use blaze_ids::id::ContentId;
 use blaze_ids::Hasher;
+use blaze_ids::id::ContentId;
 
 use crate::condition::{Condition, Space};
 
@@ -75,7 +75,7 @@ pub enum Kind {
     /// moved.
     Given = 20,
     /// One lint unit's findings (docs/plan/design/lints-stage.md): a file's root, its top-level
-        /// items left out as holes, or one item of its outline, its children left out. A part of
+    /// items left out as holes, or one item of its outline, its children left out. A part of
     /// its file's `FileItems` record, keyed before the work by the unit's own bytes and holes,
     /// the scope its parent's text gives it, and the rule set's id (in its kind's tool); it reads
     /// nothing. Gated like a body: only the files an asked root owns are linted, so a
@@ -210,8 +210,29 @@ impl Kind {
 
     /// Select a slot exhaustively so a new kind cannot silently lose registrations.
     pub(crate) fn slot_mut<T>(self, slots: &mut [T; KINDS]) -> &mut T {
-        let [units, graph, fetch, items, module, group, expansion, signature, bucket, body,
-            code, test, scope, macros, surface, owners, script, links, native, given, lint] = slots;
+        let [
+            units,
+            graph,
+            fetch,
+            items,
+            module,
+            group,
+            expansion,
+            signature,
+            bucket,
+            body,
+            code,
+            test,
+            scope,
+            macros,
+            surface,
+            owners,
+            script,
+            links,
+            native,
+            given,
+            lint,
+        ] = slots;
         match self {
             Kind::Units => units,
             Kind::UnitGraph => graph,
@@ -324,10 +345,25 @@ impl Name {
             Kind::FileItems => Some(self),
             Kind::Units if self == Name::units() => Some(Name::file(b"Cargo.toml")),
             Kind::Units => Some(Name { kind: Kind::FileItems, subject: self.subject }),
-            Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
-            | Kind::Signature | Kind::ImplBucket | Kind::BodyCheck | Kind::Code | Kind::Test
-            | Kind::CrateScope | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script
-            | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => None,
+            Kind::UnitGraph
+            | Kind::Fetch
+            | Kind::ModuleScope
+            | Kind::Group
+            | Kind::Expansion
+            | Kind::Signature
+            | Kind::ImplBucket
+            | Kind::BodyCheck
+            | Kind::Code
+            | Kind::Test
+            | Kind::CrateScope
+            | Kind::MacroModule
+            | Kind::Surface
+            | Kind::Owners
+            | Kind::Script
+            | Kind::Links
+            | Kind::Native
+            | Kind::Given
+            | Kind::Lint => None,
         }
     }
 
@@ -514,7 +550,11 @@ pub fn owned_key(task: Key, graph: ContentId, owners: Name, owners_out: ContentI
 
 /// [`value_key`] of a record that also read cells (cells.rs): the whole reads, then each cell
 /// read in (name, cell) order with what it saw. With no cell read it is [`value_key`] itself.
-pub fn value_key_with_cells(key: Key, reads: &[(Name, ContentId)], cells: &[crate::cells::CellRead]) -> Key {
+pub fn value_key_with_cells(
+    key: Key,
+    reads: &[(Name, ContentId)],
+    cells: &[crate::cells::CellRead],
+) -> Key {
     if cells.is_empty() {
         return value_key(key, reads);
     }
@@ -526,7 +566,10 @@ pub fn value_key_with_cells(key: Key, reads: &[(Name, ContentId)], cells: &[crat
     // A tag no kind byte is, so a cell read never hashes as a whole read.
     h.update(&[0xCE]);
     for read in cells {
-        h.update(&[read.name.kind.wire_byte()]).id(&read.name.subject).update(&read.cell.0).id(&read.saw);
+        h.update(&[read.name.kind.wire_byte()])
+            .id(&read.name.subject)
+            .update(&read.cell.0)
+            .id(&read.saw);
     }
     Key(h.finish())
 }
@@ -547,8 +590,8 @@ pub fn digest(domain: &'static str, bytes: &[u8]) -> ContentId {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, FACTS_DOMAIN, Key, Kind, Name, TASK_DOMAIN, Tool, VALUE_DOMAIN,
-        facts_digest, task_key, value_key, value_key_with_cells,
+        ContentId, FACTS_DOMAIN, Key, Kind, Name, TASK_DOMAIN, Tool, VALUE_DOMAIN, facts_digest,
+        task_key, value_key, value_key_with_cells,
     };
     use crate::cells::{Cell, CellRead};
 
@@ -588,7 +631,10 @@ mod tests {
         value[99..131].copy_from_slice(&cell.name.subject.0);
         value[131..147].copy_from_slice(&cell.cell.0);
         value[147..].copy_from_slice(&cell.saw.0);
-        assert_eq!(value_key_with_cells(key, &reads, &[cell]), Key(ContentId::of(VALUE_DOMAIN, &value)));
+        assert_eq!(
+            value_key_with_cells(key, &reads, &[cell]),
+            Key(ContentId::of(VALUE_DOMAIN, &value))
+        );
     }
 
     #[test]

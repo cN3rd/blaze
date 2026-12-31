@@ -20,7 +20,10 @@ pub(super) fn index_key(at: ItemIndex) -> ItemKey {
 }
 
 /// The facts of one file `text` as the only text of crate `t`, on macOS.
-fn links_of<'a>(text: &'a str, bump: &'a elsa::FrozenVec<String>) -> Result<CrateLinks<'a>, LinksError<'a>> {
+fn links_of<'a>(
+    text: &'a str,
+    bump: &'a elsa::FrozenVec<String>,
+) -> Result<CrateLinks<'a>, LinksError<'a>> {
     let outline = blaze_zir::file_items::outline(text, Edition::E2021);
     let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
     gather.text(TextOf::File("src/lib.rs"), text, &outline, &|at| Entry::Keyed(index_key(at)))?;
@@ -46,7 +49,8 @@ fn two_exporters_of_one_name_refused() {
     // Entries in outline order: 0 `fn f`, 1 `mod m`, 2 `m::f`.
     let two = "#[no_mangle] pub extern \"C\" fn f() {}\n\
                mod m { #[unsafe(no_mangle)] pub extern \"C\" fn f() {} }\n";
-    let refused = links_of(two, bump).err().unwrap_or_else(|| panic!("two exporters of `f` were merged"));
+    let refused =
+        links_of(two, bump).err().unwrap_or_else(|| panic!("two exporters of `f` were merged"));
     assert_eq!(
         refused,
         LinksError::TwoExports {
@@ -57,11 +61,16 @@ fn two_exporters_of_one_name_refused() {
     );
 
     // `export_name` and `no_mangle` naming one symbol from two items: refused the same way.
-    let named = "#[export_name = \"f\"] pub static S: u8 = 0;\n#[no_mangle] pub extern \"C\" fn f() {}\n";
-    assert!(matches!(links_of(named, bump), Err(LinksError::TwoExports { first: CrateExport { name: "f", .. }, .. })));
+    let named =
+        "#[export_name = \"f\"] pub static S: u8 = 0;\n#[no_mangle] pub extern \"C\" fn f() {}\n";
+    assert!(matches!(
+        links_of(named, bump),
+        Err(LinksError::TwoExports { first: CrateExport { name: "f", .. }, .. })
+    ));
 
     // One export of each name: each keeps its item; sorted by name, not by place.
-    let one = "#[export_name = \"g\"] pub static S: u8 = 0;\n#[no_mangle] pub extern \"C\" fn f() {}\n";
+    let one =
+        "#[export_name = \"g\"] pub static S: u8 = 0;\n#[no_mangle] pub extern \"C\" fn f() {}\n";
     let links = links_of(one, bump).unwrap_or_else(|e| panic!("refused: {e:?}"));
     assert_eq!(
         links.exports.as_slice(),
@@ -76,7 +85,14 @@ fn two_exporters_of_one_name_refused() {
     let mut gather = Gather::new("t", Edition::E2021, MAC, &[], bump);
     assert_eq!(
         gather.text(TextOf::File("src/lib.rs"), one, &outline, &|_| Entry::Unkeyed).err(),
-        Some(LinksError::Unkeyed { krate: "t", text: TextOf::File("src/lib.rs"), at: ItemIndex(0), line: 1, item: "S", needs: KeyFor::Export })
+        Some(LinksError::Unkeyed {
+            krate: "t",
+            text: TextOf::File("src/lib.rs"),
+            at: ItemIndex(0),
+            line: 1,
+            item: "S",
+            needs: KeyFor::Export
+        })
     );
 
     println!("links: two exporters of `f` refused (TwoExports), each export keeps its item");
@@ -107,13 +123,26 @@ static CFG_OUT_INIT: extern \"C\" fn() = f;\n";
     let linux: &[(&str, Option<&str>)] = &[("target_os", Some("linux")), ("unix", None)];
     let outline = blaze_zir::file_items::outline(src, Edition::E2024);
     let mut gather = Gather::new("bstd", Edition::E2024, linux, &[], bump);
-    crate::must_ok(gather.text(TextOf::File("src/rt/block.rs"), src, &outline, &|at| Entry::Keyed(index_key(at))), "text");
+    crate::must_ok(
+        gather.text(TextOf::File("src/rt/block.rs"), src, &outline, &|at| {
+            Entry::Keyed(index_key(at))
+        }),
+        "text",
+    );
     let links = crate::must_ok(gather.finish(), "finish");
     assert_eq!(
         links.inits.as_slice(),
         [
-            CrateInit { section: ".init_array.00098", item: index_key(ItemIndex(1)), priority: Some(98) },
-            CrateInit { section: ".init_array.00099", item: index_key(ItemIndex(2)), priority: Some(99) },
+            CrateInit {
+                section: ".init_array.00098",
+                item: index_key(ItemIndex(1)),
+                priority: Some(98)
+            },
+            CrateInit {
+                section: ".init_array.00099",
+                item: index_key(ItemIndex(2)),
+                priority: Some(99)
+            },
             CrateInit { section: ".init_array", item: index_key(ItemIndex(0)), priority: None },
         ]
     );
@@ -121,9 +150,11 @@ static CFG_OUT_INIT: extern \"C\" fn() = f;\n";
     // Round-trip through `native_links::write_table` / `open_table` (TABLE_FORM 2).
     let mut table_bytes = std::vec::Vec::new();
     crate::must_ok({ crate::native_links::write_table(&links, &mut table_bytes) }, "write_table");
-    let opened = match crate::must_ok(crate::native_links::open_table(table_bytes.as_slice()), "open_table") {
-        crate::native_links::Table::Links(opened) => opened,
-        crate::native_links::Table::Refused(msg) => panic!("unexpected refusal: {msg}"),
-    };
+    let opened =
+        match crate::must_ok(crate::native_links::open_table(table_bytes.as_slice()), "open_table")
+        {
+            crate::native_links::Table::Links(opened) => opened,
+            crate::native_links::Table::Refused(msg) => panic!("unexpected refusal: {msg}"),
+        };
     assert_eq!(opened.inits.as_slice(), links.inits.as_slice());
 }

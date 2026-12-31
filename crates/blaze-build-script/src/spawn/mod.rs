@@ -38,7 +38,6 @@ use blaze_ids::{ContentId, Hasher};
 use std::collections::TryReserveError;
 use std::vec::Vec;
 
-
 /// Why a canonical record could not be decoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Malformed {
@@ -64,14 +63,22 @@ impl fmt::Display for Malformed {
         match self {
             Malformed::Allocation(why) => write!(f, "allocating a decoded spawn record: {why}"),
             Malformed::Layout(word) => {
-                write!(f, "a spawn record starts with layout word {word:#018x}, not one blaze-spawn writes")
+                write!(
+                    f,
+                    "a spawn record starts with layout word {word:#018x}, not one blaze-spawn writes"
+                )
             }
             Malformed::EndsAt(at) => write!(f, "a spawn record ends inside its field at byte {at}"),
             Malformed::NotUtf8 { field } => write!(f, "a spawn record's `{field}` is not UTF-8"),
             Malformed::Unsorted { field } => {
-                write!(f, "a spawn record's `{field}` is not sorted once by its key: a record is canonical or refused")
+                write!(
+                    f,
+                    "a spawn record's `{field}` is not sorted once by its key: a record is canonical or refused"
+                )
             }
-            Malformed::Trailing(n) => write!(f, "a spawn record has {n} bytes after its last field"),
+            Malformed::Trailing(n) => {
+                write!(f, "a spawn record has {n} bytes after its last field")
+            }
             Malformed::NotCanonical { field } => {
                 write!(f, "a spawn record's `{field}` holds a value no canonical record holds")
             }
@@ -313,7 +320,7 @@ impl<'b> Take<'b> {
     fn record_list<T>(
         &mut self,
         items: &mut Vec<T>,
-        mut item: impl FnMut(&mut Self) -> Result<T, Malformed>
+        mut item: impl FnMut(&mut Self) -> Result<T, Malformed>,
     ) -> Result<(), Malformed> {
         for _ in 0..self.count()? {
             items.try_reserve(1).map_err(Malformed::Allocation)?;
@@ -330,7 +337,9 @@ impl<'b> Take<'b> {
 
     pub(crate) fn str(&mut self, field: &'static str) -> Result<&'b str, Malformed> {
         let bytes = self.bytes()?;
-        let Ok(text) = core::str::from_utf8(bytes) else { return Err(Malformed::NotUtf8 { field }) };
+        let Ok(text) = core::str::from_utf8(bytes) else {
+            return Err(Malformed::NotUtf8 { field });
+        };
         Ok(text)
     }
 
@@ -362,8 +371,10 @@ fn list_count_must_fit_the_remaining_record() {
 fn oversized_counts_cannot_alias_or_decode_as_canonical_records() {
     let mut first = Vec::new();
     let mut second = Vec::new();
-    append_record(&mut first, |sink| Put::record(sink, |put| put.count(usize::MAX, "args"))).unwrap();
-    append_record(&mut second, |sink| Put::record(sink, |put| put.count(usize::MAX - 1, "args"))).unwrap();
+    append_record(&mut first, |sink| Put::record(sink, |put| put.count(usize::MAX, "args")))
+        .unwrap();
+    append_record(&mut second, |sink| Put::record(sink, |put| put.count(usize::MAX - 1, "args")))
+        .unwrap();
     assert!(first.as_slice().starts_with(b"bzspbad1"));
     assert_ne!(first, second);
 }

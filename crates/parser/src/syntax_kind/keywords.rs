@@ -8,19 +8,20 @@
 //! single branchless compare of the window, length, and edition.
 
 use crate::SyntaxKind::{
-    ABSTRACT_KW, ASM_KW, ASYNC_KW, AS_KW, ATT_SYNTAX_KW, AUTO_KW, AWAIT_KW, BECOME_KW, BIKESHED_KW,
-    BOX_KW, BREAK_KW, BUILTIN_KW, BY_KW, CFG_ATTR_KW, CFG_KW, CLOBBER_ABI_KW, COMPTIME_KW, CONST_KW,
-    CONTINUE_KW, CRATE_KW, DECREASES_KW, DEFAULT_KW, DEFER_KW, DEREF_KW, DO_KW, DYN_KW, ELSE_KW,
-    ENSURES_KW, ENUM_KW, EOF, ERRDEFER_KW, EXTERN_KW, FALSE_KW, FINAL_KW, FN_KW, FORMAT_ARGS_KW,
-    FOR_KW, GEN_KW, GHOST_KW, GLOBAL_ASM_KW, IF_KW, IMPL_KW, INCLUDE_BYTES_KW, INLATEOUT_KW,
-    INLINE_KW, INOUT_KW, INVARIANT_KW, IN_KW, IS_KW, LABEL_KW, LATEOUT_KW, LET_KW, LOOP_KW,
+    ABSTRACT_KW, AS_KW, ASM_KW, ASYNC_KW, ATT_SYNTAX_KW, AUTO_KW, AWAIT_KW, BECOME_KW, BIKESHED_KW,
+    BOX_KW, BREAK_KW, BUILTIN_KW, BY_KW, CFG_ATTR_KW, CFG_KW, CLOBBER_ABI_KW, COMPTIME_KW,
+    CONST_KW, CONTINUE_KW, CRATE_KW, DECREASES_KW, DEFAULT_KW, DEFER_KW, DEREF_KW, DO_KW, DYN_KW,
+    ELSE_KW, ENSURES_KW, ENUM_KW, EOF, ERRDEFER_KW, EXTERN_KW, FALSE_KW, FINAL_KW, FN_KW, FOR_KW,
+    FORMAT_ARGS_KW, GEN_KW, GHOST_KW, GLOBAL_ASM_KW, IF_KW, IMPL_KW, IN_KW, INCLUDE_BYTES_KW,
+    INLATEOUT_KW, INLINE_KW, INOUT_KW, INVARIANT_KW, IS_KW, LABEL_KW, LATEOUT_KW, LET_KW, LOOP_KW,
     MACHINE_KW, MACRO_KW, MACRO_RULES_KW, MATCH_KW, MAY_UNWIND_KW, MOD_KW, MOVE_KW, MUT_KW,
     NAKED_ASM_KW, NOMEM_KW, NORETURN_KW, NOSTACK_KW, NULL_KW, OFFSET_OF_KW, ON_KW, OPTIONS_KW,
     OUT_KW, OVERRIDE_KW, PATTERN_TYPE_KW, PIN_KW, PRESERVES_FLAGS_KW, PRIV_KW, PROOF_KW, PUB_KW,
-    PURE_KW, RAW_KW, READONLY_KW, RECOMMENDS_KW, REF_KW, REGION_KW, REQUIRES_KW, RETURN_KW, SAFE_KW,
-    SELF_KW, SELF_TYPE_KW, SPEC_KW, STATE_KW, STATIC_KW, STRUCT_KW, SUPER_KW, SYM_KW, TRAIT_KW,
-    TRUE_KW, TRY_KW, TYPEOF_KW, TYPE_KW, UNION_KW, UNIQ_KW, UNSAFE_KW, UNSIZED_KW, UNWRAP_BINDER_KW,
-    USE_KW, USING_KW, VIRTUAL_KW, WHERE_KW, WHILE_KW, WITH_KW, WRAP_BINDER_KW, YEET_KW, YIELD_KW,
+    PURE_KW, RAW_KW, READONLY_KW, RECOMMENDS_KW, REF_KW, REGION_KW, REQUIRES_KW, RETURN_KW,
+    SAFE_KW, SELF_KW, SELF_TYPE_KW, SPEC_KW, STATE_KW, STATIC_KW, STRUCT_KW, SUPER_KW, SYM_KW,
+    TRAIT_KW, TRUE_KW, TRY_KW, TYPE_KW, TYPEOF_KW, UNION_KW, UNIQ_KW, UNSAFE_KW, UNSIZED_KW,
+    UNWRAP_BINDER_KW, USE_KW, USING_KW, VIRTUAL_KW, WHERE_KW, WHILE_KW, WITH_KW, WRAP_BINDER_KW,
+    YEET_KW, YIELD_KW,
 };
 use crate::{Edition, SyntaxKind};
 
@@ -207,7 +208,11 @@ const WINDOW2_MASKS: [(u64, u64); 17] = {
 /// An identifier of 1 to 8 bytes as one little-endian word, zero above `bytes.len()`.
 #[inline(always)]
 const fn window_1_to_8(bytes: &[u8]) -> u64 {
-    if bytes.len() == 1 { u64::from_le_bytes([bytes[0], 0, 0, 0, 0, 0, 0, 0]) } else { window(bytes) }
+    if bytes.len() == 1 {
+        u64::from_le_bytes([bytes[0], 0, 0, 0, 0, 0, 0, 0])
+    } else {
+        window(bytes)
+    }
 }
 
 /// An identifier of 2 to 15 bytes as two little-endian words `(lo, hi)`, zero above its length.
@@ -511,7 +516,8 @@ static STRICT_KINDS: [bool; SyntaxKind::__LAST.index() + 1] = {
 
 #[inline(always)]
 fn strict_window(window: u64, len: usize, edition: Edition) -> Option<SyntaxKind> {
-    let entry = STRICT_ENTRIES[usize::from(STRICT_SLOTS[strict_slot(window, len, STRICT_MULTIPLIER)])];
+    let entry =
+        STRICT_ENTRIES[usize::from(STRICT_SLOTS[strict_slot(window, len, STRICT_MULTIPLIER)])];
     let found = entry.window == window && usize::from(entry.len) == len && entry.since <= edition;
     found.then_some(entry.kind)
 }
@@ -520,7 +526,8 @@ fn strict_window(window: u64, len: usize, edition: Edition) -> Option<SyntaxKind
 fn contextual_window(lo: u64, hi: u64, len: usize, edition: Edition) -> Option<SyntaxKind> {
     let entry = CONTEXTUAL_ENTRIES
         [usize::from(CONTEXTUAL_SLOTS[contextual_slot(lo, hi, len, CONTEXTUAL_MULTIPLIER)])];
-    let found = entry.lo == lo && entry.hi == hi && usize::from(entry.len) == len && edition <= entry.last;
+    let found =
+        entry.lo == lo && entry.hi == hi && usize::from(entry.len) == len && edition <= entry.last;
     found.then_some(entry.kind)
 }
 
@@ -559,19 +566,19 @@ mod tests {
         contextual_in, strict, strict_in, texts,
     };
     use crate::SyntaxKind::{
-        ABSTRACT_KW, ASM_KW, ASYNC_KW, AS_KW, ATT_SYNTAX_KW, AUTO_KW, AWAIT_KW, BECOME_KW,
+        ABSTRACT_KW, AS_KW, ASM_KW, ASYNC_KW, ATT_SYNTAX_KW, AUTO_KW, AWAIT_KW, BECOME_KW,
         BIKESHED_KW, BOX_KW, BREAK_KW, BUILTIN_KW, BY_KW, CFG_ATTR_KW, CFG_KW, CLOBBER_ABI_KW,
         COMPTIME_KW, CONST_KW, CONTINUE_KW, CRATE_KW, DECREASES_KW, DEFAULT_KW, DEFER_KW, DEREF_KW,
         DO_KW, DYN_KW, ELSE_KW, ENSURES_KW, ENUM_KW, EOF, ERRDEFER_KW, EXTERN_KW, FALSE_KW,
-        FINAL_KW, FN_KW, FORMAT_ARGS_KW, FOR_KW, GEN_KW, GHOST_KW, GLOBAL_ASM_KW, IDENT, IF_KW,
-        IMPL_KW, INCLUDE_BYTES_KW, INLATEOUT_KW, INLINE_KW, INOUT_KW, INVARIANT_KW, IN_KW, IS_KW,
+        FINAL_KW, FN_KW, FOR_KW, FORMAT_ARGS_KW, GEN_KW, GHOST_KW, GLOBAL_ASM_KW, IDENT, IF_KW,
+        IMPL_KW, IN_KW, INCLUDE_BYTES_KW, INLATEOUT_KW, INLINE_KW, INOUT_KW, INVARIANT_KW, IS_KW,
         LABEL_KW, LATEOUT_KW, LET_KW, LOOP_KW, MACHINE_KW, MACRO_KW, MACRO_RULES_KW, MATCH_KW,
         MAY_UNWIND_KW, MOD_KW, MOVE_KW, MUT_KW, NAKED_ASM_KW, NOMEM_KW, NORETURN_KW, NOSTACK_KW,
         NULL_KW, OFFSET_OF_KW, ON_KW, OPTIONS_KW, OUT_KW, OVERRIDE_KW, PATTERN_TYPE_KW, PIN_KW,
         PRESERVES_FLAGS_KW, PRIV_KW, PROOF_KW, PUB_KW, PURE_KW, RAW_KW, READONLY_KW, RECOMMENDS_KW,
         REF_KW, REGION_KW, REQUIRES_KW, RETURN_KW, SAFE_KW, SELF_KW, SELF_TYPE_KW, SPEC_KW,
-        STATE_KW, STATIC_KW, STRUCT_KW, SUPER_KW, SYM_KW, TRAIT_KW, TRUE_KW, TRY_KW, TYPEOF_KW,
-        TYPE_KW, UNION_KW, UNIQ_KW, UNSAFE_KW, UNSIZED_KW, UNWRAP_BINDER_KW, USE_KW, USING_KW,
+        STATE_KW, STATIC_KW, STRUCT_KW, SUPER_KW, SYM_KW, TRAIT_KW, TRUE_KW, TRY_KW, TYPE_KW,
+        TYPEOF_KW, UNION_KW, UNIQ_KW, UNSAFE_KW, UNSIZED_KW, UNWRAP_BINDER_KW, USE_KW, USING_KW,
         VIRTUAL_KW, WHERE_KW, WHILE_KW, WITH_KW, WRAP_BINDER_KW, YEET_KW, YIELD_KW,
     };
     use crate::{Edition, SyntaxKind};

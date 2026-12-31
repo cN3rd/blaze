@@ -30,7 +30,10 @@ const EXPECT_TOO_MANY_ARGS: u8 = 0;
 /// Fused single-pass entry point called on `#` when `SAW_TOO_MANY_ARGS` is set.
 #[inline]
 pub(crate) fn check_attr_at(
-    view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, next_test: &mut (usize, bool),
+    view: &View<'_, '_>,
+    sink: &mut Sink<'_>,
+    i: usize,
+    next_test: &mut (usize, bool),
 ) -> Option<usize> {
     let (inner, bracket) = if view.punct(i + 1, b'!') && view.punct(i + 2, b'[') {
         (true, i + 2)
@@ -155,7 +158,7 @@ fn first_comma(view: &View<'_, '_>, from: usize, to: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-use crate::rules::tests::{FILE, found, kinds, none};
+    use crate::rules::tests::{FILE, found, kinds, none};
     use crate::{Rule, Scope, Template, TestBits};
 
     const R: Rule = Rule::NoExpectTooManyArgs;
@@ -174,20 +177,14 @@ use crate::rules::tests::{FILE, found, kinds, none};
             [("expect-too-many-args", "#[expect(clippy::too_many_arguments)]")]
         );
         assert_eq!(
-            kinds(
-                R,
-                "#[expect(clippy::too_many_arguments, reason = \"wire encoder\")]\nfn f() {}"
-            ),
+            kinds(R, "#[expect(clippy::too_many_arguments, reason = \"wire encoder\")]\nfn f() {}"),
             ["expect-too-many-args"]
         );
         assert_eq!(
             kinds(R, "#[allow(clippy::too_many_arguments)]\nfn f() {}"),
             ["expect-too-many-args"]
         );
-        assert_eq!(
-            kinds(R, "#[expect(too_many_arguments)]\nfn f() {}"),
-            ["expect-too-many-args"]
-        );
+        assert_eq!(kinds(R, "#[expect(too_many_arguments)]\nfn f() {}"), ["expect-too-many-args"]);
         assert_eq!(
             kinds(R, "#[allow(dead_code, clippy::too_many_arguments)]\nfn f() {}"),
             ["expect-too-many-args"]
@@ -225,7 +222,10 @@ use crate::rules::tests::{FILE, found, kinds, none};
     fn skips_only_test_payloads_in_nested_cfg_attr() {
         let src = "#[cfg_attr(a, cfg_attr(test, allow(dead_code)), cfg_attr(b, expect(too_many_arguments)))] fn f() {}";
         assert_eq!(kinds(R, src), ["expect-too-many-args"]);
-        none(R, &["#[cfg_attr(a, cfg_attr(test, cfg_attr(b, expect(too_many_arguments))))] fn f() {}"]);
+        none(
+            R,
+            &["#[cfg_attr(a, cfg_attr(test, cfg_attr(b, expect(too_many_arguments))))] fn f() {}"],
+        );
     }
 
     #[test]

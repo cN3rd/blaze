@@ -10,8 +10,8 @@
 
 use std::path::Path;
 
-use blaze_core::{FileName};
-use crate::storage::{Faults, FaultIo as Sim};
+use crate::storage::{FaultIo as Sim, Faults};
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;
@@ -58,7 +58,9 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    (0..20 + (n as usize) % 200).map(|i| (n as usize).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..20 + (n as usize) % 200)
+        .map(|i| (n as usize).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0])
+        .collect()
 }
 
 /// The model: the value of the key `k` names, when `k` is one of the test's.
@@ -93,25 +95,50 @@ fn command(lent: &Store<'_>, range: core::ops::Range<u32>) -> Result<(), super::
 #[test]
 fn a_matching_crc_cannot_hide_different_bytes() {
     let root = test_root();
-    let mut store = must_ok(Driven::with(Sim::new(41, Faults::default()), Path::new("/sim"), durable_local(1, 900, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(
+            Sim::new(41, Faults::default()),
+            Path::new("/sim"),
+            durable_local(1, 900, &root),
+            &root,
+        ),
+        "open",
+    );
     let k = key(0);
     // The reflected CRC-32C generator, including its low bit.
     let first = [0u8; 5];
     let second = [0xf1, 0x76, 0xec, 0x05, 0x01];
     assert_eq!(super::record_crc(&k.0, TAG, &first), super::record_crc(&k.0, TAG, &second));
     must_ok(store.put(k, Namespace::LOCAL, TAG, &first), "first");
-    assert!(matches!(store.put(k, Namespace::LOCAL, TAG, &second), Err(super::PutError::Mismatch(_))));
+    assert!(matches!(
+        store.put(k, Namespace::LOCAL, TAG, &second),
+        Err(super::PutError::Mismatch(_))
+    ));
     let mut batch = super::Batch::new(Namespace::LOCAL);
     must_ok(batch.put(k, TAG, &second), "second");
-    assert!(matches!(store.commit_with(&[&batch]), Err(blaze_keyed::store::StoreError::TwoValues(_))));
+    assert!(matches!(
+        store.commit_with(&[&batch]),
+        Err(blaze_keyed::store::StoreError::TwoValues(_))
+    ));
     must_ok(store.commit_with(&[]), "commit first");
-    assert!(matches!(store.commit_with(&[&batch]), Err(blaze_keyed::store::StoreError::TwoValues(_))));
+    assert!(matches!(
+        store.commit_with(&[&batch]),
+        Err(blaze_keyed::store::StoreError::TwoValues(_))
+    ));
 }
 
 #[test]
 fn rejecting_a_beside_batch_does_not_leave_its_first_value_held() {
     let root = test_root();
-    let mut store = must_ok(Driven::with(Sim::new(43, Faults::default()), Path::new("/sim"), durable_local(1, 900, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(
+            Sim::new(43, Faults::default()),
+            Path::new("/sim"),
+            durable_local(1, 900, &root),
+            &root,
+        ),
+        "open",
+    );
     let owner = super::beside_key(key(0));
     let tag = blaze_keyed::kind::ReservedTag::Index.tag();
     let first = key(1).0.0;
@@ -120,7 +147,10 @@ fn rejecting_a_beside_batch_does_not_leave_its_first_value_held() {
         (owner, first.as_slice(), super::record_crc(&owner.0, tag, &first)),
         (owner, second.as_slice(), super::record_crc(&owner.0, tag, &second)),
     ];
-    assert!(matches!(store.index_beside_presorted_batch_par(&items, &super::Serial), Err(blaze_keyed::store::StoreError::TwoValues(_))));
+    assert!(matches!(
+        store.index_beside_presorted_batch_par(&items, &super::Serial),
+        Err(blaze_keyed::store::StoreError::TwoValues(_))
+    ));
     assert!(must_ok(store.get(&owner), "lookup").is_none());
 }
 
@@ -129,17 +159,35 @@ fn an_unset_separates_two_unions_in_the_same_commit() {
     use super::{IndexedRootUnion, ROOT_LIFE_NS};
 
     let root = test_root();
-    let mut store = must_ok(Driven::with(Sim::new(42, Faults::default()), Path::new("/sim"), durable_local(1, 900, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(
+            Sim::new(42, Faults::default()),
+            Path::new("/sim"),
+            durable_local(1, 900, &root),
+            &root,
+        ),
+        "open",
+    );
     must_ok(store.put(key(1), Namespace::LOCAL, TAG, &value(1)), "leaf");
     let first = must_ok(store.index(&[]), "first index");
     let second = must_ok(store.index(&[key(1)]), "second index");
-    must_ok(store.core_mut().root_through_union(ROOT, IndexedRootUnion {
-        indexes: &[first], added: &[first], expected_base: None,
-    }, ROOT_LIFE_NS), "first union");
+    must_ok(
+        store.core_mut().root_through_union(
+            ROOT,
+            IndexedRootUnion { indexes: &[first], added: &[first], expected_base: None },
+            ROOT_LIFE_NS,
+        ),
+        "first union",
+    );
     store.unroot(ROOT);
-    let new = must_ok(store.core_mut().root_through_union(ROOT, IndexedRootUnion {
-        indexes: &[], added: &[second], expected_base: None,
-    }, ROOT_LIFE_NS), "new union");
+    let new = must_ok(
+        store.core_mut().root_through_union(
+            ROOT,
+            IndexedRootUnion { indexes: &[], added: &[second], expected_base: None },
+            ROOT_LIFE_NS,
+        ),
+        "new union",
+    );
     must_ok(store.commit_with(&[]), "commit");
     assert_eq!(store.core().root_named(ROOT), Some(new));
     let found = must_some(must_ok(store.get(&new), "lookup"), "union record");
@@ -154,7 +202,10 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
         let root = test_root();
         let mut cfg = durable_local(1, 900, &root);
         cfg.liveness = super::Liveness::Reached;
-        let mut store = must_ok(Driven::with(Sim::new(32, Faults::default()), Path::new("/sim"), cfg, &root), "open");
+        let mut store = must_ok(
+            Driven::with(Sim::new(32, Faults::default()), Path::new("/sim"), cfg, &root),
+            "open",
+        );
         let mut indexes = [key(0); 17];
         for (slot, index) in indexes.iter_mut().enumerate() {
             let start = must_ok(u32::try_from(slot), "slot") * width;
@@ -168,7 +219,8 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
                 *index = must_ok(store.index(&keys), "index");
             }
         }
-        let standing = must_ok(store.root_through("shared", &indexes[1..], ROOT_LIFE_NS), "shared root");
+        let standing =
+            must_ok(store.root_through("shared", &indexes[1..], ROOT_LIFE_NS), "shared root");
         let original = must_ok(store.root_through(ROOT, &indexes, ROOT_LIFE_NS), "root");
         store.release_lease();
         let base = must_ok(store.commit_with(&[]), "initial commit");
@@ -187,7 +239,10 @@ fn one_edit_commits_only_the_new_leaf_index_and_root() {
         let commit = must_ok(store.commit_with(&[]), "one edit");
         assert_eq!(store.core().checks().reads, before, "commit reread immutable indexes");
         assert_eq!(commit.segments.len(), 1);
-        assert_eq!(must_some(store.core().segment(commit.segments[0]), "edited segment").0.count, 3);
+        assert_eq!(
+            must_some(store.core().segment(commit.segments[0]), "edited segment").0.count,
+            3
+        );
 
         let mut sim = store.into_driver();
         sim.crash();
@@ -220,7 +275,10 @@ fn reused_store_keeps_fresh_dependencies_without_owing_a_flip() {
     let mut driven = store.into_store();
     let mut duplicate = super::Batch::new(Namespace::LOCAL);
     must_ok(duplicate.put(key(0), TAG, &value(0)), "repeat an existing record");
-    assert_eq!(must_ok(driven.commit_with(&[&duplicate]), "deduplicated commit").generation, generation);
+    assert_eq!(
+        must_ok(driven.commit_with(&[&duplicate]), "deduplicated commit").generation,
+        generation
+    );
     let store = Lent::new(driven, &root);
     assert!(store.has_pending_roots(), "the dependency must survive until a real flip");
     assert!(!store.needs_commit());
@@ -275,7 +333,10 @@ fn broken(plant: LentPlant) -> (u32, u32) {
             must_ok(command(&first, 0..10), "the first command");
             let second = process(first.into_store().into_driver(), 2, plant, &root);
             second.cut(Some(Cut::After(at)));
-            let reached = must_ok(super::lent::reached_or_cut(command(&second, 100..140)), "the second command refused by more than the cut");
+            let reached = must_ok(
+                super::lent::reached_or_cut(command(&second, 100..140)),
+                "the second command refused by more than the cut",
+            );
             let mut sim = second.into_store().into_driver();
             if power {
                 sim.crash();
@@ -299,7 +360,9 @@ fn a_root_and_its_records_ride_one_flip_through_every_cut() {
     let (bad, cuts) = broken(LentPlant::None);
     assert_eq!(bad, 0, "a recovery left the root naming a record that does not read back");
     assert!(cuts > 4, "the commit was cut at too few points ({cuts}) to cover the flip");
-    println!("root commit: {cuts} cuts (process death and power cut, the answer to the flip and inside it); the root named only records that read back");
+    println!(
+        "root commit: {cuts} cuts (process death and power cut, the answer to the flip and inside it); the root named only records that read back"
+    );
     let (bad, _) = broken(LentPlant::RootFirst);
     assert!(bad > 0, "the planted root flipped first went unseen");
     println!("root commit, planted RootFirst: caught ({bad} recoveries named absent records)");

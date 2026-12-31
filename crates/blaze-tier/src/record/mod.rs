@@ -28,10 +28,13 @@
 //! as byte ranges in the item's text, values by LIR index. Sorted at the boundary (rule 25), as
 //! each row's documentation says; the seal refuses an unsorted list by name.
 
-use blaze_code::record::{InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, Pad, PositionRow, Read, Space, Symbol, Target, TrapRow, Word};
-use blaze_code::unwind::{Frame, Row};
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+use blaze_code::record::{
+    InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, Pad, PositionRow, Read, Space, Symbol,
+    Target, TrapRow, Word,
+};
+use blaze_code::unwind::{Frame, Row};
 
 use crate::Reg;
 
@@ -137,7 +140,8 @@ pub struct LoopHeader {
 
 impl LoopHeader {
     fn live_range(self, lives: usize) -> Option<core::ops::Range<usize>> {
-        let (Ok(first), Ok(count)) = (usize::try_from(self.first), usize::try_from(self.count)) else {
+        let (Ok(first), Ok(count)) = (usize::try_from(self.first), usize::try_from(self.count))
+        else {
             return None;
         };
         let end = first.checked_add(count)?;
@@ -330,7 +334,10 @@ impl Emitted {
         let existing = if self.names.len() < 8 {
             self.names.iter().position(|&(s, _, _)| s == symbol)
         } else {
-            let moved = self.name_index.get(&symbol).is_some_and(|&i| self.names.get(i).map(|row| row.0) != Some(symbol));
+            let moved = self
+                .name_index
+                .get(&symbol)
+                .is_some_and(|&i| self.names.get(i).map(|row| row.0) != Some(symbol));
             if self.name_index.is_empty() || moved {
                 self.name_index.clear();
                 for (i, &(s, _, _)) in self.names.iter().enumerate() {
@@ -340,8 +347,10 @@ impl Emitted {
             self.name_index.get(&symbol).copied()
         };
         // Preserve a conflicting spelling for seal to reject, even on an index hit.
-        let known = existing.and_then(|i| self.names.get(i))
-            .and_then(|&(_, at, len)| text_bytes(&self.text, at, len)) == Some(name.as_bytes());
+        let known = existing
+            .and_then(|i| self.names.get(i))
+            .and_then(|&(_, at, len)| text_bytes(&self.text, at, len))
+            == Some(name.as_bytes());
         if !known {
             let (at, len) = match declared::text_range(self.text.len(), name.len()) {
                 Ok(range) => range,

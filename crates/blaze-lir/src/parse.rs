@@ -3,7 +3,7 @@
 //! the verifier then judges (`parse` checks the text, not what it means).
 
 use alloc::{borrow::ToOwned, string::String, string::ToString};
-use core::{fmt};
+use core::fmt;
 
 use alloc::vec::Vec;
 use blaze_format::SpanRef;
@@ -121,11 +121,7 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-' | '+')
 }
 
-fn lex<'a>(
-    line: &'a str,
-    number: usize,
-) -> Result<GuardedVec<Tok<'a>>> {
-
+fn lex<'a>(line: &'a str, number: usize) -> Result<GuardedVec<Tok<'a>>> {
     // alloc: one line's tokens, parse being a test and tool path
     let mut toks = guard_vec(Vec::new());
     let mut chars = line.char_indices().peekable();
@@ -419,11 +415,7 @@ impl<'t, 'a> Line<'t, 'a> {
     }
 
     /// `0x` and hex words, the most significant first: the words little-endian.
-    fn hex_words(
-        &mut self,
-        words: u32,
-    ) -> Result<GuardedVec<u32>> {
-
+    fn hex_words(&mut self, words: u32) -> Result<GuardedVec<u32>> {
         let at = self.at;
         let word = self.word("a constant in hex")?;
         let words = crate::index(words);
@@ -505,7 +497,6 @@ pub fn parse(text: &str) -> Result<Func> {
 
 /// Reads a function from its text form, its columns in `alloc`.
 pub fn parse_in(text: &str) -> Result<Func> {
-
     let mut func = Func::new(Head::default());
     let mut header = false;
     let mut in_block = false;
@@ -627,11 +618,7 @@ fn span_ref(line: &mut Line<'_, '_>) -> Result<SpanRef> {
     Ok(SpanRef { anchor, index })
 }
 
-fn table(
-    keyword: &str,
-    line: &mut Line<'_, '_>,
-    func: &mut Func,
-) -> Result<()> {
+fn table(keyword: &str, line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
     match keyword {
         "type" => {
             next_row(line, "t", func.compounds.len())?;
@@ -976,11 +963,7 @@ fn target(line: &mut Line<'_, '_>, words: &mut GuardedVec<u32>) -> Result<()> {
     line.finish_list(words.as_mut_slice(), count)
 }
 
-fn instruction(
-    line: &mut Line<'_, '_>,
-    func: &mut Func,
-) -> Result<()> {
-
+fn instruction(line: &mut Line<'_, '_>, func: &mut Func) -> Result<()> {
     // All six instruction columns grow together, including for valueless operations.
     let at = line.column_start(func.ops.len(), 1)?;
     let has_value = matches!(line.toks.get(1), Some(Tok::Punct('=')));

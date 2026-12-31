@@ -64,10 +64,18 @@ enum Outcome {
 fn run(cases: &[&'static str]) -> Vec<(&'static str, Outcome)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/w8gat/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "w8gat", dir: "/w8gat/", root: "/w8gat/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "w8gat",
+        dir: "/w8gat/",
+        root: "/w8gat/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     // A test fixture's allocator, as tests/front2_macro_block_mods.rs takes it.
@@ -81,12 +89,25 @@ fn run(cases: &[&'static str]) -> Vec<(&'static str, Outcome)> {
     let mut consts = Consts::new();
     let mut out = Vec::new();
     for &name in cases {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|path| path.whole(1))
-            .map(|def| def.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"));
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|path| path.whole(1))
+        .map(|def| def.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"));
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let body = match lower_made(&mut records, prepared, LowerTarget::Free(key)) {
             Ok(b) => b,
             Err(e) => {
@@ -100,7 +121,9 @@ fn run(cases: &[&'static str]) -> Vec<(&'static str, Outcome)> {
         let outcome = match check_body(&mut records, &body, &scope) {
             Ok(done) if done.diags.is_empty() => Outcome::Clean,
             Ok(done) => Outcome::Diags(done.diags.iter().map(|d| d.code.code()).collect()),
-            Err(CheckFail::Diags { diags, .. }) => Outcome::Diags(diags.iter().map(|(code, _, _)| code.code()).collect()),
+            Err(CheckFail::Diags { diags, .. }) => {
+                Outcome::Diags(diags.iter().map(|(code, _, _)| code.code()).collect())
+            }
             Err(other) => Outcome::Refused(format!("{other:?}")),
         };
         out.push((name, outcome));
@@ -119,12 +142,20 @@ fn a_gat_const_argument_on_a_value_paths_segment_reaches_the_impl() {
         let proves = CLEAN.iter().find(|(n, _)| *n == name).map(|(_, p)| *p);
         match (proves, outcome) {
             (Some(_), Outcome::Clean) => println!("{name}: clean"),
-            (Some(proves), Outcome::Diags(d)) => failed.push(format!("{name}: diagnostics {d:?} ({proves})")),
-            (Some(proves), Outcome::Refused(r)) => failed.push(format!("{name}: refused {r} ({proves})")),
+            (Some(proves), Outcome::Diags(d)) => {
+                failed.push(format!("{name}: diagnostics {d:?} ({proves})"))
+            }
+            (Some(proves), Outcome::Refused(r)) => {
+                failed.push(format!("{name}: refused {r} ({proves})"))
+            }
             (None, Outcome::Diags(d)) if d.contains(&"E0308") => println!("{name}: E0308"),
             (None, Outcome::Diags(d)) => failed.push(format!("{name}: expected E0308, got {d:?}")),
-            (None, Outcome::Clean) => failed.push(format!("{name}: checked clean, so the own argument `2` did not reach the impl")),
-            (None, Outcome::Refused(r)) => failed.push(format!("{name}: refused, not a mismatch: {r}")),
+            (None, Outcome::Clean) => failed.push(format!(
+                "{name}: checked clean, so the own argument `2` did not reach the impl"
+            )),
+            (None, Outcome::Refused(r)) => {
+                failed.push(format!("{name}: refused, not a mismatch: {r}"))
+            }
         }
     }
     let shown: Vec<String> = failed.iter().map(|l| l.chars().take(400).collect()).collect();

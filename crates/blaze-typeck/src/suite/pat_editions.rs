@@ -62,7 +62,11 @@ fn mut_under_ref(body: Edition, written: Option<Edition>) -> Vec<DiagCode> {
     let init = b.local(a);
     let s = b.let_(pat, None, init);
     let root = b.block(&[s], None);
-    check_body(&fx, &b, f, root, Plant::None, InferPlant::None).diags.iter().map(|d| d.code).collect()
+    check_body(&fx, &b, f, root, Plant::None, InferPlant::None)
+        .diags
+        .iter()
+        .map(|d| d.code)
+        .collect()
 }
 
 /// `fn g(a: &(&u8,)) { let (&y,) = a; }`, as [`mut_under_ref`] with the `&y` the marked one.
@@ -80,7 +84,11 @@ fn ref_under_ref(body: Edition, written: Option<Edition>) -> Vec<DiagCode> {
     let init = b.local(a);
     let s = b.let_(pat, None, init);
     let root = b.block(&[s], None);
-    check_body(&fx, &b, g, root, Plant::None, InferPlant::None).diags.iter().map(|d| d.code).collect()
+    check_body(&fx, &b, g, root, Plant::None, InferPlant::None)
+        .diags
+        .iter()
+        .map(|d| d.code)
+        .collect()
 }
 
 /// A 2021 macro's `mut x` under the `ref` default mode in a 2024 body: no error (the
@@ -95,7 +103,10 @@ fn a_2021_macros_mut_binding_in_a_2024_body_is_not_refused() {
 #[test]
 fn a_2024_mut_binding_under_ref_is_refused() {
     assert_eq!(mut_under_ref(Edition::E2024, None), std::vec![DiagCode::BindingModifier2024]);
-    assert_eq!(mut_under_ref(Edition::E2021, Some(Edition::E2024)), std::vec![DiagCode::BindingModifier2024]);
+    assert_eq!(
+        mut_under_ref(Edition::E2021, Some(Edition::E2024)),
+        std::vec![DiagCode::BindingModifier2024]
+    );
     assert_eq!(mut_under_ref(Edition::E2021, None), Vec::<DiagCode>::new());
 }
 
@@ -114,12 +125,20 @@ fn a_2024_ref_pattern_under_ref_is_refused() {
 
 /// `fn inspect(value: T) { let PAT = value; }` isolates the pattern rules from
 /// match exhaustiveness. The fixture has a single constructor in each case.
-fn destructure(mut fx: Fx, key: ItemKey, make: impl FnOnce(&mut Bb) -> PatId) -> crate::Checked<'static> {
+fn destructure(
+    mut fx: Fx,
+    key: ItemKey,
+    make: impl FnOnce(&mut Bb) -> PatId,
+) -> crate::Checked<'static> {
     let ty = fx.adt(key, &[]);
     destructure_ty(fx, ty, make)
 }
 
-fn destructure_ty(mut fx: Fx, ty: PTy, make: impl FnOnce(&mut Bb) -> PatId) -> crate::Checked<'static> {
+fn destructure_ty(
+    mut fx: Fx,
+    ty: PTy,
+    make: impl FnOnce(&mut Bb) -> PatId,
+) -> crate::Checked<'static> {
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
     fx.lang(LangItem::Sized, sized);
     let unit = fx.unit();
@@ -149,7 +168,10 @@ fn named_patterns_only_skip_private_fields_with_rest() {
             let x = b.bind("x");
             b.struct_pat(&["P"], &[(name, x)], rest)
         });
-        assert_eq!(c.diags.iter().map(|d| d.code).collect::<Vec<_>>(), want.into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            c.diags.iter().map(|d| d.code).collect::<Vec<_>>(),
+            want.into_iter().collect::<Vec<_>>()
+        );
         assert!(c.reads.holds(&Question::MemberVisible(k, Name::of(name))));
     }
 }
@@ -173,7 +195,10 @@ fn tuple_patterns_require_constructor_visibility_even_with_rest() {
             let elems: Vec<_> = (0..count).map(|_| b.wild()).collect();
             b.variant_pat_rest(&["P"], &elems, rest)
         });
-        assert_eq!(c.diags.iter().map(|d| d.code).collect::<Vec<_>>(), want.into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            c.diags.iter().map(|d| d.code).collect::<Vec<_>>(),
+            want.into_iter().collect::<Vec<_>>()
+        );
         if want == Some(DiagCode::PrivateField) {
             assert_eq!(c.diags[0].name, Some(Name::of_index(1)));
         }
@@ -283,7 +308,11 @@ fn rest_does_not_let_a_pattern_bind_the_same_field_twice() {
             };
             let c = destructure_ty(fx, ty, |b| {
                 let fields: Vec<_> = (0..count).map(|_| ("a", b.wild())).collect();
-                if nominal { b.struct_pat(&["P"], &fields, rest) } else { b.record_pat(&fields, rest) }
+                if nominal {
+                    b.struct_pat(&["P"], &fields, rest)
+                } else {
+                    b.record_pat(&fields, rest)
+                }
             });
             let want = if nominal { DiagCode::NoSuchFieldPat } else { DiagCode::RowLacksViolated };
             assert!(c.diags.iter().any(|d| d.code == want && d.name == Some(Name::of("a"))));
@@ -326,7 +355,15 @@ fn slice_rest_must_name_an_element_before_counting_fixed_patterns() {
     let root = b.block(&[stmt], None);
     for owner in [arrays, slices] {
         let mut cx = super::InferCtx::new();
-        let result = super::check_with(&b.view(owner, root), &fx, &mut cx, &super::Needs::new(), Plant::None);
-        assert!(matches!(result, Err(crate::CheckError::Malformed(crate::Malformed::Pat(p))) if p == pat));
+        let result = super::check_with(
+            &b.view(owner, root),
+            &fx,
+            &mut cx,
+            &super::Needs::new(),
+            Plant::None,
+        );
+        assert!(
+            matches!(result, Err(crate::CheckError::Malformed(crate::Malformed::Pat(p))) if p == pat)
+        );
     }
 }

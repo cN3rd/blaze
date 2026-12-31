@@ -36,7 +36,11 @@ pub(crate) struct NoContainer(pub(crate) ItemKey);
 
 impl core::fmt::Display for NoContainer {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "the container {:?} of a member is neither a trait nor an impl whose head is in the store (rule: a member's body sees its own trait)", self.0)
+        write!(
+            f,
+            "the container {:?} of a member is neither a trait nor an impl whose head is in the store (rule: a member's body sees its own trait)",
+            self.0
+        )
     }
 }
 

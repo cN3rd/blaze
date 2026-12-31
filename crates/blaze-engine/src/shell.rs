@@ -90,7 +90,6 @@
 //!   dispatch, its `failed` on a panic and engine_check.rs's `pool.run(&entered, ..)` loop for
 //!   the outline phase go.
 
-
 use blaze_drive::key::{self, Name};
 use blaze_ids::id::ContentId;
 
@@ -102,11 +101,9 @@ use crate::engine::{Answer, CellId, Engine, Planned, SVec, Scope, Task};
 use crate::kinds::{Ask, Kinds, Out, Outcome, Ran, Refusal};
 #[cfg(doc)]
 use crate::kinds::{Failure, Recorded, TaskKind};
-use crate::last::{LastAnswer};
+use crate::last::LastAnswer;
 use crate::readers::{Paired, ReaderIndex};
-use crate::ready::{
-    Action, Error, Event, Facts, Host, Learned, Quiet, Ready, Returned, Stepped,
-};
+use crate::ready::{Action, Error, Event, Facts, Host, Learned, Quiet, Ready, Returned, Stepped};
 
 #[cfg(doc)]
 use crate::ready::Limits;
@@ -191,7 +188,9 @@ impl Job {
     pub fn needs(&self) -> Option<&[CellId]> {
         match &self.end {
             End::Ran { ran: Ran::Need(needs), .. } => Some(needs.cells()),
-            End::Ran { ran: Ran::Done(_) | Ran::Failed(_), .. } | End::Unrun | End::Panicked => None,
+            End::Ran { ran: Ran::Done(_) | Ran::Failed(_), .. } | End::Unrun | End::Panicked => {
+                None
+            }
         }
     }
 
@@ -270,9 +269,7 @@ where
         let mut grow = None;
         for &action in actions.iter() {
             match action {
-                Action::Run { worker, task } => {
-                    jobs.push(Job::new(worker, task))
-                },
+                Action::Run { worker, task } => jobs.push(Job::new(worker, task)),
                 Action::Grow { by } => grow = Some(by),
             }
         }
@@ -281,7 +278,8 @@ where
         if let Some(by) = grow {
             let Some(kind) = kinds.get(by.kind) else { return Err(Error::NoKind { name: by }) };
             let mut planned: SVec<Planned> = Vec::new();
-            kind.plan(Ask::Grown { by }, &mut planned).map_err(|refusal| Error::Refused { name: by, refusal })?;
+            kind.plan(Ask::Grown { by }, &mut planned)
+                .map_err(|refusal| Error::Refused { name: by, refusal })?;
             clock = later(clock, pool.now());
             stepped = ready.step(clock, Event::Grown { by, planned: &planned }, &mut actions)?;
             continue;
@@ -308,7 +306,9 @@ where
             complete
         });
         // Tied refusals are observable. Break ties by name regardless of worker starts.
-        jobs.sort_unstable_by(|b, a| (a.ended.0, a.task.planned.name).cmp(&(b.ended.0, b.task.planned.name)));
+        jobs.sort_unstable_by(|b, a| {
+            (a.ended.0, a.task.planned.name).cmp(&(b.ended.0, b.task.planned.name))
+        });
         let mut going = Stepped::Going(ready);
         // Pop in completion order, leaving unprocessed jobs owned by the guard on error.
         while let Some(job) = jobs.pop() {
@@ -320,7 +320,7 @@ where
         if let Some(name) = unrun {
             let Stepped::Going(ready) = going else { return Err(Error::Unrun { name }) };
             clock = later(clock, pool.now());
-            let tick = {  ready.step(clock, Event::Tick, &mut actions) };
+            let tick = { ready.step(clock, Event::Tick, &mut actions) };
             return match tick {
                 Err(error) => Err(error),
                 Ok(_) => Err(Error::Unrun { name }),

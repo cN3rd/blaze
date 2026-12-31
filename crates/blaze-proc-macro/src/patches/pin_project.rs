@@ -5,8 +5,9 @@ use core::fmt::Write as _;
 use blaze_expand::{Delim, TokenKind, TokenStream};
 
 use crate::comptime_patch::{
-    AdtKind, Declined, FieldsShape, GenericParamKind, ParsedAdt, RawAttr, find_top_level, is_ident, is_punct,
-    parse_adt, parse_attrs, parse_generics, parse_visibility, parse_where_clause, render_tokens,
+    AdtKind, Declined, FieldsShape, GenericParamKind, ParsedAdt, RawAttr, find_top_level, is_ident,
+    is_punct, parse_adt, parse_attrs, parse_generics, parse_visibility, parse_where_clause,
+    render_tokens,
 };
 
 struct Field {
@@ -36,11 +37,17 @@ fn container_attr(attr: &RawAttr) -> bool {
         "derive" => attr.is_list,
         "repr" => attr.meta_items().map_or(false, |items| {
             let mut items = items.peekable();
-            items.peek().is_some() && items.all(|item| {
-                matches!(item, "C" | "Rust" | "transparent")
-                    || item.strip_prefix("align(").and_then(|n| n.strip_suffix(')'))
-                        .map_or(false, |n| n.parse::<u32>().map_or(false, |n| n.is_power_of_two() && n <= 1 << 29))
-            })
+            items.peek().is_some()
+                && items.all(|item| {
+                    matches!(item, "C" | "Rust" | "transparent")
+                        || item.strip_prefix("align(").and_then(|n| n.strip_suffix(')')).map_or(
+                            false,
+                            |n| {
+                                n.parse::<u32>()
+                                    .map_or(false, |n| n.is_power_of_two() && n <= 1 << 29)
+                            },
+                        )
+                })
         }),
         "doc" | "deprecated" | "must_use" | "non_exhaustive" => true,
         _ => false,
@@ -61,7 +68,9 @@ fn fresh_ident(stream: &TokenStream, base: &str) -> String {
         if matches!(token.kind, TokenKind::Ident { .. }) {
             let ident = stream.text_at(at);
             if ident.len() >= name.len()
-                && ident.strip_prefix(base).map_or(false, |tail| tail.bytes().all(|byte| byte == b'_'))
+                && ident
+                    .strip_prefix(base)
+                    .map_or(false, |tail| tail.bytes().all(|byte| byte == b'_'))
             {
                 name.clear();
                 name.push_str(ident);
@@ -97,10 +106,16 @@ pub(crate) fn plan_pin_project(
     at += 2;
     let header = at;
     parse_generics(stream, &mut at, end).ok_or(Declined::Generics)?;
-    let tuple = matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(Delim::Paren)));
+    let tuple = matches!(
+        stream.tokens().get(at).map(|token| token.kind),
+        Some(TokenKind::Open(Delim::Paren))
+    );
     if !tuple {
         parse_where_clause(stream, &mut at, end).ok_or(Declined::Generics)?;
-        if !matches!(stream.tokens().get(at).map(|token| token.kind), Some(TokenKind::Open(Delim::Brace))) {
+        if !matches!(
+            stream.tokens().get(at).map(|token| token.kind),
+            Some(TokenKind::Open(Delim::Brace))
+        ) {
             return Err(Declined::Shape);
         }
     }
@@ -125,12 +140,15 @@ pub(crate) fn plan_pin_project(
 
     let adt = parse_adt(stream).ok_or(Declined::Shape)?;
     let variant = adt.variants.first().ok_or(Declined::Shape)?;
-    if adt.kind != AdtKind::Struct || variant.fields.is_empty() || variant.shape == FieldsShape::Unit {
+    if adt.kind != AdtKind::Struct
+        || variant.fields.is_empty()
+        || variant.shape == FieldsShape::Unit
+    {
         return Err(Declined::Shape);
     }
     adt.check_attributes()?;
 
-    let mut fields = {  blaze_expand::GuardedVec::empty() };
+    let mut fields = { blaze_expand::GuardedVec::empty() };
     let mut item = String::new();
     let mut copy_from = 0;
     at += 1;
@@ -179,7 +197,16 @@ pub(crate) fn plan_pin_project(
     let unpin_fields = fresh_ident(stream, "__BlazePinFields");
     let drop_guard = fresh_ident(stream, "__MustNotImplDrop");
     Ok(PinProjectPlan {
-        item, adt, fields, shape, lifetime, receiver, project, project_ref, unpin_fields, drop_guard,
+        item,
+        adt,
+        fields,
+        shape,
+        lifetime,
+        receiver,
+        project,
+        project_ref,
+        unpin_fields,
+        drop_guard,
         uses_pinned_fields_of: patch >= 7,
     })
 }
@@ -196,7 +223,9 @@ fn emit_projection(
     let PinProjectPlan { lifetime, fields, .. } = plan;
     let _ = write!(out, "#[doc(hidden)] {vis} struct {name}{generics}");
     match plan.shape {
-        FieldsShape::Named => { let _ = write!(out, "{where_clause} {{"); }
+        FieldsShape::Named => {
+            let _ = write!(out, "{where_clause} {{");
+        }
         FieldsShape::Tuple | FieldsShape::Unit => out.push('('),
     }
     for field in fields.iter() {
@@ -217,19 +246,31 @@ fn emit_projection(
     }
     match plan.shape {
         FieldsShape::Named => out.push('}'),
-        FieldsShape::Tuple | FieldsShape::Unit => { let _ = write!(out, "){where_clause};"); }
+        FieldsShape::Tuple | FieldsShape::Unit => {
+            let _ = write!(out, "){where_clause};");
+        }
     }
 }
 
 pub(crate) fn emit_pin_project(plan: &PinProjectPlan) -> String {
-    let PinProjectPlan { adt, lifetime, receiver, project, project_ref, unpin_fields, drop_guard, .. } = plan;
+    let PinProjectPlan {
+        adt,
+        lifetime,
+        receiver,
+        project,
+        project_ref,
+        unpin_fields,
+        drop_guard,
+        ..
+    } = plan;
     let name = &adt.name;
     let vis = if adt.vis == "pub" { "pub(crate)" } else { &adt.vis };
     let impl_generics = adt.impl_generics(None);
     let original_ty = format!("{name}{}", adt.ty_generics());
     let projection_decl = adt.impl_generics(Some(lifetime));
     let projection_args = crate::comptime_patch::join_source(
-        core::iter::once(lifetime.as_str()).chain(adt.generics.iter().map(|param| param.arg.as_str())),
+        core::iter::once(lifetime.as_str())
+            .chain(adt.generics.iter().map(|param| param.arg.as_str())),
         ", ",
     );
     let projection_args = format!("<{projection_args}>");
@@ -280,15 +321,20 @@ pub(crate) fn emit_pin_project(plan: &PinProjectPlan) -> String {
 
     // The helper gives concrete !Unpin fields the same conditional impl as generic pinned
     // fields. Its marker mentions all parameters without letting unpinned fields affect Unpin.
-    let _ = write!(out,
+    let _ = write!(
+        out,
         "#[doc(hidden)] {} struct {unpin_fields}{projection_decl}{original_where} {{
             __marker: ::pin_project::__private::AlwaysUnpin<{lifetime}, (",
         adt.vis,
     );
     for param in adt.generics.iter() {
         match param.kind {
-            GenericParamKind::Lifetime => { let _ = write!(out, "&{} (),", param.arg); }
-            GenericParamKind::Type => { let _ = write!(out, "::core::marker::PhantomData<{}>,", param.arg); }
+            GenericParamKind::Lifetime => {
+                let _ = write!(out, "&{} (),", param.arg);
+            }
+            GenericParamKind::Type => {
+                let _ = write!(out, "::core::marker::PhantomData<{}>,", param.arg);
+            }
             GenericParamKind::Const => {}
         }
     }

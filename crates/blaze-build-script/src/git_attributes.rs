@@ -84,9 +84,15 @@ pub(crate) enum AttributesFile {
 
 /// Git consults worktree rules even when the rules themselves are untracked.
 /// Ask for absences too, so a later creation invalidates the answer.
-pub(crate) fn checkout_text_auto(index: &Index, work: &str, common: &str, files: &mut impl GitFiles) -> Result<bool, Refused> {
+pub(crate) fn checkout_text_auto(
+    index: &Index,
+    work: &str,
+    common: &str,
+    files: &mut impl GitFiles,
+) -> Result<bool, Refused> {
     let mut bytes = Vec::new();
-    let mut auto = worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes)?;
+    let mut auto =
+        worktree_rules(index, work, ".gitattributes", AttributesFile::Top, files, &mut bytes)?;
     bytes.clear();
     if files.read(&join(common, "info/attributes"), &mut bytes) {
         auto |= sets_text_auto(&bytes, AttributesFile::Top)?;
@@ -103,7 +109,8 @@ pub(crate) fn checkout_text_auto(index: &Index, work: &str, common: &str, files:
                 return Err(Refused::WorktreeDepth);
             }
             if slash >= shared {
-                let relative = join(path.get(..slash).ok_or(Refused::QuotedPath)?, ".gitattributes");
+                let relative =
+                    join(path.get(..slash).ok_or(Refused::QuotedPath)?, ".gitattributes");
                 worktree_rules(index, work, &relative, nested, files, &mut bytes)?;
             }
         }
@@ -112,7 +119,14 @@ pub(crate) fn checkout_text_auto(index: &Index, work: &str, common: &str, files:
     Ok(auto)
 }
 
-fn worktree_rules(index: &Index, work: &str, relative: &str, file: AttributesFile, files: &mut impl GitFiles, bytes: &mut Vec<u8>) -> Result<bool, Refused> {
+fn worktree_rules(
+    index: &Index,
+    work: &str,
+    relative: &str,
+    file: AttributesFile,
+    files: &mut impl GitFiles,
+    bytes: &mut Vec<u8>,
+) -> Result<bool, Refused> {
     bytes.clear();
     if files.read(&join(work, relative), bytes) {
         return sets_text_auto(bytes, file);
@@ -146,11 +160,8 @@ pub(crate) fn sets_text_auto(text: &[u8], file: AttributesFile) -> Result<bool, 
         if line.len() >= 2048 || line.contains(&0) {
             return refuse(Attribute::Malformed);
         }
-        let line = if number == 0 {
-            line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line)
-        } else {
-            line
-        };
+        let line =
+            if number == 0 { line.strip_prefix(b"\xef\xbb\xbf").unwrap_or(line) } else { line };
         let start = line.iter().position(|b| !blank(*b)).unwrap_or(line.len());
         let line = line.get(start..).ok_or(Refused::AttributeNotBuilt(Attribute::Malformed))?;
         if line.is_empty() || line.starts_with(b"#") {
@@ -185,7 +196,12 @@ pub(crate) fn sets_text_auto(text: &[u8], file: AttributesFile) -> Result<bool, 
             let mut fields = body.splitn(2, |b| *b == b'=');
             let name = fields.next().ok_or(Refused::AttributeNotBuilt(Attribute::Malformed))?;
             let value = fields.next();
-            if name.is_empty() || name.starts_with(b"-") || !name.iter().all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_')) {
+            if name.is_empty()
+                || name.starts_with(b"-")
+                || !name
+                    .iter()
+                    .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+            {
                 return refuse(Attribute::Malformed);
             }
             match name {
@@ -202,7 +218,9 @@ pub(crate) fn sets_text_auto(text: &[u8], file: AttributesFile) -> Result<bool, 
                 b"crlf" if sign != Some(b'!') => return refuse(Attribute::Crlf),
                 b"filter" if sign.is_none() && value.is_some() => return refuse(Attribute::Filter),
                 b"ident" if sign.is_none() && value.is_none() => return refuse(Attribute::Ident),
-                b"working-tree-encoding" if sign.is_none() => return refuse(Attribute::WorkingTreeEncoding),
+                b"working-tree-encoding" if sign.is_none() => {
+                    return refuse(Attribute::WorkingTreeEncoding);
+                }
                 b"binary" => return refuse(Attribute::Binary),
                 _ => {}
             }

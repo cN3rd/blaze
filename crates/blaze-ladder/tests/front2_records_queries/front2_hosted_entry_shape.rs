@@ -23,11 +23,15 @@
 //! host table to start it with` and
 //! `test a_hosted_entry_declared_in_a_body_starts_hosted ... ok`
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, run};
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 /// D104's shape without bstd: the root's `fn main` takes a parameter (as the owner's
 /// `fn main(cx: &Cx, out: Out)` does), and the hosted entry, `extern "C" fn(*const _) -> i32`,
@@ -62,9 +66,17 @@ fn a_hosted_entry_declared_in_a_body_starts_hosted() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let said = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
-        Ok(status) => panic!("HOSTED IN A BODY: ran to status {status} with no host table; the hosted entry needs one"),
+        Ok(status) => panic!(
+            "HOSTED IN A BODY: ran to status {status} with no host table; the hosted entry needs one"
+        ),
     };
     println!("HOSTED IN A BODY: {said}");
-    assert!(!said.contains("it takes parameters"), "the hosted entry was taken for a plain `main`: {said}");
-    assert!(said.contains("is bstd's hosted entry, and this run was given no host table"), "{said}");
+    assert!(
+        !said.contains("it takes parameters"),
+        "the hosted entry was taken for a plain `main`: {said}"
+    );
+    assert!(
+        said.contains("is bstd's hosted entry, and this run was given no host table"),
+        "{said}"
+    );
 }

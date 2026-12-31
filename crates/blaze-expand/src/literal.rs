@@ -5,7 +5,6 @@
 
 use core::fmt;
 
-
 use alloc::string::String;
 
 use crate::atoms::wide;
@@ -21,13 +20,13 @@ impl Buf {
     }
 
     pub(crate) fn push_str(&mut self, text: &str) {
-        { 
+        {
             self.0.push_str(text);
         }
     }
 
     pub(crate) fn push_char(&mut self, char: char) {
-        { 
+        {
             self.0.push(char);
         }
     }
@@ -43,9 +42,7 @@ impl Buf {
     /// Reserve the full write before appending characters or repeated fragments.
     pub(crate) fn check_output(&mut self, additional: usize) -> Result<(), StreamError> {
         crate::limit::check_table::<u8>(self.len(), additional, Table::Text)?;
-        { 
-            self.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text })
-        }
+        { self.0.try_reserve(additional).map_err(|_| StreamError::TooLarge { table: Table::Text }) }
     }
 
     fn check_literal(&mut self, additional: usize) -> Result<(), LitError> {
@@ -53,7 +50,8 @@ impl Buf {
     }
 
     pub(crate) fn format_output(&mut self, args: fmt::Arguments<'_>) -> Result<(), StreamError> {
-        fmt::Write::write_fmt(self, args).map_err(|fmt::Error| StreamError::TooLarge { table: Table::Text })
+        fmt::Write::write_fmt(self, args)
+            .map_err(|fmt::Error| StreamError::TooLarge { table: Table::Text })
     }
 
     pub(crate) fn push_output(&mut self, text: &str) -> Result<(), StreamError> {
@@ -147,7 +145,9 @@ pub(crate) fn bytes_piece(
         return Err(LitError::Invalid);
     }
     match kind {
-        LitKind::Byte => escape_bytes(&[unescape_byte(text)?], out).map_err(|_| LitError::OutputTooLarge),
+        LitKind::Byte => {
+            escape_bytes(&[unescape_byte(text)?], out).map_err(|_| LitError::OutputTooLarge)
+        }
         LitKind::ByteStr | LitKind::ByteStrRaw(_) => {
             let mut refused = None;
             let append = |_, unit: Result<u8, parser::unescape::EscapeError>| match unit {
@@ -208,8 +208,8 @@ pub(crate) fn byte_element(kind: LitKind, text: &str, suffix_len: u32) -> Result
 pub(crate) fn integer_of(text: &str, suffix_len: u32) -> Result<u128, LitError> {
     let (body, suffix) = split_suffix(text, suffix_len)?;
     match suffix {
-        "" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
-        | "i8" | "i16" | "i32" | "i64" | "i128" | "isize" => integer_value(body),
+        "" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64"
+        | "i128" | "isize" => integer_value(body),
         _ => Err(LitError::Invalid),
     }
 }
@@ -239,7 +239,10 @@ pub fn decode_name_value_str(rest: &str, push: impl FnMut(char)) -> bool {
         let Some(end) = offset.checked_add(len) else { return false };
         let Some(slice) = rest.get(offset..end) else { return false };
         offset = end;
-        if matches!(token.kind, K::Whitespace | K::LineComment { .. } | K::BlockComment { terminated: true, .. }) {
+        if matches!(
+            token.kind,
+            K::Whitespace | K::LineComment { .. } | K::BlockComment { terminated: true, .. }
+        ) {
             continue;
         }
         if !saw_eq {
@@ -304,7 +307,10 @@ pub fn meta_list_ident(part: &str) -> Option<&str> {
         let end = offset.checked_add(len)?;
         let slice = part.get(offset..end)?;
         offset = end;
-        if matches!(token.kind, K::Whitespace | K::LineComment { .. } | K::BlockComment { terminated: true, .. }) {
+        if matches!(
+            token.kind,
+            K::Whitespace | K::LineComment { .. } | K::BlockComment { terminated: true, .. }
+        ) {
             continue;
         }
         if found.is_some() {
@@ -342,7 +348,11 @@ pub(crate) fn string_value(
 }
 
 /// Decode a token stream's unquoted string body without buffering the value.
-pub(crate) fn string_chars(kind: LitKind, body: &str, push: impl FnMut(char)) -> Result<(), LitError> {
+pub(crate) fn string_chars(
+    kind: LitKind,
+    body: &str,
+    push: impl FnMut(char),
+) -> Result<(), LitError> {
     match kind {
         LitKind::Str => unescape_str(body, push),
         LitKind::StrRaw(_) | LitKind::DocStrRaw(_) => raw_str(body, push),
@@ -391,7 +401,8 @@ pub(crate) fn concat_piece(
             if negative {
                 out.push_str("-");
             }
-            fmt::Write::write_fmt(out, format_args!("{value}")).map_err(|_| LitError::OutputTooLarge)
+            fmt::Write::write_fmt(out, format_args!("{value}"))
+                .map_err(|_| LitError::OutputTooLarge)
         }
         LitKind::Float => {
             out.check_literal(body.len().saturating_add(usize::from(negative)))?;

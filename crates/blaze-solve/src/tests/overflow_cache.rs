@@ -17,7 +17,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-
 use crate::assembly::{Clause, Goal};
 use crate::eval::{Answer, Solver};
 use crate::facts::Read;
@@ -60,22 +59,40 @@ fn ask_in_order(asks: &[(&str, u32)]) -> Vec<Answer> {
         let mut vars = std::collections::HashMap::new();
         let mut solver = Solver::new();
         let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
-        let env = solver.env(&mut tys, &world, &[], &mut reads).map_err(|s| format!("the env: {s:?}"))?;
+        let env =
+            solver.env(&mut tys, &world, &[], &mut reads).map_err(|s| format!("the env: {s:?}"))?;
         let mut out = Vec::new();
         for &(name, limit) in asks {
-            let case = f.cases.iter().find(|c| c.name == name).ok_or_else(|| format!("no case `{name}`"))?;
+            let case = f
+                .cases
+                .iter()
+                .find(|c| c.name == name)
+                .ok_or_else(|| format!("no case `{name}`"))?;
             let [g] = &case.goals[..] else { return Err(format!("`{name}`: one goal")) };
-            let CheckA::Goal(p) = &g.check else { return Err(format!("line {}: not a goal", g.line)) };
+            let CheckA::Goal(p) = &g.check else {
+                return Err(format!("line {}: not a goal", g.line));
+            };
             let sc = Scope { params: &case.params, bound: &[] };
             let mut cl: Vec<Clause> = Vec::new();
             {
                 let mut a = Arena { tys: &mut tys, vars: &mut vars };
-                world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
+                world
+                    .names
+                    .pred(&mut a, sc, g.line, p, &mut cl)
+                    .map_err(|e| format!("line {}: {e}", g.line))?;
             }
-            let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
+            let [c] = cl.as_slice() else {
+                return Err(format!("line {}: a goal is one predicate", g.line));
+            };
             solver.set_recursion_limit(limit);
             let a = solver
-                .evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
+                .evaluate(
+                    &mut tys,
+                    &world,
+                    TypingMode::Analysis,
+                    Goal { env, pred: c.pred, bound: c.bound },
+                    &mut reads,
+                )
                 .map_err(|s| format!("`{name}` at limit {limit}: the solve stopped: {s:?}"))?;
             out.push(a);
         }
@@ -103,13 +120,23 @@ fn warm_marker_cannot_bypass_a_smaller_recursion_limit() {
 /// overflows, so the answer depends on the depth and the first assertion is the cache's.
 #[test]
 fn a_parent_of_an_overflow_cache_hit_is_not_reused_deeper() {
-    let [child, shallow, deep] = ask_in_order(&[("child", 2), ("parent", 3), ("parent", 64)])[..] else { panic!("three answers") };
+    let [child, shallow, deep] = ask_in_order(&[("child", 2), ("parent", 3), ("parent", 64)])[..]
+    else {
+        panic!("three answers")
+    };
     assert!(overflowed(child), "the child overflows at limit 2: {child:?}");
     assert!(overflowed(shallow), "the parent at limit 3 meets the child's overflow: {shallow:?}");
-    assert_eq!(deep, Answer::Yes, "at limit 64 the parent holds; never the limit-3 overflow from the cache");
+    assert_eq!(
+        deep,
+        Answer::Yes,
+        "at limit 64 the parent holds; never the limit-3 overflow from the cache"
+    );
 
     let [fresh_deep] = ask_in_order(&[("parent", 64)])[..] else { panic!("one answer") };
     assert_eq!(fresh_deep, Answer::Yes, "CONTROL: a fresh solver at limit 64: the parent holds");
     let [fresh_shallow] = ask_in_order(&[("parent", 3)])[..] else { panic!("one answer") };
-    assert!(overflowed(fresh_shallow), "CONTROL: a fresh solver at limit 3: the parent overflows: {fresh_shallow:?}");
+    assert!(
+        overflowed(fresh_shallow),
+        "CONTROL: a fresh solver at limit 3: the parent overflows: {fresh_shallow:?}"
+    );
 }

@@ -17,7 +17,6 @@
 //! `super let .. else`, and a `super let` with no temporary scope around its block, are refused
 //! by name ([`Form::SuperLet`]).
 
-
 use blaze_typeck::{Expr, ExprId, StmtId};
 
 use crate::lower::{Facts, Form, Lower, Refusal};
@@ -61,7 +60,12 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     /// After `let` statement `s` bound its pattern (its bindings are `vars[from..]`): when it is
     /// a `super let`, moves them to the scope the module's rule names. Only an initializer
     /// opens a temporary scope of its own.
-    pub(crate) fn place_super_let(&mut self, s: StmtId, from: usize, init: Option<ExprId>) -> Result<(), Refusal> {
+    pub(crate) fn place_super_let(
+        &mut self,
+        s: StmtId,
+        from: usize,
+        init: Option<ExprId>,
+    ) -> Result<(), Refusal> {
         if !self.is_super_let(s) {
             return Ok(());
         }
@@ -81,21 +85,29 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
         // expression whose extended scope is `'static` (rustc region.rs `resolve_body`), so its
         // bindings are in no scope, never dropped or ended, as an extended temporary of a
         // constant initializer is (lib.rs `extend_temp`, `STATIC_EXTENDED`).
-        if self.const_init && matches!(self.body.exprs.get(block.ix()), Some(Expr::ConstBlock { .. })) {
+        if self.const_init
+            && matches!(self.body.exprs.get(block.ix()), Some(Expr::ConstBlock { .. }))
+        {
             self.vars.truncate(from);
             return Ok(());
         }
         match self.super_ext.get(&block).copied() {
             Some(d) => {
-                let Some(&m) = self.scope_marks.get(d) else { return self.refuse(Form::Malformed, block) };
+                let Some(&m) = self.scope_marks.get(d) else {
+                    return self.refuse(Form::Malformed, block);
+                };
                 if m > from {
                     return self.refuse(Form::Malformed, block);
                 }
                 // The parent cannot bind another ordinary local before its
                 // child closes. Queue only these bindings, leaving every
                 // physical scope boundary and younger binding in place.
-                let Some(tail) = self.var_tails.get_mut(d) else { return self.refuse(Form::Malformed, block) };
-                let Some(total) = self.var_tail_count.checked_add(n) else { return self.refuse(Form::Bound, block) };
+                let Some(tail) = self.var_tails.get_mut(d) else {
+                    return self.refuse(Form::Malformed, block);
+                };
+                let Some(total) = self.var_tail_count.checked_add(n) else {
+                    return self.refuse(Form::Bound, block);
+                };
                 tail.extend_from_slice(bindings);
                 self.var_tail_count = total;
                 self.vars.truncate(from);
@@ -108,12 +120,18 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                 let depth = if init.is_some() {
                     // CloseTemps follows LetInit. Move only the initializer's
                     // mark past the bindings, keeping its temporaries above it.
-                    let Some(mark) = self.temp_marks.last_mut() else { return self.refuse(Form::Malformed, block) };
+                    let Some(mark) = self.temp_marks.last_mut() else {
+                        return self.refuse(Form::Malformed, block);
+                    };
                     let m = crate::index32(*mark);
-                    if m > self.temps.len() || self.temps.insertions.last().map_or(false, |x| x.logical >= m) {
+                    if m > self.temps.len()
+                        || self.temps.insertions.last().map_or(false, |x| x.logical >= m)
+                    {
                         return self.refuse(Form::Malformed, block);
                     }
-                    let Ok(count) = u32::try_from(n) else { return self.refuse(Form::Bound, block) };
+                    let Ok(count) = u32::try_from(n) else {
+                        return self.refuse(Form::Bound, block);
+                    };
                     let Some(next) = mark.checked_add(count) else {
                         return self.refuse(Form::Bound, block);
                     };
@@ -133,7 +151,9 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                     self.temp_growth.resize(k + 1, 0);
                 }
                 for d in depth..=k {
-                    let Some(next) = self.temp_growth[d].checked_add(n) else { return self.refuse(Form::Bound, block) };
+                    let Some(next) = self.temp_growth[d].checked_add(n) else {
+                        return self.refuse(Form::Bound, block);
+                    };
                     self.temp_growth[d] = next;
                 }
             }

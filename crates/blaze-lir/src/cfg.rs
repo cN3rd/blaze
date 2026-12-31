@@ -5,7 +5,6 @@
 //! per-block heap allocations, zero recursion, zero unchecked casts, and 100% deterministic
 //! iteration order.
 
-
 use alloc::vec::Vec;
 
 use crate::{
@@ -293,7 +292,6 @@ fn block_csr(
     blocks: usize,
     visit: impl FnMut(&mut dyn FnMut(usize, u32)),
 ) -> (GuardedVec<u32>, GuardedVec<u32>) {
-
     let mut offsets = crate::guard_filled(blocks.saturating_add(1), 0u32);
     let mut data = crate::scratch_vec(0);
     if !build_csr(&mut offsets, &mut *data, |v, n| v.resize(n, NONE), visit) {
@@ -317,7 +315,6 @@ fn distinct_edges(
     order: EdgeOrder,
     mut successors: impl FnMut(u32, &mut dyn FnMut(u32)),
 ) -> (GuardedVec<u32>, GuardedVec<u32>) {
-
     let nodes =
         if matches!(order, EdgeOrder::ReverseWithExit) { blocks.saturating_add(1) } else { blocks };
     let mut last_seen = crate::guard_filled(blocks, NONE);
@@ -349,7 +346,6 @@ fn distinct_edges(
 pub(crate) struct AllPreds {
     offsets: alloc::vec::Vec<u32>,
     data: alloc::vec::Vec<u32>,
-
 }
 
 impl Drop for AllPreds {
@@ -366,7 +362,6 @@ impl Drop for AllPreds {
 impl AllPreds {
     /// Reuse the deduplicated successor rows if dominance is already available.
     pub(crate) fn from_cfg(cfg: &CfgAnalysis) -> Self {
-
         let (offsets, data) = block_csr(cfg.blocks, |emit| {
             for b in 0..cfg.blocks {
                 let source = usize_u32(b);
@@ -379,12 +374,9 @@ impl AllPreds {
     }
 
     pub(crate) fn build(view: &View<'_>) -> Self {
-
-        let (offsets, data) = distinct_edges(
-            view.blocks(),
-            EdgeOrder::Reverse,
-            |b, emit| for_each_succ(view, b, emit),
-        );
+        let (offsets, data) = distinct_edges(view.blocks(), EdgeOrder::Reverse, |b, emit| {
+            for_each_succ(view, b, emit)
+        });
         Self { offsets: offsets.into_inner(), data: data.into_inner() }
     }
 }
@@ -447,7 +439,6 @@ impl CfgAnalysis {
     }
 
     fn unsettled() -> Self {
-
         let succ_off = crate::guard_filled(1, 0);
         let pred_off = crate::guard_filled(1, 0);
         let dom_child_off = crate::guard_filled(1, 0);
@@ -494,12 +485,10 @@ impl CfgAnalysis {
         root: u32,
         for_each_succ: impl FnMut(u32, &mut dyn FnMut(u32)),
     ) -> Self {
-
         if !Self::fits(blocks) {
             return Self::unsettled();
         }
-        let (succ_off, succ_data) =
-            distinct_edges(blocks, EdgeOrder::Forward, for_each_succ);
+        let (succ_off, succ_data) = distinct_edges(blocks, EdgeOrder::Forward, for_each_succ);
         // A stateful caller can move edges between rows without changing the total.
         // Overlapping writes then leave at least one untouched sentinel in the slab.
         if CHECK_REPLAY && (!succ_off.is_sorted() || succ_data.contains(&NONE)) {
@@ -515,7 +504,6 @@ impl CfgAnalysis {
     /// For any two real blocks `a, b < view.blocks()`, `postdom.dominates(a, b)` is `true` iff
     /// `a` post-dominates `b` on all paths to function exit.
     pub fn build_postdom(view: &View<'_>) -> Self {
-
         let orig_blocks = view.blocks();
         if orig_blocks == 0 {
             return Self::finish_from_succ_csr(
@@ -531,11 +519,10 @@ impl CfgAnalysis {
         }
         let virtual_exit = usize_u32(orig_blocks);
 
-        let (succ_off, succ_data) = distinct_edges(
-            orig_blocks,
-            EdgeOrder::ReverseWithExit,
-            |b, emit| for_each_succ(view, b, emit),
-        );
+        let (succ_off, succ_data) =
+            distinct_edges(orig_blocks, EdgeOrder::ReverseWithExit, |b, emit| {
+                for_each_succ(view, b, emit)
+            });
         Self::finish_from_succ_csr(total_nodes, virtual_exit, succ_off, succ_data)
     }
 
@@ -559,7 +546,6 @@ impl CfgAnalysis {
         succ_off: GuardedVec<u32>,
         succ_data: GuardedVec<u32>,
     ) -> Option<Self> {
-
         succ_off.first()?;
         let root_ix = u32_ix(root);
 
@@ -726,7 +712,6 @@ impl CfgAnalysis {
 
     /// Computes loop headers, irreducibility flags, and per-block loop nesting depth in `alloc`.
     pub fn loops(&self) -> LoopAnalysis {
-
         let mut flags = crate::guard_filled(self.blocks, 0u8);
         let mut depth = Vec::new();
         depth.resize(self.blocks, 0u32);
@@ -1211,22 +1196,18 @@ mod tests {
         assert_eq!(loops.depth(exit.0), 0);
 
         // Irreducible 2-entry loop: 0 -> {1, 2}, 1 -> 2, 2 -> {1, 3}.
-        let irr = CfgAnalysis::build_from_edges(
-            4,
-            0,
-            |u, emit| match u {
-                0 => {
-                    emit(1);
-                    emit(2);
-                }
-                1 => emit(2),
-                2 => {
-                    emit(1);
-                    emit(3);
-                }
-                _ => {}
-            },
-        );
+        let irr = CfgAnalysis::build_from_edges(4, 0, |u, emit| match u {
+            0 => {
+                emit(1);
+                emit(2);
+            }
+            1 => emit(2),
+            2 => {
+                emit(1);
+                emit(3);
+            }
+            _ => {}
+        });
         let irr_loops = irr.loops();
         assert_eq!(irr.idom.as_slice(), &[0, 0, 0, 2]);
         assert!(!irr.dominates(1, 2));
@@ -1244,24 +1225,20 @@ mod tests {
     fn inconsistent_edge_replay_is_unsettled() {
         for move_edge in [false, true] {
             let mut pass = 0;
-            let cfg = CfgAnalysis::build_from_edges(
-                3,
-                0,
-                |source, emit| {
-                    if source == 0 {
-                        pass += 1;
-                        if pass == 2 && move_edge {
-                            emit(1);
-                        }
+            let cfg = CfgAnalysis::build_from_edges(3, 0, |source, emit| {
+                if source == 0 {
+                    pass += 1;
+                    if pass == 2 && move_edge {
+                        emit(1);
                     }
-                    if source == 1 {
-                        emit(0);
-                    }
-                    if source == 2 && pass == 1 {
-                        emit(2);
-                    }
-                },
-            );
+                }
+                if source == 1 {
+                    emit(0);
+                }
+                if source == 2 && pass == 1 {
+                    emit(2);
+                }
+            });
             assert!(!cfg.dom_settled);
         }
     }
@@ -1269,15 +1246,11 @@ mod tests {
     #[test]
     fn single_block_and_self_loop() {
         for self_edge in [false, true] {
-            let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(
-                1,
-                0,
-                |u, emit| {
-                    if self_edge {
-                        emit(u);
-                    }
-                },
-            );
+            let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(1, 0, |u, emit| {
+                if self_edge {
+                    emit(u);
+                }
+            });
             assert_eq!(cfg.idom(0), 0);
             assert!(cfg.dominates(0, 0));
             assert!(cfg.dom_children(0).is_empty());
@@ -1288,18 +1261,14 @@ mod tests {
     #[test]
     fn resolve_indirect_dominator() {
         // DFS visits 0, 1, 2, 3. Vertex 3 has semi 1 but shares 2's idom.
-        let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(
-            4,
-            0,
-            |u, emit| {
-                if u < 3 {
-                    emit(u + 1);
-                }
-                if u < 2 {
-                    emit(u + 2);
-                }
-            },
-        );
+        let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(4, 0, |u, emit| {
+            if u < 3 {
+                emit(u + 1);
+            }
+            if u < 2 {
+                emit(u + 2);
+            }
+        });
         assert_eq!(cfg.idom.as_slice(), &[0, 0, 0, 0]);
         assert!(!cfg.dominates(1, 3));
         assert!(!cfg.dominates(2, 3));
@@ -1311,21 +1280,17 @@ mod tests {
         // Each join starts the next rung and jumps back to the first arm.
         // Intersecting those predecessors by climbing idoms costs the sum
         // of all rung depths, while the joins still dominate later rungs.
-        let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(
-            2000,
-            0,
-            |u, emit| {
-                if u < 1999 {
-                    emit(u + 1);
-                }
-                if u < 1998 {
-                    emit(if u % 3 == 2 { u - 1 } else { u + 2 });
-                }
-                if u > 0 && u % 3 == 0 {
-                    emit(1);
-                }
-            },
-        );
+        let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(2000, 0, |u, emit| {
+            if u < 1999 {
+                emit(u + 1);
+            }
+            if u < 1998 {
+                emit(if u % 3 == 2 { u - 1 } else { u + 2 });
+            }
+            if u > 0 && u % 3 == 0 {
+                emit(1);
+            }
+        });
         assert_eq!(cfg.idom(0), 0);
         for u in 1u32..2000 {
             let entry: u32 = ((u - 1) / 3) * 3;
@@ -1340,11 +1305,9 @@ mod tests {
     #[test]
     fn deep_chain_with_back_edge_uses_iterative_eval() {
         const LAST: u32 = 65_535;
-        let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(
-            u32_ix(LAST) + 1,
-            0,
-            |u, emit| emit(if u == LAST { 1 } else { u + 1 }),
-        );
+        let cfg: CfgAnalysis = CfgAnalysis::build_from_edges(u32_ix(LAST) + 1, 0, |u, emit| {
+            emit(if u == LAST { 1 } else { u + 1 })
+        });
         assert_eq!(cfg.idom(0), 0);
         for u in 1u32..=LAST {
             assert_eq!(cfg.idom(u), u - 1);
@@ -1434,23 +1397,19 @@ mod tests {
     #[test]
     fn lca_unequal_depths_in_branching_tree() {
         // 0 -> {1, 2}, 1 -> 3 -> 4, 2 -> 5, 3 -> 6
-        let cfg = CfgAnalysis::build_from_edges(
-            7,
-            0,
-            |u, emit| match u {
-                0 => {
-                    emit(1);
-                    emit(2);
-                }
-                1 => emit(3),
-                2 => emit(5),
-                3 => {
-                    emit(4);
-                    emit(6);
-                }
-                _ => {}
-            },
-        );
+        let cfg = CfgAnalysis::build_from_edges(7, 0, |u, emit| match u {
+            0 => {
+                emit(1);
+                emit(2);
+            }
+            1 => emit(3),
+            2 => emit(5),
+            3 => {
+                emit(4);
+                emit(6);
+            }
+            _ => {}
+        });
         assert_eq!(cfg.dom_level(4), 3);
         assert_eq!(cfg.dom_level(6), 3);
         assert_eq!(cfg.dom_level(5), 2);

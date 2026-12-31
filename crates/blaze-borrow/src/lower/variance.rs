@@ -37,7 +37,6 @@
 //! (`Plant::NoVariance`, rule 23) gives every position below the top reference `In`, the form
 //! before this piece.
 
-
 use alloc::vec::Vec;
 use blaze_typeck::{ExprId, Mutbl, PNode, PTy};
 
@@ -66,12 +65,22 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     ///
     /// In the rule's grain (grain.rs): [`Lower::variances_by_positions`] under the positions,
     /// [`Lower::variances_by_slots`] under the one rule.
-    pub(crate) fn position_variances(&self, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn position_variances(
+        &self,
+        t: TyD,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         <R::Grain as crate::lower::grain::Grain>::variances(self, t, out, e)
     }
 
     /// [`Lower::position_variances`] in the positions' grain (the old paths', unchanged).
-    pub(crate) fn variances_by_positions(&self, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn variances_by_positions(
+        &self,
+        t: TyD,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         out.clear();
         let n = self.npos_d(t, e)?;
         if n > MOST_POSITIONS {
@@ -92,7 +101,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     todo.push(Step::Pos(v));
                 }
                 PNode::Ptr(m, i) => todo.push(Step::Ty(i, v.then(under_ref(m)))),
-                PNode::Slice(i) | PNode::Pat(i, _) | PNode::Array(i, _) => todo.push(Step::Ty(i, v)),
+                PNode::Slice(i) | PNode::Pat(i, _) | PNode::Array(i, _) => {
+                    todo.push(Step::Ty(i, v))
+                }
                 PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
                     for &x in self.list(l, e)?.iter().rev() {
                         todo.push(Step::Ty(x, v));
@@ -115,8 +126,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     let af = self.adt_facts(k, e)?;
                     let given: &[Variance] = facts.adt_variances(k).unwrap_or(&[]);
                     let args = self.list(l, e)?;
-                    let Ok(lifetimes) = usize::try_from(af.lifetimes) else { return self.refuse(Form::Bound, e) };
-                    if lifetimes > crate::index32(MOST_POSITIONS) || lifetimes.checked_add(args.len()).is_none() {
+                    let Ok(lifetimes) = usize::try_from(af.lifetimes) else {
+                        return self.refuse(Form::Bound, e);
+                    };
+                    if lifetimes > crate::index32(MOST_POSITIONS)
+                        || lifetimes.checked_add(args.len()).is_none()
+                    {
                         return self.refuse(Form::Bound, e);
                     }
                     // `Box<T>`: covariant (the Reference's table); its head's fields hold a
@@ -131,7 +146,8 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     // invariant, over a parameter that holds a position: stricter than Rust's
                     // whenever the true variance is not `In`, so noted (the coarse rule). The
                     // ladder files lifetimes only today (D190 item 2).
-                    let unknown = |j: usize| !(af.is_box && j >= lifetimes) && given.get(j).is_none();
+                    let unknown =
+                        |j: usize| !(af.is_box && j >= lifetimes) && given.get(j).is_none();
                     if v != Variance::In {
                         let mut noted = given.len() < lifetimes;
                         for (j, &x) in args.iter().enumerate() {
@@ -141,7 +157,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                             noted = unknown(lifetimes + j) && self.npos(x, e)? > 0;
                         }
                         if noted {
-                            self.coarse_step(Form::Unified { why: crate::lower::Unified::VarianceUnknown { adt: k } }, e);
+                            self.coarse_step(
+                                Form::Unified {
+                                    why: crate::lower::Unified::VarianceUnknown { adt: k },
+                                },
+                                e,
+                            );
                         }
                     }
                     for (j, &x) in args.iter().enumerate().rev() {
@@ -167,10 +188,23 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                         todo.push(Step::Pos(Variance::In));
                     }
                 }
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-                | PNode::Never | PNode::FnDef(..) | PNode::Param(_) | PNode::ConstParam(_) | PNode::ConstValue { .. }
-                | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_)
-                | PNode::Infer | PNode::Error => {}
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::FnDef(..)
+                | PNode::Param(_)
+                | PNode::ConstParam(_)
+                | PNode::ConstValue { .. }
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_)
+                | PNode::Infer
+                | PNode::Error => {}
             }
             Ok(())
         })?;
@@ -195,13 +229,37 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                 }
                 PNode::ExProj { args, term, .. } => (args, Some(term)),
                 PNode::ExAuto(_) => continue,
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str
-                | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Slice(_)
-                | PNode::Array(..) | PNode::Pat(..) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_)
-                | PNode::Adt(..) | PNode::Opaque(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-                | PNode::Coroutine { .. } | PNode::Future(..) | PNode::Alias { .. } | PNode::Dynamic(_)
-                | PNode::Param(_) | PNode::ConstParam(_) | PNode::ConstValue { .. } | PNode::Foreign(_)
-                | PNode::Infer | PNode::Error => return Ok(false),
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::Ptr(..)
+                | PNode::Slice(_)
+                | PNode::Array(..)
+                | PNode::Pat(..)
+                | PNode::Tuple(_)
+                | PNode::Record(..)
+                | PNode::Union(_)
+                | PNode::Adt(..)
+                | PNode::Opaque(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Coroutine { .. }
+                | PNode::Future(..)
+                | PNode::Alias { .. }
+                | PNode::Dynamic(_)
+                | PNode::Param(_)
+                | PNode::ConstParam(_)
+                | PNode::ConstValue { .. }
+                | PNode::Foreign(_)
+                | PNode::Infer
+                | PNode::Error => return Ok(false),
             };
             for &x in self.list(args, e)?.iter().chain(term.as_ref()) {
                 if self.npos(x, e)? > 0 {
@@ -223,7 +281,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// contravariant, its output covariant; an opaque type's, an alias's, a fn item's and a
     /// body type's slots invariant. Under `Plant::NoVariance`: the top reference `Co`, every
     /// other `In`, as the positions'.
-    pub(crate) fn variances_by_slots(&self, t: TyD, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn variances_by_slots(
+        &self,
+        t: TyD,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         use crate::{Columns, Pos, RegionTypes, Variances};
         out.clear();
         let n = self.npos_d(t, e)?;
@@ -263,7 +326,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     }
                     let Some(c) = kids.get(j) else { return self.refuse(Form::Malformed, e) };
                     let Ok(index) = usize::try_from(j) else { return self.refuse(Form::Bound, e) };
-                    let Some(position) = own.len().checked_add(index) else { return self.refuse(Form::Bound, e) };
+                    let Some(position) = own.len().checked_add(index) else {
+                        return self.refuse(Form::Bound, e);
+                    };
                     if unknown(position) {
                         noted = match types.count(c) {
                             Ok(count) => count.get() > 0,
@@ -272,7 +337,10 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
                     }
                 }
                 if noted {
-                    self.coarse_step(Form::Unified { why: crate::lower::Unified::VarianceUnknown { adt: k } }, e);
+                    self.coarse_step(
+                        Form::Unified { why: crate::lower::Unified::VarianceUnknown { adt: k } },
+                        e,
+                    );
                 }
             }
             for j in (0..kids.len()).rev() {
@@ -290,8 +358,15 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         Ok(())
     }
 
-    fn invariant_positions(&self, t: TyD, n: u32, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
-        let top_ref = t.wrap.is_some() || matches!(self.node(t.ty, e)?, PNode::Ref(..) | PNode::OutRef(_));
+    fn invariant_positions(
+        &self,
+        t: TyD,
+        n: u32,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
+        let top_ref =
+            t.wrap.is_some() || matches!(self.node(t.ty, e)?, PNode::Ref(..) | PNode::OutRef(_));
         for k in 0..n {
             out.push(if k == 0 && top_ref { Variance::Co } else { Variance::In });
         }
@@ -335,7 +410,13 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
     /// [`Lower::position_variances`] of `t` for a place of `n` positions; when `n` is not
     /// `t`'s count (an inexact place, whose positions are its base's), every one `In`: the
     /// sound answer for positions whose meaning is not known.
-    pub(crate) fn variances_for(&self, t: TyD, n: u32, out: &mut Vec<Variance>, e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn variances_for(
+        &self,
+        t: TyD,
+        n: u32,
+        out: &mut Vec<Variance>,
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         if n > MOST_POSITIONS {
             return self.refuse(Form::Bound, e);
         }
@@ -355,7 +436,12 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
 
     /// `from`, a region of the subtype's position, related to `into`, the supertype's, at
     /// variance `v`: covariant `from: into`, contravariant `into: from`, invariant both.
-    pub(crate) fn relate_one(&mut self, from: blaze_flow::flow::Origin, into: blaze_flow::flow::Origin, v: Variance) {
+    pub(crate) fn relate_one(
+        &mut self,
+        from: blaze_flow::flow::Origin,
+        into: blaze_flow::flow::Origin,
+        v: Variance,
+    ) {
         if v != Variance::Contra {
             self.b.subset(from, into);
         }
@@ -366,7 +452,13 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
 
     /// `src`'s positions related into `dst`'s, one by one at `vs`: covariant `src: dst`,
     /// contravariant `dst: src`, invariant both (the module's HOW A RELATION USES IT).
-    pub(crate) fn relate_by(&mut self, src_start: u32, dst_start: u32, vs: &[Variance], e: ExprId) -> Result<(), Refusal> {
+    pub(crate) fn relate_by(
+        &mut self,
+        src_start: u32,
+        dst_start: u32,
+        vs: &[Variance],
+        e: ExprId,
+    ) -> Result<(), Refusal> {
         if vs.is_empty() {
             return Ok(());
         }
@@ -374,7 +466,9 @@ impl<'b, 'c, F: Facts, R: CallRule> Lower<'b, 'c, F, R> {
         let src = self.origin_range(src_start, vs.len(), e)?;
         let dst = self.origin_range(dst_start, vs.len(), e)?;
         for ((i, j), &v) in src.zip(dst).zip(vs) {
-            let (Some(&a), Some(&b)) = (self.origs.get(i), self.origs.get(j)) else { return self.refuse(Form::Malformed, e) };
+            let (Some(&a), Some(&b)) = (self.origs.get(i), self.origs.get(j)) else {
+                return self.refuse(Form::Malformed, e);
+            };
             self.relate_one(a, b, v);
         }
         Ok(())

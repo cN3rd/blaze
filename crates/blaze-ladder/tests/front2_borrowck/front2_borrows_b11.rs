@@ -33,7 +33,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::{BorrowVerdict, FactsPlant};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -134,7 +133,21 @@ fn out_of_ref(r: &Owned) -> Owned {
 ";
 
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} at {:?}",
+                d.code,
+                item.get(
+                    crate::must_ok(usize::try_from(d.start), "source offset")
+                        ..crate::must_ok(usize::try_from(d.end), "source offset")
+                )
+                .unwrap_or("<out of range>")
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?}", v.refused)
 }
 
@@ -143,17 +156,26 @@ fn b11_facts_and_closure_requirements() {
     // The tests' heap (blaze_own::testing): the one allocator a test is handed.
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/b11/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "b11", dir: "/b11/", root: "/b11/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "b11",
+        dir: "/b11/",
+        root: "/b11/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -161,7 +183,13 @@ fn b11_facts_and_closure_requirements() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,

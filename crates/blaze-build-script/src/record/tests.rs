@@ -8,8 +8,8 @@
 //! so the simulation is the seeded generator that one uses (`rand_xoshiro`) over a store in
 //! memory.
 
-use core::cell::{Cell, RefCell};
 use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use core::cell::{Cell, RefCell};
 
 use blaze_ids::ContentId;
 use rand_xoshiro::SplitMix64;
@@ -17,8 +17,8 @@ use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
 use crate::record::{
     AnswerKey, Bounds, Counts, Digest, Error, Filing, Found, Kept, Kind, LAYOUT, ListError,
-    ListRef, Placed, Slot, Store, Tally, Walked, WriteError, chain::first_open_for_tests, empty_list,
-    keep_answer, list_key, lookup, walk, write_list, write_list_with,
+    ListRef, Placed, Slot, Store, Tally, Walked, WriteError, chain::first_open_for_tests,
+    empty_list, keep_answer, list_key, lookup, walk, write_list, write_list_with,
 };
 
 /// The things the work can read: each absent, or one of [`READS`] values.
@@ -190,7 +190,7 @@ fn file(
     }
     let base = base_key(base);
     let mut list = Vec::new();
-    { 
+    {
         write_list(&mut list, &base, b"", reads.iter().map(|&(read, _)| name(read)))
             .map_err(|error| (step, Failure::Other, format!("{error:?}")))?;
     }
@@ -326,20 +326,14 @@ fn a_hit_is_what_the_work_would_answer_now() {
 #[test]
 fn a_read_left_out_of_the_list_is_caught() {
     let caught = first_failure(ROOMY, Bug::ReadLeftOut, false);
-    assert!(
-        matches!(caught, Some((_, (_, Failure::Stale | Failure::TwoValues, _)))),
-        "{caught:?}"
-    );
+    assert!(matches!(caught, Some((_, (_, Failure::Stale | Failure::TwoValues, _)))), "{caught:?}");
 }
 
 /// The control of the refinement: an absent read not listed is a stale hit once it is there.
 #[test]
 fn a_negative_read_dropped_is_caught() {
     let caught = first_failure(ROOMY, Bug::NegativeDropped, false);
-    assert!(
-        matches!(caught, Some((_, (_, Failure::Stale | Failure::TwoValues, _)))),
-        "{caught:?}"
-    );
+    assert!(matches!(caught, Some((_, (_, Failure::Stale | Failure::TwoValues, _)))), "{caught:?}");
 }
 
 /// Invariant: the same sequence writes the same bytes under the same keys in the same
@@ -355,7 +349,11 @@ fn the_same_sequence_writes_identical_bytes() {
     }
     let (_, one) = drive(1, TIGHT, Bug::None, false).unwrap();
     let (_, two) = drive(2, TIGHT, Bug::None, false).unwrap();
-    assert_ne!(*one.log.borrow(), *two.log.borrow(), "two seeds wrote alike: the log shows nothing");
+    assert_ne!(
+        *one.log.borrow(),
+        *two.log.borrow(),
+        "two seeds wrote alike: the log shows nothing"
+    );
 }
 
 /// Invariant: no put offers other bytes under a key the store holds, when every result is
@@ -400,7 +398,9 @@ fn a_full_chain_is_counted_and_stays_correct() {
 
 fn list_of(base: &ContentId, read: u8) -> Vec<u8> {
     let mut list = Vec::new();
-    {  write_list(&mut list, base, b"", [name(read)]).unwrap(); }
+    {
+        write_list(&mut list, base, b"", [name(read)]).unwrap();
+    }
     list
 }
 
@@ -591,7 +591,9 @@ fn a_tally_counts_lookups_hits_lists_and_reads_valued() {
     // Two lists of three reads each, and an answer under the second.
     let list = |reads: [u8; 3]| {
         let mut list = Vec::new();
-        {  write_list(&mut list, &base, b"", reads.map(name)).unwrap(); }
+        {
+            write_list(&mut list, &base, b"", reads.map(name)).unwrap();
+        }
         list
     };
     let (one, two) = (list([0, 1, 2]), list([3, 4, 5]));
@@ -686,20 +688,31 @@ fn a_read_list_round_trips_and_refuses_what_is_not_one() {
     let mut bytes = Vec::new();
     let mut in_place = Vec::new();
     let mut none = Vec::new();
-    { 
+    {
         bytes.extend_from_slice(&[9, 9]);
         write_list(&mut bytes, &base, b"note", names).unwrap();
         in_place.extend_from_slice(&[9, 9]);
-        let failed = write_list_with(&mut in_place, &base, |append| {
-            append(b"partial")?;
-            Err(WriteError::NoteTooLong)
-        }, names);
+        let failed = write_list_with(
+            &mut in_place,
+            &base,
+            |append| {
+                append(b"partial")?;
+                Err(WriteError::NoteTooLong)
+            },
+            names,
+        );
         assert_eq!(failed, Err(WriteError::NoteTooLong));
         assert_eq!(in_place.as_slice(), &[9, 9]);
-        write_list_with(&mut in_place, &base, |append| {
-            append(b"no")?;
-            append(b"te")
-        }, names).unwrap();
+        write_list_with(
+            &mut in_place,
+            &base,
+            |append| {
+                append(b"no")?;
+                append(b"te")
+            },
+            names,
+        )
+        .unwrap();
         write_list(&mut none, &base, b"", core::iter::empty::<&[u8]>()).unwrap();
     }
     let list = &bytes[2..];
@@ -707,7 +720,11 @@ fn a_read_list_round_trips_and_refuses_what_is_not_one() {
     assert_eq!(read.note(), b"note");
     assert_eq!(read.len(), 3);
     assert_eq!(read.reads().collect::<Vec<_>>(), names);
-    assert_eq!(in_place.as_slice(), bytes.as_slice(), "a note written in place gives the same list");
+    assert_eq!(
+        in_place.as_slice(),
+        bytes.as_slice(),
+        "a note written in place gives the same list"
+    );
     assert_eq!(empty_list(&base)[..], none[..], "the list of no reads, without a buffer");
     assert!(ListRef::open(&empty_list(&base), &base).unwrap().is_empty());
 

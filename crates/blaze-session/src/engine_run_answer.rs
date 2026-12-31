@@ -20,11 +20,11 @@
 //! - a file the check planned no body task of (a features-skipped target's): its place in the
 //!   root (`Root::places`, engine_check.rs `PLACE_SKIPPED`), so the walk does not open it.
 
-use blaze_drive::{Cell, Key, Kind, Name, Tool, WireError, WireWhy};
 use blaze_drive::record::{Stored as DriveRecord, WholeView};
+use blaze_drive::{Cell, Key, Kind, Name, Tool, WireError, WireWhy};
+use blaze_engine::CellId;
 use blaze_engine::last::{LastAnswer, LastError};
 use blaze_engine::pages::{Kept, PagesError};
-use blaze_engine::CellId;
 use blaze_ids::ContentId;
 
 use crate::engine_answer::Stored;
@@ -65,7 +65,12 @@ impl<'a> UnitsRecord<'a> {
         WireError { what: "workspace units", at: 0, why }
     }
 
-    fn visit<E>(self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), E>, refused: impl FnOnce(WireError) -> E) -> Result<bool, E> {
+    fn visit<E>(
+        self,
+        name: Name,
+        seen: &mut dyn FnMut(Seen<'_>) -> Result<(), E>,
+        refused: impl FnOnce(WireError) -> E,
+    ) -> Result<bool, E> {
         let row = self.row(name).map_err(refused)?;
         for part in row.parts() {
             seen(Seen::Part(part))?;
@@ -89,7 +94,10 @@ pub(crate) trait Records: Sync {
     /// Fast bulk lookup of `name`'s `RowFacts` and stored record key in a single page lookup with
     /// zero `note_ask` lock overhead. Returns `Some(res)` when supported (e.g. [`Stored`]), or
     /// `None` when callers should use the serial [`EngineAnswer`] path.
-    fn row_facts_and_record(&self, _name: Name) -> Option<Result<Option<(blaze_engine::RowFacts, Option<Key>)>, PagesError>> {
+    fn row_facts_and_record(
+        &self,
+        _name: Name,
+    ) -> Option<Result<Option<(blaze_engine::RowFacts, Option<Key>)>, PagesError>> {
         None
     }
 
@@ -126,7 +134,10 @@ impl Records for Stored<'_> {
         place_skipped(self.root.places.get(&file))
     }
 
-    fn row_facts_and_record(&self, name: Name) -> Option<Result<Option<(blaze_engine::RowFacts, Option<Key>)>, PagesError>> {
+    fn row_facts_and_record(
+        &self,
+        name: Name,
+    ) -> Option<Result<Option<(blaze_engine::RowFacts, Option<Key>)>, PagesError>> {
         Some(Stored::row_facts_and_record(self, name))
     }
 
@@ -164,7 +175,11 @@ pub(crate) struct EngineAnswer<'q, 'a, 's, 'm> {
 }
 
 impl<'q, 'a, 's, 'm> EngineAnswer<'q, 'a, 's, 'm> {
-    pub(crate) fn new(answer: &'q blaze_engine::Answer<'a>, records: &'q dyn Records, store: &'s mut dyn Store<'m>) -> Self {
+    pub(crate) fn new(
+        answer: &'q blaze_engine::Answer<'a>,
+        records: &'q dyn Records,
+        store: &'s mut dyn Store<'m>,
+    ) -> Self {
         EngineAnswer { answer, records, store, units: None }
     }
 
@@ -201,8 +216,15 @@ impl Today for EngineAnswer<'_, '_, '_, '_> {
 }
 
 impl Answer for EngineAnswer<'_, '_, '_, '_> {
-    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
-        let record = self.records.record(name).map_err(|why| RunIdsError::EngineAnswer { name, why: LastError::Pages(why) })?;
+    fn open(
+        &mut self,
+        name: Name,
+        seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>> {
+        let record = self
+            .records
+            .record(name)
+            .map_err(|why| RunIdsError::EngineAnswer { name, why: LastError::Pages(why) })?;
         let Some(at) = record else {
             // No record: no row, or a row that keeps none; a refused page is told, not skipped.
             self.refused(name)?;
@@ -253,20 +275,40 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         };
         // What `WorkspaceBody` holds besides the item: the row's source is the body's entry text
         // and its file the `FileItems` that lists it.
-        let held = BodyFacts { key: row.key.0, checked: Checked::Absent(Missing::NoRecord), text: row.source, file: row.file };
-        let record = self.records.record(check).map_err(|why| RunIdsError::EngineAnswer { name: check, why: LastError::Pages(why) })?;
+        let held = BodyFacts {
+            key: row.key.0,
+            checked: Checked::Absent(Missing::NoRecord),
+            text: row.source,
+            file: row.file,
+        };
+        let record = self
+            .records
+            .record(check)
+            .map_err(|why| RunIdsError::EngineAnswer { name: check, why: LastError::Pages(why) })?;
         // A row with no facts record: never `Clean`.
         let Some(at) = record else { return Ok(Some(held)) };
-        let bytes = self.store.get(at).map_err(|why| RunIdsError::AnswerStore { name: check, why })?;
+        let bytes =
+            self.store.get(at).map_err(|why| RunIdsError::AnswerStore { name: check, why })?;
         let Some(bytes) = bytes else { return Err(RunIdsError::AnswerGone { name: check }) };
         // The facts are the record's PAYLOAD (the Bodies stage puts a plain drive record: its
         // head, then the facts bytes; engine_check.rs).
-        let whole = match blaze_drive::record::open(bytes.bytes).map_err(|why| RunIdsError::AnswerRecord { name: check, why })? {
+        let whole = match blaze_drive::record::open(bytes.bytes)
+            .map_err(|why| RunIdsError::AnswerRecord { name: check, why })?
+        {
             blaze_drive::record::Stored::Whole(whole) => whole,
-            blaze_drive::record::Stored::Shape(_) => return Err(RunIdsError::EngineBody { check, what: "its facts record is a shape record, which holds no payload" }),
+            blaze_drive::record::Stored::Shape(_) => {
+                return Err(RunIdsError::EngineBody {
+                    check,
+                    what: "its facts record is a shape record, which holds no payload",
+                });
+            }
         };
-        let facts = facts_of(check, whole.payload).map_err(|what| RunIdsError::EngineBody { check, what })?;
-        let facts = crate::engine_body_facts::read(facts).map_err(|_| RunIdsError::EngineBody { check, what: "its facts record does not read (engine_body_facts.rs)" })?;
+        let facts = facts_of(check, whole.payload)
+            .map_err(|what| RunIdsError::EngineBody { check, what })?;
+        let facts = crate::engine_body_facts::read(facts).map_err(|_| RunIdsError::EngineBody {
+            check,
+            what: "its facts record does not read (engine_body_facts.rs)",
+        })?;
         let checked = match facts.class {
             Class::Clean => Checked::Clean,
             // At least one error by its type: a zero count was refused where the record was read
@@ -291,39 +333,40 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
             }
             Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
         };
-        let mut rows: blaze_run::guarded::GuardedVec<(Name, Cell, ContentId)> = match self.answer.observations(scope) {
-            Ok(Some(seen)) => {
-                let mut v = blaze_run::guarded::GuardedVec::with_capacity(seen.len());
-                for (id, saw) in seen {
-                    v.push((id.of, id.cell, saw));
-                }
-                v
-            }
-            Ok(None) => match self.answer.read_cells(scope) {
-                Ok(Some(reads)) => {
-                    let row_serial = blaze_answer::Serial(row.serial.0);
-                    let mut v = blaze_run::guarded::GuardedVec::with_capacity(reads.len());
-                    for id in reads {
-                        let now = self.answer.cell(&id);
-                        let saw = if LastAnswer::moved(self.answer, id) <= row_serial {
-                            now
-                        } else if now == blaze_drive::key::ABSENT {
-                            ContentId([0xFF; 32])
-                        } else {
-                            blaze_drive::key::ABSENT
-                        };
+        let mut rows: blaze_run::guarded::GuardedVec<(Name, Cell, ContentId)> =
+            match self.answer.observations(scope) {
+                Ok(Some(seen)) => {
+                    let mut v = blaze_run::guarded::GuardedVec::with_capacity(seen.len());
+                    for (id, saw) in seen {
                         v.push((id.of, id.cell, saw));
                     }
                     v
                 }
-                Ok(None) => {
-                    self.refused(scope)?;
-                    return Ok(None);
-                }
+                Ok(None) => match self.answer.read_cells(scope) {
+                    Ok(Some(reads)) => {
+                        let row_serial = blaze_answer::Serial(row.serial.0);
+                        let mut v = blaze_run::guarded::GuardedVec::with_capacity(reads.len());
+                        for id in reads {
+                            let now = self.answer.cell(&id);
+                            let saw = if LastAnswer::moved(self.answer, id) <= row_serial {
+                                now
+                            } else if now == blaze_drive::key::ABSENT {
+                                ContentId([0xFF; 32])
+                            } else {
+                                blaze_drive::key::ABSENT
+                            };
+                            v.push((id.of, id.cell, saw));
+                        }
+                        v
+                    }
+                    Ok(None) => {
+                        self.refused(scope)?;
+                        return Ok(None);
+                    }
+                    Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
+                },
                 Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
-            },
-            Err(why) => return Err(RunIdsError::EngineAnswer { name: scope, why }),
-        };
+            };
         rows.sort_unstable();
         let mut h = blaze_ids::Hasher::new(crate::run_ids::CHECKOUT_DEP_DIGEST_DOMAIN);
         h.id(&row.out);
@@ -331,10 +374,12 @@ impl Answer for EngineAnswer<'_, '_, '_, '_> {
         for (of, cell, saw) in rows {
             h.part(of.kind.name().as_bytes()).id(&of.subject).update(&cell.0).id(&saw);
             if of.kind == blaze_drive::Kind::FileItems {
-                let whole = self.out(of)
+                let whole = self
+                    .out(of)
                     .map_err(|why| RunIdsError::EngineAnswer { name: of, why })?
                     .unwrap_or(blaze_drive::key::ABSENT);
-                let data = self.cell(of, crate::engine_tasks::DATA).unwrap_or(blaze_drive::key::ABSENT);
+                let data =
+                    self.cell(of, crate::engine_tasks::DATA).unwrap_or(blaze_drive::key::ABSENT);
                 h.id(&whole).id(&data);
             }
         }
@@ -361,8 +406,15 @@ enum UnitsReadError {
 impl<'r, 's> SyncEngineAnswer<'r, 's> {
     /// Lock-free `Sync` answer over `Standing::records()` and a committed [`StoreSnapshot`];
     /// returns `None` when `records` does not support fast bulk `row_facts_and_record` lookups.
-    pub(crate) fn from_records(records: &'r dyn Records, snapshot: &'s StoreSnapshot) -> Option<Self> {
-        records.supports_sync_walk().then_some(SyncEngineAnswer { records, snapshot, units: std::sync::OnceLock::new() })
+    pub(crate) fn from_records(
+        records: &'r dyn Records,
+        snapshot: &'s StoreSnapshot,
+    ) -> Option<Self> {
+        records.supports_sync_walk().then_some(SyncEngineAnswer {
+            records,
+            snapshot,
+            units: std::sync::OnceLock::new(),
+        })
     }
 }
 
@@ -395,18 +447,23 @@ impl SyncAnswer for SyncEngineAnswer<'_, '_> {
             return match units {
                 Ok(units) => units.visit(name, seen, refused),
                 Err(UnitsReadError::Missing) => Err(SyncWalkError::AnswerGone { name }),
-                Err(UnitsReadError::Store(why)) => Err(SyncWalkError::SnapshotStore { name, key: at, why: why.clone() }),
+                Err(UnitsReadError::Store(why)) => {
+                    Err(SyncWalkError::SnapshotStore { name, key: at, why: why.clone() })
+                }
                 Err(UnitsReadError::Record(why)) => Err(refused(*why)),
             };
         }
-        let bytes = self
-            .snapshot
-            .get(at)
-            .map_err(|why| SyncWalkError::SnapshotStore { name, key: at, why })?;
+        let bytes = self.snapshot.get(at).map_err(|why| SyncWalkError::SnapshotStore {
+            name,
+            key: at,
+            why,
+        })?;
         let Some(bytes) = bytes else {
             return Err(SyncWalkError::AnswerGone { name });
         };
-        match blaze_drive::record::open(bytes).map_err(|why| SyncWalkError::AnswerRecord { name, why })? {
+        match blaze_drive::record::open(bytes)
+            .map_err(|why| SyncWalkError::AnswerRecord { name, why })?
+        {
             blaze_drive::record::Stored::Whole(whole) => {
                 for part in whole.parts() {
                     seen(Seen::Part(part))?;
@@ -431,8 +488,10 @@ impl SyncAnswer for SyncEngineAnswer<'_, '_> {
         let Some(res) = self.records.row_facts_and_record(check) else {
             return Ok(None);
         };
-        let Some((row, record)) =
-            res.map_err(|why| SyncWalkError::EngineAnswer { name: check, why: LastError::Pages(why) })?
+        let Some((row, record)) = res.map_err(|why| SyncWalkError::EngineAnswer {
+            name: check,
+            why: LastError::Pages(why),
+        })?
         else {
             return Ok(None);
         };
@@ -445,14 +504,17 @@ impl SyncAnswer for SyncEngineAnswer<'_, '_> {
         let Some(at) = record else {
             return Ok(Some(held));
         };
-        let bytes = self
-            .snapshot
-            .get(at)
-            .map_err(|why| SyncWalkError::SnapshotStore { name: check, key: at, why })?;
+        let bytes = self.snapshot.get(at).map_err(|why| SyncWalkError::SnapshotStore {
+            name: check,
+            key: at,
+            why,
+        })?;
         let Some(bytes) = bytes else {
             return Err(SyncWalkError::AnswerGone { name: check });
         };
-        let whole = match blaze_drive::record::open(bytes).map_err(|why| SyncWalkError::AnswerRecord { name: check, why })? {
+        let whole = match blaze_drive::record::open(bytes)
+            .map_err(|why| SyncWalkError::AnswerRecord { name: check, why })?
+        {
             blaze_drive::record::Stored::Whole(whole) => whole,
             blaze_drive::record::Stored::Shape(_) => {
                 return Err(SyncWalkError::EngineBody {
@@ -461,11 +523,13 @@ impl SyncAnswer for SyncEngineAnswer<'_, '_> {
                 });
             }
         };
-        let facts = facts_of(check, whole.payload).map_err(|what| SyncWalkError::EngineBody { check, what })?;
-        let facts = crate::engine_body_facts::read(facts).map_err(|_| SyncWalkError::EngineBody {
-            check,
-            what: "its facts record does not read (engine_body_facts.rs)",
-        })?;
+        let facts = facts_of(check, whole.payload)
+            .map_err(|what| SyncWalkError::EngineBody { check, what })?;
+        let facts =
+            crate::engine_body_facts::read(facts).map_err(|_| SyncWalkError::EngineBody {
+                check,
+                what: "its facts record does not read (engine_body_facts.rs)",
+            })?;
         let checked = match facts.class {
             Class::Clean => Checked::Clean,
             Class::Errors { errors, first } => Checked::Errors { errors, first },
@@ -487,10 +551,25 @@ pub(crate) fn facts_of(check: Name, payload: &[u8]) -> Result<&[u8], &'static st
     match check.kind {
         Kind::Signature => crate::engine_seeds::runs_from(payload).map(|(_, facts)| facts),
         Kind::BodyCheck => Ok(payload),
-        Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope
-        | Kind::Group | Kind::Expansion | Kind::ImplBucket | Kind::Code | Kind::Test
-        | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links
-        | Kind::Native | Kind::Given | Kind::Lint | Kind::CrateScope => Err("task has no run facts"),
+        Kind::Units
+        | Kind::UnitGraph
+        | Kind::Fetch
+        | Kind::FileItems
+        | Kind::ModuleScope
+        | Kind::Group
+        | Kind::Expansion
+        | Kind::ImplBucket
+        | Kind::Code
+        | Kind::Test
+        | Kind::MacroModule
+        | Kind::Surface
+        | Kind::Owners
+        | Kind::Script
+        | Kind::Links
+        | Kind::Native
+        | Kind::Given
+        | Kind::Lint
+        | Kind::CrateScope => Err("task has no run facts"),
     }
 }
 

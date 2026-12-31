@@ -33,10 +33,19 @@ pub const ROOT: &str = "src/main.rs";
 /// What one rung did.
 pub enum Verdict {
     Pass,
-    Refused { class: String, first: String },
-    Panicked { first: String },
+    Refused {
+        class: String,
+        first: String,
+    },
+    Panicked {
+        first: String,
+    },
     /// `raised`: the program panicked, stopped at the raise by this fn (D91).
-    Wrong { status: u8, raised: Option<String>, out: Vec<u8> },
+    Wrong {
+        status: u8,
+        raised: Option<String>,
+        out: Vec<u8>,
+    },
 }
 
 /// Runs `f` with fd 1 on a pipe and returns its status and output.
@@ -54,7 +63,10 @@ pub fn capture(f: impl FnOnce() -> u8) -> (u8, Vec<u8>) {
             if flushed.is_err() || restored.is_err() {
                 if std::thread::panicking() {
                     // Reporting must not start a second panic during unwinding.
-                    let _ = writeln!(std::io::stderr(), "stdout capture: flush {flushed:?}, restore {restored:?}");
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "stdout capture: flush {flushed:?}, restore {restored:?}"
+                    );
                 } else {
                     panic!("stdout capture: flush {flushed:?}, restore {restored:?}");
                 }
@@ -65,8 +77,14 @@ pub fn capture(f: impl FnOnce() -> u8) -> (u8, Vec<u8>) {
     must_ok(std::io::stdout().flush(), "flush stdout before capture");
     let saved = must_ok(dup(rustix::stdio::stdout()), "a copy of fd 1");
     let (reader, writer) = must_ok(rustix::pipe::pipe(), "a pipe");
-    must_ok(rustix::io::fcntl_setfd(&reader, rustix::io::FdFlags::CLOEXEC), "close-on-exec read end");
-    must_ok(rustix::io::fcntl_setfd(&writer, rustix::io::FdFlags::CLOEXEC), "close-on-exec write end");
+    must_ok(
+        rustix::io::fcntl_setfd(&reader, rustix::io::FdFlags::CLOEXEC),
+        "close-on-exec read end",
+    );
+    must_ok(
+        rustix::io::fcntl_setfd(&writer, rustix::io::FdFlags::CLOEXEC),
+        "close-on-exec write end",
+    );
     must_ok(rustix::stdio::dup2_stdout(&writer), "fd 1 onto the pipe");
     // Declared last so both pipe ends and the saved descriptor outlive restoration.
     let restore = RestoreStdout(&saved);
@@ -90,7 +108,10 @@ pub fn capture(f: impl FnOnce() -> u8) -> (u8, Vec<u8>) {
 /// The edition line of a rung's `Cargo.toml`.
 pub fn edition_of(dir: &Path) -> String {
     let manifest = must_ok(std::fs::read_to_string(dir.join("Cargo.toml")), "a rung's Cargo.toml");
-    let line = must_some(manifest.lines().find_map(|l| l.trim().strip_prefix("edition")), "an edition line");
+    let line = must_some(
+        manifest.lines().find_map(|l| l.trim().strip_prefix("edition")),
+        "an edition line",
+    );
     line.trim().trim_start_matches('=').trim().trim_matches('"').to_string()
 }
 
@@ -109,8 +130,15 @@ pub fn overflow_of(dir: &Path) -> OverflowChecks {
         if !in_dev {
             continue;
         }
-        let (key, value) = line.split_once('=').unwrap_or_else(|| panic!("{}: `{line}` under [profile.dev] is no key", dir.display()));
-        assert_eq!(key.trim(), "overflow-checks", "{}: the rung harness reads only `overflow-checks` under [profile.dev]", dir.display());
+        let (key, value) = line
+            .split_once('=')
+            .unwrap_or_else(|| panic!("{}: `{line}` under [profile.dev] is no key", dir.display()));
+        assert_eq!(
+            key.trim(),
+            "overflow-checks",
+            "{}: the rung harness reads only `overflow-checks` under [profile.dev]",
+            dir.display()
+        );
         setting = match value.trim() {
             "true" => OverflowChecks::On,
             "false" => OverflowChecks::Off,
@@ -123,7 +151,10 @@ pub fn overflow_of(dir: &Path) -> OverflowChecks {
 /// Whether the rung in `dir` builds against the real libraries (the toolchain's shelf): every
 /// rung does but a `#![no_core]` twin, which names nothing outside itself.
 pub fn on_shelf(dir: &Path) -> bool {
-    root_on_shelf(&must_ok(std::fs::read_to_string(dir.join("src/main.rs")), "a rung's src/main.rs"))
+    root_on_shelf(&must_ok(
+        std::fs::read_to_string(dir.join("src/main.rs")),
+        "a rung's src/main.rs",
+    ))
 }
 
 /// [`on_shelf`] for a crate root's text.
@@ -151,7 +182,9 @@ pub fn x_rungs(front2: &Path) -> Vec<String> {
         if ["Cargo.toml", "expected", "src/main.rs"].iter().all(|f| dir.join(f).is_file()) {
             names.push(name);
         } else {
-            eprintln!("front2_rungs: {name} is not whole yet (Cargo.toml, expected, src/main.rs): left out");
+            eprintln!(
+                "front2_rungs: {name} is not whole yet (Cargo.toml, expected, src/main.rs): left out"
+            );
         }
     }
     names.sort();
@@ -167,14 +200,19 @@ pub fn std_rungs(front2: &Path) -> Vec<String> {
         let entry = must_ok(entry, "a directory entry");
         let name = must_ok(entry.file_name().into_string(), "a UTF-8 rung name");
         let dir = entry.path();
-        let std_rung = name.len() > 2 && name.as_bytes()[0] == b's' && name.as_bytes()[1].is_ascii_digit() && name.as_bytes()[2] == b'-';
+        let std_rung = name.len() > 2
+            && name.as_bytes()[0] == b's'
+            && name.as_bytes()[1].is_ascii_digit()
+            && name.as_bytes()[2] == b'-';
         if !std_rung || !dir.is_dir() {
             continue;
         }
         if ["Cargo.toml", "expected", "src/main.rs"].iter().all(|f| dir.join(f).is_file()) {
             names.push(name);
         } else {
-            eprintln!("front2_rungs: {name} is not whole yet (Cargo.toml, expected, src/main.rs): left out");
+            eprintln!(
+                "front2_rungs: {name} is not whole yet (Cargo.toml, expected, src/main.rs): left out"
+            );
         }
     }
     names.sort();
@@ -200,11 +238,21 @@ pub fn first_line(text: &str) -> String {
 /// package (name, edition; `shelf` when it builds against the real libraries) and builds and
 /// runs it (`run::run`, or the runner's own path over a library resolved once); its status and
 /// what it wrote to fd 1 are judged against `expected`.
-pub fn run_one(dir: &Path, shelf: Option<&str>, run: impl FnOnce(&[SourceFile<'_>], NewFront<'_>) -> Result<u8, RunError>) -> Verdict {
+pub fn run_one(
+    dir: &Path,
+    shelf: Option<&str>,
+    run: impl FnOnce(&[SourceFile<'_>], NewFront<'_>) -> Result<u8, RunError>,
+) -> Verdict {
     let files = sources(dir);
-    let views: Vec<SourceFile<'_>> = files.iter().map(|(path, text)| SourceFile { path, text }).collect();
+    let views: Vec<SourceFile<'_>> =
+        files.iter().map(|(path, text)| SourceFile { path, text }).collect();
     let edition = edition_of(dir);
-    let new = NewFront { package: PACKAGE, edition: &edition, shelf: if on_shelf(dir) { shelf } else { None }, overflow: overflow_of(dir) };
+    let new = NewFront {
+        package: PACKAGE,
+        edition: &edition,
+        shelf: if on_shelf(dir) { shelf } else { None },
+        overflow: overflow_of(dir),
+    };
     let mut refused = None;
     let mut panicked = None;
     // The program panicked and was stopped at the raise (D91): which fn raised, and the
@@ -215,8 +263,13 @@ pub fn run_one(dir: &Path, shelf: Option<&str>, run: impl FnOnce(&[SourceFile<'_
         match ran {
             Ok(Ok(status)) => status,
             Ok(Err(error @ RunError::UnwindRaised { .. })) => {
-                let RunError::UnwindRaised { function } = &error else { unreachable!("matched above") };
-                raised = Some((function.path.to_string(), (class_of(&format!("{error:?}")), first_line(&error.to_string()))));
+                let RunError::UnwindRaised { function } = &error else {
+                    unreachable!("matched above")
+                };
+                raised = Some((
+                    function.path.to_string(),
+                    (class_of(&format!("{error:?}")), first_line(&error.to_string())),
+                ));
                 u8::MAX
             }
             Ok(Err(error)) => {
@@ -251,7 +304,9 @@ pub fn run_one(dir: &Path, shelf: Option<&str>, run: impl FnOnce(&[SourceFile<'_
     }
     match raised {
         // A panic where a status was wanted stays the stop it is.
-        Some((_, (class, first))) if matches!(want, Want::Status(_)) => Verdict::Refused { class, first },
+        Some((_, (class, first))) if matches!(want, Want::Status(_)) => {
+            Verdict::Refused { class, first }
+        }
         raised => Verdict::Wrong { status, raised: raised.map(|(by, _)| by), out },
     }
 }
@@ -293,7 +348,10 @@ pub struct Counts(pub [u32; 6]);
 impl Counts {
     /// Counts one rung that ended with `word`; a word outside [`WORDS`] is a bug of the caller.
     pub fn add(&mut self, word: &str) {
-        let at = WORDS.iter().position(|w| *w == word).unwrap_or_else(|| panic!("`{word}` is no verdict word"));
+        let at = WORDS
+            .iter()
+            .position(|w| *w == word)
+            .unwrap_or_else(|| panic!("`{word}` is no verdict word"));
         self.0[at] += 1;
     }
 

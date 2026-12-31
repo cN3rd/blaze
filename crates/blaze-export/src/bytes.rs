@@ -28,7 +28,8 @@ pub(crate) fn uleb(out: &mut Vec<u8>, value: u64) {
         }
     }
     let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    let len =
+        leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     out.extend_from_slice(&bytes[..len]);
 }
 
@@ -50,7 +51,7 @@ pub(crate) fn pad<E>(
     out: &mut Vec<u8>,
     align: usize,
     invalid: E,
-    allocation: impl FnOnce(alloc::collections::TryReserveError) -> E
+    allocation: impl FnOnce(alloc::collections::TryReserveError) -> E,
 ) -> Result<(), E> {
     if !align.is_power_of_two() {
         return Err(invalid);
@@ -61,7 +62,7 @@ pub(crate) fn pad<E>(
 }
 
 /// Stage-0 needs an explicit guard for disjoint mutable ranges.
-pub(crate) fn split_mut<T>( bytes: &mut [T], at: usize) -> Option<(&mut [T], &mut [T])> {
+pub(crate) fn split_mut<T>(bytes: &mut [T], at: usize) -> Option<(&mut [T], &mut [T])> {
     if at > bytes.len() {
         return None;
     }
@@ -114,7 +115,8 @@ pub(crate) fn rd_be64(bytes: &[u8], at: usize) -> Option<u64> {
 
 #[inline]
 pub(crate) fn eq_name16(field: &[u8], expected: &[u8]) -> bool {
-    field.len() == 16 && field.strip_prefix(expected).map_or(false, |tail| tail.iter().all(|&b| b == 0))
+    field.len() == 16
+        && field.strip_prefix(expected).map_or(false, |tail| tail.iter().all(|&b| b == 0))
 }
 
 #[cfg(test)]
@@ -161,7 +163,7 @@ pub(crate) fn get_be64(bytes: &[u8], at: usize) -> u64 {
 
 #[cfg(test)]
 mod tests {
-use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
+    use super::{Vec, pad, rd_u16, rd_u32, rd_u64};
 
     #[test]
     fn rejects_truncated_and_overflowing_fields() {

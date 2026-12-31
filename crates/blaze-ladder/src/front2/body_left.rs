@@ -16,9 +16,9 @@
 
 use blaze_expand::Reads;
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::call_reads::CallReads;
 use blaze_scope::left_reads::CallAt;
 use blaze_scope::resolve::At;
+use blaze_zir::body::call_reads::CallReads;
 
 use super::body_host::BodySources;
 use super::source::NamesSource;
@@ -37,7 +37,11 @@ pub struct BodyPlace<'p> {
 /// Records hold only the package-relative path. Use the include host's path
 /// in the reader's tree, keeping the original solve path even without an environment.
 pub(crate) fn body_place<'p, 'n: 'p, S: NamesSource<'n>>(
-    names: S, krate: usize, item: LibKey, len: usize, calling: impl FnOnce() -> Option<&'p str>,
+    names: S,
+    krate: usize,
+    item: LibKey,
+    len: usize,
+    calling: impl FnOnce() -> Option<&'p str>,
 ) -> Option<BodyPlace<'p>> {
     if let Some(loc) = super::body_host::included_body(names, krate, item) {
         let from = names.solved()?.try_krate(krate)?.files.get(loc.file as usize)?.path;
@@ -61,7 +65,13 @@ pub(crate) fn body_place<'p, 'n: 'p, S: NamesSource<'n>>(
 
 /// Files decision D111's findings of a body's calls (`calls`, over the body's read list
 /// `reads`), each at its place in `body`: see the module's doc. Returns how many were filed.
-pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calls: &[CallReads], reads: &Reads) -> u32 {
+pub fn file_body_left_reads(
+    sources: &dyn BodySources,
+    krate: usize,
+    body: Option<BodyPlace<'_>>,
+    calls: &[CallReads],
+    reads: &Reads,
+) -> u32 {
     let mut filed = 0u32;
     for c in calls {
         let (from, at) = match body {
@@ -91,8 +101,13 @@ pub fn file_body_left_reads(sources: &dyn BodySources, krate: usize, body: Optio
 /// `None`: the body has no file, and its host refused every include (`HostAsk::Include`):
 /// nothing to tell.
 pub(crate) fn file_body_left_includes<'p>(
-    sources: &dyn BodySources, krate: usize, body: Option<BodyPlace<'_>>, calling: impl Fn() -> Option<&'p str>,
-    included: &hashbrown::HashMap<u32, (&str, u32), foldhash::fast::FixedState>, calls: &[CallReads], reads: &Reads,
+    sources: &dyn BodySources,
+    krate: usize,
+    body: Option<BodyPlace<'_>>,
+    calling: impl Fn() -> Option<&'p str>,
+    included: &hashbrown::HashMap<u32, (&str, u32), foldhash::fast::FixedState>,
+    calls: &[CallReads],
+    reads: &Reads,
 ) -> u32 {
     use blaze_expand::ReadKind;
     let Some(package) = sources.folder(krate) else { return 0 };
@@ -111,7 +126,14 @@ pub(crate) fn file_body_left_includes<'p>(
         for read in list.get(span).unwrap_or_default() {
             match read.kind {
                 ReadKind::IncludeStr | ReadKind::IncludeBytes => {}
-                ReadKind::Env | ReadKind::Cfg | ReadKind::Line | ReadKind::Column | ReadKind::File | ReadKind::ModulePath | ReadKind::ProcMacro | ReadKind::CrateFeature => continue,
+                ReadKind::Env
+                | ReadKind::Cfg
+                | ReadKind::Line
+                | ReadKind::Column
+                | ReadKind::File
+                | ReadKind::ModulePath
+                | ReadKind::ProcMacro
+                | ReadKind::CrateFeature => continue,
             }
             if !matches!(read.answer, blaze_expand::ReadAnswer::Digest(_)) {
                 continue;
@@ -126,9 +148,25 @@ pub(crate) fn file_body_left_includes<'p>(
                     (from, at, path)
                 }
             };
-            let Some(place) = blaze_scope::include_place::include_place(package, seen, calling, reads.subject(read)) else { continue };
+            let Some(place) = blaze_scope::include_place::include_place(
+                package,
+                seen,
+                calling,
+                reads.subject(read),
+            ) else {
+                continue;
+            };
             if place.outside_package {
-                sources.left_package(krate, blaze_scope::include_place::LeftPackage { from, at, call: c.path.as_str(), shape: c.shape, path: &place.path });
+                sources.left_package(
+                    krate,
+                    blaze_scope::include_place::LeftPackage {
+                        from,
+                        at,
+                        call: c.path.as_str(),
+                        shape: c.shape,
+                        path: &place.path,
+                    },
+                );
                 filed += 1;
             }
         }

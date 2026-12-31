@@ -31,8 +31,6 @@ use alloc::collections::TryReserveError;
 
 use alloc::vec::Vec as CapVec;
 
-
-
 /// The most writes a tail holds before it is sealed on its own (rule 18): a place is a `u32`.
 pub const TAIL_CAP: usize = 0xffff_ffff;
 
@@ -41,11 +39,17 @@ pub const TAIL_CAP: usize = 0xffff_ffff;
 const TAIL_RETAIN_BYTES: usize = 64 * 1024;
 
 /// In a column sorted by key and then age, emit the last entry of each key.
-pub(crate) fn newest_by<'a, T, K: Eq>(entries: &'a [T], key: impl Fn(&T) -> K + 'a) -> impl Iterator<Item = &'a T> {
-    entries.windows(2).filter_map(move |pair| {
-        let [current, next] = pair else { return None };
-        (key(current) != key(next)).then_some(current)
-    }).chain(entries.last())
+pub(crate) fn newest_by<'a, T, K: Eq>(
+    entries: &'a [T],
+    key: impl Fn(&T) -> K + 'a,
+) -> impl Iterator<Item = &'a T> {
+    entries
+        .windows(2)
+        .filter_map(move |pair| {
+            let [current, next] = pair else { return None };
+            (key(current) != key(next)).then_some(current)
+        })
+        .chain(entries.last())
 }
 
 /// What a table holds and has cost: the profile's counters.
@@ -92,7 +96,7 @@ impl<K: Ord + Copy, V: Copy> Runs<K, V> {
         if target > had {
             // Keep geometric growth without letting reserve double past the retention limit.
             let capacity = target.max(had.saturating_mul(2)).min(limit);
-            ({  self.tail.try_reserve_exact(capacity - len) })?;
+            ({ self.tail.try_reserve_exact(capacity - len) })?;
             self.allocations = self.allocations.saturating_add(1);
         }
         Ok(())
@@ -133,7 +137,9 @@ impl<K: Ord + Copy, V: Copy> Runs<K, V> {
         let mut run = { CapVec::try_with_capacity(unique) }?;
         self.allocations = self.allocations.saturating_add(1);
         for newest in newest_by(&*tail, |entry| entry.0) {
-            {  run.push((newest.0, newest.2)) };
+            {
+                run.push((newest.0, newest.2))
+            };
         }
         // Keep the old runs installed through every fallible merge. Removing
         // any suffix leaves room for the replacement without another growth.
@@ -164,7 +170,10 @@ impl<K: Ord + Copy, V: Copy> Runs<K, V> {
         self.seals = self.seals.saturating_add(1);
         self.tail.clear();
         if self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()) > TAIL_RETAIN_BYTES {
-            {  self.tail.clear(); self.tail.shrink_to_fit() };
+            {
+                self.tail.clear();
+                self.tail.shrink_to_fit()
+            };
         }
         Ok(())
     }
@@ -221,7 +230,10 @@ impl<K: Ord + Copy, V: Copy> Runs<K, V> {
     /// What the table holds and has cost so far.
     pub fn cost(&self) -> RunsCost {
         let mut entries = self.tail.len();
-        let mut bytes = self.runs.capacity().saturating_mul(size_of::<CapVec<(K, V)>>())
+        let mut bytes = self
+            .runs
+            .capacity()
+            .saturating_mul(size_of::<CapVec<(K, V)>>())
             .saturating_add(self.tail.capacity().saturating_mul(size_of::<(K, u32, V)>()));
         for run in self.runs.iter() {
             entries = entries.saturating_add(run.len());
@@ -247,7 +259,11 @@ pub(crate) fn merged<K: Ord + Copy, V: Copy>(
     Ok(out)
 }
 
-fn merge_each<K: Ord + Copy, V: Copy>(older: &[(K, V)], newer: &[(K, V)], mut emit: impl FnMut((K, V))) {
+fn merge_each<K: Ord + Copy, V: Copy>(
+    older: &[(K, V)],
+    newer: &[(K, V)],
+    mut emit: impl FnMut((K, V)),
+) {
     let mut left = older.iter().copied();
     let mut right = newer.iter().copied();
     let mut a = left.next();

@@ -7,7 +7,6 @@ use alloc::vec::Vec;
 
 use crate::engine::CellId;
 
-
 /// Fold whole little-endian words of a subject or selector in wire order.
 #[inline(always)]
 pub(crate) fn fold_words(mut hash: u64, bytes: &[u8]) -> u64 {
@@ -109,7 +108,8 @@ impl<V> CellTable<V> {
                 return Err(at);
             }
             if slot.tag == tag
-                && (TAG_ONLY || self.rows.get(slot.row).map_or(false, |row| same_remainder(&row.0, id)))
+                && (TAG_ONLY
+                    || self.rows.get(slot.row).map_or(false, |row| same_remainder(&row.0, id)))
             {
                 return Ok((at, slot.row));
             }
@@ -172,7 +172,13 @@ impl<V> CellTable<V> {
                     self.order.try_reserve(1)?;
                 }
                 if grow {
-                    let slots = (|| -> Result<_, alloc::collections::TryReserveError> { let len = self.next_size(); let mut values = Vec::new(); values.try_reserve_exact(len)?; values.resize(len, Slot::EMPTY); Ok(values) })()?;
+                    let slots = (|| -> Result<_, alloc::collections::TryReserveError> {
+                        let len = self.next_size();
+                        let mut values = Vec::new();
+                        values.try_reserve_exact(len)?;
+                        values.resize(len, Slot::EMPTY);
+                        Ok(values)
+                    })()?;
                     self.replace_slots(slots);
                 }
             }
@@ -184,9 +190,12 @@ impl<V> CellTable<V> {
         let tag = tag(&id);
         let at = loop {
             match self.probe::<false>(&id, tag) {
-                Ok((_, row)) => return Some(core::mem::replace(&mut self.rows.get_mut(row)?.1, value)),
+                Ok((_, row)) => {
+                    return Some(core::mem::replace(&mut self.rows.get_mut(row)?.1, value));
+                }
                 Err(_) if self.len() == self.slots.len() / 2 => {
-                    let slots = {  Vec::from_iter(core::iter::repeat_n(Slot::EMPTY, self.next_size())) };
+                    let slots =
+                        { Vec::from_iter(core::iter::repeat_n(Slot::EMPTY, self.next_size())) };
                     self.replace_slots(slots);
                 }
                 Err(at) => break at,
@@ -194,7 +203,10 @@ impl<V> CellTable<V> {
         };
         let row = self.len();
         let ordered = self.order.len() == row
-            && self.order.last().map_or(true, |&last| self.rows.get(last).map_or(false, |prev| prev.0 < id));
+            && self
+                .order
+                .last()
+                .map_or(true, |&last| self.rows.get(last).map_or(false, |prev| prev.0 < id));
         let slot = self.slots.get_mut(at)?;
         {
             if ordered {
@@ -206,7 +218,9 @@ impl<V> CellTable<V> {
         // A cold answer is filled by the sorted fold. Keep its order as we append, so
         // encoding it needs no second sort. Unordered writes are sorted together at fold.
         if ordered {
-            {  self.order.push(row) };
+            {
+                self.order.push(row)
+            };
         } else {
             self.order.clear();
         }
@@ -261,7 +275,9 @@ impl<V> CellTable<V> {
     pub(crate) fn finish_order(&mut self) {
         if self.order.len() != self.len() {
             let order = self.sorted_index();
-            {  drop(core::mem::replace(&mut self.order, order)) };
+            {
+                drop(core::mem::replace(&mut self.order, order))
+            };
         }
     }
 
@@ -350,7 +366,9 @@ impl<V> CellTable<Option<V>> {
         if present == old_len {
             for (id, value) in self.rows.iter_mut() {
                 if let Some(value) = value.take() {
-                    {  dense.rows.push((*id, value)) };
+                    {
+                        dense.rows.push((*id, value))
+                    };
                 }
             }
             core::mem::swap(&mut dense.slots, &mut self.slots);
@@ -385,7 +403,9 @@ impl<V> CellTable<Option<V>> {
             let Some(value) = value.take() else { continue };
             let new_row = dense.rows.len();
             place(&mut dense.slots, Slot { tag: tag(id), row: new_row });
-            {  dense.rows.push((*id, value)) };
+            {
+                dense.rows.push((*id, value))
+            };
             if let Some(slot) = remap.get_mut(old_row) {
                 *slot = new_row;
             }
@@ -393,7 +413,9 @@ impl<V> CellTable<Option<V>> {
         if keep_order {
             for &old_row in self.order.iter() {
                 if let Some(&new_row) = remap.get(old_row).filter(|&&row| row != usize::MAX) {
-                    {  dense.order.push(new_row) };
+                    {
+                        dense.order.push(new_row)
+                    };
                 }
             }
         }
@@ -410,18 +432,17 @@ impl<V: PartialEq> PartialEq for CellTable<V> {
 
 impl<V: Eq> Eq for CellTable<V> {}
 
-
 #[cfg(test)]
 mod into_present_tests {
     use super::{CellId, CellTable};
 
+    use crate::engine::Gen;
+    use crate::sim::{broke_oracle, oracle_msg};
     use crate::test_support::Require;
     use blaze_drive::cells::Cell;
     use blaze_drive::key::{Kind, Name};
     use blaze_ids::id::ContentId;
     use blaze_sim::{Broke, Config, Tape, check};
-    use crate::engine::Gen;
-    use crate::sim::{broke_oracle, oracle_msg};
 
     fn make_key(seed: u64, i: u64) -> CellId {
         let mut subject = [0u8; 32];
@@ -467,8 +488,14 @@ mod into_present_tests {
             )));
         }
         oracle_msg(dense.is_empty() == reference.is_empty(), "is_empty mismatch")?;
-        if !dense.is_empty() && !(dense.slots.len().is_power_of_two() && dense.len() <= dense.slots.len() / 2) {
-            return Err(broke_oracle(format_args!("slot invariant broken: len={} slots={}", dense.len(), dense.slots.len())));
+        if !dense.is_empty()
+            && !(dense.slots.len().is_power_of_two() && dense.len() <= dense.slots.len() / 2)
+        {
+            return Err(broke_oracle(format_args!(
+                "slot invariant broken: len={} slots={}",
+                dense.len(),
+                dense.slots.len()
+            )));
         }
         oracle_msg(dense == reference, "table equality failed")?;
         oracle_msg(dense.keys().eq(reference.keys()), "ascending keys() order mismatch")?;
@@ -479,7 +506,10 @@ mod into_present_tests {
             }
             let mut other_kind = *id;
             other_kind.of.kind = Kind::Lint;
-            oracle_msg(dense.get(&other_kind) == reference.get(&other_kind), "colliding-kind get mismatch")?;
+            oracle_msg(
+                dense.get(&other_kind) == reference.get(&other_kind),
+                "colliding-kind get mismatch",
+            )?;
         }
         Ok(())
     }
@@ -499,9 +529,13 @@ mod into_present_tests {
                     let val = (ContentId::of("val", &i.to_le_bytes()), Gen(i + 1));
                     src.insert(id, Some(val));
                     reference.insert(id, val);
-                    {  probes.push(id) };
+                    {
+                        probes.push(id)
+                    };
                 }
-                {  probes.push(make_key(seed, count + 17)) };
+                {
+                    probes.push(make_key(seed, count + 17))
+                };
                 if finish_first {
                     src.finish_order();
                 }
@@ -513,12 +547,14 @@ mod into_present_tests {
                 let dense = src.into_present().require("compact all present cells");
                 if size > 0 {
                     oracle_msg(
-                        dense.slots.as_ptr() == orig_slots_ptr && dense.slots.len() == orig_slots_len,
+                        dense.slots.as_ptr() == orig_slots_ptr
+                            && dense.slots.len() == orig_slots_len,
                         "all-Some fast path must move slots verbatim without rehashing",
                     )?;
                     if orig_order_len == size {
                         oracle_msg(
-                            dense.order.as_ptr() == orig_order_ptr && dense.order.len() == orig_order_len,
+                            dense.order.as_ptr() == orig_order_ptr
+                                && dense.order.len() == orig_order_len,
                             "all-Some fast path must move order verbatim without re-sorting",
                         )?;
                     }
@@ -543,19 +579,23 @@ mod into_present_tests {
             for i in 0..count {
                 let id = make_key(seed, i);
                 let present = match mode {
-                    0 => false,                  // all None
-                    1 => i == count / 2,         // single Some
-                    2 => tape.coin("present"),   // ~50% tombstones
-                    _ => i != 0,                 // single None tombstone
+                    0 => false,                // all None
+                    1 => i == count / 2,       // single Some
+                    2 => tape.coin("present"), // ~50% tombstones
+                    _ => i != 0,               // single None tombstone
                 };
                 let entry = present.then(|| (ContentId::of("tomb", &i.to_le_bytes()), Gen(i + 1)));
                 src.insert(id, entry);
                 if let Some(val) = entry {
                     reference.insert(id, val);
                 }
-                {  probes.push(id) };
+                {
+                    probes.push(id)
+                };
             }
-            {  probes.push(make_key(seed, count + 99)) };
+            {
+                probes.push(make_key(seed, count + 99))
+            };
             if finish_first {
                 src.finish_order();
             }
@@ -570,7 +610,10 @@ mod into_present_tests {
             verify_same(&dense, &reference, &probes)?;
             // Verify subsequent mutations work cleanly on the compacted slot array.
             for &id in probes.iter().step_by(5) {
-                oracle_msg(dense.remove(&id) == reference.remove(&id), "post-compact remove mismatch")?;
+                oracle_msg(
+                    dense.remove(&id) == reference.remove(&id),
+                    "post-compact remove mismatch",
+                )?;
             }
             verify_same(&dense, &reference, &probes)?;
             Ok(())

@@ -30,10 +30,22 @@ const ORDERS: u64 = 64;
 /// (oracle.rs `known_import`). Since 2026-11-16 18:3x (the old fill deleted, NAMES runner 19);
 /// r2c, r3b, r5f, r5g, r7d, r7f and r7g were the old fill's and pass on the cells.
 pub(super) const KNOWN: &[(&str, &str)] = &[
-    ("x1", "THE TESTS' DRIVER, not the cells: a body's block (a module with no `mod` line) is never loaded by `cells::solve_world` (the command loads it through `places`/`load_more_at`; cells/tests.rs `a_blocks_module_reads_the_textual_scope_around_its_body` passes)"),
-    ("x2", "THE TESTS' DRIVER, not the cells: the root's `#[macro_export]` list of macros an expansion wrote is published after the cells by resolve.rs (`publish_expanded_exports`), which `cells::solve_world` does not run; cells/tests.rs `an_export_below_a_module_an_expansion_declared_is_in_the_root` passes"),
-    ("r7s_dep_extern", "R7 with the glob's source in a dependency (crate 3 `lib`, `use lib::m::*;`, `m` itself a glob of `k`) beside the extern prelude's `n` (crate 2): \"no ambiguity of `n`: errors []\". NOT R6/R8 (no expansion in this world: `r6`/`r8` are not involved; names-R6-R8, 2026-11-16). The same glob passes beside the standard prelude (r7s_dep_std) and a local glob passes beside the extern prelude (r7s_chain*_extern): the class is the root's `Globs` cell of a FOREIGN glob source with the outer candidate in the extern prelude, read through `DepNames` (`cells::world::SolvedCrates::name_in`, crates solved 2 then 3); first step: run this case with --nocapture printing the root's errors and `u`'s outcome"),
-    ("r7s_dep_extern_without", "as r7s_dep_extern, the dependency's module without the name: \"`u` names None, the rule says Some(..)\" although crate 2 holds `x`: the use is not resolved through the extern prelude either, so the first step is the same run; NOT R6/R8"),
+    (
+        "x1",
+        "THE TESTS' DRIVER, not the cells: a body's block (a module with no `mod` line) is never loaded by `cells::solve_world` (the command loads it through `places`/`load_more_at`; cells/tests.rs `a_blocks_module_reads_the_textual_scope_around_its_body` passes)",
+    ),
+    (
+        "x2",
+        "THE TESTS' DRIVER, not the cells: the root's `#[macro_export]` list of macros an expansion wrote is published after the cells by resolve.rs (`publish_expanded_exports`), which `cells::solve_world` does not run; cells/tests.rs `an_export_below_a_module_an_expansion_declared_is_in_the_root` passes",
+    ),
+    (
+        "r7s_dep_extern",
+        "R7 with the glob's source in a dependency (crate 3 `lib`, `use lib::m::*;`, `m` itself a glob of `k`) beside the extern prelude's `n` (crate 2): \"no ambiguity of `n`: errors []\". NOT R6/R8 (no expansion in this world: `r6`/`r8` are not involved; names-R6-R8, 2026-11-16). The same glob passes beside the standard prelude (r7s_dep_std) and a local glob passes beside the extern prelude (r7s_chain*_extern): the class is the root's `Globs` cell of a FOREIGN glob source with the outer candidate in the extern prelude, read through `DepNames` (`cells::world::SolvedCrates::name_in`, crates solved 2 then 3); first step: run this case with --nocapture printing the root's errors and `u`'s outcome",
+    ),
+    (
+        "r7s_dep_extern_without",
+        "as r7s_dep_extern, the dependency's module without the name: \"`u` names None, the rule says Some(..)\" although crate 2 holds `x`: the use is not resolved through the extern prelude either, so the first step is the same run; NOT R6/R8",
+    ),
 ];
 
 /// A tape whose first choices are drawn from `seed` (small values, so each is in range), calm after.
@@ -52,7 +64,8 @@ fn tape_of(seed: u64) -> Tape {
 /// `want` holds for the calm order and every drawn order, and each order equals the calm one.
 fn every_order(w: &World, want: &dyn Fn(&Solved) -> Result<(), String>) -> Result<(), String> {
     let calm = solve(w, None);
-    want(calm.as_ref().map_err(|e| format!("calm order: the solver failed: {e}"))?).map_err(|e| format!("calm order: {e}"))?;
+    want(calm.as_ref().map_err(|e| format!("calm order: the solver failed: {e}"))?)
+        .map_err(|e| format!("calm order: {e}"))?;
     for seed in 0..ORDERS {
         let tape = tape_of(seed);
         let got = solve_with(w, w, Some(&tape));
@@ -72,7 +85,11 @@ fn rule(name: &'static str, w: &World, want: &dyn Fn(&Solved) -> Result<(), Stri
 
 /// Fixture `name`'s verdict against `KNOWN`: `None` when it holds (or fails and is listed),
 /// else what is wrong.
-fn verdict(name: &'static str, w: &World, want: &dyn Fn(&Solved) -> Result<(), String>) -> Option<String> {
+fn verdict(
+    name: &'static str,
+    w: &World,
+    want: &dyn Fn(&Solved) -> Result<(), String>,
+) -> Option<String> {
     let known = KNOWN.iter().any(|(n, _)| *n == name);
     match (every_order(w, want), known) {
         (Ok(()), false) => None,
@@ -85,13 +102,27 @@ fn verdict(name: &'static str, w: &World, want: &dyn Fn(&Solved) -> Result<(), S
     }
 }
 
-fn names(s: &Solved, m: ItemKey, ns: Namespace, name: &'static str, want: Option<ItemKey>) -> Result<(), String> {
+fn names(
+    s: &Solved,
+    m: ItemKey,
+    ns: Namespace,
+    name: &'static str,
+    want: Option<ItemKey>,
+) -> Result<(), String> {
     let got = s.def(m, ns, name);
-    if got == want { Ok(()) } else { Err(format!("`{name}` names {got:?}, the rule says {want:?}")) }
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("`{name}` names {got:?}, the rule says {want:?}"))
+    }
 }
 
 fn no_errors(s: &Solved, m: ItemKey) -> Result<(), String> {
-    if s.errors(m).is_empty() { Ok(()) } else { Err(format!("errors {:?}, the rule says none", s.errors(m))) }
+    if s.errors(m).is_empty() {
+        Ok(())
+    } else {
+        Err(format!("errors {:?}, the rule says none", s.errors(m)))
+    }
 }
 
 fn ambiguous(s: &Solved, m: ItemKey, name: &'static str) -> Result<(), String> {
@@ -104,7 +135,11 @@ fn ambiguous(s: &Solved, m: ItemKey, name: &'static str) -> Result<(), String> {
 }
 
 fn failed_imports(s: &Solved, m: ItemKey, why: Unresolved, count: usize) -> Result<(), String> {
-    let n = s.errors(m).iter().filter(|e| matches!(e, ScopeError::Import { why: w, .. } if *w == why)).count();
+    let n = s
+        .errors(m)
+        .iter()
+        .filter(|e| matches!(e, ScopeError::Import { why: w, .. } if *w == why))
+        .count();
     if n == count && s.errors(m).len() == count {
         Ok(())
     } else {
@@ -298,7 +333,14 @@ fn r4a_glob_brings_only_visible_names() {
     w.glob(b, "crate::a", V::Priv);
     w.use_as(b, "self::y", "u", V::Priv);
     w.use_as(b, "self::x", "v", V::Priv);
-    rule("r4a", &w, &|s| names(s, b, Namespace::Types, "u", Some(y)).and(failed_imports(s, b, Unresolved::NotFound, 1)));
+    rule("r4a", &w, &|s| {
+        names(s, b, Namespace::Types, "u", Some(y)).and(failed_imports(
+            s,
+            b,
+            Unresolved::NotFound,
+            1,
+        ))
+    });
 }
 
 /// R5, a group that waits only on itself fails: `mod a { pub use crate::b::x; } mod b {
@@ -312,7 +354,14 @@ fn r5a_import_cycle_fails_both() {
     let b = w.module(root, "b", V::Priv);
     w.use_(a, "crate::b::x", V::Pub);
     w.use_(b, "crate::a::x", V::Pub);
-    rule("r5a", &w, &|s| failed_imports(s, a, Unresolved::NotFound, 1).and(failed_imports(s, b, Unresolved::NotFound, 1)));
+    rule("r5a", &w, &|s| {
+        failed_imports(s, a, Unresolved::NotFound, 1).and(failed_imports(
+            s,
+            b,
+            Unresolved::NotFound,
+            1,
+        ))
+    });
 }
 
 /// R5's refinement: `macro_rules! mk; mx!(); mk!{ mod m1 { mk!{ mod m3; } } }`: `mx!` fails
@@ -529,7 +578,9 @@ fn r7h_glob_vs_outer_names_its_kind() {
     ty(&mut w, n, "k");
     w.glob(root, "crate::a", V::Priv);
     w.use_(root, "n::k", V::Priv);
-    rule("r7h", &w, &|s| failed_imports(s, root, Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter), 1));
+    rule("r7h", &w, &|s| {
+        failed_imports(s, root, Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter), 1)
+    });
 }
 
 /// R5 with R7, the oracle's wide seed 107 shrunk: `use n::*; use crate::m0::*;` at the root,
@@ -561,13 +612,22 @@ fn r5e_member_waiting_on_a_spared_call_is_not_failed() {
     let call = w.call(root, "mk", CallShape::FnLike);
     let m2 = w.module(call, "m2", V::Priv);
     rule("r5e", &w, &|s| {
-        let imports = s.errors(m1).iter().filter(|e| matches!(e, ScopeError::Import { why: Unresolved::NotFound, .. })).count();
+        let imports = s
+            .errors(m1)
+            .iter()
+            .filter(|e| matches!(e, ScopeError::Import { why: Unresolved::NotFound, .. }))
+            .count();
         let macros = s.errors(m1).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
-        names(s, root, Namespace::Types, "m2", Some(m2)).and(if imports == 1 && macros == 1 && s.errors(m1).len() == 2 {
-            Ok(())
-        } else {
-            Err(format!("m1 errors {:?}, the rule says `crate::my` not found and `my!` not found", s.errors(m1)))
-        })
+        names(s, root, Namespace::Types, "m2", Some(m2)).and(
+            if imports == 1 && macros == 1 && s.errors(m1).len() == 2 {
+                Ok(())
+            } else {
+                Err(format!(
+                    "m1 errors {:?}, the rule says `crate::my` not found and `my!` not found",
+                    s.errors(m1)
+                ))
+            },
+        )
     });
 }
 
@@ -591,16 +651,28 @@ fn r5f_import_behind_a_spared_call_resolves() {
     let m2 = w.module(call, "m2", V::Priv);
     w.glob(root, "crate::m2", V::Priv);
     rule("r5f", &w, &|s| {
-        let macros = s.errors(root).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
-        let self_globs = s.errors(root).iter().filter(|e| matches!(
-            e, ScopeError::Import { path, why: Unresolved::NotFound, .. }
-                if path.kind == crate::PathKind::Crate && path.segments.is_empty()
-        )).count();
-        names(s, root, Namespace::Types, "m2", Some(m2)).and(if macros == 1 && self_globs == 1 && s.errors(root).len() == 2 {
-            Ok(())
-        } else {
-            Err(format!("root errors {:?}, the rule says `mx!` and the root self-glob fail", s.errors(root)))
-        })
+        let macros =
+            s.errors(root).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
+        let self_globs = s
+            .errors(root)
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e, ScopeError::Import { path, why: Unresolved::NotFound, .. }
+                        if path.kind == crate::PathKind::Crate && path.segments.is_empty()
+                )
+            })
+            .count();
+        names(s, root, Namespace::Types, "m2", Some(m2)).and(
+            if macros == 1 && self_globs == 1 && s.errors(root).len() == 2 {
+                Ok(())
+            } else {
+                Err(format!(
+                    "root errors {:?}, the rule says `mx!` and the root self-glob fail",
+                    s.errors(root)
+                ))
+            },
+        )
     });
 }
 
@@ -609,7 +681,14 @@ fn r5c_stalled_plain_first_segment_goes_outward() {
     let (mut w, root, x) = with_dep();
     w.glob(root, "n", V::Priv);
     w.glob(root, "crate::m0", V::Priv);
-    rule("r5c", &w, &|s| names(s, root, Namespace::Types, "x", Some(x)).and(failed_imports(s, root, Unresolved::NotFound, 1)));
+    rule("r5c", &w, &|s| {
+        names(s, root, Namespace::Types, "x", Some(x)).and(failed_imports(
+            s,
+            root,
+            Unresolved::NotFound,
+            1,
+        ))
+    });
 }
 
 /// R5 with R7, the oracle's wide seed 107 as later shrunk: extern prelude `n` (the dependency,
@@ -792,7 +871,9 @@ fn r7_stress_pending_glob_sources() {
         let (w, root, _) = r7_world(outer, src, true);
         wrong.extend(verdict(name, &w, &|s| ambiguous(s, root, "n")));
         let (w, root, outer_x) = r7_world(outer, src, false);
-        let want = |s: &Solved| names(s, root, Namespace::Types, "u", Some(outer_x)).and(no_errors(s, root));
+        let want = |s: &Solved| {
+            names(s, root, Namespace::Types, "u", Some(outer_x)).and(no_errors(s, root))
+        };
         wrong.extend(verdict(WITHOUT[i], &w, &want));
     }
     assert!(wrong.is_empty(), "{} case(s) wrong:\n{}", wrong.len(), wrong.join("\n"));
@@ -849,7 +930,9 @@ fn control_a_wrong_answer_is_caught() {
     w.glob(d, "crate::a", V::Pub);
     w.glob(root, "crate::d", V::Priv);
     w.use_as(root, "n::x", "u", V::Priv);
-    let got = every_order(&w, &|s| names(s, root, Namespace::Types, "u", Some(dep_x)).and(no_errors(s, root)));
+    let got = every_order(&w, &|s| {
+        names(s, root, Namespace::Types, "u", Some(dep_x)).and(no_errors(s, root))
+    });
     assert!(got.is_err(), "the planted answer was accepted");
 }
 
@@ -859,7 +942,16 @@ fn control_a_wrong_answer_is_caught() {
 
 /// The reference agrees with a fixture: `name` in `ns` at `m` names `want`, with `r6` R6
 /// errors and `r8` R8 errors (oracle.rs `reference_says`).
-fn reference(w: &World, root: ItemKey, m: ItemKey, ns: Namespace, name: &'static str, want: Option<ItemKey>, r6: usize, r8: usize) {
+fn reference(
+    w: &World,
+    root: ItemKey,
+    m: ItemKey,
+    ns: Namespace,
+    name: &'static str,
+    want: Option<ItemKey>,
+    r6: usize,
+    r8: usize,
+) {
     let got = super::oracle::reference_says(w, root, m, ns, name);
     assert_eq!(got, (want, r6, r8), "the reference: `{name}` in {ns:?}, R6 errors, R8 errors");
 }
@@ -881,7 +973,9 @@ fn r6f_macro_written_import_read_by_another_module() {
     let b = w.module(root, "b", V::Priv);
     w.use_as(b, "crate::p", "q", V::Priv);
     reference(&w, root, b, Namespace::Types, "q", Some(x), 0, 0);
-    rule("r6f", &w, &|s| names(s, b, Namespace::Types, "q", Some(x)).and(no_errors(s, b)).and(no_errors(s, root)));
+    rule("r6f", &w, &|s| {
+        names(s, b, Namespace::Types, "q", Some(x)).and(no_errors(s, b)).and(no_errors(s, root))
+    });
 }
 
 /// Steps 1 and 3, R6 with R7: a macro-written GLOB brings a name an earlier lookup took from
@@ -980,7 +1074,9 @@ fn r6k_three_deep_nested_call_writes_an_item() {
     let b = w.module(root, "b", V::Priv);
     w.use_as(b, "crate::x", "u", V::Priv);
     reference(&w, root, b, Namespace::Types, "u", Some(x), 0, 0);
-    rule("r6k", &w, &|s| names(s, b, Namespace::Types, "u", Some(x)).and(no_errors(s, b)).and(no_errors(s, root)));
+    rule("r6k", &w, &|s| {
+        names(s, b, Namespace::Types, "u", Some(x)).and(no_errors(s, b)).and(no_errors(s, root))
+    });
 }
 
 /// Step 4, R8 seen from a non-root module: crate 3 (`pub struct y`) a dependency named
@@ -1001,7 +1097,9 @@ fn r8c_macro_extern_crate_seen_from_a_child() {
     let b = w.module(root, "b", V::Priv);
     w.use_as(b, "k::y", "u", V::Priv);
     reference(&w, root, b, Namespace::Types, "u", Some(y), 0, 0);
-    rule("r8c", &w, &|s| names(s, b, Namespace::Types, "u", Some(y)).and(no_errors(s, b)).and(no_errors(s, root)));
+    rule("r8c", &w, &|s| {
+        names(s, b, Namespace::Types, "u", Some(y)).and(no_errors(s, b)).and(no_errors(s, root))
+    });
 }
 
 /// R5, a stalled member's LATER segment takes the undecided as absent (the cell core lane's seed
@@ -1025,11 +1123,18 @@ fn r5g_stalled_later_segment_taken_as_absent() {
     w.glob(root, "crate::m1", V::Priv);
     w.call(root, "mx", CallShape::FnLike);
     rule("r5g", &w, &|s| {
-        let self_globs = s.errors(root).iter().filter(|e| matches!(
-            e, ScopeError::Import { path, why: Unresolved::NotFound, .. }
-                if path.kind == crate::PathKind::Crate && path.segments.is_empty()
-        )).count();
-        let macros = s.errors(root).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
+        let self_globs = s
+            .errors(root)
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e, ScopeError::Import { path, why: Unresolved::NotFound, .. }
+                        if path.kind == crate::PathKind::Crate && path.segments.is_empty()
+                )
+            })
+            .count();
+        let macros =
+            s.errors(root).iter().filter(|e| matches!(e, ScopeError::Macro { .. })).count();
         if self_globs == 1 && macros == 1 && s.errors(root).len() == 2 {
             Ok(())
         } else {
@@ -1052,7 +1157,13 @@ fn r8d_macro_extern_crate_replacing_unread_is_an_error() {
     w.extern_crate(call, crate::ExternTarget::Dep("other"), crate::Rename::To("n"), V::Priv);
     let (_, _, r8) = super::oracle::reference_says(&w, root, root, Namespace::Types, "n");
     assert_eq!(r8, 1, "the reference: one R8 error");
-    rule("r8d", &w, &|s| if s.errors(root).is_empty() { Err(String::from("no error for the `extern crate` replacing `n`")) } else { Ok(()) });
+    rule("r8d", &w, &|s| {
+        if s.errors(root).is_empty() {
+            Err(String::from("no error for the `extern crate` replacing `n`"))
+        } else {
+            Ok(())
+        }
+    });
 }
 
 /// R2 through an `extern crate` item, the deep oracle's program exactly (port27/world-1116/
@@ -1108,7 +1219,8 @@ fn r2c_two_globs_one_through_an_extern_crate_item() {
     let s2 = w.call(s1, "mk", CallShape::FnLike);
     w.call(s2, "mk", CallShape::FnLike);
     let refs = super::oracle::reference_imports(&w, root);
-    let amb = refs.values().filter(|i| matches!(i, super::Imp::Failed(Unresolved::Ambiguous(_)))).count();
+    let amb =
+        refs.values().filter(|i| matches!(i, super::Imp::Failed(Unresolved::Ambiguous(_)))).count();
     assert_eq!(amb, 1, "the reference: one ambiguous import ({refs:?})");
     rule("r2c", &w, &|s| ambiguous(s, m1, "m2"));
 }
@@ -1160,7 +1272,8 @@ fn r2e_two_globs_ambiguous_at_a_middle_segment() {
     let s2 = w.call(s1, "mk", CallShape::FnLike);
     w.call(s2, "mk", CallShape::FnLike);
     let refs = super::oracle::reference_imports(&w, root);
-    let amb = refs.values().filter(|i| matches!(i, super::Imp::Failed(Unresolved::Ambiguous(_)))).count();
+    let amb =
+        refs.values().filter(|i| matches!(i, super::Imp::Failed(Unresolved::Ambiguous(_)))).count();
     assert_eq!(amb, 1, "the reference: one ambiguous import ({refs:?})");
     rule("r2e", &w, &|s| ambiguous(s, m1, "m2"));
 }
@@ -1213,7 +1326,9 @@ fn r9a_builtin_type_beside_a_module_both_sides() {
             return Err(format!("the reference: root {want_root:?}, b {want_b:?}"));
         }
         if got_root != want_root || got_b != want_b {
-            return Err(format!("the solver: root {got_root:?}, b {got_b:?}; the rule: root {want_root:?}, b {want_b:?}"));
+            return Err(format!(
+                "the solver: root {got_root:?}, b {got_b:?}; the rule: root {want_root:?}, b {want_b:?}"
+            ));
         }
         names(s, root, Namespace::Types, "u", Some(x)).and(no_errors(s, root))
     });

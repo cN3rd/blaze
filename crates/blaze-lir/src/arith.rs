@@ -159,23 +159,93 @@ const fn classify(op: Op) -> Arithmetic {
         Op::UitoFp => Arithmetic::Float(FloatOp::UitoFp),
         Op::SitoFp => Arithmetic::Float(FloatOp::SitoFp),
         Op::Bitcast => Arithmetic::Float(FloatOp::Bitcast),
-        Op::Param | Op::Iconst | Op::IconstWide | Op::Vconst
-        | Op::Null | Op::Uninit | Op::Icmp | Op::Select
-        | Op::Freeze | Op::Assume | Op::PtrAdd | Op::PtrAddr | Op::Expose | Op::FromExposed
-        | Op::PtrWithAddr | Op::FuncAddr | Op::DataAddr | Op::TlsAddr | Op::SlotAddr
-        | Op::SlotLive | Op::SlotDead | Op::Load | Op::Store | Op::Memcpy | Op::Memmove
-        | Op::Memset | Op::Memcmp | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw
-        | Op::Cmpxchg | Op::Fence | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle
-        | Op::Swizzle | Op::ReduceAdd | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr
-        | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax | Op::ReduceSmin | Op::ReduceSmax
-        | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax | Op::Bitmask
-        | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call
-        | Op::CallIndirect | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress
-        | Op::ReturnAddress | Op::StackPointer | Op::Jump | Op::Br | Op::Switch | Op::Return
-        | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke | Op::InvokeIndirect
-        | Op::TailCall | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled
-        | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard
-        | Op::GpuDeriv | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave
+        Op::Param
+        | Op::Iconst
+        | Op::IconstWide
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::Icmp
+        | Op::Select
+        | Op::Freeze
+        | Op::Assume
+        | Op::PtrAdd
+        | Op::PtrAddr
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::FuncAddr
+        | Op::DataAddr
+        | Op::TlsAddr
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::Load
+        | Op::Store
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset
+        | Op::Memcmp
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::Splat
+        | Op::Extract
+        | Op::Insert
+        | Op::Shuffle
+        | Op::Swizzle
+        | Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax
+        | Op::ReduceFadd
+        | Op::ReduceFmul
+        | Op::ReduceFmin
+        | Op::ReduceFmax
+        | Op::Bitmask
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::Call
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::Project
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Jump
+        | Op::Br
+        | Op::Switch
+        | Op::Return
+        | Op::Unreachable
+        | Op::Trap
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCall
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
         | Op::StackRestore => Arithmetic::Other,
     }
 }
@@ -280,7 +350,9 @@ pub(crate) fn binary(op: Op, a: u128, b: u128, width: u32) -> Result<u128, Optio
         IntBinary::Add => a.wrapping_add(b) & m,
         IntBinary::Sub => a.wrapping_sub(b) & m,
         IntBinary::Mul => a.wrapping_mul(b) & m,
-        IntBinary::Udiv | IntBinary::Urem | IntBinary::Sdiv | IntBinary::Srem if b == 0 => return Err(Some(Trap::DivByZero)),
+        IntBinary::Udiv | IntBinary::Urem | IntBinary::Sdiv | IntBinary::Srem if b == 0 => {
+            return Err(Some(Trap::DivByZero));
+        }
         IntBinary::Udiv => a / b,
         IntBinary::Urem => a % b,
         IntBinary::Sdiv if sa == smin(width) && sb == -1 => return Err(Some(Trap::DivOverflow)),
@@ -476,7 +548,8 @@ pub(crate) fn fold_float_convert(
             Some(value)
         }
         FloatOp::Fpext | FloatOp::Fptrunc => {
-            if (op == Op::Fpext && from >= to) || (op == Op::Fptrunc && from <= to)
+            if (op == Op::Fpext && from >= to)
+                || (op == Op::Fptrunc && from <= to)
                 || float::Format::of(from_ty)?.is_nan(bits)
             {
                 return None;
@@ -495,8 +568,13 @@ pub(crate) fn fold_float_convert(
             let numeric = |ty: Ty| ty.is_int() || ty.is_float();
             (numeric(from_ty) && numeric(to_ty) && from == to).then_some(bits)
         }
-        FloatOp::Unary(_) | FloatOp::Binary(_) | FloatOp::Fma | FloatOp::Fmuladd
-        | FloatOp::Fcmp | FloatOp::Fconst | FloatOp::FconstWide => None,
+        FloatOp::Unary(_)
+        | FloatOp::Binary(_)
+        | FloatOp::Fma
+        | FloatOp::Fmuladd
+        | FloatOp::Fcmp
+        | FloatOp::Fconst
+        | FloatOp::FconstWide => None,
     }
 }
 
@@ -576,8 +654,11 @@ pub(crate) enum FloatUnary {
 pub(crate) const fn float_op(op: Op) -> Option<FloatOp> {
     match classify(op) {
         Arithmetic::Float(float) => Some(float),
-        Arithmetic::Binary(_) | Arithmetic::Unary(_) | Arithmetic::Overflow(_)
-        | Arithmetic::Convert(_) | Arithmetic::Other => None,
+        Arithmetic::Binary(_)
+        | Arithmetic::Unary(_)
+        | Arithmetic::Overflow(_)
+        | Arithmetic::Convert(_)
+        | Arithmetic::Other => None,
     }
 }
 

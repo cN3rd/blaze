@@ -22,7 +22,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-
 use crate::assembly::{Clause, Goal};
 use crate::error::{SolveError, Stop, Unsupported};
 use crate::eval::{Answer, Solver};
@@ -51,9 +50,14 @@ fn solve(case: &str, forget: &[(&str, &str)]) -> Result<Answer, Stop> {
         }
         let mut world = World::build(&decls).map_err(|e| format!("the world: {e}"))?;
         for &(trait_, item) in forget {
-            let dropped = world.forget_member(def_of("trait", trait_), def_of("assoc", &format!("{trait_}::{item}")));
+            let dropped = world.forget_member(
+                def_of("trait", trait_),
+                def_of("assoc", &format!("{trait_}::{item}")),
+            );
             if !dropped {
-                return Err(format!("`{trait_}::{item}` is no member of `{trait_}` in the fixture"));
+                return Err(format!(
+                    "`{trait_}::{item}` is no member of `{trait_}` in the fixture"
+                ));
             }
         }
 
@@ -69,22 +73,42 @@ fn solve(case: &str, forget: &[(&str, &str)]) -> Result<Answer, Stop> {
         {
             let mut a = Arena { tys: &mut tys, vars: &mut vars };
             for e in &case.env {
-                world.names.pred(&mut a, sc, case.line, e, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
+                world
+                    .names
+                    .pred(&mut a, sc, case.line, e, &mut env_cl)
+                    .map_err(|e| format!("the env: {e}"))?;
             }
             let sized: Vec<bool> = case.params.iter().map(|_| false).collect();
-            world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
-            world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
+            world
+                .names
+                .case_sized(&mut a, case.line, &sized, &mut env_cl)
+                .map_err(|e| format!("the env: {e}"))?;
+            world
+                .names
+                .pred(&mut a, sc, g.line, p, &mut cl)
+                .map_err(|e| format!("line {}: {e}", g.line))?;
         }
         let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
-        let env = solver.env(&mut tys, &world, &env_cl, &mut reads).map_err(|s| format!("the env: {s:?}"))?;
-        let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
-        Ok(solver.evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads))
+        let env = solver
+            .env(&mut tys, &world, &env_cl, &mut reads)
+            .map_err(|s| format!("the env: {s:?}"))?;
+        let [c] = cl.as_slice() else {
+            return Err(format!("line {}: a goal is one predicate", g.line));
+        };
+        Ok(solver.evaluate(
+            &mut tys,
+            &world,
+            TypingMode::Analysis,
+            Goal { env, pred: c.pred, bound: c.bound },
+            &mut reads,
+        ))
     })();
     r.unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn not_filed(trait_: &str, item: &str) -> Stop {
-    let (trait_, item): (Def, Def) = (def_of("trait", trait_), def_of("assoc", &format!("{trait_}::{item}")));
+    let (trait_, item): (Def, Def) =
+        (def_of("trait", trait_), def_of("assoc", &format!("{trait_}::{item}")));
     Stop::Error(SolveError::Unsupported(Unsupported::MemberNotFiled { trait_, item }))
 }
 
@@ -96,10 +120,22 @@ fn not_filed(trait_: &str, item: &str) -> Stop {
 #[test]
 fn a_rigid_projection_of_an_unfiled_member_is_a_named_gap() {
     let goal = "params T\nenv T: Tr\ngoal <T as Tr>::A: Clone => yes\n";
-    assert_eq!(solve(goal, &[("Tr", "A")]), Err(not_filed("Tr", "A")), "`Tr::A`'s bounds are not known: the gap naming them");
-    assert_eq!(solve(goal, &[]), Ok(Answer::Yes), "CONTROL: `Tr` filed, `A: Clone` by its written bound");
+    assert_eq!(
+        solve(goal, &[("Tr", "A")]),
+        Err(not_filed("Tr", "A")),
+        "`Tr::A`'s bounds are not known: the gap naming them"
+    );
+    assert_eq!(
+        solve(goal, &[]),
+        Ok(Answer::Yes),
+        "CONTROL: `Tr` filed, `A: Clone` by its written bound"
+    );
     let twin = "params T\nenv T: Bare\ngoal <T as Bare>::A: Clone => no\n";
-    assert_eq!(solve(twin, &[]), Ok(Answer::No), "TWIN: every bound of `Bare::A` known, none `Clone`: No (E0277)");
+    assert_eq!(
+        solve(twin, &[]),
+        Ok(Answer::No),
+        "TWIN: every bound of `Bare::A` known, none `Clone`: No (E0277)"
+    );
 }
 
 /// An impl that does not define `A`, under a trait whose members are not filed: whether `Tr`
@@ -110,6 +146,14 @@ fn a_rigid_projection_of_an_unfiled_member_is_a_named_gap() {
 #[test]
 fn an_impl_without_an_unfiled_member_is_a_named_gap() {
     let goal = "impl Bare for u8 { }\ngoal <u8 as Bare>::A == ?0 => yes\n";
-    assert_eq!(solve(goal, &[("Bare", "A")]), Err(not_filed("Bare", "A")), "`Bare`'s members not known: the gap naming `A`");
-    assert_eq!(solve(goal, &[]), Ok(Answer::Yes), "TWIN: `Bare` filed, no default: E0046's error type, an answer");
+    assert_eq!(
+        solve(goal, &[("Bare", "A")]),
+        Err(not_filed("Bare", "A")),
+        "`Bare`'s members not known: the gap naming `A`"
+    );
+    assert_eq!(
+        solve(goal, &[]),
+        Ok(Answer::Yes),
+        "TWIN: `Bare` filed, no default: E0046's error type, an answer"
+    );
 }

@@ -21,7 +21,8 @@ fn surfaces(w: &World) -> Result<Vec<(CrateItemKey, MemSurface)>, String> {
     for (&krate, cr) in w.roots.iter() {
         let mut mem = MemSurface::new(krate);
         let bytes = cr.write().map_err(|e| format!("the CrateRoot of {krate:x}: {e}"))?;
-        mem.insert(Fact::CrateRoot, &bytes).map_err(|e| format!("the CrateRoot of {krate:x}: {e}"))?;
+        mem.insert(Fact::CrateRoot, &bytes)
+            .map_err(|e| format!("the CrateRoot of {krate:x}: {e}"))?;
         out.push((krate, mem));
     }
     for (&module, info) in w.modules.iter() {
@@ -31,7 +32,8 @@ fn surfaces(w: &World) -> Result<Vec<(CrateItemKey, MemSurface)>, String> {
         let Some((_, mem)) = out.iter_mut().find(|(krate, _)| module.is_of(*krate)) else {
             return Err(format!("module {module:x} is of no crate of the world"));
         };
-        mem.insert(Fact::ModuleDecls, &bytes).map_err(|e| format!("the ModuleDecls of {module:x}: {e}"))?;
+        mem.insert(Fact::ModuleDecls, &bytes)
+            .map_err(|e| format!("the ModuleDecls of {module:x}: {e}"))?;
     }
     Ok(out)
 }
@@ -50,18 +52,27 @@ fn every_resolved_scope_round_trips_through_its_record() {
         let solved = solve(w, None).unwrap_or_else(|e| panic!("fixture {i}: {e}"));
         let mut by_crate = surfaces(w).unwrap_or_else(|e| panic!("fixture {i}: {e}"));
         for (&module, resolved) in solved.by.iter() {
-            let bytes = resolved.scope.write().unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
+            let bytes =
+                resolved.scope.write().unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
             let Some((_, mem)) = by_crate.iter_mut().find(|(krate, _)| module.is_of(*krate)) else {
                 panic!("fixture {i}: module {module:x} is of no crate");
             };
-            mem.insert(Fact::ModuleScope, &bytes).unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
+            mem.insert(Fact::ModuleScope, &bytes)
+                .unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
             let view = mem.scope(module).unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
             let decoded = { ScopeBuilder::from(&view) };
             let back = &decoded;
-            assert!(&resolved.scope == back, "fixture {i}: module {module:x}:\n made: {:?}\n read: {back:?}", resolved.scope);
+            assert!(
+                &resolved.scope == back,
+                "fixture {i}: module {module:x}:\n made: {:?}\n read: {back:?}",
+                resolved.scope
+            );
             // The same scope written again is the same bytes.
             let again = back.write().unwrap_or_else(|e| panic!("fixture {i}: {module:x}: {e}"));
-            assert!(again[..] == bytes[..], "fixture {i}: module {module:x}: a second write differs");
+            assert!(
+                again[..] == bytes[..],
+                "fixture {i}: module {module:x}: a second write differs"
+            );
         }
     }
 }
@@ -93,7 +104,8 @@ fn record_facts_resolve_as_the_working_forms_do() {
                 // the typed error as text).
                 // The cell core's refusal names the call and the expansion record not built.
                 let refused = |call: &ItemKey| {
-                    let error = SurfaceError::NotBuilt(NotBuilt { method: "expansion", item: *call });
+                    let error =
+                        SurfaceError::NotBuilt(NotBuilt { method: "expansion", item: *call });
                     e.contains(&format!("call {call:?}: reading its expansion: {error}"))
                 };
                 assert!(w.owner.keys().any(refused), "fixture {i}: refused otherwise: {e}");
@@ -116,7 +128,9 @@ fn a_record_missing_a_declaration_is_seen() {
     let omitted = cut.uses.pop().expect("bar import");
     assert_eq!(cut.uses.len(), 1);
     let bytes = cut.write(k.root, &w.modules[&k.root]).unwrap_or_else(|e| panic!("{e}"));
-    {  cut.uses.push(omitted); }
+    {
+        cut.uses.push(omitted);
+    }
     mem.insert(Fact::ModuleDecls, &bytes).unwrap_or_else(|e| panic!("{e}"));
     let mem: &'static MemSurface = Box::leak(Box::new(mem));
     let facts = RecordFacts::new_in(mem);

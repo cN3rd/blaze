@@ -12,17 +12,16 @@
 //! (unless `#[no_implicit_prelude]` is on the module or an ancestor); for a type, last, the
 //! builtin types. `macro_rules!` written inside a body are the caller's: it resolves those first.
 
-
 use core::fmt;
 
-use hashbrown::HashMap as Map;
-use blaze_ids::id::{CrateItemKey, ItemKey};
 use alloc::collections::BinaryHeap;
-use core::cmp::Reverse;
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{
-    BindingState, Def, DefKind, Edition, Namespace, Node, Passed, PathKind, RefusedWhy, Sources, Through, ThroughScratch,
-    Visibility, through_in,
+    BindingState, Def, DefKind, Edition, Namespace, Node, Passed, PathKind, RefusedWhy, Sources,
+    Through, ThroughScratch, Visibility, through_in,
 };
+use core::cmp::Reverse;
+use hashbrown::HashMap as Map;
 
 use crate::builtin::builtin_type_in;
 use crate::facts::Name;
@@ -79,8 +78,16 @@ fn written_up<N: Name, W: World<N>>(world: &W, chain: &[ItemKey], n: u8) -> Opti
 /// that holds no segment to walk: a glob `use self::*;` or `use super::*;` (blaze-ladder
 /// front2 block_traits.rs). `NotRead`: `module`'s chain is not held; `SuperPastRoot`: past
 /// the crate's root.
-pub fn written_module<N: Name, W: World<N>>(world: &W, module: ItemKey, n: u8) -> Result<ItemKey, PathError> {
-    let chain = world.chain(module).ok_or(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } })?;
+pub fn written_module<N: Name, W: World<N>>(
+    world: &W,
+    module: ItemKey,
+    n: u8,
+) -> Result<ItemKey, PathError> {
+    let chain = world.chain(module).ok_or(PathError {
+        module,
+        at: 0,
+        why: Why::NotRead { module, layer: Unheld::Step },
+    })?;
     written_up::<N, W>(world, chain, n).ok_or(PathError { module, at: 0, why: Why::SuperPastRoot })
 }
 
@@ -90,7 +97,12 @@ pub fn written_module<N: Name, W: World<N>>(world: &W, module: ItemKey, n: u8) -
 /// that walk never reads the block's own items (the lazy run's "a struct in a block .. in a
 /// local item's body" for every local struct, 2026-11-17). `Ok(false)`: no binding; an error:
 /// the records the answer needs are not held, or the walk was refused.
-pub fn binds<N: Name, W: World<N>>(world: &W, module: ItemKey, ns: Namespace, name: N) -> Result<bool, PathError> {
+pub fn binds<N: Name, W: World<N>>(
+    world: &W,
+    module: ItemKey,
+    ns: Namespace,
+    name: N,
+) -> Result<bool, PathError> {
     binds_in(world, module, ns, name, &mut ThroughScratch::new())
 }
 
@@ -185,7 +197,12 @@ impl fmt::Display for PathError {
         // No module or call key in the words (D191: one body's note in two views, whose block
         // modules have two keys, prints once; rules 19 and 25: the note names the body and the
         // path as written, and a key names nothing a reader can find and differs per unit).
-        write!(f, "a path in module where it is written: segment {}: {}", self.at, self.why.text())?;
+        write!(
+            f,
+            "a path in module where it is written: segment {}: {}",
+            self.at,
+            self.why.text()
+        )?;
         if let Why::Refused { .. } = self.why {
             f.write_str(" (a macro call of a module the path passes through was refused)")?;
         }
@@ -211,11 +228,16 @@ pub struct Written<'p, N> {
 pub enum MacroRes {
     /// The definition (a `macro_rules!` or a `macro`): its crate and its key. Whether it is
     /// `#[rustc_builtin_macro]` is in its source, the caller's.
-    Found { krate: CrateItemKey, item: ItemKey },
+    Found {
+        krate: CrateItemKey,
+        item: ItemKey,
+    },
     NotFound,
     Ambiguous,
     /// The records are not held (a dependency not read).
-    NotRead { module: ItemKey },
+    NotRead {
+        module: ItemKey,
+    },
 }
 
 /// What a path's longest resolvable prefix names: `def`, reached after `consumed` segments
@@ -243,7 +265,12 @@ impl Resolved {
 /// A plain path whose first segment is rustc's `{{root}}` (the `::` of `::x::y`, as the type
 /// checker's lowering writes it) is the global path `x::y`; positions in the result still count
 /// the `{{root}}` segment.
-pub fn path<N: Name, W: World<N>>(world: &W, module: ItemKey, ns: Namespace, path: Written<'_, N>) -> Result<Resolved, PathError> {
+pub fn path<N: Name, W: World<N>>(
+    world: &W,
+    module: ItemKey,
+    ns: Namespace,
+    path: Written<'_, N>,
+) -> Result<Resolved, PathError> {
     path_in(world, module, ns, path, &mut ThroughScratch::new())
 }
 
@@ -258,7 +285,8 @@ pub fn path_in<N: Name, W: World<N>>(
     path: Written<'_, N>,
     scratch: &mut ThroughScratch,
 ) -> Result<Resolved, PathError> {
-    let rooted = path.kind == PathKind::Plain && path.segments.first().map_or(false, |s| s.as_ref() == "{{root}}");
+    let rooted = path.kind == PathKind::Plain
+        && path.segments.first().map_or(false, |s| s.as_ref() == "{{root}}");
     if !rooted {
         return walk(world, module, ns, path, None, scratch);
     }
@@ -278,10 +306,14 @@ pub fn body_macro_path<N: Name, W: World<N>>(
     cut: Option<u32>,
     written: Written<'_, N>,
 ) -> Result<Resolved, PathError> {
-    if written.kind != PathKind::Plain || written.segments.len() != 1 || written.segments[0].as_ref() == "{{root}}" {
+    if written.kind != PathKind::Plain
+        || written.segments.len() != 1
+        || written.segments[0].as_ref() == "{{root}}"
+    {
         return path(world, module, Namespace::Macros, written);
     }
-    let len = cut.ok_or(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } })?;
+    let len =
+        cut.ok_or(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } })?;
     walk(world, module, Namespace::Macros, written, Some(len), &mut ThroughScratch::new())
 }
 
@@ -296,7 +328,8 @@ fn walk<N: Name, W: World<N>>(
     let fail = |at: usize, why: Why| PathError { module, at, why };
     let last = path.segments.len().checked_sub(1).ok_or(fail(0, Why::Empty))?;
     let chain = world.chain(module).ok_or(fail(0, Why::NotRead { module, layer: Unheld::Step }))?;
-    let root = world.root_of(module).ok_or(fail(0, Why::NotRead { module, layer: Unheld::Step }))?;
+    let root =
+        world.root_of(module).ok_or(fail(0, Why::NotRead { module, layer: Unheld::Step }))?;
     let head = root.head();
     // Where the walk starts: a module named by the path's head, or the lexical layers.
     let (mut current, first) = match path.kind {
@@ -328,28 +361,40 @@ fn walk<N: Name, W: World<N>>(
         let ns_here = if at == last { ns } else { Namespace::Types };
         let def = match current {
             None => {
-                let def = lexical(world, module, chain, root, ns_here, name, cut, scratch).map_err(|why| fail(at, why))?;
+                let def = lexical(world, module, chain, root, ns_here, name, cut, scratch)
+                    .map_err(|why| fail(at, why))?;
                 // A built-in type's name in type position, bound lexically to a module (`use
                 // core::str;` then `&str`): the built-in type, since a module is never a type. Only
                 // a whole one-segment path in the type namespace is a type position; as a prefix
                 // (`str::from_utf8`) the module stands. A struct, enum, alias or trait of the name
                 // still shadows the built-in (Reference, "Preludes": prelude names may be shadowed).
                 match builtin_type_in(name.as_ref(), head.arbitrary_ints) {
-                    Some(builtin) if last == 0 && ns == Namespace::Types && def.kind == DefKind::Module => builtin,
+                    Some(builtin)
+                        if last == 0 && ns == Namespace::Types && def.kind == DefKind::Module =>
+                    {
+                        builtin
+                    }
                     Some(_) | None => def,
                 }
             }
             Some(m) => match name.as_ref() {
                 "super" => {
-                    let c = world.chain(m).ok_or(fail(at, Why::NotRead { module: m, layer: Unheld::Step }))?;
-                    Def::module(written_up::<N, W>(world, c, 1).ok_or(fail(at, Why::SuperPastRoot))?)
+                    let c = world
+                        .chain(m)
+                        .ok_or(fail(at, Why::NotRead { module: m, layer: Unheld::Step }))?;
+                    Def::module(
+                        written_up::<N, W>(world, c, 1).ok_or(fail(at, Why::SuperPastRoot))?,
+                    )
                 }
                 "self" => Def::module(m),
                 _ => {
-                    let found = in_source(world, Def::module(m), ns_here, name, scratch).map_err(|why| fail(at, why))?;
+                    let found = in_source(world, Def::module(m), ns_here, name, scratch)
+                        .map_err(|why| fail(at, why))?;
                     let p = match found {
                         Some(p) => p,
-                        None => return Err(fail(at, refused_in(world, m).unwrap_or(Why::NotFound))),
+                        None => {
+                            return Err(fail(at, refused_in(world, m).unwrap_or(Why::NotFound)));
+                        }
                     };
                     if !visible(p.vis, chain, head.krate) {
                         return Err(fail(at, Why::Private));
@@ -367,7 +412,9 @@ fn walk<N: Name, W: World<N>>(
             DefKind::Enum => {
                 // `Enum::Variant` when the next segment is a variant; else `Enum::assoc`, the
                 // type checker's.
-                let hit = world.variant(def.key, path.segments[at + 1]).ok_or(fail(at, Why::NotRead { module: def.key, layer: Unheld::Step }))?;
+                let hit = world
+                    .variant(def.key, path.segments[at + 1])
+                    .ok_or(fail(at, Why::NotRead { module: def.key, layer: Unheld::Step }))?;
                 let next_ns = if at + 1 == last { ns } else { Namespace::Types };
                 return Ok(match hit.and_then(|v| fits(v, next_ns)) {
                     Some(v) => Resolved { def: v, consumed: at + 2 },
@@ -382,7 +429,11 @@ fn walk<N: Name, W: World<N>>(
 }
 
 /// A macro call's path, written in `module`.
-pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Written<'_, N>) -> MacroRes {
+pub fn macro_path<N: Name, W: World<N>>(
+    world: &W,
+    module: ItemKey,
+    written: Written<'_, N>,
+) -> MacroRes {
     match path(world, module, Namespace::Macros, written).map(|r| r.whole(written.segments.len())) {
         Ok(None) => MacroRes::NotFound,
         Ok(Some(def)) => match world.root_of(def.key) {
@@ -398,7 +449,10 @@ pub fn macro_path<N: Name, W: World<N>>(world: &W, module: ItemKey, written: Wri
 /// The traits method resolution may use in `module`: its own trait bindings and `use .. as _`
 /// imports, the traits its globs reach (each source once per layer), and the standard prelude's;
 /// sorted, without repeats.
-pub fn traits_in_scope<N: Name, W: World<N>>(world: &W, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+pub fn traits_in_scope<N: Name, W: World<N>>(
+    world: &W,
+    module: ItemKey,
+) -> Result<Vec<ItemKey>, PathError> {
     traits_from(world, module, module, true)
 }
 
@@ -412,8 +466,17 @@ pub fn traits_exported_for<N: Name, W: World<N>>(
     traits_from(world, target, caller, false)
 }
 
-fn require_scope<'w, N: Name, W: World<N>>(world: &'w W, origin: ItemKey, target: ItemKey, layer: Unheld) -> Result<W::Scope<'w>, PathError> {
-    world.scope(target).ok_or(PathError { module: origin, at: 0, why: Why::NotRead { module: target, layer } })
+fn require_scope<'w, N: Name, W: World<N>>(
+    world: &'w W,
+    origin: ItemKey,
+    target: ItemKey,
+    layer: Unheld,
+) -> Result<W::Scope<'w>, PathError> {
+    world.scope(target).ok_or(PathError {
+        module: origin,
+        at: 0,
+        why: Why::NotRead { module: target, layer },
+    })
 }
 
 /// Aligned parent chains share a suffix. Once equal, every remaining
@@ -439,11 +502,16 @@ fn traits_from<'w, N: Name, W: World<N>>(
     caller: ItemKey,
     include_prelude: bool,
 ) -> Result<Vec<ItemKey>, PathError> {
-    let missing = PathError { module: caller, at: 0, why: Why::NotRead { module: caller, layer: Unheld::Step } };
+    let missing = PathError {
+        module: caller,
+        at: 0,
+        why: Why::NotRead { module: caller, layer: Unheld::Step },
+    };
     let chain = world.chain(caller).ok_or(missing)?;
     let head = world.root_of(caller).ok_or(missing)?.head();
     let mut out: Vec<ItemKey> = Vec::new();
-    let prelude = if include_prelude && !world.no_implicit_prelude(caller) { head.prelude } else { None };
+    let prelude =
+        if include_prelude && !world.no_implicit_prelude(caller) { head.prelude } else { None };
     // Process narrower routes later. The buckets are indexed by the first
     // caller ancestor shared by every importer. A hop can only increase it.
     let mut positions = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
@@ -460,7 +528,8 @@ fn traits_from<'w, N: Name, W: World<N>>(
     let mut active = BinaryHeap::new();
     let mut pending: Vec<(ItemKey, Option<usize>)> = Vec::new();
     // Finish local globs first so a missing scope also reached from the prelude reports Glob.
-    for (start, via) in [(Some(target), Unheld::Glob), (prelude, Unheld::Prelude { builtin: None })] {
+    for (start, via) in [(Some(target), Unheld::Glob), (prelude, Unheld::Prelude { builtin: None })]
+    {
         let Some(start) = start else { continue };
         let layer = if via == Unheld::Glob { Unheld::Step } else { via };
         let first: W::Scope<'w> = require_scope::<N, W>(world, caller, start, layer)?;
@@ -474,23 +543,37 @@ fn traits_from<'w, N: Name, W: World<N>>(
             });
             continue;
         }
-        let mut bindings = Map::<(ItemKey, &'w str), Option<(ItemKey, Visibility)>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
-        let mut blockers = Map::<&'w str, Option<ItemKey>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut bindings = Map::<
+            (ItemKey, &'w str),
+            Option<(ItemKey, Visibility)>,
+            foldhash::fast::FixedState,
+        >::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut blockers = Map::<&'w str, Option<ItemKey>, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         let mut named = Vec::new();
         // Walk once for all traits. Only spellings with a possible shadow need
         // a separate reachability query. Stop at the first direct binding on
         // each route, so a blocker on one arm cannot hide a diamond's other arm.
         // Each module's edges and ancestry are read once. Cache the widest
         // outgoing cut and only narrow it on a shadow-sensitive replay.
-        let mut routes = Map::<ItemKey, (usize, usize, usize), foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut routes =
+            Map::<ItemKey, (usize, usize, usize), foldhash::fast::FixedState>::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            );
         let mut edges = Vec::new();
-        let mut seen = Map::<ItemKey, Option<&'w str>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut seen = Map::<ItemKey, Option<&'w str>, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         let unbounded = PathError { module: caller, at: 0, why: Why::Unbounded };
         // Each distinct disputed spelling earns a small walk. Larger walks
         // share one overflow budget per layer, so even a cyclic graph costs
         // at most MAX_REACHED + 256 * disputed spellings in replayed edges.
         let mut overflow = blaze_surface::MAX_REACHED;
-        let mut walk = |spelling: Option<&'w str>, queries: &mut Vec<&'w str>, out: &mut Vec<ItemKey>| -> Result<(), PathError> {
+        let mut walk = |spelling: Option<&'w str>,
+                        queries: &mut Vec<&'w str>,
+                        out: &mut Vec<ItemKey>|
+         -> Result<(), PathError> {
             let mut credit = 256usize;
             pending.clear();
             buckets[0] = Some(0);
@@ -519,7 +602,11 @@ fn traits_from<'w, N: Name, W: World<N>>(
                     let (floor, begin, end) = match routes.get(&m) {
                         Some(&route) => route,
                         None => {
-                            let scope: W::Scope<'w> = if m == start { first } else { require_scope::<N, W>(world, caller, m, via)? };
+                            let scope: W::Scope<'w> = if m == start {
+                                first
+                            } else {
+                                require_scope::<N, W>(world, caller, m, via)?
+                            };
                             let globs = scope.globs();
                             let imports = !globs.is_empty();
                             scope.each_trait(&mut |entry| {
@@ -553,7 +640,11 @@ fn traits_from<'w, N: Name, W: World<N>>(
                                 cut
                             } else {
                                 let from = if m == start { layer } else { via };
-                                let importer = world.chain(m).ok_or(PathError { module: caller, at: 0, why: Why::NotRead { module: m, layer: from } })?;
+                                let importer = world.chain(m).ok_or(PathError {
+                                    module: caller,
+                                    at: 0,
+                                    why: Why::NotRead { module: m, layer: from },
+                                })?;
                                 shared_cut(chain, importer, cut)
                             };
                             let begin = edges.len();
@@ -571,7 +662,8 @@ fn traits_from<'w, N: Name, W: World<N>>(
                     // edge, including duplicate arrivals at a diamond or cycle.
                     if spelling.is_some() {
                         let cost = end - begin;
-                        overflow = overflow.checked_sub(cost.saturating_sub(credit)).ok_or(unbounded)?;
+                        overflow =
+                            overflow.checked_sub(cost.saturating_sub(credit)).ok_or(unbounded)?;
                         credit = credit.saturating_sub(cost);
                     }
                     let next_cut = cut.max(floor);
@@ -626,8 +718,12 @@ fn lexical<'w, N: Name, W: World<N>>(
     let head = root.head();
     match name.as_ref() {
         "crate" => return Ok(Def::module(head.root_module)),
-        "self" => return written_up::<N, W>(world, chain, 0).map(Def::module).ok_or(Why::SuperPastRoot),
-        "super" => return written_up::<N, W>(world, chain, 1).map(Def::module).ok_or(Why::SuperPastRoot),
+        "self" => {
+            return written_up::<N, W>(world, chain, 0).map(Def::module).ok_or(Why::SuperPastRoot);
+        }
+        "super" => {
+            return written_up::<N, W>(world, chain, 1).map(Def::module).ok_or(Why::SuperPastRoot);
+        }
         _ => {}
     }
     if ns == Namespace::Macros {
@@ -645,7 +741,9 @@ fn lexical<'w, N: Name, W: World<N>>(
             };
             let found = match prefix {
                 Some(len) => scope.textual_prefix(len, name).ok_or(missing)?,
-                None if child.map_or(false, |c| !scope.marked(c) && world.anonymous(c)) => return Err(missing),
+                None if child.map_or(false, |c| !scope.marked(c) && world.anonymous(c)) => {
+                    return Err(missing);
+                }
                 None => scope.textual(child, name),
             };
             if let Some((key, shapes)) = found {
@@ -680,19 +778,28 @@ fn lexical<'w, N: Name, W: World<N>>(
             if !allowed {
                 continue;
             }
-            let Some(other) = world.root_of(krate_root) else { return Err(Why::NotRead { module: krate_root, layer: Unheld::MacroUse }) };
+            let Some(other) = world.root_of(krate_root) else {
+                return Err(Why::NotRead { module: krate_root, layer: Unheld::MacroUse });
+            };
             if let Some((key, shapes)) = other.macro_export(name) {
                 if shapes.in_macro_use_prelude() {
                     return Ok(Def { key, kind: DefKind::Macro(shapes) });
                 }
             }
-            let found = in_source(world, Def::module(krate_root), ns, name, scratch).map_err(|why| match why {
-                // The crate's root, or a module behind its globs, not held is this layer's.
-                Why::NotRead { module, .. } => Why::NotRead { module, layer: Unheld::MacroUse },
-                why => why,
-            })?;
+            let found =
+                in_source(world, Def::module(krate_root), ns, name, scratch).map_err(|why| {
+                    match why {
+                        // The crate's root, or a module behind its globs, not held is this layer's.
+                        Why::NotRead { module, .. } => {
+                            Why::NotRead { module, layer: Unheld::MacroUse }
+                        }
+                        why => why,
+                    }
+                })?;
             if let Some(p) = found {
-                if matches!(p.def.kind, DefKind::Macro(shapes) if shapes.in_macro_use_prelude()) && visible(p.vis, chain, head.krate) {
+                if matches!(p.def.kind, DefKind::Macro(shapes) if shapes.in_macro_use_prelude())
+                    && visible(p.vis, chain, head.krate)
+                {
                     return Ok(p.def);
                 }
             }
@@ -703,18 +810,24 @@ fn lexical<'w, N: Name, W: World<N>>(
             return Ok(Def::module(krate_root));
         }
     }
-    let builtin = if ns == Namespace::Types { builtin_type_in(name.as_ref(), head.arbitrary_ints) } else { None };
+    let builtin = if ns == Namespace::Types {
+        builtin_type_in(name.as_ref(), head.arbitrary_ints)
+    } else {
+        None
+    };
     if implicit {
         if let Some(prelude) = head.prelude {
             let unheld = Unheld::Prelude { builtin: builtin.map(|d| d.key) };
             if world.scope(prelude).is_none() {
                 return Err(Why::NotRead { module: prelude, layer: unheld });
             }
-            let found = in_source(world, Def::module(prelude), ns, name, scratch).map_err(|why| match why {
-                // A glob of the prelude's into a module not held is still the prelude's layer.
-                Why::NotRead { module, .. } => Why::NotRead { module, layer: unheld },
-                why => why,
-            })?;
+            let found = in_source(world, Def::module(prelude), ns, name, scratch).map_err(
+                |why| match why {
+                    // A glob of the prelude's into a module not held is still the prelude's layer.
+                    Why::NotRead { module, .. } => Why::NotRead { module, layer: unheld },
+                    why => why,
+                },
+            )?;
             if let Some(p) = found {
                 if visible(p.vis, chain, head.krate) {
                     return Ok(p.def);
@@ -752,7 +865,11 @@ pub(crate) fn in_source<N: Name, W: World<N>>(
             if source.kind == DefKind::Enum {
                 let hit = world.variant(source.key, self.name).ok_or(missing)?;
                 let found = hit.and_then(|v| fits(v, self.ns));
-                return Ok(Node::Value(found.map(|def| Passed { def, vis: Visibility::Public, state: BindingState::Determined })));
+                return Ok(Node::Value(found.map(|def| Passed {
+                    def,
+                    vis: Visibility::Public,
+                    state: BindingState::Determined,
+                })));
             }
             let scope = world.scope(source.key).ok_or(missing)?;
             if let Some(b) = scope.get(self.ns, self.name)? {
@@ -768,7 +885,9 @@ pub(crate) fn in_source<N: Name, W: World<N>>(
         Ok(Some(p)) if matches!(p.state, BindingState::Ambiguous(_)) => Err(Why::Ambiguous),
         Ok(found) => Ok(found),
         // `source` itself not held is the walk's own step; a module behind its globs is a glob's.
-        Err(Through::Stop(Why::NotRead { module, .. })) if module != source.key => Err(Why::NotRead { module, layer: Unheld::Glob }),
+        Err(Through::Stop(Why::NotRead { module, .. })) if module != source.key => {
+            Err(Why::NotRead { module, layer: Unheld::Glob })
+        }
         Err(Through::Stop(why)) => Err(why),
         Err(Through::Unbounded) => Err(Why::Unbounded),
     }

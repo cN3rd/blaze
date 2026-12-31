@@ -9,11 +9,14 @@
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::TestValue;
 use blaze_build_script::facts::Fact;
 use blaze_build_script::key::{CMode, RunLimits};
+use blaze_build_script::spawn::{
+    Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest,
+    Status, Tool, Written,
+};
 use blaze_ids::ContentId;
-use crate::TestValue;
-use blaze_build_script::spawn::{Executor, Files, MACHINE_V1, NoSandbox, Personality, SpawnAnswer, SpawnRefused, SpawnRequest, Status, Tool, Written};
 
 use crate::record::DirStore;
 use crate::sandbox::Read;
@@ -21,17 +24,33 @@ use crate::script::{ScriptError, ScriptWhy};
 use crate::script_sandbox::{Refusal, Script, ScriptSandbox, SpawnRefusal, Tree};
 use crate::spawn_records::Recorded;
 use crate::spawn_route::{
-    Decoded, PinnedTool, ProbeCwd, Route, SpawnSetting, child_env, classify_probe_cwd, guest_dir_under_rel,
-    program_found, route,
+    Decoded, PinnedTool, ProbeCwd, Route, SpawnSetting, child_env, classify_probe_cwd,
+    guest_dir_under_rel, program_found, route,
 };
 
-const LIMITS: RunLimits = RunLimits { fuel: 1 << 26, memory: 16 << 20, out_dir_bytes: 1 << 20, out_dir_files: 16, output: 1 << 20, line: 256 << 10 };
+const LIMITS: RunLimits = RunLimits {
+    fuel: 1 << 26,
+    memory: 16 << 20,
+    out_dir_bytes: 1 << 20,
+    out_dir_files: 16,
+    output: 1 << 20,
+    line: 256 << 10,
+};
 
 /// A spawn request in the shim's encoding.
-pub(crate) fn shim(argv: &[&str], env_clear: bool, env_ops: &[(bool, &str, &str)], cwd: Option<&str>, stdin: &[u8], modes: [u8; 2]) -> Vec<u8> {
+pub(crate) fn shim(
+    argv: &[&str],
+    env_clear: bool,
+    env_ops: &[(bool, &str, &str)],
+    cwd: Option<&str>,
+    stdin: &[u8],
+    modes: [u8; 2],
+) -> Vec<u8> {
     let mut out = Vec::new();
     let put = |out: &mut Vec<u8>, bytes: &[u8]| {
-        out.extend_from_slice(&u32::try_from(bytes.len()).required("shim field length").to_le_bytes());
+        out.extend_from_slice(
+            &u32::try_from(bytes.len()).required("shim field length").to_le_bytes(),
+        );
         out.extend_from_slice(bytes);
     };
     out.extend_from_slice(&u32::try_from(argv.len()).required("shim argument count").to_le_bytes());
@@ -39,7 +58,9 @@ pub(crate) fn shim(argv: &[&str], env_clear: bool, env_ops: &[(bool, &str, &str)
         put(&mut out, arg.as_bytes());
     }
     out.push(u8::from(env_clear));
-    out.extend_from_slice(&u32::try_from(env_ops.len()).required("shim environment operation count").to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(env_ops.len()).required("shim environment operation count").to_le_bytes(),
+    );
     for (set, name, value) in env_ops {
         out.push(u8::from(*set));
         put(&mut out, name.as_bytes());
@@ -52,10 +73,18 @@ pub(crate) fn shim(argv: &[&str], env_clear: bool, env_ops: &[(bool, &str, &str)
     out
 }
 
-pub(crate) fn script(c_mode: CMode, spawner: Option<Arc<dyn Executor + Send + Sync>>, spawn_setting: SpawnSetting) -> Arc<Script> {
+pub(crate) fn script(
+    c_mode: CMode,
+    spawner: Option<Arc<dyn Executor + Send + Sync>>,
+    spawn_setting: SpawnSetting,
+) -> Arc<Script> {
     Arc::new(Script {
         package: "spawner 0.0.0".to_owned(),
-        tree: Tree::Mem { files: Arc::new(vec![("gen.pl".to_owned(), b"print \"ret\\n\";\n".to_vec())]), submodules: Arc::from([]), git: None },
+        tree: Tree::Mem {
+            files: Arc::new(vec![("gen.pl".to_owned(), b"print \"ret\\n\";\n".to_vec())]),
+            submodules: Arc::from([]),
+            git: None,
+        },
         // The workspace's root package: its tree is served at `/workspace` (the model reads
         // `/workspace/gen.pl`).
         root: crate::script_sandbox::ScriptRoot::member("").required("the root package"),
@@ -109,8 +138,20 @@ fn route_order_is_fixed() {
         ("cargo", &["metadata"], CMode::Built, false, "refused"),
         ("git", &["rev-parse", "HEAD"], CMode::Built, true, "git"),
         ("sh", &["-c", "git rev-parse HEAD"], CMode::Built, true, "git"),
-        ("pkg-config", &["--libs", "--cflags", "libusb-1.0"], CMode::Deferred, false, "fact pkg-config"),
-        ("pkg-config", &["--libs", "--cflags", "libusb-1.0"], CMode::Built, true, "fact pkg-config"),
+        (
+            "pkg-config",
+            &["--libs", "--cflags", "libusb-1.0"],
+            CMode::Deferred,
+            false,
+            "fact pkg-config",
+        ),
+        (
+            "pkg-config",
+            &["--libs", "--cflags", "libusb-1.0"],
+            CMode::Built,
+            true,
+            "fact pkg-config",
+        ),
         ("clang", &["--version"], CMode::Deferred, false, "fact compiler"),
         ("clang", &["--version"], CMode::Built, true, "fact compiler"),
         // cc's probes are the pinned table's in every mode (c_tasks_probe), before deferring.
@@ -137,7 +178,12 @@ fn route_order_is_fixed() {
     for (name, args, c_mode, has_executor, want) in cases {
         let found = program_found(name, "");
         let got = kind(&route(name, args, *c_mode, found, *has_executor));
-        assert_eq!(got, *want, "`{name} {}` in {c_mode:?}, executor {has_executor}", args.join(" "));
+        assert_eq!(
+            got,
+            *want,
+            "`{name} {}` in {c_mode:?}, executor {has_executor}",
+            args.join(" ")
+        );
     }
 }
 
@@ -151,7 +197,10 @@ fn child_path_controls_unanswered_programs_and_absence() {
     assert!(program_found("ls", "/bin:/usr/bin"));
     assert!(!program_found("ls", "/no-such-tool-directory"));
     let missing = absent_subject(HOST, "ls", "/no-such-tool-directory");
-    assert_eq!(absent_now(&missing), Some(Some(absent_digest(HOST, "ls", "/no-such-tool-directory"))));
+    assert_eq!(
+        absent_now(&missing),
+        Some(Some(absent_digest(HOST, "ls", "/no-such-tool-directory")))
+    );
     let present = absent_subject(HOST, "ls", "/bin:/usr/bin");
     assert_eq!(absent_now(&present), Some(None));
 }
@@ -177,13 +226,16 @@ fn found_covers_every_answered_route() {
         ("gmake", &["all"]),
         ("perl", &["x.pl"]),
     ];
-    let claimed_without_list = |name: &str, args: &[&str]| !matches!(kind(&route(name, args, CMode::Deferred, true, false)), "refused" | "executor");
+    let claimed_without_list = |name: &str, args: &[&str]| {
+        !matches!(kind(&route(name, args, CMode::Deferred, true, false)), "refused" | "executor")
+    };
     for (name, args) in answered {
         assert!(claimed_without_list(name, args), "`{name}` is answered by an arm of route");
         assert!(program_found(name, ""), "`{name} {}` is answered, so it is found", args.join(" "));
     }
     let planted = |name: &str| name != "sh" && program_found(name, "");
-    let missed: Vec<&str> = answered.iter().map(|(name, _)| *name).filter(|name| !planted(name)).collect();
+    let missed: Vec<&str> =
+        answered.iter().map(|(name, _)| *name).filter(|name| !planted(name)).collect();
     assert_eq!(missed, ["sh", "sh"], "the planted list without `sh` is caught");
     // A path is opened, not looked up on PATH: found, and routed by its last component.
     assert!(program_found("/opt/emsdk/emcc", ""));
@@ -203,17 +255,40 @@ fn a_missing_program_is_not_found_and_its_absence_is_read() {
     let mut sandbox = ScriptSandbox::new(script(CMode::Deferred, None, SpawnSetting::off()));
     assert_eq!(sandbox.found(b"emcc").map_err(|stop| stop.0), Ok(false), "emcc: the OS's NotFound");
     let subject = format!("absent-program\n{HOST}\nemcc\n");
-    let read = sandbox.reads.iter().find(|read: &&Read| read.subject == subject).unwrap_or_else(|| panic!("no {subject:?} read: {:?}", sandbox.reads));
+    let read = sandbox
+        .reads
+        .iter()
+        .find(|read: &&Read| read.subject == subject)
+        .unwrap_or_else(|| panic!("no {subject:?} read: {:?}", sandbox.reads));
     let Some(digest) = read.digest else { panic!("the absence was recorded without its answer") };
-    assert_eq!(fact_now(&subject, None), FactNow::Answer(Some(digest)), "answered again equal, with no pins");
-    assert!(crate::spawn_route::is_fact_reply(&subject), "kept as a derived fact's reply (scripts.rs `admit_reads`)");
+    assert_eq!(
+        fact_now(&subject, None),
+        FactNow::Answer(Some(digest)),
+        "answered again equal, with no pins"
+    );
+    assert!(
+        crate::spawn_route::is_fact_reply(&subject),
+        "kept as a derived fact's reply (scripts.rs `admit_reads`)"
+    );
 
-    assert_eq!(sandbox.found(b"/bin/sh").map_err(|stop| stop.0), Ok(true), "an absolute executable needs no PATH search");
-    assert!(!sandbox.reads.iter().any(|read| read.subject.contains("/bin/sh")), "a found program records no absence");
+    assert_eq!(
+        sandbox.found(b"/bin/sh").map_err(|stop| stop.0),
+        Ok(true),
+        "an absolute executable needs no PATH search"
+    );
+    assert!(
+        !sandbox.reads.iter().any(|read| read.subject.contains("/bin/sh")),
+        "a found program records no absence"
+    );
     let grown = format!("absent-program\n{HOST}\n/bin/sh\n");
-    assert_eq!(fact_now(&grown, None), FactNow::Answer(None), "a present program invalidates a stale absence");
+    assert_eq!(
+        fact_now(&grown, None),
+        FactNow::Answer(None),
+        "a present program invalidates a stale absence"
+    );
 
-    let stop = match sandbox.spawn(&shim(&["emcc", "-dumpversion"], false, &[], None, b"", [2, 2])) {
+    let stop = match sandbox.spawn(&shim(&["emcc", "-dumpversion"], false, &[], None, b"", [2, 2]))
+    {
         Ok(()) => panic!("an unasked spawn of a missing program was answered"),
         Err(stop) => stop,
     };
@@ -244,18 +319,43 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 fn child_env_follows_command_semantics() {
     let parent = pairs(&[("B", "2"), ("A", "1")]);
     assert_eq!(
-        child_env(&pairs(&[("A", "first"), ("B", "old"), ("A", "last")]), &decoded(false, &[(false, "B", ""), (true, "B", "new")])).as_slice(),
+        child_env(
+            &pairs(&[("A", "first"), ("B", "old"), ("A", "last")]),
+            &decoded(false, &[(false, "B", ""), (true, "B", "new")])
+        )
+        .as_slice(),
         &[("A", "last"), ("B", "new")],
     );
-    assert_eq!(child_env(&parent, &decoded(false, &[])).as_slice(), &[("A", "1"), ("B", "2")], "inherited, sorted");
     assert_eq!(
-        child_env(&parent, &decoded(false, &[(true, "C", "3"), (true, "A", "9"), (false, "B", "")])).as_slice(),
+        child_env(&parent, &decoded(false, &[])).as_slice(),
+        &[("A", "1"), ("B", "2")],
+        "inherited, sorted"
+    );
+    assert_eq!(
+        child_env(
+            &parent,
+            &decoded(false, &[(true, "C", "3"), (true, "A", "9"), (false, "B", "")])
+        )
+        .as_slice(),
         &[("A", "9"), ("C", "3")],
         "set inserts, set replaces, unset removes"
     );
-    assert_eq!(child_env(&parent, &decoded(true, &[(true, "Z", "1"), (false, "Z", ""), (true, "Y", "2")])).as_slice(), &[("Y", "2")], "cleared first, then in order");
-    assert_eq!(child_env(&parent, &decoded(false, &[(true, "X", "1"), (true, "X", "2")])).as_slice(), &[("A", "1"), ("B", "2"), ("X", "2")], "the later set wins");
-    assert_eq!(child_env(&parent, &decoded(false, &[(false, "Q", "")])).as_slice(), &[("A", "1"), ("B", "2")], "unsetting an absent name is nothing");
+    assert_eq!(
+        child_env(&parent, &decoded(true, &[(true, "Z", "1"), (false, "Z", ""), (true, "Y", "2")]))
+            .as_slice(),
+        &[("Y", "2")],
+        "cleared first, then in order"
+    );
+    assert_eq!(
+        child_env(&parent, &decoded(false, &[(true, "X", "1"), (true, "X", "2")])).as_slice(),
+        &[("A", "1"), ("B", "2"), ("X", "2")],
+        "the later set wins"
+    );
+    assert_eq!(
+        child_env(&parent, &decoded(false, &[(false, "Q", "")])).as_slice(),
+        &[("A", "1"), ("B", "2")],
+        "unsetting an absent name is nothing"
+    );
 }
 
 #[test]
@@ -276,7 +376,9 @@ fn cargo_version_respects_inherited_output_and_consumes_exactly_one_request() {
 
 /// The oracle: `perl` in a build with no executor is refused, never deferred (a deferred
 /// tool's empty answer in a build would be a wrong output, not an error).
-fn refuses_perl_in_a_build(route_of: impl for<'s> Fn(&'s str, &'s [&'s str], CMode, bool, bool) -> Route<'s>) -> Result<(), &'static str> {
+fn refuses_perl_in_a_build(
+    route_of: impl for<'s> Fn(&'s str, &'s [&'s str], CMode, bool, bool) -> Route<'s>,
+) -> Result<(), &'static str> {
     match kind(&route_of("perl", &["x.pl"], CMode::Built, true, false)) {
         "refused" => Ok(()),
         other => Err(other),
@@ -288,9 +390,17 @@ fn refuses_perl_in_a_build(route_of: impl for<'s> Fn(&'s str, &'s [&'s str], CMo
 /// runner gives names the package. PLANTED: a route that defers `perl` in a build is caught.
 #[test]
 fn a_script_spawning_perl_with_the_sandbox_off_is_refused_by_name() {
-    assert_eq!(refuses_perl_in_a_build(route), Ok(()), "the router refuses perl in a build with the sandbox off");
+    assert_eq!(
+        refuses_perl_in_a_build(route),
+        Ok(()),
+        "the router refuses perl in a build with the sandbox off"
+    );
     let planted = refuses_perl_in_a_build(|name, args, c_mode, found, has_executor| {
-        if name == "perl" && c_mode == CMode::Built { Route::Deferred } else { route(name, args, c_mode, found, has_executor) }
+        if name == "perl" && c_mode == CMode::Built {
+            Route::Deferred
+        } else {
+            route(name, args, c_mode, found, has_executor)
+        }
     });
     assert_eq!(planted, Err("deferred"), "the planted router (perl deferred in a build) is caught");
 
@@ -300,7 +410,11 @@ fn a_script_spawning_perl_with_the_sandbox_off_is_refused_by_name() {
         Ok(()) => panic!("perl ran with the sandbox off"),
         Err(stop) => stop,
     };
-    assert!(stop.0.contains("`perl x.pl`") && stop.0.contains("D92") && stop.0.contains("D94"), "{}", stop.0);
+    assert!(
+        stop.0.contains("`perl x.pl`") && stop.0.contains("D92") && stop.0.contains("D94"),
+        "{}",
+        stop.0
+    );
     let Some(refusal) = sandbox.refused.clone() else { panic!("no refusal kept: {}", stop.0) };
     assert!(
         matches!(&refusal, Refusal::Spawn(SpawnRefusal::NoSandbox { program, why: NoSandbox::OwnerHasNotAllowed, .. }) if program == "perl"),
@@ -321,13 +435,15 @@ impl Executor for Model {
         "model"
     }
 
-    fn answer(&self, request: &SpawnRequest, files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> {
+    fn answer(
+        &self,
+        request: &SpawnRequest,
+        files: &dyn Files,
+    ) -> Result<SpawnAnswer, SpawnRefused> {
         *self.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(request.key());
-        let refused = |what: &str| {
-            SpawnRefused::Refused {
-                program: String::from("perl"),
-                what: String::from(what),
-            }
+        let refused = |what: &str| SpawnRefused::Refused {
+            program: String::from("perl"),
+            what: String::from(what),
         };
         // The script the tool runs is read through the request's grant.
         if files.bytes("/workspace/gen.pl").is_none() {
@@ -352,13 +468,19 @@ fn a_model_executor_answers_and_its_files_land_in_out_dir() {
     let model = Arc::new(Model { seen: Mutex::new(None) });
     let setting = SpawnSetting {
         hvbox_allowed: true,
-        tools: vec![PinnedTool { name: "perl".to_owned(), digest: [7; 32], guest_path: "/usr/bin/perl".to_owned() }],
+        tools: vec![PinnedTool {
+            name: "perl".to_owned(),
+            digest: [7; 32],
+            guest_path: "/usr/bin/perl".to_owned(),
+        }],
         userland: Some(ContentId([9; 32])),
         pins: None,
     };
-    let spawner: Arc<dyn Executor + Send + Sync> = Arc::clone(&model) as Arc<dyn Executor + Send + Sync>;
+    let spawner: Arc<dyn Executor + Send + Sync> =
+        Arc::clone(&model) as Arc<dyn Executor + Send + Sync>;
     let mut sandbox = ScriptSandbox::new(script(CMode::Built, Some(spawner), setting));
-    if let Err(stop) = sandbox.spawn(&shim(&["perl", "gen.pl"], false, &[], Some("."), b"", [0, 2])) {
+    if let Err(stop) = sandbox.spawn(&shim(&["perl", "gen.pl"], false, &[], Some("."), b"", [0, 2]))
+    {
         panic!("the model's spawn stopped: {}", stop.0);
     }
     assert_eq!(&sandbox.reply[..4], &0i32.to_le_bytes(), "exit 0");
@@ -367,10 +489,19 @@ fn a_model_executor_answers_and_its_files_land_in_out_dir() {
         Ok(None) => panic!("OUT_DIR holds no x.S after the spawn"),
         Err(stop) => panic!("reading x.S stopped: {}", stop.0),
     }
-    assert!(sandbox.stdout.windows(26).any(|w| w == b"cargo:rustc-cfg=from_child"), "the child's inherited stdout is the script's");
-    let Some(key) = *model.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) else { panic!("the model was not asked") };
+    assert!(
+        sandbox.stdout.windows(26).any(|w| w == b"cargo:rustc-cfg=from_child"),
+        "the child's inherited stdout is the script's"
+    );
+    let Some(key) = *model.seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) else {
+        panic!("the model was not asked")
+    };
     let subject = format!("spawn:{}", const_hex::display(&key.0));
-    assert!(sandbox.reads.iter().any(|read: &Read| read.subject == subject && read.digest.is_some()), "the read list holds {subject}: {:?}", sandbox.reads);
+    assert!(
+        sandbox.reads.iter().any(|read: &Read| read.subject == subject && read.digest.is_some()),
+        "the read list holds {subject}: {:?}",
+        sandbox.reads
+    );
 }
 
 /// An executor that counts the calls it answers.
@@ -383,16 +514,20 @@ impl Executor for Counting<'_> {
         "counting"
     }
 
-    fn answer(&self, _request: &SpawnRequest, _files: &dyn Files) -> Result<SpawnAnswer, SpawnRefused> {
+    fn answer(
+        &self,
+        _request: &SpawnRequest,
+        _files: &dyn Files,
+    ) -> Result<SpawnAnswer, SpawnRefused> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         let mut stdout = Vec::new();
         stdout.extend_from_slice(b"23.1.4\n");
-        SpawnAnswer::new(Status::Code(0), stdout, Vec::new(), Vec::new(), Vec::new()).map_err(|why| {
-            SpawnRefused::Refused {
+        SpawnAnswer::new(Status::Code(0), stdout, Vec::new(), Vec::new(), Vec::new()).map_err(
+            |why| SpawnRefused::Refused {
                 program: String::from("cc"),
                 what: String::from(&format!("the counting answer: {:?}", why)),
-            }
-        })
+            },
+        )
     }
 }
 
@@ -407,14 +542,15 @@ impl Files for NoFiles {
 /// Rule 77: the second spawn of one request is the record's, the executor asked once.
 #[test]
 fn recorded_answers_a_second_time_without_the_inner_executor() {
-    let store = std::env::temp_dir().join(format!("blaze-spawn-records-test-{}", std::process::id()));
+    let store =
+        std::env::temp_dir().join(format!("blaze-spawn-records-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
     std::fs::create_dir_all(&store).required("a temporary folder");
     let records = DirStore::build_scripts(&store);
     let calls = AtomicU32::new(0);
     let recorded = Recorded { inner: Counting { calls: &calls }, records: &records };
     let bytes = {
-        let text = |value: &str| { String::from(value) };
+        let text = |value: &str| String::from(value);
         let request = SpawnRequest::new(
             ContentId([1; 32]),
             Personality::Xnu,
@@ -433,14 +569,19 @@ fn recorded_answers_a_second_time_without_the_inner_executor() {
         .unwrap_or_else(|why| panic!("the request: {:?}", why));
         let mut bytes = [Vec::new(), Vec::new()];
         for held in &mut bytes {
-            let answer = recorded.answer(&request, &NoFiles).unwrap_or_else(|why| panic!("{}", why));
+            let answer =
+                recorded.answer(&request, &NoFiles).unwrap_or_else(|why| panic!("{}", why));
             let mut encoded = Vec::new();
             answer.encode(&mut encoded);
             held.extend_from_slice(encoded.as_slice());
         }
         bytes
     };
-    assert_eq!(calls.load(Ordering::Relaxed), 1, "the inner executor answered once for two spawns of one key");
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        1,
+        "the inner executor answered once for two spawns of one key"
+    );
     assert_eq!(bytes[0], bytes[1], "the record answers with the first answer's bytes");
     let _ = std::fs::remove_dir_all(&store);
 }
@@ -478,7 +619,13 @@ fn defer(sandbox: &mut ScriptSandbox, argv: &[&str]) {
 fn record_of(sandbox: &ScriptSandbox) -> Vec<u8> {
     let mut outputs = blaze_build_script::Outputs::new_in("/out");
     for (name, bytes) in sandbox.out_files() {
-        outputs.add_file(name, bytes, blaze_build_script::outputs::FileLimits { bytes: 1 << 20, files: 16 }).required("a file of OUT_DIR");
+        outputs
+            .add_file(
+                name,
+                bytes,
+                blaze_build_script::outputs::FileLimits { bytes: 1 << 20, files: 16 },
+            )
+            .required("a file of OUT_DIR");
     }
     crate::script::c_inputs(sandbox, &mut outputs);
     let mut bytes = Vec::new();
@@ -496,11 +643,20 @@ fn a_deferred_compile_keeps_a_source_the_script_deleted() {
     defer(&mut sandbox, &["cc", "-o", "/out/gone.o", "-c", "/out/gone.c"]);
     put(&mut sandbox, "gone.c", None);
     let record = { record_of(&sandbox) };
-    let outputs = blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
+    let outputs =
+        blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs.c_request_states().collect::<Vec<_>>(), [0]);
-    let laid = blaze_build_script::c_tasks::laid_state(&outputs, 0).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(laid.as_slice(), [("gone.c", Some(X_A))], "the compile's state holds the source as written");
-    assert!(outputs.file("gone.c").is_none(), "CONTROL: the record's OUT_DIR holds no gone.c: reading it at run time finds nothing");
+    let laid =
+        blaze_build_script::c_tasks::laid_state(&outputs, 0).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        laid.as_slice(),
+        [("gone.c", Some(X_A))],
+        "the compile's state holds the source as written"
+    );
+    assert!(
+        outputs.file("gone.c").is_none(),
+        "CONTROL: the record's OUT_DIR holds no gone.c: reading it at run time finds nothing"
+    );
 }
 
 /// (capture b) The script writes `x.c` = A, defers, rewrites `x.c` = B, defers again, then
@@ -517,16 +673,29 @@ fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
     defer(&mut sandbox, &["cc", "-o", "/out/x2.o", "-c", "/out/x.c"]);
     defer(&mut sandbox, &["ar", "cqD", "/out/libx.a", "/out/x1.o", "/out/x2.o"]);
     let record = { record_of(&sandbox) };
-    let outputs = blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
+    let outputs =
+        blaze_build_script::outputs::OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(outputs.c_request_states().collect::<Vec<_>>(), [0, 1, 1]);
     assert_eq!(outputs.c_state_count(), 2);
     let snaps = |state| outputs.c_state(state).required("the state").collect::<Vec<_>>();
     let a = blaze_build_script::outputs::snap_digest(X_A);
     assert_eq!(snaps(0), [("x.c", blaze_build_script::outputs::Snap::Held(a))]);
-    assert_eq!(snaps(1), [("x.c", blaze_build_script::outputs::Snap::Final)], "B is the final file, not held twice");
-    let lay = |state| blaze_build_script::c_tasks::laid_state(&outputs, state).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!((lay(0).as_slice(), lay(1).as_slice()), ([("x.c", Some(X_A))].as_slice(), [("x.c", Some(X_B))].as_slice()));
-    assert!(outputs.c_held(&blaze_build_script::outputs::snap_digest(X_B)).is_none(), "B's bytes are only the file's");
+    assert_eq!(
+        snaps(1),
+        [("x.c", blaze_build_script::outputs::Snap::Final)],
+        "B is the final file, not held twice"
+    );
+    let lay = |state| {
+        blaze_build_script::c_tasks::laid_state(&outputs, state).unwrap_or_else(|e| panic!("{e}"))
+    };
+    assert_eq!(
+        (lay(0).as_slice(), lay(1).as_slice()),
+        ([("x.c", Some(X_A))].as_slice(), [("x.c", Some(X_B))].as_slice())
+    );
+    assert!(
+        outputs.c_held(&blaze_build_script::outputs::snap_digest(X_B)).is_none(),
+        "B's bytes are only the file's"
+    );
     let last = match outputs.file("x.c") {
         Some(blaze_build_script::outputs::OutFileRef::Inline(bytes)) => bytes,
         other => panic!("x.c: {other:?}"),
@@ -536,8 +705,8 @@ fn a_deferred_compile_keeps_each_version_of_a_rewritten_source() {
 
 #[test]
 fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
-    let relative = |cwd: &str, base: &str| { guest_dir_under_rel(cwd, base) };
-    let classify = |cwd: &str, mount: &str, out_dir: &str| { classify_probe_cwd(cwd, mount, out_dir) };
+    let relative = |cwd: &str, base: &str| guest_dir_under_rel(cwd, base);
+    let classify = |cwd: &str, mount: &str, out_dir: &str| classify_probe_cwd(cwd, mount, out_dir);
     let mount = "/package";
     let out_dir = "/target/debug/build/aws-lc-sys-0123456789abcdef/out";
 
@@ -574,7 +743,10 @@ fn compiler_probe_cwd_validation_accepts_out_dir_subdirs_and_rejects_escapes() {
         "/target/debug/build/aws-lc-sys-0123456789abcdef/out/.",
         "/target/debug/build/aws-lc-sys-0123456789abcdef/out//",
     ] {
-        assert!(relative(ok_same, out_dir).is_none(), "guest_dir_under_rel must not treat `{ok_same}` as strict subdir");
+        assert!(
+            relative(ok_same, out_dir).is_none(),
+            "guest_dir_under_rel must not treat `{ok_same}` as strict subdir"
+        );
         assert!(
             matches!(classify(ok_same, mount, out_dir), ProbeCwd::MountOrOutDir),
             "classify_probe_cwd must accept `{ok_same}`"
@@ -640,19 +812,17 @@ fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
             input_bytes: &mut dyn FnMut(&str) -> Option<&'b [u8]>,
         ) -> Result<ProbeAnswer, String> {
             assert_eq!(probe.input_rels.len(), 1, "expected one probe input file");
-            let bytes = input_bytes(probe.input_rels[0].1.as_str()).required("probe input staged in OUT_DIR");
+            let bytes = input_bytes(probe.input_rels[0].1.as_str())
+                .required("probe input staged in OUT_DIR");
             assert_eq!(bytes, b"int main(void) { return 0; }\n");
-            Ok(ProbeAnswer {
-                code: 0,
-                stdout: String::new(),
-                stderr: String::new(),
-            })
+            Ok(ProbeAnswer { code: 0, stdout: String::new(), stderr: String::new() })
         }
     }
 
     let out_dir = "/target/debug/build/aws-lc-sys-0123456789abcdef/out";
     let host = "x86_64-unknown-linux-gnu";
-    let clang_pin = blaze_build_script::toolchain::clang_pin(blaze_pins::CLANG_JSON, host).required("linux x64 clang pin");
+    let clang_pin = blaze_build_script::toolchain::clang_pin(blaze_pins::CLANG_JSON, host)
+        .required("linux x64 clang pin");
     let answerer: OwnArc<dyn ProbeAnswerer + Send + Sync> = OwnArc::new(StubProbeAnswerer);
     let records: OwnArc<dyn CProbeStore> = OwnArc::new(MemCProbeStore::new());
     let c_probes = CProbeSetting::Ready(CScriptProbes {
@@ -692,10 +862,34 @@ fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
 
     // Existing subdirectories (`Some(None)` in `sandbox.out`), `mount`, and `out_dir` are accepted.
     for (cwd, dirs, obj, src, rel) in [
-        (format!("{out_dir}/out-c11"), &["out-c11"][..], &out_obj, &out_src, "out-c11/flag_check.c"),
-        (format!("{out_dir}/out-c11/"), &["out-c11"][..], &out_obj, &out_src, "out-c11/flag_check.c"),
-        (format!("{out_dir}//./out-c11/."), &["out-c11"][..], &out_obj, &out_src, "out-c11/flag_check.c"),
-        (format!("{out_dir}/a/b/"), &["a", "a/b"][..], &nested_obj, &nested_src, "a/b/flag_check.c"),
+        (
+            format!("{out_dir}/out-c11"),
+            &["out-c11"][..],
+            &out_obj,
+            &out_src,
+            "out-c11/flag_check.c",
+        ),
+        (
+            format!("{out_dir}/out-c11/"),
+            &["out-c11"][..],
+            &out_obj,
+            &out_src,
+            "out-c11/flag_check.c",
+        ),
+        (
+            format!("{out_dir}//./out-c11/."),
+            &["out-c11"][..],
+            &out_obj,
+            &out_src,
+            "out-c11/flag_check.c",
+        ),
+        (
+            format!("{out_dir}/a/b/"),
+            &["a", "a/b"][..],
+            &nested_obj,
+            &nested_src,
+            "a/b/flag_check.c",
+        ),
         ("/workspace".to_owned(), &["out-c11"][..], &out_obj, &out_src, "out-c11/flag_check.c"),
         (out_dir.to_owned(), &["out-c11"][..], &out_obj, &out_src, "out-c11/flag_check.c"),
     ] {
@@ -704,7 +898,14 @@ fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
             sandbox.out.edit().insert((*dir).to_owned(), None);
         }
         put(&mut sandbox, rel, Some(src_bytes));
-        let req = shim(&["cc", "-c", "-o", obj.as_str(), src.as_str()], false, &[], Some(cwd.as_str()), b"", [2, 2]);
+        let req = shim(
+            &["cc", "-c", "-o", obj.as_str(), src.as_str()],
+            false,
+            &[],
+            Some(cwd.as_str()),
+            b"",
+            [2, 2],
+        );
         if let Err(stop) = sandbox.spawn(&req) {
             panic!("expected probe with cwd `{cwd}` to succeed, stopped with: {}", stop.0);
         }
@@ -726,7 +927,14 @@ fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
         let mut sandbox = ScriptSandbox::new(Arc::clone(&script));
         sandbox.out.edit().insert("out-c11".to_owned(), None);
         put(&mut sandbox, "out-c11/flag_check.c", Some(src_bytes));
-        let req = shim(&["cc", "-c", "-o", out_obj.as_str(), out_src.as_str()], false, &[], Some(bad_cwd.as_str()), b"", [2, 2]);
+        let req = shim(
+            &["cc", "-c", "-o", out_obj.as_str(), out_src.as_str()],
+            false,
+            &[],
+            Some(bad_cwd.as_str()),
+            b"",
+            [2, 2],
+        );
         let Err(stop) = sandbox.spawn(&req) else {
             panic!("probe with disallowed cwd `{bad_cwd}` must be refused");
         };
@@ -744,7 +952,14 @@ fn spawn_probe_accepts_out_dir_subdir_and_refuses_escapes() {
         let mut sandbox = ScriptSandbox::new(Arc::clone(&script));
         put(&mut sandbox, "out-c11/flag_check.c", Some(src_bytes));
         let cwd = format!("{out_dir}/out-c11");
-        let req = shim(&["cc", "-c", "-o", out_obj.as_str(), out_src.as_str()], false, &[], Some(cwd.as_str()), b"", [2, 2]);
+        let req = shim(
+            &["cc", "-c", "-o", out_obj.as_str(), out_src.as_str()],
+            false,
+            &[],
+            Some(cwd.as_str()),
+            b"",
+            [2, 2],
+        );
         let Err(stop) = sandbox.spawn(&req) else {
             panic!("probe with uncreated directory `{cwd}` must be refused");
         };

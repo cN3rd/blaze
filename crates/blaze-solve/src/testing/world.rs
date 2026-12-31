@@ -3,10 +3,10 @@
 //! case's goals into the arena.
 
 use alloc::collections::BTreeMap;
-use std::collections::{HashMap, HashSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use std::collections::{HashMap, HashSet};
 
 use alloc::vec as cap;
 
@@ -14,8 +14,8 @@ use super::parse::{BoundA, CaseError, DeclA, Lt, ParamA, Parsed, PredA, TyA};
 use crate::assembly::Clause;
 use crate::error::SolveError;
 use crate::facts::{
-    AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags, ImplHeader, ImplPolarity, ImplSet,
-    Missing, OpaqueDef, Portable, Seal, TraitDef, TraitFlags,
+    AdtDef, AdtFlags, AssocDef, AssocKind, AssocTy, Facts, Fetch, FnSigDef, ImplAssoc, ImplFlags,
+    ImplHeader, ImplPolarity, ImplSet, Missing, OpaqueDef, Portable, Seal, TraitDef, TraitFlags,
 };
 use crate::prefilter::{self, Columns};
 use crate::term::{AliasKind, Def, Lang, List, Polarity, Pred, Rigid, Shape, Ty, TyKind, VarKind};
@@ -239,7 +239,13 @@ impl Names {
         Err(err(line, format!("no item `{name}` in `{trait_}` or its supertraits")))
     }
 
-    pub(super) fn ty<'a, S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, t: &'a TyA) -> Parsed<Ty> {
+    pub(super) fn ty<'a, S: Sink>(
+        &self,
+        s: &mut S,
+        sc: ScopeLookup<'_>,
+        line: u32,
+        t: &'a TyA,
+    ) -> Parsed<Ty> {
         enum Work<'a> {
             Eval(&'a TyA),
             EvalConstVar(&'a str),
@@ -251,9 +257,22 @@ impl Names {
             Adt(Def, usize),
             FnPtr(usize),
             FnDef(Def, usize),
-            Closure { n: u64, ups_tuple_len: Option<usize> },
-            Dyn { bounds: &'a [BoundA], lt: &'a Lt },
-            Proj { item: Def, kind: AssocKind, generics: u32, total_args: usize, own_len: usize, rigid: bool },
+            Closure {
+                n: u64,
+                ups_tuple_len: Option<usize>,
+            },
+            Dyn {
+                bounds: &'a [BoundA],
+                lt: &'a Lt,
+            },
+            Proj {
+                item: Def,
+                kind: AssocKind,
+                generics: u32,
+                total_args: usize,
+                own_len: usize,
+                rigid: bool,
+            },
             Opaque(Def, bool, usize),
         }
         let e = |x: SolveError| solve_err(line, x);
@@ -261,14 +280,15 @@ impl Names {
         let mut wp = 0usize;
         let mut vals = [Ty::NONE; 256];
         let mut vp = 0usize;
-        let push_w = |work: &mut [Option<Work<'a>>; 256], wp: &mut usize, w: Work<'a>| -> Parsed<()> {
-            let Some(slot) = work.get_mut(*wp) else {
-                return Err(err(line, "type lowering stack overflow"));
+        let push_w =
+            |work: &mut [Option<Work<'a>>; 256], wp: &mut usize, w: Work<'a>| -> Parsed<()> {
+                let Some(slot) = work.get_mut(*wp) else {
+                    return Err(err(line, "type lowering stack overflow"));
+                };
+                *slot = Some(w);
+                *wp += 1;
+                Ok(())
             };
-            *slot = Some(w);
-            *wp += 1;
-            Ok(())
-        };
         let push_v = |vals: &mut [Ty; 256], vp: &mut usize, v: Ty| -> Parsed<()> {
             let Some(slot) = vals.get_mut(*vp) else {
                 return Err(err(line, "type lowering value stack overflow"));
@@ -278,11 +298,16 @@ impl Names {
             Ok(())
         };
         let pop_v = |vals: &[Ty; 256], vp: &mut usize| -> Parsed<Ty> {
-            *vp = vp.checked_sub(1).ok_or_else(|| err(line, "type lowering value stack underflow"))?;
-            vals.get(*vp).copied().ok_or_else(|| err(line, "type lowering value stack out of bounds"))
+            *vp = vp
+                .checked_sub(1)
+                .ok_or_else(|| err(line, "type lowering value stack underflow"))?;
+            vals.get(*vp)
+                .copied()
+                .ok_or_else(|| err(line, "type lowering value stack out of bounds"))
         };
         fn slice_v(line: u32, vals: &[Ty; 256], start: usize, len: usize) -> Parsed<&[Ty]> {
-            let end = start.checked_add(len).ok_or_else(|| err(line, "type lowering slice overflow"))?;
+            let end =
+                start.checked_add(len).ok_or_else(|| err(line, "type lowering slice overflow"))?;
             vals.get(start..end).ok_or_else(|| err(line, "type lowering slice out of bounds"))
         }
         push_w(&mut work, &mut wp, Work::Eval(t))?;
@@ -301,15 +326,26 @@ impl Names {
                     TyA::Bool => push_v(&mut vals, &mut vp, s.node(TyKind::Bool).map_err(e)?)?,
                     TyA::Char => push_v(&mut vals, &mut vp, s.node(TyKind::Char).map_err(e)?)?,
                     TyA::Int(i) => push_v(&mut vals, &mut vp, s.node(TyKind::Int(*i)).map_err(e)?)?,
-                    TyA::Uint(u) => push_v(&mut vals, &mut vp, s.node(TyKind::Uint(*u)).map_err(e)?)?,
-                    TyA::Float(f) => push_v(&mut vals, &mut vp, s.node(TyKind::Float(*f)).map_err(e)?)?,
+                    TyA::Uint(u) => {
+                        push_v(&mut vals, &mut vp, s.node(TyKind::Uint(*u)).map_err(e)?)?
+                    }
+                    TyA::Float(f) => {
+                        push_v(&mut vals, &mut vp, s.node(TyKind::Float(*f)).map_err(e)?)?
+                    }
                     TyA::Str => push_v(&mut vals, &mut vp, s.node(TyKind::Str).map_err(e)?)?,
                     TyA::Never => push_v(&mut vals, &mut vp, s.node(TyKind::Never).map_err(e)?)?,
                     TyA::Error => push_v(&mut vals, &mut vp, s.node(TyKind::Error).map_err(e)?)?,
                     TyA::Const(n) | TyA::Kind(n) => {
-                        push_v(&mut vals, &mut vp, s.node(TyKind::ConstValue(crate::term::ValTy::USIZE, u128::from(*n))).map_err(e)?)?;
+                        push_v(
+                            &mut vals,
+                            &mut vp,
+                            s.node(TyKind::ConstValue(crate::term::ValTy::USIZE, u128::from(*n)))
+                                .map_err(e)?,
+                        )?;
                     }
-                    TyA::Placeholder(i) => push_v(&mut vals, &mut vp, s.node(TyKind::Placeholder(1, *i)).map_err(e)?)?,
+                    TyA::Placeholder(i) => {
+                        push_v(&mut vals, &mut vp, s.node(TyKind::Placeholder(1, *i)).map_err(e)?)?
+                    }
                     TyA::Region(lt) => push_v(&mut vals, &mut vp, self.region(s, line, lt)?)?,
                     TyA::Tuple(xs) => {
                         push_w(&mut work, &mut wp, Work::Tuple(xs.len()))?;
@@ -337,12 +373,20 @@ impl Names {
                     TyA::Path(name, args) => {
                         if args.is_empty() {
                             if let Some(&i) = sc.bound.and_then(|bound| bound.get(name.as_str())) {
-                                let idx = u32::try_from(i).map_err(|cause| err(line, format!("bound index overflow: {i}: {cause}")))?;
-                                push_v(&mut vals, &mut vp, s.node(TyKind::Bound(0, idx)).map_err(e)?)?;
+                                let idx = u32::try_from(i).map_err(|cause| {
+                                    err(line, format!("bound index overflow: {i}: {cause}"))
+                                })?;
+                                push_v(
+                                    &mut vals,
+                                    &mut vp,
+                                    s.node(TyKind::Bound(0, idx)).map_err(e)?,
+                                )?;
                                 continue;
                             }
                             if let Some(&i) = sc.params.get(name.as_str()) {
-                                let idx = u32::try_from(i).map_err(|cause| err(line, format!("param index overflow: {i}: {cause}")))?;
+                                let idx = u32::try_from(i).map_err(|cause| {
+                                    err(line, format!("param index overflow: {i}: {cause}"))
+                                })?;
                                 push_v(&mut vals, &mut vp, s.node(TyKind::Param(idx)).map_err(e)?)?;
                                 continue;
                             }
@@ -366,7 +410,10 @@ impl Names {
                         }
                     }
                     TyA::FnItem(name, args) => {
-                        let d = *self.fns.get(name).ok_or_else(|| err(line, format!("no fn `{name}`")))?;
+                        let d = *self
+                            .fns
+                            .get(name)
+                            .ok_or_else(|| err(line, format!("no fn `{name}`")))?;
                         push_w(&mut work, &mut wp, Work::FnDef(d, args.len()))?;
                         for a in args.iter().rev() {
                             push_w(&mut work, &mut wp, Work::Eval(a))?;
@@ -374,23 +421,38 @@ impl Names {
                     }
                     TyA::Closure(n, kind, sig, ups) => {
                         if let TyA::Tuple(xs) = &**ups {
-                            push_w(&mut work, &mut wp, Work::Closure { n: *n, ups_tuple_len: Some(xs.len()) })?;
+                            push_w(
+                                &mut work,
+                                &mut wp,
+                                Work::Closure { n: *n, ups_tuple_len: Some(xs.len()) },
+                            )?;
                             for x in xs.iter().rev() {
                                 push_w(&mut work, &mut wp, Work::Eval(x))?;
                             }
                         } else {
-                            push_w(&mut work, &mut wp, Work::Closure { n: *n, ups_tuple_len: None })?;
+                            push_w(
+                                &mut work,
+                                &mut wp,
+                                Work::Closure { n: *n, ups_tuple_len: None },
+                            )?;
                             push_w(&mut work, &mut wp, Work::Eval(ups))?;
                         }
                         push_w(&mut work, &mut wp, Work::Eval(sig))?;
-                        let kind = if let TyA::Var(v) = &**kind { Work::EvalConstVar(v) } else { Work::Eval(kind) };
+                        let kind = if let TyA::Var(v) = &**kind {
+                            Work::EvalConstVar(v)
+                        } else {
+                            Work::Eval(kind)
+                        };
                         push_w(&mut work, &mut wp, kind)?;
                     }
                     TyA::Dyn(bounds, lt) => {
                         push_w(&mut work, &mut wp, Work::Dyn { bounds, lt })?;
                         for b in bounds.iter().rev() {
                             if !b.assoc_bounds.is_empty() {
-                                return Err(err(line, "an associated item constraint with bounds in a `dyn` type"));
+                                return Err(err(
+                                    line,
+                                    "an associated item constraint with bounds in a `dyn` type",
+                                ));
                             }
                             let tn = self.trait_(line, &b.trait_)?;
                             if tn.auto {
@@ -409,7 +471,14 @@ impl Names {
                         push_w(
                             &mut work,
                             &mut wp,
-                            Work::Proj { item, kind, generics, total_args: 1 + args.len(), own_len: own.len(), rigid: *rigid },
+                            Work::Proj {
+                                item,
+                                kind,
+                                generics,
+                                total_args: 1 + args.len(),
+                                own_len: own.len(),
+                                rigid: *rigid,
+                            },
                         )?;
                         for a in own.iter().rev() {
                             push_w(&mut work, &mut wp, Work::Eval(a))?;
@@ -420,7 +489,10 @@ impl Names {
                         push_w(&mut work, &mut wp, Work::Eval(self_ty))?;
                     }
                     TyA::Opaque(name, args, rigid) => {
-                        let d = *self.opaques.get(name).ok_or_else(|| err(line, format!("no opaque `{name}`")))?;
+                        let d = *self
+                            .opaques
+                            .get(name)
+                            .ok_or_else(|| err(line, format!("no opaque `{name}`")))?;
                         push_w(&mut work, &mut wp, Work::Opaque(d, *rigid, args.len()))?;
                         for a in args.iter().rev() {
                             push_w(&mut work, &mut wp, Work::Eval(a))?;
@@ -428,8 +500,16 @@ impl Names {
                     }
                     TyA::Var(name) => {
                         let kind = match name.as_bytes() {
-                            [b'i', rest @ ..] if !rest.is_empty() && rest.iter().all(u8::is_ascii_digit) => VarKind::Int,
-                            [b'f', rest @ ..] if !rest.is_empty() && rest.iter().all(u8::is_ascii_digit) => VarKind::Float,
+                            [b'i', rest @ ..]
+                                if !rest.is_empty() && rest.iter().all(u8::is_ascii_digit) =>
+                            {
+                                VarKind::Int
+                            }
+                            [b'f', rest @ ..]
+                                if !rest.is_empty() && rest.iter().all(u8::is_ascii_digit) =>
+                            {
+                                VarKind::Float
+                            }
                             _ => VarKind::Ty,
                         };
                         let ty = s
@@ -470,7 +550,11 @@ impl Names {
                 Work::FnPtr(n) => {
                     vp = vp.saturating_sub(n);
                     let l = s.list(slice_v(line, &vals, vp, n)?).map_err(e)?;
-                    push_v(&mut vals, &mut vp, s.node(TyKind::FnPtr(l, crate::term::FnPtrHeader::RUST)).map_err(e)?)?;
+                    push_v(
+                        &mut vals,
+                        &mut vp,
+                        s.node(TyKind::FnPtr(l, crate::term::FnPtrHeader::RUST)).map_err(e)?,
+                    )?;
                 }
                 Work::FnDef(d, n) => {
                     vp = vp.saturating_sub(n);
@@ -493,7 +577,11 @@ impl Names {
                     let sig = pop_v(&vals, &mut vp)?;
                     let k = pop_v(&vals, &mut vp)?;
                     let l = s.list(&[k, sig, ups]).map_err(e)?;
-                    push_v(&mut vals, &mut vp, s.node(TyKind::Closure(def_of("closure", &n.to_string()), l)).map_err(e)?)?;
+                    push_v(
+                        &mut vals,
+                        &mut vp,
+                        s.node(TyKind::Closure(def_of("closure", &n.to_string()), l)).map_err(e)?,
+                    )?;
                 }
                 Work::Dyn { bounds, lt } => {
                     let mut total = 0usize;
@@ -514,12 +602,16 @@ impl Names {
                             autos.push((tn.def, s.node(TyKind::ExAuto(tn.def)).map_err(e)?));
                             continue;
                         }
-                        let args = s.list(slice_v(line, &vals, cursor, b.args.len())?).map_err(e)?;
+                        let args =
+                            s.list(slice_v(line, &vals, cursor, b.args.len())?).map_err(e)?;
                         cursor += b.args.len();
                         principal.push(s.node(TyKind::ExTrait(tn.def, args)).map_err(e)?);
                         for (name, _) in &b.assoc {
                             let (item, _, _) = self.item(line, &b.trait_, name)?;
-                            let v = vals.get(cursor).copied().ok_or_else(|| err(line, "dyn value stack out of bounds"))?;
+                            let v = vals
+                                .get(cursor)
+                                .copied()
+                                .ok_or_else(|| err(line, "dyn value stack out of bounds"))?;
                             cursor += 1;
                             projs.push((item, s.node(TyKind::ExProj(item, args, v)).map_err(e)?));
                         }
@@ -549,15 +641,41 @@ impl Names {
                         return Err(err(line, "too many projection arguments"));
                     };
                     own_dst.copy_from_slice(slice_v(line, &vals, vp + total_args, own_len)?);
-                    let all_slice = buf.get(..keep + own_len).ok_or_else(|| err(line, "too many projection arguments"))?;
+                    let all_slice = buf
+                        .get(..keep + own_len)
+                        .ok_or_else(|| err(line, "too many projection arguments"))?;
                     let l = s.list(all_slice).map_err(e)?;
-                    let ak = if kind == AssocKind::Const { AliasKind::Const } else { AliasKind::Projection };
-                    push_v(&mut vals, &mut vp, s.node(TyKind::Alias(if rigid { Rigid::Yes } else { Rigid::No }, ak, item, l)).map_err(e)?)?;
+                    let ak = if kind == AssocKind::Const {
+                        AliasKind::Const
+                    } else {
+                        AliasKind::Projection
+                    };
+                    push_v(
+                        &mut vals,
+                        &mut vp,
+                        s.node(TyKind::Alias(
+                            if rigid { Rigid::Yes } else { Rigid::No },
+                            ak,
+                            item,
+                            l,
+                        ))
+                        .map_err(e)?,
+                    )?;
                 }
                 Work::Opaque(d, rigid, n) => {
                     vp = vp.saturating_sub(n);
                     let l = s.list(slice_v(line, &vals, vp, n)?).map_err(e)?;
-                    push_v(&mut vals, &mut vp, s.node(TyKind::Alias(if rigid { Rigid::Yes } else { Rigid::No }, AliasKind::Opaque, d, l)).map_err(e)?)?;
+                    push_v(
+                        &mut vals,
+                        &mut vp,
+                        s.node(TyKind::Alias(
+                            if rigid { Rigid::Yes } else { Rigid::No },
+                            AliasKind::Opaque,
+                            d,
+                            l,
+                        ))
+                        .map_err(e)?,
+                    )?;
                 }
             }
         }
@@ -573,7 +691,8 @@ impl Names {
                 let slot = if let Some(&slot) = regions.get(n) {
                     slot
                 } else {
-                    let next = u32::try_from(regions.len()).map_err(|cause| err(line, format!("too many named lifetimes: {cause}")))?;
+                    let next = u32::try_from(regions.len())
+                        .map_err(|cause| err(line, format!("too many named lifetimes: {cause}")))?;
                     regions.insert(n.clone(), next);
                     next
                 };
@@ -583,9 +702,16 @@ impl Names {
         s.node(k).map_err(|x| solve_err(line, x))
     }
 
-
     /// `self_ty: b` as predicates: the trait predicate, then one projection per binding.
-    fn bound<S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, self_ty: Ty, b: &BoundA, out: &mut Vec<Pred>) -> Parsed<()> {
+    fn bound<S: Sink>(
+        &self,
+        s: &mut S,
+        sc: ScopeLookup<'_>,
+        line: u32,
+        self_ty: Ty,
+        b: &BoundA,
+        out: &mut Vec<Pred>,
+    ) -> Parsed<()> {
         let e = |x: SolveError| solve_err(line, x);
         let mut stack = [(self_ty, b); 64];
         let mut sp = 1usize;
@@ -606,9 +732,12 @@ impl Names {
             for (name, val) in &b.assoc {
                 let (item, kind, generics) = self.item(line, &b.trait_, name)?;
                 let g = usize::try_from(generics).unwrap_or(v.len());
-                let slice = v.get(..g).ok_or_else(|| err(line, "assoc generics out of range".to_string()))?;
+                let slice = v
+                    .get(..g)
+                    .ok_or_else(|| err(line, "assoc generics out of range".to_string()))?;
                 let l = s.list(slice).map_err(e)?;
-                let ak = if kind == AssocKind::Const { AliasKind::Const } else { AliasKind::Projection };
+                let ak =
+                    if kind == AssocKind::Const { AliasKind::Const } else { AliasKind::Projection };
                 let alias = s.node(TyKind::Alias(Rigid::No, ak, item, l)).map_err(e)?;
                 let term = self.ty(s, sc, line, val)?;
                 out.push(Pred::Projection { alias, term });
@@ -622,12 +751,18 @@ impl Names {
                     return Err(err(line, format!("`{name}: ..` bounds an associated const")));
                 }
                 let g = usize::try_from(generics).unwrap_or(v.len());
-                let slice = v.get(..g).ok_or_else(|| err(line, "assoc generics out of range".to_string()))?;
+                let slice = v
+                    .get(..g)
+                    .ok_or_else(|| err(line, "assoc generics out of range".to_string()))?;
                 let l = s.list(slice).map_err(e)?;
-                let alias = s.node(TyKind::Alias(Rigid::No, AliasKind::Projection, item, l)).map_err(e)?;
+                let alias =
+                    s.node(TyKind::Alias(Rigid::No, AliasKind::Projection, item, l)).map_err(e)?;
                 for nb in list {
                     let Some(slot) = stack.get_mut(sp) else {
-                        return Err(err(line, "nested associated-type bound depth exceeded".to_string()));
+                        return Err(err(
+                            line,
+                            "nested associated-type bound depth exceeded".to_string(),
+                        ));
                     };
                     *slot = (alias, nb);
                     sp += 1;
@@ -641,22 +776,44 @@ impl Names {
     }
 
     /// A predicate as clauses (a bound with bindings gives several), with its binder count.
-    pub fn pred<S: Sink>(&self, s: &mut S, sc: Scope<'_>, line: u32, p: &PredA, out: &mut Vec<Clause>) -> Parsed<()> {
+    pub fn pred<S: Sink>(
+        &self,
+        s: &mut S,
+        sc: Scope<'_>,
+        line: u32,
+        p: &PredA,
+        out: &mut Vec<Clause>,
+    ) -> Parsed<()> {
         let bound = (!sc.bound.is_empty()).then(|| name_indices(sc.bound));
         let param_indices = name_indices(sc.params);
         let lookup = ScopeLookup { params: &param_indices, bound: bound.as_ref() };
         self.pred_with_lookup(s, lookup, line, p, out)
     }
 
-    pub(super) fn pred_with_lookup<S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, p: &PredA, out: &mut Vec<Clause>) -> Parsed<()> {
+    pub(super) fn pred_with_lookup<S: Sink>(
+        &self,
+        s: &mut S,
+        sc: ScopeLookup<'_>,
+        line: u32,
+        p: &PredA,
+        out: &mut Vec<Clause>,
+    ) -> Parsed<()> {
         let e = |x: SolveError| solve_err(line, x);
         let bound_indices;
         let (sc, bound, p) = match p {
             PredA::ForAll(names, inner) => {
                 bound_indices = name_indices(names);
-                (ScopeLookup { params: sc.params, bound: Some(&bound_indices) }, (names.len() as u32), &**inner)
+                (
+                    ScopeLookup { params: sc.params, bound: Some(&bound_indices) },
+                    (names.len() as u32),
+                    &**inner,
+                )
             }
-            PredA::Bound(..) | PredA::Eq(..) | PredA::Normalizes(..) | PredA::Wf(_) | PredA::Sub(..)
+            PredA::Bound(..)
+            | PredA::Eq(..)
+            | PredA::Normalizes(..)
+            | PredA::Wf(_)
+            | PredA::Sub(..)
             | PredA::Const(..) => (sc, 0, p),
         };
         let mut preds = Vec::new();
@@ -700,7 +857,15 @@ impl Names {
     }
 
     /// The where-clauses of generic parameters: their bounds, and `P: Sized` unless `?Sized`.
-    fn param_clauses<S: Sink>(&self, s: &mut S, sc: ScopeLookup<'_>, line: u32, first: u32, params: &[ParamA], out: &mut Vec<Pred>) -> Parsed<()> {
+    fn param_clauses<S: Sink>(
+        &self,
+        s: &mut S,
+        sc: ScopeLookup<'_>,
+        line: u32,
+        first: u32,
+        params: &[ParamA],
+        out: &mut Vec<Pred>,
+    ) -> Parsed<()> {
         for (i, p) in params.iter().enumerate() {
             let t = s.node(TyKind::Param(first + i as u32)).map_err(|x| solve_err(line, x))?;
             self.sized(s, line, t, &p.bounds, out)?;
@@ -712,7 +877,14 @@ impl Names {
     }
 
     /// `t: Sized` unless `bounds` has `?Sized`.
-    fn sized<S: Sink>(&self, s: &mut S, line: u32, t: Ty, bounds: &[BoundA], out: &mut Vec<Pred>) -> Parsed<()> {
+    fn sized<S: Sink>(
+        &self,
+        s: &mut S,
+        line: u32,
+        t: Ty,
+        bounds: &[BoundA],
+        out: &mut Vec<Pred>,
+    ) -> Parsed<()> {
         if bounds.iter().any(|b| b.maybe) {
             return Ok(());
         }
@@ -723,7 +895,13 @@ impl Names {
     }
 
     /// `P: Sized` for every case parameter (a case's params are a fn's).
-    pub fn case_sized<T: Tys>(&self, s: &mut Arena<'_, T>, line: u32, unsized_: &[bool], out: &mut Vec<Clause>) -> Parsed<()> {
+    pub fn case_sized<T: Tys>(
+        &self,
+        s: &mut Arena<'_, T>,
+        line: u32,
+        unsized_: &[bool],
+        out: &mut Vec<Clause>,
+    ) -> Parsed<()> {
         let mut preds = Vec::new();
         for (i, &u) in unsized_.iter().enumerate() {
             if u {
@@ -826,14 +1004,21 @@ impl World {
                         def,
                         generics: 1 + (params.len() as u32),
                         auto: attrs.auto,
-                        supers: supers.iter().filter(|b| !b.maybe).map(|b| b.trait_.clone()).collect(),
+                        supers: supers
+                            .iter()
+                            .filter(|b| !b.maybe)
+                            .map(|b| b.trait_.clone())
+                            .collect(),
                     };
                     if names.traits.insert(name.clone(), tn).is_some() {
                         return Err(err(line, format!("trait `{name}` declared twice")));
                     }
                     for it in items {
                         let k = if it.is_const { AssocKind::Const } else { AssocKind::Type };
-                        names.assoc.insert((def, it.name.clone()), (def_of("assoc", &format!("{name}::{}", it.name)), k));
+                        names.assoc.insert(
+                            (def, it.name.clone()),
+                            (def_of("assoc", &format!("{name}::{}", it.name)), k),
+                        );
                     }
                 }
                 DeclA::Adt { name, .. } => {
@@ -886,7 +1071,13 @@ impl World {
         Ok(w)
     }
 
-    fn lower_decl(&mut self, line: u32, d: &DeclA, impl_defs: &[Def], impl_i: &mut usize) -> Parsed<()> {
+    fn lower_decl(
+        &mut self,
+        line: u32,
+        d: &DeclA,
+        impl_defs: &[Def],
+        impl_i: &mut usize,
+    ) -> Parsed<()> {
         self.names.regions.get_mut().clear();
         let names = &self.names;
         let t = &mut self.table;
@@ -915,7 +1106,10 @@ impl World {
                     names.pred_with_lookup(t, sc, line, p, &mut cl)?;
                     for c in cl {
                         if c.bound != 0 {
-                            return Err(err(line, "a trait where-clause under `for<..>`".to_string()));
+                            return Err(err(
+                                line,
+                                "a trait where-clause under `for<..>`".to_string(),
+                            ));
                         }
                         wheres.push(c.pred);
                     }
@@ -934,7 +1128,11 @@ impl World {
                         a.push(t.node(TyKind::Param(i)).map_err(e)?);
                     }
                     let al = t.list(&a).map_err(e)?;
-                    let ak = if kind == AssocKind::Const { AliasKind::Const } else { AliasKind::Projection };
+                    let ak = if kind == AssocKind::Const {
+                        AliasKind::Const
+                    } else {
+                        AliasKind::Projection
+                    };
                     let alias = t.node(TyKind::Alias(Rigid::No, ak, idef, al)).map_err(e)?;
                     let start = item_bounds.len() as u32;
                     if kind == AssocKind::Type {
@@ -966,11 +1164,16 @@ impl World {
                         },
                     );
                     if let Some(l) = &it.lang {
-                        let l = lang_of(l).ok_or_else(|| err(line, format!("no lang item `{l}`")))?;
+                        let l =
+                            lang_of(l).ok_or_else(|| err(line, format!("no lang item `{l}`")))?;
                         self.langs.insert(l, idef);
                     }
                 }
-                let mut flags = if attrs.dyn_undecided { TraitFlags::DYN_UNDECIDED } else { TraitFlags::DYN_COMPATIBLE };
+                let mut flags = if attrs.dyn_undecided {
+                    TraitFlags::DYN_UNDECIDED
+                } else {
+                    TraitFlags::DYN_COMPATIBLE
+                };
                 for (on, bit) in [
                     (attrs.auto, TraitFlags::AUTO),
                     (attrs.marker, TraitFlags::MARKER),
@@ -985,7 +1188,9 @@ impl World {
                     }
                 }
                 let lang = match &attrs.lang {
-                    Some(l) => Some(lang_of(l).ok_or_else(|| err(line, format!("no lang item `{l}`")))?),
+                    Some(l) => {
+                        Some(lang_of(l).ok_or_else(|| err(line, format!("no lang item `{l}`")))?)
+                    }
                     None => None,
                 };
                 if let Some(l) = lang {
@@ -1050,7 +1255,9 @@ impl World {
                                 | AdtFlags::NO_AUTO_CLONE
                                 | AdtFlags::NO_AUTO_COPY
                         }
-                        other => return Err(err(line, format!("unknown `no_auto` trait `{other}`"))),
+                        other => {
+                            return Err(err(line, format!("unknown `no_auto` trait `{other}`")));
+                        }
                     };
                 }
                 if let Some(l) = &attrs.lang {
@@ -1081,7 +1288,9 @@ impl World {
                     },
                 );
             }
-            DeclA::Impl { attrs, params, negative, trait_, args, self_ty, wheres, items, .. } => {
+            DeclA::Impl {
+                attrs, params, negative, trait_, args, self_ty, wheres, items, ..
+            } => {
                 let def = impl_defs[*impl_i];
                 *impl_i += 1;
                 let pn: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
@@ -1100,7 +1309,10 @@ impl World {
                     names.pred_with_lookup(t, sc, line, p, &mut cl)?;
                     for c in cl {
                         if c.bound != 0 {
-                            return Err(err(line, "an impl where-clause under `for<..>`".to_string()));
+                            return Err(err(
+                                line,
+                                "an impl where-clause under `for<..>`".to_string(),
+                            ));
                         }
                         wc.push(c.pred);
                     }
@@ -1117,7 +1329,12 @@ impl World {
                     if it.is_default {
                         fl |= ImplFlags::DEFAULT;
                     }
-                    assoc.push(ImplAssoc { trait_item: item, value, own_generics: (it.params.len() as u32), is_default: it.is_default });
+                    assoc.push(ImplAssoc {
+                        trait_item: item,
+                        value,
+                        own_generics: (it.params.len() as u32),
+                        is_default: it.is_default,
+                    });
                 }
                 if attrs.const_ {
                     fl |= ImplFlags::CONST;
@@ -1137,9 +1354,12 @@ impl World {
                 }
                 // Parameter indices are local to their sort. Instantiation
                 // puts these region slots before the type/const slots.
-                let total = pn.len().checked_add(names.regions.borrow().len())
+                let total = pn
+                    .len()
+                    .checked_add(names.regions.borrow().len())
                     .ok_or_else(|| err(line, "too many impl parameters"))?;
-                let generics = u32::try_from(total).map_err(|cause| err(line, format!("impl parameters exceed u32: {cause}")))?;
+                let generics = u32::try_from(total)
+                    .map_err(|cause| err(line, format!("impl parameters exceed u32: {cause}")))?;
                 self.impls.insert(
                     def,
                     ImplRec {
@@ -1175,7 +1395,10 @@ impl World {
                 if !attrs.extern_ {
                     self.local.insert(def);
                 }
-                self.fns.insert(def, FnRec { generics: (pn.len() as u32), io, flags, digest: digest_of(d, def) });
+                self.fns.insert(
+                    def,
+                    FnRec { generics: (pn.len() as u32), io, flags, digest: digest_of(d, def) },
+                );
             }
             DeclA::Opaque { name, params, bounds, hidden } => {
                 let def = names.opaques[name];
@@ -1187,7 +1410,8 @@ impl World {
                     a.push(t.node(TyKind::Param(i)).map_err(e)?);
                 }
                 let al = t.list(&a).map_err(e)?;
-                let self_ty = t.node(TyKind::Alias(Rigid::No, AliasKind::Opaque, def, al)).map_err(e)?;
+                let self_ty =
+                    t.node(TyKind::Alias(Rigid::No, AliasKind::Opaque, def, al)).map_err(e)?;
                 let mut bs = Vec::new();
                 for b in bounds {
                     names.bound(t, sc, line, self_ty, b, &mut bs)?;
@@ -1197,7 +1421,15 @@ impl World {
                     None => None,
                 };
                 self.local.insert(def);
-                self.opaques.insert(def, OpaqueRec { generics: (pn.len() as u32), bounds: bs, hidden, digest: digest_of(d, def) });
+                self.opaques.insert(
+                    def,
+                    OpaqueRec {
+                        generics: (pn.len() as u32),
+                        bounds: bs,
+                        hidden,
+                        digest: digest_of(d, def),
+                    },
+                );
             }
             DeclA::Foreign { attrs, name } => {
                 let def = names.foreign[name];
@@ -1229,8 +1461,15 @@ impl World {
             }
             // Filed as the solver asks (object_shape.rs): an object by its principal.
             let (nodes, lists) = (&self.table.nodes, &self.table.lists);
-            let first = |l: List| if l.len > 0 { Some(nodes[crate::index(lists[crate::index(l.start)].0)]) } else { None };
-            let shape = crate::object_shape::shape_with_principal(kind, first).unwrap_or(Shape::Blanket);
+            let first = |l: List| {
+                if l.len > 0 {
+                    Some(nodes[crate::index(lists[crate::index(l.start)].0)])
+                } else {
+                    None
+                }
+            };
+            let shape =
+                crate::object_shape::shape_with_principal(kind, first).unwrap_or(Shape::Blanket);
             by_trait.entry(i.trait_).or_default().push((d, shape));
         }
         for (tr, impls) in by_trait {
@@ -1256,13 +1495,16 @@ impl World {
             for (s, mut list) in groups {
                 list.extend_from_slice(&blanket);
                 let portable = Portable { nodes: &self.table.nodes, lists: &self.table.lists };
-                let fps: Vec<prefilter::Fingerprint> =
-                    list.iter().map(|d| prefilter::fingerprint_impl(portable, self.impls[d].args)).collect();
-                let digest = prefilter::bucket_digest(list.iter().zip(&fps).map(|(&d, fp)| (d, self.impls[&d].digest, fp)));
-                let mut bucket = Bucket { impls: list, columns: cap::Vec::new(), stride: 0, digest };
-                bucket.stride = {
-                    prefilter::columns_into(&fps, &mut bucket.columns)
-                };
+                let fps: Vec<prefilter::Fingerprint> = list
+                    .iter()
+                    .map(|d| prefilter::fingerprint_impl(portable, self.impls[d].args))
+                    .collect();
+                let digest = prefilter::bucket_digest(
+                    list.iter().zip(&fps).map(|(&d, fp)| (d, self.impls[&d].digest, fp)),
+                );
+                let mut bucket =
+                    Bucket { impls: list, columns: cap::Vec::new(), stride: 0, digest };
+                bucket.stride = { prefilter::columns_into(&fps, &mut bucket.columns) };
                 self.buckets.insert((tr, s), bucket);
             }
         }
@@ -1416,7 +1658,13 @@ impl Facts for World {
     fn fn_sig(&self, _: Seal, d: Def) -> Fetch<FnSigDef<'_>> {
         self.ask();
         let r = self.fns.get(&d).ok_or(Missing)?;
-        Ok(FnSigDef { generics: r.generics, inputs_output: r.io, flags: r.flags, portable: self.portable(), digest: r.digest })
+        Ok(FnSigDef {
+            generics: r.generics,
+            inputs_output: r.io,
+            flags: r.flags,
+            portable: self.portable(),
+            digest: r.digest,
+        })
     }
 
     fn assoc(&self, _: Seal, d: Def) -> Fetch<AssocDef> {
@@ -1427,7 +1675,13 @@ impl Facts for World {
     fn opaque(&self, _: Seal, d: Def) -> Fetch<OpaqueDef<'_>> {
         self.ask();
         let r = self.opaques.get(&d).ok_or(Missing)?;
-        Ok(OpaqueDef { generics: r.generics, bounds: &r.bounds, hidden: r.hidden, portable: self.portable(), digest: r.digest })
+        Ok(OpaqueDef {
+            generics: r.generics,
+            bounds: &r.bounds,
+            hidden: r.hidden,
+            portable: self.portable(),
+            digest: r.digest,
+        })
     }
 
     fn lang(&self, _: Seal, l: Lang) -> Fetch<Option<Def>> {

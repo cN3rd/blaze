@@ -2,19 +2,22 @@
 //! Paths are relative to the backend's root. A read mapping must not overlap an in-place
 //! write or truncation; replace published files by renaming another file over them.
 
-use std::{io, path::{Path, PathBuf}};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 pub use blaze_core::{Boot, Extent, LockMode, NoBoot};
 
-mod executor;
-pub mod fault;
 #[cfg(test)]
 mod every_cut;
+mod executor;
+pub mod fault;
 pub mod standard;
 pub use executor::StorageExecutor;
 pub use executor::StoreIo;
 #[cfg(test)]
-pub use executor::{Faults, FaultIo};
+pub use executor::{FaultIo, Faults};
 pub use fault::{FaultStorage, SECTOR};
 pub use standard::StdStorage;
 
@@ -45,7 +48,9 @@ impl std::fmt::Debug for Lock {
 }
 
 impl PartialEq for Lock {
-    fn eq(&self, other: &Self) -> bool { std::ptr::eq(&*self.0, &*other.0) }
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(&*self.0, &*other.0)
+    }
 }
 impl Eq for Lock {}
 
@@ -71,7 +76,9 @@ impl Map {
 }
 
 impl AsRef<[u8]> for Map {
-    fn as_ref(&self) -> &[u8] { self.bytes() }
+    fn as_ref(&self) -> &[u8] {
+        self.bytes()
+    }
 }
 
 /// One writer of a new, zero-initialized file; dropping it publishes its writes to the
@@ -79,7 +86,9 @@ impl AsRef<[u8]> for Map {
 pub struct MapWrite(MapWriteInner);
 
 impl std::fmt::Debug for MapWrite {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("MapWrite") }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MapWrite")
+    }
 }
 
 enum MapWriteInner {
@@ -106,7 +115,9 @@ impl AsRef<[u8]> for MapWrite {
 }
 
 impl AsMut<[u8]> for MapWrite {
-    fn as_mut(&mut self) -> &mut [u8] { self.bytes_mut() }
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.bytes_mut()
+    }
 }
 
 impl Drop for MapWrite {
@@ -145,7 +156,9 @@ pub trait Storage: Send + Sync {
     fn stat(&self, path: &Path) -> io::Result<Option<FileFacts>>;
     /// Read bytes and inode from one open file; a concurrent replacement must not mix them.
     fn read_identity(&self, path: &Path, len: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> {
-        let Some(facts) = self.stat(path)? else { return Ok(None); };
+        let Some(facts) = self.stat(path)? else {
+            return Ok(None);
+        };
         let mut bytes = vec![0; len];
         let got = self.read_up_to_at(path, 0, &mut bytes)?;
         bytes.truncate(got);
@@ -153,7 +166,10 @@ pub trait Storage: Send + Sync {
     }
 
     fn lock(&self, path: &Path, mode: LockMode) -> io::Result<LockResult>;
-    fn unlock(&self, lock: Lock) -> io::Result<()> { drop(lock); Ok(()) }
+    fn unlock(&self, lock: Lock) -> io::Result<()> {
+        drop(lock);
+        Ok(())
+    }
     fn map(&self, path: &Path, extent: Extent) -> io::Result<Map>;
     fn map_write(&self, path: &Path, len: u64) -> io::Result<MapWrite>;
     fn allocate(&self, path: &Path, len: u64) -> io::Result<()>;
@@ -164,8 +180,12 @@ pub trait Storage: Send + Sync {
         let mut total = 0;
         while !out.is_empty() {
             let read = self.read_at(path, at, out)?;
-            if read == 0 { break; }
-            if read > out.len() { return Err(io::Error::other("read exceeded its buffer")); }
+            if read == 0 {
+                break;
+            }
+            if read > out.len() {
+                return Err(io::Error::other("read exceeded its buffer"));
+            }
             at = at.checked_add(read as u64).ok_or(io::ErrorKind::InvalidInput)?;
             total += read;
             out = &mut out[read..];
@@ -173,18 +193,29 @@ pub trait Storage: Send + Sync {
         Ok(total)
     }
     fn read_exact_at(&self, path: &Path, at: u64, out: &mut [u8]) -> io::Result<()> {
-        if self.read_up_to_at(path, at, out)? == out.len() { Ok(()) }
-        else { Err(io::ErrorKind::UnexpectedEof.into()) }
+        if self.read_up_to_at(path, at, out)? == out.len() {
+            Ok(())
+        } else {
+            Err(io::ErrorKind::UnexpectedEof.into())
+        }
     }
 
     // The existing local-source/driver callers use these names until stage 3.
-    fn read(&self, path: &Path) -> io::Result<Vec<u8>> { self.read_all(path) }
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        self.read_all(path)
+    }
     fn len(&self, path: &Path) -> io::Result<u64> {
         self.stat(path)?.map(|facts| facts.len).ok_or_else(|| missing(path))
     }
-    fn facts(&self, path: &Path) -> io::Result<Option<FileFacts>> { self.stat(path) }
-    fn now_ns(&self) -> u64 { self.wall_ns() }
-    fn supports_direct_mmap(&self) -> bool { false }
+    fn facts(&self, path: &Path) -> io::Result<Option<FileFacts>> {
+        self.stat(path)
+    }
+    fn now_ns(&self) -> u64 {
+        self.wall_ns()
+    }
+    fn supports_direct_mmap(&self) -> bool {
+        false
+    }
     fn create_dir_all(&self, path: &Path) -> io::Result<()>;
     fn try_lock(&self, path: &Path) -> io::Result<Option<Box<dyn Send>>> {
         match self.lock(path, LockMode::Exclusive)? {
@@ -195,33 +226,87 @@ pub trait Storage: Send + Sync {
 }
 
 impl Storage for std::sync::Arc<dyn Storage> {
-    fn read_at(&self, p: &Path, at: u64, out: &mut [u8]) -> io::Result<usize> { (**self).read_at(p, at, out) }
-    fn read_all(&self, p: &Path) -> io::Result<Vec<u8>> { (**self).read_all(p) }
-    fn write(&self, p: &Path, b: &[u8]) -> io::Result<()> { (**self).write(p, b) }
-    fn write_at(&self, p: &Path, at: u64, b: &[u8]) -> io::Result<()> { (**self).write_at(p, at, b) }
-    fn write_unsynced(&self, p: &Path, b: &[u8]) -> io::Result<()> { (**self).write_unsynced(p, b) }
-    fn append(&self, p: &Path, b: &[u8]) -> io::Result<()> { (**self).append(p, b) }
-    fn barrier(&self, p: &Path) -> io::Result<()> { (**self).barrier(p) }
-    fn sync(&self, p: &Path) -> io::Result<()> { (**self).sync(p) }
-    fn sync_dir(&self, p: &Path) -> io::Result<()> { (**self).sync_dir(p) }
-    fn truncate(&self, p: &Path, n: u64) -> io::Result<()> { (**self).truncate(p, n) }
-    fn truncate_existing(&self, p: &Path, n: u64) -> io::Result<()> { (**self).truncate_existing(p, n) }
-    fn sync_existing(&self, p: &Path) -> io::Result<()> { (**self).sync_existing(p) }
-    fn rename(&self, a: &Path, b: &Path) -> io::Result<()> { (**self).rename(a, b) }
-    fn rename_unsynced(&self, a: &Path, b: &Path) -> io::Result<()> { (**self).rename_unsynced(a, b) }
-    fn remove(&self, p: &Path) -> io::Result<()> { (**self).remove(p) }
-    fn list(&self, p: &Path) -> io::Result<Vec<PathBuf>> { (**self).list(p) }
-    fn stat(&self, p: &Path) -> io::Result<Option<FileFacts>> { (**self).stat(p) }
-    fn read_identity(&self, p: &Path, n: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> { (**self).read_identity(p, n) }
-    fn lock(&self, p: &Path, m: LockMode) -> io::Result<LockResult> { (**self).lock(p, m) }
-    fn unlock(&self, lock: Lock) -> io::Result<()> { (**self).unlock(lock) }
-    fn map(&self, p: &Path, e: Extent) -> io::Result<Map> { (**self).map(p, e) }
-    fn map_write(&self, p: &Path, n: u64) -> io::Result<MapWrite> { (**self).map_write(p, n) }
-    fn allocate(&self, p: &Path, n: u64) -> io::Result<()> { (**self).allocate(p, n) }
-    fn wall_ns(&self) -> u64 { (**self).wall_ns() }
-    fn boot(&self) -> Result<Boot, NoBoot> { (**self).boot() }
-    fn supports_direct_mmap(&self) -> bool { (**self).supports_direct_mmap() }
-    fn create_dir_all(&self, p: &Path) -> io::Result<()> { (**self).create_dir_all(p) }
+    fn read_at(&self, p: &Path, at: u64, out: &mut [u8]) -> io::Result<usize> {
+        (**self).read_at(p, at, out)
+    }
+    fn read_all(&self, p: &Path) -> io::Result<Vec<u8>> {
+        (**self).read_all(p)
+    }
+    fn write(&self, p: &Path, b: &[u8]) -> io::Result<()> {
+        (**self).write(p, b)
+    }
+    fn write_at(&self, p: &Path, at: u64, b: &[u8]) -> io::Result<()> {
+        (**self).write_at(p, at, b)
+    }
+    fn write_unsynced(&self, p: &Path, b: &[u8]) -> io::Result<()> {
+        (**self).write_unsynced(p, b)
+    }
+    fn append(&self, p: &Path, b: &[u8]) -> io::Result<()> {
+        (**self).append(p, b)
+    }
+    fn barrier(&self, p: &Path) -> io::Result<()> {
+        (**self).barrier(p)
+    }
+    fn sync(&self, p: &Path) -> io::Result<()> {
+        (**self).sync(p)
+    }
+    fn sync_dir(&self, p: &Path) -> io::Result<()> {
+        (**self).sync_dir(p)
+    }
+    fn truncate(&self, p: &Path, n: u64) -> io::Result<()> {
+        (**self).truncate(p, n)
+    }
+    fn truncate_existing(&self, p: &Path, n: u64) -> io::Result<()> {
+        (**self).truncate_existing(p, n)
+    }
+    fn sync_existing(&self, p: &Path) -> io::Result<()> {
+        (**self).sync_existing(p)
+    }
+    fn rename(&self, a: &Path, b: &Path) -> io::Result<()> {
+        (**self).rename(a, b)
+    }
+    fn rename_unsynced(&self, a: &Path, b: &Path) -> io::Result<()> {
+        (**self).rename_unsynced(a, b)
+    }
+    fn remove(&self, p: &Path) -> io::Result<()> {
+        (**self).remove(p)
+    }
+    fn list(&self, p: &Path) -> io::Result<Vec<PathBuf>> {
+        (**self).list(p)
+    }
+    fn stat(&self, p: &Path) -> io::Result<Option<FileFacts>> {
+        (**self).stat(p)
+    }
+    fn read_identity(&self, p: &Path, n: usize) -> io::Result<Option<(FileFacts, Vec<u8>)>> {
+        (**self).read_identity(p, n)
+    }
+    fn lock(&self, p: &Path, m: LockMode) -> io::Result<LockResult> {
+        (**self).lock(p, m)
+    }
+    fn unlock(&self, lock: Lock) -> io::Result<()> {
+        (**self).unlock(lock)
+    }
+    fn map(&self, p: &Path, e: Extent) -> io::Result<Map> {
+        (**self).map(p, e)
+    }
+    fn map_write(&self, p: &Path, n: u64) -> io::Result<MapWrite> {
+        (**self).map_write(p, n)
+    }
+    fn allocate(&self, p: &Path, n: u64) -> io::Result<()> {
+        (**self).allocate(p, n)
+    }
+    fn wall_ns(&self) -> u64 {
+        (**self).wall_ns()
+    }
+    fn boot(&self) -> Result<Boot, NoBoot> {
+        (**self).boot()
+    }
+    fn supports_direct_mmap(&self) -> bool {
+        (**self).supports_direct_mmap()
+    }
+    fn create_dir_all(&self, p: &Path) -> io::Result<()> {
+        (**self).create_dir_all(p)
+    }
 }
 
 fn missing(path: &Path) -> io::Error {
@@ -229,7 +314,9 @@ fn missing(path: &Path) -> io::Error {
 }
 
 fn size(len: u64) -> io::Result<usize> {
-    usize::try_from(len).ok().filter(|&len| isize::try_from(len).is_ok())
+    usize::try_from(len)
+        .ok()
+        .filter(|&len| isize::try_from(len).is_ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "size exceeds memory"))
 }
 
@@ -238,7 +325,9 @@ fn range(file: u64, extent: Extent) -> io::Result<(u64, usize)> {
         Extent::Whole => Ok((0, size(file)?)),
         Extent::Range { at, len } => {
             let end = at.checked_add(len).ok_or(io::ErrorKind::InvalidInput)?;
-            if end > file { return Err(io::ErrorKind::UnexpectedEof.into()); }
+            if end > file {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
             Ok((at, size(len)?))
         }
     }

@@ -69,7 +69,13 @@ impl Tracker {
         self.position = 0;
     }
 
-    pub(crate) fn before_loc(&mut self, program: &Program, dot: u32, sep_matched: bool, last: bool) {
+    pub(crate) fn before_loc(
+        &mut self,
+        program: &Program,
+        dot: u32,
+        sep_matched: bool,
+        last: bool,
+    ) {
         if self.remaining.is_none() || (last && program.locs.get(wide(dot)) != Some(&Loc::Eof)) {
             self.remaining = Some(Seen { dot, sep_matched });
         }
@@ -129,7 +135,9 @@ pub(crate) fn tokens(view: &View<'_>, from: u32, to: u32) -> u32 {
                 joined = false;
             }
             TokenKind::Close(_) => {}
-            kind @ (TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Punct { .. }) => {
+            kind @ (TokenKind::Ident { .. }
+            | TokenKind::Literal { .. }
+            | TokenKind::Punct { .. }) => {
                 if !joined {
                     count += 1;
                 }
@@ -159,11 +167,18 @@ pub(crate) fn match_failure(
         },
         None => None,
     };
-    let expected = match out.note_display(&Describe { program: engine.program, def, seen: best.remaining }) {
-        Ok(text) => text,
-        Err(error) => return Ok(Err(error)),
-    };
-    Ok(Ok(Some(Diagnostic::NoRuleMatched { rules, closest: Some(best.arm), token, expected, at: Some(best.at) })))
+    let expected =
+        match out.note_display(&Describe { program: engine.program, def, seen: best.remaining }) {
+            Ok(text) => text,
+            Err(error) => return Ok(Err(error)),
+        };
+    Ok(Ok(Some(Diagnostic::NoRuleMatched {
+        rules,
+        closest: Some(best.arm),
+        token,
+        expected,
+        at: Some(best.at),
+    })))
 }
 
 #[cfg(test)]
@@ -251,8 +266,10 @@ fn delimiter_descr(delim: Delim, closing: bool) -> &'static str {
 fn raw_of(kind: TokenKind) -> Raw {
     match kind {
         TokenKind::Ident { raw, .. } => raw,
-        TokenKind::Literal { .. } | TokenKind::Punct { .. }
-        | TokenKind::Open(_) | TokenKind::Close(_) => Raw::No,
+        TokenKind::Literal { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => Raw::No,
     }
 }
 
@@ -273,12 +290,16 @@ impl fmt::Display for FoundText<'_, '_> {
             Found::Puncts { at, len } => {
                 f.write_str("`")?;
                 for i in 0..u32::from(len) {
-                    f.write_char(view.char(at.checked_add(i).ok_or(fmt::Error)?).ok_or(fmt::Error)?)?;
+                    f.write_char(
+                        view.char(at.checked_add(i).ok_or(fmt::Error)?).ok_or(fmt::Error)?,
+                    )?;
                 }
                 f.write_str("`")
             }
             Found::Lifetime { name } => write_lifetime(f, view.text(name), view.kind(name)),
-            Found::Ident(at) => write_ident(f, view.text(at), raw_of(view.kind(at)), view.edition(at)),
+            Found::Ident(at) => {
+                write_ident(f, view.text(at), raw_of(view.kind(at)), view.edition(at))
+            }
             Found::Literal(at) => {
                 let TokenKind::Literal { kind, suffix_len, .. } = view.kind(at) else {
                     return Err(fmt::Error);
@@ -321,7 +342,9 @@ impl fmt::Display for Describe<'_, '_> {
         let def = self.def;
         match *self.program.locs.get(wide(self.seen.dot)).ok_or(fmt::Error)? {
             Loc::Literal(tok) => write_def_literal(f, def, tok),
-            Loc::Ident(tok) => write_ident(f, def.text(tok), raw_of(def.kind(tok)), def.edition(tok)),
+            Loc::Ident(tok) => {
+                write_ident(f, def.text(tok), raw_of(def.kind(tok)), def.edition(tok))
+            }
             Loc::Crate(tok) => write_ident(f, "$crate", Raw::No, def.edition(tok)),
             Loc::Punct { at, len } => write_def_puncts(f, def, at, len),
             Loc::Var { name, spec, .. } => {

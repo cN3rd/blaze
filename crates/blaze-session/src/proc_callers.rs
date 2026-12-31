@@ -78,7 +78,8 @@ impl<'w, P: Packages<'w>> Packages<'w> for Placing<'_, 'w, P> {
 /// `tree_of`), a fetched package's record at `/package` (blaze-world procs/files.rs). The
 /// files' `seen()` is the one value both the mount and `CARGO_MANIFEST_DIR` are read from.
 /// `Err`: a member dir no sandbox can mount, named (D96).
-#[cfg(test)] pub(crate) fn shown(
+#[cfg(test)]
+pub(crate) fn shown(
     place: Place<'static>,
     checkout: &str,
 ) -> Result<blaze_proc_macro::sandbox::Files, ShownError> {
@@ -86,11 +87,17 @@ impl<'w, P: Packages<'w>> Packages<'w> for Placing<'_, 'w, P> {
     match place {
         Place::Checkout { dir } => shown_checkout(dir, checkout, true),
         Place::Path { dir } => shown_checkout(dir, checkout, false),
-        Place::Pack { view, dir } => sandbox_files(PackageAt::Pack { view, dir }).map_err(ShownError::Files),
+        Place::Pack { view, dir } => {
+            sandbox_files(PackageAt::Pack { view, dir }).map_err(ShownError::Files)
+        }
     }
 }
 
-pub(crate) fn shown_checkout(dir: &str, checkout: &str, member: bool) -> Result<blaze_proc_macro::sandbox::Files, ShownError> {
+pub(crate) fn shown_checkout(
+    dir: &str,
+    checkout: &str,
+    member: bool,
+) -> Result<blaze_proc_macro::sandbox::Files, ShownError> {
     let root = blaze_proc_macro::script_sandbox::ScriptRoot::member(dir)?;
     if member {
         Ok(blaze_proc_macro::sandbox::Files::Member {
@@ -99,7 +106,11 @@ pub(crate) fn shown_checkout(dir: &str, checkout: &str, member: bool) -> Result<
         })
     } else {
         // External path packages are served alone at /package, not at the workspace mount.
-        let base = if checkout.is_empty() { std::path::Path::new(".") } else { std::path::Path::new(checkout) };
+        let base = if checkout.is_empty() {
+            std::path::Path::new(".")
+        } else {
+            std::path::Path::new(checkout)
+        };
         let folder = if dir.is_empty() { base.to_path_buf() } else { base.join(dir) };
         Ok(blaze_proc_macro::sandbox::Files::Folder(folder))
     }
@@ -195,13 +206,20 @@ mod tests {
     #[test]
     fn a_fetched_crate_is_shown_its_own_record() -> Result<(), String> {
         let limits = Limits { most_files: 16, most_bytes: 1 << 16, most_path: 128 };
-        let mut builder = Builder::new(Kind::Crate, SHA, limits, 0).map_err(|e| format!("a builder: {e:?}"))?;
-        for (path, text) in [("Cargo.toml", MANIFEST), ("abi/Token.json", ABI), ("src/lib.rs", LIB)] {
-            builder.file(path, Mode::File, text.as_bytes()).map_err(|e| format!("a file: {e:?}"))?;
+        let mut builder =
+            Builder::new(Kind::Crate, SHA, limits, 0).map_err(|e| format!("a builder: {e:?}"))?;
+        for (path, text) in [("Cargo.toml", MANIFEST), ("abi/Token.json", ABI), ("src/lib.rs", LIB)]
+        {
+            builder
+                .file(path, Mode::File, text.as_bytes())
+                .map_err(|e| format!("a file: {e:?}"))?;
         }
-        let bytes: &'static [u8] = std::boxed::Box::leak(builder.finish().map_err(|e| format!("a pack: {e:?}"))?.to_vec().into_boxed_slice());
+        let bytes: &'static [u8] = std::boxed::Box::leak(
+            builder.finish().map_err(|e| format!("a pack: {e:?}"))?.to_vec().into_boxed_slice(),
+        );
         let source = SourceId::Crate { name: "tok", version: "1.0.0", sha256: SHA };
-        let view = PackView::open_source_put(&source, bytes).map_err(|e| format!("the record is the crate's: {e:?}"))?;
+        let view = PackView::open_source_put(&source, bytes)
+            .map_err(|e| format!("the record is the crate's: {e:?}"))?;
         let mut store = Store { view };
         let mut placing = Placing::new(&mut store);
         // The world asks in its own order, a package more than once.
@@ -211,17 +229,35 @@ mod tests {
             let _again = ask(&mut placing, LockId(1));
         }
         let placed = placing.finish();
-        assert!(matches!(placed.of(LockId(0)), Some(Place::Checkout { dir: "app" })), "the member's place was not kept");
+        assert!(
+            matches!(placed.of(LockId(0)), Some(Place::Checkout { dir: "app" })),
+            "the member's place was not kept"
+        );
         assert!(placed.of(LockId(2)).is_none(), "a package the world never placed has a place");
-        let Some(Place::Pack { view, dir }) = placed.of(LockId(1)) else { panic!("the fetched package's place was not kept") };
-        let listed = sandbox_files(PackageAt::Pack { view, dir })
-            .map_err(|e| e.to_string())?;
-        let Files::Listed(files) = listed else { panic!("a fetched package is not served from its record") };
-        let shown: std::vec::Vec<(&str, &[u8])> = files.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect();
-        assert_eq!(shown, [("Cargo.toml", MANIFEST.as_bytes()), ("abi/Token.json", ABI.as_bytes()), ("src/lib.rs", LIB.as_bytes())], "the macro is shown its own package's files");
+        let Some(Place::Pack { view, dir }) = placed.of(LockId(1)) else {
+            panic!("the fetched package's place was not kept")
+        };
+        let listed = sandbox_files(PackageAt::Pack { view, dir }).map_err(|e| e.to_string())?;
+        let Files::Listed(files) = listed else {
+            panic!("a fetched package is not served from its record")
+        };
+        let shown: std::vec::Vec<(&str, &[u8])> =
+            files.iter().map(|(path, bytes)| (path.as_str(), bytes.as_slice())).collect();
+        assert_eq!(
+            shown,
+            [
+                ("Cargo.toml", MANIFEST.as_bytes()),
+                ("abi/Token.json", ABI.as_bytes()),
+                ("src/lib.rs", LIB.as_bytes())
+            ],
+            "the macro is shown its own package's files"
+        );
         // The control: the old rule had no package for this crate (tree 1, the first fetched
         // package's tree), so its calls were refused before the macro ran.
-        assert!(!old_rule_has_package("/1/"), "the planted old rule showed a fetched crate a package");
+        assert!(
+            !old_rule_has_package("/1/"),
+            "the planted old rule showed a fetched crate a package"
+        );
         println!("fetched crate shown {} files of its own record", shown.len());
         Ok(())
     }
@@ -241,17 +277,37 @@ mod tests {
         let seen = member.seen();
         assert_eq!(seen.mount(), "/workspace", "a member is mounted at the workspace's mount");
         assert_eq!(seen.folder(), "crates/app", "the member's folder in the mount");
-        assert_eq!(seen.to_string(), "/workspace/crates/app", "CARGO_MANIFEST_DIR is the mounted folder");
-        let Files::Member { workspace, .. } = &member else { panic!("a member is not served as its workspace: {member:?}") };
-        assert_eq!(workspace.as_path(), std::path::Path::new("/ws"), "the workspace served is the checkout");
-        let root = super::shown(Place::Checkout { dir: "" }, "/ws")
-            .map_err(|e| e.to_string())?;
-        assert_eq!(root.seen().to_string(), "/workspace", "the root package is the workspace's folder");
-        assert!(super::shown(Place::Checkout { dir: "../out" }, "/ws").is_err(), "a dir above the workspace was mounted");
+        assert_eq!(
+            seen.to_string(),
+            "/workspace/crates/app",
+            "CARGO_MANIFEST_DIR is the mounted folder"
+        );
+        let Files::Member { workspace, .. } = &member else {
+            panic!("a member is not served as its workspace: {member:?}")
+        };
+        assert_eq!(
+            workspace.as_path(),
+            std::path::Path::new("/ws"),
+            "the workspace served is the checkout"
+        );
+        let root = super::shown(Place::Checkout { dir: "" }, "/ws").map_err(|e| e.to_string())?;
+        assert_eq!(
+            root.seen().to_string(),
+            "/workspace",
+            "the root package is the workspace's folder"
+        );
+        assert!(
+            super::shown(Place::Checkout { dir: "../out" }, "/ws").is_err(),
+            "a dir above the workspace was mounted"
+        );
         // The control: the old arm.
         let old = sandbox_files(PackageAt::Disk(std::path::Path::new("/ws/crates/app")))
             .map_err(|e| e.to_string())?;
-        assert_ne!(old.seen().to_string(), seen.to_string(), "the planted old arm mounted the member where D96 does");
+        assert_ne!(
+            old.seen().to_string(),
+            seen.to_string(),
+            "the planted old arm mounted the member where D96 does"
+        );
         println!("member macro sees {seen}");
         Ok(())
     }
@@ -284,24 +340,36 @@ mod tests {
             } else {
                 panic!("test expects CWD to be either crates/blaze-session or workspace root");
             };
-        let files = super::shown(Place::Checkout { dir }, "")
-            .map_err(|e| e.to_string())?;
+        let files = super::shown(Place::Checkout { dir }, "").map_err(|e| e.to_string())?;
         let package = Package::new(files, PackageEnv::default()).unwrap_or_else(|e| panic!("{e}"));
         let mut sandbox = Sandbox::new(Arc::new(package));
         let cwd = sandbox.package().cwd();
         assert_eq!(cwd, expected_cwd);
         let entered = sandbox.path_stat(ROOT_FD, cwd.trim_start_matches('/').as_bytes(), true);
-        assert!(matches!(&entered, Ok(Ok(stat)) if stat.filetype == Filetype::Directory), "the shim's chdir: {:?}", entered.map_err(|stop| stop.0).map(|it| it.map(|s| s.filetype)));
-        assert!(matches!(sandbox.path_stat(ROOT_FD, sample_file, true), Ok(Ok(_))), "the member's own file is answered");
+        assert!(
+            matches!(&entered, Ok(Ok(stat)) if stat.filetype == Filetype::Directory),
+            "the shim's chdir: {:?}",
+            entered.map_err(|stop| stop.0).map(|it| it.map(|s| s.filetype))
+        );
+        assert!(
+            matches!(sandbox.path_stat(ROOT_FD, sample_file, true), Ok(Ok(_))),
+            "the member's own file is answered"
+        );
         let above = sandbox.path_stat(ROOT_FD, b"/workspace/../x", true);
         let Err(stop) = above else { panic!("a path above the workspace was answered") };
         assert!(stop.0.contains("named /workspace/../x, outside /workspace"), "{}", stop.0);
         // A fetched package's macro: its record at `/package`, nothing above it.
-        let fetched = Arc::from([(std::string::String::from("Cargo.toml"), blaze_proc_macro::sandbox::ListedBytes::Static(&b"[package]"[..]))]);
-        let dependency = Package::new(Files::Listed(fetched), PackageEnv::default()).unwrap_or_else(|e| panic!("{e}"));
+        let fetched = Arc::from([(
+            std::string::String::from("Cargo.toml"),
+            blaze_proc_macro::sandbox::ListedBytes::Static(&b"[package]"[..]),
+        )]);
+        let dependency = Package::new(Files::Listed(fetched), PackageEnv::default())
+            .unwrap_or_else(|e| panic!("{e}"));
         let mut dep = Sandbox::new(Arc::new(dependency));
         assert!(matches!(dep.path_stat(ROOT_FD, b"/package/Cargo.toml", true), Ok(Ok(_))));
-        let Err(stop) = dep.path_stat(ROOT_FD, b"/package/../workspace/Cargo.toml", true) else { panic!("a fetched package's macro climbed out of /package") };
+        let Err(stop) = dep.path_stat(ROOT_FD, b"/package/../workspace/Cargo.toml", true) else {
+            panic!("a fetched package's macro climbed out of /package")
+        };
         assert!(stop.0.contains("outside /package"), "{}", stop.0);
         println!("member entered at {cwd}");
         Ok(())

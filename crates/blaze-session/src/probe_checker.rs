@@ -22,10 +22,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use blaze_build_script::probe_check::{
-    Cause, CheckerId, Checked, CompileProbe, CrateName, Edition as ProbeEdition, PrintKind, PrintProbe,
-    ProbeAnswer, ProbeChecker, Question, checker_id,
+    Cause, Checked, CheckerId, CompileProbe, CrateName, Edition as ProbeEdition, PrintKind,
+    PrintProbe, ProbeAnswer, ProbeChecker, Question, checker_id,
 };
-use parking_lot::Mutex;
 use blaze_fetch::{FileBytes, PackView};
 use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::{Hasher, producer::Producers};
@@ -40,15 +39,13 @@ use blaze_ladder::front2::project::{ProjectWorld, Refused as BodyRefused};
 use blaze_ladder::front2::reads::FactKind;
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_ladder::front2::types::Why as TypeWhy;
-use std::sync::Arc as OwnArc;
-use std::vec::Vec as OwnVec;
 use blaze_proc_macro::record::DirStore;
 use blaze_proc_macro::script_probes::{ProbeStore, ScriptProbes};
 use blaze_scope::crate_env::{BinNames, CrateEnv, EnvFacts, SeenRoot};
 use blaze_scope::crate_scope::{Ready, Solved, resolve_kept};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::items_record;
-use blaze_scope::lib_features::{LibFeatures};
+use blaze_scope::lib_features::LibFeatures;
 use blaze_scope::names_record;
 use blaze_scope::resolve::{CrateInput, ScopeStorage, SourceTexts, aligned_ref};
 use blaze_scope::task::{Cfg, Serial};
@@ -56,6 +53,9 @@ use blaze_surface::lang_features::{self, Lang};
 use blaze_surface::{Edition as SurfaceEdition, ItemKind, Namespace, RefusedWhy, ScopeError};
 use blaze_toolchain::{ToolchainId, ToolchainView};
 use blaze_unit_graph::{UnitKind, implicit};
+use parking_lot::Mutex;
+use std::sync::Arc as OwnArc;
+use std::vec::Vec as OwnVec;
 
 const PROBE_FRONT_DOMAIN: &str = "blaze-cli probe checker front end 1";
 const PROBE_TARGETS_DOMAIN: &str = "blaze-cli probe checker targets 1";
@@ -70,17 +70,13 @@ pub(crate) fn open_command_rustc_probes(
     tc_id: ToolchainId,
     producers: &Producers,
 ) -> Result<ScriptProbes, std::string::String> {
-    let blaze_dir = home_root
-        .open_dir()
-        .map_err(|e| std::format!("probe store home capability under `{}`: {e}", home_root.anchor_for_fs()))?;
-    let records: Arc<dyn ProbeStore + Send + Sync> =
-        Arc::new(DirStore::probes(&blaze_dir));
+    let blaze_dir = home_root.open_dir().map_err(|e| {
+        std::format!("probe store home capability under `{}`: {e}", home_root.anchor_for_fs())
+    })?;
+    let records: Arc<dyn ProbeStore + Send + Sync> = Arc::new(DirStore::probes(&blaze_dir));
     let store = home_root.store_dir();
-    let checker: Arc<dyn ProbeChecker + Send + Sync> = Arc::new(BlazeProbeChecker::new(
-        store,
-        tc_id,
-        producers.clone(),
-    ));
+    let checker: Arc<dyn ProbeChecker + Send + Sync> =
+        Arc::new(BlazeProbeChecker::new(store, tc_id, producers.clone()));
     Ok(ScriptProbes { checker, records })
 }
 
@@ -91,7 +87,8 @@ pub(crate) struct BlazeProbeChecker {
     producers: Producers,
 
     id: CheckerId,
-    sysroots: Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot>>>,
+    sysroots:
+        Mutex<BTreeMap<std::string::String, OwnArc<crate::native_sysroot::ResolvedHostSysroot>>>,
     lib_features: Mutex<BTreeMap<std::string::String, Arc<[std::string::String]>>>,
 }
 
@@ -126,12 +123,7 @@ impl<'a> SourceTexts<'a> for PackOnlyTexts<'a> {
 }
 
 impl BlazeProbeChecker {
-    pub(crate) fn new(
-        store: PathBuf,
-        tc_id: ToolchainId,
-        producers: Producers,
-    ) -> Self {
-
+    pub(crate) fn new(store: PathBuf, tc_id: ToolchainId, producers: Producers) -> Self {
         let id = make_checker_id(&producers, tc_id);
         Self {
             store,
@@ -163,9 +155,7 @@ impl BlazeProbeChecker {
             None,
         )?;
         let mut guard = self.sysroots.lock();
-        let entry = guard
-            .entry(target.to_owned())
-            .or_insert_with(|| OwnArc::clone(&resolved));
+        let entry = guard.entry(target.to_owned()).or_insert_with(|| OwnArc::clone(&resolved));
         Ok(OwnArc::clone(entry))
     }
 
@@ -189,9 +179,7 @@ impl BlazeProbeChecker {
         for (idx, u) in tc_crates.iter().enumerate() {
             // Only `#![feature(staged_api)]` sysroot crates declare library stability features
             // (matches `native_module_compile::scan_host_feature_rows` and `rustc`'s `lib_features`).
-            let staged = texts
-                .read(idx, u.root)
-                .map_or(false, |text| text.contains("staged_api"));
+            let staged = texts.read(idx, u.root).map_or(false, |text| text.contains("staged_api"));
             if !staged {
                 continue;
             }
@@ -205,7 +193,10 @@ impl BlazeProbeChecker {
             };
             let cfg = Cfg::from_atoms(atoms.as_slice());
             if let Err(err) = scanner.scan(&texts, idx, u.root, &cfg) {
-                return Err(std::format!("scanning library features of `{}` for `{target}`: {err}", u.name));
+                return Err(std::format!(
+                    "scanning library features of `{}` for `{target}`: {err}",
+                    u.name
+                ));
             }
         }
         let listed = scanner.listed();
@@ -234,11 +225,16 @@ impl BlazeProbeChecker {
         }
         let shelf_path = self.store.join(blaze_toolchain::shelf::HOME_SHELF);
         let mut shelf = DirShelf::new(shelf_path.to_string_lossy().into_owned());
-        let Ok(manifest_file) = blaze_toolchain::shelf::open_manifest(&mut shelf, self.tc_id) else {
-            return ProbeAnswer::Unknown(Cause::Sysroot { krate: std::string::String::from("manifest") });
+        let Ok(manifest_file) = blaze_toolchain::shelf::open_manifest(&mut shelf, self.tc_id)
+        else {
+            return ProbeAnswer::Unknown(Cause::Sysroot {
+                krate: std::string::String::from("manifest"),
+            });
         };
         let Ok(tc_view) = ToolchainView::open(manifest_file.as_ref(), self.tc_id) else {
-            return ProbeAnswer::Unknown(Cause::Sysroot { krate: std::string::String::from("manifest") });
+            return ProbeAnswer::Unknown(Cause::Sysroot {
+                krate: std::string::String::from("manifest"),
+            });
         };
         match p.what {
             PrintKind::Cfg => {
@@ -265,7 +261,6 @@ impl BlazeProbeChecker {
     }
 
     fn check_compile(&self, c: &CompileProbe<'_>) -> ProbeAnswer {
-
         let rejected = |msg: &str| checked(1, Some(msg), &[]);
         let incomplete = |item: &str, why: &str| {
             ProbeAnswer::Unknown(Cause::Incomplete {
@@ -292,11 +287,17 @@ impl BlazeProbeChecker {
         //    `#![no_main]`, `#![crate_name]`).
         let crate_attrs = scan_crate_inner_attrs(source, parser_ed);
         if c.bootstrap == Some("-1") && !crate_attrs.features.is_empty() {
-            return rejected("error[E0554]: `#![feature]` may not be used on the stable release channel");
+            return rejected(
+                "error[E0554]: `#![feature]` may not be used on the stable release channel",
+            );
         }
-        if let (Some(attr_name), CrateName::Keyed(given)) = (crate_attrs.crate_name.as_deref(), c.crate_name) {
+        if let (Some(attr_name), CrateName::Keyed(given)) =
+            (crate_attrs.crate_name.as_deref(), c.crate_name)
+        {
             if attr_name != given {
-                let msg = std::format!("error: crate name `{attr_name}` does not match `--crate-name {given}`");
+                let msg = std::format!(
+                    "error: crate name `{attr_name}` does not match `--crate-name {given}`"
+                );
                 return rejected(&msg);
             }
         }
@@ -311,10 +312,15 @@ impl BlazeProbeChecker {
         ) {
             Ok(tc) => tc,
             Err(err) => {
-                if err.contains("no target") || err.contains("has no cfg") || err.contains("unknown target") {
+                if err.contains("no target")
+                    || err.contains("has no cfg")
+                    || err.contains("unknown target")
+                {
                     return ProbeAnswer::Unknown(Cause::Target);
                 }
-                return ProbeAnswer::Unknown(Cause::Sysroot { krate: std::string::String::from(c.target) });
+                return ProbeAnswer::Unknown(Cause::Sysroot {
+                    krate: std::string::String::from(c.target),
+                });
             }
         };
 
@@ -382,11 +388,7 @@ impl BlazeProbeChecker {
         let is_bin = c.line.crate_types.is_empty()
             || (c.line.crate_types.len() == 1 && c.line.crate_types[0] == "bin");
         let probe_name = c.crate_name.name();
-        let unit_kind = if is_bin {
-            UnitKind::Bin(probe_name.to_owned())
-        } else {
-            UnitKind::Lib
-        };
+        let unit_kind = if is_bin { UnitKind::Bin(probe_name.to_owned()) } else { UnitKind::Lib };
 
         let probe_cfg = build_probe_cfg(resolved_sysroot.target_cfg(), c);
         let probe_key = probe_crate_key(c, &probe_cfg);
@@ -406,9 +408,10 @@ impl BlazeProbeChecker {
             cfg: &probe_cfg,
             script: None,
         });
-        let dependencies: Vec<Vec<_>> = tc_crates.iter().map(|u| {
-            u.deps.iter().map(|&(alias, dep)| (alias, tc_base + dep)).collect()
-        }).collect();
+        let dependencies: Vec<Vec<_>> = tc_crates
+            .iter()
+            .map(|u| u.deps.iter().map(|&(alias, dep)| (alias, tc_base + dep)).collect())
+            .collect();
         for (u, deps) in tc_crates.iter().zip(&dependencies) {
             crates.push(CrateInput {
                 name: u.name,
@@ -424,7 +427,8 @@ impl BlazeProbeChecker {
             });
         }
 
-        let role_id = |opt: Option<usize>| opt.and_then(|i| u32::try_from(tc_base + i).ok()).map(CrateId);
+        let role_id =
+            |opt: Option<usize>| opt.and_then(|i| u32::try_from(tc_base + i).ok()).map(CrateId);
         let sysroot = Sysroot {
             core: role_id(tc.core()),
             alloc: role_id(tc.alloc()),
@@ -433,9 +437,11 @@ impl BlazeProbeChecker {
         };
 
         // Track every environment variable read (`env!` / `option_env!`) and any denied file read.
-        let env_reads: RefCell<std::vec::Vec<std::string::String>> = RefCell::new(std::vec::Vec::new());
+        let env_reads: RefCell<std::vec::Vec<std::string::String>> =
+            RefCell::new(std::vec::Vec::new());
         let file_read_denied: RefCell<Option<std::string::String>> = RefCell::new(None);
-        let mut child_env: std::vec::Vec<(&str, Option<&str>)> = std::vec::Vec::with_capacity(c.env.len() + 1);
+        let mut child_env: std::vec::Vec<(&str, Option<&str>)> =
+            std::vec::Vec::with_capacity(c.env.len() + 1);
         for &(k, v) in c.env.iter() {
             child_env.push((k, v));
         }
@@ -447,20 +453,18 @@ impl BlazeProbeChecker {
         let scope_storage = ScopeStorage::default();
         let decoded = elsa::FrozenVec::new();
 
-        let probe_env = match CrateEnv::of(
-            EnvFacts {
-                crate_name: probe_name,
-                package: None,
-                bin: is_bin.then_some(probe_name),
-                seen: SeenRoot::Package,
-                read_folder: PROBE_FOLDER,
-                build_script: false,
-                script: None,
-                test_or_bench: c.line.test,
-                bin_exes: BinNames::NONE,
-                meta: None,
-            }
-        ) {
+        let probe_env = match CrateEnv::of(EnvFacts {
+            crate_name: probe_name,
+            package: None,
+            bin: is_bin.then_some(probe_name),
+            seen: SeenRoot::Package,
+            read_folder: PROBE_FOLDER,
+            build_script: false,
+            script: None,
+            test_or_bench: c.line.test,
+            bin_exes: BinNames::NONE,
+            meta: None,
+        }) {
             Ok(env) => env,
             Err(e) => return incomplete("probe", &std::format!("crate env: {e:?}")),
         };
@@ -473,7 +477,8 @@ impl BlazeProbeChecker {
             decoded: &decoded,
             file_read_denied: &file_read_denied,
         };
-        let sysroot_kept = crate::native_sysroot::ResolvedHostSysrootKept::new(tc_base, &resolved_sysroot);
+        let sysroot_kept =
+            crate::native_sysroot::ResolvedHostSysrootKept::new(tc_base, &resolved_sysroot);
         let ready = Ready::serial(Duration::from_secs(30));
         let (solved, _) = match resolve_kept(
             crates.as_slice(),
@@ -497,9 +502,7 @@ impl BlazeProbeChecker {
         };
 
         if let Some(path) = file_read_denied.borrow().as_deref() {
-            return ProbeAnswer::Unknown(Cause::FileRead {
-                path: std::string::String::from(path),
-            });
+            return ProbeAnswer::Unknown(Cause::FileRead { path: std::string::String::from(path) });
         }
 
         let Some(Solved::Solved(root_scope)) = solved.first() else {
@@ -518,11 +521,17 @@ impl BlazeProbeChecker {
             for err in scope.errors.iter() {
                 match err {
                     ScopeError::Import { path, .. } => {
-                        let msg = std::format!("error[E0432]: unresolved import `{}`", format_scope_path(path));
+                        let msg = std::format!(
+                            "error[E0432]: unresolved import `{}`",
+                            format_scope_path(path)
+                        );
                         return rejected(&msg);
                     }
                     ScopeError::Macro { path, .. } => {
-                        let msg = std::format!("error: cannot find macro `{}` in this scope", format_scope_path(path));
+                        let msg = std::format!(
+                            "error: cannot find macro `{}` in this scope",
+                            format_scope_path(path)
+                        );
                         return rejected(&msg);
                     }
                     ScopeError::ExternCrate { name } => {
@@ -530,15 +539,22 @@ impl BlazeProbeChecker {
                         return rejected(&msg);
                     }
                     ScopeError::RestrictedNotAncestor { path } => {
-                        let msg = std::format!("error[E0742]: visibilities can only be restricted to ancestor modules (`{}`)", format_scope_path(path));
+                        let msg = std::format!(
+                            "error[E0742]: visibilities can only be restricted to ancestor modules (`{}`)",
+                            format_scope_path(path)
+                        );
                         return rejected(&msg);
                     }
                     ScopeError::Duplicate { name, .. } => {
-                        let msg = std::format!("error[E0428]: the name `{name}` is defined multiple times");
+                        let msg = std::format!(
+                            "error[E0428]: the name `{name}` is defined multiple times"
+                        );
                         return rejected(&msg);
                     }
                     ScopeError::WiderReexport { name, .. } => {
-                        let msg = std::format!("error[E0365]: `{name}` is private, and cannot be re-exported");
+                        let msg = std::format!(
+                            "error[E0365]: `{name}` is private, and cannot be re-exported"
+                        );
                         return rejected(&msg);
                     }
                     ScopeError::Ambiguous { name, .. } => {
@@ -556,10 +572,14 @@ impl BlazeProbeChecker {
                         if let Some(reason) = classify_refused_macro_note(root_names, *name, *why) {
                             return match reason {
                                 RefusedMacroOutcome::ProgramError(msg) => rejected(&msg),
-                                RefusedMacroOutcome::FileRead(path) => ProbeAnswer::Unknown(Cause::FileRead {
-                                    path: std::string::String::from(&path),
-                                }),
-                                RefusedMacroOutcome::Incomplete(why_str) => incomplete(name, &why_str),
+                                RefusedMacroOutcome::FileRead(path) => {
+                                    ProbeAnswer::Unknown(Cause::FileRead {
+                                        path: std::string::String::from(&path),
+                                    })
+                                }
+                                RefusedMacroOutcome::Incomplete(why_str) => {
+                                    incomplete(name, &why_str)
+                                }
                             };
                         }
                         return incomplete(name, why.text());
@@ -574,10 +594,7 @@ impl BlazeProbeChecker {
         // Binary crate without `#![no_main]` and not `--test` must define `fn main`.
         if is_bin && !crate_attrs.no_main && !c.line.test {
             let has_main = root_names.done.get(&root_names.root).map_or(false, |r| {
-                r.scope
-                    .bindings
-                    .iter()
-                    .any(|b| b.ns == Namespace::Values && b.name == "main")
+                r.scope.bindings.iter().any(|b| b.ns == Namespace::Values && b.name == "main")
             });
             if !has_main {
                 return rejected("error[E0601]: `main` function not found in crate");
@@ -605,10 +622,8 @@ impl BlazeProbeChecker {
         let mut kept_items_proofs: Vec<Option<items_record::VerifiedItems<'_>>> =
             OwnVec::with_capacity(total_crates);
         let mut kept_proc_macros: Vec<bool> = OwnVec::with_capacity(total_crates);
-        let mut kept_tc_packs: Vec<Option<PackView<'_>>> =
-            OwnVec::with_capacity(total_crates);
-        let mut kept_mapped_expansions: Vec<Option<&[u8]>> =
-            OwnVec::with_capacity(total_crates);
+        let mut kept_tc_packs: Vec<Option<PackView<'_>>> = OwnVec::with_capacity(total_crates);
+        let mut kept_mapped_expansions: Vec<Option<&[u8]>> = OwnVec::with_capacity(total_crates);
 
         let mut probe_exps: Vec<(LibKey, &str)> = OwnVec::new();
         let mut probe_origins: Vec<(LibKey, &[u8])> = OwnVec::new();
@@ -711,8 +726,11 @@ impl BlazeProbeChecker {
             if !records.crate_of(def_key).map_or(false, |k| k >= tc_base) {
                 continue;
             }
-            if let Some(unstable_feat) = check_item_stability(records, def_key, &crate_attrs.features) {
-                let msg = std::format!("error[E0658]: use of unstable library feature `{unstable_feat}`");
+            if let Some(unstable_feat) =
+                check_item_stability(records, def_key, &crate_attrs.features)
+            {
+                let msg =
+                    std::format!("error[E0658]: use of unstable library feature `{unstable_feat}`");
                 return rejected(&msg);
             }
         }
@@ -742,7 +760,7 @@ impl BlazeProbeChecker {
         for &item_key in &own_items {
             let Ok(kind) = by_origin::kind_of_lib(records, item_key) else { continue };
             let Ok(want) = by_origin::item_want(records, kind) else { continue };
-            if let Some(answer) = check_one_want(&mut world, want, ) {
+            if let Some(answer) = check_one_want(&mut world, want) {
                 return answer;
             }
             if let Want::Impl(lib) = want {
@@ -756,7 +774,7 @@ impl BlazeProbeChecker {
                     }
                 });
                 for m_want in members {
-                    if let Some(answer) = check_one_want(&mut world, m_want, ) {
+                    if let Some(answer) = check_one_want(&mut world, m_want) {
                         return answer;
                     }
                 }
@@ -768,13 +786,14 @@ impl BlazeProbeChecker {
         let reached = world.each_body(|w, body_ref| w.check_borrows(body_ref));
 
         if let Some(path) = file_read_denied.borrow().as_deref() {
-            return ProbeAnswer::Unknown(Cause::FileRead {
-                path: std::string::String::from(path),
-            });
+            return ProbeAnswer::Unknown(Cause::FileRead { path: std::string::String::from(path) });
         }
         if !records.errors().is_empty() {
             let first_err = &records.errors()[0];
-            return incomplete("probe", &std::format!("front-end record read error: {first_err:?}"));
+            return incomplete(
+                "probe",
+                &std::format!("front-end record read error: {first_err:?}"),
+            );
         }
 
         for r in reached.iter() {
@@ -800,7 +819,10 @@ impl BlazeProbeChecker {
                 return incomplete("probe", &std::format!("type-check gap: {}", gap));
             }
             if let Some(check) = verdict.undecided.first() {
-                return incomplete("probe", &std::format!("undecided check: {}", check.text.as_str()));
+                return incomplete(
+                    "probe",
+                    &std::format!("undecided check: {}", check.text.as_str()),
+                );
             }
             if let Some(finding) = borrow_verdict.findings.first() {
                 let msg = std::format!("error[{}]: {}", finding.code, finding.text);
@@ -821,10 +843,15 @@ impl BlazeProbeChecker {
         for r in reached.iter() {
             if let Ok(facts) = &r.got.0.facts {
                 for row in facts.rows.iter() {
-                    if !matches!(row.fact.kind, FactKind::Head | FactKind::Adt | FactKind::TypeAlias) {
+                    if !matches!(
+                        row.fact.kind,
+                        FactKind::Head | FactKind::Adt | FactKind::TypeAlias
+                    ) {
                         continue;
                     }
-                    if let Some(Origin::Item(lib_key)) = world.front.keys.origin(blaze_typeck::ItemKey(row.fact.key)) {
+                    if let Some(Origin::Item(lib_key)) =
+                        world.front.keys.origin(blaze_typeck::ItemKey(row.fact.key))
+                    {
                         if records.crate_of(*lib_key).map_or(false, |k| k >= tc_base) {
                             held_sysroot.push(*lib_key);
                         }
@@ -835,8 +862,11 @@ impl BlazeProbeChecker {
         held_sysroot.sort_unstable();
         held_sysroot.dedup();
         for sysroot_key in held_sysroot {
-            if let Some(unstable_feat) = check_item_stability(records, sysroot_key, &crate_attrs.features) {
-                let msg = std::format!("error[E0658]: use of unstable library feature `{unstable_feat}`");
+            if let Some(unstable_feat) =
+                check_item_stability(records, sysroot_key, &crate_attrs.features)
+            {
+                let msg =
+                    std::format!("error[E0658]: use of unstable library feature `{unstable_feat}`");
                 return checked(1, Some(&msg), &env_reads.borrow());
             }
         }
@@ -876,11 +906,7 @@ fn make_checker_id(producers: &Producers, tc_id: ToolchainId) -> CheckerId {
 }
 
 /// Sort borrowed names, copying only the distinct names into the build-script answer.
-fn checked(
-    errors: u32,
-    first: Option<&str>,
-    reads: &[std::string::String],
-) -> ProbeAnswer {
+fn checked(errors: u32, first: Option<&str>, reads: &[std::string::String]) -> ProbeAnswer {
     let sorted = {
         let mut names = std::vec::Vec::with_capacity(reads.len());
         for name in reads {
@@ -982,7 +1008,9 @@ fn scan_crate_inner_attrs(source: &str, edition: parser::Edition) -> CrateInnerA
                         let val = next_non_trivia(eq + 1);
                         if val < end && lexed.kind(val) == K::STRING {
                             let raw = lexed.text(val);
-                            if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                            if let Some(inner) =
+                                raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+                            {
                                 out.crate_name = Some(inner.to_owned());
                             }
                         }
@@ -1060,7 +1088,9 @@ fn build_probe_cfg<'b>(
                                 if let Some(added) = feat.strip_prefix('+') {
                                     cfg.push(("target_feature", Some(added)));
                                 } else if let Some(removed) = feat.strip_prefix('-') {
-                                    cfg.retain(|(name, val)| !(*name == "target_feature" && *val == Some(removed)));
+                                    cfg.retain(|(name, val)| {
+                                        !(*name == "target_feature" && *val == Some(removed))
+                                    });
                                 }
                             }
                         }
@@ -1220,16 +1250,19 @@ enum HeadErrorOutcome {
 fn classify_type_why(why: &TypeWhy) -> HeadErrorOutcome {
     match why {
         TypeWhy::Program(msg, _) => HeadErrorOutcome::ProgramError(std::format!("error: {msg}")),
-        TypeWhy::Resolve(err, _) => HeadErrorOutcome::ProgramError(std::format!("error[E0412]: {err:?}")),
-        TypeWhy::AssocNotFound(name, _) => {
-            HeadErrorOutcome::ProgramError(std::format!("error[E0220]: associated type `{name}` not found"))
+        TypeWhy::Resolve(err, _) => {
+            HeadErrorOutcome::ProgramError(std::format!("error[E0412]: {err:?}"))
         }
-        TypeWhy::AssocAmbiguous(name, _, _) => {
-            HeadErrorOutcome::ProgramError(std::format!("error[E0221]: ambiguous associated type `{name}`"))
-        }
-        TypeWhy::TwoPrincipals(_, _, _) => {
-            HeadErrorOutcome::ProgramError("error[E0225]: only auto traits can be used as additional traits in a trait object".to_owned())
-        }
+        TypeWhy::AssocNotFound(name, _) => HeadErrorOutcome::ProgramError(std::format!(
+            "error[E0220]: associated type `{name}` not found"
+        )),
+        TypeWhy::AssocAmbiguous(name, _, _) => HeadErrorOutcome::ProgramError(std::format!(
+            "error[E0221]: ambiguous associated type `{name}`"
+        )),
+        TypeWhy::TwoPrincipals(_, _, _) => HeadErrorOutcome::ProgramError(
+            "error[E0225]: only auto traits can be used as additional traits in a trait object"
+                .to_owned(),
+        ),
         other => HeadErrorOutcome::Incomplete(std::format!("{other:?}")),
     }
 }
@@ -1270,7 +1303,9 @@ fn classify_body_refused(refused: &BodyRefused) -> BodyRefusedOutcome {
             HeadErrorOutcome::Incomplete(w) => BodyRefusedOutcome::Incomplete(w),
         },
         BodyRefused::Check(CheckFail::Resolve { error, args, .. }) => {
-            BodyRefusedOutcome::ProgramError(std::format!("error[E0277]: trait resolution failed ({error:?} for {args})"))
+            BodyRefusedOutcome::ProgramError(std::format!(
+                "error[E0277]: trait resolution failed ({error:?} for {args})"
+            ))
         }
         other => BodyRefusedOutcome::Incomplete(std::format!("{other:?}")),
     }
@@ -1287,9 +1322,9 @@ fn check_item_stability<'r>(
     match parse_outer_stability(text) {
         ItemStability::Stable => None,
         ItemStability::Unstable { feature, implied_by } => {
-            let ok = enabled_features.iter().any(|f| {
-                f == &feature || implied_by.as_deref().map_or(false, |imp| f == imp)
-            });
+            let ok = enabled_features
+                .iter()
+                .any(|f| f == &feature || implied_by.as_deref().map_or(false, |imp| f == imp));
             if ok { None } else { Some(feature) }
         }
         ItemStability::Unmarked => None,
@@ -1299,10 +1334,7 @@ fn check_item_stability<'r>(
 enum ItemStability {
     Unmarked,
     Stable,
-    Unstable {
-        feature: std::string::String,
-        implied_by: Option<std::string::String>,
-    },
+    Unstable { feature: std::string::String, implied_by: Option<std::string::String> },
 }
 
 /// Parses leading outer `#[stable(..)]` / `#[unstable(feature = "..", implied_by = "..")]`
@@ -1359,7 +1391,9 @@ fn parse_outer_stability(item_text: &str) -> ItemStability {
                                     let val = next_non_trivia(eq + 1);
                                     if val < end && lexed.kind(val) == K::STRING {
                                         let raw = lexed.text(val);
-                                        if let Some(s) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
+                                        if let Some(s) =
+                                            raw.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+                                        {
                                             if key_name == "feature" {
                                                 feature = Some(s.to_owned());
                                             } else if key_name == "implied_by" {
@@ -1470,7 +1504,11 @@ impl<'a> Load<'a> for ProbeLoad<'a> {
         self.proc_macros.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'a str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'a str> {
         if krate == 0 {
             if let Ok(idx) = self.probe_files.binary_search_by_key(&path.as_str(), |(p, _)| *p) {
                 return self.probe_files.get(idx).map(|&(_, text)| text);
@@ -1581,7 +1619,11 @@ impl BodySources for ProbeBodySources<'_> {
         (krate == 0).then_some(SeenRoot::Package)
     }
 
-    fn script_file(&self, _krate: usize, _path: &str) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> {
+    fn script_file(
+        &self,
+        _krate: usize,
+        _path: &str,
+    ) -> Option<Result<Option<&[u8]>, blaze_expand::HostError>> {
         None
     }
 
@@ -1652,12 +1694,10 @@ mod tests {
 
     fn make_real_checker() -> Arc<CountingChecker> {
         let store = real_home_dir();
-        let producers = crate::producers::table(&crate::producers::scripts_source().expect("scripts source")).expect("producer table");
-        let inner = BlazeProbeChecker::new(
-            store.clone(),
-            blaze_toolchain::PINNED,
-            producers,
-        );
+        let producers =
+            crate::producers::table(&crate::producers::scripts_source().expect("scripts source"))
+                .expect("producer table");
+        let inner = BlazeProbeChecker::new(store.clone(), blaze_toolchain::PINNED, producers);
         // Preload verified real pinned sysroot (`core`/`alloc`/`std`) from `<store>/native-sysroot-v1/`
         // when present so JIT test execution completes in milliseconds instead of cold-resolving
         // 1,500 stdlib files under unoptimized baseline JIT.
@@ -1674,10 +1714,7 @@ mod tests {
                 blaze_toolchain::PINNED,
                 &tc,
             ) {
-                inner
-                    .sysroots
-                    .lock()
-                    .insert(crate::graph::TRIPLE.to_owned(), preloaded);
+                inner.sysroots.lock().insert(crate::graph::TRIPLE.to_owned(), preloaded);
             }
         }
         Arc::new(CountingChecker { inner, calls: AtomicU32::new(0) })
@@ -1705,12 +1742,17 @@ mod tests {
             args.push(ed);
         }
         args.push("-");
-        let reply = answer_probe(probes, &args, snippet.as_bytes(), crate::graph::TRIPLE, env, false)
-            .unwrap_or_else(|e| panic!("probe `{snippet}` returned unexpected error: {e}"));
+        let reply =
+            answer_probe(probes, &args, snippet.as_bytes(), crate::graph::TRIPLE, env, false)
+                .unwrap_or_else(|e| panic!("probe `{snippet}` returned unexpected error: {e}"));
         (reply.code, std::string::String::from_utf8_lossy(&reply.stderr).into_owned())
     }
 
-    fn run_autocfg_snippet(probes: &ScriptProbes, crate_name: &str, snippet: &str) -> (i32, std::string::String) {
+    fn run_autocfg_snippet(
+        probes: &ScriptProbes,
+        crate_name: &str,
+        snippet: &str,
+    ) -> (i32, std::string::String) {
         run_autocfg_snippet_with(probes, crate_name, Some("2018"), &[], snippet)
     }
 
@@ -1718,13 +1760,12 @@ mod tests {
     fn probe_expression_1u8_and_type_error_answer_accurately() {
         let checker = make_real_checker();
         let store = Arc::new(MemProbeStore::default());
-        let probes = ScriptProbes {
-            checker: Arc::clone(&checker) as _,
-            records: Arc::clone(&store) as _,
-        };
+        let probes =
+            ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&store) as _ };
 
         // `ac.probe_expression("1u8")` -> Ok(true) (exit 0).
-        let (code, stderr) = run_autocfg_snippet(&probes, "autocfg_expr_0", "pub fn probe() { let _ = 1u8; }");
+        let (code, stderr) =
+            run_autocfg_snippet(&probes, "autocfg_expr_0", "pub fn probe() { let _ = 1u8; }");
         assert_eq!(code, 0, "probe_expression(\"1u8\") must succeed; stderr={stderr}");
 
         // Invalid expression type error -> Ok(false) (exit 1).
@@ -1737,7 +1778,8 @@ mod tests {
         assert!(!stderr_bad.is_empty(), "rejection must report diagnostic line");
 
         // Syntax error -> Ok(false) (exit 1).
-        let (code_syn, stderr_syn) = run_autocfg_snippet(&probes, "autocfg_expr_2", "pub fn probe( {");
+        let (code_syn, stderr_syn) =
+            run_autocfg_snippet(&probes, "autocfg_expr_2", "pub fn probe( {");
         assert_eq!(code_syn, 1, "syntax error must fail; stderr={stderr_syn}");
         assert!(!stderr_syn.is_empty());
     }
@@ -1746,17 +1788,12 @@ mod tests {
     fn probe_type_global_nonzero_unstable_and_bogus() {
         let checker = make_real_checker();
         let store = Arc::new(MemProbeStore::default());
-        let probes = ScriptProbes {
-            checker: Arc::clone(&checker) as _,
-            records: Arc::clone(&store) as _,
-        };
+        let probes =
+            ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&store) as _ };
 
         // `probe_type("core::num::NonZeroU32")` -> stable in core -> exit 0.
-        let (code, stderr) = run_autocfg_snippet(
-            &probes,
-            "autocfg_ty_0",
-            "pub type Probe = core::num::NonZeroU32;",
-        );
+        let (code, stderr) =
+            run_autocfg_snippet(&probes, "autocfg_ty_0", "pub type Probe = core::num::NonZeroU32;");
         assert_eq!(code, 0, "core::num::NonZeroU32 must pass; stderr={stderr}");
 
         // `probe_type("std::alloc::Global")` (also works under default Edition 2015 without `--edition`)
@@ -1768,7 +1805,10 @@ mod tests {
             &[],
             "pub type Probe = std::alloc::Global;",
         );
-        assert_eq!(code_global, 0, "std::alloc::Global is #[stable(since = \"1.100.0\")] in pinned std; stderr={stderr_global}");
+        assert_eq!(
+            code_global, 0,
+            "std::alloc::Global is #[stable(since = \"1.100.0\")] in pinned std; stderr={stderr_global}"
+        );
 
         // Nonexistent type -> exit 1 (caught via `want_alias_gap`).
         let (code_bogus, stderr_bogus) = run_autocfg_snippet(
@@ -1787,15 +1827,24 @@ mod tests {
             "autocfg_ty_3",
             "pub trait Probe: core::alloc::GlobalAllocator {}",
         );
-        assert_eq!(code_unstable, 1, "unstable GlobalAllocator without feature gate must fail; stderr={stderr_unstable}");
-        assert!(stderr_unstable.contains("E0658"), "expected E0658 stability error, got: {stderr_unstable}");
+        assert_eq!(
+            code_unstable, 1,
+            "unstable GlobalAllocator without feature gate must fail; stderr={stderr_unstable}"
+        );
+        assert!(
+            stderr_unstable.contains("E0658"),
+            "expected E0658 stability error, got: {stderr_unstable}"
+        );
 
         let (code_gated_ok, stderr_gated_ok) = run_autocfg_snippet(
             &probes,
             "autocfg_ty_4",
             "#![feature(allocator_ext)]\npub trait Probe: core::alloc::GlobalAllocator {}",
         );
-        assert_eq!(code_gated_ok, 0, "GlobalAllocator with #![feature(allocator_ext)] must pass; stderr={stderr_gated_ok}");
+        assert_eq!(
+            code_gated_ok, 0,
+            "GlobalAllocator with #![feature(allocator_ext)] must pass; stderr={stderr_gated_ok}"
+        );
 
         let (code_boot, stderr_boot) = run_autocfg_snippet_with(
             &probes,
@@ -1804,18 +1853,22 @@ mod tests {
             &[("RUSTC_BOOTSTRAP", "-1")],
             "#![feature(allocator_ext)]\npub trait Probe: core::alloc::GlobalAllocator {}",
         );
-        assert_eq!(code_boot, 1, "RUSTC_BOOTSTRAP=-1 must reject #![feature(...)]; stderr={stderr_boot}");
-        assert!(stderr_boot.contains("E0554"), "expected E0554 under RUSTC_BOOTSTRAP=-1, got: {stderr_boot}");
+        assert_eq!(
+            code_boot, 1,
+            "RUSTC_BOOTSTRAP=-1 must reject #![feature(...)]; stderr={stderr_boot}"
+        );
+        assert!(
+            stderr_boot.contains("E0554"),
+            "expected E0554 under RUSTC_BOOTSTRAP=-1, got: {stderr_boot}"
+        );
     }
 
     #[test]
     fn probe_trait_fnonce_allocator_and_bogus() {
         let checker = make_real_checker();
         let store = Arc::new(MemProbeStore::default());
-        let probes = ScriptProbes {
-            checker: Arc::clone(&checker) as _,
-            records: Arc::clone(&store) as _,
-        };
+        let probes =
+            ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&store) as _ };
 
         // `core::ops::FnOnce` (as trait bound `FnOnce<()>` and as path `pub use core::ops::FnOnce`) -> exit 0.
         let (code_fn, stderr_fn) = run_autocfg_snippet(
@@ -1825,12 +1878,12 @@ mod tests {
         );
         assert_eq!(code_fn, 0, "core::ops::FnOnce<()> trait probe must pass; stderr={stderr_fn}");
 
-        let (code_fn_path, stderr_fn_path) = run_autocfg_snippet(
-            &probes,
-            "autocfg_tr_1",
-            "pub use core::ops::FnOnce;",
+        let (code_fn_path, stderr_fn_path) =
+            run_autocfg_snippet(&probes, "autocfg_tr_1", "pub use core::ops::FnOnce;");
+        assert_eq!(
+            code_fn_path, 0,
+            "core::ops::FnOnce path probe must pass; stderr={stderr_fn_path}"
         );
-        assert_eq!(code_fn_path, 0, "core::ops::FnOnce path probe must pass; stderr={stderr_fn_path}");
 
         // `smartstring` 1.0.1 probe: `alloc::alloc::Allocator` (works under Edition 2015 with `extern crate alloc;`) -> exit 0.
         let (code_alloc, stderr_alloc) = run_autocfg_snippet_with(
@@ -1856,12 +1909,9 @@ mod tests {
     fn second_identical_probe_hits_cas_probe_records_deterministically() {
         let checker = make_real_checker();
         let temp = tempfile::Builder::new().tempdir_in(".").expect("probe store");
-        let dir_store: Arc<dyn ProbeStore + Send + Sync> =
-            Arc::new(DirStore::probes(temp.path()));
-        let probes = ScriptProbes {
-            checker: Arc::clone(&checker) as _,
-            records: Arc::clone(&dir_store),
-        };
+        let dir_store: Arc<dyn ProbeStore + Send + Sync> = Arc::new(DirStore::probes(temp.path()));
+        let probes =
+            ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&dir_store) };
 
         let snippet = "pub fn probe() { let _ = 1u8; }";
         let (code1, err1) = run_autocfg_snippet(&probes, "autocfg_cache_0", snippet);
@@ -1871,18 +1921,22 @@ mod tests {
         // Second identical probe (with different autocfg crate name) MUST hit CAS `DirStore::probes`.
         let (code2, err2) = run_autocfg_snippet(&probes, "autocfg_cache_1", snippet);
         assert_eq!((code2, err2.as_str()), (0, ""));
-        assert_eq!(checker.calls(), 1, "second identical probe must hit CAS ProbeRecords (0 extra checker calls)");
+        assert_eq!(
+            checker.calls(),
+            1,
+            "second identical probe must hit CAS ProbeRecords (0 extra checker calls)"
+        );
 
         // Even a fresh `ScriptProbes` over the same CAS directory hits the stored record directly.
         let checker2 = make_real_checker();
-        let dir_store2: Arc<dyn ProbeStore + Send + Sync> =
-            Arc::new(DirStore::probes(temp.path()));
-        let probes2 = ScriptProbes {
-            checker: Arc::clone(&checker2) as _,
-            records: dir_store2,
-        };
+        let dir_store2: Arc<dyn ProbeStore + Send + Sync> = Arc::new(DirStore::probes(temp.path()));
+        let probes2 = ScriptProbes { checker: Arc::clone(&checker2) as _, records: dir_store2 };
         let (code3, err3) = run_autocfg_snippet(&probes2, "autocfg_cache_2", snippet);
         assert_eq!((code3, err3.as_str()), (0, ""));
-        assert_eq!(checker2.calls(), 0, "fresh checker over persisted CAS DirStore::probes hits cache with 0 calls");
+        assert_eq!(
+            checker2.calls(),
+            0,
+            "fresh checker over persisted CAS DirStore::probes hits cache with 0 calls"
+        );
     }
 }

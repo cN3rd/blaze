@@ -43,13 +43,13 @@ pub mod fact_shim;
 pub mod facts;
 #[cfg(feature = "runner")]
 pub mod git;
-mod git_store;
 #[cfg(feature = "runner")]
 mod git_attributes;
 #[cfg(feature = "runner")]
 mod git_ignore;
 #[cfg(feature = "runner")]
 mod git_objects;
+mod git_store;
 #[cfg(feature = "runner")]
 pub mod host_tools;
 pub mod instr;
@@ -60,7 +60,6 @@ pub mod metadata_ask;
 #[cfg(feature = "runner")]
 pub mod native;
 pub mod outputs;
-pub mod record;
 #[cfg(feature = "runner")]
 pub mod pinned;
 #[cfg(feature = "runner")]
@@ -69,6 +68,7 @@ pub mod probe;
 pub mod probe_ask;
 #[cfg(feature = "runner")]
 pub mod probe_check;
+pub mod record;
 #[cfg(feature = "runner")]
 pub mod safety;
 #[cfg(feature = "runner")]
@@ -91,10 +91,6 @@ mod c_tasks_tests;
 #[cfg(all(test, feature = "runner"))]
 mod c_tasks_tree_tests;
 #[cfg(all(test, feature = "runner"))]
-mod nm_row_tests;
-#[cfg(all(test, feature = "runner"))]
-mod shelf_pins_tests;
-#[cfg(all(test, feature = "runner"))]
 mod fact_pins_tests;
 #[cfg(all(test, feature = "runner"))]
 mod facts_tests;
@@ -107,9 +103,13 @@ mod git_tests;
 #[cfg(all(test, feature = "runner"))]
 mod metadata_ask_tests;
 #[cfg(all(test, feature = "runner"))]
+mod nm_row_tests;
+#[cfg(all(test, feature = "runner"))]
 mod probe_ask_tests;
 #[cfg(all(test, feature = "runner"))]
 mod probe_check_tests;
+#[cfg(all(test, feature = "runner"))]
+mod shelf_pins_tests;
 #[cfg(all(test, feature = "runner"))]
 mod tests;
 

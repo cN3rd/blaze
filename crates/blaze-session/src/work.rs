@@ -9,12 +9,12 @@ use crate::store::Store;
 pub(crate) use blaze_cli_inputs::signature::parser_edition;
 use blaze_drive::{Input, Kind, Locate, Name, Part, TaskFailure, Want, Why};
 use blaze_ids::ContentId;
-use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
 #[cfg(test)]
 use blaze_surface::Edition;
 use blaze_surface::{ItemDetail, ItemKind};
 use std::path::Path;
+use std::vec::Vec;
 
 use crate::CliError;
 
@@ -181,7 +181,6 @@ impl Extras {
     pub(crate) fn bytes(&self) -> usize {
         self.records.iter().map(|(_, bytes)| bytes.len()).sum()
     }
-
 }
 
 /// [`Record::hand`] refused: the record already has a payload, built or handed (rule 3). Its own
@@ -365,10 +364,7 @@ impl Record {
 }
 
 /// Check both offsets before extending the record so a refused path leaves it intact.
-fn append_path(
-    bytes: &mut Vec<u8>,
-    path: &[u8],
-) -> Result<(u32, u32), &'static str> {
+fn append_path(bytes: &mut Vec<u8>, path: &[u8]) -> Result<(u32, u32), &'static str> {
     const TOO_LONG: &str = "record paths exceed the 32-bit offset range";
     let at = u32::try_from(bytes.len()).map_err(|_| TOO_LONG)?;
     let len = u32::try_from(path.len()).map_err(|_| TOO_LONG)?;
@@ -382,7 +378,8 @@ impl Record {
     /// Transfer the worker's answer, marking its payload for release after publication.
     pub(crate) fn into_held(mut self) -> Self {
         if matches!(self.handed, Handed::None) && !self.payload.is_empty() {
-            self.handed = Handed::Kept(core::mem::replace(&mut self.payload, Payload::new(Vec::new())));
+            self.handed =
+                Handed::Kept(core::mem::replace(&mut self.payload, Payload::new(Vec::new())));
         }
         self.body_facts = Vec::new(); // Sealed in the worker's payload.
         self
@@ -419,10 +416,7 @@ impl Clone for Record {
 /// place where it is: the graph's record is handed to its task's record on the heap (graph.rs
 /// `hand_graph`), so the list and trailer are appended there, never to an empty built payload
 /// beside it. Returns the record's out.
-pub(crate) fn seal_graph(
-    record: &mut Record,
-    list: &[u8],
-) -> Result<ContentId, Why> {
+pub(crate) fn seal_graph(record: &mut Record, list: &[u8]) -> Result<ContentId, Why> {
     match &mut record.handed {
         Handed::Kept(payload) => crate::graph_payload::seal(payload, list),
         Handed::None => crate::graph_payload::seal(&mut record.payload, list),
@@ -614,7 +608,8 @@ pub(crate) enum Plant {
 
 impl Sizes {
     /// What a command runs with: a task's frame for each.
-    pub(crate) const USUAL: Sizes = Sizes { scratch: 16 << 20, batch: 16 << 20, plant: Plant::None };
+    pub(crate) const USUAL: Sizes =
+        Sizes { scratch: 16 << 20, batch: 16 << 20, plant: Plant::None };
 }
 
 /// A task that failed, with the file it is about or in (`None` for a manifest's or a crate's),
@@ -687,7 +682,9 @@ impl Failures {
                 what: "the failed tasks' paths and words passed 4 GiB (work.rs `Failures`)",
             });
         };
-        self.text.try_reserve(bytes.len()).map_err(|_| CliError::Text { what: FAILURES_REFUSED })?;
+        self.text
+            .try_reserve(bytes.len())
+            .map_err(|_| CliError::Text { what: FAILURES_REFUSED })?;
         self.text.extend_from_slice(bytes);
         Ok((from, to))
     }
@@ -774,9 +771,9 @@ pub(crate) fn failed_notes(
         if same >= SAME_SHOWN {
             if last_of_run {
                 let words = std::fmt::format(core::format_args!(
-                        "and {} more task(s) failed the same way",
-                        same + 1 - SAME_SHOWN
-                    ));
+                    "and {} more task(s) failed the same way",
+                    same + 1 - SAME_SHOWN
+                ));
                 each(words.as_str())?;
             }
             continue;
@@ -838,10 +835,7 @@ pub(crate) fn unwinding<T>(work: impl FnOnce() -> T) -> Result<T, Panicked> {
 
 /// Like [`unwinding`], preserving the exact panic message payload in `alloc` for deduplicated
 /// crash reporting under `FailurePolicy::KeepGoing` (Rule 20).
-pub(crate) fn unwinding_msg<T>(
-    work: impl FnOnce() -> T,
-) -> Result<T, String> {
-
+pub(crate) fn unwinding_msg<T>(work: impl FnOnce() -> T) -> Result<T, String> {
     unwind_refusals();
     std::panic::catch_unwind(core::panic::AssertUnwindSafe(work)).map_err(|payload| {
         if let Some(layout) = payload.downcast_ref::<core::alloc::Layout>() {
@@ -956,10 +950,7 @@ pub(crate) struct Job<'a> {
 pub(crate) use blaze_driver::edition::FileEdition;
 
 /// A file's outline as its `FileItems` record, or why the task fails.
-pub(crate) fn outline_file(
-    root: &Path,
-    job: &Job<'_>,
-) -> Result<Result<Record, Why>, Unread> {
+pub(crate) fn outline_file(root: &Path, job: &Job<'_>) -> Result<Result<Record, Why>, Unread> {
     let (slot, flags) = (job.slot, job.flags);
     // A file read as data (`include_str!`, `include_bytes!`; data_include.rs): no Rust, no
     // outline; its record is its bytes' content id, so it moves exactly when they do and every
@@ -1023,7 +1014,7 @@ pub(crate) fn outline_file(
                                 text,
                                 &outline,
                                 item,
-                                Segment::Slot(item.text(text, name))
+                                Segment::Slot(item.text(text, name)),
                             ),
                             Some(attr) => module_file(
                                 path,
@@ -1031,7 +1022,7 @@ pub(crate) fn outline_file(
                                 text,
                                 &outline,
                                 item,
-                                Segment::Attr(item.text(text, attr))
+                                Segment::Attr(item.text(text, attr)),
                             ),
                         };
                         // A `#[path]` names its file: it alone is opened, with no `x/mod.rs` beside it.
@@ -1044,11 +1035,7 @@ pub(crate) fn outline_file(
                     ItemDetail::MacroCall { path: Some(call), input: Some(input) }
                         if in_modules(&outline, item) =>
                     {
-                        match included_file(
-                            path,
-                            item.text(text, call),
-                            item.text(text, input)
-                        ) {
+                        match included_file(path, item.text(text, call), item.text(text, input)) {
                             Some(child) => (child, false),
                             None => continue,
                         }
@@ -1247,27 +1234,26 @@ pub(crate) fn outline_file(
                 messages.extend_from_slice(outline.message(error).as_bytes());
                 findings.push((SYNTAX, error.range.start, error.range.end, at, messages.len()));
             }
-            let record =
-                outline.to_file_items(text, job.expect).map_err(|why| {
-                    Unread::Text(match why {
-                        blaze_surface::BuildError::TooLarge { .. } => {
-                            "an outline table exceeds its record limits"
-                        }
-                        blaze_surface::BuildError::BadIndex { .. } => {
-                            "an outline row refers to an invalid index"
-                        }
-                        blaze_surface::BuildError::PastItem { .. } => {
-                            "an outline byte range exceeds its item"
-                        }
-                        blaze_surface::BuildError::Twice { .. } => {
-                            "an outline has duplicate rows for a slot"
-                        }
-                        blaze_surface::BuildError::Unknown { .. } => {
-                            "an outline refers to a crate outside its graph"
-                        }
-                        blaze_surface::BuildError::Disagrees { what, .. } => what,
-                    })
-                })?;
+            let record = outline.to_file_items(text, job.expect).map_err(|why| {
+                Unread::Text(match why {
+                    blaze_surface::BuildError::TooLarge { .. } => {
+                        "an outline table exceeds its record limits"
+                    }
+                    blaze_surface::BuildError::BadIndex { .. } => {
+                        "an outline row refers to an invalid index"
+                    }
+                    blaze_surface::BuildError::PastItem { .. } => {
+                        "an outline byte range exceeds its item"
+                    }
+                    blaze_surface::BuildError::Twice { .. } => {
+                        "an outline has duplicate rows for a slot"
+                    }
+                    blaze_surface::BuildError::Unknown { .. } => {
+                        "an outline refers to a crate outside its graph"
+                    }
+                    blaze_surface::BuildError::Disagrees { what, .. } => what,
+                })
+            })?;
             let payload = Payload::new(record);
             let out = parts_out(&parts);
             Ok(Ok(Record {
@@ -1883,10 +1869,7 @@ fn join(out: &mut GuardedVec<u8>, rel: &[u8]) -> Result<(), &'static str> {
 /// included file above the checkout root), normalizing `.` and `..` lexically and preserving
 /// leading `..` segments that climb above the checkout root (issue #1638). Refuses absolute
 /// paths and paths that leave no filename beneath the reached ancestor.
-fn join_allow_above(
-    dir: &[u8],
-    literal: &str,
-) -> Result<GuardedVec<u8>, &'static str> {
+fn join_allow_above(dir: &[u8], literal: &str) -> Result<GuardedVec<u8>, &'static str> {
     let rel = path_literal(literal)?;
     if rel.first() == Some(&b'/') {
         return Err("an absolute include path");
@@ -1933,9 +1916,8 @@ fn push_segment(out: &mut GuardedVec<u8>, segment: &str) {
 #[cfg(test)]
 mod tests {
     use super::{
-        ContentId, Edition, Failures, Handed, ItemDetail, Job, Kind, Name,
-        Record, SAME_SHOWN, Segment, TaskFailure, Unread, Why, failed_notes, module_file,
-        outline_file,
+        ContentId, Edition, Failures, Handed, ItemDetail, Job, Kind, Name, Record, SAME_SHOWN,
+        Segment, TaskFailure, Unread, Why, failed_notes, module_file, outline_file,
     };
 
     #[test]
@@ -1985,7 +1967,10 @@ mod tests {
         // Keep the envelope and schema intact but invalidate the root range.
         let at = core::mem::offset_of!(blaze_format::Header, root);
         copy.payload[at..at + 8].copy_from_slice(&u64::MAX.to_le_bytes());
-        assert!(matches!(blaze_format::header(&copy.payload), Err(blaze_format::FormatError::OutOfBounds { at: u64::MAX })));
+        assert!(matches!(
+            blaze_format::header(&copy.payload),
+            Err(blaze_format::FormatError::OutOfBounds { at: u64::MAX })
+        ));
         assert!(matches!(copy.file_items(), Ok(Err(_))));
         copy.payload[at..at + 8].copy_from_slice(&encoded[at..at + 8]);
         assert!(matches!(copy.file_items(), Ok(Ok(view)) if view.file() == digest));

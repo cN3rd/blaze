@@ -24,7 +24,6 @@
 //! The rows are sorted by name's bytes (a test holds it); a name is the C name as the record
 //! keeps it (no Mach-O `_`; a Darwin suffix such as `$DARWIN_EXTSN` kept).
 
-
 use crate::comptime::CallKind;
 
 use crate::errno::{Errno, Os};
@@ -101,7 +100,11 @@ impl core::fmt::Display for BindRefused<'_> {
                 self.name
             ),
             Unbound::OtherSystem { on } => {
-                write!(f, "the C name `{}` is in a compile-time run's system table for {on:?} only", self.name)
+                write!(
+                    f,
+                    "the C name `{}` is in a compile-time run's system table for {on:?} only",
+                    self.name
+                )
             }
         }
     }

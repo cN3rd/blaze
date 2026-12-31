@@ -5,11 +5,10 @@
 //! the edit is undone. The right counts are `(0, 1, 0)`: the edit makes one error in the body
 //! of `src/b.rs`, the undo clears it.
 
-use super::{
-    Checked, MANIFEST, SHELF_CFG, View, engine_check_tests,
-    graph, install_shelf, lang_shelf, write,
-};
 use super::engine_check_tests::TestWorld;
+use super::{
+    Checked, MANIFEST, SHELF_CFG, View, engine_check_tests, graph, install_shelf, lang_shelf, write,
+};
 
 /// A body with no read of either module controls the grain of the edit.
 const TWO_FILES: &str = "mod a;\nmod b;\npub fn unrelated() {}\n";
@@ -22,16 +21,41 @@ struct Revisions {
 
 impl Revisions {
     fn assert_reader(&self, place: &str, code: &str) {
-        assert_eq!(self.errors, (0, 1, 0), "edited findings: {:?}\n{:?}\n{}", self.lines, self.after.words, self.after.profile);
-        assert!(self.lines.iter().any(|line| line.contains(place) && line.contains("error[types]")), "the error must be at the read in b.rs: {:?}", self.lines);
-        assert!(self.after.words.iter().any(|words| words.split('\x1f').next() == Some(code)), "the reader must report {code}: {:?}", self.after.words);
+        assert_eq!(
+            self.errors,
+            (0, 1, 0),
+            "edited findings: {:?}\n{:?}\n{}",
+            self.lines,
+            self.after.words,
+            self.after.profile
+        );
+        assert!(
+            self.lines.iter().any(|line| line.contains(place) && line.contains("error[types]")),
+            "the error must be at the read in b.rs: {:?}",
+            self.lines
+        );
+        assert!(
+            self.after.words.iter().any(|words| words.split('\x1f').next() == Some(code)),
+            "the reader must report {code}: {:?}",
+            self.after.words
+        );
         // D191: the crate's library and its test build each hold both bodies, a row each.
-        assert_eq!(self.after.entered(blaze_engine::Stage::Bodies), 4, "the edit must remake the definition and its reader, in their 2 units' rows each (D191: the library's and its test build's). The body using only the signature must stand.\n{}", self.after.profile);
+        assert_eq!(
+            self.after.entered(blaze_engine::Stage::Bodies),
+            4,
+            "the edit must remake the definition and its reader, in their 2 units' rows each (D191: the library's and its test build's). The body using only the signature must stand.\n{}",
+            self.after.profile
+        );
     }
 }
 
 /// The errors of three checks: as written, with `a.rs` edited to `edited`, with it put back.
-fn three(before: &str, edited: &str, reader: &str, install: fn(&std::path::Path) -> blaze_toolchain::ToolchainId) -> Revisions {
+fn three(
+    before: &str,
+    edited: &str,
+    reader: &str,
+    install: fn(&std::path::Path) -> blaze_toolchain::ToolchainId,
+) -> Revisions {
     let world = |definition| {
         let io = TestWorld::new();
         write(io.root(), "Cargo.toml", MANIFEST);
@@ -48,8 +72,12 @@ fn three(before: &str, edited: &str, reader: &str, install: fn(&std::path::Path)
         });
         assert_eq!(result.failures, 0, "{phase}: {:?}\n{}", result.words, result.profile);
         assert!(
-            result.ids.iter().all(|(rule, _)| !matches!(rule.as_str(), "types-not-checked" | "borrows-not-checked" | "not-run")),
-            "{phase}: each body must be checked: {:?}", result.words
+            result.ids.iter().all(|(rule, _)| !matches!(
+                rule.as_str(),
+                "types-not-checked" | "borrows-not-checked" | "not-run"
+            )),
+            "{phase}: each body must be checked: {:?}",
+            result.words
         );
         result
     };
@@ -60,14 +88,24 @@ fn three(before: &str, edited: &str, reader: &str, install: fn(&std::path::Path)
     let lines = findings(&after.rendered);
     let (fresh, fresh_toolchain) = world(edited);
     let cold = check(&fresh, fresh_toolchain, "fresh on edited source");
-    assert_eq!(lines, findings(&cold.rendered), "the edited home must print the fresh home's findings (incremental {} errors, fresh {})", after.errors, cold.errors);
+    assert_eq!(
+        lines,
+        findings(&cold.rendered),
+        "the edited home must print the fresh home's findings (incremental {} errors, fresh {})",
+        after.errors,
+        cold.errors
+    );
     write(io.root(), "src/a.rs", before);
     let undone = check(&io, toolchain, "undone");
     Revisions { errors: (first.errors, after.errors, undone.errors), after, lines }
 }
 
 fn findings(text: &str) -> std::vec::Vec<std::string::String> {
-    let mut lines: std::vec::Vec<_> = text.lines().filter(|line| line.contains("error[") || line.contains("warning[")).map(str::to_owned).collect();
+    let mut lines: std::vec::Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("error[") || line.contains("warning["))
+        .map(str::to_owned)
+        .collect();
     lines.sort_unstable();
     lines
 }
@@ -86,7 +124,14 @@ fn a_future_that_stops_being_send_reaches_its_caller() {
     // Both callers need f's signature. Only g asks whether its future is Send.
     let reader = "fn need<T: core::marker::Send>(_: T) {}\npub fn g() {\n    need(crate::a::f());\n}\npub fn only_calls() { let _ = crate::a::f(); }\n";
     let revisions = three(before, edited, reader, |home| {
-        install_shelf(home, blaze_world::fixture::shelf_with_async_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG))
+        install_shelf(
+            home,
+            blaze_world::fixture::shelf_with_async_langs(
+                graph::TRIPLE,
+                blaze_world::fixture::STD,
+                SHELF_CFG,
+            ),
+        )
     });
     std::println!("stale facts, hidden Send: errors {:?}", revisions.errors);
     revisions.assert_reader("src/b.rs:3:", "E0277");
@@ -123,5 +168,10 @@ fn an_impl_removed_inside_a_body_reaches_its_users() {
     let reader = "use crate::a::Tr;\npub fn g() {\n    crate::a::S.m();\n}\n";
     let revisions = three(before, edited, reader, lang_shelf);
     std::println!("stale facts, impl in a body: errors {:?}", revisions.errors);
-    assert_eq!(revisions.errors, (0, 1, 0), "the call in b.rs must see the impl gone: {:?}", revisions.lines);
+    assert_eq!(
+        revisions.errors,
+        (0, 1, 0),
+        "the call in b.rs must see the impl gone: {:?}",
+        revisions.lines
+    );
 }

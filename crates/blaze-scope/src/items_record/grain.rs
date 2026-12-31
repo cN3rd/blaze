@@ -2,9 +2,9 @@
 //! record that owns its text. File rows join the current FileItems entry by outline index.
 //! Expansion rows refer to a digest stored after this section's chain rows.
 
-use blaze_zir::file_items::Outline;
 use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::{Item, RecordBytes};
+use blaze_zir::file_items::Outline;
 
 use super::{ItemsRecord, ItemsRecordError, NONE, T_ITEMS, id_at, le32, pad, put32, u32_of};
 use crate::resolve::{At, CrateNames};
@@ -36,7 +36,11 @@ pub fn pieces_of(outline: &Outline, item: &Item, text: &str) -> ItemPieces {
 
 /// Appends the grain section for `items` (the item rows' keys, in their order) to `out`, a
 /// record whose header is written, and sets its offset in the header.
-pub(super) fn append(out: &mut RecordBytes, names: &CrateNames<'_>, items: &[ItemKey]) -> Result<(), ItemsRecordError> {
+pub(super) fn append(
+    out: &mut RecordBytes,
+    names: &CrateNames<'_>,
+    items: &[ItemKey],
+) -> Result<(), ItemsRecordError> {
     pad(out)?;
     let at = u32_of(out.len(), "the item grain section")?;
     let expansion_count = items
@@ -45,9 +49,12 @@ pub(super) fn append(out: &mut RecordBytes, names: &CrateNames<'_>, items: &[Ite
         .count();
     let mut expansion_hashes = RecordBytes::with_capacity(expansion_count.saturating_mul(32));
     for key in items {
-        let (it, place) = names.tables.texts.get(key).ok_or(ItemsRecordError::NoOutline { item: *key })?;
-        let (text, outline) = names.outline_at(*place).ok_or(ItemsRecordError::NoOutline { item: *key })?;
-        let item = outline.items().get(it.item.at()).ok_or(ItemsRecordError::NoOutline { item: *key })?;
+        let (it, place) =
+            names.tables.texts.get(key).ok_or(ItemsRecordError::NoOutline { item: *key })?;
+        let (text, outline) =
+            names.outline_at(*place).ok_or(ItemsRecordError::NoOutline { item: *key })?;
+        let item =
+            outline.items().get(it.item.at()).ok_or(ItemsRecordError::NoOutline { item: *key })?;
         out.extend_from_slice(&item_chain(outline, item, text).0);
         let offset = match place {
             At::Expansion(_) => {
@@ -76,7 +83,11 @@ impl<'a> ItemsRecord<'a> {
         if base == 0 {
             return Err(short);
         }
-        let Some(r) = i.checked_mul(GRAIN_ROW).and_then(|o| base.checked_add(o)).filter(|r| r.checked_add(GRAIN_ROW).map_or(false, |end| end <= self.bytes.len())) else {
+        let Some(r) = i
+            .checked_mul(GRAIN_ROW)
+            .and_then(|o| base.checked_add(o))
+            .filter(|r| r.checked_add(GRAIN_ROW).map_or(false, |end| end <= self.bytes.len()))
+        else {
             return Err(short);
         };
         Ok(id_at(self.bytes, r))
@@ -102,7 +113,11 @@ impl<'a> ItemsRecord<'a> {
         if base == 0 {
             return Err(short);
         }
-        let Some(r) = i.checked_mul(GRAIN_ROW).and_then(|o| base.checked_add(o)).filter(|r| r.checked_add(GRAIN_ROW).map_or(false, |end| end <= self.bytes.len())) else {
+        let Some(r) = i
+            .checked_mul(GRAIN_ROW)
+            .and_then(|o| base.checked_add(o))
+            .filter(|r| r.checked_add(GRAIN_ROW).map_or(false, |end| end <= self.bytes.len()))
+        else {
             return Err(short);
         };
         let offset = le32(self.bytes, r + 32);
@@ -116,9 +131,19 @@ impl<'a> ItemsRecord<'a> {
             Some(At::Expansion(_)) => {
                 let offset = offset as usize;
                 let limit = self.field(super::owners::F_OWNED_AT) as usize;
-                let hashes = self.counts[T_ITEMS].checked_mul(GRAIN_ROW).and_then(|n| base.checked_add(n)).ok_or(short)?;
-                let pos = hashes.checked_add(offset).filter(|n| offset % 32 == 0 && n.checked_add(32).map_or(false, |end| end <= limit))
-                    .ok_or(ItemsRecordError::Short { what: "an expansion item hash", at: offset })?;
+                let hashes = self.counts[T_ITEMS]
+                    .checked_mul(GRAIN_ROW)
+                    .and_then(|n| base.checked_add(n))
+                    .ok_or(short)?;
+                let pos = hashes
+                    .checked_add(offset)
+                    .filter(|n| {
+                        offset % 32 == 0 && n.checked_add(32).map_or(false, |end| end <= limit)
+                    })
+                    .ok_or(ItemsRecordError::Short {
+                        what: "an expansion item hash",
+                        at: offset,
+                    })?;
                 id_at(self.bytes, pos)
             }
             None => return Err(ItemsRecordError::NoPlace { key: self.item_key(i) }),
@@ -144,7 +169,11 @@ pub enum ItemNow<'a> {
 impl<'a> super::RecordItems<'a> {
     /// Compare two snapshots of the same surface. Only the FileItems records carry the
     /// before and after body digests. Trivia can move a span without changing either digest.
-    pub fn item_now_since(&self, key: ItemKey, before: &ItemsRecord<'_>) -> Result<Option<ItemNow<'a>>, ItemsRecordError> {
+    pub fn item_now_since(
+        &self,
+        key: ItemKey,
+        before: &ItemsRecord<'_>,
+    ) -> Result<Option<ItemNow<'a>>, ItemsRecordError> {
         let Some((krate, record)) = self.of(key)? else { return Ok(None) };
         let Some(row) = record.item(key)? else { return Ok(None) };
         let at = row.text.ok_or(ItemsRecordError::NoPlace { key })?.at;
@@ -157,15 +186,31 @@ impl<'a> super::RecordItems<'a> {
                 }
                 let saw = before.expansion(call).ok_or(ItemsRecordError::NoPlace { key })?.id;
                 let found = record.expansion(call).ok_or(ItemsRecordError::NoPlace { key })?.id;
-                if saw == found { return Ok(Some(ItemNow::Same(row))); }
-                return Err(ItemsRecordError::Stale { krate: record.key(), file: None, call: Some(call), saw, found });
+                if saw == found {
+                    return Ok(Some(ItemNow::Same(row)));
+                }
+                return Err(ItemsRecordError::Stale {
+                    krate: record.key(),
+                    file: None,
+                    call: Some(call),
+                    saw,
+                    found,
+                });
             }
             return Err(ItemsRecordError::NoPlace { key });
         };
-        let (saw, was, previous) = before.file_entry(old_file, old.outline, |s, item| (s.surface(), s.id(), item.hash))?;
-        let (found, now, current) = record.file_entry(file, row.outline, |s, item| (s.surface(), s.id(), item.hash))?;
+        let (saw, was, previous) =
+            before.file_entry(old_file, old.outline, |s, item| (s.surface(), s.id(), item.hash))?;
+        let (found, now, current) =
+            record.file_entry(file, row.outline, |s, item| (s.surface(), s.id(), item.hash))?;
         if saw != found {
-            return Err(ItemsRecordError::Stale { krate: record.key(), file: Some(file), call: None, saw, found });
+            return Err(ItemsRecordError::Stale {
+                krate: record.key(),
+                file: Some(file),
+                call: None,
+                saw,
+                found,
+            });
         }
         if was == now {
             return Ok(Some(ItemNow::Same(row)));

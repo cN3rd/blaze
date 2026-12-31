@@ -20,14 +20,13 @@
 //! Recursively defining constants is not allowed."
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::{Edition, ItemDetail, Range};
 use blaze_typeck::{ItemKey, Name, PTy};
+use blaze_zir::body::{ZirBodyView, form as lf, head};
 use parser::SyntaxKind::{
     self, ASYNC_KW, COLON, COMMA, CONST_KW, FN_KW, IDENT, L_ANGLE, L_BRACK, L_CURLY, L_PAREN,
     LIFETIME_IDENT, MINUS, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, UNSAFE_KW,
 };
-
 
 use super::super::keys::{Keys, MemberKind, Origin, checker_of};
 use super::super::source::NamesSource;
@@ -97,8 +96,14 @@ pub(super) fn takes_self(v: &ZirBodyView<'_>) -> Result<bool, Why> {
 /// The want that makes `key`'s signature when `key` is a fn of an impl ([`Want::MemberFn`]);
 /// `None` for any other key (a trait's fn is made with its trait's members, a free fn by
 /// `Want::Fn`).
-pub(crate) fn member_fn_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Option<Want> {
-    let Some(Origin::Member { container, kind: MemberKind::Fn, .. }) = keys.origin(key) else { return None };
+pub(crate) fn member_fn_want<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    key: ItemKey,
+) -> Option<Want> {
+    let Some(Origin::Member { container, kind: MemberKind::Fn, .. }) = keys.origin(key) else {
+        return None;
+    };
     let lib = keys.library_in(names, *container)?;
     matches!(names.detail_of(lib), Some(ItemDetail::Impl)).then_some(Want::MemberFn(lib, key))
 }
@@ -109,12 +114,18 @@ pub(crate) fn member_fn_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key:
 /// trait's fn or constant its trait's members ([`Want::Members`]: its head first). `None`: the
 /// key is no such member front2 filed (its container's head was never made, so no key was
 /// derived for it), or its container is no trait or impl.
-pub(crate) fn member_head_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey) -> Option<Want> {
+pub(crate) fn member_head_want<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    key: ItemKey,
+) -> Option<Want> {
     let Some(Origin::Member { container, kind, .. }) = keys.origin(key) else { return None };
     let lib = keys.library_in(names, *container)?;
     let detail = names.detail_of(lib)?;
     match kind {
-        MemberKind::Fn | MemberKind::Const if matches!(detail, ItemDetail::Trait) => Some(Want::Members(lib)),
+        MemberKind::Fn | MemberKind::Const if matches!(detail, ItemDetail::Trait) => {
+            Some(Want::Members(lib))
+        }
         MemberKind::Fn => matches!(detail, ItemDetail::Impl).then_some(Want::MemberFn(lib, key)),
         MemberKind::Const => matches!(detail, ItemDetail::Impl).then_some(Want::Impl(lib)),
         MemberKind::Type | MemberKind::Ctor | MemberKind::Anon => None,
@@ -125,45 +136,62 @@ impl<'n> Store<'n> {
     /// Makes the signature of `fn_`, a fn of impl `impl_` whose head is made: in the impl's
     /// kept frame, with its associated types and its clauses, as `Store::member_fn_head` (a
     /// refusal other than a need is the fn's own gap in `fn_gaps`, never the impl's).
-    pub(super) fn member_fn<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, impl_: LibKey, fn_: ItemKey, lowered: &mut Option<FrameLowering<'n>>) -> Result<(), Why> {
+    pub(super) fn member_fn<S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        keys: &Keys,
+        impl_: LibKey,
+        fn_: ItemKey,
+        lowered: &mut Option<FrameLowering<'n>>,
+    ) -> Result<(), Why> {
         let whole = Range::new(0, 0);
         let ck = checker_of(impl_);
         let origin = keys.origin(fn_);
         let name: &str = match origin {
-            Some(Origin::Member { container, kind: MemberKind::Fn, name }) if *container == ck => name,
+            Some(Origin::Member { container, kind: MemberKind::Fn, name }) if *container == ck => {
+                name
+            }
             Some(Origin::Item(_) | Origin::Member { .. }) | None => {
-                return Err(Why::Program(format!("member fn {fn_:?} is filed as {origin:?}, not as a fn of impl {ck:?}").into_boxed_str(), whole));
+                return Err(Why::Program(
+                    format!("member fn {fn_:?} is filed as {origin:?}, not as a fn of impl {ck:?}")
+                        .into_boxed_str(),
+                    whole,
+                ));
             }
         };
-        let ms = { members(names, impl_) }
-            .map_err(super::HeadError::lowering_why)?;
+        let ms = { members(names, impl_) }.map_err(super::HeadError::lowering_why)?;
         for m in ms.iter() {
             if !matches!(m.detail, ItemDetail::Fn { .. }) || m.name != name {
                 continue;
             }
             names.read_member_signature(m.lib, m.written_by);
-            let Some(low) = self.lower_member_frame(names, impl_, m, lowered)
-                .map_err(super::HeadError::lowering_why)? else { continue };
+            let Some(low) = self
+                .lower_member_frame(names, impl_, m, lowered)
+                .map_err(super::HeadError::lowering_why)?
+            else {
+                continue;
+            };
             return self.selected_member_fn(names, keys, impl_, fn_, m, &low.low.view());
         }
         // Kotlin-grade trait delegation (`impl Trait for Wrapper by self.inner { ... }` / `;`):
         // if `name` is not explicitly written in the impl body, synthesize the forwarding method
         // from the trait's declaration and register it as an inline member fn (`text_inline: true`).
         // Also checks `self.locals.head_of(impl_)` so function-local delegated impls work too.
-        let header_text = names
-            .signature_text_of(impl_)
-            .map(|it| it.impl_header.unwrap_or(it.text))
-            .or_else(|| self.locals.head_of(impl_).and_then(|res| res.ok()).map(|(_, text, _)| text));
+        let header_text =
+            names.signature_text_of(impl_).map(|it| it.impl_header.unwrap_or(it.text)).or_else(
+                || self.locals.head_of(impl_).and_then(|res| res.ok()).map(|(_, text, _)| text),
+            );
         if let Some(header) = header_text {
-            let edition = names.crate_of(impl_).and_then(|c| names.edition_of(c)).unwrap_or(Edition::E2024);
+            let edition =
+                names.crate_of(impl_).and_then(|c| names.edition_of(c)).unwrap_or(Edition::E2024);
             if let Some(delegate_expr) = blaze_zir::impl_delegate_expr(header, edition) {
                 let trait_lib = match self.member_frames.get(&ck).map(|f| f.self_) {
                     Some(SelfTy::Ty(_, Some((tlib, _)))) => Some(tlib),
                     Some(SelfTy::None | SelfTy::Trait(_) | SelfTy::Ty(_, None)) | None => None,
                 };
                 if let Some(trait_lib) = trait_lib {
-                    let trait_ms = { members(names, trait_lib) }
-                        .map_err(super::HeadError::lowering_why)?;
+                    let trait_ms =
+                        { members(names, trait_lib) }.map_err(super::HeadError::lowering_why)?;
                     for tm in trait_ms.iter() {
                         if !matches!(tm.detail, ItemDetail::Fn { .. }) || tm.name != name {
                             continue;
@@ -173,7 +201,11 @@ impl<'n> Store<'n> {
                             synthesize_delegated_method(tm.text, tm.name, delegate_expr, edition)
                         }?;
                         let synth_text = match lowered.as_ref() {
-                            Some(frame) if frame.scope == impl_ && frame.text == synth_buf.as_str() => frame.text,
+                            Some(frame)
+                                if frame.scope == impl_ && frame.text == synth_buf.as_str() =>
+                            {
+                                frame.text
+                            }
                             Some(_) | None => self.locals.keep_text(synth_buf.as_str()),
                         };
                         let synth_member = Member {
@@ -184,22 +216,61 @@ impl<'n> Store<'n> {
                             written_by: None,
                             text_inline: true,
                         };
-                        let Some(low) = self.lower_member_frame(names, impl_, &synth_member, lowered)
-                            .map_err(super::HeadError::lowering_why)? else { continue };
-                        return self.selected_member_fn(names, keys, impl_, fn_, &synth_member, &low.low.view());
+                        let Some(low) = self
+                            .lower_member_frame(names, impl_, &synth_member, lowered)
+                            .map_err(super::HeadError::lowering_why)?
+                        else {
+                            continue;
+                        };
+                        return self.selected_member_fn(
+                            names,
+                            keys,
+                            impl_,
+                            fn_,
+                            &synth_member,
+                            &low.low.view(),
+                        );
                     }
                 }
             }
         }
-        Err(Why::Program(format!("impl {ck:?} holds no fn `{name}` its crate's cfg keeps").into_boxed_str(), whole))
+        Err(Why::Program(
+            format!("impl {ck:?} holds no fn `{name}` its crate's cfg keeps").into_boxed_str(),
+            whole,
+        ))
     }
 
-    fn selected_member_fn<S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, impl_: LibKey, fn_: ItemKey, member: &Member<'n>, v: &ZirBodyView<'_>) -> Result<(), Why> {
+    fn selected_member_fn<S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        keys: &Keys,
+        impl_: LibKey,
+        fn_: ItemKey,
+        member: &Member<'n>,
+        v: &ZirBodyView<'_>,
+    ) -> Result<(), Why> {
         let ck = checker_of(impl_);
         let whole = Range::new(0, 0);
-        let frame = self.member_frames.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: its head is made but its members' frame is not kept").into_boxed_str(), whole))?;
-        let head = self.impls.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: a member fn asked before its head").into_boxed_str(), whole))?;
-        let clauses = self.preds.get(&ck).ok_or_else(|| Why::Program(format!("impl {ck:?}: its head is made but its clauses are not filed").into_boxed_str(), whole))?;
+        let frame = self.member_frames.get(&ck).ok_or_else(|| {
+            Why::Program(
+                format!("impl {ck:?}: its head is made but its members' frame is not kept")
+                    .into_boxed_str(),
+                whole,
+            )
+        })?;
+        let head = self.impls.get(&ck).ok_or_else(|| {
+            Why::Program(
+                format!("impl {ck:?}: a member fn asked before its head").into_boxed_str(),
+                whole,
+            )
+        })?;
+        let clauses = self.preds.get(&ck).ok_or_else(|| {
+            Why::Program(
+                format!("impl {ck:?}: its head is made but its clauses are not filed")
+                    .into_boxed_str(),
+                whole,
+            )
+        })?;
         let env = Env {
             module: frame.module,
             params: &frame.params,
@@ -217,9 +288,23 @@ impl<'n> Store<'n> {
         let marks = if member.text_inline {
             None
         } else {
-            super::super::item_site::member_marks(names, impl_, member.written_by, member.text).map_err(super::super::item_site::MarksLost::why)?
+            super::super::item_site::member_marks(names, impl_, member.written_by, member.text)
+                .map_err(super::super::item_site::MarksLost::why)?
         };
-        self.member_fn_head(names, keys, impl_, fn_, Some(ck), parent, &inherited, v, member, marks, is_const, unstable.as_ref())
+        self.member_fn_head(
+            names,
+            keys,
+            impl_,
+            fn_,
+            Some(ck),
+            parent,
+            &inherited,
+            v,
+            member,
+            marks,
+            is_const,
+            unstable.as_ref(),
+        )
     }
 }
 
@@ -251,8 +336,7 @@ pub(crate) fn synthesize_delegated_method(
     method_name: &str,
     delegate_expr: &str,
     edition: Edition,
-) -> Result<std::string::String, Why>
-{
+) -> Result<std::string::String, Why> {
     #[derive(Clone, Copy)]
     struct Tok {
         kind: SyntaxKind,
@@ -267,7 +351,8 @@ pub(crate) fn synthesize_delegated_method(
             *depth += 1;
         } else if matches!(t.kind, R_PAREN | R_BRACK | R_CURLY | R_ANGLE) {
             *depth = (*depth).saturating_sub(1);
-        } else if t.kind == COLON && *depth == 0
+        } else if t.kind == COLON
+            && *depth == 0
             && text.as_bytes().get(t.end) != Some(&b':')
             && t.start.checked_sub(1).and_then(|i| text.as_bytes().get(i)) != Some(&b':')
         {
@@ -299,7 +384,10 @@ pub(crate) fn synthesize_delegated_method(
     };
     let lexed = parser::LexedStr::new(parser_ed, trait_fn_text);
     if lexed.errors().next().is_some() {
-        return Err(Why::Program(format!("delegated trait method `{method_name}` failed to lex").into_boxed_str(), whole));
+        return Err(Why::Program(
+            format!("delegated trait method `{method_name}` failed to lex").into_boxed_str(),
+            whole,
+        ));
     }
     let mut toks = std::vec::Vec::with_capacity(lexed.len().min(1024));
     let mut offset = 0usize;
@@ -313,7 +401,8 @@ pub(crate) fn synthesize_delegated_method(
     }
     let word = |t: Tok| trait_fn_text.get(t.start..t.end).unwrap_or("");
     let is_arrow = |i: usize, t: Tok| {
-        i.checked_sub(1).and_then(|j| toks.get(j))
+        i.checked_sub(1)
+            .and_then(|j| toks.get(j))
             .is_some_and(|prev| prev.kind == MINUS && prev.end == t.start)
     };
 
@@ -338,7 +427,10 @@ pub(crate) fn synthesize_delegated_method(
         }
     }
     let Some(fn_idx) = fn_idx else {
-        return Err(Why::Program(format!("delegated trait method `{method_name}` has no `fn` keyword").into_boxed_str(), whole));
+        return Err(Why::Program(
+            format!("delegated trait method `{method_name}` has no `fn` keyword").into_boxed_str(),
+            whole,
+        ));
     };
 
     // Scan optional `<generics>` right after `fn <name>` and collect type/const parameter names
@@ -389,7 +481,11 @@ pub(crate) fn synthesize_delegated_method(
 
     // Locate parameter list `(...)`.
     let Some(lparen) = toks.get(at).filter(|t| t.kind == L_PAREN) else {
-        return Err(Why::Program(format!("delegated trait method `{method_name}` has no parameter list").into_boxed_str(), whole));
+        return Err(Why::Program(
+            format!("delegated trait method `{method_name}` has no parameter list")
+                .into_boxed_str(),
+            whole,
+        ));
     };
     let lparen_idx = at;
     let mut p_depth = 0usize;
@@ -406,7 +502,10 @@ pub(crate) fn synthesize_delegated_method(
         }
     }
     let Some((rparen_idx, rparen)) = rparen_idx else {
-        return Err(Why::Program(format!("delegated trait method `{method_name}` has unclosed `(`").into_boxed_str(), whole));
+        return Err(Why::Program(
+            format!("delegated trait method `{method_name}` has unclosed `(`").into_boxed_str(),
+            whole,
+        ));
     };
 
     // Save the whole receiver and only the type of each forwarded argument.
@@ -435,7 +534,10 @@ pub(crate) fn synthesize_delegated_method(
                             } else if trimmed.starts_with("#!") || trimmed.starts_with("---") {
                                 script_type(parser_ed, trimmed)
                             } else {
-                                trait_fn_text.get(ty_start.unwrap_or(s)..e).unwrap_or(trimmed).trim()
+                                trait_fn_text
+                                    .get(ty_start.unwrap_or(s)..e)
+                                    .unwrap_or(trimmed)
+                                    .trim()
                             };
                             param_spans.push(forwarded);
                         }
@@ -461,7 +563,10 @@ pub(crate) fn synthesize_delegated_method(
         }
     }
     let Some(&self_param) = param_spans.first() else {
-        return Err(Why::Program(format!("delegated trait method `{method_name}` has no receiver").into_boxed_str(), whole));
+        return Err(Why::Program(
+            format!("delegated trait method `{method_name}` has no receiver").into_boxed_str(),
+            whole,
+        ));
     };
 
     // Find end of signature after `)`: stop at `;` or body `{`, skipping `using {}` and `where const { ... }`.
@@ -507,12 +612,25 @@ pub(crate) fn synthesize_delegated_method(
     }
 
     let prefix = trait_fn_text.get(..lparen.end).ok_or_else(|| {
-        Why::Program(format!("delegated trait method `{method_name}` has an invalid prefix span").into_boxed_str(), whole)
+        Why::Program(
+            format!("delegated trait method `{method_name}` has an invalid prefix span")
+                .into_boxed_str(),
+            whole,
+        )
     })?;
-    let suffix = trait_fn_text.get(rparen.start..sig_end_byte).ok_or_else(|| {
-        Why::Program(format!("delegated trait method `{method_name}` has an invalid suffix span").into_boxed_str(), whole)
-    })?.trim_end();
-    let mut out = std::string::String::with_capacity(trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096));
+    let suffix = trait_fn_text
+        .get(rparen.start..sig_end_byte)
+        .ok_or_else(|| {
+            Why::Program(
+                format!("delegated trait method `{method_name}` has an invalid suffix span")
+                    .into_boxed_str(),
+                whole,
+            )
+        })?
+        .trim_end();
+    let mut out = std::string::String::with_capacity(
+        trait_fn_text.len().saturating_add(delegate_expr.len()).saturating_add(64).min(4096),
+    );
     out.push_str(prefix);
     out.push_str(self_param);
     let arg_count = param_spans.len().saturating_sub(1);
@@ -565,10 +683,8 @@ mod tests {
     use super::{Edition, synthesize_delegated_method};
 
     fn assert_synth(trait_fn: &str, name: &str, delegate: &str, expected: &str) {
-        let out = {
-            synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024)
-        }
-        .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));
+        let out = { synthesize_delegated_method(trait_fn, name, delegate, Edition::E2024) }
+            .unwrap_or_else(|e| panic!("synthesis failed for `{trait_fn}`: {e:?}"));
         assert_eq!(out.as_str(), expected);
     }
 

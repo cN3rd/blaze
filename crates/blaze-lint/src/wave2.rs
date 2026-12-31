@@ -1,6 +1,6 @@
 //! Additional canonical syntax lints for the shared token walk.
 
-use blaze_lint_defs::{LintId, Level};
+use blaze_lint_defs::{Level, LintId};
 use std::vec::Vec;
 
 use crate::wave1::{Anchor, OTHER_CLASS, SyntaxFinding, Tokens};
@@ -70,7 +70,7 @@ pub(super) fn token(
     i: usize,
     in_use: bool,
     function_end: Option<usize>,
-    out: &mut Vec<SyntaxFinding>
+    out: &mut Vec<SyntaxFinding>,
 ) -> Result<(), crate::LintError> {
     let mut checks = MASKS[class] & active;
     while checks != 0 {

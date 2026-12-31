@@ -43,22 +43,36 @@ fn executor_receipts_require_the_same_request_and_current_tool_grant() {
         vec![observed(&proof, grant)],
         vec![observed("spawn:123", reply), observed(&proof, grant)],
         vec![observed(&answer, reply), observed(&format!("spawn-grant:{}", "a".repeat(64)), grant)],
-        vec![observed(&answer, reply), observed(&proof, grant), observed(&answer, ContentId([9; 32]))],
+        vec![
+            observed(&answer, reply),
+            observed(&proof, grant),
+            observed(&answer, ContentId([9; 32])),
+        ],
     ] {
-        assert!(admit(&incomplete, &setting).is_err(), "an incomplete or conflicting receipt cannot keep the script");
+        assert!(
+            admit(&incomplete, &setting).is_err(),
+            "an incomplete or conflicting receipt cannot keep the script"
+        );
     }
 
     setting.tools.reverse();
     assert_eq!(setting.executor_id(), Some(grant), "grant order is unobservable");
     assert!(admit(&complete, &setting).is_ok());
     let original = setting.tools[0].clone();
-    setting.tools[0].digest = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b"replacement shell"));
+    setting.tools[0].digest =
+        <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(b"replacement shell"));
     assert!(admit(&complete, &setting).is_err(), "the pinned executable changed");
     setting.tools[0] = original;
     setting.tools[0].guest_path = "/relocated/sh".to_owned();
     assert!(admit(&complete, &setting).is_err(), "the guest path selecting the executable changed");
     setting.tools[0].guest_path = setting.tools[1].guest_path.clone();
-    assert_eq!(setting.executor_id(), None, "one guest executable cannot resolve to two program images");
+    assert_eq!(
+        setting.executor_id(),
+        None,
+        "one guest executable cannot resolve to two program images"
+    );
     assert!(admit(&complete, &setting).is_err());
-    println!("executor receipt: matching pair kept; incomplete, conflicting and changed grants rejected");
+    println!(
+        "executor receipt: matching pair kept; incomplete, conflicting and changed grants rejected"
+    );
 }

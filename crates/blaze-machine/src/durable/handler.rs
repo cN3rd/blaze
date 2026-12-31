@@ -33,13 +33,7 @@ pub struct DurableRecorder<
 impl<'j, 'h, H, Req, const E: usize, const P: usize> DurableRecorder<'j, 'h, H, Req, E, P> {
     /// Wraps `inner` and appends every completed step to `journal`.
     pub fn new(inner: &'h mut H, journal: &'j mut DurableJournal<E, P>) -> Self {
-        Self {
-            inner,
-            journal,
-            steps_recorded: 0,
-            hibernate_after: None,
-            _req: PhantomData,
-        }
+        Self { inner, journal, steps_recorded: 0, hibernate_after: None, _req: PhantomData }
     }
 
     /// Configures a clean scale-to-zero hibernation trigger after `steps` recorded transitions.
@@ -48,13 +42,7 @@ impl<'j, 'h, H, Req, const E: usize, const P: usize> DurableRecorder<'j, 'h, H, 
         journal: &'j mut DurableJournal<E, P>,
         steps: usize,
     ) -> Self {
-        Self {
-            inner,
-            journal,
-            steps_recorded: 0,
-            hibernate_after: Some(steps),
-            _req: PhantomData,
-        }
+        Self { inner, journal, steps_recorded: 0, hibernate_after: Some(steps), _req: PhantomData }
     }
 
     #[inline]
@@ -100,7 +88,9 @@ where
         if let Some(limit) = self.hibernate_after {
             if self.steps_recorded >= limit {
                 self.discard(request)?;
-                return Err(DurableHandlerError::Hibernated { steps_recorded: self.steps_recorded });
+                return Err(DurableHandlerError::Hibernated {
+                    steps_recorded: self.steps_recorded,
+                });
             }
         }
         let hibernate = &mut self.hibernate_after;
@@ -224,7 +214,10 @@ impl<const E: usize, const P: usize> DurableJournal<E, P> {
             Perform::Answered(ans) => {
                 for expected in [Req::ANS_SCHEMA_HASH, Req::OwnedAnswer::SCHEMA_HASH] {
                     if ans.schema_hash != expected {
-                        return Err(DurableError::SchemaMismatch { expected, actual: ans.schema_hash });
+                        return Err(DurableError::SchemaMismatch {
+                            expected,
+                            actual: ans.schema_hash,
+                        });
                     }
                 }
                 let answer = decode_canonical::<Req::OwnedAnswer, P>(ans.payload.as_slice())?;
@@ -274,29 +267,32 @@ where
         inner.discard(request).map_err(DurableHandlerError::Inner)?;
         return Err(DurableHandlerError::Durable(err));
     }
-    inner.perform(request, |perf| {
-        match &perf {
-            Perform::Answered(ans) => {
-                let mut buf = [0u8; P];
-                let len = Req::encode_answer(ans, &mut buf)?;
-                let bytes = encoded(&buf, len)?;
-                let owned = decode_canonical::<Req::OwnedAnswer, P>(bytes)?;
-                let _ = journal.append(Req::ANS_SCHEMA_HASH, JournalKind::Answer, bytes)?;
-                return Ok(Req::deliver_owned(owned, deliver));
+    inner
+        .perform(request, |perf| {
+            match &perf {
+                Perform::Answered(ans) => {
+                    let mut buf = [0u8; P];
+                    let len = Req::encode_answer(ans, &mut buf)?;
+                    let bytes = encoded(&buf, len)?;
+                    let owned = decode_canonical::<Req::OwnedAnswer, P>(bytes)?;
+                    let _ = journal.append(Req::ANS_SCHEMA_HASH, JournalKind::Answer, bytes)?;
+                    return Ok(Req::deliver_owned(owned, deliver));
+                }
+                Perform::Stopped(stopped) => {
+                    let tag = match stopped.reason {
+                        CancelReason::Cancelled => 0,
+                        CancelReason::Deadline => 1,
+                    };
+                    let [a, b, c, d, e, f, g, h] = stopped.grace.max_ns.to_le_bytes();
+                    let [i, j, k, l] = stopped.grace.max_steps.to_le_bytes();
+                    let ev = [tag, a, b, c, d, e, f, g, h, i, j, k, l];
+                    let _ = journal.append(stop_schema(), JournalKind::Event, &ev)?;
+                }
             }
-            Perform::Stopped(stopped) => {
-                let tag = match stopped.reason {
-                    CancelReason::Cancelled => 0,
-                    CancelReason::Deadline => 1,
-                };
-                let [a, b, c, d, e, f, g, h] = stopped.grace.max_ns.to_le_bytes();
-                let [i, j, k, l] = stopped.grace.max_steps.to_le_bytes();
-                let ev = [tag, a, b, c, d, e, f, g, h, i, j, k, l];
-                let _ = journal.append(stop_schema(), JournalKind::Event, &ev)?;
-            }
-        }
-        Ok(deliver(perf))
-    }).map_err(DurableHandlerError::Inner)?.map_err(DurableHandlerError::Durable)
+            Ok(deliver(perf))
+        })
+        .map_err(DurableHandlerError::Inner)?
+        .map_err(DurableHandlerError::Durable)
 }
 
 /// Deterministic replay-then-live [`Handler`] backed by a restored [`DurableJournal`].
@@ -322,9 +318,7 @@ pub struct DurableReplayHandler<
     _req: PhantomData<fn() -> Req>,
 }
 
-impl<'j, 'h, H, Req, const E: usize, const P: usize>
-    DurableReplayHandler<'j, 'h, H, Req, E, P>
-{
+impl<'j, 'h, H, Req, const E: usize, const P: usize> DurableReplayHandler<'j, 'h, H, Req, E, P> {
     pub fn new(inner: &'h mut H, journal: &'j mut DurableJournal<E, P>) -> Self {
         Self {
             inner,
@@ -390,7 +384,9 @@ where
                 self.discard(request)?;
                 // A limit can fall before an uncertain live effect in the
                 // inherited suffix. Never report that journal as clean.
-                self.journal.validate_from::<Req>(self.cursor).map_err(DurableHandlerError::Durable)?;
+                self.journal
+                    .validate_from::<Req>(self.cursor)
+                    .map_err(DurableHandlerError::Durable)?;
                 return Err(DurableHandlerError::Hibernated { steps_recorded: total });
             }
         }
@@ -455,10 +451,12 @@ where
             },
         )));
     }
-    journal.validate_from::<M::Req>(0)
+    journal
+        .validate_from::<M::Req>(0)
         .map_err(|e| DriveError::Handler(DurableHandlerError::Durable(e)))?;
     if hibernate_after == Some(0) {
-        journal.capture_state(suspend_point_id, &machine)
+        journal
+            .capture_state(suspend_point_id, &machine)
             .map_err(|e| DriveError::Handler(DurableHandlerError::Durable(e)))?;
         return Ok(HibernateOutcome::Hibernated { steps: 0 });
     }
@@ -470,15 +468,20 @@ where
             Turn::Done(out) => break Ok(HibernateOutcome::Done(out)),
             Turn::Fail(err) => break Err(DriveError::Machine(err)),
             Turn::Ask { request, next } => {
-                if hibernate_after == Some(recorded) && matches!(budget, DriveBudget::Running { .. }) {
-                    handler.discard(request)
+                if hibernate_after == Some(recorded)
+                    && matches!(budget, DriveBudget::Running { .. })
+                {
+                    handler
+                        .discard(request)
                         .map_err(|e| DriveError::Handler(DurableHandlerError::Inner(e)))?;
-                    journal.capture_state(suspend_point_id, &next)
+                    journal
+                        .capture_state(suspend_point_id, &next)
                         .map_err(|e| DriveError::Handler(DurableHandlerError::Durable(e)))?;
                     return Ok(HibernateOutcome::Hibernated { steps: recorded });
                 }
                 if let Err(exhausted) = budget.charge(opts) {
-                    handler.discard(request)
+                    handler
+                        .discard(request)
                         .map_err(|e| DriveError::Handler(DurableHandlerError::Inner(e)))?;
                     if matches!(&exhausted, DriveError::Stopped(_)) {
                         break Err(exhausted);
@@ -494,7 +497,8 @@ where
                             CancelAction::Cleanup(cleanup) => Ok(cleanup),
                         }
                     }
-                }).map_err(DriveError::Handler)?;
+                })
+                .map_err(DriveError::Handler)?;
                 turn = match outcome {
                     Ok(next_turn) => next_turn,
                     Err(stopped) => break Err(DriveError::Stopped(stopped)),

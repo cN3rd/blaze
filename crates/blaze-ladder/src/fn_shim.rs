@@ -45,7 +45,11 @@ pub(crate) fn is_fn_trait_method<P: FrontEnd>(program: &P, item: ItemKey) -> boo
 
 /// Whether `called` is a fn-pointer `Fn*` shim (`Fn*::call*` with `Self = PNode::FnPtr(..)`),
 /// checked directly against `FrontEnd` without constructing an `Adts`.
-pub(crate) fn is_fn_ptr_shim<P: FrontEnd>(program: &P, called: Instance, ground: &PortableTys<'_>) -> bool {
+pub(crate) fn is_fn_ptr_shim<P: FrontEnd>(
+    program: &P,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> bool {
     if !is_fn_trait_method(program, called.item) {
         return false;
     }
@@ -63,8 +67,15 @@ pub(crate) fn past_ground(_: blaze_typeck::CheckError) -> BuildError {
 
 /// `called` as a fn item's or fn pointer's `Fn*` method instance; `Ok(None)` for any other
 /// call; `Err` when its arguments are not in the ground table.
-pub(crate) fn fn_shim_of(adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Result<Option<FnShim>, BuildError> {
-    let Some(which) = METHODS.into_iter().find(|&w| adts.fn_trait_method(w) == Some(called.item)) else { return Ok(None) };
+pub(crate) fn fn_shim_of(
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<FnShim>, BuildError> {
+    let Some(which) = METHODS.into_iter().find(|&w| adts.fn_trait_method(w) == Some(called.item))
+    else {
+        return Ok(None);
+    };
     let view = ground.view();
     let &[callee, tuple] = view.list(called.args).map_err(past_ground)? else { return Ok(None) };
     let node = view.node(callee).map_err(past_ground)?;
@@ -82,7 +93,12 @@ pub(crate) fn fn_shim_of(adts: &dyn Adts, called: Instance, ground: &PortableTys
 /// - a fn-pointer shim (`item.is_none()`) is canonically tabled at the `Fn*` trait method itself
 ///   (`is_own_instance == true`);
 /// - a fn-item shim (`item.is_some()`) is tabled at the callee fn item (`is_own_instance == false`).
-pub(crate) fn fn_shim_for(adts: &dyn Adts, instance: Instance, ground: &PortableTys<'_>, is_own_instance: bool) -> Result<Option<FnShim>, BuildError> {
+pub(crate) fn fn_shim_for(
+    adts: &dyn Adts,
+    instance: Instance,
+    ground: &PortableTys<'_>,
+    is_own_instance: bool,
+) -> Result<Option<FnShim>, BuildError> {
     Ok(fn_shim_of(adts, instance, ground)?.filter(|s| s.item.is_none() == is_own_instance))
 }
 
@@ -90,7 +106,12 @@ pub(crate) fn fn_shim_for(adts: &dyn Adts, instance: Instance, ground: &Portable
 /// trait method's own bodiless row for a fn pointer (`Ok(None)` when the program tables no such fn
 /// yet: the lazy record walk tables it via [`untabled_owner`], otherwise the call stays refused
 /// by name).
-pub(crate) fn fn_shim_owner<P: FrontEnd>(program: &P, adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Result<Option<usize>, BuildError> {
+pub(crate) fn fn_shim_owner<P: FrontEnd>(
+    program: &P,
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<usize>, BuildError> {
     let Some(shim) = fn_shim_of(adts, called, ground)? else { return Ok(None) };
     Ok(match shim.item {
         Some((item, _)) => program.fn_index(item),
@@ -115,7 +136,12 @@ pub(crate) fn fn_shim_owner<P: FrontEnd>(program: &P, adts: &dyn Adts, called: I
 /// and the instance is made again; this time `fn_shim_owner` finds the row and the shim is
 /// declared. A ctor's fn item (`.map(Some)`) and a fn pointer's `Fn*` trait method are tabled
 /// the same way (`MakerState::ensure_one` makes their rows by `head_row`).
-pub(crate) fn untabled_owner<P: FrontEnd>(program: &P, adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Result<Option<Instance>, BuildError> {
+pub(crate) fn untabled_owner<P: FrontEnd>(
+    program: &P,
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<Instance>, BuildError> {
     let view = ground.view();
     let (called, vtable_target) = match blaze_build::vtable_shim_of(called, view) {
         Some(target) => (target, Some(target)),
@@ -155,24 +181,52 @@ pub(crate) fn untabled_owner<P: FrontEnd>(program: &P, adts: &dyn Adts, called: 
 /// ([`fn_shim_owner`] and `closure_owner` gave no row, and [`untabled_owner`]'s check tabled
 /// none). An async block, a coroutine or a trait object has no built-in `Fn*` impl the
 /// language gives on this path: a call of one is named so, never "no impl .. holds".
-pub(crate) fn builtin_shape(adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Result<Option<&'static str>, BuildError> {
+pub(crate) fn builtin_shape(
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<&'static str>, BuildError> {
     if !METHODS.into_iter().any(|w| adts.fn_trait_method(w) == Some(called.item)) {
         return Ok(None);
     }
     let view = ground.view();
-    let Some(&first) = view.list(called.args).map_err(past_ground)?.first() else { return Ok(None) };
+    let Some(&first) = view.list(called.args).map_err(past_ground)?.first() else {
+        return Ok(None);
+    };
     Ok(Some(match view.node(first).map_err(past_ground)? {
         PNode::FnDef(..) => "a fn item whose fn no row tables",
         PNode::FnPtr(..) => "a fn pointer",
         PNode::Closure { .. } => "a closure whose owner fn no row tables",
         PNode::Coroutine { .. } | PNode::Future(..) => "an async block (a coroutine)",
         PNode::Dynamic(_) => "a trait object",
-        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-        | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_)
-        | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(_)
-        | PNode::Pat(..) | PNode::Adt(..) | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..)
-        | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-        | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return Ok(None),
+        PNode::Bool
+        | PNode::Char
+        | PNode::Int(_)
+        | PNode::Uint(_)
+        | PNode::Float(_)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(_)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(_)
+        | PNode::Foreign(_) => return Ok(None),
     }))
 }
 
@@ -182,28 +236,43 @@ pub(crate) fn builtin_shape(adts: &dyn Adts, called: Instance, ground: &Portable
 /// `closure_owner`), never a selected impl item. `Ok(false)` for any other call, `&F`'s and
 /// `Box<F>`'s among them (library impls, selected); `Err` when its arguments are not in the
 /// ground table.
-pub(crate) fn language_callable(adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Result<bool, BuildError> {
+pub(crate) fn language_callable(
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<bool, BuildError> {
     if !METHODS.into_iter().any(|w| adts.fn_trait_method(w) == Some(called.item)) {
         return Ok(false);
     }
     let view = ground.view();
-    let Some(&first) = view.list(called.args).map_err(past_ground)?.first() else { return Ok(false) };
-    Ok(matches!(view.node(first).map_err(past_ground)?, PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }))
+    let Some(&first) = view.list(called.args).map_err(past_ground)?.first() else {
+        return Ok(false);
+    };
+    Ok(matches!(
+        view.node(first).map_err(past_ground)?,
+        PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
+    ))
 }
 
 /// Whether `instance`'s first argument (an `Fn*` method's self) is a fn item or a fn pointer;
 /// `Err` when its arguments are not in the ground table.
 pub(crate) fn self_is_fn(instance: Instance, ground: &PortableTys<'_>) -> Result<bool, BuildError> {
     let view = ground.view();
-    let Some(&first) = view.list(instance.args).map_err(past_ground)?.first() else { return Ok(false) };
+    let Some(&first) = view.list(instance.args).map_err(past_ground)?.first() else {
+        return Ok(false);
+    };
     Ok(matches!(view.node(first).map_err(past_ground)?, PNode::FnDef(..) | PNode::FnPtr(..)))
 }
 
 /// The list a shim instance is keyed by: the method as a `FnDef`, then the instance's own
 /// arguments (the callee type and the tuple). Never equal to the tabled fn's own list: its
 /// first is the `Fn*` method's `FnDef`, and the count is hashed.
-pub(crate) fn fn_shim_key_args(instance: Instance, ground: &mut PortableTys<'_>) -> Result<List, BuildError> {
-    let malformed = |_| BuildError::Malformed { what: "a fn shim instance's arguments past the ground table" };
+pub(crate) fn fn_shim_key_args(
+    instance: Instance,
+    ground: &mut PortableTys<'_>,
+) -> Result<List, BuildError> {
+    let malformed =
+        |_| BuildError::Malformed { what: "a fn shim instance's arguments past the ground table" };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     // Scratch in the ground table's own allocator (D102): the list is interned and dropped.
     let mut all = Vec::new();
@@ -236,6 +305,9 @@ mod tests {
             Err(other) => panic!("an unreadable list is Malformed, not {other:?}"),
             Ok(is) => panic!("an unreadable list was read as an answer ({is})"),
         }
-        assert!(matches!(super::self_is_fn(instance, &held), Ok(false)), "control: a tuple self is no fn");
+        assert!(
+            matches!(super::self_is_fn(instance, &held), Ok(false)),
+            "control: a tuple self is no fn"
+        );
     }
 }

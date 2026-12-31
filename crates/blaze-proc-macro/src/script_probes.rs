@@ -20,7 +20,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use blaze_build_script::probe_ask::Snippet;
-use blaze_build_script::probe_check::{self, CheckerId, Child, Line, ProbeChecker, ProbeKey, ProbeRecords, Stop as ProbeStop};
+use blaze_build_script::probe_check::{
+    self, CheckerId, Child, Line, ProbeChecker, ProbeKey, ProbeRecords, Stop as ProbeStop,
+};
 
 use crate::record::{DirStore, FilesError};
 use crate::script_sandbox::{Refusal, ScriptSandbox, SpawnRefusal};
@@ -36,7 +38,6 @@ pub struct ScriptProbes {
     /// The answers by question key, written once: the build scripts' records in a command.
     pub records: Arc<dyn ProbeStore + Send + Sync>,
 }
-
 
 impl ScriptProbes {
     /// The checker's identity: what the run's key holds in place of the pinned table's.
@@ -67,7 +68,11 @@ impl core::fmt::Display for ProbeStoreError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ProbeStoreError::Files(error) => write!(f, "the probe records: {error}"),
-            ProbeStoreError::Twice(key) => write!(f, "another answer is already held under probe {:02x?} (rule 21)", key.0.0.get(..8).ok_or(core::fmt::Error)?),
+            ProbeStoreError::Twice(key) => write!(
+                f,
+                "another answer is already held under probe {:02x?} (rule 21)",
+                key.0.0.get(..8).ok_or(core::fmt::Error)?
+            ),
         }
     }
 }
@@ -161,7 +166,9 @@ impl core::fmt::Display for ProbeRunError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ProbeRunError::NoFrame(why) => write!(f, "no frame for the probe's answer: {why}"),
-            ProbeRunError::Line { at, why } => write!(f, "rustc probe line refused at arg {at}: {why}"),
+            ProbeRunError::Line { at, why } => {
+                write!(f, "rustc probe line refused at arg {at}: {why}")
+            }
             ProbeRunError::Unknown { why, .. } => f.write_str(why),
             ProbeRunError::Records { why, .. } => f.write_str(why),
         }
@@ -183,7 +190,8 @@ pub fn answer_probe_keyed(
     env: &[(&str, &str)],
     stdout_read: bool,
 ) -> Result<(ProbeReply, blaze_ids::ContentId), ProbeRunError> {
-    let line = probe_check::read_line(args_text).map_err(|refused| ProbeRunError::Line { at: refused.at, why: refused.why })?;
+    let line = probe_check::read_line(args_text)
+        .map_err(|refused| ProbeRunError::Line { at: refused.at, why: refused.why })?;
     let child = Child { host, env, stdout_read };
     let probe = probe_check::probe(line, args_text, source, &child)
         .map_err(|refused| ProbeRunError::Line { at: refused.at, why: refused.why })?;
@@ -191,7 +199,8 @@ pub fn answer_probe_keyed(
         probe_check::Probe::Asks(question) => question.key(&probes.checker.id()).0,
         probe_check::Probe::Version { verbose, host } => {
             let mut h = blaze_ids::Hasher::new("blaze build-script probe version key 2");
-            h.update(&[u8::from(*verbose)]).part(host.as_bytes())
+            h.update(&[u8::from(*verbose)])
+                .part(host.as_bytes())
                 .part(blaze_build_script::probe::version(*verbose, host).as_str().as_bytes());
             h.finish()
         }
@@ -204,14 +213,20 @@ pub fn answer_probe_keyed(
     let mut records = Records(&*probes.records);
     match probe_check::answer(&probe, &*probes.checker, &mut records) {
         Ok(exit) => Ok((
-            ProbeReply { code: exit.code, stdout: exit.stdout.to_vec(), stderr: exit.stderr.to_vec() },
+            ProbeReply {
+                code: exit.code,
+                stdout: exit.stdout.to_vec(),
+                stderr: exit.stderr.to_vec(),
+            },
             key,
         )),
         Err(stop) => {
             let why = stop.to_string();
             match stop {
                 ProbeStop::Unknown { key, .. } => Err(ProbeRunError::Unknown { key: key.0, why }),
-                ProbeStop::Read { key, .. } | ProbeStop::Write { key, .. } | ProbeStop::Malformed { key, .. } => {
+                ProbeStop::Read { key, .. }
+                | ProbeStop::Write { key, .. }
+                | ProbeStop::Malformed { key, .. } => {
                     Err(ProbeRunError::Records { key: key.0, why })
                 }
             }
@@ -234,10 +249,22 @@ pub fn answer_probe(
 impl ScriptSandbox {
     /// The spawn of `rustc` with the same arguments and environment answered through
     /// `probes`: the child's exit code and its two outputs, or the script stopped by name.
-    pub(crate) fn checked_probe(&mut self, probes: &ScriptProbes, args_text: &[&str], spawned: &Decoded<'_>, env: &[(&str, &str)]) -> Result<(i32, Vec<u8>, Vec<u8>), Stop> {
+    pub(crate) fn checked_probe(
+        &mut self,
+        probes: &ScriptProbes,
+        args_text: &[&str],
+        spawned: &Decoded<'_>,
+        env: &[(&str, &str)],
+    ) -> Result<(i32, Vec<u8>, Vec<u8>), Stop> {
         let line = match probe_check::read_line(args_text) {
             Ok(line) => line,
-            Err(refused) => return Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeLine { args: spawned.refused_args(), at: refused.at, why: refused.why }))),
+            Err(refused) => {
+                return Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeLine {
+                    args: spawned.refused_args(),
+                    at: refused.at,
+                    why: refused.why,
+                })));
+            }
         };
         let owned_source;
         let source: &[u8] = match &line {
@@ -258,27 +285,54 @@ impl ScriptSandbox {
                             &owned_source
                         }
                         // Not in the script's view: as the table's arm refuses it.
-                        None => return Err(self.refuse(Refusal::Spawn(SpawnRefusal::RustcArgs { args: spawned.refused_args() }))),
+                        None => {
+                            return Err(self.refuse(Refusal::Spawn(SpawnRefusal::RustcArgs {
+                                args: spawned.refused_args(),
+                            })));
+                        }
                     }
                 }
             },
             Line::Version { .. } | Line::Print { .. } => &[],
         };
         // Mode 2 pipes standard output back to the script.
-        let reply = answer_probe(probes, args_text, source, &self.script.host, env, matches!(spawned.modes, [2, _]));
+        let reply = answer_probe(
+            probes,
+            args_text,
+            source,
+            &self.script.host,
+            env,
+            matches!(spawned.modes, [2, _]),
+        );
         match reply {
             Ok(reply) => Ok((reply.code, reply.stdout, reply.stderr)),
             Err(ProbeRunError::NoFrame(why)) => {
-                Err(self.refuse(Refusal::Spawn(SpawnRefusal::Fact { program: "rustc".to_owned(), args: spawned.refused_args(), why })))
+                Err(self.refuse(Refusal::Spawn(SpawnRefusal::Fact {
+                    program: "rustc".to_owned(),
+                    args: spawned.refused_args(),
+                    why,
+                })))
             }
             Err(ProbeRunError::Line { at, why }) => {
-                Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeLine { args: spawned.refused_args(), at, why })))
+                Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeLine {
+                    args: spawned.refused_args(),
+                    at,
+                    why,
+                })))
             }
             Err(ProbeRunError::Unknown { key, why }) => {
-                Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeUnknown { key, args: spawned.refused_args(), why })))
+                Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeUnknown {
+                    key,
+                    args: spawned.refused_args(),
+                    why,
+                })))
             }
             Err(ProbeRunError::Records { key, why }) => {
-                Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeRecords { key, args: spawned.refused_args(), why })))
+                Err(self.refuse(Refusal::Spawn(SpawnRefusal::ProbeRecords {
+                    key,
+                    args: spawned.refused_args(),
+                    why,
+                })))
             }
         }
     }

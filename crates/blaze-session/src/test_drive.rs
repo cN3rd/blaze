@@ -43,10 +43,21 @@ use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 use std::io::{Read as _, Seek as _, Write as _};
-use std::path::{Path as StdPath, PathBuf};
 use std::os::fd::AsFd;
+use std::path::{Path as StdPath, PathBuf};
 use std::sync::Mutex;
 
+use blaze_cli_core::status::Watch;
+use blaze_core::interrupt::CancelToken;
+use blaze_core::linked::channel::{
+    self, Channel, ChannelError, DeadlineFd as OutPipe, Message, Read as Piped,
+    Write as ChannelWrite,
+};
+use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
+use blaze_core::linked::{Exit, LinkError, LinkOp as RunStep, LinkedChild, Started, Waited};
+use blaze_core::run_signals::{By, GRACE, Relay, RelayAct, SignalError};
+use blaze_core::wait::{Clock, Deadline};
+use blaze_core::{Command, Sandbox};
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::{ContentId, Hasher};
 use blaze_ladder::code_records::Builder;
@@ -56,43 +67,39 @@ use blaze_ladder::run::special::test_roots::test_roots;
 #[cfg(any(not(target_os = "linux"), test))]
 use blaze_launch::wire::run::COMPLETION_FRAME_MAX;
 use blaze_launch::wire::run::{Symbol, TestCompletion};
-use std::vec::Vec;
 use blaze_run::guarded::GuardedVec;
-use elsa::FrozenVec;
 use blaze_run::head::{Head, ReadDigest};
 use blaze_run::plan::{Address, NotKept};
-use blaze_run::postings::{FnName, ReadName};
 use blaze_run::postings::Postings;
+use blaze_run::postings::{FnName, ReadName};
 use blaze_run::result::{AtAddress, Captured, OUTPUT_CAP, Slot};
 use blaze_run::zygote::{How, Said, Status as ZygoteExit};
 use blaze_run::{Nanos, TestId};
 use blaze_scope::tests_record::TestsRecordError;
-use blaze_cli_core::status::Watch;
 use blaze_typeck::ItemKey;
-use blaze_core::{Command, Sandbox};
-use blaze_core::interrupt::CancelToken;
-use blaze_core::linked::{Exit, LinkError, LinkOp as RunStep, LinkedChild, Started, Waited};
-use blaze_core::linked::channel::{self, Channel, ChannelError, DeadlineFd as OutPipe, Message, Read as Piped, Write as ChannelWrite};
-use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
-use blaze_core::run_signals::{By, GRACE, Relay, RelayAct, SignalError};
-use blaze_core::wait::{Clock, Deadline};
+use elsa::FrozenVec;
+use std::vec::Vec;
 
 use blaze_engine::code_pool::Child;
 use blaze_engine::code_pool::relay::{RelayError, Reply};
 
 use crate::code_pool::{
-    CodePool, MultiSuiteConfig, MultiSuiteError, MultiSuitePool, PoolClock, SuiteFront,
-    ReachableWave, SuiteAsker, SuiteSource,
+    CodePool, MultiSuiteConfig, MultiSuiteError, MultiSuitePool, PoolClock, ReachableWave,
+    SuiteAsker, SuiteFront, SuiteSource,
 };
-use blaze_cli_store_ops::code_store::HomeCodeStore;
 use crate::jit_test_runner::TestExecOutcome;
-use crate::run_names::{Found, TestRows, TestUnit};
 use crate::run_ids::{ReadableRunIds, RunIds};
 use crate::run_loop::LoopError as RunLoopError;
+use crate::run_names::{Found, TestRows, TestUnit};
 use crate::run_parent::{self, CodeRefusal, Codes, Needs, ParentError, RECORDS, WRITE_BOUND};
 use crate::store::CommandLent;
-use crate::test_loop::{CannotRun, Effect, Event, LoopConfig, LoopError, Status, SuiteId, TestLoop};
-use crate::test_run::{Answers, ChildEnd, Heard, Host as TestHost, RunError, Runner, Start, Zygotes};
+use crate::test_loop::{
+    CannotRun, Effect, Event, LoopConfig, LoopError, Status, SuiteId, TestLoop,
+};
+use crate::test_run::{
+    Answers, ChildEnd, Heard, Host as TestHost, RunError, Runner, Start, Zygotes,
+};
+use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 #[path = "test_suite_cache.rs"]
 pub(crate) mod suite_cache;
@@ -113,13 +120,19 @@ const OUTPUT_DOMAIN: &str = "blaze test output 1";
 const TEMPS_PATH: &blaze_paths::ConstPath = &blaze_paths::home::paths::ROOT.join("test/tmp");
 pub(crate) const TEMPS: &str = TEMPS_PATH.as_str();
 
-fn err_line(err: &Mutex<&mut (dyn std::io::Write + Send)>, line: impl fmt::Display) -> std::io::Result<()> {
-    let mut writer = err.lock().map_err(|_| std::io::Error::other("test diagnostic writer poisoned"))?;
+fn err_line(
+    err: &Mutex<&mut (dyn std::io::Write + Send)>,
+    line: impl fmt::Display,
+) -> std::io::Result<()> {
+    let mut writer =
+        err.lock().map_err(|_| std::io::Error::other("test diagnostic writer poisoned"))?;
     writeln!(*writer, "{line}")
 }
 
 fn err_write(err: &Mutex<&mut (dyn std::io::Write + Send)>, bytes: &[u8]) -> std::io::Result<()> {
-    err.lock().map_err(|_| std::io::Error::other("test diagnostic writer poisoned"))?.write_all(bytes)
+    err.lock()
+        .map_err(|_| std::io::Error::other("test diagnostic writer poisoned"))?
+        .write_all(bytes)
 }
 
 fn err_flush(err: &Mutex<&mut (dyn std::io::Write + Send)>) -> std::io::Result<()> {
@@ -135,35 +148,53 @@ pub enum DriveError {
     One(OneError),
     /// A test's own process could not be run, in blaze: the line above names the test and the
     /// cause ([`run_suites`] prints it). `run` is the runner's own stop that came of it.
-    OneStopped { run: RunError },
+    OneStopped {
+        run: RunError,
+    },
     /// The loop asked for a head's answers, but every suite is opened without a head.
-    NoHead { effect: &'static str },
+    NoHead {
+        effect: &'static str,
+    },
     /// The loop asked to open a suite this request does not have.
-    NoSuite { suite: SuiteId },
-    TooManyRows { count: usize },
+    NoSuite {
+        suite: SuiteId,
+    },
+    TooManyRows {
+        count: usize,
+    },
     /// The tests record could not be read.
     Record(TestsRecordError),
     /// Nothing runs, nothing is owed and no status came.
     Stalled,
     /// More steps than [`STEPS_PER_TEST`] per test.
-    Steps { most: usize },
+    Steps {
+        most: usize,
+    },
     /// The output stream refused a write.
     Print,
     /// A pinned child's storage must come from the caller's process heap.
     ChildHeap,
     /// [`CODES`] is `Pooled` and the command's pool gave no code worker (D194): one worker, or
     /// none idle at the start. Refused by name, never made serially in its place (rule 3).
-    NoCodeWorkers { have: u32 },
+    NoCodeWorkers {
+        have: u32,
+    },
     /// The code relay could not be made (its own words, D194).
     Relay(RelayError),
     /// A code worker failed, or did not end by [`END_WAIT`] after the run (D194).
     CodeWorkers(crate::code_pool::sched::TaskError),
     /// The CAS store refused reading or writing incremental test cache records.
-    CacheStore { what: &'static str, why: crate::test_cache::CacheError },
+    CacheStore {
+        what: &'static str,
+        why: crate::test_cache::CacheError,
+    },
     PolyCodeSnapshot(blaze_cas::plain::SnapshotError),
     /// The command received a termination signal (SIGINT/SIGTERM), stopped only the already-running
     /// children, and exited without starting remaining tests.
-    Interrupted { by: By, stopped: u32 },
+    Interrupted {
+        by: By,
+        stopped: u32,
+    },
 }
 
 impl fmt::Display for DriveError {
@@ -172,21 +203,46 @@ impl fmt::Display for DriveError {
             DriveError::Loop(error) => write!(f, "blaze test: {error}"),
             DriveError::Run(error) => write!(f, "blaze test: {error}"),
             DriveError::One(error) => write!(f, "blaze test: {error}"),
-            DriveError::OneStopped { run } => write!(f, "blaze test: the suite stopped: blaze could not go on serving the tests' processes (the `could not be run` line above the summary names the test and why; a failure that is one test's is its NOT RUN instead): {run}"),
-            DriveError::NoHead { effect } => write!(f, "blaze test: the loop asked {effect}, but no suite has a head yet (test_drive.rs opens every suite without one)"),
-            DriveError::NoSuite { suite } => write!(f, "blaze test: suite {} is outside the selected inventory", suite.0),
-            DriveError::TooManyRows { count } => write!(f, "blaze test: {count} test rows exceed the runner's u32 row limit"),
+            DriveError::OneStopped { run } => write!(
+                f,
+                "blaze test: the suite stopped: blaze could not go on serving the tests' processes (the `could not be run` line above the summary names the test and why; a failure that is one test's is its NOT RUN instead): {run}"
+            ),
+            DriveError::NoHead { effect } => write!(
+                f,
+                "blaze test: the loop asked {effect}, but no suite has a head yet (test_drive.rs opens every suite without one)"
+            ),
+            DriveError::NoSuite { suite } => {
+                write!(f, "blaze test: suite {} is outside the selected inventory", suite.0)
+            }
+            DriveError::TooManyRows { count } => {
+                write!(f, "blaze test: {count} test rows exceed the runner's u32 row limit")
+            }
             DriveError::Record(error) => write!(f, "blaze test: {error}"),
-            DriveError::Stalled => f.write_str("blaze test: the loop waits for nothing, runs nothing and gave no status (rule 18)"),
-            DriveError::Steps { most } => write!(f, "blaze test: the loop took more than {most} steps (rule 18)"),
+            DriveError::Stalled => f.write_str(
+                "blaze test: the loop waits for nothing, runs nothing and gave no status (rule 18)",
+            ),
+            DriveError::Steps { most } => {
+                write!(f, "blaze test: the loop took more than {most} steps (rule 18)")
+            }
             DriveError::Print => f.write_str("blaze test: the output stream refused a write"),
-            DriveError::ChildHeap => f.write_str("blaze test: the child pool needs the process heap to pin its lazy parents"),
-            DriveError::NoCodeWorkers { have } => write!(f, "blaze test: code made by the command's workers needs at least one worker beside the command thread, and the command's pool of {have} gave none"),
+            DriveError::ChildHeap => f.write_str(
+                "blaze test: the child pool needs the process heap to pin its lazy parents",
+            ),
+            DriveError::NoCodeWorkers { have } => write!(
+                f,
+                "blaze test: code made by the command's workers needs at least one worker beside the command thread, and the command's pool of {have} gave none"
+            ),
             DriveError::Relay(error) => write!(f, "blaze test: {error}"),
-            DriveError::CodeWorkers(error) => write!(f, "blaze test: the command's code workers (D194): {error}"),
+            DriveError::CodeWorkers(error) => {
+                write!(f, "blaze test: the command's code workers (D194): {error}")
+            }
             DriveError::CacheStore { what, why } => write!(f, "blaze test: {what}: {why}"),
             DriveError::PolyCodeSnapshot(why) => write!(f, "blaze test: canonical code: {why}"),
-            DriveError::Interrupted { by, stopped } => write!(f, "blaze test: stopped by {} ({stopped} running test(s) stopped; remaining tests not started)", by.name()),
+            DriveError::Interrupted { by, stopped } => write!(
+                f,
+                "blaze test: stopped by {} ({stopped} running test(s) stopped; remaining tests not started)",
+                by.name()
+            ),
         }
     }
 }
@@ -206,7 +262,9 @@ impl From<RunError> for DriveError {
 /// Why one test's run failed in blaze, by step.
 #[derive(Debug)]
 pub enum OneError {
-    NoRow { row: u32 },
+    NoRow {
+        row: u32,
+    },
     Record(TestsRecordError),
     Temp(std::io::Error),
     Home(std::io::Error),
@@ -214,23 +272,39 @@ pub enum OneError {
     NoHome,
     Parent(ParentError),
     CodeKeys(core::cell::BorrowMutError),
-    PrefetchState { suite: SuiteId, missing: &'static str },
+    PrefetchState {
+        suite: SuiteId,
+        missing: &'static str,
+    },
     BootImage(crate::boot_image::BootImageError),
     CannotBuild(InstanceRefusal),
     Launcher(crate::own_process::OwnError),
     /// No file at `launcher`, the launcher's path beside this binary `exe`
     /// (own_process.rs `launcher_beside`): no test can start.
-    NoLauncher { launcher: Box<str>, exe: Box<str> },
+    NoLauncher {
+        launcher: Box<str>,
+        exe: Box<str>,
+    },
     /// Whether the launcher is at `launcher` could not be looked at: the refusal's words.
-    LauncherNotLooked { launcher: Box<str>, why: Box<str> },
+    LauncherNotLooked {
+        launcher: Box<str>,
+        why: Box<str>,
+    },
     /// A diagnostic's words did not fit in memory.
-    Format { why: Box<str> },
+    Format {
+        why: Box<str>,
+    },
     Start(LinkError),
     Pipe(ChannelError),
-    MissingPipe { stream: &'static str },
+    MissingPipe {
+        stream: &'static str,
+    },
     Capture(std::io::Error),
     CaptureBounds,
-    ShortCapture { read: u64, written: u64 },
+    ShortCapture {
+        read: u64,
+        written: u64,
+    },
     Diagnostic(std::io::Error),
     Loop(RunLoopError),
     Signals(SignalError),
@@ -238,10 +312,18 @@ pub enum OneError {
     Relay(RelayError),
     /// The test's code for `instance` was asked of the command's workers and did not come
     /// within `waited` nanoseconds ([`CODE_WAIT`], D194): the test is stopped, never waited out.
-    CodeLate { instance: crate::run_fault::Named, symbol: [u8; 32], waited: u64 },
+    CodeLate {
+        instance: crate::run_fault::Named,
+        symbol: [u8; 32],
+        waited: u64,
+    },
     /// A make, or a worker's ask for the proc-macro runner, could not be handed over the code
     /// workers' channel `chan` (D194): the worker `worker` is gone, or the hand-over stopped so.
-    CodeHandOff { chan: &'static str, worker: usize, why: &'static str },
+    CodeHandOff {
+        chan: &'static str,
+        worker: usize,
+        why: &'static str,
+    },
     /// Preparing `CARGO_BIN_EXE_*` launcher stubs or their Unix code-server socket failed.
     Bins(crate::test_bins::BinStubError),
     /// Host-side code serving for a spawned `CARGO_BIN_EXE_*` workspace binary failed.
@@ -258,8 +340,12 @@ impl fmt::Display for OneError {
             OneError::Exe(error) => write!(f, "finding this executable: {error}"),
             OneError::NoHome => f.write_str("the command's environment names no `HOME`"),
             OneError::Parent(error) => write!(f, "a test's run parent: {error}"),
-            OneError::CodeKeys(error) => write!(f, "recording persisted code keys in the test suite: {error}"),
-            OneError::PrefetchState { suite, missing } => write!(f, "prefetching test suite {}: missing {missing}", suite.0),
+            OneError::CodeKeys(error) => {
+                write!(f, "recording persisted code keys in the test suite: {error}")
+            }
+            OneError::PrefetchState { suite, missing } => {
+                write!(f, "prefetching test suite {}: missing {missing}", suite.0)
+            }
             OneError::BootImage(error) => write!(f, "a test's warm boot image: {error}"),
             OneError::CannotBuild(refusal) => refusal.fmt(f),
             OneError::Launcher(error) => write!(f, "the launcher: {error}"),
@@ -268,19 +354,32 @@ impl fmt::Display for OneError {
                 "no `{}` beside `{exe}` (looked for at `{launcher}`): every test starts in it; it is built with blaze and installed next to it",
                 crate::own_process::LAUNCHER
             ),
-            OneError::LauncherNotLooked { launcher, why } => write!(f, "whether the launcher is at `{launcher}` could not be looked at: {why}"),
+            OneError::LauncherNotLooked { launcher, why } => {
+                write!(f, "whether the launcher is at `{launcher}` could not be looked at: {why}")
+            }
             OneError::Format { why } => write!(f, "a test's diagnostic formatting: {why}"),
             OneError::Start(error) => write!(f, "a test's launcher did not start: {error}"),
             OneError::Pipe(error) => write!(f, "a test's output: {error}"),
-            OneError::MissingPipe { stream } => write!(f, "the test launcher was started with piped {stream} but supplied no read end"),
+            OneError::MissingPipe { stream } => write!(
+                f,
+                "the test launcher was started with piped {stream} but supplied no read end"
+            ),
             OneError::Capture(error) => write!(f, "the test's stderr capture: {error}"),
-            OneError::CaptureBounds => f.write_str("a test capture length or offset exceeded its bounds"),
-            OneError::ShortCapture { read, written } => write!(f, "the test's stderr capture ended after {read} of {written} recorded bytes"),
+            OneError::CaptureBounds => {
+                f.write_str("a test capture length or offset exceeded its bounds")
+            }
+            OneError::ShortCapture { read, written } => write!(
+                f,
+                "the test's stderr capture ended after {read} of {written} recorded bytes"
+            ),
             OneError::Diagnostic(error) => write!(f, "writing the test's signal report: {error}"),
             OneError::Loop(error) => write!(f, "a test's run: {error}"),
             OneError::Signals(error) => write!(f, "a test's run: the parent's signals: {error}"),
             OneError::Relay(error) => write!(f, "a test's code: {error}"),
-            OneError::CodeHandOff { chan, worker, why } => write!(f, "a test's code: code worker {worker}'s channel `{chan}` {why} (test_drive.rs `CodePool`, D194)"),
+            OneError::CodeHandOff { chan, worker, why } => write!(
+                f,
+                "a test's code: code worker {worker}'s channel `{chan}` {why} (test_drive.rs `CodePool`, D194)"
+            ),
             OneError::CodeLate { instance, symbol, waited } => write!(
                 f,
                 "a test's code: {} was asked of the command's workers and did not come in {}.{} s (test_drive.rs `CODE_WAIT`, D194; rule 18)",
@@ -328,7 +427,9 @@ impl NotRunCause<'_> {
     pub(crate) fn group(&self, out: &mut dyn fmt::Write) -> fmt::Result {
         match self {
             NotRunCause::Code(_) => out.write_str("its code could not be built"),
-            NotRunCause::Bin(why) => write!(out, "its helper binary `{}/{}` could not be served", why.package, why.bin),
+            NotRunCause::Bin(why) => {
+                write!(out, "its helper binary `{}/{}` could not be served", why.package, why.bin)
+            }
         }
     }
 }
@@ -374,7 +475,8 @@ impl fmt::Display for InstanceRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // A refusal made on a code worker is named and placed by that worker's maker (D194): the
         // command thread's walk has no program of its own to show or place it by.
-        let crossed = if let RefusalCause::Build(ParentError::CodeRefused { why, .. }) = &self.cause {
+        let crossed = if let RefusalCause::Build(ParentError::CodeRefused { why, .. }) = &self.cause
+        {
             Some(why)
         } else {
             None
@@ -384,9 +486,15 @@ impl fmt::Display for InstanceRefusal {
             None => write!(f, "{}", InstanceName(&self.instance, self.symbol))?,
         }
         match (crossed.and_then(|why| why.site.as_ref()), &self.site) {
-            (Some(site), _) => write!(f, " at {}:{}:{}", site.file.as_str(), site.line, site.column)?,
-            (None, Some(InstanceSite::Source(site))) => write!(f, " at {}:{}:{}", site.file, site.line, site.column)?,
-            (None, Some(InstanceSite::Item { item, byte })) => write!(f, " at byte {byte} of item {:#x}", item.0)?,
+            (Some(site), _) => {
+                write!(f, " at {}:{}:{}", site.file.as_str(), site.line, site.column)?
+            }
+            (None, Some(InstanceSite::Source(site))) => {
+                write!(f, " at {}:{}:{}", site.file, site.line, site.column)?
+            }
+            (None, Some(InstanceSite::Item { item, byte })) => {
+                write!(f, " at byte {byte} of item {:#x}", item.0)?
+            }
             (None, None) => {}
         }
         let cause = match &self.cause {
@@ -395,11 +503,20 @@ impl fmt::Display for InstanceRefusal {
         };
         match cause {
             ParentError::Walk {
-                why: blaze_ladder::body_ids::WalkError::Make { why: blaze_ladder::run::RunError::Build { error, .. }, .. }, ..
+                why:
+                    blaze_ladder::body_ids::WalkError::Make {
+                        why: blaze_ladder::run::RunError::Build { error, .. },
+                        ..
+                    },
+                ..
             } => write!(f, ": {error}"),
-            ParentError::Walk { why: blaze_ladder::body_ids::WalkError::Make { why, .. }, .. } => write!(f, ": {why}"),
+            ParentError::Walk {
+                why: blaze_ladder::body_ids::WalkError::Make { why, .. }, ..
+            } => write!(f, ": {why}"),
             // The two arms above, as the refusal's worker printed them (`code_pool::cross_walk_error`).
-            ParentError::CodeRefused { why: CodeRefusal { cause: Some(cause), whole, .. }, .. } => {
+            ParentError::CodeRefused {
+                why: CodeRefusal { cause: Some(cause), whole, .. }, ..
+            } => {
                 write!(f, ": {cause}")?;
                 if !whole {
                     f.write_str(run_parent::WORDS_CUT)?;
@@ -415,13 +532,21 @@ impl fmt::Display for InstanceRefusal {
 /// Only a refusal of the requested instance belongs to its test. A broken shared record, a
 /// wire error, or an invariant of the parent stops the command; a names-record read that did
 /// not answer while one instance was made (`LazyRefusal::RecordsVoid`) is that test's. Keep the walk alive until the instance and item-relative site have been named.
-fn test_parent_error_places(places: &mut impl crate::run_fault::Places<std::boxed::Box<str>>, cause: ParentError) -> OneError {
+fn test_parent_error_places(
+    places: &mut impl crate::run_fault::Places<std::boxed::Box<str>>,
+    cause: ParentError,
+) -> OneError {
     let Some((symbol, location)) = instance_site(&cause) else { return OneError::Parent(cause) };
     let site = location.map(|(item, byte)| match places.site(item, byte) {
         Some(shown) => InstanceSite::Source(shown),
         None => InstanceSite::Item { item, byte },
     });
-    OneError::CannotBuild(InstanceRefusal { instance: places.named(symbol), symbol, site, cause: RefusalCause::Build(cause) })
+    OneError::CannotBuild(InstanceRefusal {
+        instance: places.named(symbol),
+        symbol,
+        site,
+        cause: RefusalCause::Build(cause),
+    })
 }
 
 /// The test whose instance could not be made, and where (its tabled fn and [`refused_byte`]),
@@ -444,15 +569,22 @@ fn instance_site(cause: &ParentError) -> Option<([u8; 32], Option<(ItemKey, u32)
         let location = match why {
             // A stored read list that could not be asked again is the instance's own
             // failure as much as a failed make is (scope.rs rates both by `why`).
-            WalkError::Make { tabled, why } | WalkError::Verify { tabled, why } => (*tabled, refused_byte(why)),
+            WalkError::Make { tabled, why } | WalkError::Verify { tabled, why } => {
+                (*tabled, refused_byte(why))
+            }
             WalkError::NoBody { tabled }
             | WalkError::NoCrateFact { tabled, .. }
             | WalkError::Name { tabled, .. }
             | WalkError::NameTooLarge { tabled, .. }
             | WalkError::ArenaFull { tabled, .. }
             | WalkError::RecursionLimit { tabled, .. } => (*tabled, 0),
-            WalkError::Making { .. } | WalkError::NotBegun { .. } | WalkError::TwoTabled { .. }
-            | WalkError::Store(_) | WalkError::Entry { .. } | WalkError::Unverified { .. } | WalkError::Cap { .. } => return None,
+            WalkError::Making { .. }
+            | WalkError::NotBegun { .. }
+            | WalkError::TwoTabled { .. }
+            | WalkError::Store(_)
+            | WalkError::Entry { .. }
+            | WalkError::Unverified { .. }
+            | WalkError::Cap { .. } => return None,
         };
         return Some((*symbol, Some(location)));
     }
@@ -480,7 +612,9 @@ fn refused_byte(why: &blaze_ladder::run::RunError) -> u32 {
     if let RunError::NotBuilt { refusal, .. } = why {
         return refused_byte(refusal);
     }
-    if let RunError::Build { range: Some(range), .. } | RunError::Front2(Front2Refusal::Literal { range, .. }) = why {
+    if let RunError::Build { range: Some(range), .. }
+    | RunError::Front2(Front2Refusal::Literal { range, .. }) = why
+    {
         return range.start;
     }
     0
@@ -489,8 +623,7 @@ fn refused_byte(why: &blaze_ladder::run::RunError) -> u32 {
 #[cfg(test)]
 pub(crate) mod refusal_tests {
     use super::{
-        ContentId, InstanceRefusal, InstanceSite, ItemKey, ParentError,
-        RefusalCause, instance_site,
+        ContentId, InstanceRefusal, InstanceSite, ItemKey, ParentError, RefusalCause, instance_site,
     };
     use blaze_ladder::body_ids::WalkError;
     use blaze_ladder::code_records::{CodeKey, CodeRecordError, StoreError};
@@ -499,9 +632,9 @@ pub(crate) mod refusal_tests {
     #[cfg(unix)]
     #[test]
     fn stop_child_reaps_already_exited_and_handles_macos_zombie_killpg_eperm() {
+        use super::{Exit, RunStep, Stopped, classify_kill, stop_child};
         use blaze_core::linked::run::{self, ParentDeath, RunLink, Streams};
         use blaze_core::{Command, Sandbox};
-        use super::{Exit, RunStep, Stopped, classify_kill, stop_child};
 
         let launch = |script: &str| {
             run::start_run(
@@ -521,15 +654,23 @@ pub(crate) mod refusal_tests {
                     own_group: true,
                     parent_death: ParentDeath::STRONGEST,
                 },
-            ).expect("launch child").child
+            )
+            .expect("launch child")
+            .child
         };
         let ended = launch("exit 0");
         std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(matches!(stop_child(ended).expect("reap child"), Stopped::Exited { exit: Exit::Exited(0), .. }));
+        assert!(matches!(
+            stop_child(ended).expect("reap child"),
+            Stopped::Exited { exit: Exit::Exited(0), .. }
+        ));
         let live = launch("exec sleep 30");
         assert!(matches!(stop_child(live).expect("kill child"), Stopped::Killed { .. }));
         let error = |op, os| blaze_core::linked::LinkError { program: "/bin/sh".into(), op, os };
-        assert_eq!(classify_kill(Err(error(RunStep::KillGroup, 1))).is_ok(), cfg!(target_os = "macos"));
+        assert_eq!(
+            classify_kill(Err(error(RunStep::KillGroup, 1))).is_ok(),
+            cfg!(target_os = "macos")
+        );
         assert!(classify_kill(Err(error(RunStep::KillGroup, 22))).is_err());
         assert!(classify_kill(Err(error(RunStep::Terminate, 1))).is_err());
     }
@@ -546,8 +687,16 @@ pub(crate) mod refusal_tests {
         let item = ItemKey(3);
         InstanceRefusal {
             instance: crate::run_fault::Named::Path("lib::callee".into()),
-            symbol, site: Some(InstanceSite::Item { item, byte: 15 }),
-            cause: RefusalCause::Build(ParentError::NotChecked { function: item, path: Some("lib::callee".into()), symbol, why: crate::run_ids::NotRunnable::Checked(crate::run_ids::Checked::Absent(crate::run_ids::Missing::NoRecord)) }),
+            symbol,
+            site: Some(InstanceSite::Item { item, byte: 15 }),
+            cause: RefusalCause::Build(ParentError::NotChecked {
+                function: item,
+                path: Some("lib::callee".into()),
+                symbol,
+                why: crate::run_ids::NotRunnable::Checked(crate::run_ids::Checked::Absent(
+                    crate::run_ids::Missing::NoRecord,
+                )),
+            }),
         }
     }
 
@@ -555,14 +704,27 @@ pub(crate) mod refusal_tests {
     fn a_store_or_wire_error_is_never_a_test_refusal() {
         let symbol = [17; 32];
         let item = ItemKey(3);
-        let named = || Named { path: "lib::callee".into(), at: blaze_ladder::front_words::At { file: 0, place: 80 } };
+        let named = || Named {
+            path: "lib::callee".into(),
+            at: blaze_ladder::front_words::At { file: 0, place: 80 },
+        };
         let make = |why| ParentError::Walk { symbol, why: WalkError::Make { tabled: item, why } };
         let store = || StoreError::TwoValues { key: CodeKey(ContentId([7; 32])) };
         assert_eq!(site_of(ParentError::Walk { symbol, why: WalkError::Store(store()) }), None);
-        assert_eq!(site_of(make(RunError::CodeRecord { function: named(), error: CodeRecordError::Store(store()) })), None);
+        assert_eq!(
+            site_of(make(RunError::CodeRecord {
+                function: named(),
+                error: CodeRecordError::Store(store())
+            })),
+            None
+        );
         assert_eq!(site_of(ParentError::UndeclaredSlot { slot: 4 }), None);
         let range = blaze_typeck::Range { start: 15, end: 22 };
-        let why = RunError::Front2(blaze_ladder::front2::program::Front2Refusal::Literal { function: "lib::callee".into(), what: "an unsupported literal", range });
+        let why = RunError::Front2(blaze_ladder::front2::program::Front2Refusal::Literal {
+            function: "lib::callee".into(),
+            what: "an unsupported literal",
+            range,
+        });
         assert_eq!(site_of(make(why)), Some((symbol, Some((item, range.start)))));
     }
 
@@ -574,16 +736,43 @@ pub(crate) mod refusal_tests {
     fn a_refusal_of_the_tests_code_is_its_own_and_a_carried_fault_is_not() {
         let symbol = [17; 32];
         let item = ItemKey(3);
-        let named = || Named { path: "lib::callee".into(), at: blaze_ladder::front_words::At { file: 0, place: 80 } };
+        let named = || Named {
+            path: "lib::callee".into(),
+            at: blaze_ladder::front_words::At { file: 0, place: 80 },
+        };
         let make = |why| ParentError::Walk { symbol, why: WalkError::Make { tabled: item, why } };
         let range = blaze_typeck::Range { start: 15, end: 22 };
-        assert_eq!(site_of(make(RunError::UnwindRaised { function: named() })), Some((symbol, Some((item, 0)))));
-        assert_eq!(site_of(make(RunError::Lower { refusals: std::vec::Vec::new(), shown: "a lowering".into() })), Some((symbol, Some((item, 0)))));
-        let literal = RunError::Front2(blaze_ladder::front2::program::Front2Refusal::Literal { function: "lib::callee".into(), what: "an unsupported literal", range });
-        let carried = RunError::NotBuilt { refusal: std::boxed::Box::new(literal), not_built: 1, reached: 2 };
-        assert_eq!(site_of(make(carried)), Some((symbol, Some((item, range.start)))), "a carried refusal is judged by what it carries");
-        let store = RunError::CodeRecord { function: named(), error: CodeRecordError::Store(StoreError::TwoValues { key: CodeKey(ContentId([7; 32])) }) };
-        let carried = RunError::NotBuilt { refusal: std::boxed::Box::new(store), not_built: 1, reached: 2 };
+        assert_eq!(
+            site_of(make(RunError::UnwindRaised { function: named() })),
+            Some((symbol, Some((item, 0))))
+        );
+        assert_eq!(
+            site_of(make(RunError::Lower {
+                refusals: std::vec::Vec::new(),
+                shown: "a lowering".into()
+            })),
+            Some((symbol, Some((item, 0))))
+        );
+        let literal = RunError::Front2(blaze_ladder::front2::program::Front2Refusal::Literal {
+            function: "lib::callee".into(),
+            what: "an unsupported literal",
+            range,
+        });
+        let carried =
+            RunError::NotBuilt { refusal: std::boxed::Box::new(literal), not_built: 1, reached: 2 };
+        assert_eq!(
+            site_of(make(carried)),
+            Some((symbol, Some((item, range.start)))),
+            "a carried refusal is judged by what it carries"
+        );
+        let store = RunError::CodeRecord {
+            function: named(),
+            error: CodeRecordError::Store(StoreError::TwoValues {
+                key: CodeKey(ContentId([7; 32])),
+            }),
+        };
+        let carried =
+            RunError::NotBuilt { refusal: std::boxed::Box::new(store), not_built: 1, reached: 2 };
         assert_eq!(site_of(make(carried)), None, "planted: a carried store fault stops the suite");
     }
 
@@ -597,12 +786,28 @@ pub(crate) mod refusal_tests {
         let symbol = [17; 32];
         let item = ItemKey(3);
         let make = |why| ParentError::Walk { symbol, why: WalkError::Make { tabled: item, why } };
-        let void = || RunError::Front2(Front2Refusal::Lazy(LazyRefusal::RecordsVoid { tabled: item, first: "no record answers yet".into(), kept: 1, dropped: 0 }));
+        let void = || {
+            RunError::Front2(Front2Refusal::Lazy(LazyRefusal::RecordsVoid {
+                tabled: item,
+                first: "no record answers yet".into(),
+                kept: 1,
+                dropped: 0,
+            }))
+        };
         assert_eq!(site_of(make(void())), Some((symbol, Some((item, 0)))));
-        let carried = RunError::NotBuilt { refusal: std::boxed::Box::new(void()), not_built: 1, reached: 2 };
-        assert_eq!(site_of(make(carried)), Some((symbol, Some((item, 0)))), "twin: a carried void is the test's too");
+        let carried =
+            RunError::NotBuilt { refusal: std::boxed::Box::new(void()), not_built: 1, reached: 2 };
+        assert_eq!(
+            site_of(make(carried)),
+            Some((symbol, Some((item, 0)))),
+            "twin: a carried void is the test's too"
+        );
         let store = StoreError::TwoValues { key: CodeKey(ContentId([7; 32])) };
-        assert_eq!(site_of(ParentError::Walk { symbol, why: WalkError::Store(store) }), None, "control: a store fault stops the suite");
+        assert_eq!(
+            site_of(ParentError::Walk { symbol, why: WalkError::Store(store) }),
+            None,
+            "control: a store fault stops the suite"
+        );
     }
 
     /// A walk bound the test's code passes (a name past its cap, the names' arena full, an item
@@ -613,13 +818,29 @@ pub(crate) mod refusal_tests {
         let symbol = [17; 32];
         let (item, declarer) = (ItemKey(3), ItemKey(4));
         let walk = |why| ParentError::Walk { symbol, why };
-        let recursion = WalkError::RecursionLimit { tabled: item, item, declarer: Some(declarer), depth: 129, limit: 128 };
+        let recursion = WalkError::RecursionLimit {
+            tabled: item,
+            item,
+            declarer: Some(declarer),
+            depth: 129,
+            limit: 128,
+        };
         assert_eq!(site_of(walk(recursion)), Some((symbol, Some((item, 0)))));
-        let large = WalkError::NameTooLarge { tabled: item, declarer: Some(declarer), bytes: 1 << 30, most: 1 << 29, heads: [Some(item), None, None] };
+        let large = WalkError::NameTooLarge {
+            tabled: item,
+            declarer: Some(declarer),
+            bytes: 1 << 30,
+            most: 1 << 29,
+            heads: [Some(item), None, None],
+        };
         assert_eq!(site_of(walk(large)), Some((symbol, Some((item, 0)))));
         let arena = WalkError::ArenaFull { tabled: item, bytes: 1 << 32, adding: 20 };
         assert_eq!(site_of(walk(arena)), Some((symbol, Some((item, 0)))));
-        assert_eq!(site_of(walk(WalkError::Cap { most: 4 })), None, "control: the walk's own cap stops the suite");
+        assert_eq!(
+            site_of(walk(WalkError::Cap { most: 4 })),
+            None,
+            "control: the walk's own cap stops the suite"
+        );
     }
 
     /// INVERTED (wave-1119, handoff c8): a failure of making an instance that no stopping class
@@ -634,29 +855,88 @@ pub(crate) mod refusal_tests {
         use blaze_ladder::front2::program::{Front2Refusal, lazy::LazyRefusal};
         let symbol = [17; 32];
         let item = ItemKey(3);
-        let named = || Named { path: "lib::callee".into(), at: blaze_ladder::front_words::At { file: 0, place: 80 } };
+        let named = || Named {
+            path: "lib::callee".into(),
+            at: blaze_ladder::front_words::At { file: 0, place: 80 },
+        };
         let make = |why| ParentError::Walk { symbol, why: WalkError::Make { tabled: item, why } };
-        let not_found = || LazyRefusal::NotFound { key: item, krate: "crate 91".into(), searched: "its item, module and variant rows".into() };
-        assert_eq!(site_of(make(RunError::Front2(Front2Refusal::Lazy(not_found())))), Some((symbol, Some((item, 0)))));
-        let carried = RunError::NotBuilt { refusal: std::boxed::Box::new(RunError::Front2(Front2Refusal::Lazy(not_found()))), not_built: 1, reached: 2 };
-        assert_eq!(site_of(make(carried)), Some((symbol, Some((item, 0)))), "twin: carried by `NotBuilt`");
-        let row = Front2Refusal::Lazy(LazyRefusal::Row { function: "lib::callee".into(), refusal: std::boxed::Box::new(Front2Refusal::Lazy(not_found())) });
-        assert_eq!(site_of(make(RunError::Front2(row))), Some((symbol, Some((item, 0)))), "twin: through a row's refusal");
-        let unanswered = Front2Refusal::Lazy(LazyRefusal::Unanswered { question: "each_item", item: "crate 91".into() });
-        assert_eq!(site_of(make(RunError::Front2(unanswered))), Some((symbol, Some((item, 0)))), "twin: a class no list names is the test's");
-        let store = RunError::CodeRecord { function: named(), error: CodeRecordError::Store(StoreError::TwoValues { key: CodeKey(ContentId([7; 32])) }) };
-        let carried = RunError::NotBuilt { refusal: std::boxed::Box::new(store), not_built: 1, reached: 2 };
+        let not_found = || LazyRefusal::NotFound {
+            key: item,
+            krate: "crate 91".into(),
+            searched: "its item, module and variant rows".into(),
+        };
+        assert_eq!(
+            site_of(make(RunError::Front2(Front2Refusal::Lazy(not_found())))),
+            Some((symbol, Some((item, 0))))
+        );
+        let carried = RunError::NotBuilt {
+            refusal: std::boxed::Box::new(RunError::Front2(Front2Refusal::Lazy(not_found()))),
+            not_built: 1,
+            reached: 2,
+        };
+        assert_eq!(
+            site_of(make(carried)),
+            Some((symbol, Some((item, 0)))),
+            "twin: carried by `NotBuilt`"
+        );
+        let row = Front2Refusal::Lazy(LazyRefusal::Row {
+            function: "lib::callee".into(),
+            refusal: std::boxed::Box::new(Front2Refusal::Lazy(not_found())),
+        });
+        assert_eq!(
+            site_of(make(RunError::Front2(row))),
+            Some((symbol, Some((item, 0)))),
+            "twin: through a row's refusal"
+        );
+        let unanswered = Front2Refusal::Lazy(LazyRefusal::Unanswered {
+            question: "each_item",
+            item: "crate 91".into(),
+        });
+        assert_eq!(
+            site_of(make(RunError::Front2(unanswered))),
+            Some((symbol, Some((item, 0)))),
+            "twin: a class no list names is the test's"
+        );
+        let store = RunError::CodeRecord {
+            function: named(),
+            error: CodeRecordError::Store(StoreError::TwoValues {
+                key: CodeKey(ContentId([7; 32])),
+            }),
+        };
+        let carried =
+            RunError::NotBuilt { refusal: std::boxed::Box::new(store), not_built: 1, reached: 2 };
         assert_eq!(site_of(make(carried)), None, "planted: a carried store fault stops the suite");
-        let capped = Front2Refusal::Capped { entry: "lib::main".into(), queued: 9, cap: 8, items: 9, forced: false, report: "".into() };
-        assert_eq!(site_of(make(RunError::Front2(capped))), None, "control: the program's queue cap stops the suite");
-        assert_eq!(site_of(make(RunError::TooManyInstances)), None, "control: the run's instance bound stops the suite");
+        let capped = Front2Refusal::Capped {
+            entry: "lib::main".into(),
+            queued: 9,
+            cap: 8,
+            items: 9,
+            forced: false,
+            report: "".into(),
+        };
+        assert_eq!(
+            site_of(make(RunError::Front2(capped))),
+            None,
+            "control: the program's queue cap stops the suite"
+        );
+        assert_eq!(
+            site_of(make(RunError::TooManyInstances)),
+            None,
+            "control: the run's instance bound stops the suite"
+        );
     }
-
 }
 
 /// What the loop files: blaze-run result.rs records, the head and the postings.
 pub(crate) trait Filed {
-    fn file(&mut self, suite: SuiteId, test: TestId, address: Address, slot: Slot, bytes: &[u8]) -> Result<(), DriveError>;
+    fn file(
+        &mut self,
+        suite: SuiteId,
+        test: TestId,
+        address: Address,
+        slot: Slot,
+        bytes: &[u8],
+    ) -> Result<(), DriveError>;
     fn flaky(&mut self, suite: SuiteId, test: TestId) -> Result<(), DriveError>;
     fn head(&mut self, suite: SuiteId, bytes: &[u8]) -> Result<(), DriveError>;
     fn postings(&mut self, suite: SuiteId, bytes: &[u8]) -> Result<(), DriveError>;
@@ -674,18 +954,32 @@ fn asked<'s>(
     asked_with_id(row, test)
 }
 
-fn asked_with_id<'s>(row: blaze_scope::tests_record::TestRow<'s>, test: TestId) -> blaze_run::plan::Asked<'s> {
+fn asked_with_id<'s>(
+    row: blaze_scope::tests_record::TestRow<'s>,
+    test: TestId,
+) -> blaze_run::plan::Asked<'s> {
     use blaze_scope::tests_record::ShouldPanic;
     let should_panic = match row.should_panic {
         ShouldPanic::No => blaze_run::plan::ShouldPanic::No,
         ShouldPanic::Yes => blaze_run::plan::ShouldPanic::Yes,
         ShouldPanic::WithMessage(text) => blaze_run::plan::ShouldPanic::WithText(text),
     };
-    blaze_run::plan::Asked { test, path: row.path, ignore: row.ignore, bench: row.bench, should_panic }
+    blaze_run::plan::Asked {
+        test,
+        path: row.path,
+        ignore: row.ignore,
+        bench: row.bench,
+        should_panic,
+    }
 }
 
-fn record_row<'s>(tests: TestRows<'s>, at: usize) -> Result<blaze_scope::tests_record::TestRow<'s>, DriveError> {
-    tests.row(at).map_err(DriveError::Record)?.ok_or_else(|| DriveError::Record(TestsRecordError::Row { row: at, what: "no row inside the count" }))
+fn record_row<'s>(
+    tests: TestRows<'s>,
+    at: usize,
+) -> Result<blaze_scope::tests_record::TestRow<'s>, DriveError> {
+    tests.row(at).map_err(DriveError::Record)?.ok_or_else(|| {
+        DriveError::Record(TestsRecordError::Row { row: at, what: "no row inside the count" })
+    })
 }
 
 /// Why a row cannot be entered, asked before its run.
@@ -719,7 +1013,14 @@ impl<'a> CacheAnswers<'a, '_, '_> {
 }
 
 impl Answers for CacheAnswers<'_, '_, '_> {
-    fn answer<'s>(&'s mut self, suite: SuiteId, test: TestId, entered: &[FnName], reads: &[ReadName], digests: &mut std::vec::Vec<(ReadName, ReadDigest)>) -> Result<(Address, AtAddress<'s>), RunError> {
+    fn answer<'s>(
+        &'s mut self,
+        suite: SuiteId,
+        test: TestId,
+        entered: &[FnName],
+        reads: &[ReadName],
+        digests: &mut std::vec::Vec<(ReadName, ReadDigest)>,
+    ) -> Result<(Address, AtAddress<'s>), RunError> {
         self.drain_sink();
         self.cache.answer(suite, test, entered, reads, digests)
     }
@@ -761,8 +1062,10 @@ impl<'w> TestTuiBridge<'w> {
 
     fn on_start(&mut self, _now: Nanos, _row: u32, path: &str) {
         self.watch.see(blaze_cli_core::status::Step::Progress {
-            stage: "testing", done: u32::try_from(self.seen_entries).unwrap_or(u32::MAX),
-            total: self.total, detail: Some(path),
+            stage: "testing",
+            done: u32::try_from(self.seen_entries).unwrap_or(u32::MAX),
+            total: self.total,
+            detail: Some(path),
         });
     }
 
@@ -770,14 +1073,19 @@ impl<'w> TestTuiBridge<'w> {
         let entries = machine.entries().len();
         let not_run = machine.not_run().len();
         let not_built = machine.not_built_len();
-        if entries != self.seen_entries || not_run != self.seen_not_run || not_built != self.seen_not_built {
+        if entries != self.seen_entries
+            || not_run != self.seen_not_run
+            || not_built != self.seen_not_built
+        {
             self.seen_entries = entries;
             self.seen_not_run = not_run;
             self.seen_not_built = not_built;
             let done = entries.saturating_add(not_run).saturating_add(not_built);
             self.watch.see(blaze_cli_core::status::Step::Progress {
-                stage: "testing", done: u32::try_from(done).unwrap_or(u32::MAX),
-                total: self.total, detail: None,
+                stage: "testing",
+                done: u32::try_from(done).unwrap_or(u32::MAX),
+                total: self.total,
+                detail: None,
             });
         }
     }
@@ -796,7 +1104,10 @@ fn drive_pending<'a, 'r, 'm, Z: Zygotes>(
     cache: &mut crate::test_cache::TestCache<'a, 'm>,
     entered_sink: &RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>>,
     read_sink: &RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>>,
-    on_run: &mut dyn FnMut(u32, &mut crate::test_cache::TestCache<'a, 'm>) -> Result<(), DriveError>,
+    on_run: &mut dyn FnMut(
+        u32,
+        &mut crate::test_cache::TestCache<'a, 'm>,
+    ) -> Result<(), DriveError>,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
     mut tui: Option<&mut TestTuiBridge<'_>>,
 ) -> Result<Status, DriveError> {
@@ -814,10 +1125,16 @@ fn drive_pending<'a, 'r, 'm, Z: Zygotes>(
         for effect in effects.iter() {
             match effect {
                 Effect::Open { suite } => return Err(DriveError::NoSuite { suite: *suite }),
-                Effect::Moved { .. } => return Err(DriveError::NoHead { effect: "the moved asks" }),
+                Effect::Moved { .. } => {
+                    return Err(DriveError::NoHead { effect: "the moved asks" });
+                }
                 Effect::Look { suite, test, row } => {
                     let found = look_test_pass(machine, cache, *suite, *test, *row, print)?;
-                    machine.step(Event::Looked { test: *test, found }, runner.zygotes().now(), &mut out)?;
+                    machine.step(
+                        Event::Looked { test: *test, found },
+                        runner.zygotes().now(),
+                        &mut out,
+                    )?;
                 }
                 Effect::Run { test, row, .. } => {
                     if runner.terminated()? {
@@ -828,10 +1145,15 @@ fn drive_pending<'a, 'r, 'm, Z: Zygotes>(
                     match refuse.refusal(*row).map_err(DriveError::One)? {
                         Some(why) => {
                             let mut line = Vec::new();
-                            writeln!(crate::test_loop::Text(&mut line, alloc), "blaze test: {why}").map_err(|_| DriveError::Print)?;
+                            writeln!(crate::test_loop::Text(&mut line, alloc), "blaze test: {why}")
+                                .map_err(|_| DriveError::Print)?;
                             machine.row_detail(*row, line);
                             let now = runner.zygotes().now();
-                            machine.step(Event::CannotRun { test: *test, why: CannotRun::EntryRefused }, now, &mut out)?;
+                            machine.step(
+                                Event::CannotRun { test: *test, why: CannotRun::EntryRefused },
+                                now,
+                                &mut out,
+                            )?;
                             if let Some(t) = tui.as_deref_mut() {
                                 t.sync_finished(now, machine);
                             }
@@ -855,7 +1177,9 @@ fn drive_pending<'a, 'r, 'm, Z: Zygotes>(
                 }
                 Effect::Flaky { suite, finding } => cache.flaky(*suite, finding.flaky.test)?,
                 Effect::WriteHead { suite, bytes } => cache.head(*suite, bytes.as_slice())?,
-                Effect::WritePostings { suite, bytes } => cache.postings(*suite, bytes.as_slice())?,
+                Effect::WritePostings { suite, bytes } => {
+                    cache.postings(*suite, bytes.as_slice())?
+                }
                 Effect::Print { text } => print(text.as_slice())?,
                 Effect::Done { status } => done = Some(*status),
             }
@@ -896,9 +1220,11 @@ fn look_test_pass(
     let pass = cache.look_pass(suite, test)?;
     if let Some(digest) = pass.and_then(|pass| pass.output) {
         let Some(format) = machine.pass_output_format() else { return Ok(true) };
-        let path = machine.path_of_row(row).ok_or_else(|| DriveError::One(OneError::NoRow { row }))?;
+        let path =
+            machine.path_of_row(row).ok_or_else(|| DriveError::One(OneError::NoRow { row }))?;
         let mut text = std::string::String::new();
-        blaze_run::report::passed_output(&mut text, format, path, cache.pass_output(digest)?).map_err(|_| DriveError::Print)?;
+        blaze_run::report::passed_output(&mut text, format, path, cache.pass_output(digest)?)
+            .map_err(|_| DriveError::Print)?;
         print(text.as_bytes())?;
     }
     Ok(pass.is_some())
@@ -935,7 +1261,7 @@ impl OutputStream {
             self.tail.copy_within(over.., 0);
             self.tail.truncate(kept);
         }
-        { 
+        {
             self.tail.extend_from_slice(bytes);
         }
     }
@@ -953,15 +1279,24 @@ impl Output {
     fn finish(mut self) -> FinishedOutput {
         let total = self.stdout.total + self.stderr.total;
         if self.stderr.total == 0 {
-            return FinishedOutput { tail: self.stdout.tail, total, digest: self.stdout.hasher.finish().0 };
+            return FinishedOutput {
+                tail: self.stdout.tail,
+                total,
+                digest: self.stdout.hasher.finish().0,
+            };
         }
         if self.stdout.total == 0 {
-            return FinishedOutput { tail: self.stderr.tail, total, digest: self.stderr.hasher.finish().0 };
+            return FinishedOutput {
+                tail: self.stderr.tail,
+                total,
+                digest: self.stderr.hasher.finish().0,
+            };
         }
         let digest = Hasher::new("blaze test output streams 1")
             .id(&self.stdout.hasher.finish())
             .id(&self.stderr.hasher.finish())
-            .finish().0;
+            .finish()
+            .0;
         self.stdout.push_tail(self.stderr.tail.as_slice());
         FinishedOutput { tail: self.stdout.tail, total, digest }
     }
@@ -1008,14 +1343,23 @@ impl RunOutcome {
 pub(crate) trait RunOne {
     /// Runs row `row` in a process of its own, killed `budget` after its start: how it ended,
     /// its purity verdict, its entered functions, and its output into `output`.
-    async fn run(&self, row: u32, budget: Nanos, output: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError>;
+    async fn run(
+        &self,
+        row: u32,
+        budget: Nanos,
+        output: &mut Output,
+        signals: &Signals,
+    ) -> Result<RunOutcome, OneError>;
 
     /// Non-blocking pump for workspace binary launcher stubs (`CARGO_BIN_EXE_*`). Returns `Ok(true)`
     /// when any binary connection was accepted or made progress, or `Err(OneError)` on a host-side
     /// binary serving failure that stops the suite. A failure that is one test's
     /// ([`crate::test_bins::BinServeError::is_tests`]) is handed to `not_served` with the flat row
     /// of the test that spawned the binary, and the pump goes on.
-    fn pump_bins(&self, _not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError)) -> Result<bool, OneError> {
+    fn pump_bins(
+        &self,
+        _not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError),
+    ) -> Result<bool, OneError> {
         Ok(false)
     }
 
@@ -1192,16 +1536,36 @@ async fn next_turn() {
             Poll::Pending
         }
         true => Poll::Ready(()),
-    }).await
+    })
+    .await
 }
 
 /// What [`OneEach`] heard, kept until the runner reads it.
 enum Item {
     Ready,
-    Ended { row: u32, test: TestId, micros: u64, how: How, keep: Result<(), NotKept>, keep_detail: Option<std::string::String>, text: std::string::String, entered: Vec<FnName>, reads: Vec<ReadName>, output: FinishedOutput },
-    CannotBuild { row: u32, test: TestId, why: InstanceRefusal },
+    Ended {
+        row: u32,
+        test: TestId,
+        micros: u64,
+        how: How,
+        keep: Result<(), NotKept>,
+        keep_detail: Option<std::string::String>,
+        text: std::string::String,
+        entered: Vec<FnName>,
+        reads: Vec<ReadName>,
+        output: FinishedOutput,
+    },
+    CannotBuild {
+        row: u32,
+        test: TestId,
+        why: InstanceRefusal,
+    },
     /// A workspace binary the test started could not be served; the test's process is stopped.
-    NotServed { row: u32, test: TestId, why: crate::test_bins::BinServeError },
+    NotServed {
+        row: u32,
+        test: TestId,
+        why: crate::test_bins::BinServeError,
+    },
     Closed,
     Exited(ZygoteExit),
 }
@@ -1234,7 +1598,6 @@ pub(crate) struct OneEach<'b, R: RunOne, C: Fn() -> Nanos> {
     signals: &'b Signals,
     now: C,
 
-
     suite: SuiteId,
     width: usize,
     running: std::vec::Vec<Running<'b>>,
@@ -1255,15 +1618,27 @@ pub(crate) struct OneEach<'b, R: RunOne, C: Fn() -> Nanos> {
 }
 
 impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
-    pub(crate) fn new(runs: &'b R, signals: &'b Signals, now: C, ) -> Result<OneEach<'b, R, C>, DriveError> {
-
+    pub(crate) fn new(
+        runs: &'b R,
+        signals: &'b Signals,
+        now: C,
+    ) -> Result<OneEach<'b, R, C>, DriveError> {
         // Pinning needs proof that this handle's blocks cannot be reset. Validate the
         // caller's heap once, with a zero-sized vector, and retain its typed allocator.
         let _unused = Vec::<()>::new();
         let running = std::vec::Vec::new();
         Ok(OneEach {
-            runs, signals, now, suite: SuiteId(0), width: 0,
-            pending: Vec::new(), batch: Vec::new(), running, failed: None, failed_unowned: None, longest: None,
+            runs,
+            signals,
+            now,
+            suite: SuiteId(0),
+            width: 0,
+            pending: Vec::new(),
+            batch: Vec::new(),
+            running,
+            failed: None,
+            failed_unowned: None,
+            longest: None,
             not_served: Vec::new(),
         })
     }
@@ -1273,10 +1648,16 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
     /// (dropping its run kills and reaps its process); an end of it heard but not yet handed on
     /// is replaced, as that end came of a binary that was not served. An outcome already handed
     /// on cannot be taken back: the command stops naming the test (rule 3), never keeps it.
-    fn bin_not_run(&mut self, row: u32, why: crate::test_bins::BinServeError) -> Result<(), RunError> {
+    fn bin_not_run(
+        &mut self,
+        row: u32,
+        why: crate::test_bins::BinServeError,
+    ) -> Result<(), RunError> {
         if let Some(at) = self.running.iter().position(|running| running.row == row) {
             let Running { test, .. } = self.running.swap_remove(at);
-            {  self.batch.push(Item::NotServed { row, test, why }); }
+            {
+                self.batch.push(Item::NotServed { row, test, why });
+            }
             return Ok(());
         }
         let ended = |item: &Item| matches!(item, Item::Ended { row: of, .. } if *of == row);
@@ -1293,7 +1674,11 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
             }
         }
         self.keep_stop(Some(row), OneError::BinServe(why));
-        Err(RunError::Seam { call: "serving a workspace binary to a test whose outcome was already given", errno: 0, suite: Some(self.suite) })
+        Err(RunError::Seam {
+            call: "serving a workspace binary to a test whose outcome was already given",
+            errno: 0,
+            suite: Some(self.suite),
+        })
     }
 
     /// The binary pump failed with `error` ([`RunOne::pump_bins`]): kept as the stop's cause, the
@@ -1393,7 +1778,10 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
                     }
                 }
             }
-            let Poll::Ready(result) = polled else { at += 1; continue };
+            let Poll::Ready(result) = polled else {
+                at += 1;
+                continue;
+            };
             let Running { row, test, began, .. } = self.running.swap_remove(at);
             let item = match result {
                 Ok((outcome, output)) => Item::Ended {
@@ -1409,13 +1797,21 @@ impl<'b, R: RunOne, C: Fn() -> Nanos> OneEach<'b, R, C> {
                     output: output.finish(),
                 },
                 Err(OneError::CannotBuild(why)) => Item::CannotBuild { row, test, why },
-                Err(OneError::BinServe(why)) if why.is_tests() => Item::NotServed { row, test, why },
+                Err(OneError::BinServe(why)) if why.is_tests() => {
+                    Item::NotServed { row, test, why }
+                }
                 Err(error) => {
                     self.keep_stop(Some(row), error);
-                    return Err(RunError::Seam { call: "serving a test process", errno: 0, suite: Some(self.suite) });
+                    return Err(RunError::Seam {
+                        call: "serving a test process",
+                        errno: 0,
+                        suite: Some(self.suite),
+                    });
                 }
             };
-            {  self.batch.push(item); }
+            {
+                self.batch.push(item);
+            }
         }
         Ok(())
     }
@@ -1425,21 +1821,30 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     fn start(&mut self, suite: SuiteId, width: u32) -> Result<Start, RunError> {
         self.suite = suite;
         self.width = usize::try_from(width).unwrap_or(usize::MAX);
-        {  self.pending.push(Item::Ready); }
+        {
+            self.pending.push(Item::Ready);
+        }
         Ok(Start::Running)
     }
 
     fn ask(&mut self, row: u32, test: TestId, budget: Nanos) -> Result<(), RunError> {
         if self.running.len() >= self.width {
-            return Err(RunError::Seam { call: "asking for a child beyond the selected worker count", errno: 0, suite: Some(self.suite) });
+            return Err(RunError::Seam {
+                call: "asking for a child beyond the selected worker count",
+                errno: 0,
+                suite: Some(self.suite),
+            });
         }
         let (runs, signals, _) = (self.runs, self.signals, std::alloc::Global);
         let began = (self.now)();
-        let child = std::boxed::Box::pin_in(async move {
-            let mut output = Output::new();
-            let how = runs.run(row, budget, &mut output, signals).await?;
-            Ok((how, output))
-        }, *self.running.allocator());
+        let child = std::boxed::Box::pin_in(
+            async move {
+                let mut output = Output::new();
+                let how = runs.run(row, budget, &mut output, signals).await?;
+                Ok((how, output))
+            },
+            *self.running.allocator(),
+        );
         self.running.push(Running {
             row,
             test,
@@ -1455,7 +1860,7 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     }
 
     fn end(&mut self) -> Result<(), RunError> {
-        { 
+        {
             self.pending.push(Item::Closed);
             self.pending.push(Item::Exited(ZygoteExit::Exited { code: 0 }));
         }
@@ -1475,7 +1880,9 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             } else {
                 self.pending.reverse();
                 while let Some(item) = self.pending.pop() {
-                    {  self.batch.push(item); }
+                    {
+                        self.batch.push(item);
+                    }
                 }
             }
         }
@@ -1485,7 +1892,11 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             if until <= (self.now)() {
                 return Ok(());
             }
-            return Err(RunError::Seam { call: "waiting on an empty test pool", errno: 0, suite: Some(self.suite) });
+            return Err(RunError::Seam {
+                call: "waiting on an empty test pool",
+                errno: 0,
+                suite: Some(self.suite),
+            });
         }
         // The sweep below drives progress directly. Share one inert waker across all waits.
         struct SweepWake;
@@ -1510,7 +1921,9 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
             let bin_before = (self.now)();
             let runs = self.runs;
             let not_served = &mut self.not_served;
-            let pumped = runs.pump_bins(&mut |row, why| { not_served.push((row, why)); });
+            let pumped = runs.pump_bins(&mut |row, why| {
+                not_served.push((row, why));
+            });
             // Each test a binary was not served to gets its own NOT RUN first; the others go on.
             let mut refused = core::mem::replace(&mut self.not_served, Vec::new());
             refused.reverse();
@@ -1581,7 +1994,18 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     fn heard(&self, at: usize) -> Option<Heard<'_>> {
         Some(match self.batch.get(at)? {
             Item::Ready => Heard::Ready,
-            Item::Ended { row, test, micros, how, keep, keep_detail, text, entered, reads, output } => Heard::Ended(ChildEnd {
+            Item::Ended {
+                row,
+                test,
+                micros,
+                how,
+                keep,
+                keep_detail,
+                text,
+                entered,
+                reads,
+                output,
+            } => Heard::Ended(ChildEnd {
                 row: *row,
                 test: *test,
                 micros: *micros,
@@ -1597,8 +2021,12 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
                 reads: reads.as_slice(),
                 output: output.captured(),
             }),
-            Item::CannotBuild { row, test, why } => Heard::NotRun { row: *row, test: *test, why: NotRunCause::Code(why) },
-            Item::NotServed { row, test, why } => Heard::NotRun { row: *row, test: *test, why: NotRunCause::Bin(why) },
+            Item::CannotBuild { row, test, why } => {
+                Heard::NotRun { row: *row, test: *test, why: NotRunCause::Code(why) }
+            }
+            Item::NotServed { row, test, why } => {
+                Heard::NotRun { row: *row, test: *test, why: NotRunCause::Bin(why) }
+            }
             Item::Closed => Heard::Closed,
             Item::Exited(status) => Heard::Exited(*status),
         })
@@ -1614,7 +2042,13 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
 
     fn parked(&self, row: u32) -> Nanos {
         self.running.iter().find(|running| running.row == row).map_or(Nanos(0), |running| {
-            Nanos(running.pre_start.0.saturating_add(running.parked.0).saturating_add(running.stalled.0))
+            Nanos(
+                running
+                    .pre_start
+                    .0
+                    .saturating_add(running.parked.0)
+                    .saturating_add(running.stalled.0),
+            )
         })
     }
 
@@ -1627,15 +2061,21 @@ impl<R: RunOne, C: Fn() -> Nanos> Zygotes for OneEach<'_, R, C> {
     }
 }
 
-fn test_row<'m>(tests: TestRows<'m>, row: u32) -> Result<blaze_scope::tests_record::TestRow<'m>, OneError> {
-    tests.row(usize::try_from(row).unwrap_or(usize::MAX)).map_err(OneError::Record)?.ok_or_else(|| OneError::NoRow { row })
+fn test_row<'m>(
+    tests: TestRows<'m>,
+    row: u32,
+) -> Result<blaze_scope::tests_record::TestRow<'m>, OneError> {
+    tests
+        .row(usize::try_from(row).unwrap_or(usize::MAX))
+        .map_err(OneError::Record)?
+        .ok_or_else(|| OneError::NoRow { row })
 }
 
 #[cfg(test)]
 mod pool_tests {
     use super::{
-        Address, Answers, AtAddress, Cell, Doing, Duration, Effect, Event, FnName, Head,
-        Heard, How, ItemKey, LoopConfig, MAX_CODE_WORKERS, Nanos, OneEach, OneError, Output, Postings,
+        Address, Answers, AtAddress, Cell, Doing, Duration, Effect, Event, FnName, Head, Heard,
+        How, ItemKey, LoopConfig, MAX_CODE_WORKERS, Nanos, OneEach, OneError, Output, Postings,
         ReadDigest, ReadName, RunError, RunOne, RunOutcome, Runner, Said, Signals, Status,
         SuiteEdges, SuiteId, SuiteWave, TestHost, TestId, TestLoop, Zygotes, desired_code_workers,
         next_turn, run_parent,
@@ -1705,7 +2145,13 @@ mod pool_tests {
     }
 
     impl RunOne for Children {
-        async fn run(&self, row: u32, _: Nanos, output: &mut Output, _: &Signals) -> Result<RunOutcome, OneError> {
+        async fn run(
+            &self,
+            row: u32,
+            _: Nanos,
+            output: &mut Output,
+            _: &Signals,
+        ) -> Result<RunOutcome, OneError> {
             self.started.set(self.started.get() + 1);
             self.live.set(self.live.get() + 1);
             self.peak.set(self.peak.get().max(self.live.get()));
@@ -1718,7 +2164,9 @@ mod pool_tests {
 
     #[test]
     fn second_jit_batch_completes_without_an_os_child() {
-        use crate::jit_test_runner::{HybridJitZygotes, IsolationRoute, RowSfiProbe, TestExecOutcome};
+        use crate::jit_test_runner::{
+            HybridJitZygotes, IsolationRoute, RowSfiProbe, TestExecOutcome,
+        };
 
         struct Local;
         impl RowSfiProbe for Local {
@@ -1733,7 +2181,7 @@ mod pool_tests {
 
         let signals = Signals::default();
         let children = Children { started: Cell::new(0), live: Cell::new(0), peak: Cell::new(0) };
-        let inner = OneEach::new(&children, &signals, || Nanos(1), ).expect("process heap");
+        let inner = OneEach::new(&children, &signals, || Nanos(1)).expect("process heap");
         let mut pool = HybridJitZygotes::new(inner, &Local, 1);
         pool.start(SuiteId(0), 1).expect("start");
         for (row, test) in [(0, TestId([1; 32])), (1, TestId([2; 32]))] {
@@ -1743,12 +2191,17 @@ mod pool_tests {
                 assert!(matches!(pool.heard(0), Some(Heard::Ready)));
             }
             let at = if row == 0 { 1 } else { 0 };
-            assert!(matches!(pool.heard(at), Some(Heard::Ended(end)) if end.row == row && end.test == test));
+            assert!(
+                matches!(pool.heard(at), Some(Heard::Ended(end)) if end.row == row && end.test == test)
+            );
             pool.clear();
         }
         assert_eq!(children.started.get(), 0);
         let error = pool.wait(Nanos(100)).unwrap_err();
-        assert!(matches!(&error, RunError::Seam { .. }), "unexpected error waiting on an empty pool: {error:?}");
+        assert!(
+            matches!(&error, RunError::Seam { .. }),
+            "unexpected error waiting on an empty pool: {error:?}"
+        );
         drop(error);
     }
 
@@ -1763,13 +2216,15 @@ mod pool_tests {
             tick.set(tick.get() + 1);
             Nanos(tick.get())
         };
-        let mut pool = OneEach::new(&children, &signals, clock, ).expect("the process heap");
+        let mut pool = OneEach::new(&children, &signals, clock).expect("the process heap");
         pool.start(SuiteId(4), 2).expect("two slots");
         pool.ask(3, TestId([3; 32]), Nanos(100)).expect("first");
         pool.ask(7, TestId([7; 32]), Nanos(100)).expect("second");
         match pool.ask(9, TestId([9; 32]), Nanos(100)) {
             Err(RunError::Seam { .. }) => {}
-            other => panic!("a third child asked of two slots was not refused by the seam: {other:?}"),
+            other => {
+                panic!("a third child asked of two slots was not refused by the seam: {other:?}")
+            }
         }
         pool.wait(Nanos(100)).expect("ready");
         assert!(matches!(pool.heard(0), Some(Heard::Ready)));
@@ -1792,19 +2247,28 @@ mod pool_tests {
         }
 
         impl RunOne for BinFail {
-            async fn run(&self, _: u32, _: Nanos, _: &mut Output, _: &Signals) -> Result<RunOutcome, OneError> {
+            async fn run(
+                &self,
+                _: u32,
+                _: Nanos,
+                _: &mut Output,
+                _: &Signals,
+            ) -> Result<RunOutcome, OneError> {
                 next_turn().await;
                 Ok(RunOutcome::untraced(How::Reported(Said::Returned)))
             }
 
-            fn pump_bins(&self, _: &mut dyn FnMut(u32, crate::test_bins::BinServeError)) -> Result<bool, OneError> {
+            fn pump_bins(
+                &self,
+                _: &mut dyn FnMut(u32, crate::test_bins::BinServeError),
+            ) -> Result<bool, OneError> {
                 if self.pumped.replace(true) {
                     return Ok(false);
                 }
                 Err(OneError::BinServe(crate::test_bins::BinServeError {
                     owner: self.owner,
-                    package: {  str::to_owned("binapp") },
-                    bin: {  str::to_owned("helper") },
+                    package: { str::to_owned("binapp") },
+                    bin: { str::to_owned("helper") },
                     why: crate::test_bins::BinServeWhy::Protocol("injected failure"),
                 }))
             }
@@ -1819,7 +2283,7 @@ mod pool_tests {
 
         // Owned failure while rows 3 and 7 are running: must blame row 7, NOT `running.first()` (row 3).
         let owned = BinFail { owner: Some((2, 5)), pumped: Cell::new(false) };
-        let mut pool = OneEach::new(&owned, &signals, clock, ).expect("heap");
+        let mut pool = OneEach::new(&owned, &signals, clock).expect("heap");
         pool.start(SuiteId(0), 2).expect("start");
         pool.ask(3, TestId([3; 32]), Nanos(100)).expect("row 3");
         pool.ask(7, TestId([7; 32]), Nanos(100)).expect("row 7");
@@ -1827,21 +2291,25 @@ mod pool_tests {
         pool.clear();
         match pool.wait(Nanos(100)) {
             Err(RunError::Seam { call: "serving workspace binary stub", .. }) => {}
-            other => panic!("an owned pump failure did not stop the wait at the binary stub: {other:?}"),
+            other => {
+                panic!("an owned pump failure did not stop the wait at the binary stub: {other:?}")
+            }
         }
         assert!(matches!(pool.failed, Some((7, OneError::BinServe(_)))));
         assert!(pool.failed_unowned.is_none());
 
         // Pre-handshake / unowned failure (`owner: None`): must go to `failed_unowned`, NOT blame row 3.
         let unowned = BinFail { owner: None, pumped: Cell::new(false) };
-        let mut pool = OneEach::new(&unowned, &signals, clock, ).expect("heap");
+        let mut pool = OneEach::new(&unowned, &signals, clock).expect("heap");
         pool.start(SuiteId(0), 2).expect("start");
         pool.ask(3, TestId([3; 32]), Nanos(100)).expect("row 3");
         pool.wait(Nanos(100)).expect("ready");
         pool.clear();
         match pool.wait(Nanos(100)) {
             Err(RunError::Seam { call: "serving workspace binary stub", .. }) => {}
-            other => panic!("an unowned pump failure did not stop the wait at the binary stub: {other:?}"),
+            other => panic!(
+                "an unowned pump failure did not stop the wait at the binary stub: {other:?}"
+            ),
         }
         assert!(pool.failed.is_none());
         assert!(matches!(pool.failed_unowned, Some(OneError::BinServe(_))));
@@ -1859,7 +2327,13 @@ mod pool_tests {
     }
 
     impl RunOne for Unserved {
-        async fn run(&self, row: u32, _: Nanos, _: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+        async fn run(
+            &self,
+            row: u32,
+            _: Nanos,
+            _: &mut Output,
+            signals: &Signals,
+        ) -> Result<RunOutcome, OneError> {
             signals.started.set(true);
             signals.begin(Doing::Relaying);
             self.started.set(self.started.get() | 1 << row);
@@ -1873,7 +2347,10 @@ mod pool_tests {
             Ok(RunOutcome::untraced(How::Reported(Said::Returned)))
         }
 
-        fn pump_bins(&self, not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError)) -> Result<bool, OneError> {
+        fn pump_bins(
+            &self,
+            not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError),
+        ) -> Result<bool, OneError> {
             let mut any = false;
             for &row in self.bad {
                 let bit = 1 << row;
@@ -1881,17 +2358,26 @@ mod pool_tests {
                     continue;
                 }
                 let why = if self.told.get() == 0 {
-                    crate::test_bins::BinServeWhy::Parent(crate::run_parent::ParentError::NoPersonality { function: None, path: None, symbol: [7; 32] })
+                    crate::test_bins::BinServeWhy::Parent(
+                        crate::run_parent::ParentError::NoPersonality {
+                            function: None,
+                            path: None,
+                            symbol: [7; 32],
+                        },
+                    )
                 } else {
                     crate::test_bins::BinServeWhy::Unservable
                 };
                 self.told.set(self.told.get() | bit);
-                not_served(row, crate::test_bins::BinServeError {
-                    owner: Some((0, row)),
-                    package: {  str::to_owned("bgit") },
-                    bin: {  str::to_owned("bgit") },
-                    why,
-                });
+                not_served(
+                    row,
+                    crate::test_bins::BinServeError {
+                        owner: Some((0, row)),
+                        package: { str::to_owned("bgit") },
+                        bin: { str::to_owned("bgit") },
+                        why,
+                    },
+                );
                 any = true;
             }
             Ok(any)
@@ -1916,14 +2402,21 @@ mod pool_tests {
             Nanos(tick.get())
         };
         let children = Unserved { bad: &[0], started: Cell::new(0), told: Cell::new(0) };
-        let pool = OneEach::new(&children, &signals, clock, ).expect("process heap");
-        let (status, text) = drive_one_each(pool, 2, Nanos(1_000_000_000), 2).expect("the suite goes on");
+        let pool = OneEach::new(&children, &signals, clock).expect("process heap");
+        let (status, text) =
+            drive_one_each(pool, 2, Nanos(1_000_000_000), 2).expect("the suite goes on");
         assert_eq!((status.passed, status.failed, status.not_run), (1, 0, 1), "{text}");
         assert!(!status.passed(), "a test not run is not a pass: {text}");
-        assert!(text.contains("NOT RUN m::sibling: its helper binary `bgit/bgit` code serving failed"), "{text}");
+        assert!(
+            text.contains("NOT RUN m::sibling: its helper binary `bgit/bgit` code serving failed"),
+            "{text}"
+        );
         assert!(text.contains("1 not run (helper binary not served)"), "{text}");
         assert!(text.contains("NOT RUN by cause: 1 tests, 1 causes"), "{text}");
-        assert!(text.contains("  1 its helper binary `bgit/bgit` could not be served: m::sibling\n"), "{text}");
+        assert!(
+            text.contains("  1 its helper binary `bgit/bgit` could not be served: m::sibling\n"),
+            "{text}"
+        );
     }
 
     /// Brief test (b), the pool half: two tests need the same unservable binary, a third does
@@ -1938,13 +2431,24 @@ mod pool_tests {
             Nanos(tick.get())
         };
         let children = Unserved { bad: &[0, 1], started: Cell::new(0), told: Cell::new(0) };
-        let pool = OneEach::new(&children, &signals, clock, ).expect("process heap");
-        let (status, text) = drive_one_each(pool, 3, Nanos(1_000_000_000), 3).expect("the suite goes on");
+        let pool = OneEach::new(&children, &signals, clock).expect("process heap");
+        let (status, text) =
+            drive_one_each(pool, 3, Nanos(1_000_000_000), 3).expect("the suite goes on");
         assert_eq!((status.passed, status.failed, status.not_run), (1, 0, 2), "{text}");
         assert_eq!(text.matches("code serving failed").count(), 1, "one diagnosis: {text}");
-        assert_eq!(text.matches("could not be served: its code could not be made for an earlier test").count(), 1, "{text}");
+        assert_eq!(
+            text.matches("could not be served: its code could not be made for an earlier test")
+                .count(),
+            1,
+            "{text}"
+        );
         assert!(text.contains("2 not run (helper binary not served)"), "{text}");
-        assert!(text.contains("  2 its helper binary `bgit/bgit` could not be served: m::sibling, m::staller\n"), "{text}");
+        assert!(
+            text.contains(
+                "  2 its helper binary `bgit/bgit` could not be served: m::sibling, m::staller\n"
+            ),
+            "{text}"
+        );
     }
 
     /// A child whose first turn makes its roots' code for a long time (the clock moved 5000 in
@@ -1956,7 +2460,13 @@ mod pool_tests {
     }
 
     impl RunOne for Slow<'_> {
-        async fn run(&self, row: u32, _: Nanos, _: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+        async fn run(
+            &self,
+            row: u32,
+            _: Nanos,
+            _: &mut Output,
+            signals: &Signals,
+        ) -> Result<RunOutcome, OneError> {
             if row == 5 {
                 signals.begin(Doing::Roots);
                 self.tick.set(self.tick.get() + 5_000);
@@ -1977,7 +2487,7 @@ mod pool_tests {
             tick.set(tick.get() + 1);
             Nanos(tick.get())
         };
-        let mut pool = OneEach::new(&children, &signals, clock, ).expect("the process heap");
+        let mut pool = OneEach::new(&children, &signals, clock).expect("the process heap");
         pool.start(SuiteId(0), 2).expect("two slots");
         pool.ask(2, TestId([2; 32]), Nanos(100_000)).expect("light");
         pool.ask(5, TestId([5; 32]), Nanos(100_000)).expect("slow");
@@ -2038,7 +2548,7 @@ mod pool_tests {
                 1 => "m::staller",
                 _ => "m::other",
             };
-            { 
+            {
                 asked.push(blaze_run::plan::Asked {
                     test: TestId(bytes),
                     path,
@@ -2056,9 +2566,20 @@ mod pool_tests {
         let mut out: Vec<Effect> = Vec::new();
         let mut effects: Vec<Effect> = Vec::new();
         machine
-            .begin_inventory(asked, owners_slice, &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut out)
+            .begin_inventory(
+                asked,
+                owners_slice,
+                &heads,
+                Postings::EMPTY,
+                &[],
+                0,
+                runner.zygotes().now(),
+                &mut out,
+            )
             .expect("begin inventory");
-        machine.step(Event::Checked { errors: 0 }, runner.zygotes().now(), &mut out).expect("checked");
+        machine
+            .step(Event::Checked { errors: 0 }, runner.zygotes().now(), &mut out)
+            .expect("checked");
         let mut text = std::string::String::new();
         let mut answers = NoAnswers;
         for _ in 0..20_000 {
@@ -2068,11 +2589,15 @@ mod pool_tests {
                 match effect {
                     Effect::Run { .. } | Effect::Kill { .. } => runner.effect(effect)?,
                     Effect::Print { text: bytes } => {
-                        {  text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output")); }
+                        text.push_str(core::str::from_utf8(bytes.as_slice()).expect("utf8 output"));
                     }
                     Effect::Done { status } => done = Some(*status),
-                    Effect::Open { .. } | Effect::Moved { .. } | Effect::Look { .. }
-                    | Effect::File { .. } | Effect::Flaky { .. } | Effect::WriteHead { .. }
+                    Effect::Open { .. }
+                    | Effect::Moved { .. }
+                    | Effect::Look { .. }
+                    | Effect::File { .. }
+                    | Effect::Flaky { .. }
+                    | Effect::WriteHead { .. }
                     | Effect::WritePostings { .. } => {}
                 }
             }
@@ -2106,7 +2631,13 @@ mod pool_tests {
         }
 
         impl RunOne for StallingPair<'_> {
-            async fn run(&self, row: u32, budget: Nanos, _: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+            async fn run(
+                &self,
+                row: u32,
+                budget: Nanos,
+                _: &mut Output,
+                signals: &Signals,
+            ) -> Result<RunOutcome, OneError> {
                 signals.begin(Doing::Roots);
                 self.tick.set(self.tick.get() + 1_000_000);
                 signals.begin(Doing::Starting);
@@ -2141,8 +2672,9 @@ mod pool_tests {
         let tick = Cell::new(0u64);
         let children = StallingPair { tick: &tick, sibling_saw_stall: Cell::new(0) };
         let clock = || Nanos(tick.get());
-        let pool = OneEach::new(&children, &signals, clock, ).expect("process heap");
-        let (status, text) = drive_one_each(pool, 2, BUDGET, 2).expect("sibling must not trigger ZygoteSilent");
+        let pool = OneEach::new(&children, &signals, clock).expect("process heap");
+        let (status, text) =
+            drive_one_each(pool, 2, BUDGET, 2).expect("sibling must not trigger ZygoteSilent");
         assert_eq!((status.passed, status.failed), (2, 0), "{text}");
         assert!(
             children.sibling_saw_stall.get() >= STALL_NS,
@@ -2168,7 +2700,13 @@ mod pool_tests {
         }
 
         impl RunOne for Hung {
-            async fn run(&self, _row: u32, budget: Nanos, _: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+            async fn run(
+                &self,
+                _row: u32,
+                budget: Nanos,
+                _: &mut Output,
+                signals: &Signals,
+            ) -> Result<RunOutcome, OneError> {
                 let started_at = self.tick.get();
                 signals.started.set(true);
                 loop {
@@ -2177,7 +2715,9 @@ mod pool_tests {
                     let stalled = signals.stalled.get();
                     self.observed_stall.set(stalled);
                     let now = self.tick.get();
-                    if self.honor_deadline && now >= started_at.saturating_add(budget.0).saturating_add(stalled) {
+                    if self.honor_deadline
+                        && now >= started_at.saturating_add(budget.0).saturating_add(stalled)
+                    {
                         self.timed_out_at.set(now);
                         return Ok(RunOutcome::untraced(How::TimedOut { after: budget }));
                     }
@@ -2188,26 +2728,49 @@ mod pool_tests {
 
         // 1. Genuinely hung child honoring its allowance times out cleanly at `BUDGET` with 0 stall credit.
         let signals = Signals::default();
-        let hung = Hung { tick: Cell::new(0), honor_deadline: true, observed_stall: Cell::new(u64::MAX), timed_out_at: Cell::new(0) };
+        let hung = Hung {
+            tick: Cell::new(0),
+            honor_deadline: true,
+            observed_stall: Cell::new(u64::MAX),
+            timed_out_at: Cell::new(0),
+        };
         let clock = || Nanos(hung.tick.get());
-        let pool = OneEach::new(&hung, &signals, clock, ).expect("process heap");
-        let (status, text) = drive_one_each(pool, 1, BUDGET, 1).expect("hung child reports TimedOut, not ZygoteSilent");
+        let pool = OneEach::new(&hung, &signals, clock).expect("process heap");
+        let (status, text) = drive_one_each(pool, 1, BUDGET, 1)
+            .expect("hung child reports TimedOut, not ZygoteSilent");
         assert_eq!((status.passed, status.failed), (0, 1), "{text}");
         assert!(text.contains("killed past its deadline"), "{text}");
-        assert_eq!(hung.observed_stall.get(), 0, "idle Doing::Relaying must never credit stall time");
-        assert_eq!(hung.timed_out_at.get(), BUDGET.0, "hung child must time out right at its allowance");
+        assert_eq!(
+            hung.observed_stall.get(),
+            0,
+            "idle Doing::Relaying must never credit stall time"
+        );
+        assert_eq!(
+            hung.timed_out_at.get(),
+            BUDGET.0,
+            "hung child must time out right at its allowance"
+        );
 
         // 2. A broken child future that refuses to honor its own deadline still trips `ZygoteSilent`.
         let signals = Signals::default();
-        let silent = Hung { tick: Cell::new(0), honor_deadline: false, observed_stall: Cell::new(u64::MAX), timed_out_at: Cell::new(0) };
+        let silent = Hung {
+            tick: Cell::new(0),
+            honor_deadline: false,
+            observed_stall: Cell::new(u64::MAX),
+            timed_out_at: Cell::new(0),
+        };
         let clock = || Nanos(silent.tick.get());
-        let pool = OneEach::new(&silent, &signals, clock, ).expect("process heap");
+        let pool = OneEach::new(&silent, &signals, clock).expect("process heap");
         match drive_one_each(pool, 1, BUDGET, 1) {
             Err(RunError::ZygoteSilent { row: 0, .. }) => {}
             Err(stopped) => panic!("expected ZygoteSilent, got {stopped:?}"),
             Ok(_) => panic!("silent child must trip ZygoteSilent"),
         }
-        assert_eq!(silent.observed_stall.get(), 0, "idle Doing::Relaying must never credit stall time");
+        assert_eq!(
+            silent.observed_stall.get(),
+            0,
+            "idle Doing::Relaying must never credit stall time"
+        );
     }
 
     /// Verifies that host command-thread work (`Doing::Serving` for `code.pump` / `code.answer`)
@@ -2227,7 +2790,13 @@ mod pool_tests {
         }
 
         impl RunOne for ParkedHostWork<'_> {
-            async fn run(&self, row: u32, _budget: Nanos, _: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+            async fn run(
+                &self,
+                row: u32,
+                _budget: Nanos,
+                _: &mut Output,
+                signals: &Signals,
+            ) -> Result<RunOutcome, OneError> {
                 signals.started.set(true);
                 next_turn().await;
                 if row == 0 {
@@ -2278,8 +2847,9 @@ mod pool_tests {
             sibling_stalled: Cell::new(0),
         };
         let clock = || Nanos(tick.get());
-        let pool = OneEach::new(&children, &signals, clock, ).expect("process heap");
-        let (status, text) = drive_one_each(pool, 2, BUDGET, 2).expect("both children must pass without ZygoteSilent");
+        let pool = OneEach::new(&children, &signals, clock).expect("process heap");
+        let (status, text) = drive_one_each(pool, 2, BUDGET, 2)
+            .expect("both children must pass without ZygoteSilent");
         assert_eq!((status.passed, status.failed), (2, 0), "{text}");
         assert_eq!(
             children.parked_stalled_while_parked.get(),
@@ -2299,14 +2869,24 @@ mod pool_tests {
     }
 }
 
-fn entry_roots(harness: bool, names: NamesRecords<'_>, test: LibKey, exports: &[LibKey], builder: Builder, )
-    -> Result<Roots, blaze_ladder::run::special::RootsError>
-{
+fn entry_roots(
+    harness: bool,
+    names: NamesRecords<'_>,
+    test: LibKey,
+    exports: &[LibKey],
+    builder: Builder,
+) -> Result<Roots, blaze_ladder::run::special::RootsError> {
     let panic = builder.settings.panic;
     if harness {
-        test_roots(names.records, test, names.lang_crates, panic, exports, names.frame, )
+        test_roots(names.records, test, names.lang_crates, panic, exports, names.frame)
     } else {
-        blaze_ladder::run::special::run_roots(names.records, names.lang_crates, panic, exports, names.frame, )
+        blaze_ladder::run::special::run_roots(
+            names.records,
+            names.lang_crates,
+            panic,
+            exports,
+            names.frame,
+        )
     }
 }
 
@@ -2358,7 +2938,9 @@ impl Refuse for EntryCheck<'_, '_> {
             Ok(exports) => exports,
             Err(why) => {
                 self.said.truncate(0);
-                write!(self.said, "its test program's native image: {why}").map_err(|_| OneError::Format { why: Box::from("a refusal's words did not fit in memory") })?;
+                write!(self.said, "its test program's native image: {why}").map_err(|_| {
+                    OneError::Format { why: Box::from("a refusal's words did not fit in memory") }
+                })?;
                 return Ok(Some(self.said.as_str()));
             }
         };
@@ -2366,14 +2948,16 @@ impl Refuse for EntryCheck<'_, '_> {
             return Ok(None);
         }
         let test = test_row(self.tests, row)?.key;
-        match entry_roots(self.tests.harnessed(), self.names, test, exports, self.builder, ) {
+        match entry_roots(self.tests.harnessed(), self.names, test, exports, self.builder) {
             Ok(roots) => {
                 self.roots_cache.borrow_mut().insert(row, roots);
                 Ok(None)
             }
             Err(why) => {
                 self.said.truncate(0);
-                write!(self.said, "{why}").map_err(|_| OneError::Format { why: Box::from("a refusal's words did not fit in memory") })?;
+                write!(self.said, "{why}").map_err(|_| OneError::Format {
+                    why: Box::from("a refusal's words did not fit in memory"),
+                })?;
                 Ok(Some(self.said.as_str()))
             }
         }
@@ -2407,7 +2991,12 @@ pub(crate) const CODES: Codes = Codes::Pooled;
 /// across 64-core runners. Test concurrency and code concurrency are independent.
 const MAX_CODE_WORKERS: usize = 64;
 
-pub(crate) fn desired_code_workers(has_runner: bool, cx_workers: u32, pending_runs: usize, bins: usize) -> usize {
+pub(crate) fn desired_code_workers(
+    has_runner: bool,
+    cx_workers: u32,
+    pending_runs: usize,
+    bins: usize,
+) -> usize {
     if !has_runner || (pending_runs == 0 && bins == 0) {
         return 0;
     }
@@ -2428,7 +3017,9 @@ const END_WAIT: Duration = CODE_WAIT;
 fn multi_suite_one_error(err: MultiSuiteError) -> OneError {
     match err {
         MultiSuiteError::Relay(err) => OneError::Relay(err),
-        MultiSuiteError::HandOff { chan, worker, why } => OneError::CodeHandOff { chan, worker, why },
+        MultiSuiteError::HandOff { chan, worker, why } => {
+            OneError::CodeHandOff { chan, worker, why }
+        }
         MultiSuiteError::Procs(err) => OneError::CodeHandOff {
             chan: "code_pool proc-macro runner",
             worker: err.worker,
@@ -2462,7 +3053,8 @@ impl FlushCodes<'_, '_, '_> {
     fn finish(&mut self) -> Result<(), OneError> {
         let Some(mut codes) = self.codes.take() else { return Ok(()) };
         if codes.has_activity() {
-            codes.ensure_persisted()
+            codes
+                .ensure_persisted()
                 .map_err(|why| OneError::Parent(ParentError::Store { symbol: self.symbol, why }))?;
             let mut sc = self.suite_cache.try_borrow_mut().map_err(OneError::CodeKeys)?;
             let reached = codes.reached();
@@ -2496,9 +3088,15 @@ struct SuiteWave {
 
 impl SuiteWave {
     fn new(slots: usize) -> Self {
-        let config = blaze_run::jit_sched::JitConfig::for_cores(slots + 1, MAX_CODE_WORKERS, Nanos(0));
+        let config =
+            blaze_run::jit_sched::JitConfig::for_cores(slots + 1, MAX_CODE_WORKERS, Nanos(0));
         let limit = run_parent::cold_spec_limit(config.max_speculative_queued);
-        Self { frontier: ReachableWave::new(slots.min(limit)), limit, remaining: limit, cached_steps: 0 }
+        Self {
+            frontier: ReachableWave::new(slots.min(limit)),
+            limit,
+            remaining: limit,
+            cached_steps: 0,
+        }
     }
 
     fn on_demanded_ready(&mut self, symbol: [u8; 32]) {
@@ -2573,16 +3171,16 @@ struct SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     suites: Vec<Option<PrefetchSuite<'q, 'h>>>,
     caches: &'q [Option<RefCell<suite_cache::SuiteCache<'h>>>],
     lent: &'q CommandLent,
-
 }
 
 impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     fn new(
-        code: &'p MultiSuitePool<'s, 'n>, base: usize, count: usize,
+        code: &'p MultiSuitePool<'s, 'n>,
+        base: usize,
+        count: usize,
         caches: &'q [Option<RefCell<suite_cache::SuiteCache<'h>>>],
-        lent: &'q CommandLent
+        lent: &'q CommandLent,
     ) -> Self {
-
         {
             let mut slots = Vec::with_capacity(count);
             slots.extend((0..count).map(|_| None));
@@ -2593,60 +3191,90 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     }
 
     fn on_demanded_ready(
-        &mut self, run: &Launched<'_, '_, '_, 'h, '_, '_, '_, '_, '_, '_>, symbol: [u8; 32],
+        &mut self,
+        run: &Launched<'_, '_, '_, 'h, '_, '_, '_, '_, '_, '_>,
+        symbol: [u8; 32],
     ) -> Result<(), OneError> {
         let suite = run.suite;
-        let index = usize::try_from(suite.0).map_err(|_| OneError::PrefetchState { suite, missing: "suite index" })?;
-        let suite_cache = self.caches.get(index).and_then(Option::as_ref)
-            .ok_or_else(|| OneError::PrefetchState { suite, missing: "launched suite cache" })?;
-        let slot = self.suites.get_mut(index).ok_or_else(|| OneError::PrefetchState { suite, missing: "suite slot" })?;
+        let index = usize::try_from(suite.0)
+            .map_err(|_| OneError::PrefetchState { suite, missing: "suite index" })?;
+        let suite_cache =
+            self.caches.get(index).and_then(Option::as_ref).ok_or_else(|| {
+                OneError::PrefetchState { suite, missing: "launched suite cache" }
+            })?;
+        let slot = self
+            .suites
+            .get_mut(index)
+            .ok_or_else(|| OneError::PrefetchState { suite, missing: "suite slot" })?;
         let state = slot.get_or_insert_with(|| PrefetchSuite {
             wave: SuiteWave::new(self.slots.len()),
-            store: FlushCodes {
-                codes: Some(HomeCodeStore::new(self.lent)), suite_cache, symbol,
-            },
+            store: FlushCodes { codes: Some(HomeCodeStore::new(self.lent)), suite_cache, symbol },
         });
         state.wave.on_demanded_ready(symbol);
         Ok(())
     }
 
-    fn drain(&mut self, run: &Launched<'_, '_, '_, 'h, '_, '_, '_, '_, '_, '_>) -> Result<(), OneError> {
+    fn drain(
+        &mut self,
+        run: &Launched<'_, '_, '_, 'h, '_, '_, '_, '_, '_, '_>,
+    ) -> Result<(), OneError> {
         use suite_cache::CrossSuiteVerdict;
 
         for (index, slot) in self.slots.iter_mut().enumerate() {
             let Some(flight) = slot.as_ref() else { continue };
             let suite = flight.suite;
-            let state = usize::try_from(suite.0).ok().and_then(|at| self.suites.get_mut(at)).and_then(Option::as_mut)
+            let state = usize::try_from(suite.0)
+                .ok()
+                .and_then(|at| self.suites.get_mut(at))
+                .and_then(Option::as_mut)
                 .ok_or_else(|| OneError::PrefetchState { suite, missing: "active suite" })?;
-            let codes = state.store.codes.as_mut().ok_or_else(|| OneError::PrefetchState { suite, missing: "active code store" })?;
-            let answered = self.code.answer(Child(self.base + index), |producer, reply| {
-                let made = match reply {
-                    Reply::Made(made) => made,
-                    Reply::Refused(_) | Reply::Late { .. } => return false,
-                };
-                let entry = made.entry.as_slice();
-                let mut sc = flight.cache.borrow_mut();
-                if producer.map_or(false, |suite| suite != flight.suite) {
-                    match sc.verify_cross_suite_in_flight(flight.row, flight.epoch, entry, run.ids) {
-                        Ok(CrossSuiteVerdict::AlreadyDone) => return true,
-                        Ok(CrossSuiteVerdict::Retry) => return false,
-                        Ok(CrossSuiteVerdict::Holds) => {}
-                        Err(why) => {
-                            drop(why);
-                            return false;
+            let codes = state
+                .store
+                .codes
+                .as_mut()
+                .ok_or_else(|| OneError::PrefetchState { suite, missing: "active code store" })?;
+            let answered = self
+                .code
+                .answer(Child(self.base + index), |producer, reply| {
+                    let made = match reply {
+                        Reply::Made(made) => made,
+                        Reply::Refused(_) | Reply::Late { .. } => return false,
+                    };
+                    let entry = made.entry.as_slice();
+                    let mut sc = flight.cache.borrow_mut();
+                    if producer.map_or(false, |suite| suite != flight.suite) {
+                        match sc.verify_cross_suite_in_flight(
+                            flight.row,
+                            flight.epoch,
+                            entry,
+                            run.ids,
+                        ) {
+                            Ok(CrossSuiteVerdict::AlreadyDone) => return true,
+                            Ok(CrossSuiteVerdict::Retry) => return false,
+                            Ok(CrossSuiteVerdict::Holds) => {}
+                            Err(why) => {
+                                drop(why);
+                                return false;
+                            }
                         }
                     }
-                }
-                match sc.finish_in_flight(
-                    flight.row, flight.epoch, entry, made.poly_artifact.as_ref(), run.ids, codes, run.watch,
-                ) {
-                    Ok(()) => true,
-                    Err(why) => {
-                        drop(why);
-                        false
+                    match sc.finish_in_flight(
+                        flight.row,
+                        flight.epoch,
+                        entry,
+                        made.poly_artifact.as_ref(),
+                        run.ids,
+                        codes,
+                        run.watch,
+                    ) {
+                        Ok(()) => true,
+                        Err(why) => {
+                            drop(why);
+                            false
+                        }
                     }
-                }
-            }).map_err(multi_suite_one_error)?;
+                })
+                .map_err(multi_suite_one_error)?;
             if let Some(ok) = answered {
                 state.wave.frontier.finish_speculative(flight.symbol, ok);
                 *slot = None;
@@ -2656,26 +3284,43 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
     }
 
     fn refill(
-        &mut self, run: &Launched<'_, '_, '_, 'h, '_, '_, '_, '_, '_, '_>, roots: &Roots,
+        &mut self,
+        run: &Launched<'_, '_, '_, 'h, '_, '_, '_, '_, '_, '_>,
+        roots: &Roots,
     ) -> Result<(), OneError> {
         use suite_cache::SpeculativeStep;
 
         let suite = run.suite;
-        let slot = usize::try_from(suite.0).ok().and_then(|at| self.suites.get_mut(at))
+        let slot = usize::try_from(suite.0)
+            .ok()
+            .and_then(|at| self.suites.get_mut(at))
             .ok_or_else(|| OneError::PrefetchState { suite, missing: "suite slot" })?;
         let Some(state) = slot.as_mut() else { return Ok(()) };
         let cache = state.store.suite_cache;
-        let codes = state.store.codes.as_mut().ok_or_else(|| OneError::PrefetchState { suite, missing: "active code store" })?;
+        let codes = state
+            .store
+            .codes
+            .as_mut()
+            .ok_or_else(|| OneError::PrefetchState { suite, missing: "active code store" })?;
         let mut steps = run_parent::MAX_CACHED_PASSTHROUGH_STEPS;
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.is_some() {
                 continue;
             }
             while self.code.can_prefetch() {
-                let Some((row, symbol)) = state.wave.next(&mut steps, |parent| {
-                    cache.borrow().declared_instance_callees(parent)
-                }) else { return Ok(()) };
-                let step = cache.borrow_mut().try_begin_speculative(row, roots, run.ids, &mut *codes, run.watch);
+                let Some((row, symbol)) = state
+                    .wave
+                    .next(&mut steps, |parent| cache.borrow().declared_instance_callees(parent))
+                else {
+                    return Ok(());
+                };
+                let step = cache.borrow_mut().try_begin_speculative(
+                    row,
+                    roots,
+                    run.ids,
+                    &mut *codes,
+                    run.watch,
+                );
                 match step {
                     SpeculativeStep::CachedReady | SpeculativeStep::AlreadyDone => {
                         state.wave.frontier.finish_speculative(symbol, true);
@@ -2697,7 +3342,12 @@ impl<'q, 'h, 'p, 's, 'n> SuitePrefetch<'q, 'h, 'p, 's, 'n> {
                             }
                         };
                         let flight = PrefetchFlight {
-                            _asker: asker, cache, suite: run.suite, row, epoch: need.epoch, symbol,
+                            _asker: asker,
+                            cache,
+                            suite: run.suite,
+                            row,
+                            epoch: need.epoch,
+                            symbol,
                         };
                         let job = cache.borrow().job_for(run.suite, &need);
                         code.ask(child, need.key, job).map_err(multi_suite_one_error)?;
@@ -2793,7 +3443,10 @@ impl TestBoot<'_> {
 
 /// Earlier runs can take different branches under the same code certificate.
 /// Only a refusal known before this launch permits bypassing the demand trace.
-fn may_load_test_image(keep: Result<(), NotKept>, form: blaze_ladder::run::special::EntryForm) -> bool {
+fn may_load_test_image(
+    keep: Result<(), NotKept>,
+    form: blaze_ladder::run::special::EntryForm,
+) -> bool {
     keep.is_err() && form != blaze_ladder::run::special::EntryForm::Comptime
 }
 
@@ -2826,7 +3479,6 @@ pub(crate) struct Launched<'e, 'w, 'c, 'h, 'l, 'a, 'p, 's, 'n, 'q> {
     pub(crate) lent: &'c CommandLent,
     boot: &'c TestBoot<'c>,
     suite_cert: [u8; 32],
-
 
     pub(crate) watch: &'c dyn Watch,
     /// Its suite's native library ([`Suite::native`]), as `blaze run` starts its program
@@ -2873,7 +3525,13 @@ fn format_test_provider(test: LibKey) -> std::string::String {
 }
 
 impl RunOne for Launched<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_> {
-    async fn run(&self, row: u32, budget: Nanos, output: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+    async fn run(
+        &self,
+        row: u32,
+        budget: Nanos,
+        output: &mut Output,
+        signals: &Signals,
+    ) -> Result<RunOutcome, OneError> {
         let suite_dir = self.temps.get_or_create()?;
         let name = std::fmt::format(core::format_args!("stderr-{row}"));
         let path = StdPath::new(name.as_str());
@@ -2890,9 +3548,22 @@ impl RunOne for Launched<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_> {
         // The parent owns this file beside the child's writable directory. A child cannot
         // replace the evidence. Quiet tests create no file.
         let prefix = GuardedVec::new();
-        let mut stderr = StderrCapture { dir: suite_dir, path: path.to_path_buf(), file: None, prefix, spilled: false, bytes: 0 };
-        let result = self.run_captured(row, budget, output, signals, suite_dir, &mut stderr, &unwound_path).await;
-        let removed = if stderr.spilled { std::fs::remove_file(stderr.dir.join(&stderr.path)) } else { Ok(()) };
+        let mut stderr = StderrCapture {
+            dir: suite_dir,
+            path: path.to_path_buf(),
+            file: None,
+            prefix,
+            spilled: false,
+            bytes: 0,
+        };
+        let result = self
+            .run_captured(row, budget, output, signals, suite_dir, &mut stderr, &unwound_path)
+            .await;
+        let removed = if stderr.spilled {
+            std::fs::remove_file(stderr.dir.join(&stderr.path))
+        } else {
+            Ok(())
+        };
         #[cfg(target_os = "macos")]
         let removed = removed.and(clear_marker());
         // The run's own error first: a `?` on the removal before it dropped `result`.
@@ -2924,17 +3595,20 @@ struct StderrCapture<'d> {
 
 impl StderrCapture<'_> {
     fn push(&mut self, bytes: &[u8]) -> Result<(), OneError> {
-        let end = self.bytes.checked_add(bytes.len() as u64).ok_or_else(|| OneError::CaptureBounds)?;
+        let end =
+            self.bytes.checked_add(bytes.len() as u64).ok_or_else(|| OneError::CaptureBounds)?;
         if !self.spilled && end <= OUTPUT_CAP as u64 {
             self.prefix.extend_from_slice(bytes);
         } else {
             if self.file.is_none() {
-                self.file = Some(std::fs::OpenOptions::new()
-                    .write(true)
-                    .read(true)
-                    .create_new(true)
-                    .open(self.dir.join(&self.path))
-                    .map_err(OneError::Capture)?);
+                self.file = Some(
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .read(true)
+                        .create_new(true)
+                        .open(self.dir.join(&self.path))
+                        .map_err(OneError::Capture)?,
+                );
             }
             self.spilled = true;
             let file = self.file.as_mut().ok_or(OneError::CaptureBounds)?;
@@ -2951,7 +3625,8 @@ impl StderrCapture<'_> {
         let want = usize::try_from(want_u64).map_err(|_| OneError::CaptureBounds)?;
         let mut buf = { Vec::with_capacity(want) };
         if !self.spilled {
-            let start = self.prefix.len().checked_sub(want).ok_or_else(|| OneError::CaptureBounds)?;
+            let start =
+                self.prefix.len().checked_sub(want).ok_or_else(|| OneError::CaptureBounds)?;
             buf.extend_from_slice(self.prefix.get(start..).ok_or_else(|| OneError::CaptureBounds)?);
             return Ok(buf);
         }
@@ -2960,7 +3635,9 @@ impl StderrCapture<'_> {
         let mut file_off = 0u64;
         if start < prefix_len_u64 {
             let prefix_start = usize::try_from(start).map_err(|_| OneError::CaptureBounds)?;
-            buf.extend_from_slice(self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?);
+            buf.extend_from_slice(
+                self.prefix.get(prefix_start..).ok_or_else(|| OneError::CaptureBounds)?,
+            );
         } else {
             file_off = start - prefix_len_u64;
         }
@@ -2968,7 +3645,12 @@ impl StderrCapture<'_> {
         if remain == 0 {
             return Ok(buf);
         }
-        let mut file = self.file.as_ref().ok_or(OneError::CaptureBounds)?.try_clone().map_err(OneError::Capture)?;
+        let mut file = self
+            .file
+            .as_ref()
+            .ok_or(OneError::CaptureBounds)?
+            .try_clone()
+            .map_err(OneError::Capture)?;
         let mut chunk = [0u8; 16 * 1024];
         let mut read = 0usize;
         while read < remain {
@@ -2978,9 +3660,14 @@ impl StderrCapture<'_> {
             file.seek(std::io::SeekFrom::Start(off)).map_err(OneError::Capture)?;
             let n = file.read(slice).map_err(OneError::Capture)?;
             if n == 0 {
-                return Err(OneError::ShortCapture { read: prefix_len_u64.checked_add(off).ok_or_else(|| OneError::CaptureBounds)?, written: self.bytes });
+                return Err(OneError::ShortCapture {
+                    read: prefix_len_u64.checked_add(off).ok_or_else(|| OneError::CaptureBounds)?,
+                    written: self.bytes,
+                });
             }
-            { buf.extend_from_slice(slice.get(..n).ok_or_else(|| OneError::CaptureBounds)?); }
+            {
+                buf.extend_from_slice(slice.get(..n).ok_or_else(|| OneError::CaptureBounds)?);
+            }
             read += n;
         }
         Ok(buf)
@@ -3000,9 +3687,7 @@ struct FirstCall {
 /// (`os error 1`) instead of `ESRCH` when the group's sole remaining member is an unreaped zombie
 /// leader (zero live processes remain in the group).
 fn is_macos_group_eperm(error: &LinkError, step: RunStep) -> bool {
-    cfg!(target_os = "macos")
-        && error.op == step
-        && error.os == 1
+    cfg!(target_os = "macos") && error.op == step && error.os == 1
 }
 
 /// Result of stopping a test child whose own process group may already have exited.
@@ -3072,9 +3757,23 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
     /// - Under `Codes::Pooled`, cold misses dispatch to off-thread `CodePool` workers in parallel
     ///   via `CodeRelay` (deduplicating in-flight symbols across children and suites), parking
     ///   this child with its execution allowance paused until the worker finishes.
-    #[expect(clippy::too_many_arguments, reason = "runs one sandboxed test child with its suite dir, unwind marker, and captures")]
-    async fn run_captured(&self, row: u32, budget: Nanos, output: &mut Output, signals: &Signals, suite_dir: &StdPath, stderr: &mut StderrCapture<'_>, unwound_path: &StdPath) -> Result<RunOutcome, OneError> {
-        use suite_cache::{ChildAnswer, ChildResolver, ChildSent, CrossSuiteVerdict, NeedCode, RetryDecision};
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "runs one sandboxed test child with its suite dir, unwind marker, and captures"
+    )]
+    async fn run_captured(
+        &self,
+        row: u32,
+        budget: Nanos,
+        output: &mut Output,
+        signals: &Signals,
+        suite_dir: &StdPath,
+        stderr: &mut StderrCapture<'_>,
+        unwound_path: &StdPath,
+    ) -> Result<RunOutcome, OneError> {
+        use suite_cache::{
+            ChildAnswer, ChildResolver, ChildSent, CrossSuiteVerdict, NeedCode, RetryDecision,
+        };
 
         let record = test_row(self.tests, row)?;
         let test = record.key;
@@ -3088,7 +3787,7 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         let cached_roots = self.roots_cache.borrow_mut().take(row);
         let roots = match cached_roots {
             Some(roots) => roots,
-            None => entry_roots(self.tests.harnessed(), self.names, test, exports, self.builder, )
+            None => entry_roots(self.tests.harnessed(), self.names, test, exports, self.builder)
                 .map_err(|why| OneError::Parent(ParentError::Roots(why)))?,
         };
         let head = roots.head();
@@ -3100,11 +3799,20 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             }
         };
         let mut codes_guard = FlushCodes {
-            codes: Some(HomeCodeStore::new(self.lent)), suite_cache: self.suite_cache, symbol: test_entry,
+            codes: Some(HomeCodeStore::new(self.lent)),
+            suite_cache: self.suite_cache,
+            symbol: test_entry,
         };
-        let codes = codes_guard.codes.as_mut().ok_or_else(|| OneError::PrefetchState { suite: self.suite, missing: "active code store" })?;
+        let codes = codes_guard.codes.as_mut().ok_or_else(|| OneError::PrefetchState {
+            suite: self.suite,
+            missing: "active code store",
+        })?;
         // Its place in the relay, opened for this run and told its end however the run ends (D194).
-        let child = Child(self.child_base.checked_add(usize::try_from(row).unwrap_or(usize::MAX)).ok_or_else(|| OneError::NoRow { row })?);
+        let child = Child(
+            self.child_base
+                .checked_add(usize::try_from(row).unwrap_or(usize::MAX))
+                .ok_or_else(|| OneError::NoRow { row })?,
+        );
         let _asking = match self.codes {
             Some(code) => Some(code.asker(child).map_err(multi_suite_one_error)?),
             None => None,
@@ -3130,7 +3838,11 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         let probe = if can_boot {
             let geom = crate::boot_image::Geometry::for_host().map_err(OneError::BootImage)?;
             let key = crate::boot_image::ImageKey::for_test(
-                &self.boot.certificate, self.suite_cert, head, geom, self.builder.isa,
+                &self.boot.certificate,
+                self.suite_cert,
+                head,
+                geom,
+                self.builder.isa,
                 self.native.map(|send| send.library.0),
             );
             Some((key, geom))
@@ -3140,24 +3852,35 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         let mut boot_path = None;
         let mut boot_digest = None;
         let warm_image = if let Some((key, geom)) = probe {
-            crate::boot_image::load_warm_image(
-                self.boot.records_dir()?, self.lent, key, head, geom,
-            ).map_err(OneError::BootImage)?
+            crate::boot_image::load_warm_image(self.boot.records_dir()?, self.lent, key, head, geom)
+                .map_err(OneError::BootImage)?
         } else {
             None
         };
         if let Some(image) = warm_image {
-            if !self.suite_cache.borrow_mut().seed_boot_frontier(image.frontier).map_err(OneError::Parent)? {
+            if !self
+                .suite_cache
+                .borrow_mut()
+                .seed_boot_frontier(image.frontier)
+                .map_err(OneError::Parent)?
+            {
                 return Err(OneError::BootImage(crate::boot_image::BootImageError::BadSection {
                     what: "invalid BZBF01 test frontier",
                 }));
             }
             needs.load_boot_image_head(&image.view).map_err(OneError::Parent)?;
             child_sent.mark_boot_image(&image.view, 0);
-            let digest = std::fmt::format(core::format_args!("{}", const_hex::display(&image.record.0.0)));
-            boot_path = Some(std::fmt::format(core::format_args!("{}/{}", self.boot.path.display(), digest.as_str())));
+            let digest =
+                std::fmt::format(core::format_args!("{}", const_hex::display(&image.record.0.0)));
+            boot_path = Some(std::fmt::format(core::format_args!(
+                "{}/{}",
+                self.boot.path.display(),
+                digest.as_str()
+            )));
             boot_digest = Some(digest);
-            {  self.boot.roots.borrow_mut().push(image.root); }
+            {
+                self.boot.roots.borrow_mut().push(image.root);
+            }
         }
         let boot_image_hit = boot_path.is_some();
         // The slab owns initial slot numbering and its personality. Native words on a hit
@@ -3170,7 +3893,10 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                     needs.tell_native(send.library, send.words, &mut ahead)
                 };
                 if let Err(cause) = told {
-                    return Err(test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause));
+                    return Err(test_parent_error_places(
+                        &mut *self.suite_cache.borrow_mut(),
+                        cause,
+                    ));
                 }
             } else {
                 needs.arm_lazy_native(send.library, send.words);
@@ -3228,10 +3954,16 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         }
         // Keep the backing strings alive through the launch environment's drop.
         let provider_val;
-        let lazy_native = self.native.filter(|_| !eager_native).map(|send| std::fmt::format(core::format_args!("lazy:{}", send.hex)));
+        let lazy_native = self
+            .native
+            .filter(|_| !eager_native)
+            .map(|send| std::fmt::format(core::format_args!("lazy:{}", send.hex)));
         let protocol = CompletionProtocol::ACTIVE;
         #[cfg(target_os = "macos")]
-        let unwound_full = self.tests.harnessed().then(|| std::fmt::format(core::format_args!("{}/unwound-{row}", self.temp)));
+        let unwound_full = self
+            .tests
+            .harnessed()
+            .then(|| std::fmt::format(core::format_args!("{}/unwound-{row}", self.temp)));
         #[cfg(target_os = "macos")]
         let launch_target = unwound_full.as_ref().map(|path| protocol.launch_target(path.as_str()));
         let mut vars = GuardedVec::with_capacity(self.env.len() + self.place.vars.len() + 16);
@@ -3295,8 +4027,8 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             sandbox: Sandbox::Off,
             memory: None,
         };
-        let (mut channel, child_end) = channel::pair()
-            .map_err(|why| OneError::Loop(RunLoopError::Channel(why)))?;
+        let (mut channel, child_end) =
+            channel::pair().map_err(|why| OneError::Loop(RunLoopError::Channel(why)))?;
         #[cfg(target_os = "linux")]
         let mut inherited = [(child_end.fd(), channel::CHILD_FD); 2];
         #[cfg(not(target_os = "linux"))]
@@ -3339,14 +4071,14 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         let mut parked_guard = ParkedGuard { cache: self.suite_cache, parked: None };
         // Its code came: the inbox kept from the waiting frame on is served again, unread.
         let mut again = false;
-        let stdout = OutPipe::new(
-            stdout.ok_or(OneError::MissingPipe { stream: "stdout" })?,
-            "test stdout",
-        ).map_err(OneError::Capture)?;
+        let stdout =
+            OutPipe::new(stdout.ok_or(OneError::MissingPipe { stream: "stdout" })?, "test stdout")
+                .map_err(OneError::Capture)?;
         let stderr_pipe = OutPipe::new(
             stderr_fd.ok_or(OneError::MissingPipe { stream: "stderr" })?,
             "test stderr",
-        ).map_err(OneError::Capture)?;
+        )
+        .map_err(OneError::Capture)?;
         let mut pipes = [Some(stdout), Some(stderr_pipe)];
         let mut relay = Relay::new(GRACE);
         // The process channel receives directly into an allocator-parameterized vector.
@@ -3383,8 +4115,13 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                     pump_credited = true;
                 }
                 // The runner's watch moves its answer's due by it (test_run.rs `answer_due`).
-                let open_park = parked_guard.parked.map_or(Duration::ZERO, |park| before_pump.saturating_sub(park.since));
-                signals.parked.set(u64::try_from(parked_for.saturating_add(open_park).as_nanos()).unwrap_or(u64::MAX));
+                let open_park = parked_guard
+                    .parked
+                    .map_or(Duration::ZERO, |park| before_pump.saturating_sub(park.since));
+                signals.parked.set(
+                    u64::try_from(parked_for.saturating_add(open_park).as_nanos())
+                        .unwrap_or(u64::MAX),
+                );
                 signals.parked_now.set(parked_guard.parked.is_some());
             }
             if let (Some(park), Some(code)) = (parked_guard.parked, self.codes) {
@@ -3396,7 +4133,9 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                         let park_end = if pump_credited { before_pump } else { checked_at };
                         parked_for = parked_for.saturating_add(park_end.saturating_sub(park.since));
                         parked_guard.parked = None;
-                        signals.parked.set(u64::try_from(parked_for.as_nanos()).unwrap_or(u64::MAX));
+                        signals
+                            .parked
+                            .set(u64::try_from(parked_for.as_nanos()).unwrap_or(u64::MAX));
                         signals.parked_now.set(false);
                         signals.progress.set(true);
                         again = true;
@@ -3417,9 +4156,13 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                                 let entry = made.entry.as_slice();
                                 let mut sc = self.suite_cache.borrow_mut();
                                 if cross_suite {
-                                    match sc.verify_cross_suite_in_flight(park.row, park.epoch, entry, self.ids) {
+                                    match sc.verify_cross_suite_in_flight(
+                                        park.row, park.epoch, entry, self.ids,
+                                    ) {
                                         Ok(CrossSuiteVerdict::AlreadyDone) => return Came::Made,
-                                        Ok(CrossSuiteVerdict::Retry) => return Came::RetrySuitePrivate,
+                                        Ok(CrossSuiteVerdict::Retry) => {
+                                            return Came::RetrySuitePrivate;
+                                        }
                                         Ok(CrossSuiteVerdict::Holds) => {}
                                         Err(cause) => return Came::Failed(cause),
                                     }
@@ -3445,9 +4188,15 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                                 if cross_suite {
                                     Came::RetrySuitePrivate
                                 } else {
-                                    let refused = self.suite_cache.borrow_mut().refused_in_flight(park.row, park.epoch);
+                                    let refused = self
+                                        .suite_cache
+                                        .borrow_mut()
+                                        .refused_in_flight(park.row, park.epoch);
                                     match refused {
-                                        Ok(()) => Came::Failed(ParentError::CodeRefused { symbol: park.symbol, why: why.clone() }),
+                                        Ok(()) => Came::Failed(ParentError::CodeRefused {
+                                            symbol: park.symbol,
+                                            why: why.clone(),
+                                        }),
                                         Err(cause) => Came::Failed(cause),
                                     }
                                 }
@@ -3462,7 +4211,9 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                         let park_end = if pump_credited { before_pump } else { answering };
                         parked_for = parked_for.saturating_add(park_end.saturating_sub(park.since));
                         parked_guard.parked = None;
-                        signals.parked.set(u64::try_from(parked_for.as_nanos()).unwrap_or(u64::MAX));
+                        signals
+                            .parked
+                            .set(u64::try_from(parked_for.as_nanos()).unwrap_or(u64::MAX));
                         signals.parked_now.set(false);
                         signals.progress.set(true);
                         match came {
@@ -3503,8 +4254,13 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                                         signals.parked_now.set(true);
                                     }
                                     RetryDecision::Submit(job) => {
-                                        if let Err(error) = code.ask(child, None, job).map_err(multi_suite_one_error) {
-                                            self.suite_cache.borrow_mut().release_in_flight(park.row, park.epoch, true);
+                                        if let Err(error) = code
+                                            .ask(child, None, job)
+                                            .map_err(multi_suite_one_error)
+                                        {
+                                            self.suite_cache
+                                                .borrow_mut()
+                                                .release_in_flight(park.row, park.epoch, true);
                                             return Err(stop_after(run, error));
                                         }
                                         let repark_at = run.clock().now();
@@ -3525,14 +4281,25 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                                 }
                             }
                             Came::Failed(cause) => {
-                                self.suite_cache.borrow_mut().release_in_flight(park.row, park.epoch, park.private_retry);
-                                let error = test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause);
+                                self.suite_cache.borrow_mut().release_in_flight(
+                                    park.row,
+                                    park.epoch,
+                                    park.private_retry,
+                                );
+                                let error = test_parent_error_places(
+                                    &mut *self.suite_cache.borrow_mut(),
+                                    cause,
+                                );
                                 return Err(stop_after(run, error));
                             }
                             Came::Late { waited } => {
                                 let mut sc = self.suite_cache.borrow_mut();
                                 sc.release_in_flight(park.row, park.epoch, park.private_retry);
-                                let error = OneError::CodeLate { instance: sc.name_of(park.symbol), symbol: park.symbol, waited };
+                                let error = OneError::CodeLate {
+                                    instance: sc.name_of(park.symbol),
+                                    symbol: park.symbol,
+                                    waited,
+                                };
                                 drop(sc);
                                 return Err(stop_after(run, error));
                             }
@@ -3541,12 +4308,16 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 }
             }
             let now = run.clock().now();
-            let total_parked = parked_for.saturating_add(parked_guard.parked.map_or(Duration::ZERO, |park| now.saturating_sub(park.since)));
+            let total_parked = parked_for.saturating_add(
+                parked_guard.parked.map_or(Duration::ZERO, |park| now.saturating_sub(park.since)),
+            );
             let until = current_until(started_at, allowance, total_parked, signals);
             if until.passed(now) {
                 match stop_child(run).map_err(child_error)? {
                     Stopped::Exited { exit, left } => break (child_outcome(exit), Some(left)),
-                    Stopped::Killed { left, .. } => break (How::TimedOut { after: budget }, Some(left)),
+                    Stopped::Killed { left, .. } => {
+                        break (How::TimedOut { after: budget }, Some(left));
+                    }
                     Stopped::ZombieRace => break (How::TimedOut { after: budget }, None),
                 }
             }
@@ -3562,12 +4333,12 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                         return Err(child_error(error));
                     }
                 }
-                RelayAct::Kill => {
-                    match stop_child(run).map_err(child_error)? {
-                        Stopped::Exited { exit, left } | Stopped::Killed { exit, left } => break (child_outcome(exit), Some(left)),
-                        Stopped::ZombieRace => break (How::Signal { number: 9 }, None),
+                RelayAct::Kill => match stop_child(run).map_err(child_error)? {
+                    Stopped::Exited { exit, left } | Stopped::Killed { exit, left } => {
+                        break (child_outcome(exit), Some(left));
                     }
-                }
+                    Stopped::ZombieRace => break (How::Signal { number: 9 }, None),
+                },
                 RelayAct::Nothing => {}
             }
             let bound = until.min(relay.bound());
@@ -3575,13 +4346,23 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 signals.progress.set(true);
             }
             if open && reply_at < reply.len() {
-                match flush_reply(&mut channel, &child_clock, &mut reply, &mut reply_at, &mut write_since, until, signals) {
+                match flush_reply(
+                    &mut channel,
+                    &child_clock,
+                    &mut reply,
+                    &mut reply_at,
+                    &mut write_since,
+                    until,
+                    signals,
+                ) {
                     Ok(FlushOut::Done) => published = calls.len(),
                     Ok(FlushOut::Pending) => {}
                     Ok(FlushOut::Hangup) => open = false,
                     Ok(FlushOut::TimedOut) => match stop_child(run).map_err(child_error)? {
                         Stopped::Exited { exit, left } => break (child_outcome(exit), Some(left)),
-                        Stopped::Killed { left, .. } => break (How::TimedOut { after: budget }, Some(left)),
+                        Stopped::Killed { left, .. } => {
+                            break (How::TimedOut { after: budget }, Some(left));
+                        }
                         Stopped::ZombieRace => break (How::TimedOut { after: budget }, None),
                     },
                     Err(error) => {
@@ -3589,21 +4370,37 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                     }
                 }
             }
-            let write_bound = write_since.map_or(Deadline::NEVER, |since| Deadline::after(since, WRITE_BOUND));
-            let poll = Deadline::after(run.clock().now(), signals.wait.replace(Duration::ZERO)).min(bound).min(write_bound);
+            let write_bound =
+                write_since.map_or(Deadline::NEVER, |since| Deadline::after(since, WRITE_BOUND));
+            let poll = Deadline::after(run.clock().now(), signals.wait.replace(Duration::ZERO))
+                .min(bound)
+                .min(write_bound);
             let mut try_recv = open && parked_guard.parked.is_none();
             let mut recv_deadline = poll;
             if open && reply_at < reply.len() {
-                let ready = channel.wait_ready(parked_guard.parked.is_none(), true, poll, &child_clock)
+                let ready = channel
+                    .wait_ready(parked_guard.parked.is_none(), true, poll, &child_clock)
                     .map_err(|why| OneError::Loop(RunLoopError::Channel(why)))?;
                 if ready.writable {
-                    match flush_reply(&mut channel, &child_clock, &mut reply, &mut reply_at, &mut write_since, until, signals) {
+                    match flush_reply(
+                        &mut channel,
+                        &child_clock,
+                        &mut reply,
+                        &mut reply_at,
+                        &mut write_since,
+                        until,
+                        signals,
+                    ) {
                         Ok(FlushOut::Done) => published = calls.len(),
                         Ok(FlushOut::Pending) => {}
                         Ok(FlushOut::Hangup) => open = false,
                         Ok(FlushOut::TimedOut) => match stop_child(run).map_err(child_error)? {
-                            Stopped::Exited { exit, left } => break (child_outcome(exit), Some(left)),
-                            Stopped::Killed { left, .. } => break (How::TimedOut { after: budget }, Some(left)),
+                            Stopped::Exited { exit, left } => {
+                                break (child_outcome(exit), Some(left));
+                            }
+                            Stopped::Killed { left, .. } => {
+                                break (How::TimedOut { after: budget }, Some(left));
+                            }
                             Stopped::ZombieRace => break (How::TimedOut { after: budget }, None),
                         },
                         Err(error) => {
@@ -3619,7 +4416,12 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                     // Its code came: the frames kept from the waiting one on, served again.
                     Some(inbox.len())
                 } else {
-                    match channel.recv_message(&mut inbox, blaze_launch::wire::LONGEST_FRAME, recv_deadline, run.clock()) {
+                    match channel.recv_message(
+                        &mut inbox,
+                        blaze_launch::wire::LONGEST_FRAME,
+                        recv_deadline,
+                        run.clock(),
+                    ) {
                         Ok(Message::Whole { len }) => {
                             signals.progress.set(true);
                             Some(len)
@@ -3663,7 +4465,10 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                         Ok(taken) => taken,
                         Err(cause) => {
                             signals.add_host_nanos(run.clock().now().saturating_sub(serving));
-                            let error = test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause);
+                            let error = test_parent_error_places(
+                                &mut *self.suite_cache.borrow_mut(),
+                                cause,
+                            );
                             return Err(stop_after(run, error));
                         }
                     };
@@ -3675,7 +4480,10 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                             stop_child(run).map_err(child_error)?;
                             let instance = self.suite_cache.borrow().name_of(symbol);
                             return Err(OneError::CannotBuild(InstanceRefusal {
-                                instance, symbol, site: None, cause: RefusalCause::Unresolved,
+                                instance,
+                                symbol,
+                                site: None,
+                                cause: RefusalCause::Unresolved,
                             }));
                         }
                         Some(ChildAnswer::Ready { symbol, counts }) => {
@@ -3689,13 +4497,18 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                             let warm_len = self.suite_cache.borrow().warm_len();
                             if keep.is_err()
                                 && child_sent.warm_cursor < warm_len
-                                && (was_keep_ok || warm_len.saturating_sub(child_sent.warm_cursor) >= 256)
+                                && (was_keep_ok
+                                    || warm_len.saturating_sub(child_sent.warm_cursor) >= 256)
                             {
                                 // Ensure any lazily-armed native library is loaded before pre-publishing
                                 // warm suite functions (which may include foreign callers from earlier tests).
                                 if let Err(cause) = needs.flush_pending_native(&mut reply) {
-                                    signals.add_host_nanos(run.clock().now().saturating_sub(serving));
-                                    let error = test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause);
+                                    signals
+                                        .add_host_nanos(run.clock().now().saturating_sub(serving));
+                                    let error = test_parent_error_places(
+                                        &mut *self.suite_cache.borrow_mut(),
+                                        cause,
+                                    );
                                     return Err(stop_after(run, error));
                                 }
                                 if let Err(cause) = self.suite_cache.borrow().prepublish_warm(
@@ -3706,8 +4519,12 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                                     &mut reply,
                                     &mut tally,
                                 ) {
-                                    signals.add_host_nanos(run.clock().now().saturating_sub(serving));
-                                    let error = test_parent_error_places(&mut *self.suite_cache.borrow_mut(), cause);
+                                    signals
+                                        .add_host_nanos(run.clock().now().saturating_sub(serving));
+                                    let error = test_parent_error_places(
+                                        &mut *self.suite_cache.borrow_mut(),
+                                        cause,
+                                    );
                                     return Err(stop_after(run, error));
                                 }
                             }
@@ -3715,54 +4532,61 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                             service_time += elapsed;
                             signals.add_host_nanos(elapsed);
                             calls.push(FirstCall {
-                                symbol, elapsed, made: counts.made, found: counts.found, unkeyed: counts.unkeyed,
+                                symbol,
+                                elapsed,
+                                made: counts.made,
+                                found: counts.found,
+                                unkeyed: counts.unkeyed,
                             });
                         }
-                        Some(ChildAnswer::Waiting(need)) => {
-                            match need {
-                                NeedCode::Ask(ask) => {
-                                    let asked = match self.codes {
-                                        Some(code) => {
-                                            let job = self.suite_cache.borrow().job_for(self.suite, &ask);
-                                            code.ask(child, ask.key, job).map_err(multi_suite_one_error)
-                                        }
-                                        None => Err(OneError::Parent(ParentError::NotReady { symbol: ask.symbol })),
-                                    };
-                                    let park_at = run.clock().now();
-                                    let elapsed = park_at.saturating_sub(serving);
-                                    service_time += elapsed;
-                                    signals.add_host_nanos(elapsed);
-                                    if let Err(error) = asked {
-                                        self.suite_cache.borrow_mut().release_in_flight(ask.row, ask.epoch, false);
-                                        return Err(stop_after(run, error));
+                        Some(ChildAnswer::Waiting(need)) => match need {
+                            NeedCode::Ask(ask) => {
+                                let asked = match self.codes {
+                                    Some(code) => {
+                                        let job =
+                                            self.suite_cache.borrow().job_for(self.suite, &ask);
+                                        code.ask(child, ask.key, job).map_err(multi_suite_one_error)
                                     }
-                                    parked_guard.parked = Some(Parked {
-                                        since: park_at,
+                                    None => Err(OneError::Parent(ParentError::NotReady {
                                         symbol: ask.symbol,
-                                        row: ask.row,
-                                        epoch: ask.epoch,
-                                        peer: false,
-                                        private_retry: false,
-                                    });
-                                    signals.parked_now.set(true);
+                                    })),
+                                };
+                                let park_at = run.clock().now();
+                                let elapsed = park_at.saturating_sub(serving);
+                                service_time += elapsed;
+                                signals.add_host_nanos(elapsed);
+                                if let Err(error) = asked {
+                                    self.suite_cache
+                                        .borrow_mut()
+                                        .release_in_flight(ask.row, ask.epoch, false);
+                                    return Err(stop_after(run, error));
                                 }
-                                NeedCode::WaitPeer { row: wait_row, epoch, symbol } => {
-                                    let park_at = run.clock().now();
-                                    let elapsed = park_at.saturating_sub(serving);
-                                    service_time += elapsed;
-                                    signals.add_host_nanos(elapsed);
-                                    parked_guard.parked = Some(Parked {
-                                        since: park_at,
-                                        symbol,
-                                        row: wait_row,
-                                        epoch,
-                                        peer: true,
-                                        private_retry: false,
-                                    });
-                                    signals.parked_now.set(true);
-                                }
+                                parked_guard.parked = Some(Parked {
+                                    since: park_at,
+                                    symbol: ask.symbol,
+                                    row: ask.row,
+                                    epoch: ask.epoch,
+                                    peer: false,
+                                    private_retry: false,
+                                });
+                                signals.parked_now.set(true);
                             }
-                        }
+                            NeedCode::WaitPeer { row: wait_row, epoch, symbol } => {
+                                let park_at = run.clock().now();
+                                let elapsed = park_at.saturating_sub(serving);
+                                service_time += elapsed;
+                                signals.add_host_nanos(elapsed);
+                                parked_guard.parked = Some(Parked {
+                                    since: park_at,
+                                    symbol,
+                                    row: wait_row,
+                                    epoch,
+                                    peer: true,
+                                    private_retry: false,
+                                });
+                                signals.parked_now.set(true);
+                            }
+                        },
                         None => {
                             let elapsed = run.clock().now().saturating_sub(serving);
                             service_time += elapsed;
@@ -3776,16 +4600,35 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                     // Flush as much as fits non-blockingly on the same turn so small replies wake
                     // the child immediately while large batches stream without blocking or deadlocking.
                     if open && reply_at < reply.len() {
-                        let fresh_parked = parked_for.saturating_add(parked_guard.parked.map_or(Duration::ZERO, |park| run.clock().now().saturating_sub(park.since)));
-                        let fresh_until = current_until(started_at, allowance, fresh_parked, signals);
-                        match flush_reply(&mut channel, &child_clock, &mut reply, &mut reply_at, &mut write_since, fresh_until, signals) {
+                        let fresh_parked = parked_for.saturating_add(
+                            parked_guard.parked.map_or(Duration::ZERO, |park| {
+                                run.clock().now().saturating_sub(park.since)
+                            }),
+                        );
+                        let fresh_until =
+                            current_until(started_at, allowance, fresh_parked, signals);
+                        match flush_reply(
+                            &mut channel,
+                            &child_clock,
+                            &mut reply,
+                            &mut reply_at,
+                            &mut write_since,
+                            fresh_until,
+                            signals,
+                        ) {
                             Ok(FlushOut::Done) => published = calls.len(),
                             Ok(FlushOut::Pending) => {}
                             Ok(FlushOut::Hangup) => open = false,
                             Ok(FlushOut::TimedOut) => match stop_child(run).map_err(child_error)? {
-                                Stopped::Exited { exit, left } => break (child_outcome(exit), Some(left)),
-                                Stopped::Killed { left, .. } => break (How::TimedOut { after: budget }, Some(left)),
-                                Stopped::ZombieRace => break (How::TimedOut { after: budget }, None),
+                                Stopped::Exited { exit, left } => {
+                                    break (child_outcome(exit), Some(left));
+                                }
+                                Stopped::Killed { left, .. } => {
+                                    break (How::TimedOut { after: budget }, Some(left));
+                                }
+                                Stopped::ZombieRace => {
+                                    break (How::TimedOut { after: budget }, None);
+                                }
                             },
                             Err(error) => {
                                 return Err(stop_after(run, error));
@@ -3795,7 +4638,13 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                     continue;
                 }
             }
-            let look = if open && parked_guard.parked.is_none() { Deadline::PASSED } else if open && reply_at < reply.len() { Deadline::PASSED } else { poll };
+            let look = if open && parked_guard.parked.is_none() {
+                Deadline::PASSED
+            } else if open && reply_at < reply.len() {
+                Deadline::PASSED
+            } else {
+                poll
+            };
             run = match run.wait_until(look).map_err(child_error)? {
                 Waited::Ended(exit) => break (child_outcome(exit), Some(())),
                 Waited::Running(running) => running,
@@ -3805,7 +4654,8 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         if over.is_some() {
             let drain_until = Deadline::after(child_clock.now(), DRAIN_AFTER);
             while pipes.iter().any(Option::is_some) && !drain_until.passed(child_clock.now()) {
-                let poll = Deadline::after(child_clock.now(), signals.wait.replace(Duration::ZERO)).min(drain_until);
+                let poll = Deadline::after(child_clock.now(), signals.wait.replace(Duration::ZERO))
+                    .min(drain_until);
                 let _ = drain_pipes(&child_clock, &mut pipes, output, stderr, poll)?;
                 if pipes.iter().any(Option::is_some) {
                     next_turn().await;
@@ -3822,7 +4672,14 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             let marker: &[u8] = {
                 let _ = unwound_path;
                 match marker_read.as_ref() {
-                    Some(read) => match read.read_some(&mut marker_byte, Deadline::after(child_clock.now(), DRAIN_AFTER), &child_clock).map_err(OneError::Pipe)? {
+                    Some(read) => match read
+                        .read_some(
+                            &mut marker_byte,
+                            Deadline::after(child_clock.now(), DRAIN_AFTER),
+                            &child_clock,
+                        )
+                        .map_err(OneError::Pipe)?
+                    {
                         Piped::Bytes(1) => &marker_byte,
                         Piped::Bytes(_) | Piped::Closed | Piped::Deadline => b"",
                     },
@@ -3892,12 +4749,18 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         if let Some(bins_cell) = self.bins.filter(|_| self.expose_bins) {
             bins_cell
                 .borrow_mut()
-                .drain_owner_evidence(self.suite.0, row, &mut entered_fns, &mut keep, &mut keep_detail)
+                .drain_owner_evidence(
+                    self.suite.0,
+                    row,
+                    &mut entered_fns,
+                    &mut keep,
+                    &mut keep_detail,
+                )
                 .map_err(OneError::BinServe)?;
         }
         if entered_fns.is_empty() && keep.is_ok() {
             keep = Err(NotKept::Untraced);
-            keep_detail = Some({  str::to_owned("no traced functions entered") });
+            keep_detail = Some({ str::to_owned("no traced functions entered") });
         }
         codes_guard.finish()?;
         if let Some((key, geom)) = probe.filter(|_| !boot_image_hit && !calls.is_empty()) {
@@ -3905,18 +4768,33 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             symbols.extend(calls.iter().take(suite_cache::WARM_CAP).map(|call| call.symbol));
             let mut image = Vec::new();
             let mut frontier = Vec::new();
-            let bound = self.suite_cache.borrow().build_warm_boot_image(
-                head, geom, Some(symbols.as_slice()), &mut image, &mut frontier,
-            ).map_err(OneError::BootImage)?;
+            let bound = self
+                .suite_cache
+                .borrow()
+                .build_warm_boot_image(
+                    head,
+                    geom,
+                    Some(symbols.as_slice()),
+                    &mut image,
+                    &mut frontier,
+                )
+                .map_err(OneError::BootImage)?;
             if bound > 0 {
                 let (_, root) = crate::boot_image::save_warm_image(
-                    self.boot.records_dir()?, self.lent, key, image.as_slice(), frontier.as_slice(),
-                ).map_err(OneError::BootImage)?;
-                {  self.boot.roots.borrow_mut().push(root); }
+                    self.boot.records_dir()?,
+                    self.lent,
+                    key,
+                    image.as_slice(),
+                    frontier.as_slice(),
+                )
+                .map_err(OneError::BootImage)?;
+                {
+                    self.boot.roots.borrow_mut().push(root);
+                }
             }
         }
         entered_fns.sort_unstable_by_key(|e| e.symbol);
-        let mut entered = {  Vec::with_capacity(entered_fns.len()) };
+        let mut entered = { Vec::with_capacity(entered_fns.len()) };
         if !entered_fns.is_empty() {
             let mut sink = self.entered_sink.borrow_mut();
             entered_fns.reverse();
@@ -3924,8 +4802,12 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 if entered.last() == Some(&entry.symbol) {
                     continue;
                 }
-                {  entered.push(entry.symbol); }
-                {  sink.push((self.suite, entry)); }
+                {
+                    entered.push(entry.symbol);
+                }
+                {
+                    sink.push((self.suite, entry));
+                }
             }
         }
         Ok(RunOutcome { how: ended, keep, keep_detail, panic_text, entered, reads: Vec::new() })
@@ -3933,7 +4815,10 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
 
     /// Formats one signaled test child's diagnostic report (shared by `run_captured` and
     /// `run_captured_cached`).
-    #[expect(clippy::too_many_arguments, reason = "formats one child's signal diagnostic from the run's captured state")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "formats one child's signal diagnostic from the run's captured state"
+    )]
     fn write_signal_report<P, R>(
         &self,
         row: u32,
@@ -3955,17 +4840,39 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
     ) -> Result<(), OneError>
     where
         P: crate::run_fault::Places<std::boxed::Box<str>>,
-        R: FnMut(&mut P, &blaze_launch::wire::RecordId, &mut std::vec::Vec<u8>) -> Result<(), ParentError>,
+        R: FnMut(
+            &mut P,
+            &blaze_launch::wire::RecordId,
+            &mut std::vec::Vec<u8>,
+        ) -> Result<(), ParentError>,
     {
         let row_idx = usize::try_from(row).unwrap_or(usize::MAX);
-        let path = self.tests.row(row_idx).map_err(OneError::Record)?.ok_or_else(|| OneError::NoRow { row })?.path;
+        let path = self
+            .tests
+            .row(row_idx)
+            .map_err(OneError::Record)?
+            .ok_or_else(|| OneError::NoRow { row })?
+            .path;
         let err = self.err;
         let diagnostic = OneError::Diagnostic;
         let child_error = |error| OneError::Loop(RunLoopError::Channel(error));
         match blaze_run::result::signal_name(number) {
-            Some(name) => err_line(err, format_args!("---- {}/{}/{path} signal {number} ({name}): stderr ({} bytes) ----", self.package, self.target, stderr.bytes)),
-            None => err_line(err, format_args!("---- {}/{}/{path} signal {number}: stderr ({} bytes) ----", self.package, self.target, stderr.bytes)),
-        }.map_err(diagnostic)?;
+            Some(name) => err_line(
+                err,
+                format_args!(
+                    "---- {}/{}/{path} signal {number} ({name}): stderr ({} bytes) ----",
+                    self.package, self.target, stderr.bytes
+                ),
+            ),
+            None => err_line(
+                err,
+                format_args!(
+                    "---- {}/{}/{path} signal {number}: stderr ({} bytes) ----",
+                    self.package, self.target, stderr.bytes
+                ),
+            ),
+        }
+        .map_err(diagnostic)?;
         let mut first = [0u8; 4000];
         let cap = u64::try_from(first.len()).unwrap_or(u64::MAX);
         let wanted = usize::try_from(stderr.bytes.min(cap)).unwrap_or(first.len());
@@ -3974,7 +4881,12 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             dst.copy_from_slice(src);
         }
         if held < wanted {
-            let mut file = stderr.file.as_ref().ok_or(OneError::CaptureBounds)?.try_clone().map_err(OneError::Capture)?;
+            let mut file = stderr
+                .file
+                .as_ref()
+                .ok_or(OneError::CaptureBounds)?
+                .try_clone()
+                .map_err(OneError::Capture)?;
             let mut read = held;
             while read < wanted {
                 let slice = first.get_mut(read..wanted).ok_or_else(|| OneError::CaptureBounds)?;
@@ -3982,9 +4894,15 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 file.seek(std::io::SeekFrom::Start(off)).map_err(OneError::Capture)?;
                 let n = file.read(slice).map_err(OneError::Capture)?;
                 if n == 0 {
-                    return Err(OneError::ShortCapture { read: read as u64, written: stderr.bytes });
+                    return Err(OneError::ShortCapture {
+                        read: read as u64,
+                        written: stderr.bytes,
+                    });
                 }
-                read = read.checked_add(n).filter(|&end| end <= wanted).ok_or_else(|| OneError::CaptureBounds)?;
+                read = read
+                    .checked_add(n)
+                    .filter(|&end| end <= wanted)
+                    .ok_or_else(|| OneError::CaptureBounds)?;
             }
         }
         let mut line = [0u8; 101];
@@ -4017,17 +4935,39 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         }
         err_line(err, "---- end escaped stderr ----").map_err(diagnostic)?;
         if stderr_open {
-            err_line(err, "\nstderr was still open at the post-exit drain deadline").map_err(diagnostic)?;
+            err_line(err, "\nstderr was still open at the post-exit drain deadline")
+                .map_err(diagnostic)?;
         }
-        err_line(err, format_args!("\nfirst calls: {}; parent serving requests: {service_time:?}; {tally}", calls.len())).map_err(diagnostic)?;
+        err_line(
+            err,
+            format_args!(
+                "\nfirst calls: {}; parent serving requests: {service_time:?}; {tally}",
+                calls.len()
+            ),
+        )
+        .map_err(diagnostic)?;
         let pub_slice = calls.get(..published).unwrap_or(calls);
         let pend_slice = calls.get(published..).unwrap_or(&[]);
         match pub_slice.last() {
-            Some(call) => err_line(err, format_args!("last published: {}", InstanceName(&places.named(call.symbol.0), call.symbol.0))),
+            Some(call) => err_line(
+                err,
+                format_args!(
+                    "last published: {}",
+                    InstanceName(&places.named(call.symbol.0), call.symbol.0)
+                ),
+            ),
             None => err_line(err, "last published: none"),
-        }.map_err(diagnostic)?;
+        }
+        .map_err(diagnostic)?;
         for call in pend_slice {
-            err_line(err, format_args!("pending need: {}", InstanceName(&places.named(call.symbol.0), call.symbol.0))).map_err(diagnostic)?;
+            err_line(
+                err,
+                format_args!(
+                    "pending need: {}",
+                    InstanceName(&places.named(call.symbol.0), call.symbol.0)
+                ),
+            )
+            .map_err(diagnostic)?;
         }
         let mut fault = needs.fault();
         let mut queued = false;
@@ -4035,14 +4975,24 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
         if over.is_some() {
             let read_until = Deadline::after(clock.now(), DRAIN_AFTER);
             while torn.is_none() && !read_until.passed(clock.now()) {
-                match channel.recv_message(inbox, blaze_launch::wire::LONGEST_FRAME, Deadline::PASSED, clock) {
+                match channel.recv_message(
+                    inbox,
+                    blaze_launch::wire::LONGEST_FRAME,
+                    Deadline::PASSED,
+                    clock,
+                ) {
                     Ok(Message::Whole { len }) => {
                         let body = inbox.get(4..len).unwrap_or(&[]);
-                        let (_, up) = blaze_launch::wire::run::Up::decode(body).map_err(wire_error)?;
+                        let (_, up) =
+                            blaze_launch::wire::run::Up::decode(body).map_err(wire_error)?;
                         match up {
                             blaze_launch::wire::run::Up::Need { need, .. } => {
                                 queued = true;
-                                err_line(err, format_args!("pending need (received after exit): {need:?}")).map_err(diagnostic)?;
+                                err_line(
+                                    err,
+                                    format_args!("pending need (received after exit): {need:?}"),
+                                )
+                                .map_err(diagnostic)?;
                             }
                             blaze_launch::wire::run::Up::Fault { fault: last } => {
                                 if fault.is_none() {
@@ -4064,11 +5014,17 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
             err_line(err, "pending need: none").map_err(diagnostic)?;
         }
         if let Some(error) = torn {
-            err_line(err, format_args!("incomplete first-call channel message: {error}")).map_err(diagnostic)?;
+            err_line(err, format_args!("incomplete first-call channel message: {error}"))
+                .map_err(diagnostic)?;
         } else if !inbox.is_empty() {
-            err_line(err, format_args!("unprocessed first-call channel bytes at exit: {}", inbox.len())).map_err(diagnostic)?;
+            err_line(
+                err,
+                format_args!("unprocessed first-call channel bytes at exit: {}", inbox.len()),
+            )
+            .map_err(diagnostic)?;
         }
-        err_line(err, "refusal stub: no refused first call observed by the parent").map_err(diagnostic)?;
+        err_line(err, "refusal stub: no refused first call observed by the parent")
+            .map_err(diagnostic)?;
         if let Some(fault) = fault {
             let mut bytes = std::vec::Vec::new();
             let record = match fault.at {
@@ -4079,13 +5035,25 @@ impl<'c> Launched<'_, '_, 'c, '_, '_, '_, '_, '_, '_, '_> {
                 ),
                 Some(_) | None => None,
             };
-            err_line(err, format_args!("{}", crate::run_fault::report(fault, places, record))).map_err(diagnostic)?;
+            err_line(err, format_args!("{}", crate::run_fault::report(fault, places, record)))
+                .map_err(diagnostic)?;
         } else {
-            err_line(err, format_args!("the launcher sent no fault location for signal {number}")).map_err(diagnostic)?;
+            err_line(err, format_args!("the launcher sent no fault location for signal {number}"))
+                .map_err(diagnostic)?;
         }
         for call in pub_slice {
-            err_line(err, format_args!("published: {} in {:?} (records made {}, found {}, unkeyed {})",
-                InstanceName(&places.named(call.symbol.0), call.symbol.0), call.elapsed, call.made, call.found, call.unkeyed)).map_err(diagnostic)?;
+            err_line(
+                err,
+                format_args!(
+                    "published: {} in {:?} (records made {}, found {}, unkeyed {})",
+                    InstanceName(&places.named(call.symbol.0), call.symbol.0),
+                    call.elapsed,
+                    call.made,
+                    call.found,
+                    call.unkeyed
+                ),
+            )
+            .map_err(diagnostic)?;
         }
         err_line(err, "---- end signal report ----").map_err(diagnostic)?;
         err_flush(err).map_err(diagnostic)?;
@@ -4111,13 +5079,17 @@ impl CompletionProtocol {
     // test_roots still calls Unit entries and CMain report shims directly. Enable only
     // once both emit the guest callbacks and the Linux fd reader exposes full frames.
     const WRAPPED_ENTRIES: bool = false;
-    const ACTIVE: Self = if Self::WRAPPED_ENTRIES { Self::CompletionV1 } else { Self::LegacyUnwind };
+    const ACTIVE: Self =
+        if Self::WRAPPED_ENTRIES { Self::CompletionV1 } else { Self::LegacyUnwind };
 
     #[cfg(any(target_os = "macos", test))]
     fn launch_target(self, path: &str) -> String {
         match self {
             Self::LegacyUnwind => String::from(path),
-            Self::CompletionV1 => std::fmt::format(core::format_args!("{}{path}", blaze_launch::wire::run::COMPLETION_PREFIX)),
+            Self::CompletionV1 => std::fmt::format(core::format_args!(
+                "{}{path}",
+                blaze_launch::wire::run::COMPLETION_PREFIX
+            )),
         }
     }
 }
@@ -4129,9 +5101,14 @@ enum ChildCompletion {
 }
 
 impl ChildCompletion {
-    fn report(self, stderr: &str, expected: blaze_scope::tests_record::ShouldPanic<'_>) -> (How, std::string::String) {
+    fn report(
+        self,
+        stderr: &str,
+        expected: blaze_scope::tests_record::ShouldPanic<'_>,
+    ) -> (How, std::string::String) {
         // The plan accepts any string for an empty expectation. Missing text cannot prove it.
-        let needs_text = matches!(expected, blaze_scope::tests_record::ShouldPanic::WithMessage(""));
+        let needs_text =
+            matches!(expected, blaze_scope::tests_record::ShouldPanic::WithMessage(""));
         let missing = || (How::NoReport { code: 101, torn: 0 }, std::string::String::new());
         match self {
             Self::Test(TestExecOutcome::Panicked { payload: None, .. }) if needs_text => missing(),
@@ -4160,20 +5137,30 @@ fn resolve_child_completion(
         How::Reported(Said::Returned) => 0,
         How::NoReport { code, torn: 0 } => code,
         How::Reported(Said::Panicked { .. } | Said::Refused { .. })
-        | How::Signal { .. } | How::TimedOut { .. } | How::NoReport { .. } => return ChildCompletion::Other(exit_how),
+        | How::Signal { .. }
+        | How::TimedOut { .. }
+        | How::NoReport { .. } => return ChildCompletion::Other(exit_how),
     };
     if marker.is_empty() {
         return match protocol {
             CompletionProtocol::LegacyUnwind => ChildCompletion::Other(exit_how),
-            CompletionProtocol::CompletionV1 => ChildCompletion::Test(TestExecOutcome::PrematureExit { code }),
+            CompletionProtocol::CompletionV1 => {
+                ChildCompletion::Test(TestExecOutcome::PrematureExit { code })
+            }
         };
     }
     match TestCompletion::decode_marker(marker) {
-        Ok(TestCompletion::Panicked(None)) if code == 101 && protocol == CompletionProtocol::LegacyUnwind => {
+        Ok(TestCompletion::Panicked(None))
+            if code == 101 && protocol == CompletionProtocol::LegacyUnwind =>
+        {
             ChildCompletion::LegacyPanic
         }
-        Ok(done @ TestCompletion::NormalReturn) if code == 0 => ChildCompletion::Test(TestExecOutcome::from_completion(done)),
-        Ok(done @ TestCompletion::Panicked(_)) if code == 101 => ChildCompletion::Test(TestExecOutcome::from_completion(done)),
+        Ok(done @ TestCompletion::NormalReturn) if code == 0 => {
+            ChildCompletion::Test(TestExecOutcome::from_completion(done))
+        }
+        Ok(done @ TestCompletion::Panicked(_)) if code == 101 => {
+            ChildCompletion::Test(TestExecOutcome::from_completion(done))
+        }
         Ok(TestCompletion::NormalReturn | TestCompletion::Panicked(_)) | Err(_) => {
             let torn = marker.len() as u64;
             ChildCompletion::Other(How::NoReport { code, torn })
@@ -4237,7 +5224,9 @@ fn extract_panic_message(stderr: &str) -> Option<&str> {
         let body = body.strip_suffix('\n').unwrap_or(body);
         return (end > 0).then(|| body.strip_suffix('\r').unwrap_or(body));
     }
-    if let Some((payload, _loc)) = after.strip_prefix('\'').and_then(|quoted| quoted.rsplit_once("', ")) {
+    if let Some((payload, _loc)) =
+        after.strip_prefix('\'').and_then(|quoted| quoted.rsplit_once("', "))
+    {
         return Some(payload);
     }
     None
@@ -4246,7 +5235,12 @@ fn extract_panic_message(stderr: &str) -> Option<&str> {
 /// Computes the test's execution deadline crediting both previously accumulated command-thread
 /// stall time (`signals.stalled`) and host work already performed during this poll
 /// (`signals.host_nanos`). Ensures a long compilation turn never leaves `until` stale in the past.
-fn current_until(started_at: Duration, allowance: Duration, parked: Duration, signals: &Signals) -> Deadline {
+fn current_until(
+    started_at: Duration,
+    allowance: Duration,
+    parked: Duration,
+    signals: &Signals,
+) -> Deadline {
     let stalled = signals.stalled.get().saturating_add(signals.host_nanos.get().unwrap_or(0));
     Deadline::after(
         started_at,
@@ -4332,9 +5326,10 @@ fn flush_reply(
             }
             let since = *write_since.get_or_insert(now);
             if now.saturating_sub(since) >= WRITE_BOUND {
-                return Err(OneError::Loop(RunLoopError::Channel(
-                    ChannelError::WriteDeadline { sent: *reply_at, of: reply.len() },
-                )));
+                return Err(OneError::Loop(RunLoopError::Channel(ChannelError::WriteDeadline {
+                    sent: *reply_at,
+                    of: reply.len(),
+                })));
             }
             Ok(FlushOut::Pending)
         }
@@ -4351,7 +5346,13 @@ fn flush_reply(
 /// At most a pipeful from each stream per turn, so a writer that never stops cannot starve
 /// another child's first-call channel or deadline. Returns `true` if any pipe produced bytes
 /// or closed on this call.
-fn drain_pipes(clock: &impl Clock, pipes: &mut [Option<OutPipe>; 2], output: &mut Output, stderr: &mut StderrCapture<'_>, by: Deadline) -> Result<bool, OneError> {
+fn drain_pipes(
+    clock: &impl Clock,
+    pipes: &mut [Option<OutPipe>; 2],
+    output: &mut Output,
+    stderr: &mut StderrCapture<'_>,
+    by: Deadline,
+) -> Result<bool, OneError> {
     let mut chunk = [0u8; 16 * 1024];
     let mut active = false;
     for (stream, slot) in pipes.iter_mut().enumerate() {
@@ -4384,7 +5385,10 @@ fn drain_pipes(clock: &impl Clock, pipes: &mut [Option<OutPipe>; 2], output: &mu
 /// Whether a file is at `launcher` (an absolute path, own_process.rs `launcher_beside`):
 /// stat the launcher's path once per command.
 fn launcher_there(launcher: &str) -> Result<bool, OneError> {
-    let not_looked = |why: &dyn fmt::Display| OneError::LauncherNotLooked { launcher: Box::from(launcher), why: Box::from(std::fmt::format(core::format_args!("{why}")).as_str()) };
+    let not_looked = |why: &dyn fmt::Display| OneError::LauncherNotLooked {
+        launcher: Box::from(launcher),
+        why: Box::from(std::fmt::format(core::format_args!("{why}")).as_str()),
+    };
     let path = StdPath::new(launcher);
     if !path.is_absolute() || path.parent().is_none() {
         return Err(not_looked(&"the launcher path is not absolute"));
@@ -4413,7 +5417,12 @@ impl fmt::Display for JsonString<'_> {
 }
 
 /// Listing reads test rows in certificate inventory order without starting a launcher.
-pub(crate) fn list(suites: &[(Found<'_>, TestUnit<'_>)], config: LoopConfig<'_>, check_errors: u32, out: &mut dyn std::io::Write) -> Result<Status, DriveError> {
+pub(crate) fn list(
+    suites: &[(Found<'_>, TestUnit<'_>)],
+    config: LoopConfig<'_>,
+    check_errors: u32,
+    out: &mut dyn std::io::Write,
+) -> Result<Status, DriveError> {
     use blaze_run::report::Format;
     let plan = blaze_run::plan::Plan::new(config.plan).map_err(LoopError::from)?;
     let (mut tests, mut benches) = (0usize, 0usize);
@@ -4422,15 +5431,27 @@ pub(crate) fn list(suites: &[(Found<'_>, TestUnit<'_>)], config: LoopConfig<'_>,
         if record.len() == 0 {
             match config.style.format {
                 Format::Text => writeln!(out, "{}/{}: 0 tests", unit.package, unit.target),
-                Format::Json => writeln!(out, "{{\"event\":\"empty_suite\",\"package\":{},\"target\":{}}}", JsonString(unit.package), JsonString(unit.target)),
-            }.map_err(|_| DriveError::Print)?;
+                Format::Json => writeln!(
+                    out,
+                    "{{\"event\":\"empty_suite\",\"package\":{},\"target\":{}}}",
+                    JsonString(unit.package),
+                    JsonString(unit.target)
+                ),
+            }
+            .map_err(|_| DriveError::Print)?;
         }
         for at in 0..record.len() {
             let row = asked_with_id(record_row(record, at)?, TestId([0; 32]));
             if record.harnessed() && !plan.lets_through(&row) {
                 continue;
             }
-            let kind = if row.bench { benches += 1; "bench" } else { tests += 1; "test" };
+            let kind = if row.bench {
+                benches += 1;
+                "bench"
+            } else {
+                tests += 1;
+                "test"
+            };
             match config.style.format {
                 Format::Text => writeln!(out, "{}/{}/{}: {kind}", unit.package, unit.target, row.path),
                 Format::Json => writeln!(out, "{{\"event\":\"listed\",\"package\":{},\"target\":{},\"path\":{},\"kind\":\"{kind}\"}}", JsonString(unit.package), JsonString(unit.target), JsonString(row.path)),
@@ -4439,9 +5460,21 @@ pub(crate) fn list(suites: &[(Found<'_>, TestUnit<'_>)], config: LoopConfig<'_>,
     }
     match config.style.format {
         Format::Text => writeln!(out, "{tests} tests, {benches} benchmarks"),
-        Format::Json => writeln!(out, "{{\"event\":\"listed_summary\",\"tests\":{tests},\"benches\":{benches}}}"),
-    }.map_err(|_| DriveError::Print)?;
-    Ok(Status { execution: Default::default(), passed: 0, failed: 0, ignored: 0, not_run: 0, check_errors, matched_none: false })
+        Format::Json => writeln!(
+            out,
+            "{{\"event\":\"listed_summary\",\"tests\":{tests},\"benches\":{benches}}}"
+        ),
+    }
+    .map_err(|_| DriveError::Print)?;
+    Ok(Status {
+        execution: Default::default(),
+        passed: 0,
+        failed: 0,
+        ignored: 0,
+        not_run: 0,
+        check_errors,
+        matched_none: false,
+    })
 }
 
 pub(crate) struct Suite<'s, 'h> {
@@ -4500,8 +5533,14 @@ pub(crate) enum PackageRunError<'a> {
 impl fmt::Display for PackageRunError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PackageRunError::NotMember { krate } => write!(f, "crate `{krate}` is no workspace member's: its tests have no package root in the checkout to run in (test_drive.rs `package_run`)"),
-            PackageRunError::NoRoot { krate } => write!(f, "crate `{krate}`: the checkout's root has no absolute path as text, so its tests have no folder to run in (test_drive.rs `package_run`)"),
+            PackageRunError::NotMember { krate } => write!(
+                f,
+                "crate `{krate}` is no workspace member's: its tests have no package root in the checkout to run in (test_drive.rs `package_run`)"
+            ),
+            PackageRunError::NoRoot { krate } => write!(
+                f,
+                "crate `{krate}`: the checkout's root has no absolute path as text, so its tests have no folder to run in (test_drive.rs `package_run`)"
+            ),
             PackageRunError::Env(why) => write!(f, "{why} (test_drive.rs `package_run`)"),
         }
     }
@@ -4514,18 +5553,31 @@ pub(crate) struct PackageStorage<'a> {
 }
 
 /// The run place of a member crate in its checkout. The caller reads the root at the IO edge.
-pub(crate) fn package_run<'a>(checkout: Option<&'a str>, facts: blaze_scope::crate_env::EnvFacts<'a>, storage: &'a PackageStorage<'a>) -> Result<PackageRun<'a>, PackageRunError<'a>> {
+pub(crate) fn package_run<'a>(
+    checkout: Option<&'a str>,
+    facts: blaze_scope::crate_env::EnvFacts<'a>,
+    storage: &'a PackageStorage<'a>,
+) -> Result<PackageRun<'a>, PackageRunError<'a>> {
     let krate = facts.crate_name;
-    let blaze_scope::crate_env::SeenRoot::Member { dir: member } = facts.seen else { return Err(PackageRunError::NotMember { krate }) };
+    let blaze_scope::crate_env::SeenRoot::Member { dir: member } = facts.seen else {
+        return Err(PackageRunError::NotMember { krate });
+    };
     let Some(root) = checkout else { return Err(PackageRunError::NoRoot { krate }) };
     let checkout = root.trim_end_matches('/');
-    let dir = if member.is_empty() { checkout } else { storage.text.push_get(format!("{checkout}/{member}")) };
+    let dir = if member.is_empty() {
+        checkout
+    } else {
+        storage.text.push_get(format!("{checkout}/{member}"))
+    };
     let manifest = storage.text.push_get(format!("{dir}/Cargo.toml"));
     let env = blaze_scope::crate_env::CrateEnv::of(facts).map_err(PackageRunError::Env)?;
     let mut vars = vec![("CARGO_MANIFEST_DIR", dir), ("CARGO_MANIFEST_PATH", manifest)];
     // The package's own facts; a build script's `rustc-env` pairs are the compile's alone.
     for (name, value) in env.vars().filter(|(name, _)| name.starts_with("CARGO_PKG_")) {
-        vars.push((storage.text.push_get(name.to_owned()), storage.text.push_get(value.to_owned())));
+        vars.push((
+            storage.text.push_get(name.to_owned()),
+            storage.text.push_get(value.to_owned()),
+        ));
     }
     vars.sort_unstable_by(|a, b| a.0.cmp(b.0));
     Ok(PackageRun { dir, checkout, vars: storage.environments.push_get(vars) })
@@ -4549,21 +5601,38 @@ impl Refuse for Selected<'_, Option<EntryCheck<'_, '_>>> {
         let flat_idx = usize::try_from(flat).map_err(|_| OneError::NoRow { row: flat })?;
         let loc = self.rows.get(flat_idx).ok_or_else(|| OneError::NoRow { row: flat })?;
         let suite_idx = usize::try_from(loc.suite.0).map_err(|_| OneError::NoRow { row: flat })?;
-        let check = self.suites.get_mut(suite_idx).and_then(|suite| suite.as_mut()).ok_or_else(|| OneError::NoRow { row: flat })?;
+        let check = self
+            .suites
+            .get_mut(suite_idx)
+            .and_then(|suite| suite.as_mut())
+            .ok_or_else(|| OneError::NoRow { row: flat })?;
         check.refusal(loc.row)
     }
 }
 
 impl RunOne for Selected<'_, Option<Launched<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>>> {
-    async fn run(&self, flat: u32, budget: Nanos, output: &mut Output, signals: &Signals) -> Result<RunOutcome, OneError> {
+    async fn run(
+        &self,
+        flat: u32,
+        budget: Nanos,
+        output: &mut Output,
+        signals: &Signals,
+    ) -> Result<RunOutcome, OneError> {
         let flat_idx = usize::try_from(flat).map_err(|_| OneError::NoRow { row: flat })?;
         let loc = self.rows.get(flat_idx).ok_or_else(|| OneError::NoRow { row: flat })?;
         let suite_idx = usize::try_from(loc.suite.0).map_err(|_| OneError::NoRow { row: flat })?;
-        let launched = self.suites.get(suite_idx).and_then(|suite| suite.as_ref()).ok_or_else(|| OneError::NoRow { row: flat })?;
+        let launched = self
+            .suites
+            .get(suite_idx)
+            .and_then(|suite| suite.as_ref())
+            .ok_or_else(|| OneError::NoRow { row: flat })?;
         launched.run(loc.row, budget, output, signals).await
     }
 
-    fn pump_bins(&self, not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError)) -> Result<bool, OneError> {
+    fn pump_bins(
+        &self,
+        not_served: &mut dyn FnMut(u32, crate::test_bins::BinServeError),
+    ) -> Result<bool, OneError> {
         let Some(first) = self.suites.iter().find_map(|s| s.as_ref()) else { return Ok(false) };
         let Some(bins) = first.bins else { return Ok(false) };
         let mut bins = bins.borrow_mut();
@@ -4589,7 +5658,10 @@ impl RunOne for Selected<'_, Option<Launched<'_, '_, '_, '_, '_, '_, '_, '_, '_,
 
 /// Custom harnesses own their arguments. Standard harnesses can be ruled out before
 /// walking their crate closures or looking up their cache heads.
-pub(crate) fn suite_matches_plan(unit: TestUnit<'_>, plan: &blaze_run::plan::Config<'_>) -> Result<bool, DriveError> {
+pub(crate) fn suite_matches_plan(
+    unit: TestUnit<'_>,
+    plan: &blaze_run::plan::Config<'_>,
+) -> Result<bool, DriveError> {
     if !unit.tests.harnessed() {
         return Ok(true);
     }
@@ -4717,7 +5789,10 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
     config: LoopConfig<'a>,
     check_errors: u32,
     args: &[&str],
-    lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &'m blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     opts: crate::test_cache::OpenOpts<'a, '_>,
     now: &dyn Fn() -> Nanos,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
@@ -4730,7 +5805,9 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
     let heads = storage.heads.push_get(heads_vec);
     let postings = moved_postings(moved.as_slice(), postings_list.as_slice(), storage)
         .map_err(|error| LoopError::Postings { suite: SuiteId(u32::MAX), error })?;
-    let capacity = specs.iter().filter(|spec| spec.digests.is_some())
+    let capacity = specs
+        .iter()
+        .filter(|spec| spec.digests.is_some())
         .try_fold(0usize, |n, spec| n.checked_add(spec.unit.tests.len()))
         .ok_or_else(|| DriveError::TooManyRows { count: usize::MAX })?;
     let mut locations = Vec::with_capacity(capacity);
@@ -4744,20 +5821,20 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
         let unit = spec.unit;
         let tests = unit.tests;
         let Some(_digests) = spec.digests else {
-            let count = u32::try_from(tests.len()).map_err(|_| DriveError::TooManyRows { count: tests.len() })?;
+            let count = u32::try_from(tests.len())
+                .map_err(|_| DriveError::TooManyRows { count: tests.len() })?;
             filtered = filtered.checked_add(count).ok_or_else(|| DriveError::TooManyRows {
                 count: usize::try_from(filtered).unwrap_or(usize::MAX).saturating_add(tests.len()),
             })?;
             suite_meta.push(SuiteTuiMeta { total: 0 });
             continue;
         };
-        let suite_id = SuiteId(u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: specs.len() })?);
+        let suite_id = SuiteId(
+            u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: specs.len() })?,
+        );
         #[cfg(test)]
-        let effective_grants = if ignore_grants {
-            crate::test_cache::grants_digest(None)
-        } else {
-            spec.grants_digest
-        };
+        let effective_grants =
+            if ignore_grants { crate::test_cache::grants_digest(None) } else { spec.grants_digest };
         #[cfg(not(test))]
         let effective_grants = spec.grants_digest;
         let mut suite_selected = 0u32;
@@ -4765,22 +5842,31 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
             let raw = record_row(tests, at)?;
             // Custom harnesses receive the raw arguments themselves.
             if tests.harnessed() && !config.plan.matches_test(raw.path, raw.ignore.is_some()) {
-                filtered = filtered
-                    .checked_add(1)
-                    .ok_or_else(|| DriveError::TooManyRows { count: usize::try_from(u32::MAX).unwrap_or(usize::MAX).saturating_add(1) })?;
+                filtered = filtered.checked_add(1).ok_or_else(|| DriveError::TooManyRows {
+                    count: usize::try_from(u32::MAX).unwrap_or(usize::MAX).saturating_add(1),
+                })?;
                 continue;
             }
             let mut row = asked(unit, raw, &spec.builder, effective_grants, args, config.output);
             if specs.len() > 1 {
-                row.path = storage.paths.push_get(format!("{}/{}/{}", unit.package, unit.target, row.path));
+                row.path = storage
+                    .paths
+                    .push_get(format!("{}/{}/{}", unit.package, unit.target, row.path));
             }
             suite_selected = suite_selected.saturating_add(1);
             row_meta.push((row.test, suite_id, row.ignore.is_some(), row.bench));
             rows.push(row);
             owners.push(suite_id);
-            prior_not_kept.push(heads.get(index).and_then(|head| head.row(row.test))
-                .map_or(false, |prior| matches!(prior.kept.last, blaze_run::plan::Last::NotKept(_))));
-            locations.push(Location { suite: suite_id, row: u32::try_from(at).map_err(|_| DriveError::TooManyRows { count: tests.len() })? });
+            prior_not_kept.push(
+                heads.get(index).and_then(|head| head.row(row.test)).map_or(false, |prior| {
+                    matches!(prior.kept.last, blaze_run::plan::Last::NotKept(_))
+                }),
+            );
+            locations.push(Location {
+                suite: suite_id,
+                row: u32::try_from(at)
+                    .map_err(|_| DriveError::TooManyRows { count: tests.len() })?,
+            });
         }
         suite_meta.push(SuiteTuiMeta { total: suite_selected });
     }
@@ -4793,7 +5879,16 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
     let mut effects: Vec<Effect> = Vec::new();
     let mut pending_runs: Vec<Effect> = Vec::new();
     let mut looked_misses: Vec<TestId> = Vec::new();
-    machine.begin_inventory(rows, owners, heads, postings, moved.as_slice(), filtered, now(), &mut out_effects)?;
+    machine.begin_inventory(
+        rows,
+        owners,
+        heads,
+        postings,
+        moved.as_slice(),
+        filtered,
+        now(),
+        &mut out_effects,
+    )?;
     machine.step(Event::Checked { errors: check_errors }, now(), &mut out_effects)?;
     let mut steps_used = 0usize;
     let mut done = None;
@@ -4806,20 +5901,24 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
         for effect in effects.iter() {
             match *effect {
                 Effect::Open { suite } => return Err(DriveError::NoSuite { suite }),
-                Effect::Moved { .. } => return Err(DriveError::NoHead { effect: "the moved asks" }),
+                Effect::Moved { .. } => {
+                    return Err(DriveError::NoHead { effect: "the moved asks" });
+                }
                 Effect::Look { suite, test, row } => {
                     let found = look_test_pass(&machine, &cache, suite, test, row, print)?;
                     if !found {
-                        { looked_misses.push(test); }
+                        {
+                            looked_misses.push(test);
+                        }
                     }
                     machine.step(Event::Looked { test, found }, now(), &mut out_effects)?;
                 }
                 Effect::Run { suite, test, row, deadline } => {
                     pending_runs.push(Effect::Run { suite, test, row, deadline });
-                },
+                }
                 Effect::Kill { suite, test } => {
                     pending_runs.push(Effect::Kill { suite, test });
-                },
+                }
                 Effect::File { suite, test, address, slot, ref bytes, ref output } => {
                     if let Some(output) = output {
                         cache.put_pass_output(output.as_slice())?;
@@ -4828,7 +5927,9 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
                 }
                 Effect::Flaky { suite, finding } => cache.flaky(suite, finding.flaky.test)?,
                 Effect::WriteHead { suite, ref bytes } => cache.head(suite, bytes.as_slice())?,
-                Effect::WritePostings { suite, ref bytes } => cache.postings(suite, bytes.as_slice())?,
+                Effect::WritePostings { suite, ref bytes } => {
+                    cache.postings(suite, bytes.as_slice())?
+                }
                 Effect::Print { ref text } => print(text.as_slice())?,
                 Effect::Done { status } => done = Some(status),
             }
@@ -4875,7 +5976,8 @@ pub(crate) fn prepare_suites_with_opts<'a, 'm: 'a>(
                 None => true,
                 Some(row) => match row.kept.last {
                     blaze_run::plan::Last::Failed | blaze_run::plan::Last::NotKept(_) => true,
-                    blaze_run::plan::Last::Passed { .. } | blaze_run::plan::Last::Unsettled { .. } => {
+                    blaze_run::plan::Last::Passed { .. }
+                    | blaze_run::plan::Last::Unsettled { .. } => {
                         looked_misses.binary_search(&test_id).is_ok()
                     }
                 },
@@ -4906,7 +6008,10 @@ impl<'a, 'm> DirtySuites<'a, 'm> {
     /// every suite where [`Self::is_suite_dirty`] is `true`, `None` for clean cached suites),
     /// spawning code workers only when `CODES == Pooled` and more than one dirty test runs in
     /// parallel, then commits `TestCache`.
-    #[expect(clippy::too_many_arguments, reason = "the command supplies the dirty suites and specific runtime capabilities")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the command supplies the dirty suites and specific runtime capabilities"
+    )]
     pub(crate) fn run<'h, 'id: 'h>(
         mut self,
         out: &mut (dyn std::io::Write + Send),
@@ -4938,13 +6043,20 @@ impl<'a, 'm> DirtySuites<'a, 'm> {
         // The command's one make watch (rule 75: its clock started here, at the edge), handed to
         // every maker, the serial turns' and each code worker's (rule 16: a large or slow make's line).
         let make_watch = crate::run_parent::command_make_watch();
-        let available = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
-        let want_workers = desired_code_workers(TestHost::THIS.has_runner(), available, self.pending_runs.len(), bins.len());
+        let available = std::thread::available_parallelism()
+            .map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
+        let want_workers = desired_code_workers(
+            TestHost::THIS.has_runner(),
+            available,
+            self.pending_runs.len(),
+            bins.len(),
+        );
         let total_fronts = suites.len().saturating_add(bins.len());
-        let snapshot = crate::store::StoreSnapshot::from_lent(lent).map_err(DriveError::PolyCodeSnapshot)?;
+        let snapshot =
+            crate::store::StoreSnapshot::from_lent(lent).map_err(DriveError::PolyCodeSnapshot)?;
         let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot);
-        let mut fronts: Vec<SuiteFront> = {  Vec::with_capacity(total_fronts) };
-        { 
+        let mut fronts: Vec<SuiteFront> = { Vec::with_capacity(total_fronts) };
+        {
             fronts.extend((0..total_fronts).map(|_| {
                 SuiteFront::new(self.backing_heads.clone(), Some(backing_poly_code.clone()))
             }));
@@ -4953,20 +6065,83 @@ impl<'a, 'm> DirtySuites<'a, 'm> {
         let status = match CODES {
             Codes::Pooled if want_workers > 1 && available > 1 => {
                 let sync_typed = typed.sync_over(*ids);
-                pooled(&err, suites, bins, fronts.as_slice(), sync_typed, want_workers, root, procs, make_watch, |pool, bin_suite_base, bin_child_base, prefetch_child_base, prefetch_slots| {
-                    run_dirty(
-                        &err, suites, fronts.as_slice(), backing_heads, bins, ids, typed, certificate, config, args, grants_wire, lent,
-                        watch, make_watch, Some((pool, bin_suite_base, bin_child_base, prefetch_child_base, prefetch_slots)), &mut self.machine, self.pending_runs,
-                        self.steps_left, self.most, &self.locations, &self.prior_not_kept, &self.suite_meta, self.nocapture, self.explicit_process_mode, &mut self.cache, &mut print,
-                    )
-                })
+                pooled(
+                    &err,
+                    suites,
+                    bins,
+                    fronts.as_slice(),
+                    sync_typed,
+                    want_workers,
+                    root,
+                    procs,
+                    make_watch,
+                    |pool, bin_suite_base, bin_child_base, prefetch_child_base, prefetch_slots| {
+                        run_dirty(
+                            &err,
+                            suites,
+                            fronts.as_slice(),
+                            backing_heads,
+                            bins,
+                            ids,
+                            typed,
+                            certificate,
+                            config,
+                            args,
+                            grants_wire,
+                            lent,
+                            watch,
+                            make_watch,
+                            Some((
+                                pool,
+                                bin_suite_base,
+                                bin_child_base,
+                                prefetch_child_base,
+                                prefetch_slots,
+                            )),
+                            &mut self.machine,
+                            self.pending_runs,
+                            self.steps_left,
+                            self.most,
+                            &self.locations,
+                            &self.prior_not_kept,
+                            &self.suite_meta,
+                            self.nocapture,
+                            self.explicit_process_mode,
+                            &mut self.cache,
+                            &mut print,
+                        )
+                    },
+                )
             }
             Codes::Serial | Codes::Pooled => {
                 let no_pool: Option<TestPool<'_, '_, '_>> = None;
                 run_dirty(
-                    &err, suites, fronts.as_slice(), backing_heads, bins, ids, typed, certificate, config, args, grants_wire, lent,
-                    watch, make_watch, no_pool, &mut self.machine, self.pending_runs,
-                    self.steps_left, self.most, &self.locations, &self.prior_not_kept, &self.suite_meta, self.nocapture, self.explicit_process_mode, &mut self.cache, &mut print,
+                    &err,
+                    suites,
+                    fronts.as_slice(),
+                    backing_heads,
+                    bins,
+                    ids,
+                    typed,
+                    certificate,
+                    config,
+                    args,
+                    grants_wire,
+                    lent,
+                    watch,
+                    make_watch,
+                    no_pool,
+                    &mut self.machine,
+                    self.pending_runs,
+                    self.steps_left,
+                    self.most,
+                    &self.locations,
+                    &self.prior_not_kept,
+                    &self.suite_meta,
+                    self.nocapture,
+                    self.explicit_process_mode,
+                    &mut self.cache,
+                    &mut print,
                 )
             }
         }?;
@@ -4979,7 +6154,10 @@ impl<'a, 'm> DirtySuites<'a, 'm> {
 /// workers via [`CodePool::start_multi_suite`] (sharing one [`MultiSuitePool`] across both test
 /// suites and `CARGO_BIN_EXE_*` helper binaries), runs `run`, then shuts down the pool and joins
 /// the scope within [`END_WAIT`].
-#[expect(clippy::too_many_arguments, reason = "the command supplies the suites, helper binaries, workers' inputs, and the run")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the command supplies the suites, helper binaries, workers' inputs, and the run"
+)]
 fn pooled<'h, 'id: 'h, 'p>(
     err: &Mutex<&mut (dyn std::io::Write + Send)>,
     suites: &[Option<Suite<'_, 'h>>],
@@ -4993,19 +6171,23 @@ fn pooled<'h, 'id: 'h, 'p>(
     run: impl FnOnce(&MultiSuitePool<'_, 'p>, u32, usize, usize, usize) -> Result<Status, DriveError>,
 ) -> Result<Status, DriveError> {
     let hash_seed = 0;
-    let have = std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
+    let have = std::thread::available_parallelism()
+        .map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX));
     let avail = usize::try_from(have.saturating_sub(1)).unwrap_or(0);
-    let Some(most) = core::num::NonZeroUsize::new(avail.min(want_workers).min(MAX_CODE_WORKERS)) else {
+    let Some(most) = core::num::NonZeroUsize::new(avail.min(want_workers).min(MAX_CODE_WORKERS))
+    else {
         return Err(DriveError::NoCodeWorkers { have });
     };
-    let bin_suite_base = u32::try_from(suites.len()).map_err(|_| DriveError::TooManyRows { count: suites.len() })?;
+    let bin_suite_base =
+        u32::try_from(suites.len()).map_err(|_| DriveError::TooManyRows { count: suites.len() })?;
     let total_suites = suites.len().saturating_add(bins.len());
-    let _ = u32::try_from(total_suites).map_err(|_| DriveError::TooManyRows { count: total_suites })?;
+    let _ =
+        u32::try_from(total_suites).map_err(|_| DriveError::TooManyRows { count: total_suites })?;
 
-    let mut sides: Vec<Option<SuiteSource<'_>>> = {  Vec::with_capacity(total_suites) };
+    let mut sides: Vec<Option<SuiteSource<'_>>> = { Vec::with_capacity(total_suites) };
     for (index, suite) in suites.iter().enumerate() {
         let front = fronts.get(index);
-        { 
+        {
             sides.push(suite.as_ref().zip(front).map(|(suite, front)| SuiteSource {
                 crates: suite.crates,
                 builder: suite.builder,
@@ -5017,7 +6199,7 @@ fn pooled<'h, 'id: 'h, 'p>(
     }
     for (idx, bin) in bins.iter().enumerate() {
         let front = fronts.get(suites.len().saturating_add(idx));
-        { 
+        {
             sides.push(front.map(|front| SuiteSource {
                 crates: bin.crates,
                 builder: bin.builder,
@@ -5027,11 +6209,13 @@ fn pooled<'h, 'id: 'h, 'p>(
             }));
         }
     }
-    let test_children: usize = suites.iter().map(|suite| suite.as_ref().map_or(0, |suite| suite.unit.tests.len())).sum();
+    let test_children: usize =
+        suites.iter().map(|suite| suite.as_ref().map_or(0, |suite| suite.unit.tests.len())).sum();
     let bin_children: usize = if bins.is_empty() { 0 } else { crate::test_bins::MAX_CONNS };
     let prefetch_child_base = test_children.saturating_add(bin_children);
     let prefetch_slots = most.get().saturating_sub(1);
-    let total_children = prefetch_child_base.checked_add(prefetch_slots)
+    let total_children = prefetch_child_base
+        .checked_add(prefetch_slots)
         .ok_or_else(|| DriveError::TooManyRows { count: prefetch_child_base })?;
     let mut config = MultiSuiteConfig::new(total_children, most.get(), hash_seed);
     config.code_wait = CODE_WAIT;
@@ -5068,19 +6252,22 @@ fn pooled<'h, 'id: 'h, 'p>(
     };
     // Keep the original error (especially Interrupted, which controls the exit
     // status) and report every additional failure at its own shutdown step.
-    let finish = |result: Result<Status, DriveError>, step: &str, close: Result<(), DriveError>| {
-        match (result, close) {
+    let finish =
+        |result: Result<Status, DriveError>, step: &str, close: Result<(), DriveError>| match (
+            result, close,
+        ) {
             (result, Ok(())) => result,
             (Ok(_), Err(error)) => Err(error),
             (Err(primary), Err(error)) => {
-                if let Err(write_error) = err_line(err, format_args!("additional failure while {step}: {error}")) {
+                if let Err(write_error) =
+                    err_line(err, format_args!("additional failure while {step}: {error}"))
+                {
                     drop(write_error);
                 }
                 drop(error);
                 Err(primary)
             }
-        }
-    };
+        };
     let result = finish(result, "joining code workers", workers);
     finish(result, "closing the code relay", relay)
 }
@@ -5099,14 +6286,22 @@ fn load_suite_verified_once(
     if !TestHost::THIS.has_runner() {
         return Ok(());
     }
-    let loc = usize::try_from(flat).ok().and_then(|i| locations.get(i)).ok_or_else(|| DriveError::One(OneError::NoRow { row: flat }))?;
-    let suite_idx = usize::try_from(loc.suite.0).map_err(|_| DriveError::NoSuite { suite: loc.suite })?;
+    let loc = usize::try_from(flat)
+        .ok()
+        .and_then(|i| locations.get(i))
+        .ok_or_else(|| DriveError::One(OneError::NoRow { row: flat }))?;
+    let suite_idx =
+        usize::try_from(loc.suite.0).map_err(|_| DriveError::NoSuite { suite: loc.suite })?;
     let done = loaded.get_mut(suite_idx).ok_or_else(|| DriveError::NoSuite { suite: loc.suite })?;
     if *done {
         return Ok(());
     }
     *done = true;
-    let Some(sc) = suite_caches.get(suite_idx).ok_or_else(|| DriveError::NoSuite { suite: loc.suite })? else { return Ok(()) };
+    let Some(sc) =
+        suite_caches.get(suite_idx).ok_or_else(|| DriveError::NoSuite { suite: loc.suite })?
+    else {
+        return Ok(());
+    };
     let mut sc = sc.borrow_mut();
     let (closed_set, ws_set) = sc.verified_sets_mut();
     active_cache.load_verified(loc.suite, closed_set, ws_set)?;
@@ -5117,7 +6312,10 @@ fn load_suite_verified_once(
 /// process blaze could not serve (`failed`), the binary server's own failure (`unowned`), or
 /// the turn that held the command thread past a silence (`longest`). `Ok(true)` when a test's
 /// or the server's failure was said: the command's error is then [`DriveError::OneStopped`].
-#[expect(clippy::too_many_arguments, reason = "the stop's three causes and what names a row are each the run's own")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the stop's three causes and what names a row are each the run's own"
+)]
 fn say_stopped(
     err: &Mutex<&mut (dyn std::io::Write + Send)>,
     status: &Result<Status, DriveError>,
@@ -5131,24 +6329,46 @@ fn say_stopped(
     if let (Err(DriveError::Run(_)), Some((row, failed))) = (status, failed) {
         let row_idx = usize::try_from(*row).map_err(|_| one(OneError::NoRow { row: *row }))?;
         let location = locations.get(row_idx).ok_or_else(|| one(OneError::NoRow { row: *row }))?;
-        let suite_idx = usize::try_from(location.suite.0).map_err(|_| DriveError::NoSuite { suite: location.suite })?;
-        let unit = suites.get(suite_idx).and_then(|suite| suite.as_ref()).ok_or_else(|| DriveError::NoSuite { suite: location.suite })?.unit;
+        let suite_idx = usize::try_from(location.suite.0)
+            .map_err(|_| DriveError::NoSuite { suite: location.suite })?;
+        let unit = suites
+            .get(suite_idx)
+            .and_then(|suite| suite.as_ref())
+            .ok_or_else(|| DriveError::NoSuite { suite: location.suite })?
+            .unit;
         let tests = unit.tests;
-        let loc_row = usize::try_from(location.row).map_err(|_| one(OneError::NoRow { row: location.row }))?;
+        let loc_row = usize::try_from(location.row)
+            .map_err(|_| one(OneError::NoRow { row: location.row }))?;
         let path = record_row(tests, loc_row)?.path;
-        err_line(err, format_args!("blaze test: the test `{}/{}/{path}` could not be run: {failed}", unit.package, unit.target)).map_err(|_| DriveError::Print)?;
+        err_line(
+            err,
+            format_args!(
+                "blaze test: the test `{}/{}/{path}` could not be run: {failed}",
+                unit.package, unit.target
+            ),
+        )
+        .map_err(|_| DriveError::Print)?;
         return Ok(true);
     }
     if let (Err(DriveError::Run(_)), Some(failed)) = (status, unowned) {
-        err_line(err, format_args!("blaze test: workspace binary server failed: {failed}")).map_err(|_| DriveError::Print)?;
+        err_line(err, format_args!("blaze test: workspace binary server failed: {failed}"))
+            .map_err(|_| DriveError::Print)?;
         return Ok(true);
     }
     if let (Err(DriveError::Run(RunError::ZygoteSilent { .. })), Some(turn)) = (status, longest) {
-        let row_idx = usize::try_from(turn.row).map_err(|_| one(OneError::NoRow { row: turn.row }))?;
-        let location = locations.get(row_idx).ok_or_else(|| one(OneError::NoRow { row: turn.row }))?;
-        let suite_idx = usize::try_from(location.suite.0).map_err(|_| DriveError::NoSuite { suite: location.suite })?;
-        let unit = suites.get(suite_idx).and_then(|suite| suite.as_ref()).ok_or_else(|| DriveError::NoSuite { suite: location.suite })?.unit;
-        let loc_row = usize::try_from(location.row).map_err(|_| one(OneError::NoRow { row: location.row }))?;
+        let row_idx =
+            usize::try_from(turn.row).map_err(|_| one(OneError::NoRow { row: turn.row }))?;
+        let location =
+            locations.get(row_idx).ok_or_else(|| one(OneError::NoRow { row: turn.row }))?;
+        let suite_idx = usize::try_from(location.suite.0)
+            .map_err(|_| DriveError::NoSuite { suite: location.suite })?;
+        let unit = suites
+            .get(suite_idx)
+            .and_then(|suite| suite.as_ref())
+            .ok_or_else(|| DriveError::NoSuite { suite: location.suite })?
+            .unit;
+        let loc_row = usize::try_from(location.row)
+            .map_err(|_| one(OneError::NoRow { row: location.row }))?;
         let path = record_row(unit.tests, loc_row)?.path;
         err_line(err, format_args!(
             "blaze test: the command thread, which serves every test's process, was held {}.{} s in one turn of `{}/{}/{path}` (row {}): {}; while a turn runs no test is answered (test_drive.rs `OneEach`)",
@@ -5162,7 +6382,12 @@ fn say_stopped(
 /// [`DriveError::OneStopped`] holding it when [`say_stopped`] named the test. What failed after
 /// the stop (saying it, its summary, saving the verified binary pairs) is ignored by name
 /// ([`Ignore::AfterStop`]), never returned in the stop's place.
-fn stopped(stop: DriveError, said: Result<bool, DriveError>, summed: Result<(), DriveError>, bin_saved: Result<(), DriveError>) -> DriveError {
+fn stopped(
+    stop: DriveError,
+    said: Result<bool, DriveError>,
+    summed: Result<(), DriveError>,
+    bin_saved: Result<(), DriveError>,
+) -> DriveError {
     let one_stopped = match said {
         Ok(one_stopped) => one_stopped,
         Err(why) => {
@@ -5186,7 +6411,11 @@ fn stopped(stop: DriveError, said: Result<bool, DriveError>, summed: Result<(), 
 /// saying a stop, its summary, saving the verified binary pairs, in that order. A later one is
 /// ignored by name ([`Ignore::SecondClose`]), never written over the first (a `?` on each
 /// dropped the later ones).
-fn first_close(said: Result<bool, DriveError>, summed: Result<(), DriveError>, bin_saved: Result<(), DriveError>) -> Result<(), DriveError> {
+fn first_close(
+    said: Result<bool, DriveError>,
+    summed: Result<(), DriveError>,
+    bin_saved: Result<(), DriveError>,
+) -> Result<(), DriveError> {
     let mut first: Option<DriveError> = None;
     if let Err(why) = said {
         first = Some(why);
@@ -5222,7 +6451,6 @@ struct LiveRowSfiProbe<'r, 's, 'h> {
     prior_not_kept: &'r [bool],
     nocapture: bool,
     explicit_process_mode: bool,
-
 }
 
 impl LiveRowSfiProbe<'_, '_, '_> {
@@ -5256,7 +6484,8 @@ impl crate::jit_test_runner::RowSfiProbe for LiveRowSfiProbe<'_, '_, '_> {
         let Some(suite) = self.suites.get(suite_idx).and_then(|s| s.as_ref()) else {
             return IsolationRoute::IsolatedProcess(IsolatedReason::RequiresLauncherRuntime);
         };
-        let Ok(Some(row)) = suite.unit.tests.row(usize::try_from(loc.row).unwrap_or(usize::MAX)) else {
+        let Ok(Some(row)) = suite.unit.tests.row(usize::try_from(loc.row).unwrap_or(usize::MAX))
+        else {
             return IsolationRoute::IsolatedProcess(IsolatedReason::RequiresLauncherRuntime);
         };
         // SFI only reports an unwind. Message expectations require the launcher payload.
@@ -5264,7 +6493,8 @@ impl crate::jit_test_runner::RowSfiProbe for LiveRowSfiProbe<'_, '_, '_> {
             return IsolationRoute::IsolatedProcess(IsolatedReason::RequiresLauncherRuntime);
         }
         let eager_native = suite.native.ok().flatten().map_or(false, |send| {
-            send.load_mode == crate::engine_native::NativeLoadMode::Eager || !suite.unit.tests.harnessed()
+            send.load_mode == crate::engine_native::NativeLoadMode::Eager
+                || !suite.unit.tests.harnessed()
         });
         // A prior refusal of any kind requires the launcher to retrace or restore an image.
         let prior = self.prior_not_kept.get(index).copied().unwrap_or(true);
@@ -5281,8 +6511,7 @@ impl crate::jit_test_runner::RowSfiProbe for LiveRowSfiProbe<'_, '_, '_> {
             explicit_process_mode: self.explicit_process_mode,
         };
         classify_test_isolation(&input, || {
-            self.with_pure_root(loc, |bytes| verify_sfi_test_record(bytes).is_ok())
-                .unwrap_or(false)
+            self.with_pure_root(loc, |bytes| verify_sfi_test_record(bytes).is_ok()).unwrap_or(false)
         })
     }
 
@@ -5292,38 +6521,61 @@ impl crate::jit_test_runner::RowSfiProbe for LiveRowSfiProbe<'_, '_, '_> {
         budget: Nanos,
     ) -> Option<crate::jit_test_runner::TestExecOutcome> {
         let loc = usize::try_from(flat).ok().and_then(|idx| self.locations.get(idx)).copied()?;
-        self.with_pure_root(loc, |bytes| crate::jit_test_runner::execute_sfi_code_record(bytes, budget))
+        self.with_pure_root(loc, |bytes| {
+            crate::jit_test_runner::execute_sfi_code_record(bytes, budget)
+        })
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "the command supplies the dirty test loop, records, and specific runtime capabilities")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the command supplies the dirty test loop, records, and specific runtime capabilities"
+)]
 fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     err: &Mutex<&mut (dyn std::io::Write + Send)>,
     suites: &[Option<Suite<'_, 'h>>],
     fronts: &[SuiteFront],
     backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
-    bins: &[crate::test_bins::BinSuite<'a, 'h>], ids: &ReadableRunIds<'id>, typed: crate::engine_body_record::TypedFrom<'h>, certificate: crate::start_list::Certificate, config: LoopConfig<'r>,
-    args: &[&str], grants_wire: Option<&str>, lent: &CommandLent, watch: &dyn Watch, make_watch: blaze_ladder::run::make_one::MakeWatch<'static>,
-    pool: Option<TestPool<'p, 's, 'n>>, machine: &mut TestLoop<'a, 'r>, pending_runs: Vec<Effect>,
-    steps_left: usize, most: usize, locations: &[Location], prior_not_kept: &[bool], suite_meta: &[SuiteTuiMeta], nocapture: bool, explicit_process_mode: bool, cache: &mut crate::test_cache::TestCache<'a, 'm>,
+    bins: &[crate::test_bins::BinSuite<'a, 'h>],
+    ids: &ReadableRunIds<'id>,
+    typed: crate::engine_body_record::TypedFrom<'h>,
+    certificate: crate::start_list::Certificate,
+    config: LoopConfig<'r>,
+    args: &[&str],
+    grants_wire: Option<&str>,
+    lent: &CommandLent,
+    watch: &dyn Watch,
+    make_watch: blaze_ladder::run::make_one::MakeWatch<'static>,
+    pool: Option<TestPool<'p, 's, 'n>>,
+    machine: &mut TestLoop<'a, 'r>,
+    pending_runs: Vec<Effect>,
+    steps_left: usize,
+    most: usize,
+    locations: &[Location],
+    prior_not_kept: &[bool],
+    suite_meta: &[SuiteTuiMeta],
+    nocapture: bool,
+    explicit_process_mode: bool,
+    cache: &mut crate::test_cache::TestCache<'a, 'm>,
     print: &mut dyn FnMut(&[u8]) -> Result<(), DriveError>,
 ) -> Result<Status, DriveError> {
-
     let one = DriveError::One;
     // 1. The records folder and this command's test folder, under the canonical home root
     // (`$BLAZE_HOME` overriding `$HOME/.blaze`, rule 75: read here, at the edge). Per-suite
     // subfolders are created lazily on first run.
     let blaze_home = std::env::var(blaze_paths::env_vars::BLAZE_HOME).ok();
     let user_home = std::env::var(blaze_paths::env_vars::HOME).ok();
-    let home_root = crate::store::HomeRoot::resolve(
-        blaze_home.as_deref(),
-        user_home.as_deref(),
-    )
-    .ok_or_else(|| one(OneError::NoHome))?;
+    let home_root = crate::store::HomeRoot::resolve(blaze_home.as_deref(), user_home.as_deref())
+        .ok_or_else(|| one(OneError::NoHome))?;
     let temps = home_root.open_subpath(TEMPS).map_err(|why| one(OneError::Temp(why)))?;
-    let mine = tempfile::Builder::new().prefix("blaze-").tempdir_in(&temps).map_err(|why| one(OneError::Temp(why)))?;
+    let mine = tempfile::Builder::new()
+        .prefix("blaze-")
+        .tempdir_in(&temps)
+        .map_err(|why| one(OneError::Temp(why)))?;
     let store = home_root.format_subpath(RECORDS).map_err(|why| one(OneError::Home(why)))?;
-    let extents = home_root.format_subpath(blaze_paths::home::EXTENTS).map_err(|why| one(OneError::Home(why)))?;
+    let extents = home_root
+        .format_subpath(blaze_paths::home::EXTENTS)
+        .map_err(|why| one(OneError::Home(why)))?;
     let boot = TestBoot {
         certificate,
         home: home_root,
@@ -5334,21 +6586,39 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     };
     // 2. The launcher beside this binary, the spawner, the command's environment.
     let exe = std::env::current_exe().map_err(|why| one(OneError::Exe(why)))?;
-    let exe_text = exe.to_str().ok_or_else(|| one(OneError::Format { why: "current executable path is not UTF-8".into() }))?;
-    let launcher = crate::own_process::launcher_beside(exe_text).map_err(|why| one(OneError::Launcher(why)))?;
-    if crate::test_run::Host::THIS.has_runner() && !launcher_there(launcher.as_str()).map_err(one)? {
-        return Err(one(OneError::NoLauncher { launcher: Box::from(launcher.as_str()), exe: Box::from(exe_text) }));
+    let exe_text = exe.to_str().ok_or_else(|| {
+        one(OneError::Format { why: "current executable path is not UTF-8".into() })
+    })?;
+    let launcher = crate::own_process::launcher_beside(exe_text)
+        .map_err(|why| one(OneError::Launcher(why)))?;
+    if crate::test_run::Host::THIS.has_runner()
+        && !launcher_there(launcher.as_str()).map_err(one)?
+    {
+        return Err(one(OneError::NoLauncher {
+            launcher: Box::from(launcher.as_str()),
+            exe: Box::from(exe_text),
+        }));
     }
     let command_env: std::vec::Vec<_> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .collect();
     let mut vars = Vec::new();
-    vars.extend(command_env.iter().filter(|(key, _)| key != crate::grant_spec::VAR)
-        .map(|(key, value)| (key.as_str(), value.as_str())));
+    vars.extend(
+        command_env
+            .iter()
+            .filter(|(key, _)| key != crate::grant_spec::VAR)
+            .map(|(key, value)| (key.as_str(), value.as_str())),
+    );
     if let Some(wire) = grants_wire {
         vars.push((crate::grant_spec::VAR, wire));
     }
-    let sock_nonce = u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()).unwrap_or(0)
+    let sock_nonce = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+    )
+    .unwrap_or(0)
         ^ (u64::from(std::process::id()).rotate_left(32));
     let bin_fronts = fronts.get(suites.len()..).unwrap_or(&[]);
     let bin_pool = pool.map(|(pool, suite_base, child_base, ..)| crate::test_bins::BinPool {
@@ -5362,7 +6632,9 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
                 home_root,
                 sock_nonce,
                 launcher.as_str(),
-                store.to_str().ok_or_else(|| one(OneError::Format { why: "store path is not UTF-8".into() }))?,
+                store.to_str().ok_or_else(|| {
+                    one(OneError::Format { why: "store path is not UTF-8".into() })
+                })?,
                 bins,
                 bin_fronts,
                 bin_pool,
@@ -5390,8 +6662,10 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     // 3. Lazy per-suite `SuiteCache` shells (`load_verified` deferred until a suite runs a test),
     // allocated ONLY for dirty suites.
     let mut child_base = 0usize;
-    let entered_sink: RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>> = RefCell::new(Vec::new());
-    let read_sink: RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>> = RefCell::new(Vec::new());
+    let entered_sink: RefCell<Vec<(SuiteId, crate::test_cache::EnteredFn)>> =
+        RefCell::new(Vec::new());
+    let read_sink: RefCell<Vec<(SuiteId, crate::test_cache::RecordedRead)>> =
+        RefCell::new(Vec::new());
     let mut suite_caches = { Vec::with_capacity(suites.len()) };
     let mut roots_caches = { Vec::with_capacity(suites.len()) };
     let share_front = pool.is_some() || backing_heads.is_some();
@@ -5399,7 +6673,8 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
         match suite {
             Some(suite) => {
                 let sf = share_front.then(|| fronts.get(index).map(SuiteFront::handle)).flatten();
-                let sc = suite_cache::SuiteCache::new(suite.names, suite.builder, typed, make_watch, sf);
+                let sc =
+                    suite_cache::SuiteCache::new(suite.names, suite.builder, typed, make_watch, sf);
                 suite_caches.push(Some(RefCell::new(sc)));
                 roots_caches.push(Some(RefCell::new(RootsCache::new())));
             }
@@ -5409,13 +6684,17 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
             }
         }
     }
-    let prefetch = Cell::new(pool.filter(|&(_, _, _, _, slots)| slots != 0).map(|(code, _, _, base, slots)| SuitePrefetch::new(
-        code, base, slots, suite_caches.as_slice(), lent
-    )));
+    let prefetch = Cell::new(pool.filter(|&(_, _, _, _, slots)| slots != 0).map(
+        |(code, _, _, base, slots)| {
+            SuitePrefetch::new(code, base, slots, suite_caches.as_slice(), lent)
+        },
+    ));
     let mut launches = { Vec::with_capacity(suites.len()) };
     let mut checks = { Vec::with_capacity(suites.len()) };
     let pool_clock = PoolClock::new();
-    for (index, ((suite, suite_cache), roots_cache)) in suites.iter().zip(suite_caches.iter()).zip(roots_caches.iter()).enumerate() {
+    for (index, ((suite, suite_cache), roots_cache)) in
+        suites.iter().zip(suite_caches.iter()).zip(roots_caches.iter()).enumerate()
+    {
         let Some(suite) = suite else {
             launches.push(None);
             checks.push(None);
@@ -5423,7 +6702,9 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
         };
         let unit = suite.unit;
         let tests = unit.tests;
-        let suite_id = SuiteId(u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: suites.len() })?);
+        let suite_id = SuiteId(
+            u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: suites.len() })?,
+        );
         let Some((dir, temp)) = dirs.get(index).and_then(|entry| entry.as_ref()) else {
             return Err(DriveError::NoSuite { suite: suite_id });
         };
@@ -5434,13 +6715,28 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
             return Err(DriveError::NoSuite { suite: suite_id });
         };
         launches.push(Some(Launched {
-            err, package: unit.package, target: unit.target,
-            clock: pool_clock, launcher: launcher.as_str(),
-            store: store.to_str().ok_or_else(|| DriveError::One(OneError::Format { why: "store path is not UTF-8".into() }))?,
-            temps: dir, temp: temp.as_str(), env: vars.as_slice(), place: suite.place, tests, names: suite.names, ids,
-            builder: suite.builder, lent, watch,
+            err,
+            package: unit.package,
+            target: unit.target,
+            clock: pool_clock,
+            launcher: launcher.as_str(),
+            store: store.to_str().ok_or_else(|| {
+                DriveError::One(OneError::Format { why: "store path is not UTF-8".into() })
+            })?,
+            temps: dir,
+            temp: temp.as_str(),
+            env: vars.as_slice(),
+            place: suite.place,
+            tests,
+            names: suite.names,
+            ids,
+            builder: suite.builder,
+            lent,
+            watch,
             boot: &boot,
-            suite_cert: cache.suite_cert(suite_id).ok_or_else(|| DriveError::NoSuite { suite: suite_id })?,
+            suite_cert: cache
+                .suite_cert(suite_id)
+                .ok_or_else(|| DriveError::NoSuite { suite: suite_id })?,
             args: if tests.harnessed() { &[] } else { args },
             native: suite.native.ok().flatten(),
             codes: pool.map(|(p, ..)| p),
@@ -5468,7 +6764,7 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     let mut refuse = Selected { suites: checks.as_mut_slice(), rows: locations };
     let signals = Signals::default();
     signals.arm();
-    let one_each = OneEach::new(&launched, &signals, now, )?;
+    let one_each = OneEach::new(&launched, &signals, now)?;
     let sfi_probe = LiveRowSfiProbe {
         suites,
         suite_caches: suite_caches.as_slice(),
@@ -5487,7 +6783,13 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
         loaded
     };
     let mut on_run = |flat: u32, active_cache: &mut crate::test_cache::TestCache<'a, 'm>| {
-        load_suite_verified_once(flat, active_cache, locations, verified_loaded.as_mut_slice(), suite_caches.as_slice())
+        load_suite_verified_once(
+            flat,
+            active_cache,
+            locations,
+            verified_loaded.as_mut_slice(),
+            suite_caches.as_slice(),
+        )
     };
     let mut tui_bridge = if watch.paths()
         && config.style.format == blaze_run::report::Format::Text
@@ -5518,14 +6820,28 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     // returned in the run's place (a `?` here dropped `status`, the run's own error).
     let hybrid_stats = runner.zygotes().stats();
     let pool = runner.zygotes().inner();
-    let said = say_stopped(err, &status, pool.failed.as_ref(), pool.failed_unowned.as_ref(), pool.longest, locations, suites);
+    let said = say_stopped(
+        err,
+        &status,
+        pool.failed.as_ref(),
+        pool.failed_unowned.as_ref(),
+        pool.longest,
+        locations,
+        suites,
+    );
     // A stop still ends in a summary: the outcomes so far, counted and grouped, just above
     // the command's own error line; a summary that cannot be written is said.
     let summed = match &status {
         Ok(_) => Ok(()),
         Err(_) => match machine.stopped_summary() {
             Ok(text) => print(text.as_slice()),
-            Err(why) => err_line(err, format_args!("blaze test: the summary of the outcomes so far could not be written: {why}")).map_err(|_| DriveError::Print),
+            Err(why) => err_line(
+                err,
+                format_args!(
+                    "blaze test: the summary of the outcomes so far could not be written: {why}"
+                ),
+            )
+            .map_err(|_| DriveError::Print),
         },
     };
     // Persist verified binary stub pairs (`BZTV`) before dropping `bin_server` so even a failed
@@ -5533,13 +6849,15 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     let bin_saved = match bin_server.as_ref() {
         Some(server) => server.borrow().save_verified(lent, &certificate),
         None => Ok(()),
-    }.and_then(|()| {
+    }
+    .and_then(|()| {
         for root in boot.roots.borrow().iter() {
-            crate::store::roots::keep_warm_boot_image(lent, &root.root_id, &root.keys)
-                .map_err(|why| DriveError::CacheStore {
+            crate::store::roots::keep_warm_boot_image(lent, &root.root_id, &root.keys).map_err(
+                |why| DriveError::CacheStore {
                     what: "pinning test BZEX01 warm boot image and walk frontier",
                     why: crate::test_cache::CacheError::Root(why),
-                })?;
+                },
+            )?;
         }
         Ok(())
     });
@@ -5573,9 +6891,15 @@ fn run_dirty<'a, 'r, 'm, 'h, 'id: 'h, 'p, 's, 'n>(
     for (index, sc) in suite_caches.iter().enumerate() {
         let Some(sc) = sc.as_ref() else { continue };
         let sc = sc.borrow();
-        let suite_id = SuiteId(u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: suites.len() })?);
+        let suite_id = SuiteId(
+            u32::try_from(index).map_err(|_| DriveError::TooManyRows { count: suites.len() })?,
+        );
         if sc.verified_dirty() {
-            cache.record_verified(suite_id, sc.verified_closed_pairs(), sc.verified_workspace_pairs());
+            cache.record_verified(
+                suite_id,
+                sc.verified_closed_pairs(),
+                sc.verified_workspace_pairs(),
+            );
         }
         if sc.code_keys_dirty() {
             cache.record_code_keys(suite_id, sc.reached_code_keys(), sc.toolchain_code_keys());
@@ -5619,32 +6943,71 @@ mod package_run_tests {
     fn a_members_tests_run_in_its_package_root_told_its_package() {
         let storage = PackageStorage::default();
         let member = SeenRoot::Member { dir: "crates/hardfork" };
-        let run = package_run(Some("/w/tempo/"), facts(member), &storage).unwrap_or_else(|why| panic!("{why}"));
+        let run = package_run(Some("/w/tempo/"), facts(member), &storage)
+            .unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(run.dir, "/w/tempo/crates/hardfork", "the package's root under the checkout");
         assert_eq!(get(&run, "CARGO_MANIFEST_DIR"), Some("/w/tempo/crates/hardfork"));
         assert_eq!(get(&run, "CARGO_MANIFEST_PATH"), Some("/w/tempo/crates/hardfork/Cargo.toml"));
         assert_eq!(get(&run, "CARGO_PKG_NAME"), Some("tempo-hardfork"));
         assert_eq!(get(&run, "CARGO_PKG_VERSION"), Some("1.16.0"));
-        assert_eq!((get(&run, "CARGO_PKG_VERSION_MAJOR"), get(&run, "CARGO_PKG_VERSION_MINOR"), get(&run, "CARGO_PKG_VERSION_PATCH")), (Some("1"), Some("16"), Some("0")));
-        assert_eq!(get(&run, "CARGO_CRATE_NAME"), None, "only the package's facts and its folder: the crate's name is the compile's");
-        assert!(run.vars.windows(2).all(|pair| pair[0].0 < pair[1].0), "sorted, each name once: {:?}", run.vars);
+        assert_eq!(
+            (
+                get(&run, "CARGO_PKG_VERSION_MAJOR"),
+                get(&run, "CARGO_PKG_VERSION_MINOR"),
+                get(&run, "CARGO_PKG_VERSION_PATCH")
+            ),
+            (Some("1"), Some("16"), Some("0"))
+        );
+        assert_eq!(
+            get(&run, "CARGO_CRATE_NAME"),
+            None,
+            "only the package's facts and its folder: the crate's name is the compile's"
+        );
+        assert!(
+            run.vars.windows(2).all(|pair| pair[0].0 < pair[1].0),
+            "sorted, each name once: {:?}",
+            run.vars
+        );
 
         // PLANTED: the compiled value of the same name is the seen root (D96), not this folder.
         let compiled = CrateEnv::of(facts(member)).unwrap_or_else(|why| panic!("{why}"));
-        let seen = compiled.get("CARGO_MANIFEST_DIR").unwrap_or_else(|_| panic!("known")).unwrap_or_else(|| panic!("set"));
-        assert_ne!(Some(seen), get(&run, "CARGO_MANIFEST_DIR"), "planted: the compile's value would send a test's reads to {seen}");
+        let seen = compiled
+            .get("CARGO_MANIFEST_DIR")
+            .unwrap_or_else(|_| panic!("known"))
+            .unwrap_or_else(|| panic!("set"));
+        assert_ne!(
+            Some(seen),
+            get(&run, "CARGO_MANIFEST_DIR"),
+            "planted: the compile's value would send a test's reads to {seen}"
+        );
 
-        let root = package_run(Some("/w/one"), facts(SeenRoot::Member { dir: "" }), &storage).unwrap_or_else(|why| panic!("{why}"));
+        let root = package_run(Some("/w/one"), facts(SeenRoot::Member { dir: "" }), &storage)
+            .unwrap_or_else(|why| panic!("{why}"));
         assert_eq!(root.dir, "/w/one", "the workspace's root package runs in the checkout's root");
-        assert!(matches!(package_run(Some("/w/one"), facts(SeenRoot::Package), &storage), Err(PackageRunError::NotMember { krate: "tempo_hardfork" })));
-        assert!(matches!(package_run(None, facts(member), &storage), Err(PackageRunError::NoRoot { krate: "tempo_hardfork" })));
+        assert!(matches!(
+            package_run(Some("/w/one"), facts(SeenRoot::Package), &storage),
+            Err(PackageRunError::NotMember { krate: "tempo_hardfork" })
+        ));
+        assert!(matches!(
+            package_run(None, facts(member), &storage),
+            Err(PackageRunError::NoRoot { krate: "tempo_hardfork" })
+        ));
     }
 }
 
 #[cfg(test)]
 mod process_per_test_tests {
-    use super::{Duration, Exit, NotKept, RunStep, Signals, Stopped, classify_kill, current_until, may_load_test_image, stop_child};
-    use blaze_core::{Command, Sandbox, linked::{LinkError, run::{self, ParentDeath, RunLink, Streams}}};
+    use super::{
+        Duration, Exit, NotKept, RunStep, Signals, Stopped, classify_kill, current_until,
+        may_load_test_image, stop_child,
+    };
+    use blaze_core::{
+        Command, Sandbox,
+        linked::{
+            LinkError,
+            run::{self, ParentDeath, RunLink, Streams},
+        },
+    };
 
     #[cfg(unix)]
     struct ShellRuns<'a> {
@@ -5654,12 +7017,20 @@ mod process_per_test_tests {
 
     #[cfg(unix)]
     impl super::RunOne for ShellRuns<'_> {
-        async fn run(&self, row: u32, _: blaze_run::Nanos, output: &mut super::Output, _: &Signals) -> Result<super::RunOutcome, super::OneError> {
+        async fn run(
+            &self,
+            row: u32,
+            _: blaze_run::Nanos,
+            output: &mut super::Output,
+            _: &Signals,
+        ) -> Result<super::RunOutcome, super::OneError> {
             use std::os::unix::process::ExitStatusExt;
             self.started.set(self.started.get() + 1);
             let script = self.scripts[usize::try_from(row).expect("row index")];
             let child = std::process::Command::new("/bin/sh")
-                .args(["-c", script]).output().expect("test child");
+                .args(["-c", script])
+                .output()
+                .expect("test child");
             output.push(&child.stdout);
             output.push(&child.stderr);
             let how = if let Some(signal) = child.status.signal() {
@@ -5674,11 +7045,23 @@ mod process_per_test_tests {
     }
 
     #[cfg(unix)]
-    fn run_shell_cases(scripts: &[&str], width: usize, fail_fast: blaze_run::plan::FailFast) -> (super::Status, String, usize) {
+    fn run_shell_cases(
+        scripts: &[&str],
+        width: usize,
+        fail_fast: blaze_run::plan::FailFast,
+    ) -> (super::Status, String, usize) {
         let runs = ShellRuns { scripts, started: std::cell::Cell::new(0) };
         let paths: Vec<_> = (0..scripts.len())
-            .map(|i| (match i { 0 => "m::aborts_with_sigabrt", 1 => "m::sibling_one", _ => "m::sibling_two" },
-                       blaze_run::plan::ShouldPanic::No))
+            .map(|i| {
+                (
+                    match i {
+                        0 => "m::aborts_with_sigabrt",
+                        1 => "m::sibling_one",
+                        _ => "m::sibling_two",
+                    },
+                    blaze_run::plan::ShouldPanic::No,
+                )
+            })
             .collect();
         let plan = blaze_run::plan::Config {
             width: u32::try_from(width).expect("width"),
@@ -5690,7 +7073,8 @@ mod process_per_test_tests {
             skip: &[],
             fail_fast,
         };
-        let (status, text) = super::should_panic_tests::drive_with_config(&runs, &paths, plan).expect("test drive");
+        let (status, text) =
+            super::should_panic_tests::drive_with_config(&runs, &paths, plan).expect("test drive");
         (status, text.to_string(), runs.started.get())
     }
 
@@ -5698,12 +7082,20 @@ mod process_per_test_tests {
     #[test]
     fn real_sigabrt_crash_fails_only_crashing_test_with_signal_name_and_siblings_pass() {
         let (status, report, started) = run_shell_cases(
-            &["ulimit -c 0; printf 'diagnostic before SIGABRT in row 0\\n'; kill -ABRT $$",
-              "printf 'sibling passed\\n'", "printf 'sibling two passed\\n'"],
-            2, blaze_run::plan::FailFast::Off);
+            &[
+                "ulimit -c 0; printf 'diagnostic before SIGABRT in row 0\\n'; kill -ABRT $$",
+                "printf 'sibling passed\\n'",
+                "printf 'sibling two passed\\n'",
+            ],
+            2,
+            blaze_run::plan::FailFast::Off,
+        );
         assert_eq!(started, 3);
         assert_eq!((status.passed, status.failed, status.not_run), (2, 1, 0), "{report}");
-        assert!(report.contains("SIGABRT") && report.contains("diagnostic before SIGABRT in row 0"), "{report}");
+        assert!(
+            report.contains("SIGABRT") && report.contains("diagnostic before SIGABRT in row 0"),
+            "{report}"
+        );
         assert!(!report.contains("FAILED m::sibling_one"), "{report}");
     }
 
@@ -5744,12 +7136,24 @@ mod process_per_test_tests {
             started: std::cell::Cell<usize>,
         }
         impl super::RunOne for Isolated {
-            async fn run(&self, _: u32, _: blaze_run::Nanos, output: &mut super::Output, _: &Signals) -> Result<super::RunOutcome, super::OneError> {
+            async fn run(
+                &self,
+                _: u32,
+                _: blaze_run::Nanos,
+                output: &mut super::Output,
+                _: &Signals,
+            ) -> Result<super::RunOutcome, super::OneError> {
                 self.started.set(self.started.get() + 1);
-                let result = std::process::Command::new(std::env::current_exe().expect("test binary"))
-                    .args(["--exact", "test_drive::process_per_test_tests::isolation_child_entry", "--nocapture"])
-                    .env("BLAZE_PORT_D_TEST_CHILD", "1")
-                    .output().expect("isolated test child");
+                let result =
+                    std::process::Command::new(std::env::current_exe().expect("test binary"))
+                        .args([
+                            "--exact",
+                            "test_drive::process_per_test_tests::isolation_child_entry",
+                            "--nocapture",
+                        ])
+                        .env("BLAZE_PORT_D_TEST_CHILD", "1")
+                        .output()
+                        .expect("isolated test child");
                 output.push(&result.stdout);
                 output.push(&result.stderr);
                 let how = if result.status.success() {
@@ -5762,16 +7166,26 @@ mod process_per_test_tests {
         }
         let runs = Isolated { started: std::cell::Cell::new(0) };
         let plan = blaze_run::plan::Config {
-            width: 1, deadline: blaze_run::Nanos(10_000_000_000), run_all: false,
-            ignored: blaze_run::plan::Ignored::Skip, benches: false,
-            filter: blaze_run::plan::Filter::All, skip: &[],
+            width: 1,
+            deadline: blaze_run::Nanos(10_000_000_000),
+            run_all: false,
+            ignored: blaze_run::plan::Ignored::Skip,
+            benches: false,
+            filter: blaze_run::plan::Filter::All,
+            skip: &[],
             fail_fast: blaze_run::plan::FailFast::Off,
         };
-        let paths = [("m::mutates_static_and_env", blaze_run::plan::ShouldPanic::No),
-                     ("m::sees_clean_static_and_env", blaze_run::plan::ShouldPanic::No)];
-        let (status, report) = super::should_panic_tests::drive_with_config(&runs, &paths, plan).expect("test drive");
+        let paths = [
+            ("m::mutates_static_and_env", blaze_run::plan::ShouldPanic::No),
+            ("m::sees_clean_static_and_env", blaze_run::plan::ShouldPanic::No),
+        ];
+        let (status, report) =
+            super::should_panic_tests::drive_with_config(&runs, &paths, plan).expect("test drive");
         assert_eq!((status.passed, status.failed, runs.started.get()), (2, 0, 2), "{report}");
-        assert!(std::env::var_os("BLAZE_PORT_D_MUTATED").is_none(), "children must not mutate parent env");
+        assert!(
+            std::env::var_os("BLAZE_PORT_D_MUTATED").is_none(),
+            "children must not mutate parent env"
+        );
     }
 
     #[test]
@@ -5816,14 +7230,20 @@ mod process_per_test_tests {
                 memory: None,
             };
             let link = RunLink {
-                inherit: &[], streams: Streams::INHERIT, arg0: None, own_group: true,
+                inherit: &[],
+                streams: Streams::INHERIT,
+                arg0: None,
+                own_group: true,
                 parent_death: ParentDeath::STRONGEST,
             };
             run::start_run(&command, &link).expect("launch child").child
         };
         let ended = launch("exit 0");
         std::thread::sleep(Duration::from_millis(50));
-        assert!(matches!(stop_child(ended).expect("reap child"), Stopped::Exited { exit: Exit::Exited(0), .. }));
+        assert!(matches!(
+            stop_child(ended).expect("reap child"),
+            Stopped::Exited { exit: Exit::Exited(0), .. }
+        ));
         let live = launch("exec sleep 30");
         assert!(matches!(stop_child(live).expect("kill child"), Stopped::Killed { .. }));
     }
@@ -5864,7 +7284,6 @@ mod process_per_test_tests {
             "current_until must credit same-turn host_nanos so send deadline is never already expired"
         );
     }
-
 }
 
 #[cfg(test)]
@@ -5891,10 +7310,15 @@ mod zero_spawn_tests {
             dropped: Cell<u32>,
         }
         impl super::RunOne for Sleeping {
-            async fn run(&self, _: u32, _: blaze_run::Nanos, _: &mut super::Output, signals: &super::Signals)
-                -> Result<super::RunOutcome, super::OneError>
-            {
-                let child = std::process::Command::new("sleep").arg("30").spawn().expect("sleep child");
+            async fn run(
+                &self,
+                _: u32,
+                _: blaze_run::Nanos,
+                _: &mut super::Output,
+                signals: &super::Signals,
+            ) -> Result<super::RunOutcome, super::OneError> {
+                let child =
+                    std::process::Command::new("sleep").arg("30").spawn().expect("sleep child");
                 let _reap = Reap { child, dropped: &self.dropped };
                 let count = self.started.get() + 1;
                 self.started.set(count);
@@ -5902,18 +7326,26 @@ mod zero_spawn_tests {
                 if count == 2 {
                     signals.set_terminated_for_test();
                 }
-                loop { super::next_turn().await; }
+                loop {
+                    super::next_turn().await;
+                }
             }
         }
         let runs = Sleeping { started: Cell::new(0), dropped: Cell::new(0) };
         let paths = [
-            ("t0", blaze_run::plan::ShouldPanic::No), ("t1", blaze_run::plan::ShouldPanic::No),
-            ("t2", blaze_run::plan::ShouldPanic::No), ("t3", blaze_run::plan::ShouldPanic::No),
+            ("t0", blaze_run::plan::ShouldPanic::No),
+            ("t1", blaze_run::plan::ShouldPanic::No),
+            ("t2", blaze_run::plan::ShouldPanic::No),
+            ("t3", blaze_run::plan::ShouldPanic::No),
         ];
         let plan = blaze_run::plan::Config {
-            width: 2, deadline: blaze_run::Nanos(1_000_000_000), run_all: false,
-            ignored: blaze_run::plan::Ignored::Skip, benches: false,
-            filter: blaze_run::plan::Filter::All, skip: &[],
+            width: 2,
+            deadline: blaze_run::Nanos(1_000_000_000),
+            run_all: false,
+            ignored: blaze_run::plan::Ignored::Skip,
+            benches: false,
+            filter: blaze_run::plan::Filter::All,
+            skip: &[],
             fail_fast: blaze_run::plan::FailFast::Off,
         };
         let result = super::should_panic_tests::drive_with_config(&runs, &paths, plan);
@@ -5924,9 +7356,9 @@ mod zero_spawn_tests {
 
     #[test]
     fn filtered_suites_keep_indices_without_opening_or_advancing_cache() {
+        use crate::run_names::{TestRows, TestUnit};
         use blaze_run::plan::{Config, FailFast, Filter, Ignored};
         use blaze_scope::tests_record::{MAGIC, TestsRecord};
-        use crate::run_names::{TestRows, TestUnit};
 
         #[repr(align(16))]
         struct OneRow([u8; 132]);
@@ -5945,25 +7377,40 @@ mod zero_spawn_tests {
         let hit = record(b"keep", false);
         let miss = record(b"skip", true);
         let unit = TestUnit {
-            at: 0, key: blaze_ids::id::CrateItemKey(ContentId([0x11; 32])),
-            package: "pkg", target: "a",
+            at: 0,
+            key: blaze_ids::id::CrateItemKey(ContentId([0x11; 32])),
+            package: "pkg",
+            target: "a",
             tests: TestRows::Harness(TestsRecord::open(&hit.0).expect("first record")),
-            edition: blaze_surface::Edition::E2024, expose_bins: false,
+            edition: blaze_surface::Edition::E2024,
+            expose_bins: false,
         };
         let other = TestUnit {
-            at: 1, key: blaze_ids::id::CrateItemKey(ContentId([0x22; 32])), target: "b",
-            tests: TestRows::Harness(TestsRecord::open(&miss.0).expect("second record")), ..unit
+            at: 1,
+            key: blaze_ids::id::CrateItemKey(ContentId([0x22; 32])),
+            target: "b",
+            tests: TestRows::Harness(TestsRecord::open(&miss.0).expect("second record")),
+            ..unit
         };
         let mut plan = Config {
-            width: 1, deadline: blaze_run::Nanos(10_000_000_000), run_all: false,
-            ignored: Ignored::Skip, benches: false, filter: Filter::Exact("keep"),
-            skip: &[], fail_fast: FailFast::Off,
+            width: 1,
+            deadline: blaze_run::Nanos(10_000_000_000),
+            run_all: false,
+            ignored: Ignored::Skip,
+            benches: false,
+            filter: Filter::Exact("keep"),
+            skip: &[],
+            fail_fast: FailFast::Off,
         };
         assert!(super::suite_matches_plan(unit, &plan).expect("selected"));
         assert!(!super::suite_matches_plan(other, &plan).expect("excluded"));
         let suites = [unit, other];
-        let selected: Vec<_> = suites.iter().enumerate()
-            .filter_map(|(index, suite)| super::suite_matches_plan(*suite, &plan).expect("match").then_some(index))
+        let selected: Vec<_> = suites
+            .iter()
+            .enumerate()
+            .filter_map(|(index, suite)| {
+                super::suite_matches_plan(*suite, &plan).expect("match").then_some(index)
+            })
             .collect();
         assert_eq!(selected, [0], "filtered suite still occupies index one");
         plan.ignored = Ignored::Only;
@@ -5991,17 +7438,21 @@ mod zero_spawn_tests {
             assert!(status.success(), "isolated signal test: {status}");
             return;
         }
-        use rustix::event::{PollFd, PollFlags, poll};
-        use std::os::fd::BorrowedFd;
+        use super::Signals;
         use blaze_core::interrupt::{CommandInterrupt, CommandInterruptOpts};
         use blaze_core::run_signals::By;
-        use super::Signals;
+        use rustix::event::{PollFd, PollFlags, poll};
+        use std::os::fd::BorrowedFd;
 
         // Ensure SIGINT starts as SIG_DFL (e.g. if an older test runner spawned us with SIG_IGN).
         // SAFETY: the test resets SIGINT to its default disposition before installing its guard.
-        unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL); }
+        unsafe {
+            libc::signal(libc::SIGINT, libc::SIG_DFL);
+        }
 
-        let Ok(cmd) = CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) }) else {
+        let Ok(cmd) =
+            CommandInterrupt::install_with(CommandInterruptOpts { tty_restore: Some(false) })
+        else {
             panic!("install CommandInterrupt");
         };
         let signals = Signals::default();
@@ -6019,7 +7470,8 @@ mod zero_spawn_tests {
         // SAFETY: wake_fd is owned by cmd until after poll returns.
         let wake_fd = unsafe { BorrowedFd::borrow_raw(wake_fd) };
         let mut fds = [PollFd::new(&wake_fd, PollFlags::IN)];
-        let ready = poll(&mut fds, Some(&rustix::time::Timespec { tv_sec: 0, tv_nsec: 0 })).expect("non-blocking poll on wake_fd");
+        let ready = poll(&mut fds, Some(&rustix::time::Timespec { tv_sec: 0, tv_nsec: 0 }))
+            .expect("non-blocking poll on wake_fd");
         assert_eq!(ready, 1, "wake_fd must be immediately readable after SIGINT");
         drop(cmd);
     }
@@ -6053,17 +7505,23 @@ mod zero_spawn_tests {
 #[cfg(test)]
 mod should_panic_tests {
     use super::{
-        Address, Answers, AtAddress, COMPLETION_FRAME_MAX, Cell, CompletionProtocol, Effect,
-        Event, Exit, FnName, Head, How, LoopConfig, Nanos, NotKept, OneEach, OneError, Output,
-        Postings, ReadDigest, ReadName, RunError, RunOne, RunOutcome, Runner, Said, Signals, Status,
-        SuiteId, TestCompletion, TestHost, TestId, TestLoop, Zygotes, child_outcome,
-        extract_panic_message, resolve_child_completion,
+        Address, Answers, AtAddress, COMPLETION_FRAME_MAX, Cell, CompletionProtocol, Effect, Event,
+        Exit, FnName, Head, How, LoopConfig, Nanos, NotKept, OneEach, OneError, Output, Postings,
+        ReadDigest, ReadName, RunError, RunOne, RunOutcome, Runner, Said, Signals, Status, SuiteId,
+        TestCompletion, TestHost, TestId, TestLoop, Zygotes, child_outcome, extract_panic_message,
+        resolve_child_completion,
     };
     use blaze_launch::wire::run::{PANIC_PAYLOAD_MAX, PanicPayload};
     use blaze_run::plan::ShouldPanic;
 
-    fn resolved(protocol: CompletionProtocol, code: i32, marker: &[u8], stderr: &str) -> (How, std::string::String) {
-        resolve_child_completion(protocol, child_outcome(Exit::Exited(code)), marker).report(stderr, blaze_scope::tests_record::ShouldPanic::Yes)
+    fn resolved(
+        protocol: CompletionProtocol,
+        code: i32,
+        marker: &[u8],
+        stderr: &str,
+    ) -> (How, std::string::String) {
+        resolve_child_completion(protocol, child_outcome(Exit::Exited(code)), marker)
+            .report(stderr, blaze_scope::tests_record::ShouldPanic::Yes)
     }
 
     #[test]
@@ -6076,11 +7534,17 @@ mod should_panic_tests {
         assert_eq!(resolved(LegacyUnwind, 0, b"", "").0, How::Reported(Said::Returned));
         for protocol in [CompletionV1, LegacyUnwind] {
             assert_eq!(resolved(protocol, 101, b"", "").0, How::NoReport { code: 101, torn: 0 });
-            for (code, marker) in [(1, returned), (101, returned), (0, &b"1"[..]), (101, &b"1junk"[..]), (0, &returned[..5])] {
-                assert_eq!(resolved(protocol, code, marker, "").0, How::NoReport {
-                    code,
-                    torn: u64::try_from(marker.len()).unwrap(),
-                });
+            for (code, marker) in [
+                (1, returned),
+                (101, returned),
+                (0, &b"1"[..]),
+                (101, &b"1junk"[..]),
+                (0, &returned[..5]),
+            ] {
+                assert_eq!(
+                    resolved(protocol, code, marker, "").0,
+                    How::NoReport { code, torn: u64::try_from(marker.len()).unwrap() }
+                );
             }
         }
     }
@@ -6130,7 +7594,10 @@ mod should_panic_tests {
         // A valid maximum-sized marker followed by junk must not pass as a truncated panic.
         buf.copy_within(4.., 0);
         let (how, text) = resolved(CompletionProtocol::CompletionV1, 101, &buf, "");
-        assert_eq!(how, How::NoReport { code: 101, torn: u64::try_from(COMPLETION_FRAME_MAX).unwrap() });
+        assert_eq!(
+            how,
+            How::NoReport { code: 101, torn: u64::try_from(COMPLETION_FRAME_MAX).unwrap() }
+        );
         assert!(text.is_empty());
     }
 
@@ -6162,14 +7629,22 @@ mod should_panic_tests {
     }
 
     impl RunOne for Scripted<'_> {
-        async fn run(&self, row: u32, _: Nanos, output: &mut Output, _: &Signals) -> Result<RunOutcome, OneError> {
+        async fn run(
+            &self,
+            row: u32,
+            _: Nanos,
+            output: &mut Output,
+            _: &Signals,
+        ) -> Result<RunOutcome, OneError> {
             let index = usize::try_from(row).unwrap_or(usize::MAX);
             let Some(case) = self.cases.get(index) else {
                 return Err(OneError::NoRow { row });
             };
             output.push(case.output);
             let mut text = std::string::String::new();
-            {  text.push_str(case.panic_text); }
+            {
+                text.push_str(case.panic_text);
+            }
             Ok(RunOutcome {
                 how: case.how,
                 keep: Err(NotKept::Untraced),
@@ -6216,7 +7691,7 @@ mod should_panic_tests {
             let mut bytes = [0u8; 32];
             bytes[0] = 0x77;
             bytes[1] = u8::try_from(row).unwrap_or(u8::MAX);
-            { 
+            {
                 asked.push(blaze_run::plan::Asked {
                     test: TestId(bytes),
                     path,
@@ -6235,7 +7710,7 @@ mod should_panic_tests {
             tick.set(next);
             Nanos(next)
         };
-        let pool = match OneEach::new(runs, &signals, clock, ) {
+        let pool = match OneEach::new(runs, &signals, clock) {
             Ok(pool) => pool,
             Err(err) => panic!("OneEach: {err}"),
         };
@@ -6243,7 +7718,16 @@ mod should_panic_tests {
         let mut machine = TestLoop::new(config)?;
         let mut out: Vec<Effect> = Vec::new();
         let mut effects: Vec<Effect> = Vec::new();
-        machine.begin_inventory(asked, owners_slice, &heads, Postings::EMPTY, &[], 0, runner.zygotes().now(), &mut out)?;
+        machine.begin_inventory(
+            asked,
+            owners_slice,
+            &heads,
+            Postings::EMPTY,
+            &[],
+            0,
+            runner.zygotes().now(),
+            &mut out,
+        )?;
         machine.step(Event::Checked { errors: 0 }, runner.zygotes().now(), &mut out)?;
         let mut text = std::string::String::new();
         let mut answers = DummyAnswers;
@@ -6255,12 +7739,18 @@ mod should_panic_tests {
                     Effect::Run { .. } | Effect::Kill { .. } => runner.effect(effect)?,
                     Effect::Print { text: bytes } => {
                         if let Ok(valid) = core::str::from_utf8(bytes.as_slice()) {
-                            {  text.push_str(valid); }
+                            {
+                                text.push_str(valid);
+                            }
                         }
                     }
                     Effect::Done { status } => done = Some(*status),
-                    Effect::Open { .. } | Effect::Moved { .. } | Effect::Look { .. }
-                    | Effect::File { .. } | Effect::Flaky { .. } | Effect::WriteHead { .. }
+                    Effect::Open { .. }
+                    | Effect::Moved { .. }
+                    | Effect::Look { .. }
+                    | Effect::File { .. }
+                    | Effect::Flaky { .. }
+                    | Effect::WriteHead { .. }
                     | Effect::WritePostings { .. } => {}
                 }
             }
@@ -6280,13 +7770,19 @@ mod should_panic_tests {
     #[test]
     fn extract_panic_message_handles_rust_formats_and_noise() {
         let modern = "thread '<unnamed>' panicked at src/queue.rs:367:35:\nfinalized L1 queue invariant violated: gap 5 -> 7\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
-        assert_eq!(extract_panic_message(modern), Some("finalized L1 queue invariant violated: gap 5 -> 7"));
+        assert_eq!(
+            extract_panic_message(modern),
+            Some("finalized L1 queue invariant violated: gap 5 -> 7")
+        );
 
         let with_tid = "debug line before\nthread '<unnamed>' (4219) panicked at src/lib.rs:10:5:\nexpected boom\nstack backtrace:\n   0: foo\n";
         assert_eq!(extract_panic_message(with_tid), Some("expected boom"));
 
         let multiline = "thread 'main' panicked at src/lib.rs:4:5:\nassertion `left == right` failed\n  left: 1\n right: 2\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
-        assert_eq!(extract_panic_message(multiline), Some("assertion `left == right` failed\n  left: 1\n right: 2"));
+        assert_eq!(
+            extract_panic_message(multiline),
+            Some("assertion `left == right` failed\n  left: 1\n right: 2")
+        );
 
         let two_panics = "thread 'bg' panicked at src/bg.rs:1:1:\nbackground boom\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\nthread '<unnamed>' panicked at src/main.rs:9:5:\nmain boom\n";
         assert_eq!(extract_panic_message(two_panics), Some("main boom"));
@@ -6377,21 +7873,43 @@ mod should_panic_tests {
         assert_eq!((status.passed, status.failed), (2, 6), "{report}");
         assert!(!report.contains("FAILED m::should_panic_ok"), "{report}");
         assert!(!report.contains("FAILED m::expected_matches"), "{report}");
-        assert!(report.contains("m::should_panic_did_not_panic") && report.contains("did not panic"), "{report}");
-        assert!(report.contains("m::expected_wrong_text") && report.contains("without the expected text: actual bar"), "{report}");
-        assert!(report.contains("m::expected_did_not_panic") && report.contains("did not panic"), "{report}");
         assert!(
-            report.contains("m::real_sigabrt_under_should_panic") && report.contains("ended by signal 6 (SIGABRT)"),
+            report.contains("m::should_panic_did_not_panic") && report.contains("did not panic"),
             "{report}"
         );
-        assert!(report.contains("m::exit_101_without_unwind") && report.contains("exited with code 101"), "{report}");
-        assert!(report.contains("m::normal_test_panics") && report.contains("panicked: boom in normal test"), "{report}");
+        assert!(
+            report.contains("m::expected_wrong_text")
+                && report.contains("without the expected text: actual bar"),
+            "{report}"
+        );
+        assert!(
+            report.contains("m::expected_did_not_panic") && report.contains("did not panic"),
+            "{report}"
+        );
+        assert!(
+            report.contains("m::real_sigabrt_under_should_panic")
+                && report.contains("ended by signal 6 (SIGABRT)"),
+            "{report}"
+        );
+        assert!(
+            report.contains("m::exit_101_without_unwind")
+                && report.contains("exited with code 101"),
+            "{report}"
+        );
+        assert!(
+            report.contains("m::normal_test_panics")
+                && report.contains("panicked: boom in normal test"),
+            "{report}"
+        );
     }
 
     #[test]
     fn completion_marker_keeps_the_protocol_spelling() {
         let marker = "/h/.blaze/test/tmp/1/0/unwound-3";
-        assert_eq!(CompletionProtocol::CompletionV1.launch_target(marker).as_str(), "completion-v1:/h/.blaze/test/tmp/1/0/unwound-3");
+        assert_eq!(
+            CompletionProtocol::CompletionV1.launch_target(marker).as_str(),
+            "completion-v1:/h/.blaze/test/tmp/1/0/unwound-3"
+        );
         assert_eq!(CompletionProtocol::LegacyUnwind.launch_target(marker).as_str(), marker);
     }
 }

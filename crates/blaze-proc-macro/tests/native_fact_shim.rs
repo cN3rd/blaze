@@ -11,7 +11,6 @@
 //! Prints "native fact shim: sw_vers -productVersion answered 27.0.1 from the pins, read
 //! listed; without pins exit 127, refused by name".
 
-
 use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
 use std::{path::Path, sync::Arc};
@@ -21,7 +20,7 @@ use blaze_build_script::{
     fact_shim::{PROGRAMS, program_name},
     key::RunLimits,
     probe::Table,
-    probe_check::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, Question},
+    probe_check::{Cause, Checked, CheckerId, ProbeAnswer, ProbeChecker, Question},
     toolchain::{CInputs, Shelf},
 };
 use blaze_ids::ContentId;
@@ -35,7 +34,8 @@ use blaze_proc_macro::{
 const CHILD: &str = "BLAZE_N7_CHILD";
 const PROBE_CHILD: &str = "BLAZE_ANYHOW_PROBE_CHILD";
 const PROBE_HOST: &str = "aarch64-apple-darwin";
-const ANYHOW_NIGHTLY_SNIPPET: &[u8] = b"#![feature(error_generic_member_access)]\npub fn probe_nightly() {}\n";
+const ANYHOW_NIGHTLY_SNIPPET: &[u8] =
+    b"#![feature(error_generic_member_access)]\npub fn probe_nightly() {}\n";
 const UNKNOWN_PROBE_SNIPPET: &[u8] = b"pub fn unknown_incomplete_probe() {}\n";
 
 fn main() {
@@ -67,12 +67,18 @@ fn child() {
         ),
         Err(e) => format!("spawn failed: {e}"),
     };
-    std::fs::write(format!("{out_dir}/answer"), said).unwrap_or_else(|e| panic!("OUT_DIR/answer: {e:?}"));
+    std::fs::write(format!("{out_dir}/answer"), said)
+        .unwrap_or_else(|e| panic!("OUT_DIR/answer: {e:?}"));
     // What the confined script was shown of cargo's variables (the hermetic spec's env is exact
     // pairs: one dropped is a script that cannot find its output folder or its target).
-    let seen: std::vec::Vec<std::string::String> =
-        SEEN_VARS.iter().map(|name| format!("{name}={}", std::env::var(name).unwrap_or_else(|_| "unset".to_owned()))).collect();
-    std::fs::write(format!("{out_dir}/env"), seen.join("\n")).unwrap_or_else(|e| panic!("OUT_DIR/env: {e:?}"));
+    let seen: std::vec::Vec<std::string::String> = SEEN_VARS
+        .iter()
+        .map(|name| {
+            format!("{name}={}", std::env::var(name).unwrap_or_else(|_| "unset".to_owned()))
+        })
+        .collect();
+    std::fs::write(format!("{out_dir}/env"), seen.join("\n"))
+        .unwrap_or_else(|e| panic!("OUT_DIR/env: {e:?}"));
 }
 
 /// The variables the script reports back, as cargo and Step-A determinism set them for a build script.
@@ -102,8 +108,11 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
         std::fs::create_dir_all(root.join(dir)).unwrap_or_else(|e| panic!("a test folder: {e:?}"));
     }
     let root = root.canonicalize().unwrap_or_else(|e| panic!("the folder's real path: {e:?}"));
-    let text = |dir: &str| root.join(dir).to_str().unwrap_or_else(|| panic!("a UTF-8 temp path")).to_owned();
-    let (package, out, shelf, sdk, work, files) = (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
+    let text = |dir: &str| {
+        root.join(dir).to_str().unwrap_or_else(|| panic!("a UTF-8 temp path")).to_owned()
+    };
+    let (package, out, shelf, sdk, work, files) =
+        (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
     let exe = std::env::current_exe()
         .unwrap_or_else(|e| panic!("the test binary: {e:?}"))
         .canonicalize()
@@ -112,7 +121,8 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
 
     // The command's edge, then the run: the shim (this binary) placed, a facts folder made.
     let shim = native_facts::place_shim(&work, &exe).unwrap_or_else(|e| panic!("{e}"));
-    let facts: ShimRun = native_facts::prepare(&shim, &work, "k", pins).unwrap_or_else(|e| panic!("{e}"));
+    let facts: ShimRun =
+        native_facts::prepare(&shim, &work, "k", pins).unwrap_or_else(|e| panic!("{e}"));
 
     let mut vars = Vec::new();
     let pair = |n: &str, v: &str| (String::from(n), String::from(v));
@@ -161,16 +171,22 @@ fn run_once(name: &str, pins: Option<&FactPins>) -> Run {
     };
     let ran = run_script(&script).unwrap_or_else(|e| panic!("{e}"));
     // A stored file of the record: its bytes in the file area under its digest.
-    let stored = ran.outputs.stored_file("answer").unwrap_or_else(|| panic!("the script's OUT_DIR/answer"));
+    let stored =
+        ran.outputs.stored_file("answer").unwrap_or_else(|| panic!("the script's OUT_DIR/answer"));
     let name = const_hex::display(&stored.sha256);
-    let answer = std::string::String::from_utf8_lossy(&std::fs::read(format!("{files}/{name}"))
-        .unwrap_or_else(|e| panic!("the stored answer in the area: {e:?}")))
-        .into_owned();
-    let stored = ran.outputs.stored_file("env").unwrap_or_else(|| panic!("the script's OUT_DIR/env"));
+    let answer = std::string::String::from_utf8_lossy(
+        &std::fs::read(format!("{files}/{name}"))
+            .unwrap_or_else(|e| panic!("the stored answer in the area: {e:?}")),
+    )
+    .into_owned();
+    let stored =
+        ran.outputs.stored_file("env").unwrap_or_else(|| panic!("the script's OUT_DIR/env"));
     let name = const_hex::display(&stored.sha256);
-    let seen = std::string::String::from_utf8_lossy(&std::fs::read(format!("{files}/{name}"))
-        .unwrap_or_else(|e| panic!("the stored env in the area: {e:?}")))
-        .into_owned();
+    let seen = std::string::String::from_utf8_lossy(
+        &std::fs::read(format!("{files}/{name}"))
+            .unwrap_or_else(|e| panic!("the stored env in the area: {e:?}")),
+    )
+    .into_owned();
     // The folders are the real ones (the script writes there); cargo's others as given; one job;
     // Step-A deterministic locale/clock/tz/ar vars always set.
     let expected = format!(
@@ -198,13 +214,16 @@ fn the_native_script_gets_the_pinned_version() {
     assert!(unpinned.answer.starts_with("code=Some(127)\nstdout=\n"), "{}", unpinned.answer);
     assert!(unpinned.answer.contains("`sw_vers -productVersion` refused"), "{}", unpinned.answer);
     assert_eq!(unpinned.reads, [("sw_vers\n-productVersion".to_owned(), false)]);
-    println!("native fact shim: sw_vers -productVersion answered 27.0.1 from the pins, read listed; without pins exit 127, refused by name");
+    println!(
+        "native fact shim: sw_vers -productVersion answered 27.0.1 from the pins, read listed; without pins exit 127, refused by name"
+    );
 }
 
 /// Real `anyhow`-style build script child running inside Seatbelt/Landlock confinement.
 fn probe_child() {
     let out_dir = std::env::var("OUT_DIR").unwrap_or_else(|e| panic!("OUT_DIR: {e:?}"));
-    let pkg_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|e| panic!("CARGO_MANIFEST_DIR: {e:?}"));
+    let pkg_dir =
+        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|e| panic!("CARGO_MANIFEST_DIR: {e:?}"));
     // asks blaze: probe_child spawns blaze-fact-shim via $RUSTC, not rustc
     let rustc = std::env::var("RUSTC").unwrap_or_else(|e| panic!("RUSTC: {e:?}"));
     let mode = std::env::var(PROBE_CHILD).unwrap_or_else(|e| panic!("PROBE_CHILD: {e:?}"));
@@ -290,12 +309,18 @@ impl ProbeChecker for TestProbeChecker {
         match question {
             Question::Compile(c) => {
                 assert_eq!(c.target, PROBE_HOST);
-                assert!(c.line.cfgs.iter().any(|cfg| *cfg == "anyhow_build_probe"), "missing --cfg=anyhow_build_probe: {:?}", c.line.cfgs);
+                assert!(
+                    c.line.cfgs.iter().any(|cfg| *cfg == "anyhow_build_probe"),
+                    "missing --cfg=anyhow_build_probe: {:?}",
+                    c.line.cfgs
+                );
                 if c.source == ANYHOW_NIGHTLY_SNIPPET {
                     if c.bootstrap == Some("-1") {
                         ProbeAnswer::Checked(Checked {
                             errors: 1,
-                            first: Some(String::from("error[E0554]: `#![feature]` may not be used on the stable release channel")),
+                            first: Some(String::from(
+                                "error[E0554]: `#![feature]` may not be used on the stable release channel",
+                            )),
                             env_read: Vec::new(),
                         })
                     } else {
@@ -312,7 +337,9 @@ impl ProbeChecker for TestProbeChecker {
                     })
                 }
             }
-            Question::Print(_) => ProbeAnswer::Printed(String::from("target_arch=\"aarch64\"\nunix\n")),
+            Question::Print(_) => {
+                ProbeAnswer::Printed(String::from("target_arch=\"aarch64\"\nunix\n"))
+            }
         }
     }
 }
@@ -333,7 +360,8 @@ fn run_probe_case(
         .unwrap_or_else(|e| panic!("unknown.rs: {e:?}"));
     let root = root.canonicalize().unwrap_or_else(|e| panic!("real root: {e:?}"));
     let text = |dir: &str| root.join(dir).to_str().unwrap_or_else(|| panic!("utf8")).to_owned();
-    let (package, out, shelf, sdk, work, files) = (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
+    let (package, out, shelf, sdk, work, files) =
+        (text("package"), text("out"), text("shelf"), text("sdk"), text("work"), text("files"));
     let exe = std::env::current_exe()
         .unwrap_or_else(|e| panic!("exe: {e:?}"))
         .canonicalize()
@@ -341,10 +369,18 @@ fn run_probe_case(
     let exe = exe.to_str().unwrap_or_else(|| panic!("utf8")).to_owned();
 
     let shim = native_facts::place_shim(&work, &exe).unwrap_or_else(|e| panic!("{e}"));
-    let facts: ShimRun = native_facts::prepare_with_probes(&shim, &work, "anyhow-k", None, PROBE_HOST, &Table::EMPTY)
-        .unwrap_or_else(|e| panic!("{e}"));
+    let facts: ShimRun = native_facts::prepare_with_probes(
+        &shim,
+        &work,
+        "anyhow-k",
+        None,
+        PROBE_HOST,
+        &Table::EMPTY,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
     let rpc_server = probes.map(|p| {
-        ProbeRpcServer::start(&facts, PROBE_HOST, p, Duration::from_secs(30)).unwrap_or_else(|e| panic!("{e}"))
+        ProbeRpcServer::start(&facts, PROBE_HOST, p, Duration::from_secs(30))
+            .unwrap_or_else(|e| panic!("{e}"))
     });
 
     let mut vars = Vec::new();
@@ -391,13 +427,15 @@ fn run_probe_case(
     };
     let ran = run_script(&script).unwrap_or_else(|e| panic!("{e}"));
     let rpc_report = rpc_server.map(|s| s.finish().unwrap_or_else(|e| panic!("{e}")));
-    let stored = ran.outputs.stored_file("probe_report").unwrap_or_else(|| panic!("OUT_DIR/probe_report"));
+    let stored =
+        ran.outputs.stored_file("probe_report").unwrap_or_else(|| panic!("OUT_DIR/probe_report"));
     let report = std::string::String::from_utf8_lossy(
         &std::fs::read(format!("{files}/{}", const_hex::display(&stored.sha256)))
             .unwrap_or_else(|e| panic!("stored probe_report: {e:?}")),
     )
     .into_owned();
-    let asked = native_facts::reads_with_rpc(&facts, None, rpc_report.as_ref()).unwrap_or_else(|e| panic!("{e}"));
+    let asked = native_facts::reads_with_rpc(&facts, None, rpc_report.as_ref())
+        .unwrap_or_else(|e| panic!("{e}"));
     _ = std::fs::remove_dir_all(&root);
     (report, asked)
 }
@@ -408,10 +446,8 @@ fn the_hermetic_native_script_answers_anyhow_probes_via_rpc() {
         calls: AtomicU32::new(0),
     });
     let store = Arc::new(MemProbeStore::default());
-    let probes = ScriptProbes {
-        checker: Arc::clone(&checker) as _,
-        records: Arc::clone(&store) as _,
-    };
+    let probes =
+        ScriptProbes { checker: Arc::clone(&checker) as _, records: Arc::clone(&store) as _ };
 
     // 1. Real HermeticNative build script runs anyhow's exact rustc probe twice (2nd hits CAS),
     //    then once with RUSTC_BOOTSTRAP=-1 (rejected exit 1, still answered!), plus `--print cfg`.
@@ -419,16 +455,41 @@ fn the_hermetic_native_script_answers_anyhow_probes_via_rpc() {
     let lines: std::vec::Vec<&str> = report.lines().collect();
     assert_eq!(lines.len(), 4, "expected 4 probe outputs, got:\n{report}");
     assert_eq!(lines[0], "code=Some(0)|stdout=|stderr=", "1st anyhow probe must exit 0");
-    assert_eq!(lines[1], "code=Some(0)|stdout=|stderr=", "2nd identical anyhow probe must exit 0 (CAS hit)");
-    assert!(lines[2].starts_with("code=Some(1)|stdout=|stderr=error[E0554]:"), "RUSTC_BOOTSTRAP=-1 must exit 1 with E0554: {}", lines[2]);
-    assert!(lines[3].starts_with("code=Some(0)|stdout=target_arch=\"aarch64\";unix"), "--print cfg must exit 0: {}", lines[3]);
-    assert_eq!(checker.calls.load(Ordering::Relaxed), 3, "2nd identical anyhow probe must hit CAS (3 checker calls for 4 probes)");
+    assert_eq!(
+        lines[1], "code=Some(0)|stdout=|stderr=",
+        "2nd identical anyhow probe must exit 0 (CAS hit)"
+    );
+    assert!(
+        lines[2].starts_with("code=Some(1)|stdout=|stderr=error[E0554]:"),
+        "RUSTC_BOOTSTRAP=-1 must exit 1 with E0554: {}",
+        lines[2]
+    );
+    assert!(
+        lines[3].starts_with("code=Some(0)|stdout=target_arch=\"aarch64\";unix"),
+        "--print cfg must exit 0: {}",
+        lines[3]
+    );
+    assert_eq!(
+        checker.calls.load(Ordering::Relaxed),
+        3,
+        "2nd identical anyhow probe must hit CAS (3 checker calls for 4 probes)"
+    );
     assert_eq!(store.len(), 3, "3 distinct probe keys cached in CAS");
     assert!(asked.refused.is_empty(), "no probe should be refused: {:?}", asked.refused);
-    assert_eq!(asked.probes.len(), 4, "all 4 parent-answered probes recorded in authoritative ledger");
+    assert_eq!(
+        asked.probes.len(),
+        4,
+        "all 4 parent-answered probes recorded in authoritative ledger"
+    );
     assert_eq!(asked.probes.iter().map(|p| p.code).collect::<std::vec::Vec<_>>(), [0, 0, 1, 0]);
-    assert_eq!(asked.probes[0].key, asked.probes[1].key, "identical anyhow probe produces identical key");
-    assert_eq!(asked.probes[0].digest, asked.probes[1].digest, "identical anyhow probe produces identical reply digest");
+    assert_eq!(
+        asked.probes[0].key, asked.probes[1].key,
+        "identical anyhow probe produces identical key"
+    );
+    assert_eq!(
+        asked.probes[0].digest, asked.probes[1].digest,
+        "identical anyhow probe produces identical reply digest"
+    );
     assert_eq!(asked.reads.len(), 1, "reads contains shim image witness: {:?}", asked.reads);
     assert_eq!(asked.reads[0].subject, IMAGE_SUBJECT);
     assert!(asked.reads[0].digest.is_some(), "shim image witness must have digest");
@@ -447,12 +508,17 @@ fn the_hermetic_native_script_answers_anyhow_probes_via_rpc() {
     // 3. CONTROL (Rule 23): Without ProbeRpcServer (no ProbeChecker), the same anyhow probe exits 127
     //    and records refused + digest: None.
     let (no_chk_report, no_chk_asked) = run_probe_case("no-checker", "no-checker", None);
-    assert!(no_chk_report.starts_with("code=Some(127)|"), "Without checker, anyhow probe must exit 127: {no_chk_report}");
+    assert!(
+        no_chk_report.starts_with("code=Some(127)|"),
+        "Without checker, anyhow probe must exit 127: {no_chk_report}"
+    );
     assert!(!no_chk_asked.refused.is_empty(), "Without checker, probe must be refused");
     assert!(
         no_chk_asked.reads.iter().any(|r| r.subject.starts_with("rustc\n--cfg=anyhow_build_probe") && r.digest.is_none()),
         "Without checker, probe must record unobserved read: {:?}",
         no_chk_asked.reads
     );
-    println!("native probe RPC: anyhow probe answered via Seatbelt/Landlock FIFO RPC + CAS; Unknown & no-checker controls refused");
+    println!(
+        "native probe RPC: anyhow probe answered via Seatbelt/Landlock FIFO RPC + CAS; Unknown & no-checker controls refused"
+    );
 }

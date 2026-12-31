@@ -20,11 +20,13 @@ use blaze_emit::{Isa, Named, Names, Os, Outside, emit_record};
 use blaze_lir::func::{AsmOperandKind, AsmPieceRec, AsmRec};
 use blaze_lir::{Op, Value};
 use blaze_tier::RelocKind;
-use blaze_typeck::{AsmArch, AsmKind, AsmOperand as TcOperand, AsmPiece as TcPiece, AsmReg, DiagCode};
+use blaze_typeck::{
+    AsmArch, AsmKind, AsmOperand as TcOperand, AsmPiece as TcPiece, AsmReg, DiagCode,
+};
 
 use super::{
-    BodyBuf, Built, Expr, InferCtx, IntSuffix, List, MAIN, Needs, Outcome, PNode, PortableTys, Stmt,
-    TestWorld, Ty, UintTy, build_instance, build_instance_refusing, fixture_ok, format,
+    BodyBuf, Built, Expr, InferCtx, IntSuffix, List, MAIN, Needs, Outcome, PNode, PortableTys,
+    Stmt, TestWorld, Ty, UintTy, build_instance, build_instance_refusing, fixture_ok, format,
 };
 
 const U64: PNode = PNode::Uint(UintTy::U64);
@@ -49,20 +51,28 @@ fn cntvct() -> Built {
     let mut b = BodyBuf::new();
     // "mrs " is 0..4, ", cntvct_el0" 4..16, the class name "reg" 16..19.
     b.asm_text = "mrs , cntvct_el0reg";
-    { 
+    {
         b.asm_pieces.extend([
-                TcPiece::Text { first: 0, len: 4 },
-                TcPiece::Operand { index: 0, modifier: None },
-                TcPiece::Text { first: 4, len: 12 },
-            ]);
+            TcPiece::Text { first: 0, len: 4 },
+            TcPiece::Operand { index: 0, modifier: None },
+            TcPiece::Text { first: 4, len: 12 },
+        ]);
     }
     let t = b.bind("t");
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
     let place = b.local(t);
-    { 
-        b.asm_operands.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 16, len: 3 }), expr: place, out_expr: None });
+    {
+        b.asm_operands.push(TcOperand {
+            kind: AsmKind::Out,
+            reg: Some(AsmReg::Class { first: 16, len: 3 }),
+            expr: place,
+            out_expr: None,
+        });
     }
-    let options = fixture_ok(u16::try_from(blaze_lir::func::AsmRec::NOMEM | blaze_lir::func::AsmRec::NOSTACK), "asm options");
+    let options = fixture_ok(
+        u16::try_from(blaze_lir::func::AsmRec::NOMEM | blaze_lir::func::AsmRec::NOSTACK),
+        "asm options",
+    );
     let asm = b.e(Expr::Asm {
         pieces: List { start: 0, len: 3 },
         operands: List { start: 0, len: 1 },
@@ -72,13 +82,17 @@ fn cntvct() -> Built {
     });
     let tail = b.local(t);
     let root = b.block(
-        &[Stmt::Let { pat: t, ty: None, init: Some(zero), else_: None }, Stmt::Expr { expr: asm, semi: true }],
+        &[
+            Stmt::Let { pat: t, ty: None, init: Some(zero), else_: None },
+            Stmt::Expr { expr: asm, semi: true },
+        ],
         Some(tail),
     );
     // The baseline tier refuses `asm` (INTRINSICS.md 3.3: such an instance goes to the
     // Optimized tier), so it is the one op `emits` may refuse here.
     let mut ground = PortableTys::new();
-    build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm]).unwrap_or_else(|e| panic!("{e}"))
+    build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm])
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 #[test]
@@ -103,9 +117,14 @@ fn quanta_cntvct() {
     let jump = asms[0] + 1;
     assert_eq!(view.op(jump), Op::Jump, "{text}");
     let target = view.operands(jump).target();
-    let argument = target.args.iter().position(|arg| arg == output)
+    let argument = target
+        .args
+        .iter()
+        .position(|arg| arg == output)
         .unwrap_or_else(|| panic!("the jump does not carry the asm result:\n{text}"));
-    let Some(param) = view.params(target.block).nth(argument) else { panic!("one parameter per jump argument") };
+    let Some(param) = view.params(target.block).nth(argument) else {
+        panic!("one parameter per jump argument")
+    };
     let ret = view.terminator(target.block);
     assert_eq!(view.op(ret), Op::Return, "{text}");
     let param = Value(fixture_ok(u32::try_from(param), "fixture fits u32"));
@@ -125,20 +144,30 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
     let mut b = BodyBuf::new();
     // "mov " 0..4, ", rbx" 4..9, "reg" 9..12, "edx" 12..15.
     b.asm_text = "mov , rbxregedx";
-    { 
+    {
         b.asm_pieces.extend([
-                TcPiece::Text { first: 0, len: 4 },
-                TcPiece::Operand { index: 0, modifier: Some('r') },
-                TcPiece::Text { first: 4, len: 5 },
-            ]);
+            TcPiece::Text { first: 0, len: 4 },
+            TcPiece::Operand { index: 0, modifier: Some('r') },
+            TcPiece::Text { first: 4, len: 5 },
+        ]);
     }
     let t = b.bind("t");
     let zero = b.int(0, Some(IntSuffix::Uint(UintTy::U64)));
     let place = b.local(t);
     let discard = b.e(Expr::Underscore);
-    { 
-        b.asm_operands.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Class { first: 9, len: 3 }), expr: place, out_expr: None });
-        b.asm_operands.push(TcOperand { kind: AsmKind::Out, reg: Some(AsmReg::Explicit { first: 12, len: 3 }), expr: discard, out_expr: None });
+    {
+        b.asm_operands.push(TcOperand {
+            kind: AsmKind::Out,
+            reg: Some(AsmReg::Class { first: 9, len: 3 }),
+            expr: place,
+            out_expr: None,
+        });
+        b.asm_operands.push(TcOperand {
+            kind: AsmKind::Out,
+            reg: Some(AsmReg::Explicit { first: 12, len: 3 }),
+            expr: discard,
+            out_expr: None,
+        });
     }
     let asm = b.e(Expr::Asm {
         pieces: List { start: 0, len: 3 },
@@ -148,23 +177,52 @@ fn x86_64_asm_builds_with_a_discarded_general_register() {
         arch: AsmArch::X86_64,
     });
     let tail = b.local(t);
-    let root = b.block(&[Stmt::Let { pat: t, ty: None, init: Some(zero), else_: None }, Stmt::Expr { expr: asm, semi: true }], Some(tail));
+    let root = b.block(
+        &[
+            Stmt::Let { pat: t, ty: None, init: Some(zero), else_: None },
+            Stmt::Expr { expr: asm, semi: true },
+        ],
+        Some(tail),
+    );
     let mut ground = PortableTys::new();
-    let built = build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm]).unwrap_or_else(|e| panic!("{e}"));
+    let built = build_instance_refusing(&w, &b, MAIN, root, &[], &mut ground, &[Op::Asm])
+        .unwrap_or_else(|e| panic!("{e}"));
     let view = built.func.view();
     let text = blaze_lir::print(view);
-    let asm_at = (0..view.ops.len()).find(|&i| view.op(i) == Op::Asm).unwrap_or_else(|| panic!("no `asm`:\n{text}"));
+    let asm_at = (0..view.ops.len())
+        .find(|&i| view.op(i) == Op::Asm)
+        .unwrap_or_else(|| panic!("no `asm`:\n{text}"));
     let asm_val = Value(fixture_ok(u32::try_from(asm_at), "inst index fits u32"));
     let members = view.members(view.ty(asm_val));
     assert_eq!(members, &[Ty::I64.0, Ty::I64.0], "the result is not `{{i64, i64}}`:\n{text}");
     let id = view.operands(asm_at).asm();
     let ops = view.asm_operands_of(id);
     assert_eq!(ops.len(), 2, "{text}");
-    assert_eq!((AsmOperandKind::from_byte(ops[0].kind), ops[0].class, view.asm_str(ops[0].reg_first, ops[0].reg_len)), (Some(AsmOperandKind::Out), 1, &b"reg"[..]), "{text}");
-    assert_eq!((AsmOperandKind::from_byte(ops[1].kind), ops[1].class, view.asm_str(ops[1].reg_first, ops[1].reg_len)), (Some(AsmOperandKind::Out), 0, &b"edx"[..]), "{text}");
+    assert_eq!(
+        (
+            AsmOperandKind::from_byte(ops[0].kind),
+            ops[0].class,
+            view.asm_str(ops[0].reg_first, ops[0].reg_len)
+        ),
+        (Some(AsmOperandKind::Out), 1, &b"reg"[..]),
+        "{text}"
+    );
+    assert_eq!(
+        (
+            AsmOperandKind::from_byte(ops[1].kind),
+            ops[1].class,
+            view.asm_str(ops[1].reg_first, ops[1].reg_len)
+        ),
+        (Some(AsmOperandKind::Out), 0, &b"edx"[..]),
+        "{text}"
+    );
     let pieces = view.asm_pieces_of(id);
-    assert!(pieces.iter().any(|p| p.kind == AsmPieceRec::OPERAND && p.a == 0 && p.b == u32::from('r')), "no `{{0:r}}` placeholder:\n{text}");
-    let projected = (asm_at + 1..view.ops.len()).any(|i| view.op(i) == Op::Project && view.operands(i).value() == asm_val);
+    assert!(
+        pieces.iter().any(|p| p.kind == AsmPieceRec::OPERAND && p.a == 0 && p.b == u32::from('r')),
+        "no `{{0:r}}` placeholder:\n{text}"
+    );
+    let projected = (asm_at + 1..view.ops.len())
+        .any(|i| view.op(i) == Op::Project && view.operands(i).value() == asm_val);
     assert!(projected, "member 0 is not taken from the result:\n{text}");
 }
 
@@ -179,14 +237,14 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let mut w = TestWorld::new();
     w.func(1, "resolver", &[U64, U64], U64);
     w.func(2, "target", &[U64, U64], U64);
-    { 
+    {
         w.naked.push(MAIN);
     }
 
     let mut b = BodyBuf::new();
     let p0 = b.bind("a");
     let p1 = b.bind("b");
-    { 
+    {
         b.params.extend([p0, p1]);
     }
     let pre = "stp x29, x30, [sp, #-16]!\nmov x29, sp\nbl ";
@@ -194,17 +252,25 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let joined: &'static str = Box::leak(format!("{pre}{post}").into_boxed_str());
     b.asm_text = joined;
     let pre_len = fixture_ok(u32::try_from(pre.len()), "fixture fits u32");
-    { 
+    {
         b.asm_pieces.extend([
-                TcPiece::Text { first: 0, len: pre_len },
-                TcPiece::Operand { index: 0, modifier: None },
-                TcPiece::Text { first: pre_len, len: fixture_ok(u32::try_from(post.len()), "fixture fits u32") },
-            ]);
+            TcPiece::Text { first: 0, len: pre_len },
+            TcPiece::Operand { index: 0, modifier: None },
+            TcPiece::Text {
+                first: pre_len,
+                len: fixture_ok(u32::try_from(post.len()), "fixture fits u32"),
+            },
+        ]);
     }
     let path = b.path("target");
     let target_expr = b.e(Expr::Path(path));
-    { 
-        b.asm_operands.push(TcOperand { kind: AsmKind::Sym, reg: None, expr: target_expr, out_expr: None });
+    {
+        b.asm_operands.push(TcOperand {
+            kind: AsmKind::Sym,
+            reg: None,
+            expr: target_expr,
+            out_expr: None,
+        });
     }
     let naked_opts = fixture_ok(u16::try_from(AsmRec::NAKED | AsmRec::NORETURN), "asm options");
     let asm = b.e(Expr::Asm {
@@ -231,14 +297,14 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     );
     assert!(built.traps.is_empty(), "naked fn must not emit TrapSource rows: {:?}", built.traps);
 
-    let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux } };
-    let (record, _called) = emit_record(
-        built.func.verified(),
-        &OneTarget,
-        &blaze_emit::RoutinePlaces::NONE,
-        isa,
-    )
-    .unwrap_or_else(|e| panic!("emit_record refused naked fn: {e}"));
+    let isa = Isa {
+        arch: blaze_emit::Arch::Arm64,
+        lse: true,
+        os: if cfg!(target_os = "macos") { Os::MacOs } else { Os::Linux },
+    };
+    let (record, _called) =
+        emit_record(built.func.verified(), &OneTarget, &blaze_emit::RoutinePlaces::NONE, isa)
+            .unwrap_or_else(|e| panic!("emit_record refused naked fn: {e}"));
     assert_eq!(record.code.len(), 36, "2 + 3 (bl sym) + 4 words = 36 bytes");
     assert_eq!(record.relocs.len(), 2);
     assert_eq!(record.relocs[0].at, 8);
@@ -251,11 +317,11 @@ fn naked_asm_with_params_and_sym_checks_builds_and_emits_bare_code() {
     let mut b_ctrl = BodyBuf::new();
     let ca = b_ctrl.bind("a");
     let cb = b_ctrl.bind("b");
-    { 
+    {
         b_ctrl.params.extend([ca, cb]);
     }
     b_ctrl.asm_text = "nop";
-    { 
+    {
         b_ctrl.asm_pieces.push(TcPiece::Text { first: 0, len: 3 });
     }
     let safe_asm = b_ctrl.e(Expr::Asm {

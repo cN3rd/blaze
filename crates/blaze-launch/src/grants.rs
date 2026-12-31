@@ -71,7 +71,9 @@ impl fmt::Display for GrantsError {
         match *self {
             GrantsError::TooMany { most } => write!(f, "more than {most} grants"),
             GrantsError::TooLong { len, most } => write!(f, "{len} bytes, more than {most}"),
-            GrantsError::NoEquals { nth } => write!(f, "grant {nth} has no `=` between its kind and its name"),
+            GrantsError::NoEquals { nth } => {
+                write!(f, "grant {nth} has no `=` between its kind and its name")
+            }
             GrantsError::Empty { nth, part } => write!(f, "grant {nth}'s {} is empty", part.word()),
             GrantsError::PartTooLong { nth, part, len } => {
                 write!(f, "grant {nth}'s {} is {len} bytes, more than {MOST_PART}", part.word())
@@ -81,7 +83,9 @@ impl fmt::Display for GrantsError {
                 "grant {nth}'s {} holds byte 0x{byte:02x}, which is no ASCII letter, digit, `_` or `-`",
                 part.word()
             ),
-            GrantsError::Twice { nth, first } => write!(f, "grant {nth} is the same pair as grant {first}"),
+            GrantsError::Twice { nth, first } => {
+                write!(f, "grant {nth} is the same pair as grant {first}")
+            }
             GrantsError::NotText => f.write_str("the value is not UTF-8"),
         }
     }
@@ -163,7 +167,10 @@ pub fn parse(value: &[u8]) -> Result<Grants<'_>, GrantsError> {
 /// Writes `grants`, the host's `(kind, name)` pairs in the command line's order, as the value of
 /// `BLAZE_LAUNCH_GRANTS`, into `out`: the text written, which [`parse`] reads back as the same
 /// pairs. A pair not of the module's form is refused before anything is handed to the child.
-pub fn format<'o>(grants: &[(&str, &str)], out: &'o mut [u8; MOST_BYTES]) -> Result<&'o str, GrantsError> {
+pub fn format<'o>(
+    grants: &[(&str, &str)],
+    out: &'o mut [u8; MOST_BYTES],
+) -> Result<&'o str, GrantsError> {
     if grants.len() > MOST_GRANTS {
         return Err(GrantsError::TooMany { most: MOST_GRANTS });
     }
@@ -179,7 +186,8 @@ pub fn format<'o>(grants: &[(&str, &str)], out: &'o mut [u8; MOST_BYTES]) -> Res
         for bytes in [comma, kind.as_bytes(), b"=", name.as_bytes()] {
             // The grant and part limits bound the sum by MOST_BYTES.
             let end = len + bytes.len();
-            let dst = out.get_mut(len..end).ok_or(GrantsError::TooLong { len: end, most: MOST_BYTES })?;
+            let dst =
+                out.get_mut(len..end).ok_or(GrantsError::TooLong { len: end, most: MOST_BYTES })?;
             dst.copy_from_slice(bytes);
             len = end;
         }

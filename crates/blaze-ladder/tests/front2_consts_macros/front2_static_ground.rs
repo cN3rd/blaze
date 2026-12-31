@@ -134,10 +134,18 @@ fn le(bytes: &[u8], at: usize, n: usize) -> u64 {
 fn static_fields_ground_through_projections() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/statics/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "statics", dir: "/statics/", root: "/statics/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "statics",
+        dir: "/statics/",
+        root: "/statics/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -149,17 +157,30 @@ fn static_fields_ground_through_projections() {
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let (held, arc_like, bad) = (lib("HELD"), lib("ARC_LIKE"), lib("BAD"));
     let held = front.keys.item(held).must("HELD's key");
     let arc_like = front.keys.item(arc_like).must("ARC_LIKE's key");
     let bad = front.keys.item(bad).must("BAD's key");
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
 
     // `Atom<u32>`'s one field is `<u32 as Prim>::Storage` = `Al8<u32>`: size 8, align 8. So
@@ -168,7 +189,14 @@ fn static_fields_ground_through_projections() {
     let rec = consts.value(&mut records, prepared, held).unwrap_or_else(|e| panic!("HELD: {e}"));
     let root = rec.data.allocs.first().must("HELD's record has its root allocation");
     let b = &root.bytes[..];
-    let line = format!("HELD: {} bytes, align {}: strong {} at 0, weak {} at 8, data {} at 16", b.len(), 1u32 << root.align, le(b, 0, 4), le(b, 8, 4), b[16]);
+    let line = format!(
+        "HELD: {} bytes, align {}: strong {} at 0, weak {} at 8, data {} at 16",
+        b.len(),
+        1u32 << root.align,
+        le(b, 0, 4),
+        le(b, 8, 4),
+        b[16]
+    );
     note(&line);
     assert_eq!(line, "HELD: 32 bytes, align 16: strong 20 at 0, weak 15 at 8, data 7 at 16");
     assert!(root.relocs.is_empty(), "HELD holds no pointer");
@@ -176,10 +204,18 @@ fn static_fields_ground_through_projections() {
     // The library's shape: `AtomicUsize` = `Atomic<usize>`, its field
     // `UnsafeCell<<usize as AtomicPrimitive>::Storage>` (`Align8<usize>` on a 64-bit target),
     // made by `AtomicUsize::new`'s `transmute`.
-    let rec = consts.value(&mut records, prepared, arc_like).unwrap_or_else(|e| panic!("ARC_LIKE: {e}"));
+    let rec =
+        consts.value(&mut records, prepared, arc_like).unwrap_or_else(|e| panic!("ARC_LIKE: {e}"));
     let root = rec.data.allocs.first().must("ARC_LIKE's record has its root allocation");
     let b = &root.bytes[..];
-    let line = format!("ARC_LIKE: {} bytes, align {}: strong {} at 0, weak {} at 8, data {} at 16", b.len(), 1u32 << root.align, le(b, 0, 8), le(b, 8, 8), b[16]);
+    let line = format!(
+        "ARC_LIKE: {} bytes, align {}: strong {} at 0, weak {} at 8, data {} at 16",
+        b.len(),
+        1u32 << root.align,
+        le(b, 0, 8),
+        le(b, 8, 8),
+        b[16]
+    );
     note(&line);
     assert_eq!(line, "ARC_LIKE: 32 bytes, align 16: strong 1 at 0, weak 1 at 8, data 0 at 16");
 
@@ -190,11 +226,18 @@ fn static_fields_ground_through_projections() {
     match consts.value(&mut records, prepared, bad) {
         Ok(_) => panic!("BAD has no value: `u8: Tr` does not hold"),
         Err(e @ ConstFail::Check { error: CheckFail::Diags { .. }, .. }) => {
-            let ConstFail::Check { error: CheckFail::Diags { diags, .. }, .. } = &e else { unreachable!() };
-            assert!(diags.iter().any(|(code, _, _)| code.code() == "E0277"), "BAD: the checker's diagnostics hold no E0277: {e}");
+            let ConstFail::Check { error: CheckFail::Diags { diags, .. }, .. } = &e else {
+                unreachable!()
+            };
+            assert!(
+                diags.iter().any(|(code, _, _)| code.code() == "E0277"),
+                "BAD: the checker's diagnostics hold no E0277: {e}"
+            );
             note(&format!("BAD: refused: {e}"));
         }
-        Err(e @ (ConstFail::Diag { .. } | ConstFail::Projection { .. })) => note(&format!("BAD: refused: {e}")),
+        Err(e @ (ConstFail::Diag { .. } | ConstFail::Projection { .. })) => {
+            note(&format!("BAD: refused: {e}"))
+        }
         Err(other) => panic!("BAD: refused, but not by name: {other}"),
     }
 }
@@ -267,10 +310,18 @@ pub const SUMMARY: Summary = Summary {
 ";
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/icu/src/main.rs".to_string(), SRC.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "icu", dir: "/icu/", root: "/icu/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "icu",
+        dir: "/icu/",
+        root: "/icu/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -282,21 +333,45 @@ pub const SUMMARY: Summary = Summary {
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lookup = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let singleton = front.keys.item(lookup("SINGLETON")).must("SINGLETON's key");
     let summary = front.keys.item(lookup("SUMMARY")).must("SUMMARY's key");
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
-    let rec = consts.value(&mut records, prepared, singleton).unwrap_or_else(|e| panic!("SINGLETON: {e}"));
+    let rec = consts
+        .value(&mut records, prepared, singleton)
+        .unwrap_or_else(|e| panic!("SINGLETON: {e}"));
     assert!(!rec.data.allocs.is_empty(), "SINGLETON evaluated to a record");
-    let sum = consts.value(&mut records, prepared, summary).unwrap_or_else(|e| panic!("SUMMARY: {e}"));
+    let sum =
+        consts.value(&mut records, prepared, summary).unwrap_or_else(|e| panic!("SUMMARY: {e}"));
     let root_bytes = &sum.data.allocs.first().must("SUMMARY root allocation").bytes[..];
-    assert_eq!(le(root_bytes, 0, 8), 2, "index ZeroVec<u16> length is 4 / size_of::<RawBytesULE<2>>()");
-    assert_eq!(le(root_bytes, 8, 8), 2, "data ZeroVec<u32> length is 8 / size_of::<RawBytesULE<4>>()");
+    assert_eq!(
+        le(root_bytes, 0, 8),
+        2,
+        "index ZeroVec<u16> length is 4 / size_of::<RawBytesULE<2>>()"
+    );
+    assert_eq!(
+        le(root_bytes, 8, 8),
+        2,
+        "data ZeroVec<u32> length is 8 / size_of::<RawBytesULE<4>>()"
+    );
     assert_eq!(le(root_bytes, 16, 2), 65, "passthrough_cap");
 }

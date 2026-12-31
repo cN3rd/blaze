@@ -15,11 +15,14 @@
 //! One variant key under two enums is a writer's bug upstream (a key names one thing): it is
 //! kept as two rows and [`ItemsRecord::variant_home`] refuses it by name, never answers one.
 
-use hashbrown::HashMap;
 use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::RecordBytes;
+use hashbrown::HashMap;
 
-use super::cols::{OptId, OptInt, VariantCols, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound, patch_dir, read_dir};
+use super::cols::{
+    OptId, OptInt, VariantCols, encode_opt_id, encode_opt_u64, id_col_bound, int_col_bound,
+    patch_dir, read_dir,
+};
 use super::{ALIGN, ItemsRecord, ItemsRecordError, key_at, pad, put32, u32_of};
 use crate::task::Variant;
 use alloc::vec::Vec;
@@ -57,7 +60,11 @@ impl<'a> VariantsCols<'a> {
         VariantsCols { count: 0, keys: &[], enum_keys: OptId::empty(), indices: OptInt::empty(0) }
     }
 
-    pub(super) fn open(bytes: &'a [u8], base: usize, count: usize) -> Result<Self, ItemsRecordError> {
+    pub(super) fn open(
+        bytes: &'a [u8],
+        base: usize,
+        count: usize,
+    ) -> Result<Self, ItemsRecordError> {
         if count == 0 {
             return Ok(Self::empty());
         }
@@ -118,7 +125,10 @@ impl<'a> ItemsRecord<'a> {
     }
 
     /// Row `i` of the variant table (sorted by variant key): the variant, its enum, its index.
-    pub fn variant_at(&self, i: usize) -> Result<Option<(ItemKey, ItemKey, u32)>, ItemsRecordError> {
+    pub fn variant_at(
+        &self,
+        i: usize,
+    ) -> Result<Option<(ItemKey, ItemKey, u32)>, ItemsRecordError> {
         if i >= self.variants.count {
             return Ok(None);
         }
@@ -131,7 +141,10 @@ impl<'a> ItemsRecord<'a> {
     /// The enum `variant` is a variant of, and its index in the enum's declaration order: one
     /// binary search of the section (no item row, no variant list, no text is read).
     /// `Ok(None)`: no variant of the crate has that key.
-    pub fn variant_home(&self, variant: ItemKey) -> Result<Option<(ItemKey, u32)>, ItemsRecordError> {
+    pub fn variant_home(
+        &self,
+        variant: ItemKey,
+    ) -> Result<Option<(ItemKey, u32)>, ItemsRecordError> {
         let count = self.variants.count;
         let keys = self.variants.keys;
         // The first row whose key is not below `variant`.
@@ -151,7 +164,10 @@ impl<'a> ItemsRecord<'a> {
         }
         // The rows are sorted: a second enum holding the key is the next row.
         if lo + 1 < count && keys[r + 32..r + 64] == variant.0.0[..] {
-            return Err(ItemsRecordError::Short { what: "a variant's enum (two rows of the variant table hold the key)", at: lo });
+            return Err(ItemsRecordError::Short {
+                what: "a variant's enum (two rows of the variant table hold the key)",
+                at: lo,
+            });
         }
         let owner = ItemKey(ContentId(*self.variants.enum_keys.get(lo)));
         let index = self.variants.indices.get_u32(lo);
@@ -180,14 +196,20 @@ mod tests {
         let scratch_cap = scratch.capacity();
         let mut col_out: RecordBytes = RecordBytes::with_capacity(id_col_bound(COUNT));
         let col_ptr = col_out.as_ptr();
-        let written = { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch, &mut col_out) }.expect("encode_opt_id");
+        let written =
+            { encode_opt_id(&distinct_ids, "distinct owners", &mut scratch, &mut col_out) }
+                .expect("encode_opt_id");
         assert_eq!(scratch.as_ptr(), scratch_ptr, "scratch must not reallocate for distinct IDs");
         assert_eq!(scratch.capacity(), scratch_cap, "scratch capacity must not grow");
         assert_eq!(col_out.as_ptr(), col_ptr, "column output must not reallocate");
-        assert!(usize::try_from(written).expect("fits") <= id_col_bound(COUNT), "written bytes must stay within id_col_bound");
+        assert!(
+            usize::try_from(written).expect("fits") <= id_col_bound(COUNT),
+            "written bytes must stay within id_col_bound"
+        );
 
         // Full `variants::append` check on 2,000 distinct 1-variant enums.
-        let mut enums: HashMap<ItemKey, Vec<Variant<&'_ str>>, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(COUNT, foldhash::fast::FixedState::default());
+        let mut enums: HashMap<ItemKey, Vec<Variant<&'_ str>>, foldhash::fast::FixedState> =
+            HashMap::with_capacity_and_hasher(COUNT, foldhash::fast::FixedState::default());
         for i in 0..COUNT {
             let owner = ItemKey(ContentId::of("single-variant enum owner", &i.to_le_bytes()));
             let var_key = ItemKey(ContentId::of("single-variant key", &i.to_le_bytes()));

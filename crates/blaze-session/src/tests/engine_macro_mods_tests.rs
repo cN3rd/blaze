@@ -14,7 +14,9 @@
 //! tokens, so `m! { mod a; }` declares `mod a;` in the module of the call; "Type coercions":
 //! `fn f() -> u8 { 1u16 }` is one E0308, the error that shows a file's bodies were checked.
 
-use super::engine_check_tests::{TestWorld, boxed, engine, error_lines, opts, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, boxed, engine, error_lines, opts, stdout_world as stdout, write_world as write,
+};
 use super::{MANIFEST, View, engine_check, print};
 use crate::phases::Phases;
 
@@ -50,9 +52,21 @@ pub(super) fn refused(_seed: u64, files: &[(&str, &str)]) -> std::string::String
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-    match engine_check::check(io.root(), opts(&io, 2, true), &mut shown, &mut phases, &mut out, &mut err) {
-        Ok(checked) => panic!("the check answered (status {}) where it must stop:\n{}", checked.status, stdout(&io)),
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    match engine_check::check(
+        io.root(),
+        opts(&io, 2, true),
+        &mut shown,
+        &mut phases,
+        &mut out,
+        &mut err,
+    ) {
+        Ok(checked) => panic!(
+            "the check answered (status {}) where it must stop:\n{}",
+            checked.status,
+            stdout(&io)
+        ),
         Err(error) => {
             let words = std::format!("{error}");
             drop(error);
@@ -70,12 +84,25 @@ pub(super) fn good_and_bad(seed: u64, lib: &str, path: &str, more: &[(&str, &str
         files.extend_from_slice(more);
         let (failed, said) = checked(seed, &files);
         println!("macro-declared module {path} (wrong {wrong}): failed {failed}\n{said}");
-        assert!(!said.contains("which its plan did not hand it"), "the read of {path} is planned:\n{said}");
-        assert_eq!(failed, wrong, "the check fails exactly when {path} holds the bad body:\n{said}");
+        assert!(
+            !said.contains("which its plan did not hand it"),
+            "the read of {path} is planned:\n{said}"
+        );
+        assert_eq!(
+            failed, wrong,
+            "the check fails exactly when {path} holds the bad body:\n{said}"
+        );
         let errors = error_lines(&said);
-        assert_eq!(errors.len(), usize::from(wrong), "the bad body's one error and no other:\n{said}");
+        assert_eq!(
+            errors.len(),
+            usize::from(wrong),
+            "the bad body's one error and no other:\n{said}"
+        );
         let shown = std::format!("{path}:");
-        assert!(errors.iter().all(|line| line.contains(&shown)), "the error is placed in {path}:\n{said}");
+        assert!(
+            errors.iter().all(|line| line.contains(&shown)),
+            "the error is placed in {path}:\n{said}"
+        );
     }
 }
 
@@ -95,17 +122,34 @@ fn a_module_a_macro_call_declares_is_checked() {
 #[test]
 fn a_cfg_false_module_in_a_macro_call_is_no_module() {
     for (predicate, on) in [("any()", false), ("all()", true)] {
-        let lib = std::format!("{ECHO}m! {{\n    #[cfg({predicate})]\n    mod off;\n    mod a;\n}}\npub fn top() -> u8 {{ a::f() }}\n");
+        let lib = std::format!(
+            "{ECHO}m! {{\n    #[cfg({predicate})]\n    mod off;\n    mod a;\n}}\npub fn top() -> u8 {{ a::f() }}\n"
+        );
         let files = [("src/lib.rs", lib.as_str()), ("src/a.rs", GOOD), ("src/off.rs", BAD)];
         let (failed, said) = checked(12, &files);
         println!("cfg({predicate}) mod off in a macro call: failed {failed}\n{said}");
         assert!(!said.contains("which its plan did not hand it"), "every read is planned:\n{said}");
         assert_eq!(failed, on, "only a cfg-true `off` fails the check:\n{said}");
         let errors = error_lines(&said);
-        assert_eq!(errors.len(), usize::from(on), "off.rs's one error exactly when its cfg holds:\n{said}");
-        assert!(errors.iter().all(|line| line.contains("src/off.rs:")), "the error is off.rs's:\n{said}");
-        let place = super::engine_found_files_tests::stored_file(&super::engine_found_files_tests::world(12, &files), "src/off.rs").1;
-        assert_eq!(place.is_some(), on, "off.rs is outlined and placed exactly when its cfg holds: {place:?}");
+        assert_eq!(
+            errors.len(),
+            usize::from(on),
+            "off.rs's one error exactly when its cfg holds:\n{said}"
+        );
+        assert!(
+            errors.iter().all(|line| line.contains("src/off.rs:")),
+            "the error is off.rs's:\n{said}"
+        );
+        let place = super::engine_found_files_tests::stored_file(
+            &super::engine_found_files_tests::world(12, &files),
+            "src/off.rs",
+        )
+        .1;
+        assert_eq!(
+            place.is_some(),
+            on,
+            "off.rs is outlined and placed exactly when its cfg holds: {place:?}"
+        );
     }
 }
 
@@ -113,7 +157,8 @@ fn a_cfg_false_module_in_a_macro_call_is_no_module() {
 /// directory, is planned and checked; `src/a.rs` is never needed.
 #[test]
 fn a_path_attribute_inside_a_macro_call_names_the_file() {
-    let lib = std::format!("{ECHO}m! {{ #[path = \"x.rs\"] mod a; }}\npub fn top() -> u8 {{ a::f() }}\n");
+    let lib =
+        std::format!("{ECHO}m! {{ #[path = \"x.rs\"] mod a; }}\npub fn top() -> u8 {{ a::f() }}\n");
     good_and_bad(13, &lib, "src/x.rs", &[]);
 }
 

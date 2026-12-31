@@ -87,7 +87,16 @@ fn a_projection_carries_the_associated_types_own_argument() {
     let ty = out_of(&mut b, tr, s, &[u16_]);
     let (x, root) = body(&mut b, ty);
     let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
-    let want = Want { exprs: &[(ExprId(0), "u16"), (ExprId(1), "u8"), (ExprId(2), "(u16, u8)"), (ExprId(3), "()")], pats: &[(x, "(u16, u8)")], diags: &[] };
+    let want = Want {
+        exprs: &[
+            (ExprId(0), "u16"),
+            (ExprId(1), "u8"),
+            (ExprId(2), "(u16, u8)"),
+            (ExprId(3), "()"),
+        ],
+        pats: &[(x, "(u16, u8)")],
+        diags: &[],
+    };
     let d = differences(&fx, &b, &c, &want);
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
@@ -110,8 +119,14 @@ fn a_wrong_count_of_own_arguments_is_e0107() {
         let ty = out_of(&mut b, tr, s, &own[..(got as usize)]);
         let (_, root) = body(&mut b, ty);
         let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
-        let mut counts = c.diags.iter().filter(|d| d.code == DiagCode::GenericArgCount).map(|d| d.because);
-        assert_eq!(counts.next(), Some(Some(Because::ArgCount { item: out, expected: 1, got })), "Out with {got} written: {:?}", c.diags);
+        let mut counts =
+            c.diags.iter().filter(|d| d.code == DiagCode::GenericArgCount).map(|d| d.because);
+        assert_eq!(
+            counts.next(),
+            Some(Some(Because::ArgCount { item: out, expected: 1, got })),
+            "Out with {got} written: {:?}",
+            c.diags
+        );
         assert_eq!(counts.next(), None, "Out with {got} written: {:?}", c.diags);
     }
 }

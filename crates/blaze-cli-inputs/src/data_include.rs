@@ -84,25 +84,54 @@ pub fn data_includes(text: &str) -> Result<Vec<DataInclude<'_>>, &'static str> {
         let start = end;
         end = end.checked_add(token.len).ok_or("include token offset overflow")?;
         let kind = token.kind;
-        if matches!(kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+        if matches!(
+            kind,
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+        ) {
             continue;
         }
-        let word = text.get(usize::try_from(start).map_err(|_| "include offset out of range")?..usize::try_from(end).map_err(|_| "include offset out of range")?).ok_or("include token is outside its source")?;
+        let word = text
+            .get(
+                usize::try_from(start).map_err(|_| "include offset out of range")?
+                    ..usize::try_from(end).map_err(|_| "include offset out of range")?,
+            )
+            .ok_or("include token is outside its source")?;
         at = match (at, kind) {
             (At::Name { place }, TokenKind::Bang) => At::Bang { place },
-            (At::Bang { place }, TokenKind::OpenParen) => At::Open { place, close: TokenKind::CloseParen },
-            (At::Bang { place }, TokenKind::OpenBracket) => At::Open { place, close: TokenKind::CloseBracket },
-            (At::Bang { place }, TokenKind::OpenBrace) => At::Open { place, close: TokenKind::CloseBrace },
-            (At::Open { place, close }, TokenKind::Literal { kind: lit, suffix_start }) if path_literal(lit) && suffix_start == token.len => {
+            (At::Bang { place }, TokenKind::OpenParen) => {
+                At::Open { place, close: TokenKind::CloseParen }
+            }
+            (At::Bang { place }, TokenKind::OpenBracket) => {
+                At::Open { place, close: TokenKind::CloseBracket }
+            }
+            (At::Bang { place }, TokenKind::OpenBrace) => {
+                At::Open { place, close: TokenKind::CloseBrace }
+            }
+            (At::Open { place, close }, TokenKind::Literal { kind: lit, suffix_start })
+                if path_literal(lit) && suffix_start == token.len =>
+            {
                 At::Literal { place, close, literal: word }
             }
-            (At::Literal { place, close, literal }, TokenKind::Comma) => At::Comma { place, close, literal },
-            (At::Literal { place, close, literal } | At::Comma { place, close, literal }, closing) if closing == close => {
+            (At::Literal { place, close, literal }, TokenKind::Comma) => {
+                At::Comma { place, close, literal }
+            }
+            (
+                At::Literal { place, close, literal } | At::Comma { place, close, literal },
+                closing,
+            ) if closing == close => {
                 found.push(DataInclude { literal, place });
                 At::Idle
             }
             // Anything else ends the call being read; the token may start the next one.
-            (At::Idle | At::Name { .. } | At::Bang { .. } | At::Open { .. } | At::Literal { .. } | At::Comma { .. }, token) => {
+            (
+                At::Idle
+                | At::Name { .. }
+                | At::Bang { .. }
+                | At::Open { .. }
+                | At::Literal { .. }
+                | At::Comma { .. },
+                token,
+            ) => {
                 let name = if token == TokenKind::RawIdent {
                     word.strip_prefix("r#")
                 } else if token == TokenKind::Ident {
@@ -124,7 +153,10 @@ pub fn data_includes(text: &str) -> Result<Vec<DataInclude<'_>>, &'static str> {
 /// A literal a path is written as: a terminated plain string or a raw string (what work.rs
 /// `path_literal` reads); a byte, C or unterminated string is none.
 fn path_literal(kind: LiteralKind) -> bool {
-    matches!(kind, LiteralKind::Str { terminated: true } | LiteralKind::RawStr { n_hashes: Some(_) })
+    matches!(
+        kind,
+        LiteralKind::Str { terminated: true } | LiteralKind::RawStr { n_hashes: Some(_) }
+    )
 }
 
 /// The out of a data file's `FileItems` record: its bytes' content id, in the sweep's domain

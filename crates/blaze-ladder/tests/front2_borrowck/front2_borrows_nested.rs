@@ -33,7 +33,6 @@
 //! "borrows clean_async: [] refused None", "borrows clean_async_fn: [] refused None".
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowVerdict;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -88,7 +87,21 @@ async fn clean_async_fn(t: Token) -> u8 {
 /// One body's verdict as the line the test prints: each finding's code and the text its range
 /// covers in the body's item text.
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} at {:?}",
+                d.code,
+                item.get(
+                    crate::must_ok(usize::try_from(d.start), "source offset")
+                        ..crate::must_ok(usize::try_from(d.end), "source offset")
+                )
+                .unwrap_or("<out of range>")
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?}", v.refused)
 }
 
@@ -96,17 +109,26 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 fn closures_and_async_bodies_are_move_and_borrow_checked() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -114,7 +136,13 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -133,8 +161,18 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
     assert_eq!(v.findings.len(), 1, "closure_conflict: {}", shown(item, &v));
     let d = v.findings[0];
     assert_eq!(d.code, "E0502", "closure_conflict: {}", shown(item, &v));
-    let covered = item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("");
-    assert!(covered.contains("&n"), "the range {}..{} of {item:?} is {covered:?}, not `&n`", d.start, d.end);
+    let covered = item
+        .get(
+            crate::must_ok(usize::try_from(d.start), "source offset")
+                ..crate::must_ok(usize::try_from(d.end), "source offset"),
+        )
+        .unwrap_or("");
+    assert!(
+        covered.contains("&n"),
+        "the range {}..{} of {item:?} is {covered:?}, not `&n`",
+        d.start,
+        d.end
+    );
 
     // Clean bodies, each checked to its end: no finding, not refused.
     for name in ["clean_closure", "clean_async", "clean_async_fn"] {
@@ -155,6 +193,14 @@ fn closures_and_async_bodies_are_move_and_borrow_checked() {
     assert_eq!(v.findings.len(), 1, "moved_into_closure: {}", shown(item, &v));
     let d = v.findings[0];
     assert_eq!(d.code, "E0382", "moved_into_closure: {}", shown(item, &v));
-    let used = crate::must_ok(u32::try_from(crate::must_some(item.find("let u = t"), "the later use") + "let u = ".len()), "source offset");
-    assert!(d.start <= used && d.end >= used + 1, "the range {}..{} of {item:?} is not the `t` of `let u = t` at {used}", d.start, d.end);
+    let used = crate::must_ok(
+        u32::try_from(crate::must_some(item.find("let u = t"), "the later use") + "let u = ".len()),
+        "source offset",
+    );
+    assert!(
+        d.start <= used && d.end >= used + 1,
+        "the range {}..{} of {item:?} is not the `t` of `let u = t` at {used}",
+        d.start,
+        d.end
+    );
 }

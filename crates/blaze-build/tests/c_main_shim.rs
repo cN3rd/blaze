@@ -22,11 +22,9 @@
 //! evaluator's `func_addr` (LIR EVALUATOR writer 2's program-data piece, wiring
 //! blaze-lir/eval-data-1.md): before that lands the run is refused at the shim's `func_addr`.
 
-
-
 use blaze_build::start::{SIGPIPE_DEFAULT, c_main_shim};
-use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::body::Target;
+use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::eval::{Bodies, BodyId, Outcome, Val, run_calls_in};
 use blaze_lir::func::{BlockKind, Conv, Ext, RefId, RefKind};
 use blaze_lir::{Builder, Flags, Full, Func, IntCond, Ty, View, verify};
@@ -51,7 +49,12 @@ fn stub_lang_start() -> Func {
     let sig = b.sig(
         Conv::C,
         Variadic::No,
-        &[Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(Ty::PTR), Param { ext: Ext::Zext, ..Param::of(Ty::I8) }],
+        &[
+            Param::of(Ty::PTR),
+            Param::of(Ty::I64),
+            Param::of(Ty::PTR),
+            Param { ext: Ext::Zext, ..Param::of(Ty::I8) },
+        ],
         &[Param::of(Ty::I64)],
     );
     b.set_signature(sig);
@@ -142,13 +145,18 @@ fn c_main_shim_passes_argc_and_sigpipe_and_returns_lang_starts_status() {
         }
     }
     let argv_null = Val::Ptr { slot: Val::NO_SLOT, offset: 0 };
-    let outcome = match run_calls_in(shim.view(), SHIM, &[Val::Int(ARGC_I32), argv_null], FUEL, &program) {
-        Ok(outcome) => outcome,
-        Err(err) => panic!("the evaluator runs the shim: {err:?}"),
-    };
+    let outcome =
+        match run_calls_in(shim.view(), SHIM, &[Val::Int(ARGC_I32), argv_null], FUEL, &program) {
+            Ok(outcome) => outcome,
+            Err(err) => panic!("the evaluator runs the shim: {err:?}"),
+        };
     match outcome {
         Outcome::Returned(values) => {
-            assert_eq!(&values[..], &[Val::Int(7)], "the C main returns lang_start's status, truncated to i32")
+            assert_eq!(
+                &values[..],
+                &[Val::Int(7)],
+                "the C main returns lang_start's status, truncated to i32"
+            )
         }
         other @ (Outcome::Trapped(_) | Outcome::Undefined { .. } | Outcome::OutOfFuel) => {
             panic!("the shim did not return: {other:?}")

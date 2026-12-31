@@ -7,7 +7,6 @@
 //! thread: [`Call::Thread`] is refused), so the protocol has one call in flight, which is why
 //! the host's machine has one `Answering` state and no table of calls.
 
-
 /// A list of words (arguments, `NAME=value` pairs, directory names), each ended by a NUL: no
 /// word of these kinds holds a NUL, so the form needs no lengths. Checked by [`Words::new`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -228,27 +227,50 @@ pub enum FileKind {
 /// The host's answer to one call. `Return` and `Exit` are not answered.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Answer<'a> {
-    Hello { protocol: u32 },
+    Hello {
+        protocol: u32,
+    },
     /// [`Want::Read`]: the bytes.
-    File { bytes: &'a [u8] },
+    File {
+        bytes: &'a [u8],
+    },
     /// [`Want::Stat`].
-    Stat { kind: FileKind, len: u64 },
+    Stat {
+        kind: FileKind,
+        len: u64,
+    },
     /// [`Want::List`]: the names, sorted bytewise.
-    Listing { names: Words<'a> },
+    Listing {
+        names: Words<'a>,
+    },
     /// [`Call::Env`] and [`Call::Cwd`]: the value, or `None` for an unset variable.
-    Value { value: Option<&'a [u8]> },
+    Value {
+        value: Option<&'a [u8]>,
+    },
     /// [`Call::EnvAll`] (`NAME=value` words) and [`Call::Args`].
-    Words { words: Words<'a> },
+    Words {
+        words: Words<'a>,
+    },
     /// [`Call::Clock`].
-    Clock { ns: u64 },
+    Clock {
+        ns: u64,
+    },
     /// [`Call::Random`].
-    Random { bytes: &'a [u8] },
+    Random {
+        bytes: &'a [u8],
+    },
     /// A write, a file operation, a sleep, a track: done.
     Done,
     /// [`Call::Spawn`]: the command's status and streams.
-    Spawned { status: i32, stdout: &'a [u8], stderr: &'a [u8] },
+    Spawned {
+        status: i32,
+        stdout: &'a [u8],
+        stderr: &'a [u8],
+    },
     /// [`Call::Bridge`]: the token server's reply, in the bridge's wire.
-    Bridge { reply: &'a [u8] },
+    Bridge {
+        reply: &'a [u8],
+    },
     /// The call failed as the real system's would.
     Error(SysError),
 }

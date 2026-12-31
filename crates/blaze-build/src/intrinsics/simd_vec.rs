@@ -23,7 +23,6 @@
 //! `simd_masked_load`/`simd_masked_store` are built at an alignment of one byte, which every
 //! `ALIGN` (`SimdAlign`) satisfies: a weaker promise, never a wrong one.
 
-
 use blaze_lir::builder::{Makes, MemAttrs};
 use blaze_lir::func::{RefId, SlotKind};
 use blaze_lir::{Flags, IntCond, Op, Scalar, Sink, Ty, Value};
@@ -61,7 +60,11 @@ fn load_vector<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes, ty: Ty, at: Val
 }
 
 /// A fresh temporary of `l`'s size and alignment holding `v`: the result the walk copies out.
-fn out_vector<S: Sink>(s: &mut B<'_, '_, '_, '_, S>, l: &Lanes, v: Value) -> Result<Out, IntrinsicError> {
+fn out_vector<S: Sink>(
+    s: &mut B<'_, '_, '_, '_, S>,
+    l: &Lanes,
+    v: Value,
+) -> Result<Out, IntrinsicError> {
     let at = super::simd::temp_vec(s, l)?;
     s.b.store(Flags::NONE, v, at, 0, MemAttrs::aligned(l.align));
     Ok(Out::At(at))
@@ -87,8 +90,20 @@ fn float_identity(lane: Scalar, one: bool) -> Option<u128> {
         (Scalar::F32, true) => 0x3f80_0000,
         (Scalar::F64, true) => 0x3ff0_0000_0000_0000,
         (Scalar::F128, true) => 0x3fff << 112,
-        (Scalar::None | Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64
-        | Scalar::I128 | Scalar::Ptr | Scalar::Tex2d | Scalar::Sampler | Scalar::Tlas, _) => return None,
+        (
+            Scalar::None
+            | Scalar::I1
+            | Scalar::I8
+            | Scalar::I16
+            | Scalar::I32
+            | Scalar::I64
+            | Scalar::I128
+            | Scalar::Ptr
+            | Scalar::Tex2d
+            | Scalar::Sampler
+            | Scalar::Tlas,
+            _,
+        ) => return None,
     })
 }
 
@@ -148,12 +163,18 @@ fn shuffle_indices<S: Sink>(
     let Some(data) = s.b.data_of(RefId(row)) else { return Err(refused()) };
     let bytes = view.data_bytes_of(data);
     if bytes.len() / 4 < out.len() {
-        return Err(IntrinsicError::Shape { which: s.which, why: "shuffle indices shorter than the result's lanes" });
+        return Err(IntrinsicError::Shape {
+            which: s.which,
+            why: "shuffle indices shorter than the result's lanes",
+        });
     }
     for (dest, word) in out.iter_mut().zip(bytes.chunks_exact(4)) {
         let i = u32::from_le_bytes(word.try_into().map_err(|_| refused())?);
         if i >= lanes_of_xy {
-            return Err(IntrinsicError::Shape { which: s.which, why: "a shuffle index out of bounds of `xy` (the declaration: \"It is a compile-time error\")" });
+            return Err(IntrinsicError::Shape {
+                which: s.which,
+                why: "a shuffle index out of bounds of `xy` (the declaration: \"It is a compile-time error\")",
+            });
         }
         *dest = i;
     }
@@ -174,7 +195,11 @@ struct ShuffleChunk {
 impl ShuffleChunk {
     fn plan(indices: &[u32]) -> Option<Self> {
         let lanes = u32::try_from(indices.len()).ok()?;
-        let mut plan = Self { sources: [*indices.first()? / lanes; 4], lanes: indices.len(), ..Self::default() };
+        let mut plan = Self {
+            sources: [*indices.first()? / lanes; 4],
+            lanes: indices.len(),
+            ..Self::default()
+        };
         for (&index, dest) in indices.iter().zip(plan.mask.get_mut(..indices.len())?) {
             let chunk = index / lanes;
             let source = match plan.sources.get(..plan.count)?.iter().position(|&c| c == chunk) {
@@ -209,7 +234,11 @@ impl ShuffleChunk {
         Some(plan)
     }
 
-    fn emit<'m, V: Copy>(&'m self, [a, b, c, d]: [V; 4], mut shuffle: impl FnMut(V, V, &[u32]) -> V) -> V {
+    fn emit<'m, V: Copy>(
+        &'m self,
+        [a, b, c, d]: [V; 4],
+        mut shuffle: impl FnMut(V, V, &[u32]) -> V,
+    ) -> V {
         // Planning bounded all three masks to the same length.
         let prefix = |mask: &'m [u32; 16]| -> &'m [u32] { mask.get(..self.lanes).unwrap_or(mask) };
         let root = prefix(&self.mask);
@@ -331,11 +360,15 @@ pub(super) fn build<S: Sink>(
     let shape = move |why: &'static str| IntrinsicError::Shape { which, why };
     let place = |i: usize| match c.args.get(i) {
         Some(Arg::Place(v)) => Ok(*v),
-        Some(Arg::None | Arg::Scalar(_)) | None => Err(shape("a vector argument that is not held in memory")),
+        Some(Arg::None | Arg::Scalar(_)) | None => {
+            Err(shape("a vector argument that is not held in memory"))
+        }
     };
     let scalar = |i: usize| match c.args.get(i) {
         Some(Arg::Scalar(v)) => Ok(*v),
-        Some(Arg::None | Arg::Place(_)) | None => Err(shape("a pointer or start argument that is not a scalar")),
+        Some(Arg::None | Arg::Place(_)) | None => {
+            Err(shape("a pointer or start argument that is not a scalar"))
+        }
     };
     let ty = |i: usize| ty_arg(c, i).ok_or(shape("a missing type argument"));
     let ints = "`T` must be a vector of integers";
@@ -351,7 +384,9 @@ pub(super) fn build<S: Sink>(
                     if op == SimdOp::Div { Op::Sdiv } else { Op::Srem },
                     Flags(Flags::NONZERO.0 | Flags::NSW.0),
                 ),
-                Kind::Int { signed: false } => (if op == SimdOp::Div { Op::Udiv } else { Op::Urem }, Flags::NONZERO),
+                Kind::Int { signed: false } => {
+                    (if op == SimdOp::Div { Op::Udiv } else { Op::Urem }, Flags::NONZERO)
+                }
                 Kind::Float => (if op == SimdOp::Div { Op::Fdiv } else { Op::Frem }, Flags::NONE),
                 Kind::Ptr => return Err(shape(ints_or_floats)),
             };
@@ -394,9 +429,23 @@ pub(super) fn build<S: Sink>(
             let l = lanes(s, ty(0)?)?;
             let vt = vector_ty(which, &l)?;
             let lop = match kind(l.elem) {
-                Kind::Int { signed: true } => if op == SimdOp::SaturatingAdd { Op::SaddSat } else { Op::SsubSat },
-                Kind::Int { signed: false } => if op == SimdOp::SaturatingAdd { Op::UaddSat } else { Op::UsubSat },
-                Kind::Float | Kind::Ptr => return Err(shape("`T` must be a vector of integer primitive types")),
+                Kind::Int { signed: true } => {
+                    if op == SimdOp::SaturatingAdd {
+                        Op::SaddSat
+                    } else {
+                        Op::SsubSat
+                    }
+                }
+                Kind::Int { signed: false } => {
+                    if op == SimdOp::SaturatingAdd {
+                        Op::UaddSat
+                    } else {
+                        Op::UsubSat
+                    }
+                }
+                Kind::Float | Kind::Ptr => {
+                    return Err(shape("`T` must be a vector of integer primitive types"));
+                }
             };
             let (x, y) = (place(0)?, place(1)?);
             let a = load_vector(s, &l, vt, x);
@@ -421,7 +470,13 @@ pub(super) fn build<S: Sink>(
         }
         // "`T` must be a vector of floats." (`simd_fabs`, `simd_fsqrt`, `simd_ceil`, `simd_floor`,
         // `simd_round` "rounding ties away from zero", `simd_round_ties_even`, `simd_trunc`)
-        SimdOp::Fabs | SimdOp::Fsqrt | SimdOp::Floor | SimdOp::Ceil | SimdOp::Round | SimdOp::RoundTiesEven | SimdOp::Trunc => {
+        SimdOp::Fabs
+        | SimdOp::Fsqrt
+        | SimdOp::Floor
+        | SimdOp::Ceil
+        | SimdOp::Round
+        | SimdOp::RoundTiesEven
+        | SimdOp::Trunc => {
             let l = lanes(s, ty(0)?)?;
             let vt = vector_ty(which, &l)?;
             if kind(l.elem) != Kind::Float {
@@ -504,19 +559,41 @@ pub(super) fn build<S: Sink>(
             if matches!(fk, Kind::Ptr) || matches!(mk, Kind::Ptr) {
                 return Err(shape("`T` and `U` must be vectors of integers or floats"));
             }
-            let convert_val = |s: &mut B<'_, '_, '_, '_, S>, dst_ty: Ty, a: Value| -> Result<Value, IntrinsicError> {
+            let convert_val = |s: &mut B<'_, '_, '_, '_, S>,
+                               dst_ty: Ty,
+                               a: Value|
+             -> Result<Value, IntrinsicError> {
                 Ok(match (fk, mk) {
                     (Kind::Int { .. }, Kind::Int { .. }) if fb == tb => a,
-                    (Kind::Int { signed }, Kind::Int { .. }) if fb < tb => s.b.convert(if signed { Op::Sext } else { Op::Zext }, Flags::NONE, dst_ty, a),
-                    (Kind::Int { .. }, Kind::Int { .. }) => s.b.convert(Op::Trunc, Flags::NONE, dst_ty, a),
+                    (Kind::Int { signed }, Kind::Int { .. }) if fb < tb => s.b.convert(
+                        if signed { Op::Sext } else { Op::Zext },
+                        Flags::NONE,
+                        dst_ty,
+                        a,
+                    ),
+                    (Kind::Int { .. }, Kind::Int { .. }) => {
+                        s.b.convert(Op::Trunc, Flags::NONE, dst_ty, a)
+                    }
                     (Kind::Float, Kind::Float) if fb == tb => a,
-                    (Kind::Float, Kind::Float) if fb < tb => s.b.convert(Op::Fpext, Flags::NONE, dst_ty, a),
+                    (Kind::Float, Kind::Float) if fb < tb => {
+                        s.b.convert(Op::Fpext, Flags::NONE, dst_ty, a)
+                    }
                     (Kind::Float, Kind::Float) => s.b.convert(Op::Fptrunc, Flags::NONE, dst_ty, a),
-                    (Kind::Int { signed: true }, Kind::Float) => s.b.convert(Op::SitoFp, Flags::NONE, dst_ty, a),
-                    (Kind::Int { signed: false }, Kind::Float) => s.b.convert(Op::UitoFp, Flags::NONE, dst_ty, a),
-                    (Kind::Float, Kind::Int { signed: true }) => s.b.convert(Op::FptoSi, unchecked, dst_ty, a),
-                    (Kind::Float, Kind::Int { signed: false }) => s.b.convert(Op::FptoUi, unchecked, dst_ty, a),
-                    (Kind::Ptr, _) | (_, Kind::Ptr) => return Err(shape("`T` and `U` must be vectors of integers or floats")),
+                    (Kind::Int { signed: true }, Kind::Float) => {
+                        s.b.convert(Op::SitoFp, Flags::NONE, dst_ty, a)
+                    }
+                    (Kind::Int { signed: false }, Kind::Float) => {
+                        s.b.convert(Op::UitoFp, Flags::NONE, dst_ty, a)
+                    }
+                    (Kind::Float, Kind::Int { signed: true }) => {
+                        s.b.convert(Op::FptoSi, unchecked, dst_ty, a)
+                    }
+                    (Kind::Float, Kind::Int { signed: false }) => {
+                        s.b.convert(Op::FptoUi, unchecked, dst_ty, a)
+                    }
+                    (Kind::Ptr, _) | (_, Kind::Ptr) => {
+                        return Err(shape("`T` and `U` must be vectors of integers or floats"));
+                    }
                 })
             };
             if let (Ok(from), Ok(to)) = (vector_ty(which, &l), vector_ty(which, &m)) {
@@ -532,7 +609,13 @@ pub(super) fn build<S: Sink>(
                 for i in 0..l.count {
                     let src_off = super::simd::at(&l, i).ok_or(shape("vector offset overflow"))?;
                     let dst_off = super::simd::at(&m, i).ok_or(shape("vector offset overflow"))?;
-                    let a = s.b.load(from_lane, Flags::NONE, x, src_off, MemAttrs::aligned(l.elem.align()));
+                    let a = s.b.load(
+                        from_lane,
+                        Flags::NONE,
+                        x,
+                        src_off,
+                        MemAttrs::aligned(l.elem.align()),
+                    );
                     let r = convert_val(s, to_lane, a)?;
                     s.b.store(Flags::NONE, r, dst, dst_off, MemAttrs::aligned(m.elem.align()));
                 }
@@ -550,11 +633,14 @@ pub(super) fn build<S: Sink>(
                 return Err(shape("`V` must be a vector with the same element type as `T`"));
             }
             // The data row can include tail padding, which is not another index.
-            if indices.count != r.count || s.node(indices.elem_ty) != Some(PNode::Uint(UintTy::U32)) {
+            if indices.count != r.count || s.node(indices.elem_ty) != Some(PNode::Uint(UintTy::U32))
+            {
                 return Err(shape("`U` must be a vector of `u32` with the same length as `V`"));
             }
             let count = usize::try_from(r.count).map_err(|_| shape("shuffle result too large"))?;
-            let lanes_of_xy = u32::try_from(l.count).ok().and_then(|n| n.checked_mul(2))
+            let lanes_of_xy = u32::try_from(l.count)
+                .ok()
+                .and_then(|n| n.checked_mul(2))
                 .ok_or(shape("shuffle inputs too large"))?;
             let (x, y, idx) = (place(0)?, place(1)?, place(2)?);
             let mut mask = [0u32; MOST_LANES];
@@ -572,7 +658,10 @@ pub(super) fn build<S: Sink>(
         // "`U` must be the element type of `T`." Ordered: "Starting with the value `y`, add the
         // elements of `x` and accumulate." Unordered: "in arbitrary order" (`reassoc`, starting
         // from the identity). An integer sum or product wraps, so its order is unseen.
-        SimdOp::ReduceAddOrdered | SimdOp::ReduceAddUnordered | SimdOp::ReduceMulOrdered | SimdOp::ReduceMulUnordered => {
+        SimdOp::ReduceAddOrdered
+        | SimdOp::ReduceAddUnordered
+        | SimdOp::ReduceMulOrdered
+        | SimdOp::ReduceMulUnordered => {
             let l = lanes(s, ty(0)?)?;
             let lane = lir(l.elem).0;
             if s.scalar(c.ret)?.0 != lane {
@@ -585,11 +674,21 @@ pub(super) fn build<S: Sink>(
                 let a = load_vector(s, &l, vt, x);
                 let r = match kind(l.elem) {
                     Kind::Int { .. } => {
-                        let all = s.b.convert(if mul { Op::ReduceMul } else { Op::ReduceAdd }, Flags::NONE, lane, a);
+                        let all = s.b.convert(
+                            if mul { Op::ReduceMul } else { Op::ReduceAdd },
+                            Flags::NONE,
+                            lane,
+                            a,
+                        );
                         match ordered {
                             true => {
                                 let start = scalar(1)?;
-                                s.b.binary(if mul { Op::Mul } else { Op::Add }, Flags::NONE, start, all)
+                                s.b.binary(
+                                    if mul { Op::Mul } else { Op::Add },
+                                    Flags::NONE,
+                                    start,
+                                    all,
+                                )
                             }
                             false => all,
                         }
@@ -602,7 +701,8 @@ pub(super) fn build<S: Sink>(
                                 s.b.reduce_ordered(lop, Flags::NONE, start, a)
                             }
                             false => {
-                                let bits = float_identity(lane.elem(), mul).ok_or(shape(ints_or_floats))?;
+                                let bits = float_identity(lane.elem(), mul)
+                                    .ok_or(shape(ints_or_floats))?;
                                 let start = s.b.fconst(lane, bits);
                                 s.b.reduce_ordered(lop, Flags::REASSOC, start, a)
                             }
@@ -616,7 +716,10 @@ pub(super) fn build<S: Sink>(
                 // `Simd<u32, 32>::reduce_sum`): fold lane-by-lane in order.
                 let (binop, flags) = match kind(l.elem) {
                     Kind::Int { .. } => (if mul { Op::Mul } else { Op::Add }, Flags::NONE),
-                    Kind::Float => (if mul { Op::Fmul } else { Op::Fadd }, if ordered { Flags::NONE } else { Flags::REASSOC }),
+                    Kind::Float => (
+                        if mul { Op::Fmul } else { Op::Fadd },
+                        if ordered { Flags::NONE } else { Flags::REASSOC },
+                    ),
                     Kind::Ptr => return Err(shape(ints_or_floats)),
                 };
                 let (mut acc, first_lane) = if ordered {
@@ -625,7 +728,8 @@ pub(super) fn build<S: Sink>(
                     match kind(l.elem) {
                         Kind::Int { .. } => (s.b.iconst(lane, u128::from(mul)), 0u64),
                         Kind::Float => {
-                            let bits = float_identity(lane.elem(), mul).ok_or(shape(ints_or_floats))?;
+                            let bits =
+                                float_identity(lane.elem(), mul).ok_or(shape(ints_or_floats))?;
                             (s.b.fconst(lane, bits), 0u64)
                         }
                         Kind::Ptr => return Err(shape(ints_or_floats)),
@@ -651,9 +755,27 @@ pub(super) fn build<S: Sink>(
                 return Err(shape("`U` must be the element type of `T`"));
             }
             let lop = match kind(l.elem) {
-                Kind::Int { signed: true } => if op == SimdOp::ReduceMax { Op::ReduceSmax } else { Op::ReduceSmin },
-                Kind::Int { signed: false } => if op == SimdOp::ReduceMax { Op::ReduceUmax } else { Op::ReduceUmin },
-                Kind::Float => if op == SimdOp::ReduceMax { Op::ReduceFmax } else { Op::ReduceFmin },
+                Kind::Int { signed: true } => {
+                    if op == SimdOp::ReduceMax {
+                        Op::ReduceSmax
+                    } else {
+                        Op::ReduceSmin
+                    }
+                }
+                Kind::Int { signed: false } => {
+                    if op == SimdOp::ReduceMax {
+                        Op::ReduceUmax
+                    } else {
+                        Op::ReduceUmin
+                    }
+                }
+                Kind::Float => {
+                    if op == SimdOp::ReduceMax {
+                        Op::ReduceFmax
+                    } else {
+                        Op::ReduceFmin
+                    }
+                }
                 Kind::Ptr => return Err(shape(ints_or_floats)),
             };
             let x = place(0)?;
@@ -722,8 +844,11 @@ pub(super) fn build<S: Sink>(
             match ret_scalar {
                 Some(sc) => {
                     let (int, _) = lir(sc.prim);
-                    if !matches!(s.node(c.ret), Some(PNode::Uint(u)) if u64::from(u.bit_width(s.cx.layouts.ptr_bytes() * 8)) >= l.count) {
-                        return Err(shape("`U` must be an unsigned integer with at least as many bits as the length of `T`"));
+                    if !matches!(s.node(c.ret), Some(PNode::Uint(u)) if u64::from(u.bit_width(s.cx.layouts.ptr_bytes() * 8)) >= l.count)
+                    {
+                        return Err(shape(
+                            "`U` must be an unsigned integer with at least as many bits as the length of `T`",
+                        ));
                     }
                     Out::Scalar(s.b.convert(Op::Bitmask, Flags::NONE, int, bits))
                 }
@@ -732,7 +857,9 @@ pub(super) fn build<S: Sink>(
                     if !matches!(s.node(c.ret), Some(PNode::Array(elem, _)) if s.node(elem) == Some(PNode::Uint(UintTy::U8)))
                         || ret_size != l.count / 8 + u64::from(l.count % 8 != 0)
                     {
-                        return Err(shape("`U` must be the smallest array of `u8` with enough bits for the lanes of `T`"));
+                        return Err(shape(
+                            "`U` must be the smallest array of `u8` with enough bits for the lanes of `T`",
+                        ));
                     }
                     let int = match ret_size {
                         1 => Ty::I8,
@@ -802,7 +929,8 @@ pub(super) fn build<S: Sink>(
             if m.count != l.count || !matches!(kind(m.elem), Kind::Int { .. }) {
                 return Err(shape("`V` must be a vector of integers with the same length as `T`"));
             }
-            let (vt, pt, mt) = (vector_ty(which, &l)?, vector_ty(which, &p)?, vector_ty(which, &m)?);
+            let (vt, pt, mt) =
+                (vector_ty(which, &l)?, vector_ty(which, &p)?, vector_ty(which, &m)?);
             let (val, ptrs, mask) = (place(0)?, place(1)?, place(2)?);
             let v = load_vector(s, &l, vt, val);
             let addrs = load_vector(s, &p, pt, ptrs);
@@ -835,6 +963,8 @@ pub(super) fn build<S: Sink>(
         | SimdOp::Extract
         | SimdOp::Insert
         | SimdOp::Select
-        | SimdOp::SelectBitmask => return Err(shape("a lane-by-lane `simd_*` row sent to the vector builder")),
+        | SimdOp::SelectBitmask => {
+            return Err(shape("a lane-by-lane `simd_*` row sent to the vector builder"));
+        }
     })
 }

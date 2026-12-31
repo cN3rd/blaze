@@ -29,13 +29,20 @@ fn source_tokens(text: &str) -> Vec<SourceToken> {
     for raw in tokenize(text, FrontmatterAllowed::No) {
         let start = offset;
         offset += usize::try_from(raw.len).expect("token length fits usize");
-        if matches!(raw.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+        if matches!(
+            raw.kind,
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+        ) {
             continue;
         }
         let at = toks.len();
-        if matches!(raw.kind, TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket) {
+        if matches!(raw.kind, TokenKind::OpenParen | TokenKind::OpenBrace | TokenKind::OpenBracket)
+        {
             opens.push(at);
-        } else if matches!(raw.kind, TokenKind::CloseParen | TokenKind::CloseBrace | TokenKind::CloseBracket) {
+        } else if matches!(
+            raw.kind,
+            TokenKind::CloseParen | TokenKind::CloseBrace | TokenKind::CloseBracket
+        ) {
             if let Some(open) = opens.pop() {
                 toks.as_mut_slice()[open].close = Some(at);
             }
@@ -58,11 +65,16 @@ pub(crate) fn test_attribute<'a>(
     if head >= close {
         return None;
     }
-    if token(head) == Some("cfg") && token(head + 1) == Some("(") && closing(head + 1) == Some(close - 1) {
+    if token(head) == Some("cfg")
+        && token(head + 1) == Some("(")
+        && closing(head + 1) == Some(close - 1)
+    {
         let mut at = head + 2;
         while at < close - 1 {
             match token(at)? {
-                "test" if matches!(token(at + 1), Some("," | ")")) => return Some(crate::TestBits::CFG),
+                "test" if matches!(token(at + 1), Some("," | ")")) => {
+                    return Some(crate::TestBits::CFG);
+                }
                 "all" if token(at + 1) == Some("(") => at += 2,
                 "," | ")" => at += 1,
                 _ => {
@@ -88,10 +100,9 @@ pub(crate) fn test_attribute<'a>(
 /// Pure-syntax scanner for `core::fmt` usage outside `crates/blaze-text/src/adapt*`
 /// (replaces the standalone tokenizer formerly in `scripts/src/bin/fmts.rs`).
 pub mod core_fmt {
-    
-use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
-    use std::vec::Vec;
 
+    use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
+    use std::vec::Vec;
 
     const MACROS: [&str; 8] =
         ["format", "write", "writeln", "format_args", "print", "println", "eprint", "eprintln"];
@@ -163,61 +174,90 @@ use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
             let start = offset;
             let end = offset + usize::try_from(raw.len).expect("token length fits usize");
             offset = end;
-            let kind = match raw.kind {
-                TokenKind::Whitespace
-                | TokenKind::LineComment { .. }
-                | TokenKind::BlockComment { .. }
-                | TokenKind::Lifetime { .. }
-                | TokenKind::RawLifetime { .. } => continue,
-                TokenKind::Ident | TokenKind::RawIdent => TokKind::Word,
-                TokenKind::Literal { kind, .. } => match kind {
-                    LiteralKind::Str { .. }
-                    | LiteralKind::ByteStr { .. }
-                    | LiteralKind::CStr { .. }
-                    | LiteralKind::RawStr { .. }
-                    | LiteralKind::RawByteStr { .. }
-                    | LiteralKind::RawCStr { .. }
-                    | LiteralKind::Byte { .. } => TokKind::Str,
-                    LiteralKind::Char { .. } | LiteralKind::Int { .. } | LiteralKind::Float { .. } => {
-                        continue;
+            let kind =
+                match raw.kind {
+                    TokenKind::Whitespace
+                    | TokenKind::LineComment { .. }
+                    | TokenKind::BlockComment { .. }
+                    | TokenKind::Lifetime { .. }
+                    | TokenKind::RawLifetime { .. } => continue,
+                    TokenKind::Ident | TokenKind::RawIdent => TokKind::Word,
+                    TokenKind::Literal { kind, .. } => match kind {
+                        LiteralKind::Str { .. }
+                        | LiteralKind::ByteStr { .. }
+                        | LiteralKind::CStr { .. }
+                        | LiteralKind::RawStr { .. }
+                        | LiteralKind::RawByteStr { .. }
+                        | LiteralKind::RawCStr { .. }
+                        | LiteralKind::Byte { .. } => TokKind::Str,
+                        LiteralKind::Char { .. }
+                        | LiteralKind::Int { .. }
+                        | LiteralKind::Float { .. } => {
+                            continue;
+                        }
+                    },
+                    TokenKind::Colon => {
+                        if let Some(prev) = out
+                            .as_mut_slice()
+                            .last_mut()
+                            .filter(|p| p.kind == TokKind::Punct(b':') && p.end == start)
+                        {
+                            prev.kind = TokKind::Path;
+                            prev.end = end;
+                            continue;
+                        }
+                        TokKind::Punct(b':')
                     }
-                },
-                TokenKind::Colon => {
-                    if let Some(prev) = out.as_mut_slice().last_mut()
-                        .filter(|p| p.kind == TokKind::Punct(b':') && p.end == start)
-                    {
-                        prev.kind = TokKind::Path;
-                        prev.end = end;
-                        continue;
+                    TokenKind::Gt => {
+                        if let Some(prev) = out.as_mut_slice().last_mut().filter(|p| {
+                            matches!(p.kind, TokKind::Punct(b'-' | b'=')) && p.end == start
+                        }) {
+                            prev.kind = TokKind::Arrow;
+                            prev.end = end;
+                            continue;
+                        }
+                        TokKind::Punct(b'>')
                     }
-                    TokKind::Punct(b':')
-                }
-                TokenKind::Gt => {
-                    if let Some(prev) = out.as_mut_slice().last_mut()
-                        .filter(|p| matches!(p.kind, TokKind::Punct(b'-' | b'=')) && p.end == start)
-                    {
-                        prev.kind = TokKind::Arrow;
-                        prev.end = end;
-                        continue;
+                    TokenKind::Frontmatter { .. }
+                    | TokenKind::InvalidIdent
+                    | TokenKind::ForcedKeywordIdent
+                    | TokenKind::UnknownPrefix
+                    | TokenKind::UnknownPrefixLifetime
+                    | TokenKind::GuardedStrPrefix
+                    | TokenKind::Semi
+                    | TokenKind::Comma
+                    | TokenKind::Dot
+                    | TokenKind::OpenParen
+                    | TokenKind::CloseParen
+                    | TokenKind::OpenBrace
+                    | TokenKind::CloseBrace
+                    | TokenKind::OpenBracket
+                    | TokenKind::CloseBracket
+                    | TokenKind::At
+                    | TokenKind::Pound
+                    | TokenKind::Tilde
+                    | TokenKind::Question
+                    | TokenKind::Dollar
+                    | TokenKind::Eq
+                    | TokenKind::Bang
+                    | TokenKind::Lt
+                    | TokenKind::Minus
+                    | TokenKind::And
+                    | TokenKind::Or
+                    | TokenKind::Plus
+                    | TokenKind::Star
+                    | TokenKind::Slash
+                    | TokenKind::Caret
+                    | TokenKind::Percent
+                    | TokenKind::Unknown
+                    | TokenKind::Eof => {
+                        let Some(&b) = bytes.get(start) else { continue };
+                        if !b.is_ascii() || b.is_ascii_whitespace() {
+                            continue;
+                        }
+                        TokKind::Punct(b)
                     }
-                    TokKind::Punct(b'>')
-                }
-                TokenKind::Frontmatter { .. } | TokenKind::InvalidIdent | TokenKind::ForcedKeywordIdent
-                | TokenKind::UnknownPrefix | TokenKind::UnknownPrefixLifetime | TokenKind::GuardedStrPrefix
-                | TokenKind::Semi | TokenKind::Comma | TokenKind::Dot | TokenKind::OpenParen
-                | TokenKind::CloseParen | TokenKind::OpenBrace | TokenKind::CloseBrace
-                | TokenKind::OpenBracket | TokenKind::CloseBracket | TokenKind::At | TokenKind::Pound
-                | TokenKind::Tilde | TokenKind::Question | TokenKind::Dollar | TokenKind::Eq
-                | TokenKind::Bang | TokenKind::Lt | TokenKind::Minus | TokenKind::And | TokenKind::Or
-                | TokenKind::Plus | TokenKind::Star | TokenKind::Slash | TokenKind::Caret
-                | TokenKind::Percent | TokenKind::Unknown | TokenKind::Eof => {
-                    let Some(&b) = bytes.get(start) else { continue };
-                    if !b.is_ascii() || b.is_ascii_whitespace() {
-                        continue;
-                    }
-                    TokKind::Punct(b)
-                }
-            };
+                };
             let at = out.len();
             // Angle brackets are only followed by impl_trait. A comparison '<'
             // inside a delimited expression must never consume its closing brace.
@@ -237,7 +277,11 @@ use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
                         }
                     }
                 }
-                TokKind::Word | TokKind::Str | TokKind::Path | TokKind::Arrow | TokKind::Punct(_) => {}
+                TokKind::Word
+                | TokKind::Str
+                | TokKind::Path
+                | TokKind::Arrow
+                | TokKind::Punct(_) => {}
             }
             out.push(Tok { kind, start, end, close: 0 });
         }
@@ -381,15 +425,24 @@ use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
                 }
                 "derive" if is(slice, i + 1, TokKind::Punct(b'(')) => {
                     for j in children(slice, i + 1) {
-                        if word(text, slice, j) == Some("Debug") && names_fmt(text, slice, i + 2, j) {
-                            out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::DebugDerive });
+                        if word(text, slice, j) == Some("Debug") && names_fmt(text, slice, i + 2, j)
+                        {
+                            out.push(CoreFmtHit {
+                                byte: slice[j].start,
+                                kind: CoreFmtKind::DebugDerive,
+                            });
                         }
                     }
                 }
                 _ if is(slice, i + 1, TokKind::Punct(b'!'))
-                    && matches!(slice.get(i + 2).map(|t| t.kind), Some(TokKind::Punct(b'(' | b'[' | b'{'))) =>
+                    && matches!(
+                        slice.get(i + 2).map(|t| t.kind),
+                        Some(TokKind::Punct(b'(' | b'[' | b'{'))
+                    ) =>
                 {
-                    if MACROS.contains(&name) || (name == "panic" && panic_has_argument(text, slice, i + 2)) {
+                    if MACROS.contains(&name)
+                        || (name == "panic" && panic_has_argument(text, slice, i + 2))
+                    {
                         out.push(CoreFmtHit { byte, kind: CoreFmtKind::Macro });
                     }
                 }
@@ -404,7 +457,10 @@ use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
                             {
                                 imports = true;
                                 members[j] = true;
-                                out.push(CoreFmtHit { byte: slice[j].start, kind: CoreFmtKind::FmtPath });
+                                out.push(CoreFmtHit {
+                                    byte: slice[j].start,
+                                    kind: CoreFmtKind::FmtPath,
+                                });
                             }
                         }
                     }
@@ -433,7 +489,7 @@ use rustc_lexer::{FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 /// Pure-syntax scanner for binary magic byte literals (`b"BZ..."`, `b"BLZ..."`, and `const *MAGIC*`
 /// byte string literals) outside `#[cfg(test)]` / `#[test]` items (replaces `scripts/src/bin/magic.rs`).
 pub mod magic {
-use rustc_lexer::{LiteralKind, TokenKind};
+    use rustc_lexer::{LiteralKind, TokenKind};
     use std::vec::Vec;
 
     use super::{ScanColumns, SourceToken, source_tokens};
@@ -471,10 +527,16 @@ use rustc_lexer::{LiteralKind, TokenKind};
         match kind {
             LiteralKind::ByteStr { terminated: true } => Some(ByteStrKind::ByteStr),
             LiteralKind::RawByteStr { n_hashes: Some(n) } => Some(ByteStrKind::RawByteStr(n)),
-            LiteralKind::ByteStr { terminated: false } | LiteralKind::RawByteStr { n_hashes: None }
-            | LiteralKind::Str { .. } | LiteralKind::RawStr { .. } | LiteralKind::Char { .. }
-            | LiteralKind::CStr { .. } | LiteralKind::RawCStr { .. } | LiteralKind::Byte { .. }
-            | LiteralKind::Int { .. } | LiteralKind::Float { .. } => None,
+            LiteralKind::ByteStr { terminated: false }
+            | LiteralKind::RawByteStr { n_hashes: None }
+            | LiteralKind::Str { .. }
+            | LiteralKind::RawStr { .. }
+            | LiteralKind::Char { .. }
+            | LiteralKind::CStr { .. }
+            | LiteralKind::RawCStr { .. }
+            | LiteralKind::Byte { .. }
+            | LiteralKind::Int { .. }
+            | LiteralKind::Float { .. } => None,
         }
     }
 
@@ -487,7 +549,11 @@ use rustc_lexer::{LiteralKind, TokenKind};
         }
     }
 
-    fn decode_byte_str_into(raw: &str, kind: ByteStrKind, out: &mut Vec<u8>) -> Option<(usize, usize)> {
+    fn decode_byte_str_into(
+        raw: &str,
+        kind: ByteStrKind,
+        out: &mut Vec<u8>,
+    ) -> Option<(usize, usize)> {
         let start = out.len();
         match kind {
             ByteStrKind::RawByteStr(hashes) => {
@@ -518,7 +584,8 @@ use rustc_lexer::{LiteralKind, TokenKind};
                             b'\'' => out.push(b'\''),
                             b'"' => out.push(b'"'),
                             b'x' => {
-                                let (Some(&b1), Some(&b2)) = (bytes.get(i + 1), bytes.get(i + 2)) else {
+                                let (Some(&b1), Some(&b2)) = (bytes.get(i + 1), bytes.get(i + 2))
+                                else {
                                     out.truncate(start);
                                     return None;
                                 };
@@ -578,8 +645,10 @@ use rustc_lexer::{LiteralKind, TokenKind};
             match tok_text(text, t) {
                 ";" => return k + 1,
                 // Effect and capability groups belong to the signature.
-                "{" if k == start || !toks.get(k - 1)
-                    .is_some_and(|&prev| matches!(tok_text(text, prev), "/" | "using")) =>
+                "{" if k == start
+                    || !toks
+                        .get(k - 1)
+                        .is_some_and(|&prev| matches!(tok_text(text, prev), "/" | "using")) =>
                 {
                     return t.close.map_or(toks.len(), |c| c + 1);
                 }
@@ -645,15 +714,20 @@ use rustc_lexer::{LiteralKind, TokenKind};
             if s == "#" {
                 let inner = slice.get(i + 1).is_some_and(|t| t.kind == TokenKind::Bang);
                 let open = i + 1 + usize::from(inner);
-                if let Some(attr_end) = slice.get(open)
+                if let Some(attr_end) = slice
+                    .get(open)
                     .filter(|t| t.kind == TokenKind::OpenBracket)
                     .and_then(|t| t.close)
                 {
                     i = if super::test_attribute(
-                        open + 1, attr_end, inner,
+                        open + 1,
+                        attr_end,
+                        inner,
                         |at| slice.get(at).map(|&t| tok_text(text, t)),
                         |at| slice.get(at).and_then(|t| t.close),
-                    ).is_some() {
+                    )
+                    .is_some()
+                    {
                         if inner {
                             after_scope(slice, attr_end + 1)
                         } else {
@@ -665,10 +739,12 @@ use rustc_lexer::{LiteralKind, TokenKind};
                     continue;
                 }
             }
-            if s == "const" && slice.get(i + 1).is_some_and(|&name| {
-                matches!(name.kind, TokenKind::Ident | TokenKind::RawIdent)
-                    && tok_text(text, name).contains("MAGIC")
-            }) {
+            if s == "const"
+                && slice.get(i + 1).is_some_and(|&name| {
+                    matches!(name.kind, TokenKind::Ident | TokenKind::RawIdent)
+                        && tok_text(text, name).contains("MAGIC")
+                })
+            {
                 let mut k = i + 2;
                 let mut depth = 0usize;
                 let mut saw_eq = false;
@@ -680,9 +756,15 @@ use rustc_lexer::{LiteralKind, TokenKind};
                         ";" if depth == 0 => break,
                         "=" if depth == 0 => saw_eq = true,
                         _ if saw_eq => {
-                            if let Some((ds, de)) = byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data)) {
+                            if let Some((ds, de)) =
+                                byte_str(kt).and_then(|kind| decode_byte_str_into(ks, kind, data))
+                            {
                                 if de.saturating_sub(ds) >= 4 {
-                                    hits.push(MagicHit { byte: kt.start, data_start: ds, data_end: de });
+                                    hits.push(MagicHit {
+                                        byte: kt.start,
+                                        data_start: ds,
+                                        data_end: de,
+                                    });
                                 } else {
                                     data.truncate(ds);
                                 }
@@ -695,11 +777,12 @@ use rustc_lexer::{LiteralKind, TokenKind};
                 i = k + 1;
                 continue;
             }
-            if let Some((ds, de)) = byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data)) {
-                let is_blaze = data
-                    .as_slice()
-                    .get(ds..de)
-                    .is_some_and(|b| b.len() >= 4 && (b.starts_with(b"BZ") || b.starts_with(b"BLZ")));
+            if let Some((ds, de)) =
+                byte_str(tok).and_then(|kind| decode_byte_str_into(s, kind, data))
+            {
+                let is_blaze = data.as_slice().get(ds..de).is_some_and(|b| {
+                    b.len() >= 4 && (b.starts_with(b"BZ") || b.starts_with(b"BLZ"))
+                });
                 if is_blaze {
                     hits.push(MagicHit { byte: tok.start, data_start: ds, data_end: de });
                 } else {
@@ -717,8 +800,8 @@ use rustc_lexer::{LiteralKind, TokenKind};
 /// Closed-vocabulary string literal scanner (`BLAZE_*`/`CARGO_*` env vars, `--flag-name` CLI
 /// flags, and Rust target triples) outside attributes and `extern "..."` ABIs.
 pub mod vocab {
-    
-use rustc_lexer::{LiteralKind, TokenKind};
+
+    use rustc_lexer::{LiteralKind, TokenKind};
     use std::vec::Vec;
 
     use super::{ScanColumns, source_tokens};
@@ -782,13 +865,39 @@ use rustc_lexer::{LiteralKind, TokenKind};
     }
 
     const ARCHS: &[&str] = &[
-        "aarch64", "x86_64", "arm64", "armv7", "i686", "i586", "riscv32", "riscv64", "wasm32",
-        "wasm64", "powerpc64", "powerpc64le", "s390x", "loongarch64", "mips64", "sparc64",
+        "aarch64",
+        "x86_64",
+        "arm64",
+        "armv7",
+        "i686",
+        "i586",
+        "riscv32",
+        "riscv64",
+        "wasm32",
+        "wasm64",
+        "powerpc64",
+        "powerpc64le",
+        "s390x",
+        "loongarch64",
+        "mips64",
+        "sparc64",
         "nvptx64",
     ];
     const VENDORS_OR_OS: &[&str] = &[
-        "apple", "unknown", "pc", "linux", "darwin", "windows", "freebsd", "none", "wasi",
-        "emscripten", "redox", "fuchsia", "ios", "macos",
+        "apple",
+        "unknown",
+        "pc",
+        "linux",
+        "darwin",
+        "windows",
+        "freebsd",
+        "none",
+        "wasi",
+        "emscripten",
+        "redox",
+        "fuchsia",
+        "ios",
+        "macos",
     ];
 
     fn is_target_triple_literal(s: &str) -> bool {
@@ -804,7 +913,8 @@ use rustc_lexer::{LiteralKind, TokenKind};
             return false;
         }
         let valid_part = |p: &str| {
-            !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            !p.is_empty()
+                && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         };
         if !valid_part(second) || !valid_part(third) || fourth.is_some_and(|f| !valid_part(f)) {
             return false;
@@ -869,7 +979,8 @@ use rustc_lexer::{LiteralKind, TokenKind};
                 if slice.get(next).is_some_and(|t| t.kind == TokenKind::Bang) {
                     next += 1;
                 }
-                if let Some(close) = slice.get(next)
+                if let Some(close) = slice
+                    .get(next)
                     .filter(|t| t.kind == TokenKind::OpenBracket)
                     .and_then(|t| t.close)
                 {
@@ -884,19 +995,31 @@ use rustc_lexer::{LiteralKind, TokenKind};
                     LiteralKind::ByteStr { terminated: true } => Some(StrLitKind::ByteStr),
                     LiteralKind::CStr { terminated: true } => Some(StrLitKind::CStr),
                     LiteralKind::RawStr { n_hashes: Some(n) } => Some(StrLitKind::RawStr(n)),
-                    LiteralKind::RawByteStr { n_hashes: Some(n) } => Some(StrLitKind::RawByteStr(n)),
+                    LiteralKind::RawByteStr { n_hashes: Some(n) } => {
+                        Some(StrLitKind::RawByteStr(n))
+                    }
                     LiteralKind::RawCStr { n_hashes: Some(n) } => Some(StrLitKind::RawCStr(n)),
-                    LiteralKind::Str { terminated: false } | LiteralKind::ByteStr { terminated: false }
-                    | LiteralKind::CStr { terminated: false } | LiteralKind::RawStr { n_hashes: None }
-                    | LiteralKind::RawByteStr { n_hashes: None } | LiteralKind::RawCStr { n_hashes: None }
-                    | LiteralKind::Int { .. } | LiteralKind::Float { .. }
-                    | LiteralKind::Char { .. } | LiteralKind::Byte { .. } => None,
+                    LiteralKind::Str { terminated: false }
+                    | LiteralKind::ByteStr { terminated: false }
+                    | LiteralKind::CStr { terminated: false }
+                    | LiteralKind::RawStr { n_hashes: None }
+                    | LiteralKind::RawByteStr { n_hashes: None }
+                    | LiteralKind::RawCStr { n_hashes: None }
+                    | LiteralKind::Int { .. }
+                    | LiteralKind::Float { .. }
+                    | LiteralKind::Char { .. }
+                    | LiteralKind::Byte { .. } => None,
                 };
-                let is_extern_abi = i.checked_sub(1).and_then(|p| slice.get(p)).is_some_and(|prev| {
-                    prev.kind == TokenKind::Ident && text.get(prev.start..prev.end) == Some("extern")
-                });
-                let literal = skind.filter(|_| !is_extern_abi)
-                    .and_then(|sk| unquote_vocab_literal(text.get(tok.start..tok.end)?, sk, suffix_start))
+                let is_extern_abi =
+                    i.checked_sub(1).and_then(|p| slice.get(p)).is_some_and(|prev| {
+                        prev.kind == TokenKind::Ident
+                            && text.get(prev.start..prev.end) == Some("extern")
+                    });
+                let literal = skind
+                    .filter(|_| !is_extern_abi)
+                    .and_then(|sk| {
+                        unquote_vocab_literal(text.get(tok.start..tok.end)?, sk, suffix_start)
+                    })
                     .and_then(|inner| Some((classify_vocab_literal(inner)?, inner)));
                 if let Some((kind, inner)) = literal {
                     let text_start = data.len();
@@ -939,7 +1062,12 @@ fn p() { panic!("bare"); panic!("x = {x}"); }
     fn absolute_fmt_impl_stops_at_the_header_boundary() {
         let src = "impl ::core::fmt::Debug for X {} impl ::other::fmt::Debug for Y {}";
         let hits = core_fmt::scan(src);
-        assert!(hits.iter().filter(|h| h.kind == core_fmt::CoreFmtKind::DebugImpl).map(|h| h.byte).eq([0]));
+        assert!(
+            hits.iter()
+                .filter(|h| h.kind == core_fmt::CoreFmtKind::DebugImpl)
+                .map(|h| h.byte)
+                .eq([0])
+        );
     }
 
     #[test]

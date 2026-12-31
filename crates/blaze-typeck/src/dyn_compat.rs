@@ -65,7 +65,9 @@ pub struct FnFacts {
 pub enum MemberShape {
     Const,
     /// An associated type; `generic`: it has generic parameters of its own (lifetimes count).
-    Type { generic: bool },
+    Type {
+        generic: bool,
+    },
     Fn(FnFacts),
     Unread(Unread),
 }
@@ -110,11 +112,17 @@ impl DynRule {
             DynRule::AssocConst => "it must not have any associated constants",
             DynRule::GenericAssocType => "it must not have any associated types with generics",
             DynRule::NoReceiver => "a dispatchable function must be a method",
-            DynRule::Receiver => "a dispatchable function's receiver must be `&Self`, `&mut Self`, `Box<Self>`, `Rc<Self>`, `Arc<Self>` or `Pin<P>` of them",
+            DynRule::Receiver => {
+                "a dispatchable function's receiver must be `&Self`, `&mut Self`, `Box<Self>`, `Rc<Self>`, `Arc<Self>` or `Pin<P>` of them"
+            }
             DynRule::TypeParams => "a dispatchable function must not have any type parameters",
-            DynRule::SelfOutsideReceiver => "a dispatchable function must not use `Self` except in the type of the receiver",
+            DynRule::SelfOutsideReceiver => {
+                "a dispatchable function must not use `Self` except in the type of the receiver"
+            }
             DynRule::AsyncFn => "a dispatchable function must not be an `async fn`",
-            DynRule::OpaqueReturn => "a dispatchable function must not have a return-position `impl Trait` type",
+            DynRule::OpaqueReturn => {
+                "a dispatchable function must not have a return-position `impl Trait` type"
+            }
         }
     }
 }
@@ -153,7 +161,9 @@ pub(crate) fn member_verdict_planted(m: &MemberFacts, plant: DynPlant) -> Member
     }
     let f = match m.shape {
         MemberShape::Const => return MemberVerdict::Not(DynRule::AssocConst),
-        MemberShape::Type { generic: true } => return MemberVerdict::Not(DynRule::GenericAssocType),
+        MemberShape::Type { generic: true } => {
+            return MemberVerdict::Not(DynRule::GenericAssocType);
+        }
         MemberShape::Type { generic: false } => return MemberVerdict::Compatible,
         MemberShape::Unread(u) => return MemberVerdict::Gap(u),
         MemberShape::Fn(f) => f,
@@ -164,8 +174,13 @@ pub(crate) fn member_verdict_planted(m: &MemberFacts, plant: DynPlant) -> Member
     let broken = match f.receiver {
         Receiver::Absent => Some(DynRule::NoReceiver),
         Receiver::Other => Some(DynRule::Receiver),
-        Receiver::Value | Receiver::Ref | Receiver::RefMut | Receiver::Box
-        | Receiver::Rc | Receiver::Arc | Receiver::PinOfPointer => {
+        Receiver::Value
+        | Receiver::Ref
+        | Receiver::RefMut
+        | Receiver::Box
+        | Receiver::Rc
+        | Receiver::Arc
+        | Receiver::PinOfPointer => {
             if f.own_non_lifetime_params != 0 {
                 Some(DynRule::TypeParams)
             } else if f.self_outside_receiver {
@@ -208,7 +223,9 @@ mod tests {
     }
 
     /// The cases: (members, `Sized` a supertrait, expected verdict).
-    fn for_each_case(mut visit: impl FnMut(&[MemberFacts], bool, Result<(), (Option<Name>, MemberVerdict)>)) {
+    fn for_each_case(
+        mut visit: impl FnMut(&[MemberFacts], bool, Result<(), (Option<Name>, MemberVerdict)>),
+    ) {
         let ok = |name: &str, x: FnFacts| m(name, MemberShape::Fn(x));
         // Dispatchable receivers, and `Self::X` (a projection) in the return type.
         visit(
@@ -229,22 +246,65 @@ mod tests {
         // Explicitly non-dispatchable: generic, `Self` elsewhere, no receiver, async.
         visit(
             &[
-                ok("g", FnFacts { own_non_lifetime_params: 1, where_self_sized: true, ..f(Receiver::Ref) }),
+                ok(
+                    "g",
+                    FnFacts {
+                        own_non_lifetime_params: 1,
+                        where_self_sized: true,
+                        ..f(Receiver::Ref)
+                    },
+                ),
                 ok("new", FnFacts { where_self_sized: true, ..f(Receiver::Absent) }),
             ],
             false,
             Ok(()),
         );
         visit(&[], true, Err((None, MemberVerdict::Not(DynRule::SizedSupertrait))));
-        visit(&[m("N", MemberShape::Const)], false, Err((Some(Name::of("N")), MemberVerdict::Not(DynRule::AssocConst))));
-        visit(&[m("G", MemberShape::Type { generic: true })], false, Err((Some(Name::of("G")), MemberVerdict::Not(DynRule::GenericAssocType))));
-        visit(&[ok("new", f(Receiver::Absent))], false, Err((Some(Name::of("new")), MemberVerdict::Not(DynRule::NoReceiver))));
-        visit(&[ok("v", f(Receiver::Other))], false, Err((Some(Name::of("v")), MemberVerdict::Not(DynRule::Receiver))));
-        visit(&[ok("g", FnFacts { own_non_lifetime_params: 1, ..f(Receiver::Ref) })], false, Err((Some(Name::of("g")), MemberVerdict::Not(DynRule::TypeParams))));
-        visit(&[ok("eq", FnFacts { self_outside_receiver: true, ..f(Receiver::Ref) })], false, Err((Some(Name::of("eq")), MemberVerdict::Not(DynRule::SelfOutsideReceiver))));
-        visit(&[ok("run", FnFacts { is_async: true, ..f(Receiver::Ref) })], false, Err((Some(Name::of("run")), MemberVerdict::Not(DynRule::AsyncFn))));
-        visit(&[ok("it", FnFacts { opaque_return: true, ..f(Receiver::Ref) })], false, Err((Some(Name::of("it")), MemberVerdict::Not(DynRule::OpaqueReturn))));
-        visit(&[m("x", MemberShape::Unread(Unread::TypedReceiver))], false, Err((Some(Name::of("x")), MemberVerdict::Gap(Unread::TypedReceiver))));
+        visit(
+            &[m("N", MemberShape::Const)],
+            false,
+            Err((Some(Name::of("N")), MemberVerdict::Not(DynRule::AssocConst))),
+        );
+        visit(
+            &[m("G", MemberShape::Type { generic: true })],
+            false,
+            Err((Some(Name::of("G")), MemberVerdict::Not(DynRule::GenericAssocType))),
+        );
+        visit(
+            &[ok("new", f(Receiver::Absent))],
+            false,
+            Err((Some(Name::of("new")), MemberVerdict::Not(DynRule::NoReceiver))),
+        );
+        visit(
+            &[ok("v", f(Receiver::Other))],
+            false,
+            Err((Some(Name::of("v")), MemberVerdict::Not(DynRule::Receiver))),
+        );
+        visit(
+            &[ok("g", FnFacts { own_non_lifetime_params: 1, ..f(Receiver::Ref) })],
+            false,
+            Err((Some(Name::of("g")), MemberVerdict::Not(DynRule::TypeParams))),
+        );
+        visit(
+            &[ok("eq", FnFacts { self_outside_receiver: true, ..f(Receiver::Ref) })],
+            false,
+            Err((Some(Name::of("eq")), MemberVerdict::Not(DynRule::SelfOutsideReceiver))),
+        );
+        visit(
+            &[ok("run", FnFacts { is_async: true, ..f(Receiver::Ref) })],
+            false,
+            Err((Some(Name::of("run")), MemberVerdict::Not(DynRule::AsyncFn))),
+        );
+        visit(
+            &[ok("it", FnFacts { opaque_return: true, ..f(Receiver::Ref) })],
+            false,
+            Err((Some(Name::of("it")), MemberVerdict::Not(DynRule::OpaqueReturn))),
+        );
+        visit(
+            &[m("x", MemberShape::Unread(Unread::TypedReceiver))],
+            false,
+            Err((Some(Name::of("x")), MemberVerdict::Gap(Unread::TypedReceiver))),
+        );
     }
 
     /// The Reference, "Traits", "Dyn compatibility": "All supertraits must also be dyn
@@ -276,7 +336,10 @@ mod tests {
 /// A trait's own verdict from its members, in order: the first member not compatible, by name.
 /// `sized_supertrait`: its supertraits include the `Sized` lang item. Supertraits are walked by
 /// the caller (each must be compatible too: "All supertraits must also be dyn compatible").
-pub fn own_verdict(sized_supertrait: bool, members: &[MemberFacts]) -> Result<(), (Option<Name>, MemberVerdict)> {
+pub fn own_verdict(
+    sized_supertrait: bool,
+    members: &[MemberFacts],
+) -> Result<(), (Option<Name>, MemberVerdict)> {
     own_verdict_planted(sized_supertrait, members, DynPlant::None)
 }
 
@@ -321,14 +384,26 @@ pub enum GapWhy {
 pub enum Verdict {
     Compatible,
     /// `by` (the trait or a supertrait) breaks `rule`, at `member` (`None`: `Sized` above it).
-    Not { trait_: ItemKey, by: ItemKey, member: Option<Name>, rule: DynRule },
-    Gap { trait_: ItemKey, by: ItemKey, why: GapWhy },
+    Not {
+        trait_: ItemKey,
+        by: ItemKey,
+        member: Option<Name>,
+        rule: DynRule,
+    },
+    Gap {
+        trait_: ItemKey,
+        by: ItemKey,
+        why: GapWhy,
+    },
 }
 
 /// The verdict of `trait_` and every trait above it, through a fixed worklist of at most
 /// [`MAX_SUPERTRAITS`] traits (a supertrait is a `PClause::Trait` on `Param(0)`); a supertrait
 /// that is the `Sized` lang item is [`DynRule::SizedSupertrait`].
-pub(crate) fn verdict<W: World>(reads: &mut Reads<'_, W>, trait_: ItemKey) -> Result<Verdict, Stop> {
+pub(crate) fn verdict<W: World>(
+    reads: &mut Reads<'_, W>,
+    trait_: ItemKey,
+) -> Result<Verdict, Stop> {
     verdict_planted_recording(reads, trait_, DynPlant::None, |_| {})
 }
 
@@ -358,7 +433,9 @@ fn verdict_planted_recording<W: World>(
     plant: DynPlant,
     mut on_trait_read: impl FnMut(ItemKey),
 ) -> Result<Verdict, Stop> {
-    const { assert!(MAX_SUPERTRAITS <= 64); }
+    const {
+        assert!(MAX_SUPERTRAITS <= 64);
+    }
     let mut list = [trait_; MAX_SUPERTRAITS];
     let mut len = 1usize;
     let mut at = 0usize;
@@ -372,7 +449,12 @@ fn verdict_planted_recording<W: World>(
         // `dyn Sized`: the trait is its own supertrait (rustc's `trait_has_sized_self` walks the
         // elaborated bounds, the trait's own `Self: Sized` first).
         if def.lang == Some(LangItem::Sized) {
-            return Ok(Verdict::Not { trait_, by: t, member: None, rule: DynRule::SizedSupertrait });
+            return Ok(Verdict::Not {
+                trait_,
+                by: t,
+                member: None,
+                rule: DynRule::SizedSupertrait,
+            });
         }
         let mut sized = false;
         for clause in def.supertraits {
@@ -380,8 +462,11 @@ fn verdict_planted_recording<W: World>(
             let list_args = def.types.list(args)?;
             let Some((&first, rest)) = list_args.split_first() else {
                 return Err(CheckError::Malformed(Malformed::List {
-                    column: "supertrait arguments (missing Self)", start: args.start, len: args.len,
-                }).into());
+                    column: "supertrait arguments (missing Self)",
+                    start: args.start,
+                    len: args.len,
+                })
+                .into());
             };
             if def.types.node(first)? != PNode::Param(0) {
                 continue;
@@ -403,14 +488,22 @@ fn verdict_planted_recording<W: World>(
         }
         let members = match def.members {
             TraitMembers::Known(ms) => ms,
-            TraitMembers::NotKnown => return Ok(Verdict::Gap { trait_, by: t, why: GapWhy::MembersNotKnown }),
+            TraitMembers::NotKnown => {
+                return Ok(Verdict::Gap { trait_, by: t, why: GapWhy::MembersNotKnown });
+            }
         };
         match own_verdict_planted(sized, members, plant) {
             Ok(()) => {}
-            Err((member, MemberVerdict::Not(rule))) => return Ok(Verdict::Not { trait_, by: t, member, rule }),
-            Err((Some(name), MemberVerdict::Gap(u))) => return Ok(Verdict::Gap { trait_, by: t, why: GapWhy::Member(name, u) }),
+            Err((member, MemberVerdict::Not(rule))) => {
+                return Ok(Verdict::Not { trait_, by: t, member, rule });
+            }
+            Err((Some(name), MemberVerdict::Gap(u))) => {
+                return Ok(Verdict::Gap { trait_, by: t, why: GapWhy::Member(name, u) });
+            }
             Err((None, MemberVerdict::Gap(_))) | Err((_, MemberVerdict::Compatible)) => {
-                return Err(CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(t))).into());
+                return Err(
+                    CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(t))).into()
+                );
             }
         }
     }
@@ -426,7 +519,11 @@ fn verdict_planted_recording<W: World>(
 /// with an empty range (`DiagCode::covers_the_item`), in the order the traits are first met.
 /// A fact the world lacks is `Stop::Need`; a trait it cannot decide is `CheckError::
 /// DynUndecided`, never compatible.
-pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::vec::Vec<crate::diag::Diag>) -> Result<(), Stop> {
+pub fn item_dyn_findings<W: World>(
+    world: &W,
+    item: ItemKey,
+    out: &mut alloc::vec::Vec<crate::diag::Diag>,
+) -> Result<(), Stop> {
     let mut reads = Reads::new_in(world);
     let mut roots = alloc::vec::Vec::<PTy>::new();
     let adt = reads.adt(item)?;
@@ -459,15 +556,33 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
     roots.reverse();
     while let Some(p) = roots.pop() {
         if (p.0 as usize) >= len_now {
-            return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
+            return Err(
+                CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into()
+            );
         }
-        if { let table = &mut seen_nodes; let key = p; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_some() {
+        if {
+            let table = &mut seen_nodes;
+            let key = p;
+            let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+            reserved.map(|()| table.replace(key))
+        }
+        .map_err(table_alloc)?
+        .is_some()
+        {
             continue;
         }
         let n = types.node(p)?;
         if let PNode::Dynamic(l) = n {
             let fresh = match crate::portable::object_principal(types, l) {
-                Some(key) => { let table = &mut traits; let key = key; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_none().then_some(key),
+                Some(key) => {
+                    let table = &mut traits;
+                    let key = key;
+                    let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.replace(key))
+                }
+                .map_err(table_alloc)?
+                .is_none()
+                .then_some(key),
                 None => None,
             };
             if let Some(principal) = fresh {
@@ -478,9 +593,14 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
                 match result? {
                     Verdict::Compatible => {}
                     Verdict::Not { trait_, by, member, rule } => {
-                        out.push(crate::diag::Diag::dyn_incompatible(crate::diag::Because::Dyn { trait_, by, member, rule }, member));
+                        out.push(crate::diag::Diag::dyn_incompatible(
+                            crate::diag::Because::Dyn { trait_, by, member, rule },
+                            member,
+                        ));
                     }
-                    Verdict::Gap { trait_, by, why } => return Err(CheckError::DynUndecided { trait_, by, why }.into()),
+                    Verdict::Gap { trait_, by, why } => {
+                        return Err(CheckError::DynUndecided { trait_, by, why }.into());
+                    }
                 }
             }
         }
@@ -488,7 +608,11 @@ pub fn item_dyn_findings<W: World>(world: &W, item: ItemKey, out: &mut alloc::ve
         types.collect_children(n, &mut kids)?;
         for &child in kids.iter().rev() {
             if child.0 >= p.0 {
-                return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
+                return Err(CheckError::Malformed(Malformed::TypeOrder {
+                    node: p.0,
+                    child: child.0,
+                })
+                .into());
             }
             roots.push(child);
         }
@@ -507,9 +631,19 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy]) -> Result<bool, Stop> {
     let mut kids = alloc::vec::Vec::<PTy>::new();
     while let Some(p) = todo.pop().or_else(|| roots.next()) {
         if (p.0 as usize) >= t_len {
-            return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into());
+            return Err(
+                CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: p.0 }).into()
+            );
         }
-        if { let table = &mut seen; let key = p; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?.is_some() {
+        if {
+            let table = &mut seen;
+            let key = p;
+            let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+            reserved.map(|()| table.replace(key))
+        }
+        .map_err(table_alloc)?
+        .is_some()
+        {
             continue;
         }
         let n = t.node(p)?;
@@ -520,9 +654,15 @@ pub(crate) fn names_self(t: PTys<'_>, l: &[PTy]) -> Result<bool, Stop> {
         t.collect_children(n, &mut kids)?;
         for &child in kids.iter() {
             if child.0 >= p.0 {
-                return Err(CheckError::Malformed(Malformed::TypeOrder { node: p.0, child: child.0 }).into());
+                return Err(CheckError::Malformed(Malformed::TypeOrder {
+                    node: p.0,
+                    child: child.0,
+                })
+                .into());
             }
-            { todo.push(child); }
+            {
+                todo.push(child);
+            }
         }
     }
     Ok(false)

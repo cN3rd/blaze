@@ -12,8 +12,8 @@ use std::{
     sync::Arc,
 };
 
+use crate::instructions::{Completion, Done, Effect, Executor, Tag as EffectTag};
 use blaze_core::{FileName, LockMode, wait::Deadline};
-use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::ContentId;
 
 use blaze_keyed::{
@@ -26,14 +26,18 @@ use blaze_keyed::{
 };
 
 use super::{
-    core::{Batch, CommitDurability, CommitRootMap, CommitScope, Committed, Found, GcPlan, Got, LentRecord, Liveness, PidCheck, PidLiveness, Plain, PlainConfig, Probe, Probes, PutError, Renewed, Report, Scrubbed, Sliced, TAGS},
+    core::{
+        Batch, CommitDurability, CommitRootMap, CommitScope, Committed, Found, GcPlan, Got,
+        LentRecord, Liveness, PidCheck, PidLiveness, Plain, PlainConfig, Probe, Probes, PutError,
+        Renewed, Report, Scrubbed, Sliced, TAGS,
+    },
     extent::{ExtentError, ExtentLend},
     format::{self, Segment},
     par::{Par, Serial},
     settings::Settings,
 };
-use crate::{Corrupt, Key};
 use crate::storage::{StdStorage, Storage, StorageExecutor};
+use crate::{Corrupt, Key};
 
 mod extent_write;
 
@@ -88,7 +92,10 @@ fn file_read_exact_at(
             ));
         }
         out = out.get_mut(n..).ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::InvalidData, "positioned read exceeded its buffer")
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "positioned read exceeded its buffer",
+            )
         })?;
         at = at.checked_add((n as u64)).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "positioned read offset overflow")
@@ -148,7 +155,6 @@ impl LocalDir {
     }
 }
 
-
 impl Source for LocalDir {
     fn find(
         &mut self,
@@ -157,7 +163,9 @@ impl Source for LocalDir {
         found: &mut [Option<Located>],
     ) -> Result<(), StoreError> {
         if found.len() != keys.len() {
-            return Err(StoreError::Other { what: "a find's answer is one slot for each key asked" });
+            return Err(StoreError::Other {
+                what: "a find's answer is one slot for each key asked",
+            });
         }
         found.fill(None);
         let entries = match self.storage.list(&self.dir) {
@@ -188,13 +196,11 @@ impl Source for LocalDir {
                             | const_hex::FromHexError::OddLength,
                         ) => continue,
                     };
-                    let len = self.storage
-                        .len(&path)
-                        .map_err(|e| StoreError::Io {
-                            doing: "stating a local source's segment",
-                            file: StoreFile::Segment { id: format::segment_id(&digest) },
-                            error: format!("{}: {e}", path.display()),
-                        })?;
+                    let len = self.storage.len(&path).map_err(|e| StoreError::Io {
+                        doing: "stating a local source's segment",
+                        file: StoreFile::Segment { id: format::segment_id(&digest) },
+                        error: format!("{}: {e}", path.display()),
+                    })?;
                     digests.push((digest, len));
                 }
             }
@@ -202,14 +208,21 @@ impl Source for LocalDir {
             digests.sort_unstable();
             for &(digest, len) in digests.iter() {
                 let segment = SegmentId(digest);
-                SegmentLen::new(len).map_err(|why| StoreError::Wire { what: "a local source's segment length", why })?;
+                SegmentLen::new(len).map_err(|why| StoreError::Wire {
+                    what: "a local source's segment length",
+                    why,
+                })?;
                 let seg_id = format::segment_id(&digest);
                 let seg_path = self.path(&digest, "seg");
                 let read_file = |at: u64, out: &mut [u8]| -> Result<(), StoreError> {
                     self.storage.read_exact_at(&seg_path, at, out).map_err(|e| StoreError::Io {
                         doing: "reading a local source's segment",
                         file: StoreFile::Segment { id: seg_id },
-                        error: format!("{} at byte {at} ({} bytes): {e}", seg_path.display(), out.len()),
+                        error: format!(
+                            "{} at byte {at} ({} bytes): {e}",
+                            seg_path.display(),
+                            out.len()
+                        ),
                     })
                 };
                 let mut head = [0u8; HEADER];
@@ -217,25 +230,50 @@ impl Source for LocalDir {
                 read_file(0, &mut head)?;
                 read_file(len - (FOOTER as u64), &mut foot)?;
                 let Some(described) = format::describe(&head, &foot, len) else {
-                    return Err(StoreError::Layout { segment, what: "a local source's file is not a plain segment of this format", at: 0 });
+                    return Err(StoreError::Layout {
+                        segment,
+                        what: "a local source's file is not a plain segment of this format",
+                        at: 0,
+                    });
                 };
                 if described.namespace != namespace {
                     continue;
                 }
-                let reference = SegmentRef::new(segment, len, described.index_at, described.count).map_err(|why| StoreError::Wire { what: "a local source's segment", why })?;
+                let reference = SegmentRef::new(segment, len, described.index_at, described.count)
+                    .map_err(|why| StoreError::Wire { what: "a local source's segment", why })?;
                 for (key, slot) in keys.iter().zip(found.iter_mut()) {
                     if slot.is_some() {
                         continue;
                     }
                     let index_at = described.index_at;
-                    let hit = format::find_ranged(segment, described.count, &key.key, |at, out| read_file(index_at + at, out))?;
+                    let hit =
+                        format::find_ranged(segment, described.count, &key.key, |at, out| {
+                            read_file(index_at + at, out)
+                        })?;
                     if let Some((_, entry)) = hit {
-                        if entry.at < (HEADER as u64) || entry.at.checked_add(u64::from(entry.len)).map_or(true, |end| end > index_at) {
-                            return Err(StoreError::Layout { segment, what: "a local source's record is outside the payload area", at: entry.at });
+                        if entry.at < (HEADER as u64)
+                            || entry
+                                .at
+                                .checked_add(u64::from(entry.len))
+                                .map_or(true, |end| end > index_at)
+                        {
+                            return Err(StoreError::Layout {
+                                segment,
+                                what: "a local source's record is outside the payload area",
+                                at: entry.at,
+                            });
                         }
                         if entry.tag != key.tag {
                             // A read of kind `key.tag` met another kind's record (rule 21).
-                            return Err(StoreError::TwoValues(TwoValues { key: key.key, tag: key.tag, len: None, held_tag: entry.tag, held_len: u64::from(entry.len), held: Holder::Committed, differs_at: None }));
+                            return Err(StoreError::TwoValues(TwoValues {
+                                key: key.key,
+                                tag: key.tag,
+                                len: None,
+                                held_tag: entry.tag,
+                                held_len: u64::from(entry.len),
+                                held: Holder::Committed,
+                                differs_at: None,
+                            }));
                         }
                         *slot = Some(Located { segment: reference, at: entry.at, len: entry.len });
                     }
@@ -266,14 +304,15 @@ impl Source for LocalDir {
         let stmt_path = self.path(&segment.digest().0, "statement");
         // Only one extra byte is needed to reject a trailing suffix.
         let mut bytes = vec![0u8; Statement::LEN + 1];
-        let got = self.storage.read_up_to_at(&stmt_path, 0, &mut bytes)
-            .map_err(|e| StoreError::Io {
+        let got =
+            self.storage.read_up_to_at(&stmt_path, 0, &mut bytes).map_err(|e| StoreError::Io {
                 doing: "reading a local source's statement",
                 file: StoreFile::Segment { id: format::segment_id(&segment.digest().0) },
                 error: format!("{}: {e}", stmt_path.display()),
             })?;
         bytes.truncate(got);
-        Statement::decode(&bytes).map_err(|why| StoreError::Wire { what: "a local source's statement", why })
+        Statement::decode(&bytes)
+            .map_err(|why| StoreError::Wire { what: "a local source's statement", why })
     }
 }
 
@@ -354,13 +393,23 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
     /// reads and writes the namespaces `settings` name ([`Settings::reads`],
     /// [`Settings::writes`]): everything [`Namespace::LOCAL`] by default. What it keeps is in
     /// `alloc`, the caller's.
-    pub fn open(root: &Path, settings: &Settings, alloc: A) -> Result<Driven<crate::storage::StoreIo, A>, StoreError> {
+    pub fn open(
+        root: &Path,
+        settings: &Settings,
+        alloc: A,
+    ) -> Result<Driven<crate::storage::StoreIo, A>, StoreError> {
         Driven::open_with_par(root, settings, alloc, &Serial)
     }
 
     /// Parallel twin of [`Driven::open`]: verifies large earlier-boot segments through `par`.
-    pub fn open_with_par<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Driven<crate::storage::StoreIo, A>, StoreError> {
-        let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
+    pub fn open_with_par<P: Par>(
+        root: &Path,
+        settings: &Settings,
+        alloc: A,
+        par: &P,
+    ) -> Result<Driven<crate::storage::StoreIo, A>, StoreError> {
+        let dir = FileName::new("plain")
+            .ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
         let at = root.join(dir.as_str());
         StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
             doing: "creating the plain store's directory",
@@ -407,7 +456,13 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
         file_read_exact_at(file, out, placed.at).map_err(|e| StoreError::Io {
             doing: "reading a proved record via pread",
             file: StoreFile::Segment { id: seg_id },
-            error: format!("{} key {:x} at byte {} ({} bytes): {e}", placed.file.as_str(), placed.key.0, placed.at, placed.len),
+            error: format!(
+                "{} key {:x} at byte {} ({} bytes): {e}",
+                placed.file.as_str(),
+                placed.key.0,
+                placed.at,
+                placed.len
+            ),
         })?;
         Ok(Some(placed.tag))
     }
@@ -415,9 +470,10 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
     fn open_files(&mut self) -> Result<(), StoreError> {
         let count = self.core.mapped_count();
         for at in self.opened_maps..count {
-            let (seg_id, file) = self.core.mapped_segment_file(at).ok_or(StoreError::Unfinished {
-                what: "locating a mapped segment for pread",
-            })?;
+            let (seg_id, file) = self
+                .core
+                .mapped_segment_file(at)
+                .ok_or(StoreError::Unfinished { what: "locating a mapped segment for pread" })?;
             open_for_pread(&self.root, &mut self.files, seg_id, file)?;
             self.opened_maps = at + 1;
         }
@@ -431,7 +487,11 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
 
     /// Parallel twin of [`Driven::commit`]: runs `TwoValues` verification, BLAKE3 segment sealing,
     /// and Ribbon construction through `par`, then opens the new segments for `pread`.
-    pub fn commit_par<P: Par>(&mut self, batches: &[&Batch], par: &P) -> Result<Committed<A>, StoreError> {
+    pub fn commit_par<P: Par>(
+        &mut self,
+        batches: &[&Batch],
+        par: &P,
+    ) -> Result<Committed<A>, StoreError> {
         let committed = self.commit_with_par(batches, par)?;
         self.open_files()?;
         Ok(committed)
@@ -440,7 +500,12 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
 
 impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageExecutor<StdStorage>, A> {
     /// Open the store through the standard-library implementation of its storage boundary.
-    pub fn open_on_storage<P: Par>(root: &Path, settings: &Settings, alloc: A, par: &P) -> Result<Self, StoreError> {
+    pub fn open_on_storage<P: Par>(
+        root: &Path,
+        settings: &Settings,
+        alloc: A,
+        par: &P,
+    ) -> Result<Self, StoreError> {
         let at = root.join("plain");
         StdStorage::default().create_dir_all(&at).map_err(|e| StoreError::Io {
             doing: "creating the plain store's directory",
@@ -449,7 +514,13 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<StorageExecutor<
         })?;
         exclude_from_backup(&at)?;
         let cfg = native_config(root, settings, alloc.clone())?;
-        let mut it = Self::with_par(StorageExecutor::new(root, StdStorage::default()), root, cfg, alloc, par)?;
+        let mut it = Self::with_par(
+            StorageExecutor::new(root, StdStorage::default()),
+            root,
+            cfg,
+            alloc,
+            par,
+        )?;
         it.set_pid(process::id());
         it.set_staged_owner_check(&OsPidCheck);
         Ok(it)
@@ -466,48 +537,58 @@ impl<A: Allocator + Clone + core::alloc::AllocatorClone> Driven<crate::storage::
         })?;
         exclude_from_backup(&at)?;
         let cfg = native_config(root, settings, alloc.clone())?;
-        let mut it = Self::with_par(crate::storage::StoreIo::native(root), root, cfg, alloc, &Serial)?;
+        let mut it =
+            Self::with_par(crate::storage::StoreIo::native(root), root, cfg, alloc, &Serial)?;
         it.set_pid(process::id());
         it.set_staged_owner_check(&OsPidCheck);
         Ok(it)
     }
 }
 
-fn native_config<A: Allocator + Clone + core::alloc::AllocatorClone>(root: &Path, settings: &Settings, alloc: A) -> Result<PlainConfig<A>, StoreError> {
-        let dir = FileName::new("plain").ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
-        let nonce = nonce();
-        let spelled = root.as_os_str().as_encoded_bytes();
-        let mut machine = PlainConfig::empty_machine(alloc.clone());
-        machine.insert(spelled);
-        let cfg = PlainConfig {
-            dir,
-            tags: STORE_TAGS,
-            cap_bytes: settings.cap_bytes(),
-            // No boot id on this OS: every open checks every segment, never none. A boot id
-            // that could not be read is the open's error (`boot`).
-            boot: boot()?.unwrap_or(nonce),
-            nonce,
-            durable: settings.durable,
-            // The store's own root, in the spelling it was opened by; the caller adds the
-            // checkout's and the home's ([`Driven::machine`]).
-            machine,
-            writes: settings.writes(alloc.clone()),
-            reads: settings.reads(alloc.clone()),
-            // The keyed handle's callers root nothing of their own.
-            liveness: Liveness::Everything,
-            lock_step: crate::plain::LockStep::Backoff,
-        };
-        Ok(cfg)
+fn native_config<A: Allocator + Clone + core::alloc::AllocatorClone>(
+    root: &Path,
+    settings: &Settings,
+    alloc: A,
+) -> Result<PlainConfig<A>, StoreError> {
+    let dir = FileName::new("plain")
+        .ok_or(StoreError::Other { what: "invalid plain store directory name" })?;
+    let nonce = nonce();
+    let spelled = root.as_os_str().as_encoded_bytes();
+    let mut machine = PlainConfig::empty_machine(alloc.clone());
+    machine.insert(spelled);
+    let cfg = PlainConfig {
+        dir,
+        tags: STORE_TAGS,
+        cap_bytes: settings.cap_bytes(),
+        // No boot id on this OS: every open checks every segment, never none. A boot id
+        // that could not be read is the open's error (`boot`).
+        boot: boot()?.unwrap_or(nonce),
+        nonce,
+        durable: settings.durable,
+        // The store's own root, in the spelling it was opened by; the caller adds the
+        // checkout's and the home's ([`Driven::machine`]).
+        machine,
+        writes: settings.writes(alloc.clone()),
+        reads: settings.reads(alloc.clone()),
+        // The keyed handle's callers root nothing of their own.
+        liveness: Liveness::Everything,
+        lock_step: crate::plain::LockStep::Backoff,
+    };
+    Ok(cfg)
 }
 
-fn fetch_segments(found: &[Option<Located>]) -> Result<BTreeMap<SegmentId, SegmentRef>, StoreError> {
+fn fetch_segments(
+    found: &[Option<Located>],
+) -> Result<BTreeMap<SegmentId, SegmentRef>, StoreError> {
     let mut segments = BTreeMap::new();
     for it in found.iter().flatten() {
         let segment = it.segment.digest();
         if let Some(previous) = segments.insert(segment, it.segment) {
             if previous != it.segment {
                 return Err(StoreError::Layout {
-                    segment, what: "conflicting fetched layouts for one segment digest", at: it.segment.index_at(),
+                    segment,
+                    what: "conflicting fetched layouts for one segment digest",
+                    at: it.segment.index_at(),
                 });
             }
         }
@@ -528,12 +609,23 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// The store `cfg` names, opened on `driver` (whose root is `root`), what it keeps in
     /// `alloc`.
-    pub fn with(driver: D, root: &Path, cfg: PlainConfig<A>, alloc: A) -> Result<Driven<D, A>, StoreError> {
+    pub fn with(
+        driver: D,
+        root: &Path,
+        cfg: PlainConfig<A>,
+        alloc: A,
+    ) -> Result<Driven<D, A>, StoreError> {
         Driven::with_par(driver, root, cfg, alloc, &Serial)
     }
 
     /// Parallel twin of [`Driven::with`]: verifies large earlier-boot segments through `par`.
-    pub fn with_par<P: Par>(driver: D, root: &Path, cfg: PlainConfig<A>, alloc: A, par: &P) -> Result<Driven<D, A>, StoreError> {
+    pub fn with_par<P: Par>(
+        driver: D,
+        root: &Path,
+        cfg: PlainConfig<A>,
+        alloc: A,
+        par: &P,
+    ) -> Result<Driven<D, A>, StoreError> {
         Driven::with_core_par(driver, root, Plain::new(cfg, alloc), par)
     }
 
@@ -546,7 +638,13 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// [`Driven::with`], its store opened with `plant`.
     #[cfg(test)]
-    pub(crate) fn planted(driver: D, root: &Path, cfg: PlainConfig<A>, alloc: A, plant: super::core::Plant) -> Result<Driven<D, A>, StoreError> {
+    pub(crate) fn planted(
+        driver: D,
+        root: &Path,
+        cfg: PlainConfig<A>,
+        alloc: A,
+        plant: super::core::Plant,
+    ) -> Result<Driven<D, A>, StoreError> {
         let mut it = Driven::bare(driver, root, Plain::planted(cfg, alloc, plant));
         it.core.open(&mut it.effects);
         it.opened_par(&Serial)
@@ -584,7 +682,12 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         }
     }
 
-    fn with_core_par<P: Par>(driver: D, root: &Path, core: Plain<A>, par: &P) -> Result<Driven<D, A>, StoreError> {
+    fn with_core_par<P: Par>(
+        driver: D,
+        root: &Path,
+        core: Plain<A>,
+        par: &P,
+    ) -> Result<Driven<D, A>, StoreError> {
         let mut it = Driven::bare(driver, root, core);
         it.core.open(&mut it.effects);
         it.opened_par(par)
@@ -631,7 +734,9 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     /// roots and the marks both, and the next open, seeing the marks, walks and drops again; a
     /// kill after leaves no root and no mark. Never half a root: a root is one manifest row.
     fn unroot_holed_par<P: Par>(&mut self, par: &P) -> Result<(), StoreError> {
-        if !self.core.names_a_root() || (!self.core.earlier_tail() && self.core.report().lost.is_empty()) {
+        if !self.core.names_a_root()
+            || (!self.core.earlier_tail() && self.core.report().lost.is_empty())
+        {
             return Ok(());
         }
         self.map_all_par_for_maintenance(par)?;
@@ -672,7 +777,13 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         self.run_with_par(what, &[], &[], par)
     }
 
-    fn run_with_par<P: Par>(&mut self, what: &'static str, batches: &[&Batch], records: &[LentRecord<'_>], par: &P) -> Result<(), StoreError> {
+    fn run_with_par<P: Par>(
+        &mut self,
+        what: &'static str,
+        batches: &[&Batch],
+        records: &[LentRecord<'_>],
+        par: &P,
+    ) -> Result<(), StoreError> {
         let _span = tracing::info_span!("plain.wait", what).entered();
         let mut since = self.driver.now();
         #[cfg(test)]
@@ -686,13 +797,20 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             } else {
                 self.driver.submit(&mut self.effects);
             }
-            let in_flight = if self.driver.storage_backed() { self.done.len() } else { self.driver.in_flight() };
+            let in_flight = if self.driver.storage_backed() {
+                self.done.len()
+            } else {
+                self.driver.in_flight()
+            };
             if in_flight == 0 {
                 break;
             }
             let stall = Deadline::after(since, STALL);
-            let got = if self.driver.storage_backed() { self.done.len() }
-                else { self.driver.poll(&mut self.done, stall) };
+            let got = if self.driver.storage_backed() {
+                self.done.len()
+            } else {
+                self.driver.poll(&mut self.done, stall)
+            };
             if got == 0 && stall.passed(self.driver.now()) {
                 // Effects in flight and no completion for [`STALL`].
                 return Err(StoreError::Stalled { waited_for: what });
@@ -714,11 +832,20 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                         if now {
                             // The power cut: this completion and the rest, of every run, reach nothing.
                             self.cut = Some(Cut::After(0));
-                            return Err(StoreError::Unfinished { what: "a run the test's power cut stopped" });
+                            return Err(StoreError::Unfinished {
+                                what: "a run the test's power cut stopped",
+                            });
                         }
                     }
                     if self.core.owns(completion.tag) {
-                        self.core.complete_with_par(completion, wall, batches, records, par, &mut self.effects);
+                        self.core.complete_with_par(
+                            completion,
+                            wall,
+                            batches,
+                            records,
+                            par,
+                            &mut self.effects,
+                        );
                     } else {
                         self.own.push(completion);
                     }
@@ -745,8 +872,10 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         // This file is optional. Just like ribbon, a missing or torn index
         // leaves the canonical verified BLPS lookup available.
         let doing = "opening the extent directory";
-        match self.extent_effect(doing, |tag| {
-            Effect::Map { file: file.clone(), extent: blaze_core::Extent::Whole, tag }
+        match self.extent_effect(doing, |tag| Effect::Map {
+            file: file.clone(),
+            extent: blaze_core::Extent::Whole,
+            tag,
         })? {
             Done::Mapped(map) => self.core.restore_extents(map.bytes(), from),
             Done::Failed(error) => {
@@ -780,7 +909,12 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                 }
             }
         };
-        Ok(Some(self.core.try_mapped_at(map).ok_or(ExtentError::CorruptEnvelope)?.lend_extent(loc, self.core.generation())?))
+        Ok(Some(
+            self.core
+                .try_mapped_at(map)
+                .ok_or(ExtentError::CorruptEnvelope)?
+                .lend_extent(loc, self.core.generation())?,
+        ))
     }
 
     pub fn core(&self) -> &Plain<A> {
@@ -822,11 +956,20 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     /// [`Driven::get`] with an optional segment-generation locality hint (e.g. a manifest root's
     /// generation): probes already-mapped segments first, then the hinted generation's segment,
     /// then remaining segments in probe order with Ribbon filtering.
-    pub fn get_hinted(&mut self, key: &Key, hint_gen: Option<u64>) -> Result<Option<Found>, StoreError> {
+    pub fn get_hinted(
+        &mut self,
+        key: &Key,
+        hint_gen: Option<u64>,
+    ) -> Result<Option<Found>, StoreError> {
         self.get_hinted_for(key, hint_gen, ReadPurpose::Value)
     }
 
-    fn get_hinted_for(&mut self, key: &Key, hint_gen: Option<u64>, purpose: ReadPurpose) -> Result<Option<Found>, StoreError> {
+    fn get_hinted_for(
+        &mut self,
+        key: &Key,
+        hint_gen: Option<u64>,
+        purpose: ReadPurpose,
+    ) -> Result<Option<Found>, StoreError> {
         let before = self.core.probes().probes;
         let lost = self.core.report().lost.len();
         self.core.set_probe_hint(hint_gen);
@@ -835,7 +978,9 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             let now = self.driver.wall_ns();
             let probe = match purpose {
                 ReadPurpose::Value => self.core.find_read(key, now, &mut self.effects),
-                ReadPurpose::RootDependency => self.core.find_root_dependency(key, now, &mut self.effects),
+                ReadPurpose::RootDependency => {
+                    self.core.find_root_dependency(key, now, &mut self.effects)
+                }
             };
             match probe {
                 Ok(Probe::Hit(found)) => break Ok(Some(found)),
@@ -953,7 +1098,13 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         Ok(self.core.scrub())
     }
 
-    pub fn put(&mut self, key: Key, namespace: Namespace, tag: Tag, value: &[u8]) -> Result<Put, PutError> {
+    pub fn put(
+        &mut self,
+        key: Key,
+        namespace: Namespace,
+        tag: Tag,
+        value: &[u8],
+    ) -> Result<Put, PutError> {
         self.core.put(key, namespace, tag, value)
     }
 
@@ -999,13 +1150,25 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// [`Driven::root_for`], with `own` the caller's puts not yet handed here
     /// ([`Driven::root_names_held`]).
-    pub(crate) fn root_for_owned(&mut self, name: &str, keys: &[Key], life_ns: u64, own: &dyn Fn(&Key) -> bool) -> Result<Key, StoreError> {
+    pub(crate) fn root_for_owned(
+        &mut self,
+        name: &str,
+        keys: &[Key],
+        life_ns: u64,
+        own: &dyn Fn(&Key) -> bool,
+    ) -> Result<Key, StoreError> {
         self.root_names_held(name, keys, own)?;
         self.core.root_for(name, keys, life_ns)
     }
 
     /// [`Driven::root_through`], with `own` the caller's puts not yet handed here.
-    pub(crate) fn root_through_owned(&mut self, name: &str, indexes: &[Key], life_ns: u64, own: &dyn Fn(&Key) -> bool) -> Result<Key, StoreError> {
+    pub(crate) fn root_through_owned(
+        &mut self,
+        name: &str,
+        indexes: &[Key],
+        life_ns: u64,
+        own: &dyn Fn(&Key) -> bool,
+    ) -> Result<Key, StoreError> {
         self.root_names_held(name, indexes, own)?;
         self.core.root_through(name, indexes, life_ns)
     }
@@ -1037,7 +1200,11 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// Parallel twin of [`Driven::commit_with`]: runs `TwoValues` verification, BLAKE3 segment
     /// sealing, Ribbon construction, and targeted prior-boot segment checks through `par`.
-    pub fn commit_with_par<P: Par>(&mut self, batches: &[&Batch], par: &P) -> Result<Committed<A>, StoreError> {
+    pub fn commit_with_par<P: Par>(
+        &mut self,
+        batches: &[&Batch],
+        par: &P,
+    ) -> Result<Committed<A>, StoreError> {
         self.commit_records_par(batches, &[], par)
     }
 
@@ -1045,13 +1212,20 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     /// least one key being committed in `batches`, `records`, or `self.core.held` (plus any
     /// segment lacking a valid Ribbon filter), leaving non-matching prior-boot segments unmapped
     /// and unhashed during foreground commits ([`Plain::map_for_commit_par`]).
-    fn map_for_commit_par<P: Par>(&mut self, batches: &[&Batch], records: &[LentRecord<'_>], par: &P) -> Result<(), StoreError> {
+    fn map_for_commit_par<P: Par>(
+        &mut self,
+        batches: &[&Batch],
+        records: &[LentRecord<'_>],
+        par: &P,
+    ) -> Result<(), StoreError> {
         if self.core.whole() && self.core.broken().is_none() && self.core.ready() {
             return Ok(());
         }
         let lost = self.core.report().lost.len();
         let now = self.driver.wall_ns();
-        if self.core.map_for_commit_par(batches, records, now, par, &mut self.effects)? && !self.effects.is_empty() {
+        if self.core.map_for_commit_par(batches, records, now, par, &mut self.effects)?
+            && !self.effects.is_empty()
+        {
             self.run_par("mapping commit-matching segments", par)?;
         }
         self.hand_losses(lost);
@@ -1104,28 +1278,50 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// [`Driven::commit_with`] with records borrowed from private chunks or shared arena slabs.
     /// The driver keeps lending them to [`Plain::commit_records`] and its write completions.
-    pub fn commit_records(&mut self, batches: &[&Batch], records: &[LentRecord<'_>]) -> Result<Committed<A>, StoreError> {
+    pub fn commit_records(
+        &mut self,
+        batches: &[&Batch],
+        records: &[LentRecord<'_>],
+    ) -> Result<Committed<A>, StoreError> {
         self.commit_records_par(batches, records, &Serial)
     }
 
     /// Parallel twin of [`Driven::commit_records`]: runs `TwoValues` verification, BLAKE3 segment
     /// sealing, Ribbon construction, and targeted prior-boot segment verification through `par`.
-    pub fn commit_records_par<P: Par>(&mut self, batches: &[&Batch], records: &[LentRecord<'_>], par: &P) -> Result<Committed<A>, StoreError> {
+    pub fn commit_records_par<P: Par>(
+        &mut self,
+        batches: &[&Batch],
+        records: &[LentRecord<'_>],
+        par: &P,
+    ) -> Result<Committed<A>, StoreError> {
         self.commit_scoped_par(CommitScope::All, batches, records, par)
     }
 
     /// Writes and maps the payloads in command-private segments for a later durable commit.
-    pub fn stage_payloads_par<P: Par>(&mut self, batches: &[&Batch], records: &[LentRecord<'_>], par: &P) -> Result<Committed<A>, StoreError> {
+    pub fn stage_payloads_par<P: Par>(
+        &mut self,
+        batches: &[&Batch],
+        records: &[LentRecord<'_>],
+        par: &P,
+    ) -> Result<Committed<A>, StoreError> {
         self.commit_scoped_par(CommitScope::StagePayloads, batches, records, par)
     }
 
-    pub(super) fn commit_scoped_par<P: Par>(&mut self, scope: CommitScope, batches: &[&Batch], records: &[LentRecord<'_>], par: &P) -> Result<Committed<A>, StoreError> {
+    pub(super) fn commit_scoped_par<P: Par>(
+        &mut self,
+        scope: CommitScope,
+        batches: &[&Batch],
+        records: &[LentRecord<'_>],
+        par: &P,
+    ) -> Result<Committed<A>, StoreError> {
         // Strict foreground vs background boundary: foreground commits uphold an O(new bytes)
         // complexity invariant — writing ONLY this run's delta segment + manifest flip with zero
         // synchronous tier merging (`merged_bytes == 0`) and Ribbon-filtered segment mapping only.
         // All tier compaction runs exclusively in detached `blaze gc --background` or explicit
         // `compact*` / `fold_tiered_slice*` calls.
-        let writing = self.core.holds_uncommitted() || batches.iter().any(|it| !it.is_empty()) || !records.is_empty();
+        let writing = self.core.holds_uncommitted()
+            || batches.iter().any(|it| !it.is_empty())
+            || !records.is_empty();
         #[cfg(test)]
         let mut auto_folded = false;
         if self.core.needs_whole_for_commit() {
@@ -1133,7 +1329,11 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         }
         if writing {
             #[cfg(test)]
-            if scope == CommitScope::All && self.auto_merge && !self.core.slice_parked() && self.core.planted_foreground_tier_merge() {
+            if scope == CommitScope::All
+                && self.auto_merge
+                && !self.core.slice_parked()
+                && self.core.planted_foreground_tier_merge()
+            {
                 self.map_all_par_for_maintenance(par)?;
                 let now = self.driver.wall_ns();
                 if self.core.fold_tiered_slice(now, &mut self.effects)? {
@@ -1174,7 +1374,11 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// Parallel twin of [`Driven::compact`]: hashes streamed merged segments and verifies parked
     /// segments through `par` at lowered thread priority.
-    pub fn compact_par<P: Par>(&mut self, slices: u32, par: &P) -> Result<Vec<Sliced, A>, StoreError> {
+    pub fn compact_par<P: Par>(
+        &mut self,
+        slices: u32,
+        par: &P,
+    ) -> Result<Vec<Sliced, A>, StoreError> {
         lower_this_thread()?;
         self.compact_foreground_par(slices, par)
     }
@@ -1187,7 +1391,11 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
 
     /// Parallel twin of [`Driven::compact_foreground`]: runs compaction streaming BLAKE3 hashing
     /// and parked-segment verification through `par`.
-    pub fn compact_foreground_par<P: Par>(&mut self, slices: u32, par: &P) -> Result<Vec<Sliced, A>, StoreError> {
+    pub fn compact_foreground_par<P: Par>(
+        &mut self,
+        slices: u32,
+        par: &P,
+    ) -> Result<Vec<Sliced, A>, StoreError> {
         let mut out = Vec::new_in(self.core.alloc().clone());
         for _ in 0..slices {
             let lost = self.core.report().lost.len();
@@ -1196,9 +1404,18 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             }
             self.run_par("compacting", par)?;
             self.hand_losses(lost);
-            let sliced = self.core.take_sliced().ok_or(StoreError::Unfinished { what: "a compaction slice" })?;
+            let sliced = self
+                .core
+                .take_sliced()
+                .ok_or(StoreError::Unfinished { what: "a compaction slice" })?;
             out.push(sliced);
-            if !sliced.more || sliced.aborted || (sliced.segments == 0 && sliced.evicted_roots == 0 && sliced.removed == 0 && sliced.orphans == 0) {
+            if !sliced.more
+                || sliced.aborted
+                || (sliced.segments == 0
+                    && sliced.evicted_roots == 0
+                    && sliced.removed == 0
+                    && sliced.orphans == 0)
+            {
                 break;
             }
         }
@@ -1289,7 +1506,12 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     }
 
     /// [`Plain::root_through`].
-    pub fn root_through(&mut self, name: &str, indexes: &[Key], life_ns: u64) -> Result<Key, StoreError> {
+    pub fn root_through(
+        &mut self,
+        name: &str,
+        indexes: &[Key],
+        life_ns: u64,
+    ) -> Result<Key, StoreError> {
         self.root_through_owned(name, indexes, life_ns, &|_| false)
     }
 
@@ -1344,12 +1566,21 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     }
 
     /// [`Plain::index_beside_presorted`].
-    pub fn index_beside_presorted(&mut self, owner_beside: Key, bytes: &[u8], crc: u32) -> Result<Key, StoreError> {
+    pub fn index_beside_presorted(
+        &mut self,
+        owner_beside: Key,
+        bytes: &[u8],
+        crc: u32,
+    ) -> Result<Key, StoreError> {
         self.core.index_beside_presorted(owner_beside, bytes, crc)
     }
 
     /// [`Plain::index_beside_presorted_batch_par`].
-    pub fn index_beside_presorted_batch_par<P: Par>(&mut self, items: &[(Key, &[u8], u32)], par: &P) -> Result<(), StoreError> {
+    pub fn index_beside_presorted_batch_par<P: Par>(
+        &mut self,
+        items: &[(Key, &[u8], u32)],
+        par: &P,
+    ) -> Result<(), StoreError> {
         self.core.index_beside_presorted_batch_par(items, par)
     }
 
@@ -1432,24 +1663,42 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             if completion.tag == stat_tag {
                 match completion.done {
                     Done::Stat(Some(meta)) if meta.dir => {
-                        stat_error.get_or_insert(StoreError::Other { what: "the store head is a directory" });
+                        stat_error.get_or_insert(StoreError::Other {
+                            what: "the store head is a directory",
+                        });
                     }
                     Done::Stat(meta) => head_stat = Some(meta.map(|m| (m.dev, m.ino))),
                     Done::Failed(error) | Done::Broken { error, .. } => {
-                        stat_error.get_or_insert(StoreError::Io { doing: "reading the head generation", file: StoreFile::Head, error: error.0 });
+                        stat_error.get_or_insert(StoreError::Io {
+                            doing: "reading the head generation",
+                            file: StoreFile::Head,
+                            error: error.0,
+                        });
                     }
                     other => {
-                        stat_error.get_or_insert(StoreError::Io { doing: "stating the head", file: StoreFile::Head, error: format!("unexpected completion {}", other.kind()) });
+                        stat_error.get_or_insert(StoreError::Io {
+                            doing: "stating the head",
+                            file: StoreFile::Head,
+                            error: format!("unexpected completion {}", other.kind()),
+                        });
                     }
                 }
             } else if completion.tag == read_tag {
                 match completion.done {
                     Done::Read(bytes) => read_bytes = Some(bytes),
                     Done::Failed(error) | Done::Broken { error, .. } => {
-                        read_error.get_or_insert(StoreError::Io { doing: "reading the head generation", file: StoreFile::Head, error: error.0 });
+                        read_error.get_or_insert(StoreError::Io {
+                            doing: "reading the head generation",
+                            file: StoreFile::Head,
+                            error: error.0,
+                        });
                     }
                     other => {
-                        read_error.get_or_insert(StoreError::Io { doing: "reading the head generation", file: StoreFile::Head, error: format!("unexpected completion {}", other.kind()) });
+                        read_error.get_or_insert(StoreError::Io {
+                            doing: "reading the head generation",
+                            file: StoreFile::Head,
+                            error: format!("unexpected completion {}", other.kind()),
+                        });
                     }
                 }
             }
@@ -1457,7 +1706,9 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         if let Some(error) = stat_error {
             return Err(error);
         }
-        let Some((dev, ino)) = head_stat.ok_or(StoreError::Unfinished { what: "stating the head" })? else {
+        let Some((dev, ino)) =
+            head_stat.ok_or(StoreError::Unfinished { what: "stating the head" })?
+        else {
             return Ok(None);
         };
         if let Some(error) = read_error {
@@ -1502,7 +1753,9 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     pub fn scrub_next(&mut self, budget_bytes: u64) -> Result<Option<Scrubbed>, StoreError> {
         lower_this_thread()?;
         self.map_all_for_maintenance()?;
-        let Some(slice) = self.core.scrub_next(budget_bytes, &mut self.effects) else { return Ok(None) };
+        let Some(slice) = self.core.scrub_next(budget_bytes, &mut self.effects) else {
+            return Ok(None);
+        };
         if !self.core.ready() {
             self.run("recording the background pass")?;
         }
@@ -1546,7 +1799,9 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         keys: &[RecordRef],
     ) -> Result<Vec<u64, A>, StoreError> {
         if !self.core.reads().contains(&namespace) {
-            return Err(StoreError::Other { what: "a fetch from a namespace this store does not read: a key is never answered from a namespace the caller did not ask for" });
+            return Err(StoreError::Other {
+                what: "a fetch from a namespace this store does not read: a key is never answered from a namespace the caller did not ask for",
+            });
         }
         // What is held is asked of every row, not of the mapped ones alone.
         self.map_all_for_maintenance()?;
@@ -1562,17 +1817,32 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                 for ask in keys {
                     match self.core.get_in(&[namespace], &Key(ask.key)) {
                         None => missing.push(*ask),
-                        Some(got) if got.tag != ask.tag => return Err(StoreError::TwoValues(TwoValues {
-                            key: ask.key, tag: ask.tag, len: None, held_tag: got.tag, held_len: (got.bytes.len() as u64),
-                            held: if self.core.held_get(namespace, &Key(ask.key)).is_some() { Holder::ThisProcess } else { Holder::Committed },
-                            differs_at: None,
-                        })),
+                        Some(got) if got.tag != ask.tag => {
+                            return Err(StoreError::TwoValues(TwoValues {
+                                key: ask.key,
+                                tag: ask.tag,
+                                len: None,
+                                held_tag: got.tag,
+                                held_len: (got.bytes.len() as u64),
+                                held: if self.core.held_get(namespace, &Key(ask.key)).is_some() {
+                                    Holder::ThisProcess
+                                } else {
+                                    Holder::Committed
+                                },
+                                differs_at: None,
+                            }));
+                        }
                         Some(_) => {}
                     }
                 }
                 missing.sort_unstable_by_key(|it| (it.key, it.tag.0));
-                if missing.windows(2).any(|pair| matches!(pair, [a, b] if a.key == b.key && a.tag != b.tag)) {
-                    return Err(StoreError::Other { what: "one fetch requested different record kinds under the same key" });
+                if missing
+                    .windows(2)
+                    .any(|pair| matches!(pair, [a, b] if a.key == b.key && a.tag != b.tag))
+                {
+                    return Err(StoreError::Other {
+                        what: "one fetch requested different record kinds under the same key",
+                    });
                 }
                 missing.dedup();
                 if missing.is_empty() {
@@ -1612,11 +1882,15 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
         self.map_all_for_maintenance()?;
         let mut adopted = Vec::new_in(self.core.alloc().clone());
         adopted.try_reserve_exact(wanted.len()).map_err(|e| StoreError::Io {
-            doing: "allocating fetched segment rows", file: StoreFile::Directory, error: format!("{} segments: {e}", wanted.len()),
+            doing: "allocating fetched segment rows",
+            file: StoreFile::Directory,
+            error: format!("{} segments: {e}", wanted.len()),
         })?;
         let mut ids = Vec::new_in(self.core.alloc().clone());
         ids.try_reserve_exact(wanted.len()).map_err(|e| StoreError::Io {
-            doing: "allocating fetched segment IDs", file: StoreFile::Directory, error: format!("{} segments: {e}", wanted.len()),
+            doing: "allocating fetched segment IDs",
+            file: StoreFile::Directory,
+            error: format!("{} segments: {e}", wanted.len()),
         })?;
         let first = self.driver_tags() + 5;
         let write_tag = EffectTag(first);
@@ -1625,32 +1899,53 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             let segment = want.digest();
             let statement = source.statement(want)?;
             if statement.namespace != namespace {
-                return Err(StoreError::Refused { segment, why: Refused::Namespace { found: statement.namespace, wanted: namespace } });
+                return Err(StoreError::Refused {
+                    segment,
+                    why: Refused::Namespace { found: statement.namespace, wanted: namespace },
+                });
             }
-            verifier.verify(&statement, want).map_err(|why| StoreError::Refused { segment, why })?;
+            verifier
+                .verify(&statement, want)
+                .map_err(|why| StoreError::Refused { segment, why })?;
             // The length is the reference's, checked by its constructor against the most a
             // segment is: nothing past it is ever allocated.
             let Ok(len) = usize::try_from(want.size()) else {
                 return Err(StoreError::Layout {
-                    segment, what: "a fetched segment does not fit the address space", at: want.size(),
+                    segment,
+                    what: "a fetched segment does not fit the address space",
+                    at: want.size(),
                 });
             };
             let mut bytes = Vec::new();
             bytes.try_reserve_exact(len).map_err(|e| StoreError::Io {
-                doing: "allocating a fetched segment", file: StoreFile::Segment { id: format::segment_id(&segment.0) },
+                doing: "allocating a fetched segment",
+                file: StoreFile::Segment { id: format::segment_id(&segment.0) },
                 error: format!("{len} bytes: {e}"),
             })?;
             bytes.resize(len, 0);
             source.fetch_into(want, 0..want.size(), &mut bytes)?;
             let described = format::check_segment(&bytes)?;
             if described.digest != segment.0 {
-                return Err(StoreError::Refused { segment, why: Refused::Digest { found: described.digest, wanted: segment } });
+                return Err(StoreError::Refused {
+                    segment,
+                    why: Refused::Digest { found: described.digest, wanted: segment },
+                });
             }
             if described.namespace != namespace {
-                return Err(StoreError::Namespace { found: described.namespace, wanted: namespace });
+                return Err(StoreError::Namespace {
+                    found: described.namespace,
+                    wanted: namespace,
+                });
             }
-            if described.count != statement.records || described.count != want.count() || described.index_at != want.index_at() {
-                return Err(StoreError::Layout { segment, what: "the fetched index disagrees with its reference or signed record count", at: described.index_at });
+            if described.count != statement.records
+                || described.count != want.count()
+                || described.index_at != want.index_at()
+            {
+                return Err(StoreError::Layout {
+                    segment,
+                    what: "the fetched index disagrees with its reference or signed record count",
+                    at: described.index_at,
+                });
             }
             let mut seg = Segment::of(&described, want.size());
             // A producer can sign a valid digest over inconsistent record checksums.
@@ -1658,17 +1953,30 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
             for row in seg.run(&bytes).chunks_exact(ENTRY) {
                 let entry = format::Entry::read(row);
                 let at = usize::try_from(entry.at).map_err(|_| StoreError::Layout {
-                    segment, what: "fetched record offset exceeds the address space", at: entry.at,
+                    segment,
+                    what: "fetched record offset exceeds the address space",
+                    at: entry.at,
                 })?;
-                let payload = bytes.get(at..)
+                let payload = bytes
+                    .get(at..)
                     .and_then(|tail| tail.get(..(entry.len as usize)))
-                    .ok_or(StoreError::Layout { segment, what: "truncated fetched record", at: entry.at })?;
+                    .ok_or(StoreError::Layout {
+                        segment,
+                        what: "truncated fetched record",
+                        at: entry.at,
+                    })?;
                 if format::record_crc(&entry.key, entry.tag, payload) != entry.crc {
-                    return Err(StoreError::Layout { segment, what: "record CRC-32C mismatch", at: entry.at });
+                    return Err(StoreError::Layout {
+                        segment,
+                        what: "record CRC-32C mismatch",
+                        at: entry.at,
+                    });
                 }
             }
             seg.temperature = format::temperature(&bytes).ok_or(StoreError::Layout {
-                segment, what: "missing segment footer", at: described.index_at,
+                segment,
+                what: "missing segment footer",
+                at: described.index_at,
             })?;
             let temp = self.core.fresh_pull_temp()?;
             let write = Effect::WriteUnsynced { file: temp.clone(), bytes, tag: write_tag };
@@ -1687,10 +1995,15 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                 }
                 self.effects.push(effect);
                 self.run(doing)?;
-                let at = self.own.iter().position(|c| c.tag == tag).ok_or(StoreError::Unfinished { what: doing })?;
+                let at = self
+                    .own
+                    .iter()
+                    .position(|c| c.tag == tag)
+                    .ok_or(StoreError::Unfinished { what: doing })?;
                 let done = self.own.swap_remove(at).done;
                 let completed = if tag == write_tag {
-                    matches!(done, Done::Written) || (ignore_broken && matches!(done, Done::Broken { .. }))
+                    matches!(done, Done::Written)
+                        || (ignore_broken && matches!(done, Done::Broken { .. }))
                 } else {
                     matches!(done, Done::Ordered | Done::Synced)
                 };
@@ -1700,7 +2013,11 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
                     } else {
                         format!("unexpected completion {}", done.kind())
                     };
-                    return Err(StoreError::Io { doing, file: StoreFile::Segment { id: seg.id }, error });
+                    return Err(StoreError::Io {
+                        doing,
+                        file: StoreFile::Segment { id: seg.id },
+                        error,
+                    });
                 }
             }
             ids.push(seg.id);
@@ -1736,21 +2053,38 @@ impl<D: Executor, A: Allocator + Clone + core::alloc::AllocatorClone> Driven<D, 
     }
 }
 
-fn head_identity_result(result: std::io::Result<Option<(blaze_core::Meta, Vec<u8>)>>) -> Result<Option<HeadIdentity>, StoreError> {
-    let read = result.map_err(|e| StoreError::Io { doing: "reading the head generation", file: StoreFile::Head, error: e.to_string() })?;
-    let Some((meta, bytes)) = read else { return Ok(None); };
-    if meta.dir { return Err(StoreError::Other { what: "the store head is a directory" }); }
+fn head_identity_result(
+    result: std::io::Result<Option<(blaze_core::Meta, Vec<u8>)>>,
+) -> Result<Option<HeadIdentity>, StoreError> {
+    let read = result.map_err(|e| StoreError::Io {
+        doing: "reading the head generation",
+        file: StoreFile::Head,
+        error: e.to_string(),
+    })?;
+    let Some((meta, bytes)) = read else {
+        return Ok(None);
+    };
+    if meta.dir {
+        return Err(StoreError::Other { what: "the store head is a directory" });
+    }
     head_identity((meta.dev, meta.ino), &bytes)
 }
 
 fn head_identity((dev, ino): (u64, u64), bytes: &[u8]) -> Result<Option<HeadIdentity>, StoreError> {
     match format::read_head(bytes) {
         format::HeadRead::Committed(newest, _, _) => Ok(Some(HeadIdentity {
-            generation: newest.generation, log: newest.log, manifest_at: newest.manifest_at,
-            manifest_len: newest.manifest_len, manifest_crc: newest.manifest_crc, dev, ino,
+            generation: newest.generation,
+            log: newest.log,
+            manifest_at: newest.manifest_at,
+            manifest_len: newest.manifest_len,
+            manifest_crc: newest.manifest_crc,
+            dev,
+            ino,
         })),
         format::HeadRead::Fresh { .. } => Ok(None),
-        format::HeadRead::Version { found, .. } => Err(StoreError::Format { what: format::HEAD_SLOT, found, wanted: format::FORMAT }),
+        format::HeadRead::Version { found, .. } => {
+            Err(StoreError::Format { what: format::HEAD_SLOT, found, wanted: format::FORMAT })
+        }
         format::HeadRead::Refused(why) => Err(why),
     }
 }
@@ -1769,10 +2103,15 @@ impl<D: Executor> ExclusiveLock<D> {
     /// Attempts to acquire an exclusive lock on `file` without waiting. Returns `Ok(Some(lock))`
     /// when acquired, `Ok(None)` when another process already holds it (`Done::Contended`), or
     /// `Err(StoreError)` on I/O failure or stall.
-    pub fn try_acquire(mut driver: D, file: FileName) -> Result<Option<ExclusiveLock<D>>, StoreError> {
+    pub fn try_acquire(
+        mut driver: D,
+        file: FileName,
+    ) -> Result<Option<ExclusiveLock<D>>, StoreError> {
         let lock_tag = EffectTag(1u64 << 58);
         let unlock_tag = EffectTag((1u64 << 58) + 1);
-        let mut effects = core::iter::once(Effect::Lock { file, mode: LockMode::Exclusive, tag: lock_tag }).collect();
+        let mut effects =
+            core::iter::once(Effect::Lock { file, mode: LockMode::Exclusive, tag: lock_tag })
+                .collect();
         let mut done = core::default::Default::default();
         let mut acquired = None;
         driver.submit(&mut effects);
@@ -1788,24 +2127,76 @@ impl<D: Executor> ExclusiveLock<D> {
                     Done::Locked => acquired = Some(true),
                     Done::Contended => acquired = Some(false),
                     Done::Failed(error) => {
-                        return Err(StoreError::Io { doing: "acquiring exclusive gc lock", file: StoreFile::FlipLock, error: error.0 });
+                        return Err(StoreError::Io {
+                            doing: "acquiring exclusive gc lock",
+                            file: StoreFile::FlipLock,
+                            error: error.0,
+                        });
                     }
                     Done::Broken { error, .. } => {
-                        return Err(StoreError::Io { doing: "acquiring exclusive gc lock", file: StoreFile::FlipLock, error: error.0 });
+                        return Err(StoreError::Io {
+                            doing: "acquiring exclusive gc lock",
+                            file: StoreFile::FlipLock,
+                            error: error.0,
+                        });
                     }
-                    Done::Read(..) | Done::ReadInto { .. } | Done::ReadMany(..) | Done::Appended | Done::Synced
-                    | Done::Ordered | Done::WrittenBack | Done::Truncated | Done::Written | Done::Listed(..)
-                    | Done::Renamed | Done::Moded | Done::Private(..) | Done::Timed | Done::Cloned | Done::Copied { .. }
-                    | Done::Linked | Done::Stat(..) | Done::Removed | Done::Unlocked
-                    | Done::Changed { .. } | Done::Journaled(..) | Done::Stamped(..) | Done::Entries(..) | Done::Unwatched
-                    | Done::Flushed | Done::Fired | Done::Mapped(..) | Done::MappedWrite(..)
-                    | Done::Exited(..) | Done::Accepted { .. } | Done::Connected { .. } | Done::Unlistened
-                    | Done::Sent(..) | Done::HungUp | Done::Bound { .. } | Done::Datagrams(..) | Done::SentDatagrams(..)
-                    | Done::DatagramsFailed { .. } | Done::Unbound | Done::Resolved(..) | Done::Unresolved(..)
-                    | Done::Wall(..) | Done::Random(..) | Done::Roots(..) | Done::Untrusted(..) | Done::MadeDir
-                    | Done::RemovedDir | Done::Ancestors(..) | Done::Allocated | Done::Discarded | Done::Advised
-                    | Done::Swapped | Done::WrittenMany { .. } => {
-                        return Err(StoreError::Other { what: "unexpected completion while acquiring exclusive gc lock" });
+                    Done::Read(..)
+                    | Done::ReadInto { .. }
+                    | Done::ReadMany(..)
+                    | Done::Appended
+                    | Done::Synced
+                    | Done::Ordered
+                    | Done::WrittenBack
+                    | Done::Truncated
+                    | Done::Written
+                    | Done::Listed(..)
+                    | Done::Renamed
+                    | Done::Moded
+                    | Done::Private(..)
+                    | Done::Timed
+                    | Done::Cloned
+                    | Done::Copied { .. }
+                    | Done::Linked
+                    | Done::Stat(..)
+                    | Done::Removed
+                    | Done::Unlocked
+                    | Done::Changed { .. }
+                    | Done::Journaled(..)
+                    | Done::Stamped(..)
+                    | Done::Entries(..)
+                    | Done::Unwatched
+                    | Done::Flushed
+                    | Done::Fired
+                    | Done::Mapped(..)
+                    | Done::MappedWrite(..)
+                    | Done::Exited(..)
+                    | Done::Accepted { .. }
+                    | Done::Connected { .. }
+                    | Done::Unlistened
+                    | Done::Sent(..)
+                    | Done::HungUp
+                    | Done::Bound { .. }
+                    | Done::Datagrams(..)
+                    | Done::SentDatagrams(..)
+                    | Done::DatagramsFailed { .. }
+                    | Done::Unbound
+                    | Done::Resolved(..)
+                    | Done::Unresolved(..)
+                    | Done::Wall(..)
+                    | Done::Random(..)
+                    | Done::Roots(..)
+                    | Done::Untrusted(..)
+                    | Done::MadeDir
+                    | Done::RemovedDir
+                    | Done::Ancestors(..)
+                    | Done::Allocated
+                    | Done::Discarded
+                    | Done::Advised
+                    | Done::Swapped
+                    | Done::WrittenMany { .. } => {
+                        return Err(StoreError::Other {
+                            what: "unexpected completion while acquiring exclusive gc lock",
+                        });
                     }
                 }
             }
@@ -1827,7 +2218,9 @@ impl<D: Executor> Drop for ExclusiveLock<D> {
             return;
         }
         self.held = false;
-        let mut effects = core::iter::once(Effect::Unlock { lock: self.lock_tag, tag: self.unlock_tag }).collect();
+        let mut effects =
+            core::iter::once(Effect::Unlock { lock: self.lock_tag, tag: self.unlock_tag })
+                .collect();
         let mut done = core::default::Default::default();
         self.driver.submit(&mut effects);
         let deadline = Deadline::after(self.driver.now(), Duration::from_secs(1));
@@ -1881,9 +2274,15 @@ pub fn lower_this_thread() -> Result<(), StoreError> {
         let mut class = libc::qos_class_t::QOS_CLASS_UNSPECIFIED;
         let mut relative = 0;
         // SAFETY: the calling thread's own handle; both locals are written by the call.
-        let rc = unsafe { libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut relative) };
+        let rc = unsafe {
+            libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut relative)
+        };
         if rc != 0 {
-            return Err(StoreError::Os { call: "pthread_get_qos_class_np", what: "the calling thread's QoS class", errno: rc });
+            return Err(StoreError::Os {
+                call: "pthread_get_qos_class_np",
+                what: "the calling thread's QoS class",
+                errno: rc,
+            });
         }
         use libc::qos_class_t::{QOS_CLASS_BACKGROUND, QOS_CLASS_UTILITY};
         if matches!(class, QOS_CLASS_UTILITY | QOS_CLASS_BACKGROUND) {
@@ -1892,19 +2291,31 @@ pub fn lower_this_thread() -> Result<(), StoreError> {
         // SAFETY: sets the calling thread's own class; no memory is passed.
         let rc = unsafe { libc::pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0) };
         if rc != 0 {
-            return Err(StoreError::Os { call: "pthread_set_qos_class_self_np(QOS_CLASS_UTILITY)", what: "the calling thread", errno: rc });
+            return Err(StoreError::Os {
+                call: "pthread_set_qos_class_self_np(QOS_CLASS_UTILITY)",
+                what: "the calling thread",
+                errno: rc,
+            });
         }
     }
     #[cfg(target_os = "linux")]
     {
         if let Err(errno) = rustix::process::setpriority_process(None, 19) {
-            return Err(StoreError::Os { call: "setpriority(PRIO_PROCESS, 0, 19)", what: "the calling thread", errno: errno.raw_os_error() });
+            return Err(StoreError::Os {
+                call: "setpriority(PRIO_PROCESS, 0, 19)",
+                what: "the calling thread",
+                errno: errno.raw_os_error(),
+            });
         }
         // rustix does not expose ioprio_set. IOPRIO_WHO_PROCESS=1 with who=0
         // targets this thread, and class IDLE=3 occupies the high three bits.
         let result = unsafe { libc::syscall(libc::SYS_ioprio_set, 1, 0, 3 << 13) };
         if result < 0 {
-            return Err(StoreError::Os { call: "ioprio_set(IOPRIO_CLASS_IDLE)", what: "the calling thread", errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO) });
+            return Err(StoreError::Os {
+                call: "ioprio_set(IOPRIO_CLASS_IDLE)",
+                what: "the calling thread",
+                errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+            });
         }
     }
     Ok(())
@@ -1930,7 +2341,8 @@ fn exclude_from_backup(dir: &Path) -> Result<(), StoreError> {
         const VALUE: &[u8] = b"bplist00_\x10\x11com.apple.backupd\x08\x00\x00\x00\x00\x00\x00\x01\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x1c";
         // `<sys/errno.h>` on macOS: `ENOATTR` is 93 (distinct from `ENODATA` = 96).
         const ENOATTR: i32 = 93;
-        let file = std::fs::File::open(dir).map_err(|e| os("open", "the plain store's directory", &e))?;
+        let file =
+            std::fs::File::open(dir).map_err(|e| os("open", "the plain store's directory", &e))?;
         // SAFETY: `file` keeps its descriptor open for this call, `NAME` is a static C string, and
         // passing a null buffer with size 0 queries the attribute's presence/length without writing.
         let existing = unsafe {
@@ -1939,19 +2351,38 @@ fn exclude_from_backup(dir: &Path) -> Result<(), StoreError> {
         if existing < 0 {
             let err = std::io::Error::last_os_error();
             if err.raw_os_error() != Some(ENOATTR) {
-                return Err(os("fgetxattr(com.apple.metadata:com_apple_backup_excludeItem)", "the plain store's directory", &err));
+                return Err(os(
+                    "fgetxattr(com.apple.metadata:com_apple_backup_excludeItem)",
+                    "the plain store's directory",
+                    &err,
+                ));
             }
             // A path the system gave holds no NUL; one that does is refused as the kernel would.
-            let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|why| StoreError::Io {
-                doing: "preparing the store directory for setxattr",
-                file: StoreFile::Directory,
-                error: format!("{}: {why}", dir.display()),
+            let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).map_err(|why| {
+                StoreError::Io {
+                    doing: "preparing the store directory for setxattr",
+                    file: StoreFile::Directory,
+                    error: format!("{}: {why}", dir.display()),
+                }
             })?;
             // SAFETY: both strings are NUL-terminated and live across the call; `VALUE` is
             // `VALUE.len()` bytes; position 0, no options.
-            let rc = unsafe { libc::setxattr(path.as_ptr(), NAME.as_ptr(), VALUE.as_ptr().cast(), VALUE.len(), 0, 0) };
+            let rc = unsafe {
+                libc::setxattr(
+                    path.as_ptr(),
+                    NAME.as_ptr(),
+                    VALUE.as_ptr().cast(),
+                    VALUE.len(),
+                    0,
+                    0,
+                )
+            };
             if rc != 0 {
-                return Err(os("setxattr(com.apple.metadata:com_apple_backup_excludeItem)", "the plain store's directory", &std::io::Error::last_os_error()));
+                return Err(os(
+                    "setxattr(com.apple.metadata:com_apple_backup_excludeItem)",
+                    "the plain store's directory",
+                    &std::io::Error::last_os_error(),
+                ));
             }
         }
         let marker = dir.join(".metadata_never_index");
@@ -1961,10 +2392,22 @@ fn exclude_from_backup(dir: &Path) -> Result<(), StoreError> {
                 match std::fs::OpenOptions::new().write(true).create_new(true).open(&marker) {
                     Ok(_) => {}
                     Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
-                    Err(err) => return Err(os("create(.metadata_never_index)", "the plain store's directory", &err)),
+                    Err(err) => {
+                        return Err(os(
+                            "create(.metadata_never_index)",
+                            "the plain store's directory",
+                            &err,
+                        ));
+                    }
                 }
             }
-            Err(err) => return Err(os("lstat(.metadata_never_index)", "the plain store's directory", &err)),
+            Err(err) => {
+                return Err(os(
+                    "lstat(.metadata_never_index)",
+                    "the plain store's directory",
+                    &err,
+                ));
+            }
         }
     }
     let _ = dir;
@@ -1982,17 +2425,33 @@ fn boot() -> Result<Option<u64>, StoreError> {
     let id: Option<Vec<u8>> = match std::fs::read("/proc/sys/kernel/random/boot_id") {
         Ok(id) => Some(id),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(os("read", "the machine's boot id (/proc/sys/kernel/random/boot_id)", &error)),
+        Err(error) => {
+            return Err(os(
+                "read",
+                "the machine's boot id (/proc/sys/kernel/random/boot_id)",
+                &error,
+            ));
+        }
     };
     #[cfg(target_os = "macos")]
     let id: Option<Vec<u8>> = {
         let mut buf = [0u8; 64];
         let mut len = buf.len();
         // SAFETY: name is NUL-terminated and the buffer is writable for len bytes.
-        let result = unsafe { libc::sysctlbyname(c"kern.bootsessionuuid".as_ptr(), buf.as_mut_ptr().cast(), &raw mut len, core::ptr::null_mut(), 0) };
+        let result = unsafe {
+            libc::sysctlbyname(
+                c"kern.bootsessionuuid".as_ptr(),
+                buf.as_mut_ptr().cast(),
+                &raw mut len,
+                core::ptr::null_mut(),
+                0,
+            )
+        };
         match result {
             0 => {
-                let id = buf.get(..len).ok_or(StoreError::Other { what: "boot session UUID exceeds the sysctl buffer" })?;
+                let id = buf.get(..len).ok_or(StoreError::Other {
+                    what: "boot session UUID exceeds the sysctl buffer",
+                })?;
                 Some(id.to_vec())
             }
             _ if std::io::Error::last_os_error().raw_os_error() == Some(libc::ENOENT) => None,
@@ -2030,14 +2489,14 @@ mod sota10_commit_floor_tests {
         test_root,
     };
     use super::{
-        CommitDurability, ContentId, Deadline, Driven, Executor, Duration, ENTRY, Effect, FOOTER,
-        FileName, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain,
-        PlainConfig, Range, RecordRef, Refused, SegmentId, SegmentLen, SegmentRef, Source,
-        Statement, StoreError, TAGS, Tag, Verifier, fetch_segments, format,
+        CommitDurability, ContentId, Deadline, Driven, Duration, ENTRY, Effect, Executor, FOOTER,
+        FileName, HEADER, Key, Liveness, Located, Namespace, OWN_TAGS, Path, Plain, PlainConfig,
+        Range, RecordRef, Refused, SegmentId, SegmentLen, SegmentRef, Source, Statement,
+        StoreError, TAGS, Tag, Verifier, fetch_segments, format,
     };
-    use crate::{must_ok, must_some};
-    use crate::storage::{Faults};
     use crate::storage::FaultIo as Sim;
+    use crate::storage::Faults;
+    use crate::{must_ok, must_some};
 
     const TAG: Tag = Tag(1);
 
@@ -2098,7 +2557,10 @@ mod sota10_commit_floor_tests {
         store.driver.delete(&head);
         assert_eq!(must_ok(store.head_identity_on_disk(), "missing"), None);
         store.driver.mkdir(&head);
-        assert!(matches!(store.head_identity_on_disk(), Err(StoreError::Other { what: "the store head is a directory" })));
+        assert!(matches!(
+            store.head_identity_on_disk(),
+            Err(StoreError::Other { what: "the store head is a directory" })
+        ));
     }
 
     #[test]
@@ -2121,7 +2583,10 @@ mod sota10_commit_floor_tests {
     fn fetch_cannot_hide_a_conflicting_kind_as_a_hit_or_duplicate() {
         let root = test_root();
         let cfg = make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root);
-        let mut store = must_ok(Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root), "open");
+        let mut store = must_ok(
+            Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root),
+            "open",
+        );
         let key = test_key(1);
         let asks = [RecordRef { key: key.0, tag: TAG }, RecordRef { key: key.0, tag: Tag(2) }];
         let mut source = blaze_keyed::store::NoSource;
@@ -2132,10 +2597,16 @@ mod sota10_commit_floor_tests {
             }
         }
         let verifier = Unexpected;
-        assert!(matches!(store.fetch_missing(&mut source, &verifier, Namespace::LOCAL, &asks), Err(StoreError::Other { .. })));
+        assert!(matches!(
+            store.fetch_missing(&mut source, &verifier, Namespace::LOCAL, &asks),
+            Err(StoreError::Other { .. })
+        ));
         must_ok(store.put(key, Namespace::LOCAL, TAG, b"value"), "put");
         must_ok(store.commit_with(&[]), "commit");
-        assert!(matches!(store.fetch_missing(&mut source, &verifier, Namespace::LOCAL, &asks), Err(StoreError::TwoValues(_))));
+        assert!(matches!(
+            store.fetch_missing(&mut source, &verifier, Namespace::LOCAL, &asks),
+            Err(StoreError::TwoValues(_))
+        ));
     }
 
     fn fill_payload(n: u32, dst: &mut [u8]) {
@@ -2150,11 +2621,21 @@ mod sota10_commit_floor_tests {
     }
 
     impl Source for PullSource {
-        fn find(&mut self, _: Namespace, _: &[RecordRef], _: &mut [Option<Located>]) -> Result<(), StoreError> {
+        fn find(
+            &mut self,
+            _: Namespace,
+            _: &[RecordRef],
+            _: &mut [Option<Located>],
+        ) -> Result<(), StoreError> {
             panic!("a direct pull already knows its segment")
         }
 
-        fn fetch_into(&mut self, segment: &SegmentRef, range: Range<u64>, out: &mut [u8]) -> Result<(), StoreError> {
+        fn fetch_into(
+            &mut self,
+            segment: &SegmentRef,
+            range: Range<u64>,
+            out: &mut [u8],
+        ) -> Result<(), StoreError> {
             assert_eq!(segment.digest(), self.statement.segment);
             assert_eq!(range, 0..segment.size());
             out.copy_from_slice(&self.bytes);
@@ -2202,7 +2683,10 @@ mod sota10_commit_floor_tests {
         let root = test_root();
         let mut cfg = make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root);
         cfg.reads.push(Namespace::PUBLIC);
-        let mut store = must_ok(Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root), "open");
+        let mut store = must_ok(
+            Driven::with(Sim::new(19, Faults::default()), Path::new("/sim"), cfg, &root),
+            "open",
+        );
         let mut bytes = Vec::new();
         let records = [(RecordRef { key: test_key(23).0, tag: TAG }, b"payload".as_slice())];
         must_ok(format::seal_segment(Namespace::PUBLIC, &records, &mut bytes), "seal fixture");
@@ -2213,8 +2697,10 @@ mod sota10_commit_floor_tests {
         let (mut source, want) = pull_fixture(bytes);
         let verifier = ExpectedStatement(source.statement);
         let before = must_ok(store.head_generation_on_disk(), "probe");
-        assert!(matches!(store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]),
-            Err(StoreError::Layout { what: "record CRC-32C mismatch", .. })));
+        assert!(matches!(
+            store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]),
+            Err(StoreError::Layout { what: "record CRC-32C mismatch", .. })
+        ));
         assert_eq!(must_ok(store.head_generation_on_disk(), "probe"), before);
         assert!(store.core().segment(format::segment_id(&digest)).is_none());
     }
@@ -2226,7 +2712,8 @@ mod sota10_commit_floor_tests {
         fill_payload(23, &mut payload);
         let mut bytes = Vec::new();
         let records = [(RecordRef { key: key.0, tag: TAG }, payload.as_slice())];
-        let desc = must_ok(format::seal_segment(Namespace::PUBLIC, &records, &mut bytes), "seal fixture");
+        let desc =
+            must_ok(format::seal_segment(Namespace::PUBLIC, &records, &mut bytes), "seal fixture");
         let id = format::segment_id(&desc.digest);
         let (mut source, want) = pull_fixture(bytes);
         let verifier = ExpectedStatement(source.statement);
@@ -2241,7 +2728,10 @@ mod sota10_commit_floor_tests {
             let mut store = open(Sim::new(seed, Faults::default()), 1, true);
             let file = store.core().segment_file(id);
             let sealed = if seed % 4 >= 2 {
-                must_ok(store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]), "initial pull");
+                must_ok(
+                    store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]),
+                    "initial pull",
+                );
                 assert!(must_ok(store.seal_foreground(), "seal fetched segment"));
                 let local = must_some(store.core().segment(id), "sealed segment").0;
                 assert!(local.sealed);
@@ -2253,7 +2743,8 @@ mod sota10_commit_floor_tests {
                 }
                 None
             };
-            let ids = must_ok(store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]), "pull");
+            let ids =
+                must_ok(store.pull(&mut source, &verifier, Namespace::PUBLIC, &[want]), "pull");
             assert_eq!(ids.as_slice(), &[id]);
             let row = must_some(store.core().segment(id), "adopted").0;
             assert!(row.local && row.published);
@@ -2267,7 +2758,10 @@ mod sota10_commit_floor_tests {
             sim.crash();
             assert_eq!(sim.contents(&file), source.bytes, "seed {seed}");
             let mut reader = open(sim, 3, durable);
-            assert_eq!(must_some(reader.core().segment(id), "recovered segment").0.sealed, row.sealed);
+            assert_eq!(
+                must_some(reader.core().segment(id), "recovered segment").0.sealed,
+                row.sealed
+            );
             let found = must_some(must_ok(reader.get(&key), "read after crash"), "adopted record");
             assert_eq!(reader.got(found).bytes, payload.as_slice());
         }
@@ -2284,7 +2778,8 @@ mod sota10_commit_floor_tests {
         // 1. Effect-shape proof: small commit emits 1 WriteUnsynced, 0 Truncate, 0 WriteAt on seg-*.
         {
             let mut sim = Sim::new(9101, Faults::default());
-            let mut plain = Plain::new(make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root), &root);
+            let mut plain =
+                Plain::new(make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root), &root);
             plain.set_stream_commits(true);
             let mut effects = Default::default();
             let mut done = Default::default();
@@ -2320,37 +2815,98 @@ mod sota10_commit_floor_tests {
                 (RecordRef { key: k1.0, tag: TAG }, &buf1[..]),
             ];
             let mut expected = Vec::new();
-            let described = must_ok(format::seal_segment(Namespace::LOCAL, &refs, &mut expected), "seal_segment");
+            let described = must_ok(
+                format::seal_segment(Namespace::LOCAL, &refs, &mut expected),
+                "seal_segment",
+            );
             assert_eq!(described.count, 2);
             loop {
                 for eff in &effects {
                     match eff {
-                        Effect::WriteUnsynced { file, bytes, .. } if file.as_str().contains("/seg-") => {
+                        Effect::WriteUnsynced { file, bytes, .. }
+                            if file.as_str().contains("/seg-") =>
+                        {
                             seg_write_unsynced += 1;
-                            assert_eq!(bytes.as_slice(), expected.as_slice(), "coalesced small segment must match seal_segment byte-for-byte");
+                            assert_eq!(
+                                bytes.as_slice(),
+                                expected.as_slice(),
+                                "coalesced small segment must match seal_segment byte-for-byte"
+                            );
                         }
-                        Effect::Truncate { file, .. } if file.as_str().contains("/seg-") => seg_truncate += 1,
-                        Effect::WriteAt { file, .. } if file.as_str().contains("/seg-") => seg_write_at += 1,
-                        Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. } | Effect::ReadMany { .. }
-                        | Effect::WriteFrom { .. } | Effect::ReadLink { .. } | Effect::Append { .. } | Effect::Sync { .. }
-                        | Effect::Barrier { .. } | Effect::WriteBack { .. } | Effect::SyncDir { .. }
-                        | Effect::Truncate { .. } | Effect::Write { .. } | Effect::WriteUnsynced { .. }
-                        | Effect::List { .. } | Effect::WriteAt { .. } | Effect::Rename { .. }
-                        | Effect::RenameUnsynced { .. } | Effect::Mode { .. } | Effect::Seal { .. }
-                        | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-                        | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. }
-                        | Effect::Remove { .. } | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
-                        | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
-                        | Effect::Flush { .. } | Effect::Timer { .. } | Effect::Map { .. } | Effect::MapWrite { .. }
-                        | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. } | Effect::Unlisten { .. }
-                        | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-                        | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. }
-                        | Effect::Unbind { .. } | Effect::Resolve { .. } | Effect::ReadStdin { .. }
-                        | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. } | Effect::Roots { .. }
-                        | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. }
-                        | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. }
-                        | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. }
-                        | Effect::TruncateExisting { .. } | Effect::SyncExisting { .. } => {}
+                        Effect::Truncate { file, .. } if file.as_str().contains("/seg-") => {
+                            seg_truncate += 1
+                        }
+                        Effect::WriteAt { file, .. } if file.as_str().contains("/seg-") => {
+                            seg_write_at += 1
+                        }
+                        Effect::ReadAll { .. }
+                        | Effect::Read { .. }
+                        | Effect::ReadInto { .. }
+                        | Effect::ReadMany { .. }
+                        | Effect::WriteFrom { .. }
+                        | Effect::ReadLink { .. }
+                        | Effect::Append { .. }
+                        | Effect::Sync { .. }
+                        | Effect::Barrier { .. }
+                        | Effect::WriteBack { .. }
+                        | Effect::SyncDir { .. }
+                        | Effect::Truncate { .. }
+                        | Effect::Write { .. }
+                        | Effect::WriteUnsynced { .. }
+                        | Effect::List { .. }
+                        | Effect::WriteAt { .. }
+                        | Effect::Rename { .. }
+                        | Effect::RenameUnsynced { .. }
+                        | Effect::Mode { .. }
+                        | Effect::Seal { .. }
+                        | Effect::Private { .. }
+                        | Effect::Times { .. }
+                        | Effect::Clone { .. }
+                        | Effect::CopyData { .. }
+                        | Effect::Link { .. }
+                        | Effect::Stat { .. }
+                        | Effect::Lstat { .. }
+                        | Effect::Remove { .. }
+                        | Effect::Lock { .. }
+                        | Effect::Unlock { .. }
+                        | Effect::Watch { .. }
+                        | Effect::Journal { .. }
+                        | Effect::Unwatch { .. }
+                        | Effect::Stamp { .. }
+                        | Effect::Entries { .. }
+                        | Effect::Flush { .. }
+                        | Effect::Timer { .. }
+                        | Effect::Map { .. }
+                        | Effect::MapWrite { .. }
+                        | Effect::Spawn { .. }
+                        | Effect::Kill { .. }
+                        | Effect::Listen { .. }
+                        | Effect::Unlisten { .. }
+                        | Effect::Connect { .. }
+                        | Effect::Recv { .. }
+                        | Effect::Send { .. }
+                        | Effect::Hangup { .. }
+                        | Effect::Bind { .. }
+                        | Effect::SendTo { .. }
+                        | Effect::RecvFrom { .. }
+                        | Effect::Unbind { .. }
+                        | Effect::Resolve { .. }
+                        | Effect::ReadStdin { .. }
+                        | Effect::WriteOut { .. }
+                        | Effect::Now { .. }
+                        | Effect::Random { .. }
+                        | Effect::Roots { .. }
+                        | Effect::MakeDir { .. }
+                        | Effect::RemoveDir { .. }
+                        | Effect::Ancestors { .. }
+                        | Effect::Above { .. }
+                        | Effect::Allocate { .. }
+                        | Effect::Discard { .. }
+                        | Effect::ReadAdvise { .. }
+                        | Effect::Swap { .. }
+                        | Effect::WriteMany { .. }
+                        | Effect::TruncateExisting { .. }
+                        | Effect::SyncExisting { .. } => {}
                     }
                 }
                 sim.submit(&mut effects);
@@ -2363,13 +2919,24 @@ mod sota10_commit_floor_tests {
                     plain.complete(c, w, &mut effects);
                 }
             }
-            assert_eq!(seg_write_unsynced, 1, "small segment must coalesce into 1 Effect::WriteUnsynced");
+            assert_eq!(
+                seg_write_unsynced, 1,
+                "small segment must coalesce into 1 Effect::WriteUnsynced"
+            );
             assert_eq!(seg_truncate, 0, "coalesced small segment must not emit Effect::Truncate");
             assert_eq!(seg_write_at, 0, "coalesced small segment must not emit Effect::WriteAt");
             let committed = must_ok(must_some(plain.take_committed(), "settled"), "commit ok");
             assert_eq!(committed.segments.len(), 1);
 
-            let mut check = must_ok(Driven::with(sim, Path::new("/sim"), make_cfg(2, 2, true, Liveness::Everything, u64::MAX, &root), &root), "reopen");
+            let mut check = must_ok(
+                Driven::with(
+                    sim,
+                    Path::new("/sim"),
+                    make_cfg(2, 2, true, Liveness::Everything, u64::MAX, &root),
+                    &root,
+                ),
+                "reopen",
+            );
             assert!(must_ok(check.scrub(), "scrub").is_empty());
             let g0 = must_some(must_ok(check.get(&k0), "get 0"), "present 0");
             assert_eq!(check.got(g0).bytes, &buf0[..]);
@@ -2394,17 +2961,23 @@ mod sota10_commit_floor_tests {
                 let kb = test_key(300 + seed_n);
 
                 let run_until = |stop_at: Option<u32>| -> (Sim, u32) {
-                    let mut w0 = must_ok(Driven::with(
-                        Sim::new(9200 + seed, Faults::default()),
-                        Path::new("/sim"),
-                        make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root),
-                        &root,
-                    ), "seed open");
+                    let mut w0 = must_ok(
+                        Driven::with(
+                            Sim::new(9200 + seed, Faults::default()),
+                            Path::new("/sim"),
+                            make_cfg(1, 1, true, Liveness::Everything, u64::MAX, &root),
+                            &root,
+                        ),
+                        "seed open",
+                    );
                     must_ok(w0.put(seed_k, Namespace::LOCAL, TAG, &seed_buf), "seed put");
                     must_ok(w0.commit_with(&[]), "seed commit");
                     let mut sim = w0.into_driver();
 
-                    let mut plain = Plain::new(make_cfg(2, 1, durable, Liveness::Everything, u64::MAX, &root), &root);
+                    let mut plain = Plain::new(
+                        make_cfg(2, 1, durable, Liveness::Everything, u64::MAX, &root),
+                        &root,
+                    );
                     plain.set_stream_commits(true);
                     let mut effects = Default::default();
                     let mut done = Default::default();
@@ -2450,23 +3023,44 @@ mod sota10_commit_floor_tests {
                 for cut_step in 1..=total_steps {
                     let (mut crashed, _) = run_until(Some(cut_step));
                     crashed.crash();
-                    let mut reopened = must_ok(Driven::with(
-                        crashed,
-                        Path::new("/sim"),
-                        make_cfg(10 + u64::from(cut_step), 2, durable, Liveness::Everything, u64::MAX, &root),
-                        &root,
-                    ), "reopen after crash");
+                    let mut reopened = must_ok(
+                        Driven::with(
+                            crashed,
+                            Path::new("/sim"),
+                            make_cfg(
+                                10 + u64::from(cut_step),
+                                2,
+                                durable,
+                                Liveness::Everything,
+                                u64::MAX,
+                                &root,
+                            ),
+                            &root,
+                        ),
+                        "reopen after crash",
+                    );
                     assert!(
                         must_ok(reopened.scrub(), "scrub after crash").is_empty(),
                         "seed {seed} step {cut_step}: corrupt record after crash"
                     );
-                    let base_got = must_some(must_ok(reopened.get(&seed_k), "get seed"), "durable seed must survive crash");
+                    let base_got = must_some(
+                        must_ok(reopened.get(&seed_k), "get seed"),
+                        "durable seed must survive crash",
+                    );
                     assert_eq!(reopened.got(base_got).bytes, &seed_buf[..]);
-                    let got_a = must_ok(reopened.get(&ka), "get a").map(|f| reopened.got(f).bytes == &payload_a[..]);
-                    let got_b = must_ok(reopened.get(&kb), "get b").map(|f| reopened.got(f).bytes == &payload_b[..]);
-                    assert_eq!(got_a, got_b, "seed {seed} step {cut_step}: coalesced segment commit must be atomic (all or none)");
+                    let got_a = must_ok(reopened.get(&ka), "get a")
+                        .map(|f| reopened.got(f).bytes == &payload_a[..]);
+                    let got_b = must_ok(reopened.get(&kb), "get b")
+                        .map(|f| reopened.got(f).bytes == &payload_b[..]);
+                    assert_eq!(
+                        got_a, got_b,
+                        "seed {seed} step {cut_step}: coalesced segment commit must be atomic (all or none)"
+                    );
                     if let Some(eq) = got_a {
-                        assert!(eq, "seed {seed} step {cut_step}: recovered payload must match written bytes");
+                        assert!(
+                            eq,
+                            "seed {seed} step {cut_step}: recovered payload must match written bytes"
+                        );
                     }
                 }
             }
@@ -2484,12 +3078,15 @@ mod sota10_commit_floor_tests {
 
         let build_store = || -> (Sim, [Key; 20], Key, Key, u64) {
             let mut buf = [0u8; 128];
-            let mut w = must_ok(Driven::with(
-                Sim::new(9301, Faults::default()),
-                Path::new("/sim"),
-                make_cfg(1, 1, false, Liveness::Reached, u64::MAX, &root),
-                &root,
-            ), "boot1 open");
+            let mut w = must_ok(
+                Driven::with(
+                    Sim::new(9301, Faults::default()),
+                    Path::new("/sim"),
+                    make_cfg(1, 1, false, Liveness::Reached, u64::MAX, &root),
+                    &root,
+                ),
+                "boot1 open",
+            );
             w.disable_auto_merge();
 
             // 18 unrelated committed segments (must stay unmapped on edit commit).
@@ -2531,13 +3128,16 @@ mod sota10_commit_floor_tests {
 
         // 1. Targeted edit commit in boot 2 (Plant::None): replaces 1 of 20 page indexes.
         let (sim_boot1, mut indexes, kept_in_page0, dead_k, dead_seg_id) = build_store();
-        let mut w2 = must_ok(Driven::planted(
-            sim_boot1,
-            Path::new("/sim"),
-            make_cfg(2, 2, false, Liveness::Reached, u64::MAX, &root),
-            &root,
-            Plant::None,
-        ), "boot2 open");
+        let mut w2 = must_ok(
+            Driven::planted(
+                sim_boot1,
+                Path::new("/sim"),
+                make_cfg(2, 2, false, Liveness::Reached, u64::MAX, &root),
+                &root,
+                Plant::None,
+            ),
+            "boot2 open",
+        );
         w2.disable_auto_merge();
         assert_eq!(w2.mapped_of_named().0, 0, "lazy open maps 0 segments");
 
@@ -2551,34 +3151,54 @@ mod sota10_commit_floor_tests {
 
         let (mapped, named) = w2.mapped_of_named();
         assert!(!w2.core().whole(), "normal Liveness::Reached edit commit must not call map_all()");
-        assert!(mapped <= 6 && mapped * 2 < named, "targeted root edit must leave unrelated segments unmapped (mapped={mapped}/{named})");
-        assert!(w2.core().checks().full <= 6, "targeted root edit must not hash unrelated prior-boot segments (checks={})", w2.core().checks().full);
+        assert!(
+            mapped <= 6 && mapped * 2 < named,
+            "targeted root edit must leave unrelated segments unmapped (mapped={mapped}/{named})"
+        );
+        assert!(
+            w2.core().checks().full <= 6,
+            "targeted root edit must not hash unrelated prior-boot segments (checks={})",
+            w2.core().checks().full
+        );
 
         // 2. Planted control (`Plant::CommitMapsAll`): forces eager `map_all()` over all segments.
         let (sim_planted, mut indexes_planted, kept_planted, _, _) = build_store();
-        let mut w_planted = must_ok(Driven::planted(
-            sim_planted,
-            Path::new("/sim"),
-            make_cfg(3, 2, false, Liveness::Reached, u64::MAX, &root),
-            &root,
-            Plant::CommitMapsAll,
-        ), "planted open");
+        let mut w_planted = must_ok(
+            Driven::planted(
+                sim_planted,
+                Path::new("/sim"),
+                make_cfg(3, 2, false, Liveness::Reached, u64::MAX, &root),
+                &root,
+                Plant::CommitMapsAll,
+            ),
+            "planted open",
+        );
         w_planted.disable_auto_merge();
         must_ok(w_planted.put(fresh_k, Namespace::LOCAL, TAG, &payload), "put fresh planted");
         indexes_planted[0] = must_ok(w_planted.index(&[kept_planted, fresh_k]), "new idx planted");
-        must_ok(w_planted.root_through("ws.reach", &indexes_planted, ROOT_LIFE_NS), "update reach planted");
+        must_ok(
+            w_planted.root_through("ws.reach", &indexes_planted, ROOT_LIFE_NS),
+            "update reach planted",
+        );
         must_ok(w_planted.commit_with(&[]), "planted commit");
         assert!(w_planted.core().whole(), "Plant::CommitMapsAll control must call map_all()");
-        assert_eq!(w_planted.mapped_of_named().0, w_planted.mapped_of_named().1, "CommitMapsAll maps every segment");
+        assert_eq!(
+            w_planted.mapped_of_named().0,
+            w_planted.mapped_of_named().1,
+            "CommitMapsAll maps every segment"
+        );
 
         // 3. Dead-key resurrection on a lazy reopen still marks the exact dead segment touched.
         let sim_after_edit = w2.into_driver();
-        let mut w3 = must_ok(Driven::with(
-            sim_after_edit,
-            Path::new("/sim"),
-            make_cfg(4, 2, false, Liveness::Reached, u64::MAX, &root),
-            &root,
-        ), "reopen for resurrection");
+        let mut w3 = must_ok(
+            Driven::with(
+                sim_after_edit,
+                Path::new("/sim"),
+                make_cfg(4, 2, false, Liveness::Reached, u64::MAX, &root),
+                &root,
+            ),
+            "reopen for resurrection",
+        );
         w3.disable_auto_merge();
         let res_idx = must_ok(w3.index(&[kept_in_page0, dead_k]), "resurrect index");
         indexes[0] = res_idx;
@@ -2599,12 +3219,15 @@ mod sota10_commit_floor_tests {
     fn needs_bg_gc_batches_unsealed_segments_and_keeps_urgent_triggers_immediate() {
         let root = test_root();
         let mut payload = [0u8; 128];
-        let mut store = must_ok(Driven::with(
-            Sim::new(9401, Faults::default()),
-            Path::new("/sim"),
-            make_cfg(1, 1, false, Liveness::Reached, 32 << 20, &root),
-            &root,
-        ), "open");
+        let mut store = must_ok(
+            Driven::with(
+                Sim::new(9401, Faults::default()),
+                Path::new("/sim"),
+                make_cfg(1, 1, false, Liveness::Reached, 32 << 20, &root),
+                &root,
+            ),
+            "open",
+        );
         store.disable_auto_merge();
 
         // Commits 1..=TIER_SEGMENTS_MOST (4) small unsealed segments: `needs_housekeeping` is true,
@@ -2620,8 +3243,15 @@ mod sota10_commit_floor_tests {
             store.release_lease();
             must_ok(store.commit_with(&[]), "commit");
             let now = store.driver().wall_ns();
-            assert!(store.needs_housekeeping(now), "needs_housekeeping keeps single-unsealed semantics");
-            assert!(!store.needs_bg_gc(now), "needs_bg_gc must not spawn bg GC for {} small unsealed segments", i + 1);
+            assert!(
+                store.needs_housekeeping(now),
+                "needs_housekeeping keeps single-unsealed semantics"
+            );
+            assert!(
+                !store.needs_bg_gc(now),
+                "needs_bg_gc must not spawn bg GC for {} small unsealed segments",
+                i + 1
+            );
         }
 
         // Urgent trigger 1: over budget fires immediately even below unsealed count threshold.
@@ -2660,9 +3290,9 @@ mod par_commit_and_open_dst_tests {
         Batch, ContentId, Driven, FileName, Holder, Key, Liveness, Namespace, Par, Path,
         PlainConfig, Serial, StoreError, TAGS, Tag,
     };
-    use crate::{must_ok, must_some};
-    use crate::storage::{Faults};
     use crate::storage::FaultIo as Sim;
+    use crate::storage::Faults;
+    use crate::{must_ok, must_some};
     use std::alloc::Global;
 
     const TAG: Tag = Tag(1);
@@ -2697,7 +3327,9 @@ mod par_commit_and_open_dst_tests {
     }
 
     fn payload_bytes<const N: usize>(seed: u32) -> [u8; N] {
-        core::array::from_fn(|i| seed.to_le_bytes()[0].wrapping_mul(37).wrapping_add(i.to_le_bytes()[0].wrapping_mul(13)))
+        core::array::from_fn(|i| {
+            seed.to_le_bytes()[0].wrapping_mul(37).wrapping_add(i.to_le_bytes()[0].wrapping_mul(13))
+        })
     }
 
     /// Runs a multi-segment workload exercising EVERY parallel CAS seam:
@@ -2715,13 +3347,16 @@ mod par_commit_and_open_dst_tests {
         par: &P,
         root: &'a Global,
     ) -> (Driven<Sim, &'a Global>, Vec<u64>, std::vec::Vec<u8>) {
-        let mut store = must_ok(Driven::with_par(
-            Sim::new(sim_seed, Faults::default()),
-            Path::new("/sim"),
-            par_cfg(1, 1, Liveness::Reached, root),
-            root,
-            par,
-        ), "boot 1 open");
+        let mut store = must_ok(
+            Driven::with_par(
+                Sim::new(sim_seed, Faults::default()),
+                Path::new("/sim"),
+                par_cfg(1, 1, Liveness::Reached, root),
+                root,
+                par,
+            ),
+            "boot 1 open",
+        );
         store.disable_auto_merge();
 
         // Commit 1: 4200 records x 64 bytes = 268,800 bytes (> 128 KiB and >= 4096 keys).
@@ -2780,16 +3415,22 @@ mod par_commit_and_open_dst_tests {
         assert!(!sim.exists(&must_some(FileName::new("plain/bloom"), "legacy path")));
         super::super::sidecar_tests::assert_indexed_root_filter(&ribbon);
         sim.crash();
-        let mut reopened = must_ok(Driven::with_par(
-            sim,
-            Path::new("/sim"),
-            par_cfg(2, 2, Liveness::Reached, root),
-            root,
-            par,
-        ), "boot 2 reopen");
+        let mut reopened = must_ok(
+            Driven::with_par(
+                sim,
+                Path::new("/sim"),
+                par_cfg(2, 2, Liveness::Reached, root),
+                root,
+                par,
+            ),
+            "boot 2 reopen",
+        );
         must_ok(reopened.map_all_par_for_maintenance(par), "boot 2 map_all_par_for_maintenance");
         assert!(reopened.core().checks().full >= 2, "cold boot must verify unsealed segments");
-        assert!(must_ok(reopened.scrub(), "scrub").is_empty(), "scrub must find zero corrupt records");
+        assert!(
+            must_ok(reopened.scrub(), "scrub").is_empty(),
+            "scrub must find zero corrupt records"
+        );
 
         // Spot-check payloads from both large segments.
         let g1 = must_some(must_ok(reopened.get(&k(4199)), "get k(4199)"), "present");
@@ -2819,20 +3460,45 @@ mod par_commit_and_open_dst_tests {
             for shuffle_seed in 0..4u64 {
                 let par = ShuffledPar::from_seed(8, 0x507a_1200 + shuffle_seed);
                 let (par_store, par_segs, par_ribbon) = run_workload(4242, &par, &root);
-                assert_eq!(par_segs.as_slice(), serial_segs.as_slice(), "seed {shuffle_seed}: segment IDs must match Serial");
-                assert_eq!(par_store.core().generation(), serial_gen, "seed {shuffle_seed}: generation must match Serial");
-                assert_eq!(par_store.core().roots(), serial_roots, "seed {shuffle_seed}: roots must match Serial");
-                assert_eq!(par_store.core().mapped_count(), serial_mapped_count, "seed {shuffle_seed}: mapped count must match Serial");
+                assert_eq!(
+                    par_segs.as_slice(),
+                    serial_segs.as_slice(),
+                    "seed {shuffle_seed}: segment IDs must match Serial"
+                );
+                assert_eq!(
+                    par_store.core().generation(),
+                    serial_gen,
+                    "seed {shuffle_seed}: generation must match Serial"
+                );
+                assert_eq!(
+                    par_store.core().roots(),
+                    serial_roots,
+                    "seed {shuffle_seed}: roots must match Serial"
+                );
+                assert_eq!(
+                    par_store.core().mapped_count(),
+                    serial_mapped_count,
+                    "seed {shuffle_seed}: mapped count must match Serial"
+                );
 
                 for i in 0..serial_mapped_count {
                     let mapped = par_store.core().mapped_at(i);
-                    assert_eq!(mapped.run(), serial_store.core().mapped_at(i).run(), "seed {shuffle_seed} seg {i}: index bytes must match Serial bit-for-bit");
-                    assert_eq!(mapped.bytes(), serial_store.core().mapped_at(i).bytes(), "seed {shuffle_seed} seg {i}: segment bytes must match Serial bit-for-bit");
+                    assert_eq!(
+                        mapped.run(),
+                        serial_store.core().mapped_at(i).run(),
+                        "seed {shuffle_seed} seg {i}: index bytes must match Serial bit-for-bit"
+                    );
+                    assert_eq!(
+                        mapped.bytes(),
+                        serial_store.core().mapped_at(i).bytes(),
+                        "seed {shuffle_seed} seg {i}: segment bytes must match Serial bit-for-bit"
+                    );
                 }
 
                 let par_sim = par_store.into_driver();
                 for &id in serial_segs.iter() {
-                    let seg_name = must_some(FileName::new(&format!("plain/seg-{id:016x}")), "seg name");
+                    let seg_name =
+                        must_some(FileName::new(&format!("plain/seg-{id:016x}")), "seg name");
                     assert_eq!(
                         par_sim.contents(&seg_name),
                         serial_store.driver().contents(&seg_name),
@@ -2840,11 +3506,13 @@ mod par_commit_and_open_dst_tests {
                     );
                 }
                 assert_eq!(
-                    par_ribbon,
-                    serial_ribbon,
+                    par_ribbon, serial_ribbon,
                     "seed {shuffle_seed}: Ribbon sidecar must match Serial bit-for-bit",
                 );
-                assert_eq!(par_sim.contents(&ribbon_file), serial_store.driver().contents(&ribbon_file));
+                assert_eq!(
+                    par_sim.contents(&ribbon_file),
+                    serial_store.driver().contents(&ribbon_file)
+                );
                 assert!(!par_sim.exists(&legacy_file));
                 assert_eq!(
                     par_sim.contents(&head_file),
@@ -2860,12 +3528,15 @@ mod par_commit_and_open_dst_tests {
         let root = test_root();
 
         let seed_base = |sim_seed: u64| -> Driven<Sim, &Global> {
-            let mut store = must_ok(Driven::with(
-                Sim::new(sim_seed, Faults::default()),
-                Path::new("/sim"),
-                par_cfg(1, 1, Liveness::Everything, &root),
-                &root,
-            ), "open");
+            let mut store = must_ok(
+                Driven::with(
+                    Sim::new(sim_seed, Faults::default()),
+                    Path::new("/sim"),
+                    par_cfg(1, 1, Liveness::Everything, &root),
+                    &root,
+                ),
+                "open",
+            );
             let mut base = Batch::new(Namespace::LOCAL);
             for i in 0..64u32 {
                 let buf = payload_bytes::<128>(i);
@@ -2910,9 +3581,14 @@ mod par_commit_and_open_dst_tests {
             let par = ShuffledPar::from_seed(8, 0x7000 + shuffle_seed);
             let par_err_a = match seed_base(5101).commit_with_par(&[&ba1, &ba2], &par) {
                 Err(StoreError::TwoValues(tv)) => tv,
-                other => panic!("seed {shuffle_seed}: expected par TwoValues in Case A, got {other:?}"),
+                other => {
+                    panic!("seed {shuffle_seed}: expected par TwoValues in Case A, got {other:?}")
+                }
             };
-            assert_eq!(par_err_a, serial_err_a, "seed {shuffle_seed}: Case A TwoValues must match Serial");
+            assert_eq!(
+                par_err_a, serial_err_a,
+                "seed {shuffle_seed}: Case A TwoValues must match Serial"
+            );
         }
 
         // Case B: ThisProcess collision at sorted index 3 BEFORE Committed collisions at 12 and 35.
@@ -2944,9 +3620,14 @@ mod par_commit_and_open_dst_tests {
             let par = ShuffledPar::from_seed(8, 0x8000 + shuffle_seed);
             let par_err_b = match seed_base(5102).commit_with_par(&[&bb1, &bb2], &par) {
                 Err(StoreError::TwoValues(tv)) => tv,
-                other => panic!("seed {shuffle_seed}: expected par TwoValues in Case B, got {other:?}"),
+                other => {
+                    panic!("seed {shuffle_seed}: expected par TwoValues in Case B, got {other:?}")
+                }
             };
-            assert_eq!(par_err_b, serial_err_b, "seed {shuffle_seed}: Case B TwoValues must match Serial");
+            assert_eq!(
+                par_err_b, serial_err_b,
+                "seed {shuffle_seed}: Case B TwoValues must match Serial"
+            );
         }
     }
 }
@@ -2956,9 +3637,9 @@ mod macos_backup_exclusion_tests {
     use std::os::fd::AsRawFd as _;
     use std::os::unix::fs::MetadataExt as _;
 
+    use super::super::test_root;
     use super::{ContentId, Driven, Global, Key, Namespace, Native, Settings, Tag};
     use crate::must_ok;
-    use super::super::test_root;
 
     #[test]
     fn exclude_from_backup_sets_xattr_and_spotlight_marker_idempotently_and_store_scans_cleanly() {
@@ -2983,12 +3664,23 @@ mod macos_backup_exclusion_tests {
         let got = unsafe {
             libc::fgetxattr(fd.as_raw_fd(), NAME.as_ptr(), buf.as_mut_ptr().cast(), capacity, 0, 0)
         };
-        assert_eq!(got, must_ok(isize::try_from(VALUE.len()), "value len"), "Time Machine xattr length must match");
-        assert_eq!(&buf[..VALUE.len()], VALUE, "Time Machine xattr value must match tmutil binary plist");
+        assert_eq!(
+            got,
+            must_ok(isize::try_from(VALUE.len()), "value len"),
+            "Time Machine xattr length must match"
+        );
+        assert_eq!(
+            &buf[..VALUE.len()],
+            VALUE,
+            "Time Machine xattr value must match tmutil binary plist"
+        );
 
         let marker = base.join(".metadata_never_index");
         let meta1 = must_ok(std::fs::symlink_metadata(&marker), "Spotlight marker must exist");
-        assert!(meta1.is_file() && meta1.len() == 0, "Spotlight marker must be an empty regular file");
+        assert!(
+            meta1.is_file() && meta1.len() == 0,
+            "Spotlight marker must be an empty regular file"
+        );
         let dir_meta1 = must_ok(std::fs::symlink_metadata(&base), "dir stat 1");
         let dir_ctime1 = (dir_meta1.ctime(), dir_meta1.ctime_nsec());
         let marker_ino1 = meta1.ino();
@@ -2996,7 +3688,11 @@ mod macos_backup_exclusion_tests {
         // Second call is idempotent: succeeds without rewriting the xattr or recreating the marker.
         must_ok(Driven::<Native, Global>::exclude_from_backup(&base), "second exclude_from_backup");
         let meta2 = must_ok(std::fs::symlink_metadata(&marker), "Spotlight marker still exists");
-        assert_eq!(meta2.ino(), marker_ino1, "idempotent call must not recreate .metadata_never_index");
+        assert_eq!(
+            meta2.ino(),
+            marker_ino1,
+            "idempotent call must not recreate .metadata_never_index"
+        );
         let dir_meta2 = must_ok(std::fs::symlink_metadata(&base), "dir stat 2");
         let dir_ctime2 = (dir_meta2.ctime(), dir_meta2.ctime_nsec());
         assert_eq!(dir_ctime2, dir_ctime1, "idempotent call must skip setxattr metadata write");
@@ -3005,7 +3701,8 @@ mod macos_backup_exclusion_tests {
         // scans and operates cleanly without tripping unknown-file handling.
         let root = test_root();
         let settings = Settings { durable: false, ..Settings::default() };
-        let mut store = must_ok(Driven::open(&base, &settings, &root), "Driven::open with backup exclusion");
+        let mut store =
+            must_ok(Driven::open(&base, &settings, &root), "Driven::open with backup exclusion");
         let plain_marker = base.join("plain/.metadata_never_index");
         assert!(must_ok(std::fs::symlink_metadata(&plain_marker), "plain marker").is_file());
         let k = Key(ContentId::of("macos backup exclusion store test", b"k1"));

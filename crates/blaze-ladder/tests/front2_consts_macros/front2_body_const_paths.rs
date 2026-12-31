@@ -21,7 +21,6 @@
 //! diagnostic of the program: a hole (a const variable takes any value) passes neither.
 //! It needs no toolchain: the program is `#![no_core]`.
 
-
 use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
@@ -88,8 +87,14 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -101,7 +106,13 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -109,7 +120,15 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -117,13 +136,26 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
@@ -150,7 +182,11 @@ fn expect(what: &str, got: &[(String, String)], clean: &[bool]) {
         if want {
             assert_eq!(o, "clean", "`{n}` must check clean\n{}", lines.join("\n"));
         } else {
-            assert!(o.starts_with("diags "), "`{n}` must be an error of the program, not clean and not a gap\n{}", lines.join("\n"));
+            assert!(
+                o.starts_with("diags "),
+                "`{n}` must be an error of the program, not clean and not a gap\n{}",
+                lines.join("\n")
+            );
         }
     }
 }
@@ -199,7 +235,11 @@ fn free_wrong(b: [u8; 12]) -> [u8; 13] {
     pass::<{ U12::BYTES }>(b)
 }
 ";
-    expect("turbofish", &check_fns(TEXT, &["anchored", "anchored_wrong", "free", "free_wrong"]), &[true, false, true, false]);
+    expect(
+        "turbofish",
+        &check_fns(TEXT, &["anchored", "anchored_wrong", "free", "free_wrong"]),
+        &[true, false, true, false],
+    );
 }
 
 /// An impl header's const argument `{ <U12>::LIMBS }` (p256's `impl MontyFieldParams<{
@@ -275,8 +315,14 @@ fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -295,7 +341,9 @@ fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
         }
     }
     let imp = imp.unwrap_or_else(|| panic!("an impl whose header names `{ty}`"));
-    store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl for `{ty}`: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Impl(imp))
+        .unwrap_or_else(|e| panic!("the impl for `{ty}`: {e:?}"));
     let mut got = Vec::new();
     for &n in fns {
         let Some(k) = front.keys.filed_member(checker_of(imp), MemberKind::Fn, n) else {
@@ -308,7 +356,15 @@ fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -316,13 +372,26 @@ fn check_members(text: &str, ty: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
@@ -360,7 +429,10 @@ fn over<T>(b: [u8; 12]) -> [u8; 12] {
         println!("over a generic: {n}: {o}");
     }
     let (_, o) = &got[0];
-    assert!(o.starts_with("not checked") && o.contains("OverGeneric"), "an expression over a type parameter stays the OverGeneric gap: {o}");
+    assert!(
+        o.starts_with("not checked") && o.contains("OverGeneric"),
+        "an expression over a type parameter stays the OverGeneric gap: {o}"
+    );
 }
 
 /// A repeat whose length IS the fn's const parameter, built at two instances: `zeros::<2>`
@@ -389,23 +461,42 @@ pub extern \"C\" fn main() -> i32 {
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
+    println!(
+        "BUILDS: {} of {} instances ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        rows.join("; ")
+    );
     assert!(rows.is_empty(), "every instance builds: {rows:?}");
-    assert!(counts.built >= 5, "`main`, `zeros` at 2, 3 and 12, `bytes` and `from_be_bytes` at 12 built: {} of {}", counts.built, counts.tried);
+    assert!(
+        counts.built >= 5,
+        "`main`, `zeros` at 2, 3 and 12, `bytes` and `from_be_bytes` at 12 built: {} of {}",
+        counts.built,
+        counts.tried
+    );
 }
 
 /// Method calls and anchored associated fns with unsuffixed anonymous const arguments
@@ -461,7 +552,14 @@ fn anchored_expr_wrong(b: [u8; 12]) -> [u8; 13] {
         "method const arg",
         &check_fns(
             TEXT,
-            &["method_ok", "method_wrong", "method_unconstrained", "method_u8_and_neg_i8", "anchored_expr", "anchored_expr_wrong"],
+            &[
+                "method_ok",
+                "method_wrong",
+                "method_unconstrained",
+                "method_u8_and_neg_i8",
+                "anchored_expr",
+                "anchored_expr_wrong",
+            ],
         ),
         &[true, false, true, true, true, false],
     );
@@ -509,8 +607,14 @@ fn use_role() -> [u8; 32] {
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("program texts");
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("program inputs");
     let crates = inputs.crates();
@@ -520,11 +624,27 @@ fn use_role() -> [u8; 32] {
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let (mut buckets, mut consts) = (None, Consts::new());
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["ROLE"] }).must("resolve fixture path");
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["ROLE"] },
+    )
+    .must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let rec = consts.value(&mut records, prepared, checker_of(k)).unwrap_or_else(|e| panic!("evaluating ROLE failed: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
+    let rec = consts
+        .value(&mut records, prepared, checker_of(k))
+        .unwrap_or_else(|e| panic!("evaluating ROLE failed: {e}"));
     assert_eq!(rec.data.allocs[0].bytes.as_slice(), &[7u8; 32], "ROLE must evaluate to [7u8; 32]");
 }
 
@@ -606,13 +726,32 @@ fn check_self_form() -> u32 {
     BaseSelector::self_check::<13>()
 }
 ";
-    expect("gat const arg", &check_fns(TEXT, &["make_selector_tables", "qualified_forms", "check_tables", "check_qualified", "check_self_form"]), &[true, true, true, true, true]);
+    expect(
+        "gat const arg",
+        &check_fns(
+            TEXT,
+            &[
+                "make_selector_tables",
+                "qualified_forms",
+                "check_tables",
+                "check_qualified",
+                "check_self_form",
+            ],
+        ),
+        &[true, true, true, true, true],
+    );
     // Also evaluate `TABLES` via `Consts::value` to verify end-to-end consteval.
     let program = format!("{PRELUDE}{TEXT}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("program texts");
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .must("program texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("program inputs");
     let crates = inputs.crates();
@@ -622,11 +761,27 @@ fn check_self_form() -> u32 {
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let (mut buckets, mut consts) = (None, Consts::new());
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["TABLES"] }).must("resolve fixture path");
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["TABLES"] },
+    )
+    .must("resolve fixture path");
     let k = found.whole(1).must("complete path").key;
     store.ensure(&names, &mut front.keys, Want::Fn(k)).must("produce requested record");
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    let rec = consts.value(&mut records, prepared, checker_of(k)).unwrap_or_else(|e| panic!("evaluating TABLES failed: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
+    let rec = consts
+        .value(&mut records, prepared, checker_of(k))
+        .unwrap_or_else(|e| panic!("evaluating TABLES failed: {e}"));
     let mut want = [0u8; 8];
     want[0..4].copy_from_slice(&0u32.to_ne_bytes());
     want[4..8].copy_from_slice(&1u32.to_ne_bytes());

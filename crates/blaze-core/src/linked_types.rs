@@ -6,10 +6,7 @@ use core::fmt;
 type RawFd = i32;
 #[cfg(unix)]
 use std::os::fd::RawFd;
-pub(crate) use std::{
-    io,
-    path::PathBuf,
-};
+pub(crate) use std::{io, path::PathBuf};
 
 /// How a linked child ended: an exit or a signal, nothing else. A child still running when a
 /// deadline came is no end: a wait gives it back ([`Waited::Running`]), and a kill, which
@@ -94,8 +91,12 @@ impl LinkOp {
             LinkOp::Wait => "waiting for its exit",
             LinkOp::Reap => "reaping it",
             LinkOp::KillGroup => "killing its process group",
-            LinkOp::Terminate => "sending it SIGTERM (the run parent forwards the SIGTERM it was sent, D103)",
-            LinkOp::NotOwnGroup => "killing its group, when it was started without a group of its own",
+            LinkOp::Terminate => {
+                "sending it SIGTERM (the run parent forwards the SIGTERM it was sent, D103)"
+            }
+            LinkOp::NotOwnGroup => {
+                "killing its group, when it was started without a group of its own"
+            }
             LinkOp::NoParentDeathSignal => {
                 "the kernel's kill at the parent's death is asked, and this system has none (Linux's PR_SET_PDEATHSIG)"
             }
@@ -175,7 +176,9 @@ pub enum ChannelError {
 impl fmt::Display for ChannelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            ChannelError::Os { op, os } => write!(f, "the channel's {op:?}: {}", io::Error::from_raw_os_error(os)),
+            ChannelError::Os { op, os } => {
+                write!(f, "the channel's {op:?}: {}", io::Error::from_raw_os_error(os))
+            }
             ChannelError::Torn { have, want } => {
                 write!(f, "the child closed its channel inside a message ({have} of {want} bytes)")
             }
@@ -184,10 +187,16 @@ impl fmt::Display for ChannelError {
             }
             ChannelError::Hangup => f.write_str("the child's end of the channel is closed"),
             ChannelError::WriteDeadline { sent, of } => {
-                write!(f, "the deadline passed with {sent} of {of} bytes written to the child's channel")
+                write!(
+                    f,
+                    "the deadline passed with {sent} of {of} bytes written to the child's channel"
+                )
             }
             ChannelError::NotWhole { at, of } => {
-                write!(f, "{of} bytes to send are not whole channel messages (the last whole one ends at {at})")
+                write!(
+                    f,
+                    "{of} bytes to send are not whole channel messages (the last whole one ends at {at})"
+                )
             }
             ChannelError::Unsupported { op: _, what } => f.write_str(what),
         }
@@ -303,10 +312,12 @@ pub struct Streams {
 
 impl Streams {
     /// `blaze run`'s program: the command's own input, output and error.
-    pub const INHERIT: Streams = Streams { stdin: Input::Inherit, stdout: Output::Inherit, stderr: Output::Inherit };
+    pub const INHERIT: Streams =
+        Streams { stdin: Input::Inherit, stdout: Output::Inherit, stderr: Output::Inherit };
     /// A child whose output the caller reads (`blaze test`, the test zygote): no input, both
     /// outputs piped.
-    pub const PIPED: Streams = Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Pipe };
+    pub const PIPED: Streams =
+        Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Pipe };
 }
 
 /// What ends a linked child when its parent dies without running the child's drop (killed by

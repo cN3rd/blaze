@@ -13,10 +13,14 @@
 //! counted). THE TABLE'S RULE for failures: two equal failures of one cell keep the first and
 //! count the second, other words or another need are refused, and a cell is never both.
 
-use super::engine_check_tests::{TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write};
 use super::engine_check;
+use super::engine_check_tests::{
+    TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write,
+};
 
-use crate::engine_heads_once::{Conflict, Entry, FailedEntry, HeadsOnce, OnceCounts, OnceError, OncePlant, Put, Sources};
+use crate::engine_heads_once::{
+    Conflict, Entry, FailedEntry, HeadsOnce, OnceCounts, OnceError, OncePlant, Put, Sources,
+};
 use blaze_ladder::front2::heads::Want;
 use blaze_ladder::front2::tables::head::{Known, KnownHeads, NotTheirs};
 
@@ -46,7 +50,9 @@ struct Said {
 
 impl Said {
     fn same_answer(&self, other: &Said) -> bool {
-        self.ids == other.ids && self.lines == other.lines && self.checked.status == other.checked.status
+        self.ids == other.ids
+            && self.lines == other.lines
+            && self.checked.status == other.checked.status
     }
 
     fn once(&self) -> OnceCounts {
@@ -61,7 +67,11 @@ fn request(io: &TestWorld, fresh: bool, sources: Sources) -> Said {
     let before = stdout(io).len();
     let (ids, checked) = engine_opts(io, o);
     let text = stdout(io).split_off(before);
-    let mut lines: std::vec::Vec<std::string::String> = text.lines().filter(|l| l.contains("error[") || l.contains("warning[") || l.starts_with("note:")).map(str::to_owned).collect();
+    let mut lines: std::vec::Vec<std::string::String> = text
+        .lines()
+        .filter(|l| l.contains("error[") || l.contains("warning[") || l.starts_with("note:"))
+        .map(str::to_owned)
+        .collect();
     lines.sort_unstable();
     Said { ids, lines, checked }
 }
@@ -76,17 +86,39 @@ fn a_failed_head_is_failed_once_and_never_frozen_alone() {
     let job = request(&io, false, Sources::Job);
     let fresh = request(&io, true, Sources::Job);
     let (o, h) = (job.once(), by_head.once());
-    assert!(o.failed_cells >= 3, "PRECONDITION: the fixture's heads did not fail (`Missing` resolved?): {o:?}");
-    assert!(job.same_answer(&by_head), "ORACLE: the job sources' answer is not a source a head's: ids {:?} against {:?}, lines {:?} against {:?}", job.ids, by_head.ids, job.lines, by_head.lines);
-    assert!(job.same_answer(&fresh), "the job sources' answer is not a fresh check's: {:?} against {:?}", job.lines, fresh.lines);
+    assert!(
+        o.failed_cells >= 3,
+        "PRECONDITION: the fixture's heads did not fail (`Missing` resolved?): {o:?}"
+    );
+    assert!(
+        job.same_answer(&by_head),
+        "ORACLE: the job sources' answer is not a source a head's: ids {:?} against {:?}, lines {:?} against {:?}",
+        job.ids,
+        by_head.ids,
+        job.lines,
+        by_head.lines
+    );
+    assert!(
+        job.same_answer(&fresh),
+        "the job sources' answer is not a fresh check's: {:?} against {:?}",
+        job.lines,
+        fresh.lines
+    );
     // THE CAUSE GONE: no head frozen alone with the job sources; every head with a source a head.
     assert_eq!(o.alone, 0, "ORACLE: a head was frozen alone under the job sources: {o:?}");
     assert!(h.alone > 0, "PRECONDITION: the source-a-head strategy froze no head alone: {h:?}");
     // THE FLOOR (rule 67): each distinct cell frozen or failed once; a second only by a race.
-    assert_eq!(o.frozen + o.failed, o.cells + o.failed_cells + o.twice + o.failed_twice, "ORACLE: a cell was frozen or failed more than once outside a race: {o:?}");
+    assert_eq!(
+        o.frozen + o.failed,
+        o.cells + o.failed_cells + o.twice + o.failed_twice,
+        "ORACLE: a cell was frozen or failed more than once outside a race: {o:?}"
+    );
     assert_eq!(o.reads_unequal, 0, "two puts of one cell kept other reads: {o:?}");
     // A failed head's need is lowered once a request, not once a reader of it.
-    assert!(o.lowered <= h.lowered, "ORACLE: the job sources lowered more than a source a head: {o:?} against {h:?}");
+    assert!(
+        o.lowered <= h.lowered,
+        "ORACLE: the job sources lowered more than a source a head: {o:?} against {h:?}"
+    );
     println!(
         "heads failed once: job: cells {}, frozen {}, failed cells {}, failures published {}, twice {}+{}, alone {}, lowered {}, reads a head task: mean {}, most {}; a source a head: alone {}, lowered {}, reads a head task: mean {}, most {}; equal answers",
         o.cells,
@@ -109,18 +141,24 @@ fn a_failed_head_is_failed_once_and_never_frozen_alone() {
 // THE TABLE'S RULE FOR FAILURES.
 
 fn cell() -> Want {
-    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of("blaze-cli heads failed once", b"the cell")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of(
+        "blaze-cli heads failed once",
+        b"the cell",
+    )))
 }
 
 fn need() -> Want {
-    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of("blaze-cli heads failed once", b"its need")))
+    Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId::of(
+        "blaze-cli heads failed once",
+        b"its need",
+    )))
 }
 
 fn failed(said: &'static str, needs: Option<Want>) -> FailedEntry<'static> {
-    let cause = crate::engine_head_notes::Cause::new(crate::engine_head_notes::RootKind::Head, said);
+    let cause =
+        crate::engine_head_notes::Cause::new(crate::engine_head_notes::RootKind::Head, said);
     FailedEntry { want: cell(), cause, needs, reads: &[], heads: &[] }
 }
-
 
 /// Expected: passes. Equal failures: one entry, the second counted; other words, another need,
 /// or a frozen put of a failed cell: typed refusals; a failed cell is answered by its words.
@@ -129,17 +167,57 @@ fn two_failures_of_one_cell_leave_one_entry() {
     let table: HeadsOnce = HeadsOnce::new(OncePlant::Rule, Sources::Job);
     assert_eq!(table.put_failed(failed("its own reason", None)), Ok(Put::Kept));
     assert_eq!(table.put_failed(failed("its own reason", None)), Ok(Put::Twice));
-    assert_eq!(table.put_failed(failed("other words", None)), Err(OnceError::UnequalFailure { cell: cell() }));
-    assert_eq!(table.put_failed(failed("its own reason", Some(need()))), Err(OnceError::UnequalFailure { cell: cell() }));
-    let frozen = Entry { want: cell(), member: true, bytes: b"bytes", out: blaze_ids::ContentId::of("blaze-cli heads failed once", b"bytes"), reads: &[], blooms: &[], semantic_deps: &[], heads: &[], consts: &[], record: None };
+    assert_eq!(
+        table.put_failed(failed("other words", None)),
+        Err(OnceError::UnequalFailure { cell: cell() })
+    );
+    assert_eq!(
+        table.put_failed(failed("its own reason", Some(need()))),
+        Err(OnceError::UnequalFailure { cell: cell() })
+    );
+    let frozen = Entry {
+        want: cell(),
+        member: true,
+        bytes: b"bytes",
+        out: blaze_ids::ContentId::of("blaze-cli heads failed once", b"bytes"),
+        reads: &[],
+        blooms: &[],
+        semantic_deps: &[],
+        heads: &[],
+        consts: &[],
+        record: None,
+    };
     let cause = failed("its own reason", None).cause;
-    assert_eq!(table.put(frozen), Err(OnceError::FrozenAndFailed { cell: cell(), direction: Conflict::Put, cause, needs: None }));
+    assert_eq!(
+        table.put(frozen),
+        Err(OnceError::FrozenAndFailed {
+            cell: cell(),
+            direction: Conflict::Put,
+            cause,
+            needs: None
+        })
+    );
     let counts = table.counts();
-    assert_eq!((counts.failed_cells, counts.failed, counts.failed_twice, counts.cells), (1, 4, 1, 0), "{counts:?}");
+    assert_eq!(
+        (counts.failed_cells, counts.failed, counts.failed_twice, counts.cells),
+        (1, 4, 1, 0),
+        "{counts:?}"
+    );
     assert_eq!(table.look_failed(cell()).map(|e| e.cause.words), Some("its own reason"));
-    assert!(matches!(table.known(cell()), Known::Refused(NotTheirs::Failed { said }) if said.as_ref() == "its own reason"), "a failed cell is not answered by its words");
+    assert!(
+        matches!(table.known(cell()), Known::Refused(NotTheirs::Failed { said }) if said.as_ref() == "its own reason"),
+        "a failed cell is not answered by its words"
+    );
     // And the other way: a frozen cell is never put failed.
     let other: HeadsOnce = HeadsOnce::new(OncePlant::Rule, Sources::Job);
     assert_eq!(other.put(frozen), Ok(Put::Kept));
-    assert_eq!(other.put_failed(failed("its own reason", None)), Err(OnceError::FrozenAndFailed { cell: cell(), direction: Conflict::PutFailed, cause, needs: None }));
+    assert_eq!(
+        other.put_failed(failed("its own reason", None)),
+        Err(OnceError::FrozenAndFailed {
+            cell: cell(),
+            direction: Conflict::PutFailed,
+            cause,
+            needs: None
+        })
+    );
 }

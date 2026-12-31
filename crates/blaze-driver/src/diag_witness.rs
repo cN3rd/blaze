@@ -82,7 +82,9 @@ impl fmt::Display for Witness<'_> {
             Self::Purity(verdict) => match verdict {
                 ConstPurityVerdict::AllowedByConstFn => f.write_str("declared const fn"),
                 ConstPurityVerdict::AllowedByPurity => f.write_str("pure compile-time call"),
-                ConstPurityVerdict::RejectedLegacyNotConst => f.write_str("this edition requires a const fn"),
+                ConstPurityVerdict::RejectedLegacyNotConst => {
+                    f.write_str("this edition requires a const fn")
+                }
                 ConstPurityVerdict::RejectedImpure { intrinsic_effect_bits, host_caps } => {
                     f.write_str("constant evaluation denied for using ")?;
                     if host_caps == ConstUsingCaps::EMPTY {
@@ -115,19 +117,33 @@ mod tests {
 
     #[test]
     fn witnesses_keep_the_site_payload_arguments_and_effects() {
-        let site = ConstTryDischarge { expr_index: 3, span_start: 4, span_end: 10, is_option: false };
+        let site =
+            ConstTryDischarge { expr_index: 3, span_start: 4, span_end: 10, is_option: false };
         check(Witness::TryDischarge(&site), "compile-time `?` on Result at 4..10");
         let failure = ConstTryFailure::result_err(3, 4, 10, ConstTryPayload::Int(-7));
-        check(Witness::TryFailure(&failure), "compile-time `?` failed in const context at 4..10: Err(-7)");
+        check(
+            Witness::TryFailure(&failure),
+            "compile-time `?` failed in const context at 4..10: Err(-7)",
+        );
         let args = [RequiresArgBinding { param_name: "n", value: RequiresConstVal::Int(-1) }];
         let requires = RequiresFailureWitness::from_parts(4, 5, "positive", &args);
-        check(Witness::Requires(&requires),
-            "compile-time requires(...) violated: predicate `positive` evaluated to false for (n = -1)");
-        check(Witness::Purity(ConstPurityVerdict::RejectedImpure {
-            intrinsic_effect_bits: 0x10, host_caps: ConstUsingCaps::EMPTY,
-        }), "constant evaluation denied for using () (intrinsic effects 0x10)");
-        check(Witness::Purity(ConstPurityVerdict::RejectedImpure {
-            intrinsic_effect_bits: 0x10, host_caps: ConstUsingCaps::FS,
-        }), "constant evaluation denied for using (fs) (intrinsic effects 0x10)");
+        check(
+            Witness::Requires(&requires),
+            "compile-time requires(...) violated: predicate `positive` evaluated to false for (n = -1)",
+        );
+        check(
+            Witness::Purity(ConstPurityVerdict::RejectedImpure {
+                intrinsic_effect_bits: 0x10,
+                host_caps: ConstUsingCaps::EMPTY,
+            }),
+            "constant evaluation denied for using () (intrinsic effects 0x10)",
+        );
+        check(
+            Witness::Purity(ConstPurityVerdict::RejectedImpure {
+                intrinsic_effect_bits: 0x10,
+                host_caps: ConstUsingCaps::FS,
+            }),
+            "constant evaluation denied for using (fs) (intrinsic effects 0x10)",
+        );
     }
 }

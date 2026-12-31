@@ -7,12 +7,12 @@ use core::time::Duration;
 
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Namespace, Settings as StoreSettings};
+use blaze_cas::storage::StoreIo as Sim;
 use blaze_code::datum::{Datum, DatumView, OWN_DATUM, Place as DatumPlace};
 use blaze_code::record::{
     PositionField, PositionPart, PositionRow, Space, Symbol as CodeSymbol, Target,
 };
 use blaze_core::FileName;
-use blaze_cas::storage::StoreIo as Sim;
 use blaze_export::{
     DataPlace, DataWord, Entry, ExportLinkTimes, Panic, Platform, RecordDeclare,
     RecordDeclaredKind, RecordDeclares, RecordFunction, RecordsProgramIn, Tier, TierEmitted,
@@ -33,8 +33,8 @@ use blaze_lir::{
     lto::{ModuleBody, lto_optimize_module, lto_optimize_module_par},
     verify,
 };
-use std::vec::Vec;
 use blaze_typeck::ItemKey;
+use std::vec::Vec;
 
 use crate::phases::Phases;
 use crate::store::plain_place::{Facts, after_answer, config, open};
@@ -42,9 +42,9 @@ use crate::{CliError, run_package};
 use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 use super::assemble::{
-    AssemblePayload, AssembleRowInput, AssembledRecord, ExportStorage, code_touches_tls, datum_to_export,
-    datum_to_export_shared, emit_tls_specials_if_row_present, lpt_assemble_dispatch_order,
-    materialize_positionless, materialize_positionless_shared,
+    AssemblePayload, AssembleRowInput, AssembledRecord, ExportStorage, code_touches_tls,
+    datum_to_export, datum_to_export_shared, emit_tls_specials_if_row_present,
+    lpt_assemble_dispatch_order, materialize_positionless, materialize_positionless_shared,
 };
 use super::jit::{JitRootBudget, JitRootsCommitted};
 use super::link::{
@@ -55,8 +55,7 @@ use super::link::{
 };
 use super::lto::{
     CliLtoRunner, collect_lto_worker_parts, is_positionless_opt_record, lto_batch_size,
-    persist_public_toolchain_opt_record, steal_next_batch,
-    steal_next_lpt_batch,
+    persist_public_toolchain_opt_record, steal_next_batch, steal_next_lpt_batch,
 };
 use super::walk::{EXPORT_PUT_FLUSH_BATCH, attribute_parallel_verify_ns, make_unbuilt_stub_record};
 use super::walk_cache::{
@@ -381,7 +380,6 @@ fn writable_datum(fill: u8, func_target: Target) -> std::vec::Vec<u8> {
 
 #[test]
 fn datum_to_export_converts_words_and_places() {
-
     let func_target = Target { space: Space::Func, symbol: CodeSymbol::of_name("f") };
     let bytes = writable_datum(0, func_target);
     let view = must_ok(DatumView::read(bytes.as_slice()), "read");
@@ -494,8 +492,8 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
     use crate::store::plain_place::{Facts, after_answer, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
@@ -527,8 +525,10 @@ fn export_keep_program_roots_non_toolchain_code_across_gc_and_control_sweeps_it(
             edition: "2024",
         };
         let ws_id = Some(ContentId::of("export gc test ws", b"tieline"));
-        let crate_key =
-            blaze_ids::id::CrateItemKey(ContentId::of("export gc test crate", b"tieline-registryd"));
+        let crate_key = blaze_ids::id::CrateItemKey(ContentId::of(
+            "export gc test crate",
+            b"tieline-registryd",
+        ));
         let ids_table = CasKey(ContentId::of("export gc test run_ids", b"table"));
         let today = crate::start_list::Today {
             certificate: crate::start_list::Certificate::for_tests([0x42; 32]),
@@ -661,8 +661,8 @@ fn lir_only_code_store_intercepts_stubs_and_forwards_real_entries() {
     use crate::store::plain_place::{Facts, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::Settings as StoreSettings;
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_ladder::body_ids::Read;
@@ -907,8 +907,7 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
             failed: Option<&'static str>,
             out: Vec<(usize, u64)>,
         }
-        let mut workers: Vec<SimWorker> =
-            Vec::with_capacity(worker_count);
+        let mut workers: Vec<SimWorker> = Vec::with_capacity(worker_count);
         for _ in 0..worker_count {
             workers.push(SimWorker {
                 pending: None,
@@ -924,8 +923,7 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         }
 
         loop {
-            let mut active: Vec<usize> =
-                Vec::with_capacity(worker_count);
+            let mut active: Vec<usize> = Vec::with_capacity(worker_count);
             for (w_idx, w) in workers.iter().enumerate() {
                 if !w.done {
                     active.push(w_idx);
@@ -968,8 +966,7 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         }
 
         // Shuffle worker completion order before merging through `collect_lto_worker_parts`.
-        let mut order: Vec<usize> =
-            Vec::with_capacity(worker_count);
+        let mut order: Vec<usize> = Vec::with_capacity(worker_count);
         for i in 0..worker_count {
             order.push(i);
         }
@@ -982,8 +979,8 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
         }
 
         let mut any_failed = inject_scope_err;
-        let mut raw_parts: Vec<
-            Option<Result<Vec<(usize, u64)>, &'static str>>> = Vec::with_capacity(worker_count);
+        let mut raw_parts: Vec<Option<Result<Vec<(usize, u64)>, &'static str>>> =
+            Vec::with_capacity(worker_count);
         for w in workers {
             if let Some(err) = w.failed {
                 any_failed = true;
@@ -992,8 +989,8 @@ fn cli_lto_scheduler_dst_interleavings_failures_and_oracle() {
                 raw_parts.push(Some(Ok(w.out)));
             }
         }
-        let mut shuffled_parts: Vec<
-            Result<Vec<(usize, u64)>, &'static str>> = Vec::with_capacity(worker_count);
+        let mut shuffled_parts: Vec<Result<Vec<(usize, u64)>, &'static str>> =
+            Vec::with_capacity(worker_count);
         for idx in order {
             if let Some(part) = raw_parts[idx].take() {
                 shuffled_parts.push(part);
@@ -1129,8 +1126,7 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         // 1. Direct `CliLtoRunner::par_map` across serial threshold (<4) and parallel (>=4)
         //    batches, exercising scratch bump allocations and verifying exact-once execution.
         for &count in &[0usize, 1, 3, 4, 15, 64, 137] {
-            let mut hit_vec: Vec<AtomicUsize> =
-                Vec::with_capacity(count);
+            let mut hit_vec: Vec<AtomicUsize> = Vec::with_capacity(count);
             for _ in 0..count {
                 hit_vec.push(AtomicUsize::new(0));
             }
@@ -1219,25 +1215,16 @@ fn cli_lto_runner_parallel_workers_match_sequential_lto() {
         let mut seq_mod = Vec::with_capacity(8);
         let mut par_mod = Vec::with_capacity(8);
         for i in 0..4 {
-            seq_mod
-                .push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in() });
-            par_mod.push(ModuleBody {
-                id: root_ids[i],
-                func: root_funcs[i].view().to_func_in(),
-            });
+            seq_mod.push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in() });
+            par_mod.push(ModuleBody { id: root_ids[i], func: root_funcs[i].view().to_func_in() });
         }
         for i in 0..4 {
-            seq_mod
-                .push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in() });
-            par_mod.push(ModuleBody {
-                id: leaf_ids[i],
-                func: leaf_funcs[i].view().to_func_in(),
-            });
+            seq_mod.push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in() });
+            par_mod.push(ModuleBody { id: leaf_ids[i], func: leaf_funcs[i].view().to_func_in() });
         }
 
         let policy = InlinePolicy::default();
-        let seq =
-            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy), "seq lto");
+        let seq = must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy), "seq lto");
         let par = must_ok(
             lto_optimize_module_par(par_mod, &bank, &NoWeights, policy, &runner),
             "par lto",
@@ -1357,14 +1344,8 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         );
 
         // 2. Cycle detection control: 2-node cycle fails cleanly with Refused (never hangs).
-        let cyc_res = runner.par_dag(
-            2,
-            &[1u32, 1],
-            &[0u32, 1, 2],
-            &[1u32, 0],
-            &[1u64, 1],
-            |u, _| u,
-        );
+        let cyc_res =
+            runner.par_dag(2, &[1u32, 1], &[0u32, 1, 2], &[1u32, 0], &[1u64, 1], |u, _| u);
         assert!(cyc_res.is_err(), "cyclic DAG must fail cleanly");
 
         // 3. End-to-end 4-worker `lto_optimize_module_par_with_watch` over a 64-node mutually-recursive
@@ -1379,8 +1360,7 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
             bytes[0] = must_ok(u8::try_from(i + 1), "id");
             ids.push(BodyId(bytes));
         }
-        let mut funcs: Vec<blaze_lir::Func> =
-            Vec::with_capacity(TOTAL_N);
+        let mut funcs: Vec<blaze_lir::Func> = Vec::with_capacity(TOTAL_N);
         // Node 0: leaf(x) = x * 3 + 7
         {
             let mut b = Builder::<Full>::new(64);
@@ -1506,14 +1486,11 @@ fn cli_lto_runner_par_dag_breaks_level_barrier_and_parallelizes_multi_node_scc()
         }
 
         let policy = InlinePolicy::default();
-        let seq =
-            must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy), "seq big ring");
+        let seq = must_ok(lto_optimize_module(seq_mod, &bank, &NoWeights, policy), "seq big ring");
 
         let watch = PeakSccWatch { active: AtomicUsize::new(0), peak: AtomicUsize::new(0) };
         let par = must_ok(
-            lto_optimize_module_par_with_watch(
-                par_mod, &bank, &NoWeights, policy, &runner, &watch,
-            ),
+            lto_optimize_module_par_with_watch(par_mod, &bank, &NoWeights, policy, &runner, &watch),
             "par big ring",
         );
         let peak_scc = watch.peak.load(Ordering::Acquire);
@@ -1549,10 +1526,8 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
     log.ask_foreign_fn(item, Some("puts"));
     let mut ground = blaze_typeck::PortableTys::new();
     let reads = must_ok(log.seal(&mut ground), "seal reads");
-    let stub = must_ok(
-        make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads),
-        "encode stub",
-    );
+    let stub =
+        must_ok(make_lir_stub_entry(&mut [], &[], &[], &mut [], &mut [], &reads), "encode stub");
     let (question, answer) = must_some(reads.rows().next(), "one read");
     let key = CodeKey(ContentId([1; 32]));
     let under = CodeKey(ContentId([2; 32]));
@@ -1564,11 +1539,8 @@ fn deferred_verify_uses_shared_answers_before_dispatch() {
             assert!(shared.put_verify_answer(question, cached));
         }
         let mut verified = crate::test_cache::VerifiedCache::new();
-        let mut maker = DeferredVerifyMaker {
-            verified: &mut verified,
-            shared: &shared,
-            deferred: None,
-        };
+        let mut maker =
+            DeferredVerifyMaker { verified: &mut verified, shared: &shared, deferred: None };
         let verdict =
             must_ok(maker.verify_keyed(key, under, item, b"caller", stub.as_slice()), "verify");
         if holds {
@@ -1599,7 +1571,6 @@ fn attribute_parallel_verify_time_by_worker_share() {
 
 #[test]
 fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
-
     let mut phase_line = String::new();
     format_build_phases_line(
         &mut phase_line,
@@ -1657,7 +1628,6 @@ fn format_build_phases_line_renders_expected_columns() -> fmt::Result {
 #[test]
 fn export_scheduler_dst_eliminates_starvation_under_skewed_giant_workloads_and_control_catches_it()
 {
-
     // 1. Randomized blaze-sim DST across worker counts, skewed `tabled` keys, and arbitrary
     //    completion orders: verifies exact-once execution and zero starvation whenever work is
     //    queued.
@@ -1843,8 +1813,8 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
     use crate::store::plain_place::{Facts, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag};
     use blaze_ladder::code_records::{CodeClass, CodeStore};
@@ -1877,7 +1847,8 @@ fn pre_export_checkpoint_survives_linker_failure_and_gc_and_control_loses_it() {
             edition: "2024",
         };
         let ws_id = Some(ContentId::of("pre-export ws", b"blaze"));
-        let crate_key = blaze_ids::id::CrateItemKey(ContentId::of("pre-export crate", b"blaze-cli"));
+        let crate_key =
+            blaze_ids::id::CrateItemKey(ContentId::of("pre-export crate", b"blaze-cli"));
         let ids_table = CasKey(ContentId::of("pre-export run_ids", b"table"));
         let today = crate::start_list::Today {
             certificate: crate::start_list::Certificate::for_tests([0x77; 32]),
@@ -2078,7 +2049,6 @@ fn format_lto_and_link_phases_lines_render_expected_fields() -> fmt::Result {
 
 #[test]
 fn cli_export_runner_parallel_matches_sequential_macho_and_elf() {
-
     // Build 64 synthetic ARM64 functions with calls + outside import to exercise parallel
     // folding, relocs, __text write, and Mach-O page signing through `CliExportRunner`.
     let stp: u32 = 0xA9BF_7BFD;
@@ -2259,8 +2229,8 @@ fn run_lir_stub_write_before_publish_dst() {
     use blaze_cas::plain::{
         GRACE_NS, LEASE_NS, Lent, Liveness, Namespace, Settings as StoreSettings,
     };
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
@@ -2426,19 +2396,16 @@ fn run_lir_stub_write_before_publish_dst() {
                     dst_result(codes.pointed(lir_stub_ptr_key(inst)), "raw pointed")?
                 {
                     let lir_key = CasKey(ContentId(ctx.key_for(raw_target)));
-                    let Some(lir_rec) =
-                        dst_result(lent.get(&lir_key), "oracle read BLZLIR02")?
+                    let Some(lir_rec) = dst_result(lent.get(&lir_key), "oracle read BLZLIR02")?
                     else {
-                        return Err(super::error::ErrorText::format(
-                            format_args!(
-                                "seed {seed} id {id}: split-brain! published BLZLRS01 pointer without paired BLZLIR02"
-                            ),
-                        ));
+                        return Err(super::error::ErrorText::format(format_args!(
+                            "seed {seed} id {id}: split-brain! published BLZLRS01 pointer without paired BLZLIR02"
+                        )));
                     };
                     if !ReservedTag::Code.is(lir_rec.tag) || lir_rec.bytes != lir.as_slice() {
-                        return Err(super::error::ErrorText::format(
-                            format_args!("seed {seed} id {id}: paired BLZLIR02 tag/bytes mismatch"),
-                        ));
+                        return Err(super::error::ErrorText::format(format_args!(
+                            "seed {seed} id {id}: paired BLZLIR02 tag/bytes mismatch"
+                        )));
                     }
                 }
 
@@ -2448,25 +2415,20 @@ fn run_lir_stub_write_before_publish_dst() {
                 let got_target = dst_result(store.pointed(inst), "resume pointed")?;
                 if should_be_committed {
                     if got_target != Some(expected_content) {
-                        return Err(super::error::ErrorText::format(
-                            format_args!(
-                                "seed {seed} id {id}: expected committed BLZLRS01 hit, got {got_target:?}"
-                            ),
-                        ));
+                        return Err(super::error::ErrorText::format(format_args!(
+                            "seed {seed} id {id}: expected committed BLZLRS01 hit, got {got_target:?}"
+                        )));
                     }
-                    let got_stub =
-                        dst_result(store.get(expected_content), "resume get stub")?;
+                    let got_stub = dst_result(store.get(expected_content), "resume get stub")?;
                     if got_stub != Some(stub.as_slice()) {
-                        return Err(super::error::ErrorText::format(
-                            format_args!("seed {seed} id {id}: committed BLZLRS01 bytes mismatch"),
-                        ));
+                        return Err(super::error::ErrorText::format(format_args!(
+                            "seed {seed} id {id}: committed BLZLRS01 bytes mismatch"
+                        )));
                     }
                 } else if got_target.is_some() {
-                    return Err(super::error::ErrorText::format(
-                        format_args!(
-                            "seed {seed} id {id}: uncommitted tail row survived crash unexpectedly"
-                        ),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed} id {id}: uncommitted tail row survived crash unexpectedly"
+                    )));
                 }
             }
 
@@ -2480,11 +2442,9 @@ fn run_lir_stub_write_before_publish_dst() {
                 let ctx = ctx_for(seed, id);
                 let expected_lir_cas = CasKey(ContentId(ctx.key_for(expected_content)));
                 if !walked.contains(&expected_lir_cas) {
-                    return Err(super::error::ErrorText::format(
-                        format_args!(
-                            "seed {seed} id {id}: warm pointed hit did not re-root BLZLIR02 in HomeCodeStore::reached"
-                        ),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed} id {id}: warm pointed hit did not re-root BLZLIR02 in HomeCodeStore::reached"
+                    )));
                 }
             }
             let tool_made = codes.toolchain_made();
@@ -2535,9 +2495,9 @@ fn run_lir_stub_write_before_publish_dst() {
             let lent = open_reached(sim, boot, nonce)?;
             let canary_key = CasKey(ContentId::of("dst gc canary", &seed.to_le_bytes()));
             if dst_result(lent.get(&canary_key), "check canary")?.is_some() {
-                return Err(super::error::ErrorText::format(
-                    format_args!("seed {seed}: unrooted canary was not swept by GC"),
-                ));
+                return Err(super::error::ErrorText::format(format_args!(
+                    "seed {seed}: unrooted canary was not swept by GC"
+                )));
             }
             let mut codes = HomeCodeStore::new(&lent);
             for id in (0..committed_rows).chain(core::iter::once(isolated_lir_id)) {
@@ -2548,33 +2508,28 @@ fn run_lir_stub_write_before_publish_dst() {
                 let ctx = ctx_for(seed, id);
                 let lir_key = CasKey(ContentId(ctx.key_for(expected_content)));
 
-                let Some(lir_rec) = dst_result(lent.get(&lir_key), "post-gc read BLZLIR02")?
-                else {
-                    return Err(super::error::ErrorText::format(
-                        format_args!(
-                            "seed {seed} id {id}: BLZLIR02 swept by GC despite warm pointed hit"
-                        ),
-                    ));
+                let Some(lir_rec) = dst_result(lent.get(&lir_key), "post-gc read BLZLIR02")? else {
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed} id {id}: BLZLIR02 swept by GC despite warm pointed hit"
+                    )));
                 };
                 if !ReservedTag::Code.is(lir_rec.tag) || lir_rec.bytes != lir.as_slice() {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed} id {id}: post-gc BLZLIR02 corrupt"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed} id {id}: post-gc BLZLIR02 corrupt"
+                    )));
                 }
                 let store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
-                if dst_result(store.pointed(inst), "post-gc pointed")?
-                    != Some(expected_content)
-                {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed} id {id}: BLZLRS01 lost after GC"),
-                    ));
+                if dst_result(store.pointed(inst), "post-gc pointed")? != Some(expected_content) {
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed} id {id}: BLZLRS01 lost after GC"
+                    )));
                 }
                 if dst_result(store.get(expected_content), "post-gc get stub")?
                     != Some(stub.as_slice())
                 {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed} id {id}: BLZLRS01 bytes corrupt after GC"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed} id {id}: BLZLRS01 bytes corrupt after GC"
+                    )));
                 }
             }
 
@@ -2601,62 +2556,50 @@ fn run_lir_stub_write_before_publish_dst() {
             let bzce_inst = CodeKey(ContentId::of("dst bzce inst", &seed.to_le_bytes()));
             let bzce_direct = CodeKey(ContentId::of("dst bzce direct", &seed.to_le_bytes()));
             dst_result(codes.put(CodeClass::Program, bzce_content, bzce_bytes), "put bzce")?;
-            dst_result(
-                codes.point(CodeClass::Program, bzce_inst, bzce_content),
-                "point bzce",
-            )?;
-            dst_result(
-                codes.put(CodeClass::Program, bzce_direct, bzce_bytes),
-                "put direct bzce",
-            )?;
+            dst_result(codes.point(CodeClass::Program, bzce_inst, bzce_content), "point bzce")?;
+            dst_result(codes.put(CodeClass::Program, bzce_direct, bzce_bytes), "put direct bzce")?;
 
             {
                 let lir_store = LirOnlyCodeStore::new(&mut codes, true, Some(orphan_ctx));
                 if dst_result(lir_store.pointed(orphan_inst), "orphan pointed")?.is_some() {
-                    return Err(super::error::ErrorText::format(
-                        format_args!(
-                            "seed {seed}: legacy orphaned BLZLRS01 was not self-healed as None"
-                        ),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed}: legacy orphaned BLZLRS01 was not self-healed as None"
+                    )));
                 }
                 if dst_result(lir_store.pointed(bzce_inst), "bzce pointed")?.is_some() {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed}: pointed BZCE leaked into LirOnlyCodeStore"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed}: pointed BZCE leaked into LirOnlyCodeStore"
+                    )));
                 }
                 if dst_result(lir_store.get(bzce_content), "bzce get")?.is_some() {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed}: BZCE bytes leaked via LirOnlyCodeStore::get"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed}: BZCE bytes leaked via LirOnlyCodeStore::get"
+                    )));
                 }
-                if dst_result(lir_store.pointed(bzce_direct), "bzce direct pointed")?
-                    .is_some()
-                {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed}: direct BZCE leaked via pointed"),
-                    ));
+                if dst_result(lir_store.pointed(bzce_direct), "bzce direct pointed")?.is_some() {
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed}: direct BZCE leaked via pointed"
+                    )));
                 }
                 if dst_result(lir_store.get(bzce_direct), "bzce direct get")?.is_some() {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed}: direct BZCE leaked via get after miss"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed}: direct BZCE leaked via get after miss"
+                    )));
                 }
             }
-            if dst_result(codes.pointed(bzce_inst), "raw bzce pointed")?
-                != Some(bzce_content)
-            {
-                return Err(super::error::ErrorText::format(
-                    format_args!("seed {seed}: raw HomeCodeStore BZCE pointer corrupted"),
-                ));
+            if dst_result(codes.pointed(bzce_inst), "raw bzce pointed")? != Some(bzce_content) {
+                return Err(super::error::ErrorText::format(format_args!(
+                    "seed {seed}: raw HomeCodeStore BZCE pointer corrupted"
+                )));
             }
             {
                 let full_store = LirOnlyCodeStore::new(&mut codes, false, None);
                 if dst_result(full_store.pointed(bzce_inst), "full bzce pointed")?
                     != Some(bzce_content)
                 {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("seed {seed}: EmitMode::Full store failed to resolve BZCE"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "seed {seed}: EmitMode::Full store failed to resolve BZCE"
+                    )));
                 }
             }
         }
@@ -2679,7 +2622,6 @@ fn run_lir_stub_write_before_publish_dst() {
 
 #[test]
 fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt() {
-
     let sim = Sim::simulated(7);
     let mut cfg = config(
         must_some(FileName::new("store"), "dir"),
@@ -2701,9 +2643,7 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
 
     // Cold load: empty cache.
     let mut rec = must_ok(
-        WalkEdgeRecorder::load_in(
-            &lent, shape, cert_a, closed_a, producer, &verified, &mut roots,
-        ),
+        WalkEdgeRecorder::load_in(&lent, shape, cert_a, closed_a, producer, &verified, &mut roots),
         "cold load",
     );
     assert!(rec.prev.is_empty());
@@ -2720,25 +2660,17 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
         rec.next_full.insert(sym_closed, digest_closed, callee_closed, &[], &[], &[]),
         "insert full closed",
     );
-    must_ok(
-        rec.next_full.insert(sym_ws, digest_ws, callee_ws, &[], &[], &[]),
-        "insert full ws",
-    );
+    must_ok(rec.next_full.insert(sym_ws, digest_ws, callee_ws, &[], &[], &[]), "insert full ws");
     must_ok(
         rec.next_closed.insert(sym_closed, digest_closed, callee_closed, &[], &[], &[]),
         "insert closed only",
     );
 
-    must_ok(
-        rec.save_into(&lent, shape, cert_a, closed_a, producer, &mut roots),
-        "save BLZCEG01",
-    );
+    must_ok(rec.save_into(&lent, shape, cert_a, closed_a, producer, &mut roots), "save BLZCEG01");
 
     // 0-edit warm rebuild (`cert_a`, `closed_a`): hits exact-cert full cache (both rows!).
     let warm_exact = must_ok(
-        WalkEdgeRecorder::load_in(
-            &lent, shape, cert_a, closed_a, producer, &verified, &mut roots,
-        ),
+        WalkEdgeRecorder::load_in(&lent, shape, cert_a, closed_a, producer, &verified, &mut roots),
         "exact cert load",
     );
     assert!(!warm_exact.prev_closed_only);
@@ -2747,9 +2679,7 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
 
     // 1-line workspace edit (`cert_b`, `closed_a`): hits settled closed cache ONLY!
     let warm_edit = must_ok(
-        WalkEdgeRecorder::load_in(
-            &lent, shape, cert_b, closed_a, producer, &verified, &mut roots,
-        ),
+        WalkEdgeRecorder::load_in(&lent, shape, cert_b, closed_a, producer, &verified, &mut roots),
         "closed crates load",
     );
     assert!(warm_edit.prev_closed_only);
@@ -2758,9 +2688,7 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
 
     // Dependency/toolchain change (`cert_b`, `closed_b`): misses cleanly.
     let cold_dep = must_ok(
-        WalkEdgeRecorder::load_in(
-            &lent, shape, cert_b, closed_b, producer, &verified, &mut roots,
-        ),
+        WalkEdgeRecorder::load_in(&lent, shape, cert_b, closed_b, producer, &verified, &mut roots),
         "dep change miss",
     );
     assert!(cold_dep.prev.is_empty());
@@ -2788,7 +2716,6 @@ fn walk_edge_cache_persists_separates_exact_cert_vs_closed_and_refuses_corrupt()
 
 #[test]
 fn lpt_assemble_dispatch_order_places_largest_first_with_deterministic_symbol_tiebreak() {
-
     let small = [1u8; 8];
     let med_a = [2u8; 32];
     let med_b = [3u8; 32];
@@ -2875,7 +2802,8 @@ fn make_unbuilt_stub_record_returns_a_decodable_record() {
         assert_eq!(view.position_slots(), 0);
         assert_eq!(view.code().len(), 14 * 4);
         let reason = crate::unbuilt_stub::reason(bytes.as_slice());
-        let expected = std::fmt::format(core::format_args!("blaze build: called unbuilt function #{i}"));
+        let expected =
+            std::fmt::format(core::format_args!("blaze build: called unbuilt function #{i}"));
         assert_eq!(reason, expected.as_str());
     }
 }
@@ -2907,8 +2835,8 @@ fn export_put_flusher_commits_at_batch_threshold_and_flushes_remainder() {
     use crate::store::plain_place::{Facts, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{Liveness, Namespace, Settings as StoreSettings};
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
 
@@ -3000,7 +2928,8 @@ fn jit_root_budget_commits_boot_tables_once() {
             edition: "2024",
         };
         let ws_id = Some(ContentId::of("jit budget test ws", b"demo"));
-        let crate_key = blaze_ids::id::CrateItemKey(ContentId::of("jit budget test crate", b"jit-demo"));
+        let crate_key =
+            blaze_ids::id::CrateItemKey(ContentId::of("jit budget test crate", b"jit-demo"));
         let build_shape = build_program_shape(&picked, ws_id, crate_key);
         let jit_boot_shape = ContentId::of(JIT_BUILD_SHAPE, &build_shape.0);
 
@@ -3100,8 +3029,8 @@ fn run_export_walk_concurrent_gc_dst() {
     use crate::store::plain_place::{Facts, StoreAlloc, config, open};
     use blaze_cas::Key as CasKey;
     use blaze_cas::plain::{GRACE_NS, LEASE_NS, Lent, Liveness, Settings as StoreSettings};
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_emit::{Isa, Os};
     use blaze_ids::ContentId;
     use blaze_keyed::kind::ReservedTag;
@@ -3182,16 +3111,10 @@ fn run_export_walk_concurrent_gc_dst() {
                 let ctx = ctx_for(id);
                 let mut store = LirOnlyCodeStore::new(&mut codes_seed, true, Some(ctx));
                 store.stage_lir(None, lir.as_slice());
-                dst_result(
-                    store.put(CodeClass::Program, content, stub.as_slice()),
-                    "seed put",
-                )?;
+                dst_result(store.put(CodeClass::Program, content, stub.as_slice()), "seed put")?;
                 dst_result(store.point(CodeClass::Program, inst, content), "seed point")?;
             }
-            dst_result(
-                codes_seed.commit_and_pin(CodeKey(ContentId([0; 32]))),
-                "seed commit",
-            )?;
+            dst_result(codes_seed.commit_and_pin(CodeKey(ContentId([0; 32]))), "seed commit")?;
         }
         // Advance past lease + grace so the seeded unrooted segments become eligible for GC sweep,
         // and create enough dummy generations past young-window (`WINDOW = 16`) so compaction sweeps them.
@@ -3244,14 +3167,14 @@ fn run_export_walk_concurrent_gc_dst() {
             let store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
             let got = dst_result(store.pointed(inst), "warm pointed")?;
             if got != Some(expected_content) {
-                return Err(super::error::ErrorText::format(
-                    format_args!("warm id {id}: expected hit {expected_content:?}, got {got:?}"),
-                ));
+                return Err(super::error::ErrorText::format(format_args!(
+                    "warm id {id}: expected hit {expected_content:?}, got {got:?}"
+                )));
             }
             let Some(lir_key) = store.resolved_lir_key() else {
-                return Err(super::error::ErrorText::format(
-                    format_args!("warm id {id}: missing resolved lir key"),
-                ));
+                return Err(super::error::ErrorText::format(format_args!(
+                    "warm id {id}: missing resolved lir key"
+                )));
             };
             expected_lir_keys.push((id, CasKey(ContentId(lir_key))));
         }
@@ -3273,15 +3196,12 @@ fn run_export_walk_concurrent_gc_dst() {
             let lir_key = {
                 let mut store = LirOnlyCodeStore::new(&mut codes, true, Some(ctx));
                 store.stage_lir(None, lir.as_slice());
-                dst_result(
-                    store.put(CodeClass::Program, content, stub.as_slice()),
-                    "cold put",
-                )?;
+                dst_result(store.put(CodeClass::Program, content, stub.as_slice()), "cold put")?;
                 dst_result(store.point(CodeClass::Program, inst, content), "cold point")?;
                 let Some(lk) = store.resolved_lir_key() else {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("cold id {id}: missing resolved lir key"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "cold id {id}: missing resolved lir key"
+                    )));
                 };
                 lk
             };
@@ -3327,16 +3247,14 @@ fn run_export_walk_concurrent_gc_dst() {
             match dst_result(lent_build.get(&lir_cas_key), "lto read BLZLIR02")? {
                 Some(rec) if ReservedTag::Code.is(rec.tag) && rec.bytes == expected.as_slice() => {}
                 Some(_) => {
-                    return Err(super::error::ErrorText::format(
-                        format_args!("id {id}: BLZLIR02 tag/bytes corrupt"),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "id {id}: BLZLIR02 tag/bytes corrupt"
+                    )));
                 }
                 None => {
-                    return Err(super::error::ErrorText::format(
-                        format_args!(
-                            "id {id}: MissingBuiltLir — BLZLIR02 payload vanished across mid-walk concurrent GC"
-                        ),
-                    ));
+                    return Err(super::error::ErrorText::format(format_args!(
+                        "id {id}: MissingBuiltLir — BLZLIR02 payload vanished across mid-walk concurrent GC"
+                    )));
                 }
             }
         }
@@ -3360,7 +3278,6 @@ fn run_export_walk_concurrent_gc_dst() {
 
 #[test]
 fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
-
     // 1. Positionless x86-64 `bzcode10` record (`ret` = 0xC3).
     let mut x64_clean = TierEmitted::new();
     x64_clean.code.push(0xC3);
@@ -3383,8 +3300,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
         item: 0x42,
         site: 1,
     });
-    let x64_pos_bytes =
-        encode_record(&must_ok(seal_x86_64_record(x64_pos), "seal x86_64 pos"));
+    let x64_pos_bytes = encode_record(&must_ok(seal_x86_64_record(x64_pos), "seal x86_64 pos"));
     assert!(
         !is_positionless_opt_record(x64_pos_bytes.as_slice()),
         "x86-64 bzcode10 record with unresolved position_slots must NOT enter public opt CAS"
@@ -3394,8 +3310,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
     //    corrupt/legacy payloads are rejected.
     let mut arm_clean = TierEmitted::new();
     arm_clean.code.extend_from_slice(&0xD65F_03C0u32.to_le_bytes());
-    let arm_clean_bytes =
-        encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"));
+    let arm_clean_bytes = encode_record(&must_ok(seal_record(arm_clean), "seal arm64 clean"));
     assert!(is_positionless_opt_record(arm_clean_bytes.as_slice()));
 
     let mut arm_pos = TierEmitted::new();
@@ -3426,9 +3341,7 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
         std::alloc::Global,
     );
     let lent = must_ok(open(sim, cfg, std::alloc::Global), "open sim store");
-    let mut dep_typed_toolchain = {
-        std::vec::Vec::new()
-    };
+    let mut dep_typed_toolchain = { std::vec::Vec::new() };
 
     let clean_key = CasKey(ContentId::of("test x64 opt cas clean", b"k1"));
     let saved = must_ok(
@@ -3467,7 +3380,6 @@ fn x86_64_bzcode10_opt_cas_persists_positionless_and_rejects_position_slots() {
 
 #[test]
 fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_read() {
-
     // Build a valid minimal Mach-O program + its `BLZSLT01` sidecar via `export_records_with_slots`.
     let sym = CodeSymbol::of_name("delta_stage1_main");
     let mut rec = TierEmitted::new();
@@ -3497,17 +3409,10 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     };
     let mut exe_out = { std::vec::Vec::new() };
     let (_exported, slot_table) = must_ok(
-        {
-            blaze_export::export_records_with_slots(
-                &prog_a,
-                Platform::MacosArm64,
-                &mut exe_out
-            )
-        },
+        { blaze_export::export_records_with_slots(&prog_a, Platform::MacosArm64, &mut exe_out) },
         "export with slots",
     );
-    let slot_bytes =
-        must_ok({ must_some(slot_table, "slot table").encode() }, "encode BLZSLT01");
+    let slot_bytes = must_ok({ must_some(slot_table, "slot table").encode() }, "encode BLZSLT01");
     let slot_bytes = slot_bytes;
 
     // `prog_b` changes `Panic::Abort` -> `Panic::Unwind` so `records_delta_inputs_digest` differs.
@@ -3520,15 +3425,9 @@ fn write_export_outputs_overlapped_and_delta_stage1_early_bailout_skips_binary_r
     let trap_slot = dir.path().join("bail_out.blaze-slots");
     let phases = Phases::new();
 
-    must_ok(
-        write_executable(path.to_str().unwrap(), exe_out.as_slice()),
-        "publish executable",
-    );
+    must_ok(write_executable(path.to_str().unwrap(), exe_out.as_slice()), "publish executable");
     let _io_ns = must_ok(
-        write_export_outputs_slices_send(
-            (slot.to_str().unwrap(), slot_bytes.as_slice()),
-            &phases,
-        ),
+        write_export_outputs_slices_send((slot.to_str().unwrap(), slot_bytes.as_slice()), &phases),
         "overlapped write_export_outputs_slices_send",
     );
 
@@ -3740,15 +3639,14 @@ fn aot_link_publishes_cold_images_and_patches_warm_function_slots() {
 #[test]
 fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() {
     use blaze_cas::plain::Settings as StoreSettings;
-    use blaze_core::FileName;
     use blaze_cas::storage::StoreIo as Sim;
+    use blaze_core::FileName;
     use blaze_export::seal_x86_64_record;
     use blaze_ladder::body_ids::Walk;
     use blaze_ladder::code_records::Builder;
     use blaze_ladder::run::OverflowChecks;
 
     use crate::store::plain_place::{Facts, config, open};
-
 
     // 1. With no `RowKind::ThreadLocal` rows in `Walk`, `emit_tls_specials_if_row_present`
     //    must perform ZERO CAS reads (old `detect_and_emit_tls_specials` scanned every function
@@ -3795,16 +3693,14 @@ fn emit_tls_specials_if_row_present_skips_store_reads_and_x64_tls_is_detected() 
 
     let mut plain_x64 = TierEmitted::new();
     plain_x64.code.push(0xC3);
-    let plain_bytes =
-        encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"));
+    let plain_bytes = encode_record(&must_ok(seal_x86_64_record(plain_x64), "seal plain x64"));
     assert!(!code_touches_tls(&must_ok(read_record(plain_bytes.as_slice()), "view"), getter, desc));
 
     let mut getter_x64 = TierEmitted::new();
     getter_x64.code.push(0xC3);
     getter_x64.targets.push(Target { space: Space::Func, symbol: getter });
     must_ok(declare_record(&mut getter_x64, &TestBuildDeclares), "declare");
-    let getter_bytes =
-        encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"));
+    let getter_bytes = encode_record(&must_ok(seal_x86_64_record(getter_x64), "seal getter x64"));
     assert!(code_touches_tls(&must_ok(read_record(getter_bytes.as_slice()), "view"), getter, desc));
 
     let mut desc_x64 = TierEmitted::new();

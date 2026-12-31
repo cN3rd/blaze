@@ -43,7 +43,6 @@
 //! of the tables whose bytes moved. Past the floor: the kept manifest is one record
 //! rewritten whole when a row moves (`O(rows)` bytes; chunked by shard is the missing piece).
 
-
 use blaze_ids::ContentId;
 
 use crate::{
@@ -236,7 +235,13 @@ pub trait Walker {
     /// request settled it, in plan order (programs begin only once every unit has): what a
     /// walker whose roots are listed over the units' surfaces lists them from, so the units are
     /// keyed once in the one request that builds the program (rule 77).
-    fn begin(&mut self, program: u32, kept: Kept<'_>, moved: &[Key<PlanRecord>], units: &[Key<UnitManifest>]) -> Result<(), TaskFailed>;
+    fn begin(
+        &mut self,
+        program: u32,
+        kept: Kept<'_>,
+        moved: &[Key<PlanRecord>],
+        units: &[Key<UnitManifest>],
+    ) -> Result<(), TaskFailed>;
     /// The next ask of program `program`'s walk.
     fn ask(&mut self, program: u32) -> Option<WalkAsk<'_>>;
     fn planned(&mut self, program: u32, ask: u32, plan: Planned<'_>) -> Result<(), TaskFailed>;
@@ -250,7 +255,13 @@ pub trait Walker {
 pub struct NoWalk;
 
 impl Walker for NoWalk {
-    fn begin(&mut self, _program: u32, _kept: Kept<'_>, _moved: &[Key<PlanRecord>], _units: &[Key<UnitManifest>]) -> Result<(), TaskFailed> {
+    fn begin(
+        &mut self,
+        _program: u32,
+        _kept: Kept<'_>,
+        _moved: &[Key<PlanRecord>],
+        _units: &[Key<UnitManifest>],
+    ) -> Result<(), TaskFailed> {
         Err(TaskFailed::Refused { what: "a program walked by a request given no walker" })
     }
 
@@ -262,7 +273,12 @@ impl Walker for NoWalk {
         Err(TaskFailed::Refused { what: "a plan answered to a request given no walker" })
     }
 
-    fn coded(&mut self, _program: u32, _ask: u32, _code: Key<CodeRecord>) -> Result<(), TaskFailed> {
+    fn coded(
+        &mut self,
+        _program: u32,
+        _ask: u32,
+        _code: Key<CodeRecord>,
+    ) -> Result<(), TaskFailed> {
         Err(TaskFailed::Refused { what: "code answered to a request given no walker" })
     }
 
@@ -274,14 +290,21 @@ impl Walker for NoWalk {
 /// The rows the link step is given: each of `walked` whose code is not the kept row's (came, or
 /// moved), and each of `gone` the kept rows hold (went), in instance order. `kept` and `walked`
 /// sorted by instance, `gone` sorted. Floor: one merge, `O(walked + gone)` binary searches.
-pub fn changes<E: Extend<RowChange>>(kept: Kept<'_>, walked: &[Row], gone: &[Key<PlanRecord>], out: &mut E) {
+pub fn changes<E: Extend<RowChange>>(
+    kept: Kept<'_>,
+    walked: &[Row],
+    gone: &[Key<PlanRecord>],
+    out: &mut E,
+) {
     let (mut walked, mut gone) = (walked, gone);
     loop {
-        if let Some((row, rest)) = walked.split_first().filter(|(row, _)| {
-            gone.first().map_or(true, |went| row.instance.id() <= went.id())
-        }) {
+        if let Some((row, rest)) = walked
+            .split_first()
+            .filter(|(row, _)| gone.first().map_or(true, |went| row.instance.id() <= went.id()))
+        {
             walked = rest;
-            let was = kept.row(&row.instance.id()).map(|kept| Key::<CodeRecord>::from_id(kept.code));
+            let was =
+                kept.row(&row.instance.id()).map(|kept| Key::<CodeRecord>::from_id(kept.code));
             let moved = was.is_some_and(|was| was != row.code);
             if was.is_none() || (moved && !crate::planted(crate::Plant::LinkMissesMovedRow)) {
                 out.extend([RowChange { instance: row.instance, was, now: Some(row.code) }]);
@@ -289,7 +312,11 @@ pub fn changes<E: Extend<RowChange>>(kept: Kept<'_>, walked: &[Row], gone: &[Key
         } else if let Some((&went, rest)) = gone.split_first() {
             gone = rest;
             if let Some(kept) = kept.row(&went.id()) {
-                out.extend([RowChange { instance: went, was: Some(Key::from_id(kept.code)), now: None }]);
+                out.extend([RowChange {
+                    instance: went,
+                    was: Some(Key::from_id(kept.code)),
+                    now: None,
+                }]);
             }
         } else {
             break;

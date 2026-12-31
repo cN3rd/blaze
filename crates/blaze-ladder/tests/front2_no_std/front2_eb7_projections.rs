@@ -88,13 +88,26 @@ fn unspecified<A: FullApi>() { require_wrong::<A::Net>(); }
 fn inherited_projection_bounds_use_the_concrete_impl() {
     let files = [
         SourceFile { path: "src/main.rs", text: ROOT },
-        SourceFile { path: "src/prelude.rs", text: include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs") },
+        SourceFile {
+            path: "src/prelude.rs",
+            text: include_str!(
+                "../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs"
+            ),
+        },
         SourceFile { path: "src/network.rs", text: NETWORK },
         SourceFile { path: "src/rpc.rs", text: RPC },
     ];
     let tc = Toolchain::none();
-    let new = NewFront { package: "eb7", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let texts = super::must_ok(ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind), "fixture texts");
+    let new = NewFront {
+        package: "eb7",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
+    let texts = super::must_ok(
+        ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind),
+        "fixture texts",
+    );
     let user = texts.user();
     let inputs = super::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
@@ -102,7 +115,17 @@ fn inherited_projection_bounds_use_the_concrete_impl() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = super::must_ok(ProjectWorld::new(&names, &frame, &files), "front2");
     let bodies = world.bodies();
-    for name in ["request", "payload", "receipt", "pass_receipt", "field", "logs", "recovered", "wrong_receipt", "unspecified"] {
+    for name in [
+        "request",
+        "payload",
+        "receipt",
+        "pass_receipt",
+        "field",
+        "logs",
+        "recovered",
+        "wrong_receipt",
+        "unspecified",
+    ] {
         let mut matching = bodies.iter().filter_map(|&(body, _)| {
             let ident = match body {
                 BodyRef::Free(key) => names.item_text(key)?.name?,
@@ -113,9 +136,14 @@ fn inherited_projection_bounds_use_the_concrete_impl() {
         let body = matching.next().unwrap_or_else(|| panic!("missing fixture body {name}"));
         assert!(matching.next().is_none(), "ambiguous fixture body {name}");
         let v = world.check(body);
-        assert!(v.reads.is_some() && v.gaps.is_empty() && v.refused.is_none() && v.undecided.is_empty(), "{name}: {v:?}");
+        assert!(
+            v.reads.is_some() && v.gaps.is_empty() && v.refused.is_none() && v.undecided.is_empty(),
+            "{name}: {v:?}"
+        );
         if matches!(name, "wrong_receipt" | "unspecified") {
-            let [d] = v.diagnostics.as_slice() else { panic!("{name}: expected one diagnostic, got {v:?}") };
+            let [d] = v.diagnostics.as_slice() else {
+                panic!("{name}: expected one diagnostic, got {v:?}")
+            };
             assert_eq!(d.code, "E0271", "{name}: {d:?}");
             assert!(d.text.contains("as RpcTypes>::Receipt == Request"), "{name}: {d:?}");
             if name == "wrong_receipt" {

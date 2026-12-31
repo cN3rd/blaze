@@ -107,8 +107,14 @@ fn check_fns(edition: &'static str, text: &str, fns: &[&str]) -> Vec<(String, St
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition,
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -120,7 +126,13 @@ fn check_fns(edition: &'static str, text: &str, fns: &[&str]) -> Vec<(String, St
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -128,7 +140,15 @@ fn check_fns(edition: &'static str, text: &str, fns: &[&str]) -> Vec<(String, St
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -136,16 +156,33 @@ fn check_fns(edition: &'static str, text: &str, fns: &[&str]) -> Vec<(String, St
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if !done.diags.is_empty() => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Ok(done) if !done.findings.is_empty() => {
-                            let f: Vec<String> = done.findings.iter().map(|f| format!("{} at {:?}", f.lint(), f.at())).collect();
+                            let f: Vec<String> = done
+                                .findings
+                                .iter()
+                                .map(|f| format!("{} at {:?}", f.lint(), f.at()))
+                                .collect();
                             format!("lint {f:?}")
                         }
                         Ok(done) if !done.undecided.is_empty() => {
@@ -154,7 +191,10 @@ fn check_fns(edition: &'static str, text: &str, fns: &[&str]) -> Vec<(String, St
                         }
                         Ok(_) => "clean".to_string(),
                         Err(CheckFail::Diags { diags, .. }) => {
-                            let d: Vec<String> = diags.iter().map(|(code, _, about)| format!("{} {about}", code.code())).collect();
+                            let d: Vec<String> = diags
+                                .iter()
+                                .map(|(code, _, about)| format!("{} {about}", code.code()))
+                                .collect();
                             d.join("; ")
                         }
                         Err(e) => format!("not checked: {e} ({e:?})"),
@@ -227,61 +267,118 @@ fn nested_closure_block(p: *const u8) { let _c = || unsafe { *p }; }
 
 /// The cases' names and outcomes, in the order `CASES` writes them.
 const WANT: &[(&str, &str)] = &[
-    ("call_unsafe", "E0133 call to unsafe function `uf` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "call_unsafe",
+        "E0133 call to unsafe function `uf` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("call_unsafe_ok", "clean"),
     ("call_safe", "clean"),
     // `unsafe_op_in_unsafe_fn`, edition 2024: a lint finding (no error), at the call.
     ("call_in_unsafe_fn", "lint [\"unsafe-op-in-unsafe-fn at *"),
     ("call_in_unsafe_fn_block", "clean"),
     ("deref_in_unsafe_fn", "lint [\"unsafe-op-in-unsafe-fn at *"),
-    ("method_unsafe", "E0133 call to unsafe function `um` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "method_unsafe",
+        "E0133 call to unsafe function `um` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("method_unsafe_ok", "clean"),
     ("method_safe", "clean"),
-    ("ptr_unsafe", "E0133 call to unsafe function is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "ptr_unsafe",
+        "E0133 call to unsafe function is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("ptr_unsafe_ok", "clean"),
     ("ptr_safe", "clean"),
-    ("intrinsic", "E0133 call to unsafe function `assume` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "intrinsic",
+        "E0133 call to unsafe function `assume` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("intrinsic_ok", "clean"),
-    ("foreign", "E0133 call to unsafe function `cfn` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "foreign",
+        "E0133 call to unsafe function `cfn` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("foreign_ok", "clean"),
     ("foreign_safe", "clean"),
-    ("feature", "E0133 call to function `tf` with `#[target_feature]` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "feature",
+        "E0133 call to function `tf` with `#[target_feature]` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("feature_ok", "clean"),
     (
         "feature_from_feature",
         "undecided [\"a call of a safe `#[target_feature]` fn from a body with its own `#[target_feature]`: whether the body enables every feature of the callee is not read (the world gives no feature sets)\"]",
     ),
-    ("deref_read", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "deref_read",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("deref_read_ok", "clean"),
-    ("deref_write", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "deref_write",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("deref_write_ok", "clean"),
-    ("deref_borrow", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
-    ("deref_field", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "deref_borrow",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
+    (
+        "deref_field",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("deref_raw", "clean"),
-    ("deref_raw_field", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "deref_raw_field",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("deref_reference", "clean"),
-    ("static_mut_read", "E0133 use of mutable static `M` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
-    ("static_mut_write", "E0133 use of mutable static `M` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "static_mut_read",
+        "E0133 use of mutable static `M` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
+    (
+        "static_mut_write",
+        "E0133 use of mutable static `M` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("static_mut_ok", "clean"),
     ("static_mut_raw", "clean"),
     ("static_plain", "clean"),
-    ("static_extern", "E0133 use of extern static `E` is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "static_extern",
+        "E0133 use of extern static `E` is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("static_extern_ok", "clean"),
     ("static_extern_raw", "clean"),
     ("static_extern_safe", "clean"),
-    ("union_read", "E0133 access to union field is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "union_read",
+        "E0133 access to union field is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("union_read_ok", "clean"),
     ("union_write", "clean"),
-    ("union_borrow", "E0133 access to union field is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "union_borrow",
+        "E0133 access to union field is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("union_raw", "clean"),
-    ("union_pattern", "E0133 access to union field is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "union_pattern",
+        "E0133 access to union field is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("union_pattern_ok", "clean"),
     ("union_pattern_wild", "clean"),
     ("union_pattern_two", "E0784 *"),
-    ("macro_outside", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe), at expression #1 (a unary operation; its range is shared by 2 nodes): `*p`"),
+    (
+        "macro_outside",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe), at expression #1 (a unary operation; its range is shared by 2 nodes): `*p`",
+    ),
     ("macro_inside", "clean"),
     ("macro_in_block", "clean"),
-    ("closure_outside", "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)"),
+    (
+        "closure_outside",
+        "E0133 dereference of raw pointer is unsafe and requires unsafe block (E0133 RequiresUnsafe)",
+    ),
     ("closure_inside", "clean"),
     ("nested_closure_block", "clean"),
 ];
@@ -303,7 +400,13 @@ fn unsafe_operations_need_unsafe() {
         }
     }
     println!("{} of {} cases as wanted", WANT.len() - wrong.len(), WANT.len());
-    assert!(wrong.is_empty(),"{} of {} cases wrong:\n{}", wrong.len(), WANT.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases wrong:\n{}",
+        wrong.len(),
+        WANT.len(),
+        wrong.join("\n")
+    );
 }
 
 /// Before 2024 an `unsafe fn`'s body is itself unsafe context and the words say so

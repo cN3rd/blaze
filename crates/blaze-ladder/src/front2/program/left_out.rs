@@ -63,14 +63,22 @@ impl LeftOut {
     /// A fn the walk reached and could not check or lower (reach.rs `Reached::Failed`): its
     /// class and whole detail as the walk said them; the split and the place read from the
     /// typed refusal, its items printed by the one printer.
-    pub(crate) fn reached<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, class: Box<str>, whole: Box<str>, refusal: Front2Refusal) -> LeftOut {
+    pub(crate) fn reached<'n, S: NamesSource<'n>>(
+        r: &Records<'_, 'n, S>,
+        class: Box<str>,
+        whole: Box<str>,
+        refusal: Front2Refusal,
+    ) -> LeftOut {
         let (split, at) = match &refusal {
             // The first gap is the one the class is named for (reach.rs `check_failed`).
             Front2Refusal::Check(CheckFail::Gap { gaps, .. }) => match gaps.first() {
                 Some(g) => (gap_split(r, g).into_boxed_str(), gap_at(g)),
                 None => (Box::default(), None),
             },
-            Front2Refusal::Check(CheckFail::Diags { owner, diags, .. }) => (Box::default(), diags.first().map(|(_, range, _)| LeftAt::In { item: *owner, range: *range })),
+            Front2Refusal::Check(CheckFail::Diags { owner, diags, .. }) => (
+                Box::default(),
+                diags.first().map(|(_, range, _)| LeftAt::In { item: *owner, range: *range }),
+            ),
             Front2Refusal::Check(
                 CheckFail::NothingToFill { .. }
                 | CheckFail::Head { .. }
@@ -146,7 +154,10 @@ fn gap_at(g: &Gap) -> Option<LeftAt> {
         Gap::RefusedImpl { impl_, .. } => Some(LeftAt::Lib(*impl_)),
         Gap::UnreadImpl(impl_, _) => Some(LeftAt::Lib(*impl_)),
         Gap::FnHead(k, _) => Some(LeftAt::Item(*k)),
-        Gap::BodyConst { owner, gap } => Some(LeftAt::In { item: *owner, range: tc::Range { start: gap.range.start, end: gap.range.end } }),
+        Gap::BodyConst { owner, gap } => Some(LeftAt::In {
+            item: *owner,
+            range: tc::Range { start: gap.range.start, end: gap.range.end },
+        }),
         Gap::WhereConst(..)
         | Gap::Key(..)
         | Gap::CtorFn(..)

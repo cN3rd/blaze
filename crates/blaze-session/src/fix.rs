@@ -20,11 +20,11 @@
 //! renamed over the old, the directory synced): a crash leaves each file old or new, never a part.
 
 use blaze_drive::Name;
-use std::vec::Vec;
-use blaze_run::guarded::GuardedVec;
 use blaze_report::frame::words::{Area, HelpKind};
-use std::path::{Component, Path};
+use blaze_run::guarded::GuardedVec;
 use std::io::Write;
+use std::path::{Component, Path};
+use std::vec::Vec;
 
 use crate::CliError;
 
@@ -47,8 +47,17 @@ impl Id {
     /// The id of a finding: `about` its file (or, for one of no file, what it is about), `chain`
     /// its item's chain in the file, `item` the item's text, `code` the rule's name, and its range
     /// relative to the item's start.
-    pub(crate) fn of(about: &[u8], chain: u64, item: &[u8], code: &str, (start, end): (u32, u32)) -> Result<Id, CliError> {
-        let len = |size| u32::try_from(size).map_err(|_| CliError::Text { what: "finding id component exceeds 32-bit length" });
+    pub(crate) fn of(
+        about: &[u8],
+        chain: u64,
+        item: &[u8],
+        code: &str,
+        (start, end): (u32, u32),
+    ) -> Result<Id, CliError> {
+        let len = |size| {
+            u32::try_from(size)
+                .map_err(|_| CliError::Text { what: "finding id component exceeds 32-bit length" })
+        };
         let mut h = blaze_ids::Hasher::new(ID_DOMAIN);
         h.update(&len(about.len())?.to_le_bytes()).update(about).update(&chain.to_le_bytes());
         h.update(&len(item.len())?.to_le_bytes()).update(item);
@@ -91,7 +100,9 @@ impl Id {
 
     /// The id [`Id::parts`] gave; `None` when a byte is outside [`ALPHABET`] or the shown length is outside `SHORT..=FULL`.
     pub(crate) fn of_parts(full: [u8; FULL], shown: u8) -> Option<Id> {
-        (full.iter().all(|byte| ALPHABET.contains(byte)) && (SHORT..=FULL).contains(&usize::from(shown))).then_some(Id { full, shown })
+        (full.iter().all(|byte| ALPHABET.contains(byte))
+            && (SHORT..=FULL).contains(&usize::from(shown)))
+        .then_some(Id { full, shown })
     }
 
     /// Whether `prefix` begins this id.
@@ -132,7 +143,8 @@ pub(crate) fn lengths(listed: &mut [Listed<'_>]) {
         let n = tail.iter().take_while(|id| first.same(id)).count();
         let (same, later) = tail.split_at_mut(n);
         let right = later.first().map_or(SHORT as u8, |next| {
-            let shared = first.full.iter().zip(next.full.iter()).take_while(|(x, y)| x == y).count();
+            let shared =
+                first.full.iter().zip(next.full.iter()).take_while(|(x, y)| x == y).count();
             u8::try_from(shared + 1).unwrap_or(FULL as u8)
         });
         let shown = same.iter().fold(first.shown.max(left).max(right), |len, id| len.max(id.shown));
@@ -203,7 +215,11 @@ impl Listed<'_> {
 pub(crate) const ITEM_GRAMMAR: blaze_surface::Edition = blaze_surface::Edition::E2024;
 
 #[cfg(test)]
-pub(crate) fn item_of(text: &str, at: u32, edition: Option<blaze_surface::Edition>) -> (u32, u32, u64) {
+pub(crate) fn item_of(
+    text: &str,
+    at: u32,
+    edition: Option<blaze_surface::Edition>,
+) -> (u32, u32, u64) {
     let outline = edition.map(|edition| blaze_zir::file_items::outline(text, edition));
     item_in(outline.as_ref(), text, at)
 }
@@ -216,10 +232,18 @@ pub(crate) fn text_id(text: &[u8]) -> blaze_ids::ContentId {
 
 /// [`item_of`] over an outline its caller made (one a file, whatever its findings' count):
 /// `None` for a file that is not Rust.
-pub(crate) fn item_in(outline: Option<&blaze_zir::file_items::Outline>, text: &str, at: u32) -> (u32, u32, u64) {
+pub(crate) fn item_in(
+    outline: Option<&blaze_zir::file_items::Outline>,
+    text: &str,
+    at: u32,
+) -> (u32, u32, u64) {
     if let Some(outline) = outline {
         if let Some(item) = crate::work::item_holding(outline, at) {
-            return (item.range.start, item.range.end, crate::work::item_chain(outline, item, text));
+            return (
+                item.range.start,
+                item.range.end,
+                crate::work::item_chain(outline, item, text),
+            );
         }
     }
     // Only offsets representable in a finding can delimit its line. The listing
@@ -250,7 +274,10 @@ pub(crate) enum Refusal<'s> {
 impl core::fmt::Display for Refusal<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
-            Refusal::NoMatch { selector } => write!(f, "--fix {selector}: no finding of this check has this id, code or path (an id changes when its item's text does: check again for today's)"),
+            Refusal::NoMatch { selector } => write!(
+                f,
+                "--fix {selector}: no finding of this check has this id, code or path (an id changes when its item's text does: check again for today's)"
+            ),
             Refusal::Ambiguous { selector, ids, count } => {
                 write!(f, "--fix {selector}: the prefix begins {count} ids:")?;
                 for id in ids.iter().flatten() {
@@ -261,9 +288,16 @@ impl core::fmt::Display for Refusal<'_> {
                 }
                 write!(f, "; give more of one")
             }
-            Refusal::NoFix { id, code } => write!(f, "--fix {id}: this {code} finding has no fix to apply"),
-            Refusal::Overlap { a, b } => write!(f, "--fix: the fixes of {a} and {b} change the same bytes: apply one, then check again"),
-            Refusal::Changed { id } => write!(f, "--fix {id}: its file changed while this command ran: nothing written"),
+            Refusal::NoFix { id, code } => {
+                write!(f, "--fix {id}: this {code} finding has no fix to apply")
+            }
+            Refusal::Overlap { a, b } => write!(
+                f,
+                "--fix: the fixes of {a} and {b} change the same bytes: apply one, then check again"
+            ),
+            Refusal::Changed { id } => {
+                write!(f, "--fix {id}: its file changed while this command ran: nothing written")
+            }
         }
     }
 }
@@ -282,14 +316,24 @@ fn checked_fix_path(root: &Path, path: &Path) -> Result<std::path::PathBuf, CliE
     let mut full = root.to_path_buf();
     let parts: std::vec::Vec<_> = path.components().collect();
     if parts.is_empty() || !parts.iter().all(|part| matches!(part, Component::Normal(_))) {
-        return Err(CliError::Fs(std::io::Error::new(std::io::ErrorKind::InvalidInput, "fix path must stay inside checkout")));
+        return Err(CliError::Fs(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "fix path must stay inside checkout",
+        )));
     }
     for (at, part) in parts.iter().enumerate() {
         full.push(part.as_os_str());
         let meta = std::fs::symlink_metadata(&full).map_err(CliError::Fs)?;
-        let expected = if at + 1 == parts.len() { meta.file_type().is_file() } else { meta.file_type().is_dir() };
+        let expected = if at + 1 == parts.len() {
+            meta.file_type().is_file()
+        } else {
+            meta.file_type().is_dir()
+        };
         if !expected {
-            return Err(CliError::Fs(std::io::Error::new(std::io::ErrorKind::InvalidInput, "fix path contains a symlink or unexpected file type")));
+            return Err(CliError::Fs(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "fix path contains a symlink or unexpected file type",
+            )));
         }
     }
     Ok(full)
@@ -298,7 +342,9 @@ fn checked_fix_path(root: &Path, path: &Path) -> Result<std::path::PathBuf, CliE
 impl Writer for Atomic {
     fn replace(&self, root: &Path, path: &Path, bytes: &[u8]) -> Result<(), CliError> {
         let target = checked_fix_path(root, path)?;
-        let dir = target.parent().ok_or_else(|| CliError::Fs(std::io::Error::other("fix has no parent directory")))?;
+        let dir = target
+            .parent()
+            .ok_or_else(|| CliError::Fs(std::io::Error::other("fix has no parent directory")))?;
         let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(CliError::Fs)?;
         temp.write_all(bytes).map_err(CliError::Fs)?;
         temp.as_file().sync_all().map_err(CliError::Fs)?;
@@ -344,7 +390,10 @@ pub(crate) struct Applied {
 }
 
 /// The findings `selectors` choose, each with a fix, or the refusal.
-fn choose<'s, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str]) -> Result<GuardedVec<&'l Listed<'f>>, Refusal<'s>> {
+fn choose<'s, 'l, 'f>(
+    listed: &'l [Listed<'f>],
+    selectors: &[&'s str],
+) -> Result<GuardedVec<&'l Listed<'f>>, Refusal<'s>> {
     let mut chosen: GuardedVec<&'l Listed<'f>> = GuardedVec::new();
     // Each finding contributes at most three labels, and each ID can match at
     // most FULL distinct prefixes. Visit a selector's matching range just once.
@@ -379,7 +428,10 @@ fn choose<'s, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str]) -> Result
                 }
             }
             if chosen.len() == before {
-                let finding = selected.first().and_then(|row| listed.get(row.1)).ok_or(Refusal::NoMatch { selector })?;
+                let finding = selected
+                    .first()
+                    .and_then(|row| listed.get(row.1))
+                    .ok_or(Refusal::NoMatch { selector })?;
                 return Err(Refusal::NoFix { id: finding.id, code: finding.code() });
             }
             continue;
@@ -412,7 +464,12 @@ fn choose<'s, 'l, 'f>(listed: &'l [Listed<'f>], selectors: &[&'s str]) -> Result
 
 /// `blaze check --fix <selector>...` on the findings this command's check listed: every refusal
 /// decided first, then each file replaced through `W`. `Ok(Err(..))` wrote nothing.
-pub(crate) fn apply<'s, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'_>], selectors: &[&'s str]) -> Result<Result<Applied, Refusal<'s>>, CliError> {
+pub(crate) fn apply<'s, W: Writer>(
+    root: &Path,
+    writer: &W,
+    listed: &[Listed<'_>],
+    selectors: &[&'s str],
+) -> Result<Result<Applied, Refusal<'s>>, CliError> {
     let mut chosen = match choose(listed, selectors) {
         Ok(chosen) => chosen,
         Err(refusal) => return Ok(Err(refusal)),
@@ -432,7 +489,9 @@ pub(crate) fn apply<'s, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'_>
     let groups = || crate::adjacent_runs(chosen.as_slice(), |a, b| a.path == b.path);
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
-        let Some(path) = first.path else { return Ok(Err(Refusal::NoFix { id: first.id, code: first.code() })) };
+        let Some(path) = first.path else {
+            return Ok(Err(Refusal::NoFix { id: first.id, code: first.code() }));
+        };
         let target = checked_fix_path(root, Path::new(path))?;
         let now = std::fs::read(target).map_err(CliError::Fs)?;
         let read = text_id(&now);
@@ -445,24 +504,40 @@ pub(crate) fn apply<'s, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'_>
                 return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() }));
             };
             let text = source.map_err(|_| CliError::Text { what: "a file to fix is not UTF-8" })?;
-            if text.get(usize::try_from(change.start).unwrap_or(usize::MAX)..usize::try_from(change.end).unwrap_or(usize::MAX)).is_none() {
-                return Err(CliError::Text { what: "a fix's range is outside its file or splits a UTF-8 character" });
+            if text
+                .get(
+                    usize::try_from(change.start).unwrap_or(usize::MAX)
+                        ..usize::try_from(change.end).unwrap_or(usize::MAX),
+                )
+                .is_none()
+            {
+                return Err(CliError::Text {
+                    what: "a fix's range is outside its file or splits a UTF-8 character",
+                });
             }
         }
         texts.push(now);
     }
     let mut fixed = GuardedVec::with_capacity(chosen.len());
-    let files = u32::try_from(texts.len()).map_err(|_| CliError::Text { what: "too many files to fix" })?;
+    let files =
+        u32::try_from(texts.len()).map_err(|_| CliError::Text { what: "too many files to fix" })?;
     let mut texts = texts.into_iter();
     for group in groups() {
         let first = group.first().ok_or_else(|| CliError::Text { what: "empty file fix group" })?;
-        let text = texts.next().ok_or_else(|| CliError::Text { what: "missing validated file for a fix" })?;
+        let text = texts
+            .next()
+            .ok_or_else(|| CliError::Text { what: "missing validated file for a fix" })?;
         let mut bytes: GuardedVec<u8> = GuardedVec::with_capacity(text.len());
         let mut from = 0usize;
         for finding in group {
-            let Some(change) = finding.fix else { return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() })) };
+            let Some(change) = finding.fix else {
+                return Ok(Err(Refusal::NoFix { id: finding.id, code: finding.code() }));
+            };
             // A fix's range is in the text its digest names, which `text` is.
-            let (Some(kept), true) = (text.get(from..usize::try_from(change.start).unwrap_or(usize::MAX)), usize::try_from(change.end).unwrap_or(usize::MAX) <= text.len()) else {
+            let (Some(kept), true) = (
+                text.get(from..usize::try_from(change.start).unwrap_or(usize::MAX)),
+                usize::try_from(change.end).unwrap_or(usize::MAX) <= text.len(),
+            ) else {
                 return Err(CliError::Text { what: "a fix's range is outside its file" });
             };
             bytes.extend_from_slice(kept);
@@ -470,8 +545,13 @@ pub(crate) fn apply<'s, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'_>
             from = usize::try_from(change.end).unwrap_or(usize::MAX);
             fixed.push(finding.id);
         }
-        bytes.extend_from_slice(text.get(from..).ok_or_else(|| CliError::Text { what: "a fix's range is outside its file" })?);
-        let path = first.path.ok_or_else(|| CliError::Text { what: "missing validated path for a fix" })?;
+        bytes.extend_from_slice(
+            text.get(from..)
+                .ok_or_else(|| CliError::Text { what: "a fix's range is outside its file" })?,
+        );
+        let path = first
+            .path
+            .ok_or_else(|| CliError::Text { what: "missing validated path for a fix" })?;
         writer.replace(root, Path::new(path), &bytes)?;
     }
     Ok(Ok(Applied { fixed, files }))
@@ -484,7 +564,10 @@ pub(crate) fn apply<'s, W: Writer>(root: &Path, writer: &W, listed: &[Listed<'_>
 /// file edit (the hole replaced by the item's own bytes of the chosen name). `type_words` prints
 /// a candidate's type from the record's type table (the checker's printer). Called by nothing
 /// yet: see main.rs `request`, where the TYPES stage's records are drawn.
-#[expect(clippy::too_many_arguments, reason = "a body's record and the item's place in today's text, each one fact")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a body's record and the item's place in today's text, each one fact"
+)]
 pub(crate) fn checker_findings<'f>(
     suggests: &blaze_typeck::suggest::Suggests,
     path: &'f str,
@@ -496,19 +579,32 @@ pub(crate) fn checker_findings<'f>(
 ) -> Result<(), CliError> {
     use blaze_typeck::suggest::{Pick, PickError, Rules, pick};
     let invalid = || CliError::Text { what: "checker suggestion lies outside its item" };
-    let item_text = text.get(usize::try_from(item).unwrap_or(usize::MAX)..usize::try_from(item_end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
+    let item_text = text
+        .get(
+            usize::try_from(item).unwrap_or(usize::MAX)
+                ..usize::try_from(item_end).unwrap_or(usize::MAX),
+        )
+        .ok_or_else(invalid)?;
     /// The item's text as `pick` reads names from it.
     struct ItemText<'t>(&'t [u8]);
     impl blaze_typeck::suggest::NameText for ItemText<'_> {
         fn bytes(&self, r: blaze_typeck::Range) -> Option<&[u8]> {
-            self.0.get(usize::try_from(r.start).unwrap_or(usize::MAX)..usize::try_from(r.end).unwrap_or(usize::MAX))
+            self.0.get(
+                usize::try_from(r.start).unwrap_or(usize::MAX)
+                    ..usize::try_from(r.end).unwrap_or(usize::MAX),
+            )
         }
     }
     let names = ItemText(item_text);
     for hole in suggests.holes.iter() {
         let picked = pick(suggests, hole, &names, Rules::All)
             .map_err(|PickError::NotInText(_)| invalid())?;
-        let written = item_text.get(usize::try_from(hole.at.start).unwrap_or(usize::MAX)..usize::try_from(hole.at.end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
+        let written = item_text
+            .get(
+                usize::try_from(hole.at.start).unwrap_or(usize::MAX)
+                    ..usize::try_from(hole.at.end).unwrap_or(usize::MAX),
+            )
+            .ok_or_else(invalid)?;
         let start = item.checked_add(hole.at.start).ok_or_else(invalid)?;
         let end = item.checked_add(hole.at.end).ok_or_else(invalid)?;
         // `pick` trimmed the candidate to its name: `fix.from` is the bytes it inserts.
@@ -518,8 +614,15 @@ pub(crate) fn checker_findings<'f>(
             Pick::Nothing | Pick::Tied(..) => None,
         };
         let fix = if let Some((fix, (reason, ty))) = picked.fix(hole).zip(why) {
-            let bytes = item_text.get(usize::try_from(fix.from.start).unwrap_or(usize::MAX)..usize::try_from(fix.from.end).unwrap_or(usize::MAX)).ok_or_else(invalid)?;
-            let name = core::str::from_utf8(bytes).map_err(|_| CliError::Text { what: "checker suggestion splits a UTF-8 character" })?;
+            let bytes = item_text
+                .get(
+                    usize::try_from(fix.from.start).unwrap_or(usize::MAX)
+                        ..usize::try_from(fix.from.end).unwrap_or(usize::MAX),
+                )
+                .ok_or_else(invalid)?;
+            let name = core::str::from_utf8(bytes).map_err(|_| CliError::Text {
+                what: "checker suggestion splits a UTF-8 character",
+            })?;
             let (args, given) = match ty {
                 Some(ty) => ([name, type_words(ty)], 2),
                 None => ([name, ""], 1),

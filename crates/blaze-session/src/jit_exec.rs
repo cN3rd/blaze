@@ -35,11 +35,9 @@ pub(crate) fn execute(
             .is_some_and(|v| !v.is_empty() && v != "0");
 
     let manifest = JitBuildManifest::decode_hex(opts.manifest).map_err(|why| {
-        CliError::Export(std::boxed::Box::new(
-            crate::build::ExportCliError::JitManifest {
-                shown: crate::build::owned_fmt_err(format_args!("{why}")),
-            },
-        ))
+        CliError::Export(std::boxed::Box::new(crate::build::ExportCliError::JitManifest {
+            shown: crate::build::owned_fmt_err(format_args!("{why}")),
+        }))
     })?;
 
     let picked = run_package::Program {
@@ -86,7 +84,8 @@ pub(crate) fn execute(
         picked,
         |standing, phases| {
             let checkout = standing.checkout;
-            let status = crate::engine_start::run_jit_built(standing, &picked, &launch, overrides, phases)?;
+            let status =
+                crate::engine_start::run_jit_built(standing, &picked, &launch, overrides, phases)?;
             crate::engine_start::write_start_profile(checkout, phases)?;
             Ok(status)
         },

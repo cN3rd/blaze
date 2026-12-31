@@ -4,14 +4,12 @@
 //! open), every atom asked once in source order, the way the Reference's "Conditional
 //! compilation" chapter evaluates one.
 
-
 use core::fmt;
 use core::ops::Range;
 
-
-use alloc::vec::Vec as CapVec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
+use alloc::vec::Vec as CapVec;
 
 use crate::literal::{Buf, string_value};
 use crate::tokens::{Delim, Ident, Raw, TokenKind, TokenStream};
@@ -32,10 +30,17 @@ pub enum CfgPredicateError<E> {
 impl<E: fmt::Debug> fmt::Display for CfgPredicateError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CfgPredicateError::Malformed { token } => write!(f, "no cfg predicate: it stops at token {token}"),
-            CfgPredicateError::NotTakesOne { token } => write!(f, "`not(..)` takes one predicate (token {token})"),
+            CfgPredicateError::Malformed { token } => {
+                write!(f, "no cfg predicate: it stops at token {token}")
+            }
+            CfgPredicateError::NotTakesOne { token } => {
+                write!(f, "`not(..)` takes one predicate (token {token})")
+            }
             CfgPredicateError::UnstableCfgVersion { token } => {
-                write!(f, "`cfg(version(..))` is unstable and requires `#![feature(cfg_version)]` (token {token})")
+                write!(
+                    f,
+                    "`cfg(version(..))` is unstable and requires `#![feature(cfg_version)]` (token {token})"
+                )
             }
             CfgPredicateError::Atom(e) => write!(f, "a cfg atom has no answer: {e:?}"),
         }
@@ -78,7 +83,9 @@ fn eval_version(kind: crate::tokens::LitKind, body: &str) -> Option<bool> {
         } else {
             valid = false;
         }
-    }).is_err() {
+    })
+    .is_err()
+    {
         return None;
     }
     #[cfg(feature = "pins")]
@@ -92,19 +99,20 @@ fn eval_version(kind: crate::tokens::LitKind, body: &str) -> Option<bool> {
 #[cfg(test)]
 #[test]
 fn cfg_boolean_literals_skip_atom_reads_and_allow_one_trailing_comma() {
-
     let lex = |text: &str| crate::ok(crate::lex(text, crate::Edition::E2021));
     assert_eq!(cfg_predicate(&lex("all(true, not(false)),"), &mut |_, _| Err(())), Ok(true));
     for raw in ["r#true", "r#false"] {
         assert_eq!(cfg_predicate(&lex(raw), &mut |_, _| Err(())), Err(CfgPredicateError::Atom(())));
     }
-    assert_eq!(cfg_predicate(&lex("false,,"), &mut |_, _| Err(())), Err(CfgPredicateError::Malformed { token: 1 }));
+    assert_eq!(
+        cfg_predicate(&lex("false,,"), &mut |_, _| Err(())),
+        Err(CfgPredicateError::Malformed { token: 1 })
+    );
 }
 
 #[cfg(test)]
 #[test]
 fn cfg_rejects_crossed_groups_before_asking_for_an_atom() {
-
     let ctx = crate::Ctx::root(crate::Edition::E2021);
     let mut stream = TokenStream::new();
     crate::ok(stream.ident("all", ctx));
@@ -113,13 +121,15 @@ fn cfg_rejects_crossed_groups_before_asking_for_an_atom() {
     crate::ok(stream.ident("on", ctx));
     crate::ok(stream.close(Delim::Paren, ctx));
     crate::ok(stream.close(Delim::Invisible, ctx));
-    assert_eq!(cfg_predicate(&stream, &mut |_, _| Err(())), Err(CfgPredicateError::Malformed { token: 4 }));
+    assert_eq!(
+        cfg_predicate(&stream, &mut |_, _| Err(())),
+        Err(CfgPredicateError::Malformed { token: 4 })
+    );
 }
 
 #[cfg(test)]
 #[test]
 fn deep_cfg_attr_visits_each_predicate_once_and_keeps_one_leaf() {
-
     let depth = if cfg!(miri) { 16 } else { 2048 };
     let mut input = Buf::new();
     input.push_str("#[");
@@ -147,7 +157,6 @@ fn deep_cfg_attr_visits_each_predicate_once_and_keeps_one_leaf() {
 #[cfg(test)]
 #[test]
 fn cfg_attr_does_not_cut_a_forwarded_group_at_an_inner_comma() {
-
     let edition = crate::Edition::E2021;
     let ctx = crate::Ctx::root(edition);
     let source = crate::ok(crate::lex("#[cfg_attr(on, a, b)]", edition));
@@ -161,7 +170,8 @@ fn cfg_attr_does_not_cut_a_forwarded_group_at_an_inner_comma() {
             crate::ok(attr.close(Delim::Invisible, ctx));
         }
     }
-    let metas = crate::ok(cfg_attr_metas_with_version(&attr, false, &mut |_, _| Ok::<bool, ()>(true)));
+    let metas =
+        crate::ok(cfg_attr_metas_with_version(&attr, false, &mut |_, _| Ok::<bool, ()>(true)));
     assert_eq!(metas.len(), 1);
     assert_eq!(metas[0], 6..11);
 }
@@ -169,17 +179,23 @@ fn cfg_attr_does_not_cut_a_forwarded_group_at_an_inner_comma() {
 #[cfg(test)]
 #[test]
 fn version_literals_and_predicates_agree_past_sixty_four_bytes() {
-
     for (predicate, expected) in [
-        (r#"version("00000000000000000000000000000000000000000000000000000000000000000001.\x37\x36")"#, cfg!(feature = "pins")),
-        (r#"version(r"0.00000000000000000000000000000000000000000000000000000000000000000000.0")"#, cfg!(feature = "pins")),
+        (
+            r#"version("00000000000000000000000000000000000000000000000000000000000000000001.\x37\x36")"#,
+            cfg!(feature = "pins"),
+        ),
+        (
+            r#"version(r"0.00000000000000000000000000000000000000000000000000000000000000000000.0")"#,
+            cfg!(feature = "pins"),
+        ),
         (r#"version("0.65536")"#, false),
         (r#"version("0..0")"#, false),
         (r#"version("0.0.")"#, false),
         (r#"version("0.0.0.0")"#, false),
     ] {
         let stream = crate::ok(crate::lex(predicate, crate::Edition::E2021));
-        let source = crate::some(predicate.strip_prefix("version(").and_then(|s| s.strip_suffix(')')));
+        let source =
+            crate::some(predicate.strip_prefix("version(").and_then(|s| s.strip_suffix(')')));
         assert_eq!(eval_cfg_version_literal(source), Some(expected));
         assert_eq!(cfg_predicate_with_version(&stream, true, &mut |_, _| Err(())), Ok(expected));
     }
@@ -323,8 +339,14 @@ pub fn cfg_predicate_at_with_version<E>(
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<bool, CfgPredicateError<E>> {
-    predicate_in::<bool, E>(tokens, range, TrailingComma::Allow, cfg_version,
-        &mut |name, _, value| atom(name, value), &mut || {})
+    predicate_in::<bool, E>(
+        tokens,
+        range,
+        TrailingComma::Allow,
+        cfg_version,
+        &mut |name, _, value| atom(name, value),
+        &mut || {},
+    )
 }
 
 /// Only an argument list owns an optional comma after the complete predicate.
@@ -355,8 +377,14 @@ pub fn cfg_predicate_tri(
     range: Range<usize>,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Tri,
 ) -> Result<Tri, CfgPredicateError<core::convert::Infallible>> {
-    predicate_in::<Tri, core::convert::Infallible>(tokens, range, TrailingComma::Allow, false,
-        &mut |name, _, value| Ok(atom(name, value)), &mut || {})
+    predicate_in::<Tri, core::convert::Infallible>(
+        tokens,
+        range,
+        TrailingComma::Allow,
+        false,
+        &mut |name, _, value| Ok(atom(name, value)),
+        &mut || {},
+    )
 }
 
 /// THE ONE READING of a cfg predicate (the module doc), folded in `V`.
@@ -370,14 +398,19 @@ fn predicate_in<V: Truth, E>(
 ) -> Result<V, CfgPredicateError<E>> {
     let list = tokens.tokens();
     let Some(selected) = list.get(range.clone()) else {
-        return Err(CfgPredicateError::Malformed { token: u32::try_from(range.end).unwrap_or(u32::MAX) });
+        return Err(CfgPredicateError::Malformed {
+            token: u32::try_from(range.end).unwrap_or(u32::MAX),
+        });
     };
     // Macro-by-example captures (`$s:expr`, `$m:meta`, `$l:literal`) wrap substituted tokens in
     // invisible `Delim::Invisible` groups (e.g. `#[cfg(all(feature = $algo_s))]`); skip them while
     // preserving original token indices for error reporting.
     let mut real = CapVec::<usize>::new();
     for (i, token) in range.clone().zip(selected.iter()) {
-        if !matches!(token.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)) {
+        if !matches!(
+            token.kind,
+            TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
+        ) {
             real.push(i);
         }
     }
@@ -389,7 +422,9 @@ fn predicate_in<V: Truth, E>(
     }
     let raw = |pos: usize| real.get(pos).copied().unwrap_or(range.end);
     let tok = |pos: usize| real.get(pos).and_then(|&i| list.get(i));
-    let malformed = |pos: usize| CfgPredicateError::Malformed { token: u32::try_from(raw(pos)).unwrap_or(u32::MAX) };
+    let malformed = |pos: usize| CfgPredicateError::Malformed {
+        token: u32::try_from(raw(pos)).unwrap_or(u32::MAX),
+    };
     let mut stack = CapVec::<Open<V>>::new();
     let mut value_buf = Buf::new();
     let mut name_buf = Buf::new();
@@ -413,7 +448,12 @@ fn predicate_in<V: Truth, E>(
             }
             (Some(op), Some(TokenKind::Open(Delim::Paren))) => {
                 let acc = V::of(op == Op::All);
-                stack.push(Open { op, acc, count: 0, at: u32::try_from(raw(pos)).unwrap_or(u32::MAX) });
+                stack.push(Open {
+                    op,
+                    acc,
+                    count: 0,
+                    at: u32::try_from(raw(pos)).unwrap_or(u32::MAX),
+                });
                 pos += 2;
                 // An empty group closes at once.
                 if matches!(tok(pos).map(|t| t.kind), Some(TokenKind::Close(Delim::Paren))) {
@@ -425,13 +465,17 @@ fn predicate_in<V: Truth, E>(
             (None, Some(TokenKind::Open(Delim::Paren))) if name == "version" => {
                 let start_token = u32::try_from(raw(pos)).unwrap_or(u32::MAX);
                 let lit = tok(pos + 2).ok_or(malformed(pos + 2))?;
-                let TokenKind::Literal { kind, suffix_len: 0, .. } = lit.kind else { return Err(malformed(pos + 2)) };
+                let TokenKind::Literal { kind, suffix_len: 0, .. } = lit.kind else {
+                    return Err(malformed(pos + 2));
+                };
                 let holds = eval_version(kind, tokens.text_of(lit)).ok_or(malformed(pos + 2))?;
                 pos += 3;
                 if matches!(tok(pos).map(|t| t.kind), Some(TokenKind::Punct { char: ',', .. })) {
                     pos += 1;
                 }
-                let Some(TokenKind::Close(Delim::Paren)) = tok(pos).map(|t| t.kind) else { return Err(malformed(pos)) };
+                let Some(TokenKind::Close(Delim::Paren)) = tok(pos).map(|t| t.kind) else {
+                    return Err(malformed(pos));
+                };
                 pos += 1;
                 on_cfg_version();
                 if !cfg_version {
@@ -442,14 +486,29 @@ fn predicate_in<V: Truth, E>(
             (None, Some(TokenKind::Open(Delim::Paren))) => return Err(malformed(pos)),
             (_, Some(TokenKind::Punct { char: '=', .. })) => {
                 let lit = tok(pos + 2).ok_or(malformed(pos + 2))?;
-                let TokenKind::Literal { kind, suffix_len, .. } = lit.kind else { return Err(malformed(pos + 2)) };
+                let TokenKind::Literal { kind, suffix_len, .. } = lit.kind else {
+                    return Err(malformed(pos + 2));
+                };
                 value_buf.clear();
-                string_value(kind, tokens.text_of(lit), suffix_len, &mut value_buf).map_err(|_| malformed(pos + 2))?;
+                string_value(kind, tokens.text_of(lit), suffix_len, &mut value_buf)
+                    .map_err(|_| malformed(pos + 2))?;
                 pos += 3;
-                Some(atom(name, spelling, Some(value_buf.as_str())).map_err(CfgPredicateError::Atom)?)
+                Some(
+                    atom(name, spelling, Some(value_buf.as_str()))
+                        .map_err(CfgPredicateError::Atom)?,
+                )
             }
-            (_, None | Some(TokenKind::Open(Delim::Brace | Delim::Bracket | Delim::Invisible)
-                | TokenKind::Close(_) | TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Punct { .. })) => {
+            (
+                _,
+                None
+                | Some(
+                    TokenKind::Open(Delim::Brace | Delim::Bracket | Delim::Invisible)
+                    | TokenKind::Close(_)
+                    | TokenKind::Ident { .. }
+                    | TokenKind::Literal { .. }
+                    | TokenKind::Punct { .. },
+                ),
+            ) => {
                 pos += 1;
                 Some(atom(name, spelling, None).map_err(CfgPredicateError::Atom)?)
             }
@@ -460,9 +519,13 @@ fn predicate_in<V: Truth, E>(
                 // Only one trailing comma may follow the whole predicate.
                 return match (value, tok(pos)) {
                     (Some(v), None) => Ok(v),
-                    (Some(v), Some(token)) if trailing == TrailingComma::Allow
-                        && matches!(token.kind, TokenKind::Punct { char: ',', .. })
-                        && tok(pos + 1).is_none() => Ok(v),
+                    (Some(v), Some(token))
+                        if trailing == TrailingComma::Allow
+                            && matches!(token.kind, TokenKind::Punct { char: ',', .. })
+                            && tok(pos + 1).is_none() =>
+                    {
+                        Ok(v)
+                    }
                     (None, _) | (Some(_), Some(_)) => Err(malformed(pos)),
                 };
             };
@@ -482,19 +545,28 @@ fn predicate_in<V: Truth, E>(
                     // astlog-ignore: expand-hand-extent (the separator after a predicate this fold read whole; the cfg grammar holds no generics)
                     Some(TokenKind::Punct { char: ',', .. }) => {
                         pos += 1;
-                        if !matches!(tok(pos).map(|t| t.kind), Some(TokenKind::Close(Delim::Paren))) {
+                        if !matches!(tok(pos).map(|t| t.kind), Some(TokenKind::Close(Delim::Paren)))
+                        {
                             break;
                         }
                     }
                     Some(TokenKind::Close(Delim::Paren)) => {}
-                    None | Some(TokenKind::Open(_) | TokenKind::Close(Delim::Brace | Delim::Bracket | Delim::Invisible)
-                        | TokenKind::Ident { .. } | TokenKind::Literal { .. } | TokenKind::Punct { .. }) => {
+                    None
+                    | Some(
+                        TokenKind::Open(_)
+                        | TokenKind::Close(Delim::Brace | Delim::Bracket | Delim::Invisible)
+                        | TokenKind::Ident { .. }
+                        | TokenKind::Literal { .. }
+                        | TokenKind::Punct { .. },
+                    ) => {
                         return Err(malformed(pos));
                     }
                 }
             }
             // At the group's `)`.
-            let Some(TokenKind::Close(Delim::Paren)) = tok(pos).map(|t| t.kind) else { return Err(malformed(pos)) };
+            let Some(TokenKind::Close(Delim::Paren)) = tok(pos).map(|t| t.kind) else {
+                return Err(malformed(pos));
+            };
             let done = stack.pop().ok_or(malformed(pos))?;
             if done.op == Op::Not && done.count != 1 {
                 return Err(CfgPredicateError::NotTakesOne { token: done.at });
@@ -521,14 +593,14 @@ pub enum CfgAttrError<E> {
 /// `attr`: none when `pred` is false. A `cfg_attr(..)` among them is applied in its place, as
 /// the Reference's "Conditional compilation" chapter orders it (a stack of the metas left, no
 /// recursion). An empty meta between commas is skipped, as a trailing comma is.
-pub fn cfg_attr_metas< E>(
+pub fn cfg_attr_metas<E>(
     attr: &TokenStream,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
 ) -> Result<GuardedVec<Range<u32>>, CfgAttrError<E>> {
     cfg_attr_ranges(attr, false, atom).map(GuardedVec::new)
 }
 
-pub(crate) fn cfg_attr_ranges< E>(
+pub(crate) fn cfg_attr_ranges<E>(
     attr: &TokenStream,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
@@ -539,7 +611,7 @@ pub(crate) fn cfg_attr_ranges< E>(
 }
 
 /// Like [`cfg_attr_metas`], allowing RFC 2523 `version(..)` when `cfg_version` is true.
-pub fn cfg_attr_metas_with_version< E>(
+pub fn cfg_attr_metas_with_version<E>(
     attr: &TokenStream,
     cfg_version: bool,
     atom: &mut dyn FnMut(&str, Option<&str>) -> Result<bool, E>,
@@ -564,10 +636,13 @@ fn cfg_attr_metas_in<E>(
     // a fresh delimiter stack for every suffix.
     let mut close = CapVec::from_iter(core::iter::repeat_n(u32::MAX, list.len()));
     let mut invalid_open = false;
-    if attr.check_groups(|open, end| match close.get_mut(wide(open)) {
-        Some(slot) => *slot = end,
-        None => invalid_open = true,
-    }).is_some() || invalid_open
+    if attr
+        .check_groups(|open, end| match close.get_mut(wide(open)) {
+            Some(slot) => *slot = end,
+            None => invalid_open = true,
+        })
+        .is_some()
+        || invalid_open
         || close.get(1).copied() != Some(index(list.len() - 1))
     {
         return Err(CfgAttrError::NotCfgAttr);
@@ -575,7 +650,8 @@ fn cfg_attr_metas_in<E>(
     // `name(..)` at `m`: the range inside its parentheses when `name` is `cfg_attr`.
     let cfg_attr_inside = |m: &Range<usize>| -> Option<Range<usize>> {
         let mut r = m.clone();
-        while r.len() >= 2 && list.get(r.start)?.kind == TokenKind::Open(Delim::Invisible)
+        while r.len() >= 2
+            && list.get(r.start)?.kind == TokenKind::Open(Delim::Invisible)
             && *close.get(r.start)? == index(r.end - 1)
         {
             r.start += 1;
@@ -584,9 +660,12 @@ fn cfg_attr_metas_in<E>(
         if r.len() < 3 {
             return None;
         }
-        let is_name = matches!(list.get(r.start).map(|t| t.kind), Some(TokenKind::Ident { .. })) && attr.text_at(r.start) == "cfg_attr";
-        let is_paren = matches!(list.get(r.start + 1).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren)));
-        (is_name && is_paren && *close.get(r.start + 1)? == index(r.end - 1)).then(|| r.start + 2..r.end - 1)
+        let is_name = matches!(list.get(r.start).map(|t| t.kind), Some(TokenKind::Ident { .. }))
+            && attr.text_at(r.start) == "cfg_attr";
+        let is_paren =
+            matches!(list.get(r.start + 1).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren)));
+        (is_name && is_paren && *close.get(r.start + 1)? == index(r.end - 1))
+            .then(|| r.start + 2..r.end - 1)
     };
     let whole = 2..list.len() - 1;
     if cfg_attr_inside(&whole).is_none() {
@@ -625,7 +704,9 @@ fn cfg_attr_metas_in<E>(
         if predicate.is_empty() {
             return Err(CfgAttrError::NoPredicate { token: index(meta.start) });
         }
-        if cfg_predicate_at_with_version(attr, predicate.clone(), cfg_version, atom).map_err(CfgAttrError::Predicate)? {
+        if cfg_predicate_at_with_version(attr, predicate.clone(), cfg_version, atom)
+            .map_err(CfgAttrError::Predicate)?
+        {
             left.extend(rest.iter().rev().filter(|p| !p.is_empty()).cloned());
         }
     }

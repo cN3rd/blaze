@@ -22,11 +22,11 @@
 use std::vec;
 
 use blaze_typeck::fixture::{Bb, Fx};
-use blaze_typeck::{ExprId, ItemKey, LangItem, Mutbl, Name, PTy};
 use blaze_typeck::regions::Region;
+use blaze_typeck::{ExprId, ItemKey, LangItem, Mutbl, Name, PTy};
 
-use crate::lower::{AdtFacts, CalleeFacts, Facts, Need, Plant, Requirement};
 use super::region_fixture::{Decls, FnHead, P0, P1, findings};
+use crate::lower::{AdtFacts, CalleeFacts, Facts, Need, Plant, Requirement};
 
 struct ClosureFacts(ExprId, &'static [Requirement]);
 
@@ -43,7 +43,10 @@ impl Facts for ClosureFacts {
     fn adt_variances(&self, _: blaze_typeck::ItemKey) -> Option<&[crate::lower::Variance]> {
         None
     }
-    fn implied_bounds(&self) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])>
+    {
         None
     }
     fn constant_initializer(&self) -> bool {
@@ -85,17 +88,35 @@ impl Facts for ClosureFacts {
     fn field_param(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<u32> {
         None
     }
-    fn field_lead(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<crate::lower::FieldLead> {
+    fn field_lead(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<crate::lower::FieldLead> {
         None
     }
-    fn field_regions(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<&[crate::lower::FieldRegion]> {
+    fn field_regions(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<&[crate::lower::FieldRegion]> {
         None
     }
     fn copy_args(&self, _: blaze_typeck::ItemKey) -> Option<&[bool]> {
         None
     }
     fn adt(&self, _: ItemKey) -> Option<AdtFacts> {
-        Some(AdtFacts { copy: false, drop_impl: false, needs_drop: true, lifetimes: 0, union: false, is_enum: false, is_box: false })
+        Some(AdtFacts {
+            copy: false,
+            drop_impl: false,
+            needs_drop: true,
+            lifetimes: 0,
+            union: false,
+            is_enum: false,
+            is_box: false,
+        })
     }
     fn drop_args(&self, _: ItemKey) -> Option<&[bool]> {
         Some(&[])
@@ -161,12 +182,33 @@ const A_STATIC: [Requirement; 1] = [Requirement { from: Need::Capture(0), into: 
 fn a_closure_requirement_is_the_owners_finding_at_the_closure() {
     let (fx, rs, unit, two, f) = world();
     // `fn two(_: &S, _: &S)`: two elided input lifetimes `P0`, `P1`, both late-bound.
-    let two_head = FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: unit, slots: &[P0, P1] };
+    let two_head = FnHead {
+        lifetimes: 2,
+        late: &[0, 1],
+        outlives: &[],
+        inputs: &[rs, rs],
+        output: unit,
+        slots: &[P0, P1],
+    };
     // `fn f<'a, 'b>(a: &'a S, b: &'b S)`: `'a` is `P0`, `'b` `P1`, both late-bound (in the
     // inputs, named by no bound): `[P0, P1]`.
-    let unstated = FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: unit, slots: &[P0, P1] };
+    let unstated = FnHead {
+        lifetimes: 2,
+        late: &[0, 1],
+        outlives: &[],
+        inputs: &[rs, rs],
+        output: unit,
+        slots: &[P0, P1],
+    };
     // `fn f<'b>(a: &'static S, b: &'b S)`: `'b` is `P0`, late-bound: `[Static, P0]`.
-    let stated_head = FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rs, rs], output: unit, slots: &[Region::Static, P0] };
+    let stated_head = FnHead {
+        lifetimes: 1,
+        late: &[0],
+        outlives: &[],
+        inputs: &[rs, rs],
+        output: unit,
+        slots: &[Region::Static, P0],
+    };
     for (_text, head, stated) in [
         ("fn f<'a, 'b>(a: &'a S, b: &'b S) { let c = || two(a, b); c(); }", unstated, false),
         ("fn f<'b>(a: &'static S, b: &'b S) { let c = || two(a, b); c(); }", stated_head, true),
@@ -196,7 +238,10 @@ fn a_closure_requirement_is_the_owners_finding_at_the_closure() {
         }
         let range = crate::lower::range_of(&b.view(f, root), cl);
         let at = std::format!("span: Span {{ lo: {}, hi: {} }}", range.start, range.end);
-        assert!(got.iter().any(|l| l.starts_with("borrow UnprovenOutlives") && l.contains(&at)), "{got:?}; the closure at {at}");
+        assert!(
+            got.iter().any(|l| l.starts_with("borrow UnprovenOutlives") && l.contains(&at)),
+            "{got:?}; the closure at {at}"
+        );
         let planted = findings(&fx, &b, f, root, &facts, &heads, Plant::NoRequirements);
         std::println!("requirement unstated, planted NoRequirements: {planted:?}");
         assert!(planted.as_ref().is_ok_and(|p| p.is_empty()), "{planted:?}");
@@ -224,14 +269,26 @@ fn repeated_calls_can_shorten_independent_references() {
     }
     let root = b.block(&stmts, None);
     let mut heads = Decls::new();
-    heads.func(owner, FnHead {
-        lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rs, rs], output: unit, slots: &[P0, P1],
-    });
+    heads.func(
+        owner,
+        FnHead {
+            lifetimes: 2,
+            late: &[0, 1],
+            outlives: &[],
+            inputs: &[rs, rs],
+            output: unit,
+            slots: &[P0, P1],
+        },
+    );
     const ID: [Requirement; 1] = [Requirement { from: Need::Sig(0), into: Need::Sig(1) }];
     let facts = ClosureFacts(closure, &ID);
-    let got = crate::must_ok(findings(&fx, &b, owner, root, &facts, &heads, Plant::None), "direct calls");
+    let got =
+        crate::must_ok(findings(&fx, &b, owner, root, &facts, &heads, Plant::None), "direct calls");
     assert!(got.is_empty(), "{got:?}");
-    let invariant = crate::must_ok(findings(&fx, &b, owner, root, &facts, &heads, Plant::NoVariance), "control");
+    let invariant = crate::must_ok(
+        findings(&fx, &b, owner, root, &facts, &heads, Plant::NoVariance),
+        "control",
+    );
     assert!(invariant.iter().any(|line| line.contains("UnprovenOutlives")), "{invariant:?}");
 }
 
@@ -239,8 +296,8 @@ fn repeated_calls_can_shorten_independent_references() {
 /// trait has no arguments. An unmet signature requirement must still stop erasure.
 #[test]
 fn only_signature_requirements_force_an_impl_proof_for_wrapped_closures() {
+    use super::region_fixture::checked;
     use crate::lower::{Form, Lower, one_call::Production};
-    use super::region_fixture::{checked};
     use blaze_typeck::PNode;
 
     let (fx, _, _, _, owner) = world();

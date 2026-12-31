@@ -22,11 +22,11 @@
 
 use core::hash::Hash;
 
-use hashbrown::HashMap as Map;
 use blaze_ids::{ContentId, Hasher};
-use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{ItemKey, ReadList};
+use hashbrown::HashMap as Map;
+use std::vec::Vec as CapVec;
 
 use super::body::Body;
 use super::check::{BodyScope, CheckFail, Records};
@@ -79,7 +79,7 @@ fn digest_rows(list: &ReadList, mut keep: Option<&mut CapVec<KeptRow>>) -> Reads
         h.part(&bytes);
         h.update(&answer.to_le_bytes());
         if let Some(keep) = keep.as_deref_mut() {
-            { 
+            {
                 keep.push(KeptRow { question: question_print(&bytes), answer: *answer });
             }
         }
@@ -151,10 +151,29 @@ pub(crate) const MOST_DIFF_ROWS: usize = 4;
 pub(super) fn question_item(q: &tc::Question) -> Option<ItemKey> {
     use tc::Question as Q;
     match *q {
-        Q::FnSig(k) | Q::Predicates(k) | Q::Adt(k) | Q::ImplsOf(k, _) | Q::ImplHeader(k) | Q::AssocItem(k, _) | Q::Const(k) | Q::Opaque(k) | Q::Attrs(k) | Q::TraitDef(k) | Q::AssocParent(k) => Some(k),
-        Q::ConstHolds(k, _) | Q::ConstParams(k) | Q::Closure(k, _) | Q::Coroutine(k, _)
-        | Q::AssocGenerics(k, _) | Q::TypeAlias(k) | Q::FieldDefaults(k) | Q::MemberVisible(k, _)
-        | Q::MemberUnstable(k, _) | Q::AdtHeader(k) | Q::ConstCall(k) | Q::SameCrate(k) => Some(k),
+        Q::FnSig(k)
+        | Q::Predicates(k)
+        | Q::Adt(k)
+        | Q::ImplsOf(k, _)
+        | Q::ImplHeader(k)
+        | Q::AssocItem(k, _)
+        | Q::Const(k)
+        | Q::Opaque(k)
+        | Q::Attrs(k)
+        | Q::TraitDef(k)
+        | Q::AssocParent(k) => Some(k),
+        Q::ConstHolds(k, _)
+        | Q::ConstParams(k)
+        | Q::Closure(k, _)
+        | Q::Coroutine(k, _)
+        | Q::AssocGenerics(k, _)
+        | Q::TypeAlias(k)
+        | Q::FieldDefaults(k)
+        | Q::MemberVisible(k, _)
+        | Q::MemberUnstable(k, _)
+        | Q::AdtHeader(k)
+        | Q::ConstCall(k)
+        | Q::SameCrate(k) => Some(k),
         Q::Inherent(tc::Shape::Adt(k), _) => Some(k),
         Q::Inherent(..) | Q::TraitsInScope(_) | Q::Path(..) | Q::Lang(_) | Q::LangPath(_) => None,
     }
@@ -183,7 +202,11 @@ impl core::fmt::Display for ReadsDiff {
         if !self.first_kept {
             return write!(f, "; the first list was longer than {MOST_KEPT_ROWS} rows, not kept");
         }
-        write!(f, "; {} second-check rows differ, {} first-check questions not asked again", self.second_differ, self.first_only)?;
+        write!(
+            f,
+            "; {} second-check rows differ, {} first-check questions not asked again",
+            self.second_differ, self.first_only
+        )?;
         for (at, (q, now, then)) in self.second_only.iter().enumerate() {
             match then {
                 Some(then) => write!(f, "; {q:?} answered {then:#018x} first, {now:#018x} second")?,
@@ -207,7 +230,10 @@ pub struct Digests {
 
 impl Digests {
     pub(crate) fn new() -> Digests {
-        Digests { by_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), rows: CapVec::new() }
+        Digests {
+            by_owner: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            rows: CapVec::new(),
+        }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -231,19 +257,40 @@ impl Digests {
         let filed = if count <= MOST_KEPT_ROWS {
             let start = self.rows.len();
             let digest = digest_rows(list, Some(&mut self.rows));
-            FiledReads { digest, count: u32::try_from(count).unwrap_or(u32::MAX), kept: Some((start, self.rows.len())) }
+            FiledReads {
+                digest,
+                count: u32::try_from(count).unwrap_or(u32::MAX),
+                kept: Some((start, self.rows.len())),
+            }
         } else {
-            FiledReads { digest: ReadsDigest::of(list), count: u32::try_from(count).unwrap_or(u32::MAX), kept: None }
+            FiledReads {
+                digest: ReadsDigest::of(list),
+                count: u32::try_from(count).unwrap_or(u32::MAX),
+                kept: None,
+            }
         };
-        { self.by_owner.insert(owner, filed); }
+        {
+            self.by_owner.insert(owner, filed);
+        }
         Ok(())
     }
 
     /// How `list` differs from the first check's rows `had`.
     fn diff(&self, had: FiledReads, list: &ReadList) -> ReadsDiff {
         let questions = list.questions();
-        let mut diff = ReadsDiff { first_rows: had.count, second_rows: u32::try_from(questions.len()).unwrap_or(u32::MAX), first_kept: false, second_only: Vec::new(), second_differ: 0, first_only: 0, shown: Vec::new() };
-        let Some(first) = had.kept.and_then(|(start, end)| self.rows.as_slice().get(start..end)) else { return diff };
+        let mut diff = ReadsDiff {
+            first_rows: had.count,
+            second_rows: u32::try_from(questions.len()).unwrap_or(u32::MAX),
+            first_kept: false,
+            second_only: Vec::new(),
+            second_differ: 0,
+            first_only: 0,
+            shown: Vec::new(),
+        };
+        let Some(first) = had.kept.and_then(|(start, end)| self.rows.as_slice().get(start..end))
+        else {
+            return diff;
+        };
         diff.first_kept = true;
         let mut now = Vec::with_capacity(questions.len());
         let _ = digest_rows(list, Some(&mut now));
@@ -257,7 +304,10 @@ impl Digests {
                 diff.second_only.push((question, row.answer, then.map(|t| t.answer)));
             }
         }
-        diff.first_only = u32::try_from(first.iter().filter(|t| !now.iter().any(|r| r.question == t.question)).count()).unwrap_or(u32::MAX);
+        diff.first_only = u32::try_from(
+            first.iter().filter(|t| !now.iter().any(|r| r.question == t.question)).count(),
+        )
+        .unwrap_or(u32::MAX);
         diff
     }
 
@@ -342,14 +392,44 @@ fn provisional_pending_assoc_cycle(
             tc::Expr::Repeat { len, .. } => work.push(len),
             tc::Expr::Closure { ret: Some(ty), .. } => work.push(ty),
             tc::Expr::Closure { ret: None, .. }
-            | tc::Expr::Missing | tc::Expr::Lit(..) | tc::Expr::Local(..) | tc::Expr::Path(..) | tc::Expr::Paren(..) | tc::Expr::Block { .. }
-            | tc::Expr::If { .. } | tc::Expr::Let { .. } | tc::Expr::Match { .. } | tc::Expr::Loop { .. } | tc::Expr::Break { .. }
-            | tc::Expr::Continue { .. } | tc::Expr::Return { .. } | tc::Expr::Become { .. } | tc::Expr::Call { .. } | tc::Expr::MethodCall { .. }
-            | tc::Expr::Field { .. } | tc::Expr::TupleField { .. } | tc::Expr::Unary { .. } | tc::Expr::Binary { .. } | tc::Expr::Assign { .. }
-            | tc::Expr::AssignOp { .. } | tc::Expr::Ref { .. } | tc::Expr::Tuple { .. } | tc::Expr::Array { .. } | tc::Expr::Struct { .. }
-            | tc::Expr::Record { .. } | tc::Expr::Index { .. } | tc::Expr::FormatArgs { .. } | tc::Expr::Await(..) | tc::Expr::Do(..)
-            | tc::Expr::Defer(..) | tc::Expr::AsyncBlock { .. } | tc::Expr::Underscore | tc::Expr::RawRef { .. } | tc::Expr::OutRef { .. }
-            | tc::Expr::ConstBlock { .. } | tc::Expr::Asm { .. } => {}
+            | tc::Expr::Missing
+            | tc::Expr::Lit(..)
+            | tc::Expr::Local(..)
+            | tc::Expr::Path(..)
+            | tc::Expr::Paren(..)
+            | tc::Expr::Block { .. }
+            | tc::Expr::If { .. }
+            | tc::Expr::Let { .. }
+            | tc::Expr::Match { .. }
+            | tc::Expr::Loop { .. }
+            | tc::Expr::Break { .. }
+            | tc::Expr::Continue { .. }
+            | tc::Expr::Return { .. }
+            | tc::Expr::Become { .. }
+            | tc::Expr::Call { .. }
+            | tc::Expr::MethodCall { .. }
+            | tc::Expr::Field { .. }
+            | tc::Expr::TupleField { .. }
+            | tc::Expr::Unary { .. }
+            | tc::Expr::Binary { .. }
+            | tc::Expr::Assign { .. }
+            | tc::Expr::AssignOp { .. }
+            | tc::Expr::Ref { .. }
+            | tc::Expr::Tuple { .. }
+            | tc::Expr::Array { .. }
+            | tc::Expr::Struct { .. }
+            | tc::Expr::Record { .. }
+            | tc::Expr::Index { .. }
+            | tc::Expr::FormatArgs { .. }
+            | tc::Expr::Await(..)
+            | tc::Expr::Do(..)
+            | tc::Expr::Defer(..)
+            | tc::Expr::AsyncBlock { .. }
+            | tc::Expr::Underscore
+            | tc::Expr::RawRef { .. }
+            | tc::Expr::OutRef { .. }
+            | tc::Expr::ConstBlock { .. }
+            | tc::Expr::Asm { .. } => {}
         }
     }
     for s in body.typeck.stmts.iter() {
@@ -405,7 +485,11 @@ fn provisional_pending_assoc_cycle(
                     work.extend_from_slice(list);
                 }
             }
-            tc::PNode::Ref(_, p) | tc::PNode::OutRef(p) | tc::PNode::Ptr(_, p) | tc::PNode::Slice(p) | tc::PNode::ConstValue { ty: p, .. } => work.push(p),
+            tc::PNode::Ref(_, p)
+            | tc::PNode::OutRef(p)
+            | tc::PNode::Ptr(_, p)
+            | tc::PNode::Slice(p)
+            | tc::PNode::ConstValue { ty: p, .. } => work.push(p),
             tc::PNode::Array(e, n) => {
                 work.push(e);
                 work.push(n);
@@ -462,16 +546,19 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     // each async block's exact witness interior (stalled_goals.rs, borrows.rs `witness_and_decide`),
     // matching `ProjectWorld::check` and `ProjectWorld::check_borrows`. `check_counted` has no
     // deferring entry and keeps `Stalls::Gap`.
-    let stalls = if count.is_none() { super::stalled_goals::Stalls::Decide } else { super::stalled_goals::Stalls::Gap };
-    let (mut done, report) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, root_keys)?;
+    let stalls = if count.is_none() {
+        super::stalled_goals::Stalls::Decide
+    } else {
+        super::stalled_goals::Stalls::Gap
+    };
+    let (mut done, report) =
+        super::check::check_rounds_as(r, body, scope, count, asked, stalls, root_keys)?;
     let owner = body.typeck.owner;
     let mut used_provisional = false;
     if !r.store.provisional_used.borrow().is_empty() {
         used_provisional = true;
         let used = r.store.provisional_used.borrow();
-        let cycle = {
-            provisional_pending_assoc_cycle(r.store, body, &done, &used)
-        };
+        let cycle = { provisional_pending_assoc_cycle(r.store, body, &done, &used) };
         drop(used);
         r.store.provisional_used.borrow_mut().clear();
         if let Some(waiting) = cycle {
@@ -482,14 +569,26 @@ pub(crate) fn check_body_keyed<'n, S: NamesSource<'n>>(
     super::opaque_auto::file(r, body, &done)?;
     if !done.stalled.is_empty() {
         let mut decision_reads = CapVec::new();
-        let at = body.typeck.expr_ranges.get(body.typeck.root.ix()).copied().unwrap_or(tc::Range { start: 0, end: 0 });
+        let at = body
+            .typeck
+            .expr_ranges
+            .get(body.typeck.root.ix())
+            .copied()
+            .unwrap_or(tc::Range { start: 0, end: 0 });
         match super::borrows::witness_and_decide(r, body, &done, &mut decision_reads) {
             super::stalled_goals::Decision::Nothing | super::stalled_goals::Decision::Proved => {
                 done.stalled.clear();
             }
             super::stalled_goals::Decision::Findings(found) => {
-                let diags = found.into_iter()
-                    .map(|d| (tc::DiagCode::Unsatisfied, tc::Range { start: d.start, end: d.end }, d.text.as_str().into()))
+                let diags = found
+                    .into_iter()
+                    .map(|d| {
+                        (
+                            tc::DiagCode::Unsatisfied,
+                            tc::Range { start: d.start, end: d.end },
+                            d.text.as_str().into(),
+                        )
+                    })
                     .collect();
                 return Err(super::check::said(r, owner, diags));
             }
@@ -573,7 +672,8 @@ pub(super) fn check_body_filed_with_report<'n, S: NamesSource<'n>>(
     asked: Option<&mut super::reads::Asked>,
     stalls: super::stalled_goals::Stalls,
 ) -> Result<(tc::Checked<'static>, Filed, super::check::CallReport), CheckFail> {
-    let (mut done, report) = super::check::check_rounds_as(r, body, scope, count, asked, stalls, None)?;
+    let (mut done, report) =
+        super::check::check_rounds_as(r, body, scope, count, asked, stalls, None)?;
     // Runtime closures and opaque types use the same projected ordinals.
     super::opaque_auto::file(r, body, &done)?;
     let filed = Filed::new(done.file_out());
@@ -599,17 +699,32 @@ mod tests {
     #[test]
     fn reads_differ_names_the_rows() {
         let owner = ItemKey(7);
-        let (sig, sized, copy) = (Question::FnSig(ItemKey(9)), Question::Lang(LangItem::Sized), Question::Lang(LangItem::Copy));
+        let (sig, sized, copy) = (
+            Question::FnSig(ItemKey(9)),
+            Question::Lang(LangItem::Sized),
+            Question::Lang(LangItem::Copy),
+        );
         let mut digests = Digests::new();
         crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)])), "first filing");
-        crate::must_ok(digests.file(owner, &list(&[(sig, 1), (sized, 2)])), "the same list again is the same digest");
+        crate::must_ok(
+            digests.file(owner, &list(&[(sig, 1), (sized, 2)])),
+            "the same list again is the same digest",
+        );
         let mut rows = [(sig, 1), (sized, 3), (copy, 4)];
         rows.sort_unstable();
-        let Err(CheckFail::ReadsDiffer { diff, .. }) = digests.file(owner, &list(&rows)) else { panic!("another list under one owner was filed") };
-        assert_eq!((diff.first_rows, diff.second_rows, diff.second_differ, diff.first_only), (2, 3, 2, 0));
+        let Err(CheckFail::ReadsDiffer { diff, .. }) = digests.file(owner, &list(&rows)) else {
+            panic!("another list under one owner was filed")
+        };
+        assert_eq!(
+            (diff.first_rows, diff.second_rows, diff.second_differ, diff.first_only),
+            (2, 3, 2, 0)
+        );
         assert!(diff.second_only.contains(&(sized, 3, Some(2))), "{diff}");
         assert!(diff.second_only.contains(&(copy, 4, None)), "{diff}");
         let shown = format!("{diff}");
-        assert!(shown.contains("answered 0x0000000000000002 first, 0x0000000000000003 second"), "{shown}");
+        assert!(
+            shown.contains("answered 0x0000000000000002 first, 0x0000000000000003 second"),
+            "{shown}"
+        );
     }
 }

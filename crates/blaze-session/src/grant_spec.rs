@@ -20,9 +20,9 @@
 
 use core::fmt::{self, Write as _};
 
+use arrayvec::ArrayString;
 use indexmap::IndexSet as OrderSet;
 use std::string::String;
-use arrayvec::ArrayString;
 
 /// Shared capability-grants wire grammar from the tracked std overlay, also used by std.
 #[path = "../../../toolchain/library-overlay/std/src/sys/provider/grants_wire.rs"]
@@ -105,43 +105,21 @@ pub enum GrantSpecError {
     /// `--grants` argument did not match `{...}`, `@path.json`, or `@-`.
     BadGrantsInput { got: ArrayString<64> },
     /// Malformed RFC 8259 JSON at 0-based byte `offset` (1-based `line` and `column`).
-    JsonSyntax {
-        offset: usize,
-        line: usize,
-        column: usize,
-        detail: &'static str,
-    },
+    JsonSyntax { offset: usize, line: usize, column: usize, detail: &'static str },
     /// Unknown key inside the top-level grants object or a nested object (such as `"fs"`).
-    UnknownField {
-        container: &'static str,
-        field: ArrayString<64>,
-    },
+    UnknownField { container: &'static str, field: ArrayString<64> },
     /// Duplicate key within the same JSON object.
-    DuplicateField {
-        container: &'static str,
-        field: &'static str,
-    },
+    DuplicateField { container: &'static str, field: &'static str },
     /// A JSON field received a valid JSON value of the wrong type.
-    WrongType {
-        field: &'static str,
-        expected: &'static str,
-        found: &'static str,
-    },
+    WrongType { field: &'static str, expected: &'static str, found: &'static str },
     /// A grant value failed semantic validation or wire-safety checks (empty, comma, control byte, etc.).
-    InvalidValue {
-        field: &'static str,
-        reason: &'static str,
-        got: ArrayString<64>,
-    },
+    InvalidValue { field: &'static str, reason: &'static str, got: ArrayString<64> },
     /// Unknown `--grant` shorthand token.
     UnknownShorthand { got: ArrayString<64> },
     /// Input exceeded a static bound (`MAX_SPEC_BYTES`, `MAX_STRING_BYTES`, `MAX_ARRAY_ITEMS`, `MAX_JSON_DEPTH`).
     LimitExceeded { what: &'static str, limit: usize },
     /// Reading a `@path` file or `@-` stdin failed or produced non-UTF-8 bytes.
-    Io {
-        source: ArrayString<48>,
-        detail: ArrayString<64>,
-    },
+    Io { source: ArrayString<48>, detail: ArrayString<64> },
     /// The caller's allocator refused an allocation.
     Alloc,
 }
@@ -153,12 +131,7 @@ impl fmt::Display for GrantSpecError {
                 f,
                 "invalid `--grants` input {got:?}: pass inline JSON `{{...}}`, a file `@path.json`, or `@-` for stdin"
             ),
-            GrantSpecError::JsonSyntax {
-                offset,
-                line,
-                column,
-                detail,
-            } => write!(
+            GrantSpecError::JsonSyntax { offset, line, column, detail } => write!(
                 f,
                 "invalid grants JSON at line {line}, column {column} (byte {offset}): {detail}"
             ),
@@ -168,18 +141,13 @@ impl fmt::Display for GrantSpecError {
             GrantSpecError::DuplicateField { container, field } => {
                 write!(f, "duplicate grants field {field:?} in `{container}`")
             }
-            GrantSpecError::WrongType {
-                field,
-                expected,
-                found,
-            } => write!(
+            GrantSpecError::WrongType { field, expected, found } => write!(
                 f,
                 "wrong type for grants field `{field}`: expected {expected}, found {found}"
             ),
-            GrantSpecError::InvalidValue { field, reason, got } => write!(
-                f,
-                "invalid value for grants field `{field}` ({got:?}): {reason}"
-            ),
+            GrantSpecError::InvalidValue { field, reason, got } => {
+                write!(f, "invalid value for grants field `{field}` ({got:?}): {reason}")
+            }
             GrantSpecError::UnknownShorthand { got } => write!(
                 f,
                 "unknown `--grant` shorthand {got:?}: expected one of `all`, `fs`, `fs=ro[:<path>]`, `fs=rw[:<path>]`, `fs=<path>`, `fs-read[=<path>]`, `fs-write[=<path>]`, `net[=<host>[:<port>]]`, `env[=<KEY|PREFIX*>]`, `env-write`, `proc[=<prog>]`, `time[=<u64>]`"
@@ -249,9 +217,7 @@ pub(crate) fn classify_grants_input(raw: &str) -> Result<GrantsInput<'_>, GrantS
     if let Some(path) = trimmed.strip_prefix('@').filter(|path| !path.is_empty()) {
         return Ok(GrantsInput::FilePath(path));
     }
-    Err(GrantSpecError::BadGrantsInput {
-        got: trunc_fixed(raw),
-    })
+    Err(GrantSpecError::BadGrantsInput { got: trunc_fixed(raw) })
 }
 
 /// Parses a strict RFC 8259 JSON grants specification.
@@ -268,11 +234,7 @@ pub(crate) fn parse_grants_json(json: &str) -> Result<GrantSpec, GrantSpecError>
         Some(b'{') => parser.parse_root_object()?,
         Some(_) => {
             let found = parser.skip_value(0)?;
-            return Err(GrantSpecError::WrongType {
-                field: "<root>",
-                expected: "object",
-                found,
-            });
+            return Err(GrantSpecError::WrongType { field: "<root>", expected: "object", found });
         }
         None => return Err(parser.syntax("unexpected end of input: expected JSON object")),
     };
@@ -344,9 +306,7 @@ impl GrantSpec {
     /// - `time`, `time=<u64>`
     pub(crate) fn parse_shorthand(&mut self, raw: &str) -> Result<(), GrantSpecError> {
         if raw.is_empty() {
-            return Err(GrantSpecError::UnknownShorthand {
-                got: ArrayString::new(),
-            });
+            return Err(GrantSpecError::UnknownShorthand { got: ArrayString::new() });
         }
         match raw.split_once('=') {
             None => match raw {
@@ -360,9 +320,7 @@ impl GrantSpec {
                 "proc" => self.proc_all = true,
                 "time" => self.time = Some(TimeGrant::Live),
                 _ => {
-                    return Err(GrantSpecError::UnknownShorthand {
-                        got: trunc_fixed(raw),
-                    });
+                    return Err(GrantSpecError::UnknownShorthand { got: trunc_fixed(raw) });
                 }
             },
             Some((kind, arg)) => match kind {
@@ -419,9 +377,7 @@ impl GrantSpec {
                     merge_time(&mut self.time, Some(TimeGrant::Fixed(secs)));
                 }
                 _ => {
-                    return Err(GrantSpecError::UnknownShorthand {
-                        got: trunc_fixed(raw),
-                    });
+                    return Err(GrantSpecError::UnknownShorthand { got: trunc_fixed(raw) });
                 }
             },
         }
@@ -758,9 +714,7 @@ fn parse_net_target_strict(target: &str) -> Result<(&str, Option<u16>), GrantSpe
 
 fn is_valid_host(host: &str) -> bool {
     !host.is_empty()
-        && host.bytes().all(|b| {
-            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'*')
-        })
+        && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'*'))
         && host.bytes().any(|b| b.is_ascii_alphanumeric())
 }
 
@@ -785,7 +739,8 @@ fn parse_port_u16(port_s: &str, full: &str) -> Result<u16, GrantSpecError> {
                 got: trunc_fixed(full),
             });
         }
-        let Some(next) = acc.checked_mul(10).and_then(|v| v.checked_add(u16::from(b - b'0'))) else {
+        let Some(next) = acc.checked_mul(10).and_then(|v| v.checked_add(u16::from(b - b'0')))
+        else {
             return Err(GrantSpecError::InvalidValue {
                 field: "net",
                 reason: "port out of range (must be 0..=65535)",
@@ -814,7 +769,8 @@ fn parse_time_u64(raw: &str) -> Result<u64, GrantSpecError> {
                 got: trunc_fixed(raw),
             });
         }
-        let Some(next) = acc.checked_mul(10).and_then(|v| v.checked_add(u64::from(b - b'0'))) else {
+        let Some(next) = acc.checked_mul(10).and_then(|v| v.checked_add(u64::from(b - b'0')))
+        else {
             return Err(GrantSpecError::InvalidValue {
                 field: "time",
                 reason: "epoch seconds out of range (must be <= i64::MAX)",
@@ -869,10 +825,7 @@ impl GrantList {
             return Ok(());
         }
         if self.len() >= limit {
-            return Err(GrantSpecError::LimitExceeded {
-                what: "grant array items",
-                limit,
-            });
+            return Err(GrantSpecError::LimitExceeded { what: "grant array items", limit });
         }
         self.insert_new(copy_string(value)?)
     }
@@ -933,22 +886,12 @@ impl<'src> JsonParser<'src> {
 
     fn syntax(&self, detail: &'static str) -> GrantSpecError {
         let (line, column) = line_col(self.src, self.pos);
-        GrantSpecError::JsonSyntax {
-            offset: self.pos,
-            line,
-            column,
-            detail,
-        }
+        GrantSpecError::JsonSyntax { offset: self.pos, line, column, detail }
     }
 
     fn syntax_at(&self, offset: usize, detail: &'static str) -> GrantSpecError {
         let (line, column) = line_col(self.src, offset);
-        GrantSpecError::JsonSyntax {
-            offset,
-            line,
-            column,
-            detail,
-        }
+        GrantSpecError::JsonSyntax { offset, line, column, detail }
     }
 
     fn expect_byte(&mut self, expected: u8, detail: &'static str) -> Result<(), GrantSpecError> {
@@ -993,12 +936,9 @@ impl<'src> JsonParser<'src> {
                 }
                 "net" => {
                     mark_seen(&mut seen_mask, 1 << 3, "grants", "net")?;
-                    self.parse_bool_or_string_list(
-                        "net",
-                        &mut spec.net_all,
-                        &mut spec.net,
-                        |s| parse_net_target_strict(s).map(|_| ()),
-                    )?;
+                    self.parse_bool_or_string_list("net", &mut spec.net_all, &mut spec.net, |s| {
+                        parse_net_target_strict(s).map(|_| ())
+                    })?;
                 }
                 "env" => {
                     mark_seen(&mut seen_mask, 1 << 4, "grants", "env")?;
@@ -1183,11 +1123,7 @@ impl<'src> JsonParser<'src> {
                 return Err(self.syntax("unexpected end of input: expected JSON array"));
             }
             let found = self.skip_value(1)?;
-            return Err(GrantSpecError::WrongType {
-                field,
-                expected: "array of strings",
-                found,
-            });
+            return Err(GrantSpecError::WrongType { field, expected: "array of strings", found });
         }
         self.pos += 1;
         self.skip_ws();
@@ -1204,11 +1140,7 @@ impl<'src> JsonParser<'src> {
                     return Err(self.syntax("unexpected end of input inside JSON array"));
                 }
                 let found = self.skip_value(2)?;
-                return Err(GrantSpecError::WrongType {
-                    field,
-                    expected: "string",
-                    found,
-                });
+                return Err(GrantSpecError::WrongType { field, expected: "string", found });
             }
             count += 1;
             if count > MAX_ARRAY_ITEMS {
@@ -1284,11 +1216,7 @@ impl<'src> JsonParser<'src> {
             Some(b't' | b'f') => self.parse_bool(),
             Some(_) => {
                 let found = self.skip_value(1)?;
-                Err(GrantSpecError::WrongType {
-                    field,
-                    expected: "boolean",
-                    found,
-                })
+                Err(GrantSpecError::WrongType { field, expected: "boolean", found })
             }
             None => Err(self.syntax("unexpected end of input while reading boolean field")),
         }
@@ -1323,7 +1251,10 @@ impl<'src> JsonParser<'src> {
         while let Some(b) = self.peek() {
             match b {
                 b'"' => {
-                    let tail = self.src.get(chunk_start..self.pos).ok_or_else(|| self.syntax("invalid JSON string range"))?;
+                    let tail = self
+                        .src
+                        .get(chunk_start..self.pos)
+                        .ok_or_else(|| self.syntax("invalid JSON string range"))?;
                     if out.len().saturating_add(tail.len()) > MAX_STRING_BYTES {
                         return Err(GrantSpecError::LimitExceeded {
                             what: "JSON string length",
@@ -1338,7 +1269,10 @@ impl<'src> JsonParser<'src> {
                     return Ok(out);
                 }
                 b'\\' => {
-                    let prefix = self.src.get(chunk_start..self.pos).ok_or_else(|| self.syntax("invalid JSON string range"))?;
+                    let prefix = self
+                        .src
+                        .get(chunk_start..self.pos)
+                        .ok_or_else(|| self.syntax("invalid JSON string range"))?;
                     if out.len().saturating_add(prefix.len()) > MAX_STRING_BYTES {
                         return Err(GrantSpecError::LimitExceeded {
                             what: "JSON string length",
@@ -1402,24 +1336,19 @@ impl<'src> JsonParser<'src> {
                     let lo_offset = self.pos;
                     let lo = self.parse_hex4()?;
                     if !(0xDC00..=0xDFFF).contains(&lo) {
-                        return Err(self.syntax_at(
-                            lo_offset,
-                            "invalid UTF-16 low surrogate in JSON string",
-                        ));
+                        return Err(self
+                            .syntax_at(lo_offset, "invalid UTF-16 low surrogate in JSON string"));
                     }
-                    let code = 0x10000 + (((u32::from(hi) - 0xD800) << 10) | (u32::from(lo) - 0xDC00));
-                    char::from_u32(code).ok_or_else(|| {
-                        self.syntax_at(first_offset, "invalid Unicode scalar value")
-                    })
+                    let code =
+                        0x10000 + (((u32::from(hi) - 0xD800) << 10) | (u32::from(lo) - 0xDC00));
+                    char::from_u32(code)
+                        .ok_or_else(|| self.syntax_at(first_offset, "invalid Unicode scalar value"))
                 } else if (0xDC00..=0xDFFF).contains(&hi) {
-                    Err(self.syntax_at(
-                        first_offset,
-                        "unpaired UTF-16 low surrogate in JSON string",
-                    ))
+                    Err(self
+                        .syntax_at(first_offset, "unpaired UTF-16 low surrogate in JSON string"))
                 } else {
-                    char::from_u32(u32::from(hi)).ok_or_else(|| {
-                        self.syntax_at(first_offset, "invalid Unicode scalar value")
-                    })
+                    char::from_u32(u32::from(hi))
+                        .ok_or_else(|| self.syntax_at(first_offset, "invalid Unicode scalar value"))
                 }
             }
             _ => Err(self.syntax_at(self.pos - 1, "invalid escape sequence in JSON string")),
@@ -1526,7 +1455,10 @@ impl<'src> JsonParser<'src> {
             }
         }
 
-        let number = self.src.get(start..self.pos).ok_or_else(|| self.syntax("invalid JSON number range"))?;
+        let number = self
+            .src
+            .get(start..self.pos)
+            .ok_or_else(|| self.syntax("invalid JSON number range"))?;
         Ok((number, is_negative, has_frac_or_exp))
     }
 
@@ -1581,7 +1513,9 @@ impl<'src> JsonParser<'src> {
                             self.pos += 1;
                             return Ok("array");
                         }
-                        Some(_) | None => return Err(self.syntax("expected `,` or `]` in JSON array")),
+                        Some(_) | None => {
+                            return Err(self.syntax("expected `,` or `]` in JSON array"));
+                        }
                     }
                 }
             }
@@ -1605,7 +1539,9 @@ impl<'src> JsonParser<'src> {
                             self.pos += 1;
                             return Ok("object");
                         }
-                        Some(_) | None => return Err(self.syntax("expected `,` or `}` in JSON object")),
+                        Some(_) | None => {
+                            return Err(self.syntax("expected `,` or `}` in JSON object"));
+                        }
                     }
                 }
             }
@@ -1726,10 +1662,7 @@ mod tests {
         assert!(super::parse_net_target_strict("[:::]").is_err());
         assert!(super::parse_net_target_strict("[::1::2]").is_err());
         assert_eq!(super::parse_net_target_strict("[::1]")?, ("::1", None));
-        assert_eq!(
-            super::parse_net_target_strict("[::1]:8080")?,
-            ("::1", Some(8080))
-        );
+        assert_eq!(super::parse_net_target_strict("[::1]:8080")?, ("::1", Some(8080)));
         Ok(())
     }
 
@@ -1756,10 +1689,7 @@ mod tests {
         assert!(!spec.fs_all_rw);
         assert_eq!(str_slices(&spec.fs_ro), vec![".", "/etc/ssl:certs"]);
         assert_eq!(str_slices(&spec.fs_rw), vec!["./out", "dir/a=b\"quoted\""]);
-        assert_eq!(
-            str_slices(&spec.net),
-            vec!["api.github.com", "127.0.0.1:8080", "[::1]:9000"]
-        );
+        assert_eq!(str_slices(&spec.net), vec!["api.github.com", "127.0.0.1:8080", "[::1]:9000"]);
         assert_eq!(str_slices(&spec.env), vec!["CI", "GITHUB_*"]);
         assert!(spec.env_write);
         assert_eq!(str_slices(&spec.proc), vec!["git", "/usr/bin/env"]);
@@ -1782,18 +1712,9 @@ mod tests {
                 GrantToken::FsRead("/etc/ssl:certs"),
                 GrantToken::Fs("./out"),
                 GrantToken::Fs("dir/a=b\"quoted\""),
-                GrantToken::NetHost {
-                    host: "api.github.com",
-                    port: None,
-                },
-                GrantToken::NetHost {
-                    host: "127.0.0.1",
-                    port: Some(8080),
-                },
-                GrantToken::NetHost {
-                    host: "::1",
-                    port: Some(9000),
-                },
+                GrantToken::NetHost { host: "api.github.com", port: None },
+                GrantToken::NetHost { host: "127.0.0.1", port: Some(8080) },
+                GrantToken::NetHost { host: "::1", port: Some(9000) },
                 GrantToken::EnvKey("CI"),
                 GrantToken::EnvPrefix("GITHUB_"),
                 GrantToken::EnvWrite,
@@ -1817,10 +1738,7 @@ mod tests {
         let fs_true = parse_grants_json(r#"{"fs": true, "time": true}"#)?;
         assert!(fs_true.fs_all_rw);
         assert_eq!(fs_true.time, Some(TimeGrant::Live));
-        assert_eq!(
-            fs_true.encode_wire()?.as_str(),
-            "1:fs,time"
-        );
+        assert_eq!(fs_true.encode_wire()?.as_str(), "1:fs,time");
 
         let fs_ro = parse_grants_json(
             r#"{"fs": "ro", "net": true, "env": true, "proc": true, "time": false}"#,
@@ -1830,18 +1748,13 @@ mod tests {
         assert!(fs_ro.env_all);
         assert!(fs_ro.proc_all);
         assert_eq!(fs_ro.time, None);
-        assert_eq!(
-            fs_ro.encode_wire()?.as_str(),
-            "1:fs-read,net,env,proc"
-        );
+        assert_eq!(fs_ro.encode_wire()?.as_str(), "1:fs-read,net,env,proc");
 
         let fs_rw = parse_grants_json(r#"{"fs": "rw"}"#)?;
         assert!(fs_rw.fs_all_rw);
         assert_eq!(fs_rw.encode_wire()?.as_str(), "1:fs");
 
-        let unicode = parse_grants_json(
-            r#"{"fs": {"ro": ["caf\u00e9", "\uD83D\uDE80/launch"]}}"#,
-        )?;
+        let unicode = parse_grants_json(r#"{"fs": {"ro": ["caf\u00e9", "\uD83D\uDE80/launch"]}}"#)?;
         assert_eq!(str_slices(&unicode.fs_ro), vec!["café", "🚀/launch"]);
         Ok(())
     }
@@ -1942,10 +1855,7 @@ mod tests {
             classify_grants_input("  { \"time\": true } \n"),
             Ok(GrantsInput::InlineJson("{ \"time\": true }"))
         );
-        assert_eq!(
-            classify_grants_input("@policy.json"),
-            Ok(GrantsInput::FilePath("policy.json"))
-        );
+        assert_eq!(classify_grants_input("@policy.json"), Ok(GrantsInput::FilePath("policy.json")));
         assert_eq!(
             classify_grants_input("@/etc/blaze/grants.json"),
             Ok(GrantsInput::FilePath("/etc/blaze/grants.json"))
@@ -1954,10 +1864,7 @@ mod tests {
 
         for bad in ["", "   ", "policy.json", "@", "[1,2]", "all"] {
             assert!(
-                matches!(
-                    classify_grants_input(bad),
-                    Err(GrantSpecError::BadGrantsInput { .. })
-                ),
+                matches!(classify_grants_input(bad), Err(GrantSpecError::BadGrantsInput { .. })),
                 "expected BadGrantsInput for {bad:?}"
             );
         }
@@ -1999,10 +1906,7 @@ mod tests {
         for arg in ["fs=ro", "net", "env", "proc", "time"] {
             broad.parse_shorthand(arg)?;
         }
-        assert_eq!(
-            broad.encode_wire()?.as_str(),
-            "1:fs-read,net,env,proc,time"
-        );
+        assert_eq!(broad.encode_wire()?.as_str(), "1:fs-read,net,env,proc,time");
 
         // Refusals
         for bad in [
@@ -2053,10 +1957,7 @@ mod tests {
         ];
         for json in payloads {
             assert!(
-                matches!(
-                    parse_grants_json(json),
-                    Err(GrantSpecError::InvalidValue { .. })
-                ),
+                matches!(parse_grants_json(json), Err(GrantSpecError::InvalidValue { .. })),
                 "expected InvalidValue wire-injection refusal for {json}"
             );
         }
@@ -2071,10 +1972,7 @@ mod tests {
         ] {
             let mut s = GrantSpec::new();
             assert!(
-                matches!(
-                    s.parse_shorthand(shorthand),
-                    Err(GrantSpecError::InvalidValue { .. })
-                ),
+                matches!(s.parse_shorthand(shorthand), Err(GrantSpecError::InvalidValue { .. })),
                 "expected InvalidValue wire-injection refusal for {shorthand:?}"
             );
         }
@@ -2092,17 +1990,12 @@ mod tests {
 
     #[test]
     fn repeated_grants_keep_first_wire_position() -> Result<(), GrantSpecError> {
-        let mut spec = parse_grants_json(
-            r#"{"env":["B","A","\u0042","C","A"]}"#,
-        )?;
+        let mut spec = parse_grants_json(r#"{"env":["B","A","\u0042","C","A"]}"#)?;
         spec.parse_shorthand("env=B")?;
         let extra = parse_grants_json(r#"{"env":["C","D","B"]}"#)?;
         spec.try_merge(&extra)?;
         assert_eq!(str_slices(&spec.env), vec!["B", "A", "C", "D"]);
-        assert_eq!(
-            spec.encode_wire()?.as_str(),
-            "1:env=B,env=A,env=C,env=D"
-        );
+        assert_eq!(spec.encode_wire()?.as_str(), "1:env=B,env=A,env=C,env=D");
         Ok(())
     }
 
@@ -2137,43 +2030,35 @@ mod tests {
     }
 
     #[test]
-    fn sans_io_loader_dispatches_inline_file_and_stdin() -> Result<(), LoadGrantsError<&'static str>> {
+    fn sans_io_loader_dispatches_inline_file_and_stdin() -> Result<(), LoadGrantsError<&'static str>>
+    {
         let inline = load_grants_spec_with(
             r#"{"env": ["HOME"]}"#,
             |_| Err::<String, &'static str>("file should not be read"),
             || Err::<String, &'static str>("stdin should not be read"),
         )?;
-        assert_eq!(
-            inline.encode_wire()?.as_str(),
-            "1:env=HOME"
-        );
+        assert_eq!(inline.encode_wire()?.as_str(), "1:env=HOME");
 
         let from_file = load_grants_spec_with(
             "@policy.json",
             |path| {
                 assert_eq!(path, "policy.json");
-                let text = {  String::from(r#"{"proc": ["git"]}"#) };
+                let text = { String::from(r#"{"proc": ["git"]}"#) };
                 Ok::<_, &'static str>(text)
             },
             || Err("stdin should not be read"),
         )?;
-        assert_eq!(
-            from_file.encode_wire()?.as_str(),
-            "1:proc=git"
-        );
+        assert_eq!(from_file.encode_wire()?.as_str(), "1:proc=git");
 
         let from_stdin = load_grants_spec_with(
             "@-",
             |_| Err::<String, &'static str>("file should not be read"),
             || {
-                let text = {  String::from(r#"{"time": true}"#) };
+                let text = { String::from(r#"{"time": true}"#) };
                 Ok(text)
             },
         )?;
-        assert_eq!(
-            from_stdin.encode_wire()?.as_str(),
-            "1:time"
-        );
+        assert_eq!(from_stdin.encode_wire()?.as_str(), "1:time");
 
         let Err(err) = load_grants_spec_with(
             "@missing.json",
@@ -2186,7 +2071,6 @@ mod tests {
         Ok(())
     }
 }
-
 
 /// Thin OS-edge helper: loads a `--grants` argument from inline JSON, `@path.json`, or `@-` stdin
 /// with a strict [`MAX_SPEC_BYTES`] cap.
@@ -2206,10 +2090,7 @@ pub(crate) fn load_grants_spec(raw: &str) -> Result<GrantSpec, GrantSpecError> {
 }
 
 fn io_error(source: &str, err: &std::io::Error) -> GrantSpecError {
-    GrantSpecError::Io {
-        source: trunc_fixed(source),
-        detail: format_trunc(format_args!("{err}")),
-    }
+    GrantSpecError::Io { source: trunc_fixed(source), detail: format_trunc(format_args!("{err}")) }
 }
 
 fn parse_grants_reader(

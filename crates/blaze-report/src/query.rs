@@ -38,9 +38,15 @@ impl Group<'_, '_> {
     /// <the cause>: `here` (src/lib.rs), `there` (src/lib.rs)", the first [`SHOWN`] subjects
     /// named and ", .. (and N more)" past them.
     pub fn line(&self, out: &mut dyn fmt::Write) -> Result<(), SayError> {
-        let row = words::wording(Area::Cli, GROUP_RULE).ok_or(SayError::Words(WordsError::NoWording { area: Area::Cli, number: GROUP_RULE }))?;
+        let row = words::wording(Area::Cli, GROUP_RULE).ok_or(SayError::Words(
+            WordsError::NoWording { area: Area::Cli, number: GROUP_RULE },
+        ))?;
         if row.args != 4 {
-            return Err(SayError::Words(WordsError::Arguments { name: row.name, given: 4, takes: row.args }));
+            return Err(SayError::Words(WordsError::Arguments {
+                name: row.name,
+                given: 4,
+                takes: row.args,
+            }));
         }
         let count = self.count();
         let Some(first) = self.findings.first() else {
@@ -55,7 +61,10 @@ impl Group<'_, '_> {
             2 => out.write_str(of),
             _ => {
                 let mut named = 0usize;
-                for one in crate::adjacent_runs(findings, |a, b| a.subject == b.subject).filter_map(|run| run.first()).take(SHOWN) {
+                for one in crate::adjacent_runs(findings, |a, b| a.subject == b.subject)
+                    .filter_map(|run| run.first())
+                    .take(SHOWN)
+                {
                     if named > 0 {
                         out.write_str(", ")?;
                     }
@@ -74,9 +83,8 @@ impl Group<'_, '_> {
 
 /// The groups of a sorted slice ([`sort`]), in order: every finding with a cause, a group a key.
 pub fn groups<'s, 'a>(findings: &'s [Finding<'a>]) -> impl Iterator<Item = Group<'s, 'a>> {
-    crate::adjacent_runs(findings, |a, b| a.key() == b.key()).filter_map(|run| {
-        Some(Group { key: run.first()?.key()?, findings: run })
-    })
+    crate::adjacent_runs(findings, |a, b| a.key() == b.key())
+        .filter_map(|run| Some(Group { key: run.first()?.key()?, findings: run }))
 }
 
 /// `finding` as `--each` says it: its own words.
@@ -105,7 +113,9 @@ impl Counts {
     pub fn add(&mut self, kind: Kind, policy: Policy) {
         match kind {
             Kind::Error => self.errors = self.errors.saturating_add(1),
-            Kind::Borrows if policy.borrows_are_errors => self.errors = self.errors.saturating_add(1),
+            Kind::Borrows if policy.borrows_are_errors => {
+                self.errors = self.errors.saturating_add(1)
+            }
             Kind::Failure => self.failures = self.failures.saturating_add(1),
             Kind::Unchecked | Kind::Grouped => self.unchecked = self.unchecked.saturating_add(1),
             Kind::Warning | Kind::BorrowsUnchecked | Kind::Borrows | Kind::Waited | Kind::Told => {}

@@ -240,7 +240,11 @@ impl IntTy {
             Self::I128 => 5,
             // Use the reserved invalid code for noncanonical public Bits values.
             Self::Bits(w) => {
-                if Self::is_arbitrary_width(w.get()) { 128 | w.get() } else { 128 }
+                if Self::is_arbitrary_width(w.get()) {
+                    128 | w.get()
+                } else {
+                    128
+                }
             }
         }
     }
@@ -410,11 +414,7 @@ impl UintTy {
     #[inline]
     pub const fn max_value_u128(self, ptr_bits: u8) -> u128 {
         let w = self.bit_width(ptr_bits);
-        if w >= 128 {
-            u128::MAX
-        } else {
-            (1u128 << w) - 1
-        }
+        if w >= 128 { u128::MAX } else { (1u128 << w) - 1 }
     }
 }
 
@@ -609,10 +609,18 @@ fn int_code(s: Option<IntSuffix>) -> u32 {
     match s {
         None => 0,
         Some(IntSuffix::Int(t)) => {
-            if t.is_arbitrary() { t.code() } else { 1 + t.code() }
+            if t.is_arbitrary() {
+                t.code()
+            } else {
+                1 + t.code()
+            }
         }
         Some(IntSuffix::Uint(t)) => {
-            if t.is_arbitrary() { 128 + t.code() } else { 7 + t.code() }
+            if t.is_arbitrary() {
+                128 + t.code()
+            } else {
+                7 + t.code()
+            }
         }
     }
 }
@@ -892,8 +900,12 @@ impl Segment {
             trait_: unopt(n.e).map(TypeId),
         };
         // Only a parenthesized argument list can carry a callable effect row in f.
-        if n.f != NONE && (!segment.has_args || !segment.parenthesized
-            || segment.return_notation || kind == SegKind::Anchor || segment.name.is_none())
+        if n.f != NONE
+            && (!segment.has_args
+                || !segment.parenthesized
+                || segment.return_notation
+                || kind == SegKind::Anchor
+                || segment.name.is_none())
         {
             return Err(bad("segments", n.tag));
         }
@@ -1131,7 +1143,8 @@ impl TypeParamVariance {
 
     pub(super) fn from_type_tag(flags: u16) -> Option<Self> {
         [Self::Inferred, Self::Covariant, Self::Contravariant, Self::Invariant]
-            .into_iter().find(|variance| variance.type_tag() == flags)
+            .into_iter()
+            .find(|variance| variance.type_tag() == flags)
     }
 }
 
@@ -1173,19 +1186,29 @@ impl GenericParam {
             return Err(bad("generic params", n.tag));
         }
         Ok(match n.flags {
-            0 if n.c != NONE && n.b.checked_add(n.c).is_some()
-                && n.d == NONE && n.e == NONE && n.f == NONE =>
+            0 if n.c != NONE
+                && n.b.checked_add(n.c).is_some()
+                && n.d == NONE
+                && n.e == NONE
+                && n.f == NONE =>
             {
                 GenericParam::Lifetime { name: NameIdx(n.a), bounds: list(n.b, n.c) }
             }
-            flags if TypeParamVariance::from_type_tag(flags).is_some()
-                && n.c != NONE && n.b.checked_add(n.c).is_some()
-                && n.e != NONE && n.f != NONE && n.e.checked_add(n.f).is_some() => GenericParam::Type {
-                name: NameIdx(n.a),
-                bounds: list(n.b, n.c),
-                default: unopt(n.d).map(TypeId),
-                attrs: list(n.e, n.f),
-            },
+            flags
+                if TypeParamVariance::from_type_tag(flags).is_some()
+                    && n.c != NONE
+                    && n.b.checked_add(n.c).is_some()
+                    && n.e != NONE
+                    && n.f != NONE
+                    && n.e.checked_add(n.f).is_some() =>
+            {
+                GenericParam::Type {
+                    name: NameIdx(n.a),
+                    bounds: list(n.b, n.c),
+                    default: unopt(n.d).map(TypeId),
+                    attrs: list(n.e, n.f),
+                }
+            }
             2 if n.c == NONE && n.e == NONE && n.f == NONE => GenericParam::Const {
                 name: NameIdx(n.a),
                 ty: TypeId(n.b),
@@ -1986,8 +2009,10 @@ impl Expr {
             3 => E::Path(PathIdx(n.a)),
             4 => E::Paren(ExprId(n.a)),
             5 => {
-                if n.flags & !0x1ff != 0 || (n.e != NONE
-                    && (n.flags != block_code(BlockKind::Unsafe) || UnsafeHazards::block_payload(n.e).is_none()))
+                if n.flags & !0x1ff != 0
+                    || (n.e != NONE
+                        && (n.flags != block_code(BlockKind::Unsafe)
+                            || UnsafeHazards::block_payload(n.e).is_none()))
                 {
                     return Err(err);
                 }
@@ -2012,18 +2037,20 @@ impl Expr {
             }
             // An empty match has a real scrutinee and a zero-length arm list.
             // Absent fields must not decode as IDs or a huge range of rows.
-            8 if n.a != NONE && n.b != NONE && n.c != NONE && n.b.checked_add(n.c).is_some() => E::Match {
-                scrutinee: ExprId(n.a),
-                arms: list(n.b, n.c),
-                source: match n.flags {
-                    0 => MatchSource::Normal,
-                    IS_PATTERN_MATCH if n.c == 2 => MatchSource::Elvis,
-                    1 => MatchSource::ForLoop,
-                    2 => MatchSource::Try,
-                    3 => MatchSource::Elvis,
-                    _ => return Err(err),
-                },
-            },
+            8 if n.a != NONE && n.b != NONE && n.c != NONE && n.b.checked_add(n.c).is_some() => {
+                E::Match {
+                    scrutinee: ExprId(n.a),
+                    arms: list(n.b, n.c),
+                    source: match n.flags {
+                        0 => MatchSource::Normal,
+                        IS_PATTERN_MATCH if n.c == 2 => MatchSource::Elvis,
+                        1 => MatchSource::ForLoop,
+                        2 => MatchSource::Try,
+                        3 => MatchSource::Elvis,
+                        _ => return Err(err),
+                    },
+                }
+            }
             9 => {
                 if n.flags & !0x1f != 0 {
                     return Err(err);
@@ -2056,7 +2083,9 @@ impl Expr {
             16 => E::MethodCall { row: RowIdx(n.a), scope: ScopeId(n.b) },
             17 => E::Field { base: ExprId(n.a), name: NameIdx(n.b) },
             18 => E::TupleField { base: ExprId(n.a), index: n.b },
-            19 => E::Unary { op: *UN_OPS.get(usize::from(n.flags)).ok_or(err)?, operand: ExprId(n.a) },
+            19 => {
+                E::Unary { op: *UN_OPS.get(usize::from(n.flags)).ok_or(err)?, operand: ExprId(n.a) }
+            }
             20 => E::Binary { op: bin_of(n.flags).ok_or(err)?, lhs: ExprId(n.a), rhs: ExprId(n.b) },
             21 => E::Assign { lhs: ExprId(n.a), rhs: ExprId(n.b) },
             22 => {
@@ -2287,13 +2316,14 @@ impl Pat {
                 InferredVariantPat::Tuple { elems, rest } => {
                     Node { a: name.0, b: elems.start, c: elems.len, d: opt(rest), ..n(17).with(1) }
                 }
-                InferredVariantPat::Struct { fields, rest } => {
-                    Node { a: name.0, b: fields.start, c: fields.len, ..n(17).with(if rest { 3 } else { 2 }) }
-                }
+                InferredVariantPat::Struct { fields, rest } => Node {
+                    a: name.0,
+                    b: fields.start,
+                    c: fields.len,
+                    ..n(17).with(if rest { 3 } else { 2 })
+                },
             },
-            P::Regex { pattern, hashes } => {
-                Node { a: pattern.0, ..n(18).with(u16::from(hashes)) }
-            }
+            P::Regex { pattern, hashes } => Node { a: pattern.0, ..n(18).with(u16::from(hashes)) },
         }
     }
 
@@ -2451,7 +2481,9 @@ impl UnionLiteral {
     pub(crate) fn encode(self) -> Node {
         let (kind, a, b) = self.lit.encode();
         Node {
-            a, b, c: self.position,
+            a,
+            b,
+            c: self.position,
             ..Node::of(ROW_UNION_LITERAL).with(kind | u16::from(self.negative) << 8)
         }
     }
@@ -2525,7 +2557,8 @@ mod match_rows {
 
     #[test]
     fn empty_match_requires_scrutinee_and_valid_arm_range() {
-        let expr = Expr::Match { scrutinee: ExprId(0), arms: List::EMPTY, source: MatchSource::Normal };
+        let expr =
+            Expr::Match { scrutinee: ExprId(0), arms: List::EMPTY, source: MatchSource::Normal };
         let row = expr.encode();
         assert_eq!(Expr::decode(row), Ok(expr));
         assert!(Expr::decode(Node { a: NONE, ..row }).is_err());
@@ -2841,7 +2874,8 @@ impl Param {
         // Body lowering skips parameter types, so b can be NONE even for a default.
         if flags.0 & !(ParamFlags::COMPTIME.0 | ParamFlags::HAS_DEFAULT.0) != 0
             || using_mut && !is_using
-            || has_default && (n.flags & 0xf != 0 || variadic || is_using || n.c == NONE || n.a == NONE)
+            || has_default
+                && (n.flags & 0xf != 0 || variadic || is_using || n.c == NONE || n.a == NONE)
             || !has_default && n.c != NONE && !matches!(n.flags & 0xf, 2 | 3)
         {
             return Err(bad("params", n.tag));

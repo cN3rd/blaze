@@ -29,15 +29,14 @@
 
 #![forbid(unsafe_code)]
 
-use crate::util::fail;
 use crate::util::atomic;
+use crate::util::fail;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     path::{Path, PathBuf},
 };
-
 
 const SCRIPT: &str = "lint_table";
 const OUT: &str = "crates/blaze-lint-defs/src/rustc.rs";
@@ -56,7 +55,8 @@ fn root() -> PathBuf {
 }
 
 fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", path.display())))
+    std::fs::read_to_string(path)
+        .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", path.display())))
 }
 
 // Tokens of Rust source, as far as the lint declarations need them.
@@ -117,7 +117,12 @@ fn tokens(text: &str) -> Vec<Tok> {
             if end == s.len() {
                 fail(SCRIPT, "unterminated raw string");
             }
-            out.push(Tok::Str(s.get(start..end).unwrap_or_else(|| fail(SCRIPT, "invalid raw literal span")).iter().collect()));
+            out.push(Tok::Str(
+                s.get(start..end)
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid raw literal span"))
+                    .iter()
+                    .collect(),
+            ));
             i = end + 1 + hashes;
         } else if c == 'b' && s.get(i + 1) == Some(&'"') {
             let (value, end) = cooked(&s, i + 2);
@@ -151,13 +156,23 @@ fn tokens(text: &str) -> Vec<Tok> {
             while s.get(i).is_some_and(|&ch| ch.is_alphanumeric() || ch == '_') {
                 i += 1;
             }
-            out.push(Tok::Ident(s.get(start..i).unwrap_or_else(|| fail(SCRIPT, "invalid token span")).iter().collect()));
+            out.push(Tok::Ident(
+                s.get(start..i)
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid token span"))
+                    .iter()
+                    .collect(),
+            ));
         } else if c.is_ascii_digit() {
             let start = i;
             while s.get(i).is_some_and(|&ch| ch.is_alphanumeric() || ch == '_') {
                 i += 1;
             }
-            out.push(Tok::Num(s.get(start..i).unwrap_or_else(|| fail(SCRIPT, "invalid token span")).iter().collect()));
+            out.push(Tok::Num(
+                s.get(start..i)
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid token span"))
+                    .iter()
+                    .collect(),
+            ));
         } else if matches!(c, '(' | '[' | '{') {
             out.push(Tok::Open(c));
             i += 1;
@@ -231,8 +246,9 @@ fn closing(toks: &[Tok], open: usize) -> usize {
         match tok {
             Tok::Open(_) => depth += 1,
             Tok::Close(_) => {
-                depth = depth.checked_sub(1)
-                    .unwrap_or_else(|| fail(SCRIPT, &format!("unexpected closing delimiter at token {i}")));
+                depth = depth.checked_sub(1).unwrap_or_else(|| {
+                    fail(SCRIPT, &format!("unexpected closing delimiter at token {i}"))
+                });
                 if depth == 0 {
                     return i;
                 }
@@ -251,7 +267,9 @@ fn macro_calls<'t>(toks: &'t [Tok], name: &str) -> Vec<&'t [Tok]> {
         if matches!(toks.get(i..), Some([Tok::Ident(id), Tok::Punct('!'), Tok::Open(_), ..]) if id == name)
         {
             let end = closing(toks, i + 2);
-            out.push(toks.get(i + 3..end).unwrap_or_else(|| fail(SCRIPT, "invalid macro body span")));
+            out.push(
+                toks.get(i + 3..end).unwrap_or_else(|| fail(SCRIPT, "invalid macro body span")),
+            );
             i = end;
         }
         i += 1;
@@ -303,7 +321,8 @@ fn ident(tok: Option<&Tok>) -> Option<&str> {
 
 /// `fcw!(..)`'s reason, as a `Reason` of blaze-lint-defs.
 fn reason(toks: &[Tok], lint: &str) -> String {
-    let bad = || -> ! { fail(SCRIPT, &format!("{lint}: a `fcw!` this script does not read: {toks:?}")) };
+    let bad =
+        || -> ! { fail(SCRIPT, &format!("{lint}: a `fcw!` this script does not read: {toks:?}")) };
     let edition = |at: usize| {
         let Some(Tok::Num(year)) = toks.get(at) else { bad() };
         format!("Edition::Edition{year}")
@@ -319,11 +338,15 @@ fn reason(toks: &[Tok], lint: &str) -> String {
     match toks.first() {
         Some(Tok::Str(text)) => format!("Reason::Custom({text:?}, {})", issue(1)),
         Some(Tok::Ident(kind)) => match kind.as_str() {
-            "FutureReleaseError" | "FutureReleaseSemanticsChange" => format!("Reason::{kind}({})", issue(1)),
+            "FutureReleaseError" | "FutureReleaseSemanticsChange" => {
+                format!("Reason::{kind}({})", issue(1))
+            }
             "EditionError"
             | "EditionSemanticsChange"
             | "EditionAndFutureReleaseError"
-            | "EditionAndFutureReleaseSemanticsChange" => format!("Reason::{kind}({}, {})", edition(1), page(2)),
+            | "EditionAndFutureReleaseSemanticsChange" => {
+                format!("Reason::{kind}({}, {})", edition(1), page(2))
+            }
             _ => bad(),
         },
         None | Some(Tok::Open(_) | Tok::Close(_) | Tok::Num(_) | Tok::Punct(_)) => bad(),
@@ -342,13 +365,14 @@ fn lint(body: &[Tok]) -> Option<Lint> {
     }
     let first = ident(toks.get(i))?.to_owned();
     i += 1;
-    let (tool, name_ident) = if toks.get(i) == Some(&Tok::Punct(':')) && toks.get(i + 1) == Some(&Tok::Punct(':')) {
-        let name = ident(toks.get(i + 2))?.to_owned();
-        i += 3;
-        (Some(first), name)
-    } else {
-        (None, first)
-    };
+    let (tool, name_ident) =
+        if toks.get(i) == Some(&Tok::Punct(':')) && toks.get(i + 1) == Some(&Tok::Punct(':')) {
+            let name = ident(toks.get(i + 2))?.to_owned();
+            i += 3;
+            (Some(first), name)
+        } else {
+            (None, first)
+        };
     // The macro's own definition (`$NAME`) is no lint.
     if !name_ident.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_') {
         return None;
@@ -393,23 +417,44 @@ fn lint(body: &[Tok]) -> Option<Lint> {
                 "crate_level_only" => lint.crate_level = true,
                 "ignore_deny_warnings" => lint.ignore_deny_warnings = true,
                 // `declare_tool_lint!`'s bare `true`.
-                "true" if tool.is_some() && rest.get(j.wrapping_sub(1)) == Some(&Tok::Punct(',')) => {
+                "true"
+                    if tool.is_some() && rest.get(j.wrapping_sub(1)) == Some(&Tok::Punct(',')) =>
+                {
                     lint.external = true;
                 }
                 "eval_always" => lint.eval_always = truth(j + 2),
                 "feature_gate" => lint.gate = ident(rest.get(j + 2)).map(str::to_owned),
                 "edition" if rest.get(j.wrapping_sub(1)) == Some(&Tok::Punct('@')) => {
-                    let Some([Tok::Ident(edition), Tok::Punct('='), Tok::Punct('>'), Tok::Ident(level), ..]) = rest.get(j + 1..) else {
-                        fail(SCRIPT, &format!("{}: expected `@edition EditionYYYY => Level`", lint.name))
+                    let Some(
+                        [
+                            Tok::Ident(edition),
+                            Tok::Punct('='),
+                            Tok::Punct('>'),
+                            Tok::Ident(level),
+                            ..,
+                        ],
+                    ) = rest.get(j + 1..)
+                    else {
+                        fail(
+                            SCRIPT,
+                            &format!("{}: expected `@edition EditionYYYY => Level`", lint.name),
+                        )
                     };
                     lint.edition = Some((edition.clone(), level.clone()));
                 }
                 "future_incompatible" => {
-                    let Some(open) = (j..rest.len()).find(|&k| rest.get(k) == Some(&Tok::Open('{'))) else {
-                        fail(SCRIPT, &format!("{}: `@future_incompatible` with no braces", lint.name))
+                    let Some(open) =
+                        (j..rest.len()).find(|&k| rest.get(k) == Some(&Tok::Open('{')))
+                    else {
+                        fail(
+                            SCRIPT,
+                            &format!("{}: `@future_incompatible` with no braces", lint.name),
+                        )
                     };
                     let end = closing(rest, open);
-                    let info = rest.get(open + 1..end).unwrap_or_else(|| fail(SCRIPT, "invalid future_incompatible span"));
+                    let info = rest
+                        .get(open + 1..end)
+                        .unwrap_or_else(|| fail(SCRIPT, "invalid future_incompatible span"));
                     let fcw = macro_calls(info, "fcw");
                     let Some(fcw) = fcw.first() else {
                         fail(SCRIPT, &format!("{}: a reason that is not `fcw!(..)`", lint.name))
@@ -417,8 +462,12 @@ fn lint(body: &[Tok]) -> Option<Lint> {
                     lint.reason = Some(reason(fcw, &lint.name));
                     for (k, tok) in info.iter().enumerate() {
                         match ident(Some(tok)) {
-                            Some("report_in_deps") => lint.report_in_deps = ident(info.get(k + 2)) == Some("true"),
-                            Some("explain_reason") => lint.explain_reason = ident(info.get(k + 2)) != Some("false"),
+                            Some("report_in_deps") => {
+                                lint.report_in_deps = ident(info.get(k + 2)) == Some("true")
+                            }
+                            Some("explain_reason") => {
+                                lint.explain_reason = ident(info.get(k + 2)) != Some("false")
+                            }
                             Some(_) | None => {}
                         }
                     }
@@ -435,13 +484,15 @@ fn lint(body: &[Tok]) -> Option<Lint> {
 
 /// The `.rs` files under `dir`, sorted.
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", dir.display())));
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", dir.display())));
     let mut entries: Vec<PathBuf> = entries
         .map(|it| it.unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", dir.display()))).path())
         .collect();
     entries.sort();
     for path in entries {
-        let meta = std::fs::symlink_metadata(&path).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", path.display())));
+        let meta = std::fs::symlink_metadata(&path)
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", path.display())));
         if meta.is_symlink() {
             fail(SCRIPT, &format!("unexpected symlink in compiler source: {}", path.display()));
         }
@@ -482,7 +533,9 @@ impl Rustc {
                 let Some(pass) = ident(body.first()) else { continue };
                 let Some(open) = body.iter().position(|it| *it == Tok::Open('[')) else { continue };
                 let end = closing(&body, open);
-                let lints = body.get(open + 1..end).unwrap_or_else(|| fail(SCRIPT, "invalid lint pass span"))
+                let lints = body
+                    .get(open + 1..end)
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid lint pass span"))
                     .split(|it| *it == Tok::Punct(','))
                     .filter_map(|it| ident(it.last()).map(str::to_owned))
                     .collect();
@@ -498,18 +551,27 @@ impl Rustc {
         let Some(at) = toks.iter().position(|it| *it == Tok::Ident("lint_vec".to_owned())) else {
             fail(SCRIPT, &format!("`{name}` has no `fn lint_vec`"))
         };
-        let Some(list) = macro_calls(toks.get(at..).unwrap_or_else(|| fail(SCRIPT, "invalid lint_vec offset")), "vec").into_iter().next() else {
+        let Some(list) = macro_calls(
+            toks.get(at..).unwrap_or_else(|| fail(SCRIPT, "invalid lint_vec offset")),
+            "vec",
+        )
+        .into_iter()
+        .next() else {
             fail(SCRIPT, &format!("`{name}::lint_vec` is not a `vec![..]`"))
         };
-        let lints =
-            list.split(|it| *it == Tok::Punct(',')).filter_map(|it| ident(it.last()).map(str::to_owned)).collect();
+        let lints = list
+            .split(|it| *it == Tok::Punct(','))
+            .filter_map(|it| ident(it.last()).map(str::to_owned))
+            .collect();
         self.passes.insert(name.to_owned(), lints);
     }
 
     fn features(&mut self, text: &str) {
         let toks = tokens(text);
         for (i, tok) in toks.iter().enumerate() {
-            if *tok != Tok::Open('(') || !matches!(ident(toks.get(i + 1)), Some("unstable" | "internal" | "incomplete")) {
+            if *tok != Tok::Open('(')
+                || !matches!(ident(toks.get(i + 1)), Some("unstable" | "internal" | "incomplete"))
+            {
                 continue;
             }
             let Some(name) = ident(toks.get(i + 3)) else { continue };
@@ -533,7 +595,10 @@ impl Rustc {
                 && self.lib.get(i + 2) == Some(&Tok::Open('['))
         };
         let Some(at) = (0..self.lib.len()).find(declared) else {
-            fail(SCRIPT, &format!("compiler/rustc_lint/src/lib.rs declares no combined pass `{name}`"))
+            fail(
+                SCRIPT,
+                &format!("compiler/rustc_lint/src/lib.rs declares no combined pass `{name}`"),
+            )
         };
         let open = at + 2;
         let end = closing(&self.lib, open);
@@ -544,8 +609,9 @@ impl Rustc {
             match tok {
                 Tok::Open(_) => depth += 1,
                 Tok::Close(_) => {
-                    depth = depth.checked_sub(1)
-                        .unwrap_or_else(|| fail(SCRIPT, &format!("unexpected closing delimiter at token {i}")));
+                    depth = depth.checked_sub(1).unwrap_or_else(|| {
+                        fail(SCRIPT, &format!("unexpected closing delimiter at token {i}"))
+                    });
                 }
                 Tok::Punct(',') if depth == 0 => start = true,
                 Tok::Ident(pass) if depth == 0 && start => {
@@ -562,11 +628,19 @@ impl Rustc {
     fn of_passes(&self, passes: &[String], seen: &mut BTreeSet<String>, out: &mut Vec<Lint>) {
         for pass in passes {
             let Some(lints) = self.passes.get(pass) else {
-                fail(SCRIPT, &format!("the pass `{pass}` has no `declare_lint_pass!` or `impl_lint_pass!`"))
+                fail(
+                    SCRIPT,
+                    &format!("the pass `{pass}` has no `declare_lint_pass!` or `impl_lint_pass!`"),
+                )
             };
             for ident in lints {
                 let Some(lint) = self.lints.get(ident) else {
-                    fail(SCRIPT, &format!("the pass `{pass}` lists `{ident}`, which no `declare_lint!` declares"))
+                    fail(
+                        SCRIPT,
+                        &format!(
+                            "the pass `{pass}` lists `{ident}`, which no `declare_lint!` declares"
+                        ),
+                    )
                 };
                 if seen.insert(ident.clone()) {
                     out.push(lint.clone());
@@ -578,7 +652,9 @@ impl Rustc {
     fn name_of(&self, ident: &str) -> String {
         match self.lints.get(ident) {
             Some(lint) => lint.name.clone(),
-            None => fail(SCRIPT, &format!("a group names `{ident}`, which no `declare_lint!` declares")),
+            None => {
+                fail(SCRIPT, &format!("a group names `{ident}`, which no `declare_lint!` declares"))
+            }
         }
     }
 
@@ -586,13 +662,22 @@ impl Rustc {
     fn calls(&self, method: &str) -> Vec<Vec<String>> {
         let mut out = Vec::new();
         for i in 0..self.lib.len().saturating_sub(1) {
-            if ident(self.lib.get(i)) == Some(method) && self.lib.get(i + 1) == Some(&Tok::Open('(')) {
+            if ident(self.lib.get(i)) == Some(method)
+                && self.lib.get(i + 1) == Some(&Tok::Open('('))
+            {
                 let end = closing(&self.lib, i + 1);
-                let strs: Vec<String> = self.lib.get(i + 2..end).unwrap_or_else(|| fail(SCRIPT, "invalid method arguments"))
+                let strs: Vec<String> = self
+                    .lib
+                    .get(i + 2..end)
+                    .unwrap_or_else(|| fail(SCRIPT, "invalid method arguments"))
                     .iter()
                     .filter_map(|it| match it {
                         Tok::Str(s) => Some(s.clone()),
-                        Tok::Punct(_) | Tok::Num(_) | Tok::Ident(_) | Tok::Open(_) | Tok::Close(_) => None,
+                        Tok::Punct(_)
+                        | Tok::Num(_)
+                        | Tok::Ident(_)
+                        | Tok::Open(_)
+                        | Tok::Close(_) => None,
                     })
                     .collect();
                 if !strs.is_empty() {
@@ -608,18 +693,25 @@ impl Rustc {
 fn table(rustc: &Rustc, commit: &str) -> String {
     let mut seen = BTreeSet::new();
     let mut builtin = Vec::new();
-    for combined in
-        ["BuiltinCombinedPreExpansionLintPass", "BuiltinCombinedEarlyLintPass", "BuiltinCombinedLateLintModPass"]
-    {
+    for combined in [
+        "BuiltinCombinedPreExpansionLintPass",
+        "BuiltinCombinedEarlyLintPass",
+        "BuiltinCombinedLateLintModPass",
+    ] {
         rustc.of_passes(&rustc.combined(combined), &mut seen, &mut builtin);
     }
     // `foreign_modules::lint_vec()` and `hardwired::lint_vec()`.
-    rustc.of_passes(&["foreign_modules".to_owned(), "hardwired".to_owned()], &mut seen, &mut builtin);
+    rustc.of_passes(
+        &["foreign_modules".to_owned(), "hardwired".to_owned()],
+        &mut seen,
+        &mut builtin,
+    );
     let mut internal = Vec::new();
     for combined in ["InternalCombinedEarlyLintPass", "InternalCombinedLateLintModPass"] {
         rustc.of_passes(&rustc.combined(combined), &mut seen, &mut internal);
     }
-    let unregistered: Vec<Lint> = rustc.lints.values().filter(|it| !seen.contains(&it.ident)).cloned().collect();
+    let unregistered: Vec<Lint> =
+        rustc.lints.values().filter(|it| !seen.contains(&it.ident)).cloned().collect();
 
     let mut body = String::new();
     let emit = |result: std::fmt::Result| {
@@ -634,7 +726,11 @@ fn table(rustc: &Rustc, commit: &str) -> String {
             if lint.desc.contains("dyn ") {
                 body.push_str("    // dyn: rustc's text of the lint, no trait object\n");
             }
-            emit(write!(body, "    Lint::new({:?}, Level::{}, {:?})", lint.name, lint.level, lint.desc));
+            emit(write!(
+                body,
+                "    Lint::new({:?}, Level::{}, {:?})",
+                lint.name, lint.level, lint.desc
+            ));
             if let Some(reason) = &lint.reason {
                 let deps = if lint.report_in_deps { "fcw_deps" } else { "fcw" };
                 emit(write!(body, ".{deps}({reason})"));
@@ -649,7 +745,13 @@ fn table(rustc: &Rustc, commit: &str) -> String {
                 let issue = match rustc.issues.get(gate) {
                     Some(Some(issue)) => format!("Some({issue})"),
                     Some(None) => "None".to_owned(),
-                    None => fail(SCRIPT, &format!("{}: no feature `{gate}` in rustc_feature's unstable.rs", lint.name)),
+                    None => fail(
+                        SCRIPT,
+                        &format!(
+                            "{}: no feature `{gate}` in rustc_feature's unstable.rs",
+                            lint.name
+                        ),
+                    ),
                 };
                 emit(write!(body, ".gate({gate:?}, {issue})"));
             }
@@ -679,19 +781,34 @@ fn table(rustc: &Rustc, commit: &str) -> String {
         "UNREGISTERED",
         &unregistered,
     );
-    lints(&mut body, "/// `register_internals`: the internal early pass's, then the internal late pass's.", "INTERNAL", &internal);
+    lints(
+        &mut body,
+        "/// `register_internals`: the internal early pass's, then the internal late pass's.",
+        "INTERNAL",
+        &internal,
+    );
 
     // The groups: `add_lint_group!("name", A, B, ..)`.
-    emit(writeln!(body, "\n/// `add_lint_group!`, in order.\n#[rustfmt::skip]\npub(super) const GROUPS: &[(&str, &[&str])] = &["));
+    emit(writeln!(
+        body,
+        "\n/// `add_lint_group!`, in order.\n#[rustfmt::skip]\npub(super) const GROUPS: &[(&str, &[&str])] = &["
+    ));
     for group in macro_calls(&rustc.lib, "add_lint_group") {
         let Some(Tok::Str(name)) = group.first() else { continue };
-        let members: Vec<String> =
-            group.iter().skip(1).filter_map(|it| ident(Some(it))).map(|it| format!("{:?}", rustc.name_of(it))).collect();
+        let members: Vec<String> = group
+            .iter()
+            .skip(1)
+            .filter_map(|it| ident(Some(it)))
+            .map(|it| format!("{:?}", rustc.name_of(it)))
+            .collect();
         emit(writeln!(body, "    ({name:?}, &[{}]),", members.join(", ")));
     }
     body.push_str("];\n");
     let pairs = |body: &mut String, doc: &str, name: &str, method: &str, swap: bool| {
-        emit(writeln!(body, "\n{doc}\n#[rustfmt::skip]\npub(super) const {name}: &[(&str, &str)] = &["));
+        emit(writeln!(
+            body,
+            "\n{doc}\n#[rustfmt::skip]\npub(super) const {name}: &[(&str, &str)] = &["
+        ));
         for call in rustc.calls(method) {
             let [a, b] = call.as_slice() else {
                 fail(SCRIPT, &format!("`{method}` with other than two strings: {call:?}"))
@@ -701,28 +818,57 @@ fn table(rustc: &Rustc, commit: &str) -> String {
         }
         body.push_str("];\n");
     };
-    pairs(&mut body, "/// `register_group_alias`: the alias and the group, a silent one.", "ALIASES", "register_group_alias", true);
-    pairs(&mut body, "/// `register_renamed`: the old name and the new.", "RENAMED", "register_renamed", false);
-    pairs(&mut body, "/// `register_removed`: the name and why.", "REMOVED", "register_removed", false);
+    pairs(
+        &mut body,
+        "/// `register_group_alias`: the alias and the group, a silent one.",
+        "ALIASES",
+        "register_group_alias",
+        true,
+    );
+    pairs(
+        &mut body,
+        "/// `register_renamed`: the old name and the new.",
+        "RENAMED",
+        "register_renamed",
+        false,
+    );
+    pairs(
+        &mut body,
+        "/// `register_removed`: the name and why.",
+        "REMOVED",
+        "register_removed",
+        false,
+    );
 
     // `register_ignored`: the names of the `RUSTDOC_LINTS` list.
-    let ignored: Vec<String> = match rustc.lib.iter().position(|it| *it == Tok::Ident("RUSTDOC_LINTS".to_owned())) {
-        Some(at) => match (at..rustc.lib.len()).find(|&i| rustc.lib.get(i) == Some(&Tok::Punct('='))) {
-            Some(eq) => {
-                let open = (eq..rustc.lib.len()).find(|&i| rustc.lib.get(i) == Some(&Tok::Open('[')))
-                    .unwrap_or_else(|| fail(SCRIPT, "RUSTDOC_LINTS has no list"));
-                rustc.lib.get(open..closing(&rustc.lib, open)).unwrap_or_else(|| fail(SCRIPT, "invalid RUSTDOC_LINTS span"))
-                    .iter()
-                    .filter_map(|it| match it {
-                        Tok::Str(s) => Some(format!("{s:?}")),
-                        Tok::Punct(_) | Tok::Num(_) | Tok::Ident(_) | Tok::Open(_) | Tok::Close(_) => None,
-                    })
-                    .collect()
+    let ignored: Vec<String> =
+        match rustc.lib.iter().position(|it| *it == Tok::Ident("RUSTDOC_LINTS".to_owned())) {
+            Some(at) => {
+                match (at..rustc.lib.len()).find(|&i| rustc.lib.get(i) == Some(&Tok::Punct('='))) {
+                    Some(eq) => {
+                        let open = (eq..rustc.lib.len())
+                            .find(|&i| rustc.lib.get(i) == Some(&Tok::Open('[')))
+                            .unwrap_or_else(|| fail(SCRIPT, "RUSTDOC_LINTS has no list"));
+                        rustc
+                            .lib
+                            .get(open..closing(&rustc.lib, open))
+                            .unwrap_or_else(|| fail(SCRIPT, "invalid RUSTDOC_LINTS span"))
+                            .iter()
+                            .filter_map(|it| match it {
+                                Tok::Str(s) => Some(format!("{s:?}")),
+                                Tok::Punct(_)
+                                | Tok::Num(_)
+                                | Tok::Ident(_)
+                                | Tok::Open(_)
+                                | Tok::Close(_) => None,
+                            })
+                            .collect()
+                    }
+                    None => Vec::new(),
+                }
             }
             None => Vec::new(),
-        },
-        None => Vec::new(),
-    };
+        };
     emit(writeln!(
         body,
         "\n/// `register_ignored`: rustdoc's lints of old, before they were `rustdoc::`.\n#[rustfmt::skip]\npub(super) const IGNORED: &[&str] = &[{}];",
@@ -733,10 +879,16 @@ fn table(rustc: &Rustc, commit: &str) -> String {
     let mut members = Vec::new();
     for (i, tok) in rustc.lib.iter().enumerate() {
         if matches!(tok, Tok::Str(name) if name == "rustc::internal") {
-            let Some(open) = (i..rustc.lib.len()).find(|&k| rustc.lib.get(k) == Some(&Tok::Open('['))) else { break };
+            let Some(open) =
+                (i..rustc.lib.len()).find(|&k| rustc.lib.get(k) == Some(&Tok::Open('[')))
+            else {
+                break;
+            };
             let end = closing(&rustc.lib, open);
             for k in open..end {
-                if let Some(lint) = ident(rustc.lib.get(k + 2)).filter(|_| ident(rustc.lib.get(k)) == Some("of")) {
+                if let Some(lint) =
+                    ident(rustc.lib.get(k + 2)).filter(|_| ident(rustc.lib.get(k)) == Some("of"))
+                {
                     members.push(format!("{:?}", rustc.name_of(lint)));
                 }
             }
@@ -787,16 +939,28 @@ fn pinned(root: &Path) -> String {
 fn generated(root: &Path, rust: &str) -> String {
     let rust = Path::new(rust);
     let commit = pinned(root);
-    let head = std::process::Command::new("git").arg("-C").arg(rust).args(["rev-parse", "HEAD"]).output();
+    let head =
+        std::process::Command::new("git").arg("-C").arg(rust).args(["rev-parse", "HEAD"]).output();
     let head = match head {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-        Ok(out) => fail(SCRIPT, &format!("{}: git rev-parse HEAD: {}: {}", rust.display(), out.status, String::from_utf8_lossy(&out.stderr))),
+        Ok(out) => fail(
+            SCRIPT,
+            &format!(
+                "{}: git rev-parse HEAD: {}: {}",
+                rust.display(),
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+            ),
+        ),
         Err(e) => fail(SCRIPT, &format!("{}: git rev-parse HEAD: {e}", rust.display())),
     };
     if head != commit {
         fail(
             SCRIPT,
-            &format!("{} is at {head}, and {UPSTREAM} pins {commit}: check that commit out", rust.display()),
+            &format!(
+                "{} is at {head}, and {UPSTREAM} pins {commit}: check that commit out",
+                rust.display()
+            ),
         );
     }
     let mut rustc = Rustc::default();
@@ -807,7 +971,10 @@ fn generated(root: &Path, rust: &str) -> String {
         rustc.add(&read(file));
     }
     rustc.lib = tokens(&read(&rust.join("compiler/rustc_lint/src/lib.rs")));
-    rustc.lint_vec("foreign_modules", &read(&rust.join("compiler/rustc_lint/src/foreign_modules.rs")));
+    rustc.lint_vec(
+        "foreign_modules",
+        &read(&rust.join("compiler/rustc_lint/src/foreign_modules.rs")),
+    );
     rustc.lint_vec("hardwired", &read(&rust.join("compiler/rustc_lint_defs/src/builtin.rs")));
     rustc.features(&read(&rust.join("compiler/rustc_feature/src/unstable.rs")));
     table(&rustc, &commit)
@@ -816,7 +983,9 @@ fn generated(root: &Path, rust: &str) -> String {
 /// What is wrong with the file as it is, with no checkout: its commit and its digest.
 fn problems(root: &Path) -> Vec<String> {
     let text = read(&root.join(OUT));
-    let line = |key: &str| text.lines().find_map(|it| it.strip_prefix(&format!("//! {key} "))).map(str::to_owned);
+    let line = |key: &str| {
+        text.lines().find_map(|it| it.strip_prefix(&format!("//! {key} "))).map(str::to_owned)
+    };
     let mut out = Vec::new();
     let pin = pinned(root);
     let again = "write it again: `cargo xtask lint_table '{\"command\": \"write\", \"rust\": \"<a checkout of rust-lang/rust at that commit>\"}'`";
@@ -831,10 +1000,14 @@ fn problems(root: &Path) -> Vec<String> {
     match (line("commit"), line("digest"), rest) {
         (Some(commit), Some(digest), Some((_, rest))) => {
             if format!("{:016x}", fnv(&format!("{commit}\n{rest}"))) != digest {
-                out.push(format!("{OUT} was edited by hand (its digest is not its text's); {again}"));
+                out.push(format!(
+                    "{OUT} was edited by hand (its digest is not its text's); {again}"
+                ));
             }
         }
-        (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => out.push(format!("{OUT} has no `//! digest` line; {again}")),
+        (None, _, _) | (Some(_), None, _) | (Some(_), Some(_), None) => {
+            out.push(format!("{OUT} has no `//! digest` line; {again}"))
+        }
     }
     out
 }
@@ -849,12 +1022,18 @@ fn main_with(args: &Args) {
             }
             println!("{OUT}: written from rustc {}", pinned(&root));
         }
-        ("write", None) => fail(SCRIPT, "`write` needs `rust`, a checkout of rust-lang/rust at the pinned commit"),
+        ("write", None) => {
+            fail(SCRIPT, "`write` needs `rust`, a checkout of rust-lang/rust at the pinned commit")
+        }
         (_, rust) => {
             let mut said = problems(&root);
-            if said.is_empty() && rust.as_ref().is_some_and(|rust| generated(&root, rust) != read(&root.join(OUT)))
+            if said.is_empty()
+                && rust.as_ref().is_some_and(|rust| generated(&root, rust) != read(&root.join(OUT)))
             {
-                said.push(format!("{OUT} is not what rustc's source at {} gives: write it again", pinned(&root)));
+                said.push(format!(
+                    "{OUT} is not what rustc's source at {} gives: write it again",
+                    pinned(&root)
+                ));
             }
             if !said.is_empty() {
                 for line in &said {
@@ -970,7 +1149,7 @@ pub(crate) fn run_cli(args: &[String]) {
                 fail(SCRIPT, "command must be write or check");
             }
             main_with(&parsed);
-        },
+        }
         _ => {
             eprintln!("usage: {SCRIPT} '<json>' | selftest");
             std::process::exit(1);

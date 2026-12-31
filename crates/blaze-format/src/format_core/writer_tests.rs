@@ -5,8 +5,10 @@ use core::mem::size_of;
 use alloc::vec::Vec;
 
 use crate::format_core::declared::{Fields, Reflected, assert_declared};
-use crate::format_core::{AlignedIn, FormatError, Own, Part, Persist, Placed, Record, Rel, RelSpan, SchemaHash, Slice,
-Str, Writer, WriterIn, WriterOpts, must_ok, open, open_as, schema, schema_of, to_bytes,};
+use crate::format_core::{
+    AlignedIn, FormatError, Own, Part, Persist, Placed, Record, Rel, RelSpan, SchemaHash, Slice,
+    Str, Writer, WriterIn, WriterOpts, must_ok, open, open_as, schema, schema_of, to_bytes,
+};
 
 #[derive(Clone, Copy)]
 #[repr(C)]

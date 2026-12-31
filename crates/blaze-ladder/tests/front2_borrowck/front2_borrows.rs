@@ -22,7 +22,6 @@
 //! None", "borrows clean: [] refused None", "borrows with_closure: [] refused None". Needs the
 //! installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowVerdict;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -68,7 +67,21 @@ fn with_closure() {
 /// One body's verdict as the line the test prints: each finding's code and the text its range
 /// covers in the body's item text.
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} at {:?}",
+                d.code,
+                item.get(
+                    crate::must_ok(usize::try_from(d.start), "source offset")
+                        ..crate::must_ok(usize::try_from(d.end), "source offset")
+                )
+                .unwrap_or("<out of range>")
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?}", v.refused)
 }
 
@@ -76,25 +89,41 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 fn own_bodies_move_and_borrow_checked() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies =
+        world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|l| name_of(&l.body) == n).map(|l| l.body).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|l| name_of(&l.body) == n)
+            .map(|l| l.body)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -113,8 +142,18 @@ fn own_bodies_move_and_borrow_checked() {
     assert_eq!(v.findings.len(), 1, "moved: {}", shown(item, &v));
     let d = v.findings[0];
     assert_eq!(d.code, "E0382", "moved: {}", shown(item, &v));
-    let second = crate::must_ok(u32::try_from(crate::must_some(item.find("let c = a"), "the second use") + "let c = ".len()), "source offset");
-    assert!(d.start <= second && d.end >= second + 1, "the range {}..{} of {item:?} is not the second `a` at {second}", d.start, d.end);
+    let second = crate::must_ok(
+        u32::try_from(
+            crate::must_some(item.find("let c = a"), "the second use") + "let c = ".len(),
+        ),
+        "source offset",
+    );
+    assert!(
+        d.start <= second && d.end >= second + 1,
+        "the range {}..{} of {item:?} is not the second `a` at {second}",
+        d.start,
+        d.end
+    );
 
     // A mutable borrow while a shared one is live: one E0502 at `&mut c`.
     let both = find("both");
@@ -126,8 +165,18 @@ fn own_bodies_move_and_borrow_checked() {
     assert_eq!(v.findings.len(), 1, "both: {}", shown(item, &v));
     let d = v.findings[0];
     assert_eq!(d.code, "E0502", "both: {}", shown(item, &v));
-    let covered = item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("");
-    assert!(covered.contains("&mut c"), "the range {}..{} of {item:?} is {covered:?}, not `&mut c`", d.start, d.end);
+    let covered = item
+        .get(
+            crate::must_ok(usize::try_from(d.start), "source offset")
+                ..crate::must_ok(usize::try_from(d.end), "source offset"),
+        )
+        .unwrap_or("");
+    assert!(
+        covered.contains("&mut c"),
+        "the range {}..{} of {item:?} is {covered:?}, not `&mut c`",
+        d.start,
+        d.end
+    );
 
     // A clean body: checked to its end, no finding.
     let clean = find("clean");
@@ -373,25 +422,42 @@ where
 fn async_implied_bounds_and_concrete_type_outlives() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
-    let files = [("/async-outlives/src/main.rs".to_string(), ASYNC_AND_TYPE_OUTLIVES_MAIN.to_string())];
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let files =
+        [("/async-outlives/src/main.rs".to_string(), ASYNC_AND_TYPE_OUTLIVES_MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "async_outlives", dir: "/async-outlives/", root: "/async-outlives/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "async_outlives",
+        dir: "/async-outlives/",
+        root: "/async-outlives/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: ASYNC_AND_TYPE_OUTLIVES_MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies =
+        world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|l| name_of(&l.body) == n).map(|l| l.body).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|l| name_of(&l.body) == n)
+            .map(|l| l.body)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -434,7 +500,10 @@ fn async_implied_bounds_and_concrete_type_outlives() {
         println!("borrows async_bad_param: {line}");
         assert!(types.is_clean(), "async_bad_param's types: {types:?}");
         assert!(v.refused.is_none(), "async_bad_param: {line}");
-        assert!(v.findings.iter().any(|d| d.code == "E0310"), "async_bad_param must report E0310: {line}");
+        assert!(
+            v.findings.iter().any(|d| d.code == "E0310"),
+            "async_bad_param must report E0310: {line}"
+        );
     }
 
     // Negative controls: missing outlives bounds, projection outlives, and bound-region fn pointer must still fail borrowck.
@@ -571,8 +640,10 @@ fn needs_static_output_captures_local_ref() -> i32 {
 fn async_block_future_output_slots() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
-    let files = [("/future-output-slots/src/main.rs".to_string(), FUTURE_OUTPUT_SLOTS_MAIN.to_string())];
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let files =
+        [("/future-output-slots/src/main.rs".to_string(), FUTURE_OUTPUT_SLOTS_MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
     let user = UserCrate {
         name: "future_output_slots",
@@ -588,15 +659,23 @@ fn async_block_future_output_slots() {
 
     let sources = [SourceFile { path: "src/main.rs", text: FUTURE_OUTPUT_SLOTS_MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies =
+        world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|l| name_of(&l.body) == n).map(|l| l.body).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|l| name_of(&l.body) == n)
+            .map(|l| l.body)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -1784,7 +1863,8 @@ fn main() {}
 fn dyn_closure_expectation_and_conditional_copy_projection() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/dyn-copy-test/src/main.rs".to_string(), DYN_AND_COPY_MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
     let user = UserCrate {
@@ -1801,15 +1881,23 @@ fn dyn_closure_expectation_and_conditional_copy_projection() {
 
     let sources = [SourceFile { path: "src/main.rs", text: DYN_AND_COPY_MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-    let bodies = world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let bodies =
+        world.listed_with(blaze_ladder::front2::project_records::Listing::FnsAndInitializers);
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
             BodyRef::Free(k) => names.item_text(*k).and_then(|t| t.name).unwrap_or("?").to_string(),
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|l| name_of(&l.body) == n).map(|l| l.body).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|l| name_of(&l.body) == n)
+            .map(|l| l.body)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,

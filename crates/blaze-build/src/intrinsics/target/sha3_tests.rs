@@ -4,7 +4,6 @@
 //! `eor3(a, b, c) = a ^ b ^ c`, `bcax(a, b, c) = a ^ (b & !c)`, `rax1(a, b) = a ^ rotl(b, 1)`,
 //! `xar(a, b, imm) = rotr(a ^ b, imm)`.
 
-
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::eval::{Outcome, Val, run_in};
 use blaze_lir::func::{BlockKind, Conv, Func, RefId, SlotKind};
@@ -135,11 +134,23 @@ fn every_sha3_name_round_trips() {
     }
     assert_eq!(seen, 18);
     let xar = call("llvm.aarch64.crypto.xar");
-    assert_eq!((xar.func(), xar.shape(), xar.vectors(), xar.takes_imm()), (Sha3Fn::Xar, IntShape::V2I64, 2, true));
+    assert_eq!(
+        (xar.func(), xar.shape(), xar.vectors(), xar.takes_imm()),
+        (Sha3Fn::Xar, IntShape::V2I64, 2, true)
+    );
     let bcax = call("llvm.aarch64.crypto.bcaxs.v4i32");
-    assert_eq!((bcax.func(), bcax.shape(), bcax.vectors(), bcax.takes_imm()), (Sha3Fn::Bcax, IntShape::V4I32, 3, false));
-    assert!(named("llvm.aarch64.crypto.eor3u.v1i64").is_err(), "eor3 is declared at the four Q shapes only");
-    assert!(matches!(named("llvm.aarch64.crypto.sha512h"), Ok(Target::Sha2(_))), "SHA-512 hashing is target/sha2.rs's set");
+    assert_eq!(
+        (bcax.func(), bcax.shape(), bcax.vectors(), bcax.takes_imm()),
+        (Sha3Fn::Bcax, IntShape::V4I32, 3, false)
+    );
+    assert!(
+        named("llvm.aarch64.crypto.eor3u.v1i64").is_err(),
+        "eor3 is declared at the four Q shapes only"
+    );
+    assert!(
+        matches!(named("llvm.aarch64.crypto.sha512h"), Ok(Target::Sha2(_))),
+        "SHA-512 hashing is target/sha2.rs's set"
+    );
     println!("{seen} SHA3 names, each its own");
 }
 
@@ -164,21 +175,36 @@ fn sha3_functions_follow_the_arm_rules() {
             ("llvm.aarch64.crypto.bcaxs.v8i16", (a ^ (b & !c), a2 ^ (b2 & !c2))),
             ("llvm.aarch64.crypto.bcaxu.v4i32", (a ^ (b & !c), a2 ^ (b2 & !c2))),
         ] {
-            assert_eq!(run(call(name), &ops3, Imm::Sext(0)), Ok(rule), "{name} of {a:#x} {b:#x} {c:#x}");
+            assert_eq!(
+                run(call(name), &ops3, Imm::Sext(0)),
+                Ok(rule),
+                "{name} of {a:#x} {b:#x} {c:#x}"
+            );
         }
         let ops2 = [(a, a2), (b, b2)];
         let rax1 = (a ^ b.rotate_left(1), a2 ^ b2.rotate_left(1));
-        assert_eq!(run(call("llvm.aarch64.crypto.rax1"), &ops2, Imm::Sext(0)), Ok(rax1), "rax1 of {a:#x} {b:#x}");
+        assert_eq!(
+            run(call("llvm.aarch64.crypto.rax1"), &ops2, Imm::Sext(0)),
+            Ok(rax1),
+            "rax1 of {a:#x} {b:#x}"
+        );
         for imm in [0, 1, 14, 63] {
             let xar = ((a ^ b).rotate_right(imm), (a2 ^ b2).rotate_right(imm));
-            assert_eq!(run(call("llvm.aarch64.crypto.xar"), &ops2, Imm::Sext(imm)), Ok(xar), "xar of {a:#x} {b:#x} by {imm}");
+            assert_eq!(
+                run(call("llvm.aarch64.crypto.xar"), &ops2, Imm::Sext(imm)),
+                Ok(xar),
+                "xar of {a:#x} {b:#x} by {imm}"
+            );
         }
     }
     let Ok(one) = run(call("llvm.aarch64.crypto.xar"), &[(1, 2), (0, 0)], Imm::Sext(1)) else {
         panic!("a constant amount");
     };
     assert_eq!(one, (1 << 63, 1));
-    println!("eor3, bcax, rax1, xar follow the Arm rules at 4 inputs; xar(1, 0) by 1 = {:#x}", one.0);
+    println!(
+        "eor3, bcax, rax1, xar follow the Arm rules at 4 inputs; xar(1, 0) by 1 = {:#x}",
+        one.0
+    );
 }
 
 /// `xar`'s amount must be a constant below 64: 64 and a negative `i32` are refused, as is a

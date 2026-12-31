@@ -1,12 +1,14 @@
 //! Strict serde schema for the bootstrap tag index.
 
-use serde::{Deserialize, Deserializer};
 #[cfg(unix)]
 use serde::Serialize;
+use serde::{Deserialize, Deserializer};
 
 use super::{BOOTSTRAP_TAGS_SCHEMA, BootstrapTagError, Index, TaggedBootstrapBin};
 
-pub(super) fn required_nullable<'de, D: Deserializer<'de>>(decoder: D) -> Result<Option<String>, D::Error> {
+pub(super) fn required_nullable<'de, D: Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<String>, D::Error> {
     Option::<String>::deserialize(decoder)
 }
 
@@ -49,7 +51,8 @@ pub(super) fn encode(index: &Index) -> Result<String, BootstrapTagError> {
         latest: &index.latest,
         schema: BOOTSTRAP_TAGS_SCHEMA,
     };
-    let json = serde_json::to_string(&document).map_err(|error| BootstrapTagError::Json(error.to_string()))?;
+    let json = serde_json::to_string(&document)
+        .map_err(|error| BootstrapTagError::Json(error.to_string()))?;
     Ok(json)
 }
 
@@ -69,9 +72,18 @@ mod tests {
         assert!(serde_json::from_value::<TaggedBootstrapBin>(row.clone()).is_ok());
         row.as_object_mut().expect("object").remove("launcher_digest");
         assert!(serde_json::from_value::<TaggedBootstrapBin>(row.clone()).is_err());
-        row.as_object_mut().expect("object").insert("launcher_digest".into(), serde_json::Value::Null);
-        row.as_object_mut().expect("object").insert("unexpected".into(), serde_json::Value::Bool(true));
+        row.as_object_mut()
+            .expect("object")
+            .insert("launcher_digest".into(), serde_json::Value::Null);
+        row.as_object_mut()
+            .expect("object")
+            .insert("unexpected".into(), serde_json::Value::Bool(true));
         assert!(serde_json::from_value::<TaggedBootstrapBin>(row).is_err());
-        assert!(serde_json::from_str::<IndexDecode>(r#"{"schema":"blaze-bootstrap-tags/v1","entries":[]}"#).is_err());
+        assert!(
+            serde_json::from_str::<IndexDecode>(
+                r#"{"schema":"blaze-bootstrap-tags/v1","entries":[]}"#
+            )
+            .is_err()
+        );
     }
 }

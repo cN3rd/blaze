@@ -6,12 +6,11 @@
 
 use std::boxed::Box;
 
-use hashbrown::HashMap as Map;
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{TextAt, ZirBodyView};
-use blaze_zir::body::form::NameIdx;
 use blaze_typeck::Name;
-
+use blaze_zir::body::form::NameIdx;
+use blaze_zir::body::{TextAt, ZirBodyView};
+use hashbrown::HashMap as Map;
 
 use super::source::NamesSource;
 use super::types::Why;
@@ -35,10 +34,7 @@ const INLINE_CAP: usize = 24;
 pub struct Unspelled(pub(crate) Name);
 
 enum Entries<'b> {
-    Inline {
-        entries: [(Name, &'b str); INLINE_CAP],
-        len: usize,
-    },
+    Inline { entries: [(Name, &'b str); INLINE_CAP], len: usize },
     Map(Map<Name, &'b str, foldhash::fast::FixedState>),
 }
 
@@ -106,7 +102,13 @@ impl<'b> Spelling<'b> {
 
     pub fn get(&self, n: Name) -> Result<&'b str, Unspelled> {
         let found = match &self.entries {
-            Entries::Inline { entries, len } => entries.get(..*len).unwrap_or(&[]).iter().rev().find(|(k, _)| *k == n).map(|&(_, s)| s),
+            Entries::Inline { entries, len } => entries
+                .get(..*len)
+                .unwrap_or(&[])
+                .iter()
+                .rev()
+                .find(|(k, _)| *k == n)
+                .map(|&(_, s)| s),
             Entries::Map(by_name) => by_name.get(&n).copied(),
         };
         if let Some(s) = found {
@@ -133,7 +135,11 @@ pub(crate) enum ItemUnspelled {
 /// carries that the body never wrote (E0063's unwritten field, named by the ADT's head). The
 /// item's head is lowered again from its text and read as a body's is ([`Spelling::of_in`]),
 /// its table in `alloc` (scratch: gone when this returns).
-pub(crate) fn spell_in_item<'n, S: NamesSource<'n>>(names: S, item: LibKey, n: Name) -> Result<Box<str>, ItemUnspelled> {
+pub(crate) fn spell_in_item<'n, S: NamesSource<'n>>(
+    names: S,
+    item: LibKey,
+    n: Name,
+) -> Result<Box<str>, ItemUnspelled> {
     let text = names.text_of(item).ok_or(ItemUnspelled::NoText(item))?.text;
     super::heads::with_lowered(names, item, text, |view| {
         let spell = Spelling::of_in_typed(view, item).map_err(ItemUnspelled::Names)?;

@@ -106,16 +106,12 @@ impl fmt::Display for WireError {
                 "a run-wire message of schema {said}; this run wire (blaze run and its program) is schema {}",
                 run::RUN_SCHEMA
             ),
-            WireError::TierUpSchema { said } => write!(
-                f,
-                "tier-up schema {said}, expected {}",
-                tier_up::TIER_UP_SCHEMA
-            ),
-            WireError::HotPatchSchema { said } => write!(
-                f,
-                "hot-patch reply schema {said}, expected {}",
-                hot_patch::HOT_PATCH_SCHEMA
-            ),
+            WireError::TierUpSchema { said } => {
+                write!(f, "tier-up schema {said}, expected {}", tier_up::TIER_UP_SCHEMA)
+            }
+            WireError::HotPatchSchema { said } => {
+                write!(f, "hot-patch reply schema {said}, expected {}", hot_patch::HOT_PATCH_SCHEMA)
+            }
         }
     }
 }
@@ -193,7 +189,10 @@ pub struct List<'a, T> {
 enum Repr<'a, T> {
     Slice(&'a [T]),
     /// `count` items, each read once without error when the list was ([`List::read`]).
-    Wire { items: &'a [u8], count: usize },
+    Wire {
+        items: &'a [u8],
+        count: usize,
+    },
 }
 
 impl<'a, T: Listed<'a>> List<'a, T> {
@@ -215,9 +214,7 @@ impl<'a, T: Listed<'a>> List<'a, T> {
     pub fn iter(&self) -> ListIter<'a, T> {
         match self.repr {
             Repr::Slice(items) => ListIter::Slice(items.iter()),
-            Repr::Wire { items, count } => {
-                ListIter::Wire { from: Reader::new(items), left: count }
-            }
+            Repr::Wire { items, count } => ListIter::Wire { from: Reader::new(items), left: count },
         }
     }
 
@@ -554,7 +551,9 @@ impl<'a> Ask<'a> {
                         from.key("holds")?;
                         match from.null() {
                             true => None,
-                            false => Some(id32(&mut from, "a start image's check word is 32 bytes")?),
+                            false => {
+                                Some(id32(&mut from, "a start image's check word is 32 bytes")?)
+                            }
                         }
                     }
                     false => None,
@@ -889,7 +888,9 @@ fn tier(from: &mut Reader<'_>) -> Result<Tier, WireError> {
 /// A byte string of exactly 32 bytes.
 fn id(from: &mut Reader<'_>, what: &'static str) -> Result<[u8; 32], WireError> {
     let at = from.at();
-    let Ok(value) = <[u8; 32]>::try_from(from.bytes()?) else { return Err(WireError::Range { at, what }) };
+    let Ok(value) = <[u8; 32]>::try_from(from.bytes()?) else {
+        return Err(WireError::Range { at, what });
+    };
     Ok(value)
 }
 

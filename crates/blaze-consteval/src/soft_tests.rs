@@ -4,9 +4,9 @@ use crate::arith::Format;
 
 #[cfg(test)]
 mod tests {
-    use core::cmp::Ordering;
-    use blaze_typeck::FloatTy;
     use super::Format;
+    use blaze_typeck::FloatTy;
+    use core::cmp::Ordering;
     const H: Format = Format::of(FloatTy::F16);
     const Q: Format = Format::of(FloatTy::F128);
     const D: Format = Format::of(FloatTy::F64);
@@ -17,7 +17,10 @@ mod tests {
 
     #[test]
     fn core_literals_are_their_bit_patterns() {
-        assert_eq!(parse(Q, "1.18973149535723176508575932662800702e+4932_f128"), 0x7ffe_ffff_ffff_ffff_ffff_ffff_ffff_ffff);
+        assert_eq!(
+            parse(Q, "1.18973149535723176508575932662800702e+4932_f128"),
+            0x7ffe_ffff_ffff_ffff_ffff_ffff_ffff_ffff
+        );
         assert_eq!(parse(Q, "3.36210314311209350626267781732175260e-4932_f128"), 1 << 112);
         assert_eq!(parse(Q, "1.92592994438723585305597794258492732e-34_f128"), 0x3f8f << 112);
         assert_eq!(parse(Q, "0.1f128"), 0x3ffb_9999_9999_9999_9999_9999_9999_999a);
@@ -26,7 +29,11 @@ mod tests {
         assert_eq!(parse(H, "6.5504e+4_f16"), 0x7bff);
         assert_eq!(parse(H, "9.7656e-4_f16"), 0x1400);
         assert_eq!(parse(H, "6.1035e-5_f16"), 0x0400);
-        assert_eq!(parse(H, "65520"), 0x7c00, "a tie with an odd significand rounds up, past MAX: infinity");
+        assert_eq!(
+            parse(H, "65520"),
+            0x7c00,
+            "a tie with an odd significand rounds up, past MAX: infinity"
+        );
         assert_eq!(parse(H, "3.14159265358979323846264338327950288_f16"), 0x4248);
         assert_eq!(parse(D, "0.1"), u128::from(0.1f64.to_bits()));
         assert!(Q.parse(".5").is_err());
@@ -70,13 +77,33 @@ mod tests {
 
     #[test]
     fn binary64_agrees_with_the_host() {
-        let xs = [0.0f64, -0.0, 0.1, 0.2, 0.3, 1.0, -1.5, 3.0, 1e300, -1e300, 2.2250738585072014e-308, 5e-324, 1.0000000000000002, f64::MAX, f64::INFINITY, 7.0 / 3.0];
+        let xs = [
+            0.0f64,
+            -0.0,
+            0.1,
+            0.2,
+            0.3,
+            1.0,
+            -1.5,
+            3.0,
+            1e300,
+            -1e300,
+            2.2250738585072014e-308,
+            5e-324,
+            1.0000000000000002,
+            f64::MAX,
+            f64::INFINITY,
+            7.0 / 3.0,
+        ];
         for &x in &xs {
             for &y in &xs {
                 let (a, b) = (u128::from(x.to_bits()), u128::from(y.to_bits()));
                 let same = |got: u128, want: f64, op: &str| {
                     if want.is_nan() {
-                        assert!(u64::try_from(got).is_ok_and(|bits| f64::from_bits(bits).is_nan()), "{x:e} {op} {y:e}: NaN wanted");
+                        assert!(
+                            u64::try_from(got).is_ok_and(|bits| f64::from_bits(bits).is_nan()),
+                            "{x:e} {op} {y:e}: NaN wanted"
+                        );
                     } else {
                         assert_eq!(got, u128::from(want.to_bits()), "{x:e} {op} {y:e}");
                     }

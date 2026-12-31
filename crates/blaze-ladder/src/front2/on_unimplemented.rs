@@ -37,8 +37,12 @@ impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             ReadError::Unclosed { at, what } => write!(f, "its {what} at byte {at} is not closed"),
-            ReadError::NotAnOption { at } => write!(f, "at byte {at}: an option is `message`, `label` or `note` = \"a string\""),
-            ReadError::Escape { at } => write!(f, "at byte {at}: an escape a string literal does not have"),
+            ReadError::NotAnOption { at } => {
+                write!(f, "at byte {at}: an option is `message`, `label` or `note` = \"a string\"")
+            }
+            ReadError::Escape { at } => {
+                write!(f, "at byte {at}: an escape a string literal does not have")
+            }
         }
     }
 }
@@ -76,7 +80,8 @@ impl<'t> Options<'t> {
                 return Err(ReadError::NotAnOption { at });
             }
             i = skip_ws(b, i + 1);
-            let (lit, end) = string_at(self.args, i, self.from)?.ok_or(ReadError::NotAnOption { at })?;
+            let (lit, end) =
+                string_at(self.args, i, self.from)?.ok_or(ReadError::NotAnOption { at })?;
             f(name, lit);
             i = skip_ws(b, end);
             match b.get(i) {
@@ -136,7 +141,9 @@ pub(crate) fn find(item: &str) -> Result<Option<Options<'_>>, ReadError> {
             return Ok(None);
         }
         let close = closing(item, open)?;
-        let content = item.get(open + 1..close).ok_or(ReadError::Unclosed { at: position(0, open), what: "attribute" })?;
+        let content = item
+            .get(open + 1..close)
+            .ok_or(ReadError::Unclosed { at: position(0, open), what: "attribute" })?;
         if let Some((args, from)) = on_unimplemented_args(content) {
             return Ok(Some(Options { args, from: position(0, open + 1 + from) }));
         }
@@ -147,7 +154,12 @@ pub(crate) fn find(item: &str) -> Result<Option<Options<'_>>, ReadError> {
 /// `value` written into `out` with its escapes applied and its placeholders filled: `{{` and
 /// `}}` are braces, `{name}` is `fill(name)`'s answer, or the placeholder as written when
 /// `fill` has none.
-pub(crate) fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Option<&'f str>, out: &mut dyn fmt::Write) -> Result<Result<(), ReadError>, fmt::Error> {
+pub(crate) fn write_value<'f>(
+    value: Lit<'_>,
+    at: u32,
+    fill: &dyn Fn(&str) -> Option<&'f str>,
+    out: &mut dyn fmt::Write,
+) -> Result<Result<(), ReadError>, fmt::Error> {
     // A placeholder's name, kept until its `}`: a name longer than this is written as is.
     let mut name = [0u8; 64];
     let mut held: Option<usize> = None;
@@ -168,7 +180,8 @@ pub(crate) fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Op
                 }
                 if c == '}' {
                     held = None;
-                    let written = core::str::from_utf8(name.get(..len).ok_or(fmt::Error)?).map_err(|_| fmt::Error)?;
+                    let written = core::str::from_utf8(name.get(..len).ok_or(fmt::Error)?)
+                        .map_err(|_| fmt::Error)?;
                     return match fill(written) {
                         Some(filled) => out.write_str(filled),
                         None => write!(out, "{{{written}}}"),
@@ -179,7 +192,10 @@ pub(crate) fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Op
                 if len + bytes.len() > name.len() {
                     held = None;
                     out.write_char('{')?;
-                    out.write_str(core::str::from_utf8(name.get(..len).ok_or(fmt::Error)?).map_err(|_| fmt::Error)?)?;
+                    out.write_str(
+                        core::str::from_utf8(name.get(..len).ok_or(fmt::Error)?)
+                            .map_err(|_| fmt::Error)?,
+                    )?;
                     return out.write_char(c);
                 }
                 name.get_mut(len..len + bytes.len()).ok_or(fmt::Error)?.copy_from_slice(bytes);
@@ -197,12 +213,18 @@ pub(crate) fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Op
             None => out.write_char(c),
         }
     };
-    let read = if value.raw { value.body.chars().try_for_each(&mut each).map(|()| Ok(())) } else { unescape(value.body, at, &mut each) };
+    let read = if value.raw {
+        value.body.chars().try_for_each(&mut each).map(|()| Ok(()))
+    } else {
+        unescape(value.body, at, &mut each)
+    };
     let read = read?;
     // A `{` never closed, or a lone `}` last, is written as it stands.
     if let Some(len) = held {
         out.write_char('{')?;
-        out.write_str(core::str::from_utf8(name.get(..len).ok_or(fmt::Error)?).map_err(|_| fmt::Error)?)?;
+        out.write_str(
+            core::str::from_utf8(name.get(..len).ok_or(fmt::Error)?).map_err(|_| fmt::Error)?,
+        )?;
     }
     if brace_close {
         out.write_char('}')?;
@@ -211,7 +233,11 @@ pub(crate) fn write_value<'f>(value: Lit<'_>, at: u32, fill: &dyn Fn(&str) -> Op
 }
 
 /// The body of a non-raw string literal, each character after its escape, into `each`.
-fn unescape(body: &str, at: u32, each: &mut dyn FnMut(char) -> fmt::Result) -> Result<Result<(), ReadError>, fmt::Error> {
+fn unescape(
+    body: &str,
+    at: u32,
+    each: &mut dyn FnMut(char) -> fmt::Result,
+) -> Result<Result<(), ReadError>, fmt::Error> {
     let mut chars = body.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
         if c != '\\' {
@@ -322,7 +348,17 @@ fn string_at(text: &str, i: usize, from: u32) -> Result<Option<(Lit<'_>, usize)>
         while let Some(&byte) = b.get(j) {
             match byte {
                 b'\\' => j += 2,
-                b'"' => return Ok(Some((Lit { body: text.get(i + 1..j).ok_or(ReadError::Unclosed { at, what: "string" })?, raw: false }, j + 1))),
+                b'"' => {
+                    return Ok(Some((
+                        Lit {
+                            body: text
+                                .get(i + 1..j)
+                                .ok_or(ReadError::Unclosed { at, what: "string" })?,
+                            raw: false,
+                        },
+                        j + 1,
+                    )));
+                }
                 _ => j += 1,
             }
         }
@@ -342,7 +378,9 @@ fn string_at(text: &str, i: usize, from: u32) -> Result<Option<(Lit<'_>, usize)>
     let start = j + 1;
     let mut k = start;
     while let Some(&byte) = b.get(k) {
-        if byte == b'"' && b.get(k + 1..k + 1 + hashes).is_some_and(|end| end.iter().all(|&h| h == b'#')) {
+        if byte == b'"'
+            && b.get(k + 1..k + 1 + hashes).is_some_and(|end| end.iter().all(|&h| h == b'#'))
+        {
             let body = text.get(start..k).ok_or(ReadError::Unclosed { at, what: "raw string" })?;
             return Ok(Some((Lit { body, raw: true }, k + 1 + hashes)));
         }
@@ -378,7 +416,12 @@ fn skip_trivia(b: &[u8], mut i: usize) -> Result<usize, ReadError> {
                             }
                         }
                         (Some(_), _) => i += 1,
-                        (None, _) => return Err(ReadError::Unclosed { at: position(0, open), what: "block comment" }),
+                        (None, _) => {
+                            return Err(ReadError::Unclosed {
+                                at: position(0, open),
+                                what: "block comment",
+                            });
+                        }
                     }
                 }
             }
@@ -430,10 +473,19 @@ mod tests {
 
     #[test]
     fn bstd_grants_words_are_read_and_filled() {
-        let options = crate::must_some(crate::must_ok(find(GRANT), "it reads"), "the attribute is found past the doc comments");
+        let options = crate::must_some(
+            crate::must_ok(find(GRANT), "it reads"),
+            "the attribute is found past the doc comments",
+        );
         let words = crate::must_ok(Words::of(options), "its options read");
-        assert_eq!(shown(crate::must_some(words.message, "a message")).as_str(), "`main` cannot take a `Io`");
-        assert_eq!(shown(crate::must_some(words.label, "a label")).as_str(), "not a capability `main` may take");
+        assert_eq!(
+            shown(crate::must_some(words.message, "a message")).as_str(),
+            "`main` cannot take a `Io`"
+        );
+        assert_eq!(
+            shown(crate::must_some(words.label, "a label")).as_str(),
+            "not a capability `main` may take"
+        );
         let mut notes = 0;
         crate::must_ok(
             words.notes(|n| {
@@ -448,15 +500,30 @@ mod tests {
 
     #[test]
     fn a_trait_without_it_has_none_and_the_scan_stops_at_the_item() {
-        assert_eq!(find("#[doc = \"x\"]\n/* a ] in a comment */ pub trait T {}\n#[diagnostic::on_unimplemented(message = \"no\")]"), Ok(None));
-        assert_eq!(find("#[diagnostic::on_unimplemented(message = r#\"raw \"{Self}\"\"#)] trait T {}").map(|o| o.map(|o| Words::of(o).map(|w| w.message))), Ok(Some(Ok(Some(Lit { body: "raw \"{Self}\"", raw: true })))));
+        assert_eq!(
+            find(
+                "#[doc = \"x\"]\n/* a ] in a comment */ pub trait T {}\n#[diagnostic::on_unimplemented(message = \"no\")]"
+            ),
+            Ok(None)
+        );
+        assert_eq!(
+            find("#[diagnostic::on_unimplemented(message = r#\"raw \"{Self}\"\"#)] trait T {}")
+                .map(|o| o.map(|o| Words::of(o).map(|w| w.message))),
+            Ok(Some(Ok(Some(Lit { body: "raw \"{Self}\"", raw: true }))))
+        );
     }
 
     #[test]
     fn a_malformed_option_is_named_not_passed_over() {
-        let options = crate::must_ok(find("#[diagnostic::on_unimplemented(message)] trait T {}"), "the attribute closes");
+        let options = crate::must_ok(
+            find("#[diagnostic::on_unimplemented(message)] trait T {}"),
+            "the attribute closes",
+        );
         let options = crate::must_some(options, "found");
         assert!(matches!(Words::of(options), Err(ReadError::NotAnOption { .. })));
-        assert!(matches!(find("#[diagnostic::on_unimplemented(message = \"open)] trait T {}"), Err(ReadError::Unclosed { .. })));
+        assert!(matches!(
+            find("#[diagnostic::on_unimplemented(message = \"open)] trait T {}"),
+            Err(ReadError::Unclosed { .. })
+        ));
     }
 }

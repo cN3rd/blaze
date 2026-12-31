@@ -99,7 +99,6 @@ fn edge_range(offsets: &[usize], id: NodeId) -> Result<core::ops::Range<usize>, 
 }
 
 pub struct DagBuilder {
-
     nodes: CapVec<Node>,
     edges: CapVec<(NodeId, NodeId)>,
     limit_exceeded: bool,
@@ -107,9 +106,11 @@ pub struct DagBuilder {
 
 impl Drop for DagBuilder {
     fn drop(&mut self) {
-        { 
-            self.nodes.clear(); self.nodes.shrink_to_fit();
-            self.edges.clear(); self.edges.shrink_to_fit();
+        {
+            self.nodes.clear();
+            self.nodes.shrink_to_fit();
+            self.edges.clear();
+            self.edges.shrink_to_fit();
         }
     }
 }
@@ -127,7 +128,9 @@ impl DagBuilder {
             return NodeId(index);
         }
         let id = NodeId(index);
-        {  self.nodes.push(Node::new(weight_ns)); }
+        {
+            self.nodes.push(Node::new(weight_ns));
+        }
         id
     }
 
@@ -139,16 +142,16 @@ impl DagBuilder {
         if u32_to_usize(from.0) >= self.nodes.len() {
             return Err(SchedulerError::UnknownNode(from));
         }
-        let child = self.nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
-        {  self.edges.push((from, to)); }
+        let child =
+            self.nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
+        {
+            self.edges.push((from, to));
+        }
         child.remaining += 1;
         Ok(())
     }
 
-    pub fn build_scheduler(
-        self,
-        mode: PriorityMode,
-    ) -> Result<KahnLptScheduler, SchedulerError> {
+    pub fn build_scheduler(self, mode: PriorityMode) -> Result<KahnLptScheduler, SchedulerError> {
         self.build_scheduler_with_mode(mode, ScheduleMode::All)
     }
 
@@ -182,21 +185,34 @@ impl DagBuilder {
             }),
         };
         let KahnLptScheduler {
-            nodes, paths, starts, prerequisites, offsets, targets, dispatch, work, ..
+            nodes,
+            paths,
+            starts,
+            prerequisites,
+            offsets,
+            targets,
+            dispatch,
+            work,
+            ..
         } = &mut scheduler;
         let n = nodes.len();
         let edges = &self.edges;
         if priority == PriorityMode::CriticalPathLpt {
             paths.extend(nodes.iter().map(|node| CriticalPath {
-                weight_ns: node.priority, staged: 0, rank: 0,
+                weight_ns: node.priority,
+                staged: 0,
+                rank: 0,
             }));
         }
         if let ScheduleMode::ReachableFirst { roots } = schedule {
             for &root in roots {
-                let node = nodes.get_mut(u32_to_usize(root.0)).ok_or(SchedulerError::UnknownNode(root))?;
+                let node =
+                    nodes.get_mut(u32_to_usize(root.0)).ok_or(SchedulerError::UnknownNode(root))?;
                 node.reachable = true;
             }
-            { work.reserve(n); }
+            {
+                work.reserve(n);
+            }
         }
         // Both demand promotion and critical-path increases walk backwards.
         if !all || priority == PriorityMode::CriticalPathLpt {
@@ -211,12 +227,15 @@ impl DagBuilder {
                 prerequisites.resize(edges.len(), NodeId(0));
             }
             for &(from, to) in edges.iter() {
-                let cursor = starts.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
+                let cursor =
+                    starts.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
                 *cursor = cursor.checked_sub(1).ok_or(SchedulerError::UnknownNode(to))?;
                 *prerequisites.get_mut(*cursor).ok_or(SchedulerError::UnknownNode(to))? = from;
             }
         }
-        { offsets.resize(n + 1, 0usize); }
+        {
+            offsets.resize(n + 1, 0usize);
+        }
         for &(from, _) in edges.iter() {
             *offsets.get_mut(u32_to_usize(from.0)).ok_or(SchedulerError::UnknownNode(from))? += 1;
         }
@@ -226,9 +245,12 @@ impl DagBuilder {
             end += *count;
             *count = end;
         }
-        { targets.resize(edges.len(), NodeId(0)); }
+        {
+            targets.resize(edges.len(), NodeId(0));
+        }
         for &(from, to) in edges.iter() {
-            let cursor = offsets.get_mut(u32_to_usize(from.0)).ok_or(SchedulerError::UnknownNode(from))?;
+            let cursor =
+                offsets.get_mut(u32_to_usize(from.0)).ok_or(SchedulerError::UnknownNode(from))?;
             *cursor = cursor.checked_sub(1).ok_or(SchedulerError::UnknownNode(from))?;
             *targets.get_mut(*cursor).ok_or(SchedulerError::UnknownNode(from))? = to;
         }
@@ -240,7 +262,8 @@ impl DagBuilder {
         ready.reserve_exact(n);
         for (root, node) in nodes.iter_mut().enumerate() {
             if node.remaining == 0 {
-                node.heap_index = u32::try_from(ready.len()).map_err(|_| SchedulerError::NodeLimit)?;
+                node.heap_index =
+                    u32::try_from(ready.len()).map_err(|_| SchedulerError::NodeLimit)?;
                 let id = NodeId(u32::try_from(root).map_err(|_| SchedulerError::NodeLimit)?);
                 ready.push(id);
             }
@@ -248,10 +271,13 @@ impl DagBuilder {
         let roots = ready.len();
         let mut next = 0;
         while let Some(&id) = ready.get(next) {
-            let children = targets.get(edge_range(offsets, id)?).ok_or(SchedulerError::UnknownNode(id))?;
+            let children =
+                targets.get(edge_range(offsets, id)?).ok_or(SchedulerError::UnknownNode(id))?;
             for &to in children {
-                let child = nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
-                child.remaining = child.remaining.checked_sub(1).ok_or(SchedulerError::UnknownNode(to))?;
+                let child =
+                    nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
+                child.remaining =
+                    child.remaining.checked_sub(1).ok_or(SchedulerError::UnknownNode(to))?;
                 if child.remaining == 0 {
                     ready.push(to);
                 }
@@ -268,10 +294,13 @@ impl DagBuilder {
         for (rank, &id) in ready.iter().enumerate().rev() {
             let i = u32_to_usize(id.0);
             let mut longest = 0;
-            let mut reachable = all || nodes.get(i).ok_or(SchedulerError::UnknownNode(id))?.reachable;
-            let children = targets.get(edge_range(offsets, id)?).ok_or(SchedulerError::UnknownNode(id))?;
+            let mut reachable =
+                all || nodes.get(i).ok_or(SchedulerError::UnknownNode(id))?.reachable;
+            let children =
+                targets.get(edge_range(offsets, id)?).ok_or(SchedulerError::UnknownNode(id))?;
             for &to in children {
-                let child = nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
+                let child =
+                    nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
                 child.remaining += 1;
                 longest = longest.max(child.priority);
                 reachable |= child.reachable;
@@ -304,7 +333,6 @@ impl DagBuilder {
 /// The ready heap stores IDs. Monotone priority increases only need a sift up.
 /// The initial outgoing CSR stays in place as new edges are appended.
 pub struct KahnLptScheduler {
-
     all: bool,
     priority: PriorityMode,
     paths: CapVec<CriticalPath>,
@@ -329,16 +357,25 @@ struct Dispatch {
 
 impl Drop for KahnLptScheduler {
     fn drop(&mut self) {
-        { 
-            self.paths.clear(); self.paths.shrink_to_fit();
-            self.extra.clear(); self.extra.shrink_to_fit();
-            self.nodes.clear(); self.nodes.shrink_to_fit();
-            self.offsets.clear(); self.offsets.shrink_to_fit();
-            self.targets.clear(); self.targets.shrink_to_fit();
-            self.starts.clear(); self.starts.shrink_to_fit();
-            self.prerequisites.clear(); self.prerequisites.shrink_to_fit();
-            self.work.clear(); self.work.shrink_to_fit();
-            self.dispatch.ready.clear(); self.dispatch.ready.shrink_to_fit();
+        {
+            self.paths.clear();
+            self.paths.shrink_to_fit();
+            self.extra.clear();
+            self.extra.shrink_to_fit();
+            self.nodes.clear();
+            self.nodes.shrink_to_fit();
+            self.offsets.clear();
+            self.offsets.shrink_to_fit();
+            self.targets.clear();
+            self.targets.shrink_to_fit();
+            self.starts.clear();
+            self.starts.shrink_to_fit();
+            self.prerequisites.clear();
+            self.prerequisites.shrink_to_fit();
+            self.work.clear();
+            self.work.shrink_to_fit();
+            self.dispatch.ready.clear();
+            self.dispatch.ready.shrink_to_fit();
         }
     }
 }
@@ -366,38 +403,55 @@ impl KahnLptScheduler {
             if weight_ns != 0 {
                 self.raise_priorities(deps, weight_ns)?;
             }
-            {  self.paths.push(CriticalPath { weight_ns, staged: 0, rank: id.0 }); }
+            {
+                self.paths.push(CriticalPath { weight_ns, staged: 0, rank: id.0 });
+            }
         }
         let mut node = Node::new(weight_ns);
         for &dep in deps {
-            let parent = self.nodes.get_mut(u32_to_usize(dep.0)).ok_or(SchedulerError::UnknownNode(dep))?;
+            let parent =
+                self.nodes.get_mut(u32_to_usize(dep.0)).ok_or(SchedulerError::UnknownNode(dep))?;
             // This sink is the most recent target on every list it has joined.
             if parent.state == State::Complete
-                || (parent.head != 0 && self.extra.get(parent.head - 1).ok_or(SchedulerError::UnknownNode(dep))?.0 == id)
+                || (parent.head != 0
+                    && self.extra.get(parent.head - 1).ok_or(SchedulerError::UnknownNode(dep))?.0
+                        == id)
             {
                 continue;
             }
-            {  self.extra.push((id, parent.head)); }
+            {
+                self.extra.push((id, parent.head));
+            }
             parent.head = self.extra.len();
             node.remaining += 1;
             if !self.starts.is_empty() {
-                {  self.prerequisites.push(dep); }
+                {
+                    self.prerequisites.push(dep);
+                }
             }
         }
         if !self.starts.is_empty() {
-            {  self.starts.push(self.prerequisites.len()); }
+            {
+                self.starts.push(self.prerequisites.len());
+            }
         }
-        {  self.offsets.push(self.targets.len()); }
+        {
+            self.offsets.push(self.targets.len());
+        }
         node.reachable = self.all || reachable;
         if node.reachable {
             self.dispatch.reachable_remaining += 1;
         }
         let ready = node.remaining == 0;
-        {  self.nodes.push(node); }
+        {
+            self.nodes.push(node);
+        }
         if ready {
             self.wake(id)?;
         } else if !self.all && reachable {
-            {  self.work.push(id); }
+            {
+                self.work.push(id);
+            }
             self.promote_ancestors()?;
         }
         Ok(id)
@@ -412,15 +466,21 @@ impl KahnLptScheduler {
         let mut tail = weight_ns;
         loop {
             for &id in parents {
-                let node = self.nodes.get(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?;
+                let node =
+                    self.nodes.get(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?;
                 if node.state == State::Complete {
                     continue;
                 }
-                let path = self.paths.get_mut(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?;
+                let path = self
+                    .paths
+                    .get_mut(u32_to_usize(id.0))
+                    .ok_or(SchedulerError::UnknownNode(id))?;
                 let Some(candidate) = path.weight_ns.checked_add(tail) else {
                     while let Some(touched) = self.work.pop() {
-                        self.paths.get_mut(u32_to_usize(touched.0))
-                            .ok_or(SchedulerError::UnknownNode(touched))?.staged = 0;
+                        self.paths
+                            .get_mut(u32_to_usize(touched.0))
+                            .ok_or(SchedulerError::UnknownNode(touched))?
+                            .staged = 0;
                     }
                     return Err(SchedulerError::CriticalPathOverflow(id));
                 };
@@ -438,14 +498,20 @@ impl KahnLptScheduler {
             parents = if self.nodes.get(i).ok_or(SchedulerError::UnknownNode(id))?.remaining == 0 {
                 &[]
             } else {
-                self.prerequisites.get(edge_range(&self.starts, id)?)
+                self.prerequisites
+                    .get(edge_range(&self.starts, id)?)
                     .ok_or(SchedulerError::UnknownNode(id))?
             };
         }
         while let Some(id) = self.work.pop() {
-            let node = self.nodes.get_mut(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?;
+            let node =
+                self.nodes.get_mut(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?;
             node.priority = core::mem::take(
-                &mut self.paths.get_mut(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?.staged,
+                &mut self
+                    .paths
+                    .get_mut(u32_to_usize(id.0))
+                    .ok_or(SchedulerError::UnknownNode(id))?
+                    .staged,
             );
             if node.state == State::Pending && node.remaining == 0 {
                 let index = u32_to_usize(node.heap_index);
@@ -476,7 +542,9 @@ impl KahnLptScheduler {
         node.reachable = true;
         self.dispatch.reachable_remaining += 1;
         if node.remaining != 0 {
-            {  self.work.push(id); }
+            {
+                self.work.push(id);
+            }
         } else if node.state == State::Pending {
             let index = u32_to_usize(node.heap_index);
             self.sift_up(index).ok_or(SchedulerError::NodeLimit)?;
@@ -544,7 +612,9 @@ impl KahnLptScheduler {
         let child = self.dispatch.ready.len();
         let node = self.nodes.get_mut(u32_to_usize(id.0)).ok_or(SchedulerError::UnknownNode(id))?;
         node.heap_index = u32::try_from(child).map_err(|_| SchedulerError::NodeLimit)?;
-        {  self.dispatch.ready.push(id); }
+        {
+            self.dispatch.ready.push(id);
+        }
         self.sift_up(child).ok_or(SchedulerError::NodeLimit)
     }
 
@@ -601,7 +671,8 @@ impl KahnLptScheduler {
     }
 
     fn release_edge(&mut self, to: NodeId) -> Result<(), SchedulerError> {
-        let child = self.nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
+        let child =
+            self.nodes.get_mut(u32_to_usize(to.0)).ok_or(SchedulerError::UnknownNode(to))?;
         child.remaining = child.remaining.checked_sub(1).ok_or(SchedulerError::UnknownNode(to))?;
         if child.remaining == 0 {
             self.wake(to)?;
@@ -677,7 +748,10 @@ pub fn split_top_level_chunks(
         let mut item_count = 1;
         let mut weight = first.weight;
         while let Some((next, rest)) = remaining.split_first() {
-            if item_count == max_items_per_chunk || weight > target_weight || next.weight > target_weight - weight {
+            if item_count == max_items_per_chunk
+                || weight > target_weight
+                || next.weight > target_weight - weight
+            {
                 break;
             }
             weight += next.weight;

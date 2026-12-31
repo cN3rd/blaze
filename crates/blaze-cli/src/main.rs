@@ -667,29 +667,49 @@ fn external_command(words: &[std::ffi::OsString]) -> u8 {
     let executable = |path: &str| {
         let metadata = match std::fs::metadata(path) {
             Ok(metadata) => metadata,
-            Err(error) => return !matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory),
+            Err(error) => {
+                return !matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                );
+            }
         };
-        if !metadata.is_file() { return false; }
+        if !metadata.is_file() {
+            return false;
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             metadata.permissions().mode() & 0o111 != 0
         }
         #[cfg(not(unix))]
-        { true }
+        {
+            true
+        }
     };
     let executable_path = match resolve_external_with(
-        name, exe.to_str(), blaze_home.as_deref(), home.as_deref(), path.as_deref(),
-        suffix, executable,
+        name,
+        exe.to_str(),
+        blaze_home.as_deref(),
+        home.as_deref(),
+        path.as_deref(),
+        suffix,
+        executable,
     ) {
         Ok(path) => path,
         Err(searched) => {
-            eprintln!("blaze: `blaze-{name}` was not found beside `blaze`, in the Blaze home bin directory or on PATH{searched}");
+            eprintln!(
+                "blaze: `blaze-{name}` was not found beside `blaze`, in the Blaze home bin directory or on PATH{searched}"
+            );
             return 1;
         }
     };
-    match Command::new(executable_path.as_str()).args(&words[1..])
-        .stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit()).status()
+    match Command::new(executable_path.as_str())
+        .args(&words[1..])
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .status()
     {
         Ok(status) => {
             #[cfg(unix)]
@@ -797,7 +817,8 @@ mod port_c_tests {
                 assert!(!matches!(parsed.command, CheckCommand::External(_)), "{name}");
             }
             for name in ["other_2", "third-party"] {
-                let parsed = CheckCli::try_parse_from(["blaze", name, "--help", "a b"]).expect("external");
+                let parsed =
+                    CheckCli::try_parse_from(["blaze", name, "--help", "a b"]).expect("external");
                 let CheckCommand::External(words) = parsed.command else { panic!("not external") };
                 assert_eq!(words, [name, "--help", "a b"].map(std::ffi::OsString::from));
             }
@@ -811,9 +832,15 @@ mod port_c_tests {
         fn external_path_miss_reports_all_candidates_and_rejects_invalid_tokens() {
             for name in ["../escape", "--flag", "", "external-ok"] {
                 let result = blaze_tool_rt::sibling::resolve_external_with(
-                    name, Some("/out/blaze"), Some("/home"), None, Some("/bin:/out:/bin::"),
-                    "", |_| false,
-                ).expect_err("no tool exists");
+                    name,
+                    Some("/out/blaze"),
+                    Some("/home"),
+                    None,
+                    Some("/bin:/out:/bin::"),
+                    "",
+                    |_| false,
+                )
+                .expect_err("no tool exists");
                 if name == "external-ok" {
                     assert_eq!(result.paths.len(), 3);
                     assert_eq!(result.paths[2].as_str(), "/bin/blaze-external-ok");
@@ -831,5 +858,4 @@ mod port_c_tests {
             assert_eq!(error_status(&blaze_session::CliError::Usage("invalid")), 2);
         }
     }
-
 }

@@ -6,10 +6,10 @@ pub use blaze_surface::Range;
 use crate::body::form::{
     Attr, AttrMeta, BadRow, CallArgLabel, CallableCapture, CfgRead, ConstIdx, Diag, EffectEntry,
     EffectRowRef, Expr, ExprId, FmtPiece, FnMode, FormatArgs, GenericArg, GenericParam, LangItem,
-    List, LocalItem, MachineItem, MachineState,
-    MachineTransition, MacroCall, NONE, Name, NameIdx, Node, Pat, PatId, PathIdx, PathRef,
-    RefinementPred, RowIdx, Scope, ScopeId, SegKind, Segment, Stmt, StmtId, TypeId, TypeRef,
-    TypeParamVariance, Unhandled, UnionLiteral, UnsafeHazards, Variant, ViewClause, ViewField, Vis, unopt,
+    List, LocalItem, MachineItem, MachineState, MachineTransition, MacroCall, NONE, Name, NameIdx,
+    Node, Pat, PatId, PathIdx, PathRef, RefinementPred, RowIdx, Scope, ScopeId, SegKind, Segment,
+    Stmt, StmtId, TypeId, TypeParamVariance, TypeRef, Unhandled, UnionLiteral, UnsafeHazards,
+    Variant, ViewClause, ViewField, Vis, unopt,
 };
 
 /// The number of words in the in-memory item head.
@@ -181,11 +181,7 @@ impl Columns {
             mark_starts: alloc::vec::Vec::new(),
             mark_bytes: alloc::vec::Vec::new(),
         };
-        Columns {
-            buffers: buffers,
-            langs: 0,
-            head: [NONE; HEAD_WORDS],
-        }
+        Columns { buffers: buffers, langs: 0, head: [NONE; HEAD_WORDS] }
     }
 
     /// The view of these columns, lowered from `item`: only [`crate::body::ZirBody::view`] makes
@@ -344,11 +340,20 @@ impl From<BadRow> for TextAt {
 pub enum FnResultError {
     NotResult,
     /// `Result<T, _>`.
-    Inferred { ok: TypeId, err: TypeId },
+    Inferred {
+        ok: TypeId,
+        err: TypeId,
+    },
     /// `Result<T, A | B>`.
-    ExplicitUnion { ok: TypeId, err: TypeId },
+    ExplicitUnion {
+        ok: TypeId,
+        err: TypeId,
+    },
     /// Any other error type, including nested inference in `Vec<_>`.
-    Explicit { ok: TypeId, err: TypeId },
+    Explicit {
+        ok: TypeId,
+        err: TypeId,
+    },
 }
 
 impl FnResultError {
@@ -370,8 +375,11 @@ impl FnResultError {
 fn type_argument(node: Node) -> Result<Option<TypeId>, BadRow> {
     Ok(match GenericArg::decode(node)? {
         GenericArg::Type(ty) => Some(ty),
-        GenericArg::Lifetime(_) | GenericArg::Const(_) | GenericArg::AssocType { .. }
-        | GenericArg::AssocConst { .. } | GenericArg::AssocBound { .. } => None,
+        GenericArg::Lifetime(_)
+        | GenericArg::Const(_)
+        | GenericArg::AssocType { .. }
+        | GenericArg::AssocConst { .. }
+        | GenericArg::AssocBound { .. } => None,
     })
 }
 
@@ -429,12 +437,24 @@ impl<'b> ZirBodyView<'b> {
         let delimiter = match detail {
             ItemDetail::Fn { .. } => b'{',
             ItemDetail::Static { .. } => b'=',
-            ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::Trait
-            | ItemDetail::TraitAlias | ItemDetail::Impl | ItemDetail::Const { .. }
-            | ItemDetail::TypeAlias | ItemDetail::Mod { .. } | ItemDetail::Use { .. }
-            | ItemDetail::ExternCrate { .. } | ItemDetail::ExternBlock { .. }
-            | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef | ItemDetail::MacroCall { .. }
-            | ItemDetail::Variant { .. } | ItemDetail::Field { .. } | ItemDetail::Error
+            ItemDetail::Struct
+            | ItemDetail::Enum
+            | ItemDetail::Union
+            | ItemDetail::Trait
+            | ItemDetail::TraitAlias
+            | ItemDetail::Impl
+            | ItemDetail::Const { .. }
+            | ItemDetail::TypeAlias
+            | ItemDetail::Mod { .. }
+            | ItemDetail::Use { .. }
+            | ItemDetail::ExternCrate { .. }
+            | ItemDetail::ExternBlock { .. }
+            | ItemDetail::MacroRules { .. }
+            | ItemDetail::MacroDef
+            | ItemDetail::MacroCall { .. }
+            | ItemDetail::Variant { .. }
+            | ItemDetail::Field { .. }
+            | ItemDetail::Error
             | ItemDetail::Unhandled { .. } => return Ok(None),
         };
         let Some(end) = self.head_opt(head::FN_TEXT_PREFIX) else {
@@ -523,15 +543,11 @@ impl<'b> ZirBodyView<'b> {
             }
             let offset = at.start.checked_sub(item).ok_or(TextAt::Malformed(r))?;
             let held = self.expansion_starts.partition_point(|s| *s <= offset);
-            before = held
-                .checked_sub(1)
-                .filter(|&j| j < before)
-                .ok_or(TextAt::Malformed(r))?;
+            before = held.checked_sub(1).filter(|&j| j < before).ok_or(TextAt::Malformed(r))?;
             at = *self.expansion_calls.get(before).ok_or(TextAt::Malformed(r))?;
         }
         Err(TextAt::Malformed(r))
     }
-
 
     /// The read list of the expansions: each body macro call's range, beside
     /// [`ZirBodyView::expansion_keys`].
@@ -664,7 +680,8 @@ impl<'b> ZirBodyView<'b> {
     /// expanded buffer). Returns `Ok(None)` when the view recorded no marked expansion tokens.
     pub fn expanded_marks(
         &self,
-    ) -> Result<Option<(&'b str, alloc::vec::Vec<(u32, crate::body::mark_site::TextMark)>)>, TextAt> {
+    ) -> Result<Option<(&'b str, alloc::vec::Vec<(u32, crate::body::mark_site::TextMark)>)>, TextAt>
+    {
         use blaze_expand::origin_column::{MARK, TextMark};
         if self.mark_starts.is_empty() {
             return Ok(None);
@@ -673,13 +690,19 @@ impl<'b> ZirBodyView<'b> {
         let exp_str = expansion_utf8(self.expanded, bad)?;
         let item_len = self.lens.item_len;
         let first = self.mark_starts.partition_point(|&s| s < item_len);
-        if first == self.mark_starts.len() { return Ok(None); }
-        if self.mark_starts.len() > self.mark_bytes.len() / MARK { return Err(bad); }
+        if first == self.mark_starts.len() {
+            return Ok(None);
+        }
+        if self.mark_starts.len() > self.mark_bytes.len() / MARK {
+            return Err(bad);
+        }
         let count = self.mark_starts.len() - first;
         let mut out = alloc::vec::Vec::<(u32, TextMark)>::with_capacity(count.min(1024));
         for (i, &start) in self.mark_starts.iter().enumerate().skip(first) {
             let rel = start.checked_sub(item_len).ok_or(bad)?;
-            if rel >= self.lens.expanded_len { return Err(bad); }
+            if rel >= self.lens.expanded_len {
+                return Err(bad);
+            }
             let bytes = self.mark_bytes.chunks_exact(MARK).nth(i).ok_or(bad)?;
             let mark = TextMark::from_bytes(bytes).ok_or(bad)?;
             out.push((rel, mark));
@@ -704,7 +727,9 @@ impl<'b> ZirBodyView<'b> {
     /// A name as written (`r#` kept), or its spelling supplied by lowering.
     pub fn name_text(&self, n: NameIdx) -> Result<&'b str, TextAt> {
         let range = self.name_range(n)?;
-        if !range.is_empty() { return self.text_at(range); }
+        if !range.is_empty() {
+            return self.text_at(range);
+        }
         let Ok(i) = self.synthetic_names.binary_search_by_key(&n, |&(id, ..)| id) else {
             return self.text_at(range);
         };
@@ -836,7 +861,9 @@ impl<'b> ZirBodyView<'b> {
     pub fn fn_ptr_capture(&self, ty: TypeId) -> Option<CallableCapture> {
         let Ok(node) = at("types", self.types, ty.0) else { return None };
         let Ok(TypeRef::FnPtr { params, ret, effects, .. }) = TypeRef::decode(node, self.lens)
-        else { return None };
+        else {
+            return None;
+        };
         let Ok(parameters) = self.rows(params) else { return None };
         for &row in parameters {
             let Ok(param) = crate::body::Param::decode(row) else { return None };
@@ -886,11 +913,24 @@ impl<'b> ZirBodyView<'b> {
         let Some(ret) = self.head_opt(head::TY) else { return Ok(FnResultError::NotResult) };
         let path = match self.ty(TypeId(ret))? {
             TypeRef::Path(idx) => self.path(idx)?,
-            TypeRef::Ref { .. } | TypeRef::OutRef { .. } | TypeRef::Ptr { .. }
-            | TypeRef::Tuple(_) | TypeRef::Array { .. } | TypeRef::Slice(_) | TypeRef::FnPtr { .. }
-            | TypeRef::Dyn(_) | TypeRef::Impl(_) | TypeRef::Never | TypeRef::Infer
-            | TypeRef::Macro(_) | TypeRef::For { .. } | TypeRef::Pat { .. } | TypeRef::Record(_)
-            | TypeRef::Union(_) | TypeRef::InRegion { .. } | TypeRef::Refined { .. }
+            TypeRef::Ref { .. }
+            | TypeRef::OutRef { .. }
+            | TypeRef::Ptr { .. }
+            | TypeRef::Tuple(_)
+            | TypeRef::Array { .. }
+            | TypeRef::Slice(_)
+            | TypeRef::FnPtr { .. }
+            | TypeRef::Dyn(_)
+            | TypeRef::Impl(_)
+            | TypeRef::Never
+            | TypeRef::Infer
+            | TypeRef::Macro(_)
+            | TypeRef::For { .. }
+            | TypeRef::Pat { .. }
+            | TypeRef::Record(_)
+            | TypeRef::Union(_)
+            | TypeRef::InRegion { .. }
+            | TypeRef::Refined { .. }
             | TypeRef::Error => return Ok(FnResultError::NotResult),
         };
         if path.lang.is_some() {
@@ -927,17 +967,32 @@ impl<'b> ZirBodyView<'b> {
         Ok(match self.ty(err)? {
             TypeRef::Infer => FnResultError::Inferred { ok, err },
             TypeRef::Union(_) => FnResultError::ExplicitUnion { ok, err },
-            TypeRef::Path(_) | TypeRef::Ref { .. } | TypeRef::OutRef { .. } | TypeRef::Ptr { .. }
-            | TypeRef::Tuple(_) | TypeRef::Array { .. } | TypeRef::Slice(_) | TypeRef::FnPtr { .. }
-            | TypeRef::Dyn(_) | TypeRef::Impl(_) | TypeRef::Never | TypeRef::Macro(_)
-            | TypeRef::For { .. } | TypeRef::Pat { .. } | TypeRef::Record(_)
-            | TypeRef::InRegion { .. } | TypeRef::Refined { .. } | TypeRef::Error => {
-                FnResultError::Explicit { ok, err }
-            }
+            TypeRef::Path(_)
+            | TypeRef::Ref { .. }
+            | TypeRef::OutRef { .. }
+            | TypeRef::Ptr { .. }
+            | TypeRef::Tuple(_)
+            | TypeRef::Array { .. }
+            | TypeRef::Slice(_)
+            | TypeRef::FnPtr { .. }
+            | TypeRef::Dyn(_)
+            | TypeRef::Impl(_)
+            | TypeRef::Never
+            | TypeRef::Macro(_)
+            | TypeRef::For { .. }
+            | TypeRef::Pat { .. }
+            | TypeRef::Record(_)
+            | TypeRef::InRegion { .. }
+            | TypeRef::Refined { .. }
+            | TypeRef::Error => FnResultError::Explicit { ok, err },
         })
     }
 
-    fn result_prefix_name(&self, segment: Segment, next: Segment) -> Result<Option<&'b str>, TextAt> {
+    fn result_prefix_name(
+        &self,
+        segment: Segment,
+        next: Segment,
+    ) -> Result<Option<&'b str>, TextAt> {
         use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
         if segment.has_args || segment.args.len != 0 {
@@ -951,13 +1006,18 @@ impl<'b> ZirBodyView<'b> {
         if !left.is_empty() && !right.is_empty() {
             let gap = self.text_at(self.range(Range::new(left.end, right.start)))?;
             if gap != "::" {
-                let trivia = |kind| matches!(kind,
-                    TokenKind::Whitespace | TokenKind::LineComment { .. }
-                    | TokenKind::BlockComment { terminated: true, .. }
-                );
+                let trivia = |kind| {
+                    matches!(
+                        kind,
+                        TokenKind::Whitespace
+                            | TokenKind::LineComment { .. }
+                            | TokenKind::BlockComment { terminated: true, .. }
+                    )
+                };
                 let mut kinds = tokenize(gap, FrontmatterAllowed::No).map(|t| t.kind);
                 if kinds.find(|&kind| !trivia(kind)) != Some(TokenKind::Colon)
-                    || kinds.next() != Some(TokenKind::Colon) || !kinds.all(trivia)
+                    || kinds.next() != Some(TokenKind::Colon)
+                    || !kinds.all(trivia)
                 {
                     return Ok(None);
                 }
@@ -969,8 +1029,12 @@ impl<'b> ZirBodyView<'b> {
     fn result_ident(&self, segment: Segment) -> Result<Option<&'b str>, TextAt> {
         match segment.kind {
             SegKind::Ident => {}
-            SegKind::SelfMod | SegKind::Super | SegKind::Crate | SegKind::SelfTy
-            | SegKind::DollarCrate | SegKind::Anchor => return Ok(None),
+            SegKind::SelfMod
+            | SegKind::Super
+            | SegKind::Crate
+            | SegKind::SelfTy
+            | SegKind::DollarCrate
+            | SegKind::Anchor => return Ok(None),
         }
         if segment.parenthesized || segment.return_notation {
             return Ok(None);
@@ -1045,9 +1109,12 @@ impl<'b> ZirBodyView<'b> {
         } else if let Expr::Match { scrutinee, arms, .. } = value {
             let Ok([a, b]) = self.rows(arms) else { return None };
             let (Ok(yes), Ok(no)) = (Arm::decode(*a), Arm::decode(*b)) else { return None };
-            if yes.body.0 >= expr.0 || no.body.0 >= expr.0
-                || yes.guard.is_some() || no.guard.is_some()
-                || yes.encode() != *a || no.encode() != *b
+            if yes.body.0 >= expr.0
+                || no.body.0 >= expr.0
+                || yes.guard.is_some()
+                || no.guard.is_some()
+                || yes.encode() != *a
+                || no.encode() != *b
                 || *self.pats.get(crate::wide(no.pat.0))? != Pat::Wild.encode()
                 || *self.exprs.get(crate::wide(yes.body.0))? != Expr::Lit(Lit::Bool(true)).encode()
                 || *self.exprs.get(crate::wide(no.body.0))? != Expr::Lit(Lit::Bool(false)).encode()
@@ -1058,7 +1125,8 @@ impl<'b> ZirBodyView<'b> {
         } else {
             return None;
         };
-        if parts.scrutinee.0 >= expr.0 || matches!(self.expr(parts.scrutinee), Err(_) | Ok(Expr::Missing))
+        if parts.scrutinee.0 >= expr.0
+            || matches!(self.expr(parts.scrutinee), Err(_) | Ok(Expr::Missing))
             || matches!(self.pat(parts.pat), Err(_) | Ok(Pat::Missing))
         {
             return None;
@@ -1102,8 +1170,11 @@ impl<'b> ZirBodyView<'b> {
         Ok(rows.iter().zip(ranges).enumerate().map(move |(i, (&row, &range))| {
             let member = UnionLiteral::decode(row, BodyRange::new(range, lens))?;
             let preceding = crate::wide(member.position).checked_sub(i).ok_or(bad)?;
-            if preceding > ids.len() || member.position < next
-                || range.start < start || range.start >= range.end || range.end > union.end
+            if preceding > ids.len()
+                || member.position < next
+                || range.start < start
+                || range.start >= range.end
+                || range.end > union.end
             {
                 return Err(bad);
             }
@@ -1121,8 +1192,12 @@ impl<'b> ZirBodyView<'b> {
     pub fn generic_param_variance(&self, param: RowIdx) -> Option<TypeParamVariance> {
         let Ok(row) = self.row(param) else { return None };
         let Ok(GenericParam::Type { name, bounds, default, attrs }) = GenericParam::decode(row)
-            else { return None };
-        if self.name(name).is_err() || self.rows(bounds).is_err() || self.rows(attrs).is_err()
+        else {
+            return None;
+        };
+        if self.name(name).is_err()
+            || self.rows(bounds).is_err()
+            || self.rows(attrs).is_err()
             || default.is_some_and(|ty| self.ty(ty).is_err())
         {
             return None;
@@ -1211,8 +1286,12 @@ impl<'b> ZirBodyView<'b> {
     pub fn block_hazards(&self, expr: ExprId) -> Option<UnsafeHazards> {
         let row = *self.exprs.get(crate::wide(expr.0))?;
         let Ok(Expr::Block { kind: crate::body::BlockKind::Unsafe, stmts, tail, scope }) =
-            Expr::decode(row) else { return None };
-        if self.scope(scope).is_err() || self.ids(stmts).is_err()
+            Expr::decode(row)
+        else {
+            return None;
+        };
+        if self.scope(scope).is_err()
+            || self.ids(stmts).is_err()
             || tail.is_some_and(|id| id == expr || self.expr(id).is_err())
         {
             return None;
@@ -1304,7 +1383,13 @@ impl<'b> ZirBodyView<'b> {
     /// read before the expansion it makes, so its writer's index is below `j`.
     pub fn expansion_call_at(&self, j: u32) -> Result<crate::body::scope_origin::CallAt, TextAt> {
         let bad = TextAt::Row(BadRow { column: "expansion_calls", tag: u16::MAX });
-        super::expand::call_origin(self.lens.item_len, self.expansion_starts, self.expansion_calls, j).ok_or(bad)
+        super::expand::call_origin(
+            self.lens.item_len,
+            self.expansion_starts,
+            self.expansion_calls,
+            j,
+        )
+        .ok_or(bad)
     }
 
     pub fn unhandled(&self) -> impl Iterator<Item = Unhandled> + 'b {
@@ -1413,18 +1498,18 @@ impl<'b> ZirBodyView<'b> {
 mod tests {
     use super::{BadRow, Columns, FnResultError, GenericArg, TextAt, TypeId, head, idx};
     use crate::body::{
-        Edition, NoModule, TestCfg, lower_body, lower_signature,
-        lower_signature_with_extensions,
+        Edition, NoModule, TestCfg, lower_body, lower_signature, lower_signature_with_extensions,
     };
     use parser::Extensions;
 
     #[test]
     fn signature_metadata_rejects_mismatched_rows() -> Result<(), &'static str> {
-        use crate::body::{CallableCapture, GenericParam, Param, RowIdx, TypeRef, NONE};
+        use crate::body::{CallableCapture, GenericParam, NONE, Param, RowIdx, TypeRef};
 
         let src = "fn f<'a, T, const N: usize>(x: fn(T)) {}";
-        let mut sig = lower_signature_with_extensions(src, Edition::E2024, Extensions::NONE, &mut TestCfg)
-            .map_err(|_| "lower signature metadata")?;
+        let mut sig =
+            lower_signature_with_extensions(src, Edition::E2024, Extensions::NONE, &mut TestCfg)
+                .map_err(|_| "lower signature metadata")?;
         let param = RowIdx(sig.view().list(head::PARAMS).start);
         let row = sig.view().row(param).map_err(|_| "parameter row")?;
         let decoded = Param::decode(row).map_err(|_| "parameter")?;
@@ -1440,7 +1525,9 @@ mod tests {
         assert_eq!(sig.view().param_default(param), None);
 
         let ty = decoded.ty.ok_or("fn pointer")?;
-        let Ok(TypeRef::FnPtr { params, .. }) = sig.view().ty(ty) else { return Err("fn pointer type") };
+        let Ok(TypeRef::FnPtr { params, .. }) = sig.view().ty(ty) else {
+            return Err("fn pointer type");
+        };
         assert_eq!(sig.view().fn_ptr_capture(ty), Some(CallableCapture::None));
         let index = crate::wide(params.start);
         let slot = sig.columns.buffers.rows.get_mut(index).ok_or("pointer parameter")?;
@@ -1473,12 +1560,17 @@ mod tests {
     #[test]
     fn package_marker_requires_crate_visibility() -> Result<(), &'static str> {
         let mut sig = lower_signature_with_extensions(
-            "pub(crate) struct S(pub(crate) u8);", Edition::E2024, Extensions::NONE, &mut TestCfg,
-        ).map_err(|_| "lower package visibility")?;
+            "pub(crate) struct S(pub(crate) u8);",
+            Edition::E2024,
+            Extensions::NONE,
+            &mut TestCfg,
+        )
+        .map_err(|_| "lower package visibility")?;
         let view = sig.view();
         assert_eq!(view.vis_is_pkg(), Some(false));
-        let &[mut field] = view.rows(view.list(head::FIELDS)).map_err(|_| "field rows")?
-            else { return Err("expected one field") };
+        let &[mut field] = view.rows(view.list(head::FIELDS)).map_err(|_| "field rows")? else {
+            return Err("expected one field");
+        };
         assert_eq!(view.field_vis_is_pkg(field), Some(false));
         field.flags = (1 << 4) | 1;
         assert!(crate::body::Field::decode(field).is_err());
@@ -1491,8 +1583,8 @@ mod tests {
     #[test]
     fn result_error_rejects_invalid_ok_type_id() -> Result<(), &'static str> {
         let src = "fn f() -> Result<u8, _> { todo!() }";
-        let mut sig = lower_signature(src, Edition::E2024, &mut TestCfg)
-            .map_err(|_| "lower signature")?;
+        let mut sig =
+            lower_signature(src, Edition::E2024, &mut TestCfg).map_err(|_| "lower signature")?;
         let Ok(FnResultError::Inferred { ok, .. }) = sig.view().fn_result_error() else {
             return Err("expected inferred error");
         };

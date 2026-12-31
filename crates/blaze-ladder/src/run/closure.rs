@@ -12,15 +12,19 @@
 //!   [`RecordsProgram`] and deduplicates typechecked `Checked` records across parallel workers and
 //!   epoch resets.
 
-use std::vec::Vec;
-use std::collections::VecDeque;
 use blaze_typeck::{Checked, ItemKey};
+use std::collections::VecDeque;
+use std::vec::Vec;
 
 use crate::front2::program::lazy::SharedLazyFrontHandle;
-use crate::front2::program::lazy::shared::{SharedLazyFront, SingleflightClaim, TYPED_SINGLEFLIGHT_WAIT};
-use crate::front2::program::lazy::typed::{BodySource, Given, KeptBodies, RunChecked, TypedGap, is_local};
-use crate::run::make_one::{RecordsProgram, Typing, TypingCounts};
+use crate::front2::program::lazy::shared::{
+    SharedLazyFront, SingleflightClaim, TYPED_SINGLEFLIGHT_WAIT,
+};
+use crate::front2::program::lazy::typed::{
+    BodySource, Given, KeptBodies, RunChecked, TypedGap, is_local,
+};
 use crate::run::RunError;
+use crate::run::make_one::{RecordsProgram, Typing, TypingCounts};
 use crate::seam::FrontEnd as _;
 
 /// Sans-IO affinity-first work-stealing scheduler for parallel closure walks (Rule 14, Rule 25).
@@ -52,9 +56,7 @@ impl<J> AffinityScheduler<J> {
         let active_workers = active_workers.max(1);
         let per_worker_cap = per_worker_cap.max(1);
         let steal_low_water = steal_low_water.clamp(1, per_worker_cap);
-        let worker_in_flight = {
-            Vec::from_iter(core::iter::repeat_n(0, active_workers))
-        };
+        let worker_in_flight = { Vec::from_iter(core::iter::repeat_n(0, active_workers)) };
         let worker_queues = {
             let mut queues = Vec::with_capacity(active_workers);
             for _ in 0..active_workers {
@@ -140,11 +142,12 @@ impl<J> AffinityScheduler<J> {
                 return Some((idle, job));
             }
         }
-        let target_cap = if self.allow_steal && self.least_loaded_below(self.steal_low_water).is_some() {
-            self.steal_low_water
-        } else {
-            self.per_worker_cap
-        };
+        let target_cap =
+            if self.allow_steal && self.least_loaded_below(self.steal_low_water).is_some() {
+                self.steal_low_water
+            } else {
+                self.per_worker_cap
+            };
         let load = self.worker_in_flight.as_mut_slice().get_mut(home)?;
         if *load < target_cap {
             *load += 1;
@@ -211,7 +214,10 @@ impl<J> AffinityScheduler<J> {
                 }
             }
         }
-        let worker = self.worker_queues.iter().zip(self.worker_in_flight.iter())
+        let worker = self
+            .worker_queues
+            .iter()
+            .zip(self.worker_in_flight.iter())
             .position(|(queue, &load)| !queue.is_empty() && load < self.per_worker_cap)?;
         self.next_dispatch_for(worker).map(|job| (worker, job))
     }
@@ -322,12 +328,7 @@ pub struct SharedTyping<K> {
 
 impl<K> SharedTyping<K> {
     pub fn new(kept: K, shared: &SharedLazyFrontHandle) -> Self {
-
-        Self {
-            kept,
-            shared: SharedLazyFrontHandle::clone(shared),
-            counts: TypingCounts::default(),
-        }
+        Self { kept, shared: SharedLazyFrontHandle::clone(shared), counts: TypingCounts::default() }
     }
 
     #[cfg(test)]
@@ -357,7 +358,10 @@ impl<K> SharedTyping<K> {
     where
         K: KeptBodies,
         FRun: FnOnce(ItemKey) -> Result<Option<(usize, Checked<'static>)>, RunError>,
-        FTyped: FnOnce(ItemKey, Result<Checked<'static>, TypedGap>) -> Result<Option<(usize, Checked<'static>)>, RunError>,
+        FTyped: FnOnce(
+            ItemKey,
+            Result<Checked<'static>, TypedGap>,
+        ) -> Result<Option<(usize, Checked<'static>)>, RunError>,
     {
         self.check_one_with_ctx(&mut (), key, |(), k| run_check(k), |(), k, got| use_typed(k, got))
     }
@@ -372,7 +376,11 @@ impl<K> SharedTyping<K> {
     where
         K: KeptBodies,
         FRun: FnOnce(&mut C, ItemKey) -> Result<Option<(usize, Checked<'static>)>, RunError>,
-        FTyped: FnOnce(&mut C, ItemKey, Result<Checked<'static>, TypedGap>) -> Result<Option<(usize, Checked<'static>)>, RunError>,
+        FTyped: FnOnce(
+            &mut C,
+            ItemKey,
+            Result<Checked<'static>, TypedGap>,
+        ) -> Result<Option<(usize, Checked<'static>)>, RunError>,
     {
         if !is_local(key) {
             if let Some(bytes) = self.shared.get_typed_bytes(key) {
@@ -387,11 +395,14 @@ impl<K> SharedTyping<K> {
         }
         match self.kept.source(key) {
             Ok(BodySource::Run(kind)) => {
-                let shareable = !is_local(key) && matches!(kind, RunChecked::Dependency | RunChecked::Toolchain);
+                let shareable = !is_local(key)
+                    && matches!(kind, RunChecked::Dependency | RunChecked::Toolchain);
                 let _claim_guard = if shareable {
                     match self.shared.claim_or_wait_typed(key, TYPED_SINGLEFLIGHT_WAIT) {
                         SingleflightClaim::Hit(bytes) | SingleflightClaim::WaitedHit(bytes) => {
-                            if let Ok(checked) = blaze_typeck::checked_record::decode(bytes.as_slice()) {
+                            if let Ok(checked) =
+                                blaze_typeck::checked_record::decode(bytes.as_slice())
+                            {
                                 let made = use_typed(ctx, key, Ok(checked))?;
                                 if made.is_some() {
                                     self.counts.read += 1;
@@ -400,7 +411,9 @@ impl<K> SharedTyping<K> {
                             }
                             None
                         }
-                        SingleflightClaim::Claimed => Some(TypedClaimGuard { shared: &self.shared, key }),
+                        SingleflightClaim::Claimed => {
+                            Some(TypedClaimGuard { shared: &self.shared, key })
+                        }
                         SingleflightClaim::TimedOut => None,
                     }
                 } else {
@@ -408,9 +421,11 @@ impl<K> SharedTyping<K> {
                 };
                 let made = run_check(ctx, key)?;
                 if let Some((_, ref checked)) = made {
-                    let count = self.counts.checked.get_mut(kind.index()).ok_or(RunError::OneBody {
-                        key, why: "checked body kind outside the typing counters",
-                    })?;
+                    let count =
+                        self.counts.checked.get_mut(kind.index()).ok_or(RunError::OneBody {
+                            key,
+                            why: "checked body kind outside the typing counters",
+                        })?;
                     *count += 1;
                     let mut should_persist = true;
                     if shareable {
@@ -480,7 +495,10 @@ impl KeptBodies for AlwaysCheck {
 
 #[cfg(test)]
 mod tests {
-    use super::{AffinityScheduler, AlwaysCheck, BodySource, Checked, EpochReset, ItemKey, KeptBodies, RunChecked, RunError, SharedLazyFront, SharedTyping, TypedGap, WorkerEpochBudget, is_local};
+    use super::{
+        AffinityScheduler, AlwaysCheck, BodySource, Checked, EpochReset, ItemKey, KeptBodies,
+        RunChecked, RunError, SharedLazyFront, SharedTyping, TypedGap, WorkerEpochBudget, is_local,
+    };
 
     #[test]
     fn affinity_scheduler_routes_siblings_lifo_and_steals_fifo_deterministically() {
@@ -603,8 +621,8 @@ mod tests {
     }
 
     fn empty_checked() -> Checked<'static> {
-        use std::vec::Vec;
         use blaze_typeck::{Needs, PortableTys, ReadList, suggest::Suggests};
+        use std::vec::Vec;
         Checked {
             types: PortableTys::new(),
             expr_ty: Vec::new(),
@@ -671,7 +689,12 @@ mod tests {
             fn source(&mut self, _key: ItemKey) -> Result<BodySource, TypedGap> {
                 Ok(BodySource::Run(RunChecked::Dependency))
             }
-            fn keep_checked(&mut self, _key: ItemKey, _kind: RunChecked, _checked: &Checked<'static>) {
+            fn keep_checked(
+                &mut self,
+                _key: ItemKey,
+                _kind: RunChecked,
+                _checked: &Checked<'static>,
+            ) {
                 self.keeps.fetch_add(1, Ordering::SeqCst);
             }
         }
@@ -700,10 +723,18 @@ mod tests {
                         "check_one_with succeeds",
                     );
                     assert!(out.is_some());
-                    reads.fetch_add(crate::must_ok(usize::try_from(typing.counts().read), "one read per thread"), Ordering::SeqCst);
+                    reads.fetch_add(
+                        crate::must_ok(
+                            usize::try_from(typing.counts().read),
+                            "one read per thread",
+                        ),
+                        Ordering::SeqCst,
+                    );
                     checked.fetch_add(
                         crate::must_ok(
-                            usize::try_from(typing.counts().checked[RunChecked::Dependency.index()]),
+                            usize::try_from(
+                                typing.counts().checked[RunChecked::Dependency.index()],
+                            ),
                             "one check per thread",
                         ),
                         Ordering::SeqCst,
@@ -712,7 +743,11 @@ mod tests {
             }
         });
 
-        assert_eq!(check_calls.load(Ordering::SeqCst), 1, "singleflight must call check_one exactly once across 8 concurrent threads");
+        assert_eq!(
+            check_calls.load(Ordering::SeqCst),
+            1,
+            "singleflight must call check_one exactly once across 8 concurrent threads"
+        );
         assert_eq!(keep_calls.load(Ordering::SeqCst), 1, "keep_checked must persist once");
         assert_eq!(checked_counts.load(Ordering::SeqCst), 1);
         assert_eq!(read_counts.load(Ordering::SeqCst), threads - 1);
@@ -751,7 +786,6 @@ mod tests {
         let source_calls = AtomicUsize::new(0);
         struct CountingReadKept<'a> {
             calls: &'a AtomicUsize,
-
         }
         impl KeptBodies for CountingReadKept<'_> {
             fn source(&mut self, _key: ItemKey) -> Result<BodySource, TypedGap> {

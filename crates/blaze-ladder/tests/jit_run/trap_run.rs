@@ -22,7 +22,6 @@
 //! which function and from where, and ends as the PROGRAM's failure (trap.rs
 //! `PROGRAM_TRAPPED`, 101; D86), never as blaze's own (125) and never silently.
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, RunError, run};
 use blaze_ladder::trap::{PROGRAM_TRAPPED, TrapCode};
@@ -54,7 +53,12 @@ pub extern \"C\" fn main() -> i32 {
 }
 ";
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 /// `main` calls `boom`, which reaches `unreachable`: the run ends as `RunError::Trapped` with
 /// the one line naming the `brk`, `boom` at an offset, and `main` at its call, and nothing
@@ -78,10 +82,16 @@ fn a_trap_in_placed_code_names_its_function_and_caller() {
     let head = "the program trapped (`brk #0xff02`, unreachable) in `";
     assert!(line.starts_with(head), "the line's form: {line}");
     // `<path>` +0x<offset>, called from `<path>` +0x<offset>: exactly one caller, `main`.
-    let (trapped, callers) = line[head.len()..].split_once(", called from `").unwrap_or_else(|| panic!("no caller named: {line}"));
+    let (trapped, callers) = line[head.len()..]
+        .split_once(", called from `")
+        .unwrap_or_else(|| panic!("no caller named: {line}"));
     let (path, offset) = trapped.split_once("` +0x").unwrap_or_else(|| panic!("no offset: {line}"));
-    assert!(path.ends_with("boom") && u64::from_str_radix(offset, 16).is_ok(), "`boom` +0x..: {line}");
-    let (caller, at) = callers.split_once("` +0x").unwrap_or_else(|| panic!("no caller offset: {line}"));
+    assert!(
+        path.ends_with("boom") && u64::from_str_radix(offset, 16).is_ok(),
+        "`boom` +0x..: {line}"
+    );
+    let (caller, at) =
+        callers.split_once("` +0x").unwrap_or_else(|| panic!("no caller offset: {line}"));
     assert!(caller.ends_with("main"), "the caller is `main`: {line}");
     assert!(u64::from_str_radix(at, 16).is_ok(), "one caller, then the end of the line: {line}");
     assert_eq!(PROGRAM_TRAPPED, 101);

@@ -11,8 +11,10 @@
 //! one control keeps the plain core and shows the missing `copy` is still a refusal by name.
 //! A child of main.rs's tests, beside engine_check_tests.rs, whose helpers it uses.
 
+use super::engine_check_tests::{
+    TestWorld, engine_opts, error_lines, opts, stdout_world as stdout, write_world as write,
+};
 use super::{MANIFEST, SHELF_CFG, graph, install_shelf};
-use super::engine_check_tests::{TestWorld, engine_opts, error_lines, opts, stdout_world as stdout, write_world as write};
 
 /// clap's `Cmd` match, the derive's `(a, Self::V { x })` against `(&u8, &Self)`, and a variant
 /// inside a wrapper's field.
@@ -48,7 +50,10 @@ const ARGS_WRONG: &str = "pub struct Arguments<'a> {\n    pub parts: &'a [u8],\n
 /// (`fixture::CORE_WITH_LANGS`: `copy`, `drop`, `owned_box`), written on the home `/h` beside
 /// the plain one (main.rs `shelf`), in `alloc`: its id.
 fn shelf_with_langs(io: &TestWorld) -> blaze_toolchain::ToolchainId {
-    install_shelf(io.home(), blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG))
+    install_shelf(
+        io.home(),
+        blaze_world::fixture::shelf_with_langs(graph::TRIPLE, blaze_world::fixture::STD, SHELF_CFG),
+    )
 }
 
 /// Which core the check's toolchain has.
@@ -62,12 +67,17 @@ enum Core {
 }
 
 /// One check of `text` on 2 workers: what it printed, the codes it listed, and its notes.
-fn check_text(text: &str) -> (std::string::String, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
+fn check_text(
+    text: &str,
+) -> (std::string::String, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
     check_text_on(text, Core::Langs)
 }
 
 /// [`check_text`] on the toolchain whose core is `core`.
-fn check_text_on(text: &str, core: Core) -> (std::string::String, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
+fn check_text_on(
+    text: &str,
+    core: Core,
+) -> (std::string::String, std::vec::Vec<std::string::String>, std::vec::Vec<std::string::String>) {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", MANIFEST);
     write(&io, "src/lib.rs", text);
@@ -88,15 +98,33 @@ fn check_text_on(text: &str, core: Core) -> (std::string::String, std::vec::Vec<
 /// head and what it lacked, with the shape's or the alignment's reason (rule 19).
 fn notes_say_why(case: &str, notes: &[std::string::String], said: &str) {
     for note in notes {
-        assert!(!note.contains("the flow lowering refused a form"), "{case}: a form the lowering refused without words: {note}\n{said}");
+        assert!(
+            !note.contains("the flow lowering refused a form"),
+            "{case}: a form the lowering refused without words: {note}\n{said}"
+        );
         if note.contains("CallUnrelated {") || note.contains("the call could not be related") {
-            let reason = note.split_once("borrows not checked: [")
-                .and_then(|(_, rest)| rest.split_once("] the call could not be related through the callee's signature"))
+            let reason = note
+                .split_once("borrows not checked: [")
+                .and_then(|(_, rest)| {
+                    rest.split_once(
+                        "] the call could not be related through the callee's signature",
+                    )
+                })
                 .map(|(reason, _)| reason);
-            assert!(reason.is_some_and(|r| r.starts_with("Shape/") || r.starts_with("Unaligned/") || r == "Bounds"), "{case}: the call's reason leads its note: {note}\n{said}");
-            let worded = note.contains("shape_why: Some(") || (note.contains("Unaligned(") && !note.contains("Unaligned(NotTried)")) || note.contains("lacks: Bounds");
+            assert!(
+                reason.is_some_and(|r| r.starts_with("Shape/")
+                    || r.starts_with("Unaligned/")
+                    || r == "Bounds"),
+                "{case}: the call's reason leads its note: {note}\n{said}"
+            );
+            let worded = note.contains("shape_why: Some(")
+                || (note.contains("Unaligned(") && !note.contains("Unaligned(NotTried)"))
+                || note.contains("lacks: Bounds");
             assert!(worded, "{case}: a call refused without its reason: {note}\n{said}");
-            assert!(note.contains("head: \"") || note.contains("fn "), "{case}: the callee is named by its head: {note}\n{said}");
+            assert!(
+                note.contains("head: \"") || note.contains("fn "),
+                "{case}: the callee is named by its head: {note}\n{said}"
+            );
         }
     }
 }
@@ -107,7 +135,10 @@ fn engine_check_lowers_a_peel_under_an_adt_field() {
     let (said, codes, notes) = check_text(CLAP);
     println!("clap miniature: codes {codes:?}, notes {notes:?}\n{said}");
     notes_say_why("clap", &notes, &said);
-    assert!(notes.iter().all(|n| !n.contains("PeelUnderAdtField")), "the peel is lowered: {notes:?}\n{said}");
+    assert!(
+        notes.iter().all(|n| !n.contains("PeelUnderAdtField")),
+        "the peel is lowered: {notes:?}\n{said}"
+    );
     assert!(error_lines(&said).is_empty(), "clean text, no error: {said}");
 }
 
@@ -125,7 +156,10 @@ fn engine_check_finds_a_borrow_error_under_a_peel() {
     notes_say_why("clap wrong", &notes, &said);
     // At this seam a borrow finding's id is its rule, `borrows` (first run, 2026-11-18: `codes
     // ["borrows"]`); the E-code named above is which finding the flow check makes of it.
-    assert!(codes.iter().any(|c| c == "borrows"), "the assignment to the borrowed field is found: {codes:?}\n{said}");
+    assert!(
+        codes.iter().any(|c| c == "borrows"),
+        "the assignment to the borrowed field is found: {codes:?}\n{said}"
+    );
 }
 
 /// (B) serde's `Deserialize`: every body's note says why; the visitor's body is checked. A call
@@ -150,7 +184,10 @@ fn engine_check_finds_a_borrow_error_in_a_visitor() {
     let (said, codes, notes) = check_text(SERDE_WRONG);
     println!("serde miniature, wrong: codes {codes:?}, notes {notes:?}\n{said}");
     notes_say_why("serde wrong", &notes, &said);
-    assert!(codes.iter().any(|c| c == "borrows"), "the visitor's injected borrow error is found: {codes:?}\n{said}");
+    assert!(
+        codes.iter().any(|c| c == "borrows"),
+        "the visitor's injected borrow error is found: {codes:?}\n{said}"
+    );
 }
 
 /// (C) thiserror's `Display` and an `Arguments<'_>` builder: every note says why, the clean text
@@ -171,11 +208,16 @@ fn engine_check_lowers_display_and_arguments() {
 /// 2` between them assigns the borrowed place: E0506.
 #[test]
 fn engine_check_finds_the_borrow_errors_in_display_and_arguments() {
-    for (case, text, code) in [("fmt wrong", FMT_WRONG, "E0502"), ("arguments wrong", ARGS_WRONG, "E0506")] {
+    for (case, text, code) in
+        [("fmt wrong", FMT_WRONG, "E0502"), ("arguments wrong", ARGS_WRONG, "E0506")]
+    {
         let (said, codes, notes) = check_text(text);
         println!("{case}: codes {codes:?}, notes {notes:?}\n{said}");
         notes_say_why(case, &notes, &said);
-        assert!(codes.iter().any(|c| c == "borrows"), "{case}: the injected error ({code}) is found as a `borrows` finding: {codes:?}\n{said}");
+        assert!(
+            codes.iter().any(|c| c == "borrows"),
+            "{case}: the injected error ({code}) is found as a `borrows` finding: {codes:?}\n{said}"
+        );
     }
 }
 
@@ -187,8 +229,14 @@ fn engine_check_finds_the_borrow_errors_in_display_and_arguments() {
 fn engine_check_without_the_copy_lang_item_checks_no_borrows() {
     let (said, codes, notes) = check_text_on(CLAP_WRONG, Core::Plain);
     println!("clap miniature, wrong, plain core: codes {codes:?}, notes {notes:?}\n{said}");
-    assert!(notes.iter().any(|n| n.contains("NoLangItem")), "the missing lang item is named: {notes:?}\n{said}");
-    assert!(codes.iter().all(|c| c != "borrows"), "no borrow check ran on `run`: {codes:?}\n{said}");
+    assert!(
+        notes.iter().any(|n| n.contains("NoLangItem")),
+        "the missing lang item is named: {notes:?}\n{said}"
+    );
+    assert!(
+        codes.iter().all(|c| c != "borrows"),
+        "no borrow check ran on `run`: {codes:?}\n{said}"
+    );
 }
 
 /// Clap's `value_parser!` autoref specialization (`&Infer<T>: for<'s> From<&'s str>` vs
@@ -273,7 +321,10 @@ pub fn check_filter_assoc(mut f: FilterWrap<U8Iter, Owned>) -> MyOpt<u8> {
 }
 "#;
     let (said, codes, notes) = check_text(SRC);
-    assert!(error_lines(&said).is_empty(), "expected 0 errors (codes={codes:?}, notes={notes:?}):\n{said}");
+    assert!(
+        error_lines(&said).is_empty(),
+        "expected 0 errors (codes={codes:?}, notes={notes:?}):\n{said}"
+    );
 }
 
 /// Blocker C6 (`sqlx-core/src/migrate/source.rs` `ResolveError`) + all `thiserror_impl`
@@ -283,7 +334,9 @@ pub fn check_filter_assoc(mut f: FilterWrap<U8Iter, Owned>) -> MyOpt<u8> {
 /// negative control confirming the old `&Option<E> as &(dyn Error + 'static)` triggers E0605.
 #[test]
 fn thiserror_option_source_unwraps_instead_of_casting_option() {
-    use blaze_expand::{Delim, Edition, LitKind, ProcCall, ProcKind, Spacing, TokenKind, TokenStream, lex};
+    use blaze_expand::{
+        Delim, Edition, LitKind, ProcCall, ProcKind, Spacing, TokenKind, TokenStream, lex,
+    };
     use blaze_proc_macro::comptime_patch::{Route, route};
 
     fn render_stream(stream: &TokenStream) -> std::string::String {
@@ -344,7 +397,9 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
                         out.push(' ');
                     }
                     let text = stream.text_at(i);
-                    let split = text.len().saturating_sub(usize::try_from(suffix_len).expect("fixture index fits usize"));
+                    let split = text.len().saturating_sub(
+                        usize::try_from(suffix_len).expect("fixture index fits usize"),
+                    );
                     let (inside, suffix) = text.split_at(split);
                     match kind {
                         LitKind::Str => {
@@ -359,9 +414,16 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
                             out.push('\'');
                             out.push_str(suffix);
                         }
-                        LitKind::Byte | LitKind::Integer | LitKind::Float | LitKind::StrRaw(_)
-                        | LitKind::ByteStr | LitKind::ByteStrRaw(_) | LitKind::CStr | LitKind::CStrRaw(_)
-                        | LitKind::Err | LitKind::DocStrRaw(_) => out.push_str(text),
+                        LitKind::Byte
+                        | LitKind::Integer
+                        | LitKind::Float
+                        | LitKind::StrRaw(_)
+                        | LitKind::ByteStr
+                        | LitKind::ByteStrRaw(_)
+                        | LitKind::CStr
+                        | LitKind::CStrRaw(_)
+                        | LitKind::Err
+                        | LitKind::DocStrRaw(_) => out.push_str(text),
                     }
                     prev_joint = false;
                 }
@@ -379,7 +441,9 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
             file: Ok("/workspace/src/lib.rs"),
             call_path: blaze_expand::CallPath::Written,
         };
-        let Ok(Route::Patch(prod)) = route("thiserror_impl", ProcKind::Derive, "Error", &call, Edition::E2021) else {
+        let Ok(Route::Patch(prod)) =
+            route("thiserror_impl", ProcKind::Derive, "Error", &call, Edition::E2021)
+        else {
             panic!("expected comptime patch expansion for:\n{src}");
         };
         render_stream(&prod.tokens)
@@ -390,10 +454,15 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
             .replace("::core::write!", " crate::mini_write!")
     };
 
-    let resolve_impl = expand(r#"#[error("{code}")] pub struct ResolveError { pub code: u8, #[source] pub source: Option<IoErr> }"#);
-    let implicit_impl = expand(r#"#[error("implicit")] pub struct ImplicitOptErr { pub source: Option<IoErr> }"#);
-    let tuple_impl = expand(r#"#[error("tuple")] pub struct TupleOptErr(#[source] pub Option<IoErr>);"#);
-    let enum_impl = expand(r#"
+    let resolve_impl = expand(
+        r#"#[error("{code}")] pub struct ResolveError { pub code: u8, #[source] pub source: Option<IoErr> }"#,
+    );
+    let implicit_impl =
+        expand(r#"#[error("implicit")] pub struct ImplicitOptErr { pub source: Option<IoErr> }"#);
+    let tuple_impl =
+        expand(r#"#[error("tuple")] pub struct TupleOptErr(#[source] pub Option<IoErr>);"#);
+    let enum_impl = expand(
+        r#"
         pub enum OptEnumErr {
             #[error("named {code}")]
             Named { code: u8, #[source] cause: Option<IoErr> },
@@ -404,29 +473,57 @@ fn thiserror_option_source_unwraps_instead_of_casting_option() {
             #[error("plain")]
             Plain,
         }
-    "#);
-    let from_named_impl = expand(r#"#[error("from named")] pub struct FromOptNamed { #[from] pub source: Option<IoErr> }"#);
-    let from_tuple_impl = expand(r#"#[error("from tuple")] pub struct FromOptTuple(#[from] pub Option<IoErr>);"#);
-    let from_enum_impl = expand(r#"
+    "#,
+    );
+    let from_named_impl = expand(
+        r#"#[error("from named")] pub struct FromOptNamed { #[from] pub source: Option<IoErr> }"#,
+    );
+    let from_tuple_impl =
+        expand(r#"#[error("from tuple")] pub struct FromOptTuple(#[from] pub Option<IoErr>);"#);
+    let from_enum_impl = expand(
+        r#"
         pub enum FromOptEnum {
             #[error("io")]
             Io { #[from] source: Option<IoErr> },
             #[error("fmt")]
             Fmt(#[from] Option<FmtErr>),
         }
-    "#);
-    let ref_impl = expand(r#"#[error("ref")] pub struct RefSourceErr { #[source] pub source: &'static IoErr }"#);
-    let opt_ref_impl = expand(r#"#[error("opt ref")] pub struct OptRefSourceErr { #[source] pub source: Option<&'static IoErr> }"#);
-    let from_opt_ref_impl = expand(r#"#[error("from opt ref")] pub struct FromOptRefErr { #[from] pub source: Option<&'static IoErr> }"#);
-    let custom_opt_impl = expand(r#"#[error("custom")] pub struct CustomOptErr { #[source] pub source: Option<super::IoErr> }"#);
-    let custom_opt_enum_impl = expand(r#"pub enum CustomOptEnum { #[error("custom")] Wrapped(#[source] Option<super::IoErr>) }"#);
-    let trans_custom_impl = expand(r#"#[error(transparent)] pub struct TransCustomOpt(pub Option<super::IoErr>);"#);
-    let nested_custom_impl = expand(r#"#[error("nested")] pub struct NestedCustomOpt { #[source] pub source: super::Option<Option<super::IoErr>> }"#);
-    let qpath_impl = expand(r#"#[error("qpath")] pub struct QPathOptErr { #[source] pub source: <Provider as Factory>::Option<super::IoErr> }"#);
-    let lit_qpath_impl = expand(r#"#[error("lit qpath")] pub struct LitQPathOptErr { #[source] pub source: <LitProvider<'>'> as Factory>::Option<super::IoErr> }"#);
-    let unicode_impl = expand(r#"#[error("unicode")] pub struct UnicodeOptErr { #[source] pub source: módulo::Option<IoErr> }"#);
-    let braced_macro_impl = expand(r#"#[error("macro")] pub struct BracedMacroOptErr { #[source] pub source: Option<error_ty! { super::IoErr, () }> }"#);
-    let const_opt_impl = expand(r#"#[error("const opt")] pub struct ConstOptErr { #[from] pub source: Option<3> }"#);
+    "#,
+    );
+    let ref_impl = expand(
+        r#"#[error("ref")] pub struct RefSourceErr { #[source] pub source: &'static IoErr }"#,
+    );
+    let opt_ref_impl = expand(
+        r#"#[error("opt ref")] pub struct OptRefSourceErr { #[source] pub source: Option<&'static IoErr> }"#,
+    );
+    let from_opt_ref_impl = expand(
+        r#"#[error("from opt ref")] pub struct FromOptRefErr { #[from] pub source: Option<&'static IoErr> }"#,
+    );
+    let custom_opt_impl = expand(
+        r#"#[error("custom")] pub struct CustomOptErr { #[source] pub source: Option<super::IoErr> }"#,
+    );
+    let custom_opt_enum_impl = expand(
+        r#"pub enum CustomOptEnum { #[error("custom")] Wrapped(#[source] Option<super::IoErr>) }"#,
+    );
+    let trans_custom_impl =
+        expand(r#"#[error(transparent)] pub struct TransCustomOpt(pub Option<super::IoErr>);"#);
+    let nested_custom_impl = expand(
+        r#"#[error("nested")] pub struct NestedCustomOpt { #[source] pub source: super::Option<Option<super::IoErr>> }"#,
+    );
+    let qpath_impl = expand(
+        r#"#[error("qpath")] pub struct QPathOptErr { #[source] pub source: <Provider as Factory>::Option<super::IoErr> }"#,
+    );
+    let lit_qpath_impl = expand(
+        r#"#[error("lit qpath")] pub struct LitQPathOptErr { #[source] pub source: <LitProvider<'>'> as Factory>::Option<super::IoErr> }"#,
+    );
+    let unicode_impl = expand(
+        r#"#[error("unicode")] pub struct UnicodeOptErr { #[source] pub source: módulo::Option<IoErr> }"#,
+    );
+    let braced_macro_impl = expand(
+        r#"#[error("macro")] pub struct BracedMacroOptErr { #[source] pub source: Option<error_ty! { super::IoErr, () }> }"#,
+    );
+    let const_opt_impl =
+        expand(r#"#[error("const opt")] pub struct ConstOptErr { #[from] pub source: Option<3> }"#);
 
     let clean = format!(
         r#"

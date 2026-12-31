@@ -78,83 +78,90 @@ impl Config {
     pub fn from_toml(text: &str) -> Result<Config, ConfigError> {
         let line_col = |span: Option<core::ops::Range<usize>>| {
             let before = text.get(..span.map_or(0, |span| span.start)).unwrap_or("");
-            (before.bytes().filter(|byte| *byte == b'\n').count() + 1,
-                before.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1))
+            (
+                before.bytes().filter(|byte| *byte == b'\n').count() + 1,
+                before.rsplit('\n').next().map_or(1, |tail| tail.chars().count() + 1),
+            )
         };
         let doc = toml_edit::Document::parse(text).map_err(|error| {
             let (line, col) = line_col(error.span());
             ConfigError::NotToml { line, col, what: error }
         })?;
-            let mut config = Config::DEFAULT;
-            let Some(terminal) = doc.as_table().get("terminal") else { return Ok(config) };
-            let Some(terminal_table) = terminal.as_table_like() else {
-                let (line, col) = line_col(terminal.span());
-                return Err(ConfigError::NotATable { line, col });
+        let mut config = Config::DEFAULT;
+        let Some(terminal) = doc.as_table().get("terminal") else { return Ok(config) };
+        let Some(terminal_table) = terminal.as_table_like() else {
+            let (line, col) = line_col(terminal.span());
+            return Err(ConfigError::NotATable { line, col });
+        };
+        for (key, value) in terminal_table.iter() {
+            let bad = |wants: &'static str| {
+                let (line, col) = line_col(value.span());
+                ConfigError::Takes {
+                    key: String::from(key),
+                    wants,
+                    found: String::from(
+                        value
+                            .span()
+                            .and_then(|span| text.get(span))
+                            .unwrap_or("<invalid TOML span>"),
+                    ),
+                    line,
+                    col,
+                }
             };
-            for (key, value) in terminal_table.iter() {
-                let bad = |wants: &'static str| {
-                    let (line, col) = line_col(value.span());
-                    ConfigError::Takes {
-                        key: String::from(key),
-                        wants,
-                        found: String::from(value.span().and_then(|span| text.get(span)).unwrap_or("<invalid TOML span>")),
-                        line,
-                        col,
-                    }
-                };
-                let word = || value.as_str();
-                match key {
-                    "color" => {
-                        config.color = match word() {
-                            Some("auto") => Color::Auto,
-                            Some("always") => Color::Always,
-                            Some("never") => Color::Never,
-                            Some(_) | None => return Err(bad("\"auto\", \"always\" or \"never\"")),
-                        }
-                    }
-                    "hyperlinks" | "progress" => {
-                        let it = match word() {
-                            Some("auto") => Auto::Auto,
-                            Some("off") => Auto::Off,
-                            Some(_) | None => return Err(bad("\"auto\" or \"off\"")),
-                        };
-                        match key {
-                            "hyperlinks" => config.hyperlinks = it,
-                            _ => config.progress = it,
-                        }
-                    }
-                    "notify" => {
-                        config.notify = match word() {
-                            Some("failure") => Notify::Failure,
-                            Some("always") => Notify::Always,
-                            Some("off") => Notify::Off,
-                            Some(_) | None => return Err(bad("\"failure\", \"always\" or \"off\"")),
-                        }
-                    }
-                    "notify_after_secs" => {
-                        config.notify_after_secs = value
-                            .as_integer()
-                            .and_then(|it| u64::try_from(it).ok())
-                            .ok_or_else(|| bad("a number of seconds"))?
-                    }
-                    "background" => {
-                        config.background = match value.as_str() {
-                            Some("dark") => Some(Ground::Dark),
-                            Some("light") => Some(Ground::Light),
-                            Some("auto") => None,
-                            Some(_) | None => return Err(bad("\"auto\", \"dark\" or \"light\"")),
-                        }
-                    }
-                    "tmux_passthrough" => {
-                        config.tmux_passthrough = value.as_bool().ok_or_else(|| bad("true or false"))?
-                    }
-                    _ => {
-                        let (line, col) = line_col(value.span());
-                        return Err(ConfigError::Unknown { key: String::from(key), line, col });
+            let word = || value.as_str();
+            match key {
+                "color" => {
+                    config.color = match word() {
+                        Some("auto") => Color::Auto,
+                        Some("always") => Color::Always,
+                        Some("never") => Color::Never,
+                        Some(_) | None => return Err(bad("\"auto\", \"always\" or \"never\"")),
                     }
                 }
+                "hyperlinks" | "progress" => {
+                    let it = match word() {
+                        Some("auto") => Auto::Auto,
+                        Some("off") => Auto::Off,
+                        Some(_) | None => return Err(bad("\"auto\" or \"off\"")),
+                    };
+                    match key {
+                        "hyperlinks" => config.hyperlinks = it,
+                        _ => config.progress = it,
+                    }
+                }
+                "notify" => {
+                    config.notify = match word() {
+                        Some("failure") => Notify::Failure,
+                        Some("always") => Notify::Always,
+                        Some("off") => Notify::Off,
+                        Some(_) | None => return Err(bad("\"failure\", \"always\" or \"off\"")),
+                    }
+                }
+                "notify_after_secs" => {
+                    config.notify_after_secs = value
+                        .as_integer()
+                        .and_then(|it| u64::try_from(it).ok())
+                        .ok_or_else(|| bad("a number of seconds"))?
+                }
+                "background" => {
+                    config.background = match value.as_str() {
+                        Some("dark") => Some(Ground::Dark),
+                        Some("light") => Some(Ground::Light),
+                        Some("auto") => None,
+                        Some(_) | None => return Err(bad("\"auto\", \"dark\" or \"light\"")),
+                    }
+                }
+                "tmux_passthrough" => {
+                    config.tmux_passthrough = value.as_bool().ok_or_else(|| bad("true or false"))?
+                }
+                _ => {
+                    let (line, col) = line_col(value.span());
+                    return Err(ConfigError::Unknown { key: String::from(key), line, col });
+                }
             }
-            Ok(config)
+        }
+        Ok(config)
     }
 }
 
@@ -179,12 +186,16 @@ impl core::fmt::Display for ConfigError {
                 write!(f, "config.toml is not TOML: line {line}, column {col}: {what}")
             }
             ConfigError::NotATable { line, col } => {
-                write!(f, "config.toml's `terminal` (line {line}, column {col}) is not a table ([terminal])")
+                write!(
+                    f,
+                    "config.toml's `terminal` (line {line}, column {col}) is not a table ([terminal])"
+                )
             }
             ConfigError::Takes { key, wants, found, line, col } => write!(
                 f,
                 "config.toml's `terminal.{}` (line {line}, column {col}) takes {wants}, not `{}`",
-                crate::render::safe(key.as_str()), crate::render::safe(found.as_str())
+                crate::render::safe(key.as_str()),
+                crate::render::safe(found.as_str())
             ),
             ConfigError::Unknown { key, line, col } => write!(
                 f,
@@ -289,7 +300,9 @@ pub fn detect(
     let colorterm = var("COLORTERM").unwrap_or_default();
     let colors = match () {
         () if colorterm == "truecolor" || colorterm == "24bit" => Depth::True,
-        () if matches!(program.as_str(), "ghostty" | "iTerm.app" | "WezTerm" | "vscode") => Depth::True,
+        () if matches!(program.as_str(), "ghostty" | "iTerm.app" | "WezTerm" | "vscode") => {
+            Depth::True
+        }
         () if term == "xterm-ghostty" || term == "xterm-kitty" => Depth::True,
         () if term.contains("256color") => Depth::Ansi256,
         () => Depth::Ansi16,
@@ -428,11 +441,24 @@ fn progress_sequence(progress: Progress, tmux: bool) -> String {
     }
     out.write_str("\x1b]9;4;").unwrap();
     match progress {
-        Progress::Clear => { out.write_str("0").unwrap(); },
-        Progress::Normal(pct) => { out.write_str("1;").unwrap();  write!(out, "{}", pct.min(100)).unwrap(); },
-        Progress::Error(pct) => { out.write_str("2;").unwrap();  write!(out, "{}", pct.min(100)).unwrap(); },
-        Progress::Indeterminate => { out.write_str("3").unwrap(); },
-        Progress::Paused(pct) => { out.write_str("4;").unwrap();  write!(out, "{}", pct.min(100)).unwrap(); },
+        Progress::Clear => {
+            out.write_str("0").unwrap();
+        }
+        Progress::Normal(pct) => {
+            out.write_str("1;").unwrap();
+            write!(out, "{}", pct.min(100)).unwrap();
+        }
+        Progress::Error(pct) => {
+            out.write_str("2;").unwrap();
+            write!(out, "{}", pct.min(100)).unwrap();
+        }
+        Progress::Indeterminate => {
+            out.write_str("3").unwrap();
+        }
+        Progress::Paused(pct) => {
+            out.write_str("4;").unwrap();
+            write!(out, "{}", pct.min(100)).unwrap();
+        }
     };
     out.write_str("\x07").unwrap();
     if tmux {
@@ -510,5 +536,9 @@ impl Terminal {
 
 /// `text` with control characters, and `;` when `field`, as spaces.
 fn clean(out: &mut String, text: &str, field: bool) {
-    out.extend(text.chars().map(|c| if crate::frame::text::needs_escape(c) || (field && c == ';') { ' ' } else { c }));
+    out.extend(
+        text.chars().map(|c| {
+            if crate::frame::text::needs_escape(c) || (field && c == ';') { ' ' } else { c }
+        }),
+    );
 }

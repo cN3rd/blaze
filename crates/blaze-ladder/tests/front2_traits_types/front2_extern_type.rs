@@ -12,12 +12,16 @@
 //! The fix is `PNode::Foreign(ItemKey)`, the checker's node for the solver's `TyKind::Foreign`.
 //! The programs are `#![no_core]`, built and run in this process.
 
-
 use crate::test_assert::MustErr;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The sizedness lang items (core's marker.rs) and `Copy` of `u8`, so `*back` reads a byte.
 const HEAD: &str = "#![feature(no_core, lang_items, extern_types)]

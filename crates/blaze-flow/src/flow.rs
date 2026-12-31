@@ -1,8 +1,8 @@
 //! Stage A borrow and move IR: flat body tables, typed IDs, a builder and a stable text format.
 
+use core::fmt;
 use std::collections::BTreeMap;
 use std::vec::Vec;
-use core::fmt;
 
 /// Compact 256-bit field/column mask (`Copy`, zero allocation) covering up to 256 struct fields
 /// or `Soa<T>` columns (`0..=255`).
@@ -536,15 +536,29 @@ impl Flow {
     // parents precede children and each statement names its unique containing block.
     pub(crate) fn validate(&self) -> Result<(), Bound> {
         let max = crate::wide(u32::MAX);
-        if self.locals <= self.args || self.local_places.len() != crate::wide(self.locals)
+        if self.locals <= self.args
+            || self.local_places.len() != crate::wide(self.locals)
             || self.placeholder.len() != crate::wide(self.origins)
-            || self.stmts.len() > max / 2 || self.stmt_block.len() != self.stmts.len()
-            || self.blocks.is_empty() || self.blocks.len() > self.stmts.len()
-            || [self.places.len(), self.operands.len(), self.succ.len(), self.loans.len(),
-                self.subsets.len(), self.local_origins.len(), self.local_no_drop_origins.len(),
-                self.known.len(), self.out_params.len(), self.field_masks.len()]
-                .iter().any(|&len| len > max)
-            || crate::wide(self.origins).checked_mul(crate::bits::words_for(self.loans.len()))
+            || self.stmts.len() > max / 2
+            || self.stmt_block.len() != self.stmts.len()
+            || self.blocks.is_empty()
+            || self.blocks.len() > self.stmts.len()
+            || [
+                self.places.len(),
+                self.operands.len(),
+                self.succ.len(),
+                self.loans.len(),
+                self.subsets.len(),
+                self.local_origins.len(),
+                self.local_no_drop_origins.len(),
+                self.known.len(),
+                self.out_params.len(),
+                self.field_masks.len(),
+            ]
+            .iter()
+            .any(|&len| len > max)
+            || crate::wide(self.origins)
+                .checked_mul(crate::bits::words_for(self.loans.len()))
                 .map_or(true, |words| words > usize::MAX / 2 / 8)
         {
             return Err(Bound::InvalidFlow { table: "dimensions" });
@@ -557,27 +571,40 @@ impl Flow {
         };
         let range = |ops: Ops, len: usize| ops.start <= ops.end && crate::wide(ops.end) <= len;
         for (i, &p) in self.local_places.iter().enumerate() {
-            if !self.places.get(p.index()).map_or(false, |r| r.local.index() == i && r.parent.is_none()) {
+            if !self
+                .places
+                .get(p.index())
+                .map_or(false, |r| r.local.index() == i && r.parent.is_none())
+            {
                 return Err(Bound::InvalidFlow { table: "local roots" });
             }
         }
         for (i, row) in self.places.iter().enumerate() {
             let valid = match row.parent {
-                None => row.depth == 0 && row.proj.is_none()
-                    && self.local_places.get(row.local.index()).map_or(false, |p| p.index() == i),
-                Some(p) => p.index() < i && row.proj.is_some()
-                    && self.places.get(p.index()).map_or(false, |up| {
-                        up.local == row.local && up.depth.checked_add(1) == Some(row.depth)
-                    }),
+                None => {
+                    row.depth == 0
+                        && row.proj.is_none()
+                        && self
+                            .local_places
+                            .get(row.local.index())
+                            .map_or(false, |p| p.index() == i)
+                }
+                Some(p) => {
+                    p.index() < i
+                        && row.proj.is_some()
+                        && self.places.get(p.index()).map_or(false, |up| {
+                            up.local == row.local && up.depth.checked_add(1) == Some(row.depth)
+                        })
+                }
             };
-            if !valid || (row.of_shared_ref && row.proj != Some(Proj::Deref))
+            if !valid
+                || (row.of_shared_ref && row.proj != Some(Proj::Deref))
                 || matches!(row.proj, Some(Proj::Fields(m)) if crate::wide(m) >= self.field_masks.len())
             {
                 return Err(Bound::InvalidFlow { table: "places" });
             }
         }
-        if !self.operands.iter().copied().all(operand) || !self.succ.iter().copied().all(block)
-        {
+        if !self.operands.iter().copied().all(operand) || !self.succ.iter().copied().all(block) {
             return Err(Bound::InvalidFlow { table: "operands or successors" });
         }
         for &(s, p, _) in self.raw_addresses.iter() {
@@ -591,7 +618,8 @@ impl Flow {
             }
         }
         for (i, &ops) in self.blocks.iter().enumerate() {
-            if !range(ops, self.stmts.len()) || ops.start == ops.end
+            if !range(ops, self.stmts.len())
+                || ops.start == ops.end
                 || !self.stmt_block.get(crate::wide(ops.start)).map_or(false, |b| b.index() == i)
                 || !self.stmt_block.get(crate::wide(ops.end) - 1).map_or(false, |b| b.index() == i)
             {
@@ -618,22 +646,38 @@ impl Flow {
                 return Err(Bound::InvalidFlow { table: "statement ranges" });
             }
             let valid = match stmt.kind {
-                StmtKind::Assign { dest, value } => place(dest) && match value {
-                    Value::Use(op) => operand(op) && count(&mut operands, 1),
-                    Value::Aggregate(args) => range(args, self.operands.len())
-                        && count(&mut operands, args.end - args.start),
-                    Value::Borrow { kind, place, loan } => self.loans.get(loan.index())
-                        .map_or(false, |l| l.at.index() == i && l.kind == kind && l.place == place),
-                },
-                StmtKind::Call { args, dest } => place(dest) && range(args, self.operands.len())
-                    && count(&mut operands, args.end - args.start),
+                StmtKind::Assign { dest, value } => {
+                    place(dest)
+                        && match value {
+                            Value::Use(op) => operand(op) && count(&mut operands, 1),
+                            Value::Aggregate(args) => {
+                                range(args, self.operands.len())
+                                    && count(&mut operands, args.end - args.start)
+                            }
+                            Value::Borrow { kind, place, loan } => {
+                                self.loans.get(loan.index()).map_or(false, |l| {
+                                    l.at.index() == i && l.kind == kind && l.place == place
+                                })
+                            }
+                        }
+                }
+                StmtKind::Call { args, dest } => {
+                    place(dest)
+                        && range(args, self.operands.len())
+                        && count(&mut operands, args.end - args.start)
+                }
                 StmtKind::StorageLive(l) | StmtKind::StorageDead(l) => l.0 < self.locals,
                 StmtKind::Drop(p) | StmtKind::Mention(p) => place(p),
                 StmtKind::Activate(l) => l.index() < self.loans.len(),
                 StmtKind::Goto(t) => block(t) && count(&mut edges, 1),
-                StmtKind::Switch { on, targets } => place(on) && range(targets, self.succ.len())
-                    && count(&mut edges, targets.end - targets.start),
-                StmtKind::Suspend { resume, cancel } => block(resume) && block(cancel) && count(&mut edges, 2),
+                StmtKind::Switch { on, targets } => {
+                    place(on)
+                        && range(targets, self.succ.len())
+                        && count(&mut edges, targets.end - targets.start)
+                }
+                StmtKind::Suspend { resume, cancel } => {
+                    block(resume) && block(cancel) && count(&mut edges, 2)
+                }
                 StmtKind::Return | StmtKind::Unreachable => true,
             };
             if !valid {
@@ -641,7 +685,8 @@ impl Flow {
             }
         }
         for (i, l) in self.loans.iter().enumerate() {
-            if !place(l.place) || l.origin.0 >= self.origins
+            if !place(l.place)
+                || l.origin.0 >= self.origins
                 || !matches!(self.stmts.get(l.at.index()).map(|r| r.kind),
                     Some(StmtKind::Assign { value: Value::Borrow { loan, .. }, .. }) if loan.index() == i)
             {
@@ -649,7 +694,10 @@ impl Flow {
             }
         }
         if self.out_params.iter().any(|l| l.0 == 0 || l.0 > self.args)
-            || self.local_origins.iter().chain(self.local_no_drop_origins.iter())
+            || self
+                .local_origins
+                .iter()
+                .chain(self.local_no_drop_origins.iter())
                 .any(|&(l, o)| l.0 >= self.locals || o.0 >= self.origins)
             || self.known.iter().any(|&(a, b)| a.0 >= self.origins || b.0 >= self.origins)
             || self.subsets.iter().any(|&(s, a, b)| {
@@ -708,7 +756,10 @@ impl Flow {
     #[inline]
     pub(crate) fn is_out_root(&self, p: Place) -> bool {
         let row = self.place(p);
-        row.parent.is_none() && row.local.0 >= 1 && row.local.0 <= self.args && self.is_out_param(row.local)
+        row.parent.is_none()
+            && row.local.0 >= 1
+            && row.local.0 <= self.args
+            && self.is_out_param(row.local)
     }
 
     /// Arguments arrive initialized, except for projections through an `&out` parameter.
@@ -755,11 +806,13 @@ impl Flow {
 
     /// Only the inputs of dereferences are loaded to compute a raw address.
     pub(crate) fn deref_pointers(&self, mut p: Place) -> impl Iterator<Item = Place> + '_ {
-        core::iter::from_fn(move || loop {
-            let row = self.places.get(p.index())?;
-            p = row.parent.filter(|&up| up < p)?;
-            if matches!(row.proj, Some(Proj::Deref | Proj::DerefBox)) {
-                return Some(p);
+        core::iter::from_fn(move || {
+            loop {
+                let row = self.places.get(p.index())?;
+                p = row.parent.filter(|&up| up < p)?;
+                if matches!(row.proj, Some(Proj::Deref | Proj::DerefBox)) {
+                    return Some(p);
+                }
             }
         })
     }
@@ -826,7 +879,11 @@ impl Flow {
         match self.stmt(Stmt(range.end - 1)).kind {
             StmtKind::Goto(t) => f(t),
             StmtKind::Switch { targets, .. } => {
-                let Some(targets) = self.succ.get(crate::wide(targets.start)..crate::wide(targets.end)) else { return };
+                let Some(targets) =
+                    self.succ.get(crate::wide(targets.start)..crate::wide(targets.end))
+                else {
+                    return;
+                };
                 for &t in targets {
                     f(t);
                 }
@@ -859,9 +916,11 @@ impl Flow {
         }
         match self.stmt(Stmt(range.end - 1)).kind {
             StmtKind::Goto(t) => (idx == 0).then_some(t),
-            StmtKind::Switch { targets, .. } => {
-                self.succ.get(crate::wide(targets.start)..crate::wide(targets.end))?.get(crate::wide(idx)).copied()
-            }
+            StmtKind::Switch { targets, .. } => self
+                .succ
+                .get(crate::wide(targets.start)..crate::wide(targets.end))?
+                .get(crate::wide(idx))
+                .copied(),
             StmtKind::Suspend { resume, cancel } => match idx {
                 0 => Some(resume),
                 1 => Some(cancel),
@@ -1085,11 +1144,8 @@ impl FlowBuilder {
             || Layout::array::<Operand>(stmt_cap).is_err()
             || Layout::array::<Ops>(block_cap).is_err()
             || Layout::array::<Block>(block_cap.saturating_mul(2)).is_err();
-        let (locals, cap, stmt_cap, block_cap) = if invalid {
-            (0, 0, 0, 0)
-        } else {
-            (locals, cap, stmt_cap, block_cap)
-        };
+        let (locals, cap, stmt_cap, block_cap) =
+            if invalid { (0, 0, 0, 0) } else { (locals, cap, stmt_cap, block_cap) };
         let mut places = Vec::with_capacity(cap);
         let mut local_places = Vec::with_capacity(cap);
         for l in 0..locals {
@@ -1363,7 +1419,8 @@ impl FlowBuilder {
         span: Span,
     ) -> Loan {
         let loan = Loan(self.next_id(self.flow.loans.len()));
-        let at = self.push(StmtKind::Assign { dest, value: Value::Borrow { kind, place, loan } }, span);
+        let at =
+            self.push(StmtKind::Assign { dest, value: Value::Borrow { kind, place, loan } }, span);
         self.flow.loans.push(LoanRow { place, kind, origin, at });
         loan
     }
@@ -1459,7 +1516,9 @@ impl FlowBuilder {
                 indexed.push((stmt, seq, from, into));
             }
             indexed.sort_unstable_by_key(|&(stmt, seq, _, _)| (stmt, seq));
-            for (dst, (stmt, _, from, into)) in self.flow.subsets.iter_mut().zip(indexed.iter().copied()) {
+            for (dst, (stmt, _, from, into)) in
+                self.flow.subsets.iter_mut().zip(indexed.iter().copied())
+            {
                 *dst = (stmt, from, into);
             }
         }
@@ -1508,7 +1567,6 @@ mod tests {
     fn a_dropping_position_keeps_a_shared_origin_live_in_either_order() {
         use crate::loans::BorrowFinding;
 
-
         let span = Span::default();
         for (full_first, full_last) in [(true, false), (false, true), (false, false)] {
             let mut b = FlowBuilder::new(3, 1);
@@ -1531,18 +1589,19 @@ mod tests {
             assert_eq!(&flow.local_origins[..], &[(Local(2), held)]);
             let record = crate::must_ok(crate::record::check(&flow), "borrow analysis");
             assert!(record.moves.is_empty());
-            let conflict = record.borrows.iter().any(|finding| matches!(
-                *finding,
-                BorrowFinding::Invalidated { at, loan: borrowed, .. }
-                    if at == Point::start(write) && borrowed == loan
-            ));
+            let conflict = record.borrows.iter().any(|finding| {
+                matches!(
+                    *finding,
+                    BorrowFinding::Invalidated { at, loan: borrowed, .. }
+                        if at == Point::start(write) && borrowed == loan
+                )
+            });
             assert_eq!(conflict, full_first || full_last);
         }
     }
 
     #[test]
     fn builder_interns_places_and_records_block_edges() {
-
         let mut builder = FlowBuilder::new(2, 1);
         let entry = builder.block();
         let exit = builder.block();
@@ -1583,7 +1642,10 @@ mod tests {
         b.start(entry);
         b.ret(Span::default());
         let flow = crate::must_ok(b.finish(), "well-formed flow");
-        assert_eq!(flow.places.len(), crate::must_ok(usize::try_from(3 + 2 * WIDTH), "place count fits usize"));
+        assert_eq!(
+            flow.places.len(),
+            crate::must_ok(usize::try_from(3 + 2 * WIDTH), "place count fits usize")
+        );
         for pair in flow.places[3..].chunks_exact(2) {
             assert!(pair[0].of_drop_type && !pair[1].of_drop_type);
         }
@@ -1591,7 +1653,6 @@ mod tests {
 
     #[test]
     fn subset_at_orders_edges_and_preserves_the_named_statement() {
-
         let mut builder = FlowBuilder::new(1, 0);
         let a = builder.origin(false);
         let b = builder.origin(false);

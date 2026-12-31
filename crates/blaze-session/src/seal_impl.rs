@@ -95,7 +95,11 @@ fn check(len: u32, body: &[u8]) -> [u8; 16] {
 pub(crate) fn seal(last: &[u8], leaves: &[u8]) -> Result<GuardedVec<u8>, SealError> {
     let too_big = |_| SealError::BodyTooLarge;
     let last_len = u32::try_from(last.len()).map_err(too_big)?;
-    let body_len = last.len().checked_add(leaves.len()).and_then(|n| n.checked_add(4)).ok_or(SealError::BodyTooLarge)?;
+    let body_len = last
+        .len()
+        .checked_add(leaves.len())
+        .and_then(|n| n.checked_add(4))
+        .ok_or(SealError::BodyTooLarge)?;
     let len = u32::try_from(body_len).map_err(too_big)?;
     let size = HEADER.checked_add(body_len).ok_or(SealError::SizeOverflow)?;
     let mut bytes = GuardedVec::with_capacity(size);
@@ -158,11 +162,17 @@ mod tests {
                 Err(_) => Ok(()),
                 Ok((last, leaves)) if (last, leaves) == (&old_last[..], &old_leaves[..]) => Ok(()),
                 Ok((last, leaves)) if (last, leaves) == (&new_last[..], &new_leaves[..]) => Ok(()),
-                Ok(_) => Err(Broke::Oracle(std::format!("a crash {what} left a pointer read as neither old nor new"))),
+                Ok(_) => Err(Broke::Oracle(std::format!(
+                    "a crash {what} left a pointer read as neither old nor new"
+                ))),
             }
         };
-        if open(&new, plant).map(|(a, b)| (a.to_vec(), b.to_vec())) != Ok((new_last.clone(), new_leaves.clone())) {
-            return Err(Broke::Oracle(std::string::String::from("a whole write does not read back")));
+        if open(&new, plant).map(|(a, b)| (a.to_vec(), b.to_vec()))
+            != Ok((new_last.clone(), new_leaves.clone()))
+        {
+            return Err(Broke::Oracle(std::string::String::from(
+                "a whole write does not read back",
+            )));
         }
         for cut in 0..=new.len() {
             whole(&new[..cut], "after the truncate")?;
@@ -198,15 +208,20 @@ mod tests {
             let config = Config::cases(2000);
             let run = crashes;
             let expected = "neither old nor new";
-            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Plant::None))
-                .expect("the clean run must pass");
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+                run(tape, Plant::None)
+            })
+            .expect("the clean run must pass");
             let verdict = blaze_sim::search(config, |tape| match run(tape, Plant::CheckIgnored) {
                 Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
                 result => result,
             });
-            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            assert!(
+                matches!(&verdict, blaze_sim::Verdict::Failed(failed)
                 if failed.failure.origin == blaze_sim::Origin::Oracle
-                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                    && failed.failure.text.contains(expected)),
+                "expected {expected:?}: {verdict:?}"
+            );
         };
     }
 }

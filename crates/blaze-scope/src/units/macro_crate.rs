@@ -14,10 +14,9 @@
 //!
 //! Sans-IO, like its parent: nothing here reads a file.
 
-
-use hashbrown::HashSet as Set;
 use blaze_manifest::lock::LockId;
 use blaze_unit_graph::{Implicit, Unit, UnitKind, implicit};
+use hashbrown::HashSet as Set;
 
 /// Index the packages whose library is a proc macro once for both sides of the graph.
 pub(super) struct MacroCrates {
@@ -52,6 +51,10 @@ impl MacroCrates {
 
     /// Give the harness the same extern prelude and Rust std as the proc macro.
     pub(super) fn unit_implicit(&self, u: &Unit) -> Implicit {
-        if self.is_macro_crate(u) { implicit(u.edition, &UnitKind::ProcMacro) } else { implicit(u.edition, &u.kind) }
+        if self.is_macro_crate(u) {
+            implicit(u.edition, &UnitKind::ProcMacro)
+        } else {
+            implicit(u.edition, &u.kind)
+        }
     }
 }

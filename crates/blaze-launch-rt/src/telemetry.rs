@@ -202,10 +202,16 @@ impl<'r> Telemetry<'r> {
     /// Supply a single live read/write region for `'r`, exclusive until
     /// initialization completes. Afterwards use only the ring's atomic protocol.
     // SAFETY: only the caller can guarantee exclusive initialization and region lifetime.
-    pub unsafe fn init(base: NonNull<u8>, bytes: usize, cap: u32) -> Result<Telemetry<'r>, TelemetryError> {
+    pub unsafe fn init(
+        base: NonNull<u8>,
+        bytes: usize,
+        cap: u32,
+    ) -> Result<Telemetry<'r>, TelemetryError> {
         Self::check_region(base, bytes, cap)?;
         // SAFETY: the checked region contains at least MIN_CAP aligned cells after the header.
-        let cells = unsafe { NonNull::new_unchecked(base.as_ptr().add(Self::cells_offset()).cast::<Cell>()) };
+        let cells = unsafe {
+            NonNull::new_unchecked(base.as_ptr().add(Self::cells_offset()).cast::<Cell>())
+        };
         for i in 0..cap {
             // SAFETY: the checked exclusive region covers all cap slots, even if uninitialized.
             unsafe {
@@ -234,12 +240,18 @@ impl<'r> Telemetry<'r> {
     /// For a fresh zero-filled mapping, concurrent attachers may poll the magic word.
     // SAFETY: the caller provides initialized cells, zero magic and exclusive header
     // initialization except for synchronized publication through magic.
-    pub unsafe fn init_zeroed(base: NonNull<u8>, bytes: usize, cap: u32) -> Result<Telemetry<'r>, TelemetryError> {
+    pub unsafe fn init_zeroed(
+        base: NonNull<u8>,
+        bytes: usize,
+        cap: u32,
+    ) -> Result<Telemetry<'r>, TelemetryError> {
         Self::check_region(base, bytes, cap)?;
         let header = base.cast::<Header>();
         // SAFETY: `base` is aligned to `Cell` (128 >= 64) and `bytes >= need` covers both the
         // header and all `cap` cells in this mapping.
-        let cells = unsafe { NonNull::new_unchecked(base.as_ptr().add(Self::cells_offset()).cast::<Cell>()) };
+        let cells = unsafe {
+            NonNull::new_unchecked(base.as_ptr().add(Self::cells_offset()).cast::<Cell>())
+        };
         let mask = u64::from(cap - 1);
         // SAFETY: a fresh file can already be mapped elsewhere. Write only the
         // unpublished fields, leaving the atomic magic word untouched until release.
@@ -299,7 +311,9 @@ impl<'r> Telemetry<'r> {
             return Err(TelemetryError::TooSmall { have: bytes, need });
         }
         // SAFETY: `bytes >= need` covers header + `cap` cells.
-        let cells = unsafe { NonNull::new_unchecked(base.as_ptr().add(Self::cells_offset()).cast::<Cell>()) };
+        let cells = unsafe {
+            NonNull::new_unchecked(base.as_ptr().add(Self::cells_offset()).cast::<Cell>())
+        };
         Ok(Telemetry { header, cells, cap, mask, _region: PhantomData })
     }
 
@@ -383,7 +397,10 @@ impl<'r> Telemetry<'r> {
         // Independent viewers may attach to the same mapping. Claim the ticket before
         // reading so no other reader can release the cell under us. The turn, not head,
         // synchronizes the payload with the producer.
-        if h.head.compare_exchange(pos, pos.wrapping_add(1), Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        if h.head
+            .compare_exchange(pos, pos.wrapping_add(1), Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+        {
             return None;
         }
         let mut words = [0u64; 8];
@@ -450,8 +467,9 @@ impl MappedRing {
         let bytes = Telemetry::bytes_for(cap)?;
         // Truncating an existing inode could invalidate another live mapping.
         let flags = fs::OFlags::RDWR | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::CLOEXEC;
-        let fd = fs::open(path, flags, fs::Mode::RUSR | fs::Mode::WUSR)
-            .map_err(|err| TelemetryError::Os { call: "open(create)", errno: err.raw_os_error() })?;
+        let fd = fs::open(path, flags, fs::Mode::RUSR | fs::Mode::WUSR).map_err(|err| {
+            TelemetryError::Os { call: "open(create)", errno: err.raw_os_error() }
+        })?;
         fs::ftruncate(&fd, bytes as u64)
             .map_err(|err| TelemetryError::Os { call: "ftruncate", errno: err.raw_os_error() })?;
         let base = map_fd(fd.as_fd(), bytes)?;
@@ -532,8 +550,17 @@ fn map_fd(fd: std::os::fd::BorrowedFd<'_>, bytes: usize) -> Result<NonNull<u8>, 
         return Err(TelemetryError::TooSmall { have: 0, need: Telemetry::cells_offset() });
     }
     // SAFETY: `fd` is an open file descriptor of at least `bytes` bytes; no fixed address.
-    let raw = unsafe { rustix::mm::mmap(core::ptr::null_mut(), bytes, rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE, rustix::mm::MapFlags::SHARED, fd, 0) }
-        .map_err(|err| TelemetryError::Os { call: "mmap", errno: err.raw_os_error() })?;
+    let raw = unsafe {
+        rustix::mm::mmap(
+            core::ptr::null_mut(),
+            bytes,
+            rustix::mm::ProtFlags::READ | rustix::mm::ProtFlags::WRITE,
+            rustix::mm::MapFlags::SHARED,
+            fd,
+            0,
+        )
+    }
+    .map_err(|err| TelemetryError::Os { call: "mmap", errno: err.raw_os_error() })?;
     NonNull::new(raw.cast()).ok_or(TelemetryError::Os { call: "mmap", errno: libc::ENOMEM })
 }
 
@@ -560,7 +587,9 @@ pub(crate) fn install_global(base: NonNull<u8>, bytes: usize) -> Result<(), Tele
     // only after clear_global has drained readers and dropped the descriptors.
     let ring = std::sync::Arc::new(unsafe { Telemetry::attach(base, bytes) }?);
     let raw = std::sync::Arc::as_ptr(&ring).cast_mut();
-    {  owners.push(ring); }
+    {
+        owners.push(ring);
+    }
     ACTIVE_RING.store(raw, Ordering::SeqCst);
     Ok(())
 }
@@ -576,7 +605,10 @@ pub fn clear_global() {
         core::hint::spin_loop();
     }
     #[cfg(test)]
-    {  owners.clear(); owners.shrink_to_fit(); }
+    {
+        owners.clear();
+        owners.shrink_to_fit();
+    }
 }
 
 #[cfg(test)]
@@ -632,7 +664,9 @@ pub fn current_cpu_and_node() -> (u16, u8) {
         let mut cpu = 0u32;
         let mut node = 0u32;
         // SAFETY: getcpu fills these two writable stack words, or returns -1.
-        match unsafe { libc::syscall(libc::SYS_getcpu, &mut cpu, &mut node, core::ptr::null::<u8>()) } {
+        match unsafe {
+            libc::syscall(libc::SYS_getcpu, &mut cpu, &mut node, core::ptr::null::<u8>())
+        } {
             0 => (
                 u16::try_from(cpu).unwrap_or(blaze_launch::telemetry::CPU_UNKNOWN),
                 u8::try_from(node).unwrap_or(0),
@@ -660,7 +694,8 @@ pub fn emit(mut event: Event) -> bool {
             event.flags = node;
         }
         ring.try_push(event)
-    }).unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 /// The one home for best-effort emits from hooks on the program's hot path (alloc, IO, sync,
@@ -694,12 +729,16 @@ pub fn now_ns() -> u64 {
     {
         let ticks: u64;
         // SAFETY: `cntvct_el0` is an unprivileged read-only architectural counter on AArch64.
-        unsafe { core::arch::asm!("mrs {}, cntvct_el0", out(reg) ticks, options(nomem, nostack, preserves_flags)) };
+        unsafe {
+            core::arch::asm!("mrs {}, cntvct_el0", out(reg) ticks, options(nomem, nostack, preserves_flags))
+        };
         let mut freq = CNTFRQ_HZ.load(Ordering::Relaxed);
         if freq == 0 {
             let f: u64;
             // SAFETY: `cntfrq_el0` is an unprivileged read-only architectural register on AArch64.
-            unsafe { core::arch::asm!("mrs {}, cntfrq_el0", out(reg) f, options(nomem, nostack, preserves_flags)) };
+            unsafe {
+                core::arch::asm!("mrs {}, cntfrq_el0", out(reg) f, options(nomem, nostack, preserves_flags))
+            };
             freq = if f == 0 { 1 } else { f };
             CNTFRQ_HZ.store(freq, Ordering::Relaxed);
         }
@@ -710,8 +749,11 @@ pub fn now_ns() -> u64 {
     {
         let ts = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
         if ts.tv_sec >= 0 && ts.tv_nsec >= 0 {
-            u64::try_from(ts.tv_sec as u128 * 1_000_000_000 + ts.tv_nsec as u128).unwrap_or(u64::MAX)
-        } else { 0 }
+            u64::try_from(ts.tv_sec as u128 * 1_000_000_000 + ts.tv_nsec as u128)
+                .unwrap_or(u64::MAX)
+        } else {
+            0
+        }
     }
 }
 
@@ -919,8 +961,12 @@ mod tests {
                         let tag = ev.b;
                         let expect_tag = seq ^ (u64::from(t) << 32);
                         match per_thread_last.get_mut(t as usize) {
-                            Some(last) if ok_kind && tag == expect_tag && seq > *last => *last = seq,
-                            Some(_) | None => { bad.fetch_add(1, Ordering::Relaxed); }
+                            Some(last) if ok_kind && tag == expect_tag && seq > *last => {
+                                *last = seq
+                            }
+                            Some(_) | None => {
+                                bad.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                         received.fetch_add(1, Ordering::Relaxed);
                     });
@@ -1069,14 +1115,18 @@ mod tests {
         std::thread::scope(|scope| {
             with_active_ring(|old| {
                 install_global(next.base, next.bytes).expect("replace");
-                assert_eq!(with_active_ring(|new| (new.cells, new.mask)), Some((next.ring.cells, 15)));
+                assert_eq!(
+                    with_active_ring(|new| (new.cells, new.mask)),
+                    Some((next.ring.cells, 15))
+                );
                 scope.spawn(clear_global);
                 while is_active() {
                     std::thread::yield_now();
                 }
                 assert_ne!(READERS.load(Ordering::SeqCst), 0);
                 assert_eq!((old.cells, old.mask), (first.ring.cells, 63));
-            }).expect("borrowed ring");
+            })
+            .expect("borrowed ring");
         });
         assert!(!is_active());
         unlink_ring(first_path);
@@ -1116,7 +1166,10 @@ mod tests {
         let base = NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) }).expect("ring");
         let shared = AtomicPtr::new(base.as_ptr());
         // SAFETY: the fresh mapping has an unpublished zero magic word.
-        assert_eq!(unsafe { Telemetry::attach(base, bytes) }.err(), Some(TelemetryError::BadMagic { got: [0; 8] }));
+        assert_eq!(
+            unsafe { Telemetry::attach(base, bytes) }.err(),
+            Some(TelemetryError::BadMagic { got: [0; 8] })
+        );
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 let ptr = NonNull::new(shared.load(Ordering::Relaxed)).expect("ring");
@@ -1173,8 +1226,10 @@ mod tests {
         let corrupt_c = temp_ring_path(b"blaze-telem-corrupt-", &mut corrupt_buf);
         let junk = [0xa5u8; 4096];
         {
-            let flags = fs::OFlags::RDWR | fs::OFlags::CREATE | fs::OFlags::TRUNC | fs::OFlags::CLOEXEC;
-            let fd = fs::open(corrupt_c, flags, fs::Mode::RUSR | fs::Mode::WUSR).expect("create corrupt ring");
+            let flags =
+                fs::OFlags::RDWR | fs::OFlags::CREATE | fs::OFlags::TRUNC | fs::OFlags::CLOEXEC;
+            let fd = fs::open(corrupt_c, flags, fs::Mode::RUSR | fs::Mode::WUSR)
+                .expect("create corrupt ring");
             let mut written = 0usize;
             while written < junk.len() {
                 written += io::write(&fd, &junk[written..]).expect("write corrupt ring");

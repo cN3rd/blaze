@@ -42,7 +42,10 @@ fn distinct_nominal_fixed_vec_in_trait_impl_sig_is_rejected() {
     let arr_b = fx.ty(PNode::Array(p0, cp1));
     let fv_b = fx.strukt("FixedVec", 2, &[("slots", arr_b), ("len", usize_)]);
     fx.const_param(fv_b, 1, usize_);
-    assert_ne!(fv_a, fv_b, "two nominal structs with the same identifier must have distinct ItemKeys");
+    assert_ne!(
+        fv_a, fv_b,
+        "two nominal structs with the same identifier must have distinct ItemKeys"
+    );
 
     // `trait Pipe<const CAP: usize> { fn feed(&self, v: crate_a::FixedVec<u8, CAP>) -> crate_a::FixedVec<u8, CAP>; }`
     let pipe = fx.tr("Pipe", 2, [].into(), &[]);
@@ -68,13 +71,27 @@ fn distinct_nominal_fixed_vec_in_trait_impl_sig_is_rejected() {
     let fv_b_0 = fx.adt(fv_b, &[u8_, cp0]);
 
     // Good impl: uses `fv_a` for both input and output.
-    let imp_ok = fx.imp("impl<const CAP: usize> Pipe<CAP> for HostOk", 1, host_ok_ty, Some((pipe, &[cp0])), &[], [].into());
+    let imp_ok = fx.imp(
+        "impl<const CAP: usize> Pipe<CAP> for HostOk",
+        1,
+        host_ok_ty,
+        Some((pipe, &[cp0])),
+        &[],
+        [].into(),
+    );
     fx.const_param(imp_ok, 0, usize_);
     let fn_ok = fx.impl_fn(imp_ok, "feed", true, &[r_host_ok, fv_a_0], fv_a_0);
     fx.const_param(fn_ok, 0, usize_);
 
     // Bad input impl: takes `fv_b` where trait requires `fv_a`.
-    let imp_bad_in = fx.imp("impl<const CAP: usize> Pipe<CAP> for HostBadIn", 1, host_bad_in_ty, Some((pipe, &[cp0])), &[], [].into());
+    let imp_bad_in = fx.imp(
+        "impl<const CAP: usize> Pipe<CAP> for HostBadIn",
+        1,
+        host_bad_in_ty,
+        Some((pipe, &[cp0])),
+        &[],
+        [].into(),
+    );
     fx.const_param(imp_bad_in, 0, usize_);
     let fn_bad_in = fx.impl_fn(imp_bad_in, "feed", true, &[r_host_bad_in, fv_b_0], fv_b_0);
     fx.const_param(fn_bad_in, 0, usize_);
@@ -82,7 +99,14 @@ fn distinct_nominal_fixed_vec_in_trait_impl_sig_is_rejected() {
     // Bad output impl: takes `fv_a`, returns `fv_b` (constructible via helper).
     let mk_b = fx.func("mk_b", 1, &[], fv_b_0, [].into());
     fx.const_param(mk_b, 0, usize_);
-    let imp_bad_out = fx.imp("impl<const CAP: usize> Pipe<CAP> for HostBadOut", 1, host_bad_out_ty, Some((pipe, &[cp0])), &[], [].into());
+    let imp_bad_out = fx.imp(
+        "impl<const CAP: usize> Pipe<CAP> for HostBadOut",
+        1,
+        host_bad_out_ty,
+        Some((pipe, &[cp0])),
+        &[],
+        [].into(),
+    );
     fx.const_param(imp_bad_out, 0, usize_);
     let fn_bad_out = fx.impl_fn(imp_bad_out, "feed", true, &[r_host_bad_out, fv_a_0], fv_b_0);
     fx.const_param(fn_bad_out, 0, usize_);
@@ -114,7 +138,12 @@ fn distinct_nominal_fixed_vec_in_trait_impl_sig_is_rejected() {
             "mismatched nominal FixedVec in impl method signature must fail with E0053: {:?}",
             c.diags
         );
-        assert_eq!(c.diags.len(), 2, "both input and output mismatches must be reported: {:?}", c.diags);
+        assert_eq!(
+            c.diags.len(),
+            2,
+            "both input and output mismatches must be reported: {:?}",
+            c.diags
+        );
     }
 
     // Negative 2: input matches `fv_a`, output is `fv_b` -> single E0053 on return type.
@@ -346,7 +375,11 @@ fn direct_fs_handler_apit_fixed_vec_mismatch_is_rejected() {
         let call = bb.call(del, &[ans]);
         let root = bb.block(&[], Some(call));
         let c = check_body(&fx, &bb, good_perform, root, Plant::None, InferPlant::None);
-        assert!(c.diags.is_empty(), "GoodHandler using machine::FixedVec must check clean: {:?}", c.diags);
+        assert!(
+            c.diags.is_empty(),
+            "GoodHandler using machine::FixedVec must check clean: {:?}",
+            c.diags
+        );
     }
 
     // Positive 2: `ProjHandler::perform` using `<Batch<CAP> as Request>::Answer` checks clean.
@@ -361,7 +394,11 @@ fn direct_fs_handler_apit_fixed_vec_mismatch_is_rejected() {
         let call = bb.call(del, &[ans]);
         let root = bb.block(&[], Some(call));
         let c = check_body(&fx, &bb, proj_perform, root, Plant::None, InferPlant::None);
-        assert!(c.diags.is_empty(), "ProjHandler using Request::Answer must check clean: {:?}", c.diags);
+        assert!(
+            c.diags.is_empty(),
+            "ProjHandler using Request::Answer must check clean: {:?}",
+            c.diags
+        );
     }
 }
 
@@ -389,7 +426,8 @@ fn stricter_where_clause_on_impl_method_is_rejected() {
     let imp = fx.imp("impl Tr for S", 0, s_ty, Some((tr, &[])), &[], [].into());
     let p0_sized = fx.bound(sized, &[p0]);
     let p0_copy = fx.bound(copy, &[p0]);
-    let bad_take = fx.impl_fn_own(imp, "take", true, 1, &[r_s, p0], unit, [p0_sized, p0_copy].into());
+    let bad_take =
+        fx.impl_fn_own(imp, "take", true, 1, &[r_s, p0], unit, [p0_sized, p0_copy].into());
     fx.finish();
 
     let mut bb = Bb::new();

@@ -11,7 +11,6 @@
 //! elision", "Implementations". Needs the installed toolchain under
 //! `$HOME/.blaze/toolchain`, as tests/front2_region_rules.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -54,7 +53,8 @@ enum Got {
 fn toolchain() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// Lowers `text` as one crate of edition 2024 and answers each of `asks`.
@@ -62,7 +62,14 @@ fn heads(text: &'static str, asks: &[Ask]) -> Vec<Got> {
     let tc = toolchain();
     let files = [("/krate/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "krate", dir: "/krate/", root: "/krate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "krate",
+        dir: "/krate/",
+        root: "/krate/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -70,11 +77,21 @@ fn heads(text: &'static str, asks: &[Ask]) -> Vec<Got> {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let impls: Vec<_> = names.items(0).map(|(k, _, _)| k).filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some())).collect();
+    let impls: Vec<_> = names
+        .items(0)
+        .map(|(k, _, _)| k)
+        .filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some()))
+        .collect();
     let mut out = Vec::new();
     for &ask in asks {
         let found = |ns: Namespace, n: &str| {
-            let found = names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+            let found = names::path(
+                &names,
+                names.root(0),
+                ns,
+                Written { kind: PathKind::Plain, segments: &[n] },
+            )
+            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
             found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key
         };
         let (want, key) = match ask {
@@ -86,14 +103,21 @@ fn heads(text: &'static str, asks: &[Ask]) -> Vec<Got> {
             Ask::TraitFn(t, n) => {
                 let lib = found(Namespace::Types, t);
                 let want = Want::Members(lib);
-                store.ensure(&names, &mut front.keys, want).unwrap_or_else(|e| panic!("`{t}`: no members: {e:?}"));
-                let mk = front.keys.filed_member(checker_of(lib), MemberKind::Fn, n).unwrap_or_else(|| panic!("`{t}::{n}`: no such member"));
+                store
+                    .ensure(&names, &mut front.keys, want)
+                    .unwrap_or_else(|e| panic!("`{t}`: no members: {e:?}"));
+                let mk = front
+                    .keys
+                    .filed_member(checker_of(lib), MemberKind::Fn, n)
+                    .unwrap_or_else(|| panic!("`{t}::{n}`: no such member"));
                 (want, mk)
             }
             Ask::HeaderOf(n) | Ask::AssocOf(n, _) => {
                 let mut hit = None;
                 for &k in &impls {
-                    store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
+                    store
+                        .ensure(&names, &mut front.keys, Want::Impl(k))
+                        .unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
                     if front.keys.filed_member(checker_of(k), MemberKind::Fn, n).is_some() {
                         hit = Some((Want::Impl(k), checker_of(k)));
                     }
@@ -105,7 +129,9 @@ fn heads(text: &'static str, asks: &[Ask]) -> Vec<Got> {
             Ask::ImplConst(n) => {
                 let mut hit = None;
                 for &k in &impls {
-                    store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
+                    store
+                        .ensure(&names, &mut front.keys, Want::Impl(k))
+                        .unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
                     if let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Const, n) {
                         hit = Some((Want::Impl(k), mk));
                     }
@@ -115,7 +141,9 @@ fn heads(text: &'static str, asks: &[Ask]) -> Vec<Got> {
             Ask::ImplFn(n) => {
                 let mut hit = None;
                 for &k in &impls {
-                    store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
+                    store
+                        .ensure(&names, &mut front.keys, Want::Impl(k))
+                        .unwrap_or_else(|e| panic!("an impl: no head: {e:?}"));
                     if let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, n) {
                         hit = Some((Want::MemberFn(k, mk), mk));
                     }
@@ -123,16 +151,28 @@ fn heads(text: &'static str, asks: &[Ask]) -> Vec<Got> {
                 hit.unwrap_or_else(|| panic!("`{n}`: in no impl"))
             }
         };
-        store.ensure(&names, &mut front.keys, want).unwrap_or_else(|e| panic!("{ask:?}: no head: {e:?}"));
-        assert!(store.fn_gaps.get(&key).is_none(), "{ask:?}: the head itself was refused: {:?}", store.fn_gaps.get(&key));
+        store
+            .ensure(&names, &mut front.keys, want)
+            .unwrap_or_else(|e| panic!("{ask:?}: no head: {e:?}"));
+        assert!(
+            store.fn_gaps.get(&key).is_none(),
+            "{ask:?}: the head itself was refused: {:?}",
+            store.fn_gaps.get(&key)
+        );
         let got = match store.regions.made(key) {
             Some(f) => {
                 let hr = f.regions();
                 Got::Laid(match ask {
-                    Ask::HeaderOf(_) => hr.impl_header.as_ref().must("an impl header column").0.as_slice().to_vec(),
+                    Ask::HeaderOf(_) => {
+                        hr.impl_header.as_ref().must("an impl header column").0.as_slice().to_vec()
+                    }
                     Ask::AssocOf(_, a) => {
                         let name = blaze_typeck::Name::of(a);
-                        let found = hr.impl_assoc.iter().find(|e| e.0 == name).unwrap_or_else(|| panic!("{ask:?}: no column for `{a}`"));
+                        let found = hr
+                            .impl_assoc
+                            .iter()
+                            .find(|e| e.0 == name)
+                            .unwrap_or_else(|| panic!("{ask:?}: no column for `{a}`"));
                         found.1.as_slice().to_vec()
                     }
                     Ask::Free(_) | Ask::TraitFn(..) | Ask::ImplFn(_) | Ask::ImplConst(_) => {
@@ -184,11 +224,33 @@ pub trait Holder<T: Lt<'static>> { fn held(&self) -> T::Token; }
 pub fn own_bound<'a, U: Lt<'a>>(x: &'a u8) -> U::Token { let _ = x; loop {} }
 fn main() {}
 ";
-    let got = heads(TEXT, &[Ask::TraitFn("Holder", "held"), Ask::TraitFn("SolTypeValue", "stv_to_tokens"), Ask::Free("own_bound")]);
-    assert_eq!(got[0], Got::Laid(vec![P0, Region::Static]), "`held`: a container-bound projection whose trait has a lifetime is laid via ContainerRegions::param_bounds");
-    assert_eq!(got[1], Got::Laid(vec![P0, P0]), "TWIN: alloy's `T::Token<'_>` under the container's `T: SolType` is laid");
-    assert_eq!(got[2], Got::Laid(vec![P0, P0]), "TWIN: `U::Token` through the fn's own `U: Lt<'a>` takes `'a` (`x`'s slot, then the trait's)");
-    println!("front2_unlaid_classes: projection: held {:?}; stv_to_tokens and own_bound laid", got[0]);
+    let got = heads(
+        TEXT,
+        &[
+            Ask::TraitFn("Holder", "held"),
+            Ask::TraitFn("SolTypeValue", "stv_to_tokens"),
+            Ask::Free("own_bound"),
+        ],
+    );
+    assert_eq!(
+        got[0],
+        Got::Laid(vec![P0, Region::Static]),
+        "`held`: a container-bound projection whose trait has a lifetime is laid via ContainerRegions::param_bounds"
+    );
+    assert_eq!(
+        got[1],
+        Got::Laid(vec![P0, P0]),
+        "TWIN: alloy's `T::Token<'_>` under the container's `T: SolType` is laid"
+    );
+    assert_eq!(
+        got[2],
+        Got::Laid(vec![P0, P0]),
+        "TWIN: `U::Token` through the fn's own `U: Lt<'a>` takes `'a` (`x`'s slot, then the trait's)"
+    );
+    println!(
+        "front2_unlaid_classes: projection: held {:?}; stv_to_tokens and own_bound laid",
+        got[0]
+    );
 }
 
 /// `Self::Name` of a supertrait: in a trait, `Self::Name` is `<Self as Super>::Name`; its
@@ -209,8 +271,16 @@ pub trait SubLt: BaseLt<'static> { fn get_lt(&self) -> Self::A; }
 fn main() {}
 ";
     let got = heads(TEXT, &[Ask::TraitFn("SubLt", "get_lt"), Ask::TraitFn("Sub", "get")]);
-    assert_eq!(got[0], refused(NotLaidWhy::SelfSupertrait, SigPart::Output), "`get_lt`: `Self::A` of a supertrait with a lifetime");
-    assert_eq!(got[1], Got::Laid(vec![P0]), "TWIN: `Self::A` of a supertrait with no lifetime is laid (`&self`'s slot alone)");
+    assert_eq!(
+        got[0],
+        refused(NotLaidWhy::SelfSupertrait, SigPart::Output),
+        "`get_lt`: `Self::A` of a supertrait with a lifetime"
+    );
+    assert_eq!(
+        got[1],
+        Got::Laid(vec![P0]),
+        "TWIN: `Self::A` of a supertrait with no lifetime is laid (`&self`'s slot alone)"
+    );
     println!("front2_unlaid_classes: supertrait: get_lt {:?}; get laid", got[0]);
 }
 
@@ -242,8 +312,16 @@ fn main() {}
     let p1 = Region::Param(1);
     let got = heads(TEXT, &[Ask::Free("get"), Ask::Free("mixed"), Ask::Free("get_twin")]);
     assert_eq!(got[0], Got::Laid(vec![P0, P0]), "`get`: the trait's `'a`, then `Wrap<'a>`'s");
-    assert_eq!(got[1], Got::Laid(vec![p1, P0]), "`mixed`: the trait's `'b` first, then `Wrap<'a>`'s");
-    assert_eq!(got[2], Got::Laid(vec![P0, P0]), "TWIN: through a trait with no lifetime it is laid");
+    assert_eq!(
+        got[1],
+        Got::Laid(vec![p1, P0]),
+        "`mixed`: the trait's `'b` first, then `Wrap<'a>`'s"
+    );
+    assert_eq!(
+        got[2],
+        Got::Laid(vec![P0, P0]),
+        "TWIN: through a trait with no lifetime it is laid"
+    );
     println!("front2_unlaid_classes: qualified: get, mixed and get_twin laid");
 }
 
@@ -262,7 +340,11 @@ impl Tb for fn(&'static u8) { fn mb(&self) {} }
 fn main() {}
 ";
     let got = heads(TEXT, &[Ask::HeaderOf("ma"), Ask::HeaderOf("mb")]);
-    assert_eq!(got[0], refused(NotLaidWhy::BoundVariable, SigPart::Header), "`impl Ta for fn(&u8)`: a bound variable in the header");
+    assert_eq!(
+        got[0],
+        refused(NotLaidWhy::BoundVariable, SigPart::Header),
+        "`impl Ta for fn(&u8)`: a bound variable in the header"
+    );
     assert_eq!(got[1], Got::Laid(vec![Region::Static]), "TWIN: `fn(&'static u8)` is laid");
     println!("front2_unlaid_classes: header: ma's impl {:?}; mb's impl laid", got[0]);
 }
@@ -298,11 +380,29 @@ fn main() {}
 ";
     let p1 = Region::Param(1);
     let got = heads(TEXT, &[Ask::ImplFn("visit"), Ask::ImplFn("visit2"), Ask::ImplFn("sub")]);
-    assert_eq!(got[0], Got::Laid(vec![p1, P0, p1]), "`visit`: `self` [`'b`], then `Self::Value` [`'de` from the header, `'b` from `Self`]");
-    assert_eq!(got[1], Got::Laid(vec![P0]), "`visit2`: the header's elided trait lifetime, the impl's P0");
-    assert_eq!(got[2], refused(NotLaidWhy::SelfSupertrait, SigPart::Output), "NEGATIVE: `Self::Value` of the supertrait `Visitor<'a>` is not read from `Sub`'s header");
-    assert_eq!(class(Unlaid::NotLaid { why: NotLaidWhy::SelfSupertrait, part: SigPart::Output }), "NotLaid/SelfSupertrait/Output");
-    println!("front2_unlaid_classes: impl trait lifetimes: visit and visit2 laid; sub {:?}", got[2]);
+    assert_eq!(
+        got[0],
+        Got::Laid(vec![p1, P0, p1]),
+        "`visit`: `self` [`'b`], then `Self::Value` [`'de` from the header, `'b` from `Self`]"
+    );
+    assert_eq!(
+        got[1],
+        Got::Laid(vec![P0]),
+        "`visit2`: the header's elided trait lifetime, the impl's P0"
+    );
+    assert_eq!(
+        got[2],
+        refused(NotLaidWhy::SelfSupertrait, SigPart::Output),
+        "NEGATIVE: `Self::Value` of the supertrait `Visitor<'a>` is not read from `Sub`'s header"
+    );
+    assert_eq!(
+        class(Unlaid::NotLaid { why: NotLaidWhy::SelfSupertrait, part: SigPart::Output }),
+        "NotLaid/SelfSupertrait/Output"
+    );
+    println!(
+        "front2_unlaid_classes: impl trait lifetimes: visit and visit2 laid; sub {:?}",
+        got[2]
+    );
 }
 
 /// `Self::Name` of a trait WITH a lifetime outside a member fn's signature: in a member
@@ -335,12 +435,27 @@ impl<'de, 'b> Sub<'de> for V<'b> {
 fn main() {}
 ";
     let p1 = Region::Param(1);
-    let got = heads(TEXT, &[Ask::ImplConst("C"), Ask::ImplFn("w"), Ask::ImplConst("D"), Ask::ImplFn("sw")]);
+    let got = heads(
+        TEXT,
+        &[Ask::ImplConst("C"), Ask::ImplFn("w"), Ask::ImplConst("D"), Ask::ImplFn("sw")],
+    );
     println!("front2_unlaid_classes: Self::Name beyond the signature: {got:?}");
-    assert_eq!(got[0], Got::Laid(vec![P0, p1]), "`C`: `Option<Self::Value>`, [`'de` from the header, `'b` from `Self`]");
+    assert_eq!(
+        got[0],
+        Got::Laid(vec![P0, p1]),
+        "`C`: `Option<Self::Value>`, [`'de` from the header, `'b` from `Self`]"
+    );
     assert_eq!(got[1], Got::Laid(vec![p1]), "`w`: laid with its where clause's `Self::Value`");
-    assert!(matches!(got[2], Got::Refused(_)), "NEGATIVE: `D`'s `Self::Value` of the supertrait is not read from `Sub`'s header: {:?}", got[2]);
-    assert!(matches!(got[3], Got::Refused(_)), "NEGATIVE: `sw`'s clause's `Self::Value` of the supertrait: {:?}", got[3]);
+    assert!(
+        matches!(got[2], Got::Refused(_)),
+        "NEGATIVE: `D`'s `Self::Value` of the supertrait is not read from `Sub`'s header: {:?}",
+        got[2]
+    );
+    assert!(
+        matches!(got[3], Got::Refused(_)),
+        "NEGATIVE: `sw`'s clause's `Self::Value` of the supertrait: {:?}",
+        got[3]
+    );
 }
 
 /// `Self::Name` of a trait WITH a lifetime in the impl's OWN `type X = ..;` value and in its
@@ -402,13 +517,42 @@ impl<'de, 'b, T> Sub2<'de> for H<'b, T> where T: From<Self::Value> {
 fn main() {}
 ";
     let p1 = Region::Param(1);
-    let got = heads(TEXT, &[Ask::AssocOf("visit", "Out"), Ask::HeaderOf("held"), Ask::AssocOf("sub", "Out2"), Ask::HeaderOf("sub2"), Ask::HeaderOf("plain")]);
+    let got = heads(
+        TEXT,
+        &[
+            Ask::AssocOf("visit", "Out"),
+            Ask::HeaderOf("held"),
+            Ask::AssocOf("sub", "Out2"),
+            Ask::HeaderOf("sub2"),
+            Ask::HeaderOf("plain"),
+        ],
+    );
     println!("front2_unlaid_classes: Self::Name in an impl's value and header clause: {got:?}");
-    assert_eq!(got[4], Got::Laid(vec![]), "`Plain`'s impl: a trait with no lifetime, its header clause's `Self::Value` read through it");
-    assert_eq!(got[0], Got::Laid(vec![P0, p1]), "`Out`: `Option<Self::Value>`, [`'de` from the header, `'b` from `Self`]");
-    assert_eq!(got[1], Got::Laid(vec![p1]), "`Held`'s impl: laid with its where clause's `Self::Value`");
-    assert!(matches!(got[2], Got::Refused(_)), "NEGATIVE: `Out2`'s `Self::Value` of the supertrait is not read from `Sub`'s header: {:?}", got[2]);
-    assert!(matches!(got[3], Got::Refused(_)), "NEGATIVE: the header clause's `Self::Value` of the supertrait: {:?}", got[3]);
+    assert_eq!(
+        got[4],
+        Got::Laid(vec![]),
+        "`Plain`'s impl: a trait with no lifetime, its header clause's `Self::Value` read through it"
+    );
+    assert_eq!(
+        got[0],
+        Got::Laid(vec![P0, p1]),
+        "`Out`: `Option<Self::Value>`, [`'de` from the header, `'b` from `Self`]"
+    );
+    assert_eq!(
+        got[1],
+        Got::Laid(vec![p1]),
+        "`Held`'s impl: laid with its where clause's `Self::Value`"
+    );
+    assert!(
+        matches!(got[2], Got::Refused(_)),
+        "NEGATIVE: `Out2`'s `Self::Value` of the supertrait is not read from `Sub`'s header: {:?}",
+        got[2]
+    );
+    assert!(
+        matches!(got[3], Got::Refused(_)),
+        "NEGATIVE: the header clause's `Self::Value` of the supertrait: {:?}",
+        got[3]
+    );
 }
 
 /// The twin of [`self_name_in_a_trait_impls_header_clause_and_value_reads_the_impls_trait`],
@@ -434,7 +578,14 @@ fn main() {}
     let tc = toolchain();
     let files = [("/krate/src/main.rs".to_string(), TEXT.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "krate", dir: "/krate/", root: "/krate/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "krate",
+        dir: "/krate/",
+        root: "/krate/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -442,17 +593,27 @@ fn main() {}
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let impls: Vec<_> = names.items(0).map(|(k, _, _)| k).filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some())).collect();
+    let impls: Vec<_> = names
+        .items(0)
+        .map(|(k, _, _)| k)
+        .filter(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some()))
+        .collect();
     assert_eq!(impls.len(), 2, "the trait impl and the inherent impl");
     let (mut trait_impl, mut inherent) = (None, None);
     for &k in &impls {
         let text = names.item_text(k).map(|t| t.text).unwrap_or("");
-        let got = store.ensure(&names, &mut front.keys, Want::Impl(k)).map_err(|e| format!("{e:?}"));
+        let got =
+            store.ensure(&names, &mut front.keys, Want::Impl(k)).map_err(|e| format!("{e:?}"));
         if text.contains("Plain for") { trait_impl = Some(got) } else { inherent = Some(got) }
     }
     let trait_impl = trait_impl.must("the trait impl was asked");
     assert!(trait_impl.is_ok(), "the trait impl has a head: {trait_impl:?}");
     let inherent = inherent.must("the inherent impl was asked");
-    let Err(why) = inherent else { panic!("NEGATIVE: the inherent impl's `Self::Value` was read through a trait") };
-    assert!(why.contains("names no associated type of the impl"), "the refusal names the cause: {why}");
+    let Err(why) = inherent else {
+        panic!("NEGATIVE: the inherent impl's `Self::Value` was read through a trait")
+    };
+    assert!(
+        why.contains("names no associated type of the impl"),
+        "the refusal names the cause: {why}"
+    );
 }

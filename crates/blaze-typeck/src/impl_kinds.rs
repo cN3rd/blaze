@@ -36,15 +36,21 @@ pub(crate) fn impl_var_kinds(h: &ImplHeader<'_>) -> Result<Vec<VarKind>, CheckEr
     let check = |node: PTy, done: u32, pending: usize| -> Result<(), CheckError> {
         let steps = done.saturating_add(u32::try_from(pending).unwrap_or(u32::MAX));
         if steps > MAX_STEPS {
-            return Err(CheckError::Limit(Limit::ImplVarKindSteps { node, steps, limit: MAX_STEPS }));
+            return Err(CheckError::Limit(Limit::ImplVarKindSteps {
+                node,
+                steps,
+                limit: MAX_STEPS,
+            }));
         }
         Ok(())
     };
     check(h.self_ty, h.generics, 0)?;
     let mut kinds = Vec::new();
     let mut type_params = alloc::vec::Vec::new();
-    crate::error::resize(&mut kinds, h.generics as usize, VarKind::Ty).map_err(crate::error::table_alloc)?;
-    crate::error::resize(&mut type_params, h.generics as usize, false).map_err(crate::error::table_alloc)?;
+    crate::error::resize(&mut kinds, h.generics as usize, VarKind::Ty)
+        .map_err(crate::error::table_alloc)?;
+    crate::error::resize(&mut type_params, h.generics as usize, false)
+        .map_err(crate::error::table_alloc)?;
     let mut work = alloc::vec::Vec::new();
     let push = |work: &mut alloc::vec::Vec<PTy>, t| work.push(t);
     push(&mut work, h.self_ty);
@@ -71,7 +77,11 @@ pub(crate) fn impl_var_kinds(h: &ImplHeader<'_>) -> Result<Vec<VarKind>, CheckEr
         };
         steps += 1;
         if steps > MAX_STEPS {
-            return Err(CheckError::Limit(Limit::ImplVarKindSteps { node: t, steps, limit: MAX_STEPS }));
+            return Err(CheckError::Limit(Limit::ImplVarKindSteps {
+                node: t,
+                steps,
+                limit: MAX_STEPS,
+            }));
         }
         let extend = |work: &mut alloc::vec::Vec<PTy>, args: &[PTy]| -> Result<(), CheckError> {
             check(t, steps, work.len().saturating_add(args.len()))?;
@@ -102,7 +112,11 @@ pub(crate) fn impl_var_kinds(h: &ImplHeader<'_>) -> Result<Vec<VarKind>, CheckEr
             | PNode::Alias { args: l, .. }
             | PNode::Closure { args: l, .. }
             | PNode::Coroutine { args: l, .. } => extend(&mut work, h.types.list(l)?)?,
-            PNode::Ref(_, p) | PNode::OutRef(p) | PNode::Ptr(_, p) | PNode::Slice(p) | PNode::ConstValue { ty: p, .. } => push(&mut work, p),
+            PNode::Ref(_, p)
+            | PNode::OutRef(p)
+            | PNode::Ptr(_, p)
+            | PNode::Slice(p)
+            | PNode::ConstValue { ty: p, .. } => push(&mut work, p),
             PNode::Array(e, n) => {
                 push(&mut work, e);
                 push(&mut work, n);

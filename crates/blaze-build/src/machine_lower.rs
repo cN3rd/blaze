@@ -1,20 +1,19 @@
 //! The one-shot .do ABI over the same checked AIR as a regular body.
 
-
 use crate::abi::air_column_start;
 use crate::lower_lir::{CoroutinePlan, DoMachineAbi};
+use alloc::vec::Vec as CapVec;
+#[cfg(test)]
+use alloc::vec::Vec;
+use blaze_lir::coroutine_machine::MachineShape;
 use blaze_typeck::typed_body::{
     AirBodyBuilder, AirTy, Block, BlockDecl, BlockKind, Callee, Local, LocalDecl, LocalKind,
     Operand, Place, PlaceId, PortableTy, Proj, Range, Span, Statement, StmtKind, Unwind, Value,
 };
-use blaze_lir::coroutine_machine::MachineShape;
-use alloc::vec::Vec as CapVec;
-#[cfg(test)]
-use alloc::vec::Vec;
 use blaze_typeck::{BodyView, Checked, FnSig, Mutbl, PNode, PTy};
 
-use crate::body_lower::{DirectAirLowering, LowerEntry, lower_checked_direct};
 use crate::body_layout::build_pre_split_machine;
+use crate::body_lower::{DirectAirLowering, LowerEntry, lower_checked_direct};
 use crate::layout::{LayoutCx, Layouts};
 use crate::vtable::{PolyWitnessBound, Shape};
 use crate::{Abi, Adts, AirCoroutine, BuildError, Instance, Subst};
@@ -28,11 +27,9 @@ pub fn build_do_machine_body(
     adts: &dyn Adts,
     grace_max_steps: u32,
 ) -> Result<(blaze_lir::Func, MachineShape), BuildError> {
-
     let exec = crate::exec_body(body, checked)?;
-    let air = lower_checked_direct(
-        &exec, sig, subst, adts, LowerEntry::Owned { source_entry: true },
-    )?;
+    let air =
+        lower_checked_direct(&exec, sig, subst, adts, LowerEntry::Owned { source_entry: true })?;
     let mut air = air;
     {
         let coroutine = prepare(&mut air, subst, adts, grace_max_steps)?;
@@ -40,9 +37,7 @@ pub fn build_do_machine_body(
     }
 }
 
-fn abi_type(
-    air: &mut DirectAirLowering, ground: PTy, ty: PortableTy
-) -> AirTy {
+fn abi_type(air: &mut DirectAirLowering, ground: PTy, ty: PortableTy) -> AirTy {
     if let Some(id) = air.air_types.get(ground) {
         return id;
     }
@@ -57,10 +52,10 @@ pub(crate) fn prepare(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
     grace_max_steps: u32,
-) -> Result<AirCoroutine, BuildError>
-{
+) -> Result<AirCoroutine, BuildError> {
     let view = air.view();
-    let invalid_entry = || BuildError::Malformed { what: "a .do machine without a valid AIR entry" };
+    let invalid_entry =
+        || BuildError::Malformed { what: "a .do machine without a valid AIR entry" };
     if matches!(view.stmt_order, Some(order) if order.len() != view.statements.len()) {
         return Err(BuildError::Malformed { what: "an AIR statement order with the wrong length" });
     }
@@ -95,13 +90,11 @@ pub(crate) fn prepare(
     air_column_start(view.tys.list_words().len(), args.len())?;
     let list = subst.ground.intern_list(&arg_types).map_err(BuildError::Erasure)?;
     let tuple = subst.ground.intern(PNode::Tuple(list)).map_err(BuildError::Erasure)?;
-    let state_ptr = subst.ground.intern(PNode::Ptr(Mutbl::Mut, tuple)).map_err(BuildError::Erasure)?;
+    let state_ptr =
+        subst.ground.intern(PNode::Ptr(Mutbl::Mut, tuple)).map_err(BuildError::Erasure)?;
     let mut layouts = Layouts::with_target_layout_in(adts.target_layout());
     let layout = layouts
-        .of(
-            tuple,
-            &mut LayoutCx { ground: subst.ground, facts: adts.facts() },
-        )
+        .of(tuple, &mut LayoutCx { ground: subst.ground, facts: adts.facts() })
         .map_err(crate::shims::layout_error)?;
     let layout = layouts.get(layout);
     let prefix_size = u32::try_from(layout.size).map_err(|_| BuildError::UnsupportedSig {
@@ -131,11 +124,10 @@ pub(crate) fn prepare(
     );
     for (index, &ty) in (0..count).zip(args.iter()) {
         let local = Local(index + 4);
-        let dest = roots
-            .get(local.index())
-            .copied()
-            .flatten()
-            .ok_or(BuildError::Malformed { what: "a .do argument without an AIR root place" })?;
+        let dest =
+            roots.get(local.index()).copied().flatten().ok_or(BuildError::Malformed {
+                what: "a .do argument without an AIR root place",
+            })?;
         let source = push_place(
             body,
             Place {
@@ -164,9 +156,11 @@ pub(crate) fn prepare(
             order.extend(0..start);
             drop(core::mem::replace(&mut air.stmt_order, Some(order)));
         }
-        let shift = |pos: u32| pos.checked_add(count).ok_or(BuildError::Malformed {
-            what: "a .do machine statement position exceeds the AIR column index range",
-        });
+        let shift = |pos: u32| {
+            pos.checked_add(count).ok_or(BuildError::Malformed {
+                what: "a .do machine statement position exceeds the AIR column index range",
+            })
+        };
         let (entry, rest) = body.blocks.split_first_mut().ok_or_else(invalid_entry)?;
         entry.stmts.end = shift(entry.stmts.end)?;
         for block in rest {
@@ -183,7 +177,8 @@ pub(crate) fn prepare(
     if !args.is_empty() {
         let next = Block(unresumed.0 + 1);
         append(
-            body, &mut air.stmt_order,
+            body,
+            &mut air.stmt_order,
             StmtKind::DropPlace { place: prefix, next, unwind: Unwind::Terminate },
             span,
         );
@@ -195,8 +190,11 @@ pub(crate) fn prepare(
     air.facts.has_suspend = true;
     air.facts.first_suspend_span.get_or_insert(span);
     let grace_max_steps = if grace_max_steps == 0 {
-        let suspends = body.statements.iter()
-            .filter(|row| matches!(row.kind, StmtKind::Suspend { .. })).count();
+        let suspends = body
+            .statements
+            .iter()
+            .filter(|row| matches!(row.kind, StmtKind::Suspend { .. }))
+            .count();
         air_column_start(suspends, 0)?
     } else {
         grace_max_steps
@@ -220,10 +218,12 @@ pub(crate) fn prepare(
 
 // New parameter roots occupy consecutive place IDs starting at the returned ID.
 fn insert_params(
-    body: &mut AirBodyBuilder, roots: &mut CapVec<Option<PlaceId>>,
-    first: u32, count: u32, pointer: AirTy
-) -> Result<PlaceId, BuildError>
-{
+    body: &mut AirBodyBuilder,
+    roots: &mut CapVec<Option<PlaceId>>,
+    first: u32,
+    count: u32,
+    pointer: AirTy,
+) -> Result<PlaceId, BuildError> {
     let invalid = || BuildError::Malformed { what: "inconsistent AIR parameter and root columns" };
     let extra = usize::try_from(count).map_err(|_| invalid())?;
     let locals = air_column_start(body.locals.len(), extra)?;
@@ -240,7 +240,9 @@ fn insert_params(
     for row in body.locals.iter_mut() {
         row.kind = match row.kind {
             LocalKind::DropFlag(local) => LocalKind::DropFlag(remap(local)?),
-            LocalKind::Return | LocalKind::Param(_) | LocalKind::Var(_) | LocalKind::Temp(_) => row.kind,
+            LocalKind::Return | LocalKind::Param(_) | LocalKind::Var(_) | LocalKind::Temp(_) => {
+                row.kind
+            }
         };
         if let Some(context) = &mut row.drop_context {
             context.binding = remap(context.binding)?;
@@ -259,21 +261,40 @@ fn insert_params(
             | StmtKind::StorageDead(ctx) => {
                 *ctx = remap(*ctx)?;
             }
-            StmtKind::Nop | StmtKind::Assign { .. } | StmtKind::BorrowPlace { .. }
-            | StmtKind::TwoPhaseActivate(_) | StmtKind::LoadPlace { .. }
-            | StmtKind::StorePlace { .. } | StmtKind::MovePlace { .. } | StmtKind::DropPlace { .. }
-            | StmtKind::CallPoly { .. } | StmtKind::MakeClosure { .. } | StmtKind::Suspend { .. }
-            | StmtKind::SwitchInt { .. } | StmtKind::Goto(_) | StmtKind::Return | StmtKind::Resume
-            | StmtKind::Unreachable | StmtKind::InlineAsm { .. } | StmtKind::Intrinsic { .. }
-            | StmtKind::Assert { .. } | StmtKind::Assume(_) | StmtKind::RefineCheck { .. }
-            | StmtKind::SetDiscriminant { .. } | StmtKind::Cancelled | StmtKind::Terminate
-            | StmtKind::FakeRead(_) | StmtKind::Deinit(_) | StmtKind::Defer(_)
+            StmtKind::Nop
+            | StmtKind::Assign { .. }
+            | StmtKind::BorrowPlace { .. }
+            | StmtKind::TwoPhaseActivate(_)
+            | StmtKind::LoadPlace { .. }
+            | StmtKind::StorePlace { .. }
+            | StmtKind::MovePlace { .. }
+            | StmtKind::DropPlace { .. }
+            | StmtKind::CallPoly { .. }
+            | StmtKind::MakeClosure { .. }
+            | StmtKind::Suspend { .. }
+            | StmtKind::SwitchInt { .. }
+            | StmtKind::Goto(_)
+            | StmtKind::Return
+            | StmtKind::Resume
+            | StmtKind::Unreachable
+            | StmtKind::InlineAsm { .. }
+            | StmtKind::Intrinsic { .. }
+            | StmtKind::Assert { .. }
+            | StmtKind::Assume(_)
+            | StmtKind::RefineCheck { .. }
+            | StmtKind::SetDiscriminant { .. }
+            | StmtKind::Cancelled
+            | StmtKind::Terminate
+            | StmtKind::FakeRead(_)
+            | StmtKind::Deinit(_)
+            | StmtKind::Defer(_)
             | StmtKind::TailCall { .. } => {}
         }
     }
     for index in first..first + count {
         let root = push_place(
-            body, Place { local: Local(index), parent: None, projection: None, ty: pointer },
+            body,
+            Place { local: Local(index), parent: None, projection: None, ty: pointer },
         );
         let position = usize::try_from(index).map_err(|_| invalid())?;
         roots.insert(position, Some(root));
@@ -314,14 +335,15 @@ pub(crate) fn add_witness_params(
     let empty = subst.ground.intern_list(&[]).map_err(BuildError::Erasure)?;
     let unit = subst.ground.intern(PNode::Tuple(empty)).map_err(BuildError::Erasure)?;
     let ptr = subst.ground.intern(PNode::Ptr(Mutbl::Not, unit)).map_err(BuildError::Erasure)?;
-    { 
+    {
         air_column_start(air.builder.tys.view().len(), 2)?;
         let unit = abi_type(air, unit, PortableTy::Unit);
         let pointer = abi_type(air, ptr, PortableTy::RawConst(unit));
         let body = &mut air.builder;
-        let params = body.locals.get(1..).ok_or(BuildError::Malformed {
-            what: "an AIR witness body without a return local",
-        })?
+        let params = body
+            .locals
+            .get(1..)
+            .ok_or(BuildError::Malformed { what: "an AIR witness body without a return local" })?
             .iter()
             .take_while(|row| matches!(row.kind, LocalKind::Param(_)))
             .count();
@@ -376,9 +398,7 @@ fn witness_slot(
 ) -> Result<(usize, u32), BuildError> {
     let invalid = |what| BuildError::Malformed { what };
     let ground = subst.ground.view();
-    let args = ground
-        .list(instance.args)
-        .map_err(BuildError::Erasure)?;
+    let args = ground.list(instance.args).map_err(BuildError::Erasure)?;
     let mut matched = None;
     for (table, bound) in bounds.iter().enumerate() {
         let param = usize::try_from(bound.param_index)
@@ -392,9 +412,7 @@ fn witness_slot(
         if !principal.methods.iter().any(|method| method.item == instance.item) {
             continue;
         }
-        let bound_args = ground
-            .list(bound.args)
-            .map_err(BuildError::Erasure)?;
+        let bound_args = ground.list(bound.args).map_err(BuildError::Erasure)?;
         if args.get(1..) != Some(bound_args) {
             continue;
         }
@@ -413,18 +431,14 @@ fn witness_slot(
     })
 }
 
-fn push_place(body: &mut AirBodyBuilder, place: Place) -> PlaceId
-{
+fn push_place(body: &mut AirBodyBuilder, place: Place) -> PlaceId {
     // The caller reserves the full column range with air_column_start before pushing.
     let id = PlaceId(u32::try_from(body.places.len()).unwrap_or(u32::MAX));
     body.places.push(place);
     id
 }
 
-fn append(
-    body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span
-)
-{
+fn append(body: &mut AirBodyBuilder, order: &mut Option<CapVec<u32>>, kind: StmtKind, span: Span) {
     // prepare checks the entire statement range, including both trailing blocks.
     let start = u32::try_from(body.statements.len()).unwrap_or(u32::MAX);
     if let Some(order) = order {
@@ -440,16 +454,16 @@ fn append(
 #[cfg(test)]
 mod tests {
     use super::{
-        AirBodyBuilder, AirTy, BlockDecl, BlockKind, BuildError, Callee, CapVec,
-        DirectAirLowering, Instance, Local, LocalKind, Mutbl, Operand,
-        Place, PlaceId, PolyWitnessBound, PortableTy, Range, Span, Statement, StmtKind, Subst,
-        Vec, add_witness_params, append, prepare, push_place,
+        AirBodyBuilder, AirTy, BlockDecl, BlockKind, BuildError, Callee, CapVec, DirectAirLowering,
+        Instance, Local, LocalKind, Mutbl, Operand, Place, PlaceId, PolyWitnessBound, PortableTy,
+        Range, Span, Statement, StmtKind, Subst, Vec, add_witness_params, append, prepare,
+        push_place,
     };
+    use crate::Abi;
     use crate::test_fixtures::Fixture;
     use crate::vtable::{MethodDispatch, ObjectMethod, ObjectTrait};
-    use crate::Abi;
-    use blaze_typeck::typed_body::{Block, CalleeId, ItemId, LocalDecl, Unwind};
     use blaze_ids::ContentId;
+    use blaze_typeck::typed_body::{Block, CalleeId, ItemId, LocalDecl, Unwind};
     use blaze_typeck::{ItemKey, List, PNode, PTy, PTys, PortableTys, ResolveError};
 
     struct Witness {
@@ -461,17 +475,23 @@ mod tests {
     fn witness(trait_key: ItemKey, item: ItemKey, item_tracked: Option<bool>) -> Fixture<Witness> {
         Fixture::<Witness> {
             abi: |f, item| (item == f.data.method.item).then_some(Abi::Rust),
-            object_trait: |f, trait_| (trait_ == f.data.trait_key).then_some(ObjectTrait {
-                supers: &[],
-                tys: PTys::EMPTY,
-                methods: core::slice::from_ref(&f.data.method),
-                shape: ContentId([0; 32]),
-            }),
-            track_caller: |f, instance, _| Err(BuildError::Select(ResolveError::NoImpl {
-                trait_: f.data.trait_key,
-                item: instance.item,
-            })),
-            item_track_caller: |f, item| (item == f.data.method.item).then_some(f.data.item_tracked).flatten(),
+            object_trait: |f, trait_| {
+                (trait_ == f.data.trait_key).then_some(ObjectTrait {
+                    supers: &[],
+                    tys: PTys::EMPTY,
+                    methods: core::slice::from_ref(&f.data.method),
+                    shape: ContentId([0; 32]),
+                })
+            },
+            track_caller: |f, instance, _| {
+                Err(BuildError::Select(ResolveError::NoImpl {
+                    trait_: f.data.trait_key,
+                    item: instance.item,
+                }))
+            },
+            item_track_caller: |f, item| {
+                (item == f.data.method.item).then_some(f.data.item_tracked).flatten()
+            },
             ..Fixture::missing(Witness {
                 trait_key,
                 method: ObjectMethod { item, dispatch: MethodDispatch::Direct },
@@ -480,28 +500,29 @@ mod tests {
         }
     }
 
-    fn test_air(
-        unit: PTy, param: PTy, ty: PortableTy
-    ) -> DirectAirLowering {
-
+    fn test_air(unit: PTy, param: PTy, ty: PortableTy) -> DirectAirLowering {
         let mut body = AirBodyBuilder::new(blaze_typeck::typed_body::PortableTys::new());
         let mut root_places = CapVec::new();
         let mut ground_types = Vec::new();
         let mut air_types = crate::instance::PtyMap::new();
-        for (ground, portable, kind) in [
-            (unit, PortableTy::Unit, LocalKind::Return),
-            (param, ty, LocalKind::Param(0)),
-        ] {
+        for (ground, portable, kind) in
+            [(unit, PortableTy::Unit, LocalKind::Return), (param, ty, LocalKind::Param(0))]
+        {
             let ty = body.tys.push(portable);
             let Ok(index) = u32::try_from(body.locals.len()) else {
                 panic!("local index exceeds u32");
             };
             let local = Local(index);
             body.locals.push(LocalDecl {
-                ty, kind, mutable: false, drop_context: None, region_alloc: false,
+                ty,
+                kind,
+                mutable: false,
+                drop_context: None,
+                region_alloc: false,
             });
             root_places.push(Some(push_place(
-                &mut body, Place { local, parent: None, projection: None, ty },
+                &mut body,
+                Place { local, parent: None, projection: None, ty },
             )));
             ground_types.push(ground);
             air_types.set(ground, ty);
@@ -545,7 +566,8 @@ mod tests {
             body.callees.push(Callee::Method { item: ItemId(0), args: Range { start: 0, end: 0 } });
             body.operands.push(Operand::Copy(PlaceId(1)));
             append(
-                body, &mut air.stmt_order,
+                body,
+                &mut air.stmt_order,
                 StmtKind::CallPoly {
                     callee: callee_id,
                     witness_args: Range { start: 0, end: 0 },
@@ -559,7 +581,8 @@ mod tests {
             );
             append(body, &mut air.stmt_order, StmtKind::Return, Span::default());
         }
-        air.callees.push(crate::CalleeTarget::Direct(Instance { item: method_key, args: instance_args }));
+        air.callees
+            .push(crate::CalleeTarget::Direct(Instance { item: method_key, args: instance_args }));
         air
     }
 
@@ -596,8 +619,10 @@ mod tests {
                 span,
             });
             body.statements.push(Statement { kind: StmtKind::Goto(Block(1)), span });
-            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } });
-            body.blocks.push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } });
+            body.blocks
+                .push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 0, end: 3 } });
+            body.blocks
+                .push(BlockDecl { kind: BlockKind::Normal, stmts: Range { start: 3, end: 4 } });
             if let Err(err) = prepare(&mut air, &mut subst, &adts, 0) {
                 panic!("machine preparation failed: {err:?}");
             }
@@ -610,10 +635,15 @@ mod tests {
         assert_eq!(view.stmt_order, Some(&[4, 2, 0, 3, 1, 5, 6][..]));
         assert_eq!(view.blocks[1].stmts, Range { start: 4, end: 5 });
         assert!(matches!(view.statement_at(2).kind, StmtKind::StorageDead(Local(4))));
-        assert!(matches!(view.statement_at(5).kind, StmtKind::DropPlace { next: Block(3), unwind: Unwind::Terminate, .. }));
+        assert!(matches!(
+            view.statement_at(5).kind,
+            StmtKind::DropPlace { next: Block(3), unwind: Unwind::Terminate, .. }
+        ));
         assert!(matches!(view.statement_at(6).kind, StmtKind::Cancelled));
         assert_eq!(view.statement_at(0).span, span);
-        assert!(matches!(view.statement_at(0).kind, StmtKind::Assign { dest, .. } if dest == place));
+        assert!(
+            matches!(view.statement_at(0).kind, StmtKind::Assign { dest, .. } if dest == place)
+        );
         assert_eq!(view.loans[0].statement, 1);
         assert_eq!(view.subsets[0].statement, 1);
         assert_eq!(air.facts.root_places[4], Some(place));
@@ -644,10 +674,11 @@ mod tests {
             Ok(ty) => ty,
             Err(err) => panic!("unit: {err:?}"),
         };
-        let erased = match ground.intern(PNode::Foreign(crate::synthetic_item::OPAQUE_THIN_FOREIGN_KEY)) {
-            Ok(ty) => ty,
-            Err(err) => panic!("erased: {err:?}"),
-        };
+        let erased =
+            match ground.intern(PNode::Foreign(crate::synthetic_item::OPAQUE_THIN_FOREIGN_KEY)) {
+                Ok(ty) => ty,
+                Err(err) => panic!("erased: {err:?}"),
+            };
         let receiver = match ground.intern(PNode::Ptr(Mutbl::Mut, unit)) {
             Ok(ty) => ty,
             Err(err) => panic!("receiver: {err:?}"),
@@ -672,7 +703,9 @@ mod tests {
         let mut lowered = air;
         crate::lowering_counts::reset();
         if let Err(err) = add_witness_params(&mut lowered, &bounds, &mut subst, &adts) {
-            panic!("witness method lowering must not invoke trait solver on erased receiver: {err:?}");
+            panic!(
+                "witness method lowering must not invoke trait solver on erased receiver: {err:?}"
+            );
         }
         assert_eq!(lowered.using_caps.witness_count(), 1);
         assert_eq!(lowered.callees[0], crate::CalleeTarget::WitnessSlot { table: 0, slot: 0 });
@@ -685,8 +718,10 @@ mod tests {
             Ok(stage) => stage,
             Err(err) => panic!("invalid direct stage: {err:?}"),
         };
-        assert!(matches!(stage.body.view().callees[0],
-            Callee::WitnessMethod { method: 0, witness: Operand::Copy(PlaceId(2)) }));
+        assert!(matches!(
+            stage.body.view().callees[0],
+            Callee::WitnessMethod { method: 0, witness: Operand::Copy(PlaceId(2)) }
+        ));
         let direct = match stage.build(&mut subst, &adts, None, None, None) {
             Ok(direct) => direct,
             Err(err) => panic!("direct build failed: {err:?}"),
@@ -708,7 +743,8 @@ mod tests {
         assert_eq!(view, reference.lir.view());
         assert_eq!(direct.lir.stats().shared_witness_calls, 1);
         assert_eq!(view.params(blaze_lir::Block(0)).len(), 2);
-        let Some(call) = (0..view.len()).find(|&i| view.op(i) == blaze_lir::Op::CallIndirect) else {
+        let Some(call) = (0..view.len()).find(|&i| view.op(i) == blaze_lir::Op::CallIndirect)
+        else {
             panic!("missing indirect call");
         };
         let mut args = view.operands(call);

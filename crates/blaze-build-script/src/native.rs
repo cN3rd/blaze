@@ -12,7 +12,6 @@
 
 use blaze_unit_graph::{UnitGraph, UnitId};
 
-
 /// The crates that make a build script start a compiler or load libclang: `cc` (a C or C++
 /// compiler and `ar`), `cmake` (cmake, then the compiler), `bindgen` and `clang-sys` (libclang
 /// in the script's own process), `pkg-config` (the pkg-config program, which only native

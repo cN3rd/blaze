@@ -57,15 +57,22 @@ mod tests {
         let (id, down) = Down::decode(item).expect("ThreadLocals decodes");
         assert_eq!((id, down), (4, told));
         for cut in 0..item.len() {
-            assert!(Down::decode(&item[..cut]).is_err(), "a ThreadLocals cut to {cut} bytes was read");
+            assert!(
+                Down::decode(&item[..cut]).is_err(),
+                "a ThreadLocals cut to {cut} bytes was read"
+            );
         }
 
         // The first key misspelt (`endes`, the same length): refused at that key.
         let mut bad = item.to_vec();
-        let at = bad.windows(5).position(|w| w == b"ender").expect("the frame holds the key `ender`");
+        let at =
+            bad.windows(5).position(|w| w == b"ender").expect("the frame holds the key `ender`");
         bad[at + 4] = b's';
         let read = Down::decode(&bad);
-        assert!(matches!(read, Err(WireError::Key { want: "ender", .. })), "a misspelt key was not refused at that key: {read:?}");
+        assert!(
+            matches!(read, Err(WireError::Key { want: "ender", .. })),
+            "a misspelt key was not refused at that key: {read:?}"
+        );
         println!("run wire: ThreadLocals round-trips; every cut and a misspelt key refused");
     }
 }

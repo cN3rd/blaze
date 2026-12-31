@@ -71,13 +71,34 @@ fn world() -> World {
     let string_k = fx.strukt("String", 0, &[]);
     let string_t = fx.adt(string_k, &[]);
     let r_string = fx.r(Mutbl::Not, string_t);
-    fx.imp("impl Deref for String", 0, string_t, Some((deref, &[])), &[("Target", str_)], Default::default());
-    fx.imp("impl Borrow<str> for String", 0, string_t, Some((borrow, &[str_])), &[], Default::default());
+    fx.imp(
+        "impl Deref for String",
+        0,
+        string_t,
+        Some((deref, &[])),
+        &[("Target", str_)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Borrow<str> for String",
+        0,
+        string_t,
+        Some((borrow, &[str_])),
+        &[],
+        Default::default(),
+    );
 
     // `Box<T>`: `Deref<Target = T>`.
     let box_k = fx.strukt("Box", 1, &[]);
     let box_p0 = fx.adt(box_k, &[p0]);
-    fx.imp("impl<T> Deref for Box<T>", 1, box_p0, Some((deref, &[])), &[("Target", p0)], Default::default());
+    fx.imp(
+        "impl<T> Deref for Box<T>",
+        1,
+        box_p0,
+        Some((deref, &[])),
+        &[("Target", p0)],
+        Default::default(),
+    );
 
     // `Map<K, V>`: `impl<K: Borrow<Q>, V, Q> Index<&Q> for Map<K, V> { type Output = V; }`
     let map_k = fx.strukt("Map", 2, &[]);
@@ -118,14 +139,28 @@ fn world() -> World {
     // `StrMap`: `impl Index<&str> for StrMap { type Output = u32; }`.
     let strmap_k = fx.strukt("StrMap", 0, &[]);
     let strmap_t = fx.adt(strmap_k, &[]);
-    fx.imp("impl Index<&str> for StrMap", 0, strmap_t, Some((index, &[r_str])), &[("Output", u32_)], Default::default());
+    fx.imp(
+        "impl Index<&str> for StrMap",
+        0,
+        strmap_t,
+        Some((index, &[r_str])),
+        &[("Output", u32_)],
+        Default::default(),
+    );
 
     // `SliceMap`: `impl Index<&[u8]> for SliceMap { type Output = u32; }`.
     let slice_u8 = fx.ty(PNode::Slice(u8_));
     let r_slice_u8 = fx.r(Mutbl::Not, slice_u8);
     let slicemap_k = fx.strukt("SliceMap", 0, &[]);
     let slicemap_t = fx.adt(slicemap_k, &[]);
-    fx.imp("impl Index<&[u8]> for SliceMap", 0, slicemap_t, Some((index, &[r_slice_u8])), &[("Output", u32_)], Default::default());
+    fx.imp(
+        "impl Index<&[u8]> for SliceMap",
+        0,
+        slicemap_t,
+        Some((index, &[r_slice_u8])),
+        &[("Output", u32_)],
+        Default::default(),
+    );
 
     // Receiver-step priority (rustc `place_op.rs`):
     // - `Outer`: `Deref<Target = Inner>` + `Index<&str, Output = u8>` (`Inner: Index<&String, Output = u16>`)
@@ -139,20 +174,76 @@ fn world() -> World {
     let outer_no_idx_t = fx.adt(outer_no_idx_k, &[]);
     let outer_incompat_k = fx.strukt("OuterIncompatIndex", 0, &[]);
     let outer_incompat_t = fx.adt(outer_incompat_k, &[]);
-    fx.imp("impl Deref for Outer", 0, outer_t, Some((deref, &[])), &[("Target", inner_t)], Default::default());
-    fx.imp("impl Index<&str> for Outer", 0, outer_t, Some((index, &[r_str])), &[("Output", u8_)], Default::default());
-    fx.imp("impl Deref for OuterWithoutIndex", 0, outer_no_idx_t, Some((deref, &[])), &[("Target", inner_t)], Default::default());
-    fx.imp("impl Deref for OuterIncompatIndex", 0, outer_incompat_t, Some((deref, &[])), &[("Target", inner_t)], Default::default());
-    fx.imp("impl Index<usize> for OuterIncompatIndex", 0, outer_incompat_t, Some((index, &[usize_])), &[("Output", u8_)], Default::default());
-    fx.imp("impl Index<&String> for Inner", 0, inner_t, Some((index, &[r_string])), &[("Output", u16_)], Default::default());
+    fx.imp(
+        "impl Deref for Outer",
+        0,
+        outer_t,
+        Some((deref, &[])),
+        &[("Target", inner_t)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Index<&str> for Outer",
+        0,
+        outer_t,
+        Some((index, &[r_str])),
+        &[("Output", u8_)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Deref for OuterWithoutIndex",
+        0,
+        outer_no_idx_t,
+        Some((deref, &[])),
+        &[("Target", inner_t)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Deref for OuterIncompatIndex",
+        0,
+        outer_incompat_t,
+        Some((deref, &[])),
+        &[("Target", inner_t)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Index<usize> for OuterIncompatIndex",
+        0,
+        outer_incompat_t,
+        Some((index, &[usize_])),
+        &[("Output", u8_)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl Index<&String> for Inner",
+        0,
+        inner_t,
+        Some((index, &[r_string])),
+        &[("Output", u16_)],
+        Default::default(),
+    );
 
     // `Vec<T>` and `[T]` with multiple `Index` impls (`usize` and `Range`) via `SliceIndex`.
     let range_k = fx.strukt("Range", 0, &[]);
     let range_t = fx.adt(range_k, &[]);
     let slice_index = fx.tr("SliceIndex", 2, Default::default(), &["Output"]);
     let slice_p0 = fx.ty(PNode::Slice(p0));
-    fx.imp("impl<T> SliceIndex<[T]> for usize", 1, usize_, Some((slice_index, &[slice_p0])), &[("Output", p0)], Default::default());
-    fx.imp("impl<T> SliceIndex<[T]> for Range", 1, range_t, Some((slice_index, &[slice_p0])), &[("Output", slice_p0)], Default::default());
+    fx.imp(
+        "impl<T> SliceIndex<[T]> for usize",
+        1,
+        usize_,
+        Some((slice_index, &[slice_p0])),
+        &[("Output", p0)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl<T> SliceIndex<[T]> for Range",
+        1,
+        range_t,
+        Some((slice_index, &[slice_p0])),
+        &[("Output", slice_p0)],
+        Default::default(),
+    );
     let vec_k = fx.strukt("Vec", 1, &[]);
     let vec_p0 = fx.adt(vec_k, &[p0]);
     let i_si_slice = fx.bound(slice_index, &[p1, slice_p0]);
@@ -199,23 +290,47 @@ fn world() -> World {
     let r_p0 = fx.r(Mutbl::Not, p0);
 
     let f_map_rr = fx.func("f_map_rr", 0, &[map_pair_u32, rr_key], u32_, Default::default());
-    let f_ref_map_rr = fx.func("f_ref_map_rr", 0, &[r_map_pair_u32, rr_key], u32_, Default::default());
+    let f_ref_map_rr =
+        fx.func("f_ref_map_rr", 0, &[r_map_pair_u32, rr_key], u32_, Default::default());
     let f_map_box = fx.func("f_map_box", 0, &[map_pair_u32, r_box_key], u32_, Default::default());
-    let f_map_mut_ref = fx.func("f_map_mut_ref", 0, &[map_pair_u32, mut_key], u32_, Default::default());
-    let f_strmap_string = fx.func("f_strmap_string", 0, &[strmap_t, r_string], u32_, Default::default());
-    let f_strmap_rr_str = fx.func("f_strmap_rr_str", 0, &[strmap_t, rr_str], u32_, Default::default());
-    let f_slicemap_arr = fx.func("f_slicemap_arr", 0, &[slicemap_t, r_arr_u8_4], u32_, Default::default());
-    let f_mutmap_assign = fx.func("f_mutmap_assign", 0, &[m_mutmap, rr_key], unit, Default::default());
+    let f_map_mut_ref =
+        fx.func("f_map_mut_ref", 0, &[map_pair_u32, mut_key], u32_, Default::default());
+    let f_strmap_string =
+        fx.func("f_strmap_string", 0, &[strmap_t, r_string], u32_, Default::default());
+    let f_strmap_rr_str =
+        fx.func("f_strmap_rr_str", 0, &[strmap_t, rr_str], u32_, Default::default());
+    let f_slicemap_arr =
+        fx.func("f_slicemap_arr", 0, &[slicemap_t, r_arr_u8_4], u32_, Default::default());
+    let f_mutmap_assign =
+        fx.func("f_mutmap_assign", 0, &[m_mutmap, rr_key], unit, Default::default());
     let m_idx_bound = fx.bound(index, &[p0, r_u32]);
     let m_idx_out = fx.proj(index, &[p0, r_u32], "Output", u8_);
-    let f_generic_param = fx.func("f_generic_param", 1, &[r_p0, rr_u32], u8_, [m_idx_bound, m_idx_out].into());
-    let f_outer_coerced = fx.func("f_outer_coerced", 0, &[outer_t, r_string], u8_, Default::default());
-    let f_outer_without_index = fx.func("f_outer_without_index", 0, &[outer_no_idx_t, r_string], u16_, Default::default());
-    let f_outer_incompat_index = fx.func("f_outer_incompat_index", 0, &[outer_incompat_t, r_string], u16_, Default::default());
-    let f_neg_vec_ref_usize = fx.func("f_neg_vec_ref_usize", 0, &[vec_u32, r_usize], u32_, Default::default());
-    let f_neg_arr_ref_usize = fx.func("f_neg_arr_ref_usize", 0, &[arr_u32_4, r_usize], u32_, Default::default());
-    let f_neg_map_wrong_key = fx.func("f_neg_map_wrong_key", 0, &[map_pair_u32, r_u32], u32_, Default::default());
-    let f_neg_string_map_wrong_key = fx.func("f_neg_string_map_wrong_key", 0, &[map_string_u32, r_u32], u32_, Default::default());
+    let f_generic_param =
+        fx.func("f_generic_param", 1, &[r_p0, rr_u32], u8_, [m_idx_bound, m_idx_out].into());
+    let f_outer_coerced =
+        fx.func("f_outer_coerced", 0, &[outer_t, r_string], u8_, Default::default());
+    let f_outer_without_index =
+        fx.func("f_outer_without_index", 0, &[outer_no_idx_t, r_string], u16_, Default::default());
+    let f_outer_incompat_index = fx.func(
+        "f_outer_incompat_index",
+        0,
+        &[outer_incompat_t, r_string],
+        u16_,
+        Default::default(),
+    );
+    let f_neg_vec_ref_usize =
+        fx.func("f_neg_vec_ref_usize", 0, &[vec_u32, r_usize], u32_, Default::default());
+    let f_neg_arr_ref_usize =
+        fx.func("f_neg_arr_ref_usize", 0, &[arr_u32_4, r_usize], u32_, Default::default());
+    let f_neg_map_wrong_key =
+        fx.func("f_neg_map_wrong_key", 0, &[map_pair_u32, r_u32], u32_, Default::default());
+    let f_neg_string_map_wrong_key = fx.func(
+        "f_neg_string_map_wrong_key",
+        0,
+        &[map_string_u32, r_u32],
+        u32_,
+        Default::default(),
+    );
 
     fx.finish();
     World {
@@ -240,7 +355,10 @@ fn world() -> World {
 }
 
 /// Checks `{ m[k] }`, returning `(base_expr, index_expr, index_op_expr, checked)`.
-fn check_index(fx: &Fx, owner: ItemKey) -> (ExprId, ExprId, ExprId, crate::columns::Checked<'static>) {
+fn check_index(
+    fx: &Fx,
+    owner: ItemKey,
+) -> (ExprId, ExprId, ExprId, crate::columns::Checked<'static>) {
     let mut b = Bb::new();
     let m = b.param("m");
     let k = b.param("k");
@@ -276,7 +394,10 @@ fn btreemap_like_borrow_index_coerces_argument() {
     let (_, lk, indexed, c) = check_index(&w.fx, w.f_map_box);
     assert!(c.diags.is_empty(), "f_map_box: {:?}", c.diags);
     assert_eq!(show(&w.fx, c.types.view(), c.expr_ty[indexed.ix()]), "u32");
-    assert_eq!(adjusts(&w.fx, &c, lk), "* -> Box<(u64, u64)>, *Deref -> (u64, u64), & -> &(u64, u64)");
+    assert_eq!(
+        adjusts(&w.fx, &c, lk),
+        "* -> Box<(u64, u64)>, *Deref -> (u64, u64), & -> &(u64, u64)"
+    );
 
     // `meta[&mut (u64, u64)]`
     let (_, lk, indexed, c) = check_index(&w.fx, w.f_map_mut_ref);
@@ -385,6 +506,10 @@ fn negative_controls_reject_invalid_indexing() {
         let (_, _, indexed, c) = check_index(&w.fx, owner);
         let mut codes = alloc::vec::Vec::new();
         codes.extend(c.diags.iter().map(|d| (d.code, d.at.start)));
-        assert_eq!(codes.as_slice(), [(DiagCode::CantIndex, indexed.0)], "CONTROL {name} must fail with E0608");
+        assert_eq!(
+            codes.as_slice(),
+            [(DiagCode::CantIndex, indexed.0)],
+            "CONTROL {name} must fail with E0608"
+        );
     }
 }

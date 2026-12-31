@@ -5,8 +5,10 @@
 //! task. The old engine asked for one of those dependency bodies without a producer
 //! and eventually reported `Rounds`.
 
+use super::engine_check_tests::{
+    TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write,
+};
 use super::{SHELF_CFG, graph, toolchain};
-use super::engine_check_tests::{TestWorld, engine_opts, opts, stdout_world as stdout, write_world as write};
 
 // The default simulated shelf has an empty Rust 2024 prelude. Give the decoder
 // the type, constructor and method it uses through the same prelude as real Rust.
@@ -32,16 +34,29 @@ const DEP: &str = "pub const fn len(_: &[&[u8]]) -> usize { 2 }\n\npub const fn 
 fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"app\"]\nresolver = \"2\"\n");
-    write(&io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "dep/Cargo.toml",
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "dep/src/lib.rs", DEP);
-    write(&io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
-    write(&io, "app/src/lib.rs", "pub fn value() -> [u8; 2] {\n    let x: [u8; 2] = dep::hex!(\"00ff\");\n    x\n}\n");
+    write(
+        &io,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
+    );
+    write(
+        &io,
+        "app/src/lib.rs",
+        "pub fn value() -> [u8; 2] {\n    let x: [u8; 2] = dep::hex!(\"00ff\");\n    x\n}\n",
+    );
 
     let mut cold = opts(&io, 2, true);
     let (shelf, files) = blaze_world::fixture::shelf_with_langs(graph::TRIPLE, STD, SHELF_CFG);
     for (name, bytes) in files {
         let path = io.home().join(toolchain::SHELF).join(name);
-        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent")).expect("create fixture shelf");
+        std::fs::create_dir_all(path.parent().expect("a shelf file has a parent"))
+            .expect("create fixture shelf");
         std::fs::write(path, bytes).expect("publish the decoder's fixture shelf");
     }
     cold.toolchain = shelf;
@@ -49,10 +64,19 @@ fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
     let (_, checked) = engine_opts(&io, cold);
     let printed = stdout(&io).split_off(before);
     let (notes, clean) = &checked.bodies;
-    assert_eq!(checked.status, 0, "the dependency decoder and its caller have no findings: {notes:?}\nengine output:\n{printed}");
+    assert_eq!(
+        checked.status, 0,
+        "the dependency decoder and its caller have no findings: {notes:?}\nengine output:\n{printed}"
+    );
     assert!(!printed.contains("NOT checked: borrows"), "all stages checked:\n{printed}");
-    assert!(notes.is_empty(), "no body is refused after the dependency body records are produced: {notes:?}");
-    assert!(notes.iter().all(|note| !note.contains("Rounds")), "the old no-producer refusal is gone: {notes:?}");
+    assert!(
+        notes.is_empty(),
+        "no body is refused after the dependency body records are produced: {notes:?}"
+    );
+    assert!(
+        notes.iter().all(|note| !note.contains("Rounds")),
+        "the old no-producer refusal is gone: {notes:?}"
+    );
     assert!(*clean >= 3, "the two dependency const fns and app::value are checked: {clean}");
 
     // The caller's anonymous constant reads `dep::len`'s definition cell.  Changing that
@@ -62,12 +86,22 @@ fn engine_checks_a_body_that_reads_a_dependency_const_decoder() {
     warm.toolchain = shelf;
     let before = stdout(&io).len();
     let (_, edited) = engine_opts(&io, warm);
-    assert_ne!(edited.status, 0, "the changed const-fn length reaches the caller: {:?}", edited.bodies.0);
+    assert_ne!(
+        edited.status, 0,
+        "the changed const-fn length reaches the caller: {:?}",
+        edited.bodies.0
+    );
     assert!(edited.bodies.0.is_empty(), "all edited bodies were checked: {:?}", edited.bodies.0);
     let printed = stdout(&io).split_off(before);
-    assert!(printed.lines().any(|line| {
-        line.contains("app/src/lib.rs:") && line.contains("error[types]") && line.contains("found `") && line.contains("expected `")
-    }), "changing only the decoded length must produce a type mismatch in the caller:\n{printed}");
+    assert!(
+        printed.lines().any(|line| {
+            line.contains("app/src/lib.rs:")
+                && line.contains("error[types]")
+                && line.contains("found `")
+                && line.contains("expected `")
+        }),
+        "changing only the decoded length must produce a type mismatch in the caller:\n{printed}"
+    );
 }
 
 #[test]
@@ -76,7 +110,8 @@ fn engine_reads_a_moved_macro_and_rechecks_its_caller_after_a_definition_edit() 
 
     const FILE: &str = "a/src/macros.rs";
     const MACRO: &str = "#[macro_export]\nmacro_rules! width { () => { 1u8 }; }\n";
-    const CALLER: &str = "pub fn value() -> u8 {\n    let x = a::width!();\n    let y: u8 = x;\n    y\n}\n";
+    const CALLER: &str =
+        "pub fn value() -> u8 {\n    let x = a::width!();\n    let y: u8 = x;\n    y\n}\n";
     let io = super::engine_heads_once_tests::module_members(FILE, MACRO, "mod macros;\n", CALLER);
     let check = |fresh| {
         let mut options = opts(&io, 2, fresh);
@@ -85,7 +120,11 @@ fn engine_reads_a_moved_macro_and_rechecks_its_caller_after_a_definition_edit() 
         let (_, checked) = engine_opts(&io, options);
         let printed = stdout(&io).split_off(before);
         assert!(fresh || checked.from_last, "the edit must use the stored answer:\n{printed}");
-        assert!(checked.bodies.0.is_empty(), "all bodies must be checked: {:?}\n{printed}", checked.bodies.0);
+        assert!(
+            checked.bodies.0.is_empty(),
+            "all bodies must be checked: {:?}\n{printed}",
+            checked.bodies.0
+        );
         printed
     };
     assert!(!check(true).contains("error[types]"), "the expansion has type u8");
@@ -96,13 +135,19 @@ fn engine_reads_a_moved_macro_and_rechecks_its_caller_after_a_definition_edit() 
     write(&io, FILE, &moved);
     write(&io, "b/src/lib.rs", &CALLER.replace("u8", "u16"));
     let mismatch = check(false);
-    assert!(mismatch.lines().any(|line| line.contains("b/src/lib.rs:") && line.contains("error[types]: found `u8`, expected `u16`")),
-        "the moved definition still expands to u8, which cannot initialize a u16:\n{mismatch}");
+    assert!(
+        mismatch.lines().any(|line| line.contains("b/src/lib.rs:")
+            && line.contains("error[types]: found `u8`, expected `u16`")),
+        "the moved definition still expands to u8, which cannot initialize a u16:\n{mismatch}"
+    );
 
     // Only the macro changes. The caller has no dependency const-fn or type that
     // could also make it read the defining file.
     write(&io, FILE, &moved.replace("1u8", "1u16"));
     let repaired = check(false);
-    assert!(!repaired.contains("error[types]"), "the edited definition now supplies the expected u16:\n{repaired}");
+    assert!(
+        !repaired.contains("error[types]"),
+        "the edited definition now supplies the expected u16:\n{repaired}"
+    );
     assert_eq!(seen(&io, "macro definition edit", "b/src/lib.rs::value"), Seen::Last);
 }

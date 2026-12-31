@@ -16,9 +16,6 @@
 //! A form not handled here is refused by name ([`FactRefused`]), never guessed. A fact reads no
 //! file: its record subject ([`subject`]) is its whole question.
 
-
-
-
 use crate::probe;
 
 /// A spawn answered as a derived fact: its program's question, borrowed from the spawn.
@@ -161,7 +158,8 @@ fn rustc_version_args(args: &[&str]) -> Option<bool> {
 /// Derives the Rust host triple for `rustc -vV`'s `host:` line strictly from
 /// `pins.clang_version_text`'s `Target:` line (zero ambient `#[cfg]` fallback, rule 75).
 fn rustc_host_from_pins<'p>(pins: &'p Pins<'p>) -> Option<&'p str> {
-    let mut targets = pins.clang_version_text.lines().filter_map(|line| line.strip_prefix("Target:"));
+    let mut targets =
+        pins.clang_version_text.lines().filter_map(|line| line.strip_prefix("Target:"));
     let target = targets.next()?.trim();
     if targets.next().is_some() || !valid_target(target) {
         return None;
@@ -181,7 +179,9 @@ fn rustc_host_from_pins<'p>(pins: &'p Pins<'p>) -> Option<&'p str> {
 }
 
 pub(crate) fn valid_target(target: &str) -> bool {
-    !target.is_empty() && !target.starts_with('-') && !target.chars().any(|c| c.is_control() || c.is_whitespace())
+    !target.is_empty()
+        && !target.starts_with('-')
+        && !target.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 /// Recognizes `rustc --print target-features [--target <triple>]` (either flag order, joined or
@@ -252,7 +252,9 @@ pub fn question<'s>(program: &'s str, args: &'s [&'s str]) -> Option<Fact<'s>> {
     }
     if probe::is_c_tool(program) && COMPILERS.contains(&name) {
         return match args {
-            [one] if COMPILER_PROBES.contains(one) => Some(Fact::CompilerVersion { program, arg: *one }),
+            [one] if COMPILER_PROBES.contains(one) => {
+                Some(Fact::CompilerVersion { program, arg: *one })
+            }
             _ => None,
         };
     }
@@ -267,7 +269,9 @@ fn is_operator(word: &str) -> bool {
 /// Whether `word` is a plain module name or version token (non-empty, not a flag, no whitespace,
 /// no comparison-operator character, no comma).
 fn is_module_or_version(word: &str) -> bool {
-    !word.is_empty() && !word.starts_with('-') && !word.chars().any(|c| c.is_whitespace() || matches!(c, '<' | '>' | '=' | '!' | ','))
+    !word.is_empty()
+        && !word.starts_with('-')
+        && !word.chars().any(|c| c.is_whitespace() || matches!(c, '<' | '>' | '=' | '!' | ','))
 }
 
 /// State of the `pkg-config` module-list grammar across arguments (`parse.c` `parse_module_list`):
@@ -324,7 +328,9 @@ fn pkg_config(args: &[&str]) -> Result<FactAnswer, FactRefused> {
             if part_index > 0 {
                 saw_token = true;
                 match state {
-                    ModuleParse::AfterModule | ModuleParse::AfterVersion => state = ModuleParse::AfterComma,
+                    ModuleParse::AfterModule | ModuleParse::AfterVersion => {
+                        state = ModuleParse::AfterComma
+                    }
                     ModuleParse::Ready | ModuleParse::AfterComma | ModuleParse::ExpectVersion => {
                         return Err(FactRefused::PkgConfigArgs { arg: String::from(arg) });
                     }
@@ -376,7 +382,11 @@ fn pkg_config(args: &[&str]) -> Result<FactAnswer, FactRefused> {
     if modules.is_empty() {
         // main.c: with no package names (including 0-arg `pkg-config`), pkg-config always prints
         // this message to stderr (even under `--exists`) and exits 1.
-        return Ok(FactAnswer { code: 1, stdout: String::new(), stderr: String::from(NO_MODULES_STDERR) });
+        return Ok(FactAnswer {
+            code: 1,
+            stdout: String::new(),
+            stderr: String::from(NO_MODULES_STDERR),
+        });
     }
     // main.c: errors are off by default for `--exists` and for no output option at all
     // (`--print-errors` turns them on), on for every output option.
@@ -394,7 +404,8 @@ fn pkg_config(args: &[&str]) -> Result<FactAnswer, FactRefused> {
                      to the PKG_CONFIG_PATH environment variable\n\
                      Package '{module}', required by 'virtual:world', not found\n",
                 ),
-            ).expect("writing to String cannot fail");
+            )
+            .expect("writing to String cannot fail");
         }
     }
     Ok(FactAnswer { code: 1, stdout: String::new(), stderr })
@@ -414,7 +425,7 @@ fn joined(args: &[&str], by: char) -> String {
 /// Answers a derived fact from the pins.
 pub fn answer(fact: &Fact<'_>, pins: &Pins<'_>) -> Result<FactAnswer, FactRefused> {
     match *fact {
-        Fact::PkgConfig { args } => { pkg_config(args) },
+        Fact::PkgConfig { args } => pkg_config(args),
         Fact::SwVers { args } => {
             if pins.macos_product_version.is_empty() || pins.macos_build_version.is_empty() {
                 return Err(FactRefused::NoAppleUserland);
@@ -453,26 +464,21 @@ pub fn answer(fact: &Fact<'_>, pins: &Pins<'_>) -> Result<FactAnswer, FactRefuse
             } else {
                 ""
             };
-            Ok(FactAnswer {
-                code: 0,
-                stdout: probe::version(verbose, host),
-                stderr: String::new(),
-            })
+            Ok(FactAnswer { code: 0, stdout: probe::version(verbose, host), stderr: String::new() })
         }
         Fact::RustcPrintTargetFeatures { target } => {
             let eff_target = match target {
                 Some(t) => t,
                 None => rustc_host_from_pins(pins).ok_or(FactRefused::RustcNoHost)?,
             };
-            let stdout = ({ probe::target_features(eff_target) })
-                .ok_or_else(|| FactRefused::RustcTargetFeatures { target: String::from(eff_target) })?;
+            let stdout = ({ probe::target_features(eff_target) }).ok_or_else(|| {
+                FactRefused::RustcTargetFeatures { target: String::from(eff_target) }
+            })?;
             Ok(FactAnswer { code: 0, stdout, stderr: String::new() })
         }
-        Fact::CargoVersion => Ok(FactAnswer {
-            code: 0,
-            stdout: probe::cargo_version(),
-            stderr: String::new(),
-        }),
+        Fact::CargoVersion => {
+            Ok(FactAnswer { code: 0, stdout: probe::cargo_version(), stderr: String::new() })
+        }
     }
 }
 
@@ -517,7 +523,9 @@ pub fn cc_probe_subject(
 /// Parses a `cc-probe\n<answerer 64-hex>\n<clang 64-hex>\n<sdk 64-hex>\n<key 64-hex>` read subject.
 pub fn parse_cc_probe_subject(subject: &str) -> Option<CcProbeSubject> {
     fn lower32(bytes: &[u8]) -> Option<[u8; 32]> {
-        if bytes.len() != 64 || !bytes.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+        if bytes.len() != 64
+            || !bytes.iter().all(|&c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        {
             return None;
         }
         const_hex::decode_to_array::<_, 32>(bytes).ok()

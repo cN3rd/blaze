@@ -20,24 +20,25 @@
 //! handed to the driver by its edge (rule 75); no core reads a global.
 
 use core::fmt::{self, Write as _};
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{
+    AtomicBool, AtomicU8, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+};
 use core::time::Duration;
 
-use parking_lot::{Mutex, Condvar};
-use blaze_engine::{STAGES, Stage};
 use arrayvec::ArrayString;
-use std::time::Instant as Clock;
+use blaze_core::run_signals::{By, Requests};
+use blaze_engine::{STAGES, Stage};
+use crossbeam_utils::CachePadded;
+use parking_lot::{Condvar, Mutex};
 use std::io::Write as _;
 use std::path::Path;
-use blaze_core::run_signals::{By, Requests};
-use crossbeam_utils::CachePadded;
+use std::time::Instant as Clock;
 
 use blaze_driver::phase_memory::Gb;
-use blaze_driver::status::ns;
 #[cfg(test)]
 pub(crate) use blaze_driver::status::STOP_BOUND;
+use blaze_driver::status::ns;
 pub(crate) use blaze_driver::status::{Act, CoordinatorOp, Label, Watch};
-
 
 /// Running tasks the board names at once: past it a task is counted, never named.
 pub(crate) const SLOTS: usize = 256;
@@ -58,9 +59,17 @@ const TEXT: usize = 32 << 10;
 pub(crate) enum Plant {
     None,
     #[cfg(test)]
-    StopAfter { stage: Stage, done: u64, by: By },
+    StopAfter {
+        stage: Stage,
+        done: u64,
+        by: By,
+    },
     #[cfg(test)]
-    StatusAfter { stage: Stage, done: u64, by: By },
+    StatusAfter {
+        stage: Stage,
+        done: u64,
+        by: By,
+    },
 }
 
 /// What may ask the command, given by its edge: the process's signals, a line's interval, a
@@ -75,7 +84,8 @@ pub(crate) struct Asking<'r> {
 impl Asking<'_> {
     #[cfg(test)]
     /// Nothing asks: a test's run, or `why`.
-    pub(crate) const NONE: Asking<'static> = Asking { requests: None, every: None, plant: Plant::None };
+    pub(crate) const NONE: Asking<'static> =
+        Asking { requests: None, every: None, plant: Plant::None };
 }
 
 /// One stage's counts. Hot per-task atomics (`started`, `done`, `cpu_ns`, `refused`, `known`)
@@ -121,9 +131,12 @@ struct Slot {
 const fn default_work_kind(stage: Stage) -> blaze_cli_core::status::WorkKind {
     match stage {
         Stage::Scripts => blaze_cli_core::status::WorkKind::BuildScript,
-        Stage::Units | Stage::Outlines | Stage::Names | Stage::Heads | Stage::Bodies | Stage::Lints => {
-            blaze_cli_core::status::WorkKind::Blaze
-        }
+        Stage::Units
+        | Stage::Outlines
+        | Stage::Names
+        | Stage::Heads
+        | Stage::Bodies
+        | Stage::Lints => blaze_cli_core::status::WorkKind::Blaze,
     }
 }
 
@@ -143,7 +156,8 @@ const fn stage_hint_name(stage: Stage) -> &'static str {
 /// Snapshot of active tasks grouped by [`blaze_cli_core::status::WorkKind`], slowest-first per group
 /// (used by periodic `--status-every` plain log lines).
 struct Grouped {
-    top: [[Option<Slot>; blaze_cli_core::status::MAX_GROUP_ITEMS]; blaze_cli_core::status::WORK_KINDS],
+    top: [[Option<Slot>; blaze_cli_core::status::MAX_GROUP_ITEMS];
+        blaze_cli_core::status::WORK_KINDS],
     counts: [u32; blaze_cli_core::status::WORK_KINDS],
 }
 
@@ -156,7 +170,8 @@ struct SlowestRing {
 }
 
 impl SlowestRing {
-    const EMPTY: Self = Self { items: [blaze_cli_core::status::SlowItem::EMPTY; TOP_SLOWEST], len: 0 };
+    const EMPTY: Self =
+        Self { items: [blaze_cli_core::status::SlowItem::EMPTY; TOP_SLOWEST], len: 0 };
 
     fn record(&mut self, kind: blaze_cli_core::status::WorkKind, label: &str, elapsed_ms: u64) {
         if label.is_empty() {
@@ -286,7 +301,12 @@ impl<'b> SlotHandle<'b> {
     /// Updates both this slot's label and its structured `(done, total)` sub-task progress in one
     /// lock acquisition so the live dashboard's `CRATES & FRONTIER` row shows real completion `%`.
     #[inline]
-    pub(crate) fn set_label_and_progress(self, make: impl FnOnce(&mut Label), done: u32, total: u32) {
+    pub(crate) fn set_label_and_progress(
+        self,
+        make: impl FnOnce(&mut Label),
+        done: u32,
+        total: u32,
+    ) {
         let (Some(board), Some(at)) = (self.board, self.slot) else {
             return;
         };
@@ -423,7 +443,13 @@ impl<'r> Board<'r> {
     }
 
     /// Records `count` completed items satisfied from cache/store for `stage`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired by engine stages in follow-up lane; read by fill_dashboard_snapshot"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "wired by engine stages in follow-up lane; read by fill_dashboard_snapshot"
+        )
+    )]
     pub(crate) fn record_cached(&self, stage: Stage, count: u64) {
         if let Some(counts) = self.counts.get(stage.index()) {
             counts.cached.fetch_add(count, Ordering::Relaxed);
@@ -431,13 +457,25 @@ impl<'r> Board<'r> {
     }
 
     /// Records `count` diagnostic errors emitted so far.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired by engine stages in follow-up lane; read by fill_dashboard_snapshot"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "wired by engine stages in follow-up lane; read by fill_dashboard_snapshot"
+        )
+    )]
     pub(crate) fn record_errors(&self, count: u32) {
         self.errors.fetch_add(count, Ordering::Relaxed);
     }
 
     /// Records `count` diagnostic warnings emitted so far.
-    #[cfg_attr(not(test), expect(dead_code, reason = "wired by engine stages in follow-up lane; read by fill_dashboard_snapshot"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "wired by engine stages in follow-up lane; read by fill_dashboard_snapshot"
+        )
+    )]
     pub(crate) fn record_warnings(&self, count: u32) {
         self.warnings.fetch_add(count, Ordering::Relaxed);
     }
@@ -479,7 +517,10 @@ impl<'r> Board<'r> {
 
     /// `who` writes the stopped status, unless the other claimed it first.
     pub(crate) fn claim(&self, who: Claim) -> bool {
-        let tag = match who { Claim::Driver => 1, Claim::Watcher => 2 };
+        let tag = match who {
+            Claim::Driver => 1,
+            Claim::Watcher => 2,
+        };
         self.claimed.compare_exchange(0, tag, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 
@@ -491,7 +532,12 @@ impl<'r> Board<'r> {
         const { assert!(STAGES <= 255) };
         let index = stage.index() as u8;
         self.stage.store(index + 1, Ordering::Release);
-        PhaseMark { stage, started: counts.started.load(Ordering::Acquire), done: counts.done.load(Ordering::Acquire), refused: counts.refused.load(Ordering::Acquire) }
+        PhaseMark {
+            stage,
+            started: counts.started.load(Ordering::Acquire),
+            done: counts.done.load(Ordering::Acquire),
+            refused: counts.refused.load(Ordering::Acquire),
+        }
     }
 
     /// The phase of `mark` ended now, having entered `entered` tasks: its wall added, and the
@@ -512,7 +558,13 @@ impl<'r> Board<'r> {
 
     /// A task of `stage` starts now, its frame at `frame` bytes: the workers' scheduling
     /// point. `None` once a stop is asked: the task is not run.
-    pub(crate) fn start(&self, stage: Stage, label: impl FnOnce() -> Label, frame: u64, now: u64) -> Option<Running<'_>> {
+    pub(crate) fn start(
+        &self,
+        stage: Stage,
+        label: impl FnOnce() -> Label,
+        frame: u64,
+        now: u64,
+    ) -> Option<Running<'_>> {
         if self.stopping().is_some() {
             self.refused(stage, 1);
             return None;
@@ -539,7 +591,13 @@ impl<'r> Board<'r> {
 
     /// A task of `stage` starts now, deferring `label` construction so unwatched runs skip both
     /// formatting and slot locking.
-    pub(crate) fn show_lazy(&self, stage: Stage, label: impl FnOnce() -> Label, frame: u64, now: u64) -> Running<'_> {
+    pub(crate) fn show_lazy(
+        &self,
+        stage: Stage,
+        label: impl FnOnce() -> Label,
+        frame: u64,
+        now: u64,
+    ) -> Running<'_> {
         if !self.slots_active.load(Ordering::Relaxed) {
             return self.show_unslotted(stage, now);
         }
@@ -567,7 +625,16 @@ impl<'r> Board<'r> {
         if let Some(counts) = self.counts.get(stage.index()) {
             counts.started.fetch_add(1, Ordering::AcqRel);
         }
-        let claimed = self.claim_slot(Slot { stage: Some(stage), kind, label, from_ns: now, frame, done: 0, total: 0, ticket: 0 });
+        let claimed = self.claim_slot(Slot {
+            stage: Some(stage),
+            kind,
+            label,
+            from_ns: now,
+            frame,
+            done: 0,
+            total: 0,
+            ticket: 0,
+        });
         let (slot, ticket) = match claimed {
             Some((at, ticket)) => (Some(at), ticket),
             None => {
@@ -587,7 +654,16 @@ impl<'r> Board<'r> {
         now: u64,
     ) -> ActivityGuard<'_> {
         let claimed = if self.slots_active.load(Ordering::Relaxed) {
-            self.claim_slot(Slot { stage: None, kind, label, from_ns: now, frame: 0, done: 0, total: 0, ticket: 0 })
+            self.claim_slot(Slot {
+                stage: None,
+                kind,
+                label,
+                from_ns: now,
+                frame: 0,
+                done: 0,
+                total: 0,
+                ticket: 0,
+            })
         } else {
             None
         };
@@ -616,7 +692,8 @@ impl<'r> Board<'r> {
     /// Active tasks grouped by [`blaze_cli_core::status::WorkKind`], slowest-first (up to
     /// [`blaze_cli_core::status::MAX_GROUP_ITEMS`] per category), for `--status-every` plain log lines.
     fn grouped(&self) -> Grouped {
-        let mut top: [[Option<Slot>; blaze_cli_core::status::MAX_GROUP_ITEMS]; blaze_cli_core::status::WORK_KINDS] =
+        let mut top: [[Option<Slot>; blaze_cli_core::status::MAX_GROUP_ITEMS];
+            blaze_cli_core::status::WORK_KINDS] =
             [[None; blaze_cli_core::status::MAX_GROUP_ITEMS]; blaze_cli_core::status::WORK_KINDS];
         let mut counts = [0u32; blaze_cli_core::status::WORK_KINDS];
         for slot in self.slots.iter() {
@@ -626,7 +703,10 @@ impl<'r> Board<'r> {
                 *count = count.saturating_add(1);
             }
             if let Some(row) = top.get_mut(k) {
-                if let Some(at) = row.iter().position(|existing| existing.map_or(true, |e| one.from_ns < e.from_ns)) {
+                if let Some(at) = row
+                    .iter()
+                    .position(|existing| existing.map_or(true, |e| one.from_ns < e.from_ns))
+                {
                     row.copy_within(at..blaze_cli_core::status::MAX_GROUP_ITEMS - 1, at + 1);
                     if let Some(cell) = row.get_mut(at) {
                         *cell = Some(one);
@@ -640,7 +720,9 @@ impl<'r> Board<'r> {
     /// Each running task, the longest first (ties by slot), at most [`LONGEST`]; and how many
     /// run, named or not. A busy slot is reported separately so status never waits for it.
     fn longest(&self) -> ([Option<Slot>; LONGEST], u64, usize) {
-        const { assert!(LONGEST <= 64); }
+        const {
+            assert!(LONGEST <= 64);
+        }
         let mut kept: [Option<Slot>; LONGEST] = [None; LONGEST];
         let mut running = self.unslotted.load(Ordering::Acquire);
         let mut busy = 0;
@@ -651,7 +733,10 @@ impl<'r> Board<'r> {
             };
             let Some(one) = *slot else { continue };
             running += 1;
-            let Some(at) = kept.iter().position(|k| k.map_or(true, |k| one.from_ns < k.from_ns)) else { continue };
+            let Some(at) = kept.iter().position(|k| k.map_or(true, |k| one.from_ns < k.from_ns))
+            else {
+                continue;
+            };
             kept.copy_within(at..LONGEST - 1, at + 1);
             kept[at] = Some(one);
         }
@@ -692,9 +777,13 @@ impl<'b> Running<'b> {
             let done = counts.done.fetch_add(1, Ordering::AcqRel) + 1;
             match board.plant {
                 #[cfg(test)]
-                Plant::StopAfter { stage, done: at, by } if stage == self.stage && done == at => board.own.ask_stop(by),
+                Plant::StopAfter { stage, done: at, by } if stage == self.stage && done == at => {
+                    board.own.ask_stop(by)
+                }
                 #[cfg(test)]
-                Plant::StatusAfter { stage, done: at, by } if stage == self.stage && done == at => board.own.ask_status(by),
+                Plant::StatusAfter { stage, done: at, by } if stage == self.stage && done == at => {
+                    board.own.ask_status(by)
+                }
                 Plant::None => {}
                 #[cfg(test)]
                 Plant::StopAfter { .. } | Plant::StatusAfter { .. } => {}
@@ -736,7 +825,12 @@ pub(crate) enum Heading {
 }
 
 /// The status, the stop's text or the end profile's rows, at `now`: the one printer.
-pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: &mut impl fmt::Write) -> fmt::Result {
+pub(crate) fn write_status(
+    board: &Board<'_>,
+    heading: Heading,
+    now: u64,
+    into: &mut impl fmt::Write,
+) -> fmt::Result {
     let at = Secs(now);
     match heading {
         Heading::Asked { by } => writeln!(into, "status at {at} s (asked by {})", by.name())?,
@@ -756,7 +850,8 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
     for stage in Stage::ALL {
         let c = &board.counts[stage.index()];
         let from = c.phase_from.load(Ordering::Acquire);
-        let wall = c.wall_ns.load(Ordering::Acquire) + if from > 0 { now.saturating_sub(from - 1) } else { 0 };
+        let wall = c.wall_ns.load(Ordering::Acquire)
+            + if from > 0 { now.saturating_sub(from - 1) } else { 0 };
         let mark = if from > 0 && running == Some(stage) { " (running)" } else { "" };
         writeln!(
             into,
@@ -781,18 +876,38 @@ pub(crate) fn write_status(board: &Board<'_>, heading: Heading, now: u64, into: 
     }
     for one in longest.iter().flatten() {
         match one.stage {
-            Some(stage) => write!(into, " · `{}` ({stage:?}) {} s, frame {} bytes", one.label.as_str(), Secs(now.saturating_sub(one.from_ns)), one.frame)?,
-            None => write!(into, " · `{}` ({}) {} s", one.label.as_str(), one.kind.label("blaze"), Secs(now.saturating_sub(one.from_ns)))?,
+            Some(stage) => write!(
+                into,
+                " · `{}` ({stage:?}) {} s, frame {} bytes",
+                one.label.as_str(),
+                Secs(now.saturating_sub(one.from_ns)),
+                one.frame
+            )?,
+            None => write!(
+                into,
+                " · `{}` ({}) {} s",
+                one.label.as_str(),
+                one.kind.label("blaze"),
+                Secs(now.saturating_sub(one.from_ns))
+            )?,
         }
     }
     writeln!(into)?;
     if let Heading::Stopped { stuck: true, .. } = heading {
         for one in longest.iter().flatten() {
-            writeln!(into, "did not stop: `{}` (running {} s)", one.label.as_str(), Secs(now.saturating_sub(one.from_ns)))?;
+            writeln!(
+                into,
+                "did not stop: `{}` (running {} s)",
+                one.label.as_str(),
+                Secs(now.saturating_sub(one.from_ns))
+            )?;
         }
         let unnamed = count.saturating_sub(longest.iter().flatten().count() as u64);
         if unnamed > 0 {
-            writeln!(into, "did not stop: {unnamed} more task(s) not named (past the {LONGEST} longest)")?;
+            writeln!(
+                into,
+                "did not stop: {unnamed} more task(s) not named (past the {LONGEST} longest)"
+            )?;
         }
     }
     Ok(())
@@ -804,7 +919,12 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
     write!(into, "t {} s", now / 1_000_000_000)?;
     if let Some(stage) = board.stage() {
         let c = &board.counts[stage.index()];
-        write!(into, " · {stage:?} {}/{} tasks", c.done.load(Ordering::Acquire), c.known.load(Ordering::Acquire))?;
+        write!(
+            into,
+            " · {stage:?} {}/{} tasks",
+            c.done.load(Ordering::Acquire),
+            c.known.load(Ordering::Acquire)
+        )?;
     }
     let (op, since_ns) = board.coordinator();
     if op != CoordinatorOp::Idle {
@@ -816,14 +936,20 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
     let grouped = board.grouped();
     // Explicitly attribute slow external work (`build.rs`, `fetch`, `proc-macro`) on periodic
     // plain log lines so scripted / piped runs separate external script time from Blaze time.
-    for kind in [blaze_cli_core::status::WorkKind::BuildScript, blaze_cli_core::status::WorkKind::Fetch, blaze_cli_core::status::WorkKind::ProcMacro] {
+    for kind in [
+        blaze_cli_core::status::WorkKind::BuildScript,
+        blaze_cli_core::status::WorkKind::Fetch,
+        blaze_cli_core::status::WorkKind::ProcMacro,
+    ] {
         let k = kind.index();
         let total = grouped.counts.get(k).copied().unwrap_or(0);
         if total == 0 {
             continue;
         }
         match kind {
-            blaze_cli_core::status::WorkKind::BuildScript => write!(into, " · build.rs [external]: ")?,
+            blaze_cli_core::status::WorkKind::BuildScript => {
+                write!(into, " · build.rs [external]: ")?
+            }
             blaze_cli_core::status::WorkKind::Fetch => write!(into, " · fetch: ")?,
             blaze_cli_core::status::WorkKind::ProcMacro => write!(into, " · proc-macro: ")?,
             blaze_cli_core::status::WorkKind::Blaze => {}
@@ -834,7 +960,12 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
                 if shown > 0 {
                     write!(into, ", ")?;
                 }
-                write!(into, "{} {} s", one.label.as_str(), now.saturating_sub(one.from_ns) / 1_000_000_000)?;
+                write!(
+                    into,
+                    "{} {} s",
+                    one.label.as_str(),
+                    now.saturating_sub(one.from_ns) / 1_000_000_000
+                )?;
                 shown += 1;
             }
         }
@@ -845,7 +976,12 @@ pub(crate) fn line(board: &Board<'_>, now: u64, into: &mut impl fmt::Write) -> f
     }
     let (longest, _, _) = board.longest();
     if let Some(one) = longest[0] {
-        write!(into, " · longest: {} {} s", one.label.as_str(), now.saturating_sub(one.from_ns) / 1_000_000_000)?;
+        write!(
+            into,
+            " · longest: {} {} s",
+            one.label.as_str(),
+            now.saturating_sub(one.from_ns) / 1_000_000_000
+        )?;
     }
     writeln!(into)
 }
@@ -860,7 +996,10 @@ pub enum StatusError {
 impl fmt::Display for StatusError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StatusError::Watcher { kind } => write!(f, "the status watcher's thread did not start: {kind:?} (engine_status.rs `watched`)"),
+            StatusError::Watcher { kind } => write!(
+                f,
+                "the status watcher's thread did not start: {kind:?} (engine_status.rs `watched`)"
+            ),
         }
     }
 }
@@ -868,12 +1007,17 @@ impl fmt::Display for StatusError {
 impl core::error::Error for StatusError {}
 
 /// `text` to stderr and to the profile, replaced whole by a rename.
-pub(crate) fn put(root: &Path, err: &mut dyn std::io::Write, text: &[u8]) -> Result<(), crate::CliError> {
+pub(crate) fn put(
+    root: &Path,
+    err: &mut dyn std::io::Write,
+    text: &[u8],
+) -> Result<(), crate::CliError> {
     crate::print::ensure_checkout_ignore(root)?;
     err.write_all(text).map_err(crate::CliError::Fs)?;
     err.flush().map_err(crate::CliError::Fs)?;
     let path = root.join(crate::print::PROFILE);
-    let parent = path.parent().ok_or(crate::CliError::Text { what: "profile has no parent directory" })?;
+    let parent =
+        path.parent().ok_or(crate::CliError::Text { what: "profile has no parent directory" })?;
     let mut pending = tempfile::NamedTempFile::new_in(parent).map_err(crate::CliError::Fs)?;
     pending.write_all(text).map_err(crate::CliError::Fs)?;
     pending.as_file().sync_all().map_err(crate::CliError::Fs)?;
@@ -885,12 +1029,18 @@ pub(crate) fn put(root: &Path, err: &mut dyn std::io::Write, text: &[u8]) -> Res
 /// progress bar never prematurely hits `[██████████]` (100%) before `Bodies` and `Lints` are
 /// planned.
 fn check_progress_cap(board: &Board<'_>) -> u8 {
-    let bodies_known = board.counts.get(Stage::Bodies.index()).map_or(0, |c| c.known.load(Ordering::Acquire));
-    let lints_known = board.counts.get(Stage::Lints.index()).map_or(0, |c| c.known.load(Ordering::Acquire));
+    let bodies_known =
+        board.counts.get(Stage::Bodies.index()).map_or(0, |c| c.known.load(Ordering::Acquire));
+    let lints_known =
+        board.counts.get(Stage::Lints.index()).map_or(0, |c| c.known.load(Ordering::Acquire));
     if bodies_known == 0 {
         let mut highest = board.stage().map_or(0, Stage::index);
         for stage in Stage::ALL {
-            if board.counts.get(stage.index()).map_or(false, |c| c.known.load(Ordering::Acquire) > 0) {
+            if board
+                .counts
+                .get(stage.index())
+                .map_or(false, |c| c.known.load(Ordering::Acquire) > 0)
+            {
                 highest = highest.max(stage.index());
             }
         }
@@ -944,7 +1094,8 @@ pub(crate) fn fill_dashboard_snapshot(
         cached_sum = cached_sum.saturating_add(cached);
     }
 
-    let mut total_active = u32::try_from(board.unslotted.load(Ordering::Acquire)).unwrap_or(u32::MAX);
+    let mut total_active =
+        u32::try_from(board.unslotted.load(Ordering::Acquire)).unwrap_or(u32::MAX);
     let mut blaze_stages = 0u8;
     let mut stage_active_slots = [0u16; STAGES];
     let mut worker_len = 0usize;
@@ -998,7 +1149,9 @@ pub(crate) fn fill_dashboard_snapshot(
         let cname = crate_prefix(label);
         if !cname.is_empty() {
             let crate_len = usize::from(out.crate_count).min(blaze_cli_core::status::MAX_CRATES);
-            if let Some(existing) = out.crates[..crate_len].iter_mut().find(|c| c.name.as_str() == cname) {
+            if let Some(existing) =
+                out.crates[..crate_len].iter_mut().find(|c| c.name.as_str() == cname)
+            {
                 existing.active_workers = existing.active_workers.saturating_add(1);
                 existing.done = existing.done.saturating_add(one.done);
                 existing.total = existing.total.saturating_add(one.total);
@@ -1007,11 +1160,7 @@ pub(crate) fn fill_dashboard_snapshot(
                 }
             } else {
                 _ = out.push_crate(blaze_cli_core::status::CrateProgress::active(
-                    cname,
-                    one.done,
-                    one.total,
-                    elapsed_ms,
-                    1,
+                    cname, one.done, one.total, elapsed_ms, 1,
                 ));
             }
         }
@@ -1031,16 +1180,20 @@ pub(crate) fn fill_dashboard_snapshot(
     out.total_workers = board.workers();
     // Update Blaze's own per-worker-slot sliding-window busy % on the cold snapshot path so
     // live saturation is always tracked even when OS CPU sampling is unavailable.
-    let pool_slots = usize::from(out.total_workers.max(out.active_workers)).min(blaze_cli_core::status::MAX_WORKERS);
+    let pool_slots = usize::from(out.total_workers.max(out.active_workers))
+        .min(blaze_cli_core::status::MAX_WORKERS);
     if pool_slots > 0 {
         if let Some(mut duty) = board.worker_duty.try_lock() {
-            if !duty.initialized || out.elapsed_ms.saturating_sub(duty.last_sample_ms) >= WORKER_DUTY_SAMPLE_MS {
+            if !duty.initialized
+                || out.elapsed_ms.saturating_sub(duty.last_sample_ms) >= WORKER_DUTY_SAMPLE_MS
+            {
                 duty.tracker.record_active_count(usize::from(out.active_workers), pool_slots);
                 duty.last_sample_ms = out.elapsed_ms;
                 duty.initialized = true;
             }
             let mut wpcts = [0u8; blaze_cli_core::status::MAX_WORKERS];
-            let wn = usize::from(duty.tracker.write_pct(&mut wpcts)).min(blaze_cli_core::status::MAX_WORKERS);
+            let wn = usize::from(duty.tracker.write_pct(&mut wpcts))
+                .min(blaze_cli_core::status::MAX_WORKERS);
             if wn > 0 {
                 out.core_util.set_worker_busy_pct(&wpcts[..wn]);
             }
@@ -1117,7 +1270,11 @@ pub(crate) fn fill_dashboard_snapshot(
 /// Publish the board's live full-screen adaptive [`blaze_cli_core::status::DashboardSnapshot`] (all 7
 /// phases, up to 64 active worker lanes, active crates, slowest completed items, process
 /// footprint, and diagnostic counts) to `live`.
-pub(crate) fn report_live(board: &Board<'_>, now: u64, live: &(dyn blaze_cli_core::status::Watch + Sync)) {
+pub(crate) fn report_live(
+    board: &Board<'_>,
+    now: u64,
+    live: &(dyn blaze_cli_core::status::Watch + Sync),
+) {
     let mut snap = blaze_cli_core::status::DashboardSnapshot::EMPTY;
     if !fill_dashboard_snapshot(board, now, &mut snap) {
         return;
@@ -1157,7 +1314,10 @@ impl Drop for SlotsActiveGuard<'_, '_> {
 /// while long multi-phase drives wrap themselves in [`watch_signals`] when process signals are
 /// held). A plant starts no watcher: its requests are the driver's at its scheduling points, so a
 /// planted run stays one deterministic thread on one worker.
-#[expect(clippy::too_many_arguments, reason = "the watcher's edge: each argument one specific capability or sink")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the watcher's edge: each argument one specific capability or sink"
+)]
 pub(crate) fn watched<R>(
     root: &Path,
     clock: &Clock,
@@ -1179,7 +1339,10 @@ pub(crate) fn watched<R>(
 /// `every` or `live`. Disables per-task slot locking while no live TTY/periodic watcher is
 /// attached so workers never contend on slot mutexes. No watcher thread is spawned when
 /// `board.asked` is `None`.
-#[expect(clippy::too_many_arguments, reason = "the watcher's edge: each argument one specific capability")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the watcher's edge: each argument one specific capability"
+)]
 pub(crate) fn watch_signals<R>(
     root: &Path,
     clock: &Clock,
@@ -1193,7 +1356,10 @@ pub(crate) fn watch_signals<R>(
     run_watched(root, clock, board, None, None, work)
 }
 
-#[expect(clippy::too_many_arguments, reason = "the watcher's edge: each argument one specific capability or sink")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the watcher's edge: each argument one specific capability or sink"
+)]
 fn run_watched<R>(
     root: &Path,
     clock: &Clock,
@@ -1215,7 +1381,12 @@ fn run_watched<R>(
                     if let Some(sink) = live {
                         report_live(board, now, sink);
                     }
-                    let act = watch.look(now, board.stopping(), board.take_status(), board.claimed.load(Ordering::Acquire) != 0);
+                    let act = watch.look(
+                        now,
+                        board.stopping(),
+                        board.take_status(),
+                        board.claimed.load(Ordering::Acquire) != 0,
+                    );
                     act_on(root, &mut output.lock(), board, act, now);
                     // A bounded wait (rule 15, 18): the next look in a tick, or at the work's end.
                     woken.wait_for(&mut guard, TICK);
@@ -1293,8 +1464,8 @@ mod board_fast_path_tests {
     use core::fmt::Write as _;
 
     use super::{
-        Asking, Board, By, CoordinatorOp, Counts, Duration, Heading, Label, Mutex,
-        Ordering, SLOTS, Slot, SlotHandle, SlotsActiveGuard, Stage, TEXT, check_progress_cap,
+        Asking, Board, By, CoordinatorOp, Counts, Duration, Heading, Label, Mutex, Ordering, SLOTS,
+        Slot, SlotHandle, SlotsActiveGuard, Stage, TEXT, check_progress_cap,
         fill_dashboard_snapshot, write_status,
     };
 
@@ -1319,14 +1490,28 @@ mod board_fast_path_tests {
         let mut text = ArrayString::<TEXT>::new();
         write_status(&board, Heading::Asked { by: By::Info }, now, &mut text).expect("it fits");
         assert!(text.as_str().contains("coordinator: FlushStore (12.3 s)\n"), "{}", text.as_str());
-        assert!(text.as_str().contains("stage Names: tasks 1 done / 1 started / 1 known"), "{}", text.as_str());
+        assert!(
+            text.as_str().contains("stage Names: tasks 1 done / 1 started / 1 known"),
+            "{}",
+            text.as_str()
+        );
         assert!(text.as_str().contains("running: 0 task(s)\n"), "{}", text.as_str());
 
         drop(inner);
         assert_eq!(board.coordinator(), (CoordinatorOp::NextPhase, outer_since));
         let mut restored = ArrayString::<TEXT>::new();
-        write_status(&board, Heading::Stopped { by: By::Terminate, stuck: true }, now, &mut restored).expect("it fits");
-        assert!(restored.as_str().contains("coordinator: NextPhase (13.3 s)\n"), "{}", restored.as_str());
+        write_status(
+            &board,
+            Heading::Stopped { by: By::Terminate, stuck: true },
+            now,
+            &mut restored,
+        )
+        .expect("it fits");
+        assert!(
+            restored.as_str().contains("coordinator: NextPhase (13.3 s)\n"),
+            "{}",
+            restored.as_str()
+        );
 
         drop(outer);
         assert_eq!(board.coordinator(), (CoordinatorOp::Idle, 0));
@@ -1395,11 +1580,21 @@ mod board_fast_path_tests {
             assert!(r3.slot.is_none(), "unwatched start must not claim a slot");
             r3.end(900);
 
-            let r4 = board.show_kind(Stage::Bodies, blaze_cli_core::status::WorkKind::Blaze, Label::of("body_d"), 0, 1000);
+            let r4 = board.show_kind(
+                Stage::Bodies,
+                blaze_cli_core::status::WorkKind::Blaze,
+                Label::of("body_d"),
+                0,
+                1000,
+            );
             assert!(r4.slot.is_none(), "unwatched show_kind must not claim a slot");
             r4.end(1050);
 
-            let activity = board.show_activity(blaze_cli_core::status::WorkKind::ProcMacro, Label::of("derive"), 1100);
+            let activity = board.show_activity(
+                blaze_cli_core::status::WorkKind::ProcMacro,
+                Label::of("derive"),
+                1100,
+            );
             assert!(activity.slot.is_none(), "unwatched show_activity must not claim a slot");
             drop(activity);
         }
@@ -1410,8 +1605,16 @@ mod board_fast_path_tests {
         drop(_held0);
 
         assert!(board.is_watched(), "SlotsActiveGuard restores prior watched state");
-        assert_eq!(board.cursor.load(Ordering::Relaxed), 0, "unwatched path must not touch shared cursor");
-        assert_eq!(board.unslotted.load(Ordering::Relaxed), 0, "unwatched path must not increment unslotted");
+        assert_eq!(
+            board.cursor.load(Ordering::Relaxed),
+            0,
+            "unwatched path must not touch shared cursor"
+        );
+        assert_eq!(
+            board.unslotted.load(Ordering::Relaxed),
+            0,
+            "unwatched path must not increment unslotted"
+        );
 
         let counts = board.counts.get(Stage::Bodies.index()).expect("Bodies counts");
         assert_eq!(counts.started.load(Ordering::Acquire), 4);
@@ -1434,7 +1637,10 @@ mod board_fast_path_tests {
         assert_eq!(board.cursor.load(Ordering::Relaxed), 1);
         assert!(board.slots.get(slot_idx).expect("slot").lock().is_some());
         active.end(2100);
-        assert!(board.slots.get(slot_idx).expect("slot").lock().is_none(), "Drop frees claimed slot");
+        assert!(
+            board.slots.get(slot_idx).expect("slot").lock().is_none(),
+            "Drop frees claimed slot"
+        );
     }
 
     #[test]
@@ -1458,7 +1664,11 @@ mod board_fast_path_tests {
         {
             let _unwatched = SlotsActiveGuard::new(&board, false);
             let run = board.show(Stage::Scripts, Label::of("serde_derive"), 0, 1_000);
-            let act = board.show_activity(blaze_cli_core::status::WorkKind::ProcMacro, Label::of("quote"), 2_000);
+            let act = board.show_activity(
+                blaze_cli_core::status::WorkKind::ProcMacro,
+                Label::of("quote"),
+                2_000,
+            );
             assert!(!run.handle().is_watched());
             assert!(!act.handle().is_watched());
             let mut ran_closure = false;
@@ -1485,7 +1695,10 @@ mod board_fast_path_tests {
         });
         {
             let entry = board.slots.get(slot_idx).expect("slot").lock().expect("occupied");
-            assert_eq!(entry.label.as_str(), "serde_derive · compiling 42/318 · deserialize_struct");
+            assert_eq!(
+                entry.label.as_str(),
+                "serde_derive · compiling 42/318 · deserialize_struct"
+            );
             assert_eq!(entry.from_ns, 5_000_000_000, "set_label must preserve from_ns");
             assert_eq!(entry.stage, Some(Stage::Scripts));
             assert_eq!(entry.kind, blaze_cli_core::status::WorkKind::ProcMacro);
@@ -1506,7 +1719,10 @@ mod board_fast_path_tests {
         handle.set_label(|label| {
             let _ = label.write_str("stale_after_drop");
         });
-        assert!(board.slots.get(slot_idx).expect("slot").lock().is_none(), "stale handle must not re-populate empty slot");
+        assert!(
+            board.slots.get(slot_idx).expect("slot").lock().is_none(),
+            "stale handle must not re-populate empty slot"
+        );
 
         // Force slot reuse at the same index after wrap-around (`SLOTS`), giving a distinct ticket.
         board.cursor.store(slot_idx + SLOTS, Ordering::Relaxed);

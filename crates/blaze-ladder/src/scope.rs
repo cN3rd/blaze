@@ -128,9 +128,10 @@ impl CodeRecordError {
     /// is the instance's.
     pub fn scope(&self) -> Scope {
         match self {
-            CodeRecordError::Store(_) | CodeRecordError::Seal(_) | CodeRecordError::LirWrite(_) | CodeRecordError::Entry(_) => {
-                Scope::Suite
-            }
+            CodeRecordError::Store(_)
+            | CodeRecordError::Seal(_)
+            | CodeRecordError::LirWrite(_)
+            | CodeRecordError::Entry(_) => Scope::Suite,
             // Each was `matches!`'s `false`.
             CodeRecordError::Emit(_)
             | CodeRecordError::AirSink(_)

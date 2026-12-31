@@ -32,10 +32,12 @@ pub mod seam;
 
 pub use features::{Feature, FeatureError, Features};
 pub use names::{Named, Names, Outside};
-pub use routines::RoutinePlaces;
-pub use record::{Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind};
-pub use regs::{ARM64, Arch, CallClobbers, Machine, Os, Reg, RegClass, RegDesc, RegSet};
+pub use record::{
+    Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind,
+};
 pub use regs::x86_64::X86_64_SYSV;
+pub use regs::{ARM64, Arch, CallClobbers, Machine, Os, Reg, RegClass, RegDesc, RegSet};
+pub use routines::RoutinePlaces;
 pub use seam::{Tier, TierError, TierName};
 
 #[cfg(test)]

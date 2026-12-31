@@ -9,13 +9,15 @@
 //! source with no evaluator refuses the same head by name (`ConstRefused::NoEvaluator`).
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (real core, alloc, std).
 
-
 use crate::test_assert::{Must, MustErr};
 use blaze_ids::id::ContentId;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::heads::Want;
-use blaze_ladder::front2::tables::head::{CellFailure, ConstRefused, FreezeFailure, HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts, cell_of, const_value_digest};
+use blaze_ladder::front2::tables::head::{
+    CellFailure, ConstRefused, FreezeFailure, HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts,
+    cell_of, const_value_digest,
+};
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
@@ -26,10 +28,18 @@ use blaze_surface::{Namespace, PathKind};
 fn frozen_a(text: &str, evaluate: bool) -> Result<(ContentId, u128), String> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/consts/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "consts", dir: "/consts/", root: "/consts/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "consts",
+        dir: "/consts/",
+        root: "/consts/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -37,32 +47,59 @@ fn frozen_a(text: &str, evaluate: bool) -> Result<(ContentId, u128), String> {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let key_of = |ns: Namespace, n: &str| {
-        let found = names::path(&names, names.root(0), ns, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            ns,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key
     };
     let (a, n) = (key_of(Namespace::Types, "A"), key_of(Namespace::Values, "N"));
     let prepared = &Prepares::new();
     let mut evaluator = StoreConsts { names: &names, index: &front.index, prepared };
-    let consts: Option<&mut dyn blaze_ladder::front2::tables::head::ConstValues<'_>> = if evaluate { Some(&mut evaluator) } else { None };
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: &names, sized: front.index.lang("sized"), pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: &frame, consts, known: None, owners: None });
+    let consts: Option<&mut dyn blaze_ladder::front2::tables::head::ConstValues<'_>> =
+        if evaluate { Some(&mut evaluator) } else { None };
+    let mut source = SeededHeads::new(SeededHeadsOpts {
+        names: &names,
+        sized: front.index.lang("sized"),
+        pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP,
+        frame: &frame,
+        consts,
+        known: None,
+        owners: None,
+    });
     let cell = cell_of(&names, Want::Head(a)).unwrap_or_else(|e| panic!("the cell of `A`: {e}"));
-    let got = source.cell(cell).map(|(frozen, reads)| (frozen.meaning(), reads.consts.iter().find(|(k, _)| *k == n).map(|(_, b)| *b)));
+    let got = source.cell(cell).map(|(frozen, reads)| {
+        (frozen.meaning(), reads.consts.iter().find(|(k, _)| *k == n).map(|(_, b)| *b))
+    });
     match got {
         Ok((meaning, Some(value))) => Ok((meaning, value)),
         Ok((_, None)) => panic!("`A`'s reads miss `N`'s value"),
         // Every ask of a failed cell names the cell (lane HF1); its own reason is kept by the
         // source ([`SeededHeads::failure`]): here the constant with no evaluator.
         Err(error) => {
-            let Some(FreezeFailure::Again { want, failed }) = error.failure() else { panic!("freezing `A`: {error}") };
+            let Some(FreezeFailure::Again { want, failed }) = error.failure() else {
+                panic!("freezing `A`: {error}")
+            };
             assert_eq!((*want, *failed), (cell, cell), "a cell that failed by itself names itself");
             let e = match source.failure(cell) {
-                Some((CellFailure::Own(e), _)) if matches!(e.failure(), Some(FreezeFailure::Const { error: ConstRefused::NoEvaluator, .. })) => e.to_string(),
+                Some((CellFailure::Own(e), _))
+                    if matches!(
+                        e.failure(),
+                        Some(FreezeFailure::Const { error: ConstRefused::NoEvaluator, .. })
+                    ) =>
+                {
+                    e.to_string()
+                }
                 other => panic!("`A`'s kept failure: {other:?}"),
             };
             // A failed cell is made once: asked again, it is refused by name, with no attempt.
             let attempts = source.attempts;
             match source.cell(cell) {
-                Err(e) if matches!(e.failure(), Some(FreezeFailure::Again { want, failed }) if (*want, *failed) == (cell, cell)) => {}
+                Err(e) if matches!(e.failure(), Some(FreezeFailure::Again { want, failed }) if (*want, *failed) == (cell, cell)) =>
+                    {}
                 Err(other) => panic!("`A` asked again: {other}"),
                 Ok(_) => panic!("`A` asked again froze"),
             }
@@ -77,15 +114,26 @@ fn frozen_a(text: &str, evaluate: bool) -> Result<(ContentId, u128), String> {
 fn a_frozen_head_reads_its_constants_value() {
     const FOUR: &str = "const N: usize = 4;\npub struct A(pub [u8; N]);\nfn main() {}\n";
     const EIGHT: &str = "const N: usize = 8;\npub struct A(pub [u8; N]);\nfn main() {}\n";
-    const COMMENTED: &str = "const N: usize = /* four */ 4;\npub struct A(pub [u8; N]);\nfn main() {}\n";
+    const COMMENTED: &str =
+        "const N: usize = /* four */ 4;\npub struct A(pub [u8; N]);\nfn main() {}\n";
     let (four, v4) = frozen_a(FOUR, true).unwrap_or_else(|e| panic!("with an evaluator: {e}"));
     let (eight, v8) = frozen_a(EIGHT, true).unwrap_or_else(|e| panic!("with an evaluator: {e}"));
-    let (commented, vc) = frozen_a(COMMENTED, true).unwrap_or_else(|e| panic!("with an evaluator: {e}"));
+    let (commented, vc) =
+        frozen_a(COMMENTED, true).unwrap_or_else(|e| panic!("with an evaluator: {e}"));
     assert_eq!((v4, v8, vc), (4, 8, 4), "the values `A`'s head read");
     assert_ne!(four, eight, "ORACLE (rule 21): `N` = 4 and 8 froze `A` alike");
-    assert_ne!(const_value_digest(v4), const_value_digest(v8), "the value reads of 4 and 8 are alike");
-    assert_eq!(four, commented, "a comment in `N`'s body that keeps its value moved `A`'s frozen head");
+    assert_ne!(
+        const_value_digest(v4),
+        const_value_digest(v8),
+        "the value reads of 4 and 8 are alike"
+    );
+    assert_eq!(
+        four, commented,
+        "a comment in `N`'s body that keeps its value moved `A`'s frozen head"
+    );
     let refused = frozen_a(FOUR, false).must_err("CONTROL: with no evaluator `A` froze");
     assert!(refused.contains("no constant evaluator"), "{refused}");
-    println!("frozen consts: N = 4 and 8 move A; a comment keeps it; no evaluator: refused, and refused again unfrozen");
+    println!(
+        "frozen consts: N = 4 and 8 move A; a comment keeps it; no evaluator: refused, and refused again unfrozen"
+    );
 }

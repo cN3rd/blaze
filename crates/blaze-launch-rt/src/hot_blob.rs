@@ -118,12 +118,16 @@ impl HotBlobTable {
         let (slot, retirement) = match found {
             Some(slot) => {
                 let index = self.retired_len.load(Ordering::Acquire);
-                let destination = self.retired.get(index)
+                let destination = self
+                    .retired
+                    .get(index)
                     .ok_or(BlobError::RetiredFull { capacity: MAX_RETIRED_BLOBS })?;
                 (slot, Some((index, destination)))
             }
             None => {
-                let slot = self.slots.get(count)
+                let slot = self
+                    .slots
+                    .get(count)
                     .ok_or(BlobError::TableFull { capacity: MAX_LIVE_BLOBS })?;
                 (slot, None)
             }

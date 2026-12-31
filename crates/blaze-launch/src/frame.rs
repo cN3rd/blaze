@@ -35,7 +35,10 @@ impl fmt::Display for FrameError {
             FrameError::EntryTooLong => f.write_str("unwind entry exceeds its 32-bit format"),
             FrameError::RangeOverflow => f.write_str("unwind range exceeds the address space"),
             FrameError::ReturnAddress { register } => {
-                write!(f, "return address register {register} is past the 255 a version 1 CIE holds")
+                write!(
+                    f,
+                    "return address register {register} is past the 255 a version 1 CIE holds"
+                )
             }
             FrameError::DataAreaWithoutRoutine => {
                 f.write_str("a data area for a personality routine, and no routine")
@@ -61,7 +64,8 @@ pub struct Entry {
 
 fn uleb<O: Bytes>(out: &mut O, value: u64) -> Result<(), FrameError> {
     let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    let len =
+        leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     out.extend_from_slice(bytes.get(..len).ok_or(FrameError::EntryTooLong)?);
     Ok(())
 }
@@ -75,7 +79,8 @@ fn sleb<O: Bytes>(out: &mut O, value: i64) -> Result<(), FrameError> {
 
 /// The encoded length excludes its own four bytes, but includes the DW_CFA_nop padding.
 fn record_size(header: usize, instructions: usize) -> Result<(usize, u32), FrameError> {
-    let size = header.checked_add(instructions)
+    let size = header
+        .checked_add(instructions)
         .and_then(crate::bundle_archive::padded_len)
         .ok_or(FrameError::EntryTooLong)?;
     let payload = size.checked_sub(4).ok_or(FrameError::EntryTooLong)?;

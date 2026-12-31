@@ -2,9 +2,9 @@
 //! the resulting definition key crosses the boundary, never the lookup scope.
 
 use blaze_expand::origin_column::{InputShape, input_places};
-use hashbrown::HashSet as Set;
 use blaze_ids::id::ItemKey;
 use blaze_surface::{BuildError, ItemKind, Range};
+use hashbrown::HashSet as Set;
 
 use crate::crate_roots::TextMarks;
 use crate::names::{PathError, Resolved, Why, Written};
@@ -29,19 +29,30 @@ pub(super) fn heads<'a>(
     reachable: &impl Fn(ItemKey) -> bool,
 ) -> Result<Option<Heads>, BuildError> {
     let text = source.header;
-    let places = input_places(text, InputShape::Whole, names.edition)
-        .map_err(|error| match error {
-            blaze_expand::LexError::Refused { .. } => BuildError::Disagrees { table: super::TABLE, what: "impl header does not lex" },
-            blaze_expand::LexError::Stream(blaze_expand::StreamError::TooLarge { .. }) => BuildError::TooLarge { table: "impl header token stream" },
-            blaze_expand::LexError::Stream(_) => BuildError::Disagrees { table: super::TABLE, what: "invalid impl header token stream" },
+    let places =
+        input_places(text, InputShape::Whole, names.edition).map_err(|error| match error {
+            blaze_expand::LexError::Refused { .. } => {
+                BuildError::Disagrees { table: super::TABLE, what: "impl header does not lex" }
+            }
+            blaze_expand::LexError::Stream(blaze_expand::StreamError::TooLarge { .. }) => {
+                BuildError::TooLarge { table: "impl header token stream" }
+            }
+            blaze_expand::LexError::Stream(_) => BuildError::Disagrees {
+                table: super::TABLE,
+                what: "invalid impl header token stream",
+            },
         })?;
     let token = |i: usize| places.get(i).map_or("", |&(lo, hi)| Range::new(lo, hi).of(text));
-    let colons = |i: usize| token(i) == ":" && token(i + 1) == ":" && places[i].1 == places[i + 1].0;
+    let colons =
+        |i: usize| token(i) == ":" && token(i + 1) == ":" && places[i].1 == places[i + 1].0;
     let ident = |s: &str| {
-        s.starts_with(|c: char| c == '_' || c.is_alphabetic() || !c.is_ascii()) && !s.contains(['"', '\''])
+        s.starts_with(|c: char| c == '_' || c.is_alphabetic() || !c.is_ascii())
+            && !s.contains(['"', '\''])
     };
-    let mut i = (0..places.len()).find(|&i| token(i) == "impl")
-        .ok_or(BuildError::Disagrees { table: super::TABLE, what: "impl header without impl token" })? + 1;
+    let mut i = (0..places.len()).find(|&i| token(i) == "impl").ok_or(BuildError::Disagrees {
+        table: super::TABLE,
+        what: "impl header without impl token",
+    })? + 1;
     // ZIR gives both kinds of parameter in declaration order as slices of
     // this header. Match those exact tokens so a bound, nested argument or
     // comment cannot be mistaken for a binder. Only types shadow type paths.
@@ -52,7 +63,10 @@ pub(super) fn heads<'a>(
             pos += 1;
         }
         if pos == places.len() {
-            return Err(BuildError::Disagrees { table: super::TABLE, what: "impl parameter and token places" });
+            return Err(BuildError::Disagrees {
+                table: super::TABLE,
+                what: "impl parameter and token places",
+            });
         }
         if token(pos - 1) != "const" {
             parameters.insert(unraw(param));
@@ -60,7 +74,8 @@ pub(super) fn heads<'a>(
         pos += 1;
     }
     let owner = principal(header.self_ty);
-    let mut heads = Heads { self_key: None, trait_key: None, blanket: parameters.contains(&unraw(owner)) };
+    let mut heads =
+        Heads { self_key: None, trait_key: None, blanket: parameters.contains(&unraw(owner)) };
     let mut depth = 0usize;
     let mut binders = header.params.iter().peekable();
     while i < places.len() {
@@ -86,8 +101,22 @@ pub(super) fn heads<'a>(
             i += 2;
         } else if word == "$" && token(i + 1) == "crate" {
             i += 1;
-        } else if !ident(word) || matches!(word, "impl" | "unsafe" | "const" | "for" | "where"
-            | "dyn" | "as" | "fn" | "mut" | "extern" | "_") {
+        } else if !ident(word)
+            || matches!(
+                word,
+                "impl"
+                    | "unsafe"
+                    | "const"
+                    | "for"
+                    | "where"
+                    | "dyn"
+                    | "as"
+                    | "fn"
+                    | "mut"
+                    | "extern"
+                    | "_"
+            )
+        {
             i += 1;
             continue;
         }
@@ -116,17 +145,29 @@ pub(super) fn heads<'a>(
         }
         // Named fn arguments and associated binding labels (Item = Ty,
         // Item: Bound) introduce no path. A where predicate's LHS does.
-        if depth > 0 && i == start + 1 && matches!(prev, "(" | "<" | ",")
-            && matches!(token(i), ":" | "=") && !colons(i) {
+        if depth > 0
+            && i == start + 1
+            && matches!(prev, "(" | "<" | ",")
+            && matches!(token(i), ":" | "=")
+            && !colons(i)
+        {
             continue;
         }
-        let lookup = resolve(names, built, source.module, source.marks, path)
-            .ok_or(BuildError::Disagrees { table: super::TABLE, what: "impl header and path tokens" })?;
+        let lookup = resolve(names, built, source.module, source.marks, path).ok_or(
+            BuildError::Disagrees { table: super::TABLE, what: "impl header and path tokens" },
+        )?;
         let (resolved, len) = match lookup {
             Ok(hit) => hit,
             Err(e) => match e.why {
-                Why::Private | Why::Ambiguous | Why::SuperPastRoot | Why::NotAModule => return Ok(None),
-                Why::Unbounded => return Err(BuildError::Disagrees { table: super::TABLE, what: "impl path exceeds lookup bound" }),
+                Why::Private | Why::Ambiguous | Why::SuperPastRoot | Why::NotAModule => {
+                    return Ok(None);
+                }
+                Why::Unbounded => {
+                    return Err(BuildError::Disagrees {
+                        table: super::TABLE,
+                        what: "impl path exceeds lookup bound",
+                    });
+                }
                 // A partial world may still export a known self head with TRAIT_UNREAD.
                 Why::NotFound | Why::NotRead { .. } | Why::Refused { .. } | Why::Empty => continue,
             },
@@ -213,7 +254,9 @@ fn alias_target<'a>(
             Some(TextMarks { text: made.text, column: made.column.ok()? })
         }
     };
-    let Ok((resolved, len)) = resolve(names, built, source.module, marks, path)? else { return None };
+    let Ok((resolved, len)) = resolve(names, built, source.module, marks, path)? else {
+        return None;
+    };
     Some(resolved.whole(len)?.key)
 }
 
@@ -223,9 +266,13 @@ fn referent(mut ty: &str) -> &str {
     while let Some(rest) = ty.strip_prefix('&') {
         ty = rest.trim_start();
         if let Some(lifetime) = ty.strip_prefix('\'') {
-            ty = lifetime.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_').trim_start();
+            ty =
+                lifetime.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_').trim_start();
         }
-        if let Some(after) = ty.strip_prefix("mut").filter(|s| !s.starts_with(|c: char| c.is_alphanumeric() || c == '_')) {
+        if let Some(after) = ty
+            .strip_prefix("mut")
+            .filter(|s| !s.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        {
             ty = after.trim_start();
         }
     }

@@ -25,7 +25,6 @@
 //! `pass/tls_index.rs`; the [`getter`] runs only on its miss, and the [`ender`] is the key's
 //! destructor.
 
-
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, RefKind};
 use blaze_lir::{Block, BuildError, Builder, Flags, Full, IntCond, Op, Ty, Value, VerifiedFunc};
@@ -34,8 +33,9 @@ use super::NO_MEMORY_TRAP;
 
 // The forms' one home is blaze-code's `tls` (the launcher's run mode writes them too).
 pub use blaze_code::tls::{
-    CAP, DESC_BYTES, DESC_CAP, DESC_COUNT, DESC_KEY, DESC_ROOT, DESC_VARS, ROOT_OWN, ROW_ALIGN, ROW_BYTES, ROW_INIT,
-    ROW_INIT_LEN, ROW_SIZE, TABLE_DESC, TABLE_LEN, TABLE_ROOT_AT, TABLE_ROUNDS, TABLE_SLOTS, var_row,
+    CAP, DESC_BYTES, DESC_CAP, DESC_COUNT, DESC_KEY, DESC_ROOT, DESC_VARS, ROOT_OWN, ROW_ALIGN,
+    ROW_BYTES, ROW_INIT, ROW_INIT_LEN, ROW_SIZE, TABLE_DESC, TABLE_LEN, TABLE_ROOT_AT,
+    TABLE_ROUNDS, TABLE_SLOTS, var_row,
 };
 
 /// The destructor round the ender frees in: PTHREAD_DESTRUCTOR_ITERATIONS is 4 on macOS and
@@ -69,9 +69,7 @@ const LEAST_SLOTS: u64 = 16;
 
 // The reservation is immutable. Reading the live count here would race the
 // publisher of unrelated new rows. CAP bounds both table growth and row offsets.
-fn check_index(
-    b: &mut Builder<Full>, index: Value, cap: Value, bad: Block,
-) {
+fn check_index(b: &mut Builder<Full>, index: Value, cap: Value, bad: Block) {
     let limit = b.iconst(Ty::I64, u128::from(CAP));
     let limit = b.binary(Op::Umin, Flags::NONE, cap, limit);
     let outside = b.icmp(IntCond::Uge, index, limit);
@@ -81,9 +79,7 @@ fn check_index(
 }
 
 // A rounded allocation must cover every byte the copy and zero-fill will touch.
-fn copy_layout(
-    b: &mut Builder<Full>, size: Value, align: Value, bad: Block,
-) -> (Value, Value) {
+fn copy_layout(b: &mut Builder<Full>, size: Value, align: Value, bad: Block) -> (Value, Value) {
     let zero = b.iconst(Ty::I64, 0);
     let one = b.iconst(Ty::I64, 1);
     let mask = b.binary(Op::Sub, Flags::NONE, align, one);
@@ -125,9 +121,24 @@ pub fn getter() -> Result<VerifiedFunc, BuildError> {
     );
     b.set_signature(sig);
     let get_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
-    let set_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
-    let realloc_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR), Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
-    let alloc_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::PTR)]);
+    let set_sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I32)],
+    );
+    let realloc_sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::PTR), Param::of(Ty::I64)],
+        &[Param::of(Ty::PTR)],
+    );
+    let alloc_sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::I64)],
+        &[Param::of(Ty::PTR)],
+    );
     let copy_sig = b.sig(
         Conv::C,
         Variadic::No,
@@ -140,7 +151,8 @@ pub fn getter() -> Result<VerifiedFunc, BuildError> {
         &[Param::of(Ty::PTR), Param::of(Ty::I32), Param::of(Ty::I64)],
         &[Param::of(Ty::PTR)],
     );
-    let [get, set, realloc, aligned_alloc, memcpy, memset] = [0, 1, 2, 3, 4, 5].map(|p| b.reference(RefKind::Func, p));
+    let [get, set, realloc, aligned_alloc, memcpy, memset] =
+        [0, 1, 2, 3, 4, 5].map(|p| b.reference(RefKind::Func, p));
 
     let entry = b.create_block(BlockKind::Normal);
     let have = b.create_block(BlockKind::Normal);
@@ -309,7 +321,12 @@ pub fn ender() -> Result<VerifiedFunc, BuildError> {
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     b.set_signature(sig);
-    let set_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64), Param::of(Ty::PTR)], &[Param::of(Ty::I32)]);
+    let set_sig = b.sig(
+        Conv::C,
+        Variadic::No,
+        &[Param::of(Ty::I64), Param::of(Ty::PTR)],
+        &[Param::of(Ty::I32)],
+    );
     let free_sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::PTR)], &[]);
     let [set, free_copy, free_table] = [0, 1, 2].map(|p| b.reference(RefKind::Func, p));
 
@@ -401,7 +418,8 @@ pub fn ender() -> Result<VerifiedFunc, BuildError> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BAD_ROW_TRAP, BlockKind, Builder, CAP, Conv, Full, Param, Ty, Variadic, check_index, copy_layout,
+        BAD_ROW_TRAP, BlockKind, Builder, CAP, Conv, Full, Param, Ty, Variadic, check_index,
+        copy_layout,
     };
     use blaze_lir::eval::{Outcome, Trap, Val, run_in};
 
@@ -436,13 +454,18 @@ mod tests {
             }
         };
         for args in [
-            [1, 1, 1, 1], [CAP, u64::MAX, 1, 1], [u64::MAX, CAP, 1, 1],
-            [0, 1, 8, 0], [0, 1, 8, 3], [0, 1, u64::MAX - 14, 16],
+            [1, 1, 1, 1],
+            [CAP, u64::MAX, 1, 1],
+            [u64::MAX, CAP, 1, 1],
+            [0, 1, 8, 0],
+            [0, 1, 8, 3],
+            [0, 1, u64::MAX - 14, 16],
         ] {
             assert!(matches!(run(args), Outcome::Trapped(Trap::Code(BAD_ROW_TRAP))));
         }
         for (args, expected) in [
-            ([0, 1, 0, 1], 16), ([CAP - 1, CAP, 33, 32], 64),
+            ([0, 1, 0, 1], 16),
+            ([CAP - 1, CAP, 33, 32], 64),
             ([0, 1, u64::MAX - 15, 16], u64::MAX - 15),
         ] {
             let Outcome::Returned(values) = run(args) else { panic!("valid TLS layout") };

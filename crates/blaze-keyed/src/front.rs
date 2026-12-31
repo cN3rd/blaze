@@ -32,7 +32,6 @@
 //! Every method takes `&self` and is called from worker threads at once, for different units
 //! and items: a `Front` is `Sync`, and keeps nothing mutable it does not lock itself.
 
-
 use alloc::vec::Vec;
 
 use blaze_format::Aligned;
@@ -101,7 +100,12 @@ pub struct Table<'u> {
 impl<'u> Table<'u> {
     /// The table of unit `unit` owned by `owner` whose surface record is `surface` and whose
     /// bodies made `made`: its fact table read in place.
-    pub fn of(unit: u32, owner: Owner, surface: &'u [u8], made: &'u [Fact]) -> Result<Table<'u>, Unanswerable> {
+    pub fn of(
+        unit: u32,
+        owner: Owner,
+        surface: &'u [u8],
+        made: &'u [Fact],
+    ) -> Result<Table<'u>, Unanswerable> {
         let invalid = |error| {
             let (at, what) = crate::format_location(error);
             Unanswerable::SurfaceFormat { unit, at, what }
@@ -154,12 +158,22 @@ impl Unanswerable {
     pub fn failed(self) -> TaskFailed {
         TaskFailed::Refused {
             what: match self {
-                Unanswerable::Unrouted { .. } => "an ask whose fact id names no fact kind (record::route)",
-                Unanswerable::NoAsker { .. } => "an ask of what the asking unit sees, by a task with no own surface",
-                Unanswerable::NoLate { .. } => "a late read the request did not read (rule keys-cover-every-input)",
-                Unanswerable::NotASurface { .. } => "a table of the universe whose surface record does not open",
+                Unanswerable::Unrouted { .. } => {
+                    "an ask whose fact id names no fact kind (record::route)"
+                }
+                Unanswerable::NoAsker { .. } => {
+                    "an ask of what the asking unit sees, by a task with no own surface"
+                }
+                Unanswerable::NoLate { .. } => {
+                    "a late read the request did not read (rule keys-cover-every-input)"
+                }
+                Unanswerable::NotASurface { .. } => {
+                    "a table of the universe whose surface record does not open"
+                }
                 Unanswerable::SurfaceFormat { what, .. } => what,
-                Unanswerable::DriverOwn { .. } => "only the driver answers a span file or a body's MIR",
+                Unanswerable::DriverOwn { .. } => {
+                    "only the driver answers a span file or a body's MIR"
+                }
             },
         }
     }
@@ -172,7 +186,8 @@ fn row(facts: &[Fact], id: &ContentId) -> Option<ContentId> {
 
 /// Only these routes can be replayed by a surface or body task's universe.
 pub(crate) fn table_route(id: &ContentId) -> Result<Route, Unanswerable> {
-    let route = record::route(id).map_err(|unrouted| Unanswerable::Unrouted { id: unrouted.id, kind: unrouted.kind })?;
+    let route = record::route(id)
+        .map_err(|unrouted| Unanswerable::Unrouted { id: unrouted.id, kind: unrouted.kind })?;
     if matches!(record::kind_of(id), Some(record::FactKind::SpanFile | record::FactKind::Mir)) {
         return Err(Unanswerable::DriverOwn { id: *id });
     }
@@ -222,11 +237,12 @@ impl<'u> Universe<'u> {
 mod tests {
     use super::*;
 
-
     #[test]
     fn a_malformed_surface_reports_the_unit_and_format_error() {
         let error = Table::of(7, Owner([1; 8]), &[], &[]).unwrap_err();
-        assert!(matches!(error, Unanswerable::SurfaceFormat { unit: 7, what, .. } if !what.is_empty()));
+        assert!(
+            matches!(error, Unanswerable::SurfaceFormat { unit: 7, what, .. } if !what.is_empty())
+        );
     }
 
     #[test]
@@ -234,7 +250,10 @@ mod tests {
         let key = Key::<Body>::from_id(ContentId([1; 32]));
         let (_, bytes) = record::write_read(key, &[], &[], &[]);
         let bytes = Aligned::copy_from(&bytes);
-        assert_eq!(Table::of(3, Owner([1; 8]), &bytes, &[]).unwrap_err(), Unanswerable::NotASurface { unit: 3 });
+        assert_eq!(
+            Table::of(3, Owner([1; 8]), &bytes, &[]).unwrap_err(),
+            Unanswerable::NotASurface { unit: 3 }
+        );
     }
 
     #[test]
@@ -248,7 +267,13 @@ mod tests {
     fn a_mir_read_needs_the_driver_even_when_the_owner_is_present() {
         let item = StableId(ContentId([1; 32]));
         let id = record::mir_id(&item);
-        let tables = [Table { unit: 3, owner: Owner::of_subject(&item.0), surface: &[], facts: &[], made: &[] }];
+        let tables = [Table {
+            unit: 3,
+            owner: Owner::of_subject(&item.0),
+            surface: &[],
+            facts: &[],
+            made: &[],
+        }];
         let universe = Universe { asker: 3, tables: &tables, outside: &[] };
         assert_eq!(universe.answer(&id), Err(Unanswerable::DriverOwn { id }));
     }
@@ -291,14 +316,25 @@ pub trait Front: Sync {
     /// (its dependencies' tables). Returns the record's bytes, 16-aligned.
     ///
     /// Floor: the unit's own scopes once; one lookup per fact asked of a dependency.
-    fn surface(&self, unit: u32, key: Key<Surface>, universe: Universe<'_>) -> Result<Aligned, TaskFailed>;
+    fn surface(
+        &self,
+        unit: u32,
+        key: Key<Surface>,
+        universe: Universe<'_>,
+    ) -> Result<Aligned, TaskFailed>;
 
     /// The body record of `item` in unit `unit` for `key`: what the body's check made, the facts
     /// it makes, and its shape over `universe` (the dependencies' tables and the unit's own).
     /// Returns the record's bytes, 16-aligned.
     ///
     /// Floor: the body's own check plus one lookup per fact it asks.
-    fn body(&self, unit: u32, item: StableId, key: Key<Body>, universe: Universe<'_>) -> Result<Aligned, TaskFailed>;
+    fn body(
+        &self,
+        unit: u32,
+        item: StableId,
+        key: Key<Body>,
+        universe: Universe<'_>,
+    ) -> Result<Aligned, TaskFailed>;
 
     /// [`Front::body`] running `steps` ([`Steps`]), under `key`, which the driver made with
     /// [`Steps::key`]: what the host calls. A front end that makes MIR-alone bodies (blaze-front's
@@ -306,10 +342,19 @@ pub trait Front: Sync {
     /// and refuses [`Steps::Mir`] by name, so a unit not asked is never checked in its place.
     ///
     /// Floor: as [`Front::body`], less the borrow check for [`Steps::Mir`].
-    fn body_of(&self, unit: u32, item: StableId, key: Key<Body>, steps: Steps, universe: Universe<'_>) -> Result<Aligned, TaskFailed> {
+    fn body_of(
+        &self,
+        unit: u32,
+        item: StableId,
+        key: Key<Body>,
+        steps: Steps,
+        universe: Universe<'_>,
+    ) -> Result<Aligned, TaskFailed> {
         match steps {
             Steps::Checked => self.body(unit, item, key, universe),
-            Steps::Mir => Err(TaskFailed::Refused { what: "this front end makes no MIR-alone body (a body of a unit no request checks)" }),
+            Steps::Mir => Err(TaskFailed::Refused {
+                what: "this front end makes no MIR-alone body (a body of a unit no request checks)",
+            }),
         }
     }
 
@@ -336,7 +381,9 @@ pub trait Front: Sync {
         universe: Universe<'_>,
     ) -> Result<Aligned, TaskFailed> {
         let _ = (program, ask, key, bodies, universe);
-        Err(TaskFailed::Refused { what: "this front end makes no plans (the code path is not built in it)" })
+        Err(TaskFailed::Refused {
+            what: "this front end makes no plans (the code path is not built in it)",
+        })
     }
 
     /// The code record for `key` ([`crate::kind::CodeRecordInputs`]) of program `program`, from
@@ -370,7 +417,9 @@ pub trait Front: Sync {
         universe: Universe<'_>,
     ) -> Result<Aligned, TaskFailed> {
         let _ = (program, key, plan, callees, bodies, universe);
-        Err(TaskFailed::Refused { what: "this front end makes no code (the code path is not built in it)" })
+        Err(TaskFailed::Refused {
+            what: "this front end makes no code (the code path is not built in it)",
+        })
     }
 
     /// The span tables of `owner` (a function, const or static of unit `unit`, by its item key)
@@ -387,11 +436,18 @@ pub trait Front: Sync {
     /// comment above an item moves its span tables and nothing of its plan or code.
     ///
     /// Floor: the owner's body lowered from text and its tables made, O(its spans).
-    fn spans(&self, unit: u32, owner: StableId, universe: Universe<'_>) -> Result<SpanTables, TaskFailed> {
-    let frame = ::alloc::alloc::Global;
+    fn spans(
+        &self,
+        unit: u32,
+        owner: StableId,
+        universe: Universe<'_>,
+    ) -> Result<SpanTables, TaskFailed> {
+        let frame = ::alloc::alloc::Global;
 
         let _ = (unit, owner, universe, frame);
-        Err(TaskFailed::Refused { what: "this front end makes no span tables (the code path is not built in it)" })
+        Err(TaskFailed::Refused {
+            what: "this front end makes no span tables (the code path is not built in it)",
+        })
     }
 
     /// One link step of program `program`: `changes` are exactly the rows that came, went or
@@ -420,10 +476,12 @@ pub trait Front: Sync {
         spans: &[(ContentId, &[u8])],
         payload: &[u8],
     ) -> Result<Linked, TaskFailed> {
-    let frame = ::alloc::alloc::Global;
+        let frame = ::alloc::alloc::Global;
 
         let _ = (program, changes, code, plans, spans, payload, frame);
-        Err(TaskFailed::Refused { what: "this front end links nothing (blaze-link is not behind it yet)" })
+        Err(TaskFailed::Refused {
+            what: "this front end links nothing (blaze-link is not behind it yet)",
+        })
     }
 }
 

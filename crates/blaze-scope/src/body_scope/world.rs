@@ -7,7 +7,6 @@
 //! [`OwnNames`] alone answers them: the two worlds answer one question about one block, so a
 //! differential compares them (super::impl_table).
 
-
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{CrateRootBuilder, ItemKind, ModuleInfo, Namespace, ScopeBuilder};
 
@@ -96,9 +95,17 @@ impl<'r, 'a> World<&'a str> for BodyWorld<'r, 'a> {
 }
 
 impl HeadNames for BodyWorld<'_, '_> {
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    fn type_path(
+        &self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         // The records are read as of the segments' shorter borrow (as `OwnNames` reads its).
-        fn walk<'s>(world: BodyWorld<'s, 's>, module: ItemKey, written: Written<'_, &'s str>) -> Result<Resolved, PathError> {
+        fn walk<'s>(
+            world: BodyWorld<'s, 's>,
+            module: ItemKey,
+            written: Written<'_, &'s str>,
+        ) -> Result<Resolved, PathError> {
             names::path(&world, module, Namespace::Types, written)
         }
         walk(*self, module, written)
@@ -109,13 +116,17 @@ impl HeadNames for BodyWorld<'_, '_> {
         // (the crate's file, or an expansion the body's solve made).
         if let Some((it, at)) = self.body.solved.tables.texts.get(&key) {
             let outline = match *at {
-                At::Expansion(call) => match self.body.solved.expansions.get(&call).and_then(|e| e.made) {
-                    Some(made) => Some(&made.outline),
-                    None => self.krate.outline_at(*at).map(|(_, outline)| outline),
-                },
+                At::Expansion(call) => {
+                    match self.body.solved.expansions.get(&call).and_then(|e| e.made) {
+                        Some(made) => Some(&made.outline),
+                        None => self.krate.outline_at(*at).map(|(_, outline)| outline),
+                    }
+                }
                 At::File(_) => self.krate.outline_at(*at).map(|(_, outline)| outline),
             };
-            return Ok(outline.and_then(|o| o.items().get(it.item.at())).map(|item| item.detail.kind()));
+            return Ok(outline
+                .and_then(|o| o.items().get(it.item.at()))
+                .map(|item| item.detail.kind()));
         }
         OwnNames(self.krate).item_kind(key)
     }
@@ -130,7 +141,11 @@ pub enum RecordBodyScopeRead<'w, 'a> {
 }
 
 impl<'w, 'a: 'w, 's> crate::names::ScopeRead<'w, &'s str> for RecordBodyScopeRead<'w, 'a> {
-    fn get(self, ns: Namespace, name: &'s str) -> Result<Option<blaze_surface::Binding>, crate::names::Why> {
+    fn get(
+        self,
+        ns: Namespace,
+        name: &'s str,
+    ) -> Result<Option<blaze_surface::Binding>, crate::names::Why> {
         Ok(match self {
             RecordBodyScopeRead::Built(s) => s
                 .bindings
@@ -150,25 +165,47 @@ impl<'w, 'a: 'w, 's> crate::names::ScopeRead<'w, &'s str> for RecordBodyScopeRea
 
     fn refused(self) -> Option<(ItemKey, blaze_surface::RefusedWhy)> {
         match self {
-            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<&'a str> as crate::names::ScopeRead<'w, &'a str>>::refused(s),
+            RecordBodyScopeRead::Built(s) => {
+                <&ScopeBuilder<&'a str> as crate::names::ScopeRead<'w, &'a str>>::refused(s)
+            }
             RecordBodyScopeRead::View(v) => blaze_surface::ScopeView::refused(&v),
         }
     }
 
-    fn textual(self, child: Option<ItemKey>, name: &'s str) -> Option<(ItemKey, blaze_surface::MacroShapes)> {
+    fn textual(
+        self,
+        child: Option<ItemKey>,
+        name: &'s str,
+    ) -> Option<(ItemKey, blaze_surface::MacroShapes)> {
         match self {
             RecordBodyScopeRead::Built(s) => {
                 let end = match child {
                     None => s.textual.len(),
-                    Some(c) => s.mark(c).map_or(0, |len| usize::try_from(len).unwrap_or(usize::MAX)),
+                    Some(c) => {
+                        s.mark(c).map_or(0, |len| usize::try_from(len).unwrap_or(usize::MAX))
+                    }
                 };
-                s.textual.get(..end.min(s.textual.len())).unwrap_or(&[]).iter().rev().find(|d| d.name == name).map(|d| (d.def, d.shapes))
+                s.textual
+                    .get(..end.min(s.textual.len()))
+                    .unwrap_or(&[])
+                    .iter()
+                    .rev()
+                    .find(|d| d.name == name)
+                    .map(|d| (d.def, d.shapes))
             }
-            RecordBodyScopeRead::View(v) => <blaze_surface::ScopeView<'a> as crate::names::ScopeRead<'a, &'s str>>::textual(v, child, name),
+            RecordBodyScopeRead::View(v) => {
+                <blaze_surface::ScopeView<'a> as crate::names::ScopeRead<'a, &'s str>>::textual(
+                    v, child, name,
+                )
+            }
         }
     }
 
-    fn textual_prefix(self, len: u32, name: &'s str) -> Option<Option<(ItemKey, blaze_surface::MacroShapes)>> {
+    fn textual_prefix(
+        self,
+        len: u32,
+        name: &'s str,
+    ) -> Option<Option<(ItemKey, blaze_surface::MacroShapes)>> {
         match self {
             RecordBodyScopeRead::Built(s) => {
                 let prefix = s.textual.get(..(len as usize))?;
@@ -187,8 +224,15 @@ impl<'w, 'a: 'w, 's> crate::names::ScopeRead<'w, &'s str> for RecordBodyScopeRea
 
     fn each_trait(self, each: &mut dyn FnMut(TraitEntry<'w>)) {
         match self {
-            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<&'a str> as crate::names::ScopeRead<'w, &'a str>>::each_trait(s, each),
-            RecordBodyScopeRead::View(v) => <blaze_surface::ScopeView<'w> as crate::names::ScopeRead<'w, &'s str>>::each_trait(v, each),
+            RecordBodyScopeRead::Built(s) => <&ScopeBuilder<&'a str> as crate::names::ScopeRead<
+                'w,
+                &'a str,
+            >>::each_trait(s, each),
+            RecordBodyScopeRead::View(v) => {
+                <blaze_surface::ScopeView<'w> as crate::names::ScopeRead<'w, &'s str>>::each_trait(
+                    v, each,
+                )
+            }
         }
     }
 }
@@ -272,14 +316,24 @@ impl<'r, 'a, 's> World<&'s str> for RecordBodyWorld<'r, 'a> {
 }
 
 impl HeadNames for RecordBodyWorld<'_, '_> {
-    fn type_path(&self, module: ItemKey, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    fn type_path(
+        &self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         names::path(self, module, Namespace::Types, written)
     }
 
     fn item_kind(&self, key: ItemKey) -> Result<Option<ItemKind>, ItemsRecordError> {
         if let Some((it, at)) = self.body.solved.tables.texts.get(&key) {
             let outline = match *at {
-                At::Expansion(call) => self.body.solved.expansions.get(&call).and_then(|e| e.made).map(|made| &made.outline),
+                At::Expansion(call) => self
+                    .body
+                    .solved
+                    .expansions
+                    .get(&call)
+                    .and_then(|e| e.made)
+                    .map(|made| &made.outline),
                 At::File(file) => self.host.files.get(file as usize).map(|file| &file.outline),
             };
             if let Some(outline) = outline {

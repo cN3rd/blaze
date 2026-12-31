@@ -69,8 +69,12 @@ pub enum Unbuilt {
 impl fmt::Display for Unbuilt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Unbuilt::NoBody => f.write_str("it is declared with no body (`;`), so only the compiler can supply it"),
-            Unbuilt::MustBeOverridden => write!(f, "it is marked `#[{MUST_BE_OVERRIDDEN}]`, so its body is not its meaning"),
+            Unbuilt::NoBody => {
+                f.write_str("it is declared with no body (`;`), so only the compiler can supply it")
+            }
+            Unbuilt::MustBeOverridden => {
+                write!(f, "it is marked `#[{MUST_BE_OVERRIDDEN}]`, so its body is not its meaning")
+            }
         }
     }
 }
@@ -100,7 +104,11 @@ pub(crate) fn declared_at<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Box<
         return Box::from("(in a macro's expansion, which has no file of its own)");
     };
     let Some(shown) = names.file_shown(place.krate, file) else {
-        return format!("(file {file} of crate {}, which the names records do not name)", place.krate).into_boxed_str();
+        return format!(
+            "(file {file} of crate {}, which the names records do not name)",
+            place.krate
+        )
+        .into_boxed_str();
     };
     let line = names
         .item_start(lib)
@@ -121,21 +129,38 @@ mod tests {
 
     #[test]
     fn a_named_intrinsic_is_the_table_s_whatever_its_declaration() {
-        for (has_body, must_be_overridden) in [(false, false), (true, false), (true, true), (false, true)] {
+        for (has_body, must_be_overridden) in
+            [(false, false), (true, false), (true, true), (false, true)]
+        {
             let got = built("ctpop", Declared { has_body, must_be_overridden });
-            assert!(matches!(got, Ok(Built::Table(_))), "ctpop declared {has_body}/{must_be_overridden}: {got:?}");
+            assert!(
+                matches!(got, Ok(Built::Table(_))),
+                "ctpop declared {has_body}/{must_be_overridden}: {got:?}"
+            );
         }
     }
 
     #[test]
     fn an_unnamed_intrinsic_with_a_body_is_built_from_it() {
-        assert_eq!(built(UNNAMED, Declared { has_body: true, must_be_overridden: false }), Ok(Built::FallbackBody));
+        assert_eq!(
+            built(UNNAMED, Declared { has_body: true, must_be_overridden: false }),
+            Ok(Built::FallbackBody)
+        );
     }
 
     #[test]
     fn an_unnamed_intrinsic_with_no_body_or_must_be_overridden_is_refused_by_which() {
-        assert_eq!(built(UNNAMED, Declared { has_body: false, must_be_overridden: false }), Err(Unbuilt::NoBody));
-        assert_eq!(built(UNNAMED, Declared { has_body: true, must_be_overridden: true }), Err(Unbuilt::MustBeOverridden));
-        assert_eq!(built(UNNAMED, Declared { has_body: false, must_be_overridden: true }), Err(Unbuilt::MustBeOverridden));
+        assert_eq!(
+            built(UNNAMED, Declared { has_body: false, must_be_overridden: false }),
+            Err(Unbuilt::NoBody)
+        );
+        assert_eq!(
+            built(UNNAMED, Declared { has_body: true, must_be_overridden: true }),
+            Err(Unbuilt::MustBeOverridden)
+        );
+        assert_eq!(
+            built(UNNAMED, Declared { has_body: false, must_be_overridden: true }),
+            Err(Unbuilt::MustBeOverridden)
+        );
     }
 }

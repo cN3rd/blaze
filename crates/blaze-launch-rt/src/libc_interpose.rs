@@ -18,10 +18,10 @@ use core::ffi::{c_char, c_int, c_void};
 #[cfg(target_os = "linux")]
 use core::ffi::{c_uint, c_ulong};
 
-use libc::{sockaddr, timespec};
 #[cfg(target_os = "linux")]
 use libc::sighandler_t;
 use libc::{clockid_t, mode_t, pid_t, socklen_t};
+use libc::{sockaddr, timespec};
 
 // ---- Opaque pointer-only C structs (forwarded as raw pointers by interposition shims) ----
 
@@ -138,11 +138,22 @@ unsafe extern "C" {
     // `$INODE64` suffix). Only `realpath` uses `$DARWIN_EXTSN`.
     pub(crate) fn stat(path: *const c_char, buf: *mut libc::stat) -> c_int;
     pub(crate) fn lstat(path: *const c_char, buf: *mut libc::stat) -> c_int;
-    pub(crate) fn fstatat(dirfd: c_int, path: *const c_char, buf: *mut libc::stat, flags: c_int) -> c_int;
+    pub(crate) fn fstatat(
+        dirfd: c_int,
+        path: *const c_char,
+        buf: *mut libc::stat,
+        flags: c_int,
+    ) -> c_int;
     pub(crate) fn access(path: *const c_char, amode: c_int) -> c_int;
-    pub(crate) fn faccessat(dirfd: c_int, path: *const c_char, amode: c_int, flags: c_int) -> c_int;
+    pub(crate) fn faccessat(dirfd: c_int, path: *const c_char, amode: c_int, flags: c_int)
+    -> c_int;
     pub(crate) fn readlink(path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
-    pub(crate) fn readlinkat(dirfd: c_int, path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
+    pub(crate) fn readlinkat(
+        dirfd: c_int,
+        path: *const c_char,
+        buf: *mut c_char,
+        bufsiz: usize,
+    ) -> isize;
     #[cfg_attr(target_os = "macos", link_name = "realpath$DARWIN_EXTSN")]
     pub(crate) fn realpath(path: *const c_char, resolved: *mut c_char) -> *mut c_char;
     pub(crate) fn chdir(path: *const c_char) -> c_int;
@@ -158,14 +169,26 @@ unsafe extern "C" {
     pub(crate) fn closedir(dirp: *mut DIR) -> c_int;
 
     // -- Process exec & spawn (`bin_remap.rs`) --
-    pub(crate) fn execve(path: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    pub(crate) fn execve(
+        path: *const c_char,
+        argv: *const *const c_char,
+        envp: *const *const c_char,
+    ) -> c_int;
     pub(crate) fn execv(path: *const c_char, argv: *const *const c_char) -> c_int;
     pub(crate) fn execvp(file: *const c_char, argv: *const *const c_char) -> c_int;
     #[cfg(target_os = "linux")]
-    pub(crate) fn execvpe(file: *const c_char, argv: *const *const c_char, envp: *const *const c_char) -> c_int;
+    pub(crate) fn execvpe(
+        file: *const c_char,
+        argv: *const *const c_char,
+        envp: *const *const c_char,
+    ) -> c_int;
     #[cfg(target_os = "macos")]
     #[link_name = "execvP"]
-    pub(crate) fn execv_p(file: *const c_char, search_path: *const c_char, argv: *const *mut c_char) -> c_int;
+    pub(crate) fn execv_p(
+        file: *const c_char,
+        search_path: *const c_char,
+        argv: *const *mut c_char,
+    ) -> c_int;
     pub(crate) fn posix_spawn(
         pid: *mut pid_t,
         path: *const c_char,
@@ -201,7 +224,12 @@ unsafe extern "C" {
     #[cfg(target_os = "linux")]
     pub(crate) fn lstat64(path: *const c_char, buf: *mut stat64) -> c_int;
     #[cfg(target_os = "linux")]
-    pub(crate) fn fstatat64(dirfd: c_int, path: *const c_char, buf: *mut stat64, flags: c_int) -> c_int;
+    pub(crate) fn fstatat64(
+        dirfd: c_int,
+        path: *const c_char,
+        buf: *mut stat64,
+        flags: c_int,
+    ) -> c_int;
     #[cfg(target_os = "linux")]
     pub(crate) fn statx(
         dirfd: c_int,
@@ -211,7 +239,11 @@ unsafe extern "C" {
         statxbuf: *mut statx,
     ) -> c_int;
     #[cfg(target_os = "linux")]
-    pub(crate) fn sigaction(signum: c_int, act: *const LibcSigaction, oldact: *mut LibcSigaction) -> c_int;
+    pub(crate) fn sigaction(
+        signum: c_int,
+        act: *const LibcSigaction,
+        oldact: *mut LibcSigaction,
+    ) -> c_int;
     #[cfg(target_os = "linux")]
     pub(crate) fn signal(signum: c_int, handler: sighandler_t) -> sighandler_t;
     #[cfg(target_os = "linux")]

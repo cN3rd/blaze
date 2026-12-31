@@ -8,7 +8,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocation with guarded scratch vectors.
 
-
 use super::{
     SimplifyError, at,
     counted::{CfgInfo, read_header_edge},
@@ -66,7 +65,6 @@ fn decompose_iv_int(
     iv_inst: u32,
     start_depth: u32,
 ) -> Option<(u64, i64)> {
-
     // PtrAdd sign-extends its operand. Rebuilding a narrow IV or constant
     // as an unsigned i64 would change negative displacements.
     if Ty(*view.tys.get(to_idx(val))?) != Ty::I64 {
@@ -219,7 +217,6 @@ mod tests {
         simplify::sound_tests::must_ok,
     };
 
-
     #[test]
     fn column_stride_must_not_unwrap_a_wrapped_index() {
         for (start, columns) in [(0u128, 1), (1u128 << 60, 0)] {
@@ -282,11 +279,7 @@ mod tests {
 }
 
 /// Require a unique latch and entry edge, including their argument lists.
-fn find_counted_loops(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-) -> crate::GuardedVec<CountedLoop> {
-
+fn find_counted_loops(view: &View<'_>, cfg: &CfgInfo) -> crate::GuardedVec<CountedLoop> {
     let mut loops = super::scratch_vec(0);
     let mut latches = super::scratch_vec(0);
     for &header in &cfg.graph.rpo {
@@ -299,12 +292,10 @@ fn find_counted_loops(
         }
         let Some(pre) = cfg.loop_entries(header, &mut latches) else { continue };
         let &[latch] = latches.as_slice() else { continue };
-        let Some((initial, _)) = read_header_edge(view, pre, header, params.len())
-        else {
+        let Some((initial, _)) = read_header_edge(view, pre, header, params.len()) else {
             continue;
         };
-        let Some((back, _)) = read_header_edge(view, latch, header, params.len())
-        else {
+        let Some((back, _)) = read_header_edge(view, latch, header, params.len()) else {
             continue;
         };
         for ((param, &init), &step) in params.zip(initial.iter()).zip(back.iter()) {
@@ -353,12 +344,7 @@ fn push_bin_emit(
 
 /// Cap access alignment at the actual column alignment, which accounts
 /// for both the new element stride and the slot's alignment.
-fn column_mem_attr(
-    view: &View<'_>,
-    orig_attr: u32,
-    max_align: u8,
-    func: &mut Func,
-) -> Option<u32> {
+fn column_mem_attr(view: &View<'_>, orig_attr: u32, max_align: u8, func: &mut Func) -> Option<u32> {
     let Some(row) = orig_attr.checked_sub(1) else {
         return Some(0);
     };
@@ -444,10 +430,7 @@ fn scalar_field_bytes(ty: Ty, ptr_bits: u32) -> Option<u32> {
 /// - Rewrites every hot load/store to unit-stride `col_slot + iv * field_size` (unlocking 4x SIMD auto-vectorization),
 /// - Drops **cold** (write-only, never-loaded) field stores completely,
 /// - Keeps the function's signature and external ABI 100% unchanged!
-pub fn rewrite_local_aos_to_soa(
-    view: View<'_>,
-) -> Result<SoaOutput, SimplifyError> {
-
+pub fn rewrite_local_aos_to_soa(view: View<'_>) -> Result<SoaOutput, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 || len == 0 || view.slots.is_empty() {
@@ -953,8 +936,7 @@ pub fn rewrite_local_aos_to_soa(
             "unmapped operand in rewrite_local_aos_to_soa",
         )?;
         let cleaned = dead(func.view())?;
-        crate::verify::verify_in(cleaned.view())
-            .map_err(SimplifyError::Verify)?;
+        crate::verify::verify_in(cleaned.view()).map_err(SimplifyError::Verify)?;
 
         let saved_pct = u32::try_from(
             struct_stride.saturating_sub(hot_bytes.min(struct_stride)) * 100 / struct_stride,

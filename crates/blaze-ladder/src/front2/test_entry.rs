@@ -84,19 +84,49 @@ impl core::fmt::Display for TestEntryRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         const RULE: &str = "the Reference, `attributes.testing.test.allowed-positions`";
         match self {
-            TestEntryRefusal::NoHead { test } => write!(f, "the test fn {test:?} has no head in front2's store"),
-            TestEntryRefusal::Member { test } => write!(f, "the test fn {test:?} is a member of an impl or trait; a test is a free fn ({RULE})"),
-            TestEntryRefusal::Generic { test, params } => write!(f, "the test fn {test:?} has {params} generic parameters; a test is monomorphic ({RULE})"),
-            TestEntryRefusal::TakesArguments { test, count } => write!(f, "the test fn {test:?} takes {count} arguments; a test takes none ({RULE})"),
-            TestEntryRefusal::Async { test } => write!(f, "the test fn {test:?} is an `async fn`: its future implements no `Termination` ({RULE})"),
-            TestEntryRefusal::OpaqueReturn { test } => write!(f, "the test fn {test:?} returns an `impl Trait`; its `Termination` impl is not selected through an opaque type (front2's)"),
-            TestEntryRefusal::NoTermination => write!(f, "no crate of the program declares `#[lang = \"{TERMINATION_LANG}\"]`, so a test returning a value has no report"),
-            TestEntryRefusal::NoReportImpl { test } => write!(f, "the test fn {test:?}'s return type has no `Termination` impl ({RULE})"),
-            TestEntryRefusal::TwoReportImpls { test, first, second } => {
-                write!(f, "the test fn {test:?}'s return type has two `Termination` impls, {first:?} and {second:?} (rule 21: one answer per question)")
+            TestEntryRefusal::NoHead { test } => {
+                write!(f, "the test fn {test:?} has no head in front2's store")
             }
-            TestEntryRefusal::NoReportFn { test, impl_ } => write!(f, "the `Termination` impl {impl_:?} selected for the test fn {test:?} files no `report` fn"),
-            TestEntryRefusal::Malformed { test } => write!(f, "the test fn {test:?}'s return type is not in the records' table"),
+            TestEntryRefusal::Member { test } => write!(
+                f,
+                "the test fn {test:?} is a member of an impl or trait; a test is a free fn ({RULE})"
+            ),
+            TestEntryRefusal::Generic { test, params } => write!(
+                f,
+                "the test fn {test:?} has {params} generic parameters; a test is monomorphic ({RULE})"
+            ),
+            TestEntryRefusal::TakesArguments { test, count } => write!(
+                f,
+                "the test fn {test:?} takes {count} arguments; a test takes none ({RULE})"
+            ),
+            TestEntryRefusal::Async { test } => write!(
+                f,
+                "the test fn {test:?} is an `async fn`: its future implements no `Termination` ({RULE})"
+            ),
+            TestEntryRefusal::OpaqueReturn { test } => write!(
+                f,
+                "the test fn {test:?} returns an `impl Trait`; its `Termination` impl is not selected through an opaque type (front2's)"
+            ),
+            TestEntryRefusal::NoTermination => write!(
+                f,
+                "no crate of the program declares `#[lang = \"{TERMINATION_LANG}\"]`, so a test returning a value has no report"
+            ),
+            TestEntryRefusal::NoReportImpl { test } => {
+                write!(f, "the test fn {test:?}'s return type has no `Termination` impl ({RULE})")
+            }
+            TestEntryRefusal::TwoReportImpls { test, first, second } => {
+                write!(
+                    f,
+                    "the test fn {test:?}'s return type has two `Termination` impls, {first:?} and {second:?} (rule 21: one answer per question)"
+                )
+            }
+            TestEntryRefusal::NoReportFn { test, impl_ } => write!(
+                f,
+                "the `Termination` impl {impl_:?} selected for the test fn {test:?} files no `report` fn"
+            ),
+            TestEntryRefusal::Malformed { test } => {
+                write!(f, "the test fn {test:?}'s return type is not in the records' table")
+            }
         }
     }
 }
@@ -116,10 +146,19 @@ pub(crate) enum HeadShape {
 /// The head-only half of the entry rule of the test fn `test` (library key; `key` its checker
 /// key), whose head is in `store`: a free, monomorphic fn taking no arguments, returning `()`
 /// or a type that is not opaque. Each refusal by name.
-pub(crate) fn head_shape(store: &super::heads::Store<'_>, test: LibKey, key: ItemKey) -> Result<HeadShape, TestEntryRefusal> {
+pub(crate) fn head_shape(
+    store: &super::heads::Store<'_>,
+    test: LibKey,
+    key: ItemKey,
+) -> Result<HeadShape, TestEntryRefusal> {
     let (output, params, inputs, member) = {
         let head = store.fns.get(&key).ok_or(TestEntryRefusal::NoHead { test })?;
-        (head.output, head.parent + head.own, u32::try_from(head.inputs.len()).unwrap_or(u32::MAX), head.container.is_some())
+        (
+            head.output,
+            head.parent + head.own,
+            u32::try_from(head.inputs.len()).unwrap_or(u32::MAX),
+            head.container.is_some(),
+        )
     };
     if member {
         return Err(TestEntryRefusal::Member { test });
@@ -133,21 +172,53 @@ pub(crate) fn head_shape(store: &super::heads::Store<'_>, test: LibKey, key: Ite
     let node = store.tys.view().node(output).map_err(|_| TestEntryRefusal::Malformed { test })?;
     match node {
         PNode::Tuple(list) => {
-            let unit = store.tys.view().list(list).map_err(|_| TestEntryRefusal::Malformed { test })?.is_empty();
+            let unit = store
+                .tys
+                .view()
+                .list(list)
+                .map_err(|_| TestEntryRefusal::Malformed { test })?
+                .is_empty();
             if unit {
                 return Ok(HeadShape::Unit);
             }
         }
         // An `async fn`'s own future is its opaque type number 0 (keys.rs `opaque_key`).
-        PNode::Opaque(opaque, _) if opaque == opaque_key(key, 0) => return Err(TestEntryRefusal::Async { test }),
+        PNode::Opaque(opaque, _) if opaque == opaque_key(key, 0) => {
+            return Err(TestEntryRefusal::Async { test });
+        }
         PNode::Opaque(..) => return Err(TestEntryRefusal::OpaqueReturn { test }),
-        PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str
-        | PNode::Never | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..)
-        | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..)
-        | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-        | PNode::Param(..) | PNode::Alias { .. } | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-        | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-        | PNode::ExAuto(..) | PNode::Foreign(..) => {}
+        PNode::Bool
+        | PNode::Char
+        | PNode::Int(..)
+        | PNode::Uint(..)
+        | PNode::Float(..)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(..)
+        | PNode::Alias { .. }
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(..)
+        | PNode::Dynamic(..)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
+        | PNode::Foreign(..) => {}
     }
     Ok(HeadShape::Returns(output))
 }
@@ -155,20 +226,31 @@ pub(crate) fn head_shape(store: &super::heads::Store<'_>, test: LibKey, key: Ite
 /// The entry of the test fn `test` (library key; `key` its checker key), whose body was just
 /// lowered (so its head is in the store): read from its head alone ([`head_shape`]), the
 /// `report` fn resolved through the checker's own impl index.
-pub(crate) fn entry_shape(r: &mut Records<'_, '_>, test: LibKey, key: ItemKey) -> Result<EntryShape, TestEntryRefusal> {
+pub(crate) fn entry_shape(
+    r: &mut Records<'_, '_>,
+    test: LibKey,
+    key: ItemKey,
+) -> Result<EntryShape, TestEntryRefusal> {
     let output = match head_shape(&*r.store, test, key)? {
         HeadShape::Unit => return Ok(EntryShape::Direct),
         HeadShape::Returns(output) => output,
     };
     let lib = r.index.lang(TERMINATION_LANG).ok_or(TestEntryRefusal::NoTermination)?;
     let termination = r.keys.item(lib).map_err(|_| TestEntryRefusal::NoTermination)?;
-    let shape = super::buckets::shape_of(r.store.tys.view(), output).ok_or(TestEntryRefusal::Malformed { test })?;
-    let impls = answer_impls(r, termination, shape).ok_or(TestEntryRefusal::NoReportImpl { test })?;
+    let shape = super::buckets::shape_of(r.store.tys.view(), output)
+        .ok_or(TestEntryRefusal::Malformed { test })?;
+    let impls =
+        answer_impls(r, termination, shape).ok_or(TestEntryRefusal::NoReportImpl { test })?;
     let impl_ = match impls.as_slice() {
         [] => return Err(TestEntryRefusal::NoReportImpl { test }),
         [one] => *one,
-        [first, second, ..] => return Err(TestEntryRefusal::TwoReportImpls { test, first: *first, second: *second }),
+        [first, second, ..] => {
+            return Err(TestEntryRefusal::TwoReportImpls { test, first: *first, second: *second });
+        }
     };
-    let report = r.keys.filed_member(impl_, MemberKind::Fn, "report").ok_or(TestEntryRefusal::NoReportFn { test, impl_ })?;
+    let report = r
+        .keys
+        .filed_member(impl_, MemberKind::Fn, "report")
+        .ok_or(TestEntryRefusal::NoReportFn { test, impl_ })?;
     Ok(EntryShape::Report { output, report })
 }

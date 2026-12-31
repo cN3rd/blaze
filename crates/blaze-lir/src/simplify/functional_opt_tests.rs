@@ -9,7 +9,6 @@
 //! 4. `promote_heap_to_stack` -> `rewrite_local_aos_to_soa` -> `auto_vectorize_loops` splitting
 //!    a non-escaping 64B AoS buffer into unit-stride hot columns and dropping cold stores.
 
-
 use crate::tests::{must_ok, must_ok_msg, must_some};
 use crate::{
     Block, BlockKind, Flags, Func, IntCond, Op, Ty, View,
@@ -226,8 +225,7 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     );
 
     // 2c. `licm::hoist_loop_invariants` and `aegraph_optimize` ALSO hoist & CSE `Flags::PURE` out of the loop across stores!
-    let (after_licm, licm_hoisted) =
-        must_ok(hoist_loop_invariants(after_dce.view()));
+    let (after_licm, licm_hoisted) = must_ok(hoist_loop_invariants(after_dce.view()));
     assert!(
         licm_hoisted >= 1,
         "hoist_loop_invariants must hoist Flags::PURE call out of loop across stores"
@@ -237,8 +235,7 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
         0,
         "hoist_loop_invariants must leave 0 calls in loop body"
     );
-    let after_eg =
-        must_ok(aegraph_optimize(after_licm.view(), AegraphOpts::new(true)));
+    let after_eg = must_ok(aegraph_optimize(after_licm.view(), AegraphOpts::new(true)));
     assert_eq!(
         count_op(after_eg.func.view(), Op::Call),
         1,
@@ -251,8 +248,7 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     );
 
     // 2d. `pre::eliminate_partial_redundancies` ALSO eliminates redundant `Flags::PURE` calls across stores!
-    let (after_pre, pre_stats) =
-        must_ok(eliminate_partial_redundancies(after_dce.view()));
+    let (after_pre, pre_stats) = must_ok(eliminate_partial_redundancies(after_dce.view()));
     assert!(
         pre_stats.redundancies_eliminated >= 1,
         "pre must eliminate duplicate Flags::PURE call across store"
@@ -262,41 +258,11 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     // Bit-exact `eval::run_calls_in` equivalence across ALL 4 transformed IRs!
     for &(n, a, bv) in &[(0u128, 10u128, 20u128), (1, 7, 13), (5, 42, 99), (12, 123, 456)] {
         let args = [Val::Int(n), Val::Int(a), Val::Int(bv)];
-        let orig = must_ok(eval::run_calls_in(
-            loop_fn.view(),
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
-        let dce_v = must_ok(eval::run_calls_in(
-            after_dce.view(),
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
-        let sem_v = must_ok(eval::run_calls_in(
-            after_sem.func.view(),
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
-        let eg_v = must_ok(eval::run_calls_in(
-            after_eg.func.view(),
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
-        let pre_v = must_ok(eval::run_calls_in(
-            after_pre.view(),
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
+        let orig = must_ok(eval::run_calls_in(loop_fn.view(), root_id, &args, FUEL, &bank));
+        let dce_v = must_ok(eval::run_calls_in(after_dce.view(), root_id, &args, FUEL, &bank));
+        let sem_v = must_ok(eval::run_calls_in(after_sem.func.view(), root_id, &args, FUEL, &bank));
+        let eg_v = must_ok(eval::run_calls_in(after_eg.func.view(), root_id, &args, FUEL, &bank));
+        let pre_v = must_ok(eval::run_calls_in(after_pre.view(), root_id, &args, FUEL, &bank));
         assert_eq!(dce_v, orig, "dead mismatch at ({n},{a},{bv})");
         assert_eq!(sem_v, orig, "semproof mismatch at ({n},{a},{bv})");
         assert_eq!(eg_v, orig, "egraph mismatch at ({n},{a},{bv})");
@@ -325,48 +291,21 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
         b.ret(&[sum]);
         must_ok(b.finish_checked())
     };
-    let want_ptr = must_ok(eval::run_calls_in(
-        ptr_pure_fn.view(),
-        root_id,
-        &[Val::Int(10)],
-        FUEL,
-        &bank,
-    ));
-    let sem_ptr =
-        must_ok(apply_semantic_proofs_auto(ptr_pure_fn.view())).func;
-    let eg_ptr =
-        must_ok(aegraph_optimize(ptr_pure_fn.view(), AegraphOpts::new(true)))
-            .func;
-    let (pre_ptr, _) =
-        must_ok(eliminate_partial_redundancies(ptr_pure_fn.view()));
+    let want_ptr =
+        must_ok(eval::run_calls_in(ptr_pure_fn.view(), root_id, &[Val::Int(10)], FUEL, &bank));
+    let sem_ptr = must_ok(apply_semantic_proofs_auto(ptr_pure_fn.view())).func;
+    let eg_ptr = must_ok(aegraph_optimize(ptr_pure_fn.view(), AegraphOpts::new(true))).func;
+    let (pre_ptr, _) = must_ok(eliminate_partial_redundancies(ptr_pure_fn.view()));
     assert_eq!(
-        must_ok(eval::run_calls_in(
-            sem_ptr.view(),
-            root_id,
-            &[Val::Int(10)],
-            FUEL,
-            &bank
-        )),
+        must_ok(eval::run_calls_in(sem_ptr.view(), root_id, &[Val::Int(10)], FUEL, &bank)),
         want_ptr
     );
     assert_eq!(
-        must_ok(eval::run_calls_in(
-            eg_ptr.view(),
-            root_id,
-            &[Val::Int(10)],
-            FUEL,
-            &bank
-        )),
+        must_ok(eval::run_calls_in(eg_ptr.view(), root_id, &[Val::Int(10)], FUEL, &bank)),
         want_ptr
     );
     assert_eq!(
-        must_ok(eval::run_calls_in(
-            pre_ptr.view(),
-            root_id,
-            &[Val::Int(10)],
-            FUEL,
-            &bank
-        )),
+        must_ok(eval::run_calls_in(pre_ptr.view(), root_id, &[Val::Int(10)], FUEL, &bank)),
         want_ptr
     );
 
@@ -450,20 +389,8 @@ fn pure_proof_to_lir_attrs_hoists_cse_pre_dce_across_stores() {
     assert!(Flags(opt_caller.flags[call_inst]).contains(Flags::PURE));
     for &(n, a, bv) in &[(0u128, 5u128, 9u128), (1, 5, 9), (8, 17, 23)] {
         let args = [Val::Int(n), Val::Int(a), Val::Int(bv)];
-        let want = must_ok(eval::run_calls_in(
-            lto_caller.view(),
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
-        let got = must_ok(eval::run_calls_in(
-            opt_caller,
-            root_id,
-            &args,
-            FUEL,
-            &bank,
-        ));
+        let want = must_ok(eval::run_calls_in(lto_caller.view(), root_id, &args, FUEL, &bank));
+        let got = must_ok(eval::run_calls_in(opt_caller, root_id, &args, FUEL, &bank));
         assert_eq!(got, want, "LTO pure hoist mismatch at ({n},{a},{bv})");
     }
 }
@@ -657,20 +584,8 @@ fn whole_program_defunc_collapses_higher_order_combinator_to_zero_indirect_calls
     for flag in [0u128, 1] {
         for x in [0u128, 1, 7, 42, 100] {
             let args = [Val::Int(flag), Val::Int(x)];
-            let before = must_ok(eval::run_calls_in(
-                driver.view(),
-                driver_id,
-                &args,
-                FUEL,
-                &bank,
-            ));
-            let after = must_ok(eval::run_calls_in(
-                opt_driver,
-                driver_id,
-                &args,
-                FUEL,
-                &bank,
-            ));
+            let before = must_ok(eval::run_calls_in(driver.view(), driver_id, &args, FUEL, &bank));
+            let after = must_ok(eval::run_calls_in(opt_driver, driver_id, &args, FUEL, &bank));
             assert_eq!(after, before, "defunc+inline mismatch on flag={flag}, x={x}");
             let expected = if flag == 1 { x + 6 } else { x * 25 };
             assert_eq!(after, Outcome::Returned(alloc::vec![Val::Int(expected)]));
@@ -946,14 +861,11 @@ fn local_aos_to_soa_splits_heap_promoted_buffer_and_unlocks_simd() {
     };
 
     // Step 1: `promote_heap_to_stack` eliminates alloc + dealloc completely!
-    let esc = must_ok(promote_heap_to_stack(
-        heap_aos.view(),
-        |r| match r {
-            0 => AllocRole::Alloc { size_arg: 0, align_arg: Some(1) },
-            1 => AllocRole::Dealloc { ptr_arg: 0 },
-            _ => AllocRole::EscapingCall,
-        },
-    ));
+    let esc = must_ok(promote_heap_to_stack(heap_aos.view(), |r| match r {
+        0 => AllocRole::Alloc { size_arg: 0, align_arg: Some(1) },
+        1 => AllocRole::Dealloc { ptr_arg: 0 },
+        _ => AllocRole::EscapingCall,
+    }));
     assert_eq!(esc.stats.promoted_to_stack, 1);
     assert_eq!(esc.stats.deallocs_elided, 1);
     assert_eq!(count_op(esc.func.view(), Op::Call), 0, "all heap alloc/dealloc calls must vanish");
@@ -982,10 +894,8 @@ fn local_aos_to_soa_splits_heap_promoted_buffer_and_unlocks_simd() {
 
     // Step 4: Bit-exact `eval::run_in` equivalence across all lengths `0..=20`!
     for &n in &[0u128, 1, 2, 5, 8, 12, 16, 20] {
-        let r_esc =
-            must_ok(eval::run_in(esc.func.view(), &[Val::Int(n)], FUEL));
-        let r_soa =
-            must_ok(eval::run_in(soa.func.view(), &[Val::Int(n)], FUEL));
+        let r_esc = must_ok(eval::run_in(esc.func.view(), &[Val::Int(n)], FUEL));
+        let r_soa = must_ok(eval::run_in(soa.func.view(), &[Val::Int(n)], FUEL));
         let expected: u128 = (0..n).map(|k| (k * 7 + 3) + (k * 11 + 5)).sum();
         assert_eq!(r_esc, Outcome::Returned(alloc::vec![Val::Int(expected)]));
         assert_eq!(r_soa, r_esc, "local AoS->SoA mismatch at n={n}");

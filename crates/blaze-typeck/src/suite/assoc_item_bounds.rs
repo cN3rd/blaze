@@ -48,9 +48,9 @@
 //! The world answers each trait path whole with the fn it names (`Def::Fn`, `Self` fresh), as
 //! the front end does for `Serializer::serialize_struct`: here by the fn's name alone.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::body::IntSuffix;
@@ -99,7 +99,14 @@ fn world(with_bounds: bool) -> (Fx, ItemKey) {
 
     let res_p0_p1 = fx.adt(result, &[p0, p1]);
     let res_inf_p1 = fx.adt(result, &[infallible_t, p1]);
-    fx.imp("impl<T, E> Try for Result<T, E>", 2, res_p0_p1, Some((try_tr, &[])), &[("Output", p0), ("Residual", res_inf_p1)], Vec::new());
+    fx.imp(
+        "impl<T, E> Try for Result<T, E>",
+        2,
+        res_p0_p1,
+        Some((try_tr, &[])),
+        &[("Output", p0), ("Residual", res_inf_p1)],
+        Vec::new(),
+    );
     let res_p0_p2 = fx.adt(result, &[p0, p2]);
     let from_e = fx.bound(from_tr, &[p2, p1]);
     fx.imp(
@@ -114,8 +121,14 @@ fn world(with_bounds: bool) -> (Fx, ItemKey) {
     for (l, def) in [
         (LangItem::TryTraitBranch, Def::Fn(branch)),
         (LangItem::TryTraitFromResidual, Def::Fn(from_residual)),
-        (LangItem::ControlFlowContinue, Def::Ctor { adt: control_flow, variant: 0, kind: CtorKind::Tuple }),
-        (LangItem::ControlFlowBreak, Def::Ctor { adt: control_flow, variant: 1, kind: CtorKind::Tuple }),
+        (
+            LangItem::ControlFlowContinue,
+            Def::Ctor { adt: control_flow, variant: 0, kind: CtorKind::Tuple },
+        ),
+        (
+            LangItem::ControlFlowBreak,
+            Def::Ctor { adt: control_flow, variant: 1, kind: CtorKind::Tuple },
+        ),
     ] {
         fx.lang_def(l, def);
     }
@@ -133,7 +146,8 @@ fn world(with_bounds: bool) -> (Fx, ItemKey) {
     let ss_err = fx.alias(ss, "Error", &[p0]);
     let r_mut_self = fx.r(Mutbl::Mut, p0);
     let res_unit_ss_err = fx.adt(result, &[unit, ss_err]);
-    let serialize_field = fx.trait_fn(ss, "serialize_field", true, &[r_mut_self, r_str, r_u8], res_unit_ss_err);
+    let serialize_field =
+        fx.trait_fn(ss, "serialize_field", true, &[r_mut_self, r_str, r_u8], res_unit_ss_err);
     let res_ss_ok_err = fx.adt(result, &[ss_ok, ss_err]);
     let end = fx.trait_fn(ss, "end", true, &[p0], res_ss_ok_err);
 
@@ -144,12 +158,15 @@ fn world(with_bounds: bool) -> (Fx, ItemKey) {
     let ser_err = fx.alias(ser, "Error", &[p0]);
     let ser_state = fx.alias(ser, "SerializeStruct", &[p0]);
     let res_state_err = fx.adt(result, &[ser_state, ser_err]);
-    let serialize_struct = fx.trait_fn(ser, "serialize_struct", true, &[p0, r_str, usize_], res_state_err);
+    let serialize_struct =
+        fx.trait_fn(ser, "serialize_struct", true, &[p0, r_str, usize_], res_state_err);
 
     if with_bounds {
         // Each associated type's implied `Sized`, and `SerializeStruct`'s written bound with
         // its two `Name = Type` parts, `Self` the alias over the trait's `Self`.
-        for (tr, name, alias) in [(ss, "Ok", ss_ok), (ss, "Error", ss_err), (ser, "Ok", ser_ok), (ser, "Error", ser_err)] {
+        for (tr, name, alias) in
+            [(ss, "Ok", ss_ok), (ss, "Error", ss_err), (ser, "Ok", ser_ok), (ser, "Error", ser_err)]
+        {
             let is_sized = fx.bound(sized, &[alias]);
             fx.set_assoc_bounds(tr, name, std::vec![is_sized]);
         }
@@ -216,7 +233,14 @@ fn body(int_try: bool) -> (Bb, ExprId, Option<(ExprId, ExprId)>) {
 fn diags_shown(fx: &Fx, c: &crate::columns::Checked<'_>) -> Vec<String> {
     c.diags
         .iter()
-        .map(|d| format!("{} at {} found {:?}", d.code.code(), d.at.start, d.found.map(|t| super::show(fx, c.types.view(), t))))
+        .map(|d| {
+            format!(
+                "{} at {} found {:?}",
+                d.code.code(),
+                d.at.start,
+                d.found.map(|t| super::show(fx, c.types.view(), t))
+            )
+        })
         .collect()
 }
 
@@ -253,8 +277,14 @@ fn question_mark_on_an_integer_is_still_refused() {
             && x.found.map(|t| super::show(&fx, c.types.view(), t)).as_deref() == Some("u8")
     });
     assert!(on_u8, "no E0277 for `u8: Try` at expression {}:\n{}", one.0 + 1, d.join("\n"));
-    let outside: Vec<&String> = c.diags.iter().zip(d.iter()).filter(|(x, _)| x.at.start > last.0).map(|(_, s)| s).collect();
-    assert!(outside.is_empty(), "diagnostics outside `1u8?` (expressions {}..={}):\n{outside:?}", one.0, last.0);
+    let outside: Vec<&String> =
+        c.diags.iter().zip(d.iter()).filter(|(x, _)| x.at.start > last.0).map(|(_, s)| s).collect();
+    assert!(
+        outside.is_empty(),
+        "diagnostics outside `1u8?` (expressions {}..={}):\n{outside:?}",
+        one.0,
+        last.0
+    );
 }
 
 /// The control (rule 23: remove the cause, the effect goes): the same world with no associated
@@ -268,7 +298,11 @@ fn control_without_the_bounds_the_body_is_refused() {
     let (b, root, _) = body(false);
     let c = check_body(&fx, &b, serialize, root, Plant::None, InferPlant::None);
     let d = diags_shown(&fx, &c);
-    assert!(c.diags.iter().any(|x| x.code == DiagCode::Unsatisfied), "no E0277 without the bounds:\n{}", d.join("\n"));
+    assert!(
+        c.diags.iter().any(|x| x.code == DiagCode::Unsatisfied),
+        "no E0277 without the bounds:\n{}",
+        d.join("\n")
+    );
 }
 
 /// A rigid associated type projection with `DerefMut<Target = Writer>` autoderefs for both field
@@ -301,7 +335,11 @@ fn rigid_projection_autoderefs_for_field_and_deref_mut_coercion() {
             let is_sized = fx.bound(sized, &[guard_alias]);
             let is_deref_mut = fx.bound(deref_mut, &[guard_alias]);
             let target_writer = fx.proj(deref, &[guard_alias], "Target", writer_ty);
-            fx.set_assoc_bounds(lock_tr, "Guard", From::from([is_sized, is_deref_mut, target_writer]));
+            fx.set_assoc_bounds(
+                lock_tr,
+                "Guard",
+                From::from([is_sized, is_deref_mut, target_writer]),
+            );
         } else {
             let is_sized = fx.bound(sized, &[guard_alias]);
             fx.set_assoc_bounds(lock_tr, "Guard", From::from([is_sized]));
@@ -334,7 +372,11 @@ fn rigid_projection_autoderefs_for_field_and_deref_mut_coercion() {
     };
 
     let (clean_shown, _, _) = run(true);
-    assert!(clean_shown.is_empty(), "rigid projection with DerefMut<Target = Writer> should autoderef cleanly:\n{}", clean_shown.join("\n"));
+    assert!(
+        clean_shown.is_empty(),
+        "rigid projection with DerefMut<Target = Writer> should autoderef cleanly:\n{}",
+        clean_shown.join("\n")
+    );
     let (ctrl_shown, has_mismatch, has_prim_field) = run(false);
     assert!(
         has_mismatch && has_prim_field,

@@ -23,7 +23,6 @@
 //! Prints: `unread path: nowhere: local: not checked: .. the header's path as written:
 //! `::nothing::Nope``, then `unread path: macro root extern: uses: clean`.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -44,10 +43,18 @@ const EDITION: &str = "2024";
 fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -59,8 +66,13 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let outcome = match lower_fn(&names, prepared, &mut front.keys, &mut store, k) {
             Err(e) => format!("not lowered: {e}"),
@@ -68,11 +80,23 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 let view = body.lowered.view();
                 let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                 let scope = body.scope(&spell);
-                let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                let mut records = Records {
+                    names: &names,
+                    keys: &mut front.keys,
+                    index: &front.index,
+                    store: &mut store,
+                    buckets: &mut buckets,
+                    order: BuildOrder::AsAsked,
+                    consts: Some((&mut consts, prepared)),
+                };
                 match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => "clean".to_string(),
                     Ok(done) => {
-                        let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                        let d: Vec<String> = done
+                            .diags
+                            .iter()
+                            .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                            .collect();
                         format!("diags {d:?}")
                     }
                     Err(e) => format!("not checked: {e}"),

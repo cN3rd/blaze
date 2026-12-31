@@ -132,10 +132,10 @@ impl<'a> Reader<'a> {
     }
 
     pub(super) fn checked_since(&self, from: usize) -> Result<&'a [u8], WireError> {
-        self.input()?.get(from..self.at).filter(|_| from >= self.start).ok_or(WireError::Range {
-            at: from,
-            what: "invalid reader range",
-        })
+        self.input()?
+            .get(from..self.at)
+            .filter(|_| from >= self.start)
+            .ok_or(WireError::Range { at: from, what: "invalid reader range" })
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8], WireError> {
@@ -187,7 +187,9 @@ impl<'a> Reader<'a> {
     /// An unsigned integer that fits a `u32`; `what` names the field for the refusal.
     pub fn uint32(&mut self, what: &'static str) -> Result<u32, WireError> {
         let start = self.at;
-        let Ok(word) = u32::try_from(self.uint()?) else { return Err(WireError::Range { at: start, what }) };
+        let Ok(word) = u32::try_from(self.uint()?) else {
+            return Err(WireError::Range { at: start, what });
+        };
         Ok(word)
     }
 
@@ -286,7 +288,9 @@ impl<'a> Reader<'a> {
         let items = match major {
             UNSIGNED => return Ok(()),
             BYTES | TEXT => {
-                let Ok(len) = usize::try_from(value) else { return Err(WireError::Short { at: start }) };
+                let Ok(len) = usize::try_from(value) else {
+                    return Err(WireError::Short { at: start });
+                };
                 return self.take(len).map(|_| ());
             }
             ARRAY => self.item_count(start, value)?,
@@ -331,7 +335,9 @@ impl Reader<'_> {
         match major {
             UNSIGNED => Ok(()),
             BYTES | TEXT => {
-                let Ok(len) = usize::try_from(value) else { return Err(WireError::Short { at: start }) };
+                let Ok(len) = usize::try_from(value) else {
+                    return Err(WireError::Short { at: start });
+                };
                 let bytes = self.take(len)?;
                 if major == TEXT && core::str::from_utf8(bytes).is_err() {
                     return Err(WireError::Utf8 { at: start });
@@ -359,9 +365,13 @@ impl Reader<'_> {
                     self.text()?;
                     let encoded = self.checked_since(at)?;
                     if !previous.is_empty()
-                        && (encoded.len() < previous.len() || (encoded.len() == previous.len() && encoded <= previous))
+                        && (encoded.len() < previous.len()
+                            || (encoded.len() == previous.len() && encoded <= previous))
                     {
-                        return Err(WireError::Key { at, want: "a strictly increasing encoded map key" });
+                        return Err(WireError::Key {
+                            at,
+                            want: "a strictly increasing encoded map key",
+                        });
                     }
                     previous = encoded;
                     self.check_item(depth - 1)?;

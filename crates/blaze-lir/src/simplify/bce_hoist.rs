@@ -24,7 +24,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, `#![no_std]` compatible, deterministic (Rule 25),
 //! bounded loops (Rule 18), explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
@@ -433,7 +432,6 @@ fn discover_counted_loops(
     view: &View<'_>,
     cfg: &CfgInfo,
 ) -> (GuardedVec<CountedLoop>, GuardedVec<bool>) {
-
     let mut back_latches = scratch_vec(0);
     let blocks = view.blocks();
     let mut counted = scratch_vec(0);
@@ -483,8 +481,7 @@ fn discover_counted_loops(
             continue;
         }
 
-        let Some((in_loop, mut loop_blocks)) = cfg.loop_members(header, &back_latches)
-        else {
+        let Some((in_loop, mut loop_blocks)) = cfg.loop_members(header, &back_latches) else {
             mark_header_as_exit(&mut loop_header_or_exit_br);
             continue;
         };
@@ -518,13 +515,9 @@ fn discover_counted_loops(
         let mut pretested_edges = scratch_vec(back_latches.len());
         let mut all_pretested = true;
         for &bl in back_latches.iter() {
-            if let Some(args) = read_pretested_back_edge_to_header(
-                view,
-                bl,
-                header,
-                h_params.len(),
-                &in_loop,
-            ) {
+            if let Some(args) =
+                read_pretested_back_edge_to_header(view, bl, header, h_params.len(), &in_loop)
+            {
                 pretested_edges.push(args);
             } else {
                 all_pretested = false;
@@ -1278,7 +1271,6 @@ pub(super) fn collect_dominating_assumes(
     cfg: &CfgAnalysis,
     preheader: u32,
 ) -> GuardedVec<AssumeRel> {
-
     let mut out = scratch_vec(0);
     let mut cur = preheader;
     for _ in 0..64 {
@@ -1615,12 +1607,7 @@ struct VersionPlan {
     escaped_vals: GuardedVec<u32>,
 }
 
-fn find_version_plan(
-    view: &View<'_>,
-    opts: BceHoistOpts,
-) -> Option<VersionPlan> {
-
-
+fn find_version_plan(view: &View<'_>, opts: BceHoistOpts) -> Option<VersionPlan> {
     let blocks = view.blocks();
     // Bound repeated CFG construction and range analysis, including newly cloned blocks.
     if !within_nest_budget(view)
@@ -1903,10 +1890,9 @@ fn find_version_plan(
                 // to read here. Static elimination introduces no such observation.
                 if !unique_guards.is_empty() {
                     let facts = defined.get_or_insert_with(|| {
-                        super::stream_fusion::known_defined(
-                            view,
-                            |b| !cfg.graph.preds(to_u32(b)).is_empty(),
-                        )
+                        super::stream_fusion::known_defined(view, |b| {
+                            !cfg.graph.preds(to_u32(b)).is_empty()
+                        })
                     });
                     let safe = |term| match term {
                         TermVal::Const(_) => true,
@@ -2120,25 +2106,14 @@ fn find_version_plan(
 // ---------------------------------------------------------------------------
 
 #[inline]
-fn emit_term_val(
-    func: &mut Func,
-    ty: Ty,
-    tv: TermVal,
-    val_map_out: &[u32],
-    loc: u32,
-) -> u32 {
+fn emit_term_val(func: &mut Func, ty: Ty, tv: TermVal, val_map_out: &[u32], loc: u32) -> u32 {
     match tv {
         TermVal::Const(c) => push_iconst_at(func.head.ptr_bits, func, ty, c, loc),
         TermVal::Inv(v) => at(val_map_out, to_idx(v)),
     }
 }
 
-fn emit_guard_cond(
-    func: &mut Func,
-    guard: GuardCond,
-    val_map_out: &[u32],
-    loc: u32,
-) -> u32 {
+fn emit_guard_cond(func: &mut Func, guard: GuardCond, val_map_out: &[u32], loc: u32) -> u32 {
     match guard {
         GuardCond::Bound1D { ty, start, is_signed, bound, offset, len } => {
             let bound_v = emit_term_val(func, ty, bound, val_map_out, loc);
@@ -2344,7 +2319,6 @@ fn version_loop_without_bounds_checks(
     v: &View<'_>,
     plan: &VersionPlan,
 ) -> Result<Func, SimplifyError> {
-
     let blocks = v.blocks();
     let len = v.len();
 
@@ -2650,7 +2624,6 @@ pub fn hoist_loop_bounds_checks(
     view: View<'_>,
     opts: BceHoistOpts,
 ) -> Result<BceHoistOutput, SimplifyError> {
-
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let mut cur = view.to_func_in();
     let mut stats = BceHoistStats::default();
@@ -2664,16 +2637,13 @@ pub fn hoist_loop_bounds_checks(
             // Retargeting Br.data into one arm would leave gaps in extra.
             // Let DCE choose the proven arm while rebuilding packed operands.
             // Checks follow the sorted loop block list, hence instruction order.
-            let cleaned = dead_with_branches(
-                cur.view(),
-                |inst| {
-                    let pos = plan.checks.partition_point(|check| check.br_inst < inst);
-                    plan.checks
-                        .get(pos)
-                        .filter(|check| check.br_inst == inst)
-                        .map(|check| check.ok_is_then)
-                },
-            )?;
+            let cleaned = dead_with_branches(cur.view(), |inst| {
+                let pos = plan.checks.partition_point(|check| check.br_inst < inst);
+                plan.checks
+                    .get(pos)
+                    .filter(|check| check.br_inst == inst)
+                    .map(|check| check.ok_is_then)
+            })?;
             cur = coalesce_cfg(cleaned.view())?;
         } else {
             cur = version_loop_without_bounds_checks(&cur.view(), &plan)?;
@@ -2694,8 +2664,8 @@ pub fn hoist_loop_bounds_checks(
 mod tests {
 
     use super::{
-        BceHoistOpts, Block, BlockKind, Flags, Func, IntCond, Op, SimplifyError, Ty,
-        Unflagged, View, at, coalesce_cfg, dead, hoist_loop_bounds_checks, to_idx, verify,
+        BceHoistOpts, Block, BlockKind, Flags, Func, IntCond, Op, SimplifyError, Ty, Unflagged,
+        View, at, coalesce_cfg, dead, hoist_loop_bounds_checks, to_idx, verify,
     };
     use crate::{
         Scalar,
@@ -2767,10 +2737,7 @@ mod tests {
             b.begin(exit);
             b.ret(&[]);
             let orig = must_ok(b.finish_checked());
-            let out = must_ok(hoist_loop_bounds_checks(
-                orig.view(),
-                BceHoistOpts::default_opt(),
-            ));
+            let out = must_ok(hoist_loop_bounds_checks(orig.view(), BceHoistOpts::default_opt()));
             let v = out.func.view();
             must_ok(verify::verify_in(v));
             assert_eq!(out.stats.checks_hoisted, u32::from(eliminate));
@@ -2845,10 +2812,8 @@ mod tests {
             assert_eq!(out.stats.checks_hoisted, if versioned { 2 } else { 0 });
             for (n, a, len) in [(0, 0, 0), (4, 4, 4), (4, 3, 4), (4, 4, 3)] {
                 let args = [Val::Int(n), Val::Int(a), Val::Int(len)];
-                let expected =
-                    must_ok(eval::run_in(orig.view(), &args, 1000));
-                let actual =
-                    must_ok(eval::run_in(out.func.view(), &args, 1000));
+                let expected = must_ok(eval::run_in(orig.view(), &args, 1000));
+                let actual = must_ok(eval::run_in(out.func.view(), &args, 1000));
                 assert_eq!(actual, expected);
             }
         }
@@ -2889,10 +2854,8 @@ mod tests {
             b.begin(exit);
             b.ret(&[total]);
             let original = must_ok(b.finish_checked());
-            let out = must_ok(hoist_loop_bounds_checks(
-                original.view(),
-                BceHoistOpts::default_opt(),
-            ));
+            let out =
+                must_ok(hoist_loop_bounds_checks(original.view(), BceHoistOpts::default_opt()));
             assert_eq!(out.stats.checks_hoisted, 1);
             for view in [original.view(), out.func.view()] {
                 let result = must_ok(eval::run_in(view, &[], 128));
@@ -2931,14 +2894,10 @@ mod tests {
         b.begin(exit);
         b.ret(&[]);
         let original = must_ok(b.finish_checked());
-        let out = must_ok(hoist_loop_bounds_checks(
-            original.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let out = must_ok(hoist_loop_bounds_checks(original.view(), BceHoistOpts::default_opt()));
         assert_eq!(out.stats.checks_hoisted, 0);
         for view in [original.view(), out.func.view()] {
-            let result =
-                must_ok(eval::run_in(view, &[Val::Int(0), Val::Uninit], 64));
+            let result = must_ok(eval::run_in(view, &[Val::Int(0), Val::Uninit], 64));
             assert!(matches!(result, Outcome::Returned(_)));
         }
     }
@@ -2951,10 +2910,7 @@ mod tests {
         let pos = to_idx(at(v.data, branch));
         *must_some(func.extra.get_mut(pos)) = u32::MAX;
         assert!(matches!(
-            hoist_loop_bounds_checks(
-                func.view(),
-                BceHoistOpts::default_opt()
-            ),
+            hoist_loop_bounds_checks(func.view(), BceHoistOpts::default_opt()),
             Err(SimplifyError::Verify(_))
         ));
     }
@@ -2991,10 +2947,7 @@ mod tests {
         b.begin(exit);
         b.ret(&[]);
         let orig = must_ok(b.finish_checked());
-        let out = must_ok(hoist_loop_bounds_checks(
-            orig.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let out = must_ok(hoist_loop_bounds_checks(orig.view(), BceHoistOpts::default_opt()));
         must_ok(verify::verify_in(out.func.view()));
         assert_eq!(out.stats.checks_hoisted, 1);
         for (n, len) in [(0, 0), (17, 16), (17, 15)] {
@@ -3245,10 +3198,7 @@ mod tests {
         assert_eq!(pre_vec.stats.loops_vectorized, 0);
 
         // Hoist both slice bounds checks out of the loop.
-        let hoisted = must_ok(hoist_loop_bounds_checks(
-            orig.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let hoisted = must_ok(hoist_loop_bounds_checks(orig.view(), BceHoistOpts::default_opt()));
         must_ok(verify(hoisted.func.view()));
         assert_eq!(hoisted.stats.loops_versioned, 1);
         assert_eq!(hoisted.stats.checks_hoisted, 2);
@@ -3288,8 +3238,7 @@ mod tests {
             let args =
                 [Val::Int(n), Val::Int(lx), Val::Int(ly), Val::Int(alpha_bits), Val::Int(probe)];
             let expected = must_ok(eval::run_in(orig.view(), &args, 100_000));
-            let actual =
-                must_ok(eval::run_in(hoisted.func.view(), &args, 100_000));
+            let actual = must_ok(eval::run_in(hoisted.func.view(), &args, 100_000));
             assert_eq!(expected, actual, "saxpy mismatch for n={n}, lx={lx}, ly={ly}");
             if n > lx || n > ly {
                 let want_code = if lx <= ly { 1 } else { 2 };
@@ -3303,25 +3252,18 @@ mod tests {
         let orig = build_safe_matmul_f32();
 
         // Before hoisting, in-loop bounds checks block GEMM detection completely.
-        let pre_gemm =
-            must_ok(optimize_gemm_loops(orig.view(), GemmOpts::sme2()));
+        let pre_gemm = must_ok(optimize_gemm_loops(orig.view(), GemmOpts::sme2()));
         assert_eq!(pre_gemm.stats.gemms_detected, 0);
 
         // Hoist ALL THREE 2D row-major bounds checks (`i*n+k`, `k*n+j`, `i*n+j`) in one versioning!
-        let hoisted = must_ok(hoist_loop_bounds_checks(
-            orig.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let hoisted = must_ok(hoist_loop_bounds_checks(orig.view(), BceHoistOpts::default_opt()));
         must_ok(verify(hoisted.func.view()));
         assert_eq!(hoisted.stats.loops_versioned, 1);
         assert_eq!(hoisted.stats.checks_hoisted, 3);
 
         // `optimize_gemm_loops` IMMEDIATELY recognizes the collapsed fast 3D nest and lowers it
         // to Auto-SME2 `blaze.sme2.gemm_f32`!
-        let sme2_out = must_ok(optimize_gemm_loops(
-            hoisted.func.view(),
-            GemmOpts::sme2(),
-        ));
+        let sme2_out = must_ok(optimize_gemm_loops(hoisted.func.view(), GemmOpts::sme2()));
         must_ok(verify(sme2_out.func.view()));
         assert_eq!(sme2_out.stats.gemms_detected, 1);
         assert_eq!(sme2_out.stats.sme2_lowered, 1);
@@ -3335,17 +3277,12 @@ mod tests {
     fn hoisting_is_strictly_idempotent() {
         // Test idempotence on both 1D saxpy and 3D matmul.
         for func in [build_safe_saxpy_f32(), build_safe_matmul_f32()] {
-            let first = must_ok(hoist_loop_bounds_checks(
-                func.view(),
-                BceHoistOpts::default_opt(),
-            ));
+            let first = must_ok(hoist_loop_bounds_checks(func.view(), BceHoistOpts::default_opt()));
             assert_eq!(first.stats.loops_versioned, 1);
             assert!(first.stats.checks_hoisted >= 2);
 
-            let second = must_ok(hoist_loop_bounds_checks(
-                first.func.view(),
-                BceHoistOpts::default_opt(),
-            ));
+            let second =
+                must_ok(hoist_loop_bounds_checks(first.func.view(), BceHoistOpts::default_opt()));
             must_ok(verify(second.func.view()));
             assert_eq!(second.stats.loops_versioned, 0, "second pass must not re-version");
             assert_eq!(second.stats.checks_hoisted, 0, "second pass must hoist 0 checks");
@@ -3433,10 +3370,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let hoisted = must_ok(hoist_loop_bounds_checks(
-            func.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let hoisted = must_ok(hoist_loop_bounds_checks(func.view(), BceHoistOpts::default_opt()));
         must_ok(verify(hoisted.func.view()));
         assert_eq!(hoisted.stats.loops_versioned, 1);
         assert_eq!(hoisted.stats.checks_hoisted, 3);
@@ -3465,8 +3399,7 @@ mod tests {
         ] {
             let args = [Val::Int(n_v), Val::Int(la), Val::Int(lb)];
             let expected = must_ok(eval::run_in(func.view(), &args, 50_000));
-            let actual =
-                must_ok(eval::run_in(hoisted.func.view(), &args, 50_000));
+            let actual = must_ok(eval::run_in(hoisted.func.view(), &args, 50_000));
             assert_eq!(expected, actual, "shifted mismatch for n={n_v}, la={la}, lb={lb}");
         }
     }
@@ -3619,19 +3552,13 @@ mod tests {
         b.ret(&[]);
         let func = must_ok(b.finish_checked());
 
-        let hoisted = must_ok(hoist_loop_bounds_checks(
-            func.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let hoisted = must_ok(hoist_loop_bounds_checks(func.view(), BceHoistOpts::default_opt()));
         must_ok(verify(hoisted.func.view()));
         assert_eq!(hoisted.stats.loops_versioned, 1);
         assert_eq!(hoisted.stats.checks_hoisted, 3);
 
         // Collapsed fast 3D nest immediately unlocks Auto-SME2 GEMM lowering!
-        let sme2_out = must_ok(optimize_gemm_loops(
-            hoisted.func.view(),
-            GemmOpts::sme2(),
-        ));
+        let sme2_out = must_ok(optimize_gemm_loops(hoisted.func.view(), GemmOpts::sme2()));
         must_ok(verify(sme2_out.func.view()));
         assert_eq!(sme2_out.stats.gemms_detected, 1);
         assert_eq!(sme2_out.stats.sme2_lowered, 1);
@@ -3712,10 +3639,8 @@ mod tests {
         b.ret(&[]);
         let saxpy_min = must_ok(b.finish_checked());
 
-        let hoisted = must_ok(hoist_loop_bounds_checks(
-            saxpy_min.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let hoisted =
+            must_ok(hoist_loop_bounds_checks(saxpy_min.view(), BceHoistOpts::default_opt()));
         must_ok(verify(hoisted.func.view()));
         assert_eq!(hoisted.stats.loops_versioned, 1);
         assert_eq!(hoisted.stats.checks_hoisted, 2);
@@ -3777,10 +3702,8 @@ mod tests {
         r.ret(&[rres]);
         let rot = must_ok(r.finish_checked());
 
-        let rot_hoisted = must_ok(hoist_loop_bounds_checks(
-            rot.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let rot_hoisted =
+            must_ok(hoist_loop_bounds_checks(rot.view(), BceHoistOpts::default_opt()));
         must_ok(verify(rot_hoisted.func.view()));
         assert_eq!(rot_hoisted.stats.loops_versioned, 1);
         assert_eq!(rot_hoisted.stats.checks_hoisted, 1);
@@ -3813,10 +3736,7 @@ mod tests {
         b.begin(exit);
         b.ret(&[]);
         let orig = must_ok(b.finish_checked());
-        let out = must_ok(hoist_loop_bounds_checks(
-            orig.view(),
-            BceHoistOpts::default_opt(),
-        ));
+        let out = must_ok(hoist_loop_bounds_checks(orig.view(), BceHoistOpts::default_opt()));
         for view in [orig.view(), out.func.view()] {
             let result = must_ok(eval::run_in(view, &[Val::Int(0)], 100));
             assert_eq!(result, Outcome::Trapped(Trap::Code(42)));
@@ -3833,10 +3753,7 @@ mod tests {
     ///
     /// When `collapse_latches` is true, also collapses `i_latch` and `k_latch` straight into
     /// `k_hdr`'s and `j_hdr`'s `Op::Br` exit arms (matching `Range::next` + `thread_jumps`).
-    fn build_showdown_matmul(
-        is_i8: bool,
-        collapse_latches: bool,
-    ) -> Func {
+    fn build_showdown_matmul(is_i8: bool, collapse_latches: bool) -> Func {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -4046,7 +3963,6 @@ mod tests {
 
     #[test]
     fn hoists_showdown_matmul_f32_and_i8_sibling_zero_init_br_preheader_to_sme2() {
-
         // 1. Exact `showdown_blaze_w3b` CFG for both `matmul_f32` and `matmul_i8_i32`.
         for (is_i8, want_intrinsic) in
             [(false, SME2_GEMM_F32_INTRINSIC), (true, SME2_GEMM_I8_I32_INTRINSIC)]
@@ -4098,10 +4014,8 @@ mod tests {
         //    back to `i_hdr(i + 1)` and `j_hdr` branches directly back to `k_hdr(k + 1)`).
         for is_i8 in [false, true] {
             let collapsed = build_showdown_matmul(is_i8, true);
-            let hoisted = must_ok(hoist_loop_bounds_checks(
-                collapsed.view(),
-                BceHoistOpts::default_opt(),
-            ));
+            let hoisted =
+                must_ok(hoist_loop_bounds_checks(collapsed.view(), BceHoistOpts::default_opt()));
             must_ok(verify(hoisted.func.view()));
             assert_eq!(hoisted.stats.loops_versioned, 1);
             assert_eq!(hoisted.stats.checks_hoisted, 4);

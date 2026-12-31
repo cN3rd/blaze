@@ -7,7 +7,6 @@
 //! it), never by a run of another compiler (LANE-RULES rule 9). Words are the convention's
 //! (loop_entry.rs "The convention"): integers zero-extended, an `f64` by its bits.
 
-
 use crate::{
     Block, Func, Op, Ty,
     builder::{Builder, Full, Param, Variadic},
@@ -178,21 +177,12 @@ fn agrees(
     args: &[Val],
     words: &[Val],
 ) -> Result<(), alloc::string::String> {
-    let whole = must_ok_msg(
-        run_in(case.func.view(), args, FUEL),
-        "the function runs",
-    );
+    let whole = must_ok_msg(run_in(case.func.view(), args, FUEL), "the function runs");
     let variant = must_ok_msg(
-        entry_variant_planted(
-            case.func.view(),
-            case.header,
-            &case.keys,
-            plant,
-        ),
+        entry_variant_planted(case.func.view(), case.header, &case.keys, plant),
         "the variant is made",
     );
-    let entered =
-        must_ok_msg(run_in(variant.view(), words, FUEL), "the variant runs");
+    let entered = must_ok_msg(run_in(variant.view(), words, FUEL), "the variant runs");
     match whole == entered {
         true => Ok(()),
         false => Err(format!(
@@ -282,12 +272,10 @@ fn a_value_missing_from_the_loop_map_is_refused() {
     let sum = sum_loop();
     let n = sum.keys[0];
     let without: alloc::vec::Vec<LiveKey> = sum.keys[1..].to_vec();
-    let refused =
-        entry_variant(sum.func.view(), sum.header, &without).map(|_| ());
+    let refused = entry_variant(sum.func.view(), sum.header, &without).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::NotInMap { value: n.0 }));
     let unsorted = [sum.keys[1], sum.keys[0], sum.keys[2]];
-    let refused =
-        entry_variant(sum.func.view(), sum.header, &unsorted).map(|_| ());
+    let refused = entry_variant(sum.func.view(), sum.header, &unsorted).map(|_| ());
     assert_eq!(refused, Err(LoopEntryError::Unsorted { key: sum.keys[0].0 }));
     println!("loop entry: a missing value and an unsorted map refused");
 }

@@ -41,7 +41,6 @@
 //!
 //! Nothing here reads a clock, a path of the host or the environment (rule 75).
 
-
 use blaze_ids::{ContentId, Hasher};
 
 use crate::instr::SearchKind;
@@ -256,7 +255,10 @@ impl<'g> GuestRoots<'g> {
     /// A second spelling would let an overwrite evade the plan's writer check.
     fn output_file(&self, path: &str) -> bool {
         self.root_of(path) == Some(GuestRoot::Out)
-            && path.strip_prefix(self.out).and_then(|rest| rest.strip_prefix('/')).is_some_and(crate::outputs::valid_output_name)
+            && path
+                .strip_prefix(self.out)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(crate::outputs::valid_output_name)
     }
 
     /// The root `path` is under, or `None` (a host path, a relative one, or one with `..`).
@@ -359,35 +361,102 @@ const SEPARATE: &[(&str, bool)] = &[
 ];
 
 /// Flags that search a folder: the folder's listing is in the object's key.
-const SEARCHING: &[&str] = &["-I", "-isystem", "-iquote", "-idirafter", "-isysroot", "--sysroot", "--sysroot="];
+const SEARCHING: &[&str] =
+    &["-I", "-isystem", "-iquote", "-idirafter", "-isysroot", "--sysroot", "--sysroot="];
 
 /// Flags whose joined value is a path (`-I/x`, `-include/x`; `--include=/x`, clang's spelling
 /// of `-include` that aws-lc-sys passes for its prefix headers).
-const JOINED_PATH: &[&str] = &["--include=", "--sysroot=", "-isystem", "-iquote", "-idirafter", "-include", "-imacros", "-isysroot", "-MF", "-I"];
+const JOINED_PATH: &[&str] = &[
+    "--include=",
+    "--sysroot=",
+    "-isystem",
+    "-iquote",
+    "-idirafter",
+    "-include",
+    "-imacros",
+    "-isysroot",
+    "-MF",
+    "-I",
+];
 
 /// Prefixes of the flags a compile may carry. Anything else is [`RequestWhy::UnknownFlag`].
 const ADMITTED: &[&str] = &[
-    "-I", "-D", "-U", "-O", "-g", "-f", "-W", "-w", "-m", "-std=", "-x", "--target=", "--sysroot=", "-target", "-isystem", "-iquote",
-    "-idirafter", "-include", "-imacros", "-isysroot", "-MD", "-MMD", "-MP", "-MF", "-MT", "-MQ", "-pthread", "-pedantic",
-    "-ansi", "-arch", "-nostdinc", "-no-canonical-prefixes", "-Qunused-arguments", "--include=", "--param",
+    "-I",
+    "-D",
+    "-U",
+    "-O",
+    "-g",
+    "-f",
+    "-W",
+    "-w",
+    "-m",
+    "-std=",
+    "-x",
+    "--target=",
+    "--sysroot=",
+    "-target",
+    "-isystem",
+    "-iquote",
+    "-idirafter",
+    "-include",
+    "-imacros",
+    "-isysroot",
+    "-MD",
+    "-MMD",
+    "-MP",
+    "-MF",
+    "-MT",
+    "-MQ",
+    "-pthread",
+    "-pedantic",
+    "-ansi",
+    "-arch",
+    "-nostdinc",
+    "-no-canonical-prefixes",
+    "-Qunused-arguments",
+    "--include=",
+    "--param",
 ];
 
 /// Flags refused even under an admitted prefix: each reads or writes outside the task's roots,
 /// loads code, or takes a second configuration.
 const REFUSED: &[&str] = &[
-    "-mllvm", "-fmodules", "-fimplicit-module",
-    "-march=native", "-mcpu=native", "-mtune=native", "-target=native", "--target=native",
+    "-mllvm",
+    "-fmodules",
+    "-fimplicit-module",
+    "-march=native",
+    "-mcpu=native",
+    "-mtune=native",
+    "-target=native",
+    "--target=native",
 ];
 
 /// Arguments only MSVC's `cl.exe` takes.
 const CL_ONLY: &[&str] = &["-nologo", "-Brepro", "-Z7", "-Zi", "-EHsc", "-GS-", "-Gy"];
 
 /// The arguments that ask for something other than an object: a probe.
-const NOT_AN_OBJECT: &[&str] = &["-E", "-S", "-M", "-MM", "-?", "--version", "-dumpversion", "-dumpfullversion", "-dumpmachine", "-###", "--help"];
+const NOT_AN_OBJECT: &[&str] = &[
+    "-E",
+    "-S",
+    "-M",
+    "-MM",
+    "-?",
+    "--version",
+    "-dumpversion",
+    "-dumpfullversion",
+    "-dumpmachine",
+    "-###",
+    "--help",
+];
 
 /// Reads the recorded spawn `text` (argv joined by NUL), the record's `request`-th, which saw
 /// the `OUT_DIR` state `state`.
-pub fn read<'b>(request: u32, state: u32, text: &'b str, roots: &GuestRoots<'_>) -> Result<Request<'b>, RequestError> {
+pub fn read<'b>(
+    request: u32,
+    state: u32,
+    text: &'b str,
+    roots: &GuestRoots<'_>,
+) -> Result<Request<'b>, RequestError> {
     let argv = {
         let mut argv = Vec::new();
         argv.extend(text.split('\0'));
@@ -399,8 +468,10 @@ pub fn read<'b>(request: u32, state: u32, text: &'b str, roots: &GuestRoots<'_>)
     match name_of(program) {
         "cc" | "clang" | "gcc" => compile(request, state, Driver::Clang, &argv, roots),
         "c++" | "clang++" | "g++" => compile(request, state, Driver::ClangXx, &argv, roots),
-        "ar" | "llvm-ar" if matches!(argv.get(1).copied(), Some("--version" | "--help" | "-V")) => Ok(Request::Probe { request }),
-        "ar" | "llvm-ar" => { append(request, &argv, roots) },
+        "ar" | "llvm-ar" if matches!(argv.get(1).copied(), Some("--version" | "--help" | "-V")) => {
+            Ok(Request::Probe { request })
+        }
+        "ar" | "llvm-ar" => append(request, &argv, roots),
         _ if is_tree(program) => Ok(Request::Tree { request }),
         _ => Ok(Request::Probe { request }),
     }
@@ -480,7 +551,9 @@ pub fn rooted(argv: &[&str], cwd: &str, out: &mut dyn core::fmt::Write) -> core:
             },
         };
         match path {
-            Some((flag, path)) if !path.is_empty() && !path.starts_with('/') && !arg.starts_with('@') => {
+            Some((flag, path))
+                if !path.is_empty() && !path.starts_with('/') && !arg.starts_with('@') =>
+            {
                 out.write_str(flag)?;
                 out.write_str(cwd)?;
                 let mut rest = path;
@@ -498,9 +571,21 @@ pub fn rooted(argv: &[&str], cwd: &str, out: &mut dyn core::fmt::Write) -> core:
     Ok(())
 }
 
-fn compile<'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], roots: &GuestRoots<'_>) -> Result<Request<'b>, RequestError> {
-    let refuse = |arg: usize, why: RequestWhy| RequestError { request, arg: u32::try_from(arg).unwrap_or(u32::MAX), why };
-    let path = |at: usize, text: &'b str| -> Result<GuestRoot<'b>, RequestError> { roots.root_of(text).ok_or(refuse(at, RequestWhy::HostPath)) };
+fn compile<'b>(
+    request: u32,
+    state: u32,
+    driver: Driver,
+    argv: &[&'b str],
+    roots: &GuestRoots<'_>,
+) -> Result<Request<'b>, RequestError> {
+    let refuse = |arg: usize, why: RequestWhy| RequestError {
+        request,
+        arg: u32::try_from(arg).unwrap_or(u32::MAX),
+        why,
+    };
+    let path = |at: usize, text: &'b str| -> Result<GuestRoot<'b>, RequestError> {
+        roots.root_of(text).ok_or(refuse(at, RequestWhy::HostPath))
+    };
     // Response expansion happens before the driver sees even an early probe flag.
     if let Some(at) = argv.iter().position(|arg| arg.starts_with('@')) {
         return Err(refuse(at, RequestWhy::UnknownFlag));
@@ -549,12 +634,14 @@ fn compile<'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], roots
                 // Replay places the source last. A language switch after it would change
                 // which input the switch applies to.
                 // Replay strips these dependency options and supplies its own depfile.
-                let depfile = matches!(arg, "-MD" | "-MMD" | "-MP") || ["-MF", "-MT", "-MQ"].iter().any(|flag| arg.starts_with(*flag));
+                let depfile = matches!(arg, "-MD" | "-MMD" | "-MP")
+                    || ["-MF", "-MT", "-MQ"].iter().any(|flag| arg.starts_with(*flag));
                 if (source.is_some() && arg.starts_with("-x"))
                     || (!depfile && crate::c_tasks_probe::is_extra_output_flag(arg))
                     || REFUSED.iter().any(|refused| arg.starts_with(refused))
                     || crate::c_tasks_probe::is_host_dependent_flag(arg, argv.get(at + 1).copied())
-                    || (!matches!(arg, "--sysroot" | "--target") && !ADMITTED.iter().any(|prefix| arg.starts_with(prefix)))
+                    || (!matches!(arg, "--sysroot" | "--target")
+                        && !ADMITTED.iter().any(|prefix| arg.starts_with(prefix)))
                 {
                     return Err(refuse(at, RequestWhy::UnknownFlag));
                 }
@@ -563,7 +650,9 @@ fn compile<'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], roots
                 // value may end in `=` (`-ffile-prefix-map=/package=`, aws-lc-sys: the package
                 // maps to nothing); an empty value of any other flag is a missing input
                 // (`-mmacosx-version-min=`).
-                if !arg.starts_with("-D") && arg.split_once('=').is_some_and(|(_, value)| value.is_empty()) {
+                if !arg.starts_with("-D")
+                    && arg.split_once('=').is_some_and(|(_, value)| value.is_empty())
+                {
                     return Err(refuse(at, RequestWhy::EmptyValue));
                 }
                 if let Some(&(flag, names_path)) = SEPARATE.iter().find(|(flag, _)| *flag == arg) {
@@ -578,7 +667,9 @@ fn compile<'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], roots
                     }
                     if names_path {
                         path(at + 1, value)?;
-                    } else if !matches!(flag, "-MT" | "-MQ") && value.split('=').any(|part| part.starts_with('/')) {
+                    } else if !matches!(flag, "-MT" | "-MQ")
+                        && value.split('=').any(|part| part.starts_with('/'))
+                    {
                         // The native runner rewrites absolute fields to host paths.
                         // They must never be injected into a literal macro value.
                         return Err(refuse(at + 1, RequestWhy::HostPath));
@@ -594,7 +685,10 @@ fn compile<'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], roots
                     at += 2;
                     continue;
                 }
-                if let Some(flag) = JOINED_PATH.iter().find(|flag| arg.len() > flag.len() && arg.starts_with(**flag)) {
+                if let Some(flag) = JOINED_PATH
+                    .iter()
+                    .find(|flag| arg.len() > flag.len() && arg.starts_with(**flag))
+                {
                     let value = arg.strip_prefix(*flag).ok_or(refuse(at, RequestWhy::NoValue))?;
                     // A relative value or an unmodelled longer flag (e.g. -include-pch)
                     // cannot be replayed against the task directory.
@@ -652,8 +746,16 @@ fn compile<'b>(request: u32, state: u32, driver: Driver, argv: &[&'b str], roots
     Ok(Request::Object(Compile { request, state, driver, lang, source, output, args, searched }))
 }
 
-fn append<'b>(request: u32, argv: &[&'b str], roots: &GuestRoots<'_>) -> Result<Request<'b>, RequestError> {
-    let refuse = |arg: usize, why: RequestWhy| RequestError { request, arg: u32::try_from(arg).unwrap_or(u32::MAX), why };
+fn append<'b>(
+    request: u32,
+    argv: &[&'b str],
+    roots: &GuestRoots<'_>,
+) -> Result<Request<'b>, RequestError> {
+    let refuse = |arg: usize, why: RequestWhy| RequestError {
+        request,
+        arg: u32::try_from(arg).unwrap_or(u32::MAX),
+        why,
+    };
     let Some(&op) = argv.get(1) else { return Err(refuse(0, RequestWhy::ArOperation)) };
     let op = op.strip_prefix('-').unwrap_or(op);
     let (mut append, mut replace) = (false, false);
@@ -772,7 +874,11 @@ pub fn script_demand<'b>(outputs: &OutputsRef<'b>) -> Vec<String> {
 /// [`script_demand`] over the link lines `lines` (`[KIND[:MODS]=]NAME`, as `rustc -l` reads
 /// them): the script's own, then a crate's `#[link]` declarations written the same way.
 /// Emit each distinct file once, in order of first occurrence.
-pub fn link_demand<'l>(outputs: &OutputsRef<'_>, lines: &mut dyn Iterator<Item = &'l str>, mut emit: impl FnMut(&str)) {
+pub fn link_demand<'l>(
+    outputs: &OutputsRef<'_>,
+    lines: &mut dyn Iterator<Item = &'l str>,
+    mut emit: impl FnMut(&str),
+) {
     let out = outputs.out_dir();
     let mut dirs = Vec::new();
     for (kind, path) in outputs.link_search() {
@@ -791,7 +897,9 @@ pub fn link_demand<'l>(outputs: &OutputsRef<'_>, lines: &mut dyn Iterator<Item =
         if !matches!(kind, None | Some("static") | Some("dylib")) {
             continue;
         }
-        let verbatim = head.is_some_and(|h| h.split_once(':').is_some_and(|(_, mods)| mods.split(',').any(|m| m == "+verbatim")));
+        let verbatim = head.is_some_and(|h| {
+            h.split_once(':').is_some_and(|(_, mods)| mods.split(',').any(|m| m == "+verbatim"))
+        });
         libraries.push((name, verbatim));
     }
     // Form the cross product once per distinct directory and library. Repeated link
@@ -841,7 +949,11 @@ fn first_mentions<T: Copy + Ord>(values: &[T]) -> Vec<(usize, T)> {
 /// The plan for the archives `demand` names (relative to the guest `OUT_DIR`). A demanded name
 /// no `ar` request makes is left out: the script made that file itself, or a process tree
 /// does, or the link refuses it by name (natives.rs `StaticNotFound`).
-pub fn plan<'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[&str]) -> Result<Plan<'b>, PlanError<'b>> {
+pub fn plan<'b>(
+    outputs: &OutputsRef<'b>,
+    roots: &GuestRoots<'_>,
+    demand: &[&str],
+) -> Result<Plan<'b>, PlanError<'b>> {
     let mut counts = Counts::default();
     let count = |n: usize| match u32::try_from(n) {
         Ok(count) => Ok(count),
@@ -852,16 +964,27 @@ pub fn plan<'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[&str
         let mut compiles = Vec::new();
         let mut appends = Vec::new();
         let mut trees: Vec<u32> = Vec::new();
-        for ((at, text), state) in outputs.c_requests().enumerate().zip(outputs.c_request_states()) {
+        for ((at, text), state) in outputs.c_requests().enumerate().zip(outputs.c_request_states())
+        {
             if at >= MOST_REQUESTS {
                 return Err(PlanError::TooMany { requests: outputs.c_requests().count() });
             }
             counts.requests += 1;
             match read(count(at)?, state, text, roots) {
-                Ok(Request::Object(compile)) => compiles.push((compile.output, compile.request, Ok(Some(compile)))),
+                Ok(Request::Object(compile)) => {
+                    compiles.push((compile.output, compile.request, Ok(Some(compile))))
+                }
                 Ok(Request::Archive(append)) => {
-                    let Some(name) = append.archive.strip_prefix(outputs.out_dir()).and_then(|rest| rest.strip_prefix('/')) else {
-                        let error = RequestError { request: append.request, arg: 2, why: RequestWhy::OutputOutside };
+                    let Some(name) = append
+                        .archive
+                        .strip_prefix(outputs.out_dir())
+                        .and_then(|rest| rest.strip_prefix('/'))
+                    else {
+                        let error = RequestError {
+                            request: append.request,
+                            arg: 2,
+                            why: RequestWhy::OutputOutside,
+                        };
                         return Err(PlanError::Request { error, text });
                     };
                     appends.push((name, append));
@@ -899,7 +1022,8 @@ pub fn plan<'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[&str
             // tried to read an object before the compiler wrote it.
             let writer = |member: &'b str, request: u32| {
                 let start = writers.partition_point(|(output, _)| *output < member);
-                let Some(&(_, at)) = writers.get(start).filter(|(output, _)| *output == member) else {
+                let Some(&(_, at)) = writers.get(start).filter(|(output, _)| *output == member)
+                else {
                     return Err(PlanError::MemberNotCompiled { archive: path, member });
                 };
                 if writers.get(start + 1).is_some_and(|(output, _)| *output == member) {
@@ -912,7 +1036,10 @@ pub fn plan<'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[&str
                     return Err(PlanError::MemberNotCompiled { archive: path, member });
                 }
                 if let Err(error) = result {
-                    return Err(PlanError::Request { error: *error, text: request_text(outputs, error) });
+                    return Err(PlanError::Request {
+                        error: *error,
+                        text: request_text(outputs, error),
+                    });
                 }
                 Ok(at)
             };
@@ -928,7 +1055,12 @@ pub fn plan<'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[&str
                     Some(unit) => unit,
                     None => {
                         let compile = match result {
-                            Err(error) => return Err(PlanError::Request { error: *error, text: request_text(outputs, error) }),
+                            Err(error) => {
+                                return Err(PlanError::Request {
+                                    error: *error,
+                                    text: request_text(outputs, error),
+                                });
+                            }
                             Ok(compile) => compile.take().ok_or(missing)?,
                         };
                         let unit = count(units.len())?;
@@ -953,8 +1085,15 @@ pub fn plan<'b>(outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, demand: &[&str
                 continue;
             }
             match compile {
-                Err(error) => return Err(PlanError::Request { error: *error, text: request_text(outputs, error) }),
-                Ok(compile) => units.push(compile.take().ok_or(PlanError::TwoWriters { member: *output })?),
+                Err(error) => {
+                    return Err(PlanError::Request {
+                        error: *error,
+                        text: request_text(outputs, error),
+                    });
+                }
+                Ok(compile) => {
+                    units.push(compile.take().ok_or(PlanError::TwoWriters { member: *output })?)
+                }
             }
         }
         counts.objects = planned;
@@ -976,7 +1115,13 @@ fn archive_members<'b>(
     for (_, append) in group {
         for &path in append.members.iter() {
             let position = edits.len();
-            edits.push((file_name(path), position, append.request, append.replace, writer(path, append.request)?));
+            edits.push((
+                file_name(path),
+                position,
+                append.request,
+                append.replace,
+                writer(path, append.request)?,
+            ));
         }
     }
     edits.sort_unstable();
@@ -1191,7 +1336,11 @@ pub struct FactError {
 }
 
 /// The branch selected by the current read and search facts, including negative lookups.
-pub fn object_key(parent: ContentId, set: &PathSet<'_>, today: &dyn Today) -> Result<ContentId, FactError> {
+pub fn object_key(
+    parent: ContentId,
+    set: &PathSet<'_>,
+    today: &dyn Today,
+) -> Result<ContentId, FactError> {
     Ok(branch(parent, set, today)?.key)
 }
 
@@ -1200,7 +1349,11 @@ struct Branch<'p> {
     missing: Option<&'p str>,
 }
 
-fn branch<'p>(parent: ContentId, set: &PathSet<'p>, today: &dyn Today) -> Result<Branch<'p>, FactError> {
+fn branch<'p>(
+    parent: ContentId,
+    set: &PathSet<'p>,
+    today: &dyn Today,
+) -> Result<Branch<'p>, FactError> {
     let mut hasher = Hasher::new(FORM);
     hasher.part(b"object").id(&parent).id(&set.id);
     let mut missing = None;
@@ -1211,7 +1364,9 @@ fn branch<'p>(parent: ContentId, set: &PathSet<'p>, today: &dyn Today) -> Result
             None => today.file(path)?,
         };
         match file {
-            Some(digest) => { hasher.update(&[1]).part(&digest); }
+            Some(digest) => {
+                hasher.update(&[1]).part(&digest);
+            }
             None => {
                 missing = Some(path);
                 hasher.update(&[0]);
@@ -1304,7 +1459,10 @@ pub fn decode_verified_file_record(bytes: &[u8], area: &dyn Area) -> VerifiedRec
 /// name) and its object's digest and length.
 pub fn archive_key(name: &str, members: &[(&str, FileRef)]) -> ContentId {
     let mut hasher = Hasher::new(FORM);
-    hasher.part(b"archive").part(name.as_bytes()).update(&crate::wire_len(members.len()).to_le_bytes());
+    hasher
+        .part(b"archive")
+        .part(name.as_bytes())
+        .update(&crate::wire_len(members.len()).to_le_bytes());
     for (member, file) in members {
         hasher.part(member.as_bytes()).part(&file.sha256).update(&file.len.to_le_bytes());
     }
@@ -1332,12 +1490,16 @@ pub fn write_archive(members: &[(&str, &[u8])], out: &mut Vec<u8>) -> Result<(),
         // The data starts at `out.len() + 60 + padded`; members start at even offsets.
         let header_end = out.len().checked_add(60).ok_or(StoreFailed)?;
         // Round up after the mandatory NUL, checking the full padding first.
-        let data = header_end.checked_add(name.len()).and_then(|n| n.checked_add(8)).ok_or(StoreFailed)? & !7usize;
+        let data =
+            header_end.checked_add(name.len()).and_then(|n| n.checked_add(8)).ok_or(StoreFailed)?
+                & !7usize;
         let padded = data - header_end;
         let size = padded.checked_add(bytes.len()).ok_or(StoreFailed)?;
         // The decimal size occupies ten bytes. The BSD name length is
         // smaller than that size and has thirteen bytes after its prefix.
-        if crate::wire_len(size) > 9_999_999_999 || header_end.checked_add(size).ok_or(StoreFailed)? >= (usize::MAX >> 1) {
+        if crate::wire_len(size) > 9_999_999_999
+            || header_end.checked_add(size).ok_or(StoreFailed)? >= (usize::MAX >> 1)
+        {
             return Err(StoreFailed);
         }
         let mut head: [u8; 60] = *b"#1/             0           0     0     644               `\n";
@@ -1382,10 +1544,16 @@ pub trait CCompiler {
 /// What a compile came to.
 #[derive(Debug)]
 pub enum Compiled {
-    Made { object: FileRef, reads: Vec<String> },
+    Made {
+        object: FileRef,
+        reads: Vec<String>,
+    },
     /// The compiler said no: its status and the first [`ERROR_LINES`] lines of its standard
     /// error, its paths shown as the guest's.
-    Failed { status: i32, first_lines: String },
+    Failed {
+        status: i32,
+        first_lines: String,
+    },
 }
 
 /// The compile could not be run at all (the sandbox refused it, the deadline passed, the file
@@ -1431,20 +1599,57 @@ pub trait Area {
 /// names its source and its first error lines.
 #[derive(Debug)]
 pub enum TaskError<'b> {
-    Plan { package: &'b str, why: PlanError<'b> },
+    Plan {
+        package: &'b str,
+        why: PlanError<'b>,
+    },
     /// The source the plan names is not there.
-    NoSource { package: &'b str, source: &'b str },
-    Compile { package: &'b str, source: &'b str, status: i32, first_lines: String },
+    NoSource {
+        package: &'b str,
+        source: &'b str,
+    },
+    Compile {
+        package: &'b str,
+        source: &'b str,
+        status: i32,
+        first_lines: String,
+    },
     /// The script assumed `source` compiles ([`Plan`]); it does not.
-    Assumed { package: &'b str, source: &'b str, status: i32, first_lines: String },
-    Refused { package: &'b str, source: &'b str, words: String },
+    Assumed {
+        package: &'b str,
+        source: &'b str,
+        status: i32,
+        first_lines: String,
+    },
+    Refused {
+        package: &'b str,
+        source: &'b str,
+        words: String,
+    },
     /// The compile read a path outside every guest root (its depfile's).
-    ReadOutside { package: &'b str, source: &'b str, path: String },
-    PathSets { package: &'b str, source: &'b str },
-    Fact { package: &'b str, path: &'b str, error: FactError },
-    Store { package: &'b str, what: &'static str },
+    ReadOutside {
+        package: &'b str,
+        source: &'b str,
+        path: String,
+    },
+    PathSets {
+        package: &'b str,
+        source: &'b str,
+    },
+    Fact {
+        package: &'b str,
+        path: &'b str,
+        error: FactError,
+    },
+    Store {
+        package: &'b str,
+        what: &'static str,
+    },
     /// A record at a key that is not of its form.
-    Damaged { package: &'b str, key: ContentId },
+    Damaged {
+        package: &'b str,
+        key: ContentId,
+    },
 }
 
 /// A miss names the exact unpublished branch or the evicted leaf to restore. Only
@@ -1471,8 +1676,14 @@ pub enum Looked {
     Miss { pre: ContentId, free_slot: Vacancy },
 }
 
-fn source_digest<'b>(package: &'b str, source: &'b str, today: &dyn Today) -> Result<[u8; 32], TaskError<'b>> {
-    today.file(source).map_err(|error| TaskError::Fact { package, path: source, error })?
+fn source_digest<'b>(
+    package: &'b str,
+    source: &'b str,
+    today: &dyn Today,
+) -> Result<[u8; 32], TaskError<'b>> {
+    today
+        .file(source)
+        .map_err(|error| TaskError::Fact { package, path: source, error })?
         .ok_or(TaskError::NoSource { package, source })
 }
 
@@ -1493,7 +1704,10 @@ pub fn look<'b>(
         let mut held = Vec::new();
         loop {
             let key = vacancy.key;
-            if !store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store { package, what: "an object or dependency record" })? {
+            if !store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store {
+                package,
+                what: "an object or dependency record",
+            })? {
                 return Ok(Looked::Miss { pre, free_slot: vacancy });
             }
             if let Some(file) = decode_file_record(&held) {
@@ -1512,14 +1726,21 @@ pub fn look<'b>(
             }
             vacancy.destination = Destination::Child { parent: key, set: set.id };
             vacancy.depth += 1;
-            vacancy.key = object_key(key, &set, today).map_err(|error| TaskError::Fact { package, path: unit.source, error })?;
+            vacancy.key = object_key(key, &set, today).map_err(|error| TaskError::Fact {
+                package,
+                path: unit.source,
+                error,
+            })?;
         }
     }
 }
 
 /// Publish the leaf first. If the dependency set changed, publish its parent last, so
 /// a failed write cannot leave a path set pointing to an incomplete new object.
-#[expect(clippy::too_many_arguments, reason = "each is one input of the records, named at the call")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one input of the records, named at the call"
+)]
 pub fn admit<'b, 'r>(
     package: &'b str,
     unit: &Compile<'b>,
@@ -1532,14 +1753,22 @@ pub fn admit<'b, 'r>(
     store: &mut dyn CStore,
 ) -> Result<(), TaskError<'b>> {
     {
-        let refused = |words: &str| TaskError::Refused { package, source: unit.source, words: String::from(words) };
+        let refused = |words: &str| TaskError::Refused {
+            package,
+            source: unit.source,
+            words: String::from(words),
+        };
         let source = source_digest(package, unit.source, today)?;
         if pre != free_slot.pre || compile_key(unit, source, free_slot.compiler) != pre {
             return Err(refused("the compile inputs changed after cache lookup"));
         }
         let mut files = Vec::new();
         let mut folders = Vec::new();
-        let outside = |path: &str| TaskError::ReadOutside { package, source: unit.source, path: String::from(path) };
+        let outside = |path: &str| TaskError::ReadOutside {
+            package,
+            source: unit.source,
+            path: String::from(path),
+        };
         // A quoted include can traverse siblings ("../other/header.h"). A single
         // recursive listing per participating root covers those negative probes as
         // well as each nested search directory, including absent ones.
@@ -1568,7 +1797,8 @@ pub fn admit<'b, 'r>(
         folders.dedup();
         let mut bytes = Vec::new();
         encode_path_set(&files, &folders, &mut bytes).map_err(refused)?;
-        let set = PathSet::open(&bytes).ok_or_else(|| refused("invalid compiler dependency paths"))?;
+        let set =
+            PathSet::open(&bytes).ok_or_else(|| refused("invalid compiler dependency paths"))?;
         let key = free_slot.key;
         let same = match free_slot.destination {
             Destination::Root => None,
@@ -1581,7 +1811,11 @@ pub fn admit<'b, 'r>(
             }
         };
         let parent_key = same.unwrap_or(key);
-        let child = branch(parent_key, &set, today).map_err(|error| TaskError::Fact { package, path: unit.source, error })?;
+        let child = branch(parent_key, &set, today).map_err(|error| TaskError::Fact {
+            package,
+            path: unit.source,
+            error,
+        })?;
         if let Some(path) = child.missing {
             let mut words = String::from("missing compiler dependency: ");
             words.push_str(path);
@@ -1594,9 +1828,13 @@ pub fn admit<'b, 'r>(
         if same.is_none() && free_slot.depth >= PATH_SETS {
             return Err(TaskError::PathSets { package, source: unit.source });
         }
-        store.put(child.key, &encode_file_record(object)).map_err(|StoreFailed| TaskError::Store { package, what: "an object" })?;
+        store
+            .put(child.key, &encode_file_record(object))
+            .map_err(|StoreFailed| TaskError::Store { package, what: "an object" })?;
         if same.is_none() {
-            store.put(key, &bytes).map_err(|StoreFailed| TaskError::Store { package, what: "a path set" })?;
+            store
+                .put(key, &bytes)
+                .map_err(|StoreFailed| TaskError::Store { package, what: "a path set" })?;
         }
         Ok(())
     }
@@ -1634,18 +1872,29 @@ pub fn archive<'b>(
         let mut members = crate::initial_vec(plan.members.len());
         for unit in plan.members.iter() {
             let Ok(unit) = usize::try_from(*unit) else {
-                return Err(TaskError::Store { package, what: "an archive member index exceeding the address space" });
+                return Err(TaskError::Store {
+                    package,
+                    what: "an archive member index exceeding the address space",
+                });
             };
             let Some((compile, object)) = units.get(unit).zip(objects.get(unit)) else {
-                return Err(TaskError::Store { package, what: "an archive member without a compiled object" });
+                return Err(TaskError::Store {
+                    package,
+                    what: "an archive member without a compiled object",
+                });
             };
             members.push((file_name(compile.output), *object));
         }
         let key = archive_key(plan.name, &members);
         let mut held = Vec::new();
-        if store.get(key, &mut held).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })? {
+        if store
+            .get(key, &mut held)
+            .map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })?
+        {
             match decode_verified_file_record(&held, area) {
-                VerifiedRecord::Present(file) => return Ok((Made { name: plan.name, file: file.file() }, false)),
+                VerifiedRecord::Present(file) => {
+                    return Ok((Made { name: plan.name, file: file.file() }, false));
+                }
                 VerifiedRecord::Evicted => {}
                 VerifiedRecord::Damaged => return Err(TaskError::Damaged { package, key }),
             }
@@ -1653,12 +1902,19 @@ pub fn archive<'b>(
         let mut bodies = crate::initial_vec(members.len());
         for (_, file) in members.iter() {
             if file.len >= 9_999_999_999 || file.len > crate::wire_len(usize::MAX >> 1) {
-                return Err(TaskError::Store { package, what: "an object too large for an archive member" });
+                return Err(TaskError::Store {
+                    package,
+                    what: "an object too large for an archive member",
+                });
             }
             let mut body = Vec::new();
-            area.read(*file, &mut body).map_err(|StoreFailed| TaskError::Store { package, what: "an object's bytes" })?;
+            area.read(*file, &mut body)
+                .map_err(|StoreFailed| TaskError::Store { package, what: "an object's bytes" })?;
             if crate::wire_len(body.len()) != file.len {
-                return Err(TaskError::Store { package, what: "an object with a mismatched length" });
+                return Err(TaskError::Store {
+                    package,
+                    what: "an object with a mismatched length",
+                });
             }
             bodies.push(body);
         }
@@ -1667,9 +1923,16 @@ pub fn archive<'b>(
             named.push((name, body.as_slice()));
         }
         let mut bytes = Vec::new();
-        write_archive(&named, &mut bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive exceeding its format limits" })?;
-        let file = area.put(&bytes).map_err(|StoreFailed| TaskError::Store { package, what: "an archive's bytes" })?;
-        store.put(key, &encode_file_record(file)).map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })?;
+        write_archive(&named, &mut bytes).map_err(|StoreFailed| TaskError::Store {
+            package,
+            what: "an archive exceeding its format limits",
+        })?;
+        let file = area
+            .put(&bytes)
+            .map_err(|StoreFailed| TaskError::Store { package, what: "an archive's bytes" })?;
+        store
+            .put(key, &encode_file_record(file))
+            .map_err(|StoreFailed| TaskError::Store { package, what: "an archive" })?;
         Ok((Made { name: plan.name, file }, true))
     }
 }
@@ -1702,8 +1965,13 @@ pub enum LayError<'b> {
 impl core::fmt::Display for LayError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            LayError::NoState { state } => write!(f, "the record names OUT_DIR state {state}, which it does not hold"),
-            LayError::Unheld { state, name } => write!(f, "OUT_DIR state {state}'s file {name} is neither held nor inline in the record"),
+            LayError::NoState { state } => {
+                write!(f, "the record names OUT_DIR state {state}, which it does not hold")
+            }
+            LayError::Unheld { state, name } => write!(
+                f,
+                "OUT_DIR state {state}'s file {name} is neither held nor inline in the record"
+            ),
         }
     }
 }
@@ -1711,16 +1979,23 @@ impl core::fmt::Display for LayError<'_> {
 /// The `OUT_DIR` state `state` as a driver lays it for the compiles that saw it: each entry's
 /// name from `OUT_DIR`, `None` for a folder, else the file's bytes as the script left them at
 /// the spawn (outputs.rs, THE C INPUTS).
-pub fn laid_state<'b>(outputs: &OutputsRef<'b>, state: u32) -> Result<Vec<(&'b str, Option<&'b [u8]>)>, LayError<'b>> {
+pub fn laid_state<'b>(
+    outputs: &OutputsRef<'b>,
+    state: u32,
+) -> Result<Vec<(&'b str, Option<&'b [u8]>)>, LayError<'b>> {
     let entries = outputs.c_state(state).ok_or(LayError::NoState { state })?;
     let mut laid = Vec::new();
     let mut finals = outputs.files();
     for (name, snap) in entries {
         let bytes = match snap {
             crate::outputs::Snap::Folder => None,
-            crate::outputs::Snap::Held(digest) => Some(outputs.c_held(&digest).ok_or(LayError::Unheld { state, name })?),
+            crate::outputs::Snap::Held(digest) => {
+                Some(outputs.c_held(&digest).ok_or(LayError::Unheld { state, name })?)
+            }
             crate::outputs::Snap::Final => {
-                let (_, bytes) = finals.find(|(path, _)| *path == name).ok_or(LayError::Unheld { state, name })?;
+                let (_, bytes) = finals
+                    .find(|(path, _)| *path == name)
+                    .ok_or(LayError::Unheld { state, name })?;
                 Some(bytes)
             }
         };
@@ -1798,7 +2073,11 @@ impl Today for StateToday<'_, '_> {
             if name == rel {
                 folder = is_dir;
             } else {
-                let below = if rel.is_empty() { Some(name) } else { name.strip_prefix(rel).and_then(|r| r.strip_prefix('/')) };
+                let below = if rel.is_empty() {
+                    Some(name)
+                } else {
+                    name.strip_prefix(rel).and_then(|r| r.strip_prefix('/'))
+                };
                 if let Some(below) = below {
                     // A nested entry also establishes every implicit ancestor.
                     folder = true;
@@ -1844,7 +2123,10 @@ pub fn run_crate<'b, C: CCompiler>(
     }
     {
         let Ok(planned) = usize::try_from(plan.planned) else {
-            return Err(TaskError::Store { package, what: "an archive plan exceeding the address space" });
+            return Err(TaskError::Store {
+                package,
+                what: "an archive plan exceeding the address space",
+            });
         };
         let mut objects = crate::initial_vec(plan.units.len());
         let mut objects_ran = 0;
@@ -1857,12 +2139,42 @@ pub fn run_crate<'b, C: CCompiler>(
                     objects_ran += 1;
                     match compiler.compile(unit) {
                         Ok(Compiled::Made { object, reads }) => {
-                            admit(package, unit, pre, free_slot, object, reads.iter().map(|read| read.as_str()), roots, today, store)?;
+                            admit(
+                                package,
+                                unit,
+                                pre,
+                                free_slot,
+                                object,
+                                reads.iter().map(|read| read.as_str()),
+                                roots,
+                                today,
+                                store,
+                            )?;
                             object
                         }
-                        Ok(Compiled::Failed { status, first_lines }) if assumed => return Err(TaskError::Assumed { package, source: unit.source, status, first_lines }),
-                        Ok(Compiled::Failed { status, first_lines }) => return Err(TaskError::Compile { package, source: unit.source, status, first_lines }),
-                        Err(refused) => return Err(TaskError::Refused { package, source: unit.source, words: refused.words }),
+                        Ok(Compiled::Failed { status, first_lines }) if assumed => {
+                            return Err(TaskError::Assumed {
+                                package,
+                                source: unit.source,
+                                status,
+                                first_lines,
+                            });
+                        }
+                        Ok(Compiled::Failed { status, first_lines }) => {
+                            return Err(TaskError::Compile {
+                                package,
+                                source: unit.source,
+                                status,
+                                first_lines,
+                            });
+                        }
+                        Err(refused) => {
+                            return Err(TaskError::Refused {
+                                package,
+                                source: unit.source,
+                                words: refused.words,
+                            });
+                        }
                     }
                 }
             };
@@ -1870,8 +2182,11 @@ pub fn run_crate<'b, C: CCompiler>(
         }
         let mut made = crate::initial_vec(plan.archives.len());
         let mut archives_ran = 0;
-        let (units, files) = plan.units.get(..planned).zip(objects.get(..planned))
-            .ok_or(TaskError::Store { package, what: "an archive plan exceeding the compiled objects" })?;
+        let (units, files) =
+            plan.units.get(..planned).zip(objects.get(..planned)).ok_or(TaskError::Store {
+                package,
+                what: "an archive plan exceeding the compiled objects",
+            })?;
         for archive_plan in plan.archives.iter() {
             let (one, ran) = archive(package, archive_plan, units, files, area, store)?;
             archives_ran += u32::from(ran);
@@ -1887,7 +2202,11 @@ pub fn run_crate<'b, C: CCompiler>(
 /// changed (`tree`, c_tasks_tree.rs `run_tree`) a stored file at its name, in place of the
 /// script's own file of that name; each archive a stored file at its name. The caller encodes
 /// it ([`crate::Outputs::encode`]) and opens it with the file area the files were put in.
-pub fn built(outputs: &OutputsRef<'_>, made: &[Made<'_>], tree: &[crate::outputs::StoredFile]) -> Result<crate::Outputs, crate::outputs::FileError> {
+pub fn built(
+    outputs: &OutputsRef<'_>,
+    made: &[Made<'_>],
+    tree: &[crate::outputs::StoredFile],
+) -> Result<crate::Outputs, crate::outputs::FileError> {
     let mut owned = outputs.owned_without_requests();
     // Merge all replacements once, then append in name order. Repeated retain and
     // insertion into the middle of the output would copy the whole tree per file.

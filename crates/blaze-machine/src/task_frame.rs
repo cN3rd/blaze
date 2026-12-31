@@ -17,9 +17,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 static NEXT_FRAME_ID: AtomicU64 = AtomicU64::new(1);
 
 fn next_frame_id() -> Result<u64, FrameBusy> {
-    let Ok(id) = NEXT_FRAME_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-        cur.checked_add(1)
-    }) else {
+    let Ok(id) =
+        NEXT_FRAME_ID.try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| cur.checked_add(1))
+    else {
         return Err(FrameBusy { in_flight_dma: 0 });
     };
     Ok(id)
@@ -189,7 +189,7 @@ impl<A, M> TaskFrame<A, M> {
 
     /// Record a terminal DMA completion, returning a misrouted ticket so the caller
     /// can still drain the original frame.
-    
+
     #[inline]
     pub fn try_complete_dma(&mut self, ticket: DmaTicket) -> Result<(), DmaTicket> {
         if self.frame_id == 0 || ticket.frame_id != self.frame_id || ticket.id >= self.next_ticket {

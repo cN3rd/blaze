@@ -9,10 +9,10 @@ use core::fmt;
 use core::hash::BuildHasher;
 use core::mem::size_of_val;
 
+use alloc::vec::Vec;
 use blaze_format::{Own, Placed, Slice, Unfit, Writer, WriterOpts};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use alloc::vec::Vec;
 
 use crate::form::{
     Ctx, CtxNode, MAX_TOKENS, NO_LEXEME, NodeRow, Origin, PAD, TOKENS_SCHEMA, TokenRange,
@@ -97,11 +97,10 @@ pub struct TokensBuilder {
 }
 
 #[inline]
-fn append_column<T: Copy>(
-    column: &mut Vec<T>,
-    values: &[T]
-) -> Result<(), BuildError> {
-    column.len().checked_add(values.len())
+fn append_column<T: Copy>(column: &mut Vec<T>, values: &[T]) -> Result<(), BuildError> {
+    column
+        .len()
+        .checked_add(values.len())
         .ok_or(BuildError::TooLarge { what: "token column length" })?;
     column.extend_from_slice(values);
     Ok(())
@@ -149,7 +148,9 @@ impl TokensBuilder {
             .ok()
             .filter(|&index| index < MAX_TOKENS)
             .ok_or(BuildError::TooLarge { what: "contexts" })?;
-        {  append_column(&mut self.nodes, &[NodeRow::of(node)])? };
+        {
+            append_column(&mut self.nodes, &[NodeRow::of(node)])?
+        };
         let previous = self.node_indexes.insert(node, index);
         debug_assert!(previous.is_none());
         Ok(Ctx::of_node(index))
@@ -187,7 +188,7 @@ impl TokensBuilder {
         };
         let (tag, value) = token.origin.parts();
         let bit = self.len();
-        { 
+        {
             append_column(&mut self.words, &[token.word])?;
             append_column(&mut self.lexeme_of, &[lexeme])?;
             append_column(&mut self.ctxs, &[token.ctx.raw()])?;
@@ -222,7 +223,9 @@ impl TokensBuilder {
                 what: "a group before one it follows: groups are sorted by start, outer first",
             });
         }
-        {  append_column(&mut self.groups, &[range])? };
+        {
+            append_column(&mut self.groups, &[range])?
+        };
         Ok(())
     }
 
@@ -244,7 +247,7 @@ impl TokensBuilder {
             .map_err(|(token, what)| BuildError::Word { token, what })?;
         crate::form::check_groups(&self.words, &self.groups)
             .map_err(|(row, what)| BuildError::Group { row, what })?;
-        { 
+        {
             append_column(&mut self.words, &[parser::Tokens::EOF_WORD; PAD])?;
         };
         // The first root field must reach back over every column with an i32.
@@ -263,7 +266,8 @@ impl TokensBuilder {
             size_of_val(self.groups.as_slice()),
         ];
         let payload = columns.iter().copied().fold(0usize, usize::saturating_add);
-        let overhead = blaze_format::HEADER_LEN + size_of::<TokensRoot>()
+        let overhead = blaze_format::HEADER_LEN
+            + size_of::<TokensRoot>()
             + (columns.len() + 1) * (blaze_format::ALIGN - 1);
         if payload > (i32::MIN.unsigned_abs() as usize)
             || isize::try_from(payload.saturating_add(overhead)).is_err()
@@ -322,7 +326,8 @@ impl TokensBuilder {
         while let Some(index) = seen {
             let k = index as usize;
             let Some(bytes) = lexeme_span(&self.lexeme_ends, k)
-                .and_then(|span| self.lexeme_bytes.as_slice().get(span)) else {
+                .and_then(|span| self.lexeme_bytes.as_slice().get(span))
+            else {
                 unreachable!("the lexeme table contains only complete byte ranges");
             };
             if bytes == text.as_bytes() {
@@ -348,12 +353,14 @@ impl TokensBuilder {
             // The first column always contains at least the parser pad.
             .filter(|&end| end < i32::MIN.unsigned_abs())
             .ok_or(BuildError::TooLarge { what: "lexeme bytes" })?;
-        { 
+        {
             append_column(&mut self.lexeme_bytes, text.as_bytes())?;
             append_column(&mut self.lexeme_ends, &[end])?;
         };
         let before = self.lexeme_heads.insert(hash, k);
-        {  append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])? };
+        {
+            append_column(&mut self.chain, &[before.unwrap_or(NO_LEXEME)])?
+        };
         Ok(k)
     }
 }

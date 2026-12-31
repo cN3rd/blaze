@@ -51,6 +51,10 @@ fn a_projection_in_a_where_clause_is_assumed_as_written() {
         &fx,
         &b,
         &c,
-        &Want { exprs: &[(ExprId(0), "P0"), (ExprId(1), "u32"), (ExprId(2), "u32")], pats: &[(PatId(0), "P0")], diags: &[] },
+        &Want {
+            exprs: &[(ExprId(0), "P0"), (ExprId(1), "u32"), (ExprId(2), "u32")],
+            pats: &[(PatId(0), "P0")],
+            diags: &[],
+        },
     );
 }

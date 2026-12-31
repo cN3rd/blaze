@@ -13,7 +13,6 @@
 
 use std::vec::Vec;
 
-
 use crate::flow::{FlowBuilder, Operand, Place, Span, Stmt};
 use crate::moves::{MoveFindingKind, check_moves_planted};
 use crate::record::Plant;

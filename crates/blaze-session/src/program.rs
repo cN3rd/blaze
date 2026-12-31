@@ -7,9 +7,9 @@
 //! launcher's form); the program is never built or run in this process.
 
 use blaze_ladder::run::OverflowChecks;
+use blaze_manifest::layout::ManifestId;
 use blaze_manifest::layout::panic;
 use blaze_manifest::layout::profile::{self, BuiltinProfile};
-use blaze_manifest::layout::ManifestId;
 use std::path::Path;
 
 use crate::CliError;
@@ -49,11 +49,15 @@ mod tests {
     fn encode_grants_wire_encodes_capabilities() {
         assert_eq!(super::encode_launch_grants_wire_parts(&[], &[]).unwrap(), None);
         let cap = super::encode_launch_grants_wire_parts(&[], &["fs=ro:.", "net=example.com:443"])
-            .unwrap().expect("capability wire");
+            .unwrap()
+            .expect("capability wire");
         assert_eq!(cap.as_str(), "1:fs-read=.,net=example.com:443");
         let combined = super::encode_launch_grants_wire_parts(
-            &[r#"{"fs":{"ro":["."]},"env":["PATH"]}"#], &["time"]
-        ).unwrap().expect("merged capability wire");
+            &[r#"{"fs":{"ro":["."]},"env":["PATH"]}"#],
+            &["time"],
+        )
+        .unwrap()
+        .expect("merged capability wire");
         assert_eq!(combined.as_str(), "1:fs-read=.,env=PATH,time");
     }
 }
@@ -91,13 +95,21 @@ pub(crate) fn run_builder(
 ) -> Result<blaze_ladder::code_records::Builder, CliError> {
     let overflow = dev_overflow(root)?;
     let panic = dev_panic(root)?;
-    let parent = move |why| CliError::OwnProcess(std::boxed::Box::new(crate::own_process::OwnError::Parent(why)));
+    let parent = move |why| {
+        CliError::OwnProcess(std::boxed::Box::new(crate::own_process::OwnError::Parent(why)))
+    };
     let isa = crate::run_parent::isa().map_err(parent)?;
     crate::run_parent::builder_for(edition, overflow, panic, producer, isa).map_err(parent)
 }
 
-#[expect(unused_variables, reason = "`units` waits for the image path that loads the program from its records")]
-#[expect(clippy::too_many_arguments, reason = "the run's edge: each argument one handle or fact of it")]
+#[expect(
+    unused_variables,
+    reason = "`units` waits for the image path that loads the program from its records"
+)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the run's edge: each argument one handle or fact of it"
+)]
 pub(crate) fn run<'h>(
     root: &'h Path,
     launch: &Launch<'_>,
@@ -117,8 +129,14 @@ pub(crate) fn run<'h>(
     // The names records the roots and the maker read, opened on the first need of them, and
     // the body ids (run_ids.rs) made on the first function stepped: main.rs's, each called at
     // most once (run_parent.rs `CommandFront`).
-    names: &mut dyn FnMut() -> Result<(blaze_ladder::run::make_one::NamesRecords<'h>, crate::run_names::RunCrates<'h>), crate::run_parent::ParentError>,
-    ids: &mut dyn FnMut() -> Result<crate::run_ids::ReadableRunIds<'h>, crate::run_parent::ParentError>,
+    names: &mut dyn FnMut() -> Result<
+        (blaze_ladder::run::make_one::NamesRecords<'h>, crate::run_names::RunCrates<'h>),
+        crate::run_parent::ParentError,
+    >,
+    ids: &mut dyn FnMut() -> Result<
+        crate::run_ids::ReadableRunIds<'h>,
+        crate::run_parent::ParentError,
+    >,
     // What the run reads each body's checked columns from, besides the ids: the check's typed
     // records, by kind (engine_body_record.rs `TypedFrom`, run_parent.rs `RunMaker`).
     typed: crate::engine_body_record::TypedFrom<'h>,
@@ -139,9 +157,13 @@ pub(crate) fn run<'h>(
 ) -> Result<u8, CliError> {
     let run_verified_id = blaze_ids::ContentId::of(RUN_VERIFIED_DOMAIN, &today.name.id().0);
     let mut verified = crate::test_cache::VerifiedCache::new();
-    if let Err(why) = verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest) {
+    if let Err(why) =
+        verified.load_split(lent, run_verified_id, *today.certificate.bytes(), closed_crates_digest)
+    {
         return Err(CliError::OwnProcess(std::boxed::Box::new(
-            crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(why))
+            crate::own_process::OwnError::Parent(crate::run_parent::ParentError::VerifiedCache(
+                why,
+            )),
         )));
     }
     // EVERY program runs in its own process under the lazy parent (own_process.rs, D103, D124;
@@ -155,9 +177,23 @@ pub(crate) fn run<'h>(
     let exports = native.map_or(&[][..], |send| send.items);
     // The make watch's clock starts here, at the command's edge (rule 75).
     let make_watch = crate::run_parent::command_make_watch();
-    let snapshot = crate::store::StoreSnapshot::from_lent_lazy(lent).map_err(crate::store::plain_place::PlaceError::Snapshot)?;
+    let snapshot = crate::store::StoreSnapshot::from_lent_lazy(lent)
+        .map_err(crate::store::plain_place::PlaceError::Snapshot)?;
     let backing_poly_code = crate::engine_seeds::StandingPolyCodeBacking::handle(snapshot);
-    let front = crate::run_parent::CommandFront::new(root, names, ids, typed, builder, watch, exports, make_watch, Some(verified), backing_heads, Some(backing_poly_code), impl_shelf);
+    let front = crate::run_parent::CommandFront::new(
+        root,
+        names,
+        ids,
+        typed,
+        builder,
+        watch,
+        exports,
+        make_watch,
+        Some(verified),
+        backing_heads,
+        Some(backing_poly_code),
+        impl_shelf,
+    );
     crate::own_process::run_own(
         launch,
         picked,
@@ -191,9 +227,11 @@ fn profile_overflow(root: &Path, which: BuiltinProfile) -> Result<OverflowChecks
     let root_manifest = crate::units::active_root_manifest();
     let mut bytes = std::vec::Vec::new();
     crate::sweep::read_checkout_file(root, &root_manifest, &mut bytes)?;
-    let text = core::str::from_utf8(bytes.as_slice())
-        .map_err(|why| refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}")))?;
-    let on = profile::overflow_checks(text, ManifestId(0), &root_manifest, which).map_err(|e| refused(&e))?;
+    let text = core::str::from_utf8(bytes.as_slice()).map_err(|why| {
+        refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}"))
+    })?;
+    let on = profile::overflow_checks(text, ManifestId(0), &root_manifest, which)
+        .map_err(|e| refused(&e))?;
     Ok(if on { OverflowChecks::On } else { OverflowChecks::Off })
 }
 
@@ -211,8 +249,9 @@ fn profile_panic(root: &Path, which: BuiltinProfile) -> Result<panic::ProfilePan
     let root_manifest = crate::units::active_root_manifest();
     let mut bytes = std::vec::Vec::new();
     crate::sweep::read_checkout_file(root, &root_manifest, &mut bytes)?;
-    let text = core::str::from_utf8(bytes.as_slice())
-        .map_err(|why| refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}")))?;
+    let text = core::str::from_utf8(bytes.as_slice()).map_err(|why| {
+        refused(&format_args!("the root manifest {root_manifest} is not UTF-8: {why}"))
+    })?;
     panic::panic_strategy(text, ManifestId(0), &root_manifest, which).map_err(|e| refused(&e))
 }
 

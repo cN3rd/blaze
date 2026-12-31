@@ -72,12 +72,23 @@ impl Stream {
                 let found = match view.ident(i) {
                     Some("global" | "local") => match_coord_stride(view, i, frame.close)
                         .map(|end| (i, end, RAW_THREAD_INDEX)),
-                    Some("thread_id") if !tok.after_dot() && !tok.after_colons()
-                        && i + 1 < frame.close && view.punct(i + 1, b'*')
-                        && !view.pair(i + 1, b'*', b'=') => Some((i, i + 1, RAW_THREAD_INDEX)),
-                    Some("workgroup_barrier") if !tok.after_dot()
-                        && i + 2 < frame.close && view.punct(i + 1, b'(')
-                        && view.punct(i + 2, b')') => Some((path_start(view, i), i + 2, RAW_WORKGROUP_BARRIER)),
+                    Some("thread_id")
+                        if !tok.after_dot()
+                            && !tok.after_colons()
+                            && i + 1 < frame.close
+                            && view.punct(i + 1, b'*')
+                            && !view.pair(i + 1, b'*', b'=') =>
+                    {
+                        Some((i, i + 1, RAW_THREAD_INDEX))
+                    }
+                    Some("workgroup_barrier")
+                        if !tok.after_dot()
+                            && i + 2 < frame.close
+                            && view.punct(i + 1, b'(')
+                            && view.punct(i + 2, b')') =>
+                    {
+                        Some((path_start(view, i), i + 2, RAW_WORKGROUP_BARRIER))
+                    }
                     Some(_) | None => None,
                 };
                 if let Some((start, end, kind)) = found {
@@ -92,8 +103,10 @@ impl Stream {
             return;
         }
         let Some((params_open, params_close, open, close)) = find_fn_parts(view, i) else { return };
-        if fn_has_gpu_attr(view, i, &["kernel"]) || params_take_thread(view, params_open + 1, params_close) {
-            { 
+        if fn_has_gpu_attr(view, i, &["kernel"])
+            || params_take_thread(view, params_open + 1, params_close)
+        {
+            {
                 self.frames.push(Frame { open, close, skip_to: 0 });
             }
         }
@@ -127,7 +140,6 @@ fn params_take_thread(view: &View<'_, '_>, from: usize, to: usize) -> bool {
     false
 }
 
-
 /// Matches `(global | local)().(x | y | z) * ... + ...` within one statement, returning the token
 /// index of `+`.
 fn match_coord_stride(view: &View<'_, '_>, k: usize, limit: usize) -> Option<usize> {
@@ -156,8 +168,11 @@ fn match_coord_stride(view: &View<'_, '_>, k: usize, limit: usize) -> Option<usi
             j = view.closing(j)?;
         } else if view.punct(j, b')') || view.punct(j, b']') || view.punct(j, b'}') {
             // Allow `(global().y * stride) + x`.
-            return (view.punct(j, b')') && j + 1 < limit && view.punct(j + 1, b'+')
-                && !view.pair(j + 1, b'+', b'=')).then_some(j + 1);
+            return (view.punct(j, b')')
+                && j + 1 < limit
+                && view.punct(j + 1, b'+')
+                && !view.pair(j + 1, b'+', b'='))
+            .then_some(j + 1);
         } else if view.punct(j, b'+') && !view.pair(j, b'+', b'=') {
             return Some(j);
         }
@@ -169,7 +184,9 @@ fn match_coord_stride(view: &View<'_, '_>, k: usize, limit: usize) -> Option<usi
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::RawThreadMath;
 
@@ -219,11 +236,8 @@ mod tests {
             ) == [("raw-thread-index", "thread_id *")]
         );
         assert!(
-            found(
-                R,
-                "#[gpu::kernel]\nfn matmul(t: Thread) { workgroup_barrier(); }",
-                FILE
-            ) == [("raw-workgroup-barrier", "workgroup_barrier()")]
+            found(R, "#[gpu::kernel]\nfn matmul(t: Thread) { workgroup_barrier(); }", FILE)
+                == [("raw-workgroup-barrier", "workgroup_barrier()")]
         );
         assert!(
             found(

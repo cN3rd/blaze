@@ -42,9 +42,8 @@
 
 use core::fmt;
 
-
-use alloc::vec::Vec as CapVec;
 use crate::guarded::GuardedVec;
+use alloc::vec::Vec as CapVec;
 
 use crate::{
     error::StreamError,
@@ -105,15 +104,34 @@ impl From<alloc::collections::TryReserveError> for AtomsError {
 impl fmt::Display for AtomsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            AtomsError::CutAtom { len } => write!(f, "an atom table of {len} bytes is not a whole number of {ATOM}-byte atoms"),
-            AtomsError::TextNotUtf8(error) => write!(f, "an atom table's text is not UTF-8: {error}"),
-            AtomsError::TextEnd { atom } => write!(f, "atom {atom}'s text ends before the atom before it, past the text, or inside a character"),
-            AtomsError::TextLeft { end, len } => write!(f, "an atom table's last atom ends at byte {end} of a text of {len} bytes"),
-            AtomsError::Word { atom, word } => write!(f, "atom {atom}'s word {word:#x} is no token kind's"),
-            AtomsError::Suffix { atom } => write!(f, "atom {atom} has an invalid literal suffix boundary"),
-            AtomsError::CutRow { len } => write!(f, "token rows of {len} bytes are not a whole number of {ROW}-byte rows"),
-            AtomsError::NoSuchAtom { row, id } => write!(f, "token row {row} names atom {id}, past its table's atoms"),
-            AtomsError::TooLarge => write!(f, "atom table size overflowed or memory allocation failed"),
+            AtomsError::CutAtom { len } => {
+                write!(f, "an atom table of {len} bytes is not a whole number of {ATOM}-byte atoms")
+            }
+            AtomsError::TextNotUtf8(error) => {
+                write!(f, "an atom table's text is not UTF-8: {error}")
+            }
+            AtomsError::TextEnd { atom } => write!(
+                f,
+                "atom {atom}'s text ends before the atom before it, past the text, or inside a character"
+            ),
+            AtomsError::TextLeft { end, len } => {
+                write!(f, "an atom table's last atom ends at byte {end} of a text of {len} bytes")
+            }
+            AtomsError::Word { atom, word } => {
+                write!(f, "atom {atom}'s word {word:#x} is no token kind's")
+            }
+            AtomsError::Suffix { atom } => {
+                write!(f, "atom {atom} has an invalid literal suffix boundary")
+            }
+            AtomsError::CutRow { len } => {
+                write!(f, "token rows of {len} bytes are not a whole number of {ROW}-byte rows")
+            }
+            AtomsError::NoSuchAtom { row, id } => {
+                write!(f, "token row {row} names atom {id}, past its table's atoms")
+            }
+            AtomsError::TooLarge => {
+                write!(f, "atom table size overflowed or memory allocation failed")
+            }
             AtomsError::Stream(error) => write!(f, "{error}"),
         }
     }
@@ -125,9 +143,13 @@ impl core::error::Error for AtomsError {}
 /// write.
 fn kind_of(word: u32, suffix_len: u32) -> Option<TokenKind> {
     Some(match token_of(word)? {
-        TokenKind::Literal { kind, spacing, .. } => TokenKind::Literal { kind, suffix_len, spacing },
-        other @ (TokenKind::Ident { .. } | TokenKind::Punct { .. }
-            | TokenKind::Open(_) | TokenKind::Close(_)) => other,
+        TokenKind::Literal { kind, spacing, .. } => {
+            TokenKind::Literal { kind, suffix_len, spacing }
+        }
+        other @ (TokenKind::Ident { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_)) => other,
     })
 }
 
@@ -135,14 +157,24 @@ fn kind_of(word: u32, suffix_len: u32) -> Option<TokenKind> {
 fn word_of(kind: TokenKind) -> (u32, u32) {
     let suffix_len = match kind {
         TokenKind::Literal { suffix_len, .. } => suffix_len,
-        TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Open(_) | TokenKind::Close(_) => 0,
+        TokenKind::Ident { .. }
+        | TokenKind::Punct { .. }
+        | TokenKind::Open(_)
+        | TokenKind::Close(_) => 0,
     };
     (token_word(kind), suffix_len)
 }
 
-fn validate_text(kind: TokenKind, text: &str, suffix: usize, atom: usize) -> Result<(), AtomsError> {
-    if suffix != 0 && (!matches!(kind, TokenKind::Literal { .. }) || suffix > text.len()
-        || !text.is_char_boundary(text.len() - suffix))
+fn validate_text(
+    kind: TokenKind,
+    text: &str,
+    suffix: usize,
+    atom: usize,
+) -> Result<(), AtomsError> {
+    if suffix != 0
+        && (!matches!(kind, TokenKind::Literal { .. })
+            || suffix > text.len()
+            || !text.is_char_boundary(text.len() - suffix))
     {
         return Err(AtomsError::Suffix { atom });
     }
@@ -219,7 +251,12 @@ impl<'t> Atoms<'t> {
     /// Appends the tokens `rows` name ([`ROW`] bytes each) to `out`, token `i` in the context
     /// `ctx_of(i)` (a context of `out`). Room is made once, for all of them; a row past the
     /// table is refused before any token is appended.
-    pub fn extend_rows(&self, out: &mut TokenStream, rows: &[u8], mut ctx_of: impl FnMut(usize) -> Ctx) -> Result<(), AtomsError> {
+    pub fn extend_rows(
+        &self,
+        out: &mut TokenStream,
+        rows: &[u8],
+        mut ctx_of: impl FnMut(usize) -> Ctx,
+    ) -> Result<(), AtomsError> {
         self.try_extend_rows(out, rows, |row| Ok(ctx_of(row)))
     }
 
@@ -238,14 +275,16 @@ impl<'t> Atoms<'t> {
         let mut text = 0usize;
         for (row, id) in rows.chunks_exact(ROW).enumerate() {
             let id = u32_at(id, 0).ok_or(cut)?;
-            let (_, start, end, _) = self.part(wide(id)).ok_or(AtomsError::NoSuchAtom { row, id })?;
+            let (_, start, end, _) =
+                self.part(wide(id)).ok_or(AtomsError::NoSuchAtom { row, id })?;
             text = text.checked_add(end - start).ok_or(AtomsError::TooLarge)?;
         }
         out.try_reserve(count, text).map_err(AtomsError::Stream)?;
         for (row, id) in rows.chunks_exact(ROW).enumerate() {
             let id = u32_at(id, 0).ok_or(cut)?;
             let (kind, text) = self.atom(id).ok_or(AtomsError::NoSuchAtom { row, id })?;
-            out.push_whole(kind, crate::tokens::WholeText::of(text), ctx_of(row)?).map_err(AtomsError::Stream)?;
+            out.push_whole(kind, crate::tokens::WholeText::of(text), ctx_of(row)?)
+                .map_err(AtomsError::Stream)?;
         }
         Ok(())
     }
@@ -385,19 +424,13 @@ pub(crate) fn hash_bytes(seed: u64, text: &[u8]) -> u64 {
 
 impl AtomsBuilder {
     /// An empty table, its lookups hashed under `seed`.
-    pub fn new( seed: u64) -> AtomsBuilder {
-        AtomsBuilder::planted( seed, AtomPlant::None)
+    pub fn new(seed: u64) -> AtomsBuilder {
+        AtomsBuilder::planted(seed, AtomPlant::None)
     }
 
     /// [`AtomsBuilder::new`] with a planted bug: what the form's control runs.
-    pub fn planted( seed: u64, plant: AtomPlant) -> AtomsBuilder {
-        AtomsBuilder {
-            made: CapVec::new(),
-            text: CapVec::new(),
-            slots: CapVec::new(),
-            seed,
-            plant,
-        }
+    pub fn planted(seed: u64, plant: AtomPlant) -> AtomsBuilder {
+        AtomsBuilder { made: CapVec::new(), text: CapVec::new(), slots: CapVec::new(), seed, plant }
     }
 
     /// How many distinct atoms were interned.
@@ -417,13 +450,19 @@ impl AtomsBuilder {
     fn slot(&self, word: u32, suffix_len: u32, text: &[u8]) -> Option<usize> {
         let mask = self.slots.len().checked_sub(1)?;
         // The hash's low bits, cut to the table: a truncation is what is wanted.
-        let mut at = usize::try_from(hash(self.seed, word, suffix_len, text) & u64::try_from(mask).unwrap_or(u64::MAX)).unwrap_or(0);
+        let mut at = usize::try_from(
+            hash(self.seed, word, suffix_len, text) & u64::try_from(mask).unwrap_or(u64::MAX),
+        )
+        .unwrap_or(0);
         loop {
             match *self.slots.get(at)? {
                 0 => return Some(at),
                 held => {
                     let made = *self.made.get(wide(held - 1))?;
-                    if made.word == word && made.suffix_len == suffix_len && self.text_of(made)? == text {
+                    if made.word == word
+                        && made.suffix_len == suffix_len
+                        && self.text_of(made)? == text
+                    {
                         return Some(at);
                     }
                 }
@@ -435,8 +474,11 @@ impl AtomsBuilder {
     /// Twice the slots (16 at first), every atom placed again.
     fn grow(&mut self) -> Result<(), AtomsError> {
         let current = self.made.len().max(self.slots.len());
-        let slots = current.checked_mul(2).and_then(usize::checked_next_power_of_two)
-            .ok_or(AtomsError::TooLarge)?.max(16);
+        let slots = current
+            .checked_mul(2)
+            .and_then(usize::checked_next_power_of_two)
+            .ok_or(AtomsError::TooLarge)?
+            .max(16);
         let additional = slots - self.slots.len();
         self.slots.try_reserve(additional)?;
         self.slots.clear();
@@ -460,9 +502,7 @@ impl AtomsBuilder {
     /// [`AtomsBuilder::intern`] of text given as bytes that are a whole `str` (a stream's own
     /// [`TokenStream::bytes_at`]).
     fn intern_bytes(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
-        { 
-            self.intern_bytes_in(kind, text)
-        }
+        { self.intern_bytes_in(kind, text) }
     }
 
     fn intern_bytes_in(&mut self, kind: TokenKind, text: &[u8]) -> Result<u32, AtomsError> {
@@ -480,9 +520,15 @@ impl AtomsBuilder {
             return Ok(index);
         }
         // The id plus one is a slot's value, so the last id is `u32::MAX - 1`.
-        let id = u32::try_from(self.made.len()).ok().filter(|id| *id < u32::MAX).ok_or(AtomsError::TooLarge)?;
+        let id = u32::try_from(self.made.len())
+            .ok()
+            .filter(|id| *id < u32::MAX)
+            .ok_or(AtomsError::TooLarge)?;
         let start = u32::try_from(self.text.len()).map_err(|_| AtomsError::TooLarge)?;
-        let end = u32::try_from(text.len()).ok().and_then(|len| start.checked_add(len)).ok_or(AtomsError::TooLarge)?;
+        let end = u32::try_from(text.len())
+            .ok()
+            .and_then(|len| start.checked_add(len))
+            .ok_or(AtomsError::TooLarge)?;
         self.made.try_reserve(1)?;
         self.text.try_reserve(text.len())?;
         self.text.extend_from_slice(text);
@@ -492,7 +538,11 @@ impl AtomsBuilder {
     }
 
     /// Interns every token of `stream`, appending each one's id to `interned` in order.
-    pub fn intern_stream(&mut self, stream: &TokenStream, interned: &mut CapVec<u32>) -> Result<(), AtomsError> {
+    pub fn intern_stream(
+        &mut self,
+        stream: &TokenStream,
+        interned: &mut CapVec<u32>,
+    ) -> Result<(), AtomsError> {
         interned.try_reserve(stream.len())?;
         let old_ids = interned.len();
         let old_atoms = self.len();
@@ -512,7 +562,9 @@ impl AtomsBuilder {
                 }
                 let builder = &mut self.builder;
                 for &made in builder.made.iter().skip(self.old_atoms).rev() {
-                    let at = builder.text_of(made).and_then(|text| builder.slot(made.word, made.suffix_len, text));
+                    let at = builder
+                        .text_of(made)
+                        .and_then(|text| builder.slot(made.word, made.suffix_len, text));
                     if let Some(slot) = at.and_then(|at| builder.slots.get_mut(at)) {
                         *slot = 0;
                     } else {
@@ -525,7 +577,14 @@ impl AtomsBuilder {
                 self.ids.truncate(self.old_ids);
             }
         }
-        let mut pending = Rollback { builder: self, ids: interned, old_atoms, old_text, old_ids, committed: false };
+        let mut pending = Rollback {
+            builder: self,
+            ids: interned,
+            old_atoms,
+            old_text,
+            old_ids,
+            committed: false,
+        };
         for (at, token) in stream.tokens().iter().enumerate() {
             let id = pending.builder.intern_bytes(token.kind, stream.bytes_at(at))?;
             pending.ids.push(id);
@@ -575,7 +634,10 @@ impl AtomsBuilder {
             let text_bytes = self.text.len().min(crate::limit::OUTPUT_BYTES);
             let mut atoms = GuardedVec::new(CapVec::<u8>::with_capacity(atom_bytes));
             let mut text = GuardedVec::new(CapVec::<u8>::with_capacity(text_bytes));
-            let mut ids = GuardedVec::new(CapVec::<u32>::from_iter(core::iter::repeat_n(u32::MAX, order.len())));
+            let mut ids = GuardedVec::new(CapVec::<u32>::from_iter(core::iter::repeat_n(
+                u32::MAX,
+                order.len(),
+            )));
             for (place, &index) in (0..u32::MAX).zip(order) {
                 let index = wide(index);
                 let row = self.made.get(index).and_then(|&made| Some((made, self.text_of(made)?)));
@@ -608,11 +670,13 @@ mod tests {
 
     const SPACINGS: [Spacing; 3] = [Spacing::Alone, Spacing::Joint, Spacing::JointHidden];
     const DELIMS: [Delim; 4] = [Delim::Paren, Delim::Brace, Delim::Bracket, Delim::Invisible];
-    const LITS: [LitKind; 5] = [LitKind::Integer, LitKind::Str, LitKind::StrRaw(2), LitKind::Char, LitKind::Float];
+    const LITS: [LitKind; 5] =
+        [LitKind::Integer, LitKind::Str, LitKind::StrRaw(2), LitKind::Char, LitKind::Float];
     const NAMES: [&str; 5] = ["a", "self", "caf\u{e9}", "x1", "a_long_identifier_past_one_word"];
     /// A literal's text (its inside then its suffix) and its suffix's length: the same text
     /// with two suffix lengths is two atoms.
-    const LIT_TEXTS: [(&str, u32); 6] = [("1", 0), ("1u8", 2), ("1u8", 0), ("h\u{e9}llof64", 3), ("", 0), ("0x1f", 0)];
+    const LIT_TEXTS: [(&str, u32); 6] =
+        [("1", 0), ("1u8", 2), ("1u8", 0), ("h\u{e9}llof64", 3), ("", 0), ("0x1f", 0)];
     const PUNCTS: [char; 5] = ['+', ':', '#', '\'', '$'];
 
     fn harness(what: &str) -> Broke {
@@ -625,16 +689,38 @@ mod tests {
         Ok(match tape.below(5, "kind") {
             0 => {
                 let raw = if tape.below(2, "raw") == 1 { Raw::Yes } else { Raw::No };
-                (TokenKind::Ident { raw, spacing }, *tape.pick(&NAMES, "name").ok_or_else(|| harness("no name"))?)
+                (
+                    TokenKind::Ident { raw, spacing },
+                    *tape.pick(&NAMES, "name").ok_or_else(|| harness("no name"))?,
+                )
             }
-            1 => (TokenKind::Punct { char: *tape.pick(&PUNCTS, "punct").ok_or_else(|| harness("no punct"))?, spacing }, ""),
+            1 => (
+                TokenKind::Punct {
+                    char: *tape.pick(&PUNCTS, "punct").ok_or_else(|| harness("no punct"))?,
+                    spacing,
+                },
+                "",
+            ),
             2 => {
-                let kind = *tape.pick(&LITS, "literal kind").ok_or_else(|| harness("no literal kind"))?;
-                let (text, suffix_len) = *tape.pick(&LIT_TEXTS, "literal text").ok_or_else(|| harness("no literal text"))?;
+                let kind =
+                    *tape.pick(&LITS, "literal kind").ok_or_else(|| harness("no literal kind"))?;
+                let (text, suffix_len) = *tape
+                    .pick(&LIT_TEXTS, "literal text")
+                    .ok_or_else(|| harness("no literal text"))?;
                 (TokenKind::Literal { kind, suffix_len, spacing }, text)
             }
-            3 => (TokenKind::Open(*tape.pick(&DELIMS, "open").ok_or_else(|| harness("no delimiter"))?), ""),
-            _ => (TokenKind::Close(*tape.pick(&DELIMS, "close").ok_or_else(|| harness("no delimiter"))?), ""),
+            3 => (
+                TokenKind::Open(
+                    *tape.pick(&DELIMS, "open").ok_or_else(|| harness("no delimiter"))?,
+                ),
+                "",
+            ),
+            _ => (
+                TokenKind::Close(
+                    *tape.pick(&DELIMS, "close").ok_or_else(|| harness("no delimiter"))?,
+                ),
+                "",
+            ),
         })
     }
 
@@ -646,15 +732,13 @@ mod tests {
         seed: u64,
         plant: AtomPlant,
     ) -> Result<(Built, CapVec<u8>), Broke> {
-
-        let mut builder = AtomsBuilder::planted( seed, plant);
-        let mut interned = {
-            CapVec::from_iter(core::iter::repeat_n(0, tokens.len()))
-        };
+        let mut builder = AtomsBuilder::planted(seed, plant);
+        let mut interned = { CapVec::from_iter(core::iter::repeat_n(0, tokens.len())) };
         for step in 0..tokens.len() {
             let at = if backward { tokens.len() - 1 - step } else { step };
             let (kind, text) = tokens[at];
-            interned[at] = builder.intern(kind, text).map_err(|_| harness("an atom was not interned"))?;
+            interned[at] =
+                builder.intern(kind, text).map_err(|_| harness("an atom was not interned"))?;
         }
         let built = builder.finish();
         let mut rows = CapVec::<u8>::new();
@@ -665,12 +749,10 @@ mod tests {
     /// A random stream's rows read back are the stream, and its table's bytes do not depend on
     /// the order its atoms were interned in or on the hash's seed.
     fn rows_read_back(tape: &Tape, plant: AtomPlant) -> Result<(), Broke> {
-
         let ctx = Ctx::root(Edition::E2021);
-        let count = usize::try_from(tape.below(40, "tokens")).map_err(|_| harness("a count past the machine's word"))?;
-        let mut tokens = {
-            CapVec::with_capacity(count)
-        };
+        let count = usize::try_from(tape.below(40, "tokens"))
+            .map_err(|_| harness("a count past the machine's word"))?;
+        let mut tokens = { CapVec::with_capacity(count) };
         let mut stream = TokenStream::new();
         for _ in 0..count {
             let (kind, text) = token(tape)?;
@@ -679,13 +761,20 @@ mod tests {
         }
         let (one, one_rows) = written(&tokens, false, 1, plant)?;
         let (two, two_rows) = written(&tokens, true, tape.below(u64::MAX, "seed"), plant)?;
-        let atoms = Atoms::of(&one.atoms, &one.text).map_err(|_| Broke::Oracle("the written table is refused".into()))?;
-        let back = TokenStream::from_rows(&atoms, &one_rows, ctx).map_err(|_| Broke::Oracle("the written rows are refused".into()))?;
+        let atoms = Atoms::of(&one.atoms, &one.text)
+            .map_err(|_| Broke::Oracle("the written table is refused".into()))?;
+        let back = TokenStream::from_rows(&atoms, &one_rows, ctx)
+            .map_err(|_| Broke::Oracle("the written rows are refused".into()))?;
         if back != stream {
             return Err(Broke::Oracle("a stream read back from its rows is not the stream".into()));
         }
-        if one.atoms[..] != two.atoms[..] || one.text[..] != two.text[..] || one_rows[..] != two_rows[..] {
-            return Err(Broke::Oracle("two interning orders of one stream wrote unequal bytes".into()));
+        if one.atoms[..] != two.atoms[..]
+            || one.text[..] != two.text[..]
+            || one_rows[..] != two_rows[..]
+        {
+            return Err(Broke::Oracle(
+                "two interning orders of one stream wrote unequal bytes".into(),
+            ));
         }
         Ok(())
     }
@@ -699,13 +788,17 @@ mod tests {
     /// The control: with the spacing's bits left out of the word the round trip is caught.
     #[test]
     fn control_a_dropped_spacing_is_caught() {
-        let verdict = blaze_sim::search(Config::cases(256), |tape| rows_read_back(tape, AtomPlant::SpacingDropped));
-        assert!(matches!(verdict, blaze_sim::Verdict::Failed(f) if f.failure.text == "a stream read back from its rows is not the stream"));
+        let verdict = blaze_sim::search(Config::cases(256), |tape| {
+            rows_read_back(tape, AtomPlant::SpacingDropped)
+        });
+        assert!(
+            matches!(verdict, blaze_sim::Verdict::Failed(f) if f.failure.text == "a stream read back from its rows is not the stream")
+        );
     }
 
     #[test]
     fn atom_validation_precedes_any_use_of_its_text() {
-        let mut builder = AtomsBuilder::new( 7);
+        let mut builder = AtomsBuilder::new(7);
         let name = TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone };
         assert!(builder.intern(name, "k#fn").is_err());
         let mut row = [0u8; super::ATOM];
@@ -726,36 +819,56 @@ mod tests {
         assert!(stream.is_empty());
         assert!(builder.is_empty());
         for suffix_len in [1u32, 5] {
-            let lit = TokenKind::Literal { kind: LitKind::Integer, suffix_len, spacing: Spacing::Alone };
+            let lit =
+                TokenKind::Literal { kind: LitKind::Integer, suffix_len, spacing: Spacing::Alone };
             assert_eq!(builder.intern(lit, "12é"), Err(AtomsError::Suffix { atom: 0 }));
             row[..4].copy_from_slice(&super::token_word(lit).to_le_bytes());
             row[8..].copy_from_slice(&suffix_len.to_le_bytes());
-            assert_eq!(Atoms::of(&row, "12é".as_bytes()).err(), Some(AtomsError::Suffix { atom: 0 }));
+            assert_eq!(
+                Atoms::of(&row, "12é".as_bytes()).err(),
+                Some(AtomsError::Suffix { atom: 0 })
+            );
         }
     }
 
     /// A table cut, or changed in one field, is refused by name; a row past the table too.
     #[test]
     fn a_wrong_table_is_refused_by_name() {
-
-        let mut builder = AtomsBuilder::new( 7);
-        let a = crate::ok(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"));
-        let b = crate::ok(builder.intern(TokenKind::Punct { char: '+', spacing: Spacing::Joint }, ""));
-        assert_eq!(builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"), Ok(a));
+        let mut builder = AtomsBuilder::new(7);
+        let a = crate::ok(
+            builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"),
+        );
+        let b =
+            crate::ok(builder.intern(TokenKind::Punct { char: '+', spacing: Spacing::Joint }, ""));
+        assert_eq!(
+            builder.intern(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"),
+            Ok(a)
+        );
         let built = builder.finish();
         let mut rows = CapVec::<u8>::new();
         built.rows(&[a, b, a], &mut rows);
         let atoms = crate::ok(Atoms::of(&built.atoms, &built.text));
         assert_eq!(atoms.len(), 2);
-        assert_eq!(atoms.atom(built.ids[0]), Some((TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}")));
+        assert_eq!(
+            atoms.atom(built.ids[0]),
+            Some((TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "caf\u{e9}"))
+        );
         assert_eq!(atoms.atom(2), None);
-        assert_eq!(Atoms::of(&built.atoms[..built.atoms.len() - 1], &built.text).err(), Some(AtomsError::CutAtom { len: 23 }));
+        assert_eq!(
+            Atoms::of(&built.atoms[..built.atoms.len() - 1], &built.text).err(),
+            Some(AtomsError::CutAtom { len: 23 })
+        );
         let cut = &built.text[..built.text.len() - 1];
-        assert!(matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none()));
-        let copy = |bytes: &[u8]| { <[_]>::to_vec(bytes) };
+        assert!(
+            matches!(Atoms::of(&built.atoms, cut), Err(AtomsError::TextNotUtf8(error)) if error.error_len().is_none())
+        );
+        let copy = |bytes: &[u8]| <[_]>::to_vec(bytes);
         let mut longer = copy(&built.text);
         longer.push(b'x');
-        assert_eq!(Atoms::of(&built.atoms, &longer).err(), Some(AtomsError::TextLeft { end: 5, len: 6 }));
+        assert_eq!(
+            Atoms::of(&built.atoms, &longer).err(),
+            Some(AtomsError::TextLeft { end: 5, len: 6 })
+        );
         let ident = crate::ok(usize::try_from(built.ids[0])) * super::ATOM;
         let mut word = copy(&built.atoms);
         word[ident] = 7;
@@ -767,8 +880,14 @@ mod tests {
         inside[ident + 4] = 4;
         assert!(matches!(Atoms::of(&inside, &built.text).err(), Some(AtomsError::TextEnd { .. })));
         let ctx = Ctx::root(Edition::E2021);
-        assert_eq!(TokenStream::from_rows(&atoms, &rows[..5], ctx).err(), Some(AtomsError::CutRow { len: 5 }));
-        assert_eq!(TokenStream::from_rows(&atoms, &[2, 0, 0, 0], ctx).err(), Some(AtomsError::NoSuchAtom { row: 0, id: 2 }));
+        assert_eq!(
+            TokenStream::from_rows(&atoms, &rows[..5], ctx).err(),
+            Some(AtomsError::CutRow { len: 5 })
+        );
+        assert_eq!(
+            TokenStream::from_rows(&atoms, &[2, 0, 0, 0], ctx).err(),
+            Some(AtomsError::NoSuchAtom { row: 0, id: 2 })
+        );
         assert_eq!(TokenStream::from_rows(&atoms, &rows, ctx).map(|stream| stream.len()), Ok(3));
     }
 }

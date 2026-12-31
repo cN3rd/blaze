@@ -45,9 +45,9 @@ use blaze_ladder::front2::spell::Spelling;
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::graph::{CrateId, Sysroot};
+use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, resolve_crates};
 use blaze_scope::task::Serial;
-use blaze_scope::names::{self, Written};
 use blaze_surface::{Edition, Namespace, PathKind};
 use blaze_unit_graph::{UnitKind, implicit};
 
@@ -138,7 +138,10 @@ fn bad_defaults_inherent() -> ZoneNodeCli { Cli::parse_args() }
 
 /// The bodies that must check clean.
 const CLEAN: [(&str, &str); 7] = [
-    ("tempo_boxed", "tempo's form: `Cli::from_matches(m).map(|cli| ZoneCli::Node { cli: Box::new(cli), l1 })`"),
+    (
+        "tempo_boxed",
+        "tempo's form: `Cli::from_matches(m).map(|cli| ZoneCli::Node { cli: Box::new(cli), l1 })`",
+    ),
     ("tempo_unboxed", "the same into a field typed by the alias itself"),
     ("via_return", "`Cli::from_matches(m)` returned as `Result<ZoneNodeCli, Error>`"),
     ("via_annotation", "`let c: ZoneNodeCli = Cli::from_matches(m)?`"),
@@ -148,7 +151,8 @@ const CLEAN: [(&str, &str); 7] = [
 ];
 
 /// The bodies that must be E0308: `impl Cli`'s fn gives the defaults, never tempo's arguments.
-const MISMATCH: [(&str, &str); 1] = [("bad_defaults_inherent", "`Cli::parse_args()` is `Cli<EthSpec, NoArgs, DefaultRpc, NoSub>`")];
+const MISMATCH: [(&str, &str); 1] =
+    [("bad_defaults_inherent", "`Cli::parse_args()` is `Cli<EthSpec, NoArgs, DefaultRpc, NoSub>`")];
 
 /// The texts of the two-crate layout: the dependency's file for crate `dep`, the rest as
 /// [`Inputs`] reads them (the program's files, the toolchain's packs).
@@ -169,7 +173,11 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 
 /// Every listed body of crate 0 lowered and checked; the bodies that did not check as they
 /// must, and one note per body.
-fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_ladder::front2::locals::LocalSources, user: &str) -> (Vec<String>, Vec<String>) {
+fn outcomes<'n>(
+    names: &'n Names<'n>,
+    frame: &'n blaze_ladder::front2::locals::LocalSources,
+    user: &str,
+) -> (Vec<String>, Vec<String>) {
     let sources = [SourceFile { path: "src/main.rs", text: user }];
     let mut front = Front2::new(names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
@@ -178,12 +186,19 @@ fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_ladder::front2::locals::L
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
-    for (name, proves, clean) in CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false))) {
-        let key = names::path(names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+    for (name, proves, clean) in
+        CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false)))
+    {
+        let key = names::path(
+            names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -201,14 +216,28 @@ fn outcomes<'n>(names: &'n Names<'n>, frame: &'n blaze_ladder::front2::locals::L
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, body, &scope), *clean) {
             (Ok(done), true) if done.diags.is_empty() => notes.push(format!("{name}: clean")),
             (Ok(done), _) => {
-                notes.push(format!("{name}: Ok with {} diagnostics; wanted {} ({proves})", done.diags.len(), if *clean { "none" } else { "a mismatch" }));
+                notes.push(format!(
+                    "{name}: Ok with {} diagnostics; wanted {} ({proves})",
+                    done.diags.len(),
+                    if *clean { "none" } else { "a mismatch" }
+                ));
                 failed.push(name.to_string());
             }
-            (Err(CheckFail::Diags { diags, .. }), false) if format!("{diags:?}").contains("Mismatch") => {
+            (Err(CheckFail::Diags { diags, .. }), false)
+                if format!("{diags:?}").contains("Mismatch") =>
+            {
                 notes.push(format!("{name}: a mismatch, as it must be: {diags:?}"));
             }
             (Err(CheckFail::Diags { diags, .. }), _) => {
@@ -234,36 +263,72 @@ fn cross_crate_value_path_args_are_inferred_not_defaulted() {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
     let total = CLEAN.len() + MISMATCH.len();
 
     // CONTROL: `DEP` as the module `dep` of the one crate.
     let one = format!("{USER}\nmod dep {{\n{DEP}\n}}\n");
     let one_files = [("/zone/src/main.rs".to_string(), one.clone())];
-    let one_user = UserCrate { name: "zone", dir: "/zone/", root: "/zone/src/main.rs", files: &one_files, edition, panic: blaze_build::Panic::Unwind };
+    let one_user = UserCrate {
+        name: "zone",
+        dir: "/zone/",
+        root: "/zone/src/main.rs",
+        files: &one_files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let one_inputs = Inputs::new(&one_user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let one_crates = one_inputs.crates();
-    let one_names = one_inputs.resolve(&one_crates).unwrap_or_else(|e| panic!("resolve_crates (one crate): {e}"));
+    let one_names = one_inputs
+        .resolve(&one_crates)
+        .unwrap_or_else(|e| panic!("resolve_crates (one crate): {e}"));
     let one_frame = blaze_ladder::front2::locals::LocalSources::default();
     let (one_failed, one_notes) = outcomes(&one_names, &one_frame, &one);
-    assert!(one_failed.is_empty(), "CONTROL one crate: bodies did not check as they must: {one_failed:?}\n{}", one_notes.join("\n"));
+    assert!(
+        one_failed.is_empty(),
+        "CONTROL one crate: bodies did not check as they must: {one_failed:?}\n{}",
+        one_notes.join("\n")
+    );
     println!("CONTROL one crate: {total} bodies as they must be");
 
     // CROSS: `DEP` as the library crate `dep`, the user crate's dependency.
     let user_files = [("/zone/src/main.rs".to_string(), USER.to_string())];
     let dep_files = [("/dep/src/lib.rs".to_string(), DEP.to_string())];
-    let user = UserCrate { name: "zone", dir: "/zone/", root: "/zone/src/main.rs", files: &user_files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "zone",
+        dir: "/zone/",
+        root: "/zone/src/main.rs",
+        files: &user_files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
     // The sysroot `Inputs::resolve` gives, by the units' library names (the crate's index is
     // its `CrateId`).
-    let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(u32::try_from(i).must("crate index")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
-    assert!(sysroot.core.is_some() && sysroot.std.is_some(), "the toolchain at {shelf} has `core` and `std` units");
+    let at = |name: &str| {
+        crates
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| CrateId(u32::try_from(i).must("crate index")))
+    };
+    let sysroot = Sysroot {
+        core: at("core"),
+        alloc: at("alloc"),
+        std: at("std"),
+        proc_macro: at("proc_macro"),
+    };
+    assert!(
+        sysroot.core.is_some() && sysroot.std.is_some(),
+        "the toolchain at {shelf} has `core` and `std` units"
+    );
     let dep = crates.len();
-    let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("dep", dep)].into_boxed_slice());
-    let lib = implicit(edition::PackageEdition { syntax: edition::Edition::Edition2021 }, &UnitKind::Lib);
+    let user_deps: &'static [(&'static str, usize)] =
+        Box::leak(vec![("dep", dep)].into_boxed_slice());
+    let lib =
+        implicit(edition::PackageEdition { syntax: edition::Edition::Edition2021 }, &UnitKind::Lib);
     let cfg = crates[0].cfg;
     crates[0].deps = user_deps;
     crates.push(CrateInput {
@@ -279,7 +344,8 @@ fn cross_crate_value_path_args_are_inferred_not_defaulted() {
         script: None,
     });
     let texts = WithDep { base: inputs.texts(), dep, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let (failed, notes) = outcomes(&names, &frame, USER);
     assert!(

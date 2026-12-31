@@ -59,7 +59,6 @@ pub(crate) const fn is_unused_dep_rule(rule: u16) -> bool {
     rule == UNUSED_DEPENDENCY || rule == UNUSED_DEPENDENCY_WARN
 }
 
-
 /// BLAKE3 domain for content-addressed `BSD1` semantic dependency-prefix records (v2: keyed by
 /// the encoded `BSD1` bytes themselves, Rule 21 + Rule 25, so two different prefix sets can
 /// never collide under one key and identical sets deduplicate globally across the store).
@@ -81,7 +80,7 @@ const MEMBER_DEPS_MAGIC: &[u8; 4] = b"BMD1";
 /// different prefix sets can never collide under one key across target/bin switches or edits).
 pub(crate) fn semantic_deps_key(bytes: &[u8]) -> Key {
     let mut h = blaze_ids::Hasher::new(SEMANTIC_DEPS_DOMAIN);
-    h.update(&((bytes.len() as u64)).to_le_bytes());
+    h.update(&(bytes.len() as u64).to_le_bytes());
     h.update(bytes);
     Key(h.finish())
 }
@@ -114,9 +113,7 @@ pub(crate) fn semantic_deps_key_from_parts(
 
 /// Encodes a sorted, deduplicated list of 8-byte foreign crate prefixes into a `BSD1` CAS record:
 /// `"BSD1" | count u32 LE | count x [u8; 8]`.
-pub(crate) fn encode_semantic_deps(
-    prefixes: &[[u8; 8]],
-) -> std::vec::Vec<u8> {
+pub(crate) fn encode_semantic_deps(prefixes: &[[u8; 8]]) -> std::vec::Vec<u8> {
     let count = u32::try_from(prefixes.len()).unwrap_or(u32::MAX);
     let usable = usize::try_from(count).unwrap_or(0);
     let mut out = std::vec::Vec::with_capacity(8 + usable.saturating_mul(8));
@@ -451,23 +448,19 @@ pub(crate) fn parse_manifest_lint_level(
     root_manifest_text: &str,
 ) -> Option<UnusedDepLevel> {
     let mut inherit_workspace = false;
-    let member_level = toml::from_str::<toml::Value>(manifest_text)
-        .ok()
-        .and_then(|doc| {
-            let lints = doc.get("lints")?;
-            if lints.get("workspace").and_then(|v| v.as_bool()) == Some(true) {
-                inherit_workspace = true;
-            }
-            read_lints_table(lints)
-        });
+    let member_level = toml::from_str::<toml::Value>(manifest_text).ok().and_then(|doc| {
+        let lints = doc.get("lints")?;
+        if lints.get("workspace").and_then(|v| v.as_bool()) == Some(true) {
+            inherit_workspace = true;
+        }
+        read_lints_table(lints)
+    });
 
     let workspace_level = if inherit_workspace && !root_manifest_text.is_empty() {
-        toml::from_str::<toml::Value>(root_manifest_text)
-            .ok()
-            .and_then(|doc| {
-                let ws_lints = doc.get("workspace")?.get("lints")?;
-                read_lints_table(ws_lints)
-            })
+        toml::from_str::<toml::Value>(root_manifest_text).ok().and_then(|doc| {
+            let ws_lints = doc.get("workspace")?.get("lints")?;
+            read_lints_table(ws_lints)
+        })
     } else {
         None
     };
@@ -484,7 +477,8 @@ fn is_feature_referenced(member: &layout::Member, key: &str) -> bool {
                 return true;
             }
             if s.strip_prefix("dep:") == Some(key)
-                || s.strip_prefix(key).map_or(false, |rest| rest.starts_with('/') || rest.starts_with("?/"))
+                || s.strip_prefix(key)
+                    .map_or(false, |rest| rest.starts_with('/') || rest.starts_with("?/"))
             {
                 return true;
             }
@@ -516,7 +510,8 @@ pub(crate) fn extract_from_layout(
     let mut out = std::vec::Vec::with_capacity(units.members.len());
     for member in units.members.iter() {
         let id = usize::try_from(member.manifest.0).unwrap_or(usize::MAX);
-        let invalid = || CliError::Text { what: "invalid manifest index while checking unused dependencies" };
+        let invalid =
+            || CliError::Text { what: "invalid manifest index while checking unused dependencies" };
         let manifest_path = paths.get(id).ok_or_else(invalid)?.to_owned();
         let manifest_text = texts.get(id).ok_or_else(invalid)?;
         let manifest_name = Name::manifest(manifest_path.as_bytes());
@@ -525,7 +520,8 @@ pub(crate) fn extract_from_layout(
         let lib_root = member.lib.as_ref().map(|target| target.root.as_str().to_owned());
         let bin_roots = member.bins.iter().map(|target| target.root.as_str().to_owned()).collect();
         let build_script_path = member.build.as_ref().map(|target| target.root.as_str().to_owned());
-        let dev_roots = member.extras.iter().map(|target| target.root.as_str().to_owned()).collect();
+        let dev_roots =
+            member.extras.iter().map(|target| target.root.as_str().to_owned()).collect();
         let manifest_lint_level = parse_manifest_lint_level(manifest_text, root_manifest_text);
         let mut deps = std::vec::Vec::new();
         for dep in member.dependencies.iter() {
@@ -759,7 +755,8 @@ fn member_checked_completely(
         // unused-dependency detection would false-positive on body-only dependencies (e.g.
         // `[dependencies]` or `[dev-dependencies]` used in `#[cfg(test)]` unit tests when running
         // `blaze test -p <other>` or `blaze test --test <name>`).
-        if scoped.map_or(false, |s| !s.allows(r)) || eager_bodies.map_or(false, |eb| !eb.allows(r)) {
+        if scoped.map_or(false, |s| !s.allows(r)) || eager_bodies.map_or(false, |eb| !eb.allows(r))
+        {
             return false;
         }
         saw_member_crate = true;
@@ -809,7 +806,8 @@ fn member_checked_completely(
         if seen_bins < member.bin_roots.len() || seen_devs < member.dev_roots.len() {
             return false;
         }
-        if (member.lib_root.as_deref().is_some() || !member.bin_roots.is_empty()) && !saw_test_unit {
+        if (member.lib_root.as_deref().is_some() || !member.bin_roots.is_empty()) && !saw_test_unit
+        {
             return false;
         }
     }
@@ -856,11 +854,7 @@ fn resolve_member_lint_level(
 
 /// Format the 3-argument finding message for `UNUSED_DEPENDENCY` / `UNUSED_DEPENDENCY_WARN`:
 /// `<key>\x1F<section>\x1F<package>`.
-fn format_finding_words(
-    key: &str,
-    section: &str,
-    package: &str,
-) -> String {
+fn format_finding_words(key: &str, section: &str, package: &str) -> String {
     let cap = key.len() + section.len() + package.len() + 2;
     let mut words = String::with_capacity(cap);
     words.push_str(key);
@@ -906,7 +900,9 @@ pub(crate) fn collect<'a>(
     lines: &mut Lines<'a>,
     kept_keys: &mut blaze_engine::SVec<Key>,
 ) -> Result<bool, CliError> {
-    let units_key = finished.answer.row_facts(Name::units())
+    let units_key = finished
+        .answer
+        .row_facts(Name::units())
         .map_err(blaze_engine::EngineError::from)
         .map_err(crate::engine_check::EngineCheckError::Engine)?
         .map(|r| r.key);
@@ -996,7 +992,8 @@ pub(crate) fn collect<'a>(
     // every such lookup in turn scanned every member to find the owner.
     let mut incomplete: std::vec::Vec<bool> = std::vec::Vec::with_capacity(members.len());
     incomplete.extend(members.iter().map(|m| m.has_refused_targets));
-    let invalid_owner = || CliError::Text { what: "invalid member index while checking unused dependencies" };
+    let invalid_owner =
+        || CliError::Text { what: "invalid member index while checking unused dependencies" };
     for &path in skipped_roots {
         if let Some(owner) = owner_member(path, &dirs) {
             *incomplete.get_mut(owner).ok_or_else(invalid_owner)? = true;
@@ -1035,7 +1032,10 @@ pub(crate) fn collect<'a>(
             // Preserve standing `unused-dependency` findings for untouched members when
             // `leaf_only_incremental` skips re-evaluating them (`lines_of` stripped them from
             // standing `Kind::Units` blocks before calling `collect`).
-            if let Some(block) = last_lines.filter(|_| scoped.is_none()).and_then(|last| last.block(member.manifest_name)) {
+            if let Some(block) = last_lines
+                .filter(|_| scoped.is_none())
+                .and_then(|last| last.block(member.manifest_name))
+            {
                 lines
                     .keep_split_rule(member.manifest_name, block, is_unused_dep_rule, true)
                     .map_err(crate::engine_check::EngineCheckError::Lines)?;
@@ -1063,7 +1063,8 @@ pub(crate) fn collect<'a>(
                 for bin in member.bin_roots.iter() {
                     code_roots.push(bin.as_str());
                 }
-                let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &code_roots);
+                let resolved =
+                    resolve_member_lint_level(root, member.manifest_lint_level, &code_roots);
                 code_level_cache = Some(resolved);
                 resolved == UnusedDepLevel::Allow
             } else {
@@ -1074,7 +1075,8 @@ pub(crate) fn collect<'a>(
                 if let Some(bp) = member.build_script_path.as_deref() {
                     build_roots.push(bp);
                 }
-                let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &build_roots);
+                let resolved =
+                    resolve_member_lint_level(root, member.manifest_lint_level, &build_roots);
                 build_level_cache = Some(resolved);
                 resolved == UnusedDepLevel::Allow
             } else {
@@ -1088,14 +1090,16 @@ pub(crate) fn collect<'a>(
         let start = rows.partition_point(|&(pkg, _)| pkg < member.package.as_str());
         let end = rows.partition_point(|&(pkg, _)| pkg <= member.package.as_str());
         let member_rows = rows.get(start..end).ok_or_else(invalid_owner)?;
-        if *incomplete.get(member_idx).ok_or_else(invalid_owner)? || !member_checked_completely(
-            member,
-            member_rows,
-            names,
-            finished,
-            scoped,
-            eager_bodies,
-        ) {
+        if *incomplete.get(member_idx).ok_or_else(invalid_owner)?
+            || !member_checked_completely(
+                member,
+                member_rows,
+                names,
+                finished,
+                scoped,
+                eager_bodies,
+            )
+        {
             continue;
         }
 
@@ -1105,18 +1109,19 @@ pub(crate) fn collect<'a>(
         let mut has_build_unit = false;
         for &(_, r) in member_rows {
             let rel_root = list.root(r).strip_prefix("/0/");
-            let unit_kind =
-                if member.build_script_path.as_deref().is_some() && rel_root == member.build_script_path.as_deref() {
-                    has_build_unit = true;
-                    MemberUnitKind::Build
-                } else if list.test(r)
-                    || rel_root.map_or(false, |p| member.dev_roots.iter().any(|dr| dr == p))
-                {
-                    has_dev_unit = true;
-                    MemberUnitKind::Dev
-                } else {
-                    MemberUnitKind::Normal
-                };
+            let unit_kind = if member.build_script_path.as_deref().is_some()
+                && rel_root == member.build_script_path.as_deref()
+            {
+                has_build_unit = true;
+                MemberUnitKind::Build
+            } else if list.test(r)
+                || rel_root.map_or(false, |p| member.dev_roots.iter().any(|dr| dr == p))
+            {
+                has_dev_unit = true;
+                MemberUnitKind::Dev
+            } else {
+                MemberUnitKind::Normal
+            };
             member_units.push((r, unit_kind));
         }
         if member_units.is_empty() {
@@ -1149,15 +1154,23 @@ pub(crate) fn collect<'a>(
                 let package = list.package(row);
                 for &kind in tables {
                     let table = table_tag(kind);
-                    let alias = renamed.contains(&(table, package, extern_name)).then_some(extern_name);
-                    edges.entry((table, package, alias)).or_insert_with(|| std::vec::Vec::new()).push(row);
+                    let alias =
+                        renamed.contains(&(table, package, extern_name)).then_some(extern_name);
+                    edges
+                        .entry((table, package, alias))
+                        .or_insert_with(|| std::vec::Vec::new())
+                        .push(row);
                 }
             }
         }
         let mut code_count = 0;
         let mut build_count = 0;
         for dep in member.deps.iter() {
-            let key = (table_tag(dep.kind), dep.package.as_str(), dep.renamed.then_some(dep.key_ident.as_str()));
+            let key = (
+                table_tag(dep.kind),
+                dep.package.as_str(),
+                dep.renamed.then_some(dep.key_ident.as_str()),
+            );
             let hits = edges.get(&key).map_or(&[][..], |rows| rows.as_slice());
             let mut rows = (hits).to_vec();
             rows.sort_unstable();
@@ -1203,7 +1216,9 @@ pub(crate) fn collect<'a>(
                 continue;
             }
             match dep.kind {
-                layout::DepKind::Normal | layout::DepKind::Dev => code_targets.extend_from_slice(prefixes.as_slice()),
+                layout::DepKind::Normal | layout::DepKind::Dev => {
+                    code_targets.extend_from_slice(prefixes.as_slice())
+                }
                 layout::DepKind::Build => build_targets.extend_from_slice(prefixes.as_slice()),
             }
         }
@@ -1300,9 +1315,7 @@ pub(crate) fn collect<'a>(
                     *complete = false;
                     continue;
                 }
-                let Ok(items) =
-                    blaze_scope::items_record::ItemsRecord::open(parts.items)
-                else {
+                let Ok(items) = blaze_scope::items_record::ItemsRecord::open(parts.items) else {
                     *complete = false;
                     continue;
                 };
@@ -1322,7 +1335,8 @@ pub(crate) fn collect<'a>(
                     if !edition::is_source_path(rel_path) {
                         continue;
                     }
-                    let is_build_file = is_build_unit || member.build_script_path.as_deref() == Some(rel_path);
+                    let is_build_file =
+                        is_build_unit || member.build_script_path.as_deref() == Some(rel_path);
                     let entry = (Name::file(rel_path.as_bytes()), is_build_file);
                     member_files.push(entry);
                 }
@@ -1330,7 +1344,9 @@ pub(crate) fn collect<'a>(
             let start = files.partition_point(|&(owner, ..)| owner < member_idx);
             let end = files.partition_point(|&(owner, ..)| owner <= member_idx);
             for &(_, i, path) in files.get(start..end).ok_or_else(invalid_owner)? {
-                let one = outlined.get(i).ok_or_else(|| CliError::Text { what: "invalid outline index while checking unused dependencies" })?;
+                let one = outlined.get(i).ok_or_else(|| CliError::Text {
+                    what: "invalid outline index while checking unused dependencies",
+                })?;
                 let is_build_file = member.build_script_path.as_deref() == Some(path);
                 let entry = (one.name, is_build_file);
                 member_files.push(entry);
@@ -1352,7 +1368,7 @@ pub(crate) fn collect<'a>(
                     }
                     (code_targets.as_slice(), code_used.as_mut_slice(), &mut code_complete)
                 };
-                let result = {  finished.answer.file_tasks(file_name) };
+                let result = { finished.answer.file_tasks(file_name) };
                 let Ok(tasks) = result else {
                     *complete = false;
                     continue;
@@ -1411,11 +1427,25 @@ pub(crate) fn collect<'a>(
                                 *complete = false;
                             }
                         }
-                        Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems
-                        | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::ImplBucket
-                        | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
-                        | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links
-                        | Kind::Native | Kind::Given | Kind::Lint => continue,
+                        Kind::Units
+                        | Kind::UnitGraph
+                        | Kind::Fetch
+                        | Kind::FileItems
+                        | Kind::ModuleScope
+                        | Kind::Group
+                        | Kind::Expansion
+                        | Kind::ImplBucket
+                        | Kind::Code
+                        | Kind::Test
+                        | Kind::CrateScope
+                        | Kind::MacroModule
+                        | Kind::Surface
+                        | Kind::Owners
+                        | Kind::Script
+                        | Kind::Links
+                        | Kind::Native
+                        | Kind::Given
+                        | Kind::Lint => continue,
                     }
                 }
             }
@@ -1435,7 +1465,9 @@ pub(crate) fn collect<'a>(
             let (is_used, complete) = match dep.kind {
                 layout::DepKind::Normal | layout::DepKind::Dev => {
                     let any_used = prefixes.iter().any(|p| {
-                        code_targets.binary_search(p).is_ok_and(|slot| code_used.get(slot).copied().unwrap_or(false))
+                        code_targets
+                            .binary_search(p)
+                            .is_ok_and(|slot| code_used.get(slot).copied().unwrap_or(false))
                     });
                     (any_used, code_complete)
                 }
@@ -1444,7 +1476,9 @@ pub(crate) fn collect<'a>(
                         (false, true)
                     } else {
                         let any_used = prefixes.iter().any(|p| {
-                            build_targets.binary_search(p).is_ok_and(|slot| build_used.get(slot).copied().unwrap_or(false))
+                            build_targets
+                                .binary_search(p)
+                                .is_ok_and(|slot| build_used.get(slot).copied().unwrap_or(false))
                         });
                         (any_used, build_complete)
                     }
@@ -1477,7 +1511,8 @@ pub(crate) fn collect<'a>(
                         for bin in member.bin_roots.iter() {
                             roots.push(bin);
                         }
-                        let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &roots);
+                        let resolved =
+                            resolve_member_lint_level(root, member.manifest_lint_level, &roots);
                         code_level_cache = Some(resolved);
                         resolved
                     }
@@ -1490,7 +1525,8 @@ pub(crate) fn collect<'a>(
                         if let Some(bp) = member.build_script_path.as_deref() {
                             roots.push(bp);
                         }
-                        let resolved = resolve_member_lint_level(root, member.manifest_lint_level, &roots);
+                        let resolved =
+                            resolve_member_lint_level(root, member.manifest_lint_level, &roots);
                         build_level_cache = Some(resolved);
                         resolved
                     }
@@ -1541,7 +1577,9 @@ pub(crate) fn line_deletion_fix<'a>(
     // An old span must never delete a different key or a table header.
     let (key, value) = snippet.split_once('=')?;
     let key = key.trim();
-    let unquoted = key.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+    let unquoted = key
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
         .or_else(|| key.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
         .unwrap_or(key);
     if unquoted != dep_key || value.trim().is_empty() {
@@ -1559,13 +1597,12 @@ pub(crate) fn line_deletion_fix<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        CliError, ContentId, DeclaredDep, Key, Kind, MemberDeps, Name,
-        SEMANTIC_DEPS_MAGIC, UnusedDepLevel, Vec, check_bdr4_part_semantic_deps,
-        check_body_facts_semantic_deps, decode_member_deps, encode_member_deps,
-        encode_semantic_deps, layout, line_deletion_fix, match_semantic_deps, member_deps_key,
-        owner_member, parse_manifest_lint_level, semantic_deps_key, semantic_deps_part_name,
+        CliError, ContentId, DeclaredDep, Key, Kind, MemberDeps, Name, SEMANTIC_DEPS_MAGIC,
+        UnusedDepLevel, Vec, check_bdr4_part_semantic_deps, check_body_facts_semantic_deps,
+        decode_member_deps, encode_member_deps, encode_semantic_deps, layout, line_deletion_fix,
+        match_semantic_deps, member_deps_key, owner_member, parse_manifest_lint_level,
+        semantic_deps_key, semantic_deps_part_name,
     };
-
 
     #[test]
     fn bsd1_semantic_deps_round_trip_and_rejects_corrupt_bytes() {
@@ -1719,13 +1756,19 @@ mod tests {
     /// key MUST trigger `TwoValues` on the exact same store.
     #[test]
     fn bsd1_and_bmd1_prevent_two_values_across_target_switches_and_edits() -> Result<(), CliError> {
-        use blaze_cas::plain::Settings;
         use crate::store::{CommandStore, Facts, Home, Store};
+        use blaze_cas::plain::Settings;
 
         let temp = tempfile::Builder::new().tempdir_in(".").map_err(CliError::Fs)?;
         let path = temp.path().canonicalize().map_err(CliError::Fs)?;
-        let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(path.to_str().expect("UTF-8 temp path"))))?;
-        let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 41 }, std::alloc::Global)?;
+        let home = Home::of(Some(crate::store::HomeRoot::BlazeHome(
+            path.to_str().expect("UTF-8 temp path"),
+        )))?;
+        let lent = home.open_store(
+            &Settings::default(),
+            Facts { boot: Some(1), nonce: 41 },
+            std::alloc::Global,
+        )?;
         let mut store = CommandStore::new(&lent, false, 0)?;
 
         let mk_prefix = |i: u8| [i, i.wrapping_mul(3), i.wrapping_mul(7), 0, 0, 0, 0, i];
@@ -1773,7 +1816,7 @@ mod tests {
                 sig_out,
                 &[],
                 &listed,
-                sig_payload.len()
+                sig_payload.len(),
             );
             let rec_key = crate::engine_store::listed_record_key(
                 sig_task_key,
@@ -1782,7 +1825,10 @@ mod tests {
                 core::slice::from_ref(&part),
                 sig_payload,
             );
-            store.put_parts(rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, sig_payload])?;
+            store.put_parts(
+                rec_key,
+                &[head.try_as_slice().map_err(CliError::RecordEncode)?, sig_payload],
+            )?;
             head_record_keys.push((rec_key, k));
         }
         store.commit_puts()?;
@@ -1793,7 +1839,12 @@ mod tests {
         let mut kept: blaze_engine::SVec<Key> = blaze_engine::SVec::new();
         let mut used_22 = [false; 22];
         assert!(check_bdr4_part_semantic_deps(
-            &mut store, sig_name, head_record_keys[2].0, &p22, &mut used_22, &mut kept,
+            &mut store,
+            sig_name,
+            head_record_keys[2].0,
+            &p22,
+            &mut used_22,
+            &mut kept,
         )?);
         assert!(used_22.iter().all(|&u| u));
 
@@ -1841,7 +1892,10 @@ mod tests {
                 &[],
                 brf2.len(),
             );
-            store.put_parts(rec_key, &[head.try_as_slice().map_err(CliError::RecordEncode)?, brf2.as_slice()])?;
+            store.put_parts(
+                rec_key,
+                &[head.try_as_slice().map_err(CliError::RecordEncode)?, brf2.as_slice()],
+            )?;
             body_rec_keys.push(rec_key);
         }
         store.commit_puts()?;
@@ -1849,12 +1903,20 @@ mod tests {
 
         let mut used_b3 = [false; 3];
         assert!(check_body_facts_semantic_deps(
-            &mut store, body_rec_keys[0], &b3, &mut used_b3, &mut kept,
+            &mut store,
+            body_rec_keys[0],
+            &b3,
+            &mut used_b3,
+            &mut kept,
         )?);
         assert_eq!(used_b3, [true, true, true]);
         let mut used_b1 = [false; 3];
         assert!(check_body_facts_semantic_deps(
-            &mut store, body_rec_keys[1], &b3, &mut used_b1, &mut kept,
+            &mut store,
+            body_rec_keys[1],
+            &b3,
+            &mut used_b1,
+            &mut kept,
         )?);
         assert_eq!(used_b1, [true, false, false]);
 
@@ -1890,7 +1952,11 @@ mod tests {
                 drop(e);
             }
             Err(error) => return Err(error),
-            Ok(()) => return Err(CliError::Text { what: "the legacy key accepted conflicting BSD1 payloads" }),
+            Ok(()) => {
+                return Err(CliError::Text {
+                    what: "the legacy key accepted conflicting BSD1 payloads",
+                });
+            }
         }
         Ok(())
     }

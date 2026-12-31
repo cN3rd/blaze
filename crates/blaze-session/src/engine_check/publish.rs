@@ -2,7 +2,9 @@
 //! individual CrateScope and ImplBucket keys for their existing record readers.
 //! Signatures share a constructor/semantic-dependency record within each shard.
 
-use blaze_build::compiled_world::{ItemShardView, ShardId, item_key_from_content_id, shard_count_for_items, shard_index_for_key};
+use blaze_build::compiled_world::{
+    ItemShardView, ShardId, item_key_from_content_id, shard_count_for_items, shard_index_for_key,
+};
 use blaze_drive::record::{Stored, WholeView};
 use blaze_drive::{Key, Kind, Locate, Name, Part};
 use blaze_engine::{Answer, EngineError, SMap, SVec};
@@ -21,10 +23,25 @@ fn item_key(name: Name) -> ItemKey {
     let id = match name.kind {
         Kind::CrateScope => ContentId::of("blaze-cli shard scope", &name.subject.0),
         Kind::ImplBucket => ContentId::of("blaze-cli shard impl tables", &name.subject.0),
-        Kind::Signature | Kind::BodyCheck | Kind::Units | Kind::UnitGraph | Kind::Fetch
-        | Kind::FileItems | Kind::ModuleScope | Kind::Group | Kind::Expansion | Kind::Code
-        | Kind::Test | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script
-        | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => name.subject,
+        Kind::Signature
+        | Kind::BodyCheck
+        | Kind::Units
+        | Kind::UnitGraph
+        | Kind::Fetch
+        | Kind::FileItems
+        | Kind::ModuleScope
+        | Kind::Group
+        | Kind::Expansion
+        | Kind::Code
+        | Kind::Test
+        | Kind::MacroModule
+        | Kind::Surface
+        | Kind::Owners
+        | Kind::Script
+        | Kind::Links
+        | Kind::Native
+        | Kind::Given
+        | Kind::Lint => name.subject,
     };
     item_key_from_content_id(id)
 }
@@ -39,7 +56,13 @@ struct Head<'m> {
 impl<'m> Head<'m> {
     fn new(name: Name, payload: &'m [u8], part: Option<Part>) -> Self {
         // A different semantic sidecar invalidates the group even if its runs are unchanged.
-        let key = crate::engine_store::listed_record_key(Key(name.subject), name.subject, &[], part.as_slice(), payload);
+        let key = crate::engine_store::listed_record_key(
+            Key(name.subject),
+            name.subject,
+            &[],
+            part.as_slice(),
+            payload,
+        );
         Self { payload, part, hash: key.0.fingerprint().0, previous: None }
     }
 }
@@ -62,52 +85,75 @@ impl<'m> Standing<'m> {
         let record = match self.groups.get(&key) {
             Some(record) => *record,
             None => {
-                let held = store.get(key)?.ok_or_else(|| super::EngineCheckError::MissingRecord { name })?;
+                let held = store
+                    .get(key)?
+                    .ok_or_else(|| super::EngineCheckError::MissingRecord { name })?;
                 let Ok(Stored::Whole(record)) = blaze_drive::record::open(held.bytes) else {
-                    return Err(CliError::Text { what: "invalid standing Signature record at shard commit" });
+                    return Err(CliError::Text {
+                        what: "invalid standing Signature record at shard commit",
+                    });
                 };
                 if record.name != name && groups::record_key(held.bytes) != key {
-                    return Err(CliError::Text { what: "standing Signature group has the wrong digest" });
+                    return Err(CliError::Text {
+                        what: "standing Signature group has the wrong digest",
+                    });
                 }
                 for part in record.parts() {
                     if self.parts.insert((key, part.name), part).is_some() {
-                        return Err(CliError::Text { what: "duplicate semantic dependency in standing Signature group" });
+                        return Err(CliError::Text {
+                            what: "duplicate semantic dependency in standing Signature group",
+                        });
                     }
                 }
                 self.groups.insert(key, record);
                 record
             }
         };
-        let part = self.parts.get(&(key, crate::unused_deps::semantic_deps_part_name(name))).copied();
+        let part =
+            self.parts.get(&(key, crate::unused_deps::semantic_deps_part_name(name))).copied();
         if record.name == name {
             return Ok(Head::new(name, record.payload, part));
         }
         if record.name != Name::new(Kind::Signature, record.source) {
-            return Err(CliError::Text { what: "standing Signature record belongs to another task" });
+            return Err(CliError::Text {
+                what: "standing Signature record belongs to another task",
+            });
         }
         let shard = Key(record.source);
         let frame = match self.frames.get(&shard) {
             Some(frame) => *frame,
             None => {
-                let held = store.get(shard)?.ok_or_else(|| super::EngineCheckError::MissingAnswerPayload {
-                    name, record: key, key: shard,
+                let held = store.get(shard)?.ok_or_else(|| {
+                    super::EngineCheckError::MissingAnswerPayload { name, record: key, key: shard }
                 })?;
-                let frame = ItemShardView::from_bytes(held.bytes)
-                    .map_err(|error| super::EngineCheckError::Shard { what: "invalid standing Signature shard", error })?;
+                let frame = ItemShardView::from_bytes(held.bytes).map_err(|error| {
+                    super::EngineCheckError::Shard {
+                        what: "invalid standing Signature shard",
+                        error,
+                    }
+                })?;
                 if frame_key(held.bytes) != shard {
-                    return Err(CliError::Text { what: "standing Signature group names a different shard" });
+                    return Err(CliError::Text {
+                        what: "standing Signature group names a different shard",
+                    });
                 }
                 self.frames.insert(shard, frame);
                 frame
             }
         };
-        let item = frame.lookup_item(item_key(name)).ok_or_else(|| super::EngineCheckError::MissingRecord { name })?;
+        let item = frame
+            .lookup_item(item_key(name))
+            .ok_or_else(|| super::EngineCheckError::MissingRecord { name })?;
         // Different groups in a shard share its key. Check that this row's
         // trailer and semantic dependency really belong to the selected group.
         let head = Head::new(name, item.payload, part);
-        let (runs, _) = crate::engine_seeds::runs_from(item.payload).map_err(|what| CliError::Text { what })?;
-        if head.hash != item.content_hash || item.payload.get(runs.len()..) != Some(record.payload) {
-            return Err(CliError::Text { what: "standing Signature group disagrees with its shard item" });
+        let (runs, _) =
+            crate::engine_seeds::runs_from(item.payload).map_err(|what| CliError::Text { what })?;
+        if head.hash != item.content_hash || item.payload.get(runs.len()..) != Some(record.payload)
+        {
+            return Err(CliError::Text {
+                what: "standing Signature group disagrees with its shard item",
+            });
         }
         Ok(Head { previous: Some(shard), ..head })
     }
@@ -117,19 +163,29 @@ impl<'m> Standing<'m> {
 /// touch this partition (including removals), retain it without reading any
 /// task pages, reconstructing the manifest or copying shard payloads.
 pub(super) fn unchanged(
-    answer: &Answer<'_>, records: &RecordKeys<'_>, old: &[&[u8]]
+    answer: &Answer<'_>,
+    records: &RecordKeys<'_>,
+    old: &[&[u8]],
 ) -> Result<bool, CliError> {
     let Some(work) = answer.work() else { return Ok(false) };
-    if old.is_empty() || work.rows.keys().chain(records.changes.keys()).any(|name| {
-        matches!(name.kind, Kind::Signature | Kind::CrateScope | Kind::ImplBucket)
-    }) {
+    if old.is_empty()
+        || work
+            .rows
+            .keys()
+            .chain(records.changes.keys())
+            .any(|name| matches!(name.kind, Kind::Signature | Kind::CrateScope | Kind::ImplBucket))
+    {
         return Ok(false);
     }
     let mut slots = SVec::with_capacity(old.len());
     slots.resize(old.len(), false);
     for &bytes in old {
         let header = ItemShardView::from_bytes(bytes)
-            .map_err(|error| super::EngineCheckError::Shard { what: "invalid retained Names/Heads shard", error })?.header();
+            .map_err(|error| super::EngineCheckError::Shard {
+                what: "invalid retained Names/Heads shard",
+                error,
+            })?
+            .header();
         let slot = header.shard_index as usize;
         if (header.shard_count as usize) != old.len() || slot >= slots.len() || slots[slot] {
             return Err(CliError::Text { what: "inconsistent retained Names/Heads partition" });
@@ -146,36 +202,36 @@ pub(super) fn publish<'a>(
     world: &World<'_, &[u8]>,
     old: &[&[u8]],
 ) -> Result<(SVec<Key>, SVec<Name>, u32), CliError> {
-
     // visit_rows applies tombstones before visiting the old pages. A removed
     // row is absent from the updated manifest even when no replacement ran.
     let mut names = SVec::new();
-    answer.visit_rows(|name| {
-        if matches!(name.kind, Kind::Signature | Kind::CrateScope | Kind::ImplBucket) {
-            names.push(name);
-        }
-        Ok(())
-    }).map_err(EngineError::from)?;
+    answer
+        .visit_rows(|name| {
+            if matches!(name.kind, Kind::Signature | Kind::CrateScope | Kind::ImplBucket) {
+                names.push(name);
+            }
+            Ok(())
+        })
+        .map_err(EngineError::from)?;
     let mut rows = SVec::with_capacity(names.len());
     for name in names {
         if let Some(key) = records.get(name)? {
             rows.push((name, key));
         } else if answer.row_facts(name).map_err(EngineError::from)?.map_or(false, |row| {
-            !(row.failed || (name.kind == Kind::Signature && row.out == crate::engine_heads::no_units_out(name)))
+            !(row.failed
+                || (name.kind == Kind::Signature
+                    && row.out == crate::engine_heads::no_units_out(name)))
         }) {
             return Err(super::EngineCheckError::MissingRecord { name }.into());
         }
     }
-    let mut standing = Standing {
-        groups: SMap::new(),
-        parts: SMap::new(),
-        frames: SMap::new(),
-    };
+    let mut standing = Standing { groups: SMap::new(), parts: SMap::new(), frames: SMap::new() };
     let mut updated = SVec::with_capacity(rows.len());
     let count = if old.is_empty() {
         shard_count_for_items(rows.len())
     } else {
-        let count = u32::try_from(old.len()).map_err(|_| CliError::Text { what: "Names/Heads shard count exceeds u32" })?;
+        let count = u32::try_from(old.len())
+            .map_err(|_| CliError::Text { what: "Names/Heads shard count exceeds u32" })?;
         if !count.is_power_of_two() {
             return Err(CliError::Text { what: "invalid standing Names/Heads shard count" });
         }
@@ -195,11 +251,15 @@ pub(super) fn publish<'a>(
             None => standing.head(store, *name, *key)?,
         };
         if matches!(part, Some(part) if !matches!(part.locate, Locate::Source(_))) {
-            return Err(CliError::Text { what: "Signature semantic dependency is not a content key" });
+            return Err(CliError::Text {
+                what: "Signature semantic dependency is not a content key",
+            });
         }
         updated.push((item, hash, payload));
         let id = shard_index_for_key(item, count);
-        let partition = partitions.get_mut(id.0 as usize).ok_or_else(|| CliError::Text { what: "invalid Names/Heads shard index" })?;
+        let partition = partitions
+            .get_mut(id.0 as usize)
+            .ok_or_else(|| CliError::Text { what: "invalid Names/Heads shard index" })?;
         partition.push((*name, payload, part, previous));
     }
     let mut dirty = SMap::new();
@@ -223,7 +283,9 @@ pub(super) fn publish<'a>(
             None => {
                 let key = frame_key(frame.as_bytes());
                 if !store.contains(key)? {
-                    return Err(CliError::Text { what: "missing clean Names/Heads shard at answer commit" });
+                    return Err(CliError::Text {
+                        what: "missing clean Names/Heads shard at answer commit",
+                    });
                 }
                 key
             }
@@ -239,7 +301,10 @@ pub(super) fn publish<'a>(
             // A task may have re-entered with identical bytes. Restore the
             // standing record key in place of its temporary in-memory key.
             let base = match records.base {
-                Some(base) => base.header(name).map_err(crate::engine_answer::page_error)?.and_then(|header| header.record),
+                Some(base) => base
+                    .header(name)
+                    .map_err(crate::engine_answer::page_error)?
+                    .and_then(|header| header.record),
                 None => None,
             };
             if let Some(key) = base {
@@ -291,9 +356,13 @@ pub(super) fn reopen<'m>(
     let index = frame_index_key(base);
     for &bytes in keys.iter().filter(|key| **key != base.0.0 && **key != index.0.0) {
         let key = Key(ContentId(bytes));
-        let held = store.get(key)?.ok_or_else(|| CliError::Text { what: "workspace shard missing from the standing answer" })?;
+        let held = store.get(key)?.ok_or_else(|| CliError::Text {
+            what: "workspace shard missing from the standing answer",
+        })?;
         if frame_key(held.bytes) != key {
-            return Err(CliError::Text { what: "workspace shard digest disagrees with the standing answer" });
+            return Err(CliError::Text {
+                what: "workspace shard digest disagrees with the standing answer",
+            });
         }
         frames.push(held.bytes);
         verified.push(key);
@@ -306,8 +375,12 @@ pub(super) fn reopen<'m>(
 pub(super) fn same_directory(directory: &[u8], root: Key, index: Key, frames: &[Key]) -> bool {
     let Ok(keys) = bytemuck::try_cast_slice::<u8, [u8; 32]>(directory) else { return false };
     keys.len().checked_sub(2) == Some(frames.len())
-        && keys.binary_search(&root.0.0).is_ok() && keys.binary_search(&index.0.0).is_ok()
-        && keys.iter().filter(|key| **key != root.0.0 && **key != index.0.0).eq(frames.iter().map(|key| &key.0.0))
+        && keys.binary_search(&root.0.0).is_ok()
+        && keys.binary_search(&index.0.0).is_ok()
+        && keys
+            .iter()
+            .filter(|key| **key != root.0.0 && **key != index.0.0)
+            .eq(frames.iter().map(|key| &key.0.0))
 }
 
 #[cfg(test)]
@@ -331,8 +404,8 @@ pub(super) fn carry_causes(
     stored: Option<&crate::engine_answer::Stored<'_>>,
     relocated: &[Name],
 ) -> Result<(), CliError> {
-    use blaze_engine::StoredPages as _;
     use crate::engine_answer::page_error;
+    use blaze_engine::StoredPages as _;
     for &name in relocated {
         if kept.causes.contains_key(&name) {
             continue;
@@ -344,7 +417,9 @@ pub(super) fn carry_causes(
             page.cause_with_tasks(name, base.task_table().map_err(page_error)?.ok_or_else(missing)?)
         } else {
             page.cause(name)
-        }.map_err(page_error)?.ok_or_else(missing)?;
+        }
+        .map_err(page_error)?
+        .ok_or_else(missing)?;
         kept.causes.insert(name, old);
     }
     Ok(())

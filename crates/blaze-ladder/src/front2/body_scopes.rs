@@ -16,13 +16,15 @@
 
 use core::cell::RefCell;
 
-use hashbrown::HashMap as Map;
 use blaze_ids::id::ItemKey as LibKey;
-use std::vec::Vec;
 use blaze_scope::body_scope::{BodyScopeRefusal, BodyScopeView, body_scope_in};
 use blaze_scope::prepares::Prepares;
-use blaze_scope::resolve::{BodyDeps, CrateInput, HeldBody, Names, ReadTree, ScopeStorage, SourceTexts, aligned};
+use blaze_scope::resolve::{
+    BodyDeps, CrateInput, HeldBody, Names, ReadTree, ScopeStorage, SourceTexts, aligned,
+};
 use elsa::FrozenMap;
+use hashbrown::HashMap as Map;
+use std::vec::Vec;
 
 use super::locals::{BodyScopes, NoBodyScope};
 
@@ -77,13 +79,30 @@ pub struct Supplied<'n, S, T> {
 
 impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
     /// `names` must be the solve of `crates`, crate `k` of one at index `k` of the other.
-    pub fn new(names: &'n Names<'n>, crates: &'n [CrateInput<'n>], sources: &'n S, prepares: &'n Prepares, stored: &'n T, storage: &'n ScopeStorage<'n>) -> Supplied<'n, S, T> {
+    pub fn new(
+        names: &'n Names<'n>,
+        crates: &'n [CrateInput<'n>],
+        sources: &'n S,
+        prepares: &'n Prepares,
+        stored: &'n T,
+        storage: &'n ScopeStorage<'n>,
+    ) -> Supplied<'n, S, T> {
         let mut by_prefix = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for (k, c) in crates.iter().enumerate() {
             by_prefix.insert(c.key.prefix(), k);
         }
-        Supplied { names, crates, sources, prepares, stored, storage, by_prefix,
-            views: FrozenMap::new(), crates_by_index: FrozenMap::new(), refusals: RefCell::new(Vec::new()) }
+        Supplied {
+            names,
+            crates,
+            sources,
+            prepares,
+            stored,
+            storage,
+            by_prefix,
+            views: FrozenMap::new(),
+            crates_by_index: FrozenMap::new(),
+            refusals: RefCell::new(Vec::new()),
+        }
     }
 
     /// The bodies `body_scope` refused so far, with its words (rule 19), in the order asked.
@@ -119,7 +138,9 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
     /// The record of `body`, read from the store or made here.
     fn make(&self, body: LibKey) -> Result<BodyScopeView<'n>, NoBodyScope> {
         match self.stored.stored(body) {
-            Stored::Record(bytes) => return BodyScopeView::read(bytes).map_err(|_| NoBodyScope::Unreadable),
+            Stored::Record(bytes) => {
+                return BodyScopeView::read(bytes).map_err(|_| NoBodyScope::Unreadable);
+            }
             Stored::Missing => return Err(NoBodyScope::NotStored),
             Stored::NotSurface => {}
         }
@@ -127,7 +148,16 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
         let parts = self.parts(krate)?;
         let held = parts.held.get(&body).copied().ok_or(NoBodyScope::NotHeld)?;
         let input = self.crates.get(krate).ok_or(NoBodyScope::NotHeld)?;
-        match body_scope_in(&parts.tree, &parts.deps, input, krate, held, self.sources, self.prepares, self.storage) {
+        match body_scope_in(
+            &parts.tree,
+            &parts.deps,
+            input,
+            krate,
+            held,
+            self.sources,
+            self.prepares,
+            self.storage,
+        ) {
             Ok(scope) => {
                 let bytes = scope.write().map_err(|_| NoBodyScope::Unwritable)?;
                 let bytes = aligned(&bytes, self.storage);
@@ -143,7 +173,10 @@ impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> Supplied<'n, S, T> {
 
 impl<'n, S: SourceTexts<'n>, T: StoredBodyScopes<'n>> BodyScopes for Supplied<'n, S, T> {
     fn of(&self, body: LibKey) -> Result<&BodyScopeView<'_>, NoBodyScope> {
-        let known = self.views.get(&body).unwrap_or_else(|| self.views.insert(body, Box::new(self.make(body))));
+        let known = self
+            .views
+            .get(&body)
+            .unwrap_or_else(|| self.views.insert(body, Box::new(self.make(body))));
         known.as_ref().map_err(|e| *e)
     }
 }

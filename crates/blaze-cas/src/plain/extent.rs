@@ -17,7 +17,10 @@ use blaze_ids::{
 
 use blaze_keyed::store::{SegmentProof, StoreError};
 
-use super::{Described, ENTRY, Entry, FOOTER, HEADER, LentError, Namespace, Proof, SEGMENT_MOST, Segment, SnapshotError, Tag, format};
+use super::{
+    Described, ENTRY, Entry, FOOTER, HEADER, LentError, Namespace, Proof, SEGMENT_MOST, Segment,
+    SnapshotError, Tag, format,
+};
 use crate::Key;
 
 pub(super) const EXTENT_TAG: Tag = Tag(0x425a);
@@ -66,7 +69,11 @@ impl ExtentFamily {
     pub const fn kind(self) -> ExtentKind {
         match self {
             Self::LaunchDescriptor => ExtentKind::Metadata,
-            Self::ApiShard | Self::PrivShard | Self::CodeRecord | Self::PgoPatricia | Self::VerifiedSourceTree => ExtentKind::ReadOnly,
+            Self::ApiShard
+            | Self::PrivShard
+            | Self::CodeRecord
+            | Self::PgoPatricia
+            | Self::VerifiedSourceTree => ExtentKind::ReadOnly,
         }
     }
 }
@@ -96,15 +103,24 @@ impl ExtentSpec {
         let mut out = [0; PREFIX];
         let (header, body) = out.split_at_mut(MANIFEST_HEADER_LEN);
         let (contract, edge) = body.split_at_mut(EXTENT_CONTRACT_LEN);
-        contract.get_mut(..4).ok_or(ExtentError::InvalidSpec)?.copy_from_slice(&EXTENT_CONTRACT_TAG);
+        contract
+            .get_mut(..4)
+            .ok_or(ExtentError::InvalidSpec)?
+            .copy_from_slice(&EXTENT_CONTRACT_TAG);
         *contract.get_mut(4).ok_or(ExtentError::InvalidSpec)? = EXTENT_CONTRACT_REV;
         *contract.get_mut(5).ok_or(ExtentError::InvalidSpec)? = self.family.tag();
         contract.get_mut(8..40).ok_or(ExtentError::InvalidSpec)?.copy_from_slice(&self.schema.0);
         contract.get_mut(40..).ok_or(ExtentError::InvalidSpec)?.copy_from_slice(&self.logical.0);
         edge.copy_from_slice(&ExtentEntry { extent: self.extent, startup: false }.encode());
-        header.copy_from_slice(&UnifiedExtentManifest::encode(
-            ExtentManifestMode::LocalStore, ManifestRole::StoreBundle, contract, edge,
-        ).map_err(manifest_error)?);
+        header.copy_from_slice(
+            &UnifiedExtentManifest::encode(
+                ExtentManifestMode::LocalStore,
+                ManifestRole::StoreBundle,
+                contract,
+                edge,
+            )
+            .map_err(manifest_error)?,
+        );
         Ok(out)
     }
 
@@ -122,9 +138,13 @@ impl ExtentSpec {
         }
         let Ok(view) = UnifiedExtentManifest::decode(prefix) else { return None };
         let contract = view.contract;
-        if view.header.mode != ExtentManifestMode::LocalStore || view.header.role != ManifestRole::StoreBundle
-            || view.header.count != 1 || contract.len() != EXTENT_CONTRACT_LEN || contract.get(..4)? != EXTENT_CONTRACT_TAG
-            || *contract.get(4)? != EXTENT_CONTRACT_REV || contract.get(6..8)? != [0; 2]
+        if view.header.mode != ExtentManifestMode::LocalStore
+            || view.header.role != ManifestRole::StoreBundle
+            || view.header.count != 1
+            || contract.len() != EXTENT_CONTRACT_LEN
+            || contract.get(..4)? != EXTENT_CONTRACT_TAG
+            || *contract.get(4)? != EXTENT_CONTRACT_REV
+            || contract.get(6..8)? != [0; 2]
         {
             return None;
         }
@@ -212,7 +232,11 @@ pub(super) fn seal_segment_in_place(
 }
 
 pub(super) fn seal_segment_parts(
-    ns: Namespace, spec: ExtentSpec, head: &mut [u8], data: &[u8], tail: &mut [u8],
+    ns: Namespace,
+    spec: ExtentSpec,
+    head: &mut [u8],
+    data: &[u8],
+    tail: &mut [u8],
 ) -> Result<(Key, Described), ExtentError> {
     if head.len() != HEADER + EXTENT_ENVELOPE_HEAD_LEN {
         return Err(ExtentError::Misaligned);
@@ -222,9 +246,12 @@ pub(super) fn seal_segment_parts(
     }
     let prefix = spec.encode()?;
     let key = prefix_key(&prefix)?;
-    head.get_mut(HEADER..HEADER + PREFIX).ok_or(ExtentError::LengthOverflow)?.copy_from_slice(&prefix);
+    head.get_mut(HEADER..HEADER + PREFIX)
+        .ok_or(ExtentError::LengthOverflow)?
+        .copy_from_slice(&prefix);
     head.get_mut(HEADER + PREFIX..).ok_or(ExtentError::LengthOverflow)?.fill(0);
-    let described = format::seal_one(ns, key.0, EXTENT_TAG, head, data, tail).ok_or_else(|| ExtentError::LengthOverflow)?;
+    let described = format::seal_one(ns, key.0, EXTENT_TAG, head, data, tail)
+        .ok_or_else(|| ExtentError::LengthOverflow)?;
     Ok((key, described))
 }
 
@@ -256,7 +283,8 @@ pub(super) fn checked_record(seg: &Segment, entry: Entry, record: &[u8]) -> Opti
         payload_len,
         spec,
     };
-    if entry.key != key.0 || entry.len != loc.record_len_in(seg)?
+    if entry.key != key.0
+        || entry.len != loc.record_len_in(seg)?
         || record.get(PREFIX..EXTENT_ENVELOPE_HEAD_LEN)?.iter().any(|&b| b != 0)
         || record.get(tail..)?.iter().any(|&b| b != 0)
     {
@@ -282,14 +310,20 @@ impl ExtentLoc {
             return None;
         }
         if others == 0 {
-            return (self.record_at == start && format::aligned(end) == seg.index_at).then_some(len);
+            return (self.record_at == start && format::aligned(end) == seg.index_at)
+                .then_some(len);
         }
         let body = seg.index_at - start;
         (body % STORE_EXTENT_ALIGNMENT == 0
-            && body >= u64::from(len) + u64::from(others) * STORE_EXTENT_ALIGNMENT).then_some(len)
+            && body >= u64::from(len) + u64::from(others) * STORE_EXTENT_ALIGNMENT)
+            .then_some(len)
     }
 
-    pub(super) fn from_record(seg: &Segment, entry: Entry, record: &[u8]) -> Result<Self, ExtentError> {
+    pub(super) fn from_record(
+        seg: &Segment,
+        entry: Entry,
+        record: &[u8],
+    ) -> Result<Self, ExtentError> {
         checked_record(seg, entry, record).ok_or_else(|| ExtentError::CorruptEnvelope)
     }
 
@@ -306,8 +340,7 @@ impl ExtentLoc {
         if proof.segment().0 != self.segment_digest
             || extent.len != self.payload_len
             || !extent.is_store_aligned(self.payload_at)
-            || self.record_at.checked_add(EXTENT_ENVELOPE_HEAD_LEN as u64)
-                != Some(self.payload_at)
+            || self.record_at.checked_add(EXTENT_ENVELOPE_HEAD_LEN as u64) != Some(self.payload_at)
         {
             return None;
         }
@@ -326,13 +359,27 @@ pub struct AdmittedExtent {
 }
 
 impl AdmittedExtent {
-    pub fn spec(&self) -> ExtentSpec { self.loc.spec }
-    pub fn key(&self) -> Key { self.key }
-    pub fn segment(&self) -> u64 { self.loc.segment }
-    pub fn segment_digest(&self) -> ContentId { self.loc.segment_digest }
-    pub fn record_at(&self) -> u64 { self.loc.record_at }
-    pub fn payload_at(&self) -> u64 { self.loc.payload_at }
-    pub fn payload_len(&self) -> u64 { self.loc.payload_len }
+    pub fn spec(&self) -> ExtentSpec {
+        self.loc.spec
+    }
+    pub fn key(&self) -> Key {
+        self.key
+    }
+    pub fn segment(&self) -> u64 {
+        self.loc.segment
+    }
+    pub fn segment_digest(&self) -> ContentId {
+        self.loc.segment_digest
+    }
+    pub fn record_at(&self) -> u64 {
+        self.loc.record_at
+    }
+    pub fn payload_at(&self) -> u64 {
+        self.loc.payload_at
+    }
+    pub fn payload_len(&self) -> u64 {
+        self.loc.payload_len
+    }
 }
 
 /// Read-only field access through an extent lend. A detached payload is not a proof.
@@ -348,9 +395,15 @@ pub struct ExtentPayload<'a> {
 pub struct VerifiedExtentBytes<'a>(ExtentPayload<'a>);
 
 impl<'a> VerifiedExtentBytes<'a> {
-    pub fn bytes(&self) -> &'a [u8] { self.0.bytes }
-    pub fn spec(&self) -> ExtentSpec { self.0.spec }
-    pub fn content_id(&self) -> ExtentId { self.0.spec.extent.id }
+    pub fn bytes(&self) -> &'a [u8] {
+        self.0.bytes
+    }
+    pub fn spec(&self) -> ExtentSpec {
+        self.0.spec
+    }
+    pub fn content_id(&self) -> ExtentId {
+        self.0.spec.extent.id
+    }
 
     /// Narrow the extent before passing it to `admit_code_extent!`.
     pub fn code_record(self) -> Result<CodeExtent<'a>, ExtentError> {
@@ -365,7 +418,9 @@ impl<'a> VerifiedExtentBytes<'a> {
 pub struct CodeExtent<'a>(VerifiedExtentBytes<'a>);
 
 impl<'a> CodeExtent<'a> {
-    pub fn bytes(self) -> &'a [u8] { self.0.bytes() }
+    pub fn bytes(self) -> &'a [u8] {
+        self.0.bytes()
+    }
 }
 
 /// Bridge the sibling crates in a caller that depends on both. Pass the result
@@ -409,11 +464,15 @@ pub struct ExtentLend<'a> {
 impl<'a> core::ops::Deref for ExtentLend<'a> {
     type Target = ExtentPayload<'a>;
 
-    fn deref(&self) -> &Self::Target { &self.verified.0 }
+    fn deref(&self) -> &Self::Target {
+        &self.verified.0
+    }
 }
 
 impl<'a> ExtentLend<'a> {
-    pub fn verified_bytes(&self) -> VerifiedExtentBytes<'a> { self.verified }
+    pub fn verified_bytes(&self) -> VerifiedExtentBytes<'a> {
+        self.verified
+    }
 
     /// Explicit scrub only. A repeat lookup never hashes the payload.
     pub fn verify_bytes(&self) -> bool {
@@ -444,15 +503,21 @@ pub enum ExtentError {
 }
 
 impl From<StoreError> for ExtentError {
-    fn from(error: StoreError) -> Self { Self::Store(error) }
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
 }
 
 impl From<LentError> for ExtentError {
-    fn from(error: LentError) -> Self { Self::Lent(error) }
+    fn from(error: LentError) -> Self {
+        Self::Lent(error)
+    }
 }
 
 impl From<SnapshotError> for ExtentError {
-    fn from(error: SnapshotError) -> Self { Self::Snapshot(error) }
+    fn from(error: SnapshotError) -> Self {
+        Self::Snapshot(error)
+    }
 }
 
 impl fmt::Display for ExtentError {

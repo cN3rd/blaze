@@ -87,20 +87,39 @@ fn macro_errors(names: &CrateNames<'_>) -> Vec<(String, Unresolved)> {
 /// refused WrongMacroKind again (two `pin_project` errors).
 #[test]
 fn an_attribute_macro_after_a_derive_takes_its_item() {
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates = [
+        input("user", "/user/lib.rs", &[("macros", 1)]),
+        CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) },
+    ];
     let names = resolved(&crates, &TEXTS);
     let user = names.krate(0);
     let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
     let takers: Vec<_> = decls
         .calls
         .iter()
-        .filter(|c| c.kind == CallShape::Attr && c.role == CallRole::AfterDerive && c.path.segments.join("::") == "pin_project")
+        .filter(|c| {
+            c.kind == CallShape::Attr
+                && c.role == CallRole::AfterDerive
+                && c.path.segments.join("::") == "pin_project"
+        })
         .map(|c| c.call)
         .collect();
     assert_eq!(takers.len(), 1, "`#[pin_project]` on `Taken` is one taker call");
-    let input_text = user.tables.calls.get(&takers[0]).unwrap_or_else(|| panic!("call {:?} has its source", takers[0])).input;
-    assert!(input_text.contains("pub struct Taken"), "the taker's input is the item: {input_text:?}");
+    let input_text = user
+        .tables
+        .calls
+        .get(&takers[0])
+        .unwrap_or_else(|| panic!("call {:?} has its source", takers[0]))
+        .input;
+    assert!(
+        input_text.contains("pub struct Taken"),
+        "the taker's input is the item: {input_text:?}"
+    );
     assert_eq!(
         decls.calls.iter().filter(|c| c.role == CallRole::Keep).count(),
         2,
@@ -109,7 +128,8 @@ fn an_attribute_macro_after_a_derive_takes_its_item() {
 
     // End to end: the macro's input as the driver cuts it (resolve.rs `expand_decls`' attribute
     // walk, blaze-expand's `ItemAttrs::attr_call`) holds no `#[derive(..)]` and not the attribute.
-    let stream = blaze_expand::lex(input_text, crate::Edition::E2021).unwrap_or_else(|e| panic!("the input lexes: {e:?}"));
+    let stream = blaze_expand::lex(input_text, crate::Edition::E2021)
+        .unwrap_or_else(|e| panic!("the input lexes: {e:?}"));
     let mut walk = blaze_expand::ItemAttrs::new(stream);
     let attr = match walk.next(&mut |_, _| Ok::<bool, core::convert::Infallible>(false)) {
         Ok(blaze_expand::NextAttr::Call { path, attr }) if path.as_str() == "pin_project" => attr,
@@ -119,8 +139,14 @@ fn an_attribute_macro_after_a_derive_takes_its_item() {
     assert_eq!(cut.derives_taken, 1, "`Ser` is cut from the input and runs before the macro");
     let words: Vec<&str> = (0..cut.item.len()).map(|t| cut.item.text_at(t)).collect();
     assert!(!words.contains(&"derive"), "the macro's input has no `#[derive(..)]`: {words:?}");
-    assert!(!words.contains(&"pin_project"), "the macro's input has not its own attribute: {words:?}");
-    assert!(words.contains(&"Taken") && words.contains(&"pin"), "the item, its field's `#[pin]` kept: {words:?}");
+    assert!(
+        !words.contains(&"pin_project"),
+        "the macro's input has not its own attribute: {words:?}"
+    );
+    assert!(
+        words.contains(&"Taken") && words.contains(&"pin"),
+        "the item, its field's `#[pin]` kept: {words:?}"
+    );
 
     assert_eq!(
         macro_errors(user),
@@ -158,8 +184,15 @@ static LATE_TEXTS: Texts = Texts(&[&[("/user/lib.rs", LATE_USER)], &[("/macros/l
 /// derives (`Fine`) is inert and refused nothing.
 #[test]
 fn a_derive_after_an_attribute_macro_is_refused() {
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates = [
+        input("user", "/user/lib.rs", &[("macros", 1)]),
+        CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) },
+    ];
     let names = resolved(&crates, &LATE_TEXTS);
     let user = names.krate(0);
     let decls = &user.decls.get(&user.root).expect("the root is lowered").1;

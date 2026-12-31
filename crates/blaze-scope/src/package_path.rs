@@ -19,7 +19,6 @@ use crate::resolve::ScopeStorage;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-
 /// A path relative to its crate's package directory: the only form of a file's path a record
 /// holds (see the module docs).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -77,7 +76,10 @@ impl<'a> PackagePath<'a> {
             };
             let up = (dir.len() - common).saturating_add(extra_up);
             let rest = file.iter().skip(common);
-            let len = rest.clone().fold(up.saturating_mul(3), |n, s| n.saturating_add(s.len()).saturating_add(1)).saturating_sub(1);
+            let len = rest
+                .clone()
+                .fold(up.saturating_mul(3), |n, s| n.saturating_add(s.len()).saturating_add(1))
+                .saturating_sub(1);
             let bump = alloc;
             {
                 let mut out = String::with_capacity(len);
@@ -90,17 +92,16 @@ impl<'a> PackagePath<'a> {
                 PackagePath(bump.texts.push_get(alloc::string::String::from(out.as_str())))
             }
         };
-        if let (Some(file_rest), Some(pkg_rest)) = (strip_checkout_tree(path), strip_checkout_tree(package)) {
-            let ((file_up, file), (pkg_up, pkg)) = {
-                (segments_with_up(file_rest), segments_with_up(pkg_rest))
-            };
+        if let (Some(file_rest), Some(pkg_rest)) =
+            (strip_checkout_tree(path), strip_checkout_tree(package))
+        {
+            let ((file_up, file), (pkg_up, pkg)) =
+                { (segments_with_up(file_rest), segments_with_up(pkg_rest)) };
             if file_up >= pkg_up {
                 return relative(&file, &pkg, file_up - pkg_up);
             }
         }
-        let ((_, file), (_, dir)) = {
-            (segments_with_up(path), segments_with_up(package))
-        };
+        let ((_, file), (_, dir)) = { (segments_with_up(path), segments_with_up(package)) };
         relative(&file, &dir, 0)
     }
 
@@ -162,11 +163,7 @@ impl<'a> PackagePath<'a> {
 /// (`""` for `/0` or `/0/`).
 fn strip_checkout_tree(path: &str) -> Option<&str> {
     let trimmed = path.trim_end_matches('/');
-    if trimmed == "/0" {
-        Some("")
-    } else {
-        trimmed.strip_prefix("/0/")
-    }
+    if trimmed == "/0" { Some("") } else { trimmed.strip_prefix("/0/") }
 }
 
 /// Normalizes a relative path, preserving any leading `..` count that climbs above its root.
@@ -194,7 +191,6 @@ mod tests {
 
     use super::*;
 
-
     #[test]
     fn a_file_under_its_package_is_its_path_past_the_directory() {
         let erased = crate::resolve::ScopeStorage::default();
@@ -203,17 +199,27 @@ mod tests {
         let a = PackagePath::of("/3/serde-1.0.0/src/de/mod.rs", "/3/serde-1.0.0/", bump);
         let b = PackagePath::of("/7/serde-1.0.0/src/de/mod.rs", "/7/serde-1.0.0/", bump);
         assert_eq!((a.as_str(), b.as_str()), ("src/de/mod.rs", "src/de/mod.rs"));
-        assert_eq!(a.in_package("/7/serde-1.0.0/").as_deref(), Some("/7/serde-1.0.0/src/de/mod.rs"));
+        assert_eq!(
+            a.in_package("/7/serde-1.0.0/").as_deref(),
+            Some("/7/serde-1.0.0/src/de/mod.rs")
+        );
     }
 
     #[test]
     fn a_file_above_its_package_keeps_leading_parents() {
         let erased = crate::resolve::ScopeStorage::default();
         let bump = &erased;
-        let p = PackagePath::of("/0/crates/zones/rpc/test-utils/auth.rs", "/0/crates/zones/node/", bump);
+        let p = PackagePath::of(
+            "/0/crates/zones/rpc/test-utils/auth.rs",
+            "/0/crates/zones/node/",
+            bump,
+        );
         assert_eq!(p.as_str(), "../rpc/test-utils/auth.rs");
         assert_eq!(PackagePath::new(p.as_str()), Ok(p));
-        assert_eq!(p.in_package("/0/crates/zones/node").as_deref(), Some("/0/crates/zones/rpc/test-utils/auth.rs"));
+        assert_eq!(
+            p.in_package("/0/crates/zones/node").as_deref(),
+            Some("/0/crates/zones/rpc/test-utils/auth.rs")
+        );
         // Climbing above the reader's root names no file.
         assert_eq!(p.in_package("/"), None);
         // Issue #1638: external included files under checkout tree `/0` round-trip cleanly.

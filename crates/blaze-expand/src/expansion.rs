@@ -1,8 +1,6 @@
 //! What one macro call makes: [`Expansion`], a portable value written as one record.
 
-
 use core::fmt;
-
 
 use alloc::vec::Vec as CapVec;
 
@@ -242,16 +240,16 @@ pub struct Reads {
 
 impl Clone for Reads {
     fn clone(&self) -> Self {
-        Reads {
-            list: <[_]>::to_vec(self.list()),
-            text: <[_]>::to_vec(&self.text),
-        }
+        Reads { list: <[_]>::to_vec(self.list()), text: <[_]>::to_vec(&self.text) }
     }
 }
 
 impl fmt::Debug for Reads {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Reads").field("list", &self.list()).field("text", &self.text.as_slice()).finish()
+        f.debug_struct("Reads")
+            .field("list", &self.list())
+            .field("text", &self.text.as_slice())
+            .finish()
     }
 }
 
@@ -269,7 +267,7 @@ impl Reads {
         check_table::<Read>(self.list.len(), 1, Table::Reads)?;
         check_table::<u8>(self.text.len(), subject.len(), Table::Reads)?;
         let range = text_range(self.text.len(), subject.len(), Table::Reads)?;
-        { 
+        {
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
             self.list.try_reserve(1).map_err(too_large)?;
             self.text.extend_from_slice(subject.as_bytes());
@@ -283,7 +281,7 @@ impl Reads {
         // Validate and reserve both columns before publishing any rows.
         check_table::<Read>(self.list.len(), other.list.len(), Table::Reads)?;
         check_table::<u8>(self.text.len(), other.text.len(), Table::Reads)?;
-        { 
+        {
             let too_large = |_| StreamError::TooLarge { table: Table::Reads };
             self.list.try_reserve(other.list.len()).map_err(too_large)?;
             self.text.try_reserve(other.text.len()).map_err(too_large)?;
@@ -342,7 +340,9 @@ impl ReadAnswer {
     /// What a read of the environment variable whose value is `value` records.
     pub(crate) fn of_env(value: Option<&str>) -> ReadAnswer {
         match value {
-            Some(value) => ReadAnswer::Digest(ContentId::of("blaze v2 expand env value 1", value.as_bytes())),
+            Some(value) => {
+                ReadAnswer::Digest(ContentId::of("blaze v2 expand env value 1", value.as_bytes()))
+            }
             None => ReadAnswer::Absent,
         }
     }
@@ -351,7 +351,9 @@ impl ReadAnswer {
     pub fn of_place(place: Place<'_>) -> ReadAnswer {
         match place {
             Place::Number(value) => ReadAnswer::Number(value),
-            Place::Text(value) => ReadAnswer::Digest(ContentId::of("blaze v2 expand place 1", value.as_bytes())),
+            Place::Text(value) => {
+                ReadAnswer::Digest(ContentId::of("blaze v2 expand place 1", value.as_bytes()))
+            }
         }
     }
 }
@@ -378,8 +380,16 @@ impl Reads {
     pub fn askable(&self) -> Result<(), (usize, ReadKind)> {
         for (read, it) in self.list().iter().enumerate() {
             match it.kind {
-                ReadKind::Env | ReadKind::Cfg | ReadKind::Line | ReadKind::Column | ReadKind::File | ReadKind::ModulePath | ReadKind::CrateFeature => {}
-                kind @ (ReadKind::IncludeStr | ReadKind::IncludeBytes | ReadKind::ProcMacro) => return Err((read, kind)),
+                ReadKind::Env
+                | ReadKind::Cfg
+                | ReadKind::Line
+                | ReadKind::Column
+                | ReadKind::File
+                | ReadKind::ModulePath
+                | ReadKind::CrateFeature => {}
+                kind @ (ReadKind::IncludeStr | ReadKind::IncludeBytes | ReadKind::ProcMacro) => {
+                    return Err((read, kind));
+                }
             }
         }
         Ok(())
@@ -456,7 +466,13 @@ pub enum Diagnostic {
     /// in definition order; the first of equals; `None` where the matcher kept no tracker),
     /// `token` the token it stopped at (`None` at the end of the input), `expected` what that
     /// rule wanted there, both as rustc words them; `at` where.
-    NoRuleMatched { rules: u32, closest: Option<u32>, token: Option<Text>, expected: Text, at: Option<TokenOrigin> },
+    NoRuleMatched {
+        rules: u32,
+        closest: Option<u32>,
+        token: Option<Text>,
+        expected: Text,
+        at: Option<TokenOrigin>,
+    },
     /// A rule matched and its transcription failed (a binding used at the wrong depth).
     Binding { message: Text, at: Option<TokenOrigin> },
     /// A rule left input unmatched.
@@ -488,7 +504,13 @@ impl Diagnostic {
     /// Whether the call failed: an expansion with an error has no tokens; a proc macro's
     /// warning, note or help sits beside its tokens.
     pub fn is_error(&self) -> bool {
-        !matches!(self, Diagnostic::ProcMacro { level: ProcLevel::Warning | ProcLevel::Note | ProcLevel::Help, .. })
+        !matches!(
+            self,
+            Diagnostic::ProcMacro {
+                level: ProcLevel::Warning | ProcLevel::Note | ProcLevel::Help,
+                ..
+            }
+        )
     }
 }
 
@@ -608,7 +630,11 @@ impl Expansion {
     /// chain's [`crate::local_hygiene`] keyed by `this`), or else the innermost
     /// [`Transparency::Transparent`] mark so edition-gated checks read the emitting macro's
     /// edition.
-    pub fn text_mark_of(&self, at: usize, this: ContentId) -> Option<crate::origin_column::TextMark> {
+    pub fn text_mark_of(
+        &self,
+        at: usize,
+        this: ContentId,
+    ) -> Option<crate::origin_column::TextMark> {
         self.tokens.tokens().get(at).and_then(|token| self.tokens.text_mark_of(token.ctx, this))
     }
 
@@ -794,7 +820,6 @@ mod hold_tests {
     /// `false`, so the `true` it recorded has moved).
     #[test]
     fn a_cfg_read_that_does_not_lex_is_unreadable_not_unaskable() {
-
         let held = |predicate: &str| {
             let mut reads = Reads::new();
             crate::ok(reads.push(ReadKind::Cfg, predicate, ReadAnswer::Bool(true)));

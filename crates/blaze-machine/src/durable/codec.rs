@@ -3,7 +3,9 @@
 use super::{DurableCodec, DurableError};
 
 /// Require the owned codec to reproduce the bytes before committing or using them.
-pub(super) fn decode_canonical<A: DurableCodec, const P: usize>(bytes: &[u8]) -> Result<A, DurableError> {
+pub(super) fn decode_canonical<A: DurableCodec, const P: usize>(
+    bytes: &[u8],
+) -> Result<A, DurableError> {
     let value = A::decode_durable(bytes)?;
     let mut buf = [0; P];
     let len = value.encode_durable(&mut buf)?;
@@ -122,7 +124,9 @@ impl<'a> CborReader<'a> {
 
     fn take_integer<const N: usize>(&mut self) -> Result<[u8; N], DurableError> {
         let start = self.pos;
-        self.take_slice(N)?.first_chunk::<N>().copied()
+        self.take_slice(N)?
+            .first_chunk::<N>()
+            .copied()
             .ok_or(DurableError::Cbor { at: start, why: "invalid integer length" })
     }
 
@@ -140,28 +144,40 @@ impl<'a> CborReader<'a> {
             24 => {
                 let v = u64::from(self.take_byte()?);
                 if v < 24 {
-                    return Err(DurableError::Cbor { at: start, why: "non-canonical 1-byte integer" });
+                    return Err(DurableError::Cbor {
+                        at: start,
+                        why: "non-canonical 1-byte integer",
+                    });
                 }
                 Ok(v)
             }
             25 => {
                 let v = u64::from(u16::from_be_bytes(self.take_integer()?));
                 if v <= u64::from(u8::MAX) {
-                    return Err(DurableError::Cbor { at: start, why: "non-canonical 2-byte integer" });
+                    return Err(DurableError::Cbor {
+                        at: start,
+                        why: "non-canonical 2-byte integer",
+                    });
                 }
                 Ok(v)
             }
             26 => {
                 let v = u64::from(u32::from_be_bytes(self.take_integer()?));
                 if v <= u64::from(u16::MAX) {
-                    return Err(DurableError::Cbor { at: start, why: "non-canonical 4-byte integer" });
+                    return Err(DurableError::Cbor {
+                        at: start,
+                        why: "non-canonical 4-byte integer",
+                    });
                 }
                 Ok(v)
             }
             27 => {
                 let v = u64::from_be_bytes(self.take_integer()?);
                 if v <= u64::from(u32::MAX) {
-                    return Err(DurableError::Cbor { at: start, why: "non-canonical 8-byte integer" });
+                    return Err(DurableError::Cbor {
+                        at: start,
+                        why: "non-canonical 8-byte integer",
+                    });
                 }
                 Ok(v)
             }

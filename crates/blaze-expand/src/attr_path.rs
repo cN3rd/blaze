@@ -91,7 +91,9 @@ impl<'s> Iterator for PathWords<'s> {
             let at = self.at;
             let first = self.first;
             self.first = false;
-            let colon = |at: usize| matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char: ':', .. }));
+            let colon = |at: usize| {
+                matches!(tokens.get(at).map(|t| t.kind), Some(TokenKind::Punct { char: ':', .. }))
+            };
             match tokens.get(at)?.kind {
                 TokenKind::Punct { char: ':', .. } if at + 1 < self.end && colon(at + 1) => {
                     self.at += 2;
@@ -100,11 +102,15 @@ impl<'s> Iterator for PathWords<'s> {
                     }
                     // A separator between segments is no word.
                 }
-                TokenKind::Punct { char: '$', .. } if first && at + 1 < self.end && stream.dollar_crate_len(at) == Some(2) => {
+                TokenKind::Punct { char: '$', .. }
+                    if first && at + 1 < self.end && stream.dollar_crate_len(at) == Some(2) =>
+                {
                     self.at += 2;
                     return Some(PathWord::CrateRoot);
                 }
-                TokenKind::Ident { raw: Raw::No, .. } if first && matches!(stream.text_at(at), "crate" | "$crate") => {
+                TokenKind::Ident { raw: Raw::No, .. }
+                    if first && matches!(stream.text_at(at), "crate" | "$crate") =>
+                {
                     self.at += 1;
                     return Some(PathWord::CrateRoot);
                 }
@@ -112,7 +118,10 @@ impl<'s> Iterator for PathWords<'s> {
                     self.at += 1;
                     return Some(PathWord::Name(stream.text_at(at)));
                 }
-                TokenKind::Punct { .. } | TokenKind::Literal { .. } | TokenKind::Open(_) | TokenKind::Close(_) => {
+                TokenKind::Punct { .. }
+                | TokenKind::Literal { .. }
+                | TokenKind::Open(_)
+                | TokenKind::Close(_) => {
                     self.at += 1;
                     return Some(PathWord::NotAPath);
                 }
@@ -131,7 +140,9 @@ pub fn same_path(a: &TokenStream, a_at: Range<usize>, b: &TokenStream, b_at: Ran
             (None, None) => return true,
             (Some(PathWord::NotAPath), _) | (_, Some(PathWord::NotAPath)) => return false,
             (Some(PathWord::Name(a)), Some(PathWord::Name(b))) => {
-                if !unicode_normalization::UnicodeNormalization::nfd(a).eq(unicode_normalization::UnicodeNormalization::nfd(b)) {
+                if !unicode_normalization::UnicodeNormalization::nfd(a)
+                    .eq(unicode_normalization::UnicodeNormalization::nfd(b))
+                {
                     return false;
                 }
             }

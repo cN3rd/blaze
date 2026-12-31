@@ -49,14 +49,16 @@ mod tests;
 pub(crate) mod text;
 pub mod words;
 
+use core::fmt::Write;
 use std::string::String;
 use std::vec::Vec;
-use core::fmt::Write;
 
 use crate::Severity;
-pub use crate::witness::{PatchEdit, PatchRef, WitnessChain, WitnessKind, WitnessStep, WitnessStepRef};
-use text::{Ink, Pen, Style};
+pub use crate::witness::{
+    PatchEdit, PatchRef, WitnessChain, WitnessKind, WitnessStep, WitnessStepRef,
+};
 pub use text::Output;
+use text::{Ink, Pen, Style};
 
 // Frame positions and display widths saturate at the u32 wire limit.
 fn frame_size(n: usize) -> u32 {
@@ -160,8 +162,13 @@ impl Caps {
     pub const ANSI: Caps = Caps { colour: Colour::Ansi16, ..Caps::FRAMES };
 
     /// Frames with curly, coloured underlines and links: kitty, Ghostty, WezTerm, iTerm2.
-    pub const RICH: Caps =
-        Caps { colour: Colour::True, curly: true, underline_colour: true, hyperlinks: true, ..Caps::FRAMES };
+    pub const RICH: Caps = Caps {
+        colour: Colour::True,
+        curly: true,
+        underline_colour: true,
+        hyperlinks: true,
+        ..Caps::FRAMES
+    };
 
     fn width(&self) -> u32 {
         u32::from(self.width.max(MIN_WIDTH))
@@ -183,12 +190,18 @@ pub enum Choice {
 /// their colour and links are drawn only by the terminals known to draw them (kitty, Ghostty,
 /// WezTerm, iTerm2, foot, VS Code's, Alacritty for the underlines) and never inside tmux or
 /// screen, which may not pass them on.
-pub fn detect<'v>(var: &dyn Fn(&str) -> Option<&'v str>, terminal: bool, width: Option<u16>, choice: Choice) -> Caps {
+pub fn detect<'v>(
+    var: &dyn Fn(&str) -> Option<&'v str>,
+    terminal: bool,
+    width: Option<u16>,
+    choice: Choice,
+) -> Caps {
     let set = |name: &str| var(name).is_some_and(|it| !it.is_empty());
     let term = var("TERM").unwrap_or("");
     let program = var("TERM_PROGRAM").unwrap_or("");
     let ci = crate::terminal::in_ci(var("CI"), var("TF_BUILD"));
-    let forced = !set("NO_COLOR") && var("CLICOLOR_FORCE").is_some_and(|it| !it.is_empty() && it != "0");
+    let forced =
+        !set("NO_COLOR") && var("CLICOLOR_FORCE").is_some_and(|it| !it.is_empty() && it != "0");
     let frames = match choice {
         Choice::Always => true,
         Choice::Never => terminal && term != "dumb" && !ci,
@@ -215,11 +228,14 @@ pub fn detect<'v>(var: &dyn Fn(&str) -> Option<&'v str>, terminal: bool, width: 
         || matches!(program, "ghostty" | "WezTerm" | "iTerm.app" | "vscode")
         || matches!(term, "xterm-ghostty" | "wezterm" | "foot" | "foot-extra");
     let underlines = colour != Colour::None && !muxed && (known || term == "alacritty");
-    let locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().find_map(|name| var(name).filter(|it| !it.is_empty()));
+    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|name| var(name).filter(|it| !it.is_empty()));
     let unicode = known
         || locale.is_some_and(|it| {
             let it = it.as_bytes();
-            it.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8")) || it.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
+            it.windows(5).any(|w| w.eq_ignore_ascii_case(b"utf-8"))
+                || it.windows(4).any(|w| w.eq_ignore_ascii_case(b"utf8"))
         });
     Caps {
         form: Form::Frames,
@@ -236,7 +252,9 @@ pub fn detect<'v>(var: &dyn Fn(&str) -> Option<&'v str>, terminal: bool, width: 
 /// `COLORFGBG` (`fg;bg` or `fg;default;bg`, set by rxvt, Konsole and a few others): a
 /// background colour of 0-6 or 8 is dark, any other number light, anything else unknown.
 pub fn background(colorfgbg: Option<&str>) -> Background {
-    let Some(last) = colorfgbg.and_then(|it| it.rsplit(';').next()) else { return Background::Unknown };
+    let Some(last) = colorfgbg.and_then(|it| it.rsplit(';').next()) else {
+        return Background::Unknown;
+    };
     match last.parse::<u8>() {
         Ok(0..=6 | 8) => Background::Dark,
         Ok(_) => Background::Light,
@@ -329,7 +347,10 @@ impl core::fmt::Display for FrameError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
             FrameError::NoSource { finding, file, sources } => {
-                write!(f, "blaze_report::frame: finding {finding} names file {file}, and {sources} were given")
+                write!(
+                    f,
+                    "blaze_report::frame: finding {finding} names file {file}, and {sources} were given"
+                )
             }
             FrameError::OutOfRange { finding, start, end, len } => write!(
                 f,
@@ -419,19 +440,19 @@ pub fn render_witness_into(out: &mut impl Output, steps: &[WitnessStepRef<'_>], 
         let last = index + 1 == steps.len();
         let mut first = true;
         text::styled_rows(line.as_str(), room, room, |row, cols| {
-                let branch = match (first, last, caps.unicode) {
-                    (true, false, true) => "  ├─ ",
-                    (true, true, true) => "  └─ ",
-                    (true, false, false) => "  +- ",
-                    (true, true, false) => "  `- ",
-                    (false, false, true) => "  │  ",
-                    (false, false, false) => "  |  ",
-                    (false, true, _) => "     ",
-                };
-                pen.put(Style::DIM, branch, 5);
-                pen.put(Style::PLAIN, row, frame_size(cols));
-                pen.end();
-                first = false;
+            let branch = match (first, last, caps.unicode) {
+                (true, false, true) => "  ├─ ",
+                (true, true, true) => "  └─ ",
+                (true, false, false) => "  +- ",
+                (true, true, false) => "  `- ",
+                (false, false, true) => "  │  ",
+                (false, false, false) => "  |  ",
+                (false, true, _) => "     ",
+            };
+            pen.put(Style::DIM, branch, 5);
+            pen.put(Style::PLAIN, row, frame_size(cols));
+            pen.end();
+            first = false;
         });
     }
 }
@@ -450,7 +471,11 @@ fn witness_line(pen: &mut Pen<'_>, step: &WitnessStepRef<'_>) {
 #[test]
 fn witness_frames_wrap_and_escape_untrusted_text() {
     let steps = [
-        WitnessStepRef { kind: WitnessKind::EffectCall, detail: "callee adds / {state}", at: Some("Foo::bar:42") },
+        WitnessStepRef {
+            kind: WitnessKind::EffectCall,
+            detail: "callee adds / {state}",
+            at: Some("Foo::bar:42"),
+        },
         WitnessStepRef { kind: WitnessKind::Counterexample, detail: "idx=0, len=0", at: None },
         WitnessStepRef { kind: WitnessKind::Note, detail: "bad\x1b[31m", at: Some("x\ny") },
     ];
@@ -467,7 +492,11 @@ fn witness_frames_wrap_and_escape_untrusted_text() {
         assert_eq!(text.contains('└'), caps.form == Form::Frames);
     }
     out.clear();
-    render_witness_into(&mut out, &steps, Caps { width: MIN_WIDTH, unicode: false, ..Caps::FRAMES });
+    render_witness_into(
+        &mut out,
+        &steps,
+        Caps { width: MIN_WIDTH, unicode: false, ..Caps::FRAMES },
+    );
     assert!(out.as_str().lines().count() > steps.len());
     assert!(out.as_str().lines().all(|row| row.len() <= usize::from(MIN_WIDTH)));
 }
@@ -476,7 +505,9 @@ fn render_checked(out: &mut dyn Output, input: &Input<'_>, caps: Caps) {
     // Source order: by file, then where the primary span starts, then as given.
     let mut order = Vec::with_capacity(input.findings.len().min(256));
     order.extend(input.findings.iter().enumerate());
-    order.sort_unstable_by_key(|&(at, finding)| (finding.file, finding.primary.start, finding.primary.end, at));
+    order.sort_unstable_by_key(|&(at, finding)| {
+        (finding.file, finding.primary.start, finding.primary.end, at)
+    });
     match caps.form {
         Form::Lines => {
             let mut file = None;
@@ -509,13 +540,23 @@ fn render_checked(out: &mut dyn Output, input: &Input<'_>, caps: Caps) {
 fn check(input: &Input<'_>) -> Result<(), FrameError> {
     for (at, finding) in input.findings.iter().enumerate() {
         let Some(source) = input.sources.get(index_of(finding.file)) else {
-            return Err(FrameError::NoSource { finding: at, file: finding.file, sources: input.sources.len() });
+            return Err(FrameError::NoSource {
+                finding: at,
+                file: finding.file,
+                sources: input.sources.len(),
+            });
         };
         let len = source.text.len();
         let ranges = core::iter::once((finding.primary.start, finding.primary.end))
             .chain(finding.secondary.iter().map(|it| (it.start, it.end)))
             .chain(finding.fix.iter().map(|it| (it.start, it.end)))
-            .chain(finding.fix.iter().zip(finding.fix.iter().skip(1)).map(|(prev, next)| (prev.end, next.start)))
+            .chain(
+                finding
+                    .fix
+                    .iter()
+                    .zip(finding.fix.iter().skip(1))
+                    .map(|(prev, next)| (prev.end, next.start)),
+            )
             .chain(finding.item.map(|it| (it, it)));
         for (start, end) in ranges {
             if start > end || index_of(end) > len {
@@ -549,7 +590,9 @@ impl Position {
             }
             let len = index_of(first.leading_ones());
             self.at += if (2..=4).contains(&len)
-                && text.get(self.at..self.at + len).is_some_and(|bytes| core::str::from_utf8(bytes).is_ok())
+                && text
+                    .get(self.at..self.at + len)
+                    .is_some_and(|bytes| core::str::from_utf8(bytes).is_ok())
             {
                 len
             } else {
@@ -567,13 +610,23 @@ pub(crate) fn line_col(text: &[u8], byte: u32) -> (u32, u32) {
 }
 
 /// `path:line:col: level[rule]: message`, every control a stand-in.
-fn lines_into(out: &mut dyn Output, input: &Input<'_>, finding: &Finding<'_>, position: &mut Position) {
+fn lines_into(
+    out: &mut dyn Output,
+    input: &Input<'_>,
+    finding: &Finding<'_>,
+    position: &mut Position,
+) {
     let Some(source) = input.sources.get(index_of(finding.file)) else { return };
     let (line, col) = position.advance(source.text, finding.primary.start);
     let line = line.saturating_add(source.first_line);
     let mut pen = Pen::new(out, Caps::LINES);
     pen.safe(Style::PLAIN, source.shown);
-    pen.out.write_str(":").unwrap();  write!(pen.out, "{}", line).unwrap();  pen.out.write_str(":").unwrap();  write!(pen.out, "{}", col).unwrap();  pen.out.write_str(": ").unwrap();  pen.out.write_str(finding.severity.label()).unwrap();
+    pen.out.write_str(":").unwrap();
+    write!(pen.out, "{}", line).unwrap();
+    pen.out.write_str(":").unwrap();
+    write!(pen.out, "{}", col).unwrap();
+    pen.out.write_str(": ").unwrap();
+    pen.out.write_str(finding.severity.label()).unwrap();
     if !finding.rule.is_empty() {
         pen.out.write_str("[").unwrap();
         pen.safe(Style::PLAIN, finding.rule);
@@ -674,14 +727,18 @@ pub fn closing_into(out: &mut dyn Output, closing: &Closing<'_>, caps: Caps) {
         fits = part(&mut pen, digits(count) + 1 + frame_size(word.len()), &|pen| {
             let style = Style { bold: true, ..Style { fg: ink.colour(), ..Style::PLAIN } };
             pen.style(style);
-            write!(pen.out, "{}", count).unwrap();  pen.out.write_str(" ").unwrap();  pen.out.write_str(word).unwrap();
+            write!(pen.out, "{}", count).unwrap();
+            pen.out.write_str(" ").unwrap();
+            pen.out.write_str(word).unwrap();
             pen.cols += digits(count) + 1 + frame_size(word.len());
         });
     }
     // A stage missing: never `ok`, and each list said (the first word `incomplete`).
     let joined = |items: &[&str]| {
         items.iter().enumerate().fold(0u32, |cols, (i, item)| {
-            cols.saturating_add(if i == 0 { 0 } else { 2 }).saturating_add(text::safe_width(item, caps.unicode)).min(width)
+            cols.saturating_add(if i == 0 { 0 } else { 2 })
+                .saturating_add(text::safe_width(item, caps.unicode))
+                .min(width)
         })
     };
     let list = |pen: &mut Pen<'_>, lead: &str, items: &[&str]| {
@@ -693,17 +750,30 @@ pub fn closing_into(out: &mut dyn Output, closing: &Closing<'_>, caps: Caps) {
             pen.safe(Style::DIM, item);
         }
     };
-    let clean = counts.failures == 0 && counts.errors == 0 && counts.warnings == 0 && counts.notes == 0;
+    let clean =
+        counts.failures == 0 && counts.errors == 0 && counts.warnings == 0 && counts.notes == 0;
     match closing.coverage {
         Some(coverage) => {
             // What was NOT checked comes first: a narrow line drops the tail, and the tail must
             // never be the stages a reader would take as passed.
             if clean {
-                part(&mut pen, 10, &|pen| pen.put(Style { bold: true, ..Style { fg: Ink::Warning.colour(), ..Style::PLAIN } }, "incomplete", 10));
+                part(&mut pen, 10, &|pen| {
+                    pen.put(
+                        Style { bold: true, ..Style { fg: Ink::Warning.colour(), ..Style::PLAIN } },
+                        "incomplete",
+                        10,
+                    )
+                });
             }
-            fits = fits && part(&mut pen, 13 + joined(coverage.not), &|pen| list(pen, "NOT checked: ", coverage.not));
+            fits = fits
+                && part(&mut pen, 13 + joined(coverage.not), &|pen| {
+                    list(pen, "NOT checked: ", coverage.not)
+                });
             if clean && !coverage.ran.is_empty() {
-                fits = fits && part(&mut pen, 14 + joined(coverage.ran), &|pen| list(pen, "no errors in: ", coverage.ran));
+                fits = fits
+                    && part(&mut pen, 14 + joined(coverage.ran), &|pen| {
+                        list(pen, "no errors in: ", coverage.ran)
+                    });
             }
         }
         None if clean => {
@@ -713,7 +783,8 @@ pub fn closing_into(out: &mut dyn Output, closing: &Closing<'_>, caps: Caps) {
     }
     // A fix is claimed only where this command can apply it.
     if counts.fixable > 0 && closing.fixes == Fixes::Command && fits {
-        let with = text::safe_width(closing.fix_with, caps.unicode).min(width) + u32::from(!closing.fix_with.is_empty());
+        let with = text::safe_width(closing.fix_with, caps.unicode).min(width)
+            + u32::from(!closing.fix_with.is_empty());
         fits = part(&mut pen, digits(counts.fixable) + 27 + with, &|pen| {
             pen.style(Style::DIM);
             write!(pen.out, "{}", counts.fixable).unwrap();
@@ -729,18 +800,23 @@ pub fn closing_into(out: &mut dyn Output, closing: &Closing<'_>, caps: Caps) {
     fits = fits
         && part(&mut pen, digits(closing.checked) + frame_size(files.len()), &|pen| {
             pen.style(Style::DIM);
-            write!(pen.out, "{}", closing.checked).unwrap();  pen.out.write_str(files).unwrap();
+            write!(pen.out, "{}", closing.checked).unwrap();
+            pen.out.write_str(files).unwrap();
             pen.cols += digits(closing.checked) + frame_size(files.len());
         });
     let time = duration(closing.nanos);
     let time = time.as_str();
-    fits = fits && part(&mut pen, frame_size(time.len()), &|pen| pen.put(Style::DIM, time, frame_size(time.len())));
+    fits = fits
+        && part(&mut pen, frame_size(time.len()), &|pen| {
+            pen.put(Style::DIM, time, frame_size(time.len()))
+        });
     if let Some(changed) = closing.changed.filter(|_| fits) {
         match changed {
             0 => part(&mut pen, 15, &|pen| pen.put(Style::DIM, "nothing changed", 15)),
             n => part(&mut pen, digits(n) + 8, &|pen| {
                 pen.style(Style::DIM);
-                write!(pen.out, "{}", n).unwrap();  pen.out.write_str(" rebuilt").unwrap();
+                write!(pen.out, "{}", n).unwrap();
+                pen.out.write_str(" rebuilt").unwrap();
                 pen.cols += digits(n) + 8;
             }),
         };
@@ -811,7 +887,13 @@ pub fn message(out: &mut String, severity: Severity, headline: &str, details: &[
 }
 
 /// [`message`] for a caller-supplied text sink.
-pub(crate) fn message_into(out: &mut dyn Output, severity: Severity, headline: &str, details: &[&str], caps: Caps) {
+pub(crate) fn message_into(
+    out: &mut dyn Output,
+    severity: Severity,
+    headline: &str,
+    details: &[&str],
+    caps: Caps,
+) {
     let caps = if caps.form == Form::Lines { Caps::LINES } else { caps };
     let mut pen = Pen::new(out, caps);
     command_label(&mut pen, severity.label(), ink(severity), Style::BOLD);
@@ -843,12 +925,24 @@ pub enum HelpError {
 /// 1 - fn add(a: u32, b: u32) -> u32 { a + c }
 /// 1 + fn add(a: u32, b: u32) -> u32 { a + b }
 /// ```
-pub fn help(out: &mut String, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps) -> Result<(), HelpError> {
+pub fn help(
+    out: &mut String,
+    words: &str,
+    text: &[u8],
+    fix: Option<Edit<'_>>,
+    caps: Caps,
+) -> Result<(), HelpError> {
     help_into(out, words, text, fix, caps)
 }
 
 /// [`help`] for a caller-supplied text sink.
-pub(crate) fn help_into(out: &mut dyn Output, words: &str, text: &[u8], fix: Option<Edit<'_>>, caps: Caps) -> Result<(), HelpError> {
+pub(crate) fn help_into(
+    out: &mut dyn Output,
+    words: &str,
+    text: &[u8],
+    fix: Option<Edit<'_>>,
+    caps: Caps,
+) -> Result<(), HelpError> {
     let caps = if caps.form == Form::Lines { Caps::LINES } else { caps };
     // The lines first, so nothing is drawn for a fix that does not fit.
     let mut lines = None;
@@ -860,7 +954,12 @@ pub(crate) fn help_into(out: &mut dyn Output, words: &str, text: &[u8], fix: Opt
         }
         let prefix = text.get(..s).ok_or(bad)?;
         let first = prefix.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
-        let last = text.get(x..).ok_or(bad)?.iter().position(|&b| b == b'\n').map_or(text.len(), |i| x + i);
+        let last = text
+            .get(x..)
+            .ok_or(bad)?
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(text.len(), |i| x + i);
         // A CR is part of the line ending only when immediately followed by LF.
         let last = if last < text.len() && last > first && text.get(last - 1) == Some(&b'\r') {
             last - 1
@@ -912,7 +1011,8 @@ fn duration(nanos: u64) -> String {
     let mut buf = String::new();
     write!(buf, "{}", whole).unwrap();
     if whole < 10 {
-        buf.write_str(".").unwrap();  write!(buf, "{}", tenths % 10).unwrap();
+        buf.write_str(".").unwrap();
+        write!(buf, "{}", tenths % 10).unwrap();
     }
     buf.write_str(unit).unwrap();
     buf
@@ -1050,7 +1150,9 @@ pub const fn lint_fix_box(rule: &str) -> Option<FixBox<'static>> {
     ];
     match rule.as_bytes() {
         b"shared-lock" => Some(FixBox { title: "fix", options: &SHARED_LOCK_OPTIONS }),
-        b"prefer-expect-over-allow" => Some(FixBox { title: "fix", options: &PREFER_EXPECT_OPTIONS }),
+        b"prefer-expect-over-allow" => {
+            Some(FixBox { title: "fix", options: &PREFER_EXPECT_OPTIONS })
+        }
         b"collect-then-iter" => Some(FixBox { title: "fix", options: &COLLECT_THEN_ITER_OPTIONS }),
         b"alloc-in-loop" => Some(FixBox { title: "fix", options: &ALLOC_IN_LOOP_OPTIONS }),
         b"chained-str-match" => Some(FixBox { title: "fix", options: &CHAINED_STR_MATCH_OPTIONS }),

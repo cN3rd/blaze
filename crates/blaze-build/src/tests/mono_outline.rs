@@ -14,15 +14,14 @@
 //!    explicitly dropping `T` mid-region are NOT unsoundly outlined.
 
 use blaze_typeck::{
-    BinOp, Expr, ExprId, IntTy, ItemKey, List, Mutbl, PNode, PortableTys,
-    Stmt, UintTy,
+    BinOp, Expr, ExprId, IntTy, ItemKey, List, Mutbl, PNode, PortableTys, Stmt, UintTy,
 };
 #[cfg(target_arch = "aarch64")]
 use blaze_typeck::{FieldInit, Name, PTy, StructBase};
 
 use super::{
-    BodyBuf, Built, I32, MAIN, test_adts, TestWorld, UNIT, build_instance,
-    direct_lir::compare_outline, emits, g_lit, g_world,
+    BodyBuf, Built, I32, MAIN, TestWorld, UNIT, build_instance, direct_lir::compare_outline, emits,
+    g_lit, g_world, test_adts,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{DROP_IN_PLACE, DROPPED, G_DROP, Subst, host_g_drop, run_native_with};
@@ -76,7 +75,9 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
                 operands.block();
             }
             Some(operands.values().0)
-        }) else { panic!("direct call to the expected callee") };
+        }) else {
+            panic!("direct call to the expected callee")
+        };
         assert_eq!(args.len(), 2);
         let Ok(index) = u32::try_from(location) else { panic!("fixture index") };
         assert_eq!(args[1], index);
@@ -85,14 +86,16 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
     let mut w = TestWorld::new();
     w.generic_func(PROCESS_FN.0, "tracked_len", 1, &[I32], I32);
     w.func(EXTRACT_FN.0, "tracked_leaf", &[I32], I32);
-    { 
+    {
         w.tracked.push(PROCESS_FN);
         w.tracked.push(EXTRACT_FN);
     }
 
     let mut b = BodyBuf::new();
     let base = b.bind("base");
-    {  b.params.push(base); }
+    {
+        b.params.push(base);
+    }
     let mut tail = b.local(base);
     for step in 1..=8 {
         let step = b.int(step, None);
@@ -124,8 +127,7 @@ fn tracked_generic_outline_forwards_the_inherited_location() {
         Ok(caps) => caps,
         Err(err) => panic!("outline capabilities: {err:?}"),
     };
-    assert_eq!(caps,
-        crate::UsingCapQuery::Known(crate::UsingCapList::CALLER_LOCATION));
+    assert_eq!(caps, crate::UsingCapQuery::Known(crate::UsingCapList::CALLER_LOCATION));
     assert_forwarded(&thunk, crate::MONO_OUTLINE_ITEM);
 
     let helper = compare_outline(&view, &checked, &sig, instance, &mut ground, &adts);
@@ -211,7 +213,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     w.func(WRAP_A_DROP.0, "wrap_a_drop", &[ref_mut_a], UNIT);
     w.func(WRAP_B_DROP.0, "wrap_b_drop", &[ref_mut_b], UNIT);
     w.func(WRAP_C_DROP.0, "wrap_c_drop", &[ref_mut_c], UNIT);
-    { 
+    {
         w.drops.push((WRAP_A, WRAP_A_DROP));
         w.drops.push((WRAP_B, WRAP_B_DROP));
         w.drops.push((WRAP_C, WRAP_C_DROP));
@@ -229,7 +231,7 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     let mut b = BodyBuf::new();
     let p_pat = b.bind("p");
     let base_pat = b.bind("base");
-    { 
+    {
         b.params.push(p_pat);
         b.params.push(base_pat);
     }
@@ -372,7 +374,11 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
     assert_eq!(target.region_key, region.key);
 
     let shared_mono = compare_outline(
-        &b.view(PROCESS_FN, proc_root), &checked, &proc_sig, shared_inst, &mut ground,
+        &b.view(PROCESS_FN, proc_root),
+        &checked,
+        &proc_sig,
+        shared_inst,
+        &mut ground,
         &test_adts(&w, &b),
     );
     emits(&shared_mono, &[]);
@@ -444,7 +450,13 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
                 Err(err) => panic!("unexpected error: {err:?}"),
             };
             let mut subst = Subst { args: &[ty], ground: &mut ground };
-            let built = match crate::build_drop_glue(&gb.view(DROP_IN_PLACE, groot), &g_checked, &dsig, &mut subst, &test_adts(&w, &gb)) {
+            let built = match crate::build_drop_glue(
+                &gb.view(DROP_IN_PLACE, groot),
+                &g_checked,
+                &dsig,
+                &mut subst,
+                &test_adts(&w, &gb),
+            ) {
                 Ok(value) => value,
                 Err(err) => panic!("unexpected error: {err:?}"),
             };
@@ -490,7 +502,11 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
                 (MAIN, None, &main_built),
             ],
         );
-        assert_eq!((ret as i32), 204, "outlined generic execution must return exact sum 47 + 68 + 89 = 204");
+        assert_eq!(
+            (ret as i32),
+            204,
+            "outlined generic execution must return exact sum 47 + 68 + 89 = 204"
+        );
         let drops = DROPPED.with(|d| d.borrow().clone());
         assert_eq!(
             drops.as_slice(),
@@ -506,13 +522,19 @@ fn as_ref_style_generic_outlines_1x_across_three_types_with_exact_drop_order() {
 fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     let mut w = TestWorld::new();
     w.func(PANIC_COLD_FN.0, "panic_oob", &[I32, I32], PNode::Never);
-    w.generic_func(COLD_CHECK_FN.0, "checked_get", 1, &[PNode::Param(0), I32, I32], PNode::Param(0));
+    w.generic_func(
+        COLD_CHECK_FN.0,
+        "checked_get",
+        1,
+        &[PNode::Param(0), I32, I32],
+        PNode::Param(0),
+    );
 
     let mut b = BodyBuf::new();
     let x_pat = b.bind("x");
     let idx_pat = b.bind("idx");
     let len_pat = b.bind("len");
-    { 
+    {
         b.params.push(x_pat);
         b.params.push(idx_pat);
         b.params.push(len_pat);
@@ -597,7 +619,11 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
 
     // Build the ONE shared cold helper with empty substs.
     let cold_helper = compare_outline(
-        &b.view(COLD_CHECK_FN, root), &checked, &sig, shared_inst, &mut ground,
+        &b.view(COLD_CHECK_FN, root),
+        &checked,
+        &sig,
+        shared_inst,
+        &mut ground,
         &test_adts(&w, &b),
     );
     let lir = cold_helper.func.view();
@@ -605,7 +631,14 @@ fn cold_concrete_panic_suffix_outlines_1x_across_three_types() {
     emits(&cold_helper, &[]);
 
     // Hot path executes without touching cold path and returns `x = 77`.
-    let res = super::one(&b1, &[blaze_lir::eval::Val::Int(77), blaze_lir::eval::Val::Int(2), blaze_lir::eval::Val::Int(10)]);
+    let res = super::one(
+        &b1,
+        &[
+            blaze_lir::eval::Val::Int(77),
+            blaze_lir::eval::Val::Int(2),
+            blaze_lir::eval::Val::Int(10),
+        ],
+    );
     assert_eq!((res as i32), 77);
 }
 
@@ -630,7 +663,7 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
     {
         let mut b = BodyBuf::new();
         let x = b.bind("x");
-        { 
+        {
             b.params.push(x);
         }
         let xl = b.local(x);
@@ -654,7 +687,7 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let mut b = BodyBuf::new();
         let p = b.bind("p");
         let n = b.bind("n");
-        { 
+        {
             b.params.push(p);
             b.params.push(n);
         }
@@ -686,7 +719,7 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let mut b = BodyBuf::new();
         let p = b.bind("p");
         let n = b.bind("n");
-        { 
+        {
             b.params.push(p);
             b.params.push(n);
         }
@@ -694,7 +727,8 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
         let a = b.bind("a");
         let nl1 = b.local(n);
         let k1 = b.int(1, None);
-        let s0 = Stmt::Let { pat: a, ty: None, init: Some(b.bin(BinOp::Add, nl1, k1)), else_: None };
+        let s0 =
+            Stmt::Let { pat: a, ty: None, init: Some(b.bin(BinOp::Add, nl1, k1)), else_: None };
 
         // Mid-region drop of generic `p: T`:
         let pl = b.local(p);
@@ -716,6 +750,9 @@ fn negative_soundness_rejects_generic_use_type_id_and_mid_region_drop() {
             Ok(value) => value,
             Err(err) => panic!("plan monomorphic outlines: {err:?}"),
         };
-        assert_eq!(plan.stats.outlined_regions, 0, "mid-region drop of generic T must never be outlined");
+        assert_eq!(
+            plan.stats.outlined_regions, 0,
+            "mid-region drop of generic T must never be outlined"
+        );
     }
 }

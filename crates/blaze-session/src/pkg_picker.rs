@@ -13,7 +13,9 @@
 
 use core::fmt::Write as _;
 
-use blaze_fetch::pkg_index::{PkgMatch, search_with_overlay, write_completion_description, write_stars};
+use blaze_fetch::pkg_index::{
+    PkgMatch, search_with_overlay, write_completion_description, write_stars,
+};
 use std::io::Write as _;
 
 use crate::CliError;
@@ -69,17 +71,16 @@ where
     let count = search_with_overlay(overlay, query, &mut matches);
 
     if count == 0 {
-        return Err(picker_err(
-            format_args!(
-                "no package matches `~{query}` in the Blaze package index.\n\
+        return Err(picker_err(format_args!(
+            "no package matches `~{query}` in the Blaze package index.\n\
                  Pass an explicit reproducible target instead, e.g.:\n  \
                  blaze run github:<owner>/<repo>"
-            )
-        ));
+        )));
     }
 
     let found = matches.get(..count).unwrap_or(&[]);
-    let format_error = |why: core::fmt::Error| picker_err(format_args!("formatting package choices: {why}"));
+    let format_error =
+        |why: core::fmt::Error| picker_err(format_args!("formatting package choices: {why}"));
 
     // Non-TTY: NEVER guess silently (Rule 3). Print copy-paste-ready explicit commands.
     if !is_tty {
@@ -107,22 +108,24 @@ where
         if show_alias {
             writeln!(
                 err,
-                    "  {}) {}  {}  {} ({})",
-                    idx + 1,
-                    m.entry.target,
-                    stars_buf.as_str(),
-                    m.entry.summary,
-                    m.entry.alias
-            ).map_err(CliError::Out)?;
+                "  {}) {}  {}  {} ({})",
+                idx + 1,
+                m.entry.target,
+                stars_buf.as_str(),
+                m.entry.summary,
+                m.entry.alias
+            )
+            .map_err(CliError::Out)?;
         } else {
             writeln!(
                 err,
-                    "  {}) {}  {}  {}",
-                    idx + 1,
-                    m.entry.target,
-                    stars_buf.as_str(),
-                    m.entry.summary
-            ).map_err(CliError::Out)?;
+                "  {}) {}  {}  {}",
+                idx + 1,
+                m.entry.target,
+                stars_buf.as_str(),
+                m.entry.summary
+            )
+            .map_err(CliError::Out)?;
         }
     }
 
@@ -131,16 +134,12 @@ where
 
     let raw_choice = read_line()?;
     let Some(line) = raw_choice else {
-        return Err(picker_err(
-            format_args!("cancelled package selection for `~{query}`")
-        ));
+        return Err(picker_err(format_args!("cancelled package selection for `~{query}`")));
     };
 
     let trimmed = line.as_str().trim();
     if trimmed.eq_ignore_ascii_case("q") || trimmed.eq_ignore_ascii_case("quit") {
-        return Err(picker_err(
-            format_args!("cancelled package selection for `~{query}`")
-        ));
+        return Err(picker_err(format_args!("cancelled package selection for `~{query}`")));
     }
 
     let chosen_idx = if trimmed.is_empty() {
@@ -149,19 +148,15 @@ where
         match trimmed.parse::<usize>() {
             Ok(n) if (1..=count).contains(&n) => n - 1,
             Ok(_) | Err(_) => {
-                return Err(picker_err(
-                    format_args!(
-                        "invalid selection `{trimmed}` for `~{query}` (expected 1-{count}, Enter for 1, or q)"
-                    )
-                ));
+                return Err(picker_err(format_args!(
+                    "invalid selection `{trimmed}` for `~{query}` (expected 1-{count}, Enter for 1, or q)"
+                )));
             }
         }
     };
 
     let Some(chosen) = found.get(chosen_idx) else {
-        return Err(picker_err(
-            format_args!("selection out of bounds for `~{query}`")
-        ));
+        return Err(picker_err(format_args!("selection out of bounds for `~{query}`")));
     };
 
     let target = chosen.entry.target;
@@ -178,9 +173,9 @@ fn read_stdin_selection() -> Result<Option<String>, CliError> {
     let mut buf = [0u8; MAX_PROMPT_INPUT_BYTES];
     let mut total = 0usize;
     loop {
-        let available = locked
-            .fill_buf()
-            .map_err(|err| picker_err(format_args!("failed reading selection from stdin: {err}")))?;
+        let available = locked.fill_buf().map_err(|err| {
+            picker_err(format_args!("failed reading selection from stdin: {err}"))
+        })?;
         if available.is_empty() {
             if total == 0 {
                 return Ok(None);
@@ -206,7 +201,9 @@ fn read_stdin_selection() -> Result<Option<String>, CliError> {
             break;
         }
     }
-    let bytes = buf.get(..total).ok_or_else(|| picker_err(format_args!("selection exceeds the input buffer")))?;
+    let bytes = buf
+        .get(..total)
+        .ok_or_else(|| picker_err(format_args!("selection exceeds the input buffer")))?;
     let text = core::str::from_utf8(bytes)
         .map_err(|why| picker_err(format_args!("selection on stdin is not valid UTF-8: {why}")))?;
     Ok(Some(text.to_owned()))
@@ -234,9 +231,9 @@ mod tests {
 
         let mut err = std::vec::Vec::new();
 
-        let res = match resolve_tilde_query_with(
-            None, &mut err, false, "~/foo", || panic!("stdin reader must not be called for ~/foo")
-        ) {
+        let res = match resolve_tilde_query_with(None, &mut err, false, "~/foo", || {
+            panic!("stdin reader must not be called for ~/foo")
+        }) {
             Ok(v) => v,
             Err(e) => panic!("home path passes through: {e}"),
         };
@@ -247,9 +244,9 @@ mod tests {
     fn non_tty_refuses_loudly_with_copy_paste_commands() {
         let mut err = std::vec::Vec::new();
 
-        let msg = match resolve_tilde_query_with(
-            None, &mut err, false, "~rg", || panic!("non-TTY must never read stdin")
-        ) {
+        let msg = match resolve_tilde_query_with(None, &mut err, false, "~rg", || {
+            panic!("non-TTY must never read stdin")
+        }) {
             Err(CliError::PackagePicker(s)) => format!("{}", s.as_str()),
             Err(other) => panic!("expected picker refusal error, got {other}"),
             Ok(v) => panic!("non-TTY must refuse ~rg loudly, got Ok({v:?})"),
@@ -265,13 +262,12 @@ mod tests {
 
     #[test]
     fn tty_picker_selects_enter_explicit_number_and_handles_quit() {
-
         // 1. Pressing Enter selects #1 (`github:BurntSushi/ripgrep`).
         let mut err = std::vec::Vec::new();
 
-        let picked = match resolve_tilde_query_with(
-            None, &mut err, true, "~ripg", || Ok(Some(String::new()))
-        ) {
+        let picked = match resolve_tilde_query_with(None, &mut err, true, "~ripg", || {
+            Ok(Some(String::new()))
+        }) {
             Ok(v) => v,
             Err(e) => panic!("TTY enter selection failed: {e}"),
         };
@@ -289,9 +285,9 @@ mod tests {
 
         // 2. Selecting explicit index "2" for `~sharkdp/` picks #2 (`github:sharkdp/fd`).
         let mut err2 = std::vec::Vec::new();
-        let picked2 = match resolve_tilde_query_with(
-            None, &mut err2, true, "~sharkdp/", || Ok(Some("2".to_owned()))
-        ) {
+        let picked2 = match resolve_tilde_query_with(None, &mut err2, true, "~sharkdp/", || {
+            Ok(Some("2".to_owned()))
+        }) {
             Ok(v) => v,
             Err(e) => panic!("TTY #2 selection failed: {e}"),
         };
@@ -299,9 +295,9 @@ mod tests {
 
         // 3. Typing "q" cancels cleanly.
         let mut err3 = std::vec::Vec::new();
-        let cancelled_msg = match resolve_tilde_query_with(
-            None, &mut err3, true, "~rg", || Ok(Some("q".to_owned()))
-        ) {
+        let cancelled_msg = match resolve_tilde_query_with(None, &mut err3, true, "~rg", || {
+            Ok(Some("q".to_owned()))
+        }) {
             Err(CliError::PackagePicker(s)) => format!("{}", s.as_str()),
             Err(other) => panic!("expected cancelled error, got {other}"),
             Ok(v) => panic!("q must cancel, got Ok({v:?})"),
@@ -314,11 +310,18 @@ mod tests {
         let mut err = std::vec::Vec::new();
 
         let encoded = encode_pkg_index(&[PkgEntry::new(
-            "customtool", "github:acme/customtool", 9_100, "live cdn cli",
+            "customtool",
+            "github:acme/customtool",
+            9_100,
+            "live cdn cli",
         )])
         .expect("encode BZIX01");
         let picked = match resolve_tilde_query_with(
-            Some(encoded.as_slice()), &mut err, true, "~customtool", || Ok(Some("1".to_owned()))
+            Some(encoded.as_slice()),
+            &mut err,
+            true,
+            "~customtool",
+            || Ok(Some("1".to_owned())),
         ) {
             Ok(v) => v,
             Err(e) => panic!("overlay picker match failed: {e}"),

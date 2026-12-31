@@ -1,7 +1,6 @@
 //! One held body per module and one fresh reader per body. Scale both dimensions
 //! together so a file walk or workspace hash per stretch grows quadratically.
 
-
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};
@@ -13,7 +12,9 @@ use std::sync::{Barrier, OnceLock};
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ladder::front2::body::CrateBodyScopes;
-use blaze_ladder::front2::buckets::{ImplShelf, ImplShelfOpts, TableSet, impl_tables_out, write_impl_tables};
+use blaze_ladder::front2::buckets::{
+    ImplShelf, ImplShelfOpts, TableSet, impl_tables_out, write_impl_tables,
+};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
 
 use blaze_scope::body_scope::{body_scope_key, body_scope_key_from_parts};
@@ -86,7 +87,10 @@ fn check_group_reuse(n: usize) {
     let mut root = String::from("#![no_core]\npub trait T {} pub struct S; impl T for S {}\n");
     for i in 0..n {
         root.push_str(&format!("mod m{i:02};\n"));
-        files.insert(format!("/0/src/m{i:02}.rs"), format!("pub fn f() {{ struct Local{i:02}; let _ = Local{i:02}; }}\n"));
+        files.insert(
+            format!("/0/src/m{i:02}.rs"),
+            format!("pub fn f() {{ struct Local{i:02}; let _ = Local{i:02}; }}\n"),
+        );
     }
     let input = CrateInput {
         name: "demo",
@@ -94,7 +98,11 @@ fn check_group_reuse(n: usize) {
         root: "/0/src/lib.rs",
         shown_from: "/0/",
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         features: &[],
         deps: &[],
         cfg: &[],
@@ -103,13 +111,20 @@ fn check_group_reuse(n: usize) {
     files.insert(input.root.into(), root);
     let modules = Modules(&files);
     let storage = ScopeStorage::default();
-    let names = must_ok(resolve_crates(&[input], Sysroot::default(), &modules, &modules, &storage), "resolve");
+    let names = must_ok(
+        resolve_crates(&[input], Sysroot::default(), &modules, &modules, &storage),
+        "resolve",
+    );
     let krate = names.krate(0);
     let bytes = must_ok(held_bodies_record::write(krate), "held bodies");
-    let held = HeldBodiesRecord::open(must_ok(VerifiedHeldBodies::check(aligned(&bytes, &storage)), "verify held bodies"));
+    let held = HeldBodiesRecord::open(must_ok(
+        VerifiedHeldBodies::check(aligned(&bytes, &storage)),
+        "verify held bodies",
+    ));
     assert_eq!(held.len(), n);
     assert_eq!(krate.files.len(), n + 1);
-    let expected: BTreeMap<_, _> = krate.bodies.iter().map(|h| (h.src.key, body_scope_key(input.key, h))).collect();
+    let expected: BTreeMap<_, _> =
+        krate.bodies.iter().map(|h| (h.src.key, body_scope_key(input.key, h))).collect();
 
     let names_bytes = must_ok(names_record::encode(krate), "names");
     let items_bytes = must_ok(items_record::encode_for(krate, false), "items");
@@ -131,12 +146,15 @@ fn check_group_reuse(n: usize) {
     let snapshot = OnceLock::new();
     let keys = [input.key];
     for body in held.iter() {
-        let files = must_ok(scopes.files(&files_storage, reads.len(), input.edition, input.shown_from, |index| {
-            let i = must_ok(usize::try_from(index), "file index");
-            reads[i] += 1;
-            let file = krate.files[i];
-            Ok((file.path, file.text))
-        }), "group files");
+        let files = must_ok(
+            scopes.files(&files_storage, reads.len(), input.edition, input.shown_from, |index| {
+                let i = must_ok(usize::try_from(index), "file index");
+                reads[i] += 1;
+                let file = krate.files[i];
+                Ok((file.path, file.text))
+            }),
+            "group files",
+        );
         let HeldBodySource::File(index) = body.source else { panic!("expected a file body") };
         let source = files[must_ok(usize::try_from(index), "file index")];
         let text = must_some(body.slice_text(source.text), "held text");
@@ -174,10 +192,13 @@ fn scope_files_survive_worker_handoff_and_cache_read_errors() {
         let path = String::from("/0/src/lib.rs");
         let text = String::from("fn f() {}");
         start.wait();
-        let files = must_ok(scopes.files(&storage, 1, Edition::E2021, "/0/", |_| {
-            reads.fetch_add(1, Ordering::Relaxed);
-            Ok((path.as_str(), text.as_str()))
-        }), "racing worker");
+        let files = must_ok(
+            scopes.files(&storage, 1, Edition::E2021, "/0/", |_| {
+                reads.fetch_add(1, Ordering::Relaxed);
+                Ok((path.as_str(), text.as_str()))
+            }),
+            "racing worker",
+        );
         assert_eq!(files[0].text, text.as_str());
     };
     std::thread::scope(|workers| {
@@ -188,7 +209,10 @@ fn scope_files_survive_worker_handoff_and_cache_read_errors() {
     });
     assert_eq!(reads.load(Ordering::Relaxed), 1, "only one initializer may read");
     // Both workers' input strings have now been dropped.
-    let files = must_ok(scopes.files(&storage, 1, Edition::E2021, "/0/", |_| panic!("read twice")), "handoff");
+    let files = must_ok(
+        scopes.files(&storage, 1, Edition::E2021, "/0/", |_| panic!("read twice")),
+        "handoff",
+    );
     assert_eq!(files[0].path, "/0/src/lib.rs");
     assert_eq!(files[0].text, "fn f() {}");
 
@@ -197,7 +221,8 @@ fn scope_files_survive_worker_handoff_and_cache_read_errors() {
         if index == 0 { Ok(("/0/src/lib.rs", "mod missing;")) } else { Err("missing module") }
     });
     assert!(matches!(first, Err("missing module")));
-    let next = failed.files(&storage, 2, Edition::E2021, "/0/", |_| panic!("retried a failed generation"));
+    let next =
+        failed.files(&storage, 2, Edition::E2021, "/0/", |_| panic!("retried a failed generation"));
     assert!(matches!(next, Err("missing module")));
 }
 
@@ -206,6 +231,7 @@ fn scope_files_survive_worker_handoff_and_cache_read_errors() {
 fn oversized_file_count_is_rejected_before_allocation() {
     let storage = ScopeStorage::default();
     let scopes = CrateBodyScopes::default();
-    let result = scopes.files(&storage, 1usize << 32, Edition::E2021, "/0/", |_| panic!("read oversized input"));
+    let result = scopes
+        .files(&storage, 1usize << 32, Edition::E2021, "/0/", |_| panic!("read oversized input"));
     assert!(matches!(result, Err("held scope file count exceeds u32")));
 }

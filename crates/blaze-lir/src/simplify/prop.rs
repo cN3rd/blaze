@@ -23,7 +23,6 @@
 //! instruction with a known integer, not a parameter, is that `iconst` (or `iconst_wide`) in
 //! place. Nothing is removed: what this leaves unused, [`super::dead`] removes.
 
-
 use crate::GuardedVec;
 
 use super::{
@@ -77,29 +76,19 @@ pub fn propagate(view: View<'_>) -> Result<Func, SimplifyError> {
 }
 
 /// [`propagate`] with `plant` (a test's control; ignored outside tests).
-pub fn propagate_planted(
-    view: View<'_>,
-    plant: Plant,
-) -> Result<Func, SimplifyError> {
+pub fn propagate_planted(view: View<'_>, plant: Plant) -> Result<Func, SimplifyError> {
     let mut work = 0u64;
     propagate_inner(view, plant, &mut work)
 }
 
 #[cfg(test)]
-pub(super) fn propagate_counted(
-    view: View<'_>,
-) -> Result<(Func, u64), SimplifyError> {
+pub(super) fn propagate_counted(view: View<'_>) -> Result<(Func, u64), SimplifyError> {
     let mut work = 0u64;
     let func = propagate_inner(view, Plant::None, &mut work)?;
     Ok((func, work))
 }
 
-fn propagate_inner(
-    view: View<'_>,
-    plant: Plant,
-    work: &mut u64,
-) -> Result<Func, SimplifyError> {
-
+fn propagate_inner(view: View<'_>, plant: Plant, work: &mut u64) -> Result<Func, SimplifyError> {
     // The meet reads one argument per parameter. Prove edge arities and
     // operand dominance before a fold can erase evidence of malformed IR.
     crate::verify::verify_in(view).map_err(SimplifyError::Verify)?;
@@ -311,7 +300,6 @@ struct Queue {
 
 impl Queue {
     fn new(len: usize) -> Self {
-
         Self { buf: scratch_filled(len.max(1), 0u32), head: 0, tail: 0, count: 0 }
     }
 
@@ -1279,7 +1267,6 @@ fn fold_value_info_facts(
     any_jump: &mut bool,
     work: &mut u64,
 ) -> bool {
-
     let mut has_candidate = false;
     'scan: for b in (0..view.blocks()).filter(|&b| at(reached, b, false)) {
         let block = Block(to_u32(b));
@@ -1806,8 +1793,7 @@ mod tests {
             panic!("propagate failed on 64-way switch");
         };
         let sw256 = build_switch_prop_cfg(256);
-        let Ok((out_sw256, work_sw256)) = propagate_counted(sw256.view())
-        else {
+        let Ok((out_sw256, work_sw256)) = propagate_counted(sw256.view()) else {
             panic!("propagate failed on 256-way switch");
         };
         // All 256 case `scrut == i` comparisons must fold to constants!

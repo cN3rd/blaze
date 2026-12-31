@@ -71,9 +71,18 @@ fn bad_type_path(x: Cli) -> ZoneCli { x }
 
 /// The bodies that must check clean, each with what it proves.
 const CLEAN: [(&str, &str); 6] = [
-    ("tempo_shape", "tempo's form: `Cli::parse(n).map(|cli| Outer::Node { cli, .. })`, `Cli`'s arguments inferred from the variant's field"),
-    ("trait_fn_bare", "`Cli::parse(n)`: a trait fn through the bare struct path, arguments inferred from the return type"),
-    ("inherent_generic_bare", "`Cli::new(Z1, Z2)`: the generic inherent impl through the bare path"),
+    (
+        "tempo_shape",
+        "tempo's form: `Cli::parse(n).map(|cli| Outer::Node { cli, .. })`, `Cli`'s arguments inferred from the variant's field",
+    ),
+    (
+        "trait_fn_bare",
+        "`Cli::parse(n)`: a trait fn through the bare struct path, arguments inferred from the return type",
+    ),
+    (
+        "inherent_generic_bare",
+        "`Cli::new(Z1, Z2)`: the generic inherent impl through the bare path",
+    ),
     ("type_path_defaults", "`x: Cli` in a signature is `Cli<D1, D2>`: a type path's defaults"),
     ("some_written", "`Cli::<Z1>::parse(n)` is `Cli<Z1, D2>`: some written, the rest defaulted"),
     ("inherent_at_defaults", "`Cli::plain()` from `impl Cli` is `Cli<D1, D2>`"),
@@ -82,7 +91,10 @@ const CLEAN: [(&str, &str); 6] = [
 /// The bodies that must be a type mismatch (E0308). A fix that leaves every argument of a
 /// value path to inference, or drops the defaults of a type path, passes them.
 const MISMATCH: [(&str, &str); 3] = [
-    ("bad_inherent_at_defaults", "`Cli::plain()` is `Cli<D1, D2>` (its impl's self type), never a `Cli<Z1, Z2>`"),
+    (
+        "bad_inherent_at_defaults",
+        "`Cli::plain()` is `Cli<D1, D2>` (its impl's self type), never a `Cli<Z1, Z2>`",
+    ),
     ("bad_some_written", "`Cli::<Z1>::parse(n)` is `Cli<Z1, D2>`, never a `Cli<Z1, Z2>`"),
     ("bad_type_path", "`x: Cli` is `Cli<D1, D2>`, never a `Cli<Z1, Z2>`"),
 ];
@@ -95,10 +107,18 @@ const MISMATCH: [(&str, &str); 3] = [
 fn value_path_omitted_args_are_inferred_not_defaulted() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cli/src/main.rs".to_string(), CLI.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "cli", dir: "/cli/", root: "/cli/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "cli",
+        dir: "/cli/",
+        root: "/cli/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -111,12 +131,19 @@ fn value_path_omitted_args_are_inferred_not_defaulted() {
     let mut failed: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut bodies = Vec::new();
-    for (name, proves, clean) in CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false))) {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
+    for (name, proves, clean) in
+        CLEAN.iter().map(|&(n, p)| (n, p, true)).chain(MISMATCH.iter().map(|&(n, p)| (n, p, false)))
+    {
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             notes.push(format!("{name}: no head: {e:?}"));
             failed.push(name.to_string());
@@ -134,16 +161,30 @@ fn value_path_omitted_args_are_inferred_not_defaulted() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, body, &scope), *clean) {
             (Ok(done), true) if done.diags.is_empty() => notes.push(format!("{name}: clean")),
             (Ok(done), _) => {
-                notes.push(format!("{name}: Ok with {} diagnostics; wanted {} ({proves})", done.diags.len(), if *clean { "none" } else { "a mismatch" }));
+                notes.push(format!(
+                    "{name}: Ok with {} diagnostics; wanted {} ({proves})",
+                    done.diags.len(),
+                    if *clean { "none" } else { "a mismatch" }
+                ));
                 failed.push(name.to_string());
             }
             // The mismatch is the program's own error, by the checker's code for E0308; the
             // diagnostic's text carries the found and expected types (check.rs `diag_about`).
-            (Err(CheckFail::Diags { diags, .. }), false) if format!("{diags:?}").contains("Mismatch") => {
+            (Err(CheckFail::Diags { diags, .. }), false)
+                if format!("{diags:?}").contains("Mismatch") =>
+            {
                 notes.push(format!("{name}: a mismatch, as it must be: {diags:?}"));
             }
             (Err(CheckFail::Diags { diags, .. }), _) => {
@@ -159,6 +200,15 @@ fn value_path_omitted_args_are_inferred_not_defaulted() {
     for n in &notes {
         eprintln!("PROBE {n}");
     }
-    assert_eq!(bodies.len(), CLEAN.len() + MISMATCH.len(), "every body was lowered\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies through `Cli`'s defaulted parameters did not check as they must: {failed:?}\n{}", notes.join("\n"));
+    assert_eq!(
+        bodies.len(),
+        CLEAN.len() + MISMATCH.len(),
+        "every body was lowered\n{}",
+        notes.join("\n")
+    );
+    assert!(
+        failed.is_empty(),
+        "bodies through `Cli`'s defaulted parameters did not check as they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

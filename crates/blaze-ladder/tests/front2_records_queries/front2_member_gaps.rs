@@ -13,14 +13,15 @@
 //! Rule 23, the cause removed: with `BAD = 4` all three members are heads and no gap is filed.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (real core, alloc, std).
 
-
 use crate::test_assert::{Must, MustErr};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::head_record::HeadAt;
 use blaze_ladder::front2::heads::{Store, Want};
 use blaze_ladder::front2::keys::{Keys, MemberKind, checker_of, member_key_of};
-use blaze_ladder::front2::tables::head::{HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts, cell_of, seed};
+use blaze_ladder::front2::tables::head::{
+    HeadCells, SeededHeads, SeededHeadsOpts, StoreConsts, cell_of, seed,
+};
 use blaze_ladder::refusal::SourceFile;
 use blaze_scope::body_macros::Prepares;
 use blaze_scope::names::{self, Written};
@@ -37,23 +38,46 @@ struct Members {
 fn members_of(text: &str) -> Members {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/gaps/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "gaps", dir: "/gaps/", root: "/gaps/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "gaps",
+        dir: "/gaps/",
+        root: "/gaps/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-    let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Tr"] }).unwrap_or_else(|e| panic!("`Tr`: {e}"));
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Types,
+        Written { kind: PathKind::Plain, segments: &["Tr"] },
+    )
+    .unwrap_or_else(|e| panic!("`Tr`: {e}"));
     let tr = found.whole(1).unwrap_or_else(|| panic!("`Tr` not named")).key;
     let prepared = &Prepares::new();
     let mut evaluator = StoreConsts { names: &names, index: &front.index, prepared };
     let sized = front.index.lang("sized");
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: &names, sized, pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP, frame: &frame, consts: Some(&mut evaluator), known: None, owners: None });
-    let cell = cell_of(&names, Want::Members(tr)).unwrap_or_else(|e| panic!("the cell of `Tr`'s members: {e}"));
+    let mut source = SeededHeads::new(SeededHeadsOpts {
+        names: &names,
+        sized,
+        pointers: blaze_ladder::front2::receiver::Pointers::NOT_LOOKED_UP,
+        frame: &frame,
+        consts: Some(&mut evaluator),
+        known: None,
+        owners: None,
+    });
+    let cell = cell_of(&names, Want::Members(tr))
+        .unwrap_or_else(|e| panic!("the cell of `Tr`'s members: {e}"));
     assert_eq!(cell, Want::Members(tr), "`Tr`'s members are a cell of their own");
     // The trait's members frozen: never refused whole for one member's constant.
     let fn_entries = match source.cell(cell) {
@@ -63,7 +87,8 @@ fn members_of(text: &str) -> Members {
     // A store seeded from the frozen record, as a body's view is.
     let store = Store::new(sized, &frame);
     let keys = Keys::new_in();
-    seed(&names, None, cell, &mut source, &store, &keys).unwrap_or_else(|e| panic!("seeding `Tr`'s members: {e}"));
+    seed(&names, None, cell, &mut source, &store, &keys)
+        .unwrap_or_else(|e| panic!("seeding `Tr`'s members: {e}"));
     let container = checker_of(tr);
     let member = |name: &str| -> Result<(), String> {
         let key = member_key_of(container, MemberKind::Fn, name);
@@ -71,7 +96,9 @@ fn members_of(text: &str) -> Members {
             (Some(_), None) => Ok(()),
             (None, Some(why)) => Err(format!("{why:?}")),
             (Some(_), Some(why)) => panic!("`{name}` is both a head and a gap: {why:?}"),
-            (None, None) => panic!("ORACLE: `{name}` is neither a head nor a gap in the seeded store"),
+            (None, None) => {
+                panic!("ORACLE: `{name}` is neither a head nor a gap in the seeded store")
+            }
         }
     };
     Members { fn_entries, seeded: [member("first"), member("bad"), member("third")] }
@@ -85,11 +112,23 @@ const TRAIT: &str = "pub trait Tr {\n    fn first(&self) -> u8;\n    fn bad(&sel
 fn one_members_constant_is_that_members_gap() {
     let failing = format!("pub const BAD: usize = not_defined();\n{TRAIT}fn main() {{}}\n");
     let got = members_of(&failing);
-    assert_eq!(got.fn_entries, 3, "ORACLE: the frozen members cell does not hold all three members (a head or a gap each)");
+    assert_eq!(
+        got.fn_entries, 3,
+        "ORACLE: the frozen members cell does not hold all three members (a head or a gap each)"
+    );
     let [first, bad, third] = got.seeded;
-    assert_eq!(first, Ok(()), "ORACLE: `first` (its signature holds no constant) was refused with `bad`");
-    assert_eq!(third, Ok(()), "ORACLE: `third` (its signature holds no constant) was refused with `bad`");
-    let why = bad.must_err("ORACLE: `bad`, whose type holds a constant that does not evaluate, is a head");
+    assert_eq!(
+        first,
+        Ok(()),
+        "ORACLE: `first` (its signature holds no constant) was refused with `bad`"
+    );
+    assert_eq!(
+        third,
+        Ok(()),
+        "ORACLE: `third` (its signature holds no constant) was refused with `bad`"
+    );
+    let why = bad
+        .must_err("ORACLE: `bad`, whose type holds a constant that does not evaluate, is a head");
     // The reason a body calling `bad` is refused for: the constant by name and why.
     assert!(why.contains("BAD"), "`bad`'s gap does not name the constant: {why}");
 
@@ -97,6 +136,12 @@ fn one_members_constant_is_that_members_gap() {
     let evaluating = format!("pub const BAD: usize = 4;\n{TRAIT}fn main() {{}}\n");
     let control = members_of(&evaluating);
     assert_eq!(control.fn_entries, 3, "CONTROL: the members cell of three heads");
-    assert_eq!(control.seeded, [Ok(()), Ok(()), Ok(())], "CONTROL: with `BAD = 4` a member is a gap");
-    println!("member gaps: Tr frozen with `bad` a gap ({why}); `first` and `third` heads; BAD = 4: three heads");
+    assert_eq!(
+        control.seeded,
+        [Ok(()), Ok(()), Ok(())],
+        "CONTROL: with `BAD = 4` a member is a gap"
+    );
+    println!(
+        "member gaps: Tr frozen with `bad` a gap ({why}); `first` and `third` heads; BAD = 4: three heads"
+    );
 }

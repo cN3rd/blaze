@@ -41,7 +41,8 @@ pub enum Part {
 }
 
 /// Every part, in [`Part`]'s order.
-pub const PARTS: [Part; 7] = [Part::Setup, Part::Lower, Part::Heads, Part::Rounds, Part::Impls, Part::Borrows, Part::Reads];
+pub const PARTS: [Part; 7] =
+    [Part::Setup, Part::Lower, Part::Heads, Part::Rounds, Part::Impls, Part::Borrows, Part::Reads];
 
 /// How deep parts nest at most; an entry past it is counted in [`Spent::too_deep`] and its time
 /// stays with the part below it.
@@ -218,11 +219,21 @@ impl Drop for Entered<'_, '_> {
 
 impl<'g> Cost<'g> {
     pub fn new(gauge: &'g dyn Gauge) -> Cost<'g> {
-        Cost { gauge, stack: Cell::new([Part::Setup; MOST_DEPTH]), depth: Cell::new(0), at: Cell::new((0, 0)), spent: Cell::new(Spent::default()), slowest: Cell::new([None; SLOWEST]) }
+        Cost {
+            gauge,
+            stack: Cell::new([Part::Setup; MOST_DEPTH]),
+            depth: Cell::new(0),
+            at: Cell::new((0, 0)),
+            spent: Cell::new(Spent::default()),
+            slowest: Cell::new([None; SLOWEST]),
+        }
     }
 
     /// [`Part::Heads`] entered for `want`: its inclusive time is kept among the slowest.
-    pub(crate) fn enter_want<'c>(cost: Option<&'c Cost<'g>>, want: Want) -> Option<Entered<'c, 'g>> {
+    pub(crate) fn enter_want<'c>(
+        cost: Option<&'c Cost<'g>>,
+        want: Want,
+    ) -> Option<Entered<'c, 'g>> {
         let mut entered = Cost::enter(cost, Part::Heads)?;
         entered.want = Some((want, entered.boundary_ns()));
         Some(entered)
@@ -367,7 +378,8 @@ mod tests {
         let ticks = Ticks(Cell::new(0));
         let cost = Cost::new(&ticks);
         let want = Want::Head(blaze_ids::id::ItemKey(blaze_ids::id::ContentId([2; 32])));
-        let parts: [_; MOST_DEPTH] = core::array::from_fn(|_| Cost::enter(Some(&cost), Part::Lower));
+        let parts: [_; MOST_DEPTH] =
+            core::array::from_fn(|_| Cost::enter(Some(&cost), Part::Lower));
         drop(Cost::enter_want(Some(&cost), want));
         assert_eq!(cost.take_slowest()[0], Some((1, want)));
         drop(parts);

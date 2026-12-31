@@ -173,7 +173,8 @@ pub(crate) fn escape(c: char, unicode: bool) -> ([u8; 12], u8, u32) {
     let cp = u32::from(c);
     if cp < 0x20 || cp == 0x7f {
         if unicode {
-            let picture = if cp == 0x7f { '\u{2421}' } else { char::from_u32(0x2400 + cp).unwrap_or('?') };
+            let picture =
+                if cp == 0x7f { '\u{2421}' } else { char::from_u32(0x2400 + cp).unwrap_or('?') };
             let len = picture.encode_utf8(&mut buf).len();
             return (buf, u8::try_from(len).unwrap_or(u8::MAX), 1);
         }
@@ -183,7 +184,9 @@ pub(crate) fn escape(c: char, unicode: bool) -> ([u8; 12], u8, u32) {
     // `\u{` hex `}`: at most 10 bytes.
     let bits = 32 - cp.leading_zeros();
     let digits = (bits / 4 + if bits % 4 != 0 { 1 } else { 0 }).max(1);
-    let hex = (0..digits).rev().map(|at| const_hex::HEX_CHARS_LOWER[usize::try_from((cp >> (at * 4)) & 0xf).unwrap_or(0)]);
+    let hex = (0..digits)
+        .rev()
+        .map(|at| const_hex::HEX_CHARS_LOWER[usize::try_from((cp >> (at * 4)) & 0xf).unwrap_or(0)]);
     let bytes = b"\\u{".iter().copied().chain(hex).chain(core::iter::once(b'}'));
     for (slot, byte) in buf.iter_mut().zip(bytes) {
         *slot = byte;
@@ -225,7 +228,12 @@ pub(crate) fn push_cells<'t>(
     unicode: bool,
 ) -> u32 {
     let at_byte = |offset: usize| base.saturating_add(frame_size(offset));
-    let push = |cells: &mut Vec<Cell<'t>>, col: &mut u32, byte: u32, show: Show<'t>, width: u32, class: Class| {
+    let push = |cells: &mut Vec<Cell<'t>>,
+                col: &mut u32,
+                byte: u32,
+                show: Show<'t>,
+                width: u32,
+                class: Class| {
         cells.push(Cell { byte, col: *col, width, show, class, diff, ink: Ink::None });
         *col = col.saturating_add(width);
     };
@@ -240,12 +248,21 @@ pub(crate) fn push_cells<'t>(
                     let byte = at_byte(offset + inner);
                     if c == '\t' {
                         let width = TAB - col % TAB;
-                        push(cells, &mut col, byte, Show::Spaces(u8::try_from(width).unwrap_or(u8::MAX)), width, class);
+                        push(
+                            cells,
+                            &mut col,
+                            byte,
+                            Show::Spaces(u8::try_from(width).unwrap_or(u8::MAX)),
+                            width,
+                            class,
+                        );
                     } else if needs_escape(c) {
                         let (buf, len, width) = escape(c, unicode);
                         push(cells, &mut col, byte, Show::Esc(buf, len), width, Class::Escape);
                     } else {
-                        let Some(text) = cluster.get(inner..inner + c.len_utf8()) else { return col };
+                        let Some(text) = cluster.get(inner..inner + c.len_utf8()) else {
+                            return col;
+                        };
                         let width = frame_size(unicode_width::UnicodeWidthStr::width(text));
                         push(cells, &mut col, byte, Show::Str(text), width, class);
                     }
@@ -278,7 +295,8 @@ pub(crate) fn safe_width(text: &str, unicode: bool) -> u32 {
                 });
             }
         } else {
-            width = width.saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
+            width =
+                width.saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
         }
     }
     width
@@ -345,10 +363,16 @@ impl<'o> Pen<'o> {
             self.out.write_str(";9").unwrap();
         }
         if let Some([r, g, b]) = style.rgb {
-            self.out.write_str(";38;2;").unwrap();  write!(self.out, "{}", r).unwrap();  self.out.write_str(";").unwrap();  write!(self.out, "{}", g).unwrap();  self.out.write_str(";").unwrap();  write!(self.out, "{}", b).unwrap();
+            self.out.write_str(";38;2;").unwrap();
+            write!(self.out, "{}", r).unwrap();
+            self.out.write_str(";").unwrap();
+            write!(self.out, "{}", g).unwrap();
+            self.out.write_str(";").unwrap();
+            write!(self.out, "{}", b).unwrap();
         } else if let Some(fg) = style.fg {
             let code = if fg < 8 { 30 + u32::from(fg) } else { 90 + u32::from(fg - 8) };
-            self.out.write_str(";").unwrap();  write!(self.out, "{}", code).unwrap();
+            self.out.write_str(";").unwrap();
+            write!(self.out, "{}", code).unwrap();
         }
         match style.under {
             Under::None => {}
@@ -360,8 +384,11 @@ impl<'o> Pen<'o> {
             }
         }
         let underlined = style.under != Under::None;
-        if let (Some(colour), true, true) = (style.under_colour, self.caps.underline_colour, underlined) {
-            self.out.write_str(";58;5;").unwrap();  write!(self.out, "{}", colour).unwrap();
+        if let (Some(colour), true, true) =
+            (style.under_colour, self.caps.underline_colour, underlined)
+        {
+            self.out.write_str(";58;5;").unwrap();
+            write!(self.out, "{}", colour).unwrap();
         }
         self.out.write_str("m").unwrap();
     }
@@ -379,7 +406,9 @@ impl<'o> Pen<'o> {
         for cluster in unicode_segmentation::UnicodeSegmentation::graphemes(text, false) {
             if !cluster.contains('\t') && !cluster.chars().any(needs_escape) {
                 self.out.write_str(cluster).unwrap();
-                self.cols = self.cols.saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
+                self.cols = self
+                    .cols
+                    .saturating_add(frame_size(unicode_width::UnicodeWidthStr::width(cluster)));
                 continue;
             }
             for c in cluster.chars() {
@@ -392,7 +421,9 @@ impl<'o> Pen<'o> {
                     self.cols = self.cols.saturating_add(width);
                 } else {
                     self.out.write_char(c).unwrap();
-                    self.cols = self.cols.saturating_add(frame_size(unicode_width::UnicodeWidthChar::width(c).unwrap_or(1)));
+                    self.cols = self.cols.saturating_add(frame_size(
+                        unicode_width::UnicodeWidthChar::width(c).unwrap_or(1),
+                    ));
                 }
             }
         }
@@ -587,7 +618,12 @@ pub(crate) fn word_room(text: &str, preferred: usize, limit: usize) -> usize {
         return preferred;
     }
     measure(text, |plain| {
-        plain.split_whitespace().map(unicode_width::UnicodeWidthStr::width).max().unwrap_or(0).clamp(preferred, limit)
+        plain
+            .split_whitespace()
+            .map(unicode_width::UnicodeWidthStr::width)
+            .max()
+            .unwrap_or(0)
+            .clamp(preferred, limit)
     })
 }
 
@@ -639,21 +675,12 @@ fn row(text: &str, room: usize, wrap: Wrap) -> (usize, usize) {
 /// Lay out an already-styled line once. Decorations are indexed in plain UTF-8 bytes, so
 /// neither spaces inside OSC payloads nor ANSI bytes can become break points. End each
 /// physical row in plain ink, replaying active styles only after the next row's prefix.
-pub(crate) fn styled_rows(
-    text: &str,
-    first: usize,
-    rest: usize,
-    emit: impl FnMut(&str, usize)
-) {
+pub(crate) fn styled_rows(text: &str, first: usize, rest: usize, emit: impl FnMut(&str, usize)) {
     layout_rows(text, first, rest, Wrap::Words, emit);
 }
 
 /// Every space in an edit is data, including at the edges of a row.
-pub(crate) fn wrap_preserving_spaces(
-    text: &str,
-    room: usize,
-    emit: impl FnMut(&str, usize)
-) {
+pub(crate) fn wrap_preserving_spaces(text: &str, room: usize, emit: impl FnMut(&str, usize)) {
     layout_rows(text, room, room, Wrap::Verbatim, emit);
 }
 
@@ -662,7 +689,7 @@ fn layout_rows(
     first: usize,
     rest: usize,
     wrap: Wrap,
-    mut emit: impl FnMut(&str, usize)
+    mut emit: impl FnMut(&str, usize),
 ) {
     let mut plain = String::new();
     let mut controls = Vec::new();
@@ -684,7 +711,9 @@ fn layout_rows(
     // entire first word down when it fits there instead of cutting it at the prefix.
     if (first == 0 && !plain.is_empty())
         || (room < rest
-            && plain.split_whitespace().next().is_some_and(|word| (room + 1..=rest).contains(&unicode_width::UnicodeWidthStr::width(word))))
+            && plain.split_whitespace().next().is_some_and(|word| {
+                (room + 1..=rest).contains(&unicode_width::UnicodeWidthStr::width(word))
+            }))
     {
         emit("", 0);
         room = rest;
@@ -723,7 +752,9 @@ fn layout_rows(
                         replay_style = false;
                     }
                 }
-            } else if let Some((_, uri)) = seq.strip_prefix("\x1b]8;").and_then(|payload| payload.split_once(';')) {
+            } else if let Some((_, uri)) =
+                seq.strip_prefix("\x1b]8;").and_then(|payload| payload.split_once(';'))
+            {
                 link = if matches!(uri, "\x07" | "\x1b\\") { "" } else { seq };
             }
         }

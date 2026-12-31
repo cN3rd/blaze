@@ -34,8 +34,8 @@ pub(super) fn blaze_nodes(text: &str, mut visit: impl FnMut(&[SyntaxKind], Synta
 #[test]
 fn result_error_arguments_and_sibling_clauses() {
     use crate::SyntaxKind::{
-        FN, GENERIC_ARG_LIST, INFER_TYPE, PATH, PATH_SEGMENT, PATH_TYPE, RET_TYPE,
-        TYPE_ARG, WHERE_CLAUSE,
+        FN, GENERIC_ARG_LIST, INFER_TYPE, PATH, PATH_SEGMENT, PATH_TYPE, RET_TYPE, TYPE_ARG,
+        WHERE_CLAUSE,
     };
 
     let cases: &[(&str, SyntaxKind, &[SyntaxKind])] = &[
@@ -49,7 +49,15 @@ fn result_error_arguments_and_sibling_clauses() {
         let mut args = Vec::new();
         let mut siblings = Vec::new();
         blaze_nodes(&format!("fn load() -> {signature} {{ read()? }}"), |parents, kind| {
-            if parents.ends_with(&[FN, RET_TYPE, PATH_TYPE, PATH, PATH_SEGMENT, GENERIC_ARG_LIST, TYPE_ARG]) {
+            if parents.ends_with(&[
+                FN,
+                RET_TYPE,
+                PATH_TYPE,
+                PATH,
+                PATH_SEGMENT,
+                GENERIC_ARG_LIST,
+                TYPE_ARG,
+            ]) {
                 args.push(kind);
             }
             if kind == WHERE_CLAUSE {
@@ -133,10 +141,14 @@ fn rust_return_type_macros_keep_their_braces() {
 }
 
 #[test]
-fn retired_const_set_pattern_is_rejected() { assert!(!parse_lines("type A = u8 is in &[1];", Edition::CURRENT).1.is_empty()); }
+fn retired_const_set_pattern_is_rejected() {
+    assert!(!parse_lines("type A = u8 is in &[1];", Edition::CURRENT).1.is_empty());
+}
 
 #[test]
-fn retired_generic_bare_pattern_is_rejected() { assert!(!parse_lines("type A = Option<u8 is 0..10>;", Edition::CURRENT).1.is_empty()); }
+fn retired_generic_bare_pattern_is_rejected() {
+    assert!(!parse_lines("type A = Option<u8 is 0..10>;", Edition::CURRENT).1.is_empty());
+}
 
 #[test]
 fn generic_refinement_predicates_leave_angle_closers() {
@@ -174,7 +186,9 @@ fn alias_predicates_and_generic_bounds_have_distinct_parents() {
 }
 
 #[test]
-fn retired_error_unions_are_rejected() { assert!(!parse_lines("fn f(x: A | B) {}", Edition::CURRENT).1.is_empty()); }
+fn retired_error_unions_are_rejected() {
+    assert!(!parse_lines("fn f(x: A | B) {}", Edition::CURRENT).1.is_empty());
+}
 
 #[test]
 fn f2_inline_refinement_types() {
@@ -193,7 +207,7 @@ fn f2_inline_refinement_types() {
         "fn f<T>(x: T) where T: Clone {} \
          fn g<T>(x: T) -> T where T: Copy { x } \
          type Alias<T> = T where T: Copy; \
-         struct Tup<T>(T) where T: Clone;"
+         struct Tup<T>(T) where T: Clone;",
     );
     assert_eq!(vanilla.iter().filter(|it| *it == "WHERE_CLAUSE").count(), 4, "{vanilla:#?}");
     assert!(!vanilla.iter().any(|it| it == "REFINED_TYPE"), "{vanilla:#?}");
@@ -201,7 +215,10 @@ fn f2_inline_refinement_types() {
 }
 
 #[test]
-fn retired_view_borrows_are_rejected() { assert!(!parse_lines("fn f(&{a} self) {}", Edition::CURRENT).1.is_empty()); assert!(!parse_lines("fn f(x: &T.{a}) {}", Edition::CURRENT).1.is_empty()); }
+fn retired_view_borrows_are_rejected() {
+    assert!(!parse_lines("fn f(&{a} self) {}", Edition::CURRENT).1.is_empty());
+    assert!(!parse_lines("fn f(x: &T.{a}) {}", Edition::CURRENT).1.is_empty());
+}
 
 #[test]
 fn f6_comptime_fns_and_params() {
@@ -241,10 +258,18 @@ fn incomplete_signature_leaves_the_next_alias_intact() {
 }
 
 #[test]
-fn retired_chained_pipe_match_is_rejected() { assert!(!parse_lines("fn f() { x |> f(1) |> match { _ => b } }", Edition::CURRENT).1.is_empty()); }
+fn retired_chained_pipe_match_is_rejected() {
+    assert!(
+        !parse_lines("fn f() { x |> f(1) |> match { _ => b } }", Edition::CURRENT).1.is_empty()
+    );
+}
 
 #[test]
-fn retired_postfix_match_after_await_is_rejected() { assert!(!parse_lines("async fn f() { x.await?.match { _ => 0 } }", Edition::CURRENT).1.is_empty()); }
+fn retired_postfix_match_after_await_is_rejected() {
+    assert!(
+        !parse_lines("async fn f() { x.await?.match { _ => 0 } }", Edition::CURRENT).1.is_empty()
+    );
+}
 
 #[test]
 fn f7_verified_machine_items() {
@@ -262,7 +287,9 @@ fn f7_verified_machine_items() {
             } \
             state Closed; \
             fn helper(&self) {} \
-         }", Edition::CURRENT);
+         }",
+        Edition::CURRENT,
+    );
     assert!(!tree.1.is_empty(), "{tree:#?}");
 }
 
@@ -294,7 +321,7 @@ fn rule4_contextual_keywords_remain_ordinary_idents() {
          fn comptime() {} \
          fn machine() {} \
          fn f<T>(x: T) where T: Copy {} \
-         type F = fn(pure, comptime, machine);"
+         type F = fn(pure, comptime, machine);",
     );
     for forbidden in [
         "PURE_KW \"pure\"",
@@ -306,6 +333,9 @@ fn rule4_contextual_keywords_remain_ordinary_idents() {
         "MACHINE_STATE",
         "MACHINE_TRANSITION",
     ] {
-        assert!(!tree.iter().any(|it| it == forbidden), "unexpected {forbidden} in plain Rust:\n{tree:#?}");
+        assert!(
+            !tree.iter().any(|it| it == forbidden),
+            "unexpected {forbidden} in plain Rust:\n{tree:#?}"
+        );
     }
 }

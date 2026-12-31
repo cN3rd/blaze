@@ -7,12 +7,12 @@
 use alloc::boxed::Box;
 use core::fmt::{self, Write as _};
 
+use alloc::vec::Vec;
 use blaze_code::record::{Held, SUBJECT_SHOWN, Subject, TrapKind, TrapRow};
 use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Arm64, Fault, Placed, Regs, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use alloc::vec::Vec;
 use blaze_tier::record::{Emitted, Sealed, encode, seal};
 use blaze_typeck::ItemKey;
 
@@ -48,7 +48,11 @@ struct Line {
 
 impl fmt::Write for Line {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        let end = self.len.checked_add(s.len()).filter(|&end| end <= self.bytes.len()).ok_or(fmt::Error)?;
+        let end = self
+            .len
+            .checked_add(s.len())
+            .filter(|&end| end <= self.bytes.len())
+            .ok_or(fmt::Error)?;
         self.bytes[self.len..end].copy_from_slice(s.as_bytes());
         self.len = end;
         Ok(())
@@ -57,7 +61,8 @@ impl fmt::Write for Line {
 
 impl Line {
     fn text(&self) -> &str {
-        core::str::from_utf8(&self.bytes[..self.len]).unwrap_or_else(|e| panic!("the line is text: {e:?}"))
+        core::str::from_utf8(&self.bytes[..self.len])
+            .unwrap_or_else(|e| panic!("the line is text: {e:?}"))
     }
 }
 
@@ -80,9 +85,27 @@ fn trap_record() -> Sealed {
             record.code.extend_from_slice(&word.to_le_bytes());
         }
         let two = Subject { item: TWO, count: 2, discriminants: [1, 2, 0, 0, 0, 0, 0, 0] };
-        record.traps.push(TrapRow { at: 4, kind: TrapKind::Discriminant, site: Some((OWNER, 40)), held: Held::Reg(9), subject: Some(alignment_enum()) });
-        record.traps.push(TrapRow { at: 8, kind: TrapKind::Discriminant, site: None, held: Held::Reg(9), subject: Some(two) });
-        record.traps.push(TrapRow { at: 12, kind: TrapKind::MatchNoArm, site: None, held: Held::Unknown, subject: None });
+        record.traps.push(TrapRow {
+            at: 4,
+            kind: TrapKind::Discriminant,
+            site: Some((OWNER, 40)),
+            held: Held::Reg(9),
+            subject: Some(alignment_enum()),
+        });
+        record.traps.push(TrapRow {
+            at: 8,
+            kind: TrapKind::Discriminant,
+            site: None,
+            held: Held::Reg(9),
+            subject: Some(two),
+        });
+        record.traps.push(TrapRow {
+            at: 12,
+            kind: TrapKind::MatchNoArm,
+            site: None,
+            held: Held::Unknown,
+            subject: None,
+        });
     }
     seal(record).unwrap_or_else(|e| panic!("the record seals: {e:?}"))
 }
@@ -94,10 +117,30 @@ fn regs(x9: u64) -> Regs {
 }
 
 fn said(line: &mut Line, offset: u64, regs: Option<Regs>, bytes: &[u8]) {
-    let at = Spot { placed: Placed::Code, symbol: Symbol(FUNCTION), record: RecordId([0x2d; 32]), offset };
-    let fault = Fault { signal: Signal::Trap, pc: Some(0x1000 + offset), at: Some(at), code: None, regs, address: 0x1000 + offset, touched: Some(at), write: None, callers: None };
+    let at = Spot {
+        placed: Placed::Code,
+        symbol: Symbol(FUNCTION),
+        record: RecordId([0x2d; 32]),
+        offset,
+    };
+    let fault = Fault {
+        signal: Signal::Trap,
+        pc: Some(0x1000 + offset),
+        at: Some(at),
+        code: None,
+        regs,
+        address: 0x1000 + offset,
+        touched: Some(at),
+        write: None,
+        callers: None,
+    };
     line.len = 0;
-    write!(line, "{}", report::<core::convert::Infallible, Box<str>>(fault, &mut World, Some(Ok(bytes)))).unwrap_or_else(|e| panic!("the line fits: {e:?}"));
+    write!(
+        line,
+        "{}",
+        report::<core::convert::Infallible, Box<str>>(fault, &mut World, Some(Ok(bytes)))
+    )
+    .unwrap_or_else(|e| panic!("the line fits: {e:?}"));
 }
 
 #[test]
@@ -119,14 +162,24 @@ fn a_discriminant_trap_says_the_value_it_read_and_the_enum() {
     said(&mut line, 8, Some(regs(0x3)), &bytes);
     let two = line.text();
     assert!(two.contains("(the build kept no site"), "a row with no site says so: {two}");
-    assert!(two.contains("found no variant's discriminant: it read 0x3 (x9); enum of item 0x22"), "{two}");
+    assert!(
+        two.contains("found no variant's discriminant: it read 0x3 (x9); enum of item 0x22"),
+        "{two}"
+    );
     assert!(two.ends_with("has discriminants 0x1, 0x2"), "two variants, all kept, no count: {two}");
 
     said(&mut line, 4, None, &bytes);
     let no_regs = line.text();
-    assert!(no_regs.contains(": it read the value in x9, and the program sent no registers on this host;"), "{no_regs}");
+    assert!(
+        no_regs
+            .contains(": it read the value in x9, and the program sent no registers on this host;"),
+        "{no_regs}"
+    );
 
     said(&mut line, 12, Some(regs(0x3)), &bytes);
     let unknown = line.text();
-    assert!(unknown.ends_with("took no arm"), "no value is said where the row knows none: {unknown}");
+    assert!(
+        unknown.ends_with("took no arm"),
+        "no value is said where the row knows none: {unknown}"
+    );
 }

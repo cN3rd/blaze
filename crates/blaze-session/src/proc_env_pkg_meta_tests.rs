@@ -55,7 +55,8 @@ const WRITTEN: PackageMetaVars<'static> = PackageMetaVars {
 
 /// The member `xtask` as the runner serves it (D96 (3)).
 fn member() -> Files {
-    let root = blaze_proc_macro::script_sandbox::ScriptRoot::member("xtask").unwrap_or_else(|e| panic!("{e}"));
+    let root = blaze_proc_macro::script_sandbox::ScriptRoot::member("xtask")
+        .unwrap_or_else(|e| panic!("{e}"));
     Files::Member { workspace: std::path::PathBuf::from("/nonexistent-ws"), root }
 }
 
@@ -64,29 +65,62 @@ fn a_macro_reads_cargo_pkg_authors_as_env_does_and_an_unknown_name_is_refused_by
     let env = xtask(WRITTEN, false);
     // `env!`'s answer (blaze-expand reads `CrateEnv::get`).
     assert_eq!(env.get("CARGO_PKG_AUTHORS"), Ok(Some("A <a@x>:B")));
-    assert_eq!(env.get("CARGO_PKG_HOMEPAGE"), Ok(Some("")), "an unstated key is cargo's empty value");
-    let mut sandbox = Sandbox::new(Arc::new(unit_package(&env, member()).unwrap_or_else(|e| panic!("{e:?}"))));
+    assert_eq!(
+        env.get("CARGO_PKG_HOMEPAGE"),
+        Ok(Some("")),
+        "an unstated key is cargo's empty value"
+    );
+    let mut sandbox =
+        Sandbox::new(Arc::new(unit_package(&env, member()).unwrap_or_else(|e| panic!("{e:?}"))));
     let authors = sandbox.var("CARGO_PKG_AUTHORS");
-    assert_eq!(authors.as_ref().map(|v| v.as_deref()), Ok(Some("A <a@x>:B")), "the derive of clap::Parser reads the manifest's authors");
-    assert_eq!(sandbox.var("CARGO_PKG_DESCRIPTION").as_ref().map(|v| v.as_deref()), Ok(Some("the xtask")));
-    assert_eq!(sandbox.var("CARGO_PKG_RUST_VERSION").as_ref().map(|v| v.as_deref()), Ok(Some("1.88")));
-    assert_eq!(sandbox.var("CARGO_PRIMARY_PACKAGE").as_ref().map(|v| v.as_deref()), Ok(Some("1")), "a member's crate");
+    assert_eq!(
+        authors.as_ref().map(|v| v.as_deref()),
+        Ok(Some("A <a@x>:B")),
+        "the derive of clap::Parser reads the manifest's authors"
+    );
+    assert_eq!(
+        sandbox.var("CARGO_PKG_DESCRIPTION").as_ref().map(|v| v.as_deref()),
+        Ok(Some("the xtask"))
+    );
+    assert_eq!(
+        sandbox.var("CARGO_PKG_RUST_VERSION").as_ref().map(|v| v.as_deref()),
+        Ok(Some("1.88"))
+    );
+    assert_eq!(
+        sandbox.var("CARGO_PRIMARY_PACKAGE").as_ref().map(|v| v.as_deref()),
+        Ok(Some("1")),
+        "a member's crate"
+    );
     // A name cargo never sets is unset, not refused: no ambient environment (rule 75).
     assert_eq!(sandbox.var("NOT_A_CARGO_VAR"), Ok(None));
     // Integration test/bench gets the deterministic guest scratch dir.
-    let mut test = Sandbox::new(Arc::new(unit_package(&xtask(WRITTEN, true), member()).unwrap_or_else(|e| panic!("{e:?}"))));
-    assert_eq!(test.var("CARGO_TARGET_TMPDIR").as_ref().map(|v| v.as_deref()), Ok(Some("/target/tmp")));
+    let mut test = Sandbox::new(Arc::new(
+        unit_package(&xtask(WRITTEN, true), member()).unwrap_or_else(|e| panic!("{e:?}")),
+    ));
+    assert_eq!(
+        test.var("CARGO_TARGET_TMPDIR").as_ref().map(|v| v.as_deref()),
+        Ok(Some("/target/tmp"))
+    );
     // A name cargo sets whose value this build does not know is refused by name.
-    let unjoined = CrateEnv::of(EnvFacts { build_script: true, script: None, ..env.facts() }).unwrap_or_else(|e| panic!("{e}"));
-    let mut unjoined_box = Sandbox::new(Arc::new(unit_package(&unjoined, member()).unwrap_or_else(|e| panic!("{e:?}"))));
+    let unjoined = CrateEnv::of(EnvFacts { build_script: true, script: None, ..env.facts() })
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut unjoined_box = Sandbox::new(Arc::new(
+        unit_package(&unjoined, member()).unwrap_or_else(|e| panic!("{e:?}")),
+    ));
     assert_eq!(
         unjoined_box.var("OUT_DIR"),
         Err(EnvRefused { name: "OUT_DIR".into(), krate: Some("tempo_xtask".into()) })
     );
     // CONTROL: the graph carrying no metadata leaves the old refusal in place, named.
-    let unknown = CrateEnv::of(EnvFacts { meta: None, ..env.facts() }).unwrap_or_else(|e| panic!("{e}"));
-    let mut old = Sandbox::new(Arc::new(unit_package(&unknown, member()).unwrap_or_else(|e| panic!("{e:?}"))));
-    assert_eq!(old.var("CARGO_PKG_AUTHORS"), Err(EnvRefused { name: "CARGO_PKG_AUTHORS".into(), krate: Some("tempo_xtask".into()) }));
+    let unknown =
+        CrateEnv::of(EnvFacts { meta: None, ..env.facts() }).unwrap_or_else(|e| panic!("{e}"));
+    let mut old = Sandbox::new(Arc::new(
+        unit_package(&unknown, member()).unwrap_or_else(|e| panic!("{e:?}")),
+    ));
+    assert_eq!(
+        old.var("CARGO_PKG_AUTHORS"),
+        Err(EnvRefused { name: "CARGO_PKG_AUTHORS".into(), krate: Some("tempo_xtask".into()) })
+    );
     println!(
         "CARGO_PKG_AUTHORS=`{}` in crate `tempo_xtask`; NOT_A_CARGO_VAR unset; OUT_DIR refused by name",
         authors.ok().flatten().unwrap_or_default()
@@ -101,10 +135,24 @@ fn an_authors_edit_re_enters_its_reader_and_a_description_edit_does_not() {
     let before = unit_package(&xtask(WRITTEN, false), member()).unwrap_or_else(|e| panic!("{e:?}"));
     let recorded = answer_now(&before, read).unwrap_or_else(|e| panic!("{e:?}"));
     assert!(recorded.is_some(), "a set value is recorded by its digest");
-    let authors_edited = unit_package(&xtask(PackageMetaVars { authors: "A <a@x>", ..WRITTEN }, false), member()).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_ne!(answer_now(&authors_edited, read).unwrap_or_else(|e| panic!("{e:?}")), recorded, "an authors edit must move the read's answer");
-    let described = unit_package(&xtask(PackageMetaVars { description: "another", ..WRITTEN }, false), member()).unwrap_or_else(|e| panic!("{e:?}"));
-    assert_eq!(answer_now(&described, read).unwrap_or_else(|e| panic!("{e:?}")), recorded, "a description edit moved the authors' answer");
+    let authors_edited =
+        unit_package(&xtask(PackageMetaVars { authors: "A <a@x>", ..WRITTEN }, false), member())
+            .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_ne!(
+        answer_now(&authors_edited, read).unwrap_or_else(|e| panic!("{e:?}")),
+        recorded,
+        "an authors edit must move the read's answer"
+    );
+    let described = unit_package(
+        &xtask(PackageMetaVars { description: "another", ..WRITTEN }, false),
+        member(),
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(
+        answer_now(&described, read).unwrap_or_else(|e| panic!("{e:?}")),
+        recorded,
+        "a description edit moved the authors' answer"
+    );
     assert_ne!(
         answer_now(&described, "env:CARGO_PKG_DESCRIPTION").unwrap_or_else(|e| panic!("{e:?}")),
         answer_now(&before, "env:CARGO_PKG_DESCRIPTION").unwrap_or_else(|e| panic!("{e:?}")),

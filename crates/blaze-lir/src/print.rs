@@ -29,7 +29,8 @@ use crate::{
     flags::Shown,
     func::{
         AsmId, AsmOperandKind, AsmPieceRec, Block, Conv, DataId, Ext, FnAttrs, Inline, IntrinsicId,
-        MemAttrsRec, NONE, ParamFactsRec, ParamKind, ParamRec, RefKind, SlotKind, View, try_column_slice,
+        MemAttrsRec, NONE, ParamFactsRec, ParamKind, ParamRec, RefKind, SlotKind, View,
+        try_column_slice,
     },
     op::Field,
     ty::Ty,
@@ -179,7 +180,11 @@ fn tables(view: &View<'_>, out: &mut impl fmt::Write) -> fmt::Result {
         writeln!(out, "range r{r} = {}, {}", rec.start, rec.end)?;
     }
     for (r, rec) in view.param_facts.iter().enumerate() {
-        write!(out, "facts f{r} = deref {} size {} align {} range ", rec.deref, rec.size, rec.align)?;
+        write!(
+            out,
+            "facts f{r} = deref {} size {} align {} range ",
+            rec.deref, rec.size, rec.align
+        )?;
         row_or_none(rec.range, "r", out)?;
         bits_named(rec.bits, &ParamFactsRec::NAMED, out)?;
         out.write_char('\n')?;
@@ -251,8 +256,15 @@ fn tables(view: &View<'_>, out: &mut impl fmt::Write) -> fmt::Result {
                 if i > 0 {
                     out.write_str(", ")?;
                 }
-                let field = crate::func::PositionField::from_word(position.field).map_or("?", crate::func::PositionField::name);
-                write!(out, "{} {field} 0x{:032x} {}", position.offset, position.item_key(), position.site)?;
+                let field = crate::func::PositionField::from_word(position.field)
+                    .map_or("?", crate::func::PositionField::name);
+                write!(
+                    out,
+                    "{} {field} 0x{:032x} {}",
+                    position.offset,
+                    position.item_key(),
+                    position.site
+                )?;
             }
             out.write_char(']')?;
         }

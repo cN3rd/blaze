@@ -7,7 +7,6 @@
 //! is Nearest at V4F32"; `a_barrier_stays_a_barrier` prints "isb stays a barrier;
 //! llvm.roundeven.f16 refused: `llvm.roundeven.f16` is not a target intrinsic blaze knows".
 
-
 use blaze_lir::func::BlockKind;
 use blaze_lir::{Builder, Full, Op, Ty};
 
@@ -44,7 +43,12 @@ fn every_float_name_round_trips() {
     assert_eq!(FloatFn::Rint.op(), Op::Nearest);
     assert_eq!((FloatFn::Fma.op(), FloatFn::Fma.arity()), (Op::Fma, 3));
     assert_eq!((FloatFn::Copysign.op(), FloatFn::Copysign.arity()), (Op::Fcopysign, 2));
-    println!("{seen} float names, each its own: {} is {:?} at {:?}", call.link_name(), call.func.op(), call.shape);
+    println!(
+        "{seen} float names, each its own: {} is {:?} at {:?}",
+        call.link_name(),
+        call.func.op(),
+        call.shape
+    );
 }
 
 /// The barriers keep their names and their build; an `f16` shape and an unknown function stay
@@ -71,7 +75,14 @@ fn a_barrier_stays_a_barrier() {
         panic!("a float function is no barrier");
     };
     assert!(
-        matches!(error, BuildError::Target { target: Target::Float(_), expr: None, why: "a generic float function built as a barrier (a build bug)" }),
+        matches!(
+            error,
+            BuildError::Target {
+                target: Target::Float(_),
+                expr: None,
+                why: "a generic float function built as a barrier (a build bug)"
+            }
+        ),
         "{error}"
     );
     if let Err(err) = build(&mut b, Target::Aarch64Isb, imm) {

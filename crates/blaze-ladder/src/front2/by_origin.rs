@@ -44,13 +44,23 @@ pub enum ItemKind {
     Static(LibKey),
     TypeAlias(LibKey),
     /// An enum's variant: its enum and its index there.
-    Variant { lib: LibKey, enum_: LibKey, index: u32 },
+    Variant {
+        lib: LibKey,
+        enum_: LibKey,
+        index: u32,
+    },
     /// A member of a trait or impl the library keys (a `#[lang]` member fn, `Try::branch`).
-    LibMember { lib: LibKey, owner: LibKey },
+    LibMember {
+        lib: LibKey,
+        owner: LibKey,
+    },
     /// Any other item (a module, a `use`, a macro, an `extern` block, ..): it has no head.
     /// Its outline kind (a module has no outline entry of its own: its kind is
     /// `SurfaceKind::Module` from the module tree).
-    Other { lib: LibKey, kind: SurfaceKind },
+    Other {
+        lib: LibKey,
+        kind: SurfaceKind,
+    },
 }
 
 /// Any key of the [`Keys`] map (or one its source finds), by what it stands for.
@@ -58,16 +68,31 @@ pub enum ItemKind {
 pub enum KeyKind<'k> {
     Item(ItemKind),
     /// A fn of the trait or impl `container`.
-    MemberFn { container: ItemKey, name: &'k str },
+    MemberFn {
+        container: ItemKey,
+        name: &'k str,
+    },
     /// An associated constant of `container`.
-    MemberConst { container: ItemKey, name: &'k str },
+    MemberConst {
+        container: ItemKey,
+        name: &'k str,
+    },
     /// An associated type of `container`.
-    MemberType { container: ItemKey, name: &'k str },
+    MemberType {
+        container: ItemKey,
+        name: &'k str,
+    },
     /// A struct's constructor, of the ADT `container`.
-    Ctor { container: ItemKey, name: &'k str },
+    Ctor {
+        container: ItemKey,
+        name: &'k str,
+    },
     /// An anonymous constant of `module` ([`super::anon`]): filed with its head by
     /// `anon::file_asked`, made by no want.
-    Anon { module: ItemKey, name: &'k str },
+    Anon {
+        module: ItemKey,
+        name: &'k str,
+    },
 }
 
 /// A key a body's world is asked about: a key of the map, or an opaque type a fn's head filed
@@ -157,8 +182,7 @@ impl KeyKind<'_> {
     }
 }
 
-impl WorldKind<'_> {
-}
+impl WorldKind<'_> {}
 
 /// What library item `lib` is, by its KIND, never by its detail's data (world-by-origin-2: a
 /// module's key has no outline entry of its own, so `detail_of` is `None` for it and the
@@ -206,7 +230,11 @@ pub fn kind_of_lib<'n, S: NamesSource<'n>>(names: S, lib: LibKey) -> Result<Item
 
 /// What checker key `key` stands for: its row of the map, else (a key in no row) the item its
 /// source finds under it ([`Keys::library_in`]); neither is [`FillError::UnknownKey`].
-pub fn kind_of_key<'k, 'n, S: NamesSource<'n>>(names: S, keys: &'k Keys, key: ItemKey) -> Result<KeyKind<'k>, FillError> {
+pub fn kind_of_key<'k, 'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &'k Keys,
+    key: ItemKey,
+) -> Result<KeyKind<'k>, FillError> {
     match keys.origin(key) {
         // An item declared in a body: the kind its body's lowering filed (the library holds
         // no outline entry for it); any other item: the library's outline.
@@ -237,7 +265,10 @@ pub fn kind_of_key<'k, 'n, S: NamesSource<'n>>(names: S, keys: &'k Keys, key: It
 /// `const` or a `static` has a head like a module's, made by `Want::Fn` from its local row
 /// (heads.rs `fn_head` through `Locals::head_of`). Any other local item has no head made from
 /// its key (a type is read at its block's module): [`FillError::LocalWithoutHead`] names it.
-pub(crate) fn kind_of_local(lib: LibKey, kind: super::locals::LocalKind) -> Result<ItemKind, FillError> {
+pub(crate) fn kind_of_local(
+    lib: LibKey,
+    kind: super::locals::LocalKind,
+) -> Result<ItemKind, FillError> {
     use super::locals::LocalKind;
     match kind {
         LocalKind::Fn => Ok(ItemKind::Fn(lib)),
@@ -279,7 +310,11 @@ pub fn item_want<'n, S: NamesSource<'n>>(names: S, kind: ItemKind) -> Result<Wan
         ItemKind::LibMember { lib, owner } => match kind_of_lib(names, owner)? {
             ItemKind::Trait(t) => Ok(Want::Members(t)),
             ItemKind::Impl(i) => Ok(Want::Impl(i)),
-            other => Err(FillError::NotAContainer { member: checker_of(lib), container: checker_of(owner), class: other.class() }),
+            other => Err(FillError::NotAContainer {
+                member: checker_of(lib),
+                container: checker_of(owner),
+                class: other.class(),
+            }),
         },
         ItemKind::Other { lib, kind } => Err(FillError::NoHead(lib, kind)),
     }
@@ -290,20 +325,33 @@ pub fn item_want<'n, S: NamesSource<'n>>(names: S, kind: ItemKind) -> Result<Wan
 /// members, an impl's header, a ctor's ADT). A member whose container is itself a member is
 /// [`FillError::MemberOfMember`]; one whose container is no trait, impl or ADT is
 /// [`FillError::NotAContainer`]; an anonymous constant is [`FillError::AnonConst`].
-pub(crate) fn key_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kind: KeyKind<'_>) -> Result<Want, FillError> {
+pub(crate) fn key_want<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    key: ItemKey,
+    kind: KeyKind<'_>,
+) -> Result<Want, FillError> {
     let (container, is_fn) = match kind {
         KeyKind::Item(item) => return item_want(names, item),
         KeyKind::Anon { .. } => return Err(FillError::AnonConst(key)),
         KeyKind::MemberFn { container, .. } => (container, true),
-        KeyKind::MemberConst { container, .. } | KeyKind::MemberType { container, .. } | KeyKind::Ctor { container, .. } => (container, false),
+        KeyKind::MemberConst { container, .. }
+        | KeyKind::MemberType { container, .. }
+        | KeyKind::Ctor { container, .. } => (container, false),
     };
     match kind_of_key(names, keys, container)? {
         KeyKind::Item(ItemKind::Impl(lib)) if is_fn => Ok(Want::MemberFn(lib, key)),
         KeyKind::Item(ItemKind::Impl(lib)) => Ok(Want::Impl(lib)),
         KeyKind::Item(ItemKind::Trait(lib)) => Ok(Want::Members(lib)),
         KeyKind::Item(ItemKind::Adt(lib)) => Ok(Want::Adt(lib)),
-        KeyKind::Item(other) => Err(FillError::NotAContainer { member: key, container, class: other.class() }),
-        other @ (KeyKind::MemberFn { .. } | KeyKind::MemberConst { .. } | KeyKind::MemberType { .. } | KeyKind::Ctor { .. } | KeyKind::Anon { .. }) => {
+        KeyKind::Item(other) => {
+            Err(FillError::NotAContainer { member: key, container, class: other.class() })
+        }
+        other @ (KeyKind::MemberFn { .. }
+        | KeyKind::MemberConst { .. }
+        | KeyKind::MemberType { .. }
+        | KeyKind::Ctor { .. }
+        | KeyKind::Anon { .. }) => {
             Err(FillError::MemberOfMember { member: key, container, class: other.class() })
         }
     }
@@ -354,13 +402,21 @@ pub(crate) fn fact_holder(kind: KeyKind<'_>) -> FactHolder {
             | ItemKind::LibMember { .. } => FactHolder::Head,
             ItemKind::Other { lib, kind } => FactHolder::Names { lib, kind },
         },
-        KeyKind::MemberFn { .. } | KeyKind::MemberConst { .. } | KeyKind::MemberType { .. } | KeyKind::Ctor { .. } => FactHolder::Head,
+        KeyKind::MemberFn { .. }
+        | KeyKind::MemberConst { .. }
+        | KeyKind::MemberType { .. }
+        | KeyKind::Ctor { .. } => FactHolder::Head,
         KeyKind::Anon { .. } => FactHolder::OwnKey,
     }
 }
 
 /// [`key_want`] for a body's world: an opaque type's record is made with its fn's head.
-pub(crate) fn world_want<'n, S: NamesSource<'n>>(names: S, keys: &Keys, key: ItemKey, kind: WorldKind<'_>) -> Result<Want, FillError> {
+pub(crate) fn world_want<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    key: ItemKey,
+    kind: WorldKind<'_>,
+) -> Result<Want, FillError> {
     match kind {
         WorldKind::Key(k) => key_want(names, keys, key, k),
         WorldKind::Opaque { fn_, .. } => key_want(names, keys, fn_, kind_of_key(names, keys, fn_)?),
@@ -418,22 +474,45 @@ impl core::fmt::Display for KindGap {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             KindGap::MadeWithoutRow { key, want, path } => {
-                write!(f, "{path} ({:#034x}): {want:?} is made and its record holds no answer for it (front2 by_origin, rule 3: never asked again)", key.0)
+                write!(
+                    f,
+                    "{path} ({:#034x}): {want:?} is made and its record holds no answer for it (front2 by_origin, rule 3: never asked again)",
+                    key.0
+                )
             }
             KindGap::NoVariant { adt, index, variants, path } => {
-                write!(f, "{path} ({:#034x}) has {variants} variants in its made head; variant index {index} is past them (front2 by_origin, rule 19)", adt.0)
+                write!(
+                    f,
+                    "{path} ({:#034x}) has {variants} variants in its made head; variant index {index} is past them (front2 by_origin, rule 19)",
+                    adt.0
+                )
             }
             KindGap::Unanswered { question, class, path } => {
-                write!(f, "{path} is {class}; question {question:?} is not answered for {class} (front2 by_origin, rule 3)")
+                write!(
+                    f,
+                    "{path} is {class}; question {question:?} is not answered for {class} (front2 by_origin, rule 3)"
+                )
             }
             KindGap::AnonUnfiled { key, path } => {
-                write!(f, "{path} ({:#034x}): an anonymous constant in the key map with no head in the store (anon::file_asked refused it)", key.0)
+                write!(
+                    f,
+                    "{path} ({:#034x}): an anonymous constant in the key map with no head in the store (anon::file_asked refused it)",
+                    key.0
+                )
             }
             KindGap::OpaqueWithoutBounds { opaque, fn_, index, path } => {
-                write!(f, "opaque type {index} ({:#034x}) of {path} ({:#034x}): its fn's head is made and holds no bounds for it", opaque.0, fn_.0)
+                write!(
+                    f,
+                    "opaque type {index} ({:#034x}) of {path} ({:#034x}): its fn's head is made and holds no bounds for it",
+                    opaque.0, fn_.0
+                )
             }
             KindGap::GatConstParams { key, own, path } => {
-                write!(f, "{path} ({:#034x}): an associated type with {own} generic parameters of its own has no checker-indexed const-parameter row (front2 by_origin)", key.0)
+                write!(
+                    f,
+                    "{path} ({:#034x}): an associated type with {own} generic parameters of its own has no checker-indexed const-parameter row (front2 by_origin)",
+                    key.0
+                )
             }
         }
     }
@@ -460,10 +539,20 @@ fn path<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, key: I
 }
 
 /// The want that makes `key`'s record, by its kind; a made want is [`KindGap::MadeWithoutRow`].
-pub(crate) fn want_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &'s Store<'n>, key: ItemKey) -> Unmade<'s> {
-    let want = world_kind(names, keys, store,key).and_then(|kind| world_want(names, keys, key, kind));
+pub(crate) fn want_unmade<'s, 'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &'s Store<'n>,
+    key: ItemKey,
+) -> Unmade<'s> {
+    let want =
+        world_kind(names, keys, store, key).and_then(|kind| world_want(names, keys, key, kind));
     match want {
-        Ok(w) if store.made(w) => Unmade::Refused(Refusal::Kind(KindGap::MadeWithoutRow { key, want: w, path: path(names, keys, store, key) })),
+        Ok(w) if store.made(w) => Unmade::Refused(Refusal::Kind(KindGap::MadeWithoutRow {
+            key,
+            want: w,
+            path: path(names, keys, store, key),
+        })),
         Ok(w) => Unmade::Want(w),
         Err(e) => Unmade::Refused(Refusal::Fill(e)),
     }
@@ -473,19 +562,38 @@ pub(crate) fn want_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, sto
 /// world answers that first). Each kind by name: an opaque's bounds are made with its fn's head;
 /// an anonymous constant's empty row is filed with its head, so none means it was refused; any
 /// other kind's row is made by its own want ([`want_unmade`]).
-pub fn predicates_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &'s Store<'n>, item: ItemKey) -> Unmade<'s> {
-    let kind = match world_kind(names, keys, store,item) {
+pub fn predicates_unmade<'s, 'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &'s Store<'n>,
+    item: ItemKey,
+) -> Unmade<'s> {
+    let kind = match world_kind(names, keys, store, item) {
         Ok(kind) => kind,
         Err(e) => return Unmade::Refused(Refusal::Fill(e)),
     };
     match kind {
         WorldKind::Opaque { fn_, index } => match store.fns.contains_key(&fn_) {
-            true => Unmade::Refused(Refusal::Kind(KindGap::OpaqueWithoutBounds { opaque: item, fn_, index, path: path(names, keys, store, fn_) })),
-            false => want_unmade(names, keys, store,fn_),
+            true => Unmade::Refused(Refusal::Kind(KindGap::OpaqueWithoutBounds {
+                opaque: item,
+                fn_,
+                index,
+                path: path(names, keys, store, fn_),
+            })),
+            false => want_unmade(names, keys, store, fn_),
         },
-        WorldKind::Key(KeyKind::Anon { .. }) => Unmade::Refused(Refusal::Kind(KindGap::AnonUnfiled { key: item, path: path(names, keys, store, item) })),
+        WorldKind::Key(KeyKind::Anon { .. }) => {
+            Unmade::Refused(Refusal::Kind(KindGap::AnonUnfiled {
+                key: item,
+                path: path(names, keys, store, item),
+            }))
+        }
         WorldKind::Key(k @ KeyKind::Item(ItemKind::Other { .. })) => {
-            Unmade::Refused(Refusal::Kind(KindGap::Unanswered { question: Question::Predicates(item), class: k.class(), path: path(names, keys, store, item) }))
+            Unmade::Refused(Refusal::Kind(KindGap::Unanswered {
+                question: Question::Predicates(item),
+                class: k.class(),
+                path: path(names, keys, store, item),
+            }))
         }
         WorldKind::Key(
             KeyKind::Item(
@@ -504,7 +612,7 @@ pub fn predicates_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, stor
             | KeyKind::MemberConst { .. }
             | KeyKind::MemberType { .. }
             | KeyKind::Ctor { .. },
-        ) => want_unmade(names, keys, store,item),
+        ) => want_unmade(names, keys, store, item),
     }
 }
 
@@ -517,8 +625,17 @@ pub fn predicates_unmade<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, stor
 /// has its trait's, while a GAT uses its stored row with own parameters shifted after the trait's;
 /// a head not made yet is wanted; anything else is refused by name. Never "no parameters" for a
 /// head that is not made (the old `.unwrap_or(&[])`).
-pub fn const_params_of<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &'s Store<'n>, item: ItemKey) -> Result<&'s [(u32, PTy)], Unmade<'s>> {
-    let lib_row = |key: ItemKey| keys.library_in(names, key).and_then(|lib| store.maps.const_params.get(&lib)).map(|c| c.as_slice());
+pub fn const_params_of<'s, 'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &'s Store<'n>,
+    item: ItemKey,
+) -> Result<&'s [(u32, PTy)], Unmade<'s>> {
+    let lib_row = |key: ItemKey| {
+        keys.library_in(names, key)
+            .and_then(|lib| store.maps.const_params.get(&lib))
+            .map(|c| c.as_slice())
+    };
     if let Some(params) = lib_row(item) {
         return Ok(params);
     }
@@ -528,28 +645,41 @@ pub fn const_params_of<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store:
     if let Some(why) = store.fn_gaps.get(&item) {
         return Err(Unmade::Refused(Refusal::FnHead(item, why)));
     }
-    let kind = world_kind(names, keys, store,item).map_err(|e| Unmade::Refused(Refusal::Fill(e)))?;
-    let refuse = |class: KeyClass| Unmade::Refused(Refusal::Kind(KindGap::Unanswered { question: Question::ConstParams(item), class, path: path(names, keys, store, item) }));
+    let kind =
+        world_kind(names, keys, store, item).map_err(|e| Unmade::Refused(Refusal::Fill(e)))?;
+    let refuse = |class: KeyClass| {
+        Unmade::Refused(Refusal::Kind(KindGap::Unanswered {
+            question: Question::ConstParams(item),
+            class,
+            path: path(names, keys, store, item),
+        }))
+    };
     match kind {
         // An opaque of a type alias (front2/tait.rs): its const parameters are the alias's.
-        WorldKind::Opaque { fn_, index } if super::tait::of_alias(index) => match kind_of_key(names, keys, fn_).map_err(|e| Unmade::Refused(Refusal::Fill(e)))? {
-            KeyKind::Item(ItemKind::TypeAlias(lib)) => match store.maps.const_params.get(&lib) {
-                Some(c) => Ok(c.as_slice()),
-                None => Err(want_unmade(names, keys, store, fn_)),
-            },
-            other => Err(refuse(other.class())),
-        },
+        WorldKind::Opaque { fn_, index } if super::tait::of_alias(index) => {
+            match kind_of_key(names, keys, fn_).map_err(|e| Unmade::Refused(Refusal::Fill(e)))? {
+                KeyKind::Item(ItemKind::TypeAlias(lib)) => {
+                    match store.maps.const_params.get(&lib) {
+                        Some(c) => Ok(c.as_slice()),
+                        None => Err(want_unmade(names, keys, store, fn_)),
+                    }
+                }
+                other => Err(refuse(other.class())),
+            }
+        }
         WorldKind::Opaque { fn_, .. } => match store.fns.get(&fn_) {
             Some(f) => Ok(f.consts.as_slice()),
-            None => Err(want_unmade(names, keys, store,fn_)),
+            None => Err(want_unmade(names, keys, store, fn_)),
         },
-        WorldKind::Key(KeyKind::Item(ItemKind::Variant { enum_, .. })) => match store.maps.const_params.get(&enum_) {
-            Some(c) => Ok(c.as_slice()),
-            None => Err(want_unmade(names, keys, store,item)),
-        },
+        WorldKind::Key(KeyKind::Item(ItemKind::Variant { enum_, .. })) => {
+            match store.maps.const_params.get(&enum_) {
+                Some(c) => Ok(c.as_slice()),
+                None => Err(want_unmade(names, keys, store, item)),
+            }
+        }
         WorldKind::Key(KeyKind::Ctor { container, .. }) => match lib_row(container) {
             Some(c) => Ok(c),
-            None => Err(want_unmade(names, keys, store,item)),
+            None => Err(want_unmade(names, keys, store, item)),
         },
         WorldKind::Key(KeyKind::MemberType { container, name }) => {
             let trait_ = match kind_of_key(names, keys, container) {
@@ -557,19 +687,33 @@ pub fn const_params_of<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store:
                 Ok(_) => return Err(refuse(KeyClass::MemberType)),
                 Err(e) => return Err(Unmade::Refused(Refusal::Fill(e))),
             };
-            let (Some(params), Some(&own)) = (store.maps.const_params.get(&trait_), store.maps.assoc_generics.get(&(trait_, Name::of(name)))) else {
-                return Err(want_unmade(names, keys, store,item));
+            let (Some(params), Some(&own)) = (
+                store.maps.const_params.get(&trait_),
+                store.maps.assoc_generics.get(&(trait_, Name::of(name))),
+            ) else {
+                return Err(want_unmade(names, keys, store, item));
             };
             match own {
                 0 => Ok(params.as_slice()),
                 _ => match store.gat_const_params.get(&item) {
                     Some(c) => Ok(c.as_slice()),
-                    None => Err(Unmade::Refused(Refusal::Kind(KindGap::GatConstParams { key: item, own, path: path(names, keys, store, item) }))),
+                    None => Err(Unmade::Refused(Refusal::Kind(KindGap::GatConstParams {
+                        key: item,
+                        own,
+                        path: path(names, keys, store, item),
+                    }))),
                 },
             }
         }
-        WorldKind::Key(KeyKind::Anon { .. }) => Err(Unmade::Refused(Refusal::Kind(KindGap::AnonUnfiled { key: item, path: path(names, keys, store, item) }))),
-        WorldKind::Key(k @ KeyKind::Item(ItemKind::Other { .. } | ItemKind::LibMember { .. })) => Err(refuse(k.class())),
+        WorldKind::Key(KeyKind::Anon { .. }) => {
+            Err(Unmade::Refused(Refusal::Kind(KindGap::AnonUnfiled {
+                key: item,
+                path: path(names, keys, store, item),
+            })))
+        }
+        WorldKind::Key(k @ KeyKind::Item(ItemKind::Other { .. } | ItemKind::LibMember { .. })) => {
+            Err(refuse(k.class()))
+        }
         // Their heads file the row: want them (a made one with no row is `MadeWithoutRow`).
         WorldKind::Key(
             KeyKind::Item(
@@ -584,18 +728,29 @@ pub fn const_params_of<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store:
             )
             | KeyKind::MemberFn { .. }
             | KeyKind::MemberConst { .. },
-        ) => Err(want_unmade(names, keys, store,item)),
+        ) => Err(want_unmade(names, keys, store, item)),
     }
 }
 
 /// A variant's (or a struct's, index 0) definition as a body names it, from its ADT's made
 /// head; an index past its variants is [`KindGap::NoVariant`], naming the ADT and the index.
-pub fn ctor_def<'s, 'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &'s Store<'n>, adt: LibKey, variant: u32) -> Result<Def, Unmade<'s>> {
+pub fn ctor_def<'s, 'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &'s Store<'n>,
+    adt: LibKey,
+    variant: u32,
+) -> Result<Def, Unmade<'s>> {
     let k = checker_of(adt);
     let Some(a) = store.adts.get(&k) else { return Err(Unmade::Want(Want::Adt(adt))) };
     match usize::try_from(variant).ok().and_then(|index| a.variants.as_slice().get(index)) {
         Some(v) => Ok(Def::Ctor { adt: k, variant, kind: v.ctor }),
-        None => Err(Unmade::Refused(Refusal::Kind(KindGap::NoVariant { adt: k, index: variant, variants: a.variants.len(), path: path(names, keys, store, k) }))),
+        None => Err(Unmade::Refused(Refusal::Kind(KindGap::NoVariant {
+            adt: k,
+            index: variant,
+            variants: a.variants.len(),
+            path: path(names, keys, store, k),
+        }))),
     }
 }
 
@@ -606,7 +761,9 @@ impl<'w, 'n, S: NamesSource<'n>> BodyWorld<'w, 'n, S> {
             Unmade::Want(w) => self.store_want(w),
             Unmade::Refused(Refusal::Fill(e)) => self.gap(Gap::Fill(e)),
             Unmade::Refused(Refusal::Kind(g)) => self.gap(Gap::Kind(g)),
-            Unmade::Refused(Refusal::FnHead(k, why)) => self.gap(Gap::FnHead(k, format!("{why:?}").into_boxed_str())),
+            Unmade::Refused(Refusal::FnHead(k, why)) => {
+                self.gap(Gap::FnHead(k, format!("{why:?}").into_boxed_str()))
+            }
         }
     }
 }

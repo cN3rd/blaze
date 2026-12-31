@@ -15,9 +15,9 @@
 //! - Code: function count, 16-byte entries, concatenated code/relocation pairs.
 //!   Function ordinals are independent of item ordinals.
 
-use blaze_ids::{ContentId, b3};
-use alloc::vec::Vec as CapVec;
 use alloc::collections::TryReserveError;
+use alloc::vec::Vec as CapVec;
+use blaze_ids::{ContentId, b3};
 use blaze_typeck::ItemKey;
 
 use super::{CrateIdx, LocalItemIdx, ShardItem, WorldFnId, WorldItemId, word};
@@ -293,7 +293,7 @@ fn table(
     out: &mut CapVec<u8>,
     count: usize,
     width: usize,
-    prefix: usize
+    prefix: usize,
 ) -> Result<usize, RelocError> {
     let len = count.checked_mul(width).and_then(|n| n.checked_add(prefix)).ok_or(TooLarge)?;
     let at = grow(out, len)?;
@@ -475,7 +475,8 @@ impl RelocWorldWriter<'_> {
         }
         let mut end = u64::from(narrow(HEADER_SIZE)?);
         for len in [crates, symbols, impls, heads, bodies, code] {
-            end = end.checked_add(end.wrapping_neg() & 7)
+            end = end
+                .checked_add(end.wrapping_neg() & 7)
                 .and_then(|aligned| aligned.checked_add(len))
                 .ok_or(TooLarge)?;
             if end > u64::from(u32::MAX) || isize::try_from(end).is_err() {
@@ -485,11 +486,7 @@ impl RelocWorldWriter<'_> {
         usize::try_from(end).map_err(|_| TooLarge)
     }
 
-    fn write_impls(
-        &self,
-        out: &mut CapVec<u8>,
-        ids: &[u32]
-    ) -> Result<(), RelocError> {
+    fn write_impls(&self, out: &mut CapVec<u8>, ids: &[u32]) -> Result<(), RelocError> {
         let start = table(out, self.impls.len(), 16, 8)?;
         for (i, row) in self.impls.iter().enumerate() {
             if u32_to_usize(row.header_off_and_flags >> 6) >= self.items.len() {
@@ -619,11 +616,7 @@ impl RelocWorldWriter<'_> {
         Ok(())
     }
 
-    fn write_blobs(
-        &self,
-        out: &mut CapVec<u8>,
-        bodies: bool
-    ) -> Result<(), RelocError> {
+    fn write_blobs(&self, out: &mut CapVec<u8>, bodies: bool) -> Result<(), RelocError> {
         let start = table(out, self.items.len(), 4, 8)?;
         let rows = u32_to_usize(word(out, Symbols.descriptor())) + 16;
         for (i, item) in self.items.iter().enumerate() {
@@ -757,8 +750,8 @@ impl<'a> VerifiedRelocWorld<'a> {
             if off < end {
                 return Err(RelocError::Overlap);
             }
-            let next = usize::try_from(r.offset.checked_add(r.len).ok_or(Bounds)?)
-                .map_err(|_| Bounds)?;
+            let next =
+                usize::try_from(r.offset.checked_add(r.len).ok_or(Bounds)?).map_err(|_| Bounds)?;
             if next > bytes.len() || r.len < minimum {
                 return Err(Bounds);
             }
@@ -1121,14 +1114,12 @@ fn put(bytes: &mut [u8], at: usize, n: u32) {
 #[cfg(test)]
 pub(super) mod tests {
 
-
     use super::{
-        Bodies, Bounds, CapVec, CodeIndexEntry, CompactImplRow, ContentId,
-        CrateIdx, DIRECTORY, HEADER_SIZE, Heads, Impls, InvalidTable, ItemIndexRow, ItemKey,
-        LocalItemIdx, ROOT, RelocCode, RelocCrate, RelocError, RelocItem, RelocSymbol,
-        RelocWorldWriter, SECTIONS, SEED_COUNT, SIGNED, ShardItem, Symbols, TooLarge,
-        VerifiedRelocWorld, WorldFnId, WorldItemId, b3, field, mix, put, range, table,
-        u32_to_usize, word,
+        Bodies, Bounds, CapVec, CodeIndexEntry, CompactImplRow, ContentId, CrateIdx, DIRECTORY,
+        HEADER_SIZE, Heads, Impls, InvalidTable, ItemIndexRow, ItemKey, LocalItemIdx, ROOT,
+        RelocCode, RelocCrate, RelocError, RelocItem, RelocSymbol, RelocWorldWriter, SECTIONS,
+        SEED_COUNT, SIGNED, ShardItem, Symbols, TooLarge, VerifiedRelocWorld, WorldFnId,
+        WorldItemId, b3, field, mix, put, range, table, u32_to_usize, word,
     };
 
     pub(in crate::compiled_world) fn writer() -> RelocWorldWriter<'static> {
@@ -1175,7 +1166,9 @@ pub(super) mod tests {
     fn all_sections_borrow_the_same_unaligned_mapping_on_both_mounts() {
         let bytes = fixture();
         let mut reused = CapVec::new();
-        {  reused.resize(bytes.len() + 9, 0xff); }
+        {
+            reused.resize(bytes.len() + 9, 0xff);
+        }
         assert_eq!(writer().write_to(&mut reused), Ok(()));
         assert_eq!(bytes.as_slice(), reused.as_slice());
         let mut moved = Vec::new();
@@ -1583,7 +1576,7 @@ pub(super) mod tests {
             Err(RelocError::DuplicateSymbol)
         );
         let mut buf = CapVec::new();
-        let result = {  table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4) };
+        let result = { table(&mut buf, crate::u32_to_usize(u32::MAX), 16, 4) };
         assert_eq!(result, Err(TooLarge));
         let mut crates = [writer().crates[0]; 2];
         crates[0].item_count = u32::MAX;

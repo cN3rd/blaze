@@ -7,8 +7,8 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::{
-        self as f, DuplicateHandle, GetLastError, SetHandleInformation, HANDLE,
-        DUPLICATE_SAME_ACCESS, HANDLE_FLAG_INHERIT,
+        self as f, DUPLICATE_SAME_ACCESS, DuplicateHandle, GetLastError, HANDLE,
+        HANDLE_FLAG_INHERIT, SetHandleInformation,
     },
     Security::SECURITY_ATTRIBUTES,
     Storage::FileSystem::{self as fs, CreateFileW, GetFileAttributesW, ReadFile},
@@ -16,23 +16,35 @@ use windows_sys::Win32::{
         Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
         JobObjects as job,
         Pipes::{CreatePipe, PeekNamedPipe},
-        Threading::{self as th, CreateProcessW, GetCurrentProcess, PROCESS_INFORMATION, STARTUPINFOEXW, STARTUPINFOW},
+        Threading::{
+            self as th, CreateProcessW, GetCurrentProcess, PROCESS_INFORMATION, STARTUPINFOEXW,
+            STARTUPINFOW,
+        },
     },
 };
 
 pub(super) type Handle = HANDLE;
 pub(super) type OwnedHandle = StdOwnedHandle;
-pub(super) use f::{ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
+pub(super) use f::{
+    ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
+    ERROR_NOT_ENOUGH_MEMORY,
+};
 pub(super) use fs::FILE_ATTRIBUTE_DIRECTORY;
-pub(super) use th::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS};
+pub(super) use th::{
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS,
+};
 pub(super) const STILL_ACTIVE: u32 = f::STILL_ACTIVE as u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct WinError(pub u32);
 
 impl WinError {
-    pub(super) fn code(self) -> u32 { self.0 }
-    fn last() -> Self { Self(unsafe { GetLastError() }) }
+    pub(super) fn code(self) -> u32 {
+        self.0
+    }
+    fn last() -> Self {
+        Self(unsafe { GetLastError() })
+    }
 }
 
 fn checked(ok: i32) -> Result<(), WinError> {
@@ -48,22 +60,28 @@ pub(super) trait HandleRef {
     fn handle(&self) -> Handle;
 }
 impl HandleRef for OwnedHandle {
-    fn handle(&self) -> Handle { self.as_raw_handle() }
+    fn handle(&self) -> Handle {
+        self.as_raw_handle()
+    }
 }
 
-pub(super) fn u32_to_usize(value: u32) -> usize { value as usize }
+pub(super) fn u32_to_usize(value: u32) -> usize {
+    value as usize
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct WideCStr<'a>(&'a [u16]);
 impl<'a> WideCStr<'a> {
     pub(super) fn new(units: &'a [u16]) -> Option<Self> {
-        if units.last() == Some(&0) && !units[..units.len()-1].contains(&0) {
+        if units.last() == Some(&0) && !units[..units.len() - 1].contains(&0) {
             Some(Self(units))
         } else {
             None
         }
     }
-    fn as_ptr(self) -> *const u16 { self.0.as_ptr() }
+    fn as_ptr(self) -> *const u16 {
+        self.0.as_ptr()
+    }
 }
 
 pub(super) fn get_file_attributes(path: WideCStr<'_>) -> Result<u32, WinError> {
@@ -71,7 +89,11 @@ pub(super) fn get_file_attributes(path: WideCStr<'_>) -> Result<u32, WinError> {
     if attrs == fs::INVALID_FILE_ATTRIBUTES { Err(WinError::last()) } else { Ok(attrs) }
 }
 
-pub(super) enum StdStream { Input, Output, Error }
+pub(super) enum StdStream {
+    Input,
+    Output,
+    Error,
+}
 pub(super) mod console {
     use super::*;
     pub(in crate::win_linked) fn std_handle(stream: StdStream) -> Result<Option<Handle>, WinError> {
@@ -81,8 +103,13 @@ pub(super) mod console {
             StdStream::Error => STD_ERROR_HANDLE,
         };
         let h = unsafe { GetStdHandle(id) };
-        if h == f::INVALID_HANDLE_VALUE { Err(WinError::last()) }
-        else if h.is_null() { Ok(None) } else { Ok(Some(h)) }
+        if h == f::INVALID_HANDLE_VALUE {
+            Err(WinError::last())
+        } else if h.is_null() {
+            Ok(None)
+        } else {
+            Ok(Some(h))
+        }
     }
 }
 
@@ -92,7 +119,9 @@ pub(super) fn duplicate_inheritable(source: Handle) -> Result<OwnedHandle, WinEr
     }
     let mut result = ptr::null_mut();
     let current = unsafe { GetCurrentProcess() };
-    checked(unsafe { DuplicateHandle(current, source, current, &mut result, 0, 1, DUPLICATE_SAME_ACCESS) })?;
+    checked(unsafe {
+        DuplicateHandle(current, source, current, &mut result, 0, 1, DUPLICATE_SAME_ACCESS)
+    })?;
     Ok(owned(result))
 }
 
@@ -105,15 +134,24 @@ pub(super) fn open_null_device(writable: bool, inheritable: bool) -> Result<Owne
     };
     let access = if writable { f::GENERIC_WRITE } else { f::GENERIC_READ };
     let h = unsafe {
-        CreateFileW(name.as_ptr(), access, fs::FILE_SHARE_READ | fs::FILE_SHARE_WRITE,
-            &attrs, fs::OPEN_EXISTING, 0, ptr::null_mut())
+        CreateFileW(
+            name.as_ptr(),
+            access,
+            fs::FILE_SHARE_READ | fs::FILE_SHARE_WRITE,
+            &attrs,
+            fs::OPEN_EXISTING,
+            0,
+            ptr::null_mut(),
+        )
     };
     if h == f::INVALID_HANDLE_VALUE { Err(WinError::last()) } else { Ok(owned(h)) }
 }
 
-pub(super) fn create_pipe_pair(size: u32, read_inheritable: bool, write_inheritable: bool)
-    -> Result<(OwnedHandle, OwnedHandle), WinError>
-{
+pub(super) fn create_pipe_pair(
+    size: u32,
+    read_inheritable: bool,
+    write_inheritable: bool,
+) -> Result<(OwnedHandle, OwnedHandle), WinError> {
     let mut r = ptr::null_mut();
     let mut w = ptr::null_mut();
     checked(unsafe { CreatePipe(&mut r, &mut w, ptr::null(), size) })?;
@@ -130,7 +168,9 @@ pub(super) fn create_pipe_pair(size: u32, read_inheritable: bool, write_inherita
 
 pub(super) fn peek_pipe_available(pipe: Handle) -> Result<u32, WinError> {
     let mut available = 0;
-    checked(unsafe { PeekNamedPipe(pipe, ptr::null_mut(), 0, ptr::null_mut(), &mut available, ptr::null_mut()) })?;
+    checked(unsafe {
+        PeekNamedPipe(pipe, ptr::null_mut(), 0, ptr::null_mut(), &mut available, ptr::null_mut())
+    })?;
     Ok(available)
 }
 
@@ -154,12 +194,18 @@ pub(super) struct JobObject(OwnedHandle);
 impl JobObject {
     pub(super) fn create_with_limits(l: JobLimits) -> Result<Self, WinError> {
         let h = unsafe { job::CreateJobObjectW(ptr::null(), ptr::null()) };
-        if h.is_null() { return Err(WinError::last()); }
+        if h.is_null() {
+            return Err(WinError::last());
+        }
         let this = Self(owned(h));
         let mut info: job::JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         let basic = &mut info.BasicLimitInformation;
-        if l.kill_on_close { basic.LimitFlags |= job::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE; }
-        if l.die_on_unhandled_exception { basic.LimitFlags |= job::JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION; }
+        if l.kill_on_close {
+            basic.LimitFlags |= job::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        if l.die_on_unhandled_exception {
+            basic.LimitFlags |= job::JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+        }
         if let Some(n) = l.active_process_limit {
             basic.LimitFlags |= job::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
             basic.ActiveProcessLimit = n;
@@ -176,17 +222,33 @@ impl JobObject {
             basic.LimitFlags |= job::JOB_OBJECT_LIMIT_JOB_TIME;
             basic.PerJobUserTimeLimit = n;
         }
-        checked(unsafe { job::SetInformationJobObject(h, job::JobObjectExtendedLimitInformation,
-            (&info as *const job::JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(), size_of_val(&info) as u32) })?;
+        checked(unsafe {
+            job::SetInformationJobObject(
+                h,
+                job::JobObjectExtendedLimitInformation,
+                (&info as *const job::JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+                size_of_val(&info) as u32,
+            )
+        })?;
         if l.restrict_ui {
             let ui = job::JOBOBJECT_BASIC_UI_RESTRICTIONS {
-                UIRestrictionsClass: job::JOB_OBJECT_UILIMIT_HANDLES | job::JOB_OBJECT_UILIMIT_READCLIPBOARD
-                    | job::JOB_OBJECT_UILIMIT_WRITECLIPBOARD | job::JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
-                    | job::JOB_OBJECT_UILIMIT_DISPLAYSETTINGS | job::JOB_OBJECT_UILIMIT_DESKTOP
-                    | job::JOB_OBJECT_UILIMIT_EXITWINDOWS | job::JOB_OBJECT_UILIMIT_GLOBALATOMS,
+                UIRestrictionsClass: job::JOB_OBJECT_UILIMIT_HANDLES
+                    | job::JOB_OBJECT_UILIMIT_READCLIPBOARD
+                    | job::JOB_OBJECT_UILIMIT_WRITECLIPBOARD
+                    | job::JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+                    | job::JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+                    | job::JOB_OBJECT_UILIMIT_DESKTOP
+                    | job::JOB_OBJECT_UILIMIT_EXITWINDOWS
+                    | job::JOB_OBJECT_UILIMIT_GLOBALATOMS,
             };
-            checked(unsafe { job::SetInformationJobObject(h, job::JobObjectBasicUIRestrictions,
-                (&ui as *const job::JOBOBJECT_BASIC_UI_RESTRICTIONS).cast(), size_of_val(&ui) as u32) })?;
+            checked(unsafe {
+                job::SetInformationJobObject(
+                    h,
+                    job::JobObjectBasicUIRestrictions,
+                    (&ui as *const job::JOBOBJECT_BASIC_UI_RESTRICTIONS).cast(),
+                    size_of_val(&ui) as u32,
+                )
+            })?;
         }
         Ok(this)
     }
@@ -198,7 +260,11 @@ impl JobObject {
     }
 }
 
-pub(super) enum Wait { Signaled, Abandoned, TimedOut }
+pub(super) enum Wait {
+    Signaled,
+    Abandoned,
+    TimedOut,
+}
 pub(super) fn wait_for_single_object(h: Handle, timeout: u32) -> Result<Wait, WinError> {
     match unsafe { th::WaitForSingleObject(h, timeout) } {
         f::WAIT_OBJECT_0 => Ok(Wait::Signaled),
@@ -222,10 +288,14 @@ pub(super) fn resume_thread(h: Handle) -> Result<u32, WinError> {
 }
 #[cfg(test)]
 pub(super) fn is_process_alive(pid: u32) -> Result<bool, WinError> {
-    if pid == 0 { return Ok(false); }
+    if pid == 0 {
+        return Ok(false);
+    }
     let mut h = unsafe { th::OpenProcess(th::PROCESS_SYNCHRONIZE, 0, pid) };
     let query_only = h.is_null() && WinError::last().code() == ERROR_ACCESS_DENIED;
-    if query_only { h = unsafe { th::OpenProcess(th::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) }; }
+    if query_only {
+        h = unsafe { th::OpenProcess(th::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    }
     if h.is_null() {
         return match WinError::last() {
             WinError(f::ERROR_INVALID_PARAMETER) => Ok(false),
@@ -234,11 +304,15 @@ pub(super) fn is_process_alive(pid: u32) -> Result<bool, WinError> {
         };
     }
     let owned = owned(h);
-    if query_only { Ok(process_exit_code(owned.handle())?.is_none()) }
-    else { match wait_for_single_object(owned.handle(), 0)? {
-        Wait::Signaled => Ok(false), Wait::TimedOut => Ok(true),
-        Wait::Abandoned => Err(WinError(f::WAIT_ABANDONED)),
-    }}
+    if query_only {
+        Ok(process_exit_code(owned.handle())?.is_none())
+    } else {
+        match wait_for_single_object(owned.handle(), 0)? {
+            Wait::Signaled => Ok(false),
+            Wait::TimedOut => Ok(true),
+            Wait::Abandoned => Err(WinError(f::WAIT_ABANDONED)),
+        }
+    }
 }
 
 pub(super) struct SpawnStdio<'a> {
@@ -257,15 +331,21 @@ pub(super) struct SpawnedProcess {
 }
 struct AttrGuard(th::LPPROC_THREAD_ATTRIBUTE_LIST);
 impl Drop for AttrGuard {
-    fn drop(&mut self) { unsafe { th::DeleteProcThreadAttributeList(self.0) }; }
+    fn drop(&mut self) {
+        unsafe { th::DeleteProcThreadAttributeList(self.0) };
+    }
 }
 pub(super) fn spawn_with_stdio(spec: SpawnStdio<'_>) -> Result<SpawnedProcess, WinError> {
-    if spec.command_line.len() > 32767 || spec.command_line.last() != Some(&0)
-        || spec.environment.is_some_and(|env| !env.ends_with(&[0, 0])) {
+    if spec.command_line.len() > 32767
+        || spec.command_line.last() != Some(&0)
+        || spec.environment.is_some_and(|env| !env.ends_with(&[0, 0]))
+    {
         return Err(WinError(ERROR_INVALID_PARAMETER));
     }
     let mut flags = spec.flags;
-    if spec.environment.is_some() { flags |= th::CREATE_UNICODE_ENVIRONMENT; }
+    if spec.environment.is_some() {
+        flags |= th::CREATE_UNICODE_ENVIRONMENT;
+    }
     let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     if let Some([stdin, stdout, stderr]) = spec.std_handles {
         if ![stdin, stdout, stderr].iter().all(|h| spec.inherit_handles.contains(h)) {
@@ -291,17 +371,42 @@ pub(super) fn spawn_with_stdio(spec: SpawnStdio<'_>) -> Result<SpawnedProcess, W
         let list = attr_buf.as_mut_ptr().cast();
         checked(unsafe { th::InitializeProcThreadAttributeList(list, 1, 0, &mut needed) })?;
         guard = Some(AttrGuard(list));
-        checked(unsafe { th::UpdateProcThreadAttribute(list, 0, th::PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-            spec.inherit_handles.as_ptr().cast(), size_of_val(spec.inherit_handles), ptr::null_mut(), ptr::null()) })?;
+        checked(unsafe {
+            th::UpdateProcThreadAttribute(
+                list,
+                0,
+                th::PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                spec.inherit_handles.as_ptr().cast(),
+                size_of_val(spec.inherit_handles),
+                ptr::null_mut(),
+                ptr::null(),
+            )
+        })?;
         startup.lpAttributeList = list;
     }
-    startup.StartupInfo.cb = if guard.is_some() { size_of::<STARTUPINFOEXW>() as u32 }
-        else { size_of::<STARTUPINFOW>() as u32 };
+    startup.StartupInfo.cb = if guard.is_some() {
+        size_of::<STARTUPINFOEXW>() as u32
+    } else {
+        size_of::<STARTUPINFOW>() as u32
+    };
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-    checked(unsafe { CreateProcessW(spec.application.map_or(ptr::null(), WideCStr::as_ptr),
-        spec.command_line.as_mut_ptr(), ptr::null(), ptr::null(), i32::from(guard.is_some()), flags,
-        spec.environment.map_or(ptr::null(), |s| s.as_ptr().cast()),
-        spec.current_dir.map_or(ptr::null(), WideCStr::as_ptr), &startup.StartupInfo, &mut pi) })?;
-    Ok(SpawnedProcess { process: owned(pi.hProcess), thread: owned(pi.hThread), pid: pi.dwProcessId })
+    checked(unsafe {
+        CreateProcessW(
+            spec.application.map_or(ptr::null(), WideCStr::as_ptr),
+            spec.command_line.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            i32::from(guard.is_some()),
+            flags,
+            spec.environment.map_or(ptr::null(), |s| s.as_ptr().cast()),
+            spec.current_dir.map_or(ptr::null(), WideCStr::as_ptr),
+            &startup.StartupInfo,
+            &mut pi,
+        )
+    })?;
+    Ok(SpawnedProcess {
+        process: owned(pi.hProcess),
+        thread: owned(pi.hThread),
+        pid: pi.dwProcessId,
+    })
 }
-

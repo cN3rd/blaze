@@ -130,7 +130,10 @@ fn the_owners_case_offers_the_unused_parameter() {
     assert_eq!(said(&c, &done, Rules::WithoutUnused), "tied a b", "the control: rule (2) decides");
     let s = &done.suggests;
     let fix = pick(s, &s.holes[0], &c.names, Rules::All).expect("text").fix(&s.holes[0]);
-    assert_eq!(fix.map(|x| (x.at, x.from)), Some((Range { start: hole.0, end: hole.0 + 1 }, Range { start: 1001, end: 1002 })));
+    assert_eq!(
+        fix.map(|x| (x.at, x.from)),
+        Some((Range { start: hole.0, end: hole.0 + 1 }, Range { start: 1001, end: 1002 }))
+    );
 }
 
 /// (2) The type filter: `s: &str` never fits beside a `u32` operand; `a` is used, so the pick
@@ -160,7 +163,10 @@ fn a_candidate_of_the_wrong_type_is_never_offered() {
     let done = check(&fx, &t, f, root);
     assert_eq!(said(&t, &done, Rules::All), "unused a");
     let cands = done.suggests.cands_of(&done.suggests.holes[0]);
-    assert!(cands.iter().all(|x| x.taken != Taken::Local(PatId(1))), "`s` is dropped by its type: {cands:?}");
+    assert!(
+        cands.iter().all(|x| x.taken != Taken::Local(PatId(1))),
+        "`s` is dropped by its type: {cands:?}"
+    );
 }
 
 /// (3) Spelling, with transposition: `coutn` is `count` with two letters swapped (distance 1;
@@ -231,7 +237,10 @@ fn the_hole_is_no_use_and_an_underscore_is_unused_on_purpose() {
     let s = &done.suggests;
     assert_eq!(s.holes.len(), 2);
     for h in &s.holes {
-        assert!(matches!(pick(s, h, &c.names, Rules::All), Ok(Pick::Unused(x)) if x.taken == Taken::Local(PatId(1))), "{s:?}");
+        assert!(
+            matches!(pick(s, h, &c.names, Rules::All), Ok(Pick::Unused(x)) if x.taken == Taken::Local(PatId(1))),
+            "{s:?}"
+        );
     }
     let mut u = Case::new();
     let a = u.param("a");
@@ -258,7 +267,10 @@ fn the_search_costs_nothing_on_a_clean_body_and_is_counted_on_200_locals() {
     let root = c.b.block(&[], Some(sum));
     let done = check(&fx, &c, f, root);
     assert!(done.diags.is_empty(), "{:?}", done.diags);
-    assert_eq!((done.suggests.holes.len(), done.suggests.cands.len(), done.suggests.steps), (0, 0, 0));
+    assert_eq!(
+        (done.suggests.holes.len(), done.suggests.cands.len(), done.suggests.steps),
+        (0, 0, 0)
+    );
 
     let (fx, f) = world(u32s(0), |fx| fx.u32());
     let mut big = Case::new();

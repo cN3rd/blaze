@@ -17,14 +17,16 @@
 
 use core::fmt;
 
-use hashbrown::HashMap;
 use crate::resolve::ScopeStorage;
+use hashbrown::HashMap;
 
 use crate::crate_scope::Dep;
 use crate::expansions::KeptExpansions;
 use crate::graph::{CrateId, Sysroot};
 use crate::prepares::Prepares;
-use crate::resolve::{Built, CrateInput, CrateNames, Names, NamesError, SourceTexts, graph_of, resolve_one};
+use crate::resolve::{
+    Built, CrateInput, CrateNames, Names, NamesError, SourceTexts, graph_of, resolve_one,
+};
 use crate::task::Par;
 use alloc::vec::Vec;
 
@@ -49,16 +51,30 @@ impl fmt::Display for ApartError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ApartError::Names(error) => write!(f, "{error}"),
-            ApartError::NoSuchCrate { apart, crates } => write!(f, "the crate to resolve apart is crate {apart}, past the {crates} inputs"),
-            ApartError::DependedOn { apart, by, named } => {
-                write!(f, "crate `{apart}` cannot be resolved apart: crate `{by}` depends on it (as `{named}`)")
+            ApartError::NoSuchCrate { apart, crates } => {
+                write!(f, "the crate to resolve apart is crate {apart}, past the {crates} inputs")
             }
-            ApartError::IsSysroot { apart } => write!(f, "crate `{apart}` cannot be resolved apart: it is a sysroot crate, which every crate reaches"),
+            ApartError::DependedOn { apart, by, named } => {
+                write!(
+                    f,
+                    "crate `{apart}` cannot be resolved apart: crate `{by}` depends on it (as `{named}`)"
+                )
+            }
+            ApartError::IsSysroot { apart } => write!(
+                f,
+                "crate `{apart}` cannot be resolved apart: it is a sysroot crate, which every crate reaches"
+            ),
             ApartError::Count { solved, given } => {
-                write!(f, "the crates given to finish ({given}) are not the {solved} the others were resolved among")
+                write!(
+                    f,
+                    "the crates given to finish ({given}) are not the {solved} the others were resolved among"
+                )
             }
             ApartError::Differs { krate, what } => {
-                write!(f, "crate `{krate}`: its {what} is not what the other crates were resolved under (only the texts of the crate apart may change)")
+                write!(
+                    f,
+                    "crate `{krate}`: its {what} is not what the other crates were resolved under (only the texts of the crate apart may change)"
+                )
             }
         }
     }
@@ -131,7 +147,18 @@ impl<'a> Apart<'a> {
                 };
                 let done = {
                     let built = Built { crates: &finished, by_prefix: &by_prefix, asked: None };
-                    resolve_one::<S, P>(&graph, input, id, id.index(), &built, sources, par, &prepares, &KeptExpansions::none(), bump)?
+                    resolve_one::<S, P>(
+                        &graph,
+                        input,
+                        id,
+                        id.index(),
+                        &built,
+                        sources,
+                        par,
+                        &prepares,
+                        &KeptExpansions::none(),
+                        bump,
+                    )?
                 };
                 let done: &'a CrateNames<'a> = bump.crates.push_get(alloc::boxed::Box::new(done));
                 by_prefix.insert(done.key.prefix(), id.index());
@@ -156,7 +183,12 @@ impl<'a> Apart<'a> {
     /// `crates` are [`Apart::solve`]'s but for the texts of the crate apart (its `root`,
     /// `shown_from` and `script`); any other difference is refused by name. `self` is not
     /// changed: the call may be made again with other texts.
-    pub fn finish<S: SourceTexts<'a>, P: Par>(&self, crates: &[CrateInput<'a>], sources: &S, par: &P) -> Result<Names<'a>, ApartError<'a>> {
+    pub fn finish<S: SourceTexts<'a>, P: Par>(
+        &self,
+        crates: &[CrateInput<'a>],
+        sources: &S,
+        par: &P,
+    ) -> Result<Names<'a>, ApartError<'a>> {
         if crates.len() != self.whole.len() {
             return Err(ApartError::Count { solved: self.whole.len(), given: crates.len() });
         }
@@ -188,11 +220,23 @@ impl<'a> Apart<'a> {
             }
         }
         let graph = graph_of(crates, self.sysroot)?;
-        let id = CrateId(u32::try_from(self.apart)
-            .map_err(|_| NamesError::Graph(crate::graph::GraphError::TooMany { crates: crates.len() }))?);
+        let id = CrateId(u32::try_from(self.apart).map_err(|_| {
+            NamesError::Graph(crate::graph::GraphError::TooMany { crates: crates.len() })
+        })?);
         let done = {
             let built = Built { crates: &self.finished, by_prefix: &self.by_prefix, asked: None };
-            resolve_one::<S, P>(&graph, &input, id, self.apart, &built, sources, par, &self.prepares, &KeptExpansions::none(), self.alloc)?
+            resolve_one::<S, P>(
+                &graph,
+                &input,
+                id,
+                self.apart,
+                &built,
+                sources,
+                par,
+                &self.prepares,
+                &KeptExpansions::none(),
+                self.alloc,
+            )?
         };
         let done: &'a CrateNames<'a> = self.alloc.crates.push_get(alloc::boxed::Box::new(done));
         let mut all = Vec::with_capacity(crates.len());
@@ -200,7 +244,11 @@ impl<'a> Apart<'a> {
             match c {
                 None if at == self.apart => all.push(done),
                 Some(c) => all.push(*c),
-                None => return Err(ApartError::Names(NamesError::NotResolved { krate: crates[at].name })),
+                None => {
+                    return Err(ApartError::Names(NamesError::NotResolved {
+                        krate: crates[at].name,
+                    }));
+                }
             }
         }
         Names::of_crates(crates, self.sysroot, &all).map_err(ApartError::Names)

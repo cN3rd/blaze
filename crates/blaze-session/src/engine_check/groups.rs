@@ -4,8 +4,8 @@
 //! carrying the actual frozen runs. A change of constructor coverage must never
 //! make a sibling task appear to own those constructors.
 
-use blaze_drive::{Key, Kind, Name, Part};
 use blaze_drive::record::{Listed, write_listed};
+use blaze_drive::{Key, Kind, Name, Part};
 use blaze_ids::ContentId;
 use blaze_run::guarded::GuardedVec;
 
@@ -26,18 +26,22 @@ pub(super) fn publish(
     for &(name, payload, part) in rows {
         // A signature held by no unit has no record. Every listed record must
         // have a trailer, even when it has no runs (engine_run_answer::facts_of).
-        let (runs, facts) = crate::engine_seeds::runs_from(payload).map_err(|what| CliError::Text { what })?;
+        let (runs, facts) =
+            crate::engine_seeds::runs_from(payload).map_err(|what| CliError::Text { what })?;
         crate::engine_body_facts::read(facts).map_err(|_| CliError::Text {
             what: "a head shard contains malformed constructor facts (engine_check/groups.rs)",
         })?;
-        let trailer = payload.get(runs.len()..).ok_or_else(|| CliError::Text { what: "invalid head shard run length" })?;
+        let trailer = payload
+            .get(runs.len()..)
+            .ok_or_else(|| CliError::Text { what: "invalid head shard run length" })?;
         entries.push((trailer, name, part));
     }
     entries.sort_unstable_by_key(|&(trailer, name, _)| (trailer, name));
     let mut parts = GuardedVec::new();
     let mut count = 0u32;
     for group in crate::adjacent_runs(entries.as_slice(), |a, b| a.0 == b.0) {
-        let trailer = group.first().ok_or_else(|| CliError::Text { what: "empty head shard group" })?.0;
+        let trailer =
+            group.first().ok_or_else(|| CliError::Text { what: "empty head shard group" })?.0;
         parts.clear();
         parts.extend(group.iter().filter_map(|entry| entry.2));
         let listed = Listed { parts: &parts, paths: &[], findings: &[] };

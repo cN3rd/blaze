@@ -147,15 +147,19 @@ impl AsmClass {
             (AsmClass::A64Reg, AsmTy::Scalar(s)) => matches!(s, I8 | I16 | I32 | I64 | F32 | F64),
             (AsmClass::A64Vreg, AsmTy::Scalar(s)) => matches!(s, I8 | I16 | I32 | I64 | F32 | F64),
             (AsmClass::A64Vreg, AsmTy::Vector { elem, lanes }) => {
-                matches!(elem, I8 | I16 | I32 | I64 | F32 | F64) && matches!(elem.bits().checked_mul(lanes), Some(64 | 128))
+                matches!(elem, I8 | I16 | I32 | I64 | F32 | F64)
+                    && matches!(elem.bits().checked_mul(lanes), Some(64 | 128))
             }
             (AsmClass::X86Reg, AsmTy::Scalar(s)) => matches!(s, I16 | I32 | I64 | F32 | F64),
             (AsmClass::X86RegByte, AsmTy::Scalar(s)) => s == I8,
             (AsmClass::X86Xmm, AsmTy::Scalar(s)) => matches!(s, I32 | I64 | F32 | F64),
             (AsmClass::X86Xmm, AsmTy::Vector { elem, lanes }) => {
-                matches!(elem, I8 | I16 | I32 | I64 | F32 | F64) && elem.bits().checked_mul(lanes) == Some(128)
+                matches!(elem, I8 | I16 | I32 | I64 | F32 | F64)
+                    && elem.bits().checked_mul(lanes) == Some(128)
             }
-            (AsmClass::A64Reg | AsmClass::X86Reg | AsmClass::X86RegByte, AsmTy::Vector { .. }) => false,
+            (AsmClass::A64Reg | AsmClass::X86Reg | AsmClass::X86RegByte, AsmTy::Vector { .. }) => {
+                false
+            }
         }
     }
 }
@@ -217,7 +221,9 @@ fn numbered(name: &str, prefix: &str, max: u8) -> Option<u8> {
     if digits.is_empty() || digits.len() > 2 || (digits.len() == 2 && digits.starts_with('0')) {
         return None;
     }
-    let n: u8 = digits.bytes().try_fold(0u8, |acc, b| if b.is_ascii_digit() { Some(acc * 10 + (b - b'0')) } else { None })?;
+    let n: u8 = digits.bytes().try_fold(0u8, |acc, b| {
+        if b.is_ascii_digit() { Some(acc * 10 + (b - b'0')) } else { None }
+    })?;
     (n <= max).then_some(n)
 }
 
@@ -229,7 +235,9 @@ fn class_named(arch: AsmArch, name: &str) -> RegLookup {
         (AsmArch::X86_64, "reg_byte") => AsmClass::X86RegByte,
         (AsmArch::X86_64, "xmm_reg") => AsmClass::X86Xmm,
         (AsmArch::X86_64, "ymm_reg" | "zmm_reg" | "kreg" | "kreg0") => {
-            return RegLookup::Unported("an `asm!` register class that needs a target feature beyond the base set");
+            return RegLookup::Unported(
+                "an `asm!` register class that needs a target feature beyond the base set",
+            );
         }
         // Clobber-only classes ("Only clobbers") and every other name: no operand class.
         (AsmArch::Aarch64 | AsmArch::X86_64, _) => return RegLookup::Unknown,
@@ -247,7 +255,9 @@ fn explicit_named(arch: AsmArch, name: &str) -> RegLookup {
             });
             if let Some(n) = gpr {
                 return match n {
-                    18 => RegLookup::Unported("`x18` as an `asm!` operand (reserved on some operating systems; the record reads none)"),
+                    18 => RegLookup::Unported(
+                        "`x18` as an `asm!` operand (reserved on some operating systems; the record reads none)",
+                    ),
                     19 | 29 => RegLookup::Reserved,
                     _ => RegLookup::Class(AsmClass::A64Reg, Some((GPR, n))),
                 };
@@ -280,14 +290,35 @@ fn explicit_named(arch: AsmArch, name: &str) -> RegLookup {
             }
             if matches!(
                 name,
-                "rbx" | "ebx" | "bx" | "bl" | "rbp" | "ebp" | "bp" | "bpl" | "rsp" | "esp" | "sp" | "spl" | "rip" | "eip" | "ip"
+                "rbx"
+                    | "ebx"
+                    | "bx"
+                    | "bl"
+                    | "rbp"
+                    | "ebp"
+                    | "bp"
+                    | "bpl"
+                    | "rsp"
+                    | "esp"
+                    | "sp"
+                    | "spl"
+                    | "rip"
+                    | "eip"
+                    | "ip"
             ) {
                 return RegLookup::Reserved;
             }
             if matches!(name, "ah" | "ch" | "dh" | "bh") {
-                return RegLookup::Unported("a high-byte register (`ah`..`dh`) as an `asm!` operand");
+                return RegLookup::Unported(
+                    "a high-byte register (`ah`..`dh`) as an `asm!` operand",
+                );
             }
-            for (suffix, class) in [("b", AsmClass::X86RegByte), ("w", AsmClass::X86Reg), ("d", AsmClass::X86Reg), ("", AsmClass::X86Reg)] {
+            for (suffix, class) in [
+                ("b", AsmClass::X86RegByte),
+                ("w", AsmClass::X86Reg),
+                ("d", AsmClass::X86Reg),
+                ("", AsmClass::X86Reg),
+            ] {
                 let Some(stem) = name.strip_suffix(suffix) else { continue };
                 if let Some(n) = numbered(stem, "r", 15).filter(|&n| n >= 8) {
                     return RegLookup::Class(class, Some((GPR, n)));
@@ -331,14 +362,22 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// `asm!`: the registers named (state 0), then each operand's expression in order (`f.a`
     /// the operand, `f.b` 1 while a split `inout`'s output is checked, `f.t` its input's
     /// type); its type is `!` with `noreturn`, else `()`.
-    pub(crate) fn expr_asm(&mut self, mut f: Frame, operands: List, arch: AsmArch, options: u16) -> Result<Flow, Stop> {
+    pub(crate) fn expr_asm(
+        &mut self,
+        mut f: Frame,
+        operands: List,
+        arch: AsmArch,
+        options: u16,
+    ) -> Result<Flow, Stop> {
         let ops = self.body.asm_operand_list(operands)?;
         if f.state == 0 {
             self.asm_registers(ops, arch)?;
             f.a = 0;
             f.b = 0;
         } else {
-            let o = *ops.get(f.a as usize).ok_or(CheckError::Malformed(crate::error::Malformed::Expr(ExprId(f.a))))?;
+            let o = *ops
+                .get(f.a as usize)
+                .ok_or(CheckError::Malformed(crate::error::Malformed::Expr(ExprId(f.a))))?;
             let t = self.ret;
             let class = match o.reg {
                 Some(reg) => match lookup(&self.body, arch, reg)? {
@@ -369,7 +408,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 }
                 AsmKind::InOut | AsmKind::InLateOut => {
                     if let (Some(class), Some(x)) = (class, o.out_expr) {
-                        self.asms.push(AsmCheck::Reg { expr: o.expr, ty: f.t, class, out: Some((x, t)) });
+                        self.asms.push(AsmCheck::Reg {
+                            expr: o.expr,
+                            ty: f.t,
+                            class,
+                            out: Some((x, t)),
+                        });
                     }
                 }
                 AsmKind::In | AsmKind::Out | AsmKind::LateOut => {
@@ -382,8 +426,14 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     let at = At::Expr(o.expr);
                     let def = self.expr_def(o.expr);
                     let named = matches!(self.body.expr(o.expr)?, Expr::Path(_));
-                    if !(named && matches!(def, Some(Def::Fn(_) | Def::Static(..)))) && !self.is_err(t) {
-                        self.diag(DiagCode::AsmOperandType, at, About::found_named(t, Name::of("sym")));
+                    if !(named && matches!(def, Some(Def::Fn(_) | Def::Static(..))))
+                        && !self.is_err(t)
+                    {
+                        self.diag(
+                            DiagCode::AsmOperandType,
+                            at,
+                            About::found_named(t, Name::of("sym")),
+                        );
                     }
                 }
                 // Coerced to `()` where it was pushed.
@@ -393,7 +443,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             f.b = 0;
         }
         while let Some(&o) = ops.get(f.a as usize) {
-            if o.kind.is_output() && !o.kind.is_input() && self.body.expr(o.expr)? == Expr::Underscore {
+            if o.kind.is_output()
+                && !o.kind.is_input()
+                && self.body.expr(o.expr)? == Expr::Underscore
+            {
                 // `out(reg) _` / `lateout(reg) _`: discarded output, mark reached with `()` so
                 // writeback never rejects its slot as unreached.
                 self.mark_asm_discarded(o.expr);
@@ -406,13 +459,21 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             self.resume(f, 1)?;
             if o.kind == AsmKind::Label {
                 let to = self.common.unit;
-                self.push_expr(o.expr, Expectation::HasType(to), Then::Coerce { to, two_phase: false })?;
+                self.push_expr(
+                    o.expr,
+                    Expectation::HasType(to),
+                    Then::Coerce { to, two_phase: false },
+                )?;
             } else {
                 self.push_expr(o.expr, Expectation::None, Then::Nothing)?;
             }
             return Ok(Flow::Wait);
         }
-        Ok(Flow::Done(if options & ASM_NORETURN != 0 { self.common.never } else { self.common.unit }))
+        Ok(Flow::Done(if options & ASM_NORETURN != 0 {
+            self.common.never
+        } else {
+            self.common.unit
+        }))
     }
 
     /// Marks a discarded `_` output slot reached with `()` so writeback never rejects it as
@@ -441,7 +502,8 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             match lookup(&self.body, arch, reg)? {
                 RegLookup::Class(_, None) => {}
                 RegLookup::Class(_, Some((bank, number))) => {
-                    let slot = occupied.get_mut(usize::from(bank))
+                    let slot = occupied
+                        .get_mut(usize::from(bank))
                         .and_then(|row| row.get_mut(usize::from(number)))
                         .ok_or(CheckError::Malformed(crate::error::Malformed::Expr(o.expr)))?;
                     let early = o.kind.is_input() || o.kind == AsmKind::Out;
@@ -474,7 +536,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         continue;
                     }
                     if !matches!(self.view(t), TyView::Int(_) | TyView::Uint(_)) {
-                        self.diag(DiagCode::AsmOperandType, At::Expr(expr), About::found_named(t, Name::of("const")));
+                        self.diag(
+                            DiagCode::AsmOperandType,
+                            At::Expr(expr),
+                            About::found_named(t, Name::of("const")),
+                        );
                     }
                 }
                 AsmCheck::Reg { expr, ty, class, out } => {
@@ -486,7 +552,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     let a = self.asm_ty(t, expr)?;
                     let ok = a.is_some_and(|a| class.allows(a));
                     if !ok {
-                        self.diag(DiagCode::AsmOperandType, at, About::found_named(t, class.name()));
+                        self.diag(
+                            DiagCode::AsmOperandType,
+                            at,
+                            About::found_named(t, class.name()),
+                        );
                         continue;
                     }
                     let Some((x, ot)) = out else { continue };
@@ -495,7 +565,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         continue;
                     }
                     if self.asm_ty(o, x)? != a {
-                        self.diag(DiagCode::AsmOperandType, At::Expr(x), About::Types { expected: Some(t), found: o, name: Some(class.name()) });
+                        self.diag(
+                            DiagCode::AsmOperandType,
+                            At::Expr(x),
+                            About::Types { expected: Some(t), found: o, name: Some(class.name()) },
+                        );
                     }
                 }
             }
@@ -558,15 +632,37 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 }
                 Scalar::I64
             }
-            TyView::Bool | TyView::Char | TyView::Str | TyView::Never | TyView::Tuple(_)
-            | TyView::Record(..) | TyView::Union(_) | TyView::Ref(..) | TyView::OutRef(_)
-            | TyView::Array(..) | TyView::Slice(_) | TyView::Pat(..) | TyView::Adt(..)
-            | TyView::FnDef(..) | TyView::Closure(..) | TyView::ClosureOf { .. }
-            | TyView::CoroutineOf { .. } | TyView::Future(..) | TyView::Param(_)
-            | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(_) | TyView::Error
-            | TyView::ConstValue { .. } | TyView::ConstParam(_) | TyView::ConstInfer(_)
-            | TyView::Dynamic(_) | TyView::ExTrait(..) | TyView::ExProj { .. }
-            | TyView::ExAuto(_) | TyView::Foreign(_) => return Ok(None),
+            TyView::Bool
+            | TyView::Char
+            | TyView::Str
+            | TyView::Never
+            | TyView::Tuple(_)
+            | TyView::Record(..)
+            | TyView::Union(_)
+            | TyView::Ref(..)
+            | TyView::OutRef(_)
+            | TyView::Array(..)
+            | TyView::Slice(_)
+            | TyView::Pat(..)
+            | TyView::Adt(..)
+            | TyView::FnDef(..)
+            | TyView::Closure(..)
+            | TyView::ClosureOf { .. }
+            | TyView::CoroutineOf { .. }
+            | TyView::Future(..)
+            | TyView::Param(_)
+            | TyView::Alias { .. }
+            | TyView::Opaque(..)
+            | TyView::Infer(_)
+            | TyView::Error
+            | TyView::ConstValue { .. }
+            | TyView::ConstParam(_)
+            | TyView::ConstInfer(_)
+            | TyView::Dynamic(_)
+            | TyView::ExTrait(..)
+            | TyView::ExProj { .. }
+            | TyView::ExAuto(_)
+            | TyView::Foreign(_) => return Ok(None),
         }))
     }
 }
@@ -574,7 +670,8 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AsmArch, AsmClass, AsmKind, AsmOperand, AsmReg, AsmTy, CheckError, DiagCode, Expr, List, Scalar,
+        AsmArch, AsmClass, AsmKind, AsmOperand, AsmReg, AsmTy, CheckError, DiagCode, Expr, List,
+        Scalar,
     };
     use crate::body::IntSuffix;
     use crate::fixture::{Bb, Fx};
@@ -612,7 +709,10 @@ mod tests {
         let suffix = Some(IntSuffix::Uint(UintTy::U32));
         let literal = b.int(suffix);
         let op = |kind, first, expr| AsmOperand {
-            kind, reg: Some(AsmReg::Explicit { first, len: 2 }), expr, out_expr: None,
+            kind,
+            reg: Some(AsmReg::Explicit { first, len: 2 }),
+            expr,
+            out_expr: None,
         };
         let ops = [
             op(AsmKind::In, 0, b.int(suffix)),
@@ -634,9 +734,7 @@ mod tests {
         body.asm_text = "x0w0w1x1x2x3x4";
         body.asm_operands = &ops;
         let mut cx = crate::InferCtx::new();
-        let result = crate::tests::success(crate::check(
-            &body, &fx, &mut cx, &crate::Needs::new(),
-        ));
+        let result = crate::tests::success(crate::check(&body, &fx, &mut cx, &crate::Needs::new()));
         let crate::Outcome::Done(c) = result else { panic!("unexpected missing asm facts") };
         assert_eq!(c.diags.len(), 3, "{:?}", c.diags);
         for (code, at) in [

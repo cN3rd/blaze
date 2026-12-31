@@ -37,7 +37,11 @@ pub enum Replay {
 
 /// Whether the read list `kept`, recorded by a check of `body`, holds over `world` today.
 /// `Err` only for a malformed body or world, as a check would refuse it.
-pub fn replay<W: World>(world: &W, body: &BodyView<'_>, kept: &ReadList) -> Result<Replay, CheckError> {
+pub fn replay<W: World>(
+    world: &W,
+    body: &BodyView<'_>,
+    kept: &ReadList,
+) -> Result<Replay, CheckError> {
     let mut reads = Reads::new_in(world);
     let mut names = alloc::vec::Vec::<Name>::new();
     let questions = kept.rows.column::<0>();
@@ -70,7 +74,12 @@ enum Asked {
 }
 
 /// Puts `q` to the world through the recorder, as the check did: the recorder files its digest.
-fn ask<'w, W: World>(reads: &mut Reads<'w, W>, body: &BodyView<'_>, q: Question, names: &mut Vec<Name>) -> Result<Asked, Stop> {
+fn ask<'w, W: World>(
+    reads: &mut Reads<'w, W>,
+    body: &BodyView<'_>,
+    q: Question,
+    names: &mut Vec<Name>,
+) -> Result<Asked, Stop> {
     match q {
         Question::FnSig(item) => {
             reads.fn_sig(item)?;
@@ -208,8 +217,14 @@ mod tests {
         Expr::Field { base: ExprId(0), name: F },
         Expr::Block { stmts: List::EMPTY, tail: Some(ExprId(1)), scope: ScopeId(0) },
     ];
-    static EXPR_RANGES: [Range; 3] = [Range { start: 0, end: 1 }, Range { start: 1, end: 2 }, Range { start: 2, end: 3 }];
-    static PATS: [Pat; 1] = [Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name(0), sub: None, ty: None }];
+    static EXPR_RANGES: [Range; 3] =
+        [Range { start: 0, end: 1 }, Range { start: 1, end: 2 }, Range { start: 2, end: 3 }];
+    static PATS: [Pat; 1] = [Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name(0),
+        sub: None,
+        ty: None,
+    }];
     static PAT_RANGES: [Range; 1] = [Range { start: 0, end: 1 }];
     static PARAMS: [PatId; 1] = [PatId(0)];
 
@@ -294,7 +309,6 @@ mod tests {
 
     #[test]
     fn signature_projections_replay_together_in_any_read_order() {
-
         let mut fx = crate::fixture::Fx::new();
         let unit = fx.unit();
         let item = fx.func("map", 0, &[unit, unit], unit, alloc::vec::Vec::new());
@@ -344,28 +358,54 @@ mod tests {
     fn a_replay_holds_until_an_answer_it_read_moves() {
         let w = world();
         let kept = checked(&w);
-        assert!(kept.reads.holds(&Question::Adt(struct_key(0))), "the body reads S0: {:?}", kept.reads);
-        assert!(!kept.reads.holds(&Question::Adt(struct_key(1))), "the body never reads S1: {:?}", kept.reads);
+        assert!(
+            kept.reads.holds(&Question::Adt(struct_key(0))),
+            "the body reads S0: {:?}",
+            kept.reads
+        );
+        assert!(
+            !kept.reads.holds(&Question::Adt(struct_key(1))),
+            "the body never reads S1: {:?}",
+            kept.reads
+        );
         assert_eq!(replayed(&w, &kept), Replay::Holds, "over the world it was checked in");
 
         let mut unread = world();
         unread.perturb(1);
-        assert_eq!(replayed(&unread, &kept), Replay::Holds, "S1 changed, which the body never read");
-        assert!(kept.same_result(&checked(&unread)), "a replay that holds must equal a fresh check");
+        assert_eq!(
+            replayed(&unread, &kept),
+            Replay::Holds,
+            "S1 changed, which the body never read"
+        );
+        assert!(
+            kept.same_result(&checked(&unread)),
+            "a replay that holds must equal a fresh check"
+        );
 
         let mut read = world();
         read.perturb(0);
-        assert_eq!(replayed(&read, &kept), Replay::Moved(Question::Adt(struct_key(0))), "S0 changed, which the body read");
+        assert_eq!(
+            replayed(&read, &kept),
+            Replay::Moved(Question::Adt(struct_key(0))),
+            "S0 changed, which the body read"
+        );
 
         let mut gone = world();
         gone.missing.push(Question::Adt(struct_key(0)));
-        assert_eq!(replayed(&gone, &kept), Replay::Missing(Question::Adt(struct_key(0))), "S0's record is not at hand");
+        assert_eq!(
+            replayed(&gone, &kept),
+            Replay::Missing(Question::Adt(struct_key(0))),
+            "S0's record is not at hand"
+        );
     }
 
     /// The opaque's digest in a run over `w` that asks its hidden type twice (as a check asks
     /// it in its last round and again in the stalled-goal decision after it: front2
     /// stalled_goals.rs), with the read list the run leaves.
-    fn opaque_read(w: &ToyWorld, opaque: crate::ids::ItemKey) -> (Option<u64>, crate::world::ReadList) {
+    fn opaque_read(
+        w: &ToyWorld,
+        opaque: crate::ids::ItemKey,
+    ) -> (Option<u64>, crate::world::ReadList) {
         let mut reads = crate::world::Reads::new_in(w);
         for _ in 0..2 {
             if let Err(e) = reads.opaque_record(opaque) {
@@ -396,7 +436,9 @@ mod tests {
 
         let mut small = world();
         let mut wide = world();
-        if let Err(e) = small.reveal(opaque, FieldTy::U8).and_then(|()| wide.reveal(opaque, FieldTy::I32)) {
+        if let Err(e) =
+            small.reveal(opaque, FieldTy::U8).and_then(|()| wide.reveal(opaque, FieldTy::I32))
+        {
             panic!("the hidden types could not be made: {e}");
         }
         let (s, small_list) = opaque_read(&small, opaque);
@@ -410,6 +452,10 @@ mod tests {
             Err(e) => panic!("the replay failed: {e}"),
         };
         assert_eq!(replay_over(&small), Replay::Holds, "over the world it was read in");
-        assert_eq!(replay_over(&unrevealed), Replay::Moved(Question::Opaque(opaque)), "a revealed read replayed where the opaque is seen as itself");
+        assert_eq!(
+            replay_over(&unrevealed),
+            Replay::Moved(Question::Opaque(opaque)),
+            "a revealed read replayed where the opaque is seen as itself"
+        );
     }
 }

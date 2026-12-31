@@ -13,7 +13,10 @@ use super::{MACRO_TARGET, links_closure, side_atoms};
 
 /// A side's pinned rows and ships facts as the shared setup makes them (blaze-world
 /// `script_setting::pinned_table`, which `probe_table` sorts with the feature listings), sorted.
-fn pinned_table<'s>(side: Side, shipped: impl Iterator<Item = &'s str> + Clone) -> std::vec::Vec<blaze_build_script::probe::Row> {
+fn pinned_table<'s>(
+    side: Side,
+    shipped: impl Iterator<Item = &'s str> + Clone,
+) -> std::vec::Vec<blaze_build_script::probe::Row> {
     let triple = match side {
         Side::Target => crate::graph::TRIPLE,
         Side::Macro => MACRO_TARGET,
@@ -28,10 +31,15 @@ fn t(s: &str) -> String {
 }
 
 /// One unit of package `name` (its own lock entry `package`), with `deps` by unit index.
-fn unit(package: u32, name: &str, kind: UnitKind, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit {
-    let d = {
-        Vec::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) }))
-    };
+fn unit(
+    package: u32,
+    name: &str,
+    kind: UnitKind,
+    deps: &[u32],
+    build_script: Option<u32>,
+    links: Option<&str>,
+) -> Unit {
+    let d = { Vec::from_iter(deps.iter().map(|&u| UnitDep { name: t("dep"), unit: UnitId(u) })) };
     Unit {
         package: LockId(package),
         name: t(name),
@@ -79,17 +87,28 @@ fn links_graph(a_reaches_c: bool) -> UnitGraph {
 fn scripts_a_runs_links_closure_holds_its_inputs_and_whats_upstream_of_them() {
     let upstream_only = links_graph(false);
     let found = links_closure(&upstream_only, UnitId(0));
-    let found: std::vec::Vec<(u32, &str, bool)> = found.iter().map(|(unit, links, direct)| (unit.0, *links, *direct)).collect();
-    assert_eq!(found, [(1, "c", false), (2, "b", true)], "the closure of a's script: b direct, c upstream of b, e's script none");
+    let found: std::vec::Vec<(u32, &str, bool)> =
+        found.iter().map(|(unit, links, direct)| (unit.0, *links, *direct)).collect();
+    assert_eq!(
+        found,
+        [(1, "c", false), (2, "b", true)],
+        "the closure of a's script: b direct, c upstream of b, e's script none"
+    );
 
     let both = links_graph(true);
     let found = links_closure(&both, UnitId(0));
-    let found: std::vec::Vec<(u32, &str, bool)> = found.iter().map(|(unit, links, direct)| (unit.0, *links, *direct)).collect();
-    assert_eq!(found[0], (1, "c", true), "a producer reached directly and upstream is not direct: {found:?}");
+    let found: std::vec::Vec<(u32, &str, bool)> =
+        found.iter().map(|(unit, links, direct)| (unit.0, *links, *direct)).collect();
+    assert_eq!(
+        found[0],
+        (1, "c", true),
+        "a producer reached directly and upstream is not direct: {found:?}"
+    );
     assert_eq!(found, [(1, "c", true), (2, "b", true)], "each producer once: {found:?}");
 
     // A producer's own closure: b's script is given c's metadata; c's script is given none.
-    let of_b: std::vec::Vec<u32> = links_closure(&both, UnitId(2)).iter().map(|(unit, _, _)| unit.0).collect();
+    let of_b: std::vec::Vec<u32> =
+        links_closure(&both, UnitId(2)).iter().map(|(unit, _, _)| unit.0).collect();
     assert_eq!(of_b, [1], "b's script reads c's run");
     assert!(links_closure(&both, UnitId(1)).is_empty(), "c's script reads no run");
 }
@@ -104,7 +123,12 @@ fn scripts_a_runs_links_closure_holds_its_inputs_and_whats_upstream_of_them() {
 /// and it fails with "the macro side's table does not answer a wasm32-wasip1 probe".
 #[test]
 fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
-    let row = TEMPO.iter().find(|known| known.probe.starts_with("proc-macro2") && known.probe.contains("proc_macro_span (")).expect("pinned.rs holds proc-macro2's proc_macro_span probe");
+    let row = TEMPO
+        .iter()
+        .find(|known| {
+            known.probe.starts_with("proc-macro2") && known.probe.contains("proc_macro_span (")
+        })
+        .expect("pinned.rs holds proc-macro2's proc_macro_span probe");
     let line = [
         "--cfg=procmacro2_build_probe",
         "--edition=2021",
@@ -119,19 +143,41 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
         MACRO_TARGET,
     ];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
-    let Ok(Ask::Compile(compile)) = classify(&line) else { panic!("proc-macro2's line is not a try-compile") };
+    let Ok(Ask::Compile(compile)) = classify(&line) else {
+        panic!("proc-macro2's line is not a try-compile")
+    };
     let sysroot = ["alloc", "core", "proc_macro", "std"];
     let macro_rows = pinned_table(Side::Macro, sysroot.iter().copied());
     let target_rows = pinned_table(Side::Target, sysroot.iter().copied());
-    let on = |rows: &[blaze_build_script::probe::Row]| answer(&compile, crate::graph::TRIPLE, row.snippet.as_bytes(), &Table { rows }).verdict;
-    assert_eq!(on(&macro_rows), Verdict::Accepted(By::Table), "the macro side's table does not answer a wasm32-wasip1 probe");
-    assert!(matches!(on(&target_rows), Verdict::Unanswered(_)), "the target side's table answers a wasm32-wasip1 probe: a row of another triple answered it");
-    assert_eq!(macro_rows.len(), TEMPO.len() + sysroot.len(), "one row a known probe and one a shipped crate");
+    let on = |rows: &[blaze_build_script::probe::Row]| {
+        answer(&compile, crate::graph::TRIPLE, row.snippet.as_bytes(), &Table { rows }).verdict
+    };
+    assert_eq!(
+        on(&macro_rows),
+        Verdict::Accepted(By::Table),
+        "the macro side's table does not answer a wasm32-wasip1 probe"
+    );
+    assert!(
+        matches!(on(&target_rows), Verdict::Unanswered(_)),
+        "the target side's table answers a wasm32-wasip1 probe: a row of another triple answered it"
+    );
+    assert_eq!(
+        macro_rows.len(),
+        TEMPO.len() + sysroot.len(),
+        "one row a known probe and one a shipped crate"
+    );
     // A sysroot of core alone (no std, no proc_macro) gets only the rows that rest on core.
     let core_only = pinned_table(Side::Macro, ["core"].iter().copied());
     let resting_on_core = TEMPO.iter().filter(|known| known.needs == ["core"]).count();
-    assert_eq!(core_only.len(), resting_on_core + 1, "a row was made for a sysroot that lacks what it needs");
-    assert!(matches!(on(&core_only), Verdict::Unanswered(_)), "proc_macro_span answered where proc_macro is not shipped");
+    assert_eq!(
+        core_only.len(),
+        resting_on_core + 1,
+        "a row was made for a sysroot that lacks what it needs"
+    );
+    assert!(
+        matches!(on(&core_only), Verdict::Unanswered(_)),
+        "proc_macro_span answered where proc_macro is not shipped"
+    );
 }
 
 /// A world row's cfg becomes the script's atoms in the same order, each value kept: the
@@ -141,7 +187,12 @@ fn scripts_the_macro_sides_table_answers_its_probes_for_wasm32_wasip1() {
 /// lost its value".
 #[test]
 fn scripts_a_side_cfg_atom_list_keeps_the_rows_order_and_values() {
-    let row: [(&str, Option<&str>); 4] = [("debug_assertions", None), ("feature", Some("std")), ("target_arch", Some("wasm32")), ("target_os", Some("wasi"))];
+    let row: [(&str, Option<&str>); 4] = [
+        ("debug_assertions", None),
+        ("feature", Some("std")),
+        ("target_arch", Some("wasm32")),
+        ("target_os", Some("wasi")),
+    ];
     // The test's one frame, made at its top (its memory the OS's), handed down as a handle.
     let atoms = side_atoms(&row);
     assert_eq!(atoms.len(), row.len(), "one atom a row atom");
@@ -172,20 +223,57 @@ fn scripts_a_native_runs_key_holds_the_sdks_version_not_its_folder() {
         .expect("an SDK")
     };
     let b118 = "<key>ProductBuildVersion</key><string>26B118</string>";
-    let xcode = sdk("/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk", r#"{"Version":"27.2"}"#, b118);
-    let tools = sdk("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk", r#"{"Version":"27.2"}"#, b118);
-    let older = sdk("/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk", r#"{"Version":"26.5"}"#, "<key>ProductBuildVersion</key><string>25F70</string>");
-    let beta = sdk("/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk", r#"{"Version":"27.2"}"#, "<key>ProductBuildVersion</key><string>26B5044k</string>");
+    let xcode = sdk(
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk",
+        r#"{"Version":"27.2"}"#,
+        b118,
+    );
+    let tools =
+        sdk("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk", r#"{"Version":"27.2"}"#, b118);
+    let older = sdk(
+        "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+        r#"{"Version":"26.5"}"#,
+        "<key>ProductBuildVersion</key><string>25F70</string>",
+    );
+    let beta = sdk(
+        "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk",
+        r#"{"Version":"27.2"}"#,
+        "<key>ProductBuildVersion</key><string>26B5044k</string>",
+    );
     let key = |ran_as: RanAs, sdk: Option<&Sdk<'_>>| {
-        parts([(ContentId([1; 32]), ContentId([2; 32]), ran_as)].into_iter(), sdk.map(|sdk| NativeSysrootId::Macos(sdk.identity())))[0].1
+        parts(
+            [(ContentId([1; 32]), ContentId([2; 32]), ran_as)].into_iter(),
+            sdk.map(|sdk| NativeSysrootId::Macos(sdk.identity())),
+        )[0]
+        .1
     };
 
-    assert_eq!(key(RanAs::Native, Some(&xcode)), key(RanAs::Native, Some(&tools)), "one SDK version in two folders keyed two native runs");
-    assert_ne!(key(RanAs::Native, Some(&xcode)), key(RanAs::Native, Some(&older)), "two SDK versions keyed one native run");
-    assert_ne!(key(RanAs::Native, Some(&xcode)), key(RanAs::Native, Some(&beta)), "two builds of one SDK version keyed one native run");
-    assert_ne!(key(RanAs::Native, Some(&xcode)), key(RanAs::Native, None), "a native run with no SDK keyed as one with an SDK");
+    assert_eq!(
+        key(RanAs::Native, Some(&xcode)),
+        key(RanAs::Native, Some(&tools)),
+        "one SDK version in two folders keyed two native runs"
+    );
+    assert_ne!(
+        key(RanAs::Native, Some(&xcode)),
+        key(RanAs::Native, Some(&older)),
+        "two SDK versions keyed one native run"
+    );
+    assert_ne!(
+        key(RanAs::Native, Some(&xcode)),
+        key(RanAs::Native, Some(&beta)),
+        "two builds of one SDK version keyed one native run"
+    );
+    assert_ne!(
+        key(RanAs::Native, Some(&xcode)),
+        key(RanAs::Native, None),
+        "a native run with no SDK keyed as one with an SDK"
+    );
     assert_eq!(payload_parts(&[2, b'o', b'k']), Some((RanAs::Native, &b"ok"[..])));
-    assert_eq!(payload_parts(&[1, b'o', b'k']), None, "legacy wasm tag byte 1 must return None so stale records recompute");
+    assert_eq!(
+        payload_parts(&[1, b'o', b'k']),
+        None,
+        "legacy wasm tag byte 1 must return None so stale records recompute"
+    );
     assert!(!run_is_public(true, RanAs::Native), "native script records stay local");
     assert!(!run_is_public(false, RanAs::Native), "native script records stay local");
     println!("sdk keyed by version");
@@ -193,13 +281,14 @@ fn scripts_a_native_runs_key_holds_the_sdks_version_not_its_folder() {
 
 #[test]
 fn script_sources_change_with_the_darwin_tree_for_the_same_sdk_build() {
-    use blaze_ids::ContentId;
     use super::{RanAs, darwin_parts};
+    use blaze_ids::ContentId;
 
     let (_, id) = blaze_apple_sdk::identity_of(
         r#"{"Version":"27.2"}"#,
         "<key>ProductBuildVersion</key><string>26B118</string>",
-    ).expect("SDK metadata");
+    )
+    .expect("SDK metadata");
     let keys = [
         (ContentId([1; 32]), ContentId([2; 32]), RanAs::Native),
         (ContentId([3; 32]), ContentId([4; 32]), RanAs::Native),
@@ -224,25 +313,36 @@ fn scripts_no_sdk_refusal_names_both_attempts() {
         },
     };
     let words = format!("{refused}");
-    assert!(words.contains("SDKROOT is not set, and `xcrun --sdk macosx --show-sdk-path` exited with status 1"), "{words}");
+    assert!(
+        words.contains(
+            "SDKROOT is not set, and `xcrun --sdk macosx --show-sdk-path` exited with status 1"
+        ),
+        "{words}"
+    );
     assert!(words.contains("export SDKROOT="), "{words}");
 }
 
 #[test]
 fn linux_sysroot_identity_moves_native_script_key() {
-    use blaze_ids::ContentId;
     use super::{NativeSysrootId, RanAs, parts};
+    use blaze_ids::ContentId;
 
     let key = |sysroot| {
         parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1
     };
-    assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(Some(NativeSysrootId::LinuxHost([0x22; 32]))));
+    assert_ne!(
+        key(Some(NativeSysrootId::LinuxHost([0x11; 32]))),
+        key(Some(NativeSysrootId::LinuxHost([0x22; 32])))
+    );
     assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(None));
 }
 
 #[test]
 fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
-    use super::{NativeSysrootId, RanAs, parts, sdk_identity_for, sdk_identity_for_host, linux_native_setting_for_env};
+    use super::{
+        NativeSysrootId, RanAs, linux_native_setting_for_env, parts, sdk_identity_for,
+        sdk_identity_for_host,
+    };
     use crate::fetch::FetchEnv;
     use crate::sdk::{LinuxHostSysroot, ResolvedLinuxHost};
     use blaze_ids::ContentId;
@@ -272,8 +372,13 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
         target_sysroot_env: None,
     };
     const LINUX: &str = "aarch64-unknown-linux-gnu";
-    let key = |sysroot| parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1;
-    assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(Some(NativeSysrootId::LinuxHost([0x22; 32]))));
+    let key = |sysroot| {
+        parts([(ContentId([1; 32]), ContentId([2; 32]), RanAs::Native)].into_iter(), sysroot)[0].1
+    };
+    assert_ne!(
+        key(Some(NativeSysrootId::LinuxHost([0x11; 32]))),
+        key(Some(NativeSysrootId::LinuxHost([0x22; 32])))
+    );
     assert_ne!(key(Some(NativeSysrootId::LinuxHost([0x11; 32]))), key(None));
     assert!(sdk_identity_for_host(&env, LINUX).is_none());
     env.linux_sysroot = Err("unreadable sysroot");
@@ -296,23 +401,35 @@ fn scripts_linux_native_sysroot_id_moves_key_and_handles_missing_sysroot() {
         id: [0x11; 32],
     }));
     assert!(sdk_identity_for_host(&env, LINUX) == Some(NativeSysrootId::LinuxHost([0x11; 32])));
-    assert!(sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu").is_none(),
-        "cross-target must not use host sysroot");
+    assert!(
+        sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu").is_none(),
+        "cross-target must not use host sysroot"
+    );
     let cross = absolute.join("cross");
     std::fs::create_dir_all(cross.join("include")).expect("include");
     std::fs::write(cross.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
     env.target_sysroot_env = Some(cross.to_str().expect("utf8 cross"));
-    assert!(matches!(sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu"), Some(NativeSysrootId::Pinned(_))));
-    assert!(linux_native_setting_for_env(
-        Some("/nonexistent-shelf"), "/nonexistent-work", Ok(None), LINUX,
-    ).expect_err("deferred sysroot must refuse").contains("Linux host sysroot was not resolved"));
+    assert!(matches!(
+        sdk_identity_for(&env, LINUX, "x86_64-unknown-linux-gnu"),
+        Some(NativeSysrootId::Pinned(_))
+    ));
+    assert!(
+        linux_native_setting_for_env(
+            Some("/nonexistent-shelf"),
+            "/nonexistent-work",
+            Ok(None),
+            LINUX,
+        )
+        .expect_err("deferred sysroot must refuse")
+        .contains("Linux host sysroot was not resolved")
+    );
 }
 
 #[test]
 fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe() {
+    use super::SharedCommandProbes;
     use crate::fetch::FetchEnv;
     use crate::sdk::LinuxHostSysroot;
-    use super::SharedCommandProbes;
 
     let tmp = tempfile::tempdir_in(".").expect("checkout");
     let absolute = tmp.path().canonicalize().expect("absolute checkout");
@@ -323,13 +440,20 @@ fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe(
     std::fs::create_dir_all(sdk.join("include")).expect("sysroot");
     std::fs::write(sdk.join("include/features.h"), b"#define __GLIBC__ 2\n").expect("features");
     std::fs::create_dir_all(&bin).expect("bin");
-    std::fs::write(bin.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n").expect("shim");
+    std::fs::write(bin.join(blaze_build_script::fact_shim::SHIM_NAME), b"#!/bin/sh\n")
+        .expect("shim");
     let sdk_path = sdk.to_str().expect("sysroot utf8");
     let sdk_storage = crate::sdk::SdkStorage::new();
     let linux = crate::sdk::linux_host_with_id(
-        Ok(Some(LinuxHostSysroot { dir: sdk_path, lib_dir: None, dynamic_linker: None, rpaths: &[] })),
+        Ok(Some(LinuxHostSysroot {
+            dir: sdk_path,
+            lib_dir: None,
+            dynamic_linker: None,
+            rpaths: &[],
+        })),
         &sdk_storage,
-    ).expect("resolved Linux sysroot");
+    )
+    .expect("resolved Linux sysroot");
     let home_path = home.to_str().expect("home utf8");
     let locks = crate::fetch::FetchStorage::default();
     let env = FetchEnv {
@@ -355,12 +479,17 @@ fn scripts_native_run_honors_blaze_home_and_skips_clang_shelf_for_verified_safe(
     let holder = SharedCommandProbes::new();
     let probes = holder.with_env(&env);
     assert!(probes.c_probes().expect("probes").is_some(), "BLAZE_HOME works without HOME");
-    let safe = probes.native_run_for_script(2, true).expect("verified-safe script without clang shelf");
+    let safe =
+        probes.native_run_for_script(2, true).expect("verified-safe script without clang shelf");
     assert_eq!(safe.setting().shelf, "");
     assert!(safe.setting().work.starts_with(home_path));
     assert!(holder.safe_native_run_initialized());
     assert!(!holder.native_run_initialized());
-    let full = probes.native_run_for_script(2, false).err().expect("full script needs pinned shelf");
-    assert!(full.detail.as_str().contains(home_path) || full.detail.as_str().contains("offline"),
-        "offline refusal should name shelf or BLAZE_HOME: {}", full.detail.as_str());
+    let full =
+        probes.native_run_for_script(2, false).err().expect("full script needs pinned shelf");
+    assert!(
+        full.detail.as_str().contains(home_path) || full.detail.as_str().contains("offline"),
+        "offline refusal should name shelf or BLAZE_HOME: {}",
+        full.detail.as_str()
+    );
 }

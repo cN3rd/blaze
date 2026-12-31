@@ -82,13 +82,21 @@ fn blaze_path(s: &str) -> bool {
     s.starts_with("blaze::")
 }
 
-fn retired_attr(s: &str, ts: &[Token], open: usize, close: usize) -> Option<(String, Vec<String>, String)> {
+fn retired_attr(
+    s: &str,
+    ts: &[Token],
+    open: usize,
+    close: usize,
+) -> Option<(String, Vec<String>, String)> {
     let first = (open + 1..close).find(|&i| !trivia(ts[i].kind))?;
     let head = &s[ts[first].start..ts[first].end];
     if blaze_path(&s[ts[first].start..ts[close].start]) {
         let name = s[ts[first].start..ts[close].start]
-            .trim_start_matches(':').trim_start_matches("blaze::")
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or("unknown");
+            .trim_start_matches(':')
+            .trim_start_matches("blaze::")
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()
+            .unwrap_or("unknown");
         return Some((String::new(), vec![name.to_string()], String::new()));
     }
     if !matches!(head, "deny" | "allow" | "warn" | "expect" | "cfg_attr") {
@@ -166,12 +174,17 @@ fn rewrite(source: &str, gates: bool) -> (String, BTreeMap<String, usize>) {
             } else if body.trim_start().starts_with("feature(") {
                 if let Some(paren) = (j + 1..end).find(|&n| ts[n].kind == K::OpenParen) {
                     if matching(&ts, paren) == Some(end - 1) {
-                        let names: Vec<_> = (paren + 1..end - 1)
-                            .filter(|&n| ts[n].kind == K::Ident)
-                            .collect();
-                        let retired: Vec<_> = names.iter().copied()
-                            .filter(|&n| matches!(&source[ts[n].start..ts[n].end],
-                                "register_tool" | "custom_inner_attributes"))
+                        let names: Vec<_> =
+                            (paren + 1..end - 1).filter(|&n| ts[n].kind == K::Ident).collect();
+                        let retired: Vec<_> = names
+                            .iter()
+                            .copied()
+                            .filter(|&n| {
+                                matches!(
+                                    &source[ts[n].start..ts[n].end],
+                                    "register_tool" | "custom_inner_attributes"
+                                )
+                            })
                             .collect();
                         if !retired.is_empty() {
                             if retired.len() == names.len() {
@@ -180,13 +193,17 @@ fn rewrite(source: &str, gates: bool) -> (String, BTreeMap<String, usize>) {
                                 let mut drop = BTreeSet::new();
                                 for n in retired {
                                     drop.insert(n);
-                                    if let Some(next) = (n + 1..end - 1).find(|&k| !trivia(ts[k].kind)) {
+                                    if let Some(next) =
+                                        (n + 1..end - 1).find(|&k| !trivia(ts[k].kind))
+                                    {
                                         if ts[next].kind == K::Comma {
                                             drop.insert(next);
                                             continue;
                                         }
                                     }
-                                    if let Some(prev) = (paren + 1..n).rev().find(|&k| !trivia(ts[k].kind)) {
+                                    if let Some(prev) =
+                                        (paren + 1..n).rev().find(|&k| !trivia(ts[k].kind))
+                                    {
                                         if ts[prev].kind == K::Comma {
                                             drop.insert(prev);
                                         }
@@ -194,17 +211,30 @@ fn rewrite(source: &str, gates: bool) -> (String, BTreeMap<String, usize>) {
                                 }
                                 let mut edited = original.to_owned();
                                 for k in drop.into_iter().rev() {
-                                    edited.replace_range(ts[k].start - ts[i].start..ts[k].end - ts[i].start, "");
+                                    edited.replace_range(
+                                        ts[k].start - ts[i].start..ts[k].end - ts[i].start,
+                                        "",
+                                    );
                                 }
                                 if original.contains('\n') {
-                                    edited = edited.lines().filter(|line| !line.trim().is_empty())
-                                        .collect::<Vec<_>>().join("\n");
+                                    edited = edited
+                                        .lines()
+                                        .filter(|line| !line.trim().is_empty())
+                                        .collect::<Vec<_>>()
+                                        .join("\n");
                                 } else if !original.contains("/*") && !original.contains("//") {
-                                    edited = format!("#![feature({})]", names.iter()
-                                        .filter(|&&n| !matches!(&source[ts[n].start..ts[n].end],
-                                            "register_tool" | "custom_inner_attributes"))
-                                        .map(|&n| &source[ts[n].start..ts[n].end])
-                                        .collect::<Vec<_>>().join(", "));
+                                    edited = format!(
+                                        "#![feature({})]",
+                                        names
+                                            .iter()
+                                            .filter(|&&n| !matches!(
+                                                &source[ts[n].start..ts[n].end],
+                                                "register_tool" | "custom_inner_attributes"
+                                            ))
+                                            .map(|&n| &source[ts[n].start..ts[n].end])
+                                            .collect::<Vec<_>>()
+                                            .join(", ")
+                                    );
                                 }
                                 replacement = Some(edited);
                             }
@@ -228,7 +258,8 @@ fn rewrite(source: &str, gates: bool) -> (String, BTreeMap<String, usize>) {
             let line_start = source[..ts[i].start].rfind('\n').map_or(0, |n| n + 1);
             let prefix = &source[line_start..ts[i].start];
             let indent: String = prefix.chars().take_while(|c| matches!(c, ' ' | '\t')).collect();
-            let line_end = source[ts[end].end..].find('\n').map_or(source.len(), |n| ts[end].end + n);
+            let line_end =
+                source[ts[end].end..].find('\n').map_or(source.len(), |n| ts[end].end + n);
             let following = &source[ts[end].end..line_end];
             if !text.is_empty() && !prefix.trim().is_empty() {
                 text = format!("\n{indent}{text}");
@@ -239,11 +270,11 @@ fn rewrite(source: &str, gates: bool) -> (String, BTreeMap<String, usize>) {
                     text.push_str(&indent);
                 }
             }
-            let whole_line = gates && text.is_empty() && prefix.trim().is_empty()
-                && following.trim().is_empty();
+            let whole_line =
+                gates && text.is_empty() && prefix.trim().is_empty() && following.trim().is_empty();
             let start = if whole_line { line_start } else { ts[i].start };
-            let end_pos = if whole_line && line_end < source.len() { line_end + 1 }
-                else { ts[end].end };
+            let end_pos =
+                if whole_line && line_end < source.len() { line_end + 1 } else { ts[end].end };
             edits.push((start, end_pos, text));
         }
     }
@@ -264,17 +295,30 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         }
     };
     // toolchain/ is the std overlay Blaze itself compiles (pinned by crates/blaze-toolchain/PINNED).
-    let output = match Command::new("git").args(["ls-files", "-z", "--", "*.rs", ":!toolchain"]).output() {
-        Ok(o) if o.status.success() => o.stdout,
-        Err(e) => { eprintln!("git ls-files: {e}"); return ExitCode::FAILURE; }
-        _ => { eprintln!("git ls-files failed"); return ExitCode::FAILURE; }
-    };
+    let output =
+        match Command::new("git").args(["ls-files", "-z", "--", "*.rs", ":!toolchain"]).output() {
+            Ok(o) if o.status.success() => o.stdout,
+            Err(e) => {
+                eprintln!("git ls-files: {e}");
+                return ExitCode::FAILURE;
+            }
+            _ => {
+                eprintln!("git ls-files failed");
+                return ExitCode::FAILURE;
+            }
+        };
     let mut files = 0;
     let mut counts = BTreeMap::new();
     for path in output.split(|&b| b == 0).filter(|p| !p.is_empty()) {
-        let Ok(path) = std::str::from_utf8(path) else { eprintln!("non-UTF8 path"); return ExitCode::FAILURE };
+        let Ok(path) = std::str::from_utf8(path) else {
+            eprintln!("non-UTF8 path");
+            return ExitCode::FAILURE;
+        };
         let path = Path::new(path);
-        let Ok(source) = fs::read_to_string(path) else { eprintln!("cannot read {}", path.display()); return ExitCode::FAILURE };
+        let Ok(source) = fs::read_to_string(path) else {
+            eprintln!("cannot read {}", path.display());
+            return ExitCode::FAILURE;
+        };
         let (updated, local) = rewrite(&source, gates);
         if updated != source {
             if let Err(e) = fs::write(path, updated) {
@@ -319,7 +363,9 @@ mod tests {
         assert!(out.contains("#[deny(clippy::b)] // blaze::a\n fn f()"), "{out:?}");
         assert!(out.contains("#[cfg_attr(any(), repr(C))] // blaze::pure"));
         assert!(out.contains("// #[cfg_attr(test, blaze::noalloc)]"));
-        assert!(out.contains("// #[cfg_attr(test, expect(blaze::unwired, reason = \"only blaze\"))]"));
+        assert!(
+            out.contains("// #[cfg_attr(test, expect(blaze::unwired, reason = \"only blaze\"))]")
+        );
         assert_eq!(rewrite(&out, false).0, out);
     }
 

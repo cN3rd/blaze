@@ -39,7 +39,6 @@
 
 use alloc::vec::Vec;
 
-
 use crate::fixture::Fx;
 use crate::ids::{Abi, FnPtrHeader, ItemKey, LangItem, List, Mutbl, Safety, UintTy};
 use crate::portable::{PNode, PTy, PortableTys};
@@ -94,7 +93,14 @@ fn world() -> World {
     let map_k = fx.strukt("Map", 2, &[("i", p0), ("f", p1)]);
     let map_ij = fx.adt(map_k, &[p0, p1]);
     let i_iter = fx.bound(iterator, &[p0]);
-    fx.imp("impl Iterator for Map", 2, map_ij, Some((iterator, &[])), &[("Item", u8_)], std::vec![i_iter]);
+    fx.imp(
+        "impl Iterator for Map",
+        2,
+        map_ij,
+        Some((iterator, &[])),
+        &[("Item", u8_)],
+        std::vec![i_iter],
+    );
     // struct Flat<U, F>;  impl<U: Iterator, F: FnOnce<()>> Iterator for Flat<U, F>
     //     where <F as FnOnce<()>>::Output == U
     let flat_k = fx.strukt("Flat", 2, &[("u", p0), ("f", p1)]);
@@ -103,7 +109,14 @@ fn world() -> World {
     let u_iter = fx.bound(iterator, &[p0]);
     let f_once = fx.bound(fn_once, &[p1, unit]);
     let f_out = fx.proj(fn_once, &[p1, unit], "Output", p0);
-    let flat_imp = fx.imp("impl Iterator for Flat", 2, flat_uf, Some((iterator, &[])), &[("Item", u8_)], std::vec![u_iter, f_once, f_out]);
+    let flat_imp = fx.imp(
+        "impl Iterator for Flat",
+        2,
+        flat_uf,
+        Some((iterator, &[])),
+        &[("Item", u8_)],
+        std::vec![u_iter, f_once, f_out],
+    );
     let m_flat = fx.r(Mutbl::Mut, flat_uf);
     let flat_next = fx.impl_fn(flat_imp, "next", true, &[m_flat], u8_);
 
@@ -135,7 +148,9 @@ fn world() -> World {
 /// blaze-build's `ground` hands it over (every opaque in it already revealed).
 fn flat_ground(w: &World, ground: &mut PortableTys<'_>) -> PTy {
     let wrap_g = ground.intern(PNode::Adt(w.wrap_k, List::EMPTY)).expect("intern");
-    let closure_g = ground.intern(PNode::Closure { owner: w.mk, ordinal: 0, args: List::EMPTY }).expect("intern");
+    let closure_g = ground
+        .intern(PNode::Closure { owner: w.mk, ordinal: 0, args: List::EMPTY })
+        .expect("intern");
     let map_args = ground.intern_list(&[wrap_g, closure_g]).expect("intern");
     let map_g = ground.intern(PNode::Adt(w.map_k, map_args)).expect("intern");
     let mk_g = ground.intern(PNode::FnDef(w.mk, List::EMPTY)).expect("intern");
@@ -153,7 +168,10 @@ fn an_opaque_output_with_a_nested_closure_reveals_at_an_instance() {
     let args = ground.intern_list(&[flat_g]).expect("intern");
     let r = crate::resolve_instance(&w.fx, w.next, args, &mut ground)
         .unwrap_or_else(|e| panic!("resolving next at Flat<Map<..>, fn mk>: an opaque output did not reveal to its hidden type: {e}"));
-    assert_eq!(r.item, w.flat_next, "`<Flat<Map<Wrap, {{closure#0 of mk}}>, fn mk> as Iterator>::next` is `Flat`'s impl's `next`");
+    assert_eq!(
+        r.item, w.flat_next,
+        "`<Flat<Map<Wrap, {{closure#0 of mk}}>, fn mk> as Iterator>::next` is `Flat`'s impl's `next`"
+    );
 }
 
 /// The negative twin: `Flat<Map<Wrap, {closure#0 of mk}>, fn mk>: Iterator` asked in an
@@ -169,13 +187,21 @@ fn the_same_where_clause_is_unmet_in_analysis() {
     let mut cx = crate::InferCtx::analysis_in();
     let flat = {
         let mut src = crate::instance::Asked { reads: &mut reads };
-        crate::instance::import(&mut cx, &mut src, ground.view(), flat_g, &[], 0).expect("the ground self type imports")
+        crate::instance::import(&mut cx, &mut src, ground.view(), flat_g, &[], 0)
+            .expect("the ground self type imports")
     };
     let args = cx.mk_list(&[flat]).expect("the goal's arguments");
-    cx.register(Obligation { goal: Goal::Trait { trait_: w.iterator, args }, cause: Cause::Body }).expect("registers");
+    cx.register(Obligation { goal: Goal::Trait { trait_: w.iterator, args }, cause: Cause::Body })
+        .expect("registers");
     cx.select_all(&mut reads).expect("selects");
-    let e = cx.next_error().unwrap_or_else(|| panic!("analysis revealed mk's opaque: `Flat<Map<..>, fn mk>: Iterator` held"));
-    assert_eq!(e.kind, FulfillErrorKind::Unsatisfied, "a rigid opaque is no `Map<..>`: the goal is unmet, not ambiguous");
+    let e = cx.next_error().unwrap_or_else(|| {
+        panic!("analysis revealed mk's opaque: `Flat<Map<..>, fn mk>: Iterator` held")
+    });
+    assert_eq!(
+        e.kind,
+        FulfillErrorKind::Unsatisfied,
+        "a rigid opaque is no `Map<..>`: the goal is unmet, not ambiguous"
+    );
 }
 
 /// Models `cookie_factory::sequence::Tuple::serialize` with `Self` a tuple of closures where an
@@ -231,7 +257,14 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     let pair_ab = fx.tuple(&[p1, p2]);
     let a_ser = fx.bound(serialize_fn, &[p1, p0]);
     let b_ser = fx.bound(serialize_fn, &[p2, p0]);
-    let pair_imp = fx.imp("impl Tuple for (A, B)", 3, pair_ab, Some((tuple_tr, &[p0])), &[], [a_ser, b_ser].into());
+    let pair_imp = fx.imp(
+        "impl Tuple for (A, B)",
+        3,
+        pair_ab,
+        Some((tuple_tr, &[p0])),
+        &[],
+        [a_ser, b_ser].into(),
+    );
     let r_pair = fx.r(Mutbl::Not, pair_ab);
     let pair_serialize = fx.impl_fn(pair_imp, "serialize", true, &[r_pair, p0], u8_);
 
@@ -269,20 +302,25 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     let mut ground = PortableTys::new();
     let u8_g = ground.intern(PNode::Uint(UintTy::U8)).expect("intern");
     let u8_list = ground.intern_list(&[u8_g]).expect("intern");
-    let leaf_cl_g = ground.intern(PNode::Closure { owner: leaf, ordinal: 0, args: u8_list }).expect("intern");
+    let leaf_cl_g =
+        ground.intern(PNode::Closure { owner: leaf, ordinal: 0, args: u8_list }).expect("intern");
     let leaf_op_g = ground.intern(PNode::Opaque(leaf_opaque_k, u8_list)).expect("intern");
 
     // Case 1: direct opaque in an imported closure's owner arguments (`all<Opaque(leaf)<u8>, u8>`).
     let all_args = ground.intern_list(&[leaf_op_g, u8_g]).expect("intern");
-    let all_cl_g = ground.intern(PNode::Closure { owner: all, ordinal: 0, args: all_args }).expect("intern");
+    let all_cl_g =
+        ground.intern(PNode::Closure { owner: all, ordinal: 0, args: all_args }).expect("intern");
     let self_elems = ground.intern_list(&[leaf_cl_g, all_cl_g]).expect("intern");
     let self_ty = ground.intern(PNode::Tuple(self_elems)).expect("intern");
     let call_args = ground.intern_list(&[self_ty, u8_g]).expect("intern");
-    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground)
-        .unwrap_or_else(|e| panic!("resolving Tuple::serialize with opaque in imported closure's args failed: {e}"));
+    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground).unwrap_or_else(|e| {
+        panic!("resolving Tuple::serialize with opaque in imported closure's args failed: {e}")
+    });
     assert_eq!(r.item, pair_serialize);
     let expected_all_args = ground.intern_list(&[leaf_cl_g, u8_g]).expect("intern");
-    let expected_all_cl = ground.intern(PNode::Closure { owner: all, ordinal: 0, args: expected_all_args }).expect("intern");
+    let expected_all_cl = ground
+        .intern(PNode::Closure { owner: all, ordinal: 0, args: expected_all_args })
+        .expect("intern");
     let resolved_args = ground.view().list(r.args).expect("list");
     assert_eq!(resolved_args, &[u8_g, leaf_cl_g, expected_all_cl]);
 
@@ -291,17 +329,22 @@ fn tuple_impl_of_imported_closure_with_opaque_owner_arg_adopts() {
     let one_op = ground.intern_list(&[leaf_op_g]).expect("intern");
     let one_op_tup = ground.intern(PNode::Tuple(one_op)).expect("intern");
     let nested_args = ground.intern_list(&[u8_g, one_op_tup]).expect("intern");
-    let nested_cl_g = ground.intern(PNode::Closure { owner: nested, ordinal: 0, args: nested_args }).expect("intern");
+    let nested_cl_g = ground
+        .intern(PNode::Closure { owner: nested, ordinal: 0, args: nested_args })
+        .expect("intern");
     let self_elems = ground.intern_list(&[leaf_cl_g, nested_cl_g]).expect("intern");
     let self_ty = ground.intern(PNode::Tuple(self_elems)).expect("intern");
     let call_args = ground.intern_list(&[self_ty, u8_g]).expect("intern");
-    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground)
-        .unwrap_or_else(|e| panic!("resolving Tuple::serialize with opaque nested in tuple arg failed: {e}"));
+    let r = crate::resolve_instance(&fx, serialize, call_args, &mut ground).unwrap_or_else(|e| {
+        panic!("resolving Tuple::serialize with opaque nested in tuple arg failed: {e}")
+    });
     assert_eq!(r.item, pair_serialize);
     let one_cl = ground.intern_list(&[leaf_cl_g]).expect("intern");
     let one_cl_tup = ground.intern(PNode::Tuple(one_cl)).expect("intern");
     let expected_nested_args = ground.intern_list(&[u8_g, one_cl_tup]).expect("intern");
-    let expected_nested_cl = ground.intern(PNode::Closure { owner: nested, ordinal: 0, args: expected_nested_args }).expect("intern");
+    let expected_nested_cl = ground
+        .intern(PNode::Closure { owner: nested, ordinal: 0, args: expected_nested_args })
+        .expect("intern");
     let resolved_args = ground.view().list(r.args).expect("list");
     assert_eq!(resolved_args, &[u8_g, leaf_cl_g, expected_nested_cl]);
 }

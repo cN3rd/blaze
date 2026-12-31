@@ -17,29 +17,34 @@
 //! - `InferPlant::AmbiguityByOrder` (an obligation still ambiguous at the end is settled by the
 //!   first impl whose header unifies): `control_ambiguity_by_order`.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
+use crate::body::IntSuffix;
 use crate::columns::{AdjustKind, Checked};
 use crate::diag::DiagCode;
-use crate::body::IntSuffix;
+use crate::fixture::{Bb, Fx, show};
 use crate::ids::{ExprId, ItemKey, LangItem, Mutbl, Name, PatId, UintTy};
 use crate::infer::{InferCtx, InferPlant};
 use crate::machine::Plant;
 use crate::portable::PNode;
 use crate::world::{Needs, PClause};
 use crate::{Outcome, check_with};
-use crate::fixture::{Bb, Fx, show};
 
 mod adversarial_soundness;
 mod anon_params;
 mod assoc_bound_supers;
 mod assoc_item_bounds;
+mod assoc_ty_variant;
 mod async_closures;
 mod async_fmt;
 mod await_impl;
+mod blanket_beside_own_impl;
 mod borrow_unsized_tail;
+/// A callee's trait bound as a row at the call whatever its trait names, and a selected
+/// impl's where-clauses as further rows there.
+mod bound_rows;
 mod box_deref_capture;
 mod cast_branch_expect;
 mod checked_record;
@@ -47,7 +52,11 @@ mod checked_record;
 /// a flipped bit is refused or decodes (blaze_sim, planted controls).
 mod checked_record_props;
 mod closure_identity;
+mod closure_supertrait_sig;
+mod closure_try_from;
 mod closures;
+mod coerce_many_lub;
+mod coerce_target_obligations;
 mod const_args;
 /// Const-check enforcement (`E0015` and `#[rustc_const_unstable]` stability gating;
 /// `rules/const_check.rs`, issue #1440).
@@ -58,99 +67,90 @@ mod const_terms;
 mod coroutine;
 mod coroutine_id;
 mod deferred_place;
+mod deref_open_target;
+mod diag_node;
 mod discriminant;
+mod dyn_closure_sig;
 mod dyn_objects;
-mod expect_inputs;
+mod env_shadow_projection;
+mod env_supertrait_assoc_bound;
+mod env_where_projection_rhs;
 mod expect_fudge;
+mod expect_inputs;
 /// A failure refused by name or passed up as a `Need`, never another route (rule 3).
 /// A field autoderef finds only where the body may not name it is E0616 (rules/field.rs).
 mod field_privacy;
-mod fn_ptr;
 mod fn_item_lub;
 mod fn_lub_earlier;
 mod fn_lub_gates;
+mod fn_ptr;
+mod fn_ptr_fn_traits;
 mod fn_traits;
 mod fru_capture;
 mod gat;
+mod handler_blanket;
 mod hmac_sha2_method;
 mod holes;
 mod impl_const_params;
+mod impl_for_object;
+/// An impl parameter named only by a where-clause projection (reth's `DebugNodeLauncher`).
+mod impl_param_by_projection;
 mod impl_sig;
 mod index_arg_coerce;
+mod infer_const_arg;
+mod infer_to_dyn_unsize;
+mod inherent_impl_clauses;
 mod instance_holes;
 mod instance_regions;
-mod infer_const_arg;
 mod legacy_const;
 mod lower_forms;
+mod method_const_ptr;
 mod method_object_step;
-mod handler_blanket;
-mod closure_try_from;
 mod mut_places;
 mod neg_unsigned;
+mod obligation_range;
+mod offset_of_privacy;
 mod op_callees;
 mod op_fast_path;
 mod op_literal_vars;
-mod obligation_range;
+mod op_peeled_ref;
 mod opaque;
-mod qpath_defaults;
-mod opaque_supertraits;
-mod opaque_nested;
 mod opaque_hidden_closure;
+mod opaque_nested;
 /// A self-recursive boxed future revealed one layer at an instance (`TypingMode::PostAnalysis`).
 mod opaque_post_analysis_recursive;
+mod opaque_supertraits;
+mod or_pat_bindings;
+mod panic_hook_closure;
+mod pat_editions;
 /// E0425 names the segment that failed (rules/lit_path.rs `path_miss`).
 mod path_miss;
-mod pat_editions;
-mod method_const_ptr;
-mod offset_of_privacy;
-mod or_pat_bindings;
-/// An impl parameter named only by a where-clause projection (reth's `DebugNodeLauncher`).
-mod impl_param_by_projection;
-/// The body's own signature's projections as rows at its root (design B).
-mod sig_rows;
-/// A callee's trait bound as a row at the call whatever its trait names, and a selected
-/// impl's where-clauses as further rows there.
-mod bound_rows;
 mod pin_unsize;
 mod pin_unsize_interior;
 mod projection_unsize;
-mod infer_to_dyn_unsize;
-mod struct_tail_unsize;
+mod promote;
+mod qpath_defaults;
+mod reborrow_capture;
+mod repeat_copy;
+mod self_fn_impl_args;
 mod self_impl_args;
 mod self_paths;
 mod self_ty_paths;
-mod type_alias_paths;
+/// The body's own signature's projections as rows at its root (design B).
+mod sig_rows;
+mod specialize;
+mod struct_tail_unsize;
+mod suggest;
 /// `become`: the operand a call, the callee's signature the caller's (rules/tail_call.rs).
 mod tail_call;
 mod trait_relative_value;
-mod inherent_impl_clauses;
+mod type_alias_paths;
+mod undecided_origin;
 mod unsized_arg_hint;
-mod deref_open_target;
-mod op_peeled_ref;
-mod panic_hook_closure;
-mod why_maybe;
-mod suggest;
 mod where_const;
 mod where_projection;
+mod why_maybe;
 mod wildcard_enum_match;
-mod env_shadow_projection;
-mod promote;
-mod reborrow_capture;
-mod repeat_copy;
-mod impl_for_object;
-mod blanket_beside_own_impl;
-mod coerce_many_lub;
-mod coerce_target_obligations;
-mod env_supertrait_assoc_bound;
-mod env_where_projection_rhs;
-mod assoc_ty_variant;
-mod self_fn_impl_args;
-mod specialize;
-mod dyn_closure_sig;
-mod diag_node;
-mod undecided_origin;
-mod fn_ptr_fn_traits;
-mod closure_supertrait_sig;
 
 pub(crate) fn clauses(cs: &[PClause]) -> Vec<PClause> {
     cs.to_vec()
@@ -256,10 +256,18 @@ fn world() -> (Fx, Items) {
     let kind = fx.tr("Kind", 1, Vec::new(), &["K"]);
     let k = fx.alias(kind, "K", &[p0]);
     let kind_fn = fx.trait_fn(kind, "kind", true, &[r_self], k);
-    let kind_for_a = fx.imp("impl Kind for A", 0, a_t, Some((kind, &[])), &[("K", u16_)], Vec::new());
+    let kind_for_a =
+        fx.imp("impl Kind for A", 0, a_t, Some((kind, &[])), &[("K", u16_)], Vec::new());
     let r_a = fx.r(Mutbl::Not, a_t);
     let kind_a_fn = fx.impl_fn(kind_for_a, "kind", true, &[r_a], u16_);
-    let kind_blanket = fx.imp("impl<T: Size> Kind for T", 1, p0, Some((kind, &[])), &[("K", u8_)], std::vec![size_t]);
+    let kind_blanket = fx.imp(
+        "impl<T: Size> Kind for T",
+        1,
+        p0,
+        Some((kind, &[])),
+        &[("K", u8_)],
+        std::vec![size_t],
+    );
     let kind_blanket_fn = fx.impl_fn(kind_blanket, "kind", true, &[r_self], u8_);
 
     let conv = fx.tr("Conv", 2, Vec::new(), &[]);
@@ -311,7 +319,20 @@ fn world() -> (Fx, Items) {
         fx.func("c_closure", 0, &[], u16_, Vec::new()),
     ];
     fx.finish();
-    let items = Items { deref, foo, a, b, of, apply, kind_fn, kind_for_a, kind_blanket, kind_a_fn, kind_blanket_fn, owners };
+    let items = Items {
+        deref,
+        foo,
+        a,
+        b,
+        of,
+        apply,
+        kind_fn,
+        kind_for_a,
+        kind_blanket,
+        kind_a_fn,
+        kind_blanket_fn,
+        owners,
+    };
     (fx, items)
 }
 
@@ -326,11 +347,26 @@ struct Want<'s> {
 /// Checks the body with each solver fact pulled where it is met (the context's way), and again
 /// with each stopped for and the goal asked again (`InferCtx::stop_for_facts`, rule 78): the
 /// two must give one record, read list included, so every case of the suite compares them.
-fn check_body(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant: Plant, ip: InferPlant) -> Checked<'static> {
+fn check_body(
+    fx: &Fx,
+    b: &Bb,
+    owner: ItemKey,
+    root: ExprId,
+    plant: Plant,
+    ip: InferPlant,
+) -> Checked<'static> {
     let (pulled, rounds) = check_body_by(fx, b, owner, root, plant, ip, false);
     let (stopped, again) = check_body_by(fx, b, owner, root, plant, ip, true);
-    assert!(pulled == stopped, "`{}`: the pull and the stop differ:\n{pulled:?}\n{stopped:?}", fx.name_of(owner));
-    assert!(rounds <= again, "`{}`: the pull asked {rounds} goals again, the stop {again}", fx.name_of(owner));
+    assert!(
+        pulled == stopped,
+        "`{}`: the pull and the stop differ:\n{pulled:?}\n{stopped:?}",
+        fx.name_of(owner)
+    );
+    assert!(
+        rounds <= again,
+        "`{}`: the pull asked {rounds} goals again, the stop {again}",
+        fx.name_of(owner)
+    );
     // Every clean body the suite checks round-trips through its record (D163 R1, rule 26).
     checked_record::round_trips(fx.name_of(owner), &pulled, &stopped);
     pulled
@@ -350,7 +386,15 @@ fn pull_asks_no_goal_again() {
 
 /// One check of the body; `stop`: the stop strategy. Also how many goals were asked again
 /// after a fact was filled.
-pub(super) fn check_body_by(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant: Plant, ip: InferPlant, stop: bool) -> (Checked<'static>, u64) {
+pub(super) fn check_body_by(
+    fx: &Fx,
+    b: &Bb,
+    owner: ItemKey,
+    root: ExprId,
+    plant: Plant,
+    ip: InferPlant,
+    stop: bool,
+) -> (Checked<'static>, u64) {
     let mut cx = InferCtx::new();
     cx.plant = ip;
     cx.stop_for_facts = stop;
@@ -358,7 +402,9 @@ pub(super) fn check_body_by(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, plant
     cx.facts.drop_const_clauses = ip == InferPlant::DropConstClauses;
     match check_with(&b.view(owner, root), fx, &mut cx, &Needs::new(), plant) {
         Ok(Outcome::Done(c)) => (c, cx.need_rounds),
-        Ok(Outcome::Need(n)) => panic!("`{}`: the world missed {:?}", fx.name_of(owner), n.questions),
+        Ok(Outcome::Need(n)) => {
+            panic!("`{}`: the world missed {:?}", fx.name_of(owner), n.questions)
+        }
         Err(e) => panic!("`{}`: {e:?}", fx.name_of(owner)),
     }
 }
@@ -373,7 +419,9 @@ fn differences(fx: &Fx, b: &Bb, c: &Checked<'_>, want: &Want<'_>) -> Vec<String>
         match want.exprs.iter().find(|(x, _)| *x == e) {
             Some((_, w)) if *w == got => {}
             Some((_, w)) => out.push(format!("expr {i} ({:?}): want {w}, got {got}", b.exprs[i])),
-            None => out.push(format!("expr {i} ({:?}): no expectation written (got {got})", b.exprs[i])),
+            None => {
+                out.push(format!("expr {i} ({:?}): no expectation written (got {got})", b.exprs[i]))
+            }
         }
     }
     for &(p, w) in want.pats {
@@ -424,10 +472,18 @@ fn adjusts(fx: &Fx, c: &Checked<'_>, e: ExprId) -> String {
 
 /// The callee recorded for `e`, as `name<args>`.
 fn callee(fx: &Fx, c: &Checked<'_>, e: ExprId) -> String {
-    let (es, items, args) = (c.callees.column::<0>(), c.callees.column::<1>(), c.callees.column::<2>());
+    let (es, items, args) =
+        (c.callees.column::<0>(), c.callees.column::<1>(), c.callees.column::<2>());
     match es.iter().position(|&x| x == e) {
         Some(i) => {
-            let a: Vec<String> = c.types.view().list(args[i]).expect("a callee's arguments in the body's table").iter().map(|&t| show(fx, c.types.view(), t)).collect();
+            let a: Vec<String> = c
+                .types
+                .view()
+                .list(args[i])
+                .expect("a callee's arguments in the body's table")
+                .iter()
+                .map(|&t| show(fx, c.types.view(), t))
+                .collect();
             format!("{}<{}>", fx.name_of(items[i]), a.join(", "))
         }
         None => String::from("none"),
@@ -493,7 +549,10 @@ fn control_autoderef_short() {
     let (fx, it) = world();
     let (b, root, owner) = case_autoderef(&it);
     let c = check_body(&fx, &b, owner, root, Plant::AutoderefShort, InferPlant::None);
-    assert!(!differences(&fx, &b, &c, &WANT_AUTODEREF).is_empty(), "the planted short autoderef was not caught");
+    assert!(
+        !differences(&fx, &b, &c, &WANT_AUTODEREF).is_empty(),
+        "the planted short autoderef was not caught"
+    );
 }
 
 /// ```text
@@ -563,7 +622,12 @@ fn case_where_clause(it: &Items) -> (Bb, ExprId, ItemKey) {
 }
 
 const WANT_WHERE_CLAUSE: Want<'static> = Want {
-    exprs: &[(ExprId(0), "fn of<P0>"), (ExprId(1), "&P0"), (ExprId(2), "usize"), (ExprId(3), "usize")],
+    exprs: &[
+        (ExprId(0), "fn of<P0>"),
+        (ExprId(1), "&P0"),
+        (ExprId(2), "usize"),
+        (ExprId(3), "usize"),
+    ],
     pats: &[(PatId(0), "&P0")],
     diags: &[],
 };
@@ -584,7 +648,10 @@ fn control_where_clause_ignored() {
     let (fx, it) = world();
     let (b, root, owner) = case_where_clause(&it);
     let c = check_body(&fx, &b, owner, root, Plant::IgnoreWhereClauses, InferPlant::None);
-    assert!(!differences(&fx, &b, &c, &WANT_WHERE_CLAUSE).is_empty(), "the ignored where-clause was not caught");
+    assert!(
+        !differences(&fx, &b, &c, &WANT_WHERE_CLAUSE).is_empty(),
+        "the ignored where-clause was not caught"
+    );
 }
 
 /// ```text
@@ -669,7 +736,10 @@ fn control_first_impl_taken() {
     let (fx, it) = world();
     let (b, root, owner) = case_narrowed(&it);
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::FirstImpl);
-    assert!(!differences(&fx, &b, &c, &WANT_NARROWED).is_empty(), "taking the first impl was not caught");
+    assert!(
+        !differences(&fx, &b, &c, &WANT_NARROWED).is_empty(),
+        "taking the first impl was not caught"
+    );
 }
 
 /// ```text
@@ -698,18 +768,32 @@ fn blanket_impl_against_concrete() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "A"), (ExprId(1), "u16"), (ExprId(2), "Foo"), (ExprId(3), "u8"), (ExprId(4), "u8")],
+            exprs: &[
+                (ExprId(0), "A"),
+                (ExprId(1), "u16"),
+                (ExprId(2), "Foo"),
+                (ExprId(3), "u8"),
+                (ExprId(4), "u8"),
+            ],
             pats: &[(PatId(0), "A"), (PatId(1), "Foo"), (PatId(2), "u16")],
             diags: &[],
         },
     );
     let mut ground = crate::portable::PortableTys::new();
-    for (self_, want_fn, want_impl) in [(it.a, it.kind_a_fn, it.kind_for_a), (it.foo, it.kind_blanket_fn, it.kind_blanket)] {
+    for (self_, want_fn, want_impl) in
+        [(it.a, it.kind_a_fn, it.kind_for_a), (it.foo, it.kind_blanket_fn, it.kind_blanket)]
+    {
         let t = ground.intern(PNode::Adt(self_, crate::ids::List::EMPTY)).expect("intern");
         let args = ground.intern_list(&[t]).expect("intern");
         let r = crate::resolve_instance(&fx, it.kind_fn, args, &mut ground)
             .unwrap_or_else(|e| panic!("{}: {e}", fx.name_of(self_)));
-        assert_eq!(r.item, want_fn, "`{}`: the `kind` of {}", fx.name_of(self_), fx.name_of(want_impl));
+        assert_eq!(
+            r.item,
+            want_fn,
+            "`{}`: the `kind` of {}",
+            fx.name_of(self_),
+            fx.name_of(want_impl)
+        );
     }
 }
 
@@ -740,7 +824,13 @@ fn ambiguous_until_a_later_statement() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "A"), (ExprId(1), "u16"), (ExprId(2), "u16"), (ExprId(3), "u16"), (ExprId(4), "u16")],
+            exprs: &[
+                (ExprId(0), "A"),
+                (ExprId(1), "u16"),
+                (ExprId(2), "u16"),
+                (ExprId(3), "u16"),
+                (ExprId(4), "u16"),
+            ],
             pats: &[(PatId(0), "A"), (PatId(1), "u16"), (PatId(2), "u16")],
             diags: &[],
         },
@@ -791,7 +881,10 @@ fn an_ambiguity_names_its_goal() {
         .diags
         .iter()
         .map(|d| match d.because {
-            Some(crate::diag::Because::Unmet { goal: crate::diag::UnmetGoal::Trait { trait_, .. }, leaf: None }) => format!("{}", fx.name_of(trait_)),
+            Some(crate::diag::Because::Unmet {
+                goal: crate::diag::UnmetGoal::Trait { trait_, .. },
+                leaf: None,
+            }) => format!("{}", fx.name_of(trait_)),
             other => format!("{other:?}"),
         })
         .collect();
@@ -805,7 +898,10 @@ fn control_ambiguity_by_order() {
     let (fx, it) = world();
     let (b, root, owner) = case_ambiguous(&it);
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::AmbiguityByOrder);
-    assert!(!differences(&fx, &b, &c, &WANT_AMBIGUOUS).is_empty(), "an ambiguity resolved by order was not caught");
+    assert!(
+        !differences(&fx, &b, &c, &WANT_AMBIGUOUS).is_empty(),
+        "an ambiguity resolved by order was not caught"
+    );
 }
 
 /// ```text
@@ -830,7 +926,13 @@ fn missing_impl_reported() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "fn of<B>"), (ExprId(1), "B"), (ExprId(2), "&B"), (ExprId(3), "usize"), (ExprId(4), "usize")],
+            exprs: &[
+                (ExprId(0), "fn of<B>"),
+                (ExprId(1), "B"),
+                (ExprId(2), "&B"),
+                (ExprId(3), "usize"),
+                (ExprId(4), "usize"),
+            ],
             pats: &[(PatId(0), "B")],
             diags: &[(DiagCode::Unsatisfied, ExprId(2))],
         },
@@ -858,7 +960,8 @@ fn projection_in_a_callee_signature_fails_at_the_call() {
     let root = b.block(&[], Some(e2));
     let c = check_body(&fx, &b, it.owners[8], root, Plant::None, InferPlant::None);
     // A fixture expression's range starts at its id and is not empty.
-    let codes: Vec<_> = c.diags.iter().map(|d| (d.code, d.at.start, d.at.end > d.at.start)).collect();
+    let codes: Vec<_> =
+        c.diags.iter().map(|d| (d.code, d.at.start, d.at.end > d.at.start)).collect();
     assert_eq!(codes, std::vec![(DiagCode::Unsatisfied, e2.0, true)]);
 }
 
@@ -881,7 +984,16 @@ fn prim_case(build: impl Fn(&mut Bb) -> ExprId) -> (Fx, Bb, Checked<'static>) {
 #[test]
 fn path_from_a_primitive_type_names_its_inherent_const() {
     let (fx, b, c) = prim_case(|b| b.path(&["u32", "MAX"]));
-    expect(&fx, &b, &c, &Want { exprs: &[(ExprId(0), "u32"), (ExprId(1), "u32")], pats: &[(PatId(0), "A")], diags: &[] });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want {
+            exprs: &[(ExprId(0), "u32"), (ExprId(1), "u32")],
+            pats: &[(PatId(0), "A")],
+            diags: &[],
+        },
+    );
 }
 
 /// `fn c_projection(a: A) -> u32 { u32::pow(2, 3) }`: the method as a function of two `u32`.
@@ -898,7 +1010,13 @@ fn path_from_a_primitive_type_calls_its_inherent_method() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "fn pow"), (ExprId(1), "u32"), (ExprId(2), "u32"), (ExprId(3), "u32"), (ExprId(4), "u32")],
+            exprs: &[
+                (ExprId(0), "fn pow"),
+                (ExprId(1), "u32"),
+                (ExprId(2), "u32"),
+                (ExprId(3), "u32"),
+                (ExprId(4), "u32"),
+            ],
             pats: &[(PatId(0), "A")],
             diags: &[],
         },
@@ -912,7 +1030,16 @@ fn qualified_path_on_a_primitive_type_names_its_const() {
         let u = b.ty(PNode::Uint(UintTy::U32));
         b.qpath(u, &["MAX"])
     });
-    expect(&fx, &b, &c, &Want { exprs: &[(ExprId(0), "u32"), (ExprId(1), "u32")], pats: &[(PatId(0), "A")], diags: &[] });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want {
+            exprs: &[(ExprId(0), "u32"), (ExprId(1), "u32")],
+            pats: &[(PatId(0), "A")],
+            diags: &[],
+        },
+    );
 }
 
 /// `fn c_projection(a: A) -> u32 { u32::MIN }`: no inherent item and no trait in scope has
@@ -923,7 +1050,13 @@ fn unknown_item_on_a_primitive_type_names_both() {
     let got: Vec<_> = c
         .diags
         .iter()
-        .map(|d| (d.code, d.name.map(|n| n == Name::of("MIN")), d.found.map(|t| show(&fx, c.types.view(), t))))
+        .map(|d| {
+            (
+                d.code,
+                d.name.map(|n| n == Name::of("MIN")),
+                d.found.map(|t| show(&fx, c.types.view(), t)),
+            )
+        })
         .collect();
     assert_eq!(got, std::vec![(DiagCode::NoMethod, Some(true), Some(String::from("u32")))]);
 }
@@ -948,7 +1081,11 @@ fn supertrait_method_on_a_parameter() {
         &fx,
         &b,
         &c,
-        &Want { exprs: &[(ExprId(0), "&P0"), (ExprId(1), "u32"), (ExprId(2), "u32")], pats: &[(PatId(0), "&P0")], diags: &[] },
+        &Want {
+            exprs: &[(ExprId(0), "&P0"), (ExprId(1), "u32"), (ExprId(2), "u32")],
+            pats: &[(PatId(0), "&P0")],
+            diags: &[],
+        },
     );
     assert_eq!(callee(&fx, &c, ExprId(1)), "base<P0>");
 }
@@ -983,7 +1120,14 @@ fn literal_fallback() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "i32"), (ExprId(1), "f64"), (ExprId(2), "u64"), (ExprId(3), "u64"), (ExprId(4), "u64"), (ExprId(5), "u64")],
+            exprs: &[
+                (ExprId(0), "i32"),
+                (ExprId(1), "f64"),
+                (ExprId(2), "u64"),
+                (ExprId(3), "u64"),
+                (ExprId(4), "u64"),
+                (ExprId(5), "u64"),
+            ],
             pats: &[(PatId(0), "i32"), (PatId(1), "f64"), (PatId(2), "u64"), (PatId(3), "u64")],
             diags: &[],
         },
@@ -1045,7 +1189,8 @@ fn solver_cases_over_terms() {
     std::panic::set_hook(hook);
     let base = base.unwrap_or_else(|e| panic!("the case files: {e:?}"));
     let real = real.unwrap_or_else(|e| panic!("the case files: {e:?}"));
-    let only_real: Vec<&String> = real.failures.iter().filter(|f| !base.failures.contains(f)).collect();
+    let only_real: Vec<&String> =
+        real.failures.iter().filter(|f| !base.failures.contains(f)).collect();
     // One line per kind of failure (the text after the case's name), with its count.
     let mut kinds: alloc::collections::BTreeMap<String, u32> = alloc::collections::BTreeMap::new();
     for f in &only_real {
@@ -1061,5 +1206,9 @@ fn solver_cases_over_terms() {
         only_real.len()
     );
     std::eprintln!("{summary}");
-    assert!(only_real.is_empty(), "{summary}\n{kinds:#?}\nfirst: {:#?}", only_real.iter().take(3).collect::<Vec<_>>());
+    assert!(
+        only_real.is_empty(),
+        "{summary}\n{kinds:#?}\nfirst: {:#?}",
+        only_real.iter().take(3).collect::<Vec<_>>()
+    );
 }

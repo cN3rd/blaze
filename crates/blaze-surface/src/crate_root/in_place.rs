@@ -45,7 +45,9 @@ impl<'a> CrateRootView<'a> {
     pub fn macro_use_at(&self, i: usize, name: &str) -> Option<(ItemKey, bool)> {
         let row = field!(self.root, CrateRootRoot, macro_use).items().as_slice().get(i)?;
         let allowed = row.all
-            || field!(self.root, CrateRootRoot, macro_use_names).items().as_slice()
+            || field!(self.root, CrateRootRoot, macro_use_names)
+                .items()
+                .as_slice()
                 .get(row.names.to_usize())
                 .map_or(false, |slice| NameListView::new(slice, self.strings).contains(name));
         Some((ItemKey(row.root), allowed))

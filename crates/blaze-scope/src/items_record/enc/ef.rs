@@ -112,9 +112,12 @@ pub(crate) const MOST_IDS: usize = 1 << 30;
 pub(crate) const SHORT: &str = "a sorted id list shorter than its header";
 pub(crate) const NOT_IDS: &str = "not a sorted id list (another form number)";
 pub(crate) const COUNT: &str = "a sorted id list of more ids than its universe or than one holds";
-pub(crate) const WIDTH: &str = "a sorted id list whose low-bit width is not the one its count and universe give";
-pub(crate) const UPPER: &str = "a sorted id list whose upper bits do not fit its count and universe";
-pub(crate) const LENGTH: &str = "a sorted id list whose length is not the one its header's counts give";
+pub(crate) const WIDTH: &str =
+    "a sorted id list whose low-bit width is not the one its count and universe give";
+pub(crate) const UPPER: &str =
+    "a sorted id list whose upper bits do not fit its count and universe";
+pub(crate) const LENGTH: &str =
+    "a sorted id list whose length is not the one its header's counts give";
 pub(crate) const PADDING: &str = "a sorted id list with a padding bit set";
 pub(crate) const ONES: &str = "a sorted id list whose upper bits do not hold one one an id";
 pub(crate) const END: &str = "a sorted id list whose upper bits do not end at its last id";
@@ -137,7 +140,6 @@ impl From<EncError> for BuildError {
         BuildError::Enc(error)
     }
 }
-
 
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -195,7 +197,16 @@ impl Layout {
         let zeros_at = ones_at.checked_add(one_hints.checked_mul(4)?)?;
         let low_at = zeros_at.checked_add(zero_hints.checked_mul(4)?)?;
         let total = low_at.checked_add(low_bytes)?.checked_add(PAD)?;
-        Some(Layout { upper_bytes, one_hints, zero_hints, upper_at, ones_at, zeros_at, low_at, total })
+        Some(Layout {
+            upper_bytes,
+            one_hints,
+            zero_hints,
+            upper_at,
+            ones_at,
+            zeros_at,
+            low_at,
+            total,
+        })
     }
 }
 
@@ -309,7 +320,10 @@ pub(crate) fn samples<E>(
 /// as well, so an adjacent read needs no second sample or word reload.
 #[inline(always)]
 pub(crate) fn select_from(
-    rank: usize, hints: &[u8], words: usize, bits_of: impl Fn(usize) -> u64,
+    rank: usize,
+    hints: &[u8],
+    words: usize,
+    bits_of: impl Fn(usize) -> u64,
 ) -> Option<(usize, u64)> {
     let (start, mut rest) = if hints.is_empty() {
         (0, rank)
@@ -332,7 +346,11 @@ pub(crate) fn select_from(
 
 /// Appends strictly increasing `ids` below `universe`. Invalid input leaves `out`
 /// unchanged. Equal ids and universe produce equal bytes.
-pub(crate) fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -> Result<usize, BuildError> {
+pub(crate) fn encode_sorted_ids(
+    ids: &[u64],
+    universe: u64,
+    out: &mut Vec<u8>,
+) -> Result<usize, BuildError> {
     let n = ids.len();
     if n > MOST_IDS {
         return Err(BuildError::Enc(EncError::TooLong { what: "a sorted id list", len: n }));
@@ -352,17 +370,23 @@ pub(crate) fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -
     let w = low_width_for(n, universe);
     // Every id is below the universe and `n` at most `MOST_IDS`, so a high part is below `2n`
     // and fits a `usize`; one that does not is refused as too long, never cut.
-    let too_long = || BuildError::Enc(EncError::TooLong { what: "a sorted id list's upper bits", len: n });
+    let too_long =
+        || BuildError::Enc(EncError::TooLong { what: "a sorted id list's upper bits", len: n });
     let high = |id: u64| {
         let size = id >> w;
         let Ok(value) = usize::try_from(size) else {
-            return Err(BuildError::Enc(EncError::AddressSpace { what: "a sorted id list's upper bits", size }));
+            return Err(BuildError::Enc(EncError::AddressSpace {
+                what: "a sorted id list's upper bits",
+                size,
+            }));
         };
         Ok(value)
     };
     let upper_bits = match ids.last() {
         None => 0,
-        Some(&last) => n.checked_add(high(last)?).and_then(|b| b.checked_add(1)).ok_or_else(too_long)?,
+        Some(&last) => {
+            n.checked_add(high(last)?).and_then(|b| b.checked_add(1)).ok_or_else(too_long)?
+        }
     };
     let layout = Layout::of(n, w, upper_bits).ok_or_else(too_long)?;
     let count = len32(n, "a sorted id list")?;
@@ -373,11 +397,13 @@ pub(crate) fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -
     patch32(bytes, 2, count)?;
     bytes.get_mut(6..14).ok_or(corrupt(SHORT, 6))?.copy_from_slice(&universe.to_le_bytes());
     patch32(bytes, 14, upper_len)?;
-    let upper = bytes.get_mut(layout.upper_at..layout.low_at).ok_or(corrupt(LENGTH, layout.upper_at))?;
+    let upper =
+        bytes.get_mut(layout.upper_at..layout.low_at).ok_or(corrupt(LENGTH, layout.upper_at))?;
     let (upper, hints) = upper.split_at_mut(layout.upper_bytes);
     for (index, &id) in ids.iter().enumerate() {
         let at = high(id)? + index;
-        *upper.get_mut(at / 8).ok_or(corrupt(UPPER, layout.upper_at + at / 8))? |= 1u8 << ((at % 8) as u32);
+        *upper.get_mut(at / 8).ok_or(corrupt(UPPER, layout.upper_at + at / 8))? |=
+            1u8 << ((at % 8) as u32);
     }
     if layout.one_hints > 0 {
         let upper: &[u8] = upper;
@@ -388,7 +414,8 @@ pub(crate) fn encode_sorted_ids(ids: &[u64], universe: u64, out: &mut Vec<u8>) -
             })?;
         }
     }
-    let low = bytes.get_mut(layout.low_at..layout.total - PAD).ok_or(corrupt(LENGTH, layout.low_at))?;
+    let low =
+        bytes.get_mut(layout.low_at..layout.total - PAD).ok_or(corrupt(LENGTH, layout.low_at))?;
     bits::pack_into(n, w, low, ids.iter().copied())?;
     Ok(layout.total)
 }
@@ -460,7 +487,6 @@ impl<'a> SortedIds<'a> {
         Ok(ids)
     }
 
-
     /// Everything `open` promises past the header's counts, checked in one pass each.
     fn check(&self, layout: &Layout) -> Result<(), EncError> {
         // Unused bits zero, so equal ids give equal bytes and a word past the upper bits reads
@@ -480,7 +506,8 @@ impl<'a> SortedIds<'a> {
                 }
             }
         }
-        if let Some(at) = self.low.get(low_bytes..).and_then(|pad| pad.iter().position(|&b| b != 0)) {
+        if let Some(at) = self.low.get(low_bytes..).and_then(|pad| pad.iter().position(|&b| b != 0))
+        {
             return Err(corrupt(PADDING, layout.low_at + low_bytes + at));
         }
         let words = groups(self.upper_bits, 64);
@@ -509,13 +536,18 @@ impl<'a> SortedIds<'a> {
                 (Bit::Zero, self.zero_hints, layout.zero_hints, layout.zeros_at),
             ] {
                 let mut seen = 0;
-                samples(|w| self.word(w), self.upper_bits, bit, |rank, position| {
-                    if u32_at(stored, 4 * rank).map(|value| value as usize) != Some(position) {
-                        return Err(corrupt(HINT, at + 4 * rank));
-                    }
-                    seen += 1;
-                    Ok(())
-                })?;
+                samples(
+                    |w| self.word(w),
+                    self.upper_bits,
+                    bit,
+                    |rank, position| {
+                        if u32_at(stored, 4 * rank).map(|value| value as usize) != Some(position) {
+                            return Err(corrupt(HINT, at + 4 * rank));
+                        }
+                        seen += 1;
+                        Ok(())
+                    },
+                )?;
                 if seen != count {
                     return Err(corrupt(HINT, at + 4 * seen));
                 }
@@ -523,9 +555,6 @@ impl<'a> SortedIds<'a> {
         }
         Ok(())
     }
-
-
-
 
     #[inline(always)]
     fn word(&self, w: usize) -> u64 {
@@ -598,13 +627,10 @@ impl<'a> SortedIds<'a> {
         None
     }
 
-
     /// The ids in order, decoded forward a word of the upper bits at a time.
     pub(crate) fn iter(&self) -> Iter<'a> {
         Iter::at(*self, 0, 0)
     }
-
-
 }
 
 /// A list's ids in order ([`SortedIds::iter`]).

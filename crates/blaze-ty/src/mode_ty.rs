@@ -779,11 +779,7 @@ pub const fn can_escape_region(mode: Mode, kind: ModalKind) -> ModeCrossVerdict 
     if matches!(crossed.locality, Locality::Global) {
         ModeCrossVerdict::Crossed { from: mode, to: crossed }
     } else {
-        ModeCrossVerdict::Rejected {
-            mode,
-            kind,
-            reason: ModeCrossBlockReason::LocalDoesNotCross,
-        }
+        ModeCrossVerdict::Rejected { mode, kind, reason: ModeCrossBlockReason::LocalDoesNotCross }
     }
 }
 
@@ -956,10 +952,7 @@ mod tests {
         let v_u32 = can_escape_region(Mode::LOCAL_VALUE, ModalKind::POD_SCALAR);
         assert!(v_u32.is_allowed());
         assert!(v_u32.is_crossed());
-        assert_eq!(
-            v_u32.effective_mode().map(|m| m.locality),
-            Some(Locality::Global)
-        );
+        assert_eq!(v_u32.effective_mode().map(|m| m.locality), Some(Locality::Global));
 
         // Pure POD tuple `(u32, f64)` = `POD_SCALAR.join(POD_SCALAR)` also crosses cleanly.
         let pod_tuple_kind = ModalKind::POD_SCALAR.join(ModalKind::POD_SCALAR);
@@ -981,13 +974,9 @@ mod tests {
         );
 
         // Linear resource `` allocated in `region tmp` blocks Locality -> REJECTED!
-        let v_lin_region =
-            can_escape_region(Mode::LOCAL_LINEAR_UNIQUE, ModalKind::LINEAR_RESOURCE);
+        let v_lin_region = can_escape_region(Mode::LOCAL_LINEAR_UNIQUE, ModalKind::LINEAR_RESOURCE);
         assert!(v_lin_region.is_rejected());
-        assert_eq!(
-            v_lin_region.rejection_reason(),
-            Some(ModeCrossBlockReason::LocalDoesNotCross)
-        );
+        assert_eq!(v_lin_region.rejection_reason(), Some(ModeCrossBlockReason::LocalDoesNotCross));
     }
 
     #[test]
@@ -996,40 +985,25 @@ mod tests {
         let v_pod = can_cross_actor_spawn(Mode::TOP, ModalKind::POD_SCALAR);
         assert!(v_pod.is_allowed());
         assert!(v_pod.is_crossed());
-        assert_eq!(
-            v_pod.effective_mode(),
-            Some(Mode::GLOBAL_VALUE)
-        );
+        assert_eq!(v_pod.effective_mode(), Some(Mode::GLOBAL_VALUE));
 
         // Local opaque handle rejected for locality.
         let v_local_fd = can_cross_actor_spawn(Mode::LOCAL_VALUE, ModalKind::OPAQUE_HANDLE);
-        assert_eq!(
-            v_local_fd.rejection_reason(),
-            Some(ModeCrossBlockReason::LocalDoesNotCross)
-        );
+        assert_eq!(v_local_fd.rejection_reason(), Some(ModeCrossBlockReason::LocalDoesNotCross));
 
         // Global non-portable opaque handle rejected for portability.
         let non_portable_global = Mode::GLOBAL_VALUE.with_portability(Portability::NonPortable);
         let v_np_fd = can_cross_actor_spawn(non_portable_global, ModalKind::OPAQUE_HANDLE);
-        assert_eq!(
-            v_np_fd.rejection_reason(),
-            Some(ModeCrossBlockReason::NonPortableDoesNotCross)
-        );
+        assert_eq!(v_np_fd.rejection_reason(), Some(ModeCrossBlockReason::NonPortableDoesNotCross));
 
         // Linear unique resource (`NonPortable`) rejected across `actors.spawn`.
         let v_lin = can_cross_actor_spawn(Mode::LINEAR_UNIQUE, ModalKind::LINEAR_RESOURCE);
-        assert_eq!(
-            v_lin.rejection_reason(),
-            Some(ModeCrossBlockReason::NonPortableDoesNotCross)
-        );
+        assert_eq!(v_lin.rejection_reason(), Some(ModeCrossBlockReason::NonPortableDoesNotCross));
 
         // Global portable contended opaque handle rejected for contention.
         let contended_global = Mode::GLOBAL_VALUE.with_contention(Contention::Contended);
         let v_cont = can_cross_actor_spawn(contended_global, ModalKind::OPAQUE_HANDLE);
-        assert_eq!(
-            v_cont.rejection_reason(),
-            Some(ModeCrossBlockReason::ContendedDoesNotCross)
-        );
+        assert_eq!(v_cont.rejection_reason(), Some(ModeCrossBlockReason::ContendedDoesNotCross));
     }
 
     #[test]
@@ -1084,9 +1058,7 @@ mod tests {
         let atomic_mode = contended_parent.apply_field_modality(FieldModality::ContendedAtomic);
         assert_eq!(atomic_mode.contention, Contention::Uncontended);
         assert!(
-            ModalKind::OPAQUE_HANDLE
-                .for_field(FieldModality::ContendedAtomic)
-                .crosses_contention()
+            ModalKind::OPAQUE_HANDLE.for_field(FieldModality::ContendedAtomic).crosses_contention()
         );
     }
 

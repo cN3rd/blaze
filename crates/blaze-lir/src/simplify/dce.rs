@@ -18,7 +18,6 @@
 //! the copy and no use waits on a fixup. The output is verified ([`verify`]) before it is
 //! returned.
 
-
 use super::{SimplifyError, at, to_idx, to_u32, trunc_u32, trunc_u64};
 use crate::{
     Block, Flags, Func, Op, Ty, View,
@@ -200,11 +199,7 @@ pub(super) fn for_each_operand_use(view: &View<'_>, inst: usize, mut f: impl FnM
 
 /// Per block, whether an edge path from the entry reaches it; a terminator with a `jump`
 /// choice (`jump[inst] != NONE`) has only that target as an edge. A work list.
-pub(super) fn reachable(
-    view: &View<'_>,
-    jump: &[u32],
-) -> crate::GuardedVec<bool> {
-
+pub(super) fn reachable(view: &View<'_>, jump: &[u32]) -> crate::GuardedVec<bool> {
     let mut seen = super::scratch_filled(view.blocks(), false);
     let mut work = super::scratch_vec(view.blocks());
     let Some(entry) = seen.first_mut() else { return seen };
@@ -254,7 +249,6 @@ pub(crate) fn incoming(
     reached: &[bool],
     jump: &[u32],
 ) -> Result<Incoming, SimplifyError> {
-
     let blocks = view.blocks();
     if reached.len() != blocks || jump.len() != view.len() {
         return Err(SimplifyError::Refused { inst: 0, what: "incomplete incoming edge inputs" });
@@ -351,10 +345,7 @@ pub(crate) fn incoming(
 }
 
 /// Per instruction, its block.
-pub(super) fn scratch_owners(
-    view: &View<'_>,
-) -> crate::GuardedVec<u32> {
-
+pub(super) fn scratch_owners(view: &View<'_>) -> crate::GuardedVec<u32> {
     let mut owner = super::scratch_filled(view.len(), NONE);
     for b in 0..view.blocks() {
         if let Some(slots) = owner.get_mut(view.block(Block(to_u32(b)))) {
@@ -402,11 +393,7 @@ pub(super) struct Edit {
 }
 
 /// The function `view` with `edit` made, in `alloc`, verified.
-pub(super) fn rebuild(
-    view: View<'_>,
-    edit: &Edit,
-) -> Result<Func, SimplifyError> {
-
+pub(super) fn rebuild(view: View<'_>, edit: &Edit) -> Result<Func, SimplifyError> {
     if edit.block_kept.first() != Some(&true) {
         return Err(SimplifyError::Refused { inst: 0, what: "a rewrite without the entry block" });
     }
@@ -1057,9 +1044,7 @@ pub(super) fn dead_with_branches(
 /// exist solely to feed `Op::Assume` (e.g. `core::simd::Mask::from_simd` / `assert_unchecked`
 /// precondition checks) are eliminated right before machine code generation after all LIR
 /// analyses have already consumed them.
-pub fn dead_strip_assumes(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
+pub fn dead_strip_assumes(view: View<'_>) -> Result<Func, SimplifyError> {
     dead_inner(view, true, |_| None)
 }
 
@@ -1081,7 +1066,6 @@ fn dead_inner(
     strip_assumes: bool,
     choose: impl Fn(usize) -> Option<bool>,
 ) -> Result<Func, SimplifyError> {
-
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let len = view.len();
     let mut jump = super::scratch_filled(len, NONE);
@@ -1211,10 +1195,7 @@ fn dead_inner(
 
 /// Coalesces single-predecessor `jump` chains (`A -> Jump(B, args)` when `B` has `A` as its
 /// sole reached predecessor) without altering any live computation, in `alloc`, verified.
-pub fn coalesce_cfg(
-    view: View<'_>,
-) -> Result<Func, SimplifyError> {
-
+pub fn coalesce_cfg(view: View<'_>) -> Result<Func, SimplifyError> {
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let blocks = view.blocks();
     let len = view.len();
@@ -1415,25 +1396,13 @@ pub(super) fn push_inst(
     push_inst_at(func, op, flags, ty, data, attrs, 0)
 }
 
-pub(super) fn push_raw_inst(
-    func: &mut Func,
-    op: Op,
-    flags: Flags,
-    ty: Ty,
-    data: u32,
-) -> u32 {
+pub(super) fn push_raw_inst(func: &mut Func, op: Op, flags: Flags, ty: Ty, data: u32) -> u32 {
     push_inst_at(func, op, flags, ty, data, 0, 0)
 }
 
 /// Encode the unsigned input at the destination width. In particular, a u64 with
 /// bit 63 set is positive at i128, even if its low word fits a signed i32.
-pub(super) fn push_iconst_at(
-    ptr_bits: u32,
-    func: &mut Func,
-    ty: Ty,
-    val: u64,
-    loc: u32,
-) -> u32 {
+pub(super) fn push_iconst_at(ptr_bits: u32, func: &mut Func, ty: Ty, val: u64, loc: u32) -> u32 {
     let bits = ty.bits(ptr_bits);
     let data = if bits <= 32 {
         trunc_u32(val & ((1u64 << bits) - 1))
@@ -1473,14 +1442,7 @@ pub(super) fn push_bin_at(
     push_inst_at(func, op, flags, ty, idx, 0, loc)
 }
 
-pub(super) fn push_bin(
-    func: &mut Func,
-    op: Op,
-    flags: Flags,
-    ty: Ty,
-    a: u32,
-    b: u32,
-) -> u32 {
+pub(super) fn push_bin(func: &mut Func, op: Op, flags: Flags, ty: Ty, a: u32, b: u32) -> u32 {
     push_bin_at(func, op, flags, ty, a, b, 0)
 }
 
@@ -1499,12 +1461,7 @@ pub(super) fn push_icmp_at(
     push_inst_at(func, Op::Icmp, Flags::NONE, ty, idx, 0, loc)
 }
 
-pub(super) fn push_icmp(
-    func: &mut Func,
-    cond: crate::IntCond,
-    a: u32,
-    b: u32,
-) -> u32 {
+pub(super) fn push_icmp(func: &mut Func, cond: crate::IntCond, a: u32, b: u32) -> u32 {
     push_icmp_at(func, cond, Ty::I1, a, b, 0)
 }
 
@@ -2122,7 +2079,6 @@ pub(crate) fn copy_remapped_checked(
 #[cfg(test)]
 mod tests {
 
-
     use super::{
         EdgeEdit, NONE, ValFixup, apply_source_fixups, apply_val_fixups, copy_remapped_checked,
         copy_remapped_impl, dead, incoming,
@@ -2243,7 +2199,6 @@ mod tests {
 
     #[test]
     fn dead_eliminates_trap_free_const_div_rem_and_preserves_trapping_div_rem() {
-
         // 1. Dead trap-free constant divisors (`Udiv(x, 1)`, wide `Udiv(x, 1<<32)`, `Urem(x, 8)`,
         //    `Sdiv(x, 1)`, `Sdiv(x, -2)`, `Srem(x, 4)`, including `Flags::EXACT | Flags::NONZERO`)
         //    must all be eliminated by `dead()`.

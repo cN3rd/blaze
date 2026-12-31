@@ -39,31 +39,56 @@ fn note(s: &str) {
 fn constants_evaluate_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/consts/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "consts", dir: "/consts/", root: "/consts/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "consts",
+        dir: "/consts/",
+        root: "/consts/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     note("names resolved");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &'static str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let (b, c, m) = (lib("B"), lib("C"), lib("M"));
-    let (b, c, m) = (front.keys.item(b).must("B's key"), front.keys.item(c).must("C's key"), front.keys.item(m).must("M's key"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let (b, c, m) = (
+        front.keys.item(b).must("B's key"),
+        front.keys.item(c).must("C's key"),
+        front.keys.item(m).must("M's key"),
+    );
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
 
     // `const A: u32 = 3; const B: u32 = A * 2 + 1;`: B reads A, evaluated first.

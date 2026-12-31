@@ -37,7 +37,10 @@ use std::vec::Vec;
 use super::super::heads::{Seeded, Store, Want};
 use super::super::keys::Keys;
 use super::super::source::NamesSource;
-use super::head::{CellFailure, FreezeError, FreezeFailure, FrozenHead, HeadSource, Known, KnownHeads, NotTheirs, OwnedHead, SeededHeads, cell_of, file_frozen, seed, want_bytes};
+use super::head::{
+    CellFailure, FreezeError, FreezeFailure, FrozenHead, HeadSource, Known, KnownHeads, NotTheirs,
+    OwnedHead, SeededHeads, cell_of, file_frozen, seed, want_bytes,
+};
 
 /// What a body's store asks for each head it needs (heads.rs `Store::seeds`).
 pub trait HeadSeed<'n> {
@@ -95,8 +98,12 @@ impl SeedError {
     /// itself and failed). Every other is the freeze's.
     pub fn of_freeze(error: FreezeError) -> SeedError {
         match error.failure() {
-            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::OtherUnits { said } }) => SeedError::NotInItsUnit { cell: *want, said: said.clone() },
-            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::NoCell { said } }) => SeedError::NoMemberCell { cell: *want, said: said.clone() },
+            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::OtherUnits { said } }) => {
+                SeedError::NotInItsUnit { cell: *want, said: said.clone() }
+            }
+            Some(FreezeFailure::NotTheirs { want, why: NotTheirs::NoCell { said } }) => {
+                SeedError::NoMemberCell { cell: *want, said: said.clone() }
+            }
             // `NotTheirs::Failed` among them: the project's head, said by its task's reason.
             Some(_) | None => SeedError::Freeze(error),
         }
@@ -107,10 +114,21 @@ impl core::fmt::Display for SeedError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             SeedError::Freeze(e) => write!(f, "{e}"),
-            SeedError::NotFrozen { need, cell } => write!(f, "{need:?} needs cell {cell:?}, which the request's frozen heads do not hold (front2 tables/seeds.rs)"),
-            SeedError::Unequal { cell } => write!(f, "cell {cell:?} was frozen twice in one request to other bytes: its freeze is not a function of its cell (front2 tables/seeds.rs `RequestHeads::publish`)"),
-            SeedError::Full { cell, most } => write!(f, "cell {cell:?}: the request's heads frozen now already hold {most} cells (front2 tables/seeds.rs `RequestHeads::publish`)"),
-            SeedError::NotInItsUnit { said, .. } | SeedError::NoMemberCell { said, .. } => write!(f, "{said}"),
+            SeedError::NotFrozen { need, cell } => write!(
+                f,
+                "{need:?} needs cell {cell:?}, which the request's frozen heads do not hold (front2 tables/seeds.rs)"
+            ),
+            SeedError::Unequal { cell } => write!(
+                f,
+                "cell {cell:?} was frozen twice in one request to other bytes: its freeze is not a function of its cell (front2 tables/seeds.rs `RequestHeads::publish`)"
+            ),
+            SeedError::Full { cell, most } => write!(
+                f,
+                "cell {cell:?}: the request's heads frozen now already hold {most} cells (front2 tables/seeds.rs `RequestHeads::publish`)"
+            ),
+            SeedError::NotInItsUnit { said, .. } | SeedError::NoMemberCell { said, .. } => {
+                write!(f, "{said}")
+            }
         }
     }
 }
@@ -124,8 +142,7 @@ pub(crate) struct Fetched<'c> {
     left: u32,
 }
 
-impl Fetched<'_> {
-}
+impl Fetched<'_> {}
 
 /// The sink a fetch reads names through: it keeps no read, by design ([`fetch_cells`]: a fetch
 /// is not a read; what the check asks is recorded by the check).
@@ -193,26 +210,30 @@ pub struct TableView<'t, N> {
 #[derive(Debug)]
 pub enum TableError {
     /// More than [`MOST_CELLS`] cells.
-    Full { cells: usize },
+    Full {
+        cells: usize,
+    },
     Freeze(FreezeError),
     /// A record's bytes do not read as a frozen head.
     Read(super::head::FrozenError),
     /// Two records of one cell hold other bytes (rule 21).
-    Twice { cell: Want },
+    Twice {
+        cell: Want,
+    },
 }
 
 impl FrozenTable {
     /// Every cell `freezing` froze, copied into `alloc`.
-    pub fn of<'n, N: NamesSource<'n>>(freezing: &Freezing<'n, '_, N>) -> Result<FrozenTable, TableError> {
+    pub fn of<'n, N: NamesSource<'n>>(
+        freezing: &Freezing<'n, '_, N>,
+    ) -> Result<FrozenTable, TableError> {
         let mut heads = freezing.heads.borrow_mut();
         let mut wants = Vec::new();
         wants.extend(heads.cells());
         if wants.len() > MOST_CELLS {
             return Err(TableError::Full { cells: wants.len() });
         }
-        let mut cells = {
-            Vec::with_capacity(wants.len())
-        };
+        let mut cells = { Vec::with_capacity(wants.len()) };
         for w in wants.iter().copied() {
             let frozen = heads.frozen(w).map_err(TableError::Freeze)?;
             cells.push(frozen.copy_in());
@@ -224,7 +245,9 @@ impl FrozenTable {
     /// The table of frozen heads `each` hands (each the `BZFZ` form, its cell read from its own
     /// header), copied into `alloc`: the request's table from its head tasks' records. A cell
     /// handed twice with equal bytes is kept once; with other bytes it is refused (rule 21).
-    pub fn from_frozen<'b>(each: impl Iterator<Item = &'b [u8]>) -> Result<FrozenTable, TableError> {
+    pub fn from_frozen<'b>(
+        each: impl Iterator<Item = &'b [u8]>,
+    ) -> Result<FrozenTable, TableError> {
         let mut cells = Vec::new();
         for bytes in each {
             if cells.len() == MOST_CELLS {
@@ -260,7 +283,8 @@ impl FrozenTable {
 
     fn frozen(&self, cell: Want) -> Option<FrozenHead<'_>> {
         let key = want_bytes(cell);
-        let at = self.cells.binary_search_by_key(&key, |head| want_bytes(head.view().want())).ok()?;
+        let at =
+            self.cells.binary_search_by_key(&key, |head| want_bytes(head.view().want())).ok()?;
         Some(self.cells.as_slice().get(at)?.view())
     }
 }
@@ -310,7 +334,12 @@ pub trait RequestHeads: KnownHeads {
     /// the freezing worker's names hold the cell's item in (`NamesSource::crate_of`, then
     /// `crate_key`), `None` when they hold it in none: what decides whether the head is a
     /// dependency's, kept beyond the request, by the names' own answer, not by a key's bytes.
-    fn publish(&self, cell: Want, krate: Option<blaze_ids::id::CrateItemKey>, bytes: &[u8]) -> Result<(), SeedError>;
+    fn publish(
+        &self,
+        cell: Want,
+        krate: Option<blaze_ids::id::CrateItemKey>,
+        bytes: &[u8],
+    ) -> Result<(), SeedError>;
 
     /// Cell `cell`'s first freeze failed with `error`, on one worker: handed to the request so
     /// every later ask of it (here [`FreezeFailure::Again`], which carries no reason; another
@@ -336,8 +365,7 @@ pub struct RequestSeed<'k, 'n, 'a, N, H> {
     body_locals: BodyLocals,
 }
 
-impl<'k, 'n, 'a, N: NamesSource<'n>, H: RequestHeads> RequestSeed<'k, 'n, 'a, N, H> {
-}
+impl<'k, 'n, 'a, N: NamesSource<'n>, H: RequestHeads> RequestSeed<'k, 'n, 'a, N, H> {}
 
 impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, 'n, '_, N, H> {
     fn seed(&self, store: &Store<'n>, keys: &Keys, need: Want) -> Result<Seeded, SeedError> {
@@ -351,13 +379,23 @@ impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, '
         match self.heads.known(cell) {
             Known::Bytes(bytes) => {
                 self.known.set(self.known.get().saturating_add(1));
-                let frozen = FrozenHead::read(bytes).map_err(|error| SeedError::Freeze(FreezeError::failed(FreezeFailure::Read { want: cell, error })))?;
+                let frozen = FrozenHead::read(bytes).map_err(|error| {
+                    SeedError::Freeze(FreezeError::failed(FreezeFailure::Read {
+                        want: cell,
+                        error,
+                    }))
+                })?;
                 file_frozen(self.names, cell, frozen, store, keys).map_err(SeedError::Freeze)?;
                 return Ok(Seeded::Filed);
             }
             // Not this stretch's to freeze (a member crate's head its task did not freeze for
             // this unit): refused, typed, before any freeze (rule 3).
-            Known::Refused(why) => return Err(SeedError::of_freeze(FreezeError::failed(FreezeFailure::NotTheirs { want: cell, why }))),
+            Known::Refused(why) => {
+                return Err(SeedError::of_freeze(FreezeError::failed(FreezeFailure::NotTheirs {
+                    want: cell,
+                    why,
+                })));
+            }
             Known::Freeze => {}
         }
         // Not known and the stretch's to freeze: frozen here (its needs taken from the request
@@ -368,7 +406,8 @@ impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, '
         let failed_from = freezer.failed_len();
         let seeded = seed(self.names, None, need, &mut *freezer, store, keys);
         for (w, bytes) in freezer.frozen_from(from) {
-            let krate = NamesSource::crate_of(self.names, w.key()).and_then(|k| NamesSource::crate_key(self.names, k));
+            let krate = NamesSource::crate_of(self.names, w.key())
+                .and_then(|k| NamesSource::crate_key(self.names, k));
             self.heads.publish(w, krate, bytes)?;
         }
         // A freeze that failed on this ask: its reason handed to the request with the cell it
@@ -379,7 +418,10 @@ impl<'n, N: NamesSource<'n>, H: RequestHeads> HeadSeed<'n> for RequestSeed<'_, '
             for (failed, failure, _) in freezer.failures_from(failed_from) {
                 match failure {
                     CellFailure::Own(error) => self.heads.refused(failed, error),
-                    CellFailure::Needs(needed) => self.heads.refused(failed, &FreezeError::failed(FreezeFailure::Again { want: failed, failed: needed })),
+                    CellFailure::Needs(needed) => self.heads.refused(
+                        failed,
+                        &FreezeError::failed(FreezeFailure::Again { want: failed, failed: needed }),
+                    ),
                     CellFailure::Refused { .. } => {}
                 }
             }

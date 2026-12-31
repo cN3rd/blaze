@@ -60,7 +60,14 @@ fn world(eng_u16: bool) -> (Fx, ItemKey) {
     let launch = fx.tr("Launch", 2, Vec::new(), &["Node", "Fut"]);
     let eng_t = fx.adt(eng, &[]);
     let eng_node = if eng_u16 { fx.adt(h, &[u16_]) } else { fx.adt(h, &[p0]) };
-    fx.imp("impl<T> Launch<T> for Eng", 1, eng_t, Some((launch, &[p0])), &[("Node", eng_node), ("Fut", u8_)], Vec::new());
+    fx.imp(
+        "impl<T> Launch<T> for Eng",
+        1,
+        eng_t,
+        Some((launch, &[p0])),
+        &[("Node", eng_node), ("Fut", u8_)],
+        Vec::new(),
+    );
     let dbg_l = fx.adt(dbg, &[p0]);
     let h_n = fx.adt(h, &[p2]);
     let f_ltn = fx.adt(f, &[p0, p1, p2]);
@@ -98,7 +105,12 @@ fn go_call(eng_u16: bool, call_ty: &str) {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "fn go<u8>"), (ExprId(1), "u8"), (ExprId(2), call_ty), (ExprId(3), "()")],
+            exprs: &[
+                (ExprId(0), "fn go<u8>"),
+                (ExprId(1), "u8"),
+                (ExprId(2), call_ty),
+                (ExprId(3), "()"),
+            ],
             pats: &[(PatId(0), "u8")],
             diags: &[],
         },

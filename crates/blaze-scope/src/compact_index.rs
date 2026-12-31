@@ -2,9 +2,7 @@
 //! exactly once. For nonmembers the fingerprints are a filter, not proof of membership.
 //! Use `lookup_exact` when the caller can check the original name.
 
-
 use alloc::vec::Vec;
-
 
 /// No entry in the packed body table.
 pub const BODYLESS: u32 = u32::MAX;
@@ -156,7 +154,10 @@ fn place(
             previous = next.hash;
             end += 1;
         }
-        buckets.push(Bucket { start: u32::try_from(start).ok()?, len: u32::try_from(end - start).ok()? });
+        buckets.push(Bucket {
+            start: u32::try_from(start).ok()?,
+            len: u32::try_from(end - start).ok()?,
+        });
         start = end;
     }
     buckets.sort_unstable_by_key(|b| (core::cmp::Reverse(b.len), b.start));
@@ -214,7 +215,7 @@ impl CompactSymbolIndex {
     ///
     /// A refused index answers no queries. Check [`Self::refusal`] or use
     /// [`Self::try_build`] to distinguish it from a valid empty table.
-    pub fn build(entries: &[CompactSymbolEntry], ) -> Self {
+    pub fn build(entries: &[CompactSymbolEntry]) -> Self {
         match Self::try_build(entries) {
             Ok(index) => index,
             Err(error) => Self {
@@ -236,7 +237,7 @@ impl CompactSymbolIndex {
         self.refusal
     }
 
-    pub fn try_build(entries: &[CompactSymbolEntry], ) -> Result<Self, IndexError> {
+    pub fn try_build(entries: &[CompactSymbolEntry]) -> Result<Self, IndexError> {
         if entries.len() > (DIRECT as usize) {
             return Err(IndexError::TooManyEntries);
         }
@@ -248,9 +249,12 @@ impl CompactSymbolIndex {
         order.dedup_by_key(|i| entry_at(*i).map(CompactSymbolEntry::key));
         order.sort_unstable_by_key(|&i| (entry_at(i).map(|e| e.item_id), i));
         let n = order.len();
-        let dense_base = order.first().and_then(|&i| entry_at(i)).map(|e| e.item_id).filter(|&base| {
-            (0u32..).zip(order.iter()).all(|(j, &i)| entry_at(i).and_then(|e| e.item_id.checked_sub(base)) == Some(j))
-        });
+        let dense_base =
+            order.first().and_then(|&i| entry_at(i)).map(|e| e.item_id).filter(|&base| {
+                (0u32..)
+                    .zip(order.iter())
+                    .all(|(j, &i)| entry_at(i).and_then(|e| e.item_id.checked_sub(base)) == Some(j))
+            });
         for (&left, &right) in order.iter().zip(order.iter().skip(1)) {
             let a = entry_at(left).ok_or(IndexError::PlacementExhausted)?;
             let b = entry_at(right).ok_or(IndexError::PlacementExhausted)?;
@@ -259,7 +263,8 @@ impl CompactSymbolIndex {
             }
         }
 
-        let bucket_count = u32::try_from(((n as u64) * 5 + 15) / 16).map_err(|_| IndexError::TooManyEntries)?;
+        let bucket_count =
+            u32::try_from(((n as u64) * 5 + 15) / 16).map_err(|_| IndexError::TooManyEntries)?;
         let count = bucket_count as usize;
         let mut members = Vec::with_capacity(n);
         let mut buckets = Vec::with_capacity(count);
@@ -303,7 +308,9 @@ impl CompactSymbolIndex {
         };
         for (i, &p) in pilots.iter().enumerate() {
             if escapes != 0 && i % GROUP == 0 {
-                index.prefixes.push(u32::try_from(index.seeds.len()).map_err(|_| IndexError::TooManyEntries)?);
+                index.prefixes.push(
+                    u32::try_from(index.seeds.len()).map_err(|_| IndexError::TooManyEntries)?,
+                );
             }
             if p >= u32::from(ESCAPE) {
                 index.pilots.push(ESCAPE);
@@ -332,7 +339,8 @@ impl CompactSymbolIndex {
         if byte == ESCAPE {
             let group = b >> GROUP_BITS;
             // The prefix counts earlier groups. Exclude b itself from the local rank.
-            let before = self.pilots.get(group * GROUP..b)?.iter().filter(|&&p| p == ESCAPE).count();
+            let before =
+                self.pilots.get(group * GROUP..b)?.iter().filter(|&&p| p == ESCAPE).count();
             let prefix = (*self.prefixes.get(group)?) as usize;
             self.seeds.get(prefix.checked_add(before)?).copied()
         } else {
@@ -353,7 +361,9 @@ impl CompactSymbolIndex {
             slot(h, pilot, u32::try_from(self.len()).ok()?)
         };
         let bytes = h.to_le_bytes();
-        if *self.fp8.get(at)? != bytes[0] || *self.verify16.get(at)? != u16::from_le_bytes([bytes[1], bytes[2]]) {
+        if *self.fp8.get(at)? != bytes[0]
+            || *self.verify16.get(at)? != u16::from_le_bytes([bytes[1], bytes[2]])
+        {
             return None;
         }
         Some(at)
@@ -366,7 +376,10 @@ impl CompactSymbolIndex {
 
     /// Check the candidate against the caller's full key, including any aliases.
     pub fn lookup_exact(
-        &self, parent_mod: u32, name_sym: u32, ns: u8,
+        &self,
+        parent_mod: u32,
+        name_sym: u32,
+        ns: u8,
         matches: impl FnOnce(u32, u32, u32, u8) -> bool,
     ) -> Option<u32> {
         let id = self.lookup(parent_mod, name_sym, ns)?;
@@ -384,7 +397,12 @@ impl CompactSymbolIndex {
     }
 
     /// Same membership filter as `lookup`.
-    pub fn lookup_row(&self, parent_mod: u32, name_sym: u32, ns: u8) -> Option<(u32, ItemIndexRow)> {
+    pub fn lookup_row(
+        &self,
+        parent_mod: u32,
+        name_sym: u32,
+        ns: u8,
+    ) -> Option<(u32, ItemIndexRow)> {
         let at = self.candidate(parent_mod, name_sym, ns)?;
         let id = *self.item_ids.get(at)?;
         let row = match self.dense_base {
@@ -398,9 +416,12 @@ impl CompactSymbolIndex {
     /// Each output column is reserved exactly once and filled to that capacity.
     pub fn memory_bytes(&self) -> usize {
         use core::mem::size_of_val;
-        size_of_val(self.pilots.as_slice()) + size_of_val(self.prefixes.as_slice())
-            + size_of_val(self.seeds.as_slice()) + size_of_val(self.fp8.as_slice())
-            + size_of_val(self.verify16.as_slice()) + size_of_val(self.item_ids.as_slice())
+        size_of_val(self.pilots.as_slice())
+            + size_of_val(self.prefixes.as_slice())
+            + size_of_val(self.seeds.as_slice())
+            + size_of_val(self.fp8.as_slice())
+            + size_of_val(self.verify16.as_slice())
+            + size_of_val(self.item_ids.as_slice())
             + size_of_val(self.rows.as_slice())
     }
 
@@ -446,13 +467,19 @@ mod tests {
                 assert_eq!(index.lookup(p, s, ns), Some(e.item_id));
                 assert_eq!(index.lookup_row(p, s, ns), Some((e.item_id, e.row)));
                 assert_eq!(index.row(e.item_id), Some(e.row));
-                assert_eq!(index.lookup_exact(p, s, ns, |id, m, name, space| {
-                    entry(id).key() == (m, name, space)
-                }), Some(e.item_id));
-                assert_eq!((e.row.kind(), e.row.visibility(), e.row.edition(), e.row.flags()),
-                    (e.item_id as u8, 2, 3, 0x81));
+                assert_eq!(
+                    index.lookup_exact(p, s, ns, |id, m, name, space| {
+                        entry(id).key() == (m, name, space)
+                    }),
+                    Some(e.item_id)
+                );
+                assert_eq!(
+                    (e.row.kind(), e.row.visibility(), e.row.edition(), e.row.flags()),
+                    (e.item_id as u8, 2, 3, 0x81)
+                );
             }
-            let bytes = 19 * (n as usize) + (5 * (n as usize) + 15) / 16
+            let bytes = 19 * (n as usize)
+                + (5 * (n as usize) + 15) / 16
                 + 4 * (index.prefixes.len() + index.seeds.len());
             assert_eq!(index.memory_bytes(), bytes);
             assert!(bytes <= (n as usize) * 20);

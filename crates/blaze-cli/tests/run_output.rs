@@ -40,7 +40,8 @@ fn cleanup(path: &Path) -> std::io::Result<()> {
 
 fn ensure_parent(path: &Path) {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("mkdir {}: {e}", parent.display()));
+        std::fs::create_dir_all(parent)
+            .unwrap_or_else(|e| panic!("mkdir {}: {e}", parent.display()));
     }
 }
 
@@ -51,13 +52,22 @@ fn write_file(path: &Path, text: &str) {
 
 fn copy_file(from: &Path, to: &Path) {
     ensure_parent(to);
-    std::fs::copy(from, to).unwrap_or_else(|e| panic!("copy {} -> {}: {e}", from.display(), to.display()));
+    std::fs::copy(from, to)
+        .unwrap_or_else(|e| panic!("copy {} -> {}: {e}", from.display(), to.display()));
 }
 
 fn standalone_cmd(bin: &Path, label: &str) -> Command {
     assert!(bin.is_file(), "{label}: exported binary missing at {}", bin.display());
-    let mode = std::fs::metadata(bin).unwrap_or_else(|error| panic!("stat {}: {error}", bin.display())).permissions().mode();
-    assert_ne!(mode & 0o111, 0, "{label}: exported binary at {} is not executable (mode {mode:#o})", bin.display());
+    let mode = std::fs::metadata(bin)
+        .unwrap_or_else(|error| panic!("stat {}: {error}", bin.display()))
+        .permissions()
+        .mode();
+    assert_ne!(
+        mode & 0o111,
+        0,
+        "{label}: exported binary at {} is not executable (mode {mode:#o})",
+        bin.display()
+    );
     let mut cmd = Command::new(bin);
     cmd.env_clear();
     cmd
@@ -113,14 +123,19 @@ fn a_clean_run_prints_only_its_program() -> std::io::Result<()> {
         copy_file(&from.join("Cargo.toml"), &dir.join("Cargo.toml"));
         copy_file(&from.join("src/main.rs"), &dir.join("src/main.rs"));
         let expected = std::fs::read(from.join("expected"))?;
-        let stdout = expected.strip_prefix(b"status 0\nstdout\n".as_slice()).unwrap_or_else(|| panic!("{rung}: expected status 0, then stdout"));
+        let stdout = expected
+            .strip_prefix(b"status 0\nstdout\n".as_slice())
+            .unwrap_or_else(|| panic!("{rung}: expected status 0, then stdout"));
         let mut cmd = command(&dir);
         cmd.arg("run");
         let output = run_with_deadline(cmd, rung, secs(120));
         let err = utf8(&output.stderr);
         assert_eq!(output.status.code(), Some(0), "{rung}: {err}");
         assert_eq!(utf8(&output.stdout), utf8(stdout), "{rung}: standard output");
-        assert!(!err.contains('\x1b'), "{rung}: redirected stderr must not emit ANSI escapes: {err:?}");
+        assert!(
+            !err.contains('\x1b'),
+            "{rung}: redirected stderr must not emit ANSI escapes: {err:?}"
+        );
         assert!(err.contains("    Checking "), "{rung}: expected Checking status line: {err:?}");
         assert!(err.contains("    Finished "), "{rung}: expected Finished status line: {err:?}");
         assert!(err.contains("     Running `"), "{rung}: expected Running status line: {err:?}");
@@ -157,7 +172,10 @@ fn a_landing_record_with_no_routine_is_refused_naming_its_fn() -> std::io::Resul
     let output = run_with_deadline(cmd, "no-routine", secs(120));
     let said = utf8(&output.stderr);
     assert_eq!(output.status.code(), Some(125), "{said}");
-    assert!(said.contains("::main`") && said.contains("eh_personality"), "the refusal does not name `main` and the missing routine: {said}");
+    assert!(
+        said.contains("::main`") && said.contains("eh_personality"),
+        "the refusal does not name `main` and the missing routine: {said}"
+    );
     assert_eq!(utf8(&output.stdout), "", "a refused program printed");
     println!("run output: no routine, a landing record refused: {said}");
     cleanup(&base)
@@ -175,14 +193,31 @@ fn export_no_core_c_main_runs_standalone() -> std::io::Result<()> {
     let mut cmd = blaze_cmd(&dir, &home);
     cmd.args(["build", "--aot-experimental", "-o", "out/hello-standalone"]);
     let built = run_with_deadline(cmd, "blaze build --aot-experimental 3-hello", secs(120));
-    assert_eq!(built.status.code(), Some(0), "stdout: {}\nstderr: {}", utf8(&built.stdout), utf8(&built.stderr));
-    assert!(utf8(&built.stdout).contains("built out/hello-standalone"), "unexpected summary: {}", utf8(&built.stdout));
+    assert_eq!(
+        built.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        utf8(&built.stdout),
+        utf8(&built.stderr)
+    );
+    assert!(
+        utf8(&built.stdout).contains("built out/hello-standalone"),
+        "unexpected summary: {}",
+        utf8(&built.stdout)
+    );
 
     // Also test `--aot-experimental --release` and prove both run after the CAS store is removed.
     let mut cmd2 = blaze_cmd(&dir, &home);
     cmd2.args(["build", "--aot-experimental", "--release", "-o", "out/hello-standalone-flag"]);
-    let built2 = run_with_deadline(cmd2, "blaze build --aot-experimental --release 3-hello", secs(120));
-    assert_eq!(built2.status.code(), Some(0), "stdout: {}\nstderr: {}", utf8(&built2.stdout), utf8(&built2.stderr));
+    let built2 =
+        run_with_deadline(cmd2, "blaze build --aot-experimental --release 3-hello", secs(120));
+    assert_eq!(
+        built2.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        utf8(&built2.stdout),
+        utf8(&built2.stderr)
+    );
 
     cleanup(&home.join(blaze_paths::home::STORE))?;
     let ran = run_standalone(&dir.join("out/hello-standalone"), "run hello-standalone");
@@ -197,7 +232,8 @@ fn export_no_core_c_main_runs_standalone() -> std::io::Result<()> {
 
 #[test]
 fn build_three_targets_reuses_outlines_and_matches_solo_artifacts() -> std::io::Result<()> {
-    const TARGETS: [&str; 3] = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"];
+    const TARGETS: [&str; 3] =
+        ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"];
     const FILES: usize = 2;
     let base = fresh_home("build_three_targets", true);
     let solo = fresh_home("build_three_targets_solo", true);
@@ -245,15 +281,27 @@ pub fn code() -> i32 { 19 }
         ("multi_target_shared_zir_hits", (TARGETS.len() - 1) * FILES),
     ] {
         let expected = format!("{key}={value}");
-        assert!(stderr.split_whitespace().any(|field| field == expected), "{expected} missing from {stderr}");
-        assert!(profile.split_whitespace().any(|field| field == expected), "{expected} missing from {profile}");
+        assert!(
+            stderr.split_whitespace().any(|field| field == expected),
+            "{expected} missing from {stderr}"
+        );
+        assert!(
+            profile.split_whitespace().any(|field| field == expected),
+            "{expected} missing from {profile}"
+        );
     }
 
     for target in TARGETS {
         let mut single = blaze_cmd(&dir, &solo_home);
         single.args(["build", "--aot-experimental", "--target", target, "-o", "solo/bin"]);
         let output = run_with_deadline(single, target, secs(120));
-        assert_eq!(output.status.code(), Some(0), "{target}: {}\n{}", utf8(&output.stdout), utf8(&output.stderr));
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{target}: {}\n{}",
+            utf8(&output.stdout),
+            utf8(&output.stderr)
+        );
         let batch_bytes = std::fs::read(dir.join("multi").join(target).join("target-identity"))?;
         let solo_bytes = std::fs::read(dir.join("solo/bin"))?;
         assert!(batch_bytes == solo_bytes, "multi-target and solo {target} artifacts differ");
@@ -267,7 +315,10 @@ fn export_std_rust_binary_runs_standalone() -> std::io::Result<()> {
     let base = fresh_home("export_std_main", true);
     let home = base.join("home");
     let dir = base.join("checkouts/hello-std");
-    write_file(&dir.join("Cargo.toml"), "[package]\nname = \"hello-std\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_file(
+        &dir.join("Cargo.toml"),
+        "[package]\nname = \"hello-std\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_file(
         &dir.join("src/main.rs"),
         "use std::process::ExitCode;\n\nfn main() -> ExitCode {\n    println!(\"exported std hello {}\", 20 + 22);\n    ExitCode::from(42)\n}\n",
@@ -276,7 +327,13 @@ fn export_std_rust_binary_runs_standalone() -> std::io::Result<()> {
     let mut cmd = blaze_cmd(&dir, &home);
     cmd.args(["build", "--aot-experimental"]);
     let built = run_with_deadline(cmd, "blaze build --aot-experimental hello-std", secs(240));
-    assert_eq!(built.status.code(), Some(0), "stdout: {}\nstderr: {}", utf8(&built.stdout), utf8(&built.stderr));
+    assert_eq!(
+        built.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        utf8(&built.stdout),
+        utf8(&built.stderr)
+    );
 
     let ran = run_standalone(&dir.join("hello-std"), "run hello-std");
     assert_eq!(ran.status.code(), Some(42), "stderr: {}", utf8(&ran.stderr));
@@ -289,7 +346,10 @@ fn export_tls_program_runs_standalone() -> std::io::Result<()> {
     let base = fresh_home("export_tls", true);
     let home = base.join("home");
     let dir = base.join("checkouts/tls-app");
-    write_file(&dir.join("Cargo.toml"), "[package]\nname = \"tls-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_file(
+        &dir.join("Cargo.toml"),
+        "[package]\nname = \"tls-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_file(
         &dir.join("src/main.rs"),
         r#"#![feature(thread_local)]
@@ -387,8 +447,18 @@ fn main() -> ExitCode {
     let mut cmd = blaze_cmd(&dir, &home);
     cmd.args(["build", "--aot-experimental", "-o"]).arg(&out_bin);
     let built = run_with_deadline(cmd, "blaze build --aot-experimental tls-app", secs(240));
-    assert_eq!(built.status.code(), Some(0), "stdout: {}\nstderr: {}", utf8(&built.stdout), utf8(&built.stderr));
-    assert!(utf8(&built.stdout).contains("tls"), "expected TLS count in summary: {}", utf8(&built.stdout));
+    assert_eq!(
+        built.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        utf8(&built.stdout),
+        utf8(&built.stderr)
+    );
+    assert!(
+        utf8(&built.stdout).contains("tls"),
+        "expected TLS count in summary: {}",
+        utf8(&built.stdout)
+    );
 
     let ran = run_standalone(&out_bin, "run tls-standalone");
     assert_eq!(ran.status.code(), Some(7), "stderr: {}", utf8(&ran.stderr));
@@ -401,22 +471,50 @@ fn export_workspace_selects_package_bin_output_and_stats() -> std::io::Result<()
     let base = fresh_home("export_workspace", true);
     let home = base.join("home");
     let ws = base.join("ws");
-    write_file(&ws.join("Cargo.toml"), "[workspace]\nmembers = [\"crates/alpha\", \"crates/beta\"]\nresolver = \"2\"\n");
+    write_file(
+        &ws.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/alpha\", \"crates/beta\"]\nresolver = \"2\"\n",
+    );
     write_file(
         &ws.join("crates/alpha/Cargo.toml"),
         "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[[bin]]\nname = \"first\"\npath = \"src/bin/first.rs\"\n\n[[bin]]\nname = \"second\"\npath = \"src/bin/second.rs\"\n",
     );
-    write_file(&ws.join("crates/alpha/src/bin/first.rs"), "fn main() { println!(\"from-first\"); }\n");
-    write_file(&ws.join("crates/alpha/src/bin/second.rs"), "fn main() { println!(\"from-second\"); }\n");
-    write_file(&ws.join("crates/beta/Cargo.toml"), "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_file(
+        &ws.join("crates/alpha/src/bin/first.rs"),
+        "fn main() { println!(\"from-first\"); }\n",
+    );
+    write_file(
+        &ws.join("crates/alpha/src/bin/second.rs"),
+        "fn main() { println!(\"from-second\"); }\n",
+    );
+    write_file(
+        &ws.join("crates/beta/Cargo.toml"),
+        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_file(&ws.join("crates/beta/src/main.rs"), "fn main() { println!(\"from-beta\"); }\n");
 
     let out_bin = base.join("out-dir/second-bin");
     let mut cmd = blaze_cmd(&base, &home);
-    cmd.args(["build", "--aot-experimental", "ws", "-p", "alpha", "--bin", "second", "-o"]).arg(&out_bin).args(["--workers", "2", "--stats"]);
-    let built = run_with_deadline(cmd, "blaze build --aot-experimental ws -p alpha --bin second", secs(240));
-    assert_eq!(built.status.code(), Some(0), "stdout: {}\nstderr: {}", utf8(&built.stdout), utf8(&built.stderr));
-    assert!(utf8(&built.stderr).contains("build stats:"), "expected --stats line on stderr: {}", utf8(&built.stderr));
+    cmd.args(["build", "--aot-experimental", "ws", "-p", "alpha", "--bin", "second", "-o"])
+        .arg(&out_bin)
+        .args(["--workers", "2", "--stats"]);
+    let built = run_with_deadline(
+        cmd,
+        "blaze build --aot-experimental ws -p alpha --bin second",
+        secs(240),
+    );
+    assert_eq!(
+        built.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        utf8(&built.stdout),
+        utf8(&built.stderr)
+    );
+    assert!(
+        utf8(&built.stderr).contains("build stats:"),
+        "expected --stats line on stderr: {}",
+        utf8(&built.stderr)
+    );
 
     let ran = run_standalone(&out_bin, "run second-bin");
     assert_eq!(ran.status.code(), Some(0), "stderr: {}", utf8(&ran.stderr));
@@ -425,11 +523,15 @@ fn export_workspace_selects_package_bin_output_and_stats() -> std::io::Result<()
 }
 
 #[test]
-fn build_default_jit_runs_forwards_argv_exit_code_current_exe_and_rebuilds_on_edit() -> std::io::Result<()> {
+fn build_default_jit_runs_forwards_argv_exit_code_current_exe_and_rebuilds_on_edit()
+-> std::io::Result<()> {
     let base = fresh_home("build_default_jit", true);
     let home = base.join("home");
     let dir = base.join("checkouts/jit-app");
-    write_file(&dir.join("Cargo.toml"), "[package]\nname = \"jit-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write_file(
+        &dir.join("Cargo.toml"),
+        "[package]\nname = \"jit-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write_file(
         &dir.join("src/main.rs"),
         r#"use std::process::ExitCode;
@@ -447,16 +549,34 @@ fn main() -> ExitCode {
     let mut cmd = blaze_cmd(&dir, &home);
     cmd.args(["build", "-o"]).arg(&out_bin).arg("--stats");
     let built = run_with_deadline(cmd, "default blaze build cold", secs(180));
-    assert_eq!(built.status.code(), Some(0), "stdout: {}\nstderr: {}", utf8(&built.stdout), utf8(&built.stderr));
-    assert!(utf8(&built.stdout).contains("jit-on-call"), "expected jit-on-call summary: {}", utf8(&built.stdout));
-    assert!(utf8(&built.stderr).contains("mode=jit-on-call"), "expected jit stats: {}", utf8(&built.stderr));
+    assert_eq!(
+        built.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        utf8(&built.stdout),
+        utf8(&built.stderr)
+    );
+    assert!(
+        utf8(&built.stdout).contains("jit-on-call"),
+        "expected jit-on-call summary: {}",
+        utf8(&built.stdout)
+    );
+    assert!(
+        utf8(&built.stderr).contains("mode=jit-on-call"),
+        "expected jit stats: {}",
+        utf8(&built.stderr)
+    );
 
     // No-op rebuild hits fast path without rewriting the launcher binary.
     let mut noop = blaze_cmd(&dir, &home);
     noop.args(["build", "-o"]).arg(&out_bin);
     let noop_out = run_with_deadline(noop, "default blaze build no-op", secs(60));
     assert_eq!(noop_out.status.code(), Some(0), "stderr: {}", utf8(&noop_out.stderr));
-    assert!(utf8(&noop_out.stdout).contains("unchanged"), "expected unchanged summary: {}", utf8(&noop_out.stdout));
+    assert!(
+        utf8(&noop_out.stdout).contains("unchanged"),
+        "expected unchanged summary: {}",
+        utf8(&noop_out.stdout)
+    );
 
     // Direct execution forwards argv (including `--viewer`, which blaze-launcher must not hijack),
     // sets current_exe() to the built binary, keeps stderr clean, and returns exit code 42.
@@ -493,7 +613,11 @@ fn main() -> ExitCode {
     rebuild.args(["build", "-o"]).arg(&out_bin);
     let rebuilt = run_with_deadline(rebuild, "default blaze build after 1-line edit", secs(60));
     assert_eq!(rebuilt.status.code(), Some(0), "stderr: {}", utf8(&rebuilt.stderr));
-    assert!(!utf8(&rebuilt.stdout).contains("unchanged"), "edited build must update manifest: {}", utf8(&rebuilt.stdout));
+    assert!(
+        !utf8(&rebuilt.stdout).contains("unchanged"),
+        "edited build must update manifest: {}",
+        utf8(&rebuilt.stdout)
+    );
 
     let mut run3 = Command::new(&out_bin);
     run3.arg("edited");
@@ -508,15 +632,25 @@ fn build_default_jit_refuses_compile_error_without_emitting_binary() -> std::io:
     let base = fresh_home("build_default_jit_err", true);
     let home = base.join("home");
     let dir = base.join("checkouts/broken-app");
-    write_file(&dir.join("Cargo.toml"), "[package]\nname = \"broken-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write_file(&dir.join("src/main.rs"), "fn main() { let x: u32 = \"not a number\"; println!(\"{x}\"); }\n");
+    write_file(
+        &dir.join("Cargo.toml"),
+        "[package]\nname = \"broken-app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write_file(
+        &dir.join("src/main.rs"),
+        "fn main() { let x: u32 = \"not a number\"; println!(\"{x}\"); }\n",
+    );
 
     let out_bin = base.join("out/broken-app");
     let mut cmd = blaze_cmd(&dir, &home);
     cmd.args(["build", "-o"]).arg(&out_bin);
     let built = run_with_deadline(cmd, "default blaze build on type error", secs(120));
     assert_exited_nonzero(built.status.code(), utf8(&built.stderr));
-    assert!(!out_bin.try_exists()?, "compile error must not emit an executable at {}", out_bin.display());
+    assert!(
+        !out_bin.try_exists()?,
+        "compile error must not emit an executable at {}",
+        out_bin.display()
+    );
     cleanup(&base)
 }
 
@@ -570,7 +704,11 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
     build.args(["build", "--bundle=all", "--stats", "-o"]).arg(&executable);
     let built = run_with_deadline(build, "blaze build --bundle", secs(120));
     let stderr = utf8(&built.stderr);
-    assert!(built.status.code() == Some(0), "expected exit code 0, got {:?}; stderr: {stderr}", built.status.code());
+    assert!(
+        built.status.code() == Some(0),
+        "expected exit code 0, got {:?}; stderr: {stderr}",
+        built.status.code()
+    );
     assert!(utf8(&built.stdout).contains("(JIT bundle,"), "{}", utf8(&built.stdout));
     assert!(!stderr.contains("link phases:"), "{stderr}");
     cleanup(&dir)?;
@@ -586,8 +724,17 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
         .arg0("guest")
         .args(["--viewer", "--open-explore"]);
     let ran = run_with_deadline(run, "standalone bundle", secs(15));
-    assert!(ran.status.code() == Some(3), "expected exit code 3, got {:?}; stderr: {}", ran.status.code(), utf8(&ran.stderr));
-    assert!(&ran.stdout == b"hello\nguest", "expected stdout hello\\nguest, got {:?}", utf8(&ran.stdout));
+    assert!(
+        ran.status.code() == Some(3),
+        "expected exit code 3, got {:?}; stderr: {}",
+        ran.status.code(),
+        utf8(&ran.stderr)
+    );
+    assert!(
+        &ran.stdout == b"hello\nguest",
+        "expected stdout hello\\nguest, got {:?}",
+        utf8(&ran.stdout)
+    );
     assert!(!isolated.join(blaze_paths::home::names::STORE).try_exists()?);
     cleanup(&base)
 }
@@ -595,7 +742,10 @@ pub extern "C" fn main(argc: i32, argv: *const *const u8) -> i32 {
 #[test]
 fn build_and_run_hot_bundle() -> std::io::Result<()> {
     use blaze_export::bundle::LocateError;
-    use blaze_launch::{BUNDLE_HOT_IMAGE_FLAG, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED, STUB_SLOT_SIZE, STUB_SLOT_UNPATCHED_HEADER};
+    use blaze_launch::{
+        BUNDLE_HOT_IMAGE_FLAG, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED, STUB_SLOT_SIZE,
+        STUB_SLOT_UNPATCHED_HEADER,
+    };
 
     let ladder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ladder/3-hello");
     let base = fresh_home("build_jit_bundle_hot", true);
@@ -658,7 +808,8 @@ pub extern "C" fn main(argc: i32, _: *const *const u8) -> i32 {
     let file_len = u64::try_from(file.len()).map_err(std::io::Error::other)?;
     let trailer = blaze_export::bundle::locate(file_len, true, |offset, out| {
         let at = usize::try_from(offset).map_err(|_| "offset does not fit usize")?;
-        let src = file.get(at..).and_then(|tail| tail.get(..out.len())).ok_or("read past executable")?;
+        let src =
+            file.get(at..).and_then(|tail| tail.get(..out.len())).ok_or("read past executable")?;
         out.copy_from_slice(src);
         Ok::<(), &str>(())
     })
@@ -669,27 +820,43 @@ pub extern "C" fn main(argc: i32, _: *const *const u8) -> i32 {
     .unwrap_or_else(|| panic!("missing BZBUNDL1 trailer"));
     let payload_start = usize::try_from(trailer.payload_offset).map_err(std::io::Error::other)?;
     let payload_len = usize::try_from(trailer.payload_len).map_err(std::io::Error::other)?;
-    let payload = file.get(payload_start..).and_then(|tail| tail.get(..payload_len))
+    let payload = file
+        .get(payload_start..)
+        .and_then(|tail| tail.get(..payload_len))
         .unwrap_or_else(|| panic!("bundle payload outside executable"));
     trailer.verify(payload).unwrap_or_else(|error| panic!("verify BZBUNDL1 payload: {error:?}"));
-    let archive = blaze_launch::bundle_archive::BundleArchiveView::decode(payload).unwrap_or_else(|error| panic!("decode BZBA01: {error:?}"));
+    let archive = blaze_launch::bundle_archive::BundleArchiveView::decode(payload)
+        .unwrap_or_else(|error| panic!("decode BZBA01: {error:?}"));
     let image = archive.boot_image();
-    let view = blaze_launch_rt::bzex::BzexView::verify(image).unwrap_or_else(|error| panic!("verify embedded boot graph: {error:?}"));
+    let view = blaze_launch_rt::bzex::BzexView::verify(image)
+        .unwrap_or_else(|error| panic!("verify embedded boot graph: {error:?}"));
     assert_ne!(view.header.flags & BUNDLE_HOT_IMAGE_FLAG, 0);
     assert_eq!(view.slot(0).symbol, view.header.entry_symbol, "entry symbol must occupy slot 0");
     assert_ne!(view.slot(0).code_off, u32::MAX, "entry slot must be placed");
-    let mut cold_slots = (0..view.slot_count()).map(|i| view.slot(i)).filter(|slot| slot.code_off == u32::MAX);
+    let mut cold_slots =
+        (0..view.slot_count()).map(|i| view.slot(i)).filter(|slot| slot.code_off == u32::MAX);
     let cold_symbol = cold_slots.next().unwrap_or_else(|| panic!("missing cold slot")).symbol;
-    assert!(cold_slots.next().is_none(), "fixture has exactly one function beyond the fallback entry spine");
+    assert!(
+        cold_slots.next().is_none(),
+        "fixture has exactly one function beyond the fallback entry spine"
+    );
 
     let launcher = &file[..payload_start];
-    assert!(launcher.windows(32).enumerate().any(|(at, header)| {
-        header == STUB_SLOT_UNPATCHED_HEADER
-            && launcher.get(at + 32..at + STUB_SLOT_SIZE).map_or(false, |rest| rest.iter().all(|&b| b == 0))
-    }), "launcher must retain its unpatched stub slot");
-    assert!(!launcher.windows(32).any(|header| {
-        &header[..16] == STUB_SLOT_MAGIC && &header[16..] == STUB_SLOT_PATCHED
-    }), "launcher must carry no patched stub slot");
+    assert!(
+        launcher.windows(32).enumerate().any(|(at, header)| {
+            header == STUB_SLOT_UNPATCHED_HEADER
+                && launcher
+                    .get(at + 32..at + STUB_SLOT_SIZE)
+                    .map_or(false, |rest| rest.iter().all(|&b| b == 0))
+        }),
+        "launcher must retain its unpatched stub slot"
+    );
+    assert!(
+        !launcher.windows(32).any(|header| {
+            &header[..16] == STUB_SLOT_MAGIC && &header[16..] == STUB_SLOT_PATCHED
+        }),
+        "launcher must carry no patched stub slot"
+    );
 
     cleanup(&dir)?;
     cleanup(&home)?;
@@ -712,10 +879,16 @@ pub extern "C" fn main(argc: i32, _: *const *const u8) -> i32 {
     assert_eq!(cold.status.code(), Some(127), "stderr: {}", utf8(&cold.stderr));
     assert!(cold.stdout.is_empty());
     let mut symbol_hex = [0u8; 64];
-    const_hex::encode_to_slice(cold_symbol, &mut symbol_hex)
-        .expect("32 bytes take 64 hex digits");
-    let diagnostic = format!("blaze: hot bundle called unbundled function {}; rebuild with --bundle=all", utf8(&symbol_hex));
-    assert!(utf8(&cold.stderr).lines().any(|line| line == diagnostic), "stderr: {}", utf8(&cold.stderr));
+    const_hex::encode_to_slice(cold_symbol, &mut symbol_hex).expect("32 bytes take 64 hex digits");
+    let diagnostic = format!(
+        "blaze: hot bundle called unbundled function {}; rebuild with --bundle=all",
+        utf8(&symbol_hex)
+    );
+    assert!(
+        utf8(&cold.stderr).lines().any(|line| line == diagnostic),
+        "stderr: {}",
+        utf8(&cold.stderr)
+    );
     assert!(!isolated.join(blaze_paths::home::names::STORE).try_exists()?);
     cleanup(&base)
 }
@@ -736,14 +909,28 @@ fn build_default_jit_compile_all_walks_without_aot_link_and_runs_launcher() -> s
     let stdout = utf8(&built.stdout);
     let stderr = utf8(&built.stderr);
     assert_eq!(built.status.code(), Some(0), "stdout: {stdout}\nstderr: {stderr}");
-    assert!(stdout.contains("jit-on-call"), "expected JIT launcher summary without --aot-experimental: {stdout}");
+    assert!(
+        stdout.contains("jit-on-call"),
+        "expected JIT launcher summary without --aot-experimental: {stdout}"
+    );
     assert!(stderr.contains("mode=jit-on-call"), "expected jit-on-call stats: {stderr}");
     assert!(stderr.contains("stubs=0"), "expected zero stubs reported in stats: {stderr}");
-    assert!(!stderr.contains("lto phases:"), "default --compile-all must run zero ThinLTO: {stderr}");
-    assert!(!stderr.contains("link phases:"), "default --compile-all must run zero AOT linking: {stderr}");
+    assert!(
+        !stderr.contains("lto phases:"),
+        "default --compile-all must run zero ThinLTO: {stderr}"
+    );
+    assert!(
+        !stderr.contains("link phases:"),
+        "default --compile-all must run zero AOT linking: {stderr}"
+    );
     assert!(out_bin.is_file(), "JIT launcher missing at {}", out_bin.display());
     let mode = std::fs::metadata(&out_bin)?.permissions().mode();
-    assert_ne!(mode & 0o111, 0, "JIT launcher at {} is not executable (mode {mode:#o})", out_bin.display());
+    assert_ne!(
+        mode & 0o111,
+        0,
+        "JIT launcher at {} is not executable (mode {mode:#o})",
+        out_bin.display()
+    );
     assert!(
         !out_bin.with_file_name("hello-jit-compile-all.blaze-slots").try_exists()?,
         "default --compile-all must not emit AOT .blaze-slots sidecar"
@@ -759,7 +946,8 @@ fn build_default_jit_compile_all_walks_without_aot_link_and_runs_launcher() -> s
     // `blaze build --compile-all --aot-experimental` is refused cleanly (zero overlap/aliases).
     let mut conflict = blaze_cmd(&dir, &home);
     conflict.args(["build", "--compile-all", "--aot-experimental"]);
-    let conflicted = run_with_deadline(conflict, "blaze build --compile-all --aot-experimental", secs(60));
+    let conflicted =
+        run_with_deadline(conflict, "blaze build --compile-all --aot-experimental", secs(60));
     let conflict_err = utf8(&conflicted.stderr);
     assert_exited_nonzero(conflicted.status.code(), conflict_err);
     assert!(

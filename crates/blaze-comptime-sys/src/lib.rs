@@ -57,8 +57,8 @@ pub use errno::{Errno, Os};
 pub use plant::SysPlant;
 #[cfg(feature = "protocol")]
 pub use sys::{
-    Consts, DirEnt, Fault, Fd, Kind, LINUX, Limits, MAC, PROT_READ, PROT_WRITE, Ret, StatOut, Sys, SysOpts, SysState, consts,
-    mmap_allowed, mprotect_allowed,
+    Consts, DirEnt, Fault, Fd, Kind, LINUX, Limits, MAC, PROT_READ, PROT_WRITE, Ret, StatOut, Sys,
+    SysOpts, SysState, consts, mmap_allowed, mprotect_allowed,
 };
 #[cfg(feature = "protocol")]
 pub use table::{BindRefused, How, NAMES, Name, On, Unbound, find};

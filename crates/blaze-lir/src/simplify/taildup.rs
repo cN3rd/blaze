@@ -21,7 +21,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
 use super::{
     SimplifyError, at,
     dce::{
@@ -291,7 +290,6 @@ fn build_promoted_csr(
     blocks: usize,
     prom_pairs: &mut [(u32, u32)],
 ) -> (crate::GuardedVec<u32>, crate::GuardedVec<u32>) {
-
     prom_pairs.sort_unstable();
     let mut prom_off = super::scratch_vec(blocks.saturating_add(1));
     let mut prom_data = super::scratch_vec(prom_pairs.len());
@@ -321,10 +319,7 @@ fn build_promoted_csr(
 ///
 /// Runs in `O(N + E)` time via O(1) sole-predecessor tracking, flat CSR back-jump and external-use
 /// tables, inclusion-exclusion backward-use checks, and O(1)-rollback `val_map` rewriting.
-pub fn tail_duplicate_dispatch(
-    view: View<'_>,
-) -> Result<TailDupOutput, SimplifyError> {
-
+pub fn tail_duplicate_dispatch(view: View<'_>) -> Result<TailDupOutput, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 5 {
@@ -1145,7 +1140,6 @@ mod tests {
         func::Conv,
     };
 
-
     #[test]
     fn tail_duplicate_dispatch_duplicates_switch_into_vm_arms_and_matches_eval() {
         // Mini 4-opcode state machine (opcode = state & 3):
@@ -1213,16 +1207,13 @@ mod tests {
         assert_eq!(sw_count, 5, "expected 1 initial + 4 per-arm Switch dispatches!");
 
         for &n in &[0u128, 1, 2, 3, 4, 15, 40] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                dup.func.view(),
-                &[Val::Int(n)],
-                50_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(dup.func.view(), &[Val::Int(n)], 50_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "taildup mismatch at n={n}");
@@ -1345,18 +1336,14 @@ mod tests {
             must_ok(verify(dup.func.view()));
 
             for &n in &[0u128, 1, 2, 3, 7, 16, 32] {
-                let Outcome::Returned(a) = must_ok(eval::run_in(
-                    func.view(),
-                    &[Val::Int(n)],
-                    50_000,
-                )) else {
+                let Outcome::Returned(a) =
+                    must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
+                else {
                     panic!()
                 };
-                let Outcome::Returned(c) = must_ok(eval::run_in(
-                    dup.func.view(),
-                    &[Val::Int(n)],
-                    50_000,
-                )) else {
+                let Outcome::Returned(c) =
+                    must_ok(eval::run_in(dup.func.view(), &[Val::Int(n)], 50_000))
+                else {
                     panic!()
                 };
                 assert_eq!(
@@ -1452,8 +1439,7 @@ mod tests {
         must_ok(verify(dup.func.view()));
 
         for &n in &[0u128, 1, 4, 15, 32] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(n)], 50_000))
             else {
                 panic!()
             };

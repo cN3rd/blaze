@@ -7,7 +7,6 @@
 //! passes over the corpus, warm, is then cycles per byte. The last line is the verdict: `ok`
 //! within 10% of the bound, `bug` past it (and the exit status is 1).
 
-
 use std::{
     hint::black_box,
     path::{Path, PathBuf},
@@ -90,10 +89,8 @@ fn clock() -> f64 {
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let reading = |e| format!("reading {}: {e}", dir.display());
-    let mut entries = std::fs::read_dir(dir)
-        .map_err(reading)?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(reading)?;
+    let mut entries =
+        std::fs::read_dir(dir).map_err(reading)?.collect::<Result<Vec<_>, _>>().map_err(reading)?;
     entries.sort_by_cached_key(|entry| entry.file_name());
     for entry in entries {
         let name = entry.file_name();

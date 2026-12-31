@@ -10,7 +10,9 @@
 use std::vec::Vec;
 
 use crate::bits::{self, BitWorklist, BlockBits};
-use crate::flow::{Block, BorrowKind, Bound, Flow, Local, Operand, Place, Point, Proj, Span, Stmt, StmtKind, Value};
+use crate::flow::{
+    Block, BorrowKind, Bound, Flow, Local, Operand, Place, Point, Proj, Span, Stmt, StmtKind, Value,
+};
 use crate::record::Plant;
 
 /// Why a place may not be moved out of.
@@ -235,8 +237,9 @@ impl OutTargets {
     pub(crate) fn new(flow: &Flow) -> Self {
         let mut uses: Vec<OutRow> = Vec::new();
         let mut projections = Vec::new();
-        if flow.blocks.is_empty() || (!flow.out_params.iter().any(|l| l.0 > 0 && l.0 <= flow.args)
-            && !flow.loans.iter().any(|l| l.kind == BorrowKind::Out))
+        if flow.blocks.is_empty()
+            || (!flow.out_params.iter().any(|l| l.0 > 0 && l.0 <= flow.args)
+                && !flow.loans.iter().any(|l| l.kind == BorrowKind::Out))
         {
             return Self { uses, projections };
         }
@@ -254,7 +257,10 @@ impl OutTargets {
             if index_suffixes && p.parent.is_some() {
                 projections.push(Place(crate::low32(i)));
             }
-            if p.depth == 1 && p.proj == Some(Proj::Deref) && flow.is_out_root(flow.local_place(p.local)) {
+            if p.depth == 1
+                && p.proj == Some(Proj::Deref)
+                && flow.is_out_root(flow.local_place(p.local))
+            {
                 set_out(&mut entries[0], p.local, OutDef::Target(Place(crate::low32(i))));
             }
         }
@@ -347,7 +353,10 @@ impl OutTargets {
                                     } else {
                                         OutDef::EscapedOut
                                     }
-                                } else if p.depth == 1 && p.proj == Some(Proj::Deref) && src != OutDef::Plain {
+                                } else if p.depth == 1
+                                    && p.proj == Some(Proj::Deref)
+                                    && src != OutDef::Plain
+                                {
                                     src
                                 } else if p.parent.is_some() && src != OutDef::Plain {
                                     OutDef::Ambiguous
@@ -360,10 +369,18 @@ impl OutTargets {
                         let address = observe(dest);
                         let writable = match value {
                             Value::Borrow {
-                                kind: BorrowKind::Mut | BorrowKind::TwoPhase | BorrowKind::Out, place, ..
+                                kind: BorrowKind::Mut | BorrowKind::TwoPhase | BorrowKind::Out,
+                                place,
+                                ..
                             } => Some(place),
-                            Value::Aggregate(_) => raw.and_then(|(place, mutable)| mutable.then_some(place)),
-                            Value::Use(_) | Value::Borrow { kind: BorrowKind::Shared | BorrowKind::Shallow, .. } => None,
+                            Value::Aggregate(_) => {
+                                raw.and_then(|(place, mutable)| mutable.then_some(place))
+                            }
+                            Value::Use(_)
+                            | Value::Borrow {
+                                kind: BorrowKind::Shared | BorrowKind::Shallow,
+                                ..
+                            } => None,
                         };
                         if let Some(place) = writable {
                             let p = flow.place(place);
@@ -422,8 +439,11 @@ impl OutTargets {
                     StmtKind::Mention(p) | StmtKind::Switch { on: p, .. } => {
                         observe(p);
                     }
-                    StmtKind::Activate(_) | StmtKind::Goto(_) | StmtKind::Return
-                    | StmtKind::Unreachable | StmtKind::Suspend { .. } => {}
+                    StmtKind::Activate(_)
+                    | StmtKind::Goto(_)
+                    | StmtKind::Return
+                    | StmtKind::Unreachable
+                    | StmtKind::Suspend { .. } => {}
                 }
             }
             flow.for_each_block_succ(Block(crate::low32(b)), |succ| {
@@ -464,7 +484,10 @@ impl OutTargets {
     /// A plain argument has no output effect. An unresolved output cannot
     /// establish definite initialization or rule out a linear obligation.
     pub(crate) fn for_operand(
-        &self, flow: &Flow, s: Stmt, o: Operand,
+        &self,
+        flow: &Flow,
+        s: Stmt,
+        o: Operand,
     ) -> Result<Option<Place>, ()> {
         let p = match o {
             Operand::Move(p) | Operand::Copy(p) => p,
@@ -473,18 +496,23 @@ impl OutTargets {
         let row = flow.place(p);
         match self.at(s, row.local) {
             OutDef::Target(target) if row.parent.is_none() => Ok(Some(target)),
-            OutDef::Target(slot) if flow.deref_below(p, 0)
-                && self.at(s, flow.place(slot).local) != OutDef::Plain => Err(()),
+            OutDef::Target(slot)
+                if flow.deref_below(p, 0)
+                    && self.at(s, flow.place(slot).local) != OutDef::Plain =>
+            {
+                Err(())
+            }
             OutDef::Target(_) | OutDef::Plain | OutDef::EscapedPlain => Ok(None),
             OutDef::Ambiguous | OutDef::EscapedOut => Err(()),
         }
     }
 
-    pub(crate) fn alias_target(
-        &self, flow: &Flow, s: Stmt, p: Place,
-    ) -> Result<Option<Place>, ()> {
+    pub(crate) fn alias_target(&self, flow: &Flow, s: Stmt, p: Place) -> Result<Option<Place>, ()> {
         let row = flow.place(p);
-        if self.uses.is_empty() || row.parent.is_none() || flow.is_out_root(flow.local_place(row.local)) {
+        if self.uses.is_empty()
+            || row.parent.is_none()
+            || flow.is_out_root(flow.local_place(row.local))
+        {
             return Ok(None);
         }
         let mut target = match self.at(s, row.local) {
@@ -502,10 +530,13 @@ impl OutTargets {
         // subplace we cannot represent the effect safely.
         for depth in 2..=row.depth {
             let proj = flow.place(flow.ancestor(p, depth)).proj;
-            let i = self.projections.binary_search_by_key(&(Some(target), proj), |&q| {
-                let child = flow.place(q);
-                (child.parent, child.proj)
-            }).map_err(|_| ())?;
+            let i = self
+                .projections
+                .binary_search_by_key(&(Some(target), proj), |&q| {
+                    let child = flow.place(q);
+                    (child.parent, child.proj)
+                })
+                .map_err(|_| ())?;
             target = self.projections[i];
         }
         Ok(Some(target))
@@ -514,7 +545,10 @@ impl OutTargets {
     /// Read the current pointer and the canonical storage it names. A projected
     /// bit under the alias can be stale after a write through a different alias.
     pub(crate) fn read_uninit(
-        &self, flow: &Flow, s: Stmt, p: Place,
+        &self,
+        flow: &Flow,
+        s: Stmt,
+        p: Place,
         pointer_uninit: impl FnOnce(Place) -> bool,
         overlaps_uninit: impl FnOnce(Place) -> bool,
     ) -> bool {
@@ -527,9 +561,7 @@ impl OutTargets {
     }
 
     /// A field write may replace a dropped field, but requires a live container.
-    pub(crate) fn alias_parent(
-        &self, flow: &Flow, s: Stmt, p: Place,
-    ) -> Result<Option<Place>, ()> {
+    pub(crate) fn alias_parent(&self, flow: &Flow, s: Stmt, p: Place) -> Result<Option<Place>, ()> {
         let target = self.alias_target(flow, s, p)?;
         if flow.place(p).depth <= 1 {
             return Ok(None);
@@ -540,7 +572,11 @@ impl OutTargets {
     /// An inner dereference also reads the pointer stored in the target.
     /// Stop at *r: the old owner of the out pointer may itself have moved.
     pub(crate) fn for_each_pointer_prefix(
-        &self, flow: &Flow, s: Stmt, p: Place, mut f: impl FnMut(Place),
+        &self,
+        flow: &Flow,
+        s: Stmt,
+        p: Place,
+        mut f: impl FnMut(Place),
     ) {
         let mut mapped = None;
         for_each_pointer_prefix(flow, p, |q| {
@@ -592,7 +628,9 @@ pub(crate) fn for_each_init_effect(
             }
             dest
         }
-        StmtKind::StorageLive(l) | StmtKind::StorageDead(l) => return effect(flow.local_place(l), false),
+        StmtKind::StorageLive(l) | StmtKind::StorageDead(l) => {
+            return effect(flow.local_place(l), false);
+        }
         StmtKind::Drop(p) => {
             effect(p, false);
             if let Ok(Some(target)) = out_targets.alias_target(flow, s, p) {
@@ -600,8 +638,12 @@ pub(crate) fn for_each_init_effect(
             }
             return;
         }
-        StmtKind::Activate(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-        | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable
+        StmtKind::Activate(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Switch { .. }
+        | StmtKind::Return
+        | StmtKind::Unreachable
         | StmtKind::Suspend { .. } => return,
     };
     effect(dest, true);
@@ -660,8 +702,12 @@ fn for_each_observed_local(
                 }
             }
         }
-        StmtKind::StorageLive(_) | StmtKind::StorageDead(_) | StmtKind::Activate(_)
-        | StmtKind::Mention(_) | StmtKind::Goto(_) | StmtKind::Unreachable
+        StmtKind::StorageLive(_)
+        | StmtKind::StorageDead(_)
+        | StmtKind::Activate(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Unreachable
         | StmtKind::Suspend { .. } => {}
     }
 }
@@ -895,7 +941,11 @@ impl Inits {
     /// is a prefix of `q` determines `q`'s state; if none does, block `b`'s entry state holds.
     pub fn place_state_at(&self, flow: &Flow, b: Block, s: Stmt, q: Place) -> (bool, bool) {
         let Some(block) = flow.blocks.get(b.index()) else { return (true, true) };
-        if s.0 < block.start || s.0 > block.end || q.index() >= flow.places.len() || q.index() >= self.place_slot.len() {
+        if s.0 < block.start
+            || s.0 > block.end
+            || q.index() >= flow.places.len()
+            || q.index() >= self.place_slot.len()
+        {
             return (true, true);
         }
         let start = block.start;
@@ -934,7 +984,10 @@ impl Inits {
     /// drop-live only where it may be initialized).
     pub fn drop_may_run(&self, flow: &Flow, s: Stmt, p: Place) -> bool {
         let Some(&b) = flow.stmt_block.get(s.index()) else { return true };
-        if p.index() >= flow.places.len() || p.index() >= self.place_slot.len() || b.index() >= self.reached.len() {
+        if p.index() >= flow.places.len()
+            || p.index() >= self.place_slot.len()
+            || b.index() >= self.reached.len()
+        {
             return true;
         }
         if !self.reached[b.index()] {
@@ -945,7 +998,10 @@ impl Inits {
             Ok(None) => p,
             Err(()) => return true,
         };
-        self.subtrees.value_places(flow, target).iter().any(|&q| self.place_state_at(flow, b, s, Place(q)).0)
+        self.subtrees
+            .value_places(flow, target)
+            .iter()
+            .any(|&q| self.place_state_at(flow, b, s, Place(q)).0)
     }
 }
 
@@ -1013,10 +1069,7 @@ fn summarize_block_mods(
 
 /// Iterative Tarjan SCC over reachable blocks `rpo`, returning `in_cycle[b] == true` iff block `b`
 /// can reach itself in `>= 1` CFG edges (self-loop or SCC of size `>= 2`).
-fn compute_in_cycle(
-    flow: &Flow,
-    rpo: &[u32],
-) -> Vec<bool> {
+fn compute_in_cycle(flow: &Flow, rpo: &[u32]) -> Vec<bool> {
     let nb = flow.blocks.len();
     let mut in_cycle = Vec::with_capacity(nb);
     in_cycle.resize(nb, false);
@@ -1162,7 +1215,10 @@ pub(crate) fn inits_with_sparse(
     let (nb, n, m) = (flow.blocks.len(), flow.stmts.len(), flow.places.len());
     // One bit tags single-block slots and sparse effects. Reserve the all-ones sentinel.
     if nb >= crate::wide(SLOT_SINGLE_BASE) || m > crate::wide(SLOT_SINGLE_BASE) {
-        return Err(Bound::Passes { what: "move slot encoding", limit: u64::from(SLOT_SINGLE_BASE - 1) });
+        return Err(Bound::Passes {
+            what: "move slot encoding",
+            limit: u64::from(SLOT_SINGLE_BASE - 1),
+        });
     }
     let subtrees = PlaceSubtrees::new(flow);
     let out_targets = OutTargets::new(flow);
@@ -1261,7 +1317,8 @@ pub(crate) fn inits_with_sparse(
         let range = flow.blocks[blk.index()];
         for s in range.start..range.end {
             let stmt = Stmt(s);
-            let drop = !has_origin_words.is_empty() && matches!(flow.stmt(stmt).kind, StmtKind::Drop(_));
+            let drop =
+                !has_origin_words.is_empty() && matches!(flow.stmt(stmt).kind, StmtKind::Drop(_));
             for_each_observed_local(flow, &out_targets, stmt, |l| {
                 let li = l.index();
                 if let Some(obs) = local_obs_block.get_mut(li) {
@@ -1305,14 +1362,11 @@ pub(crate) fn inits_with_sparse(
         let ms = mod_state[q];
         if ms == MOD_NONE || ms == MOD_DEFAULT_ONLY {
             place_slot[q] = SLOT_DEFAULT;
-        } else if ms < MOD_DEFAULT_ONLY
-            && plant == Plant::None
-            && {
-                let li = flow.places[q].local.index();
-                let obs = local_obs_block.get(li).copied().unwrap_or(OBS_MULTI);
-                obs == OBS_NONE || obs == ms
-            }
-        {
+        } else if ms < MOD_DEFAULT_ONLY && plant == Plant::None && {
+            let li = flow.places[q].local.index();
+            let obs = local_obs_block.get(li).copied().unwrap_or(OBS_MULTI);
+            obs == OBS_NONE || obs == ms
+        } {
             place_slot[q] = SLOT_SINGLE_BASE + ms;
             has_class1 = true;
         } else {
@@ -1323,11 +1377,7 @@ pub(crate) fn inits_with_sparse(
     drop(mod_state);
     drop(local_obs_block);
 
-    let in_cycle = if has_class1 {
-        compute_in_cycle(flow, rpo)
-    } else {
-        Vec::new()
-    };
+    let in_cycle = if has_class1 { compute_in_cycle(flow, rpo) } else { Vec::new() };
 
     if tracked_count == 0 {
         for &b_u32 in rpo.iter() {
@@ -1348,23 +1398,14 @@ pub(crate) fn inits_with_sparse(
 
     #[cfg(test)]
     let (mut alt, mut killed) = if force_sparse {
-        (
-            BlockBits::new_sparse(flow, tracked_count),
-            BlockBits::new_sparse(flow, tracked_count),
-        )
+        (BlockBits::new_sparse(flow, tracked_count), BlockBits::new_sparse(flow, tracked_count))
     } else {
-        (
-            BlockBits::new(flow, tracked_count),
-            BlockBits::new(flow, tracked_count),
-        )
+        (BlockBits::new(flow, tracked_count), BlockBits::new(flow, tracked_count))
     };
     #[cfg(not(test))]
     let (mut alt, mut killed) = {
         let _ = force_sparse;
-        (
-            BlockBits::new(flow, tracked_count),
-            BlockBits::new(flow, tracked_count),
-        )
+        (BlockBits::new(flow, tracked_count), BlockBits::new(flow, tracked_count))
     };
 
     reached[eb] = true;
@@ -1417,11 +1458,9 @@ pub(crate) fn inits_with_sparse(
                     killed.write_row_from(tb, &*cur_killed);
                     true
                 } else if plant == Plant::MovesIntersect {
-                    alt.intersect_row_from(tb, &*cur_alt)
-                        | killed.union_row_from(tb, &*cur_killed)
+                    alt.intersect_row_from(tb, &*cur_alt) | killed.union_row_from(tb, &*cur_killed)
                 } else {
-                    alt.union_row_from(tb, &*cur_alt)
-                        | killed.intersect_row_from(tb, &*cur_killed)
+                    alt.union_row_from(tb, &*cur_alt) | killed.intersect_row_from(tb, &*cur_killed)
                 };
                 if changed && flow.nth_block_succ(tb, 0).is_some() {
                     worklist.push(crate::wide(rank[t]));
@@ -1449,10 +1488,12 @@ pub(crate) fn inits_with_sparse(
                 last_eff[qi] = 0;
                 if place_slot[qi] < SLOT_SINGLE_BASE {
                     let max_entries = (usize::MAX / 2) / core::mem::size_of::<u32>();
-                    total_eff = total_eff.checked_add(1).filter(|&n| n <= max_entries).ok_or(Bound::Passes {
-                        what: "move sparse effects",
-                        limit: crate::count64(max_entries),
-                    })?;
+                    total_eff = total_eff.checked_add(1).filter(|&n| n <= max_entries).ok_or(
+                        Bound::Passes {
+                            what: "move sparse effects",
+                            limit: crate::count64(max_entries),
+                        },
+                    )?;
                 }
             }
             touched.clear();
@@ -1558,7 +1599,17 @@ pub(crate) fn inits_with_sparse(
             });
         }
     }
-    Ok(Inits { alt, killed, place_slot, reached, in_cycle, eb_blk, subtrees, local_mods, out_targets })
+    Ok(Inits {
+        alt,
+        killed,
+        place_slot,
+        reached,
+        in_cycle,
+        eb_blk,
+        subtrees,
+        local_mods,
+        out_targets,
+    })
 }
 
 #[inline]
@@ -1604,7 +1655,10 @@ fn index_slice_sibling_overlap(flow: &Flow, a: Place, b: Place) -> bool {
 /// (e.g., `ConstantIndex` moved out by `let [row] = arr;` vs `Index` in `&mut arr[0]`)
 /// may be uninitialized in `uninit`.
 pub fn maybe_uninit(flow: &Flow, uninit: &[u64], q: Place) -> bool {
-    if q.index() >= flow.places.len() || uninit.len() < crate::bits::words_for(flow.places.len()) || flow.validate().is_err() {
+    if q.index() >= flow.places.len()
+        || uninit.len() < crate::bits::words_for(flow.places.len())
+        || flow.validate().is_err()
+    {
         return true;
     }
     (0..flow.places.len()).any(|r| {
@@ -1625,11 +1679,22 @@ pub fn move_out(flow: &Flow, mut p: Place) -> Option<MoveOut> {
             Some(Proj::Index) => return Some(MoveOut::Index),
             // An element or a subslice of an unsized `[T]` (the lowering marks the row
             // `of_slice`; an array's is moved out of freely): E0508.
-            Some(Proj::ConstantIndex { .. } | Proj::Subslice { .. }) if row.of_slice => return Some(MoveOut::Index),
+            Some(Proj::ConstantIndex { .. } | Proj::Subslice { .. }) if row.of_slice => {
+                return Some(MoveOut::Index);
+            }
             // Structural borrow AIR encodes overlapping union fields as subslices.
-            Some(Proj::Field(_) | Proj::Subslice { .. }) if row.of_drop_type => return Some(MoveOut::DropField),
-            Some(Proj::Field(_) | Proj::Fields(_) | Proj::ConstantIndex { .. }
-                | Proj::Subslice { .. } | Proj::DerefBox | Proj::Downcast(_)) | None => {}
+            Some(Proj::Field(_) | Proj::Subslice { .. }) if row.of_drop_type => {
+                return Some(MoveOut::DropField);
+            }
+            Some(
+                Proj::Field(_)
+                | Proj::Fields(_)
+                | Proj::ConstantIndex { .. }
+                | Proj::Subslice { .. }
+                | Proj::DerefBox
+                | Proj::Downcast(_),
+            )
+            | None => {}
         }
         let parent = row.parent?;
         if parent.index() >= p.index() {
@@ -1649,13 +1714,22 @@ pub fn check_moves(flow: &Flow) -> Result<Vec<MoveFinding>, Bound> {
 /// uninitialized on entry to statement `stmt` in reachable block `blk`.
 #[inline]
 fn maybe_uninit_at(flow: &Flow, st: &Inits, blk: Block, stmt: Stmt, p: Place) -> bool {
-    st.out_targets.read_uninit(flow, stmt, p,
+    st.out_targets.read_uninit(
+        flow,
+        stmt,
+        p,
         |root| st.place_state_at(flow, blk, stmt, root).1,
-        |q| storage_uninit_at(flow, st, blk, stmt, q, true))
+        |q| storage_uninit_at(flow, st, blk, stmt, q, true),
+    )
 }
 
 fn storage_uninit_at(
-    flow: &Flow, st: &Inits, blk: Block, stmt: Stmt, p: Place, deep: bool,
+    flow: &Flow,
+    st: &Inits,
+    blk: Block,
+    stmt: Stmt,
+    p: Place,
+    deep: bool,
 ) -> bool {
     for &r in st.subtrees.subtree(p) {
         if st.place_state_at(flow, blk, stmt, Place(r)).1
@@ -1676,7 +1750,12 @@ fn storage_uninit_at(
 }
 
 fn moved_index_sibling(
-    flow: &Flow, st: &Inits, blk: Block, stmt: Stmt, p: Place, deep: bool,
+    flow: &Flow,
+    st: &Inits,
+    blk: Block,
+    stmt: Stmt,
+    p: Place,
+    deep: bool,
 ) -> bool {
     // Guard against overlapping sibling projections (`ConstantIndex` / `Subslice` vs `Index`,
     // e.g. `let [row] = arr; &mut arr[0][...]`): check all uninitialized places of the same local
@@ -1698,9 +1777,7 @@ fn moved_index_sibling(
 
 /// Computing an address reads every prefix above a dereference, even for
 /// a conditional drop or an out borrow that does not read the pointee.
-pub(crate) fn for_each_pointer_prefix(
-    flow: &Flow, mut p: Place, mut f: impl FnMut(Place),
-) {
+pub(crate) fn for_each_pointer_prefix(flow: &Flow, mut p: Place, mut f: impl FnMut(Place)) {
     let mut through = false;
     while let Some(parent) = flow.place(p).parent {
         through |= matches!(flow.place(p).proj, Some(Proj::Deref | Proj::DerefBox));
@@ -1744,7 +1821,8 @@ fn check_stmt(
                 })
             } else {
                 let ep = *epoch;
-                let mut hit = st.subtrees.subtree(p).iter().any(|&r| moved_epoch[crate::wide(r)] == ep);
+                let mut hit =
+                    st.subtrees.subtree(p).iter().any(|&r| moved_epoch[crate::wide(r)] == ep);
                 if !hit {
                     let mut cur = p;
                     while let Some(parent) = flow.place(cur).parent {
@@ -1766,7 +1844,9 @@ fn check_stmt(
             };
             // Forwarding the reference reads only the pointer. The separate
             // pointee obligation survives until a write or a returning call.
-            let uninit = if flow.is_out_root(p) || matches!(st.out_targets.for_operand(flow, stmt, o), Ok(Some(_))) {
+            let uninit = if flow.is_out_root(p)
+                || matches!(st.out_targets.for_operand(flow, stmt, o), Ok(Some(_)))
+            {
                 st.place_state_at(flow, blk, stmt, p).1
             } else {
                 maybe_uninit_at(flow, st, blk, stmt, p)
@@ -1820,10 +1900,13 @@ fn check_stmt(
         });
         if !bad_prefix {
             for pointer in flow.deref_pointers(place) {
-                if st.out_targets.read_uninit(flow, stmt, pointer,
+                if st.out_targets.read_uninit(
+                    flow,
+                    stmt,
+                    pointer,
                     |root| st.place_state_at(flow, blk, stmt, root).1,
-                    |q| storage_uninit_at(flow, st, blk, stmt, q, false))
-                {
+                    |q| storage_uninit_at(flow, st, blk, stmt, q, false),
+                ) {
                     found(pointer, MoveFindingKind::UseOfMoved);
                 }
             }
@@ -1856,8 +1939,10 @@ fn check_stmt(
                     let invalid = match st.out_targets.alias_target(flow, stmt, place) {
                         Err(()) => true,
                         Ok(None) => false,
-                        Ok(Some(target)) => flow.place(place).depth > 1
-                            && storage_uninit_at(flow, st, blk, stmt, target, true),
+                        Ok(Some(target)) => {
+                            flow.place(place).depth > 1
+                                && storage_uninit_at(flow, st, blk, stmt, target, true)
+                        }
                     };
                     if invalid {
                         found(place, MoveFindingKind::UseOfMoved);
@@ -1910,9 +1995,13 @@ fn check_stmt(
             }
             None
         }
-        StmtKind::StorageLive(_) | StmtKind::StorageDead(_)
-        | StmtKind::Activate(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-        | StmtKind::Unreachable | StmtKind::Suspend { .. } => None,
+        StmtKind::StorageLive(_)
+        | StmtKind::StorageDead(_)
+        | StmtKind::Activate(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Unreachable
+        | StmtKind::Suspend { .. } => None,
     };
 
     // An assignment into a part: each proper prefix that may be uninitialized is a finding,
@@ -1940,18 +2029,23 @@ fn check_stmt(
                 moved_in_stmt.iter().any(|&mp| st.subtrees.is_prefix(mp, cur))
             };
             let moved_sibling = load && has_index_or_slice_proj(flow, cur) && {
-                let overlaps = |mp| flow.last_deref_depth(mp) <= flow.place(cur).depth
-                    && index_slice_sibling_overlap(flow, mp, cur);
+                let overlaps = |mp| {
+                    flow.last_deref_depth(mp) <= flow.place(cur).depth
+                        && index_slice_sibling_overlap(flow, mp, cur)
+                };
                 if use_epoch {
                     let root = flow.local_place(flow.place(cur).local);
-                    st.subtrees.subtree(root).iter().any(|&r| {
-                        moved_epoch[crate::wide(r)] == *epoch && overlaps(Place(r))
-                    })
+                    st.subtrees
+                        .subtree(root)
+                        .iter()
+                        .any(|&r| moved_epoch[crate::wide(r)] == *epoch && overlaps(Place(r)))
                 } else {
                     moved_in_stmt.iter().copied().any(overlaps)
                 }
             };
-            let cur_uninit = moved || moved_sibling || st.place_state_at(flow, blk, stmt, cur).1
+            let cur_uninit = moved
+                || moved_sibling
+                || st.place_state_at(flow, blk, stmt, cur).1
                 || (load && moved_index_sibling(flow, st, blk, stmt, cur, false));
             if cur_uninit {
                 if through {
@@ -1969,11 +2063,7 @@ fn check_stmt(
 
 /// The move check's findings from a precomputed [`Inits`], in statement order, then operand order,
 /// then the destination.
-pub(crate) fn check_moves_with_inits(
-    flow: &Flow,
-    st: &Inits,
-    plant: Plant,
-) -> Vec<MoveFinding> {
+pub(crate) fn check_moves_with_inits(flow: &Flow, st: &Inits, plant: Plant) -> Vec<MoveFinding> {
     // A statement's operands are read in order, each after the moves of those before it (the
     // Reference, "Evaluation order of operands": left to right; MIR borrowck checks `(move p,
     // move p)` operand by operand, E0382). Checked all against the statement's entry state,
@@ -2010,10 +2100,7 @@ pub(crate) fn check_moves_with_inits(
 }
 
 #[doc(hidden)]
-pub fn check_moves_planted(
-    flow: &Flow,
-    plant: Plant,
-) -> Result<Vec<MoveFinding>, Bound> {
+pub fn check_moves_planted(flow: &Flow, plant: Plant) -> Result<Vec<MoveFinding>, Bound> {
     let st = inits(flow, plant)?;
     Ok(check_moves_with_inits(flow, &st, plant))
 }
@@ -2021,7 +2108,10 @@ pub fn check_moves_planted(
 /// What drop elaboration does at statement `s` for `p`, from the same dataflows.
 pub fn drop_kind(flow: &Flow, st: &Inits, s: Stmt, p: Place) -> DropKind {
     let Some(&b) = flow.stmt_block.get(s.index()) else { return DropKind::Flag };
-    if p.index() >= flow.places.len() || p.index() >= st.place_slot.len() || b.index() >= st.reached.len() {
+    if p.index() >= flow.places.len()
+        || p.index() >= st.place_slot.len()
+        || b.index() >= st.reached.len()
+    {
         return DropKind::Flag;
     }
     if !st.reached[b.index()] {
@@ -2038,7 +2128,11 @@ pub fn drop_kind(flow: &Flow, st: &Inits, s: Stmt, p: Place) -> DropKind {
         (true, true) => DropKind::Flag,
         (true, false) => {
             if !flow.is_out_root(p)
-                && st.subtrees.descendants(p).iter().any(|&q| st.place_state_at(flow, b, s, Place(q)).1)
+                && st
+                    .subtrees
+                    .descendants(p)
+                    .iter()
+                    .any(|&q| st.place_state_at(flow, b, s, Place(q)).1)
             {
                 DropKind::Open
             } else {

@@ -27,11 +27,13 @@ use std::{
     sync::atomic::AtomicU64,
 };
 
-use rustix::process::geteuid;
 use crate::wait::{Clock, Deadline, WaitError, Waited};
+use rustix::process::geteuid;
 
 #[cfg(not(target_endian = "little"))]
-compile_error!("the shared file's words are little-endian, and a wait reads a word's low half at its address");
+compile_error!(
+    "the shared file's words are little-endian, and a wait reads a word's low half at its address"
+);
 
 const WORD: usize = size_of::<u64>();
 
@@ -67,13 +69,19 @@ impl Shared {
         if len == 0 || initial.len() > len || identity > initial.len() {
             return Err(io("size the mapping")(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("a shared file of {len} words with {} initial and {identity} identity words", initial.len()),
+                format!(
+                    "a shared file of {len} words with {} initial and {identity} identity words",
+                    initial.len()
+                ),
             )));
         }
         // Check both multiplication and the isize::MAX bound of from_raw_parts
         // before creating a file or interpreting an existing one.
         let layout = core::alloc::Layout::array::<AtomicU64>(len).map_err(|_| {
-            io("size the mapping")(io::Error::new(io::ErrorKind::InvalidInput, "too many shared words"))
+            io("size the mapping")(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "too many shared words",
+            ))
         })?;
         let file = match open(path) {
             Ok(file) => file,
@@ -94,7 +102,8 @@ impl Shared {
         }
         let words = map(&file, layout).map_err(io("mmap"))?;
         let shared = Shared { words, layout };
-        for (word, (&want, mapped)) in initial.iter().zip(shared.words()).take(identity).enumerate() {
+        for (word, (&want, mapped)) in initial.iter().zip(shared.words()).take(identity).enumerate()
+        {
             let found = mapped.load(core::sync::atomic::Ordering::SeqCst);
             if found != want {
                 return Err(error(SharedWhy::Identity { word, found, want }));
@@ -109,7 +118,6 @@ impl Shared {
         unsafe { core::slice::from_raw_parts(self.words.as_ptr(), self.layout.size() / WORD) }
     }
 
-
     /// Sleeps while word `index`'s low 32 bits hold `expected`, until a [`Shared::wake_all`] of
     /// it from any process that mapped the file, or `deadline` on `clock`. `Ready` when woken or
     /// when the word no longer held `expected`; the caller looks at it again either way.
@@ -122,7 +130,10 @@ impl Shared {
         clock: &impl Clock,
     ) -> Result<Waited<()>, WaitError> {
         let word = self.words().get(index).ok_or_else(|| {
-            WaitError::io(what, io::Error::new(io::ErrorKind::InvalidInput, "shared word index out of bounds"))
+            WaitError::io(
+                what,
+                io::Error::new(io::ErrorKind::InvalidInput, "shared word index out of bounds"),
+            )
         })?;
         crate::wait::wait_shared(what, word, expected, deadline, clock)
     }
@@ -159,7 +170,11 @@ fn create(path: &Path, initial: &[u64], layout: core::alloc::Layout) -> io::Resu
     let (temp, mut file) = loop {
         let mut temp = OsString::from(path.as_os_str());
         // alloc: one candidate name per exclusive open
-        temp.push(if attempt == 0 { format!(".{pid}.new") } else { format!(".{pid}.{attempt}.new") });
+        temp.push(if attempt == 0 {
+            format!(".{pid}.new")
+        } else {
+            format!(".{pid}.{attempt}.new")
+        });
         let temp = PathBuf::from(temp);
         match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp) {
             Ok(file) => break (temp, file),
@@ -218,13 +233,26 @@ pub(crate) struct SharedError {
 
 #[derive(Debug)]
 pub(crate) enum SharedWhy {
-    Io { op: &'static str, source: io::Error },
+    Io {
+        op: &'static str,
+        source: io::Error,
+    },
     /// The file is not the length asked: another layout's, or no ledger.
-    Length { bytes: u64, want: u64 },
+    Length {
+        bytes: u64,
+        want: u64,
+    },
     /// A word of the header's identity (its magic, its layout) is not what was asked.
-    Identity { word: usize, found: u64, want: u64 },
+    Identity {
+        word: usize,
+        found: u64,
+        want: u64,
+    },
     /// Another user's file, where only this user's may be.
-    Owner { uid: u32, mine: u32 },
+    Owner {
+        uid: u32,
+        mine: u32,
+    },
 }
 
 impl fmt::Display for SharedError {
@@ -292,8 +320,8 @@ mod tests {
         assert!(words[4..].iter().all(|&word| word == 0), "{words:?}");
         assert_eq!(crate::ok(std::fs::metadata(&path)).len(), crate::ok(u64::try_from(LEN * 8)));
         // Another header asked: the file's stays, as only its identity is checked.
-        let second = crate::ok(Shared::open_or_create(
-            &path, &[HEADER[0], HEADER[1], 1, 1], LEN, 2));
+        let second =
+            crate::ok(Shared::open_or_create(&path, &[HEADER[0], HEADER[1], 1, 1], LEN, 2));
         assert_eq!(second.words()[2].load(SeqCst), HEADER[2]);
         first.words()[9].store(77, SeqCst);
         assert_eq!(second.words()[9].load(SeqCst), 77);
@@ -364,7 +392,11 @@ mod tests {
         let clock = Monotonic::new();
         let wait = Duration::from_millis(30);
         let waited = crate::ok(shared.wait(
-            "a test's wait nobody wakes", 5, 0, Deadline::after(clock.now(), wait), &clock,
+            "a test's wait nobody wakes",
+            5,
+            0,
+            Deadline::after(clock.now(), wait),
+            &clock,
         ));
         assert_eq!(waited, Waited::Deadline);
         assert!(clock.now() >= wait);
@@ -379,9 +411,8 @@ mod tests {
         let path = held.join("machine.1");
         let waiter_side = Arc::new(crate::ok(Shared::open_or_create(&path, &HEADER, LEN, 2)));
         let waker_side = crate::ok(Shared::open_or_create(&path, &HEADER, LEN, 2));
-        let waiter = crate::ok(std::thread::Builder::new()
-            .name("shared-wait-test".into())
-            .spawn({
+        let waiter =
+            crate::ok(std::thread::Builder::new().name("shared-wait-test".into()).spawn({
                 let shared = waiter_side.clone();
                 move || {
                     let clock = Monotonic::new();
@@ -389,8 +420,7 @@ mod tests {
                     let waited = shared.wait("a test's shared wait", 4, 0, deadline, &clock);
                     (waited, clock.now())
                 }
-            })
-        );
+            }));
         let clock = Monotonic::new();
         while !waiter.is_finished() {
             waker_side.wake_all(4);

@@ -21,7 +21,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit
 //! allocator only. Scratch storage is scoped to a validation run.
 
-
 use alloc::vec::Vec;
 
 use super::{semproof::compatible_signatures, set_at, trunc_u32, trunc_u64};
@@ -235,7 +234,6 @@ fn check_compatible_abi(
     before: View<'_>,
     after: View<'_>,
 ) -> Result<Option<ScalarAbi>, alloc::collections::TryReserveError> {
-
     if before.blocks() == 0 || after.blocks() == 0 {
         return Ok(None);
     }
@@ -253,14 +251,12 @@ fn check_compatible_abi(
         return Ok(None);
     }
 
-    let mut param_bits = crate::guard_vec(
+    let mut param_bits = crate::guard_vec({
         {
-            {
-                let mut out = alloc::vec::Vec::new();
-                out.try_reserve(b_params.len()).map(|()| out)
-            }?
-        },
-    );
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(b_params.len()).map(|()| out)
+        }?
+    });
     for idx in 0..b_params.len() {
         let (Some(&tb_raw), Some(&ta_raw)) =
             (before.tys.get(b_params.start + idx), after.tys.get(a_params.start + idx))
@@ -298,10 +294,7 @@ fn check_compatible_abi(
     Ok(Some(ScalarAbi { param_bits, ret_bits }))
 }
 
-fn summarize_outcome(
-    res: &Result<Outcome, EvalError>,
-    ret_bits: Option<u32>,
-) -> OutcomeSummary {
+fn summarize_outcome(res: &Result<Outcome, EvalError>, ret_bits: Option<u32>) -> OutcomeSummary {
     match res {
         Ok(Outcome::Returned(vals)) => match ret_bits {
             None if vals.is_empty() => OutcomeSummary::ReturnVoid,
@@ -408,16 +401,13 @@ fn eval_pair(
 fn boundary_values_for_width(
     bits: u32,
 ) -> Result<crate::GuardedVec<u64>, alloc::collections::TryReserveError> {
-
     let m = mask_u64(bits);
-    let mut out = crate::guard_vec(
+    let mut out = crate::guard_vec({
         {
-            {
-                let mut out = alloc::vec::Vec::new();
-                out.try_reserve(BOUNDARY_SEEDS.len() + 4).map(|()| out)
-            }?
-        },
-    );
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(BOUNDARY_SEEDS.len() + 4).map(|()| out)
+        }?
+    });
     let mut push_unique = |v: u64| {
         let masked = v & m;
         if !out.as_slice().contains(&masked) {
@@ -446,7 +436,6 @@ pub fn validate_equivalence(
     after: View<'_>,
     opts: ValidationOpts,
 ) -> Result<ValidationReport, alloc::collections::TryReserveError> {
-
     let Some(abi) = check_compatible_abi(before, after)? else {
         return Ok(ValidationReport {
             cases_checked: 0,
@@ -461,32 +450,28 @@ pub fn validate_equivalence(
     };
 
     let n_params = abi.param_bits.len();
-    let mut args_u64 = crate::guard_vec(
+    let mut args_u64 = crate::guard_vec({
         {
-            {
-                let item = 0u64;
-                let len = n_params;
-                let mut out = alloc::vec::Vec::new();
-                out.try_reserve(len).map(|()| {
-                    out.resize(len, item);
-                    out
-                })
-            }?
-        },
-    );
-    let mut args_vals = crate::guard_vec(
+            let item = 0u64;
+            let len = n_params;
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(len).map(|()| {
+                out.resize(len, item);
+                out
+            })
+        }?
+    });
+    let mut args_vals = crate::guard_vec({
         {
-            {
-                let item = Val::Int(0);
-                let len = n_params;
-                let mut out = alloc::vec::Vec::new();
-                out.try_reserve(len).map(|()| {
-                    out.resize(len, item);
-                    out
-                })
-            }?
-        },
-    );
+            let item = Val::Int(0);
+            let len = n_params;
+            let mut out = alloc::vec::Vec::new();
+            out.try_reserve(len).map(|()| {
+                out.resize(len, item);
+                out
+            })
+        }?
+    });
 
     // Compute exact total bit-vector domain cardinality `product(2^bits(param_i))`.
     let mut total_domain: Option<u128> = Some(1u128);
@@ -535,14 +520,12 @@ pub fn validate_equivalence(
     // 2. Structured SMT boundary cartesian suite for wider bit-vector domains.
     {
         // Each domain contains at least 0 and 1. A 64th factor overflows cart_total.
-        let mut domains = crate::guard_vec(
+        let mut domains = crate::guard_vec({
             {
-                {
-                    let mut out = alloc::vec::Vec::new();
-                    out.try_reserve(n_params.min(63)).map(|()| out)
-                }?
-            },
-        );
+                let mut out = alloc::vec::Vec::new();
+                out.try_reserve(n_params.min(63)).map(|()| out)
+            }?
+        });
         let mut cart_total = 1u64;
         for &bits in abi.param_bits.as_slice() {
             let dom = boundary_values_for_width(bits)?;
@@ -804,7 +787,6 @@ pub(super) fn test_report(
 #[cfg(test)]
 mod tests {
 
-
     use super::{
         OutcomeSummary, ValidationOpts, prove_i8_rewrite_exact, test_report, validate_equivalence,
     };
@@ -822,9 +804,7 @@ mod tests {
         },
     };
 
-    fn build_i8_unary(
-        f: impl FnOnce(&mut Builder<Full>, crate::Value) -> crate::Value,
-    ) -> Func {
+    fn build_i8_unary(f: impl FnOnce(&mut Builder<Full>, crate::Value) -> crate::Value) -> Func {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I8)], &[Param::of(Ty::I8)]);
         b.set_signature(sig);
@@ -837,11 +817,7 @@ mod tests {
     }
 
     fn build_i8_binary(
-        f: impl FnOnce(
-            &mut Builder<Full>,
-            crate::Value,
-            crate::Value,
-        ) -> crate::Value,
+        f: impl FnOnce(&mut Builder<Full>, crate::Value, crate::Value) -> crate::Value,
     ) -> Func {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
@@ -881,21 +857,13 @@ mod tests {
         let opts = ValidationOpts::default_fast();
         let signed = build(crate::func::Ext::Sext, None);
         let unsigned = build(crate::func::Ext::Zext, None);
-        let report = test_report(validate_equivalence(
-            signed.view(),
-            unsigned.view(),
-            opts,
-        ));
+        let report = test_report(validate_equivalence(signed.view(), unsigned.view(), opts));
         assert!(!report.is_valid());
         assert_eq!(report.cases_checked, 0);
 
         let first = build(crate::func::Ext::None, Some(1));
         let second = build(crate::func::Ext::None, Some(2));
-        let report = test_report(validate_equivalence(
-            first.view(),
-            second.view(),
-            opts,
-        ));
+        let report = test_report(validate_equivalence(first.view(), second.view(), opts));
         assert!(report.counterexample.is_some());
         assert_eq!(report.cases_checked, 1);
     }
@@ -914,8 +882,7 @@ mod tests {
         b.ret(&[]);
         let func = must_ok(b.finish_checked());
         let opts = ValidationOpts { random_samples: 0, ..ValidationOpts::default_fast() };
-        let report =
-            test_report(validate_equivalence(func.view(), func.view(), opts));
+        let report = test_report(validate_equivalence(func.view(), func.view(), opts));
         assert_eq!(report.cases_checked, 0);
         assert!(report.counterexample.is_none());
         assert!(!report.is_valid());
@@ -941,31 +908,19 @@ mod tests {
         });
         let after = build_i8_unary(|b, _| b.iconst(Ty::I8, 42));
 
-        let limited = test_report(prove_i8_rewrite_exact(
-            before.view(),
-            after.view(),
-            10,
-        ));
+        let limited = test_report(prove_i8_rewrite_exact(before.view(), after.view(), 10));
         assert_eq!(limited.cases_checked, 256);
         assert!(!limited.exhaustive);
         assert!(!limited.is_proven_exhaustive());
         assert!(limited.counterexample.is_none());
         assert!(!limited.is_valid());
 
-        let target_limited = test_report(prove_i8_rewrite_exact(
-            after.view(),
-            before.view(),
-            10,
-        ));
+        let target_limited = test_report(prove_i8_rewrite_exact(after.view(), before.view(), 10));
         assert_eq!(target_limited.inconclusive_cases, 256);
         assert!(target_limited.counterexample.is_none());
         assert!(!target_limited.is_valid());
 
-        let full = test_report(prove_i8_rewrite_exact(
-            before.view(),
-            after.view(),
-            10_000,
-        ));
+        let full = test_report(prove_i8_rewrite_exact(before.view(), after.view(), 10_000));
         let ce = must_some_msg(full.counterexample.as_ref(), "x + 1 differs from 42 at x = 0");
         assert_eq!(ce.args.as_slice(), &[0]);
         assert_eq!(ce.before, OutcomeSummary::Return(1));
@@ -974,7 +929,6 @@ mod tests {
 
     #[test]
     fn exhaustive_i8_validator_proves_egraph_and_superopt_sound() {
-
         // 1. `(x * 3) - (x * 2)` across all 256 i8 inputs (including wrapping overflow!).
         let mul_sub = build_i8_unary(|b, x| {
             let k3 = b.iconst(Ty::I8, 3);
@@ -984,16 +938,10 @@ mod tests {
             b.binary(Op::Sub, Flags::NONE, a, c)
         });
         let e_mul_sub = must_ok(aegraph_optimize(mul_sub.view(), AegraphOpts::new(true)));
-        let s_mul_sub = must_ok(superopt_a64(
-            e_mul_sub.func.view(),
-            SuperoptOpts::apple_silicon(),
-            |_| true,
-        ));
-        let rep = test_report(prove_i8_rewrite_exact(
-            mul_sub.view(),
-            s_mul_sub.func.view(),
-            10_000,
-        ));
+        let s_mul_sub =
+            must_ok(superopt_a64(e_mul_sub.func.view(), SuperoptOpts::apple_silicon(), |_| true));
+        let rep =
+            test_report(prove_i8_rewrite_exact(mul_sub.view(), s_mul_sub.func.view(), 10_000));
         assert!(rep.exhaustive, "expected exhaustive i8 proof: {:?}", &rep);
         assert_eq!(rep.cases_checked, 256);
         assert!(rep.counterexample.is_none(), "unexpected counterexample: {:?}", &rep);
@@ -1004,13 +952,9 @@ mod tests {
             b.binary(Op::Udiv, Flags::NONE, x, k10)
         });
         let e_udiv10 = must_ok(aegraph_optimize(udiv10.view(), AegraphOpts::new(true)));
-        let s_udiv10 = must_ok(superopt_a64(
-            e_udiv10.func.view(),
-            SuperoptOpts::apple_silicon(),
-            |_| true,
-        ));
-        let rep =
-            test_report(prove_i8_rewrite_exact(udiv10.view(), s_udiv10.func.view(), 10_000));
+        let s_udiv10 =
+            must_ok(superopt_a64(e_udiv10.func.view(), SuperoptOpts::apple_silicon(), |_| true));
+        let rep = test_report(prove_i8_rewrite_exact(udiv10.view(), s_udiv10.func.view(), 10_000));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 256);
         assert!(rep.counterexample.is_none(), "udiv10 diverged: {:?}", &rep);
@@ -1021,16 +965,9 @@ mod tests {
             b.binary(Op::Xor, Flags::NONE, t, y)
         });
         let e_xor = must_ok(aegraph_optimize(xor_cancel.view(), AegraphOpts::new(true)));
-        let s_xor = must_ok(superopt_a64(
-            e_xor.func.view(),
-            SuperoptOpts::apple_silicon(),
-            |_| true,
-        ));
-        let rep = test_report(prove_i8_rewrite_exact(
-            xor_cancel.view(),
-            s_xor.func.view(),
-            10_000,
-        ));
+        let s_xor =
+            must_ok(superopt_a64(e_xor.func.view(), SuperoptOpts::apple_silicon(), |_| true));
+        let rep = test_report(prove_i8_rewrite_exact(xor_cancel.view(), s_xor.func.view(), 10_000));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 65_536);
         assert!(rep.counterexample.is_none(), "(x^y)^y diverged: {:?}", &rep);
@@ -1043,10 +980,8 @@ mod tests {
             b.binary(Op::Or, Flags::NONE, lhs, rhs)
         });
         let e_bs = must_ok(aegraph_optimize(bit_select.view(), AegraphOpts::new(true)));
-        let s_bs =
-            must_ok(superopt_a64(e_bs.func.view(), SuperoptOpts::apple_silicon(), |_| true));
-        let rep =
-            test_report(prove_i8_rewrite_exact(bit_select.view(), s_bs.func.view(), 10_000));
+        let s_bs = must_ok(superopt_a64(e_bs.func.view(), SuperoptOpts::apple_silicon(), |_| true));
+        let rep = test_report(prove_i8_rewrite_exact(bit_select.view(), s_bs.func.view(), 10_000));
         assert!(rep.exhaustive);
         assert_eq!(rep.cases_checked, 65_536);
         assert!(rep.counterexample.is_none(), "(x&y)|(x&!y) diverged: {:?}", &rep);
@@ -1096,8 +1031,7 @@ mod tests {
         };
         let if_out = must_ok(if_convert(if_func.view(), 4));
         assert!(if_out.stats.branches_converted >= 1);
-        let rep =
-            test_report(validate_equivalence(if_func.view(), if_out.func.view(), opts));
+        let rep = test_report(validate_equivalence(if_func.view(), if_out.func.view(), opts));
         assert!(!rep.exhaustive);
         assert!(rep.cases_checked >= 676 + u64::from(opts.random_samples));
         assert!(rep.counterexample.is_none(), "if_convert diverged: {:?}", &rep);
@@ -1145,8 +1079,7 @@ mod tests {
         };
         let bce_out = must_ok(eliminate_redundant_checks(bce_func.view()));
         assert!(bce_out.stats.checks_eliminated >= 2);
-        let rep =
-            test_report(validate_equivalence(bce_func.view(), bce_out.func.view(), opts));
+        let rep = test_report(validate_equivalence(bce_func.view(), bce_out.func.view(), opts));
         assert!(rep.counterexample.is_none(), "BCE diverged: {:?}", &rep);
 
         // 3. Validate `tail_duplicate_dispatch` on 4-opcode threaded VM dispatch loop.
@@ -1205,14 +1138,12 @@ mod tests {
         };
         let dup_out = must_ok(tail_duplicate_dispatch(vm_func.view()));
         assert_eq!(dup_out.stats.arms_duplicated, 4);
-        let rep =
-            test_report(validate_equivalence(vm_func.view(), dup_out.func.view(), opts));
+        let rep = test_report(validate_equivalence(vm_func.view(), dup_out.func.view(), opts));
         assert!(rep.counterexample.is_none(), "tail_duplicate_dispatch diverged: {:?}", &rep);
     }
 
     #[test]
     fn validator_catches_planted_unsound_rewrite_with_minimal_counterexample() {
-
         // Planted bug 1: replacing `udiv(x, 10)` with `lshr(x, 3)` (sound for 0..=7, unsound at x = 8!).
         let div10 = build_i8_unary(|b, x| {
             let k10 = b.iconst(Ty::I8, 10);
@@ -1222,8 +1153,7 @@ mod tests {
             let k3 = b.iconst(Ty::I8, 3);
             b.binary(Op::Lshr, Flags::NONE, x, k3)
         });
-        let rep =
-            test_report(prove_i8_rewrite_exact(div10.view(), buggy_shift.view(), 10_000));
+        let rep = test_report(prove_i8_rewrite_exact(div10.view(), buggy_shift.view(), 10_000));
         assert!(!rep.exhaustive);
         let ce = must_some_msg(
             rep.counterexample.as_ref(),
@@ -1242,11 +1172,7 @@ mod tests {
             b.binary(Op::Lshr, Flags::NONE, p, k1)
         });
         let buggy_id = build_i8_unary(|_, x| x);
-        let rep = test_report(prove_i8_rewrite_exact(
-            wrap_mul_shr.view(),
-            buggy_id.view(),
-            10_000,
-        ));
+        let rep = test_report(prove_i8_rewrite_exact(wrap_mul_shr.view(), buggy_id.view(), 10_000));
         let ce = must_some_msg(rep.counterexample.as_ref(), "must catch i8 wrap-around bug");
         assert_eq!(ce.args.as_slice(), &[128], "expected minimal counterexample x = 128");
         assert_eq!(ce.before, OutcomeSummary::Return(0));
@@ -1320,11 +1246,8 @@ mod tests {
 
         let refine_opts =
             ValidationOpts { allow_trap_refinement: true, ..ValidationOpts::default_fast() };
-        let refine_rep = test_report(validate_equivalence(
-            trap_on_zero.view(),
-            buggy_id.view(),
-            refine_opts,
-        ));
+        let refine_rep =
+            test_report(validate_equivalence(trap_on_zero.view(), buggy_id.view(), refine_opts));
         assert!(refine_rep.is_proven_exhaustive());
         assert_eq!(refine_rep.cases_checked, 256);
     }

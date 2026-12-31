@@ -2,9 +2,8 @@
 #![cfg(test)]
 //! Place marks distinguish drop types from slice elements; repeated projections reuse their row.
 
-
-use crate::must_ok;
 use crate::flow::{FlowBuilder, PlaceMark, Proj, Span};
+use crate::must_ok;
 
 const S: Span = Span { lo: 0, hi: 0 };
 

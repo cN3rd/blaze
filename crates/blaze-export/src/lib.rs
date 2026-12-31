@@ -33,41 +33,41 @@ extern crate alloc as test_alloc;
 #[cfg(test)]
 use tests::TestResult;
 
-mod bytes;
 pub mod bundle;
+mod bytes;
 pub mod check;
 mod commands;
-mod dwarf_core;
 #[path = "dwarf_adapter.rs"]
 pub mod dwarf;
+mod dwarf_core;
 pub mod eh_out;
 pub mod elf;
 pub mod error;
 pub mod export;
 /// Headerless flat position-independent image exporter with caller-supplied function layout order.
 pub mod flat_pic;
-mod icf_core;
 #[path = "icf_adapter.rs"]
 pub mod icf;
+mod icf_core;
+mod inplace_patch;
 pub mod input;
 pub mod layout;
 pub mod linker_diff;
 pub mod macho;
 mod macho_format;
-mod synthetic;
 #[cfg(feature = "native")]
 pub mod native_dylib;
 #[cfg(feature = "native")]
-pub mod native_so;
-#[cfg(feature = "native")]
 pub mod native_merge;
+#[cfg(feature = "native")]
+pub mod native_so;
 pub mod par;
-mod inplace_patch;
 pub mod pe;
-mod sign_core;
 #[path = "sign_adapter.rs"]
 pub mod sign;
+mod sign_core;
 pub mod start;
+mod synthetic;
 
 pub use blaze_tier::record::{
     Declare as RecordDeclare, DeclaredKind as RecordDeclaredKind, Declares as RecordDeclares,
@@ -75,51 +75,54 @@ pub use blaze_tier::record::{
     RelocKind as TierRelocKind, declare as declare_record, encoded as encode_record,
     read as read_record, seal as seal_record, seal_x86_64 as seal_x86_64_record,
 };
-pub use error::{ExportError, RunnerError, RunnerErrorKind};
-pub use flat_pic::{ENTRY_STUB_LEN, FLAT_PIC_PAGE, FlatPicArch, FlatPicError, FlatPicExported, export_flat_pic};
 pub use dwarf::{DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineRow};
+pub use error::{ExportError, RunnerError, RunnerErrorKind};
 pub use export::{
     DeltaRefusal, DeltaResult, Exported, MaterializeRecordError, MaterializedRecord, Panics,
-    export_records, export_records_dylib, export_records_dylib_par, export_records_par_vec,
+    export_records, export_records_dylib, export_records_dylib_par,
     export_records_dylib_par_with_sections, export_records_dylib_with_sections,
     export_records_macho_delta, export_records_par, export_records_par_into_sink_with_slots,
-    export_records_par_into_sink_with_slots_and_link_mode, export_records_par_into_slices_with_slots,
+    export_records_par_into_sink_with_slots_and_link_mode,
+    export_records_par_into_slices_with_slots,
     export_records_par_into_slices_with_slots_and_link_mode, export_records_par_macho_delta,
-    export_records_par_with_link_mode, export_records_par_with_sections,
-    export_records_par_with_debug_lines, export_records_with_debug_lines,
-    export_records_par_with_slots, export_records_with_link_mode, export_records_with_sections,
-    export_records_with_slots, export_records_with_padding, export_records_par_with_padding,
+    export_records_par_vec, export_records_par_with_debug_lines, export_records_par_with_link_mode,
+    export_records_par_with_padding, export_records_par_with_sections,
+    export_records_par_with_slots, export_records_with_debug_lines, export_records_with_link_mode,
+    export_records_with_padding, export_records_with_sections, export_records_with_slots,
     materialize_record_bytes, materialize_sealed_record, raw_record_digest, read_macho_uuid,
-    read_producer, records_delta_inputs_digest, summarize_records_incremental, summarize_records_macho_delta,
+    read_producer, records_delta_inputs_digest, summarize_records_incremental,
+    summarize_records_macho_delta,
+};
+pub use flat_pic::{
+    ENTRY_STUB_LEN, FLAT_PIC_PAGE, FlatPicArch, FlatPicError, FlatPicExported, export_flat_pic,
 };
 pub use icf::{IcfStats, ParamMergeGroup};
+pub use inplace_patch::{
+    CodeSignatureLayout, InPlacePatchOps, PatchEdit, RelinkRequired, RelocSpan, SlotDirectory,
+    SlotRecord, SlotUpdate, plan_inplace_patch, plan_inplace_patch_par,
+    plan_records_par_incremental_patch, plan_records_par_incremental_patch_checked,
+};
+pub use input::{
+    CExport, DEFAULT_PRODUCER, Data, DataPlace, DataWord, ElfLinkMode, Entry, InitStatic, Panic,
+    Platform, Profile, RecordFunction, RecordsProgramIn, SectionStatic, Tier, TlsRuntime,
+};
 pub use layout::{
     DeltaPlan, FileStamp, FreeHole, GotSlot, IncrementalLayoutConfig, IncrementalPatchResult,
-    PatchBatch, PatchCommitState, PatchOutcome, PatchSkipReason, PatchSpan, PatchedSlot, PlacedSection,
-    SLOT_TABLE_MAGIC, SlotEntry, SlotMeta, SlotPadding, SlotTable, SlotTableCodecError, apply_patch_batch_to_slice,
-    compute_record_abi_hash, parse_link_section,
+    PatchBatch, PatchCommitState, PatchOutcome, PatchSkipReason, PatchSpan, PatchedSlot,
+    PlacedSection, SLOT_TABLE_MAGIC, SlotEntry, SlotMeta, SlotPadding, SlotTable,
+    SlotTableCodecError, apply_patch_batch_to_slice, compute_record_abi_hash, parse_link_section,
 };
 pub use par::{
     BulkIoBackend, BulkSliceWriter, ExportLinkTimes, ExportRunner, ImageSink, MemSliceSink,
     MemSliceWriter, SequentialExportRunner, SliceOutOfBounds, SliceOutputSink, VecImageSink,
     flush_patch_batch_to_writer,
 };
-pub use inplace_patch::{
-    CodeSignatureLayout, InPlacePatchOps, RelinkRequired, RelocSpan, SlotDirectory, SlotRecord,
-    SlotUpdate, plan_inplace_patch, plan_inplace_patch_par,
-    PatchEdit, plan_records_par_incremental_patch,
-    plan_records_par_incremental_patch_checked,
-};
-pub use input::{
-    CExport, DEFAULT_PRODUCER, Data, DataPlace, DataWord, ElfLinkMode, Entry, InitStatic, Panic,
-    Platform, Profile, RecordFunction, RecordsProgramIn, SectionStatic, Tier, TlsRuntime,
-};
 
-#[cfg(test)]
-mod tests;
 #[cfg(test)]
 mod dwarf_export_tests;
 #[cfg(test)]
 mod inplace_patch_tests;
 #[cfg(test)]
 mod optimized_tests;
+#[cfg(test)]
+mod tests;

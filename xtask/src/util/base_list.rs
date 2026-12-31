@@ -2,13 +2,15 @@
 //! listing means the list is absent. Failure to read a listed blob is fatal.
 use std::path::Path;
 
+use super::checkout::git;
 use crate::ratchet::BaseError;
 use crate::util::universal_newlines;
-use super::checkout::git;
 
 pub(crate) fn read(root: &Path, base: &str, list: &str) -> Result<Option<String>, BaseError> {
-    let failed = |what: &'static str| move |why: String| BaseError::Git { base: base.to_owned(), what, why };
-    let listed = git(root, &["ls-tree", "--name-only", base, "--", list]).map_err(failed("list its tree"))?;
+    let failed =
+        |what: &'static str| move |why: String| BaseError::Git { base: base.to_owned(), what, why };
+    let listed = git(root, &["ls-tree", "--name-only", base, "--", list])
+        .map_err(failed("list its tree"))?;
     if listed.is_empty() {
         return Ok(None);
     }

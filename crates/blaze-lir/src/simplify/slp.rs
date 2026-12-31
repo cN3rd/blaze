@@ -13,8 +13,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
-
 use super::{
     SimplifyError, at,
     dce::{
@@ -219,7 +217,6 @@ fn build_slp_tree(
     elem_bytes: i64,
     nodes: &mut GuardedVec<SlpNode>,
 ) -> Option<usize> {
-
     let mut frames: GuardedVec<SlpFrame> = scratch_vec(32);
     let mut results: GuardedVec<usize> = scratch_vec(32);
     frames.push(SlpFrame::Visit { vals: root_vals, depth: 0 });
@@ -355,10 +352,7 @@ struct SlpPlan {
 
 /// Packs contiguous straight-line 128-bit scalar store trees (`4x i32/f32` or `2x i64/f64`)
 /// into native 128-bit SIMD loads, vector ALU ops, and vector stores.
-pub fn slp_vectorize(
-    view: View<'_>,
-) -> Result<SlpOutput, SimplifyError> {
-
+pub fn slp_vectorize(view: View<'_>) -> Result<SlpOutput, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     // A saved address or packed word may predate a suspend. Rebuilding it
@@ -668,10 +662,7 @@ fn memchr_extent(view: &View<'_>, ptr: u32, preheader: Block) -> Option<u64> {
 
 /// Recognizes a scalar `memchr` byte-search loop (`while i < n { if ptr[i] == needle { found(i); } i += 1; }`)
 /// and prepends a SIMD scan of complete 64-byte chunks.
-pub fn vectorize_memchr_loops(
-    view: View<'_>,
-) -> Result<MemchrOutput, SimplifyError> {
-
+pub fn vectorize_memchr_loops(view: View<'_>) -> Result<MemchrOutput, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     // The memset proving initialization must refer to the same poll's
@@ -895,10 +886,7 @@ pub fn vectorize_memchr_loops(
             let base_ptr = at(&val_map, to_idx(plan.base_ptr));
             let needle = at(&val_map, to_idx(plan.needle));
             if iv_init == NONE || bound == NONE || base_ptr == NONE || needle == NONE {
-                return Ok(MemchrOutput {
-                    func: view.to_func_in(),
-                    stats: MemchrStats::default(),
-                });
+                return Ok(MemchrOutput { func: view.to_func_in(), stats: MemchrStats::default() });
             }
 
             let extent = push_iconst(&mut func, Ty::I64, plan.deref_bytes);
@@ -1014,11 +1002,7 @@ mod tests {
         verify,
     };
 
-    fn pack_binary<const N: usize>(
-        ty: Ty,
-        op: Op,
-        offsets: [i32; N],
-    ) -> SlpOutput {
+    fn pack_binary<const N: usize>(ty: Ty, op: Op, offsets: [i32; N]) -> SlpOutput {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -1066,10 +1050,7 @@ mod tests {
         b.begin(cancel);
         b.cancelled();
         let f = must_ok(b.finish_checked());
-        assert_eq!(
-            must_ok(slp_vectorize(f.view())).stats.trees_vectorized,
-            0
-        );
+        assert_eq!(must_ok(slp_vectorize(f.view())).stats.trees_vectorized, 0);
     }
 
     #[test]

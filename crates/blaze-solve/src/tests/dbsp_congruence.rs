@@ -1,18 +1,19 @@
 //! Revision simulation over the production incremental evaluator and an independent cold world.
 
-use core::fmt::{self, Debug, Write};
 use alloc::format;
+use core::fmt::{self, Debug, Write};
 use std::string::String;
 use std::vec::Vec;
 
-use std::vec::Vec as OwnVec;
 use alloc::vec as cap;
 use blaze_sim::{Broken, Config, Tape, check};
+use std::vec::Vec as OwnVec;
 
 use crate::canon::Canon;
 use crate::congruence::{CongruenceError, CongruencePlant, CongruenceTable};
 use crate::dbsp_impls::{
-    DbspPlant, DbspSolverState, GoalDepKey, ImplChange, ImplKey, ImplRow, SelfHeadKey, ZSet, ZSetError, bilinear_join,
+    DbspPlant, DbspSolverState, GoalDepKey, ImplChange, ImplKey, ImplRow, SelfHeadKey, ZSet,
+    ZSetError, bilinear_join,
 };
 use crate::eval::CanonicalTermId;
 use crate::facts::{Ask, ImplPolarity, Question, Read};
@@ -44,10 +45,16 @@ impl fmt::Display for Invariant {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Retraction { retired, incremental } => {
-                write!(out, "retracting {retired:?} left a stale candidate in the warmed solve: {incremental:?}")
+                write!(
+                    out,
+                    "retracting {retired:?} left a stale candidate in the warmed solve: {incremental:?}"
+                )
             }
             Self::UpwardCongruence { left, right } => {
-                write!(out, "projection did not propagate through Wrapper: {left:?} differs from {right:?}")
+                write!(
+                    out,
+                    "projection did not propagate through Wrapper: {left:?} differs from {right:?}"
+                )
             }
             Self::Other(message) => out.write_str(message),
         }
@@ -55,7 +62,6 @@ impl fmt::Display for Invariant {
 }
 
 type Broke = Broken<Invariant>;
-
 
 fn harness(what: impl Debug) -> Broke {
     Broke::Harness(format!("{what:?}"))
@@ -122,7 +128,8 @@ impl Revision {
             } else if slot >= PROJECT {
                 let i = slot - PROJECT;
                 let output = if changed { "u16" } else { "u8" };
-                writeln!(source, "impl @I{slot} Project for A{i} {{ type Out = {output}; }}").map_err(harness)?;
+                writeln!(source, "impl @I{slot} Project for A{i} {{ type Out = {output}; }}")
+                    .map_err(harness)?;
             } else {
                 let trait_ = slot / HEADS;
                 let index = slot % HEADS;
@@ -132,15 +139,35 @@ impl Revision {
                     Shape::Uint(_) => ("", String::from("u8")),
                     Shape::Float(_) => ("", String::from("f32")),
                     Shape::Adt(_) => ("", format!("A{index}")),
-                    Shape::Pat | Shape::Bool | Shape::Char | Shape::Int(_) | Shape::Str | Shape::Never
-                    | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_) | Shape::Ref(_) | Shape::OutRef
-                    | Shape::Ptr(_) | Shape::Array | Shape::Slice | Shape::Foreign(_) | Shape::FnDef(_)
-                    | Shape::FnPtr(_) | Shape::Closure(_) | Shape::Coroutine(_) | Shape::Dynamic(_)
-                    | Shape::AnyInt | Shape::AnyFloat => {
-                        return Err(Broke::Harness(format!("unexpected fixture shape for index {index}")));
+                    Shape::Pat
+                    | Shape::Bool
+                    | Shape::Char
+                    | Shape::Int(_)
+                    | Shape::Str
+                    | Shape::Never
+                    | Shape::Tuple(_)
+                    | Shape::Record(..)
+                    | Shape::Union(_)
+                    | Shape::Ref(_)
+                    | Shape::OutRef
+                    | Shape::Ptr(_)
+                    | Shape::Array
+                    | Shape::Slice
+                    | Shape::Foreign(_)
+                    | Shape::FnDef(_)
+                    | Shape::FnPtr(_)
+                    | Shape::Closure(_)
+                    | Shape::Coroutine(_)
+                    | Shape::Dynamic(_)
+                    | Shape::AnyInt
+                    | Shape::AnyFloat => {
+                        return Err(Broke::Harness(format!(
+                            "unexpected fixture shape for index {index}"
+                        )));
                     }
                 };
-                writeln!(source, "impl @I{slot} {generics}{polarity}T{trait_} for {head}").map_err(harness)?;
+                writeln!(source, "impl @I{slot} {generics}{polarity}T{trait_} for {head}")
+                    .map_err(harness)?;
             }
         }
         let parsed = parse_file(&source).map_err(harness)?;
@@ -150,7 +177,6 @@ impl Revision {
 }
 
 fn change(world: &World, slot: usize, weight: i32) -> Result<ImplChange, Broke> {
-
     let def = def_of("impl", &format!("I{slot}"));
     let header = Ask::new(world).impl_header(&mut OwnVec::new(), def).map_err(harness)?;
     let shape = if slot == CONSUMER {
@@ -169,13 +195,20 @@ fn change(world: &World, slot: usize, weight: i32) -> Result<ImplChange, Broke> 
 }
 
 fn initial_delta(revision: &Revision, world: &World) -> Result<Vec<ImplChange>, Broke> {
-    revision.slots.iter().enumerate().filter(|(_, row)| row.is_some()).map(|(i, _)| change(world, i, 1)).collect()
+    revision
+        .slots
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.is_some())
+        .map(|(i, _)| change(world, i, 1))
+        .collect()
 }
 
 fn buckets(state: &DbspSolverState, cold: &World, step: usize) -> Result<(), Broke> {
-
     let mut reads = OwnVec::new();
-    for tr in (0..TRAITS).map(trait_id).chain([def_of("trait", "Project"), def_of("trait", "Consumer")]) {
+    for tr in
+        (0..TRAITS).map(trait_id).chain([def_of("trait", "Project"), def_of("trait", "Consumer")])
+    {
         let more = [Shape::AnyInt, Shape::AnyFloat, Shape::Adt(def_of("adt", "Wrapper"))];
         for head in (0..HEADS).map(shape).chain(more) {
             let want = Ask::new(cold).impls(&mut reads, tr, head).map_err(harness)?;
@@ -242,11 +275,29 @@ fn self_ty(tys: &mut TestTys, index: usize) -> Result<Ty, Broke> {
         Shape::Adt(def) => TyKind::Adt(def, List::EMPTY),
         Shape::Uint(ty) => TyKind::Uint(ty),
         Shape::Float(ty) => TyKind::Float(ty),
-        Shape::Pat | Shape::Bool | Shape::Char | Shape::Int(_) | Shape::Str | Shape::Never
-        | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_) | Shape::Ref(_) | Shape::OutRef
-        | Shape::Ptr(_) | Shape::Array | Shape::Slice | Shape::Foreign(_) | Shape::FnDef(_)
-        | Shape::FnPtr(_) | Shape::Closure(_) | Shape::Coroutine(_) | Shape::Dynamic(_)
-        | Shape::AnyInt | Shape::AnyFloat | Shape::Blanket => {
+        Shape::Pat
+        | Shape::Bool
+        | Shape::Char
+        | Shape::Int(_)
+        | Shape::Str
+        | Shape::Never
+        | Shape::Tuple(_)
+        | Shape::Record(..)
+        | Shape::Union(_)
+        | Shape::Ref(_)
+        | Shape::OutRef
+        | Shape::Ptr(_)
+        | Shape::Array
+        | Shape::Slice
+        | Shape::Foreign(_)
+        | Shape::FnDef(_)
+        | Shape::FnPtr(_)
+        | Shape::Closure(_)
+        | Shape::Coroutine(_)
+        | Shape::Dynamic(_)
+        | Shape::AnyInt
+        | Shape::AnyFloat
+        | Shape::Blanket => {
             return Err(Broke::Harness(format!("no ground self type for index {index}")));
         }
     };
@@ -261,7 +312,8 @@ fn trait_goal(tys: &mut TestTys, trait_: Def, ty: Ty) -> Result<Goal, Broke> {
 fn alias(tys: &mut TestTys, index: usize) -> Result<Ty, Broke> {
     let ty = self_ty(tys, index)?;
     let args = tys.mk_list(&[ty]).map_err(harness)?;
-    tys.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, def_of("assoc", "Project::Out"), args)).map_err(harness)
+    tys.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, def_of("assoc", "Project::Out"), args))
+        .map_err(harness)
 }
 
 fn wrapper(tys: &mut TestTys, term: Ty) -> Result<Ty, Broke> {
@@ -295,7 +347,6 @@ fn all_goals(tys: &mut TestTys) -> Result<Vec<Goal>, Broke> {
 }
 
 fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Broke> {
-
     {
         let mut previous = ZSet::new();
         let mut current = ZSet::new();
@@ -322,11 +373,11 @@ fn zset_round_trip(before: &[ImplChange], edits: &[ImplChange]) -> Result<(), Br
 #[test]
 fn weighted_join_delta_equals_difference_of_cold_joins() {
     check(Config::cases(32), |t: &Tape| {
-
         let int = Shape::Uint(UintTy::U8);
         let float = Shape::Float(FloatTy::F32);
         let impls = [(Def(1), Shape::Blanket), (Def(1), int), (Def(1), float), (Def(2), int)];
-        let goals = [(Def(1), int), (Def(1), Shape::AnyInt), (Def(1), Shape::AnyFloat), (Def(2), int)];
+        let goals =
+            [(Def(1), int), (Def(1), Shape::AnyInt), (Def(1), Shape::AnyFloat), (Def(2), int)];
         let matches = [
             [true, true, true, false],
             [true, true, false, false],
@@ -346,7 +397,7 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
                 shape,
                 polarity: ImplPolarity::Positive,
                 header_digest: 0,
-                    fingerprint: [0; WIDTH],
+                fingerprint: [0; WIDTH],
             },
         });
         let bk = core::array::from_fn::<_, 4, _>(|i| GoalDepKey {
@@ -374,7 +425,9 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
                     let new = if matches[i][j] { (old_a + da) * (old_b + db) } else { 0 };
                     let want = new - old;
                     let got = delta.weight(&(ik[i], bk[j]));
-                    oracle(got == want, || format!("weighted join delta ({i}, {j}) was {got}, expected {want}"))?;
+                    oracle(got == want, || {
+                        format!("weighted join delta ({i}, {j}) was {got}, expected {want}")
+                    })?;
                     support += usize::from(want != 0);
                 }
             }
@@ -388,7 +441,6 @@ fn weighted_join_delta_equals_difference_of_cold_joins() {
 /// The refinement: integrating each signed edit has the same candidate columns and solver
 /// answers as compiling the active declarations into a fresh World.
 fn parity(tape: &Tape, plant: DbspPlant) -> Result<(), Broke> {
-
     let mut state = DbspSolverState::new();
     let mut revision = Revision::initial();
     let mut world = revision.world()?;
@@ -403,9 +455,13 @@ fn parity(tape: &Tape, plant: DbspPlant) -> Result<(), Broke> {
         for (i, (&a, &b)) in fast_goals.iter().zip(&cold_goals).enumerate() {
             let have = fast.incremental(&mut state, &world, a)?;
             let want = cold.cold(&world, b)?;
-            oracle(have == want, || format!("step {step}, goal {i}: incremental {have:?}, cold {want:?}"))?;
+            oracle(have == want, || {
+                format!("step {step}, goal {i}: incremental {have:?}, cold {want:?}")
+            })?;
             if step == 0 && i == 0 {
-                oracle(have == Answer::Yes, || "the original impl did not warm a positive answer".into())?;
+                oracle(have == Answer::Yes, || {
+                    "the original impl did not warm a positive answer".into()
+                })?;
             }
         }
         if step == STEPS {
@@ -439,23 +495,31 @@ fn parity(tape: &Tape, plant: DbspPlant) -> Result<(), Broke> {
             let ty = self_ty(&mut cold_body.tys, 0)?;
             let goal = trait_goal(&mut cold_body.tys, trait_id(0), ty)?;
             let cold = cold_body.cold(&world, goal)?;
-            oracle(cold == Answer::No, || format!("the cold answer after removing the sole impl was {cold:?}"))?;
+            oracle(cold == Answer::No, || {
+                format!("the cold answer after removing the sole impl was {cold:?}")
+            })?;
             let retired = edits[0].row.impl_def;
             let incremental = fast.evaluate(&mut state, &world, fast_goals[0]);
             // Replay can catch the stale candidate by asking for its retired header.
-            if incremental == Ok(Answer::Yes) || incremental == Err(Stop::Need(Question::ImplHeader(retired))) {
+            if incremental == Ok(Answer::Yes)
+                || incremental == Err(Stop::Need(Question::ImplHeader(retired)))
+            {
                 return Err(Broke::Oracle(Invariant::Retraction { retired, incremental }));
             }
             let incremental = incremental.map_err(harness)?;
             oracle(incremental == cold, || {
-                format!("after retracting the sole impl: incremental {incremental:?}, cold {cold:?}")
+                format!(
+                    "after retracting the sole impl: incremental {incremental:?}, cold {cold:?}"
+                )
             })?;
         }
         for edit in &edits {
             let weight = state.index().impl_weight(edit.trait_id, edit.head, &edit.row);
             let want = i32::from(edit.weight > 0);
             oracle(weight == want, || {
-                format!("incremental impl weight differs from cold after edit {step}: {edit:?} has {weight}, want {want}")
+                format!(
+                    "incremental impl weight differs from cold after edit {step}: {edit:?} has {weight}, want {want}"
+                )
             })?;
         }
     }
@@ -469,7 +533,6 @@ fn dbsp_revisions_match_cold() {
 
 #[test]
 fn concrete_edit_only_invalidates_its_shape_and_trait() -> Result<(), Broke> {
-
     let mut revision = Revision::initial();
     let world = revision.world()?;
     let mut state = DbspSolverState::new();
@@ -490,7 +553,8 @@ fn concrete_edit_only_invalidates_its_shape_and_trait() -> Result<(), Broke> {
     drop(affected);
     let new = state.stats();
     oracle(
-        count == 1 && new.invalidated_goals == old.invalidated_goals + 1
+        count == 1
+            && new.invalidated_goals == old.invalidated_goals + 1
             && new.delta_impls_applied == old.delta_impls_applied + crate::len64(edits.len()),
         || format!("a concrete header edit invalidated {count} goals, counters {old:?} -> {new:?}"),
     )?;
@@ -498,7 +562,9 @@ fn concrete_edit_only_invalidates_its_shape_and_trait() -> Result<(), Broke> {
     let congruence_hits = body.solver.dbsp_stats().congruence_hits;
     for (&goal, &answer) in goals[1..].iter().zip(&answers[1..]) {
         let got = body.incremental(&mut state, &changed, goal)?;
-        oracle(got == answer, || format!("a disjoint goal changed from {answer:?} to {got:?}: {goal:?}"))?;
+        oracle(got == answer, || {
+            format!("a disjoint goal changed from {answer:?} to {got:?}: {goal:?}")
+        })?;
     }
     let after = body.solver.stats();
     oracle(
@@ -508,12 +574,13 @@ fn concrete_edit_only_invalidates_its_shape_and_trait() -> Result<(), Broke> {
         || format!("disjoint goals did not reuse their exact cache keys: {before:?} -> {after:?}"),
     )?;
     let got = body.incremental(&mut state, &changed, goals[0])?;
-    oracle(answers[0] == Answer::Yes && got == Answer::No, || format!("edited goal answered {got:?}"))
+    oracle(answers[0] == Answer::Yes && got == Answer::No, || {
+        format!("edited goal answered {got:?}")
+    })
 }
 
 #[test]
 fn stale_non_impl_read_is_replaced_in_the_shared_cache() -> Result<(), Broke> {
-
     let mut revision = Revision::initial();
     let mut state = DbspSolverState::new();
     let mut body = Body::new();
@@ -532,33 +599,38 @@ fn stale_non_impl_read_is_replaced_in_the_shared_cache() -> Result<(), Broke> {
     let solved = body.incremental(&mut state, &revised, goal)?;
     let recomputed = body.solver.stats();
     oracle(
-        solved == expected && recomputed.frames > before.frames && recomputed.shared_hits == before.shared_hits,
+        solved == expected
+            && recomputed.frames > before.frames
+            && recomputed.shared_hits == before.shared_hits,
         || format!("the stale exact key reused its old reads: {before:?} -> {recomputed:?}"),
     )?;
     let hit = body.incremental(&mut state, &revised, goal)?;
     let after = body.solver.stats();
     oracle(
-        hit == expected && after.frames == recomputed.frames && after.shared_hits == recomputed.shared_hits + 1,
+        hit == expected
+            && after.frames == recomputed.frames
+            && after.shared_hits == recomputed.shared_hits + 1,
         || format!("the fresh result did not replace the stale entry: {recomputed:?} -> {after:?}"),
     )
 }
 
 #[test]
 fn impl_delta_reports_first_conflict_in_input_order() -> Result<(), Broke> {
-
     let mut state = DbspSolverState::new();
-    let mut edits: Vec<_> = (0..32u128).map(|id| ImplChange {
-        trait_id: Def(100),
-        head: SelfHeadKey(Shape::Bool),
-        row: ImplRow {
-            impl_def: Def(id),
-            shape: Shape::Bool,
-            polarity: ImplPolarity::Positive,
-            header_digest: 0,
-            fingerprint: [0; WIDTH],
-        },
-        weight: 1,
-    }).collect();
+    let mut edits: Vec<_> = (0..32u128)
+        .map(|id| ImplChange {
+            trait_id: Def(100),
+            head: SelfHeadKey(Shape::Bool),
+            row: ImplRow {
+                impl_def: Def(id),
+                shape: Shape::Bool,
+                polarity: ImplPolarity::Positive,
+                header_digest: 0,
+                fingerprint: [0; WIDTH],
+            },
+            weight: 1,
+        })
+        .collect();
     drop(state.apply_impl_delta(&edits).map_err(harness)?);
     let before = state.stats();
     for edit in &mut edits {
@@ -570,7 +642,9 @@ fn impl_delta_reports_first_conflict_in_input_order() -> Result<(), Broke> {
             Err(err) => assert_eq!(err, ZSetError::ConflictingImplRows { impl_def: expected }),
             Ok(invalidated) => {
                 drop(invalidated);
-                return Err(Broke::Oracle(Invariant::Other("accepted conflicting impl rows".into())));
+                return Err(Broke::Oracle(Invariant::Other(
+                    "accepted conflicting impl rows".into(),
+                )));
             }
         }
         assert_eq!(state.stats(), before);
@@ -581,7 +655,6 @@ fn impl_delta_reports_first_conflict_in_input_order() -> Result<(), Broke> {
 
 #[test]
 fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
-
     let mut state = DbspSolverState::new();
     let trait_id = Def(1);
     let shape = Shape::Uint(UintTy::U8);
@@ -599,19 +672,22 @@ fn bucket_digest_identifies_candidate_rows() -> Result<(), Broke> {
     let canceled = state.apply_impl_delta(&[insert, retract]).map_err(harness)?;
     let empty_delta = canceled.is_empty();
     drop(canceled);
-    oracle(empty_delta && state.stats() == stats, || "a zero-weight batch changed the revision".into())?;
+    oracle(empty_delta && state.stats() == stats, || {
+        "a zero-weight batch changed the revision".into()
+    })?;
     drop(state.apply_impl_delta(&[insert]).map_err(harness)?);
     let original = state.index().bucket_impls(trait_id, shape).digest;
     let replacement = ImplChange { row: ImplRow { impl_def: Def(3), ..row }, ..insert };
     drop(state.apply_impl_delta(&[retract, replacement]).map_err(harness)?);
     let changed = state.index().bucket_impls(trait_id, shape);
     oracle(changed.impls == &[Def(3)] && original != empty && changed.digest != original, || {
-        format!("bucket digest did not distinguish the empty bucket or changed candidate: {changed:?}")
+        format!(
+            "bucket digest did not distinguish the empty bucket or changed candidate: {changed:?}"
+        )
     })
 }
 
 fn term_words(tys: &TestTys, ty: Ty) -> Result<cap::Vec<u32>, Broke> {
-
     let mut words = cap::Vec::new();
     ({ Canon::new().term_into(tys, &mut words, ty) }).map_err(harness)?;
     Ok(words)
@@ -619,7 +695,6 @@ fn term_words(tys: &TestTys, ty: Ty) -> Result<cap::Vec<u32>, Broke> {
 
 #[test]
 fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
-
     let mut tys = TestTys::new();
     let alias = alias(&mut tys, 0)?;
     let value = tys.mk(TyKind::Uint(UintTy::U8)).map_err(harness)?;
@@ -653,24 +728,34 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
         let right_hit = table.intern_canon_term(&right_words).map_err(harness)?;
         oracle(
             !table.equiv(alias, value) && left_hit == (left, true) && right_hit == (right, true),
-            || format!("rollback changed prior classes or hash-cons entries: {left_hit:?}, {right_hit:?}"),
+            || {
+                format!(
+                    "rollback changed prior classes or hash-cons entries: {left_hit:?}, {right_hit:?}"
+                )
+            },
         )?;
         table.merge(alias, value).map_err(harness)?;
-        oracle(
-            table.class_id(left) == merged && table.class_id(right) == merged,
-            || "rollback changed the representative or removed parent links needed by remerge".into(),
-        )?;
+        oracle(table.class_id(left) == merged && table.class_id(right) == merged, || {
+            "rollback changed the representative or removed parent links needed by remerge".into()
+        })?;
         let before_parse = table.checkpoint();
         let result = table.intern_canon_term(&broken);
         oracle(
-            matches!(result, Err(CongruenceError::Malformed { .. })) && table.checkpoint() == before_parse,
+            matches!(result, Err(CongruenceError::Malformed { .. }))
+                && table.checkpoint() == before_parse,
             || format!("malformed term left a partial update: {result:?}"),
         )?;
         let (_, leaf_hit) = table.intern_canon_term(&new_leaf_words).map_err(harness)?;
         let (_, parent_hit) = table.intern_canon_term(&new_parent_words).map_err(harness)?;
         oracle(
-            !leaf_hit && !parent_hit && table.class_id(left) == merged && table.class_id(right) == merged,
-            || "malformed term leaked hash-cons entries or changed previously merged classes".into(),
+            !leaf_hit
+                && !parent_hit
+                && table.class_id(left) == merged
+                && table.class_id(right) == merged,
+            || {
+                "malformed term leaked hash-cons entries or changed previously merged classes"
+                    .into()
+            },
         )
     }
 }
@@ -678,7 +763,6 @@ fn congruence_rollback_restores_existing_parent_classes() -> Result<(), Broke> {
 /// The invariant: a solved ground projection equates already-interned outer types. A goal
 /// reused through that equality stays valid only while both the answer and the proof replay.
 fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
-
     let index = tape.index(ADTS, "projected self type");
     let slot = PROJECT + index;
     let unrelated = (index + 1) % ADTS;
@@ -695,10 +779,9 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
     let unrelated_alias = alias(&mut body.tys, unrelated)?;
     let unrelated_value = body.tys.mk(TyKind::Uint(UintTy::U16)).map_err(harness)?;
     let unrelated_proof = goal(Pred::Projection { alias: unrelated_alias, term: unrelated_value });
-    oracle(
-        body.incremental(&mut state, &world, unrelated_proof)? == Answer::Yes,
-        || "the unrelated Project impl did not prove its output".into(),
-    )?;
+    oracle(body.incremental(&mut state, &world, unrelated_proof)? == Answer::Yes, || {
+        "the unrelated Project impl did not prove its output".into()
+    })?;
     let alias = alias(&mut body.tys, index)?;
     let value = body.tys.mk(TyKind::Uint(UintTy::U8)).map_err(harness)?;
     let via_alias = wrapper(&mut body.tys, alias)?;
@@ -728,7 +811,9 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
     let used = Question::Impls(project, Shape::Adt(adt_id(index)));
     let unused = Question::Impls(project, Shape::Adt(adt_id(unrelated)));
     oracle(
-        answer == Answer::Yes && after.frames == before.frames && after.shared_hits == before.shared_hits + 1
+        answer == Answer::Yes
+            && after.frames == before.frames
+            && after.shared_hits == before.shared_hits + 1
             && body.solver.dbsp_stats().congruence_hits > hits
             && body.reads.iter().any(|r| r.question == used)
             && !body.reads.iter().any(|r| r.question == unused),
@@ -744,11 +829,13 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
     oracle(count >= 2, || format!("only {count} goals lost the old projection proof"))?;
     let frames = body.solver.stats().frames;
     let got = body.incremental(&mut state, &changed, alias_goal)?;
-    let next = body.solver.canonical_term_id(&term_words(&body.tys, via_alias)?).map_err(harness)?;
+    let next =
+        body.solver.canonical_term_id(&term_words(&body.tys, via_alias)?).map_err(harness)?;
     oracle(next != a, || "the edited revision reused an old canonical handle".into())?;
     let have = body.incremental(&mut state, &changed, prove)?;
     let updated = body.tys.mk(TyKind::Uint(UintTy::U16)).map_err(harness)?;
-    let updated = body.incremental(&mut state, &changed, goal(Pred::Projection { alias, term: updated }))?;
+    let updated =
+        body.incremental(&mut state, &changed, goal(Pred::Projection { alias, term: updated }))?;
     let mut cold = Body::new();
     let cold_alias = consumer_projection(&mut cold.tys, index, consumer)?;
     let want = cold.cold(&changed, cold_alias)?;
@@ -759,7 +846,9 @@ fn projection(tape: &Tape, plant: CongruencePlant) -> Result<(), Broke> {
             && updated == Answer::Yes
             && body.solver.stats().frames > frames,
         || {
-            format!("stale projection after replacement: alias {got:?} (cold {want:?}), proofs {have:?} -> {updated:?}")
+            format!(
+                "stale projection after replacement: alias {got:?} (cold {want:?}), proofs {have:?} -> {updated:?}"
+            )
         },
     )
 }

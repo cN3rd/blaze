@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 use super::check_body;
 use crate::body::Expr;
 use crate::diag::{DiagCode, Node};
-use crate::fixture::{show, Bb, Fx};
+use crate::fixture::{Bb, Fx, show};
 use crate::ids::{ExprId, LangItem, Name};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
@@ -59,7 +59,10 @@ fn case(field: &str) -> (Vec<Finding>, ExprId, alloc::string::String) {
 #[test]
 fn a_private_field_read_is_e0616() {
     let (diags, e, shown) = case("b");
-    assert_eq!(diags, std::vec![(DiagCode::PrivateField, Some(Node::Expr(e)), Some(Name::of("b")))]);
+    assert_eq!(
+        diags,
+        std::vec![(DiagCode::PrivateField, Some(Node::Expr(e)), Some(Name::of("b")))]
+    );
     assert_eq!(shown, "u16");
 }
 
@@ -96,7 +99,11 @@ fn private_fields_are_used_by_literals_and_updates_even_when_omitted() {
         let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
         let hidden = Name::of("hidden");
         assert!(c.reads.holds(&Question::MemberVisible(key, hidden)));
-        assert!(c.diags.iter().any(|d| d.code == DiagCode::PrivateField && d.name == Some(hidden)), "{:?}", c.diags);
+        assert!(
+            c.diags.iter().any(|d| d.code == DiagCode::PrivateField && d.name == Some(hidden)),
+            "{:?}",
+            c.diags
+        );
         assert_eq!(c.diags.iter().any(|d| d.code == DiagCode::MissingFields), !written && !update);
     }
 }
@@ -113,7 +120,10 @@ fn invalid_variant_ranges_cannot_look_like_empty_constructors() {
     assert_eq!(adt.checked_fields(&variant).expect("one field").len(), 1);
     for start in [1, u32::MAX] {
         variant.fields.start = start;
-        assert!(matches!(adt.checked_fields(&variant), Err(crate::CheckError::Malformed(crate::error::Malformed::List { .. }))));
+        assert!(matches!(
+            adt.checked_fields(&variant),
+            Err(crate::CheckError::Malformed(crate::error::Malformed::List { .. }))
+        ));
     }
 }
 
@@ -131,7 +141,11 @@ fn duplicate_initializers_do_not_disappear_in_the_field_set() {
     let fields = [("x", b.int(None)), ("x", b.int(None))];
     let root = b.struct_lit(&["S"], &fields, None);
     let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
-    assert!(c.diags.iter().any(|d| d.code == DiagCode::NoSuchFieldInit && d.name == Some(Name::of("x"))));
+    assert!(
+        c.diags
+            .iter()
+            .any(|d| d.code == DiagCode::NoSuchFieldInit && d.name == Some(Name::of("x")))
+    );
 }
 
 #[test]
@@ -188,7 +202,11 @@ fn tuple_constructors_are_checked_when_the_path_is_taken() {
         let root = b.call(ctor, &[arg]);
         let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
         let code = if private { DiagCode::PrivateField } else { DiagCode::MissingFields };
-        assert!(c.diags.iter().any(|d| d.code == code && d.node == Some(Node::Expr(ctor))), "{:?}", c.diags);
+        assert!(
+            c.diags.iter().any(|d| d.code == code && d.node == Some(Node::Expr(ctor))),
+            "{:?}",
+            c.diags
+        );
     }
 }
 
@@ -206,7 +224,11 @@ fn stale_unit_path_cannot_skip_tuple_initialization() {
     let mut b = Bb::new();
     let root = b.path(&["T"]);
     let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
-    assert!(c.diags.iter().any(|d| d.code == DiagCode::UnresolvedPath && d.node == Some(Node::Expr(root))));
+    assert!(
+        c.diags
+            .iter()
+            .any(|d| d.code == DiagCode::UnresolvedPath && d.node == Some(Node::Expr(root)))
+    );
 }
 
 #[test]
@@ -218,7 +240,8 @@ fn non_exhaustive_construction_depends_on_variant_and_crate() {
             fx.lang(LangItem::Sized, sized);
             let byte = fx.u8();
             let (key, target) = if is_enum {
-                let (key, variants) = fx.enum_full("E", 0, &[("V", CtorKind::Braces, &[("a", byte)])]);
+                let (key, variants) =
+                    fx.enum_full("E", 0, &[("V", CtorKind::Braces, &[("a", byte)])]);
                 (key, if marked_variant { variants[0] } else { key })
             } else {
                 let key = fx.strukt("S", 0, &[("a", byte)]);
@@ -254,7 +277,11 @@ fn non_exhaustive_construction_depends_on_variant_and_crate() {
 /// `inherent_value` must skip inaccessible private inherent items instead of reporting E0034
 /// `AmbiguousMethod`, report E0624 `PrivateMethod` when only private impls match, and keep
 /// E0034 when two visible impls match.
-fn inherent_path_case(hide_u8: bool, hide_u16: bool, hide_u32: bool) -> (Vec<Finding>, alloc::string::String) {
+fn inherent_path_case(
+    hide_u8: bool,
+    hide_u16: bool,
+    hide_u32: bool,
+) -> (Vec<Finding>, alloc::string::String) {
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Vec::new(), &[]);
     fx.lang(LangItem::Sized, sized);
@@ -302,7 +329,10 @@ fn inherent_path_skips_private_sibling_impls() {
 fn inherent_path_only_private_impls_is_e0624() {
     let (diags, _) = inherent_path_case(true, true, true);
     assert!(
-        diags.iter().any(|(code, _, name)| *code == DiagCode::PrivateMethod && *name == Some(Name::of("new"))),
+        diags
+            .iter()
+            .any(|(code, _, name)| *code == DiagCode::PrivateMethod
+                && *name == Some(Name::of("new"))),
         "expected PrivateMethod (E0624) when all matching inherent impls are private, got {diags:?}"
     );
 }
@@ -311,7 +341,10 @@ fn inherent_path_only_private_impls_is_e0624() {
 fn inherent_path_two_visible_impls_is_still_e0034() {
     let (diags, _) = inherent_path_case(false, true, false);
     assert!(
-        diags.iter().any(|(code, _, name)| *code == DiagCode::AmbiguousMethod && *name == Some(Name::of("new"))),
+        diags
+            .iter()
+            .any(|(code, _, name)| *code == DiagCode::AmbiguousMethod
+                && *name == Some(Name::of("new"))),
         "expected AmbiguousMethod (E0034) when two visible inherent impls match, got {diags:?}"
     );
 }

@@ -161,13 +161,7 @@ fn match_for_len_loop<'u>(view: &View<'u, '_>, for_at: usize) -> Option<LoopMatc
         return None;
     }
 
-    Some(LoopMatch {
-        idx_name,
-        header_end: body_open - 1,
-        body_open,
-        body_close,
-        is_while: false,
-    })
+    Some(LoopMatch { idx_name, header_end: body_open - 1, body_open, body_close, is_while: false })
 }
 
 /// Matches `while <idx> < <bound> { ... }` or `while <idx> < <bound1> && <idx> < <bound2> { ... }`.
@@ -233,13 +227,7 @@ fn match_while_len_loop<'u>(view: &View<'u, '_>, while_at: usize) -> Option<Loop
         return None;
     }
 
-    Some(LoopMatch {
-        idx_name,
-        header_end: cond_end,
-        body_open,
-        body_close,
-        is_while: true,
-    })
+    Some(LoopMatch { idx_name, header_end: cond_end, body_open, body_close, is_while: true })
 }
 
 #[inline]
@@ -345,7 +333,9 @@ fn ends_with_dot_len(view: &View<'_, '_>, start: usize, end: usize) -> bool {
             group = group.saturating_add(1);
         } else if view.punct(j, b')') || view.punct(j, b']') {
             group = group.saturating_sub(1);
-        } else if group == 0 && (view.pair(j, b'.', b'.') || view.pair(j, b'|', b'>') || view.punct(j, b';')) {
+        } else if group == 0
+            && (view.pair(j, b'.', b'.') || view.pair(j, b'|', b'>') || view.punct(j, b';'))
+        {
             return false;
         }
         j += 1;
@@ -446,7 +436,8 @@ fn analyze_body(view: &View<'_, '_>, m: &LoopMatch<'_>) -> Option<u8> {
             k = end + 1;
             continue;
         }
-        if view.is_ident(k, "for") && view.is_ident(k + 1, m.idx_name) && view.is_ident(k + 2, "in") {
+        if view.is_ident(k, "for") && view.is_ident(k + 1, m.idx_name) && view.is_ident(k + 2, "in")
+        {
             // The nested loop binds a different index, even if it has the
             // same spelling. Do not attribute its reads to the outer loop.
             return None;
@@ -710,19 +701,27 @@ fn is_neighbor_idx(view: &View<'_, '_>, start: usize, close: usize, idx_name: &s
     if close != start + 3 {
         return false;
     }
-    let plus_one =
-        view.is_ident(start, idx_name) && view.punct(start + 1, b'+') && is_one_int(view, start + 2);
-    let one_plus =
-        is_one_int(view, start) && view.punct(start + 1, b'+') && view.is_ident(start + 2, idx_name);
-    let minus_one =
-        view.is_ident(start, idx_name) && view.punct(start + 1, b'-') && is_one_int(view, start + 2);
+    let plus_one = view.is_ident(start, idx_name)
+        && view.punct(start + 1, b'+')
+        && is_one_int(view, start + 2);
+    let one_plus = is_one_int(view, start)
+        && view.punct(start + 1, b'+')
+        && view.is_ident(start + 2, idx_name);
+    let minus_one = view.is_ident(start, idx_name)
+        && view.punct(start + 1, b'-')
+        && is_one_int(view, start + 2);
     plus_one || one_plus || minus_one
 }
 
 /// True if `idx_name` appears inside `[start..close]` outside nested `[...]` brackets
 /// (so `buf[i * 2]`, `buf[i + k]`, `buf[i..]` return `true`, while `b[a[i]]` returns `false`
 /// for the outer bracket so `a[i]` can still be inspected).
-fn top_level_mentions_ident(view: &View<'_, '_>, start: usize, close: usize, idx_name: &str) -> bool {
+fn top_level_mentions_ident(
+    view: &View<'_, '_>,
+    start: usize,
+    close: usize,
+    idx_name: &str,
+) -> bool {
     let mut j = start;
     // Bounded: advances `j` strictly forward up to `close`.
     while j < close {
@@ -768,14 +767,21 @@ mod tests {
     #[test]
     fn match_arms_and_capability_groups_are_not_loop_bodies() {
         assert_eq!(
-            found(R, "fn f() { for i in 0..x.match { Some(s) => s, None => xs }.len() { emit(xs[i]); } }", FILE),
+            found(
+                R,
+                "fn f() { for i in 0..x.match { Some(s) => s, None => xs }.len() { emit(xs[i]); } }",
+                FILE
+            ),
             [("indexed-slice-loop", "for i in 0..x.match { Some(s) => s, None => xs }.len()")]
         );
-        none(R, &[
-            "fn f() { for i in 0..xs.len() { fn g() using { alloc: Alloc<'_> } { emit(xs[i]); } } }",
-            "fn f() { for i in 0..xs.len() { for i in range { emit(xs[i]); } } }",
-            "fn f() { comptime { while i < xs.len() { emit(xs[i]); i += 1; } } }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() { for i in 0..xs.len() { fn g() using { alloc: Alloc<'_> } { emit(xs[i]); } } }",
+                "fn f() { for i in 0..xs.len() { for i in range { emit(xs[i]); } } }",
+                "fn f() { comptime { while i < xs.len() { emit(xs[i]); i += 1; } } }",
+            ],
+        );
     }
 
     #[test]
@@ -823,11 +829,8 @@ mod tests {
         );
         // Index also used as a value -> suggests `.iter().enumerate()`.
         assert!(
-            found(
-                R,
-                "fn f(xs: &[u32]) { for i in 0..xs.len() { record(i, xs[i]); } }",
-                FILE
-            ) == [("indexed-slice-enumerate", "for i in 0..xs.len()")]
+            found(R, "fn f(xs: &[u32]) { for i in 0..xs.len() { record(i, xs[i]); } }", FILE)
+                == [("indexed-slice-enumerate", "for i in 0..xs.len()")]
         );
     }
 
@@ -876,9 +879,7 @@ mod tests {
             (win_src, [".windows(2)", "bounds checks"].as_slice()),
         ] {
             let mut out = Findings::new();
-            assert!(
-                lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok()
-            );
+            assert!(lint(&only, &Unit { text: src, holes: &[], scope: FILE }, &mut out).is_ok());
             assert_eq!(out.list.len(), 1, "expected 1 finding for {src}");
             let msg = message(&only, src, &out, &out.list[0]);
             for needle in needles {

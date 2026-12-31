@@ -301,9 +301,14 @@ impl Launch {
     /// What `slot`'s word names once every write the core handed out is done.
     pub fn target(&self, slot: Slot) -> Result<Target, Error> {
         match self.slots.get(crate::index(slot.0)) {
-            Some(Some(body)) => self.bodies.get(crate::index(*body))
-                .map(|placed| Target::Body(placed.range))
-                .ok_or(Error::Config { what: "slot points outside body table", value: u64::from(*body) }),
+            Some(Some(body)) => {
+                self.bodies.get(crate::index(*body)).map(|placed| Target::Body(placed.range)).ok_or(
+                    Error::Config {
+                        what: "slot points outside body table",
+                        value: u64::from(*body),
+                    },
+                )
+            }
             Some(None) => Ok(Target::Stub),
             None => Err(Error::NoSlot { slot, declared: self.declared() }),
         }
@@ -341,11 +346,14 @@ impl Launch {
     /// edit declared stays a stub nothing calls.
     pub fn declare<O: Items<Write>>(&mut self, count: u32, out: &mut O) -> Result<Slot, Error> {
         let declared = self.declared();
-        let end = declared.checked_add(count)
+        let end = declared
+            .checked_add(count)
             .filter(|&all| all <= self.config.slots)
             .ok_or(Error::Slots { asked: count, declared, most: self.config.slots })?;
         for slot in declared..end {
-            {  self.slots.push(None); }
+            {
+                self.slots.push(None);
+            }
             out.push(Write::Slot { slot: Slot(slot), to: Target::Stub });
         }
         Ok(Slot(declared))
@@ -434,16 +442,20 @@ impl Launch {
         };
 
         let Ok(first) = u32::try_from(self.bodies.len()) else {
-            return Err(Error::Config { what: "the body count exceeds 32 bits", value: crate::wide(self.bodies.len()) });
+            return Err(Error::Config {
+                what: "the body count exceeds 32 bits",
+                value: crate::wide(self.bodies.len()),
+            });
         };
         first.checked_add(count).ok_or(Error::Config {
-            what: "the body count exceeds 32 bits", value: u64::from(first) + u64::from(count),
+            what: "the body count exceeds 32 bits",
+            value: u64::from(first) + u64::from(count),
         })?;
         self.area.reserve_counts(end)?;
         // Nothing below refuses: every range was planned above from the same end.
         for (index, bind) in (0..count).zip(edit.binds) {
             let range = self.area.append(bind.len, bind.align)?;
-            { 
+            {
                 self.bodies.push(Body {
                     range,
                     entry_gate: None,
@@ -496,27 +508,30 @@ impl Launch {
     /// through a gate runs the new), every word to its new body. The epoch comes last, so a
     /// thread that loads it loaded it after every unlinking store.
     pub fn commit<O: Items<Write>>(&mut self, txn: Txn, out: &mut O) -> Result<Committed, Error> {
-        let epoch = self.epoch.checked_add(1).ok_or(Error::Config {
-            what: "no more publication epochs", value: self.epoch,
-        })?;
+        let epoch = self
+            .epoch
+            .checked_add(1)
+            .ok_or(Error::Config { what: "no more publication epochs", value: self.epoch })?;
         // Keep the transaction staged until all retirement storage is ready. A
         // refusal must precede the first store and leave the edit retryable.
-        let staged = self.staged.as_ref().filter(|it| it.txn == txn)
+        let staged = self
+            .staged
+            .as_ref()
+            .filter(|it| it.txn == txn)
             .ok_or(Error::NotStaged { asked: txn, open: self.staged() })?;
         let first = crate::index(staged.first);
         let declared = self.declared();
         let bodies = self.bodies.get_mut(first..).ok_or(Error::Config {
-            what: "missing staged bodies", value: u64::from(staged.first),
+            what: "missing staged bodies",
+            value: u64::from(staged.first),
         })?;
-        let mut batch = Batch {
-            stamp: epoch,
-            bodies: Vec::new(),
-            gate: staged.gate,
-            waiting: Vec::new(),
-        };
-        { 
+        let mut batch =
+            Batch { stamp: epoch, bodies: Vec::new(), gate: staged.gate, waiting: Vec::new() };
+        {
             for body in bodies.iter() {
-                let slot = self.slots.get(crate::index(body.slot.0))
+                let slot = self
+                    .slots
+                    .get(crate::index(body.slot.0))
                     .ok_or(Error::NoSlot { slot: body.slot, declared })?;
                 if let Some(old) = *slot {
                     batch.bodies.push(old);
@@ -548,7 +563,9 @@ impl Launch {
         // precedes that suffix, so it is safe to retire the batch in a second pass.
         let mut unlinked = u32::from(batch.gate.is_some());
         for (new, body) in (staged.first..u32::MAX).zip(bodies.iter_mut()) {
-            let slot = self.slots.get_mut(crate::index(body.slot.0))
+            let slot = self
+                .slots
+                .get_mut(crate::index(body.slot.0))
                 .ok_or(Error::NoSlot { slot: body.slot, declared })?;
             if slot.replace(new).is_some() {
                 // Every replacement needs both an old and a new body, so even
@@ -559,15 +576,16 @@ impl Launch {
             body.life = Life::Bound;
         }
         for &old in batch.bodies.iter() {
-            let body = self.bodies.get_mut(crate::index(old)).ok_or(Error::Config {
-                what: "missing retired body", value: u64::from(old),
-            })?;
+            let body = self
+                .bodies
+                .get_mut(crate::index(old))
+                .ok_or(Error::Config { what: "missing retired body", value: u64::from(old) })?;
             body.life = Life::Retired;
         }
         self.staged = None;
         self.epoch = epoch;
         if unlinked > 0 {
-            { 
+            {
                 self.batches.push(batch);
             }
         }
@@ -579,7 +597,8 @@ impl Launch {
     pub fn abort<O: Items<Write>>(&mut self, txn: Txn, out: &mut O) -> Result<(), Error> {
         let staged = self.take_staged(txn)?;
         let bodies = self.bodies.get_mut(crate::index(staged.first)..).ok_or(Error::Config {
-            what: "missing staged bodies", value: u64::from(staged.first),
+            what: "missing staged bodies",
+            value: u64::from(staged.first),
         })?;
         for body in bodies {
             Self::free_body(&mut self.area, body, out);
@@ -605,7 +624,7 @@ impl Launch {
                 against: self.epoch,
             });
         }
-        { 
+        {
             self.threads.push(Known { thread, seen: epoch });
             for batch in self.batches.iter_mut().filter(|it| it.stamp > epoch) {
                 batch.waiting.push(thread);
@@ -672,7 +691,7 @@ impl Launch {
         // Normalise (start, end] return addresses to [start, end) PC membership.
         // A return to zero cannot be inside any range.
         let as_pc = self.plant == LaunchPlant::ReturnAtEnd;
-        { 
+        {
             for frame in frames {
                 match frame.kind {
                     FrameKind::Return if !as_pc => {

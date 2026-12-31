@@ -19,7 +19,6 @@
 //! - keys the format gains later are let be: the registry's format grows, and a reader must
 //!   tolerate it.
 
-
 use alloc::collections::TryReserveError;
 use alloc::string::ToString;
 use alloc::vec::Vec as CapVec;

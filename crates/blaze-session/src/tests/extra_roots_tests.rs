@@ -29,20 +29,41 @@ fn tests_examples_and_benches_are_checked_with_their_modules() {
     let checkout = tempfile::tempdir_in(".").expect("test checkout");
     let root = checkout.path();
     write(root, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-    write(root, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        root,
+        "a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(root, "a/src/lib.rs", "pub fn f() -> u8 {\n    1\n}\n");
-    write(root, "a/tests/a.rs", "mod common;\n#[test]\nfn one() {\n    let _one: u8 = a::f();\n}\n");
-    write(root, "a/tests/common/mod.rs", "use a::in_common;\npub fn helper() -> u8 {\n    a::f()\n}\n");
+    write(
+        root,
+        "a/tests/a.rs",
+        "mod common;\n#[test]\nfn one() {\n    let _one: u8 = a::f();\n}\n",
+    );
+    write(
+        root,
+        "a/tests/common/mod.rs",
+        "use a::in_common;\npub fn helper() -> u8 {\n    a::f()\n}\n",
+    );
     write(root, "a/examples/e.rs", "use a::in_example;\nfn main() {\n    a::f();\n}\n");
     write(root, "a/benches/x.rs", "use a::in_bench;\nfn main() {\n    a::f();\n}\n");
     let checked = check(root);
     let out = &checked.rendered;
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
     assert!(!out.contains("NoPart"), "every root the graph makes a unit of is a part:\n{out}");
-    assert!(!out.contains("error[module-file-missing]"), "`mod common;` in `tests/a.rs` is `tests/common/mod.rs`:\n{out}");
+    assert!(
+        !out.contains("error[module-file-missing]"),
+        "`mod common;` in `tests/a.rs` is `tests/common/mod.rs`:\n{out}"
+    );
     assert_eq!(out.matches("error[unresolved]").count(), 3, "{out}\n{}", checked.profile);
     assert!(out.contains("a/benches/x.rs:1:8: error[unresolved]: no `in_bench` in `a`"), "{out}");
-    assert!(out.contains("a/examples/e.rs:1:8: error[unresolved]: no `in_example` in `a`"), "{out}");
-    assert!(out.contains("a/tests/common/mod.rs:1:8: error[unresolved]: no `in_common` in `a`"), "{out}");
+    assert!(
+        out.contains("a/examples/e.rs:1:8: error[unresolved]: no `in_example` in `a`"),
+        "{out}"
+    );
+    assert!(
+        out.contains("a/tests/common/mod.rs:1:8: error[unresolved]: no `in_common` in `a`"),
+        "{out}"
+    );
     assert_eq!((checked.errors, checked.status), (3, Some(1)), "{out}\n{}", checked.profile);
 }

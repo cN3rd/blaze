@@ -23,7 +23,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), bounded (Rule 18),
 //! explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
@@ -201,7 +200,6 @@ fn estimate_kernel_register_pressure(
     back_args: &[u32],
     body: core::ops::Range<usize>,
 ) -> (u32, u32) {
-
     let mut inv_gprs = 0u32;
     let mut inv_fprs = 0u32;
     let mut seen_inv: Set<u32, FixedState> = Set::with_hasher(FixedState::default());
@@ -322,8 +320,6 @@ fn find_pipelinable_loop<'a>(
     view: &'a View<'_>,
     opts: ModuloSchedOpts,
 ) -> Option<PipelinePlan<'a>> {
-
-
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 2 || len < 4 {
@@ -1013,7 +1009,6 @@ fn pipeline_one_loop(
     view: View<'_>,
     opts: ModuloSchedOpts,
 ) -> Result<Option<(Func, ModuloSchedStats)>, SimplifyError> {
-
     let Some(plan) = find_pipelinable_loop(&view, opts) else {
         return Ok(None);
     };
@@ -1560,7 +1555,6 @@ pub fn swing_modulo_schedule(
 #[cfg(test)]
 mod tests {
 
-
     use super::{Flags, Func, IntCond, ModuloSchedOpts, Op, Ty, swing_modulo_schedule, verify};
     use crate::tests::must_ok;
     use crate::{
@@ -1574,10 +1568,7 @@ mod tests {
     /// `acc = rotr((acc ^ load(p[i])) * 0x9e3779b97f4a7c15, 17)`
     /// over `0..n` (so `n == 16` sits at the exact end of the 128-byte slot; any speculative
     /// out-of-bounds read of `p[16]` immediately traps in `eval::run_in`!).
-    fn build_crypto_mix_header_body(
-        cond: IntCond,
-        store_first: bool,
-    ) -> Func {
+    fn build_crypto_mix_header_body(cond: IntCond, store_first: bool) -> Func {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
         b.set_signature(sig);
@@ -1672,30 +1663,21 @@ mod tests {
     #[test]
     fn sms_declines_same_iteration_store_before_load() {
         let func = build_crypto_mix_header_body(IntCond::Ult, true);
-        let out = must_ok(swing_modulo_schedule(
-            func.view(),
-            ModuloSchedOpts::apple_m5(),
-        ));
+        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5()));
         assert_eq!(out.stats.loads_hoisted, 0);
     }
 
     #[test]
     fn sms_declines_inclusive_bound_that_may_be_max() {
         let func = build_crypto_mix_header_body(IntCond::Ule, false);
-        let out = must_ok(swing_modulo_schedule(
-            func.view(),
-            ModuloSchedOpts::apple_m5(),
-        ));
+        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5()));
         assert_eq!(out.stats.loops_pipelined, 0);
     }
 
     #[test]
     fn sms_pipelines_crypto_mix_header_body_exact_no_oob() {
         let func = build_crypto_mix_header_body(IntCond::Ult, false);
-        let out = must_ok(swing_modulo_schedule(
-            func.view(),
-            ModuloSchedOpts::apple_m5(),
-        ));
+        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5()));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
         assert_eq!(out.stats.loads_hoisted, 1);
@@ -1713,31 +1695,23 @@ mod tests {
             else {
                 panic!("original eval failed at n={n}");
             };
-            let Outcome::Returned(piped) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(n)],
-                50_000,
-            )) else {
+            let Outcome::Returned(piped) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(n)], 50_000))
+            else {
                 panic!("pipelined eval failed (possible OOB load!) at n={n}");
             };
             assert_eq!(orig, piped, "crypto-mix HeaderBody mismatch at n={n}");
         }
 
         // Idempotence: a second SMS pass must not re-pipeline the steady-state kernel.
-        let second = must_ok(swing_modulo_schedule(
-            out.func.view(),
-            ModuloSchedOpts::apple_m5(),
-        ));
+        let second = must_ok(swing_modulo_schedule(out.func.view(), ModuloSchedOpts::apple_m5()));
         assert_eq!(second.stats.loops_pipelined, 0);
     }
 
     #[test]
     fn sms_pipelines_rotated_single_block_exact_no_oob() {
         let func = build_crypto_mix_single_block();
-        let out = must_ok(swing_modulo_schedule(
-            func.view(),
-            ModuloSchedOpts::apple_m5(),
-        ));
+        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5()));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
         assert_eq!(out.stats.loads_hoisted, 1);
@@ -1749,11 +1723,9 @@ mod tests {
             else {
                 panic!("original rotated eval failed at n={n}");
             };
-            let Outcome::Returned(piped) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(n)],
-                50_000,
-            )) else {
+            let Outcome::Returned(piped) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(n)], 50_000))
+            else {
                 panic!("pipelined rotated eval failed at n={n}");
             };
             assert_eq!(orig, piped, "crypto-mix SingleBlock mismatch at n={n}");
@@ -1815,10 +1787,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(swing_modulo_schedule(
-            func.view(),
-            ModuloSchedOpts::apple_m5(),
-        ));
+        let out = must_ok(swing_modulo_schedule(func.view(), ModuloSchedOpts::apple_m5()));
         assert!(verify(out.func.view()).is_ok());
         assert_eq!(out.stats.loops_pipelined, 1);
 
@@ -1828,11 +1797,9 @@ mod tests {
             else {
                 panic!("orig inplace eval failed at n={n}");
             };
-            let Outcome::Returned(piped) = must_ok(eval::run_in(
-                out.func.view(),
-                &[Val::Int(n)],
-                50_000,
-            )) else {
+            let Outcome::Returned(piped) =
+                must_ok(eval::run_in(out.func.view(), &[Val::Int(n)], 50_000))
+            else {
                 panic!("piped inplace eval failed at n={n}");
             };
             assert_eq!(orig, piped, "inplace load+compute+store mismatch at n={n}");

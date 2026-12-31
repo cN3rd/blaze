@@ -1,8 +1,8 @@
 //! macOS's waits: `kevent` for the kqueue driver, `mach_wait_until` for a sleep, and the
 //! wait on an address (`os_sync_wait_on_address_with_deadline`) for a [`super::Parker`].
 
-use rustix::io::Errno;
 use core::ffi::c_int;
+use rustix::io::Errno;
 use std::{
     convert::Infallible,
     ffi::c_void,
@@ -118,7 +118,10 @@ pub(crate) fn process_age() -> io::Result<Duration> {
     if got != 0 {
         let error = io::Error::last_os_error();
         // alloc: an error.
-        return Err(io::Error::new(error.kind(), format!("proc_pid_rusage(RUSAGE_INFO_V4): {error}")));
+        return Err(io::Error::new(
+            error.kind(),
+            format!("proc_pid_rusage(RUSAGE_INFO_V4): {error}"),
+        ));
     }
     // SAFETY: filled by the call that returned 0.
     let began = unsafe { info.assume_init() }.ri_proc_start_abstime;
@@ -127,7 +130,9 @@ pub(crate) fn process_age() -> io::Result<Duration> {
     let now = unsafe { mach_absolute_time() };
     let ticks = now.checked_sub(began).ok_or_else(|| {
         // alloc: an error.
-        io::Error::other(format!("proc_pid_rusage: the process began at {began}, after now ({now})"))
+        io::Error::other(format!(
+            "proc_pid_rusage: the process began at {began}, after now ({now})"
+        ))
     })?;
     let ns = u128::from(ticks) * u128::from(numer) / u128::from(denom);
     Ok(Duration::from_nanos(u64::try_from(ns).unwrap_or(u64::MAX)))
@@ -230,7 +235,11 @@ fn address_once(word: &AtomicU32, expected: u32, left: Option<Duration>) -> io::
         // The header's two transient returns under low memory (the kernel could not allocate,
         // or could not page the word in to read it; the word is a live reference, so `EFAULT`
         // is never a bad address): waited for again.
-        Some(code) if code == Errno::NOMEM.raw_os_error() || code == Errno::FAULT.raw_os_error() => Ok(Once::Spurious),
+        Some(code)
+            if code == Errno::NOMEM.raw_os_error() || code == Errno::FAULT.raw_os_error() =>
+        {
+            Ok(Once::Spurious)
+        }
         // alloc: an error.
         Some(_) | None => Err(io::Error::new(
             error.kind(),
@@ -283,7 +292,11 @@ pub(crate) fn wait_shared(
             Some(code) if code == Errno::INTR.raw_os_error() => Ok(Once::Interrupted),
             Some(code) if code == Errno::TIMEDOUT.raw_os_error() => Ok(Once::TimedOut),
             // The header's transient returns under low memory: waited for again.
-            Some(code) if code == Errno::NOMEM.raw_os_error() || code == Errno::FAULT.raw_os_error() => Ok(Once::Spurious),
+            Some(code)
+                if code == Errno::NOMEM.raw_os_error() || code == Errno::FAULT.raw_os_error() =>
+            {
+                Ok(Once::Spurious)
+            }
             // alloc: an error.
             Some(_) | None => Err(io::Error::new(
                 error.kind(),
@@ -361,11 +374,19 @@ unsafe fn kevent_once(
     // SAFETY: caller guarantees both buffers live and disjoint; the kernel writes at most
     // `room` events and retains none of these pointers after returning.
     let written = unsafe {
-        libc::kevent(kq, changes, nchanges as c_int, events, room as c_int,
-            timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref))
+        libc::kevent(
+            kq,
+            changes,
+            nchanges as c_int,
+            events,
+            room as c_int,
+            timeout.as_ref().map_or(core::ptr::null(), core::ptr::from_ref),
+        )
     };
     if written == -1 {
-        Err(Errno::from_raw_os_error(io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
+        Err(Errno::from_raw_os_error(
+            io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+        ))
     } else {
         Ok(written as usize)
     }
@@ -493,7 +514,13 @@ mod tests {
         let word = AtomicU32::new(parking::PARKED);
         let wait = Duration::from_millis(30);
         let deadline = Deadline::after(clock.now(), wait);
-        let waited = ok(Addresses.wait("a test's wait nobody wakes", &word, parking::PARKED, Some(deadline), &clock));
+        let waited = ok(Addresses.wait(
+            "a test's wait nobody wakes",
+            &word,
+            parking::PARKED,
+            Some(deadline),
+            &clock,
+        ));
         assert_eq!(waited, Waited::Deadline);
         let took = clock.now();
         assert!(took >= wait, "the wait ended after {took:?}, before its deadline of {wait:?}");
@@ -507,7 +534,13 @@ mod tests {
         let clock = Monotonic::new();
         let word = AtomicU32::new(parking::NOTIFIED);
         let deadline = Deadline::after(clock.now(), Duration::from_secs(60));
-        let waited = ok(Addresses.wait("a test's wait on a moved word", &word, parking::PARKED, Some(deadline), &clock));
+        let waited = ok(Addresses.wait(
+            "a test's wait on a moved word",
+            &word,
+            parking::PARKED,
+            Some(deadline),
+            &clock,
+        ));
         assert_eq!(waited, Waited::Ready(()));
         assert!(clock.now() < Duration::from_secs(20), "it waited for its deadline");
     }
@@ -522,7 +555,13 @@ mod tests {
         Addresses.wake(&word);
         let wait = Duration::from_millis(20);
         let deadline = Deadline::after(clock.now(), wait);
-        let waited = ok(Addresses.wait("a test's wait after a wake", &word, parking::PARKED, Some(deadline), &clock));
+        let waited = ok(Addresses.wait(
+            "a test's wait after a wake",
+            &word,
+            parking::PARKED,
+            Some(deadline),
+            &clock,
+        ));
         assert_eq!(waited, Waited::Deadline, "a wake before the wait was kept by the kernel");
     }
 
@@ -538,7 +577,13 @@ mod tests {
                     let clock = Monotonic::new();
                     let deadline =
                         limited.then(|| Deadline::after(clock.now(), Duration::from_secs(120)));
-                    let waited = ok(Addresses.wait("a test's wait for a wake", &word, parking::PARKED, deadline, &clock));
+                    let waited = ok(Addresses.wait(
+                        "a test's wait for a wake",
+                        &word,
+                        parking::PARKED,
+                        deadline,
+                        &clock,
+                    ));
                     (waited, clock.now())
                 }
             });

@@ -14,8 +14,8 @@
 //! no other module is shown a name through a restriction nobody checked, and the scope's error
 //! keeps any program from being built on the choice.
 
-use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
+use blaze_ids::id::ItemKey;
 use blaze_surface::{ScopeBuilder, ScopeError};
 
 use super::{CellError, CellPlant, Cells, FragId, ModId};
@@ -56,14 +56,20 @@ fn written_path<'v, N>(v: &'v WrittenVis<Path<N>>) -> (PathKind, &'v [N]) {
         WrittenVis::In(p) | WrittenVis::WithoutIn(p) => (p.kind, &p.segments[..]),
         WrittenVis::Super => (PathKind::Super(1), &[]),
         // Never refused: these name the crate, the module itself or nothing.
-        WrittenVis::Pub | WrittenVis::Crate | WrittenVis::Private | WrittenVis::SelfOnly => (PathKind::SelfMod, &[]),
+        WrittenVis::Pub | WrittenVis::Crate | WrittenVis::Private | WrittenVis::SelfOnly => {
+            (PathKind::SelfMod, &[])
+        }
     }
 }
 
 impl<'a, N: crate::Name> Cells<'a, N> {
     /// Visible within module `at` and its descendants: the crate at the root.
     pub(super) fn vis_at(&self, at: ModId) -> Visibility {
-        if at == self.root { Visibility::Crate(self.krate) } else { Visibility::Restricted(self.modules[at as usize].key) }
+        if at == self.root {
+            Visibility::Crate(self.krate)
+        } else {
+            Visibility::Restricted(self.modules[at as usize].key)
+        }
     }
 
     /// Private to module `m`: to the nearest module around it that is no block's (a block is
@@ -97,8 +103,15 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     },
                     // Reference `vis.scoped.edition2018`: "The 2015 edition may also use paths
                     // starting with `::` or modules from the crate root."
-                    PathKind::Plain | PathKind::Abs if self.edition == Edition::E2015 && self.plant != CellPlant::Use2015Lexical => self.root,
-                    PathKind::Plain | PathKind::Abs | PathKind::DollarCrate(_) => return VisOf::Bad,
+                    PathKind::Plain | PathKind::Abs
+                        if self.edition == Edition::E2015
+                            && self.plant != CellPlant::Use2015Lexical =>
+                    {
+                        self.root
+                    }
+                    PathKind::Plain | PathKind::Abs | PathKind::DollarCrate(_) => {
+                        return VisOf::Bad;
+                    }
                 };
                 // The start is the module itself or one of its ancestors: on the chain.
                 if !self.is_ancestor(at, m) {
@@ -169,7 +182,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         // (call, place) is one declaration's own: no two rows share it.
         found.as_mut_slice().sort_unstable_by(|x, y| (x.0, x.1).cmp(&(y.0, y.1)));
         for &(_, _, kind, segments) in found.as_slice() {
-            out.errors.push(ScopeError::RestrictedNotAncestor { path: Path::from_segments(kind, segments.iter().copied()) });
+            out.errors.push(ScopeError::RestrictedNotAncestor {
+                path: Path::from_segments(kind, segments.iter().copied()),
+            });
         }
     }
 }

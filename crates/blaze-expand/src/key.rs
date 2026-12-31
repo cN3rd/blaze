@@ -3,8 +3,8 @@
 //! scopes, a stored expansion record), and [`expansion_key`], the record's, which adds the
 //! outside reads the work made.
 
-use blaze_ids::id::{ContentId, Portable};
 use blaze_ids::Hasher;
+use blaze_ids::id::{ContentId, Portable};
 use blaze_ids::producer::{Expander, ProducerId};
 use blaze_surface::DefSite;
 
@@ -86,11 +86,7 @@ pub fn call_key_of(content: MacroContent, site: DefSite, call: &Call<'_>) -> Cal
 }
 
 /// The key of the record of `call` of `def` that made `reads`.
-pub fn expansion_key(
-    def: &MacroDefinition,
-    call: &Call<'_>,
-    reads: &Reads,
-) -> ExpansionKey {
+pub fn expansion_key(def: &MacroDefinition, call: &Call<'_>, reads: &Reads) -> ExpansionKey {
     let mut hasher = Hasher::new("blaze v2 expand expansion 1");
     hasher.id(&call_key(def, call).0);
     reads.encode(&mut Buffered::new(&mut hasher));

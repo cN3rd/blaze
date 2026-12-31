@@ -183,10 +183,7 @@ impl fmt::Display for SelfRefError {
                 )
             }
             SelfRefError::DependentMovedOut { dependent, .. } => {
-                write!(
-                    f,
-                    "cannot move `'self`-dependent {dependent} out of its owning struct"
-                )
+                write!(f, "cannot move `'self`-dependent {dependent} out of its owning struct")
             }
         }
     }
@@ -323,7 +320,8 @@ pub fn verify_self_ref_struct(
     let mut remaining = seen;
     let mut ready = seen.difference(owner_fields);
     let mut drop_order = Vec::new();
-    drop_order.try_reserve_exact(n)
+    drop_order
+        .try_reserve_exact(n)
         .map_err(|cause| SelfRefError::DropOrderAllocation { count: n, cause: cause.into() })?;
 
     while let Some(field) = ready.first_set() {
@@ -396,9 +394,15 @@ pub fn check_self_field_access(
                 })
             } else if plan.dependent_fields.contains(field.0) {
                 Err(if matches!(access, SelfFieldAccess::MoveField(_)) {
-                    SelfRefError::DependentMovedOut { dependent: field, owner_fields: plan.owner_fields }
+                    SelfRefError::DependentMovedOut {
+                        dependent: field,
+                        owner_fields: plan.owner_fields,
+                    }
                 } else {
-                    SelfRefError::DependentMutated { dependent: field, owner_fields: plan.owner_fields }
+                    SelfRefError::DependentMutated {
+                        dependent: field,
+                        owner_fields: plan.owner_fields,
+                    }
                 })
             } else {
                 Ok(())
@@ -580,9 +584,18 @@ mod tests {
         let plan = crate::must_ok(verify_self_ref_struct(&spec), "Lexer must verify");
 
         // Shared reads on owner, dependent, and unrelated fields all succeed.
-        assert_eq!(check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(0))), Ok(()));
-        assert_eq!(check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(1))), Ok(()));
-        assert_eq!(check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(2))), Ok(()));
+        assert_eq!(
+            check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(0))),
+            Ok(())
+        );
+        assert_eq!(
+            check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(1))),
+            Ok(())
+        );
+        assert_eq!(
+            check_self_field_access(&plan, SelfFieldAccess::SharedField(FieldIdx(2))),
+            Ok(())
+        );
 
         // Mutating unrelated `self.cursor` (field 2) is ALLOWED.
         assert_eq!(check_self_field_access(&plan, SelfFieldAccess::MutField(FieldIdx(2))), Ok(()));

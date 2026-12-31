@@ -126,7 +126,10 @@ fn a_lex_dropped_on_another_thread_gives_it_the_columns() {
             let first = crate::scratch::lend_u32s();
             let second = crate::scratch::lend_u32s();
             assert!(first.capacity() >= tokens, "the token column, on top");
-            assert!(second.capacity() >= tokens / 16 + usize::from(tokens % 16 != 0), "the checkpoint column under it");
+            assert!(
+                second.capacity() >= tokens / 16 + usize::from(tokens % 16 != 0),
+                "the checkpoint column under it"
+            );
         });
     });
 }
@@ -254,7 +257,8 @@ fn ordinary_identifiers_and_blaze_only_syntax() {
         "type Positive = i32 where self > 0;",
     ] {
         let input = LexedStr::new(Edition::Edition2024, src).to_input(Edition::Edition2024);
-        let output = TopEntryPoint::SourceFile.parse(input.tokens().with_extensions(Extensions::NONE));
+        let output =
+            TopEntryPoint::SourceFile.parse(input.tokens().with_extensions(Extensions::NONE));
         assert!(output.iter().any(|step| matches!(step, Step::Error { .. })), "{src}");
     }
 }
@@ -269,7 +273,8 @@ fn tuple_field_is_can_name_a_type() {
             if kind == PAREN_TYPE {
                 assert_eq!(parents.last(), Some(&PATTERN_TYPE), "{source}");
             }
-            if matches!(kind, VISIBILITY_INNER | PATTERN_TYPE | PAREN_TYPE | PATH_TYPE | MACRO_TYPE) {
+            if matches!(kind, VISIBILITY_INNER | PATTERN_TYPE | PAREN_TYPE | PATH_TYPE | MACRO_TYPE)
+            {
                 nodes.push(kind);
             }
         });
@@ -283,31 +288,33 @@ fn check_blaze_error(text: &str) {
     assert!(rejected, "{text}");
 }
 
-
-
-
-
-
+#[test]
+fn retired_return_type_pattern_ranges_are_rejected() {
+    assert!(
+        !parse_errors_only(TopEntryPoint::SourceFile, "fn f() -> u32 is 1..requires::MAX { 1 }")
+            .is_empty()
+    );
+}
 
 #[test]
-fn retired_return_type_pattern_ranges_are_rejected() { assert!(!parse_errors_only(TopEntryPoint::SourceFile, "fn f() -> u32 is 1..requires::MAX { 1 }").is_empty()); }
-
-#[test]
-fn retired_pattern_type_anchor_is_rejected() { assert!(!parse_errors_only(TopEntryPoint::SourceFile, "impl <u8 is 1 as Tr>::Assoc {}").is_empty()); }
+fn retired_pattern_type_anchor_is_rejected() {
+    assert!(
+        !parse_errors_only(TopEntryPoint::SourceFile, "impl <u8 is 1 as Tr>::Assoc {}").is_empty()
+    );
+}
 
 #[test]
 fn not_null_requires_a_pattern_type() {
     for expression in ["p is !null", "p is (!null)", "p is Some(!null)"] {
         check_blaze_error(&format!("fn f() {{ let ok = {expression}; }}"));
     }
-    assert!(!parse_errors_only(TopEntryPoint::SourceFile, "fn f(p: *const u8 is !null) {}").is_empty());
+    assert!(
+        !parse_errors_only(TopEntryPoint::SourceFile, "fn f(p: *const u8 is !null) {}").is_empty()
+    );
     let tree = lang_2040::blaze_lines("type P = builtin#pattern_type(*const u8 is !null);");
     assert!(tree.iter().any(|line| line == "PTR_TYPE"), "{tree:#?}");
     assert!(tree.iter().any(|line| line == "NOT_NULL"), "{tree:#?}");
 }
-
-
-
 
 #[test]
 fn receiver_view_projections_are_single_field_names() {
@@ -317,7 +324,8 @@ fn receiver_view_projections_are_single_field_names() {
         "&'a mut self.{.. - cache.entries - names.first}",
         "&self.{cache.entries, mut names.first}",
     ] {
-        let errors = parse_errors_only(TopEntryPoint::SourceFile, &format!("fn f<'a>({receiver}) {{}}"));
+        let errors =
+            parse_errors_only(TopEntryPoint::SourceFile, &format!("fn f<'a>({receiver}) {{}}"));
         assert!(!errors.is_empty(), "{receiver}: {errors:#?}");
     }
     check_blaze_error("fn f(&self.{cache.}) {}");
@@ -681,7 +689,9 @@ mod termination {
             let edition = alphabet.editions[draw_index(&mut random, alphabet.editions.len())];
             let mut tokens = match run % 4 {
                 // Made up: no source under it.
-                0 => (0..draw_index(&mut random, 64)).map(|_| alphabet.token(&mut random, edition)).collect(),
+                0 => (0..draw_index(&mut random, 64))
+                    .map(|_| alphabet.token(&mut random, edition))
+                    .collect(),
                 _ => {
                     let source = &known[run % known.len()];
                     let from = draw_index(&mut random, source.len());
@@ -737,10 +747,7 @@ fn trait_item_reparser_handles_rust_2015_anonymous_and_pattern_params() {
         let lexed = LexedStr::new(edition, src);
         let input = lexed.to_input(edition);
         let output = reparser.parse_outline(input.tokens());
-        output
-            .steps()
-            .filter(|step| matches!(step, OutlineStep::Step(Step::Error { .. })))
-            .count()
+        output.steps().filter(|step| matches!(step, OutlineStep::Step(Step::Error { .. }))).count()
     };
 
     // Positive controls in Rust 2015 under Reparser::trait_item():
@@ -759,7 +766,10 @@ fn trait_item_reparser_handles_rust_2015_anonymous_and_pattern_params() {
     let ty_elems = "u8, ".repeat(2100);
     let large_pat = format!("fn big(&self, ({pat_elems}z): ({ty_elems}u8)) {{}}");
     let large_errs = error_count(Reparser::trait_item(), Edition::Edition2015, &large_pat);
-    assert_eq!(large_errs, 0, "2015 trait_item >4096-token pattern param unexpected {large_errs} errors");
+    assert_eq!(
+        large_errs, 0,
+        "2015 trait_item >4096-token pattern param unexpected {large_errs} errors"
+    );
 
     // Negative controls: 2018+ trait_item MUST reject anonymous parameters.
     for edition in [Edition::Edition2018, Edition::Edition2021, Edition::Edition2024] {
@@ -812,11 +822,9 @@ fn parse_errors_only(entry: TopEntryPoint, text: &str) -> Vec<String> {
 
 #[test]
 fn retired_effect_rows_are_not_function_or_closure_syntax() {
-    for text in [
-        "fn f() / {diverge} {}",
-        "fn f() ! {Alloc, Fs} {}",
-        "fn f() { |x| / {diverge} { x } }",
-    ] {
+    for text in
+        ["fn f() / {diverge} {}", "fn f() ! {Alloc, Fs} {}", "fn f() { |x| / {diverge} { x } }"]
+    {
         assert!(!parse_errors_only(TopEntryPoint::SourceFile, text).is_empty(), "{text}");
     }
 }
@@ -867,35 +875,33 @@ fn ref_binding_consumes_at_most_one_mut() {
 /// stack without hitting the recursion depth limit or overflowing a 2 MiB thread stack.
 #[test]
 fn deep_iterative_constructs_parse_without_errors() -> std::io::Result<()> {
-    let worker = std::thread::Builder::new()
-        .stack_size(2 * 1024 * 1024)
-        .spawn(|| {
-            // 5,204-arm `else if` chain (matches rustc's stress test).
-            let mut else_if = String::from("fn f(x: u32) -> u32 {\n    if x == 0 { 0 }");
-            for i in 1..5_204 {
-                assert_eq!(writeln!(else_if, " else if x == {i} {{ {i} }}"), Ok(()));
-            }
-            else_if.push_str(" else { 0 }\n}\n");
-            let errors = parse_errors_only(TopEntryPoint::SourceFile, &else_if);
-            assert!(
-                errors.is_empty(),
-                "5,204-arm else-if had errors: {:?}",
-                &errors[..errors.len().min(5)]
-            );
+    let worker = std::thread::Builder::new().stack_size(2 * 1024 * 1024).spawn(|| {
+        // 5,204-arm `else if` chain (matches rustc's stress test).
+        let mut else_if = String::from("fn f(x: u32) -> u32 {\n    if x == 0 { 0 }");
+        for i in 1..5_204 {
+            assert_eq!(writeln!(else_if, " else if x == {i} {{ {i} }}"), Ok(()));
+        }
+        else_if.push_str(" else { 0 }\n}\n");
+        let errors = parse_errors_only(TopEntryPoint::SourceFile, &else_if);
+        assert!(
+            errors.is_empty(),
+            "5,204-arm else-if had errors: {:?}",
+            &errors[..errors.len().min(5)]
+        );
 
-            // Deeply nested macro token tree (`token_tree` is iterative).
-            let mut tt = String::from("m!");
-            tt.push_str(&"(".repeat(2_000));
-            tt.push('x');
-            tt.push_str(&")".repeat(2_000));
-            tt.push(';');
-            let errors = parse_errors_only(TopEntryPoint::SourceFile, &tt);
-            assert!(
-                errors.is_empty(),
-                "deep token tree had errors: {:?}",
-                &errors[..errors.len().min(5)]
-            );
-        })?;
+        // Deeply nested macro token tree (`token_tree` is iterative).
+        let mut tt = String::from("m!");
+        tt.push_str(&"(".repeat(2_000));
+        tt.push('x');
+        tt.push_str(&")".repeat(2_000));
+        tt.push(';');
+        let errors = parse_errors_only(TopEntryPoint::SourceFile, &tt);
+        assert!(
+            errors.is_empty(),
+            "deep token tree had errors: {:?}",
+            &errors[..errors.len().min(5)]
+        );
+    })?;
     if let Err(panic) = worker.join() {
         std::panic::resume_unwind(panic);
     }
@@ -906,56 +912,35 @@ fn deep_iterative_constructs_parse_without_errors() -> std::io::Result<()> {
 /// recursion limit with `"recursion limit exceeded"` instead of overflowing a 2 MiB stack.
 #[test]
 fn hostile_deep_nesting_hits_recursion_limit_cleanly() -> std::io::Result<()> {
-    let worker = std::thread::Builder::new()
-        .stack_size(2 * 1024 * 1024)
-        .spawn(|| {
-            let binders = format!("{}Copy{}", "for<U: ".repeat(600), "> ".repeat(600));
-            let cases = [
-                (
-                    "array_expr",
-                    format!("fn f() {{ {}1{} }}", "[".repeat(2_000), "]".repeat(2_000)),
-                ),
-                (
-                    "paren_expr",
-                    format!("fn f() {{ {}1{} }}", "(".repeat(2_000), ")".repeat(2_000)),
-                ),
-                (
-                    "block_expr",
-                    format!("fn f() {{ {}1{} }}", "{".repeat(2_000), "}".repeat(2_000)),
-                ),
-                ("unary_expr", format!("fn f() {{ {}x; }}", "&".repeat(2_000))),
-                ("nested_fn", format!("{}{}", "fn f() { ".repeat(500), "}".repeat(500))),
-                (
-                    "nested_let_else",
-                    format!(
-                        "fn f() {{ {}1{} }}",
-                        "let _ = 1 else { ".repeat(500),
-                        "; }".repeat(500)
-                    ),
-                ),
-                ("nested_mod", format!("{}{}", "mod m { ".repeat(500), "}".repeat(500))),
-                ("paren_type", format!("type T = {}u8{};", "(".repeat(2_000), ")".repeat(2_000))),
-                ("for_type", format!("type T = {binders}fn();")),
-                ("for_bound", format!("fn f<T: {binders}>() {{}}")),
-                (
-                    "generic_arg",
-                    format!("type T = {}u8{};", "Foo<".repeat(2_000), ">".repeat(2_000)),
-                ),
-                (
-                    "paren_pat",
-                    format!("fn f({}_{}: ()) {{}}", "(".repeat(2_000), ")".repeat(2_000)),
-                ),
-                ("use_tree", format!("use {}a{};", "{".repeat(2_000), "}".repeat(2_000))),
-            ];
+    let worker = std::thread::Builder::new().stack_size(2 * 1024 * 1024).spawn(|| {
+        let binders = format!("{}Copy{}", "for<U: ".repeat(600), "> ".repeat(600));
+        let cases = [
+            ("array_expr", format!("fn f() {{ {}1{} }}", "[".repeat(2_000), "]".repeat(2_000))),
+            ("paren_expr", format!("fn f() {{ {}1{} }}", "(".repeat(2_000), ")".repeat(2_000))),
+            ("block_expr", format!("fn f() {{ {}1{} }}", "{".repeat(2_000), "}".repeat(2_000))),
+            ("unary_expr", format!("fn f() {{ {}x; }}", "&".repeat(2_000))),
+            ("nested_fn", format!("{}{}", "fn f() { ".repeat(500), "}".repeat(500))),
+            (
+                "nested_let_else",
+                format!("fn f() {{ {}1{} }}", "let _ = 1 else { ".repeat(500), "; }".repeat(500)),
+            ),
+            ("nested_mod", format!("{}{}", "mod m { ".repeat(500), "}".repeat(500))),
+            ("paren_type", format!("type T = {}u8{};", "(".repeat(2_000), ")".repeat(2_000))),
+            ("for_type", format!("type T = {binders}fn();")),
+            ("for_bound", format!("fn f<T: {binders}>() {{}}")),
+            ("generic_arg", format!("type T = {}u8{};", "Foo<".repeat(2_000), ">".repeat(2_000))),
+            ("paren_pat", format!("fn f({}_{}: ()) {{}}", "(".repeat(2_000), ")".repeat(2_000))),
+            ("use_tree", format!("use {}a{};", "{".repeat(2_000), "}".repeat(2_000))),
+        ];
 
-            for (name, src) in &cases {
-                let errors = parse_errors_only(TopEntryPoint::SourceFile, src);
-                assert!(
-                    errors.iter().any(|e| e == "recursion limit exceeded"),
-                    "{name}: expected recursion limit error, got {errors:?}"
-                );
-            }
-        })?;
+        for (name, src) in &cases {
+            let errors = parse_errors_only(TopEntryPoint::SourceFile, src);
+            assert!(
+                errors.iter().any(|e| e == "recursion limit exceeded"),
+                "{name}: expected recursion limit error, got {errors:?}"
+            );
+        }
+    })?;
     if let Err(panic) = worker.join() {
         std::panic::resume_unwind(panic);
     }

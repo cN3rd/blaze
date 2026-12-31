@@ -27,7 +27,6 @@
 //! The driver never chooses a whole solve: a caller that solves the crate whole on
 //! `NotIncremental` decides so itself and reports the reason with the run (rule 3).
 
-
 use blaze_ids::id::{ContentId, ItemKey};
 
 use super::groups::{ABSENT, NameGroup, RecordError, globs_cell, scope_in};
@@ -44,7 +43,11 @@ pub trait GroupSolver<'a> {
 
     /// The groups `members` are in now, each with its record: together they hold every one of
     /// `members` (a split answers with several), and may hold others (a merge).
-    fn solve(&mut self, members: &[ItemKey], records: &dyn GroupRecords) -> Result<Vec<NameGroup>, Self::Refusal>;
+    fn solve(
+        &mut self,
+        members: &[ItemKey],
+        records: &dyn GroupRecords,
+    ) -> Result<Vec<NameGroup>, Self::Refusal>;
 }
 
 /// The crate's group records as they stand now, by module: what a one-group solve answers a
@@ -66,7 +69,12 @@ pub struct GroupRef<'r> {
 
 impl<'r> GroupRef<'r> {
     pub fn of(g: &'r NameGroup) -> GroupRef<'r> {
-        GroupRef { members: &g.members, cells_read: &g.cells_read, defines: &g.defines, bytes: &g.bytes }
+        GroupRef {
+            members: &g.members,
+            cells_read: &g.cells_read,
+            defines: &g.defines,
+            bytes: &g.bytes,
+        }
     }
 
     /// `member`'s finished scope (`ModuleScope` bytes) in the record.
@@ -157,7 +165,9 @@ impl MemberRefusal {
             | MemberRefusal::MacroExports { module }
             | MemberRefusal::Ambiguous { module }
             | MemberRefusal::GlobSource { module, .. } => Some(module),
-            MemberRefusal::DecideCheck | MemberRefusal::TreeRecord { .. } | MemberRefusal::TreeCrateRoot(_) => None,
+            MemberRefusal::DecideCheck
+            | MemberRefusal::TreeRecord { .. }
+            | MemberRefusal::TreeCrateRoot(_) => None,
         }
     }
 
@@ -170,7 +180,9 @@ impl MemberRefusal {
             MemberRefusal::NoRecord { module } => Some(NotIncremental::NoRecord { module }),
             MemberRefusal::MacroExports { module } => Some(NotIncremental::MacroExports { module }),
             MemberRefusal::Ambiguous { module } => Some(NotIncremental::Ambiguous { module }),
-            MemberRefusal::GlobSource { module, source } => Some(NotIncremental::GlobSource { module, source }),
+            MemberRefusal::GlobSource { module, source } => {
+                Some(NotIncremental::GlobSource { module, source })
+            }
             MemberRefusal::Record { .. }
             | MemberRefusal::Scope { .. }
             | MemberRefusal::IndexLimit { .. }
@@ -213,10 +225,20 @@ pub trait MemberRefusalOf {
     fn no_record(&self) -> Option<ItemKey> {
         match self.member_refusal() {
             Some(MemberRefusal::NoRecord { module }) => Some(module),
-            Some(MemberRefusal::Textual { .. } | MemberRefusal::Record { .. } | MemberRefusal::Scope { .. }
-                | MemberRefusal::NoGlobsCell { .. } | MemberRefusal::MacroExports { .. } | MemberRefusal::Ambiguous { .. }
-                | MemberRefusal::GlobSource { .. } | MemberRefusal::DecideCheck | MemberRefusal::TreeRecord { .. }
-                | MemberRefusal::IndexLimit { .. } | MemberRefusal::TreeCrateRoot(_)) | None => None,
+            Some(
+                MemberRefusal::Textual { .. }
+                | MemberRefusal::Record { .. }
+                | MemberRefusal::Scope { .. }
+                | MemberRefusal::NoGlobsCell { .. }
+                | MemberRefusal::MacroExports { .. }
+                | MemberRefusal::Ambiguous { .. }
+                | MemberRefusal::GlobSource { .. }
+                | MemberRefusal::DecideCheck
+                | MemberRefusal::TreeRecord { .. }
+                | MemberRefusal::IndexLimit { .. }
+                | MemberRefusal::TreeCrateRoot(_),
+            )
+            | None => None,
         }
     }
 }
@@ -274,15 +296,23 @@ impl<R: MemberRefusalOf> MemberRefusalOf for OneGroupRefusal<R> {
 /// The most widenings one [`OneGroup::solve`] takes.
 pub(super) const MOST_WIDENINGS: usize = 64;
 
-impl<'a, R: core::fmt::Debug + MemberRefusalOf, F:FnMut(Members<'_>) -> Result<Solved<'a>, R>> GroupSolver<'a> for OneGroup<'a, F> {
+impl<'a, R: core::fmt::Debug + MemberRefusalOf, F: FnMut(Members<'_>) -> Result<Solved<'a>, R>>
+    GroupSolver<'a> for OneGroup<'a, F>
+{
     type Refusal = OneGroupRefusal<R>;
 
-    fn solve(&mut self, members: &[ItemKey], records: &dyn GroupRecords) -> Result<Vec<NameGroup>, Self::Refusal> {
+    fn solve(
+        &mut self,
+        members: &[ItemKey],
+        records: &dyn GroupRecords,
+    ) -> Result<Vec<NameGroup>, Self::Refusal> {
         let mut asked: Vec<ItemKey> = <[_]>::to_vec(members);
         asked.sort_unstable();
         asked.dedup();
         for _ in 0..MOST_WIDENINGS {
-            let Solved { groups: got, tree } = (self.solve_crate)(Members { members: &asked, records, tree: self.tree }).map_err(OneGroupRefusal::Crate)?;
+            let Solved { groups: got, tree } =
+                (self.solve_crate)(Members { members: &asked, records, tree: self.tree })
+                    .map_err(OneGroupRefusal::Crate)?;
             // The newest record goes on: the texts of one edit are fixed, so the record a solve
             // ended with is the tree of those texts.
             self.tree = Some(tree);
@@ -435,7 +465,10 @@ pub(crate) enum EditPlant {
 
 /// Brings a crate's names up to date after `edit`, entering only the groups whose inputs moved.
 /// `alloc` holds the result and the walk's state.
-pub fn re_solve<'a, S: GroupSolver<'a>>(edit: Edit<'_>, solver: &mut S) -> Result<Edited, EditError<S::Refusal>> {
+pub fn re_solve<'a, S: GroupSolver<'a>>(
+    edit: Edit<'_>,
+    solver: &mut S,
+) -> Result<Edited, EditError<S::Refusal>> {
     re_solve_planted(edit, solver, EditPlant::None)
 }
 
@@ -476,8 +509,12 @@ impl Now {
     /// cell it read holds another value now.
     fn stale(&self, slot: usize, own: &[(ItemKey, ContentId)]) -> bool {
         let Some(g) = self.slots[slot].as_ref() else { return false };
-        let own_moved = g.members.iter().zip(g.own.iter()).any(|(m, o)| own_of(own, *m) != Some(*o));
-        own_moved || g.cells_read.iter().any(|(_, cell, seen)| self.latest.get(cell).map_or(false, |now| now != seen))
+        let own_moved =
+            g.members.iter().zip(g.own.iter()).any(|(m, o)| own_of(own, *m) != Some(*o));
+        own_moved
+            || g.cells_read
+                .iter()
+                .any(|(_, cell, seen)| self.latest.get(cell).map_or(false, |now| now != seen))
     }
 
     /// The slots reachable from `from` by reads (a read of a cell of a module in another slot).
@@ -547,11 +584,20 @@ fn own_of(own: &[(ItemKey, ContentId)], m: ItemKey) -> Option<ContentId> {
 }
 
 /// [`re_solve`] with a planted bug (the tests' control).
-pub(crate) fn re_solve_planted<'a, S: GroupSolver<'a>>(edit: Edit<'_>, solver: &mut S, plant: EditPlant) -> Result<Edited, EditError<S::Refusal>> {
+pub(crate) fn re_solve_planted<'a, S: GroupSolver<'a>>(
+    edit: Edit<'_>,
+    solver: &mut S,
+    plant: EditPlant,
+) -> Result<Edited, EditError<S::Refusal>> {
     if let Some(w) = edit.own.windows(2).find(|w| w[0].0 >= w[1].0) {
         return Err(EditError::OwnNotSorted { at: w[1].0 });
     }
-    let mut now = Now { slots: Vec::new(), at: BTreeMap::new(), readers: BTreeMap::new(), latest: BTreeMap::new() };
+    let mut now = Now {
+        slots: Vec::new(),
+        at: BTreeMap::new(),
+        readers: BTreeMap::new(),
+        latest: BTreeMap::new(),
+    };
     for g in edit.old.iter() {
         now.add(g.clone());
     }
@@ -597,7 +643,8 @@ pub(crate) fn re_solve_planted<'a, S: GroupSolver<'a>>(edit: Edit<'_>, solver: &
                 asked.extend(g.members.iter().copied().filter(|&m| own_of(edit.own, m).is_some()));
                 if asked.is_empty() {
                     // Every member is gone: what it defined is absent now.
-                    let moved = replace(&mut now, &[slot], Vec::new(), &mut replaced_old, old_slots);
+                    let moved =
+                        replace(&mut now, &[slot], Vec::new(), &mut replaced_old, old_slots);
                     enter_readers(&mut now, &moved, &mut queue, &mut skipped);
                     continue;
                 }
@@ -671,13 +718,20 @@ pub(crate) fn re_solve_planted<'a, S: GroupSolver<'a>>(edit: Edit<'_>, solver: &
     let mut groups: Vec<NameGroup> = Vec::new();
     groups.extend(now.slots.into_iter().flatten());
     groups.sort_unstable_by_key(|g| g.members.first().copied());
-    let replaced = u32::try_from(replaced_old.len()).map_err(|_| EditError::TooManyEntries { most: (u32::MAX as usize) })?;
+    let replaced = u32::try_from(replaced_old.len())
+        .map_err(|_| EditError::TooManyEntries { most: (u32::MAX as usize) })?;
     Ok(Edited { groups, entered, replaced })
 }
 
 /// Replaces the groups at `gone` by `got`: the cells whose value moved, each with its value now
 /// (recorded in `latest`).
-fn replace(now: &mut Now, gone: &[usize], got: Vec<NameGroup>, replaced_old: &mut BTreeSet<usize>, old_slots: usize) -> Vec<[u8; 16]> {
+fn replace(
+    now: &mut Now,
+    gone: &[usize],
+    got: Vec<NameGroup>,
+    replaced_old: &mut BTreeSet<usize>,
+    old_slots: usize,
+) -> Vec<[u8; 16]> {
     let mut before: BTreeMap<[u8; 16], ContentId> = BTreeMap::new();
     for &s in gone.iter() {
         if s < old_slots {
@@ -719,11 +773,20 @@ fn replace(now: &mut Now, gone: &[usize], got: Vec<NameGroup>, replaced_old: &mu
 
 /// Queues the readers of each moved cell (a reader whose record saw the value now is passed
 /// over when popped: [`Now::stale`]).
-fn enter_readers(now: &mut Now, moved: &[[u8; 16]], queue: &mut BTreeSet<ItemKey>, skip: &mut Skipping) {
+fn enter_readers(
+    now: &mut Now,
+    moved: &[[u8; 16]],
+    queue: &mut BTreeSet<ItemKey>,
+    skip: &mut Skipping,
+) {
     for cell in moved.iter() {
         let Some(list) = now.readers.get(cell) else { continue };
         for &m in list.iter() {
-            let reads = now.at.get(&m).and_then(|&s| now.slots[s].as_ref()).map_or(false, |g| g.cells_read.iter().any(|(_, c, _)| c == cell));
+            let reads = now
+                .at
+                .get(&m)
+                .and_then(|&s| now.slots[s].as_ref())
+                .map_or(false, |g| g.cells_read.iter().any(|(_, c, _)| c == cell));
             if reads && skip.lets(m) {
                 queue.insert(m);
             }

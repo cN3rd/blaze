@@ -87,7 +87,11 @@ fn copied_constants_cannot_publish_writable_temporaries() -> Result<(), crate::C
     w.konst("EMPTY", "&mut ()", "&mut ()");
     w.assert_build();
     for name in ["CELL", "MUTABLE"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::WriteToImmutable), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::WriteToImmutable),
+            "{name}"
+        );
     }
     w.eval("EMPTY")?;
     Ok(())

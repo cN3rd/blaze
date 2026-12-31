@@ -3218,7 +3218,9 @@ mod tests {
             for state in [TxnState::Staging, TxnState::Rollback] {
                 let tab = if state == TxnState::Rollback { REPORT_TAB } else { NEW_TAB };
                 for (name, contents) in [(tab, "new tab"), (NEW_JSON, "new json")] {
-                    let temp = tempfile::Builder::new().prefix("perfladder-recovery-replaced-").tempdir()?;
+                    let temp = tempfile::Builder::new()
+                        .prefix("perfladder-recovery-replaced-")
+                        .tempdir()?;
                     let dir = temp.path();
                     fs::write(dir.join(tab), b"new tab")?;
                     fs::write(dir.join(NEW_JSON), b"new json")?;
@@ -3248,7 +3250,8 @@ mod tests {
                 (Mode::Replace, "bad tab", Some("old tab")),
                 (Mode::Replace, "new tab", Some("bad tab")),
             ] {
-                let temp = tempfile::Builder::new().prefix("perfladder-rollback-collision-").tempdir()?;
+                let temp =
+                    tempfile::Builder::new().prefix("perfladder-rollback-collision-").tempdir()?;
                 let dir = temp.path();
                 fs::write(dir.join(REPORT_TAB), live)?;
                 fs::write(dir.join(NEW_JSON), b"new json")?;
@@ -3300,7 +3303,8 @@ mod tests {
         {
             for mode in [Mode::Create, Mode::Replace] {
                 for recover in [false, true] {
-                    let temp = tempfile::Builder::new().prefix("perfladder-json-change-").tempdir()?;
+                    let temp =
+                        tempfile::Builder::new().prefix("perfladder-json-change-").tempdir()?;
                     let dir = temp.path();
                     let pair = Publication::open(dir)?;
                     if mode == Mode::Replace {

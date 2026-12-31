@@ -75,8 +75,14 @@ pub extern "C" fn main() -> i32 {
 fn a_promoted_borrow_evaluates_to_its_operand() {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -84,22 +90,39 @@ fn a_promoted_borrow_evaluates_to_its_operand() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick"] })
-        .ok()
-        .and_then(|f| f.whole(1))
-        .map(|d| d.key)
-        .unwrap_or_else(|| panic!("`pick` from the crate root"));
+    let pick = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["pick"] },
+    )
+    .ok()
+    .and_then(|f| f.whole(1))
+    .map(|d| d.key)
+    .unwrap_or_else(|| panic!("`pick` from the crate root"));
     let prepared = &Prepares::new();
     let mut buckets = None;
-    store.ensure(&names, &mut front.keys, Want::Fn(pick)).unwrap_or_else(|e| panic!("pick's head: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(pick))
+        .unwrap_or_else(|e| panic!("pick's head: {e:?}"));
     let owner = front.keys.item(pick).unwrap_or_else(|_| panic!("pick's checker key"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, pick).unwrap_or_else(|e| panic!("pick lowers: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, pick)
+        .unwrap_or_else(|e| panic!("pick lowers: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let promoted: Vec<blaze_typeck::ExprId> = {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("pick's spelling");
         let scope = body.scope(&spell);
-        let checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("pick did not check: {e:?}"));
+        let checked = check_body(&mut records, &body, &scope)
+            .unwrap_or_else(|e| panic!("pick did not check: {e:?}"));
         assert!(checked.diags.is_empty(), "pick checks with no diagnostic: {:?}", checked.diags);
         checked.promoted.iter().copied().collect()
     };
@@ -108,13 +131,25 @@ fn a_promoted_borrow_evaluates_to_its_operand() {
     let mut lines = Vec::new();
     for &borrow in &promoted {
         let key = promoted_key(owner, borrow, PROGRAM);
-        let line = match consts.body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None) {
+        let line = match consts.body_value(
+            &mut records,
+            prepared,
+            owner,
+            BodyRoot::Promoted(borrow),
+            key,
+            blaze_typeck::PTys::EMPTY,
+            &[],
+            None,
+        ) {
             Ok(rec) => match rec.data.allocs.first() {
                 Some(root) if root.relocs.is_empty() && rec.data.allocs.len() == 1 => {
-                    let bytes: Vec<String> = root.bytes.iter().map(|b| format!("{b:02x}")).collect();
+                    let bytes: Vec<String> =
+                        root.bytes.iter().map(|b| format!("{b:02x}")).collect();
                     format!("promoted value: {}", bytes.join(" "))
                 }
-                Some(_) | None => format!("promoted value: a record that is no plain value: {rec:?}"),
+                Some(_) | None => {
+                    format!("promoted value: a record that is no plain value: {rec:?}")
+                }
             },
             Err(e) => format!("promoted value: refused: {e}"),
         };
@@ -125,7 +160,16 @@ fn a_promoted_borrow_evaluates_to_its_operand() {
     assert_eq!(lines, ["promoted value: 04 00 00 00 05 00 00 00", "promoted value: 07 00 00 00"]);
     // An expression id no body holds: never a promoted borrow, refused by name.
     let nowhere = blaze_typeck::ExprId(u32::MAX);
-    let refused = match consts.body_value(&mut records, prepared, owner, BodyRoot::Promoted(nowhere), promoted_key(owner, nowhere, PROGRAM), blaze_typeck::PTys::EMPTY, &[], None) {
+    let refused = match consts.body_value(
+        &mut records,
+        prepared,
+        owner,
+        BodyRoot::Promoted(nowhere),
+        promoted_key(owner, nowhere, PROGRAM),
+        blaze_typeck::PTys::EMPTY,
+        &[],
+        None,
+    ) {
         Err(ConstFail::NotPromoted { .. }) => "not promoted: refused (NotPromoted)".to_string(),
         Err(e) => format!("not promoted: refused otherwise: {e}"),
         Ok(rec) => format!("not promoted: evaluated: {rec:?}"),
@@ -185,8 +229,14 @@ pub extern "C" fn main() -> i32 {
 fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
     let files = [SourceFile { path: "src/main.rs", text: AUTOREF_PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
@@ -194,33 +244,65 @@ fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
-    let pick = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["pick_autoref"] })
-        .ok()
-        .and_then(|f| f.whole(1))
-        .map(|d| d.key)
-        .unwrap_or_else(|| panic!("`pick_autoref` from root"));
+    let pick = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["pick_autoref"] },
+    )
+    .ok()
+    .and_then(|f| f.whole(1))
+    .map(|d| d.key)
+    .unwrap_or_else(|| panic!("`pick_autoref` from root"));
     let prepared = &Prepares::new();
     let mut buckets = None;
     store.ensure(&names, &mut front.keys, Want::Fn(pick)).unwrap_or_else(|e| panic!("head: {e:?}"));
     let owner = front.keys.item(pick).unwrap_or_else(|_| panic!("owner key"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, pick).unwrap_or_else(|e| panic!("lower: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, pick)
+        .unwrap_or_else(|e| panic!("lower: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let borrow = {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("check: {e:?}"));
+        let checked =
+            check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("check: {e:?}"));
         assert!(checked.diags.is_empty(), "diags: {:?}", checked.diags);
-        assert_eq!(checked.promoted.len(), 1, "expected 1 promoted autoref, got {:?}", checked.promoted);
+        assert_eq!(
+            checked.promoted.len(),
+            1,
+            "expected 1 promoted autoref, got {:?}",
+            checked.promoted
+        );
         checked.promoted[0]
     };
     let mut consts = Consts::new();
     let key = promoted_key(owner, borrow, AUTOREF_PROGRAM);
     let rec = consts
-        .body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None)
+        .body_value(
+            &mut records,
+            prepared,
+            owner,
+            BodyRoot::Promoted(borrow),
+            key,
+            blaze_typeck::PTys::EMPTY,
+            &[],
+            None,
+        )
         .unwrap_or_else(|e| panic!("body_value failed: {e}"));
     assert_eq!(rec.data.allocs.len(), 1, "single allocation for unadjusted enum value: {rec:?}");
-    assert!(rec.data.allocs[0].relocs.is_empty(), "no relocations for unadjusted enum value: {rec:?}");
+    assert!(
+        rec.data.allocs[0].relocs.is_empty(),
+        "no relocations for unadjusted enum value: {rec:?}"
+    );
     assert_eq!(rec.data.allocs[0].bytes.as_slice(), &[2u8], "`Fork::C` discriminant is 2");
 }
 
@@ -231,8 +313,10 @@ fn a_promoted_autoref_evaluates_to_its_unadjusted_value() {
 fn callee_coroutine_with_promoted_borrow_and_nested_future_runs() {
     use blaze_ladder::run::run;
 
-    const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
-    const FUTURE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
+    const PRELUDE: &str =
+        include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+    const FUTURE: &str =
+        include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
     const MAIN: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types, builtin_syntax)]
 #![no_core]
 #![no_main]
@@ -293,10 +377,18 @@ pub extern "C" fn main() -> i32 {
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
         SourceFile { path: "src/future.rs", text: FUTURE },
     ];
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
     let got = run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("async callee promoted borrow + nested future failed: {e}"));
-    assert_eq!(got, 43, "40 (callee promoted borrow) + 2 (nested saved future) + 1 (tuple element)");
+    assert_eq!(
+        got, 43,
+        "40 (callee promoted borrow) + 2 (nested saved future) + 1 (tuple element)"
+    );
 }
 
 /// Regression test for hashbrown's `Group::static_empty()` (`&ALIGNED_BYTES.bytes`):
@@ -392,8 +484,14 @@ pub extern "C" fn main() -> i32 {
 
     let files = [SourceFile { path: "src/main.rs", text: STATIC_EMPTY_PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
@@ -409,31 +507,65 @@ pub extern "C" fn main() -> i32 {
         ("static_empty", 3u8, &[0xFFu8; 8][..]),
         ("aligned_scalar", 4u8, &0x1234_5678u64.to_le_bytes()[..]),
     ] {
-        let f = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[fn_name] })
-            .ok()
-            .and_then(|found| found.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{fn_name}` from root"));
-        store.ensure(&names, &mut front.keys, Want::Fn(f)).unwrap_or_else(|e| panic!("{fn_name} head: {e:?}"));
+        let f = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[fn_name] },
+        )
+        .ok()
+        .and_then(|found| found.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{fn_name}` from root"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(f))
+            .unwrap_or_else(|e| panic!("{fn_name} head: {e:?}"));
         let owner = front.keys.item(f).unwrap_or_else(|_| panic!("{fn_name} owner"));
-        let body = lower_fn(&names, prepared, &mut front.keys, &mut store, f).unwrap_or_else(|e| panic!("{fn_name} lower: {e}"));
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let body = lower_fn(&names, prepared, &mut front.keys, &mut store, f)
+            .unwrap_or_else(|e| panic!("{fn_name} lower: {e}"));
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let borrow = {
             let view = body.lowered.view();
             let spell = Spelling::of(&view).must("spelling");
             let scope = body.scope(&spell);
-            let checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("{fn_name} check: {e:?}"));
+            let checked = check_body(&mut records, &body, &scope)
+                .unwrap_or_else(|e| panic!("{fn_name} check: {e:?}"));
             assert!(checked.diags.is_empty(), "{fn_name} diags: {:?}", checked.diags);
-            assert_eq!(checked.promoted.len(), 1, "{fn_name}: expected 1 promoted const field borrow, got {:?}", checked.promoted);
+            assert_eq!(
+                checked.promoted.len(),
+                1,
+                "{fn_name}: expected 1 promoted const field borrow, got {:?}",
+                checked.promoted
+            );
             checked.promoted[0]
         };
         let key = promoted_key(owner, borrow, STATIC_EMPTY_PROGRAM);
         let rec = consts
-            .body_value(&mut records, prepared, owner, BodyRoot::Promoted(borrow), key, blaze_typeck::PTys::EMPTY, &[], None)
+            .body_value(
+                &mut records,
+                prepared,
+                owner,
+                BodyRoot::Promoted(borrow),
+                key,
+                blaze_typeck::PTys::EMPTY,
+                &[],
+                None,
+            )
             .unwrap_or_else(|e| panic!("{fn_name} body_value failed: {e}"));
         assert_eq!(rec.data.allocs.len(), 1, "{fn_name}: single allocation");
         assert_eq!(rec.data.allocs[0].bytes.as_slice(), want_bytes, "{fn_name}: bytes mismatch");
-        assert_eq!(rec.data.allocs[0].align, want_align, "{fn_name}: alignment must be preserved from base struct");
+        assert_eq!(
+            rec.data.allocs[0].align, want_align,
+            "{fn_name}: alignment must be preserved from base struct"
+        );
     }
 
     let got = run(&files, "src/main.rs", None, new)
@@ -530,10 +662,18 @@ pub extern "C" fn main() -> i32 {
 "#;
 
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
     let got = run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("mut empty array + const deref JIT run failed: {e}"));
-    assert_eq!(got, 42, "promoted `&mut []` and `&*TEST_DATA` must outlive stack frame and stay aligned");
+    assert_eq!(
+        got, 42,
+        "promoted `&mut []` and `&*TEST_DATA` must outlive stack frame and stay aligned"
+    );
 }
 
 /// Regression for issue #2986 (`memchr_n::vector::scan_ops` / `comrak 0.59.0`):
@@ -643,8 +783,16 @@ pub extern "C" fn main() -> i32 {
 "#;
 
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
     let got = run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("inline const block generic fn ptrs JIT run failed: {e}"));
-    assert_eq!(got, 42, "promoted `&const {{ ScanOps::new(f::<K>, g::<K>) }}` must outlive stack frame");
+    assert_eq!(
+        got, 42,
+        "promoted `&const {{ ScanOps::new(f::<K>, g::<K>) }}` must outlive stack frame"
+    );
 }

@@ -14,16 +14,17 @@
 //! body solve reads the module's finished sequence cut there ([`Cells::body_cuts`]), as it reads
 //! a `mod` child's cut by its mark.
 
-
 use core::cell::RefCell;
 
-use hashbrown::HashMap;
 use blaze_ids::id::{ContentId, ItemKey};
 use blaze_surface::ScopeBuilder;
+use hashbrown::HashMap;
 
 use super::edit::MemberRefusal;
 use super::switch::{MOST_ROUNDS, Unwritten};
-use super::{Answered, BuiltDeps, Cells, DepAnswer, EnumNames, Filled, FragId, ModId, Outside, Slot};
+use super::{
+    Answered, BuiltDeps, Cells, DepAnswer, EnumNames, Filled, FragId, ModId, Outside, Slot,
+};
 use crate::facts::ScopeFacts;
 use crate::resolve::Built;
 use crate::scope::Resolved;
@@ -65,7 +66,11 @@ impl<'r, 'a> FinishedScopes<'r, 'a> {
 }
 
 impl<'a> Outside<&'a str> for FinishedScopes<'_, 'a> {
-    fn fill(&self, key: ItemKey, into: &mut Filled<&'a str>) -> Result<Option<ContentId>, MemberRefusal> {
+    fn fill(
+        &self,
+        key: ItemKey,
+        into: &mut Filled<&'a str>,
+    ) -> Result<Option<ContentId>, MemberRefusal> {
         let Some(r) = self.done.get(&key) else { return Ok(None) };
         self.read.borrow_mut().push(key);
         let s = &r.scope;
@@ -120,7 +125,11 @@ impl<'a> RecordFinishedScopes<'a> {
 
 #[cfg(feature = "records")]
 impl<'a> Outside<&'a str> for RecordFinishedScopes<'a> {
-    fn fill(&self, key: ItemKey, into: &mut Filled<&'a str>) -> Result<Option<ContentId>, MemberRefusal> {
+    fn fill(
+        &self,
+        key: ItemKey,
+        into: &mut Filled<&'a str>,
+    ) -> Result<Option<ContentId>, MemberRefusal> {
         let Some(view) = self.record.scope(key) else { return Ok(None) };
         self.read.borrow_mut().push(key);
         into.bindings.extend(view.bindings());
@@ -240,9 +249,15 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
     for &(block, len) in tree.cuts {
         c.body_cuts.insert(block, len);
     }
-    let count = ModId::try_from(c.modules.len()).map_err(|_| Unwritten::Load(super::CellError::Facts {
-        module: root, error: blaze_surface::SurfaceError::NotBuilt(blaze_surface::NotBuilt { method: "body module count", item: root }),
-    }))?;
+    let count = ModId::try_from(c.modules.len()).map_err(|_| {
+        Unwritten::Load(super::CellError::Facts {
+            module: root,
+            error: blaze_surface::SurfaceError::NotBuilt(blaze_surface::NotBuilt {
+                method: "body module count",
+                item: root,
+            }),
+        })
+    })?;
     c.pend(0..count);
     c.fill_macro_use_children();
     c.run(facts, expand, &[]).map_err(Unwritten::Run)?;
@@ -260,7 +275,9 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
         if rounds > MOST_ROUNDS {
             return Err(Unwritten::Rounds);
         }
-        let (_, outside) = c.load_more_reading(facts, extra, tree.places, tree.members).map_err(Unwritten::Load)?;
+        let (_, outside) = c
+            .load_more_reading(facts, extra, tree.places, tree.members)
+            .map_err(Unwritten::Load)?;
         c.pend(outside.iter().copied());
         c.fill_macro_use_children();
         c.run(facts, expand, &[]).map_err(Unwritten::Run)?;
@@ -270,16 +287,28 @@ pub(crate) fn solve_body_in<'a, F: ScopeFacts<Name = &'a str>>(
     }
     let mut sites = Vec::new();
     (tree.sites)(&mut sites);
-    let ix = c.write_index_at(&sites, &mut Vec::new(), &mut Vec::new())
+    let ix = c
+        .write_index_at(&sites, &mut Vec::new(), &mut Vec::new())
         .map_err(|module| Unwritten::TextualLimit { module })?;
     let mut keys: Vec<ItemKey> = Vec::new();
-    keys.extend(c.modules.iter().filter(|m| m.answered == Answered::Text && !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key));
+    keys.extend(
+        c.modules
+            .iter()
+            .filter(|m| {
+                m.answered == Answered::Text && !m.foreign && !m.unread && m.text != FragId::MAX
+            })
+            .map(|m| m.key),
+    );
     keys.sort_unstable();
     let mut out = Vec::with_capacity(keys.len());
     for &k in keys.iter() {
         let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
         if unknown > 0 {
-            return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
+            return Err(Unwritten::Unknown {
+                module: k,
+                count: unknown,
+                why: c.first_unknown(&ix, k),
+            });
         }
         out.push((k, scope));
     }
@@ -309,7 +338,11 @@ impl<N: crate::Name> Cells<'_, N> {
     /// Count the flattened textual sequence through each requested position (including
     /// equal slots). Walk a module once, even when another module carries its definitions
     /// out through `#[macro_use]`. Only expansions inherit the enclosing prefix.
-    pub(super) fn textual_cuts(&self, at: &[(ItemKey, u32)], cuts: &mut Vec<((ItemKey, u32), u32)>) -> Result<(), ItemKey> {
+    pub(super) fn textual_cuts(
+        &self,
+        at: &[(ItemKey, u32)],
+        cuts: &mut Vec<((ItemKey, u32), u32)>,
+    ) -> Result<(), ItemKey> {
         if at.is_empty() {
             return Ok(());
         }
@@ -331,11 +364,17 @@ impl<N: crate::Name> Cells<'_, N> {
         let mut lengths: Vec<Option<u32>> = Vec::new();
         lengths.resize(at.len(), None);
 
-        let enter = |frag: FragId, count: u32| CutFrame { frag, slot: 0, query: queries.partition_point(|q| q.0 < frag), count };
+        let enter = |frag: FragId, count: u32| CutFrame {
+            frag,
+            slot: 0,
+            query: queries.partition_point(|q| q.0 < frag),
+            count,
+        };
         let mut stack: Vec<CutFrame> = Vec::new();
         // Enter with an unknown total and publish it only on normal exit. A missing
         // record invalidates the rest of every active module, but earlier cuts stand.
-        let mut totals: HashMap<ModId, Option<u32>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut totals: HashMap<ModId, Option<u32>, foldhash::fast::FixedState> =
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         for &(target, _, _) in queries.iter() {
             let module = self.frags[target as usize].module;
             let root = self.modules[module as usize].text;
@@ -348,8 +387,11 @@ impl<N: crate::Name> Cells<'_, N> {
             while let Some(frame) = stack.last_mut() {
                 let frag = &self.frags[frame.frag as usize];
                 // MAX encodes a missing cut in both held-body and body-scope records.
-                let add = |a: u32, b: u32| a.checked_add(b).filter(|&n| n != u32::MAX)
-                    .ok_or_else(|| self.modules[module as usize].key);
+                let add = |a: u32, b: u32| {
+                    a.checked_add(b)
+                        .filter(|&n| n != u32::MAX)
+                        .ok_or_else(|| self.modules[module as usize].key)
+                };
                 let next = frag.slots.get(frame.slot).copied();
                 while let Some(&(f, pos, i)) = queries.get(frame.query) {
                     if f != frame.frag || next.map_or(false, |(p, _)| p <= pos) {

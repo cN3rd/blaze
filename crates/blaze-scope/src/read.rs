@@ -46,7 +46,9 @@ impl From<Option<Binding>> for NameAnswer {
     /// a `ModuleScope` record, or over a working form's `get(..).copied()`.
     fn from(binding: Option<Binding>) -> NameAnswer {
         match binding {
-            Some(b) => NameAnswer::Found { def: b.def, vis: b.vis, state: b.state, origin: b.origin },
+            Some(b) => {
+                NameAnswer::Found { def: b.def, vis: b.vis, state: b.state, origin: b.origin }
+            }
             None => NameAnswer::Absent,
         }
     }

@@ -8,26 +8,28 @@ extern crate alloc;
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-use core::mem::size_of;
 #[cfg(test)]
 use core::mem::offset_of;
+use core::mem::size_of;
 
-use blaze_format::{FormatError, Placed, Record, Rel, Slice, SpanRef, Writer, WriterIn, WriterOpts, field};
+use alloc::{collections::TryReserveError, vec::Vec};
+use blaze_format::{
+    FormatError, Placed, Record, Rel, Slice, SpanRef, Writer, WriterIn, WriterOpts, field,
+};
 use blaze_lir::func::{
-    AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, DataPositionRec, DataRec, DataRelocRec,
-    InlinedRec, IntrinsicRec, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec, RefKind, RefRec, SigRec,
-    SlotRec, VarRec,
+    AsmOperandKind, AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, DataPositionRec, DataRec,
+    DataRelocRec, InlinedRec, IntrinsicRec, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec,
+    RefKind, RefRec, SigRec, SlotRec, VarRec,
 };
 use blaze_lir::{Head, LirTablesView};
-use alloc::{collections::TryReserveError, vec::Vec};
 use blaze_zir::{ItemMetadata, blaze_flags, repr_flags};
 
 pub mod checked_arith;
 pub mod const_eval_seam;
 mod record;
 
-use self::record::{LirMetaRecord, STAGE_B_SCHEMA, open_stage_b_record};
 pub use self::record::{AirRecordError, OpenAirRecord};
+use self::record::{LirMetaRecord, STAGE_B_SCHEMA, open_stage_b_record};
 pub use blaze_flow::flow::FieldMask;
 
 pub const BZAIR_MAGIC: [u8; 8] = *b"BZAIR01\0";
@@ -167,13 +169,19 @@ impl core::fmt::Debug for AirLirMeta {
 pub struct AirTy(pub u32);
 
 impl AirTy {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for AirTy {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 /// Record-local reference directory row, never a process-local item index.
@@ -182,13 +190,19 @@ impl Wire for AirTy {
 pub struct ItemId(pub u32);
 
 impl ItemId {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for ItemId {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[repr(transparent)]
@@ -196,13 +210,19 @@ impl Wire for ItemId {
 pub struct Local(pub u32);
 
 impl Local {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for Local {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[repr(transparent)]
@@ -210,13 +230,19 @@ impl Wire for Local {
 pub struct PlaceId(pub u32);
 
 impl PlaceId {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for PlaceId {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[repr(transparent)]
@@ -224,13 +250,19 @@ impl Wire for PlaceId {
 pub struct Block(pub u32);
 
 impl Block {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for Block {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[repr(transparent)]
@@ -238,13 +270,19 @@ impl Wire for Block {
 pub struct CalleeId(pub u32);
 
 impl CalleeId {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for CalleeId {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[repr(transparent)]
@@ -252,13 +290,19 @@ impl Wire for CalleeId {
 pub struct ConstId(pub u32);
 
 impl ConstId {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for ConstId {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[repr(transparent)]
@@ -266,13 +310,19 @@ impl Wire for ConstId {
 pub struct ConstBitsId(pub u32);
 
 impl ConstBitsId {
-    pub const fn index(self) -> usize { self.0 as usize }
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
 }
 
 impl Wire for ConstBitsId {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self.0); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { Some(Self(input.next()?)) }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self.0);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        Some(Self(input.next()?))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -320,7 +370,10 @@ pub enum PortableTy {
     U128,
     Usize,
     /// Arbitrary bit-width integer `u1`..`u127` / `i1`..`i127` (excluding standard widths `8, 16, 32, 64`).
-    BitInt { signed: bool, bits: u8 },
+    BitInt {
+        signed: bool,
+        bits: u8,
+    },
     F16,
     F32,
     F64,
@@ -335,25 +388,69 @@ pub enum PortableTy {
     Array(AirTy, u64),
     ArrayGeneric(AirTy, AirTy),
     Tuple(Range),
-    Adt { item: ItemId, args: Range },
-    FnDef { item: ItemId, args: Range },
-    FnPtr { sig: Range, header: u8 },
-    Closure { item: ItemId, ordinal: u32, args: Range },
-    Coroutine { item: ItemId, ordinal: u32, args: Range },
-    Future { ordinal: u32, env: AirTy, output: AirTy },
+    Adt {
+        item: ItemId,
+        args: Range,
+    },
+    FnDef {
+        item: ItemId,
+        args: Range,
+    },
+    FnPtr {
+        sig: Range,
+        header: u8,
+    },
+    Closure {
+        item: ItemId,
+        ordinal: u32,
+        args: Range,
+    },
+    Coroutine {
+        item: ItemId,
+        ordinal: u32,
+        args: Range,
+    },
+    Future {
+        ordinal: u32,
+        env: AirTy,
+        output: AirTy,
+    },
     DynTrait(Range),
     Param(u32),
     ConstParam(u32),
-    ConstValue { ty: AirTy, bits: ConstBitsId },
-    Opaque { item: ItemId, args: Range },
-    Alias { item: ItemId, member: ItemId, args: Range },
-    ExTrait { item: ItemId, args: Range },
-    ExProjection { item: ItemId, args: Range, term: AirTy },
+    ConstValue {
+        ty: AirTy,
+        bits: ConstBitsId,
+    },
+    Opaque {
+        item: ItemId,
+        args: Range,
+    },
+    Alias {
+        item: ItemId,
+        member: ItemId,
+        args: Range,
+    },
+    ExTrait {
+        item: ItemId,
+        args: Range,
+    },
+    ExProjection {
+        item: ItemId,
+        args: Range,
+        term: AirTy,
+    },
     ExAuto(ItemId),
     Foreign(ItemId),
-    Record { schema: u64, fields: Range },
+    Record {
+        schema: u64,
+        fields: Range,
+    },
     Union(Range),
-    Pattern { base: AirTy, members: Range },
+    Pattern {
+        base: AirTy,
+        members: Range,
+    },
     Capability(u32),
     Secret(AirTy),
 }
@@ -416,30 +513,37 @@ impl TyWords {
 }
 
 const SIGNED: [PortableTy; 6] = [
-    PortableTy::Isize, PortableTy::I8, PortableTy::I16, PortableTy::I32,
-    PortableTy::I64, PortableTy::I128,
+    PortableTy::Isize,
+    PortableTy::I8,
+    PortableTy::I16,
+    PortableTy::I32,
+    PortableTy::I64,
+    PortableTy::I128,
 ];
 const UNSIGNED: [PortableTy; 6] = [
-    PortableTy::Usize, PortableTy::U8, PortableTy::U16, PortableTy::U32,
-    PortableTy::U64, PortableTy::U128,
+    PortableTy::Usize,
+    PortableTy::U8,
+    PortableTy::U16,
+    PortableTy::U32,
+    PortableTy::U64,
+    PortableTy::U128,
 ];
-const FLOATS: [PortableTy; 4] = [
-    PortableTy::F16, PortableTy::F32, PortableTy::F64, PortableTy::F128,
-];
+const FLOATS: [PortableTy; 4] =
+    [PortableTy::F16, PortableTy::F32, PortableTy::F64, PortableTy::F128];
 
 pub fn encode_ty(ty: PortableTy) -> TyWords {
     use PortableTy::{
         Adt, Alias, Array, ArrayGeneric, BitInt, Bool, Capability, Char, Closure, ConstParam,
-        ConstValue, Coroutine, DynTrait, ExAuto, ExProjection, ExTrait, F16, F32, F64, F128,
-        FnDef, FnPtr, Foreign, Future, I8, I16, I32, I64, I128, Isize, MutRef, Never, Opaque,
-        OutRef, Param, Pattern, RawConst, RawMut, Record, Secret, SharedRef, Slice, Str, Tuple,
-        U8, U16, U32, U64, U128, Union, Unit, Usize,
+        ConstValue, Coroutine, DynTrait, ExAuto, ExProjection, ExTrait, F16, F32, F64, F128, FnDef,
+        FnPtr, Foreign, Future, I8, I16, I32, I64, I128, Isize, MutRef, Never, Opaque, OutRef,
+        Param, Pattern, RawConst, RawMut, Record, Secret, SharedRef, Slice, Str, Tuple, U8, U16,
+        U32, U64, U128, Union, Unit, Usize,
     };
     use ty_tag::{
         ADT, ALIAS, ARRAY, ARRAY_GENERIC, BIT_INT, BOOL, CAPABILITY, CHAR, CLOSURE, CONST_PARAM,
         CONST_VALUE, COROUTINE, DYNAMIC, EX_AUTO, EX_PROJ, EX_TRAIT, FLOAT, FN_DEF, FN_PTR,
-        FOREIGN, FUTURE, INT, NEVER, OPAQUE, OUT_REF, PARAM, PAT, PTR, RECORD, REF, SECRET,
-        SLICE, STR, TUPLE, UINT, UNION, UNIT,
+        FOREIGN, FUTURE, INT, NEVER, OPAQUE, OUT_REF, PARAM, PAT, PTR, RECORD, REF, SECRET, SLICE,
+        STR, TUPLE, UINT, UNION, UNIT,
     };
     let (tag, w) = match ty {
         Unit => (UNIT, [0; 4]),
@@ -519,8 +623,8 @@ fn decode_ty_form(words: TyWords) -> Option<PortableTy> {
     use ty_tag::{
         ADT, ALIAS, ARRAY, ARRAY_GENERIC, BIT_INT, BOOL, CAPABILITY, CHAR, CLOSURE, CONST_PARAM,
         CONST_VALUE, COROUTINE, DYNAMIC, EX_AUTO, EX_PROJ, EX_TRAIT, FLOAT, FN_DEF, FN_PTR,
-        FOREIGN, FUTURE, INT, NEVER, OPAQUE, OUT_REF, PARAM, PAT, PTR, RECORD, REF, SECRET,
-        SLICE, STR, TUPLE, UINT, UNION, UNIT,
+        FOREIGN, FUTURE, INT, NEVER, OPAQUE, OUT_REF, PARAM, PAT, PTR, RECORD, REF, SECRET, SLICE,
+        STR, TUPLE, UINT, UNION, UNIT,
     };
     let [a, b, c, d] = words.w;
     let range = |start, end| Range { start, end };
@@ -594,7 +698,10 @@ impl PortableTys {
         let id = u32::try_from(self.nodes.len());
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = id {
-                if { self.nodes.push(encode_ty(ty)); true } {
+                if {
+                    self.nodes.push(encode_ty(ty));
+                    true
+                } {
                     return AirTy(index);
                 }
             }
@@ -607,7 +714,10 @@ impl PortableTys {
         let start = self.lists.len();
         if !self.failed && tys.len() <= MAX_LIST_ROWS.saturating_sub(start) {
             if let (Ok(start), Ok(end)) = (u32::try_from(start), u32::try_from(start + tys.len())) {
-                if { self.lists.extend(tys.iter().map(|ty| ty.0)); true } {
+                if {
+                    self.lists.extend(tys.iter().map(|ty| ty.0));
+                    true
+                } {
                     return Range { start, end };
                 }
             }
@@ -620,7 +730,10 @@ impl PortableTys {
     pub fn push_const(&mut self, ty: AirTy, bits: u128) -> AirTy {
         if !self.failed && self.nodes.len() < MAX_TYPE_ROWS {
             if let Ok(index) = u32::try_from(self.const_bits.len()) {
-                if { self.const_bits.push(split_wide(bits)); true } {
+                if {
+                    self.const_bits.push(split_wide(bits));
+                    true
+                } {
                     return self.push(PortableTy::ConstValue { ty, bits: ConstBitsId(index) });
                 }
             }
@@ -728,10 +841,7 @@ const fn split_wide(bits: u128) -> [u32; 4] {
 }
 
 const fn join_wide([a, b, c, d]: [u32; 4]) -> u128 {
-    (a as u128)
-        | ((b as u128) << 32)
-        | ((c as u128) << 64)
-        | ((d as u128) << 96)
+    (a as u128) | ((b as u128) << 32) | ((c as u128) << 64) | ((d as u128) << 96)
 }
 
 /// Enumerate word-level representations alongside their Rust forms. The only persisted values
@@ -757,13 +867,19 @@ impl WordWriter<'_> {
 
 impl Wire for u32 {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(self); }
-    fn read(input: &mut WordReader<'_>) -> Option<Self> { input.next() }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(self);
+    }
+    fn read(input: &mut WordReader<'_>) -> Option<Self> {
+        input.next()
+    }
 }
 
 impl Wire for bool {
     const WORDS: usize = 1;
-    fn write(self, out: &mut WordWriter<'_>) { out.put(u32::from(self)); }
+    fn write(self, out: &mut WordWriter<'_>) {
+        out.put(u32::from(self));
+    }
     fn read(input: &mut WordReader<'_>) -> Option<Self> {
         match input.next()? {
             0 => Some(false),
@@ -812,11 +928,7 @@ impl<T: Wire> Wire for Option<T> {
         }
     }
     fn read(input: &mut WordReader<'_>) -> Option<Self> {
-        if bool::read(input)? {
-            Some(Some(T::read(input)?))
-        } else {
-            Some(None)
-        }
+        if bool::read(input)? { Some(Some(T::read(input)?)) } else { Some(None) }
     }
 }
 
@@ -854,10 +966,7 @@ pub enum LocalKind {
 }
 
 impl Wire for LocalKind {
-    const WORDS: usize = 1 + widest_payload(&[
-        u32::WORDS,
-        Local::WORDS,
-    ]);
+    const WORDS: usize = 1 + widest_payload(&[u32::WORDS, Local::WORDS]);
 
     fn write(self, out: &mut WordWriter<'_>) {
         match self {
@@ -922,7 +1031,8 @@ pub struct LocalDecl {
 }
 
 impl Wire for LocalDecl {
-    const WORDS: usize = AirTy::WORDS + LocalKind::WORDS + bool::WORDS + Option::<DropContext>::WORDS + bool::WORDS;
+    const WORDS: usize =
+        AirTy::WORDS + LocalKind::WORDS + bool::WORDS + Option::<DropContext>::WORDS + bool::WORDS;
 
     fn write(self, out: &mut WordWriter<'_>) {
         self.ty.write(out);
@@ -1031,7 +1141,8 @@ pub struct Place {
 }
 
 impl Wire for Place {
-    const WORDS: usize = Local::WORDS + Option::<PlaceId>::WORDS + Option::<Proj>::WORDS + AirTy::WORDS;
+    const WORDS: usize =
+        Local::WORDS + Option::<PlaceId>::WORDS + Option::<Proj>::WORDS + AirTy::WORDS;
 
     fn write(self, out: &mut WordWriter<'_>) {
         self.local.write(out);
@@ -1158,10 +1269,7 @@ pub enum Operand {
 }
 
 impl Wire for Operand {
-    const WORDS: usize = 1 + widest_payload(&[
-        PlaceId::WORDS,
-        ConstId::WORDS,
-    ]);
+    const WORDS: usize = 1 + widest_payload(&[PlaceId::WORDS, ConstId::WORDS]);
 
     fn write(self, out: &mut WordWriter<'_>) {
         match self {
@@ -1600,8 +1708,16 @@ impl Wire for Value {
         Some(match input.next()? {
             0 => Self::Use(Wire::read(input)?),
             1 => Self::RawAddress { place: Wire::read(input)?, mutable: Wire::read(input)? },
-            2 => Self::Binary { op: Wire::read(input)?, lhs: Wire::read(input)?, rhs: Wire::read(input)? },
-            3 => Self::CheckedBinary { op: Wire::read(input)?, lhs: Wire::read(input)?, rhs: Wire::read(input)? },
+            2 => Self::Binary {
+                op: Wire::read(input)?,
+                lhs: Wire::read(input)?,
+                rhs: Wire::read(input)?,
+            },
+            3 => Self::CheckedBinary {
+                op: Wire::read(input)?,
+                lhs: Wire::read(input)?,
+                rhs: Wire::read(input)?,
+            },
             4 => Self::Unary { op: Wire::read(input)?, operand: Wire::read(input)? },
             5 => Self::Cast {
                 kind: Wire::read(input)?,
@@ -1795,13 +1911,34 @@ impl Wire for AsmArch {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum StmtKind {
     Nop,
-    Assign { dest: PlaceId, value: Value },
-    BorrowPlace { dest: PlaceId, place: PlaceId, kind: BorrowKind, loan: u32 },
+    Assign {
+        dest: PlaceId,
+        value: Value,
+    },
+    BorrowPlace {
+        dest: PlaceId,
+        place: PlaceId,
+        kind: BorrowKind,
+        loan: u32,
+    },
     TwoPhaseActivate(u32),
-    LoadPlace { dest: PlaceId, place: PlaceId },
-    StorePlace { place: PlaceId, value: Operand },
-    MovePlace { dest: PlaceId, place: PlaceId },
-    DropPlace { place: PlaceId, next: Block, unwind: Unwind },
+    LoadPlace {
+        dest: PlaceId,
+        place: PlaceId,
+    },
+    StorePlace {
+        place: PlaceId,
+        value: Operand,
+    },
+    MovePlace {
+        dest: PlaceId,
+        place: PlaceId,
+    },
+    DropPlace {
+        place: PlaceId,
+        next: Block,
+        unwind: Unwind,
+    },
     DropWith {
         place: PlaceId,
         ctx: Local,
@@ -1821,9 +1958,22 @@ pub enum StmtKind {
         next: Option<Block>,
         unwind: Unwind,
     },
-    MakeClosure { dest: PlaceId, callee: CalleeId, captures: Range, kind: ClosureKind },
-    Suspend { kind: SuspendKind, resume: Block, drop: Block },
-    SwitchInt { on: Operand, cases: Range, otherwise: Block },
+    MakeClosure {
+        dest: PlaceId,
+        callee: CalleeId,
+        captures: Range,
+        kind: ClosureKind,
+    },
+    Suspend {
+        kind: SuspendKind,
+        resume: Block,
+        drop: Block,
+    },
+    SwitchInt {
+        on: Operand,
+        cases: Range,
+        otherwise: Block,
+    },
     Goto(Block),
     Return,
     Resume,
@@ -1852,14 +2002,24 @@ pub enum StmtKind {
         unwind: Unwind,
     },
     Assume(Operand),
-    RefineCheck { cond: Operand, next: Block, unwind: Unwind },
-    SetDiscriminant { place: PlaceId, variant: u32 },
+    RefineCheck {
+        cond: Operand,
+        next: Block,
+        unwind: Unwind,
+    },
+    SetDiscriminant {
+        place: PlaceId,
+        variant: u32,
+    },
     Cancelled,
     Terminate,
     FakeRead(PlaceId),
     Deinit(PlaceId),
     Defer(Block),
-    TailCall { callee: CalleeId, args: Range },
+    TailCall {
+        callee: CalleeId,
+        args: Range,
+    },
 }
 
 impl Wire for StmtKind {
@@ -1872,15 +2032,34 @@ impl Wire for StmtKind {
         PlaceId::WORDS + Block::WORDS + Unwind::WORDS,
         PlaceId::WORDS + Local::WORDS + bool::WORDS + bool::WORDS + Block::WORDS + Unwind::WORDS,
         Local::WORDS,
-        CalleeId::WORDS + Range::WORDS + Range::WORDS + Range::WORDS + Option::<PlaceId>::WORDS + Option::<Block>::WORDS
+        CalleeId::WORDS
+            + Range::WORDS
+            + Range::WORDS
+            + Range::WORDS
+            + Option::<PlaceId>::WORDS
+            + Option::<Block>::WORDS
             + Unwind::WORDS,
         PlaceId::WORDS + CalleeId::WORDS + Range::WORDS + ClosureKind::WORDS,
         SuspendKind::WORDS + Block::WORDS + Block::WORDS,
         Operand::WORDS + Range::WORDS + Block::WORDS,
         Block::WORDS,
-        u32::WORDS + AsmArch::WORDS + Range::WORDS + Range::WORDS + Option::<Block>::WORDS + Unwind::WORDS,
-        CalleeId::WORDS + Range::WORDS + Option::<PlaceId>::WORDS + Option::<Block>::WORDS + Unwind::WORDS,
-        Operand::WORDS + bool::WORDS + AssertKind::WORDS + Range::WORDS + Block::WORDS + Unwind::WORDS,
+        u32::WORDS
+            + AsmArch::WORDS
+            + Range::WORDS
+            + Range::WORDS
+            + Option::<Block>::WORDS
+            + Unwind::WORDS,
+        CalleeId::WORDS
+            + Range::WORDS
+            + Option::<PlaceId>::WORDS
+            + Option::<Block>::WORDS
+            + Unwind::WORDS,
+        Operand::WORDS
+            + bool::WORDS
+            + AssertKind::WORDS
+            + Range::WORDS
+            + Block::WORDS
+            + Unwind::WORDS,
         Operand::WORDS,
         Operand::WORDS + Block::WORDS + Unwind::WORDS,
         PlaceId::WORDS + u32::WORDS,
@@ -2147,18 +2326,28 @@ impl StmtKind {
     pub const fn is_terminator(self) -> bool {
         matches!(
             self,
-            Self::DropPlace { .. } | Self::DropWith { .. } | Self::CallPoly { .. }
-                | Self::Suspend { .. } | Self::SwitchInt { .. } | Self::Goto(_)
-                | Self::Return | Self::Resume | Self::Unreachable | Self::InlineAsm { .. }
-                | Self::Intrinsic { .. } | Self::Assert { .. } | Self::RefineCheck { .. }
-                | Self::Cancelled | Self::Terminate | Self::TailCall { .. }
+            Self::DropPlace { .. }
+                | Self::DropWith { .. }
+                | Self::CallPoly { .. }
+                | Self::Suspend { .. }
+                | Self::SwitchInt { .. }
+                | Self::Goto(_)
+                | Self::Return
+                | Self::Resume
+                | Self::Unreachable
+                | Self::InlineAsm { .. }
+                | Self::Intrinsic { .. }
+                | Self::Assert { .. }
+                | Self::RefineCheck { .. }
+                | Self::Cancelled
+                | Self::Terminate
+                | Self::TailCall { .. }
         )
     }
 }
 
 /// Byte positions relative to the owning item.
-#[derive(Default)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Span {
     pub lo: u32,
     pub hi: u32,
@@ -2600,14 +2789,30 @@ struct Columns<'a> {
 pub struct OpenAirBody<'a>(Columns<'a>);
 
 impl<'a> OpenAirBody<'a> {
-    pub fn tys(self) -> PortableTysView<'a> { self.0.tys }
-    pub fn lir(self) -> LirTablesView<'a> { self.0.lir }
-    pub fn metadata(self) -> ItemMetadata { self.0.metadata }
-    pub fn flags(self) -> u32 { self.0.flags }
-    pub fn origins(self) -> u32 { self.0.origins }
-    pub fn refs(self) -> &'a [RefEntry] { self.0.refs }
-    pub fn local_items(self) -> &'a [LocalItemEntry] { self.0.local_items }
-    pub fn data(self) -> &'a [u8] { self.0.data }
+    pub fn tys(self) -> PortableTysView<'a> {
+        self.0.tys
+    }
+    pub fn lir(self) -> LirTablesView<'a> {
+        self.0.lir
+    }
+    pub fn metadata(self) -> ItemMetadata {
+        self.0.metadata
+    }
+    pub fn flags(self) -> u32 {
+        self.0.flags
+    }
+    pub fn origins(self) -> u32 {
+        self.0.origins
+    }
+    pub fn refs(self) -> &'a [RefEntry] {
+        self.0.refs
+    }
+    pub fn local_items(self) -> &'a [LocalItemEntry] {
+        self.0.local_items
+    }
+    pub fn data(self) -> &'a [u8] {
+        self.0.data
+    }
     pub fn locals(self) -> impl ExactSizeIterator<Item = LocalDecl> + 'a {
         CheckedRows::new(self.0.locals)
     }
@@ -2766,10 +2971,8 @@ impl<'a> LoweringView<'a> {
 
     /// Out-of-domain accesses yield an unreachable statement with an invalid span.
     pub fn statement_at(&self, index: usize) -> &'a Statement {
-        const INVALID: Statement = Statement {
-            kind: StmtKind::Unreachable,
-            span: Span { lo: u32::MAX, hi: 0 },
-        };
+        const INVALID: Statement =
+            Statement { kind: StmtKind::Unreachable, span: Span { lo: u32::MAX, hi: 0 } };
         if index >= self.statements.len() {
             return &INVALID;
         }
@@ -2781,9 +2984,12 @@ impl<'a> LoweringView<'a> {
     /// An unknown operand yields the out-of-domain type handle u32::MAX.
     pub fn operand_ty(&self, op: &Operand) -> AirTy {
         match *op {
-            Operand::Copy(place) | Operand::Move(place) => self.places.get(place.index()).map(|row| row.ty),
+            Operand::Copy(place) | Operand::Move(place) => {
+                self.places.get(place.index()).map(|row| row.ty)
+            }
             Operand::Const(id) => self.consts.get(id.index()).map(|row| row.ty),
-        }.unwrap_or(AirTy(u32::MAX))
+        }
+        .unwrap_or(AirTy(u32::MAX))
     }
 }
 
@@ -2928,7 +3134,9 @@ pub enum BodyError {
 impl core::fmt::Display for BodyError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Scratch(error) => write!(f, "Stage A statement permutation scratch allocation: {error}"),
+            Self::Scratch(error) => {
+                write!(f, "Stage A statement permutation scratch allocation: {error}")
+            }
             Self::LocalFormat { index, at, what } => {
                 write!(f, "invalid Stage A local item {index}")?;
                 if let Some(offset) = at {
@@ -2938,7 +3146,9 @@ impl core::fmt::Display for BodyError {
             }
             Self::StageFlags(flags) => write!(f, "invalid Stage A flags {flags:#x}"),
             Self::Metadata => f.write_str("invalid Stage A metadata or record layout"),
-            Self::MissingEntry => f.write_str("Stage A body requires a return local and entry block"),
+            Self::MissingEntry => {
+                f.write_str("Stage A body requires a return local and entry block")
+            }
             Self::BadRow { column, index } => write!(f, "invalid Stage A {column:?} row {index}"),
         }
     }
@@ -2979,23 +3189,32 @@ impl PortableTy {
             U8, U16, U32, U64, U128, Union, Unit, Usize,
         };
         match self {
-            SharedRef(t) | MutRef(t) | RawConst(t) | RawMut(t) | OutRef(t) | Slice(t)
-            | Array(t, _) | Secret(t) => ty(t),
+            SharedRef(t)
+            | MutRef(t)
+            | RawConst(t)
+            | RawMut(t)
+            | OutRef(t)
+            | Slice(t)
+            | Array(t, _)
+            | Secret(t) => ty(t),
             ArrayGeneric(t, n) => ty(t) && ty(n),
             ConstValue { ty: value_ty, .. } => ty(value_ty),
             Future { env, output, .. } => ty(env) && ty(output),
             Tuple(args) | Union(args) | DynTrait(args) | Record { fields: args, .. } => list(args),
             Pattern { base, members } => ty(base) && list(members),
-            Adt { item: id, args } | FnDef { item: id, args } | Opaque { item: id, args }
-            | ExTrait { item: id, args } | Closure { item: id, args, .. }
+            Adt { item: id, args }
+            | FnDef { item: id, args }
+            | Opaque { item: id, args }
+            | ExTrait { item: id, args }
+            | Closure { item: id, args, .. }
             | Coroutine { item: id, args, .. } => item(id) && list(args),
             Alias { item: id, member, args } => item(id) && item(member) && list(args),
             ExProjection { item: id, args, term } => item(id) && list(args) && ty(term),
             ExAuto(id) | Foreign(id) => item(id),
             FnPtr { sig, .. } => list(sig) && !sig.is_empty(),
-            Unit | Bool | Char | Never | I8 | I16 | I32 | I64 | I128 | Isize | U8 | U16
-            | U32 | U64 | U128 | Usize | F16 | F32 | F64 | F128 | Str | Param(_)
-            | ConstParam(_) | Capability(_) => true,
+            Unit | Bool | Char | Never | I8 | I16 | I32 | I64 | I128 | Isize | U8 | U16 | U32
+            | U64 | U128 | Usize | F16 | F32 | F64 | F128 | Str | Param(_) | ConstParam(_)
+            | Capability(_) => true,
             BitInt { bits, .. } => (1..=127).contains(&bits) && !matches!(bits, 8 | 16 | 32 | 64),
         }
     }
@@ -3084,7 +3303,8 @@ impl Columns<'_> {
             return Err(BodyError::StageFlags(self.flags));
         }
         let repr = self.metadata.repr;
-        if self.metadata.blaze & !blaze_flags::ALL != 0 || repr.flags & !repr_flags::ALL != 0
+        if self.metadata.blaze & !blaze_flags::ALL != 0
+            || repr.flags & !repr_flags::ALL != 0
             || (repr.align != 0 && !repr.align.is_power_of_two())
             || (repr.packed != 0 && !repr.packed.is_power_of_two())
         {
@@ -3101,15 +3321,27 @@ impl Columns<'_> {
         let local = |id: Local| id.index() < self.locals.len();
         let place = |id: PlaceId| id.index() < self.places.len();
         let mut name = |r: Range| {
-            self.data.get(r.range()).is_some_and(|s| charge(work, s.len()) && core::str::from_utf8(s).is_ok())
+            self.data
+                .get(r.range())
+                .is_some_and(|s| charge(work, s.len()) && core::str::from_utf8(s).is_ok())
         };
         let mut previous_key = None;
         for (index, entry) in self.refs.iter().enumerate() {
             if !name(Range { start: entry.name_start, end: entry.name_end })
-                || !matches!(entry.kind, ref_kind::FN | ref_kind::METHOD | ref_kind::INTRINSIC
-                    | ref_kind::STATIC | ref_kind::CONST | ref_kind::ADT | ref_kind::TRAIT
-                    | ref_kind::OPAQUE | ref_kind::FOREIGN | ref_kind::CLOSURE_OWNER
-                    | ref_kind::COROUTINE_OWNER)
+                || !matches!(
+                    entry.kind,
+                    ref_kind::FN
+                        | ref_kind::METHOD
+                        | ref_kind::INTRINSIC
+                        | ref_kind::STATIC
+                        | ref_kind::CONST
+                        | ref_kind::ADT
+                        | ref_kind::TRAIT
+                        | ref_kind::OPAQUE
+                        | ref_kind::FOREIGN
+                        | ref_kind::CLOSURE_OWNER
+                        | ref_kind::COROUTINE_OWNER
+                )
                 || entry.flags & !ref_flags::ALL != 0
                 || entry.flags & ref_flags::IS_THREAD_LOCAL != 0 && entry.kind != ref_kind::STATIC
                 || previous_key.is_some_and(|key| key >= entry.fingerprint().0)
@@ -3149,13 +3381,23 @@ impl Columns<'_> {
                 }
             }
             if let PortableTy::ArrayGeneric(_, length) = node {
-                if !matches!(self.tys.get(length), Some(PortableTy::ConstParam(_) | PortableTy::ConstValue { .. })) {
+                if !matches!(
+                    self.tys.get(length),
+                    Some(PortableTy::ConstParam(_) | PortableTy::ConstValue { .. })
+                ) {
                     return Err(bad_row(BodyColumn::Types, index));
                 }
             }
-            if !node.children_valid(before, |r| self.tys.list(r).is_some_and(|mut list| {
-                charge(work, list.len().saturating_mul(size_of::<u32>())) && list.all(before)
-            }), item) {
+            if !node.children_valid(
+                before,
+                |r| {
+                    self.tys.list(r).is_some_and(|mut list| {
+                        charge(work, list.len().saturating_mul(size_of::<u32>()))
+                            && list.all(before)
+                    })
+                },
+                item,
+            ) {
                 return Err(bad_row(BodyColumn::Types, index));
             }
         }
@@ -3169,28 +3411,32 @@ impl Columns<'_> {
             }
             match row.kind {
                 LocalKind::Return => false,
-                LocalKind::Param(param) => {
-                    !params_finished && (param as usize) == index - 1
-                }
+                LocalKind::Param(param) => !params_finished && (param as usize) == index - 1,
                 LocalKind::Var(_) | LocalKind::Temp(_) => {
                     params_finished = true;
                     true
                 }
                 LocalKind::DropFlag(id) => {
                     params_finished = true;
-                    local(id) && id.index() != index && self.tys.get(row.ty) == Some(PortableTy::Bool)
+                    local(id)
+                        && id.index() != index
+                        && self.tys.get(row.ty) == Some(PortableTy::Bool)
                 }
             }
         })?;
         verify_rows(self.places, BodyColumn::Places, |index, row| {
-            let Some(root_local) = self.locals.get(row.local.index()) else { return false; };
+            let Some(root_local) = self.locals.get(row.local.index()) else {
+                return false;
+            };
             if !ty(row.ty) {
                 return false;
             }
             match (row.parent, row.projection) {
                 (None, None) => row.ty == root_local.ty,
                 (Some(parent), Some(projection)) => {
-                    if parent.index() >= index { return false; }
+                    if parent.index() >= index {
+                        return false;
+                    }
                     let Some(base) = self.places.get(parent.index()) else { return false };
                     base.local == row.local && self.projection(base.ty, projection, row.ty)
                 }
@@ -3198,31 +3444,38 @@ impl Columns<'_> {
             }
         })?;
         verify_rows(self.consts, BodyColumn::Constants, |_, row| {
-            ty(row.ty) && match row.kind {
-                ConstKind::Bytes(bytes) => bytes.fits(self.data.len()),
-                ConstKind::CStr(bytes) => self.data.get(bytes.range()).is_some_and(|data| {
-                    charge(work, data.len()) && data.split_last().is_some_and(|(last, interior)| *last == 0 && !interior.contains(&0))
-                }),
-                ConstKind::Item { item: id, args } | ConstKind::FnItem { item: id, args } => {
-                    item(id) && args.fits(self.tys.lists.len())
+            ty(row.ty)
+                && match row.kind {
+                    ConstKind::Bytes(bytes) => bytes.fits(self.data.len()),
+                    ConstKind::CStr(bytes) => self.data.get(bytes.range()).is_some_and(|data| {
+                        charge(work, data.len())
+                            && data.split_last().is_some_and(|(last, interior)| {
+                                *last == 0 && !interior.contains(&0)
+                            })
+                    }),
+                    ConstKind::Item { item: id, args } | ConstKind::FnItem { item: id, args } => {
+                        item(id) && args.fits(self.tys.lists.len())
+                    }
+                    ConstKind::StaticAddr(id) => self
+                        .refs
+                        .get(id.index())
+                        .is_some_and(|entry| entry.kind == ref_kind::STATIC),
+                    ConstKind::Scalar { .. }
+                    | ConstKind::Promoted(_)
+                    | ConstKind::Anon(_)
+                    | ConstKind::Param(_) => true,
                 }
-                ConstKind::StaticAddr(id) => self.refs.get(id.index())
-                    .is_some_and(|entry| entry.kind == ref_kind::STATIC),
-                ConstKind::Scalar { .. }
-                | ConstKind::Promoted(_)
-                | ConstKind::Anon(_)
-                | ConstKind::Param(_) => true,
-            }
         })?;
-        verify_rows(self.callees, BodyColumn::Callees, |_, callee| {
-            match callee {
-                Callee::FnItem { item: id, args } | Callee::Method { item: id, args }
-                | Callee::Intrinsic { item: id, args } => item(id) && args.fits(self.tys.lists.len()),
-                Callee::Value(op) | Callee::WitnessMethod { witness: op, .. } => self.operand(op),
-            }
+        verify_rows(self.callees, BodyColumn::Callees, |_, callee| match callee {
+            Callee::FnItem { item: id, args }
+            | Callee::Method { item: id, args }
+            | Callee::Intrinsic { item: id, args } => item(id) && args.fits(self.tys.lists.len()),
+            Callee::Value(op) | Callee::WitnessMethod { witness: op, .. } => self.operand(op),
         })?;
         verify_rows(self.operands, BodyColumn::Operands, |_, op| self.operand(op))?;
-        verify_rows(self.asm_outputs, BodyColumn::AsmOutputs, |_, output| output.map_or(true, place))?;
+        verify_rows(self.asm_outputs, BodyColumn::AsmOutputs, |_, output| {
+            output.map_or(true, place)
+        })?;
         verify_rows(self.cases, BodyColumn::Cases, |_, case| self.block(case.target))?;
         verify_rows(self.loans, BodyColumn::Loans, |index, loan| {
             place(loan.place)
@@ -3242,7 +3495,8 @@ impl Columns<'_> {
         })?;
         let mut end = 0;
         verify_rows(self.blocks, BodyColumn::Blocks, |index, block| {
-            if block.stmts.start != end || block.stmts.is_empty()
+            if block.stmts.start != end
+                || block.stmts.is_empty()
                 || !block.stmts.fits(self.statements.len())
                 || index == 0 && block.kind != BlockKind::Normal
             {
@@ -3257,7 +3511,8 @@ impl Columns<'_> {
         for index in 0..self.blocks.len() {
             let block = self.blocks.get(index).ok_or_else(|| bad_row(BodyColumn::Blocks, index))?;
             for statement in block.stmts.range() {
-                let row = self.statement_at(statement)
+                let row = self
+                    .statement_at(statement)
                     .ok_or_else(|| bad_row(BodyColumn::Statements, statement))?;
                 if row.span.lo > row.span.hi
                     || row.kind.is_terminator() != (statement + 1 == (block.stmts.end as usize))
@@ -3275,7 +3530,10 @@ impl Columns<'_> {
     fn projection(&self, base: AirTy, projection: Proj, result: AirTy) -> bool {
         let Some(parent) = self.tys.get(base) else { return false };
         let element_matches = || {
-            if let PortableTy::Array(elem, _) | PortableTy::ArrayGeneric(elem, _) | PortableTy::Slice(elem) = parent {
+            if let PortableTy::Array(elem, _)
+            | PortableTy::ArrayGeneric(elem, _)
+            | PortableTy::Slice(elem) = parent
+            {
                 return elem == result;
             }
             true
@@ -3283,8 +3541,13 @@ impl Columns<'_> {
         match projection {
             Proj::Index(id) => id.index() < self.locals.len() && element_matches(),
             Proj::ConstIndex { offset, min_length, from_end } => {
-                let valid = if from_end { offset != 0 && offset <= min_length } else { offset < min_length };
-                valid && element_matches()
+                let valid = if from_end {
+                    offset != 0 && offset <= min_length
+                } else {
+                    offset < min_length
+                };
+                valid
+                    && element_matches()
                     && !matches!(parent, PortableTy::Array(_, len) if len < u64::from(min_length))
             }
             Proj::Subslice { from, to, from_end } => {
@@ -3292,9 +3555,16 @@ impl Columns<'_> {
                     // Stage B resolves generic lengths through storage_layout.
                     // Array lengths are u64 even though each trim is u32.
                     let count = if let PortableTy::Array(_, len) = parent {
-                        let end = if from_end { len.checked_sub(u64::from(to)) } else { Some(u64::from(to)) };
-                        let Some(n) = end.filter(|&n| n <= len).and_then(|n| n.checked_sub(u64::from(from)))
-                        else { return false };
+                        let end = if from_end {
+                            len.checked_sub(u64::from(to))
+                        } else {
+                            Some(u64::from(to))
+                        };
+                        let Some(n) =
+                            end.filter(|&n| n <= len).and_then(|n| n.checked_sub(u64::from(from)))
+                        else {
+                            return false;
+                        };
                         Some(n)
                     } else if from_end {
                         None
@@ -3308,21 +3578,29 @@ impl Columns<'_> {
                     }
                     return matches!(output, PortableTy::ArrayGeneric(t, _) if t == elem);
                 }
-                if matches!(parent, PortableTy::Slice(_) | PortableTy::Str) && self.tys.get(result) != Some(parent) {
+                if matches!(parent, PortableTy::Slice(_) | PortableTy::Str)
+                    && self.tys.get(result) != Some(parent)
+                {
                     return false;
                 }
                 if from_end { from.checked_add(to).is_some() } else { from <= to }
             }
             Proj::Field(field) => {
                 if let PortableTy::Tuple(fields) | PortableTy::Record { fields, .. } = parent {
-                    return self.tys.list(fields).and_then(|mut tys| tys.nth(field as usize)) == Some(result);
+                    return self.tys.list(fields).and_then(|mut tys| tys.nth(field as usize))
+                        == Some(result);
                 }
                 true
             }
-            Proj::Downcast(variant) => !matches!(parent, PortableTy::Union(members) if variant >= members.len()),
+            Proj::Downcast(variant) => {
+                !matches!(parent, PortableTy::Union(members) if variant >= members.len())
+            }
             Proj::Deref => {
-                if let PortableTy::SharedRef(t) | PortableTy::MutRef(t) | PortableTy::OutRef(t)
-                    | PortableTy::RawConst(t) | PortableTy::RawMut(t) = parent
+                if let PortableTy::SharedRef(t)
+                | PortableTy::MutRef(t)
+                | PortableTy::OutRef(t)
+                | PortableTy::RawConst(t)
+                | PortableTy::RawMut(t) = parent
                 {
                     return t == result;
                 }
@@ -3345,8 +3623,9 @@ impl Columns<'_> {
 
     fn unwind(self, unwind: Unwind) -> bool {
         match unwind {
-            Unwind::Cleanup(block) => self.blocks.get(block.index())
-                .is_some_and(|row| row.kind != BlockKind::Normal),
+            Unwind::Cleanup(block) => {
+                self.blocks.get(block.index()).is_some_and(|row| row.kind != BlockKind::Normal)
+            }
             Unwind::Continue | Unwind::Unreachable | Unwind::Terminate => true,
         }
     }
@@ -3359,10 +3638,16 @@ impl Columns<'_> {
             Value::Binary { lhs, rhs, .. } | Value::CheckedBinary { lhs, rhs, .. } => {
                 self.operand(lhs) && self.operand(rhs)
             }
-            Value::RawAddress { place: id, .. } | Value::Len(id) | Value::Discriminant(id) => place(id),
+            Value::RawAddress { place: id, .. } | Value::Len(id) | Value::Discriminant(id) => {
+                place(id)
+            }
             Value::Cast { operand, ty: id, .. } => self.operand(operand) && ty(id),
-            Value::Aggregate { ty: id, operands, .. } => ty(id) && operands.fits(self.operands.len()),
-            Value::Repeat { operand, count } => self.operand(operand) && count.index() < self.consts.len(),
+            Value::Aggregate { ty: id, operands, .. } => {
+                ty(id) && operands.fits(self.operands.len())
+            }
+            Value::Repeat { operand, count } => {
+                self.operand(operand) && count.index() < self.consts.len()
+            }
             Value::SizeOf(id) | Value::AlignOf(id) => ty(id),
             Value::ThreadLocalAddr(id) => self.consts.get(id.index()).is_some_and(|constant| {
                 let ConstKind::StaticAddr(item) = constant.kind else { return false };
@@ -3370,18 +3655,29 @@ impl Columns<'_> {
                     entry.kind == ref_kind::STATIC && entry.flags & ref_flags::IS_THREAD_LOCAL != 0
                 })
             }),
-            Value::OffsetOf { ty: id, fields } => ty(id) && fields.fits(self.data.len())
-                && !fields.is_empty() && fields.len() % 4 == 0,
+            Value::OffsetOf { ty: id, fields } => {
+                ty(id)
+                    && fields.fits(self.data.len())
+                    && !fields.is_empty()
+                    && fields.len() % 4 == 0
+            }
             Value::FormatArgs { args, .. } => args.fits(self.operands.len()),
         }
     }
 
     fn valid_asm_references(&self) -> bool {
         for piece in self.lir.asm_pieces {
-            if piece.kind == ASM_CONST_PIECE && !self.consts.get(piece.a as usize).is_some_and(|row| {
-                matches!(row.kind, ConstKind::Scalar { .. } | ConstKind::Item { .. }
-                    | ConstKind::Anon(_) | ConstKind::Param(_))
-            }) {
+            if piece.kind == ASM_CONST_PIECE
+                && !self.consts.get(piece.a as usize).is_some_and(|row| {
+                    matches!(
+                        row.kind,
+                        ConstKind::Scalar { .. }
+                            | ConstKind::Item { .. }
+                            | ConstKind::Anon(_)
+                            | ConstKind::Param(_)
+                    )
+                })
+            {
                 return false;
             }
         }
@@ -3392,11 +3688,16 @@ impl Columns<'_> {
             }
             let Some(reference) = self.lir.refs.get(reg.aux as usize) else { return false };
             match RefKind::from_word(reference.kind) {
-                Some(RefKind::Func) => matches!(self.callees.get(reference.place as usize),
-                    Some(Callee::FnItem { .. } | Callee::Method { .. })),
-                Some(RefKind::Static) => self.refs.get(reference.place as usize)
-                    .is_some_and(|item| item.kind == ref_kind::STATIC
-                        && item.flags & ref_flags::IS_THREAD_LOCAL == 0),
+                Some(RefKind::Func) => matches!(
+                    self.callees.get(reference.place as usize),
+                    Some(Callee::FnItem { .. } | Callee::Method { .. })
+                ),
+                Some(RefKind::Static) => {
+                    self.refs.get(reference.place as usize).is_some_and(|item| {
+                        item.kind == ref_kind::STATIC
+                            && item.flags & ref_flags::IS_THREAD_LOCAL == 0
+                    })
+                }
                 Some(RefKind::Tls | RefKind::Data | RefKind::Vtable) | None => false,
             }
         })
@@ -3409,58 +3710,86 @@ impl Columns<'_> {
         let operands = |args: Range| args.fits(self.operands.len());
         let block = |id| self.block(id);
         let call = |id, args, dest: Option<PlaceId>, next: Option<Block>, unwind| {
-            callee(id) && operands(args) && dest.map_or(true, place)
-                && next.map_or(true, block) && (dest.is_none() || next.is_some())
+            callee(id)
+                && operands(args)
+                && dest.map_or(true, place)
+                && next.map_or(true, block)
+                && (dest.is_none() || next.is_some())
                 && self.unwind(unwind)
         };
         match stmt {
             StmtKind::Assign { dest, value } => place(dest) && self.value(value),
             StmtKind::BorrowPlace { dest, place: src, kind, loan } => {
-                place(dest) && place(src) && self.loans.get(loan as usize).is_some_and(|row| {
-                    row.place == src && row.kind == kind && (row.statement as usize) == index
-                })
+                place(dest)
+                    && place(src)
+                    && self.loans.get(loan as usize).is_some_and(|row| {
+                        row.place == src && row.kind == kind && (row.statement as usize) == index
+                    })
             }
             // Across blocks, logical order need not be dominance order.
-            StmtKind::TwoPhaseActivate(loan) => self.loans.get(loan as usize)
-                .is_some_and(|row| row.kind == BorrowKind::TwoPhase
-                    && ((row.statement as usize) < index || row.statement >= stmts.end)),
+            StmtKind::TwoPhaseActivate(loan) => self.loans.get(loan as usize).is_some_and(|row| {
+                row.kind == BorrowKind::TwoPhase
+                    && ((row.statement as usize) < index || row.statement >= stmts.end)
+            }),
             StmtKind::LoadPlace { dest, place: src } | StmtKind::MovePlace { dest, place: src } => {
                 place(dest) && place(src)
             }
             StmtKind::StorePlace { place: dest, value } => place(dest) && self.operand(value),
             StmtKind::StorageLive(id) | StmtKind::StorageDead(id) => local(id),
-            StmtKind::DropPlace { place: id, next, unwind } => place(id) && block(next) && self.unwind(unwind),
+            StmtKind::DropPlace { place: id, next, unwind } => {
+                place(id) && block(next) && self.unwind(unwind)
+            }
             StmtKind::DropWith { place: id, ctx, next, unwind, .. } => {
                 place(id) && local(ctx) && block(next) && self.unwind(unwind)
             }
-            StmtKind::CallPoly { callee: id, witness_args, using_args, args, dest, next, unwind } => {
-                operands(witness_args) && operands(using_args)
+            StmtKind::CallPoly {
+                callee: id,
+                witness_args,
+                using_args,
+                args,
+                dest,
+                next,
+                unwind,
+            } => {
+                operands(witness_args)
+                    && operands(using_args)
                     && (witness_args.is_empty() || self.flags & record_flags::HAS_WITNESSES != 0)
                     && call(id, args, dest, next, unwind)
             }
-            StmtKind::Intrinsic { callee: id, args, dest, next, unwind } => call(id, args, dest, next, unwind),
+            StmtKind::Intrinsic { callee: id, args, dest, next, unwind } => {
+                call(id, args, dest, next, unwind)
+            }
             StmtKind::MakeClosure { dest, callee: id, captures, .. } => {
                 place(dest) && callee(id) && operands(captures)
             }
             StmtKind::Suspend { kind, resume, drop } => {
-                block(resume) && block(drop) && match kind {
-                    SuspendKind::Await => true,
-                    SuspendKind::Do { operand, dest } => self.operand(operand) && place(dest),
-                }
+                block(resume)
+                    && block(drop)
+                    && match kind {
+                        SuspendKind::Await => true,
+                        SuspendKind::Do { operand, dest } => self.operand(operand) && place(dest),
+                    }
             }
             StmtKind::SwitchInt { on, cases, otherwise } => {
-                self.operand(on) && block(otherwise) && cases.fits(self.cases.len())
+                self.operand(on)
+                    && block(otherwise)
+                    && cases.fits(self.cases.len())
                     && charge(work, (cases.len() as usize).saturating_mul(size_of::<[u32; 5]>()))
                     && cases.range().zip(cases.range().skip(1)).all(|(left, right)| {
-                        self.cases.get(left).zip(self.cases.get(right))
+                        self.cases
+                            .get(left)
+                            .zip(self.cases.get(right))
                             .is_some_and(|(a, b)| a.value < b.value)
                     })
             }
             StmtKind::Goto(id) | StmtKind::Defer(id) => block(id),
             StmtKind::InlineAsm { asm, operands: ops, outputs, next, unwind, .. } => {
                 let Some(row) = self.lir.asms.get(asm as usize) else { return false };
-                let Some(registers) = table_rows(self.lir.asm_operands, row.operands_first, row.operands_len)
-                else { return false };
+                let Some(registers) =
+                    table_rows(self.lir.asm_operands, row.operands_first, row.operands_len)
+                else {
+                    return false;
+                };
                 if next.is_none() != (row.options & AsmRec::NORETURN != 0)
                     || (row.options & AsmRec::NORETURN != 0 && !outputs.is_empty())
                     || (row.options & AsmRec::MAY_UNWIND == 0 && unwind != Unwind::Unreachable)
@@ -3477,9 +3806,12 @@ impl Columns<'_> {
                     inputs += u32::from(kind.takes());
                     output_count += u32::from(kind.gives());
                 }
-                operands(ops) && ops.len() == inputs
-                    && outputs.fits(self.asm_outputs.len()) && outputs.len() == output_count
-                    && next.map_or(true, block) && self.unwind(unwind)
+                operands(ops)
+                    && ops.len() == inputs
+                    && outputs.fits(self.asm_outputs.len())
+                    && outputs.len() == output_count
+                    && next.map_or(true, block)
+                    && self.unwind(unwind)
             }
             StmtKind::Assert { cond, msg, next, unwind, .. } => {
                 self.operand(cond) && operands(msg) && block(next) && self.unwind(unwind)
@@ -3488,11 +3820,16 @@ impl Columns<'_> {
             StmtKind::RefineCheck { cond, next, unwind } => {
                 self.operand(cond) && block(next) && self.unwind(unwind)
             }
-            StmtKind::SetDiscriminant { place: id, .. } | StmtKind::FakeRead(id)
+            StmtKind::SetDiscriminant { place: id, .. }
+            | StmtKind::FakeRead(id)
             | StmtKind::Deinit(id) => place(id),
             StmtKind::TailCall { callee: id, args } => callee(id) && operands(args),
-            StmtKind::Nop | StmtKind::Return | StmtKind::Resume | StmtKind::Unreachable
-            | StmtKind::Cancelled | StmtKind::Terminate => true,
+            StmtKind::Nop
+            | StmtKind::Return
+            | StmtKind::Resume
+            | StmtKind::Unreachable
+            | StmtKind::Cancelled
+            | StmtKind::Terminate => true,
         }
     }
 }
@@ -3506,11 +3843,12 @@ fn valid_lir(lir: LirTablesView<'_>) -> bool {
 }
 
 fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
-    use blaze_lir::func::{Conv, Ext, FnAttrs, NONE, ParamKind, PositionField, SCOPE_IN, SlotKind};
     use blaze_lir::Ty;
+    use blaze_lir::func::{Conv, Ext, FnAttrs, NONE, ParamKind, PositionField, SCOPE_IN, SlotKind};
 
     let head = lir.head;
-    if !matches!(head.ptr_bits, 0 | 32 | 64) || head.attrs & !FnAttrs::ALL != 0
+    if !matches!(head.ptr_bits, 0 | 32 | 64)
+        || head.attrs & !FnAttrs::ALL != 0
         || ((head.sig as usize) >= lir.sigs.len() && !(head.sig == 0 && lir.sigs.is_empty()))
         || core::str::from_utf8(lir.features).is_err()
     {
@@ -3520,20 +3858,31 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
     fn tiles(mut rows: impl Iterator<Item = (u32, u32)>, total: usize) -> bool {
         let mut end = 0;
         rows.all(|(first, len)| {
-            if first != end { return false; }
+            if first != end {
+                return false;
+            }
             let Some(next) = first.checked_add(len) else { return false };
             end = next;
             true
         }) && (end as usize) == total
     }
     if !tiles(lir.compounds.iter().map(|r| (r.first, r.len)), lir.compound_tys.len())
-        || !tiles(lir.sigs.iter().map(|r| (r.first, u32::from(r.params) + u32::from(r.rets))), lir.sig_params.len())
+        || !tiles(
+            lir.sigs.iter().map(|r| (r.first, u32::from(r.params) + u32::from(r.rets))),
+            lir.sig_params.len(),
+        )
         || !tiles(lir.datas.iter().map(|r| (r.bytes_first, r.bytes_len)), lir.data_bytes.len())
         || !tiles(lir.datas.iter().map(|r| (r.relocs_first, r.relocs_len)), lir.data_relocs.len())
-        || !tiles(lir.datas.iter().map(|r| (r.positions_first, r.positions_len)), lir.data_positions.len())
+        || !tiles(
+            lir.datas.iter().map(|r| (r.positions_first, r.positions_len)),
+            lir.data_positions.len(),
+        )
         || !tiles(lir.intrinsics.iter().map(|r| (r.name_first, r.name_len)), lir.names.len())
         || !tiles(lir.asms.iter().map(|r| (r.pieces_first, r.pieces_len)), lir.asm_pieces.len())
-        || !tiles(lir.asms.iter().map(|r| (r.operands_first, r.operands_len)), lir.asm_operands.len())
+        || !tiles(
+            lir.asms.iter().map(|r| (r.operands_first, r.operands_len)),
+            lir.asm_operands.len(),
+        )
     {
         return false;
     }
@@ -3543,19 +3892,29 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
             let ty = Ty(word);
             !ty.is_valid() || ty.is_none() || ty.compound_row().is_some()
         })
-        || lir.sigs.iter().any(|r| Conv::from_byte(r.conv).is_none()
-            || r.bits & !SigRec::VARIADIC != 0 || r.pad != [0; 2])
+        || lir.sigs.iter().any(|r| {
+            Conv::from_byte(r.conv).is_none() || r.bits & !SigRec::VARIADIC != 0 || r.pad != [0; 2]
+        })
         || lir.sig_params.iter().any(|r| {
             let ty = Ty(r.ty);
-            !ty.is_valid() || ty.is_none()
+            !ty.is_valid()
+                || ty.is_none()
                 || ty.compound_row().is_some_and(|id| (id as usize) >= lir.compounds.len())
-                || Ext::from_byte(r.ext).is_none() || ParamKind::from_byte(r.kind).is_none()
+                || Ext::from_byte(r.ext).is_none()
+                || ParamKind::from_byte(r.kind).is_none()
                 || (r.facts as usize) > lir.param_facts.len()
         })
-        || lir.param_facts.iter().any(|r| (r.range as usize) > lir.ranges.len()
-            || r.align >= 64 || r.pad != [0; 6])
-        || lir.mem_attrs.iter().any(|r| (r.range as usize) > lir.ranges.len()
-            || r.bits & !mem_bits != 0 || r.align >= 64 || r.src_align >= 64 || r.pointee_align >= 64)
+        || lir
+            .param_facts
+            .iter()
+            .any(|r| (r.range as usize) > lir.ranges.len() || r.align >= 64 || r.pad != [0; 6])
+        || lir.mem_attrs.iter().any(|r| {
+            (r.range as usize) > lir.ranges.len()
+                || r.bits & !mem_bits != 0
+                || r.align >= 64
+                || r.src_align >= 64
+                || r.pointee_align >= 64
+        })
         || lir.refs.iter().any(|r| match RefKind::from_word(r.kind) {
             None => true,
             Some(RefKind::Data) => (r.place as usize) >= lir.datas.len(),
@@ -3565,8 +3924,14 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
         return false;
     }
     for data in lir.datas {
-        let Some(relocs) = table_rows(lir.data_relocs, data.relocs_first, data.relocs_len) else { return false };
-        let Some(positions) = table_rows(lir.data_positions, data.positions_first, data.positions_len) else { return false };
+        let Some(relocs) = table_rows(lir.data_relocs, data.relocs_first, data.relocs_len) else {
+            return false;
+        };
+        let Some(positions) =
+            table_rows(lir.data_positions, data.positions_first, data.positions_len)
+        else {
+            return false;
+        };
         let width = head.ptr_bits / 8;
         if data.align >= 32 || (width == 0 && !relocs.is_empty()) {
             return false;
@@ -3577,29 +3942,41 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
                 return false;
             }
             let Some(next) = pos.offset.checked_add(4) else { return false };
-            if next > data.bytes_len { return false; }
+            if next > data.bytes_len {
+                return false;
+            }
             end = next;
         }
         for reloc in relocs {
             let Some(end) = reloc.offset.checked_add(width) else { return false };
-            let i = positions.partition_point(|p| u64::from(p.offset) + 4 <= u64::from(reloc.offset));
-            if (reloc.target as usize) >= lir.refs.len() || end > data.bytes_len
+            let i =
+                positions.partition_point(|p| u64::from(p.offset) + 4 <= u64::from(reloc.offset));
+            if (reloc.target as usize) >= lir.refs.len()
+                || end > data.bytes_len
                 || positions.get(i).is_some_and(|p| p.offset < end)
             {
                 return false;
             }
         }
     }
-    let mut text = |bytes: &[u8], first, len| table_rows(bytes, first, len)
-        .is_some_and(|s| charge(work, s.len()) && core::str::from_utf8(s).is_ok());
+    let mut text = |bytes: &[u8], first, len| {
+        table_rows(bytes, first, len)
+            .is_some_and(|s| charge(work, s.len()) && core::str::from_utf8(s).is_ok())
+    };
     let options = AsmRec::NAMED.iter().fold(0, |all, option| all | option.0);
     for row in lir.asms {
-        let Some(pieces) = table_rows(lir.asm_pieces, row.pieces_first, row.pieces_len) else { return false };
-        if row.options & !options != 0 || !text(lir.asm_text, row.clobbers_first, row.clobbers_len)
+        let Some(pieces) = table_rows(lir.asm_pieces, row.pieces_first, row.pieces_len) else {
+            return false;
+        };
+        if row.options & !options != 0
+            || !text(lir.asm_text, row.clobbers_first, row.clobbers_len)
             || !pieces.iter().all(|p| match p.kind {
                 AsmPieceRec::TEXT => text(lir.asm_text, p.a, p.b),
-                AsmPieceRec::OPERAND => p.a < row.operands_len
-                    && (p.b == 0 || char::from_u32(p.b).is_some_and(|m| m.is_ascii_alphanumeric())),
+                AsmPieceRec::OPERAND => {
+                    p.a < row.operands_len
+                        && (p.b == 0
+                            || char::from_u32(p.b).is_some_and(|m| m.is_ascii_alphanumeric()))
+                }
                 ASM_CONST_PIECE => matches!(p.b & 0xff, 8 | 16 | 32 | 64 | 128) && p.b >> 8 <= 1,
                 3.. => false,
             })
@@ -3610,20 +3987,32 @@ fn valid_lir_with_budget(lir: LirTablesView<'_>, work: &mut usize) -> bool {
     let parent = |id: u32, len: usize| id == NONE || (id as usize) < len;
     lir.asm_operands.iter().all(|r| {
         let Some(kind) = AsmOperandKind::from_byte(r.kind) else { return false };
-        r.class <= 1 && r.pad == [0; 2] && text(lir.asm_text, r.reg_first, r.reg_len)
+        r.class <= 1
+            && r.pad == [0; 2]
+            && text(lir.asm_text, r.reg_first, r.reg_len)
             && (kind != AsmOperandKind::Sym || (r.aux as usize) < lir.refs.len())
-    })
-        && lir.intrinsics.iter().all(|r| (r.sig as usize) < lir.sigs.len()
-            && text(lir.names, r.name_first, r.name_len))
-        && lir.slots.iter().all(|r| SlotKind::from_byte(r.kind).is_some() && r.pad == [0; 2] && r.align < 32)
+    }) && lir
+        .intrinsics
+        .iter()
+        .all(|r| (r.sig as usize) < lir.sigs.len() && text(lir.names, r.name_first, r.name_len))
+        && lir
+            .slots
+            .iter()
+            .all(|r| SlotKind::from_byte(r.kind).is_some() && r.pad == [0; 2] && r.align < 32)
         && (lir.span_scopes.is_empty() || lir.span_scopes.len() == lir.spans.len())
         && (lir.span_inlined.is_empty() || lir.span_inlined.len() == lir.spans.len())
-        && lir.span_scopes.iter().all(|&s| s < SCOPE_IN || ((s - SCOPE_IN) as usize) < lir.scope_parents.len())
+        && lir
+            .span_scopes
+            .iter()
+            .all(|&s| s < SCOPE_IN || ((s - SCOPE_IN) as usize) < lir.scope_parents.len())
         && lir.span_inlined.iter().all(|&i| parent(i, lir.inlined.len()))
         && lir.scope_parents.iter().enumerate().all(|(i, &p)| parent(p, i))
         && lir.inlined.iter().enumerate().all(|(i, r)| parent(r.parent, i))
-        && lir.variables.iter().all(|r| (r.slot as usize) < lir.slots.len()
-            && parent(r.scope, lir.scope_parents.len()) && r.param <= 1)
+        && lir.variables.iter().all(|r| {
+            (r.slot as usize) < lir.slots.len()
+                && parent(r.scope, lir.scope_parents.len())
+                && r.param <= 1
+        })
 }
 
 fn table_rows<T>(rows: &[T], first: u32, len: u32) -> Option<&[T]> {
@@ -3675,11 +4064,7 @@ fn place_rows<const N: usize, T: Wire, P: WriterIn>(out: &mut Writer<P>, rows: &
 /// Encode verified Stage A columns in the BZAIR01 envelope.
 pub fn encode_air_record<P: WriterIn>(body: &VerifiedAirBody<'_>, alloc: P) -> P::Buffer {
     let body = body.view();
-    let mut out = Writer::new(WriterOpts {
-        schema: AirBodyRecord::SCHEMA,
-        alloc,
-        capacity: None,
-    });
+    let mut out = Writer::new(WriterOpts { schema: AirBodyRecord::SCHEMA, alloc, capacity: None });
     let nodes = Placed::push(&mut out, body.tys.nodes);
     let lists = Placed::push(&mut out, body.tys.lists);
     let const_bits = Placed::push(&mut out, body.tys.const_bits);
@@ -3732,24 +4117,49 @@ pub fn encode_air_record<P: WriterIn>(body: &VerifiedAirBody<'_>, alloc: P) -> P
 impl Columns<'_> {
     // The infallible writer uses i32-relative offsets and u32 counts.
     fn encoded_layout(&self) -> Option<()> {
-        if LocalDecl::WORDS > 8 { return None; }
-        if Place::WORDS > 14 { return None; }
-        if ConstDecl::WORDS > 6 { return None; }
-        if Callee::WORDS > 4 { return None; }
-        if BlockDecl::WORDS > 3 { return None; }
-        if Statement::WORDS > 16 { return None; }
-        if Operand::WORDS > 2 { return None; }
-        if Option::<PlaceId>::WORDS > 2 { return None; }
-        if SwitchCase::WORDS > 5 { return None; }
-        if LoanDecl::WORDS > 4 { return None; }
-        if Subset::WORDS > 3 { return None; }
+        if LocalDecl::WORDS > 8 {
+            return None;
+        }
+        if Place::WORDS > 14 {
+            return None;
+        }
+        if ConstDecl::WORDS > 6 {
+            return None;
+        }
+        if Callee::WORDS > 4 {
+            return None;
+        }
+        if BlockDecl::WORDS > 3 {
+            return None;
+        }
+        if Statement::WORDS > 16 {
+            return None;
+        }
+        if Operand::WORDS > 2 {
+            return None;
+        }
+        if Option::<PlaceId>::WORDS > 2 {
+            return None;
+        }
+        if SwitchCase::WORDS > 5 {
+            return None;
+        }
+        if LoanDecl::WORDS > 4 {
+            return None;
+        }
+        if Subset::WORDS > 3 {
+            return None;
+        }
         let (lir_field, mut fields) = stage_a_fields();
         let mut layout = record::Layout::new(None);
         layout.column::<TyWords>(self.tys.len(), fields.next::<Slice<TyWords>>())?;
         layout.column::<u32>(self.tys.lists.len(), fields.next::<Slice<u32>>())?;
         layout.column::<[u32; 4]>(self.tys.const_bits.len(), fields.next::<Slice<[u32; 4]>>())?;
         layout.column::<RefEntry>(self.refs.len(), fields.next::<Slice<RefEntry>>())?;
-        layout.column::<LocalItemEntry>(self.local_items.len(), fields.next::<Slice<LocalItemEntry>>())?;
+        layout.column::<LocalItemEntry>(
+            self.local_items.len(),
+            fields.next::<Slice<LocalItemEntry>>(),
+        )?;
         layout.pad_data()?;
         layout.column::<u8>(self.data.len(), fields.next::<Slice<u8>>())?;
         layout.column::<[u32; 8]>(self.locals.len(), fields.next::<Slice<[u32; 8]>>())?;
@@ -3797,7 +4207,10 @@ fn stage_a_layout(
     layout.root(root)
 }
 
-fn open_stage_a_record<'a>(bytes: &'a [u8], work: &mut usize) -> Result<OpenAirBody<'a>, AirBodyRecordError> {
+fn open_stage_a_record<'a>(
+    bytes: &'a [u8],
+    work: &mut usize,
+) -> Result<OpenAirBody<'a>, AirBodyRecordError> {
     if bytes.len() > MAX_RECORD_BYTES {
         return Err(AirBodyRecordError::Header);
     }
@@ -3842,21 +4255,22 @@ fn open_stage_a_record<'a>(bytes: &'a [u8], work: &mut usize) -> Result<OpenAirB
 
 // The in-memory verifier exposes a row diagnostic. Record readers keep
 // the original FormatError (including schema IDs and bounds) via walk_local_items.
-fn verify_local_items<'a>(
-    data: &'a [u8],
-    entries: &'a [LocalItemEntry],
-) -> Result<(), BodyError> {
+fn verify_local_items<'a>(data: &'a [u8], entries: &'a [LocalItemEntry]) -> Result<(), BodyError> {
     walk_local_items(data, entries).map_err(|(index, error)| {
         let (at, what) = match error {
             AirBodyRecordError::StageA(cause) => return cause,
             AirBodyRecordError::Header => return bad_row(BodyColumn::LocalItems, index),
             AirBodyRecordError::StageB(AirRecordError::Invalid(what)) => (None, what),
-            AirBodyRecordError::Format(cause) | AirBodyRecordError::StageB(AirRecordError::Format(cause)) => match cause {
+            AirBodyRecordError::Format(cause)
+            | AirBodyRecordError::StageB(AirRecordError::Format(cause)) => match cause {
                 FormatError::Header(what) => (None, what),
                 FormatError::Schema { .. } => (None, "schema mismatch"),
-                FormatError::Invalid { at, what } | FormatError::Bound { at, what, .. }
+                FormatError::Invalid { at, what }
+                | FormatError::Bound { at, what, .. }
                 | FormatError::Zero { at, what } => (Some(at), what),
-                FormatError::OutOfBounds { at } => (Some(at), "reference outside record or misaligned"),
+                FormatError::OutOfBounds { at } => {
+                    (Some(at), "reference outside record or misaligned")
+                }
                 FormatError::Hash { .. } => (None, "content hash mismatch"),
                 FormatError::Frame { at, .. } => (Some(at), "invalid compressed frame"),
             },
@@ -3873,13 +4287,16 @@ fn walk_local_items<'a>(
 ) -> Result<(), (usize, AirBodyRecordError)> {
     const MAX_DEPTH: usize = 64;
     let mut work = MAX_VALIDATION_WORK;
-    let mut pending: [(&'a [u8], &'a [LocalItemEntry], usize); MAX_DEPTH] = [(&[], &[], 0); MAX_DEPTH];
+    let mut pending: [(&'a [u8], &'a [LocalItemEntry], usize); MAX_DEPTH] =
+        [(&[], &[], 0); MAX_DEPTH];
     let mut depth = 0usize;
     let mut outer = 0usize;
     loop {
         if let Some((entry, rest)) = entries.split_first() {
-            let invalid = || (outer, AirBodyRecordError::StageA(bad_row(BodyColumn::LocalItems, outer)));
-            let bytes = data.get((entry.body_start as usize)..(entry.body_end as usize))
+            let invalid =
+                || (outer, AirBodyRecordError::StageA(bad_row(BodyColumn::LocalItems, outer)));
+            let bytes = data
+                .get((entry.body_start as usize)..(entry.body_end as usize))
                 .ok_or_else(invalid)?;
             if !charge(&mut work, bytes.len()) {
                 return Err(invalid());
@@ -3893,7 +4310,9 @@ fn walk_local_items<'a>(
         } else {
             let Some(parent) = depth.checked_sub(1) else { return Ok(()) };
             depth = parent;
-            let (bytes, rest, index) = pending.get(parent).copied()
+            let (bytes, rest, index) = pending
+                .get(parent)
+                .copied()
                 .ok_or((outer, AirBodyRecordError::StageA(BodyError::Metadata)))?;
             data = bytes;
             entries = rest;
@@ -3937,11 +4356,16 @@ pub fn open_air_record(bytes: &[u8]) -> Result<AirRecordView<'_>, AirBodyRecordE
     if header.schema == AirBodyRecord::SCHEMA {
         let mut work = MAX_VALIDATION_WORK;
         let body = open_stage_a_record(bytes, &mut work)?;
-        walk_local_items(body.data(), body.local_items()).map_err(|(outer, cause)| match cause {
-            AirBodyRecordError::Header => AirBodyRecordError::StageA(bad_row(BodyColumn::LocalItems, outer)),
-            error @ (AirBodyRecordError::Format(_) | AirBodyRecordError::StageA(_)
+        walk_local_items(body.data(), body.local_items()).map_err(
+            |(outer, cause)| match cause {
+                AirBodyRecordError::Header => {
+                    AirBodyRecordError::StageA(bad_row(BodyColumn::LocalItems, outer))
+                }
+                error @ (AirBodyRecordError::Format(_)
+                | AirBodyRecordError::StageA(_)
                 | AirBodyRecordError::StageB(_)) => error,
-        })?;
+            },
+        )?;
         Ok(AirRecordView::StageA(body))
     } else if header.schema == STAGE_B_SCHEMA {
         open_stage_b_record(bytes).map(AirRecordView::StageB).map_err(AirBodyRecordError::StageB)
@@ -3956,13 +4380,13 @@ pub fn open_air_record(bytes: &[u8]) -> Result<AirRecordView<'_>, AirBodyRecordE
 #[cfg(test)]
 mod tests {
     use super::{
-        AirBodyBuilder, AirBodyRecord, AirBodyRecordError, AirRecordView, AirTy,
-        BlockDecl, BlockKind, BodyColumn, BodyError, BorrowKind, ConstDecl, ConstId, ConstKind,
-        FormatError, ItemId, LoanDecl, Local, LocalDecl, LocalItemEntry, LocalKind,
-        LoweringView, Operand, Place, PlaceId, PortableTy, PortableTys, Proj, Range, RefEntry,
-        Rows, Span, Statement, StmtKind, TyWords, Value, Vec, bad_row, decode_ty, encode_air_record,
-        encode_ty, offset_of, open_air_record, ref_flags, ref_kind, verify_local_items,
-        verify_lowering, verify_lowering_in, verify_order, walk_local_items, write_words,
+        AirBodyBuilder, AirBodyRecord, AirBodyRecordError, AirRecordView, AirTy, BlockDecl,
+        BlockKind, BodyColumn, BodyError, BorrowKind, ConstDecl, ConstId, ConstKind, FormatError,
+        ItemId, LoanDecl, Local, LocalDecl, LocalItemEntry, LocalKind, LoweringView, Operand,
+        Place, PlaceId, PortableTy, PortableTys, Proj, Range, RefEntry, Rows, Span, Statement,
+        StmtKind, TyWords, Value, Vec, bad_row, decode_ty, encode_air_record, encode_ty, offset_of,
+        open_air_record, ref_flags, ref_kind, verify_local_items, verify_lowering,
+        verify_lowering_in, verify_order, walk_local_items, write_words,
     };
 
     #[test]
@@ -3979,7 +4403,10 @@ mod tests {
             // A later duplicate in the first window must not mask row 1.
             order[3] = 8191;
             for scratch in [false, true] {
-                assert_eq!(verify_order(&order, len, scratch), Err(bad_row(BodyColumn::Statements, 1)));
+                assert_eq!(
+                    verify_order(&order, len, scratch),
+                    Err(bad_row(BodyColumn::Statements, 1))
+                );
             }
         }
     }
@@ -3991,16 +4418,34 @@ mod tests {
             let unit = types.push(PortableTy::Unit);
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
-                ty: unit, kind: LocalKind::Return, mutable: false, drop_context: None,
+                ty: unit,
+                kind: LocalKind::Return,
+                mutable: false,
+                drop_context: None,
                 region_alloc: false,
             });
             let place = PlaceId(0);
-            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: unit });
+            builder.places.push(Place {
+                local: Local(0),
+                parent: None,
+                projection: None,
+                ty: unit,
+            });
             builder.origins = 1;
-            builder.loans.push(LoanDecl { place, kind: BorrowKind::Shared, origin: 0, statement: 0 });
+            builder.loans.push(LoanDecl {
+                place,
+                kind: BorrowKind::Shared,
+                origin: 0,
+                statement: 0,
+            });
             let span = Span { lo: 1, hi: 2 };
             let borrow = Statement {
-                kind: StmtKind::BorrowPlace { dest: place, place, kind: BorrowKind::Shared, loan: 0 },
+                kind: StmtKind::BorrowPlace {
+                    dest: place,
+                    place,
+                    kind: BorrowKind::Shared,
+                    loan: 0,
+                },
                 span,
             };
             let ret = Statement { kind: StmtKind::Return, span };
@@ -4008,7 +4453,9 @@ mod tests {
             builder.statements.push(Statement { kind: StmtKind::Nop, span });
             builder.statements.push(Statement { kind: StmtKind::Nop, span });
             builder.statements.push(ret);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 4 }, kind: BlockKind::Normal });
+            builder
+                .blocks
+                .push(BlockDecl { stmts: Range { start: 0, end: 4 }, kind: BlockKind::Normal });
             let body = builder.finish();
             let mut view = body.verify()?.as_lowering().view();
             assert!(view.stmt_order.is_none());
@@ -4071,11 +4518,17 @@ mod tests {
             let record = types.push(PortableTy::Record { schema: 1, fields });
             let mut builder = AirBodyBuilder::new(types);
             builder.locals.push(LocalDecl {
-                ty: array, kind: LocalKind::Return, mutable: false, drop_context: None, region_alloc: false,
+                ty: array,
+                kind: LocalKind::Return,
+                mutable: false,
+                drop_context: None,
+                region_alloc: false,
             });
             let root = Place { local: Local(0), parent: None, projection: None, ty: array };
             let element = Place {
-                local: Local(0), parent: Some(PlaceId(0)), ty: byte,
+                local: Local(0),
+                parent: Some(PlaceId(0)),
+                ty: byte,
                 projection: Some(Proj::ConstIndex { offset: 1, min_length: 2, from_end: false }),
             };
             builder.places.push(root);
@@ -4083,7 +4536,9 @@ mod tests {
             let span = Span::default();
             let ret = Statement { kind: StmtKind::Return, span };
             builder.statements.push(ret);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
+            builder
+                .blocks
+                .push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
             let body = builder.finish();
             let view = body.verify()?.as_lowering().view();
             for parent in [tuple, record] {
@@ -4102,16 +4557,24 @@ mod tests {
                 Proj::Index(Local(u32::MAX)),
             ] {
                 let places = [root, Place { projection: Some(projection), ..element }];
-                assert_eq!(verify_lowering(LoweringView { places: &places, ..view }).err(),
-                    Some(bad_row(BodyColumn::Places, 1)));
+                assert_eq!(
+                    verify_lowering(LoweringView { places: &places, ..view }).err(),
+                    Some(bad_row(BodyColumn::Places, 1))
+                );
             }
-            let statements = [Statement {
-                kind: StmtKind::Assign {
-                    dest: PlaceId(1), value: Value::OffsetOf { ty: array, fields: Range { start: 0, end: 3 } },
-                }, span,
-            }, ret];
+            let statements = [
+                Statement {
+                    kind: StmtKind::Assign {
+                        dest: PlaceId(1),
+                        value: Value::OffsetOf { ty: array, fields: Range { start: 0, end: 3 } },
+                    },
+                    span,
+                },
+                ret,
+            ];
             let blocks = [BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal }];
-            let invalid = LoweringView { statements: &statements, blocks: &blocks, data: &[0; 3], ..view };
+            let invalid =
+                LoweringView { statements: &statements, blocks: &blocks, data: &[0; 3], ..view };
             assert_eq!(verify_lowering(invalid).err(), Some(bad_row(BodyColumn::Statements, 0)));
         }
         Ok(())
@@ -4132,10 +4595,17 @@ mod tests {
             let ptr = types.push(PortableTy::RawConst(unit));
             let mut builder = AirBodyBuilder::new(types);
             builder.refs.push(RefEntry::new(
-                blaze_ids::Fingerprint(0), Range { start: 0, end: 0 }, 0, kind, flags,
+                blaze_ids::Fingerprint(0),
+                Range { start: 0, end: 0 },
+                0,
+                kind,
+                flags,
             ));
             builder.locals.push(LocalDecl {
-                ty: ptr, kind: LocalKind::Return, mutable: false, drop_context: None,
+                ty: ptr,
+                kind: LocalKind::Return,
+                mutable: false,
+                drop_context: None,
                 region_alloc: false,
             });
             builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: ptr });
@@ -4146,11 +4616,13 @@ mod tests {
                 Value::Use(Operand::Const(ConstId(0)))
             };
             let span = Span { lo: 0, hi: 0 };
-            builder.statements.push(Statement {
-                kind: StmtKind::Assign { dest: PlaceId(0), value }, span,
-            });
+            builder
+                .statements
+                .push(Statement { kind: StmtKind::Assign { dest: PlaceId(0), value }, span });
             builder.statements.push(Statement { kind: StmtKind::Return, span });
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal });
+            builder
+                .blocks
+                .push(BlockDecl { stmts: Range { start: 0, end: 2 }, kind: BlockKind::Normal });
             let mut body = builder.finish();
             assert_eq!(body.check(), expected);
         }
@@ -4189,7 +4661,8 @@ mod tests {
     }
 
     #[test]
-    fn checked_stage_a_record_borrows_tables_and_preserves_statements() -> Result<(), AirBodyRecordError> {
+    fn checked_stage_a_record_borrows_tables_and_preserves_statements()
+    -> Result<(), AirBodyRecordError> {
         {
             let mut types = PortableTys::new();
             let unit = types.push(PortableTy::Unit);
@@ -4202,10 +4675,17 @@ mod tests {
                 drop_context: None,
                 region_alloc: false,
             });
-            builder.places.push(Place { local: Local(0), parent: None, projection: None, ty: unit });
+            builder.places.push(Place {
+                local: Local(0),
+                parent: None,
+                projection: None,
+                ty: unit,
+            });
             let ret = Statement { kind: StmtKind::Return, span: Span { lo: 1, hi: 3 } };
             builder.statements.push(ret);
-            builder.blocks.push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
+            builder
+                .blocks
+                .push(BlockDecl { stmts: Range { start: 0, end: 1 }, kind: BlockKind::Normal });
             let body = builder.finish();
             let proof = body.verify().map_err(AirBodyRecordError::StageA)?;
             let mut bytes = encode_air_record(&proof, blaze_format::Own);
@@ -4231,7 +4711,8 @@ mod tests {
             assert!(type_address.checked_sub(start).is_some_and(|at| at < bytes.len()));
 
             let nested = [LocalItemEntry {
-                item: 0, body_start: 0,
+                item: 0,
+                body_start: 0,
                 body_end: u32::try_from(bytes.len()).map_err(|_| AirBodyRecordError::Header)?,
             }];
             assert_eq!(verify_local_items(&bytes, &nested), Ok(()));
@@ -4248,7 +4729,10 @@ mod tests {
             let header = blaze_format::header(&bytes).map_err(AirBodyRecordError::Format)?;
             let root = usize::try_from(header.root).map_err(|_| AirBodyRecordError::Header)?;
             bytes[root] ^= 1;
-            assert_eq!(verify_local_items(&bytes, &nested), Err(bad_row(BodyColumn::LocalItems, 0)));
+            assert_eq!(
+                verify_local_items(&bytes, &nested),
+                Err(bad_row(BodyColumn::LocalItems, 0))
+            );
             bytes[root] ^= 1;
             // Empty columns must have zero displacement even though the
             // generic format reader never follows an empty slice.

@@ -109,7 +109,6 @@ impl FileName {
         &self.0
     }
 
-
     /// The most bytes a joined name holds: Linux's `PATH_MAX`. A name relative to a driver's
     /// root past it can't be opened on any system blaze runs on, so [`FileName::join`] refuses
     /// it by name rather than leaving the open to fail.
@@ -200,8 +199,7 @@ impl fmt::Display for FileName {
     }
 }
 
-impl FileName {
-}
+impl FileName {}
 
 /// A directory an effect names as a whole ([`Effect::List`], [`Effect::SyncDir`]): the driver's
 /// root itself, or a directory beneath it. A [`FileName`] is never empty, so the root has a
@@ -223,9 +221,6 @@ impl DirName {
             DirName::Named(name) => Some(name),
         }
     }
-
-
-
 }
 
 impl From<FileName> for DirName {
@@ -384,7 +379,6 @@ impl Mapping {
         }
     }
 
-
     /// Whether `other` is a clone of this mapping, not just the same bytes.
     pub(crate) fn same(&self, other: &Mapping) -> bool {
         std::sync::Arc::ptr_eq(&self.0, &other.0)
@@ -419,7 +413,6 @@ impl MappingWrite {
         Self(Writable::Owned(Box::new(bytes)))
     }
 
-
     /// The file's bytes, exactly the length asked.
     pub fn bytes_mut(&mut self) -> &mut [u8] {
         match &mut self.0 {
@@ -434,7 +427,6 @@ impl MappingWrite {
             Writable::Owned(bytes) => bytes.as_ref().as_ref().len(),
         }
     }
-
 }
 
 impl fmt::Debug for MappingWrite {

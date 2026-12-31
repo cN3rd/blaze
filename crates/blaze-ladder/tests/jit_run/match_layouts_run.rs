@@ -53,12 +53,12 @@
 //! stand-in), copied: a test file is its own crate.
 
 use crate::test_assert::Must;
-use std::collections::HashMap;
 use core::fmt::Write as _;
+use std::collections::HashMap;
 
 use blaze_emit::{Isa, Os};
-use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::Hasher;
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Counts, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -73,9 +73,9 @@ use blaze_surface::ItemKind;
 use blaze_toolchain::ToolchainId;
 use blaze_typeck::ItemKey;
 
-mod small_main;
 mod real_shape;
 mod shim_abi;
+mod small_main;
 
 const DIR: &str = "/ladder/";
 const ROOT: &str = "/ladder/src/main.rs";
@@ -228,7 +228,11 @@ pub extern \"C-unwind\" fn main() -> i32 {{
 "
     ));
     let check = |s: &mut String, call: &str, want: &str, code: usize| {
-        writeln!(s, "    match {call} {{\n        {want} => {{}}\n        _ => return {code},\n    }}").must("a String takes the text");
+        writeln!(
+            s,
+            "    match {call} {{\n        {want} => {{}}\n        _ => return {code},\n    }}"
+        )
+        .must("a String takes the text");
     };
     for v in 0..l.variants.len() {
         let want = format!("{}", v + 1);
@@ -245,7 +249,12 @@ pub extern \"C-unwind\" fn main() -> i32 {{
             check(&mut s, &format!("by_value(K{v})"), &want, 70 + v);
         }
         if let Some(cast) = &l.cast {
-            check(&mut s, &format!("as_int(make({v}, &seven))"), &format!("{}", cast.values[v]), 140 + v);
+            check(
+                &mut s,
+                &format!("as_int(make({v}, &seven))"),
+                &format!("{}", cast.values[v]),
+                140 + v,
+            );
         }
     }
     writeln!(s, "    {PASSED}\n}}").must("a String takes the text");
@@ -255,7 +264,12 @@ pub extern \"C-unwind\" fn main() -> i32 {{
         }
     }
     if let Some(cast) = &l.cast {
-        writeln!(s, "\n#[inline(never)]\nfn as_int<'a>(e: {ty}) -> {} {{\n    {}\n}}", cast.int, cast.expr).must("a String takes the text");
+        writeln!(
+            s,
+            "\n#[inline(never)]\nfn as_int<'a>(e: {ty}) -> {} {{\n    {}\n}}",
+            cast.int, cast.expr
+        )
+        .must("a String takes the text");
     }
     s
 }
@@ -311,7 +325,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -319,18 +337,23 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
 
-fn made_origins(call: LibKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: LibKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -351,20 +374,53 @@ fn fixture(text: &str) -> Fixture {
     let files = [(String::from(ROOT), String::from(text))];
     alloc();
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "ladder",
+        dir: DIR,
+        root: ROOT,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-        kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode_with(c, &names)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.files
+            .push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                .collect(),
+        );
+        kept.origins.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                })
+                .collect(),
+        );
     }
     Fixture { kept, keys, crate_names }
 }
@@ -372,10 +428,19 @@ fn fixture(text: &str) -> Fixture {
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it.
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     alloc();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        f.keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -387,9 +452,15 @@ fn logged(records: &Records<'_>) -> Vec<String> {
 fn fn_named(f: &Fixture, name: &str) -> ItemKey {
     let records = reader(f).records;
     let mut found = None;
-    assert!(records.each_item(0, &mut |key, _| if found.is_none() && records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-        found = Some(checker_of(key));
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(0, &mut |key, _| if found.is_none()
+            && records.kind_of_item(key) == Some(ItemKind::Function)
+            && records.name_of(key) == Some(name)
+        {
+            found = Some(checker_of(key));
+        }),
+        "the program's items record lists its items"
+    );
     found.unwrap_or_else(|| panic!("no fn named `{name}`: {:?}", logged(records)))
 }
 
@@ -400,7 +471,10 @@ struct EveryItem;
 
 impl BodyIds for EveryItem {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId { key: Hasher::new("match layouts every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("match layouts every item").part(&item.0.to_le_bytes()[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -421,15 +495,24 @@ fn walk_into(f: &Fixture, store: &mut MemoryStore) -> Result<Counts, String> {
     let mut maker = Maker::new(names, Some(main), &b);
     match walk_records(main, &EveryItem, store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts),
-        Ok((_, counts)) => Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records))),
-        Err(e) => Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records))),
+        Ok((_, counts)) => {
+            Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records)))
+        }
+        Err(e) => {
+            Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records)))
+        }
     }
 }
 
 /// `text` built by the new front end and run whole: its status, or the refusal's text.
 fn run_whole(text: &str) -> Result<u8, String> {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: OverflowChecks::Off,
+    };
     blaze_ladder::run::run(&files, "src/main.rs", None, new).map_err(|e| e.to_string())
 }
 
@@ -455,7 +538,10 @@ fn row(l: Layout) {
     let name = l.name;
     walked.unwrap_or_else(|e| panic!("{name}: the lazy path: {e}"));
     let status = ran.unwrap_or_else(|e| panic!("{name}: the whole run refused: {e}"));
-    assert_eq!(status, PASSED, "{name}: 250 is every check passed; else for variant v: 1 + v a matcher, 70 + v its constant, 140 + v its cast\n{text}");
+    assert_eq!(
+        status, PASSED,
+        "{name}: 250 is every check passed; else for variant v: 1 + v a matcher, 70 + v its constant, 140 + v its cast\n{text}"
+    );
 }
 
 /// `fmt::rt::ArgumentType`'s shape: `Placeholder` holds a reference and a fn pointer (both
@@ -479,7 +565,10 @@ enum ArgumentType<'a> {
         ),
         ty: "ArgumentType<'a>",
         variants: pairs(&[
-            ("ArgumentType::Placeholder { value: r, formatter: seven_of }", "ArgumentType::Placeholder { .. }"),
+            (
+                "ArgumentType::Placeholder { value: r, formatter: seven_of }",
+                "ArgumentType::Placeholder { .. }",
+            ),
             ("ArgumentType::Count(3)", "ArgumentType::Count(3)"),
         ]),
         extra: "        ArgumentType::Count(_) => 98,\n",
@@ -495,7 +584,10 @@ fn option_of_a_reference() {
         name: "Option<&u8>",
         decls: String::new(),
         ty: "Option<&'a u8>",
-        variants: pairs(&[("Option::None", "Option::None"), ("Option::Some(r)", "Option::Some(_)")]),
+        variants: pairs(&[
+            ("Option::None", "Option::None"),
+            ("Option::Some(r)", "Option::Some(_)"),
+        ]),
         extra: "",
         consts: false,
         cast: None,
@@ -524,7 +616,12 @@ fn option_of_alignment() {
         name: "Option<Alignment>",
         decls: String::from("\nenum Alignment {\n    Left,\n    Right,\n    Center,\n}\n"),
         ty: "Option<Alignment>",
-        variants: units(&["Option::None", "Option::Some(Alignment::Left)", "Option::Some(Alignment::Right)", "Option::Some(Alignment::Center)"]),
+        variants: units(&[
+            "Option::None",
+            "Option::Some(Alignment::Left)",
+            "Option::Some(Alignment::Right)",
+            "Option::Some(Alignment::Center)",
+        ]),
         extra: "",
         consts: true,
         cast: None,
@@ -564,7 +661,12 @@ fn option_of_ordering() {
         name: "Option<Ordering>",
         decls: String::from(ORDERING),
         ty: "Option<Ordering>",
-        variants: units(&["Option::None", "Option::Some(Ordering::Less)", "Option::Some(Ordering::Equal)", "Option::Some(Ordering::Greater)"]),
+        variants: units(&[
+            "Option::None",
+            "Option::Some(Ordering::Less)",
+            "Option::Some(Ordering::Equal)",
+            "Option::Some(Ordering::Greater)",
+        ]),
         extra: "",
         consts: true,
         cast: None,
@@ -597,7 +699,9 @@ fn error_kind() {
 fn repr_u8_explicit() {
     row(Layout {
         name: "repr(u8) explicit",
-        decls: String::from("\n#[repr(u8)]\nenum Tag {\n    A = 3,\n    B = 7,\n    C = 200,\n    D,\n}\n"),
+        decls: String::from(
+            "\n#[repr(u8)]\nenum Tag {\n    A = 3,\n    B = 7,\n    C = 200,\n    D,\n}\n",
+        ),
         ty: "Tag",
         variants: units(&["Tag::A", "Tag::B", "Tag::C", "Tag::D"]),
         extra: "",
@@ -625,9 +729,14 @@ pub macro pattern_type($($arg:tt)*) {
 fn option_of_non_zero() {
     row(Layout {
         name: "Option<NonZeroU32Inner> (pattern type)",
-        decls: format!("{PATTERN_TYPE}\n#[repr(transparent)]\nstruct NonZeroU32Inner(pattern_type!(u32 is 1..=4294967295));\n"),
+        decls: format!(
+            "{PATTERN_TYPE}\n#[repr(transparent)]\nstruct NonZeroU32Inner(pattern_type!(u32 is 1..=4294967295));\n"
+        ),
         ty: "Option<NonZeroU32Inner>",
-        variants: pairs(&[("Option::None", "Option::None"), ("Option::Some(unsafe { transmute::<u32, NonZeroU32Inner>(5) })", "Option::Some(_)")]),
+        variants: pairs(&[
+            ("Option::None", "Option::None"),
+            ("Option::Some(unsafe { transmute::<u32, NonZeroU32Inner>(5) })", "Option::Some(_)"),
+        ]),
         extra: "",
         consts: true,
         cast: None,
@@ -655,7 +764,13 @@ struct Raw {{
 "
         ),
         ty: "Option<Raw>",
-        variants: pairs(&[("Option::None", "Option::None"), ("Option::Some(Raw { len: 4, ptr: unsafe { transmute::<*const u8, NonNull<u8>>(r as *const u8) } })", "Option::Some(Raw { len: 4, .. })")]),
+        variants: pairs(&[
+            ("Option::None", "Option::None"),
+            (
+                "Option::Some(Raw { len: 4, ptr: unsafe { transmute::<*const u8, NonNull<u8>>(r as *const u8) } })",
+                "Option::Some(Raw { len: 4, .. })",
+            ),
+        ]),
         extra: "        Option::Some(_) => 98,\n",
         consts: false,
         cast: None,
@@ -682,7 +797,15 @@ fn shifts(name: &str, repr: &str, ns: &[u32]) -> (String, Vec<(String, String)>,
 #[test]
 fn a_discriminants_by_constant_expressions() {
     let (decls, variants, values) = shifts("A", "usize", &[0, 1, 3, 12]);
-    row(Layout { name: "(a) 1 << n discriminants", decls, ty: "A", variants, extra: "", consts: true, cast: Some(Cast { int: "usize", expr: "e as usize", values }) });
+    row(Layout {
+        name: "(a) 1 << n discriminants",
+        decls,
+        ty: "A",
+        variants,
+        extra: "",
+        consts: true,
+        cast: Some(Cast { int: "usize", expr: "e as usize", values }),
+    });
 }
 
 /// (b) The SIGN BIT under `repr(usize)`: `1 << 63` beside `1 << 0` and `1 << 62`. A tag's
@@ -691,14 +814,30 @@ fn a_discriminants_by_constant_expressions() {
 #[test]
 fn b_the_sign_bit_repr_usize() {
     let (decls, variants, values) = shifts("B", "usize", &[0, 62, 63]);
-    row(Layout { name: "(b) 1 << 63, repr(usize)", decls, ty: "B", variants, extra: "", consts: true, cast: Some(Cast { int: "usize", expr: "e as usize", values }) });
+    row(Layout {
+        name: "(b) 1 << 63, repr(usize)",
+        decls,
+        ty: "B",
+        variants,
+        extra: "",
+        consts: true,
+        cast: Some(Cast { int: "usize", expr: "e as usize", values }),
+    });
 }
 
 /// (b) The SIGN BIT under `repr(u64)`, as (b) under `repr(usize)`.
 #[test]
 fn b_the_sign_bit_repr_u64() {
     let (decls, variants, values) = shifts("B", "u64", &[0, 62, 63]);
-    row(Layout { name: "(b) 1 << 63, repr(u64)", decls, ty: "B", variants, extra: "", consts: true, cast: Some(Cast { int: "u64", expr: "e as u64", values }) });
+    row(Layout {
+        name: "(b) 1 << 63, repr(u64)",
+        decls,
+        ty: "B",
+        variants,
+        extra: "",
+        consts: true,
+        cast: Some(Cast { int: "u64", expr: "e as u64", values }),
+    });
 }
 
 /// (c) ALL 64 sparse variants, `1 << 0 ..= 1 << 63`, `repr(usize)`: a switch lowered as a
@@ -709,7 +848,15 @@ fn b_the_sign_bit_repr_u64() {
 fn c_all_sixty_four_sparse_variants() {
     let ns: Vec<u32> = (0..64).collect();
     let (decls, variants, values) = shifts("AlignmentEnum", "usize", &ns);
-    row(Layout { name: "(c) all 64 of AlignmentEnum", decls, ty: "AlignmentEnum", variants, extra: "", consts: true, cast: Some(Cast { int: "usize", expr: "e as usize", values }) });
+    row(Layout {
+        name: "(c) all 64 of AlignmentEnum",
+        decls,
+        ty: "AlignmentEnum",
+        variants,
+        extra: "",
+        consts: true,
+        cast: Some(Cast { int: "usize", expr: "e as usize", values }),
+    });
 }
 
 /// (d) TRANSMUTE in: each variant made by `transmute::<usize, A>(1 << n)` (at run time in
@@ -719,15 +866,30 @@ fn c_all_sixty_four_sparse_variants() {
 #[test]
 fn d_transmute_in() {
     let (decls, _, values) = shifts("A", "usize", &[0, 1, 3, 12]);
-    let variants = [0u32, 1, 3, 12].iter().map(|n| (format!("unsafe {{ transmute::<usize, A>({}) }}", 1u128 << n), format!("A::S{n}"))).collect();
-    row(Layout { name: "(d) transmute::<usize, A>", decls, ty: "A", variants, extra: "", consts: true, cast: Some(Cast { int: "usize", expr: "e as usize", values }) });
+    let variants = [0u32, 1, 3, 12]
+        .iter()
+        .map(|n| {
+            (format!("unsafe {{ transmute::<usize, A>({}) }}", 1u128 << n), format!("A::S{n}"))
+        })
+        .collect();
+    row(Layout {
+        name: "(d) transmute::<usize, A>",
+        decls,
+        ty: "A",
+        variants,
+        extra: "",
+        consts: true,
+        cast: Some(Cast { int: "usize", expr: "e as usize", values }),
+    });
 }
 
 /// The newtype and the `Layout`-shaped struct (core's `ptr::Alignment(AlignmentEnum)` and
 /// `alloc::Layout { size, align }`), over (a)'s enum.
 fn newtype_decls() -> String {
     let (decls, _, _) = shifts("A", "usize", &[0, 1, 3, 12]);
-    format!("{decls}\n#[repr(transparent)]\nstruct W(A);\n\nstruct L {{\n    size: usize,\n    align: W,\n}}\n")
+    format!(
+        "{decls}\n#[repr(transparent)]\nstruct W(A);\n\nstruct L {{\n    size: usize,\n    align: W,\n}}\n"
+    )
 }
 
 /// (e) Through the newtype: `L { size: 16, align: transmute::<usize, W>(1 << n) }` built as
@@ -737,7 +899,15 @@ fn newtype_decls() -> String {
 fn e_through_the_newtype_in_a_layout() {
     let variants = [0u32, 1, 3, 12]
         .iter()
-        .map(|n| (format!("L {{ size: 16, align: unsafe {{ transmute::<usize, W>({}) }} }}", 1u128 << n), format!("L {{ size: 16, align: W(A::S{n}) }}")))
+        .map(|n| {
+            (
+                format!(
+                    "L {{ size: 16, align: unsafe {{ transmute::<usize, W>({}) }} }}",
+                    1u128 << n
+                ),
+                format!("L {{ size: 16, align: W(A::S{n}) }}"),
+            )
+        })
         .collect();
     row(Layout {
         name: "(e) Layout { size, align: W(A) }",
@@ -746,7 +916,11 @@ fn e_through_the_newtype_in_a_layout() {
         variants,
         extra: "        _ => 98,\n",
         consts: true,
-        cast: Some(Cast { int: "usize", expr: "e.align.0 as usize", values: [0u32, 1, 3, 12].iter().map(|&n| 1u128 << n).collect() }),
+        cast: Some(Cast {
+            int: "usize",
+            expr: "e.align.0 as usize",
+            values: [0u32, 1, 3, 12].iter().map(|&n| 1u128 << n).collect(),
+        }),
     });
 }
 
@@ -793,7 +967,10 @@ fn result_of_unit_and_fmt_error() {
         name: "Result<(), Error>",
         decls: String::from("\nstruct Error;\n"),
         ty: "Result<(), Error>",
-        variants: pairs(&[("Result::Ok(())", "Result::Ok(_)"), ("Result::Err(Error)", "Result::Err(_)")]),
+        variants: pairs(&[
+            ("Result::Ok(())", "Result::Ok(_)"),
+            ("Result::Err(Error)", "Result::Err(_)"),
+        ]),
         extra: "",
         consts: true,
         cast: None,

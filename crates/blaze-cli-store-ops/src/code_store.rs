@@ -21,23 +21,25 @@
 
 use core::cell::RefCell;
 
-use blaze_cas::Key as CasKey;
-use blaze_cas::plain::{CommittedLend, INDEX_KEYS_MOST, Lent, LentError, Namespace};
 use crate::single_flight::{
     FlightError, FlightKey, FlightRunError, OsSingleFlight, SingleFlightLimits,
 };
 use crate::store_consts::{COMMIT_BYTES, StoreAlloc};
+use blaze_cas::Key as CasKey;
+use blaze_cas::plain::{CommittedLend, INDEX_KEYS_MOST, Lent, LentError, Namespace};
 
-use foldhash::fast::FixedState as BuildKeyHasher;
-use hashbrown::HashMap as Map;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::ReservedTag;
 use blaze_keyed::store::Put;
 use blaze_ladder::body_ids::{EntryForm, Form, LIR_STUB_MAGIC};
-use blaze_ladder::code_records::{CodeClass, CodeKey, CodeStore, EntryError, EntryView, StoreError};
+use blaze_ladder::code_records::{
+    CodeClass, CodeKey, CodeStore, EntryError, EntryView, StoreError,
+};
 use blaze_ladder::run::make_one::export_lto::BuiltLirView;
 use blaze_run::guarded::GuardedVec;
 use blaze_tool_rt::home::HomeRoot;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use hashbrown::HashMap as Map;
 
 /// A cold record may carry the LIR that must be staged before its walk stub is published.
 pub struct CodeHandoff {
@@ -59,7 +61,8 @@ impl CodeHandoff {
             return Some(Self { entry: bytes, lir: None });
         }
         let len_at = bytes.len().checked_sub(4)?;
-        let lir_len = usize::try_from(u32::from_le_bytes(bytes.get(len_at..)?.try_into().ok()?)).ok()?;
+        let lir_len =
+            usize::try_from(u32::from_le_bytes(bytes.get(len_at..)?.try_into().ok()?)).ok()?;
         let lir_at = len_at.checked_sub(lir_len)?;
         bytes.truncate(len_at);
         let lir = bytes.split_off(lir_at);
@@ -223,7 +226,9 @@ impl<'m> HomeCodeStore<'m> {
     /// Copy only the immutable proof to parallel decoders. The pin index
     /// stays on the command thread and a cold entry is checked by its worker.
     pub fn pinned_record(
-        &self, under: CodeKey, bytes: &[u8],
+        &self,
+        under: CodeKey,
+        bytes: &[u8],
     ) -> Option<blaze_tier::record::VerifiedRecordBytes<'m>> {
         let pins = self.lent_entries.borrow();
         let pin = pins.get(&under.0.0)?;
@@ -249,10 +254,7 @@ impl<'m> HomeCodeStore<'m> {
         }
     }
 
-    pub fn with_flight_home(
-        mut self,
-        home: Option<HomeRoot<'_>>,
-    ) -> Self {
+    pub fn with_flight_home(mut self, home: Option<HomeRoot<'_>>) -> Self {
         if cfg!(any(target_os = "linux", target_os = "macos", windows)) {
             self.flight_root = home.map(HomeRoot::store_dir);
         }
@@ -269,14 +271,22 @@ impl<'m> HomeCodeStore<'m> {
         }
         match self.lent.get_committed(&cas).map_err(|error| refused(key, error))? {
             CommittedLend::Found(lend) if ReservedTag::Code.is(lend.tag) => {
-                self.lent_entries.borrow_mut().insert(cas.0.0, PinnedEntry { bytes: lend.bytes, record: None });
+                self.lent_entries
+                    .borrow_mut()
+                    .insert(cas.0.0, PinnedEntry { bytes: lend.bytes, record: None });
             }
-            CommittedLend::Found(_) => return Err(StoreError::Failed {
-                key, what: "cannot pin a code payload filed under another tag",
-            }),
-            CommittedLend::Absent => return Err(StoreError::Failed {
-                key, what: "a code payload disappeared before it could be pinned",
-            }),
+            CommittedLend::Found(_) => {
+                return Err(StoreError::Failed {
+                    key,
+                    what: "cannot pin a code payload filed under another tag",
+                });
+            }
+            CommittedLend::Absent => {
+                return Err(StoreError::Failed {
+                    key,
+                    what: "a code payload disappeared before it could be pinned",
+                });
+            }
             // A point can precede the commit of its target. The pending put
             // will be pinned from its mapping as soon as the commit completes.
             CommittedLend::InArena => return Ok(false),
@@ -296,7 +306,10 @@ impl<'m> HomeCodeStore<'m> {
         for &cas in self.pending_puts.iter() {
             let key = CodeKey(cas.0);
             if !self.pin_committed(key, cas)? {
-                return Err(StoreError::Failed { key, what: "a committed code payload is still in the arena" });
+                return Err(StoreError::Failed {
+                    key,
+                    what: "a committed code payload is still in the arena",
+                });
             }
         }
         self.pending_puts.clear();
@@ -348,7 +361,8 @@ impl<'m> HomeCodeStore<'m> {
         {
             return Ok(0);
         }
-        let disk_gen = self.lent.head_generation_on_disk().map_err(|error| refused(MANIFEST_KEY, error))?;
+        let disk_gen =
+            self.lent.head_generation_on_disk().map_err(|error| refused(MANIFEST_KEY, error))?;
         if self.lent.generation() != disk_gen {
             // An empty commit does not adopt a concurrent manifest. Never probe pins
             // against the old view if GC could have swept their segments.
@@ -356,7 +370,10 @@ impl<'m> HomeCodeStore<'m> {
                 return Err(STALE_MANIFEST);
             }
             self.lent.commit().map_err(|error| refused(MANIFEST_KEY, error))?;
-            let current = self.lent.head_generation_on_disk().map_err(|error| refused(MANIFEST_KEY, error))?;
+            let current = self
+                .lent
+                .head_generation_on_disk()
+                .map_err(|error| refused(MANIFEST_KEY, error))?;
             if self.lent.generation() != current {
                 return Err(STALE_MANIFEST);
             }
@@ -375,12 +392,19 @@ impl<'m> HomeCodeStore<'m> {
             let code = CodeKey(ContentId(raw));
             match self.lent.tag_of(&cas).map_err(|error| refused(code, error))? {
                 Some(tag) if ReservedTag::Code.is(tag) => {}
-                Some(_) => return Err(StoreError::Failed { key: code, what: "a record under a code key is filed under another tag than ReservedTag::Code: not a code entry" }),
+                Some(_) => {
+                    return Err(StoreError::Failed {
+                        key: code,
+                        what: "a record under a code key is filed under another tag than ReservedTag::Code: not a code entry",
+                    });
+                }
                 None => {
                     if self.lent.uncommitted_bytes() > COMMIT_BYTES {
                         self.commit_and_pin(code)?;
                     }
-                    self.lent.put(&cas, Namespace::LOCAL, ReservedTag::Code.tag(), bytes).map_err(|error| refused(code, error))?;
+                    self.lent
+                        .put(&cas, Namespace::LOCAL, ReservedTag::Code.tag(), bytes)
+                        .map_err(|error| refused(code, error))?;
                     restored += 1;
                 }
             }
@@ -402,7 +426,9 @@ impl<'m> HomeCodeStore<'m> {
                 if self.lent.uncommitted_bytes() > COMMIT_BYTES {
                     self.commit_and_pin(code)?;
                 }
-                self.lent.point(ReservedTag::Code.tag(), &cas, &target).map_err(|error| refused(code, error))?;
+                self.lent
+                    .point(ReservedTag::Code.tag(), &cas, &target)
+                    .map_err(|error| refused(code, error))?;
                 restored += 1;
             }
         }
@@ -424,7 +450,9 @@ impl<'m> HomeCodeStore<'m> {
         match class {
             CodeClass::Program => self.reach(key, keys),
             CodeClass::Toolchain => extend_root_keys(
-                &mut self.toolchain, keys, key,
+                &mut self.toolchain,
+                keys,
+                key,
                 "this run made more toolchain records than one index of the toolchain's root holds (blaze-cas INDEX_KEYS_MOST)",
             ),
         }
@@ -443,7 +471,9 @@ impl<'m> HomeCodeStore<'m> {
     /// repeats) refused, naming the key.
     fn reach(&self, key: CodeKey, keys: &[CasKey]) -> Result<(), StoreError> {
         extend_root_keys(
-            &mut self.reached.borrow_mut(), keys, key,
+            &mut self.reached.borrow_mut(),
+            keys,
+            key,
             "this run's code reached more records than one index of the program's root holds (blaze-cas INDEX_KEYS_MOST)",
         )
     }
@@ -454,7 +484,12 @@ impl<'m> HomeCodeStore<'m> {
     /// `lent_entries` / `pending_puts` so concurrent GC cannot sweep it before closing roots land,
     /// and rooting it under `class` (`keep_program` or `keep_toolchain`) matching `Walk::end`'s
     /// exact classification (Rules 21, 51).
-    pub fn put_lir_payload(&mut self, class: CodeClass, key: CodeKey, bytes: &[u8]) -> Result<(), StoreError> {
+    pub fn put_lir_payload(
+        &mut self,
+        class: CodeClass,
+        key: CodeKey,
+        bytes: &[u8],
+    ) -> Result<(), StoreError> {
         #[cfg(any(test, feature = "test-support"))]
         let pin = self.pin_lir_payloads;
         #[cfg(not(any(test, feature = "test-support")))]
@@ -472,7 +507,10 @@ impl<'m> HomeCodeStore<'m> {
         } else {
             Namespace::LOCAL
         };
-        let wrote = self.lent.put(&cas, ns, ReservedTag::Code.tag(), bytes).map_err(|error| refused(key, error))?;
+        let wrote = self
+            .lent
+            .put(&cas, ns, ReservedTag::Code.tag(), bytes)
+            .map_err(|error| refused(key, error))?;
         if pin {
             if wrote == Put::Same {
                 self.pin_committed(key, cas)?;
@@ -514,14 +552,36 @@ fn refused(key: CodeKey, error: LentError) -> StoreError {
     match error {
         LentError::TwoValues { .. } => StoreError::TwoValues { key },
         LentError::Store { doing, .. } => StoreError::Failed { key, what: doing },
-        LentError::Arena { .. } => StoreError::Failed { key, what: "the store's arena could not take the entry: its allocator refused" },
-        LentError::ArenaReserve { .. } => StoreError::Failed { key, what: "the store's shared arena could not take the entry: its reservation was used up" },
-        LentError::NotWritable { .. } => StoreError::Failed { key, what: "the local namespace is not writable by this store" },
-        LentError::PointerTag { .. } => StoreError::Failed { key, what: "a code key holds a record where a pointer was asked, or a pointer where an entry was" },
-        LentError::PointsAtNothing { .. } => StoreError::Failed { key, what: "a code key was pointed at an entry the store does not hold" },
-        LentError::TargetGone { .. } => StoreError::Failed { key, what: "a code key's pointer names an entry the store no longer holds" },
-        LentError::TargetTag { .. } => StoreError::Failed { key, what: "a code key's pointer names a record filed under another tag than ReservedTag::Code" },
-        LentError::PointerForm { .. } => StoreError::Failed { key, what: "a code key's pointer record does not hold one key" },
+        LentError::Arena { .. } => StoreError::Failed {
+            key,
+            what: "the store's arena could not take the entry: its allocator refused",
+        },
+        LentError::ArenaReserve { .. } => StoreError::Failed {
+            key,
+            what: "the store's shared arena could not take the entry: its reservation was used up",
+        },
+        LentError::NotWritable { .. } => {
+            StoreError::Failed { key, what: "the local namespace is not writable by this store" }
+        }
+        LentError::PointerTag { .. } => StoreError::Failed {
+            key,
+            what: "a code key holds a record where a pointer was asked, or a pointer where an entry was",
+        },
+        LentError::PointsAtNothing { .. } => StoreError::Failed {
+            key,
+            what: "a code key was pointed at an entry the store does not hold",
+        },
+        LentError::TargetGone { .. } => StoreError::Failed {
+            key,
+            what: "a code key's pointer names an entry the store no longer holds",
+        },
+        LentError::TargetTag { .. } => StoreError::Failed {
+            key,
+            what: "a code key's pointer names a record filed under another tag than ReservedTag::Code",
+        },
+        LentError::PointerForm { .. } => {
+            StoreError::Failed { key, what: "a code key's pointer record does not hold one key" }
+        }
     }
 }
 
@@ -534,10 +594,15 @@ impl CodeStore for HomeCodeStore<'_> {
             Ok(None) => Ok(None),
             Ok(Some(lend)) if ReservedTag::Code.is(lend.tag) => {
                 self.reach(key, &[CasKey(key.0)])?;
-                self.lent_entries.borrow_mut().insert(key.0.0, PinnedEntry { bytes: lend.bytes, record: None });
+                self.lent_entries
+                    .borrow_mut()
+                    .insert(key.0.0, PinnedEntry { bytes: lend.bytes, record: None });
                 Ok(Some(lend.bytes))
             }
-            Ok(Some(_)) => Err(StoreError::Failed { key, what: "a record under a code key is filed under another tag than ReservedTag::Code: not a code entry" }),
+            Ok(Some(_)) => Err(StoreError::Failed {
+                key,
+                what: "a record under a code key is filed under another tag than ReservedTag::Code: not a code entry",
+            }),
             // A code key held as a pointer has no entry under it: its entry is the pointer's
             // target, read through `pointed` (`entry_of` asks it first).
             Err(LentError::PointerTag { .. }) => Ok(None),
@@ -545,9 +610,14 @@ impl CodeStore for HomeCodeStore<'_> {
         }
     }
 
-    fn read_entry<'a>(&'a self, under: CodeKey, bytes: &'a [u8]) -> Result<EntryView<'a>, EntryError> {
+    fn read_entry<'a>(
+        &'a self,
+        under: CodeKey,
+        bytes: &'a [u8],
+    ) -> Result<EntryView<'a>, EntryError> {
         let mut pins = self.lent_entries.borrow_mut();
-        let Some(pin) = pins.get_mut(&under.0.0).filter(|pin| core::ptr::eq(pin.bytes, bytes)) else {
+        let Some(pin) = pins.get_mut(&under.0.0).filter(|pin| core::ptr::eq(pin.bytes, bytes))
+        else {
             // A maker's scratch or a copied entry carries no store proof.
             return EntryView::read(bytes);
         };
@@ -561,7 +631,10 @@ impl CodeStore for HomeCodeStore<'_> {
             self.commit_and_pin(key)?;
         }
         let cas = CasKey(key.0);
-        let wrote = self.lent.put(&cas, Namespace::LOCAL, ReservedTag::Code.tag(), bytes).map_err(|error| refused(key, error))?;
+        let wrote = self
+            .lent
+            .put(&cas, Namespace::LOCAL, ReservedTag::Code.tag(), bytes)
+            .map_err(|error| refused(key, error))?;
         if wrote == Put::Same {
             // The store refusing the committed read of the entry it just answered `Same` for is
             // its fault, named with the key (rule 3), never read as "not kept in place".
@@ -580,7 +653,7 @@ impl CodeStore for HomeCodeStore<'_> {
         if self.lent_entries.borrow().contains_key(&key.0.0) {
             return Ok(None);
         }
-        match self.lent.pointed(ReservedTag::Code.tag(),&CasKey(key.0)) {
+        match self.lent.pointed(ReservedTag::Code.tag(), &CasKey(key.0)) {
             // A pointer is kept by naming its name AND its target (blaze-keyed `ReservedTag::Pointer`: reach
             // does not follow a pointer), so both are this run's.
             Ok(Some(target)) => {
@@ -601,12 +674,19 @@ impl CodeStore for HomeCodeStore<'_> {
 
     /// `key` pointed at the entry put under `content` (`Lent::point`): in the same commit as
     /// that entry, unless a commit came between the two (then the entry is durable first).
-    fn point(&mut self, class: CodeClass, key: CodeKey, content: CodeKey) -> Result<(), StoreError> {
+    fn point(
+        &mut self,
+        class: CodeClass,
+        key: CodeKey,
+        content: CodeKey,
+    ) -> Result<(), StoreError> {
         if self.lent.uncommitted_bytes() > COMMIT_BYTES {
             self.commit_and_pin(key)?;
         }
         let target = CasKey(content.0);
-        self.lent.point(ReservedTag::Code.tag(),&CasKey(key.0), &target).map_err(|error| refused(key, error))?;
+        self.lent
+            .point(ReservedTag::Code.tag(), &CasKey(key.0), &target)
+            .map_err(|error| refused(key, error))?;
         self.pin_committed(key, target)?;
         self.lent_pointers.borrow_mut().insert(key.0.0, target);
         self.wrote(class, key, &[CasKey(key.0), target])

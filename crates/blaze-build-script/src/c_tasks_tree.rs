@@ -32,10 +32,11 @@
 //! each its name, length, mode and SHA-256, sorted by name; their bytes are in the home's file
 //! area. Nothing here reads a clock, a host path or the environment (rule 75).
 
-
 use blaze_ids::{ContentId, Hasher};
 
-use crate::c_tasks::{Area, CStore, FORM, FileRef, GuestRoot, GuestRoots, LayError, Refused, Toolchain};
+use crate::c_tasks::{
+    Area, CStore, FORM, FileRef, GuestRoot, GuestRoots, LayError, Refused, Toolchain,
+};
 use crate::key::HostToolKey;
 use crate::outputs::{CTreeRef, FileMode, OutputsRef, Snap, StoredFile};
 
@@ -109,8 +110,13 @@ impl core::fmt::Display for TreeExit {
         match self {
             TreeExit::Code(code) => write!(f, "exit {code}"),
             TreeExit::Signal(signal) => write!(f, "signal {signal}"),
-            TreeExit::Deadline => write!(f, "stopped at the tree's deadline, its process group killed (rule 18)"),
-            TreeExit::Over => write!(f, "stopped past its output or budget cap, its process group killed (rule 18)"),
+            TreeExit::Deadline => {
+                write!(f, "stopped at the tree's deadline, its process group killed (rule 18)")
+            }
+            TreeExit::Over => write!(
+                f,
+                "stopped past its output or budget cap, its process group killed (rule 18)"
+            ),
         }
     }
 }
@@ -145,7 +151,12 @@ pub fn left_out_holding_a_host_folder(name: &str) -> bool {
 /// `job.state` laid as the guest `OUT_DIR`, each step in its recorded folder with its recorded
 /// environment, and stores what it made. `key` names the run's folder.
 pub trait TreeRunner {
-    fn run(&mut self, job: &TreeJob<'_>, outputs: &OutputsRef<'_>, key: ContentId) -> Result<TreeRan, Refused>;
+    fn run(
+        &mut self,
+        job: &TreeJob<'_>,
+        outputs: &OutputsRef<'_>,
+        key: ContentId,
+    ) -> Result<TreeRan, Refused>;
 }
 
 /// The tree's files, found or made.
@@ -163,32 +174,76 @@ pub struct TreeDone {
 #[derive(Debug)]
 pub enum TreeError<'b> {
     /// The crate's plan names no tree request.
-    NoTrees { package: &'b str },
+    NoTrees {
+        package: &'b str,
+    },
     /// Request `request` has no recorded folder and environment: its record was made before the
     /// script sandbox kept them (outputs.rs `CTree`); the script must run again.
-    NoContext { package: &'b str, request: u32 },
+    NoContext {
+        package: &'b str,
+        request: u32,
+    },
     /// Request `request` saw `OUT_DIR` state `seen`, an earlier one `first`.
-    StatesDiffer { package: &'b str, request: u32, first: u32, seen: u32 },
+    StatesDiffer {
+        package: &'b str,
+        request: u32,
+        first: u32,
+        seen: u32,
+    },
     /// Request `request` was spawned in `cwd`, outside the guest `OUT_DIR`.
-    CwdOutside { package: &'b str, request: u32, cwd: &'b str },
+    CwdOutside {
+        package: &'b str,
+        request: u32,
+        cwd: &'b str,
+    },
     /// The state cannot be read from the record.
-    State { package: &'b str, why: LayError<'b> },
-    Failed { package: &'b str, request: u32, command: String, exit: TreeExit, last_lines: String },
+    State {
+        package: &'b str,
+        why: LayError<'b>,
+    },
+    Failed {
+        package: &'b str,
+        request: u32,
+        command: String,
+        exit: TreeExit,
+        last_lines: String,
+    },
     /// The runner could not run it (the sandbox, a tool not granted, the disk).
-    Refused { package: &'b str, words: String },
+    Refused {
+        package: &'b str,
+        words: String,
+    },
     /// The runner gave a file name no record may hold, or one name twice, or too many files.
-    BadFile { package: &'b str, name: String },
+    BadFile {
+        package: &'b str,
+        name: String,
+    },
     /// The tree made `file` holding the host folder `host` ([`TreeRan::HostPath`]).
-    HostPath { package: &'b str, file: String, host: String },
-    Store { package: &'b str, operation: &'static str },
-    RecordLength { package: &'b str, error: core::num::TryFromIntError },
-    Damaged { package: &'b str, key: ContentId },
+    HostPath {
+        package: &'b str,
+        file: String,
+        host: String,
+    },
+    Store {
+        package: &'b str,
+        operation: &'static str,
+    },
+    RecordLength {
+        package: &'b str,
+        error: core::num::TryFromIntError,
+    },
+    Damaged {
+        package: &'b str,
+        key: ContentId,
+    },
 }
 
 impl core::fmt::Display for TreeError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            TreeError::NoTrees { package } => write!(f, "the C of {package}: no process-tree request to run"),
+            TreeError::NoTrees { package } => {
+                write!(f, "the C of {package}: no process-tree request to run")
+            }
             TreeError::NoContext { package, request } => write!(
                 f,
                 "the C of {package}: process-tree request {request} has no recorded folder and environment (outputs.rs `CTree`): its build script's record must be made again"
@@ -198,30 +253,61 @@ impl core::fmt::Display for TreeError<'_> {
                 "the C of {package}: process-tree request {request} saw OUT_DIR state {seen}, an earlier one state {first}: the script wrote between them, and one tree runs against one state"
             ),
             TreeError::CwdOutside { package, request, cwd } => {
-                write!(f, "the C of {package}: process-tree request {request} was spawned in `{cwd}`, outside its OUT_DIR (the package is read-only)")
+                write!(
+                    f,
+                    "the C of {package}: process-tree request {request} was spawned in `{cwd}`, outside its OUT_DIR (the package is read-only)"
+                )
             }
-            TreeError::State { package, why } => write!(f, "the C of {package}: its process tree's OUT_DIR: {why}"),
+            TreeError::State { package, why } => {
+                write!(f, "the C of {package}: its process tree's OUT_DIR: {why}")
+            }
             TreeError::Failed { package, request, command, exit, last_lines } => {
-                write!(f, "the C of {package}: process-tree request {request} failed ({exit}): {}\n{}", command.as_str(), last_lines.as_str())
+                write!(
+                    f,
+                    "the C of {package}: process-tree request {request} failed ({exit}): {}\n{}",
+                    command.as_str(),
+                    last_lines.as_str()
+                )
             }
-            TreeError::Refused { package, words } => write!(f, "the C of {package}: its process tree could not be run: {}", words.as_str()),
-            TreeError::BadFile { package, name } => write!(f, "the C of {package}: its process tree left `{}`, which a record cannot hold (a bad name, twice, or past {MOST_TREE_FILES} files)", name.as_str()),
+            TreeError::Refused { package, words } => write!(
+                f,
+                "the C of {package}: its process tree could not be run: {}",
+                words.as_str()
+            ),
+            TreeError::BadFile { package, name } => write!(
+                f,
+                "the C of {package}: its process tree left `{}`, which a record cannot hold (a bad name, twice, or past {MOST_TREE_FILES} files)",
+                name.as_str()
+            ),
             TreeError::HostPath { package, file, host } => write!(
                 f,
                 "the C of {package}: its process tree made `$OUT_DIR/{}`, which holds this machine's folder `{}`; no record may hold a machine's path (rule 25: equal inputs, equal bytes), and only a log or a depfile is let go (c_tasks_tree.rs `left_out_holding_a_host_folder`)",
                 file.as_str(),
                 host.as_str()
             ),
-            TreeError::Store { package, operation } => write!(f, "the C of {package}: the store refused to {operation} its process tree's record"),
-            TreeError::RecordLength { package, error } => write!(f, "the C of {package}: process-tree record length: {error}"),
-            TreeError::Damaged { package, key } => write!(f, "the C of {package}: the process-tree record at {key:?} is not of its form (c_tasks_tree.rs `TREE_MAGIC`)"),
+            TreeError::Store { package, operation } => write!(
+                f,
+                "the C of {package}: the store refused to {operation} its process tree's record"
+            ),
+            TreeError::RecordLength { package, error } => {
+                write!(f, "the C of {package}: process-tree record length: {error}")
+            }
+            TreeError::Damaged { package, key } => write!(
+                f,
+                "the C of {package}: the process-tree record at {key:?} is not of its form (c_tasks_tree.rs `TREE_MAGIC`)"
+            ),
         }
     }
 }
 
 /// The crate's tree requests `trees` (c_tasks.rs [`crate::c_tasks::Plan::trees`]) read into
 /// one job.
-pub fn tree_job<'b>(package: &'b str, outputs: &OutputsRef<'b>, roots: &GuestRoots<'_>, trees: &[u32]) -> Result<TreeJob<'b>, TreeError<'b>> {
+pub fn tree_job<'b>(
+    package: &'b str,
+    outputs: &OutputsRef<'b>,
+    roots: &GuestRoots<'_>,
+    trees: &[u32],
+) -> Result<TreeJob<'b>, TreeError<'b>> {
     let mut steps: Vec<TreeStep<'b>> = crate::initial_vec(trees.len());
     let mut state: Option<u32> = None;
     // Both the plan and the validated context table are in spawn order. Consume each
@@ -231,11 +317,15 @@ pub fn tree_job<'b>(package: &'b str, outputs: &OutputsRef<'b>, roots: &GuestRoo
     for &request in trees {
         let missing = TreeError::NoContext { package, request };
         let Ok(index) = usize::try_from(request) else { return Err(missing) };
-        let Some((_, (text, seen))) = requests.find(|(at, _)| *at == index) else { return Err(missing) };
+        let Some((_, (text, seen))) = requests.find(|(at, _)| *at == index) else {
+            return Err(missing);
+        };
         let Some(tree) = contexts.find(|tree| tree.request == request) else { return Err(missing) };
         match state {
             None => state = Some(seen),
-            Some(first) if first != seen => return Err(TreeError::StatesDiffer { package, request, first, seen }),
+            Some(first) if first != seen => {
+                return Err(TreeError::StatesDiffer { package, request, first, seen });
+            }
             Some(_) => {}
         }
         if roots.root_of(tree.cwd) != Some(GuestRoot::Out) {
@@ -265,7 +355,9 @@ pub fn state_digest<'b>(outputs: &OutputsRef<'b>, state: u32) -> Result<[u8; 32]
                 hasher.update(&[1]).update(&digest);
             }
             Snap::Final => {
-                let (_, bytes) = finals.find(|(path, _)| *path == name).ok_or(LayError::Unheld { state, name })?;
+                let (_, bytes) = finals
+                    .find(|(path, _)| *path == name)
+                    .ok_or(LayError::Unheld { state, name })?;
                 hasher.update(&[1]).update(&crate::outputs::snap_digest(bytes));
             }
         }
@@ -274,7 +366,12 @@ pub fn state_digest<'b>(outputs: &OutputsRef<'b>, state: u32) -> Result<[u8; 32]
 }
 
 /// The tree's key (module doc, THE KEY).
-pub fn tree_key(job: &TreeJob<'_>, outputs: &OutputsRef<'_>, inputs: &TreeInputs<'_>, state: [u8; 32]) -> ContentId {
+pub fn tree_key(
+    job: &TreeJob<'_>,
+    outputs: &OutputsRef<'_>,
+    inputs: &TreeInputs<'_>,
+    state: [u8; 32],
+) -> ContentId {
     let mut hasher = Hasher::new(FORM);
     hasher
         .part(b"tree")
@@ -311,7 +408,11 @@ pub fn tree_key(job: &TreeJob<'_>, outputs: &OutputsRef<'_>, inputs: &TreeInputs
 }
 
 /// `files` (sorted, checked) as a tree record into `out`.
-fn encode_tree(files: &[StoredFile], left_out: u32, out: &mut std::vec::Vec<u8>) -> Result<(), core::num::TryFromIntError> {
+fn encode_tree(
+    files: &[StoredFile],
+    left_out: u32,
+    out: &mut std::vec::Vec<u8>,
+) -> Result<(), core::num::TryFromIntError> {
     out.clear();
     out.extend_from_slice(TREE_MAGIC);
     out.extend_from_slice(&left_out.to_le_bytes());
@@ -429,13 +530,19 @@ pub fn run_tree<'b>(
     store: &mut dyn CStore,
 ) -> Result<TreeDone, TreeError<'b>> {
     let job = tree_job(package, outputs, roots, trees)?;
-    let state = state_digest(outputs, job.state).map_err(|why| TreeError::State { package, why })?;
+    let state =
+        state_digest(outputs, job.state).map_err(|why| TreeError::State { package, why })?;
     let key = tree_key(&job, outputs, inputs, state);
-    let present = |file: &StoredFile| area.verify(FileRef { sha256: file.sha256, len: file.len }).is_some();
+    let present =
+        |file: &StoredFile| area.verify(FileRef { sha256: file.sha256, len: file.len }).is_some();
     {
         let mut held = Vec::new();
-        if store.get(key, &mut held).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "read" })? {
-            let TreeRecord { files, left_out } = decode_record(&held).ok_or(TreeError::Damaged { package, key })?;
+        if store.get(key, &mut held).map_err(|crate::c_tasks::StoreFailed| TreeError::Store {
+            package,
+            operation: "read",
+        })? {
+            let TreeRecord { files, left_out } =
+                decode_record(&held).ok_or(TreeError::Damaged { package, key })?;
             if files.iter().all(present) {
                 return Ok(TreeDone { key, files, ran: false, left_out });
             }
@@ -444,10 +551,22 @@ pub fn run_tree<'b>(
     let (mut files, left_out) = match runner.run(&job, outputs, key) {
         Ok(TreeRan::Made { files, left_out }) => (files, left_out),
         Ok(TreeRan::Failed { request, exit, last_lines }) => {
-            let step = job.steps.iter().find(|step| step.request == request).ok_or(TreeError::NoContext { package, request })?;
-            return Err(TreeError::Failed { package, request, command: { command(step.text) }, exit, last_lines });
+            let step = job
+                .steps
+                .iter()
+                .find(|step| step.request == request)
+                .ok_or(TreeError::NoContext { package, request })?;
+            return Err(TreeError::Failed {
+                package,
+                request,
+                command: { command(step.text) },
+                exit,
+                last_lines,
+            });
         }
-        Ok(TreeRan::HostPath { file, host }) => return Err(TreeError::HostPath { package, file, host }),
+        Ok(TreeRan::HostPath { file, host }) => {
+            return Err(TreeError::HostPath { package, file, host });
+        }
         Err(refused) => return Err(TreeError::Refused { package, words: refused.words }),
     };
     if let Err(name) = check_files(&mut files) {
@@ -460,9 +579,12 @@ pub fn run_tree<'b>(
     }
     let bytes = {
         let mut bytes = Vec::new();
-        encode_tree(&files, left_out, &mut bytes).map_err(|error| TreeError::RecordLength { package, error })?;
+        encode_tree(&files, left_out, &mut bytes)
+            .map_err(|error| TreeError::RecordLength { package, error })?;
         bytes
     };
-    store.put(key, &bytes).map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "write" })?;
+    store
+        .put(key, &bytes)
+        .map_err(|crate::c_tasks::StoreFailed| TreeError::Store { package, operation: "write" })?;
     Ok(TreeDone { key, files, ran: true, left_out })
 }

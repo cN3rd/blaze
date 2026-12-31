@@ -40,9 +40,10 @@ fn option(spec: &'static OptSpec<'static>) -> Arg {
     }
     if !spec.possible_values.is_empty() {
         arg = arg.value_parser(clap::builder::PossibleValuesParser::new(
-            spec.possible_values.iter().map(|v| {
-                clap::builder::PossibleValue::new(v.name).help(v.help).hide(v.hidden)
-            }).collect::<std::vec::Vec<_>>(),
+            spec.possible_values
+                .iter()
+                .map(|v| clap::builder::PossibleValue::new(v.name).help(v.help).hide(v.hidden))
+                .collect::<std::vec::Vec<_>>(),
         ));
     }
     arg
@@ -59,9 +60,10 @@ fn positional(spec: &'static PositionalSpec<'static>, index: usize) -> Arg {
     }
     if !spec.possible_values.is_empty() {
         arg = arg.value_parser(clap::builder::PossibleValuesParser::new(
-            spec.possible_values.iter().map(|v| {
-                clap::builder::PossibleValue::new(v.name).help(v.help).hide(v.hidden)
-            }).collect::<std::vec::Vec<_>>(),
+            spec.possible_values
+                .iter()
+                .map(|v| clap::builder::PossibleValue::new(v.name).help(v.help).hide(v.hidden))
+                .collect::<std::vec::Vec<_>>(),
         ));
     }
     arg
@@ -96,17 +98,19 @@ fn build(spec: &'static CommandSpec<'static>, path: &str) -> Command {
         command = command.arg(positional(pos, index + 1));
     }
     if matches!(spec.name, "run" | "test" | "jit-exec") {
-        command = command.arg(Arg::new("_guest")
-            .index(spec.positionals.len() + 1)
-            .num_args(0..)
-            .last(true)
-            .allow_hyphen_values(true)
-            .value_name("ARGS")
-            .help("Arguments forwarded to the program or test harness"));
+        command = command.arg(
+            Arg::new("_guest")
+                .index(spec.positionals.len() + 1)
+                .num_args(0..)
+                .last(true)
+                .allow_hyphen_values(true)
+                .value_name("ARGS")
+                .help("Arguments forwarded to the program or test harness"),
+        );
     }
     for sub in spec.subcommands {
-        let mut child = build(sub.spec, &std::format!("{path} {}", sub.name))
-            .about(sub.about).hide(sub.hidden);
+        let mut child =
+            build(sub.spec, &std::format!("{path} {}", sub.name)).about(sub.about).hide(sub.hidden);
         for alias in sub.aliases {
             child = child.alias(alias);
         }
@@ -159,12 +163,7 @@ impl<'a> Parsed<'a> {
     }
 
     pub(crate) fn flag(&self, name: &str) -> bool {
-        self.matched()
-            .try_get_one::<u8>(name)
-            .ok()
-            .flatten()
-            .copied()
-            .unwrap_or(0) > 0
+        self.matched().try_get_one::<u8>(name).ok().flatten().copied().unwrap_or(0) > 0
     }
 
     pub(crate) fn opt_present(&self, name: &str) -> bool {
@@ -182,10 +181,13 @@ impl<'a> Parsed<'a> {
                 if token.starts_with('-') || token.contains(',') {
                     *cursor = index + usize::from(!token.contains(','));
                     if self.command.opts.iter().any(|opt| {
-                        opt.long == name && opt.short.is_some_and(|short| {
-                            token.strip_prefix('-').and_then(|rest| rest.strip_prefix(short))
-                                .is_some_and(|tail| tail.starts_with('='))
-                        })
+                        opt.long == name
+                            && opt.short.is_some_and(|short| {
+                                token
+                                    .strip_prefix('-')
+                                    .and_then(|rest| rest.strip_prefix(short))
+                                    .is_some_and(|tail| tail.starts_with('='))
+                            })
                     }) {
                         return Some(&token[3..]);
                     }
@@ -200,9 +202,13 @@ impl<'a> Parsed<'a> {
         let matches = self.matched();
         let values = matches.try_get_many::<std::string::String>(name).ok().flatten()?;
         let mut cursor = 0;
-        values.filter_map(|value| self.borrowed(name, value, &mut cursor)).last()
+        values
+            .filter_map(|value| self.borrowed(name, value, &mut cursor))
+            .last()
             .or_else(|| self.missing_value(name))
-            .or_else(|| self.command.opts.iter().find(|opt| opt.long == name).and_then(|opt| opt.default))
+            .or_else(|| {
+                self.command.opts.iter().find(|opt| opt.long == name).and_then(|opt| opt.default)
+            })
     }
 
     fn missing_value(&self, name: &str) -> Option<&'static str> {
@@ -222,9 +228,9 @@ impl<'a> Parsed<'a> {
             }
         }
         if out.is_empty() {
-            if let Some(default) = self.missing_value(name)
-                .or_else(|| self.command.opts.iter().find(|opt| opt.long == name).and_then(|opt| opt.default))
-            {
+            if let Some(default) = self.missing_value(name).or_else(|| {
+                self.command.opts.iter().find(|opt| opt.long == name).and_then(|opt| opt.default)
+            }) {
                 out.push(default);
             }
         }
@@ -237,11 +243,14 @@ impl<'a> Parsed<'a> {
         }
         let option = std::format!("--{name}");
         let attached = std::format!("--{name}=");
-        let start = self.words.iter().rposition(|word| *word == option || word.starts_with(&attached))?;
+        let start =
+            self.words.iter().rposition(|word| *word == option || word.starts_with(&attached))?;
         if self.words[start].starts_with(&attached) {
             return Some((start, start + 1));
         }
-        let end = self.words[start + 1..].iter().position(|word| word.starts_with('-'))
+        let end = self.words[start + 1..]
+            .iter()
+            .position(|word| word.starts_with('-'))
             .map_or(self.words.len(), |offset| start + 1 + offset);
         Some((start + 1, end))
     }
@@ -253,11 +262,11 @@ impl<'a> Parsed<'a> {
     pub(crate) fn passthrough(&self) -> &[&'a str] {
         &self.positionals[self.passthrough_start..]
     }
-
 }
 
 pub(crate) fn parse<'a>(words: &[&'a str]) -> Result<Parsed<'a>, clap::Error> {
-    let matches = command().try_get_matches_from(std::iter::once("blaze").chain(words.iter().copied()))?;
+    let matches =
+        command().try_get_matches_from(std::iter::once("blaze").chain(words.iter().copied()))?;
     let mut active = &BLAZE_APP;
     let mut leaf = &matches;
     let mut command_path = std::vec!["blaze"];
@@ -296,7 +305,7 @@ pub(crate) fn parse<'a>(words: &[&'a str]) -> Result<Parsed<'a>, clap::Error> {
     if let Some(separator) = words.iter().position(|word| *word == "--") {
         positionals.extend_from_slice(&words[separator + 1..]);
     }
-    Ok(Parsed { matches, words: words.to_vec(), command: active,  positionals, passthrough_start })
+    Ok(Parsed { matches, words: words.to_vec(), command: active, positionals, passthrough_start })
 }
 
 #[cfg(test)]
@@ -308,67 +317,99 @@ mod tests {
         assert!(help(Some("run")).contains("Usage: blaze run"));
         for words in [
             &["blaze", "check", "-p", "foo", "--stats"][..],
-            &["blaze", "build", "--package=foo", "--package", "bar", "--target", "x86_64-unknown-linux-gnu"][..],
+            &[
+                "blaze",
+                "build",
+                "--package=foo",
+                "--package",
+                "bar",
+                "--target",
+                "x86_64-unknown-linux-gnu",
+            ][..],
             &["blaze", "run", "-p", "foo", "--", "--user-flag"][..],
             &["blaze", "test", "--", "--nocapture"][..],
         ] {
-            let parsed = command().try_get_matches_from(words).unwrap_or_else(|error| panic!("{words:?}: {error}"));
+            let parsed = command()
+                .try_get_matches_from(words)
+                .unwrap_or_else(|error| panic!("{words:?}: {error}"));
             assert!(parsed.subcommand().is_some());
         }
     }
 
     #[test]
     fn borrowed_values_and_guest_separator() {
-            let words = ["check", "-p", "foo", "--package=bar", "--target=x86_64-unknown-linux-gnu", "--stats"];
-            let parsed = parse(&words).unwrap();
-            assert!(parsed.flag("stats"));
-            let all = parsed.opt_all("package");
-            assert_eq!(all, ["foo", "bar"]);
-            assert_eq!(parsed.opt("target"), Some("x86_64-unknown-linux-gnu"));
-            let words = ["build", "--package=package"];
-            let parsed = parse(&words).unwrap();
-            let package = parsed.opt("package").unwrap();
-            assert_eq!(package, "package");
-            assert_eq!(package.as_ptr(), words[1].as_bytes()[10..].as_ptr());
+        let words =
+            ["check", "-p", "foo", "--package=bar", "--target=x86_64-unknown-linux-gnu", "--stats"];
+        let parsed = parse(&words).unwrap();
+        assert!(parsed.flag("stats"));
+        let all = parsed.opt_all("package");
+        assert_eq!(all, ["foo", "bar"]);
+        assert_eq!(parsed.opt("target"), Some("x86_64-unknown-linux-gnu"));
+        let words = ["build", "--package=package"];
+        let parsed = parse(&words).unwrap();
+        let package = parsed.opt("package").unwrap();
+        assert_eq!(package, "package");
+        assert_eq!(package.as_ptr(), words[1].as_bytes()[10..].as_ptr());
 
-            let words = ["run", "-p=foo", "--", "--user-flag", "value"];
-            let parsed = parse(&words).unwrap();
-            assert_eq!(parsed.opt("package"), Some("foo"));
-            assert_eq!(parsed.passthrough(), &["--user-flag", "value"]);
+        let words = ["run", "-p=foo", "--", "--user-flag", "value"];
+        let parsed = parse(&words).unwrap();
+        assert_eq!(parsed.opt("package"), Some("foo"));
+        assert_eq!(parsed.passthrough(), &["--user-flag", "value"]);
     }
 
     #[test]
     fn fix_span_and_repeated_targets() {
-            let words = ["check", "--fix", "lint::a", "lint::b", "--stats"];
-            let parsed = parse(&words).unwrap();
-            assert_eq!(parsed.opt_span("fix"), Some((2, 4)));
-            let words = ["check", "--fix=lint::a"];
-            let parsed = parse(&words).unwrap();
-            assert_eq!(parsed.opt_span("fix"), Some((1, 2)));
-            let words = ["build", "--target=x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu"];
-            let parsed = parse(&words).unwrap();
-            let all = parsed.opt_all("target");
-            assert_eq!(all, ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]);
-            let words = ["build", "--bundle", "-p", "foo"];
-            let parsed = parse(&words).unwrap();
-            assert_eq!(parsed.opt("bundle"), Some("hot"));
-            let words = ["run", "hello-crate"];
-            let parsed = parse(&words).unwrap();
-            assert_eq!(parsed.pre_passthrough_positionals(), &["hello-crate"]);
-            let words = ["check", "-vv", "--stats", "--stats"];
-            let parsed = parse(&words).unwrap();
-            assert!(parsed.flag("verbose") && parsed.flag("stats"));
+        let words = ["check", "--fix", "lint::a", "lint::b", "--stats"];
+        let parsed = parse(&words).unwrap();
+        assert_eq!(parsed.opt_span("fix"), Some((2, 4)));
+        let words = ["check", "--fix=lint::a"];
+        let parsed = parse(&words).unwrap();
+        assert_eq!(parsed.opt_span("fix"), Some((1, 2)));
+        let words = ["build", "--target=x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu"];
+        let parsed = parse(&words).unwrap();
+        let all = parsed.opt_all("target");
+        assert_eq!(all, ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]);
+        let words = ["build", "--bundle", "-p", "foo"];
+        let parsed = parse(&words).unwrap();
+        assert_eq!(parsed.opt("bundle"), Some("hot"));
+        let words = ["run", "hello-crate"];
+        let parsed = parse(&words).unwrap();
+        assert_eq!(parsed.pre_passthrough_positionals(), &["hello-crate"]);
+        let words = ["check", "-vv", "--stats", "--stats"];
+        let parsed = parse(&words).unwrap();
+        assert!(parsed.flag("verbose") && parsed.flag("stats"));
     }
 
     #[test]
     fn retired_product_commands_are_not_parsed() {
         for name in [
-            "env", "home", "os", "self", "update", "ci", "rpc", "patch", "store",
-            "completions", "man", "why",
+            "env",
+            "home",
+            "os",
+            "self",
+            "update",
+            "ci",
+            "rpc",
+            "patch",
+            "store",
+            "completions",
+            "man",
+            "why",
         ] {
             assert!(parse(&[name]).is_err(), "{name} must not be a registered product command");
         }
-        for name in ["check", "build", "run", "test", "clean", "gc", "doctor", "toolchain", "warm-toolchain", "explain"] {
+        for name in [
+            "check",
+            "build",
+            "run",
+            "test",
+            "clean",
+            "gc",
+            "doctor",
+            "toolchain",
+            "warm-toolchain",
+            "explain",
+        ] {
             assert!(parse(&[name]).is_ok(), "{name} remains a product command");
         }
     }

@@ -40,7 +40,9 @@ pub(crate) fn resolved_shim_self<P: FrontEnd>(
     called: Instance,
     ground: &mut PortableTys<'_>,
 ) -> Result<Instance, NoteError> {
-    shim_self_resolved_by(program, adts, caller, called, ground, |item, args, ground| program.resolve(caller, item, args, ground))
+    shim_self_resolved_by(program, adts, caller, called, ground, |item, args, ground| {
+        program.resolve(caller, item, args, ground)
+    })
 }
 
 /// What the LANGUAGE gives a call of a fn at its ground arguments where no written impl item is
@@ -81,8 +83,15 @@ pub(crate) enum LanguageBody {
 /// impl selection; `Ok(None)`: no rule of the language covers it, so impl selection answers
 /// (then, at its `NoImpl`, [`language_body_past_no_impl`]). `Err`: an instance whose arguments
 /// are past the ground table (fn_shim.rs `past_ground`), never "not the language's".
-pub(crate) fn language_body<P: FrontEnd>(program: &P, adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Result<Option<LanguageBody>, BuildError> {
-    if program.ctor_of(called.item).is_some() || crate::clone_shim::language_clone_from_unconditional(program, called, ground)?.is_some() {
+pub(crate) fn language_body<P: FrontEnd>(
+    program: &P,
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<LanguageBody>, BuildError> {
+    if program.ctor_of(called.item).is_some()
+        || crate::clone_shim::language_clone_from_unconditional(program, called, ground)?.is_some()
+    {
         return Ok(Some(LanguageBody::OwnKey));
     }
     if crate::clone_shim::language_clone_unconditional(program, called, ground)?.is_some()
@@ -91,7 +100,9 @@ pub(crate) fn language_body<P: FrontEnd>(program: &P, adts: &dyn Adts, called: I
     {
         return Ok(Some(LanguageBody::Built));
     }
-    if crate::fn_shim::language_callable(adts, called, ground)? || crate::front2::coroutines::part_of(adts, called, ground).is_some() {
+    if crate::fn_shim::language_callable(adts, called, ground)?
+        || crate::front2::coroutines::part_of(adts, called, ground).is_some()
+    {
         return Ok(Some(LanguageBody::Callable));
     }
     Ok(None)
@@ -110,7 +121,9 @@ pub(crate) fn language_body_past_no_impl<P: FrontEnd>(
     if crate::clone_shim::language_clone_adt(program, caller, called, trait_, ground)?.is_some() {
         return Ok(Some(LanguageBody::Built));
     }
-    if let Some((item, args)) = crate::clone_shim::language_default_method_adt(program, caller, called, trait_, ground)? {
+    if let Some((item, args)) =
+        crate::clone_shim::language_default_method_adt(program, caller, called, trait_, ground)?
+    {
         return Ok(Some(LanguageBody::Redirect(item, args)));
     }
     Ok(None)
@@ -129,7 +142,11 @@ fn resolve_fn_item<'g, P: FrontEnd>(
     caller: usize,
     target: Instance,
     ground: &mut PortableTys<'g>,
-    resolve: impl FnOnce(ItemKey, blaze_typeck::List, &mut PortableTys<'g>) -> Result<(ItemKey, blaze_typeck::List), ResolveError>,
+    resolve: impl FnOnce(
+        ItemKey,
+        blaze_typeck::List,
+        &mut PortableTys<'g>,
+    ) -> Result<(ItemKey, blaze_typeck::List), ResolveError>,
 ) -> Result<(ItemKey, blaze_typeck::List), NoteError> {
     match language_body(program, adts, target, ground)? {
         Some(LanguageBody::OwnKey | LanguageBody::Built) => return Ok((target.item, target.args)),
@@ -138,11 +155,15 @@ fn resolve_fn_item<'g, P: FrontEnd>(
     }
     match resolve(target.item, target.args, ground) {
         Ok(resolved) => Ok(resolved),
-        Err(ResolveError::NoImpl { trait_, .. }) => match language_body_past_no_impl(program, caller, target, trait_, ground)? {
-            Some(LanguageBody::Redirect(item, args)) => Ok((item, args)),
-            Some(LanguageBody::OwnKey | LanguageBody::Built | LanguageBody::Callable) => Ok((target.item, target.args)),
-            None => Err(NoteError::Resolve(ResolveError::NoImpl { trait_, item: target.item })),
-        },
+        Err(ResolveError::NoImpl { trait_, .. }) => {
+            match language_body_past_no_impl(program, caller, target, trait_, ground)? {
+                Some(LanguageBody::Redirect(item, args)) => Ok((item, args)),
+                Some(LanguageBody::OwnKey | LanguageBody::Built | LanguageBody::Callable) => {
+                    Ok((target.item, target.args))
+                }
+                None => Err(NoteError::Resolve(ResolveError::NoImpl { trait_, item: target.item })),
+            }
+        }
         Err(error) => Err(NoteError::Resolve(error)),
     }
 }
@@ -156,7 +177,11 @@ pub(crate) fn shim_self_resolved_by<'g, P: FrontEnd>(
     caller: usize,
     called: Instance,
     ground: &mut PortableTys<'g>,
-    resolve: impl FnOnce(blaze_typeck::ItemKey, blaze_typeck::List, &mut PortableTys<'g>) -> Result<(blaze_typeck::ItemKey, blaze_typeck::List), ResolveError>,
+    resolve: impl FnOnce(
+        blaze_typeck::ItemKey,
+        blaze_typeck::List,
+        &mut PortableTys<'g>,
+    ) -> Result<(blaze_typeck::ItemKey, blaze_typeck::List), ResolveError>,
 ) -> Result<Instance, NoteError> {
     if blaze_build::vtable_shim_of(called, ground.view()).is_some()
         || blaze_build::mono_outline_of(called, ground.view()).is_some()
@@ -175,7 +200,8 @@ pub(crate) fn shim_self_resolved_by<'g, P: FrontEnd>(
     }
     let Some(shim) = crate::fn_shim::fn_shim_of(adts, called, ground)? else { return Ok(called) };
     let Some((item, args)) = shim.item else { return Ok(called) };
-    let (runs, runs_args) = resolve_fn_item(program, adts, caller, Instance { item, args }, ground, resolve)?;
+    let (runs, runs_args) =
+        resolve_fn_item(program, adts, caller, Instance { item, args }, ground, resolve)?;
     if runs == item && runs_args == args {
         return Ok(called);
     }

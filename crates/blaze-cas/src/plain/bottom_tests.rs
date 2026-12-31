@@ -18,10 +18,10 @@
 
 use std::{alloc::System, collections::BTreeMap, fmt, path::Path, time::Duration};
 
-use blaze_core::{Boot, DirName, FileName, IoError, NoBoot, wait::Deadline};
-use crate::storage::{Faults};
-use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
+use crate::instructions::{Completion, Done, Effect, Executor, Tag as EffectTag};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::{Boot, DirName, FileName, IoError, NoBoot, wait::Deadline};
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 
@@ -58,7 +58,9 @@ impl fmt::Display for Bottomed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Bottomed::Lost { key } => write!(f, "key {key}: committed and acknowledged, not found"),
-            Bottomed::Differs { key } => write!(f, "key {key}: read back with other bytes than it was put with"),
+            Bottomed::Differs { key } => {
+                write!(f, "key {key}: read back with other bytes than it was put with")
+            }
             Bottomed::NeverPut { key } => write!(f, "key {key}: never put, found"),
             Bottomed::Head { got, durable, started } => {
                 write!(f, "an open read {got}: not the durable {durable} nor the started {started}")
@@ -69,7 +71,7 @@ impl fmt::Display for Bottomed {
     }
 }
 
-fn broke<E: fmt::Display>(what: &'static str,  why: E) -> Broken<Bottomed> {
+fn broke<E: fmt::Display>(what: &'static str, why: E) -> Broken<Bottomed> {
     Broken::Oracle(Bottomed::Broke { what, why: why.to_string() })
 }
 
@@ -182,7 +184,7 @@ struct Ledger {
 }
 
 /// Every key the ledger knows, and one never put, read and judged.
-fn judge<R: Rig>( store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), Broken<Bottomed>> {
+fn judge<R: Rig>(store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), Broken<Bottomed>> {
     for key_n in 0..=ledger.next {
         let found = store.get(&key(key_n)).map_err(|e| broke("a read", e))?;
         let bytes = found.map(|found| store.got(found).bytes);
@@ -191,7 +193,9 @@ fn judge<R: Rig>( store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), 
         match bytes {
             None if acked => return Err(Broken::Oracle(Bottomed::Lost { key: key_n })),
             None => {}
-            Some(_) if !acked && !maybe => return Err(Broken::Oracle(Bottomed::NeverPut { key: key_n })),
+            Some(_) if !acked && !maybe => {
+                return Err(Broken::Oracle(Bottomed::NeverPut { key: key_n }));
+            }
             Some(bytes) => {
                 let expected = value(key_n);
                 if bytes != expected.as_slice() {
@@ -204,7 +208,7 @@ fn judge<R: Rig>( store: &mut Driven<R, System>, ledger: &Ledger) -> Result<(), 
 }
 
 /// The store over `bottom`, opened.
-fn store<R: Rig>( bottom: R, opens: u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
+fn store<R: Rig>(bottom: R, opens: u64) -> Result<Driven<R, System>, Broken<Bottomed>> {
     match Driven::with(bottom, Path::new("/sim"), cfg(opens), System) {
         Ok(store) => Ok(store),
         Err(error) => Err(broke("opening the store", error)),
@@ -244,7 +248,9 @@ fn run<R: Rig>(plan: &Plan, plant: BottomPlant) -> Result<Readback, Broken<Botto
         let first = ledger.next;
         for n in first..first + round.puts {
             let bytes = value(n);
-            store.put(key(n), Namespace::LOCAL, TAG, &bytes).map_err(|why| Broken::Oracle(Bottomed::Put { key: n, why }))?;
+            store
+                .put(key(n), Namespace::LOCAL, TAG, &bytes)
+                .map_err(|why| Broken::Oracle(Bottomed::Put { key: n, why }))?;
             ledger.maybe.insert(n, ());
         }
         ledger.next = first + round.puts;
@@ -331,7 +337,8 @@ blaze_sim::kind_test! {
 }
 
 impl BottomPlant {
-    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::BothSlotsInOneStep, Self::FreedBeforeFlip, Self::FreeMapTrusted]);
+    const CASES: (Self, &'static [Self]) =
+        (Self::None, &[Self::BothSlotsInOneStep, Self::FreedBeforeFlip, Self::FreeMapTrusted]);
 
     fn catches(self, error: &Bottomed) -> bool {
         match self {
@@ -414,7 +421,8 @@ impl Executor for Cutter {
         if let Some(left) = &mut self.left {
             // An effect past the last handed back happened or not; its completion is lost
             // with the power, which is a cut the device allows.
-            let keep = must_ok(usize::try_from(*left), "remaining completions fit in usize").min(got.len());
+            let keep = must_ok(usize::try_from(*left), "remaining completions fit in usize")
+                .min(got.len());
             got.truncate(keep);
             *left -= must_ok(u32::try_from(keep), "kept completions fit in u32");
             if *left == 0 {
@@ -446,7 +454,13 @@ impl Executor for Cutter {
 type Stepped = OverBlock<Cutter, System>;
 
 fn open_stepped(sim: Sim, plant: BottomPlant) -> Result<Stepped, Broken<Bottomed>> {
-    match OverBlock::open(Cutter { sim, left: None, cut: false }, device(), Limits::SIMULATED, System, plant) {
+    match OverBlock::open(
+        Cutter { sim, left: None, cut: false },
+        device(),
+        Limits::SIMULATED,
+        System,
+        plant,
+    ) {
         Ok(block) => Ok(block),
         Err(error) => Err(broke("opening the device", error)),
     }
@@ -462,7 +476,11 @@ fn bytes_n(n: u32, len: usize) -> Vec<u8> {
 }
 
 /// `effect` asked of `bottom` and polled to its completion; `None` when the cut stopped it.
-fn ask(bottom: &mut Stepped, effect: Effect, tag: EffectTag) -> Result<Option<Done>, Broken<Bottomed>> {
+fn ask(
+    bottom: &mut Stepped,
+    effect: Effect,
+    tag: EffectTag,
+) -> Result<Option<Done>, Broken<Bottomed>> {
     let mut effects = vec![effect];
     bottom.submit(&mut effects);
     let mut out = Vec::new();
@@ -484,7 +502,11 @@ fn ask(bottom: &mut Stepped, effect: Effect, tag: EffectTag) -> Result<Option<Do
 /// File `n` written whole and durably (`Effect::Write`): `true` when acknowledged, `false`
 /// when the cut stopped it.
 fn write_n(bottom: &mut Stepped, n: u32, len: usize) -> Result<bool, Broken<Bottomed>> {
-    match ask(bottom, Effect::Write { file: file_n(n), bytes: bytes_n(n, len), tag: EffectTag(1) }, EffectTag(1))? {
+    match ask(
+        bottom,
+        Effect::Write { file: file_n(n), bytes: bytes_n(n, len), tag: EffectTag(1) },
+        EffectTag(1),
+    )? {
         None => Ok(false),
         Some(Done::Written) => Ok(true),
         Some(other) => Err(broke("a write", format!("{other:?}"))),
@@ -494,11 +516,12 @@ fn write_n(bottom: &mut Stepped, n: u32, len: usize) -> Result<bool, Broken<Bott
 /// File `n` read back and judged: when `acked`, it must read its bytes; else it may be gone,
 /// and if it is there it reads its bytes.
 fn judge_n(bottom: &mut Stepped, n: u32, len: usize, acked: bool) -> Result<(), Broken<Bottomed>> {
-    let bytes = match ask(bottom, Effect::ReadAll { file: file_n(n), tag: EffectTag(2) }, EffectTag(2))? {
-        Some(Done::Read(bytes)) => bytes,
-        Some(other) => return Err(broke("a read", format!("{other:?}"))),
-        None => return Err(Broken::Harness("a read stopped with no cut armed".to_string())),
-    };
+    let bytes =
+        match ask(bottom, Effect::ReadAll { file: file_n(n), tag: EffectTag(2) }, EffectTag(2))? {
+            Some(Done::Read(bytes)) => bytes,
+            Some(other) => return Err(broke("a read", format!("{other:?}"))),
+            None => return Err(Broken::Harness("a read stopped with no cut armed".to_string())),
+        };
     match bytes.is_empty() {
         true if acked => Err(Broken::Oracle(Bottomed::Lost { key: n })),
         true => Ok(()),
@@ -546,11 +569,15 @@ fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
     // 1. Both slots in one step.
     let mut bottom = open_stepped(Sim::new(seed, Faults::default()), plant)?;
     if !write_n(&mut bottom, 0, len)? {
-        return Err(Broken::Harness("history 1: file 0's write stopped with no cut armed".to_string()));
+        return Err(Broken::Harness(
+            "history 1: file 0's write stopped with no cut armed".to_string(),
+        ));
     }
     bottom.inner().arm(3);
     if write_n(&mut bottom, 1, len)? {
-        return Err(Broken::Harness("history 1: file 1's write completed through its cut".to_string()));
+        return Err(Broken::Harness(
+            "history 1: file 1's write completed through its cut".to_string(),
+        ));
     }
     let mut bottom = crash_stepped(bottom, plant)?;
     judge_n(&mut bottom, 0, len, true)?;
@@ -560,7 +587,9 @@ fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
     let mut bottom = open_stepped(Sim::new(seed ^ 0x2222_2222, Faults::default()), plant)?;
     for n in [0, 1] {
         if !write_n(&mut bottom, n, len)? {
-            return Err(Broken::Harness(format!("history 2: file {n}'s write stopped with no cut armed")));
+            return Err(Broken::Harness(format!(
+                "history 2: file {n}'s write stopped with no cut armed"
+            )));
         }
     }
     match ask(&mut bottom, Effect::Remove { file: file_n(0), tag: EffectTag(3) }, EffectTag(3))? {
@@ -569,7 +598,9 @@ fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
     }
     bottom.inner().arm(2);
     if write_n(&mut bottom, 2, len)? {
-        return Err(Broken::Harness("history 2: file 2's write completed through its cut".to_string()));
+        return Err(Broken::Harness(
+            "history 2: file 2's write completed through its cut".to_string(),
+        ));
     }
     let mut bottom = crash_stepped(bottom, plant)?;
     judge_n(&mut bottom, 0, len, false)?;
@@ -579,11 +610,15 @@ fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
     // 3. The stored free map trusted at open.
     let mut bottom = open_stepped(Sim::new(seed ^ 0x3333_3333, Faults::default()), plant)?;
     if !write_n(&mut bottom, 0, len)? {
-        return Err(Broken::Harness("history 3: file 0's write stopped with no cut armed".to_string()));
+        return Err(Broken::Harness(
+            "history 3: file 0's write stopped with no cut armed".to_string(),
+        ));
     }
     let mut bottom = crash_stepped(bottom, plant)?;
     if !write_n(&mut bottom, 1, len)? {
-        return Err(Broken::Harness("history 3: file 1's write stopped with no cut armed".to_string()));
+        return Err(Broken::Harness(
+            "history 3: file 1's write stopped with no cut armed".to_string(),
+        ));
     }
     judge_n(&mut bottom, 0, len, true)?;
     judge_n(&mut bottom, 1, len, true)
@@ -595,7 +630,8 @@ fn stepped(tape: &Tape, plant: BottomPlant) -> Result<(), Broken<Bottomed>> {
 fn the_simulated_limits_hold_what_the_cases_draw() {
     let mut most = super::bottom::HighWater::default();
     for seed in 0..64u64 {
-        let rounds = (0..6).map(|n| Round { puts: 5, compact: n % 2 == 1, cut: None, crash: n % 3 == 2 });
+        let rounds =
+            (0..6).map(|n| Round { puts: 5, compact: n % 2 == 1, cut: None, crash: n % 3 == 2 });
         let sim = Sim::new(seed, Faults::default());
         let mut opens = 1;
         let block = must_ok(<Block as Rig>::open(sim, BottomPlant::None), "the device opens");
@@ -620,15 +656,26 @@ fn the_simulated_limits_hold_what_the_cases_draw() {
                 generation: most.generation.max(high.generation),
             };
             if round.crash {
-                store = crash(store, BottomPlant::None, &mut opens).unwrap_or_else(|e| panic!("seed {seed}: {e:?}"));
+                store = crash(store, BottomPlant::None, &mut opens)
+                    .unwrap_or_else(|e| panic!("seed {seed}: {e:?}"));
             }
         }
     }
     println!("D165 OverBlock marks over 64 seeds: {most:?} against {:?}", Limits::SIMULATED);
     let limits = Limits::SIMULATED;
     assert!(most.files < limits.files, "{} files at most, the limit {}", most.files, limits.files);
-    assert!(most.end <= limits.device_bytes, "the device used to {} of {}", most.end, limits.device_bytes);
-    assert!(most.table_bytes < u64::from(limits.super_bytes), "a table of {} bytes, a slot of {}", most.table_bytes, limits.super_bytes);
+    assert!(
+        most.end <= limits.device_bytes,
+        "the device used to {} of {}",
+        most.end,
+        limits.device_bytes
+    );
+    assert!(
+        most.table_bytes < u64::from(limits.super_bytes),
+        "a table of {} bytes, a slot of {}",
+        most.table_bytes,
+        limits.super_bytes
+    );
 }
 
 /// A deterministic fault-injecting driver over `Sim` for testing `OverBlock` flip invariants:
@@ -660,7 +707,10 @@ impl FlipProbe {
             tear_next_slot: false,
             hold_next_sync: false,
             held_sync: None,
-            events: ProbeEvents { slot_offsets: OwnedVec::new_in(System), synthetic: OwnedVec::new_in(System) },
+            events: ProbeEvents {
+                slot_offsets: OwnedVec::new_in(System),
+                synthetic: OwnedVec::new_in(System),
+            },
         }
     }
 
@@ -678,7 +728,10 @@ impl Executor for FlipProbe {
             if self.fail_next_sync {
                 if let Effect::Sync { tag, .. } = &effect {
                     self.fail_next_sync = false;
-                    self.events.synthetic.push(Completion { tag: *tag, done: Done::Failed(IoError("injected sync failure".to_string())) });
+                    self.events.synthetic.push(Completion {
+                        tag: *tag,
+                        done: Done::Failed(IoError("injected sync failure".to_string())),
+                    });
                     continue;
                 }
             }
@@ -758,7 +811,13 @@ fn parked_rename_orders_both_names_and_rejects_wrapped_writes() {
     let limits = Limits::SIMULATED;
     let sim = Sim::new(7, Faults::default());
     let mut bottom = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "open",
     );
     let mut requests = vec![
@@ -781,7 +840,8 @@ fn parked_rename_orders_both_names_and_rejects_wrapped_writes() {
     assert!(out.iter().any(|item| item.tag == EffectTag(2) && matches!(&item.done, Done::Renamed)));
     let read = must_some(out.iter().find(|item| item.tag == EffectTag(3)), "read after rename");
     assert!(matches!(&read.done, Done::Read(bytes) if bytes.as_slice() == &[1]));
-    let write = Effect::WriteAt { file: file_n(1), at: u64::MAX, bytes: vec![2], tag: EffectTag(4) };
+    let write =
+        Effect::WriteAt { file: file_n(1), at: u64::MAX, bytes: vec![2], tag: EffectTag(4) };
     assert!(matches!(drive_one(&mut bottom, write, EffectTag(4)), Done::Failed(_)));
 }
 
@@ -790,13 +850,21 @@ fn overwrite_preserves_the_run_of_an_outstanding_mapping() {
     let limits = Limits::SIMULATED;
     let sim = Sim::new(8, Faults::default());
     let mut bottom = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "open",
     );
     let create = Effect::WriteUnsynced { file: file_n(0), bytes: vec![1], tag: EffectTag(1) };
     assert!(matches!(drive_one(&mut bottom, create, EffectTag(1)), Done::Written));
     let map = Effect::Map { file: file_n(0), extent: blaze_core::Extent::Whole, tag: EffectTag(2) };
-    let Done::Mapped(mapped) = drive_one(&mut bottom, map, EffectTag(2)) else { panic!("map file 0") };
+    let Done::Mapped(mapped) = drive_one(&mut bottom, map, EffectTag(2)) else {
+        panic!("map file 0")
+    };
     let before = bottom.high_water().end;
     let write = Effect::WriteAt { file: file_n(0), at: 0, bytes: vec![2], tag: EffectTag(3) };
     assert!(matches!(drive_one(&mut bottom, write, EffectTag(3)), Done::Written));
@@ -810,46 +878,82 @@ fn failed_flip_never_overwrites_last_durable_superblock() {
     let limits = Limits::SIMULATED;
     let sim = Sim::new(7, Faults::default());
     let mut bottom = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "open",
     );
 
     // Flip 1 (generation 1) lands durably in slot 1 (offset = super_bytes).
-    let d0 = drive_one(&mut bottom, Effect::Write { file: file_n(0), bytes: bytes_n(0, 128), tag: EffectTag(1) }, EffectTag(1));
+    let d0 = drive_one(
+        &mut bottom,
+        Effect::Write { file: file_n(0), bytes: bytes_n(0, 128), tag: EffectTag(1) },
+        EffectTag(1),
+    );
     assert!(matches!(d0, Done::Written), "file 0 write: {d0:?}");
     assert_eq!(bottom.generation(), Generation(1));
     assert_eq!(bottom.inner().events.slot_offsets.as_slice(), &[u64::from(limits.super_bytes)]);
 
     // Flip 2 (generation 2) fails during SyncData; generation 1 remains the only durable slot.
     bottom.inner().fail_next_sync = true;
-    let d1 = drive_one(&mut bottom, Effect::Write { file: file_n(1), bytes: bytes_n(1, 128), tag: EffectTag(2) }, EffectTag(2));
+    let d1 = drive_one(
+        &mut bottom,
+        Effect::Write { file: file_n(1), bytes: bytes_n(1, 128), tag: EffectTag(2) },
+        EffectTag(2),
+    );
     assert!(matches!(d1, Done::Failed(_)), "file 1 must fail when SyncData fails: {d1:?}");
     assert_eq!(bottom.generation(), Generation(1));
 
     // Flip 3 (generation 3) MUST target inactive slot 0 (offset 0), NOT slot 1 (offset super_bytes),
     // so tearing its write still leaves generation 1 intact in slot 1 on recovery.
     bottom.inner().tear_next_slot = true;
-    let d2 = drive_one(&mut bottom, Effect::Write { file: file_n(2), bytes: bytes_n(2, 128), tag: EffectTag(3) }, EffectTag(3));
+    let d2 = drive_one(
+        &mut bottom,
+        Effect::Write { file: file_n(2), bytes: bytes_n(2, 128), tag: EffectTag(3) },
+        EffectTag(3),
+    );
     assert!(matches!(d2, Done::Written), "file 2 write with torn slot bytes: {d2:?}");
     assert_eq!(bottom.inner().events.slot_offsets.as_slice(), &[u64::from(limits.super_bytes), 0]);
 
     let mut sim = bottom.into_inner().sim;
     sim.crash();
     let mut reopened = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "slot 1 must remain intact after tearing the inactive slot following a failed flip",
     );
     assert_eq!(reopened.generation(), Generation(1));
-    let read0 = drive_one(&mut reopened, Effect::ReadAll { file: file_n(0), tag: EffectTag(4) }, EffectTag(4));
+    let read0 = drive_one(
+        &mut reopened,
+        Effect::ReadAll { file: file_n(0), tag: EffectTag(4) },
+        EffectTag(4),
+    );
     assert_eq!(read0, Done::Read(bytes_n(0, 128)));
 
     // Now test recovery of a durable generation whose slot differs from `generation % 2`:
     // fail flip 2 (SyncData), then let flip 3 succeed in slot 0 (odd generation 3 in even slot 0),
     // crash, reopen, and verify the next flip (generation 4) targets slot 1, never slot 0.
     reopened.inner().fail_next_sync = true;
-    let d_fail = drive_one(&mut reopened, Effect::Write { file: file_n(1), bytes: bytes_n(1, 128), tag: EffectTag(5) }, EffectTag(5));
+    let d_fail = drive_one(
+        &mut reopened,
+        Effect::Write { file: file_n(1), bytes: bytes_n(1, 128), tag: EffectTag(5) },
+        EffectTag(5),
+    );
     assert!(matches!(d_fail, Done::Failed(_)));
-    let d_ok = drive_one(&mut reopened, Effect::Write { file: file_n(2), bytes: bytes_n(2, 128), tag: EffectTag(6) }, EffectTag(6));
+    let d_ok = drive_one(
+        &mut reopened,
+        Effect::Write { file: file_n(2), bytes: bytes_n(2, 128), tag: EffectTag(6) },
+        EffectTag(6),
+    );
     assert!(matches!(d_ok, Done::Written));
     assert_eq!(reopened.generation(), Generation(3));
     assert_eq!(reopened.inner().events.slot_offsets.as_slice(), &[0]);
@@ -857,11 +961,21 @@ fn failed_flip_never_overwrites_last_durable_superblock() {
     let mut sim = reopened.into_inner().sim;
     sim.crash();
     let mut after_odd_in_zero = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "reopen generation 3 from slot 0",
     );
     assert_eq!(after_odd_in_zero.generation(), Generation(3));
-    let d3 = drive_one(&mut after_odd_in_zero, Effect::Write { file: file_n(3), bytes: bytes_n(3, 128), tag: EffectTag(7) }, EffectTag(7));
+    let d3 = drive_one(
+        &mut after_odd_in_zero,
+        Effect::Write { file: file_n(3), bytes: bytes_n(3, 128), tag: EffectTag(7) },
+        EffectTag(7),
+    );
     assert!(matches!(d3, Done::Written));
     assert_eq!(
         after_odd_in_zero.inner().events.slot_offsets.as_slice(),
@@ -875,14 +989,21 @@ fn superblock_snapshot_excludes_writes_landed_during_sync_data() {
     let limits = Limits::SIMULATED;
     let sim = Sim::new(11, Faults::default());
     let mut bottom = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "open",
     );
 
     // Hold back SyncData for file 0's durable write so a concurrent WriteUnsynced for file 1 lands
     // while file 0's SyncData is still in flight.
     bottom.inner().hold_next_sync = true;
-    let mut effects = vec![Effect::Write { file: file_n(0), bytes: bytes_n(0, 128), tag: EffectTag(1) }];
+    let mut effects =
+        vec![Effect::Write { file: file_n(0), bytes: bytes_n(0, 128), tag: EffectTag(1) }];
     bottom.submit(&mut effects);
 
     let mut out = Vec::new();
@@ -897,7 +1018,11 @@ fn superblock_snapshot_excludes_writes_landed_during_sync_data() {
     assert!(out.is_empty(), "file 0 must not complete before SyncData");
 
     // Now land file 1 (unsynced) while file 0's SyncData is paused.
-    let d1 = drive_one(&mut bottom, Effect::WriteUnsynced { file: file_n(1), bytes: bytes_n(1, 256), tag: EffectTag(2) }, EffectTag(2));
+    let d1 = drive_one(
+        &mut bottom,
+        Effect::WriteUnsynced { file: file_n(1), bytes: bytes_n(1, 256), tag: EffectTag(2) },
+        EffectTag(2),
+    );
     assert!(matches!(d1, Done::Written), "file 1 unsynced write: {d1:?}");
 
     // Release file 0's SyncData and finish its flip.
@@ -918,15 +1043,29 @@ fn superblock_snapshot_excludes_writes_landed_during_sync_data() {
     let mut sim = bottom.into_inner().sim;
     sim.crash();
     let mut reopened = must_ok(
-        OverBlock::open(FlipProbe::new(sim, u64::from(limits.super_bytes)), device(), limits, System, BottomPlant::None),
+        OverBlock::open(
+            FlipProbe::new(sim, u64::from(limits.super_bytes)),
+            device(),
+            limits,
+            System,
+            BottomPlant::None,
+        ),
         "reopen",
     );
     assert_eq!(reopened.generation(), Generation(1));
     assert_eq!(
-        drive_one(&mut reopened, Effect::ReadAll { file: file_n(0), tag: EffectTag(3) }, EffectTag(3)),
+        drive_one(
+            &mut reopened,
+            Effect::ReadAll { file: file_n(0), tag: EffectTag(3) },
+            EffectTag(3)
+        ),
         Done::Read(bytes_n(0, 128))
     );
-    let listed = drive_one(&mut reopened, Effect::List { dir: DirName::Root, tag: EffectTag(4) }, EffectTag(4));
+    let listed = drive_one(
+        &mut reopened,
+        Effect::List { dir: DirName::Root, tag: EffectTag(4) },
+        EffectTag(4),
+    );
     let Done::Listed(entries) = listed else {
         panic!("expected Done::Listed, got {listed:?}");
     };

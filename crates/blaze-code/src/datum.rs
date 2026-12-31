@@ -120,35 +120,65 @@ impl fmt::Display for DatumError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let form = "a static's data record (blaze-code datum.rs; run.md, \"Statics in the run\")";
         match *self {
-            DatumError::Magic => write!(f, "the bytes are not {form}: invalid `bzdata02` magic or reserved padding"),
-            DatumError::Length { need, have } => write!(f, "{form}'s head counts {need} bytes; it has {have}"),
+            DatumError::Magic => {
+                write!(f, "the bytes are not {form}: invalid `bzdata02` magic or reserved padding")
+            }
+            DatumError::Length { need, have } => {
+                write!(f, "{form}'s head counts {need} bytes; it has {have}")
+            }
             DatumError::PlaceByte { byte } => write!(f, "{form} has the unknown place {byte}"),
-            DatumError::Align { align } => write!(f, "{form} asks an alignment of 2^{align}, past a page (2^{MOST_ALIGN})"),
-            DatumError::ZeroedHolds => write!(f, "{form}: a zeroed datum keeps no bytes or words, and another's length is its bytes'"),
-            DatumError::Space { space, symbol } => write!(f, "{form} names {space:?} {symbol}: a static's value naming a thread-local is not placed yet"),
-            DatumError::NoName { symbol } => write!(f, "{form} names C name {symbol} and keeps no name for it (a C name is added with `Datum::outside`)"),
-            DatumError::NameUtf8 { symbol, cause } => write!(f, "{form} has invalid UTF-8 for C name {symbol}: {cause}"),
-            DatumError::NameWrong { symbol } => write!(f, "{form} keeps a C name that does not hash to {symbol}"),
-            DatumError::Names { why } => write!(f, "{form}'s names section is not its one form: {why}"),
-            DatumError::SpaceByte { row, byte } => write!(f, "{form}'s target {row} has the unknown space {byte}"),
-            DatumError::NoSuchTarget { at, target } => write!(f, "{form}'s word at {at} names target {target}, which it does not list"),
-            DatumError::WordMisaligned { at } => write!(f, "{form}'s word at {at} is not 8-aligned in an 8-aligned datum"),
-            DatumError::WordOutside { at, len } => write!(f, "{form}'s word at {at} is past its {len} bytes"),
+            DatumError::Align { align } => {
+                write!(f, "{form} asks an alignment of 2^{align}, past a page (2^{MOST_ALIGN})")
+            }
+            DatumError::ZeroedHolds => write!(
+                f,
+                "{form}: a zeroed datum keeps no bytes or words, and another's length is its bytes'"
+            ),
+            DatumError::Space { space, symbol } => write!(
+                f,
+                "{form} names {space:?} {symbol}: a static's value naming a thread-local is not placed yet"
+            ),
+            DatumError::NoName { symbol } => write!(
+                f,
+                "{form} names C name {symbol} and keeps no name for it (a C name is added with `Datum::outside`)"
+            ),
+            DatumError::NameUtf8 { symbol, cause } => {
+                write!(f, "{form} has invalid UTF-8 for C name {symbol}: {cause}")
+            }
+            DatumError::NameWrong { symbol } => {
+                write!(f, "{form} keeps a C name that does not hash to {symbol}")
+            }
+            DatumError::Names { why } => {
+                write!(f, "{form}'s names section is not its one form: {why}")
+            }
+            DatumError::SpaceByte { row, byte } => {
+                write!(f, "{form}'s target {row} has the unknown space {byte}")
+            }
+            DatumError::NoSuchTarget { at, target } => {
+                write!(f, "{form}'s word at {at} names target {target}, which it does not list")
+            }
+            DatumError::WordMisaligned { at } => {
+                write!(f, "{form}'s word at {at} is not 8-aligned in an 8-aligned datum")
+            }
+            DatumError::WordOutside { at, len } => {
+                write!(f, "{form}'s word at {at} is past its {len} bytes")
+            }
             DatumError::WordsOverlap { at } => write!(f, "{form} has two words at {at}"),
-            DatumError::OwnOutside { at, addend, len } => write!(f, "{form}'s word at {at} addresses its own byte {addend}, past its {len} bytes"),
+            DatumError::OwnOutside { at, addend, len } => write!(
+                f,
+                "{form}'s word at {at} addresses its own byte {addend}, past its {len} bytes"
+            ),
             DatumError::TargetsOrder => write!(f, "{form}'s targets are not sorted, each once"),
-            DatumError::TooLarge { what } => write!(f, "{form}'s {what} is longer than a u32 counts"),
+            DatumError::TooLarge { what } => {
+                write!(f, "{form}'s {what} is longer than a u32 counts")
+            }
         }
     }
 }
 
 impl core::error::Error for DatumError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        if let DatumError::NameUtf8 { cause, .. } = self {
-            Some(cause)
-        } else {
-            None
-        }
+        if let DatumError::NameUtf8 { cause, .. } = self { Some(cause) } else { None }
     }
 }
 
@@ -196,7 +226,9 @@ impl Datum {
     /// ([`DatumError::NoName`]).
     pub fn target(&mut self, target: Target) -> u32 {
         let index = target_index(self.targets.len());
-        {  self.targets.push(target); }
+        {
+            self.targets.push(target);
+        }
         index
     }
 
@@ -288,7 +320,8 @@ impl Datum {
             let Some(&(start, name_len)) = names.index.get(&t.symbol) else {
                 return Err(DatumError::NoName { symbol: t.symbol });
             };
-            remaining = remaining.checked_sub(NAME_ROW)
+            remaining = remaining
+                .checked_sub(NAME_ROW)
                 .and_then(|bytes| bytes.checked_sub(name_len as usize))
                 .ok_or(DatumError::TooLarge { what: "C names section" })?;
             let start = start as usize;
@@ -334,7 +367,12 @@ fn target_index(value: usize) -> u32 {
 
 /// The words' rules over words sorted by offset: each 8-aligned in an 8-aligned datum, inside
 /// it, none overlapping, each target listed, each own address inside.
-fn check_words(words: impl Iterator<Item = Word>, align: u8, len: u32, targets: usize) -> Result<(), DatumError> {
+fn check_words(
+    words: impl Iterator<Item = Word>,
+    align: u8,
+    len: u32,
+    targets: usize,
+) -> Result<(), DatumError> {
     let mut next = 0u64;
     for word in words {
         if word.at % 8 != 0 || align < 3 {
@@ -352,7 +390,9 @@ fn check_words(words: impl Iterator<Item = Word>, align: u8, len: u32, targets: 
                 return Err(DatumError::OwnOutside { at: word.at, addend: word.addend, len });
             }
             OWN_DATUM => {}
-            index if index as usize >= targets => return Err(DatumError::NoSuchTarget { at: word.at, target: index }),
+            index if index as usize >= targets => {
+                return Err(DatumError::NoSuchTarget { at: word.at, target: index });
+            }
             _ => {}
         }
     }
@@ -481,9 +521,15 @@ impl<'b> DatumView<'b> {
         let overflow = DatumError::TooLarge { what: "encoded datum" };
         let padded = count_bytes.checked_add(7).ok_or(overflow)? & !7;
         let targets_at = HEAD.checked_add(padded).ok_or(overflow)?;
-        let words_at = targets_at.checked_add(count_targets.checked_mul(TARGET_ROW).ok_or(overflow)?).ok_or(overflow)?;
-        let names_at = words_at.checked_add(count_words.checked_mul(WORD_ROW).ok_or(overflow)?).ok_or(overflow)?;
-        let need = names_at.checked_add(count_names.checked_add(7).ok_or(overflow)? & !7).ok_or(overflow)?;
+        let words_at = targets_at
+            .checked_add(count_targets.checked_mul(TARGET_ROW).ok_or(overflow)?)
+            .ok_or(overflow)?;
+        let names_at = words_at
+            .checked_add(count_words.checked_mul(WORD_ROW).ok_or(overflow)?)
+            .ok_or(overflow)?;
+        let need = names_at
+            .checked_add(count_names.checked_add(7).ok_or(overflow)? & !7)
+            .ok_or(overflow)?;
         if need != bytes.len() {
             return Err(DatumError::Length { need, have: bytes.len() });
         }
@@ -528,7 +574,12 @@ impl<'b> DatumView<'b> {
             return Err(DatumError::Names { why: "the datum names no C name" });
         }
         let Some(name_text) = names.get(outside * NAME_ROW..) else {
-            return Err(DatumError::NoName { symbol: symbol_at(targets, (first_outside + names.len() / NAME_ROW) * TARGET_ROW + 8) });
+            return Err(DatumError::NoName {
+                symbol: symbol_at(
+                    targets,
+                    (first_outside + names.len() / NAME_ROW) * TARGET_ROW + 8,
+                ),
+            });
         };
         let name_rows = &names[..outside * NAME_ROW];
         let mut next = 0usize;
@@ -536,7 +587,9 @@ impl<'b> DatumView<'b> {
             let start = get32(name_rows, k * NAME_ROW) as usize;
             let name_len = get32(name_rows, k * NAME_ROW + 4) as usize;
             if start != next || name_len > name_text.len() - next {
-                return Err(DatumError::Names { why: "its rows are not end to end over its texts" });
+                return Err(DatumError::Names {
+                    why: "its rows are not end to end over its texts",
+                });
             }
             next = start + name_len;
             let symbol = symbol_at(targets, (first_outside + k) * TARGET_ROW + 8);
@@ -544,7 +597,8 @@ impl<'b> DatumView<'b> {
             if text.contains(&0) {
                 return Err(DatumError::Names { why: "a C name contains NUL" });
             }
-            let name = core::str::from_utf8(text).map_err(|cause| DatumError::NameUtf8 { symbol, cause })?;
+            let name = core::str::from_utf8(text)
+                .map_err(|cause| DatumError::NameUtf8 { symbol, cause })?;
             if Symbol::of_name(name) != symbol {
                 return Err(DatumError::NameWrong { symbol });
             }
@@ -552,7 +606,18 @@ impl<'b> DatumView<'b> {
         if next != name_text.len() {
             return Err(DatumError::Names { why: "its texts run past its rows" });
         }
-        let view = DatumView { bytes, place, align, data, targets, words, name_rows, name_text, first_outside, first_weak };
+        let view = DatumView {
+            bytes,
+            place,
+            align,
+            data,
+            targets,
+            words,
+            name_rows,
+            name_text,
+            first_outside,
+            first_weak,
+        };
         check_words((0..count_words).map(|i| view.word(i)), align, len, count_targets)?;
         Ok(view)
     }
@@ -566,13 +631,16 @@ impl<'b> DatumView<'b> {
         for (mut lo, mut hi) in [(0usize, split), (split, rows)] {
             while lo < hi {
                 let mid = (lo + hi) / 2;
-                match symbol_at(self.targets, (self.first_outside + mid) * TARGET_ROW + 8).cmp(&symbol) {
+                match symbol_at(self.targets, (self.first_outside + mid) * TARGET_ROW + 8)
+                    .cmp(&symbol)
+                {
                     core::cmp::Ordering::Less => lo = mid + 1,
                     core::cmp::Ordering::Greater => hi = mid,
                     core::cmp::Ordering::Equal => {
                         let start = get32(self.name_rows, mid * NAME_ROW) as usize;
                         let len = get32(self.name_rows, mid * NAME_ROW + 4) as usize;
-                        let Ok(name) = core::str::from_utf8(&self.name_text[start..start + len]) else {
+                        let Ok(name) = core::str::from_utf8(&self.name_text[start..start + len])
+                        else {
                             unreachable!("DatumView::read validated each name");
                         };
                         return Some(name);
@@ -634,7 +702,11 @@ impl<'b> DatumView<'b> {
     pub fn word(&self, i: usize) -> Word {
         assert!(i < self.words(), "datum word index out of range");
         let row = i * WORD_ROW;
-        Word { at: get32(self.words, row), target: get32(self.words, row + 4), addend: get64(self.words, row + 8).cast_signed() }
+        Word {
+            at: get32(self.words, row),
+            target: get32(self.words, row + 4),
+            addend: get64(self.words, row + 8).cast_signed(),
+        }
     }
 }
 
@@ -658,8 +730,12 @@ pub enum FillError {
 impl fmt::Display for FillError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            FillError::Size { symbol, want, got } => write!(f, "static {symbol}: the buffer is {got} bytes, its datum's are {want}"),
-            FillError::Misaligned { symbol, at, align } => write!(f, "static {symbol}: placed at {at:#x}, not on its {align}-byte alignment"),
+            FillError::Size { symbol, want, got } => {
+                write!(f, "static {symbol}: the buffer is {got} bytes, its datum's are {want}")
+            }
+            FillError::Misaligned { symbol, at, align } => {
+                write!(f, "static {symbol}: placed at {at:#x}, not on its {align}-byte alignment")
+            }
             FillError::Word { symbol, why } => write!(f, "static {symbol}: {why}"),
         }
     }
@@ -672,7 +748,13 @@ impl core::error::Error for FillError {}
 /// fn's entry thunk, a static's or vtable's address, the address a C name is bound to, whose
 /// text the run's words read from [`DatumView::name`]) or the datum's own byte, plus the addend.
 /// Deterministic: the same datum, `at` and answers give the same bytes.
-pub fn fill(datum: &DatumView<'_>, symbol: Symbol, at: u64, words: &mut dyn Words, out: &mut [u8]) -> Result<(), FillError> {
+pub fn fill(
+    datum: &DatumView<'_>,
+    symbol: Symbol,
+    at: u64,
+    words: &mut dyn Words,
+    out: &mut [u8],
+) -> Result<(), FillError> {
     let want = datum.bytes().len();
     if out.len() != want {
         return Err(FillError::Size { symbol, want, got: out.len() });
@@ -691,11 +773,17 @@ pub fn fill(datum: &DatumView<'_>, symbol: Symbol, at: u64, words: &mut dyn Word
         let word = datum.word(w);
         let base = match word.target {
             OWN_DATUM => at,
-            index => words.value(datum.target(index as usize)).map_err(|why| FillError::Word { symbol, why })?,
+            index => words
+                .value(datum.target(index as usize))
+                .map_err(|why| FillError::Word { symbol, why })?,
         };
         let value = base.checked_add_signed(word.addend).ok_or(FillError::Word {
             symbol,
-            why: ImageError::OutOfReach { symbol, at: u64::from(word.at), what: "datum address plus addend" },
+            why: ImageError::OutOfReach {
+                symbol,
+                at: u64::from(word.at),
+                what: "datum address plus addend",
+            },
         })?;
         let off = word.at as usize;
         out[off..off + 8].copy_from_slice(&value.to_le_bytes());

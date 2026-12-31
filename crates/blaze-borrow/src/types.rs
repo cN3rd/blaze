@@ -114,7 +114,8 @@ impl SlotRange {
             return None;
         }
         let head = SlotRange { start: self.start, count: n };
-        let tail = SlotRange { start: Slot(self.start.0 + n.0), count: SlotCount(self.count.0 - n.0) };
+        let tail =
+            SlotRange { start: Slot(self.start.0 + n.0), count: SlotCount(self.count.0 - n.0) };
         Some((head, tail))
     }
 
@@ -288,7 +289,10 @@ fn count_in<T: RegionTypes + ?Sized>(types: &T, root: PTy) -> Result<SlotCount, 
         };
 
         if let Some(child_count) = finished.take() {
-            top.acc = top.acc.checked_add(child_count).ok_or(Unknown { node: top.ty, why: Why::Overflow })?;
+            top.acc = top
+                .acc
+                .checked_add(child_count)
+                .ok_or(Unknown { node: top.ty, why: Why::Overflow })?;
         }
 
         if top.next_k < top.kids.len() {
@@ -312,18 +316,37 @@ fn count_in<T: RegionTypes + ?Sized>(types: &T, root: PTy) -> Result<SlotCount, 
 /// covariant in `R`; `dyn Trait<T> + 'a` covariant in `'a`, invariant in its predicates; an ADT
 /// as its declared variances say (not known: invariant). Everything else (a fn item's
 /// arguments, an alias's, an opaque's, a trait reference's, a body type's) is invariant.
-pub fn rule_variance<T: RegionTypes + ?Sized>(types: &T, ty: PTy, at: Pos) -> Result<Variance, Unknown> {
+pub fn rule_variance<T: RegionTypes + ?Sized>(
+    types: &T,
+    ty: PTy,
+    at: Pos,
+) -> Result<Variance, Unknown> {
     let node = types.node(ty)?;
     Ok(match (node, at) {
-        (PNode::Ref(..) | PNode::OutRef(_), Pos::Own(_)) | (PNode::Dynamic(_), Pos::Own(_)) => Variance::Co,
+        (PNode::Ref(..) | PNode::OutRef(_), Pos::Own(_)) | (PNode::Dynamic(_), Pos::Own(_)) => {
+            Variance::Co
+        }
         (PNode::Ref(Mutbl::Not, _) | PNode::Ptr(Mutbl::Not, _), Pos::Kid(_)) => Variance::Co,
-        (PNode::Ref(Mutbl::Mut, _) | PNode::OutRef(_) | PNode::Ptr(Mutbl::Mut, _), Pos::Kid(_)) => Variance::In,
-        (PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Slice(_) | PNode::Array(..) | PNode::Pat(..),
-            Pos::Own(_) | Pos::Kid(_)) => Variance::Co,
+        (PNode::Ref(Mutbl::Mut, _) | PNode::OutRef(_) | PNode::Ptr(Mutbl::Mut, _), Pos::Kid(_)) => {
+            Variance::In
+        }
+        (
+            PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Slice(_)
+            | PNode::Array(..)
+            | PNode::Pat(..),
+            Pos::Own(_) | Pos::Kid(_),
+        ) => Variance::Co,
         (PNode::Adt(adt, _), at) => {
             let i = match at {
                 Pos::Own(k) => crate::index32(k),
-                Pos::Kid(k) => types.own(ty)?.len().checked_add(crate::index32(k)).ok_or(Unknown { node: ty, why: Why::Overflow })?,
+                Pos::Kid(k) => types
+                    .own(ty)?
+                    .len()
+                    .checked_add(crate::index32(k))
+                    .ok_or(Unknown { node: ty, why: Why::Overflow })?,
             };
             types.adt_variances(adt).and_then(|v| v.get(i).copied()).unwrap_or(Variance::In)
         }
@@ -332,18 +355,34 @@ pub fn rule_variance<T: RegionTypes + ?Sized>(types: &T, ty: PTy, at: Pos) -> Re
             if k >= n {
                 return Err(Unknown { node: ty, why: Why::Table });
             }
-            if k + 1 == n {
-                Variance::Co
-            } else {
-                Variance::Contra
-            }
+            if k + 1 == n { Variance::Co } else { Variance::Contra }
         }
-        (PNode::Dynamic(_), Pos::Kid(_)) | (PNode::Ptr(..) | PNode::FnPtr(..), Pos::Own(_)) => Variance::In,
+        (PNode::Dynamic(_), Pos::Kid(_)) | (PNode::Ptr(..) | PNode::FnPtr(..), Pos::Own(_)) => {
+            Variance::In
+        }
         (
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-            | PNode::FnDef(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_)
-            | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-            | PNode::ConstParam(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_),
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::FnDef(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_),
             Pos::Own(_) | Pos::Kid(_),
         ) => Variance::In,
     })
@@ -383,20 +422,49 @@ impl RegionTypes for Columns<'_> {
         match node {
             // regions.rs counts none of their own here (a body type is the flow's, not a
             // column's): that is a count NOT KNOWN to a reader of columns, never 0.
-            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => Err(Unknown { node: ty, why: Why::BodyType }),
+            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => {
+                Err(Unknown { node: ty, why: Why::BodyType })
+            }
             PNode::Infer => Err(Unknown { node: ty, why: Why::Hole }),
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never
-            | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-            | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-            | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Error | PNode::ConstValue { .. }
-            | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
-            | PNode::Foreign(_) => region_arity(ty, node, self.arity).map(SlotCount::new).map_err(|n| Unknown { node: n.node, why: Why::Fact(n.what) }),
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::Adt(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => region_arity(ty, node, self.arity)
+                .map(SlotCount::new)
+                .map_err(|n| Unknown { node: n.node, why: Why::Fact(n.what) }),
         }
     }
 
     fn kids(&self, ty: PTy) -> Result<Kids<'_>, Unknown> {
         let node = self.node(ty)?;
-        let list = |l| self.tys.list(l).map_err(|cause| Unknown { node: ty, why: Why::Read(cause) });
+        let list =
+            |l| self.tys.list(l).map_err(|cause| Unknown { node: ty, why: Why::Read(cause) });
         Ok(match node {
             PNode::Tuple(l)
             | PNode::Record(_, l)
@@ -408,9 +476,16 @@ impl RegionTypes for Columns<'_> {
             | PNode::Alias { args: l, .. }
             | PNode::Dynamic(l)
             | PNode::ExTrait(_, l) => Kids::List(list(l)?),
-            PNode::Ref(_, c) | PNode::OutRef(c) | PNode::Ptr(_, c) | PNode::Slice(c) | PNode::Array(c, _) | PNode::Pat(c, _) => Kids::One(c),
+            PNode::Ref(_, c)
+            | PNode::OutRef(c)
+            | PNode::Ptr(_, c)
+            | PNode::Slice(c)
+            | PNode::Array(c, _)
+            | PNode::Pat(c, _) => Kids::One(c),
             PNode::ExProj { args, term, .. } => Kids::ListThen(list(args)?, term),
-            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => return Err(Unknown { node: ty, why: Why::BodyType }),
+            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => {
+                return Err(Unknown { node: ty, why: Why::BodyType });
+            }
             PNode::Infer => return Err(Unknown { node: ty, why: Why::Hole }),
             PNode::Bool
             | PNode::Char

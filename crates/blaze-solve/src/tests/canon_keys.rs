@@ -16,14 +16,14 @@
 //! The oracle is a model: a term drawn as a small tree, and its variables renumbered by first
 //! occurrence, printed. Two terms are equal up to renaming when the printings are equal.
 
-use std::boxed::Box;
 use alloc::format;
+use std::boxed::Box;
 use std::string::String;
 use std::vec::Vec;
 
-use std::vec::Vec as OwnVec;
 use alloc::vec as cap;
 use blaze_sim::{Broken, Config, Tape, check};
+use std::vec::Vec as OwnVec;
 
 use crate::canon::Canon;
 use crate::error::SolveError;
@@ -145,7 +145,11 @@ fn build(tys: &mut TestTys, m: &M, vars: &[Ty]) -> Result<Ty, Broken<KeyBroken>>
         }
         M::Adt(d, k) => {
             let items = k.iter().map(|c| build(tys, c, vars)).collect::<Result<Vec<_>, _>>()?;
-            let l = if items.is_empty() { List::EMPTY } else { tys.mk_list(&items).map_err(building)? };
+            let l = if items.is_empty() {
+                List::EMPTY
+            } else {
+                tys.mk_list(&items).map_err(building)?
+            };
             TyKind::Adt(Def(0x4b00 + u128::from(*d)), l)
         }
         M::Ref(k) => {
@@ -179,7 +183,6 @@ impl core::fmt::Display for KeyBroken {
 /// `a` with its variables permuted or a term drawn on its own, over fresh variables made after
 /// more unrelated ones and in a shuffled order.
 fn keys_case(tape: &Tape) -> Result<(), Broken<KeyBroken>> {
-
     let nvars = 1 + tape.index(4, "vars");
     let ma = draw(tape, 3, nvars);
     let mb = if tape.coin("rename") {
@@ -252,7 +255,15 @@ fn gat_import_keeps_separate_lifetime_and_type_const_ordinals() -> Result<(), So
     let inst = Inst { args: &[a, t, b, n], bound: &[] };
     let mut out = [Ty::NONE; 4];
     let roots = [Ty(0), Ty(1), Ty(2), Ty(3)];
-    import_slice(&mut tys, &mut scratch, p, &roots, inst, &mut out, core::panic::Location::caller())?;
+    import_slice(
+        &mut tys,
+        &mut scratch,
+        p,
+        &roots,
+        inst,
+        &mut out,
+        core::panic::Location::caller(),
+    )?;
     assert_eq!(out, [a, t, b, n]);
     for (root, expected) in roots.into_iter().zip(out) {
         assert_eq!(import(&mut tys, &mut scratch, p, root, inst)?, expected);
@@ -268,7 +279,9 @@ fn associated_const_predicates_check_the_normalized_value() -> Result<(), crate:
     use crate::testing::parse::parse_file;
     use crate::testing::world::{World, def_of};
 
-    let file = match parse_file("lang(sized) trait Sized\ntrait Count { const N: usize; }\nimpl Count for bool { const N: usize = {7}; }") {
+    let file = match parse_file(
+        "lang(sized) trait Sized\ntrait Count { const N: usize; }\nimpl Count for bool { const N: usize = {7}; }",
+    ) {
         Ok(file) => file,
         Err(e) => panic!("const declarations: {e}"),
     };
@@ -310,9 +323,8 @@ fn associated_const_predicates_check_the_normalized_value() -> Result<(), crate:
 
 #[test]
 fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveError> {
-    use core::num::NonZeroU8;
     use crate::term::{IntTy, ValTy};
-
+    use core::num::NonZeroU8;
 
     let mut tys = TestTys::new();
     let mut canon = Canon::new();
@@ -338,11 +350,7 @@ fn canonical_keys_reject_invalid_integer_and_const_widths() -> Result<(), SolveE
     }
     let Some(i127) = IntTy::bits(127) else { panic!("i127 is valid") };
     let Some(u127) = UintTy::bits(127) else { panic!("u127 is valid") };
-    for kind in [
-        TyKind::Int(i127),
-        TyKind::Uint(u127),
-        TyKind::ConstValue(unsigned, 1),
-    ] {
+    for kind in [TyKind::Int(i127), TyKind::Uint(u127), TyKind::ConstValue(unsigned, 1)] {
         let valid = tys.mk(kind)?;
         ({ canon.term_into(&tys, &mut words, valid) })?;
         canon.clear();

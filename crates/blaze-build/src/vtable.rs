@@ -24,17 +24,17 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+pub use crate::synthetic_item::{
+    AUTO_ONLY_PRINCIPAL, VWT_ENUM_TAG_ITEM, WITNESS_LAYOUT_PRINCIPAL, witness_byval_foreign_key,
+    witness_byval_param_index,
+};
+use alloc::collections::TryReserveError;
+use alloc::vec::Vec as CapVec;
 use blaze_ids::{ContentId, Hasher};
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::Conv;
 use blaze_lir::{BlockKind, Builder, Flags, Full, IntCond, Op, Ty, Value};
-use alloc::collections::TryReserveError;
-use alloc::vec::Vec as CapVec;
 use blaze_typeck::{CheckError, ItemKey, List, PNode, PTy, PTys, PortableTys, UintTy};
-pub use crate::synthetic_item::{
-    AUTO_ONLY_PRINCIPAL, VWT_ENUM_TAG_ITEM, WITNESS_LAYOUT_PRINCIPAL,
-    witness_byval_foreign_key, witness_byval_param_index,
-};
 
 use crate::data::{DataAlloc, DataRecord, DataReloc, DataTarget};
 use crate::layout::{DEFAULT_PTR_BYTES, Layout, LayoutFacts, Prim};
@@ -154,12 +154,20 @@ impl fmt::Display for VtableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             VtableError::Allocation(cause) => write!(f, "allocating vtable shape: {cause}"),
-            VtableError::NoTrait(t) => write!(f, "trait {:#x}: no trait-object facts (its methods and supertraits)", t.0),
-            VtableError::TooLarge => write!(f, "a vtable or its type table exceeds the representation limit"),
+            VtableError::NoTrait(t) => {
+                write!(f, "trait {:#x}: no trait-object facts (its methods and supertraits)", t.0)
+            }
+            VtableError::TooLarge => {
+                write!(f, "a vtable or its type table exceeds the representation limit")
+            }
             VtableError::SuperType { trait_, super_, cause } => {
                 write!(f, "trait {:#x}: arguments of supertrait {:#x}: {cause}", trait_.0, super_.0)
             }
-            VtableError::TwiceAtOtherArgs(t) => write!(f, "trait {:#x} is reached twice in one table's supertraits at different arguments, which a table does not carry", t.0),
+            VtableError::TwiceAtOtherArgs(t) => write!(
+                f,
+                "trait {:#x} is reached twice in one table's supertraits at different arguments, which a table does not carry",
+                t.0
+            ),
         }
     }
 }
@@ -167,7 +175,8 @@ impl fmt::Display for VtableError {
 // Both relocation byte offsets and the allocation must fit before any words are emitted.
 fn table_bytes(body: usize, header: u32) -> Result<usize, VtableError> {
     let header = usize::try_from(header).map_err(|_| VtableError::TooLarge)?;
-    let bytes = body.checked_add(header)
+    let bytes = body
+        .checked_add(header)
         .and_then(|words| words.checked_mul(WORD_BYTES as usize))
         .ok_or(VtableError::TooLarge)?;
     if u32::try_from(bytes).is_err() || isize::try_from(bytes).is_err() {
@@ -190,9 +199,11 @@ pub struct Shape<'a> {
 impl Drop for Shape<'_> {
     fn drop(&mut self) {
         // The type table owns the allocator shared by all three columns.
-        { 
-            self.words.clear(); self.words.shrink_to_fit();
-            self.prefix.clear(); self.prefix.shrink_to_fit();
+        {
+            self.words.clear();
+            self.words.shrink_to_fit();
+            self.prefix.clear();
+            self.prefix.shrink_to_fit();
         }
     }
 }
@@ -203,9 +214,16 @@ impl<'a> Shape<'a> {
     /// its arguments). A supertrait's arguments are substituted through its trait's own
     /// composed arguments: `trait A: B<[u8]>` with `trait B<X>: C<Option<X>>` lays `C` out at
     /// `[Option<[u8]>]`.
-    pub fn of<'f>(principal: ItemKey, facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>) -> Result<Shape<'a>, VtableError> {
-
-        let mut shape = Shape { principal, words: CapVec::new(), prefix: CapVec::new(), tys: PortableTys::new() };
+    pub fn of<'f>(
+        principal: ItemKey,
+        facts: impl Fn(ItemKey) -> Option<ObjectTrait<'f>>,
+    ) -> Result<Shape<'a>, VtableError> {
+        let mut shape = Shape {
+            principal,
+            words: CapVec::new(),
+            prefix: CapVec::new(),
+            tys: PortableTys::new(),
+        };
         // A trait object of auto traits alone (`dyn Send + Sync`, no principal trait) has no
         // methods and no supertrait pointers: its vtable is only the 3-word `[drop, size, align]`
         // header (the Reference, "Auto traits").
@@ -226,7 +244,8 @@ impl<'a> Shape<'a> {
             if let Some(&s) = o.supers.get(next) {
                 frame.1 = next + 1;
                 let is_first = next == 0;
-                let type_error = |cause| VtableError::SuperType { trait_: t, super_: s.trait_, cause };
+                let type_error =
+                    |cause| VtableError::SuperType { trait_: t, super_: s.trait_, cause };
                 let written = o.tys.list(s.args).map_err(type_error)?;
                 let composed = if written.is_empty() {
                     List::EMPTY
@@ -244,10 +263,14 @@ impl<'a> Shape<'a> {
                             let self_ty = tys.intern(PNode::Param(0)).map_err(type_error)?;
                             parent_with_self.push(self_ty);
                             let own = tys.view().list(parent_list).map_err(type_error)?;
-                            parent_with_self.try_reserve_exact(own.len()).map_err(VtableError::Allocation)?;
+                            parent_with_self
+                                .try_reserve_exact(own.len())
+                                .map_err(VtableError::Allocation)?;
                             parent_with_self.extend_from_slice(own);
                             for &a in written {
-                                let c = tys.copy_from(o.tys, a, Some(&parent_with_self)).map_err(type_error)?;
+                                let c = tys
+                                    .copy_from(o.tys, a, Some(&parent_with_self))
+                                    .map_err(type_error)?;
                                 copied.push(c);
                             }
                         }
@@ -276,8 +299,12 @@ impl<'a> Shape<'a> {
             stack.pop();
             words.extend(o.methods.iter().filter_map(|m| match m.dispatch {
                 MethodDispatch::None => None,
-                MethodDispatch::Direct => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: false }),
-                MethodDispatch::ByValueShim => Some(Word::Method { trait_: t, item: m.item, args: at, by_value: true }),
+                MethodDispatch::Direct => {
+                    Some(Word::Method { trait_: t, item: m.item, args: at, by_value: false })
+                }
+                MethodDispatch::ByValueShim => {
+                    Some(Word::Method { trait_: t, item: m.item, args: at, by_value: true })
+                }
             }));
             if first {
                 prefix.push(t);
@@ -298,7 +325,9 @@ impl<'a> Shape<'a> {
     /// (`MethodDispatch::ByValueShim`); `None` when the method has no slot.
     pub fn slot_info(&self, item: ItemKey) -> Option<(u32, bool)> {
         self.words.iter().enumerate().find_map(|(at, w)| match *w {
-            Word::Method { item: i, by_value, .. } if i == item => u32::try_from(at).ok().map(|s| (s, by_value)),
+            Word::Method { item: i, by_value, .. } if i == item => {
+                u32::try_from(at).ok().map(|s| (s, by_value))
+            }
             Word::Method { .. } | Word::Super { .. } => None,
         })
     }
@@ -342,21 +371,35 @@ const VTABLE_DOMAIN: &str = "blaze-build vtable key 1";
 /// The key of `(concrete, principal<args>)`'s table, `shape` the principal's
 /// [`ObjectTrait::shape`]: the types written as trees ([`instance_key`]'s form), never as
 /// table indices.
-pub fn vtable_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, ground: &mut PortableTys<'_>) -> Result<VtableKey, BuildError> {
+pub fn vtable_key(
+    concrete: PTy,
+    principal: ItemKey,
+    args: &[PTy],
+    shape: ContentId,
+    ground: &mut PortableTys<'_>,
+) -> Result<VtableKey, BuildError> {
     table_key(concrete, principal, args, shape, None, ground)
 }
 
-
-fn principal_types(concrete: PTy, args: &[PTy])
-    -> Result<CapVec<PTy>, BuildError>
-{
+fn principal_types(concrete: PTy, args: &[PTy]) -> Result<CapVec<PTy>, BuildError> {
     let mut types = CapVec::new();
     types.extend(core::iter::once(concrete).chain(args.iter().copied()));
     Ok(types)
 }
 
-fn table_key(concrete: PTy, principal: ItemKey, args: &[PTy], shape: ContentId, mask: Option<u64>, ground: &mut PortableTys<'_>) -> Result<VtableKey, BuildError> {
-    let mut code = Hasher::new(if mask.is_some() { "blaze-build poly witness table 2" } else { VTABLE_DOMAIN });
+fn table_key(
+    concrete: PTy,
+    principal: ItemKey,
+    args: &[PTy],
+    shape: ContentId,
+    mask: Option<u64>,
+    ground: &mut PortableTys<'_>,
+) -> Result<VtableKey, BuildError> {
+    let mut code = Hasher::new(if mask.is_some() {
+        "blaze-build poly witness table 2"
+    } else {
+        VTABLE_DOMAIN
+    });
     code.id(&shape).update(&principal.0.to_le_bytes());
     if let Some(mask) = mask {
         code.update(&mask.to_le_bytes());
@@ -396,11 +439,17 @@ pub fn record_key(instance: InstanceKey, reads: &[ObjectRead]) -> RecordKey {
     for r in reads {
         match *r {
             ObjectRead::Call { principal, method, slot } => {
-                h.update(&[0]).update(&principal.0.to_le_bytes()).update(&method.0.to_le_bytes()).update(&slot.to_le_bytes());
+                h.update(&[0])
+                    .update(&principal.0.to_le_bytes())
+                    .update(&method.0.to_le_bytes())
+                    .update(&slot.to_le_bytes());
             }
             ObjectRead::Upcast { from, to, slot } => {
                 let word = slot.map_or(0, |s| u64::from(s) + 1);
-                h.update(&[1]).update(&from.0.to_le_bytes()).update(&to.0.to_le_bytes()).update(&word.to_le_bytes());
+                h.update(&[1])
+                    .update(&from.0.to_le_bytes())
+                    .update(&to.0.to_le_bytes())
+                    .update(&word.to_le_bytes());
             }
         }
     }
@@ -448,21 +497,28 @@ impl Vtable {
     ) -> Result<Vtable, BuildError> {
         // DST projection rounds with `align - 1` and assumes the payload is padded.
         if !align.is_power_of_two() || size % align != 0 {
-            return Err(BuildError::Malformed { what: "a vtable with invalid concrete size or alignment" });
+            return Err(BuildError::Malformed {
+                what: "a vtable with invalid concrete size or alignment",
+            });
         }
         if let Some((_, layout)) = witness {
             // Equal size and alignment do not imply equal niches (e.g. bool and u8).
             // An unsized row only describes its prefix, never the complete payload.
             if layout.ty != concrete || layout.tail != crate::layout::Tail::Sized {
-                return Err(BuildError::Malformed { what: "a witness without the concrete type's sized layout" });
+                return Err(BuildError::Malformed {
+                    what: "a witness without the concrete type's sized layout",
+                });
             }
             if layout.size != size || u32::from(layout.align) != align.trailing_zeros() {
-                return Err(BuildError::Malformed { what: "a witness layout inconsistent with its vtable header" });
+                return Err(BuildError::Malformed {
+                    what: "a witness layout inconsistent with its vtable header",
+                });
             }
         }
         let header_words = if witness.is_some() { WITNESS_HEADER_WORDS } else { HEADER_WORDS };
-        let len = table_bytes(shape.words.len(), header_words)
-            .map_err(|_| BuildError::Malformed { what: "a vtable past the relocation byte limit" })?;
+        let len = table_bytes(shape.words.len(), header_words).map_err(|_| {
+            BuildError::Malformed { what: "a vtable past the relocation byte limit" }
+        })?;
         let words = len / (WORD_BYTES as usize);
         let too_large = |_| BuildError::Malformed { what: "a vtable too large for host storage" };
         let mut bytes = Vec::new();
@@ -477,14 +533,22 @@ impl Vtable {
         }
         if let Some((_, layout)) = witness {
             let ptr_bytes = layout.ptr_bytes;
-            let extra = layout.niche.map_or(0, |niche| u64::try_from(niche.available(ptr_bytes)).unwrap_or(u64::MAX));
+            let extra = layout
+                .niche
+                .map_or(0, |niche| u64::try_from(niche.available(ptr_bytes)).unwrap_or(u64::MAX));
             bytes.extend_from_slice(&extra.to_le_bytes());
             let spec = SinglePayloadTagSpec::of(&layout)?;
             let get = VwtEnumTag { is_store: false, ptr_bytes, spec }.instance(ground)?;
             let store = VwtEnumTag { is_store: true, ptr_bytes, spec }.instance(ground)?;
             let invalid = |_| BuildError::Malformed { what: "a negative witness tag offset" };
-            relocs.push((u32::try_from(WITNESS_GET_TAG_OFFSET).map_err(invalid)?, VtableTarget::Fn(get)));
-            relocs.push((u32::try_from(WITNESS_STORE_TAG_OFFSET).map_err(invalid)?, VtableTarget::Fn(store)));
+            relocs.push((
+                u32::try_from(WITNESS_GET_TAG_OFFSET).map_err(invalid)?,
+                VtableTarget::Fn(get),
+            ));
+            relocs.push((
+                u32::try_from(WITNESS_STORE_TAG_OFFSET).map_err(invalid)?,
+                VtableTarget::Fn(store),
+            ));
         }
         bytes.resize(len, 0u8);
         let with_args = principal_types(concrete, args)?;
@@ -492,7 +556,8 @@ impl Vtable {
         let shape_view = shape.tys.view();
         let mut picked = CapVec::new();
         for (i, w) in shape.words.iter().enumerate() {
-            let word_idx = u32::try_from(i).map_err(|_| BuildError::Malformed { what: "a vtable past 2^32 words" })?;
+            let word_idx = u32::try_from(i)
+                .map_err(|_| BuildError::Malformed { what: "a vtable past 2^32 words" })?;
             if let Some((mask, _)) = witness {
                 match *w {
                     Word::Method { .. } if i < 64 && ((mask >> i) & 1) != 0 => {}
@@ -519,7 +584,12 @@ impl Vtable {
                 }
                 Word::Super { trait_, args: TraitArgs::Principal } => {
                     let args: List = ground.intern_list(args).map_err(BuildError::Erasure)?;
-                    VtableTarget::Super(VtableRef { concrete, principal: trait_, args, slot_mask: None })
+                    VtableTarget::Super(VtableRef {
+                        concrete,
+                        principal: trait_,
+                        args,
+                        slot_mask: None,
+                    })
                 }
                 Word::Super { trait_, args: TraitArgs::At(list) } => {
                     let at = shape_view.list(list).map_err(BuildError::Erasure)?;
@@ -529,7 +599,12 @@ impl Vtable {
                         picked.push(g);
                     }
                     let args: List = ground.intern_list(&picked).map_err(BuildError::Erasure)?;
-                    VtableTarget::Super(VtableRef { concrete, principal: trait_, args, slot_mask: None })
+                    VtableTarget::Super(VtableRef {
+                        concrete,
+                        principal: trait_,
+                        args,
+                        slot_mask: None,
+                    })
                 }
             };
             relocs.push((offset, to));
@@ -598,25 +673,37 @@ impl SinglePayloadTagSpec {
             return Err(BuildError::Malformed { what: "an unsupported witness pointer width" });
         }
         if let Some(niche) = layout.niche {
-            let size = niche.scalar.prim.size_for(ptr_bytes)
+            let size = niche
+                .scalar
+                .prim
+                .size_for(ptr_bytes)
                 .ok_or(BuildError::Malformed { what: "an invalid witness scalar width" })?;
             if niche.offset.checked_add(size).map_or(true, |end| end > layout.size) {
-                return Err(BuildError::Malformed { what: "a witness enum niche outside the payload" });
+                return Err(BuildError::Malformed {
+                    what: "a witness enum niche outside the payload",
+                });
             }
             if let Some((start, reserved)) = niche.reserve(1, ptr_bytes) {
-                let offset = u32::try_from(niche.offset)
-                    .map_err(|_| BuildError::Malformed { what: "a witness enum niche offset exceeds u32" })?;
+                let offset = u32::try_from(niche.offset).map_err(|_| BuildError::Malformed {
+                    what: "a witness enum niche offset exceeds u32",
+                })?;
                 if reserved.prim == Prim::Ptr {
-                    let start = u64::try_from(start)
-                        .map_err(|_| BuildError::Malformed { what: "a witness pointer niche exceeds the address width" })?;
+                    let start = u64::try_from(start).map_err(|_| BuildError::Malformed {
+                        what: "a witness pointer niche exceeds the address width",
+                    })?;
                     return Ok(Self::Pointer { offset, start });
                 }
-                let prim_bytes = u8::try_from(size)
-                    .map_err(|_| BuildError::Malformed { what: "a witness enum niche primitive exceeds 255 bytes" })?;
+                let prim_bytes = u8::try_from(size).map_err(|_| BuildError::Malformed {
+                    what: "a witness enum niche primitive exceeds 255 bytes",
+                })?;
                 return Ok(Self::Niche { offset, prim_bytes, start });
             }
         }
-        let tag_bytes = if layout.align <= 4 && (!layout.is_zst() || layout.align > 0) { 1 << layout.align } else { 1 };
+        let tag_bytes = if layout.align <= 4 && (!layout.is_zst() || layout.align > 0) {
+            1 << layout.align
+        } else {
+            1
+        };
         Ok(Self::Direct { tag_bytes })
     }
 }
@@ -632,8 +719,12 @@ impl VwtEnumTag {
     fn check_spec(self) -> Result<(), BuildError> {
         let (offset, bytes, start) = match self.spec {
             SinglePayloadTagSpec::Direct { tag_bytes } => (0, tag_bytes, 0),
-            SinglePayloadTagSpec::Pointer { offset, start } => (offset, self.ptr_bytes, u128::from(start)),
-            SinglePayloadTagSpec::Niche { offset, prim_bytes, start } => (offset, prim_bytes, start),
+            SinglePayloadTagSpec::Pointer { offset, start } => {
+                (offset, self.ptr_bytes, u128::from(start))
+            }
+            SinglePayloadTagSpec::Niche { offset, prim_bytes, start } => {
+                (offset, prim_bytes, start)
+            }
         };
         if matches!(self.ptr_bytes, 4 | 8)
             && matches!(bytes, 1 | 2 | 4 | 8 | 16)
@@ -653,9 +744,10 @@ impl VwtEnumTag {
         let flags = u64::from(self.is_store) | (u64::from(self.ptr_bytes == 4) << 3);
         match self.spec {
             SinglePayloadTagSpec::Direct { tag_bytes } => (flags | u64::from(tag_bytes) << 8, 0),
-            SinglePayloadTagSpec::Pointer { offset, start } => {
-                (flags | 4 | u64::from(self.ptr_bytes) << 8 | u64::from(offset) << 16, u128::from(start))
-            }
+            SinglePayloadTagSpec::Pointer { offset, start } => (
+                flags | 4 | u64::from(self.ptr_bytes) << 8 | u64::from(offset) << 16,
+                u128::from(start),
+            ),
             SinglePayloadTagSpec::Niche { offset, prim_bytes, start } => {
                 (flags | 2 | u64::from(prim_bytes) << 8 | u64::from(offset) << 16, start)
             }
@@ -688,14 +780,22 @@ impl VwtEnumTag {
         let bytes = u8::try_from((kind >> 8) & 0xff).ok()?;
         let ptr_bytes = if kind & 8 != 0 { 4 } else { DEFAULT_PTR_BYTES };
         let spec = if (kind & 4) != 0 {
-            SinglePayloadTagSpec::Pointer { offset: u32::try_from(kind >> 16).ok()?, start: u64::try_from(start).ok()? }
+            SinglePayloadTagSpec::Pointer {
+                offset: u32::try_from(kind >> 16).ok()?,
+                start: u64::try_from(start).ok()?,
+            }
         } else if (kind & 2) != 0 {
-            SinglePayloadTagSpec::Niche { offset: u32::try_from(kind >> 16).ok()?, prim_bytes: bytes, start }
+            SinglePayloadTagSpec::Niche {
+                offset: u32::try_from(kind >> 16).ok()?,
+                prim_bytes: bytes,
+                start,
+            }
         } else {
             SinglePayloadTagSpec::Direct { tag_bytes: bytes }
         };
         let tag = Self { is_store: kind & 1 != 0, ptr_bytes, spec };
-        (tag.check_spec().is_ok() && tag.identity() == (u64::try_from(kind).ok()?, start)).then_some(tag)
+        (tag.check_spec().is_ok() && tag.identity() == (u64::try_from(kind).ok()?, start))
+            .then_some(tag)
     }
 
     /// Stable independently of the caller that first reached the witness table.
@@ -727,9 +827,9 @@ impl VwtEnumTag {
         let payload = if self.is_store { b.param(Ty::I32) } else { variant };
         // A 128-bit integer tag is accessed as two 64-bit words.
         let integer = |bytes: u8| {
-            Ty::int(if bytes == 16 { 64 } else { u32::from(bytes) * 8 }).ok_or(BuildError::Malformed {
-                what: "a witness enum tag has an unsupported width",
-            })
+            Ty::int(if bytes == 16 { 64 } else { u32::from(bytes) * 8 }).ok_or(
+                BuildError::Malformed { what: "a witness enum tag has an unsupported width" },
+            )
         };
         let (bytes, word, niche) = match self.spec {
             SinglePayloadTagSpec::Direct { tag_bytes } => (tag_bytes, integer(tag_bytes)?, None),
@@ -878,8 +978,7 @@ impl PolyWitness {
     /// Total byte length of this witness table (`8 * (WITNESS_HEADER_WORDS + body_words)`).
     #[inline]
     pub const fn byte_len(self) -> u64 {
-        (WORD_BYTES as u64)
-            * ((self.header_words as u64) + (self.body_words as u64))
+        (WORD_BYTES as u64) * ((self.header_words as u64) + (self.body_words as u64))
     }
 
     /// Byte offset of method slot `slot`: `8 * (WITNESS_HEADER_WORDS + slot)`.
@@ -890,7 +989,8 @@ impl PolyWitness {
         let off = word
             .checked_mul(WORD_BYTES)
             .ok_or(BuildError::Malformed { what: "a poly-witness slot past 2^32 bytes" })?;
-        i32::try_from(off).map_err(|_| BuildError::Malformed { what: "a poly-witness slot past 2^31 bytes" })
+        i32::try_from(off)
+            .map_err(|_| BuildError::Malformed { what: "a poly-witness slot past 2^31 bytes" })
     }
 
     /// Builds the content-addressed [`VtableRef`] for `bound` at concrete generic arguments
@@ -901,7 +1001,9 @@ impl PolyWitness {
         slot_mask: Option<u64>,
         concrete_args: &[PTy],
     ) -> Result<VtableRef, BuildError> {
-        let invalid = || BuildError::Malformed { what: "a poly-witness bound param index past concrete args" };
+        let invalid = || BuildError::Malformed {
+            what: "a poly-witness bound param index past concrete args",
+        };
         let index = usize::try_from(bound.param_index).map_err(|_| invalid())?;
         let concrete = *concrete_args.get(index).ok_or_else(invalid)?;
         Ok(VtableRef { concrete, principal: bound.principal, args: bound.args, slot_mask })

@@ -52,9 +52,9 @@
 //! declaration's is what each call is checked against); a foreign STATIC of a block in a body
 //! is not placed by the statics' image yet (statics.rs).
 
-use blaze_zir::body::head;
 use super::source::NamesSource;
 use blaze_typeck::ItemKey;
+use blaze_zir::body::head;
 
 use super::check::Records;
 use super::foreign_locals::ForeignKind;
@@ -91,10 +91,14 @@ impl Refused {
     /// The refusal's words: the rule that refused, for a survey's class and a run's error.
     pub(crate) fn form(self) -> &'static str {
         match self {
-            Refused::NoHead => "a fn of an extern block in a block whose text the store does not hold",
+            Refused::NoHead => {
+                "a fn of an extern block in a block whose text the store does not hold"
+            }
             Refused::NoCrate => "a fn of an extern block in a block whose key no crate holds",
             Refused::Attrs => "a fn of an extern block in a block whose attributes do not read",
-            Refused::OtherLang => "a `#[lang]` other than `panic_impl` on a fn of an extern block in a block",
+            Refused::OtherLang => {
+                "a `#[lang]` other than `panic_impl` on a fn of an extern block in a block"
+            }
             Refused::NoHandler => {
                 "a call of the `#[lang = \"panic_impl\"]` declaration with no `#[panic_handler]` fn to bind it to (the Reference, [panic.panic_handler.unique]: \"There must be a single panic_handler function in the dependency graph\")"
             }
@@ -134,7 +138,11 @@ pub(crate) fn local_name<'n>(store: &Store<'n>, key: ItemKey) -> Result<Option<&
 /// body: read from its own text's attribute rows, as its `#[link_name]` is. `Ok(false)` for
 /// every item no such block declares and for a declaration with no `#[lang]`. `alloc` holds
 /// the signature's lowering, dropped on return.
-pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key: ItemKey) -> Result<bool, Refused> {
+pub(crate) fn declares<'n, S: NamesSource<'n>>(
+    names: S,
+    store: &Store<'_>,
+    key: ItemKey,
+) -> Result<bool, Refused> {
     let Some(f) = store.locals.foreign(key) else { return Ok(false) };
     if f.kind != ForeignKind::Fn {
         return Ok(false);
@@ -144,7 +152,12 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
     // Over records an unanswered fact is in the source's log; the crate is refused here.
     let atoms = names.cfg_atoms(krate).ok_or(Refused::NoCrate)?;
     let edition = names.edition_of(krate).ok_or(Refused::NoCrate)?;
-    let sig = blaze_zir::body::lower_signature(local.text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| Refused::Attrs)?;
+    let sig = blaze_zir::body::lower_signature(
+        local.text,
+        edition,
+        &mut CrateCfg::of(names, krate, atoms),
+    )
+    .map_err(|_| Refused::Attrs)?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| Refused::Attrs)? {
         let a = v.attr(n).map_err(|_| Refused::Attrs)?;
@@ -161,7 +174,12 @@ pub(crate) fn declares<'n, S: NamesSource<'n>>(names: S, store: &Store<'_>, key:
 /// has its handler: the program's `#[panic_handler]` fn (not generic: no arguments). `None`
 /// for every other item, and for a declaration [`reached`] refused (it is then in no table,
 /// and its caller is refused with that cause).
-pub(crate) fn bound<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>, store: &Store<'_>, item: ItemKey) -> Option<ItemKey> {
+pub(crate) fn bound<'n, S: NamesSource<'n>>(
+    names: S,
+    index: &Index<'_>,
+    store: &Store<'_>,
+    item: ItemKey,
+) -> Option<ItemKey> {
     match declares(names, store, item) {
         Ok(true) => index.lang(HANDLER_ROW).map(checker_of),
         Ok(false) | Err(_) => None,
@@ -202,7 +220,10 @@ mod tests {
     fn no_handler_names_the_rule() {
         let words = Refused::NoHandler.form();
         assert!(words.contains("#[panic_handler]"), "{words}");
-        assert!(words.contains("There must be a single panic_handler function in the dependency graph"), "{words}");
+        assert!(
+            words.contains("There must be a single panic_handler function in the dependency graph"),
+            "{words}"
+        );
         assert!(!words.contains("symbol"), "{words}");
     }
 }

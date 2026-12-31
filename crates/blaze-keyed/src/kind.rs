@@ -8,7 +8,6 @@
 //! one generic function over `Inputs`; until then each kind's `key` is reviewed against its
 //! inputs struct, field for field.
 
-
 use core::{cmp::Ordering, fmt, hash, marker::PhantomData};
 
 use blaze_ids::{ContentId, Hasher};
@@ -17,7 +16,9 @@ use crate::{
     Plant,
     exec::RecordRef,
     planted,
-    record::{ChunkRoot, Headed, ManifestRoot, MarkRoot, Opaque, Sections, ShapeRoot, StableId, Traced},
+    record::{
+        ChunkRoot, Headed, ManifestRoot, MarkRoot, Opaque, Sections, ShapeRoot, StableId, Traced,
+    },
 };
 
 /// A kind's number in a record's head and the store's index: a kind's ([`TAGS`], from 1) or a
@@ -372,7 +373,8 @@ impl Kind for Certificate {
     }
 }
 
-const _: () = assert!(listed(Certificate::TAG, Certificate::NAME), "Certificate missing at its tag in TAGS");
+const _: () =
+    assert!(listed(Certificate::TAG, Certificate::NAME), "Certificate missing at its tag in TAGS");
 
 /// The certificate's key is its base: the request's shape and the tool (blaze-certify's
 /// `certificate::base`).
@@ -413,7 +415,8 @@ impl Kind for FileImage {
     }
 }
 
-const _: () = assert!(listed(FileImage::TAG, FileImage::NAME), "FileImage missing at its tag in TAGS");
+const _: () =
+    assert!(listed(FileImage::TAG, FileImage::NAME), "FileImage missing at its tag in TAGS");
 
 pub struct FileInputs<'a> {
     pub tool: ToolId,
@@ -471,7 +474,12 @@ pub struct SurfaceInputs<'a> {
 
 impl SurfaceInputs<'_> {
     fn key(&self) -> Key<Surface> {
-        KeyHasher::of::<Surface>().toolchain(&self.tool).id(&self.settings.0).id(&self.unit).ids(self.pieces).finish()
+        KeyHasher::of::<Surface>()
+            .toolchain(&self.tool)
+            .id(&self.settings.0)
+            .id(&self.unit)
+            .ids(self.pieces)
+            .finish()
     }
 }
 
@@ -556,9 +564,15 @@ impl Steps {
             // everything else the Checked key holds): a record made before its text moved is
             // found under the key now.
             Steps::Mir if crate::planted(crate::Plant::MirKeyLeavesOutText) => {
-                KeyHasher::of::<Body>().bytes(b"blaze v2 body task: MIR alone 1").id(&item.0).finish()
+                KeyHasher::of::<Body>()
+                    .bytes(b"blaze v2 body task: MIR alone 1")
+                    .id(&item.0)
+                    .finish()
             }
-            Steps::Mir => KeyHasher::of::<Body>().bytes(b"blaze v2 body task: MIR alone 1").id(&keyed.id()).finish(),
+            Steps::Mir => KeyHasher::of::<Body>()
+                .bytes(b"blaze v2 body task: MIR alone 1")
+                .id(&keyed.id())
+                .finish(),
         }
     }
 }
@@ -585,7 +599,10 @@ impl Kind for InstancePlan {
     }
 }
 
-const _: () = assert!(listed(InstancePlan::TAG, InstancePlan::NAME), "InstancePlan missing at its tag in TAGS");
+const _: () = assert!(
+    listed(InstancePlan::TAG, InstancePlan::NAME),
+    "InstancePlan missing at its tag in TAGS"
+);
 
 /// A plan's key: the instance's symbol (its item and type arguments), the body's result digest
 /// ([`crate::record::result_digest`] of the body's record: what its check made, not what it is
@@ -603,7 +620,12 @@ pub struct PlanInputs<'a> {
 
 impl PlanInputs<'_> {
     fn key(&self) -> Key<InstancePlan> {
-        KeyHasher::of::<InstancePlan>().id(&self.item).id(&self.body).id(&self.args).id(&self.settings).finish()
+        KeyHasher::of::<InstancePlan>()
+            .id(&self.item)
+            .id(&self.body)
+            .id(&self.args)
+            .id(&self.settings)
+            .finish()
     }
 }
 
@@ -671,7 +693,10 @@ pub struct InstanceInputs<'a> {
 impl InstanceInputs<'_> {
     fn key(&self) -> Key<Instance> {
         let mut hasher = KeyHasher::of::<Instance>();
-        hasher.id(&self.plan.id()).u64(u64::from(self.tier.byte())).u64(crate::wide(self.inlinees.len()));
+        hasher
+            .id(&self.plan.id())
+            .u64(u64::from(self.tier.byte()))
+            .u64(crate::wide(self.inlinees.len()));
         for inlinee in self.inlinees {
             hasher.id(&inlinee.item).id(&inlinee.args).id(&inlinee.code.id());
         }
@@ -700,7 +725,8 @@ impl Kind for Expansion {
     }
 }
 
-const _: () = assert!(listed(Expansion::TAG, Expansion::NAME), "Expansion missing at its tag in TAGS");
+const _: () =
+    assert!(listed(Expansion::TAG, Expansion::NAME), "Expansion missing at its tag in TAGS");
 
 /// A proc macro's kind of entry point.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -771,7 +797,12 @@ impl ExpansionInputs<'_> {
         hasher.toolchain(&self.tool);
         match self.expander {
             Expander::Proc { module, export, kind, host } => {
-                hasher.u64(0).id(&module).u64(u64::from(export)).u64(u64::from(kind.byte())).id(&host);
+                hasher
+                    .u64(0)
+                    .id(&module)
+                    .u64(u64::from(export))
+                    .u64(u64::from(kind.byte()))
+                    .id(&host);
             }
             Expander::Declarative { definition } => {
                 hasher.u64(1).id(&definition);
@@ -779,7 +810,10 @@ impl ExpansionInputs<'_> {
         }
         hasher.id(&self.input).opt_id(self.attr.as_ref());
         let context = &self.context;
-        hasher.u64(u64::from(context.layout)).u64(u64::from(context.edition)).u64(u64::from(context.forced_keywords));
+        hasher
+            .u64(u64::from(context.layout))
+            .u64(u64::from(context.edition))
+            .u64(u64::from(context.forced_keywords));
         match context.state {
             StartState::Fresh => hasher.u64(0),
             StartState::Statics(it) => hasher.u64(1).id(&it),
@@ -810,7 +844,10 @@ impl Kind for ExpanderModule {
     }
 }
 
-const _: () = assert!(listed(ExpanderModule::TAG, ExpanderModule::NAME), "ExpanderModule missing at its tag in TAGS");
+const _: () = assert!(
+    listed(ExpanderModule::TAG, ExpanderModule::NAME),
+    "ExpanderModule missing at its tag in TAGS"
+);
 
 /// A module's key: the toolchain and the macro crate's code key, made from its source closure
 /// before anything compiles.
@@ -836,7 +873,11 @@ pub struct CodeKey(pub ContentId);
 impl CodeKey {
     pub fn of(tool: &ToolId, unit: Key<UnitManifest>, deps: &[CodeKey]) -> CodeKey {
         let mut hasher = Hasher::new("blaze-keyed code key 1");
-        hasher.update(&tool.namespace.0.to_le_bytes()).id(&tool.tool).id(&tool.target).id(&unit.id());
+        hasher
+            .update(&tool.namespace.0.to_le_bytes())
+            .id(&tool.tool)
+            .id(&tool.target)
+            .id(&unit.id());
         hasher.update(&crate::wide(deps.len()).to_le_bytes());
         deps.iter().for_each(|dep| {
             hasher.id(&dep.0);
@@ -866,7 +907,8 @@ impl Kind for ScriptRun {
     }
 }
 
-const _: () = assert!(listed(ScriptRun::TAG, ScriptRun::NAME), "ScriptRun missing at its tag in TAGS");
+const _: () =
+    assert!(listed(ScriptRun::TAG, ScriptRun::NAME), "ScriptRun missing at its tag in TAGS");
 
 pub struct ScriptInputs<'a> {
     pub tool: ToolId,
@@ -977,7 +1019,8 @@ impl Kind for TestIndex {
     }
 }
 
-const _: () = assert!(listed(TestIndex::TAG, TestIndex::NAME), "TestIndex missing at its tag in TAGS");
+const _: () =
+    assert!(listed(TestIndex::TAG, TestIndex::NAME), "TestIndex missing at its tag in TAGS");
 
 /// A test suite's postings: from each ask to the tests that asked it. Rewritten only when a
 /// head's inline asks pass half of it, so filed by content like the head.
@@ -1001,7 +1044,10 @@ impl Kind for TestPostings {
     }
 }
 
-const _: () = assert!(listed(TestPostings::TAG, TestPostings::NAME), "TestPostings missing at its tag in TAGS");
+const _: () = assert!(
+    listed(TestPostings::TAG, TestPostings::NAME),
+    "TestPostings missing at its tag in TAGS"
+);
 
 /// An index record's key, by its content: the toolchain, what suite it is of, and the digest of
 /// its payload, so its bytes are one value under one key.
@@ -1044,7 +1090,10 @@ impl Kind for UnitManifest {
     }
 }
 
-const _: () = assert!(listed(UnitManifest::TAG, UnitManifest::NAME), "UnitManifest missing at its tag in TAGS");
+const _: () = assert!(
+    listed(UnitManifest::TAG, UnitManifest::NAME),
+    "UnitManifest missing at its tag in TAGS"
+);
 
 /// A unit's text key (`M`): what the unit is from its text alone: its identity, its files'
 /// keys in the unit's file order and every late read's answer. With the unit's view it keys the
@@ -1093,7 +1142,8 @@ impl Kind for UnitChunk {
     }
 }
 
-const _: () = assert!(listed(UnitChunk::TAG, UnitChunk::NAME), "UnitChunk missing at its tag in TAGS");
+const _: () =
+    assert!(listed(UnitChunk::TAG, UnitChunk::NAME), "UnitChunk missing at its tag in TAGS");
 
 /// The key of a record filed by content: the digest of its parts, computed by its writer
 /// ([`crate::record::write_chunk`]); a key is never computed from it here but taken.
@@ -1199,7 +1249,10 @@ impl Kind for ProgramManifest {
     }
 }
 
-const _: () = assert!(listed(ProgramManifest::TAG, ProgramManifest::NAME), "ProgramManifest missing at its tag in TAGS");
+const _: () = assert!(
+    listed(ProgramManifest::TAG, ProgramManifest::NAME),
+    "ProgramManifest missing at its tag in TAGS"
+);
 
 /// A manifest head's key, by its content: the program's own key, its header's bytes and its
 /// chunk directory, so a manifest's bytes are one value under one key.
@@ -1211,7 +1264,11 @@ pub struct ProgramInputs<'a> {
 
 impl ProgramInputs<'_> {
     fn key(&self) -> Key<ProgramManifest> {
-        KeyHasher::of::<ProgramManifest>().id(&self.program).bytes(self.header).ids(self.chunks).finish()
+        KeyHasher::of::<ProgramManifest>()
+            .id(&self.program)
+            .bytes(self.header)
+            .ids(self.chunks)
+            .finish()
     }
 }
 
@@ -1237,7 +1294,10 @@ impl Kind for ProgramChunk {
     }
 }
 
-const _: () = assert!(listed(ProgramChunk::TAG, ProgramChunk::NAME), "ProgramChunk missing at its tag in TAGS");
+const _: () = assert!(
+    listed(ProgramChunk::TAG, ProgramChunk::NAME),
+    "ProgramChunk missing at its tag in TAGS"
+);
 
 /// A chunk's key: the digest of its bytes (blaze-program's chunk domain).
 pub struct ChunkInputs<'a> {
@@ -1274,7 +1334,10 @@ impl Kind for MutantVerdict {
     }
 }
 
-const _: () = assert!(listed(MutantVerdict::TAG, MutantVerdict::NAME), "MutantVerdict missing at its tag in TAGS");
+const _: () = assert!(
+    listed(MutantVerdict::TAG, MutantVerdict::NAME),
+    "MutantVerdict missing at its tag in TAGS"
+);
 
 /// A verdict's key, all known before anything runs: the function's body key, the site's index in
 /// that body, the mutation's bytes, and the keys of every test whose reach includes the function,
@@ -1320,7 +1383,10 @@ impl Kind for ActionResult {
     }
 }
 
-const _: () = assert!(listed(ActionResult::TAG, ActionResult::NAME), "ActionResult missing at its tag in TAGS");
+const _: () = assert!(
+    listed(ActionResult::TAG, ActionResult::NAME),
+    "ActionResult missing at its tag in TAGS"
+);
 
 /// An action result's key: the toolchain, the record the action makes and every record it may
 /// read, sorted ([`crate::exec::Action`]).
@@ -1380,7 +1446,10 @@ impl Kind for BodyFindings {
     }
 }
 
-const _: () = assert!(listed(BodyFindings::TAG, BodyFindings::NAME), "BodyFindings missing at its tag in TAGS");
+const _: () = assert!(
+    listed(BodyFindings::TAG, BodyFindings::NAME),
+    "BodyFindings missing at its tag in TAGS"
+);
 
 /// One item's rows for the folds of one pass: (subject, value) facts the item contributes,
 /// such as "this function calls `f` with argument 0 in `0..=3`".
@@ -1452,7 +1521,10 @@ impl Kind for FoldFindings {
     }
 }
 
-const _: () = assert!(listed(FoldFindings::TAG, FoldFindings::NAME), "FoldFindings missing at its tag in TAGS");
+const _: () = assert!(
+    listed(FoldFindings::TAG, FoldFindings::NAME),
+    "FoldFindings missing at its tag in TAGS"
+);
 
 #[derive(Clone, Copy, Debug)]
 pub struct FoldInputs<'a> {
@@ -1496,7 +1568,10 @@ impl Kind for DeferredFindings {
     }
 }
 
-const _: () = assert!(listed(DeferredFindings::TAG, DeferredFindings::NAME), "DeferredFindings missing at its tag in TAGS");
+const _: () = assert!(
+    listed(DeferredFindings::TAG, DeferredFindings::NAME),
+    "DeferredFindings missing at its tag in TAGS"
+);
 
 #[derive(Clone, Copy, Debug)]
 pub struct DeferredInputs<'a> {
@@ -1544,7 +1619,8 @@ impl Kind for MemoEntry {
     }
 }
 
-const _: () = assert!(listed(MemoEntry::TAG, MemoEntry::NAME), "MemoEntry missing at its tag in TAGS");
+const _: () =
+    assert!(listed(MemoEntry::TAG, MemoEntry::NAME), "MemoEntry missing at its tag in TAGS");
 
 /// A memo entry's key: the toolchain, the query (its kind's id, a hash of its path and name)
 /// and the key's stable bytes (an input by its fact id, data by its bytes), which mean the
@@ -1591,7 +1667,8 @@ impl Kind for PlanRecord {
     }
 }
 
-const _: () = assert!(listed(PlanRecord::TAG, PlanRecord::NAME), "PlanRecord missing at its tag in TAGS");
+const _: () =
+    assert!(listed(PlanRecord::TAG, PlanRecord::NAME), "PlanRecord missing at its tag in TAGS");
 
 /// A plan's key: its name, which the front end makes from text before the work
 /// (hir-ty-codegen's plan module doc, "The name": the producer, the stage, and the ask: the
@@ -1638,7 +1715,8 @@ impl Kind for CodeRecord {
     }
 }
 
-const _: () = assert!(listed(CodeRecord::TAG, CodeRecord::NAME), "CodeRecord missing at its tag in TAGS");
+const _: () =
+    assert!(listed(CodeRecord::TAG, CodeRecord::NAME), "CodeRecord missing at its tag in TAGS");
 
 /// A code record's key: the front end's identity of its template.
 #[derive(Clone, Copy, Debug)]
@@ -1679,7 +1757,8 @@ impl Kind for SpanTable {
     }
 }
 
-const _: () = assert!(listed(SpanTable::TAG, SpanTable::NAME), "SpanTable missing at its tag in TAGS");
+const _: () =
+    assert!(listed(SpanTable::TAG, SpanTable::NAME), "SpanTable missing at its tag in TAGS");
 
 /// A span table's key: the toolchain and its anchor, the hash of its owner's store key and the
 /// table's index (hir-ty-codegen's `hashes::anchors`), which names the item and never its place.

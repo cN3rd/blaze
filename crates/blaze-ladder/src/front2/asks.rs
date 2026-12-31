@@ -26,11 +26,14 @@
 use core::cell::RefCell;
 use core::fmt::Write as _;
 
-use blaze_ask::{AskError, After, Asked, Asker, AskerOpts, Board, Counts, Detail, Fact, GateSet, Given, Maker, Need, Plant, Step, Subject};
+use blaze_ask::{
+    After, AskError, Asked, Asker, AskerOpts, Board, Counts, Detail, Fact, GateSet, Given, Maker,
+    Need, Plant, Step, Subject,
+};
 use blaze_core::claim_table::{ClaimError, TaskId};
 use blaze_ids::id::ContentId;
-use std::vec::Vec;
 use blaze_typeck as tc;
+use std::vec::Vec;
 
 use super::heads::{Seeded, Store, Want};
 use super::keys::Keys;
@@ -123,7 +126,11 @@ impl Asks {
     pub(crate) fn of(met: AsksMet) -> Result<Asks, ClaimError> {
         Ok(match met {
             AsksMet::Again => Asks::Again,
-            AsksMet::Once(plant) => Asks::Once { board: Board::new(BOARD_SLOTS, 1)?, plant, refused: RefCell::new(None) },
+            AsksMet::Once(plant) => Asks::Once {
+                board: Board::new(BOARD_SLOTS, 1)?,
+                plant,
+                refused: RefCell::new(None),
+            },
         })
     }
 
@@ -218,14 +225,33 @@ pub(crate) fn need_of_question(q: tc::Question) -> Need {
             }
             Detail(d)
         }
-        Question::FnSig(_) | Question::Predicates(_) | Question::Adt(_) | Question::ImplHeader(_)
-        | Question::Inherent(..) | Question::AssocItem(..) | Question::TraitsInScope(_)
-        | Question::Path(..) | Question::Lang(_) | Question::LangPath(_) | Question::Const(_)
-        | Question::Opaque(_) | Question::Attrs(_) | Question::TraitDef(_) | Question::AssocParent(_)
-        | Question::ConstHolds(..) | Question::ConstParams(_) | Question::Closure(..)
-        | Question::Coroutine(..) | Question::AssocGenerics(..) | Question::TypeAlias(_)
-        | Question::FieldDefaults(_) | Question::MemberVisible(..) | Question::MemberUnstable(..)
-        | Question::AdtHeader(_) | Question::ConstCall(_) | Question::SameCrate(_) => Detail::WHOLE,
+        Question::FnSig(_)
+        | Question::Predicates(_)
+        | Question::Adt(_)
+        | Question::ImplHeader(_)
+        | Question::Inherent(..)
+        | Question::AssocItem(..)
+        | Question::TraitsInScope(_)
+        | Question::Path(..)
+        | Question::Lang(_)
+        | Question::LangPath(_)
+        | Question::Const(_)
+        | Question::Opaque(_)
+        | Question::Attrs(_)
+        | Question::TraitDef(_)
+        | Question::AssocParent(_)
+        | Question::ConstHolds(..)
+        | Question::ConstParams(_)
+        | Question::Closure(..)
+        | Question::Coroutine(..)
+        | Question::AssocGenerics(..)
+        | Question::TypeAlias(_)
+        | Question::FieldDefaults(_)
+        | Question::MemberVisible(..)
+        | Question::MemberUnstable(..)
+        | Question::AdtHeader(_)
+        | Question::ConstCall(_)
+        | Question::SameCrate(_) => Detail::WHOLE,
     };
     Need::new(fact, Subject(subject), detail)
 }
@@ -246,33 +272,62 @@ impl Maker for SeedMaker<'_, '_> {
     fn step(&mut self, _: Need, _: &mut (), _: Option<Given>) -> Step {
         let _cost = super::tables::cost::Cost::enter_want(self.store.cost, self.want);
         let filed = self.seeds.seed(self.store, self.keys, self.want);
-        if matches!(filed, Ok(Seeded::Filed)) && self.store.made(self.want) { Step::Made(0) } else { Step::Failed(0) }
+        if matches!(filed, Ok(Seeded::Filed)) && self.store.made(self.want) {
+            Step::Made(0)
+        } else {
+            Step::Failed(0)
+        }
     }
 }
 
 /// `want` imported through the one ask of `store` (its board, under `AsksMet::Once`): made
 /// once, read after. A refusal is kept on the store for the question that met it.
-pub(crate) fn ask_seed<'n>(store: &Store<'n>, keys: &Keys, seeds: &dyn HeadSeed<'n>, want: Want) -> Result<Imported, AskRefused> {
+pub(crate) fn ask_seed<'n>(
+    store: &Store<'n>,
+    keys: &Keys,
+    seeds: &dyn HeadSeed<'n>,
+    want: Want,
+) -> Result<Imported, AskRefused> {
     let need = need_of_want(want);
     let Asks::Once { board, plant, refused } = &store.asks else {
-        return Err(AskRefused { need, why: "the store meets its heads again (`AsksMet::Again`); the one ask is the `Once` path" });
+        return Err(AskRefused {
+            need,
+            why: "the store meets its heads again (`AsksMet::Again`); the one ask is the `Once` path",
+        });
     };
     let mut maker = SeedMaker { store, keys, seeds, want };
-    let mut asker: Asker<'_, ()> = Asker::new(AskerOpts { board, me: ONE_TASK, most: blaze_ask::ask::MOST_DEPTH, plant: Plant::Clean });
+    let mut asker: Asker<'_, ()> = Asker::new(AskerOpts {
+        board,
+        me: ONE_TASK,
+        most: blaze_ask::ask::MOST_DEPTH,
+        plant: Plant::Clean,
+    });
     // One task: a publish of this store's asks wakes nobody.
     let got = asker.ask(&mut maker, need, FUEL, &mut |_| {});
     let counts: Counts = *asker.counts();
     store.asked.borrow_mut().add(&counts);
     let out = match got {
-        Ok(Asked::Ready(Given::Made(_))) if counts.made.get(need.fact.index()).is_some_and(|&count| count > 0) => match plant {
-            AsksPlant::Clean => Ok(Imported::Made),
-            AsksPlant::RefuseMade => Err(AskRefused { need, why: "PLANTED (AsksPlant::RefuseMade): a made head answered as refused" }),
-        },
+        Ok(Asked::Ready(Given::Made(_)))
+            if counts.made.get(need.fact.index()).is_some_and(|&count| count > 0) =>
+        {
+            match plant {
+                AsksPlant::Clean => Ok(Imported::Made),
+                AsksPlant::RefuseMade => Err(AskRefused {
+                    need,
+                    why: "PLANTED (AsksPlant::RefuseMade): a made head answered as refused",
+                }),
+            }
+        }
         Ok(Asked::Ready(Given::Made(_))) => Ok(Imported::Read),
         Ok(Asked::Ready(Given::Failed(_))) if counts.failed > 0 => Ok(Imported::Failed),
         Ok(Asked::Ready(Given::Failed(_))) => Ok(Imported::Read),
-        Ok(Asked::Parked { .. }) => Err(AskRefused { need, why: "parked on another task's claim, on a board only this store's task claims on" }),
-        Ok(Asked::Yielded) => Err(AskRefused { need, why: "out of fuel, for a seed that is one step" }),
+        Ok(Asked::Parked { .. }) => Err(AskRefused {
+            need,
+            why: "parked on another task's claim, on a board only this store's task claims on",
+        }),
+        Ok(Asked::Yielded) => {
+            Err(AskRefused { need, why: "out of fuel, for a seed that is one step" })
+        }
         Err(error) => Err(AskRefused { need, why: refused_why(&error) }),
     };
     if let Err(r) = out {
@@ -287,7 +342,9 @@ fn refused_why(error: &AskError) -> &'static str {
         AskError::Abandoned { .. } => "its claim was abandoned",
         AskError::StackFull { .. } => "the work stack is at its bound (rule 18)",
         AskError::Word { .. } => "a maker step gave a word the board cannot carry",
-        AskError::Table { why: ClaimError::Full { .. }, .. } => "the store's board is full (asks.rs `BOARD_SLOTS`, rule 18)",
+        AskError::Table { why: ClaimError::Full { .. }, .. } => {
+            "the store's board is full (asks.rs `BOARD_SLOTS`, rule 18)"
+        }
         AskError::Table { .. } => "the claim table refused the claim",
         AskError::Busy { .. } => "the asker was busy with another need",
         AskError::Idle => "the asker was idle",
@@ -315,7 +372,9 @@ impl Gate {
     /// and hashed into [`Need`]s if a round actually ends in `Outcome::Need` ([`Self::materialize`]).
     pub(crate) fn note(&mut self, questions: &[tc::Question]) {
         if let Gate::Collecting(qs) = self {
-            {  qs.extend_from_slice(questions); }
+            {
+                qs.extend_from_slice(questions);
+            }
         }
     }
 

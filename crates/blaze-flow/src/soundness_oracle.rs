@@ -14,13 +14,13 @@
 //! while [`crate::record::check`] accepted the flow (`proof.is_some()`), then the checker has
 //! a soundness hole and [`SoundnessCheckResult::SoundnessHoleDetected`] is returned.
 
-use std::vec::Vec;
-use std::collections::BTreeMap;
 use core::fmt::{self, Write};
+use std::collections::BTreeMap;
+use std::vec::Vec;
 
 use crate::flow::{
-    Block, BorrowKind, Flow, FlowBuilder, Loan, Local, Operand, Place, Proj, Span, Stmt,
-    StmtKind, Value,
+    Block, BorrowKind, Flow, FlowBuilder, Loan, Local, Operand, Place, Proj, Span, Stmt, StmtKind,
+    Value,
 };
 use crate::record;
 
@@ -125,7 +125,10 @@ impl ConcreteUbTrace {
 
 impl fmt::Debug for ConcreteUbTrace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ConcreteUbTrace").field("kind", &self.kind).field("path", &self.path()).finish()
+        f.debug_struct("ConcreteUbTrace")
+            .field("kind", &self.kind)
+            .field("path", &self.path())
+            .finish()
     }
 }
 
@@ -347,11 +350,7 @@ fn infer_local_layouts(flow: &Flow) -> [LocalLayout; MAX_TRACKED_LOCALS] {
                 has_multi_downcast: multi_downcast[li],
             };
         } else {
-            let clamped = if r1 == 0 || r1 >= 4 {
-                4u8
-            } else {
-                u8::try_from(r1).unwrap_or(4)
-            };
+            let clamped = if r1 == 0 || r1 >= 4 { 4u8 } else { u8::try_from(r1).unwrap_or(4) };
             layouts[li] = LocalLayout {
                 outer_len: clamped,
                 outer_stride: 1,
@@ -770,18 +769,14 @@ impl OracleCtx {
             if idx >= MAX_TRACKED_LOANS {
                 break;
             }
-            if let Some(o8) = u8::try_from(row.origin.0).ok().filter(|&o| usize::from(o) < MAX_TRACKED_ORIGINS) {
+            if let Some(o8) =
+                u8::try_from(row.origin.0).ok().filter(|&o| usize::from(o) < MAX_TRACKED_ORIGINS)
+            {
                 loan_origin[idx] = o8;
             }
         }
 
-        Self {
-            layouts,
-            local_origin_mask,
-            local_drop_origin_mask,
-            origin_reaches,
-            loan_origin,
-        }
+        Self { layouts, local_origin_mask, local_drop_origin_mask, origin_reaches, loan_origin }
     }
 
     fn filter_loans_for_local(&self, local: Local, candidate_loans: u32) -> u32 {
@@ -844,11 +839,7 @@ struct AccessSpec {
 
 /// Checks whether a loan and a concrete cell access touch the same side of any `Proj::Deref`
 /// boundary (separating a stack pointer slot from its heap/referent target).
-fn deref_boundary_allows_conflict(
-    flow: &Flow,
-    loan_id: Loan,
-    access: AccessSpec,
-) -> bool {
+fn deref_boundary_allows_conflict(flow: &Flow, loan_id: Loan, access: AccessSpec) -> bool {
     let loan_row = flow.loan(loan_id);
     let ra = flow.place(loan_row.place);
     let rb = flow.place(access.place);
@@ -868,7 +859,9 @@ fn deref_boundary_allows_conflict(
     if rb.depth < ra.depth {
         for d in (rb.depth + 1)..=ra.depth {
             let step = flow.place(flow.ancestor(loan_row.place, d));
-            if step.of_shared_ref || (!access.write && !access.deep && step.proj == Some(Proj::DerefBox)) {
+            if step.of_shared_ref
+                || (!access.write && !access.deep && step.proj == Some(Proj::DerefBox))
+            {
                 return false;
             }
         }
@@ -1071,11 +1064,7 @@ impl BranchState {
     }
 }
 
-fn push_branch_capped(
-    out: &mut Vec<BranchState>,
-    branch: &BranchState,
-    cap: usize
-) {
+fn push_branch_capped(out: &mut Vec<BranchState>, branch: &BranchState, cap: usize) {
     if out.len() < cap {
         out.push(*branch);
     }
@@ -1130,7 +1119,8 @@ fn apply_operand_frontier(
                     }
                 }
             }
-            if let Some(ub) = check_cells_initialized(&br.state, stmt, res.local, required, is_move) {
+            if let Some(ub) = check_cells_initialized(&br.state, stmt, res.local, required, is_move)
+            {
                 return Some((ub, idx_choice));
             }
             let mut updated = *br;
@@ -1184,9 +1174,7 @@ fn apply_dest_frontier(
     next_frontier.clear();
 
     for br in frontier.iter() {
-        if let Some(ub) =
-            check_dest_deref_prefix(flow, ctx, &br.state, &br.causes, stmt, dest)
-        {
+        if let Some(ub) = check_dest_deref_prefix(flow, ctx, &br.state, &br.causes, stmt, dest) {
             return Some((ub, br.index_choice));
         }
         if dest_row.depth > 0 {
@@ -1281,17 +1269,11 @@ fn build_trace(
 /// Branches across every successor of `Switch`/`Suspend` AND every concrete runtime index
 /// `i in 0..len` of `Proj::Index`. Returns the first concrete [`ConcreteUbTrace`] discovered,
 /// or `None` if no UB was observed. Malformed flows have no executions.
-pub fn explore_concrete_ub(
-    flow: &Flow,
-    max_states: usize,
-) -> Option<ConcreteUbTrace> {
+pub fn explore_concrete_ub(flow: &Flow, max_states: usize) -> Option<ConcreteUbTrace> {
     explore(flow, max_states)
 }
 
-fn explore(
-    flow: &Flow,
-    max_states: usize,
-) -> Option<ConcreteUbTrace> {
+fn explore(flow: &Flow, max_states: usize) -> Option<ConcreteUbTrace> {
     if max_states == 0 || flow.validate().is_err() {
         return None;
     }
@@ -1352,7 +1334,8 @@ fn explore(
                         )
                     };
                     let failure = match flow.raw_address(stmt) {
-                        Some((place, _)) => flow.deref_pointers(place)
+                        Some((place, _)) => flow
+                            .deref_pointers(place)
                             .find_map(|prefix| apply(Input::PointerPrefix(prefix))),
                         None => {
                             let mut error = None;
@@ -1397,11 +1380,8 @@ fn explore(
                     let is_deep = !matches!(bkind, BorrowKind::Shallow);
                     let through_deref = flow.deref_below(place, 0);
                     let loan_idx = loan.index();
-                    let loan_bit = if loan_idx < MAX_TRACKED_LOANS {
-                        1u32 << loan_idx
-                    } else {
-                        0u32
-                    };
+                    let loan_bit =
+                        if loan_idx < MAX_TRACKED_LOANS { 1u32 << loan_idx } else { 0u32 };
 
                     next_frontier.clear();
                     for br in frontier.iter() {
@@ -1624,9 +1604,11 @@ fn explore(
                                     row.local,
                                     updated.state.local_loans[li],
                                 );
-                                if let Some(ub) =
-                                    check_invalidated_loans(&updated.state, &updated.causes, drop_loans)
-                                {
+                                if let Some(ub) = check_invalidated_loans(
+                                    &updated.state,
+                                    &updated.causes,
+                                    drop_loans,
+                                ) {
                                     return Some(build_trace(
                                         &nodes,
                                         node_idx,
@@ -1749,11 +1731,7 @@ fn explore(
                         return Some(build_trace(
                             &nodes,
                             node_idx,
-                            TraceStep {
-                                stmt,
-                                index_choice: br.index_choice,
-                                branch_target: None,
-                            },
+                            TraceStep { stmt, index_choice: br.index_choice, branch_target: None },
                             ub,
                         ));
                     }
@@ -1763,9 +1741,13 @@ fn explore(
                     }
                     for res in resolved.iter() {
                         let idx_choice = res.chosen_index.or(br.index_choice);
-                        if let Some(ub) =
-                            check_cells_initialized(&br.state, stmt, res.local, res.cell_mask, false)
-                        {
+                        if let Some(ub) = check_cells_initialized(
+                            &br.state,
+                            stmt,
+                            res.local,
+                            res.cell_mask,
+                            false,
+                        ) {
                             return Some(build_trace(
                                 &nodes,
                                 node_idx,
@@ -1958,7 +1940,13 @@ fn enqueue_unique(
         candidate = nodes[idx].same_hash;
     }
     let new_idx = nodes.len();
-    nodes.push(BfsNode { state: *next_state, causes: *causes, parent: Some(parent_idx), step, same_hash });
+    nodes.push(BfsNode {
+        state: *next_state,
+        causes: *causes,
+        parent: Some(parent_idx),
+        step,
+        same_hash,
+    });
     hashes.insert(fp, new_idx);
 }
 
@@ -1969,9 +1957,7 @@ fn enqueue_unique(
 ///
 /// If a concrete UB trace is found AND `blaze_flow::record::check` returned `proof.is_some()`
 /// (accepted the flow with zero findings), returns [`SoundnessCheckResult::SoundnessHoleDetected`].
-pub fn check_flow_soundness_against_oracle(
-    flow: &Flow,
-) -> SoundnessCheckResult {
+pub fn check_flow_soundness_against_oracle(flow: &Flow) -> SoundnessCheckResult {
     let checker_accepted = match record::check(flow) {
         Ok(rec) => rec.proof.is_some(),
         Err(_) => false,
@@ -1998,7 +1984,8 @@ fn finish_fixture(builder: FlowBuilder, context: &str) -> Flow {
 pub fn build_dave_plummer_nested_index_uaf() -> Flow {
     let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
-    let p_row0 = b.project(p_arr, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
+    let p_row0 =
+        b.project(p_arr, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
     let p_arr_i = b.project(p_arr, Proj::Index);
     let p_arr_i_j = b.project(p_arr_i, Proj::Index);
     let o0 = b.origin(false);
@@ -2041,8 +2028,7 @@ pub fn build_subslice_move_then_index_borrow() -> Flow {
 pub fn build_from_end_move_then_index_borrow() -> Flow {
     let mut b = FlowBuilder::new(4, 1);
     let p_arr = b.local(1);
-    let p_last =
-        b.project(p_arr, Proj::ConstantIndex { offset: 1, min_length: 2, from_end: true });
+    let p_last = b.project(p_arr, Proj::ConstantIndex { offset: 1, min_length: 2, from_end: true });
     let p_idx = b.project(p_arr, Proj::Index);
     let o0 = b.origin(false);
     b.mentions(3, o0);
@@ -2163,11 +2149,7 @@ impl SplitMix64 {
 // --------------------------------------------------------------------------- random flow generator
 
 /// Builds a rich pool of projections over `root` (1D array, 2D `2x2` array, or 4-field struct).
-fn build_projection_pool(
-    b: &mut FlowBuilder,
-    root: Place,
-    mode: u32,
-) -> Vec<Place> {
+fn build_projection_pool(b: &mut FlowBuilder, root: Place, mode: u32) -> Vec<Place> {
     let mut pool = Vec::with_capacity(8);
     match mode {
         0 => {
@@ -2230,9 +2212,7 @@ fn build_projection_pool(
 /// Archetype 0: clean-by-construction multi-block flows (disjoint moves/borrows, NLL dead loans,
 /// properly sequenced two-phase borrows, branch reinitialization), occasionally perturbed to test
 /// boundary sensitivity.
-fn generate_structured_safe_or_boundary_flow(
-    rng: &mut SplitMix64,
-) -> Flow {
+fn generate_structured_safe_or_boundary_flow(rng: &mut SplitMix64) -> Flow {
     let mut b = FlowBuilder::new(8, 2);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2283,14 +2263,10 @@ fn generate_structured_safe_or_boundary_flow(
         }
         1 => {
             // Disjoint ConstantIndex(0) and ConstantIndex(1) with NLL write after last ref use.
-            let c0 = b.project(
-                p_data,
-                Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false },
-            );
-            let c1 = b.project(
-                p_data,
-                Proj::ConstantIndex { offset: 1, min_length: 2, from_end: false },
-            );
+            let c0 = b
+                .project(p_data, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
+            let c1 = b
+                .project(p_data, Proj::ConstantIndex { offset: 1, min_length: 2, from_end: false });
             b.start(bb0);
             b.switch(p_disc, &[bb1, bb2], ZERO_SPAN);
 
@@ -2317,10 +2293,8 @@ fn generate_structured_safe_or_boundary_flow(
         }
         2 => {
             // Two-phase borrow: shared read while reserved, then activate, then use.
-            let c0 = b.project(
-                p_data,
-                Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false },
-            );
+            let c0 = b
+                .project(p_data, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
             b.start(bb0);
             b.switch(p_disc, &[bb1, bb2], ZERO_SPAN);
 
@@ -2348,10 +2322,8 @@ fn generate_structured_safe_or_boundary_flow(
         }
         3 => {
             // Branch move + reinit on both branches (or missing reinit on bb1 if `inject_bug`).
-            let c0 = b.project(
-                p_data,
-                Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false },
-            );
+            let c0 = b
+                .project(p_data, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
             let idx = b.project(p_data, Proj::Index);
             b.start(bb0);
             b.switch(p_disc, &[bb1, bb2], ZERO_SPAN);
@@ -2376,14 +2348,10 @@ fn generate_structured_safe_or_boundary_flow(
         _ => {
             // Disjoint Subslice(0..1) vs ConstantIndex(1, from_end: false) + Drop of tmp.
             let sub01 = b.project(p_data, Proj::Subslice { from: 0, to: 1, from_end: false });
-            let c1 = b.project(
-                p_data,
-                Proj::ConstantIndex { offset: 1, min_length: 2, from_end: false },
-            );
-            let c0 = b.project(
-                p_data,
-                Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false },
-            );
+            let c1 = b
+                .project(p_data, Proj::ConstantIndex { offset: 1, min_length: 2, from_end: false });
+            let c0 = b
+                .project(p_data, Proj::ConstantIndex { offset: 0, min_length: 2, from_end: false });
             b.start(bb0);
             b.switch(p_disc, &[bb1, bb2], ZERO_SPAN);
 
@@ -2411,9 +2379,7 @@ fn generate_structured_safe_or_boundary_flow(
 /// Archetype 1: adversarial pair-interaction multi-block flows pairing arbitrary projections
 /// from `{ConstantIndex(start/end), Subslice(start/end), Index, 2D Index, Field}` with
 /// move/borrow/write/drop/activate across a `Switch` diamond.
-fn generate_adversarial_pair_flow(
-    rng: &mut SplitMix64,
-) -> Flow {
+fn generate_adversarial_pair_flow(rng: &mut SplitMix64) -> Flow {
     let mut b = FlowBuilder::new(8, 2);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2567,9 +2533,7 @@ fn generate_adversarial_pair_flow(
 
 /// Archetype 2: general free-form multi-block randomized flow mixing all statement kinds
 /// (`Assign`, `Move`, `Copy`, `Borrow(Shared|Mut|TwoPhase)`, `Activate`, `Drop`, `Switch`).
-fn generate_freeform_multiblock_flow(
-    rng: &mut SplitMix64,
-) -> Flow {
+fn generate_freeform_multiblock_flow(rng: &mut SplitMix64) -> Flow {
     let mut b = FlowBuilder::new(9, 2);
     let p_data = b.local(1);
     let p_disc = b.local(2);
@@ -2709,10 +2673,7 @@ fn generate_freeform_multiblock_flow(
 /// 2. `count` deterministically generated nasty multi-block flows combining `ConstantIndex`,
 ///    `Subslice`, `Index`, `Field`, `Move`, `Copy`, `Borrow(Shared|Mut|TwoPhase)`, `Activate`,
 ///    `Assign`, `Drop`, and `Switch`.
-pub fn run_soundness_hunter_suite(
-    seed: u64,
-    count: u32,
-) -> HunterSummary {
+pub fn run_soundness_hunter_suite(seed: u64, count: u32) -> HunterSummary {
     let mut summary = HunterSummary {
         gallery_checked: 0,
         gallery_ub_caught_by_both: 0,
@@ -2780,7 +2741,9 @@ pub fn run_soundness_hunter_suite(
                 summary.soundness_holes = summary.soundness_holes.saturating_add(1);
                 if summary.first_hole.is_none() {
                     let mut description = HoleDescription { text: String::new() };
-                    if let Err(error) = write!(description, "random[{idx}]: {trace}\n--- FLOW ---\n") {
+                    if let Err(error) =
+                        write!(description, "random[{idx}]: {trace}\n--- FLOW ---\n")
+                    {
                         panic!("format random witness: {error:?}");
                     }
                     if let Err(error) = flow.print(&mut description) {
@@ -2810,11 +2773,11 @@ pub fn run_soundness_hunter_suite(
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_MAX_STATES, SoundnessCheckResult, UbKind,
-        build_dave_plummer_nested_index_uaf, build_from_end_move_then_index_borrow,
-        build_simultaneous_mut_and_index_borrow, build_subslice_move_then_index_borrow,
-        build_write_while_index_borrowed, build_write_while_mut_borrowed,
-        check_flow_soundness_against_oracle, explore_concrete_ub, run_soundness_hunter_suite,
+        DEFAULT_MAX_STATES, SoundnessCheckResult, UbKind, build_dave_plummer_nested_index_uaf,
+        build_from_end_move_then_index_borrow, build_simultaneous_mut_and_index_borrow,
+        build_subslice_move_then_index_borrow, build_write_while_index_borrowed,
+        build_write_while_mut_borrowed, check_flow_soundness_against_oracle, explore_concrete_ub,
+        run_soundness_hunter_suite,
     };
     use crate::flow::{FlowBuilder, Local, Operand, Span, Stmt};
     use crate::record::{self, Plant};
@@ -2822,8 +2785,8 @@ mod tests {
     #[test]
     fn bfs_distinguishes_cell_positions_and_checks_collisions() {
         use super::{
-            BTreeMap, ConflictCause, MAX_TRACKED_LOANS, MachineState, OracleCtx, TraceStep,
-            Vec, enqueue_unique,
+            BTreeMap, ConflictCause, MAX_TRACKED_LOANS, MachineState, OracleCtx, TraceStep, Vec,
+            enqueue_unique,
         };
 
         let flow = build_dave_plummer_nested_index_uaf();
@@ -2832,7 +2795,8 @@ mod tests {
         a.shared_loans[1][0] = 1;
         b.shared_loans[1][1] = 1;
         assert_ne!(a.fingerprint(), b.fingerprint());
-        { let mut nodes = Vec::new();
+        {
+            let mut nodes = Vec::new();
             let mut hashes = BTreeMap::new();
             let causes = [ConflictCause::NONE; MAX_TRACKED_LOANS];
             let step = TraceStep { stmt: flow.entry(), index_choice: None, branch_target: None };
@@ -2848,13 +2812,10 @@ mod tests {
             assert_eq!(nodes[0].state, a);
             assert_eq!(nodes[1].state, b);
         }
-
     }
 
     #[test]
     fn oracle_catches_dave_plummer_uaf_and_verifies_blaze_flow_rejects_it() {
-
-
         // 1. Dave Plummer's nested-index UAF: ConstantIndex(0) move + Index/Index borrow -> cell 0.
         let dave = build_dave_plummer_nested_index_uaf();
         let trace = crate::must_some(
@@ -2893,10 +2854,7 @@ mod tests {
             explore_concrete_ub(&from_end, DEFAULT_MAX_STATES),
             "oracle must catch from_end + Index UAF",
         );
-        assert!(matches!(
-            fe_ub.kind,
-            UbKind::UseAfterMoveOrUninit { local: Local(1), .. }
-        ));
+        assert!(matches!(fe_ub.kind, UbKind::UseAfterMoveOrUninit { local: Local(1), .. }));
         assert!(crate::must_ok(record::check(&from_end), "check").proof.is_none());
         assert!(check_flow_soundness_against_oracle(&from_end).is_sound());
 
@@ -2906,10 +2864,7 @@ mod tests {
             explore_concrete_ub(&w_mut, DEFAULT_MAX_STATES),
             "oracle must catch write while &mut arr[0] live",
         );
-        assert!(matches!(
-            wm_ub.kind,
-            UbKind::WriteWhileBorrowed { local: Local(1), cell: 0, .. }
-        ));
+        assert!(matches!(wm_ub.kind, UbKind::WriteWhileBorrowed { local: Local(1), cell: 0, .. }));
         assert!(crate::must_ok(record::check(&w_mut), "check").proof.is_none());
 
         let w_idx = build_write_while_index_borrowed();
@@ -2917,10 +2872,7 @@ mod tests {
             explore_concrete_ub(&w_idx, DEFAULT_MAX_STATES),
             "oracle must catch write while &arr[i] live",
         );
-        assert!(matches!(
-            wi_ub.kind,
-            UbKind::WriteWhileBorrowed { local: Local(1), cell: 0, .. }
-        ));
+        assert!(matches!(wi_ub.kind, UbKind::WriteWhileBorrowed { local: Local(1), cell: 0, .. }));
         assert!(crate::must_ok(record::check(&w_idx), "check").proof.is_none());
 
         // 5. Simultaneous &mut arr[0] and &arr[i] -> MutAliasing.
@@ -2929,28 +2881,21 @@ mod tests {
             explore_concrete_ub(&alias, DEFAULT_MAX_STATES),
             "oracle must catch simultaneous &mut arr[0] and &arr[i]",
         );
-        assert!(matches!(
-            al_ub.kind,
-            UbKind::MutAliasing { local: Local(1), cell: 0, .. }
-        ));
+        assert!(matches!(al_ub.kind, UbKind::MutAliasing { local: Local(1), cell: 0, .. }));
         assert!(crate::must_ok(record::check(&alias), "check").proof.is_none());
         assert!(check_flow_soundness_against_oracle(&alias).is_sound());
     }
 
     #[test]
     fn soundness_hunter_250_random_flows_zero_soundness_holes() {
-
-
-        let summary = {
-            run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250)
-        };
+        let summary =
+            { run_soundness_hunter_suite(0x50u64.wrapping_mul(0x9e37_79b9_7f4a_7c15), 250) };
         assert_eq!(
             summary.gallery_ub_caught_by_both, summary.gallery_checked,
             "every hard gallery case must be caught by both the concrete oracle and blaze-flow",
         );
         assert_eq!(
-            summary.soundness_holes,
-            0,
+            summary.soundness_holes, 0,
             "SOUNDNESS HOLE DETECTED: {:?}",
             summary.first_hole_description,
         );
@@ -2994,7 +2939,8 @@ mod tests {
 
         // Planted buggy checker accepts `(move _1, move _1)`, while our concrete oracle catches
         // `UbKind::DoubleMove` — proving the soundness check detects real checker bugs.
-        let planted = crate::must_ok(record::check_planted(&flow, Plant::OperandsAtEntry), "planted");
+        let planted =
+            crate::must_ok(record::check_planted(&flow, Plant::OperandsAtEntry), "planted");
         assert!(planted.proof.is_some(), "planted bug should wrongly accept double-move");
         let trace = crate::must_some(
             explore_concrete_ub(&flow, DEFAULT_MAX_STATES),

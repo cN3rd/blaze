@@ -5,11 +5,8 @@
 //! string made up at the report ("no rule matched; the closest rule expected `$cx:tt :` at
 //! `)`").
 
-use core::fmt;
 use alloc::vec::Vec;
-
-
-
+use core::fmt;
 
 use crate::expansion::{Diagnostic, Expansion, IncludeFailure, ProcLevel, TokenOrigin};
 use crate::record::{RecordBytes, RecordColumn, RecordError};
@@ -59,7 +56,7 @@ impl Failed {
         let mut expansion = Expansion::new();
         expansion.notes.extend_from_slice(&self.notes);
         expansion.diagnostics.push(self.diagnostic);
-        match expansion.write_record( &crate::OriginMaps::NONE) {
+        match expansion.write_record(&crate::OriginMaps::NONE) {
             Ok(bytes) => bytes,
             Err(error) => {
                 let mut bytes = RecordBytes::new();
@@ -67,7 +64,9 @@ impl Failed {
                 let mut message = crate::literal::Buf::new();
                 match fmt::Write::write_fmt(&mut message, format_args!("{error}")) {
                     Ok(()) => bytes.extend_from_slice(message.as_str().as_bytes()),
-                    Err(fmt::Error) => bytes.extend_from_slice(b"token record error exceeded diagnostic limit"),
+                    Err(fmt::Error) => {
+                        bytes.extend_from_slice(b"token record error exceeded diagnostic limit")
+                    }
                 }
                 bytes
             }
@@ -79,7 +78,11 @@ impl Failed {
     /// as "no failure".
     pub fn read_record(bytes: &[u8]) -> Result<Failed, RecordError> {
         let expansion = Expansion::read_record(bytes)?;
-        Failed::of(&expansion).ok_or(RecordError::Invalid { column: RecordColumn::Diagnostics, at: 0, what: "a failure's record holds no error diagnostic" })
+        Failed::of(&expansion).ok_or(RecordError::Invalid {
+            column: RecordColumn::Diagnostics,
+            at: 0,
+            what: "a failure's record holds no error diagnostic",
+        })
     }
 
     /// Where the failure is, when it is a token of the call's input: its index there. The
@@ -103,7 +106,12 @@ impl Failed {
         };
         match at {
             Some(TokenOrigin::Input(i)) => Some(i),
-            Some(TokenOrigin::AttrArgs(_) | TokenOrigin::Def(_) | TokenOrigin::Params(_) | TokenOrigin::Made(_))
+            Some(
+                TokenOrigin::AttrArgs(_)
+                | TokenOrigin::Def(_)
+                | TokenOrigin::Params(_)
+                | TokenOrigin::Made(_),
+            )
             | None => None,
         }
     }
@@ -117,7 +125,9 @@ impl fmt::Display for Where {
         match self.0 {
             None => Ok(()),
             Some(TokenOrigin::Input(i)) => write!(f, " (token {i} of the call's input)"),
-            Some(TokenOrigin::AttrArgs(i)) => write!(f, " (token {i} of the attribute's arguments)"),
+            Some(TokenOrigin::AttrArgs(i)) => {
+                write!(f, " (token {i} of the attribute's arguments)")
+            }
             Some(TokenOrigin::Def(i)) => write!(f, " (token {i} of the macro's definition)"),
             Some(TokenOrigin::Params(i)) => write!(f, " (token {i} of the macro's parameters)"),
             Some(TokenOrigin::Made(_)) => write!(f, " (a token the expansion made)"),
@@ -130,8 +140,17 @@ impl fmt::Display for Failed {
         match self.diagnostic {
             Diagnostic::NoRuleMatched { rules, closest, token, expected, at } => {
                 match closest {
-                    Some(arm) => write!(f, "no rule of the macro's {rules} matched; the closest, rule {} of {rules}, expected {}", u64::from(arm) + 1, self.text(expected))?,
-                    None => write!(f, "no rule of the macro's {rules} matched; the closest expected {}", self.text(expected))?,
+                    Some(arm) => write!(
+                        f,
+                        "no rule of the macro's {rules} matched; the closest, rule {} of {rules}, expected {}",
+                        u64::from(arm) + 1,
+                        self.text(expected)
+                    )?,
+                    None => write!(
+                        f,
+                        "no rule of the macro's {rules} matched; the closest expected {}",
+                        self.text(expected)
+                    )?,
                 }
                 match token {
                     Some(token) => write!(f, " and found `{}`", self.text(token))?,
@@ -139,14 +158,29 @@ impl fmt::Display for Failed {
                 }
                 write!(f, "{}", Where(at))
             }
-            Diagnostic::Binding { message, at } => write!(f, "a rule matched and its transcription failed: {}{}", self.text(message), Where(at)),
-            Diagnostic::LeftoverTokens { at } => write!(f, "a rule left input unmatched{}", Where(at)),
+            Diagnostic::Binding { message, at } => write!(
+                f,
+                "a rule matched and its transcription failed: {}{}",
+                self.text(message),
+                Where(at)
+            ),
+            Diagnostic::LeftoverTokens { at } => {
+                write!(f, "a rule left input unmatched{}", Where(at))
+            }
             Diagnostic::LimitExceeded => write!(f, "the matcher's bound was hit"),
-            Diagnostic::UnexpectedToken { at } => write!(f, "an unexpected token in a rule{}", Where(at)),
-            Diagnostic::BadDefinition { message } => write!(f, "the macro's rules do not parse: {}", self.text(message)),
-            Diagnostic::CompileError { message } => write!(f, "`compile_error!`: {}", self.text(message)),
+            Diagnostic::UnexpectedToken { at } => {
+                write!(f, "an unexpected token in a rule{}", Where(at))
+            }
+            Diagnostic::BadDefinition { message } => {
+                write!(f, "the macro's rules do not parse: {}", self.text(message))
+            }
+            Diagnostic::CompileError { message } => {
+                write!(f, "`compile_error!`: {}", self.text(message))
+            }
             Diagnostic::EnvNotDefined { name, message } => match message {
-                Some(message) => write!(f, "`env!(\"{}\")`: {}", self.text(name), self.text(message)),
+                Some(message) => {
+                    write!(f, "`env!(\"{}\")`: {}", self.text(name), self.text(message))
+                }
                 None => write!(f, "`env!(\"{}\")`: the variable is not set", self.text(name)),
             },
             Diagnostic::Include { path, why } => {
@@ -158,7 +192,9 @@ impl fmt::Display for Failed {
                 };
                 write!(f, "including `{}`: {why}", self.text(path))
             }
-            Diagnostic::Derive { message } => write!(f, "the derive refused the item: {}", self.text(message)),
+            Diagnostic::Derive { message } => {
+                write!(f, "the derive refused the item: {}", self.text(message))
+            }
             Diagnostic::Builtin { message, at } => write!(f, "{}{}", self.text(message), Where(at)),
             Diagnostic::ProcMacro { level, message, at } => {
                 let level = match level {
@@ -169,7 +205,9 @@ impl fmt::Display for Failed {
                 };
                 write!(f, "the proc macro's {level}: {}{}", self.text(message), Where(at))
             }
-            Diagnostic::ProcMacroPanicked { message } => write!(f, "the proc macro panicked: {}", self.text(message)),
+            Diagnostic::ProcMacroPanicked { message } => {
+                write!(f, "the proc macro panicked: {}", self.text(message))
+            }
         }
     }
 }
@@ -187,8 +225,10 @@ mod tests {
         let mut stream = TokenStream::new();
         let ctx = Ctx::root(Edition::E2024);
         for kind in [
-            TokenKind::Open(Delim::Paren), TokenKind::Open(Delim::Invisible),
-            TokenKind::Close(Delim::Paren), TokenKind::Close(Delim::Invisible),
+            TokenKind::Open(Delim::Paren),
+            TokenKind::Open(Delim::Invisible),
+            TokenKind::Close(Delim::Paren),
+            TokenKind::Close(Delim::Invisible),
         ] {
             crate::ok(stream.push(kind, "", ctx));
         }
@@ -196,11 +236,15 @@ mod tests {
         assert_eq!(stream.close_of(0), None);
         assert_eq!(stream.close_of(1), None);
         let place = blaze_format::Aligned::copy_from(&bytes);
-        assert!(matches!(TokenStream::read_record(&place),
-            Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 8, .. })));
+        assert!(matches!(
+            TokenStream::read_record(&place),
+            Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 8, .. })
+        ));
         let origins = [TokenOrigin::Made(Transparency::Transparent); 4];
-        assert!(matches!(crate::token_record( &stream, &origins, &crate::OriginMaps::NONE),
-            Err(crate::TokenRecordError::Group { token: 2, .. })));
+        assert!(matches!(
+            crate::token_record(&stream, &origins, &crate::OriginMaps::NONE),
+            Err(crate::TokenRecordError::Group { token: 2, .. })
+        ));
     }
 
     #[test]
@@ -211,21 +255,26 @@ mod tests {
         let name = "projection_witness";
         crate::ok(expansion.tokens.ident(name, Ctx::root(Edition::E2024)));
         expansion.origins.push(TokenOrigin::Made(Transparency::Transparent));
-        let mut bytes = crate::ok(expansion.write_record( &crate::OriginMaps::NONE));
+        let mut bytes = crate::ok(expansion.write_record(&crate::OriginMaps::NONE));
         let place = blaze_format::Aligned::copy_from(&bytes);
         crate::ok(Expansion::read_record(&place));
         let asked = crate::kept::Asked::new();
-        let mut entry = crate::ok(crate::kept::write_entry( &asked, &expansion, &crate::OriginMaps::NONE));
+        let mut entry =
+            crate::ok(crate::kept::write_entry(&asked, &expansion, &crate::OriginMaps::NONE));
         crate::ok(crate::ok(crate::kept::KeptEntry::open(&entry)).expansion());
         let at = crate::some(entry.windows(name.len()).position(|s| s == name.as_bytes()));
         entry[at] = b'x';
-        assert!(matches!(crate::ok(crate::kept::KeptEntry::open(&entry)).expansion(),
-            Err(RecordError::Invalid { column: RecordColumn::Tokens, .. })));
+        assert!(matches!(
+            crate::ok(crate::kept::KeptEntry::open(&entry)).expansion(),
+            Err(RecordError::Invalid { column: RecordColumn::Tokens, .. })
+        ));
         let at = crate::some(bytes.windows(name.len()).position(|s| s == name.as_bytes()));
         bytes[at] = b'x';
         let place = blaze_format::Aligned::copy_from(&bytes);
-        assert!(matches!(Expansion::read_record(&place),
-            Err(RecordError::Invalid { column: RecordColumn::Tokens, .. })));
+        assert!(matches!(
+            Expansion::read_record(&place),
+            Err(RecordError::Invalid { column: RecordColumn::Tokens, .. })
+        ));
     }
 
     /// A call no rule matches keeps the matcher's words past its expansion: what the closest
@@ -236,7 +285,13 @@ mod tests {
         let mut expansion = Expansion::new();
         let expected = crate::ok(expansion.note("`$cx:tt :`"));
         let token = crate::ok(expansion.note(")"));
-        expansion.diagnostics.push(Diagnostic::NoRuleMatched { rules: 1, closest: None, token: Some(token), expected, at: Some(TokenOrigin::Input(3)) });
+        expansion.diagnostics.push(Diagnostic::NoRuleMatched {
+            rules: 1,
+            closest: None,
+            token: Some(token),
+            expected,
+            at: Some(TokenOrigin::Input(3)),
+        });
         let failed = crate::some(Failed::of(&expansion));
         drop(expansion);
         let shown = failed.to_string();
@@ -251,7 +306,13 @@ mod tests {
         let mut expansion = Expansion::new();
         let expected = crate::ok(expansion.note("`)`"));
         let token = crate::ok(expansion.note("x"));
-        expansion.diagnostics.push(Diagnostic::NoRuleMatched { rules: 3, closest: Some(1), token: Some(token), expected, at: Some(TokenOrigin::Input(4)) });
+        expansion.diagnostics.push(Diagnostic::NoRuleMatched {
+            rules: 3,
+            closest: Some(1),
+            token: Some(token),
+            expected,
+            at: Some(TokenOrigin::Input(4)),
+        });
         let failed = crate::some(Failed::of(&expansion));
         let bytes = failed.write_record();
         // The record is read in place, 16-aligned: copy it to an aligned buffer first.

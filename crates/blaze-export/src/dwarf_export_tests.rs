@@ -1,13 +1,17 @@
-use blaze_code::record::Symbol;
-use alloc::vec::Vec;
 use crate::tests::guard_bytes;
+use alloc::vec::Vec;
+use blaze_code::record::Symbol;
 use blaze_tier::record::{Emitted, RecordBytes, encoded, read, seal, seal_x86_64};
 
-use crate::dwarf::{DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineRow, decode_debug_line};
 use crate::bytes::{get16, get32, get64};
 use crate::check;
-use crate::{Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, export_records,
-    export_records_par_with_debug_lines, export_records_with_debug_lines, SequentialExportRunner};
+use crate::dwarf::{
+    DebugFunctionLines, DebugLineFile, DebugLineInfo, DebugLineRow, decode_debug_line,
+};
+use crate::{
+    Entry, Panic, Platform, RecordFunction, RecordsProgramIn, SequentialExportRunner, Tier,
+    export_records, export_records_par_with_debug_lines, export_records_with_debug_lines,
+};
 
 fn record(code: &[u8], platform: Platform) -> crate::TestResult<RecordBytes> {
     let mut emitted = Emitted::new();
@@ -28,14 +32,17 @@ fn code_address(image: &[u8], code: &[u8], platform: Platform) -> crate::TestRes
     };
     if platform == Platform::MacosArm64 {
         let (start, size) = check::macho(image)?.text;
-        return find(start, size, crate::macho::BASE + start)?.ok_or_else(|| "missing Mach-O test function".into());
+        return find(start, size, crate::macho::BASE + start)?
+            .ok_or_else(|| "missing Mach-O test function".into());
     }
     let phoff = usize::try_from(get64(image, 32))?;
     let entsize = usize::from(get16(image, 54));
     for i in 0..usize::from(get16(image, 56)) {
         let at = phoff + entsize * i;
         if get32(image, at) == 1 && get32(image, at + 4) & 1 != 0 {
-            if let Some(address) = find(get64(image, at + 8), get64(image, at + 32), get64(image, at + 16))? {
+            if let Some(address) =
+                find(get64(image, at + 8), get64(image, at + 32), get64(image, at + 16))?
+            {
                 return Ok(address);
             }
         }
@@ -49,8 +56,10 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
         let (main_code, helper_code): (&[u8], &[u8]) = if platform.is_x86_64() {
             (&[0xb8, 0x31, 0x42, 0, 0, 0xc3], &[0xb8, 0x59, 0x26, 0, 0, 0xc3])
         } else {
-            (&[0x20, 0x46, 0x88, 0x52, 0xc0, 0x03, 0x5f, 0xd6],
-             &[0x20, 0xcb, 0x84, 0x52, 0xc0, 0x03, 0x5f, 0xd6])
+            (
+                &[0x20, 0x46, 0x88, 0x52, 0xc0, 0x03, 0x5f, 0xd6],
+                &[0x20, 0xcb, 0x84, 0x52, 0xc0, 0x03, 0x5f, 0xd6],
+            )
         };
         let main_record = record(main_code, platform)?;
         let helper_record = record(helper_code, platform)?;
@@ -58,40 +67,85 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
         let helper = Symbol::of_name("helper");
         let helper_alias = Symbol::of_name("helper_alias");
         let functions = [
-            RecordFunction { symbol: main, record: read(main_record.as_slice())?, tier: Tier::Fast },
-            RecordFunction { symbol: helper, record: read(helper_record.as_slice())?, tier: Tier::Fast },
-            RecordFunction { symbol: helper_alias, record: read(helper_record.as_slice())?, tier: Tier::Fast },
+            RecordFunction {
+                symbol: main,
+                record: read(main_record.as_slice())?,
+                tier: Tier::Fast,
+            },
+            RecordFunction {
+                symbol: helper,
+                record: read(helper_record.as_slice())?,
+                tier: Tier::Fast,
+            },
+            RecordFunction {
+                symbol: helper_alias,
+                record: read(helper_record.as_slice())?,
+                tier: Tier::Fast,
+            },
         ];
         let program = RecordsProgramIn {
-            name: "dwarf-export", functions: &functions, data: &[], entry: Entry::CMain { main },
-            panic: Panic::Abort, personality: None, tls: None, profile: None, natives: None,
-            exports: &[], inits: &[], bootstrap_init: None, symbol_names: &[], producer: None,
+            name: "dwarf-export",
+            functions: &functions,
+            data: &[],
+            entry: Entry::CMain { main },
+            panic: Panic::Abort,
+            personality: None,
+            tls: None,
+            profile: None,
+            natives: None,
+            exports: &[],
+            inits: &[],
+            bootstrap_init: None,
+            symbol_names: &[],
+            producer: None,
         };
         let row = DebugLineRow {
-            address_offset: 0, file_idx: 1, line: 42, column: 7,
-            is_stmt: true, prologue_end: true, epilogue_begin: false,
+            address_offset: 0,
+            file_idx: 1,
+            line: 42,
+            column: 7,
+            is_stmt: true,
+            prologue_end: true,
+            epilogue_begin: false,
         };
         let debug = DebugLineInfo {
             directories: &["src"],
-            files: &[DebugLineFile { name: "main.rs", dir_index: 1 },
-                     DebugLineFile { name: "helper.rs", dir_index: 1 }],
+            files: &[
+                DebugLineFile { name: "main.rs", dir_index: 1 },
+                DebugLineFile { name: "helper.rs", dir_index: 1 },
+            ],
             functions: &[
-                DebugFunctionLines { symbol: helper, rows: &[DebugLineRow { line: 17, file_idx: 2, ..row }] },
+                DebugFunctionLines {
+                    symbol: helper,
+                    rows: &[DebugLineRow { line: 17, file_idx: 2, ..row }],
+                },
                 DebugFunctionLines { symbol: main, rows: &[row] },
             ],
         };
         let extract: fn(&[u8]) -> Result<Option<&[u8]>, check::CheckError> = match platform {
             Platform::MacosArm64 => check::macho_debug_line,
-            Platform::LinuxArm64 | Platform::LinuxX86_64 | Platform::WindowsX86_64 | Platform::WindowsArm64 => check::elf_debug_line,
+            Platform::LinuxArm64
+            | Platform::LinuxX86_64
+            | Platform::WindowsX86_64
+            | Platform::WindowsArm64 => check::elf_debug_line,
         };
         let mut image = guard_bytes(Vec::new());
-        let exported = { export_records_with_debug_lines(&program, Some(&debug), platform, &mut image) }?;
+        let exported =
+            { export_records_with_debug_lines(&program, Some(&debug), platform, &mut image) }?;
         assert_eq!(exported.icf_merged_fns, 1);
         match platform {
-            Platform::MacosArm64 => { check::macho(&image)?; }
-            Platform::LinuxArm64 => { check::elf(&image)?; }
-            Platform::LinuxX86_64 => { check::elf_x86_64(&image)?; }
-            Platform::WindowsX86_64 | Platform::WindowsArm64 => { crate::pe::verify_pe32plus(&image)?; }
+            Platform::MacosArm64 => {
+                check::macho(&image)?;
+            }
+            Platform::LinuxArm64 => {
+                check::elf(&image)?;
+            }
+            Platform::LinuxX86_64 => {
+                check::elf_x86_64(&image)?;
+            }
+            Platform::WindowsX86_64 | Platform::WindowsArm64 => {
+                crate::pe::verify_pe32plus(&image)?;
+            }
         }
         let line_bytes = extract(&image)?.ok_or("missing debug line section")?;
         assert_eq!(usize::try_from(get32(line_bytes, 0))?, line_bytes.len() - 4);
@@ -112,11 +166,21 @@ fn records_export_embeds_resolvable_debug_lines_for_each_platform() -> crate::Te
         }
         assert!(table.lookup_address(final_end).is_none());
         let mut parallel = guard_bytes(Vec::new());
-        ({ export_records_par_with_debug_lines(&program, Some(&debug), platform, &mut parallel, &SequentialExportRunner) })?;
+        ({
+            export_records_par_with_debug_lines(
+                &program,
+                Some(&debug),
+                platform,
+                &mut parallel,
+                &SequentialExportRunner,
+            )
+        })?;
         assert_eq!(image.as_slice(), parallel.as_slice());
 
         if platform == Platform::MacosArm64 {
-            let line_offset = image.iter().position(|byte| core::ptr::eq(byte, line_bytes.as_ptr()))
+            let line_offset = image
+                .iter()
+                .position(|byte| core::ptr::eq(byte, line_bytes.as_ptr()))
                 .ok_or("line table belongs to the image")?;
             parallel[line_offset] ^= 1;
             assert!(matches!(check::macho(&parallel), Err(check::CheckError::PageHash { .. })));

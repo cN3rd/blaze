@@ -11,7 +11,6 @@
 //! program's crate, so its own bodies are checked). Every body of `big` must check clean but
 //! the control `missing`, `Rem::rem(3u32, Big)`, for which no impl is written: E0277.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
@@ -20,10 +19,10 @@ use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, NamesSource, Records};
 use blaze_scope::graph::{CrateId, Sysroot};
+use blaze_scope::names::Written;
 use blaze_scope::resolve::{CrateInput, Names, SourceTexts, aligned, resolve_crates};
 use blaze_scope::task::Serial;
 use blaze_scope::{items_record, names_record};
-use blaze_scope::names::Written;
 use blaze_surface::{Edition, Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -184,12 +183,20 @@ fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-ladder prim self ops crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -200,10 +207,16 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let crates = [input("big", "/big/lib.rs", &[("core", CORE_AT)]), input("core", "/core/lib.rs", &[])];
-    let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let crates =
+        [input("big", "/big/lib.rs", &[("core", CORE_AT)]), input("core", "/core/lib.rs", &[])];
+    let sysroot = Sysroot {
+        core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))),
+        ..Sysroot::default()
+    };
+    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -217,7 +230,10 @@ struct Kept {
 
 /// The origin column an expansion's text keeps, as a loader serves it (as tests/d106_records.rs
 /// `made_origins`): empty for a text that keeps none by design.
-fn made_origins(call: ItemKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: ItemKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -235,7 +251,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -243,13 +263,15 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
@@ -257,30 +279,74 @@ impl Load<'static> for Kept {
 fn records() -> &'static Records<'static> {
     let names = names();
     a();
-    let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
+    let mut kept = Kept {
+        names: Vec::new(),
+        items: Vec::new(),
+        files: Vec::new(),
+        expansions: Vec::new(),
+        origins: Vec::new(),
+    };
     let mut crate_names: Vec<&'static str> = Vec::new();
     let mut keys: Vec<CrateItemKey> = Vec::new();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode(c)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
         kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), f.text)).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))).collect());
-        kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.map(|m| (*call, &*Box::leak(m.text.to_string().into_boxed_str())))
+                })
+                .collect(),
+        );
+        kept.origins.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                })
+                .collect(),
+        );
         crate_names.push(c.name);
         keys.push(c.key);
     }
-    std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    std::boxed::Box::leak(std::boxed::Box::new(
+        blaze_ladder::front2::locals::LocalSources::default(),
+    ));
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(Vec::leak(crate_names))));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    Box::leak(Box::new(Records::new(Vec::leak(keys), load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))))
+    Box::leak(Box::new(Records::new(
+        Vec::leak(keys),
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )))
 }
 
 #[test]
 fn primitive_self_operator_impls_answer_their_goals() {
     let records = records();
     a();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let mut world = ProjectWorld::from_records(records, frame, &[BIG_AT, CORE_AT]).unwrap_or_else(|e| panic!("the world did not start: {e}"));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let mut world = ProjectWorld::from_records(records, frame, &[BIG_AT, CORE_AT])
+        .unwrap_or_else(|e| panic!("the world did not start: {e}"));
     let bodies: Vec<_> = world.bodies().iter().map(|(b, _)| *b).collect();
     let mut wrong: Vec<String> = Vec::new();
     let mut checked: Vec<String> = Vec::new();
@@ -295,7 +361,11 @@ fn primitive_self_operator_impls_answer_their_goals() {
             "clean".to_string()
         } else {
             let gaps: Vec<String> = v.gaps.iter().map(|gap| format!("{gap}")).collect();
-            format!("NOT clean: diagnostics {:?}, gaps {gaps:?}, refused {:?}", v.diagnostics, v.refused.as_ref().map(|r| r.text()))
+            format!(
+                "NOT clean: diagnostics {:?}, gaps {gaps:?}, refused {:?}",
+                v.diagnostics,
+                v.refused.as_ref().map(|r| r.text())
+            )
         };
         println!("BODY {label}: {line}");
         if label == "missing" {
@@ -318,7 +388,10 @@ fn primitive_self_operator_impls_answer_their_goals() {
     assert_eq!(members, 6, "the impl members checked: {checked:?}");
     assert!(wrong.is_empty(), "bodies not clean: {wrong:#?}");
     let control = control.must("the control `missing` was checked");
-    assert!(control.contains("E0277"), "`u32: Rem<Big>` has no impl and must stay E0277: {control}");
+    assert!(
+        control.contains("E0277"),
+        "`u32: Rem<Big>` has no impl and must stay E0277: {control}"
+    );
 }
 
 /// The census's path (blaze-real `tempo_build`: `Front2Program::survey_from` over the solved
@@ -355,38 +428,54 @@ impl SourceTexts<'static> for SurveyTexts {
 }
 
 fn survey_names() -> &'static Names<'static> {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("app", "/app/lib.rs", &[("core", S_CORE), ("big", S_BIG)]),
         input("core", "/core/lib.rs", &[]),
         input("big", "/big/lib.rs", &[("core", S_CORE)]),
     ];
-    let sysroot = Sysroot { core: Some(CrateId(u32::try_from(S_CORE).must("crate index"))), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sysroot, &SurveyTexts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let sysroot = Sysroot {
+        core: Some(CrateId(u32::try_from(S_CORE).must("crate index"))),
+        ..Sysroot::default()
+    };
+    let names = resolve_crates(&crates, sysroot, &SurveyTexts, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
 #[test]
 fn primitive_self_operator_impls_answer_their_goals_in_a_dependency() {
     let names = survey_names();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let mut roots = Vec::new();
     for name in ["go", "go_missing"] {
         let segments = [name];
         let written = Written { kind: PathKind::Plain, segments: &segments[..] };
-        let found = blaze_scope::names::path(names, names.root(S_APP), Namespace::Values, written).unwrap_or_else(|e| panic!("`app::{name}`: {e:?}"));
+        let found = blaze_scope::names::path(names, names.root(S_APP), Namespace::Values, written)
+            .unwrap_or_else(|e| panic!("`app::{name}`: {e:?}"));
         roots.push(found.whole(1).unwrap_or_else(|| panic!("`app::{name}` names no fn")).key);
     }
     let mut left_out = Vec::new();
-    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
-    let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
+    let left: Vec<(String, String)> =
+        left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     for (f, class) in left.iter() {
         println!("LEFT {f}: {class}");
     }
     // Only the control is left out, by E0277.
-    let others: Vec<&(String, String)> = left.iter().filter(|(f, _)| !f.ends_with("missing")).collect();
+    let others: Vec<&(String, String)> =
+        left.iter().filter(|(f, _)| !f.ends_with("missing")).collect();
     assert!(others.is_empty(), "fns left out that check clean by Rust's rules: {others:#?}");
-    let control: Vec<&(String, String)> = left.iter().filter(|(f, _)| f.ends_with("::missing") || f == "missing").collect();
+    let control: Vec<&(String, String)> =
+        left.iter().filter(|(f, _)| f.ends_with("::missing") || f == "missing").collect();
     assert_eq!(control.len(), 1, "the control `big::missing` is left out once: {left:?}");
-    assert!(control[0].1.contains("E0277"), "`u32: Rem<Big>` has no impl and must stay E0277: {:?}", control[0]);
+    assert!(
+        control[0].1.contains("E0277"),
+        "`u32: Rem<Big>` has no impl and must stay E0277: {:?}",
+        control[0]
+    );
 }

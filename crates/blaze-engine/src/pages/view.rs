@@ -154,9 +154,9 @@ impl<'b> PageDicts<'b> {
         let (at, _) = crate::search(self.cells_count(), |i| {
             let off = i.saturating_mul(DICT_CELL);
             let entry = self.cells.get(off..off.saturating_add(DICT_CELL)).unwrap_or(&[]);
-            word(entry)
-                .cmp(&of_idx)
-                .then_with(|| entry.get(IDX..DICT_CELL).unwrap_or(&[]).cmp(wanted_cell.0.as_slice()))
+            word(entry).cmp(&of_idx).then_with(|| {
+                entry.get(IDX..DICT_CELL).unwrap_or(&[]).cmp(wanted_cell.0.as_slice())
+            })
         });
         at.and_then(|i| u32::try_from(i).ok())
     }
@@ -186,24 +186,12 @@ impl<'b> StoredTaskIds<'b> {
 
     #[inline]
     pub(super) fn fixed(bytes: &'b [u8]) -> Self {
-        Self {
-            bytes,
-            remaining: bytes.len() / IDX,
-            prev: 0,
-            started: false,
-            delta_varint: false,
-        }
+        Self { bytes, remaining: bytes.len() / IDX, prev: 0, started: false, delta_varint: false }
     }
 
     #[inline]
     pub(super) fn delta(bytes: &'b [u8], count: usize) -> Self {
-        Self {
-            bytes,
-            remaining: count,
-            prev: 0,
-            started: false,
-            delta_varint: true,
-        }
+        Self { bytes, remaining: count, prev: 0, started: false, delta_varint: true }
     }
 
     #[inline]
@@ -233,9 +221,8 @@ impl<'b> StoredTaskIds<'b> {
     #[inline]
     pub fn binary_search(&self, target: u32) -> Option<usize> {
         if !self.delta_varint {
-            let (found, _) = crate::search(self.remaining, |i| {
-                self.get(i).unwrap_or(u32::MAX).cmp(&target)
-            });
+            let (found, _) =
+                crate::search(self.remaining, |i| self.get(i).unwrap_or(u32::MAX).cmp(&target));
             return found;
         }
         let mut slice = self.bytes;
@@ -309,24 +296,12 @@ pub struct StoredBlooms<'b> {
 impl<'b> StoredBlooms<'b> {
     #[inline]
     pub(super) fn dense(bytes: &'b [u8]) -> Self {
-        Self {
-            bytes,
-            total: bytes.len() / 16,
-            cursor: 0,
-            sparse_pos: 0,
-            sparse: false,
-        }
+        Self { bytes, total: bytes.len() / 16, cursor: 0, sparse_pos: 0, sparse: false }
     }
 
     #[inline]
     pub(super) fn sparse(bytes: &'b [u8], total: usize) -> Self {
-        Self {
-            bytes,
-            total,
-            cursor: 0,
-            sparse_pos: 0,
-            sparse: true,
-        }
+        Self { bytes, total, cursor: 0, sparse_pos: 0, sparse: true }
     }
 
     #[inline]
@@ -385,7 +360,9 @@ impl Iterator for StoredBlooms<'_> {
             let slice = self.bytes.get(off..off.saturating_add(16))?;
             return Some(ModBloom(u128_le(slice)));
         }
-        if let Some(entry) = self.bytes.get(self.sparse_pos..self.sparse_pos.saturating_add(SPARSE_BLOOM_ENTRY)) {
+        if let Some(entry) =
+            self.bytes.get(self.sparse_pos..self.sparse_pos.saturating_add(SPARSE_BLOOM_ENTRY))
+        {
             let ridx = bep7::sat_usize(word(entry));
             if ridx == idx {
                 self.sparse_pos = self.sparse_pos.checked_add(SPARSE_BLOOM_ENTRY)?;
@@ -605,7 +582,12 @@ fn row_facts_v7(
 }
 
 /// O(log D) binary search for `wanted` in a `BEP9` row's `Cell`-sorted `defines` bytes.
-fn search_defines_v7(defines: &[u8], dicts: PageDicts<'_>, global_delta: bool, wanted: Cell) -> Option<ContentId> {
+fn search_defines_v7(
+    defines: &[u8],
+    dicts: PageDicts<'_>,
+    global_delta: bool,
+    wanted: Cell,
+) -> Option<ContentId> {
     if global_delta {
         let count = defines.len() / DEFINE_V8_COMPACT;
         let (found, _) = crate::search(count, |at| {
@@ -710,17 +692,11 @@ impl<'b> StoredRow<'b> {
             let reads = r.take(reads_byte_len)?;
             // Each LEB128 varint occupies at least one byte.
             if reads.len() < observations {
-                return Err(PagesError::Short {
-                    page,
-                    at: bep7::sat_u32(r.at),
-                });
+                return Err(PagesError::Short { page, at: bep7::sat_u32(r.at) });
             }
             let bloom_runs = read_bloom_runs(&mut r, flags, observations)?;
             if r.at != b.len() {
-                return Err(PagesError::Trailing {
-                    page,
-                    at: bep7::sat_u32(r.at),
-                });
+                return Err(PagesError::Trailing { page, at: bep7::sat_u32(r.at) });
             }
             return Ok(Self {
                 facts,
@@ -744,10 +720,7 @@ impl<'b> StoredRow<'b> {
         };
         let bloom_runs = read_bloom_runs(&mut r, flags, observations)?;
         if r.at != b.len() {
-            return Err(PagesError::Trailing {
-                page,
-                at: bep7::sat_u32(r.at),
-            });
+            return Err(PagesError::Trailing { page, at: bep7::sat_u32(r.at) });
         }
         Ok(Self {
             facts,
@@ -806,7 +779,11 @@ impl<'b> StoredRow<'b> {
 
     pub fn reads(&self) -> StoredReads<'b> {
         if self.global_delta {
-            return StoredReads { chunks: [].chunks_exact(READ_V7_GEN), dicts: self.dicts, gen_reads: true };
+            return StoredReads {
+                chunks: [].chunks_exact(READ_V7_GEN),
+                dicts: self.dicts,
+                gen_reads: true,
+            };
         }
         let stride = match (self.dicts.is_some(), self.gen_reads) {
             (true, true) => READ_V7_GEN,
@@ -863,14 +840,22 @@ impl<'b> StoredRow<'b> {
         let Some(dicts) = self.dicts else {
             return (None, 0);
         };
-        search_reads_gen_v7(self.reads, self.reads_count, dicts, self.global_delta, wanted, Some(tasks))
+        search_reads_gen_v7(
+            self.reads,
+            self.reads_count,
+            dicts,
+            self.global_delta,
+            wanted,
+            Some(tasks),
+        )
     }
 
     fn position(&self, at: usize) -> usize {
         if self.by_cell.is_empty() {
             at
         } else {
-            usize::try_from(word(self.by_cell.get(at.saturating_mul(4)..).unwrap_or(&[]))).unwrap_or(0)
+            usize::try_from(word(self.by_cell.get(at.saturating_mul(4)..).unwrap_or(&[])))
+                .unwrap_or(0)
         }
     }
 
@@ -1009,14 +994,17 @@ impl<'b> StoredRow<'b> {
 }
 
 fn list<'b>(r: &mut Rd<'b>, n: usize, width: usize) -> Result<&'b [u8], PagesError> {
-    let len = n.checked_mul(width).ok_or(PagesError::Short {
-        page: r.page,
-        at: u32::try_from(r.at).unwrap_or(u32::MAX),
-    })?;
+    let len = n
+        .checked_mul(width)
+        .ok_or(PagesError::Short { page: r.page, at: u32::try_from(r.at).unwrap_or(u32::MAX) })?;
     r.take(len)
 }
 
-fn read_bloom_runs<'b>(r: &mut Rd<'b>, flags: u8, observations: usize) -> Result<&'b [u8], PagesError> {
+fn read_bloom_runs<'b>(
+    r: &mut Rd<'b>,
+    flags: u8,
+    observations: usize,
+) -> Result<&'b [u8], PagesError> {
     if flags & HAS_BLOOMS == 0 {
         return Ok(&[]);
     }
@@ -1131,7 +1119,9 @@ fn check_name_or_task(
         None => {
             check_idx(raw, dicts.names_count(), page)?;
             // A head-only open has not validated the dictionary's kind bytes.
-            let at = bep7::sat_usize(raw).checked_mul(NAME).ok_or(PagesError::Count { page, count: raw })?;
+            let at = bep7::sat_usize(raw)
+                .checked_mul(NAME)
+                .ok_or(PagesError::Count { page, count: raw })?;
             Rd { bytes: dicts.names, at, page }.name()
         }
     }
@@ -1248,16 +1238,13 @@ fn read_row_v7<'b>(
         let mut vbytes = r.take(reads_byte_len)?;
         let mut prev_cno: Option<u32> = None;
         for _ in 0..observations {
-            let delta = bep7::decode_varint(&mut vbytes).ok_or(PagesError::Short {
-                page,
-                at: bep7::sat_u32(r.at),
-            })?;
+            let delta = bep7::decode_varint(&mut vbytes)
+                .ok_or(PagesError::Short { page, at: bep7::sat_u32(r.at) })?;
             let cno = match prev_cno {
                 None => delta,
-                Some(p) => p
-                    .checked_add(1)
-                    .and_then(|v| v.checked_add(delta))
-                    .ok_or_else(unsorted)?,
+                Some(p) => {
+                    p.checked_add(1).and_then(|v| v.checked_add(delta)).ok_or_else(unsorted)?
+                }
             };
             let _ = check_cell_ref(cno, dicts, true, tasks, page)?;
             prev_cno = Some(cno);
@@ -1265,14 +1252,18 @@ fn read_row_v7<'b>(
         if !vbytes.is_empty() {
             return Err(PagesError::Trailing {
                 page,
-                at: bep7::sat_u32(reads_start_at.saturating_add(reads_byte_len.saturating_sub(vbytes.len()))),
+                at: bep7::sat_u32(
+                    reads_start_at.saturating_add(reads_byte_len.saturating_sub(vbytes.len())),
+                ),
             });
         }
         let bloom_runs = read_bloom_runs(r, flags, observations)?;
         let mut prev_bloom: Option<u16> = None;
         for chunk in bloom_runs.chunks_exact(BLOOM_RUN_V7) {
             let read_idx = u16_le(chunk);
-            if usize::from(read_idx) >= observations || prev_bloom.map_or(false, |last| last >= read_idx) {
+            if usize::from(read_idx) >= observations
+                || prev_bloom.map_or(false, |last| last >= read_idx)
+            {
                 return Err(unsorted());
             }
             prev_bloom = Some(read_idx);
@@ -1282,7 +1273,8 @@ fn read_row_v7<'b>(
 
     let read_stride = if gen_reads { READ_V7_GEN } else { READ_V7_FULL };
     let reads = list(r, observations, read_stride)?;
-    let by_cell = list(r, if !gen_reads && (flags & INDEXED) != 0 { observations } else { 0 }, IDX)?;
+    let by_cell =
+        list(r, if !gen_reads && (flags & INDEXED) != 0 { observations } else { 0 }, IDX)?;
     let bloom_runs = read_bloom_runs(r, flags, observations)?;
 
     let mut prev_read: Option<(u32, CellId)> = None;
@@ -1290,7 +1282,8 @@ fn read_row_v7<'b>(
         let pos = if by_cell.is_empty() {
             at
         } else {
-            usize::try_from(word(by_cell.get(at.saturating_mul(IDX)..).unwrap_or(&[]))).unwrap_or(usize::MAX)
+            usize::try_from(word(by_cell.get(at.saturating_mul(IDX)..).unwrap_or(&[])))
+                .unwrap_or(usize::MAX)
         };
         if pos >= observations {
             return Err(unsorted());
@@ -1311,7 +1304,9 @@ fn read_row_v7<'b>(
     let mut prev_bloom: Option<u16> = None;
     for chunk in bloom_runs.chunks_exact(BLOOM_RUN_V7) {
         let read_idx = u16_le(chunk);
-        if usize::from(read_idx) >= observations || prev_bloom.map_or(false, |last| last >= read_idx) {
+        if usize::from(read_idx) >= observations
+            || prev_bloom.map_or(false, |last| last >= read_idx)
+        {
             return Err(unsorted());
         }
         prev_bloom = Some(read_idx);
@@ -1336,11 +1331,7 @@ fn read_cause_v7(
             let was_idx = check_idx(r.u32()?, dicts.ids_count(), r.page)?;
             let now_idx = check_idx(r.u32()?, dicts.ids_count(), r.page)?;
             let read = check_cell_ref(cell_raw, dicts, global_delta, tasks, r.page)?;
-            Cause::ReadMoved {
-                read,
-                was: dicts.id(was_idx),
-                now: dicts.id(now_idx),
-            }
+            Cause::ReadMoved { read, was: dicts.id(was_idx), now: dicts.id(now_idx) }
         }
         3 => Cause::Owed,
         4 => Cause::Inline,
@@ -1416,7 +1407,8 @@ impl<'b> VerifiedPage<'b> {
     /// Where entry `j` starts (the start table's word `j`; word `n` is the page's length).
     fn start(&self, j: usize) -> usize {
         let off = HEAD_V7.saturating_add(j.saturating_mul(IDX));
-        usize::try_from(word(self.bytes.get(off..off.saturating_add(IDX)).unwrap_or(&[]))).unwrap_or(0)
+        usize::try_from(word(self.bytes.get(off..off.saturating_add(IDX)).unwrap_or(&[])))
+            .unwrap_or(0)
     }
 
     fn try_start(&self, j: usize) -> Result<usize, PagesError> {
@@ -1437,7 +1429,9 @@ impl<'b> VerifiedPage<'b> {
     fn try_entry(&self, j: usize) -> Result<&'b [u8], PagesError> {
         let body = self.try_start(0)?;
         let from = self.try_start(j)?;
-        let next = j.checked_add(1).ok_or(PagesError::Starts { page: self.page, entry: bep7::sat_u32(j) })?;
+        let next = j
+            .checked_add(1)
+            .ok_or(PagesError::Starts { page: self.page, entry: bep7::sat_u32(j) })?;
         let to = self.try_start(next)?;
         if from < body || from > to || to > self.bytes.len() {
             return Err(PagesError::Starts { page: self.page, entry: bep7::sat_u32(j) });
@@ -1456,11 +1450,19 @@ impl<'b> VerifiedPage<'b> {
         }
     }
 
-    fn restore_cell(&self, kept: &mut Kept<'_>, id: CellId, value: (ContentId, Gen)) -> Result<(), PagesError> {
+    fn restore_cell(
+        &self,
+        kept: &mut Kept<'_>,
+        id: CellId,
+        value: (ContentId, Gen),
+    ) -> Result<(), PagesError> {
         if kept.answer.cells.contains_key(&id) {
             return Err(PagesError::Total { page: self.page, field: "duplicate cell" });
         }
-        let _old = kept.answer.cells.try_insert(id, value)
+        let _old = kept
+            .answer
+            .cells
+            .try_insert(id, value)
             .map_err(|why| PagesError::allocation(self.page, "restored cell", why))?;
         Ok(())
     }
@@ -1485,7 +1487,8 @@ impl<'b> VerifiedPage<'b> {
         }
         for b in self.entries(CELLS) {
             let cid = cell_at(word(b))?;
-            let value = self.cell_value(b).ok_or(PagesError::Total { page, field: "cell value" })?;
+            let value =
+                self.cell_value(b).ok_or(PagesError::Total { page, field: "cell value" })?;
             self.restore_cell(kept, cid, value)?;
         }
         for b in self.entries(OWED_CELLS) {
@@ -1543,7 +1546,8 @@ impl<'b> VerifiedPage<'b> {
             // Untouched pages may retain a retired slot. Restoring its raw name
             // would attach its digest and generation to a re-interned task.
             let Some(cid) = tasks.cell_id_of(CellNo(word(b))) else { continue };
-            let value = self.cell_value(b).ok_or(PagesError::Total { page, field: "cell value" })?;
+            let value =
+                self.cell_value(b).ok_or(PagesError::Total { page, field: "cell value" })?;
             self.restore_cell(kept, cid, value)?;
         }
         for b in self.entries(OWED_CELLS) {
@@ -1571,13 +1575,19 @@ impl<'b> VerifiedPage<'b> {
         }
         for b in self.entries(CAUSES) {
             let Some(n) = tasks.name_of(TaskId(word(b))) else { continue };
-            let c = read_cause_v7(&mut Rd { bytes: b, at: IDX, page }, self.dicts, global_delta, Some(tasks))?;
+            let c = read_cause_v7(
+                &mut Rd { bytes: b, at: IDX, page },
+                self.dicts,
+                global_delta,
+                Some(tasks),
+            )?;
             let _ = kept.causes.insert(n, c);
         }
         for b in self.entries(RECORDS) {
             if let Some(n) = tasks.name_of(TaskId(word(b))) {
                 let idx = Rd { bytes: b, at: IDX, page }.u32()?;
-                let digest = self.dicts.get_id(idx).ok_or(PagesError::Count { page, count: idx })?;
+                let digest =
+                    self.dicts.get_id(idx).ok_or(PagesError::Count { page, count: idx })?;
                 let _ = kept.records.insert(n, Key(digest));
             }
         }
@@ -1604,10 +1614,15 @@ impl<'b> VerifiedPage<'b> {
             let (ids, mut blooms) = Self::split_readers_entry(entry, self.is_global_delta());
             for raw in ids {
                 // Retired slots still occupy a position in the Bloom column.
-                let bloom = blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
+                let bloom = blooms
+                    .as_mut()
+                    .and_then(|column| column.next())
+                    .filter(|b| *b != ModBloom::ALL);
                 let reader = match tasks {
                     Some(table) => table.name_of(TaskId(raw)),
-                    None => Some(self.dicts.name(raw).ok_or(PagesError::Count { page, count: raw })?),
+                    None => {
+                        Some(self.dicts.name(raw).ok_or(PagesError::Count { page, count: raw })?)
+                    }
                 };
                 if let Some(name) = reader {
                     let pair = (id, name);
@@ -1670,10 +1685,9 @@ impl<'b> VerifiedPage<'b> {
         let mut entries = 0usize;
         for slot in first.iter_mut().skip(1) {
             let count = usize::try_from(r.u32()?).unwrap_or(usize::MAX);
-            entries = entries.checked_add(count).ok_or(PagesError::Short {
-                page,
-                at: u32::try_from(r.at).unwrap_or(u32::MAX),
-            })?;
+            entries = entries
+                .checked_add(count)
+                .ok_or(PagesError::Short { page, at: u32::try_from(r.at).unwrap_or(u32::MAX) })?;
             *slot = entries;
         }
         let body_at = bep7::body_start_v7(entries, names_count, cells_count, ids_count)
@@ -1684,7 +1698,8 @@ impl<'b> VerifiedPage<'b> {
                 at: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
             });
         }
-        let starts = entries.checked_add(1).ok_or(PagesError::Short { page, at: bep7::sat_u32(r.at) })?;
+        let starts =
+            entries.checked_add(1).ok_or(PagesError::Short { page, at: bep7::sat_u32(r.at) })?;
         list(&mut r, starts, IDX)?;
         let dicts = PageDicts {
             names: list(&mut r, names_count, NAME)?,
@@ -1762,7 +1777,9 @@ impl<'b> VerifiedPage<'b> {
     /// A page may predate its root, but it cannot contain a future event.
     pub(super) fn validate_serial(&self, root: Gen) -> Result<(), PagesError> {
         let cell_digest = if self.is_compact() { CELL_PREFIX_LEN } else { IDX };
-        for (section, at) in [(ROWS, 5 * IDX + 3), (CELLS, IDX + cell_digest), (OWED_CELLS, IDX), (CAUSES, IDX)] {
+        for (section, at) in
+            [(ROWS, 5 * IDX + 3), (CELLS, IDX + cell_digest), (OWED_CELLS, IDX), (CAUSES, IDX)]
+        {
             for bytes in self.entries(section) {
                 let mut r = Rd { bytes, at, page: self.page };
                 if Gen(r.u64()?) > root {
@@ -1816,7 +1833,12 @@ impl<'b> VerifiedPage<'b> {
             for _ in 0..n_cells {
                 let at = r.at;
                 let of_raw = r.u32()?;
-                let _ = check_name_or_task(of_raw, dicts, if is_task_table { tasks } else { None }, page)?;
+                let _ = check_name_or_task(
+                    of_raw,
+                    dicts,
+                    if is_task_table { tasks } else { None },
+                    page,
+                )?;
                 let c = r.cell()?;
                 let cur = (of_raw, c);
                 if prev.map_or(false, |last| last >= cur) {
@@ -1907,10 +1929,17 @@ impl<'b> VerifiedPage<'b> {
                         }
                         // Short fixed fields are diagnosed by the selected lookup.
                         if section == ROWS && end - start >= ROW_FIXED_V7 {
-                            let mut fields = Rd { bytes: view.try_entry(j)?, at: ROW_FIXED_V7 - 8, page };
+                            let mut fields =
+                                Rd { bytes: view.try_entry(j)?, at: ROW_FIXED_V7 - 8, page };
                             let definitions = bep7::sat_usize(fields.u32()?);
                             let _observations = fields.u32()?;
-                            check_definitions(&mut fields, dicts, key_idx, global_delta, definitions)?;
+                            check_definitions(
+                                &mut fields,
+                                dicts,
+                                key_idx,
+                                global_delta,
+                                definitions,
+                            )?;
                         }
                         r.at = end;
                     }
@@ -2009,10 +2038,8 @@ impl<'b> VerifiedPage<'b> {
                             let mut vbytes = r.take(ids_byte_len)?;
                             let mut prev_reader: Option<u32> = None;
                             for _ in 0..count {
-                                let delta = bep7::decode_varint(&mut vbytes).ok_or(PagesError::Short {
-                                    page,
-                                    at: bep7::sat_u32(r.at),
-                                })?;
+                                let delta = bep7::decode_varint(&mut vbytes)
+                                    .ok_or(PagesError::Short { page, at: bep7::sat_u32(r.at) })?;
                                 let reader_id = match prev_reader {
                                     None => delta,
                                     Some(p) => p
@@ -2028,7 +2055,11 @@ impl<'b> VerifiedPage<'b> {
                             if !vbytes.is_empty() {
                                 return Err(PagesError::Trailing {
                                     page,
-                                    at: bep7::sat_u32(vstart.saturating_add(ids_byte_len.saturating_sub(vbytes.len()))),
+                                    at: bep7::sat_u32(
+                                        vstart.saturating_add(
+                                            ids_byte_len.saturating_sub(vbytes.len()),
+                                        ),
+                                    ),
                                 });
                             }
                         } else {
@@ -2072,10 +2103,7 @@ impl<'b> VerifiedPage<'b> {
             }
         }
         if r.at != bytes.len() {
-            return Err(PagesError::Trailing {
-                page,
-                at: u32::try_from(r.at).unwrap_or(u32::MAX),
-            });
+            return Err(PagesError::Trailing { page, at: u32::try_from(r.at).unwrap_or(u32::MAX) });
         }
         Ok(())
     }
@@ -2214,11 +2242,7 @@ impl<'b> VerifiedPage<'b> {
 
     /// Called after a whole-page or single-row walk. Distinct historical
     /// slots must not collapse into one cell and silently lose the index.
-    fn materialize_row(
-        &self,
-        b: &'b [u8],
-        tasks: Option<&TaskTable>,
-    ) -> Result<Row, PagesError> {
+    fn materialize_row(&self, b: &'b [u8], tasks: Option<&TaskTable>) -> Result<Row, PagesError> {
         let stored = StoredRow::from_checked_v7(b, self.dicts, self.page_flags, tasks, self.page)?;
         let row = stored.try_to_owned(tasks, self.page)?;
         if stored.global_delta
@@ -2429,7 +2453,10 @@ impl<'b> VerifiedPage<'b> {
     }
 
     /// Zero-alloc split of a `READERS` entry into `(StoredTaskIds, Option<StoredBlooms>)`.
-    pub(super) fn split_readers_entry(entry: &'b [u8], global_delta: bool) -> (StoredTaskIds<'b>, Option<StoredBlooms<'b>>) {
+    pub(super) fn split_readers_entry(
+        entry: &'b [u8],
+        global_delta: bool,
+    ) -> (StoredTaskIds<'b>, Option<StoredBlooms<'b>>) {
         let count = bep7::sat_usize(word(entry.get(4..).unwrap_or(&[])));
         let rflags = entry.get(8).copied().unwrap_or(0);
         let (ids, blooms_off) = if global_delta {
@@ -2453,7 +2480,10 @@ impl<'b> VerifiedPage<'b> {
             let bcount = bep7::sat_usize(word(entry.get(blooms_off..).unwrap_or(&[])));
             let data_start = blooms_off.saturating_add(4);
             entry
-                .get(data_start..data_start.saturating_add(bcount.saturating_mul(SPARSE_BLOOM_ENTRY)))
+                .get(
+                    data_start
+                        ..data_start.saturating_add(bcount.saturating_mul(SPARSE_BLOOM_ENTRY)),
+                )
                 .map(|slice| StoredBlooms::sparse(slice, count))
         } else {
             None
@@ -2561,15 +2591,12 @@ impl<'b> VerifiedPage<'b> {
         let (ids, blooms_opt) = Self::split_readers_entry(entry, self.is_global_delta());
         out.try_reserve(ids.len().min(entry.len()))?;
         let resolve = |raw: u32| -> Option<Name> {
-            if self.is_compact() {
-                tasks?.name_of(TaskId(raw))
-            } else {
-                self.dicts.name(raw)
-            }
+            if self.is_compact() { tasks?.name_of(TaskId(raw)) } else { self.dicts.name(raw) }
         };
         let mut blooms = blooms_opt;
         for raw_id in ids {
-            let filter = blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
+            let filter =
+                blooms.as_mut().and_then(|column| column.next()).filter(|b| *b != ModBloom::ALL);
             if delta.wakes_bloom(filter) {
                 if let Some(name) = resolve(raw_id) {
                     out.push(name);
@@ -2595,17 +2622,20 @@ impl<'b> VerifiedPage<'b> {
     ) -> impl Iterator<Item = Name> + 's {
         let t = if self.is_compact() { Some(tasks) } else { None };
         let dicts = self.dicts;
-        self.file_members_with_tasks(wanted, t)
-            .chunks_exact(FILE_MEMBER_V7)
-            .filter_map(move |b| match t {
+        self.file_members_with_tasks(wanted, t).chunks_exact(FILE_MEMBER_V7).filter_map(move |b| {
+            match t {
                 Some(t) => t.name_of(TaskId(word(b))),
                 None => dicts.name(word(b)),
-            })
+            }
+        })
     }
 
     /// All members of `wanted`'s stored file plan with each standing member's certified key,
     /// sorted ascending by `Name`, in a single lookup of the `FILES` section.
-    pub fn file_member_keys(&self, wanted: Name) -> impl ExactSizeIterator<Item = (Name, Option<Key>)> + '_ {
+    pub fn file_member_keys(
+        &self,
+        wanted: Name,
+    ) -> impl ExactSizeIterator<Item = (Name, Option<Key>)> + '_ {
         let dicts = self.dicts;
         let chunks = self.file_members(wanted).chunks_exact(FILE_MEMBER_V7);
         let names = StoredNames { chunks: chunks.clone(), dicts };
@@ -2675,20 +2705,18 @@ impl<'b> VerifiedPage<'b> {
     ) -> impl Iterator<Item = (Name, Option<Key>)> + 's {
         let t = if self.is_compact() { Some(tasks) } else { None };
         let dicts = self.dicts;
-        self.file_members_with_tasks(wanted, t)
-            .chunks_exact(FILE_MEMBER_V7)
-            .filter_map(move |b| {
-                let name = match t {
-                    Some(t) => t.name_of(TaskId(word(b)))?,
-                    None => dicts.name(word(b))?,
-                };
-                let standing = if b.get(4).copied() == Some(1) {
-                    Some(Key(dicts.get_id(word(b.get(5..)?))?))
-                } else {
-                    None
-                };
-                Some((name, standing))
-            })
+        self.file_members_with_tasks(wanted, t).chunks_exact(FILE_MEMBER_V7).filter_map(move |b| {
+            let name = match t {
+                Some(t) => t.name_of(TaskId(word(b)))?,
+                None => dicts.name(word(b))?,
+            };
+            let standing = if b.get(4).copied() == Some(1) {
+                Some(Key(dicts.get_id(word(b.get(5..)?))?))
+            } else {
+                None
+            };
+            Some((name, standing))
+        })
     }
 
     pub(super) fn file_members(&self, wanted: Name) -> &'b [u8] {
@@ -2701,7 +2729,9 @@ impl<'b> VerifiedPage<'b> {
         tasks: Option<&TaskTable>,
     ) -> Result<Option<&'b [u8]>, PagesError> {
         let tasks = self.lookup_tasks(tasks)?;
-        let Some(entry) = self.try_find_name_with_tasks(FILES, wanted, tasks)? else { return Ok(None) };
+        let Some(entry) = self.try_find_name_with_tasks(FILES, wanted, tasks)? else {
+            return Ok(None);
+        };
         let mut r = Rd { bytes: entry, at: IDX, page: self.page };
         let count = r.count(FILE_MEMBER_V7)?;
         let members = list(&mut r, count, FILE_MEMBER_V7)?;
@@ -2744,7 +2774,9 @@ impl<'b> VerifiedPage<'b> {
     /// A successful lookup certifies a row under exactly this key, present and unowed.
     pub fn planned_key(&self, file: Name, wanted: Name) -> Option<Key> {
         let b = self.member_v7(self.file_members(file), wanted, None)?;
-        if b.get(4).copied() != Some(1) { return None; }
+        if b.get(4).copied() != Some(1) {
+            return None;
+        }
         self.dicts.get_id(word(b.get(5..)?)).map(Key)
     }
 
@@ -2757,7 +2789,9 @@ impl<'b> VerifiedPage<'b> {
     ) -> Option<Key> {
         let t = if self.is_compact() { Some(tasks) } else { None };
         let b = self.member_v7(self.file_members_with_tasks(file, t), wanted, t)?;
-        if b.get(4).copied() != Some(1) { return None; }
+        if b.get(4).copied() != Some(1) {
+            return None;
+        }
         self.dicts.get_id(word(b.get(5..)?)).map(Key)
     }
 
@@ -2774,7 +2808,9 @@ impl<'b> VerifiedPage<'b> {
         if count != flat_members.len() / FILE_MEMBER {
             return false;
         }
-        for (stored, fm) in v7.chunks_exact(FILE_MEMBER_V7).zip(flat_members.chunks_exact(FILE_MEMBER)) {
+        for (stored, fm) in
+            v7.chunks_exact(FILE_MEMBER_V7).zip(flat_members.chunks_exact(FILE_MEMBER))
+        {
             let Some(member) = name(fm) else { return false };
             // Compact pages sort by TaskId, while the digest sorts by Name.
             let vm = match tasks {
@@ -2790,13 +2826,17 @@ impl<'b> VerifiedPage<'b> {
                 return false;
             }
             if standing == 1 {
-                if self.dicts.get_id(word(vm.get(5..).unwrap_or(&[]))) != Some(id(fm.get(NAME + 1..).unwrap_or(&[]))) {
+                if self.dicts.get_id(word(vm.get(5..).unwrap_or(&[])))
+                    != Some(id(fm.get(NAME + 1..).unwrap_or(&[])))
+                {
                     return false;
                 }
                 if vm.get(9..12) != fm.get(NAME + 1 + ID..NAME + 1 + ID + 3) {
                     return false;
                 }
-                if self.dicts.get_id(word(vm.get(12..).unwrap_or(&[]))) != Some(id(fm.get(NAME + 1 + ID + 3..).unwrap_or(&[]))) {
+                if self.dicts.get_id(word(vm.get(12..).unwrap_or(&[])))
+                    != Some(id(fm.get(NAME + 1 + ID + 3..).unwrap_or(&[])))
+                {
                     return false;
                 }
             }
@@ -2808,10 +2848,11 @@ impl<'b> VerifiedPage<'b> {
 #[cfg(test)]
 mod field_tests {
     use super::{
-        CAUSES, CELL, CELLS, Cause, Cell, CellDelta, CellId, ContentId, DEFINE_V8_COMPACT, FILES, FILE_MEMBER, Gen,
-        HEAD_V7, ID, IDX, INDEXED, Kept, Kind, ModBloom, NAME, Name, OWED_TASKS, PAGE_MAGIC, PagesError, READERS,
-        READER_HEAD_V7, READ_V7_FULL, ROWS, ROW_FIXED_V7, SECTIONS, SVec, Sealed, StoredTaskIds, TaskTable,
-        VerifiedPage, bep7, content_page_of, fixed, name, word,
+        CAUSES, CELL, CELLS, Cause, Cell, CellDelta, CellId, ContentId, DEFINE_V8_COMPACT,
+        FILE_MEMBER, FILES, Gen, HEAD_V7, ID, IDX, INDEXED, Kept, Kind, ModBloom, NAME, Name,
+        OWED_TASKS, PAGE_MAGIC, PagesError, READ_V7_FULL, READER_HEAD_V7, READERS, ROW_FIXED_V7,
+        ROWS, SECTIONS, SVec, Sealed, StoredTaskIds, TaskTable, VerifiedPage, bep7,
+        content_page_of, fixed, name, word,
     };
     use crate::pages::{content_key, put_name};
     use crate::test_support::Require;
@@ -2860,7 +2901,10 @@ mod field_tests {
             { bep7::encode_page_from_sources(1, 0, 0, None, sections).require("cell page") };
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("valid");
-        assert!(matches!(page.validate_for_merge(0, 1, None, Gen(1)), Err(PagesError::Total { field: "future generation", .. })));
+        assert!(matches!(
+            page.validate_for_merge(0, 1, None, Gen(1)),
+            Err(PagesError::Total { field: "future generation", .. })
+        ));
         page.validate_for_merge(0, 1, None, Gen(2)).require("current");
         let mut kept = Kept::new();
         let mut pairs = alloc::vec::Vec::with_capacity(0);
@@ -2887,7 +2931,10 @@ mod field_tests {
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("valid head");
         assert!(matches!(page.cause(name), Err(PagesError::Trailing { .. })));
-        assert!(matches!(page.validate_for_merge(0, 1, None, Gen(1)), Err(PagesError::Trailing { .. })));
+        assert!(matches!(
+            page.validate_for_merge(0, 1, None, Gen(1)),
+            Err(PagesError::Trailing { .. })
+        ));
     }
 
     #[test]
@@ -2921,7 +2968,9 @@ mod field_tests {
         assert_eq!(pairs.as_slice(), &[(id, names[0]), (id, names[1])]);
         assert_eq!(kept.answer.reader_blooms.get(&(id, names[1])), Some(&ModBloom(4)));
         let start = page.start(0);
-        for (at, byte) in [(start + IDX, 0), (start + 8, 3), (start + 9, 1), (start + READER_HEAD_V7 + IDX, 1)] {
+        for (at, byte) in
+            [(start + IDX, 0), (start + 8, 3), (start + 9, 1), (start + READER_HEAD_V7 + IDX, 1)]
+        {
             let mut bad = bytes.clone();
             bad[at] = byte;
             let sealed = Sealed::hashed(content_key(&bad), &bad).require("sealed");
@@ -2965,7 +3014,8 @@ mod field_tests {
         // An explicit empty plan still belongs to this file.
         bytes.truncate(at);
         bytes[at - IDX..at].copy_from_slice(&0u32.to_le_bytes());
-        bytes[HEAD_V7 + IDX..HEAD_V7 + 2 * IDX].copy_from_slice(&u32::try_from(at).require("small page").to_le_bytes());
+        bytes[HEAD_V7 + IDX..HEAD_V7 + 2 * IDX]
+            .copy_from_slice(&u32::try_from(at).require("small page").to_le_bytes());
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("empty plan");
         assert!(page.has_file_with_tasks(file, Some(&tasks)));
@@ -3109,7 +3159,8 @@ mod field_tests {
 
         // 1. Row truncated immediately after `flags` (before `definitions` / `observations`).
         let short_after_flags = build_single_row(ROW_FIXED_V7 - 8, false);
-        let sealed = Sealed::hashed(content_key(&short_after_flags), &short_after_flags).require("sealed");
+        let sealed =
+            Sealed::hashed(content_key(&short_after_flags), &short_after_flags).require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("head valid");
         assert!(matches!(page.try_row(wanted, None), Err(PagesError::Short { .. })));
 
@@ -3151,7 +3202,8 @@ mod field_tests {
         compact_missing_read.resize(compact_body + compact_size, 0);
         let obs_off = compact_body + ROW_FIXED_V7 - 4;
         compact_missing_read[obs_off..obs_off + 4].copy_from_slice(&1u32.to_le_bytes());
-        let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read).require("sealed");
+        let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read)
+            .require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("head valid");
         assert!(matches!(page.try_row(wanted, Some(&table)), Err(PagesError::Short { .. })));
 
@@ -3162,12 +3214,19 @@ mod field_tests {
         compact_missing_read[HEAD_V7 + IDX..HEAD_V7 + 2 * IDX].copy_from_slice(&len.to_le_bytes());
         for (byte, expected_short) in [(0x80, true), (0, false)] {
             compact_missing_read[compact_body + compact_size] = byte;
-            let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read).require("sealed");
+            let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read)
+                .require("sealed");
             let page = VerifiedPage::open(sealed, 0, 1).require("head valid");
             if expected_short {
-                assert!(matches!(page.try_row(wanted, Some(&table)), Err(PagesError::Short { .. })));
+                assert!(matches!(
+                    page.try_row(wanted, Some(&table)),
+                    Err(PagesError::Short { .. })
+                ));
             } else {
-                assert!(matches!(page.try_row(wanted, Some(&table)), Err(PagesError::Count { .. })));
+                assert!(matches!(
+                    page.try_row(wanted, Some(&table)),
+                    Err(PagesError::Count { .. })
+                ));
             }
         }
 
@@ -3178,10 +3237,12 @@ mod field_tests {
         compact_missing_read[compact_body + ROW_FIXED_V7] = 0;
         let len = u32::try_from(compact_missing_read.len()).require("small page");
         compact_missing_read[HEAD_V7 + IDX..HEAD_V7 + 2 * IDX].copy_from_slice(&len.to_le_bytes());
-        let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read).require("sealed");
+        let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read)
+            .require("sealed");
         assert!(matches!(VerifiedPage::open(sealed, 0, 1), Err(PagesError::Unsorted { .. })));
         compact_missing_read[compact_body + ROW_FIXED_V7 + DEFINE_V8_COMPACT] = 1;
-        let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read).require("sealed");
+        let sealed = Sealed::hashed(content_key(&compact_missing_read), &compact_missing_read)
+            .require("sealed");
         let page = VerifiedPage::open(sealed, 0, 1).require("unique definitions");
         let row = page.try_owned_row(wanted, Some(&table)).require("retry").require("row");
         assert_eq!(row.defines.len(), 2);

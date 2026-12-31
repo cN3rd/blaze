@@ -74,25 +74,23 @@ fn solve_std_library() -> Result<&'static Library<'static>, String> {
             .map_err(|e| format!("opening toolchain at {shelf}: {e}"))?,
     );
     let stand_in = [SourceFile { path: "src/main.rs", text: "fn main() {}\n" }];
-    let new = NewFront {
-        package: "canary",
-        edition: "2024",
-        shelf: None,
-        overflow: OverflowChecks::On,
-    };
+    let new =
+        NewFront { package: "canary", edition: "2024", shelf: None, overflow: OverflowChecks::On };
     let texts: &'static ProgramTexts = kept(
         ProgramTexts::new(&stand_in, "src/main.rs", new, tc, Panic::Unwind)
             .map_err(|e| format!("stand-in program texts: {e}"))?,
     );
     let user: &'static UserCrate<'static> = kept(texts.user());
-    let inputs: &'static Inputs<'static> = kept(
-        Inputs::new(user, tc).map_err(|e| format!("toolchain inputs: {e}"))?,
-    );
+    let inputs: &'static Inputs<'static> =
+        kept(Inputs::new(user, tc).map_err(|e| format!("toolchain inputs: {e}"))?);
     let crates = kept(inputs.crates());
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let library = Library::solve(inputs, crates)
-        .map_err(|e| format!("solving std library: {e}"))?;
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let bump: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let library =
+        Library::solve(inputs, crates).map_err(|e| format!("solving std library: {e}"))?;
     Ok(kept(library))
 }
 
@@ -103,16 +101,12 @@ fn run_over_std(
     overflow: OverflowChecks,
 ) -> StdOutcome {
     let files = [SourceFile { path: "src/main.rs", text: source }];
-    let new = NewFront {
-        package: "canary",
-        edition: "2024",
-        shelf: None,
-        overflow,
-    };
-    let texts = match ProgramTexts::new(&files, "src/main.rs", new, library.toolchain(), Panic::Unwind) {
-        Ok(t) => kept(t),
-        Err(e) => return StdOutcome::Err(format!("program texts: {e}")),
-    };
+    let new = NewFront { package: "canary", edition: "2024", shelf: None, overflow };
+    let texts =
+        match ProgramTexts::new(&files, "src/main.rs", new, library.toolchain(), Panic::Unwind) {
+            Ok(t) => kept(t),
+            Err(e) => return StdOutcome::Err(format!("program texts: {e}")),
+        };
     let user: &'static UserCrate<'static> = kept(texts.user());
     let inputs: &'static Inputs<'static> = kept(library.inputs_for(user));
     let crates = inputs.crates();
@@ -137,24 +131,30 @@ fn run_std(overflow: OverflowChecks, source: &'static str) -> StdOutcome {
     static SENDER: OnceLock<Mutex<mpsc::Sender<StdJob>>> = OnceLock::new();
     let tx = SENDER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<StdJob>();
-        must_ok(std::thread::Builder::new()
-            .name("canary-ladder-std".to_owned())
-            .stack_size(16 * 1024 * 1024)
-            .spawn(move || {
-                let library = solve_std_library();
-                while let Ok(job) = rx.recv() {
-                    let outcome = match &library {
-                        Ok(lib) => run_over_std(*lib, job.source, job.overflow),
-                        Err(err) => StdOutcome::Err(err.clone()),
-                    };
-                    drop(job.reply.send(outcome));
-                }
-            }), "spawn canary-ladder std worker thread");
+        must_ok(
+            std::thread::Builder::new()
+                .name("canary-ladder-std".to_owned())
+                .stack_size(16 * 1024 * 1024)
+                .spawn(move || {
+                    let library = solve_std_library();
+                    while let Ok(job) = rx.recv() {
+                        let outcome = match &library {
+                            Ok(lib) => run_over_std(*lib, job.source, job.overflow),
+                            Err(err) => StdOutcome::Err(err.clone()),
+                        };
+                        drop(job.reply.send(outcome));
+                    }
+                }),
+            "spawn canary-ladder std worker thread",
+        );
         Mutex::new(tx)
     });
     let (reply_tx, reply_rx) = mpsc::channel();
     let sender = must_ok(tx.lock(), "canary-ladder std worker mutex");
-    must_ok(sender.send(StdJob { source, overflow, reply: reply_tx }), "send job to canary-ladder std worker");
+    must_ok(
+        sender.send(StdJob { source, overflow, reply: reply_tx }),
+        "send job to canary-ladder std worker",
+    );
     drop(sender);
     must_ok(reply_rx.recv(), "receive verdict from canary-ladder std worker")
 }
@@ -175,12 +175,16 @@ fn assert_std_pass(rung: &str, source: &'static str) {
 }
 
 /// Compiles and executes a `#![no_core]` canary in-process with zero toolchain load (< 200ms).
-fn run_no_core(edition: &str, overflow: OverflowChecks, head: &str, body: &str) -> Result<u8, String> {
+fn run_no_core(
+    edition: &str,
+    overflow: OverflowChecks,
+    head: &str,
+    body: &str,
+) -> Result<u8, String> {
     let text = [head, body].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let new = NewFront { package: "canary", edition, shelf: None, overflow };
-    run(&files, "src/main.rs", None, new)
-        .map_err(|e| format!("{e}").replace('\n', " "))
+    run(&files, "src/main.rs", None, new).map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 // =============================================================================
@@ -1001,4 +1005,3 @@ pub extern "C" fn main() -> i32 {
     let got = run_no_core("2024", OverflowChecks::Off, HEAD, BODY);
     assert_eq!(got, Ok(42), "Rung 2 become TailCall canary failed: {got:?}");
 }
-

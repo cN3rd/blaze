@@ -34,7 +34,9 @@
 use core::cell::RefCell;
 
 use blaze_build::layout::{LayoutFacts, Missing};
-use blaze_build::{Adts, AsyncItems, BuildError, CoroutineFacts, CoroutineOf, Instance, StateShape};
+use blaze_build::{
+    Adts, AsyncItems, BuildError, CoroutineFacts, CoroutineOf, Instance, StateShape,
+};
 use blaze_typeck::{Checked, ItemKey, LangItem, List, Name, PNode, PTy, PTys, PortableTys};
 
 use crate::front_words::FnLang;
@@ -50,7 +52,10 @@ pub(crate) struct CoroutineTable {
 
 impl CoroutineTable {
     /// The table of every checked body of `program` (`checked[i]` is fn `i`'s record).
-    pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>]) -> CoroutineTable {
+    pub(crate) fn of<P: FrontEnd>(
+        program: &P,
+        checked: &[Option<Checked<'static>>],
+    ) -> CoroutineTable {
         let mut table = CoroutineTable::new();
         for (i, done) in checked.iter().enumerate() {
             let Some(done) = done else { continue };
@@ -68,7 +73,12 @@ impl CoroutineTable {
     /// ([`Self::of`] is one `add` per body; the run path adds each body as it checks, never
     /// rebuilding the table). Each row is placed by (owner, ordinal) with `partition_point` and
     /// an insert, so the table stays sorted for `get`. Returns the rows added.
-    pub(crate) fn add<P: FrontEnd>(&mut self, program: &P, i: usize, done: &Checked<'static>) -> usize {
+    pub(crate) fn add<P: FrontEnd>(
+        &mut self,
+        program: &P,
+        i: usize,
+        done: &Checked<'static>,
+    ) -> usize {
         let Some(function) = program.function(i) else { return 0 };
         let Some((body, _)) = function.body else { return 0 };
         let view = body.view(program.body_types(i));
@@ -113,20 +123,32 @@ impl StatesInner {
     fn find(&self, owner: ItemKey, ordinal: u32, args: &[PTy]) -> Option<StateShape> {
         self.made
             .iter()
-            .find(|m| m.0 == owner && m.1 == ordinal && self.args.as_slice().get(m.2..m.3) == Some(args))
+            .find(|m| {
+                m.0 == owner && m.1 == ordinal && self.args.as_slice().get(m.2..m.3) == Some(args)
+            })
             .map(|m| m.4)
     }
 
-    fn find_across(&self, owner: ItemKey, ordinal: u32, args: &[PTy], arg_tys: PTys<'_>, own_tys: PTys<'_>) -> Option<StateShape> {
+    fn find_across(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        arg_tys: PTys<'_>,
+        own_tys: PTys<'_>,
+    ) -> Option<StateShape> {
         self.made
             .iter()
             .find(|m| {
                 m.0 == owner
                     && m.1 == ordinal
-                    && self.args.as_slice().get(m.2..m.3)
-                        .is_some_and(|stored| {
-                            stored.len() == args.len() && args.iter().zip(stored.iter()).all(|(&a, &b)| pty_eq_across(arg_tys, a, own_tys, b))
-                        })
+                    && self.args.as_slice().get(m.2..m.3).is_some_and(|stored| {
+                        stored.len() == args.len()
+                            && args
+                                .iter()
+                                .zip(stored.iter())
+                                .all(|(&a, &b)| pty_eq_across(arg_tys, a, own_tys, b))
+                    })
             })
             .map(|m| m.4)
     }
@@ -152,18 +174,19 @@ pub(crate) fn pty_eq_across(ta: PTys<'_>, a: PTy, tb: PTys<'_>, b: PTy) -> bool 
             *sp += 1;
             true
         };
-        let push_lists = |stack: &mut [(PTy, PTy); 256], sp: &mut usize, lx: List, ly: List| -> bool {
-            let (Ok(sx), Ok(sy)) = (ta.list(lx), tb.list(ly)) else { return false };
-            if sx.len() != sy.len() {
-                return false;
-            }
-            for (&ex, &ey) in sx.iter().zip(sy.iter()) {
-                if !push_pair(stack, sp, ex, ey) {
+        let push_lists =
+            |stack: &mut [(PTy, PTy); 256], sp: &mut usize, lx: List, ly: List| -> bool {
+                let (Ok(sx), Ok(sy)) = (ta.list(lx), tb.list(ly)) else { return false };
+                if sx.len() != sy.len() {
                     return false;
                 }
-            }
-            true
-        };
+                for (&ex, &ey) in sx.iter().zip(sy.iter()) {
+                    if !push_pair(stack, sp, ex, ey) {
+                        return false;
+                    }
+                }
+                true
+            };
         match (nx, ny) {
             (PNode::Bool, PNode::Bool)
             | (PNode::Char, PNode::Char)
@@ -176,13 +199,18 @@ pub(crate) fn pty_eq_across(ta: PTys<'_>, a: PTy, tb: PTys<'_>, b: PTy) -> bool 
             (PNode::Float(i), PNode::Float(j)) if i == j => {}
             (PNode::Param(i), PNode::Param(j)) if i == j => {}
             (PNode::ConstParam(i), PNode::ConstParam(j)) if i == j => {}
-            (PNode::ExAuto(kx), PNode::ExAuto(ky)) | (PNode::Foreign(kx), PNode::Foreign(ky)) if kx == ky => {}
-            (PNode::ConstValue { ty: tx, bits: vx }, PNode::ConstValue { ty, bits: vy }) if vx == vy => {
+            (PNode::ExAuto(kx), PNode::ExAuto(ky)) | (PNode::Foreign(kx), PNode::Foreign(ky))
+                if kx == ky => {}
+            (PNode::ConstValue { ty: tx, bits: vx }, PNode::ConstValue { ty, bits: vy })
+                if vx == vy =>
+            {
                 if !push_pair(&mut stack, &mut sp, tx, ty) {
                     return false;
                 }
             }
-            (PNode::Ref(mx, ix), PNode::Ref(my, iy)) | (PNode::Ptr(mx, ix), PNode::Ptr(my, iy)) if mx == my => {
+            (PNode::Ref(mx, ix), PNode::Ref(my, iy)) | (PNode::Ptr(mx, ix), PNode::Ptr(my, iy))
+                if mx == my =>
+            {
                 if !push_pair(&mut stack, &mut sp, ix, iy) {
                     return false;
                 }
@@ -193,12 +221,16 @@ pub(crate) fn pty_eq_across(ta: PTys<'_>, a: PTy, tb: PTys<'_>, b: PTy) -> bool 
                 }
             }
             (PNode::Array(ix, lx), PNode::Array(iy, ly)) => {
-                if !push_pair(&mut stack, &mut sp, ix, iy) || !push_pair(&mut stack, &mut sp, lx, ly) {
+                if !push_pair(&mut stack, &mut sp, ix, iy)
+                    || !push_pair(&mut stack, &mut sp, lx, ly)
+                {
                     return false;
                 }
             }
             (PNode::Pat(bx, rx), PNode::Pat(by, ry)) => {
-                if !push_pair(&mut stack, &mut sp, bx, by) || !push_lists(&mut stack, &mut sp, rx, ry) {
+                if !push_pair(&mut stack, &mut sp, bx, by)
+                    || !push_lists(&mut stack, &mut sp, rx, ry)
+                {
                     return false;
                 }
             }
@@ -229,20 +261,29 @@ pub(crate) fn pty_eq_across(ta: PTys<'_>, a: PTy, tb: PTys<'_>, b: PTy) -> bool 
                     return false;
                 }
             }
-            (PNode::Closure { owner: ox, ordinal: rx, args: lx }, PNode::Closure { owner: oy, ordinal: ry, args: ly })
-            | (PNode::Coroutine { owner: ox, ordinal: rx, args: lx }, PNode::Coroutine { owner: oy, ordinal: ry, args: ly })
-                if ox == oy && rx == ry =>
-            {
+            (
+                PNode::Closure { owner: ox, ordinal: rx, args: lx },
+                PNode::Closure { owner: oy, ordinal: ry, args: ly },
+            )
+            | (
+                PNode::Coroutine { owner: ox, ordinal: rx, args: lx },
+                PNode::Coroutine { owner: oy, ordinal: ry, args: ly },
+            ) if ox == oy && rx == ry => {
                 if !push_lists(&mut stack, &mut sp, lx, ly) {
                     return false;
                 }
             }
             (PNode::Future(ex, ox, ix), PNode::Future(ey, oy, iy)) if ex == ey => {
-                if !push_pair(&mut stack, &mut sp, ox, oy) || !push_pair(&mut stack, &mut sp, ix, iy) {
+                if !push_pair(&mut stack, &mut sp, ox, oy)
+                    || !push_pair(&mut stack, &mut sp, ix, iy)
+                {
                     return false;
                 }
             }
-            (PNode::Alias { trait_: tx, name: nx, args: lx }, PNode::Alias { trait_: ty, name: ny, args: ly }) if tx == ty && nx == ny => {
+            (
+                PNode::Alias { trait_: tx, name: nx, args: lx },
+                PNode::Alias { trait_: ty, name: ny, args: ly },
+            ) if tx == ty && nx == ny => {
                 if !push_lists(&mut stack, &mut sp, lx, ly) {
                     return false;
                 }
@@ -251,19 +292,47 @@ pub(crate) fn pty_eq_across(ta: PTys<'_>, a: PTy, tb: PTys<'_>, b: PTy) -> bool 
                 PNode::ExProj { trait_: tx, name: nx, args: lx, term: mx },
                 PNode::ExProj { trait_: ty, name: ny, args: ly, term: my },
             ) if tx == ty && nx == ny => {
-                if !push_pair(&mut stack, &mut sp, mx, my) || !push_lists(&mut stack, &mut sp, lx, ly) {
+                if !push_pair(&mut stack, &mut sp, mx, my)
+                    || !push_lists(&mut stack, &mut sp, lx, ly)
+                {
                     return false;
                 }
             }
             (
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_)
-                | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-                | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..)
-                | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
-                | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_)
-                | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_),
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(_)
+                | PNode::Record(..)
+                | PNode::Union(_)
+                | PNode::Ref(..)
+                | PNode::OutRef(_)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(_)
+                | PNode::Pat(..)
+                | PNode::Adt(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::Dynamic(_)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Foreign(_),
                 _,
             ) => return false,
         }
@@ -287,14 +356,26 @@ impl States {
     /// The state of `owner`'s block `ordinal` at `args`. Every state a build reads was laid
     /// before it (run/lay_states.rs): one not laid is `Missing` naming the owner, which the run
     /// refuses by name (never a second build).
-    pub(crate) fn get(&self, owner: ItemKey, ordinal: u32, args: &[PTy]) -> Result<StateShape, Missing> {
+    pub(crate) fn get(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+    ) -> Result<StateShape, Missing> {
         self.inner.borrow().find(owner, ordinal, args).ok_or(Missing { item: owner })
     }
 
     /// The state of `owner`'s block `ordinal` at `args` (types of `arg_tys`), matched structurally
     /// against the states recorded over `own_tys` (the build's ground table). Used when constant
     /// evaluation lays out a coroutine in its own ground table (`front2/consts.rs`).
-    pub(crate) fn find_across(&self, owner: ItemKey, ordinal: u32, args: &[PTy], arg_tys: PTys<'_>, own_tys: PTys<'_>) -> Option<StateShape> {
+    pub(crate) fn find_across(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        arg_tys: PTys<'_>,
+        own_tys: PTys<'_>,
+    ) -> Option<StateShape> {
         self.inner.borrow().find_across(owner, ordinal, args, arg_tys, own_tys)
     }
 
@@ -321,7 +402,9 @@ impl States {
     pub(crate) fn forget(&self, owner: ItemKey, ordinal: u32, args: &[PTy]) {
         let mut s = self.inner.borrow_mut();
         let StatesInner { made, args: all } = &mut *s;
-        made.retain_mut(|m| !(m.0 == owner && m.1 == ordinal && all.as_slice().get(m.2..m.3) == Some(args)));
+        made.retain_mut(|m| {
+            !(m.0 == owner && m.1 == ordinal && all.as_slice().get(m.2..m.3) == Some(args))
+        });
     }
 }
 
@@ -336,12 +419,22 @@ pub(crate) struct Coroutines {
 
 impl Coroutines {
     pub(crate) fn of<P: FrontEnd>(program: &P, checked: &[Option<Checked<'static>>]) -> Coroutines {
-        Coroutines { table: CoroutineTable::of(program, checked), states: States::new(), items: async_items(program), poll: future_poll(program) }
+        Coroutines {
+            table: CoroutineTable::of(program, checked),
+            states: States::new(),
+            items: async_items(program),
+            poll: future_poll(program),
+        }
     }
 
     /// `LayoutFacts::coroutine_state`: `Ok(None)` for a block the table does not hold (its
     /// owner did not check: refused by name by the builder), `Missing` for one not built yet.
-    pub(crate) fn state(&self, owner: ItemKey, ordinal: u32, args: &[PTy]) -> Result<Option<StateShape>, Missing> {
+    pub(crate) fn state(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+    ) -> Result<Option<StateShape>, Missing> {
         if !self.table.has(owner, ordinal) {
             return Ok(None);
         }
@@ -351,7 +444,14 @@ impl Coroutines {
     /// Like [`Self::state`], matching `args` in `arg_tys` structurally against the states recorded
     /// over `own_tys` (the build's ground table). Returns `None` when the block or its laid state
     /// is absent.
-    pub(crate) fn state_across(&self, owner: ItemKey, ordinal: u32, args: &[PTy], arg_tys: PTys<'_>, own_tys: PTys<'_>) -> Option<StateShape> {
+    pub(crate) fn state_across(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+        args: &[PTy],
+        arg_tys: PTys<'_>,
+        own_tys: PTys<'_>,
+    ) -> Option<StateShape> {
         if !self.table.has(owner, ordinal) {
             return None;
         }
@@ -378,8 +478,20 @@ pub(crate) fn async_items<P: FrontEnd>(program: &P) -> Option<AsyncItems> {
     let resume = program.lang_named("coroutine_resume")?;
     let adt = program.adt(poll)?;
     // Core's task/poll.rs: `pub enum Poll<T> { Ready(T), Pending }`: by the variants' names.
-    let at = |name: &str| adt.variants.iter().position(|v| v.name == Name::of(name)).and_then(|i| u32::try_from(i).ok());
-    Some(AsyncItems { into_future, poll, ready: at("Ready")?, pending: at("Pending")?, pin, resume })
+    let at = |name: &str| {
+        adt.variants
+            .iter()
+            .position(|v| v.name == Name::of(name))
+            .and_then(|i| u32::try_from(i).ok())
+    };
+    Some(AsyncItems {
+        into_future,
+        poll,
+        ready: at("Ready")?,
+        pending: at("Pending")?,
+        pin,
+        resume,
+    })
 }
 
 /// `LayoutFacts::opaque_hidden`: the hidden type of `opaque` at `args` (the opaque's
@@ -416,7 +528,9 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
     // which are not mapped to them here.
     if super::tait::of_alias(index) {
         if !args.is_empty() {
-            return Err(refused("a generic type alias's `impl Trait` laid out (its defining fn's parameters are not mapped to the alias's yet)"));
+            return Err(refused(
+                "a generic type alias's `impl Trait` laid out (its defining fn's parameters are not mapped to the alias's yet)",
+            ));
         }
         let definer = program.alias_definer(owner).map_err(|miss| refused(miss.form()))?;
         return defined_hidden(program, checked, facts, opaque, definer, args, ground);
@@ -433,11 +547,18 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
     // same in any body's world (each sees every opaque: `Reveal::All`); the first such row is
     // the deterministic one.
     let bodied = |n: &usize| program.function(*n).is_some_and(|f| f.body.is_some());
-    let Some(world) = program.fn_index(owner).filter(bodied).or_else(|| (0..program.fn_count()).find(bodied)) else {
-        return Err(refused("an `impl Trait` type whose defining fn is not in the program, in a program with no body to select its impl in"));
+    let Some(world) =
+        program.fn_index(owner).filter(bodied).or_else(|| (0..program.fn_count()).find(bodied))
+    else {
+        return Err(refused(
+            "an `impl Trait` type whose defining fn is not in the program, in a program with no body to select its impl in",
+        ));
     };
-    let list = ground.intern_list(args).map_err(|_| BuildError::Malformed { what: "the ground table is full" })?;
-    let (callee, callee_args) = program.resolve(world, owner, list, ground).map_err(BuildError::Select)?;
+    let list = ground
+        .intern_list(args)
+        .map_err(|_| BuildError::Malformed { what: "the ground table is full" })?;
+    let (callee, callee_args) =
+        program.resolve(world, owner, list, ground).map_err(BuildError::Select)?;
     if callee != owner {
         return opaque_at_impl(program, checked, facts, opaque, owner, callee, callee_args, ground);
     }
@@ -446,7 +567,10 @@ pub(crate) fn opaque_hidden<P: FrontEnd>(
 
 /// The hidden type of `opaque` at `args` from the check record of `owner`, the fn that defines
 /// it (its own return opaque, or an alias's: [`opaque_hidden`]), grounded.
-#[expect(clippy::too_many_arguments, reason = "the reveal's question, its defining fn and the grounding's tables")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the reveal's question, its defining fn and the grounding's tables"
+)]
 fn defined_hidden<P: FrontEnd>(
     program: &P,
     checked: &[Option<Checked<'static>>],
@@ -478,7 +602,9 @@ fn defined_hidden<P: FrontEnd>(
         return Err(refused("an `impl Trait` type whose defining fn has no checked body"));
     }
     let Some(&(_, hidden)) = done.hidden.iter().find(|h| h.0 == opaque) else {
-        return Err(refused("an `impl Trait` type its defining body gave no hidden type (a body that never returns)"));
+        return Err(refused(
+            "an `impl Trait` type its defining body gave no hidden type (a body that never returns)",
+        ));
     };
     let from = done.types.view();
     match from.node(hidden) {
@@ -496,7 +622,10 @@ fn defined_hidden<P: FrontEnd>(
 /// ([`blaze_build::instance::rpitit_place`]), grounded there. An impl fn
 /// that writes `impl Trait` or `async fn` gives its own opaque, revealed from its own body's
 /// record by the same grounding; one that writes a type gives it.
-#[expect(clippy::too_many_arguments, reason = "the reveal's question, the selected impl fn and the grounding's tables")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the reveal's question, the selected impl fn and the grounding's tables"
+)]
 fn opaque_at_impl<P: FrontEnd>(
     program: &P,
     checked: &[Option<Checked<'static>>],
@@ -519,14 +648,24 @@ fn opaque_at_impl<P: FrontEnd>(
     };
     // The impl fn's own opaque is revealed from its record: one not checked yet is asked by
     // name, to be checked and the build asked again (never read as the trait's default).
-    if program.function(j).ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner: callee })?.body.is_some() && checked.get(j).and_then(Option::as_ref).is_none() {
+    if program
+        .function(j)
+        .ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner: callee })?
+        .body
+        .is_some()
+        && checked.get(j).and_then(Option::as_ref).is_none()
+    {
         return Err(BuildError::MissingRecord { item: callee });
     }
     let ts = program.sig(t).ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner })?;
     let is = program.sig(j).ok_or(BuildError::OpaqueOwnerUnchecked { opaque, owner: callee })?;
-    let value = blaze_build::instance::rpitit_place(ts.types, ts.output, is.types, is.output, opaque).map_err(refused)?;
+    let value =
+        blaze_build::instance::rpitit_place(ts.types, ts.output, is.types, is.output, opaque)
+            .map_err(refused)?;
     let mut at: Vec<PTy> = Vec::new();
-    at.extend_from_slice(ground.view().list(callee_args).map_err(|_| BuildError::Malformed { what: "a selected impl fn's arguments past the ground table" })?);
+    at.extend_from_slice(ground.view().list(callee_args).map_err(|_| BuildError::Malformed {
+        what: "a selected impl fn's arguments past the ground table",
+    })?);
     blaze_build::ground(is.types, value, &at, ground, facts)
 }
 
@@ -555,7 +694,11 @@ impl Part {
 
 /// `instance` as one of a coroutine's three functions: its one argument a coroutine and its
 /// item `Adts::future_poll`, `AsyncItems::resume` or `drop_in_place`. `None` for any other.
-pub(crate) fn part_of(adts: &dyn Adts, instance: Instance, ground: &PortableTys<'_>) -> Option<(CoroutineOf, Part)> {
+pub(crate) fn part_of(
+    adts: &dyn Adts,
+    instance: Instance,
+    ground: &PortableTys<'_>,
+) -> Option<(CoroutineOf, Part)> {
     let view = ground.view();
     let [first] = view.list(instance.args).ok()? else { return None };
     let of = blaze_build::coroutine_of(view, *first)?;
@@ -574,7 +717,12 @@ pub(crate) fn part_of(adts: &dyn Adts, instance: Instance, ground: &PortableTys<
 /// `called` as a coroutine's function: its owner's index, which tables it (the driver builds
 /// it from the owner's body); `None` for any other call, and for a coroutine whose owner is
 /// not in the program (the call is then refused as any callee not reached).
-pub(crate) fn owner_of<P: FrontEnd>(program: &P, adts: &dyn Adts, called: Instance, ground: &PortableTys<'_>) -> Option<usize> {
+pub(crate) fn owner_of<P: FrontEnd>(
+    program: &P,
+    adts: &dyn Adts,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Option<usize> {
     let (of, _) = part_of(adts, called, ground)?;
     program.fn_index(of.owner)
 }
@@ -583,7 +731,11 @@ pub(crate) fn owner_of<P: FrontEnd>(program: &P, adts: &dyn Adts, called: Instan
 /// fn's own, it is one of the coroutine's three functions ([`key_args`] keys it).
 pub(crate) fn self_is_coroutine(instance: Instance, ground: &PortableTys<'_>) -> bool {
     let view = ground.view();
-    view.list(instance.args).ok().and_then(|l| l.first().copied()).and_then(|t| blaze_build::coroutine_of(view, t)).is_some()
+    view.list(instance.args)
+        .ok()
+        .and_then(|l| l.first().copied())
+        .and_then(|t| blaze_build::coroutine_of(view, t))
+        .is_some()
 }
 
 /// The list one of a coroutine's three functions is keyed by: its owner's arguments first (so
@@ -591,15 +743,21 @@ pub(crate) fn self_is_coroutine(instance: Instance, ground: &PortableTys<'_>) ->
 /// it is), then the instance's own argument (the coroutine, which holds the ordinal). Never
 /// equal to the owner's own list (it is longer) nor to a closure method's (whose own
 /// arguments are a closure and a tuple).
-pub(crate) fn key_args(instance: Instance, ground: &mut PortableTys<'_>) -> Result<List, BuildError> {
-    let malformed = |_| BuildError::Malformed { what: "a coroutine instance's arguments past the ground table" };
+pub(crate) fn key_args(
+    instance: Instance,
+    ground: &mut PortableTys<'_>,
+) -> Result<List, BuildError> {
+    let malformed = |_| BuildError::Malformed {
+        what: "a coroutine instance's arguments past the ground table",
+    };
     let full = |_| BuildError::Malformed { what: "the ground table is full" };
     let mut own: Vec<PTy> = Vec::new();
     own.extend_from_slice(ground.view().list(instance.args).map_err(malformed)?);
-    let of = own
-        .first()
-        .and_then(|&t| blaze_build::coroutine_of(ground.view(), t))
-        .ok_or(BuildError::Malformed { what: "a coroutine function's instance whose argument is not a coroutine" })?;
+    let of = own.first().and_then(|&t| blaze_build::coroutine_of(ground.view(), t)).ok_or(
+        BuildError::Malformed {
+            what: "a coroutine function's instance whose argument is not a coroutine",
+        },
+    )?;
     let mut all: Vec<PTy> = Vec::new();
     all.extend_from_slice(ground.view().list(of.owner_args).map_err(malformed)?);
     all.push(ground.intern(PNode::FnDef(instance.item, List::EMPTY)).map_err(full)?);

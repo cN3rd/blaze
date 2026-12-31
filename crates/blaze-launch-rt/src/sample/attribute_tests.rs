@@ -13,7 +13,9 @@ use blaze_code::record::Symbol;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_tier::sample::SampleEntry;
 
-use super::attribute::{AttributeError, FirstCalls, Placed, Plant, Range, Summary, attribute_with, is_ret};
+use super::attribute::{
+    AttributeError, FirstCalls, Placed, Plant, Range, Summary, attribute_with, is_ret,
+};
 
 const NOP: u32 = 0xd503_201f;
 const RET: u32 = 0xd65f_03c0;
@@ -49,118 +51,150 @@ impl Default for Expected {
 
 fn attribute_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     {
-    let functions = tape.range(2..9, "functions");
-    let mut ranges = Vec::new();
-    for at in 0..functions {
-        let low = 0x10_0000 + at * 0x1000;
-        let len = 16 + 4 * tape.below(64, "length");
-        ranges.push(Range { low, high: low + len, symbol: symbol(at) });
-    }
-    let mut given = Vec::with_capacity(ranges.as_slice().len());
-    // Given in an order the tape chooses: `from_ranges` sorts.
-    let mut left = ranges.clone();
-    while !left.as_slice().is_empty() {
-        let pick = tape.index(left.as_slice().len(), "range order");
-        given.push(left.swap_remove(pick));
-    }
-    let placed = Placed::from_ranges(given.as_mut_slice()).map_err(|error| Broke::Harness(format!("{error}")))?;
-    let ranges = ranges.as_slice();
-    let mut entries = Vec::new();
-    let mut expected = Expected::default();
-    for _ in 0..tape.range(1..40, "entries") {
-        if tape.one_in(10, "outside placed code") {
-            entries.push(SampleEntry { pc: 0x8000, lr: 0, fp: 0, frame_ret: 0, word: 0, thread: 0 });
-            expected.summary.outside += 1;
-            continue;
+        let functions = tape.range(2..9, "functions");
+        let mut ranges = Vec::new();
+        for at in 0..functions {
+            let low = 0x10_0000 + at * 0x1000;
+            let len = 16 + 4 * tape.below(64, "length");
+            ranges.push(Range { low, high: low + len, symbol: symbol(at) });
         }
-        let leaf = ranges[tape.index(ranges.len(), "leaf")];
-        let mut caller = ranges[tape.index(ranges.len(), "caller")];
-        if caller.symbol == leaf.symbol {
-            // No recursion in the model: the planted bug's wrong edge would be the right one.
-            caller = ranges[(ranges.iter().position(|it| it.symbol == leaf.symbol).unwrap_or(0) + 1) % ranges.len()];
+        let mut given = Vec::with_capacity(ranges.as_slice().len());
+        // Given in an order the tape chooses: `from_ranges` sorts.
+        let mut left = ranges.clone();
+        while !left.as_slice().is_empty() {
+            let pick = tape.index(left.as_slice().len(), "range order");
+            given.push(left.swap_remove(pick));
         }
-        let into_caller = return_into(tape, &caller, "return into the caller");
-        // The caller's caller: placed code, outside placed code, or none read.
-        let grand = match tape.below(3, "grand caller") {
-            0 => return_into(tape, &ranges[tape.index(ranges.len(), "grand")], "return into the grand caller"),
-            1 => 0x9000,
-            _ => 0,
-        };
-        let words = (leaf.high - leaf.low) / 4;
-        let (pc, lr, frame_ret, word) = match tape.below(3, "where") {
-            // The prologue's first two words: x29 is still the caller's, its record the grand
-            // caller's return; the link register is the caller's return.
-            0 => (leaf.low + 4 * tape.below(2, "prologue word"), into_caller, grand, NOP),
-            // The body: the link register is the return of the leaf's own last call, into the
-            // leaf; the frame record holds the caller's return, or the frame check refused.
-            1 => {
-                let pc = leaf.low + 4 * tape.range(2..words, "body word");
-                let own = return_into(tape, &leaf, "the leaf's own last call");
-                let frame_ret = if tape.one_in(8, "frame check refused") { 0 } else { into_caller };
-                (pc, own, frame_ret, NOP)
+        let placed = Placed::from_ranges(given.as_mut_slice())
+            .map_err(|error| Broke::Harness(format!("{error}")))?;
+        let ranges = ranges.as_slice();
+        let mut entries = Vec::new();
+        let mut expected = Expected::default();
+        for _ in 0..tape.range(1..40, "entries") {
+            if tape.one_in(10, "outside placed code") {
+                entries.push(SampleEntry {
+                    pc: 0x8000,
+                    lr: 0,
+                    fp: 0,
+                    frame_ret: 0,
+                    word: 0,
+                    thread: 0,
+                });
+                expected.summary.outside += 1;
+                continue;
             }
-            // At a `ret`: the epilogue loaded the caller's x29; the link register is the return.
-            _ => (leaf.low + 4 * tape.range(2..words, "ret word"), into_caller, grand, RET),
-        };
-        entries.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 });
-        expected.summary.attributed += 1;
-        let rows = &mut expected.rows;
-        match rows.get_mut(&leaf.symbol) {
-            Some(count) => *count += 1,
-            None => { rows.insert(leaf.symbol, 1); }
-        }
-        let at_lr = pc - leaf.low < 8 || word == RET;
-        let ret = if at_lr { lr } else { frame_ret };
-        if ret == 0 {
-            expected.summary.no_caller += 1;
-        } else {
-            expected.summary.edges += 1;
-            let edges = &mut expected.edges;
-            let pair = (caller.symbol, leaf.symbol);
-            match edges.get_mut(&pair) {
+            let leaf = ranges[tape.index(ranges.len(), "leaf")];
+            let mut caller = ranges[tape.index(ranges.len(), "caller")];
+            if caller.symbol == leaf.symbol {
+                // No recursion in the model: the planted bug's wrong edge would be the right one.
+                caller =
+                    ranges[(ranges.iter().position(|it| it.symbol == leaf.symbol).unwrap_or(0)
+                        + 1)
+                        % ranges.len()];
+            }
+            let into_caller = return_into(tape, &caller, "return into the caller");
+            // The caller's caller: placed code, outside placed code, or none read.
+            let grand = match tape.below(3, "grand caller") {
+                0 => return_into(
+                    tape,
+                    &ranges[tape.index(ranges.len(), "grand")],
+                    "return into the grand caller",
+                ),
+                1 => 0x9000,
+                _ => 0,
+            };
+            let words = (leaf.high - leaf.low) / 4;
+            let (pc, lr, frame_ret, word) = match tape.below(3, "where") {
+                // The prologue's first two words: x29 is still the caller's, its record the grand
+                // caller's return; the link register is the caller's return.
+                0 => (leaf.low + 4 * tape.below(2, "prologue word"), into_caller, grand, NOP),
+                // The body: the link register is the return of the leaf's own last call, into the
+                // leaf; the frame record holds the caller's return, or the frame check refused.
+                1 => {
+                    let pc = leaf.low + 4 * tape.range(2..words, "body word");
+                    let own = return_into(tape, &leaf, "the leaf's own last call");
+                    let frame_ret =
+                        if tape.one_in(8, "frame check refused") { 0 } else { into_caller };
+                    (pc, own, frame_ret, NOP)
+                }
+                // At a `ret`: the epilogue loaded the caller's x29; the link register is the return.
+                _ => (leaf.low + 4 * tape.range(2..words, "ret word"), into_caller, grand, RET),
+            };
+            entries.push(SampleEntry { pc, lr, fp: 0x7000_0000, frame_ret, word, thread: 1 });
+            expected.summary.attributed += 1;
+            let rows = &mut expected.rows;
+            match rows.get_mut(&leaf.symbol) {
                 Some(count) => *count += 1,
-                None => { edges.insert(pair, 1); }
+                None => {
+                    rows.insert(leaf.symbol, 1);
+                }
+            }
+            let at_lr = pc - leaf.low < 8 || word == RET;
+            let ret = if at_lr { lr } else { frame_ret };
+            if ret == 0 {
+                expected.summary.no_caller += 1;
+            } else {
+                expected.summary.edges += 1;
+                let edges = &mut expected.edges;
+                let pair = (caller.symbol, leaf.symbol);
+                match edges.get_mut(&pair) {
+                    Some(count) => *count += 1,
+                    None => {
+                        edges.insert(pair, 1);
+                    }
+                }
             }
         }
-    }
-    let (profile, summary) =
-        attribute_with(entries.as_slice(), &placed, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
-    let mut rows = std::collections::BTreeMap::new();
-    for row in profile.rows.iter() {
-        rows.insert(row.symbol, row.samples);
-    }
-    if rows != expected.rows {
-        let wanted = &expected.rows;
-        let actual = rows.iter().find(|(symbol, samples)| wanted.get(*symbol) != Some(*samples));
-        let missing = wanted.iter().find(|(symbol, samples)| rows.get(*symbol) != Some(*samples));
-        return Err(Broke::Oracle(format!("rows differ: actual {actual:?}, expected {missing:?}")));
-    }
-    let mut edges = std::collections::BTreeMap::new();
-    for edge in profile.edges.iter() {
-        edges.insert((edge.caller, edge.callee), edge.samples);
-    }
-    if edges != expected.edges {
-        let wanted = &expected.edges;
-        let actual = edges.iter().find(|(pair, samples)| wanted.get(*pair) != Some(*samples));
-        let missing = wanted.iter().find(|(pair, samples)| edges.get(*pair) != Some(*samples));
-        return Err(Broke::Oracle(format!("a wrong caller: edges differ: actual {actual:?}, expected {missing:?}")));
-    }
-    if summary != expected.summary {
-        return Err(Broke::Oracle(format!("summary {summary:?}, expected {:?}", expected.summary)));
-    }
-    if !profile.rows.windows(2).all(|pair| pair[0].symbol < pair[1].symbol)
-        || !profile.edges.windows(2).all(|pair| (pair[0].caller, pair[0].callee) < (pair[1].caller, pair[1].callee))
-    {
-        return Err(Broke::Oracle(String::from("rows or edges not sorted and unique")));
-    }
-    // The same entries in another order give the same record.
-    entries.as_mut_slice().reverse();
-    let (again, _) =
-        attribute_with(entries.as_slice(), &placed, plant).map_err(|error| Broke::Harness(format!("{error}")))?;
-    if again.rows[..] != profile.rows[..] || again.edges[..] != profile.edges[..] {
-        return Err(Broke::Oracle(String::from("the entries' order changed the profile")));
-    }
-    Ok(())
+        let (profile, summary) = attribute_with(entries.as_slice(), &placed, plant)
+            .map_err(|error| Broke::Harness(format!("{error}")))?;
+        let mut rows = std::collections::BTreeMap::new();
+        for row in profile.rows.iter() {
+            rows.insert(row.symbol, row.samples);
+        }
+        if rows != expected.rows {
+            let wanted = &expected.rows;
+            let actual =
+                rows.iter().find(|(symbol, samples)| wanted.get(*symbol) != Some(*samples));
+            let missing =
+                wanted.iter().find(|(symbol, samples)| rows.get(*symbol) != Some(*samples));
+            return Err(Broke::Oracle(format!(
+                "rows differ: actual {actual:?}, expected {missing:?}"
+            )));
+        }
+        let mut edges = std::collections::BTreeMap::new();
+        for edge in profile.edges.iter() {
+            edges.insert((edge.caller, edge.callee), edge.samples);
+        }
+        if edges != expected.edges {
+            let wanted = &expected.edges;
+            let actual = edges.iter().find(|(pair, samples)| wanted.get(*pair) != Some(*samples));
+            let missing = wanted.iter().find(|(pair, samples)| edges.get(*pair) != Some(*samples));
+            return Err(Broke::Oracle(format!(
+                "a wrong caller: edges differ: actual {actual:?}, expected {missing:?}"
+            )));
+        }
+        if summary != expected.summary {
+            return Err(Broke::Oracle(format!(
+                "summary {summary:?}, expected {:?}",
+                expected.summary
+            )));
+        }
+        if !profile.rows.windows(2).all(|pair| pair[0].symbol < pair[1].symbol)
+            || !profile
+                .edges
+                .windows(2)
+                .all(|pair| (pair[0].caller, pair[0].callee) < (pair[1].caller, pair[1].callee))
+        {
+            return Err(Broke::Oracle(String::from("rows or edges not sorted and unique")));
+        }
+        // The same entries in another order give the same record.
+        entries.as_mut_slice().reverse();
+        let (again, _) = attribute_with(entries.as_slice(), &placed, plant)
+            .map_err(|error| Broke::Harness(format!("{error}")))?;
+        if again.rows[..] != profile.rows[..] || again.edges[..] != profile.edges[..] {
+            return Err(Broke::Oracle(String::from("the entries' order changed the profile")));
+        }
+        Ok(())
     }
 }
 
@@ -179,7 +213,10 @@ fn the_attribution_control_catches_lr_as_the_caller() {
         let config = Config::cases(1024);
         blaze_sim::check(config.clone(), |tape| attribute_case(tape, Plant::None));
         let verdict = blaze_sim::search(config, |tape| attribute_case(tape, Plant::LrAlways));
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failure) if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains("a wrong caller")), "unexpected verdict: {verdict:?}");
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failure) if failure.failure.origin == blaze_sim::Origin::Oracle && failure.failure.text.contains("a wrong caller")),
+            "unexpected verdict: {verdict:?}"
+        );
     };
 }
 
@@ -192,7 +229,10 @@ fn overlapping_ranges_are_refused() {
         Range { low: 0x1000, high: 0x2004, symbol: symbol(1) },
     ];
     let refused = Placed::from_ranges(&mut ranges).err();
-    assert_eq!(refused, Some(AttributeError::Overlap { first: symbol(1), second: symbol(2), at: 0x2000 }));
+    assert_eq!(
+        refused,
+        Some(AttributeError::Overlap { first: symbol(1), second: symbol(2), at: 0x2000 })
+    );
     let mut empty = [Range { low: 0x1000, high: 0x1000, symbol: symbol(3) }];
     assert!(matches!(Placed::from_ranges(&mut empty), Err(AttributeError::EmptyRange { .. })));
 }

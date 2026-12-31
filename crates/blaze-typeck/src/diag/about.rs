@@ -9,7 +9,10 @@
 //! written. The fields stay readable (front2 prints them) and a rule may add a `because` to the
 //! finding it just made (`d.because = Some(..)`), never take content away.
 
-use super::{At, Because, ConstCallOp, Diag, DiagCode, PendingDiag, PendingGoal, PendingUndecided, PendingWhy, Said, UndecidedVar, UnsafeOp, Why};
+use super::{
+    At, Because, ConstCallOp, Diag, DiagCode, PendingDiag, PendingGoal, PendingUndecided,
+    PendingWhy, Said, UndecidedVar, UnsafeOp, Why,
+};
 use crate::ids::{Name, Range};
 use crate::portable::PTy;
 use crate::ty::Ty;
@@ -39,7 +42,6 @@ pub(crate) enum About {
     Unsafe(UnsafeOp),
     /// A call refused inside a constant context ([`Because::ConstCall`], E0015 or unstable const fn).
     ConstCall(ConstCallOp),
-
 }
 
 impl About {
@@ -82,7 +84,6 @@ impl About {
     pub(crate) const fn path(last: Option<Name>) -> About {
         About::Path { last }
     }
-
 }
 
 impl PendingDiag {
@@ -95,12 +96,26 @@ impl PendingDiag {
             About::Name(name) => (None, None, Some(name), None),
             About::Path { last: Some(name) } => (None, None, Some(name), None),
             About::Path { last: None } => (None, None, None, Some(Because::NoSegment)),
-            About::Count { expected, got, found } => (None, found, None, Some(Because::Count { expected, got })),
-            About::Rule { rule, says } => (None, None, None, Some(Because::Reference { rule, says })),
+            About::Count { expected, got, found } => {
+                (None, found, None, Some(Because::Count { expected, got }))
+            }
+            About::Rule { rule, says } => {
+                (None, None, None, Some(Because::Reference { rule, says }))
+            }
             About::Unsafe(op) => (None, None, None, Some(Because::Unsafe(op))),
             About::ConstCall(op) => (None, None, None, Some(Because::ConstCall(op))),
         };
-        PendingDiag { code, at, expected, found, name, because, unmet: None, why: None, undecided: None }
+        PendingDiag {
+            code,
+            at,
+            expected,
+            found,
+            name,
+            because,
+            unmet: None,
+            why: None,
+            undecided: None,
+        }
     }
 
     /// This finding with the undecided variable it is about (an E0282: where the variable was
@@ -112,15 +127,47 @@ impl PendingDiag {
     /// A finding whose reason is `because` (a `where const` condition, a lang item the world
     /// lacks, a rule of dyn compatibility), with the bound's self type and the member named
     /// where there are such.
-    pub(crate) const fn because(code: DiagCode, at: At, because: Because, found: Option<Ty>, name: Option<Name>) -> PendingDiag {
-        PendingDiag { code, at, expected: None, found, name, because: Some(because), unmet: None, why: None, undecided: None }
+    pub(crate) const fn because(
+        code: DiagCode,
+        at: At,
+        because: Because,
+        found: Option<Ty>,
+        name: Option<Name>,
+    ) -> PendingDiag {
+        PendingDiag {
+            code,
+            at,
+            expected: None,
+            found,
+            name,
+            because: Some(because),
+            unmet: None,
+            why: None,
+            undecided: None,
+        }
     }
 
     /// A finding about the goal that failed or stayed undecided, entire, and the leaf
     /// where-clause under it where the checker names one; `found` is the goal's self type.
     /// Exported as [`Because::Unmet`].
-    pub(crate) const fn unmet(code: DiagCode, at: At, found: Option<Ty>, goal: PendingGoal, leaf: Option<PendingGoal>) -> PendingDiag {
-        PendingDiag { code, at, expected: None, found, name: None, because: None, unmet: Some((goal, leaf)), why: None, undecided: None }
+    pub(crate) const fn unmet(
+        code: DiagCode,
+        at: At,
+        found: Option<Ty>,
+        goal: PendingGoal,
+        leaf: Option<PendingGoal>,
+    ) -> PendingDiag {
+        PendingDiag {
+            code,
+            at,
+            expected: None,
+            found,
+            name: None,
+            because: None,
+            unmet: Some((goal, leaf)),
+            why: None,
+            undecided: None,
+        }
     }
 
     /// This finding about the name `name` (an E0599 whose reason is a candidate's unmet bound
@@ -130,8 +177,25 @@ impl PendingDiag {
     }
 
     /// [`PendingDiag::unmet`] with the solver's chain of why the goal has no solution.
-    pub(crate) const fn unmet_why(code: DiagCode, at: At, found: Option<Ty>, goal: PendingGoal, leaf: Option<PendingGoal>, why: PendingWhy) -> PendingDiag {
-        PendingDiag { code, at, expected: None, found, name: None, because: None, unmet: Some((goal, leaf)), why: Some(why), undecided: None }
+    pub(crate) const fn unmet_why(
+        code: DiagCode,
+        at: At,
+        found: Option<Ty>,
+        goal: PendingGoal,
+        leaf: Option<PendingGoal>,
+        why: PendingWhy,
+    ) -> PendingDiag {
+        PendingDiag {
+            code,
+            at,
+            expected: None,
+            found,
+            name: None,
+            because: None,
+            unmet: Some((goal, leaf)),
+            why: Some(why),
+            undecided: None,
+        }
     }
 
     /// The record's finding for this one, at writeback: `at` its range, `expected` and `found`
@@ -139,8 +203,27 @@ impl PendingDiag {
     /// its chain with the steps' rows in the record's `why` column. The content is this
     /// finding's, so the record's is never emptier than the walk's. `undecided` is the
     /// variable's, its goals exported ([`PendingDiag::undecided`]).
-    pub(crate) const fn export(self, at: Range, expected: Option<PTy>, found: Option<PTy>, because: Option<Because>, why: Option<Why>, undecided: Option<UndecidedVar>) -> Diag {
-        Diag { code: self.code, at, expected, found, name: self.name, because, node: super::node::Node::of(self.at), why, undecided, said: Said(()) }
+    pub(crate) const fn export(
+        self,
+        at: Range,
+        expected: Option<PTy>,
+        found: Option<PTy>,
+        because: Option<Because>,
+        why: Option<Why>,
+        undecided: Option<UndecidedVar>,
+    ) -> Diag {
+        Diag {
+            code: self.code,
+            at,
+            expected,
+            found,
+            name: self.name,
+            because,
+            node: super::node::Node::of(self.at),
+            why,
+            undecided,
+            said: Said(()),
+        }
     }
 }
 

@@ -85,7 +85,14 @@ fn world() -> World {
     let string_k = fx.strukt("String", 0, &[]);
     let string_ty = fx.adt(string_k, &[]);
     let r_string = fx.r(Mutbl::Not, string_ty);
-    fx.imp("impl Deref for String", 0, string_ty, Some((deref, &[])), &[("Target", str_)], Vec::new());
+    fx.imp(
+        "impl Deref for String",
+        0,
+        string_ty,
+        Some((deref, &[])),
+        &[("Target", str_)],
+        Vec::new(),
+    );
     fx.imp("impl AsRef<str> for &str", 0, r_str, Some((as_ref, &[str_])), &[], Vec::new());
     fx.imp("impl AsRef<str> for &String", 0, r_string, Some((as_ref, &[str_])), &[], Vec::new());
 
@@ -147,7 +154,10 @@ fn generic_slice_array_lub_in_both_orders() {
         let c = check_body(&w.fx, &b, w.owner, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "s_first={s_first}: {:?}", c.diags);
         let s_adj = adjusts(&w.fx, &c, e_s);
-        assert!(s_adj.ends_with("& -> &str"), "s_first={s_first}: expected deref coercion to &str, got `{s_adj}`");
+        assert!(
+            s_adj.ends_with("& -> &str"),
+            "s_first={s_first}: expected deref coercion to &str, got `{s_adj}`"
+        );
         assert_eq!(adjusts(&w.fx, &c, e_lit), "", "s_first={s_first}: literal needs no adjustment");
     }
 }
@@ -173,7 +183,11 @@ fn generic_take_if_and_labeled_block_lub() {
         let root = b.block(&[], Some(call));
         let c = check_body(&w.fx, &b, w.owner, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "if: {:?}", c.diags);
-        assert!(adjusts(&w.fx, &c, e_s).ends_with("& -> &str"), "if: `{}`", adjusts(&w.fx, &c, e_s));
+        assert!(
+            adjusts(&w.fx, &c, e_s).ends_with("& -> &str"),
+            "if: `{}`",
+            adjusts(&w.fx, &c, e_s)
+        );
     }
     // 2. `take(loop { if true { break s; } break "lit"; })`
     {
@@ -198,7 +212,11 @@ fn generic_take_if_and_labeled_block_lub() {
         let root = b.block(&[], Some(call));
         let c = check_body(&w.fx, &b, w.owner, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "loop: {:?}", c.diags);
-        assert!(adjusts(&w.fx, &c, e_s).ends_with("& -> &str"), "loop: `{}`", adjusts(&w.fx, &c, e_s));
+        assert!(
+            adjusts(&w.fx, &c, e_s).ends_with("& -> &str"),
+            "loop: `{}`",
+            adjusts(&w.fx, &c, e_s)
+        );
     }
 }
 
@@ -256,8 +274,16 @@ fn concrete_dyn_slice_array_still_unsizes() {
     let root = b.block(&[], Some(call));
     let c = check_body(&w.fx, &b, w.owner, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "dyn: {:?}", c.diags);
-    assert!(adjusts(&w.fx, &c, e_c1).contains("unsize -> &dyn"), "c1: `{}`", adjusts(&w.fx, &c, e_c1));
-    assert!(adjusts(&w.fx, &c, e_c2).contains("unsize -> &dyn"), "c2: `{}`", adjusts(&w.fx, &c, e_c2));
+    assert!(
+        adjusts(&w.fx, &c, e_c1).contains("unsize -> &dyn"),
+        "c1: `{}`",
+        adjusts(&w.fx, &c, e_c1)
+    );
+    assert!(
+        adjusts(&w.fx, &c, e_c2).contains("unsize -> &dyn"),
+        "c2: `{}`",
+        adjusts(&w.fx, &c, e_c2)
+    );
 }
 
 /// Negative 1: concrete `&[&String]` expectation still rejects `&[s, "lit"]` with E0308.
@@ -299,7 +325,10 @@ fn incompatible_elements_in_generic_slice_still_fail() {
     let root = b.block(&[], Some(call));
     let c = check_body(&w.fx, &b, w.owner, root, Plant::None, InferPlant::None);
     let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
-    assert!(codes.contains(&DiagCode::IncompatibleArms), "expected E0308 IncompatibleArms, got {codes:?}");
+    assert!(
+        codes.contains(&DiagCode::IncompatibleArms),
+        "expected E0308 IncompatibleArms, got {codes:?}"
+    );
 }
 
 /// Positive 5: a defining RPIT body whose only return paths diverge (`fn f() -> impl Sized { diverge() }`

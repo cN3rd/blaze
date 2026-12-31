@@ -15,9 +15,12 @@ fn write(root: &std::path::Path, rel: &str, bytes: &[u8], age_days: u64) {
     fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
     fs::write(&path, bytes).expect("write");
     if age_days > 0 {
-        fs::File::options().write(true).open(path).expect("file").set_modified(
-            SystemTime::now() - Duration::from_secs(age_days * 86_400)
-        ).expect("age file");
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("file")
+            .set_modified(SystemTime::now() - Duration::from_secs(age_days * 86_400))
+            .expect("age file");
     }
 }
 
@@ -39,7 +42,14 @@ fn gc_sweeps_elf_inode_records_on_expiry_and_lru_cap() {
     write(root.path(), &format!("{dir}/old-rec"), b"old", 15);
     write(root.path(), &format!("{dir}/fresh-rec"), b"fresh", 0);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos() as u64;
-    let swept = sweep_aux_for_budget_in_home(root.path(), now, u64::MAX, &FixedPids(&[]), false, AuxSweepPlant::None);
+    let swept = sweep_aux_for_budget_in_home(
+        root.path(),
+        now,
+        u64::MAX,
+        &FixedPids(&[]),
+        false,
+        AuxSweepPlant::None,
+    );
     assert!(swept.files >= 1, "{swept:?}");
     assert!(!root.path().join(dir).join("old-rec").exists());
     assert_eq!(fs::read(root.path().join(dir).join("fresh-rec")).expect("kept"), b"fresh");
@@ -59,7 +69,14 @@ fn gc_sweeps_sources_proc_macro_lru_legacy_dirs_and_scratch_tmp_protecting_live_
     write(root.path(), "proc-macro/compiled/old", b"old", 15);
     write(root.path(), "proc-macro/compiled/new", b"new", 0);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos() as u64;
-    let swept = sweep_aux_for_budget_in_home(root.path(), now, u64::MAX, &FixedPids(&[1001]), false, AuxSweepPlant::None);
+    let swept = sweep_aux_for_budget_in_home(
+        root.path(),
+        now,
+        u64::MAX,
+        &FixedPids(&[1001]),
+        false,
+        AuxSweepPlant::None,
+    );
     assert!(swept.files >= 2, "{swept:?}");
     for name in ["sources/old", "proc-macro/compiled/old"] {
         assert!(!root.path().join(name).exists(), "{name} kept");

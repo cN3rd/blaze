@@ -1,12 +1,13 @@
 use super::ITEM_RECOVERY_SET;
 use crate::SyntaxKind::{
     COLON, COMMA, CONST_ARG, ENUM, ENUM_KW, EOF, EQ, ERROR, IDENT, L_CURLY, L_PAREN, MUT_KW,
-    MUT_RESTRICTION, RECORD_FIELD, RECORD_FIELD_LIST, R_CURLY, R_PAREN, SEMICOLON, STRUCT,
+    MUT_RESTRICTION, R_CURLY, R_PAREN, RECORD_FIELD, RECORD_FIELD_LIST, SEMICOLON, STRUCT,
     STRUCT_KW, TUPLE_FIELD, TUPLE_FIELD_LIST, UNDERSCORE, UNION, UNION_KW, UNSAFE_KW, VARIANT,
     VARIANT_LIST, WHERE_KW,
 };
 use crate::grammar::{
-    Marker, Parser, Sink, TokenSet, VISIBILITY_FIRST, attributes::{self, OUTER_ATTR_FIRST},
+    Marker, Parser, Sink, TokenSet, VISIBILITY_FIRST,
+    attributes::{self, OUTER_ATTR_FIRST},
     delimited, error_block, expressions, generic_params, name, name_r, opt_visibility,
     opt_visibility_inner, types,
 };
@@ -230,7 +231,10 @@ fn tuple_field_list<S: Sink>(p: &mut Parser<'_, S>) {
                 m.complete(p, MUT_RESTRICTION);
             }
 
-            if !p.at_ts(types::TYPE_FIRST) && !types::at_record_type() && !types::at_literal_union_member(p) {
+            if !p.at_ts(types::TYPE_FIRST)
+                && !types::at_record_type()
+                && !types::at_literal_union_member(p)
+            {
                 p.error("expected a type");
                 if has_vis {
                     m.complete(p, ERROR);

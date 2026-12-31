@@ -108,14 +108,12 @@ const COLD_PRESERVE_ALL_BASE: RegSet = RegSet(0x1ff8_ffff | (0xffff_ffffu64 << 3
 
 /// Default scratch GPR allocation order matching `opt::regalloc`'s caller-saved GPR pool
 /// (`x9..x15`, `x8`, `x0..x7`).
-const DEFAULT_SCRATCH_GPR_ORDER: [u8; 16] =
-    [9, 10, 11, 12, 13, 14, 15, 8, 0, 1, 2, 3, 4, 5, 6, 7];
+const DEFAULT_SCRATCH_GPR_ORDER: [u8; 16] = [9, 10, 11, 12, 13, 14, 15, 8, 0, 1, 2, 3, 4, 5, 6, 7];
 
 /// Default scratch FP/NEON allocation order covering all 24 caller-saved AAPCS64 vector registers
 /// (`v16..v28`, `v0..v7`, `v29..v31`; `v8..v15` are callee-saved).
-const DEFAULT_SCRATCH_FP_ORDER: [u8; 24] = [
-    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 1, 2, 3, 4, 5, 6, 7, 29, 30, 31,
-];
+const DEFAULT_SCRATCH_FP_ORDER: [u8; 24] =
+    [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 0, 1, 2, 3, 4, 5, 6, 7, 29, 30, 31];
 
 /// Callee-preserved GPRs allocated top-down for global SCC / call-chain pointer pinning.
 /// Keep x23..=x27 for the SFI hostcall table, slice and fuel, and x28 for dynamic frames.
@@ -243,20 +241,14 @@ pub struct AbiFnInput<'a> {
 /// Computes the exact caller-visible [`CallClobbers`] mask for a callee governed by `plan`,
 /// given the registers `actual_touched` that the callee body actually writes.
 #[inline]
-pub fn plan_call_clobbers(
-    plan: &CustomCallPlan,
-    actual_touched: RegSet,
-) -> CallClobbers {
+pub fn plan_call_clobbers(plan: &CustomCallPlan, actual_touched: RegSet) -> CallClobbers {
     CallClobbers { clobbered: actual_touched.minus(plan.preserved_regs) }
 }
 
 /// Computes the minimal set of registers a callee's prologue/epilogue must save and restore to
 /// uphold `plan.preserved_regs` (specifically minimizing spill overhead in `ColdPreserveAll`).
 #[inline]
-pub fn cold_preserve_save_set(
-    plan: &CustomCallPlan,
-    actual_touched: RegSet,
-) -> RegSet {
+pub fn cold_preserve_save_set(plan: &CustomCallPlan, actual_touched: RegSet) -> RegSet {
     RegSet(actual_touched.0 & plan.preserved_regs.0)
 }
 
@@ -307,10 +299,7 @@ pub fn is_internal_fast_eligible(input: &AbiFnInput<'_>, gpr_args: u8, fp_args: 
 pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPlan {
     let n = fns.len();
     if n == 0 {
-        return ModuleAbiPlan {
-            plans: Vec::new(),
-            stats: ZeroAbiStats::default(),
-        };
+        return ModuleAbiPlan { plans: Vec::new(), stats: ZeroAbiStats::default() };
     }
 
     let max_fast_gpr = opts.max_fast_gpr_args.min(MAX_HW_FAST_GPR_ARGS);
@@ -322,10 +311,7 @@ pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPl
 
     // Phase 1: Classify baseline convention per function (Rule 1 ABI safety + Rule 2 ColdPreserveAll).
     for input in fns {
-        let conv = if input.is_exported
-            || input.address_taken
-            || requires_fixed_c_abi(input.view)
-        {
+        let conv = if input.is_exported || input.address_taken || requires_fixed_c_abi(input.view) {
             CallConvKind::CAbi
         } else if is_cold_candidate(input) {
             if opts.enable_cold_preserve_all && is_safe_for_cold_preserve_all(input.view) {
@@ -405,8 +391,13 @@ pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPl
     }
     let mut rev_adj = { Vec::from_iter(core::iter::repeat_n(0usize, total_edges)) };
     for caller in 0..n {
-        let start = adj_offsets.get(caller).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
-        let end = adj_offsets.get(caller + 1).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(start);
+        let start =
+            adj_offsets.get(caller).copied().and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
+        let end = adj_offsets
+            .get(caller + 1)
+            .copied()
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(start);
         for &callee_u32 in adj.get(start..end).unwrap_or(&[]) {
             let Ok(callee) = usize::try_from(callee_u32) else { continue };
             if let Some(pos) = rev_cursor.get_mut(callee) {
@@ -459,7 +450,9 @@ pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPl
             CallConvKind::CAbi => {}
             CallConvKind::InternalFast | CallConvKind::PinnedScc => {
                 stats.internal_fast_fns += 1;
-                if rev_offsets.get(idx + 1).copied().unwrap_or(0) > rev_offsets.get(idx).copied().unwrap_or(0) {
+                if rev_offsets.get(idx + 1).copied().unwrap_or(0)
+                    > rev_offsets.get(idx).copied().unwrap_or(0)
+                {
                     let (gpr_args, fp_args) = count_sig_arg_classes(input.view);
                     if is_internal_fast_eligible(input, gpr_args, fp_args) {
                         stats.wide_arg_fast_fns += 1;
@@ -471,9 +464,8 @@ pub fn plan_module_abi(fns: &[AbiFnInput<'_>], opts: ZeroAbiOpts) -> ModuleAbiPl
             }
         }
 
-        let (stack_saved, sret_saved) = {
-            assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret)
-        };
+        let (stack_saved, sret_saved) =
+            { assign_slots(input.view, plan, max_fast_gpr, max_fast_fp, max_fast_ret) };
         stats.stack_args_eliminated += stack_saved;
         stats.sret_eliminated += sret_saved;
 
@@ -529,16 +521,36 @@ pub fn is_safe_for_cold_preserve_all(view: View<'_>) -> bool {
     let nounwind = (view.head.attrs & FnAttrs::NOUNWIND) != 0;
     for inst in 0..view.len() {
         let op = view.op(inst);
-        if matches!(op, Op::Invoke | Op::InvokeIndirect | Op::Resume | Op::TailCall | Op::TailCallIndirect | Op::Asm | Op::AsmBr) {
+        if matches!(
+            op,
+            Op::Invoke
+                | Op::InvokeIndirect
+                | Op::Resume
+                | Op::TailCall
+                | Op::TailCallIndirect
+                | Op::Asm
+                | Op::AsmBr
+        ) {
             return false;
         }
         // Selection can introduce runtime calls even without a LIR call site.
         // Count conditional TLS misses and potentially outlined operations too.
         if !nounwind {
-            let may_call = matches!(op, Op::Call | Op::CallIndirect | Op::TlsAddr | Op::Frem
-                | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp | Op::TargetIntrinsic)
-                || (matches!(op, Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::FptoSi | Op::FptoUi)
-                    && view.tys.get(inst).is_none_or(|&ty| Ty(ty) == Ty::I128))
+            let may_call = matches!(
+                op,
+                Op::Call
+                    | Op::CallIndirect
+                    | Op::TlsAddr
+                    | Op::Frem
+                    | Op::Memcpy
+                    | Op::Memmove
+                    | Op::Memset
+                    | Op::Memcmp
+                    | Op::TargetIntrinsic
+            ) || (matches!(
+                op,
+                Op::Udiv | Op::Sdiv | Op::Urem | Op::Srem | Op::FptoSi | Op::FptoUi
+            ) && view.tys.get(inst).is_none_or(|&ty| Ty(ty) == Ty::I128))
                 || (matches!(op, Op::SitoFp | Op::UitoFp)
                     && view.ty(view.operands(inst).value()) == Ty::I128);
             if may_call {
@@ -700,11 +712,7 @@ const fn stack_arg_step(ty: Ty) -> u32 {
         Some(RegWidth::Bits128) => return standard.stack_slot(16),
         Some(RegWidth::Bits32 | RegWidth::Bits64) | None => {}
     }
-    if ty.bits(64) > 64 || (ty.is_vector() && ty.lane().0 == Ty::I1.0) {
-        16
-    } else {
-        8
-    }
+    if ty.bits(64) > 64 || (ty.is_vector() && ty.lane().0 == Ty::I1.0) { 16 } else { 8 }
 }
 
 /// Aligns `off` upward to a power-of-two `align` without overflowing.
@@ -720,7 +728,10 @@ const fn align_up(off: u32, align: u32) -> u32 {
 /// Allocate an entire argument or exhaust the bank. Standard AAPCS64
 /// aligns pairs to even registers, while Apple and InternalFast pack them.
 pub(super) fn take_arg_gpr(
-    next: &mut u8, cap: u8, ty: Ty, even_pair: bool,
+    next: &mut u8,
+    cap: u8,
+    ty: Ty,
+    even_pair: bool,
 ) -> Option<(u8, Option<u8>)> {
     if *next > cap || cap > MAX_HW_FAST_GPR_ARGS {
         return None;
@@ -745,7 +756,7 @@ fn assign_slots(
     plan: &mut CustomCallPlan,
     max_fast_gpr: u8,
     max_fast_fp: u8,
-    max_fast_ret: u8
+    max_fast_ret: u8,
 ) -> (usize, usize) {
     let conv = plan.conv;
     // Pinning emits unique entries sorted by parameter index.
@@ -756,18 +767,12 @@ fn assign_slots(
     // Cold calls use C argument locations and the selector's full return banks.
     let fast = matches!(conv, CallConvKind::InternalFast | CallConvKind::PinnedScc);
     let (gpr_cap, fp_cap, ret_gpr_cap, ret_fp_cap) = match conv {
-        CallConvKind::CAbi => (
-            C_ABI_MAX_GPR_ARGS,
-            C_ABI_MAX_FP_ARGS,
-            C_ABI_MAX_GPR_RETS,
-            C_ABI_MAX_FP_RETS,
-        ),
-        CallConvKind::ColdPreserveAll => (
-            C_ABI_MAX_GPR_ARGS,
-            C_ABI_MAX_FP_ARGS,
-            MAX_HW_FAST_RETS,
-            MAX_HW_FAST_RETS,
-        ),
+        CallConvKind::CAbi => {
+            (C_ABI_MAX_GPR_ARGS, C_ABI_MAX_FP_ARGS, C_ABI_MAX_GPR_RETS, C_ABI_MAX_FP_RETS)
+        }
+        CallConvKind::ColdPreserveAll => {
+            (C_ABI_MAX_GPR_ARGS, C_ABI_MAX_FP_ARGS, MAX_HW_FAST_RETS, MAX_HW_FAST_RETS)
+        }
         CallConvKind::InternalFast | CallConvKind::PinnedScc => {
             (max_fast_gpr, max_fast_fp, max_fast_ret, max_fast_ret)
         }
@@ -836,18 +841,16 @@ fn assign_slots(
     }
 
     // ColdPreserveAll uses the same argument locations as the C ABI.
-    let stack_saved = if !fast {
-        0
-    } else {
-        count_c_abi_stack_args(params).saturating_sub(custom_stack_args)
-    };
+    let stack_saved =
+        if !fast { 0 } else { count_c_abi_stack_args(params).saturating_sub(custom_stack_args) };
 
     // Assign return slots (expanding compound return types into their scalar/vector members).
     let return_slots = &mut plan.return_slots;
     return_slots.reserve_exact(rets.len().max(usize::from(promoted_sret_words.unwrap_or(0))));
     let mut sret_eliminated = 0usize;
 
-    if view.try_sig(blaze_lir::func::SigId(view.head.sig)).is_some_and(|sig| sig.is_blaze_result()) {
+    if view.try_sig(blaze_lir::func::SigId(view.head.sig)).is_some_and(|sig| sig.is_blaze_result())
+    {
         if rets.len() == 2 {
             return_slots.push(ArgSlot::Gpr(0));
         }
@@ -964,7 +967,7 @@ fn push_return_slot(
     total_ret_gprs: &mut u8,
     total_ret_fps: &mut u8,
     spilled: &mut bool,
-    out: &mut Vec<ArgSlot>
+    out: &mut Vec<ArgSlot>,
 ) {
     if is_fp_or_vec(ty) {
         *total_ret_fps = total_ret_fps.saturating_add(1);
@@ -1101,9 +1104,8 @@ fn compute_fp_avoidance_order(fns: &[AbiFnInput<'_>], callers: &[usize]) -> ([u8
         }
     }
 
-    let mut indices: [usize; 24] = [
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-    ];
+    let mut indices: [usize; 24] =
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];
     for i in 1..24 {
         let key = indices.get(i).copied().unwrap_or(0);
         let key_p = pressure.get(key).copied().unwrap_or(0);
@@ -1220,14 +1222,12 @@ struct CommonArgs {
 }
 
 impl CommonArgs {
-    fn merge(
-        group: &mut Option<Self>,
-        args: &[u32],
-        words: &mut Vec<Option<u32>>,
-    ) {
+    fn merge(group: &mut Option<Self>, args: &[u32], words: &mut Vec<Option<u32>>) {
         if let Some(range) = group {
             range.len = range.len.min(args.len());
-            let Some(prefix) = words.get_mut(range.start..).and_then(|tail| tail.get_mut(..range.len)) else {
+            let Some(prefix) =
+                words.get_mut(range.start..).and_then(|tail| tail.get_mut(..range.len))
+            else {
                 range.len = 0;
                 return;
             };
@@ -1273,7 +1273,9 @@ fn group_by_signature<'a>(
     groups: &mut Vec<(&'a [u32], Option<CommonArgs>)>,
     words: &mut Vec<Option<u32>>,
 ) {
-    sites.sort_unstable_by(|a, b| call_arg_types(view.tys, a.args).cmp(call_arg_types(view.tys, b.args)));
+    sites.sort_unstable_by(|a, b| {
+        call_arg_types(view.tys, a.args).cmp(call_arg_types(view.tys, b.args))
+    });
     for site in sites {
         let same = groups.last().is_some_and(|(args, _)| {
             call_arg_types(view.tys, args).eq(call_arg_types(view.tys, site.args))
@@ -1376,7 +1378,8 @@ fn compute_scc_pinned_params(
     fn_node_base.push(0usize);
 
     for (fn_idx, input) in fns.iter().enumerate() {
-        let eligible = plans.get(fn_idx).is_some_and(|plan| plan.conv == CallConvKind::InternalFast);
+        let eligible =
+            plans.get(fn_idx).is_some_and(|plan| plan.conv == CallConvKind::InternalFast);
         if eligible {
             let (params, _) = sig_slices(input.view, input.view.head.sig);
             for (p_idx, param) in params.iter().enumerate() {
@@ -1450,7 +1453,11 @@ fn compute_scc_pinned_params(
         for inst in 0..view.ops.len() {
             if let Some(site) = decode_direct_call(view, inst) {
                 direct &= usize::try_from(site.place).is_ok_and(|p| {
-                    if p < n { stamp.get(p).copied() == Some(caller + 1) } else { external.binary_search(&p).is_ok() }
+                    if p < n {
+                        stamp.get(p).copied() == Some(caller + 1)
+                    } else {
+                        external.binary_search(&p).is_ok()
+                    }
                 });
                 sites.push(site);
             }
@@ -1494,7 +1501,9 @@ fn compute_scc_pinned_params(
             let Some(callee_nodes) = node_range(callee) else { return 0 };
             for dst in callee_nodes {
                 let Some(node) = nodes.get(dst) else { return 0 };
-                let Some(src) = common.and_then(|g| g.source(&words, node.param_index, entry, params)) else {
+                let Some(src) =
+                    common.and_then(|g| g.source(&words, node.param_index, entry, params))
+                else {
                     let Some(flag) = flags.get_mut(dst) else { return 0 };
                     flag.clear(PinFlags::VALID);
                     continue;
@@ -1515,7 +1524,9 @@ fn compute_scc_pinned_params(
             // Each endpoint already identifies its function. Only valid edges need SCC membership.
             let Some(src) = nodes.get(src_node) else { return 0 };
             let Some(dst) = nodes.get(dst_node) else { return 0 };
-            let Some((from, to)) = fn_scc.get(src.fn_idx).zip(fn_scc.get(dst.fn_idx)) else { return 0 };
+            let Some((from, to)) = fn_scc.get(src.fn_idx).zip(fn_scc.get(dst.fn_idx)) else {
+                return 0;
+            };
             let same_scc = from == to;
             uf_union(parents, src_node, dst_node);
             if let Some(f) = flags.get_mut(src_node) {
@@ -1644,19 +1655,19 @@ fn compute_scc_pinned_params(
 
 #[cfg(test)]
 mod tests {
+    use alloc::vec::Vec;
     use blaze_lir::{
         Flags, Ty,
         builder::{Builder, Facts, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv, Ext, FnAttrs, Func, ParamKind, RefKind},
         lto::SccOrder,
     };
-    use alloc::{vec::Vec};
     use blaze_tier::{CallClobbers, Reg, RegSet};
 
     use super::{
         A64_SRET_REG, AbiFnInput, ArgSlot, C_ABI_PRESERVED, CallConvKind, INTERNAL_FAST_FP_ARGS,
-        INTERNAL_FAST_GPR_ARGS, INTERNAL_FAST_MAX_GPR_RETS, PinnedReg, ZeroAbiOpts,
-        assign_scc_ids, cold_preserve_save_set, count_sig_arg_classes, is_internal_fast_eligible,
+        INTERNAL_FAST_GPR_ARGS, INTERNAL_FAST_MAX_GPR_RETS, PinnedReg, ZeroAbiOpts, assign_scc_ids,
+        cold_preserve_save_set, count_sig_arg_classes, is_internal_fast_eligible,
         plan_call_clobbers, plan_module_abi,
     };
 
@@ -1819,7 +1830,8 @@ mod tests {
             let mut cold = Param::of(Ty::PTR);
             cold.facts.deref = 65536;
             let returns = [Param::of(Ty::I64), Param::of(Ty::I1)];
-            let sig = b.sig(Conv::BlazeResult, Variadic::No, &[cold], &returns[usize::from(void)..]);
+            let sig =
+                b.sig(Conv::BlazeResult, Variadic::No, &[cold], &returns[usize::from(void)..]);
             b.set_signature(sig);
             let entry = b.create_block(BlockKind::Normal);
             b.begin(entry);
@@ -1952,12 +1964,8 @@ mod tests {
             (&[0, 2][..], &[0, 1, 2][..], false),
             (&[1, 0][..], &[0, 1, 2][..], true),
         ] {
-            let order = {
-                SccOrder {
-                    nodes: <[_]>::to_vec(nodes),
-                    offsets: <[_]>::to_vec(offsets),
-                }
-            };
+            let order =
+                { SccOrder { nodes: <[_]>::to_vec(nodes), offsets: <[_]>::to_vec(offsets) } };
             let mut ids = [usize::MAX; 2];
             let complete = assign_scc_ids(&order, &mut ids);
             drop(order);
@@ -2054,11 +2062,7 @@ mod tests {
         let out = plan_module_abi(&inputs, ZeroAbiOpts::arm64_export());
         assert_eq!(out.stats.cold_preserve_all_fns, 2);
 
-        let touched_x9_x12 = RegSet::EMPTY
-            .with(Reg(9))
-            .with(Reg(10))
-            .with(Reg(11))
-            .with(Reg(12));
+        let touched_x9_x12 = RegSet::EMPTY.with(Reg(9)).with(Reg(10)).with(Reg(11)).with(Reg(12));
 
         let trap_plan = &out.plans[0];
         assert_eq!(trap_plan.conv, CallConvKind::ColdPreserveAll);
@@ -2086,11 +2090,7 @@ mod tests {
     fn interprocedural_register_avoidance_pushes_caller_live_x9_x12_to_end() {
         let caller = build_i64_fn(2, 1, FnAttrs::default());
         let callee = build_i64_fn(2, 1, FnAttrs::default());
-        let hot_gprs = RegSet::EMPTY
-            .with(Reg(9))
-            .with(Reg(10))
-            .with(Reg(11))
-            .with(Reg(12));
+        let hot_gprs = RegSet::EMPTY.with(Reg(9)).with(Reg(10)).with(Reg(11)).with(Reg(12));
         let hot_fps = RegSet::EMPTY.with(Reg(32 + 16)).with(Reg(32 + 17));
 
         let inputs = [
@@ -2246,7 +2246,10 @@ mod tests {
         let leaf = pointer_calls(&[]);
         let mut callers = { Vec::with_capacity(N / 2) };
         for target in (1..N).step_by(2) {
-            callers.push((pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]), [target]));
+            callers.push((
+                pointer_calls(&[(crate::must_ok(u32::try_from(target)), [1, 0])]),
+                [target],
+            ));
         }
         let mut inputs = { Vec::with_capacity(N) };
         for (caller, targets) in callers.iter() {

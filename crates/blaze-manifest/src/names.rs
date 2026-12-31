@@ -64,12 +64,14 @@ impl fmt::Display for NameError<'_> {
         let (ch, reason) = match self.fault {
             NameFault::Empty => return f.write_str("package name cannot be empty"),
             NameFault::Digit(ch) => (ch, "the name cannot start with a digit"),
-            NameFault::Start(ch) => {
-                (ch, "the first character must be a Unicode XID start character (most letters or `_`)")
-            }
-            NameFault::Continue(ch) => {
-                (ch, "characters must be Unicode XID characters (numbers, `-`, `_`, or most letters)")
-            }
+            NameFault::Start(ch) => (
+                ch,
+                "the first character must be a Unicode XID start character (most letters or `_`)",
+            ),
+            NameFault::Continue(ch) => (
+                ch,
+                "characters must be Unicode XID characters (numbers, `-`, `_`, or most letters)",
+            ),
         };
         write!(f, "invalid character `{ch}` in package name: `{}`, {reason}", self.name)
     }
@@ -102,8 +104,12 @@ mod tests {
         // The message cargo prints, word for word (as blaze-resolve's test held it).
         assert_eq!(
             package_name("1x").map_err(|error| error.to_string()),
-            Err("invalid character `1` in package name: `1x`, the name cannot start with a digit".to_string())
+            Err("invalid character `1` in package name: `1x`, the name cannot start with a digit"
+                .to_string())
         );
-        assert_eq!(package_name("").map_err(|error| error.to_string()), Err("package name cannot be empty".to_string()));
+        assert_eq!(
+            package_name("").map_err(|error| error.to_string()),
+            Err("package name cannot be empty".to_string())
+        );
     }
 }

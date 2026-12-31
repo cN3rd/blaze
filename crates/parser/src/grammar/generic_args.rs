@@ -3,9 +3,9 @@ use super::{
     generic_params, items, lifetime, name_ref_mod_path, paths, types,
 };
 use crate::SyntaxKind::{
-    ASSOC_TYPE_ARG, BANG, BYTE, BYTE_STRING, CHAR, COLON, COLON2, COMMA, CONST_ARG, C_STRING, EQ,
-    FALSE_KW, FLOAT_NUMBER, GENERIC_ARG_LIST, IDENT, INT_NUMBER, LIFETIME_ARG, LIFETIME_IDENT,
-    L_ANGLE, L_CURLY, MACRO_CALL, MACRO_TYPE, MINUS, NEQ, PATH, PATH_EXPR, PATH_SEGMENT, PATH_TYPE,
+    ASSOC_TYPE_ARG, BANG, BYTE, BYTE_STRING, C_STRING, CHAR, COLON, COLON2, COMMA, CONST_ARG, EQ,
+    FALSE_KW, FLOAT_NUMBER, GENERIC_ARG_LIST, IDENT, INT_NUMBER, L_ANGLE, L_CURLY, LIFETIME_ARG,
+    LIFETIME_IDENT, MACRO_CALL, MACRO_TYPE, MINUS, NEQ, PATH, PATH_EXPR, PATH_SEGMENT, PATH_TYPE,
     PLUS, PREFIX_EXPR, R_ANGLE, STRING, TRUE_KW, TYPE_ARG,
 };
 
@@ -97,7 +97,8 @@ fn generic_arg_here<S: Sink>(p: &mut Parser<'_, S>) -> bool {
         name_ref_mod_path(p);
         paths::opt_path_type_args(p);
         if p.eat(EQ) {
-            if types::TYPE_FIRST.contains(p.current()) || types::at_record_type_arg(p)
+            if types::TYPE_FIRST.contains(p.current())
+                || types::at_record_type_arg(p)
                 || types::at_literal_union_arg(p)
             {
                 // test assoc_type_eq

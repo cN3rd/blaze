@@ -8,16 +8,15 @@ use std::string::String;
 use std::vec::Vec;
 use std::{format, vec};
 
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use crate::resolve::ScopeStorage;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_sim::{Broke, Config, Origin, Tape, Verdict};
 use blaze_surface::{NameList, SurfaceError};
 
 use crate::{
-    CallShape, ChildModDecl, CrateRootBuilder, CrateRootHead, DeclaredItem, DeclsBuilder,
-    Def, DefKind, Dep, Edition, ExternCrateDecl, ExternTarget, MacroCallDecl,
-    MacroRulesDecl, ModuleInfo, Namespace, Path, PathKind, Rename,
-    Resolved, ScopeBuilder, ScopeError, ScopeFacts,
+    CallShape, ChildModDecl, CrateRootBuilder, CrateRootHead, DeclaredItem, DeclsBuilder, Def,
+    DefKind, Dep, Edition, ExternCrateDecl, ExternTarget, MacroCallDecl, MacroRulesDecl,
+    ModuleInfo, Namespace, Path, PathKind, Rename, Resolved, ScopeBuilder, ScopeError, ScopeFacts,
     UseDecl, UseForm, WrittenVis,
 };
 
@@ -29,37 +28,35 @@ mod attr_order;
 mod attr_path_from_expansion;
 mod attr_value;
 mod attrs;
-mod derive_where_shape;
-mod blocks;
 mod block_cfg;
+mod blocks;
+mod builtin_attrs_reach_cells;
 mod crate_cfg_off;
-mod macro_blocks;
-mod macro_gen_dollar_crate;
-#[cfg(test)] mod entry;
+mod derive_where_shape;
+#[cfg(test)]
+mod entry;
+#[cfg(feature = "records")]
+mod expansion_records;
+mod expansions;
+mod exports;
 mod extern_crate_shadow;
 mod failed_record;
 mod failures_kept;
+mod fixtures;
+mod global_allocator;
+mod helper_in_taker_output;
+#[cfg(feature = "records")]
+mod impl_roots;
 mod implicit_main;
 mod include_data;
 mod include_hygiene;
 mod include_macros;
 mod include_nested_mods;
 mod include_roots;
-mod expansions;
-#[cfg(feature = "records")]
-mod expansion_records;
-mod exports;
-mod fixtures;
-mod global_allocator;
-mod proc_macro_harness;
-mod helper_in_taker_output;
-mod nested_input_tokens;
 mod items;
 mod items_attr_text;
 #[cfg(feature = "records")]
-mod items_record;
-#[cfg(feature = "records")]
-mod items_record_once;
+mod items_buckets;
 #[cfg(feature = "records")]
 mod items_grain;
 #[cfg(feature = "records")]
@@ -67,59 +64,61 @@ mod items_head_free;
 #[cfg(feature = "records")]
 mod items_owners;
 #[cfg(feature = "records")]
-mod items_buckets;
+mod items_record;
+#[cfg(feature = "records")]
+mod items_record_once;
 mod kept_item_marks;
 mod kept_item_origins;
 mod kept_item_shared_places;
-#[cfg(feature = "records")]
-mod impl_roots;
+mod macro_blocks;
+mod macro_gen_dollar_crate;
 mod more;
-mod builtin_attrs_reach_cells;
+mod name_rules;
 mod names_attr_3;
 mod names_attr_4;
-mod names_record;
-mod no_spelled_dollar_crate;
-mod names_inplace;
 #[cfg(feature = "records")]
 mod names_cells;
 #[cfg(feature = "records")]
 mod names_cells_keys;
-#[cfg(feature = "records")]
-mod names_scratch;
-mod names_macro_use;
 mod names_groups;
 mod names_groups_edit;
 mod names_groups_lazy;
 mod names_groups_lazy_deps;
 mod names_groups_lazy_textual;
-mod name_rules;
+mod names_inplace;
+mod names_macro_use;
+mod names_record;
+#[cfg(feature = "records")]
+mod names_scratch;
+mod nested_input_tokens;
+mod no_spelled_dollar_crate;
 mod oracle;
+mod proc_macro_harness;
 
 /// The reference solver's seam a solver core is compared through (oracle.rs).
 pub(crate) use oracle::{B, Imp, reference_imports, reference_world};
+mod module_links;
 mod per_crate;
 mod pkg_meta_env;
 mod prelude_records;
-mod public_api;
-mod recursion_limit;
-mod super_in_block;
-mod written_module;
 mod proc_left_package;
 mod procs;
+mod public_api;
 mod records;
-mod module_links;
+mod recursion_limit;
 mod refused;
 mod refused_rows;
 mod rendered_int_dot;
 mod rules;
 mod scope_record;
 mod statement_origins;
+mod super_in_block;
 mod tests_record;
 mod waits_on;
+mod written_module;
 
 /// Convert test counters for reporting without losing the upper half of a large count.
 pub(crate) fn count_f64(count: u64) -> f64 {
-
     let high = (count >> 32) as u32;
     f64::from(high) * 4_294_967_296.0 + f64::from(count as u32)
 }
@@ -131,22 +130,34 @@ pub(crate) fn retained<'a>() -> &'a ScopeStorage<'a> {
     std::boxed::Box::leak(std::boxed::Box::new(ScopeStorage::default()))
 }
 
-fn assert_control<P: Copy>(config: Config, normal: P, plant: P, expected: &str, case: fn(&Tape, P) -> Result<(), Broke>) {
+fn assert_control<P: Copy>(
+    config: Config,
+    normal: P,
+    plant: P,
+    expected: &str,
+    case: fn(&Tape, P) -> Result<(), Broke>,
+) {
     blaze_sim::check(config.clone(), |tape| case(tape, normal));
     let verdict = blaze_sim::search(config, |tape| case(tape, plant));
-    assert!(matches!(&verdict, Verdict::Failed(failure)
+    assert!(
+        matches!(&verdict, Verdict::Failed(failure)
         if failure.failure.origin == Origin::Oracle && failure.failure.text.contains(expected)),
-        "unexpected verdict: {verdict:?}");
+        "unexpected verdict: {verdict:?}"
+    );
 }
 
 /// Collect the marked roots in the fixture's rendered expansions.
 fn expansion_roots(krate: &crate::resolve::CrateNames<'_>) -> Vec<CrateItemKey> {
-    krate.expansions.values()
+    krate
+        .expansions
+        .values()
         .filter_map(|e| e.made)
         .filter_map(|made| match made.column {
             Ok(col) => Some(col),
             Err(crate::crate_roots::RootsLost::NoOrigins {
-                error: crate::expansion_origins::OriginsError::Rewritten { .. } | crate::expansion_origins::OriginsError::Unplaced { .. },
+                error:
+                    crate::expansion_origins::OriginsError::Rewritten { .. }
+                    | crate::expansion_origins::OriginsError::Unplaced { .. },
             }) => None,
             Err(error) => panic!("expansion origins: {error}"),
         })
@@ -274,7 +285,10 @@ impl World {
     pub(crate) fn root(&mut self, k: u8, edition: Edition) -> ItemKey {
         let root = self.key(k);
         let krate = crate_key(k);
-        self.modules.insert(root, ModuleInfo { krate, parent: None, name: None, no_implicit_prelude: false });
+        self.modules.insert(
+            root,
+            ModuleInfo { krate, parent: None, name: None, no_implicit_prelude: false },
+        );
         self.decls.insert(root, DeclsBuilder::new());
         let head = CrateRootHead {
             krate,
@@ -290,7 +304,9 @@ impl World {
         let mut cr = CrateRootBuilder::new(head);
         // Built-in attributes only: `derive` and `test` are the prelude's attribute macros
         // (blaze_surface::builtin_attrs), never in the built-in attribute scope.
-        {  cr.builtin_attrs.extend_from_slice(&["inline"]); }
+        {
+            cr.builtin_attrs.extend_from_slice(&["inline"]);
+        }
         self.roots.insert(krate, cr);
         root
     }
@@ -305,7 +321,7 @@ impl World {
     pub(crate) fn dep(&mut self, root: ItemKey, name: N, dep_root: ItemKey) {
         let krate = self.modules[&dep_root].krate;
         let cr = self.cr(root);
-        { 
+        {
             cr.extern_prelude.push((name, dep_root));
             cr.deps.push(Dep { name, krate, root: dep_root });
         }
@@ -333,16 +349,35 @@ impl World {
         let parent = self.module_of(at);
         let krate = self.modules[&parent].krate;
         let module = self.key(World::krate_byte(at));
-        self.modules.insert(module, ModuleInfo { krate, parent: Some(parent), name: Some(name), no_implicit_prelude });
+        self.modules.insert(
+            module,
+            ModuleInfo { krate, parent: Some(parent), name: Some(name), no_implicit_prelude },
+        );
         self.decls.insert(module, DeclsBuilder::new());
         let pos = self.next_pos(at);
-        {  self.d(at).mods.push(ChildModDecl { name, module, vis: vis.decl(), macro_use, pos }); }
+        {
+            self.d(at).mods.push(ChildModDecl { name, module, vis: vis.decl(), macro_use, pos });
+        }
         module
     }
 
-    pub(crate) fn item(&mut self, at: ItemKey, name: N, ns: Namespace, kind: DefKind, vis: V) -> ItemKey {
+    pub(crate) fn item(
+        &mut self,
+        at: ItemKey,
+        name: N,
+        ns: Namespace,
+        kind: DefKind,
+        vis: V,
+    ) -> ItemKey {
         let key = self.key(World::krate_byte(at));
-        {  self.d(at).items.push(DeclaredItem { name, ns, def: Def { key, kind }, vis: vis.decl() }); }
+        {
+            self.d(at).items.push(DeclaredItem {
+                name,
+                ns,
+                def: Def { key, kind },
+                vis: vis.decl(),
+            });
+        }
         key
     }
 
@@ -362,30 +397,76 @@ impl World {
     /// `use p::*;`: `p` is the source module's path, without the `*` (a `UseDecl`'s path, as
     /// the lowering writes it); a `*` segment would be looked up as a name and find nothing.
     pub(crate) fn glob(&mut self, at: ItemKey, p: &'static str, vis: V) {
-        assert!(!p.split("::").any(|s| s == "*"), "the glob path `{p}` spells its `*`: name the source module alone");
+        assert!(
+            !p.split("::").any(|s| s == "*"),
+            "the glob path `{p}` spells its `*`: name the source module alone"
+        );
         self.use_leaf(at, p, UseForm::Glob, vis);
     }
 
     fn use_leaf(&mut self, at: ItemKey, p: &'static str, leaf: UseForm<N>, vis: V) {
         let pos = self.next_pos(at);
-        {  self.d(at).uses.push(UseDecl { path: path(p), leaf, vis: vis.decl(), pos }); }
+        {
+            self.d(at).uses.push(UseDecl { path: path(p), leaf, vis: vis.decl(), pos });
+        }
     }
 
-    pub(crate) fn extern_crate(&mut self, at: ItemKey, target: ExternTarget<N>, rename: Rename<N>, vis: V) {
+    pub(crate) fn extern_crate(
+        &mut self,
+        at: ItemKey,
+        target: ExternTarget<N>,
+        rename: Rename<N>,
+        vis: V,
+    ) {
         let pos = self.next_pos(at);
-        {  self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::None, pos }); }
+        {
+            self.d(at).extern_crates.push(ExternCrateDecl {
+                target,
+                rename,
+                vis: vis.decl(),
+                macro_use: crate::MacroUse::None,
+                pos,
+            });
+        }
     }
 
-    pub(crate) fn extern_crate_macro_use(&mut self, at: ItemKey, target: ExternTarget<N>, rename: Rename<N>, vis: V) {
+    pub(crate) fn extern_crate_macro_use(
+        &mut self,
+        at: ItemKey,
+        target: ExternTarget<N>,
+        rename: Rename<N>,
+        vis: V,
+    ) {
         let pos = self.next_pos(at);
-        {  self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::All, pos }); }
+        {
+            self.d(at).extern_crates.push(ExternCrateDecl {
+                target,
+                rename,
+                vis: vis.decl(),
+                macro_use: crate::MacroUse::All,
+                pos,
+            });
+        }
     }
 
-    pub(crate) fn extern_crate_macro_use_only(&mut self, at: ItemKey, target: ExternTarget<N>, rename: Rename<N>, vis: V, names: &[N]) {
+    pub(crate) fn extern_crate_macro_use_only(
+        &mut self,
+        at: ItemKey,
+        target: ExternTarget<N>,
+        rename: Rename<N>,
+        vis: V,
+        names: &[N],
+    ) {
         let pos = self.next_pos(at);
-        { 
+        {
             let list = NameList::from_iter(names.iter().copied());
-            self.d(at).extern_crates.push(ExternCrateDecl { target, rename, vis: vis.decl(), macro_use: crate::MacroUse::Only(list), pos });
+            self.d(at).extern_crates.push(ExternCrateDecl {
+                target,
+                rename,
+                vis: vis.decl(),
+                macro_use: crate::MacroUse::Only(list),
+                pos,
+            });
         }
     }
 
@@ -398,13 +479,26 @@ impl World {
     pub(crate) fn rules_with(&mut self, at: ItemKey, name: N, export: bool) -> ItemKey {
         let def = self.key(World::krate_byte(at));
         let pos = self.next_pos(at);
-        {  self.d(at).macro_rules.push(MacroRulesDecl { name, def, pos, export, shapes: crate::MacroShapes::FN_LIKE }); }
+        {
+            self.d(at).macro_rules.push(MacroRulesDecl {
+                name,
+                def,
+                pos,
+                export,
+                shapes: crate::MacroShapes::FN_LIKE,
+            });
+        }
         def
     }
 
     /// `use p as _;`.
     pub(crate) fn use_anon(&mut self, at: ItemKey, p: &'static str) {
-        self.use_leaf(at, p, UseForm::Named { rename: Rename::Underscore, types_only: false }, V::Priv);
+        self.use_leaf(
+            at,
+            p,
+            UseForm::Named { rename: Rename::Underscore, types_only: false },
+            V::Priv,
+        );
     }
 
     /// A macro call; its expansion is empty until the test writes into it (at its key).
@@ -414,16 +508,37 @@ impl World {
 
     /// A derive macro `name` with `helpers`, at the root of crate `root`.
     pub(crate) fn derive_macro(&mut self, root: ItemKey, name: N, helpers: &[N]) -> ItemKey {
-        let def = self.item(root, name, Namespace::Macros, DefKind::Macro(crate::MacroShapes::DERIVE), V::Pub);
+        let def = self.item(
+            root,
+            name,
+            Namespace::Macros,
+            DefKind::Macro(crate::MacroShapes::DERIVE),
+            V::Pub,
+        );
         self.helpers.insert(def, helpers.to_vec());
         def
     }
 
     /// An attribute or a derive on item `item` of its fragment.
-    pub(crate) fn call_on(&mut self, at: ItemKey, p: &'static str, kind: CallShape, item: Option<u32>) -> ItemKey {
+    pub(crate) fn call_on(
+        &mut self,
+        at: ItemKey,
+        p: &'static str,
+        kind: CallShape,
+        item: Option<u32>,
+    ) -> ItemKey {
         let call = self.key(World::krate_byte(at));
         let pos = self.next_pos(at);
-        {  self.d(at).calls.push(MacroCallDecl { call, path: path(p), kind, pos, item, role: blaze_surface::CallRole::Call }); }
+        {
+            self.d(at).calls.push(MacroCallDecl {
+                call,
+                path: path(p),
+                kind,
+                pos,
+                item,
+                role: blaze_surface::CallRole::Call,
+            });
+        }
         let module = self.module_of(at);
         self.owner.insert(call, module);
         self.decls.insert(call, DeclsBuilder::new());
@@ -434,16 +549,30 @@ impl World {
 impl ScopeFacts for World {
     type Name = N;
 
-    fn module_with_origin(&self, module: ItemKey) -> Result<(ModuleInfo<N>, crate::blocks::ModuleOrigin), SurfaceError> {
-        let origin = if self.blocks.contains(&module) { crate::blocks::ModuleOrigin::AnonBlock } else { crate::blocks::ModuleOrigin::Named };
+    fn module_with_origin(
+        &self,
+        module: ItemKey,
+    ) -> Result<(ModuleInfo<N>, crate::blocks::ModuleOrigin), SurfaceError> {
+        let origin = if self.blocks.contains(&module) {
+            crate::blocks::ModuleOrigin::AnonBlock
+        } else {
+            crate::blocks::ModuleOrigin::Named
+        };
         Ok((ScopeFacts::module(self, module)?, origin))
     }
 
     fn module(&self, module: ItemKey) -> Result<ModuleInfo<N>, SurfaceError> {
-        self.modules.get(&module).copied().ok_or(SurfaceError::NoRecord { fact: "ModuleDecls", item: module })
+        self.modules
+            .get(&module)
+            .copied()
+            .ok_or(SurfaceError::NoRecord { fact: "ModuleDecls", item: module })
     }
 
-    fn with_decls<R>(&self, module: ItemKey, f: impl FnOnce(&DeclsBuilder<N>) -> R) -> Result<R, SurfaceError> {
+    fn with_decls<R>(
+        &self,
+        module: ItemKey,
+        f: impl FnOnce(&DeclsBuilder<N>) -> R,
+    ) -> Result<R, SurfaceError> {
         let missing = SurfaceError::NoRecord { fact: "ModuleDecls", item: module };
         if self.owner.contains_key(&module) {
             return Err(missing);
@@ -451,11 +580,22 @@ impl ScopeFacts for World {
         self.decls.get(&module).map(|d| f(&d)).ok_or(missing)
     }
 
-    fn with_crate_root<R>(&self, krate: CrateItemKey, f: impl FnOnce(&CrateRootBuilder<N>) -> R) -> Result<R, SurfaceError> {
-        self.roots.get(&krate).map(|root| f(&root)).ok_or(SurfaceError::NoCrateRecord { fact: "CrateRoot", krate })
+    fn with_crate_root<R>(
+        &self,
+        krate: CrateItemKey,
+        f: impl FnOnce(&CrateRootBuilder<N>) -> R,
+    ) -> Result<R, SurfaceError> {
+        self.roots
+            .get(&krate)
+            .map(|root| f(&root))
+            .ok_or(SurfaceError::NoCrateRecord { fact: "CrateRoot", krate })
     }
 
-    fn with_expansion<R>(&self, call: ItemKey, f: impl FnOnce(Option<&DeclsBuilder<N>>) -> R) -> Result<R, SurfaceError> {
+    fn with_expansion<R>(
+        &self,
+        call: ItemKey,
+        f: impl FnOnce(Option<&DeclsBuilder<N>>) -> R,
+    ) -> Result<R, SurfaceError> {
         if !self.expanded.borrow().contains(&call) {
             return Ok(f(None));
         }
@@ -470,24 +610,6 @@ impl ScopeFacts for World {
         Ok(())
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /// Every module of a world, finished.
 pub(crate) struct Solved {
@@ -515,23 +637,34 @@ impl Solved {
             fn node(&mut self, source: Def) -> Result<crate::Node<'s>, ItemKey> {
                 let Records(s, ns, name) = *self;
                 let Some(r) = s.by.get(&source.key) else {
-                    return if source.kind == DefKind::Enum { Ok(crate::Node::Value(None)) } else { Err(source.key) };
+                    return if source.kind == DefKind::Enum {
+                        Ok(crate::Node::Value(None))
+                    } else {
+                        Err(source.key)
+                    };
                 };
                 if let Some(b) = r.scope.get(ns, name) {
-                    return Ok(crate::Node::Value(Some(crate::Passed { def: b.def, vis: b.vis, state: b.state })));
+                    return Ok(crate::Node::Value(Some(crate::Passed {
+                        def: b.def,
+                        vis: b.vis,
+                        state: b.state,
+                    })));
                 }
-                Ok(crate::Node::Edges { edges: blaze_surface::Globs::of(&r.scope.globs), krate: s.krate[&source.key], chain: &s.chain[&source.key] })
+                Ok(crate::Node::Edges {
+                    edges: blaze_surface::Globs::of(&r.scope.globs),
+                    krate: s.krate[&source.key],
+                    chain: &s.chain[&source.key],
+                })
             }
         }
-        crate::through(&mut Records(self, ns, name), Def::module(m)).expect("every module is solved")
+        crate::through(&mut Records(self, ns, name), Def::module(m))
+            .expect("every module is solved")
     }
 
     pub(crate) fn errors(&self, m: ItemKey) -> &[Error] {
         &self.scope(m).errors
     }
 }
-
-
 
 /// Every module of `w` as the cell core (the names records' one writer) writes it, crate by
 /// crate in dependency order. With a tape, each crate's items are pushed in a drawn order.
@@ -546,14 +679,21 @@ pub(crate) fn same(a: &Result<Solved, String>, b: &Result<Solved, String>) -> Re
             let keys_a: Vec<ItemKey> = a.by.keys().copied().collect();
             let keys_b: Vec<ItemKey> = b.by.keys().copied().collect();
             if keys_a != keys_b {
-                return Err(format!("the solvers finished other modules: {keys_a:x?} and {keys_b:x?}"));
+                return Err(format!(
+                    "the solvers finished other modules: {keys_a:x?} and {keys_b:x?}"
+                ));
             }
             for (m, ra) in a.by.iter() {
                 let rb = &b.by[m];
                 let bytes = |r: &Resolved<N>| r.scope.write().map(|b| b.to_vec());
                 let (wa, wb) = (bytes(ra), bytes(rb));
                 if wa != wb || ra.scope != rb.scope {
-                    return Err(format!("the runs differ on the scope of {m:x} (write errors {:?}, {:?}): {}", wa.err(), wb.err(), scope_diff(&ra.scope, &rb.scope)));
+                    return Err(format!(
+                        "the runs differ on the scope of {m:x} (write errors {:?}, {:?}): {}",
+                        wa.err(),
+                        wb.err(),
+                        scope_diff(&ra.scope, &rb.scope)
+                    ));
                 }
             }
             Ok(())
@@ -571,8 +711,12 @@ pub(crate) fn same(a: &Result<Solved, String>, b: &Result<Solved, String>) -> Re
 fn scope_diff(a: &ScopeBuilder<N>, b: &ScopeBuilder<N>) -> String {
     let mut out = String::new();
     let only = |x: &ScopeBuilder<N>, y: &ScopeBuilder<N>| -> Vec<String> {
-        let mut v: Vec<String> =
-            x.bindings.iter().filter(|e| !y.bindings.contains(e)).map(|e| format!("{} {:?}: {:?}", e.name, e.ns, e.binding)).collect();
+        let mut v: Vec<String> = x
+            .bindings
+            .iter()
+            .filter(|e| !y.bindings.contains(e))
+            .map(|e| format!("{} {:?}: {:?}", e.name, e.ns, e.binding))
+            .collect();
         v.extend(x.errors.iter().filter(|e| !y.errors.contains(e)).map(|e| format!("error {e:?}")));
         if x.globs[..] != y.globs[..] {
             v.push(format!("globs {:?}", x.globs));
@@ -596,7 +740,11 @@ fn scope_diff(a: &ScopeBuilder<N>, b: &ScopeBuilder<N>) -> String {
 }
 
 /// [`solve`], the cell core reading its facts from `facts` (the world's records, say).
-pub(crate) fn solve_with<F: ScopeFacts<Name = N>>(w: &World, facts: &F, tape: Option<&Tape>) -> Result<Solved, String> {
+pub(crate) fn solve_with<F: ScopeFacts<Name = N>>(
+    w: &World,
+    facts: &F,
+    tape: Option<&Tape>,
+) -> Result<Solved, String> {
     let done = crate::cells::solve_world(w, facts, tape, crate::cells::CellPlant::None)?;
     Ok(w.solved(done))
 }
@@ -616,7 +764,9 @@ impl World {
             .keys()
             .map(|&m| {
                 let mut c = vec![m];
-                while let Some(p) = self.modules[c.last().expect("the chain starts with the module")].parent {
+                while let Some(p) =
+                    self.modules[c.last().expect("the chain starts with the module")].parent
+                {
                     c.push(p);
                 }
                 (m, c)
@@ -625,5 +775,3 @@ impl World {
         Solved { by: done, krate, chain }
     }
 }
-
-

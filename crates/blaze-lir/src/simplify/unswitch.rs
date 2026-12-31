@@ -11,7 +11,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -153,7 +152,6 @@ fn find_inner_loop_guard_candidate(
     in_inner: &mut [bool],
     pos_true: &mut [u32],
 ) -> Option<UnswitchKind> {
-
     for &ih in loop_blocks {
         if ih == header || view.block_kind(Block(ih)) != BlockKind::Normal {
             continue;
@@ -528,7 +526,6 @@ fn collect_copy_reach(
     br_inst: usize,
     take_then: bool,
 ) -> (GuardedVec<u32>, GuardedVec<bool>, GuardedVec<bool>) {
-
     let blocks = view.blocks();
     let mut in_copy = scratch_filled(blocks, false);
     let mut exit_from_copy = scratch_filled(blocks, false);
@@ -587,12 +584,7 @@ fn collect_copy_reach(
 }
 
 /// Forward BFS over outside blocks (`!in_loop`) starting from every block in `seeds`.
-fn collect_outside_reach(
-    view: &View<'_>,
-    in_loop: &[bool],
-    seeds: &[bool],
-) -> GuardedVec<bool> {
-
+fn collect_outside_reach(view: &View<'_>, in_loop: &[bool], seeds: &[bool]) -> GuardedVec<bool> {
     let blocks = view.blocks();
     let mut reach = scratch_filled(blocks, false);
     let mut work: GuardedVec<u32> = scratch_vec(0);
@@ -728,8 +720,6 @@ fn analyze_invariant_br(
     br_blk: u32,
     br_inst: usize,
 ) -> Option<InvariantBrAnalysis> {
-
-
     let blocks = view.blocks();
     let (l_true_blocks, in_l_true, exit_from_true) =
         collect_copy_reach(view, header, in_loop, br_blk, br_inst, true);
@@ -915,12 +905,7 @@ fn analyze_invariant_br(
     })
 }
 
-fn find_unswitch_candidate(
-    view: &View<'_>,
-    remaining_analyses: &mut u32,
-) -> Option<UnswitchPlan> {
-
-
+fn find_unswitch_candidate(view: &View<'_>, remaining_analyses: &mut u32) -> Option<UnswitchPlan> {
     let blocks = view.blocks();
     if blocks < 3 {
         return None;
@@ -930,8 +915,7 @@ fn find_unswitch_candidate(
     let gpu = Conv::from_byte(view.sig(SigId(view.head.sig)).conv).is_some_and(Conv::is_gpu);
     let cfg = CfgAnalysis::build(view);
     let preds = AllPreds::from_cfg(&cfg);
-    let defined =
-        known_defined(view, |b| preds.get(b).is_some_and(|ps| !ps.is_empty()));
+    let defined = known_defined(view, |b| preds.get(b).is_some_and(|ps| !ps.is_empty()));
 
     // Index cross-block uses once, including target arguments. A failed nested-guard
     // search need only inspect users of the (bounded) loop's own definitions.
@@ -1360,19 +1344,13 @@ fn emit_inner_header_br(
 /// Hoists loop-invariant branches (and outer-loop-invariant inner-loop entry guards) out of
 /// natural loops (up to `max_loops` unswitches), folding the dead arm out of each specialized
 /// clone and running `dead` + `coalesce_cfg`.
-pub fn unswitch_loops(
-    view: View<'_>,
-    max_loops: u32,
-) -> Result<UnswitchOutput, SimplifyError> {
-
+pub fn unswitch_loops(view: View<'_>, max_loops: u32) -> Result<UnswitchOutput, SimplifyError> {
     let mut cur = view.to_func_in();
     let mut total = 0u32;
     let mut remaining_analyses = MAX_REACHABILITY_ANALYSES;
 
     for _ in 0..max_loops {
-        let Some(plan) =
-            find_unswitch_candidate(&cur.view(), &mut remaining_analyses)
-        else {
+        let Some(plan) = find_unswitch_candidate(&cur.view(), &mut remaining_analyses) else {
             break;
         };
         let v = cur.view();
@@ -1522,8 +1500,7 @@ pub fn unswitch_loops(
                             *dst = src;
                         }
                         let mut pre_aliases = { alloc::vec::Vec::new() };
-                        let mut pre_fixups: crate::GuardedVec<ValFixup> =
-                            crate::scratch_vec(0);
+                        let mut pre_fixups: crate::GuardedVec<ValFixup> = crate::scratch_vec(0);
                         let ih_params = v.params(Block(*inner_header));
                         let h_body_start = ih_params.end;
                         let h_body_end = v.block(Block(*inner_header)).end.saturating_sub(1);
@@ -2143,18 +2120,14 @@ mod tests {
         // Verify evaluator equivalence across both `mode = true` and `mode = false`!
         for &m in &[0u128, 1u128] {
             for &nv in &[0u128, 1, 7, 25] {
-                let Outcome::Returned(a) = must_ok(eval::run_in(
-                    func.view(),
-                    &[Val::Int(nv), Val::Int(m)],
-                    10_000,
-                )) else {
+                let Outcome::Returned(a) =
+                    must_ok(eval::run_in(func.view(), &[Val::Int(nv), Val::Int(m)], 10_000))
+                else {
                     panic!("orig eval failed");
                 };
-                let Outcome::Returned(b) = must_ok(eval::run_in(
-                    out.func.view(),
-                    &[Val::Int(nv), Val::Int(m)],
-                    10_000,
-                )) else {
+                let Outcome::Returned(b) =
+                    must_ok(eval::run_in(out.func.view(), &[Val::Int(nv), Val::Int(m)], 10_000))
+                else {
                     panic!("unswitched eval failed");
                 };
                 assert_eq!(a, b, "unswitch mismatch for n={nv}, mode={m}");
@@ -2196,8 +2169,7 @@ mod tests {
             let func = must_ok(b.finish_checked());
             let out = must_ok(unswitch_loops(func.view(), 1));
             assert_eq!(out.stats.loops_unswitched, 0);
-            let result =
-                must_ok(eval::run_in(out.func.view(), &[Val::Int(0)], 100));
+            let result = must_ok(eval::run_in(out.func.view(), &[Val::Int(0)], 100));
             assert!(
                 matches!(result, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(0)])
             );
@@ -2302,13 +2274,11 @@ mod tests {
         for &nv in &[0u128, 1, 16] {
             for &mv in &[0u128, 1, 4, 8] {
                 let args = [Val::Int(nv), Val::Int(mv)];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig bsearch eval failed");
                 };
-                let Outcome::Returned(unsw) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
+                let Outcome::Returned(unsw) = must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("unswitched bsearch eval failed");
                 };
@@ -2382,13 +2352,11 @@ mod tests {
         for &nv in &[0u128, 1, 7, 16] {
             for &mv in &[0u128, 1, 5] {
                 let args = [Val::Int(nv), Val::Int(mv)];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig eval failed");
                 };
-                let Outcome::Returned(unsw) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
+                let Outcome::Returned(unsw) = must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("unsw eval failed");
                 };
@@ -2452,13 +2420,11 @@ mod tests {
         for &nv in &[0u128, 1, 16] {
             for &mv in &[0u128, 1, 5] {
                 let args = [Val::Int(nv), Val::Int(mv)];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 50_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 50_000))
                 else {
                     panic!("orig eval failed");
                 };
-                let Outcome::Returned(unsw) =
-                    must_ok(eval::run_in(out.func.view(), &args, 50_000))
+                let Outcome::Returned(unsw) = must_ok(eval::run_in(out.func.view(), &args, 50_000))
                 else {
                     panic!("unsw eval failed");
                 };

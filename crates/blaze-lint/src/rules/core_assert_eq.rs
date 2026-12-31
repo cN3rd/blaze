@@ -24,14 +24,19 @@ pub(crate) const RULE: Module = Module {
     version: 1,
     exempt: TestBits::NONE,
     kinds: &[
-        Kind { name: "bare", message: "core's assert needs `Debug` on both sides: write `bstd::test::assert_eq!` / `assert_ne!` (both sides printed by reflection, no bound)" },
-        Kind { name: "qualified", message: "core's assert needs `Debug` on both sides: write `bstd::test::assert_eq!` / `assert_ne!` (both sides printed by reflection, no bound)" },
+        Kind {
+            name: "bare",
+            message: "core's assert needs `Debug` on both sides: write `bstd::test::assert_eq!` / `assert_ne!` (both sides printed by reflection, no bound)",
+        },
+        Kind {
+            name: "qualified",
+            message: "core's assert needs `Debug` on both sides: write `bstd::test::assert_eq!` / `assert_ne!` (both sides printed by reflection, no bound)",
+        },
     ],
 };
 
 const BARE: u8 = 0;
 const QUALIFIED: u8 = 1;
-
 
 /// Fused single-pass entry point called from `Pass::on_word` for `WC_MOD_CORE_ASSERT`.
 #[inline]
@@ -58,20 +63,33 @@ mod tests {
     #[test]
     fn core_asserts_are_reported() {
         assert_eq!(found(R, "fn t() { assert_eq!(a, b); }", FILE), [("bare", "assert_eq!")]);
-        assert_eq!(found(R, "fn t() { core::assert_ne!(a, b); }", FILE), [("qualified", "core::assert_ne!")]);
-        assert_eq!(found(R, "fn t() { ::std::debug_assert_eq!(a, b); }", FILE), [("qualified", "std::debug_assert_eq!")]);
+        assert_eq!(
+            found(R, "fn t() { core::assert_ne!(a, b); }", FILE),
+            [("qualified", "core::assert_ne!")]
+        );
+        assert_eq!(
+            found(R, "fn t() { ::std::debug_assert_eq!(a, b); }", FILE),
+            [("qualified", "std::debug_assert_eq!")]
+        );
         // Test code is read: `exempt: TestBits::NONE` (set ANY and this flips).
-        assert_eq!(found(R, "fn t() { assert_eq!(a, b); }", Scope::file(TestBits::ATTR, false, false)).len(), 1);
+        assert_eq!(
+            found(R, "fn t() { assert_eq!(a, b); }", Scope::file(TestBits::ATTR, false, false))
+                .len(),
+            1
+        );
     }
 
     #[test]
     fn bstd_asserts_are_not() {
-        none(R, &[
-            "fn t() { test::assert_eq!(a, b); }",
-            "fn t() { bstd::test::assert_ne!(a, b); }",
-            "fn t() { assert!(a == b); }",
-            "macro_rules! assert_eq { () => {} }",
-            "fn t() { let assert_eq = 1; }",
-        ]);
+        none(
+            R,
+            &[
+                "fn t() { test::assert_eq!(a, b); }",
+                "fn t() { bstd::test::assert_ne!(a, b); }",
+                "fn t() { assert!(a == b); }",
+                "macro_rules! assert_eq { () => {} }",
+                "fn t() { let assert_eq = 1; }",
+            ],
+        );
     }
 }

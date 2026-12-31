@@ -9,7 +9,10 @@ pub(crate) fn dedup_sorted_by<T>(values: &mut Vec<T>, mut same: impl FnMut(&T, &
 }
 
 /// Compact sorted rows in place so encoders can write a count without rescanning the runs.
-pub(crate) fn unique_prefix_by<T: Copy>(values: &mut [T], mut same: impl FnMut(&T, &T) -> bool) -> &[T] {
+pub(crate) fn unique_prefix_by<T: Copy>(
+    values: &mut [T],
+    mut same: impl FnMut(&T, &T) -> bool,
+) -> &[T] {
     let Some(&first) = values.first() else { return values };
     let mut last = first;
     let mut kept = 1;

@@ -42,7 +42,6 @@
 //! but whose handler the walk did not queue fails `on_panic tabled`; a walk that queued the
 //! handler but a call left unbound fails `0 refused` (`panic_fmt`'s callee has no instance).
 
-
 use crate::test_assert::Must;
 
 use blaze_ladder::crates::{Inputs, Toolchain};
@@ -116,8 +115,14 @@ fn on_panic_too(info: &PanicInfo<'_>) -> ! {
 fn run_refusal(text: &str) -> Option<String> {
     let files = [SourceFile { path: "src/main.rs", text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -142,15 +147,22 @@ fn a_call_of_panic_impl_reaches_and_binds_the_handler() {
     let text = [HEAD, HANDLER, PANICS].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn the walk reaches; left out: {left:?}");
     let rows: Vec<(String, bool, FnKind, String)> = (0..program.fn_count())
@@ -160,17 +172,35 @@ fn a_call_of_panic_impl_reaches_and_binds_the_handler() {
         })
         .collect();
     let handler = rows.iter().find(|(path, ..)| path.ends_with("on_panic"));
-    assert!(matches!(handler, Some((_, true, FnKind::Free, _))), "`on_panic` tabled with its body: {rows:?}");
-    let foreign: Vec<&(String, bool, FnKind, String)> = rows.iter().filter(|(_, _, kind, symbol)| *kind == FnKind::Foreign || symbol == "panic_impl").collect();
-    assert!(foreign.is_empty(), "no row is a foreign fn, none the symbol `panic_impl`: {foreign:?}");
+    assert!(
+        matches!(handler, Some((_, true, FnKind::Free, _))),
+        "`on_panic` tabled with its body: {rows:?}"
+    );
+    let foreign: Vec<&(String, bool, FnKind, String)> = rows
+        .iter()
+        .filter(|(_, _, kind, symbol)| *kind == FnKind::Foreign || symbol == "panic_impl")
+        .collect();
+    assert!(
+        foreign.is_empty(),
+        "no row is a foreign fn, none the symbol `panic_impl`: {foreign:?}"
+    );
     let with_body = rows.iter().filter(|(_, body, ..)| *body).count();
     assert_eq!(with_body, 3, "`main`, `panic_fmt` and `on_panic` have bodies: {rows:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let refusals: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    assert!(refusals.is_empty(), "every body builds, `panic_fmt`'s call bound to `on_panic`: {refusals:?}");
+    assert!(
+        refusals.is_empty(),
+        "every body builds, `panic_fmt`'s call bound to `on_panic`: {refusals:?}"
+    );
     assert_eq!((counts.built, counts.tried), (3, 3), "`main`, `panic_fmt`, `on_panic`");
-    println!("PANIC ENTRY: `on_panic` tabled with its body; no foreign symbol `panic_impl`; BUILDS: {} of {} instances ({} refused)", counts.built, counts.tried, refusals.len());
+    println!(
+        "PANIC ENTRY: `on_panic` tabled with its body; no foreign symbol `panic_impl`; BUILDS: {} of {} instances ({} refused)",
+        counts.built,
+        counts.tried,
+        refusals.len()
+    );
 }
 
 /// [panic.panic_handler.unique]: with no `#[panic_handler]` fn in the graph, a program whose
@@ -181,10 +211,14 @@ fn a_call_of_panic_impl_reaches_and_binds_the_handler() {
 /// and `test a_panic_with_no_handler_is_refused_by_the_rule ... ok`
 #[test]
 fn a_panic_with_no_handler_is_refused_by_the_rule() {
-    let refusal = run_refusal(&[HEAD, NOT_A_HANDLER, PANICS].concat()).must("a program that panics with no handler is refused");
+    let refusal = run_refusal(&[HEAD, NOT_A_HANDLER, PANICS].concat())
+        .must("a program that panics with no handler is refused");
     println!("NO HANDLER: {refusal}");
     assert!(refusal.contains("no `#[panic_handler]` fn"), "{refusal}");
-    assert!(refusal.contains("There must be a single panic_handler function in the dependency graph"), "{refusal}");
+    assert!(
+        refusal.contains("There must be a single panic_handler function in the dependency graph"),
+        "{refusal}"
+    );
     // With its handler the same program is made.
     assert_eq!(run_refusal(&[HEAD, HANDLER, PANICS].concat()), None);
 }
@@ -196,7 +230,8 @@ fn a_panic_with_no_handler_is_refused_by_the_rule() {
 /// twice: .. and ..` and `test two_handlers_are_refused_by_name ... ok`
 #[test]
 fn two_handlers_are_refused_by_name() {
-    let refusal = run_refusal(&[HEAD, HANDLER, SECOND_HANDLER, PANICS].concat()).must("two handlers are refused");
+    let refusal = run_refusal(&[HEAD, HANDLER, SECOND_HANDLER, PANICS].concat())
+        .must("two handlers are refused");
     println!("TWO HANDLERS: {refusal}");
     assert!(refusal.contains("`panic_handler` is declared twice"), "{refusal}");
 }

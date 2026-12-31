@@ -181,7 +181,6 @@
 #![cfg_attr(not(test), no_std)]
 #![cfg_attr(not(test), forbid(unsafe_code))]
 
-
 extern crate alloc;
 use alloc::vec::Vec;
 use core::fmt;
@@ -213,8 +212,10 @@ pub mod aarch64_spectre {
     ///
     /// - `Off`: 0 bytes.
     /// - `Slh` / `Strict`: `BTI c` (`0xD503_245F`).
-    pub fn emit_indirect_target_pad(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
-{
+    pub fn emit_indirect_target_pad(
+        code: &mut alloc::vec::Vec<u8>,
+        policy: SpectrePolicy,
+    ) -> usize {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
@@ -229,8 +230,10 @@ pub mod aarch64_spectre {
     /// - `Off`: 0 bytes (100% zero overhead).
     /// - `Slh`: `BTI c; SB` (8 bytes).
     /// - `Strict`: `BTI c; MSR SSBS, #0; SB` (12 bytes).
-    pub fn emit_tenant_entry_barrier(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
-{
+    pub fn emit_tenant_entry_barrier(
+        code: &mut alloc::vec::Vec<u8>,
+        policy: SpectrePolicy,
+    ) -> usize {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh => {
@@ -251,8 +254,10 @@ pub mod aarch64_spectre {
     ///
     /// - `Off` / `Slh`: 0 bytes.
     /// - `Strict`: `MSR SSBS, #1; SB` (8 bytes).
-    pub fn emit_tenant_exit_barrier(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
-{
+    pub fn emit_tenant_exit_barrier(
+        code: &mut alloc::vec::Vec<u8>,
+        policy: SpectrePolicy,
+    ) -> usize {
         match policy {
             SpectrePolicy::Off | SpectrePolicy::Slh => 0,
             SpectrePolicy::Strict => {
@@ -285,8 +290,7 @@ pub mod aarch64_spectre {
     ///
     /// - `Off`: 0 bytes (100% zero overhead).
     /// - `Slh` / `Strict`: `CSDB` (`0xD503_229F`, 4 bytes).
-    pub fn emit_csdb_if_enabled(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize
-{
+    pub fn emit_csdb_if_enabled(code: &mut alloc::vec::Vec<u8>, policy: SpectrePolicy) -> usize {
         match policy {
             SpectrePolicy::Off => 0,
             SpectrePolicy::Slh | SpectrePolicy::Strict => {
@@ -299,6 +303,10 @@ pub mod aarch64_spectre {
 
 /// The `asm!` template reader and its mnemonic table (pass/asm.rs lowers the block).
 mod asm;
+/// Non-LLVM optimizing tier (Aegraph + LICM + Strength Reduction + Chordal-SSA
+/// regalloc + ISLE-style fused AArch64 emitter; default optimizing tier on AArch64).
+pub mod lower_shared;
+pub mod opt;
 mod pass;
 mod record;
 mod record_check;
@@ -306,35 +314,28 @@ mod record_check;
 /// (INTRINSICS.md 3.5, P5b).
 mod routines;
 mod scalar;
-/// Non-LLVM optimizing tier (Aegraph + LICM + Strength Reduction + Chordal-SSA
-/// regalloc + ISLE-style fused AArch64 emitter; default optimizing tier on AArch64).
-pub mod lower_shared;
-pub mod opt;
 pub mod tpde_a64;
 mod tpde_x64;
 /// Declarative Lean-4-verified AArch64 ISel rule table (`BlazeSemantics.TransVal.verifiedIselRules`).
 pub mod verified_isel;
 #[cfg(test)]
 pub(crate) const POLL_PAGE: &str = "blaze_poll_page";
+pub use asm::AsmToken;
 pub use blaze_tier::{Arch, Machine};
 pub use opt::{
-    mfunc,
-    CallMode, Covers, EmitProfile, InternalFastRole, MidendPass, NotCovered, OptTier,
-    OptTierEmissionStats, RecordTier, ReferenceRoute, ScratchOrder, Selector, SelectorChoice,
-    SfiEmitConfig, Optimizer, OptRecordAbiOpts, OptRecordMade,
-    choose_a64_route,
-    apply_trap_sources,
+    CallMode, Covers, EmitProfile, InternalFastRole, MidendPass, NotCovered, OptRecordAbiOpts,
+    OptRecordMade, OptTier, OptTierEmissionStats, Optimizer, RecordTier, ReferenceRoute,
+    ScratchOrder, Selector, SelectorChoice, SfiEmitConfig, TpdeStreamStats,
     abi::{AbiFnInput, CallConvKind, ModuleAbiPlan, ZeroAbiOpts, ZeroAbiStats, plan_module_abi},
-    can_use_internal_fast_a64, emit_opt_record_for_machine,
-    emit_opt_record_for_machine_with_abi, emit_opt_record_for_machine_with_profile_and_abi, emit_opt_record_measured,
-    emit_opt_record_measured_routed, emit_opt_record_routed, emit_opt_record_with_profile, emit_sota_sfi_a64,
-    emit_with_opt_tier, tpde_stream_stats, TpdeStreamStats,
+    apply_trap_sources, can_use_internal_fast_a64, choose_a64_route, emit_opt_record_for_machine,
+    emit_opt_record_for_machine_with_abi, emit_opt_record_for_machine_with_profile_and_abi,
+    emit_opt_record_measured, emit_opt_record_measured_routed, emit_opt_record_routed,
+    emit_opt_record_with_profile, emit_sota_sfi_a64, emit_with_opt_tier, mfunc, tpde_stream_stats,
 };
-pub use asm::AsmToken;
 
 pub use record::{Named, Names, Outside, RecordEmitError, emit_record};
-pub use routines::{Called, RoutinePlaces};
 pub use record_check::{AddressWord, no_address_word};
+pub use routines::{Called, RoutinePlaces};
 pub use verified_isel::{
     VERIFIED_AARCH64_ISEL_RULES, VerifiedIselError, VerifiedIselRuleId, VerifiedIselShape,
     VerifiedIselSpec, VerifiedIselWords, count_verified_isel_ops, emit_verified_a64_words,
@@ -385,10 +386,10 @@ mod test_support {
     }
 }
 
-#[cfg(test)]
-mod tests;
 #[cfg(all(test, feature = "sfi"))]
 mod instruction_meter_tests;
+#[cfg(test)]
+mod tests;
 
 #[cfg(all(test, target_arch = "aarch64"))]
 mod record_tests;
@@ -483,7 +484,6 @@ mod asm_table_tests;
 /// `asm!` rows run: CRC32, `fsqrt`, `tst`+`csel`, explicit registers, `cntvct_el0`.
 #[cfg(all(test, target_arch = "aarch64"))]
 mod asm_run_tests;
-
 
 /// The most bytes a `memcpy` or `memset` of a constant length is emitted inline; past it, the
 /// system routine is called. Measured on this Mac (Apple M-series, 2026-11-16) by
@@ -743,27 +743,50 @@ impl fmt::Display for EmitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EmitError::Unsupported { inst, op, why } => {
-                write!(f, "instruction {inst} (`{}`): the baseline tier does not emit it: {why}", op.name())
+                write!(
+                    f,
+                    "instruction {inst} (`{}`): the baseline tier does not emit it: {why}",
+                    op.name()
+                )
             }
-            EmitError::NoVia { place } => write!(f, "function reference {place} has no call kind (`Via`) given"),
-            EmitError::TooLarge { what } => write!(f, "{what} is past what the baseline tier encodes"),
-            EmitError::Signature { why } => write!(f, "the function's signature: the baseline tier does not emit {why}"),
-            EmitError::Data { row, why } => write!(f, "data row {row}: the baseline tier does not place {why}"),
-            EmitError::Record { why } => write!(f, "the code record form (run.md, \"The code record\") does not emit {why}"),
+            EmitError::NoVia { place } => {
+                write!(f, "function reference {place} has no call kind (`Via`) given")
+            }
+            EmitError::TooLarge { what } => {
+                write!(f, "{what} is past what the baseline tier encodes")
+            }
+            EmitError::Signature { why } => {
+                write!(f, "the function's signature: the baseline tier does not emit {why}")
+            }
+            EmitError::Data { row, why } => {
+                write!(f, "data row {row}: the baseline tier does not place {why}")
+            }
+            EmitError::Record { why } => {
+                write!(f, "the code record form (run.md, \"The code record\") does not emit {why}")
+            }
             EmitError::Legalize(why) => why.fmt(f),
             EmitError::Asm { inst, line, why, token } => {
-                write!(f, "instruction {inst} (`asm`): line {line} of its template is not assembled: {why}: {token}")
+                write!(
+                    f,
+                    "instruction {inst} (`asm`): line {line} of its template is not assembled: {why}: {token}"
+                )
             }
             EmitError::Pass { pass, error } => {
                 write!(f, "the opt tier's pass `{}` failed: {error}", pass.as_str())
             }
             EmitError::PassBrokeVerify { pass, why } => {
-                write!(f, "the opt tier's pass `{}` made a function that is not LIR (a miscompile): {why}", pass.as_str())
+                write!(
+                    f,
+                    "the opt tier's pass `{}` made a function that is not LIR (a miscompile): {why}",
+                    pass.as_str()
+                )
             }
             EmitError::Selector { selector, inst, op, error } => {
                 write!(f, "the opt tier's selector `{}` refused the function", selector.as_str())?;
                 match (inst, op) {
-                    (Some(inst), Some(op)) => write!(f, " at instruction {inst} (`{}`)", op.name())?,
+                    (Some(inst), Some(op)) => {
+                        write!(f, " at instruction {inst} (`{}`)", op.name())?
+                    }
                     (Some(inst), None) => write!(f, " at instruction {inst}")?,
                     (None, Some(op)) => write!(f, " at a `{}`", op.name())?,
                     (None, None) => {}
@@ -790,7 +813,13 @@ pub fn emit(func: Verified<'_>, via: &[Via], isa: Isa, out: &mut Code) -> Result
 /// references, as the record path does, front2/builtins_shim.rs `Bound::bind`). Answers the
 /// routines the code calls. The one rule of both paths: the in-process build and the record
 /// emitter legalize with the same table.
-pub fn emit_with_routines(func: Verified<'_>, via: &[Via], routines: &RoutinePlaces, isa: Isa, out: &mut Code) -> Result<Called, EmitError> {
+pub fn emit_with_routines(
+    func: Verified<'_>,
+    via: &[Via],
+    routines: &RoutinePlaces,
+    isa: Isa,
+    out: &mut Code,
+) -> Result<Called, EmitError> {
     emit_inline_up_to(func, via, routines, isa, BULK_INLINE_MOST, out)
 }
 
@@ -842,6 +871,9 @@ pub(crate) fn emit_reaching(
     // row rather than the placed ones: a row the code never reaches only over-aligns it.
     // A row past a page was refused by the pass if placed, and is capped if not.
     let page = blaze_code::record::MOST_PART_ALIGN;
-    out.align = func.datas.iter().fold(CODE_ALIGN, |most, d| most.max(scalar::u8_or_max(d.align).min(page)));
+    out.align = func
+        .datas
+        .iter()
+        .fold(CODE_ALIGN, |most, d| most.max(scalar::u8_or_max(d.align).min(page)));
     Ok(called)
 }

@@ -30,10 +30,19 @@ fn skipped() {}
 fn panics() {}
 ";
 
-static TEXTS: Texts = Texts(&[&[("/t/lib.rs", LIB), ("/t/tests.rs", TESTS)], &[("/t/lib.rs", LIB), ("/t/tests.rs", TESTS)]]);
+static TEXTS: Texts = Texts(&[
+    &[("/t/lib.rs", LIB), ("/t/tests.rs", TESTS)],
+    &[("/t/lib.rs", LIB), ("/t/tests.rs", TESTS)],
+]);
 
 fn key_named(names: &CrateNames<'_>, name: &str) -> ItemKey {
-    let mut found: Vec<ItemKey> = names.tables.texts.iter().filter(|(_, (it, _))| it.name == Some(name)).map(|(k, _)| *k).collect();
+    let mut found: Vec<ItemKey> = names
+        .tables
+        .texts
+        .iter()
+        .filter(|(_, (it, _))| it.name == Some(name))
+        .map(|(k, _)| *k)
+        .collect();
     assert_eq!(found.len(), 1, "one item named `{name}`");
     found.remove(0)
 }
@@ -62,15 +71,24 @@ fn the_tests_record_lists_a_test_units_tests() {
 
     assert!(!has_module(plain, "tests"), "the plain unit's names hold no `tests` module");
     assert!(has_module(tested, "tests"), "the test unit's names hold the `tests` module");
-    assert_eq!(encode(plain).map(|b| b.bytes.len()), Err(TestsRecordError::NotATestUnit { krate: plain.key }));
+    assert_eq!(
+        encode(plain).map(|b| b.bytes.len()),
+        Err(TestsRecordError::NotATestUnit { krate: plain.key })
+    );
 
     let section = encode(tested).unwrap_or_else(|e| panic!("encode: {e}"));
-    assert!(section.refused.is_empty() && section.duplicated.is_empty(), "no function is refused or doubly marked");
+    assert!(
+        section.refused.is_empty() && section.duplicated.is_empty(),
+        "no function is refused or doubly marked"
+    );
     let erased = crate::resolve::ScopeStorage::default();
     let bytes = section.bytes;
-    let record = TestsRecord::open(aligned(&bytes, &erased)).unwrap_or_else(|e| panic!("open: {e}"));
+    let record =
+        TestsRecord::open(aligned(&bytes, &erased)).unwrap_or_else(|e| panic!("open: {e}"));
     assert_eq!(record.key(), tested.key);
-    let rows: Vec<TestRow<'_>> = (0..record.len()).map(|i| record.row(i).unwrap_or_else(|e| panic!("row {i}: {e}")).expect("a row below len")).collect();
+    let rows: Vec<TestRow<'_>> = (0..record.len())
+        .map(|i| record.row(i).unwrap_or_else(|e| panic!("row {i}: {e}")).expect("a row below len"))
+        .collect();
     assert_eq!(
         rows,
         [
@@ -81,12 +99,27 @@ fn the_tests_record_lists_a_test_units_tests() {
                 should_panic: ShouldPanic::WithMessage("out of \"bounds\""),
                 bench: false,
             },
-            TestRow { key: key_named(tested, "skipped"), path: "tests::skipped", ignore: Some("slow"), should_panic: ShouldPanic::No, bench: false },
-            TestRow { key: key_named(tested, "top"), path: "top", ignore: None, should_panic: ShouldPanic::No, bench: false },
+            TestRow {
+                key: key_named(tested, "skipped"),
+                path: "tests::skipped",
+                ignore: Some("slow"),
+                should_panic: ShouldPanic::No,
+                bench: false
+            },
+            TestRow {
+                key: key_named(tested, "top"),
+                path: "top",
+                ignore: None,
+                should_panic: ShouldPanic::No,
+                bench: false
+            },
         ]
     );
     assert_eq!(record.row(3), Ok(None));
-    assert_eq!(record.find("tests::skipped").map(|r| r.map(|r| r.key)), Ok(Some(key_named(tested, "skipped"))));
+    assert_eq!(
+        record.find("tests::skipped").map(|r| r.map(|r| r.key)),
+        Ok(Some(key_named(tested, "skipped")))
+    );
     assert_eq!(record.find("plain"), Ok(None), "a plain function is no test");
     assert_eq!(record.find("tests::helper"), Ok(None), "a function without `#[test]` is no test");
     // Two builders of one key write equal bytes.
@@ -120,16 +153,38 @@ static MARKS_TEXTS: Texts = Texts(&[&[("/m/lib.rs", MARKS)]]);
 
 #[test]
 fn a_function_marked_twice_is_one_test_and_test_and_bench_is_refused_alone() {
-    let tested = CrateInput { key: CrateItemKey(ContentId::of("blaze-scope test crate", b"m with test")), cfg: &[("test", None)], ..input("m", "/m/lib.rs", &[]) };
+    let tested = CrateInput {
+        key: CrateItemKey(ContentId::of("blaze-scope test crate", b"m with test")),
+        cfg: &[("test", None)],
+        ..input("m", "/m/lib.rs", &[])
+    };
     let names = resolved(&[tested], &MARKS_TEXTS);
     let tested = names.krate(0);
     let erased = crate::resolve::ScopeStorage::default();
-    let section = encode(tested).unwrap_or_else(|e| panic!("encode: one function's markers never refuse the unit: {e}"));
-    let record = TestsRecord::open(aligned(&section.bytes, &erased)).unwrap_or_else(|e| panic!("open: {e}"));
-    let paths: Vec<&str> = (0..record.len()).map(|i| record.row(i).unwrap_or_else(|e| panic!("row {i}: {e}")).expect("a row below len").path).collect();
-    assert_eq!(paths, ["bare_after_prelude", "bare_twice", "once", "prelude_after_bare"], "each doubly marked function once; `both` left out");
-    assert_eq!(&section.refused[..], &[TestsRecordError::TestAndBench { item: key_named(tested, "both") }][..]);
-    let mut warned = std::vec![key_named(tested, "bare_after_prelude"), key_named(tested, "bare_twice")];
+    let section = encode(tested)
+        .unwrap_or_else(|e| panic!("encode: one function's markers never refuse the unit: {e}"));
+    let record =
+        TestsRecord::open(aligned(&section.bytes, &erased)).unwrap_or_else(|e| panic!("open: {e}"));
+    let paths: Vec<&str> = (0..record.len())
+        .map(|i| {
+            record.row(i).unwrap_or_else(|e| panic!("row {i}: {e}")).expect("a row below len").path
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        ["bare_after_prelude", "bare_twice", "once", "prelude_after_bare"],
+        "each doubly marked function once; `both` left out"
+    );
+    assert_eq!(
+        &section.refused[..],
+        &[TestsRecordError::TestAndBench { item: key_named(tested, "both") }][..]
+    );
+    let mut warned =
+        std::vec![key_named(tested, "bare_after_prelude"), key_named(tested, "bare_twice")];
     warned.sort_unstable();
-    assert_eq!(&section.duplicated[..], &warned[..], "rustc warns where a bare `#[test]` follows a marker, not for `#[test] #[::core::prelude::v1::test]`");
+    assert_eq!(
+        &section.duplicated[..],
+        &warned[..],
+        "rustc warns where a bare `#[test]` follows a marker, not for `#[test] #[::core::prelude::v1::test]`"
+    );
 }

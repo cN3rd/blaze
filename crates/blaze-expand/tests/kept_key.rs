@@ -5,8 +5,10 @@
 //!
 //! Prints "kept key: the expander's id moves it, the call's key does not hold it".
 
-
-use blaze_expand::{Call, CallSite, Ctx, DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition, TokenStream, call_key, kept_key, lex};
+use blaze_expand::{
+    Call, CallSite, Ctx, DefAt, DefSite, Edition, Export, LocalInner, MacroDefinition, TokenStream,
+    call_key, kept_key, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ids::producer::{Expander, Producers, Row};
 
@@ -30,14 +32,22 @@ fn tokens(text: &str) -> TokenStream {
 #[test]
 fn the_expanders_id_moves_the_kept_key_alone() {
     let def = MacroDefinition::rules(tokens("($name:ident) => { pub struct $name; };"), at());
-    let site = CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) };
+    let site = CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: Ctx::root(Edition::E2021),
+    };
     let input = tokens("Kept");
     let call = call_key(&def, &Call::fn_like(&input, site));
 
     let today = Producers::for_tests(b"test");
     let kept = kept_key(today.get::<Expander>(), call);
     assert_ne!(kept, call, "the kept key holds more than the call's key");
-    assert_eq!(kept, kept_key(Producers::for_tests(b"test").get::<Expander>(), call), "one expander, one key");
+    assert_eq!(
+        kept,
+        kept_key(Producers::for_tests(b"test").get::<Expander>(), call),
+        "one expander, one key"
+    );
 
     for row in Row::ALL {
         let moved = today.planted_for_tests(row, b"older");

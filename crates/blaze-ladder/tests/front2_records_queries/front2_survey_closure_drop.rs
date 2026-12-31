@@ -24,8 +24,6 @@
 //! `Malformed::InstanceImportFuture { block }`; a `Coroutine` is `BodyTypeInRecord`). [`ASYNC_MAIN`] holds one; its test
 //! fails with "selecting a `Drop` impl:" when run.rs `drop_impl` selects instead.
 
-
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::program_texts::ProgramTexts;
@@ -147,28 +145,44 @@ pub extern \"C\" fn main() -> i32 {
 ";
 
 /// The rung x0-async-01's no_core prelude and future items (crates/blaze-cli/tests/ladder).
-const ASYNC_PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
-const ASYNC_FUTURE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
+const ASYNC_PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const ASYNC_FUTURE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
 
 /// Surveys the no_core program `files` (its root `src/main.rs`): the refused rows and the
 /// counts, after asserting front2 tabled every fn.
 fn survey(files: &[SourceFile<'_>]) -> (Vec<String>, blaze_ladder::run::SurveyCounts) {
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, files, &mut left_out).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, files, &mut left_out)
+        .unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
+    println!(
+        "BUILDS: {} of {} instances ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        rows.join("; ")
+    );
     (rows, counts)
 }
 
@@ -205,7 +219,10 @@ fn an_adt_over_a_future_asks_its_drop_impl_by_its_head() {
         SourceFile { path: "src/future.rs", text: ASYNC_FUTURE },
     ];
     let (rows, counts) = survey(&files);
-    assert!(rows.is_empty(), "an ADT over a future asks its `Drop` impl by its head, importing nothing: {rows:?}");
+    assert!(
+        rows.is_empty(),
+        "an ADT over a future asks its `Drop` impl by its head, importing nothing: {rows:?}"
+    );
     assert!(counts.tried > 0, "the survey built `main` at least");
     assert_eq!(counts.built, counts.tried, "every instance built: {rows:?}");
 }
@@ -280,13 +297,17 @@ fn run_p8(body: &str) -> u8 {
         SourceFile { path: "src/prelude.rs", text: ASYNC_PRELUDE },
         SourceFile { path: "src/future.rs", text: ASYNC_FUTURE },
     ];
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
     // First survey under `Panic::Unwind` (every call in an async body is an `invoke` with cleanup).
     let (rows, counts) = survey(&files);
     assert!(rows.is_empty(), "P8 survey refused: {rows:?}");
     assert_eq!(counts.built, counts.tried, "P8 survey missed instances: {rows:?}");
-    run(&files, "src/main.rs", None, new)
-        .unwrap_or_else(|e| panic!("P8 run refused: {e}"))
+    run(&files, "src/main.rs", None, new).unwrap_or_else(|e| panic!("P8 run refused: {e}"))
 }
 
 /// Blocker #1A (`zone-node` `settlement_rejects_nonconsecutive_zone_batch_indices`):

@@ -144,7 +144,10 @@ struct Verdict {
 
 fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/boxcap/src/main.rs";
     let files = [(root.to_owned(), BORROW_SOURCE.to_owned())];
     let user = UserCrate {
@@ -164,7 +167,9 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
     let mut out = Vec::new();
     for &name in wanted {
         let key = crate::must_some(
-            names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
             name,
         );
         let (v, b) = world.check_borrows(BodyRef::Free(key));
@@ -174,14 +179,18 @@ fn check_borrow_cases(wanted: &[&'static str]) -> Vec<Verdict> {
             name,
             types_clean: v.is_clean() && v.reads.is_some(),
             borrow_codes,
-            stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none()) || b.refused.is_some(),
+            stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none())
+                || b.refused.is_some(),
         };
         println!(
             "{name}: types_clean={} borrow_codes={:?} stopped={}",
             verdict.types_clean, verdict.borrow_codes, verdict.stopped
         );
         if verdict.stopped {
-            println!("  stopped by: gaps={:?} undecided={:?} refused={:?} borrow_refused={:?}", v.gaps, v.undecided, v.refused, b.refused);
+            println!(
+                "  stopped by: gaps={:?} undecided={:?} refused={:?} borrow_refused={:?}",
+                v.gaps, v.undecided, v.refused, b.refused
+            );
         }
         {
             out.push(verdict);
@@ -213,25 +222,43 @@ fn borrowck_disjoint_box_deref_captures_and_negative_controls() {
         "move_non_copy_out_of_box",
     ] {
         let r = crate::must_some(rows.iter().find(|r| r.name == name), name);
-        assert!(r.types_clean && !r.stopped && r.borrow_codes.is_empty(), "POSITIVE `{name}` must pass cleanly: {r:?}");
+        assert!(
+            r.types_clean && !r.stopped && r.borrow_codes.is_empty(),
+            "POSITIVE `{name}` must pass cleanly: {r:?}"
+        );
     }
 
     for name in ["closure_same_box_field_conflict", "async_same_box_field_conflict"] {
         let r = crate::must_some(rows.iter().find(|r| r.name == name), name);
-        assert!(r.types_clean && !r.stopped, "NEGATIVE `{name}` must typecheck without refusal: {r:?}");
+        assert!(
+            r.types_clean && !r.stopped,
+            "NEGATIVE `{name}` must typecheck without refusal: {r:?}"
+        );
         assert!(r.borrow_codes.contains(&"E0499"), "NEGATIVE `{name}` must report E0499: {r:?}");
     }
 
-    let r = crate::must_some(rows.iter().find(|r| r.name == "move_box_then_use_sibling_conflict"), "move conflict");
-    assert!(r.types_clean && !r.stopped, "NEGATIVE move conflict must typecheck without refusal: {r:?}");
+    let r = crate::must_some(
+        rows.iter().find(|r| r.name == "move_box_then_use_sibling_conflict"),
+        "move conflict",
+    );
+    assert!(
+        r.types_clean && !r.stopped,
+        "NEGATIVE move conflict must typecheck without refusal: {r:?}"
+    );
     assert!(r.borrow_codes.contains(&"E0382"), "NEGATIVE move conflict must report E0382: {r:?}");
 }
 
-const NEW: NewFront<'static> =
-    NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
-const FUTURE: &str = include_str!("../../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
+const PRELUDE: &str =
+    include_str!("../../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const FUTURE: &str =
+    include_str!("../../../../blaze-cli/tests/ladder/front2/x0-async-01/src/future.rs");
 
 const RUN_HEAD: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, arbitrary_self_types)]
 #![no_core]

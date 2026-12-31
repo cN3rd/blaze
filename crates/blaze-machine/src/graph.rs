@@ -39,11 +39,7 @@ impl HandleSlot {
     /// Single-bit mask `1u32 << self.0`, or `None` when `self.0 >= 32`.
     #[inline]
     pub const fn bit(self) -> Option<u32> {
-        if self.0 < Self::MAX_SLOTS {
-            Some(1u32 << self.0)
-        } else {
-            None
-        }
+        if self.0 < Self::MAX_SLOTS { Some(1u32 << self.0) } else { None }
     }
 }
 
@@ -505,12 +501,12 @@ pub fn verify_graph_with_terminals(
                 let cyclic = *remaining.get(v).ok_or(overflow)? != 0;
                 let steps = *depth.get(v).ok_or(overflow)? + 1;
                 if cyclic || steps > max_steps {
-                    let steps = if cyclic {
-                        max_steps.saturating_add(1)
-                    } else {
-                        steps
-                    };
-                    return Err(GraphError::UnboundedCancelCleanup { start: edge.from, steps, max_steps });
+                    let steps = if cyclic { max_steps.saturating_add(1) } else { steps };
+                    return Err(GraphError::UnboundedCancelCleanup {
+                        start: edge.from,
+                        steps,
+                        max_steps,
+                    });
                 }
             }
         }
@@ -583,7 +579,11 @@ fn write_verified_lean(graph: &MachineGraph<'_>, out: &mut impl fmt::Write) -> f
 
     // Avoid keywords and the anonymous "_" namespace after sanitization.
     let prefix = match graph.name.as_bytes().first() {
-        Some(first) if first.is_ascii_uppercase() && !matches!(graph.name, "Type" | "Prop" | "Sort") => "",
+        Some(first)
+            if first.is_ascii_uppercase() && !matches!(graph.name, "Type" | "Prop" | "Sort") =>
+        {
+            ""
+        }
         Some(_) | None => "Machine_",
     };
     write!(out, "namespace {prefix}")?;

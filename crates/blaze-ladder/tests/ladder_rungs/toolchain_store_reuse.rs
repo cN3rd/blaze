@@ -13,8 +13,8 @@
 //! toolchain store: first Written { crates: 63 } in 41000 ms, second Read in 900 ms, 64 crates, at <target>/tmp/blaze-test-store/<shelf hex>
 //! ```
 
-use crate::test_assert::Must;
 use super::toolchain_store;
+use crate::test_assert::Must;
 
 use std::time::Instant;
 
@@ -35,7 +35,8 @@ const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
 fn the_second_program_reads_the_toolchain_from_the_test_store() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let files: &'static [(String, String)] = Vec::leak(vec![("/hello-world/src/main.rs".to_string(), MAIN.to_string())]);
+    let files: &'static [(String, String)] =
+        Vec::leak(vec![("/hello-world/src/main.rs".to_string(), MAIN.to_string())]);
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
     let user: &'static UserCrate<'static> = Box::leak(Box::new(UserCrate {
         name: "hello_world",
@@ -60,13 +61,29 @@ fn the_second_program_reads_the_toolchain_from_the_test_store() {
     };
     let second_ms = start.elapsed().as_millis();
 
-    assert!(!second.store.starts_with(format!("{home}/.blaze")), "the test store {} is under the home's .blaze", second.store.display());
-    assert!(second.store.starts_with(env!("CARGO_TARGET_TMPDIR")), "the test store {} is not under the cargo target dir", second.store.display());
-    assert_eq!(second.made, Made::Read, "the second program re-solved the toolchain: its records were not found in the store");
+    assert!(
+        !second.store.starts_with(format!("{home}/.blaze")),
+        "the test store {} is under the home's .blaze",
+        second.store.display()
+    );
+    assert!(
+        second.store.starts_with(env!("CARGO_TARGET_TMPDIR")),
+        "the test store {} is not under the cargo target dir",
+        second.store.display()
+    );
+    assert_eq!(
+        second.made,
+        Made::Read,
+        "the second program re-solved the toolchain: its records were not found in the store"
+    );
     assert_eq!(first.store, second.store);
 
-    let some = Paths { names: second.records }.path(second.root, false, &["Option", "Some"], Ns::Value);
-    assert!(some.is_ok(), "`Option::Some` from the program's root over the store's records: {some:?}");
+    let some =
+        Paths { names: second.records }.path(second.root, false, &["Option", "Some"], Ns::Value);
+    assert!(
+        some.is_ok(),
+        "`Option::Some` from the program's root over the store's records: {some:?}"
+    );
     assert!(core::ptr::eq(second.front.frame, second.frame), "front2 holds the frame it was given");
 
     println!(

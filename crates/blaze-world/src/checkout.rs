@@ -11,9 +11,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use parking_lot::Mutex;
-use elsa::sync::FrozenVec;
 use blaze_scope::resolve::Unread;
+use elsa::sync::FrozenVec;
+use parking_lot::Mutex;
 
 use crate::{ModuleFiles, Tree, WorldStorage};
 
@@ -85,16 +85,20 @@ impl Checkout {
         for item in std::fs::read_dir(self.root.join(prefix))? {
             let item = item?;
             let kind = item.file_type()?;
-            let name = item.file_name().into_string().map_err(|_| {
-                Error::new(ErrorKind::InvalidData, "non-UTF-8 checkout entry")
-            })?;
-            entries.insert(name, if kind.is_dir() {
-                EntryKind::Directory
-            } else if kind.is_file() {
-                EntryKind::File
-            } else {
-                EntryKind::Other
-            });
+            let name = item
+                .file_name()
+                .into_string()
+                .map_err(|_| Error::new(ErrorKind::InvalidData, "non-UTF-8 checkout entry"))?;
+            entries.insert(
+                name,
+                if kind.is_dir() {
+                    EntryKind::Directory
+                } else if kind.is_file() {
+                    EntryKind::File
+                } else {
+                    EntryKind::Other
+                },
+            );
         }
 
         // A source query may precede the first listing. Keep its answer even
@@ -135,7 +139,11 @@ fn checkout_path(path: &str) -> bool {
 }
 
 impl Tree for Checkout {
-    fn dir_modules<'w>(&'w self, root: &str, storage: &'w WorldStorage) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
+    fn dir_modules<'w>(
+        &'w self,
+        root: &str,
+        storage: &'w WorldStorage,
+    ) -> Result<Option<&'w [&'w str]>, Unread<'w>> {
         if !checkout_path(root) {
             return Err(Unread { path: storage.text(root), why: &"invalid checkout root" });
         }
@@ -174,9 +182,18 @@ impl Tree for Checkout {
             let full = self.root.join(path);
             match std::fs::read(&full) {
                 Ok(bytes) => Ok(Some(bytes.into_boxed_slice())),
-                Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) => Ok(None),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+                    ) =>
+                {
+                    Ok(None)
+                }
                 #[cfg(windows)]
-                Err(error) if error.kind() == ErrorKind::PermissionDenied && full.is_dir() => Ok(None),
+                Err(error) if error.kind() == ErrorKind::PermissionDenied && full.is_dir() => {
+                    Ok(None)
+                }
                 Err(error) => Err(Failed { path: StdBox::from(path), error }),
             }
         });
@@ -196,10 +213,17 @@ mod tests {
 
     #[test]
     fn checkout_inventory_is_relative_to_the_entry_directory() -> std::io::Result<()> {
-        let root = std::env::temp_dir().join(std::format!("blaze-world-modules-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(std::format!("blaze-world-modules-{}", std::process::id()));
         std::fs::create_dir(&root)?;
         std::fs::create_dir_all(root.join("pkg/src/src"))?;
-        for file in ["other.rs", "pkg/src/root.rs", "pkg/src/src/leaf.rs", "pkg/src/readme", "pkg/src/child.rs"] {
+        for file in [
+            "other.rs",
+            "pkg/src/root.rs",
+            "pkg/src/src/leaf.rs",
+            "pkg/src/readme",
+            "pkg/src/child.rs",
+        ] {
             std::fs::write(root.join(file), b"")?;
         }
         let checkout = Checkout::new(root.clone());
@@ -214,7 +238,8 @@ mod tests {
         std::fs::write(root.join("pkg/src/late.rs"), b"")?;
         assert!(matches!(checkout.source("pkg/src/late.rs"), Ok(Some(_))));
         assert_eq!(crate::must_ok(checkout.dir_modules("pkg/src/root.rs", bump)), Some(paths));
-        let alternate = crate::must_some(crate::must_ok(checkout.dir_modules("pkg/src/child.rs", bump)));
+        let alternate =
+            crate::must_some(crate::must_ok(checkout.dir_modules("pkg/src/child.rs", bump)));
         assert_eq!(alternate, &["src/root.rs", "src/src/leaf.rs"]);
         assert!(checkout.dir_modules("../escape.rs", bump).is_err());
         assert!(checkout.dir_modules("missing/lib.rs", bump).is_err());
@@ -225,7 +250,8 @@ mod tests {
 
     #[test]
     fn checkout_pins_first_answer_and_rejects_absolute_paths() {
-        let root = std::env::temp_dir().join(std::format!("blaze-world-pinned-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(std::format!("blaze-world-pinned-{}", std::process::id()));
         if let Err(err) = std::fs::create_dir_all(&root) {
             panic!("{}: {err:?}", "a temp folder");
         }
@@ -258,7 +284,8 @@ mod tests {
     /// final `Err` arm's `Unknown` (reading every error as `Absent`) fails the first assertion.
     #[test]
     fn a_refused_read_is_unknown_not_absent() {
-        let root = std::env::temp_dir().join(std::format!("blaze-world-checkout-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(std::format!("blaze-world-checkout-{}", std::process::id()));
         if let Err(err) = std::fs::create_dir_all(root.join("dir")) {
             panic!("{}: {err:?}", "a temp folder");
         }

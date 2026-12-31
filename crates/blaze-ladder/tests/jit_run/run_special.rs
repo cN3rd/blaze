@@ -17,7 +17,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (all but the second), as
 //! tests/front2_start_rule.rs.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
@@ -30,7 +29,10 @@ use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::program::{StartOf, start_of};
 use blaze_ladder::front2::source::{Load, LoadedExpansion, Log, Records};
 use blaze_ladder::front2::start::linked_lang_start;
-use blaze_ladder::run::special::{EntryForm, EntryLine, RootRow, Roots, Shim, Special, make_special, roots, shim_symbol, special_of};
+use blaze_ladder::run::special::{
+    EntryForm, EntryLine, RootRow, Roots, Shim, Special, make_special, roots, shim_symbol,
+    special_of,
+};
 use blaze_ladder::symbols::{encode_instance_into, fn_symbol_of_name};
 use blaze_scope::names::{self, Written};
 use blaze_scope::resolve::{Names, aligned};
@@ -48,7 +50,8 @@ fn alloc() -> std::alloc::Global {
 fn shelf() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");
     let place = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(place.clone())).unwrap_or_else(|e| panic!("the toolchain at {place}: {e}"))
+    Toolchain::open(&mut DirShelf::new(place.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {place}: {e}"))
 }
 
 /// The crate root's `fn main`, by path.
@@ -65,7 +68,8 @@ fn builder() -> Builder {
         tier: TierName::Reference,
         settings: Settings::baseline(blaze_build::OverflowChecks::On, blaze_build::Panic::Unwind),
         toolchain: ToolchainId([7; 32]),
-        producer: blaze_ids::producer::Producers::for_tests(b"run special test builder").get::<blaze_ids::producer::CodeBuilder>(),
+        producer: blaze_ids::producer::Producers::for_tests(b"run special test builder")
+            .get::<blaze_ids::producer::CodeBuilder>(),
         edition: edition::PackageEdition::of_manifest("2024").must("a known edition"),
     }
 }
@@ -75,10 +79,18 @@ fn with_hello(each: impl FnOnce(&Names<'_>, &Inputs<'_>)) {
     let tc = shelf();
     let files = [("/hello/src/main.rs".to_string(), HELLO.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "hello", dir: "/hello/", root: "/hello/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello",
+        dir: "/hello/",
+        root: "/hello/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names: Names<'_> =
+        inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     each(&names, &inputs);
 }
 
@@ -88,17 +100,31 @@ fn with_hello(each: impl FnOnce(&Names<'_>, &Inputs<'_>)) {
 fn a_std_hello_starts_at_the_shim() {
     with_hello(|names, _| {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let got: Roots = roots(names, &frame, ).unwrap_or_else(|e| panic!("the roots: {e}"));
-        let lang_start = linked_lang_start(names).unwrap_or_else(|e| panic!("the start rule: {e}")).must("std links `#[lang = \"start\"]`");
+        let got: Roots = roots(names, &frame).unwrap_or_else(|e| panic!("the roots: {e}"));
+        let lang_start = linked_lang_start(names)
+            .unwrap_or_else(|e| panic!("the start rule: {e}"))
+            .must("std links `#[lang = \"start\"]`");
         let main = main_of(names);
-        assert_eq!(got.start, StartOf::LangStart(lang_start), "a Rust program with std starts through `#[lang = \"start\"]`");
+        assert_eq!(
+            got.start,
+            StartOf::LangStart(lang_start),
+            "a Rust program with std starts through `#[lang = \"start\"]`"
+        );
         assert_eq!(got.form, EntryForm::CMain, "the shim is `main(argc, argv)`");
         assert_eq!(got.len(), 2, "two root instances: `lang_start::<()>` and `main`");
         let shim = got.shim().must("the entry is the shim");
         // Row 0: `lang_start` at ONE argument (`T`, `main`'s return type `()`).
         assert_eq!(shim.lang_start.tabled, checker_of(lang_start));
-        assert_eq!(&shim.lang_start.name[..16], &checker_of(lang_start).0.to_le_bytes(), "row 0's name starts with `lang_start`'s key");
-        assert_eq!(&shim.lang_start.name[16..20], &1u32.to_le_bytes(), "`lang_start` at one argument");
+        assert_eq!(
+            &shim.lang_start.name[..16],
+            &checker_of(lang_start).0.to_le_bytes(),
+            "row 0's name starts with `lang_start`'s key"
+        );
+        assert_eq!(
+            &shim.lang_start.name[16..20],
+            &1u32.to_le_bytes(),
+            "`lang_start` at one argument"
+        );
         assert_eq!(shim.lang_start.symbol, fn_symbol_of_name(shim.lang_start.name));
         // Row 1: `main` at none: its key and a count of zero, nothing else.
         assert_eq!(shim.main.tabled, checker_of(main));
@@ -107,12 +133,20 @@ fn a_std_hello_starts_at_the_shim() {
         want.extend_from_slice(&0u32.to_le_bytes());
         assert_eq!(shim.main.name, &want[..], "`main` at no argument");
         assert_eq!(shim.main.symbol, fn_symbol_of_name(&want));
-        assert_eq!(got.row(0), (shim.lang_start.tabled, shim.lang_start.name), "the walk's root rows are the shim's callees");
+        assert_eq!(
+            got.row(0),
+            (shim.lang_start.tabled, shim.lang_start.name),
+            "the walk's root rows are the shim's callees"
+        );
         assert_eq!(got.row(1), (shim.main.tabled, shim.main.name));
         // The entry is the shim, which is special; the rows are instances, which are not.
         assert_eq!(got.entry, shim_symbol(shim.lang_start.symbol, shim.main.symbol));
         assert!(matches!(special_of(&got.entry, &got), Some(Special::Shim(s)) if s == shim));
-        assert_eq!(special_of(&shim.main.symbol, &got), None, "`main` is an instance, not a special record");
+        assert_eq!(
+            special_of(&shim.main.symbol, &got),
+            None,
+            "`main` is an instance, not a special record"
+        );
         let line = got.line().to_string();
         assert!(line.starts_with("c-main:"), "{line}");
         assert_eq!(line.len(), got.line().len());
@@ -127,7 +161,8 @@ fn row_of(key: u128, name: &mut Vec<u8>) -> (ItemKey, Symbol) {
     let mut out = blaze_ladder::body_ids::EntryBuffer::new();
     let item = ItemKey(key);
     {
-        encode_instance_into(item, List::EMPTY, tys.view(), &mut out).unwrap_or_else(|e| panic!("the name: {e}"));
+        encode_instance_into(item, List::EMPTY, tys.view(), &mut out)
+            .unwrap_or_else(|e| panic!("the name: {e}"));
     }
     name.extend_from_slice(&out);
     (item, fn_symbol_of_name(&out))
@@ -140,16 +175,25 @@ fn each_special_is_found_the_second_time() {
     let (ls, ls_symbol) = row_of(0x11, &mut a);
     let (main, main_symbol) = row_of(0x22, &mut b);
     let (other, other_symbol) = row_of(0x33, &mut c);
-    let shim = Shim { lang_start: RootRow { tabled: ls, name: &a, symbol: ls_symbol }, main: RootRow { tabled: main, name: &b, symbol: main_symbol } };
+    let shim = Shim {
+        lang_start: RootRow { tabled: ls, name: &a, symbol: ls_symbol },
+        main: RootRow { tabled: main, name: &b, symbol: main_symbol },
+    };
     let builder = builder();
     let mut store = MemoryStore::new();
     let mut keys = Vec::new();
     for which in [Special::Shim(shim), Special::Getter, Special::Ender] {
-        let first = make_special(which, &builder, &mut store).unwrap_or_else(|e| panic!("{}: {e}", which.name()));
+        let first = make_special(which, &builder, &mut store)
+            .unwrap_or_else(|e| panic!("{}: {e}", which.name()));
         assert!(!first.found, "{}: made the first time", which.name());
         let puts = store.puts;
-        assert!(store.get(first.key).must("the store reads").is_some(), "{}: put under its key", which.name());
-        let second = make_special(which, &builder, &mut store).unwrap_or_else(|e| panic!("{}: {e}", which.name()));
+        assert!(
+            store.get(first.key).must("the store reads").is_some(),
+            "{}: put under its key",
+            which.name()
+        );
+        let second = make_special(which, &builder, &mut store)
+            .unwrap_or_else(|e| panic!("{}: {e}", which.name()));
         assert!(second.found, "{}: found the second time, not made", which.name());
         assert_eq!(second.key, first.key, "{}: one key", which.name());
         assert_eq!(store.puts, puts, "{}: no second write", which.name());
@@ -160,7 +204,8 @@ fn each_special_is_found_the_second_time() {
     assert_eq!(keys.len(), 3, "the three specials are three keys");
     // The control: the shim of other callees is another key (its key holds the roots).
     let moved = Shim { main: RootRow { tabled: other, name: &c, symbol: other_symbol }, ..shim };
-    let made = make_special(Special::Shim(moved), &builder, &mut store).unwrap_or_else(|e| panic!("the moved shim: {e}"));
+    let made = make_special(Special::Shim(moved), &builder, &mut store)
+        .unwrap_or_else(|e| panic!("the moved shim: {e}"));
     assert!(!made.found, "a shim of another `main` is not found under the first one's key");
     assert_ne!(made.symbol, shim_symbol(ls_symbol, main_symbol));
 }
@@ -182,12 +227,20 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
     /// The texts, with no origins kept.
-    fn expansion(&self, krate: usize, call: blaze_ids::id::ItemKey) -> Option<LoadedExpansion<'static>> {
+    fn expansion(
+        &self,
+        krate: usize,
+        call: blaze_ids::id::ItemKey,
+    ) -> Option<LoadedExpansion<'static>> {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         Some(LoadedExpansion { text, origins: None })
     }
@@ -202,29 +255,68 @@ fn leak(s: &str) -> &'static str {
 fn the_start_rule_agrees_over_records() {
     with_hello(|names, _| {
         alloc();
-        let solved = start_of(names).unwrap_or_else(|e| panic!("the start rule over the solved names: {e}"));
+        let solved =
+            start_of(names).unwrap_or_else(|e| panic!("the start rule over the solved names: {e}"));
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let solved_roots = roots(names, &frame, ).unwrap_or_else(|e| panic!("the roots over the solved names: {e}"));
+        let solved_roots =
+            roots(names, &frame).unwrap_or_else(|e| panic!("the roots over the solved names: {e}"));
         // The records written from the solve.
         let crates = names.crates();
-        let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+        let crate_names: &'static [&'static str] =
+            Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
         let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new() };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-            kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
+            kept.expansions.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                    .collect(),
+            );
         }
-        let reader_frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+        let reader_frame: &'static blaze_ladder::front2::locals::LocalSources =
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::locals::LocalSources::default(),
+            ));
         let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
         let load: &'static Kept = Box::leak(Box::new(kept));
-        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
-        let over_records = start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
+        let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+            keys,
+            load,
+            log,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::source::RecordsStorage::default(),
+            )),
+        )));
+        let over_records =
+            start_of(records).unwrap_or_else(|e| panic!("the start rule over records: {e}"));
         let errors: Vec<String> = records.errors().iter().map(|e| e.to_string()).collect();
         assert!(errors.is_empty(), "the records filed {errors:?}");
         assert_eq!(over_records, solved, "one start rule, one answer, over either source");
-        let records_roots = roots(records, reader_frame, ).unwrap_or_else(|e| panic!("the roots over records: {e}"));
+        let records_roots =
+            roots(records, reader_frame).unwrap_or_else(|e| panic!("the roots over records: {e}"));
         assert_eq!(records_roots.entry, solved_roots.entry, "the same entry");
         assert_eq!(records_roots.form, solved_roots.form, "the same form");
         assert_eq!(records_roots.len(), solved_roots.len());
@@ -232,6 +324,9 @@ fn the_start_rule_agrees_over_records() {
             assert_eq!(records_roots.root(i), solved_roots.root(i), "root row {i}");
         }
         // The line is a function of the form and the symbol alone.
-        assert_eq!(records_roots.line(), EntryLine { form: solved_roots.form, symbol: solved_roots.entry });
+        assert_eq!(
+            records_roots.line(),
+            EntryLine { form: solved_roots.form, symbol: solved_roots.entry }
+        );
     });
 }

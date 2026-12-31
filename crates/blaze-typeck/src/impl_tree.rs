@@ -75,7 +75,10 @@ pub(crate) fn shape_of(v: TyView, cx: &impl TypeCtx) -> Option<Shape> {
         TyView::FnDef(k, _) => Shape::FnDef(k),
         TyView::FnPtr(l, _) => Shape::FnPtr(cx.list_len(l).saturating_sub(1)),
         // Neither futures nor closures can be named in impl headers.
-        TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::Future(..) | TyView::CoroutineOf { .. } => Shape::Closure,
+        TyView::Closure(..)
+        | TyView::ClosureOf { .. }
+        | TyView::Future(..)
+        | TyView::CoroutineOf { .. } => Shape::Closure,
         TyView::Opaque(k, _) => Shape::Opaque(k),
         TyView::Foreign(k) => Shape::Foreign(k),
         TyView::Dynamic(l) => Shape::Dynamic(principal(cx, l)),
@@ -147,11 +150,12 @@ impl Iterator for Candidates<'_> {
 }
 
 impl ImplTree {
-
     /// First branch. The returned row borrows the world's exact bucket.
     /// A second-branch fingerprint tree cannot see the other bucket.
     fn ground_row<'w, W: World>(
-        world: &'w W, key: ItemKey, node: PNode,
+        world: &'w W,
+        key: ItemKey,
+        node: PNode,
     ) -> Result<Option<TraitBitRow<'w>>, ResolveError> {
         let Some(shape) = crate::trait_bitmat::head(node) else { return Ok(None) };
         let mut reads = Reads::new_in(world);
@@ -208,10 +212,22 @@ impl ImplTree {
             return Ok(tree);
         }
         {
-            tree.keys.try_reserve_exact(keys).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-            tree.entries.try_reserve_exact(keys).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-            tree.postings.try_reserve_exact(words).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
-            tree.wildcards.try_reserve_exact(blankets.len()).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+            tree.keys
+                .try_reserve_exact(keys)
+                .map_err(crate::AllocationCause::from)
+                .map_err(table_alloc)?;
+            tree.entries
+                .try_reserve_exact(keys)
+                .map_err(crate::AllocationCause::from)
+                .map_err(table_alloc)?;
+            tree.postings
+                .try_reserve_exact(words)
+                .map_err(crate::AllocationCause::from)
+                .map_err(table_alloc)?;
+            tree.wildcards
+                .try_reserve_exact(blankets.len())
+                .map_err(crate::AllocationCause::from)
+                .map_err(table_alloc)?;
             for &(_, row) in blankets {
                 tree.wildcards.push(row);
             }
@@ -224,7 +240,9 @@ impl ImplTree {
                 if inline(run) {
                     tree.entries.push(first);
                 } else {
-                    let (Ok(at), Ok(count)) = (u32::try_from(tree.postings.len()), u32::try_from(run.len())) else {
+                    let (Ok(at), Ok(count)) =
+                        (u32::try_from(tree.postings.len()), u32::try_from(run.len()))
+                    else {
                         return Ok(empty());
                     };
                     tree.entries.push(POSTING | at);
@@ -286,7 +304,9 @@ impl ImplTree {
             return Self::from_sorted(&[], lane);
         }
         let mut rows = alloc::vec::Vec::new();
-        ({ rows.try_reserve_exact(len) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ rows.try_reserve_exact(len) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for i in 0..cols.len {
             let at = lane * stride + (i as usize);
             let Some(bytes @ [first, ..]) = cols.bytes.get(at..) else {
@@ -313,7 +333,9 @@ impl ImplTree {
             return core::slice::from_ref(entry);
         }
         let at = (*entry & !POSTING) as usize;
-        let Some((count, rows)) = self.postings.as_slice().get(at..).and_then(|words| words.split_first()) else {
+        let Some((count, rows)) =
+            self.postings.as_slice().get(at..).and_then(|words| words.split_first())
+        else {
             return &[];
         };
         rows.get(..((*count) as usize)).unwrap_or(&[])
@@ -321,17 +343,28 @@ impl ImplTree {
 
     /// A goal wildcard admits every row.
     fn candidates(&self, goal: &Fingerprint) -> Option<Candidates<'_>> {
-        let key = if self.lane == DEEP { deep_key(goal.get(DEEP..)?, 1) } else { u32::from(*goal.get(self.lane)?) };
+        let key = if self.lane == DEEP {
+            deep_key(goal.get(DEEP..)?, 1)
+        } else {
+            u32::from(*goal.get(self.lane)?)
+        };
         if key == 0 || self.keys.is_empty() {
             return None;
         }
         Some(Candidates { exact: self.exact(key), blanket: self.wildcards.as_slice() })
     }
 
-    pub(crate) fn filter(&self, goal: &Fingerprint, cols: Columns<'_>, out: &mut Vec<u32>) -> Result<(), CheckError> {
+    pub(crate) fn filter(
+        &self,
+        goal: &Fingerprint,
+        cols: Columns<'_>,
+        out: &mut Vec<u32>,
+    ) -> Result<(), CheckError> {
         let Some(rows) = cols.valid_layout().then(|| self.candidates(goal)).flatten() else {
             // The external SIMD filter appends each ordinal at most once.
-            out.try_reserve(cols.len as usize).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+            out.try_reserve(cols.len as usize)
+                .map_err(crate::AllocationCause::from)
+                .map_err(table_alloc)?;
             prefilter::filter(goal, cols, out);
             return Ok(());
         };
@@ -376,9 +409,9 @@ mod packed_tests {
                 goal[DEEP..].fill(key);
                 let mut actual = Vec::new();
                 tree.filter(&goal, cols, &mut actual)?;
-                let expected = (0u32..).zip(heads).filter_map(|(i, &h)| {
-                    (key == 0 || h == 0 || h == key).then_some(i)
-                });
+                let expected = (0u32..)
+                    .zip(heads)
+                    .filter_map(|(i, &h)| (key == 0 || h == 0 || h == key).then_some(i));
                 assert!(actual.iter().copied().eq(expected));
             }
         }

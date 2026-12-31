@@ -4,13 +4,13 @@
 
 use core::cell::Cell;
 
-use std::collections::BTreeMap;
 use crate::engine::{Cand, K, Plan};
 use crate::loop_tokens::parse_uint_lit;
-use crate::rules::{self, View};
 use crate::rules::scope_track::{is_locally_allowed, matching_angle_close};
+use crate::rules::{self, View};
 use crate::sequences::{W_ENUM, W_STRUCT};
 use crate::{Cost, LintError, Rule, RuleSet, Scope, Template};
+use std::collections::BTreeMap;
 
 const MAX_TYPE_DEPTH: usize = 64;
 const PAYLOAD_LIMIT: u64 = 64;
@@ -37,13 +37,19 @@ pub(crate) struct Stream<'u> {
 
 impl<'u> Stream<'u> {
     pub(crate) const fn enabled(set: &RuleSet) -> bool {
-        rules::Stream::enabled(set) || set.runs(Rule::EagerOkOrConstruct) || set.runs(Rule::LargeResultErr)
+        rules::Stream::enabled(set)
+            || set.runs(Rule::EagerOkOrConstruct)
+            || set.runs(Rule::LargeResultErr)
     }
 
     pub(crate) fn new(saw: u64, active: Option<&RuleSet>) -> Self {
         Self {
             // A result-only walk needs no module finding buckets.
-            modules: if active.is_some_and(rules::Stream::enabled) { Some(rules::Stream::new(saw)) } else { None },
+            modules: if active.is_some_and(rules::Stream::enabled) {
+                Some(rules::Stream::new(saw))
+            } else {
+                None
+            },
             scopes: Vec::new(),
             definitions: BTreeMap::new(),
             errors: Vec::new(),
@@ -61,7 +67,12 @@ impl<'u> Stream<'u> {
     }
 
     pub(crate) fn token(
-        &mut self, set: &RuleSet, v: &View<'u, '_>, cands: &mut Vec<Cand>, i: usize, in_use: bool,
+        &mut self,
+        set: &RuleSet,
+        v: &View<'u, '_>,
+        cands: &mut Vec<Cand>,
+        i: usize,
+        in_use: bool,
     ) -> Result<(), LintError> {
         if let Some(modules) = &mut self.modules {
             modules.token(set, v, cands, i, in_use)?;
@@ -71,7 +82,10 @@ impl<'u> Stream<'u> {
         }
         let Some(t) = v.tok(i) else { return Ok(()) };
         // Macro input is a token tree, not necessarily Rust expressions or declarations.
-        if i >= self.macro_end && t.k == K::P(b'!') && i > 0 && v.path_ident(i - 1).is_some()
+        if i >= self.macro_end
+            && t.k == K::P(b'!')
+            && i > 0
+            && v.path_ident(i - 1).is_some()
             && !matches!(v.ident(i - 1), Some("if" | "while" | "return" | "match" | "break" | "in"))
         {
             let open = i + 1 + usize::from(v.is_ident(i - 1, "macro_rules"));
@@ -80,9 +94,15 @@ impl<'u> Stream<'u> {
             }
         }
         if i >= self.macro_end && !t.in_attr() {
-            if set.runs(Rule::EagerOkOrConstruct) && !t.in_comptime() && v.path_ident(i) == Some("ok_or") {
-                let piped = v.after_pipe(i) || (i >= 3 && v.colons(i - 2)
-                    && v.is_ident(i - 3, "Option") && crate::rules::scope_track::piped_path(v, i - 3));
+            if set.runs(Rule::EagerOkOrConstruct)
+                && !t.in_comptime()
+                && v.path_ident(i) == Some("ok_or")
+            {
+                let piped = v.after_pipe(i)
+                    || (i >= 3
+                        && v.colons(i - 2)
+                        && v.is_ident(i - 3, "Option")
+                        && crate::rules::scope_track::piped_path(v, i - 3));
                 if (t.after_dot() || piped) && eager_argument(v, i + 1, piped) {
                     report(v, cands, i, Template::EagerOkOrConstruct)?;
                 }
@@ -100,7 +120,8 @@ impl<'u> Stream<'u> {
                             // Duplicate names (e.g. cfg alternatives) cannot be resolved reliably.
                             def.set(Definition::Unknown);
                         } else {
-                            let _previous = self.definitions.insert(key, Cell::new(Definition::At(i)));
+                            let _previous =
+                                self.definitions.insert(key, Cell::new(Definition::At(i)));
                         }
                         if t.word() == W_ENUM && error_name(name) {
                             self.errors.push((scope, i));
@@ -136,7 +157,10 @@ impl<'u> Stream<'u> {
 }
 
 fn report(
-    v: &View<'_, '_>, cands: &mut Vec<Cand>, at: usize, template: Template
+    v: &View<'_, '_>,
+    cands: &mut Vec<Cand>,
+    at: usize,
+    template: Template,
 ) -> Result<(), LintError> {
     if !template.rule().lint().is_some_and(|name| is_locally_allowed(v, at, name)) {
         cands.push(Cand { template, range: v.span(at, at), arg: None, plan: Plan::None });
@@ -178,7 +202,12 @@ fn eager_argument(v: &View<'_, '_>, mut open: usize, piped: bool) -> bool {
     if v.colons(at) {
         at += 2;
     }
-    if matches!(v.ident(at), Some("if" | "match" | "loop" | "async" | "unsafe" | "const" | "comptime" | "return" | "move")) {
+    if matches!(
+        v.ident(at),
+        Some(
+            "if" | "match" | "loop" | "async" | "unsafe" | "const" | "comptime" | "return" | "move"
+        )
+    ) {
         return false;
     }
     if v.path_ident(at).is_some() || matches!(v.kind(at), Some(K::Lit | K::Int | K::Float)) {
@@ -328,7 +357,9 @@ impl<'u> Layout<'_, 'u, '_> {
             }
             if v.is_ident(i, "pub") {
                 i += 1;
-                if v.punct(i, b'(') && matches!(v.ident(i + 1), Some("crate" | "super" | "self" | "in")) {
+                if v.punct(i, b'(')
+                    && matches!(v.ident(i + 1), Some("crate" | "super" | "self" | "in"))
+                {
                     i = next(v, i);
                 }
             }
@@ -426,7 +457,10 @@ impl<'u> Layout<'_, 'u, '_> {
                         def.set(Definition::Measuring);
                         match self.definition(at, depth) {
                             Ok(payload) => {
-                                def.set(Definition::Measured { bytes: payload.bytes, depth: payload.used_depth });
+                                def.set(Definition::Measured {
+                                    bytes: payload.bytes,
+                                    depth: payload.used_depth,
+                                });
                                 (payload.bytes, payload.used_depth)
                             }
                             Err(limit) => {
@@ -448,7 +482,13 @@ impl<'u> Layout<'_, 'u, '_> {
             "u128" | "i128" | "NonZeroU128" | "NonZeroI128" => 16,
             "String" | "Vec" | "PathBuf" => 3 * WORD_BYTES,
             // Reserve six words for an unresolved error, none for unrelated unknowns.
-            other => if error_name(other) { 6 * WORD_BYTES } else { 0 },
+            other => {
+                if error_name(other) {
+                    6 * WORD_BYTES
+                } else {
+                    0
+                }
+            }
         };
         // A named inline cause may dominate the enum even when the item's
         // tokens do not include the definition needed to measure it.
@@ -458,7 +498,11 @@ impl<'u> Layout<'_, 'u, '_> {
 
 fn pointer(v: &View<'_, '_>, i: usize, end: usize) -> Payload {
     let slice = v.punct(i, b'[') && separator(v, i + 1, end - 1, b';') == end - 1;
-    Payload::plain(if slice || matches!(v.ident(i), Some("str" | "dyn")) { 2 * WORD_BYTES } else { WORD_BYTES })
+    Payload::plain(if slice || matches!(v.ident(i), Some("str" | "dyn")) {
+        2 * WORD_BYTES
+    } else {
+        WORD_BYTES
+    })
 }
 
 #[cfg(test)]
@@ -501,8 +545,8 @@ fn malformed_angles_stop_at_the_field_boundary() {
 #[cfg(test)]
 #[test]
 fn cached_layouts_respect_depth_in_either_declaration_order() {
-    use core::fmt::Write;
     use crate::rules::tests::{FILE, found};
+    use core::fmt::Write;
     let shallow = "enum ShallowErr { A(Outer) } ";
     for (before, after) in [(shallow, ""), ("", shallow)] {
         // Outer -> Big -> array -> u8 takes four visits. Try one short and an exact fit.
@@ -533,6 +577,9 @@ fn cached_layouts_respect_depth_in_either_declaration_order() {
 fn word_costs_use_the_smallest_supported_layout() {
     use crate::rules::tests::{FILE, found};
     let rule = Rule::LargeResultErr;
-    assert!(found(rule, "enum ReadErr { A([usize; 9]), B([&str; 8]), C([Box<u8>; 16]) }", FILE).is_empty());
+    assert!(
+        found(rule, "enum ReadErr { A([usize; 9]), B([&str; 8]), C([Box<u8>; 16]) }", FILE)
+            .is_empty()
+    );
     assert_eq!(found(rule, "enum ReadErr { A([usize; 17]) }", FILE).len(), 1);
 }

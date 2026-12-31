@@ -19,8 +19,8 @@ use core::{
     ffi::{CStr, c_char, c_void},
 };
 
-use libc as thread;
 use crate::raw::FrameworkImage;
+use libc as thread;
 
 use super::{Looked, Place, Roots, TrustError, Why};
 
@@ -28,10 +28,12 @@ type CfRef = *const c_void;
 type OsStatus = i32;
 
 const SECURITY: &CStr = c"/System/Library/Frameworks/Security.framework/Security";
-const CORE_FOUNDATION: &CStr = c"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+const CORE_FOUNDATION: &CStr =
+    c"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
 
 /// `kSecTrustSettingsDomainUser` and `kSecTrustSettingsDomainAdmin`, in the order asked.
-const DOMAINS: [(u32, &str); 2] = [(0, "the user's trust settings"), (1, "the admin's trust settings")];
+const DOMAINS: [(u32, &str); 2] =
+    [(0, "the user's trust settings"), (1, "the admin's trust settings")];
 const ERR_NO_TRUST_SETTINGS: OsStatus = -25263;
 const ERR_ITEM_NOT_FOUND: OsStatus = -25300;
 const CF_NUMBER_SINT32: isize = 3;
@@ -39,7 +41,6 @@ const CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
 const RESULT_TRUST_ROOT: i32 = 1;
 const RESULT_TRUST_AS_ROOT: i32 = 2;
 const RESULT_DENY: i32 = 3;
-
 
 /// The calls, found once ([`Frameworks::get`]); each type is the symbol's as its header
 /// declares it.
@@ -98,7 +99,11 @@ impl Frameworks {
                 string_create_with_c_string: symbol(cf, cfs, c"CFStringCreateWithCString")?,
                 copy_anchor_certificates: symbol(sec, secs, c"SecTrustCopyAnchorCertificates")?,
                 settings_copy_certificates: symbol(sec, secs, c"SecTrustSettingsCopyCertificates")?,
-                settings_copy_trust_settings: symbol(sec, secs, c"SecTrustSettingsCopyTrustSettings")?,
+                settings_copy_trust_settings: symbol(
+                    sec,
+                    secs,
+                    c"SecTrustSettingsCopyTrustSettings",
+                )?,
                 certificate_copy_data: symbol(sec, secs, c"SecCertificateCopyData")?,
                 policy_copy_properties: symbol(sec, secs, c"SecPolicyCopyProperties")?,
                 policy_oid: symbol(sec, secs, c"kSecPolicyOid")?,
@@ -137,7 +142,13 @@ impl Frameworks {
 
     fn string(&self, text: &CStr) -> Option<Owned<'_>> {
         // SAFETY: a NUL-terminated UTF-8 string; the result is ours to release.
-        let made = unsafe { (self.string_create_with_c_string)(core::ptr::null(), text.as_ptr(), CF_STRING_ENCODING_UTF8) };
+        let made = unsafe {
+            (self.string_create_with_c_string)(
+                core::ptr::null(),
+                text.as_ptr(),
+                CF_STRING_ENCODING_UTF8,
+            )
+        };
         Owned::new(self, made)
     }
 }
@@ -160,13 +171,18 @@ impl Drop for Owned<'_> {
 }
 
 fn open(path: &'static CStr, name: &'static str) -> Result<FrameworkImage, Looked> {
-    FrameworkImage::open(path).ok_or(Looked { place: Place::System(name), why: Why::Missing { symbol: None } })
+    FrameworkImage::open(path)
+        .ok_or(Looked { place: Place::System(name), why: Why::Missing { symbol: None } })
 }
 
 /// # Safety
 ///
 /// `F` is a pointer type that is the symbol's type as its header declares it.
-unsafe fn symbol<F: Copy>(handle: *mut c_void, framework: &'static str, name: &'static CStr) -> Result<F, Looked> {
+unsafe fn symbol<F: Copy>(
+    handle: *mut c_void,
+    framework: &'static str,
+    name: &'static CStr,
+) -> Result<F, Looked> {
     const {
         assert!(size_of::<F>() == size_of::<*mut c_void>(), "a symbol is one address");
         assert!(align_of::<F>() == align_of::<*mut c_void>(), "a symbol has pointer alignment");
@@ -197,7 +213,10 @@ fn decide(f: &Frameworks, settings: CfRef, keys: &Keys<'_>) -> Option<Decision> 
         let policy = unsafe { (f.dictionary_get_value)(entry, keys.policy.0) };
         if !policy.is_null() {
             // SAFETY: a live SecPolicy; its properties are ours to release.
-            let Some(properties) = Owned::new(f, unsafe { (f.policy_copy_properties)(policy) }) else { continue };
+            let Some(properties) = Owned::new(f, unsafe { (f.policy_copy_properties)(policy) })
+            else {
+                continue;
+            };
             // SAFETY: the constants' addresses, read once each; a live dictionary.
             let ssl = unsafe {
                 let oid = (f.dictionary_get_value)(properties.0, *f.policy_oid);
@@ -211,7 +230,9 @@ fn decide(f: &Frameworks, settings: CfRef, keys: &Keys<'_>) -> Option<Decision> 
         let result = unsafe {
             let number = (f.dictionary_get_value)(entry, keys.result.0);
             let mut value = RESULT_TRUST_ROOT;
-            if !number.is_null() && (f.number_get_value)(number, CF_NUMBER_SINT32, (&raw mut value).cast()) == 0 {
+            if !number.is_null()
+                && (f.number_get_value)(number, CF_NUMBER_SINT32, (&raw mut value).cast()) == 0
+            {
                 // An unrepresentable decision cannot authorize a root.
                 return Some(Decision::Deny);
             }
@@ -239,9 +260,16 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
     let f = Frameworks::get().map_err(|looked| TrustError { looked: vec![looked] })?;
     let mut looked = Vec::new();
     let fail = |looked: Vec<Looked>| Err(TrustError { looked });
-    let missing = |key: &'static str| Looked { place: Place::System("CoreFoundation.framework"), why: Why::Missing { symbol: Some(key) } };
-    let Some(policy) = f.string(c"kSecTrustSettingsPolicy") else { return fail(vec![missing("CFStringCreateWithCString")]) };
-    let Some(result) = f.string(c"kSecTrustSettingsResult") else { return fail(vec![missing("CFStringCreateWithCString")]) };
+    let missing = |key: &'static str| Looked {
+        place: Place::System("CoreFoundation.framework"),
+        why: Why::Missing { symbol: Some(key) },
+    };
+    let Some(policy) = f.string(c"kSecTrustSettingsPolicy") else {
+        return fail(vec![missing("CFStringCreateWithCString")]);
+    };
+    let Some(result) = f.string(c"kSecTrustSettingsResult") else {
+        return fail(vec![missing("CFStringCreateWithCString")]);
+    };
     let keys = Keys { policy, result };
 
     // Each domain's decisions, the user's first: (DER, decision), the first for a DER kept.
@@ -257,7 +285,10 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
                 continue;
             }
             status => {
-                looked.push(Looked { place: Place::System(name), why: Why::Status { call: "SecTrustSettingsCopyCertificates", status } });
+                looked.push(Looked {
+                    place: Place::System(name),
+                    why: Why::Status { call: "SecTrustSettingsCopyCertificates", status },
+                });
                 return fail(looked);
             }
         }
@@ -266,7 +297,8 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
         for cert in f.items(certs.0) {
             let mut settings: CfRef = core::ptr::null();
             // SAFETY: a live certificate of the array; the settings are ours to release.
-            let status = unsafe { (f.settings_copy_trust_settings)(cert, domain, &raw mut settings) };
+            let status =
+                unsafe { (f.settings_copy_trust_settings)(cert, domain, &raw mut settings) };
             let decision = match status {
                 0 => {
                     let Some(settings) = Owned::new(f, settings) else { continue };
@@ -295,13 +327,17 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
     let mut roots = Roots::new_in(alloc);
     // One read of the store made these: the count is the value's ([`Roots::reads`]).
     roots.reads = 1;
-    let denied = |der: &[u8]| decided.iter().any(|(it, d)| *d == Decision::Deny && f.bytes(it) == der);
+    let denied =
+        |der: &[u8]| decided.iter().any(|(it, d)| *d == Decision::Deny && f.bytes(it) == der);
     let mut anchors: CfRef = core::ptr::null();
     // SAFETY: an out pointer to a local; the array, when given, is ours to release.
     let status = unsafe { (f.copy_anchor_certificates)(&raw mut anchors) };
     let place = Place::System("the system's anchors");
     if status != 0 {
-        looked.push(Looked { place, why: Why::Status { call: "SecTrustCopyAnchorCertificates", status } });
+        looked.push(Looked {
+            place,
+            why: Why::Status { call: "SecTrustCopyAnchorCertificates", status },
+        });
         return fail(looked);
     }
     let mut gave = 0u32;
@@ -323,7 +359,10 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
     for (der, decision) in &decided {
         if *decision == Decision::Trust {
             if let Err(over) = roots.add(f.bytes(der)) {
-                looked.push(Looked { place: Place::System("the trust settings"), why: Why::Over(over) });
+                looked.push(Looked {
+                    place: Place::System("the trust settings"),
+                    why: Why::Over(over),
+                });
                 return fail(looked);
             }
         }

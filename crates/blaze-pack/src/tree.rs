@@ -5,15 +5,14 @@
 //! <kind> <blake3 hex of the bytes> <length> <path>\n   one line a file, sorted by the path's bytes
 //! ```
 
-
-use core::fmt;
-use core::fmt::Write as _;
 use alloc::string::String;
 use arrayvec::ArrayString;
+use core::fmt;
+use core::fmt::Write as _;
 
 use alloc::collections::BTreeMap;
-use alloc::vec::Vec;
 use alloc::collections::btree_map::Entry;
+use alloc::vec::Vec;
 
 use crate::{Blake3, Cut};
 
@@ -103,7 +102,10 @@ pub(crate) fn bad_relative_path(path: &str) -> Option<&'static str> {
     if path.contains('\\') {
         return Some("contains a backslash");
     }
-    if path.split('/').any(|part| matches!(part.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic())) {
+    if path
+        .split('/')
+        .any(|part| matches!(part.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()))
+    {
         return Some("has a drive-qualified part");
     }
     if path.split('/').any(|part| part.eq_ignore_ascii_case(".git")) {
@@ -203,12 +205,10 @@ pub(crate) fn verify_in<'e, 'p>(
 ) -> Result<VerifiedTree<'e, 'p>, TreeProblem> {
     let mut previous = None;
     for entry in entries {
-        let path = VerifiedTreePath::check(entry.path).map_err(|why| TreeProblem::Path {
-            path: Cut::of(entry.path.as_bytes()), why,
-        })?;
+        let path = VerifiedTreePath::check(entry.path)
+            .map_err(|why| TreeProblem::Path { path: Cut::of(entry.path.as_bytes()), why })?;
         let why = entry.kind.bad_length(entry.len).or_else(|| {
-            previous.is_some_and(|path: &str| path > entry.path)
-                .then_some("is out of byte order")
+            previous.is_some_and(|path: &str| path > entry.path).then_some("is out of byte order")
         });
         if let Some(why) = why {
             return Err(TreeProblem::Path { path: Cut::of(entry.path.as_bytes()), why });
@@ -247,7 +247,11 @@ fn verify_names_in<'e, 'p>(
                 let id = names.len();
                 match names.entry((parent, part)) {
                     Entry::Vacant(slot) => {
-                        let name = if file { Name::File(path) } else { Name::Dir { id, spelling, descendant: path } };
+                        let name = if file {
+                            Name::File(path)
+                        } else {
+                            Name::Dir { id, spelling, descendant: path }
+                        };
                         slot.insert(name);
                         parent = Some(id);
                     }
@@ -268,10 +272,11 @@ fn verify_names_in<'e, 'p>(
                             parent = Some(*id);
                         }
                         Name::File(_) | Name::Dir { .. } => {
-                            let prefix = path.as_bytes().get(..end).ok_or_else(|| TreeProblem::Path {
-                                path: Cut::of(path.as_bytes()),
-                                why: "has an invalid component boundary",
-                            })?;
+                            let prefix =
+                                path.as_bytes().get(..end).ok_or_else(|| TreeProblem::Path {
+                                    path: Cut::of(path.as_bytes()),
+                                    why: "has an invalid component boundary",
+                                })?;
                             return Err(TreeProblem::Twice { path: Cut::of(prefix) });
                         }
                     },
@@ -293,7 +298,9 @@ pub fn listing_in(entries: &mut [TreeEntry<'_>]) -> Result<Vec<u8>, TreeProblem>
     out.push_str(HEADER);
     for entry in verified.0 {
         with_entry_parts(entry, |parts| {
-            for part in parts { out.push_str(part); }
+            for part in parts {
+                out.push_str(part);
+            }
         });
     }
     Ok(out.into_bytes())
@@ -332,7 +339,10 @@ impl fmt::Display for ParseProblem {
             Self::NoHeader => write!(f, "the listing does not start `{}`", HEADER.trim_end()),
             Self::Line { line, why } => write!(f, "line {line} of the tree's listing {why}"),
             Self::Blake3 { line, error } => {
-                write!(f, "line {line} of the tree's listing has no lower-case BLAKE3 of 64 digits: {error}")
+                write!(
+                    f,
+                    "line {line} of the tree's listing has no lower-case BLAKE3 of 64 digits: {error}"
+                )
             }
             Self::Tree(problem) => fmt::Display::fmt(problem, f),
         }
@@ -344,11 +354,14 @@ impl core::error::Error for ParseProblem {}
 /// Read exactly the encoding produced by [`listing_in`], borrowing paths from `bytes`.
 /// Split on LF alone because tree 3 preserves CR and tabs as path bytes.
 pub fn parse_in<'p>(bytes: &'p [u8]) -> Result<Vec<TreeEntry<'p>>, ParseProblem> {
-    let text = core::str::from_utf8(bytes)
-        .map_err(|error| ParseProblem::Line {
-            line: 0,
-            why: if error.error_len().is_some() { "contains invalid UTF-8" } else { "ends in incomplete UTF-8" },
-        })?;
+    let text = core::str::from_utf8(bytes).map_err(|error| ParseProblem::Line {
+        line: 0,
+        why: if error.error_len().is_some() {
+            "contains invalid UTF-8"
+        } else {
+            "ends in incomplete UTF-8"
+        },
+    })?;
     let body = text.strip_prefix(HEADER).ok_or(ParseProblem::NoHeader)?;
     let mut entries: Vec<TreeEntry<'p>> = Vec::new();
     for (at, line) in body.split_terminator('\n').enumerate() {
@@ -370,15 +383,18 @@ pub fn parse_in<'p>(bytes: &'p [u8]) -> Result<Vec<TreeEntry<'p>>, ParseProblem>
         {
             return Err(refused("has no length in decimal digits with no leading zero"));
         }
-        let len = len.bytes().try_fold(0u64, |n, digit| {
-            n.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
-        }).ok_or(refused("has a length past 64 bits"))?;
+        let len = len
+            .bytes()
+            .try_fold(0u64, |n, digit| n.checked_mul(10)?.checked_add(u64::from(digit - b'0')))
+            .ok_or(refused("has a length past 64 bits"))?;
         let path = VerifiedTreePath::check(path)
-            .map_err(|_| refused("has a path a tree can't have"))?.as_str();
+            .map_err(|_| refused("has a path a tree can't have"))?
+            .as_str();
         if let Some(why) = kind.bad_length(len) {
             if kind == Kind::Link {
                 return Err(ParseProblem::Tree(TreeProblem::Path {
-                    path: Cut::of(path.as_bytes()), why,
+                    path: Cut::of(path.as_bytes()),
+                    why,
                 }));
             }
             return Err(refused(why));
@@ -402,7 +418,9 @@ pub fn parse_in<'p>(bytes: &'p [u8]) -> Result<Vec<TreeEntry<'p>>, ParseProblem>
 mod tests {
     use arrayvec::ArrayString;
 
-    use super::{HEADER, Kind, ParseProblem, TreeEntry, TreeProblem, check_in, listing_in, parse_in};
+    use super::{
+        HEADER, Kind, ParseProblem, TreeEntry, TreeProblem, check_in, listing_in, parse_in,
+    };
     use crate::{Blake3, must_ok};
 
     #[test]
@@ -415,9 +433,16 @@ mod tests {
             assert!(!mapping.is_empty() && !mapping.contains('/'));
             let mut buf = [0u8; 4];
             if unicode_normalization::UnicodeNormalization::nfd(&*key.encode_utf8(&mut buf))
-                .eq(core::iter::once(key)) {
-                assert!(mapping.chars().all(|ch| unicode_normalization::char::canonical_combining_class(ch) == 0));
-                assert!(unicode_normalization::UnicodeNormalization::nfd(mapping).eq(mapping.chars()));
+                .eq(core::iter::once(key))
+            {
+                assert!(
+                    mapping
+                        .chars()
+                        .all(|ch| unicode_normalization::char::canonical_combining_class(ch) == 0)
+                );
+                assert!(
+                    unicode_normalization::UnicodeNormalization::nfd(mapping).eq(mapping.chars())
+                );
             }
         }
     }
@@ -449,8 +474,12 @@ mod tests {
             TreeEntry { kind: Kind::Exec, len: u64::MAX, ..file("d/é") },
         ];
         let bytes = must_ok(listing_in(&mut entries), "list all modes");
-        let expected = listing(&[("file", "0  a b\t\r\n"), ("link", "1 d/l\n"),
-            ("exec", "18446744073709551615 d/é\n"), ("submodule", "20 v8\n")]);
+        let expected = listing(&[
+            ("file", "0  a b\t\r\n"),
+            ("link", "1 d/l\n"),
+            ("exec", "18446744073709551615 d/é\n"),
+            ("submodule", "20 v8\n"),
+        ]);
         assert_eq!(bytes.as_slice(), expected.as_bytes());
         let mut parsed = must_ok(parse_in(&bytes), "parse all modes");
         assert_eq!(parsed.as_slice(), &entries[..]);
@@ -464,7 +493,10 @@ mod tests {
         let mut entries = [TreeEntry { kind: Kind::Link, ..file("l") }];
         assert!(matches!(listing_in(&mut entries), Err(TreeProblem::Path { .. })));
         let bytes = listing(&[("link", "0 l\n")]);
-        assert!(matches!(parse_in(bytes.as_bytes()), Err(ParseProblem::Tree(TreeProblem::Path { .. }))));
+        assert!(matches!(
+            parse_in(bytes.as_bytes()),
+            Err(ParseProblem::Tree(TreeProblem::Path { .. }))
+        ));
     }
 
     #[test]
@@ -479,10 +511,11 @@ mod tests {
         ] {
             assert!(matches!(parse_in(text.as_bytes()), Err(ParseProblem::Blake3 { line: 2, .. })));
         }
-        for text in [
-            "blaze tree 3\n\n", "blaze tree 3\ndir\n", "blaze tree 3\nfile\n",
-        ] {
-            assert!(matches!(parse_in(text.as_bytes()), Err(ParseProblem::Line { line: 2, .. })), "{text:?}");
+        for text in ["blaze tree 3\n\n", "blaze tree 3\ndir\n", "blaze tree 3\nfile\n"] {
+            assert!(
+                matches!(parse_in(text.as_bytes()), Err(ParseProblem::Line { line: 2, .. })),
+                "{text:?}"
+            );
         }
         for text in [
             listing(&[("file", "1\n")]),
@@ -494,7 +527,10 @@ mod tests {
             listing(&[("file", "1 ../a\n")]),
             listing(&[("file", "1 a")]),
         ] {
-            assert!(matches!(parse_in(text.as_bytes()), Err(ParseProblem::Line { line: 2, .. })), "{text:?}");
+            assert!(
+                matches!(parse_in(text.as_bytes()), Err(ParseProblem::Line { line: 2, .. })),
+                "{text:?}"
+            );
         }
         for text in [
             listing(&[("file", "1 b\n"), ("file", "1 a\n")]),
@@ -506,19 +542,19 @@ mod tests {
 
     #[test]
     fn tree_checks_components_and_reports_first_conflicting_entry() {
-        for path in ["", "/a", "a/", "a//b", ".", "x/..", "a/.GiT/b", "x/c:f", "a\0", "a\\b", "a\n"] {
+        for path in ["", "/a", "a/", "a//b", ".", "x/..", "a/.GiT/b", "x/c:f", "a\0", "a\\b", "a\n"]
+        {
             assert!(matches!(listing_in(&mut [file(path)]), Err(TreeProblem::Path { .. })));
         }
         assert!(matches!(check_in(&[file("z"), file("a")]), Err(TreeProblem::Path { .. })));
         for (a, b) in [("a", "a"), ("ß", "SS"), ("é/a", "e\u{301}/b"), ("a/ﬀ", "a/ff")] {
             assert!(matches!(listing_in(&mut [file(a), file(b)]), Err(TreeProblem::Twice { .. })));
         }
-        let aliases = listing(&[("file", "0 Z\n"), ("file", "0 s\n"),
-            ("file", "0 z\n"), ("file", "0 ſ\n")]);
+        let aliases =
+            listing(&[("file", "0 Z\n"), ("file", "0 s\n"), ("file", "0 z\n"), ("file", "0 ſ\n")]);
         assert!(matches!(parse_in(aliases.as_bytes()),
             Err(ParseProblem::Tree(TreeProblem::Twice { path })) if path.bytes() == b"z"));
-        let nested = listing(&[("file", "0 SS/a!\n"), ("file", "0 SS/a/b\n"),
-            ("link", "1 ß\n")]);
+        let nested = listing(&[("file", "0 SS/a!\n"), ("file", "0 SS/a/b\n"), ("link", "1 ß\n")]);
         assert!(matches!(parse_in(nested.as_bytes()),
             Err(ParseProblem::Tree(TreeProblem::Under { path, under }))
                 if path.bytes() == "ß".as_bytes() && under.bytes() == b"SS/a!"));

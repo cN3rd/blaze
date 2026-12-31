@@ -132,12 +132,11 @@ pub(crate) fn filter_words(n: usize) -> usize {
 fn filter_bits(h: u64, words: usize) -> [(usize, u64); 3] {
     let word_mask = words.saturating_sub(1);
     let step = mix(h) | 1;
-    [h, h.wrapping_add(step), h.wrapping_add(step.wrapping_mul(2))]
-        .map(|hash| {
-            // Only the low host word can contribute to the masked index.
-            let word = usize::from_le_bytes(arr(&(hash >> 6).to_le_bytes(), 0)) & word_mask;
-            (word, 1 << (hash & 63))
-        })
+    [h, h.wrapping_add(step), h.wrapping_add(step.wrapping_mul(2))].map(|hash| {
+        // Only the low host word can contribute to the masked index.
+        let word = usize::from_le_bytes(arr(&(hash >> 6).to_le_bytes(), 0)) & word_mask;
+        (word, 1 << (hash & 63))
+    })
 }
 
 pub(crate) fn filter_set(words: &mut [u64], h: u64) {

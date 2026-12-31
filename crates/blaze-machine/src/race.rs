@@ -70,7 +70,7 @@ impl<T> TransferHandle<T> {
     }
 
     /// Consumes and commits the transfer after winning verification, returning its payload.
-    
+
     #[inline]
     pub fn commit(self) -> T {
         self.payload
@@ -78,7 +78,7 @@ impl<T> TransferHandle<T> {
 
     /// Consumes and cancels the transfer at exact timestamp `at_us`, returning a typed
     /// [`CancelledTransfer`] receipt proving zero resource leak.
-    
+
     #[inline]
     pub fn cancel(self, reason: CancelReason, at_us: u64) -> CancelledTransfer<T> {
         CancelledTransfer {
@@ -134,12 +134,12 @@ pub trait RaceBranch: Sized {
     /// Advances this branch by one deterministic step at virtual timestamp `now_us`.
     /// Returns [`BranchStep::Pending`] with `self` while still active, or consumes `self`
     /// linearly on [`BranchStep::Candidate`] / [`BranchStep::Failed`].
-    
+
     fn poll_step(self, now_us: u64) -> BranchStep<Self, Self::Output, Self::Error>;
 
     /// Consumes this branch on linear cancellation at exact timestamp `now_us`, tearing down any
     /// owned [`TransferHandle`]s immediately.
-    
+
     fn cancel_linear(self, stopped: Stopped, now_us: u64) -> Self::CancelReceipt;
 }
 
@@ -165,11 +165,7 @@ pub enum RaceVerdict<AOut, BOut, AErr, BErr, ACancel, BCancel> {
         other_failure: Option<BranchFailure<AErr>>,
     },
     /// Both branches failed or were rejected by their verification predicates.
-    BothFailed {
-        first: BranchFailure<AErr>,
-        second: BranchFailure<BErr>,
-        finished_at_us: u64,
-    },
+    BothFailed { first: BranchFailure<AErr>, second: BranchFailure<BErr>, finished_at_us: u64 },
     /// Neither branch reached a verified win before exhausting the bounded schedule or `max_steps`.
     StepBudgetExhausted { steps_taken: u32, max_steps: u32 },
 }
@@ -181,14 +177,7 @@ pub enum RaceProgress<A: RaceBranch, B: RaceBranch> {
     Pending(VerifiedRace<A, B>),
     /// Race concluded with a terminal [`RaceVerdict`].
     Finished(
-        RaceVerdict<
-            A::Output,
-            B::Output,
-            A::Error,
-            B::Error,
-            A::CancelReceipt,
-            B::CancelReceipt,
-        >,
+        RaceVerdict<A::Output, B::Output, A::Error, B::Error, A::CancelReceipt, B::CancelReceipt>,
     ),
 }
 
@@ -208,13 +197,7 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
     /// [`GraceBudget`].
     #[inline]
     pub const fn new(first: A, second: B, grace: GraceBudget) -> Self {
-        Self {
-            first: Some(first),
-            second: Some(second),
-            first_err: None,
-            second_err: None,
-            grace,
-        }
+        Self { first: Some(first), second: Some(second), first_err: None, second_err: None, grace }
     }
 
     /// Returns `true` if the first branch is still active.
@@ -230,7 +213,7 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
     }
 
     /// Cancels any still-active branches externally at `now_us` (consuming `self` linearly).
-    
+
     pub fn cancel_all(
         self,
         stopped: Stopped,
@@ -249,7 +232,7 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
     }
 
     /// Executes one deterministic step on `slot` at virtual timestamp `now_us`.
-    
+
     pub fn step<VF, VS>(
         self,
         slot: RaceSlot,
@@ -346,7 +329,7 @@ impl<A: RaceBranch, B: RaceBranch> VerifiedRace<A, B> {
 
     /// Drives this [`VerifiedRace`] deterministically over `schedule` (bounded by `max_steps`)
     /// while respecting `max_steps`.
-    
+
     pub fn drive_schedule<VF, VS>(
         self,
         schedule: &[(RaceSlot, u64)],
@@ -386,7 +369,7 @@ impl<A: RaceBranch, B: RaceBranch> Race<A, B> {
     /// Converts this [`Race<A, B>`] into a stackless [`VerifiedRace<A, B>`] that
     /// linearly cancels the losing branch the exact microsecond the winning branch passes
     /// verification.
-    
+
     #[inline]
     pub fn into_verified(self, grace: GraceBudget) -> VerifiedRace<A, B> {
         VerifiedRace::new(self.first, self.second, grace)
@@ -394,7 +377,7 @@ impl<A: RaceBranch, B: RaceBranch> Race<A, B> {
 
     /// Drives this [`Race<A, B>`] deterministically over `schedule` with exact-microsecond
     /// linear cancellation on verified win.
-    
+
     #[inline]
     pub fn drive_verified<VF, VS>(
         self,
@@ -408,7 +391,6 @@ impl<A: RaceBranch, B: RaceBranch> Race<A, B> {
         VF: FnMut(&A::Output) -> bool,
         VS: FnMut(&B::Output) -> bool,
     {
-        self.into_verified(grace)
-            .drive_schedule(schedule, verify_first, verify_second, max_steps)
+        self.into_verified(grace).drive_schedule(schedule, verify_first, verify_second, max_steps)
     }
 }

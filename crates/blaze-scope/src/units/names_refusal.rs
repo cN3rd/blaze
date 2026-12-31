@@ -13,7 +13,6 @@
 //!
 //! Sans-IO, like its parent: nothing here reads a file.
 
-
 use super::{RefusedCrate, UnitCrates};
 use crate::resolve::CrateInput;
 use alloc::vec::Vec;

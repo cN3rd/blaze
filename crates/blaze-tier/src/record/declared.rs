@@ -100,7 +100,9 @@ impl DeclaredKind {
         match self {
             DeclaredKind::Instance | DeclaredKind::Vtable => name_len > 0,
             DeclaredKind::Static | DeclaredKind::ThreadLocal => name_len == 0,
-            DeclaredKind::TlsDescriptor | DeclaredKind::TlsGetter | DeclaredKind::Bound => item == 0 && name_len == 0,
+            DeclaredKind::TlsDescriptor | DeclaredKind::TlsGetter | DeclaredKind::Bound => {
+                item == 0 && name_len == 0
+            }
         }
     }
 }
@@ -178,12 +180,22 @@ pub fn declare(e: &mut Emitted, by: &dyn Declares) -> Result<(), FormError> {
             return Err(FormError::DeclaredMissing { symbol: target.symbol, space: target.space });
         };
         if d.kind.space() != target.space {
-            return Err(FormError::DeclaredSpace { symbol: target.symbol, space: target.space, kind: d.kind });
+            return Err(FormError::DeclaredSpace {
+                symbol: target.symbol,
+                space: target.space,
+                kind: d.kind,
+            });
         }
         let (at, len) = text_range(e.text.len(), d.name.len())?;
-        { 
+        {
             e.text.extend_from_slice(d.name);
-            e.declared.push(DeclaredRow { symbol: target.symbol, kind: d.kind, item: d.item, at, len });
+            e.declared.push(DeclaredRow {
+                symbol: target.symbol,
+                kind: d.kind,
+                item: d.item,
+                at,
+                len,
+            });
         }
     }
     Ok(())
@@ -298,7 +310,8 @@ pub(super) fn check(
         if u64::from(r.at) != pos {
             return Err(FormError::TextLayout {
                 section: "declared instances",
-                row: u32::try_from(i).map_err(|_| FormError::TooLarge { what: "declared instances" })?,
+                row: u32::try_from(i)
+                    .map_err(|_| FormError::TooLarge { what: "declared instances" })?,
             });
         }
         pos += u64::from(r.len);
@@ -340,7 +353,8 @@ pub(super) fn check(
         let r = row(i);
         if i > 0 && row(i - 1).symbol >= r.symbol {
             return Err(FormError::DeclaredUnsorted {
-                row: u32::try_from(i).map_err(|_| FormError::TooLarge { what: "declared instances" })?,
+                row: u32::try_from(i)
+                    .map_err(|_| FormError::TooLarge { what: "declared instances" })?,
             });
         }
         if !r.kind.fits(r.item, r.len) {
@@ -358,7 +372,11 @@ pub(super) fn check(
         match row_of(tg.symbol) {
             None => return Err(FormError::DeclaredMissing { symbol: tg.symbol, space: tg.space }),
             Some(r) if r.kind.space() != tg.space => {
-                return Err(FormError::DeclaredSpace { symbol: tg.symbol, space: tg.space, kind: r.kind });
+                return Err(FormError::DeclaredSpace {
+                    symbol: tg.symbol,
+                    space: tg.space,
+                    kind: r.kind,
+                });
             }
             Some(_) => {}
         }

@@ -1,6 +1,5 @@
 //! Consolidated rung, `front_equal`, and toolchain-store integration tests for `blaze-ladder`.
 
-
 #[path = "../rungs/mod.rs"]
 pub mod rungs;
 #[path = "../toolchain_store/mod.rs"]

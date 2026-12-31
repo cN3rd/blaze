@@ -6,7 +6,6 @@
 #![feature(default_field_values)]
 #![feature(allocator_ext)]
 
-
 #[forbid(unsafe_code)]
 fn write_stderr_line(prefix: &str, body: &dyn core::fmt::Display) {
     use std::io::Write as _;

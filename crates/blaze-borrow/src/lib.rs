@@ -78,17 +78,22 @@ mod tests;
 
 pub use call::{CallScratch, call, call_in};
 pub use inst::{
-    Arg, Ask, Callee, Clause, ClauseIn, Clauses, EnvId, Envs, FactRefused, GenericArgs, HeadNeed, ImplHead, ImplValue, Inst, Late,
-    NotSelected, Rpitit, RpititTarget, Selected, Selection, SelfShape, Side, Sig, Slots, Typed, ValueKind, head_read, instantiate,
-    instantiate_into, split_fn_col, split_fn_col_into,
+    Arg, Ask, Callee, Clause, ClauseIn, Clauses, EnvId, Envs, FactRefused, GenericArgs, HeadNeed,
+    ImplHead, ImplValue, Inst, Late, NotSelected, Rpitit, RpititTarget, Selected, Selection,
+    SelfShape, Side, Sig, Slots, Typed, ValueKind, head_read, instantiate, instantiate_into,
+    split_fn_col, split_fn_col_into,
 };
-pub use relate::{ClosureSig, Constraints, Cx, Kind, Owner, clauses, head_eq, relate, relate_sides, well_formed};
+pub use relate::{
+    ClosureSig, Constraints, Cx, Kind, Owner, clauses, head_eq, relate, relate_sides, well_formed,
+};
 pub use self_ref::{
     BackingKind, FieldIdx, SelfBorrowKind, SelfFieldAccess, SelfRefEdge, SelfRefError,
     SelfRefFieldSpec, SelfRefStructSpec, VerifiedSelfRefPlan, check_self_field_access,
     verify_self_ref_struct,
 };
-pub use types::{Columns, Kids, Pos, RegionTypes, Slot, SlotCount, SlotRange, Unknown, Variances, Why};
+pub use types::{
+    Columns, Kids, Pos, RegionTypes, Slot, SlotCount, SlotRange, Unknown, Variances, Why,
+};
 
 use blaze_flow::flow::Origin;
 use blaze_flow::wide as index32;
@@ -122,29 +127,62 @@ pub enum Reg {
 pub enum Bad {
     /// Storage for callable constraints or their reachability index was refused.
     CallableStorage(blaze_typeck::AllocationCause),
-    Narrowed { value: usize, cause: core::num::TryFromIntError },
-    Index { value: u32, cause: core::num::TryFromIntError },
-    LifetimeRead { index: u32, cause: blaze_typeck::regions::RegionError },
+    Narrowed {
+        value: usize,
+        cause: core::num::TryFromIntError,
+    },
+    Index {
+        value: u32,
+        cause: core::num::TryFromIntError,
+    },
+    LifetimeRead {
+        index: u32,
+        cause: blaze_typeck::regions::RegionError,
+    },
     /// A column or a slot range of `got` slots over a type with `want`.
-    ColumnLength { want: SlotCount, got: SlotCount },
+    ColumnLength {
+        want: SlotCount,
+        got: SlotCount,
+    },
     /// A lifetime `index` past the item's parameters.
-    LifetimePast { index: u32 },
+    LifetimePast {
+        index: u32,
+    },
     /// The call gives `got` early-bound lifetime slots where the callee has `want`.
-    LifetimeArgs { want: u32, got: u32 },
+    LifetimeArgs {
+        want: u32,
+        got: u32,
+    },
     /// A type parameter `index` the call gives no argument for.
-    TypeArg { index: u32 },
+    TypeArg {
+        index: u32,
+    },
     /// The call gives `got` value arguments where the callee takes `want`.
-    ValueArgs { want: u32, got: u32 },
+    ValueArgs {
+        want: u32,
+        got: u32,
+    },
     /// A late-bound region of the instantiated binder that the instantiation did not see.
-    LateUnmade { binder: u32, var: u32 },
+    LateUnmade {
+        binder: u32,
+        var: u32,
+    },
     /// An impl's parameter its header did not constrain (E0207 makes this impossible).
-    Unconstrained { index: u32 },
+    Unconstrained {
+        index: u32,
+    },
     /// A slot index past the caller's origin column.
-    SlotPast { slot: Slot },
+    SlotPast {
+        slot: Slot,
+    },
     /// A region of the caller the caller has no origin for.
-    NoUniversal { region: Region },
+    NoUniversal {
+        region: Region,
+    },
     /// A type parameter of the caller the caller has no origin for (`ρ_T`).
-    NoParamOrigin { param: u32 },
+    NoParamOrigin {
+        param: u32,
+    },
     /// A body type of the caller (a closure, an async block's future) whose captures' type
     /// parameters the caller did not give ([`crate::relate::Owner::body_params`]).
     BodyParamsUnread,
@@ -155,7 +193,10 @@ pub enum Bad {
     /// An alias `<S as Tr<A..>>::N` (`alias` children: `S`, then each `A`) normalized through a
     /// selected impl whose header (`ExTrait(Tr, [SelfTy, A'..])`, subject-first:
     /// [`ImplHead::trait_ref`]) has `header` children: the two do not line up.
-    HeaderKids { alias: u32, header: u32 },
+    HeaderKids {
+        alias: u32,
+        header: u32,
+    },
     /// The walk passed its step or depth bound (rule 18).
     StepBound,
 }
@@ -416,10 +457,18 @@ impl core::fmt::Display for Refused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Refused::Count { item, unknown } => {
-                write!(f, "borrow: call of item {:#034x}: the region count of type node {} is not known: {:?} (D156)", item.0, unknown.node.0, unknown.why)
+                write!(
+                    f,
+                    "borrow: call of item {:#034x}: the region count of type node {} is not known: {:?} (D156)",
+                    item.0, unknown.node.0, unknown.why
+                )
             }
             Refused::Shape { item, a, b, why } => {
-                write!(f, "borrow: call of item {:#034x}: type nodes {} and {} do not walk in step: {why:?} (D156, a type error upstream)", item.0, a.0, b.0)
+                write!(
+                    f,
+                    "borrow: call of item {:#034x}: type nodes {} and {} do not walk in step: {why:?} (D156, a type error upstream)",
+                    item.0, a.0, b.0
+                )
             }
             Refused::HigherRanked { item, node, binder } => write!(
                 f,
@@ -432,12 +481,22 @@ impl core::fmt::Display for Refused {
                 item.0, trait_.0, node.0
             ),
             Refused::Malformed { item, node, what } => {
-                write!(f, "borrow: call of item {:#034x}: malformed at type node {}: {what:?} (rule 19)", item.0, node.0)
+                write!(
+                    f,
+                    "borrow: call of item {:#034x}: malformed at type node {}: {what:?} (rule 19)",
+                    item.0, node.0
+                )
             }
             Refused::Unmade(need) => {
-                write!(f, "borrow: a call's clauses read the head of item {:#034x}, which is not made yet (query-answers.md)", need.item.0)
+                write!(
+                    f,
+                    "borrow: a call's clauses read the head of item {:#034x}, which is not made yet (query-answers.md)",
+                    need.item.0
+                )
             }
-            Refused::Fact(why) => write!(f, "borrow: a call's clauses could not be read: {why:?} (query-answers.md)"),
+            Refused::Fact(why) => {
+                write!(f, "borrow: a call's clauses could not be read: {why:?} (query-answers.md)")
+            }
         }
     }
 }

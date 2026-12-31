@@ -75,7 +75,10 @@ pub enum EmitMode {
     Jit,
     Precompiled,
     Bundle,
-    Standalone { link: LinkMode, lto: LtoMode },
+    Standalone {
+        link: LinkMode,
+        lto: LtoMode,
+    },
 }
 
 impl EmitMode {

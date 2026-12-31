@@ -149,14 +149,26 @@ const CLEAN: &[(&str, &str)] = &[
     ("local_struct", "a block's struct and its inherent impl"),
     ("local_use", "a block's use declaration"),
     ("local_shadows", "a block's fn shadows the module's of the same name"),
-    ("local_macro", "core's `assert_unsafe_precondition!` shape: an expansion's block declares a const fn and calls it"),
+    (
+        "local_macro",
+        "core's `assert_unsafe_precondition!` shape: an expansion's block declares a const fn and calls it",
+    ),
     ("block_use_underscore", "a block's `use Trait as _;` puts the trait's methods in scope there"),
     ("block_use_named", "an inner block's named `use` of a trait puts its methods in scope there"),
     ("block_use_glob", "a block's glob `use` of a module puts the module's traits in scope there"),
-    ("block_use_by_macro", "tracing's shape: an expansion's block writes `use $crate::..::Trait as _;` and calls its method"),
-    ("block_trait_write_fmt", "core's `Write::write_fmt` shape: a block declares a trait and its impl for `&mut W` and calls the method"),
+    (
+        "block_use_by_macro",
+        "tracing's shape: an expansion's block writes `use $crate::..::Trait as _;` and calls its method",
+    ),
+    (
+        "block_trait_write_fmt",
+        "core's `Write::write_fmt` shape: a block declares a trait and its impl for `&mut W` and calls the method",
+    ),
     ("block_trait_inner_call", "a block's trait is in scope in the blocks inside it"),
-    ("block_trait_provided", "a block's trait with a provided method, called through the block's impl"),
+    (
+        "block_trait_provided",
+        "a block's trait with a provided method, called through the block's impl",
+    ),
     (
         "block_use_private_namesake",
         "tokio's `Receiver::recv` shape (`use std::future::poll_fn;` over core's private `mod poll_fn` beside `pub use poll_fn::poll_fn`): a block's `use` takes the visible fn, the private module of the name brings no trait",
@@ -171,7 +183,8 @@ const CLEAN: &[(&str, &str)] = &[
 /// `block_use_private_unexported` is `block_use_private_namesake` without the `pub use` (the
 /// cause removed): the `use` names only a private module (rustc: E0603), no namespace resolves
 /// it, and the block's traits are refused by name, never read as "none".
-const REFUSED_GAP: &[(&str, &str)] = &[("block_use_private_unexported", blaze_ladder::front2::block_traits::UNRESOLVED)];
+const REFUSED_GAP: &[(&str, &str)] =
+    &[("block_use_private_unexported", blaze_ladder::front2::block_traits::UNRESOLVED)];
 
 /// The bodies that must be refused, with the finding each must have. `block_use_absent` is
 /// `block_use_underscore` without its `use` (the cause removed: `Not` is in no prelude);
@@ -201,29 +214,43 @@ const CLEAN_AT: &[(&str, &[&str], &str)] = &[(
 )];
 
 /// Library fns that use `assert_unsafe_precondition!`, by path from their crate's root.
-const LIBRARY: &[(&str, &[&str])] = &[("core", &["ptr", "read"]), ("core", &["ptr", "write_bytes"])];
+const LIBRARY: &[(&str, &[&str])] =
+    &[("core", &["ptr", "read"]), ("core", &["ptr", "write_bytes"])];
 
 #[test]
 fn items_inside_bodies_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/locs/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "locs", dir: "/locs/", root: "/locs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "locs",
+        dir: "/locs/",
+        root: "/locs/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |krate: usize, segments: &[&str]| {
-        names::path(&names, names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(segments.len()))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
+        names::path(
+            &names,
+            names.root(krate),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(segments.len()))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -243,8 +270,16 @@ fn items_inside_bodies_through_front2() {
         cases.push((n.to_string(), find(0, path), p, None));
     }
     for &(krate, path) in LIBRARY {
-        let ix = crates.iter().position(|c| c.name == krate).unwrap_or_else(|| panic!("{krate} among the crates"));
-        cases.push((format!("{krate}::{}", path.join("::")), find(ix, path), "a library fn calling `assert_unsafe_precondition!`", None));
+        let ix = crates
+            .iter()
+            .position(|c| c.name == krate)
+            .unwrap_or_else(|| panic!("{krate} among the crates"));
+        cases.push((
+            format!("{krate}::{}", path.join("::")),
+            find(ix, path),
+            "a library fn calling `assert_unsafe_precondition!`",
+            None,
+        ));
     }
     for (name, key, proves, want) in cases {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
@@ -263,10 +298,20 @@ fn items_inside_bodies_through_front2() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, &body, &scope), want) {
             (Ok(_), None) => report.push(format!("{name}: clean")),
-            (Err(CheckFail::Diags { diags, .. }), Some(w)) if format!("{diags:?}").contains(&format!("({w},")) => {
+            (Err(CheckFail::Diags { diags, .. }), Some(w))
+                if format!("{diags:?}").contains(&format!("({w},")) =>
+            {
                 report.push(format!("{name}: clean (refused with {w})"));
             }
             (Err(gap @ CheckFail::Gap { .. }), Some(w)) if format!("{gap:?}").contains(w) => {
@@ -291,8 +336,16 @@ fn items_inside_bodies_through_front2() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.contains(": clean")).map(|l| l.chars().take(300).collect()).collect();
-    assert!(failed.is_empty(), "bodies that did not check as they must: {failed:?}\n{}", why.join("\n"));
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.contains(": clean"))
+        .map(|l| l.chars().take(300).collect())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as they must: {failed:?}\n{}",
+        why.join("\n")
+    );
 }
 
 /// An Edition 2018 body glob-importing a module from a later-edition crate (here `core`,
@@ -315,10 +368,18 @@ pub fn does_not_leak_later_prelude(x: u32) -> Result<u16, core::num::TryFromIntE
 "#;
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/locs2018/src/lib.rs".to_string(), SRC_2018.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2018"), "2018 edition");
-    let user = UserCrate { name: "locs2018", dir: "/locs2018/", root: "/locs2018/src/lib.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "locs2018",
+        dir: "/locs2018/",
+        root: "/locs2018/src/lib.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -329,31 +390,59 @@ pub fn does_not_leak_later_prelude(x: u32) -> Result<u16, core::num::TryFromIntE
     let prepared = &Prepares::new();
     let mut buckets = None;
     let find = |name: &str| {
-        names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` in locs2018"))
+        names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` in locs2018"))
     };
 
     // 1. Exported trait (`core::ops::Not`) resolves cleanly across edition boundary.
     let ok_key = find("uses_exported_trait");
     crate::must_ok(store.ensure(&names, &mut front.keys, Want::Fn(ok_key)), "head");
-    let ok_body = crate::must_ok(lower_fn(&names, prepared, &mut front.keys, &mut store, ok_key), "lower");
+    let ok_body =
+        crate::must_ok(lower_fn(&names, prepared, &mut front.keys, &mut store, ok_key), "lower");
     let ok_view = ok_body.lowered.view();
     let ok_spell = crate::must_ok(Spelling::of(&ok_view), "spelling");
     let ok_scope = ok_body.scope(&ok_spell);
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
-    crate::must_ok(check_body(&mut records, &ok_body, &ok_scope), "block glob from later edition must check clean");
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
+    crate::must_ok(
+        check_body(&mut records, &ok_body, &ok_scope),
+        "block glob from later edition must check clean",
+    );
 
     // 2. Later-edition prelude trait (`TryInto`) must NOT be leaked by `use core::ops::*;`.
     let no_leak_key = find("does_not_leak_later_prelude");
     crate::must_ok(store.ensure(&names, &mut front.keys, Want::Fn(no_leak_key)), "head");
-    let no_leak_body = crate::must_ok(lower_fn(&names, prepared, &mut front.keys, &mut store, no_leak_key), "lower");
+    let no_leak_body = crate::must_ok(
+        lower_fn(&names, prepared, &mut front.keys, &mut store, no_leak_key),
+        "lower",
+    );
     let no_leak_view = no_leak_body.lowered.view();
     let no_leak_spell = crate::must_ok(Spelling::of(&no_leak_view), "spelling");
     let no_leak_scope = no_leak_body.scope(&no_leak_spell);
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     match check_body(&mut records, &no_leak_body, &no_leak_scope) {
         Err(CheckFail::Diags { diags, .. }) if format!("{diags:?}").contains("(NoMethod,") => {}
         other => panic!("expected NoMethod (prelude must not leak across glob), got {other:?}"),

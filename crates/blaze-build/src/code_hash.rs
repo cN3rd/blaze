@@ -6,9 +6,9 @@
 
 use core::fmt;
 
-use blaze_ids::Hasher;
-use alloc::collections::TryReserveError;
 use alloc::collections::BTreeSet;
+use alloc::collections::TryReserveError;
+use blaze_ids::Hasher;
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys};
 
 use crate::schema_hash::{MAX_TY_WALK, SchemaFacts, SchemaHashError, hash_type_schema};
@@ -41,7 +41,9 @@ pub trait FnCodeFacts: SchemaFacts {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FnCodeHashError {
     NotCallable,
-    RuntimeState { size_bytes: u64 },
+    RuntimeState {
+        size_bytes: u64,
+    },
     FunctionPointer,
     Dynamic,
     Unresolved,
@@ -62,11 +64,15 @@ impl FnCodeHashError {
     pub const fn what(&self) -> &'static str {
         match self {
             Self::NotCallable => "code reflection requires a concrete function item or closure",
-            Self::RuntimeState { .. } => "function code hash requires a zero-sized callable. Pass captured values in the cache key",
+            Self::RuntimeState { .. } => {
+                "function code hash requires a zero-sized callable. Pass captured values in the cache key"
+            }
             Self::FunctionPointer => "a fn pointer does not identify a concrete implementation",
             Self::Dynamic => "a dynamic trait object does not identify a concrete implementation",
             Self::Unresolved => "code reflection requires fully resolved generic arguments",
-            Self::InvalidArguments | Self::TypeTable(_) => "malformed type or cyclic arguments in code reflection",
+            Self::InvalidArguments | Self::TypeTable(_) => {
+                "malformed type or cyclic arguments in code reflection"
+            }
             Self::AmbiguousProjection => "cannot uniquely encode a trait-object projection",
             Self::MissingWorld => "world supplies no function code or signature facts",
             Self::MissingBody => "missing transitive implementation hash for function or closure",
@@ -95,25 +101,42 @@ impl fmt::Display for FnCodeHashError {
 impl core::error::Error for FnCodeHashError {}
 
 /// Extract a callable's lookup key before resolving associated functions.
-pub fn callable(
-    tys: PTys<'_>,
-    root: PTy,
-) -> Result<(ItemKey, Option<u32>, List), FnCodeHashError> {
+pub fn callable(tys: PTys<'_>, root: PTy) -> Result<(ItemKey, Option<u32>, List), FnCodeHashError> {
     match tys.node(root).map_err(FnCodeHashError::TypeTable)? {
         PNode::FnDef(item, args) => Ok((item, None, args)),
         PNode::Closure { owner, ordinal, args } => Ok((owner, Some(ordinal), args)),
         PNode::FnPtr(..) => Err(FnCodeHashError::FunctionPointer),
         PNode::Dynamic(..) => Err(FnCodeHashError::Dynamic),
-        PNode::Param(..) | PNode::ConstParam(..) | PNode::Infer | PNode::Error
-        | PNode::Alias { .. } | PNode::Opaque(..) => Err(FnCodeHashError::Unresolved),
-        PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..)
-        | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
-        | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..)
-        | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..) | PNode::Future(..)
-        | PNode::Coroutine { .. } | PNode::ConstValue { .. } | PNode::ExTrait(..)
-        | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..) => {
-            Err(FnCodeHashError::NotCallable)
-        }
+        PNode::Param(..)
+        | PNode::ConstParam(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::Alias { .. }
+        | PNode::Opaque(..) => Err(FnCodeHashError::Unresolved),
+        PNode::Bool
+        | PNode::Char
+        | PNode::Int(..)
+        | PNode::Uint(..)
+        | PNode::Float(..)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(..)
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::ConstValue { .. }
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
+        | PNode::Foreign(..) => Err(FnCodeHashError::NotCallable),
     }
 }
 
@@ -143,20 +166,43 @@ pub fn visit_arguments(
         while let Some(ty) = pending.pop_last() {
             let node = tys.node(ty).map_err(FnCodeHashError::TypeTable)?;
             match node {
-                PNode::Adt(key, _) | PNode::FnDef(key, _)
-                | PNode::Closure { owner: key, .. } | PNode::Coroutine { owner: key, .. }
-                | PNode::ExTrait(key, _) | PNode::ExAuto(key) => owner(key),
+                PNode::Adt(key, _)
+                | PNode::FnDef(key, _)
+                | PNode::Closure { owner: key, .. }
+                | PNode::Coroutine { owner: key, .. }
+                | PNode::ExTrait(key, _)
+                | PNode::ExAuto(key) => owner(key),
                 // Reflection requires a resolved argument. The instance digest
                 // distinguishes projections, but does not resolve their bindings.
                 PNode::ExProj { .. } => return Err(FnCodeHashError::AmbiguousProjection),
-                PNode::Infer | PNode::Error | PNode::Param(_) | PNode::ConstParam(_)
-                | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Foreign(_) | PNode::Future(..) => {
+                PNode::Infer
+                | PNode::Error
+                | PNode::Param(_)
+                | PNode::ConstParam(_)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Foreign(_)
+                | PNode::Future(..) => {
                     return Err(FnCodeHashError::Unresolved);
                 }
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..)
-                | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
-                | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..)
-                | PNode::Slice(..) | PNode::Pat(..) | PNode::ConstValue { .. } | PNode::Dynamic(..)
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Record(..)
+                | PNode::Union(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::ConstValue { .. }
+                | PNode::Dynamic(..)
                 | PNode::FnPtr(..) => {}
             }
             let mut children = Children(
@@ -240,8 +286,8 @@ mod tests {
     use blaze_typeck::{FnPtrHeader, UintTy};
 
     use super::{
-        FnCode, FnCodeFacts, FnCodeHashError, ItemKey, List, Mutbl, PNode, PTy, PTys,
-        SchemaFacts, SchemaHashError, hash_fn_code,
+        FnCode, FnCodeFacts, FnCodeHashError, ItemKey, List, Mutbl, PNode, PTy, PTys, SchemaFacts,
+        SchemaHashError, hash_fn_code,
     };
     use crate::schema_hash::{AdtSchemaInfo, FieldSchemaInfo, VariantSchemaInfo};
 
@@ -260,13 +306,8 @@ mod tests {
         PNode::Tuple(List::EMPTY),
         PNode::Tuple(List { start: 0, len: 1 }),
     ];
-    const CODE: FnCode<'static> = FnCode {
-        body_hash: [1; 32],
-        size_bytes: 0,
-        params: &[U32],
-        output: BOOL,
-        captures: &[],
-    };
+    const CODE: FnCode<'static> =
+        FnCode { body_hash: [1; 32], size_bytes: 0, params: &[U32], output: BOOL, captures: &[] };
     const NO_ADT: SchemaHashError = SchemaHashError::FactsFailed { what: "mock has no ADTs" };
 
     struct Mock(FnCode<'static>);
@@ -295,13 +336,20 @@ mod tests {
         }
 
         fn variant_info(
-            &self, _: ItemKey, _: &[PTy], _: u32,
+            &self,
+            _: ItemKey,
+            _: &[PTy],
+            _: u32,
         ) -> Result<VariantSchemaInfo, SchemaHashError> {
             Err(NO_ADT)
         }
 
         fn field_info(
-            &self, _: ItemKey, _: &[PTy], _: u32, _: u32,
+            &self,
+            _: ItemKey,
+            _: &[PTy],
+            _: u32,
+            _: u32,
         ) -> Result<FieldSchemaInfo, SchemaHashError> {
             Err(NO_ADT)
         }
@@ -319,10 +367,7 @@ mod tests {
         // An unrelated type and a different interning order must not enter the digest.
         let reordered = [PNode::Char, PNode::Bool, PNode::Uint(UintTy::U32), NODES[2]];
         let moved = Mock(FnCode { params: &[PTy(2)], ..CODE });
-        assert_eq!(
-            Ok(initial),
-            hash_fn_code(&moved, PTys::flat(&reordered, &[]), PTy(3)),
-        );
+        assert_eq!(Ok(initial), hash_fn_code(&moved, PTys::flat(&reordered, &[]), PTy(3)),);
         assert_ne!(initial, hash(CLOSURE, CODE));
         assert_ne!(initial, hash(ITEM, FnCode { body_hash: [2; 32], ..CODE }));
         assert_ne!(initial, hash(ITEM, FnCode { output: U32, ..CODE }));
@@ -372,10 +417,7 @@ mod tests {
             Err(FnCodeHashError::RuntimeState { size_bytes: 4 }),
         );
         let missing = Mock(FnCode { body_hash: [0; 32], ..CODE });
-        assert_eq!(
-            hash_fn_code(&missing, tys, ITEM),
-            Err(FnCodeHashError::MissingBody),
-        );
+        assert_eq!(hash_fn_code(&missing, tys, ITEM), Err(FnCodeHashError::MissingBody),);
         let nodes = [PNode::Adt(OWNER, List::EMPTY), PNode::Bool, NODES[2]];
         assert_eq!(
             hash_fn_code(&Mock(CODE), PTys::flat(&nodes, &[]), ITEM),

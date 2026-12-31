@@ -9,17 +9,17 @@ use core::{num::NonZero, ops::Range};
 
 use blaze_sim::{Broke, Config, Tape};
 
-use super::{
-    EscapeError, MixedUnit, Mode, check_for_errors, check_raw_byte_str, check_raw_str, unescape_byte,
-    unescape_byte_str, unescape_c_str, unescape_char, unescape_str,
-};
 use super::EscapeError::{
     BareCarriageReturn, BareCarriageReturnInRawString, EmptyUnicodeEscape, EscapeOnlyChar,
-    InvalidCharInHexEscape, InvalidCharInUnicodeEscape, InvalidEscape, LeadingUnderscoreUnicodeEscape,
-    LoneSlash, LoneSurrogateUnicodeEscape, MoreThanOneChar, MultipleSkippedLinesWarning,
-    NoBraceInUnicodeEscape, NonAsciiCharInByte, NulInCStr, OutOfRangeHexEscape,
-    OutOfRangeUnicodeEscape, OverlongUnicodeEscape, TooShortHexEscape, UnclosedUnicodeEscape,
-    UnicodeEscapeInByte, UnskippedWhitespaceWarning, ZeroChars,
+    InvalidCharInHexEscape, InvalidCharInUnicodeEscape, InvalidEscape,
+    LeadingUnderscoreUnicodeEscape, LoneSlash, LoneSurrogateUnicodeEscape, MoreThanOneChar,
+    MultipleSkippedLinesWarning, NoBraceInUnicodeEscape, NonAsciiCharInByte, NulInCStr,
+    OutOfRangeHexEscape, OutOfRangeUnicodeEscape, OverlongUnicodeEscape, TooShortHexEscape,
+    UnclosedUnicodeEscape, UnicodeEscapeInByte, UnskippedWhitespaceWarning, ZeroChars,
+};
+use super::{
+    EscapeError, MixedUnit, Mode, check_for_errors, check_raw_byte_str, check_raw_str,
+    unescape_byte, unescape_byte_str, unescape_c_str, unescape_char, unescape_str,
 };
 
 #[test]
@@ -74,7 +74,11 @@ fn char_and_byte_errors_are_rustcs() {
     for (text, error) in chars {
         assert_eq!(unescape_char(text), Err(error), "char {text:?}");
     }
-    for (text, error) in [("ы", NonAsciiCharInByte), (r"\u{41}", UnicodeEscapeInByte), (r"\u{D800}", UnicodeEscapeInByte)] {
+    for (text, error) in [
+        ("ы", NonAsciiCharInByte),
+        (r"\u{41}", UnicodeEscapeInByte),
+        (r"\u{D800}", UnicodeEscapeInByte),
+    ] {
         assert_eq!(unescape_byte(text), Err(error), "byte {text:?}");
     }
 }
@@ -99,7 +103,9 @@ fn char_and_byte_values_are_rustcs() {
     }
 }
 
-fn all<T>(read: impl FnOnce(&mut dyn FnMut(Range<usize>, Result<T, EscapeError>))) -> Vec<(Range<usize>, Result<T, EscapeError>)> {
+fn all<T>(
+    read: impl FnOnce(&mut dyn FnMut(Range<usize>, Result<T, EscapeError>)),
+) -> Vec<(Range<usize>, Result<T, EscapeError>)> {
     let mut out = Vec::new();
     read(&mut |range, value| out.push((range, value)));
     out
@@ -111,22 +117,41 @@ fn line_continuations_warn_as_rustc_does() {
     assert!(all(|f| unescape_str("\\\n ", f)).is_empty());
     assert_eq!(
         all(|f| unescape_str("\\\n \u{a0} x", f)),
-        [(0..5, Err(UnskippedWhitespaceWarning)), (3..5, Ok('\u{a0}')), (5..6, Ok(' ')), (6..7, Ok('x'))]
+        [
+            (0..5, Err(UnskippedWhitespaceWarning)),
+            (3..5, Ok('\u{a0}')),
+            (5..6, Ok(' ')),
+            (6..7, Ok('x'))
+        ]
     );
-    assert_eq!(all(|f| unescape_str("\\\n  \n  x", f)), [(0..7, Err(MultipleSkippedLinesWarning)), (7..8, Ok('x'))]);
+    assert_eq!(
+        all(|f| unescape_str("\\\n  \n  x", f)),
+        [(0..7, Err(MultipleSkippedLinesWarning)), (7..8, Ok('x'))]
+    );
     assert_eq!(all(|f| unescape_byte_str("hello \\\n     w", f)).len(), 7);
     assert!(!MultipleSkippedLinesWarning.is_fatal() && NulInCStr.is_fatal());
 }
 
 #[test]
 fn raw_and_c_strings_are_rustcs() {
-    assert_eq!(all(|f| check_raw_str("\rx", f)), [(0..1, Err(BareCarriageReturnInRawString)), (1..2, Ok('x'))]);
-    assert_eq!(all(|f| check_raw_byte_str("🦀a", f)), [(0..4, Err(NonAsciiCharInByte)), (4..5, Ok(b'a'))]);
+    assert_eq!(
+        all(|f| check_raw_str("\rx", f)),
+        [(0..1, Err(BareCarriageReturnInRawString)), (1..2, Ok('x'))]
+    );
+    assert_eq!(
+        all(|f| check_raw_byte_str("🦀a", f)),
+        [(0..4, Err(NonAsciiCharInByte)), (4..5, Ok(b'a'))]
+    );
     let Some(high) = NonZero::new(0xFFu8) else { panic!("expected a nonzero byte") };
     let Some(a) = NonZero::new('a') else { panic!("expected a nonzero character") };
     assert_eq!(
         all(|f| unescape_c_str(r"\xFFa\0\x00", f)),
-        [(0..4, Ok(MixedUnit::HighByte(high))), (4..5, Ok(MixedUnit::Char(a))), (5..7, Err(NulInCStr)), (7..11, Err(NulInCStr))]
+        [
+            (0..4, Ok(MixedUnit::HighByte(high))),
+            (4..5, Ok(MixedUnit::Char(a))),
+            (5..7, Err(NulInCStr)),
+            (7..11, Err(NulInCStr))
+        ]
     );
     let mut errors = Vec::new();
     check_for_errors(r"\x80", Mode::ByteStr, |range, e| errors.push((range, e)));
@@ -164,7 +189,11 @@ fn written(tape: &Tape, c: char) -> String {
     }
     let zeros = tape.index(6 - format!("{code:x}").len() + 1, "leading zeros");
     let underscores = "_".repeat(tape.index(3, "underscores"));
-    forms.push(format!("\\u{{{:0width$x}{underscores}}}", code, width = format!("{code:x}").len() + zeros));
+    forms.push(format!(
+        "\\u{{{:0width$x}{underscores}}}",
+        code,
+        width = format!("{code:x}").len() + zeros
+    ));
     forms.swap_remove(tape.index(forms.len(), "form"))
 }
 
@@ -202,7 +231,9 @@ fn case(tape: &Tape, reader: Reader) -> Result<(), Broke> {
         }
     }
     if read != expected {
-        return Err(Broke::Oracle(format!("{text:?} read as {read:?}, not as written: {expected:?}")));
+        return Err(Broke::Oracle(format!(
+            "{text:?} read as {read:?}, not as written: {expected:?}"
+        )));
     }
     Ok(())
 }
@@ -216,6 +247,8 @@ fn every_written_form_reads_back_with_its_range() {
 #[test]
 fn the_oracle_catches_a_reader_with_one_byte_ranges() {
     let verdict = blaze_sim::search(Config::cases(500), |tape| case(tape, Reader::OneByteRanges));
-    let blaze_sim::Verdict::Failed(failed) = verdict else { panic!("the plant was not caught: {verdict:?}") };
+    let blaze_sim::Verdict::Failed(failed) = verdict else {
+        panic!("the plant was not caught: {verdict:?}")
+    };
     assert!(failed.failure.text.contains("not as written"));
 }

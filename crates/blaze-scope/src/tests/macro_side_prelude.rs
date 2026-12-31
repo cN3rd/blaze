@@ -107,7 +107,10 @@ impl<'c> SourceTexts<'c> for Texts<'c> {
 
 /// The crate the macro-namespace binding `name` of crate `krate`'s root names, if any.
 fn bound_in(names: &Names<'_>, krate: usize, name: &'static str) -> Option<usize> {
-    names.try_lookup(names.root(krate), Namespace::Macros, name).expect("read crate root").and_then(|b| names.crate_of(b.def.key))
+    names
+        .try_lookup(names.root(krate), Namespace::Macros, name)
+        .expect("read crate root")
+        .and_then(|b| names.crate_of(b.def.key))
 }
 
 /// Expected line: `test units::macro_side_prelude::a_macro_side_glob_of_cores_macros_beside_the_preludes_is_no_ambiguity ... ok`.
@@ -121,7 +124,10 @@ fn bound_in(names: &Names<'_>, krate: usize, name: &'static str) -> Option<usize
 #[test]
 fn a_macro_side_glob_of_cores_macros_beside_the_preludes_is_no_ambiguity() {
     let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
-    let members = [Member::new(LockId(0), "m0").expect("a plain dir"), Member::new(LockId(2), "m2").expect("a plain dir")];
+    let members = [
+        Member::new(LockId(0), "m0").expect("a plain dir"),
+        Member::new(LockId(2), "m2").expect("a plain dir"),
+    ];
     let g = graph();
     let bytes = toolchain(true);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
@@ -136,7 +142,8 @@ fn a_macro_side_glob_of_cores_macros_beside_the_preludes_is_no_ambiguity() {
 
     let texts = Texts::of(&crates, DEP);
     let inputs = crates.inputs();
-    let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained())
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     for name in ["checked", "panicked", "Shown", "Made"] {
         let side = bound_in(&names, side_dep, name);
         assert!(
@@ -179,7 +186,10 @@ pub use self::core::primitives;
 
 /// The crate of the type-namespace binding `name` in crate `krate`'s root, if any.
 fn type_in(names: &Names<'_>, krate: usize, name: &'static str) -> Option<usize> {
-    names.try_lookup(names.root(krate), Namespace::Types, name).expect("read crate root").and_then(|b| names.crate_of(b.def.key))
+    names
+        .try_lookup(names.root(krate), Namespace::Types, name)
+        .expect("read crate root")
+        .and_then(|b| names.crate_of(b.def.key))
 }
 
 /// Expected line: `test units::macro_side_prelude::a_written_core_stands_beside_the_injected_one_from_2018 ... ok`.
@@ -192,7 +202,10 @@ fn type_in(names: &Names<'_>, krate: usize, name: &'static str) -> Option<usize>
 #[test]
 fn a_written_core_stands_beside_the_injected_one_from_2018() {
     let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
-    let members = [Member::new(LockId(0), "m0").expect("a plain dir"), Member::new(LockId(2), "m2").expect("a plain dir")];
+    let members = [
+        Member::new(LockId(0), "m0").expect("a plain dir"),
+        Member::new(LockId(2), "m2").expect("a plain dir"),
+    ];
     let g = graph();
     let bytes = toolchain(true);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
@@ -202,10 +215,17 @@ fn a_written_core_stands_beside_the_injected_one_from_2018() {
     for (text, what) in [(SHADOWS_CORE, "no_std"), (SHADOWS_CORE_STD, "the control, std")] {
         let texts = Texts::of(&crates, text);
         let inputs = crates.inputs();
-        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names =
+            resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained())
+                .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         for dep in deps {
             let bound = type_in(&names, dep, "primitives");
-            assert_eq!(bound, Some(dep), "{what}: `primitives` in dep #{dep}'s root is its own module (notes {:?})", names.notes(dep));
+            assert_eq!(
+                bound,
+                Some(dep),
+                "{what}: `primitives` in dep #{dep}'s root is its own module (notes {:?})",
+                names.notes(dep)
+            );
         }
     }
 }

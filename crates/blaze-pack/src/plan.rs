@@ -7,16 +7,15 @@
 //! `https://` URL of `[A-Za-z0-9._~/:-]` with no `..`, no credentials and no query. A commit is
 //! 40 lowercase hex digits.
 
-
-use core::fmt;
-use core::fmt::Write as _;
-use arrayvec::ArrayString;
-use alloc::string::String;
-use blaze_ids::{ContentId, Hasher, git_oid::Oid};
-use blaze_manifest::lock::{Checksum, Lock, LockId, LockPackage, LockSource};
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
+use alloc::string::String;
 use alloc::vec::Vec;
+use arrayvec::ArrayString;
+use blaze_ids::{ContentId, Hasher, git_oid::Oid};
+use blaze_manifest::lock::{Checksum, Lock, LockId, LockPackage, LockSource};
+use core::fmt;
+use core::fmt::Write as _;
 
 /// The record key's domain of a registry crate's files. A change to the record's form
 /// ([`crate::pack`]) or to what is stripped is a new domain.
@@ -43,7 +42,9 @@ impl Unit<'_> {
     /// What the unit's record holds the sources of.
     pub fn source(&self) -> SourceId<'_> {
         match self {
-            Unit::Crate { name, version, sha256, .. } => SourceId::Crate { name, version: version.as_str(), sha256: *sha256 },
+            Unit::Crate { name, version, sha256, .. } => {
+                SourceId::Crate { name, version: version.as_str(), sha256: *sha256 }
+            }
             Unit::Git { commit, .. } => SourceId::Git { commit: *commit },
         }
     }
@@ -64,9 +65,11 @@ impl SourceId<'_> {
     /// The key of the record holding these sources, from the lock's text alone.
     pub fn key(&self) -> ContentId {
         match self {
-            SourceId::Crate { name, version, sha256 } => {
-                Hasher::new(CRATE_DOMAIN).part(name.as_bytes()).part(version.as_bytes()).part(sha256).finish()
-            }
+            SourceId::Crate { name, version, sha256 } => Hasher::new(CRATE_DOMAIN)
+                .part(name.as_bytes())
+                .part(version.as_bytes())
+                .part(sha256)
+                .finish(),
 
             SourceId::Git { commit } => Hasher::new(GIT_DOMAIN).part(&commit.0).finish(),
         }
@@ -78,11 +81,14 @@ impl SourceId<'_> {
 fn source_keys_change_when_the_pack_format_changes() {
     let source = SourceId::Crate { name: "sample", version: "1.0.0", sha256: [0x42; 32] };
     let previous = Hasher::new("blaze-fetch: a registry crate's files, pack v4")
-        .part(b"sample").part(b"1.0.0").part(&[0x42; 32]).finish();
+        .part(b"sample")
+        .part(b"1.0.0")
+        .part(&[0x42; 32])
+        .finish();
     assert_ne!(source.key(), previous);
     let git = SourceId::Git { commit: Oid([0x42; 20]) };
-    let previous_git = Hasher::new("blaze-fetch: a git commit's files, pack v4")
-        .part(&[0x42; 20]).finish();
+    let previous_git =
+        Hasher::new("blaze-fetch: a git commit's files, pack v4").part(&[0x42; 20]).finish();
     assert_ne!(git.key(), previous_git);
 }
 
@@ -110,9 +116,15 @@ pub enum Skip<'l> {
 impl fmt::Display for Skip<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Skip::NoChecksum { name } => write!(out, "{name}: the lock states no checksum, so nothing could verify it"),
-            Skip::OtherRegistry { name, index } => write!(out, "{name}: of another registry ({index}), not read"),
-            Skip::GitNotHttps { name, repo } => write!(out, "{name}: git source {repo} is not https"),
+            Skip::NoChecksum { name } => {
+                write!(out, "{name}: the lock states no checksum, so nothing could verify it")
+            }
+            Skip::OtherRegistry { name, index } => {
+                write!(out, "{name}: of another registry ({index}), not read")
+            }
+            Skip::GitNotHttps { name, repo } => {
+                write!(out, "{name}: git source {repo} is not https")
+            }
         }
     }
 }
@@ -131,12 +143,24 @@ pub enum PlanRefused<'l> {
 impl fmt::Display for PlanRefused<'_> {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (line, name, what) = match *self {
-            PlanRefused::PackageIndex { line, name, .. } => (line, name, "a package index beyond 32 bits"),
-            PlanRefused::Name { line, name } => (line, name, "a crate name that is not [A-Za-z0-9_-]{1,64}"),
-            PlanRefused::Version { line, name } => (line, name, "a version that is not [0-9A-Za-z.+-]{1,64}"),
-            PlanRefused::Checksum { line, name } => (line, name, "a checksum that is not 64 lowercase hex digits"),
-            PlanRefused::Repo { line, name } => (line, name, "a git repository URL with an invalid host, port, path or character"),
-            PlanRefused::Commit { line, name } => (line, name, "a git commit that is not 40 lowercase hex digits"),
+            PlanRefused::PackageIndex { line, name, .. } => {
+                (line, name, "a package index beyond 32 bits")
+            }
+            PlanRefused::Name { line, name } => {
+                (line, name, "a crate name that is not [A-Za-z0-9_-]{1,64}")
+            }
+            PlanRefused::Version { line, name } => {
+                (line, name, "a version that is not [0-9A-Za-z.+-]{1,64}")
+            }
+            PlanRefused::Checksum { line, name } => {
+                (line, name, "a checksum that is not 64 lowercase hex digits")
+            }
+            PlanRefused::Repo { line, name } => {
+                (line, name, "a git repository URL with an invalid host, port, path or character")
+            }
+            PlanRefused::Commit { line, name } => {
+                (line, name, "a git commit that is not 40 lowercase hex digits")
+            }
         };
         write!(out, "Cargo.lock line {line}, package {name}: {what}")
     }
@@ -177,8 +201,8 @@ pub fn plan_with_registries<'l>(
     // Every id, path count and per-commit multiplicity is bounded by this count.
     let packages = match lock.packages.last() {
         None => 0,
-        Some(last) => u32::try_from(lock.packages.len()).map_err(|cause| PlanRefused::PackageIndex {
-            line: last.line, name: last.name.as_str(), cause,
+        Some(last) => u32::try_from(lock.packages.len()).map_err(|cause| {
+            PlanRefused::PackageIndex { line: last.line, name: last.name.as_str(), cause }
         })?,
     };
     let mut units = Vec::new();
@@ -210,7 +234,10 @@ pub fn plan_with_registries<'l>(
                 let index = *git_units.entry(commit).or_insert(units.len());
                 if index != units.len() {
                     let Some(Unit::Git { packages, .. }) = units.get_mut(index) else {
-                        return Err(PlanRefused::Commit { line: package.line, name: package.name.as_str() });
+                        return Err(PlanRefused::Commit {
+                            line: package.line,
+                            name: package.name.as_str(),
+                        });
                     };
                     *packages += 1;
                     continue;
@@ -221,10 +248,7 @@ pub fn plan_with_registries<'l>(
         units.push(unit);
         unit_registries.push(registry);
     }
-    Ok(PlannedWithRegistries {
-        plan: Plan { units, skipped, packages, paths },
-        unit_registries,
-    })
+    Ok(PlannedWithRegistries { plan: Plan { units, skipped, packages, paths }, unit_registries })
 }
 
 fn normalize(url: &str) -> &str {
@@ -243,7 +267,10 @@ enum VerifiedLockEntry<'l> {
         sha256: [u8; 32],
         registry: Option<&'l str>,
     },
-    Git { repo: &'l str, commit: Oid },
+    Git {
+        repo: &'l str,
+        commit: Oid,
+    },
 }
 
 impl<'l> VerifiedLockEntry<'l> {
@@ -272,13 +299,18 @@ impl<'l> VerifiedLockEntry<'l> {
                     return Err(PlanRefused::Name { line, name });
                 }
                 let mut buf = ArrayString::<64>::new();
-                write!(&mut buf, "{}", package.version).map_err(|_| PlanRefused::Version { line, name })?;
+                write!(&mut buf, "{}", package.version)
+                    .map_err(|_| PlanRefused::Version { line, name })?;
                 let text = buf.as_str();
                 if !version_text(text) {
                     return Err(PlanRefused::Version { line, name });
                 }
                 let sha256 = hex32(hex.as_bytes()).ok_or(PlanRefused::Checksum { line, name })?;
-                let index = u32::try_from(at).map_err(|cause| PlanRefused::PackageIndex { line, name, cause })?;
+                let index = u32::try_from(at).map_err(|cause| PlanRefused::PackageIndex {
+                    line,
+                    name,
+                    cause,
+                })?;
                 let version = String::from(text);
                 Ok(Self::Crate { package: LockId(index), name, version, sha256, registry })
             }
@@ -299,7 +331,8 @@ impl<'l> VerifiedLockEntry<'l> {
 }
 
 fn crate_name(name: &str) -> bool {
-    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    (1..=64).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 fn version_text(version: &str) -> bool {
@@ -314,7 +347,9 @@ pub fn repo_url(url: &str) -> bool {
     if !(1..=512).contains(&rest.len())
         || rest.contains("..")
         || rest.contains("//")
-        || !rest.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'/' | b':' | b'-'))
+        || !rest.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'~' | b'/' | b':' | b'-')
+        })
     {
         return false;
     }
@@ -323,7 +358,9 @@ pub fn repo_url(url: &str) -> bool {
     let host = match authority.split_once(':') {
         None => authority,
         Some((host, port)) => {
-            if !port.bytes().all(|b| b.is_ascii_digit()) || !matches!(port.parse::<u16>(), Ok(1..=u16::MAX)) {
+            if !port.bytes().all(|b| b.is_ascii_digit())
+                || !matches!(port.parse::<u16>(), Ok(1..=u16::MAX))
+            {
                 return false;
             }
             host
@@ -344,9 +381,9 @@ pub(crate) fn lower_hex<const N: usize>(hex: &[u8]) -> Result<[u8; N], const_hex
     if hex.len() != N * 2 {
         return Err(const_hex::FromHexError::InvalidStringLength);
     }
-    if let Some((index, &byte)) = hex.iter().enumerate().find(|&(_, &byte)| {
-        byte.is_ascii_uppercase()
-    }) {
+    if let Some((index, &byte)) =
+        hex.iter().enumerate().find(|&(_, &byte)| byte.is_ascii_uppercase())
+    {
         return Err(const_hex::FromHexError::InvalidHexCharacter { c: char::from(byte), index });
     }
     const_hex::decode_to_array::<_, N>(hex)

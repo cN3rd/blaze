@@ -16,8 +16,9 @@ use std::vec::Vec as StdVec;
 use blaze_sim::{Broke, Config, Tape, check};
 
 use super::{
-    BASES_MOST, BASES_PER_WORKSPACE, Base, ContentId, Key, NO_LOCK, NO_ROOT, Workspace, candidate_bases,
-    decode_bases, encode_bases, pick_base, pick_by_root, with_base, workspace_of_lock, workspace_of_rows,
+    BASES_MOST, BASES_PER_WORKSPACE, Base, ContentId, Key, NO_LOCK, NO_ROOT, Workspace,
+    candidate_bases, decode_bases, encode_bases, pick_base, pick_by_root, with_base,
+    workspace_of_lock, workspace_of_rows,
 };
 
 fn id(byte: u8) -> ContentId {
@@ -48,7 +49,14 @@ fn base_of(save: Save) -> Base {
     };
     // The root manifest moves with the layout: one root manifest a (workspace, layout).
     let root = id(0xC0 + save.workspace * 8 + save.layout);
-    Base { workspace: id(0x10 + save.workspace), lock, layout: id(0x80 + save.workspace * 8 + save.layout), root, pointer: Key(id(save.pointer)), seq: 0 }
+    Base {
+        workspace: id(0x10 + save.workspace),
+        lock,
+        layout: id(0x80 + save.workspace * 8 + save.layout),
+        root,
+        pointer: Key(id(save.pointer)),
+        seq: 0,
+    }
 }
 
 fn saves(tape: &Tape) -> StdVec<Save> {
@@ -78,7 +86,8 @@ fn run(tape: &Tape, keep: Keep) -> Result<(), Broke> {
             }
         };
         let bytes = encode_bases(&next);
-        let read = decode_bases(&bytes).ok_or_else(|| Broke::Oracle(format!("the record does not read back ({keep:?})")))?;
+        let read = decode_bases(&bytes)
+            .ok_or_else(|| Broke::Oracle(format!("the record does not read back ({keep:?})")))?;
         if read.as_slice() != next.as_slice() {
             return Err(Broke::Oracle(format!("the record reads back other entries ({keep:?})")));
         }
@@ -86,13 +95,19 @@ fn run(tape: &Tape, keep: Keep) -> Result<(), Broke> {
     }
     // The caps, the order, each (workspace, layout) once.
     if bases.len() > BASES_MOST || !bases.windows(2).all(|pair| pair[0].seq > pair[1].seq) {
-        return Err(Broke::Oracle(format!("past the caps or out of order: {} entries ({keep:?})", bases.len())));
+        return Err(Broke::Oracle(format!(
+            "past the caps or out of order: {} entries ({keep:?})",
+            bases.len()
+        )));
     }
     for (at, base) in bases.iter().enumerate() {
         let of_workspace = bases.iter().filter(|it| it.workspace == base.workspace).count();
-        let twice = bases[..at].iter().any(|it| it.workspace == base.workspace && it.layout == base.layout);
+        let twice =
+            bases[..at].iter().any(|it| it.workspace == base.workspace && it.layout == base.layout);
         if of_workspace > BASES_PER_WORKSPACE || twice {
-            return Err(Broke::Oracle(format!("a workspace past its cap, or a layout twice ({keep:?})")));
+            return Err(Broke::Oracle(format!(
+                "a workspace past its cap, or a layout twice ({keep:?})"
+            )));
         }
     }
     // The oracle: each workspace within the caps starts from its own last save's pointer.
@@ -100,7 +115,9 @@ fn run(tape: &Tape, keep: Keep) -> Result<(), Broke> {
     pairs.sort_unstable();
     pairs.dedup();
     for workspace in 0..4u8 {
-        let Some(last) = history.iter().rev().find(|it| it.workspace == workspace) else { continue };
+        let Some(last) = history.iter().rev().find(|it| it.workspace == workspace) else {
+            continue;
+        };
         let layouts = pairs.iter().filter(|it| it.0 == workspace).count();
         if layouts > BASES_PER_WORKSPACE || pairs.len() > BASES_MOST {
             continue;
@@ -108,15 +125,24 @@ fn run(tape: &Tape, keep: Keep) -> Result<(), Broke> {
         let want = base_of(*last);
         let got = pick_base(&bases, Workspace { id: want.workspace }, want.lock);
         if got.map(|it| it.pointer) != Some(want.pointer) {
-            return Err(Broke::Oracle(format!("workspace {workspace} starts from {got:?}, not its last save's pointer {:?} ({keep:?})", want.pointer)));
+            return Err(Broke::Oracle(format!(
+                "workspace {workspace} starts from {got:?}, not its last save's pointer {:?} ({keep:?})",
+                want.pointer
+            )));
         }
         // With no lock on disk, its root manifest finds the same answer (`pick_by_root`).
         if pick_by_root(&bases, want.root).map(|it| it.pointer) != Some(want.pointer) {
-            return Err(Broke::Oracle(format!("workspace {workspace}'s root manifest starts it from another answer ({keep:?})")));
+            return Err(Broke::Oracle(format!(
+                "workspace {workspace}'s root manifest starts it from another answer ({keep:?})"
+            )));
         }
         // With no read, its rows find it by its layout (the module's "KNOWN WITH NO READ").
-        if workspace_of_rows(&bases, None, want.layout, want.lock) != Some(Workspace { id: want.workspace }) {
-            return Err(Broke::Oracle(format!("workspace {workspace}'s layout does not name it ({keep:?})")));
+        if workspace_of_rows(&bases, None, want.layout, want.lock)
+            != Some(Workspace { id: want.workspace })
+        {
+            return Err(Broke::Oracle(format!(
+                "workspace {workspace}'s layout does not name it ({keep:?})"
+            )));
         }
     }
     Ok(())
@@ -133,15 +159,20 @@ fn control_one_pointer_for_the_home() {
         let config = Config::cases(512);
         let run = run;
         let expected = "starts from";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, Keep::List))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, Keep::List)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, Keep::OnePointer) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }
 
@@ -150,16 +181,43 @@ fn control_one_pointer_for_the_home() {
 #[test]
 fn the_pick_is_by_lock_then_workspace() {
     let a = Workspace { id: id(1) };
-    let entry = |workspace: u8, lock: ContentId, pointer: u8| Base { workspace: id(workspace), lock, layout: id(pointer), root: id(0x60 + pointer), pointer: Key(id(pointer)), seq: 0 };
+    let entry = |workspace: u8, lock: ContentId, pointer: u8| Base {
+        workspace: id(workspace),
+        lock,
+        layout: id(pointer),
+        root: id(0x60 + pointer),
+        pointer: Key(id(pointer)),
+        seq: 0,
+    };
     let mut bases = std::vec::Vec::new();
     for base in [entry(1, id(7), 10), entry(1, id(8), 11), entry(2, id(7), 12)] {
         bases = with_base(&bases, base);
     }
-    assert_eq!(pick_base(&bases, a, id(7)).map(|it| it.pointer), Some(Key(id(10))), "its lock's, though older");
-    assert_eq!(pick_base(&bases, a, id(9)).map(|it| it.pointer), Some(Key(id(11))), "no entry of its lock: its newest");
-    assert_eq!(pick_base(&bases, a, NO_LOCK).map(|it| it.pointer), Some(Key(id(11))), "no lock read: its newest, never a zero-lock match");
-    assert_eq!(pick_base(&bases, Workspace { id: id(3) }, id(7)), None, "another workspace's lock is never picked");
-    assert_eq!(pick_by_root(&bases, id(0x60 + 10)).map(|it| it.pointer), Some(Key(id(10))), "no lock on disk: the entry of its root manifest");
+    assert_eq!(
+        pick_base(&bases, a, id(7)).map(|it| it.pointer),
+        Some(Key(id(10))),
+        "its lock's, though older"
+    );
+    assert_eq!(
+        pick_base(&bases, a, id(9)).map(|it| it.pointer),
+        Some(Key(id(11))),
+        "no entry of its lock: its newest"
+    );
+    assert_eq!(
+        pick_base(&bases, a, NO_LOCK).map(|it| it.pointer),
+        Some(Key(id(11))),
+        "no lock read: its newest, never a zero-lock match"
+    );
+    assert_eq!(
+        pick_base(&bases, Workspace { id: id(3) }, id(7)),
+        None,
+        "another workspace's lock is never picked"
+    );
+    assert_eq!(
+        pick_by_root(&bases, id(0x60 + 10)).map(|it| it.pointer),
+        Some(Key(id(10))),
+        "no lock on disk: the entry of its root manifest"
+    );
     assert_eq!(pick_by_root(&bases, id(0x60 + 99)), None, "a root manifest no entry has: none");
     assert_eq!(pick_by_root(&bases, NO_ROOT), None, "no root manifest: never a zero-root match");
 }
@@ -175,7 +233,11 @@ fn a_workspace_is_its_path_packages_names() {
     let other = "version = 4\n\n[[package]]\nname = \"reth\"\nversion = \"0.1.0\"\n";
     let fetched_only = "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     assert!(lock(real).is_some(), "a lock with path packages has a workspace");
-    assert_eq!(lock(real), lock(members), "the members' own lock and the real one name one workspace");
+    assert_eq!(
+        lock(real),
+        lock(members),
+        "the members' own lock and the real one name one workspace"
+    );
     assert_ne!(lock(real), lock(other), "two repositories of different members differ");
     assert_eq!(lock(fetched_only), None, "a lock of no path package has none");
     assert_eq!(lock(""), None, "an empty lock has none");
@@ -188,8 +250,22 @@ fn a_workspace_is_its_path_packages_names() {
 #[test]
 fn a_record_of_another_form_is_refused() {
     let one = [
-        Base { workspace: id(1), lock: id(2), layout: id(3), root: id(7), pointer: Key(id(4)), seq: 1 },
-        Base { workspace: id(1), lock: id(2), layout: id(5), root: id(8), pointer: Key(id(6)), seq: 0 },
+        Base {
+            workspace: id(1),
+            lock: id(2),
+            layout: id(3),
+            root: id(7),
+            pointer: Key(id(4)),
+            seq: 1,
+        },
+        Base {
+            workspace: id(1),
+            lock: id(2),
+            layout: id(5),
+            root: id(8),
+            pointer: Key(id(6)),
+            seq: 0,
+        },
     ];
     let bytes = encode_bases(&one);
     assert_eq!(decode_bases(&bytes), Some(StdVec::from(one)));

@@ -11,10 +11,12 @@
 
 use core::fmt::{self, Write as _};
 
-use blaze_code::record::OWN_RELRO;
 use arrayvec::ArrayString;
+use blaze_code::record::OWN_RELRO;
 use blaze_tier::Arch;
-use blaze_tier::record::{Emitted, FormError, Reloc, RelocKind, Sealed, read as read_record, seal, seal_x86_64};
+use blaze_tier::record::{
+    Emitted, FormError, Reloc, RelocKind, Sealed, read as read_record, seal, seal_x86_64,
+};
 
 /// Exit status when a function could not be built, matching the CLI’s `program::NOT_RUN`.
 pub const NOT_RUN: u8 = 125;
@@ -32,9 +34,13 @@ impl fmt::Display for StubError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Form(why) => write!(f, "{why}"),
-            Self::MessageLength { len, why } => write!(f, "unbuilt stub message of {len} bytes: {why}"),
+            Self::MessageLength { len, why } => {
+                write!(f, "unbuilt stub message of {len} bytes: {why}")
+            }
             Self::CutNote(why) => write!(f, "formatting the unbuilt stub truncation note: {why}"),
-            Self::UnsupportedArch(arch) => write!(f, "unbuilt stub is unsupported for target arch {arch:?}"),
+            Self::UnsupportedArch(arch) => {
+                write!(f, "unbuilt stub is unsupported for target arch {arch:?}")
+            }
         }
     }
 }
@@ -47,7 +53,10 @@ const CUT_NOTE_ROOM: usize = 64;
 
 // The AArch64 stub loads its message length with `movz w2, #len`, a 16-bit immediate: the longest
 // message, its cut note and its closing newline must fit in it.
-const _: () = assert!(MOST_MESSAGE + CUT_NOTE_ROOM + 1 < 1 << 16, "an unbuilt stub's message length must fit `movz w2`'s 16-bit immediate");
+const _: () = assert!(
+    MOST_MESSAGE + CUT_NOTE_ROOM + 1 < 1 << 16,
+    "an unbuilt stub's message length must fit `movz w2`'s 16-bit immediate"
+);
 
 /// What [`reason`] says of bytes that are not a stub with a UTF-8 message.
 pub const UNREADABLE: &str = "<unreadable unbuilt stub>";
@@ -91,12 +100,48 @@ fn encode_arm64(message: &str) -> Result<Sealed, StubError> {
     }
     let write_idx = rec.outside("write");
     let exit_idx = rec.outside("_exit");
-    rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::Page21, target: OWN_RELRO, addend: 0 });
-    rec.relocs.push(Reloc { at: 16, in_relro: false, kind: RelocKind::PageOff12 { scale: 0 }, target: OWN_RELRO, addend: 0 });
-    rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPage21, target: write_idx, addend: 0 });
-    rec.relocs.push(Reloc { at: 28, in_relro: false, kind: RelocKind::GotPageOff12, target: write_idx, addend: 0 });
-    rec.relocs.push(Reloc { at: 40, in_relro: false, kind: RelocKind::GotPage21, target: exit_idx, addend: 0 });
-    rec.relocs.push(Reloc { at: 44, in_relro: false, kind: RelocKind::GotPageOff12, target: exit_idx, addend: 0 });
+    rec.relocs.push(Reloc {
+        at: 12,
+        in_relro: false,
+        kind: RelocKind::Page21,
+        target: OWN_RELRO,
+        addend: 0,
+    });
+    rec.relocs.push(Reloc {
+        at: 16,
+        in_relro: false,
+        kind: RelocKind::PageOff12 { scale: 0 },
+        target: OWN_RELRO,
+        addend: 0,
+    });
+    rec.relocs.push(Reloc {
+        at: 24,
+        in_relro: false,
+        kind: RelocKind::GotPage21,
+        target: write_idx,
+        addend: 0,
+    });
+    rec.relocs.push(Reloc {
+        at: 28,
+        in_relro: false,
+        kind: RelocKind::GotPageOff12,
+        target: write_idx,
+        addend: 0,
+    });
+    rec.relocs.push(Reloc {
+        at: 40,
+        in_relro: false,
+        kind: RelocKind::GotPage21,
+        target: exit_idx,
+        addend: 0,
+    });
+    rec.relocs.push(Reloc {
+        at: 44,
+        in_relro: false,
+        kind: RelocKind::GotPageOff12,
+        target: exit_idx,
+        addend: 0,
+    });
     seal(rec).map_err(StubError::Form)
 }
 
@@ -127,9 +172,27 @@ fn encode_x86_64(message: &str) -> Result<Sealed, StubError> {
     let exit_disp_at = u32::try_from(e.code.len()).unwrap_or(0);
     e.code.extend_from_slice(&0u32.to_le_bytes());
     e.code.extend_from_slice(&[0x0F, 0x0B]);
-    e.relocs.push(Reloc { at: relro_disp_at, in_relro: false, kind: RelocKind::Pc32, target: OWN_RELRO, addend: -4 });
-    e.relocs.push(Reloc { at: write_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: write_idx, addend: -4 });
-    e.relocs.push(Reloc { at: exit_disp_at, in_relro: false, kind: RelocKind::GotPc32, target: exit_idx, addend: -4 });
+    e.relocs.push(Reloc {
+        at: relro_disp_at,
+        in_relro: false,
+        kind: RelocKind::Pc32,
+        target: OWN_RELRO,
+        addend: -4,
+    });
+    e.relocs.push(Reloc {
+        at: write_disp_at,
+        in_relro: false,
+        kind: RelocKind::GotPc32,
+        target: write_idx,
+        addend: -4,
+    });
+    e.relocs.push(Reloc {
+        at: exit_disp_at,
+        in_relro: false,
+        kind: RelocKind::GotPc32,
+        target: exit_idx,
+        addend: -4,
+    });
     seal_x86_64(e).map_err(StubError::Form)
 }
 
@@ -166,7 +229,8 @@ fn push_message(record: &mut Emitted, message: &str) -> Result<(), StubError> {
     if kept < message.len() {
         let mut note: ArrayString<CUT_NOTE_ROOM> = ArrayString::new();
         // Fits: the note is at most 48 bytes (see `CUT_NOTE_ROOM`).
-        write!(note, " … (cut at {kept} of {} bytes)", message.len()).map_err(StubError::CutNote)?;
+        write!(note, " … (cut at {kept} of {} bytes)", message.len())
+            .map_err(StubError::CutNote)?;
         relro.extend_from_slice(note.as_bytes());
     }
     if relro.last() != Some(&b'\n') {
@@ -177,13 +241,16 @@ fn push_message(record: &mut Emitted, message: &str) -> Result<(), StubError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Arch, MOST_MESSAGE, ReadStubError, UNREADABLE, read_reason, read_record, reason, record};
+    use super::{
+        Arch, MOST_MESSAGE, ReadStubError, UNREADABLE, read_reason, read_record, reason, record,
+    };
 
     fn stub_reason(arch: Arch, message: &str) -> alloc::string::String {
         let mut out = alloc::vec::Vec::new();
         let sealed = record(arch, message).unwrap_or_else(|e| panic!("stub record: {e:?}"));
         blaze_tier::record::encode(&sealed, &mut out);
-        let view = read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
+        let view =
+            read_record(out.as_slice()).unwrap_or_else(|e| panic!("decode stub RecordView: {e:?}"));
         match arch {
             Arch::Arm64 => {
                 assert!(!view.is_x86_64());
@@ -202,9 +269,11 @@ mod tests {
     /// whole why of an unbuilt function reaches the user (issue #3043).
     #[test]
     fn a_long_message_survives_whole() {
-        let mut message = alloc::string::String::from("blaze native module: called unbuilt function: ");
+        let mut message =
+            alloc::string::String::from("blaze native module: called unbuilt function: ");
         while message.len() < 3000 {
-            message.push_str("the head of `variadics_please::AllTuplesParsed` could not be frozen; ");
+            message
+                .push_str("the head of `variadics_please::AllTuplesParsed` could not be frozen; ");
         }
         message.push_str("END");
         assert!(message.len() > 512);

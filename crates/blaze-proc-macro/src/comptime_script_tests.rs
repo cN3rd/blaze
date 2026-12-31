@@ -16,8 +16,8 @@ use blaze_build_script::{
     key::{CMode, RunLimits},
 };
 use blaze_comptime_sys::comptime::{
-    Answer, Call, Crash, Event, Fuel, GuestEffect, GuestEvent, Host, HostOpts, Nanos, PROTOCOL, Want, WireError,
-    WireLimits,
+    Answer, Call, Crash, Event, Fuel, GuestEffect, GuestEvent, Host, HostOpts, Nanos, PROTOCOL,
+    Want, WireError, WireLimits,
     wire::{read_answer, split_frame, write_call},
 };
 use blaze_comptime_sys::{Fd, Limits as SysLimits, MAC, Os, Ret, Sys, SysOpts, SysState};
@@ -28,25 +28,30 @@ use blaze_sim::{Broken, Config, Tape, check};
 use crate::TestValue;
 use crate::{
     comptime_script::{
-        ComptimePlant, ComptimeScriptError, InprocFrameFn, InprocScriptMainFn, TracedDriver, TracedGrantBacking, TracedGrantSlices,
-        TracedScript, map_ended, run_traced_inproc_fn, run_traced_inproc_fn_planted,
+        ComptimePlant, ComptimeScriptError, InprocFrameFn, InprocScriptMainFn, TracedDriver,
+        TracedGrantBacking, TracedGrantSlices, TracedScript, map_ended, run_traced_inproc_fn,
+        run_traced_inproc_fn_planted,
     },
     fact_pins::read_now,
     host::{BlazePmHostCallbacks, CallError, Limits as HostLimits, Runtime},
     module::Exported,
-    native_unit::{SAFETY_MARKER_FILE, VERIFIED_SAFE_MARKER, is_verified_safe_marker, module_is_verified_safe},
+    native_unit::{
+        SAFETY_MARKER_FILE, VERIFIED_SAFE_MARKER, is_verified_safe_marker, module_is_verified_safe,
+    },
     package_env::PackageEnv,
     sandbox::{Files, Package, answer_now as pm_answer_now},
     script::ScriptRun,
-    script_sandbox::{RealRoot, Script, ScriptRoot, ScriptSandbox, Tree, answer_now, dep_mount::DepViews},
+    script_sandbox::{
+        RealRoot, Script, ScriptRoot, ScriptSandbox, Tree, answer_now, dep_mount::DepViews,
+    },
     spawn_route::SpawnSetting,
 };
-
 
 fn temp_dir(tag: &str) -> PathBuf {
     static SEQ: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
     let n = SEQ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("blaze-comptime-script-test-{}-{tag}-{n}", std::process::id()));
+    let dir = std::env::temp_dir()
+        .join(format!("blaze-comptime-script-test-{}-{tag}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).required("create temp test dir");
     dir.canonicalize().required("canonicalize temp test dir")
@@ -74,7 +79,7 @@ fn sys_limits() -> SysLimits {
 }
 
 /// Pumps frames between `Sys` and `Host` + `TracedDriver` until `Sys` leaves `Starting`/`Asking`.
-fn pump_sys_host<>(
+fn pump_sys_host(
     sys: &mut Sys,
     host: &mut Host<'_>,
     driver: &mut TracedDriver<'_>,
@@ -86,15 +91,19 @@ fn pump_sys_host<>(
         };
         let owned = frame.to_vec();
         let (body, consumed) = split_frame(&owned, WireLimits::SHIPPED)
-            .map_err(|error| ComptimeScriptError::Wire { package: driver.package.to_owned(), error })?
+            .map_err(|error| ComptimeScriptError::Wire {
+                package: driver.package.to_owned(),
+                error,
+            })?
             .ok_or_else(|| ComptimeScriptError::Wire {
                 package: driver.package.to_owned(),
                 error: WireError::Words,
             })?;
         assert_eq!(consumed, owned.len());
         *now = now.saturating_add(10);
-        host.step(Nanos(*now), Event::Frame(body))
-            .map_err(|error| ComptimeScriptError::HostProtocol { package: driver.package.to_owned(), error })?;
+        host.step(Nanos(*now), Event::Frame(body)).map_err(|error| {
+            ComptimeScriptError::HostProtocol { package: driver.package.to_owned(), error }
+        })?;
 
         let mut replies: Vec<Vec<u8>> = Vec::new();
         let killed = driver.drain_effects(host, Nanos(*now), |reply_frame| {
@@ -106,13 +115,17 @@ fn pump_sys_host<>(
         }
         for reply_frame in replies {
             let (reply_body, reply_consumed) = split_frame(&reply_frame, WireLimits::SHIPPED)
-                .map_err(|error| ComptimeScriptError::Wire { package: driver.package.to_owned(), error })?
+                .map_err(|error| ComptimeScriptError::Wire {
+                    package: driver.package.to_owned(),
+                    error,
+                })?
                 .ok_or_else(|| ComptimeScriptError::Wire {
                     package: driver.package.to_owned(),
                     error: WireError::Words,
                 })?;
             assert_eq!(reply_consumed, reply_frame.len());
-            sys.step(Nanos(*now), GuestEvent::Frame(reply_body)).required("Sys::step accepts valid host frame");
+            sys.step(Nanos(*now), GuestEvent::Frame(reply_body))
+                .required("Sys::step accepts valid host frame");
         }
     }
     Ok(())
@@ -122,7 +135,8 @@ fn pump_sys_host<>(
 fn init_fake_git(ws: &Path, commit_hex: &str) {
     fs::create_dir_all(ws.join(".git/refs/heads")).required("create .git/refs/heads");
     fs::write(ws.join(".git/HEAD"), "ref: refs/heads/main\n").required("write .git/HEAD");
-    fs::write(ws.join(".git/refs/heads/main"), format!("{commit_hex}\n")).required("write main ref");
+    fs::write(ws.join(".git/refs/heads/main"), format!("{commit_hex}\n"))
+        .required("write main ref");
 }
 
 /// Oracle failure kinds for the `blaze-sim` DST and its planted-bug controls.
@@ -187,21 +201,21 @@ fn execute_sim_ops(
     ops: &[SimOp],
     plant: ComptimePlant,
 ) -> Result<Result<ScriptRun, ComptimeScriptError>, Broken<TracedBroken>> {
-    let real_root = RealRoot::resolve(ws).map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
+    let real_root = RealRoot::resolve(ws)
+        .map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
     let tree = Tree::Dir(real_root);
-    let root = ScriptRoot::member("").map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
+    let root = ScriptRoot::member("")
+        .map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
     let out_dir = "/target/debug/build/sim-0/out";
-    let env = make_env(
-        &[
-            ("CARGO_MANIFEST_DIR", "/workspace"),
-            ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
-            ("CARGO_PKG_NAME", "sim-pkg"),
-            ("OUT_DIR", out_dir),
-            ("PROFILE", "debug"),
-            ("TARGET", "aarch64-apple-darwin"),
-            ("HOST", "aarch64-apple-darwin"),
-        ],
-    );
+    let env = make_env(&[
+        ("CARGO_MANIFEST_DIR", "/workspace"),
+        ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
+        ("CARGO_PKG_NAME", "sim-pkg"),
+        ("OUT_DIR", out_dir),
+        ("PROFILE", "debug"),
+        ("TARGET", "aarch64-apple-darwin"),
+        ("HOST", "aarch64-apple-darwin"),
+    ]);
     let deps = DepViews::none();
     let base = ContentId([0x42; 32]);
     let limits = RunLimits::STANDARD;
@@ -229,7 +243,8 @@ fn execute_sim_ops(
         &[],
         plant,
     );
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+    let mut sys =
+        Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
     let mut now = 0u64;
 
     // Handshake: Hello + Cwd.
@@ -299,7 +314,11 @@ fn execute_sim_ops(
                     let n = sys.read(fd, &mut buf, None).unwrap_or(0);
                     let _ = sys.close(fd);
                     return Err(Broken::Oracle(TracedBroken::LeakedOutside {
-                        detail: format!("escape.txt symlink returned {} leaked bytes: {:?}", n, &buf[..n]),
+                        detail: format!(
+                            "escape.txt symlink returned {} leaked bytes: {:?}",
+                            n,
+                            &buf[..n]
+                        ),
                     }));
                 }
             }
@@ -404,7 +423,8 @@ fn comptime_sim_case(tape: &Tape, plant: ComptimePlant) -> Result<(), Broken<Tra
         let salt = tape.range(0..1000, "file_salt");
         fs::write(ws.join(rel), format!("content-{i}-{salt}\n")).required("write present file");
     }
-    fs::write(ws.join("unrelated/ignored.rs"), "pub fn never_touched() {}\n").required("write unrelated");
+    fs::write(ws.join("unrelated/ignored.rs"), "pub fn never_touched() {}\n")
+        .required("write unrelated");
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, ws.join("escape.txt")).required("create escape symlink");
     init_fake_git(&ws, "1111111111111111111111111111111111111111");
@@ -467,7 +487,8 @@ fn comptime_sim_case(tape: &Tape, plant: ComptimePlant) -> Result<(), Broken<Tra
         return match first {
             Err(ComptimeScriptError::PathEscape { .. }) => Ok(()),
             Ok(_) => Err(Broken::Oracle(TracedBroken::LeakedOutside {
-                detail: "script probing symlink escape finished instead of failing with PathEscape".to_owned(),
+                detail: "script probing symlink escape finished instead of failing with PathEscape"
+                    .to_owned(),
             })),
             Err(other) => Err(Broken::Oracle(TracedBroken::Harness {
                 detail: format!("expected PathEscape, got {other}"),
@@ -516,7 +537,10 @@ fn comptime_sim_case(tape: &Tape, plant: ComptimePlant) -> Result<(), Broken<Tra
         if now != expected_digest {
             let _ = fs::remove_dir_all(&root_dir);
             return Err(Broken::Oracle(TracedBroken::ReadInvalid {
-                detail: format!("read `{}` disagreed with read_now: got {now:?}, recorded {expected_digest:?}", read.subject),
+                detail: format!(
+                    "read `{}` disagreed with read_now: got {now:?}, recorded {expected_digest:?}",
+                    read.subject
+                ),
             }));
         }
     }
@@ -596,11 +620,24 @@ fn ripgrep_shaped_root_package_has_minimal_read_list() {
 
     // 240 unrelated workspace source files (modeling ripgrep's 235+ workspace files).
     for i in 0..80 {
-        fs::write(ws.join(format!("crates/core/src/mod_{i}.rs")), format!("pub const A: usize = {i};\n")).required("core");
-        fs::write(ws.join(format!("crates/regex/src/mod_{i}.rs")), format!("pub const B: usize = {i};\n")).required("regex");
-        fs::write(ws.join(format!("crates/searcher/src/mod_{i}.rs")), format!("pub const C: usize = {i};\n")).required("searcher");
+        fs::write(
+            ws.join(format!("crates/core/src/mod_{i}.rs")),
+            format!("pub const A: usize = {i};\n"),
+        )
+        .required("core");
+        fs::write(
+            ws.join(format!("crates/regex/src/mod_{i}.rs")),
+            format!("pub const B: usize = {i};\n"),
+        )
+        .required("regex");
+        fs::write(
+            ws.join(format!("crates/searcher/src/mod_{i}.rs")),
+            format!("pub const C: usize = {i};\n"),
+        )
+        .required("searcher");
     }
-    fs::write(ws.join("Cargo.toml"), "[package]\nname = \"ripgrep\"\nversion = \"14.1.0\"\n").required("Cargo.toml");
+    fs::write(ws.join("Cargo.toml"), "[package]\nname = \"ripgrep\"\nversion = \"14.1.0\"\n")
+        .required("Cargo.toml");
     fs::write(ws.join("build.rs"), "fn main() {}\n").required("build.rs");
 
     let commit_a = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
@@ -611,21 +648,20 @@ fn ripgrep_shaped_root_package_has_minimal_read_list() {
     let tree = Tree::Dir(real_root);
     let root = ScriptRoot::member("").required("root package member");
     let out_dir = "/target/debug/build/ripgrep-0/out";
-    let env = make_env(
-        &[
-            ("CARGO_MANIFEST_DIR", "/workspace"),
-            ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
-            ("CARGO_PKG_NAME", "ripgrep"),
-            ("OUT_DIR", out_dir),
-            ("TARGET", "aarch64-apple-darwin"),
-            ("HOST", "aarch64-apple-darwin"),
-            ("PROFILE", "debug"),
-        ],
-    );
+    let env = make_env(&[
+        ("CARGO_MANIFEST_DIR", "/workspace"),
+        ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
+        ("CARGO_PKG_NAME", "ripgrep"),
+        ("OUT_DIR", out_dir),
+        ("TARGET", "aarch64-apple-darwin"),
+        ("HOST", "aarch64-apple-darwin"),
+        ("PROFILE", "debug"),
+    ]);
     let deps = DepViews::none();
     let base = ContentId([0x77; 32]);
 
-    let backing = TracedGrantBacking::prepare("ripgrep 14.1.0", &root, &env, &deps).required("backing");
+    let backing =
+        TracedGrantBacking::prepare("ripgrep 14.1.0", &root, &env, &deps).required("backing");
     let slices = TracedGrantSlices::new(&backing).required("slices");
     let grants = slices
         .grants("ripgrep 14.1.0", base, RunLimits::STANDARD, Duration::from_secs(30), Fuel::SCRIPT)
@@ -645,7 +681,8 @@ fn ripgrep_shaped_root_package_has_minimal_read_list() {
         &[],
         ComptimePlant::None,
     );
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+    let mut sys =
+        Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
     let mut now = 0u64;
 
     // Handshake.
@@ -671,7 +708,8 @@ fn ripgrep_shaped_root_package_has_minimal_read_list() {
 
     // Write generated file into OUT_DIR and emit `cargo:rustc-env=RIPGREP_GIT_HASH=...`.
     let gen_path = format!("{out_dir}/version.rs");
-    sys.open(MAC.at_fdcwd, gen_path.as_bytes(), MAC.o_wronly | MAC.o_creat | MAC.o_trunc).required("open version.rs");
+    sys.open(MAC.at_fdcwd, gen_path.as_bytes(), MAC.o_wronly | MAC.o_creat | MAC.o_trunc)
+        .required("open version.rs");
     pump_sys_host(&mut sys, &mut host, &mut driver, &mut now).required("open gen");
     let Ok(Ret::Int(gfd)) = sys.result().required("gen fd") else {
         panic!("expected gen fd");
@@ -705,16 +743,23 @@ fn ripgrep_shaped_root_package_has_minimal_read_list() {
 
     // Verify generated OUT_DIR file and rustc-env were captured.
     assert!(
-        run.outputs.env.iter().any(|(k, v)| k.as_str() == "RIPGREP_GIT_HASH" && v.as_str() == commit_a),
+        run.outputs
+            .env
+            .iter()
+            .any(|(k, v)| k.as_str() == "RIPGREP_GIT_HASH" && v.as_str() == commit_a),
         "RIPGREP_GIT_HASH missing from outputs.env"
     );
     assert!(
-        run.outputs.files.iter().any(|f| f.name.as_str() == "version.rs" && f.bytes.as_slice() == gen_body.as_bytes()),
+        run.outputs
+            .files
+            .iter()
+            .any(|f| f.name.as_str() == "version.rs" && f.bytes.as_slice() == gen_body.as_bytes()),
         "OUT_DIR/version.rs missing from outputs.files"
     );
 
     // Editing an unrelated workspace source file leaves the single read's digest unchanged!
-    fs::write(ws.join("crates/core/src/mod_0.rs"), "pub const A: usize = 9999;\n").required("edit unrelated");
+    fs::write(ws.join("crates/core/src/mod_0.rs"), "pub const A: usize = 9999;\n")
+        .required("edit unrelated");
     assert_eq!(
         answer_now(&tree, &run.reads[0].subject).required("answer_now after unrelated edit"),
         run.reads[0].digest,
@@ -738,13 +783,20 @@ fn fuel_and_deadline_exhaustion_emit_kill_and_typed_errors() {
     let env = make_env(&[("CARGO_MANIFEST_DIR", "/package"), ("OUT_DIR", "/out")]);
     let deps = DepViews::none();
     let tree = Tree::Mem { files: Arc::new(Vec::new()), submodules: Arc::from([]), git: None };
-    let backing = TracedGrantBacking::prepare("fuel-test 0.1.0", &root, &env, &deps).required("backing");
+    let backing =
+        TracedGrantBacking::prepare("fuel-test 0.1.0", &root, &env, &deps).required("backing");
     let slices = TracedGrantSlices::new(&backing).required("slices");
 
     // 1. Fuel exhaustion via Event::Retired.
     let small_fuel = Fuel { instructions: 100, cpu_ns: 1_000_000, calls: 100 };
     let grants = slices
-        .grants("fuel-test 0.1.0", ContentId([1; 32]), RunLimits::STANDARD, Duration::from_secs(10), small_fuel)
+        .grants(
+            "fuel-test 0.1.0",
+            ContentId([1; 32]),
+            RunLimits::STANDARD,
+            Duration::from_secs(10),
+            small_fuel,
+        )
         .required("grants");
     let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED });
     let mut driver = TracedDriver::new_planted(
@@ -768,11 +820,20 @@ fn fuel_and_deadline_exhaustion_emit_kill_and_typed_errors() {
         Err(e) => e,
     };
     let err = map_ended("fuel-test 0.1.0", ended, String::new());
-    assert!(matches!(err, ComptimeScriptError::Fuel { instructions: 250, .. }), "expected Fuel error, got {err:?}");
+    assert!(
+        matches!(err, ComptimeScriptError::Fuel { instructions: 250, .. }),
+        "expected Fuel error, got {err:?}"
+    );
 
     // 2. Deadline exhaustion via Event::Tick.
     let grants2 = slices
-        .grants("fuel-test 0.1.0", ContentId([2; 32]), RunLimits::STANDARD, Duration::from_millis(5), Fuel::SCRIPT)
+        .grants(
+            "fuel-test 0.1.0",
+            ContentId([2; 32]),
+            RunLimits::STANDARD,
+            Duration::from_millis(5),
+            Fuel::SCRIPT,
+        )
         .required("grants2");
     let mut host2 = Host::new(HostOpts { grants: grants2, wire: WireLimits::SHIPPED });
     let mut driver2 = TracedDriver::new_planted(
@@ -790,14 +851,18 @@ fn fuel_and_deadline_exhaustion_emit_kill_and_typed_errors() {
     );
     host2.step(Nanos(0), Event::Tick).required("tick 0");
     host2.step(Nanos(10_000_000), Event::Tick).required("tick past deadline");
-    let killed2 = driver2.drain_effects(&mut host2, Nanos(10_000_000), |_| Ok(())).required("drain2");
+    let killed2 =
+        driver2.drain_effects(&mut host2, Nanos(10_000_000), |_| Ok(())).required("drain2");
     assert!(killed2, "deadline exhaustion must emit Effect::Kill");
     let ended2 = match host2.finish() {
         Ok(_) => panic!("must not finish"),
         Err(e) => e,
     };
     let err2 = map_ended("fuel-test 0.1.0", ended2, String::new());
-    assert!(matches!(err2, ComptimeScriptError::Deadline { .. }), "expected Deadline error, got {err2:?}");
+    assert!(
+        matches!(err2, ComptimeScriptError::Deadline { .. }),
+        "expected Deadline error, got {err2:?}"
+    );
 }
 
 #[test]
@@ -813,10 +878,17 @@ fn truncated_and_corrupt_frames_are_rejected_cleanly() {
     let root = ScriptRoot::package();
     let env = make_env(&[("CARGO_MANIFEST_DIR", "/package"), ("OUT_DIR", "/out")]);
     let deps = DepViews::none();
-    let backing = TracedGrantBacking::prepare("wire-test 0.1.0", &root, &env, &deps).required("backing");
+    let backing =
+        TracedGrantBacking::prepare("wire-test 0.1.0", &root, &env, &deps).required("backing");
     let slices = TracedGrantSlices::new(&backing).required("slices");
     let grants = slices
-        .grants("wire-test 0.1.0", ContentId([3; 32]), RunLimits::STANDARD, Duration::from_secs(10), Fuel::SCRIPT)
+        .grants(
+            "wire-test 0.1.0",
+            ContentId([3; 32]),
+            RunLimits::STANDARD,
+            Duration::from_secs(10),
+            Fuel::SCRIPT,
+        )
         .required("grants");
     let mut host = Host::new(HostOpts { grants, wire: WireLimits::SHIPPED });
     host.step(Nanos(1), Event::Frame(&[0xff, 0xff])).required("step corrupt frame");
@@ -838,7 +910,8 @@ fn safety_marker_controls_verified_safe_dispatch() {
     // Missing marker -> false (legacy / allowlisted-unsafe path).
     assert!(!module_is_verified_safe(s).required("absent marker"));
 
-    fs::write(dir.join(SAFETY_MARKER_FILE), format!("{VERIFIED_SAFE_MARKER}\n")).required("write verified-safe");
+    fs::write(dir.join(SAFETY_MARKER_FILE), format!("{VERIFIED_SAFE_MARKER}\n"))
+        .required("write verified-safe");
     assert!(module_is_verified_safe(s).required("verified-safe marker"));
 
     // Closure-proof suffix format emitted by `native_module_compile.rs::PublishedSafety::format_marker`.
@@ -849,7 +922,9 @@ fn safety_marker_controls_verified_safe_dispatch() {
 
     assert!(!is_verified_safe_marker("verified-safe short"));
     assert!(!is_verified_safe_marker("verified-safe-bad"));
-    assert!(!is_verified_safe_marker("verified-safe zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"));
+    assert!(!is_verified_safe_marker(
+        "verified-safe zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+    ));
 
     fs::write(dir.join(SAFETY_MARKER_FILE), "mem-unsafe-only\n").required("write mem-unsafe-only");
     assert!(!module_is_verified_safe(s).required("mem-unsafe-only marker"));
@@ -868,23 +943,42 @@ fn safety_marker_controls_verified_safe_dispatch() {
     let inproc_lib = dir.join(crate::comptime_script::INPROC_SCRIPT_LIB_FILE);
     let traced_marker = dir.join(COMPTIME_TRACED_MARKER_FILE);
 
-    fs::write(dir.join(SAFETY_MARKER_FILE), format!("{VERIFIED_SAFE_MARKER} {proof_hex}\n")).required("write safety marker");
-    assert_eq!(select_build_script_tier(s).required("select build script tier"), BuildScriptExecTier::HermeticNative);
+    fs::write(dir.join(SAFETY_MARKER_FILE), format!("{VERIFIED_SAFE_MARKER} {proof_hex}\n"))
+        .required("write safety marker");
+    assert_eq!(
+        select_build_script_tier(s).required("select build script tier"),
+        BuildScriptExecTier::HermeticNative
+    );
     fs::write(&traced_marker, b"1\n").required("write traced marker");
-    assert_eq!(select_build_script_tier(s).required("select build script tier"), BuildScriptExecTier::TracedConfinedChild);
+    assert_eq!(
+        select_build_script_tier(s).required("select build script tier"),
+        BuildScriptExecTier::TracedConfinedChild
+    );
     fs::write(&inproc_lib, b"").required("create in-process library");
-    assert_eq!(select_build_script_tier(s).required("select build script tier"), BuildScriptExecTier::InProcVerifiedSafe);
+    assert_eq!(
+        select_build_script_tier(s).required("select build script tier"),
+        BuildScriptExecTier::InProcVerifiedSafe
+    );
 
     // MemUnsafeOnly NEVER runs in-process even if script.dylib is present!
     fs::write(dir.join(SAFETY_MARKER_FILE), "mem-unsafe-only\n").required("write safety marker");
-    assert_eq!(select_build_script_tier(s).required("select build script tier"), BuildScriptExecTier::TracedConfinedChild);
+    assert_eq!(
+        select_build_script_tier(s).required("select build script tier"),
+        BuildScriptExecTier::TracedConfinedChild
+    );
     let _ = fs::remove_file(&traced_marker);
-    assert_eq!(select_build_script_tier(s).required("select build script tier"), BuildScriptExecTier::HermeticNative);
+    assert_eq!(
+        select_build_script_tier(s).required("select build script tier"),
+        BuildScriptExecTier::HermeticNative
+    );
 
     // NativeFfi always runs in HermeticNative.
     fs::write(&traced_marker, b"1\n").required("write traced marker");
     fs::write(dir.join(SAFETY_MARKER_FILE), "native-ffi\n").required("write safety marker");
-    assert_eq!(select_build_script_tier(s).required("select build script tier"), BuildScriptExecTier::HermeticNative);
+    assert_eq!(
+        select_build_script_tier(s).required("select build script tier"),
+        BuildScriptExecTier::HermeticNative
+    );
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -935,7 +1029,8 @@ unsafe extern "C-unwind" fn fake_comptime_macro_ok(
 
     // 1. Hello
     // SAFETY: `cb` is valid for this synchronous call.
-    let raw = unsafe { send_inproc_call(cb, &Call::Hello { protocol: PROTOCOL }) }.required("hello");
+    let raw =
+        unsafe { send_inproc_call(cb, &Call::Hello { protocol: PROTOCOL }) }.required("hello");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
     assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::Hello { protocol: PROTOCOL }));
 
@@ -943,29 +1038,48 @@ unsafe extern "C-unwind" fn fake_comptime_macro_ok(
     // SAFETY: `cb` is valid for this synchronous call.
     let raw = unsafe { send_inproc_call(cb, &Call::Cwd) }.required("cwd");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
-    assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::Value { value: Some(b"/package") }));
+    assert_eq!(
+        read_answer(body, WireLimits::SHIPPED),
+        Ok(Answer::Value { value: Some(b"/package") })
+    );
 
     // 3. Env("CARGO_PKG_NAME")
     // SAFETY: `cb` is valid for this synchronous call.
-    let raw = unsafe { send_inproc_call(cb, &Call::Env { name: b"CARGO_PKG_NAME" }) }.required("env");
+    let raw =
+        unsafe { send_inproc_call(cb, &Call::Env { name: b"CARGO_PKG_NAME" }) }.required("env");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
-    assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::Value { value: Some(b"demo-crate") }));
+    assert_eq!(
+        read_answer(body, WireLimits::SHIPPED),
+        Ok(Answer::Value { value: Some(b"demo-crate") })
+    );
 
     // 4. Look(Read, "src/abi.json")
     // SAFETY: `cb` is valid for this synchronous call.
-    let raw = unsafe { send_inproc_call(cb, &Call::Look { path: b"src/abi.json", want: Want::Read }) }.required("read");
+    let raw =
+        unsafe { send_inproc_call(cb, &Call::Look { path: b"src/abi.json", want: Want::Read }) }
+            .required("read");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
-    assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::File { bytes: b"{\"ok\":true}" }));
+    assert_eq!(
+        read_answer(body, WireLimits::SHIPPED),
+        Ok(Answer::File { bytes: b"{\"ok\":true}" })
+    );
 
     // 5. Look(Stat, "src/missing.json")
     // SAFETY: `cb` is valid for this synchronous call.
-    let raw = unsafe { send_inproc_call(cb, &Call::Look { path: b"src/missing.json", want: Want::Stat }) }.required("stat");
+    let raw = unsafe {
+        send_inproc_call(cb, &Call::Look { path: b"src/missing.json", want: Want::Stat })
+    }
+    .required("stat");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
-    assert_eq!(read_answer(body, WireLimits::SHIPPED), Ok(Answer::Error(blaze_comptime_sys::comptime::SysError::NotFound)));
+    assert_eq!(
+        read_answer(body, WireLimits::SHIPPED),
+        Ok(Answer::Error(blaze_comptime_sys::comptime::SysError::NotFound))
+    );
 
     // 6. Look(List, "src")
     // SAFETY: `cb` is valid for this synchronous call.
-    let raw = unsafe { send_inproc_call(cb, &Call::Look { path: b"src", want: Want::List }) }.required("list");
+    let raw = unsafe { send_inproc_call(cb, &Call::Look { path: b"src", want: Want::List }) }
+        .required("list");
     let (body, _) = split_frame(&raw, WireLimits::SHIPPED).required("split").required("frame");
     match read_answer(body, WireLimits::SHIPPED) {
         Ok(Answer::Listing { names }) => {
@@ -996,17 +1110,26 @@ unsafe extern "C-unwind" fn fake_comptime_macro_escape(
     // SAFETY: Host provides valid `cb`.
     let cb = unsafe { &*cb };
     // SAFETY: `cb` is valid for this synchronous call.
-    let _ = unsafe { send_inproc_call(cb, &Call::Look { path: b"../../etc/passwd", want: Want::Read }) };
+    let _ = unsafe {
+        send_inproc_call(cb, &Call::Look { path: b"../../etc/passwd", want: Want::Read })
+    };
     0
 }
 
 #[test]
 fn inproc_proc_macro_comptime_frame_tracks_reads_and_refuses_escapes() {
     let runtime = Runtime::new().required("runtime");
-    let files = Files::Listed(Arc::from([(String::from("src/abi.json"), (&b"{\"ok\":true}"[..]).into())]));
-    let env = PackageEnv::set_only(vec![("CARGO_PKG_NAME".to_owned(), "demo-crate".to_owned())]).required("env");
+    let files =
+        Files::Listed(Arc::from([(String::from("src/abi.json"), (&b"{\"ok\":true}"[..]).into())]));
+    let env = PackageEnv::set_only(vec![("CARGO_PKG_NAME".to_owned(), "demo-crate".to_owned())])
+        .required("env");
     let package = Arc::new(Package::new(files, env).required("package"));
-    let export = Exported { name: "my_macro".to_owned(), kind: ProcKind::FnLike, index: 0, helpers: Vec::new() };
+    let export = Exported {
+        name: "my_macro".to_owned(),
+        kind: ProcKind::FnLike,
+        index: 0,
+        helpers: Vec::new(),
+    };
     let input = lex("fn ok() {}", Edition::E2021).required("lexes");
     let call = ProcCall {
         kind: ProcKind::FnLike,
@@ -1032,8 +1155,10 @@ fn inproc_proc_macro_comptime_frame_tracks_reads_and_refuses_escapes() {
     .required("comptime_frame macro succeeds");
 
     // Every tracked read must be present and validate against `sandbox::answer_now`.
-    let subjects: Vec<&str> = ran.produced.reads.list().iter().map(|r| ran.produced.reads.subject(r)).collect();
-    for expected in ["env:CARGO_PKG_NAME", "file:src/abi.json", "stat:src/missing.json", "dir:src"] {
+    let subjects: Vec<&str> =
+        ran.produced.reads.list().iter().map(|r| ran.produced.reads.subject(r)).collect();
+    for expected in ["env:CARGO_PKG_NAME", "file:src/abi.json", "stat:src/missing.json", "dir:src"]
+    {
         assert!(subjects.contains(&expected), "missing tracked read `{expected}` in {subjects:?}");
     }
     for read in ran.produced.reads.list().iter() {
@@ -1108,7 +1233,8 @@ fn run_traced_rustc_spawn(
         &[],
         ComptimePlant::None,
     );
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+    let mut sys =
+        Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
     let mut now = 0u64;
     pump_sys_host(&mut sys, &mut host, &mut driver, &mut now)?;
 
@@ -1119,7 +1245,9 @@ fn run_traced_rustc_spawn(
     sys.spawn(b"rustc", args_nul, b"", Some(act)).required("spawn rustc");
     pump_sys_host(&mut sys, &mut host, &mut driver, &mut now)?;
     let (_pid, status) = match sys.result().required("spawn result") {
-        Ok(Ret::Int(pid)) => sys.waitpid(i32::try_from(pid).required("guest pid")).required("waitpid"),
+        Ok(Ret::Int(pid)) => {
+            sys.waitpid(i32::try_from(pid).required("guest pid")).required("waitpid")
+        }
         other => panic!("unexpected spawn result: {other:?}"),
     };
     let _ = sys.close(w_fd);
@@ -1171,13 +1299,21 @@ fn rustc_print_in_host_answers_without_shell() {
     // 1. `TracedDriver::answer_spawn` answers `--print=cfg`, `--print cfg`, `--print=target-list`,
     //    `--print=file-names`, `--print=sysroot`, `--print=target-libdir`, `--print=crate-name`
     //    directly in host memory with zero `/bin/sh` or child process spawn.
-    let (st_eq, cfg_eq) =
-        run_traced_rustc_spawn(env_pairs, b"--print=cfg\0", "aarch64-apple-darwin", "aarch64-apple-darwin")
-            .required("--print=cfg");
+    let (st_eq, cfg_eq) = run_traced_rustc_spawn(
+        env_pairs,
+        b"--print=cfg\0",
+        "aarch64-apple-darwin",
+        "aarch64-apple-darwin",
+    )
+    .required("--print=cfg");
     assert_eq!(st_eq, 0);
-    let (st_sp, cfg_sp) =
-        run_traced_rustc_spawn(env_pairs, b"--print\0cfg\0", "aarch64-apple-darwin", "aarch64-apple-darwin")
-            .required("--print cfg");
+    let (st_sp, cfg_sp) = run_traced_rustc_spawn(
+        env_pairs,
+        b"--print\0cfg\0",
+        "aarch64-apple-darwin",
+        "aarch64-apple-darwin",
+    )
+    .required("--print cfg");
     assert_eq!(st_sp, 0);
     assert_eq!(cfg_eq, cfg_sp);
     assert!(cfg_eq.contains("target_arch=\"aarch64\"\n"), "cfg missing target_arch: {cfg_eq}");
@@ -1196,11 +1332,18 @@ fn rustc_print_in_host_answers_without_shell() {
     assert!(cfg_linux.contains("target_arch=\"x86_64\"\n"), "linux cfg: {cfg_linux}");
     assert!(cfg_linux.contains("target_os=\"linux\"\n"), "linux cfg: {cfg_linux}");
 
-    let (st_tl, tlist) =
-        run_traced_rustc_spawn(env_pairs, b"--print=target-list\0", "aarch64-apple-darwin", "aarch64-apple-darwin")
-            .required("--print=target-list");
+    let (st_tl, tlist) = run_traced_rustc_spawn(
+        env_pairs,
+        b"--print=target-list\0",
+        "aarch64-apple-darwin",
+        "aarch64-apple-darwin",
+    )
+    .required("--print=target-list");
     assert_eq!(st_tl, 0);
-    assert!(tlist.lines().any(|line| line == "aarch64-apple-darwin"), "target-list missing host: {tlist}");
+    assert!(
+        tlist.lines().any(|line| line == "aarch64-apple-darwin"),
+        "target-list missing host: {tlist}"
+    );
 
     let (st_fn, fnames) = run_traced_rustc_spawn(
         env_pairs,
@@ -1212,9 +1355,13 @@ fn rustc_print_in_host_answers_without_shell() {
     assert_eq!(st_fn, 0);
     assert_eq!(fnames, "libdemo.rlib\nlibdemo.dylib\ndemo\n");
 
-    let (st_sr, sysroot) =
-        run_traced_rustc_spawn(env_pairs, b"--print=sysroot\0", "aarch64-apple-darwin", "aarch64-apple-darwin")
-            .required("--print=sysroot");
+    let (st_sr, sysroot) = run_traced_rustc_spawn(
+        env_pairs,
+        b"--print=sysroot\0",
+        "aarch64-apple-darwin",
+        "aarch64-apple-darwin",
+    )
+    .required("--print=sysroot");
     assert_eq!(st_sr, 0);
     assert_eq!(sysroot, "/blaze-pinned-sysroot\n");
 
@@ -1246,13 +1393,15 @@ fn rustc_print_in_host_answers_without_shell() {
         .required("print before reading stdin");
     assert_eq!(status, 0);
     assert_eq!(cfg_stdin, cfg_eq);
-    let (status, stdout) = run_traced_rustc_spawn(env_pairs, b"-\0", host, host)
-        .required("empty stdin compile probe");
+    let (status, stdout) =
+        run_traced_rustc_spawn(env_pairs, b"-\0", host, host).required("empty stdin compile probe");
     assert_ne!(status, 0);
     assert!(stdout.is_empty());
     for line in [b"-o\0-\0probe.rs\0".as_slice(), b"--emit=metadata=-\0probe.rs\0".as_slice()] {
         let missing_output = run_traced_rustc_spawn(env_pairs, line, host, host);
-        assert!(matches!(missing_output, Err(ComptimeScriptError::SpawnRefused { why, .. }) if why.contains("stdout")));
+        assert!(
+            matches!(missing_output, Err(ComptimeScriptError::SpawnRefused { why, .. }) if why.contains("stdout"))
+        );
     }
 
     // 2. `ScriptSandbox::spawn` (`script_sandbox.rs`) answers the exact same `--print` queries in-host.
@@ -1277,7 +1426,11 @@ fn rustc_print_in_host_answers_without_shell() {
     for (argv, expected) in [
         (&["rustc", "--print=cfg"][..], cfg_eq.as_str()),
         (&["rustc", "--print=target-list"][..], tlist.as_str()),
-        (&["rustc", "--print=file-names", "--crate-name", "demo", "--crate-type=lib,cdylib,bin"][..], fnames.as_str()),
+        (
+            &["rustc", "--print=file-names", "--crate-name", "demo", "--crate-type=lib,cdylib,bin"]
+                [..],
+            fnames.as_str(),
+        ),
         (&["rustc", "--print=sysroot"][..], sysroot.as_str()),
     ] {
         let req = encode_sandbox_spawn_request(argv);
@@ -1546,7 +1699,8 @@ unsafe extern "C-unwind" fn parity_inproc_entry() -> core::ffi::c_int {
             state.explicit_exit_unwind,
         )
     });
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+    let mut sys =
+        Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
     let mut now = 0u64;
     // Handshake: Hello + Cwd.
     // SAFETY: The runner owns this callback and context through this synchronous invocation.
@@ -1592,25 +1746,25 @@ fn execute_parity_pipe(
     ops: &[ParityOp],
     plant: ComptimePlant,
 ) -> Result<Result<ScriptRun, ComptimeScriptError>, Broken<TracedBroken>> {
-    let real_root = RealRoot::resolve(ws).map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
+    let real_root = RealRoot::resolve(ws)
+        .map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
     let tree = Tree::Dir(real_root);
-    let root = ScriptRoot::member("").map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
+    let root = ScriptRoot::member("")
+        .map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
     let out_dir = "/target/debug/build/parity-0/out";
-    let env = make_env(
-        &[
-            ("CARGO_CFG_TARGET_ARCH", "aarch64"),
-            ("CARGO_CFG_TARGET_OS", "macos"),
-            ("CARGO_CFG_UNIX", ""),
-            ("CARGO_MANIFEST_DIR", "/workspace"),
-            ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
-            ("CARGO_PKG_NAME", "parity-pkg"),
-            ("OUT_DIR", out_dir),
-            ("PROFILE", "debug"),
-            ("RUSTC", "rustc"),
-            ("TARGET", "aarch64-apple-darwin"),
-            ("HOST", "aarch64-apple-darwin"),
-        ],
-    );
+    let env = make_env(&[
+        ("CARGO_CFG_TARGET_ARCH", "aarch64"),
+        ("CARGO_CFG_TARGET_OS", "macos"),
+        ("CARGO_CFG_UNIX", ""),
+        ("CARGO_MANIFEST_DIR", "/workspace"),
+        ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
+        ("CARGO_PKG_NAME", "parity-pkg"),
+        ("OUT_DIR", out_dir),
+        ("PROFILE", "debug"),
+        ("RUSTC", "rustc"),
+        ("TARGET", "aarch64-apple-darwin"),
+        ("HOST", "aarch64-apple-darwin"),
+    ]);
     let deps = DepViews::none();
     let base = ContentId([0x99; 32]);
     let limits = RunLimits::STANDARD;
@@ -1638,7 +1792,8 @@ fn execute_parity_pipe(
         &[],
         plant,
     );
-    let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+    let mut sys =
+        Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
     let mut now = 0u64;
     if let Err(err) = pump_sys_host(&mut sys, &mut host, &mut driver, &mut now) {
         return Ok(Err(err));
@@ -1681,25 +1836,25 @@ fn execute_parity_inproc(
     explicit_exit_unwind: bool,
     plant: ComptimePlant,
 ) -> Result<Result<ScriptRun, ComptimeScriptError>, Broken<TracedBroken>> {
-    let real_root = RealRoot::resolve(ws).map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
+    let real_root = RealRoot::resolve(ws)
+        .map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
     let tree = Tree::Dir(real_root);
-    let root = ScriptRoot::member("").map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
+    let root = ScriptRoot::member("")
+        .map_err(|e| Broken::Oracle(TracedBroken::Harness { detail: e.to_string() }))?;
     let out_dir = "/target/debug/build/parity-0/out";
-    let env = make_env(
-        &[
-            ("CARGO_CFG_TARGET_ARCH", "aarch64"),
-            ("CARGO_CFG_TARGET_OS", "macos"),
-            ("CARGO_CFG_UNIX", ""),
-            ("CARGO_MANIFEST_DIR", "/workspace"),
-            ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
-            ("CARGO_PKG_NAME", "parity-pkg"),
-            ("OUT_DIR", out_dir),
-            ("PROFILE", "debug"),
-            ("RUSTC", "rustc"),
-            ("TARGET", "aarch64-apple-darwin"),
-            ("HOST", "aarch64-apple-darwin"),
-        ],
-    );
+    let env = make_env(&[
+        ("CARGO_CFG_TARGET_ARCH", "aarch64"),
+        ("CARGO_CFG_TARGET_OS", "macos"),
+        ("CARGO_CFG_UNIX", ""),
+        ("CARGO_MANIFEST_DIR", "/workspace"),
+        ("CARGO_MANIFEST_PATH", "/workspace/Cargo.toml"),
+        ("CARGO_PKG_NAME", "parity-pkg"),
+        ("OUT_DIR", out_dir),
+        ("PROFILE", "debug"),
+        ("RUSTC", "rustc"),
+        ("TARGET", "aarch64-apple-darwin"),
+        ("HOST", "aarch64-apple-darwin"),
+    ]);
     let deps = DepViews::none();
     let traced = TracedScript {
         key: ContentId([0x99; 32]),
@@ -1836,14 +1991,18 @@ fn inproc_parity_sim_case(tape: &Tape, plant: ComptimePlant) -> Result<(), Broke
         Ok(r) => r,
         Err(e) => {
             let _ = fs::remove_dir_all(&root_dir);
-            return Err(Broken::Oracle(TracedBroken::Harness { detail: format!("pipe failed: {e}") }));
+            return Err(Broken::Oracle(TracedBroken::Harness {
+                detail: format!("pipe failed: {e}"),
+            }));
         }
     };
     let inproc_run = match inproc_res {
         Ok(r) => r,
         Err(e) => {
             let _ = fs::remove_dir_all(&root_dir);
-            return Err(Broken::Oracle(TracedBroken::Harness { detail: format!("inproc failed: {e}") }));
+            return Err(Broken::Oracle(TracedBroken::Harness {
+                detail: format!("inproc failed: {e}"),
+            }));
         }
     };
 
@@ -1902,14 +2061,12 @@ fn the_oracle_catches_inproc_comptime_plants() {
 fn inproc_script_panic_and_exit_codes_turn_into_typed_errors() {
     let root = ScriptRoot::package();
     let out_dir = "/target/debug/build/panic-test-0/out";
-    let env = make_env(
-        &[
-            ("CARGO_MANIFEST_DIR", "/package"),
-            ("OUT_DIR", out_dir),
-            ("TARGET", "aarch64-apple-darwin"),
-            ("HOST", "aarch64-apple-darwin"),
-        ],
-    );
+    let env = make_env(&[
+        ("CARGO_MANIFEST_DIR", "/package"),
+        ("OUT_DIR", out_dir),
+        ("TARGET", "aarch64-apple-darwin"),
+        ("HOST", "aarch64-apple-darwin"),
+    ]);
     let deps = DepViews::none();
     let tree = Tree::Mem { files: Arc::new(Vec::new()), submodules: Arc::from([]), git: None };
     let traced = TracedScript {
@@ -1947,12 +2104,16 @@ fn inproc_script_panic_and_exit_codes_turn_into_typed_errors() {
     }
     CLEARED_ON_PANIC.with(|c| c.set(false));
     // SAFETY: Test C-ABI shims obey the in-process runner contract.
-    let err = unsafe { run_traced_inproc_fn(&traced, noop_install, panicking_entry, Some(mark_cleared)) }
-        .expect_err("panicking script must return typed error");
+    let err =
+        unsafe { run_traced_inproc_fn(&traced, noop_install, panicking_entry, Some(mark_cleared)) }
+            .expect_err("panicking script must return typed error");
     assert!(CLEARED_ON_PANIC.with(|c| c.get()), "clear callback must run even on panic");
     match err {
         ComptimeScriptError::Crashed { crash: Crash::Gone, stderr, .. } => {
-            assert!(stderr.contains("boom inside build.rs"), "stderr missing panic message: {stderr}");
+            assert!(
+                stderr.contains("boom inside build.rs"),
+                "stderr missing panic message: {stderr}"
+            );
         }
         other => panic!("expected Crashed(Gone), got {other:?}"),
     }
@@ -1961,7 +2122,8 @@ fn inproc_script_panic_and_exit_codes_turn_into_typed_errors() {
     /// # Safety
     /// The host supplies its live, exclusive callback context for this call.
     unsafe extern "C" fn handshake_install(cb: InprocFrameFn, ctx: *mut u8) -> core::ffi::c_int {
-        let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+        let mut sys =
+            Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
         let mut now = 0u64;
         // SAFETY: The runner owns this callback and context through this synchronous invocation.
         unsafe { pump_sys_over_inproc_cb(&mut sys, cb, ctx, &mut now) };
@@ -1971,8 +2133,9 @@ fn inproc_script_panic_and_exit_codes_turn_into_typed_errors() {
         7
     }
     // SAFETY: Test C-ABI shims obey the in-process runner contract.
-    let exit_err = unsafe { run_traced_inproc_fn(&traced, handshake_install, nonzero_exit_entry, None) }
-        .expect_err("non-zero exit must fail");
+    let exit_err =
+        unsafe { run_traced_inproc_fn(&traced, handshake_install, nonzero_exit_entry, None) }
+            .expect_err("non-zero exit must fail");
     assert!(
         matches!(exit_err, ComptimeScriptError::Exit { code: 7, .. }),
         "expected Exit(7), got {exit_err:?}"
@@ -1997,7 +2160,8 @@ fn inproc_script_panic_and_exit_codes_turn_into_typed_errors() {
     /// # Safety
     /// The host supplies its live, exclusive callback context for this call.
     unsafe extern "C" fn finished_install(cb: InprocFrameFn, ctx: *mut u8) -> core::ffi::c_int {
-        let mut sys = Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
+        let mut sys =
+            Sys::new(SysOpts { os: Os::Mac, limits: sys_limits(), wire: WireLimits::SHIPPED });
         let mut now = 0;
         // SAFETY: The runner owns this callback and context through this synchronous invocation.
         unsafe { pump_sys_over_inproc_cb(&mut sys, cb, ctx, &mut now) };
@@ -2034,32 +2198,23 @@ fn inproc_script_panic_and_exit_codes_turn_into_typed_errors() {
 
 #[test]
 fn traced_grant_backing_includes_step_a_deterministic_env() {
-    let env = make_env(
-        &[
-            ("CARGO_MANIFEST_DIR", "/package"),
-            ("OUT_DIR", "/target/debug/build/det-0/out"),
-        ],
-    );
+    let env = make_env(&[
+        ("CARGO_MANIFEST_DIR", "/package"),
+        ("OUT_DIR", "/target/debug/build/det-0/out"),
+    ]);
     let root = ScriptRoot::package();
     let deps = DepViews::none();
     let backing = TracedGrantBacking::prepare("det 0.1.0", &root, &env, &deps)
         .required("prepare traced grants");
     let get = |name: &str| {
-        backing
-            .env_pairs
-            .iter()
-            .find(|(k, _)| k.as_str() == name)
-            .map(|(_, v)| v.as_str())
+        backing.env_pairs.iter().find(|(k, _)| k.as_str() == name).map(|(_, v)| v.as_str())
     };
     assert!(
-        backing
-            .env_pairs
-            .windows(2)
-            .all(|pair| {
-                let (left, _) = &pair[0];
-                let (right, _) = &pair[1];
-                left.as_bytes() < right.as_bytes()
-            }),
+        backing.env_pairs.windows(2).all(|pair| {
+            let (left, _) = &pair[0];
+            let (right, _) = &pair[1];
+            left.as_bytes() < right.as_bytes()
+        }),
         "TracedGrantBacking::env_pairs must be strictly sorted and deduplicated"
     );
     for (k, v) in blaze_build_script::toolchain::DETERMINISTIC_SCRIPT_ENV {

@@ -51,9 +51,27 @@ fn hot_meta_round_trips_and_decides_hot_swap_vs_abi_refusal() {
     b3.ret(&[z]);
     let f3 = b3.finish().must("finish function");
 
-    let m1 = CompiledHotMeta::from_lir(sym, verify_in(f1.view()).must("verify LIR"), ContentId([1; 32]), 64).must("compiled metadata");
-    let m2 = CompiledHotMeta::from_lir(sym, verify_in(f2.view()).must("verify LIR"), ContentId([2; 32]), 72).must("compiled metadata");
-    let m3 = CompiledHotMeta::from_lir(sym, verify_in(f3.view()).must("verify LIR"), ContentId([3; 32]), 48).must("compiled metadata");
+    let m1 = CompiledHotMeta::from_lir(
+        sym,
+        verify_in(f1.view()).must("verify LIR"),
+        ContentId([1; 32]),
+        64,
+    )
+    .must("compiled metadata");
+    let m2 = CompiledHotMeta::from_lir(
+        sym,
+        verify_in(f2.view()).must("verify LIR"),
+        ContentId([2; 32]),
+        72,
+    )
+    .must("compiled metadata");
+    let m3 = CompiledHotMeta::from_lir(
+        sym,
+        verify_in(f3.view()).must("verify LIR"),
+        ContentId([3; 32]),
+        48,
+    )
+    .must("compiled metadata");
 
     assert_eq!(m1.can_hot_swap_to(&m1), HotSwapVerdict::Unchanged);
     assert_eq!(m1.can_hot_swap_to(&m2), HotSwapVerdict::HotSwapCodeOnly);

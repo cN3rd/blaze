@@ -31,8 +31,6 @@ pub struct RibbonFilter<A: Allocator> {
     width: usize,
 }
 
-
-
 #[derive(Clone, Copy)]
 pub struct RibbonFilterRef<'a> {
     starts: usize,
@@ -173,7 +171,9 @@ impl<A: Allocator + Clone> RibbonFilter<A> {
             }
         }
         let mut seed = blake3::Hasher::new_derive_key("blaze homogeneous ribbon free variables 1");
-        keys.iter().for_each(|key| { seed.update(key); });
+        keys.iter().for_each(|key| {
+            seed.update(key);
+        });
         seed.finalize_xof().fill(planes);
         let width = usize::from(width.bits());
         for (slot, &row) in pivots.iter().enumerate().rev() {
@@ -235,7 +235,8 @@ impl<'a> RibbonFilterRef<'a> {
         if count == 0 {
             self.width == usize::from(Width::Ten.bits()) && self.starts >= 2
         } else {
-            self.width == usize::from(Width::Eight.bits()) && band_starts(count) == Some(self.starts)
+            self.width == usize::from(Width::Eight.bits())
+                && band_starts(count) == Some(self.starts)
         }
     }
 

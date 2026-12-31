@@ -52,7 +52,10 @@ const CLEAN: [(&str, &str); 6] = [
     ("a", "`panic!` with two captured arguments as a `-> !` tail"),
     // The pinned core (library/core/src/panicking.rs line 266): `if cfg!(panic = "immediate-abort")
     // { super::intrinsics::abort_immediate() }`; it has no `intrinsics::abort` (an E0425 here).
-    ("a2", "`panic_bounds_check`'s shape: an `if false { abort_immediate() }` statement, then `panic!`"),
+    (
+        "a2",
+        "`panic_bounds_check`'s shape: an `if false { abort_immediate() }` statement, then `panic!`",
+    ),
     ("b", "`panic!(\"no\")` as a match arm of type `u8`"),
     ("c", "`panic!()` as a `-> !` tail"),
     ("d", "`assert!` with a captured argument"),
@@ -63,24 +66,37 @@ const CLEAN: [(&str, &str); 6] = [
 fn panics_through_front2() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/pnc/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "pnc", dir: "/pnc/", root: "/pnc/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "pnc",
+        dir: "/pnc/",
+        root: "/pnc/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let core_ix = crates.iter().position(|c| c.name == "core").must("core among the crates");
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |krate: usize, segments: &[&str]| {
-        names::path(&names, names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
+        names::path(
+            &names,
+            names.root(krate),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -90,11 +106,16 @@ fn panics_through_front2() {
     let mut why: Vec<String> = Vec::new();
 
     // The free fns of the fixture, then core's `panic_bounds_check` by its path.
-    let mut targets: Vec<(String, blaze_ids::id::ItemKey, &str)> = CLEAN.iter().map(|(n, p)| (n.to_string(), find(0, &[n]), *p)).collect();
+    let mut targets: Vec<(String, blaze_ids::id::ItemKey, &str)> =
+        CLEAN.iter().map(|(n, p)| (n.to_string(), find(0, &[n]), *p)).collect();
     // Private to `core::panicking`: found by its `#[lang = "panic_bounds_check"]`, in core.
     let pbc = front.index.lang("panic_bounds_check").must("core declares `panic_bounds_check`");
     assert_eq!(names.crate_of(pbc), Some(core_ix), "`panic_bounds_check` is core's");
-    targets.push(("core::panicking::panic_bounds_check".into(), pbc, "the library fn every program reaches"));
+    targets.push((
+        "core::panicking::panic_bounds_check".into(),
+        pbc,
+        "the library fn every program reaches",
+    ));
     let mut bodies = Vec::new();
     for (name, key, proves) in targets {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
@@ -118,7 +139,9 @@ fn panics_through_front2() {
             failed.push(header.to_string());
             continue;
         }
-        let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, "fmt") else { continue };
+        let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, "fmt") else {
+            continue;
+        };
         match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
             Ok(b) => bodies.push((format!("<{header}>::fmt"), b, "a `Display::fmt` body")),
             Err(e) => {
@@ -131,24 +154,52 @@ fn panics_through_front2() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => clean.push(name.clone()),
             Ok(done) => {
-                why.push(format!("{name}: Ok with {} diagnostics {:?} ({proves})", done.diags.len(), done.diags));
+                why.push(format!(
+                    "{name}: Ok with {} diagnostics {:?} ({proves})",
+                    done.diags.len(),
+                    done.diags
+                ));
                 failed.push(name.clone());
             }
-            Err(CheckFail::Check { error: CheckError::UnknownInCleanBody { at: Recorded::ExprTy(x) }, .. }) => {
+            Err(CheckFail::Check {
+                error: CheckError::UnknownInCleanBody { at: Recorded::ExprTy(x) },
+                ..
+            }) => {
                 // The untyped node: its kind and its source.
                 let kind = view.expr(x);
                 let text = view.expr_range(x).ok().and_then(|r| view.text_at(r).ok());
-                why.push(format!("{name}: UnknownInCleanBody at {x:?}: {kind:?} `{text:?}` ({proves})"));
+                why.push(format!(
+                    "{name}: UnknownInCleanBody at {x:?}: {kind:?} `{text:?}` ({proves})"
+                ));
                 failed.push(name.clone());
             }
             Err(CheckFail::Diags { diags, .. }) => {
                 // Which segment a diagnostic's `name` hash is, among the expansion's words.
-                let words = ["panic", "panic_fmt", "panicking", "const_format_args", "format_args", "panic_2021", "unreachable", "core", "crate"];
-                let known: Vec<String> = words.iter().map(|w| format!("{w}={:?}", blaze_typeck::Name::of(w))).collect();
+                let words = [
+                    "panic",
+                    "panic_fmt",
+                    "panicking",
+                    "const_format_args",
+                    "format_args",
+                    "panic_2021",
+                    "unreachable",
+                    "core",
+                    "crate",
+                ];
+                let known: Vec<String> =
+                    words.iter().map(|w| format!("{w}={:?}", blaze_typeck::Name::of(w))).collect();
                 why.push(format!("{name}: diagnostics {diags:?} ({proves}); names: {known:?}"));
                 failed.push(name.clone());
             }
@@ -169,6 +220,14 @@ fn panics_through_front2() {
         }
     }
     println!("clean: {clean:?}");
-    assert_eq!(bodies.len() + failed.iter().filter(|f| !bodies.iter().any(|b| &b.0 == *f)).count(), CLEAN.len() + 3, "every target was taken");
-    assert!(failed.is_empty(), "bodies that must check clean did not: {failed:?}\n{}", why.join("\n"));
+    assert_eq!(
+        bodies.len() + failed.iter().filter(|f| !bodies.iter().any(|b| &b.0 == *f)).count(),
+        CLEAN.len() + 3,
+        "every target was taken"
+    );
+    assert!(
+        failed.is_empty(),
+        "bodies that must check clean did not: {failed:?}\n{}",
+        why.join("\n")
+    );
 }

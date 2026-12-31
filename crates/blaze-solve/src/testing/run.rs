@@ -2,11 +2,10 @@
 //! compares every answer (and every expected variable value) with the case's expectation.
 
 use alloc::collections::BTreeMap;
-use std::collections::HashMap;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-
+use std::collections::HashMap;
 
 use super::parse::{CaseA, CaseError, CheckA, DeclA, Expect, FileA, Parsed, parse_file};
 use super::tys::TestTys;
@@ -55,7 +54,13 @@ fn rule_key(rule: &str) -> String {
 }
 
 /// Runs every case of `text` whose name `filter` accepts.
-pub fn run_text(file: &str, prelude: &FileA, text: &str, filter: &dyn Fn(&str) -> bool, report: &mut Report) -> Parsed<()> {
+pub fn run_text(
+    file: &str,
+    prelude: &FileA,
+    text: &str,
+    filter: &dyn Fn(&str) -> bool,
+    report: &mut Report,
+) -> Parsed<()> {
     run_text_with(file, prelude, text, filter, &TestTys::new, report)
 }
 
@@ -80,7 +85,9 @@ pub fn run_text_with<T: Tys>(
         decls.extend(prelude.decls.iter().map(|(l, d)| (*l, d)));
         decls.extend(f.decls.iter().map(|(l, d)| (*l, d)));
         decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_case(case, &decls, &mut new_tys())));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_case(case, &decls, &mut new_tys())
+        }));
         match outcome {
             Ok(Ok(results)) => {
                 for (line, ok, want, got) in results {
@@ -88,13 +95,18 @@ pub fn run_text_with<T: Tys>(
                     if ok {
                         report.passed += 1;
                     } else {
-                        report.failures.push(format!("{file}:{line}: case {} ({}): want {want}, got {got}", case.name, case.rule));
+                        report.failures.push(format!(
+                            "{file}:{line}: case {} ({}): want {want}, got {got}",
+                            case.name, case.rule
+                        ));
                     }
                 }
             }
             Ok(Err(e)) => {
                 report.goals += case.goals.len() as u32;
-                report.failures.push(format!("{file}:{}: case {} ({}): {e}", e.line, case.name, case.rule));
+                report
+                    .failures
+                    .push(format!("{file}:{}: case {} ({}): {e}", e.line, case.name, case.rule));
             }
             Err(p) => {
                 report.goals += case.goals.len() as u32;
@@ -103,7 +115,10 @@ pub fn run_text_with<T: Tys>(
                     .cloned()
                     .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
                     .unwrap_or_default();
-                report.failures.push(format!("{file}:{}: case {} ({}): panicked: {why}", case.line, case.name, case.rule));
+                report.failures.push(format!(
+                    "{file}:{}: case {} ({}): panicked: {why}",
+                    case.line, case.name, case.rule
+                ));
             }
         }
     }
@@ -116,11 +131,15 @@ pub fn run_all(filter: &dyn Fn(&str) -> bool) -> Parsed<Report> {
 }
 
 /// `run_all` over the term arena `new_tys` makes (see `run_text_with`).
-pub fn run_all_with<T: Tys>(filter: &dyn Fn(&str) -> bool, new_tys: &dyn Fn() -> T) -> Parsed<Report> {
+pub fn run_all_with<T: Tys>(
+    filter: &dyn Fn(&str) -> bool,
+    new_tys: &dyn Fn() -> T,
+) -> Parsed<Report> {
     let prelude = parse_file(PRELUDE)?;
     let mut report = Report::default();
     for (name, text) in FILES {
-        run_text_with(name, &prelude, text, filter, new_tys, &mut report).map_err(|e| CaseError { line: e.line, what: format!("{name}: {}", e.what) })?;
+        run_text_with(name, &prelude, text, filter, new_tys, &mut report)
+            .map_err(|e| CaseError { line: e.line, what: format!("{name}: {}", e.what) })?;
     }
     Ok(report)
 }
@@ -171,14 +190,27 @@ fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parse
                     what: format!("a goal is one predicate, got {}", clauses.len()),
                 })?;
                 let snap = tys.snapshot();
-                let r = solver.evaluate(tys, &world, mode, Goal { env, pred: c.pred, bound: c.bound }, &mut reads);
+                let r = solver.evaluate(
+                    tys,
+                    &world,
+                    mode,
+                    Goal { env, pred: c.pred, bound: c.bound },
+                    &mut reads,
+                );
                 let res = match r {
                     Err(s) => {
                         let undecided = matches!(
                             s,
-                            Stop::Error(crate::error::SolveError::Unsupported(crate::error::Unsupported::DynUndecided(_)))
+                            Stop::Error(crate::error::SolveError::Unsupported(
+                                crate::error::Unsupported::DynUndecided(_)
+                            ))
                         );
-                        (line, undecided && g.expect == Expect::DynUndecided, format!("{:?}", g.expect), format!("stop {s:?}"))
+                        (
+                            line,
+                            undecided && g.expect == Expect::DynUndecided,
+                            format!("{:?}", g.expect),
+                            format!("stop {s:?}"),
+                        )
                     }
                     Ok(a) => {
                         let got = match a {
@@ -194,29 +226,59 @@ fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parse
                                 if ok {
                                     for (name, want) in binds {
                                         let Some(&v) = vars.get(name) else {
-                                            return Err(CaseError { line, what: format!("?{name} is not in the goal") });
+                                            return Err(CaseError {
+                                                line,
+                                                what: format!("?{name} is not in the goal"),
+                                            });
                                         };
-                                        let have = fold::resolve(tys, &mut scratch, v).map_err(|e| CaseError { line, what: format!("{e}") })?;
+                                        let have =
+                                            fold::resolve(tys, &mut scratch, v).map_err(|e| {
+                                                CaseError { line, what: format!("{e}") }
+                                            })?;
                                         let want_t = {
                                             let mut a = Arena { tys: &mut *tys, vars: &mut vars };
                                             world.names.ty(&mut a, sc, line, want)?
                                         };
-                                        let want_t = fold::resolve(tys, &mut scratch, want_t).map_err(|e| CaseError { line, what: format!("{e}") })?;
+                                        let want_t =
+                                            fold::resolve(tys, &mut scratch, want_t).map_err(
+                                                |e| CaseError { line, what: format!("{e}") },
+                                            )?;
                                         if have != want_t {
                                             ok = false;
-                                            detail.push_str(&format!(" ?{name} = {:?}", show(tys, have)));
+                                            detail.push_str(&format!(
+                                                " ?{name} = {:?}",
+                                                show(tys, have)
+                                            ));
                                         }
                                     }
                                 }
                                 (line, ok, format!("{:?}", g.expect), format!("{got}{detail}"))
                             }
                             Expect::No => (line, a == Answer::No, "no".to_string(), got),
-                            Expect::Maybe => (line, matches!(a, Answer::Maybe(Certainty::Ambiguous)), "maybe".to_string(), got),
-                            Expect::Overflow => (line, matches!(a, Answer::Maybe(c) if c.is_overflow()), "overflow".to_string(), got),
+                            Expect::Maybe => (
+                                line,
+                                matches!(a, Answer::Maybe(Certainty::Ambiguous)),
+                                "maybe".to_string(),
+                                got,
+                            ),
+                            Expect::Overflow => (
+                                line,
+                                matches!(a, Answer::Maybe(c) if c.is_overflow()),
+                                "overflow".to_string(),
+                                got,
+                            ),
                             Expect::DynUndecided => (line, false, "dyn_undecided".to_string(), got),
-                            Expect::Overlap | Expect::Disjoint | Expect::MayOverlap | Expect::Ok | Expect::NotLocal
-                            | Expect::Uncovered(_) | Expect::CoherentNotScopable => {
-                                return Err(CaseError { line, what: format!("a goal cannot expect {:?}", g.expect) });
+                            Expect::Overlap
+                            | Expect::Disjoint
+                            | Expect::MayOverlap
+                            | Expect::Ok
+                            | Expect::NotLocal
+                            | Expect::Uncovered(_)
+                            | Expect::CoherentNotScopable => {
+                                return Err(CaseError {
+                                    line,
+                                    what: format!("a goal cannot expect {:?}", g.expect),
+                                });
                             }
                         }
                     }
@@ -225,15 +287,35 @@ fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parse
                 out.push(res);
             }
             CheckA::Overlap(a, b) => {
-                let da = *world.names.impls.get(a).ok_or_else(|| CaseError { line, what: format!("no impl @{a}") })?;
-                let db = *world.names.impls.get(b).ok_or_else(|| CaseError { line, what: format!("no impl @{b}") })?;
+                let da = *world
+                    .names
+                    .impls
+                    .get(a)
+                    .ok_or_else(|| CaseError { line, what: format!("no impl @{a}") })?;
+                let db = *world
+                    .names
+                    .impls
+                    .get(b)
+                    .ok_or_else(|| CaseError { line, what: format!("no impl @{b}") })?;
                 let r = coherence::overlap(&mut solver, tys, &world, &mut reads, da, db);
                 let want = match g.expect {
                     Expect::Overlap => Overlap::Overlap,
                     Expect::Disjoint => Overlap::Disjoint,
                     Expect::MayOverlap => Overlap::MayOverlap,
-                    Expect::Yes(_) | Expect::No | Expect::Maybe | Expect::Overflow | Expect::DynUndecided
-                    | Expect::Ok | Expect::NotLocal | Expect::Uncovered(_) | Expect::CoherentNotScopable => return Err(CaseError { line, what: "overlap expects overlap, disjoint or may_overlap".to_string() }),
+                    Expect::Yes(_)
+                    | Expect::No
+                    | Expect::Maybe
+                    | Expect::Overflow
+                    | Expect::DynUndecided
+                    | Expect::Ok
+                    | Expect::NotLocal
+                    | Expect::Uncovered(_)
+                    | Expect::CoherentNotScopable => {
+                        return Err(CaseError {
+                            line,
+                            what: "overlap expects overlap, disjoint or may_overlap".to_string(),
+                        });
+                    }
                 };
                 match r {
                     Ok(o) => out.push((line, o == want, format!("{want:?}"), format!("{o:?}"))),
@@ -241,15 +323,29 @@ fn run_case<T: Tys>(case: &CaseA, decls: &[(u32, &DeclA)], tys: &mut T) -> Parse
                 }
             }
             CheckA::Orphan(a) => {
-                let da = *world.names.impls.get(a).ok_or_else(|| CaseError { line, what: format!("no impl @{a}") })?;
+                let da = *world
+                    .names
+                    .impls
+                    .get(a)
+                    .ok_or_else(|| CaseError { line, what: format!("no impl @{a}") })?;
                 let r = { coherence::orphan_check(tys, &Ask::new(&world), &mut reads, da) };
                 let want = match g.expect {
                     Expect::Ok => Orphan::Ok,
                     Expect::NotLocal => Orphan::NotLocal,
                     Expect::Uncovered(i) => Orphan::UncoveredParam(i),
                     Expect::CoherentNotScopable => Orphan::CoherentTraitNotScopable,
-                    Expect::Yes(_) | Expect::No | Expect::Maybe | Expect::Overflow | Expect::DynUndecided
-                    | Expect::Overlap | Expect::Disjoint | Expect::MayOverlap => return Err(CaseError { line, what: "orphan expects ok, not_local, uncovered(i) or coherent_not_scopable".to_string() }),
+                    Expect::Yes(_)
+                    | Expect::No
+                    | Expect::Maybe
+                    | Expect::Overflow
+                    | Expect::DynUndecided
+                    | Expect::Overlap
+                    | Expect::Disjoint
+                    | Expect::MayOverlap => return Err(CaseError {
+                        line,
+                        what: "orphan expects ok, not_local, uncovered(i) or coherent_not_scopable"
+                            .to_string(),
+                    }),
                 };
                 match r {
                     Ok(o) => out.push((line, o == want, format!("{want:?}"), format!("{o:?}"))),

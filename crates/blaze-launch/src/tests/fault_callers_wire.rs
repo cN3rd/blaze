@@ -7,14 +7,29 @@
 use crate::tests::deterministic;
 
 use super::run_wire::{Message, encoded};
-use crate::wire::fault::{Callers, Fault, MOST_CALLERS, NAMED_CALLERS, Placed, Signal, Spot, WalkEnd};
+use crate::wire::fault::{
+    Callers, Fault, MOST_CALLERS, NAMED_CALLERS, Placed, Signal, Spot, WalkEnd,
+};
 use crate::wire::run::{Symbol, Up};
 use crate::wire::{RecordId, WireError, split};
 
-const ENDS: [WalkEnd; 7] = [WalkEnd::Top, WalkEnd::Cap, WalkEnd::OutOfStack, WalkEnd::NotAbove, WalkEnd::Unaligned, WalkEnd::Unread, WalkEnd::NoBounds];
+const ENDS: [WalkEnd; 7] = [
+    WalkEnd::Top,
+    WalkEnd::Cap,
+    WalkEnd::OutOfStack,
+    WalkEnd::NotAbove,
+    WalkEnd::Unaligned,
+    WalkEnd::Unread,
+    WalkEnd::NoBounds,
+];
 
 fn spot(byte: u8, offset: u64) -> Spot {
-    Spot { placed: Placed::Code, symbol: Symbol([byte; 32]), record: RecordId([byte ^ 0xff; 32]), offset }
+    Spot {
+        placed: Placed::Code,
+        symbol: Symbol([byte; 32]),
+        record: RecordId([byte ^ 0xff; 32]),
+        offset,
+    }
 }
 
 /// `len` return addresses (small and full-width words), the first eight named, every third of
@@ -28,7 +43,10 @@ fn callers(len: usize, end: WalkEnd) -> Callers {
             _ => u64::MAX - crate::wide(i),
         };
         if i < NAMED_CALLERS {
-            c.at[i] = (i % 3 != 2).then_some(spot(0x10 + u8::try_from(i).expect("small index"), 0x54 + crate::wide(i)));
+            c.at[i] = (i % 3 != 2).then_some(spot(
+                0x10 + u8::try_from(i).expect("small index"),
+                0x54 + crate::wide(i),
+            ));
         }
     }
     c
@@ -36,7 +54,17 @@ fn callers(len: usize, end: WalkEnd) -> Callers {
 
 fn fault(callers: Option<Callers>) -> Fault {
     let at = spot(0x66, 0x3fc);
-    Fault { signal: Signal::Trap, pc: Some(0x70_02ae_a76c), at: Some(at), code: None, regs: None, address: 0x70_02ae_a76c, touched: Some(at), write: None, callers }
+    Fault {
+        signal: Signal::Trap,
+        pc: Some(0x70_02ae_a76c),
+        at: Some(at),
+        code: None,
+        regs: None,
+        address: 0x70_02ae_a76c,
+        touched: Some(at),
+        write: None,
+        callers,
+    }
 }
 
 /// The fault's frame (the file's one maker, `run_wire::encoded`): its item is `frame[4..]`.
@@ -82,7 +110,9 @@ fn a_fault_with_callers_round_trips() {
     // fault_report.rs `FRAME_ROOM`, 4096): the longest frame, with registers and code too,
     // stays well inside it.
     assert!(longest < 3072, "the full walk's frame is {longest} bytes");
-    std::println!("run wire: Fault with callers round-trips in {shapes} shapes; the full walk's frame is {longest} bytes");
+    std::println!(
+        "run wire: Fault with callers round-trips in {shapes} shapes; the full walk's frame is {longest} bytes"
+    );
 }
 
 /// A frame that says more spots than return addresses, one of 33 return addresses, and an end
@@ -91,19 +121,31 @@ fn a_fault_with_callers_round_trips() {
 fn bad_callers_are_refused() {
     // The `ret` list's head of 1 (`0x63 "ret" 0x81`) made 0: the one spot names no address.
     let mut more_spots = frame_of(fault(Some(callers(1, WalkEnd::Top))));
-    let at = more_spots.windows(5).position(|w| w == [0x63, b'r', b'e', b't', 0x81]).expect("the ret list");
+    let at = more_spots
+        .windows(5)
+        .position(|w| w == [0x63, b'r', b'e', b't', 0x81])
+        .expect("the ret list");
     more_spots[at + 4] = 0x80;
     assert!(
-        matches!(Up::decode(&more_spots[4..]), Err(WireError::Range { what: "one spot per return address, up to 8", .. })),
+        matches!(
+            Up::decode(&more_spots[4..]),
+            Err(WireError::Range { what: "one spot per return address, up to 8", .. })
+        ),
         "a spot with no return address was read"
     );
 
     // The `ret` list's head of 32 (`0x98 0x20`) made 33.
     let mut long = frame_of(fault(Some(callers(MOST_CALLERS, WalkEnd::Cap))));
-    let at = long.windows(6).position(|w| w == [0x63, b'r', b'e', b't', 0x98, 0x20]).expect("the ret list");
+    let at = long
+        .windows(6)
+        .position(|w| w == [0x63, b'r', b'e', b't', 0x98, 0x20])
+        .expect("the ret list");
     long[at + 5] = 33;
     assert!(
-        matches!(Up::decode(&long[4..]), Err(WireError::Range { what: "a fault carries at most 32 return addresses", .. })),
+        matches!(
+            Up::decode(&long[4..]),
+            Err(WireError::Range { what: "a fault carries at most 32 return addresses", .. })
+        ),
         "33 return addresses were read"
     );
 
@@ -111,5 +153,8 @@ fn bad_callers_are_refused() {
     let mut other = frame_of(fault(Some(callers(1, WalkEnd::Top))));
     let at = other.windows(4).position(|w| w == [0x63, b'T', b'o', b'p']).expect("the end's name");
     other[at + 2] = b'i';
-    assert!(matches!(Up::decode(&other[4..]), Err(WireError::Variant { .. })), "an unknown walk end was read");
+    assert!(
+        matches!(Up::decode(&other[4..]), Err(WireError::Variant { .. })),
+        "an unknown walk end was read"
+    );
 }

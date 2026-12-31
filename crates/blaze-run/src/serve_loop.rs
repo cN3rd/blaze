@@ -29,7 +29,6 @@
 //! - [`ServeLoop::steps`] stays at most [`STEPS_PER_EVENT`] times the events and effects;
 //! - a worker holds at most one ask, and no ask waits while a worker is idle.
 
-
 use core::fmt;
 
 use alloc::collections::VecDeque;
@@ -463,10 +462,8 @@ impl<H: Handles> ServeLoop<H> {
     ) -> Result<(), ServeError> {
         let workers = u32::try_from(self.held.len())
             .map_err(|_| ServeError::Full { what: "workers' holds" })?;
-        let hold = self
-            .held
-            .get_mut(worker.0 as usize)
-            .ok_or(ServeError::NoWorker { worker, workers })?;
+        let hold =
+            self.held.get_mut(worker.0 as usize).ok_or(ServeError::NoWorker { worker, workers })?;
         let (child, seq) = (*hold).ok_or(ServeError::WorkerIdle { worker })?;
         // Before releasing the worker, reserve the whole answer prefix this
         // completion unlocks. Only the first outstanding ask scans ahead.

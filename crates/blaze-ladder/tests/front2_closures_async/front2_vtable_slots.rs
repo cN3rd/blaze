@@ -109,11 +109,19 @@ fn run() -> i32 {
 fn every_slot_of_a_made_table_is_reached() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let (dir, root) = ("/slots/", "/slots/src/main.rs");
     let files = [(String::from(root), String::from(SLOTS))];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "slots", dir, root, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "slots",
+        dir,
+        root,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -129,26 +137,50 @@ fn every_slot_of_a_made_table_is_reached() {
             .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let run = lib(Namespace::Values, "run");
-    let key = |ns: Namespace, n: &'static str| -> (ItemKey, &'static str) { (front.keys.item(lib(ns, n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")), n) };
-    let types: Vec<(ItemKey, &'static str)> = ["A", "B", "C"].iter().map(|&t| key(Namespace::Types, t)).collect();
-    let traits: Vec<(ItemKey, &'static str)> = ["Base", "Tr", "Other"].iter().map(|&t| key(Namespace::Types, t)).collect();
+    let key = |ns: Namespace, n: &'static str| -> (ItemKey, &'static str) {
+        (front.keys.item(lib(ns, n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")), n)
+    };
+    let types: Vec<(ItemKey, &'static str)> =
+        ["A", "B", "C"].iter().map(|&t| key(Namespace::Types, t)).collect();
+    let traits: Vec<(ItemKey, &'static str)> =
+        ["Base", "Tr", "Other"].iter().map(|&t| key(Namespace::Types, t)).collect();
     let prepared = &Prepares::new();
     let mut buckets = None;
-    store.ensure(&names, &mut front.keys, Want::Fn(run)).unwrap_or_else(|e| panic!("run's head: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run).unwrap_or_else(|e| panic!("run lowers: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(run))
+        .unwrap_or_else(|e| panic!("run's head: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run)
+        .unwrap_or_else(|e| panic!("run lowers: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let view = body.lowered.view();
     let spell = crate::must_ok(Spelling::of(&view), "run's spelling");
     let scope = body.scope(&spell);
-    let mut checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("run checks: {e:?}"));
-    let census = reach(&mut records, prepared, body.owner, First::CheckedBody(&body, &mut checked), &scope);
-    let shown = |ks: &[(ItemKey, &'static str)], k: ItemKey| ks.iter().find(|(t, _)| *t == k).map(|(_, n)| *n);
+    let mut checked =
+        check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("run checks: {e:?}"));
+    let census =
+        reach(&mut records, prepared, body.owner, First::CheckedBody(&body, &mut checked), &scope);
+    let shown = |ks: &[(ItemKey, &'static str)], k: ItemKey| {
+        ks.iter().find(|(t, _)| *t == k).map(|(_, n)| *n)
+    };
     let mut impl_fns: Vec<String> = Vec::new();
     let mut provided: Vec<String> = Vec::new();
     for (k, outcome) in census.fns.iter() {
-        let Some(Origin::Member { container, name, .. }) = records.keys.origin(*k) else { continue };
+        let Some(Origin::Member { container, name, .. }) = records.keys.origin(*k) else {
+            continue;
+        };
         if let Some(t) = shown(&traits, *container) {
-            assert!(matches!(outcome, Reached::Checked | Reached::AtObject), "{t}::{name}: {outcome:?}");
+            assert!(
+                matches!(outcome, Reached::Checked | Reached::AtObject),
+                "{t}::{name}: {outcome:?}"
+            );
             if matches!(outcome, Reached::Checked) {
                 provided.push(format!("{t}::{name}"));
             }

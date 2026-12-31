@@ -1,10 +1,10 @@
 //! Request-local body demand. The outline walk operates on base names. Only production
 //! tasks, with their concrete views and source keys, enter the final partition.
 use super::{CheckScope, Kind, Name, Planned, SVec, ScopedUnits};
-use blaze_driver::source_scan::{is_implicit_trait, range_in_sorted_by_key, scan_idents_in_slice};
 pub(super) use blaze_driver::source_scan::ParsedImplHeader;
 #[cfg(test)]
 pub(super) use blaze_driver::source_scan::scan_format_captures;
+use blaze_driver::source_scan::{is_implicit_trait, range_in_sorted_by_key, scan_idents_in_slice};
 use blaze_ids::ContentId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,11 +67,18 @@ impl DemandPolicy {
         debug_assert!(plan.roots.iter().all(|name| plan.reachable.binary_search(name).is_ok()));
         #[cfg(test)]
         super::r4_tests::reachability::observe_plan(&plan, planned);
-        planned.retain(|task| task.name.kind != Kind::BodyCheck || plan.reachable.binary_search(&task.name).is_ok());
+        planned.retain(|task| {
+            task.name.kind != Kind::BodyCheck || plan.reachable.binary_search(&task.name).is_ok()
+        });
         plan
     }
 
-    fn classify(self, name: Name, dependency: bool, prediction: Option<(&[Name], &[Name])>) -> BodySlotState {
+    fn classify(
+        self,
+        name: Name,
+        dependency: bool,
+        prediction: Option<(&[Name], &[Name])>,
+    ) -> BodySlotState {
         if dependency {
             return BodySlotState::Deferred(DeferredReason::Dependency);
         }
@@ -156,7 +163,9 @@ impl DemandPlan {
             if let BodySlotState::Deferred(reason) = slot.state {
                 match reason {
                     DeferredReason::Dependency => deps = deps.saturating_add(1),
-                    DeferredReason::ColdTarget | DeferredReason::ExportWalk => target = target.saturating_add(1),
+                    DeferredReason::ColdTarget | DeferredReason::ExportWalk => {
+                        target = target.saturating_add(1)
+                    }
                 }
             }
         }
@@ -173,10 +182,11 @@ fn runnable_membership_is_independent_of_prediction() {
         file: Name::file(&[byte]),
         source: ContentId([byte; 32]),
     });
-    let plan = |prediction: Option<(&[Name], &[Name])>| DemandPlan::from_tasks(
-        &tasks, DemandPolicy::RunnableProgram,
-        prediction, |file| file == tasks[3].file,
-    );
+    let plan = |prediction: Option<(&[Name], &[Name])>| {
+        DemandPlan::from_tasks(&tasks, DemandPolicy::RunnableProgram, prediction, |file| {
+            file == tasks[3].file
+        })
+    };
     let names = [tasks[0].name, tasks[1].name, tasks[2].name];
     let full = plan(Some((&names[..1], &[])));
     assert_eq!(full.reachable.as_slice(), &names);
@@ -189,11 +199,14 @@ fn runnable_membership_is_independent_of_prediction() {
         assert_eq!(empty.catalog.slots.len(), tasks.len());
         for (slot, task) in empty.catalog.slots.iter().zip(tasks) {
             assert_eq!((slot.name, slot.file, slot.source), (task.name, task.file, task.source));
-            assert_eq!(slot.state, if task.file == tasks[3].file {
-                BodySlotState::Deferred(DeferredReason::Dependency)
-            } else {
-                BodySlotState::ColdRetained
-            });
+            assert_eq!(
+                slot.state,
+                if task.file == tasks[3].file {
+                    BodySlotState::Deferred(DeferredReason::Dependency)
+                } else {
+                    BodySlotState::ColdRetained
+                }
+            );
         }
     }
 }
@@ -257,8 +270,8 @@ pub(super) fn compute_reachable_body_names<'a>(
     entry_root: &str,
     entry_items: &[&str],
 ) -> Option<ReachablePlan> {
-    use hashbrown::{HashMap, HashSet};
     use blaze_surface::{Item, ItemIndex, ItemKind};
+    use hashbrown::{HashMap, HashSet};
 
     struct Node<'a> {
         file_idx: usize,
@@ -276,13 +289,19 @@ pub(super) fn compute_reachable_body_names<'a>(
     }
 
     let entry_file_name = Name::file(entry_root.as_bytes());
-    let total_entries = files.iter().try_fold(0usize, |sum, file| sum.checked_add(file.view.len()))?;
+    let total_entries =
+        files.iter().try_fold(0usize, |sum, file| sum.checked_add(file.view.len()))?;
     let mut nodes: std::vec::Vec<Node<'a>> = std::vec::Vec::with_capacity(total_entries);
     let mut by_ident: std::vec::Vec<(&'a str, usize)> = std::vec::Vec::with_capacity(total_entries);
-    let mut defined_types: HashSet<&'a str, foldhash::fast::FixedState> = HashSet::with_hasher(foldhash::fast::FixedState::default());
+    let mut defined_types: HashSet<&'a str, foldhash::fast::FixedState> =
+        HashSet::with_hasher(foldhash::fast::FixedState::default());
     let mut defined_traits = std::collections::BTreeSet::new();
     let mut imported = std::collections::BTreeSet::new();
-    let mut aliases_by_target: HashMap<&'a str, std::vec::Vec<&'a str>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut aliases_by_target: HashMap<
+        &'a str,
+        std::vec::Vec<&'a str>,
+        foldhash::fast::FixedState,
+    > = HashMap::with_hasher(foldhash::fast::FixedState::default());
     let mut use_aliases: std::vec::Vec<(&'a str, &'a str)> = std::vec::Vec::new();
     let mut impl_nodes: std::vec::Vec<usize> = std::vec::Vec::with_capacity(total_entries);
     let mut mapped_bases: std::vec::Vec<Name> = std::vec::Vec::with_capacity(total_entries);
@@ -298,7 +317,9 @@ pub(super) fn compute_reachable_body_names<'a>(
             let parent = match item.parent {
                 Some(p) => {
                     let id = base_node.checked_add(p.at())?;
-                    if id >= nodes.len() { return None; }
+                    if id >= nodes.len() {
+                        return None;
+                    }
                     Some(id)
                 }
                 None => None,
@@ -322,14 +343,7 @@ pub(super) fn compute_reachable_body_names<'a>(
                 None
             };
             let node_id = nodes.len();
-            nodes.push(Node {
-                file_idx: fi,
-                item,
-                name: unraw,
-                parent,
-                end_node,
-                base_body_name,
-            });
+            nodes.push(Node { file_idx: fi, item, name: unraw, parent, end_node, base_body_name });
             match item.kind() {
                 ItemKind::Function
                 | ItemKind::Const
@@ -357,7 +371,8 @@ pub(super) fn compute_reachable_body_names<'a>(
                         if let Some(full) = item.range.get(file.text) {
                             scan_idents_in_slice(full, &mut |name| {
                                 if name != unraw {
-                                    aliases_by_target.entry(name)
+                                    aliases_by_target
+                                        .entry(name)
                                         .or_insert_with(|| std::vec::Vec::new())
                                         .push(unraw);
                                 }
@@ -382,8 +397,13 @@ pub(super) fn compute_reachable_body_names<'a>(
                         });
                     }
                 }
-                ItemKind::Module | ItemKind::ExternCrate | ItemKind::Field | ItemKind::ExternBlock
-                | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => {}
+                ItemKind::Module
+                | ItemKind::ExternCrate
+                | ItemKind::Field
+                | ItemKind::ExternBlock
+                | ItemKind::MacroCall
+                | ItemKind::Error
+                | ItemKind::Unhandled => {}
             }
         }
     }
@@ -422,10 +442,13 @@ pub(super) fn compute_reachable_body_names<'a>(
     // resolving trait aliases through `use_aliases` so `use core::ops::Drop as Cleanup; impl Cleanup for Guard`
     // is still classified as an implicit trait.
     let mut impl_infos: std::vec::Vec<ImplInfo> = std::vec::Vec::with_capacity(impl_nodes.len());
-    let mut impls_by_type: HashMap<&'a str, std::vec::Vec<usize>, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
-    let mut impls_by_trait: std::vec::Vec<(&'a str, usize)> = std::vec::Vec::with_capacity(impl_nodes.len());
+    let mut impls_by_type: HashMap<&'a str, std::vec::Vec<usize>, foldhash::fast::FixedState> =
+        HashMap::with_hasher(foldhash::fast::FixedState::default());
+    let mut impls_by_trait: std::vec::Vec<(&'a str, usize)> =
+        std::vec::Vec::with_capacity(impl_nodes.len());
     let mut header_types: std::vec::Vec<&'a str> = std::vec::Vec::new();
-    let mut alias_stack: std::vec::Vec<&'a str> = std::vec::Vec::with_capacity(use_aliases.len() + 1);
+    let mut alias_stack: std::vec::Vec<&'a str> =
+        std::vec::Vec::with_capacity(use_aliases.len() + 1);
     let mut alias_seen = std::collections::BTreeSet::new();
     for &node_id in impl_nodes.iter() {
         let node = nodes.get(node_id)?;
@@ -445,7 +468,10 @@ pub(super) fn compute_reachable_body_names<'a>(
                 if !alias_seen.insert(cur) {
                     continue;
                 }
-                if !defined_traits.contains(cur) || imported.contains(&(node.file_idx, cur)) || is_implicit_trait(cur) {
+                if !defined_traits.contains(cur)
+                    || imported.contains(&(node.file_idx, cur))
+                    || is_implicit_trait(cur)
+                {
                     external_trait = true;
                 }
                 impls_by_trait.push((cur, impl_idx));
@@ -454,8 +480,9 @@ pub(super) fn compute_reachable_body_names<'a>(
                 }
             }
         }
-        let has_member_macro = (node_id + 1..node.end_node.min(nodes.len()))
-            .any(|child| nodes[child].item.kind() == ItemKind::MacroCall && nodes[child].base_body_name.is_some());
+        let has_member_macro = (node_id + 1..node.end_node.min(nodes.len())).any(|child| {
+            nodes[child].item.kind() == ItemKind::MacroCall && nodes[child].base_body_name.is_some()
+        });
         // Store only direct edges. Many impls can share the same alias.
         let mut has_local_type = false;
         for &ident in &header_types {
@@ -484,27 +511,31 @@ pub(super) fn compute_reachable_body_names<'a>(
     let mut next_frontier: std::vec::Vec<usize> = std::vec::Vec::with_capacity(nodes.len());
     let mut pending_idents: std::vec::Vec<&'a str> = std::vec::Vec::new();
 
-    let seed_node = |node_id: usize, visited_nodes: &mut [bool], frontier: &mut std::vec::Vec<usize>| {
-        if let Some(slot) = visited_nodes.get_mut(node_id).filter(|slot| !**slot) {
-            *slot = true;
-            frontier.push(node_id);
-        }
-    };
+    let seed_node =
+        |node_id: usize, visited_nodes: &mut [bool], frontier: &mut std::vec::Vec<usize>| {
+            if let Some(slot) = visited_nodes.get_mut(node_id).filter(|slot| !**slot) {
+                *slot = true;
+                frontier.push(node_id);
+            }
+        };
 
     // Each side becomes ready at most once. An impl with no concrete local
     // type (including a blanket impl) has no type event to wait for.
-    let activate_impl = |info: &ImplInfo, visited: &mut [bool], wave: &mut std::vec::Vec<usize>| -> Option<()> {
-        if info.trait_ready && info.type_ready {
-            let id = info.node_id;
-            seed_node(id, visited, wave);
-            for child in (id + 1)..nodes.get(id)?.end_node.min(nodes.len()) {
-                if nodes[child].base_body_name.is_some() || nodes[child].item.kind() == ItemKind::TypeAlias {
-                    seed_node(child, visited, wave);
+    let activate_impl =
+        |info: &ImplInfo, visited: &mut [bool], wave: &mut std::vec::Vec<usize>| -> Option<()> {
+            if info.trait_ready && info.type_ready {
+                let id = info.node_id;
+                seed_node(id, visited, wave);
+                for child in (id + 1)..nodes.get(id)?.end_node.min(nodes.len()) {
+                    if nodes[child].base_body_name.is_some()
+                        || nodes[child].item.kind() == ItemKind::TypeAlias
+                    {
+                        seed_node(child, visited, wave);
+                    }
                 }
             }
-        }
-        Some(())
-    };
+            Some(())
+        };
 
     let mut entry_items = (entry_items).to_vec();
     entry_items.sort_unstable();
@@ -528,7 +559,10 @@ pub(super) fn compute_reachable_body_names<'a>(
         if !is_root && node.base_body_name.is_some() {
             let has_root_attr = file.view.attrs(&node.item).any(|attr| {
                 !attr.inner
-                    && !matches!(attr.kind, blaze_surface::AttrKind::Doc | blaze_surface::AttrKind::Cfg)
+                    && !matches!(
+                        attr.kind,
+                        blaze_surface::AttrKind::Doc | blaze_surface::AttrKind::Cfg
+                    )
                     && is_soundness_root_attr(node.item.text(file.text, attr.range))
             });
             let is_anon_const = node.item.kind() == ItemKind::Const && node.item.name.is_none();
@@ -585,9 +619,10 @@ pub(super) fn compute_reachable_body_names<'a>(
             let node = nodes.get(node_id)?;
             let file = files.get(node.file_idx)?;
 
-            if let Some(parent_id) = node.parent.filter(|&id| {
-                matches!(nodes[id].item.kind(), ItemKind::Impl | ItemKind::Trait)
-            }) {
+            if let Some(parent_id) = node
+                .parent
+                .filter(|&id| matches!(nodes[id].item.kind(), ItemKind::Impl | ItemKind::Trait))
+            {
                 seed_node(parent_id, visited_nodes.as_mut_slice(), &mut next_frontier);
             }
 
@@ -605,7 +640,10 @@ pub(super) fn compute_reachable_body_names<'a>(
                     let sig_slice = node.item.in_file(node.item.signature).get(file.text)?;
                     scan_idents_in_slice(sig_slice, &mut |ident| pending_idents.push(ident));
                 }
-                ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::TypeAlias
+                ItemKind::Struct
+                | ItemKind::Enum
+                | ItemKind::Union
+                | ItemKind::TypeAlias
                 | ItemKind::Function
                 | ItemKind::Const
                 | ItemKind::Static
@@ -616,8 +654,14 @@ pub(super) fn compute_reachable_body_names<'a>(
                         scan_idents_in_slice(full, &mut |ident| pending_idents.push(ident));
                     }
                 }
-                ItemKind::Module | ItemKind::Use | ItemKind::ExternCrate | ItemKind::Variant
-                | ItemKind::Field | ItemKind::ExternBlock | ItemKind::Error | ItemKind::Unhandled => {}
+                ItemKind::Module
+                | ItemKind::Use
+                | ItemKind::ExternCrate
+                | ItemKind::Variant
+                | ItemKind::Field
+                | ItemKind::ExternBlock
+                | ItemKind::Error
+                | ItemKind::Unhandled => {}
             }
         }
 
@@ -682,9 +726,5 @@ pub(super) fn compute_reachable_body_names<'a>(
     if reachable_bases.is_empty() && !mapped_bases.is_empty() {
         return None;
     }
-    Some(ReachablePlan {
-        root_bases,
-        reachable_bases,
-        mapped_bases,
-    })
+    Some(ReachablePlan { root_bases, reachable_bases, mapped_bases })
 }

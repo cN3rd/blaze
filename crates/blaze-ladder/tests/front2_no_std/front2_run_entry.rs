@@ -16,7 +16,6 @@
 //!   test entry_key_is_the_roots_main ... ok
 //!   test exported_wins ... ok
 
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::keys::checker_of;
 use blaze_ladder::front2::program::run_entry::{EntryHow, RootStart, run_entry};
@@ -52,17 +51,33 @@ fn main() {}
 ";
 
 /// `text`'s names, solved, given to `each` with the key of the root's `main` by path.
-fn with_names(text: &'static str, each: impl FnOnce(&blaze_scope::resolve::Names<'_>, blaze_ids::id::ItemKey)) {
+fn with_names(
+    text: &'static str,
+    each: impl FnOnce(&blaze_scope::resolve::Names<'_>, blaze_ids::id::ItemKey),
+) {
     let files = [SourceFile { path: "src/main.rs", text }];
     let tc = Toolchain::none();
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let written = Written { kind: PathKind::Plain, segments: &["main"] };
-    let found = names::path(&names, names.root(0), Namespace::Values, written).unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
+    let found = names::path(&names, names.root(0), Namespace::Values, written)
+        .unwrap_or_else(|e| panic!("`main` by path: {e:?}"));
     let main = found.whole(1).unwrap_or_else(|| panic!("`main` resolves whole")).key;
     each(&names, main);
 }

@@ -2,10 +2,10 @@
 //! the arena with some subterms replaced, and importing a term of a portable answer into the
 //! arena with its generic parameters instantiated.
 
+use alloc::vec as cap;
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use alloc::vec::Vec;
-use alloc::vec as cap;
 
 use crate::error::{Limit, Malformed, Met, SolveError};
 use crate::facts::Portable;
@@ -109,7 +109,10 @@ impl TermMemo {
         let mask = self.slots.len() - 1;
         let mut at = hash_u64(key) & mask;
         loop {
-            let s = self.slots.get_mut(at).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+            let s = self
+                .slots
+                .get_mut(at)
+                .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             if s.generation != self.gen_now {
                 *s = MemoSlot { key, val, generation: self.gen_now };
                 self.len += 1;
@@ -267,7 +270,6 @@ impl Scratch {
     }
 
     pub(crate) fn params_buffers(&mut self) -> (&mut cap::Vec<Ty>, &mut cap::Vec<u32>) {
-
         let stacks = &mut self.stacks;
         (&mut stacks.params_roots, &mut stacks.params_work)
     }
@@ -277,7 +279,12 @@ impl Scratch {
         self.masks.get(&(impl_, digest)).copied()
     }
 
-    pub(crate) fn keep_param_layout(&mut self, impl_: crate::term::Def, digest: u64, layout: (u64, u32)) -> Result<(), SolveError> {
+    pub(crate) fn keep_param_layout(
+        &mut self,
+        impl_: crate::term::Def,
+        digest: u64,
+        layout: (u64, u32),
+    ) -> Result<(), SolveError> {
         self.masks.reserve(1);
         self.masks.insert((impl_, digest), layout);
         Ok(())
@@ -366,11 +373,28 @@ pub fn rebuild<T: Tys>(tys: &mut T, k: TyKind, kids: &[Ty]) -> Result<Ty, SolveE
             let (&term, args) = kids.split_last().ok_or_else(malformed)?;
             TyKind::ExProj(d, tys.mk_list(args)?, term)
         }
-        TyKind::Bool | TyKind::Char | TyKind::Int(_) | TyKind::Uint(_) | TyKind::Float(_)
-        | TyKind::Str | TyKind::Never | TyKind::Foreign(_) | TyKind::Param(_) | TyKind::Placeholder(..)
-        | TyKind::Bound(..) | TyKind::Canonical(_) | TyKind::Infer(_) | TyKind::Error | TyKind::ReStatic
-        | TyKind::ReParam(_) | TyKind::ReErased | TyKind::ReBound(..) | TyKind::RePlaceholder(..)
-        | TyKind::ConstValue(..) | TyKind::ConstParam(_) | TyKind::ExAuto(_) => k,
+        TyKind::Bool
+        | TyKind::Char
+        | TyKind::Int(_)
+        | TyKind::Uint(_)
+        | TyKind::Float(_)
+        | TyKind::Str
+        | TyKind::Never
+        | TyKind::Foreign(_)
+        | TyKind::Param(_)
+        | TyKind::Placeholder(..)
+        | TyKind::Bound(..)
+        | TyKind::Canonical(_)
+        | TyKind::Infer(_)
+        | TyKind::Error
+        | TyKind::ReStatic
+        | TyKind::ReParam(_)
+        | TyKind::ReErased
+        | TyKind::ReBound(..)
+        | TyKind::RePlaceholder(..)
+        | TyKind::ConstValue(..)
+        | TyKind::ConstParam(_)
+        | TyKind::ExAuto(_) => k,
     };
     tys.mk(k2)
 }
@@ -420,15 +444,20 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
 ) -> Result<Ty, SolveError> {
     let mut fuel = WalkFuel(MAX_WALK);
     fuel.charge(1)?;
-    {  s.stacks.work.push((root, 0, u32::MAX)); }
+    {
+        s.stacks.work.push((root, 0, u32::MAX));
+    }
     while s.stacks.work.len() > base_work {
-        let (t, depth, state) = *s.stacks.work.last().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+        let (t, depth, state) =
+            *s.stacks.work.last().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         if state == u32::MAX {
             let t = if RESOLVE {
                 let resolved = tys.shallow_resolve(t);
                 if let Some(result) = s.resolved.get(resolved, 0) {
                     s.stacks.work.pop();
-                    {  s.stacks.out.push(result); }
+                    {
+                        s.stacks.out.push(result);
+                    }
                     continue;
                 }
                 resolved
@@ -437,7 +466,9 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             };
             if let Some(r) = replace(tys, s, t, depth)? {
                 s.stacks.work.pop();
-                {  s.stacks.out.push(r); }
+                {
+                    s.stacks.out.push(r);
+                }
                 continue;
             }
             let k = tys.kind(t);
@@ -446,16 +477,24 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             fuel.charge(crate::index(n))?;
             if n == 0 {
                 s.stacks.work.pop();
-                {  s.stacks.out.push(t); }
+                {
+                    s.stacks.out.push(t);
+                }
                 continue;
             }
             let start = crate::error::row(s.stacks.out.len())?;
-            let last = s.stacks.work.last_mut().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+            let last = s
+                .stacks
+                .work
+                .last_mut()
+                .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
             *last = (t, depth, start);
             let next_depth = child_depth(k, depth)?;
             for i in (0..n).rev() {
                 let ch = child(c, i, |l, j| tys.list_get(l, j));
-                {  s.stacks.work.push((ch, next_depth, u32::MAX)); }
+                {
+                    s.stacks.work.push((ch, next_depth, u32::MAX));
+                }
             }
         } else {
             s.stacks.work.pop();
@@ -463,11 +502,14 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             let k = tys.kind(t);
             let c = children(k);
             let n = arity(c);
-            let kids = s.stacks.out.get(start..).filter(|tail| tail.len() == crate::index(n))
+            let kids = s
+                .stacks
+                .out
+                .get(start..)
+                .filter(|tail| tail.len() == crate::index(n))
                 .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
-            let same = (0..n).zip(kids).all(|(i, &kid)| {
-                kid == child(c, i, |l, j| tys.list_get(l, j))
-            });
+            let same =
+                (0..n).zip(kids).all(|(i, &kid)| kid == child(c, i, |l, j| tys.list_get(l, j)));
             let r = if same {
                 t
             } else if let TyKind::FnPtr(_, h) = k {
@@ -481,10 +523,16 @@ fn fold_walk<const RESOLVE: bool, T: Tys>(
             if RESOLVE {
                 s.resolved.insert(t, 0, r)?;
             }
-            {  s.stacks.out.push(r); }
+            {
+                s.stacks.out.push(r);
+            }
         }
     }
-    s.stacks.out.get(base_out).copied().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))
+    s.stacks
+        .out
+        .get(base_out)
+        .copied()
+        .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))
 }
 
 /// How a portable term's generic parameters are instantiated.
@@ -500,14 +548,23 @@ pub struct Inst<'i> {
 /// The portable term `root` of `p` in the arena, its parameters instantiated by `inst`.
 /// A parameter past `inst` is `Malformed::Param` naming the caller's line.
 #[track_caller]
-pub fn import<T: Tys>(tys: &mut T, s: &mut Scratch, p: Portable<'_>, root: Ty, inst: Inst<'_>) -> Result<Ty, SolveError> {
+pub fn import<T: Tys>(
+    tys: &mut T,
+    s: &mut Scratch,
+    p: Portable<'_>,
+    root: Ty,
+    inst: Inst<'_>,
+) -> Result<Ty, SolveError> {
     import_at(tys, s, p, root, inst, core::panic::Location::caller())
 }
 
 /// An ADT contributes a single declaration. Validate the whole block before
 /// using a prefix offset, or a late lifetime can redirect a field obligation
 /// to a different argument than the one selected by `import_args`.
-pub(crate) fn region_prefix(len: u32, kind: impl Fn(u32) -> Option<TyKind>) -> Result<u32, SolveError> {
+pub(crate) fn region_prefix(
+    len: u32,
+    kind: impl Fn(u32) -> Option<TyKind>,
+) -> Result<u32, SolveError> {
     if crate::index(len) > MAX_WALK {
         return Err(SolveError::Limit(Limit::Walk));
     }
@@ -535,7 +592,9 @@ struct ImportArgs<'i> {
 }
 
 fn import_args<'i, T: Tys>(
-    tys: &T, inst: Inst<'i>, ordered: &'i mut cap::Vec<Ty>
+    tys: &T,
+    inst: Inst<'i>,
+    ordered: &'i mut cap::Vec<Ty>,
 ) -> Result<ImportArgs<'i>, SolveError> {
     let args = inst.args;
     if args.len() > MAX_WALK {
@@ -554,7 +613,9 @@ fn import_args<'i, T: Tys>(
         let (mut r, mut v) = (0, count);
         for &arg in args {
             let j = if is_region(tys.kind(arg)) { &mut r } else { &mut v };
-            *ordered.get_mut(*j).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = arg;
+            *ordered
+                .get_mut(*j)
+                .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))? = arg;
             *j += 1;
         }
         ordered.as_slice()
@@ -575,20 +636,25 @@ fn import_zero_arity<T: Tys>(
     inst: ImportArgs<'_>,
     at: &'static core::panic::Location<'static>,
 ) -> Result<Ty, SolveError> {
-    let missing = |index, args| SolveError::Malformed(Malformed::Param {
-        index, args, at, goal: None, head: None,
-    });
+    let missing = |index, args| {
+        SolveError::Malformed(Malformed::Param { index, args, at, goal: None, head: None })
+    };
     if matches!(k, TyKind::FnPtr(..)) {
         // This path has no children. Even a nullary signature needs an output.
         return Err(SolveError::Malformed(Malformed::Pred { at, goal: None, asked_by: None }));
     }
     if let TyKind::Param(i) | TyKind::ConstParam(i) | TyKind::ReParam(i) = k {
         let slots = if is_region(k) { inst.regions } else { inst.values };
-        let arg = *slots.get(crate::index(i)).ok_or_else(|| missing(i, u32::try_from(slots.len()).unwrap_or(u32::MAX)))?;
+        let arg = *slots
+            .get(crate::index(i))
+            .ok_or_else(|| missing(i, u32::try_from(slots.len()).unwrap_or(u32::MAX)))?;
         let actual = tys.kind(arg);
         if actual != TyKind::Error && argument_sort(actual) != argument_sort(k) {
             return Err(SolveError::Malformed(Malformed::Sort {
-                term: arg.0, met: argument_sort(actual), at, goal: None,
+                term: arg.0,
+                met: argument_sort(actual),
+                at,
+                goal: None,
             }));
         }
         return land(tys, s, arg, depth);
@@ -597,7 +663,9 @@ fn import_zero_arity<T: Tys>(
         if !inst.bound.is_empty() {
             if d == depth {
                 let index = if is_const(k) { x & !CONST_SLOT } else { x };
-                let arg = *inst.bound.get(crate::index(index)).ok_or_else(|| missing(index, u32::try_from(inst.bound.len()).unwrap_or(u32::MAX)))?;
+                let arg = *inst.bound.get(crate::index(index)).ok_or_else(|| {
+                    missing(index, u32::try_from(inst.bound.len()).unwrap_or(u32::MAX))
+                })?;
                 return land_slot(tys, s, arg, depth, k, at);
             }
             // Removing the enclosing binder moves outer variables one level closer.
@@ -644,11 +712,14 @@ pub fn import_at<T: Tys>(
     inst: Inst<'_>,
     at: &'static core::panic::Location<'static>,
 ) -> Result<Ty, SolveError> {
-    let k = *p.nodes.get(crate::index(root.0)).ok_or_else(|| SolveError::Malformed(Malformed::PortableIndex {
-        node: root.0, len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
-    }))?;
+    let k = *p.nodes.get(crate::index(root.0)).ok_or_else(|| {
+        SolveError::Malformed(Malformed::PortableIndex {
+            node: root.0,
+            len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
+        })
+    })?;
     let mut ordered = cap::Vec::new();
-    let inst = {  import_args(tys, inst, &mut ordered)? };
+    let inst = { import_args(tys, inst, &mut ordered)? };
     if let Some(r) = import_leaf(tys, s, k, inst, at) {
         return r;
     }
@@ -682,7 +753,7 @@ pub fn import_slice<T: Tys>(
     }
     let wb = s.stacks.work.len();
     let mut ordered = cap::Vec::new();
-    let inst = {  import_args(tys, inst, &mut ordered)? };
+    let inst = { import_args(tys, inst, &mut ordered)? };
     let mut memo_started = false;
     let r = import_slice_inner(tys, s, p, roots, inst, out, at, &mut memo_started);
     s.stacks.work.truncate(wb);
@@ -704,7 +775,9 @@ fn import_slice_inner<T: Tys>(
 ) -> Result<(), SolveError> {
     let len = u32::try_from(p.nodes.len()).unwrap_or(u32::MAX);
     for (dst, &root) in out.iter_mut().zip(roots.iter()) {
-        let k = *p.nodes.get(crate::index(root.0))
+        let k = *p
+            .nodes
+            .get(crate::index(root.0))
             .ok_or(SolveError::Malformed(Malformed::PortableIndex { node: root.0, len }))?;
         if let Some(res) = import_leaf(tys, s, k, inst, at) {
             *dst = res?;
@@ -739,7 +812,10 @@ pub fn import_list_at<T: Tys>(
     let len = crate::index(l.len);
     let roots = p.lists.get(start..).and_then(|tail| tail.get(..len)).ok_or_else(|| {
         let available = u32::try_from(p.lists.len()).unwrap_or(u32::MAX);
-        SolveError::Malformed(Malformed::PortableIndex { node: l.start.max(available), len: available })
+        SolveError::Malformed(Malformed::PortableIndex {
+            node: l.start.max(available),
+            len: available,
+        })
     })?;
     let mut buf = [Ty::NONE; 8];
     if let Some(out) = buf.get_mut(..len) {
@@ -747,7 +823,7 @@ pub fn import_list_at<T: Tys>(
         tys.mk_list(out)
     } else {
         // Walk fuel bounds each root independently, not the number of roots.
-        let values = {  cap::Vec::from_iter(core::iter::repeat_n(Ty::NONE, roots.len())) };
+        let values = { cap::Vec::from_iter(core::iter::repeat_n(Ty::NONE, roots.len())) };
         let mut out = values;
         import_slice(tys, s, p, roots, inst, &mut out, at)?;
         tys.mk_list(&out)
@@ -764,26 +840,39 @@ fn import_walk<T: Tys>(
 ) -> Result<Ty, SolveError> {
     // An absent slot yields the reserved handle, rejected by the child-before-parent check.
     let get = |l: List, x: u32| {
-        p.lists.get(crate::index(l.start)..).and_then(|tail| tail.get(crate::index(x))).copied().unwrap_or(Ty::NONE)
+        p.lists
+            .get(crate::index(l.start)..)
+            .and_then(|tail| tail.get(crate::index(x)))
+            .copied()
+            .unwrap_or(Ty::NONE)
     };
     let base = s.stacks.work.len();
     let mut fuel = WalkFuel(MAX_WALK);
     fuel.charge(1)?;
-    {  s.stacks.work.push((root, 0, 0)); }
+    {
+        s.stacks.work.push((root, 0, 0));
+    }
     while s.stacks.work.len() > base {
-        let (t, depth, exit) = s.stacks.work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+        let (t, depth, exit) =
+            s.stacks.work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         if exit == 0 && s.memo.get(t, depth).is_some() {
             continue;
         }
-        let k = *p.nodes.get(crate::index(t.0)).ok_or_else(|| SolveError::Malformed(Malformed::PortableIndex {
-            node: t.0, len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
-        }))?;
+        let k = *p.nodes.get(crate::index(t.0)).ok_or_else(|| {
+            SolveError::Malformed(Malformed::PortableIndex {
+                node: t.0,
+                len: u32::try_from(p.nodes.len()).unwrap_or(u32::MAX),
+            })
+        })?;
         let c = children(k);
         let n = arity(c);
         let next_depth = child_depth(k, depth)?;
         if exit == 0 {
             if let Children::List(l) | Children::ListThen(l, _) = c {
-                if crate::index(l.start).checked_add(crate::index(l.len)).map_or(true, |end| end > p.lists.len()) {
+                if crate::index(l.start)
+                    .checked_add(crate::index(l.len))
+                    .map_or(true, |end| end > p.lists.len())
+                {
                     return Err(SolveError::Malformed(Malformed::PortableIndex {
                         node: l.start,
                         len: u32::try_from(p.lists.len()).unwrap_or(u32::MAX),
@@ -799,15 +888,22 @@ fn import_walk<T: Tys>(
             // The exit also costs a step. Memo hits still require reading each edge.
             fuel.charge(1)?;
             fuel.charge(crate::index(n))?;
-            {  s.stacks.work.push((t, depth, 1)); }
+            {
+                s.stacks.work.push((t, depth, 1));
+            }
             for j in (0..n).rev() {
                 let ch = child(c, j, get);
                 if ch.0 >= t.0 {
                     s.stacks.work.truncate(base);
-                    return Err(SolveError::Malformed(Malformed::PortableIndex { node: ch.0, len: t.0 }));
+                    return Err(SolveError::Malformed(Malformed::PortableIndex {
+                        node: ch.0,
+                        len: t.0,
+                    }));
                 }
                 if s.memo.get(ch, next_depth).is_none() {
-                    {  s.stacks.work.push((ch, next_depth, 0)); }
+                    {
+                        s.stacks.work.push((ch, next_depth, 0));
+                    }
                 }
             }
             continue;
@@ -829,7 +925,9 @@ fn import_walk<T: Tys>(
         } else {
             s.stacks.kids.clear();
             for j in 0..n {
-                {  s.stacks.kids.push(memo_child(j)?); }
+                {
+                    s.stacks.kids.push(memo_child(j)?);
+                }
             }
             rebuild(tys, k, &s.stacks.kids)?
         };
@@ -840,7 +938,12 @@ fn import_walk<T: Tys>(
 }
 
 /// An argument entering a binder must retain references to its own surrounding binders.
-pub(crate) fn land<T: Tys>(tys: &mut T, s: &mut Scratch, arg: Ty, depth: u32) -> Result<Ty, SolveError> {
+pub(crate) fn land<T: Tys>(
+    tys: &mut T,
+    s: &mut Scratch,
+    arg: Ty,
+    depth: u32,
+) -> Result<Ty, SolveError> {
     if depth == 0 || !tys.flags(arg).has(crate::term::Flags::HAS_BOUND) {
         return Ok(arg);
     }
@@ -848,13 +951,23 @@ pub(crate) fn land<T: Tys>(tys: &mut T, s: &mut Scratch, arg: Ty, depth: u32) ->
 }
 
 fn argument_sort(k: TyKind) -> Met {
-    if is_region(k) { Met::Region } else if is_const(k) { Met::Const } else { Met::Ty }
+    if is_region(k) {
+        Met::Region
+    } else if is_const(k) {
+        Met::Const
+    } else {
+        Met::Ty
+    }
 }
 
 /// The slot's sort comes from its use. Only the generic seeds created by
 /// `Cx::placeholders` and `Cx::fresh_args` may be specialized to another sort.
 fn land_slot<T: Tys>(
-    tys: &mut T, s: &mut Scratch, arg: Ty, depth: u32, slot: TyKind,
+    tys: &mut T,
+    s: &mut Scratch,
+    arg: Ty,
+    depth: u32,
+    slot: TyKind,
     at: &'static core::panic::Location<'static>,
 ) -> Result<Ty, SolveError> {
     let k = tys.kind(arg);
@@ -867,7 +980,11 @@ fn land_slot<T: Tys>(
             // Solver-created placeholders are dense. Never reinterpret an
             // indirect arena row as a direct slot of a different sort.
             if i < crate::canon::MAX_VARS {
-                return tys.mk(if is_region(slot) { TyKind::RePlaceholder(u, i) } else { TyKind::Placeholder(u, CONST_SLOT | i) });
+                return tys.mk(if is_region(slot) {
+                    TyKind::RePlaceholder(u, i)
+                } else {
+                    TyKind::Placeholder(u, CONST_SLOT | i)
+                });
             }
         }
         if let TyKind::Infer(v) = k {
@@ -888,7 +1005,11 @@ fn land_slot<T: Tys>(
 
 /// Minimum width of an implicit binder enclosing this root. Inner binders own
 /// their own slots. A farther-out reference would escape a standalone goal.
-pub(crate) fn bound_width<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty) -> Result<u32, SolveError> {
+pub(crate) fn bound_width<T: Tys>(
+    tys: &mut T,
+    s: &mut Scratch,
+    root: Ty,
+) -> Result<u32, SolveError> {
     let mut width = 0;
     if tys.flags(root).has(crate::term::Flags::HAS_BOUND) {
         fold_at_depth(tys, s, root, |tys, _, t, depth| {
@@ -913,7 +1034,12 @@ pub(crate) fn bound_width<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty) -> Res
 
 /// Instantiates the binder enclosing an arena term, including its uses under other binders.
 #[track_caller]
-pub(crate) fn instantiate_bound<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty, with: List) -> Result<Ty, SolveError> {
+pub(crate) fn instantiate_bound<T: Tys>(
+    tys: &mut T,
+    s: &mut Scratch,
+    root: Ty,
+    with: List,
+) -> Result<Ty, SolveError> {
     if !tys.flags(root).has(crate::term::Flags::HAS_BOUND) {
         return Ok(root);
     }
@@ -928,7 +1054,11 @@ pub(crate) fn instantiate_bound<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty, 
                 let i = if is_region(k) { slot } else { tys.slot_index(t, slot) };
                 if i >= with.len {
                     return Err(SolveError::Malformed(Malformed::Param {
-                        index: i, args: with.len, at, goal: None, head: None,
+                        index: i,
+                        args: with.len,
+                        at,
+                        goal: None,
+                        head: None,
                     }));
                 }
                 let arg = tys.list_get(with, i);
@@ -960,7 +1090,12 @@ impl VisitDag {
         self.seen.clear();
     }
 
-    pub(crate) fn visit<T: Tys>(&mut self, tys: &T, root: Ty, mut f: impl FnMut(TyKind) -> bool) -> Result<(), SolveError> {
+    pub(crate) fn visit<T: Tys>(
+        &mut self,
+        tys: &T,
+        root: Ty,
+        mut f: impl FnMut(TyKind) -> bool,
+    ) -> Result<(), SolveError> {
         let seen = &mut self.seen;
         {
             visit_with_fuel(tys, &mut self.work, root, &mut WalkFuel(MAX_WALK), |t, k, _| {
@@ -986,7 +1121,7 @@ pub(crate) fn visit_cap<T: Tys>(
     tys: &T,
     work: &mut Vec<(Ty, u32)>,
     root: Ty,
-    mut f: impl FnMut(Ty, TyKind) -> bool
+    mut f: impl FnMut(Ty, TyKind) -> bool,
 ) -> Result<(), SolveError> {
     visit_with_fuel(tys, work, root, &mut WalkFuel(MAX_WALK), |t, k, _| Ok(f(t, k)))
 }
@@ -996,7 +1131,7 @@ pub(crate) fn visit_with_fuel<T: Tys>(
     work: &mut Vec<(Ty, u32)>,
     root: Ty,
     remaining: &mut WalkFuel,
-    mut f: impl FnMut(Ty, TyKind, u32) -> Result<bool, SolveError>
+    mut f: impl FnMut(Ty, TyKind, u32) -> Result<bool, SolveError>,
 ) -> Result<(), SolveError> {
     // Charge at scheduling time, including siblings still on the stack.
     // No child is read until the entire batch fits.
@@ -1005,7 +1140,8 @@ pub(crate) fn visit_with_fuel<T: Tys>(
     work.reserve(1);
     work.push((root, 0));
     while work.len() > base {
-        let (t, depth) = work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+        let (t, depth) =
+            work.pop().ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         let t = tys.shallow_resolve(t);
         let k = tys.kind(t);
         if !f(t, k, depth).map_err(|err| {
@@ -1016,7 +1152,9 @@ pub(crate) fn visit_with_fuel<T: Tys>(
         }
         let c = children(k);
         let width = arity(c);
-        let next = remaining.charge(crate::index(width)).and_then(|()| child_depth(k, depth))
+        let next = remaining
+            .charge(crate::index(width))
+            .and_then(|()| child_depth(k, depth))
             .and_then(|next| {
                 work.reserve(crate::index(width));
                 Ok(next)
@@ -1034,14 +1172,18 @@ pub(crate) fn visit_with_fuel<T: Tys>(
 
 #[cfg(test)]
 #[test]
-fn adt_prefix_checks_every_argument_within_the_walk_limit() -> Result<(), core::num::TryFromIntError> {
+fn adt_prefix_checks_every_argument_within_the_walk_limit() -> Result<(), core::num::TryFromIntError>
+{
     let args = [TyKind::ReStatic, TyKind::Bool, TyKind::ConstParam(0)];
     let kind = |i: u32| args.get(crate::index(i)).copied();
     assert_eq!(region_prefix(0, kind), Ok(0));
     assert_eq!(region_prefix(1, kind), Ok(1));
     assert_eq!(region_prefix(3, kind), Ok(1));
     assert!(matches!(region_prefix(4, kind), Err(SolveError::Malformed(_))));
-    assert_eq!(region_prefix(u32::try_from(MAX_WALK)? + 1, kind), Err(SolveError::Limit(Limit::Walk)));
+    assert_eq!(
+        region_prefix(u32::try_from(MAX_WALK)? + 1, kind),
+        Err(SolveError::Limit(Limit::Walk))
+    );
     Ok(())
 }
 
@@ -1101,9 +1243,7 @@ pub fn resolve<T: Tys>(tys: &mut T, s: &mut Scratch, root: Ty) -> Result<Ty, Sol
     // Enter the resolved node before scheduling children. Each ancestor is
     // rebuilt once, even when every level exposes another bound variable.
     s.resolved.clear();
-    fold_mapped::<true, T>(tys, s, root, |tys, _, t, _| {
-        Ok(tys.flags(t).no_infer().then_some(t))
-    })
+    fold_mapped::<true, T>(tys, s, root, |tys, _, t, _| Ok(tys.flags(t).no_infer().then_some(t)))
 }
 
 #[cfg(test)]
@@ -1139,13 +1279,17 @@ fn const_binders_open_by_index_and_preserve_sort_across_roots() -> Result<(), So
     // Region indices do not use the type/const tag bit.
     let past = tys.mk(TyKind::ReBound(0, CONST_SLOT))?;
     let bad = instantiate_bound(&mut tys, &mut s, past, with);
-    assert!(matches!(bad, Err(SolveError::Malformed(Malformed::Param { index: CONST_SLOT, args: 1, .. }))));
+    assert!(matches!(
+        bad,
+        Err(SolveError::Malformed(Malformed::Param { index: CONST_SLOT, args: 1, .. }))
+    ));
     Ok(())
 }
 
 #[cfg(test)]
 #[test]
-fn portable_lifetimes_use_declaration_order_and_shift_only_under_binders() -> Result<(), SolveError> {
+fn portable_lifetimes_use_declaration_order_and_shift_only_under_binders() -> Result<(), SolveError>
+{
     use crate::term::Def;
     use crate::testing::tys::TestTys;
     let mut tys = TestTys::new();
@@ -1168,7 +1312,9 @@ fn portable_lifetimes_use_declaration_order_and_shift_only_under_binders() -> Re
     let object = import(&mut tys, &mut s, p, Ty(3), inst)?;
     let TyKind::Dynamic(preds, lifetime) = tys.kind(object) else { panic!("lost object") };
     assert_eq!(lifetime, free);
-    let TyKind::ExTrait(_, args) = tys.kind(tys.list_get(preds, 0)) else { panic!("lost principal") };
+    let TyKind::ExTrait(_, args) = tys.kind(tys.list_get(preds, 0)) else {
+        panic!("lost principal")
+    };
     assert_eq!(tys.kind(tys.list_get(args, 0)), TyKind::ReBound(1, 3));
     assert_eq!(tys.list_get(args, 1), r);
     let other = tys.mk(TyKind::Char)?;
@@ -1199,7 +1345,8 @@ fn malformed_import_widths_cannot_skip_children() {
     let inst = Inst { args: &[], bound: &[] };
     let result = import(&mut tys, &mut s, p, Ty(1), inst);
     assert!(matches!(result, Err(SolveError::Malformed(Malformed::PortableIndex { .. }))));
-    let result = import_slice(&mut tys, &mut s, p, &[Ty(0)], inst, &mut [], core::panic::Location::caller());
+    let result =
+        import_slice(&mut tys, &mut s, p, &[Ty(0)], inst, &mut [], core::panic::Location::caller());
     assert!(matches!(result, Err(SolveError::Malformed(Malformed::PortableIndex { .. }))));
 }
 
@@ -1254,6 +1401,6 @@ fn resolve_descends_through_composite_bindings_in_one_walk() -> Result<(), Solve
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod list_index_tests;
+#[cfg(test)]
+mod tests;

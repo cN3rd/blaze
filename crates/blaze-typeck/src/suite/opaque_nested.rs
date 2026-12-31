@@ -31,8 +31,8 @@
 //!
 //! Prints `test suite::opaque_nested::send_of_an_opaque_inside_an_adt_is_the_opaques_gap ... ok`.
 
-use std::format;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};
@@ -57,8 +57,14 @@ fn world() -> (Fx, ItemKey) {
     let is_sized = fx.bound(sized, &[opaque]);
     fx.set_opaque_bounds(o, std::vec![is_iter, item_u8, is_sized]);
     fx.func("plain", 0, &[], opaque, Vec::new());
-    fx.lang_def(LangItem::OptionNone, crate::world::Def::Ctor { adt: option, variant: 0, kind: crate::world::CtorKind::Unit });
-    fx.lang_def(LangItem::OptionSome, crate::world::Def::Ctor { adt: option, variant: 1, kind: crate::world::CtorKind::Tuple });
+    fx.lang_def(
+        LangItem::OptionNone,
+        crate::world::Def::Ctor { adt: option, variant: 0, kind: crate::world::CtorKind::Unit },
+    );
+    fx.lang_def(
+        LangItem::OptionSome,
+        crate::world::Def::Ctor { adt: option, variant: 1, kind: crate::world::CtorKind::Tuple },
+    );
     let send = fx.tr("Send", 1, Vec::new(), &[]);
     fx.auto(send);
     fx.lang(LangItem::Send, send);

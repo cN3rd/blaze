@@ -106,9 +106,10 @@ impl SidecarRecord {
         indexes: &[([u8; 32], &[u8])],
         direct: &[u8],
     ) -> Self {
-        let size = indexes.iter().try_fold(32usize, |sum, (_, keys)| {
-            sum.checked_add(32)?.checked_add(keys.len())
-        }).and_then(|n| n.checked_add(direct.len()));
+        let size = indexes
+            .iter()
+            .try_fold(32usize, |sum, (_, keys)| sum.checked_add(32)?.checked_add(keys.len()))
+            .and_then(|n| n.checked_add(direct.len()));
         let Some(size) = size else { return self };
         let Ok(len) = u32::try_from(size) else { return self };
         let Ok(count) = u32::try_from(indexes.len()) else { return self };
@@ -130,7 +131,9 @@ impl SidecarRecord {
         for (_, keys) in indexes {
             frame.extend_from_slice(keys);
         }
-        let Some(crc) = checked_record_crc(frame.as_slice(), frame.as_slice().len()) else { return self };
+        let Some(crc) = checked_record_crc(frame.as_slice(), frame.as_slice().len()) else {
+            return self;
+        };
         let Some(field) = frame.as_mut_slice().get_mut(CRC_AT..RECORD_HEADER) else { return self };
         field.copy_from_slice(&crc.to_le_bytes());
         self.extend_from_slice(frame.as_slice());
@@ -138,11 +141,15 @@ impl SidecarRecord {
     }
 
     fn extend_from_slice(&mut self, bytes: &[u8]) {
-        {  self.0.extend_from_slice(bytes); }
+        {
+            self.0.extend_from_slice(bytes);
+        }
     }
 
     fn resize(&mut self, len: usize, byte: u8) {
-        {  self.0.resize(len, byte); }
+        {
+            self.0.resize(len, byte);
+        }
     }
 
     fn as_mut_slice(&mut self) -> &mut [u8] {
@@ -160,7 +167,8 @@ impl SidecarBuilder {
     /// and the frame's u32 Ribbon length even when each index fits separately.
     pub(crate) fn supports(count: usize, width: Width) -> bool {
         core::alloc::Layout::array::<[u8; 32]>(count).is_ok()
-            && crate::ribbon::encoded_len(count, width).is_some_and(|len| u32::try_from(len).is_ok())
+            && crate::ribbon::encoded_len(count, width)
+                .is_some_and(|len| u32::try_from(len).is_ok())
     }
 
     pub(crate) fn new(count: u32) -> Self {
@@ -168,12 +176,14 @@ impl SidecarBuilder {
     }
 
     pub(crate) fn with_width(count: usize, width: Width) -> Self {
-        let keys = {  CapVec::with_capacity(count.min(PAR_MIN_KEYS)) };
+        let keys = { CapVec::with_capacity(count.min(PAR_MIN_KEYS)) };
         Self { keys, width }
     }
 
     pub(crate) fn insert(&mut self, key: &[u8; 32]) {
-        {  self.keys.push(*key); }
+        {
+            self.keys.push(*key);
+        }
     }
 
     pub(crate) fn finish(self, digest: &ContentId) -> SidecarRecord {
@@ -230,14 +240,18 @@ impl SidecarBuilder {
         let mut builder = Self { keys, width };
         if count >= PAR_MIN_KEYS && par.workers() > 1 {
             let grain = crate::ceil_ratio(count, par.workers().saturating_mul(2)).max(1024);
-            {  builder.keys.resize(count, [0; 32]); }
+            {
+                builder.keys.resize(count, [0; 32]);
+            }
             par.for_each_mut_chunks(builder.keys.as_mut_slice(), grain, |lo, keys| {
                 for (i, key) in keys.iter_mut().enumerate() {
                     *key = key_at(lo + i);
                 }
             });
         } else {
-            {  builder.keys.extend((0..count).map(key_at)); }
+            {
+                builder.keys.extend((0..count).map(key_at));
+            }
         }
         builder.finish(digest)
     }
@@ -279,12 +293,13 @@ impl SidecarBuilder {
             0
         };
         let begin = |ribbon_len: usize| {
-            
-
             let [Ok(count), Ok(ribbon), Ok(hash), Ok(learned)] =
                 [count, ribbon_len, ptrhash.len(), repgm.len()].map(u32::try_from)
-            else { return None };
-            let raw_len = RECORD_HEADER.checked_add(ribbon_len)?
+            else {
+                return None;
+            };
+            let raw_len = RECORD_HEADER
+                .checked_add(ribbon_len)?
                 .checked_add(ptrhash.len())?
                 .checked_add(rows_len)?
                 .checked_add(repgm.len())?;
@@ -319,19 +334,27 @@ impl SidecarBuilder {
             record.resize(rows_at + rows_len, 0);
             let table = table.as_ref();
             for (row, &hash) in hashes.iter().enumerate() {
-                let Some(dest) = table.index_hashed(hash).checked_mul(4)
+                let Some(dest) = table
+                    .index_hashed(hash)
+                    .checked_mul(4)
                     .and_then(|offset| rows_at.checked_add(offset))
                     .and_then(|at| record.as_mut_slice().get_mut(at..))
                     .and_then(|tail| tail.get_mut(..4))
-                else { return SidecarRecord::new() };
+                else {
+                    return SidecarRecord::new();
+                };
                 let Ok(row) = u32::try_from(row) else { return SidecarRecord::new() };
                 dest.copy_from_slice(&row.to_le_bytes());
             }
         }
         record.extend_from_slice(repgm);
         let raw_len = record.as_slice().len();
-        let Some(crc) = checked_record_crc(record.as_slice(), raw_len) else { return SidecarRecord::new() };
-        let Some(field) = record.as_mut_slice().get_mut(CRC_AT..RECORD_HEADER) else { return SidecarRecord::new() };
+        let Some(crc) = checked_record_crc(record.as_slice(), raw_len) else {
+            return SidecarRecord::new();
+        };
+        let Some(field) = record.as_mut_slice().get_mut(CRC_AT..RECORD_HEADER) else {
+            return SidecarRecord::new();
+        };
         field.copy_from_slice(&crc.to_le_bytes());
         record.resize(crate::round_up(raw_len, ALIGN), 0);
         record
@@ -422,7 +445,8 @@ impl SidecarRef {
 
     fn valid(self, record: &[u8]) -> bool {
         let Some(raw_len) = self.raw_len() else { return false };
-        if record.len() != self.record_len || raw_len > record.len()
+        if record.len() != self.record_len
+            || raw_len > record.len()
             || self.flags & !(FLAG_HAS_ROWS | FLAG_SEALED_ACCEL) != 0
             || (self.ptrhash_len != 0) != (self.flags & FLAG_HAS_ROWS != 0)
             || (self.ptrhash_len != 0 && self.repgm_len != 0)
@@ -524,7 +548,10 @@ pub(crate) enum SnapshotSidecar {
 }
 
 impl SnapshotSidecar {
-    pub(crate) fn accel<'a>(&'a self, mapped: Option<&'a SidecarMapped>) -> Option<SealedAccel<'a>> {
+    pub(crate) fn accel<'a>(
+        &'a self,
+        mapped: Option<&'a SidecarMapped>,
+    ) -> Option<SealedAccel<'a>> {
         match self {
             Self::Mapped(layout) => layout.accel(mapped),
             Self::Owned(owned) => owned.accel(),
@@ -652,9 +679,11 @@ impl PendingRoots {
     }
 
     pub(super) fn digest(&mut self, index: &SidecarIndex, key: &ContentId) -> ContentId {
-        index.root_digests.get(&key.0).copied().unwrap_or_else(|| {
-            *self.0.entry(key.0).or_insert_with(|| root_filter_digest(key))
-        })
+        index
+            .root_digests
+            .get(&key.0)
+            .copied()
+            .unwrap_or_else(|| *self.0.entry(key.0).or_insert_with(|| root_filter_digest(key)))
     }
 }
 
@@ -669,7 +698,12 @@ pub(super) struct SidecarDelta {
 
 impl SidecarDelta {
     pub(super) fn new() -> Self {
-        Self { roots: digest_map(), segments: digest_map(), filters: digest_map(), pending: PendingRoots::new() }
+        Self {
+            roots: digest_map(),
+            segments: digest_map(),
+            filters: digest_map(),
+            pending: PendingRoots::new(),
+        }
     }
 
     pub(super) fn add_root(&mut self, key: ContentId) {
@@ -702,10 +736,14 @@ impl SidecarDelta {
     }
 
     pub(super) fn live(&self, index: &SidecarIndex, digest: &ContentId) -> bool {
-        self.segments.get(&digest.0).map_or_else(
-            || index.segments.contains_key(&digest.0),
-            Option::is_some,
-        ) || self.filters.get(&digest.0).or_else(|| index.filter_refs.get(&digest.0)).is_some_and(|&n| n != 0)
+        self.segments
+            .get(&digest.0)
+            .map_or_else(|| index.segments.contains_key(&digest.0), Option::is_some)
+            || self
+                .filters
+                .get(&digest.0)
+                .or_else(|| index.filter_refs.get(&digest.0))
+                .is_some_and(|&n| n != 0)
     }
 }
 
@@ -767,8 +805,11 @@ impl Coverage {
     }
 
     fn verify(self, digest: ContentId, layout: SidecarRef, record: &[u8]) -> Option<u64> {
-        if digest != self.digest() || layout.entry_count != 0 || layout.ribbon_len != 16
-            || layout.ptrhash_len != 0 || layout.repgm_len != 0
+        if digest != self.digest()
+            || layout.entry_count != 0
+            || layout.ribbon_len != 16
+            || layout.ptrhash_len != 0
+            || layout.repgm_len != 0
             || checked_record_crc(record, record.len()) != Some(layout.crc)
         {
             return None;
@@ -793,10 +834,7 @@ impl Witnesses {
                     let mut positions = digest_map();
                     positions.insert(first.0, 0);
                     positions.insert(filter.0, 1);
-                    *self = Self::Shared {
-                        roots: vec![*first, filter],
-                        positions,
-                    };
+                    *self = Self::Shared { roots: vec![*first, filter], positions };
                 }
             }
             Self::Shared { roots, positions } => {
@@ -882,7 +920,8 @@ impl ReverseIndex {
         let Some(body) = frame.as_slice().get(RECORD_HEADER..) else { return };
         for key in body.chunks_exact(32).filter_map(crate::prefix::<32>) {
             count();
-            if self.postings.get_mut(key).is_some_and(|roots| roots.remove_last(filter, &mut count)) {
+            if self.postings.get_mut(key).is_some_and(|roots| roots.remove_last(filter, &mut count))
+            {
                 count();
                 self.postings.remove(key);
             }
@@ -908,8 +947,11 @@ impl SidecarIndex {
     pub(crate) fn new() -> Self {
         Self {
             reverse: ReverseIndex {
-                coverage: Coverage::default(), generation: None,
-                frames: digest_map(), postings: digest_map(), bytes: 0,
+                coverage: Coverage::default(),
+                generation: None,
+                frames: digest_map(),
+                postings: digest_map(),
+                bytes: 0,
                 #[cfg(test)]
                 posting_work: 0,
             },
@@ -989,9 +1031,12 @@ impl SidecarIndex {
         let states = {
             let mut states = CapVec::with_capacity(self.segments.len() + self.filter_refs.len());
             let mut at = 0;
-            while let Some((digest, mut layout)) = SidecarRef::parse(map.bytes(), at, states.len()) {
+            while let Some((digest, mut layout)) = SidecarRef::parse(map.bytes(), at, states.len())
+            {
                 if layout.flags == FLAG_COVERAGE {
-                    self.reverse.generation = map.bytes().get(at..at + layout.record_len)
+                    self.reverse.generation = map
+                        .bytes()
+                        .get(at..at + layout.record_len)
                         .and_then(|record| self.reverse.coverage.verify(digest, layout, record));
                 } else if layout.flags == FLAG_REVERSE {
                     if let Some(&filter) = self.root_digests.get(&digest.0)
@@ -999,7 +1044,10 @@ impl SidecarIndex {
                     {
                         self.reverse.admit(filter, digest, layout, record);
                     }
-                } else if self.segments.get(&digest.0).is_some_and(|seg| seg.count == layout.entry_count)
+                } else if self
+                    .segments
+                    .get(&digest.0)
+                    .is_some_and(|seg| seg.count == layout.entry_count)
                     || (layout.entry_count == 0 && self.filter_refs.contains_key(&digest.0))
                 {
                     match self.entries.get(&digest.0) {
@@ -1101,11 +1149,19 @@ impl SidecarIndex {
 
     pub(super) fn apply(&mut self, delta: SidecarDelta, mapped: impl Fn(u64) -> bool) {
         for (key, &(added, removed)) in delta.roots.iter() {
-            let digest = self.root_digests.get(key).or_else(|| delta.pending.0.get(key))
-                .copied().unwrap_or_else(|| root_filter_digest(&ContentId(*key)));
+            let digest = self
+                .root_digests
+                .get(key)
+                .or_else(|| delta.pending.0.get(key))
+                .copied()
+                .unwrap_or_else(|| root_filter_digest(&ContentId(*key)));
             let refs = delta.filters.get(&digest.0).copied().unwrap_or_else(|| {
-                self.filter_refs.get(&digest.0).copied().unwrap_or(0)
-                    .saturating_add(added).saturating_sub(removed)
+                self.filter_refs
+                    .get(&digest.0)
+                    .copied()
+                    .unwrap_or(0)
+                    .saturating_add(added)
+                    .saturating_sub(removed)
             });
             if self.filter_refs.contains_key(&digest.0) != (refs != 0) {
                 self.reverse.coverage.toggle(&digest.0, refs != 0);
@@ -1137,7 +1193,10 @@ impl SidecarIndex {
     // Only mapped local runs can be backfilled. A lazy map makes the run eligible.
     pub(super) fn mapped(&mut self, digest: &ContentId) {
         let Some(seg) = self.segments.get(&digest.0) else { return };
-        if self.layout(digest).map_or(true, |layout| seg.sealed && layout.flags & FLAG_SEALED_ACCEL == 0) {
+        if self
+            .layout(digest)
+            .map_or(true, |layout| seg.sealed && layout.flags & FLAG_SEALED_ACCEL == 0)
+        {
             self.missing_sidecar_segs.insert(digest.0, seg.sealed);
         }
     }
@@ -1150,7 +1209,9 @@ impl SidecarIndex {
         // Backfill order determines the order of appended records.
         // The iterator owns its buffer beyond this scope, including when abandoned early.
         let mut missing = std::vec::Vec::with_capacity(self.missing_sidecar_segs.len());
-        missing.extend(self.missing_sidecar_segs.iter().map(|(digest, sealed)| (ContentId(*digest), *sealed)));
+        missing.extend(
+            self.missing_sidecar_segs.iter().map(|(digest, sealed)| (ContentId(*digest), *sealed)),
+        );
         missing.sort_unstable_by_key(|&(digest, _)| digest);
         missing.into_iter()
     }
@@ -1305,7 +1366,11 @@ impl SidecarIndex {
         }
         assert_eq!(self.segments.len(), local);
         assert_eq!(self.missing_sidecar_segs.len(), missing);
-        assert!(self.entries.keys().all(|key| self.segments.contains_key(key) || self.filter_refs.contains_key(key)));
+        assert!(
+            self.entries
+                .keys()
+                .all(|key| self.segments.contains_key(key) || self.filter_refs.contains_key(key))
+        );
         assert_eq!(self.live_bytes, self.entries.values().map(Self::record_len).sum::<u64>());
     }
 
@@ -1388,7 +1453,8 @@ mod tests {
         let digest = ContentId::of("sidecar fallback test", run.as_slice());
         let key = Key(format::key_at(run.as_slice(), 64));
         let mut record = SidecarBuilder::build_sealed_from_run(run.as_slice(), &digest);
-        let (_, layout) = must_some(SidecarRef::parse(record.as_slice(), 0, 0), "parse sidecar frame");
+        let (_, layout) =
+            must_some(SidecarRef::parse(record.as_slice(), 0, 0), "parse sidecar frame");
         assert!(layout.valid(record.as_slice()));
         assert!(!layout.valid(&record.as_slice()[..RECORD_HEADER - 1]));
         let hash = RECORD_HEADER + layout.ribbon_len;
@@ -1399,9 +1465,13 @@ mod tests {
         record.as_mut_slice()[rows..end].rotate_left(4);
         let crc = record_crc(record.as_slice(), end);
         record.as_mut_slice()[CRC_AT..RECORD_HEADER].copy_from_slice(&crc.to_le_bytes());
-        let (_, layout) = must_some(SidecarRef::parse(record.as_slice(), 0, 0), "parse sidecar frame");
+        let (_, layout) =
+            must_some(SidecarRef::parse(record.as_slice(), 0, 0), "parse sidecar frame");
         assert!(layout.valid(record.as_slice()));
-        assert!(matches!(probe_segment(layout.parts(record.as_slice()), run.as_slice(), &key), IndexProbe::Sorted(Some(64))));
+        assert!(matches!(
+            probe_segment(layout.parts(record.as_slice()), run.as_slice(), &key),
+            IndexProbe::Sorted(Some(64))
+        ));
 
         // A model for a disjoint run of the same size predicts an empty window.
         let model = must_ok(
@@ -1418,7 +1488,8 @@ mod tests {
             record.as_mut_slice()[hash + 7] = tag;
             let crc = record_crc(record.as_slice(), end);
             record.as_mut_slice()[CRC_AT..RECORD_HEADER].copy_from_slice(&crc.to_le_bytes());
-            let (_, layout) = must_some(SidecarRef::parse(record.as_slice(), 0, 0), "parse sidecar frame");
+            let (_, layout) =
+                must_some(SidecarRef::parse(record.as_slice(), 0, 0), "parse sidecar frame");
             assert!(!layout.valid(record.as_slice()));
         }
 
@@ -1426,7 +1497,8 @@ mod tests {
         empty.as_mut_slice()[40..44].copy_from_slice(&256u32.to_le_bytes());
         let crc = record_crc(empty.as_slice(), RECORD_HEADER + 5);
         empty.as_mut_slice()[CRC_AT..RECORD_HEADER].copy_from_slice(&crc.to_le_bytes());
-        let (_, layout) = must_some(SidecarRef::parse(empty.as_slice(), 0, 0), "parse sidecar frame");
+        let (_, layout) =
+            must_some(SidecarRef::parse(empty.as_slice(), 0, 0), "parse sidecar frame");
         assert!(!layout.valid(empty.as_slice()));
     }
 
@@ -1454,7 +1526,9 @@ mod tests {
             touched: 0,
         };
         let mut bytes = SidecarBuilder::build_ribbon_from_run(run.as_slice(), &digest);
-        bytes.extend_from_slice(SidecarBuilder::build_ribbon_from_run(run.as_slice(), &ContentId([0; 32])).as_slice());
+        bytes.extend_from_slice(
+            SidecarBuilder::build_ribbon_from_run(run.as_slice(), &ContentId([0; 32])).as_slice(),
+        );
         let sealed = SidecarBuilder::build_sealed_from_run(run.as_slice(), &digest);
         bytes.extend_from_slice(sealed.as_slice());
         bytes.extend_from_slice(&sealed.as_slice()[..RECORD_HEADER + 1]);
@@ -1631,7 +1705,10 @@ mod tests {
             delta.resolve(&index, PendingRoots::new());
             index.apply(delta, |_| false);
             assert_eq!(root_filter_digest_calls(), roots.len());
-            assert_eq!(must_some(index.shared.as_ref(), "shared mapping").0.states.len(), records.len());
+            assert_eq!(
+                must_some(index.shared.as_ref(), "shared mapping").0.states.len(),
+                records.len()
+            );
             for (digest, range) in records.iter() {
                 assert_eq!(index.raw_record_digest(digest), Some(&bytes.as_slice()[range.clone()]));
             }
@@ -1656,8 +1733,13 @@ mod tests {
             );
             let keys = keys.as_slice();
             let digest = ContentId::of("sidecar ribbon segment", b"test");
-            let serial =
-                SidecarBuilder::build_par_from(keys.len(), |i| keys[i], Width::Eight, &digest, &Serial);
+            let serial = SidecarBuilder::build_par_from(
+                keys.len(),
+                |i| keys[i],
+                Width::Eight,
+                &digest,
+                &Serial,
+            );
             let shuffled = SidecarBuilder::build_par_from(
                 keys.len(),
                 |i| keys[i],

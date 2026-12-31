@@ -330,7 +330,15 @@ impl Event {
     }
 
     pub const fn hook_hit(thread: u32, slot: Slot, ts_ns: u64, caller_lr: u64) -> Event {
-        Self::slot_event(EventKind::HookHit, thread, slot, ts_ns, caller_lr, SpanId::NONE, SpanId::NONE)
+        Self::slot_event(
+            EventKind::HookHit,
+            thread,
+            slot,
+            ts_ns,
+            caller_lr,
+            SpanId::NONE,
+            SpanId::NONE,
+        )
     }
 
     pub const fn alloc(

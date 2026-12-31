@@ -7,8 +7,15 @@
 //!   owns and authenticates the bytes that will be executed, even on marker hits.
 
 use blaze_export::bundle::{BundleError, Trailer};
-use rustix::{fd::{AsFd, OwnedFd}, fs, io::Errno};
-use std::{ffi::OsStr, os::{fd::AsRawFd, unix::ffi::OsStrExt}};
+use rustix::{
+    fd::{AsFd, OwnedFd},
+    fs,
+    io::Errno,
+};
+use std::{
+    ffi::OsStr,
+    os::{fd::AsRawFd, unix::ffi::OsStrExt},
+};
 
 const MARKER_MAGIC: [u8; 8] = *b"BZBV01\0\0";
 const MARKER_MAC_DOMAIN: &str = "blaze bundle verified marker mac 1";
@@ -56,7 +63,10 @@ impl MmapBundleSlice {
         payload_len: usize,
         page_size: usize,
     ) -> Result<Self, Errno> {
-        if payload_len == 0 || payload_len > isize::MAX.cast_unsigned() || !page_size.is_power_of_two() {
+        if payload_len == 0
+            || payload_len > isize::MAX.cast_unsigned()
+            || !page_size.is_power_of_two()
+        {
             return Err(Errno::INVAL);
         }
         // Reject out-of-file requests before allocating anonymous pages.
@@ -170,10 +180,7 @@ pub struct VerifiedBundleProof(());
 
 impl VerifiedBundleProof {
     /// Verifies `slice` unconditionally against `trailer`, ignoring any boot-scoped marker.
-    pub fn verify_always(
-        slice: &MmapBundleSlice,
-        trailer: &Trailer,
-    ) -> Result<Self, BundleError> {
+    pub fn verify_always(slice: &MmapBundleSlice, trailer: &Trailer) -> Result<Self, BundleError> {
         trailer.verify(slice.as_bytes())?;
         Ok(Self(()))
     }
@@ -226,7 +233,9 @@ impl VerifiedBundleProof {
 }
 
 fn open_marker_dir(dir_bytes: &[u8]) -> Option<OwnedFd> {
-    if dir_bytes.is_empty() || dir_bytes.len() >= 4096 || dir_bytes.contains(&0) { return None }
+    if dir_bytes.is_empty() || dir_bytes.len() >= 4096 || dir_bytes.contains(&0) {
+        return None;
+    }
     let path = OsStr::from_bytes(dir_bytes);
     let flags = fs::OFlags::RDONLY | fs::OFlags::DIRECTORY | fs::OFlags::CLOEXEC;
     match fs::openat(fs::CWD, path, flags, fs::Mode::empty()) {
@@ -234,7 +243,9 @@ fn open_marker_dir(dir_bytes: &[u8]) -> Option<OwnedFd> {
         Err(Errno::NOENT) => {
             // Try creating the leaf cache directory `0700` (e.g. `~/.blaze/bundle-verified`).
             match fs::mkdirat(fs::CWD, path, fs::Mode::from_bits_truncate(0o700)) {
-                Ok(()) | Err(Errno::EXIST) => fs::openat(fs::CWD, path, flags, fs::Mode::empty()).ok(),
+                Ok(()) | Err(Errno::EXIST) => {
+                    fs::openat(fs::CWD, path, flags, fs::Mode::empty()).ok()
+                }
                 Err(_) => None,
             }
         }
@@ -242,18 +253,17 @@ fn open_marker_dir(dir_bytes: &[u8]) -> Option<OwnedFd> {
     }
 }
 
-fn check_boot_marker(
-    dir_bytes: &[u8],
-    filename: &[u8],
-    expected: &[u8; MARKER_LEN],
-) -> bool {
+fn check_boot_marker(dir_bytes: &[u8], filename: &[u8], expected: &[u8; MARKER_LEN]) -> bool {
     let Some(dir_fd) = open_marker_dir(dir_bytes) else {
         return false;
     };
-    if filename.is_empty() || filename.len() >= 64 || filename.contains(&0) { return false }
+    if filename.is_empty() || filename.len() >= 64 || filename.contains(&0) {
+        return false;
+    }
     let name_path = OsStr::from_bytes(filename);
     // A FIFO at the marker path must not wait for a writer before fstat can reject it.
-    let flags = fs::OFlags::RDONLY | fs::OFlags::NONBLOCK | fs::OFlags::NOFOLLOW | fs::OFlags::CLOEXEC;
+    let flags =
+        fs::OFlags::RDONLY | fs::OFlags::NONBLOCK | fs::OFlags::NOFOLLOW | fs::OFlags::CLOEXEC;
     let Ok(file) = fs::openat(&dir_fd, name_path, flags, fs::Mode::empty()) else {
         return false;
     };
@@ -272,22 +282,21 @@ fn check_boot_marker(
     pread_exact(&file, &mut got, 0).is_ok() && got == *expected
 }
 
-fn write_boot_marker(
-    dir_bytes: &[u8],
-    filename: &[u8],
-    marker: &[u8; MARKER_LEN],
-) -> bool {
+fn write_boot_marker(dir_bytes: &[u8], filename: &[u8], marker: &[u8; MARKER_LEN]) -> bool {
     let Some(dir_fd) = open_marker_dir(dir_bytes) else {
         return false;
     };
-    if filename.is_empty() || filename.len() >= 64 || filename.contains(&0) { return false }
+    if filename.is_empty() || filename.len() >= 64 || filename.contains(&0) {
+        return false;
+    }
     let target_path = OsStr::from_bytes(filename);
     let pid = std::process::id();
     let mut tmp_bytes = [0u8; 64];
     use std::io::Write as _;
     let mut dst = tmp_bytes.as_mut_slice();
     let mut pid_hex = [0u8; 8];
-    const_hex::encode_to_slice(pid.to_be_bytes(), &mut pid_hex).expect("four bytes take eight hex digits");
+    const_hex::encode_to_slice(pid.to_be_bytes(), &mut pid_hex)
+        .expect("four bytes take eight hex digits");
     for part in [b".tmp-".as_slice(), filename, b"-", &pid_hex] {
         if dst.write_all(part).is_err() {
             return false;
@@ -297,10 +306,17 @@ fn write_boot_marker(
     let Some(tmp_name) = tmp_bytes.get(..len) else {
         return false;
     };
-    if tmp_name.contains(&0) { return false }
+    if tmp_name.contains(&0) {
+        return false;
+    }
     let tmp_path = OsStr::from_bytes(tmp_name);
-    let flags = fs::OFlags::WRONLY | fs::OFlags::CREATE | fs::OFlags::EXCL | fs::OFlags::NOFOLLOW | fs::OFlags::CLOEXEC;
-    let Ok(tmp_file) = fs::openat(&dir_fd, tmp_path, flags, fs::Mode::from_bits_truncate(0o600)) else {
+    let flags = fs::OFlags::WRONLY
+        | fs::OFlags::CREATE
+        | fs::OFlags::EXCL
+        | fs::OFlags::NOFOLLOW
+        | fs::OFlags::CLOEXEC;
+    let Ok(tmp_file) = fs::openat(&dir_fd, tmp_path, flags, fs::Mode::from_bits_truncate(0o600))
+    else {
         return false;
     };
     // Write and rename failures both report an uncached result, even if
@@ -411,14 +427,23 @@ mod tests {
         file.write_all(&trailer.encode()).expect("write trailer");
         drop(file);
 
-        let fd = fs::openat(fs::CWD, exe_path.as_os_str(), fs::OFlags::RDONLY | fs::OFlags::CLOEXEC, fs::Mode::empty())
-            .expect("open");
+        let fd = fs::openat(
+            fs::CWD,
+            exe_path.as_os_str(),
+            fs::OFlags::RDONLY | fs::OFlags::CLOEXEC,
+            fs::Mode::empty(),
+        )
+        .expect("open");
         let st = fs::fstat(&fd).expect("stat");
         let page = crate::sys::page().expect("page");
 
         let slice = MmapBundleSlice::map_fd(&fd, unaligned_offset, payload.len(), page)
             .expect("mmap slice");
-        assert_eq!(slice.as_bytes(), payload.as_slice(), "unaligned mmap slice must match payload verbatim");
+        assert_eq!(
+            slice.as_bytes(),
+            payload.as_slice(),
+            "unaligned mmap slice must match payload verbatim"
+        );
 
         let base_stamp = BundleStamp {
             boot_id: [0x11; 16],

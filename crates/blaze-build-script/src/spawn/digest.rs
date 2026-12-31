@@ -111,9 +111,18 @@ mod tests {
     fn env_digest_keyed_depends_on_install_secret_and_value() {
         let secret_a = [0x11u8; 32];
         let secret_b = [0x22u8; 32];
-        assert_eq!(env_digest_keyed(&secret_a, b"tok-123"), env_digest_keyed(&secret_a, b"tok-123"));
-        assert_ne!(env_digest_keyed(&secret_a, b"tok-123"), env_digest_keyed(&secret_b, b"tok-123"));
-        assert_ne!(env_digest_keyed(&secret_a, b"tok-123"), env_digest_keyed(&secret_a, b"tok-456"));
+        assert_eq!(
+            env_digest_keyed(&secret_a, b"tok-123"),
+            env_digest_keyed(&secret_a, b"tok-123")
+        );
+        assert_ne!(
+            env_digest_keyed(&secret_a, b"tok-123"),
+            env_digest_keyed(&secret_b, b"tok-123")
+        );
+        assert_ne!(
+            env_digest_keyed(&secret_a, b"tok-123"),
+            env_digest_keyed(&secret_a, b"tok-456")
+        );
         assert_ne!(env_digest_keyed(&secret_a, b"tok-123"), env_digest(b"tok-123"));
     }
 }

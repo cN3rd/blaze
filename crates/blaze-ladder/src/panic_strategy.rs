@@ -84,13 +84,23 @@ impl ProgramPanicError<'_> {
 impl fmt::Display for ProgramPanicError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ProgramPanicError::NoProgramCrate => write!(f, "the program's panic strategy: the names hold no program crate (crate 0)"),
-            ProgramPanicError::NotDerived => {
-                write!(f, "the program's panic strategy: crate 0's cfg has no `panic` atom (it is derived from the program's inputs by `panic_strategy::derive_cfg`)")
+            ProgramPanicError::NoProgramCrate => {
+                write!(f, "the program's panic strategy: the names hold no program crate (crate 0)")
             }
-            ProgramPanicError::Twice => write!(f, "the program's panic strategy: crate 0's cfg has two `panic` atoms"),
+            ProgramPanicError::NotDerived => {
+                write!(
+                    f,
+                    "the program's panic strategy: crate 0's cfg has no `panic` atom (it is derived from the program's inputs by `panic_strategy::derive_cfg`)"
+                )
+            }
+            ProgramPanicError::Twice => {
+                write!(f, "the program's panic strategy: crate 0's cfg has two `panic` atoms")
+            }
             ProgramPanicError::Value { written } => {
-                write!(f, "the program's panic strategy: crate 0's cfg says `panic = {written:?}`, not one `derive_cfg` writes (`unwind`, `abort`)")
+                write!(
+                    f,
+                    "the program's panic strategy: crate 0's cfg says `panic = {written:?}`, not one `derive_cfg` writes (`unwind`, `abort`)"
+                )
             }
         }
     }

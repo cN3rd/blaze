@@ -57,9 +57,16 @@ fn front2_eb4_projection_normalization() {
     let files = [SourceFile { path: "src/main.rs", text: SOURCE }];
     // The pinned shelf, as the neighbouring ladder fixtures use: ranges and `concat` are core's.
     let shelf = format!("{}/{}", std::env::var("HOME").must("HOME"), blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut blaze_ladder::crates::DirShelf::new(shelf)).must("fixture toolchain");
-    let new = NewFront { package: "eb4", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("fixture texts");
+    let tc =
+        Toolchain::open(&mut blaze_ladder::crates::DirShelf::new(shelf)).must("fixture toolchain");
+    let new = NewFront {
+        package: "eb4",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .must("fixture texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("fixture inputs");
     let crates = inputs.crates();

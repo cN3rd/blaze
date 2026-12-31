@@ -18,8 +18,11 @@ fn replacement_lock(path: &Path) -> io::Result<File> {
     if path.file_name().is_none_or(|name| name == REPLACEMENT_LOCK_FILE) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "cannot replace lock file"));
     }
-    let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing parent"))?;
-    let lock = OpenOptions::new().write(true).create(true).open(parent.join(REPLACEMENT_LOCK_FILE))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing parent"))?;
+    let lock =
+        OpenOptions::new().write(true).create(true).open(parent.join(REPLACEMENT_LOCK_FILE))?;
     lock.lock()?;
     Ok(lock)
 }
@@ -27,7 +30,9 @@ fn replacement_lock(path: &Path) -> io::Result<File> {
 /// Write and sync a sibling before replacing the destination under a stable lock inode.
 pub fn replace_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let _lock = replacement_lock(path)?;
-    let parent = path.parent().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing parent"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing parent"))?;
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
@@ -48,8 +53,11 @@ pub fn open_blaze_home_dir() -> Option<std::path::PathBuf> {
 
 /// Only absence is optional; changes and oversized files fail explicitly.
 pub fn read_opt_file<E>(dir: &Path, rel_name: &str) -> Result<Option<String>, CliError<E>> {
-    if rel_name.is_empty() || Path::new(rel_name).is_absolute()
-        || Path::new(rel_name).components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+    if rel_name.is_empty()
+        || Path::new(rel_name).is_absolute()
+        || Path::new(rel_name)
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
     {
         return Err(CliError::Usage("invalid relative filename"));
     }
@@ -72,10 +80,15 @@ pub fn read_opt_file<E>(dir: &Path, rel_name: &str) -> Result<Option<String>, Cl
     let mut bytes = Vec::new();
     File::open(&path)?.take(MAX_ENV_FILE_BYTES as u64 + 1).read_to_end(&mut bytes)?;
     let after = fs::symlink_metadata(&path)?;
-    if bytes.len() as u64 != before.len() || after.len() != before.len() || after.modified().ok() != before.modified().ok() {
+    if bytes.len() as u64 != before.len()
+        || after.len() != before.len()
+        || after.modified().ok() != before.modified().ok()
+    {
         return Err(CliError::Usage("file changed while reading"));
     }
-    String::from_utf8(bytes).map(Some).map_err(|_| CliError::Usage("invalid UTF-8 in environment file"))
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| CliError::Usage("invalid UTF-8 in environment file"))
 }
 
 #[cfg(test)]
@@ -97,8 +110,14 @@ mod tests {
         let path = dir.path().join("blaze.lock");
         replace_synced(&path, b"before").unwrap();
         assert!(replace_synced(&dir.path().join(".blaze-write.lock"), b"bad").is_err());
-        assert_eq!(read_opt_file::<Infallible>(dir.path(), "blaze.lock").unwrap().as_deref(), Some("before"));
+        assert_eq!(
+            read_opt_file::<Infallible>(dir.path(), "blaze.lock").unwrap().as_deref(),
+            Some("before")
+        );
         replace_synced(&path, b"after").unwrap();
-        assert_eq!(read_opt_file::<Infallible>(dir.path(), "blaze.lock").unwrap().as_deref(), Some("after"));
+        assert_eq!(
+            read_opt_file::<Infallible>(dir.path(), "blaze.lock").unwrap().as_deref(),
+            Some("after")
+        );
     }
 }

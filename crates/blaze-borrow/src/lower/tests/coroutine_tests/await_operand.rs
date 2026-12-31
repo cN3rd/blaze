@@ -30,13 +30,13 @@ use std::vec;
 
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
-    Capture, Checked, Def, DiagCode, ExprId, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode, PTy, check_deferring,
-    decide_stalled,
+    Capture, Checked, Def, DiagCode, ExprId, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs,
+    Outcome, PNode, PTy, check_deferring, decide_stalled,
 };
 
-use super::{adt_ty, declare};
 use super::super::region_fixture::{Decls, WithRegions};
 use super::super::test_support::lower_async_checked;
+use super::{adt_ty, declare};
 use crate::lower::{AdtFacts, CalleeFacts, Facts, Form, Region, interior};
 
 /// Plain structs needing drop; nothing said of any future.
@@ -55,7 +55,10 @@ impl Facts for LibFacts {
     fn adt_variances(&self, _: blaze_typeck::ItemKey) -> Option<&[crate::lower::Variance]> {
         None
     }
-    fn implied_bounds(&self) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])>
+    {
         None
     }
     fn constant_initializer(&self) -> bool {
@@ -97,17 +100,35 @@ impl Facts for LibFacts {
     fn field_param(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<u32> {
         None
     }
-    fn field_lead(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<crate::lower::FieldLead> {
+    fn field_lead(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<crate::lower::FieldLead> {
         None
     }
-    fn field_regions(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<&[crate::lower::FieldRegion]> {
+    fn field_regions(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<&[crate::lower::FieldRegion]> {
         None
     }
     fn copy_args(&self, _: blaze_typeck::ItemKey) -> Option<&[bool]> {
         None
     }
     fn adt(&self, _: ItemKey) -> Option<AdtFacts> {
-        Some(AdtFacts { copy: false, drop_impl: false, needs_drop: true, lifetimes: 0, union: false, is_enum: false, is_box: false })
+        Some(AdtFacts {
+            copy: false,
+            drop_impl: false,
+            needs_drop: true,
+            lifetimes: 0,
+            union: false,
+            is_enum: false,
+            is_box: false,
+        })
     }
     fn callee(&self, _: ItemKey) -> Option<CalleeFacts> {
         Some(CalleeFacts { writes_lifetimes: false, self_ref: false, c_variadic: false })
@@ -166,12 +187,33 @@ fn lib_world() -> (Fx, Lib, Decls) {
     // The library-shaped futures.
     let sleep = fx.strukt("Sleep", 0, &[]);
     let sleep_t = fx.adt(sleep, &[]);
-    fx.imp("impl Future for Sleep", 0, sleep_t, Some((future, &[])), &[("Output", unit)], vec::Vec::new());
+    fx.imp(
+        "impl Future for Sleep",
+        0,
+        sleep_t,
+        Some((future, &[])),
+        &[("Output", unit)],
+        vec::Vec::new(),
+    );
     let local = fx.strukt("Local", 0, &[]);
     let local_t = fx.adt(local, &[]);
-    fx.imp("impl Future for Local", 0, local_t, Some((future, &[])), &[("Output", unit)], vec::Vec::new());
+    fx.imp(
+        "impl Future for Local",
+        0,
+        local_t,
+        Some((future, &[])),
+        &[("Output", unit)],
+        vec::Vec::new(),
+    );
     let local_never = fx.bound(never, &[local_t]);
-    fx.imp("impl Send for Local where Local: Never", 0, local_t, Some((send, &[])), &[], vec![local_never]);
+    fx.imp(
+        "impl Send for Local where Local: Never",
+        0,
+        local_t,
+        Some((send, &[])),
+        &[],
+        vec![local_never],
+    );
     let sleep_f = fx.func("sleep", 0, &[], sleep_t, vec::Vec::new());
     let local_f = fx.func("local", 0, &[], local_t, vec::Vec::new());
     // `async fn fetch(x: &u8) -> u8` of another module, as the front end files it. The input
@@ -273,8 +315,17 @@ fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Fo
         Ok(Outcome::Need(n)) => panic!("the world missed {:?}", n.questions),
         Err(e) => panic!("check_deferring refused: {e:?}"),
     };
-    assert!(c.diags.is_empty(), "the body type-checks; auto traits wait for the flow: {:?}", c.diags);
-    assert_eq!(c.awaited.len(), 1, "the checker records the one `.await`'s held future: {:?}", c.awaited);
+    assert!(
+        c.diags.is_empty(),
+        "the body type-checks; auto traits wait for the flow: {:?}",
+        c.diags
+    );
+    assert_eq!(
+        c.awaited.len(),
+        1,
+        "the checker records the one `.await`'s held future: {:?}",
+        c.awaited
+    );
     if drop_rows {
         c.awaited.clear();
     }
@@ -291,7 +342,9 @@ fn run(lib_body: fn(&mut Bb) -> ExprId, drop_rows: bool) -> (Lib, Result<Run, Fo
         Err(r) => panic!("interior refused: {r:?}"),
     };
     let elems = match out.view().node(exact) {
-        Ok(PNode::Tuple(list)) => crate::must_ok(out.view().list(list), "the interior's list").to_vec(),
+        Ok(PNode::Tuple(list)) => {
+            crate::must_ok(out.view().list(list), "the interior's list").to_vec()
+        }
         other => panic!("the interior is a tuple, got {other:?}"),
     };
     let got = match decide_stalled(&view, &c, out.view(), &[(block, exact)], &fx) {
@@ -317,7 +370,11 @@ fn a_library_future_struct_is_held_and_send() {
     let (lib, r) = run(sleep_awaited, false);
     let k = lowered(r);
     let sleep = crate::must_some(adt_ty(&k.c, lib.sleep), "the record names Sleep");
-    assert_eq!(k.c.awaited[0].1, sleep, "the held future is the operand's own type: {:?}", k.c.awaited);
+    assert_eq!(
+        k.c.awaited[0].1, sleep,
+        "the held future is the operand's own type: {:?}",
+        k.c.awaited
+    );
     assert!(k.interior.contains(&sleep), "the interior holds the awaited Sleep: {:?}", k.interior);
     assert!(k.found.is_empty(), "Sleep is Send: {:?}", k.found);
     std::println!("library future awaited: Sleep held, Send");
@@ -347,8 +404,7 @@ fn an_async_fn_future_of_another_module_is_held_and_send() {
     let k = lowered(r);
     let view = k.c.types.view();
     let opaque = crate::must_some(
-        view
-            .nodes()
+        view.nodes()
             .position(|n| matches!(*n, PNode::Opaque(o, _) if o == lib.fetch_opaque))
             .map(|i| PTy(crate::must_ok(u32::try_from(i), "type index fits u32"))),
         "the record names fetch's opaque",

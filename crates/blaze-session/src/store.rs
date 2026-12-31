@@ -21,16 +21,16 @@
 use blaze_drive::profile::Profile;
 use blaze_drive::record::Stored;
 use blaze_drive::{Key, Kind, Name};
-use blaze_ladder::code_records::CodeKey;
 use blaze_ids::ContentId;
+use blaze_ladder::code_records::CodeKey;
 
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use blaze_cas::plain::{ExtentError, ExtentSpec, Lent, Liveness, Settings, Snapshot};
 
-use std::sync::Arc;
 use core::alloc::Allocator;
+use std::sync::Arc;
 
 use crate::CliError;
 
@@ -44,12 +44,9 @@ pub(crate) use blaze_cli_store_ops::record_codec;
 /// What keeps a record after its command: one typed root per lifetime class.
 pub(crate) mod roots;
 
-
-
 /// Per-install 32-byte `0600` secret under `<BLAZE_HOME>/env-secret` for keying local env-var
 /// store digests against offline rainbow-table guessing (issue #1623).
 pub(crate) use blaze_cli_store_ops::env_secret;
-
 
 /// Whether this blaze is a trusted builder's (CI's: blaze-cli's `publish` feature, D136): its
 /// store is opened as a trusted writer's, so a record every name of which is public (the
@@ -142,7 +139,13 @@ pub(crate) trait Store<'m> {
     /// namespace its owner goes to. Equal bytes already held under `key` are
     /// [`blaze_keyed::store::Put::Same`], whichever namespace holds them; other bytes are
     /// refused (rule 21).
-    fn put_record(&mut self, key: Key, tag: blaze_keyed::kind::Tag, owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError>;
+    fn put_record(
+        &mut self,
+        key: Key,
+        tag: blaze_keyed::kind::Tag,
+        owner: &[&[u8]],
+        bytes: &[u8],
+    ) -> Result<blaze_keyed::store::Put, CliError>;
     /// The keys of the records put beside `owner` ([`Store::put_record`]) filed as one index
     /// beside it (blaze-cas `Plain::index_beside`), so a root naming `owner` through an index
     /// keeps them too ([`CommandStore::pin_through`]); a store with no roots keeps nothing.
@@ -186,7 +189,8 @@ pub(crate) type SharedSnapshot = Arc<StoreSnapshot>;
 type PackChecks = hashbrown::HashMap<
     (usize, usize),
     Arc<crate::front_load::FileItemsCheck>,
-    foldhash::fast::FixedState>;
+    foldhash::fast::FixedState,
+>;
 
 /// Only get_pack can pair these bytes with their owning mapping's checks.
 pub(crate) struct SnapshotPack<'a> {
@@ -202,7 +206,10 @@ impl<'a> SnapshotPack<'a> {
         file: u32,
         digest: ContentId,
         surface: ContentId,
-    ) -> Result<(ContentId, blaze_surface::FileItemsView<'a>), blaze_scope::items_record::ItemsRecordError> {
+    ) -> Result<
+        (ContentId, blaze_surface::FileItemsView<'a>),
+        blaze_scope::items_record::ItemsRecordError,
+    > {
         use blaze_scope::items_record::{ItemsRecordError, OpenRefusal};
         let (found, payload) = crate::front_load::pack_payload(self.bytes, self.key, file, digest)?;
         let range = (payload.as_ptr().addr(), payload.len());
@@ -217,7 +224,8 @@ impl<'a> SnapshotPack<'a> {
         // SAFETY: the snapshot pins immutable mapped segments (including lazy
         // mappings) and published arena bytes below its watermark until drop.
         // Only this exact address and length in this owner can reach the cell.
-        let view = unsafe { check.read(payload) }.map_err(|why| ItemsRecordError::FileItemsRead { file, why })?;
+        let view = unsafe { check.read(payload) }
+            .map_err(|why| ItemsRecordError::FileItemsRead { file, why })?;
         if view.file() != digest {
             return Err(ItemsRecordError::FileItemsUnavailable {
                 file,
@@ -226,7 +234,11 @@ impl<'a> SnapshotPack<'a> {
             });
         }
         if found != surface {
-            return Err(ItemsRecordError::FileItemsSurfaceConflict { file, expected: surface, found });
+            return Err(ItemsRecordError::FileItemsSurfaceConflict {
+                file,
+                expected: surface,
+                found,
+            });
         }
         Ok((found, view))
     }
@@ -235,7 +247,12 @@ impl<'a> SnapshotPack<'a> {
 impl StoreSnapshot {
     fn new(inner: Snapshot<std::alloc::Global>) -> Self {
         Self {
-            pack_checks: core::array::from_fn(|_| parking_lot::RwLock::new(hashbrown::HashMap::with_hasher_in(foldhash::fast::FixedState::default(), CAS_PAR_ALLOC))),
+            pack_checks: core::array::from_fn(|_| {
+                parking_lot::RwLock::new(hashbrown::HashMap::with_hasher_in(
+                    foldhash::fast::FixedState::default(),
+                    CAS_PAR_ALLOC,
+                ))
+            }),
             inner,
             expansion_demands: crossbeam_utils::CachePadded::new(AtomicU64::new(0)),
         }
@@ -243,16 +260,22 @@ impl StoreSnapshot {
 
     #[cfg(test)]
     pub(crate) fn pack_validations(&self) -> usize {
-        self.pack_checks.iter().map(|shard| {
-            shard.read().iter().map(|(_, check)| check.validations()).sum::<usize>()
-        }).sum()
+        self.pack_checks
+            .iter()
+            .map(|shard| shard.read().iter().map(|(_, check)| check.validations()).sum::<usize>())
+            .sum()
     }
 
-    pub(crate) fn get_pack(&self, key: Key) -> Result<Option<SnapshotPack<'_>>, blaze_cas::plain::SnapshotError> {
+    pub(crate) fn get_pack(
+        &self,
+        key: Key,
+    ) -> Result<Option<SnapshotPack<'_>>, blaze_cas::plain::SnapshotError> {
         Ok(self.get(key)?.map(|bytes| SnapshotPack { key, bytes, owner: self }))
     }
 
-    pub(crate) fn from_lent(lent: &CommandLent) -> Result<SharedSnapshot, blaze_cas::plain::SnapshotError> {
+    pub(crate) fn from_lent(
+        lent: &CommandLent,
+    ) -> Result<SharedSnapshot, blaze_cas::plain::SnapshotError> {
         let alloc = std::alloc::Global;
         let inner = lent.snapshot_in(alloc)?;
         Ok(Arc::new(StoreSnapshot::new(inner)))
@@ -260,14 +283,20 @@ impl StoreSnapshot {
 
     /// Lazy on-demand snapshot from `lent`: maps 0 extra segments upfront on native OS drivers
     /// (mapping individual segments only on Ribbon sidecar hit; Rule 16, Rule 54).
-    pub(crate) fn from_lent_lazy(lent: &CommandLent) -> Result<SharedSnapshot, blaze_cas::plain::SnapshotError> {
+    pub(crate) fn from_lent_lazy(
+        lent: &CommandLent,
+    ) -> Result<SharedSnapshot, blaze_cas::plain::SnapshotError> {
         let alloc = std::alloc::Global;
         let inner = lent.open_lazy_snapshot_in(alloc)?;
         Ok(Arc::new(StoreSnapshot::new(inner)))
     }
 
-    pub(crate) fn get_pointed_code(&self, key: CodeKey) -> Result<Option<(CodeKey, &[u8])>, blaze_cas::plain::SnapshotError> {
-        self.inner.get_pointed(blaze_keyed::kind::ReservedTag::Code.tag(), &blaze_cas::Key(key.0))
+    pub(crate) fn get_pointed_code(
+        &self,
+        key: CodeKey,
+    ) -> Result<Option<(CodeKey, &[u8])>, blaze_cas::plain::SnapshotError> {
+        self.inner
+            .get_pointed(blaze_keyed::kind::ReservedTag::Code.tag(), &blaze_cas::Key(key.0))
             .map(|found| found.map(|(target, proved)| (CodeKey(target.0), proved.bytes)))
     }
 
@@ -279,7 +308,10 @@ impl StoreSnapshot {
 
     /// The lazy expansion loader's record source. Every demand is counted for the Bodies stage's
     /// profile after every worker has joined. The phase owns its distinct-key set.
-    pub(crate) fn expansion_get(&self, key: Key) -> Result<Option<&[u8]>, blaze_cas::plain::SnapshotError> {
+    pub(crate) fn expansion_get(
+        &self,
+        key: Key,
+    ) -> Result<Option<&[u8]>, blaze_cas::plain::SnapshotError> {
         self.expansion_demands.fetch_add(1, Ordering::Relaxed);
         self.inner.get(&blaze_cas::Key(key.0))
     }
@@ -287,7 +319,6 @@ impl StoreSnapshot {
     pub(crate) fn expansion_demands(&self) -> u64 {
         self.expansion_demands.load(Ordering::Relaxed)
     }
-
 }
 
 /// Store-tagged allocator for worker scratch vectors.
@@ -302,8 +333,15 @@ pub(crate) struct CxPar {
 
 impl CxPar {
     pub(crate) fn new() -> CxPar {
-        CxPar { workers: std::thread::available_parallelism().unwrap_or(core::num::NonZeroUsize::MIN).get().try_into().ok()
-            .and_then(core::num::NonZeroU32::new).unwrap_or(core::num::NonZeroU32::MIN) }
+        CxPar {
+            workers: std::thread::available_parallelism()
+                .unwrap_or(core::num::NonZeroUsize::MIN)
+                .get()
+                .try_into()
+                .ok()
+                .and_then(core::num::NonZeroU32::new)
+                .unwrap_or(core::num::NonZeroU32::MIN),
+        }
     }
 
     #[cfg(test)]
@@ -430,7 +468,8 @@ pub(crate) const OLD_HOME: [&str; 2] = ["shared", "own"];
 /// The stand-in's forms under a checkout: its packs folder and its `last` pointer file (the
 /// last answer and leaf table are now a root of the one store, drive.md).
 /// Named from clean.rs's one list of a checkout's entries, so `blaze clean` removes them.
-pub(crate) const OLD_CHECKOUT: [&str; 2] = [crate::clean::CheckoutEntry::Packs.path(), crate::clean::CheckoutEntry::At.path()];
+pub(crate) const OLD_CHECKOUT: [&str; 2] =
+    [crate::clean::CheckoutEntry::Packs.path(), crate::clean::CheckoutEntry::At.path()];
 /// The roots that say the old forms were looked for: the home's once, each checkout's once
 /// (its name ends in the digest of the checkout's path, drive.md).
 const OLD_HOME_LOOKED: &str = "blaze.old-home-looked";
@@ -466,7 +505,12 @@ pub enum StoreFailure {
     Root(roots::RootError),
     /// The committed snapshot refused a read (never read as absent, rule 3): `reading` says what
     /// record, `of` the crate it belongs to, `key` where it is, `why` the snapshot's own error.
-    SnapshotRead { reading: &'static str, of: &'static str, key: Key, why: blaze_cas::plain::SnapshotError },
+    SnapshotRead {
+        reading: &'static str,
+        of: &'static str,
+        key: Key,
+        why: blaze_cas::plain::SnapshotError,
+    },
     /// The per-install `<BLAZE_HOME>/env-secret` file could not be loaded or created (issue #1623).
     EnvSecret(env_secret::EnvSecretError),
 }
@@ -533,13 +577,22 @@ pub(crate) struct Apart {
 
 impl Apart {
     /// `held` and `put`, each sorted by name (a record's reads are): one merge.
-    fn of(held: impl Iterator<Item = Name>, put: impl Iterator<Item = Name>) -> std::boxed::Box<Apart> {
-        let mut apart = Apart { held: arrayvec::ArrayVec::new(), put: arrayvec::ArrayVec::new(), more_held: 0, more_put: 0 };
-        let keep = |list: &mut arrayvec::ArrayVec<Name, APART_NAMES>, more: &mut usize, name: Name| {
-            if list.try_push(name).is_err() {
-                *more += 1;
-            }
+    fn of(
+        held: impl Iterator<Item = Name>,
+        put: impl Iterator<Item = Name>,
+    ) -> std::boxed::Box<Apart> {
+        let mut apart = Apart {
+            held: arrayvec::ArrayVec::new(),
+            put: arrayvec::ArrayVec::new(),
+            more_held: 0,
+            more_put: 0,
         };
+        let keep =
+            |list: &mut arrayvec::ArrayVec<Name, APART_NAMES>, more: &mut usize, name: Name| {
+                if list.try_push(name).is_err() {
+                    *more += 1;
+                }
+            };
         let (mut held, mut put) = (held.peekable(), put.peekable());
         loop {
             match (held.peek().copied(), put.peek().copied()) {
@@ -567,27 +620,31 @@ impl Apart {
 
 impl fmt::Display for Apart {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let side = |f: &mut fmt::Formatter<'_>, what: &str, names: &[Name], more: usize| -> fmt::Result {
-            write!(f, "; read only by the {what} record ({}):", names.len() + more)?;
-            if names.is_empty() {
-                f.write_str(" none")?;
-            }
-            for name in names.iter() {
-                // A name prints as its kind and its subject's first bytes (key.rs `Display`).
-                write!(f, " {name}")?;
-            }
-            if more > 0 {
-                write!(f, " and {more} more")?;
-            }
-            Ok(())
-        };
+        let side =
+            |f: &mut fmt::Formatter<'_>, what: &str, names: &[Name], more: usize| -> fmt::Result {
+                write!(f, "; read only by the {what} record ({}):", names.len() + more)?;
+                if names.is_empty() {
+                    f.write_str(" none")?;
+                }
+                for name in names.iter() {
+                    // A name prints as its kind and its subject's first bytes (key.rs `Display`).
+                    write!(f, " {name}")?;
+                }
+                if more > 0 {
+                    write!(f, " and {more} more")?;
+                }
+                Ok(())
+            };
         side(f, "held", &self.held, self.more_held)?;
         side(f, "put", &self.put, self.more_put)
     }
 }
 
 /// The first place two lists differ: their entries there (`None` past a side's end).
-fn first_apart<T: PartialEq>(mut a: impl Iterator<Item = T>, mut b: impl Iterator<Item = T>) -> Option<(Option<T>, Option<T>)> {
+fn first_apart<T: PartialEq>(
+    mut a: impl Iterator<Item = T>,
+    mut b: impl Iterator<Item = T>,
+) -> Option<(Option<T>, Option<T>)> {
     loop {
         match (a.next(), b.next()) {
             (None, None) => return None,
@@ -649,7 +706,10 @@ impl Clash {
                     "split"
                 } else if let Some((x, y)) = first_apart(a.reads(), b.reads()) {
                     clash.names = Some((x.map(|(name, _)| name), y.map(|(name, _)| name)));
-                    clash.apart = Some(Apart::of(a.reads().map(|(name, _)| name), b.reads().map(|(name, _)| name)));
+                    clash.apart = Some(Apart::of(
+                        a.reads().map(|(name, _)| name),
+                        b.reads().map(|(name, _)| name),
+                    ));
                     "reads"
                 } else if let Some((x, y)) = first_apart(a.cells(), b.cells()) {
                     clash.names = Some((x.map(|read| read.name), y.map(|read| read.name)));
@@ -683,7 +743,8 @@ impl Clash {
                     "none"
                 };
             }
-            (None | Some(Err(_)), _) | (Some(Ok(_)), Err(_))
+            (None | Some(Err(_)), _)
+            | (Some(Ok(_)), Err(_))
             | (Some(Ok(Stored::Whole(_))), Ok(Stored::Shape(_)))
             | (Some(Ok(Stored::Shape(_))), Ok(Stored::Whole(_))) => {}
         }
@@ -758,15 +819,26 @@ impl fmt::Display for StoreFailure {
             ),
             StoreFailure::Home(error) => write!(f, "the home: {error}"),
             StoreFailure::Place(error) => write!(f, "{error}"),
-            StoreFailure::Extent { logical, why } => write!(f, "admitting local extent {logical:?}: {why}"),
-            StoreFailure::Look { folder, error } => write!(f, "looking for the old store folder {folder}: {error}"),
+            StoreFailure::Extent { logical, why } => {
+                write!(f, "admitting local extent {logical:?}: {why}")
+            }
+            StoreFailure::Look { folder, error } => {
+                write!(f, "looking for the old store folder {folder}: {error}")
+            }
             StoreFailure::Root(error) => write!(f, "{error}"),
             StoreFailure::SnapshotRead { reading, of, key, why } => {
-                write!(f, "`{of}`: its {reading} (record {key}) does not read from the store's snapshot: {why}")
+                write!(
+                    f,
+                    "`{of}`: its {reading} (record {key}) does not read from the store's snapshot: {why}"
+                )
             }
             StoreFailure::EnvSecret(error) => write!(f, "{error}"),
             StoreFailure::TwoValues { key, lent, clash } => {
-                write!(f, "the store under the home's .blaze/{}: two values under one key {key}: the record of ", plain_place::STORE_DIR)?;
+                write!(
+                    f,
+                    "the store under the home's .blaze/{}: two values under one key {key}: the record of ",
+                    plain_place::STORE_DIR
+                )?;
                 clash.write_subject(f)?;
                 // Whether `blaze clean --store` lets the user go on: only when the held value is
                 // a committed one (an earlier command's); two values made by this one command
@@ -782,10 +854,16 @@ impl fmt::Display for StoreFailure {
                             Some(len) => write!(f, " made now ({len} bytes)")?,
                             None => f.write_str(" asked now")?,
                         }
-                        write!(f, " differs from the one the store holds ({} bytes, {held})", two.held_len)?;
+                        write!(
+                            f,
+                            " differs from the one the store holds ({} bytes, {held})",
+                            two.held_len
+                        )?;
                         match two.differs_at {
                             Some(at) => write!(f, ", first at byte {at}")?,
-                            None => f.write_str(", with equal bytes under another kind or namespace")?,
+                            None => {
+                                f.write_str(", with equal bytes under another kind or namespace")?
+                            }
                         }
                         two.held == Holder::Committed
                     }
@@ -813,9 +891,6 @@ impl From<PlaceError> for CliError {
 }
 
 pub(crate) use blaze_tool_rt::home::HomeRoot;
-
-
-
 
 impl From<blaze_tool_rt::cli_util::EnvReadError> for CliError {
     fn from(error: blaze_tool_rt::cli_util::EnvReadError) -> Self {
@@ -864,7 +939,8 @@ impl Home {
     /// Loads or creates the per-install 32-byte `0600` secret under `<BLAZE_HOME>/env-secret`
     /// (issue #1623).
     pub(crate) fn load_env_secret(&self) -> Result<env_secret::EnvSecret, CliError> {
-        env_secret::load_or_create(&self.dir).map_err(|err| CliError::Store(StoreFailure::EnvSecret(err)))
+        env_secret::load_or_create(&self.dir)
+            .map_err(|err| CliError::Store(StoreFailure::EnvSecret(err)))
     }
 
     /// Acquires a live-process session lease under `<HOME>/.blaze/store/locks/` so concurrent
@@ -892,16 +968,26 @@ impl Home {
         }
     }
 
-    fn configure_store(&self, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, settings: &Settings) {
+    fn configure_store(
+        &self,
+        lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+        settings: &Settings,
+    ) {
         lent.set_commit_durability(default_local_durability(settings));
         lent.set_staged_owner_check(&blaze_cas::plain::OsPidCheck);
     }
 
     /// The command's store, opened lazily on the world's driver lent to [`plain_place::STORE_DIR`]
     /// (one driver a process, drive.md): nothing is mapped until a get probes.
-    pub(crate) fn open_store(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
+    pub(crate) fn open_store(
+        &self,
+        settings: &Settings,
+        facts: Facts,
+        alloc: StoreAlloc,
+    ) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
         let driver = blaze_cas::storage::StoreIo::native(&self.dir);
-        let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
+        let dir = blaze_core::FileName::new(plain_place::STORE_DIR)
+            .ok_or(CliError::Text { what: "invalid store directory" })?;
         let lent = plain_place::open_par_at(
             driver,
             Some(&self.store_root),
@@ -914,9 +1000,15 @@ impl Home {
     }
 
     /// Parallel twin of [`Home::open_store`]: verifies large earlier-boot segments through [`CxPar`].
-    pub(crate) fn open_store_par(&self, settings: &Settings, facts: Facts, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
+    pub(crate) fn open_store_par(
+        &self,
+        settings: &Settings,
+        facts: Facts,
+        alloc: StoreAlloc,
+    ) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
         let driver = blaze_cas::storage::StoreIo::native(&self.dir);
-        let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
+        let dir = blaze_core::FileName::new(plain_place::STORE_DIR)
+            .ok_or(CliError::Text { what: "invalid store directory" })?;
         let par = CxPar::new();
         let lent = plain_place::open_par_at(
             driver,
@@ -931,12 +1023,25 @@ impl Home {
 
     /// Opens the store with an explicit [`Liveness`] policy (used by `blaze gc` to sweep
     /// unreachable records with [`Liveness::Reached`]).
-    pub(crate) fn open_store_with_liveness(&self, settings: &Settings, facts: Facts, liveness: Liveness, alloc: StoreAlloc) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
+    pub(crate) fn open_store_with_liveness(
+        &self,
+        settings: &Settings,
+        facts: Facts,
+        liveness: Liveness,
+        alloc: StoreAlloc,
+    ) -> Result<Lent<blaze_cas::storage::StoreIo, StoreAlloc>, CliError> {
         let driver = blaze_cas::storage::StoreIo::native(&self.dir);
-        let dir = blaze_core::FileName::new(plain_place::STORE_DIR).ok_or(CliError::Text { what: "invalid store directory" })?;
+        let dir = blaze_core::FileName::new(plain_place::STORE_DIR)
+            .ok_or(CliError::Text { what: "invalid store directory" })?;
         let mut cfg = plain_place::config(dir, settings, facts, alloc);
         cfg.liveness = liveness;
-        let lent = plain_place::open_par_at(driver, Some(&self.store_root), cfg, alloc, &blaze_cas::plain::Serial)?;
+        let lent = plain_place::open_par_at(
+            driver,
+            Some(&self.store_root),
+            cfg,
+            alloc,
+            &blaze_cas::plain::Serial,
+        )?;
         self.configure_store(&lent, settings);
         Ok(lent)
     }
@@ -962,7 +1067,13 @@ const fn default_local_durability(settings: &Settings) -> blaze_cas::plain::Comm
 /// The old forms' folders, each reported by name once (one line a folder), never read, migrated
 /// or deleted. Looked for once in the home's life and once in each checkout's: the look is
 /// recorded as a root, committed with this command's records after the answer.
-pub(crate) fn old_home(home: &Home, root: &std::path::Path, checkout: &str, lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, err: &mut dyn std::io::Write) -> Result<u32, CliError> {
+pub(crate) fn old_home(
+    home: &Home,
+    root: &std::path::Path,
+    checkout: &str,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    err: &mut dyn std::io::Write,
+) -> Result<u32, CliError> {
     let mut checkout_root = std::string::String::with_capacity(OLD_CHECKOUT_LOOKED.len() + 16);
     checkout_root.push_str(OLD_CHECKOUT_LOOKED);
     let look = ContentId::of("blaze-cli old packs look", checkout.as_bytes());
@@ -975,27 +1086,38 @@ pub(crate) fn old_home(home: &Home, root: &std::path::Path, checkout: &str, lent
     if !lent.has_root(OLD_HOME_LOOKED) {
         for folder in OLD_HOME {
             match std::fs::symlink_metadata(home.dir.join(folder)) {
-                Ok(_) => { items.push(std::format!("~/.blaze/{folder}")); found += 1; }
+                Ok(_) => {
+                    items.push(std::format!("~/.blaze/{folder}"));
+                    found += 1;
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(CliError::Store(StoreFailure::Look { folder, error })),
             }
         }
-        lent.root(OLD_HOME_LOOKED, &[]).map_err(|error| CliError::Store(StoreFailure::Place(PlaceError::Lent(error))))?;
+        lent.root(OLD_HOME_LOOKED, &[])
+            .map_err(|error| CliError::Store(StoreFailure::Place(PlaceError::Lent(error))))?;
     }
     if !lent.has_root(&checkout_root) {
         for old in OLD_CHECKOUT {
             match std::fs::symlink_metadata(root.join(old)) {
-                Ok(_) => { items.push(std::string::String::from(old)); found += 1; }
+                Ok(_) => {
+                    items.push(std::string::String::from(old));
+                    found += 1;
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(CliError::Store(StoreFailure::Look { folder: old, error })),
+                Err(error) => {
+                    return Err(CliError::Store(StoreFailure::Look { folder: old, error }));
+                }
             }
         }
-        lent.root(&checkout_root, &[]).map_err(|error| CliError::Store(StoreFailure::Place(PlaceError::Lent(error))))?;
+        lent.root(&checkout_root, &[])
+            .map_err(|error| CliError::Store(StoreFailure::Place(PlaceError::Lent(error))))?;
     }
     if !items.is_empty() {
         let noun = if items.len() == 1 { "folder" } else { "folders" };
         let headline = std::format!("{} old store {noun} unused by this blaze", items.len());
-        let rows: std::vec::Vec<(&str, &str)> = items.iter().map(|p| (p.as_str(), "unused")).collect();
+        let rows: std::vec::Vec<(&str, &str)> =
+            items.iter().map(|p| (p.as_str(), "unused")).collect();
         let rendered = blaze_report::ui::Theme::PLAIN.notice_group(
             "note",
             blaze_report::palette::Token::Warning,
@@ -1048,7 +1170,12 @@ impl Sharing for ToolchainCrates {
     }
 
     fn all_names_public(&self, parts: &[&[u8]]) -> bool {
-        let public = |name: Name| matches!(name.kind, Kind::CrateScope | Kind::Script | Kind::ImplBucket | Kind::Signature) && self.subjects.binary_search(&name.subject).is_ok();
+        let public = |name: Name| {
+            matches!(
+                name.kind,
+                Kind::CrateScope | Kind::Script | Kind::ImplBucket | Kind::Signature
+            ) && self.subjects.binary_search(&name.subject).is_ok()
+        };
         // One record whole, or a whole record's head and payload (engine_store.rs `put_all`);
         // anything else is not a drive record.
         let opened = match parts {
@@ -1058,8 +1185,16 @@ impl Sharing for ToolchainCrates {
         };
         match opened {
             // A cell read names its record as a whole read does, so both must be public.
-            Ok(Stored::Whole(view)) => public(view.name) && view.reads().all(|(name, _)| public(name)) && view.cells().all(|read| public(read.name)),
-            Ok(Stored::Shape(view)) => public(view.name) && view.names().all(public) && view.cells().all(|(name, _)| public(name)),
+            Ok(Stored::Whole(view)) => {
+                public(view.name)
+                    && view.reads().all(|(name, _)| public(name))
+                    && view.cells().all(|read| public(read.name))
+            }
+            Ok(Stored::Shape(view)) => {
+                public(view.name)
+                    && view.names().all(public)
+                    && view.cells().all(|(name, _)| public(name))
+            }
             // Not a drive record (a certificate, a root, a page): this machine's.
             Err(_) => false,
         }
@@ -1087,8 +1222,15 @@ impl<'m, 'r> CommandStore<'m, 'r, ToolchainCrates> {
     /// the bound blaze-cas's tiered merge keeps after a cleanup (`Lent::named_most`: 49 a
     /// namespace) segments named, one line says compaction is behind (a crashed command's
     /// commits, or a trusted writer's namespaces waiting for their slices).
-    #[expect(clippy::too_many_arguments, reason = "the store's edge: each argument one handle or fact of it")]
-    pub(crate) fn new(lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>, public_writer: bool, open_ns: u64) -> Result<CommandStore<'m, 'r>, CliError> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the store's edge: each argument one handle or fact of it"
+    )]
+    pub(crate) fn new(
+        lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+        public_writer: bool,
+        open_ns: u64,
+    ) -> Result<CommandStore<'m, 'r>, CliError> {
         let (_, named) = lent.mapped_of_named();
         let most = lent.named_most();
         if named > most {
@@ -1100,8 +1242,8 @@ impl<'m, 'r> CommandStore<'m, 'r, ToolchainCrates> {
         Ok(CommandStore {
             place: PlainPlace::new(lent, public_writer || TRUSTED_BUILDER),
             sharing: ToolchainCrates::new(),
-            toolchain: {  Vec::new() },
-            toolchain_records: {  Vec::new() },
+            toolchain: { Vec::new() },
+            toolchain_records: { Vec::new() },
             mapped_all: false,
             open_ns,
             _command: core::marker::PhantomData,
@@ -1128,7 +1270,10 @@ pub(crate) struct Opened {
 /// and every segment of an earlier command is checked once), the nonce from the granted `Rng`;
 /// the open maps nothing; the store lives in `heap`, the process's heap `main` was handed. Then
 /// the old forms are reported once ([`old_home`]).
-#[expect(clippy::too_many_arguments, reason = "the store's edge: each argument one handle or fact of it")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the store's edge: each argument one handle or fact of it"
+)]
 pub(crate) fn open_for_command(
     home_root: Option<HomeRoot<'_>>,
     max_store_bytes: Option<u64>,
@@ -1144,10 +1289,15 @@ pub(crate) fn open_for_command(
     let nonce = nonce().map_err(CliError::Fs)?;
     // A trusted builder's store may name the public namespace ([`TRUSTED_BUILDER`]); a
     // developer's only its own. Budget defaults to 32 GiB unless overridden via env.
-    let settings = Settings { max_store_bytes, trusted_writer: TRUSTED_BUILDER, ..Settings::default() };
+    let settings =
+        Settings { max_store_bytes, trusted_writer: TRUSTED_BUILDER, ..Settings::default() };
     // Publish a live-process session lease BEFORE opening the store so any concurrent background
     // GC sees our open timestamp and never unlinks segments or freshly written records mid-run.
-    let opened_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64;
+    let opened_ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .min(u128::from(u64::MAX)) as u64;
     home.acquire_session_lease(std::process::id(), nonce, opened_ns)?;
     let lent = home.open_store_par(&settings, Facts { boot, nonce }, std::alloc::Global)?;
     lent.set_pid(std::process::id());
@@ -1176,7 +1326,11 @@ pub(crate) fn boot_or_said(said: &mut dyn std::io::Write) -> Result<Option<u64>,
     match blaze_core::boot::system() {
         Ok(boot) => Ok(Some(boot_fact(&boot))),
         Err(why) => {
-            writeln!(said, "blaze: no boot fact ({why}): each segment an earlier command wrote is checked once").map_err(CliError::Out)?;
+            writeln!(
+                said,
+                "blaze: no boot fact ({why}): each segment an earlier command wrote is checked once"
+            )
+            .map_err(CliError::Out)?;
             Ok(None)
         }
     }
@@ -1198,10 +1352,7 @@ pub(crate) enum StoreTeardown {
 /// Only the final certificate renewals can be proven to require no publication.
 /// Keep the names until remote completion, checkpoints and all puts have finished.
 pub(crate) enum CertificateRenewals {
-    Check {
-        names: std::vec::Vec<String>,
-        toolchain: blaze_toolchain::ToolchainId,
-    },
+    Check { names: std::vec::Vec<String>, toolchain: blaze_toolchain::ToolchainId },
     PinnedJit { cert: ContentId },
 }
 
@@ -1238,7 +1389,9 @@ pub(crate) fn commit_answer(
         Some(CertificateRenewals::Check { names, toolchain }) => {
             let toolchain = roots::RootName::toolchain(toolchain);
             let answer = names.iter().map(|name| (name.as_str(), blaze_cas::plain::ROOT_LIFE_NS));
-            for (name, life) in answer.chain(core::iter::once((toolchain.as_str(), roots::TOOLCHAIN_LIFE_NS))) {
+            for (name, life) in
+                answer.chain(core::iter::once((toolchain.as_str(), roots::TOOLCHAIN_LIFE_NS)))
+            {
                 match lent.renew_root(name, life) {
                     Renewed::Extended(_) => publish = true,
                     // Fresh carries an EnsureFresh dependency on any later
@@ -1262,12 +1415,17 @@ pub(crate) fn commit_answer(
             slices: 0,
             carried: lent.carried(),
             leases: u32::try_from(lent.leases_len()).unwrap_or(u32::MAX),
-            put: roots::PutLine { before_answer: lent.put_tally(), after_answer: blaze_cas::plain::PutTally::default() },
+            put: roots::PutLine {
+                before_answer: lent.put_tally(),
+                after_answer: blaze_cas::plain::PutTally::default(),
+            },
         };
         return Ok(plain_place::AfterAnswer { cleanup, ..plain_place::AfterAnswer::default() });
     }
 
-    let slices = if matches!(disposition, AnswerDisposition::Close { inline_gc: true }) && lent.needs_housekeeping(lent.wall_ns()) {
+    let slices = if matches!(disposition, AnswerDisposition::Close { inline_gc: true })
+        && lent.needs_housekeeping(lent.wall_ns())
+    {
         AFTER_ANSWER_SLICES
     } else {
         0
@@ -1288,8 +1446,18 @@ pub(crate) fn commit_answer(
 /// [`roots::CleanupLine::before_commit`] there instead. After the commit, the sweep of stores of
 /// other forms under `home` (D160, clean.rs `sweep_other_forms`): one unused past forms.rs
 /// `EXPIRY_DAYS` is removed and said; this blaze's own folder never is.
-pub(crate) fn after_answer_printed(lent: CommandLent, home: &Home, stats: bool, err: &mut dyn std::io::Write) -> Result<roots::CleanupLine, CliError> {
-    after_answer_printed_with(lent, home, StoreExit { stats, teardown: StoreTeardown::Drop, renewals: None }, err)
+pub(crate) fn after_answer_printed(
+    lent: CommandLent,
+    home: &Home,
+    stats: bool,
+    err: &mut dyn std::io::Write,
+) -> Result<roots::CleanupLine, CliError> {
+    after_answer_printed_with(
+        lent,
+        home,
+        StoreExit { stats, teardown: StoreTeardown::Drop, renewals: None },
+        err,
+    )
 }
 
 /// [`after_answer_printed`] with an explicit [`StoreTeardown`] policy.
@@ -1302,7 +1470,8 @@ pub(crate) fn after_answer_printed_with(
     let answered = std::time::Instant::now();
     let bg_detached = home.bg_gc.is_detached();
     let forget_for_exit = !cfg!(test) && teardown == StoreTeardown::ForgetForExit;
-    let after = commit_answer(&lent, renewals, AnswerDisposition::Close { inline_gc: !bg_detached })?;
+    let after =
+        commit_answer(&lent, renewals, AnswerDisposition::Close { inline_gc: !bg_detached })?;
     let commit_ns = answered.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
     // Keep scheduled maintenance independent of publication. An earlier command
     // may have left urgent work, even when this command made no changes.
@@ -1332,12 +1501,16 @@ pub(crate) fn after_answer_printed_with(
     } else if !bg_detached {
         #[cfg(target_os = "macos")]
         let _sweep_qos = match plain_place::AFTER_ANSWER_QOS {
-            plain_place::AfterAnswerQos::Scoped => {
-                Some(crate::qos::Lowered::at_most(crate::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?)
-            }
+            plain_place::AfterAnswerQos::Scoped => Some(
+                crate::qos::Lowered::at_most(crate::qos::AFTER_ANSWER).map_err(PlaceError::Qos)?,
+            ),
             plain_place::AfterAnswerQos::AsCalled => None,
         };
-        let now_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos().min(u128::from(u64::MAX)) as u64;
+        let now_ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            .min(u128::from(u64::MAX)) as u64;
         crate::clean::sweep_other_forms(&home.dir, now_ns, err)?;
     }
     if stats {
@@ -1368,7 +1541,10 @@ mod nonce_tests {
     fn a_nonce_is_replayed_by_its_seed_and_differs_between_opens() {
         let mut seen = std::collections::HashSet::new();
         for _ in 0..64 {
-            assert!(seen.insert(super::nonce().expect("OS nonce")), "two independent opens received the same nonce");
+            assert!(
+                seen.insert(super::nonce().expect("OS nonce")),
+                "two independent opens received the same nonce"
+            );
         }
     }
 }
@@ -1380,7 +1556,12 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
         self.stage_drive_parts(key, parts, true)
     }
 
-    fn stage_drive_parts(&mut self, key: Key, parts: &[&[u8]], refresh: bool) -> Result<(), CliError> {
+    fn stage_drive_parts(
+        &mut self,
+        key: Key,
+        parts: &[&[u8]],
+        refresh: bool,
+    ) -> Result<(), CliError> {
         let public = self.place.is_public_writer() && self.sharing.all_names_public(parts);
         let par = CxPar::new();
         match self.place.stage_drive_parts(key, public, parts, &par, refresh) {
@@ -1472,7 +1653,11 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
     /// [`Store::public_crates`]) and those filed beside them, kept under the toolchain's root
     /// for every checkout on `toolchain` (store/roots.rs `keep_toolchain`), renewed by every
     /// command that answers with them.
-    pub(crate) fn keep_toolchain(&mut self, toolchain: blaze_toolchain::ToolchainId, records: &[Key]) -> Result<(), CliError> {
+    pub(crate) fn keep_toolchain(
+        &mut self,
+        toolchain: blaze_toolchain::ToolchainId,
+        records: &[Key],
+    ) -> Result<(), CliError> {
         let _unused = *self.place.lent().alloc();
         let mut made = { Vec::with_capacity(records.len() + self.toolchain_records.len()) };
         made.extend(records.iter().map(|key| blaze_cas::Key(key.0)));
@@ -1489,7 +1674,8 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
                 beside.push(index);
             }
         }
-        roots::keep_toolchain(self.place.lent(), toolchain, made.as_slice(), beside.as_slice()).map_err(|why| CliError::Store(StoreFailure::Root(why)))?;
+        roots::keep_toolchain(self.place.lent(), toolchain, made.as_slice(), beside.as_slice())
+            .map_err(|why| CliError::Store(StoreFailure::Root(why)))?;
         Ok(())
     }
 
@@ -1497,11 +1683,16 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
     /// `.pages`, the dependency heads') for blaze-cas `ROOT_LIFE_NS`, and the toolchain's
     /// root for its own life, naming what they named (plain_place.rs `renew`): the request
     /// read through them and wrote nothing, and a root a command reaches is renewed.
-    pub(crate) fn renew(&mut self, answer: &[&str], toolchain: blaze_toolchain::ToolchainId) -> Result<(), CliError> {
+    pub(crate) fn renew(
+        &mut self,
+        answer: &[&str],
+        toolchain: blaze_toolchain::ToolchainId,
+    ) -> Result<(), CliError> {
         for name in answer {
             self.place.renew(name, blaze_cas::plain::ROOT_LIFE_NS)?;
         }
-        self.place.renew(roots::RootName::toolchain(toolchain).as_str(), roots::TOOLCHAIN_LIFE_NS)?;
+        self.place
+            .renew(roots::RootName::toolchain(toolchain).as_str(), roots::TOOLCHAIN_LIFE_NS)?;
         Ok(())
     }
 
@@ -1517,7 +1708,8 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
         if lent.staged_segments_len() != 0 {
             lent.flush_payloads_par(&CxPar::new()).map_err(PlaceError::Lent)?;
         }
-        let admitted = lent.admit_extent(blaze_cas::plain::Namespace::LOCAL, spec, bytes)
+        let admitted = lent
+            .admit_extent(blaze_cas::plain::Namespace::LOCAL, spec, bytes)
             .map_err(|why| CliError::Store(StoreFailure::Extent { logical: spec.logical, why }))?;
         Ok(Key(admitted.key().0))
     }
@@ -1540,14 +1732,17 @@ impl<'m, 'r, S: Sharing> CommandStore<'m, 'r, S> {
     /// Whether `name` is a toolchain crate's record ([`Store::toolchain_crates`]): a
     /// `CrateScope`, `ImplBucket`, or closed `Signature` name of one of its subjects.
     pub(crate) fn is_toolchain(&self, name: Name) -> bool {
-        matches!(name.kind, Kind::CrateScope | Kind::ImplBucket | Kind::Signature) && self.toolchain.as_slice().binary_search(&name.subject).is_ok()
+        matches!(name.kind, Kind::CrateScope | Kind::ImplBucket | Kind::Signature)
+            && self.toolchain.as_slice().binary_search(&name.subject).is_ok()
     }
 }
 
 impl<'m, S: Sharing> Store<'m> for CommandStore<'m, '_, S> {
     fn commit_for_body_reads(&mut self) -> Result<SharedSnapshot, CliError> {
         self.commit_puts()?;
-        self.snapshot()?.ok_or_else(|| CliError::Text { what: "the committed body round has no store snapshot" })
+        self.snapshot()?.ok_or_else(|| CliError::Text {
+            what: "the committed body round has no store snapshot",
+        })
     }
 
     fn snapshot(&self) -> Result<Option<SharedSnapshot>, CliError> {
@@ -1573,7 +1768,12 @@ impl<'m, S: Sharing> Store<'m> for CommandStore<'m, '_, S> {
     fn keep_with_toolchain(&mut self, key: Key) -> Result<(), CliError> {
         // keep_toolchain sorts and deduplicates the batch once at publication.
         let had = self.toolchain_records.len();
-        ({ self.toolchain_records.try_reserve(1) }).map_err(|_| CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow { what: "the store's records of the toolchain alone", had }))?;
+        ({ self.toolchain_records.try_reserve(1) }).map_err(|_| {
+            CliError::EngineCheck(crate::engine_check::EngineCheckError::Grow {
+                what: "the store's records of the toolchain alone",
+                had,
+            })
+        })?;
         self.toolchain_records.push(key);
         Ok(())
     }
@@ -1653,7 +1853,13 @@ impl<'m, S: Sharing> Store<'m> for CommandStore<'m, '_, S> {
         self.stage_drive_parts(key, parts, false)
     }
 
-    fn put_record(&mut self, key: Key, tag: blaze_keyed::kind::Tag, owner: &[&[u8]], bytes: &[u8]) -> Result<blaze_keyed::store::Put, CliError> {
+    fn put_record(
+        &mut self,
+        key: Key,
+        tag: blaze_keyed::kind::Tag,
+        owner: &[&[u8]],
+        bytes: &[u8],
+    ) -> Result<blaze_keyed::store::Put, CliError> {
         let public = self.place.is_public_writer() && self.sharing.all_names_public(owner);
         let par = CxPar::new();
         match self.place.put_record_par(key, public, tag, bytes, &par) {
@@ -1694,7 +1900,6 @@ impl<'m, S: Sharing> Store<'m> for CommandStore<'m, '_, S> {
     }
 }
 
-
 /// The old home's report and the no-home refusal, on a native temporary home.
 #[cfg(test)]
 #[path = "store/old_home_tests.rs"]
@@ -1730,7 +1935,6 @@ mod native_store_tests {
             for (i, slot) in chunk.iter_mut().enumerate() {
                 *slot = (start + i) * 17 + 3;
             }
-
         };
         Serial.for_each_mut_chunks(&mut expected, 11, fill);
         many.for_each_mut_chunks(&mut got, 11, fill);
@@ -1740,8 +1944,16 @@ mod native_store_tests {
     #[test]
     fn snapshot_counts_expansion_demands_without_counting_regular_reads() {
         let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
-        let home = Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path")))).expect("home");
-        let lent = home.open_store_par(&Settings::default(), Facts { boot: Some(1), nonce: 91 }, std::alloc::Global).expect("store");
+        let home =
+            Home::of(Some(HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path"))))
+                .expect("home");
+        let lent = home
+            .open_store_par(
+                &Settings::default(),
+                Facts { boot: Some(1), nonce: 91 },
+                std::alloc::Global,
+            )
+            .expect("store");
         let key = Key(ContentId::of("snapshot demand key", b"v1"));
         let mut store = CommandStore::new(&lent, false, 0).expect("command store");
         store.put(key, b"payload").expect("put");

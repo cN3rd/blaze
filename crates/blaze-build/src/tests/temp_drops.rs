@@ -25,10 +25,18 @@ use alloc::vec::Vec;
 
 use blaze_typeck::{Arm, BinOp, Expr, ExprId, List, Pat, Stmt};
 
-use super::{BodyBuf, Global, TestWorld, g_drops, g_lit, match_world, scrut_value, variant_pat, Scrut};
+use super::{
+    BodyBuf, Global, Scrut, TestWorld, g_drops, g_lit, match_world, scrut_value, variant_pat,
+};
 
 /// `match <value> { <name>(<subs>) => <hit>, _ => <miss> }`.
-fn match_expr(b: &mut BodyBuf, value: ExprId, pat: blaze_typeck::PatId, hit: u128, miss: u128) -> ExprId {
+fn match_expr(
+    b: &mut BodyBuf,
+    value: ExprId,
+    pat: blaze_typeck::PatId,
+    hit: u128,
+    miss: u128,
+) -> ExprId {
     let w = b.pat(Pat::Wild);
     let (one, two) = (b.int(hit, None), b.int(miss, None));
     let Ok(start) = u32::try_from(b.arms.0.len()) else { panic!("fixture index") };
@@ -70,7 +78,10 @@ fn a_match_temporary_inside_an_expression_drops_at_the_statements_end() {
     let k = b.bind("k");
     let k_init = g_lit(&mut b, 9);
     let root = b.block(
-        &[Stmt::Let { pat: v, ty: None, init: Some(sum), else_: None }, Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None }],
+        &[
+            Stmt::Let { pat: v, ty: None, init: Some(sum), else_: None },
+            Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None },
+        ],
         None,
     );
     let seen = g_drops(&w, &b, root, [g, n, e]).unwrap_or_else(|e| panic!("{e}"));
@@ -94,11 +105,15 @@ fn let_else_drops(matched: bool) -> Vec<i32> {
     let z = b.bind("z");
     let z_init = g_lit(&mut b, 8);
     let ret = b.e(Expr::Return { value: None });
-    let els = b.block(&[Stmt::Let { pat: z, ty: None, init: Some(z_init), else_: None }], Some(ret));
+    let els =
+        b.block(&[Stmt::Let { pat: z, ty: None, init: Some(z_init), else_: None }], Some(ret));
     let k = b.bind("k");
     let k_init = g_lit(&mut b, 9);
     let root = b.block(
-        &[Stmt::Let { pat, ty: None, init: Some(value), else_: Some(els) }, Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None }],
+        &[
+            Stmt::Let { pat, ty: None, init: Some(value), else_: Some(els) },
+            Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None },
+        ],
         None,
     );
     g_drops(&w, &b, root, [g, n, e]).unwrap_or_else(|e| panic!("{e}"))

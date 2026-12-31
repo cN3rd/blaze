@@ -50,9 +50,15 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn len(&self) -> usize { self.rows.len() }
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() }
-    pub fn row(&self, i: usize) -> Option<&Row> { self.rows.get(i) }
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+    pub fn row(&self, i: usize) -> Option<&Row> {
+        self.rows.get(i)
+    }
     pub fn path(&self, i: usize) -> Option<&str> {
         let start = if i == 0 { 0 } else { usize::try_from(*self.path_ends.get(i - 1)?).ok()? };
         let end = usize::try_from(*self.path_ends.get(i)?).ok()?;
@@ -94,19 +100,27 @@ impl std::fmt::Display for RosterError {
 }
 impl std::error::Error for RosterError {}
 impl From<io::Error> for RosterError {
-    fn from(error: io::Error) -> Self { Self::Io(error) }
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
 }
 
 /// The executable's linker build id; reject oversized files before reading them.
 fn build_id_in(exe: &Path) -> io::Result<Option<Version>> {
     let file = fs::File::open(exe)?;
     if file.metadata()?.len() > MAX_EXE {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "executable exceeds roster size limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "executable exceeds roster size limit",
+        ));
     }
     let mut bytes = Vec::new();
     file.take(MAX_EXE + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_EXE {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "executable exceeds roster size limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "executable exceeds roster size limit",
+        ));
     }
     let Ok(obj) = object::File::parse(bytes.as_slice()) else { return Ok(None) };
     if let Ok(Some(id)) = obj.build_id() {
@@ -118,7 +132,14 @@ fn build_id_in(exe: &Path) -> io::Result<Option<Version>> {
 pub fn write_own(home: &Path, today: u32) -> Result<(), RosterError> {
     let exe = std::env::current_exe()?;
     let id = build_id_in(&exe)?.ok_or(RosterError::NoBuildId)?;
-    write_entry(home, exe.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "non-UTF-8 executable path"))?, &id, today)
+    write_entry(
+        home,
+        exe.to_str().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "non-UTF-8 executable path")
+        })?,
+        &id,
+        today,
+    )
 }
 
 fn write_entry(home: &Path, exe: &str, id: &Version, today: u32) -> Result<(), RosterError> {
@@ -128,7 +149,9 @@ fn write_entry(home: &Path, exe: &str, id: &Version, today: u32) -> Result<(), R
     let file = dir.join(std::str::from_utf8(&name).expect("ASCII hex"));
     if let Ok(bytes) = fs::read(&file)
         && let Ok(old) = decode(&bytes)
-        && old.path == exe && old.id == *id && old.day >= today
+        && old.path == exe
+        && old.id == *id
+        && old.day >= today
     {
         return Ok(());
     }
@@ -159,7 +182,9 @@ pub fn live(home: &Path, today: u32) -> Result<Live, RosterError> {
         let file = entry.file_name();
         let file = file.to_str().ok_or(RosterError::NotAnEntry)?;
         let name = parse_name(file).ok_or(RosterError::NotAnEntry)?;
-        if !entry.file_type()?.is_file() { return Err(RosterError::NotAnEntry); }
+        if !entry.file_type()?.is_file() {
+            return Err(RosterError::NotAnEntry);
+        }
         if entry.metadata()?.len() > ENTRY_MAX as u64 {
             return Err(RosterError::Form { entry: name, why: Form::Trailing });
         }
@@ -179,7 +204,11 @@ pub fn live(home: &Path, today: u32) -> Result<Live, RosterError> {
         out.path_bytes.try_reserve(row.path.len()).map_err(RosterError::OutOfMemory)?;
         out.path_bytes.extend_from_slice(row.path.as_bytes());
         let len = out.path_bytes.len();
-        out.path_ends.push(u32::try_from(len).map_err(|why| RosterError::Length { field: "combined paths", len, why })?);
+        out.path_ends.push(u32::try_from(len).map_err(|why| RosterError::Length {
+            field: "combined paths",
+            len,
+            why,
+        })?);
         out.rows.push(Row { name, build_id: row.id, day: row.day, state });
     }
     Ok(out)
@@ -188,7 +217,8 @@ pub fn live(home: &Path, today: u32) -> Result<Live, RosterError> {
 fn entry_name(exe: &str) -> [u8; 16] {
     let digest = blake3::hash(exe.as_bytes());
     let mut digits = [0u8; 16];
-    const_hex::encode_to_slice(&digest.as_bytes()[..8], &mut digits).expect("eight bytes take 16 hex digits");
+    const_hex::encode_to_slice(&digest.as_bytes()[..8], &mut digits)
+        .expect("eight bytes take 16 hex digits");
     digits
 }
 
@@ -197,14 +227,33 @@ fn parse_name(file: &str) -> Option<[u8; 16]> {
     bytes.iter().all(|&b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)).then_some(bytes)
 }
 
-struct Entry<'b> { path: &'b str, id: Version, day: u32 }
+struct Entry<'b> {
+    path: &'b str,
+    id: Version,
+    day: u32,
+}
 
-fn encode(exe: &str, id: &Version, day: u32, out: &mut [u8; ENTRY_MAX]) -> Result<usize, RosterError> {
+fn encode(
+    exe: &str,
+    id: &Version,
+    day: u32,
+    out: &mut [u8; ENTRY_MAX],
+) -> Result<usize, RosterError> {
     let path = exe.as_bytes();
-    if path.len() > PATH_MAX { return Err(RosterError::PathTooLong { len: path.len() }); }
+    if path.len() > PATH_MAX {
+        return Err(RosterError::PathTooLong { len: path.len() });
+    }
     let id = id.as_bytes();
-    let id_len = u8::try_from(id.len()).map_err(|why| RosterError::Length { field: "build id", len: id.len(), why })?;
-    let path_len = u16::try_from(path.len()).map_err(|why| RosterError::Length { field: "path", len: path.len(), why })?;
+    let id_len = u8::try_from(id.len()).map_err(|why| RosterError::Length {
+        field: "build id",
+        len: id.len(),
+        why,
+    })?;
+    let path_len = u16::try_from(path.len()).map_err(|why| RosterError::Length {
+        field: "path",
+        len: path.len(),
+        why,
+    })?;
     out[..4].copy_from_slice(MAGIC);
     out[4] = VERSION;
     out[5] = id_len;
@@ -219,18 +268,31 @@ fn encode(exe: &str, id: &Version, day: u32, out: &mut [u8; ENTRY_MAX]) -> Resul
 
 fn decode(bytes: &[u8]) -> Result<Entry<'_>, Form> {
     let head = bytes.get(..HEAD).ok_or(Form::Cut)?;
-    if &head[..4] != MAGIC { return Err(Form::Magic); }
-    if head[4] != VERSION { return Err(Form::Version(head[4])); }
+    if &head[..4] != MAGIC {
+        return Err(Form::Magic);
+    }
+    if head[4] != VERSION {
+        return Err(Form::Version(head[4]));
+    }
     let id_len = head[5];
-    if id_len == 0 || id_len > 32 { return Err(Form::IdLength(id_len)); }
+    if id_len == 0 || id_len > 32 {
+        return Err(Form::IdLength(id_len));
+    }
     let path_len = u16::from_le_bytes([head[6], head[7]]);
-    if path_len == 0 || usize::from(path_len) > PATH_MAX { return Err(Form::PathLength(path_len)); }
+    if path_len == 0 || usize::from(path_len) > PATH_MAX {
+        return Err(Form::PathLength(path_len));
+    }
     let id_end = HEAD + usize::from(id_len);
     let end = id_end + usize::from(path_len);
-    let id = Version::of(bytes.get(HEAD..id_end).ok_or(Form::Cut)?).ok_or(Form::IdLength(id_len))?;
+    let id =
+        Version::of(bytes.get(HEAD..id_end).ok_or(Form::Cut)?).ok_or(Form::IdLength(id_len))?;
     let path = std::str::from_utf8(bytes.get(id_end..end).ok_or(Form::Cut)?).map_err(Form::Utf8)?;
-    if !path.starts_with('/') { return Err(Form::NotAPath); }
-    if bytes.len() != end { return Err(Form::Trailing); }
+    if !path.starts_with('/') {
+        return Err(Form::NotAPath);
+    }
+    if bytes.len() != end {
+        return Err(Form::Trailing);
+    }
     Ok(Entry { path, id, day: u32::from_le_bytes([head[8], head[9], head[10], head[11]]) })
 }
 

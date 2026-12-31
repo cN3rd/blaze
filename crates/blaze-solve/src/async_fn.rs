@@ -94,7 +94,11 @@ impl Assoc {
         match self {
             Assoc::Output | Assoc::CallOnceFuture => args.len == 2,
             Assoc::CallRefFuture => {
-                args.len == 2 || (args.len == 3 && crate::term::is_region(tys.kind(tys.shallow_resolve(tys.list_get(args, 2)))))
+                args.len == 2
+                    || (args.len == 3
+                        && crate::term::is_region(
+                            tys.kind(tys.shallow_resolve(tys.list_get(args, 2))),
+                        ))
             }
         }
     }
@@ -106,14 +110,46 @@ pub fn goal_kind(l: Lang) -> Option<ClosureKind> {
         Lang::AsyncFn => Some(ClosureKind::Fn),
         Lang::AsyncFnMut => Some(ClosureKind::FnMut),
         Lang::AsyncFnOnce => Some(ClosureKind::FnOnce),
-        Lang::Sized | Lang::MetaSized | Lang::PointeeSized | Lang::Copy | Lang::Clone | Lang::Send
-        | Lang::Sync | Lang::Unpin | Lang::Fn | Lang::FnMut | Lang::FnOnce | Lang::FnOnceOutput
-        | Lang::FnPtrTrait | Lang::Tuple | Lang::Pointee | Lang::Metadata | Lang::DynMetadata
-        | Lang::DiscriminantKind | Lang::Discriminant | Lang::Destruct | Lang::Drop | Lang::Unsize
-        | Lang::CoerceUnsized | Lang::DispatchFromDyn | Lang::PhantomData | Lang::OwnedBox
-        | Lang::ManuallyDrop | Lang::Future | Lang::FutureOutput | Lang::AsyncFnOnceOutput
-        | Lang::CallOnceFuture | Lang::CallRefFuture | Lang::From | Lang::Enum | Lang::UnitEnum
-        | Lang::TryAsDyn | Lang::PartialEq | Lang::Eq | Lang::Hash | Lang::Debug => None,
+        Lang::Sized
+        | Lang::MetaSized
+        | Lang::PointeeSized
+        | Lang::Copy
+        | Lang::Clone
+        | Lang::Send
+        | Lang::Sync
+        | Lang::Unpin
+        | Lang::Fn
+        | Lang::FnMut
+        | Lang::FnOnce
+        | Lang::FnOnceOutput
+        | Lang::FnPtrTrait
+        | Lang::Tuple
+        | Lang::Pointee
+        | Lang::Metadata
+        | Lang::DynMetadata
+        | Lang::DiscriminantKind
+        | Lang::Discriminant
+        | Lang::Destruct
+        | Lang::Drop
+        | Lang::Unsize
+        | Lang::CoerceUnsized
+        | Lang::DispatchFromDyn
+        | Lang::PhantomData
+        | Lang::OwnedBox
+        | Lang::ManuallyDrop
+        | Lang::Future
+        | Lang::FutureOutput
+        | Lang::AsyncFnOnceOutput
+        | Lang::CallOnceFuture
+        | Lang::CallRefFuture
+        | Lang::From
+        | Lang::Enum
+        | Lang::UnitEnum
+        | Lang::TryAsDyn
+        | Lang::PartialEq
+        | Lang::Eq
+        | Lang::Hash
+        | Lang::Debug => None,
     }
 }
 
@@ -142,7 +178,10 @@ pub(crate) fn assemble_async_fn_trait<T: Tys, F: Facts>(
             let io = cx.mk_list(&[inputs, output])?;
             let c = cx.mk(TyKind::Tuple(io))?;
             let row = builtin::seeded(
-                builtin::cand(BuiltinSource::Misc, CandRule::Builtin(Rule::AsyncFnTrait(goal_kind))),
+                builtin::cand(
+                    BuiltinSource::Misc,
+                    CandRule::Builtin(Rule::AsyncFnTrait(goal_kind)),
+                ),
                 self_ty,
                 packed,
                 g.trait_,
@@ -157,7 +196,10 @@ pub(crate) fn assemble_async_fn_trait<T: Tys, F: Facts>(
 /// inputs (`match_assumption`), and the output is a `Future` (the nested goal the reference's
 /// `extract_tupled_inputs_and_output_from_async_callable` returns for a fn item, a fn pointer
 /// and a closure, added as `ImplWhereBound`).
-pub(crate) fn step_async_fn_trait<T: Tys, F: Facts>(cx: &mut Cx<'_, T, F>, cand: &Cand) -> Result<Step, Stop> {
+pub(crate) fn step_async_fn_trait<T: Tys, F: Facts>(
+    cx: &mut Cx<'_, T, F>,
+    cand: &Cand,
+) -> Result<Step, Stop> {
     let io = builtin::tuple_list(cx, cand.c)?;
     let args = builtin::tuple_list(cx, cand.b)?;
     if io.len != 2 || args.len != 2 {
@@ -212,7 +254,7 @@ pub(crate) fn normalize<T: Tys, F: Facts>(
                 let l = cx.mk_list(&[output])?;
                 cx.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, fo, l))?
             }
-        },
+        }
     };
     if !cx.eq(term, value)? {
         return Ok(Step::No);

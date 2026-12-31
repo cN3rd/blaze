@@ -200,15 +200,29 @@ struct Walked {
 }
 
 /// Walks `src`'s `run` (crate `krate`), naming the impls of `trait_name` by the types `types`.
-fn walk(krate: &'static str, src: &'static str, trait_name: Option<&'static str>, types: &[&'static str], values: &[&'static str]) -> Walked {
+fn walk(
+    krate: &'static str,
+    src: &'static str,
+    trait_name: Option<&'static str>,
+    types: &[&'static str],
+    values: &[&'static str],
+) -> Walked {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let dir = format!("/{krate}/");
     let root = format!("/{krate}/src/main.rs");
     let files = [(root.clone(), src.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: krate, dir: &dir, root: &root, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: krate,
+        dir: &dir,
+        root: &root,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -224,23 +238,59 @@ fn walk(krate: &'static str, src: &'static str, trait_name: Option<&'static str>
             .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
     let run = lib(Namespace::Values, "run");
-    let trait_key: Option<ItemKey> = trait_name.map(|t| front.keys.item(lib(Namespace::Types, t)).unwrap_or_else(|e| panic!("{t}'s key: {e:?}")));
-    let type_keys: Vec<(ItemKey, &'static str)> = types.iter().map(|&t| (front.keys.item(lib(Namespace::Types, t)).unwrap_or_else(|e| panic!("{t}'s key: {e:?}")), t)).collect();
-    let value_keys: Vec<ItemKey> = values.iter().map(|&v| front.keys.item(lib(Namespace::Values, v)).unwrap_or_else(|e| panic!("{v}'s key: {e:?}"))).collect();
+    let trait_key: Option<ItemKey> = trait_name.map(|t| {
+        front.keys.item(lib(Namespace::Types, t)).unwrap_or_else(|e| panic!("{t}'s key: {e:?}"))
+    });
+    let type_keys: Vec<(ItemKey, &'static str)> = types
+        .iter()
+        .map(|&t| {
+            (
+                front
+                    .keys
+                    .item(lib(Namespace::Types, t))
+                    .unwrap_or_else(|e| panic!("{t}'s key: {e:?}")),
+                t,
+            )
+        })
+        .collect();
+    let value_keys: Vec<ItemKey> = values
+        .iter()
+        .map(|&v| {
+            front
+                .keys
+                .item(lib(Namespace::Values, v))
+                .unwrap_or_else(|e| panic!("{v}'s key: {e:?}"))
+        })
+        .collect();
     let prepared = &Prepares::new();
     let mut buckets = None;
-    store.ensure(&names, &mut front.keys, Want::Fn(run)).unwrap_or_else(|e| panic!("run's head: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run).unwrap_or_else(|e| panic!("run lowers: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(run))
+        .unwrap_or_else(|e| panic!("run's head: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, run)
+        .unwrap_or_else(|e| panic!("run lowers: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("run's spelling");
     let scope = body.scope(&spell);
-    let mut checked = check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("run checks: {e:?}"));
-    let census = reach(&mut records, prepared, body.owner, First::CheckedBody(&body, &mut checked), &scope);
+    let mut checked =
+        check_body(&mut records, &body, &scope).unwrap_or_else(|e| panic!("run checks: {e:?}"));
+    let census =
+        reach(&mut records, prepared, body.owner, First::CheckedBody(&body, &mut checked), &scope);
     let type_name = |k: ItemKey| type_keys.iter().find(|(t, _)| *t == k).map(|(_, n)| *n);
     // A member of an impl of the trait: (its self type's name, its own name).
     let of_impl = |k: ItemKey| -> Option<(String, String)> {
-        let Some(Origin::Member { container, name, .. }) = records.keys.origin(k) else { return None };
+        let Some(Origin::Member { container, name, .. }) = records.keys.origin(k) else {
+            return None;
+        };
         let h = records.store.impls.get(container)?;
         if h.trait_ != trait_key || trait_key.is_none() {
             return None;
@@ -251,13 +301,20 @@ fn walk(krate: &'static str, src: &'static str, trait_name: Option<&'static str>
         });
         Some((shown.unwrap_or("other").to_string(), name.to_string()))
     };
-    let mut impl_fns: Vec<String> = census.fns.iter().filter_map(|(k, _)| of_impl(*k)).map(|(t, f)| format!("{t}::{f}")).collect();
+    let mut impl_fns: Vec<String> = census
+        .fns
+        .iter()
+        .filter_map(|(k, _)| of_impl(*k))
+        .map(|(t, f)| format!("{t}::{f}"))
+        .collect();
     impl_fns.sort();
     impl_fns.dedup();
     let mut pairs = Vec::new();
     let mut per_fn: Vec<(String, usize)> = Vec::new();
     for (f, shape) in census.instance_pairs.iter() {
-        let Some(Origin::Member { container, name, .. }) = records.keys.origin(*f) else { continue };
+        let Some(Origin::Member { container, name, .. }) = records.keys.origin(*f) else {
+            continue;
+        };
         if Some(*container) != trait_key {
             continue;
         }
@@ -268,10 +325,30 @@ fn walk(krate: &'static str, src: &'static str, trait_name: Option<&'static str>
         let shown = match shape {
             Shape::Param => Some("Param"),
             Shape::Adt(a) => type_name(*a),
-            Shape::Bool | Shape::Char | Shape::Int(_) | Shape::Uint(_) | Shape::Float(_) | Shape::Str | Shape::Never
-            | Shape::Tuple(_) | Shape::Record(..) | Shape::Union(_) | Shape::Ref(_) | Shape::OutRef | Shape::Ptr(_)
-            | Shape::Array | Shape::Slice | Shape::Pat | Shape::FnDef(_) | Shape::FnPtr(_) | Shape::Closure
-            | Shape::Opaque(_) | Shape::Foreign(_) | Shape::Dynamic(_) | Shape::AnyInt | Shape::AnyFloat => None,
+            Shape::Bool
+            | Shape::Char
+            | Shape::Int(_)
+            | Shape::Uint(_)
+            | Shape::Float(_)
+            | Shape::Str
+            | Shape::Never
+            | Shape::Tuple(_)
+            | Shape::Record(..)
+            | Shape::Union(_)
+            | Shape::Ref(_)
+            | Shape::OutRef
+            | Shape::Ptr(_)
+            | Shape::Array
+            | Shape::Slice
+            | Shape::Pat
+            | Shape::FnDef(_)
+            | Shape::FnPtr(_)
+            | Shape::Closure
+            | Shape::Opaque(_)
+            | Shape::Foreign(_)
+            | Shape::Dynamic(_)
+            | Shape::AnyInt
+            | Shape::AnyFloat => None,
         };
         if let Some(s) = shown {
             pairs.push(format!("{name}@{s}"));
@@ -303,8 +380,15 @@ fn instance_pairs_are_the_met_pairs() {
     eprintln!("pairs asked per fn of Three: {:?}", w.per_fn);
     assert_eq!(line, "instances: reached A::one B::one; pairs one@A one@B one@Param");
     let one = w.per_fn.iter().find(|(n, _)| n == "one").map_or(0, |(_, c)| *c);
-    assert!(one <= MOST_PAIRS_OF_ONE, "`one` was asked at {one} shapes: the product of trait fns and shapes is back");
-    assert!(w.per_fn.iter().all(|(n, _)| n == "one"), "a fn of Three no instance calls was asked: {:?}", w.per_fn);
+    assert!(
+        one <= MOST_PAIRS_OF_ONE,
+        "`one` was asked at {one} shapes: the product of trait fns and shapes is back"
+    );
+    assert!(
+        w.per_fn.iter().all(|(n, _)| n == "one"),
+        "a fn of Three no instance calls was asked: {:?}",
+        w.per_fn
+    );
 }
 
 #[test]

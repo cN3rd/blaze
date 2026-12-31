@@ -17,10 +17,10 @@
 //! opaque/return regions), and universal/opaque placeholder origins (`flow.placeholder[o]`) are
 //! unconditionally preserved across every CFG edge even when no local mentions them.
 
+use core::{cmp::Ordering, mem, num::NonZeroUsize};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::vec::Vec;
-use core::{cmp::Ordering, mem, num::NonZeroUsize};
 
 use super::components::Components;
 use super::filter::{Candidates, candidates};
@@ -44,10 +44,14 @@ pub(super) struct Meter {
 }
 
 impl Meter {
-    pub(super) fn new(limit: u64) -> Self { Self { limit, left: limit } }
+    pub(super) fn new(limit: u64) -> Self {
+        Self { limit, left: limit }
+    }
 
     #[cfg(test)]
-    pub(super) fn used(&self) -> u64 { self.limit - self.left }
+    pub(super) fn used(&self) -> u64 {
+        self.limit - self.left
+    }
 
     #[inline]
     pub(super) fn charge(&mut self, count: usize) -> Result<(), Exhausted> {
@@ -318,10 +322,12 @@ impl LocalizedSubsets {
         let mut known = Components::new();
         if check_placeholders && plant != Plant::KnownIgnored && !flow.known.is_empty() {
             known.build(&flow.known, meter)?;
-            let targets = Vec::from_iter(flow.placeholder
+            let targets = Vec::from_iter(
+                flow.placeholder
                     .iter()
                     .enumerate()
-                    .filter_map(|(i, &p)| p.then_some(Origin(crate::low32(i)))));
+                    .filter_map(|(i, &p)| p.then_some(Origin(crate::low32(i)))),
+            );
             known.index_targets(&targets, meter)?;
         }
 
@@ -329,11 +335,8 @@ impl LocalizedSubsets {
         let mut placeholders = Vec::new();
         let mut first_unproven = BTreeMap::new();
         let mut edge_pool = Vec::new();
-        let mut point_edges = if has_kept_loans {
-            vec![SliceRange::default(); points]
-        } else {
-            Vec::new()
-        };
+        let mut point_edges =
+            if has_kept_loans { vec![SliceRange::default(); points] } else { Vec::new() };
         let mut source = Vec::new();
         let mut sent = Vec::new();
         let mut merge = Vec::new();
@@ -378,9 +381,17 @@ impl LocalizedSubsets {
                         }
                     } else if !source.is_empty() {
                         deliver_edges(
-                            p, q, &source, source_range,
-                            &mut inputs, &mut merge, &in_degree, &has_seed,
-                            &mut closed_input, cfg, meter,
+                            p,
+                            q,
+                            &source,
+                            source_range,
+                            &mut inputs,
+                            &mut merge,
+                            &in_degree,
+                            &has_seed,
+                            &mut closed_input,
+                            cfg,
+                            meter,
                         )?;
                     }
                 } else {
@@ -395,9 +406,9 @@ impl LocalizedSubsets {
                         };
                         let qp = Point(crate::low32(q));
                         meter.charge(source.len())?;
-                        let all_edges_live = source
-                            .iter()
-                            .all(|&(a, b)| facts.is_live(flow, qp, a) && facts.is_live(flow, qp, b));
+                        let all_edges_live = source.iter().all(|&(a, b)| {
+                            facts.is_live(flow, qp, a) && facts.is_live(flow, qp, b)
+                        });
                         if all_edges_live {
                             if succs_len == 1 && !revisit && inputs.slot[q].is_none() {
                                 mem::swap(&mut inputs.rows[slot], &mut source);
@@ -410,9 +421,17 @@ impl LocalizedSubsets {
                                 break;
                             }
                             deliver_edges(
-                                p, q, &source, source_range,
-                                &mut inputs, &mut merge, &in_degree, &has_seed,
-                                &mut closed_input, cfg, meter,
+                                p,
+                                q,
+                                &source,
+                                source_range,
+                                &mut inputs,
+                                &mut merge,
+                                &in_degree,
+                                &has_seed,
+                                &mut closed_input,
+                                cfg,
+                                meter,
                             )?;
                             continue;
                         }
@@ -429,9 +448,17 @@ impl LocalizedSubsets {
                         sent.sort_unstable();
                         sent.dedup();
                         deliver_edges(
-                            p, q, &sent, None,
-                            &mut inputs, &mut merge, &in_degree, &has_seed,
-                            &mut closed_input, cfg, meter,
+                            p,
+                            q,
+                            &sent,
+                            None,
+                            &mut inputs,
+                            &mut merge,
+                            &in_degree,
+                            &has_seed,
+                            &mut closed_input,
+                            cfg,
+                            meter,
                         )?;
                     }
                     if moved {
@@ -462,7 +489,8 @@ impl LocalizedSubsets {
                     }
                 }
                 if has_kept_loans && graph.len() > 0 {
-                    let r = Self::record_condensed_graph(&graph, &mut canon, &mut edge_pool, meter)?;
+                    let r =
+                        Self::record_condensed_graph(&graph, &mut canon, &mut edge_pool, meter)?;
                     point_edges[p] = r;
                     source_range = Some(r);
                 }
@@ -486,9 +514,17 @@ impl LocalizedSubsets {
                     sent.sort_unstable();
                     sent.dedup();
                     deliver_edges(
-                        p, q, &sent, None,
-                        &mut inputs, &mut merge, &in_degree, &has_seed,
-                        &mut closed_input, cfg, meter,
+                        p,
+                        q,
+                        &sent,
+                        None,
+                        &mut inputs,
+                        &mut merge,
+                        &in_degree,
+                        &has_seed,
+                        &mut closed_input,
+                        cfg,
+                        meter,
                     )?;
                 }
             }
@@ -524,11 +560,19 @@ fn hash_state(key: u64) -> usize {
     x ^= x >> 27;
     let [a, b, c, d, e, f, g, h] = x.to_le_bytes();
     #[cfg(target_pointer_width = "64")]
-    { usize::from_le_bytes([a, b, c, d, e, f, g, h]) }
+    {
+        usize::from_le_bytes([a, b, c, d, e, f, g, h])
+    }
     #[cfg(target_pointer_width = "32")]
-    { let _ = (e, f, g, h); usize::from_le_bytes([a, b, c, d]) }
+    {
+        let _ = (e, f, g, h);
+        usize::from_le_bytes([a, b, c, d])
+    }
     #[cfg(target_pointer_width = "16")]
-    { let _ = (c, d, e, f, g, h); usize::from_le_bytes([a, b]) }
+    {
+        let _ = (c, d, e, f, g, h);
+        usize::from_le_bytes([a, b])
+    }
 }
 
 /// Sparse open-addressed visited set of `(Origin, Point)` states for Polonius Alpha lazy
@@ -543,12 +587,7 @@ struct VisitedStates {
 
 impl VisitedStates {
     fn new() -> Self {
-        Self {
-            slots: Vec::new(),
-            touched: Vec::new(),
-            len: 0,
-            mask: 0,
-        }
+        Self { slots: Vec::new(), touched: Vec::new(), len: 0, mask: 0 }
     }
 
     fn clear(&mut self) {
@@ -765,13 +804,8 @@ fn lazy_traverse_loans(
                 meter.charge(succs.len())?;
                 for &q in succs {
                     let qp = Point(crate::low32(q));
-                    if is_origin_live_at(
-                        flow,
-                        facts,
-                        qp,
-                        o,
-                        &mut stats.opaque_guard_preservations,
-                    ) {
+                    if is_origin_live_at(flow, facts, qp, o, &mut stats.opaque_guard_preservations)
+                    {
                         stats.cfg_edges_traversed = stats.cfg_edges_traversed.saturating_add(1);
                         if visited.insert(qp, o, meter)? {
                             stack.push((qp, o));
@@ -826,27 +860,12 @@ fn run(
 
     let has_kept_loans = keep.loans.iter().any(|&k| k);
     let mut cfg = Points::new(flow, facts, meter)?;
-    let localized = LocalizedSubsets::build(
-        flow,
-        facts,
-        &keep,
-        &mut cfg,
-        has_kept_loans,
-        plant,
-        meter,
-    )?;
+    let localized =
+        LocalizedSubsets::build(flow, facts, &keep, &mut cfg, has_kept_loans, plant, meter)?;
 
     if has_kept_loans {
-        let (invalid, returned) = lazy_traverse_loans(
-            flow,
-            facts,
-            &keep,
-            &cfg,
-            &localized,
-            plant,
-            meter,
-            &mut stats,
-        )?;
+        let (invalid, returned) =
+            lazy_traverse_loans(flow, facts, &keep, &cfg, &localized, plant, meter, &mut stats)?;
         meter.charge(invalid.len())?;
         for &(at, loan) in invalid.iter() {
             out.push(BorrowFinding::Invalidated {

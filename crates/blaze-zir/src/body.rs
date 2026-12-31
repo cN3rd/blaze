@@ -19,27 +19,25 @@ pub mod super_let;
 mod type_text;
 pub mod view;
 
-use alloc::vec::Vec;
-pub use blaze_surface::{Edition, Range};
-pub(crate) use crate::parser_edition;
-pub use self::view::{
-    BodyRange, Columns, FnResultError, Head, IsPatternExpr, TextAt, ZirBody, ZirBodyView, head,
+pub use self::expand::{
+    BodyCall, BodyOut, CallInput, CfgNotKnown, EXPANSION_BUDGET, EXPANSION_DEPTH, Expand,
+    Expansion, Expansions, InputMarks, LocalForm, LocalMacro,
 };
-pub use parser::{UnsafeHazard, UnsafeHazardSet};
 pub use self::form::{
-    CallableCapture, RowIdx as GenericParamIdx, RowIdx as ParamIdx, TypeParamVariance, UnsafeHazards,
+    Arm, Attr, AttrMeta, BadRow, BinOp, BindAnn, BlockKind, Bound, BoundMods, CallArgLabel,
+    CfgRead, Closure, ConstIdx, CoroutineKind, CoroutineSource, Diag, DiagKind, EffectEntry,
+    EffectEntryKind, EffectRowRef, Expr, ExprId, Field, FieldInit, FieldPat, FloatTy, FmtArg,
+    FmtPiece, FnMode, FormatArgs, GenericArg, GenericParam, InferredVariantPat, IntSuffix, IntTy,
+    LangItem, List, Lit, LocalItem, LoopCost, LoopSource, MachineItem, MachineState,
+    MachineTransition, MacroCall, MacroPlace, MatchSource, MethodCall, Mutbl, NONE, Name, NameIdx,
+    Node, Param, ParamFlags, Pat, PatId, PathIdx, PathRef, RefinementPred, RowIdx, Scope, ScopeId,
+    SegKind, Segment, SelfKind, Shape, Stmt, StmtId, StructBase, TyPat, TypeId, TypeRef, UintTy,
+    UnOp, Unhandled, UnionLiteral, Variant, ViewClause, ViewField, ViewFieldKind, Vis, WherePred,
+    Why,
 };
-pub use self::expand::{BodyCall, BodyOut, CallInput, CfgNotKnown, EXPANSION_BUDGET, EXPANSION_DEPTH, Expand, Expansion, Expansions, InputMarks, LocalForm, LocalMacro};
 pub use self::form::{
-    Arm, Attr, AttrMeta, BadRow, BinOp, BindAnn, BlockKind, Bound, BoundMods, CallArgLabel, CfgRead,
-    Closure, ConstIdx, CoroutineKind, CoroutineSource, Diag, DiagKind, EffectEntry, EffectEntryKind,
-    EffectRowRef, Expr, ExprId, Field, FieldInit, FieldPat, FloatTy, FmtArg, FmtPiece, FnMode,
-    FormatArgs, GenericArg, GenericParam, InferredVariantPat, IntSuffix, IntTy, LangItem, List, Lit,
-    LocalItem, LoopCost, LoopSource, MachineItem, MachineState, MachineTransition, MacroCall,
-    MacroPlace, MatchSource, MethodCall, Mutbl, NONE, Name, NameIdx, Node, Param, ParamFlags, Pat,
-    PatId, PathIdx, PathRef, RefinementPred, RowIdx, Scope, ScopeId, SegKind, Segment, SelfKind,
-    Shape, Stmt, StmtId, StructBase, TyPat, TypeId, TypeRef, UintTy, UnOp, Unhandled, UnionLiteral, Variant,
-    ViewClause, ViewField, ViewFieldKind, Vis, WherePred, Why,
+    CallableCapture, RowIdx as GenericParamIdx, RowIdx as ParamIdx, TypeParamVariance,
+    UnsafeHazards,
 };
 pub use self::machine::Mode;
 pub use self::type_text::{
@@ -47,6 +45,13 @@ pub use self::type_text::{
     lower_type_text_expanding_marked_with_extensions, lower_type_text_expanding_with_extensions,
     lower_type_text_with_extensions,
 };
+pub use self::view::{
+    BodyRange, Columns, FnResultError, Head, IsPatternExpr, TextAt, ZirBody, ZirBodyView, head,
+};
+pub(crate) use crate::parser_edition;
+use alloc::vec::Vec;
+pub use blaze_surface::{Edition, Range};
+pub use parser::{UnsafeHazard, UnsafeHazardSet};
 
 /// Syntactic context in which a single item's text is parsed.
 ///
@@ -140,7 +145,13 @@ pub trait ValueNames {
     /// `Some(ValueName::Need)` when the world cannot say yet. Asked before the block's item
     /// and the module ([`block_uses`], where the order's rule is quoted). The default is a
     /// world with no modules to import from (a fixture's): no `use` binds anything.
-    fn value_name_by_uses(&mut self, view: &ZirBodyView<'_>, name: &str, uses: &[block_uses::BlockUse<'_>], locals: &[&str]) -> Option<ValueName> {
+    fn value_name_by_uses(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        name: &str,
+        uses: &[block_uses::BlockUse<'_>],
+        locals: &[&str],
+    ) -> Option<ValueName> {
         let _ = (view, name, uses, locals);
         None
     }
@@ -158,7 +169,10 @@ impl ValueNames for NoModule {
 
 /// Whether every answer `view`'s lowering read of `names` still holds: when one does not (a
 /// name it bound is now a constant), the body is lowered again.
-pub fn value_reads_hold(view: &ZirBodyView<'_>, names: &mut dyn ValueNames) -> Result<bool, TextAt> {
+pub fn value_reads_hold(
+    view: &ZirBodyView<'_>,
+    names: &mut dyn ValueNames,
+) -> Result<bool, TextAt> {
     // A read through a block's `use` is asked again with the block's `use`s, which takes an
     // allocator: [`block_uses::reads_hold`] asks both kinds.
     if view.value_reads.iter().any(|n| n.flags & block_uses::BY_USES != 0) {
@@ -210,8 +224,14 @@ fn verification(text: &str, cfg: &dyn Cfg) -> parser::VerificationEnabled {
 /// The outcome of a `cfg!` predicate (an expander host's `ExpandCx::cfg`) under `cfg`, the
 /// cfg set the body is lowered under: the one home of that answer for every host. An atom
 /// not known yet, or tokens that are no predicate, are refused by name, never guessed.
-pub fn cfg_outcome(predicate: &blaze_expand::TokenStream, cfg: &mut dyn Cfg) -> Result<bool, blaze_expand::HostError> {
-    let refused = blaze_expand::HostError { ask: blaze_expand::HostAsk::Cfg, why: blaze_expand::HostWhy::Refused };
+pub fn cfg_outcome(
+    predicate: &blaze_expand::TokenStream,
+    cfg: &mut dyn Cfg,
+) -> Result<bool, blaze_expand::HostError> {
+    let refused = blaze_expand::HostError {
+        ask: blaze_expand::HostAsk::Cfg,
+        why: blaze_expand::HostWhy::Refused,
+    };
     let cfg_version = cfg.cfg_version_enabled();
     let mut atom = |name: &str, value: Option<&str>| match cfg.atom(name, value) {
         CfgAnswer::Yes => Ok(true),
@@ -219,10 +239,13 @@ pub fn cfg_outcome(predicate: &blaze_expand::TokenStream, cfg: &mut dyn Cfg) -> 
         CfgAnswer::Need => Err(refused),
     };
     use blaze_expand::CfgPredicateError;
-    blaze_expand::cfg_predicate_with_version(predicate, cfg_version, &mut atom).map_err(|error| match error {
-        CfgPredicateError::Atom(cause) => cause,
-        CfgPredicateError::Malformed { .. } | CfgPredicateError::NotTakesOne { .. }
-        | CfgPredicateError::UnstableCfgVersion { .. } => refused,
+    blaze_expand::cfg_predicate_with_version(predicate, cfg_version, &mut atom).map_err(|error| {
+        match error {
+            CfgPredicateError::Atom(cause) => cause,
+            CfgPredicateError::Malformed { .. }
+            | CfgPredicateError::NotTakesOne { .. }
+            | CfgPredicateError::UnstableCfgVersion { .. } => refused,
+        }
     })
 }
 
@@ -271,7 +294,11 @@ pub fn lower_signature_in_context<'t>(
     cfg: &mut dyn Cfg,
 ) -> Result<ZirBody<'t>, Need> {
     lower_signature_in_context_with_extensions(
-        text, edition, context, parser::Extensions::NONE, cfg,
+        text,
+        edition,
+        context,
+        parser::Extensions::NONE,
+        cfg,
     )
 }
 
@@ -279,7 +306,8 @@ pub fn lower_signature_in_context<'t>(
 /// `EOF` words: [`parser::LexedStr::to_input`]'s) and each word's range in its text, in one
 /// pass ([`parser::LexedStr::each_input_token`]).
 pub(super) fn input_columns(
-    lexed: &parser::LexedStr<'_>, pe: parser::Edition,
+    lexed: &parser::LexedStr<'_>,
+    pe: parser::Edition,
 ) -> (Vec<u32>, Vec<Range>) {
     // Trivia has no input row. Grow beyond the initial reservation only for
     // tokens the lexer actually sends to the parser.
@@ -312,7 +340,13 @@ pub fn lower_signature_with_extensions<'t>(
     extensions: parser::Extensions,
     cfg: &mut dyn Cfg,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_signature_in_context_with_extensions(text, edition, ItemContext::TopLevel, extensions, cfg)
+    lower_signature_in_context_with_extensions(
+        text,
+        edition,
+        ItemContext::TopLevel,
+        extensions,
+        cfg,
+    )
 }
 
 /// [`lower_signature_with_extensions`] in an explicit [`ItemContext`].
@@ -325,15 +359,21 @@ pub fn lower_signature_in_context_with_extensions<'t>(
 ) -> Result<ZirBody<'t>, Need> {
     let end = item_end(text)?;
     // A copied macro item spells `$crate` as one word regardless of its syntax gates.
-    let spelled = {  spelled_words(text, edition) };
+    let spelled = { spelled_words(text, edition) };
     if let Some(w) = spelled {
         return lower_signature_from_words(text, w.item_words(), edition, context, extensions, cfg);
     }
     let pe = parser_edition(edition);
     let lexed = parser::LexedStr::new_outline(pe, text);
-    let (words, ranges) = {  input_columns(&lexed, pe) };
+    let (words, ranges) = { input_columns(&lexed, pe) };
     let mut m = machine::Machine::with_verification(
-        text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None,
+        text,
+        Mode::Signature,
+        edition,
+        extensions,
+        verification(text, cfg),
+        cfg,
+        None,
     );
     let mut adapted = alloc::vec::Vec::<u32>::new();
     let tokens = crate::syntax::item_tokens(&words, true, extensions, &mut adapted);
@@ -390,8 +430,11 @@ fn spelled_words(text: &str, edition: Edition) -> Option<SpelledWords> {
     }
     let lexed = blaze_expand::lex(text, edition).ok()?;
     let mut places = blaze_expand::origin_column::input_places(
-        text, blaze_expand::origin_column::InputShape::Whole, edition,
-    ).ok()?;
+        text,
+        blaze_expand::origin_column::InputShape::Whole,
+        edition,
+    )
+    .ok()?;
     let tokens = lexed.tokens();
     if places.len() != tokens.len() {
         return None;
@@ -404,7 +447,9 @@ fn spelled_words(text: &str, edition: Edition) -> Option<SpelledWords> {
     while let Some(&t) = tokens.get(i) {
         let place = *places.get(i)?;
         let following = i.checked_add(1)?;
-        if let (blaze_expand::TokenKind::Punct { char: '$', .. }, Some(next)) = (t.kind, tokens.get(following)) {
+        if let (blaze_expand::TokenKind::Punct { char: '$', .. }, Some(next)) =
+            (t.kind, tokens.get(following))
+        {
             if let blaze_expand::TokenKind::Ident { raw: blaze_expand::Raw::No, .. } = next.kind {
                 let after = *places.get(following)?;
                 if lexed.text_of(next) == "crate" && place.1 == after.0 {
@@ -474,7 +519,15 @@ pub fn lower_body_expanding_in_context<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_expanding_in_context_with_extensions(text, edition, context, parser::Extensions::NONE, cfg, values, expand)
+    lower_body_expanding_in_context_with_extensions(
+        text,
+        edition,
+        context,
+        parser::Extensions::NONE,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// [`lower_body_expanding`] of an item a macro wrote, its text `marks.text()`: each of its own
@@ -488,7 +541,14 @@ pub fn lower_body_expanding_marked<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_expanding_marked_in_context(marks, edition, ItemContext::TopLevel, cfg, values, expand)
+    lower_body_expanding_marked_in_context(
+        marks,
+        edition,
+        ItemContext::TopLevel,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// [`lower_body_expanding_marked`] in an explicit [`ItemContext`].
@@ -500,7 +560,15 @@ pub fn lower_body_expanding_marked_in_context<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_expanding_marked_in_context_with_extensions(marks, edition, context, parser::Extensions::NONE, cfg, values, expand)
+    lower_body_expanding_marked_in_context_with_extensions(
+        marks,
+        edition,
+        context,
+        parser::Extensions::NONE,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// As [`lower_body_expanding`], with explicit Blaze syntax [`parser::Extensions`] enabled.
@@ -512,7 +580,15 @@ pub fn lower_body_expanding_with_extensions<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_expanding_in_context_with_extensions(text, edition, ItemContext::TopLevel, extensions, cfg, values, expand)
+    lower_body_expanding_in_context_with_extensions(
+        text,
+        edition,
+        ItemContext::TopLevel,
+        extensions,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// [`lower_body_expanding_with_extensions`] in an explicit [`ItemContext`].
@@ -537,7 +613,15 @@ pub fn lower_body_expanding_marked_with_extensions<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_expanding_marked_in_context_with_extensions(marks, edition, ItemContext::TopLevel, extensions, cfg, values, expand)
+    lower_body_expanding_marked_in_context_with_extensions(
+        marks,
+        edition,
+        ItemContext::TopLevel,
+        extensions,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// [`lower_body_expanding_marked_with_extensions`] in an explicit [`ItemContext`].
@@ -550,7 +634,16 @@ pub fn lower_body_expanding_marked_in_context_with_extensions<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_text(marks.text(), Some(marks), edition, context, extensions, cfg, values, Some(expand))
+    lower_body_text(
+        marks.text(),
+        Some(marks),
+        edition,
+        context,
+        extensions,
+        cfg,
+        values,
+        Some(expand),
+    )
 }
 
 fn lower_body_text<'t>(
@@ -567,7 +660,15 @@ fn lower_body_text<'t>(
     let spelled = { spelled_words(text, edition) };
     if let Some(w) = spelled {
         return lower_body_from_words(
-            text, w.item_words(), marks, edition, context, extensions, cfg, values, expand,
+            text,
+            w.item_words(),
+            marks,
+            edition,
+            context,
+            extensions,
+            cfg,
+            values,
+            expand,
         );
     }
     let pe = parser_edition(edition);
@@ -575,8 +676,15 @@ fn lower_body_text<'t>(
     if text.contains("type") {
         let (words, ranges) = { input_columns(&lexed, pe) };
         return lower_body_from_words(
-            text, ItemWords { words: &words, ranges: &ranges }, marks, edition, context,
-            extensions, cfg, values, expand,
+            text,
+            ItemWords { words: &words, ranges: &ranges },
+            marks,
+            edition,
+            context,
+            extensions,
+            cfg,
+            values,
+            expand,
         );
     }
     let input = lexed.to_input(pe);
@@ -627,14 +735,16 @@ pub(crate) fn valid_word(word: u32) -> bool {
     // Passing a composite directly can make bump(kind) fail its eat(kind)
     // assertion even when current() returned that kind.
     let kind = parser::word_kind(word);
-    kind > parser::SyntaxKind::EOF && kind <= parser::SyntaxKind::WHITESPACE
+    kind > parser::SyntaxKind::EOF
+        && kind <= parser::SyntaxKind::WHITESPACE
         && !kind.is_trivia()
         && (!kind.is_punct() || kind.fixed_text().is_some_and(|s| s.len() == 1))
 }
 
 impl ItemWords<'_> {
     fn valid_for(self, text: &str) -> bool {
-        let Some(words) = self.words.strip_suffix(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD]) else {
+        let Some(words) = self.words.strip_suffix(&[parser::Tokens::EOF_WORD; parser::Tokens::PAD])
+        else {
             return false;
         };
         if words.len() != self.ranges.len() {
@@ -644,8 +754,10 @@ impl ItemWords<'_> {
         // words can share a span, but neither endpoint may move backwards.
         let mut previous = Range::new(0, 0);
         for (&word, &range) in words.iter().zip(self.ranges) {
-            if range.start < previous.start || range.end < previous.end
-                || range.get(text).is_none() || !valid_word(word)
+            if range.start < previous.start
+                || range.end < previous.end
+                || range.get(text).is_none()
+                || !valid_word(word)
             {
                 return false;
             }
@@ -689,7 +801,13 @@ fn lower_signature_from_words<'t>(
         return Err(refused_input());
     }
     let mut m = machine::Machine::with_verification(
-        text, Mode::Signature, edition, extensions, verification(text, cfg), cfg, None,
+        text,
+        Mode::Signature,
+        edition,
+        extensions,
+        verification(text, cfg),
+        cfg,
+        None,
     );
     let mut adapted = alloc::vec::Vec::<u32>::new();
     let tokens = crate::syntax::item_tokens(words.words, false, extensions, &mut adapted);
@@ -707,7 +825,15 @@ pub fn lower_body_words_expanding<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_body_words_expanding_in_context(text, words, edition, ItemContext::TopLevel, cfg, values, expand)
+    lower_body_words_expanding_in_context(
+        text,
+        words,
+        edition,
+        ItemContext::TopLevel,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// [`lower_body_words_expanding`] in an explicit [`ItemContext`].
@@ -721,7 +847,15 @@ pub fn lower_body_words_expanding_in_context<'t>(
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
     lower_body_from_words(
-        text, words, None, edition, context, parser::Extensions::NONE, cfg, values, Some(expand),
+        text,
+        words,
+        None,
+        edition,
+        context,
+        parser::Extensions::NONE,
+        cfg,
+        values,
+        Some(expand),
     )
 }
 
@@ -788,7 +922,15 @@ pub fn lower_anon_const_expanding<'t>(
     values: &mut dyn ValueNames,
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
-    lower_anon_const_expanding_with_extensions(text, range, edition, parser::Extensions::NONE, cfg, values, expand)
+    lower_anon_const_expanding_with_extensions(
+        text,
+        range,
+        edition,
+        parser::Extensions::NONE,
+        cfg,
+        values,
+        expand,
+    )
 }
 
 /// [`lower_anon_const_expanding`] with the enclosing item's syntax extensions.
@@ -816,7 +958,14 @@ pub fn lower_anon_const_expanding_with_marks<'t>(
     expand: &mut dyn Expand,
 ) -> Result<ZirBody<'t>, Need> {
     lower_anon_const_expanding_with_marks_and_extensions(
-        text, range, marks, edition, parser::Extensions::NONE, cfg, values, expand,
+        text,
+        range,
+        marks,
+        edition,
+        parser::Extensions::NONE,
+        cfg,
+        values,
+        expand,
     )
 }
 
@@ -849,7 +998,8 @@ fn lower_const_text<'t>(
     let sub = range.get(text).ok_or_else(|| refused_input())?;
     let lexed = parser::LexedStr::new(pe, sub);
     let input = lexed.to_input(pe);
-    let mut m = machine::Machine::new(text, Mode::AnonConst, edition, extensions, cfg, Some(values));
+    let mut m =
+        machine::Machine::new(text, Mode::AnonConst, edition, extensions, cfg, Some(values));
     // A syntax error before the first token still belongs to the constant.
     m.last_end = range.start;
     let tokens = input.tokens().with_extensions(extensions).with_verification(m.verification());
@@ -879,24 +1029,36 @@ impl Cfg for TestCfg {
 
 #[cfg(test)]
 mod tests {
-    use super::{ Edition, Mutbl, TestCfg, TypeId, TypeRef, lower_signature_with_extensions, spelled_words,
+    use super::{
+        Edition, Mutbl, TestCfg, TypeId, TypeRef, lower_signature_with_extensions, spelled_words,
     };
 
     #[test]
     fn copied_signature_folds_crate_before_parsing() -> Result<(), &'static str> {
         let text = "fn inner(_: &$crate::T) {}";
         let lowered = lower_signature_with_extensions(
-            text, Edition::E2024, parser::Extensions::NONE, &mut TestCfg,
-        ).map_err(|_| "could not lower copied signature")?;
+            text,
+            Edition::E2024,
+            parser::Extensions::NONE,
+            &mut TestCfg,
+        )
+        .map_err(|_| "could not lower copied signature")?;
         let view = lowered.view();
-        assert!(view.diags.is_empty(), "{text}: {:?}", view.diags().collect::<alloc::vec::Vec<_>>());
+        assert!(
+            view.diags.is_empty(),
+            "{text}: {:?}",
+            view.diags().collect::<alloc::vec::Vec<_>>()
+        );
         let count = u32::try_from(view.types.len()).map_err(|_| "too many types")?;
         let mut found = false;
         for id in (0..count).map(TypeId) {
             if let TypeRef::Ref { mutbl, inner, .. } = view.ty(id).map_err(|_| "invalid type")? {
                 let range = view.type_range(inner).map_err(|_| "missing inner type range")?;
                 found |= mutbl == Mutbl::Not
-                    && matches!(view.ty(inner).map_err(|_| "invalid inner type")?, TypeRef::Path(_))
+                    && matches!(
+                        view.ty(inner).map_err(|_| "invalid inner type")?,
+                        TypeRef::Path(_)
+                    )
                     && view.text_at(range).map_err(|_| "invalid inner type range")? == "$crate::T";
             }
         }
@@ -918,5 +1080,4 @@ mod tests {
         }
         assert!(spelled_words("fn f() { $crate::foo(); }", Edition::E2024).is_some());
     }
-
 }

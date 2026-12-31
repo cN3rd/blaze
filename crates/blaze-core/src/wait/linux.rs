@@ -26,7 +26,6 @@ pub(super) const WAITING_MASK: u64 = !(bit(libc::SIGINT)
     | bit(libc::SIGTRAP)
     | bit(libc::SIGSYS));
 
-
 /// Sleeps until `deadline` on `clock`: a ring timeout (`IORING_OP_TIMEOUT` to an absolute
 /// `CLOCK_MONOTONIC` time) on this thread's wait ring, its deadline in the ring's registered
 /// wait region, so a signal that ends the wait early waits again for only what is left; on the

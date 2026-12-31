@@ -36,7 +36,9 @@ impl fmt::Display for DiffError {
             Self::Allocation { field, cause } => write!(out, "allocating {field}: {cause}"),
             Self::Integer { field, cause } => write!(out, "malformed {field}: {cause}"),
             Self::Encoding { field, cause } => write!(out, "malformed {field}: {cause}"),
-            Self::ExportTrieLeb(cause) => write!(out, "malformed Mach-O export trie ULEB128: {cause}"),
+            Self::ExportTrieLeb(cause) => {
+                write!(out, "malformed Mach-O export trie ULEB128: {cause}")
+            }
             Self::UnknownFormat => out.write_str("unknown executable format"),
             Self::Malformed(field) => write!(out, "malformed {field}"),
             Self::Unsupported(field) => write!(out, "unsupported {field}"),
@@ -107,8 +109,9 @@ impl BinaryImage {
     pub fn has_section(&self, name: &str) -> bool {
         self.sections.iter().any(|section| {
             let full = section.name.as_str();
-            full == name || (self.format == BinaryFormat::MachO64
-                && full.rsplit_once(',').map_or(false, |(_, tail)| tail == name))
+            full == name
+                || (self.format == BinaryFormat::MachO64
+                    && full.rsplit_once(',').map_or(false, |(_, tail)| tail == name))
         })
     }
 
@@ -125,24 +128,42 @@ impl BinaryImage {
     }
 
     pub fn enclosing_symbol_for_vaddr(&self, vaddr: u64) -> Option<&str> {
-        self.symbols.iter().filter(|symbol| {
-            symbol.kind != SymbolKind::Imported && !symbol.name.is_empty()
-                && vaddr.checked_sub(symbol.addr).map_or(false, |delta| delta < symbol.size.max(1))
-        }).max_by_key(|symbol| (symbol.addr, symbol.kind == SymbolKind::Exported))
+        self.symbols
+            .iter()
+            .filter(|symbol| {
+                symbol.kind != SymbolKind::Imported
+                    && !symbol.name.is_empty()
+                    && vaddr
+                        .checked_sub(symbol.addr)
+                        .map_or(false, |delta| delta < symbol.size.max(1))
+            })
+            .max_by_key(|symbol| (symbol.addr, symbol.kind == SymbolKind::Exported))
             .map(|symbol| symbol.name.as_str())
     }
 }
 
 pub enum DiffItem {
     FormatMismatch,
-    MachineMismatch { left: u32, right: u32 },
-    EntryMismatch { left: u64, right: u64 },
+    MachineMismatch {
+        left: u32,
+        right: u32,
+    },
+    EntryMismatch {
+        left: u64,
+        right: u64,
+    },
     DylibAdded(String),
     DylibRemoved(String),
     SectionAdded(String),
     SectionRemoved(String),
-    SectionMetadataMismatch { section: String },
-    SectionRangeInvalid { section: String, left_invalid: bool, right_invalid: bool },
+    SectionMetadataMismatch {
+        section: String,
+    },
+    SectionRangeInvalid {
+        section: String,
+        left_invalid: bool,
+        right_invalid: bool,
+    },
     SectionContentMismatch {
         section: String,
         /// Byte offset from the beginning of the section.
@@ -153,9 +174,15 @@ pub enum DiffItem {
     },
     SymbolAdded(String),
     SymbolRemoved(String),
-    SymbolChanged { symbol: String },
-    RelocAdded { offset: u64 },
-    RelocRemoved { offset: u64 },
+    SymbolChanged {
+        symbol: String,
+    },
+    RelocAdded {
+        offset: u64,
+    },
+    RelocRemoved {
+        offset: u64,
+    },
     RelocChanged {
         offset: u64,
         left_kind: u32,
@@ -170,7 +197,9 @@ pub enum DiffItem {
     UuidOrBuildIdMismatch,
     CodeSignatureMismatch,
     /// Bytes changed without changing any of the decoded structures.
-    FileContentMismatch { first_diff_offset: u64 },
+    FileContentMismatch {
+        first_diff_offset: u64,
+    },
 }
 
 pub struct DiffReport {
@@ -185,16 +214,28 @@ impl DiffReport {
         if self.identical {
             return writeln!(out, "{:?} images are identical", self.format_left);
         }
-        writeln!(out, "{:?} vs {:?} ({} differences)", self.format_left, self.format_right, self.items.len())?;
+        writeln!(
+            out,
+            "{:?} vs {:?} ({} differences)",
+            self.format_left,
+            self.format_right,
+            self.items.len()
+        )?;
         for item in self.items.iter() {
             match item {
                 DiffItem::FormatMismatch => writeln!(out, "binary format changed"),
-                DiffItem::MachineMismatch { left, right } => writeln!(out, "machine {left:#x} -> {right:#x}"),
-                DiffItem::EntryMismatch { left, right } => writeln!(out, "entry {left:#x} -> {right:#x}"),
+                DiffItem::MachineMismatch { left, right } => {
+                    writeln!(out, "machine {left:#x} -> {right:#x}")
+                }
+                DiffItem::EntryMismatch { left, right } => {
+                    writeln!(out, "entry {left:#x} -> {right:#x}")
+                }
                 DiffItem::DylibAdded(name) => writeln!(out, "library added: {}", name.as_str()),
                 DiffItem::DylibRemoved(name) => writeln!(out, "library removed: {}", name.as_str()),
                 DiffItem::SectionAdded(name) => writeln!(out, "section added: {}", name.as_str()),
-                DiffItem::SectionRemoved(name) => writeln!(out, "section removed: {}", name.as_str()),
+                DiffItem::SectionRemoved(name) => {
+                    writeln!(out, "section removed: {}", name.as_str())
+                }
                 DiffItem::SectionMetadataMismatch { section } => {
                     writeln!(out, "section metadata changed: {}", section.as_str())
                 }
@@ -206,7 +247,13 @@ impl DiffReport {
                     };
                     writeln!(out, "section {} is out of bounds in {side}", section.as_str())
                 }
-                DiffItem::SectionContentMismatch { section, first_diff_offset, left_byte, right_byte, symbol } => {
+                DiffItem::SectionContentMismatch {
+                    section,
+                    first_diff_offset,
+                    left_byte,
+                    right_byte,
+                    symbol,
+                } => {
                     write!(out, "section {} at +{first_diff_offset:#x}", section.as_str())?;
                     if let Some(name) = symbol {
                         write!(out, " ({})", name.as_str())?;
@@ -215,18 +262,31 @@ impl DiffReport {
                 }
                 DiffItem::SymbolAdded(name) => writeln!(out, "symbol added: {}", name.as_str()),
                 DiffItem::SymbolRemoved(name) => writeln!(out, "symbol removed: {}", name.as_str()),
-                DiffItem::SymbolChanged { symbol } => writeln!(out, "symbol changed: {}", symbol.as_str()),
+                DiffItem::SymbolChanged { symbol } => {
+                    writeln!(out, "symbol changed: {}", symbol.as_str())
+                }
                 DiffItem::RelocAdded { offset } => writeln!(out, "relocation added at {offset:#x}"),
-                DiffItem::RelocRemoved { offset } => writeln!(out, "relocation removed at {offset:#x}"),
+                DiffItem::RelocRemoved { offset } => {
+                    writeln!(out, "relocation removed at {offset:#x}")
+                }
                 DiffItem::RelocChanged {
-                    offset, left_kind, right_kind, left_addend, right_addend, left_symbol, right_symbol,
-                    left_is_bind, right_is_bind,
+                    offset,
+                    left_kind,
+                    right_kind,
+                    left_addend,
+                    right_addend,
+                    left_symbol,
+                    right_symbol,
+                    left_is_bind,
+                    right_is_bind,
                 } => {
                     let left_mode = if *left_is_bind { "bind" } else { "rebase" };
                     let right_mode = if *right_is_bind { "bind" } else { "rebase" };
                     writeln!(
-                        out, "relocation at {offset:#x}: {left_mode} kind {left_kind:#x} addend {left_addend} symbol {:?} -> {right_mode} kind {right_kind:#x} addend {right_addend} symbol {:?}",
-                        left_symbol.as_str(), right_symbol.as_str()
+                        out,
+                        "relocation at {offset:#x}: {left_mode} kind {left_kind:#x} addend {left_addend} symbol {:?} -> {right_mode} kind {right_kind:#x} addend {right_addend} symbol {:?}",
+                        left_symbol.as_str(),
+                        right_symbol.as_str()
                     )
                 }
                 DiffItem::UuidOrBuildIdMismatch => writeln!(out, "UUID or build ID changed"),
@@ -301,13 +361,21 @@ pub fn diff_images(
             items.push(DiffItem::EntryMismatch { left: left.entry, right: right.entry });
         }
         for (source, other, added) in [(left, right, false), (right, left, true)] {
-            let mut names = hashbrown::HashSet::<&str, foldhash::fast::FixedState>::with_capacity_and_hasher(other.dylibs.len(), foldhash::fast::FixedState::default());
+            let mut names =
+                hashbrown::HashSet::<&str, foldhash::fast::FixedState>::with_capacity_and_hasher(
+                    other.dylibs.len(),
+                    foldhash::fast::FixedState::default(),
+                );
             for name in other.dylibs.iter() {
                 names.insert(name.as_str());
             }
             for name in source.dylibs.iter().filter(|name| !names.contains(&name.as_str())) {
                 let name = String::from(name.as_str());
-                items.push(if added { DiffItem::DylibAdded(name) } else { DiffItem::DylibRemoved(name) });
+                items.push(if added {
+                    DiffItem::DylibAdded(name)
+                } else {
+                    DiffItem::DylibRemoved(name)
+                });
             }
             drop(names);
         }
@@ -316,7 +384,9 @@ pub fn diff_images(
         diff_relocs(&left.relocs, &right.relocs, &mut items);
         let a = &left.integrity;
         let b = &right.integrity;
-        if a.uuid_or_build_id.as_slice() != b.uuid_or_build_id.as_slice() || a.build_id_present != b.build_id_present {
+        if a.uuid_or_build_id.as_slice() != b.uuid_or_build_id.as_slice()
+            || a.build_id_present != b.build_id_present
+        {
             items.push(DiffItem::UuidOrBuildIdMismatch);
         }
         if (a.code_signature_present, a.code_signature_valid, a.bad_signature_page)
@@ -330,7 +400,12 @@ pub fn diff_images(
             });
         }
     }
-    DiffReport { identical: items.is_empty(), format_left: left.format, format_right: right.format, items }
+    DiffReport {
+        identical: items.is_empty(),
+        format_left: left.format,
+        format_right: right.format,
+        items,
+    }
 }
 
 fn first_diff(left: &[u8], right: &[u8]) -> usize {
@@ -401,9 +476,7 @@ fn compare_by_key<'a, T, K: Copy + Ord, V: Ord>(
 
 // Sweep in enclosing_symbol_for_vaddr priority order. A later start shadows
 // earlier symbols until it ends, even when their ranges overlap.
-fn symbol_spans<'a>(
-    symbols: &'a [SymbolInfo], spans: &mut Vec<(u64, u64, &'a SymbolInfo)>
-) {
+fn symbol_spans<'a>(symbols: &'a [SymbolInfo], spans: &mut Vec<(u64, u64, &'a SymbolInfo)>) {
     let mut starts = Vec::new();
     for (index, symbol) in symbols.iter().enumerate() {
         if symbol.kind != SymbolKind::Imported && !symbol.name.is_empty() {
@@ -440,7 +513,10 @@ fn symbol_spans<'a>(
 }
 
 fn diff_sections(
-    left: &BinaryImage, left_bytes: &[u8], right: &BinaryImage, right_bytes: &[u8],
+    left: &BinaryImage,
+    left_bytes: &[u8],
+    right: &BinaryImage,
+    right_bytes: &[u8],
     items: &mut Vec<DiffItem>,
 ) {
     // Defer both sweeps until the first mismatch. Only borrowed inputs are optional.
@@ -452,55 +528,71 @@ fn diff_sections(
         let &(start, _, owner) = spans.get(at)?;
         (start <= addr).then(|| owner.name.as_str())
     }
-    compare_by_key(&left.sections, &right.sections, |section| section.name.as_str(), |_| (), |pair| {
-        let (a, b) = match pair {
-            Pair::Both(a, b) => (a, b),
-            Pair::Left(a) => {
-                items.push(DiffItem::SectionRemoved(String::from(a.name.as_str())));
-                return;
-            }
-            Pair::Right(b) => {
-                items.push(DiffItem::SectionAdded(String::from(b.name.as_str())));
-                return;
-            }
-        };
-        let name = a.name.as_str();
-        if (a.flags, a.align, a.vaddr, a.file_offset, a.size) != (b.flags, b.align, b.vaddr, b.file_offset, b.size) {
-            items.push(DiffItem::SectionMetadataMismatch { section: String::from(name) });
-        }
-        let a_bytes = section_bytes(a, left_bytes);
-        let b_bytes = section_bytes(b, right_bytes);
-        let (Ok(&a_bytes), Ok(&b_bytes)) = (a_bytes.as_ref(), b_bytes.as_ref()) else {
-            items.push(DiffItem::SectionRangeInvalid {
-                section: String::from(name),
-                left_invalid: a_bytes.is_err(),
-                right_invalid: b_bytes.is_err(),
-            });
-            return;
-        };
-        if a.content_blake3 != b.content_blake3 && a_bytes != b_bytes {
-            let offset = first_diff(a_bytes, b_bytes);
-            let first_diff_offset = usize_to_u64(offset);
-            if let Some((left, right)) = pending.take() {
-                symbol_spans(left, &mut left_spans);
-                symbol_spans(right, &mut right_spans);
-            }
-            let left_symbol = || a.vaddr.checked_add(first_diff_offset).and_then(|addr| lookup(&left_spans, addr));
-            let right_symbol = || b.vaddr.checked_add(first_diff_offset).and_then(|addr| lookup(&right_spans, addr));
-            let symbol = if offset >= a_bytes.len() {
-                right_symbol().or_else(left_symbol)
-            } else {
-                left_symbol().or_else(right_symbol)
+    compare_by_key(
+        &left.sections,
+        &right.sections,
+        |section| section.name.as_str(),
+        |_| (),
+        |pair| {
+            let (a, b) = match pair {
+                Pair::Both(a, b) => (a, b),
+                Pair::Left(a) => {
+                    items.push(DiffItem::SectionRemoved(String::from(a.name.as_str())));
+                    return;
+                }
+                Pair::Right(b) => {
+                    items.push(DiffItem::SectionAdded(String::from(b.name.as_str())));
+                    return;
+                }
             };
-            items.push(DiffItem::SectionContentMismatch {
-                section: String::from(name),
-                first_diff_offset,
-                left_byte: a_bytes.get(offset).copied(),
-                right_byte: b_bytes.get(offset).copied(),
-                symbol: symbol.map(|name| String::from(name)),
-            });
-        }
-    });
+            let name = a.name.as_str();
+            if (a.flags, a.align, a.vaddr, a.file_offset, a.size)
+                != (b.flags, b.align, b.vaddr, b.file_offset, b.size)
+            {
+                items.push(DiffItem::SectionMetadataMismatch { section: String::from(name) });
+            }
+            let a_bytes = section_bytes(a, left_bytes);
+            let b_bytes = section_bytes(b, right_bytes);
+            let (Ok(&a_bytes), Ok(&b_bytes)) = (a_bytes.as_ref(), b_bytes.as_ref()) else {
+                items.push(DiffItem::SectionRangeInvalid {
+                    section: String::from(name),
+                    left_invalid: a_bytes.is_err(),
+                    right_invalid: b_bytes.is_err(),
+                });
+                return;
+            };
+            if a.content_blake3 != b.content_blake3 && a_bytes != b_bytes {
+                let offset = first_diff(a_bytes, b_bytes);
+                let first_diff_offset = usize_to_u64(offset);
+                if let Some((left, right)) = pending.take() {
+                    symbol_spans(left, &mut left_spans);
+                    symbol_spans(right, &mut right_spans);
+                }
+                let left_symbol = || {
+                    a.vaddr
+                        .checked_add(first_diff_offset)
+                        .and_then(|addr| lookup(&left_spans, addr))
+                };
+                let right_symbol = || {
+                    b.vaddr
+                        .checked_add(first_diff_offset)
+                        .and_then(|addr| lookup(&right_spans, addr))
+                };
+                let symbol = if offset >= a_bytes.len() {
+                    right_symbol().or_else(left_symbol)
+                } else {
+                    left_symbol().or_else(right_symbol)
+                };
+                items.push(DiffItem::SectionContentMismatch {
+                    section: String::from(name),
+                    first_diff_offset,
+                    left_byte: a_bytes.get(offset).copied(),
+                    right_byte: b_bytes.get(offset).copied(),
+                    symbol: symbol.map(|name| String::from(name)),
+                });
+            }
+        },
+    );
     drop(left_spans);
     drop(right_spans);
 }
@@ -509,37 +601,49 @@ fn diff_symbols(left: &[SymbolInfo], right: &[SymbolInfo], items: &mut Vec<DiffI
     fn value(symbol: &SymbolInfo) -> (u64, u64, SymbolKind, u32) {
         (symbol.addr, symbol.size, symbol.kind, symbol.section_index)
     }
-    compare_by_key(left, right, |symbol| symbol.name.as_str(), value, |pair| match pair {
-        Pair::Both(a, b) if value(a) != value(b) => {
-            items.push(DiffItem::SymbolChanged { symbol: String::from(a.name.as_str()) });
-        }
-        Pair::Left(a) => items.push(DiffItem::SymbolRemoved(String::from(a.name.as_str()))),
-        Pair::Right(b) => {
-            items.push(DiffItem::SymbolAdded(String::from(b.name.as_str())));
-        }
-        Pair::Both(_, _) => {}
-    });
+    compare_by_key(
+        left,
+        right,
+        |symbol| symbol.name.as_str(),
+        value,
+        |pair| match pair {
+            Pair::Both(a, b) if value(a) != value(b) => {
+                items.push(DiffItem::SymbolChanged { symbol: String::from(a.name.as_str()) });
+            }
+            Pair::Left(a) => items.push(DiffItem::SymbolRemoved(String::from(a.name.as_str()))),
+            Pair::Right(b) => {
+                items.push(DiffItem::SymbolAdded(String::from(b.name.as_str())));
+            }
+            Pair::Both(_, _) => {}
+        },
+    );
 }
 
 fn diff_relocs(left: &[RelocInfo], right: &[RelocInfo], items: &mut Vec<DiffItem>) {
-    compare_by_key(left, right, |reloc| reloc.offset, RelocInfo::value, |pair| match pair {
-        Pair::Both(a, b) if a.value() != b.value() => {
-            items.push(DiffItem::RelocChanged {
-                offset: a.offset,
-                left_kind: a.kind,
-                right_kind: b.kind,
-                left_is_bind: a.is_bind,
-                right_is_bind: b.is_bind,
-                left_addend: a.addend,
-                right_addend: b.addend,
-                left_symbol: String::from(a.symbol.as_str()),
-                right_symbol: String::from(b.symbol.as_str()),
-            });
-        }
-        Pair::Left(a) => items.push(DiffItem::RelocRemoved { offset: a.offset }),
-        Pair::Right(b) => items.push(DiffItem::RelocAdded { offset: b.offset }),
-        Pair::Both(_, _) => {}
-    });
+    compare_by_key(
+        left,
+        right,
+        |reloc| reloc.offset,
+        RelocInfo::value,
+        |pair| match pair {
+            Pair::Both(a, b) if a.value() != b.value() => {
+                items.push(DiffItem::RelocChanged {
+                    offset: a.offset,
+                    left_kind: a.kind,
+                    right_kind: b.kind,
+                    left_is_bind: a.is_bind,
+                    right_is_bind: b.is_bind,
+                    left_addend: a.addend,
+                    right_addend: b.addend,
+                    left_symbol: String::from(a.symbol.as_str()),
+                    right_symbol: String::from(b.symbol.as_str()),
+                });
+            }
+            Pair::Left(a) => items.push(DiffItem::RelocRemoved { offset: a.offset }),
+            Pair::Right(b) => items.push(DiffItem::RelocAdded { offset: b.offset }),
+            Pair::Both(_, _) => {}
+        },
+    );
 }
 
 // One long string-table suffix can be referenced by every symbol or relocation.
@@ -565,7 +669,7 @@ impl NameBudget {
 
 /// In-place heapsort keeps every linear value initialized, even during swaps.
 pub(crate) fn sort_linear_by<T, F: FnMut(&T, &T) -> core::cmp::Ordering>(
-     items: &mut Vec<T>,
+    items: &mut Vec<T>,
     mut cmp: F,
 ) {
     let mut sift_down = |heap: &mut [T], mut root: usize| {
@@ -602,15 +706,22 @@ pub(crate) fn sort_linear_by<T, F: FnMut(&T, &T) -> core::cmp::Ordering>(
 // Nonempty half-open intervals, sorted separately for file and VM space.
 fn disjoint(spans: &mut [(bool, u64, u64)], field: &'static str) -> Result<(), DiffError> {
     spans.sort_unstable();
-    if spans.iter().zip(spans.iter().skip(1)).any(|(prev, next)| {
-        prev.0 == next.0 && prev.2 > next.1
-    }) {
+    if spans
+        .iter()
+        .zip(spans.iter().skip(1))
+        .any(|(prev, next)| prev.0 == next.0 && prev.2 > next.1)
+    {
         return Err(DiffError::Malformed(field));
     }
     Ok(())
 }
 
-fn range<'a>(bytes: &'a [u8], offset: u64, len: u64, field: &'static str) -> Result<&'a [u8], DiffError> {
+fn range<'a>(
+    bytes: &'a [u8],
+    offset: u64,
+    len: u64,
+    field: &'static str,
+) -> Result<&'a [u8], DiffError> {
     let start = usize::try_from(offset).map_err(|cause| DiffError::Integer { field, cause })?;
     let end = offset.checked_add(len).ok_or(DiffError::Malformed(field))?;
     let end = usize::try_from(end).map_err(|cause| DiffError::Integer { field, cause })?;
@@ -623,7 +734,8 @@ fn tail<'a>(bytes: &'a [u8], offset: u64, field: &'static str) -> Result<&'a [u8
 }
 
 fn zstr(bytes: &[u8]) -> Result<&str, DiffError> {
-    let end = bytes.iter().position(|&b| b == 0).ok_or(DiffError::Malformed("string terminator"))?;
+    let end =
+        bytes.iter().position(|&b| b == 0).ok_or(DiffError::Malformed("string terminator"))?;
     let name = bytes.get(..end).ok_or(DiffError::Malformed("string bounds"))?;
     core::str::from_utf8(name)
         .map_err(|cause| DiffError::Encoding { field: "string encoding", cause })
@@ -631,11 +743,11 @@ fn zstr(bytes: &[u8]) -> Result<&str, DiffError> {
 
 #[cfg(test)]
 mod tests {
-use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, usize_to_u64};
+    use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, usize_to_u64};
     use crate::tests::{functions, program, tiny};
     use crate::{Data, DataPlace, DataWord, Platform, TestResult};
     use blaze_code::record::{Space, Symbol, Target};
-    
+
     use alloc::vec::Vec;
 
     const PLATFORMS: [(Platform, BinaryFormat, &str); 2] = [
@@ -715,12 +827,20 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         let clean = fixture(Platform::MacosArm64)?;
         let mut changed = fixture(Platform::MacosArm64)?;
         let image = parse_binary(&clean)?;
-        let section = image.sections.iter().find(|section| section.name.as_str() == "__TEXT,__text").ok_or("missing text section")?;
-        let symbol = image.symbols.iter().find(|symbol| {
-            symbol.name.as_str().contains("main")
-                && symbol.addr >= section.vaddr
-                && symbol.addr - section.vaddr < section.size
-        }).ok_or("missing main symbol")?;
+        let section = image
+            .sections
+            .iter()
+            .find(|section| section.name.as_str() == "__TEXT,__text")
+            .ok_or("missing text section")?;
+        let symbol = image
+            .symbols
+            .iter()
+            .find(|symbol| {
+                symbol.name.as_str().contains("main")
+                    && symbol.addr >= section.vaddr
+                    && symbol.addr - section.vaddr < section.size
+            })
+            .ok_or("missing main symbol")?;
         let offset = symbol.addr - section.vaddr;
         let at = usize::try_from(section.file_offset + offset)?;
         let before = changed[at];
@@ -748,7 +868,11 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         let equal = diff_images(&left, &clean, &right, &changed);
         assert!(equal.identical && equal.items.is_empty());
 
-        let section = left.sections.iter().find(|section| section.name.as_str() == "PT_LOAD#0").ok_or("missing text section")?;
+        let section = left
+            .sections
+            .iter()
+            .find(|section| section.name.as_str() == "PT_LOAD#0")
+            .ok_or("missing text section")?;
         let offset = left.entry.checked_sub(section.vaddr).ok_or("entry precedes text")?;
         assert!(offset < section.size);
         let at = usize::try_from(section.file_offset + offset)?;
@@ -773,8 +897,6 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
         assert_eq!(super::macho::bind_addend(word, 0), Ok(128));
         assert_eq!(super::macho::bind_addend(word, -8), Ok(120));
     }
-
-
 
     #[test]
     fn elf_load_extents_and_alignment_are_checked_before_hashing() {
@@ -828,11 +950,13 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
             set64(row, 0, usize_to_u64(i) * 8);
             row[12] = 1;
         }
-        let parse = |file: &[u8]| parse_binary(file).map(|image| {
-            let count = image.relocs.len();
-            drop(image);
-            count
-        });
+        let parse = |file: &[u8]| {
+            parse_binary(file).map(|image| {
+                let count = image.relocs.len();
+                drop(image);
+                count
+            })
+        };
         bytes[ELF_STRINGS + 1..ELF_STRINGS + 601].fill(b'a');
         assert_eq!(parse(&bytes), Ok(128));
         bytes[ELF_STRINGS + 601..ELF_RELA - 1].fill(b'a');
@@ -840,7 +964,8 @@ use super::{BinaryFormat, DiffItem, diff_binaries, diff_images, parse_binary, us
     }
 
     #[test]
-    fn repeated_macho_symbol_names_have_a_bounded_expansion() -> Result<(), core::num::TryFromIntError> {
+    fn repeated_macho_symbol_names_have_a_bounded_expansion()
+    -> Result<(), core::num::TryFromIntError> {
         let mut bytes = [0u8; MACHO_STRINGS + 1024];
         bytes[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
         bytes[16] = 1;

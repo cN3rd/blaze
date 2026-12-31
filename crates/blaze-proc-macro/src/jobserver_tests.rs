@@ -9,8 +9,8 @@ use std::{
     os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt},
 };
 
-use crate::TestValue;
 use super::{FOLDER, Jobserver, JobserverOpts, Returned, TOKEN};
+use crate::TestValue;
 
 fn work(name: &str) -> std::string::String {
     let dir = std::env::temp_dir().join(format!("blaze-jobserver-{}-{name}", std::process::id()));
@@ -22,7 +22,12 @@ fn work(name: &str) -> std::string::String {
 /// A client as the `jobserver` crate opens `fifo:PATH`: read and write.
 fn client(path: &str) -> std::fs::File {
     let nonblock = libc::O_NONBLOCK;
-    OpenOptions::new().read(true).write(true).custom_flags(nonblock).open(path).required("the fifo opens as a client")
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(nonblock)
+        .open(path)
+        .required("the fifo opens as a client")
 }
 
 /// Takes up to `most` tokens without blocking.
@@ -52,13 +57,22 @@ fn take(file: &mut std::fs::File, most: usize) -> usize {
 #[test]
 fn jobserver_returns_a_dead_childs_tokens_by_count_and_is_its_owners_alone() {
     let work = work("count");
-    let server = Jobserver::new(JobserverOpts { work: &work, workers: NonZeroU32::new(4).required("4"), id: 7 }).unwrap_or_else(|e| panic!("{e}"));
+    let server = Jobserver::new(JobserverOpts {
+        work: &work,
+        workers: NonZeroU32::new(4).required("4"),
+        id: 7,
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(server.fifo(), format!("{work}/{FOLDER}/7"));
     assert_eq!(server.tokens(), 3);
     let meta = std::fs::metadata(server.fifo()).required("the fifo");
     assert!(meta.file_type().is_fifo());
     assert_eq!(meta.permissions().mode() & 0o777, 0o600);
-    assert_eq!(std::fs::metadata(format!("{work}/{FOLDER}")).required("its folder").permissions().mode() & 0o777, 0o700);
+    assert_eq!(
+        std::fs::metadata(format!("{work}/{FOLDER}")).required("its folder").permissions().mode()
+            & 0o777,
+        0o700
+    );
 
     // A run whose child takes two tokens and is killed holding them.
     let lent = server.lend().unwrap_or_else(|e| panic!("{e}"));
@@ -97,11 +111,14 @@ fn jobserver_returns_a_dead_childs_tokens_by_count_and_is_its_owners_alone() {
     server.end().unwrap_or_else(|e| panic!("{e}"));
     assert!(std::fs::metadata(server.fifo()).is_err(), "the fifo is removed at the end");
     assert!(server.lend().is_err(), "no run is lent after the end");
-    let next = Jobserver::new(JobserverOpts { work: &work, workers: NonZeroU32::MIN, id: 7 }).required("reuse id");
+    let next = Jobserver::new(JobserverOpts { work: &work, workers: NonZeroU32::MIN, id: 7 })
+        .required("reuse id");
     server.end().required("repeat shutdown");
     drop(client(next.fifo()));
     next.end().required("next shutdown");
-    println!("jobserver: 3 tokens at rest, 2 kept by a killed child returned by count, fifo removed");
+    println!(
+        "jobserver: 3 tokens at rest, 2 kept by a killed child returned by count, fifo removed"
+    );
     _ = std::fs::remove_dir_all(&work);
 }
 
@@ -110,10 +127,16 @@ fn jobserver_returns_a_dead_childs_tokens_by_count_and_is_its_owners_alone() {
 #[test]
 fn jobserver_replaces_a_stale_fifo_and_one_worker_lends_nothing() {
     let work = work("stale");
-    let first = Jobserver::new(JobserverOpts { work: &work, workers: NonZeroU32::new(3).required("3"), id: 9 }).unwrap_or_else(|e| panic!("{e}"));
+    let first = Jobserver::new(JobserverOpts {
+        work: &work,
+        workers: NonZeroU32::new(3).required("3"),
+        id: 9,
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
     let path = first.fifo().to_owned();
     // The dead command never ended its jobserver; a new one of the same id starts afresh.
-    let second = Jobserver::new(JobserverOpts { work: &work, workers: NonZeroU32::MIN, id: 9 }).unwrap_or_else(|e| panic!("{e}"));
+    let second = Jobserver::new(JobserverOpts { work: &work, workers: NonZeroU32::MIN, id: 9 })
+        .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(second.fifo(), path);
     assert_eq!(second.tokens(), 0);
     let mut child = client(second.fifo());
@@ -131,14 +154,25 @@ fn jobserver_replaces_a_stale_fifo_and_one_worker_lends_nothing() {
 #[test]
 fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
     let work_dir = work("run-isolation");
-    let cmd_a = Jobserver::new(JobserverOpts { work: &work_dir, workers: NonZeroU32::new(2).required("2"), id: 101 }).required("cmd_a");
-    let cmd_b = Jobserver::new(JobserverOpts { work: &work_dir, workers: NonZeroU32::new(2).required("2"), id: 202 }).required("cmd_b");
+    let cmd_a = Jobserver::new(JobserverOpts {
+        work: &work_dir,
+        workers: NonZeroU32::new(2).required("2"),
+        id: 101,
+    })
+    .required("cmd_a");
+    let cmd_b = Jobserver::new(JobserverOpts {
+        work: &work_dir,
+        workers: NonZeroU32::new(2).required("2"),
+        id: 202,
+    })
+    .required("cmd_b");
 
     let root = std::path::Path::new(&work_dir);
     std::fs::write(root.join("fake-shim"), b"#!/bin/sh\nexit 0\n").required("write shim");
     let scratch = |args: core::fmt::Arguments<'_>| (args).to_string();
     let shim_path = scratch(format_args!("{work_dir}/fake-shim"));
-    let placed = crate::native_facts::place_shim(&work_dir, shim_path.as_str()).required("place shim");
+    let placed =
+        crate::native_facts::place_shim(&work_dir, shim_path.as_str()).required("place shim");
 
     let same_key = "1f7948020d269c853f239f31e1e4e69149b7929842b80f36f305779778cd3eff";
     let (a0, a1, b0) = (cmd_a.next_run_id(), cmd_a.next_run_id(), cmd_b.next_run_id());
@@ -154,33 +188,62 @@ fn overlapping_runs_of_same_key_use_disjoint_work_dirs_and_clean_up() {
     let out_a1_rel = scratch(format_args!("out/{}", rk_a1.as_str()));
     let out_b0_rel = scratch(format_args!("out/{}", rk_b0.as_str()));
     let lock_a0_rel = scratch(format_args!("facts/{}.lock", rk_a0.as_str()));
-    let (_fs_io, fs_root) = crate::record::native_fs_root_for_test(work_dir.as_ref()).required("fs root");
+    let (_fs_io, fs_root) =
+        crate::record::native_fs_root_for_test(work_dir.as_ref()).required("fs root");
     let work_root = crate::record::subdir_for_abs(&fs_root, &work_dir).required("work root");
     {
-        let mut guard_a0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
-        let out_a0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a0_rel.as_str(), &[], "tikv-jemalloc-sys").required("out a0");
+        let mut guard_a0 =
+            crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
+        let out_a0 = crate::native_unit::fresh_folder(
+            &work_root,
+            &work_dir,
+            out_a0_rel.as_str(),
+            &[],
+            "tikv-jemalloc-sys",
+        )
+        .required("out a0");
         guard_a0.push_dir(out_a0_rel.as_str());
-        let _facts_a0 = crate::native_facts::prepare(&placed, &work_dir, rk_a0.as_str(), None).required("facts a0");
+        let _facts_a0 = crate::native_facts::prepare(&placed, &work_dir, rk_a0.as_str(), None)
+            .required("facts a0");
         guard_a0.push_dir(scratch(format_args!("facts/{}", rk_a0.as_str())).as_str());
         guard_a0.push_file(lock_a0_rel.as_str());
 
         // Write a nested file in run a0, then start overlapping runs a1 and b0 for the SAME key_hex.
         let nested_rel = scratch(format_args!("{}/build/lib/libjemalloc.a", out_a0_rel.as_str()));
         let nested = root.join(nested_rel.as_str());
-        std::fs::create_dir_all(nested.parent().required("parent")).required("create nested directory");
+        std::fs::create_dir_all(nested.parent().required("parent"))
+            .required("create nested directory");
         std::fs::write(nested, b"archive-a0").required("write a0");
 
-        let mut guard_a1 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
-        let _out_a1 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_a1_rel.as_str(), &[], "tikv-jemalloc-sys").required("out a1");
+        let mut guard_a1 =
+            crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
+        let _out_a1 = crate::native_unit::fresh_folder(
+            &work_root,
+            &work_dir,
+            out_a1_rel.as_str(),
+            &[],
+            "tikv-jemalloc-sys",
+        )
+        .required("out a1");
         guard_a1.push_dir(out_a1_rel.as_str());
-        let _facts_a1 = crate::native_facts::prepare(&placed, &work_dir, rk_a1.as_str(), None).required("facts a1");
+        let _facts_a1 = crate::native_facts::prepare(&placed, &work_dir, rk_a1.as_str(), None)
+            .required("facts a1");
         guard_a1.push_dir(scratch(format_args!("facts/{}", rk_a1.as_str())).as_str());
         guard_a1.push_file(scratch(format_args!("facts/{}.lock", rk_a1.as_str())).as_str());
 
-        let mut guard_b0 = crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
-        let _out_b0 = crate::native_unit::fresh_folder(&work_root, &work_dir, out_b0_rel.as_str(), &[], "tikv-jemalloc-sys").required("out b0");
+        let mut guard_b0 =
+            crate::native_unit::RunWorkGuard::with_world(&fs_root, work_root.clone());
+        let _out_b0 = crate::native_unit::fresh_folder(
+            &work_root,
+            &work_dir,
+            out_b0_rel.as_str(),
+            &[],
+            "tikv-jemalloc-sys",
+        )
+        .required("out b0");
         guard_b0.push_dir(out_b0_rel.as_str());
-        let _facts_b0 = crate::native_facts::prepare(&placed, &work_dir, rk_b0.as_str(), None).required("facts b0");
+        let _facts_b0 = crate::native_facts::prepare(&placed, &work_dir, rk_b0.as_str(), None)
+            .required("facts b0");
         guard_b0.push_dir(scratch(format_args!("facts/{}", rk_b0.as_str())).as_str());
         guard_b0.push_file(scratch(format_args!("facts/{}.lock", rk_b0.as_str())).as_str());
 
@@ -219,12 +282,23 @@ fn place_shim_content_addresses_distinct_shims_without_clobbering() {
     let src_a = write_shim("fake-shim-a", bytes_a);
     let src_b = write_shim("fake-shim-b", bytes_b);
 
-    let placed_a = crate::native_facts::place_shim(&work_dir, src_a.as_str()).required("place shim a");
-    let placed_b = crate::native_facts::place_shim(&work_dir, src_b.as_str()).required("place shim b");
-    let placed_a2 = crate::native_facts::place_shim(&work_dir, src_a.as_str()).required("place shim a again");
+    let placed_a =
+        crate::native_facts::place_shim(&work_dir, src_a.as_str()).required("place shim a");
+    let placed_b =
+        crate::native_facts::place_shim(&work_dir, src_b.as_str()).required("place shim b");
+    let placed_a2 =
+        crate::native_facts::place_shim(&work_dir, src_a.as_str()).required("place shim a again");
 
-    assert_ne!(placed_a.as_str(), placed_b.as_str(), "distinct shim contents must get distinct paths");
-    assert_eq!(placed_a.as_str(), placed_a2.as_str(), "identical shim contents reuse the same content-addressed path");
+    assert_ne!(
+        placed_a.as_str(),
+        placed_b.as_str(),
+        "distinct shim contents must get distinct paths"
+    );
+    assert_eq!(
+        placed_a.as_str(),
+        placed_a2.as_str(),
+        "identical shim contents reuse the same content-addressed path"
+    );
     let read_placed = |path: &str| {
         let mut buf = [0u8; 64];
         let mut f = OpenOptions::new().read(true).open(path).required("open placed");

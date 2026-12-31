@@ -42,23 +42,49 @@ extern crate dep;
 select!();
 ";
 
-static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)], &[("/all/lib.rs", USE_ALL)]]);
+static TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)], &[("/all/lib.rs", USE_ALL)]]);
 
 #[test]
 fn a_macro_expanded_export_is_a_binding_of_its_crate_root_for_other_crates() {
-    let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[]), input("all", "/all/lib.rs", &[("dep", 1)])];
+    let crates = [
+        input("user", "/user/lib.rs", &[("dep", 1)]),
+        input("dep", "/dep/lib.rs", &[]),
+        input("all", "/all/lib.rs", &[("dep", 1)]),
+    ];
     let names = resolved(&crates, &TEXTS);
     let select = names
-        .item_at(names.root(1), Namespace::Macros, Written { kind: PathKind::Plain, segments: &["select"] })
+        .item_at(
+            names.root(1),
+            Namespace::Macros,
+            Written { kind: PathKind::Plain, segments: &["select"] },
+        )
         .unwrap_or_else(|e| panic!("dep's root binds the written export: {e}"));
     assert_eq!(select.krate, 1);
     for krate in [0, 2] {
-        let errors = &names.krate(krate).done.get(&names.root(krate)).expect("the root is done").scope.errors;
-        assert!(errors.is_empty(), "crate {krate}: `select` resolves by path and by #[macro_use]: {errors:?}");
+        let errors = &names
+            .krate(krate)
+            .done
+            .get(&names.root(krate))
+            .expect("the root is done")
+            .scope
+            .errors;
+        assert!(
+            errors.is_empty(),
+            "crate {krate}: `select` resolves by path and by #[macro_use]: {errors:?}"
+        );
     }
     let notes = names.notes(1);
-    let twice = notes.iter().filter(|n| matches!(n, NamesNote::Root(RootNote::MacroExportedTwice { name: "twice" }))).count();
-    assert_eq!(twice, 1, "`twice` exported by the text and by an expansion is noted once: {}", format!("{notes:?}"));
+    let twice = notes
+        .iter()
+        .filter(|n| matches!(n, NamesNote::Root(RootNote::MacroExportedTwice { name: "twice" })))
+        .count();
+    assert_eq!(
+        twice,
+        1,
+        "`twice` exported by the text and by an expansion is noted once: {}",
+        format!("{notes:?}")
+    );
 }
 
 /// commonware-runtime's shape: `stability_scope! { pub mod utils; }` writes the `mod` item,
@@ -79,14 +105,21 @@ use dep::spawn_cell;
 spawn_cell!();
 ";
 
-static MADE_TEXTS: Texts = Texts(&[&[("/user/lib.rs", MADE_USER)], &[("/dep/lib.rs", MADE_DEP), ("/dep/utils.rs", MADE_UTILS)]]);
+static MADE_TEXTS: Texts = Texts(&[
+    &[("/user/lib.rs", MADE_USER)],
+    &[("/dep/lib.rs", MADE_DEP), ("/dep/utils.rs", MADE_UTILS)],
+]);
 
 #[test]
 fn an_export_in_a_macro_declared_modules_file_is_a_binding_of_its_crate_root() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &MADE_TEXTS);
     names
-        .item_at(names.root(1), Namespace::Macros, Written { kind: PathKind::Plain, segments: &["spawn_cell"] })
+        .item_at(
+            names.root(1),
+            Namespace::Macros,
+            Written { kind: PathKind::Plain, segments: &["spawn_cell"] },
+        )
         .unwrap_or_else(|e| panic!("dep's root binds the export of the made module's file: {e}"));
     let errors = &names.krate(0).done.get(&names.root(0)).expect("the root is done").scope.errors;
     assert!(errors.is_empty(), "`use dep::spawn_cell` resolves: {errors:?}");
@@ -112,14 +145,21 @@ dep::address!();
 dep::try_join!();
 ";
 
-static DOLLAR_TEXTS: Texts = Texts(&[&[("/user/lib.rs", DOLLAR_USER)], &[("/dep/lib.rs", DOLLAR_DEP)]]);
+static DOLLAR_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", DOLLAR_USER)], &[("/dep/lib.rs", DOLLAR_DEP)]]);
 
 #[test]
 fn dollar_crate_in_a_written_macro_definition_names_the_defining_crate() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &DOLLAR_TEXTS);
     for krate in [0, 1] {
-        let errors = &names.krate(krate).done.get(&names.root(krate)).expect("the root is done").scope.errors;
+        let errors = &names
+            .krate(krate)
+            .done
+            .get(&names.root(krate))
+            .expect("the root is done")
+            .scope
+            .errors;
         assert!(errors.is_empty(), "crate {krate}: `$crate::hex!` names dep's `hex`: {errors:?}");
     }
 }
@@ -144,16 +184,28 @@ const FAR_C: &str = "#![no_core]
 b::m!();
 ";
 
-static FAR_TEXTS: Texts = Texts(&[&[("/a/lib.rs", FAR_A)], &[("/b/lib.rs", FAR_B)], &[("/c/lib.rs", FAR_C)]]);
+static FAR_TEXTS: Texts =
+    Texts(&[&[("/a/lib.rs", FAR_A)], &[("/b/lib.rs", FAR_B)], &[("/c/lib.rs", FAR_C)]]);
 
 #[test]
 fn dollar_crate_of_a_crate_that_is_not_a_dependency_of_the_caller_is_the_defining_crate() {
-    let crates = [input("a", "/a/lib.rs", &[]), input("b", "/b/lib.rs", &[("a", 0)]), input("c", "/c/lib.rs", &[("b", 1)])];
+    let crates = [
+        input("a", "/a/lib.rs", &[]),
+        input("b", "/b/lib.rs", &[("a", 0)]),
+        input("c", "/c/lib.rs", &[("b", 1)]),
+    ];
     let names = resolved(&crates, &FAR_TEXTS);
     let errors = &names.krate(2).done.get(&names.root(2)).expect("the root is done").scope.errors;
-    assert!(errors.is_empty(), "`$crate::n!` and `$crate::inner::f` name `a`'s items from `c`: {errors:?}");
+    assert!(
+        errors.is_empty(),
+        "`$crate::n!` and `$crate::inner::f` name `a`'s items from `c`: {errors:?}"
+    );
     let f = names
-        .item_at(names.root(2), Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] })
+        .item_at(
+            names.root(2),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &["f"] },
+        )
         .unwrap_or_else(|e| panic!("`f`, imported by `pub use $crate::inner::f` in `c`: {e}"));
     assert_eq!(f.krate, 0, "`f` is `a`'s");
 }

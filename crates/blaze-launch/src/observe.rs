@@ -175,11 +175,7 @@ impl Observe {
 
     /// [`Observe::new`] with a simulation control.
     pub fn planted(slots: u32, plant: ObservePlant) -> Observe {
-        let mut overlay = Observe {
-            funcs: Vec::new(),
-            inlined: Vec::new(),
-            plant,
-        };
+        let mut overlay = Observe { funcs: Vec::new(), inlined: Vec::new(), plant };
         overlay.ensure_slots(slots);
         overlay
     }
@@ -188,7 +184,9 @@ impl Observe {
     pub fn ensure_slots(&mut self, slots: u32) {
         let want = crate::index(slots);
         if self.funcs.len() < want {
-            {  self.funcs.resize(want, Func::EMPTY); }
+            {
+                self.funcs.resize(want, Func::EMPTY);
+            }
         }
     }
 
@@ -314,7 +312,9 @@ impl Observe {
             if added.contains(&callee) {
                 continue;
             }
-            {  self.inlined.push(callee); }
+            {
+                self.inlined.push(callee);
+            }
             count += 1;
             if self.func(callee).is_observed() {
                 deopt_refs += 1;
@@ -483,7 +483,6 @@ impl Observe {
 #[cfg(test)]
 mod invalidate_tests {
     use super::*;
-    
 
     #[test]
     fn undeclared_reads_are_lazy_and_unrepresentable_writes_do_nothing() {

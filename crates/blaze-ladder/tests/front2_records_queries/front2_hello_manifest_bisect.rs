@@ -24,7 +24,6 @@
 //! clean`. TODAY: at least PLAIN or MANIFEST refused; the lines are the diagnosis. Needs
 //! `$HOME/.blaze/toolchain`. NOT RUN by the writer (a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -70,7 +69,11 @@ fn note(s: &str) {
 
 /// The library key of `segments` read from the crate root in the value namespace (a static),
 /// or in the type namespace (an ADT or a trait).
-fn path_key(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, segments: &[&str]) -> Option<blaze_ids::id::ItemKey> {
+fn path_key(
+    names: &blaze_scope::resolve::Names<'_>,
+    ns: Namespace,
+    segments: &[&str],
+) -> Option<blaze_ids::id::ItemKey> {
     names::path(names, names.root(0), ns, Written { kind: PathKind::Plain, segments })
         .ok()
         .and_then(|f| f.whole(segments.len()))
@@ -82,24 +85,42 @@ fn path_key(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, segments: &[
 fn bisect_statics() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/bisect/src/main.rs".to_string(), MAIN.to_string())];
     let mut refused: Vec<&str> = Vec::new();
     for name in ORDER {
         let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-        let user = UserCrate { name: "bisect", dir: "/bisect/", root: "/bisect/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+        let user = UserCrate {
+            name: "bisect",
+            dir: "/bisect/",
+            root: "/bisect/src/main.rs",
+            files: &files,
+            edition,
+            panic: blaze_build::Panic::Unwind,
+        };
         let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
         let crates = inputs.crates();
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         let mut buckets = None;
         let prepared = &Prepares::new();
-        let lib = path_key(&names, Namespace::Values, &[name]).unwrap_or_else(|| panic!("`{name}` from the crate root"));
+        let lib = path_key(&names, Namespace::Values, &[name])
+            .unwrap_or_else(|| panic!("`{name}` from the crate root"));
         let k = front.keys.item(lib).unwrap_or_else(|e| panic!("{name}'s key: {e:?}"));
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let mut consts = Consts::new();
         match consts.value(&mut records, prepared, k) {
             Ok(rec) => note(&format!("{name}: ok, {} allocs", rec.data.allocs.len())),
@@ -110,7 +131,10 @@ fn bisect_statics() {
         }
     }
     note(&format!("BISECT: refused {refused:?}"));
-    assert!(refused.is_empty(), "every static has a value (the Reference, \"Static items\"); refused: {refused:?}");
+    assert!(
+        refused.is_empty(),
+        "every static has a value (the Reference, \"Static items\"); refused: {refused:?}"
+    );
 }
 
 /// MANIFEST's body checked alone, as the evaluator checks it (consts.rs `check_as`), with the
@@ -119,10 +143,18 @@ fn bisect_statics() {
 fn manifest_body_questions() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/bisect/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "bisect", dir: "/bisect/", root: "/bisect/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "bisect",
+        dir: "/bisect/",
+        root: "/bisect/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -132,7 +164,8 @@ fn manifest_body_questions() {
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let mut buckets = None;
     let prepared = &Prepares::new();
-    let lib = path_key(&names, Namespace::Values, &["MANIFEST"]).must("`MANIFEST` from the crate root");
+    let lib =
+        path_key(&names, Namespace::Values, &["MANIFEST"]).must("`MANIFEST` from the crate root");
     // The keys a gap's key is compared with (KEY PROBE).
     let probes: Vec<(&str, Option<blaze_typeck::ItemKey>)> = [
         ("Manifest", &["std", "grant", "Manifest"][..]),
@@ -145,9 +178,20 @@ fn manifest_body_questions() {
     .map(|(n, segs)| (n, path_key(&names, Namespace::Types, segs).map(checker_of)))
     .collect();
     let _ = front.keys.item(lib).must("MANIFEST's key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("MANIFEST's head: {e:?}"));
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, lib).unwrap_or_else(|e| panic!("MANIFEST lowers: {e}"));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib))
+        .unwrap_or_else(|e| panic!("MANIFEST's head: {e:?}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, lib)
+        .unwrap_or_else(|e| panic!("MANIFEST lowers: {e}"));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let view = body.lowered.view();
     let spell = Spelling::of(&view).must("MANIFEST's spelling");
     let scope = body.scope(&spell);
@@ -158,8 +202,21 @@ fn manifest_body_questions() {
             let said = format!("{e}").replace('\n', " ");
             note(&format!("MANIFEST body: refused: {said}"));
             note(&format!("QUESTIONS: {:?}", asked.questions.as_slice()));
-            let hit: Vec<String> = probes.iter().filter_map(|(n, k)| k.filter(|k| said.contains(&format!("{:#034x}", k.0))).map(|_| n.to_string())).collect();
-            let shown: Vec<String> = probes.iter().map(|(n, k)| format!("{n} {}", k.map_or(String::from("(no path)"), |k| format!("{:#034x}", k.0)))).collect();
+            let hit: Vec<String> = probes
+                .iter()
+                .filter_map(|(n, k)| {
+                    k.filter(|k| said.contains(&format!("{:#034x}", k.0))).map(|_| n.to_string())
+                })
+                .collect();
+            let shown: Vec<String> = probes
+                .iter()
+                .map(|(n, k)| {
+                    format!(
+                        "{n} {}",
+                        k.map_or(String::from("(no path)"), |k| format!("{:#034x}", k.0))
+                    )
+                })
+                .collect();
             note(&format!("KEY PROBE: the gap's key is {hit:?} among [{}]", shown.join(", ")));
             panic!("MANIFEST's body checks clean (the Reference, \"Static items\"): {said}");
         }

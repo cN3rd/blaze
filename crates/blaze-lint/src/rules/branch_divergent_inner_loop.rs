@@ -14,7 +14,9 @@
 use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
-use crate::rules::{Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, fn_has_gpu_attr, nested_item_end};
+use crate::rules::{
+    Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, fn_has_gpu_attr, nested_item_end,
+};
 use crate::{Rule, Template, TestBits};
 
 pub(crate) const RULE: Module = Module {
@@ -80,8 +82,10 @@ impl Stream {
         if !self.headers.is_empty() && view.is_ident(i, "proceed") {
             let qualified = i >= 3 && view.colons(i - 2) && view.is_ident(i - 3, "RayQuery");
             let call = (tok.after_dot() || qualified) && view.punct(i + 1, b'(');
-            if call || (qualified && crate::loop_tokens::terminal_target(view, i)
-                && super::scope_track::piped_path(view, i - 3))
+            if call
+                || (qualified
+                    && crate::loop_tokens::terminal_target(view, i)
+                    && super::scope_track::piped_path(view, i - 3))
             {
                 self.last_proceed = Some(i);
             }
@@ -92,15 +96,21 @@ impl Stream {
                 frame.skip_to = end + 1;
             } else if !tok.after_dot() && !tok.after_colons() {
                 match view.ident(i) {
-                    Some("while") if !is_locally_allowed(view, i, "branch_divergent_inner_loop") => {
-                        if let Some(end) = find_loop_body_open(view, i + 1).filter(|&open| open < frame.close) {
-                            { 
+                    Some("while")
+                        if !is_locally_allowed(view, i, "branch_divergent_inner_loop") =>
+                    {
+                        if let Some(end) =
+                            find_loop_body_open(view, i + 1).filter(|&open| open < frame.close)
+                        {
+                            {
                                 self.headers.push(WhileHeader { at: i, end });
                             }
                         }
                     }
-                    Some("loop") if i + 1 < frame.close && view.punct(i + 1, b'{')
-                        && !is_locally_allowed(view, i, "branch_divergent_inner_loop") =>
+                    Some("loop")
+                        if i + 1 < frame.close
+                            && view.punct(i + 1, b'{')
+                            && !is_locally_allowed(view, i, "branch_divergent_inner_loop") =>
                     {
                         sink.report(view.span(i, i), BRANCH_DIVERGENT_INNER_LOOP);
                     }
@@ -108,12 +118,13 @@ impl Stream {
                 }
             }
         }
-        if !tok.after_dot() && !tok.after_colons()
+        if !tok.after_dot()
+            && !tok.after_colons()
             && view.is_ident(i, "fn")
             && fn_has_gpu_attr(view, i, &["kernel", "fragment"])
         {
             if let Some((_, _, open, close)) = find_fn_parts(view, i) {
-                { 
+                {
                     self.frames.push(Frame { open, close, skip_to: 0 });
                 }
             }
@@ -124,7 +135,9 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::BranchDivergentInnerLoop;
 
@@ -155,12 +168,18 @@ mod tests {
     #[test]
     fn flags_while_and_loop_in_gpu_kernels_and_fragments() {
         assert!(
-            found(R, "#[gpu::kernel]\nfn march(mut d: f32) { while d < 100.0 { d += step(d); } }", FILE)
-                == [("branch-divergent-inner-loop", "while d < 100.0")]
+            found(
+                R,
+                "#[gpu::kernel]\nfn march(mut d: f32) { while d < 100.0 { d += step(d); } }",
+                FILE
+            ) == [("branch-divergent-inner-loop", "while d < 100.0")]
         );
         assert!(
-            found(R, "#[gpu::fragment]\nfn shade(mut n: u32) { loop { if n == 0 { break; } n -= 1; } }", FILE)
-                == [("branch-divergent-inner-loop", "loop")]
+            found(
+                R,
+                "#[gpu::fragment]\nfn shade(mut n: u32) { loop { if n == 0 { break; } n -= 1; } }",
+                FILE
+            ) == [("branch-divergent-inner-loop", "loop")]
         );
         assert!(
             found(

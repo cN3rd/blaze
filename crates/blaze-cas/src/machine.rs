@@ -13,9 +13,19 @@ pub struct CasPublished {
 
 /// Publishes a record from a private temporary path. The names must differ. For nested paths
 /// the destination's parent is made and synced by `Storage::write`.
-pub fn publish(storage: &impl Storage, dir: &Path, tmp: &Path, final_name: &Path, key: Key, bytes: &[u8]) -> io::Result<CasPublished> {
+pub fn publish(
+    storage: &impl Storage,
+    dir: &Path,
+    tmp: &Path,
+    final_name: &Path,
+    key: Key,
+    bytes: &[u8],
+) -> io::Result<CasPublished> {
     if tmp == final_name || tmp.as_os_str().is_empty() || final_name.as_os_str().is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "temporary and published file names must differ"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "temporary and published file names must differ",
+        ));
     }
     if tmp.components().count() != 1 || final_name.components().count() != 1 {
         storage.write(&dir.join(final_name), bytes)?;
@@ -32,9 +42,12 @@ pub fn publish(storage: &impl Storage, dir: &Path, tmp: &Path, final_name: &Path
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-    use crate::{Key, storage::{FaultStorage, Storage}};
     use super::publish;
+    use crate::{
+        Key,
+        storage::{FaultStorage, Storage},
+    };
+    use std::path::Path;
 
     #[test]
     fn cas_publish_keeps_the_destination_on_failure_and_syncs_before_rename() {

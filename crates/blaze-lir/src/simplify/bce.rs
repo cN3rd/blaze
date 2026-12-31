@@ -14,7 +14,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -1555,8 +1554,6 @@ struct ActiveFacts {
 
 impl ActiveFacts {
     fn new(len: usize) -> Self {
-
-
         Self {
             facts: scratch_vec(0),
             pairs: Map::with_hasher(FixedState::default()),
@@ -1950,11 +1947,7 @@ struct BranchFacts {
 }
 
 // A natural loop's first entry also crosses its unique non-backedge guard.
-fn unique_branch(
-    view: &View<'_>,
-    cfg: &CfgAnalysis,
-    b: u32,
-) -> Option<BranchFacts> {
+fn unique_branch(view: &View<'_>, cfg: &CfgAnalysis, b: u32) -> Option<BranchFacts> {
     if b == 0 {
         return None;
     }
@@ -2832,9 +2825,7 @@ fn derive_header(
 
 /// Eliminates redundant bounds checks and dominating comparisons implied by dominating branches,
 /// `Op::Assume` semantic invariants, and [`ValueInfo`] abstract ranges/known-bits.
-pub fn eliminate_redundant_checks(
-    view: View<'_>,
-) -> Result<BceOutput, SimplifyError> {
+pub fn eliminate_redundant_checks(view: View<'_>) -> Result<BceOutput, SimplifyError> {
     #[cfg(test)]
     {
         eliminate_impl(view, &mut 0)
@@ -2858,7 +2849,6 @@ fn eliminate_impl(
     view: View<'_>,
     #[cfg(test)] work: &mut usize,
 ) -> Result<BceOutput, SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     // Relational facts, structural bounds and threaded edge arguments all
@@ -3002,8 +2992,7 @@ fn eliminate_impl(
             let mut entry_edges = scratch_vec(0);
             // The first zero of each type dominates all later uses in entry and all
             // reachable non-entry blocks. Cache absence as well as presence.
-            let mut entry_zero: Map<u16, u32, FixedState> =
-                Map::with_hasher(FixedState::default());
+            let mut entry_zero: Map<u16, u32, FixedState> = Map::with_hasher(FixedState::default());
             for inst in view.block(Block(0)) {
                 if view.op(inst) == Op::Iconst
                     && at_u8(view.flags, inst) == 0
@@ -3572,8 +3561,7 @@ mod tests {
         for (op, _) in CHECKED_CASES {
             for bounds in [Bounds::Local, Bounds::Dominating] {
                 let input = checked_arithmetic(op, bounds);
-                let output =
-                    must_ok(eliminate_redundant_checks(input.view()));
+                let output = must_ok(eliminate_redundant_checks(input.view()));
                 let view = output.func.view();
                 must_ok(verify(view));
                 assert!(output.stats.checks_eliminated > 0, "{op:?} {bounds:?}");
@@ -3584,8 +3572,7 @@ mod tests {
                 let signed = matches!(op, Op::SaddOverflow | Op::SsubOverflow | Op::SmulOverflow);
                 for x in if signed { [246, 0, 10] } else { [0, 1, 100] } {
                     let args = [Val::Int(x)];
-                    let before =
-                        must_ok(eval::run_in(input.view(), &args, 100));
+                    let before = must_ok(eval::run_in(input.view(), &args, 100));
                     let after = must_ok(eval::run_in(view, &args, 100));
                     assert!(matches!(before, Outcome::Returned(_)));
                     assert_eq!(before, after, "{op:?} {bounds:?} x={x}");
@@ -3619,27 +3606,16 @@ mod tests {
         for (op, witness) in CHECKED_CASES {
             let input = checked_arithmetic(op, Bounds::Absent);
             for output in [
-                must_ok(simplify(
-                    input.view(),
-                    BodyId([0; 32]),
-                    &NoBodies,
-                    TRIVIAL,
-                ))
-                .into_func(),
+                must_ok(simplify(input.view(), BodyId([0; 32]), &NoBodies, TRIVIAL)).into_func(),
                 must_ok(simplify_linear(input.view())),
                 must_ok(propagate(input.view())),
                 must_ok(eliminate_redundant_checks(input.view())).func,
                 must_ok(dead(input.view())),
             ] {
                 assert_checked_branch(output.view(), op);
-                let outcome = must_ok(eval::run_in(
-                    output.view(),
-                    &[Val::Int(witness)],
-                    100,
-                ));
+                let outcome = must_ok(eval::run_in(output.view(), &[Val::Int(witness)], 100));
                 assert!(matches!(outcome, Outcome::Trapped(eval::Trap::Code(7))), "{op:?}");
-                let ok =
-                    must_ok(eval::run_in(output.view(), &[Val::Int(1)], 100));
+                let ok = must_ok(eval::run_in(output.view(), &[Val::Int(1)], 100));
                 assert!(matches!(ok, Outcome::Returned(_)), "{op:?}");
             }
         }
@@ -3712,8 +3688,7 @@ mod tests {
             b.begin(fail);
             b.trap(1);
             let func = must_ok(b.finish_checked());
-            let (bce, work) =
-                must_ok(eliminate_redundant_checks_with_work(func.view()));
+            let (bce, work) = must_ok(eliminate_redundant_checks_with_work(func.view()));
             must_ok(verify(bce.func.view()));
             // B - 1 immediate repeats and one recheck of the oldest guard.
             assert_eq!(bce.stats.checks_eliminated, to_u32(blocks));
@@ -3884,18 +3859,14 @@ mod tests {
             "affine BCE must eliminate BOTH `i >= n` and `i + 1 >= n` traps!"
         );
         for &nv in &[0u128, 1, 2, 5, 10] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                win_func.view(),
-                &[Val::Int(nv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(win_func.view(), &[Val::Int(nv)], 10_000))
+            else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                bce.func.view(),
-                &[Val::Int(nv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(bce.func.view(), &[Val::Int(nv)], 10_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "affine BCE mismatch at n={nv}");
@@ -3947,18 +3918,14 @@ mod tests {
             jt.func.view().blocks()
         );
         for &xv in &[0u128, 10, 11, 42] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                opt_func.view(),
-                &[Val::Int(xv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(opt_func.view(), &[Val::Int(xv)], 10_000))
+            else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                jt.func.view(),
-                &[Val::Int(xv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(jt.func.view(), &[Val::Int(xv)], 10_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "jump threading mismatch at x={xv}");
@@ -4014,16 +3981,13 @@ mod tests {
             "UsubSat BCE must eliminate BOTH `i + 7 >= n` and `i + 8 > n` traps without an `n >= 8` guard!"
         );
         for &nv in &[0u128, 1, 7, 8, 9, 16, 32] {
-            let Outcome::Returned(a) =
-                must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
+            let Outcome::Returned(a) = must_ok(eval::run_in(func.view(), &[Val::Int(nv)], 10_000))
             else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                bce.func.view(),
-                &[Val::Int(nv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(bce.func.view(), &[Val::Int(nv)], 10_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "UsubSat BCE mismatch at n={nv}");
@@ -4060,18 +4024,14 @@ mod tests {
             "`(hash >> 49) < 32768` trap must be eliminated!"
         );
         for &hv in &[0u128, 1, 1 << 49, u128::from(u64::MAX)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                func_ok.view(),
-                &[Val::Int(hv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func_ok.view(), &[Val::Int(hv)], 10_000))
+            else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                bce_ok.func.view(),
-                &[Val::Int(hv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(bce_ok.func.view(), &[Val::Int(hv)], 10_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "lshr BCE mismatch at hash={hv}");
@@ -4117,18 +4077,14 @@ mod tests {
             "`(state & 255) < 256` trap must be eliminated!"
         );
         for &sv in &[0u128, 255, 256, 1024, u128::from(u64::MAX)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                func_ok.view(),
-                &[Val::Int(sv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func_ok.view(), &[Val::Int(sv)], 10_000))
+            else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                bce_ok.func.view(),
-                &[Val::Int(sv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(bce_ok.func.view(), &[Val::Int(sv)], 10_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "and-mask BCE mismatch at state={sv}");
@@ -4175,18 +4131,14 @@ mod tests {
             "`zext(u32 -> u64, x & 63) < 64` trap must be eliminated!"
         );
         for &xv in &[0u128, 63, 64, 255, u128::from(u32::MAX)] {
-            let Outcome::Returned(a) = must_ok(eval::run_in(
-                func_ok.view(),
-                &[Val::Int(xv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(a) =
+                must_ok(eval::run_in(func_ok.view(), &[Val::Int(xv)], 10_000))
+            else {
                 panic!()
             };
-            let Outcome::Returned(c) = must_ok(eval::run_in(
-                bce_ok.func.view(),
-                &[Val::Int(xv)],
-                10_000,
-            )) else {
+            let Outcome::Returned(c) =
+                must_ok(eval::run_in(bce_ok.func.view(), &[Val::Int(xv)], 10_000))
+            else {
                 panic!()
             };
             assert_eq!(a, c, "zext-masked BCE mismatch at x={xv}");
@@ -4282,13 +4234,11 @@ mod tests {
         for &len_v in &[0u128, 1, 2, 5, 7, 8] {
             for &qv in &[0u128, 10, 25, 40, 75, 80, 99] {
                 let args = [Val::Int(len_v), Val::Int(qv)];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 20_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 20_000))
                 else {
                     panic!("orig bsearch eval failed at len={len_v}, q={qv}");
                 };
-                let Outcome::Returned(opt) =
-                    must_ok(eval::run_in(bce.func.view(), &args, 20_000))
+                let Outcome::Returned(opt) = must_ok(eval::run_in(bce.func.view(), &args, 20_000))
                 else {
                     panic!("bce bsearch eval failed at len={len_v}, q={qv}");
                 };
@@ -4674,8 +4624,7 @@ mod tests {
 
         // At `len = 1, steps = 1`: `j = 0`, `j - 1` wraps to `u64::MAX`, so trap 2 MUST fire!
         let orig = must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
-        let opt =
-            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
+        let opt = must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
         assert!(matches!(orig, Outcome::Trapped(_)), "expected orig to trap on wrap");
         assert_eq!(orig, opt, "BCE must preserve wrap trap behavior");
     }
@@ -4752,8 +4701,7 @@ mod tests {
 
         // At `len = 2, start = 5`: `chk1` MUST trap!
         let orig = must_ok(eval::run_in(func.view(), &[Val::Int(2), Val::Int(5)], 10_000));
-        let opt =
-            must_ok(eval::run_in(bce.func.view(), &[Val::Int(2), Val::Int(5)], 10_000));
+        let opt = must_ok(eval::run_in(bce.func.view(), &[Val::Int(2), Val::Int(5)], 10_000));
         assert!(matches!(orig, Outcome::Trapped(_)), "expected orig to trap when start >= len");
         assert_eq!(orig, opt, "BCE must preserve trap when start >= len");
 
@@ -4952,8 +4900,7 @@ mod tests {
             let trap_args = [Val::Int(0), Val::Int(0x1234_5678), Val::Int(1)];
             let orig_trap = must_ok(eval::run_in(func.view(), &trap_args, 20_000));
             let bce_trap = must_ok(eval::run_in(bce.func.view(), &trap_args, 20_000));
-            let unsw_trap =
-                must_ok(eval::run_in(unswitched.func.view(), &trap_args, 20_000));
+            let unsw_trap = must_ok(eval::run_in(unswitched.func.view(), &trap_args, 20_000));
             assert!(matches!(orig_trap, Outcome::Trapped(_)));
             assert_eq!(orig_trap, bce_trap);
             assert_eq!(orig_trap, unsw_trap);
@@ -5107,8 +5054,7 @@ mod tests {
             for &len_v in &[0u128, 1, 7, 16] {
                 for &h_v in &[0u128, 3, 11, 0xfeed_face] {
                     let args = [Val::Int(len_v), Val::Int(h_v), Val::Int(5)];
-                    let Outcome::Returned(orig) =
-                        must_ok(eval::run_in(func.view(), &args, 20_000))
+                    let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 20_000))
                     else {
                         panic!("orig guarded and-mask failed at len={len_v}, h={h_v}");
                     };
@@ -5128,7 +5074,6 @@ mod tests {
 
     #[test]
     fn bce_does_not_rewrite_wrong_mask() {
-
         // Negative control 1: `mask = len` (not `len - 1`). At `len = 4, hash = 4`,
         // `slot = 4 & 4 = 4 >= 4`, which MUST trap!
         {
@@ -5378,18 +5323,14 @@ mod tests {
         let func = must_ok(b.finish_checked());
         let bce = must_ok(eliminate_redundant_checks(func.view()));
         must_ok(verify(bce.func.view()));
-        let Outcome::Returned(orig) = must_ok(eval::run_in(
-            func.view(),
-            &[Val::Int(1), Val::Int(0), Val::Int(5)],
-            1_000,
-        )) else {
+        let Outcome::Returned(orig) =
+            must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(0), Val::Int(5)], 1_000))
+        else {
             panic!("expected Returned")
         };
-        let Outcome::Returned(opt) = must_ok(eval::run_in(
-            bce.func.view(),
-            &[Val::Int(1), Val::Int(0), Val::Int(5)],
-            1_000,
-        )) else {
+        let Outcome::Returned(opt) =
+            must_ok(eval::run_in(bce.func.view(), &[Val::Int(1), Val::Int(0), Val::Int(5)], 1_000))
+        else {
             panic!("expected Returned")
         };
         assert_eq!(orig.as_slice(), &[Val::Int(10)]);

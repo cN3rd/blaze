@@ -4,12 +4,11 @@
 //! The `returned` flag still needs every possible holder of a surviving loan, even at a
 //! point where that holder is dead.
 
-
-use std::vec::Vec;
 use super::solver::{Exhausted, Meter};
 use super::{Csr, Facts, LocalLoanBitTable, conflicts, for_each_access};
 use crate::flow::{Flow, Loan, Origin, Point, Stmt};
 use crate::record::Plant;
+use std::vec::Vec;
 
 pub(super) struct Candidates {
     pub(super) origins: Vec<bool>,
@@ -96,15 +95,15 @@ pub(super) fn candidates(
     }
 
     let forward = Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (a.index(), b)), meter)?;
-    let backward = Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (b.index(), a)), meter)?;
-    let (outgoing, incoming) = if plant == Plant::TierTwoReversed {
-        (&backward, &forward)
-    } else {
-        (&forward, &backward)
-    };
+    let backward =
+        Csr::metered(count, flow.subsets.iter().map(|&(_, a, b)| (b.index(), a)), meter)?;
+    let (outgoing, incoming) =
+        if plant == Plant::TierTwoReversed { (&backward, &forward) } else { (&forward, &backward) };
     // Single SoA slab for all per-origin scratch columns: `(seen, visit_epoch, dead_at, flags)`.
-    let mut origin_state = { (vec![usize::MAX; count], vec![0u64; count], vec![u32::MAX; count], vec![0u8; count]) };
-    let (seen, visit_epoch, dead_at, origin_flags) = (&mut origin_state.0, &mut origin_state.1, &mut origin_state.2, &mut origin_state.3);
+    let mut origin_state =
+        { (vec![usize::MAX; count], vec![0u64; count], vec![u32::MAX; count], vec![0u8; count]) };
+    let (seen, visit_epoch, dead_at, origin_flags) =
+        (&mut origin_state.0, &mut origin_state.1, &mut origin_state.2, &mut origin_state.3);
     let mut walk = Walk { stack: Vec::with_capacity(count) };
 
     if !loans.is_empty() {

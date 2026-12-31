@@ -22,7 +22,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_items.rs
 //! does. NOT RUN by the writer (a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -49,10 +48,18 @@ const MOST_LENS: u32 = 8;
 fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(edition).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -64,8 +71,13 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -73,7 +85,15 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -81,13 +101,37 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}: `{}`", d.code.code(), d.at, text.get(usize::try_from(d.at.start).must("source offset")..usize::try_from(d.at.end).must("source offset")).unwrap_or("?"))).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| {
+                                    format!(
+                                        "{} at {:?}: `{}`",
+                                        d.code.code(),
+                                        d.at,
+                                        text.get(
+                                            usize::try_from(d.at.start).must("source offset")
+                                                ..usize::try_from(d.at.end).must("source offset")
+                                        )
+                                        .unwrap_or("?")
+                                    )
+                                })
+                                .collect();
                             format!("diags {d:?}")
                         }
                         // The program's own errors (`CheckFail::Diags`: "The check finished
@@ -116,7 +160,11 @@ fn expect(what: &str, got: &[(String, String)], clean: &[bool]) {
         if want {
             assert_eq!(o, "clean", "`{n}` must check clean\n{}", lines.join("\n"));
         } else {
-            assert!(o.starts_with("diags "), "`{n}` must be an error of the program, not clean and not a gap\n{}", lines.join("\n"));
+            assert!(
+                o.starts_with("diags "),
+                "`{n}` must be an error of the program, not clean and not a gap\n{}",
+                lines.join("\n")
+            );
         }
     }
 }
@@ -549,9 +597,24 @@ fn main() {}
     let got = check_fns(
         EDITION,
         TEXT,
-        &["multi_ok", "multi_bad", "qual_ok", "qual_bad", "gen_ok", "gen_bad", "enum_ok", "enum_bad", "nested_ok", "nested_bad"],
+        &[
+            "multi_ok",
+            "multi_bad",
+            "qual_ok",
+            "qual_bad",
+            "gen_ok",
+            "gen_bad",
+            "enum_ok",
+            "enum_bad",
+            "nested_ok",
+            "nested_bad",
+        ],
     );
-    expect("multi-hop assoc consts", &got, &[true, false, true, false, true, false, true, false, true, false]);
+    expect(
+        "multi-hop assoc consts",
+        &got,
+        &[true, false, true, false, true, false, true, false, true, false],
+    );
 }
 
 /// Genuine const cycles must be rejected cleanly with a typed refusal (never infinite recursion
@@ -576,5 +639,8 @@ fn main() {}
 ";
     let got2 = check_fns(EDITION, TRAIT_CYCLE, &["use_bad"]);
     let (_, o2) = &got2[0];
-    assert!(o2.starts_with("not "), "self-referential trait assoc const cycle must be refused cleanly, got: {o2}");
+    assert!(
+        o2.starts_with("not "),
+        "self-referential trait assoc const cycle must be refused cleanly, got: {o2}"
+    );
 }

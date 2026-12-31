@@ -40,7 +40,10 @@ pub(super) fn float_text(text: &str) -> FloatText {
     let text = text.trim();
     for suffix in NO_SEAM_FORM {
         // A suffix alone is no literal (`f16` is a name): digits must come before it.
-        if text.strip_suffix(suffix).is_some_and(|digits| digits.starts_with(|c: char| c.is_ascii_digit())) {
+        if text
+            .strip_suffix(suffix)
+            .is_some_and(|digits| digits.starts_with(|c: char| c.is_ascii_digit()))
+        {
             return FloatText::NoSeamForm(suffix);
         }
     }

@@ -26,7 +26,9 @@ use core::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use super::clock::Clock;
 use super::ring::Ring;
-use super::{Bounds, CodeRange, Direct, Pace, Plan, Regs, Rotation, SampleError, Step, Stop, capture};
+use super::{
+    Bounds, CodeRange, Direct, Pace, Plan, Regs, Rotation, SampleError, Step, Stop, capture,
+};
 
 /// A Mach port name (`mach_port_t`, `thread_act_t`).
 type Port = u32;
@@ -96,7 +98,13 @@ unsafe extern "C" {
     /// thread it waits until the suspension has taken effect.
     fn thread_get_state(thread: Port, flavor: c_int, state: *mut u32, count: *mut u32) -> c_int;
     /// `<mach/mach_vm.h>`: copy to existing storage without allocating a mapping.
-    fn mach_vm_read_overwrite(task: Port, source: u64, size: u64, dest: u64, copied: *mut u64) -> c_int;
+    fn mach_vm_read_overwrite(
+        task: Port,
+        source: u64,
+        size: u64,
+        dest: u64,
+        copied: *mut u64,
+    ) -> c_int;
 }
 
 pub(crate) fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
@@ -107,9 +115,7 @@ pub(crate) fn read_word<const N: usize>(at: u64) -> Option<[u8; N]> {
     // SAFETY: mach_task_self supplies a borrowed right. Mach validates the
     // source address and copies at most N bytes into the exclusive local
     // array. Both it and the aligned size output live until the trap returns.
-    let status = unsafe {
-        mach_vm_read_overwrite(mach_task_self(), at, size, dest, &mut copied)
-    };
+    let status = unsafe { mach_vm_read_overwrite(mach_task_self(), at, size, dest, &mut copied) };
     (status == KERN_SUCCESS && copied == size).then_some(word)
 }
 
@@ -169,7 +175,11 @@ fn current_port(thread: u32) -> Result<Port, SampleError> {
     // control pass takes ownership of the returned user reference.
     let port = unsafe { mach_thread_self() };
     if port == 0 || port == Port::MAX {
-        return Err(SampleError::Kernel { call: "mach_thread_self", code: port.cast_signed(), thread });
+        return Err(SampleError::Kernel {
+            call: "mach_thread_self",
+            code: port.cast_signed(),
+            thread,
+        });
     }
     Ok(port)
 }
@@ -189,7 +199,8 @@ impl<'a> Threads {
                 high: AtomicU64::new(0),
             })
         })?;
-        let id = NEXT_TABLE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        let id = NEXT_TABLE
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .map_err(|_| SampleError::Alloc { what: "sampler table identities", count: 1 })?;
         Ok(Threads { id, slots, cursor: AtomicUsize::new(0) })
     }
@@ -197,14 +208,18 @@ impl<'a> Threads {
     /// Registers the calling thread, the runtime's thread `index`: its port and its stack bounds.
     /// Called by the thread itself at its start, before it runs program code.
     pub fn register_current(&self, index: u32) -> Result<Ticket, SampleError> {
-        let (low, high) = crate::sys::stack()
-            .map_err(|error| SampleError::Kernel { call: error.call, code: error.errno, thread: index })?;
+        let (low, high) = crate::sys::stack().map_err(|error| SampleError::Kernel {
+            call: error.call,
+            code: error.errno,
+            thread: index,
+        })?;
         let Some((at, slot)) = super::claim_slot(self.slots.as_slice(), &self.cursor, |slot| {
             slot.phase.compare_exchange(FREE, WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok()
         }) else {
             return Err(super::full(self.slots.len()));
         };
-        let port = current_port(index).inspect_err(|_| slot.phase.store(FREE, Ordering::Release))?;
+        let port =
+            current_port(index).inspect_err(|_| slot.phase.store(FREE, Ordering::Release))?;
         slot.port.store(port, Ordering::Relaxed);
         slot.index.store(index, Ordering::Relaxed);
         slot.low.store(crate::wide(low), Ordering::Relaxed);
@@ -222,7 +237,9 @@ impl<'a> Threads {
         if ticket.table != self.id {
             return Err(SampleError::WrongTable);
         }
-        let Some(slot) = self.slots.as_slice().get(ticket.slot) else { return Err(SampleError::WrongTable) };
+        let Some(slot) = self.slots.as_slice().get(ticket.slot) else {
+            return Err(SampleError::WrongTable);
+        };
         if slot.phase.swap(GONE, Ordering::AcqRel) == LIVE {
             self.reap(slot)?;
         }
@@ -235,11 +252,16 @@ impl<'a> Threads {
         read: impl FnOnce(Port, Bounds, u32) -> Result<T, SampleError>,
     ) -> Result<Option<T>, SampleError> {
         let Some(slot) = self.slots.as_slice().get(at) else { return Ok(None) };
-        if slot.phase.compare_exchange(LIVE, PINNED, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        if slot.phase.compare_exchange(LIVE, PINNED, Ordering::Acquire, Ordering::Relaxed).is_err()
+        {
             return Ok(None);
         }
-        let bounds = Bounds { low: slot.low.load(Ordering::Relaxed), high: slot.high.load(Ordering::Relaxed) };
-        let result = read(slot.port.load(Ordering::Relaxed), bounds, slot.index.load(Ordering::Relaxed));
+        let bounds = Bounds {
+            low: slot.low.load(Ordering::Relaxed),
+            high: slot.high.load(Ordering::Relaxed),
+        };
+        let result =
+            read(slot.port.load(Ordering::Relaxed), bounds, slot.index.load(Ordering::Relaxed));
         // Finish even on a failed suspend/read/resume. If end won the race, it
         // observed PINNED and left this reference for us to release.
         if slot.phase.compare_exchange(PINNED, LIVE, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -393,7 +415,9 @@ fn sample_one(
     // SAFETY: the pinned port is suspended. The architecture's state flavor
     // writes at most count 32-bit words into our exclusive, 8-aligned buffer.
     // Count is a separate live in/out word. Both remain valid until return.
-    let got = unsafe { thread_get_state(port, STATE_FLAVOR, state.as_mut_ptr().cast::<u32>(), &mut count) };
+    let got = unsafe {
+        thread_get_state(port, STATE_FLAVOR, state.as_mut_ptr().cast::<u32>(), &mut count)
+    };
     let entry = if got == KERN_SUCCESS && count == words {
         #[cfg(target_arch = "aarch64")]
         let (regs, sp) = (Regs { pc: state[32], lr: state[30], fp: state[29] }, state[31]);
@@ -414,7 +438,11 @@ fn sample_one(
         return Ok(Sampled::Taken);
     }
     if got == KERN_SUCCESS {
-        return Err(SampleError::Kernel { call: "thread_get_state word count", code: count.cast_signed(), thread });
+        return Err(SampleError::Kernel {
+            call: "thread_get_state word count",
+            code: count.cast_signed(),
+            thread,
+        });
     }
     if gone(got) {
         return Ok(Sampled::Ended);

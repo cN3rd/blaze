@@ -47,7 +47,8 @@ pub(crate) fn signature_cell(entry: Name) -> Cell {
 }
 
 fn named_cell(domain: &'static str, name: Name) -> Cell {
-    let digest = blaze_ids::Hasher::new(domain).update(&[name.kind.wire_byte()]).id(&name.subject).finish();
+    let digest =
+        blaze_ids::Hasher::new(domain).update(&[name.kind.wire_byte()]).id(&name.subject).finish();
     Cell(digest.fingerprint().0.to_le_bytes())
 }
 
@@ -55,7 +56,11 @@ fn named_cell(domain: &'static str, name: Name) -> Cell {
 /// owner's chain, member kind and name identify the group of cfg alternatives for that
 /// member. The ordered tokens of that group are published alongside the per-entry cells.
 pub(crate) fn member_entry(owner: Name, kind: blaze_surface::ItemKind, name: &str) -> Name {
-    let digest = blaze_ids::Hasher::new("blaze-cli outline member text group 1").id(&owner.subject).update(&[kind.byte()]).part(name.as_bytes()).finish();
+    let digest = blaze_ids::Hasher::new("blaze-cli outline member text group 1")
+        .id(&owner.subject)
+        .update(&[kind.byte()])
+        .part(name.as_bytes())
+        .finish();
     Name::new(blaze_drive::Kind::Signature, digest)
 }
 
@@ -68,10 +73,14 @@ fn item_cells(
     item_cells_in(file, view, defines, 0).expect("item index fits in an outline");
 }
 
-fn member_owner(view: blaze_surface::FileItemsView<'_>, entry: &blaze_surface::FileItem<'_>) -> Option<blaze_surface::ItemIndex> {
+fn member_owner(
+    view: blaze_surface::FileItemsView<'_>,
+    entry: &blaze_surface::FileItem<'_>,
+) -> Option<blaze_surface::ItemIndex> {
     use blaze_surface::ItemKind;
     let up = entry.item.parent?;
-    (!entry.name.is_empty() && matches!(view.item(up)?.kind(), ItemKind::Trait | ItemKind::Impl)).then_some(up)
+    (!entry.name.is_empty() && matches!(view.item(up)?.kind(), ItemKind::Trait | ItemKind::Impl))
+        .then_some(up)
 }
 
 fn item_cells_in(
@@ -81,7 +90,7 @@ fn item_cells_in(
     member_hint: usize,
 ) -> Result<(), core::num::TryFromIntError> {
     use blaze_surface::ItemIndex;
-    let mut groups = {  std::vec::Vec::with_capacity(member_hint) };
+    let mut groups = { std::vec::Vec::with_capacity(member_hint) };
     let mut last_owner: Option<(ItemIndex, Name)> = None;
     for (index, entry) in view.items().enumerate() {
         let at = ItemIndex(u32::try_from(index)?);
@@ -100,7 +109,9 @@ fn item_cells_in(
                 }
             };
             let group = member_entry(owner, item.kind(), blaze_scope::task::unraw(entry.name));
-            {  groups.push((group, at.0, item.hash, signature)); }
+            {
+                groups.push((group, at.0, item.hash, signature));
+            }
         }
     }
     if !groups.is_empty() {
@@ -148,7 +159,9 @@ pub(crate) const DATA: Cell = Cell([5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 /// record with no surface (a data file).
 pub(crate) fn surface_of(record: &Record) -> Option<ContentId> {
     record.parts.iter().find_map(|part| {
-        if let (blaze_drive::Kind::Surface, blaze_drive::Locate::Source(source)) = (part.name.kind, part.locate) {
+        if let (blaze_drive::Kind::Surface, blaze_drive::Locate::Source(source)) =
+            (part.name.kind, part.locate)
+        {
             Some(source)
         } else {
             None
@@ -170,8 +183,12 @@ pub(crate) fn data_digest_of(record: &Record) -> Result<Option<ContentId>, DataD
 }
 
 /// Once a surface is present, its item dependencies must be readable too.
-pub(crate) fn outline_items(record: &Record) -> Result<blaze_surface::FileItemsView<'_>, DataDigestError> {
-    record.file_items().map_err(DataDigestError::Released)?
+pub(crate) fn outline_items(
+    record: &Record,
+) -> Result<blaze_surface::FileItemsView<'_>, DataDigestError> {
+    record
+        .file_items()
+        .map_err(DataDigestError::Released)?
         .map_err(|why| DataDigestError::Outline { name: record.name, why })
 }
 
@@ -190,7 +207,9 @@ impl From<DataDigestError> for crate::CliError {
     fn from(error: DataDigestError) -> crate::CliError {
         match error {
             DataDigestError::Released(released) => released.into(),
-            DataDigestError::Outline { name, why } => crate::CliError::Input { name, why: work::InputWhy::Outline(why) },
+            DataDigestError::Outline { name, why } => {
+                crate::CliError::Input { name, why: work::InputWhy::Outline(why) }
+            }
         }
     }
 }
@@ -231,15 +250,25 @@ pub(crate) struct Tasks<'p> {
 
 impl Tasks<'_> {
     /// Runs `task` into `buffer`, its result's lists in `alloc`; a panic is the task's failure.
-    pub(crate) fn work(&self, _cx: &(), _view: View<'_, blaze_engine::Answer<'_>>, task: &Task, buffer: &mut Buffer) {
-
+    pub(crate) fn work(
+        &self,
+        _cx: &(),
+        _view: View<'_, blaze_engine::Answer<'_>>,
+        task: &Task,
+        buffer: &mut Buffer,
+    ) {
         let ran = work::unwinding(|| match task.planned.phase.stage {
             Stage::Outlines => self.outline_in(task),
             // Not planned yet (engine_check.rs `plan`): a task entered in a stage with no runner
             // here is a failure row, named, never skipped.
             // The units, scripts and names stages run on the coordinator (engine_units.rs,
             // engine_scripts.rs, engine_names.rs), never through this runner.
-            Stage::Units | Stage::Scripts | Stage::Names | Stage::Heads | Stage::Bodies | Stage::Lints => failed(task),
+            Stage::Units
+            | Stage::Scripts
+            | Stage::Names
+            | Stage::Heads
+            | Stage::Bodies
+            | Stage::Lints => failed(task),
         });
         buffer.done.push(match ran {
             Ok(done) => done,
@@ -250,7 +279,6 @@ impl Tasks<'_> {
     /// The `Outlines` task: the planner's outline of the task's file, published. One code for
     /// both drivers: the phase path's [`Tasks::work`] and the `Ready` kind (engine_ready_check.rs).
     pub(crate) fn outline(&self, task: &Task) -> Done {
-
         self.outline_in(task)
     }
 
@@ -267,12 +295,20 @@ impl Tasks<'_> {
         let part_cells = record
             .parts
             .iter()
-            .filter(|part| matches!(part.name.kind, blaze_drive::Kind::Signature | blaze_drive::Kind::BodyCheck))
+            .filter(|part| {
+                matches!(
+                    part.name.kind,
+                    blaze_drive::Kind::Signature | blaze_drive::Kind::BodyCheck
+                )
+            })
             .count();
         let mut defines = if let Some(surface) = surface_of(record) {
             let Ok(view) = outline_items(record) else { return failed(task) };
-            let member_count = view.items().filter(|entry| member_owner(view, entry).is_some()).count();
-            let Some(cap) = view.len().checked_add(member_count)
+            let member_count =
+                view.items().filter(|entry| member_owner(view, entry).is_some()).count();
+            let Some(cap) = view
+                .len()
+                .checked_add(member_count)
                 .and_then(|count| count.checked_mul(2))
                 .and_then(|count| count.checked_add(4))
                 .and_then(|count| count.checked_add(part_cells))
@@ -296,7 +332,8 @@ impl Tasks<'_> {
         };
         let mut heads_hasher = blaze_ids::Hasher::new(HEADS_DOMAIN);
         for part in &record.parts {
-            if matches!(part.name.kind, blaze_drive::Kind::Signature | blaze_drive::Kind::BodyCheck) {
+            if matches!(part.name.kind, blaze_drive::Kind::Signature | blaze_drive::Kind::BodyCheck)
+            {
                 let blaze_drive::Locate::Source(digest) = part.locate else {
                     return failed(task);
                 };
@@ -358,32 +395,52 @@ pub(crate) fn failed_with(task: &Task, reads: SVec<(CellId, ContentId)>) -> Done
 
 #[cfg(test)]
 mod item_text_tests {
-    use super::{
-        ContentId, SVec, definition_cell, item_cells, member_entry,
-        signature_cell,
-    };
+    use super::{ContentId, SVec, definition_cell, item_cells, member_entry, signature_cell};
     use blaze_surface::{Edition, FileItemsView, ItemIndex};
 
     #[test]
     fn restored_outline_names_the_same_text_as_the_item_record() {
         let file = crate::signature::SignatureFile::new(b"src/order/mod.rs");
         let cells = |body: &str, padding: &str| {
-            let text = format!("{padding}struct A; impl A {{ const fn r#width() -> usize {{ {body} }} }} impl From<A> for u8 {{ fn from(_: A) -> u8 {{ 0 }} }}");
+            let text = format!(
+                "{padding}struct A; impl A {{ const fn r#width() -> usize {{ {body} }} }} impl From<A> for u8 {{ fn from(_: A) -> u8 {{ 0 }} }}"
+            );
             let outline = blaze_zir::file_items::outline(&text, Edition::E2021);
-            let bytes = outline.to_file_items(&text, ContentId::of("test file", text.as_bytes())).expect("outline serializes");
+            let bytes = outline
+                .to_file_items(&text, ContentId::of("test file", text.as_bytes()))
+                .expect("outline serializes");
             let view = FileItemsView::read(&bytes).expect("outline opens");
             let mut defines = SVec::new();
             item_cells(file, view, &mut defines);
             let mut width = None;
             for (i, item) in outline.items().iter().enumerate() {
                 let chain = blaze_zir::item_chain(&outline, item, &text);
-                assert_eq!(crate::signature::stored_chain(view, ItemIndex(u32::try_from(i).expect("fixture item index fits u32"))), chain, "stored and live item identity at {i}");
+                assert_eq!(
+                    crate::signature::stored_chain(
+                        view,
+                        ItemIndex(u32::try_from(i).expect("fixture item index fits u32"))
+                    ),
+                    chain,
+                    "stored and live item identity at {i}"
+                );
                 if item.name.is_some_and(|name| item.text(&text, name) == "r#width") {
                     let entry = file.entry_from_chain(chain);
                     let owner = file.entry(&outline, outline.item(item.parent.unwrap()), &text);
                     let member = member_entry(owner, item.kind(), "width");
-                    let get = |cell| defines.iter().find(|(id, _)| *id == cell).expect("the file publishes this facet").1;
-                    width = Some((entry, get(signature_cell(entry)), get(definition_cell(entry)), get(signature_cell(member)), get(definition_cell(member))));
+                    let get = |cell| {
+                        defines
+                            .iter()
+                            .find(|(id, _)| *id == cell)
+                            .expect("the file publishes this facet")
+                            .1
+                    };
+                    width = Some((
+                        entry,
+                        get(signature_cell(entry)),
+                        get(definition_cell(entry)),
+                        get(signature_cell(member)),
+                        get(definition_cell(member)),
+                    ));
                 }
             }
             width.expect("the raw identifier names the associated const fn")

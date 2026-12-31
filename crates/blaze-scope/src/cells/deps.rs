@@ -62,9 +62,9 @@ pub(crate) struct BuiltDeps<'q, 'r, 'a> {
 
 impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
     fn has_module(&self, module: ItemKey) -> bool {
-        self.built.of(module).is_some_and(|d| {
-            d.scope(module).is_some() || (d.errored() && d.root() == module)
-        })
+        self.built
+            .of(module)
+            .is_some_and(|d| d.scope(module).is_some() || (d.errored() && d.root() == module))
     }
 
     fn crate_root(&self, krate: CrateItemKey) -> Option<ItemKey> {
@@ -82,7 +82,8 @@ impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
     }
     fn name_in(&self, module: ItemKey, ns: Namespace, name: &'a str) -> DepAnswer {
         let failed_root = self.built.of(module).is_some_and(|d| d.errored() && d.root() == module);
-        let mut scratch = self.through.take().unwrap_or_else(|| blaze_surface::ThroughScratch::new());
+        let mut scratch =
+            self.through.take().unwrap_or_else(|| blaze_surface::ThroughScratch::new());
         let tracked = self.built.lookup_tracked_in(module, ns, name, &mut scratch);
         self.through.set(Some(scratch));
         let found = tracked.binding();
@@ -100,7 +101,9 @@ impl<'a> DepNames<&'a str> for BuiltDeps<'_, '_, 'a> {
         match found {
             // An error record has no exports by design. Its own root's missing
             // read is terminal for this dependency snapshot, not an infra miss.
-            Err(crate::resolve::DepFailure::NotRead(m)) if failed_root && m == module => DepAnswer::NotFound,
+            Err(crate::resolve::DepFailure::NotRead(m)) if failed_root && m == module => {
+                DepAnswer::NotFound
+            }
             Err(_) => DepAnswer::Unknown,
             Ok(None) => DepAnswer::NotFound,
             Ok(Some(b)) => match b.state {
@@ -120,7 +123,9 @@ fn forgets(found: Option<crate::Binding>) -> bool {
         (Plant::ForgetFound, Some(_)) => true,
         (Plant::ForgetFailed, None) => true,
         (Plant::ForgetGlobs, Some(b)) => b.origin == crate::Origin::Glob,
-        (Plant::None, _) | (Plant::ForgetFound | Plant::ForgetGlobs, None) | (Plant::ForgetFailed, Some(_)) => false,
+        (Plant::None, _)
+        | (Plant::ForgetFound | Plant::ForgetGlobs, None)
+        | (Plant::ForgetFailed, Some(_)) => false,
     }
 }
 

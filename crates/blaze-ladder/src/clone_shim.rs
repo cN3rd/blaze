@@ -16,9 +16,9 @@ use core::cell::RefCell;
 
 use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, Instance};
+use blaze_typeck::{ItemKey, LangItem, List, PNode, PTy, PortableTys, ResolveError};
 use hashbrown::HashMap as Map;
 use std::vec::Vec;
-use blaze_typeck::{ItemKey, LangItem, List, PNode, PTy, PortableTys, ResolveError};
 
 use crate::fn_shim::past_ground;
 use crate::seam::{FrontEnd, LangRefusal};
@@ -35,14 +35,38 @@ impl CopyRule {
     fn of(node: PNode) -> Option<Self> {
         match node {
             PNode::FnDef(..) | PNode::FnPtr(..) => Some(Self::Always),
-            PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..) => Some(Self::Solver),
-            PNode::Closure { owner, ordinal, args } => Some(Self::Captures { owner, ordinal, args }),
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Str | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-            | PNode::Array(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Future(..)
-            | PNode::Coroutine { .. } | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..)
-            | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-            | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
+            PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..) => {
+                Some(Self::Solver)
+            }
+            PNode::Closure { owner, ordinal, args } => {
+                Some(Self::Captures { owner, ordinal, args })
+            }
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
             | PNode::Foreign(_) => None,
         }
     }
@@ -50,7 +74,12 @@ impl CopyRule {
 
 /// Recognize a tabled shim without asking the solver. Before impl selection, leave ADTs
 /// to the resolver so explicit implementations (including clone_from) always win.
-fn recognize(method: Option<ItemKey>, called: Instance, ground: &PortableTys<'_>, include_adt: bool) -> Result<Option<CloneShim>, BuildError> {
+fn recognize(
+    method: Option<ItemKey>,
+    called: Instance,
+    ground: &PortableTys<'_>,
+    include_adt: bool,
+) -> Result<Option<CloneShim>, BuildError> {
     if method != Some(called.item) {
         return Ok(None);
     }
@@ -62,7 +91,11 @@ fn recognize(method: Option<ItemKey>, called: Instance, ground: &PortableTys<'_>
     Ok(CloneShim::of(called.item, me, node))
 }
 
-pub(crate) fn language_clone<P: FrontEnd>(program: &P, called: Instance, ground: &PortableTys<'_>) -> Result<Option<CloneShim>, BuildError> {
+pub(crate) fn language_clone<P: FrontEnd>(
+    program: &P,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<CloneShim>, BuildError> {
     recognize(program.lang_trait_fn(LangItem::Clone, "clone"), called, ground, true)
 }
 
@@ -76,7 +109,11 @@ fn only_arg(called: Instance, ground: &PortableTys<'_>) -> Result<Option<PTy>, B
 /// Builtin `Clone::clone` for types that can never have a user-written `impl Clone` (checked
 /// before `FrontEnd::resolve`). `PNode::Adt` is intentionally excluded here so an explicit
 /// `impl Clone for S` always wins via `resolve`; see [`language_clone_adt`].
-pub(crate) fn language_clone_unconditional<P: FrontEnd>(program: &P, called: Instance, ground: &PortableTys<'_>) -> Result<Option<CloneShim>, BuildError> {
+pub(crate) fn language_clone_unconditional<P: FrontEnd>(
+    program: &P,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<CloneShim>, BuildError> {
     recognize(program.lang_trait_fn(LangItem::Clone, "clone"), called, ground, false)
 }
 
@@ -110,8 +147,13 @@ pub(crate) fn language_clone_adt<P: FrontEnd>(
 /// whose inner `source.clone()` hits [`language_clone_unconditional`]. `PNode::Adt` is
 /// intentionally excluded here so an explicit `impl Clone for S` (which may override
 /// `clone_from`) always wins via `resolve`; see [`language_clone_from_adt`].
-pub(crate) fn language_clone_from_unconditional<P: FrontEnd>(program: &P, called: Instance, ground: &PortableTys<'_>) -> Result<Option<ItemKey>, BuildError> {
-    Ok(recognize(program.lang_trait_fn(LangItem::Clone, "clone_from"), called, ground, false)?.map(|shim| shim.clone))
+pub(crate) fn language_clone_from_unconditional<P: FrontEnd>(
+    program: &P,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<ItemKey>, BuildError> {
+    Ok(recognize(program.lang_trait_fn(LangItem::Clone, "clone_from"), called, ground, false)?
+        .map(|shim| shim.clone))
 }
 
 /// `called`'s single argument when it is an ADT (the `AUTO_COPY_PUB` path), `Ok(None)` for
@@ -133,20 +175,28 @@ pub(crate) fn language_default_method_adt<P: FrontEnd>(
 ) -> Result<Option<(ItemKey, List)>, ResolveError> {
     if program.lang_trait_fn(LangItem::Clone, "clone_from") == Some(called.item) {
         let Some(me) = adt_self(called, ground)? else { return Ok(None) };
-        return Ok(program.holds_args(caller, trait_, &[me], ground)?.then_some((called.item, called.args)));
+        return Ok(program
+            .holds_args(caller, trait_, &[me], ground)?
+            .then_some((called.item, called.args)));
     }
     if program.lang_trait_fn(LangItem::Eq, "assert_receiver_is_total_eq") == Some(called.item) {
         let Some(me) = adt_self(called, ground)? else { return Ok(None) };
-        return Ok(program.holds_args(caller, trait_, &[me], ground)?.then_some((called.item, called.args)));
+        return Ok(program
+            .holds_args(caller, trait_, &[me], ground)?
+            .then_some((called.item, called.args)));
     }
     if program.lang_trait_fn(LangItem::PartialEq, "ne") == Some(called.item) {
         let &[me, rhs] = ground.view().list(called.args).map_err(ResolveError::Check)? else {
             return Ok(None);
         };
-        if me != rhs || !matches!(ground.view().node(me).map_err(ResolveError::Check)?, PNode::Adt(..)) {
+        if me != rhs
+            || !matches!(ground.view().node(me).map_err(ResolveError::Check)?, PNode::Adt(..))
+        {
             return Ok(None);
         }
-        return Ok(program.holds_args(caller, trait_, &[me, me], ground)?.then_some((called.item, called.args)));
+        return Ok(program
+            .holds_args(caller, trait_, &[me, me], ground)?
+            .then_some((called.item, called.args)));
     }
     if program.lang_trait_fn(LangItem::Hash, "hash_slice") == Some(called.item) {
         let &[me, _hasher] = ground.view().list(called.args).map_err(ResolveError::Check)? else {
@@ -155,7 +205,9 @@ pub(crate) fn language_default_method_adt<P: FrontEnd>(
         if !matches!(ground.view().node(me).map_err(ResolveError::Check)?, PNode::Adt(..)) {
             return Ok(None);
         }
-        return Ok(program.holds_args(caller, trait_, &[me], ground)?.then_some((called.item, called.args)));
+        return Ok(program
+            .holds_args(caller, trait_, &[me], ground)?
+            .then_some((called.item, called.args)));
     }
     Ok(None)
 }
@@ -169,7 +221,11 @@ pub(crate) struct LanguageFrom {
 
 /// Recognizes a call to `From::from` where `Self` is a structural union `Dst` and `T` is a strict
 /// member or strict sub-union of `Dst` (`Src != Dst`).
-pub(crate) fn language_from<P: FrontEnd>(program: &P, called: Instance, ground: &PortableTys<'_>) -> Result<Option<LanguageFrom>, BuildError> {
+pub(crate) fn language_from<P: FrontEnd>(
+    program: &P,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<LanguageFrom>, BuildError> {
     let Some(from) = program.lang_trait_fn(LangItem::From, "from") else { return Ok(None) };
     if called.item != from {
         return Ok(None);
@@ -209,12 +265,17 @@ pub(crate) fn is_language_fn_ptr_item<P: FrontEnd>(program: &P, item: ItemKey) -
 }
 
 /// Recognizes a call to a builtin `FnPtr` trait method where `Self` is a function pointer.
-pub(crate) fn language_fn_ptr<P: FrontEnd>(program: &P, called: Instance, ground: &PortableTys<'_>) -> Result<Option<LanguageFnPtr>, BuildError> {
+pub(crate) fn language_fn_ptr<P: FrontEnd>(
+    program: &P,
+    called: Instance,
+    ground: &PortableTys<'_>,
+) -> Result<Option<LanguageFnPtr>, BuildError> {
     if !is_language_fn_ptr_item(program, called.item) {
         return Ok(None);
     }
     let Some(me) = only_arg(called, ground)? else { return Ok(None) };
-    Ok(matches!(ground.view().node(me).map_err(past_ground)?, PNode::FnPtr(..)).then_some(LanguageFnPtr { item: called.item }))
+    Ok(matches!(ground.view().node(me).map_err(past_ground)?, PNode::FnPtr(..))
+        .then_some(LanguageFnPtr { item: called.item }))
 }
 
 /// Why a builtin clone's `Self: Copy` has no answer, or a shim's fn item self was not resolved
@@ -268,7 +329,9 @@ fn capture_keys(
 ) -> Result<Option<List>, BuildError> {
     let mut captures = None;
     let mut todo = Vec::new();
-    let mut done = Map::<PTy, bool, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut done = Map::<PTy, bool, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
     todo.push((me, Some(0usize)));
     while let Some((ty, depth)) = todo.pop() {
         let Some(depth) = depth else {
@@ -277,7 +340,9 @@ fn capture_keys(
         };
         match done.get(&ty).copied() {
             Some(true) => continue,
-            Some(false) => return Err(BuildError::Malformed { what: "recursive by-value clone field" }),
+            Some(false) => {
+                return Err(BuildError::Malformed { what: "recursive by-value clone field" });
+            }
             None => {}
         }
         if depth >= 256 {
@@ -299,25 +364,34 @@ fn capture_keys(
                 let adt = facts.adt(item).ok_or(BuildError::NoAdt { adt: item })?;
                 let args = <[_]>::to_vec(view.list(l).map_err(past_ground)?);
                 if usize::try_from(adt.generics) != Ok(args.len()) {
-                    return Err(BuildError::Malformed { what: "wrong generic argument count for clone field" });
+                    return Err(BuildError::Malformed {
+                        what: "wrong generic argument count for clone field",
+                    });
                 }
                 for field in adt.fields.iter().rev() {
-                    let t = blaze_build::ground(adt.types, field.ty, args.as_slice(), ground, facts)?;
+                    let t =
+                        blaze_build::ground(adt.types, field.ty, args.as_slice(), ground, facts)?;
                     todo.push((t, child));
                 }
             }
             PNode::Closure { owner, ordinal, args } | PNode::Coroutine { owner, ordinal, args } => {
                 let (types, env) = if matches!(node, PNode::Closure { .. }) {
-                    let c = facts.closure(owner, ordinal).ok_or(BuildError::ClosureOwnerUnchecked { owner, ordinal })?;
+                    let c = facts
+                        .closure(owner, ordinal)
+                        .ok_or(BuildError::ClosureOwnerUnchecked { owner, ordinal })?;
                     (c.types, c.env)
                 } else {
-                    let c = facts.coroutine(owner, ordinal).ok_or(BuildError::CoroutineOwnerUnchecked { owner, ordinal })?;
+                    let c = facts
+                        .coroutine(owner, ordinal)
+                        .ok_or(BuildError::CoroutineOwnerUnchecked { owner, ordinal })?;
                     (c.types, c.env)
                 };
                 let args = <[_]>::to_vec(view.list(args).map_err(past_ground)?);
                 let env = blaze_build::ground(types, env, args.as_slice(), ground, facts)?;
                 let PNode::Tuple(fields) = ground.view().node(env).map_err(past_ground)? else {
-                    return Err(BuildError::Malformed { what: "a capture environment that is not a tuple" });
+                    return Err(BuildError::Malformed {
+                        what: "a capture environment that is not a tuple",
+                    });
                 };
                 if ty == me {
                     captures = Some(fields);
@@ -327,12 +401,31 @@ fn capture_keys(
                 key.push(env);
                 todo.push((env, child));
             }
-            PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Bool | PNode::Char | PNode::Int(_)
-            | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never | PNode::Ref(..)
-            | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Future(..) | PNode::Param(_)
-            | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-            | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_)
-            | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+            PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::Future(..)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {}
         }
     }
     Ok(captures)
@@ -360,12 +453,11 @@ impl CloneShim {
             (CopyRule::Solver, None) => false,
             (CopyRule::Solver, Some(copy)) => holds(copy, self.me, ground)?,
             (CopyRule::Captures { .. }, copy) => {
-                let l = captures.ok_or(BuildError::Malformed { what: "missing clone capture list" })?;
+                let l =
+                    captures.ok_or(BuildError::Malformed { what: "missing clone capture list" })?;
                 let mut all = copy.is_some();
                 if let Some(copy) = copy {
-                    let fields = {
-                        <[_]>::to_vec(ground.view().list(l).map_err(past_ground)?)
-                    };
+                    let fields = { <[_]>::to_vec(ground.view().list(l).map_err(past_ground)?) };
                     for &field in fields.as_slice() {
                         if !holds(copy, field, ground)? {
                             all = false;
@@ -410,7 +502,11 @@ impl Clones {
     /// `called` as a builtin `clone` (module doc), including `AUTO_COPY_PUB` ADTs (used once
     /// an instance has already been declared as the trait's `clone`); `Ok(None)` for any other
     /// call; `Err` when its arguments are not in the ground table.
-    pub(crate) fn shim_of(&self, called: Instance, ground: &PortableTys<'_>) -> Result<Option<CloneShim>, BuildError> {
+    pub(crate) fn shim_of(
+        &self,
+        called: Instance,
+        ground: &PortableTys<'_>,
+    ) -> Result<Option<CloneShim>, BuildError> {
         recognize(self.clone, called, ground, true)
     }
 
@@ -481,7 +577,6 @@ impl Clones {
         shim: CloneShim,
         ground: &mut PortableTys<'_>,
     ) -> Result<(), NoteError> {
-
         if self.copies.borrow().contains_key(&shim.me) {
             return Ok(());
         }
@@ -497,8 +592,9 @@ impl Clones {
 
     /// A shim cannot be keyed or built without its recorded decision and caller.
     pub(crate) fn plan_of(&self, shim: CloneShim) -> Result<(ClonePlan, usize), BuildError> {
-        self.copies.borrow().get(&shim.me).copied()
-            .ok_or(BuildError::Malformed { what: "a builtin `clone` used before its `Self: Copy` was asked" })
+        self.copies.borrow().get(&shim.me).copied().ok_or(BuildError::Malformed {
+            what: "a builtin `clone` used before its `Self: Copy` was asked",
+        })
     }
 }
 
@@ -664,11 +760,23 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
     struct Facts<'a>(ClosureFacts<'a>);
     impl LayoutFacts for Facts<'_> {
         fn adt(&self, _: ItemKey) -> Option<Adt<'_>> {
-            Some(Adt { kind: AdtKind::Struct, generics: 1, variants: &[], fields: &[], types: self.0.types })
+            Some(Adt {
+                kind: AdtKind::Struct,
+                generics: 1,
+                variants: &[],
+                fields: &[],
+                types: self.0.types,
+            })
         }
-        fn repr(&self, item: ItemKey) -> Result<ReprAttrs, Missing> { Err(Missing { item }) }
-        fn discriminant(&self, item: ItemKey, _: u32) -> Result<Option<i128>, Missing> { Err(Missing { item }) }
-        fn valid_range(&self, item: ItemKey) -> Result<ValidRange, Missing> { Err(Missing { item }) }
+        fn repr(&self, item: ItemKey) -> Result<ReprAttrs, Missing> {
+            Err(Missing { item })
+        }
+        fn discriminant(&self, item: ItemKey, _: u32) -> Result<Option<i128>, Missing> {
+            Err(Missing { item })
+        }
+        fn valid_range(&self, item: ItemKey) -> Result<ValidRange, Missing> {
+            Err(Missing { item })
+        }
         fn closure(&self, owner: ItemKey, ordinal: u32) -> Option<ClosureFacts<'_>> {
             (owner == ItemKey(3) && ordinal == 0).then_some(self.0)
         }
@@ -688,7 +796,8 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
     let wide_fields = crate::must_ok(types.intern_list(&[wide]), "intern wide fields");
     let byte_env = crate::must_ok(types.intern(PNode::Tuple(byte_fields)), "intern byte env");
     let wide_env = crate::must_ok(types.intern(PNode::Tuple(wide_fields)), "intern wide env");
-    let facts = Facts(ClosureFacts { types: types.view(), kind: blaze_build::FnTrait::Fn, sig, env });
+    let facts =
+        Facts(ClosureFacts { types: types.view(), kind: blaze_build::FnTrait::Fn, sig, env });
     let mut ground = PortableTys::new();
     let ch = crate::must_ok(ground.intern(PNode::Char), "intern ch");
     let args = crate::must_ok(ground.intern_list(&[ch]), "intern args");
@@ -697,56 +806,100 @@ fn clone_plan_keys_the_solver_answer_and_grounded_captures() {
     let owner = ItemKey(3);
 
     // Same tuple, closure identity and Copy answer, different capture ABI.
-    let closure = crate::must_ok(ground.intern(PNode::Closure { owner, ordinal: 0, args }), "intern closure");
-    let tuple = PNode::Tuple(crate::must_ok(ground.intern_list(&[closure]), "intern closure fields"));
+    let closure =
+        crate::must_ok(ground.intern(PNode::Closure { owner, ordinal: 0, args }), "intern closure");
+    let tuple =
+        PNode::Tuple(crate::must_ok(ground.intern_list(&[closure]), "intern closure fields"));
     let tuple_ty = crate::must_ok(ground.intern(tuple), "intern tuple");
     let shim = crate::must_some(CloneShim::of(clone, tuple_ty, tuple), "tuple clone shim");
     let [small, large] = [byte_env, wide_env].map(|env| {
         let changed = Facts(ClosureFacts { env, ..facts.0 });
-        crate::must_ok(shim.plan(Some(copy), &changed, &mut ground, |_, _, _| Ok(true)), "plan changed captures")
+        crate::must_ok(
+            shim.plan(Some(copy), &changed, &mut ground, |_, _, _| Ok(true)),
+            "plan changed captures",
+        )
     });
     assert!(small.bytes && large.bytes);
     assert_ne!(small.key_args, large.key_args);
 
     for node in [
-        PNode::Tuple(args), PNode::Record(RecordSchema(1), args), PNode::Union(args),
-        PNode::Adt(owner, args), PNode::Closure { owner, ordinal: 0, args },
-        PNode::FnDef(owner, args), PNode::FnPtr(args, FnPtrHeader::RUST),
+        PNode::Tuple(args),
+        PNode::Record(RecordSchema(1), args),
+        PNode::Union(args),
+        PNode::Adt(owner, args),
+        PNode::Closure { owner, ordinal: 0, args },
+        PNode::FnDef(owner, args),
+        PNode::FnPtr(args, FnPtrHeader::RUST),
     ] {
         let me = crate::must_ok(ground.intern(node), "intern receiver");
-        let called = Instance { item: clone, args: crate::must_ok(ground.intern_list(&[me]), "receiver arguments") };
-        let recognized = crate::must_ok(recognize(Some(clone), called, &ground, true), "recognize with ADTs");
+        let called = Instance {
+            item: clone,
+            args: crate::must_ok(ground.intern_list(&[me]), "receiver arguments"),
+        };
+        let recognized =
+            crate::must_ok(recognize(Some(clone), called, &ground, true), "recognize with ADTs");
         let shim = crate::must_some(recognized, "clone shim");
-        let without_adts = crate::must_ok(recognize(Some(clone), called, &ground, false), "recognize without ADTs");
+        let without_adts = crate::must_ok(
+            recognize(Some(clone), called, &ground, false),
+            "recognize without ADTs",
+        );
         assert_eq!(without_adts.is_none(), matches!(node, PNode::Adt(..)));
         let always = matches!(node, PNode::FnDef(..) | PNode::FnPtr(..));
-        let no_copy = crate::must_ok(shim.plan(None, &facts, &mut ground, |_, _, _| unreachable!()), "plan without Copy");
+        let no_copy = crate::must_ok(
+            shim.plan(None, &facts, &mut ground, |_, _, _| unreachable!()),
+            "plan without Copy",
+        );
         assert_eq!(no_copy.bytes, always);
-        let yes = crate::must_ok(shim.plan(Some(copy), &facts, &mut ground, |_, _, _| Ok(true)), "plan with Copy");
+        let yes = crate::must_ok(
+            shim.plan(Some(copy), &facts, &mut ground, |_, _, _| Ok(true)),
+            "plan with Copy",
+        );
         let mut count = 0;
-        let no = crate::must_ok(shim.plan(Some(copy), &facts, &mut ground, |trait_, ty, table| {
-            assert_eq!(trait_, copy);
-            count += 1;
-            if matches!(node, PNode::Closure { .. }) {
-                assert_eq!(crate::must_ok(table.view().node(ty), "capture type"), if count == 1 { PNode::Bool } else { PNode::Char });
-                return Ok(ty != ch);
+        let no = crate::must_ok(
+            shim.plan(Some(copy), &facts, &mut ground, |trait_, ty, table| {
+                assert_eq!(trait_, copy);
+                count += 1;
+                if matches!(node, PNode::Closure { .. }) {
+                    assert_eq!(
+                        crate::must_ok(table.view().node(ty), "capture type"),
+                        if count == 1 { PNode::Bool } else { PNode::Char }
+                    );
+                    return Ok(ty != ch);
+                }
+                assert_eq!(ty, me);
+                Ok(false)
+            }),
+            "plan non-Copy receiver",
+        );
+        assert_eq!(
+            count,
+            if always {
+                0
+            } else if matches!(node, PNode::Closure { .. }) {
+                2
+            } else {
+                1
             }
-            assert_eq!(ty, me);
-            Ok(false)
-        }), "plan non-Copy receiver");
-        assert_eq!(count, if always { 0 } else if matches!(node, PNode::Closure { .. }) { 2 } else { 1 });
+        );
         assert!(yes.bytes);
         assert_eq!(no.bytes, always);
         assert_eq!(yes.key_args == no.key_args, always);
         if matches!(node, PNode::Closure { .. }) {
             let uncaptured = Facts(ClosureFacts { env: empty, ..facts.0 });
-            let other = crate::must_ok(shim.plan(Some(copy), &uncaptured, &mut ground, |_, _, _| unreachable!()), "plan empty closure");
+            let other = crate::must_ok(
+                shim.plan(Some(copy), &uncaptured, &mut ground, |_, _, _| unreachable!()),
+                "plan empty closure",
+            );
             assert!(other.bytes);
             assert_ne!(other.key_args, yes.key_args);
         }
         if !always {
-            let error = shim.plan(Some(copy), &facts, &mut ground, |_, _, _| Err(ResolveError::NotGround { item: clone }));
-            assert!(matches!(error, Err(NoteError::Resolve(ResolveError::NotGround { item })) if item == clone));
+            let error = shim.plan(Some(copy), &facts, &mut ground, |_, _, _| {
+                Err(ResolveError::NotGround { item: clone })
+            });
+            assert!(
+                matches!(error, Err(NoteError::Resolve(ResolveError::NotGround { item })) if item == clone)
+            );
         }
     }
 }

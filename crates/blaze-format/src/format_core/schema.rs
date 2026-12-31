@@ -372,7 +372,8 @@ mod tests {
             schema_of(&[Part::Str("a"), Part::Str("bc")])
         );
         assert_eq!(schema_of(&[]).0.0, runtime(&[]));
-        let many: [Part<'_>; 200] = core::array::from_fn(|n| Part::U64(crate::format_core::wire_size(n)));
+        let many: [Part<'_>; 200] =
+            core::array::from_fn(|n| Part::U64(crate::format_core::wire_size(n)));
         let mut framed = [0u8; 200 * 16];
         for (n, frame) in framed.chunks_exact_mut(16).enumerate() {
             let (len, value) = frame.split_at_mut(8);

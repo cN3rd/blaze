@@ -24,8 +24,8 @@ use core::fmt;
 
 use alloc::collections::TryReserveError;
 
-use crate::policy::{EffectPolyError, EffectSet, LoweringMode};
 use crate::ids::Ty;
+use crate::policy::{EffectPolyError, EffectSet, LoweringMode};
 
 /// Metadata for a closure parameter of an `inline fn`.
 ///
@@ -549,12 +549,12 @@ pub const fn propagate_inline_effects(
 #[cfg(test)]
 mod tests {
 
-    use crate::policy::{EffectSet, LoweringMode};
     use crate::ids::{IntTy, Ty, UintTy};
     use crate::inline_closure::{
         EnclosingControlCtx, InlineCheckError, InlineClosureError, InlineClosureParam, InlineFnSig,
         InlineParamUse, NonLocalTarget, NonLocalTargetError, propagate_inline_effects,
     };
+    use crate::policy::{EffectSet, LoweringMode};
 
     #[test]
     fn closure_effects_must_cover_exactly_the_closure_slots() {

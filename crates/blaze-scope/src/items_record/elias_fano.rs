@@ -18,8 +18,8 @@ use core::fmt;
 
 use alloc::vec::Vec;
 
-use super::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
 use super::enc::ef::{Bit, QUANTUM};
+use super::enc::{EncError, Output, bits, ef, groups, len32, patch32, read32, read64};
 
 const MAGIC: &[u8; 6] = b"BZEF01";
 const HEADER: usize = 24;
@@ -93,7 +93,8 @@ impl Layout {
 /// Append one column. Returns its byte length. Check input before growing
 /// the output so a rejected sequence leaves any earlier columns intact.
 pub(super) fn encode_to<T: Copy + Into<u64>>(
-    values: &[T], out: &mut Vec<u8>,
+    values: &[T],
+    out: &mut Vec<u8>,
 ) -> Result<usize, EliasFanoError> {
     let n = values.len();
     let count = len32(n, "Elias-Fano offsets")?;
@@ -112,34 +113,45 @@ pub(super) fn encode_to<T: Copy + Into<u64>>(
     *bytes.get_mut(6).ok_or_else(|| corrupt("missing low width", 6))? = width;
     patch32(bytes, 8, count)?;
     patch32(bytes, 12, layout.high_bits as u32)?;
-    bytes.get_mut(16..HEADER).ok_or_else(|| corrupt("missing universe", 16))?
+    bytes
+        .get_mut(16..HEADER)
+        .ok_or_else(|| corrupt("missing universe", 16))?
         .copy_from_slice(&universe.to_le_bytes());
     let mask = bits::mask(width);
-    let low = bytes.get_mut(HEADER..layout.high).ok_or_else(|| corrupt("missing low bits", HEADER))?;
-    bits::pack_into(n, width, low, values.iter().map(|&item| {
-        let value: u64 = item.into();
-        value & mask
-    }))?;
+    let low =
+        bytes.get_mut(HEADER..layout.high).ok_or_else(|| corrupt("missing low bits", HEADER))?;
+    bits::pack_into(
+        n,
+        width,
+        low,
+        values.iter().map(|&item| {
+            let value: u64 = item.into();
+            value & mask
+        }),
+    )?;
     let (data, hints) = bytes.split_at_mut(layout.ones);
-    let high = data.get_mut(layout.high..).ok_or_else(|| corrupt("missing high bits", layout.high))?;
+    let high =
+        data.get_mut(layout.high..).ok_or_else(|| corrupt("missing high bits", layout.high))?;
     for (i, &item) in values.iter().enumerate() {
         let value: u64 = item.into();
         let at = i + ((value >> width) as usize);
-        *high.get_mut(at / 8).ok_or_else(|| corrupt("missing high bit", layout.high + at / 8))?
-            |= 1u8 << (at % 8);
+        *high
+            .get_mut(at / 8)
+            .ok_or_else(|| corrupt("missing high bit", layout.high + at / 8))? |= 1u8 << (at % 8);
     }
     for (bit, base) in [(Bit::One, 0), (Bit::Zero, layout.zeros - layout.ones)] {
-        ef::samples(|w| ef::word_at(high, w * 8), layout.high_bits, bit, |rank, at| {
-            patch32(hints, base + rank * 4, at as u32)
-        })?;
+        ef::samples(
+            |w| ef::word_at(high, w * 8),
+            layout.high_bits,
+            bit,
+            |rank, at| patch32(hints, base + rank * 4, at as u32),
+        )?;
     }
     Ok(layout.end)
 }
 
-
-#[cfg(test)] pub(super) fn encode_u64_to(
-    values: &[u64], out: &mut Vec<u8>,
-) -> Result<usize, EliasFanoError> {
+#[cfg(test)]
+pub(super) fn encode_u64_to(values: &[u64], out: &mut Vec<u8>) -> Result<usize, EliasFanoError> {
     encode_to(values, out)
 }
 
@@ -158,7 +170,8 @@ pub(super) struct EliasFanoView<'a> {
 
 impl<'a> EliasFanoView<'a> {
     pub(super) fn from_bytes(bytes: &'a [u8]) -> Result<Self, EliasFanoError> {
-        let header = bytes.get(..HEADER).ok_or_else(|| corrupt("short Elias-Fano header", bytes.len()))?;
+        let header =
+            bytes.get(..HEADER).ok_or_else(|| corrupt("short Elias-Fano header", bytes.len()))?;
         if header.get(..6) != Some(MAGIC.as_slice()) || header.get(7) != Some(&0) {
             return Err(corrupt("Elias-Fano magic, version or reserved field", 0));
         }
@@ -178,11 +191,19 @@ impl<'a> EliasFanoView<'a> {
             return Err(corrupt("Elias-Fano section lengths", bytes.len().min(layout.end)));
         }
         let view = Self {
-            n, width: layout.width, universe,
+            n,
+            width: layout.width,
+            universe,
             low: bytes.get(HEADER..layout.ones).ok_or_else(|| corrupt("low bits", HEADER))?,
-            high: bytes.get(layout.high..layout.ones).ok_or_else(|| corrupt("high bits", layout.high))?,
-            ones: bytes.get(layout.ones..layout.zeros).ok_or_else(|| corrupt("one directory", layout.ones))?,
-            zeros: bytes.get(layout.zeros..).ok_or_else(|| corrupt("zero directory", layout.zeros))?,
+            high: bytes
+                .get(layout.high..layout.ones)
+                .ok_or_else(|| corrupt("high bits", layout.high))?,
+            ones: bytes
+                .get(layout.ones..layout.zeros)
+                .ok_or_else(|| corrupt("one directory", layout.ones))?,
+            zeros: bytes
+                .get(layout.zeros..)
+                .ok_or_else(|| corrupt("zero directory", layout.zeros))?,
         };
         if n == 0 {
             return Ok(view);
@@ -199,23 +220,32 @@ impl<'a> EliasFanoView<'a> {
         {
             return Err(corrupt("last high bucket or high padding", layout.high + last / 8));
         }
-        let count: usize = (0..view.high.len() / 8).map(|w| view.word(w).count_ones() as usize).sum();
+        let count: usize =
+            (0..view.high.len() / 8).map(|w| view.word(w).count_ones() as usize).sum();
         if count != n {
             return Err(corrupt("Elias-Fano high popcount", layout.high));
         }
         for (bit, base) in [(Bit::One, layout.ones), (Bit::Zero, layout.zeros)] {
-            ef::samples(|w| view.word(w), layout.high_bits, bit, |rank, pos| {
-                let at = base + 4 * rank;
-                if ((read32(bytes, at, "select sample")?) as usize) != pos {
-                    return Err(corrupt("incorrect Elias-Fano select sample", at));
-                }
-                Ok(())
-            })?;
+            ef::samples(
+                |w| view.word(w),
+                layout.high_bits,
+                bit,
+                |rank, pos| {
+                    let at = base + 4 * rank;
+                    if ((read32(bytes, at, "select sample")?) as usize) != pos {
+                        return Err(corrupt("incorrect Elias-Fano select sample", at));
+                    }
+                    Ok(())
+                },
+            )?;
         }
         let mut previous = 0;
         for (i, value) in view.values().enumerate() {
             if value < previous {
-                return Err(corrupt("decreasing Elias-Fano offsets", HEADER + i * usize::from(view.width) / 8));
+                return Err(corrupt(
+                    "decreasing Elias-Fano offsets",
+                    HEADER + i * usize::from(view.width) / 8,
+                ));
             }
             previous = value;
         }
@@ -225,7 +255,6 @@ impl<'a> EliasFanoView<'a> {
         Ok(view)
     }
 
-
     pub(super) fn is_empty(&self) -> bool {
         self.n == 0
     }
@@ -233,7 +262,6 @@ impl<'a> EliasFanoView<'a> {
     pub(super) fn low_bits(&self) -> u8 {
         self.width
     }
-
 
     #[inline(always)]
     fn word(&self, w: usize) -> u64 {
@@ -256,9 +284,9 @@ impl<'a> EliasFanoView<'a> {
     #[inline(always)]
     fn select0(&self, bucket: usize) -> Option<usize> {
         // A valid zero rank is reached before the last word's padding.
-        ef::select_from(bucket, self.zeros, self.high.len() / 8, |w| !self.word(w)).map(|(at, _)| at)
+        ef::select_from(bucket, self.zeros, self.high.len() / 8, |w| !self.word(w))
+            .map(|(at, _)| at)
     }
-
 
     #[inline(always)]
     pub(super) fn checked_get(&self, i: usize) -> Option<u64> {
@@ -266,7 +294,8 @@ impl<'a> EliasFanoView<'a> {
     }
 
     /// Adjacent offsets, or an empty span at the end if no pair remains.
-    #[cfg(test)] #[inline(always)]
+    #[cfg(test)]
+    #[inline(always)]
     pub(super) fn get_pair(&self, i: usize) -> (u64, u64) {
         let end = (self.universe, self.universe);
         if i >= self.n.saturating_sub(1) {
@@ -292,7 +321,8 @@ impl<'a> EliasFanoView<'a> {
 
     /// Rightmost offset <= val. Jump to the end of its bucket and inspect
     /// the last low field first. Binary search only inside a crowded bucket.
-    #[cfg(test)] pub(super) fn predecessor(&self, val: u64) -> Option<(usize, u64)> {
+    #[cfg(test)]
+    pub(super) fn predecessor(&self, val: u64) -> Option<(usize, u64)> {
         if self.is_empty() {
             return None;
         }
@@ -312,7 +342,8 @@ impl<'a> EliasFanoView<'a> {
         if tail <= val {
             return Some((last, tail));
         }
-        let start = if bucket == 0 { 0 } else { self.select0(bucket - 1)?.checked_sub(bucket - 1)? };
+        let start =
+            if bucket == 0 { 0 } else { self.select0(bucket - 1)?.checked_sub(bucket - 1)? };
         let (mut lo, mut hi) = (start, last);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
@@ -328,20 +359,22 @@ impl<'a> EliasFanoView<'a> {
 
     /// Visit each set bit once without consulting either directory.
     fn values(&self) -> impl Iterator<Item = u64> + '_ {
-        (0..self.high.len() / 8).flat_map(move |w| {
-            let mut word = self.word(w);
-            core::iter::from_fn(move || {
-                if word == 0 {
-                    return None;
-                }
-                let at = w * 64 + (word.trailing_zeros() as usize);
-                word &= word - 1;
-                Some(at)
+        (0..self.high.len() / 8)
+            .flat_map(move |w| {
+                let mut word = self.word(w);
+                core::iter::from_fn(move || {
+                    if word == 0 {
+                        return None;
+                    }
+                    let at = w * 64 + (word.trailing_zeros() as usize);
+                    word &= word - 1;
+                    Some(at)
+                })
             })
-        }).enumerate().map(move |(i, at)| self.value(at, i))
+            .enumerate()
+            .map(move |(i, at)| self.value(at, i))
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -350,7 +383,11 @@ mod tests {
     fn check_word(word: u64) {
         let mut remaining = word;
         for k in 0..word.count_ones() {
-            assert_eq!(ef::select_in_word(word, k), remaining.trailing_zeros(), "{word:#018x} rank {k}");
+            assert_eq!(
+                ef::select_in_word(word, k),
+                remaining.trailing_zeros(),
+                "{word:#018x} rank {k}"
+            );
             remaining &= remaining - 1;
         }
     }
@@ -358,8 +395,13 @@ mod tests {
     #[test]
     fn broadword_select_matches_clearing_the_lowest_bit() {
         for word in [
-            1u64, 1u64 << 63, u64::MAX, 0x8080_8080_8080_8080, 0x0101_0101_0101_0101,
-            0xff, 0xff00_0000_0000_0000,
+            1u64,
+            1u64 << 63,
+            u64::MAX,
+            0x8080_8080_8080_8080,
+            0x0101_0101_0101_0101,
+            0xff,
+            0xff00_0000_0000_0000,
         ] {
             check_word(word);
         }
@@ -387,14 +429,14 @@ mod tests {
         // n = 4, U = 17, l = 2. Lows [1,1,2,1], ones at [0,1,3,7].
         let mut out = Vec::new();
         ({ super::super::enc::encode_elias_fano(&[1u32, 1, 6, 17], &mut out) }).unwrap();
-        assert_eq!(out.as_slice(), &[
-            b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0,
-            4, 0, 0, 0, 9, 0, 0, 0,
-            17, 0, 0, 0, 0, 0, 0, 0,
-            0x65, 0, 0, 0, 0, 0, 0, 0,
-            0x8b, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 2, 0, 0, 0,
-        ]);
+        assert_eq!(
+            out.as_slice(),
+            &[
+                b'B', b'Z', b'E', b'F', b'0', b'1', 2, 0, 4, 0, 0, 0, 9, 0, 0, 0, 17, 0, 0, 0, 0,
+                0, 0, 0, 0x65, 0, 0, 0, 0, 0, 0, 0, 0x8b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0,
+                0,
+            ]
+        );
         let view = EliasFanoView::from_bytes(&out).unwrap();
         assert_eq!(view.get_pair(1), (1, 6));
         for x in 0..=18 {
@@ -424,16 +466,29 @@ mod tests {
             assert!(EliasFanoView::from_bytes(&out[..end]).is_err(), "length {end}");
         }
         for (at, mask) in [
-            (0, 1), (5, 1), (6, 67), (7, 1), (8, 1), (12, 1), (16, 1),
-            (HEADER, 1), (layout.high - 1, 128), (layout.high, 1),
-            (layout.ones - 1, 128), (layout.ones, 1), (layout.ones + 4, 1),
-            (layout.zeros, 1), (layout.zeros + 4, 1),
+            (0, 1),
+            (5, 1),
+            (6, 67),
+            (7, 1),
+            (8, 1),
+            (12, 1),
+            (16, 1),
+            (HEADER, 1),
+            (layout.high - 1, 128),
+            (layout.high, 1),
+            (layout.ones - 1, 128),
+            (layout.ones, 1),
+            (layout.ones + 4, 1),
+            (layout.zeros, 1),
+            (layout.zeros + 4, 1),
         ] {
             out[at] ^= mask;
             assert!(EliasFanoView::from_bytes(&out).is_err(), "byte {at}");
             out[at] ^= mask;
         }
-        { out.push(0); }
+        {
+            out.push(0);
+        }
         assert!(EliasFanoView::from_bytes(&out).is_err());
         assert!(patch32(&mut out, 8, u32::MAX).is_ok());
         assert!(EliasFanoView::from_bytes(&out).is_err());

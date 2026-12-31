@@ -7,13 +7,13 @@
 
 use core::cmp::Reverse;
 
-use blaze_cfg_layout::scalar::trunc_u32;
 use alloc::vec::Vec;
+use blaze_cfg_layout::scalar::trunc_u32;
 
 use super::mfunc::PReg;
 use super::mra::{
-    AllocLoc, MRaError, MRaStats, RegBank, RegPools, SpillSlots, VRegMeta, meta_ranges,
-    slice_at, slice_set, to_idx,
+    AllocLoc, MRaError, MRaStats, RegBank, RegPools, SpillSlots, VRegMeta, meta_ranges, slice_at,
+    slice_set, to_idx,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -55,8 +55,8 @@ impl Bank {
             count: 0,
         };
         // At most 29 distinct registers, so even descending order fits.
-        let mut regs = pools.scratch_slice(kind).iter()
-            .chain(pools.callee_slice(kind)).copied().peekable();
+        let mut regs =
+            pools.scratch_slice(kind).iter().chain(pools.callee_slice(kind)).copied().peekable();
         for run in &mut bank.runs {
             let Some(mut previous) = regs.next() else { break };
             *run = reg_bit(previous);
@@ -96,7 +96,10 @@ fn reg_bit(hw: u8) -> u32 {
 fn reg_hw(loc: AllocLoc) -> Option<u8> {
     match loc {
         AllocLoc::Reg(PReg::Gpr(hw) | PReg::V(hw)) => Some(hw),
-        AllocLoc::Unassigned | AllocLoc::Reg(PReg::Sp | PReg::Xzr | PReg::Nzcv) | AllocLoc::Spill { .. } | AllocLoc::Remat { .. } => None,
+        AllocLoc::Unassigned
+        | AllocLoc::Reg(PReg::Sp | PReg::Xzr | PReg::Nzcv)
+        | AllocLoc::Spill { .. }
+        | AllocLoc::Remat { .. } => None,
     }
 }
 
@@ -225,7 +228,11 @@ fn pressure_witness(masks: &[u32]) -> u32 {
     0
 }
 
-pub(super) fn spill(meta: VRegMeta, slot: &mut AllocLoc, spills: &mut SpillSlots) -> Result<(), MRaError> {
+pub(super) fn spill(
+    meta: VRegMeta,
+    slot: &mut AllocLoc,
+    spills: &mut SpillSlots,
+) -> Result<(), MRaError> {
     *slot = if meta.has(VRegMeta::REMAT) {
         AllocLoc::Remat { def_inst: meta.def_inst }
     } else {
@@ -238,7 +245,8 @@ pub(super) fn spill(meta: VRegMeta, slot: &mut AllocLoc, spills: &mut SpillSlots
 fn spill_priority(meta: VRegMeta, next: u32) -> (bool, bool, Reverse<u32>, u64, Reverse<u32>) {
     (
         !meta.has(VRegMeta::REMAT),
-        meta.has(VRegMeta::USED_IN_HOT) || (!meta.has(VRegMeta::REMAT) && meta.has(VRegMeta::DEF_IN_HOT)),
+        meta.has(VRegMeta::USED_IN_HOT)
+            || (!meta.has(VRegMeta::REMAT) && meta.has(VRegMeta::DEF_IN_HOT)),
         Reverse(next),
         meta.spill_density(),
         Reverse(meta.last_end),
@@ -375,10 +383,11 @@ impl Partition<'_> {
             if let Some(n) = self.classes.get_mut(to_idx(next)) {
                 n.link.prev = prev;
             }
-            slice_set(self.classes, to_idx(entry.class), Class {
-                link: Link { prev: u32::MAX, next: self.free },
-                ..EMPTY_CLASS
-            });
+            slice_set(
+                self.classes,
+                to_idx(entry.class),
+                Class { link: Link { prev: u32::MAX, next: self.free }, ..EMPTY_CLASS },
+            );
             self.free = entry.class;
         }
         slice_set(self.vertices, to_idx(vertex), Vertex { link: UNLINKED, class: u32::MAX });
@@ -395,10 +404,8 @@ impl Partition<'_> {
             let split = self.free;
             let Some(free) = self.classes.get_mut(to_idx(split)) else { return };
             self.free = free.link.next;
-            *free = Class {
-                link: Link { prev: class.link.prev, next: entry.class },
-                ..EMPTY_CLASS
-            };
+            *free =
+                Class { link: Link { prev: class.link.prev, next: entry.class }, ..EMPTY_CLASS };
             if let Some(prev) = self.classes.get_mut(to_idx(class.link.prev)) {
                 prev.link.next = split;
             } else {
@@ -417,7 +424,11 @@ impl Partition<'_> {
             if let Some(n) = self.vertices.get_mut(to_idx(next)) {
                 n.link.prev = vertex;
             }
-            slice_set(self.vertices, to_idx(vertex), Vertex { link: Link { prev: u32::MAX, next }, class: split });
+            slice_set(
+                self.vertices,
+                to_idx(vertex),
+                Vertex { link: Link { prev: u32::MAX, next }, class: split },
+            );
         }
     }
 }
@@ -425,7 +436,10 @@ impl Partition<'_> {
 /// Partition-refinement LexBFS. Each neighbor moves once during a refinement;
 /// the source class remembers the split destination for the rest of that step.
 fn lex_bfs(
-    graph: &Csr<'_, ()>, vertices: &[usize], order: &mut Vec<usize>, pos: &mut [usize],
+    graph: &Csr<'_, ()>,
+    vertices: &[usize],
+    order: &mut Vec<usize>,
+    pos: &mut [usize],
 ) -> Result<(), MRaError> {
     // The sentinel must miss both slices. Removing the pivot before refining
     // leaves at most n - 1 nonempty classes, so n slots include a spare even
@@ -433,11 +447,16 @@ fn lex_bfs(
     if vertices.len() > pos.len() || pos.len() > to_idx(u32::MAX) {
         return Err(MRaError::FunctionTooLarge);
     }
-    let mut links = Vec::from_iter(core::iter::repeat_n(Vertex { link: UNLINKED, class: u32::MAX }, pos.len()));
+    let mut links =
+        Vec::from_iter(core::iter::repeat_n(Vertex { link: UNLINKED, class: u32::MAX }, pos.len()));
     let mut classes = Vec::from_iter(core::iter::repeat_n(EMPTY_CLASS, vertices.len()));
     let mut free = u32::MAX;
     for i in (1..classes.len()).rev() {
-        slice_set(classes.as_mut_slice(), i, Class { link: Link { prev: u32::MAX, next: free }, ..EMPTY_CLASS });
+        slice_set(
+            classes.as_mut_slice(),
+            i,
+            Class { link: Link { prev: u32::MAX, next: free }, ..EMPTY_CLASS },
+        );
         free = list_index(i)?;
     }
     let mut next = u32::MAX;
@@ -446,13 +465,23 @@ fn lex_bfs(
         if let Some(entry) = links.as_mut_slice().get_mut(to_idx(next)) {
             entry.link.prev = id;
         }
-        slice_set(links.as_mut_slice(), v, Vertex { link: Link { prev: u32::MAX, next }, class: 0 });
+        slice_set(
+            links.as_mut_slice(),
+            v,
+            Vertex { link: Link { prev: u32::MAX, next }, class: 0 },
+        );
         next = id;
     }
     slice_set(classes.as_mut_slice(), 0, Class { head: next, ..EMPTY_CLASS });
-    let mut partition = Partition { vertices: links.as_mut_slice(), classes: classes.as_mut_slice(), first: 0, free };
+    let mut partition = Partition {
+        vertices: links.as_mut_slice(),
+        classes: classes.as_mut_slice(),
+        first: 0,
+        free,
+    };
     while let Some(class) = partition.classes.get(to_idx(partition.first)) {
-        let &entry = partition.vertices.get(to_idx(class.head)).ok_or(MRaError::FunctionTooLarge)?;
+        let &entry =
+            partition.vertices.get(to_idx(class.head)).ok_or(MRaError::FunctionTooLarge)?;
         let pivot = class.head;
         let v = to_idx(pivot);
         let step = order.len();
@@ -472,7 +501,10 @@ fn lex_bfs(
 /// suffices: every conflict joins an ancestor and descendant in this forest.
 /// For edge-defined values verify this property before using the order.
 fn verify_peo_chordal(
-    graph: &Csr<'_, ()>, order: &[usize], pos: &[usize], preorder: &mut Vec<usize>,
+    graph: &Csr<'_, ()>,
+    order: &[usize],
+    pos: &[usize],
+    preorder: &mut Vec<usize>,
 ) -> Option<usize> {
     let mut head = Vec::from_iter(core::iter::repeat_n(NONE, pos.len()));
     let mut next = Vec::from_iter(core::iter::repeat_n(NONE, pos.len()));
@@ -512,7 +544,10 @@ fn verify_peo_chordal(
         while child != NONE {
             let child_pos = slice_at(pos, child, NONE);
             for &(u, ()) in graph.row(child) {
-                if u != v && slice_at(pos, u, NONE) < child_pos && slice_at(mark.as_slice(), u, NONE) != v {
+                if u != v
+                    && slice_at(pos, u, NONE) < child_pos
+                    && slice_at(mark.as_slice(), u, NONE) != v
+                {
                     return None;
                 }
             }
@@ -589,7 +624,11 @@ fn cap_pressure(
         }
         let witness = pressure_witness(masks.get(..to_idx(active.len)).unwrap_or_default());
         if witness != 0 {
-            let (victim, info) = active.vertices().iter().copied().enumerate()
+            let (victim, info) = active
+                .vertices()
+                .iter()
+                .copied()
+                .enumerate()
                 .filter(|&(i, _)| witness & (1u32 << i) != 0)
                 .filter_map(|(_, u)| meta.get(to_idx(u)).map(|&m| (u, m)))
                 .min_by_key(|&(u, m)| (spill_priority(m, uses.at(to_idx(u), point)), u))
@@ -603,8 +642,12 @@ fn cap_pressure(
 }
 
 fn interference<const PLANT_SKIP_CONFLICT_EDGE: bool>(
-    heads: &[u32], events: &[Event], loc: &[AllocLoc], out: &mut Vec<Edge<()>>, planted_any: &mut bool,
-    mut discover: impl FnMut(usize, u32) -> Result<(), MRaError>
+    heads: &[u32],
+    events: &[Event],
+    loc: &[AllocLoc],
+    out: &mut Vec<Edge<()>>,
+    planted_any: &mut bool,
+    mut discover: impl FnMut(usize, u32) -> Result<(), MRaError>,
 ) -> Result<(), MRaError> {
     let mut planted = None;
     sweep(heads, events, |active, v, point| {
@@ -637,7 +680,9 @@ fn affinity_row(row: &[Neighbor<u64>]) -> &[Neighbor<u64>] {
 /// Discard interfering affinities, then rank the first 16 entries of each row.
 /// The rest of the deduplicated row is retained for counting eliminated copies.
 fn filter_and_rank_copies(
-    graph: &Csr<'_, ()>, off: &mut [usize], data: &mut [Neighbor<u64>],
+    graph: &Csr<'_, ()>,
+    off: &mut [usize],
+    data: &mut [Neighbor<u64>],
     blocked: &mut [usize],
 ) {
     blocked.fill(NONE);
@@ -655,7 +700,9 @@ fn filter_and_rank_copies(
         }
         for at in read..end {
             if let Some(&(u, w)) = data.get(at) {
-                if slice_at(blocked, u, NONE) == v { continue; }
+                if slice_at(blocked, u, NONE) == v {
+                    continue;
+                }
                 slice_set(data, write, (u, w));
                 write += 1;
             }
@@ -750,8 +797,13 @@ fn hinted_register(
 /// machine edge copies it also bounds the number of colored predecessors
 /// even if the contracted graph contains an induced cycle.
 fn cap_palettes(
-    order: &[usize], graph: &Csr<'_, ()>, bank: &Bank, meta: &[VRegMeta],
-    loc: &mut [AllocLoc], spills: &mut SpillSlots, stats: &mut ChordalRaStats,
+    order: &[usize],
+    graph: &Csr<'_, ()>,
+    bank: &Bank,
+    meta: &[VRegMeta],
+    loc: &mut [AllocLoc],
+    spills: &mut SpillSlots,
+    stats: &mut ChordalRaStats,
     positions: &mut [usize],
 ) -> Result<(), MRaError> {
     for (i, &v) in order.iter().enumerate() {
@@ -804,7 +856,8 @@ fn color(
         let row = copies.row(v);
         let coalesced = hinted_register(m, row, loc, available);
         let slot = loc.get_mut(v).ok_or(MRaError::FunctionTooLarge)?;
-        let hw = coalesced.or_else(|| bank.preferred(available, used))
+        let hw = coalesced
+            .or_else(|| bank.preferred(available, used))
             .ok_or(MRaError::SpillScratchExhausted { inst: super::mfunc::MInst(m.def_inst) })?;
         let preg = if m.bank == RegBank::Gpr { PReg::Gpr(hw) } else { PReg::V(hw) };
         *slot = AllocLoc::Reg(preg);
@@ -837,7 +890,8 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     stats: &mut MRaStats,
     planted: &mut bool,
 ) -> Result<(), MRaError> {
-    let eligible = |m: &VRegMeta| m.bank == kind && m.range_len != 0 && !m.has(VRegMeta::COLD_SPLIT);
+    let eligible =
+        |m: &VRegMeta| m.bank == kind && m.range_len != 0 && !m.has(VRegMeta::COLD_SPLIT);
     if !meta.iter().zip(loc.iter()).any(|(m, slot)| eligible(m) && *slot == AllocLoc::Unassigned) {
         return Ok(());
     }
@@ -846,7 +900,9 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     let mut edges = Vec::new();
     let mut vertices = Vec::new();
     {
-        let buckets = points.checked_mul(2).and_then(|n| n.checked_add(1))
+        let buckets = points
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(1))
             .ok_or(MRaError::FunctionTooLarge)?;
         let mut heads = Vec::from_iter(core::iter::repeat_n(u32::MAX, buckets));
         let mut events = Vec::new();
@@ -880,22 +936,42 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
                 let start = to_idx(lo) * 2 + 1;
                 let end = (last + 1) * 2;
                 let at = list_index(events.len())?;
-                let next_start = core::mem::replace(heads.as_mut_slice().get_mut(start).ok_or(MRaError::FunctionTooLarge)?, at);
-                let next_end = core::mem::replace(heads.as_mut_slice().get_mut(end).ok_or(MRaError::FunctionTooLarge)?, at);
+                let next_start = core::mem::replace(
+                    heads.as_mut_slice().get_mut(start).ok_or(MRaError::FunctionTooLarge)?,
+                    at,
+                );
+                let next_end = core::mem::replace(
+                    heads.as_mut_slice().get_mut(end).ok_or(MRaError::FunctionTooLarge)?,
+                    at,
+                );
                 events.push(Event { vertex, next_start, next_end });
             }
         }
-        cap_pressure(uses, heads.as_slice(), events.as_slice(), &bank, meta, loc, spills, &mut stats.chordal)?;
+        cap_pressure(
+            uses,
+            heads.as_slice(),
+            events.as_slice(),
+            &bank,
+            meta,
+            loc,
+            spills,
+            &mut stats.chordal,
+        )?;
         // The first segment of a strict SSA value starts at its
         // definition. Discovery order therefore extends dominance. Each
         // earlier interfering definition dominates this definition and
         // is live here, so those neighbors form a clique. Multi-def edge
         // copies are checked explicitly below.
         interference::<PLANT_SKIP_CONFLICT_EDGE>(
-            heads.as_slice(), events.as_slice(), loc, &mut edges, planted,
+            heads.as_slice(),
+            events.as_slice(),
+            loc,
+            &mut edges,
+            planted,
             |v, point| {
                 let m = *meta.get(v).ok_or(MRaError::FunctionTooLarge)?;
-                let &(start, _) = meta_ranges(ranges, m).first().ok_or(MRaError::FunctionTooLarge)?;
+                let &(start, _) =
+                    meta_ranges(ranges, m).first().ok_or(MRaError::FunctionTooLarge)?;
                 if start == point {
                     vertices.push(v);
                 }
@@ -913,7 +989,13 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     let mut adj = Vec::from_iter(core::iter::repeat_n((NONE, ()), directed));
     if directed != 0 {
         pos.resize(n, NONE);
-        fill_csr(edges.as_slice(), off.as_mut_slice(), adj.as_mut_slice(), pos.as_mut_slice(), |(), ()| ());
+        fill_csr(
+            edges.as_slice(),
+            off.as_mut_slice(),
+            adj.as_mut_slice(),
+            pos.as_mut_slice(),
+            |(), ()| (),
+        );
     }
     drop(edges);
     let graph = Csr { off: off.as_slice(), data: adj.as_slice() };
@@ -921,7 +1003,9 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     let mut copy_edges = Vec::new();
     for &(u, v, w) in raw_copies {
         let (u, v) = (to_idx(u), to_idx(v));
-        if w != 0 && u != v && meta.get(u).is_some_and(eligible)
+        if w != 0
+            && u != v
+            && meta.get(u).is_some_and(eligible)
             && meta.get(v).is_some_and(eligible)
             && slice_at(loc, u, AllocLoc::Unassigned) == AllocLoc::Unassigned
             && slice_at(loc, v, AllocLoc::Unassigned) == AllocLoc::Unassigned
@@ -930,15 +1014,27 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
         }
     }
     let directed = copy_edges.len().checked_mul(2).ok_or(MRaError::FunctionTooLarge)?;
-    let mut copy_off = Vec::from_iter(core::iter::repeat_n(0, if directed == 0 { 0 } else { n + 1 }));
+    let mut copy_off =
+        Vec::from_iter(core::iter::repeat_n(0, if directed == 0 { 0 } else { n + 1 }));
     let mut copy_adj = Vec::from_iter(core::iter::repeat_n((NONE, 0), directed));
     let copies = if directed == 0 {
         Csr { off: &[], data: &[] }
     } else {
         pos.clear();
         pos.resize(n, NONE);
-        fill_csr(copy_edges.as_slice(), copy_off.as_mut_slice(), copy_adj.as_mut_slice(), pos.as_mut_slice(), u64::saturating_add);
-        filter_and_rank_copies(&graph, copy_off.as_mut_slice(), copy_adj.as_mut_slice(), pos.as_mut_slice());
+        fill_csr(
+            copy_edges.as_slice(),
+            copy_off.as_mut_slice(),
+            copy_adj.as_mut_slice(),
+            pos.as_mut_slice(),
+            u64::saturating_add,
+        );
+        filter_and_rank_copies(
+            &graph,
+            copy_off.as_mut_slice(),
+            copy_adj.as_mut_slice(),
+            pos.as_mut_slice(),
+        );
         let copies = Csr { off: copy_off.as_slice(), data: copy_adj.as_slice() };
         propagate_hints(meta, &bank, vertices.as_slice(), &copies);
         copies
@@ -974,7 +1070,16 @@ fn allocate_bank<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     if let Some(width) = width {
         stats.chordal.max_clique_width += list_index(width)?;
     }
-    cap_palettes(order.as_slice(), &graph, &bank, meta, loc, spills, &mut stats.chordal, pos.as_mut_slice())?;
+    cap_palettes(
+        order.as_slice(),
+        &graph,
+        &bank,
+        meta,
+        loc,
+        spills,
+        &mut stats.chordal,
+        pos.as_mut_slice(),
+    )?;
     color(order.as_slice(), &graph, &copies, &bank, meta, loc, stats)
 }
 
@@ -995,10 +1100,21 @@ pub(super) fn allocate<const PLANT_SKIP_CONFLICT_EDGE: bool>(
     {
         let mut cursors = Vec::from_iter(core::iter::repeat_n(0, use_offsets.len()));
         cursors.as_mut_slice().copy_from_slice(use_offsets);
-        let mut uses = NextUses { offsets: use_offsets, points: use_points, cursors: cursors.as_mut_slice() };
+        let mut uses =
+            NextUses { offsets: use_offsets, points: use_points, cursors: cursors.as_mut_slice() };
         for kind in [RegBank::Gpr, RegBank::Fp] {
             allocate_bank::<PLANT_SKIP_CONFLICT_EDGE>(
-                kind, &mut uses, raw_copies, meta, ranges, points, pools, loc, spills, stats, &mut planted
+                kind,
+                &mut uses,
+                raw_copies,
+                meta,
+                ranges,
+                points,
+                pools,
+                loc,
+                spills,
+                stats,
+                &mut planted,
             )?;
         }
     }
@@ -1012,22 +1128,23 @@ pub mod testing {
     use blaze_tier::{CallClobbers, Os};
 
     #[cfg(test)]
-    use blaze_sim::{Broke, Config, Tape};
-    #[cfg(test)]
-    use blaze_tier::RegSet;
-    #[cfg(test)]
     use super::{Csr, fill_csr, lex_bfs, pressure_witness, verify_peo_chordal};
     #[cfg(test)]
     use crate::{mfunc::VecAluOp, mra::allocate_mfunc};
+    #[cfg(test)]
+    use blaze_sim::{Broke, Config, Tape};
+    #[cfg(test)]
+    use blaze_tier::RegSet;
 
-    use super::{AllocLoc, ChordalRaStats, NONE, PReg, RegBank, Vec, VRegMeta};
+    use super::{AllocLoc, ChordalRaStats, NONE, PReg, RegBank, VRegMeta, Vec};
     use super::{meta_ranges, reg_hw, to_idx};
     use crate::mfunc::{
-        AddrMode, FpAluOp, MBlock, MFunc, MFuncOpts, MInstFlags, MOp, MReg, MVerifyError,
-        MemSize, VRegClass, mverify,
+        AddrMode, FpAluOp, MBlock, MFunc, MFuncOpts, MInstFlags, MOp, MReg, MVerifyError, MemSize,
+        VRegClass, mverify,
     };
-    use crate::mra::{MRaError, MRaOpts, MRaOut, allocate_mfunc_with, visit_op_defs, visit_op_uses};
-
+    use crate::mra::{
+        MRaError, MRaOpts, MRaOut, allocate_mfunc_with, visit_op_defs, visit_op_uses,
+    };
 
     fn new_ssa() -> MFunc {
         MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: true, ret_live_gprs: 1 })
@@ -1039,7 +1156,13 @@ pub mod testing {
             let mut off = Vec::from_iter(core::iter::repeat_n(0, n + 1));
             let mut adj = Vec::from_iter(core::iter::repeat_n((NONE, ()), edges.len() * 2));
             let mut pos = Vec::from_iter(core::iter::repeat_n(NONE, n));
-            fill_csr(edges, off.as_mut_slice(), adj.as_mut_slice(), pos.as_mut_slice(), |(), ()| ());
+            fill_csr(
+                edges,
+                off.as_mut_slice(),
+                adj.as_mut_slice(),
+                pos.as_mut_slice(),
+                |(), ()| (),
+            );
             let graph = Csr { off: off.as_slice(), data: adj.as_slice() };
             let mut vertices = Vec::with_capacity(n);
             for v in 0..n {
@@ -1049,7 +1172,10 @@ pub mod testing {
             must_ok(lex_bfs(&graph, vertices.as_slice(), &mut order, pos.as_mut_slice()));
             assert_eq!(order.len(), n);
             let mut preorder = Vec::with_capacity(n);
-            assert_eq!(verify_peo_chordal(&graph, order.as_slice(), pos.as_slice(), &mut preorder), want);
+            assert_eq!(
+                verify_peo_chordal(&graph, order.as_slice(), pos.as_slice(), &mut preorder),
+                want
+            );
             if let Some(width) = want {
                 let mut colors = Vec::from_iter(core::iter::repeat_n(0u32, n));
                 let mut used = 0u32;
@@ -1131,8 +1257,12 @@ pub mod testing {
     #[test]
     fn clobbered_live_ranges_spill_without_collisions() {
         let shape = Shape {
-            gprs: 24, fps: 20, rounds: 2, call: Some(CallClobbers::C_ABI_ARM64),
-            fixed: true, ..Shape::default()
+            gprs: 24,
+            fps: 20,
+            rounds: 2,
+            call: Some(CallClobbers::C_ABI_ARM64),
+            fixed: true,
+            ..Shape::default()
         };
         let out = must_ok(check_fixture(&mut fixture(shape), shape));
         assert!(out.stats.chordal.spills_inserted > 0);
@@ -1147,18 +1277,41 @@ pub mod testing {
         // A tree with an isolated vertex.
         check_graph(7, &[(0, 1, ()), (1, 2, ()), (0, 3, ()), (0, 4, ()), (4, 5, ())], Some(2));
         // Successive intervals of width three, including repeated raw edges.
-        check_graph(5, &[
-            (0, 1, ()), (1, 0, ()), (0, 2, ()), (1, 2, ()), (1, 3, ()),
-            (2, 3, ()), (2, 4, ()), (3, 4, ()),
-        ], Some(3));
+        check_graph(
+            5,
+            &[
+                (0, 1, ()),
+                (1, 0, ()),
+                (0, 2, ()),
+                (1, 2, ()),
+                (1, 3, ()),
+                (2, 3, ()),
+                (2, 4, ()),
+                (3, 4, ()),
+            ],
+            Some(3),
+        );
         // A split graph with clique {0, 1, 2} and a simplicial vertex adjacent to all three.
-        check_graph(6, &[
-            (0, 1, ()), (0, 2, ()), (1, 2, ()), (0, 3, ()), (1, 3, ()), (2, 3, ()),
-            (1, 4, ()), (2, 4, ()), (0, 5, ()),
-        ], Some(4));
-        check_graph(4, &[
-            (0, 1, ()), (0, 2, ()), (0, 3, ()), (1, 2, ()), (1, 3, ()), (2, 3, ()),
-        ], Some(4));
+        check_graph(
+            6,
+            &[
+                (0, 1, ()),
+                (0, 2, ()),
+                (1, 2, ()),
+                (0, 3, ()),
+                (1, 3, ()),
+                (2, 3, ()),
+                (1, 4, ()),
+                (2, 4, ()),
+                (0, 5, ()),
+            ],
+            Some(4),
+        );
+        check_graph(
+            4,
+            &[(0, 1, ()), (0, 2, ()), (0, 3, ()), (1, 2, ()), (1, 3, ()), (2, 3, ())],
+            Some(4),
+        );
     }
 
     #[test]
@@ -1183,7 +1336,11 @@ pub mod testing {
     // definition or at an entry reached with this exact value on every incoming edge.
     // One mask per half-point suffices for interference, even on long functions.
     fn oracle(
-        f: &MFunc, opts: MRaOpts<'_>, meta: &[VRegMeta], ranges: &[(u32, u32)], loc: &[AllocLoc],
+        f: &MFunc,
+        opts: MRaOpts<'_>,
+        meta: &[VRegMeta],
+        ranges: &[(u32, u32)],
+        loc: &[AllocLoc],
         linear: &[(u32, u32)],
     ) -> Result<u32, &'static str> {
         if meta.len() != loc.len() || meta.len() != f.vreg_class().len() {
@@ -1193,7 +1350,8 @@ pub mod testing {
             let mut busy = Vec::from_iter(core::iter::repeat_n(0u64, 2 * f.ops.len()));
             let mut calls = Vec::from_iter(core::iter::repeat_n(None, f.ops.len()));
             for &(inst, call) in opts.call_clobbers {
-                *calls.as_mut_slice().get_mut(to_idx(inst)).ok_or("invalid call index")? = Some(call);
+                *calls.as_mut_slice().get_mut(to_idx(inst)).ok_or("invalid call index")? =
+                    Some(call);
             }
             let mut cursor = Vec::from_iter(core::iter::repeat_n(0usize, meta.len()));
             let mut first = Vec::from_iter(core::iter::repeat_n(0usize, meta.len()));
@@ -1207,12 +1365,19 @@ pub mod testing {
             }
             let mut defined = Vec::from_iter(core::iter::repeat_n(false, count));
             let mut block_at = Vec::from_iter(core::iter::repeat_n(NONE, f.ops.len()));
-            let mut bounds = Vec::from_iter(core::iter::repeat_n((0usize, 0usize), f.block_order.len()));
+            let mut bounds =
+                Vec::from_iter(core::iter::repeat_n((0usize, 0usize), f.block_order.len()));
             let mut starts = Vec::from_iter(core::iter::repeat_n(None, f.ops.len()));
             for &block in f.block_order.iter() {
                 let &(lo, hi) = linear.get(to_idx(block.0)).ok_or("missing linear block")?;
-                if lo >= hi || to_idx(hi - lo) != f.block_inst_range(block).len()
-                    || starts.as_mut_slice().get_mut(to_idx(lo)).ok_or("bad block start")?.replace(block).is_some()
+                if lo >= hi
+                    || to_idx(hi - lo) != f.block_inst_range(block).len()
+                    || starts
+                        .as_mut_slice()
+                        .get_mut(to_idx(lo))
+                        .ok_or("bad block start")?
+                        .replace(block)
+                        .is_some()
                 {
                     return Err("invalid linear block range");
                 }
@@ -1227,18 +1392,29 @@ pub mod testing {
                 order.push(block);
                 let start = point;
                 for inst in f.block_inst_range(block) {
-                    *block_at.as_mut_slice().get_mut(point / 2).ok_or("block exceeds function")? = ord;
+                    *block_at
+                        .as_mut_slice()
+                        .get_mut(point / 2)
+                        .ok_or("block exceeds function")? = ord;
                     let op = f.ops.get(inst).ok_or("missing operation")?;
-                    let mut check = |operand: MReg, at: usize, def: bool| -> Result<(), &'static str> {
+                    let mut check = |operand: MReg,
+                                     at: usize,
+                                     def: bool|
+                     -> Result<(), &'static str> {
                         let v = match operand {
                             MReg::P(reg) => {
-                                *busy.as_mut_slice().get_mut(at).ok_or("invalid operand point")? |= phys_bit(reg);
+                                *busy
+                                    .as_mut_slice()
+                                    .get_mut(at)
+                                    .ok_or("invalid operand point")? |= phys_bit(reg);
                                 return Ok(());
                             }
                             MReg::V(id) => to_idx(id.0),
                         };
-                        let spans = meta_ranges(ranges, *meta.get(v).ok_or("missing operand metadata")?);
-                        let pos = cursor.as_mut_slice().get_mut(v).ok_or("missing operand cursor")?;
+                        let spans =
+                            meta_ranges(ranges, *meta.get(v).ok_or("missing operand metadata")?);
+                        let pos =
+                            cursor.as_mut_slice().get_mut(v).ok_or("missing operand cursor")?;
                         while spans.get(*pos).is_some_and(|&(_, hi)| to_idx(hi) < at) {
                             *pos += 1;
                         }
@@ -1248,20 +1424,28 @@ pub mod testing {
                         }
                         if def && to_idx(lo) == at {
                             let base = *first.as_slice().get(v).ok_or("missing range base")?;
-                            *defined.as_mut_slice().get_mut(base + *pos).ok_or("missing definition")? = true;
+                            *defined
+                                .as_mut_slice()
+                                .get_mut(base + *pos)
+                                .ok_or("missing definition")? = true;
                         }
                         Ok(())
                     };
                     let mut valid = Ok(());
                     visit_op_uses(op, &f.copy_pairs, |r| {
-                        if valid.is_ok() { valid = check(r, point, false); }
+                        if valid.is_ok() {
+                            valid = check(r, point, false);
+                        }
                     });
                     let def = if matches!(op, MOp::Stxr { .. }) { point } else { point + 1 };
                     visit_op_defs(op, &f.copy_pairs, |r| {
-                        if valid.is_ok() { valid = check(r, def, true); }
+                        if valid.is_ok() {
+                            valid = check(r, def, true);
+                        }
                     });
                     valid?;
-                    let writes = busy.as_mut_slice().get_mut(point + 1).ok_or("invalid definition point")?;
+                    let writes =
+                        busy.as_mut_slice().get_mut(point + 1).ok_or("invalid definition point")?;
                     if let MOp::Stxr { status: MReg::P(reg), .. } = *op {
                         *writes |= phys_bit(reg);
                     }
@@ -1274,7 +1458,12 @@ pub mod testing {
                     if f.flags.get(inst).ok_or("missing flags")?.contains(MInstFlags::CALL)
                         || matches!(op, MOp::Bl | MOp::Blr { .. } | MOp::BExt)
                     {
-                        let call = calls.as_slice().get(inst).copied().flatten().ok_or("missing clobbers")?;
+                        let call = calls
+                            .as_slice()
+                            .get(inst)
+                            .copied()
+                            .flatten()
+                            .ok_or("missing clobbers")?;
                         *writes |= call.clobbered.0 | (1 << 30);
                     }
                     point += 2;
@@ -1289,7 +1478,8 @@ pub mod testing {
             while let Some((at, mut live)) = returns.pop() {
                 let ord = *block_at.as_slice().get(at / 2).ok_or("missing return block")?;
                 let start = bounds.as_slice().get(ord).ok_or("missing return bounds")?.0;
-                let row = busy.as_mut_slice().get_mut(start..=at + 1).ok_or("invalid return range")?;
+                let row =
+                    busy.as_mut_slice().get_mut(start..=at + 1).ok_or("invalid return range")?;
                 for pair in row.rchunks_exact_mut(2) {
                     let [read, write] = pair else { return Err("incomplete instruction") };
                     live &= !*write;
@@ -1300,8 +1490,11 @@ pub mod testing {
                     *read |= live;
                 }
                 if live != 0 {
-                    for pred in f.block_preds(*order.as_slice().get(ord).ok_or("missing return order")?) {
-                        let end = to_idx(linear.get(to_idx(pred.0)).ok_or("missing predecessor")?.1);
+                    for pred in
+                        f.block_preds(*order.as_slice().get(ord).ok_or("missing return order")?)
+                    {
+                        let end =
+                            to_idx(linear.get(to_idx(pred.0)).ok_or("missing predecessor")?.1);
                         returns.push((2 * end.checked_sub(1).ok_or("empty predecessor")?, live));
                     }
                 }
@@ -1312,13 +1505,14 @@ pub mod testing {
             for (v, (&m, &allocation)) in meta.iter().zip(loc).enumerate() {
                 // Derive the required bank and slot width from the input, independently
                 // of the allocator's metadata and spill_mem_size implementation.
-                let (bank, expected_size) = match f.vreg_class().get(v).ok_or("missing register class")? {
-                    VRegClass::Gpr32 | VRegClass::Gpr64 => (RegBank::Gpr, MemSize::X64),
-                    VRegClass::Fp32 => (RegBank::Fp, MemSize::S32),
-                    VRegClass::Fp64 => (RegBank::Fp, MemSize::D64),
-                    VRegClass::Vec128 => (RegBank::Fp, MemSize::Q128),
-                    VRegClass::Nzcv => return Err("unexpected virtual flags"),
-                };
+                let (bank, expected_size) =
+                    match f.vreg_class().get(v).ok_or("missing register class")? {
+                        VRegClass::Gpr32 | VRegClass::Gpr64 => (RegBank::Gpr, MemSize::X64),
+                        VRegClass::Fp32 => (RegBank::Fp, MemSize::S32),
+                        VRegClass::Fp64 => (RegBank::Fp, MemSize::D64),
+                        VRegClass::Vec128 => (RegBank::Fp, MemSize::Q128),
+                        VRegClass::Nzcv => return Err("unexpected virtual flags"),
+                    };
                 if bank != m.bank {
                     return Err("wrong register bank");
                 }
@@ -1326,7 +1520,8 @@ pub mod testing {
                     AllocLoc::Unassigned if m.range_len == 0 => continue,
                     AllocLoc::Unassigned => return Err("live virtual register is unassigned"),
                     AllocLoc::Remat { def_inst } => {
-                        if !m.has(VRegMeta::REMAT) || def_inst != m.def_inst
+                        if !m.has(VRegMeta::REMAT)
+                            || def_inst != m.def_inst
                             || !matches!(f.ops.get(to_idx(def_inst)), Some(MOp::MovImm { dst: MReg::V(id), .. })
                                 if to_idx(id.0) == v)
                         {
@@ -1336,12 +1531,17 @@ pub mod testing {
                     }
                     AllocLoc::Spill { off, size } => {
                         let bytes = if size == MemSize::Q128 { 16 } else { 8 };
-                        let rel = off.checked_sub(opts.spill_base_off).ok_or("spill before frame")?;
+                        let rel =
+                            off.checked_sub(opts.spill_base_off).ok_or("spill before frame")?;
                         if off % bytes != 0 || size != expected_size {
                             return Err("wrong spill size or alignment");
                         }
                         let end = rel.checked_add(bytes).ok_or("spill offset overflow")?;
-                        for slot in slots.as_mut_slice().get_mut(to_idx(rel / 8)..to_idx(end / 8)).ok_or("oversized frame")? {
+                        for slot in slots
+                            .as_mut_slice()
+                            .get_mut(to_idx(rel / 8)..to_idx(end / 8))
+                            .ok_or("oversized frame")?
+                        {
                             if *slot {
                                 return Err("overlapping spill slots");
                             }
@@ -1352,8 +1552,11 @@ pub mod testing {
                     }
                     AllocLoc::Reg(reg) => {
                         let legal = match reg {
-                            PReg::Gpr(hw) => m.bank == RegBank::Gpr && matches!(hw, 0..=15 | 19..=22 | 28)
-                                && opts.reserved_gprs & (1 << hw) == 0,
+                            PReg::Gpr(hw) => {
+                                m.bank == RegBank::Gpr
+                                    && matches!(hw, 0..=15 | 19..=22 | 28)
+                                    && opts.reserved_gprs & (1 << hw) == 0
+                            }
                             PReg::V(hw) => m.bank == RegBank::Fp && hw <= 28,
                             PReg::Sp | PReg::Xzr | PReg::Nzcv => false,
                         };
@@ -1369,7 +1572,9 @@ pub mod testing {
                     if bit != 0 {
                         for used in busy.as_mut_slice().get_mut(lo..=hi).ok_or("invalid segment")? {
                             if *used & bit != 0 {
-                                return Err("overlapping live virtual registers share a physical register");
+                                return Err(
+                                    "overlapping live virtual registers share a physical register",
+                                );
                             }
                             *used |= bit;
                         }
@@ -1379,7 +1584,10 @@ pub mod testing {
                     for ord in start..=end {
                         if bounds.as_slice().get(ord).ok_or("missing block bounds")?.1 <= hi + 1 {
                             let block = order.as_slice().get(ord).ok_or("missing block")?;
-                            *live_out.as_mut_slice().get_mut(to_idx(block.0)).ok_or("missing live out")? = v;
+                            *live_out
+                                .as_mut_slice()
+                                .get_mut(to_idx(block.0))
+                                .ok_or("missing live out")? = v;
                         }
                     }
                 }
@@ -1402,8 +1610,13 @@ pub mod testing {
                         if bounds.as_slice().get(ord).ok_or("missing block bounds")?.0 < lo {
                             continue;
                         }
-                        let preds = f.block_preds(*order.as_slice().get(ord).ok_or("missing block")?);
-                        if preds.is_empty() || preds.iter().any(|p| live_out.as_slice().get(to_idx(p.0)) != Some(&v)) {
+                        let preds =
+                            f.block_preds(*order.as_slice().get(ord).ok_or("missing block")?);
+                        if preds.is_empty()
+                            || preds
+                                .iter()
+                                .any(|p| live_out.as_slice().get(to_idx(p.0)) != Some(&v))
+                        {
                             return Err("missing value on incoming edge");
                         }
                     }
@@ -1418,7 +1631,10 @@ pub mod testing {
     }
 
     fn add_imm(f: &mut MFunc, dst: MReg, rn: MReg, imm12: u16) {
-        f.push_inst(MOp::AddImm { dst, rn, imm12, shift12: false, wide: true, sets_flags: false }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::AddImm { dst, rn, imm12, shift12: false, wide: true, sets_flags: false },
+            MInstFlags::NONE,
+        );
     }
 
     fn imm(f: &mut MFunc, dst: MReg, imm: u64) {
@@ -1427,15 +1643,26 @@ pub mod testing {
 
     fn sum(f: &mut MFunc, rn: MReg, rm: MReg) -> MReg {
         let dst = gpr(f);
-        f.push_inst(MOp::AddReg { dst, rn, rm, shift: None, wide: true, sets_flags: false }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::AddReg { dst, rn, rm, shift: None, wide: true, sets_flags: false },
+            MInstFlags::NONE,
+        );
         dst
     }
 
     fn decrement(f: &mut MFunc, counter: MReg) -> MReg {
         let dst = gpr(f);
-        f.push_inst(MOp::SubImm {
-            dst, rn: counter, imm12: 1, shift12: false, wide: true, sets_flags: false,
-        }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::SubImm {
+                dst,
+                rn: counter,
+                imm12: 1,
+                shift12: false,
+                wide: true,
+                sets_flags: false,
+            },
+            MInstFlags::NONE,
+        );
         dst
     }
 
@@ -1456,30 +1683,50 @@ pub mod testing {
     }
 
     #[cfg(feature = "test-support")]
-    pub fn allocate_passthrough(f: &mut MFunc, opts: MRaOpts<'static>) -> Result<MRaOut, FixtureError> {
+    pub fn allocate_passthrough(
+        f: &mut MFunc,
+        opts: MRaOpts<'static>,
+    ) -> Result<MRaOut, FixtureError> {
         let mut valid = Err("range oracle not run");
         let out = allocate_mfunc_with::<false>(f, opts, |input, m, r, loc, linear| {
             valid = oracle(input, opts, m, r, loc, linear).and_then(|frame| {
-                if frame != 0 { return Err("unexpected passthrough spill"); }
+                if frame != 0 {
+                    return Err("unexpected passthrough spill");
+                }
                 // Reproduce the original omission in the certificate too. The
                 // oracle must catch the overwrite without relying on the mask.
                 {
-                    let mut broken = Vec::from_iter(core::iter::repeat_n(*m.first().ok_or("missing passthrough")?, m.len()));
+                    let mut broken = Vec::from_iter(core::iter::repeat_n(
+                        *m.first().ok_or("missing passthrough")?,
+                        m.len(),
+                    ));
                     broken.as_mut_slice().copy_from_slice(m);
-                    broken.as_mut_slice().first_mut().ok_or("missing passthrough")?.forbidden_phys.0 &= !1;
-                    let mut assigned = Vec::from_iter(core::iter::repeat_n(AllocLoc::Unassigned, loc.len()));
+                    broken
+                        .as_mut_slice()
+                        .first_mut()
+                        .ok_or("missing passthrough")?
+                        .forbidden_phys
+                        .0 &= !1;
+                    let mut assigned =
+                        Vec::from_iter(core::iter::repeat_n(AllocLoc::Unassigned, loc.len()));
                     assigned.as_mut_slice().copy_from_slice(loc);
-                    *assigned.as_mut_slice().first_mut().ok_or("missing assignment")? = AllocLoc::Reg(PReg::Gpr(0));
+                    *assigned.as_mut_slice().first_mut().ok_or("missing assignment")? =
+                        AllocLoc::Reg(PReg::Gpr(0));
                     match oracle(input, opts, broken.as_slice(), r, assigned.as_slice(), linear) {
-                        Err("overlapping live virtual registers share a physical register") => Ok(()),
+                        Err("overlapping live virtual registers share a physical register") => {
+                            Ok(())
+                        }
                         Err(why) => Err(why),
                         Ok(_) => Err("missed passthrough collision"),
                     }
                 }
             });
-        }).map_err(FixtureError::Allocation)?;
+        })
+        .map_err(FixtureError::Allocation)?;
         valid.map_err(FixtureError::Violation)?;
-        if out.stats.chordal.chordal_fns != 1 { return Err(FixtureError::EmptyGraph(out.stats.chordal)); }
+        if out.stats.chordal.chordal_fns != 1 {
+            return Err(FixtureError::EmptyGraph(out.stats.chordal));
+        }
         Ok(out)
     }
 
@@ -1497,14 +1744,21 @@ pub mod testing {
             finish(&mut f, b, result, false);
             assert_eq!(mverify(&f), Ok(()));
             let mut collision = Ok(());
-            must_ok(allocate_mfunc_with::<PLANT>(&mut f, MRaOpts::default(), |input, m, r, a, linear| {
-                collision = oracle(input, MRaOpts::default(), m, r, a, linear).map(|_| ());
-            }));
+            must_ok(allocate_mfunc_with::<PLANT>(
+                &mut f,
+                MRaOpts::default(),
+                |input, m, r, a, linear| {
+                    collision = oracle(input, MRaOpts::default(), m, r, a, linear).map(|_| ());
+                },
+            ));
             assert_eq!(mverify(&f), Ok(()));
             collision
         }
         assert_eq!(run::<false>(), Ok(()));
-        assert_eq!(run::<true>(), Err("overlapping live virtual registers share a physical register"));
+        assert_eq!(
+            run::<true>(),
+            Err("overlapping live virtual registers share a physical register")
+        );
     }
 
     #[derive(Clone, Copy, Default)]
@@ -1539,7 +1793,7 @@ pub mod testing {
             add_imm(&mut f, target, MReg::gpr(1), 0);
             target
         });
-        let mut gprs = {  Vec::with_capacity(usize::from(shape.gprs)) };
+        let mut gprs = { Vec::with_capacity(usize::from(shape.gprs)) };
         for i in 1..=shape.gprs {
             let v = gpr(&mut f);
             if i % 4 == 0 {
@@ -1547,17 +1801,29 @@ pub mod testing {
             } else {
                 add_imm(&mut f, v, base, i);
             }
-            {  gprs.push(v); }
+            {
+                gprs.push(v);
+            }
         }
-        let mut fps = {  Vec::with_capacity(usize::from(shape.fps)) };
+        let mut fps = { Vec::with_capacity(usize::from(shape.fps)) };
         for i in 1..=shape.fps {
             let int = gpr(&mut f);
             add_imm(&mut f, int, base, i);
             let v = MReg::V(f.alloc_vreg(VRegClass::Fp64));
-            f.push_inst(MOp::FpAlu {
-                op: FpAluOp::Ucvtf { int_wide: true }, dst: v, rn: int, rm: None, ra: None, double: true,
-            }, MInstFlags::NONE);
-            {  fps.push(v); }
+            f.push_inst(
+                MOp::FpAlu {
+                    op: FpAluOp::Ucvtf { int_wide: true },
+                    dst: v,
+                    rn: int,
+                    rm: None,
+                    ra: None,
+                    double: true,
+                },
+                MInstFlags::NONE,
+            );
+            {
+                fps.push(v);
+            }
         }
 
         let a_init = gpr(&mut f);
@@ -1600,7 +1866,10 @@ pub mod testing {
             f.begin_block(inner);
             let next = decrement(&mut f, inner_count);
             f.push_parallel_copy(&[(inner_count, next)], MInstFlags::NONE);
-            f.push_inst(MOp::Cbnz { rt: inner_count, target: inner, wide: true }, MInstFlags::TERMINATOR);
+            f.push_inst(
+                MOp::Cbnz { rt: inner_count, target: inner, wide: true },
+                MInstFlags::TERMINATOR,
+            );
             branch(&mut f, latch);
             f.end_block(inner);
             f.begin_block(latch);
@@ -1629,9 +1898,17 @@ pub mod testing {
         }
         for &v in fps.as_slice().iter() {
             let int = gpr(&mut f);
-            f.push_inst(MOp::FpAlu {
-                op: FpAluOp::Fcvtzu { int_wide: true }, dst: int, rn: v, rm: None, ra: None, double: true,
-            }, MInstFlags::NONE);
+            f.push_inst(
+                MOp::FpAlu {
+                    op: FpAluOp::Fcvtzu { int_wide: true },
+                    dst: int,
+                    rn: v,
+                    rm: None,
+                    ra: None,
+                    double: true,
+                },
+                MInstFlags::NONE,
+            );
             result = sum(&mut f, result, int);
         }
         finish(&mut f, exit, result, shape.fixed);
@@ -1641,34 +1918,46 @@ pub mod testing {
     // These fixtures have no memory operations before allocation. Every access
     // therefore belongs to a spill slot in a small, directly addressed SP frame.
     fn check_rewrite(
-        f: &MFunc, out: &MRaOut, frame: u32, call: Option<CallClobbers>,
+        f: &MFunc,
+        out: &MRaOut,
+        frame: u32,
+        call: Option<CallClobbers>,
     ) -> Result<(), FixtureError> {
         use FixtureError::Violation;
-        if out.stats.fast_ra_hits != 0 { return Err(Violation("unexpected fast allocation")); }
-        if out.spill_bytes != frame { return Err(Violation("incorrect frame size")); }
+        if out.stats.fast_ra_hits != 0 {
+            return Err(Violation("unexpected fast allocation"));
+        }
+        if out.spill_bytes != frame {
+            return Err(Violation("incorrect frame size"));
+        }
         let mut writes = 0u64;
-        let mut stores = {  Vec::from_iter(core::iter::repeat_n(None, to_idx(frame / 8))) };
+        let mut stores = { Vec::from_iter(core::iter::repeat_n(None, to_idx(frame / 8))) };
         for op in f.ops.iter() {
             let mut valid = Ok(());
             visit_op_uses(op, &f.copy_pairs, |r| {
-                if matches!(r, MReg::V(_)) { valid = Err(Violation("unallocated use")); }
-            });
-            visit_op_defs(op, &f.copy_pairs, |r| {
-                match r {
-                    MReg::P(reg) => writes |= phys_bit(reg),
-                    MReg::V(_) => valid = Err(Violation("unallocated definition")),
+                if matches!(r, MReg::V(_)) {
+                    valid = Err(Violation("unallocated use"));
                 }
+            });
+            visit_op_defs(op, &f.copy_pairs, |r| match r {
+                MReg::P(reg) => writes |= phys_bit(reg),
+                MReg::V(_) => valid = Err(Violation("unallocated definition")),
             });
             valid?;
             if let MOp::Ldr { addr, size, .. } | MOp::Str { addr, size, .. } = *op {
                 let AddrMode::BaseOff { base: MReg::SP, off } = addr else {
                     return Err(Violation("unexpected spill base"));
                 };
-                let Ok(offset) = u32::try_from(off) else { return Err(Violation("negative spill offset")); };
+                let Ok(offset) = u32::try_from(off) else {
+                    return Err(Violation("negative spill offset"));
+                };
                 if offset % size.byte_size() != 0 || offset + size.byte_size() > frame {
                     return Err(Violation("invalid spill offset"));
                 }
-                let slot = stores.as_mut_slice().get_mut(to_idx(offset / 8)).ok_or(Violation("unknown spill slot"))?;
+                let slot = stores
+                    .as_mut_slice()
+                    .get_mut(to_idx(offset / 8))
+                    .ok_or(Violation("unknown spill slot"))?;
                 if matches!(op, MOp::Str { .. }) {
                     if slot.replace(size).is_some_and(|previous| previous != size) {
                         return Err(Violation("inconsistent store width"));
@@ -1704,8 +1993,12 @@ pub mod testing {
                 Self::Allocation(why) => write!(f, "allocation: {why:?}"),
                 Self::Output(why) => write!(f, "output verification: {why:?}"),
                 Self::Violation(why) => f.write_str(why),
-                Self::EmptyGraph(stats) => write!(f, "expected a nonempty chordal graph: {stats:?}"),
-                Self::ExcessColors(stats) => write!(f, "color count exceeds clique width: {stats:?}"),
+                Self::EmptyGraph(stats) => {
+                    write!(f, "expected a nonempty chordal graph: {stats:?}")
+                }
+                Self::ExcessColors(stats) => {
+                    write!(f, "color count exceeds clique width: {stats:?}")
+                }
             }
         }
     }
@@ -1730,7 +2023,9 @@ pub mod testing {
     }
 
     fn check_fixture(input: &mut Fixture, shape: Shape) -> Result<MRaOut, FixtureError> {
-        if !input.func.is_ssa { return Err(FixtureError::Violation("expected SSA input")); }
+        if !input.func.is_ssa {
+            return Err(FixtureError::Violation("expected SSA input"));
+        }
         mverify(&input.func).map_err(FixtureError::Input)?;
         let mut valid = Err("allocation bypassed observation");
         let opts = MRaOpts {
@@ -1741,10 +2036,13 @@ pub mod testing {
         let (gprs, fps) = (input.gprs.as_slice(), input.fps.as_slice());
         let out = allocate_mfunc_with::<false>(&mut input.func, opts, |f, m, r, loc, linear| {
             valid = oracle(f, opts, m, r, loc, linear);
-            if valid.is_err() { return; }
-            if loc.iter().any(|&a| matches!(a, AllocLoc::Reg(PReg::Gpr(hw))
-                if (shape.reserved >> hw) & 1 != 0))
-            {
+            if valid.is_err() {
+                return;
+            }
+            if loc.iter().any(|&a| {
+                matches!(a, AllocLoc::Reg(PReg::Gpr(hw))
+                if (shape.reserved >> hw) & 1 != 0)
+            }) {
                 valid = Err("reserved GPR allocated");
             }
             for (shift, regs) in [(0, gprs), (32, fps)] {
@@ -1762,11 +2060,13 @@ pub mod testing {
                     }
                 }
             }
-        }).map_err(FixtureError::Allocation)?;
+        })
+        .map_err(FixtureError::Allocation)?;
         let frame = valid.map_err(FixtureError::Violation)?;
         mverify(&input.func).map_err(FixtureError::Output)?;
         check_rewrite(&input.func, &out, frame, shape.call)?;
-        if input.func.is_ssa || !input.func.copy_pairs.is_empty()
+        if input.func.is_ssa
+            || !input.func.copy_pairs.is_empty()
             || input.func.ops.iter().any(|op| matches!(op, MOp::ParallelCopy { .. }))
         {
             return Err(FixtureError::Violation("allocation left unlowered machine SSA"));
@@ -1775,8 +2075,11 @@ pub mod testing {
         if stats.chordal_fns != 1 || stats.max_clique_width == 0 {
             return Err(FixtureError::EmptyGraph(stats));
         }
-        if shape.call.is_none() && shape.reserved == 0 && !shape.fixed
-            && stats.spills_inserted == 0 && stats.colors_used != stats.max_clique_width
+        if shape.call.is_none()
+            && shape.reserved == 0
+            && !shape.fixed
+            && stats.spills_inserted == 0
+            && stats.colors_used != stats.max_clique_width
         {
             return Err(FixtureError::ExcessColors(stats));
         }
@@ -1821,10 +2124,16 @@ pub mod testing {
         let x = MReg::V(f.alloc_vreg(VRegClass::Fp64));
         let y = MReg::V(f.alloc_vreg(VRegClass::Fp64));
         let z = MReg::V(f.alloc_vreg(VRegClass::Fp64));
-        f.push_parallel_copy(&[
-            (a, MReg::gpr(0)), (c, MReg::gpr(1)),
-            (x, MReg::vec(0)), (y, MReg::vec(1)), (z, MReg::vec(2)),
-        ], MInstFlags::NONE);
+        f.push_parallel_copy(
+            &[
+                (a, MReg::gpr(0)),
+                (c, MReg::gpr(1)),
+                (x, MReg::vec(0)),
+                (y, MReg::vec(1)),
+                (z, MReg::vec(2)),
+            ],
+            MInstFlags::NONE,
+        );
         f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
         f.end_block(b);
         let out = must_ok(allocate_mfunc(&mut f, MRaOpts::default()));
@@ -1870,16 +2179,28 @@ pub mod testing {
         add_imm(&mut f, c, MReg::gpr(0), 3);
         // At c's definition a and c are needed immediately. b dies before a
         // but is the only one that can be evicted without an immediate reload.
-        f.push_inst(MOp::AddReg {
-            dst: MReg::gpr(0), rn: a, rm: c, shift: None, wide: true, sets_flags: false,
-        }, MInstFlags::NONE);
+        f.push_inst(
+            MOp::AddReg {
+                dst: MReg::gpr(0),
+                rn: a,
+                rm: c,
+                shift: None,
+                wide: true,
+                sets_flags: false,
+            },
+            MInstFlags::NONE,
+        );
         add_imm(&mut f, MReg::gpr(1), b, 1);
         finish(&mut f, entry, a, false);
         let opts = MRaOpts { reserved_gprs: 0x1ff8_ffff & !(3 << 8), ..MRaOpts::default() };
-        let out = must_ok(allocate_mfunc_with::<false>(&mut f, opts, |input, m, r, loc, linear| {
-            assert_eq!(oracle(input, opts, m, r, loc, linear), Ok(16));
-            assert!(matches!(loc, [AllocLoc::Reg(_), AllocLoc::Spill { .. }, AllocLoc::Reg(_)]));
-        }));
+        let out =
+            must_ok(allocate_mfunc_with::<false>(&mut f, opts, |input, m, r, loc, linear| {
+                assert_eq!(oracle(input, opts, m, r, loc, linear), Ok(16));
+                assert!(matches!(
+                    loc,
+                    [AllocLoc::Reg(_), AllocLoc::Spill { .. }, AllocLoc::Reg(_)]
+                ));
+            }));
         assert_eq!(out.stats.spill_slots_used, 1);
         must_ok(check_rewrite(&f, &out, 16, None));
     }
@@ -1887,8 +2208,14 @@ pub mod testing {
     #[test]
     fn high_pressure_in_both_banks_across_nested_loop_call() {
         let shape = Shape {
-            gprs: 42, fps: 36, rounds: 5, arms: 3, nested: true, fixed: true,
-            call: Some(CallClobbers::C_ABI_ARM64), reserved: 1 << 22,
+            gprs: 42,
+            fps: 36,
+            rounds: 5,
+            arms: 3,
+            nested: true,
+            fixed: true,
+            call: Some(CallClobbers::C_ABI_ARM64),
+            reserved: 1 << 22,
         };
         let mut input = fixture(shape);
         let out = must_ok(check_fixture(&mut input, shape));
@@ -1896,8 +2223,20 @@ pub mod testing {
         // Four nonvolatile GPRs remain after reserving X22, plus eight D regs.
         assert!(out.stats.spill_slots_used >= (32 - 4) + (36 - 8));
         for size in [MemSize::X64, MemSize::D64] {
-            assert!(input.func.ops.iter().any(|op| matches!(op, MOp::Str { size: s, .. } if *s == size)));
-            assert!(input.func.ops.iter().any(|op| matches!(op, MOp::Ldr { size: s, .. } if *s == size)));
+            assert!(
+                input
+                    .func
+                    .ops
+                    .iter()
+                    .any(|op| matches!(op, MOp::Str { size: s, .. } if *s == size))
+            );
+            assert!(
+                input
+                    .func
+                    .ops
+                    .iter()
+                    .any(|op| matches!(op, MOp::Ldr { size: s, .. } if *s == size))
+            );
         }
     }
 
@@ -1916,10 +2255,11 @@ pub mod testing {
         f.rebuild_cfg();
         let calls = [(call.0, CallClobbers::C_ABI_ARM64)];
         let opts = MRaOpts { call_clobbers: &calls, ..MRaOpts::default() };
-        let out = must_ok(allocate_mfunc_with::<false>(&mut f, opts, |input, m, r, loc, linear| {
-            assert_eq!(oracle(input, opts, m, r, loc, linear), Ok(16));
-            assert_eq!(loc, &[AllocLoc::Spill { off: 0, size: MemSize::Q128 }]);
-        }));
+        let out =
+            must_ok(allocate_mfunc_with::<false>(&mut f, opts, |input, m, r, loc, linear| {
+                assert_eq!(oracle(input, opts, m, r, loc, linear), Ok(16));
+                assert_eq!(loc, &[AllocLoc::Spill { off: 0, size: MemSize::Q128 }]);
+            }));
         must_ok(check_rewrite(&f, &out, 16, Some(CallClobbers::C_ABI_ARM64)));
         assert!(f.ops.iter().any(|op| matches!(op, MOp::Ldr { size: MemSize::Q128, .. })));
         assert_eq!(mverify(&f), Ok(()));
@@ -1936,9 +2276,8 @@ pub mod testing {
             for i in 0..len {
                 let dst = must_ok(u8::try_from(i));
                 // A chain leaves its first register untouched with a self-copy.
-                let src = if i == 0 && !rotate { 0 } else {
-                    must_ok(u8::try_from((i + len - 1) % len))
-                };
+                let src =
+                    if i == 0 && !rotate { 0 } else { must_ok(u8::try_from((i + len - 1) % len)) };
                 pairs[i] = (MReg::gpr(dst), MReg::gpr(src));
                 pairs[len + i] = (MReg::vec(dst), MReg::vec(src));
             }
@@ -1955,7 +2294,7 @@ pub mod testing {
                     continue;
                 }
                 let (dst, src) = if let MOp::Mov { dst, src, wide: true }
-                    | MOp::VecAlu { op: VecAluOp::Mov, dst, rn: src, .. } = op
+                | MOp::VecAlu { op: VecAluOp::Mov, dst, rn: src, .. } = op
                 {
                     (dst, src)
                 } else {
@@ -2021,9 +2360,20 @@ pub mod testing {
                 regs[reg(dst)] = Some(must_some(regs[reg(rn)]) + u64::from(imm12));
             } else if let MOp::AddReg { dst, rn, rm, shift: None, wide: true, .. } = op {
                 regs[reg(dst)] = Some(must_some(regs[reg(rn)]) + must_some(regs[reg(rm)]));
-            } else if let MOp::Str { src, addr: AddrMode::BaseOff { base: MReg::SP, off }, size: MemSize::X64 } = op {
+            } else if let MOp::Str {
+                src,
+                addr: AddrMode::BaseOff { base: MReg::SP, off },
+                size: MemSize::X64,
+            } = op
+            {
                 slots[must_ok(usize::try_from(off)) / 8] = Some(must_some(regs[reg(src)]));
-            } else if let MOp::Ldr { dst, addr: AddrMode::BaseOff { base: MReg::SP, off }, size: MemSize::X64, signed: false } = op {
+            } else if let MOp::Ldr {
+                dst,
+                addr: AddrMode::BaseOff { base: MReg::SP, off },
+                size: MemSize::X64,
+                signed: false,
+            } = op
+            {
                 regs[reg(dst)] = Some(must_some(slots[must_ok(usize::try_from(off)) / 8]));
             } else {
                 assert!(matches!(op, MOp::B { .. } | MOp::Ret), "unexpected instruction {op:?}");
@@ -2034,7 +2384,9 @@ pub mod testing {
 
     #[cfg(feature = "test-support")]
     pub fn sparse_chain(n: usize) -> Result<(), FixtureError> {
-        if n < 3 { return Err(FixtureError::Violation("chain too short")); }
+        if n < 3 {
+            return Err(FixtureError::Violation("chain too short"));
+        }
         let mut f = MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: true, ret_live_gprs: 1 });
         let entry = f.new_block(false);
         f.begin_block(entry);
@@ -2045,7 +2397,9 @@ pub mod testing {
             last = sum(&mut f, last, base);
         }
         finish(&mut f, entry, last, false);
-        if f.ops.len() != n { return Err(FixtureError::Violation("wrong chain length")); }
+        if f.ops.len() != n {
+            return Err(FixtureError::Violation("wrong chain length"));
+        }
         let opts = MRaOpts::default();
         let mut valid = Err("allocation bypassed observation");
         let out = allocate_mfunc_with::<false>(&mut f, opts, |input, m, r, loc, linear| {
@@ -2054,8 +2408,11 @@ pub mod testing {
             } else {
                 oracle(input, opts, m, r, loc, linear)
             };
-        }).map_err(FixtureError::Allocation)?;
-        if valid.map_err(FixtureError::Violation)? != 0 { return Err(FixtureError::Violation("unexpected chain spill")); }
+        })
+        .map_err(FixtureError::Allocation)?;
+        if valid.map_err(FixtureError::Violation)? != 0 {
+            return Err(FixtureError::Violation("unexpected chain spill"));
+        }
         check_rewrite(&f, &out, 0, None)?;
         if f.ops.len() != n || to_idx(out.stats.vregs_allocated) != n - 2 {
             return Err(FixtureError::Violation("wrong rewritten chain length"));

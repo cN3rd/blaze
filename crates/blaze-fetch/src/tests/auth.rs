@@ -113,7 +113,6 @@ impl CredentialProcess for ScriptedProcess {
         timeout_ms: u64,
         max_output_bytes: usize,
     ) -> Result<ProcessOutput, ProcessFailure> {
-
         self::alloc();
         self.last_program = Some(program.to_owned());
         {
@@ -335,9 +334,8 @@ fn credential_precedence_and_registry_name_lookup() {
     assert_eq!(cred.source, CredentialSource::env_var("CARGO_REGISTRIES_MY_PRIVATE_TOKEN"));
 
     // 2. Without env var, credentials.toml beats legacy credentials.
-    let ResolveOutcome::Found(cred) =
-        resolve_credential(&input, &NoEnv, &mut NoCredentialProcess)
-            .expect("credentials.toml wins")
+    let ResolveOutcome::Found(cred) = resolve_credential(&input, &NoEnv, &mut NoCredentialProcess)
+        .expect("credentials.toml wins")
     else {
         panic!("expected Found")
     };
@@ -352,8 +350,7 @@ fn credential_precedence_and_registry_name_lookup() {
     };
     let legacy_input = ResolveInput::new("my-private", PRIVATE_INDEX, legacy_only);
     let ResolveOutcome::Found(cred) =
-        resolve_credential(&legacy_input, &NoEnv, &mut NoCredentialProcess)
-            .expect("legacy works")
+        resolve_credential(&legacy_input, &NoEnv, &mut NoCredentialProcess).expect("legacy works")
     else {
         panic!("expected Found")
     };
@@ -773,7 +770,6 @@ fn auth_required_sparse_index_attaches_authorization_and_catches_dropped_auth() 
 // ---- blaze-sim: authenticated `.crate` tarball download via `drive::step` ----
 
 struct PrivateCrateIo<'d> {
-
     expected_url: OwnString,
     expected_token: OwnString,
     archive: &'d [u8],
@@ -912,10 +908,8 @@ fn crate_auth_case_inner(tape: &Tape) -> Result<(), Broke> {
     limits.reserve_from = u64::MAX;
     limits.peer_race = true; // Verify authenticated crates are NEVER probed over LAN UDP!
     let mut machine = Machine::new(units.as_slice().into(), limits);
-    machine.set_crate_origin(
-        0,
-        CrateOrigin::from_outcome(PRIVATE_INDEX, dl, auth_required, outcome),
-    );
+    machine
+        .set_crate_origin(0, CrateOrigin::from_outcome(PRIVATE_INDEX, dl, auth_required, outcome));
 
     let mut io = PrivateCrateIo {
         expected_url,

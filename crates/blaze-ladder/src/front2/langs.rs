@@ -126,7 +126,11 @@ pub(crate) type NoAnswer = &'static str;
 /// `Ok(None)` when the program's crates hold none (a `no_core` program).
 ///
 /// [`World::lang_item`]: blaze_typeck::World::lang_item
-pub fn find<'n, S: super::source::NamesSource<'n>>(index: &Index<'_>, resolver: crate::resolve::Paths<S>, item: LangItem) -> Result<Option<LibKey>, NoAnswer> {
+pub fn find<'n, S: super::source::NamesSource<'n>>(
+    index: &Index<'_>,
+    resolver: crate::resolve::Paths<S>,
+    item: LangItem,
+) -> Result<Option<LibKey>, NoAnswer> {
     let path = match mark(item) {
         Mark::Lang(n) => return Ok(index.lang(n)),
         Mark::CorePath(p) => p,
@@ -151,17 +155,33 @@ pub fn find<'n, S: super::source::NamesSource<'n>>(index: &Index<'_>, resolver: 
 /// `Sized` ([`super::heads::Store::sized`]) and no lang table. Core declares
 /// `#[lang = "future_trait"] pub trait Future` at `core::future::Future`; this is the same
 /// item [`find`] gives for [`LangItem::Future`], reached by its path through the names library.
-pub fn future_trait<'n, S: super::source::NamesSource<'n>>(resolver: crate::resolve::Paths<S>, sized: LibKey) -> Result<Option<LibKey>, NoAnswer> {
+pub fn future_trait<'n, S: super::source::NamesSource<'n>>(
+    resolver: crate::resolve::Paths<S>,
+    sized: LibKey,
+) -> Result<Option<LibKey>, NoAnswer> {
     in_core(resolver, sized, &["future", "Future"])
 }
 
 /// The trait at `path` in the crate of `sized` (core), resolved by the names library.
-fn in_core<'n, S: super::source::NamesSource<'n>>(resolver: crate::resolve::Paths<S>, sized: LibKey, path: &[&str]) -> Result<Option<LibKey>, NoAnswer> {
+fn in_core<'n, S: super::source::NamesSource<'n>>(
+    resolver: crate::resolve::Paths<S>,
+    sized: LibKey,
+    path: &[&str],
+) -> Result<Option<LibKey>, NoAnswer> {
     in_core_kind(resolver, sized, path, Ns::Type, Kind::Trait)
 }
 
-fn in_core_kind<'n, S: super::source::NamesSource<'n>>(resolver: crate::resolve::Paths<S>, sized: LibKey, path: &[&str], ns: Ns, kind: Kind) -> Result<Option<LibKey>, NoAnswer> {
-    let module = resolver.names.home_of(sized).ok_or("core's `Sized` is in no module the names library knows")?;
+fn in_core_kind<'n, S: super::source::NamesSource<'n>>(
+    resolver: crate::resolve::Paths<S>,
+    sized: LibKey,
+    path: &[&str],
+    ns: Ns,
+    kind: Kind,
+) -> Result<Option<LibKey>, NoAnswer> {
+    let module = resolver
+        .names
+        .home_of(sized)
+        .ok_or("core's `Sized` is in no module the names library knows")?;
     let mut texts: [&str; 4] = ["crate"; 4];
     let n = path.len() + 1;
     let too_long = "its path in core is longer than three segments";
@@ -171,14 +191,21 @@ fn in_core_kind<'n, S: super::source::NamesSource<'n>>(resolver: crate::resolve:
     let found = match resolver.path(module, false, texts.get(..n).ok_or(too_long)?, ns) {
         Ok(target) => target,
         Err(crate::resolve::ResolveError::Path(blaze_scope::names::PathError {
-            why: blaze_scope::names::Why::NotFound, ..
+            why: blaze_scope::names::Why::NotFound,
+            ..
         })) => return Ok(None),
-        Err(crate::resolve::ResolveError::NoText { .. } | crate::resolve::ResolveError::Path(_)) => {
+        Err(
+            crate::resolve::ResolveError::NoText { .. } | crate::resolve::ResolveError::Path(_),
+        ) => {
             return Err("its path in core does not resolve");
         }
     };
     if (found.consumed as usize) != n || found.kind != kind {
-        return Err(if kind == Kind::Trait { "its path in core names no trait" } else { "its path in core names no function" });
+        return Err(if kind == Kind::Trait {
+            "its path in core names no trait"
+        } else {
+            "its path in core names no function"
+        });
     }
     Ok(Some(found.key))
 }

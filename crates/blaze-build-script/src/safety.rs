@@ -26,7 +26,6 @@ use core::fmt;
 use blaze_ids::{ContentId, Hasher};
 use std::vec::Vec;
 
-
 /// BLAKE3 domain tag for [`ScriptSafety::VerifiedSafe`]'s `closure_proof` (Rule 21).
 pub const CLOSURE_PROOF_DOMAIN: &str = "blaze v2 build-script safety proof 2";
 
@@ -306,24 +305,14 @@ pub struct UnsafeSeal(());
 pub enum ScriptSafety {
     /// Zero `unsafe`/FFI/asm constructs exist anywhere in the untrusted closure.
     #[non_exhaustive]
-    VerifiedSafe {
-        closure_proof: ContentId,
-        seal: VerifiedSeal,
-    },
+    VerifiedSafe { closure_proof: ContentId, seal: VerifiedSeal },
     /// Only memory-level `unsafe` exists in the untrusted closure (zero FFI/linker/asm).
     #[non_exhaustive]
-    MemUnsafeOnly {
-        total_sites: usize,
-        seal: UnsafeSeal,
-    },
+    MemUnsafeOnly { total_sites: usize, seal: UnsafeSeal },
     /// At least one foreign FFI, linker/export attribute, or inline/global assembly construct
     /// exists in the untrusted closure.
     #[non_exhaustive]
-    NativeFfi {
-        total_sites: usize,
-        ffi_sites: usize,
-        seal: UnsafeSeal,
-    },
+    NativeFfi { total_sites: usize, ffi_sites: usize, seal: UnsafeSeal },
 }
 
 impl ScriptSafety {
@@ -394,21 +383,11 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
     }
 
     if total_sites == 0 {
-        ScriptSafety::VerifiedSafe {
-            closure_proof: hasher.finish(),
-            seal: VerifiedSeal(()),
-        }
+        ScriptSafety::VerifiedSafe { closure_proof: hasher.finish(), seal: VerifiedSeal(()) }
     } else if ffi_sites > 0 {
-        ScriptSafety::NativeFfi {
-            total_sites,
-            ffi_sites,
-            seal: UnsafeSeal(()),
-        }
+        ScriptSafety::NativeFfi { total_sites, ffi_sites, seal: UnsafeSeal(()) }
     } else {
-        ScriptSafety::MemUnsafeOnly {
-            total_sites,
-            seal: UnsafeSeal(()),
-        }
+        ScriptSafety::MemUnsafeOnly { total_sites, seal: UnsafeSeal(()) }
     }
 }
 
@@ -416,7 +395,7 @@ pub fn verify_closure_safety(input: &ClosureSafetyInput<'_>) -> ScriptSafety {
 /// with exact 1-based `(line, col)` coordinates in `alloc`.
 pub fn scan_source_for_unsafe(src: &str) -> Vec<SourceFinding> {
     let mut out = Vec::new();
-    scan_source_for_unsafe_into(src, |hit| { out.push(hit) });
+    scan_source_for_unsafe_into(src, |hit| out.push(hit));
     out
 }
 
@@ -516,7 +495,9 @@ impl<'s> Lexer<'s> {
             lexer.pos = 3;
         }
         // Skip optional shebang (`#!...` at offset 0 that is not an inner attribute `#![...]`).
-        if lexer.bytes.get(lexer.pos..)
+        if lexer
+            .bytes
+            .get(lexer.pos..)
             .and_then(|rest| rest.strip_prefix(b"#!"))
             .is_some_and(|after_bang| !is_inner_attr_after_shebang_prefix(after_bang))
         {
@@ -603,7 +584,9 @@ impl<'s> Lexer<'s> {
                     Some(_) | None => return,
                 },
                 Some(b) if !b.is_ascii() => {
-                    if !self.peek_char().is_some_and(char::is_whitespace) || self.bump_char().is_none() {
+                    if !self.peek_char().is_some_and(char::is_whitespace)
+                        || self.bump_char().is_none()
+                    {
                         return;
                     }
                 }
@@ -659,11 +642,7 @@ impl<'s> Lexer<'s> {
         while self.bytes.get(idx) == Some(&b'#') {
             idx += 1;
         }
-        if self.bytes.get(idx) == Some(&b'"') {
-            Some(idx - from)
-        } else {
-            None
-        }
+        if self.bytes.get(idx) == Some(&b'"') { Some(idx - from) } else { None }
     }
 
     /// Consumes a char or byte-char literal after its opening `'` (when known to be a literal).
@@ -781,7 +760,11 @@ impl<'s> Lexer<'s> {
                     TokenKind::Other
                 } else if ch == 'r'
                     && self.bytes.get(after_ch) == Some(&b'#')
-                    && self.src.get(after_ch + 1..).and_then(|s| s.chars().next()).is_some_and(is_ident_start)
+                    && self
+                        .src
+                        .get(after_ch + 1..)
+                        .and_then(|s| s.chars().next())
+                        .is_some_and(is_ident_start)
                 {
                     // Raw lifetime `'r#ident`.
                     self.bump_ascii(2); // `r#`
@@ -841,7 +824,11 @@ impl<'s> Lexer<'s> {
             return TokenKind::StringLit { is_rust_abi: self.scan_raw_string_body(hashes) };
         }
         if self.peek_byte_at(1) == Some(b'#')
-            && self.src.get(self.pos + 2..).and_then(|s| s.chars().next()).is_some_and(is_ident_start)
+            && self
+                .src
+                .get(self.pos + 2..)
+                .and_then(|s| s.chars().next())
+                .is_some_and(is_ident_start)
         {
             self.bump_ascii(2); // `r#`
             let start = self.pos;
@@ -882,11 +869,18 @@ fn is_ident_continue(ch: char) -> bool {
 enum After {
     Nothing,
     /// Saw `unsafe` outside an attribute.
-    Unsafe { span: Span },
+    Unsafe {
+        span: Span,
+    },
     /// Saw `unsafe(` outside an attribute (blaze scoped `unsafe(caps) { ... }`).
-    UnsafeScoped { span: Span, depth: u32 },
+    UnsafeScoped {
+        span: Span,
+        depth: u32,
+    },
     /// Saw `unsafe(caps)` outside an attribute; a following `{` completes an `UnsafeBlock`.
-    UnsafeAfterParen { span: Span },
+    UnsafeAfterParen {
+        span: Span,
+    },
     /// Saw `extern` (optionally preceded by `unsafe`) and optionally an ABI string.
     Extern {
         unsafe_at: Option<Span>,
@@ -894,11 +888,19 @@ enum After {
         abi_is_rust: Option<bool>,
     },
     /// Saw `static` outside an attribute: a following `mut` is `StaticMut`.
-    Static { span: Span },
+    Static {
+        span: Span,
+    },
     /// Saw `asm`, `naked_asm`, or `global_asm`.
-    AsmName { kind: UnsafeConstruct, span: Span },
+    AsmName {
+        kind: UnsafeConstruct,
+        span: Span,
+    },
     /// Saw `asm!`, `naked_asm!`, or `global_asm!`.
-    AsmBang { kind: UnsafeConstruct, span: Span },
+    AsmBang {
+        kind: UnsafeConstruct,
+        span: Span,
+    },
     /// Saw `#` or `#!`: a following `[` opens an attribute.
     Pound,
 }
@@ -907,11 +909,7 @@ enum After {
 enum AttrHead {
     Expect,
     Unsafe,
-    Name {
-        construct: Option<UnsafeConstruct>,
-        is_cfg_attr: bool,
-        span: Span,
-    },
+    Name { construct: Option<UnsafeConstruct>, is_cfg_attr: bool, span: Span },
     Done,
 }
 
@@ -934,7 +932,8 @@ impl InAttr {
             opens_cfg_attr = tok.kind == TokenKind::LParen && is_cfg_attr;
             if let Some(kind) = construct {
                 // Skip qualified paths and avoid reporting `#[unsafe(naked)]` twice.
-                let already_reported = kind == UnsafeConstruct::UnsafeAttr && self.unsafe_wrapper_depth.is_some();
+                let already_reported =
+                    kind == UnsafeConstruct::UnsafeAttr && self.unsafe_wrapper_depth.is_some();
                 if tok.kind != TokenKind::Colon && !already_reported {
                     on_finding(span.finding(kind));
                 }
@@ -968,7 +967,9 @@ impl InAttr {
                 self.depth = self.depth.saturating_sub(1);
             }
             TokenKind::Comma
-                if 1u64.checked_shl(self.depth).is_some_and(|bit| (self.cfg_attr_heads & bit) != 0) =>
+                if 1u64
+                    .checked_shl(self.depth)
+                    .is_some_and(|bit| (self.cfg_attr_heads & bit) != 0) =>
             {
                 self.head = AttrHead::Expect;
             }
@@ -985,9 +986,15 @@ impl InAttr {
                     span: tok.span(),
                 };
             }
-            TokenKind::Comma | TokenKind::Ident(_) | TokenKind::RawIdent(_)
-            | TokenKind::StringLit { .. } | TokenKind::Lifetime | TokenKind::Pound
-            | TokenKind::Bang | TokenKind::Colon | TokenKind::Other => {
+            TokenKind::Comma
+            | TokenKind::Ident(_)
+            | TokenKind::RawIdent(_)
+            | TokenKind::StringLit { .. }
+            | TokenKind::Lifetime
+            | TokenKind::Pound
+            | TokenKind::Bang
+            | TokenKind::Colon
+            | TokenKind::Other => {
                 if matches!(self.head, AttrHead::Expect | AttrHead::Unsafe) {
                     self.head = AttrHead::Done;
                 }
@@ -1111,11 +1118,7 @@ impl TokenScan {
                 After::Extern { unsafe_at, extern_at, abi_is_rust: None },
                 TokenKind::StringLit { is_rust_abi },
             ) => {
-                self.after = After::Extern {
-                    unsafe_at,
-                    extern_at,
-                    abi_is_rust: Some(is_rust_abi),
-                };
+                self.after = After::Extern { unsafe_at, extern_at, abi_is_rust: Some(is_rust_abi) };
                 true
             }
             // `extern { ... }`, `extern "<abi>" { ... }`, `unsafe extern "<abi>" { ... }`
@@ -1194,10 +1197,7 @@ impl TokenScan {
 
             // Pending non-unsafe states broken by an unrelated token: clear and re-process `tok`.
             (
-                After::Static { .. }
-                | After::AsmName { .. }
-                | After::AsmBang { .. }
-                | After::Pound,
+                After::Static { .. } | After::AsmName { .. } | After::AsmBang { .. } | After::Pound,
                 _,
             ) => {
                 self.after = After::Nothing;
@@ -1226,17 +1226,23 @@ impl TokenScan {
     fn start_after(&mut self, tok: Token<'_>) {
         self.after = match tok.kind {
             TokenKind::Ident("unsafe") => After::Unsafe { span: tok.span() },
-            TokenKind::Ident("extern") => After::Extern {
-                unsafe_at: None,
-                extern_at: tok.span(),
-                abi_is_rust: None,
-            },
+            TokenKind::Ident("extern") => {
+                After::Extern { unsafe_at: None, extern_at: tok.span(), abi_is_rust: None }
+            }
             TokenKind::Ident("static") => After::Static { span: tok.span() },
             TokenKind::Ident(_) | TokenKind::RawIdent(_) => return self.start_asm(tok),
             TokenKind::Pound => After::Pound,
-            TokenKind::StringLit { .. } | TokenKind::Lifetime | TokenKind::Bang
-            | TokenKind::LParen | TokenKind::RParen | TokenKind::LBrack | TokenKind::RBrack
-            | TokenKind::LCurly | TokenKind::RCurly | TokenKind::Comma | TokenKind::Colon
+            TokenKind::StringLit { .. }
+            | TokenKind::Lifetime
+            | TokenKind::Bang
+            | TokenKind::LParen
+            | TokenKind::RParen
+            | TokenKind::LBrack
+            | TokenKind::RBrack
+            | TokenKind::LCurly
+            | TokenKind::RCurly
+            | TokenKind::Comma
+            | TokenKind::Colon
             | TokenKind::Other => After::Nothing,
         };
     }
@@ -1266,13 +1272,13 @@ impl TokenScan {
 
 #[cfg(test)]
 mod tests {
-use std::string::String;
-use std::vec::Vec;    use blaze_sim::Config;
-
+    use blaze_sim::Config;
+    use std::string::String;
+    use std::vec::Vec;
 
     use super::{
-        ClosureCrate, ClosureFile, ClosureSafetyInput, ScriptSafety, TargetKind, UnsafeClass,
-        SourceFinding, UnsafeConstruct, scan_source_for_unsafe, verify_closure_safety,
+        ClosureCrate, ClosureFile, ClosureSafetyInput, ScriptSafety, SourceFinding, TargetKind,
+        UnsafeClass, UnsafeConstruct, scan_source_for_unsafe, verify_closure_safety,
     };
 
     fn scan(src: &str) -> Vec<SourceFinding> {
@@ -1281,26 +1287,19 @@ use std::vec::Vec;    use blaze_sim::Config;
 
     #[test]
     fn scanner_detects_all_thirteen_unsafe_constructs_with_exact_coords() {
-
         let cases: &[(&str, &[(u32, u32, UnsafeConstruct)])] = &[
             // 1. UnsafeBlock (normal + blaze scoped)
             (
                 "fn f() {\n    unsafe {\n        let _ = 1;\n    }\n}",
                 &[(2, 5, UnsafeConstruct::UnsafeBlock)],
             ),
-            (
-                "fn f() { unsafe(raw_ptr) { let _ = 1; } }",
-                &[(1, 10, UnsafeConstruct::UnsafeBlock)],
-            ),
+            ("fn f() { unsafe(raw_ptr) { let _ = 1; } }", &[(1, 10, UnsafeConstruct::UnsafeBlock)]),
             // 2. UnsafeFn (plain, const, async, extern "Rust", fn ptr)
             ("pub unsafe fn danger() {}", &[(1, 5, UnsafeConstruct::UnsafeFn)]),
             ("pub unsafe const fn danger() {}", &[(1, 5, UnsafeConstruct::UnsafeFn)]),
             ("pub unsafe async fn danger() {}", &[(1, 5, UnsafeConstruct::UnsafeFn)]),
             ("type F = unsafe fn();", &[(1, 10, UnsafeConstruct::UnsafeFn)]),
-            (
-                "pub unsafe extern \"Rust\" fn danger() {}",
-                &[(1, 5, UnsafeConstruct::UnsafeFn)],
-            ),
+            ("pub unsafe extern \"Rust\" fn danger() {}", &[(1, 5, UnsafeConstruct::UnsafeFn)]),
             // 3. UnsafeImpl
             ("unsafe impl Send for Foo {}", &[(1, 1, UnsafeConstruct::UnsafeImpl)]),
             ("unsafe default impl Trait for Foo {}", &[(1, 1, UnsafeConstruct::UnsafeImpl)]),
@@ -1318,33 +1317,21 @@ use std::vec::Vec;    use blaze_sim::Config;
             ("extern \"system\" fn f() {}", &[(1, 1, UnsafeConstruct::ExternFn)]),
             (
                 "pub unsafe extern \"C\" fn f() {}",
-                &[
-                    (1, 5, UnsafeConstruct::UnsafeFn),
-                    (1, 12, UnsafeConstruct::ExternFn),
-                ],
+                &[(1, 5, UnsafeConstruct::UnsafeFn), (1, 12, UnsafeConstruct::ExternFn)],
             ),
             // 7. LinkAttr (#[link], #[linkage], inside #[cfg_attr])
             (
                 "#[link(name = \"c\")]\nextern \"C\" { fn c(); }",
-                &[
-                    (1, 3, UnsafeConstruct::LinkAttr),
-                    (2, 1, UnsafeConstruct::ExternBlock),
-                ],
+                &[(1, 3, UnsafeConstruct::LinkAttr), (2, 1, UnsafeConstruct::ExternBlock)],
             ),
-            (
-                "#[linkage = \"weak\"] static X: u8 = 0;",
-                &[(1, 3, UnsafeConstruct::LinkAttr)],
-            ),
+            ("#[linkage = \"weak\"] static X: u8 = 0;", &[(1, 3, UnsafeConstruct::LinkAttr)]),
             (
                 "#[cfg_attr(unix, link(name = \"m\"))] fn f() {}",
                 &[(1, 18, UnsafeConstruct::LinkAttr)],
             ),
             // 8. ExportAttr (#[no_mangle], #[export_name], inside nested #[cfg_attr])
             ("#[no_mangle]\nfn f() {}", &[(1, 3, UnsafeConstruct::ExportAttr)]),
-            (
-                "#[export_name = \"sym\"] fn f() {}",
-                &[(1, 3, UnsafeConstruct::ExportAttr)],
-            ),
+            ("#[export_name = \"sym\"] fn f() {}", &[(1, 3, UnsafeConstruct::ExportAttr)]),
             (
                 "#[cfg_attr(any(a, b), inline, cfg_attr(c, export_name = \"g\"))] fn f() {}",
                 &[(1, 43, UnsafeConstruct::ExportAttr)],
@@ -1360,45 +1347,24 @@ use std::vec::Vec;    use blaze_sim::Config;
             ),
             // 10. InlineAsm (asm!, core::arch::asm!, naked_asm!)
             ("fn f() { asm!(\"nop\"); }", &[(1, 10, UnsafeConstruct::InlineAsm)]),
-            (
-                "fn f() { core::arch::asm!(\"nop\"); }",
-                &[(1, 22, UnsafeConstruct::InlineAsm)],
-            ),
-            (
-                "fn f() { naked_asm!(\"ret\"); }",
-                &[(1, 10, UnsafeConstruct::InlineAsm)],
-            ),
+            ("fn f() { core::arch::asm!(\"nop\"); }", &[(1, 22, UnsafeConstruct::InlineAsm)]),
+            ("fn f() { naked_asm!(\"ret\"); }", &[(1, 10, UnsafeConstruct::InlineAsm)]),
             // 11. GlobalAsm (global_asm!, path-qualified)
             ("global_asm!(\".globl x\");", &[(1, 1, UnsafeConstruct::GlobalAsm)]),
-            (
-                "core::arch::global_asm!(\".globl x\");",
-                &[(1, 13, UnsafeConstruct::GlobalAsm)],
-            ),
+            ("core::arch::global_asm!(\".globl x\");", &[(1, 13, UnsafeConstruct::GlobalAsm)]),
             // 12. StaticMut
             ("static mut COUNT: u32 = 0;", &[(1, 1, UnsafeConstruct::StaticMut)]),
-            (
-                "pub static /* comment */ mut COUNT: u32 = 0;",
-                &[(1, 5, UnsafeConstruct::StaticMut)],
-            ),
+            ("pub static /* comment */ mut COUNT: u32 = 0;", &[(1, 5, UnsafeConstruct::StaticMut)]),
             // 13. UnsafeAttr (#[unsafe(...)], #[naked], inside #[cfg_attr])
             (
                 "#[unsafe(no_mangle)] fn f() {}",
-                &[
-                    (1, 3, UnsafeConstruct::UnsafeAttr),
-                    (1, 10, UnsafeConstruct::ExportAttr),
-                ],
+                &[(1, 3, UnsafeConstruct::UnsafeAttr), (1, 10, UnsafeConstruct::ExportAttr)],
             ),
-            (
-                "#[unsafe(naked)] fn f() {}",
-                &[(1, 3, UnsafeConstruct::UnsafeAttr)],
-            ),
+            ("#[unsafe(naked)] fn f() {}", &[(1, 3, UnsafeConstruct::UnsafeAttr)]),
             ("#[naked] fn f() {}", &[(1, 3, UnsafeConstruct::UnsafeAttr)]),
             (
                 "#[cfg_attr(unix, unsafe(link_section = \".text\"))] static X: u8 = 0;",
-                &[
-                    (1, 18, UnsafeConstruct::UnsafeAttr),
-                    (1, 25, UnsafeConstruct::LinkSection),
-                ],
+                &[(1, 18, UnsafeConstruct::UnsafeAttr), (1, 25, UnsafeConstruct::LinkSection)],
             ),
         ];
 
@@ -1436,7 +1402,6 @@ use std::vec::Vec;    use blaze_sim::Config;
 
     #[test]
     fn scanner_negative_controls_produce_zero_findings() {
-
         let safe_sources: &[&str] = &[
             // Standard safe Rust + lint directives
             "#![forbid(unsafe_code)]\n#![deny(unsafe_code, unsafe_op_in_unsafe_fn)]\nfn main() { println!(\"hello\"); }\n",
@@ -1466,7 +1431,8 @@ use std::vec::Vec;    use blaze_sim::Config;
             let hits = scan(src);
             assert!(
                 hits.is_empty(),
-                "expected zero findings for safe source {src:?}, got {:?}", hits.as_slice()
+                "expected zero findings for safe source {src:?}, got {:?}",
+                hits.as_slice()
             );
         }
     }
@@ -1483,13 +1449,15 @@ use std::vec::Vec;    use blaze_sim::Config;
 
     #[test]
     fn scanner_handles_tricky_string_and_raw_string_escapes() {
-
         // Trailing escaped backslash closes normal string, so `unsafe {}` after it IS live code.
         let src1 = "fn f() { let _ = \"foo\\\\\"; unsafe {} }";
         let hits = scan(src1);
         let hits = hits.as_slice();
         assert_eq!(hits.len(), 1);
-        assert_eq!((hits[0].line, hits[0].col, hits[0].kind), (1, 27, UnsafeConstruct::UnsafeBlock));
+        assert_eq!(
+            (hits[0].line, hits[0].col, hits[0].kind),
+            (1, 27, UnsafeConstruct::UnsafeBlock)
+        );
         assert_eq!(&src1[hits[0].byte_start as usize..hits[0].byte_end as usize], "unsafe");
 
         // Raw strings have no backslash escapes, so `r"foo\"` closes before `unsafe {}`.
@@ -1497,7 +1465,10 @@ use std::vec::Vec;    use blaze_sim::Config;
         let hits = scan(src2);
         let hits = hits.as_slice();
         assert_eq!(hits.len(), 1);
-        assert_eq!((hits[0].line, hits[0].col, hits[0].kind), (1, 27, UnsafeConstruct::UnsafeBlock));
+        assert_eq!(
+            (hits[0].line, hits[0].col, hits[0].kind),
+            (1, 27, UnsafeConstruct::UnsafeBlock)
+        );
         assert_eq!(&src2[hits[0].byte_start as usize..hits[0].byte_end as usize], "unsafe");
     }
 
@@ -1507,14 +1478,10 @@ use std::vec::Vec;    use blaze_sim::Config;
             path: "build.rs",
             source: "#![forbid(unsafe_code)]\nfn main() { println!(\"cargo::rustc-cfg=ok\"); }\n",
         }];
-        let mem_dep_files = [ClosureFile {
-            path: "src/lib.rs",
-            source: "pub fn helper() {\n    unsafe { }\n}\n",
-        }];
-        let ffi_dep_files = [ClosureFile {
-            path: "src/sys.rs",
-            source: "extern \"C\" { fn c_call(); }\n",
-        }];
+        let mem_dep_files =
+            [ClosureFile { path: "src/lib.rs", source: "pub fn helper() {\n    unsafe { }\n}\n" }];
+        let ffi_dep_files =
+            [ClosureFile { path: "src/sys.rs", source: "extern \"C\" { fn c_call(); }\n" }];
         let blessed_files = [ClosureFile {
             path: "src/lib.rs",
             source: "pub unsafe fn core_intrinsic() { asm!(\"nop\"); }\n",
@@ -1607,7 +1574,10 @@ use std::vec::Vec;    use blaze_sim::Config;
         });
         assert!(!ffi_verdict.is_verified_safe());
         assert_eq!(ffi_verdict.unsafe_class(), Some(UnsafeClass::NativeFfi));
-        assert!(matches!(ffi_verdict, ScriptSafety::NativeFfi { total_sites: 2, ffi_sites: 1, .. }));
+        assert!(matches!(
+            ffi_verdict,
+            ScriptSafety::NativeFfi { total_sites: 2, ffi_sites: 1, .. }
+        ));
     }
 
     /// Property test (`blaze-sim`): across randomized multi-crate closures, safe decoys,
@@ -1666,10 +1636,15 @@ use std::vec::Vec;    use blaze_sim::Config;
                         let mut src = String::new();
                         let n_frags = 1 + tape.index(3, "safe_frags");
                         for _ in 0..n_frags {
-                            let frag = *tape.pick(SAFE_FRAGMENTS, "safe_frag").unwrap_or(&SAFE_FRAGMENTS[0]);
+                            let frag = *tape
+                                .pick(SAFE_FRAGMENTS, "safe_frag")
+                                .unwrap_or(&SAFE_FRAGMENTS[0]);
                             src.push_str(frag);
                         }
-                        let must_plant = plant_any && krate_idx + 1 == untrusted_count && file_idx + 1 == n_files && planted_total == 0;
+                        let must_plant = plant_any
+                            && krate_idx + 1 == untrusted_count
+                            && file_idx + 1 == n_files
+                            && planted_total == 0;
                         if must_plant || (plant_any && tape.coin("plant_here")) {
                             let (kind, snippet) = *tape
                                 .pick(FORBIDDEN_SNIPPETS, "forbidden_snippet")

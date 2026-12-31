@@ -28,7 +28,9 @@ impl MacroCase {
         match (self.kind, unsupported) {
             (ProcKind::Derive, true) => (format!("{} {}", self.exotic, self.item), None),
             (ProcKind::Attr, true) => (self.item.to_owned(), Some(self.exotic)),
-            (ProcKind::Derive | ProcKind::Attr, false) | (ProcKind::FnLike, _) => (self.item.to_owned(), self.args),
+            (ProcKind::Derive | ProcKind::Attr, false) | (ProcKind::FnLike, _) => {
+                (self.item.to_owned(), self.args)
+            }
         }
     }
 
@@ -47,67 +49,104 @@ impl MacroCase {
 
 const MACROS: &[MacroCase] = &[
     MacroCase {
-        krate: "tokio_macros", name: "main", path: "tokio::main", kind: ProcKind::Attr,
+        krate: "tokio_macros",
+        name: "main",
+        path: "tokio::main",
+        kind: ProcKind::Attr,
         item: "async fn main() {}",
         args: Some(r#"flavor = "current_thread""#),
         exotic: r#"crate = "my_tokio""#,
         expected: &["use tokio::runtime::Builder", "Builder::new_current_thread", ".block_on"],
     },
     MacroCase {
-        krate: "clap_derive", name: "ValueEnum", path: "clap::ValueEnum", kind: ProcKind::Derive,
+        krate: "clap_derive",
+        name: "ValueEnum",
+        path: "clap::ValueEnum",
+        kind: ProcKind::Derive,
         item: r#"enum Color { #[value(name = "red")] Red, Blue }"#,
         args: None,
         exotic: r#"#[value(rename_all = "kebab-case")]"#,
         expected: &["impl ::clap::ValueEnum for Color", "to_possible_value"],
     },
     MacroCase {
-        krate: "strum_macros", name: "EnumCount", path: "strum_macros::EnumCount", kind: ProcKind::Derive,
+        krate: "strum_macros",
+        name: "EnumCount",
+        path: "strum_macros::EnumCount",
+        kind: ProcKind::Derive,
         item: "enum State { Ready, Running }",
         args: None,
         exotic: "#[strum(use_phf)]",
         expected: &["impl ::strum::EnumCount for State", "const COUNT"],
     },
     MacroCase {
-        krate: "derive_more", name: "From", path: "derive_more::From", kind: ProcKind::Derive,
+        krate: "derive_more",
+        name: "From",
+        path: "derive_more::From",
+        kind: ProcKind::Derive,
         item: "struct Port(u16);",
         args: None,
         exotic: "#[from(forward)]",
         expected: &["::core::convert::From", "for Port"],
     },
     MacroCase {
-        krate: "zerocopy_derive", name: "FromBytes", path: "zerocopy::FromBytes", kind: ProcKind::Derive,
+        krate: "zerocopy_derive",
+        name: "FromBytes",
+        path: "zerocopy::FromBytes",
+        kind: ProcKind::Derive,
         item: "#[repr(C)] struct Bytes(u32);",
         args: None,
         exotic: r#"#[zerocopy(crate = "other")]"#,
         expected: &["::zerocopy::TryFromBytes", "::zerocopy::FromZeros", "::zerocopy::FromBytes"],
     },
     MacroCase {
-        krate: "num_enum_derive", name: "TryFromPrimitive", path: "num_enum::TryFromPrimitive", kind: ProcKind::Derive,
+        krate: "num_enum_derive",
+        name: "TryFromPrimitive",
+        path: "num_enum::TryFromPrimitive",
+        kind: ProcKind::Derive,
         item: "#[repr(u8)] enum Code { First = 4, Second }",
         args: None,
         exotic: "#[num_enum(error_type(name = MyError, constructor = MyError::new))]",
-        expected: &["::num_enum::TryFromPrimitive", "::num_enum::TryFromPrimitiveError", "::core::convert::TryFrom"],
+        expected: &[
+            "::num_enum::TryFromPrimitive",
+            "::num_enum::TryFromPrimitiveError",
+            "::core::convert::TryFrom",
+        ],
     },
     MacroCase {
-        krate: "tracing_attributes", name: "instrument", path: "tracing::instrument", kind: ProcKind::Attr,
+        krate: "tracing_attributes",
+        name: "instrument",
+        path: "tracing::instrument",
+        kind: ProcKind::Attr,
         item: "async fn greet(name: &str) -> usize { name.len() }",
         args: Some(r#"skip(name), level = "debug", fields(length = name.len()), ret"#),
         exotic: r#"err(level = "debug")"#,
         expected: &["::tracing::span!", "::tracing::Instrument::instrument", "::tracing::event!"],
     },
     MacroCase {
-        krate: "async_trait", name: "async_trait", path: "async_trait::async_trait", kind: ProcKind::Attr,
+        krate: "async_trait",
+        name: "async_trait",
+        path: "async_trait::async_trait",
+        kind: ProcKind::Attr,
         item: "trait Work { async fn work(&self, n: u32) -> u32; }",
         args: Some("?Send"),
         exotic: "local",
         expected: &["::core::pin::Pin", "::core::future::Future", "'async_trait"],
     },
     MacroCase {
-        krate: "pin_project_internal", name: "pin_project", path: "pin_project::pin_project", kind: ProcKind::Attr,
+        krate: "pin_project_internal",
+        name: "pin_project",
+        path: "pin_project::pin_project",
+        kind: ProcKind::Attr,
         item: "pub struct Task<T> { #[pin] future: T, ready: bool }",
         args: None,
         exotic: "PinnedDrop",
-        expected: &["__TaskProjection", "__TaskProjectionRef", "fn project", "fn project_ref", "Unpin"],
+        expected: &[
+            "__TaskProjection",
+            "__TaskProjectionRef",
+            "fn project",
+            "fn project_ref",
+            "Unpin",
+        ],
     },
 ];
 
@@ -146,8 +185,11 @@ fn ecosystem_elision_admits_covered_items_and_declines_exotic_attributes() {
         let (input, args) = case.input(false);
         let source = case.source(&input, args);
         let accepted = check_sources_elision(case.krate, &[(&source, Edition::E2021)]);
-        assert!(matches!(accepted, ElisionVerdict::Elided { checked_calls } if checked_calls >= 1),
-            "{}: {accepted:?}\n{source}", case.krate);
+        assert!(
+            matches!(accepted, ElisionVerdict::Elided { checked_calls } if checked_calls >= 1),
+            "{}: {accepted:?}\n{source}",
+            case.krate
+        );
 
         let (input, args) = case.input(true);
         let tokens = lex(&input, Edition::E2021).required("item must lex");
@@ -161,7 +203,9 @@ fn ecosystem_elision_admits_covered_items_and_declines_exotic_attributes() {
         let source = case.source(&input, args);
         assert_eq!(
             check_sources_elision(case.krate, &[(&source, Edition::E2021)]),
-            ElisionVerdict::Required { reason: ElisionDeclined::UnsupportedItem(Declined::Attribute) },
+            ElisionVerdict::Required {
+                reason: ElisionDeclined::UnsupportedItem(Declined::Attribute)
+            },
             "{}: {source}",
             case.krate,
         );
@@ -185,18 +229,36 @@ fn ecosystem_elision_distinguishes_attribute_paths_and_composition() {
         );
     }
     for (krate, source, reason) in [
-        ("pin_project_internal", "#[pinned_drop] impl PinnedDrop for S {}",
-            ElisionDeclined::UnpatchedMacro),
-        ("pin_project_internal", "#[pin_project::pinned_drop] impl PinnedDrop for S {}",
-            ElisionDeclined::UnpatchedMacro),
-        ("async_trait", "#[async_trait] #[instrument] trait Work { async fn work(&self); }",
-            ElisionDeclined::DynamicMacroExpansion),
-        ("tracing_attributes", "#[instrument(fields(value = 1 if true))] fn f() {}",
-            ElisionDeclined::UnsupportedItem(Declined::Attribute)),
-        ("tokio-macros 2.10.0", "#[tokio::test] async fn wrapped() {}",
-            ElisionDeclined::NotPatchedCrate),
-        ("clap_derive 4.3.0", "#[derive(clap::Parser)] struct Command;",
-            ElisionDeclined::UnpatchedMacro),
+        (
+            "pin_project_internal",
+            "#[pinned_drop] impl PinnedDrop for S {}",
+            ElisionDeclined::UnpatchedMacro,
+        ),
+        (
+            "pin_project_internal",
+            "#[pin_project::pinned_drop] impl PinnedDrop for S {}",
+            ElisionDeclined::UnpatchedMacro,
+        ),
+        (
+            "async_trait",
+            "#[async_trait] #[instrument] trait Work { async fn work(&self); }",
+            ElisionDeclined::DynamicMacroExpansion,
+        ),
+        (
+            "tracing_attributes",
+            "#[instrument(fields(value = 1 if true))] fn f() {}",
+            ElisionDeclined::UnsupportedItem(Declined::Attribute),
+        ),
+        (
+            "tokio-macros 2.10.0",
+            "#[tokio::test] async fn wrapped() {}",
+            ElisionDeclined::NotPatchedCrate,
+        ),
+        (
+            "clap_derive 4.3.0",
+            "#[derive(clap::Parser)] struct Command;",
+            ElisionDeclined::UnpatchedMacro,
+        ),
     ] {
         assert_eq!(
             check_sources_elision(krate, &[(source, Edition::E2021)]),
@@ -211,12 +273,15 @@ fn ecosystem_elision_oracle_catches_ignored_unknown_attr() {
     let scan = |plant| {
         check_sources_elision_with_plant(
             "clap_derive",
-            &[("#[external_rewrite] fn f() {} #[derive(clap::ValueEnum)] enum Color { Red }", Edition::E2021)],
+            &[(
+                "#[external_rewrite] fn f() {} #[derive(clap::ValueEnum)] enum Color { Red }",
+                Edition::E2021,
+            )],
             plant,
         )
     };
-    let oracle = |verdict| verdict == ElisionVerdict::Required {
-        reason: ElisionDeclined::DynamicMacroExpansion,
+    let oracle = |verdict| {
+        verdict == ElisionVerdict::Required { reason: ElisionDeclined::DynamicMacroExpansion }
     };
     assert!(oracle(scan(ElisionPlant::None)));
     let planted = scan(ElisionPlant::IgnoreUnknownAttr);
@@ -246,7 +311,10 @@ fn malformed_macro_tokens_are_declined() {
 
     let ctx = Ctx::root(Edition::E2021);
     let mut malformed = TokenStream::new();
-    assert!(malformed.literal(LitKind::Str, "é", 1, ctx).is_err(), "token builder rejects an invalid UTF-8 byte length");
+    assert!(
+        malformed.literal(LitKind::Str, "é", 1, ctx).is_err(),
+        "token builder rejects an invalid UTF-8 byte length"
+    );
 
     let input = lex("async fn entry() {}", Edition::E2021).required("entry must lex");
     let mut args = TokenStream::new();
@@ -287,7 +355,9 @@ const SERDE_CHECKS: &str = "if_docsrs_then_no_serde_core no_core_cstr no_core_er
 
 const SCRIPTS: &[ScriptCase] = &[
     ScriptCase {
-        name: "libc", version: "0.2.191", features: &[],
+        name: "libc",
+        version: "0.2.191",
+        features: &[],
         bare_checks: "libc_deny_warnings emscripten_old_stat_abi emscripten_fsblkcnt_is_32bit \
             emscripten_sigset_large emscripten_nfds_is_ulong espidf_picolibc espidf_time32 freebsd10 \
             freebsd11 freebsd12 freebsd13 freebsd14 freebsd15 libc_elfv2 vxworks_lt_25_09 \
@@ -301,44 +371,58 @@ const SCRIPTS: &[ScriptCase] = &[
         private_rs: None,
     },
     ScriptCase {
-        name: "serde", version: "1.0.229", features: &[],
+        name: "serde",
+        version: "1.0.229",
+        features: &[],
         bare_checks: SERDE_CHECKS,
         valued_checks: &[],
         private_rs: Some(("229", true)),
     },
     ScriptCase {
-        name: "serde_core", version: "1.0.229", features: &[],
+        name: "serde_core",
+        version: "1.0.229",
+        features: &[],
         bare_checks: SERDE_CHECKS,
         valued_checks: &[],
         private_rs: Some(("229", false)),
     },
     ScriptCase {
-        name: "serde_json", version: "1.0.154", features: &[],
+        name: "serde_json",
+        version: "1.0.154",
+        features: &[],
         bare_checks: "",
         valued_checks: &[r#"cfg(fast_arithmetic, values("32", "64"))"#],
         private_rs: None,
     },
     ScriptCase {
-        name: "anyhow", version: "1.0.105", features: &["std"],
+        name: "anyhow",
+        version: "1.0.105",
+        features: &["std"],
         bare_checks: "anyhow_build_probe anyhow_nightly_testing anyhow_no_clippy_format_args \
             anyhow_no_core_error error_generic_member_access",
         valued_checks: &[],
         private_rs: None,
     },
     ScriptCase {
-        name: "thiserror", version: "1.0.69", features: &[],
+        name: "thiserror",
+        version: "1.0.69",
+        features: &[],
         bare_checks: "error_generic_member_access thiserror_nightly_testing",
         valued_checks: &[],
         private_rs: None,
     },
     ScriptCase {
-        name: "thiserror", version: "2.0.21", features: &[],
+        name: "thiserror",
+        version: "2.0.21",
+        features: &[],
         bare_checks: "error_generic_member_access thiserror_nightly_testing thiserror_no_backtrace_type",
         valued_checks: &[],
         private_rs: Some(("21", false)),
     },
     ScriptCase {
-        name: "proc-macro2", version: "1.0.107", features: &["proc-macro", "span-locations"],
+        name: "proc-macro2",
+        version: "1.0.107",
+        features: &["proc-macro", "span-locations"],
         bare_checks: "fuzzing no_is_available no_literal_byte_character no_literal_c_string \
             no_source_text proc_macro_span proc_macro_span_file proc_macro_span_location \
             procmacro2_backtrace procmacro2_build_probe procmacro2_nightly_testing \
@@ -347,33 +431,45 @@ const SCRIPTS: &[ScriptCase] = &[
         private_rs: None,
     },
     ScriptCase {
-        name: "quote", version: "1.0.47", features: &[],
+        name: "quote",
+        version: "1.0.47",
+        features: &[],
         bare_checks: "no_diagnostic_namespace",
         valued_checks: &[],
         private_rs: None,
     },
     ScriptCase {
-        name: "semver", version: "1.0.26", features: &[],
+        name: "semver",
+        version: "1.0.26",
+        features: &[],
         bare_checks: "no_alloc_crate no_const_vec_new no_exhaustive_int_match no_non_exhaustive \
             no_nonzero_bitscan no_str_strip_prefix no_track_caller no_unsafe_op_in_unsafe_fn_lint test_node_semver",
         valued_checks: &[],
         private_rs: None,
     },
     ScriptCase {
-        name: "parking_lot_core", version: "0.9.12", features: &[],
+        name: "parking_lot_core",
+        version: "0.9.12",
+        features: &[],
         bare_checks: "tsan_enabled",
         valued_checks: &[],
         private_rs: None,
     },
     ScriptCase {
-        name: "crossbeam-utils", version: "0.8.21", features: &[],
+        name: "crossbeam-utils",
+        version: "0.8.21",
+        features: &[],
         bare_checks: "",
         valued_checks: &["cfg(crossbeam_no_atomic,crossbeam_sanitize_thread)"],
         private_rs: None,
     },
 ];
 
-fn expected_cfgs(name: &str, target: &str, nightly: bool) -> &'static [(&'static str, Option<&'static str>)] {
+fn expected_cfgs(
+    name: &str,
+    target: &str,
+    nightly: bool,
+) -> &'static [(&'static str, Option<&'static str>)] {
     match (name, target, nightly) {
         ("libc", "x86_64-unknown-linux-gnu", _) => &[("linux_time_bits64", None)],
         ("serde", _, _) => &[("if_docsrs_then_no_serde_core", None)],
@@ -399,7 +495,8 @@ fn expected_cfgs(name: &str, target: &str, nightly: bool) -> &'static [(&'static
 #[test]
 fn build_script_patches_emit_exact_target_and_channel_outputs() {
     for case in SCRIPTS {
-        let mut checks: Vec<_> = case.bare_checks.split_whitespace().map(|name| format!("cfg({name})")).collect();
+        let mut checks: Vec<_> =
+            case.bare_checks.split_whitespace().map(|name| format!("cfg({name})")).collect();
         checks.extend(case.valued_checks.iter().map(|&check| check.to_owned()));
         if case.name == "serde" {
             checks.insert(0, r#"cfg(feature, values("result"))"#.to_owned());
@@ -422,8 +519,13 @@ fn build_script_patches_emit_exact_target_and_channel_outputs() {
                     features: case.features,
                     has_custom_env_override: false,
                 };
-                let actual = try_patch_build_script(&input).required("registry must cover the audited build script");
-                let cfgs: Vec<_> = actual.cfgs.iter().map(|(name, value)| (name.as_str(), value.as_deref())).collect();
+                let actual = try_patch_build_script(&input)
+                    .required("registry must cover the audited build script");
+                let cfgs: Vec<_> = actual
+                    .cfgs
+                    .iter()
+                    .map(|(name, value)| (name.as_str(), value.as_deref()))
+                    .collect();
                 let context = (case.name, case.version, target, is_nightly);
                 assert_eq!(cfgs, expected_cfgs(case.name, target, is_nightly), "{context:?}");
                 assert_eq!(actual.check_cfgs, checks, "{context:?}");
@@ -463,8 +565,14 @@ fn build_script_patches_decline_unsupported_inputs() {
     for input in [
         BuildScriptPatchInput { target: "riscv64-unknown-none", ..script_input("libc", "0.2.191") },
         BuildScriptPatchInput { rustc_minor: 70, ..script_input("serde", "1.0.229") },
-        BuildScriptPatchInput { has_custom_env_override: true, ..script_input("anyhow", "1.0.105") },
-        BuildScriptPatchInput { features: &["rustc-dep-of-std"], ..script_input("libc", "0.2.191") },
+        BuildScriptPatchInput {
+            has_custom_env_override: true,
+            ..script_input("anyhow", "1.0.105")
+        },
+        BuildScriptPatchInput {
+            features: &["rustc-dep-of-std"],
+            ..script_input("libc", "0.2.191")
+        },
     ] {
         assert_eq!(try_patch_build_script(&input), None, "{}", input.crate_name);
     }
@@ -482,7 +590,10 @@ fn build_script_oracle_catches_emitting_for_unsupported_version() {
 fn registry_names_items_and_compatibility_windows() {
     let names = crate::comptime_patch::SUPPORTED_CRATES;
     for (at, &name) in names.iter().enumerate() {
-        assert!(!names.iter().take(at).any(|&prior| prior == name), "duplicate catalog name {name}");
+        assert!(
+            !names.iter().take(at).any(|&prior| prior == name),
+            "duplicate catalog name {name}"
+        );
         let entry = registry_entry(PatchKind::ProcMacro, name).required("registered catalog name");
         assert_eq!(patched_exports(name), patched_exports(entry.crate_name), "{name}");
     }
@@ -502,20 +613,36 @@ fn registry_names_items_and_compatibility_windows() {
         ("async_trait", "0.1.92"),
         ("pin_project_internal", "1.1.13"),
     ] {
-        let entry = registry_entry(PatchKind::ProcMacro, name).required("proc macro must be registered");
-        assert!(PATCH_REGISTRY.iter().any(|row| row.kind == entry.kind
-            && row.crate_name == entry.crate_name && row.semver.matches(version)), "{name} {version}");
+        let entry =
+            registry_entry(PatchKind::ProcMacro, name).required("proc macro must be registered");
+        assert!(
+            PATCH_REGISTRY.iter().any(|row| row.kind == entry.kind
+                && row.crate_name == entry.crate_name
+                && row.semver.matches(version)),
+            "{name} {version}"
+        );
     }
     for case in SCRIPTS {
-        let entry = registry_entry(PatchKind::BuildScript, case.name).required("build script must be registered");
-        assert!(PATCH_REGISTRY.iter().any(|row| row.kind == entry.kind
-            && row.crate_name == case.name && row.semver.matches(case.version)), "{} {}", case.name, case.version);
+        let entry = registry_entry(PatchKind::BuildScript, case.name)
+            .required("build script must be registered");
+        assert!(
+            PATCH_REGISTRY.iter().any(|row| row.kind == entry.kind
+                && row.crate_name == case.name
+                && row.semver.matches(case.version)),
+            "{} {}",
+            case.name,
+            case.version
+        );
     }
     for entry in PATCH_REGISTRY {
         let range = entry.semver;
         assert!(range.min_minor <= range.max_minor, "{}", entry.crate_name);
-        assert!(range.min_minor < range.max_minor || range.max_patch.map_or(true, |max| range.min_patch <= max),
-            "{}", entry.crate_name);
+        assert!(
+            range.min_minor < range.max_minor
+                || range.max_patch.map_or(true, |max| range.min_patch <= max),
+            "{}",
+            entry.crate_name
+        );
         let floor = format!("{}.{}.{}", range.major, range.min_minor, range.min_patch);
         assert!(range.matches(&floor), "{} {floor}", entry.crate_name);
         assert!(!range.matches(&format!("{floor}-alpha.1")), "{}", entry.crate_name);
@@ -525,7 +652,10 @@ fn registry_names_items_and_compatibility_windows() {
             assert!(names.contains(&entry.crate_name), "{}", entry.crate_name);
             let label = format!("{} {floor}", entry.crate_name);
             let exports = patched_exports(&label).required("registered release has exports");
-            assert!(exports.iter().map(|export| export.name).eq(entry.items_or_cfgs.iter().copied()), "{label}");
+            assert!(
+                exports.iter().map(|export| export.name).eq(entry.items_or_cfgs.iter().copied()),
+                "{label}"
+            );
         }
     }
 }
@@ -533,7 +663,11 @@ fn registry_names_items_and_compatibility_windows() {
 #[test]
 fn registry_range_orders_minor_and_patch_together() {
     let range = super::SemverRange {
-        major: 1, min_minor: 0, max_minor: 2, min_patch: 20, max_patch: Some(5),
+        major: 1,
+        min_minor: 0,
+        max_minor: 2,
+        min_patch: 20,
+        max_patch: Some(5),
     };
     for version in ["1.0.20", "1.0.200", "1.1.0", "1.2.5"] {
         assert!(range.matches(version), "{version}");
@@ -571,19 +705,31 @@ fn multiversion_is_total_and_preserves_input_origins() {
             "{source}",
         );
     }
-    let input = lex("fn example<'a>(x: &'a u8) -> &'a u8 { macro_rules! id { ($e:expr) => { $e } } id!(x) }", Edition::E2021).required("macro item must lex");
+    let input = lex(
+        "fn example<'a>(x: &'a u8) -> &'a u8 { macro_rules! id { ($e:expr) => { $e } } id!(x) }",
+        Edition::E2021,
+    )
+    .required("macro item must lex");
     let args = lex(r#"targets("x86_64+avx2")"#, Edition::E2021).required("targets must lex");
     let call = ProcCall {
-        kind: ProcKind::Attr, input: &input, attr_args: Some(&args),
-        file: Ok("/package/src/mem.rs"), call_path: CallPath::Written,
+        kind: ProcKind::Attr,
+        input: &input,
+        attr_args: Some(&args),
+        file: Ok("/package/src/mem.rs"),
+        call_path: CallPath::Written,
     };
-    let Route::Patch(out) = route(label, call.kind, "multiversion", &call, Edition::E2021).required("identity attribute") else {
+    let Route::Patch(out) = route(label, call.kind, "multiversion", &call, Edition::E2021)
+        .required("identity attribute")
+    else {
         panic!("identity attribute requested the native module");
     };
     assert_eq!(out.tokens, input);
     assert_eq!(out.origins.len(), input.len());
     for (at, origin) in out.origins.iter().enumerate() {
-        assert_eq!(*origin, blaze_expand::TokenOrigin::Input(u32::try_from(at).required("input token index")));
+        assert_eq!(
+            *origin,
+            blaze_expand::TokenOrigin::Input(u32::try_from(at).required("input token index"))
+        );
     }
 }
 
@@ -591,8 +737,16 @@ fn multiversion_is_total_and_preserves_input_origins() {
 fn ripgrep_recipes_require_complete_archives_and_match_version_boundaries() {
     use super::build_scripts::{requires_archive, try_patch_digest};
     for (name, version, hash) in [
-        ("crossbeam-deque", "0.8.8", "c8c35fc536a2e6481549bc13979293cb51244cd9c72d4ed9e35c22a1d70fa9ae"),
-        ("crossbeam-epoch", "0.9.21", "c8c35fc536a2e6481549bc13979293cb51244cd9c72d4ed9e35c22a1d70fa9ae"),
+        (
+            "crossbeam-deque",
+            "0.8.8",
+            "c8c35fc536a2e6481549bc13979293cb51244cd9c72d4ed9e35c22a1d70fa9ae",
+        ),
+        (
+            "crossbeam-epoch",
+            "0.9.21",
+            "c8c35fc536a2e6481549bc13979293cb51244cd9c72d4ed9e35c22a1d70fa9ae",
+        ),
         ("zmij", "1.0.23", "ad320bc635887879bdbbf1b9322da4a157ec2c5a4243bd7c2cf9b6884a3b2a41"),
     ] {
         let mut input = script_input(name, version);
@@ -604,9 +758,19 @@ fn ripgrep_recipes_require_complete_archives_and_match_version_boundaries() {
         assert!(output.rerun_if_env_changed.is_empty() && output.files.is_empty());
         assert!(output.cfgs.is_empty());
         if name == "zmij" {
-            assert_eq!(output.check_cfgs, ["cfg(exhaustive)", r#"cfg(opt_level, values("s"))"#, "cfg(zmij_no_select_unpredictable)"]);
+            assert_eq!(
+                output.check_cfgs,
+                [
+                    "cfg(exhaustive)",
+                    r#"cfg(opt_level, values("s"))"#,
+                    "cfg(zmij_no_select_unpredictable)"
+                ]
+            );
             input.rustc_minor = 87;
-            assert_eq!(try_patch_build_script(&input).required("audited archive").cfgs[0].0, "zmij_no_select_unpredictable");
+            assert_eq!(
+                try_patch_build_script(&input).required("audited archive").cfgs[0].0,
+                "zmij_no_select_unpredictable"
+            );
             input.rustc_minor = 88;
             assert!(try_patch_build_script(&input).required("audited archive").cfgs.is_empty());
         } else {
@@ -635,7 +799,14 @@ fn ripgrep_recipes_require_complete_archives_and_match_version_boundaries() {
     }
     // Source alone cannot authenticate the rustversion dependency.
     let hash = b"10340f257415e3adf390f894347b8bf7e0a992098200450b8e3ecd818e6550de";
-    assert!(try_patch_digest(&input, &const_hex::decode_to_array::<_, 32>(hash).required("SHA-256"), |_| None).is_none());
+    assert!(
+        try_patch_digest(
+            &input,
+            &const_hex::decode_to_array::<_, 32>(hash).required("SHA-256"),
+            |_| None
+        )
+        .is_none()
+    );
     input.has_custom_env_override = true;
     assert!(try_patch_build_script(&input).is_none());
 }

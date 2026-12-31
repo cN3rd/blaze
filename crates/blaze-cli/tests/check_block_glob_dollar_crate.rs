@@ -26,7 +26,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::fs::File;
@@ -80,15 +79,20 @@ const REFUSED: &str = "a glob use in a block whose path does not resolve";
 
 fn write(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
+        std::fs::create_dir_all(dir)
+            .unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
     }
-    std::fs::write(path, text).unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
+    std::fs::write(path, text)
+        .unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
 }
 
 /// The workspace under `base/ws`, `app`'s `main` being `main`.
 fn workspace(base: &Path, main: &str) -> std::path::PathBuf {
     let ws = base.join("ws");
-    write(&ws.join("Cargo.toml"), "[workspace]\nmembers = [\"app\", \"facade\", \"dep\"]\nresolver = \"2\"\n");
+    write(
+        &ws.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"app\", \"facade\", \"dep\"]\nresolver = \"2\"\n",
+    );
     write(
         &ws.join("Cargo.lock"),
         "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"facade\"]\n\n[[package]]\nname = \"dep\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"facade\"\nversion = \"0.1.0\"\ndependencies = [\"dep\"]\n",
@@ -103,7 +107,10 @@ fn workspace(base: &Path, main: &str) -> std::path::PathBuf {
         "[package]\nname = \"facade\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
     );
     write(&ws.join("facade/src/lib.rs"), FACADE);
-    write(&ws.join("dep/Cargo.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &ws.join("dep/Cargo.toml"),
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&ws.join("dep/src/lib.rs"), DEP);
     ws
 }
@@ -112,7 +119,8 @@ fn workspace(base: &Path, main: &str) -> std::path::PathBuf {
 fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
     let home = base.join("home");
     let said = base.join(format!("{what}.said"));
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -138,7 +146,10 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)", ws.display());
+                panic!(
+                    "`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)",
+                    ws.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -148,7 +159,8 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (status.code(), text)
 }
 
@@ -165,13 +177,29 @@ fn a_block_glob_a_dependency_s_macro_writes_is_read_at_the_macro_s_crate() {
 
     let (status, said) = &found;
     support::assert_exited_ok(*status, said);
-    assert!(!said.contains(REFUSED), "found: the glob `$crate::m::*` was read at the calling crate:\n{said}");
+    assert!(
+        !said.contains(REFUSED),
+        "found: the glob `$crate::m::*` was read at the calling crate:\n{said}"
+    );
     assert!(!said.contains(NOT_CHECKED), "found: a body was not checked:\n{said}");
-    assert!(said.contains("0 errors: blaze check") && !said.contains("NOT checked: types"), "found: status {status:?}:\n{said}");
+    assert!(
+        said.contains("0 errors: blaze check") && !said.contains("NOT checked: types"),
+        "found: status {status:?}:\n{said}"
+    );
 
     let (status, said) = &missing;
-    assert!(status.is_some() && *status != Some(0), "missing: `$crate::nowhere` names nothing, status {status:?}:\n{said}");
-    assert!(said.lines().any(|line| line.contains(REFUSED) && line.contains("`main`")), "missing: refused by that form, naming `main`:\n{said}");
+    assert!(
+        status.is_some() && *status != Some(0),
+        "missing: `$crate::nowhere` names nothing, status {status:?}:\n{said}"
+    );
+    assert!(
+        said.lines().any(|line| line.contains(REFUSED) && line.contains("`main`")),
+        "missing: refused by that form, naming `main`:\n{said}"
+    );
 
-    println!("BLOCK GLOB DOLLAR CRATE: found {}, missing {}", found.0.unwrap_or(-1), missing.0.unwrap_or(-1));
+    println!(
+        "BLOCK GLOB DOLLAR CRATE: found {}, missing {}",
+        found.0.unwrap_or(-1),
+        missing.0.unwrap_or(-1)
+    );
 }

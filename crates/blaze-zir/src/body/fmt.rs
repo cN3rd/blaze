@@ -7,14 +7,14 @@
 //! What stays for the checker: unused arguments, an index past the arguments, and the
 //! format specs' meaning (kept as ranges).
 
-use hashbrown::HashMap as Map;
 use crate::SkipOptions;
 use blaze_surface::Range;
+use hashbrown::HashMap as Map;
 use parser::{LexedStr, OutlineStep, PrefixEntryPoint, Step, SyntaxKind};
 
 use crate::body::form::{
-    BodyRange, DiagKind, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, List, Node, PathRef,
-    SegKind, Segment, Why,
+    BodyRange, DiagKind, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, List, Node, PathRef, SegKind,
+    Segment, Why,
 };
 use crate::body::lit;
 use crate::body::machine::{Machine, V, idx};
@@ -62,20 +62,19 @@ pub(crate) fn template_value(contents: &str, raw: bool) -> TemplateValue {
         return TemplateValue { value, src, bad: Some(0..contents.len()) };
     }
     let mut bad = None;
-    let mut each = |r: core::ops::Range<usize>, c: Result<char, parser::unescape::EscapeError>| match c {
-        Ok(c) => {
-            {
+    let mut each =
+        |r: core::ops::Range<usize>, c: Result<char, parser::unescape::EscapeError>| match c {
+            Ok(c) => {
                 let span = (idx(r.start), idx(r.end));
                 for _ in 0..c.len_utf8() {
                     src.push(span);
                 }
                 value.push(c);
             }
-        }
-        Err(e) if e.is_fatal() && bad.is_none() => bad = Some(r),
-        // A warning (a skipped line's whitespace) has no value; a second refusal adds nothing.
-        Err(_) => {}
-    };
+            Err(e) if e.is_fatal() && bad.is_none() => bad = Some(r),
+            // A warning (a skipped line's whitespace) has no value; a second refusal adds nothing.
+            Err(_) => {}
+        };
     if raw {
         parser::unescape::check_raw_str(contents, &mut each);
     } else {
@@ -108,14 +107,18 @@ fn interpolation(text: &str, start: usize, options: SkipOptions) -> Option<(Opti
             if literal.error.is_some() {
                 return None;
             }
-            if literal.len == 0 { return None; }
+            if literal.len == 0 {
+                return None;
+            }
             pos = pos.checked_add(literal.len)?;
             label = false;
             joint = false;
             continue;
         }
         let token = crate::opaque::token(rest, options)?;
-        if token.len == 0 { return None; }
+        if token.len == 0 {
+            return None;
+        }
         pos = pos.checked_add(usize::try_from(token.len).ok()?)?;
         let kind = token.kind;
         if kind == K::OpenBrace {
@@ -129,7 +132,11 @@ fn interpolation(text: &str, start: usize, options: SkipOptions) -> Option<(Opti
             groups += 1;
         } else if matches!(kind, K::CloseBracket | K::CloseParen) {
             groups = groups.saturating_sub(1);
-        } else if kind == K::Colon && braces == 0 && groups == 0 && !label && !joint
+        } else if kind == K::Colon
+            && braces == 0
+            && groups == 0
+            && !label
+            && !joint
             && !text.get(pos..)?.starts_with(':')
         {
             while pos < text.len() {
@@ -155,9 +162,13 @@ fn consumed(output: &parser::Output) -> usize {
     let mut n = 0usize;
     for step in output.steps() {
         match step {
-            OutlineStep::Step(Step::Token { n_input_tokens, .. }) => n = n.saturating_add(usize::from(n_input_tokens)),
+            OutlineStep::Step(Step::Token { n_input_tokens, .. }) => {
+                n = n.saturating_add(usize::from(n_input_tokens))
+            }
             OutlineStep::Step(Step::FloatSplit { .. }) => n = n.saturating_add(1),
-            OutlineStep::Lazy { n_input_tokens, .. } => n = n.saturating_add(usize::try_from(n_input_tokens).unwrap_or(usize::MAX)),
+            OutlineStep::Lazy { n_input_tokens, .. } => {
+                n = n.saturating_add(usize::try_from(n_input_tokens).unwrap_or(usize::MAX))
+            }
             OutlineStep::Step(Step::Enter { .. } | Step::Exit | Step::Error { .. }) => {}
         }
     }
@@ -185,14 +196,23 @@ impl Machine<'_, '_> {
         if !matches!(Expr::decode(node), Ok(Expr::Lit(_))) {
             return Err(Why::NonStringTemplate);
         }
-        let Some((cs, ce, raw)) = lit::str_contents(tr.get(self.text()).ok_or(Why::NonStringTemplate)?) else { return Err(Why::NonStringTemplate) };
+        let Some((cs, ce, raw)) =
+            lit::str_contents(tr.get(self.text()).ok_or(Why::NonStringTemplate)?)
+        else {
+            return Err(Why::NonStringTemplate);
+        };
         let template = Range::new(tr.start + idx(cs), tr.start + idx(ce));
         self.format_args_of(template, raw, args, r)
     }
 
     /// Lowers `format_args!(input)` (`input` the token tree's range, delimiters included).
     /// `Err` names why it is no builtin form: its template is not a string literal.
-    pub(crate) fn format_args(&mut self, newline: bool, input: Range, r: Range) -> Result<ExprId, Why> {
+    pub(crate) fn format_args(
+        &mut self,
+        newline: bool,
+        input: Range,
+        r: Range,
+    ) -> Result<ExprId, Why> {
         if self.format_depth() >= MAX_FORMAT_DEPTH {
             return Err(Why::TooDeep);
         }
@@ -209,7 +229,11 @@ impl Machine<'_, '_> {
     ) -> Option<(ExprId, Range)> {
         let base = self.open_container();
         crate::body::feed::feed(self, lexed, output, start);
-        let expr = self.vals.get(base..).and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr)).map(|v| (ExprId(v.id), v.range));
+        let expr = self
+            .vals
+            .get(base..)
+            .and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr))
+            .map(|v| (ExprId(v.id), v.range));
         self.close_container(base);
         expr
     }
@@ -225,7 +249,8 @@ impl Machine<'_, '_> {
         use parser::SyntaxKind::{BUILTIN_KW, EOF, FORMAT_ARGS_KW, IDENT, L_PAREN, POUND, R_PAREN};
         let lexed = LexedStr::new(pe, inner.get(self.text()).ok_or(Why::NonStringTemplate)?);
         let Some(first) = non_trivia(&lexed, 0) else { return Err(Why::NonStringTemplate) };
-        if lexed.kind(first) != SyntaxKind::STRING || lit::str_contents(lexed.text(first)).is_none() {
+        if lexed.kind(first) != SyntaxKind::STRING || lit::str_contents(lexed.text(first)).is_none()
+        {
             return Err(Why::NonStringTemplate);
         }
         if let Some(comma) = non_trivia(&lexed, first + 1) {
@@ -242,7 +267,9 @@ impl Machine<'_, '_> {
         // Bound the initial reservation and grow only for actual input tokens.
         let mut words = alloc::vec::Vec::with_capacity(padded.min(1024));
         let mut ranges = alloc::vec::Vec::with_capacity(slots.min(1024));
-        for (kind, contextual) in [(IDENT, BUILTIN_KW), (POUND, EOF), (IDENT, FORMAT_ARGS_KW), (L_PAREN, EOF)] {
+        for (kind, contextual) in
+            [(IDENT, BUILTIN_KW), (POUND, EOF), (IDENT, FORMAT_ARGS_KW), (L_PAREN, EOF)]
+        {
             words.push(parser::word(kind, contextual, pe));
             ranges.push(Range::new(r.start, r.start));
         }
@@ -254,7 +281,8 @@ impl Machine<'_, '_> {
             }
             {
                 words.push(word);
-                ranges.push(Range::new(inner.start + idx(bytes.start), inner.start + idx(bytes.end)));
+                ranges
+                    .push(Range::new(inner.start + idx(bytes.start), inner.start + idx(bytes.end)));
             }
         });
         words.push(parser::word(R_PAREN, EOF, pe));
@@ -266,7 +294,11 @@ impl Machine<'_, '_> {
         let base = self.open_container();
         let item = crate::body::ItemWords { words: &words, ranges: &ranges };
         crate::body::feed::feed_words(self, &output, item, None);
-        let expr = self.vals.get(base..).and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr)).map(|v| ExprId(v.id));
+        let expr = self
+            .vals
+            .get(base..)
+            .and_then(|vals| vals.iter().rev().find(|v| v.v == V::Expr))
+            .map(|v| ExprId(v.id));
         self.close_container(base);
         let expr = expr.ok_or(Why::NonStringTemplate)?;
         if newline {
@@ -275,7 +307,8 @@ impl Machine<'_, '_> {
             if let Ok(Expr::FormatArgs { row }) = Expr::decode(node) {
                 let index = crate::wide(row.0);
                 let slot = self.out.buffers.rows.get_mut(index).ok_or(Why::NonStringTemplate)?;
-                let Ok(mut format) = FormatArgs::decode(*slot, crate::body::view::Lens::BUILDING) else {
+                let Ok(mut format) = FormatArgs::decode(*slot, crate::body::view::Lens::BUILDING)
+                else {
                     return Err(Why::NonStringTemplate);
                 };
                 format.newline = true;
@@ -321,7 +354,9 @@ impl Machine<'_, '_> {
         let mut pieces = alloc::vec::Vec::<(Node, Range)>::new();
         let mut args = alloc::vec::Vec::<(Node, Range)>::new();
         let mut captured = alloc::vec::Vec::<(Node, Range)>::new();
-        let mut names = Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut names = Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         let mut i = 0usize;
         let mut run = 0usize;
         while let Some(&byte) = bytes.get(i) {
@@ -332,7 +367,10 @@ impl Machine<'_, '_> {
                         i = match crate::opaque::unicode_end(bytes, i + 3) {
                             Ok(end) => end,
                             Err(end) => {
-                                self.diag(DiagKind::Syntax, Range::new(base + idx(i), base + idx(end)));
+                                self.diag(
+                                    DiagKind::Syntax,
+                                    Range::new(base + idx(i), base + idx(end)),
+                                );
                                 end
                             }
                         };
@@ -351,7 +389,8 @@ impl Machine<'_, '_> {
                         let piece = BodyRange::building(Range::new(base + idx(run), base + idx(i)));
                         pieces.push((FmtPiece::Text(piece).encode(), template));
                     }
-                    let Some((colon_pos, close)) = interpolation(owned.as_str(), i + 1, options) else {
+                    let Some((colon_pos, close)) = interpolation(owned.as_str(), i + 1, options)
+                    else {
                         self.diag(DiagKind::Syntax, Range::new(base + idx(i), template.end));
                         run = bytes.len();
                         break;
@@ -367,13 +406,19 @@ impl Machine<'_, '_> {
                     let ee = es + trimmed.len();
                     let expr_range = Range::new(base + idx(es), base + idx(ee));
                     let expr = if trimmed.is_empty() {
-                        self.diag(DiagKind::Syntax, Range::new(base + idx(i), base + idx(close + 1)));
+                        self.diag(
+                            DiagKind::Syntax,
+                            Range::new(base + idx(i), base + idx(close + 1)),
+                        );
                         self.put_expr(Expr::Missing, expr_range)
                     } else {
                         let sub = LexedStr::new(pe, trimmed);
                         let sub_input = sub.to_input(pe);
-                        let output = PrefixEntryPoint::Expr.parse(sub_input.tokens().with_verification(self.verification()));
-                        let parsed = self.feed_format_expr(&sub, &output, expr_range.start).map(|(expr, _)| expr);
+                        let output = PrefixEntryPoint::Expr
+                            .parse(sub_input.tokens().with_verification(self.verification()));
+                        let parsed = self
+                            .feed_format_expr(&sub, &output, expr_range.start)
+                            .map(|(expr, _)| expr);
                         let taken = consumed(&output);
                         let total_non_trivia = (0..sub.len())
                             .filter(|&k| !sub.kind(k).is_trivia() && sub.kind(k) != SyntaxKind::EOF)
@@ -393,14 +438,20 @@ impl Machine<'_, '_> {
                                 return self.put_expr(Expr::Missing, r);
                             };
                             if let Some(parsed) = fmt_spec(spec_text) {
-                                for count in [parsed.width, parsed.precision].into_iter().flatten() {
+                                for count in [parsed.width, parsed.precision].into_iter().flatten()
+                                {
                                     if let Count::Name(word) = count {
                                         let Some(ws) = offset_in(owned.as_str(), word) else {
                                             self.diag(DiagKind::Syntax, template);
                                             return self.put_expr(Expr::Missing, r);
                                         };
                                         let we = ws + idx(word.len());
-                                        self.fmt_named(&mut names, &mut captured, word, Range::new(base + ws, base + we));
+                                        self.fmt_named(
+                                            &mut names,
+                                            &mut captured,
+                                            word,
+                                            Range::new(base + ws, base + we),
+                                        );
                                     }
                                 }
                             }
@@ -410,7 +461,8 @@ impl Machine<'_, '_> {
                     };
                     let arg_index = idx(args.len());
                     args.push((FmtArg { name: None, expr, captured: false }.encode(), expr_range));
-                    let piece = FmtPiece::Arg { arg: arg_index, spec: BodyRange::building(spec_range) };
+                    let piece =
+                        FmtPiece::Arg { arg: arg_index, spec: BodyRange::building(spec_range) };
                     pieces.push((piece.encode(), Range::new(base + idx(i), base + idx(close + 1))));
                     i = close + 1;
                     run = i;
@@ -431,7 +483,11 @@ impl Machine<'_, '_> {
         let pieces = self.put_rows_of(&pieces);
         args.extend_from_slice(&captured);
         let args = self.put_rows_of(&args);
-        let row = self.put_row(FormatArgs { template: BodyRange::building(template), pieces, args, newline: false }.encode(), r);
+        let row = self.put_row(
+            FormatArgs { template: BodyRange::building(template), pieces, args, newline: false }
+                .encode(),
+            r,
+        );
         self.put_expr(Expr::FormatArgs { row }, r)
     }
 
@@ -442,7 +498,13 @@ impl Machine<'_, '_> {
     /// `{` of an escape `\u{e9}` is no brace, and `\x7b` is one. The pieces keep the record's
     /// ranges in the template's SOURCE (front2 fmt_template.rs unescapes them), through the
     /// value's map back to the source.
-    fn format_args_of(&mut self, template: Range, raw: bool, written: &[(Node, Range)], r: Range) -> Result<ExprId, Why> {
+    fn format_args_of(
+        &mut self,
+        template: Range,
+        raw: bool,
+        written: &[(Node, Range)],
+        r: Range,
+    ) -> Result<ExprId, Why> {
         let tv = template_value(template.get(self.text()).ok_or(Why::NonStringTemplate)?, raw);
         let base = template.start;
         if let Some(bad) = &tv.bad {
@@ -461,7 +523,9 @@ impl Machine<'_, '_> {
         // Position the written arguments first. The first spelling wins, and new captures
         // append in template order, so the map never determines the order of the rows.
         let mut args = alloc::vec::Vec::<(Node, Range)>::new();
-        let mut names = Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut names = Map::<u64, u32, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         for &(node, range) in written {
             let Ok(arg) = FmtArg::decode(node) else { return Err(Why::NonStringTemplate) };
             if let Some(name) = arg.name {
@@ -483,7 +547,13 @@ impl Machine<'_, '_> {
                         let piece = BodyRange::building(Range::new(at(run), end(i)));
                         pieces.push((FmtPiece::Text(piece).encode(), template));
                     }
-                    let Some(close) = bytes.get(i + 1..).ok_or(Why::NonStringTemplate)?.iter().position(|b| *b == b'}').map(|p| i + 1 + p) else {
+                    let Some(close) = bytes
+                        .get(i + 1..)
+                        .ok_or(Why::NonStringTemplate)?
+                        .iter()
+                        .position(|b| *b == b'}')
+                        .map(|p| i + 1 + p)
+                    else {
                         self.diag(DiagKind::Syntax, Range::new(at(i), template.end));
                         run = bytes.len();
                         break;
@@ -492,7 +562,9 @@ impl Machine<'_, '_> {
                     let colon = inside.find(':');
                     // The spec by value offsets, and by its source range for the record.
                     let (arg, spec_v) = match colon {
-                        Some(c) => (inside.get(..c).ok_or(Why::NonStringTemplate)?, i + 2 + c..close),
+                        Some(c) => {
+                            (inside.get(..c).ok_or(Why::NonStringTemplate)?, i + 2 + c..close)
+                        }
                         None => (inside, close..close),
                     };
                     let spec_start = at(spec_v.start);
@@ -506,11 +578,17 @@ impl Machine<'_, '_> {
                         for count in [parsed.width, parsed.precision].into_iter().flatten() {
                             match count {
                                 Count::Name(word) => {
-                                    let start = offset_in(text, word).ok_or(Why::NonStringTemplate)?;
+                                    let start =
+                                        offset_in(text, word).ok_or(Why::NonStringTemplate)?;
                                     // offset_in measured the byte offset in this very string.
                                     let ws = crate::wide(start);
                                     let we = ws + word.len();
-                                    self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)));
+                                    self.fmt_named(
+                                        &mut names,
+                                        &mut args,
+                                        word,
+                                        Range::new(at(ws), end(we)),
+                                    );
                                 }
                                 Count::Star => next = next.checked_add(1).ok_or(Why::TooMany)?,
                                 Count::Index(_) => {}
@@ -533,7 +611,12 @@ impl Machine<'_, '_> {
                             let Some(word) = before.get(start..) else { continue };
                             if word.chars().next().is_some_and(|c| !c.is_ascii_digit()) {
                                 let (ws, we) = (spec_v.start + start, spec_v.start + d);
-                                self.fmt_named(&mut names, &mut args, word, Range::new(at(ws), end(we)));
+                                self.fmt_named(
+                                    &mut names,
+                                    &mut args,
+                                    word,
+                                    Range::new(at(ws), end(we)),
+                                );
                             }
                         }
                         if spec_text.contains(".*") {
@@ -541,18 +624,25 @@ impl Machine<'_, '_> {
                         }
                     }
                     let arg_text = arg.trim();
-                    let positional = |index: u32| usize::try_from(index).is_ok_and(|n| n < written.len());
+                    let positional =
+                        |index: u32| usize::try_from(index).is_ok_and(|n| n < written.len());
                     let index = if arg_text.is_empty() {
                         let current = next;
                         next = next.checked_add(1).ok_or(Why::TooMany)?;
                         if !positional(current) {
-                            self.diag(DiagKind::FormatArgMissing, Range::new(at(i), end(close + 1)));
+                            self.diag(
+                                DiagKind::FormatArgMissing,
+                                Range::new(at(i), end(close + 1)),
+                            );
                         }
                         current
                     } else if arg_text.bytes().all(|b| b.is_ascii_digit()) {
                         let Ok(n) = arg_text.parse::<u32>() else { return Err(Why::TooMany) };
                         if !positional(n) {
-                            self.diag(DiagKind::FormatArgMissing, Range::new(at(i), end(close + 1)));
+                            self.diag(
+                                DiagKind::FormatArgMissing,
+                                Range::new(at(i), end(close + 1)),
+                            );
                         }
                         n
                     } else {
@@ -579,7 +669,11 @@ impl Machine<'_, '_> {
         }
         let pieces = self.put_rows_of(&pieces);
         let args = self.put_rows_of(&args);
-        let row = self.put_row(FormatArgs { template: BodyRange::building(template), pieces, args, newline: false }.encode(), r);
+        let row = self.put_row(
+            FormatArgs { template: BodyRange::building(template), pieces, args, newline: false }
+                .encode(),
+            r,
+        );
         Ok(self.put_expr(Expr::FormatArgs { row }, r))
     }
 
@@ -600,7 +694,11 @@ impl Machine<'_, '_> {
         if let Some(&at) = names.get(&hash) {
             return at;
         }
-        let name = if wr.get(self.text()) == Some(text) { self.name(wr) } else { self.synth_name(spelled, wr) };
+        let name = if wr.get(self.text()) == Some(text) {
+            self.name(wr)
+        } else {
+            self.synth_name(spelled, wr)
+        };
         let seg = Segment {
             kind: SegKind::Ident,
             name: Some(name),
@@ -612,7 +710,12 @@ impl Machine<'_, '_> {
             trait_: None,
         };
         let seg = self.put_row(seg.encode(), wr);
-        let path = PathRef { segments: List { start: seg.0, len: 1 }, absolute: false, scope: Some(self.scope()), lang: None };
+        let path = PathRef {
+            segments: List { start: seg.0, len: 1 },
+            absolute: false,
+            scope: Some(self.scope()),
+            lang: None,
+        };
         let path = self.put_path(path, wr);
         let e = self.path_expr(path);
         let e = self.put_expr(e, wr);
@@ -768,8 +871,8 @@ fn parse_spec(mut s: &str, escapes: bool) -> Option<Spec<'_>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Count, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, Presentation,
-        SkipOptions, fmt_spec, interpolation,
+        Count, Expr, ExprId, FmtArg, FmtPiece, FormatArgs, Presentation, SkipOptions, fmt_spec,
+        interpolation,
     };
     use crate::body::{Cfg, CfgAnswer, Edition, NoModule, lower_body};
 
@@ -806,8 +909,11 @@ mod tests {
         assert!(format.newline);
         let args = v.rows(format.args).map_err(|_| "invalid format argument list")?;
         assert_eq!(args.len(), 5);
-        for (i, expected) in ["g::<u8, u16>(1, 2)", "(|a, b| a + b)(3, 4)", "5", "width", "x"].iter().enumerate() {
-            let arg = FmtArg::decode(*args.get(i).ok_or("missing argument")?).map_err(|_| "invalid argument")?;
+        for (i, expected) in
+            ["g::<u8, u16>(1, 2)", "(|a, b| a + b)(3, 4)", "5", "width", "x"].iter().enumerate()
+        {
+            let arg = FmtArg::decode(*args.get(i).ok_or("missing argument")?)
+                .map_err(|_| "invalid argument")?;
             assert_eq!(arg.captured, i >= 3);
             let range = v.expr_range(arg.expr).map_err(|_| "invalid expression range")?;
             assert_eq!(v.text_at(range).map_err(|_| "invalid argument span")?, *expected);
@@ -849,7 +955,11 @@ mod tests {
             let mut text = alloc::string::String::new();
             text.push_str(expr);
             text.push_str(":x}more");
-            assert_eq!(interpolation(text.as_str(), 0, SkipOptions::CURRENT), Some((Some(expr.len()), expr.len() + 2)), "{expr}");
+            assert_eq!(
+                interpolation(text.as_str(), 0, SkipOptions::CURRENT),
+                Some((Some(expr.len()), expr.len() + 2)),
+                "{expr}"
+            );
         }
         assert_eq!(interpolation("1 /* } */ + 2}", 0, SkipOptions::CURRENT), Some((None, 13)));
         assert_eq!(interpolation("1 /* } */", 0, SkipOptions::CURRENT), None);
@@ -858,7 +968,10 @@ mod tests {
     #[test]
     fn interpolation_uses_the_edition_at_each_literal_boundary() {
         let guarded = r#"#"}"}"#;
-        assert_eq!(interpolation(guarded, 0, SkipOptions::RUST_2021), Some((None, guarded.len() - 1)));
+        assert_eq!(
+            interpolation(guarded, 0, SkipOptions::RUST_2021),
+            Some((None, guarded.len() - 1))
+        );
         assert_eq!(interpolation(guarded, 0, SkipOptions::CURRENT), Some((None, 2)));
         let inner = r##"f"{#"}"}"}"##;
         assert_eq!(interpolation(inner, 0, SkipOptions::RUST_2021), Some((None, inner.len() - 1)));
@@ -870,18 +983,23 @@ mod tests {
         assert_eq!(interpolation(slash, 0, SkipOptions::CURRENT), Some((None, slash.len() - 1)));
         assert_eq!(interpolation(slash, 0, SkipOptions::RUST_2021), None);
         let legacy = r#"cr#"}"}"#;
-        assert_eq!(interpolation(legacy, 0, SkipOptions::RUST_2015), Some((None, legacy.len() - 1)));
+        assert_eq!(
+            interpolation(legacy, 0, SkipOptions::RUST_2015),
+            Some((None, legacy.len() - 1))
+        );
         assert_eq!(interpolation(legacy, 0, SkipOptions::RUST_2021), None);
         let nested = r#"before{f"{x:x}"}after"#;
-        assert_eq!(interpolation(nested, 7, SkipOptions::RUST_2021), Some((None, nested.len() - 6)));
+        assert_eq!(
+            interpolation(nested, 7, SkipOptions::RUST_2021),
+            Some((None, nested.len() - 6))
+        );
     }
 
     #[test]
     fn incomplete_nested_literals_do_not_expose_inner_braces() {
-        for text in [
-            r#"f"{x}"#, r#"f"{f"{x}"}"#, r#"f"{ "}" }"#,
-            r##"re#"x"}"##, r#"f"\u{1"}"#, r#"f"}"}"#,
-        ] {
+        for text in
+            [r#"f"{x}"#, r#"f"{f"{x}"}"#, r#"f"{ "}" }"#, r##"re#"x"}"##, r#"f"\u{1"}"#, r#"f"}"}"#]
+        {
             assert_eq!(interpolation(text, 0, SkipOptions::CURRENT), None, "{text}");
         }
     }
@@ -904,9 +1022,13 @@ mod tests {
     }
 
     #[test]
-    fn escaped_counts_preserve_argument_indices_and_literal_precision() -> Result<(), &'static str> {
+    fn escaped_counts_preserve_argument_indices_and_literal_precision() -> Result<(), &'static str>
+    {
         assert_eq!(fmt_spec(r"\x31$").ok_or("escaped width")?.width, Some(Count::Index(1)));
-        assert_eq!(fmt_spec(r".\x32").ok_or("escaped precision")?, fmt_spec(".2").ok_or("precision")?);
+        assert_eq!(
+            fmt_spec(r".\x32").ok_or("escaped precision")?,
+            fmt_spec(".2").ok_or("precision")?
+        );
         let spec = fmt_spec(r"1\u{32}\x24.\x33\u{24}X").ok_or("escaped indices")?;
         assert_eq!(spec.width, Some(Count::Index(12)));
         assert_eq!(spec.precision, Some(Count::Index(3)));
@@ -925,7 +1047,10 @@ mod tests {
         assert_eq!(fmt_spec(r"\u{78}\x3f"), fmt_spec("x?"));
         assert_eq!(fmt_spec(r"\x20\u{3e}\x2b\x23\x30width$.2\u{58}"), fmt_spec(" >+#0width$.2X"));
         assert_eq!(fmt_spec(r"\x78").ok_or("escaped hex")?.presentation, Presentation::LowerHex);
-        assert_eq!(fmt_spec(r"\x23width$\x78").ok_or("escaped flags")?.width, Some(Count::Name("width")));
+        assert_eq!(
+            fmt_spec(r"\x23width$\x78").ok_or("escaped flags")?.width,
+            Some(Count::Name("width"))
+        );
         assert_eq!(fmt_spec(r"\x7"), None);
         assert_eq!(fmt_spec(r"\u{110000}"), None);
         assert_eq!(fmt_spec(r"\x78x"), None);

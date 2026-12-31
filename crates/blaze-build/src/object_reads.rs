@@ -17,22 +17,16 @@ pub(crate) fn read(
     subst: &mut Subst<'_, '_>,
     adts: &dyn Adts,
 ) -> Result<Vec<ObjectRead>, BuildError> {
-
     let expressions = checked.callees.column::<0>();
     let count = if expressions.is_empty() { 0 } else { body.exprs.len() };
     let mut rows = Vec::from_iter(core::iter::repeat_n(usize::MAX, count));
     index_callees(&mut rows, expressions)?;
-    let mut reads = Reads {
-        body,
-        checked,
-        callee_by_expr: &rows,
-        subst,
-        adts,
-        layouts: Layouts::new(),
-    };
+    let mut reads =
+        Reads { body, checked, callee_by_expr: &rows, subst, adts, layouts: Layouts::new() };
     let mut out = Vec::new();
     for (index, &expr) in body.exprs.iter().enumerate() {
-        let expression = ExprId(u32::try_from(index).map_err(|_| malformed("an expression index beyond u32"))?);
+        let expression =
+            ExprId(u32::try_from(index).map_err(|_| malformed("an expression index beyond u32"))?);
         if let Some((method, self_ty)) = reads.call(expr, expression)? {
             if let Some(row) = reads.method_slot(expression, method, self_ty)? {
                 out.push(row);
@@ -58,11 +52,17 @@ pub(crate) fn read(
                         out.push(row);
                     }
                 }
-                AdjustKind::Deref { overloaded: None } | AdjustKind::NeverToAny
-                | AdjustKind::Borrow { .. } | AdjustKind::ReifyFnPointer
-                | AdjustKind::ClosureFnPointer | AdjustKind::UnsafeFnPointer
-                | AdjustKind::MutToConstPointer | AdjustKind::UnionInject { .. }
-                | AdjustKind::UnionWiden | AdjustKind::RecordProject | AdjustKind::UniformityWiden => {}
+                AdjustKind::Deref { overloaded: None }
+                | AdjustKind::NeverToAny
+                | AdjustKind::Borrow { .. }
+                | AdjustKind::ReifyFnPointer
+                | AdjustKind::ClosureFnPointer
+                | AdjustKind::UnsafeFnPointer
+                | AdjustKind::MutToConstPointer
+                | AdjustKind::UnionInject { .. }
+                | AdjustKind::UnionWiden
+                | AdjustKind::RecordProject
+                | AdjustKind::UniformityWiden => {}
             }
         }
     }
@@ -105,7 +105,10 @@ mod tests {
             panic!("indexing in-body callees failed: {err:?}");
         }
         assert_eq!(rows, [usize::MAX, 0, 2]);
-        assert!(matches!(index_callees(&mut [usize::MAX; 2], &ids), Err(BuildError::Malformed { .. })));
+        assert!(matches!(
+            index_callees(&mut [usize::MAX; 2], &ids),
+            Err(BuildError::Malformed { .. })
+        ));
         assert!(index_callees(&mut [], &[ExprId(0)]).is_err());
         assert!(index_callees(&mut [], &[]).is_ok());
     }
@@ -136,23 +139,15 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
             let ty = adjustments(self.checked, callee)
                 .last()
                 .map_or_else(|| self.expr_ty(callee), |(_, ty)| Ok(ty))?;
-            if let PNode::FnDef(item, args) = self
-                .checked
-                .types
-                .view()
-                .node(ty)
-                .map_err(BuildError::Erasure)?
+            if let PNode::FnDef(item, args) =
+                self.checked.types.view().node(ty).map_err(BuildError::Erasure)?
             {
                 return self.first_arg(item, args);
             }
         } else if !matches!(expr, Expr::MethodCall { .. }) {
             return Ok(None);
         }
-        let Some(at) = self
-            .callee_by_expr
-            .get(id.ix())
-            .copied()
-            .filter(|&row| row != usize::MAX)
+        let Some(at) = self.callee_by_expr.get(id.ix()).copied().filter(|&row| row != usize::MAX)
         else {
             return if matches!(expr, Expr::MethodCall { .. }) {
                 Err(malformed("a method call without a checked callee"))
@@ -160,7 +155,11 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
                 Ok(None)
             };
         };
-        let (&item, &args) = self.checked.callees.column::<1>().get(at)
+        let (&item, &args) = self
+            .checked
+            .callees
+            .column::<1>()
+            .get(at)
             .zip(self.checked.callees.column::<2>().get(at))
             .ok_or(malformed("an incomplete checked callee row"))?;
         self.first_arg(item, args)
@@ -171,14 +170,8 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
         item: ItemKey,
         args: List,
     ) -> Result<Option<(ItemKey, PTy)>, BuildError> {
-        let first = self
-            .checked
-            .types
-            .view()
-            .list(args)
-            .map_err(BuildError::Erasure)?
-            .first()
-            .copied();
+        let first =
+            self.checked.types.view().list(args).map_err(BuildError::Erasure)?.first().copied();
         first.map(|ty| self.ground(ty).map(|ground| (item, ground))).transpose()
     }
 
@@ -288,14 +281,43 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
                     from = a;
                     to = b;
                 }
-                (PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_)
-                | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-                | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..)
-                | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-                | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_), _) => {
+                (
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(_)
+                    | PNode::Record(..)
+                    | PNode::Union(_)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(_)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(_)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Param(_)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::Dynamic(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Foreign(_),
+                    _,
+                ) => {
                     if pointee {
                         return Ok(None);
                     }
@@ -322,10 +344,7 @@ impl Reads<'_, '_, '_, '_, '_, '_> {
         self.layouts.alloc();
         let mut a = Vec::new();
         let mut b = Vec::new();
-        let mut cx = LayoutCx {
-            ground: self.subst.ground,
-            facts: self.adts.facts(),
-        };
+        let mut cx = LayoutCx { ground: self.subst.ground, facts: self.adts.facts() };
         let layout_error = crate::shims::layout_error;
         self.layouts.field_types(from, &mut cx, &mut a).map_err(layout_error)?;
         self.layouts.field_types(to, &mut cx, &mut b).map_err(layout_error)?;

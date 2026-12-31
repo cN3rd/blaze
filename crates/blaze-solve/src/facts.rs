@@ -15,7 +15,7 @@
 
 use crate::error::Stop;
 use crate::prefilter::Columns;
-use crate::term::{Def, Lang, Pred, Shape, Ty, TyKind, List};
+use crate::term::{Def, Lang, List, Pred, Shape, Ty, TyKind};
 
 /// The proof that a call to a `Facts` method is made by the recorder.
 pub struct Seal {
@@ -257,7 +257,9 @@ impl ImplHeader<'_> {
     /// An empty column encodes all zeroes. A partial column would silently
     /// drop binders on the trailing clauses in every consumer.
     fn checked_binders(self) -> Result<Self, Stop> {
-        if !self.where_clause_bounds.is_empty() && self.where_clause_bounds.len() != self.where_clauses.len() {
+        if !self.where_clause_bounds.is_empty()
+            && self.where_clause_bounds.len() != self.where_clauses.len()
+        {
             return Err(Stop::Error(crate::error::SolveError::Malformed(crate::error::bad_pred())));
         }
         Ok(self)
@@ -342,7 +344,13 @@ fn optional_columns_must_cover_every_padded_row() {
         let goal = [1u8; WIDTH];
         filter(&goal, columns, &mut out);
         filter_scalar(&goal, columns, &mut out);
-        assert_eq!(filter_n::<32, _>(&goal, columns, |i| { out.push(i); Ok::<(), core::convert::Infallible>(()) }), Ok(()));
+        assert_eq!(
+            filter_n::<32, _>(&goal, columns, |i| {
+                out.push(i);
+                Ok::<(), core::convert::Infallible>(())
+            }),
+            Ok(())
+        );
         assert_eq!(out.as_slice(), &[0, 1, 0, 1, 0, 1]);
     }
 }
@@ -602,7 +610,12 @@ impl<'f, F: Facts> Ask<'f, F> {
         Seal { _private: () }
     }
 
-    fn note<T, L: Log + ?Sized>(log: &mut L, q: Question, got: Fetch<T>, digest: impl FnOnce(&T) -> u64) -> Result<T, Stop> {
+    fn note<T, L: Log + ?Sized>(
+        log: &mut L,
+        q: Question,
+        got: Fetch<T>,
+        digest: impl FnOnce(&T) -> u64,
+    ) -> Result<T, Stop> {
         match got {
             Ok(v) => {
                 log.note(Read { question: q, digest: digest(&v) })?;
@@ -617,12 +630,21 @@ impl<'f, F: Facts> Ask<'f, F> {
         Self::note(log, Question::TraitDef(t), got, |a| a.digest)
     }
 
-    pub fn impls<L: Log + ?Sized>(&self, log: &mut L, t: Def, shape: Shape) -> Result<ImplSet<'f>, Stop> {
+    pub fn impls<L: Log + ?Sized>(
+        &self,
+        log: &mut L,
+        t: Def,
+        shape: Shape,
+    ) -> Result<ImplSet<'f>, Stop> {
         let got = self.facts.impls(Self::seal(), t, shape);
         Self::note(log, Question::Impls(t, shape), got, |a| a.digest)?.checked_columns()
     }
 
-    pub fn impl_header<L: Log + ?Sized>(&self, log: &mut L, i: Def) -> Result<ImplHeader<'f>, Stop> {
+    pub fn impl_header<L: Log + ?Sized>(
+        &self,
+        log: &mut L,
+        i: Def,
+    ) -> Result<ImplHeader<'f>, Stop> {
         let got = self.facts.impl_header(Self::seal(), i);
         Self::note(log, Question::ImplHeader(i), got, |a| a.digest)?.checked_binders()
     }
@@ -637,7 +659,11 @@ impl<'f, F: Facts> Ask<'f, F> {
         Self::note_sized_header(log, d, got)
     }
 
-    fn note_sized_header<L: Log + ?Sized>(log: &mut L, d: Def, got: Fetch<bool>) -> Result<bool, Stop> {
+    fn note_sized_header<L: Log + ?Sized>(
+        log: &mut L,
+        d: Def,
+        got: Fetch<bool>,
+    ) -> Result<bool, Stop> {
         // A negative shortcut always leads to the complete Adt(d) read in step_sizedness.
         // Its digest subsumes the shortcut. A positive shortcut stands on this read alone.
         if got == Ok(false) {
@@ -662,7 +688,11 @@ impl<'f, F: Facts> Ask<'f, F> {
     }
 
     /// [`Ask::opaque`] read for its hidden type ([`Question::OpaqueHidden`]).
-    pub fn opaque_hidden<L: Log + ?Sized>(&self, log: &mut L, d: Def) -> Result<OpaqueDef<'f>, Stop> {
+    pub fn opaque_hidden<L: Log + ?Sized>(
+        &self,
+        log: &mut L,
+        d: Def,
+    ) -> Result<OpaqueDef<'f>, Stop> {
         let got = self.facts.opaque(Self::seal(), d);
         Self::note(log, Question::OpaqueHidden(d), got, |a| a.digest)
     }
@@ -694,7 +724,11 @@ impl<'f, F: Facts> Ask<'f, F> {
     /// alias-bound candidate) was the superset's misattribution (tempo c0255wave87: seven
     /// bodies named a required trait fn's `+ Send` future, hiding their real cause).
     /// Noted nowhere: each read is in the list already.
-    pub fn first_hidden_unknown(&self, reads: &[Read], mut skip: impl FnMut(Def) -> bool) -> Option<Def> {
+    pub fn first_hidden_unknown(
+        &self,
+        reads: &[Read],
+        mut skip: impl FnMut(Def) -> bool,
+    ) -> Option<Def> {
         reads.iter().find_map(|r| {
             let Question::OpaqueHidden(d) = r.question else { return None };
             if skip(d) {
@@ -726,12 +760,18 @@ impl<'f, F: Facts> Ask<'f, F> {
             Question::AdtAlwaysSized(d) => self.facts.adt_always_sized(s(), d).map(u64::from),
             Question::FnSig(d) => self.facts.fn_sig(s(), d).map(|a| a.digest),
             Question::Assoc(d) => self.facts.assoc(s(), d).map(|a| a.digest),
-            Question::Opaque(d) | Question::OpaqueHidden(d) => self.facts.opaque(s(), d).map(|a| a.digest),
+            Question::Opaque(d) | Question::OpaqueHidden(d) => {
+                self.facts.opaque(s(), d).map(|a| a.digest)
+            }
             Question::Lang(l) => self.facts.lang(s(), l).map(lang_digest),
             Question::IsLocal(d) => self.facts.is_local(s(), d).map(u64::from),
             Question::Specializes(a, b) => self.facts.specializes(s(), a, b).map(u64::from),
             // Its question names the asker's arena terms: a goal that read one is never put.
-            Question::ConstHolds(..) => return Err(Stop::Error(crate::error::SolveError::Share(crate::share::ShareError::Unreplayable))),
+            Question::ConstHolds(..) => {
+                return Err(Stop::Error(crate::error::SolveError::Share(
+                    crate::share::ShareError::Unreplayable,
+                )));
+            }
         };
         got.map_err(|Missing| Stop::Need(q))
     }
@@ -767,11 +807,17 @@ fn sized_header_requires_a_recorded_read() {
     type Recorder = Ask<'static, crate::testing::world::World>;
     let mut reads = crate::readlog::ReadLog::new();
     let question = Question::AdtAlwaysSized(Def(1));
-    assert_eq!(Recorder::note_sized_header(&mut reads, Def(1), Err(Missing)), Err(Stop::Need(question)));
+    assert_eq!(
+        Recorder::note_sized_header(&mut reads, Def(1), Err(Missing)),
+        Err(Stop::Need(question))
+    );
     assert_eq!(Recorder::note_sized_header(&mut reads, Def(1), Ok(false)), Ok(false));
     assert!(reads.seg.is_empty());
     assert_eq!(Recorder::note_sized_header(&mut reads, Def(1), Ok(true)), Ok(true));
     assert_eq!(reads.seg.from(0), &[0]);
     assert_eq!(reads.read(0), Some(Read { question, digest: 1 }));
-    assert_eq!(Recorder::note_sized_header(&mut Full, Def(1), Ok(true)), Err(Stop::Error(SolveError::Limit(Limit::Table))));
+    assert_eq!(
+        Recorder::note_sized_header(&mut Full, Def(1), Ok(true)),
+        Err(Stop::Error(SolveError::Limit(Limit::Table)))
+    );
 }

@@ -4,8 +4,8 @@
 
 #![cfg(target_arch = "aarch64")]
 
-use std::alloc::Global;
 use alloc::vec::Vec;
+use std::alloc::Global;
 
 use blaze_lir::{
     Builder, Flags, Full, Op, Ty, Value,
@@ -92,14 +92,14 @@ fn placed(func: &Func, callee: u64) -> blaze_launch_rt::exec::Executable {
         |to| match to {
             RelocTo::Routine(Routine::Memcpy) => memcpy_at(),
             other @ (RelocTo::Static(_)
-                | RelocTo::Vtable(_)
-                | RelocTo::Code(_)
-                | RelocTo::Func(_)
-                | RelocTo::SlotStub(_)
-                | RelocTo::Routine(_)
-                | RelocTo::TlsDesc
-                | RelocTo::TlsGetter
-                | RelocTo::TlsIndex(_)) => panic!("{other:?}"),
+            | RelocTo::Vtable(_)
+            | RelocTo::Code(_)
+            | RelocTo::Func(_)
+            | RelocTo::SlotStub(_)
+            | RelocTo::Routine(_)
+            | RelocTo::TlsDesc
+            | RelocTo::TlsGetter
+            | RelocTo::TlsIndex(_)) => panic!("{other:?}"),
         },
     )
 }
@@ -165,7 +165,11 @@ fn a_byval_call_passes_a_copy() {
         let func = must_ok_msg(b.finish_checked(), "builds");
         let code = must_ok_msg(emitted(func.view(), &[Via::Address]), "emits");
         let called = code.relocs.iter().any(|r| r.to == RelocTo::Routine(Routine::Memcpy));
-        assert_eq!(called, u64::from(size) > crate::BULK_INLINE_MOST, "{size} bytes: copied by memcpy");
+        assert_eq!(
+            called,
+            u64::from(size) > crate::BULK_INLINE_MOST,
+            "{size} bytes: copied by memcpy"
+        );
         let exec = placed(&func, callee);
         let mut value = Vec::new();
         let mut before = Vec::new();
@@ -173,13 +177,18 @@ fn a_byval_call_passes_a_copy() {
             value.0.push(i);
             before.0.push(i);
         }
-        let got = run::call(&exec, [crate::tests::addr_u64(value.as_mut_slice().as_mut_ptr()), 0, 0, 0]);
+        let got =
+            run::call(&exec, [crate::tests::addr_u64(value.as_mut_slice().as_mut_ptr()), 0, 0, 0]);
         let want: u64 = match size {
             32 => value.as_slice().iter().sum(),
             _ => value.as_slice().iter().zip(1u64..).map(|(&it, weight)| it * weight).sum(),
         };
         assert_eq!(got, want, "{size} bytes");
-        assert_eq!(value.as_slice(), before.as_slice(), "{size} bytes: the callee wrote only its copy");
+        assert_eq!(
+            value.as_slice(),
+            before.as_slice(),
+            "{size} bytes: the callee wrote only its copy"
+        );
     }
 }
 
@@ -204,13 +213,17 @@ fn a_byval_parameter_arrives_as_a_pointer() {
 /// `call_indirect` calls the pointer it is given.
 #[test]
 fn call_indirect_calls_its_pointer() {
-    let (mut b, v) = begin(&[Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
+    let (mut b, v) =
+        begin(&[Param::of(Ty::PTR), Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     let callee_sig = sig(&mut b, &[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
     let out = b.call_indirect(Flags::NONE, v[0], callee_sig, &[v[1], v[2]]);
     b.ret(&[out]);
     let func = must_ok_msg(b.finish_checked(), "builds");
     let code = must_ok_msg(emitted(func.view(), &[]), "emits");
-    assert!(code.fixups.is_empty() && code.relocs.is_empty(), "no literal word: the callee is a value");
+    assert!(
+        code.fixups.is_empty() && code.relocs.is_empty(),
+        "no literal word: the callee is a value"
+    );
     let exec = run::place(&code, |_| unreachable!());
     assert_eq!(run::call(&exec, [crate::tests::addr_u64(sub as *const ()), 50, 8, 0]), 42);
     assert_eq!(run::call(&exec, [crate::tests::addr_u64(sub as *const ()), 0, 1, 0]), u64::MAX);
@@ -233,9 +246,13 @@ fn two_returns_go_in_x0_and_x1_both_ways() {
     let exec = placed(&func, crate::tests::addr_u64(split as *const ()));
     assert_eq!(run::call(&exec, [(7 << 32) | 9, 0, 0, 0]), 7009);
 
-    let (mut b, v) = begin(&[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I32), Param::of(Ty::I8)]);
+    let (mut b, v) =
+        begin(&[Param::of(Ty::I64), Param::of(Ty::I64)], &[Param::of(Ty::I32), Param::of(Ty::I8)]);
     let sum = b.binary(Op::Add, Flags::NONE, v[0], v[1]);
-    let (wide, narrow) = (b.convert(Op::Trunc, Flags::NONE, Ty::I32, sum), b.convert(Op::Trunc, Flags::NONE, Ty::I8, v[1]));
+    let (wide, narrow) = (
+        b.convert(Op::Trunc, Flags::NONE, Ty::I32, sum),
+        b.convert(Op::Trunc, Flags::NONE, Ty::I8, v[1]),
+    );
     b.ret(&[wide, narrow]);
     let func = must_ok_msg(b.finish_checked(), "builds");
     let exec = run::place(&must_ok_msg(emitted(func.view(), &[]), "emits"), |_| unreachable!());
@@ -299,10 +316,19 @@ fn stack_arguments_and_variadic_definitions_are_refused() {
     let linux_isa = Isa { os: Os::Linux, ..crate::tests::ISA };
     let refused = emitted_for(func.view(), &[Via::Address], linux_isa).err();
     assert!(
-        matches!(refused, Some(EmitError::Unsupported { why: "`blaze.va_start` outside an Apple arm64 C-variadic function", .. })),
+        matches!(
+            refused,
+            Some(EmitError::Unsupported {
+                why: "`blaze.va_start` outside an Apple arm64 C-variadic function",
+                ..
+            })
+        ),
         "Apple-only `blaze.va_start` is refused on Linux: {refused:?}"
     );
-    let mac_code = must_ok_msg(emitted_for(func.view(), &[], Isa { os: Os::MacOs, ..crate::tests::ISA }), "Mac variadic definition emits");
+    let mac_code = must_ok_msg(
+        emitted_for(func.view(), &[], Isa { os: Os::MacOs, ..crate::tests::ISA }),
+        "Mac variadic definition emits",
+    );
     #[cfg(target_os = "macos")]
     {
         let exec = run::place(&mac_code, |_| unreachable!());
@@ -338,7 +364,10 @@ fn stack_arguments_and_variadic_definitions_are_refused() {
     let sum2 = b.binary(Op::Add, Flags::NONE, sum1, second);
     b.ret(&[sum2]);
     let linux_func = must_ok_msg(b.finish_checked(), "Linux AAPCS64 variadic fn verifies");
-    let linux_code = must_ok_msg(emitted_for(linux_func.view(), &[], linux_isa), "Linux AAPCS64 variadic definition emits");
+    let linux_code = must_ok_msg(
+        emitted_for(linux_func.view(), &[], linux_isa),
+        "Linux AAPCS64 variadic definition emits",
+    );
     #[cfg(target_os = "linux")]
     {
         let exec = run::place(&linux_code, |_| unreachable!());
@@ -458,15 +487,21 @@ fn hfa_returns_and_args_go_in_v0_to_v3_both_ways() {
     }
     b.ret(&[]);
     let func = must_ok_msg(b.finish_checked(), "CGRect indirect-call LIR verifies");
-    let exec = run::place(&must_ok_msg(emitted(func.view(), &[]), "Reference tier emits 4-f64 HFA call_indirect"), |_| unreachable!());
+    let exec = run::place(
+        &must_ok_msg(emitted(func.view(), &[]), "Reference tier emits 4-f64 HFA call_indirect"),
+        |_| unreachable!(),
+    );
     let src = [1.25f64, -2.5, 3.75, 4096.125];
     let mut dst = [0.0f64; 4];
-    let _ = run::call(&exec, [
-        ret4_f64_stub.code_address(),
-        crate::tests::addr_u64(src.as_ptr()),
-        crate::tests::addr_u64(dst.as_mut_ptr()),
-        0,
-    ]);
+    let _ = run::call(
+        &exec,
+        [
+            ret4_f64_stub.code_address(),
+            crate::tests::addr_u64(src.as_ptr()),
+            crate::tests::addr_u64(dst.as_mut_ptr()),
+            0,
+        ],
+    );
     assert_eq!(dst, src, "Reference tier 4-f64 HFA call_indirect lane mismatch");
 
     // 2. Emitted caller calling an emitted callee directly (`Op::Call`) that takes 4-`f64` HFA in
@@ -483,7 +518,10 @@ fn hfa_returns_and_args_go_in_v0_to_v3_both_ways() {
     let r3 = cb.binary(Op::Fmul, Flags::NONE, cv[3], k4);
     cb.ret(&[r0, r1, r2, r3]);
     let callee_func = must_ok_msg(cb.finish_checked(), "4-f64 HFA callee LIR verifies");
-    let callee_exec = run::place(&must_ok_msg(emitted(callee_func.view(), &[]), "Reference tier emits 4-f64 HFA callee"), |_| unreachable!());
+    let callee_exec = run::place(
+        &must_ok_msg(emitted(callee_func.view(), &[]), "Reference tier emits 4-f64 HFA callee"),
+        |_| unreachable!(),
+    );
 
     let (mut b, v) = begin(&[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
     let l0 = b.load(Ty::F64, Flags::NONE, v[0], 0, MemAttrs::aligned(3));
@@ -497,42 +535,78 @@ fn hfa_returns_and_args_go_in_v0_to_v3_both_ways() {
     let p1 = b.project(res, 1);
     let p2 = b.project(res, 2);
     let p3 = b.project(res, 3);
-    let cap_sig = sig(&mut b, &[Param::of(Ty::PTR), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64)], &[]);
+    let cap_sig = sig(
+        &mut b,
+        &[
+            Param::of(Ty::PTR),
+            Param::of(Ty::F64),
+            Param::of(Ty::F64),
+            Param::of(Ty::F64),
+            Param::of(Ty::F64),
+        ],
+        &[],
+    );
     b.call_indirect(Flags::NONE, v[2], cap_sig, &[v[1], p0, p1, p2, p3]);
     b.ret(&[]);
     let caller_func = must_ok_msg(b.finish_checked(), "4-f64 HFA caller LIR verifies");
     let caller_exec = placed(&caller_func, callee_exec.code_address());
     let input = [1.0f64, 2.0, 3.0, 4.0];
     let mut captured = [0.0f64; 4];
-    let _ = run::call(&caller_exec, [
-        crate::tests::addr_u64(input.as_ptr()),
-        crate::tests::addr_u64(captured.as_mut_ptr()),
-        cap4_f64_stub.code_address(),
-        0,
-    ]);
-    assert_eq!(captured, [11.0, 22.0, 6.0, 12.0], "4-f64 HFA direct call + outgoing HFA args mismatch");
+    let _ = run::call(
+        &caller_exec,
+        [
+            crate::tests::addr_u64(input.as_ptr()),
+            crate::tests::addr_u64(captured.as_mut_ptr()),
+            cap4_f64_stub.code_address(),
+            0,
+        ],
+    );
+    assert_eq!(
+        captured,
+        [11.0, 22.0, 6.0, 12.0],
+        "4-f64 HFA direct call + outgoing HFA args mismatch"
+    );
 
     // 3. 3-`f32` HFA (`s0..s2`) via `call_indirect` + 4-`f32` HFA (`s0..s3`) capture.
-    let (mut b, v) = begin(&[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)], &[]);
+    let (mut b, v) = begin(
+        &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::PTR)],
+        &[],
+    );
     let v3_sig = sig(&mut b, &[Param::of(Ty::PTR)], &[Param::of(Ty::F32); 3]);
     let v3 = b.call_indirect(Flags::NONE, v[0], v3_sig, &[v[1]]);
     let a = b.project(v3, 0);
     let c = b.project(v3, 1);
     let d = b.project(v3, 2);
     let sum = b.binary(Op::Fadd, Flags::NONE, a, d);
-    let cap_sig = sig(&mut b, &[Param::of(Ty::PTR), Param::of(Ty::F32), Param::of(Ty::F32), Param::of(Ty::F32), Param::of(Ty::F32)], &[]);
+    let cap_sig = sig(
+        &mut b,
+        &[
+            Param::of(Ty::PTR),
+            Param::of(Ty::F32),
+            Param::of(Ty::F32),
+            Param::of(Ty::F32),
+            Param::of(Ty::F32),
+        ],
+        &[],
+    );
     b.call_indirect(Flags::NONE, v[3], cap_sig, &[v[2], a, c, d, sum]);
     b.ret(&[]);
     let f32_func = must_ok_msg(b.finish_checked(), "f32 HFA LIR verifies");
-    let f32_exec = run::place(&must_ok_msg(emitted(f32_func.view(), &[]), "Reference tier emits f32 HFA"), |_| unreachable!());
+    let f32_exec = run::place(
+        &must_ok_msg(emitted(f32_func.view(), &[]), "Reference tier emits f32 HFA"),
+        |_| unreachable!(),
+    );
     let src32 = [1.5f32, -2.25, 7.75];
     let mut dst32 = [0.0f32; 4];
-    let _ = run::call(&f32_exec, [
-        ret3_f32_stub.code_address(),
-        crate::tests::addr_u64(src32.as_ptr()),
-        crate::tests::addr_u64(dst32.as_mut_ptr()),
-        cap4_f32_stub.code_address(),
-    ]);
+    let _ = run::call(
+        &f32_exec,
+        [
+            ret3_f32_stub.code_address(),
+            crate::tests::addr_u64(src32.as_ptr()),
+            crate::tests::addr_u64(dst32.as_mut_ptr()),
+            cap4_f32_stub.code_address(),
+        ],
+    );
     assert_eq!(dst32, [1.5, -2.25, 7.75, 9.25], "3/4-f32 HFA s0..s3 mismatch");
 
     // 4. 4-`f128` HFA (`q0..q3`) via `call_indirect` (64-byte W64 cell class!).
@@ -545,7 +619,10 @@ fn hfa_returns_and_args_go_in_v0_to_v3_both_ways() {
     }
     b.ret(&[]);
     let f128_func = must_ok_msg(b.finish_checked(), "f128 HFA LIR verifies");
-    let f128_exec = run::place(&must_ok_msg(emitted(f128_func.view(), &[]), "Reference tier emits 4-f128 HFA"), |_| unreachable!());
+    let f128_exec = run::place(
+        &must_ok_msg(emitted(f128_func.view(), &[]), "Reference tier emits 4-f128 HFA"),
+        |_| unreachable!(),
+    );
     let src128: [u128; 4] = [
         0x3fff_0000_0000_0000_0000_0000_0000_0001,
         0x4000_0000_0000_0000_0000_0000_0000_0002,
@@ -553,11 +630,14 @@ fn hfa_returns_and_args_go_in_v0_to_v3_both_ways() {
         0x4002_0000_0000_0000_0000_0000_0000_0004,
     ];
     let mut dst128 = [0u128; 4];
-    let _ = run::call(&f128_exec, [
-        ret4_f128_stub.code_address(),
-        crate::tests::addr_u64(src128.as_ptr()),
-        crate::tests::addr_u64(dst128.as_mut_ptr()),
-        0,
-    ]);
+    let _ = run::call(
+        &f128_exec,
+        [
+            ret4_f128_stub.code_address(),
+            crate::tests::addr_u64(src128.as_ptr()),
+            crate::tests::addr_u64(dst128.as_mut_ptr()),
+            0,
+        ],
+    );
     assert_eq!(dst128, src128, "4-f128 HFA q0..q3 mismatch");
 }

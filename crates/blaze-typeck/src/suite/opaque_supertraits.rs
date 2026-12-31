@@ -33,9 +33,9 @@
 //! (infer/facts/item_bounds.rs `elaborate_item_bounds`; suite/assoc_bound_supers.rs); an
 //! opaque's bounds now go through the same function.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::diag::DiagCode;
@@ -124,7 +124,14 @@ fn body() -> (Bb, ExprId, ExprId) {
 fn diags_shown(fx: &Fx, c: &crate::columns::Checked<'_>) -> Vec<String> {
     c.diags
         .iter()
-        .map(|d| format!("{} at {} found {:?}", d.code.code(), d.at.start, d.found.map(|t| super::show(fx, c.types.view(), t))))
+        .map(|d| {
+            format!(
+                "{} at {} found {:?}",
+                d.code.code(),
+                d.at.start,
+                d.found.map(|t| super::show(fx, c.types.view(), t))
+            )
+        })
         .collect()
 }
 
@@ -140,7 +147,11 @@ fn opaque_bound_supertrait_projects() {
         let (b, root, _) = body();
         let c = check_body(&fx, &b, user, root, Plant::None, InferPlant::None);
         let d = diags_shown(&fx, &c);
-        let which = if declared == Declared::Mut { "impl Mut<u8, Output = u16>" } else { "impl Sub<u8, Output = u16>" };
+        let which = if declared == Declared::Mut {
+            "impl Mut<u8, Output = u16>"
+        } else {
+            "impl Sub<u8, Output = u16>"
+        };
         assert!(d.is_empty(), "`{which}`: the body has diagnostics:\n{}", d.join("\n"));
     }
 }

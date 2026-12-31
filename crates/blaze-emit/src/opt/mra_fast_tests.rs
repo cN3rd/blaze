@@ -1,27 +1,27 @@
 //! Fast register allocation, selector integration and native execution.
 
 use crate::test_support::{must_err, must_ok, must_ok_msg};
+use alloc::vec::Vec;
 use blaze_lir::{
     Flags, Op, Ty,
     builder::{Builder, Full, Param, Variadic},
     func::{BlockKind, Conv},
 };
-use alloc::vec::Vec;
 use blaze_tier::{Arch, CallClobbers, Machine, Named, Names, Os, Outside, RoutinePlaces};
 
-use super::mra::fixtures::new_ssa;
-use super::mra::{MRaError, MRaOpts, allocate_mfunc};
-use super::mra::mra_fast::{allocate_mfunc_fast, allocate_mfunc_tpde_forward};
-#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use super::mra::MRaOut;
-use crate::opt::mfunc::{
-    FpAluOp, MCond, MFunc, MInstFlags, MOp, MReg,
-    MVerifyError, NO_VFLAG, PReg, VReg, VRegClass, VecAluOp, mverify,
-};
-#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-use super::mra_tests::compile_executable;
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 use super::mfunc::{DEFAULT_RET_LIVE_GPRS, MFuncOpts};
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+use super::mra::MRaOut;
+use super::mra::fixtures::new_ssa;
+use super::mra::mra_fast::{allocate_mfunc_fast, allocate_mfunc_tpde_forward};
+use super::mra::{MRaError, MRaOpts, allocate_mfunc};
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+use super::mra_tests::compile_executable;
+use crate::opt::mfunc::{
+    FpAluOp, MCond, MFunc, MInstFlags, MOp, MReg, MVerifyError, NO_VFLAG, PReg, VReg, VRegClass,
+    VecAluOp, mverify,
+};
 
 struct LocalNoNames;
 impl Names for LocalNoNames {
@@ -40,11 +40,9 @@ fn fast_and_tpde_preserve_incoming_returns_and_call_arguments() {
     };
 
     for forward in [None, Some(false), Some(true)] {
-        let allocate = |f: &mut MFunc, opts: MRaOpts<'_>| {
-            match forward {
-                None => must_ok(allocate_mfunc_fast(f, opts)),
-                Some(free) => must_ok(allocate_mfunc_tpde_forward(f, opts, free)).0,
-            }
+        let allocate = |f: &mut MFunc, opts: MRaOpts<'_>| match forward {
+            None => must_ok(allocate_mfunc_fast(f, opts)),
+            Some(free) => must_ok(allocate_mfunc_tpde_forward(f, opts, free)).0,
         };
         check_return_passthrough(allocate);
         check_fp_return_passthrough(allocate);
@@ -219,8 +217,7 @@ fn make_clobber_callee() -> blaze_launch_rt::exec::Executable {
 /// - Indirect call inside the loop with live GPRs, Fp64s, and Vec128s across the call
 /// - High register pressure (34 simultaneous live GPRs forcing Belady spill/reload)
 /// - `Udiv`, `ShiftVar`, and scalar FP64 (`Fadd`/`Fmul`/`Fcvtzs`) + NEON `Vec128` (`Add`)!
-fn build_complex_loop_calls_spills_fp_simd(
-) -> (MFunc, Vec<(u32, CallClobbers)>) {
+fn build_complex_loop_calls_spills_fp_simd() -> (MFunc, Vec<(u32, CallClobbers)>) {
     let mut func = new_ssa(Os::MacOs);
     let mut calls: Vec<(u32, CallClobbers)> = Vec::new();
 
@@ -249,7 +246,10 @@ fn build_complex_loop_calls_spills_fp_simd(
 
     func.begin_block(b_entry);
     func.push_inst(MOp::Mov { dst: MReg::V(v_n), src: MReg::gpr(0), wide: true }, MInstFlags::NONE);
-    func.push_inst(MOp::Mov { dst: MReg::V(v_fn), src: MReg::gpr(1), wide: true }, MInstFlags::NONE);
+    func.push_inst(
+        MOp::Mov { dst: MReg::V(v_fn), src: MReg::gpr(1), wide: true },
+        MInstFlags::NONE,
+    );
     func.push_inst(MOp::MovImm { dst: MReg::V(v_a0), imm: 1, wide: true }, MInstFlags::NONE);
     func.push_inst(MOp::MovImm { dst: MReg::V(v_b0), imm: 2, wide: true }, MInstFlags::NONE);
     func.push_inst(MOp::MovImm { dst: MReg::V(v_i0), imm: 0, wide: true }, MInstFlags::NONE);
@@ -276,11 +276,23 @@ fn build_complex_loop_calls_spills_fp_simd(
         MInstFlags::NONE,
     );
     func.push_inst(
-        MOp::VecAlu { op: VecAluOp::DupGen, dst: MReg::V(v_vec0), rn: MReg::V(v_n), rm: None, elem_size: 3 },
+        MOp::VecAlu {
+            op: VecAluOp::DupGen,
+            dst: MReg::V(v_vec0),
+            rn: MReg::V(v_n),
+            rm: None,
+            elem_size: 3,
+        },
         MInstFlags::NONE,
     );
     func.push_inst(
-        MOp::VecAlu { op: VecAluOp::DupGen, dst: MReg::V(v_vec1), rn: MReg::V(v_b0), rm: None, elem_size: 3 },
+        MOp::VecAlu {
+            op: VecAluOp::DupGen,
+            dst: MReg::V(v_vec1),
+            rn: MReg::V(v_b0),
+            rm: None,
+            elem_size: 3,
+        },
         MInstFlags::NONE,
     );
     for (k, &vp) in pressure.iter().enumerate() {
@@ -304,7 +316,10 @@ fn build_complex_loop_calls_spills_fp_simd(
         ],
         MInstFlags::NONE,
     );
-    func.push_inst(MOp::Cbz { rt: MReg::V(v_n), target: b_exit, wide: true }, MInstFlags::TERMINATOR);
+    func.push_inst(
+        MOp::Cbz { rt: MReg::V(v_n), target: b_exit, wide: true },
+        MInstFlags::TERMINATOR,
+    );
     func.end_block(b_entry);
 
     // Loop body: call `v_fn(v_a)`, compute `Udiv`, `ShiftVar`, FP + NEON, and cyclic ParallelCopy!
@@ -320,12 +335,20 @@ fn build_complex_loop_calls_spills_fp_simd(
     func.push_inst(MOp::Mov { dst: MReg::gpr(0), src: MReg::V(v_a), wide: true }, MInstFlags::NONE);
     let blr = func.push_inst(MOp::Blr { target: MReg::V(v_fn) }, MInstFlags::CALL);
     calls.push((blr.0, CallClobbers::C_ABI_ARM64));
-    func.push_inst(MOp::Mov { dst: MReg::V(v_call_ret), src: MReg::gpr(0), wide: true }, MInstFlags::NONE);
+    func.push_inst(
+        MOp::Mov { dst: MReg::V(v_call_ret), src: MReg::gpr(0), wide: true },
+        MInstFlags::NONE,
+    );
 
     func.push_inst(MOp::MovImm { dst: MReg::V(v_three), imm: 3, wide: true }, MInstFlags::NONE);
     func.push_inst(MOp::MovImm { dst: MReg::V(v_one), imm: 1, wide: true }, MInstFlags::NONE);
     func.push_inst(
-        MOp::Udiv { dst: MReg::V(v_div), rn: MReg::V(v_call_ret), rm: MReg::V(v_three), wide: true },
+        MOp::Udiv {
+            dst: MReg::V(v_div),
+            rn: MReg::V(v_call_ret),
+            rm: MReg::V(v_three),
+            wide: true,
+        },
         MInstFlags::NONE,
     );
     func.push_inst(
@@ -467,11 +490,27 @@ fn mra_fast_causal_mverify_and_bit_identical_arm64_execution() {
     let mut f_opt = clone_mfunc(&orig);
 
     let out_fast = must_ok_msg(
-        allocate_mfunc_fast(&mut f_fast, MRaOpts { call_clobbers: &calls, fast_mode: true, verify_ir: true, ..MRaOpts::default() }),
+        allocate_mfunc_fast(
+            &mut f_fast,
+            MRaOpts {
+                call_clobbers: &calls,
+                fast_mode: true,
+                verify_ir: true,
+                ..MRaOpts::default()
+            },
+        ),
         "allocate_mfunc_fast must succeed",
     );
     let out_opt = must_ok_msg(
-        allocate_mfunc(&mut f_opt, MRaOpts { call_clobbers: &calls, fast_mode: false, verify_ir: true, ..MRaOpts::default() }),
+        allocate_mfunc(
+            &mut f_opt,
+            MRaOpts {
+                call_clobbers: &calls,
+                fast_mode: false,
+                verify_ir: true,
+                ..MRaOpts::default()
+            },
+        ),
         "full coalescing allocate_mfunc must succeed",
     );
 
@@ -520,10 +559,7 @@ fn direct_tpde_allocator_preserves_loop_and_call_values() {
         let forward_fn: extern "C" fn(u64, u64) -> u64 = unsafe { forward_exec.as_fn() };
         let legacy_fn: extern "C" fn(u64, u64) -> u64 = unsafe { legacy_exec.as_fn() };
         for n in [0, 1, 2, 5, 12, 25] {
-            assert_eq!(
-                forward_fn(n, callee.code_address()),
-                legacy_fn(n, callee.code_address())
-            );
+            assert_eq!(forward_fn(n, callee.code_address()), legacy_fn(n, callee.code_address()));
         }
     }
     assert_eq!(out.stats.parallel_copies_lowered, legacy_out.stats.parallel_copies_lowered);
@@ -540,18 +576,32 @@ fn direct_tpde_allocator_counts_duplicate_reads_and_keeps_tied_operands() {
     let mut push = |op| f.push_inst(op, MInstFlags::NONE);
     push(MOp::Mov { dst: input, src: MReg::gpr(0), wide: true });
     push(MOp::AddReg {
-        dst: doubled, rn: input, rm: input, shift: None, wide: true, sets_flags: false,
+        dst: doubled,
+        rn: input,
+        rm: input,
+        shift: None,
+        wide: true,
+        sets_flags: false,
     });
     push(MOp::MovImm { dst: tied, imm: 0x1234, wide: true });
     push(MOp::Bfxil { dst: tied, rn: doubled, lsb: 4, width: 4, wide: true });
     push(MOp::Bfxil { dst: tied, rn: input, lsb: 8, width: 8, wide: true });
     push(MOp::AddReg {
-        dst: MReg::gpr(0), rn: tied, rm: doubled, shift: None, wide: true, sets_flags: false,
+        dst: MReg::gpr(0),
+        rn: tied,
+        rm: doubled,
+        shift: None,
+        wide: true,
+        sets_flags: false,
     });
     f.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     f.end_block(b);
     f.rebuild_cfg();
-    let (out, stats) = must_ok(allocate_mfunc_tpde_forward(&mut f, MRaOpts { verify_ir: true, ..MRaOpts::default() }, true));
+    let (out, stats) = must_ok(allocate_mfunc_tpde_forward(
+        &mut f,
+        MRaOpts { verify_ir: true, ..MRaOpts::default() },
+        true,
+    ));
     assert!(stats.freed_on_last_use >= 2);
     assert_eq!(mverify(&f), Ok(()));
     assert_eq!(out.stats.spill_slots_used, 1, "only the multi-def tied value needs a home");
@@ -666,7 +716,10 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
         },
         MInstFlags::NONE,
     );
-    orig.push_inst(MOp::Mov { dst: MReg::gpr(0), src: MReg::V(total), wide: true }, MInstFlags::NONE);
+    orig.push_inst(
+        MOp::Mov { dst: MReg::gpr(0), src: MReg::V(total), wide: true },
+        MInstFlags::NONE,
+    );
     orig.push_inst(MOp::Ret, MInstFlags::TERMINATOR);
     orig.end_block(b0);
     orig.rebuild_cfg();
@@ -674,11 +727,17 @@ fn mra_fast_high_pressure_gpr_and_fp_eviction_executes_identically() {
     let mut f_fast = clone_mfunc(&orig);
     let mut f_opt = clone_mfunc(&orig);
     let out_fast = must_ok_msg(
-        allocate_mfunc_fast(&mut f_fast, MRaOpts { fast_mode: true, verify_ir: true, ..MRaOpts::default() }),
+        allocate_mfunc_fast(
+            &mut f_fast,
+            MRaOpts { fast_mode: true, verify_ir: true, ..MRaOpts::default() },
+        ),
         "high-pressure fast RA must succeed",
     );
     let out_opt = must_ok_msg(
-        allocate_mfunc(&mut f_opt, MRaOpts { fast_mode: false, verify_ir: true, ..MRaOpts::default() }),
+        allocate_mfunc(
+            &mut f_opt,
+            MRaOpts { fast_mode: false, verify_ir: true, ..MRaOpts::default() },
+        ),
         "high-pressure full RA must succeed",
     );
 
@@ -737,11 +796,10 @@ fn mra_fast_misel_wiring_causal_proof() {
         sfi: None,
     };
     let names: &dyn Names = &LocalNoNames;
-    let (_em_fast, _clob_fast, st_fast) =
-        must_ok_msg(
-            crate::opt::misel::emit_mfunc_ssa_a64(verified_func.verified(), names, base_opts),
-            "misel fast emit",
-        );
+    let (_em_fast, _clob_fast, st_fast) = must_ok_msg(
+        crate::opt::misel::emit_mfunc_ssa_a64(verified_func.verified(), names, base_opts),
+        "misel fast emit",
+    );
     let (_em_opt, _clob_opt, st_opt) = must_ok_msg(
         crate::opt::misel::emit_mfunc_ssa_a64(
             verified_func.verified(),
@@ -752,7 +810,10 @@ fn mra_fast_misel_wiring_causal_proof() {
     );
 
     assert_eq!(st_fast.mra.fast_ra_hits, 1, "misel fast_mode must hit allocate_mfunc_fast");
-    assert_eq!(st_opt.mra.fast_ra_hits, 0, "misel opt mode must use full coalescing allocate_mfunc");
+    assert_eq!(
+        st_opt.mra.fast_ra_hits, 0,
+        "misel opt mode must use full coalescing allocate_mfunc"
+    );
 }
 
 /// Before/after RA compile-time benchmark on large multi-block functions (400 blocks, ~3200
@@ -861,18 +922,10 @@ fn mra_fast_compile_time_benchmark_large_fn() {
         opt_funcs.push(clone_mfunc(&template));
     }
 
-    let opts_fast = MRaOpts {
-        call_clobbers: &calls,
-        fast_mode: true,
-        verify_ir: false,
-        ..MRaOpts::default()
-    };
-    let opts_opt = MRaOpts {
-        call_clobbers: &calls,
-        fast_mode: false,
-        verify_ir: false,
-        ..MRaOpts::default()
-    };
+    let opts_fast =
+        MRaOpts { call_clobbers: &calls, fast_mode: true, verify_ir: false, ..MRaOpts::default() };
+    let opts_opt =
+        MRaOpts { call_clobbers: &calls, fast_mode: false, verify_ir: false, ..MRaOpts::default() };
 
     let t_opt = std::time::Instant::now();
     for f in opt_funcs.iter_mut() {
@@ -916,13 +969,11 @@ fn eval_straight_line_gprs(ops: &[MOp], init: [u64; 31]) -> u64 {
             }
         }
     };
-    let write_gpr = |regs: &mut [u64; 31], r: MReg, val: u64| {
-        match r {
-            MReg::P(PReg::Gpr(n)) => regs[usize::from(n)] = val,
-            MReg::P(PReg::Xzr) => {}
-            MReg::P(PReg::Sp | PReg::V(_) | PReg::Nzcv) | MReg::V(_) => {
-                panic!("unexpected destination register in GPR evaluator: {r:?}")
-            }
+    let write_gpr = |regs: &mut [u64; 31], r: MReg, val: u64| match r {
+        MReg::P(PReg::Gpr(n)) => regs[usize::from(n)] = val,
+        MReg::P(PReg::Xzr) => {}
+        MReg::P(PReg::Sp | PReg::V(_) | PReg::Nzcv) | MReg::V(_) => {
+            panic!("unexpected destination register in GPR evaluator: {r:?}")
         }
     };
     for &op in ops {
@@ -1005,10 +1056,7 @@ fn fast_ra_pick_def_temp_respects_live_x16_and_x17() {
         f.begin_block(entry);
         f.push_inst(MOp::MovImm { dst: MReg::gpr(16), imm: 42, wide: true }, MInstFlags::NONE);
         if also_live_x17 {
-            f.push_inst(
-                MOp::MovImm { dst: MReg::gpr(17), imm: 100, wide: true },
-                MInstFlags::NONE,
-            );
+            f.push_inst(MOp::MovImm { dst: MReg::gpr(17), imm: 100, wide: true }, MInstFlags::NONE);
         }
         f.push_inst(MOp::MovImm { dst: MReg::V(dead), imm: 7, wide: true }, MInstFlags::NONE);
         let last_reg: u8 = if also_live_x17 { 17 } else { 16 };

@@ -108,7 +108,11 @@ fn builtin_operators_on_known_scalars_ask_the_solver_nothing() {
     // The same function with no operator (`{ true }`): the solver calls the body makes for
     // other reasons (its signature's and locals' obligations), which the operators must not add to.
     let (baseline, _) = solver_calls(false, |bb, _, _| bb.bool());
-    assert_eq!(calls - baseline, 0, "solver calls for a body of builtin operators, beyond a body of none");
+    assert_eq!(
+        calls - baseline,
+        0,
+        "solver calls for a body of builtin operators, beyond a body of none"
+    );
     assert_eq!(rows, 0, "a builtin operator left a callee row");
 
     let (calls, rows) = solver_calls(true, |bb, a, b| {
@@ -120,6 +124,9 @@ fn builtin_operators_on_known_scalars_ask_the_solver_nothing() {
         let x = bb.local(a);
         bb.e(Expr::Binary { op: BinOp::Eq, lhs: left, rhs: x })
     });
-    assert!(calls > baseline, "the control (`i32 + &i32`) asked the solver nothing: the counter does not count");
+    assert!(
+        calls > baseline,
+        "the control (`i32 + &i32`) asked the solver nothing: the counter does not count"
+    );
     assert_eq!(rows, 1, "the control's `i32 + &i32` is `Add::add`, one row");
 }

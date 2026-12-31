@@ -5,9 +5,8 @@ use core::fmt::Write as _;
 use blaze_expand::{GuardedVec, Raw, TokenKind, TokenStream};
 
 use crate::comptime_patch::{
-    AdtKind, Declined, FieldsShape, ParsedAdt, ParsedField, RawAttr, generic_inner_range,
-    is_ident, is_pair, is_punct, parse_adt, quote_str, render_tokens, to_snake_case,
-    unquote_str,
+    AdtKind, Declined, FieldsShape, ParsedAdt, ParsedField, RawAttr, generic_inner_range, is_ident,
+    is_pair, is_punct, parse_adt, quote_str, render_tokens, to_snake_case, unquote_str,
 };
 
 const MATCHES: &str = "__clap_matches";
@@ -32,20 +31,20 @@ pub(crate) fn plan_clap(
     let legacy_errors = version.map_or(false, |version| version < (4, 5, 47));
     match (macro_name, adt.kind) {
         ("Parser", AdtKind::Struct | AdtKind::Enum)
-        | ("Args", AdtKind::Struct) | ("Subcommand", AdtKind::Enum) => {
+        | ("Args", AdtKind::Struct)
+        | ("Subcommand", AdtKind::Enum) => {
             command_impl(stream, &adt, macro_name == "Parser", legacy_errors)
         }
         ("ValueEnum", AdtKind::Enum) => value_enum(&adt),
-        ("Args", AdtKind::Enum) | ("Subcommand" | "ValueEnum", AdtKind::Struct) => Err(Declined::Shape),
+        ("Args", AdtKind::Enum) | ("Subcommand" | "ValueEnum", AdtKind::Struct) => {
+            Err(Declined::Shape)
+        }
         (_, AdtKind::Struct | AdtKind::Enum) => Err(Declined::NotPatched),
     }
 }
 
-fn attrs<'a>(
-    attrs: &'a [RawAttr],
-    expected: &str,
-) -> Result<GuardedVec<MetaItem<'a>>, Declined> {
-    let mut items = {  GuardedVec::<MetaItem<'a>>::empty() };
+fn attrs<'a>(attrs: &'a [RawAttr], expected: &str) -> Result<GuardedVec<MetaItem<'a>>, Declined> {
+    let mut items = { GuardedVec::<MetaItem<'a>>::empty() };
     for attr in attrs {
         match attr.path.as_str() {
             path if path == expected => {
@@ -85,7 +84,9 @@ fn push_method(out: &mut String, name: &str, value: &str) {
 fn derived_name(name: &str) -> Result<String, Declined> {
     let name = name.trim_start_matches("r#");
     // The shared case converter agrees with clap's ASCII casing on this identifier subset.
-    if name.starts_with('_') || name.ends_with('_') || name.contains("__")
+    if name.starts_with('_')
+        || name.ends_with('_')
+        || name.contains("__")
         || !name.bytes().all(|byte| byte.is_ascii_alphabetic() || byte == b'_')
     {
         return Err(Declined::Shape);
@@ -114,8 +115,10 @@ fn command_attrs(raw: &[RawAttr], allow_subcommand: bool) -> Result<CommandAttrs
                 push_method(&mut command.methods, name, &string_value(value)?);
             }
             ("version" | "about", None) => {
-                let env = if name == "version" { "CARGO_PKG_VERSION" } else { "CARGO_PKG_DESCRIPTION" };
-                let _ = write!(command.metadata,
+                let env =
+                    if name == "version" { "CARGO_PKG_VERSION" } else { "CARGO_PKG_DESCRIPTION" };
+                let _ = write!(
+                    command.metadata,
                     "let __clap_metadata = ::core::env!(\"{env}\"); if !__clap_metadata.is_empty() {{ __clap_cmd = __clap_cmd.{name}(__clap_metadata); }}"
                 );
             }
@@ -154,11 +157,13 @@ fn wrapper(stream: &TokenStream, range: (usize, usize), name: &str) -> Option<(u
     // shared type helper can otherwise peel the *last* segment of a path
     // such as Option<T>::Option<U> and silently select optional extraction.
     if start >= end
-        || !matches!(stream.tokens().get(start).map(|token| token.kind), Some(TokenKind::Ident { raw: Raw::No, .. }))
+        || !matches!(
+            stream.tokens().get(start).map(|token| token.kind),
+            Some(TokenKind::Ident { raw: Raw::No, .. })
+        )
         || !is_ident(stream, start, name)
         || !(is_punct(stream, start + 1, '<')
-            || is_pair(stream, start + 1, ':', ':')
-                && is_punct(stream, start + 3, '<'))
+            || is_pair(stream, start + 1, ':', ':') && is_punct(stream, start + 3, '<'))
     {
         return None;
     }
@@ -167,7 +172,10 @@ fn wrapper(stream: &TokenStream, range: (usize, usize), name: &str) -> Option<(u
     (inner.0 == open + 1).then_some(inner)
 }
 
-fn field_shape(stream: &TokenStream, field: &ParsedField) -> Result<(FieldShape, String), Declined> {
+fn field_shape(
+    stream: &TokenStream,
+    field: &ParsedField,
+) -> Result<(FieldShape, String), Declined> {
     if field.ty == "()" {
         return Err(Declined::Shape);
     }
@@ -221,10 +229,14 @@ fn argument(
             ("short", value) => {
                 let auto = snake.chars().next().ok_or(Declined::Attribute)?;
                 let short = if let Some(value) = value {
-                    let character = value.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))
+                    let character = value
+                        .strip_prefix('\'')
+                        .and_then(|s| s.strip_suffix('\''))
                         .filter(|s| {
                             let mut chars = s.chars();
-                            chars.next().map_or(false, |c| !c.is_control() && c != '\'' && c != '\\')
+                            chars
+                                .next()
+                                .map_or(false, |c| !c.is_control() && c != '\'' && c != '\\')
                                 && chars.next().is_none()
                         })
                         .ok_or(Declined::Attribute)?;
@@ -236,7 +248,11 @@ fn argument(
                 positional = false;
             }
             ("long" | "env", None) => {
-                let name = if key == "long" { snake.replace('_', "-") } else { snake.to_ascii_uppercase() };
+                let name = if key == "long" {
+                    snake.replace('_', "-")
+                } else {
+                    snake.to_ascii_uppercase()
+                };
                 push_method(&mut methods, key, &quote_str(&name));
                 positional &= key != "long";
             }
@@ -268,7 +284,8 @@ fn argument(
             ("value_parser", None) => {}
             ("action", None) => {}
             ("action", Some(value)) => {
-                let variant = value.strip_prefix("::clap::ArgAction::")
+                let variant = value
+                    .strip_prefix("::clap::ArgAction::")
                     .or_else(|| value.strip_prefix("clap::ArgAction::"))
                     .or_else(|| value.strip_prefix("ArgAction::"))
                     .ok_or(Declined::Attribute)?;
@@ -284,7 +301,10 @@ fn argument(
     let arity = match shape {
         FieldShape::Repeated | FieldShape::OptionalRepeated if positional => ".num_args(1..)",
         FieldShape::OptionalOptional => ".num_args(0..=1)",
-        FieldShape::Repeated | FieldShape::OptionalRepeated | FieldShape::Scalar | FieldShape::Optional => "",
+        FieldShape::Repeated
+        | FieldShape::OptionalRepeated
+        | FieldShape::Scalar
+        | FieldShape::Optional => "",
     };
     let required = if shape == FieldShape::Scalar && !has_default {
         format!(".required(({action}).takes_values())")
@@ -295,7 +315,8 @@ fn argument(
         "::clap::Arg::new({id}).value_name({value_name}){arity}{required}.value_parser(::clap::value_parser!({inner})).action({action}){methods}"
     );
     let one = format!("{MATCHES}.remove_one::<{inner}>({id})");
-    let many = format!("{MATCHES}.remove_many::<{inner}>({id}).map(::core::iter::Iterator::collect)");
+    let many =
+        format!("{MATCHES}.remove_many::<{inner}>({id}).map(::core::iter::Iterator::collect)");
     let lead = if legacy_errors { "The" } else { "the" };
     let value = match shape {
         FieldShape::Scalar => format!(
@@ -320,7 +341,9 @@ fn default_expression(expr: &str) -> bool {
     // Integer/float literals and simple constant paths. Leave arbitrary expressions to clap.
     let numeric = expr.strip_prefix('-').map_or(expr, str::trim_start);
     if numeric.starts_with(|c: char| c.is_ascii_digit()) {
-        return numeric.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.'));
+        return numeric
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.'));
     }
     let path = expr.strip_prefix("::").unwrap_or(expr);
     path.split("::").all(|part| {
@@ -362,7 +385,9 @@ fn fields(
         let place = if for_variant { format!("*{binding}") } else { format!("self.{name}") };
         let command = field.attrs.iter().any(|attr| attr.path == "command");
         if command {
-            if has_subcommand || attrs(&field.attrs, "command")?.as_slice() != [("subcommand", None)] {
+            if has_subcommand
+                || attrs(&field.attrs, "command")?.as_slice() != [("subcommand", None)]
+            {
                 return Err(Declined::Attribute);
             }
             has_subcommand = true;
@@ -372,8 +397,10 @@ fn fields(
             }
             let dispatch = format!("<{ty} as ::clap::Subcommand>");
             let read = format!("<{ty} as ::clap::FromArgMatches>");
-            let _ = write!(plan.normal, "__clap_cmd = {dispatch}::augment_subcommands(__clap_cmd);");
-            let _ = write!(plan.update,
+            let _ =
+                write!(plan.normal, "__clap_cmd = {dispatch}::augment_subcommands(__clap_cmd);");
+            let _ = write!(
+                plan.update,
                 "__clap_cmd = {dispatch}::augment_subcommands(__clap_cmd).subcommand_required(false).arg_required_else_help(false);"
             );
             if shape == FieldShape::Optional {
@@ -388,7 +415,10 @@ fn fields(
             } else {
                 plan.normal.push_str("__clap_cmd = __clap_cmd.subcommand_required(true).arg_required_else_help(true);");
                 let _ = write!(plan.construct, "{read}::from_arg_matches_mut({MATCHES})?,");
-                let _ = write!(plan.assign, "{read}::update_from_arg_matches_mut(&mut ({place}), {MATCHES})?;");
+                let _ = write!(
+                    plan.assign,
+                    "{read}::update_from_arg_matches_mut(&mut ({place}), {MATCHES})?;"
+                );
             }
         } else {
             let id = quote_str(name.trim_start_matches("r#"));
@@ -399,9 +429,17 @@ fn fields(
             plan.members.push_str(&id);
             plan.member_count += 1;
             let _ = write!(plan.normal, "__clap_cmd = __clap_cmd.arg({});", arg.builder);
-            let _ = write!(plan.update, "__clap_cmd = __clap_cmd.arg({}.required(false));", arg.builder);
+            let _ = write!(
+                plan.update,
+                "__clap_cmd = __clap_cmd.arg({}.required(false));",
+                arg.builder
+            );
             let _ = write!(plan.construct, "{},", arg.value);
-            let _ = write!(plan.assign, "if {MATCHES}.contains_id({id}) {{ {place} = {}; }}", arg.value);
+            let _ = write!(
+                plan.assign,
+                "if {MATCHES}.contains_id({id}) {{ {place} = {}; }}",
+                arg.value
+            );
         }
     }
     Ok(plan)
@@ -429,12 +467,18 @@ fn command_impl(
     };
     if parser {
         let name = &adt.name;
-        let command_name = command.name.as_deref().unwrap_or("::core::option_env!(\"CARGO_PKG_NAME\").unwrap_or(\"\")");
+        let command_name = command
+            .name
+            .as_deref()
+            .unwrap_or("::core::option_env!(\"CARGO_PKG_NAME\").unwrap_or(\"\")");
         let (trait_name, augment, normal, update) = match adt.kind {
             AdtKind::Struct => ("Args", "augment_args", "", ""),
-            AdtKind::Enum => ("Subcommand", "augment_subcommands",
+            AdtKind::Enum => (
+                "Subcommand",
+                "augment_subcommands",
                 ".subcommand_required(true).arg_required_else_help(true)",
-                ".subcommand_required(false).arg_required_else_help(false)"),
+                ".subcommand_required(false).arg_required_else_help(false)",
+            ),
         };
         let _ = write!(out,
             "#[automatically_derived] impl ::clap::Parser for {name} {{}}
@@ -486,7 +530,11 @@ fn args_impl(
     let id = quote_str(name.trim_start_matches("r#"));
     let group = group(&id, &plan);
     let configure = command.configure();
-    let value = if variant.shape == FieldsShape::Named { format!("Self {{ {} }}", plan.construct) } else { "Self".to_owned() };
+    let value = if variant.shape == FieldsShape::Named {
+        format!("Self {{ {} }}", plan.construct)
+    } else {
+        "Self".to_owned()
+    };
     let matches = matches_impl(name, &format!("::core::result::Result::Ok({value})"), &plan.assign);
     Ok(format!(
         "{matches}
@@ -534,9 +582,9 @@ fn subcommand_impl(
         }
         let configure = command.configure();
         let (build, rebuild, value, pattern, updater) = match variant.shape {
-            FieldsShape::Unit if !command.subcommand => (
-                String::new(), String::new(), String::new(), String::new(), String::new()
-            ),
+            FieldsShape::Unit if !command.subcommand => {
+                (String::new(), String::new(), String::new(), String::new(), String::new())
+            }
             FieldsShape::Named if !command.subcommand => {
                 let plan = fields(stream, &variant.fields, true, legacy_errors)?;
                 let group = group(&quote_str(variant_name.trim_start_matches("r#")), &plan);
@@ -555,16 +603,26 @@ fn subcommand_impl(
                 }
                 let ty = &field.ty;
                 let (trait_name, augment, normal) = if command.subcommand {
-                    ("Subcommand", "augment_subcommands", ".subcommand_required(true).arg_required_else_help(true)")
+                    (
+                        "Subcommand",
+                        "augment_subcommands",
+                        ".subcommand_required(true).arg_required_else_help(true)",
+                    )
                 } else {
                     ("Args", "augment_args", "")
                 };
                 (
-                    format!("__clap_cmd = <{ty} as ::clap::{trait_name}>::{augment}(__clap_cmd{normal});"),
-                    format!("__clap_cmd = <{ty} as ::clap::{trait_name}>::{augment}_for_update(__clap_cmd);"),
+                    format!(
+                        "__clap_cmd = <{ty} as ::clap::{trait_name}>::{augment}(__clap_cmd{normal});"
+                    ),
+                    format!(
+                        "__clap_cmd = <{ty} as ::clap::{trait_name}>::{augment}_for_update(__clap_cmd);"
+                    ),
                     format!("(<{ty} as ::clap::FromArgMatches>::from_arg_matches_mut({MATCHES})?)"),
                     "(__clap_value)".into(),
-                    format!("<{ty} as ::clap::FromArgMatches>::update_from_arg_matches_mut(__clap_value, {MATCHES})?;"),
+                    format!(
+                        "<{ty} as ::clap::FromArgMatches>::update_from_arg_matches_mut(__clap_value, {MATCHES})?;"
+                    ),
                 )
             }
             FieldsShape::Unit | FieldsShape::Named => return Err(Declined::Shape),
@@ -574,19 +632,23 @@ fn subcommand_impl(
         } else {
             ""
         };
-        for (out, build, reset) in [
-            (&mut normal, build.as_str(), ""),
-            (&mut update, rebuild.as_str(), reset_required),
-        ] {
+        for (out, build, reset) in
+            [(&mut normal, build.as_str(), ""), (&mut update, rebuild.as_str(), reset_required)]
+        {
             let child = if build.is_empty() && configure.is_empty() {
                 format!("::clap::Command::new({child_name})")
             } else {
-                format!("{{ let mut __clap_cmd = ::clap::Command::new({child_name});
-                    {build} {configure} {reset} __clap_cmd }}")
+                format!(
+                    "{{ let mut __clap_cmd = ::clap::Command::new({child_name});
+                    {build} {configure} {reset} __clap_cmd }}"
+                )
             };
             let _ = write!(out, "__clap_cmd = __clap_cmd.subcommand({child});");
         }
-        let _ = write!(construct, "{child_name} => ::core::result::Result::Ok(Self::{variant_name}{value}),");
+        let _ = write!(
+            construct,
+            "{child_name} => ::core::result::Result::Ok(Self::{variant_name}{value}),"
+        );
         let _ = write!(assign,
             "Self::{variant_name}{pattern} if __clap_name == {child_name} => {{
                 let (_, mut __clap_sub) = {MATCHES}.remove_subcommand().ok_or_else(|| ::clap::Error::raw(::clap::error::ErrorKind::MissingSubcommand, \"{missing}\"))?;
@@ -667,7 +729,10 @@ fn value_enum(adt: &ParsedAdt) -> Result<String, Declined> {
             None => quote_str(&derived_name(variant_name)?.replace('_', "-")),
         };
         let _ = write!(variants, "Self::{variant_name},");
-        let _ = write!(arms, "Self::{variant_name} => ::core::option::Option::Some(::clap::builder::PossibleValue::new({name}){methods}),");
+        let _ = write!(
+            arms,
+            "Self::{variant_name} => ::core::option::Option::Some(::clap::builder::PossibleValue::new({name}){methods}),"
+        );
     }
     let name = &adt.name;
     Ok(format!(

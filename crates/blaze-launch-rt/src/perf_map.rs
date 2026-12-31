@@ -47,12 +47,7 @@ pub fn is_enabled() -> bool {
     }
     let detected = crate::jit_telemetry::jit_env_enabled("BLAZE_JIT_PERF_MAP");
     let next = if detected { STATE_ENABLED } else { STATE_DISABLED };
-    _ = ENABLED_STATE.compare_exchange(
-        STATE_UNINIT,
-        next,
-        Ordering::Release,
-        Ordering::Relaxed,
-    );
+    _ = ENABLED_STATE.compare_exchange(STATE_UNINIT, next, Ordering::Release, Ordering::Relaxed);
     ENABLED_STATE.load(Ordering::Acquire) == STATE_ENABLED
 }
 
@@ -78,23 +73,12 @@ pub struct PerfMapEntry {
 
 impl PerfMapEntry {
     /// Empty sentinel entry for static/array initialization.
-    pub const EMPTY: Self = Self {
-        pc_start: 0,
-        size: 0,
-        tier: 0,
-        frame_bytes: 0,
-        symbol: InlineText::EMPTY,
-    };
+    pub const EMPTY: Self =
+        Self { pc_start: 0, size: 0, tier: 0, frame_bytes: 0, symbol: InlineText::EMPTY };
 
     /// Creates a new perf-map entry from a symbol string slice.
     pub fn new(pc_start: u64, size: u64, tier: u8, frame_bytes: u32, symbol: &str) -> Self {
-        Self {
-            pc_start,
-            size,
-            tier,
-            frame_bytes,
-            symbol: InlineText::from_str(symbol),
-        }
+        Self { pc_start, size, tier, frame_bytes, symbol: InlineText::from_str(symbol) }
     }
 
     /// Exclusive end address (`pc_start.checked_add(size)`).
@@ -131,7 +115,9 @@ pub enum PerfMapError {
 impl fmt::Display for PerfMapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            PerfMapError::EmptyOrOverflowRange => f.write_str("perf-map entry has zero or overflowing range"),
+            PerfMapError::EmptyOrOverflowRange => {
+                f.write_str("perf-map entry has zero or overflowing range")
+            }
             PerfMapError::BufferTooSmall { needed, have } => {
                 write!(f, "perf-map buffer too small: need {needed} bytes, have {have}")
             }
@@ -169,10 +155,7 @@ pub fn format_perf_map_path(pid: u32, out: &mut [u8]) -> Result<usize, PerfMapEr
     let suffix = b".map";
     let needed = prefix.len() + n + suffix.len();
     if out.len() < needed {
-        return Err(PerfMapError::BufferTooSmall {
-            needed,
-            have: out.len(),
-        });
+        return Err(PerfMapError::BufferTooSmall { needed, have: out.len() });
     }
     let path = prefix.iter().chain(digits.iter().take(n).rev()).chain(suffix);
     for (dest, byte) in out.iter_mut().zip(path) {
@@ -200,25 +183,21 @@ pub fn format_perf_map_line(entry: &PerfMapEntry, out: &mut [u8]) -> Result<usiz
     let size_len = (64 - entry.size.leading_zeros()).div_ceil(4);
     let start_len = start_len as usize;
     let size_len = size_len as usize;
-    let sym_bytes = if entry.symbol.is_empty() {
-        b"<unnamed>".as_slice()
-    } else {
-        entry.symbol.as_bytes()
-    };
+    let sym_bytes =
+        if entry.symbol.is_empty() { b"<unnamed>".as_slice() } else { entry.symbol.as_bytes() };
 
     let needed = start_len + 1 + size_len + 1 + sym_bytes.len() + 1;
     if out.len() < needed {
-        return Err(PerfMapError::BufferTooSmall {
-            needed,
-            have: out.len(),
-        });
+        return Err(PerfMapError::BufferTooSmall { needed, have: out.len() });
     }
 
     let symbol = sym_bytes.iter().map(|&b| match b {
         b'\n' | b'\r' | 0 => b'_',
         other => other,
     });
-    let line = start.into_iter().skip(16 - start_len)
+    let line = start
+        .into_iter()
+        .skip(16 - start_len)
         .chain([b' '])
         .chain(size.into_iter().skip(16 - size_len))
         .chain([b' '])
@@ -264,10 +243,7 @@ pub struct PerfMapIndex<const N: usize> {
 impl<const N: usize> PerfMapIndex<N> {
     /// Creates an empty perf-map index.
     pub const fn new() -> Self {
-        Self {
-            entries: [PerfMapEntry::EMPTY; N],
-            len: 0,
-        }
+        Self { entries: [PerfMapEntry::EMPTY; N], len: 0 }
     }
 
     /// Number of indexed entries.
@@ -301,15 +277,11 @@ impl<const N: usize> PerfMapIndex<N> {
         if let Some(prev) = active.split_at(pos).0.last() {
             let prev_end = prev.pc_end().unwrap_or(u64::MAX);
             if prev_end > entry.pc_start {
-                return Err(PerfMapError::Overlap {
-                    pc_start: entry.pc_start,
-                });
+                return Err(PerfMapError::Overlap { pc_start: entry.pc_start });
             }
         }
         if active.get(pos).is_some_and(|next| end > next.pc_start) {
-            return Err(PerfMapError::Overlap {
-                pc_start: entry.pc_start,
-            });
+            return Err(PerfMapError::Overlap { pc_start: entry.pc_start });
         }
         let mut carry = entry;
         for slot in self.entries.iter_mut().take(self.len + 1).skip(pos) {
@@ -351,7 +323,8 @@ pub fn write_perf_map_entries(pid: u32, entries: &[PerfMapEntry]) -> Result<usiz
     path_nul[..path_len].copy_from_slice(&path_raw[..path_len]);
     let path = core::ffi::CStr::from_bytes_with_nul(&path_nul[..=path_len])
         .map_err(|_| PerfMapError::Syscall { errno: Errno::INVAL.raw_os_error() })?;
-    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let flags =
+        OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC;
     let file = fs::open(path, flags, Mode::from_raw_mode(0o644))
         .map_err(|e| PerfMapError::Syscall { errno: e.raw_os_error() })?;
 
@@ -363,9 +336,7 @@ pub fn write_perf_map_entries(pid: u32, entries: &[PerfMapEntry]) -> Result<usiz
         while !remaining.is_empty() {
             match io::write(&file, remaining) {
                 Ok(0) => {
-                    return Err(PerfMapError::Syscall {
-                        errno: Errno::IO.raw_os_error(),
-                    });
+                    return Err(PerfMapError::Syscall { errno: Errno::IO.raw_os_error() });
                 }
                 Ok(n) => {
                     let invalid = PerfMapError::Syscall { errno: Errno::IO.raw_os_error() };
@@ -374,9 +345,7 @@ pub fn write_perf_map_entries(pid: u32, entries: &[PerfMapEntry]) -> Result<usiz
                 }
                 Err(Errno::INTR) => continue,
                 Err(e) => {
-                    return Err(PerfMapError::Syscall {
-                        errno: e.raw_os_error(),
-                    });
+                    return Err(PerfMapError::Syscall { errno: e.raw_os_error() });
                 }
             }
         }
@@ -477,9 +446,7 @@ pub fn build_gdb_jit_elf_object(
     arch: Arch,
 ) -> Result<std::vec::Vec<u8>, JitError> {
     if entries.len() > MAX_GDB_JIT_BATCH {
-        return Err(JitError::TooLarge {
-            what: "GDB/LLDB JIT batch entries",
-        });
+        return Err(JitError::TooLarge { what: "GDB/LLDB JIT batch entries" });
     }
     let dummy_code = Code {
         at: 0,
@@ -492,14 +459,10 @@ pub fn build_gdb_jit_elf_object(
     let mut codes = [dummy_code; MAX_GDB_JIT_BATCH];
     let codes = codes.split_at_mut(entries.len()).0;
     for (code, entry) in codes.iter_mut().zip(entries) {
-        let len = u32::try_from(entry.size).map_err(|_| JitError::TooLarge {
-            what: "function code length",
-        })?;
-        let name = if entry.symbol.is_empty() {
-            b"<unnamed>".as_slice()
-        } else {
-            entry.symbol.as_bytes()
-        };
+        let len = u32::try_from(entry.size)
+            .map_err(|_| JitError::TooLarge { what: "function code length" })?;
+        let name =
+            if entry.symbol.is_empty() { b"<unnamed>".as_slice() } else { entry.symbol.as_bytes() };
         *code = Code {
             at: entry.pc_start,
             len,
@@ -540,42 +503,18 @@ mod tests {
         let path_len = format_perf_map_path(42_901, &mut path_buf).expect("path fits");
         assert_eq!(&path_buf[..path_len], b"/tmp/perf-42901.map");
 
-        let e1 = PerfMapEntry::new(
-            0x70_02aa_7800,
-            0x180,
-            1,
-            4096,
-            "blaze_scripts::ratchets",
-        );
-        let e2 = PerfMapEntry::new(
-            0x70_02aa_9000,
-            0x4c0,
-            2,
-            256,
-            "blaze_lir::simplify::run",
-        );
-        let dirty = PerfMapEntry::new(
-            0x70_02aa_a000,
-            0x40,
-            1,
-            64,
-            "bad\nsym\rname",
-        );
+        let e1 = PerfMapEntry::new(0x70_02aa_7800, 0x180, 1, 4096, "blaze_scripts::ratchets");
+        let e2 = PerfMapEntry::new(0x70_02aa_9000, 0x4c0, 2, 256, "blaze_lir::simplify::run");
+        let dirty = PerfMapEntry::new(0x70_02aa_a000, 0x40, 1, 64, "bad\nsym\rname");
 
         let mut line_buf = [0u8; PERF_MAP_LINE_MAX];
         let len1 = format_perf_map_line(&e1, &mut line_buf).expect("format e1");
-        assert_eq!(
-            &line_buf[..len1],
-            b"7002aa7800 180 blaze_scripts::ratchets\n"
-        );
+        assert_eq!(&line_buf[..len1], b"7002aa7800 180 blaze_scripts::ratchets\n");
         let parsed1 = parse_perf_map_line(&line_buf[..len1]).expect("parse e1");
         assert_eq!(parsed1, (0x70_02aa_7800, 0x180, "blaze_scripts::ratchets"));
 
         let len_dirty = format_perf_map_line(&dirty, &mut line_buf).expect("format dirty");
-        assert_eq!(
-            &line_buf[..len_dirty],
-            b"7002aaa000 40 bad_sym_name\n"
-        );
+        assert_eq!(&line_buf[..len_dirty], b"7002aaa000 40 bad_sym_name\n");
         assert!(parse_perf_map_line(b"+10 40 sym\n").is_none());
         assert!(parse_perf_map_line(b"10 +40 sym\n").is_none());
         assert!(parse_perf_map_line(b"10 40 a\nb\n").is_none());
@@ -587,9 +526,7 @@ mod tests {
         // Overlapping insert must be refused explicitly.
         assert_eq!(
             index.insert(PerfMapEntry::new(0x70_02aa_7880, 0x40, 1, 0, "overlap")),
-            Err(PerfMapError::Overlap {
-                pc_start: 0x70_02aa_7880
-            })
+            Err(PerfMapError::Overlap { pc_start: 0x70_02aa_7880 })
         );
 
         for entry in [e1, e2] {
@@ -620,9 +557,8 @@ mod tests {
             PerfMapEntry::new(0x70_0200_0000, 0x100, 1, 1024, "blaze::alpha"),
             PerfMapEntry::new(0x70_0200_0200, 0x200, 2, 512, "blaze::beta"),
         ];
-        let elf = {
-            build_gdb_jit_elf_object(&entries, Arch::Arm64).expect("build ELF64 symbol object")
-        };
+        let elf =
+            { build_gdb_jit_elf_object(&entries, Arch::Arm64).expect("build ELF64 symbol object") };
         let elf = elf.as_slice();
         assert!(elf.len() > 64, "ELF64 object too short");
         assert_eq!(&elf[..4], b"\x7fELF", "missing ELF magic");

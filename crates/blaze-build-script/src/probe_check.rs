@@ -32,7 +32,6 @@
 //! [`Exit`] writes no output file. A line whose output the script would read (`-o -` with its
 //! stdout piped) is [`Why::OutputRead`].
 
-
 use blaze_ids::{ContentId, Hasher};
 use blaze_pins::{COMMIT_HASH, RUSTC_V};
 
@@ -48,7 +47,10 @@ pub const MOST_NAMES: usize = 64;
 /// The `-C` keys blaze models, kept in the key in order and handed to the checker, each with
 /// what it changes in a check.
 pub const CODEGEN_KEPT: &[(&str, &str)] = &[
-    ("opt-level", "`debug_assertions` and `overflow_checks` when not given (rustc turns them on at opt-level 0 only)"),
+    (
+        "opt-level",
+        "`debug_assertions` and `overflow_checks` when not given (rustc turns them on at opt-level 0 only)",
+    ),
     ("debug-assertions", "`cfg(debug_assertions)`"),
     ("overflow-checks", "`cfg(overflow_checks)` and the constant evaluation of arithmetic"),
     ("panic", "`cfg(panic = \"..\")`"),
@@ -81,9 +83,15 @@ pub const CODEGEN_DROPPED: &[(&str, &str)] = &[
 
 /// The other arguments a probe's line may hold that are not in the key, each with why.
 pub const DROPPED: &[(&str, &str)] = &[
-    ("-o", "where the output goes; a line whose output the script reads is refused (`Why::OutputRead`)"),
+    (
+        "-o",
+        "where the output goes; a line whose output the script reads is refused (`Why::OutputRead`)",
+    ),
     ("--out-dir", "where the outputs go; no output file is written"),
-    ("--crate-name", "keyed only as what it can change: valid or not, or whole when the snippet names `crate_name`"),
+    (
+        "--crate-name",
+        "keyed only as what it can change: valid or not, or whole when the snippet names `crate_name`",
+    ),
     ("--error-format", "how errors are printed"),
     ("--json", "how errors are printed"),
     ("--color", "how errors are printed"),
@@ -91,7 +99,10 @@ pub const DROPPED: &[(&str, &str)] = &[
     ("--remap-path-prefix", "paths in what is printed"),
     ("--verbose", "more words, never another answer"),
     ("-g", "debug info"),
-    ("-L", "a search path: a probe's crates are the toolchain's; one found only by a path is `Cause::ExternCrate`"),
+    (
+        "-L",
+        "a search path: a probe's crates are the toolchain's; one found only by a path is `Cause::ExternCrate`",
+    ),
     ("-l", "a native library to link: a probe that links is refused (`Why::Links`)"),
 ];
 
@@ -191,12 +202,14 @@ impl<'s> PrintKind<'s> {
 fn at_of(args: &[&str], value: &str) -> usize {
     let p = value.as_ptr();
     let whole = args.iter().position(|arg| arg.as_ptr() == p && arg.len() == value.len());
-    whole.or_else(|| {
-        args.iter().position(|arg| {
-            let range = arg.as_bytes().as_ptr_range();
-            range.start <= p && p <= range.end
+    whole
+        .or_else(|| {
+            args.iter().position(|arg| {
+                let range = arg.as_bytes().as_ptr_range();
+                range.start <= p && p <= range.end
+            })
         })
-    }).unwrap_or(args.len())
+        .unwrap_or(args.len())
 }
 
 /// Reads a spawn of `rustc` as a [`Line`]: probe_ask's reader, then every flag held to what
@@ -204,7 +217,9 @@ fn at_of(args: &[&str], value: &str) -> usize {
 pub fn read_line<'s>(args: &[&'s str]) -> Result<Line<'s>, Refused> {
     let ask = classify(args).map_err(|refused| {
         let at = refused.at;
-        let why = if refused.why == probe_ask::Why::Repeated && args.get(at).is_some_and(|arg| *arg == "--print" || arg.starts_with("--print=")) {
+        let why = if refused.why == probe_ask::Why::Repeated
+            && args.get(at).is_some_and(|arg| *arg == "--print" || arg.starts_with("--print="))
+        {
             Why::PrintTwice
         } else {
             Why::Line(refused.why)
@@ -222,7 +237,8 @@ pub fn read_line<'s>(args: &[&'s str]) -> Result<Line<'s>, Refused> {
             Ok(Line::Print { what, target })
         }
         Ask::Compile(mut compile) => {
-            let invalid_flag = || Refused { at: args.len(), why: Why::Line(probe_ask::Why::UnknownFlag) };
+            let invalid_flag =
+                || Refused { at: args.len(), why: Why::Line(probe_ask::Why::UnknownFlag) };
             let mut kept = 0;
             for read in 0..compile.flags.len() {
                 let &flag = compile.flags.get(read).ok_or_else(invalid_flag)?;
@@ -263,7 +279,8 @@ fn keep_flag(args: &[&str], (letter, value): (u8, &str)) -> Result<bool, Refused
 
 /// A `--print` line may hold only `--print` (once), `--target` and how errors are printed.
 fn print_words(args: &[&str]) -> Result<(), Refused> {
-    const TAKES: &[&str] = &["--print", "--target", "--color", "--error-format", "--diagnostic-width"];
+    const TAKES: &[&str] =
+        &["--print", "--target", "--color", "--error-format", "--diagnostic-width"];
     let mut at = 0;
     while let Some(&arg) = args.get(at) {
         let (name, joined) = match arg.split_once('=') {
@@ -414,11 +431,22 @@ pub fn needed_env_names<'s>(source: &'s [u8]) -> Option<Vec<&'s str>> {
 
 /// The line made a [`Probe`] with what its child sees and the snippet's bytes (`source`: empty
 /// for a version or a print, which read none).
-pub fn probe<'s>(line: Line<'s>, args: &[&'s str], source: &'s [u8], child: &Child<'s>) -> Result<Probe<'s>, Refused> {
+pub fn probe<'s>(
+    line: Line<'s>,
+    args: &[&'s str],
+    source: &'s [u8],
+    child: &Child<'s>,
+) -> Result<Probe<'s>, Refused> {
     let bootstrap = child.var("RUSTC_BOOTSTRAP");
     let line = match line {
         Line::Version { verbose } => return Ok(Probe::Version { verbose, host: child.host }),
-        Line::Print { what, target } => return Ok(Probe::Asks(Question::Print(PrintProbe { what, target: target.unwrap_or(child.host), bootstrap }))),
+        Line::Print { what, target } => {
+            return Ok(Probe::Asks(Question::Print(PrintProbe {
+                what,
+                target: target.unwrap_or(child.host),
+                bootstrap,
+            })));
+        }
         Line::Compile(line) => line,
     };
     let edition = match line.edition {
@@ -426,16 +454,29 @@ pub fn probe<'s>(line: Line<'s>, args: &[&'s str], source: &'s [u8], child: &Chi
         Some("2018") => Edition::E2018,
         Some("2021") => Edition::E2021,
         Some("2024") => Edition::E2024,
-        Some(future @ "future") => return Err(Refused { at: at_of(args, future), why: Why::FutureEdition }),
-        Some(_) => return Ok(Probe::Rejected { stderr: probe_ask::Rejection::Edition.stderr(&line, b"") }),
+        Some(future @ "future") => {
+            return Err(Refused { at: at_of(args, future), why: Why::FutureEdition });
+        }
+        Some(_) => {
+            return Ok(Probe::Rejected {
+                stderr: probe_ask::Rejection::Edition.stderr(&line, b""),
+            });
+        }
     };
     if child.stdout_read {
         if let Some(out @ "-") = line.out {
             return Err(Refused { at: at_of(args, out), why: Why::OutputRead });
         }
         // `--emit=kind=-` or `--emit kind=-`: the word holding the kinds.
-        let kinds = |at: usize, arg: &str| arg.starts_with("--emit=") || at.checked_sub(1).and_then(|i| args.get(i)) == Some(&"--emit");
-        if let Some(at) = args.iter().enumerate().position(|(at, arg)| kinds(at, arg) && arg.split(',').any(|kind| kind.ends_with("=-"))) {
+        let kinds = |at: usize, arg: &str| {
+            arg.starts_with("--emit=")
+                || at.checked_sub(1).and_then(|i| args.get(i)) == Some(&"--emit")
+        };
+        if let Some(at) = args
+            .iter()
+            .enumerate()
+            .position(|(at, arg)| kinds(at, arg) && arg.split(',').any(|kind| kind.ends_with("=-")))
+        {
             return Err(Refused { at, why: Why::OutputRead });
         }
     }
@@ -449,7 +490,13 @@ pub fn probe<'s>(line: Line<'s>, args: &[&'s str], source: &'s [u8], child: &Chi
         (None, Snippet::Stdin) => ("rust_out", false),
     };
     // A name from a file has `-` read as `_` (and may not start with `-`); a given one is as given.
-    let valid = if explicit { valid_name(name) } else { !name.is_empty() && !name.starts_with('-') && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') };
+    let valid = if explicit {
+        valid_name(name)
+    } else {
+        !name.is_empty()
+            && !name.starts_with('-')
+            && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    };
     if !valid {
         let stderr = {
             let mut text = String::new();
@@ -460,13 +507,25 @@ pub fn probe<'s>(line: Line<'s>, args: &[&'s str], source: &'s [u8], child: &Chi
         };
         return Ok(Probe::Rejected { stderr });
     }
-    let crate_name = if source.windows(b"crate_name".len()).any(|w| w == b"crate_name") { CrateName::Keyed(name) } else { CrateName::Plain(name) };
+    let crate_name = if source.windows(b"crate_name".len()).any(|w| w == b"crate_name") {
+        CrateName::Keyed(name)
+    } else {
+        CrateName::Plain(name)
+    };
     let Some(names) = ({ needed_env_names(source) }) else {
         return Err(Refused { at: line.input_at, why: Why::Names });
     };
     let env = { Vec::from_iter(names.iter().map(|&name| (name, child.var(name)))) };
     let target = line.target_or(child.host);
-    Ok(Probe::Asks(Question::Compile(CompileProbe { line, source, target, edition, crate_name, bootstrap, env })))
+    Ok(Probe::Asks(Question::Compile(CompileProbe {
+        line,
+        source,
+        target,
+        edition,
+        crate_name,
+        bootstrap,
+        env,
+    })))
 }
 
 /// The identity of a checker: what every answer it gives is a function of besides the
@@ -524,7 +583,10 @@ impl Question<'_> {
                 }
             }
             Question::Print(p) => {
-                h.part(b"print").part(p.what.text().as_bytes()).part(p.target.as_bytes()).opt_part(p.bootstrap);
+                h.part(b"print")
+                    .part(p.what.text().as_bytes())
+                    .part(p.target.as_bytes())
+                    .opt_part(p.bootstrap);
             }
         }
         ProbeKey(h.finish())
@@ -588,16 +650,36 @@ pub enum Cause {
 impl core::fmt::Display for Cause {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Cause::Incomplete { item, why } => write!(f, "blaze's check of the snippet did not reach the end of `{item}`: {why}"),
-            Cause::Sysroot { krate } => write!(f, "the pinned toolchain's `{krate}` for this target has no records here"),
-            Cause::ExternCrate { name } => write!(f, "the snippet uses the crate `{name}`, which is not the pinned toolchain's"),
-            Cause::Feature { name } => write!(f, "`#![feature({name})]`: blaze's list of the language features it implements does not hold `{name}`"),
+            Cause::Incomplete { item, why } => {
+                write!(f, "blaze's check of the snippet did not reach the end of `{item}`: {why}")
+            }
+            Cause::Sysroot { krate } => {
+                write!(f, "the pinned toolchain's `{krate}` for this target has no records here")
+            }
+            Cause::ExternCrate { name } => write!(
+                f,
+                "the snippet uses the crate `{name}`, which is not the pinned toolchain's"
+            ),
+            Cause::Feature { name } => write!(
+                f,
+                "`#![feature({name})]`: blaze's list of the language features it implements does not hold `{name}`"
+            ),
             Cause::Target => f.write_str("the target is none blaze defines"),
-            Cause::PostMono { item } => write!(f, "the compile generates code, and the check could not rule out a post-monomorphization error in `{item}`"),
-            Cause::FileRead { path } => write!(f, "the snippet reads the file `{path}`, which a probe's check is not given"),
+            Cause::PostMono { item } => write!(
+                f,
+                "the compile generates code, and the check could not rule out a post-monomorphization error in `{item}`"
+            ),
+            Cause::FileRead { path } => {
+                write!(f, "the snippet reads the file `{path}`, which a probe's check is not given")
+            }
             Cause::Print => f.write_str("a `--print` blaze does not answer"),
-            Cause::Mismatched => f.write_str("blaze's probe checker answered with another kind of answer than asked"),
-            Cause::EnvOutsideKey { name } => write!(f, "the check read the variable `{name}`, which the probe's key does not hold"),
+            Cause::Mismatched => {
+                f.write_str("blaze's probe checker answered with another kind of answer than asked")
+            }
+            Cause::EnvOutsideKey { name } => write!(
+                f,
+                "the check read the variable `{name}`, which the probe's key does not hold"
+            ),
         }
     }
 }
@@ -726,10 +808,26 @@ pub enum Stop<E> {
 impl<E: core::fmt::Display> core::fmt::Display for Stop<E> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Stop::Unknown { key, cause } => write!(f, "blaze cannot answer this probe (key {:02x?}): {cause}", key.display_prefix()?),
-            Stop::Read { key, why } => write!(f, "the record of probe {:02x?} could not be read: {why}", key.display_prefix()?),
-            Stop::Write { key, why } => write!(f, "the record of probe {:02x?} could not be written: {why}", key.display_prefix()?),
-            Stop::Malformed { key, at } => write!(f, "the record of probe {:02x?} is malformed at byte {at}", key.display_prefix()?),
+            Stop::Unknown { key, cause } => write!(
+                f,
+                "blaze cannot answer this probe (key {:02x?}): {cause}",
+                key.display_prefix()?
+            ),
+            Stop::Read { key, why } => write!(
+                f,
+                "the record of probe {:02x?} could not be read: {why}",
+                key.display_prefix()?
+            ),
+            Stop::Write { key, why } => write!(
+                f,
+                "the record of probe {:02x?} could not be written: {why}",
+                key.display_prefix()?
+            ),
+            Stop::Malformed { key, at } => write!(
+                f,
+                "the record of probe {:02x?} is malformed at byte {at}",
+                key.display_prefix()?
+            ),
         }
     }
 }
@@ -737,7 +835,11 @@ impl<E: core::fmt::Display> core::fmt::Display for Stop<E> {
 /// The one place a probe is answered (module docs): a version from the pin, a line rustc
 /// refuses from its text, else the question's record, else the checker, whose known answer is
 /// stored once and whose [`ProbeAnswer::Unknown`] stops the script, stored never.
-pub fn answer<C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Probe<'_>, checker: &C, records: &mut R) -> Result<Exit, Stop<R::Error>> {
+pub fn answer<C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(
+    probe: &Probe<'_>,
+    checker: &C,
+    records: &mut R,
+) -> Result<Exit, Stop<R::Error>> {
     let question = match probe {
         Probe::Version { verbose, host } => {
             let text = crate::probe::version(*verbose, host);
@@ -753,16 +855,26 @@ pub fn answer<C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Probe<
             (Question::Compile(_), Stored::Accepted | Stored::Rejected { .. })
             | (Question::Print(_), Stored::Printed { .. }) => Ok(stored.exit()),
             (Question::Compile(_), Stored::Printed { .. })
-            | (Question::Print(_), Stored::Accepted | Stored::Rejected { .. }) => Err(Stop::Malformed { key, at: 0 }),
+            | (Question::Print(_), Stored::Accepted | Stored::Rejected { .. }) => {
+                Err(Stop::Malformed { key, at: 0 })
+            }
         };
     }
     let stored_text;
     let stored = match (question, checker.check(question)) {
-        (Question::Compile(_) | Question::Print(_), ProbeAnswer::Unknown(cause)) => return Err(Stop::Unknown { key, cause }),
+        (Question::Compile(_) | Question::Print(_), ProbeAnswer::Unknown(cause)) => {
+            return Err(Stop::Unknown { key, cause });
+        }
         (Question::Compile(c), ProbeAnswer::Checked(checked)) => {
             // `RUSTC_BOOTSTRAP` is keyed on its own; every other read must be a held name.
-            if let Some(name) = checked.env_read.iter().find(|name| name.as_str() != "RUSTC_BOOTSTRAP" && !c.env.iter().any(|(held, _)| *held == name.as_str())) {
-                return Err(Stop::Unknown { key, cause: Cause::EnvOutsideKey { name: String::from(name.as_str()) } });
+            if let Some(name) = checked.env_read.iter().find(|name| {
+                name.as_str() != "RUSTC_BOOTSTRAP"
+                    && !c.env.iter().any(|(held, _)| *held == name.as_str())
+            }) {
+                return Err(Stop::Unknown {
+                    key,
+                    cause: Cause::EnvOutsideKey { name: String::from(name.as_str()) },
+                });
             }
             match (checked.errors, checked.first) {
                 (0, _) => Stored::Accepted,
@@ -770,14 +882,19 @@ pub fn answer<C: ProbeChecker + ?Sized, R: ProbeRecords + ?Sized>(probe: &Probe<
                     stored_text = first;
                     Stored::Rejected { first: stored_text.as_str() }
                 }
-                (_, None) => Stored::Rejected { first: "error: blaze's check of the probe found an error" },
+                (_, None) => {
+                    Stored::Rejected { first: "error: blaze's check of the probe found an error" }
+                }
             }
         }
         (Question::Print(_), ProbeAnswer::Printed(text)) => {
             stored_text = text;
             Stored::Printed { text: stored_text.as_str() }
         }
-        (Question::Compile(_), ProbeAnswer::Printed(_)) | (Question::Print(_), ProbeAnswer::Checked(_)) => return Err(Stop::Unknown { key, cause: Cause::Mismatched }),
+        (Question::Compile(_), ProbeAnswer::Printed(_))
+        | (Question::Print(_), ProbeAnswer::Checked(_)) => {
+            return Err(Stop::Unknown { key, cause: Cause::Mismatched });
+        }
     };
     let bytes = { encode_record(&stored) };
     records.put(&key, bytes.as_slice()).map_err(|why| Stop::Write { key, why })?;
@@ -790,7 +907,9 @@ pub mod fake {
 
     use std::vec::Vec as CapVec;
 
-    use super::{Cause, CheckerId, Checked, ProbeAnswer, ProbeChecker, ProbeKey, ProbeRecords, Question};
+    use super::{
+        Cause, Checked, CheckerId, ProbeAnswer, ProbeChecker, ProbeKey, ProbeRecords, Question,
+    };
 
     /// What a fake row answers.
     #[derive(Clone, Copy, Debug)]
@@ -831,13 +950,24 @@ pub mod fake {
                 Question::Compile(c) => (c.source, c.target),
                 Question::Print(p) => (p.what.text().as_bytes(), p.target),
             };
-            let incomplete = |why: &str| ProbeAnswer::Unknown(Cause::Incomplete { item: String::from("the snippet"), why: String::from(why) });
-            let Some(row) = self.rows.iter().find(|row| row.source == source && row.target == target) else {
+            let incomplete = |why: &str| {
+                ProbeAnswer::Unknown(Cause::Incomplete {
+                    item: String::from("the snippet"),
+                    why: String::from(why),
+                })
+            };
+            let Some(row) =
+                self.rows.iter().find(|row| row.source == source && row.target == target)
+            else {
                 return incomplete("no fake row");
             };
             let checked = |errors: u32, first: Option<&str>, read: Option<&str>| {
                 let env_read = { Vec::from_iter(read.map(|name| String::from(name))) };
-                ProbeAnswer::Checked(Checked { errors, first: first.map(|first| String::from(first)), env_read })
+                ProbeAnswer::Checked(Checked {
+                    errors,
+                    first: first.map(|first| String::from(first)),
+                    env_read,
+                })
             };
             match row.verdict {
                 FakeVerdict::Accepted => checked(0, None, None),
@@ -855,7 +985,11 @@ pub mod fake {
 
     impl core::fmt::Display for Twice {
         fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            write!(f, "another answer is already written under probe {:02x?} (rule 21)", self.0.display_prefix()?)
+            write!(
+                f,
+                "another answer is already written under probe {:02x?} (rule 21)",
+                self.0.display_prefix()?
+            )
         }
     }
 

@@ -5,8 +5,8 @@ use core::num::NonZeroU32;
 use super::{ConnToken, NetErr, TransportAns, TransportReq};
 use crate::{
     CancelAction, CompiledMachine, CompiledResultMachine, DO_STATUS_ASK, DO_STATUS_DONE, DoStatus,
-    DoStep, DoWorkflow, DriveError, DriveOpts, FnDoWorkflow, GraceBudget, RaceOutcome, RecordHandler,
-    Script, Stopped, decode_do_status, drive, drive_do, drive_do_result, must_some,
+    DoStep, DoWorkflow, DriveError, DriveOpts, FnDoWorkflow, GraceBudget, RaceOutcome,
+    RecordHandler, Script, Stopped, decode_do_status, drive, drive_do, drive_do_result, must_some,
 };
 
 /// Models the flat zero-`Pin` state frame produced by `split_do_machine_body_bounded` for a
@@ -43,10 +43,7 @@ impl DoWorkflow for CompiledExchangeFrame {
             (1, Some(TransportAns::Sent(Ok(n)))) => {
                 self.tag = 2;
                 let _ = n;
-                DoStep::ask(
-                    TransportReq::RecvWithTimeout { conn: self.conn, timeout_ms: 500 },
-                    1,
-                )
+                DoStep::ask(TransportReq::RecvWithTimeout { conn: self.conn, timeout_ms: 500 }, 1)
             }
             (1, Some(TransportAns::Sent(Err(e)))) => {
                 self.tag = 3;
@@ -116,14 +113,16 @@ fn compiled_do_workflow_drives_through_script_handler_and_cancellation() {
     // 2. Drive a fallible compiled `.do` workflow directly through `drive_do_result` + `Script`
     //    without any hand-written `Machine` impl, proving zero-`Pin` (`Send + Unpin`).
     let mut script: Script<TransportReq, TransportAns> = Script::new();
-    script.expect_answer(TransportReq::Send { conn, offset: 0, len: 12 }, TransportAns::Sent(Ok(12)));
+    script
+        .expect_answer(TransportReq::Send { conn, offset: 0, len: 12 }, TransportAns::Sent(Ok(12)));
     script.expect_answer(
         TransportReq::RecvWithTimeout { conn, timeout_ms: 500 },
         TransportAns::RecvOrTimeout(RaceOutcome::First(Ok(24))),
     );
     script.expect_answer(TransportReq::Close { conn }, TransportAns::Closed(Ok(())));
 
-    let machine = assert_send_and_unpin(CompiledResultMachine::new(CompiledExchangeFrame::new(conn, 12)));
+    let machine =
+        assert_send_and_unpin(CompiledResultMachine::new(CompiledExchangeFrame::new(conn, 12)));
     assert_eq!(machine.last_point(), None);
     let res = drive(&mut script, &mut (), machine, DriveOpts { max_steps: 8 });
     assert_eq!(res, Ok(24));
@@ -150,12 +149,14 @@ fn compiled_do_workflow_drives_through_script_handler_and_cancellation() {
     // 4. Drive a zero-boilerplate `FnDoWorkflow` via `drive_do` (and `CompiledMachine`), proving
     //    direct function-pointer / closure interoperability with `Handler` and `RecordHandler`.
     let mut fn_script: Script<TransportReq, TransportAns> = Script::new();
-    fn_script.expect_answer(TransportReq::Send { conn, offset: 0, len: 4 }, TransportAns::Sent(Ok(4)));
+    fn_script
+        .expect_answer(TransportReq::Send { conn, offset: 0, len: 4 }, TransportAns::Sent(Ok(4)));
     fn_script.expect_answer(TransportReq::Close { conn }, TransportAns::Closed(Ok(())));
 
     let wf = assert_send_and_unpin(FnDoWorkflow::new(
         (0u8, conn),
-        |state: &mut (u8, ConnToken), ans: Option<TransportAns>, _cx: &mut ()| match (state.0, ans) {
+        |state: &mut (u8, ConnToken), ans: Option<TransportAns>, _cx: &mut ()| match (state.0, ans)
+        {
             (0, None) => {
                 state.0 = 1;
                 DoStep::ask(TransportReq::Send { conn: state.1, offset: 0, len: 4 }, 0)

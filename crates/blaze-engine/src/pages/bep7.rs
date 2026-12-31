@@ -27,14 +27,13 @@ use blaze_ids::id::ContentId;
 use foldhash::fast::FixedState as DigestState;
 use hashbrown::HashMap as Map;
 
-
 use alloc::vec::Vec;
 
 use super::view::{self, PageDicts, VerifiedPage};
 use super::{
     CAUSES, CELL, CELLS, FAILED, FILE_MEMBER, FILES, ID, INDEXED, INLINE, NAME, OWED_CELLS,
-    OWED_TASKS, PAGE_MAGIC, READERS, RECORDS, ROWS, SECTIONS, SVec, put_id, put_name, put_phase,
-    PageMetadata, PagesError,
+    OWED_TASKS, PAGE_MAGIC, PageMetadata, PagesError, READERS, RECORDS, ROWS, SECTIONS, SVec,
+    put_id, put_name, put_phase,
 };
 use crate::engine::{Cause, CellId, Gen, Planned, Row, SMap};
 use crate::overlay::ModBloom;
@@ -54,8 +53,10 @@ pub const PAGE_FLAG_CELL_PREFIX16: u8 = 4;
 /// `ROWS.defines`, and LEB128 delta-1 varint encoding for `ROWS.reads` and `READERS`.
 pub const PAGE_FLAG_GLOBAL_CELLS_DELTA: u8 = 8;
 /// Combined compact `BEP9` page flags.
-pub const PAGE_FLAG_COMPACT: u8 =
-    PAGE_FLAG_TASK_TABLE | PAGE_FLAG_GEN_READS | PAGE_FLAG_CELL_PREFIX16 | PAGE_FLAG_GLOBAL_CELLS_DELTA;
+pub const PAGE_FLAG_COMPACT: u8 = PAGE_FLAG_TASK_TABLE
+    | PAGE_FLAG_GEN_READS
+    | PAGE_FLAG_CELL_PREFIX16
+    | PAGE_FLAG_GLOBAL_CELLS_DELTA;
 
 /// Row flag bit 3: row carries trailing `bloom_count: u16 | bloom_count x (read_idx: u16, bloom: u128)`.
 pub(super) const HAS_BLOOMS: u8 = 8;
@@ -211,13 +212,19 @@ fn decode_varint_slow(bytes: &mut &[u8]) -> Option<u32> {
 /// Encodes a strictly ascending slice of `u32` IDs as LEB128 delta-1 varints into `out`.
 /// Returns `(start, end)` range inside `out`.
 #[inline]
-fn encode_delta_u32(ids: impl Iterator<Item = u32>, out: &mut Vec<u8>) -> Result<(usize, usize), &'static str> {
+fn encode_delta_u32(
+    ids: impl Iterator<Item = u32>,
+    out: &mut Vec<u8>,
+) -> Result<(usize, usize), &'static str> {
     let start = out.len();
     let mut iter = ids;
     if let Some(mut prev) = iter.next() {
         put_varint(out, prev);
         for cur in iter {
-            let delta = cur.checked_sub(prev).and_then(|d| d.checked_sub(1)).ok_or("strictly increasing compact IDs")?;
+            let delta = cur
+                .checked_sub(prev)
+                .and_then(|d| d.checked_sub(1))
+                .ok_or("strictly increasing compact IDs")?;
             put_varint(out, delta);
             prev = cur;
         }
@@ -365,16 +372,17 @@ impl<'r> DictBuilder<'r> {
 }
 
 /// Byte offset where the first section entry begins in a `BEP9` page.
-pub(super) fn body_start_v7(entries: usize, names: usize, cells: usize, ids: usize) -> Option<usize> {
+pub(super) fn body_start_v7(
+    entries: usize,
+    names: usize,
+    cells: usize,
+    ids: usize,
+) -> Option<usize> {
     let starts = entries.checked_add(1)?.checked_mul(IDX)?;
     let n_bytes = names.checked_mul(NAME)?;
     let c_bytes = cells.checked_mul(DICT_CELL)?;
     let i_bytes = ids.checked_mul(ID)?;
-    HEAD_V7
-        .checked_add(starts)?
-        .checked_add(n_bytes)?
-        .checked_add(c_bytes)?
-        .checked_add(i_bytes)
+    HEAD_V7.checked_add(starts)?.checked_add(n_bytes)?.checked_add(c_bytes)?.checked_add(i_bytes)
 }
 
 #[inline]
@@ -388,9 +396,11 @@ pub(super) fn row_len_v7(
     let reads_bytes = if gen_reads {
         READ_V7_GEN.saturating_mul(reads)
     } else {
-        READ_V7_FULL
-            .saturating_mul(reads)
-            .saturating_add(if indexed { IDX.saturating_mul(reads) } else { 0 })
+        READ_V7_FULL.saturating_mul(reads).saturating_add(if indexed {
+            IDX.saturating_mul(reads)
+        } else {
+            0
+        })
     };
     let bloom_bytes = if bloom_runs > 0 {
         2usize.saturating_add(BLOOM_RUN_V7.saturating_mul(bloom_runs))
@@ -404,7 +414,11 @@ pub(super) fn row_len_v7(
 }
 
 #[inline]
-pub(super) fn row_len_v8_compact(defines: usize, reads_varint_bytes: usize, bloom_runs: usize) -> usize {
+pub(super) fn row_len_v8_compact(
+    defines: usize,
+    reads_varint_bytes: usize,
+    bloom_runs: usize,
+) -> usize {
     let bloom_bytes = if bloom_runs > 0 {
         2usize.saturating_add(BLOOM_RUN_V7.saturating_mul(bloom_runs))
     } else {
@@ -592,11 +606,7 @@ pub(super) enum EntrySource<'p> {
 
 impl<'p> EntrySource<'p> {
     pub(super) fn from_page(page: &'p VerifiedPage<'p>, bytes: &'p [u8]) -> Self {
-        Self::Existing {
-            dicts: page.dicts(),
-            page_flags: page.page_flags(),
-            bytes,
-        }
+        Self::Existing { dicts: page.dicts(), page_flags: page.page_flags(), bytes }
     }
 }
 
@@ -620,7 +630,10 @@ impl EntryError {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "pre-encode scratch buffers passed as refs to stay zero-stored-alloc")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pre-encode scratch buffers passed as refs to stay zero-stored-alloc"
+)]
 fn pre_encode_compact_row(
     name: Name,
     row: &Row,
@@ -656,7 +669,9 @@ fn pre_encode_compact_row(
     };
     let (v_start, v_end, b_start, b_count) = if !has_any_bloom {
         u32_buf.clear();
-        u32_buf.try_reserve(row.reads.len()).map_err(|why| EntryError::Allocation("row read", why.into()))?;
+        u32_buf
+            .try_reserve(row.reads.len())
+            .map_err(|why| EntryError::Allocation("row read", why.into()))?;
         let mut sorted = true;
         let mut prev = 0u32;
         for (i, &(cid, _)) in row.reads.iter().enumerate() {
@@ -674,7 +689,9 @@ fn pre_encode_compact_row(
         (vs, ve, 0usize, 0u16)
     } else {
         pair_buf.clear();
-        pair_buf.try_reserve(row.reads.len()).map_err(|why| EntryError::Allocation("row bloom", why.into()))?;
+        pair_buf
+            .try_reserve(row.reads.len())
+            .map_err(|why| EntryError::Allocation("row bloom", why.into()))?;
         let mut bc = 0usize;
         let mut sorted = true;
         let mut prev = 0u32;
@@ -731,7 +748,10 @@ fn pre_encode_compact_row(
     ))
 }
 
-#[expect(clippy::too_many_arguments, reason = "pre-encode scratch buffers passed as refs to stay zero-stored-alloc")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pre-encode scratch buffers passed as refs to stay zero-stored-alloc"
+)]
 fn pre_encode_compact_readers_names(
     names: &[Name],
     blooms: Option<&[ModBloom]>,
@@ -745,7 +765,9 @@ fn pre_encode_compact_readers_names(
     let (v_start, v_end, rflags, b_start, b_end) = match blooms {
         None => {
             u32_buf.clear();
-            u32_buf.try_reserve(count).map_err(|why| EntryError::Allocation("reader ID", why.into()))?;
+            u32_buf
+                .try_reserve(count)
+                .map_err(|why| EntryError::Allocation("reader ID", why.into()))?;
             let mut sorted = true;
             let mut prev = 0u32;
             for (i, &name) in names.iter().enumerate() {
@@ -764,7 +786,9 @@ fn pre_encode_compact_readers_names(
         }
         Some(bs) => {
             pair_buf.clear();
-            pair_buf.try_reserve(count).map_err(|why| EntryError::Allocation("reader bloom", why.into()))?;
+            pair_buf
+                .try_reserve(count)
+                .map_err(|why| EntryError::Allocation("reader bloom", why.into()))?;
             let mut non_all = 0usize;
             let mut sorted = true;
             let mut prev = 0u32;
@@ -825,7 +849,7 @@ fn pre_encode_compact_readers_ids(
     ids: &[TaskId],
     blooms: Option<&[ModBloom]>,
     varint_arena: &mut Vec<u8>,
-    bloom_arena: &mut Vec<u8>
+    bloom_arena: &mut Vec<u8>,
 ) -> Result<(usize, PreEncoded), EntryError> {
     let count = ids.len();
     let (vs, ve) = encode_delta_u32(ids.iter().map(|id| id.0), varint_arena)?;
@@ -867,7 +891,10 @@ fn pre_encode_compact_readers_ids(
 }
 
 /// Intern every dictionary reference in `src` and return `(exact_encoded_len, PreEncoded)`.
-#[expect(clippy::too_many_arguments, reason = "BEP9 Pass 1 collector takes scratch buffers by ref to avoid stored-alloc structs")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "BEP9 Pass 1 collector takes scratch buffers by ref to avoid stored-alloc structs"
+)]
 fn collect_entry_v8(
     section: usize,
     src: EntrySource<'_>,
@@ -933,7 +960,13 @@ fn collect_entry_v8(
             let bloom_runs = count_row_blooms(name, row, blooms);
             let indexed = super::row_is_indexed(row);
             (
-                row_len_v7(row.defines.len(), row.reads.len(), indexed && !gen_reads, gen_reads, bloom_runs),
+                row_len_v7(
+                    row.defines.len(),
+                    row.reads.len(),
+                    indexed && !gen_reads,
+                    gen_reads,
+                    bloom_runs,
+                ),
                 PreEncoded::None,
             )
         }
@@ -960,7 +993,9 @@ fn collect_entry_v8(
             dicts.add_name(view::name(b).ok_or("file name")?);
             let members = b.get(NAME + 4..).ok_or("file header")?;
             let count = members.len() / FILE_MEMBER;
-            if members.len() % FILE_MEMBER != 0 || sat_usize(view::word(b.get(NAME..).ok_or("file count")?)) != count {
+            if members.len() % FILE_MEMBER != 0
+                || sat_usize(view::word(b.get(NAME..).ok_or("file count")?)) != count
+            {
                 return Err(EntryError::Invalid("file member count"));
             }
             // The root hashes the flat Name order even when the compact
@@ -978,7 +1013,10 @@ fn collect_entry_v8(
                     dicts.add_id(view::id(m.get(NAME + 1 + ID + 3..).unwrap_or(&[])));
                 }
             }
-            let size = count.checked_mul(FILE_MEMBER_V7).and_then(|n| n.checked_add(IDX + 4)).ok_or("file size")?;
+            let size = count
+                .checked_mul(FILE_MEMBER_V7)
+                .and_then(|n| n.checked_add(IDX + 4))
+                .ok_or("file size")?;
             (size, PreEncoded::None)
         }
         EntrySource::CauseVal { name, cause, .. } => {
@@ -996,8 +1034,12 @@ fn collect_entry_v8(
             (RECORD_V7, PreEncoded::None)
         }
         EntrySource::ReadersNames { id, names, blooms } => {
-            if names.is_empty() { return Err(EntryError::Invalid("empty reader list")); }
-            if blooms.map_or(false, |bs| bs.len() != names.len()) { return Err(EntryError::Invalid("reader bloom count")); }
+            if names.is_empty() {
+                return Err(EntryError::Invalid("empty reader list"));
+            }
+            if blooms.map_or(false, |bs| bs.len() != names.len()) {
+                return Err(EntryError::Invalid("reader bloom count"));
+            }
             if global_delta {
                 let t = tasks.ok_or("compact task table")?;
                 return pre_encode_compact_readers_names(
@@ -1022,10 +1064,16 @@ fn collect_entry_v8(
             (readers_len_v7(names.len(), blooms.is_some()), PreEncoded::None)
         }
         EntrySource::ReadersIds { ids, blooms, .. } => {
-            if ids.is_empty() { return Err(EntryError::Invalid("empty reader list")); }
-            if blooms.map_or(false, |bs| bs.len() != ids.len()) { return Err(EntryError::Invalid("reader bloom count")); }
+            if ids.is_empty() {
+                return Err(EntryError::Invalid("empty reader list"));
+            }
+            if blooms.map_or(false, |bs| bs.len() != ids.len()) {
+                return Err(EntryError::Invalid("reader bloom count"));
+            }
             // Raw TaskIds cannot index a page-local name dictionary.
-            if !global_delta { return Err(EntryError::Invalid("compact reader IDs")); }
+            if !global_delta {
+                return Err(EntryError::Invalid("compact reader IDs"));
+            }
             return pre_encode_compact_readers_ids(ids, blooms, varint_arena, bloom_arena);
         }
         EntrySource::Existing { dicts: old, page_flags: old_flags, bytes: b } => {
@@ -1036,13 +1084,18 @@ fn collect_entry_v8(
             }
             let len = collect_existing_entry(section, old, old_flags, b, page_flags, dicts)
                 .ok_or("invalid carried entry")?;
-            if len != b.len() { return Err(EntryError::Invalid("carried entry size")); }
+            if len != b.len() {
+                return Err(EntryError::Invalid("carried entry size"));
+            }
             (len, PreEncoded::None)
         }
     })
 }
 
-#[expect(clippy::too_many_arguments, reason = "BEP9 entry writer: section, source, pre-encoded handle, dicts, and output")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "BEP9 entry writer: section, source, pre-encoded handle, dicts, and output"
+)]
 fn write_entry_v8(
     section: usize,
     src: EntrySource<'_>,
@@ -1060,7 +1113,11 @@ fn write_entry_v8(
     Ok(match src {
         EntrySource::RowRef { name, row, blooms } => {
             if global_delta {
-                let PreEncoded::RowReads { varint_start, varint_end, bloom_start, bloom_count } = pre else { return Err(EntryError::Invalid("compact entry layout")) };
+                let PreEncoded::RowReads { varint_start, varint_end, bloom_start, bloom_count } =
+                    pre
+                else {
+                    return Err(EntryError::Invalid("compact entry layout"));
+                };
                 put_idx(out, dicts.name_idx(name)?);
                 put_idx(out, dicts.id_idx(&row.key.0)?);
                 put_phase(out, row.phase);
@@ -1084,7 +1141,8 @@ fn write_entry_v8(
                 out.extend_from_slice(vslice);
                 if bloom_count > 0 {
                     out.extend_from_slice(&bloom_count.to_le_bytes());
-                    let bend = bloom_start.saturating_add(usize::from(bloom_count).saturating_mul(BLOOM_RUN_V7));
+                    let bend = bloom_start
+                        .saturating_add(usize::from(bloom_count).saturating_mul(BLOOM_RUN_V7));
                     out.extend_from_slice(bloom_arena.get(bloom_start..bend).ok_or("row blooms")?);
                 }
                 return Ok(None);
@@ -1120,7 +1178,8 @@ fn write_entry_v8(
             let members = b.get(NAME + 4..).ok_or("file header")?;
             put_u32(out, members.len() / FILE_MEMBER)?;
             if dicts.is_task_table() {
-                let mut rows = Vec::try_with_capacity(members.len() / FILE_MEMBER).map_err(|why| EntryError::Allocation("file member", why.into()))?;
+                let mut rows = Vec::try_with_capacity(members.len() / FILE_MEMBER)
+                    .map_err(|why| EntryError::Allocation("file member", why.into()))?;
                 for m in members.chunks_exact(FILE_MEMBER) {
                     rows.push((dicts.name_idx(view::name(m).ok_or("file member name")?)?, m));
                 }
@@ -1131,8 +1190,13 @@ fn write_entry_v8(
                     out.push(standing);
                     if standing == 1 {
                         put_idx(out, dicts.id_idx(&view::id(m.get(NAME + 1..).unwrap_or(&[])))?);
-                        out.extend_from_slice(m.get(NAME + 1 + ID..NAME + 1 + ID + 3).unwrap_or(&[0; 3]));
-                        put_idx(out, dicts.id_idx(&view::id(m.get(NAME + 1 + ID + 3..).unwrap_or(&[])))?);
+                        out.extend_from_slice(
+                            m.get(NAME + 1 + ID..NAME + 1 + ID + 3).unwrap_or(&[0; 3]),
+                        );
+                        put_idx(
+                            out,
+                            dicts.id_idx(&view::id(m.get(NAME + 1 + ID + 3..).unwrap_or(&[])))?,
+                        );
                     } else {
                         out.extend_from_slice(&[0u8; IDX + 3 + IDX]);
                     }
@@ -1144,8 +1208,13 @@ fn write_entry_v8(
                     out.push(standing);
                     if standing == 1 {
                         put_idx(out, dicts.id_idx(&view::id(m.get(NAME + 1..).unwrap_or(&[])))?);
-                        out.extend_from_slice(m.get(NAME + 1 + ID..NAME + 1 + ID + 3).unwrap_or(&[0; 3]));
-                        put_idx(out, dicts.id_idx(&view::id(m.get(NAME + 1 + ID + 3..).unwrap_or(&[])))?);
+                        out.extend_from_slice(
+                            m.get(NAME + 1 + ID..NAME + 1 + ID + 3).unwrap_or(&[0; 3]),
+                        );
+                        put_idx(
+                            out,
+                            dicts.id_idx(&view::id(m.get(NAME + 1 + ID + 3..).unwrap_or(&[])))?,
+                        );
                     } else {
                         out.extend_from_slice(&[0u8; IDX + 3 + IDX]);
                     }
@@ -1177,7 +1246,16 @@ fn write_entry_v8(
         }
         EntrySource::ReadersNames { id, names, blooms } => {
             if global_delta {
-                let PreEncoded::Readers { varint_start, varint_end, rflags, bloom_start, bloom_end } = pre else { return Err(EntryError::Invalid("compact entry layout")) };
+                let PreEncoded::Readers {
+                    varint_start,
+                    varint_end,
+                    rflags,
+                    bloom_start,
+                    bloom_end,
+                } = pre
+                else {
+                    return Err(EntryError::Invalid("compact entry layout"));
+                };
                 put_idx(out, dicts.cell_idx(&id)?);
                 put_u32(out, names.len())?;
                 out.push(rflags);
@@ -1185,7 +1263,9 @@ fn write_entry_v8(
                 let vslice = varint_arena.get(varint_start..varint_end).ok_or("reader varints")?;
                 put_u32(out, vslice.len())?;
                 out.extend_from_slice(vslice);
-                out.extend_from_slice(bloom_arena.get(bloom_start..bloom_end).ok_or("reader blooms")?);
+                out.extend_from_slice(
+                    bloom_arena.get(bloom_start..bloom_end).ok_or("reader blooms")?,
+                );
                 return Ok(None);
             }
             put_idx(out, dicts.cell_idx(&id)?);
@@ -1204,7 +1284,9 @@ fn write_entry_v8(
             None
         }
         EntrySource::ReadersIds { id, ids, .. } => {
-            let PreEncoded::Readers { varint_start, varint_end, rflags, bloom_start, bloom_end } = pre else {
+            let PreEncoded::Readers { varint_start, varint_end, rflags, bloom_start, bloom_end } =
+                pre
+            else {
                 return Err(EntryError::Invalid("compact entry layout"));
             };
             put_idx(out, dicts.cell_idx(&id)?);
@@ -1306,7 +1388,8 @@ fn collect_existing_entry(
                 dicts.add_id(old.get_id(view::word(b.get(15..)?))?);
                 dicts.add_id(old.get_id(view::word(b.get(19..)?))?);
                 let defs = sat_usize(view::word(b.get(ROW_FIXED_V7 - 8..).unwrap_or(&[])));
-                let def_bytes = b.get(ROW_FIXED_V7..)?.get(..defs.checked_mul(DEFINE_V8_COMPACT)?)?;
+                let def_bytes =
+                    b.get(ROW_FIXED_V7..)?.get(..defs.checked_mul(DEFINE_V8_COMPACT)?)?;
                 for chunk in def_bytes.chunks_exact(DEFINE_V8_COMPACT) {
                     dicts.add_id(old.get_id(view::word(chunk.get(CELL..)?))?);
                 }
@@ -1320,7 +1403,9 @@ fn collect_existing_entry(
             }
             FILES => {
                 let members = b.get(8..)?;
-                if members.len() % FILE_MEMBER_V7 != 0 { return None; }
+                if members.len() % FILE_MEMBER_V7 != 0 {
+                    return None;
+                }
                 for m in members.chunks_exact(FILE_MEMBER_V7) {
                     if m.get(4).copied() == Some(1) {
                         dicts.add_id(old.get_id(view::word(m.get(5..)?))?);
@@ -1355,8 +1440,10 @@ fn collect_existing_entry(
             dicts.add_id(old.get_id(view::word(b.get(15..)?))?);
             dicts.add_id(old.get_id(view::word(b.get(19..)?))?);
             let flags = b.get(ROW_FIXED_V7 - 9).copied().unwrap_or(0);
-            let defs = usize::try_from(view::word(b.get(ROW_FIXED_V7 - 8..).unwrap_or(&[]))).unwrap_or(0);
-            let reads = usize::try_from(view::word(b.get(ROW_FIXED_V7 - 4..).unwrap_or(&[]))).unwrap_or(0);
+            let defs =
+                usize::try_from(view::word(b.get(ROW_FIXED_V7 - 8..).unwrap_or(&[]))).unwrap_or(0);
+            let reads =
+                usize::try_from(view::word(b.get(ROW_FIXED_V7 - 4..).unwrap_or(&[]))).unwrap_or(0);
             let read_off = ROW_FIXED_V7.checked_add(defs.checked_mul(DEFINE_V7)?)?;
             let def_bytes = b.get(ROW_FIXED_V7..read_off)?;
             for chunk in def_bytes.chunks_exact(DEFINE_V7) {
@@ -1382,7 +1469,13 @@ fn collect_existing_entry(
             } else {
                 0
             };
-            row_len_v7(defs, reads, (flags & INDEXED) != 0 && !new_gen_reads, new_gen_reads, bloom_runs)
+            row_len_v7(
+                defs,
+                reads,
+                (flags & INDEXED) != 0 && !new_gen_reads,
+                new_gen_reads,
+                bloom_runs,
+            )
         }
         CELLS => {
             dicts.add_cell(old.cell_id(view::word(b))?);
@@ -1408,7 +1501,9 @@ fn collect_existing_entry(
         FILES => {
             dicts.add_name(old.name(view::word(b))?);
             let members = b.get(8..)?;
-            if members.len() % FILE_MEMBER_V7 != 0 { return None; }
+            if members.len() % FILE_MEMBER_V7 != 0 {
+                return None;
+            }
             for m in members.chunks_exact(FILE_MEMBER_V7) {
                 dicts.add_name(old.name(view::word(m))?);
                 if m.get(4).copied() == Some(1) {
@@ -1444,13 +1539,20 @@ fn collect_existing_entry(
             for chunk in ids_bytes.chunks_exact(IDX) {
                 dicts.add_name(old.name(view::word(chunk))?);
             }
-            if rflags & READER_FLAG_SPARSE_BLOOMS != 0 { b.len() } else { readers_len_v7(count, has_blooms) }
+            if rflags & READER_FLAG_SPARSE_BLOOMS != 0 {
+                b.len()
+            } else {
+                readers_len_v7(count, has_blooms)
+            }
         }
         _ => return None,
     })
 }
 
-#[expect(clippy::too_many_arguments, reason = "BEP9 existing-entry transcode: old/new page descriptors and output")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "BEP9 existing-entry transcode: old/new page descriptors and output"
+)]
 fn write_existing_entry(
     section: usize,
     old: PageDicts<'_>,
@@ -1479,12 +1581,17 @@ fn write_existing_entry(
                 put_idx(out, dicts.id_idx(&old.id(view::word(b.get(19..).unwrap_or(&[]))))?);
                 out.extend_from_slice(b.get(23..ROW_FIXED_V7).unwrap_or(&[]));
                 let defs = sat_usize(view::word(b.get(ROW_FIXED_V7 - 8..).unwrap_or(&[])));
-                let def_end = defs.checked_mul(DEFINE_V8_COMPACT).and_then(|n| ROW_FIXED_V7.checked_add(n))
+                let def_end = defs
+                    .checked_mul(DEFINE_V8_COMPACT)
+                    .and_then(|n| ROW_FIXED_V7.checked_add(n))
                     .ok_or("compact definition count")?;
                 let def_bytes = b.get(ROW_FIXED_V7..def_end).ok_or("compact definitions")?;
                 for chunk in def_bytes.chunks_exact(DEFINE_V8_COMPACT) {
                     out.extend_from_slice(chunk.get(..CELL).unwrap_or(&[0; CELL]));
-                    put_idx(out, dicts.id_idx(&old.id(view::word(chunk.get(CELL..).unwrap_or(&[]))))?);
+                    put_idx(
+                        out,
+                        dicts.id_idx(&old.id(view::word(chunk.get(CELL..).unwrap_or(&[]))))?,
+                    );
                 }
                 // Copy `reads_byte_len | reads_delta_varint | optional bloom_runs` verbatim!
                 out.extend_from_slice(b.get(def_end..).unwrap_or(&[]));
@@ -1510,7 +1617,10 @@ fn write_existing_entry(
                     if standing == 1 {
                         put_idx(out, dicts.id_idx(&old.id(view::word(m.get(5..).unwrap_or(&[]))))?);
                         out.extend_from_slice(m.get(9..12).unwrap_or(&[0; 3]));
-                        put_idx(out, dicts.id_idx(&old.id(view::word(m.get(12..).unwrap_or(&[]))))?);
+                        put_idx(
+                            out,
+                            dicts.id_idx(&old.id(view::word(m.get(12..).unwrap_or(&[]))))?,
+                        );
                     } else {
                         out.extend_from_slice(&[0u8; IDX + 3 + IDX]);
                     }
@@ -1531,7 +1641,8 @@ fn write_existing_entry(
                 let rec_id = old.id(view::word(b.get(4..).unwrap_or(&[])));
                 put_idx(out, raw_id);
                 put_idx(out, dicts.id_idx(&rec_id)?);
-                let name = tasks.and_then(|t| t.name_of(TaskId(raw_id)))
+                let name = tasks
+                    .and_then(|t| t.name_of(TaskId(raw_id)))
                     .ok_or("carried record in task table")?;
                 return Ok(Some((name, Key(rec_id))));
             }
@@ -1552,9 +1663,13 @@ fn write_existing_entry(
             put_idx(out, dicts.id_idx(&old.id(view::word(b.get(19..).unwrap_or(&[]))))?);
             out.extend_from_slice(b.get(23..ROW_FIXED_V7).unwrap_or(&[]));
             let flags = b.get(ROW_FIXED_V7 - 9).copied().unwrap_or(0);
-            let defs = usize::try_from(view::word(b.get(ROW_FIXED_V7 - 8..).unwrap_or(&[]))).unwrap_or(0);
-            let reads = usize::try_from(view::word(b.get(ROW_FIXED_V7 - 4..).unwrap_or(&[]))).unwrap_or(0);
-            let read_off = defs.checked_mul(DEFINE_V7).and_then(|n| ROW_FIXED_V7.checked_add(n))
+            let defs =
+                usize::try_from(view::word(b.get(ROW_FIXED_V7 - 8..).unwrap_or(&[]))).unwrap_or(0);
+            let reads =
+                usize::try_from(view::word(b.get(ROW_FIXED_V7 - 4..).unwrap_or(&[]))).unwrap_or(0);
+            let read_off = defs
+                .checked_mul(DEFINE_V7)
+                .and_then(|n| ROW_FIXED_V7.checked_add(n))
                 .ok_or("definition count")?;
             let def_bytes = b.get(ROW_FIXED_V7..read_off).ok_or("row definitions")?;
             for chunk in def_bytes.chunks_exact(DEFINE_V7) {
@@ -1562,7 +1677,9 @@ fn write_existing_entry(
                 put_idx(out, dicts.id_idx(&old.id(view::word(chunk.get(4..).unwrap_or(&[]))))?);
             }
             let read_stride = if old_gen_reads { READ_V7_GEN } else { READ_V7_FULL };
-            let mut cursor = reads.checked_mul(read_stride).and_then(|n| read_off.checked_add(n))
+            let mut cursor = reads
+                .checked_mul(read_stride)
+                .and_then(|n| read_off.checked_add(n))
                 .ok_or("read count")?;
             let read_bytes = b.get(read_off..cursor).ok_or("row reads")?;
             for chunk in read_bytes.chunks_exact(read_stride) {
@@ -1572,7 +1689,10 @@ fn write_existing_entry(
                 }
             }
             if !old_gen_reads && (flags & INDEXED) != 0 {
-                let end = reads.checked_mul(IDX).and_then(|n| cursor.checked_add(n)).ok_or("row index size")?;
+                let end = reads
+                    .checked_mul(IDX)
+                    .and_then(|n| cursor.checked_add(n))
+                    .ok_or("row index size")?;
                 if !new_gen_reads {
                     out.extend_from_slice(b.get(cursor..end).ok_or("row index")?);
                 }
@@ -1587,7 +1707,9 @@ fn write_existing_entry(
             put_idx(out, dicts.cell_idx(&cell(b)?)?);
             if new_prefix16 {
                 if old_prefix16 {
-                    out.extend_from_slice(b.get(4..4 + CELL_PREFIX_LEN + 8).unwrap_or(&[0; CELL_PREFIX_LEN + 8]));
+                    out.extend_from_slice(
+                        b.get(4..4 + CELL_PREFIX_LEN + 8).unwrap_or(&[0; CELL_PREFIX_LEN + 8]),
+                    );
                 } else {
                     let digest = old.id(view::word(b.get(4..).unwrap_or(&[])));
                     out.extend_from_slice(&digest_prefix16(&digest));
@@ -1655,7 +1777,9 @@ fn write_existing_entry(
             put_u32(out, count)?;
             out.push(rflags);
             out.extend_from_slice(&[0u8; 3]);
-            let ids_end = count.checked_mul(IDX).and_then(|n| READER_HEAD_V7.checked_add(n))
+            let ids_end = count
+                .checked_mul(IDX)
+                .and_then(|n| READER_HEAD_V7.checked_add(n))
                 .ok_or("reader count")?;
             let ids_bytes = b.get(READER_HEAD_V7..ids_end).ok_or("reader IDs")?;
             for chunk in ids_bytes.chunks_exact(IDX) {
@@ -1708,10 +1832,15 @@ pub(super) fn estimate_row_v7(defines: usize, reads: usize, compact: bool) -> u6
     if compact {
         // Compact BEP9: 0 bytes names_dict, 0 bytes cells_dict, ~1.5-2 B/read delta-varint, 20 B/define + 32 B digest.
         let base = ROW_FIXED_V7 + 3 * ID;
-        sat_u64(base.saturating_add(defines.saturating_mul(24)).saturating_add(reads.saturating_mul(2)))
+        sat_u64(
+            base.saturating_add(defines.saturating_mul(24)).saturating_add(reads.saturating_mul(2)),
+        )
     } else {
         let base = ROW_FIXED_V7 + NAME + 3 * ID;
-        sat_u64(base.saturating_add(defines.saturating_mul(16)).saturating_add(reads.saturating_mul(12)))
+        sat_u64(
+            base.saturating_add(defines.saturating_mul(16))
+                .saturating_add(reads.saturating_mul(12)),
+        )
     }
 }
 
@@ -1729,7 +1858,9 @@ pub(super) fn encode_page_from_sources(
         return Err(PagesError::Magic { page: index });
     }
     let counts = sections.map(|s| s.len());
-    let entries = counts.iter().try_fold(0usize, |n, &count| n.checked_add(count))
+    let entries = counts
+        .iter()
+        .try_fold(0usize, |n, &count| n.checked_add(count))
         .ok_or_else(|| invalid("page entry count"))?;
     if entries == 0 {
         return Ok((SVec::new(), PageMetadata::empty()));
@@ -1740,15 +1871,19 @@ pub(super) fn encode_page_from_sources(
     let mut u32_buf = Vec::with_capacity(0);
     let mut pair_buf = Vec::with_capacity(0);
     let mut lengths = Vec::try_with_capacity(entries)
-            .map_err(|why| PagesError::allocation(index, "page length", why))?;
+        .map_err(|why| PagesError::allocation(index, "page length", why))?;
     let mut pre_encoded = Vec::try_with_capacity(entries)
-            .map_err(|why| PagesError::allocation(index, "page entry", why))?;
+        .map_err(|why| PagesError::allocation(index, "page entry", why))?;
     let mut body_len = 0usize;
     for (section, items) in sections.iter().enumerate() {
         for &src in items.iter() {
             if let EntrySource::RowRef { row, .. } = src {
                 if row.reads.len() > crate::READS_CAP {
-                    return Err(PagesError::Reads { page: index, at: sat_u32(body_len), count: sat_u32(row.reads.len()) });
+                    return Err(PagesError::Reads {
+                        page: index,
+                        at: sat_u32(body_len),
+                        count: sat_u32(row.reads.len()),
+                    });
                 }
             }
             let (len, pre) = collect_entry_v8(
@@ -1761,15 +1896,19 @@ pub(super) fn encode_page_from_sources(
                 &mut bloom_arena,
                 &mut u32_buf,
                 &mut pair_buf,
-            ).map_err(|why| why.at(index))?;
+            )
+            .map_err(|why| why.at(index))?;
             lengths.push(len);
             pre_encoded.push(pre);
             body_len = body_len.checked_add(len).ok_or_else(|| invalid("page body size"))?;
         }
     }
     // Every offset, dictionary index and section count must fit the u32 start table.
-    let body_at = body_start_v7(entries, dicts.names_len(), dicts.cells_len(), dicts.ids_len()).ok_or_else(|| invalid("page header size"))?;
-    let total_len = body_at.checked_add(body_len).filter(|&n| u32::try_from(n).is_ok() && isize::try_from(n).is_ok())
+    let body_at = body_start_v7(entries, dicts.names_len(), dicts.cells_len(), dicts.ids_len())
+        .ok_or_else(|| invalid("page header size"))?;
+    let total_len = body_at
+        .checked_add(body_len)
+        .filter(|&n| u32::try_from(n).is_ok() && isize::try_from(n).is_ok())
         .ok_or_else(|| invalid("page byte count"))?;
     dicts.finalize().map_err(invalid)?;
     let mut page: SVec<u8> = SVec::try_with_capacity(total_len)
@@ -1804,27 +1943,39 @@ pub(super) fn encode_page_from_sources(
                 &varint_arena,
                 &bloom_arena,
                 &mut page,
-
-            ).map_err(|why| why.at(index))? {
-                {  records.rows.push(rec) };
+            )
+            .map_err(|why| why.at(index))?
+            {
+                {
+                    records.rows.push(rec)
+                };
             }
         }
     }
-    if records.rows.len() != record_count { return Err(invalid("record count")); }
-    if page.len() != total_len { return Err(invalid("page byte count")); }
+    if records.rows.len() != record_count {
+        return Err(invalid("record count"));
+    }
+    if page.len() != total_len {
+        return Err(invalid("page byte count"));
+    }
     Ok((page, records))
 }
 
 #[cfg(test)]
 mod wire_tests {
-    use super::{CellId, ContentId, EntrySource, HEAD_V7, IDX, Key, ModBloom, Name, PAGE_FLAG_COMPACT, PagesError, READERS, READER_FLAG_SPARSE_BLOOMS, READER_HEAD_V7, RECORDS, SECTIONS, TaskId, TaskTable, VerifiedPage, decode_varint, encode_delta_u32, encode_page_from_sources, put_idx, sat_usize, view};
+    use super::{
+        CellId, ContentId, EntrySource, HEAD_V7, IDX, Key, ModBloom, Name, PAGE_FLAG_COMPACT,
+        PagesError, READER_FLAG_SPARSE_BLOOMS, READER_HEAD_V7, READERS, RECORDS, SECTIONS, TaskId,
+        TaskTable, VerifiedPage, decode_varint, encode_delta_u32, encode_page_from_sources,
+        put_idx, sat_usize, view,
+    };
     use crate::test_support::Require;
 
     #[test]
     fn invalid_first_reader_is_rejected_before_zipping_blooms() {
+        use crate::pages::{Sealed, readers_page_of};
         use blaze_drive::cells::Cell;
         use blaze_drive::key::{Kind, content_key};
-        use crate::pages::{Sealed, readers_page_of};
 
         let id = CellId { of: Name::new(Kind::Units, ContentId([5; 32])), cell: Cell([6; 16]) };
         let names = [
@@ -1845,14 +1996,17 @@ mod wire_tests {
         let at = sat_usize(view::word(&bytes[HEAD_V7..])) + READER_HEAD_V7;
         bytes[at..at + IDX].copy_from_slice(&u32::MAX.to_le_bytes());
         let sealed = Sealed::hashed(content_key(&bytes), &bytes).require("resealed");
-        assert!(matches!(VerifiedPage::open(sealed, index, 1), Err(PagesError::Count { count: u32::MAX, .. })));
+        assert!(matches!(
+            VerifiedPage::open(sealed, index, 1),
+            Err(PagesError::Count { count: u32::MAX, .. })
+        ));
     }
 
     #[test]
     fn self_contained_rewrite_preserves_sparse_reader_blooms() {
+        use crate::pages::{Sealed, readers_page_of};
         use blaze_drive::cells::Cell;
         use blaze_drive::key::{Kind, content_key};
-        use crate::pages::{Sealed, readers_page_of};
 
         let id = CellId { of: Name::new(Kind::Units, ContentId([5; 32])), cell: Cell([6; 16]) };
         let names = [Name::new(Kind::BodyCheck, ContentId([7; 32]))];
@@ -1896,17 +2050,28 @@ mod wire_tests {
         for (entry, expected) in [
             (EntrySource::ReadersNames { id, names: &[], blooms: None }, "empty reader list"),
             (EntrySource::ReadersIds { id, ids: &[], blooms: None }, "empty reader list"),
-            (EntrySource::ReadersNames { id, names: &duplicates, blooms: None }, "strictly increasing readers"),
-            (EntrySource::ReadersNames { id, names: &reversed, blooms: None }, "strictly increasing readers"),
-            (EntrySource::ReadersNames { id, names: &names, blooms: Some(&[]) }, "reader bloom count"),
+            (
+                EntrySource::ReadersNames { id, names: &duplicates, blooms: None },
+                "strictly increasing readers",
+            ),
+            (
+                EntrySource::ReadersNames { id, names: &reversed, blooms: None },
+                "strictly increasing readers",
+            ),
+            (
+                EntrySource::ReadersNames { id, names: &names, blooms: Some(&[]) },
+                "reader bloom count",
+            ),
             (EntrySource::ReadersIds { id, ids: &ids, blooms: Some(&[]) }, "reader bloom count"),
             (EntrySource::ReadersIds { id, ids: &ids, blooms: None }, "compact reader IDs"),
         ] {
             let mut sections: [&[EntrySource<'_>]; SECTIONS] = [&[]; SECTIONS];
             sections[READERS] = core::slice::from_ref(&entry);
 
-            let result = {  encode_page_from_sources(1, 1, 0, None, sections) };
-            assert!(matches!(result, Err(PagesError::Total { page: 1, field }) if field == expected));
+            let result = { encode_page_from_sources(1, 1, 0, None, sections) };
+            assert!(
+                matches!(result, Err(PagesError::Total { page: 1, field }) if field == expected)
+            );
         }
     }
 
@@ -1922,7 +2087,7 @@ mod wire_tests {
         }
         assert!(input.is_empty());
         for pair in [[1, 1], [2, 1]] {
-            let result = {  encode_delta_u32(pair.into_iter(), &mut bytes) };
+            let result = { encode_delta_u32(pair.into_iter(), &mut bytes) };
             assert!(result.is_err());
         }
         for mut bad in [&[128u8, 0][..], &[128], &[255, 255, 255, 255, 16]] {

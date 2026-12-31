@@ -35,8 +35,8 @@
 //! order writes equal bytes). A reader checks the header and bounds and finds a test by its
 //! path with a binary search in place.
 
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{AttrKind, ItemDetail, RecordBytes};
 
 use crate::resolve::CrateNames;
@@ -101,18 +101,41 @@ pub enum TestsRecordError {
 impl core::fmt::Display for TestsRecordError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            TestsRecordError::NotATestUnit { krate } => write!(f, "the unit {krate:?} is not compiled with `test`: it has no tests record"),
-            TestsRecordError::TooBig { what } => write!(f, "tests record: {what} does not fit a u32"),
-            TestsRecordError::NoOutline { item } => write!(f, "tests record: the item {item:?} has no outline entry"),
-            TestsRecordError::NoPath { item } => write!(f, "tests record: the test function {item:?} has no module path or no name"),
-            TestsRecordError::CfgUnread { item } => write!(f, "tests record: a `cfg_attr` predicate on the function {item:?} did not read"),
-            TestsRecordError::TestAndBench { item } => write!(f, "tests record: the function {item:?} is marked both `test` and `bench`"),
-            TestsRecordError::NotAFreeFn { item } => write!(f, "tests record: `#[test]` on {item:?}, which is no free function"),
-            TestsRecordError::Form { item, attr } => write!(f, "tests record: the `{attr}` attribute of {item:?} is in a form not read"),
+            TestsRecordError::NotATestUnit { krate } => {
+                write!(f, "the unit {krate:?} is not compiled with `test`: it has no tests record")
+            }
+            TestsRecordError::TooBig { what } => {
+                write!(f, "tests record: {what} does not fit a u32")
+            }
+            TestsRecordError::NoOutline { item } => {
+                write!(f, "tests record: the item {item:?} has no outline entry")
+            }
+            TestsRecordError::NoPath { item } => {
+                write!(f, "tests record: the test function {item:?} has no module path or no name")
+            }
+            TestsRecordError::CfgUnread { item } => write!(
+                f,
+                "tests record: a `cfg_attr` predicate on the function {item:?} did not read"
+            ),
+            TestsRecordError::TestAndBench { item } => {
+                write!(f, "tests record: the function {item:?} is marked both `test` and `bench`")
+            }
+            TestsRecordError::NotAFreeFn { item } => {
+                write!(f, "tests record: `#[test]` on {item:?}, which is no free function")
+            }
+            TestsRecordError::Form { item, attr } => {
+                write!(f, "tests record: the `{attr}` attribute of {item:?} is in a form not read")
+            }
             TestsRecordError::Unaligned => write!(f, "tests record: the bytes are not 16-aligned"),
-            TestsRecordError::NotThisRecord => write!(f, "tests record: not `BZTS` version {VERSION}"),
-            TestsRecordError::Short { what, at } => write!(f, "tests record: {what} at {at} run past the end"),
-            TestsRecordError::Utf8 { row, what, error } => write!(f, "tests record: row {row}: {what}: {error}"),
+            TestsRecordError::NotThisRecord => {
+                write!(f, "tests record: not `BZTS` version {VERSION}")
+            }
+            TestsRecordError::Short { what, at } => {
+                write!(f, "tests record: {what} at {at} run past the end")
+            }
+            TestsRecordError::Utf8 { row, what, error } => {
+                write!(f, "tests record: row {row}: {what}: {error}")
+            }
             TestsRecordError::Row { row, what } => write!(f, "tests record: row {row}: {what}"),
         }
     }
@@ -129,10 +152,14 @@ impl TestsRecordError {
             | TestsRecordError::TestAndBench { item }
             | TestsRecordError::NotAFreeFn { item }
             | TestsRecordError::Form { item, .. } => Some(*item),
-            TestsRecordError::NotATestUnit { .. } | TestsRecordError::TooBig { .. }
-            | TestsRecordError::NoOutline { .. } | TestsRecordError::Unaligned
-            | TestsRecordError::NotThisRecord | TestsRecordError::Short { .. }
-            | TestsRecordError::Utf8 { .. } | TestsRecordError::Row { .. } => None,
+            TestsRecordError::NotATestUnit { .. }
+            | TestsRecordError::TooBig { .. }
+            | TestsRecordError::NoOutline { .. }
+            | TestsRecordError::Unaligned
+            | TestsRecordError::NotThisRecord
+            | TestsRecordError::Short { .. }
+            | TestsRecordError::Utf8 { .. }
+            | TestsRecordError::Row { .. } => None,
         }
     }
 }
@@ -172,7 +199,10 @@ fn literal<'t>(s: &'t str, out: &mut RecordBytes) -> Option<&'t str> {
         let body = 2 + hashes;
         let mut at = body;
         while at < b.len() {
-            if b[at] == b'"' && b[at + 1..].len() >= hashes && b[at + 1..at + 1 + hashes].iter().all(|c| *c == b'#') {
+            if b[at] == b'"'
+                && b[at + 1..].len() >= hashes
+                && b[at + 1..at + 1 + hashes].iter().all(|c| *c == b'#')
+            {
                 out.extend_from_slice(&b[body..at]);
                 return Some(&s[at + 1 + hashes..]);
             }
@@ -220,7 +250,9 @@ fn literal<'t>(s: &'t str, out: &mut RecordBytes) -> Option<&'t str> {
                                 b'}' => break,
                                 b'_' => {}
                                 _ => {
-                                    value = value.checked_mul(16)?.checked_add(char::from(d).to_digit(16)?)?;
+                                    value = value
+                                        .checked_mul(16)?
+                                        .checked_add(char::from(d).to_digit(16)?)?;
                                     digits += 1;
                                 }
                             }
@@ -229,7 +261,9 @@ fn literal<'t>(s: &'t str, out: &mut RecordBytes) -> Option<&'t str> {
                             return None;
                         }
                         let mut utf8 = [0u8; 4];
-                        out.extend_from_slice(char::from_u32(value)?.encode_utf8(&mut utf8).as_bytes());
+                        out.extend_from_slice(
+                            char::from_u32(value)?.encode_utf8(&mut utf8).as_bytes(),
+                        );
                     }
                     b'\n' => {
                         while at < b.len() && matches!(b[at], b' ' | b'\t' | b'\n' | b'\r') {
@@ -321,9 +355,14 @@ fn encode_in(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
 
     // Check the complete string pool before adding any offset and length in the sort.
     let strings_len = u32_of(strings.len(), "the strings")?;
-    let rows_end = found.len().checked_mul(ROW).and_then(|n| n.checked_add(HEADER))
+    let rows_end = found
+        .len()
+        .checked_mul(ROW)
+        .and_then(|n| n.checked_add(HEADER))
         .ok_or(TestsRecordError::TooBig { what: "the rows" })?;
-    let padded = rows_end.checked_add(strings.len()).and_then(crate::names_record::padded_end)
+    let padded = rows_end
+        .checked_add(strings.len())
+        .and_then(crate::names_record::padded_end)
         .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(TestsRecordError::TooBig { what: "the padded record" })?;
     let of = |s: (u32, u32)| &strings[(s.0 as usize)..(s.0 as usize) + (s.1 as usize)];
@@ -340,7 +379,9 @@ fn encode_in(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
     out.extend_from_slice(&names.key.0.0);
     for t in found.iter() {
         out.extend_from_slice(&t.key.0.0);
-        for n in [t.path.0, t.path.1, t.expected.0, t.expected.1, t.reason.0, t.reason.1, t.flags, 0] {
+        for n in
+            [t.path.0, t.path.1, t.expected.0, t.expected.1, t.reason.0, t.reason.1, t.flags, 0]
+        {
             put32(&mut out, n);
         }
     }
@@ -352,11 +393,17 @@ fn encode_in(names: &CrateNames<'_>) -> Result<TestsSection, TestsRecordError> {
 /// The test the item `key` is, its strings pushed onto `strings` (the caller takes them back
 /// out unless a test is returned), and whether rustc warns its markers duplicated; `None` for
 /// an item that is no test.
-fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes) -> Result<Option<(Found, bool)>, TestsRecordError> {
+fn test_of(
+    names: &CrateNames<'_>,
+    key: ItemKey,
+    strings: &mut RecordBytes,
+) -> Result<Option<(Found, bool)>, TestsRecordError> {
     let key = &key;
     let (it, at) = names.tables.texts.get(key).ok_or(TestsRecordError::NoOutline { item: *key })?;
-    let (text, outline) = names.outline_at(*at).ok_or(TestsRecordError::NoOutline { item: *key })?;
-    let entry = outline.items().get(it.item.at()).ok_or(TestsRecordError::NoOutline { item: *key })?;
+    let (text, outline) =
+        names.outline_at(*at).ok_or(TestsRecordError::NoOutline { item: *key })?;
+    let entry =
+        outline.items().get(it.item.at()).ok_or(TestsRecordError::NoOutline { item: *key })?;
     if !matches!(entry.detail, ItemDetail::Fn { .. }) {
         return Ok(None);
     }
@@ -378,7 +425,10 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes) -> R
                 // head skips comments too. Slice the same text even if a comment contains UTF-8.
                 let content = skip_attr_trivia(content);
                 let path = head(content);
-                let rest = content.strip_prefix(path).ok_or(TestsRecordError::Form { item: *key, attr: "path" })?.trim();
+                let rest = content
+                    .strip_prefix(path)
+                    .ok_or(TestsRecordError::Form { item: *key, attr: "path" })?
+                    .trim();
                 let marker = names.cfg.native_attr(content);
                 match prelude_attr(marker) {
                     "cfg_attr" => {
@@ -389,7 +439,9 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes) -> R
                             Some(false) => {}
                             Some(true) => {
                                 let start = stack.len();
-                                stack.extend(parts.map(|part| part.trim()).filter(|p| !p.is_empty()));
+                                stack.extend(
+                                    parts.map(|part| part.trim()).filter(|p| !p.is_empty()),
+                                );
                                 stack[start..].reverse();
                             }
                         }
@@ -408,28 +460,46 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes) -> R
                         flags |= IGNORE;
                         if !rest.is_empty() {
                             let start = strings.len();
-                            name_value(rest, strings).ok_or(TestsRecordError::Form { item: *key, attr: "ignore" })?;
-                            reason = (u32_of(start, "the strings")?, u32_of(strings.len() - start, "an ignore reason")?);
+                            name_value(rest, strings)
+                                .ok_or(TestsRecordError::Form { item: *key, attr: "ignore" })?;
+                            reason = (
+                                u32_of(start, "the strings")?,
+                                u32_of(strings.len() - start, "an ignore reason")?,
+                            );
                             flags |= IGNORE_REASON;
                         }
                     }
                     "should_panic" => {
                         flags |= SHOULD_PANIC;
                         if !rest.is_empty() {
-                            let refused = || TestsRecordError::Form { item: *key, attr: "should_panic" };
+                            let refused =
+                                || TestsRecordError::Form { item: *key, attr: "should_panic" };
                             let start = strings.len();
                             if rest.starts_with('=') {
                                 name_value(rest, strings).ok_or_else(refused)?;
                             } else {
                                 // `(expected = "text")`, a trailing comma allowed.
-                                let inside = rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')).ok_or_else(refused)?;
-                                let value = inside.trim_start().strip_prefix("expected").ok_or_else(refused)?;
-                                let after = value.trim_start().strip_prefix('=').and_then(|v| literal(v, strings)).ok_or_else(refused)?;
+                                let inside = rest
+                                    .strip_prefix('(')
+                                    .and_then(|r| r.strip_suffix(')'))
+                                    .ok_or_else(refused)?;
+                                let value = inside
+                                    .trim_start()
+                                    .strip_prefix("expected")
+                                    .ok_or_else(refused)?;
+                                let after = value
+                                    .trim_start()
+                                    .strip_prefix('=')
+                                    .and_then(|v| literal(v, strings))
+                                    .ok_or_else(refused)?;
                                 if !matches!(after.trim(), "" | ",") {
                                     return Err(refused());
                                 }
                             }
-                            expected = (u32_of(start, "the strings")?, u32_of(strings.len() - start, "an expected text")?);
+                            expected = (
+                                u32_of(start, "the strings")?,
+                                u32_of(strings.len() - start, "an expected text")?,
+                            );
                             flags |= EXPECTED;
                         }
                     }
@@ -446,7 +516,10 @@ fn test_of(names: &CrateNames<'_>, key: ItemKey, strings: &mut RecordBytes) -> R
             return Err(TestsRecordError::TestAndBench { item: *key });
         }
         if let Some(parent) = entry.parent {
-            let parent = outline.items().get(parent.at()).ok_or(TestsRecordError::NoOutline { item: *key })?;
+            let parent = outline
+                .items()
+                .get(parent.at())
+                .ok_or(TestsRecordError::NoOutline { item: *key })?;
             if !matches!(parent.detail, ItemDetail::Mod { .. }) {
                 return Err(TestsRecordError::NotAFreeFn { item: *key });
             }
@@ -540,7 +613,8 @@ impl<'a> TestsRecord<'a> {
         if bytes.len() < HEADER || bytes[..4] != MAGIC || le32(bytes, 4) != VERSION {
             return Err(TestsRecordError::NotThisRecord);
         }
-        let (count, strings_at, strings_len) = ((le32(bytes, 8) as usize), (le32(bytes, 12) as usize), (le32(bytes, 16) as usize));
+        let (count, strings_at, strings_len) =
+            ((le32(bytes, 8) as usize), (le32(bytes, 12) as usize), (le32(bytes, 16) as usize));
         let rows_end = count.checked_mul(ROW).and_then(|n| n.checked_add(HEADER));
         if rows_end != Some(strings_at) {
             return Err(TestsRecordError::Short { what: "the test rows", at: HEADER });
@@ -565,13 +639,19 @@ impl<'a> TestsRecord<'a> {
         self.count == 0
     }
 
-    fn string(&self, row: usize, at: usize, what: &'static str) -> Result<&'a str, TestsRecordError> {
+    fn string(
+        &self,
+        row: usize,
+        at: usize,
+        what: &'static str,
+    ) -> Result<&'a str, TestsRecordError> {
         let bytes: &'a [u8] = self.bytes;
         let (start, len) = ((le32(bytes, at) as usize), (le32(bytes, at + 4) as usize));
         if start.checked_add(len).map_or(true, |end| end > self.strings_len) {
             return Err(TestsRecordError::Row { row, what });
         }
-        core::str::from_utf8(&bytes[self.strings_at + start..self.strings_at + start + len]).map_err(|error| TestsRecordError::Utf8 { row, what, error })
+        core::str::from_utf8(&bytes[self.strings_at + start..self.strings_at + start + len])
+            .map_err(|error| TestsRecordError::Utf8 { row, what, error })
     }
 
     /// The `row`th test in path order; `None` past the last.
@@ -582,19 +662,40 @@ impl<'a> TestsRecord<'a> {
         let at = HEADER + row * ROW;
         let flags = le32(self.bytes, at + 56);
         if flags & !KNOWN_FLAGS != 0 {
-            return Err(TestsRecordError::Row { row, what: "its flags hold a bit this version does not know" });
+            return Err(TestsRecordError::Row {
+                row,
+                what: "its flags hold a bit this version does not know",
+            });
         }
         let ignore = match (flags & IGNORE != 0, flags & IGNORE_REASON != 0) {
             (false, false) => None,
             (true, false) => Some(""),
-            (true, true) => Some(self.string(row, at + 48, "its ignore reason is outside the strings or not UTF-8")?),
-            (false, true) => return Err(TestsRecordError::Row { row, what: "an ignore reason on a test that is not ignored" }),
+            (true, true) => Some(self.string(
+                row,
+                at + 48,
+                "its ignore reason is outside the strings or not UTF-8",
+            )?),
+            (false, true) => {
+                return Err(TestsRecordError::Row {
+                    row,
+                    what: "an ignore reason on a test that is not ignored",
+                });
+            }
         };
         let should_panic = match (flags & SHOULD_PANIC != 0, flags & EXPECTED != 0) {
             (false, false) => ShouldPanic::No,
             (true, false) => ShouldPanic::Yes,
-            (true, true) => ShouldPanic::WithMessage(self.string(row, at + 40, "its expected text is outside the strings or not UTF-8")?),
-            (false, true) => return Err(TestsRecordError::Row { row, what: "an expected text on a test that should not panic" }),
+            (true, true) => ShouldPanic::WithMessage(self.string(
+                row,
+                at + 40,
+                "its expected text is outside the strings or not UTF-8",
+            )?),
+            (false, true) => {
+                return Err(TestsRecordError::Row {
+                    row,
+                    what: "an expected text on a test that should not panic",
+                });
+            }
         };
         Ok(Some(TestRow {
             key: key_at(self.bytes, at),
@@ -611,7 +712,9 @@ impl<'a> TestsRecord<'a> {
         while low < high {
             let mid = low + (high - low) / 2;
             let at = HEADER + mid * ROW;
-            if self.string(mid, at + 32, "its path is outside the strings or not UTF-8")?.as_bytes() < path.as_bytes() {
+            if self.string(mid, at + 32, "its path is outside the strings or not UTF-8")?.as_bytes()
+                < path.as_bytes()
+            {
                 low = mid + 1;
             } else {
                 high = mid;

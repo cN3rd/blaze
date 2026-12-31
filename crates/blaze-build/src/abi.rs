@@ -7,7 +7,9 @@ use blaze_lir::func::{Ext, ParamKind};
 
 /// Reserve AIR index space for an ABI rewrite, including the exclusive range end.
 pub(crate) fn air_column_start(len: usize, extra: usize) -> Result<u32, crate::BuildError> {
-    let full = || crate::BuildError::Malformed { what: "an ABI rewrite exceeds the AIR column index range" };
+    let full = || crate::BuildError::Malformed {
+        what: "an ABI rewrite exceeds the AIR column index range",
+    };
     let start = u32::try_from(len).map_err(|_| full())?;
     let count = u32::try_from(extra).map_err(|_| full())?;
     start.checked_add(count).ok_or_else(full)?;
@@ -95,19 +97,29 @@ pub fn check_c_hfa_args(inputs: &[Pass]) -> Result<(), &'static str> {
                 nsrn = nsrn.saturating_add(1).min(8);
             }
             Pass::Hfa { ty, count } => {
-                if !(1..=4).contains(&count) || !matches!(ty, Ty::F16 | Ty::F32 | Ty::F64 | Ty::F128) {
-                    return Err("a homogeneous float aggregate without one to four floating-point members");
+                if !(1..=4).contains(&count)
+                    || !matches!(ty, Ty::F16 | Ty::F32 | Ty::F64 | Ty::F128)
+                {
+                    return Err(
+                        "a homogeneous float aggregate without one to four floating-point members",
+                    );
                 }
                 if nsrn + count <= 8 {
                     nsrn += count;
                 } else if nsrn == 8 && Pass::hfa_elem_bytes(ty) >= 8 {
                     // `v0..v7` already full and element size >= 8: scalar stacking matches HFA.
                 } else {
-                    return Err("a homogeneous float aggregate argument straddling `v7` or packed on the stack past `v7` (AAPCS64 C.3)");
+                    return Err(
+                        "a homogeneous float aggregate argument straddling `v7` or packed on the stack past `v7` (AAPCS64 C.3)",
+                    );
                 }
             }
-            Pass::Ignore | Pass::Scalar { .. } | Pass::Wide { .. } | Pass::Ref
-            | Pass::Memory { .. } | Pass::Words { .. } => {}
+            Pass::Ignore
+            | Pass::Scalar { .. }
+            | Pass::Wide { .. }
+            | Pass::Ref
+            | Pass::Memory { .. }
+            | Pass::Words { .. } => {}
         }
     }
     Ok(())
@@ -120,15 +132,20 @@ pub(crate) fn sig_scratch(
     inputs: &[Pass],
     ptr_facts: &[u8],
     ret: Pass,
-) -> (
-    alloc::vec::Vec<Param>,
-    alloc::vec::Vec<Param>,
-) {
+) -> (alloc::vec::Vec<Param>, alloc::vec::Vec<Param>) {
     {
         let mut params = alloc::vec::Vec::with_capacity(inputs.len() + 1);
         let mut rets = alloc::vec::Vec::with_capacity(4);
-        let memory = |kind, size, align| Param { kind, facts: Facts { size, align, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
-        let ptr_with_facts = |ext, bits| Param { ext, facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
+        let memory = |kind, size, align| Param {
+            kind,
+            facts: Facts { size, align, ..Param::of(Ty::PTR).facts },
+            ..Param::of(Ty::PTR)
+        };
+        let ptr_with_facts = |ext, bits| Param {
+            ext,
+            facts: Facts { bits, ..Param::of(Ty::PTR).facts },
+            ..Param::of(Ty::PTR)
+        };
         match ret {
             Pass::Ignore => {}
             Pass::Ref => params.push(Param::of(Ty::PTR)),
@@ -215,7 +232,10 @@ mod tests {
         // trailing entry (must default to 0).
         let facts = [mut_ref, ro_slice, mut_ref, mut_ref];
         let (params, rets) = sig_scratch(&inputs, &facts, Pass::Ignore);
-        let ptr_facts = |bits| Param { facts: Facts { bits, ..Param::of(Ty::PTR).facts }, ..Param::of(Ty::PTR) };
+        let ptr_facts = |bits| Param {
+            facts: Facts { bits, ..Param::of(Ty::PTR).facts },
+            ..Param::of(Ty::PTR)
+        };
         assert_eq!(
             params.as_slice(),
             &[
@@ -232,11 +252,8 @@ mod tests {
 
         // An aggregate `Pass::Ref` return inserts a plain hidden result pointer at index 0 while
         // keeping input pointer facts aligned with their shifted positions.
-        let (sret_params, sret_rets) = sig_scratch(
-            &[Pass::Wide { metadata: Ty::I64 }],
-            &[mut_ref],
-            Pass::Ref,
-        );
+        let (sret_params, sret_rets) =
+            sig_scratch(&[Pass::Wide { metadata: Ty::I64 }], &[mut_ref], Pass::Ref);
         assert_eq!(
             sret_params.as_slice(),
             &[Param::of(Ty::PTR), ptr_facts(mut_ref), Param::of(Ty::I64)],
@@ -258,7 +275,14 @@ mod tests {
         let (params, rets) = sig_scratch(&[ptr, ptr, rect], &[], rect);
         assert_eq!(
             params.as_slice(),
-            &[Param::of(Ty::PTR), Param::of(Ty::PTR), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64), Param::of(Ty::F64)],
+            &[
+                Param::of(Ty::PTR),
+                Param::of(Ty::PTR),
+                Param::of(Ty::F64),
+                Param::of(Ty::F64),
+                Param::of(Ty::F64),
+                Param::of(Ty::F64)
+            ],
         );
         assert_eq!(rets.as_slice(), &[Param::of(Ty::F64); 4]);
 

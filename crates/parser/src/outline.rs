@@ -30,7 +30,7 @@ const WATCHED: [bool; SyntaxKind::__LAST.index() + 1] = {
         SyntaxKind::POUND,
         SyntaxKind::L_ANGLE,
         OUTER_DOC_COMMENT,
-        IDENT
+        IDENT,
     ];
     let mut i = 0;
     while i < kinds.len() {
@@ -124,8 +124,8 @@ pub fn lazy_block_len<'t>(input: impl Into<Tokens<'t>>, start: usize) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use rand_xoshiro::rand_core::{Rng, SeedableRng};
     use rand_xoshiro::SplitMix64;
+    use rand_xoshiro::rand_core::{Rng, SeedableRng};
 
     use super::lazy_block_len;
     use crate::{
@@ -140,7 +140,7 @@ mod tests {
         input.push(SyntaxKind::L_CURLY, Edition::CURRENT);
         input.push_word(
             crate::word(SyntaxKind::L_CURLY, SyntaxKind::LAZY_BODY, Edition::CURRENT),
-            false
+            false,
         );
         input.push(SyntaxKind::R_CURLY, Edition::CURRENT);
         input.push(SyntaxKind::R_CURLY, Edition::CURRENT);
@@ -243,8 +243,9 @@ mod tests {
             let mut input = Input::with_capacity(40);
             for _ in 0..(rng.next_u64() as usize % (40)) {
                 match kinds[rng.next_u64() as usize % (kinds.len())] {
-                    IDENT if (rng.next_u64() as usize % (4)) == 0 =>
-                        input.push_ident(SyntaxKind::BUILTIN_KW, Edition::CURRENT),
+                    IDENT if (rng.next_u64() as usize % (4)) == 0 => {
+                        input.push_ident(SyntaxKind::BUILTIN_KW, Edition::CURRENT)
+                    }
                     IDENT => input.push_ident(IDENT, Edition::CURRENT),
                     kind => input.push(kind, Edition::CURRENT),
                 }

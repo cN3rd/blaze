@@ -23,21 +23,23 @@ pub(crate) mod alias_path;
 pub(crate) mod args_inline;
 pub(crate) mod assoc_args;
 pub(crate) mod async_fmt;
-pub(crate) mod await_impl;
 pub(crate) mod async_fn;
+pub(crate) mod await_impl;
 pub(crate) mod block;
 pub(crate) mod builtin_ops;
 pub(crate) mod c_variadic;
 #[cfg(test)]
 mod c_variadic_tests;
 pub(crate) mod call;
+pub(crate) mod call_args;
 pub(crate) mod cast;
+#[cfg(feature = "typed-lints")]
+mod clippy_lints;
 pub(crate) mod closure;
 pub(crate) mod coerce;
+pub(crate) mod coerce_interior;
 pub(crate) mod coerce_lub;
 pub(crate) mod coerce_nested;
-pub(crate) mod coerce_interior;
-pub(crate) mod call_args;
 pub(crate) mod const_check;
 pub mod const_requires;
 pub mod const_try;
@@ -48,12 +50,6 @@ pub(crate) mod coroutine;
 pub(crate) mod dispatch;
 #[cfg(all(test, feature = "typed-lints"))]
 mod dispatch_tests;
-#[cfg(feature = "typed-lints")]
-mod clippy_lints;
-#[cfg(feature = "typed-lints")]
-mod wave2_lints;
-#[cfg(feature = "typed-lints")]
-mod rustc_lints;
 pub mod drop_with;
 pub(crate) mod expect_inputs;
 pub(crate) mod fallback;
@@ -63,8 +59,8 @@ pub(crate) mod legacy_const;
 pub(crate) mod lit_path;
 pub(crate) mod match_exhaust;
 pub(crate) mod method;
-pub(crate) mod obligation_site;
 pub(crate) mod mut_places;
+pub(crate) mod obligation_site;
 pub(crate) mod op;
 pub(crate) mod opaque_def;
 pub(crate) mod pat;
@@ -73,12 +69,16 @@ pub(crate) mod qpath_defaults;
 pub(crate) mod region_escape;
 pub(crate) mod reify;
 pub(crate) mod rpitit_use;
+#[cfg(feature = "typed-lints")]
+mod rustc_lints;
 pub(crate) mod self_path;
 pub mod semantic_lints;
+pub mod suggest;
 pub(crate) mod tail_call;
 pub(crate) mod target_feature;
 pub(crate) mod unsafety;
-pub mod suggest;
+#[cfg(feature = "typed-lints")]
+mod wave2_lints;
 mod wildcard_enum_match;
 pub(crate) mod writeback;
 
@@ -93,7 +93,6 @@ enum AdtMarker {
 enum HeaderPolicy {
     Promotion,
     Exact,
-
 }
 
 /// A by-value capture must keep the receiver of either destructor intact. Use
@@ -133,7 +132,9 @@ fn has_adt_marker<W: World>(
         match h.types.node(h.self_ty) {
             Ok(PNode::Adt(k, _)) if k == adt => return Ok(true),
             Ok(PNode::Param(_)) if matches!(policy, HeaderPolicy::Promotion) => return Ok(true),
-            Err(e) if matches!(policy, HeaderPolicy::Promotion | HeaderPolicy::Exact) => return Err(e.into()),
+            Err(e) if matches!(policy, HeaderPolicy::Promotion | HeaderPolicy::Exact) => {
+                return Err(e.into());
+            }
             Ok(_) | Err(_) => {}
         }
     }
@@ -145,7 +146,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     pub(crate) fn expr_rule(&mut self, mut f: Frame, e: ExprId, expr: Expr) -> Result<Flow, Stop> {
         // These three rules reserve f.c for the enclosing const depth. A deferred
         // body starts fresh, but can itself contain another inline const.
-        let boundary = matches!(expr, Expr::Closure { .. } | Expr::AsyncBlock { .. } | Expr::ConstBlock { .. });
+        let boundary = matches!(
+            expr,
+            Expr::Closure { .. } | Expr::AsyncBlock { .. } | Expr::ConstBlock { .. }
+        );
         if boundary && f.state == 0 {
             f.c = self.const_block_depth;
             self.const_block_depth = if matches!(expr, Expr::ConstBlock { .. }) {
@@ -156,24 +160,37 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         // Both logical modes see immutable runtime snapshots. Check the operation itself, even
         // when the target is a destructuring assignment with no individual place.
-        if f.state == 0 && self.mode != FnMode::Exec && matches!(
-            expr,
-            Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::OutRef { .. } | Expr::Asm { .. }
-            | Expr::Ref { mutbl: Mutbl::Mut, .. } | Expr::RawRef { mutbl: Mutbl::Mut, .. }
-        ) && !(self.mode == FnMode::Proof && self.logical_mutation_allowed(expr)?) {
+        if f.state == 0
+            && self.mode != FnMode::Exec
+            && matches!(
+                expr,
+                Expr::Assign { .. }
+                    | Expr::AssignOp { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::Asm { .. }
+                    | Expr::Ref { mutbl: Mutbl::Mut, .. }
+                    | Expr::RawRef { mutbl: Mutbl::Mut, .. }
+            )
+            && !(self.mode == FnMode::Proof && self.logical_mutation_allowed(expr)?)
+        {
             self.diag(DiagCode::ModeMutation, At::Expr(e), About::Rule {
                 rule: "blaze.verify.mutation",
                 says: "Specifications cannot mutate places. Proofs may mutate only logical storage. Neither may execute assembly.",
             });
         }
-        if f.state == 0 && matches!(expr, Expr::Let { .. } | Expr::Match { .. })
+        if f.state == 0
+            && matches!(expr, Expr::Let { .. } | Expr::Match { .. })
             && self.body.is_pattern_expr(e).is_some()
         {
             {
-                self.diag(DiagCode::Mismatch, At::Expr(e), About::Rule {
-                    rule: "blaze.is-pattern",
-                    says: "This edition does not support expression pattern tests.",
-                });
+                self.diag(
+                    DiagCode::Mismatch,
+                    At::Expr(e),
+                    About::Rule {
+                        rule: "blaze.is-pattern",
+                        says: "This edition does not support expression pattern tests.",
+                    },
+                );
             }
             // The generated true/false arms have an intrinsic result type, even
             // when the surrounding expression expects a wider union.
@@ -249,7 +266,10 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         }
         // A pattern or structural union can inherit a negative fact without
         // itself being one of the built-ins that produce an unsized hint.
-        Ok(matches!(self.ty.view(tail), TyView::Str | TyView::Slice(_) | TyView::Dynamic(_) | TyView::Foreign(_)))
+        Ok(matches!(
+            self.ty.view(tail),
+            TyView::Str | TyView::Slice(_) | TyView::Dynamic(_) | TyView::Foreign(_)
+        ))
     }
 
     /// `Expectation::rvalue_hint`: an unsized expected type is only a hint. rustc
@@ -262,7 +282,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// at `RwLock::new(cursor)` and E0277 "`dyn ..: Sized`". As the hint, `T` is
     /// `RwLock<RawRwLock, BtreeDumpCursor>`, and the `Arc` coerces after (`CoerceUnsized`).
     pub(crate) fn rvalue_hint(&mut self, t: Ty) -> Result<Expectation, Stop> {
-        Ok(if self.is_unsized_tail(t)? { Expectation::RvalueLikeUnsized(t) } else { Expectation::HasType(t) })
+        Ok(if self.is_unsized_tail(t)? {
+            Expectation::RvalueLikeUnsized(t)
+        } else {
+            Expectation::HasType(t)
+        })
     }
 
     /// The type's struct tail (rustc's `struct_tail_raw`): a struct's last field at its
@@ -285,13 +309,21 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 }
                 let Some(v) = adt.variants.first() else { return Ok(t) };
                 let Some(last) = adt.checked_fields(v)?.last().copied() else { return Ok(t) };
-                self.lower(adt.types, last.ty, crate::machine::Lower::Args(args), crate::ty::Cause::Body)?
+                self.lower(
+                    adt.types,
+                    last.ty,
+                    crate::machine::Lower::Args(args),
+                    crate::ty::Cause::Body,
+                )?
             } else {
                 return Ok(t);
             };
             t = self.ty.shallow_resolve(next);
         }
-        Err(crate::error::CheckError::Unported("a struct tail deeper than 64 structs (rustc's recursion limit)").into())
+        Err(crate::error::CheckError::Unported(
+            "a struct tail deeper than 64 structs (rustc's recursion limit)",
+        )
+        .into())
     }
 
     /// How many structs [`Self::struct_tail`] goes through.
@@ -324,7 +356,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     ///
     /// `f.l` holds the formal inputs, `f.a` the next index, `f.b` the pass. Returns `true` when
     /// it pushed an argument (the frame resumes at `state`), `false` when all are checked.
-    pub(crate) fn next_arg(&mut self, mut f: Frame, args: &[ExprId], state: u8) -> Result<bool, Stop> {
+    pub(crate) fn next_arg(
+        &mut self,
+        mut f: Frame,
+        args: &[ExprId],
+        state: u8,
+    ) -> Result<bool, Stop> {
         let formals = self.ty.list_len(f.l);
         // Two passes over the arguments at most.
         for _ in 0..2 {
@@ -371,7 +408,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     ) -> Result<Flow, Stop> {
         let got = crate::table_index(args.len())?;
         if count_checked && self.ty.list_len(inputs) != got {
-            let count = crate::diag::About::Count { expected: self.ty.list_len(inputs), got, found: None };
+            let count =
+                crate::diag::About::Count { expected: self.ty.list_len(inputs), got, found: None };
             self.diag(crate::diag::DiagCode::ArgCount, crate::diag::At::Expr(e), count);
         }
         f.l = inputs;

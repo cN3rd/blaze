@@ -32,7 +32,10 @@ pub(crate) fn harness(error: impl core::fmt::Display) -> blaze_sim::Broke {
 
 /// An oracle's finding when `holds` is false.
 #[cfg(test)]
-pub(crate) fn oracle<T: AsRef<str>>(holds: bool, why: impl FnOnce() -> T) -> Result<(), blaze_sim::Broke> {
+pub(crate) fn oracle<T: AsRef<str>>(
+    holds: bool,
+    why: impl FnOnce() -> T,
+) -> Result<(), blaze_sim::Broke> {
     match holds {
         true => Ok(()),
         false => Err(blaze_sim::Broke::oracle(why())),

@@ -103,7 +103,10 @@ fn uncalled_const_fn_calling_non_const_fails_with_e0015() {
     assert_eq!(c.diags.len(), 1, "expected 1 E0015 diagnostic: {:?}", c.diags);
     assert_eq!(c.diags[0].code, DiagCode::NonConstCall);
     assert_eq!(c.diags[0].code.code(), "E0015");
-    assert_eq!(c.diags[0].because, Some(Because::ConstCall(ConstCallOp::NonConst(Some(env.non_const)))));
+    assert_eq!(
+        c.diags[0].because,
+        Some(Because::ConstCall(ConstCallOp::NonConst(Some(env.non_const))))
+    );
 }
 
 #[test]
@@ -140,7 +143,10 @@ fn const_block_inside_normal_fn_enforces_e0015_only_inside_block() {
     let c = check_body(&env.fx, &b, env.normal_owner, root, Plant::None, InferPlant::None);
     assert_eq!(c.diags.len(), 1, "only the call inside const block should fail: {:?}", c.diags);
     assert_eq!(c.diags[0].code, DiagCode::NonConstCall);
-    assert_eq!(c.diags[0].because, Some(Because::ConstCall(ConstCallOp::NonConst(Some(env.non_const)))));
+    assert_eq!(
+        c.diags[0].because,
+        Some(Because::ConstCall(ConstCallOp::NonConst(Some(env.non_const))))
+    );
 }
 
 #[test]
@@ -307,4 +313,3 @@ fn const_call_question_is_recorded_in_read_list() {
     let len_hole = b2.ty(PNode::Infer);
     let _ = Expr::Repeat { elem, len: len_hole, count: Some(cnt_call) };
 }
-

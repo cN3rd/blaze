@@ -22,7 +22,6 @@
 //! `Fn<Args: Tuple>: FnMut<Args>`; library/core/src/marker.rs `#[lang = "tuple_trait"] pub trait
 //! Tuple {}`). It needs no toolchain: the programs are `#![no_core]` (as front2_survey.rs).
 
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::foreign_closures::{ClosureRows, Missing, gap_text};
 use blaze_ladder::front2::program::Front2Program;
@@ -107,22 +106,38 @@ fn survey(tail: &str) -> (Vec<(String, String)>, Vec<(String, String)>, usize, u
     let text = format!("{PRELUDE}{tail}");
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
-    let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("BUILDS: no survey: {e}"));
+    let left: Vec<(String, String)> =
+        left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     println!("LEFT OUT: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On).unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
-    let rows: Vec<(String, String)> = refused.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::On)
+        .unwrap_or_else(|e| panic!("BUILDS: the survey stopped: {e}"));
+    let rows: Vec<(String, String)> =
+        refused.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     let shown: Vec<String> = rows.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("BUILDS: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), shown.join("; "));
+    println!(
+        "BUILDS: {} of {} instances ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        shown.join("; ")
+    );
     (left, rows, counts.built, counts.tried)
 }
 
@@ -137,13 +152,21 @@ fn a_closure_passed_to_another_bodys_generic_fn_builds() {
     let (left, rows, built, tried) = survey(CLEAN);
     assert!(left.is_empty(), "every fn checks clean: {left:?}");
     for (f, class) in rows.iter() {
-        assert!(!is_fn(f, "run") && !is_fn(f, "main"), "`run::<{{closure in main}}>` and `main` build: {rows:?}");
         assert!(
-            !class.contains("BodyTypeInRecord") && !class.contains("Closure(") && !class.contains("closure #"),
+            !is_fn(f, "run") && !is_fn(f, "main"),
+            "`run::<{{closure in main}}>` and `main` build: {rows:?}"
+        );
+        assert!(
+            !class.contains("BodyTypeInRecord")
+                && !class.contains("Closure(")
+                && !class.contains("closure #"),
             "the closure's facts are answered from `main`'s checked record: {rows:?}"
         );
     }
-    assert!(built >= 2 && built == tried, "`main` and `run`'s instance built ({built} of {tried}): {rows:?}");
+    assert!(
+        built >= 2 && built == tried,
+        "`main` and `run`'s instance built ({built} of {tried}): {rows:?}"
+    );
 }
 
 /// `bad` owns a closure but its check fails (E0308): its record cannot be had, and what is
@@ -156,9 +179,14 @@ fn a_closure_passed_to_another_bodys_generic_fn_builds() {
 fn a_closure_whose_owner_has_an_error_is_refused_by_its_owner() {
     let (left, rows, _, _) = survey(OWNER_WITH_ERROR);
     let of_bad: Vec<&(String, String)> = left.iter().filter(|(f, _)| is_fn(f, "bad")).collect();
-    assert_eq!(of_bad.len(), 1, "`bad`, the closure's owner, is left out with its check's cause: {left:?}");
+    assert_eq!(
+        of_bad.len(),
+        1,
+        "`bad`, the closure's owner, is left out with its check's cause: {left:?}"
+    );
     assert!(
-        rows.iter().all(|(_, class)| !class.contains("BodyTypeInRecord") && !class.contains("Closure(")),
+        rows.iter()
+            .all(|(_, class)| !class.contains("BodyTypeInRecord") && !class.contains("Closure(")),
         "no row is a closure gap without its owner: {rows:?}"
     );
     // The world's own refusal, for an owner with no clean check: the owner by path, the ordinal.
@@ -167,5 +195,8 @@ fn a_closure_whose_owner_has_an_error_is_refused_by_its_owner() {
     assert_eq!(why, Missing::NotChecked);
     let text = format!("{}", gap_text(ItemKey(0x5eed), "`bad`", 2, why));
     println!("GAP: {text}");
-    assert!(text.contains("closure #2 of `bad`") && text.contains("no clean check"), "the refusal names the owner and the ordinal: {text}");
+    assert!(
+        text.contains("closure #2 of `bad`") && text.contains("no clean check"),
+        "the refusal names the owner and the ordinal: {text}"
+    );
 }

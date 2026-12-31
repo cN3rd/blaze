@@ -3,17 +3,16 @@ use super::{
     expressions, generic_params, items, lifetime, name, opt_ret_type, params, paths,
 };
 use crate::SyntaxKind::{
-    self, AMP, ARRAY_TYPE, BANG, BUILTIN_KW, BYTE, CHAR, COLON, COMMA, COMPTIME_KW, CONST_ARG, CONST_KW,
-    CRATE_KW, DOT2, DOT2EQ, DYN_KW, DYN_TRAIT_TYPE, EOF, EQ, ERROR, EXTERN_KW,
-    FALSE_KW, FN_KW, FN_PTR_TYPE, FOR_BINDER, FOR_KW, FOR_TYPE, IDENT, IMPL_KW, IMPL_TRAIT_TYPE,
-    INFER_TYPE, INT_NUMBER, IN_KW, IS_KW, LIFETIME_IDENT, L_ANGLE, L_BRACK, L_CURLY,
-    L_PAREN, MACRO_CALL, MACRO_TYPE, MINUS, MOVE_KW, MUT_KW, NEQ, NEVER_TYPE, PAREN_EXPR,
-    PAREN_TYPE, PATH_EXPR, PATH_TYPE, PATTERN_TYPE, PATTERN_TYPE_KW, PIPE,
-    PIPE2, PIPEEQ, PIPE_GT, PLUS, POUND, PTR_TYPE, PUB_KW, PURE_KW, QUESTION,
-    RECORD_FIELD, RECORD_FIELD_LIST, RECORD_TYPE, REF_EXPR, REF_TYPE, R_ANGLE,
-    R_BRACK, R_CURLY, R_PAREN, SELF_KW, SELF_TYPE_KW, SEMICOLON, SLICE_TYPE, STAR,
-    STRING, SUPER_KW, TRUE_KW, TUPLE_TYPE, TYPE_BOUND, TYPE_KW, UNDERSCORE, UNION_TYPE,
-    UNSAFE_BINDER_TYPE, UNSAFE_KW, WHERE_KW,
+    self, AMP, ARRAY_TYPE, BANG, BUILTIN_KW, BYTE, CHAR, COLON, COMMA, COMPTIME_KW, CONST_ARG,
+    CONST_KW, CRATE_KW, DOT2, DOT2EQ, DYN_KW, DYN_TRAIT_TYPE, EOF, EQ, ERROR, EXTERN_KW, FALSE_KW,
+    FN_KW, FN_PTR_TYPE, FOR_BINDER, FOR_KW, FOR_TYPE, IDENT, IMPL_KW, IMPL_TRAIT_TYPE, IN_KW,
+    INFER_TYPE, INT_NUMBER, IS_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, LIFETIME_IDENT, MACRO_CALL,
+    MACRO_TYPE, MINUS, MOVE_KW, MUT_KW, NEQ, NEVER_TYPE, PAREN_EXPR, PAREN_TYPE, PATH_EXPR,
+    PATH_TYPE, PATTERN_TYPE, PATTERN_TYPE_KW, PIPE, PIPE_GT, PIPE2, PIPEEQ, PLUS, POUND, PTR_TYPE,
+    PUB_KW, PURE_KW, QUESTION, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, RECORD_FIELD, RECORD_FIELD_LIST,
+    RECORD_TYPE, REF_EXPR, REF_TYPE, SELF_KW, SELF_TYPE_KW, SEMICOLON, SLICE_TYPE, STAR, STRING,
+    SUPER_KW, TRUE_KW, TUPLE_TYPE, TYPE_BOUND, TYPE_KW, UNDERSCORE, UNION_TYPE, UNSAFE_BINDER_TYPE,
+    UNSAFE_KW, WHERE_KW,
 };
 
 pub(super) const TYPE_FIRST: TokenSet = paths::PATH_FIRST.union(TokenSet::new(&[
@@ -37,13 +36,9 @@ pub(super) const TYPE_FIRST: TokenSet = paths::PATH_FIRST.union(TokenSet::new(&[
 ]));
 
 pub(super) const TYPE_RECOVERY_SET: TokenSet = TokenSet::new(&[
-    R_PAREN,
-    // test_err type_in_array_recover
+    R_PAREN, // test_err type_in_array_recover
     // const _: [&];
-    R_BRACK,
-    R_CURLY,
-    R_ANGLE,
-    COMMA,
+    R_BRACK, R_CURLY, R_ANGLE, COMMA,
     // test_err struct_field_recover
     // struct S { f pub g: () }
     // struct S { f: pub g: () }
@@ -90,9 +85,7 @@ pub(super) fn fn_ptr_modifier<S: Sink>(p: &Parser<'_, S>) -> Option<SyntaxKind> 
 
 /// In bounds and closures without a return type, leave `!` to macro recovery or negation.
 
-
 /// Signatures accept both `/ {diverge, ..e}` and `! {Alloc | E}`, or a bare row variable.
-
 
 /// A type, or under `#![blaze::error_unions]` an error union `A | B | C`.
 /// Without the extension, or where Rust lets a `|` follow a type (a closure's parameters, after
@@ -155,14 +148,15 @@ fn union_members<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) {
 
 /// A union bar is a lone `|` from a crate with the extension. Leave composite operators intact.
 fn at_union_bar<S: Sink>(p: &Parser<'_, S>, offset: usize) -> bool {
-    p.nth_at(offset, PIPE) && !p.nth_at(offset, PIPE2) && !p.nth_at(offset, PIPEEQ)
-        && !p.nth_at(offset, PIPE_GT) && p.union_bar_gate(offset)
+    p.nth_at(offset, PIPE)
+        && !p.nth_at(offset, PIPE2)
+        && !p.nth_at(offset, PIPEEQ)
+        && !p.nth_at(offset, PIPE_GT)
+        && p.union_bar_gate(offset)
 }
 
 fn type_with_bounds_cond<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) -> bool {
-    match p.with_depth(|p| {
-        type_with_bounds_cond_here(p, allow_bounds)
-    }) {
+    match p.with_depth(|p| type_with_bounds_cond_here(p, allow_bounds)) {
         Some(parsed) => parsed,
         None => {
             depth_limit_error(p);
@@ -416,7 +410,6 @@ fn array_or_slice_type<S: Sink>(p: &mut Parser<'_, S>) {
     m.complete(p, kind);
 }
 
-
 // test reference_type
 // type A = &();
 // type B = &'static ();
@@ -521,8 +514,7 @@ pub(super) fn for_type<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) {
     // test_err for_type_unsafe_binder
     // type A = for<'a> unsafe<'b> &'a &'b ();
     if (p.at(UNSAFE_KW) && p.nth_at(1, L_ANGLE))
-        || !(matches!(p.current(), FN_KW | UNSAFE_KW | EXTERN_KW)
-            || paths::is_use_path_start(p))
+        || !(matches!(p.current(), FN_KW | UNSAFE_KW | EXTERN_KW) || paths::is_use_path_start(p))
     {
         p.error("expected a function pointer or path");
     }
@@ -623,10 +615,7 @@ fn path_or_macro_type<S: Sink>(p: &mut Parser<'_, S>, allow_bounds: bool) {
 }
 
 /// Parse the bare `is PAT`, `is in CONST_EXPR` or `is where EXPR` suffix.
-fn opt_pattern_type<S: Sink>(
-    p: &mut Parser<'_, S>,
-    base: CompletedMarker,
-) -> CompletedMarker {
+fn opt_pattern_type<S: Sink>(p: &mut Parser<'_, S>, base: CompletedMarker) -> CompletedMarker {
     if !matches!(base.kind(), PATH_TYPE | PAREN_TYPE | PTR_TYPE)
         || !p.bare_pattern_types()
         || !p.at_contextual_kw(IS_KW)

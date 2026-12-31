@@ -18,7 +18,6 @@
 //! Sans-IO: the caller extracts the archive, digests the member and puts it on the shelf
 //! ([`ShelfPlacer`]).
 
-
 use blaze_pins::CLANG_PATH;
 
 use crate::toolchain::{PinWhy, SHELF_MEMBERS, SHELF_MEMBERS_LINUX, object, scalar};
@@ -41,38 +40,80 @@ pub struct ShelfProgram<'t> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ShelfPinError<'t> {
     /// No `shelf_programs` row for the target.
-    NoTable { target: &'t str },
+    NoTable {
+        target: &'t str,
+    },
     /// No row names this program (looked up by a host-tool row's `shelf`).
-    NoProgram { target: &'t str, program: &'t str },
+    NoProgram {
+        target: &'t str,
+        program: &'t str,
+    },
     /// No row pins this archive member: it is not placed.
-    NoRow { target: &'t str, member: &'t str },
+    NoRow {
+        target: &'t str,
+        member: &'t str,
+    },
     /// A row is there but `field` is missing or not of its form (`names` unsorted, a `member`
     /// with no top folder or outside [`SHELF_MEMBERS`], a `sha256` not 64 hex digits).
-    Malformed { target: &'t str, program: &'t str, field: &'static str },
-    Invalid { target: &'t str, program: &'t str, field: &'static str, source: PinWhy },
-    BadDigest { target: &'t str, program: &'t str, error: const_hex::FromHexError },
+    Malformed {
+        target: &'t str,
+        program: &'t str,
+        field: &'static str,
+    },
+    Invalid {
+        target: &'t str,
+        program: &'t str,
+        field: &'static str,
+        source: PinWhy,
+    },
+    BadDigest {
+        target: &'t str,
+        program: &'t str,
+        error: const_hex::FromHexError,
+    },
     /// The extracted member's SHA-256 is not its row's: it is not placed.
-    Differs { target: &'t str, member: &'t str, want: [u8; 32], got: [u8; 32] },
+    Differs {
+        target: &'t str,
+        member: &'t str,
+        want: [u8; 32],
+        got: [u8; 32],
+    },
 }
-
 
 impl core::fmt::Display for ShelfPinError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ShelfPinError::NoTable { target } => write!(f, "{CLANG_PATH}: no `shelf_programs` row for {target}: no program is placed on its shelf (shelf-pins)"),
+            ShelfPinError::NoTable { target } => write!(
+                f,
+                "{CLANG_PATH}: no `shelf_programs` row for {target}: no program is placed on its shelf (shelf-pins)"
+            ),
             ShelfPinError::NoProgram { target, program } => {
-                write!(f, "{CLANG_PATH}: {target}'s `shelf_programs` has no row `{program}`: it is not on the shelf and cannot be granted (shelf-pins)")
+                write!(
+                    f,
+                    "{CLANG_PATH}: {target}'s `shelf_programs` has no row `{program}`: it is not on the shelf and cannot be granted (shelf-pins)"
+                )
             }
             ShelfPinError::NoRow { target, member } => {
-                write!(f, "{member}: no row of {CLANG_PATH}'s `shelf_programs` for {target} pins this archive member: it is not placed on the shelf (shelf-pins)")
+                write!(
+                    f,
+                    "{member}: no row of {CLANG_PATH}'s `shelf_programs` for {target} pins this archive member: it is not placed on the shelf (shelf-pins)"
+                )
             }
             ShelfPinError::Malformed { target, program, field } => {
-                write!(f, "{CLANG_PATH}: {target}'s shelf program `{program}` has no `{field}` of its form (shelf-pins)")
+                write!(
+                    f,
+                    "{CLANG_PATH}: {target}'s shelf program `{program}` has no `{field}` of its form (shelf-pins)"
+                )
             }
             ShelfPinError::Invalid { target, program, field, source } => {
-                write!(f, "{CLANG_PATH}: {target}'s shelf program `{program}` field `{field}`: {source}")
+                write!(
+                    f,
+                    "{CLANG_PATH}: {target}'s shelf program `{program}` field `{field}`: {source}"
+                )
             }
-            ShelfPinError::BadDigest { target, program, error } => write!(f, "{CLANG_PATH}: {target} shelf program {program} sha256: {error}"),
+            ShelfPinError::BadDigest { target, program, error } => {
+                write!(f, "{CLANG_PATH}: {target} shelf program {program} sha256: {error}")
+            }
             ShelfPinError::Differs { target, member, want, got } => write!(
                 f,
                 "{member}: sha256 {} after extraction, but {CLANG_PATH}'s `shelf_programs` for {target} pins {}: it is not placed on the shelf (shelf-pins)",
@@ -86,7 +127,12 @@ impl core::fmt::Display for ShelfPinError<'_> {
 /// `target`'s row of `shelf_programs` in `text` and its sorted `names` (the row's last field).
 fn table<'t>(text: &'t str, target: &'t str) -> Result<(&'t str, &'t str), ShelfPinError<'t>> {
     let (rows, _) = object(text, "shelf_programs", 0)
-        .map_err(|source| ShelfPinError::Invalid { target, program: "", field: "shelf_programs", source })?
+        .map_err(|source| ShelfPinError::Invalid {
+            target,
+            program: "",
+            field: "shelf_programs",
+            source,
+        })?
         .ok_or(ShelfPinError::NoTable { target })?;
     let (row, _) = object(rows, target, 0)
         .map_err(|source| ShelfPinError::Invalid { target, program: "", field: "target", source })?
@@ -94,7 +140,11 @@ fn table<'t>(text: &'t str, target: &'t str) -> Result<(&'t str, &'t str), Shelf
     if !row.starts_with('{') {
         return Err(ShelfPinError::NoTable { target });
     }
-    let names = scalar(row, "names").ok_or(ShelfPinError::Malformed { target, program: "", field: "names" })?;
+    let names = scalar(row, "names").ok_or(ShelfPinError::Malformed {
+        target,
+        program: "",
+        field: "names",
+    })?;
     // Every lookup (including single-program grants and placement) needs the same
     // unambiguous index. Its size is bounded by the fixed shelf member lists.
     let mut last = "";
@@ -121,7 +171,11 @@ fn member_path<'t>(member: &'t str, program: &str) -> Option<&'t str> {
 }
 
 /// The row `program` of `target`'s table in `row` (one name of `names`).
-fn program_row<'t>(row: &'t str, target: &'t str, program: &'t str) -> Result<ShelfProgram<'t>, ShelfPinError<'t>> {
+fn program_row<'t>(
+    row: &'t str,
+    target: &'t str,
+    program: &'t str,
+) -> Result<ShelfProgram<'t>, ShelfPinError<'t>> {
     let malformed = |field| ShelfPinError::Malformed { target, program, field };
     let (body, _) = object(row, program, 0)
         .map_err(|source| ShelfPinError::Invalid { target, program, field: "object", source })?
@@ -139,11 +193,17 @@ fn program_row<'t>(row: &'t str, target: &'t str, program: &'t str) -> Result<Sh
 
 /// Every row of `target`'s table in `text` ([`blaze_pins::CLANG_JSON`]), in `names`' (sorted)
 /// order; a name out of order or given twice is refused (field `names`).
-pub fn shelf_programs<'t>(text: &'t str, target: &'t str) -> Result<Vec<ShelfProgram<'t>>, ShelfPinError<'t>> {
+pub fn shelf_programs<'t>(
+    text: &'t str,
+    target: &'t str,
+) -> Result<Vec<ShelfProgram<'t>>, ShelfPinError<'t>> {
     read_programs(text, target)
 }
 
-fn read_programs<'t>(text: &'t str, target: &'t str) -> Result<Vec<ShelfProgram<'t>>, ShelfPinError<'t>> {
+fn read_programs<'t>(
+    text: &'t str,
+    target: &'t str,
+) -> Result<Vec<ShelfProgram<'t>>, ShelfPinError<'t>> {
     let (row, names) = table(text, target)?;
     let mut out = Vec::new();
     for name in names.split(' ') {
@@ -154,7 +214,11 @@ fn read_programs<'t>(text: &'t str, target: &'t str) -> Result<Vec<ShelfProgram<
 
 /// The row named `program` (a host-tool row's `shelf`): refused by name when `names` does not
 /// list it ([`ShelfPinError::NoProgram`]), so a tool with no row cannot be granted.
-pub fn shelf_program<'t>(text: &'t str, target: &'t str, program: &'t str) -> Result<ShelfProgram<'t>, ShelfPinError<'t>> {
+pub fn shelf_program<'t>(
+    text: &'t str,
+    target: &'t str,
+    program: &'t str,
+) -> Result<ShelfProgram<'t>, ShelfPinError<'t>> {
     let (row, names) = table(text, target)?;
     if !names.split(' ').any(|n| n == program) {
         return Err(ShelfPinError::NoProgram { target, program });
@@ -179,7 +243,11 @@ impl<'t> PinnedMember<'t> {
 
 /// Checks `got`, the SHA-256 of an extracted member, against its row: the proof, or
 /// [`ShelfPinError::Differs`] naming the member and both digests.
-pub fn check_member<'t>(target: &'t str, row: ShelfProgram<'t>, got: [u8; 32]) -> Result<PinnedMember<'t>, ShelfPinError<'t>> {
+pub fn check_member<'t>(
+    target: &'t str,
+    row: ShelfProgram<'t>,
+    got: [u8; 32],
+) -> Result<PinnedMember<'t>, ShelfPinError<'t>> {
     // ShelfProgram is public and can be edited after lookup.
     if member_path(row.member, row.name) != Some(row.shelf_path) {
         return Err(ShelfPinError::Malformed { target, program: row.name, field: "member" });

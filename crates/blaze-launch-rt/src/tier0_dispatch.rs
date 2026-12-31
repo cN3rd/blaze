@@ -331,9 +331,11 @@ pub struct Tier0DispatchRuntime {
 
 impl Drop for Tier0DispatchRuntime {
     fn drop(&mut self) {
-        { 
-            self.slot_words.clear(); self.slot_words.shrink_to_fit();
-            self.slot_meta.clear(); self.slot_meta.shrink_to_fit();
+        {
+            self.slot_words.clear();
+            self.slot_words.shrink_to_fit();
+            self.slot_meta.clear();
+            self.slot_meta.shrink_to_fit();
         }
     }
 }
@@ -349,7 +351,8 @@ impl Tier0DispatchRuntime {
         if native_base == 0 {
             return Err(DispatchInitError::ZeroNativeBase);
         }
-        let ring = ShmPromoteRing::create_anonymous(ring_config).map_err(DispatchInitError::Ring)?;
+        let ring =
+            ShmPromoteRing::create_anonymous(ring_config).map_err(DispatchInitError::Ring)?;
         Self::try_from_ring(ring, native_base, dispatch_config)
     }
 
@@ -376,11 +379,13 @@ impl Tier0DispatchRuntime {
             slot_meta: Vec::new(),
             metrics: DispatchMetrics::new(),
         };
-        { 
-            runtime.slot_words.try_reserve_exact(slot_count)
-                .map_err(|_| DispatchInitError::Allocation { what: "dispatch words", slots: slot_count })?;
-            runtime.slot_meta.try_reserve_exact(slot_count)
-                .map_err(|_| DispatchInitError::Allocation { what: "promotion metadata", slots: slot_count })?;
+        {
+            runtime.slot_words.try_reserve_exact(slot_count).map_err(|_| {
+                DispatchInitError::Allocation { what: "dispatch words", slots: slot_count }
+            })?;
+            runtime.slot_meta.try_reserve_exact(slot_count).map_err(|_| {
+                DispatchInitError::Allocation { what: "promotion metadata", slots: slot_count }
+            })?;
             for _ in 0..slot_count {
                 runtime.slot_words.push(AtomicUsize::new(0));
                 runtime.slot_meta.push(SlotPromoteMeta::cold());
@@ -519,7 +524,8 @@ impl Tier0DispatchRuntime {
                 slot_count: self.ring.slot_count(),
             });
         };
-        let (Some(slot_word), Some(meta)) = (self.slot_words.as_slice().get(idx), self.slot_meta.as_slice().get(idx))
+        let (Some(slot_word), Some(meta)) =
+            (self.slot_words.as_slice().get(idx), self.slot_meta.as_slice().get(idx))
         else {
             return Err(DispatchError::SlotOutOfRange {
                 slot_idx,
@@ -561,9 +567,8 @@ impl Tier0DispatchRuntime {
         }
 
         // Execute immediately in-process on the Tier-0 interpreter (`0` blocking waits!).
-        let value = interp
-            .eval_tier0(slot_idx, item_key, args)
-            .map_err(DispatchError::Tier0Eval)?;
+        let value =
+            interp.eval_tier0(slot_idx, item_key, args).map_err(DispatchError::Tier0Eval)?;
         self.metrics.tier0_executions.fetch_add(1, Ordering::Relaxed);
         Ok(CallOutcome { tier: ExecutedTier::Tier0Interp { hits: new_hits }, value })
     }
@@ -582,7 +587,8 @@ impl Tier0DispatchRuntime {
         let Ok(idx) = usize::try_from(slot_idx) else {
             return OsrPollOutcome::SlotOutOfRange { slot_idx, slot_count: self.ring.slot_count() };
         };
-        let (Some(slot_word), Some(meta)) = (self.slot_words.as_slice().get(idx), self.slot_meta.as_slice().get(idx))
+        let (Some(slot_word), Some(meta)) =
+            (self.slot_words.as_slice().get(idx), self.slot_meta.as_slice().get(idx))
         else {
             return OsrPollOutcome::SlotOutOfRange { slot_idx, slot_count: self.ring.slot_count() };
         };
@@ -931,9 +937,8 @@ mod tests {
     }
 
     fn split_key(key: [u8; 16]) -> (u64, u64) {
-        let lo = u64::from_le_bytes([
-            key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7],
-        ]);
+        let lo =
+            u64::from_le_bytes([key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7]]);
         let hi = u64::from_le_bytes([
             key[8], key[9], key[10], key[11], key[12], key[13], key[14], key[15],
         ]);
@@ -1068,11 +1073,7 @@ mod tests {
         ) -> Result<(), &'static str> {
             let (lo, hi) = split_key(item_key);
             for entry in &self.entries {
-                if entry
-                    .state
-                    .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
-                    .is_ok()
-                {
+                if entry.state.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
                     entry.key_lo.store(lo, Ordering::Relaxed);
                     entry.key_hi.store(hi, Ordering::Relaxed);
                     entry.native_offset.store(record.native_offset, Ordering::Relaxed);
@@ -1203,10 +1204,7 @@ mod tests {
             let out = runtime
                 .on_cold_call(slot_idx, key, 1000 + u64::from(extra), &interp, &native)
                 .expect("call while promoting");
-            assert_eq!(
-                out.tier,
-                ExecutedTier::Tier0Interp { hits: HOT_PROMOTE_THRESHOLD + extra }
-            );
+            assert_eq!(out.tier, ExecutedTier::Tier0Interp { hits: HOT_PROMOTE_THRESHOLD + extra });
         }
         assert_eq!(runtime.metrics().promote_enqueued, 1);
         assert_eq!(runtime.metrics().blocking_waits, 0);
@@ -1274,7 +1272,11 @@ mod tests {
         }
         match service2.poll_once() {
             PollPromoteOutcome::Promoted { source, .. } => {
-                assert_eq!(source, PromoteSource::StoreHit, "second process must reuse persisted CodeRecord");
+                assert_eq!(
+                    source,
+                    PromoteSource::StoreHit,
+                    "second process must reuse persisted CodeRecord"
+                );
             }
             other => panic!("expected Promoted(StoreHit), got {other:?}"),
         }
@@ -1297,7 +1299,8 @@ mod tests {
             ShmRingConfig { req_capacity: 2, done_capacity: 2, slot_count: 1 },
             TEST_NATIVE_BASE,
             Tier0DispatchConfig::DEFAULT,
-        ).expect("dispatch runtime");
+        )
+        .expect("dispatch runtime");
         let key = item_key_for(0);
         let hits = runtime.config().osr_backedge_threshold;
         assert_eq!(runtime.on_loop_backedge(0, key, hits), OsrPollOutcome::Enqueued);
@@ -1353,9 +1356,8 @@ mod tests {
 
         // Slot 2 hits threshold 4 while ring is full -> non-blocking drop, resets to ColdTier0!
         for _ in 0..4 {
-            let out = runtime
-                .on_cold_call(2, item_key_for(2), 1, &interp, &native)
-                .expect("slot 2 call");
+            let out =
+                runtime.on_cold_call(2, item_key_for(2), 1, &interp, &native).expect("slot 2 call");
             assert_eq!(out.value, 5);
         }
         assert_eq!(runtime.metrics().promote_dropped_ring_full, 1);
@@ -1406,7 +1408,8 @@ mod tests {
         let batch = service.poll_batch(4);
         assert_eq!(batch.compiled_misses, 1);
 
-        let expected_addr = TEST_NATIVE_BASE + usize::try_from(u64::from(slot + 1) * 0x400).unwrap();
+        let expected_addr =
+            TEST_NATIVE_BASE + usize::try_from(u64::from(slot + 1) * 0x400).unwrap();
         assert_eq!(
             runtime.on_loop_backedge(slot, key, 96),
             OsrPollOutcome::NativeReady { addr: expected_addr }
@@ -1441,7 +1444,10 @@ mod tests {
                 while !stop_bg.load(Ordering::Acquire) {
                     let batch = service.poll_batch(4);
                     if batch.store_hits == 0 && batch.compiled_misses == 0 {
-                        assert!(!deadline.passed(clock.now()), "background promote thread deadline");
+                        assert!(
+                            !deadline.passed(clock.now()),
+                            "background promote thread deadline"
+                        );
                         std::thread::yield_now();
                     }
                 }
@@ -1482,8 +1488,9 @@ mod tests {
             let clock = Monotonic::new();
             let deadline = Deadline::after(clock.now(), TEST_DEADLINE);
             loop {
-                let all_native = (0u32..4)
-                    .all(|s| runtime.slot_state(s).is_some_and(|st| st.kind() == SlotStateKind::Native));
+                let all_native = (0u32..4).all(|s| {
+                    runtime.slot_state(s).is_some_and(|st| st.kind() == SlotStateKind::Native)
+                });
                 if all_native {
                     break;
                 }

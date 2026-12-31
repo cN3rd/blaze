@@ -27,8 +27,8 @@ use crate::test_assert::{Must, MustErr};
 use std::collections::HashMap;
 
 use blaze_emit::{Isa, Os};
-use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::Hasher;
+use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -90,7 +90,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -98,20 +102,25 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
 
 /// The origin column an expansion's text keeps, as a loader serves it: empty for a text that
 /// keeps none by design.
-fn made_origins(call: LibKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: LibKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -132,20 +141,53 @@ fn fixture(text: &str) -> Fixture {
     alloc();
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "ladder",
+        dir: DIR,
+        root: ROOT,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-        kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+        kept.names.push(aligned(
+            &names_record::encode(c)
+                .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode_with(c, &names)
+                .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.files
+            .push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                .collect(),
+        );
+        kept.origins.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                })
+                .collect(),
+        );
     }
     Fixture { kept, keys, crate_names }
 }
@@ -153,10 +195,19 @@ fn fixture(text: &str) -> Fixture {
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it.
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     alloc();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        f.keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -173,7 +224,10 @@ struct EveryItem;
 
 impl BodyIds for EveryItem {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId { key: Hasher::new("local statics every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("local statics every item").part(&item.0.to_le_bytes()[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -189,9 +243,17 @@ impl BodyIds for EveryItem {
 fn fn_named(f: &Fixture, name: &str) -> ItemKey {
     let records = reader(f).records;
     let mut found = Vec::new();
-    assert!(records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-        found.push(key);
-    }), "the program's items record lists its items");
+    assert!(
+        records.each_item(
+            0,
+            &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function)
+                && records.name_of(key) == Some(name)
+            {
+                found.push(key);
+            }
+        ),
+        "the program's items record lists its items"
+    );
     let [key] = found.as_slice() else { panic!("{} fns named `{name}` (one wanted)", found.len()) };
     checker_of(*key)
 }
@@ -206,15 +268,24 @@ fn try_walk(f: &Fixture) -> Result<String, String> {
     let mut maker = Maker::new(names, Some(main), &b);
     match walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker) {
         Ok((_, counts)) if logged(names.records).is_empty() => Ok(counts.to_string()),
-        Ok((_, counts)) => Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records))),
-        Err(e) => Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records))),
+        Ok((_, counts)) => {
+            Err(format!("the walk ({counts}) left the records' log {:?}", logged(names.records)))
+        }
+        Err(e) => {
+            Err(format!("the record walk: {e}; the records filed {:?}", logged(names.records)))
+        }
     }
 }
 
 /// The program `text` run whole: its status.
 fn run_whole(text: &str) -> u8 {
     let files = [blaze_ladder::refusal::SourceFile { path: "src/main.rs", text }];
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::Off };
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: OverflowChecks::Off,
+    };
     blaze_ladder::run::run(&files, "src/main.rs", None, new)
         .unwrap_or_else(|e| panic!("the whole program's run: {e}"))
 }
@@ -537,7 +608,10 @@ fn a_bodiless_fn_in_a_body_is_refused_by_name() {
     let e = try_walk(&f).must_err("a fn with no body outside an `extern` block is refused");
     assert!(e.contains("a fn in a block `nobody`"), "the refusal names the item: {e}");
     // Its body by path (`holder`, under whatever the crate root's path is shown as).
-    assert!(e.contains("declared in the body of") && e.contains("holder"), "the refusal names its body: {e}");
+    assert!(
+        e.contains("declared in the body of") && e.contains("holder"),
+        "the refusal names its body: {e}"
+    );
     println!("local static refusal: {e}");
 }
 
@@ -690,11 +764,15 @@ fn enum_with_more_than_64_const_discriminants_builds_row() {
     for i in 1..=80 {
         writeln!(items, "const C{i}: i32 = {i};").must("write enum source");
     }
-    {  items.push_str("#[repr(i32)]\nenum BigErrno {\n    Zero = 0,\n") };
+    {
+        items.push_str("#[repr(i32)]\nenum BigErrno {\n    Zero = 0,\n")
+    };
     for i in 1..=80 {
         writeln!(items, "    E{i} = C{i},").must("write enum source");
     }
-    {  items.push_str("}\n#[inline(never)]\nfn pick(e: BigErrno) -> i32 {\n    match e {\n        BigErrno::E80 => 3,\n        _ => 4,\n    }\n}\n") };
+    {
+        items.push_str("}\n#[inline(never)]\nfn pick(e: BigErrno) -> i32 {\n    match e {\n        BigErrno::E80 => 3,\n        _ => 4,\n    }\n}\n")
+    };
     walks_clean("big errno discriminants", &items, "pick(BigErrno::E80)");
 }
 
@@ -832,8 +910,12 @@ fn handle_tip() -> i32 {{
     META.1
 }}"
     );
-    let refusal = try_walk(&fixture(&program(&items, "handle_tip()"))).must_err("`file!()` in a body of a program with no package");
-    assert!(refusal.contains("HostError { ask: Place, why: Refused }"), "refused at the place question: {refusal}");
+    let refusal = try_walk(&fixture(&program(&items, "handle_tip()")))
+        .must_err("`file!()` in a body of a program with no package");
+    assert!(
+        refusal.contains("HostError { ask: Place, why: Refused }"),
+        "refused at the place question: {refusal}"
+    );
 }
 
 /// Regression for `tempo-ext` (`Iterator::chain` with `std::env::SplitPaths`): a TAIT alias
@@ -1094,8 +1176,17 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
     let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
-        .unwrap_or_else(|e| panic!("cold typed-record foreign statics walk failed: {e}; log={:?}", logged(names.records)));
-    assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
+        .unwrap_or_else(|e| {
+            panic!(
+                "cold typed-record foreign statics walk failed: {e}; log={:?}",
+                logged(names.records)
+            )
+        });
+    assert!(
+        logged(names.records).is_empty(),
+        "records log must be empty: {:?}",
+        logged(names.records)
+    );
     assert!(counts.made > 0, "expected makes in walk: {counts}");
     assert_eq!(twin.compared, counts.make_calls(), "every entry must match byte-for-byte");
     let program = twin.reading.program().must("reading program");
@@ -1132,7 +1223,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
         }
     }
     assert!(saw_environ, "expected body-local foreign static `environ` as Space::Outside");
-    assert!(saw_pidfd_getpid, "expected body-local extern_weak static `pidfd_getpid` as Space::WeakOutside");
+    assert!(
+        saw_pidfd_getpid,
+        "expected body-local extern_weak static `pidfd_getpid` as Space::WeakOutside"
+    );
 
     // 3. Verify the cold reading `LazyProgram` also recorded the transitive foreign static
     // `TRANSITIVE_EXT` reached via `HOLD_EXT`'s initializer (`DataTarget::Static`).
@@ -1257,8 +1351,9 @@ pub extern \"C-unwind\" fn main() -> i32 {
     // 1. Cold walk: compiles all functions and the control Rust static `LOCAL_VAL`.
     let cold_names = reader(&f);
     let mut cold_maker = Maker::new(cold_names, Some(main_key), &b);
-    let (cold_walk, cold_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker)
-        .unwrap_or_else(|e| panic!("cold walk failed: {e}"));
+    let (cold_walk, cold_counts) =
+        walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker)
+            .unwrap_or_else(|e| panic!("cold walk failed: {e}"));
     assert!(cold_counts.made > 0, "expected cold makes: {cold_counts}");
     let cold_prog = cold_maker.program().must("cold program");
 
@@ -1266,7 +1361,9 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let check_target = |fn_key, want_space, want_name| {
         let row = (0..cold_walk.len()).find(|&r| cold_walk.tabled(r) == fn_key).must("fn reached");
         let code_key = cold_walk.key(row).must("fn code key");
-        let bytes = blaze_ladder::code_records::entry_of(&store, code_key).must("store read").must("entry bytes");
+        let bytes = blaze_ladder::code_records::entry_of(&store, code_key)
+            .must("store read")
+            .must("entry bytes");
         let entry = blaze_ladder::code_records::EntryView::read(bytes).must("valid EntryView");
         let found = (0..entry.record.targets()).any(|i| {
             let t = entry.record.target(i);
@@ -1282,16 +1379,24 @@ pub extern \"C-unwind\" fn main() -> i32 {
         .find(|&r| cold_walk.kind(r) == blaze_ladder::body_ids::RowKind::Static)
         .must("control in-body Rust static LOCAL_VAL must be walked as a Rust static datum");
     let local_static_key = cold_walk.tabled(local_static_row);
-    assert_eq!(cold_prog.foreign_static(local_static_key), None, "control Rust static must not be foreign");
+    assert_eq!(
+        cold_prog.foreign_static(local_static_key),
+        None,
+        "control Rust static must not be foreign"
+    );
 
     // 2. Warm walk with a fresh `Maker` against the SAME store: verifies every cached record
     // (`ReadKind::Static` and `ReadKind::ForeignStatic` -> `make_static_value`), including
     // in-body `extern "C" { static mut environ; }` and `#[linkage = "extern_weak"]`, with 0 re-makes.
     let warm_names = reader(&f);
     let mut warm_maker = Maker::new(warm_names, Some(main_key), &b);
-    let (warm_walk, warm_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker)
-        .unwrap_or_else(|e| panic!("warm cached walk failed on in-body foreign statics: {e}"));
-    assert_eq!(warm_counts.made, 0, "warm walk must reuse all cached records without re-making: {warm_counts}");
+    let (warm_walk, warm_counts) =
+        walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker)
+            .unwrap_or_else(|e| panic!("warm cached walk failed on in-body foreign statics: {e}"));
+    assert_eq!(
+        warm_counts.made, 0,
+        "warm walk must reuse all cached records without re-making: {warm_counts}"
+    );
     assert_eq!(warm_walk.len(), cold_walk.len(), "warm walk must reach the exact same rows");
 }
 
@@ -1440,51 +1545,74 @@ pub extern \"C-unwind\" fn second_caller() -> i32 {
     // 1. Cold walk from `main`: builds all reachable items including decl_macro-expanded `statx`.
     let cold_names = reader(&f);
     let mut cold_maker = Maker::new(cold_names, Some(main_key), &b);
-    let (cold_walk, cold_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker)
-        .unwrap_or_else(|e| panic!("cold walk failed: {e}"));
+    let (cold_walk, cold_counts) =
+        walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut cold_maker)
+            .unwrap_or_else(|e| panic!("cold walk failed: {e}"));
     assert!(cold_counts.made > 0, "expected cold makes: {cold_counts}");
     let cold_prog = cold_maker.program().must("cold program");
 
     let has_target_in = |fn_key, want_space, want_name| {
         let row = (0..cold_walk.len()).find(|&r| cold_walk.tabled(r) == fn_key).must("fn reached");
         let code_key = cold_walk.key(row).must("fn code key");
-        let bytes = blaze_ladder::code_records::entry_of(&store, code_key).must("store read").must("entry bytes");
+        let bytes = blaze_ladder::code_records::entry_of(&store, code_key)
+            .must("store read")
+            .must("entry bytes");
         let entry = blaze_ladder::code_records::EntryView::read(bytes).must("valid EntryView");
         (0..entry.record.targets()).any(|i| {
             let t = entry.record.target(i);
             t.space == want_space && entry.record.name(t.symbol) == Some(want_name)
         })
     };
-    assert!(has_target_in(environ_key, blaze_code::record::Space::Outside, "environ"), "environ must emit Space::Outside(\"environ\")");
-    assert!(has_target_in(register_key, blaze_code::record::Space::WeakOutside, "__dso_handle"), "register must emit Space::WeakOutside(\"__dso_handle\")");
     assert!(
-        has_target_in(register_key, blaze_code::record::Space::WeakOutside, "__cxa_thread_atexit_impl"),
+        has_target_in(environ_key, blaze_code::record::Space::Outside, "environ"),
+        "environ must emit Space::Outside(\"environ\")"
+    );
+    assert!(
+        has_target_in(register_key, blaze_code::record::Space::WeakOutside, "__dso_handle"),
+        "register must emit Space::WeakOutside(\"__dso_handle\")"
+    );
+    assert!(
+        has_target_in(
+            register_key,
+            blaze_code::record::Space::WeakOutside,
+            "__cxa_thread_atexit_impl"
+        ),
         "register cfg_attr extern_weak must emit Space::WeakOutside(\"__cxa_thread_atexit_impl\")"
     );
 
     // Verify macro-expanded `try_statx::statx` emitted `Space::WeakOutside("statx")`.
     let found_statx_weak = (0..cold_walk.len()).any(|r| {
         let Some(code_key) = cold_walk.key(r) else { return false };
-        let Ok(Some(bytes)) = blaze_ladder::code_records::entry_of(&store, code_key) else { return false };
+        let Ok(Some(bytes)) = blaze_ladder::code_records::entry_of(&store, code_key) else {
+            return false;
+        };
         let Ok(entry) = blaze_ladder::code_records::EntryView::read(bytes) else { return false };
         (0..entry.record.targets()).any(|i| {
             let t = entry.record.target(i);
-            t.space == blaze_code::record::Space::WeakOutside && entry.record.name(t.symbol) == Some("statx")
+            t.space == blaze_code::record::Space::WeakOutside
+                && entry.record.name(t.symbol) == Some("statx")
         })
     });
-    assert!(found_statx_weak, "decl_macro weak!/syscall! statx must emit Space::WeakOutside(\"statx\")");
+    assert!(
+        found_statx_weak,
+        "decl_macro weak!/syscall! statx must emit Space::WeakOutside(\"statx\")"
+    );
 
     // Control: `LOCAL_VAL` walks as a Rust static datum (not foreign).
     let local_static_row = (0..cold_walk.len())
         .find(|&r| cold_walk.kind(r) == blaze_ladder::body_ids::RowKind::Static)
         .must("control Rust static LOCAL_VAL must be walked as RowKind::Static");
-    assert!(cold_prog.foreign_static(cold_walk.tabled(local_static_row)).is_none(), "control Rust static must not be foreign");
+    assert!(
+        cold_prog.foreign_static(cold_walk.tabled(local_static_row)).is_none(),
+        "control Rust static must not be foreign"
+    );
 
     // 2. Warm walk of `main` on a fresh `Maker`: 0 re-makes.
     let warm_names = reader(&f);
     let mut warm_maker = Maker::new(warm_names, Some(main_key), &b);
-    let (warm_walk, warm_counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker)
-        .unwrap_or_else(|e| panic!("warm walk failed: {e}"));
+    let (warm_walk, warm_counts) =
+        walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut warm_maker)
+            .unwrap_or_else(|e| panic!("warm walk failed: {e}"));
     assert!(warm_counts.made == 0, "warm walk must reuse all cached records: {warm_counts}");
     assert!(warm_walk.len() == cold_walk.len());
 
@@ -1493,9 +1621,15 @@ pub extern \"C-unwind\" fn second_caller() -> i32 {
     // and decl_macro `statx` without failing on `its text has no body`.
     let second_names = reader(&f);
     let mut second_maker = Maker::new(second_names, Some(main_key), &b);
-    let (_second_walk, second_counts) = walk_records(second_key, &EveryItem, &mut store, &b, &producer(), &mut second_maker)
-        .unwrap_or_else(|e| panic!("second-caller warm walk failed on cached in-body foreign statics: {e}"));
-    assert!(second_counts.made == 1, "second caller must compile only second_caller and reuse cached std-like callees: {second_counts}");
+    let (_second_walk, second_counts) =
+        walk_records(second_key, &EveryItem, &mut store, &b, &producer(), &mut second_maker)
+            .unwrap_or_else(|e| {
+                panic!("second-caller warm walk failed on cached in-body foreign statics: {e}")
+            });
+    assert!(
+        second_counts.made == 1,
+        "second caller must compile only second_caller and reuse cached std-like callees: {second_counts}"
+    );
 }
 
 /// Regression for cold cached-`Typed` lazy runs of bodies performing overloaded `Deref`,
@@ -1614,8 +1748,17 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
     let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
-        .unwrap_or_else(|e| panic!("cold typed-record deref/index walk failed: {e}; log={:?}", logged(names.records)));
-    assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
+        .unwrap_or_else(|e| {
+            panic!(
+                "cold typed-record deref/index walk failed: {e}; log={:?}",
+                logged(names.records)
+            )
+        });
+    assert!(
+        logged(names.records).is_empty(),
+        "records log must be empty: {:?}",
+        logged(names.records)
+    );
     assert!(counts.made > 0, "expected makes in walk: {counts}");
     assert_eq!(twin.compared, counts.make_calls(), "every entry must match byte-for-byte");
     assert_eq!(
@@ -1640,22 +1783,39 @@ struct OnlyEntry<'s> {
 }
 
 impl blaze_ladder::code_records::CodeStore for OnlyEntry<'_> {
-    fn get(&self, key: blaze_ladder::code_records::CodeKey) -> Result<Option<&[u8]>, blaze_ladder::code_records::StoreError> {
+    fn get(
+        &self,
+        key: blaze_ladder::code_records::CodeKey,
+    ) -> Result<Option<&[u8]>, blaze_ladder::code_records::StoreError> {
         if key == self.keep {
             return self.seed.get(key);
         }
         self.extra.get(key)
     }
-    fn put(&mut self, class: blaze_ladder::code_records::CodeClass, key: blaze_ladder::code_records::CodeKey, bytes: &[u8]) -> Result<(), blaze_ladder::code_records::StoreError> {
+    fn put(
+        &mut self,
+        class: blaze_ladder::code_records::CodeClass,
+        key: blaze_ladder::code_records::CodeKey,
+        bytes: &[u8],
+    ) -> Result<(), blaze_ladder::code_records::StoreError> {
         self.extra.put(class, key, bytes)
     }
-    fn pointed(&self, key: blaze_ladder::code_records::CodeKey) -> Result<Option<blaze_ladder::code_records::CodeKey>, blaze_ladder::code_records::StoreError> {
+    fn pointed(
+        &self,
+        key: blaze_ladder::code_records::CodeKey,
+    ) -> Result<Option<blaze_ladder::code_records::CodeKey>, blaze_ladder::code_records::StoreError>
+    {
         if let Some(target) = self.seed.pointed(key)?.filter(|target| *target == self.keep) {
             return Ok(Some(target));
         }
         self.extra.pointed(key)
     }
-    fn point(&mut self, class: blaze_ladder::code_records::CodeClass, key: blaze_ladder::code_records::CodeKey, content: blaze_ladder::code_records::CodeKey) -> Result<(), blaze_ladder::code_records::StoreError> {
+    fn point(
+        &mut self,
+        class: blaze_ladder::code_records::CodeClass,
+        key: blaze_ladder::code_records::CodeKey,
+        content: blaze_ladder::code_records::CodeKey,
+    ) -> Result<(), blaze_ladder::code_records::StoreError> {
         self.extra.point(class, key, content)
     }
 }
@@ -1727,8 +1887,10 @@ pub extern \"C-unwind\" fn main() -> i32 {
 }
 ";
 
-    let plain_line = text.lines().position(|l| l.contains("PLAIN_CALL_LINE")).must("plain line") + 1;
-    let tracked_outer_line = text.lines().position(|l| l.contains("TRACKED_OUTER_LINE")).must("tracked line") + 1;
+    let plain_line =
+        text.lines().position(|l| l.contains("PLAIN_CALL_LINE")).must("plain line") + 1;
+    let tracked_outer_line =
+        text.lines().position(|l| l.contains("TRACKED_OUTER_LINE")).must("tracked line") + 1;
     assert_eq!(plain_line, 39, "update fixture line numbers if lines shift");
     assert_eq!(tracked_outer_line, 59, "update fixture line numbers if lines shift");
 
@@ -1742,8 +1904,17 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
     let (walk, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
-        .unwrap_or_else(|e| panic!("cold typed-record trait impl track_caller walk failed: {e}; log={:?}", logged(names.records)));
-    assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
+        .unwrap_or_else(|e| {
+            panic!(
+                "cold typed-record trait impl track_caller walk failed: {e}; log={:?}",
+                logged(names.records)
+            )
+        });
+    assert!(
+        logged(names.records).is_empty(),
+        "records log must be empty: {:?}",
+        logged(names.records)
+    );
     assert!(counts.made > 0, "expected makes in walk: {counts}");
     assert_eq!(twin.compared, counts.make_calls(), "every entry must match byte-for-byte");
     assert_eq!(
@@ -1759,18 +1930,33 @@ pub extern \"C-unwind\" fn main() -> i32 {
     // `call_tracked` directly from cached `Typed` records.
     let main_row = (0..walk.len()).find(|&r| walk.tabled(r) == main_key).must("main row");
     let main_code_key = walk.key(main_row).must("main code key");
-    let mut main_only_store = OnlyEntry { seed: &store, keep: main_code_key, extra: MemoryStore::new() };
+    let mut main_only_store =
+        OnlyEntry { seed: &store, keep: main_code_key, extra: MemoryStore::new() };
     let names2 = reader(&f);
     let checking2 = Maker::new(names2, Some(main_key), &b);
     let typing2 = FromRecord::rechecked(names2, Some(main_key)).must("rechecked double 2");
     let reading2 = Maker::typed(names2, Some(main_key), typing2, &b);
     let mut twin2 = Twin::new(checking2, reading2);
-    let (_, counts2) = walk_records(main_key, &EveryItem, &mut main_only_store, &b, &producer(), &mut twin2)
-        .unwrap_or_else(|e| panic!("warm-main cold-impl track_caller walk failed: {e}; log={:?}", logged(names2.records)));
-    assert!(logged(names2.records).is_empty(), "records log must be empty: {:?}", logged(names2.records));
+    let (_, counts2) =
+        walk_records(main_key, &EveryItem, &mut main_only_store, &b, &producer(), &mut twin2)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "warm-main cold-impl track_caller walk failed: {e}; log={:?}",
+                    logged(names2.records)
+                )
+            });
+    assert!(
+        logged(names2.records).is_empty(),
+        "records log must be empty: {:?}",
+        logged(names2.records)
+    );
     assert!(counts2.found >= 1, "expected cached hit on main: {counts2}");
     assert!(counts2.made >= 2, "expected cold makes for call_plain and call_tracked: {counts2}");
-    assert_eq!(twin2.compared, counts2.make_calls(), "every cold impl entry must match byte-for-byte");
+    assert_eq!(
+        twin2.compared,
+        counts2.make_calls(),
+        "every cold impl entry must match byte-for-byte"
+    );
     assert_eq!(
         twin2.reading.program().must("reading2 program").counts().checked,
         0,
@@ -1850,8 +2036,17 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
     let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
-        .unwrap_or_else(|e| panic!("cold typed-record trait assoc const walk failed: {e}; log={:?}", logged(names.records)));
-    assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
+        .unwrap_or_else(|e| {
+            panic!(
+                "cold typed-record trait assoc const walk failed: {e}; log={:?}",
+                logged(names.records)
+            )
+        });
+    assert!(
+        logged(names.records).is_empty(),
+        "records log must be empty: {:?}",
+        logged(names.records)
+    );
     assert!(counts.made > 0, "expected makes in walk: {counts}");
     assert_eq!(twin.compared, counts.make_calls(), "every entry must match byte-for-byte");
     assert_eq!(
@@ -1931,8 +2126,17 @@ pub extern \"C-unwind\" fn main() -> i32 {
     let mut twin = Twin::new(checking, reading);
     let mut store = MemoryStore::new();
     let (_, counts) = walk_records(main_key, &EveryItem, &mut store, &b, &producer(), &mut twin)
-        .unwrap_or_else(|e| panic!("cold typed-record trait fn reified in const walk failed: {e}; log={:?}", logged(names.records)));
-    assert!(logged(names.records).is_empty(), "records log must be empty: {:?}", logged(names.records));
+        .unwrap_or_else(|e| {
+            panic!(
+                "cold typed-record trait fn reified in const walk failed: {e}; log={:?}",
+                logged(names.records)
+            )
+        });
+    assert!(
+        logged(names.records).is_empty(),
+        "records log must be empty: {:?}",
+        logged(names.records)
+    );
     assert!(counts.made > 0, "expected makes in walk: {counts}");
     assert_eq!(twin.compared, counts.make_calls(), "every entry must match byte-for-byte");
     assert_eq!(

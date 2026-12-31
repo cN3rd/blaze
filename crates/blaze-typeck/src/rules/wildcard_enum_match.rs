@@ -1,9 +1,9 @@
 //! A catch-all hides newly added enum variants, even when the arm has a guard.
 //! Inspect only the discriminant pattern. Payloads such as `Some(_)` are fine.
 
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
-use alloc::vec::Vec;
 
 use super::args_inline::TypedFinding;
 use crate::body::{Expr, Pat};
@@ -20,7 +20,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let body = self.body;
         let mut errors = Set::with_hasher(FixedState::default());
         for diag in self.diags.iter() {
-            { let table = &mut errors; let key = diag.at; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?;
+            {
+                let table = &mut errors;
+                let key = diag.at;
+                let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                reserved.map(|()| table.replace(key))
+            }
+            .map_err(table_alloc)?;
         }
         let mut variants = None;
         let mut pending = Vec::new();
@@ -33,7 +39,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             {
                 continue;
             }
-            let &raw = self.expr_ty.get(scrutinee.ix())
+            let &raw = self
+                .expr_ty
+                .get(scrutinee.ix())
                 .ok_or(CheckError::Malformed(crate::Malformed::Expr(scrutinee)))?;
             let peeled = self.peel_refs_resolved(raw)?;
             let TyView::Adt(key, _) = self.view(peeled) else { continue };
@@ -42,7 +50,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             for arm in arms {
                 if errors.contains(&At::Expr(arm.body))
                     || arm.guard.is_some_and(|g| errors.contains(&At::Expr(g)))
-                    || self.pat_contains_missing(arm.pat, &mut pending, &mut remaining, |p| errors.contains(&At::Pat(p)))?
+                    || self.pat_contains_missing(arm.pat, &mut pending, &mut remaining, |p| {
+                        errors.contains(&At::Pat(p))
+                    })?
                 {
                     continue 'matches;
                 }
@@ -80,10 +90,17 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             }
                             continue;
                         }
-                        Pat::Missing | Pat::Tuple { .. }
-                        | Pat::Lit(_) | Pat::NegLit(_) | Pat::Path(_) | Pat::TupleStruct { .. }
-                        | Pat::Struct { .. } | Pat::Record { .. } | Pat::Slice { .. }
-                        | Pat::Range { .. } | Pat::Regex { .. } => continue,
+                        Pat::Missing
+                        | Pat::Tuple { .. }
+                        | Pat::Lit(_)
+                        | Pat::NegLit(_)
+                        | Pat::Path(_)
+                        | Pat::TupleStruct { .. }
+                        | Pat::Struct { .. }
+                        | Pat::Record { .. }
+                        | Pat::Slice { .. }
+                        | Pat::Range { .. }
+                        | Pat::Regex { .. } => continue,
                     }
                     let at = self.range_of(At::Pat(p));
                     self.typed_findings.push(TypedFinding::WildcardEnumMatch { enum_adt: key, at });
@@ -100,12 +117,24 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let mut ids = Set::with_hasher(FixedState::default());
         for &(at, def) in self.defs.iter() {
             if let (At::Pat(id), Def::Ctor { .. } | Def::Const(_)) = (at, def) {
-                { let table = &mut ids; let key = id; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?;
+                {
+                    let table = &mut ids;
+                    let key = id;
+                    let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.replace(key))
+                }
+                .map_err(table_alloc)?;
             }
         }
         for &(id, kind) in self.union_pats.iter() {
             if matches!(kind, UnionPat::Variant(_)) {
-                { let table = &mut ids; let key = id; let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.replace(key)) }.map_err(table_alloc)?;
+                {
+                    let table = &mut ids;
+                    let key = id;
+                    let reserved = if table.contains(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.replace(key))
+                }
+                .map_err(table_alloc)?;
             }
         }
         Ok(ids)

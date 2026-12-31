@@ -1,9 +1,11 @@
 //! Driver hooks for outlining files, solving name cells and expanding macros.
 
-
-use blaze_ids::id::ItemKey;
-use blaze_zir::{Extensions, file_items::{Bodies, Outline, outline_with_defaults}};
 use alloc::vec::Vec;
+use blaze_ids::id::ItemKey;
+use blaze_zir::{
+    Extensions,
+    file_items::{Bodies, Outline, outline_with_defaults},
+};
 
 /// Runs `f` for each index below `n` and appends results in index order.
 /// Neither the captures nor the results have thread bounds. Drivers must

@@ -160,7 +160,10 @@ fn cfg_aliases_pattern_preserves_dollar_crate_and_block_modules() {
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let app_notes: Vec<String> = names.notes(2).iter().map(|n| format!("{n:?}")).collect();
-    assert!(app_notes.is_empty(), "app must resolve with zero notes (no ForeignDollarCrate): {app_notes:?}");
+    assert!(
+        app_notes.is_empty(),
+        "app must resolve with zero notes (no ForeignDollarCrate): {app_notes:?}"
+    );
 
     let cfg_aliases_key = names.krate(1).key;
     let app = names.krate(2);
@@ -181,14 +184,21 @@ fn cfg_aliases_pattern_preserves_dollar_crate_and_block_modules() {
 
     // Expansion block modules (`__blaze_block_x...`) must be filed into `names_record`.
     let names_bytes = aligned(&names_record::encode(app).expect("encode names_record"), bump);
-    let nrec = NamesRecord::open(names_record::Verified::check(names_bytes).expect("verify names_record"));
+    let nrec =
+        NamesRecord::open(names_record::Verified::check(names_bytes).expect("verify names_record"));
     let has_exp_block = app.done.keys().any(|&m| {
-        app.anonymous(m) && app.path_of(m).map_or(false, |p| p.contains(crate::expanded_blocks::EXPANSION_BLOCK))
+        app.anonymous(m)
+            && app.path_of(m).map_or(false, |p| p.contains(crate::expanded_blocks::EXPANSION_BLOCK))
     });
     assert!(has_exp_block, "app must create expansion block modules (__blaze_block_x...)");
     for &m in app.done.keys() {
-        if app.anonymous(m) && app.path_of(m).map_or(false, |p| p.contains(crate::expanded_blocks::EXPANSION_BLOCK)) {
-            assert!(nrec.scope(m).is_some(), "expansion block module {m:?} must be present in names_record");
+        if app.anonymous(m)
+            && app.path_of(m).map_or(false, |p| p.contains(crate::expanded_blocks::EXPANSION_BLOCK))
+        {
+            assert!(
+                nrec.scope(m).is_some(),
+                "expansion block module {m:?} must be present in names_record"
+            );
         }
     }
 
@@ -198,18 +208,32 @@ fn cfg_aliases_pattern_preserves_dollar_crate_and_block_modules() {
         use crate::items_record::{self, ItemsRecord};
 
         let matcher_key = matcher.0;
-        let items_bytes = aligned(&items_record::encode_with(app, &names).expect("encode items_record"), bump);
+        let items_bytes =
+            aligned(&items_record::encode_with(app, &names).expect("encode items_record"), bump);
         let irec = ItemsRecord::open(items_bytes).expect("open items_record");
         let row = irec.macro_row(matcher_key).expect("macro_row").expect("matcher row present");
-        assert_eq!(row.dollar_crate, Some(cfg_aliases_key), "items_record must round-trip dollar_crate");
+        assert_eq!(
+            row.dollar_crate,
+            Some(cfg_aliases_key),
+            "items_record must round-trip dollar_crate"
+        );
         let round_src = irec
             .macro_src(matcher_key, &|what| match what {
-                items_record::TextOf::Expansion { call } => app.expansions.get(&call).and_then(|e| e.made.map(|m| m.text)),
-                items_record::TextOf::File { index, .. } => app.files.get(usize::try_from(index).expect("fixture file index")).map(|f| f.text),
+                items_record::TextOf::Expansion { call } => {
+                    app.expansions.get(&call).and_then(|e| e.made.map(|m| m.text))
+                }
+                items_record::TextOf::File { index, .. } => app
+                    .files
+                    .get(usize::try_from(index).expect("fixture file index"))
+                    .map(|f| f.text),
             })
             .expect("macro_src")
             .expect("matcher macro_src present");
-        assert_eq!(round_src.dollar_crate, Some(cfg_aliases_key), "items_record::macro_src must round-trip dollar_crate");
+        assert_eq!(
+            round_src.dollar_crate,
+            Some(cfg_aliases_key),
+            "items_record::macro_src must round-trip dollar_crate"
+        );
     }
 }
 
@@ -228,8 +252,17 @@ fn exported_generated_macro_preserves_dollar_crate_across_records_and_reaches() 
     ];
     let bump = crate::tests::retained();
     let wait = core::time::Duration::from_secs(30);
-    let (solved, _) = resolve_by_records_in(&crates, Sysroot::default(), &FILES, &Serial, &Ready::serial(wait), false, Form::InPlace, bump)
-        .unwrap_or_else(|e| panic!("resolve_by_records_in: {e:?}"));
+    let (solved, _) = resolve_by_records_in(
+        &crates,
+        Sysroot::default(),
+        &FILES,
+        &Serial,
+        &Ready::serial(wait),
+        false,
+        Form::InPlace,
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("resolve_by_records_in: {e:?}"));
 
     let dep_a_key = crates[0].key;
 
@@ -238,25 +271,42 @@ fn exported_generated_macro_preserves_dollar_crate_across_records_and_reaches() 
     let mid_bytes = aligned(&solved[1].record, bump);
     let mid_rec = DepRecord::open(Verified::check(mid_bytes).expect("verify mid scope_record"));
     let reaches: Vec<_> = mid_rec.reaches().iter().collect();
-    assert!(reaches.contains(&dep_a_key), "mid's scope_record reaches must contain dep_a: {reaches:?}");
+    assert!(
+        reaches.contains(&dep_a_key),
+        "mid's scope_record reaches must contain dep_a: {reaches:?}"
+    );
     let from_dep_a = mid_rec
         .macros()
         .filter_map(|k| mid_rec.macro_of(k))
         .find(|m| m.name == "from_dep_a")
         .expect("from_dep_a exported in mid's scope_record");
-    assert_eq!(from_dep_a.dollar_crate, Some(dep_a_key), "scope_record must round-trip dollar_crate");
+    assert_eq!(
+        from_dep_a.dollar_crate,
+        Some(dep_a_key),
+        "scope_record must round-trip dollar_crate"
+    );
 
     // Consumer must resolve `Reexported` cleanly with zero notes and attribute `$crate` to `dep_a`.
-    assert!(solved[2].names.done.values().all(|d| d.scope.errors.is_empty()), "consumer record-solve scope errors");
+    assert!(
+        solved[2].names.done.values().all(|d| d.scope.errors.is_empty()),
+        "consumer record-solve scope errors"
+    );
     let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
         .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(2).is_empty(), "consumer notes: {:?}", names.notes(2));
     let reexported = names
-        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Reexported"] })
+        .item_at(
+            names.root(2),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["Reexported"] },
+        )
         .unwrap_or_else(|e| panic!("consumer::Reexported must resolve: {e:?}"));
     assert_eq!(reexported.krate, 2);
     let consumer_roots = super::expansion_roots(names.krate(2));
-    assert!(consumer_roots.contains(&dep_a_key), "consumer expansion of mid::from_dep_a! must attribute $crate to dep_a: {consumer_roots:?}");
+    assert!(
+        consumer_roots.contains(&dep_a_key),
+        "consumer expansion of mid::from_dep_a! must attribute $crate to dep_a: {consumer_roots:?}"
+    );
 }
 
 #[test]
@@ -272,8 +322,14 @@ fn mixed_dollar_crate_in_single_generated_macro_refuses_cleanly() {
         input("dep_b", "/dep_b/src/lib.rs", &[("dep_a", 0)]),
         input("app", "/app/src/lib.rs", &[("dep_a", 0), ("dep_b", 1)]),
     ];
-    let names_two = resolve_crates(&crates_two, Sysroot::default(), &FILES_TWO_DEPS, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates two deps: {e}"));
+    let names_two = resolve_crates(
+        &crates_two,
+        Sysroot::default(),
+        &FILES_TWO_DEPS,
+        &Serial,
+        crate::tests::retained(),
+    )
+    .unwrap_or_else(|e| panic!("resolve_crates two deps: {e}"));
     let dep_b_key = names_two.krate(1).key;
     let saw_foreign_two = names_two.notes(2).iter().any(|note| {
         matches!(note, NamesNote::Expand { note: ExpandNote::ForeignDollarCrate { krate, .. }, .. } if *krate == dep_b_key)
@@ -287,16 +343,20 @@ fn mixed_dollar_crate_in_single_generated_macro_refuses_cleanly() {
     assert!(!has_mixed_two, "refused mixed_m must not be lowered into app's macros");
 
     // Case 2: Single generated `macro_rules!` mixing `$crate` from `dep_a` AND unmarked `$crate` from `here`.
-    static FILES_HERE: WorldSources = WorldSources(&[
-        &[("/dep_a/src/lib.rs", DEP_A)],
-        &[("/app/src/lib.rs", MIX_DEP_AND_HERE)],
-    ]);
+    static FILES_HERE: WorldSources =
+        WorldSources(&[&[("/dep_a/src/lib.rs", DEP_A)], &[("/app/src/lib.rs", MIX_DEP_AND_HERE)]]);
     let crates_here = [
         input("dep_a", "/dep_a/src/lib.rs", &[]),
         input("app", "/app/src/lib.rs", &[("dep_a", 0)]),
     ];
-    let names_here = resolve_crates(&crates_here, Sysroot::default(), &FILES_HERE, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates dep+here: {e}"));
+    let names_here = resolve_crates(
+        &crates_here,
+        Sysroot::default(),
+        &FILES_HERE,
+        &Serial,
+        crate::tests::retained(),
+    )
+    .unwrap_or_else(|e| panic!("resolve_crates dep+here: {e}"));
     let dep_a_key = names_here.krate(0).key;
     let saw_foreign_here = names_here.notes(1).iter().any(|note| {
         matches!(note, NamesNote::Expand { note: ExpandNote::ForeignDollarCrate { krate, .. }, .. } if *krate == dep_a_key)
@@ -306,8 +366,17 @@ fn mixed_dollar_crate_in_single_generated_macro_refuses_cleanly() {
         "mixing `$crate` from dep_a and here in one generated macro_rules! must refuse with ForeignDollarCrate(dep_a); notes: {:?}",
         names_here.notes(1)
     );
-    let has_mixed_here: Option<ItemKey> = names_here.krate(1).tables.macros.iter().find(|(_, m)| m.name == "mixed_m").map(|(&k, _)| k);
-    assert!(has_mixed_here.is_none(), "refused mixed_m (dep+here) must not be lowered into app's macros");
+    let has_mixed_here: Option<ItemKey> = names_here
+        .krate(1)
+        .tables
+        .macros
+        .iter()
+        .find(|(_, m)| m.name == "mixed_m")
+        .map(|(&k, _)| k);
+    assert!(
+        has_mixed_here.is_none(),
+        "refused mixed_m (dep+here) must not be lowered into app's macros"
+    );
 }
 
 #[test]
@@ -373,20 +442,38 @@ mid::m!();
 
     // `mid::helper!()` must have expanded (declaring `FromMidHelper`), NOT `dep_a::helper!()`.
     let from_mid = names
-        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromMidHelper"] })
+        .item_at(
+            names.root(2),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["FromMidHelper"] },
+        )
         .unwrap_or_else(|e| panic!("consumer::FromMidHelper must exist (mid::helper! ran): {e:?}"));
     assert_eq!(from_mid.krate, 2);
-    let from_dep_a = names.item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromDepAHelper"] });
+    let from_dep_a = names.item_at(
+        names.root(2),
+        Namespace::Types,
+        Written { kind: PathKind::Plain, segments: &["FromDepAHelper"] },
+    );
     assert!(from_dep_a.is_err(), "dep_a::helper! must NOT have been invoked: {from_dep_a:?}");
 
     // `FromA` must exist and the `$crate` root written for `$crate::TypeA` must attribute to `dep_a`
     // while the `local_inner_macros` prefix for `helper!()` must attribute to `mid`.
     let from_a = names
-        .item_at(names.root(2), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromA"] })
+        .item_at(
+            names.root(2),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["FromA"] },
+        )
         .unwrap_or_else(|e| panic!("consumer::FromA must exist: {e:?}"));
     assert_eq!(from_a.krate, 2);
 
     let consumer_roots = super::expansion_roots(names.krate(2));
-    assert!(consumer_roots.contains(&dep_a_key), "consumer expansion must attribute `$crate::TypeA` to dep_a: {consumer_roots:?}");
-    assert!(consumer_roots.contains(&mid_key), "consumer expansion must attribute `local_inner_macros` `helper!()` to mid: {consumer_roots:?}");
+    assert!(
+        consumer_roots.contains(&dep_a_key),
+        "consumer expansion must attribute `$crate::TypeA` to dep_a: {consumer_roots:?}"
+    );
+    assert!(
+        consumer_roots.contains(&mid_key),
+        "consumer expansion must attribute `local_inner_macros` `helper!()` to mid: {consumer_roots:?}"
+    );
 }

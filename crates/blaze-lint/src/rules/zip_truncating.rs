@@ -64,7 +64,8 @@ const OPTION_METHODS_AFTER: [&str; 10] = [
     "ok_or_else",
 ];
 
-const OPTION_PRODUCERS: [&str; 8] = ["get", "get_mut", "ok", "first", "last", "next", "find", "pop"];
+const OPTION_PRODUCERS: [&str; 8] =
+    ["get", "get_mut", "ok", "first", "last", "next", "find", "pop"];
 
 /// Fused single-pass entry point for method and pipe calls to `zip`.
 #[inline]
@@ -152,7 +153,8 @@ fn operand(view: &View<'_, '_>, mut start: usize, mut end: usize) -> Operand {
         }
         let name = if view.punct(last, b')') {
             let Some(open) = view.opening(last).filter(|&k| k >= start) else { break };
-            if open == start || matches!(view.ident(open - 1), Some("in" | "return" | "break" | "match"))
+            if open == start
+                || matches!(view.ident(open - 1), Some("in" | "return" | "break" | "match"))
                 || (view.path_ident(open - 1).is_none() && !view.punct(open - 1, b')'))
             {
                 start = open + 1;
@@ -182,7 +184,10 @@ fn operand(view: &View<'_, '_>, mut start: usize, mut end: usize) -> Operand {
         }
         let operator = name - 1 - usize::from(pipe);
         if ITER_PRODUCERS.contains(&callee) {
-            if operator > start && view.punct(operator - 1, b']') && statement_has_min_truncation(view, operator) {
+            if operator > start
+                && view.punct(operator - 1, b']')
+                && statement_has_min_truncation(view, operator)
+            {
                 return Operand::Intentional;
             }
             return Operand::Iter;
@@ -193,9 +198,23 @@ fn operand(view: &View<'_, '_>, mut start: usize, mut end: usize) -> Operand {
         if matches!(callee, "take" | "cycle") {
             return Operand::Intentional;
         }
-        if matches!(callee, "map" | "filter" | "filter_map" | "flat_map" | "flatten" | "inspect"
-            | "enumerate" | "rev" | "copied" | "cloned" | "skip" | "step_by" | "fuse" | "peekable")
-            && operator > start
+        if matches!(
+            callee,
+            "map"
+                | "filter"
+                | "filter_map"
+                | "flat_map"
+                | "flatten"
+                | "inspect"
+                | "enumerate"
+                | "rev"
+                | "copied"
+                | "cloned"
+                | "skip"
+                | "step_by"
+                | "fuse"
+                | "peekable"
+        ) && operator > start
         {
             end = operator;
         } else {
@@ -243,25 +262,36 @@ fn statement_has_min_truncation(view: &View<'_, '_>, slice_at: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::ZipTruncating;
 
     #[test]
     fn piped_zip_preserves_explicit_truncation() {
-        assert_eq!(found(R, "fn f() { a.iter() |> zip(b); }", FILE),
-            [("zip-truncating", "|> zip(b)")]);
-        assert_eq!(found(R, "fn f() { a |> iter |> copied |> zip(b); }", FILE),
-            [("zip-truncating", "|> zip(b)")]);
-        assert_eq!(found(R, "fn f() { a |> zip(b.iter(), _); }", FILE),
-            [("zip-truncating", "|> zip(b.iter(), _)")]);
-        none(R, &[
-            "fn f() { a.iter() |> take(4) |> zip(b.iter()); }",
-            "fn f() { a.iter() |> take(4) |> copied |> zip(b.iter()); }",
-            "fn f() { let n = a.len().min(b.len()); a[..n] |> iter |> zip(b); }",
-            "fn f() { a.iter() |> zip(_, 0..); }",
-            "fn f() { a.first() |> zip(b.first()); }",
-        ]);
+        assert_eq!(
+            found(R, "fn f() { a.iter() |> zip(b); }", FILE),
+            [("zip-truncating", "|> zip(b)")]
+        );
+        assert_eq!(
+            found(R, "fn f() { a |> iter |> copied |> zip(b); }", FILE),
+            [("zip-truncating", "|> zip(b)")]
+        );
+        assert_eq!(
+            found(R, "fn f() { a |> zip(b.iter(), _); }", FILE),
+            [("zip-truncating", "|> zip(b.iter(), _)")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { a.iter() |> take(4) |> zip(b.iter()); }",
+                "fn f() { a.iter() |> take(4) |> copied |> zip(b.iter()); }",
+                "fn f() { let n = a.len().min(b.len()); a[..n] |> iter |> zip(b); }",
+                "fn f() { a.iter() |> zip(_, 0..); }",
+                "fn f() { a.first() |> zip(b.first()); }",
+            ],
+        );
     }
 
     #[test]
@@ -286,16 +316,25 @@ mod tests {
     #[test]
     fn flags_truncating_zip_on_slice_and_collection_iterators() {
         assert!(
-            found(R, "fn f(a: &[u32], b: &[u32]) { for (x, y) in a.iter().zip(b.iter()) {} }", FILE)
-                == [("zip-truncating", ".zip(b.iter())")]
+            found(
+                R,
+                "fn f(a: &[u32], b: &[u32]) { for (x, y) in a.iter().zip(b.iter()) {} }",
+                FILE
+            ) == [("zip-truncating", ".zip(b.iter())")]
         );
         assert!(
-            found(R, "fn f(a: &mut [u32], b: &[u32]) { for (x, y) in a.iter_mut().zip(b) { *x += *y; } }", FILE)
-                == [("zip-truncating", ".zip(b)")]
+            found(
+                R,
+                "fn f(a: &mut [u32], b: &[u32]) { for (x, y) in a.iter_mut().zip(b) { *x += *y; } }",
+                FILE
+            ) == [("zip-truncating", ".zip(b)")]
         );
         assert!(
-            found(R, "fn f(a: Vec<u32>, b: Vec<u32>) { for (x, y) in a.into_iter().zip(b.into_iter()) {} }", FILE)
-                == [("zip-truncating", ".zip(b.into_iter())")]
+            found(
+                R,
+                "fn f(a: Vec<u32>, b: Vec<u32>) { for (x, y) in a.into_iter().zip(b.into_iter()) {} }",
+                FILE
+            ) == [("zip-truncating", ".zip(b.into_iter())")]
         );
         assert!(
             found(R, "fn f(a: &str, b: &str) { for (x, y) in a.bytes().zip(b.bytes()) {} }", FILE)
@@ -319,24 +358,39 @@ mod tests {
 
     #[test]
     fn nested_calls_do_not_exempt_the_outer_zip() {
-        assert!(found(R, "fn f() { a.iter().zip(b.iter().map(|x| x.min(4))); }", FILE)
-            == [("zip-truncating", ".zip(b.iter().map(|x| x.min(4)))")]);
-        assert!(found(R, "fn f() { a.iter().map(|x| x.min(4)).zip(b.iter()); }", FILE)
-            == [("zip-truncating", ".zip(b.iter())")]);
-        assert!(found(R, "fn f() { a.iter().map(|x| x.min(4)).zip(&b[..n]); }", FILE)
-            == [("zip-truncating", ".zip(&b[..n])")]);
-        assert!(found(R, "fn f() { a.iter().copied().zip(b); }", FILE)
-            == [("zip-truncating", ".zip(b)")]);
-        assert!(found(R, "fn f() { xs.zip(b.iter(),); }", FILE)
-            == [("zip-truncating", ".zip(b.iter(),)")]);
-        assert!(found(R, "fn f() { a.iter().zip(core::iter::repeat_n(0, n)); }", FILE)
-            == [("zip-truncating", ".zip(core::iter::repeat_n(0, n))")]);
-        none(R, &[
-            "fn f() { a.iter().zip((0..),); }",
-            "fn f() { for x in (0..).zip(b.iter()) {} }",
-            "fn f() { a.iter().zip(&b[..a.len().min(b.len())]); }",
-            "fn f() { a.iter().take(n).copied().zip(b.iter()); }",
-        ]);
+        assert!(
+            found(R, "fn f() { a.iter().zip(b.iter().map(|x| x.min(4))); }", FILE)
+                == [("zip-truncating", ".zip(b.iter().map(|x| x.min(4)))")]
+        );
+        assert!(
+            found(R, "fn f() { a.iter().map(|x| x.min(4)).zip(b.iter()); }", FILE)
+                == [("zip-truncating", ".zip(b.iter())")]
+        );
+        assert!(
+            found(R, "fn f() { a.iter().map(|x| x.min(4)).zip(&b[..n]); }", FILE)
+                == [("zip-truncating", ".zip(&b[..n])")]
+        );
+        assert!(
+            found(R, "fn f() { a.iter().copied().zip(b); }", FILE)
+                == [("zip-truncating", ".zip(b)")]
+        );
+        assert!(
+            found(R, "fn f() { xs.zip(b.iter(),); }", FILE)
+                == [("zip-truncating", ".zip(b.iter(),)")]
+        );
+        assert!(
+            found(R, "fn f() { a.iter().zip(core::iter::repeat_n(0, n)); }", FILE)
+                == [("zip-truncating", ".zip(core::iter::repeat_n(0, n))")]
+        );
+        none(
+            R,
+            &[
+                "fn f() { a.iter().zip((0..),); }",
+                "fn f() { for x in (0..).zip(b.iter()) {} }",
+                "fn f() { a.iter().zip(&b[..a.len().min(b.len())]); }",
+                "fn f() { a.iter().take(n).copied().zip(b.iter()); }",
+            ],
+        );
     }
 
     #[test]
@@ -374,6 +428,13 @@ mod tests {
 
         let partial = "fn f(a: &[u32], b: &[u32]) { #[allow(blaze::zip_truncating)] let _ = a.iter().zip(b.iter()); let _ = b.iter().zip(a.iter()); }";
         assert!(found(R, partial, FILE) == [("zip-truncating", ".zip(a.iter())")]);
-        assert!(found(R, "fn f(a: &[u32], b: &[u32]) { let _ = a.iter().zip(b.iter()); }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(
+                R,
+                "fn f(a: &[u32], b: &[u32]) { let _ = a.iter().zip(b.iter()); }",
+                Scope::file(TestBits::CFG, false, false)
+            )
+            .is_empty()
+        );
     }
 }

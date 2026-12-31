@@ -34,26 +34,23 @@ pub(crate) use body_cache::{compile_blzlir_to_opt_in, encode_built_lir_in};
 pub(crate) use failure::{FailurePolicy, WalkFailureCollector};
 pub(crate) use permit::PoolGrant;
 pub(crate) use procs::PoolClock;
-pub(crate) use progress::{
-    ActiveWorkerSlots, WalkProgress, format_item_short_label,
-};
-pub(crate) use telemetry::{
-    BuildPhase, PhaseSnapshot,
-    active_telemetry_snapshot, enter_active_phase,
-    format_profile_phase_line,
-};
+pub(crate) use progress::{ActiveWorkerSlots, WalkProgress, format_item_short_label};
 pub(crate) use reachable_wave::{Locality, ReachableRoots, ReachableWave};
 pub(crate) use sched::{
     BatchWalkBegin, BatchWalkConfig, BatchWalkDriver, BatchWalkHost, CachedLirTierDriver,
-    CachedLirTierPool, MAX_WORKERS, MultiSuiteConfig,
-    MultiSuiteDriver, MultiSuiteError, MultiSuitePool, PER_WORKER_IN_FLIGHT, SuiteAsker, TieredJitDriver, TieredJitError,
+    CachedLirTierPool, MAX_WORKERS, MultiSuiteConfig, MultiSuiteDriver, MultiSuiteError,
+    MultiSuitePool, PER_WORKER_IN_FLIGHT, SuiteAsker, TieredJitDriver, TieredJitError,
     TieredJitPool, WALK_END_WAIT,
+};
+pub(crate) use telemetry::{
+    BuildPhase, PhaseSnapshot, active_telemetry_snapshot, enter_active_phase,
+    format_profile_phase_line,
 };
 pub(crate) use worker::{
     CachedLirWork, CompileError, CompileOutcome, CompileRequest, CompileSuccess, LirKeySpec,
-    RunCratesSource, SerialMaker, SuiteFront, SuiteRequest, SuiteSource,
-    TierUpOutcome, TierUpWork, VerifyCandidate, WorkerEpochParts, WorkerInitError, WorkerSource,
-    WorkerVerify, panicked_refusal,
+    RunCratesSource, SerialMaker, SuiteFront, SuiteRequest, SuiteSource, TierUpOutcome, TierUpWork,
+    VerifyCandidate, WorkerEpochParts, WorkerInitError, WorkerSource, WorkerVerify,
+    panicked_refusal,
 };
 
 use blaze_ladder::body_ids::{BodyIds, Form, Make, One, Scratch, Walk, WalkError};
@@ -74,10 +71,7 @@ use crate::job_texts::Procs;
 /// Keep adjacent worker queues independent, including their parking state.
 type PoolQueue<T> = crossbeam_utils::CachePadded<channel::Channel<T>>;
 
-fn pool_queue<T>(
-    name: &'static str,
-    capacity: core::num::NonZeroUsize,
-) -> PoolQueue<T> {
+fn pool_queue<T>(name: &'static str, capacity: core::num::NonZeroUsize) -> PoolQueue<T> {
     crossbeam_utils::CachePadded::new(channel::Channel::new(name, capacity.get()))
 }
 
@@ -104,15 +98,7 @@ impl CodePool {
         S: WorkerSource,
         H: BatchWalkHost<S::Grant, S::PendingBatch>,
     {
-        BatchWalkDriver::run(
-            source,
-            shared_front,
-            procs,
-            config,
-            next_row,
-            progress,
-            host,
-        )
+        BatchWalkDriver::run(source, shared_front, procs, config, next_row, progress, host)
     }
 
     /// Spawns a live tiered JIT worker pool (Tier-0 compile workers + persistent per-epoch Tier-1

@@ -20,10 +20,10 @@
 
 use blaze_build::layout::LayoutFacts;
 use blaze_build::{BuildError, CoroutineOf, coroutine_of};
+use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
-use blaze_typeck::{ItemKey, List, PNode, PTy, PortableTys};
 
 #[inline]
 fn coro_key(of: CoroutineOf) -> (ItemKey, List, u32) {
@@ -31,7 +31,8 @@ fn coro_key(of: CoroutineOf) -> (ItemKey, List, u32) {
 }
 
 /// The refusal of a coroutine whose state holds itself by value.
-pub(crate) const HOLDS_ITSELF: &str = "a coroutine whose state holds itself (E0733: recursion in an async fn requires boxing)";
+pub(crate) const HOLDS_ITSELF: &str =
+    "a coroutine whose state holds itself (E0733: recursion in an async fn requires boxing)";
 
 /// The deepest chain of coroutines held one inside another by value that one demand lays out,
 /// and the most coroutines it lists (rule 18): past it the demand is refused by name.
@@ -128,15 +129,32 @@ fn adt_field_mentions_opaque_or_coro(types: blaze_typeck::PTys<'_>, ty: PTy) -> 
                     }
                 }
             }
-            PNode::Array(inner, _) | PNode::Pat(inner, _) | PNode::Ref(_, inner) | PNode::Ptr(_, inner) | PNode::Slice(inner) => {
+            PNode::Array(inner, _)
+            | PNode::Pat(inner, _)
+            | PNode::Ref(_, inner)
+            | PNode::Ptr(_, inner)
+            | PNode::Slice(inner) => {
                 let Some(slot) = stack.get_mut(len) else { return true };
                 *slot = inner;
                 len += 1;
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Str | PNode::Never | PNode::OutRef(_) | PNode::Param(_) | PNode::Alias { .. }
-            | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::OutRef(_)
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {}
         }
     }
     false
@@ -155,8 +173,7 @@ fn collect_coroutines(
         todo.push((r, Walk::Inline));
     }
     // Every ground type entered, storing the strongest `Walk` mode already run (O(1) per type).
-    let mut seen: Map<PTy, Walk, FixedState> =
-        Map::with_hasher(FixedState::default());
+    let mut seen: Map<PTy, Walk, FixedState> = Map::with_hasher(FixedState::default());
     let mut out_seen: Set<(ItemKey, List, u32), FixedState> =
         Set::with_hasher(FixedState::default());
     let mut args: Vec<PTy> = Vec::new();
@@ -409,7 +426,9 @@ pub(crate) fn layout_order(
                 let of_key = coro_key(of);
                 on_stack.remove(&of_key);
                 if order.len() >= MOST_HELD {
-                    return Err(OrderError::Build(BuildError::UnsupportedSig { what: "more than 4096 coroutine states demanded by one instance" }));
+                    return Err(OrderError::Build(BuildError::UnsupportedSig {
+                        what: "more than 4096 coroutine states demanded by one instance",
+                    }));
                 }
                 ordered.insert(of_key);
                 order.push(of);
@@ -431,7 +450,9 @@ pub(crate) fn layout_order(
                 continue;
             }
             if stack.len() >= MOST_HELD {
-                return Err(OrderError::Build(BuildError::UnsupportedSig { what: "more than 4096 futures held one inside another by value" }));
+                return Err(OrderError::Build(BuildError::UnsupportedSig {
+                    what: "more than 4096 futures held one inside another by value",
+                }));
             }
             let Some(held) = held_by(child).map_err(OrderError::Build)? else { continue };
             on_stack.insert(child_key);
@@ -462,19 +483,48 @@ mod tests {
     struct EmptyFacts;
 
     impl LayoutFacts for EmptyFacts {
-        fn adt(&self, _key: ItemKey) -> Option<Adt<'_>> { None }
-        fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> { Err(Missing { item: key }) }
-        fn discriminant(&self, adt: ItemKey, _variant: u32) -> Result<Option<i128>, Missing> { Err(Missing { item: adt }) }
-        fn valid_range(&self, key: ItemKey) -> Result<ValidRange, Missing> { Err(Missing { item: key }) }
-        fn normalize(&self, _trait_: ItemKey, _name: Name, _args: &[PTy], _ground: &mut PortableTys<'_>) -> Result<blaze_build::NormStep, BuildError> {
+        fn adt(&self, _key: ItemKey) -> Option<Adt<'_>> {
+            None
+        }
+        fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> {
+            Err(Missing { item: key })
+        }
+        fn discriminant(&self, adt: ItemKey, _variant: u32) -> Result<Option<i128>, Missing> {
+            Err(Missing { item: adt })
+        }
+        fn valid_range(&self, key: ItemKey) -> Result<ValidRange, Missing> {
+            Err(Missing { item: key })
+        }
+        fn normalize(
+            &self,
+            _trait_: ItemKey,
+            _name: Name,
+            _args: &[PTy],
+            _ground: &mut PortableTys<'_>,
+        ) -> Result<blaze_build::NormStep, BuildError> {
             Err(BuildError::Malformed { what: "unused" })
         }
-        fn closure(&self, _owner: ItemKey, _ordinal: u32) -> Option<ClosureFacts<'_>> { None }
-        fn coroutine(&self, _owner: ItemKey, _ordinal: u32) -> Option<CoroutineFacts<'_>> { None }
-        fn coroutine_state(&self, owner: ItemKey, _ordinal: u32, _args: &[PTy], _ground: PTys<'_>) -> Result<Option<StateShape>, Missing> {
+        fn closure(&self, _owner: ItemKey, _ordinal: u32) -> Option<ClosureFacts<'_>> {
+            None
+        }
+        fn coroutine(&self, _owner: ItemKey, _ordinal: u32) -> Option<CoroutineFacts<'_>> {
+            None
+        }
+        fn coroutine_state(
+            &self,
+            owner: ItemKey,
+            _ordinal: u32,
+            _args: &[PTy],
+            _ground: PTys<'_>,
+        ) -> Result<Option<StateShape>, Missing> {
             Err(Missing { item: owner })
         }
-        fn opaque_hidden(&self, _opaque: ItemKey, _args: &[PTy], _ground: &mut PortableTys<'_>) -> Result<PTy, BuildError> {
+        fn opaque_hidden(
+            &self,
+            _opaque: ItemKey,
+            _args: &[PTy],
+            _ground: &mut PortableTys<'_>,
+        ) -> Result<PTy, BuildError> {
             Err(BuildError::Malformed { what: "unused" })
         }
     }
@@ -485,11 +535,23 @@ mod tests {
         let mut ground = PortableTys::new();
         let owner = ItemKey(42);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
-        let coro = crate::must_ok(ground.intern(PNode::Coroutine { owner, ordinal: 0, args: empty }), "intern coroutine fixture type");
-        let raw_ptr = crate::must_ok(ground.intern(PNode::Ptr(Mutbl::Not, coro)), "intern coroutine fixture type");
-        let mut_ref = crate::must_ok(ground.intern(PNode::Ref(Mutbl::Mut, coro)), "intern coroutine fixture type");
+        let coro = crate::must_ok(
+            ground.intern(PNode::Coroutine { owner, ordinal: 0, args: empty }),
+            "intern coroutine fixture type",
+        );
+        let raw_ptr = crate::must_ok(
+            ground.intern(PNode::Ptr(Mutbl::Not, coro)),
+            "intern coroutine fixture type",
+        );
+        let mut_ref = crate::must_ok(
+            ground.intern(PNode::Ref(Mutbl::Mut, coro)),
+            "intern coroutine fixture type",
+        );
         let fn_args = crate::must_ok(ground.intern_list(&[coro]), "intern coroutine fixture type");
-        let fn_def = crate::must_ok(ground.intern(PNode::FnDef(ItemKey(7), fn_args)), "intern coroutine fixture type");
+        let fn_def = crate::must_ok(
+            ground.intern(PNode::FnDef(ItemKey(7), fn_args)),
+            "intern coroutine fixture type",
+        );
 
         let expected = CoroutineOf { owner, ordinal: 0, owner_args: empty };
         let held = held_coroutines(&mut ground, &[raw_ptr, mut_ref, fn_def], &EmptyFacts).ok();
@@ -507,7 +569,10 @@ mod tests {
         let mut ground = PortableTys::new();
         let owner = ItemKey(99);
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
-        let closure = crate::must_ok(ground.intern(PNode::Closure { owner, ordinal: 2, args: empty }), "intern coroutine fixture type");
+        let closure = crate::must_ok(
+            ground.intern(PNode::Closure { owner, ordinal: 2, args: empty }),
+            "intern coroutine fixture type",
+        );
         let err = held_coroutines(&mut ground, &[closure], &EmptyFacts);
         assert!(
             matches!(err, Err(BuildError::ClosureOwnerUnchecked { owner: o, ordinal: 2 }) if o == owner),
@@ -528,18 +593,45 @@ mod tests {
                 self.asked.borrow_mut().push(key);
                 None
             }
-            fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> { Err(Missing { item: key }) }
-            fn discriminant(&self, adt: ItemKey, _variant: u32) -> Result<Option<i128>, Missing> { Err(Missing { item: adt }) }
-            fn valid_range(&self, key: ItemKey) -> Result<ValidRange, Missing> { Err(Missing { item: key }) }
-            fn normalize(&self, _trait_: ItemKey, _name: Name, _args: &[PTy], _ground: &mut PortableTys<'_>) -> Result<blaze_build::NormStep, BuildError> {
+            fn repr(&self, key: ItemKey) -> Result<ReprAttrs, Missing> {
+                Err(Missing { item: key })
+            }
+            fn discriminant(&self, adt: ItemKey, _variant: u32) -> Result<Option<i128>, Missing> {
+                Err(Missing { item: adt })
+            }
+            fn valid_range(&self, key: ItemKey) -> Result<ValidRange, Missing> {
+                Err(Missing { item: key })
+            }
+            fn normalize(
+                &self,
+                _trait_: ItemKey,
+                _name: Name,
+                _args: &[PTy],
+                _ground: &mut PortableTys<'_>,
+            ) -> Result<blaze_build::NormStep, BuildError> {
                 Err(BuildError::Malformed { what: "unused" })
             }
-            fn closure(&self, _owner: ItemKey, _ordinal: u32) -> Option<ClosureFacts<'_>> { None }
-            fn coroutine(&self, _owner: ItemKey, _ordinal: u32) -> Option<CoroutineFacts<'_>> { None }
-            fn coroutine_state(&self, owner: ItemKey, _ordinal: u32, _args: &[PTy], _ground: PTys<'_>) -> Result<Option<StateShape>, Missing> {
+            fn closure(&self, _owner: ItemKey, _ordinal: u32) -> Option<ClosureFacts<'_>> {
+                None
+            }
+            fn coroutine(&self, _owner: ItemKey, _ordinal: u32) -> Option<CoroutineFacts<'_>> {
+                None
+            }
+            fn coroutine_state(
+                &self,
+                owner: ItemKey,
+                _ordinal: u32,
+                _args: &[PTy],
+                _ground: PTys<'_>,
+            ) -> Result<Option<StateShape>, Missing> {
                 Err(Missing { item: owner })
             }
-            fn opaque_hidden(&self, _opaque: ItemKey, _args: &[PTy], _ground: &mut PortableTys<'_>) -> Result<PTy, BuildError> {
+            fn opaque_hidden(
+                &self,
+                _opaque: ItemKey,
+                _args: &[PTy],
+                _ground: &mut PortableTys<'_>,
+            ) -> Result<PTy, BuildError> {
                 Err(BuildError::Malformed { what: "unused" })
             }
         }
@@ -547,17 +639,35 @@ mod tests {
         crate::front2::locals::LocalSources::default();
         let mut ground = PortableTys::new();
         let empty = crate::must_ok(ground.intern_list(&[]), "intern coroutine fixture type");
-        let a = crate::must_ok(ground.intern(PNode::Adt(ItemKey(101), empty)), "intern coroutine fixture type");
-        let b = crate::must_ok(ground.intern(PNode::Adt(ItemKey(102), empty)), "intern coroutine fixture type");
-        let c = crate::must_ok(ground.intern(PNode::Adt(ItemKey(103), empty)), "intern coroutine fixture type");
-        let tup_list = crate::must_ok(ground.intern_list(&[a, b, c]), "intern coroutine fixture type");
-        let tup = crate::must_ok(ground.intern(PNode::Tuple(tup_list)), "intern coroutine fixture type");
+        let a = crate::must_ok(
+            ground.intern(PNode::Adt(ItemKey(101), empty)),
+            "intern coroutine fixture type",
+        );
+        let b = crate::must_ok(
+            ground.intern(PNode::Adt(ItemKey(102), empty)),
+            "intern coroutine fixture type",
+        );
+        let c = crate::must_ok(
+            ground.intern(PNode::Adt(ItemKey(103), empty)),
+            "intern coroutine fixture type",
+        );
+        let tup_list =
+            crate::must_ok(ground.intern_list(&[a, b, c]), "intern coroutine fixture type");
+        let tup =
+            crate::must_ok(ground.intern(PNode::Tuple(tup_list)), "intern coroutine fixture type");
 
         let facts = RecordingEmptyFacts { asked: RefCell::new(Vec::new()) };
         let err = referenced_coroutines(&mut ground, &[tup], &facts);
-        assert!(matches!(err, Err(BuildError::NoAdt { adt: ItemKey(103) })), "expected first-popped missing ADT: {err:?}");
+        assert!(
+            matches!(err, Err(BuildError::NoAdt { adt: ItemKey(103) })),
+            "expected first-popped missing ADT: {err:?}"
+        );
         let mut asked = facts.asked.into_inner();
         asked.sort_unstable();
-        assert_eq!(asked.as_slice(), &[ItemKey(101), ItemKey(102), ItemKey(103)], "all sibling missing ADTs must be asked in one pass");
+        assert_eq!(
+            asked.as_slice(),
+            &[ItemKey(101), ItemKey(102), ItemKey(103)],
+            "all sibling missing ADTs must be asked in one pass"
+        );
     }
 }

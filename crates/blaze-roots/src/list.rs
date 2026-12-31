@@ -1,7 +1,6 @@
 //! [`ReadList`]: what a run saw, and [`ReadList::under`], the one check that it lies under the
 //! run's roots, whose proof [`Checked`] the code making a record takes (rule 74).
 
-
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;

@@ -22,7 +22,6 @@
 //! (where it cannot, its CPU time as [`Event::Cpu`]); kill the child on
 //! [`Effect::Kill`].
 
-
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec;
 use blaze_roots::{

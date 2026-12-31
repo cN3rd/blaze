@@ -48,7 +48,12 @@ pub(crate) fn publish_with(
     let permissions = match fs::symlink_metadata(path) {
         Ok(_) if !replace => return Err(io::Error::from(io::ErrorKind::AlreadyExists)),
         Ok(meta) if meta.is_file() && !meta.permissions().readonly() => Some(meta.permissions()),
-        Ok(_) => return Err(io::Error::new(io::ErrorKind::PermissionDenied, "expected a writable regular file")),
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "expected a writable regular file",
+            ));
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
@@ -58,7 +63,10 @@ pub(crate) fn publish_with(
         if attempts == 0 {
             // In first-snapshot mode AlreadyExists identifies the destination alone.
             let kind = if replace { io::ErrorKind::AlreadyExists } else { io::ErrorKind::Other };
-            return Err(io::Error::new(kind, format!("no free temporary name after 128 attempts for {}", path.display())));
+            return Err(io::Error::new(
+                kind,
+                format!("no free temporary name after 128 attempts for {}", path.display()),
+            ));
         }
         attempts -= 1;
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -87,26 +95,27 @@ pub(crate) fn publish_with(
         }
         file.sync_all()?;
         drop(file);
-        if replace {
-            fs::rename(&tmp, path)
-        } else {
-            fs::hard_link(&tmp, path)
-        }
+        if replace { fs::rename(&tmp, path) } else { fs::hard_link(&tmp, path) }
     };
     let result = publish();
     // Never retry removal by name after the path could have been reused.
     pending.0 = None;
     if let Err(e) = result {
         if let Err(cleanup) = fs::remove_file(&tmp) {
-            return Err(io::Error::new(e.kind(), format!("{e}; removing {}: {cleanup}", tmp.display())));
+            return Err(io::Error::new(
+                e.kind(),
+                format!("{e}; removing {}: {cleanup}", tmp.display()),
+            ));
         }
         return Err(e);
     }
     if !replace {
-        fs::remove_file(&tmp).map_err(|e| io::Error::new(
-            e.kind(),
-            format!("published {} but failed to remove {}: {e}", path.display(), tmp.display()),
-        ))?;
+        fs::remove_file(&tmp).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("published {} but failed to remove {}: {e}", path.display(), tmp.display()),
+            )
+        })?;
     }
     Ok(())
 }

@@ -83,14 +83,25 @@ impl fmt::Display for SimdShapeRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             SimdShapeRefusal::LaneCount { count } => {
-                write!(f, "a `repr(simd)` type of {count} lanes (blaze lays out 1 to {MAX_LANES}: core_simd's `rustc_simd_monomorphize_lane_limit`)")
+                write!(
+                    f,
+                    "a `repr(simd)` type of {count} lanes (blaze lays out 1 to {MAX_LANES}: core_simd's `rustc_simd_monomorphize_lane_limit`)"
+                )
             }
-            SimdShapeRefusal::ZeroSizedElement => write!(f, "a `repr(simd)` type whose element is zero-sized"),
+            SimdShapeRefusal::ZeroSizedElement => {
+                write!(f, "a `repr(simd)` type whose element is zero-sized")
+            }
             SimdShapeRefusal::TooLarge { count, elem_size } => {
-                write!(f, "a `repr(simd)` type of {count} lanes of {elem_size} bytes: its size overflows")
+                write!(
+                    f,
+                    "a `repr(simd)` type of {count} lanes of {elem_size} bytes: its size overflows"
+                )
             }
             SimdShapeRefusal::AlignAboveMax { align, max_align } => {
-                write!(f, "a `repr(simd)` type aligned to {align} bytes, above the most ({max_align})")
+                write!(
+                    f,
+                    "a `repr(simd)` type aligned to {align} bytes, above the most ({max_align})"
+                )
             }
         }
     }
@@ -101,13 +112,19 @@ impl SimdShapeRefusal {
     /// [`SimdShapeRefusal`]'s own `Display`).
     pub(super) fn refusal(self) -> Refusal {
         match self {
-            SimdShapeRefusal::LaneCount { count: 0 } => Refusal::Malformed("a `repr(simd)` type of zero lanes (rustc_abi `BackendLaneCount::new`: `ZeroLengthSimdType`)"),
-            SimdShapeRefusal::LaneCount { .. } => {
-                Refusal::Unsupported("a `repr(simd)` type of more than 64 lanes (core_simd's `rustc_simd_monomorphize_lane_limit`)")
+            SimdShapeRefusal::LaneCount { count: 0 } => Refusal::Malformed(
+                "a `repr(simd)` type of zero lanes (rustc_abi `BackendLaneCount::new`: `ZeroLengthSimdType`)",
+            ),
+            SimdShapeRefusal::LaneCount { .. } => Refusal::Unsupported(
+                "a `repr(simd)` type of more than 64 lanes (core_simd's `rustc_simd_monomorphize_lane_limit`)",
+            ),
+            SimdShapeRefusal::ZeroSizedElement => {
+                Refusal::Malformed("a `repr(simd)` type whose element is zero-sized")
             }
-            SimdShapeRefusal::ZeroSizedElement => Refusal::Malformed("a `repr(simd)` type whose element is zero-sized"),
             SimdShapeRefusal::TooLarge { .. } => Refusal::TooLarge,
-            SimdShapeRefusal::AlignAboveMax { .. } => Refusal::Unsupported("a `repr(simd)` type aligned above 2^29 bytes (rustc_abi `Align::MAX`)"),
+            SimdShapeRefusal::AlignAboveMax { .. } => Refusal::Unsupported(
+                "a `repr(simd)` type aligned above 2^29 bytes (rustc_abi `Align::MAX`)",
+            ),
         }
     }
 }
@@ -115,7 +132,12 @@ impl SimdShapeRefusal {
 /// The size and the alignment, both in bytes, of a `repr(simd)` vector of `count` lanes of
 /// `elem_size` bytes each, `packed` when it is `repr(simd, packed)`; an alignment above
 /// `max_align` (bytes) is refused. The rule is the module's (rustc_abi `vector_type_layout`).
-pub(super) fn vector_shape(count: u64, elem_size: u64, packed: bool, max_align: u64) -> Result<(u64 /*size*/, u64 /*align*/), SimdShapeRefusal> {
+pub(super) fn vector_shape(
+    count: u64,
+    elem_size: u64,
+    packed: bool,
+    max_align: u64,
+) -> Result<(u64 /*size*/, u64 /*align*/), SimdShapeRefusal> {
     if count == 0 || count > MAX_LANES {
         return Err(SimdShapeRefusal::LaneCount { count });
     }
@@ -174,9 +196,18 @@ mod tests {
         // has no cap.
         assert_eq!(vector_shape(48, 16, true, MAX_ALIGN), Ok((768, 256)));
         // 65 lanes and 0 lanes: refused by name.
-        assert_eq!(vector_shape(65, 1, false, MAX_ALIGN), Err(SimdShapeRefusal::LaneCount { count: 65 }));
-        assert_eq!(vector_shape(0, 4, true, MAX_ALIGN), Err(SimdShapeRefusal::LaneCount { count: 0 }));
+        assert_eq!(
+            vector_shape(65, 1, false, MAX_ALIGN),
+            Err(SimdShapeRefusal::LaneCount { count: 65 })
+        );
+        assert_eq!(
+            vector_shape(0, 4, true, MAX_ALIGN),
+            Err(SimdShapeRefusal::LaneCount { count: 0 })
+        );
         // A caller's lower ceiling refuses, never clamps.
-        assert_eq!(vector_shape(32, 1, false, 16), Err(SimdShapeRefusal::AlignAboveMax { align: 32, max_align: 16 }));
+        assert_eq!(
+            vector_shape(32, 1, false, 16),
+            Err(SimdShapeRefusal::AlignAboveMax { align: 32, max_align: 16 })
+        );
     }
 }

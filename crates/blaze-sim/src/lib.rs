@@ -17,20 +17,19 @@ pub mod search;
 pub mod storage;
 pub mod tape;
 pub mod text;
-pub use check::{Outcome, check, check_given, search};
 /// Run a property in a plain `#[test]` using the same configuration and caller location as `check`.
 /// Name the test `kind_simulation` inside a module named after the property for tier selection.
 pub use check::check as check_prop;
+pub use check::{Outcome, check, check_given, search};
+pub use flight::{Flight, Nanos};
 pub use kind::{Kind, simulate};
 pub use limits::{Limits, Point, PointId, SimLimits, tiny_cap};
 pub use observe::ObserveMode;
+pub use search::{
+    Broke, Broken, Config, Ended, Failed, Failure, Given, GivenError, Origin, Passed, Verdict,
+};
 pub use storage::{
     STORAGE_SECTOR_BYTES, StorageFault, StorageFaultKind, StorageFaultPoint, StorageFaultState,
     StorageFaultSwarm, StorageFaultTarget, TearGranularity,
 };
-pub use flight::{Flight, Nanos};
-pub use search::{
-    Broke, Broken, Config, Ended, Failed, Failure, Given, GivenError, Origin, Passed, Verdict,
-};
 pub use tape::{Choice, Int, Note, Record, Tail, Tape};
-

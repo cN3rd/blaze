@@ -18,19 +18,19 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::fs_watch::{
+    ChangedToken, DebounceOpts, FsWatcher, MAX_WATCHED_FDS, WatchDebouncer, WatchError, WatchEvent,
+    WatchToken,
+};
 use blaze_launch::wire::run::{BYTES_PART_MOST, Down, FnSigHash, HotPatchUp, PatchBind, SlotSig};
 use blaze_launch::wire::{List, RecordId, WireError};
 use blaze_launch::{Slot, Txn};
-use crate::fs_watch::{
-    ChangedToken, DebounceOpts, FsWatcher, MAX_WATCHED_FDS, WatchDebouncer, WatchError,
-    WatchEvent, WatchToken,
-};
 use blaze_zir::{Bodies, Edition, ItemBodyHash, ItemCutoff, ItemKind, ItemSigHash, ParseError};
 
 use crate::run_parent::{Needs, WireOut};
-use crate::source_tree::{SourceError, SourceTree};
 #[cfg(test)]
 use crate::source_tree::{LtHash, SourceTreeStatsSnapshot};
+use crate::source_tree::{SourceError, SourceTree};
 
 /// Maximum source directories visited while discovering `.rs` files to watch (Rule 18).
 const MAX_WALK_DIRS: usize = 256;
@@ -53,7 +53,9 @@ impl fmt::Display for HotReloadError {
         match self {
             HotReloadError::Watch(err) => write!(f, "blaze run --live: {err}"),
             HotReloadError::Rearm { path, why } => write!(
-                f, "blaze run --live: cannot rearm watch for {} ({why}); live reload disabled, restart required", path.display()
+                f,
+                "blaze run --live: cannot rearm watch for {} ({why}); live reload disabled, restart required",
+                path.display()
             ),
             HotReloadError::Io { path, why } => {
                 write!(f, "blaze run --live: cannot inspect `{}` ({why:?})", path.display())
@@ -67,7 +69,9 @@ impl fmt::Display for HotReloadError {
             HotReloadError::WatchCoverage { what } => {
                 write!(f, "blaze run --live: {what}; live reload disabled, restart required")
             }
-            HotReloadError::PatchInFlight => f.write_str("hot reload deferred until the child replies"),
+            HotReloadError::PatchInFlight => {
+                f.write_str("hot reload deferred until the child replies")
+            }
             HotReloadError::Wire(err) => write!(f, "blaze run --live: hot-patch wire error: {err}"),
         }
     }
@@ -161,7 +165,12 @@ pub(crate) fn inspect_source_functions(
         .map_err(|why| {
             let (line, diagnostic) = match why {
                 ParseError::Syntax { byte, message } => {
-                    let line = src.bytes().take(usize::try_from(byte).unwrap_or(usize::MAX)).filter(|&b| b == b'\n').count() + 1;
+                    let line = src
+                        .bytes()
+                        .take(usize::try_from(byte).unwrap_or(usize::MAX))
+                        .filter(|&b| b == b'\n')
+                        .count()
+                        + 1;
                     (line, message.into_owned())
                 }
                 other => (1, std::format!("{other:?}")),
@@ -173,15 +182,21 @@ pub(crate) fn inspect_source_functions(
     if let Some(error) = outline.errors().next() {
         return Err(HotReloadError::Syntax {
             path: path.to_path_buf(),
-            line: usize::try_from(view.span_map().line_column(error.range.start).0).unwrap_or(usize::MAX),
-            diagnostic: outline.message(&error).unwrap_or("outline error without a diagnostic message").into(),
+            line: usize::try_from(view.span_map().line_column(error.range.start).0)
+                .unwrap_or(usize::MAX),
+            diagnostic: outline
+                .message(&error)
+                .unwrap_or("outline error without a diagnostic message")
+                .into(),
         });
     }
 
     let mut out = Vec::new();
     for i in 0..file.item_count() {
         let missing_column = || HotReloadError::Syntax {
-            path: path.to_path_buf(), line: 1, diagnostic: "incomplete function fingerprint columns".into(),
+            path: path.to_path_buf(),
+            line: 1,
+            diagnostic: "incomplete function fingerprint columns".into(),
         };
         if *file.item_kind.get(i).ok_or_else(missing_column)? != ItemKind::Fn.byte() {
             continue;
@@ -230,7 +245,6 @@ impl LiveReloadSession {
     /// Starts watching workspace `.rs` sources under `checkout_dir` (skipping `target/`, `.git/`,
     /// `.blaze/`, and `node_modules/`), bounded by [`MAX_WATCHED_FDS`].
     pub(crate) fn open(checkout_dir: &Path) -> Result<LiveReloadSession, HotReloadError> {
-
         let watcher = FsWatcher::new().map_err(HotReloadError::Watch)?;
         let mut session = LiveReloadSession {
             checkout_dir: checkout_dir.to_path_buf(),
@@ -308,9 +322,8 @@ impl LiveReloadSession {
             let mut subdirs = std::vec::Vec::new();
             let mut rs_files = std::vec::Vec::new();
             for entry in entries {
-                let entry = entry.map_err(|err| HotReloadError::Io {
-                    path: dir.clone(), why: err.kind(),
-                })?;
+                let entry = entry
+                    .map_err(|err| HotReloadError::Io { path: dir.clone(), why: err.kind() })?;
                 let path = entry.path();
                 let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
                     continue;
@@ -318,9 +331,9 @@ impl LiveReloadSession {
                 if matches!(name, "target" | ".git" | ".blaze" | "node_modules") {
                     continue;
                 }
-                let ft = entry.file_type().map_err(|err| HotReloadError::Io {
-                    path: path.clone(), why: err.kind(),
-                })?;
+                let ft = entry
+                    .file_type()
+                    .map_err(|err| HotReloadError::Io { path: path.clone(), why: err.kind() })?;
                 if ft.is_dir() {
                     subdirs.push(path);
                 } else if ft.is_file() && path.extension().and_then(|e| e.to_str()) == Some("rs") {
@@ -332,7 +345,9 @@ impl LiveReloadSession {
             self.watch_single_path(&dir)?;
             for file in rs_files {
                 if self.watcher.len() >= MAX_WATCHED_FDS {
-                    return Err(HotReloadError::WatchCoverage { what: "source watch limit exceeded" });
+                    return Err(HotReloadError::WatchCoverage {
+                        what: "source watch limit exceeded",
+                    });
                 }
                 self.watch_single_path(&file)?;
                 if let Some(text) = read_source(&file)? {
@@ -349,13 +364,12 @@ impl LiveReloadSession {
     }
 
     fn index_source(&self, path: &Path, text: Option<&str>) -> Result<(), HotReloadError> {
-        let relative = path
-            .strip_prefix(&self.checkout_dir)
-            .ok()
-            .and_then(Path::to_str)
-            .ok_or_else(|| HotReloadError::Io {
-                path: path.to_path_buf(),
-                why: std::io::ErrorKind::InvalidInput,
+        let relative =
+            path.strip_prefix(&self.checkout_dir).ok().and_then(Path::to_str).ok_or_else(|| {
+                HotReloadError::Io {
+                    path: path.to_path_buf(),
+                    why: std::io::ErrorKind::InvalidInput,
+                }
             })?;
         #[cfg(windows)]
         let normalized = relative.replace('\\', "/");
@@ -387,11 +401,11 @@ impl LiveReloadSession {
             });
         };
         let token = WatchToken(self.next_token);
-        let next = self.next_token.checked_add(1)
+        let next = self
+            .next_token
+            .checked_add(1)
             .ok_or(HotReloadError::WatchCoverage { what: "source watch token limit exceeded" })?;
-        self.watcher
-            .watch_path(&cpath, token)
-            .map_err(HotReloadError::Watch)?;
+        self.watcher.watch_path(&cpath, token).map_err(HotReloadError::Watch)?;
         self.next_token = next;
         self.watched_paths.insert(token, path.to_path_buf());
         self.path_tokens.insert(path.to_path_buf(), token);
@@ -410,7 +424,8 @@ impl LiveReloadSession {
         if self.path_tokens.get(path) != Some(&token) {
             return Ok(());
         }
-        let invalid = || HotReloadError::Io { path: path.clone(), why: std::io::ErrorKind::InvalidInput };
+        let invalid =
+            || HotReloadError::Io { path: path.clone(), why: std::io::ErrorKind::InvalidInput };
         let cpath = CString::new(path.to_str().ok_or_else(invalid)?).map_err(|_| invalid())?;
         match self.watcher.watch_path(&cpath, token) {
             Ok(()) => Ok(()),
@@ -418,7 +433,9 @@ impl LiveReloadSession {
                 // Keep the path for the debounced deletion. A replacement before
                 // inspection must obtain a fresh watch through watch_single_path.
                 if !self.watcher.unwatch(token) {
-                    return Err(HotReloadError::WatchCoverage { what: "cannot retire a missing source watch" });
+                    return Err(HotReloadError::WatchCoverage {
+                        what: "cannot retire a missing source watch",
+                    });
                 }
                 self.path_tokens.remove(path);
                 Ok(())
@@ -439,16 +456,15 @@ impl LiveReloadSession {
         }
         let mut raw = [WatchEvent::EMPTY; 64];
         loop {
-            let n = self
-                .watcher
-                .wait(Duration::ZERO, &mut raw)
-                .map_err(HotReloadError::Watch)?;
+            let n = self.watcher.wait(Duration::ZERO, &mut raw).map_err(HotReloadError::Watch)?;
             if n == 0 {
                 break;
             }
             let Some(events) = raw.get(..n) else {
                 self.watch_lost = true;
-                return Err(HotReloadError::WatchCoverage { what: "watch event count exceeds its buffer" });
+                return Err(HotReloadError::WatchCoverage {
+                    what: "watch event count exceeds its buffer",
+                });
             };
             for &ev in events {
                 if ev.needs_rearm {
@@ -479,7 +495,9 @@ impl LiveReloadSession {
         }
         let Some(ready) = changed.get(..count) else {
             self.watch_lost = true;
-            return Err(HotReloadError::WatchCoverage { what: "debounced event count exceeds its buffer" });
+            return Err(HotReloadError::WatchCoverage {
+                what: "debounced event count exceeds its buffer",
+            });
         };
         let mut paths = std::vec::Vec::with_capacity(ready.len());
         for item in ready {
@@ -491,7 +509,8 @@ impl LiveReloadSession {
                     // Removed entries are absent from read_dir. Include previously observed
                     // descendants so directory deletion cannot leave their hash contributions live.
                     paths.extend(
-                        self.source_snapshots.range(p.to_path_buf()..)
+                        self.source_snapshots
+                            .range(p.to_path_buf()..)
                             .take_while(|(path, _)| path.starts_with(p))
                             .map(|(path, _)| path.clone()),
                     );
@@ -529,10 +548,7 @@ impl LiveReloadSession {
             if !self.slot_state.contains_key(&symbol) {
                 let sig_hash = FnSigHash(*blake3::hash(&symbol).as_bytes());
                 let label = std::format!("slot#{}", slot.0);
-                self.slot_state.insert(
-                    symbol,
-                    LiveSlotMeta { slot, record_id, sig_hash, label },
-                );
+                self.slot_state.insert(symbol, LiveSlotMeta { slot, record_id, sig_hash, label });
                 new_sigs.push(SlotSig { slot, sig_hash });
             }
         });
@@ -564,10 +580,8 @@ impl LiveReloadSession {
         sig_hash: FnSigHash,
         label: &str,
     ) {
-        self.slot_state.insert(
-            symbol,
-            LiveSlotMeta { slot, record_id, sig_hash, label: label.to_owned() },
-        );
+        self.slot_state
+            .insert(symbol, LiveSlotMeta { slot, record_id, sig_hash, label: label.to_owned() });
     }
 
     /// Inspects a coalesced [`ReloadBatch`] of edited `.rs` files, returning either a clean
@@ -583,9 +597,7 @@ impl LiveReloadSession {
             {
                 self.last_delta_items = 0;
             }
-            return Err(HotReloadError::WatchCoverage {
-                what: "source watch events were lost",
-            });
+            return Err(HotReloadError::WatchCoverage { what: "source watch events were lost" });
         }
         if !self.pending_txns.is_empty() {
             self.retry_paths.extend(batch.paths.iter().cloned());
@@ -598,7 +610,9 @@ impl LiveReloadSession {
         for path in &paths {
             match self.inspect_changed_path(path, &mut changed_fns) {
                 Ok(snapshot) => snapshots.push((path.clone(), snapshot)),
-                Err(err) => { first_error.get_or_insert(err); }
+                Err(err) => {
+                    first_error.get_or_insert(err);
+                }
             }
         }
         if let Some(error) = first_error {
@@ -665,7 +679,9 @@ impl LiveReloadSession {
         } else if let Some(&token) = self.path_tokens.get(path) {
             if !self.watcher.unwatch(token) {
                 self.watch_lost = true;
-                return Err(HotReloadError::WatchCoverage { what: "cannot retire a deleted source watch" });
+                return Err(HotReloadError::WatchCoverage {
+                    what: "cannot retire a deleted source watch",
+                });
             }
             self.path_tokens.remove(path);
             self.watched_paths.remove(&token);
@@ -674,7 +690,8 @@ impl LiveReloadSession {
         let current = text.map(|text| inspect_source_functions(path, text)).transpose()?;
         self.index_source(path, text)?;
         let prev = self.source_snapshots.get(path);
-        let mut previous: HashMap<_, _> = prev.into_iter().flatten().map(|old| (old.key, old)).collect();
+        let mut previous: HashMap<_, _> =
+            prev.into_iter().flatten().map(|old| (old.key, old)).collect();
         for cur in current.iter().flatten() {
             let signature_changed = match previous.remove(&cur.key) {
                 Some(old) => match blaze_zir::fingerprint::classify_item_cutoff(
@@ -744,11 +761,7 @@ impl LiveReloadSession {
                     sig_hash: cand.sig_hash,
                 });
             }
-            let label = if cand.label.is_empty() {
-                live.label.clone()
-            } else {
-                cand.label.clone()
-            };
+            let label = if cand.label.is_empty() { live.label.clone() } else { cand.label.clone() };
             updates.push((cand.symbol, live.slot, cand.record_id, cand.sig_hash, label));
             changed.push(cand);
         }
@@ -768,15 +781,11 @@ impl LiveReloadSession {
                     continue;
                 }
                 let mut at = 0;
-                let chunk = usize::try_from(BYTES_PART_MOST).map_err(|_| WireError::Long { len: BYTES_PART_MOST })?;
+                let chunk = usize::try_from(BYTES_PART_MOST)
+                    .map_err(|_| WireError::Long { len: BYTES_PART_MOST })?;
                 let total = cand.code_bytes.len() as u64;
                 for part in cand.code_bytes.chunks(chunk) {
-                    Down::Bytes {
-                        record: cand.record_id,
-                        at,
-                        total,
-                        part,
-                    }.encode(next, out)?;
+                    Down::Bytes { record: cand.record_id, at, total, part }.encode(next, out)?;
                     next = next.wrapping_add(1);
                     at += part.len() as u64;
                 }
@@ -802,11 +811,18 @@ impl LiveReloadSession {
         match reply {
             HotPatchUp::HotPatchAck { txn, generation, patched, retreated } => {
                 let Some(info) = self.pending_txns.remove(&txn.0) else {
-                    return std::format!("ignored unexpected hot-reload acknowledgement for transaction {}", txn.0);
+                    return std::format!(
+                        "ignored unexpected hot-reload acknowledgement for transaction {}",
+                        txn.0
+                    );
                 };
                 if usize::try_from(patched).unwrap_or(usize::MAX) != info.updates.len() {
                     self.defer_edit(info.edit);
-                    return std::format!("hot-reload transaction {} acknowledged {patched} of {} functions", txn.0, info.updates.len());
+                    return std::format!(
+                        "hot-reload transaction {} acknowledged {patched} of {} functions",
+                        txn.0,
+                        info.updates.len()
+                    );
                 }
                 self.generation = generation;
                 let mut names_joined = std::string::String::new();
@@ -818,7 +834,8 @@ impl LiveReloadSession {
                     self.slot_state.insert(sym, LiveSlotMeta { slot, record_id, sig_hash, label });
                 }
                 self.commit_snapshots(info.edit);
-                let elapsed_ms = Duration::from_nanos(now_ns.saturating_sub(info.started_ns)).as_millis();
+                let elapsed_ms =
+                    Duration::from_nanos(now_ns.saturating_sub(info.started_ns)).as_millis();
                 if retreated > 0 {
                     std::format!(
                         "hot-reloaded {patched} fn ({names_joined}) in {elapsed_ms}ms [gen #{generation}, retreated {retreated} inliner(s)]"
@@ -866,55 +883,78 @@ impl LiveReloadSession {
         shelf: &str,
         unit: blaze_ids::id::CrateItemKey,
     ) -> Result<std::vec::Vec<CompiledCandidate>, std::string::String> {
+        use crate::source_tree::Lookup;
         use blaze_ladder::code_records::{MemoryStore, RecordRun, entry_of, statics::entry_record};
         use blaze_ladder::refusal::SourceFile;
         use blaze_ladder::run::{NewFront, build_records_for_unit};
-        use crate::source_tree::Lookup;
 
-        let package_dir = picked.manifest.strip_suffix("Cargo.toml")
+        let package_dir = picked
+            .manifest
+            .strip_suffix("Cargo.toml")
             .ok_or_else(|| format!("invalid package manifest path {}", picked.manifest))?;
-        let root = picked.root.strip_prefix(package_dir)
+        let root = picked
+            .root
+            .strip_prefix(package_dir)
             .ok_or_else(|| format!("{} is outside {}", picked.root, picked.manifest))?;
         let source_dir = self.checkout_dir.join(picked.sources());
         for (path, name, signature_changed) in edit.changed_fns.iter() {
-            if *signature_changed || !path.starts_with(&source_dir) || !edit.unique_function(path, name.as_str()) {
-                return Err(format!("cannot isolate a body-only edit for {} in {}", name.as_str(), path.display()));
+            if *signature_changed
+                || !path.starts_with(&source_dir)
+                || !edit.unique_function(path, name.as_str())
+            {
+                return Err(format!(
+                    "cannot isolate a body-only edit for {} in {}",
+                    name.as_str(),
+                    path.display()
+                ));
             }
         }
 
         let mut bytes = std::vec::Vec::new();
         let mut texts = std::vec::Vec::new();
-        let unchanged = self.source_snapshots.range(source_dir.clone()..)
+        let unchanged = self
+            .source_snapshots
+            .range(source_dir.clone()..)
             .take_while(|(path, _)| path.starts_with(&source_dir))
             .map(|(path, _)| path)
             .filter(|path| !edit.paths.contains(*path));
-        let current = edit.snapshots.iter()
+        let current = edit
+            .snapshots
+            .iter()
             .filter(|(path, snapshot)| path.starts_with(&source_dir) && snapshot.is_some())
             .map(|(path, _)| path);
         for path in unchanged.chain(current) {
-            let relative = path.strip_prefix(&self.checkout_dir)
+            let relative = path
+                .strip_prefix(&self.checkout_dir)
                 .map_err(|why| format!("cannot locate {} in checkout: {why}", path.display()))?;
-            let relative = relative.to_str()
+            let relative = relative
+                .to_str()
                 .ok_or_else(|| format!("non-UTF-8 source path {}", path.display()))?;
             #[cfg(windows)]
             let normalized = relative.replace('\\', "/");
             #[cfg(windows)]
             let relative = normalized.as_str();
-            let file = relative.strip_prefix(package_dir)
+            let file = relative
+                .strip_prefix(package_dir)
                 .ok_or_else(|| format!("{relative} is outside {}", picked.manifest))?;
-            match self.source_tree.read_file(relative, &mut bytes)
-                .map_err(|why| format!("cannot read indexed {relative}: {why}"))? {
+            match self
+                .source_tree
+                .read_file(relative, &mut bytes)
+                .map_err(|why| format!("cannot read indexed {relative}: {why}"))?
+            {
                 Lookup::Hit(Some(_)) => {
                     let text = core::str::from_utf8(bytes.as_slice())
                         .map_err(|why| format!("invalid indexed {relative}: {why}"))?;
                     texts.push((file.to_owned(), text.to_owned()));
                 }
-                Lookup::Miss | Lookup::Hit(None) => return Err(format!("missing indexed source {relative}")),
+                Lookup::Miss | Lookup::Hit(None) => {
+                    return Err(format!("missing indexed source {relative}"));
+                }
             }
         }
         texts.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        let files: std::vec::Vec<_> = texts.iter()
-            .map(|(path, text)| SourceFile { path, text }).collect();
+        let files: std::vec::Vec<_> =
+            texts.iter().map(|(path, text)| SourceFile { path, text }).collect();
         let front = NewFront {
             package: picked.package,
             edition: picked.edition,
@@ -930,11 +970,13 @@ impl LiveReloadSession {
             if needs.published_record(&symbol).is_some() {
                 locations.insert(symbol, file.map(|path| base.join(path)));
             }
-        }).map_err(|why| format!("cannot recompile {root}: {why}"))?;
+        })
+        .map_err(|why| format!("cannot recompile {root}: {why}"))?;
 
         // A row path may omit the module. Join by the exact published symbol and its
         // source file as well, and refuse multiple instances of a single changed item.
-        let mut wanted: HashMap<&str, HashMap<&Path, Option<&blaze_ladder::code_records::Met>>> = HashMap::new();
+        let mut wanted: HashMap<&str, HashMap<&Path, Option<&blaze_ladder::code_records::Met>>> =
+            HashMap::new();
         for (path, name, _) in edit.changed_fns.iter() {
             wanted.entry(name.as_str()).or_default().insert(path.as_path(), None);
         }
@@ -943,25 +985,36 @@ impl LiveReloadSession {
                 row.function.rsplit("::").next().and_then(|name| wanted.get_mut(name)),
                 locations.get(&row.symbol.0),
             ) {
-                let file = location.as_ref()
+                let file = location
+                    .as_ref()
                     .map_err(|why| format!("cannot locate compiled {}: {why:?}", row.function))?;
                 if rows.get_mut(file.as_path()).and_then(|found| found.replace(row)).is_some() {
-                    return Err(format!("ambiguous published instances for {} in {}", row.function, file.display()));
+                    return Err(format!(
+                        "ambiguous published instances for {} in {}",
+                        row.function,
+                        file.display()
+                    ));
                 }
             }
         }
         let mut candidates = std::vec::Vec::with_capacity(edit.changed_fns.len());
         for (path, name, _) in edit.changed_fns.iter() {
             let name = name.as_str();
-            let row = wanted.get(name).and_then(|rows| rows.get(path.as_path())).and_then(|row| *row)
+            let row = wanted
+                .get(name)
+                .and_then(|rows| rows.get(path.as_path()))
+                .and_then(|row| *row)
                 .ok_or_else(|| format!("no published instance for {name} in {}", path.display()))?;
             let symbol = row.symbol.0;
-            let live = self.slot_state.get(&symbol)
+            let live = self
+                .slot_state
+                .get(&symbol)
                 .ok_or_else(|| format!("no registered slot for {name} in {}", path.display()))?;
             let entry = entry_of(&*records.store, row.key)
                 .map_err(|why| format!("cannot read compiled {name}: {why}"))?
                 .ok_or_else(|| format!("missing compiled record for {name}"))?;
-            let code = entry_record(entry).map_err(|why| format!("invalid compiled {name}: {why}"))?;
+            let code =
+                entry_record(entry).map_err(|why| format!("invalid compiled {name}: {why}"))?;
             candidates.push(CompiledCandidate {
                 symbol,
                 record_id: RecordId(*blake3::hash(code).as_bytes()),
@@ -989,9 +1042,9 @@ mod tests {
         HotReloadError, LiveReloadSession, LtHash, Path, PendingEdit, RecordId, ReloadBatch, Slot,
         Txn, fs, inspect_source_functions,
     };
+    use crate::source_tree::file_contribution;
     use blaze_launch::wire::run::HotPatchRefuse;
     use blaze_launch::wire::split;
-    use crate::source_tree::file_contribution;
 
     fn dispatch_batch(session: &mut LiveReloadSession, edit: PendingEdit) -> (Txn, u64) {
         let mut candidates = std::vec::Vec::new();
@@ -999,7 +1052,13 @@ mod tests {
             assert!(!*signature_changed);
             let symbol = [u8::try_from(index).expect("test symbol index"); 32];
             let sig_hash = FnSigHash(symbol);
-            session.register_live_slot(symbol, Slot(u32::try_from(index).expect("test slot index")), RecordId([0; 32]), sig_hash, name.as_str());
+            session.register_live_slot(
+                symbol,
+                Slot(u32::try_from(index).expect("test slot index")),
+                RecordId([0; 32]),
+                sig_hash,
+                name.as_str(),
+            );
             candidates.push(CompiledCandidate {
                 symbol,
                 record_id: RecordId(*blake3::hash(&symbol).as_bytes()),
@@ -1010,7 +1069,8 @@ mod tests {
         }
         let mut out = crate::run_parent::wire_out();
         let mut seq = 0;
-        let diff = session.diff_and_emit_patch(edit, &candidates, &mut out, &mut seq, 1)
+        let diff = session
+            .diff_and_emit_patch(edit, &candidates, &mut out, &mut seq, 1)
             .expect("encode complete patch");
         let DiffOutcome::Dispatched { txn, patched } = diff else {
             panic!("expected a patch");
@@ -1022,9 +1082,10 @@ mod tests {
     fn acknowledge_batch(session: &mut LiveReloadSession, edit: PendingEdit) {
         let patched = u32::try_from(edit.changed_fns.len()).expect("test edit count");
         let (txn, _) = dispatch_batch(session, edit);
-        session.on_child_reply(HotPatchUp::HotPatchAck {
-            txn, generation: 1, patched, retreated: 0,
-        }, 2);
+        session.on_child_reply(
+            HotPatchUp::HotPatchAck { txn, generation: 1, patched, retreated: 0 },
+            2,
+        );
     }
 
     #[test]
@@ -1038,33 +1099,37 @@ mod tests {
         let original = session.source_snapshots[&path].clone();
         let drained = session.stats_snapshot().delta_items_drained;
         fs::write(&path, "fn tick() -> u32 { 2 }").expect("edit body");
-        let edit = session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![path.clone()], overflowed: false,
-        }).expect("stage edit");
+        let edit = session
+            .inspect_batch_changes(&ReloadBatch { paths: vec![path.clone()], overflowed: false })
+            .expect("stage edit");
         assert_eq!(session.source_snapshots[&path], original);
         assert_eq!(session.stats_snapshot().delta_items_drained, drained);
         let (txn, frames) = dispatch_batch(&mut session, edit);
         assert_eq!(frames, 2, "the first patch sends Bytes and PatchSlot");
-        session.on_child_reply(HotPatchUp::HotPatchRefused {
-            txn,
-            slot: Slot(0),
-            reason: HotPatchRefuse::SigMismatch {
-                expected: FnSigHash([1; 32]),
-                got: FnSigHash([0; 32]),
+        session.on_child_reply(
+            HotPatchUp::HotPatchRefused {
+                txn,
+                slot: Slot(0),
+                reason: HotPatchRefuse::SigMismatch {
+                    expected: FnSigHash([1; 32]),
+                    got: FnSigHash([0; 32]),
+                },
             },
-        }, 2);
+            2,
+        );
         assert_eq!(session.source_snapshots[&path], original);
         assert_eq!(session.slot_state[&[0; 32]].record_id, RecordId([0; 32]));
         assert_eq!(session.stats_snapshot().delta_items_drained, drained);
-        let retry = ReloadBatch { paths: vec![], overflowed: false,  };
+        let retry = ReloadBatch { paths: vec![], overflowed: false };
         let edit = session.inspect_batch_changes(&retry).expect("stage refused edit again");
         let (txn, frames) = dispatch_batch(&mut session, edit);
         assert_eq!(frames, 1, "retry reuses the child's retained bytes");
         assert_eq!(session.source_snapshots[&path], original);
         assert_eq!(session.stats_snapshot().delta_items_drained, drained);
-        session.on_child_reply(HotPatchUp::HotPatchAck {
-            txn, generation: 1, patched: 1, retreated: 0,
-        }, 4);
+        session.on_child_reply(
+            HotPatchUp::HotPatchAck { txn, generation: 1, patched: 1, retreated: 0 },
+            4,
+        );
         assert_ne!(session.source_snapshots[&path], original);
         assert_ne!(session.slot_state[&[0; 32]].record_id, RecordId([0; 32]));
         assert_eq!(session.stats_snapshot().delta_items_drained, drained + 1);
@@ -1098,8 +1163,9 @@ mod tests {
         );
         let shifted = inspect_source_functions(path, &shifted).expect("trivia-only edit");
         assert_eq!(snapshots, shifted);
-        let qualified = inspect_source_functions(path, &source.replace("fn real", "pub unsafe fn real"))
-            .expect("qualified function");
+        let qualified =
+            inspect_source_functions(path, &source.replace("fn real", "pub unsafe fn real"))
+                .expect("qualified function");
         assert_eq!(snapshots[0].key, qualified[0].key);
         assert_ne!(snapshots[0].sig_hash, qualified[0].sig_hash);
         assert_eq!(snapshots[0].body_hash, qualified[0].body_hash);
@@ -1130,14 +1196,19 @@ mod tests {
         let original_a = session.source_snapshots[&a].clone();
         fs::write(&a, modified).expect("edit a");
         fs::write(&b, "fn value() { let x = ; }").expect("break b");
-        assert!(session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![a.clone(), b.clone()], overflowed: false,
-        }).is_err());
+        assert!(
+            session
+                .inspect_batch_changes(&ReloadBatch {
+                    paths: vec![a.clone(), b.clone()],
+                    overflowed: false,
+                })
+                .is_err()
+        );
         assert_eq!(session.source_snapshots[&a], original_a);
         assert_eq!(session.last_delta_items(), 0);
 
         fs::write(&b, modified).expect("repair b");
-        let batch = ReloadBatch { paths: vec![b.clone()], overflowed: false,  };
+        let batch = ReloadBatch { paths: vec![b.clone()], overflowed: false };
         let edit = session.inspect_batch_changes(&batch).expect("retry both files");
         assert_eq!(edit.changed_fns.len(), 2);
         assert_eq!(session.last_delta_items(), 0);
@@ -1151,18 +1222,21 @@ mod tests {
         assert_eq!(session.workspace_lthash().to_bytes(), cold.to_bytes());
 
         fs::write(&a, "").expect("remove function without removing file");
-        let removed = session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![a.clone(), a.clone()], overflowed: false,
-        }).expect("function removal");
+        let removed = session
+            .inspect_batch_changes(&ReloadBatch {
+                paths: vec![a.clone(), a.clone()],
+                overflowed: false,
+            })
+            .expect("function removal");
         assert_eq!(removed.changed_fns.len(), 1);
         assert_eq!(removed.changed_fns[0].0, a);
         assert_eq!(removed.changed_fns[0].1.as_str(), "value");
         assert!(removed.changed_fns[0].2);
         session.defer_edit(removed);
         assert!(session.retry_paths.contains(&a));
-        let overflow_err = session.inspect_batch_changes(&ReloadBatch {
-            paths: vec![], overflowed: true,
-        }).expect_err("lost events must stop reload");
+        let overflow_err = session
+            .inspect_batch_changes(&ReloadBatch { paths: vec![], overflowed: true })
+            .expect_err("lost events must stop reload");
         assert!(std::format!("{overflow_err}").contains("restart required"));
         assert!(session.poll_ready_batch(5).expect("disabled watcher").is_none());
         assert!(session.inspect_batch_changes(&batch).is_err());
@@ -1173,15 +1247,12 @@ mod tests {
     #[test]
     fn live_reload_drains_only_changed_files_at_both_workspace_sizes() {
         fn scenario(files: usize) -> (u64, u64, u64, u64) {
-            let dir = std::env::temp_dir().join(format!(
-                "blaze-cli-hot-overlay-{}-{files}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir()
+                .join(format!("blaze-cli-hot-overlay-{}-{files}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(dir.join("src")).expect("create watcher workspace");
-            let paths: std::vec::Vec<_> = (0..files)
-                .map(|i| std::format!("src/unit_{i}.rs"))
-                .collect();
+            let paths: std::vec::Vec<_> =
+                (0..files).map(|i| std::format!("src/unit_{i}.rs")).collect();
             for path in &paths {
                 fs::write(dir.join(path), "fn value() -> u32 { 1 }\n").expect("seed file");
             }
@@ -1203,7 +1274,6 @@ mod tests {
             let batch = ReloadBatch {
                 paths: vec![dir.join(&paths[0]), dir.join(&paths[1])],
                 overflowed: false,
-
             };
             for path in &batch.paths {
                 fs::write(path, "fn value() -> u32 { 2 }\n").expect("modify watched file");
@@ -1235,8 +1305,7 @@ mod tests {
             assert_eq!(session.stats_snapshot(), after);
             assert_eq!(session.workspace_lthash().to_bytes(), expected);
 
-            fs::write(unreported, "fn value() -> u32 { 1 }\n")
-                .expect("restore unreported file");
+            fs::write(unreported, "fn value() -> u32 { 1 }\n").expect("restore unreported file");
             fs::remove_file(&batch.paths[0]).expect("delete watched file");
             let deleted = session.inspect_batch_changes(&batch).expect("deletion batch");
             assert_eq!(deleted.changed_fns.len(), 1);
@@ -1283,7 +1352,8 @@ mod tests {
         );
 
         // Edit `src/main.rs` on disk and verify watcher + debouncer emit one clean batch.
-        fs::write(&main_rs, "fn tick() -> i32 { 42 }\nfn keep() -> i32 { 1 + 1 }\n").expect("write v2");
+        fs::write(&main_rs, "fn tick() -> i32 { 42 }\nfn keep() -> i32 { 1 + 1 }\n")
+            .expect("write v2");
         let mut saw_batch = None;
         for step in 0..10u64 {
             let now_ns = (step + 1) * 20_000_000;
@@ -1333,7 +1403,7 @@ mod tests {
         );
         assert!(out.is_empty());
         assert!(session.retry_paths.contains(&main_rs));
-        let retry = ReloadBatch { paths: vec![], overflowed: false,  };
+        let retry = ReloadBatch { paths: vec![], overflowed: false };
         let edit = session.inspect_batch_changes(&retry).expect("retry unpatched body");
         let diff = session
             .diff_and_emit_patch(edit, &candidates, &mut out, &mut seq, 100_000_000)
@@ -1393,12 +1463,15 @@ mod tests {
         assert_eq!(after.delta_items_drained, before.delta_items_drained + 2);
 
         // A source-only change which compiles to the same record needs no acknowledgement.
-        fs::write(&main_rs, "fn tick() -> i32 { 42 }\nfn keep() -> i32 { 2 }\n").expect("fold keep");
+        fs::write(&main_rs, "fn tick() -> i32 { 42 }\nfn keep() -> i32 { 2 }\n")
+            .expect("fold keep");
         let edit = session.inspect_batch_changes(&batch).expect("same record");
         assert_eq!(edit.changed_fns.len(), 1);
         out.clear();
         assert_eq!(
-            session.diff_and_emit_patch(edit, &candidates[1..], &mut out, &mut seq, 0).expect("no-op"),
+            session
+                .diff_and_emit_patch(edit, &candidates[1..], &mut out, &mut seq, 0)
+                .expect("no-op"),
             DiffOutcome::Unchanged,
         );
         assert!(out.is_empty());
@@ -1410,11 +1483,7 @@ mod tests {
         // Next save breaks syntax -> reported loudly without killing live process, then recovers!
         fs::write(&main_rs, "fn tick() -> i32 { 99\n").expect("write broken");
         let err = session
-            .inspect_batch_changes(&ReloadBatch {
-                paths: vec![main_rs.clone()],
-                overflowed: false,
-
-            })
+            .inspect_batch_changes(&ReloadBatch { paths: vec![main_rs.clone()], overflowed: false })
             .expect_err("broken syntax must report error");
         assert!(std::format!("{err}").contains("live process untouched"), "{err}");
 

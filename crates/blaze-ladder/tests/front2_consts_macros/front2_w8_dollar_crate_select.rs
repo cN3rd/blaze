@@ -87,7 +87,10 @@ fn expression_position() -> u8 { let mut out = 0; let () = sel!(out); out }
 /// The bodies that must check clean, each with the rule it proves.
 const CLEAN: &[(&str, &str)] = &[
     ("two_deep", "two `$crate::sel!` steps before the expansion that writes the block's `mod`"),
-    ("tail_position", "a brace call as the body's last statement, with no `;` (tempo's `shutdown_signal`)"),
+    (
+        "tail_position",
+        "a brace call as the body's last statement, with no `;` (tempo's `shutdown_signal`)",
+    ),
     ("in_loop", "the call in a `loop`'s block (tempo's actor `run` loops)"),
 ];
 
@@ -102,10 +105,18 @@ enum Outcome {
 fn run(planted: Planted, cases: &[&'static str]) -> Vec<(&'static str, Outcome)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/w8sel/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "w8sel", dir: "/w8sel/", root: "/w8sel/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "w8sel",
+        dir: "/w8sel/",
+        root: "/w8sel/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     // A test fixture's allocator, as tests/front2_macro_block_mods.rs takes it.
@@ -119,11 +130,16 @@ fn run(planted: Planted, cases: &[&'static str]) -> Vec<(&'static str, Outcome)>
     let mut buckets = None;
     let mut out = Vec::new();
     for &name in cases {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|path| path.whole(1))
-            .map(|def| def.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|path| path.whole(1))
+        .map(|def| def.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
             out.push((name, Outcome::Refused(format!("no head: {e:?}"))));
             continue;
@@ -138,7 +154,15 @@ fn run(planted: Planted, cases: &[&'static str]) -> Vec<(&'static str, Outcome)>
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("body spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let outcome = match check_body(&mut records, &body, &scope) {
             Ok(done) if done.diags.is_empty() => Outcome::Clean,
             Ok(done) => Outcome::Diags(format!("{:?}", done.diags)),
@@ -161,12 +185,26 @@ fn a_mod_a_dollar_crate_recursion_writes_in_a_block_is_the_blocks() {
         let proves = CLEAN.iter().find(|(n, _)| *n == name).map(|(_, p)| *p);
         match (proves, outcome) {
             (Some(_), Outcome::Clean) => println!("{name}: clean"),
-            (Some(proves), Outcome::Diags(d)) => failed.push(format!("{name}: diagnostics {d} ({proves})")),
-            (Some(proves), Outcome::Refused(r)) => failed.push(format!("{name}: refused {r} ({proves})")),
-            (None, Outcome::Diags(d)) if d.contains("E0308") || d.contains("Mismatch") || d.contains("mismatch") => println!("{name}: E0308"),
-            (None, Outcome::Diags(d)) => failed.push(format!("{name}: diagnostics other than a mismatch: {d}")),
-            (None, Outcome::Clean) => failed.push(format!("{name}: checked clean, so `__sel_util::Mask` was not the block's `u8`")),
-            (None, Outcome::Refused(r)) => failed.push(format!("{name}: refused, not a mismatch: {r}")),
+            (Some(proves), Outcome::Diags(d)) => {
+                failed.push(format!("{name}: diagnostics {d} ({proves})"))
+            }
+            (Some(proves), Outcome::Refused(r)) => {
+                failed.push(format!("{name}: refused {r} ({proves})"))
+            }
+            (None, Outcome::Diags(d))
+                if d.contains("E0308") || d.contains("Mismatch") || d.contains("mismatch") =>
+            {
+                println!("{name}: E0308")
+            }
+            (None, Outcome::Diags(d)) => {
+                failed.push(format!("{name}: diagnostics other than a mismatch: {d}"))
+            }
+            (None, Outcome::Clean) => failed.push(format!(
+                "{name}: checked clean, so `__sel_util::Mask` was not the block's `u8`"
+            )),
+            (None, Outcome::Refused(r)) => {
+                failed.push(format!("{name}: refused, not a mismatch: {r}"))
+            }
         }
     }
     let shown: Vec<String> = failed.iter().map(|l| l.chars().take(400).collect()).collect();
@@ -181,7 +219,8 @@ fn a_mod_a_dollar_crate_recursion_writes_in_a_block_is_the_blocks() {
 fn the_calling_block_for_a_recursive_expansions_block_is_caught() {
     let names: Vec<&'static str> = CLEAN.iter().map(|(n, _)| *n).collect();
     let verdicts = run(Planted::CallingModuleForExpansions, &names);
-    let missed: Vec<&str> = verdicts.iter().filter(|(_, o)| matches!(o, Outcome::Clean)).map(|(n, _)| *n).collect();
+    let missed: Vec<&str> =
+        verdicts.iter().filter(|(_, o)| matches!(o, Outcome::Clean)).map(|(n, _)| *n).collect();
     println!("planted: caught in {} of {}", verdicts.len() - missed.len(), verdicts.len());
     assert!(missed.is_empty(), "the planted calling-block answer checked clean in: {missed:?}");
 }

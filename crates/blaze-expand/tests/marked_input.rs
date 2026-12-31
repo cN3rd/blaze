@@ -24,17 +24,22 @@
 //! base case, shows the matcher reads that shape. NOT RUN by the writer (a write-only lane,
 //! uncompiled).
 
-
 extern crate alloc;
 
-use alloc::{borrow::ToOwned, format, string::{String, ToString}, vec::Vec};
+use alloc::{
+    borrow::ToOwned,
+    format,
+    string::{String, ToString},
+    vec::Vec,
+};
 use blaze_expand::origin_column::TextMark;
 use blaze_expand::{
-    Call, CallSite, Ctx, DefAt, DefSite, Diagnostic, Edition, ExpandCx, Expanded, Expansion, Export, HostAsk, HostError,
-    HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, MarkOf, Place, PlaceOf, ProcCall, Produced, Raw, TokenKind, TokenOrigin, TokenStream, Transparency, call_key, expand, lex, lex_marked,
+    Call, CallSite, Ctx, DefAt, DefSite, Diagnostic, Edition, ExpandCx, Expanded, Expansion,
+    Export, HostAsk, HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, MarkOf,
+    Place, PlaceOf, ProcCall, Produced, Raw, TokenKind, TokenOrigin, TokenStream, Transparency,
+    call_key, expand, lex, lex_marked,
 };
 use blaze_ids::id::{ContentId, CrateItemKey};
-
 
 /// The crate that defines the macros (tracing's place in the tests).
 const TRACING: u8 = 7;
@@ -172,7 +177,11 @@ impl ExpandCx for NoReads {
 }
 
 fn site() -> CallSite {
-    CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) }
+    CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: Ctx::root(Edition::E2021),
+    }
 }
 
 fn tracing_site() -> DefSite {
@@ -180,13 +189,25 @@ fn tracing_site() -> DefSite {
 }
 
 fn rules(body: &str) -> MacroDefinition {
-    let at = DefAt { site: tracing_site(), edition: Edition::E2021, export: Export::Local, local_inner: LocalInner::No, transparency: None };
+    let at = DefAt {
+        site: tracing_site(),
+        edition: Edition::E2021,
+        export: Export::Local,
+        local_inner: LocalInner::No,
+        transparency: None,
+    };
     MacroDefinition::rules(ok(lex(body, Edition::E2021), "the definition lexes"), at)
 }
 
 /// The mark the expansion that wrote the copied text gave its `$crate` words.
 fn tracing_mark() -> TextMark {
-    TextMark { site: tracing_site(), transparency: Transparency::SemiOpaque, edition: Edition::E2021, local_inner: false, hygiene: 0 }
+    TextMark {
+        site: tracing_site(),
+        transparency: Transparency::SemiOpaque,
+        edition: Edition::E2021,
+        local_inner: false,
+        hygiene: 0,
+    }
 }
 
 /// The tokens inside the tree `text` (delimiters included), lexed as blaze-zir's `ByName::input`
@@ -210,7 +231,9 @@ fn dollar_crates(text: &str) -> Vec<u32> {
 fn call(def: &MacroDefinition, input: &TokenStream) -> Expansion {
     match ok(expand(def, &Call::fn_like(input, site()), &NoReads), "the call expands") {
         Expanded::Expansion(expansion) => expansion,
-        Expanded::NeedsExpanded(nested) => panic!("a `macro_rules!` call needs {} nested calls", nested.len()),
+        Expanded::NeedsExpanded(nested) => {
+            panic!("a `macro_rules!` call needs {} nested calls", nested.len())
+        }
     }
 }
 
@@ -237,7 +260,8 @@ fn show(stream: &TokenStream) -> String {
             TokenKind::Ident { raw: Raw::Yes, .. } => format!("r#{text}"),
             TokenKind::Ident { raw: Raw::No, .. } | TokenKind::Literal { .. } => text.to_owned(),
             TokenKind::Punct { char, .. } => char.to_string(),
-            TokenKind::Open(blaze_expand::Delim::Invisible) | TokenKind::Close(blaze_expand::Delim::Invisible) => continue,
+            TokenKind::Open(blaze_expand::Delim::Invisible)
+            | TokenKind::Close(blaze_expand::Delim::Invisible) => continue,
             TokenKind::Open(d) => format!("{d:?}("),
             TokenKind::Close(d) => format!("){d:?}"),
         });
@@ -255,21 +279,32 @@ fn a_copied_items_call_reads_its_dollar_crate_by_its_mark() {
     assert_eq!(marked.len(), 2, "the copy writes two `$crate`s");
     let args = input(COPIED, Some(&marked));
     // No `$` is left: both are folded into their `crate`.
-    assert!(!args.tokens().iter().any(|t| matches!(t.kind, TokenKind::Punct { char: '$', .. })), "{}", show(&args));
+    assert!(
+        !args.tokens().iter().any(|t| matches!(t.kind, TokenKind::Punct { char: '$', .. })),
+        "{}",
+        show(&args)
+    );
     let folded: Vec<usize> = (0..args.len()).filter(|&i| args.text_at(i) == "$crate").collect();
     assert_eq!(folded.len(), 2, "{}", show(&args));
     for &i in &folded {
-        let mark = some(args.hygiene(args.tokens()[i].ctx).mark, "the copy's `$crate` keeps its mark");
+        let mark =
+            some(args.hygiene(args.tokens()[i].ctx).mark, "the copy's `$crate` keeps its mark");
         assert_eq!(mark.site, tracing_site());
-        assert!(matches!(mark.of, MarkOf::Outer(_)), "an input holds no mark of the call's own: {mark:?}");
+        assert!(
+            matches!(mark.of, MarkOf::Outer(_)),
+            "an input holds no mark of the call's own: {mark:?}"
+        );
         assert!(matches!(args.tokens()[i].kind, TokenKind::Ident { raw: Raw::No, .. }));
     }
     let exp = call(&def, &args);
     assert_eq!(diags(&exp), Vec::<String>::new(), "{}", show(&exp.tokens));
     assert_eq!(exp.arm, Some(2), "the arm with `target:` and `level:`");
     // The handed-in `$crate`s: tokens of the input, still tracing's.
-    let handed: Vec<usize> =
-        (0..exp.tokens.len()).filter(|&i| exp.tokens.text_at(i) == "$crate" && matches!(exp.origins[i], TokenOrigin::Input(_))).collect();
+    let handed: Vec<usize> = (0..exp.tokens.len())
+        .filter(|&i| {
+            exp.tokens.text_at(i) == "$crate" && matches!(exp.origins[i], TokenOrigin::Input(_))
+        })
+        .collect();
     assert_eq!(handed.len(), 2, "`$kind` and `$lvl` are transcribed: {}", show(&exp.tokens));
     for i in handed {
         let mark = some(exp.hygiene(i).mark, "a handed-in `$crate` keeps its mark");
@@ -284,11 +319,20 @@ fn a_copied_items_call_reads_its_dollar_crate_by_its_mark() {
 #[test]
 fn an_unmarked_dollar_crate_is_still_refused() {
     let def = rules(CALLSITE2);
-    for (how, args) in [("lex", input(COPIED, None)), ("lex_marked, no marks", input(COPIED, Some(&[])))] {
-        assert!(args.tokens().iter().any(|t| matches!(t.kind, TokenKind::Punct { char: '$', .. })), "{how}: {}", show(&args));
+    for (how, args) in
+        [("lex", input(COPIED, None)), ("lex_marked, no marks", input(COPIED, Some(&[])))]
+    {
+        assert!(
+            args.tokens().iter().any(|t| matches!(t.kind, TokenKind::Punct { char: '$', .. })),
+            "{how}: {}",
+            show(&args)
+        );
         let exp = call(&def, &args);
         let d = diags(&exp);
-        assert!(d.iter().any(|d| d.starts_with("Binding: ") && d.contains("expected expression")), "{how}: {d:?}");
+        assert!(
+            d.iter().any(|d| d.starts_with("Binding: ") && d.contains("expected expression")),
+            "{how}: {d:?}"
+        );
     }
 }
 
@@ -325,12 +369,22 @@ fn the_reduced_fields_reach_fieldsets_base_case() {
         steps.push(exp.arm);
         let tokens = &exp.tokens;
         // A recursive step is `$crate :: fieldset ! ( .. )`; the base case is not.
-        let bang = (0..tokens.len()).find(|&i| matches!(tokens.tokens()[i].kind, TokenKind::Punct { char: '!', .. }));
-        let recursive = !tokens.is_empty() && tokens.text_at(0) == "$crate" && bang.is_some_and(|b| tokens.text_at(b - 1) == "fieldset");
+        let bang = (0..tokens.len())
+            .find(|&i| matches!(tokens.tokens()[i].kind, TokenKind::Punct { char: '!', .. }));
+        let recursive = !tokens.is_empty()
+            && tokens.text_at(0) == "$crate"
+            && bang.is_some_and(|b| tokens.text_at(b - 1) == "fieldset");
         if !recursive {
             let shown = show(tokens);
-            assert!(shown.starts_with("& Bracket( \"message\" ,") || shown.starts_with("& Bracket( message ,"), "{shown}");
-            let (x, n) = (shown.find("__tracing_stringify ! Paren( x )Paren"), shown.find("__tracing_stringify ! Paren( n )Paren"));
+            assert!(
+                shown.starts_with("& Bracket( \"message\" ,")
+                    || shown.starts_with("& Bracket( message ,"),
+                "{shown}"
+            );
+            let (x, n) = (
+                shown.find("__tracing_stringify ! Paren( x )Paren"),
+                shown.find("__tracing_stringify ! Paren( n )Paren"),
+            );
             assert!(x.is_some() && n.is_some() && x < n, "x's name, then n's: {shown}");
             // The entry (arm 14), `x = ?..` (1), `n = ..` (3), the remainder (13), then the base
             // case (0).

@@ -23,16 +23,17 @@
 
 use std::fmt::Write as _;
 
-use blaze_expand::{
-    CallPath, Ctx, Delim, Edition, HostError, LitKind, ProcCall, ProcDiagnostic, ProcKind, ProcLevel, ProcLimit, Produced, Raw, Reads,
-    Spacing, Text, TokenKind, TokenOrigin, TokenStream, Transparency, lex,
-};
-use std::{string::String as CapString, vec::Vec as CapVec};
 use crate::{
     protocol::Method,
     record,
     wire::{Malformed, Reader, Writer},
 };
+use blaze_expand::{
+    CallPath, Ctx, Delim, Edition, HostError, LitKind, ProcCall, ProcDiagnostic, ProcKind,
+    ProcLevel, ProcLimit, Produced, Raw, Reads, Spacing, Text, TokenKind, TokenOrigin, TokenStream,
+    Transparency, lex,
+};
+use std::{string::String as CapString, vec::Vec as CapVec};
 
 /// Groups imported from source and groups assembled over RPC share this bound.
 const MAX_GROUP_DEPTH: usize = 4096;
@@ -75,26 +76,43 @@ impl ServerLimits {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ServerError {
     /// A request the bridge never sends, in `method`.
-    Malformed { method: Option<Method>, what: Malformed },
+    Malformed {
+        method: Option<Method>,
+        what: Malformed,
+    },
     /// A request tag past the bridge's methods.
     NoSuchMethod(u8),
     /// A handle the server never gave, or gave and took back.
-    NoSuchStream { method: Method, handle: u32 },
-    NoSuchSpan { method: Method, handle: u64 },
+    NoSuchStream {
+        method: Method,
+        handle: u32,
+    },
+    NoSuchSpan {
+        method: Method,
+        handle: u64,
+    },
     /// A `Punct` whose character is not one rustc's lexer makes.
     BadPunct(char),
     /// An input group's delimiters do not pair.
-    UnbalancedGroup { at: usize },
+    UnbalancedGroup {
+        at: usize,
+    },
     /// A limit of [`ServerLimits`].
     Limit(ProcLimit),
     /// Bytes after a request's last argument.
-    Trailing { method: Method },
+    Trailing {
+        method: Method,
+    },
     /// A question about where a span sits in its file (`line`, `column`, `local_file`,
     /// `byte_range`), which is not served.
-    Position { method: Method },
+    Position {
+        method: Method,
+    },
     /// `file` of a call whose file the host does not answer (a toolchain crate's, a host told
     /// no file): `why`, as the host gave it. No path is made up (rule 3).
-    FileUnknown { why: HostError },
+    FileUnknown {
+        why: HostError,
+    },
     /// `file` of a `def_site` span: the file of the proc macro's definition, a path in its
     /// crate's sources that rustc takes from the crate's metadata (a machine's folder for a
     /// dependency), which is not told to the server and enters no key.
@@ -107,7 +125,9 @@ pub enum ServerError {
     /// that wrote it is defined, which the server is not told.
     FileOfMadeToken,
     /// Attribute arguments given to a call of `kind`, which takes none.
-    ArgumentsOnNonAttribute { kind: ProcKind },
+    ArgumentsOnNonAttribute {
+        kind: ProcKind,
+    },
 }
 
 impl std::fmt::Display for ServerError {
@@ -117,24 +137,43 @@ impl std::fmt::Display for ServerError {
                 write!(f, "sent `{}` {what}", method.name())
             }
             ServerError::Malformed { method: None, what } => write!(f, "gave as its output {what}"),
-            ServerError::NoSuchMethod(tag) => write!(f, "sent the request tag {tag}, which no method of the pinned bridge has"),
+            ServerError::NoSuchMethod(tag) => {
+                write!(f, "sent the request tag {tag}, which no method of the pinned bridge has")
+            }
             ServerError::NoSuchStream { method, handle } => {
-                write!(f, "passed `{}` the token stream {handle}, which it does not hold", method.name())
+                write!(
+                    f,
+                    "passed `{}` the token stream {handle}, which it does not hold",
+                    method.name()
+                )
             }
             ServerError::NoSuchSpan { method, handle } => {
-                write!(f, "passed `{}` the span {handle}, which the server never gave", method.name())
+                write!(
+                    f,
+                    "passed `{}` the span {handle}, which the server never gave",
+                    method.name()
+                )
             }
-            ServerError::BadPunct(ch) => write!(f, "made a `Punct` from {ch:?}, which is not punctuation"),
-            ServerError::UnbalancedGroup { at } => write!(f, "received an unmatched delimiter at token {at}"),
+            ServerError::BadPunct(ch) => {
+                write!(f, "made a `Punct` from {ch:?}, which is not punctuation")
+            }
+            ServerError::UnbalancedGroup { at } => {
+                write!(f, "received an unmatched delimiter at token {at}")
+            }
             ServerError::Limit(limit) => write!(f, "went past its {limit:?} limit"),
-            ServerError::Trailing { method } => write!(f, "sent `{}` bytes after its last argument", method.name()),
+            ServerError::Trailing { method } => {
+                write!(f, "sent `{}` bytes after its last argument", method.name())
+            }
             ServerError::Position { method } => write!(
                 f,
                 "asked `{}`, where a span sits in its file, which blaze does not answer: an expansion is keyed by its item, not its place (rule 71)",
                 method.name()
             ),
             ServerError::FileUnknown { why } => {
-                write!(f, "asked `span_file` of a call whose file the host does not answer ({why}): no path is made up (rule 3)")
+                write!(
+                    f,
+                    "asked `span_file` of a call whose file the host does not answer ({why}): no path is made up (rule 3)"
+                )
             }
             ServerError::FileOfDefSite => write!(
                 f,
@@ -148,7 +187,9 @@ impl std::fmt::Display for ServerError {
                 f,
                 "asked `span_file` of a token a macro wrote, which blaze does not answer: its file is where that macro is defined, which is not told to the macro"
             ),
-            ServerError::ArgumentsOnNonAttribute { kind } => write!(f, "was given attribute arguments on a {kind:?} call, which takes none"),
+            ServerError::ArgumentsOnNonAttribute { kind } => {
+                write!(f, "was given attribute arguments on a {kind:?} call, which takes none")
+            }
         }
     }
 }
@@ -167,11 +208,31 @@ type SpanId = u32;
 #[derive(Clone, Copy, Debug)]
 enum Tok {
     /// A group's opening, with its three spans.
-    Open { delim: Delim, open: SpanId, close: SpanId, entire: SpanId },
-    Close { delim: Delim },
-    Ident { sym: Sym, raw: bool, span: SpanId },
-    Punct { ch: u8, joint: bool, span: SpanId },
-    Literal { kind: LitKind, sym: Sym, suffix: Option<Sym>, span: SpanId },
+    Open {
+        delim: Delim,
+        open: SpanId,
+        close: SpanId,
+        entire: SpanId,
+    },
+    Close {
+        delim: Delim,
+    },
+    Ident {
+        sym: Sym,
+        raw: bool,
+        span: SpanId,
+    },
+    Punct {
+        ch: u8,
+        joint: bool,
+        span: SpanId,
+    },
+    Literal {
+        kind: LitKind,
+        sym: Sym,
+        suffix: Option<Sym>,
+        span: SpanId,
+    },
 }
 
 /// Which token sequence a span points into.
@@ -328,74 +389,83 @@ fn source_tokens_in(text: &str, edition: Edition) -> impl Iterator<Item = &str> 
     }
 
     let mut chars = text.chars();
-    std::iter::from_fn(move || loop {
-        let start = chars.as_str();
-        let ch = chars.next()?;
-        match ch {
-            c if c.is_whitespace() => continue,
-            '/' if chars.as_str().starts_with('/') => {
-                chars.find(|&c| c == '\n')?;
-                continue;
-            }
-            '/' if chars.as_str().starts_with('*') => {
-                chars.next()?;
-                let mut depth = 1usize;
-                while depth != 0 {
-                    let c = chars.next()?;
-                    if c == '/' && chars.as_str().starts_with('*') {
-                        chars.next()?;
-                        depth += 1;
-                    } else if c == '*' && chars.as_str().starts_with('/') {
-                        chars.next()?;
-                        depth -= 1;
-                    }
+    std::iter::from_fn(move || {
+        loop {
+            let start = chars.as_str();
+            let ch = chars.next()?;
+            match ch {
+                c if c.is_whitespace() => continue,
+                '/' if chars.as_str().starts_with('/') => {
+                    chars.find(|&c| c == '\n')?;
+                    continue;
                 }
-                continue;
-            }
-            '"' | '\'' => {
-                // A character contains one scalar or an escape. An apostrophe
-                // before a word without a closing quote starts a lifetime.
-                let mut look = chars.clone();
-                if ch == '\'' && look.next().map_or(false, word) && !look.as_str().starts_with('\'') {
-                    chars = chars.as_str().trim_start_matches(word).chars();
-                } else {
-                    while let Some(c) = chars.next() {
-                        if c == ch {
-                            break;
-                        }
-                        if c == '\\' {
-                            chars.next();
+                '/' if chars.as_str().starts_with('*') => {
+                    chars.next()?;
+                    let mut depth = 1usize;
+                    while depth != 0 {
+                        let c = chars.next()?;
+                        if c == '/' && chars.as_str().starts_with('*') {
+                            chars.next()?;
+                            depth += 1;
+                        } else if c == '*' && chars.as_str().starts_with('/') {
+                            chars.next()?;
+                            depth -= 1;
                         }
                     }
+                    continue;
                 }
-            }
-            c if word(c) => {
-                let tail = chars.as_str().trim_start_matches(word);
-                let prefix = start.get(..start.len().checked_sub(tail.len())?)?;
-                chars = tail.chars();
-                if matches!(prefix, "r" | "br") || (prefix == "cr" && edition >= Edition::E2021) {
-                    let after = tail.trim_start_matches('#');
-                    if let Some(body) = after.strip_prefix('"') {
-                        let hashes = tail.get(..tail.len().checked_sub(after.len())?)?;
-                        chars = body.chars();
-                        // Each failed match examines only the hashes up to the
-                        // next non-hash byte, so all quote probes together are linear.
-                        while chars.find(|&c| c == '"').is_some() {
-                            if let Some(rest) = chars.as_str().strip_prefix(hashes) {
-                                chars = rest.chars();
+                '"' | '\'' => {
+                    // A character contains one scalar or an escape. An apostrophe
+                    // before a word without a closing quote starts a lifetime.
+                    let mut look = chars.clone();
+                    if ch == '\''
+                        && look.next().map_or(false, word)
+                        && !look.as_str().starts_with('\'')
+                    {
+                        chars = chars.as_str().trim_start_matches(word).chars();
+                    } else {
+                        while let Some(c) = chars.next() {
+                            if c == ch {
                                 break;
                             }
-                        }
-                    } else if prefix == "r" {
-                        if let Some(rest) = tail.strip_prefix('#').filter(|s| s.chars().next().map_or(false, word)) {
-                            chars = rest.trim_start_matches(word).chars();
+                            if c == '\\' {
+                                chars.next();
+                            }
                         }
                     }
                 }
+                c if word(c) => {
+                    let tail = chars.as_str().trim_start_matches(word);
+                    let prefix = start.get(..start.len().checked_sub(tail.len())?)?;
+                    chars = tail.chars();
+                    if matches!(prefix, "r" | "br") || (prefix == "cr" && edition >= Edition::E2021)
+                    {
+                        let after = tail.trim_start_matches('#');
+                        if let Some(body) = after.strip_prefix('"') {
+                            let hashes = tail.get(..tail.len().checked_sub(after.len())?)?;
+                            chars = body.chars();
+                            // Each failed match examines only the hashes up to the
+                            // next non-hash byte, so all quote probes together are linear.
+                            while chars.find(|&c| c == '"').is_some() {
+                                if let Some(rest) = chars.as_str().strip_prefix(hashes) {
+                                    chars = rest.chars();
+                                    break;
+                                }
+                            }
+                        } else if prefix == "r" {
+                            if let Some(rest) = tail
+                                .strip_prefix('#')
+                                .filter(|s| s.chars().next().map_or(false, word))
+                            {
+                                chars = rest.trim_start_matches(word).chars();
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
-            _ => {}
+            return start.get(..start.len().checked_sub(chars.as_str().len())?);
         }
-        return start.get(..start.len().checked_sub(chars.as_str().len())?);
     })
 }
 
@@ -452,11 +522,16 @@ impl Spelling {
         match kind {
             LitKind::Byte => self.append(format_args!("b'{sym}'{suffix}")),
             LitKind::Char => self.append(format_args!("'{sym}'{suffix}")),
-            LitKind::Integer | LitKind::Float | LitKind::Err => self.append(format_args!("{sym}{suffix}")),
+            LitKind::Integer | LitKind::Float | LitKind::Err => {
+                self.append(format_args!("{sym}{suffix}"))
+            }
             LitKind::Str => self.append(format_args!("\"{sym}\"{suffix}")),
             LitKind::ByteStr => self.append(format_args!("b\"{sym}\"{suffix}")),
             LitKind::CStr => self.append(format_args!("c\"{sym}\"{suffix}")),
-            LitKind::StrRaw(n) | LitKind::DocStrRaw(n) | LitKind::ByteStrRaw(n) | LitKind::CStrRaw(n) => {
+            LitKind::StrRaw(n)
+            | LitKind::DocStrRaw(n)
+            | LitKind::ByteStrRaw(n)
+            | LitKind::CStrRaw(n) => {
                 let prefix = if matches!(kind, LitKind::ByteStrRaw(_)) {
                     "br"
                 } else if matches!(kind, LitKind::CStrRaw(_)) {
@@ -508,7 +583,12 @@ impl Server {
     /// follow the call's kind: an attribute macro always gets two, `(arguments, item)`, as
     /// rustc passes them, so `#[m]` gets empty arguments, never none (its client reads a
     /// handle for each); a derive or a fn-like macro gets its one input.
-    pub fn new(edition: Edition, limits: ServerLimits, call: &ProcCall<'_>, run_input: &mut Vec<u8>) -> Result<Server, ServerError> {
+    pub fn new(
+        edition: Edition,
+        limits: ServerLimits,
+        call: &ProcCall<'_>,
+        run_input: &mut Vec<u8>,
+    ) -> Result<Server, ServerError> {
         // The bridge and the produced text tables can represent only u32 offsets.
         let limits = ServerLimits {
             text: limits.text.min(crate::wide(u32::MAX)),
@@ -532,7 +612,9 @@ impl Server {
         // expansion as any symbol past it does.
         let mut text = Vec::new();
         let file = match call.file {
-            Ok(file) if file.len() > limits.text => return Err(ServerError::Limit(ProcLimit::Output)),
+            Ok(file) if file.len() > limits.text => {
+                return Err(ServerError::Limit(ProcLimit::Output));
+            }
             Ok(file) => {
                 text.extend_from_slice(file.as_bytes());
                 Ok(Sym { at: 0, len: output_offset(file.len())? })
@@ -540,17 +622,16 @@ impl Server {
             Err(why) => Err(why),
         };
         let arg_tokens = attr.map_or(0, |args| args.tokens().len());
-        if input.tokens().len() > limits.tokens || arg_tokens > limits.tokens - input.tokens().len() {
+        if input.tokens().len() > limits.tokens || arg_tokens > limits.tokens - input.tokens().len()
+        {
             return Err(ServerError::Limit(ProcLimit::Output));
         }
         let written = |stream: &TokenStream| {
-            { 
-                let mut out = CapVec::with_capacity(stream.tokens().len());
-                for token in stream.tokens() {
-                    out.push(token.ctx.root_edition().is_some());
-                }
-                out
+            let mut out = CapVec::with_capacity(stream.tokens().len());
+            for token in stream.tokens() {
+                out.push(token.ctx.root_edition().is_some());
             }
+            out
         };
         let written_input = written(input);
         let written_attr = attr.map_or_else(|| CapVec::new(), written);
@@ -574,18 +655,25 @@ impl Server {
             asked_file: false,
             requests: 0,
         };
-        let site = |source, t| SpanData { place: Place::token(source, 0), hygiene: TokenOrigin::Made(t) };
+        let site =
+            |source, t| SpanData { place: Place::token(source, 0), hygiene: TokenOrigin::Made(t) };
         server.spans.extend_from_slice(&[
             site(Source::DefSite, Transparency::Opaque),
             site(Source::CallSite, Transparency::Transparent),
             site(Source::CallSite, Transparency::SemiOpaque),
         ]);
-        let mut item = server.import(input, |i| SpanData { place: Place::token(Source::Input, i), hygiene: TokenOrigin::Input(i) })?;
+        let mut item = server.import(input, |i| SpanData {
+            place: Place::token(Source::Input, i),
+            hygiene: TokenOrigin::Input(i),
+        })?;
         server.input = item.clone();
         server.normalize_names(&mut item)?;
         let attr_handle = match attr {
             Some(attr) => {
-                let mut args = server.import(attr, |i| SpanData { place: Place::token(Source::Attr, i), hygiene: TokenOrigin::AttrArgs(i) })?;
+                let mut args = server.import(attr, |i| SpanData {
+                    place: Place::token(Source::Attr, i),
+                    hygiene: TokenOrigin::AttrArgs(i),
+                })?;
                 server.attr = args.clone();
                 server.normalize_names(&mut args)?;
                 Some(server.hold(args)?)
@@ -666,7 +754,11 @@ impl Server {
 
     /// `stream`'s tokens as server tokens, the span of the token at `i` made by `span_of(i)`
     /// (whole groups get a span from their opening to their closing token).
-    fn import(&mut self, stream: &TokenStream, span_of: impl Fn(u32) -> SpanData) -> Result<Vec<Tok>, ServerError> {
+    fn import(
+        &mut self,
+        stream: &TokenStream,
+        span_of: impl Fn(u32) -> SpanData,
+    ) -> Result<Vec<Tok>, ServerError> {
         let tokens = stream.tokens();
         if tokens.len() > self.limits.tokens - self.tokens {
             return Err(ServerError::Limit(ProcLimit::Output));
@@ -685,11 +777,13 @@ impl Server {
                     stack.push((at, delim));
                 }
                 TokenKind::Close(delim) => {
-                    let (open, expected) = stack.pop().ok_or(ServerError::UnbalancedGroup { at })?;
+                    let (open, expected) =
+                        stack.pop().ok_or(ServerError::UnbalancedGroup { at })?;
                     if delim != expected {
                         return Err(ServerError::UnbalancedGroup { at });
                     }
-                    *closes.get_mut(open).ok_or(ServerError::UnbalancedGroup { at })? = output_offset(at)?;
+                    *closes.get_mut(open).ok_or(ServerError::UnbalancedGroup { at })? =
+                        output_offset(at)?;
                 }
                 TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Literal { .. } => {}
             }
@@ -712,15 +806,21 @@ impl Server {
                     Tok::Open { delim, open, close: close_span, entire }
                 }
                 TokenKind::Close(delim) => Tok::Close { delim },
-                TokenKind::Ident { raw, .. } => {
-                    Tok::Ident { sym: self.sym(text)?, raw: raw == Raw::Yes, span: self.span(span_of(i))? }
-                }
+                TokenKind::Ident { raw, .. } => Tok::Ident {
+                    sym: self.sym(text)?,
+                    raw: raw == Raw::Yes,
+                    span: self.span(span_of(i))?,
+                },
                 TokenKind::Punct { char, spacing } => {
                     let ch = u8::try_from(char).map_err(|_| ServerError::BadPunct(char))?;
                     if !is_punct(ch) {
                         return Err(ServerError::BadPunct(char));
                     }
-                    Tok::Punct { ch, joint: spacing == Spacing::Joint, span: self.span(span_of(i))? }
+                    Tok::Punct {
+                        ch,
+                        joint: spacing == Spacing::Joint,
+                        span: self.span(span_of(i))?,
+                    }
                 }
                 TokenKind::Literal { kind, suffix_len, .. } => {
                     let (body, suffix) = literal_parts(text, suffix_len)?;
@@ -729,9 +829,11 @@ impl Server {
                     let (kind, sym) = match kind {
                         LitKind::DocStrRaw(_) => {
                             let mut escaped = CapString::new();
-                            { 
+                            {
                                 for ch in body.escape_debug() {
-                                    if ch.len_utf8() > self.limits.text - self.text.len() - escaped.len() {
+                                    if ch.len_utf8()
+                                        > self.limits.text - self.text.len() - escaped.len()
+                                    {
                                         return Err(ServerError::Limit(ProcLimit::Output));
                                     }
                                     escaped.push(ch);
@@ -739,9 +841,17 @@ impl Server {
                             }
                             (LitKind::Str, self.sym(escaped.as_str())?)
                         }
-                        LitKind::Byte | LitKind::Char | LitKind::Integer | LitKind::Float
-                        | LitKind::Str | LitKind::StrRaw(_) | LitKind::ByteStr | LitKind::ByteStrRaw(_)
-                        | LitKind::CStr | LitKind::CStrRaw(_) | LitKind::Err => (kind, self.sym(body)?),
+                        LitKind::Byte
+                        | LitKind::Char
+                        | LitKind::Integer
+                        | LitKind::Float
+                        | LitKind::Str
+                        | LitKind::StrRaw(_)
+                        | LitKind::ByteStr
+                        | LitKind::ByteStrRaw(_)
+                        | LitKind::CStr
+                        | LitKind::CStrRaw(_)
+                        | LitKind::Err => (kind, self.sym(body)?),
                     };
                     let suffix = if suffix.is_empty() { None } else { Some(self.sym(suffix)?) };
                     Tok::Literal { kind, sym, suffix, span: self.span(span_of(i))? }
@@ -758,7 +868,10 @@ impl Server {
         for tok in tokens {
             let name = match tok {
                 Tok::Ident { sym, .. } | Tok::Literal { suffix: Some(sym), .. } => sym,
-                Tok::Open { .. } | Tok::Close { .. } | Tok::Punct { .. } | Tok::Literal { suffix: None, .. } => continue,
+                Tok::Open { .. }
+                | Tok::Close { .. }
+                | Tok::Punct { .. }
+                | Tok::Literal { suffix: None, .. } => continue,
             };
             let spelling = self.sym_text(*name);
             if let std::borrow::Cow::Owned(normalized) = symbol_name(spelling, self.limits.text)? {
@@ -773,7 +886,9 @@ impl Server {
     /// A handle for `toks`.
     fn hold(&mut self, toks: Vec<Tok>) -> Result<u32, ServerError> {
         // Consuming a handle leaves a tombstone. Charge the slot for the whole run.
-        if toks.len() > self.limits.tokens - self.tokens || self.streams.len() >= self.limits.handles {
+        if toks.len() > self.limits.tokens - self.tokens
+            || self.streams.len() >= self.limits.handles
+        {
             return Err(ServerError::Limit(ProcLimit::Output));
         }
         self.tokens += toks.len();
@@ -783,7 +898,8 @@ impl Server {
 
     fn take(&mut self, method: Method, handle: u32) -> Result<Vec<Tok>, ServerError> {
         let slot = handle.checked_sub(1).and_then(|at| self.streams.get_mut(crate::wide(at)));
-        let toks = slot.and_then(Option::take).ok_or(ServerError::NoSuchStream { method, handle })?;
+        let toks =
+            slot.and_then(Option::take).ok_or(ServerError::NoSuchStream { method, handle })?;
         self.tokens -= toks.len();
         Ok(toks)
     }
@@ -807,7 +923,8 @@ impl Server {
 
     /// Answers `request` into `reply` (cleared first).
     pub fn dispatch(&mut self, request: &[u8], reply: &mut Vec<u8>) -> Result<(), ServerError> {
-        self.requests = self.requests.checked_add(1).ok_or(ServerError::Limit(ProcLimit::Output))?;
+        self.requests =
+            self.requests.checked_add(1).ok_or(ServerError::Limit(ProcLimit::Output))?;
         reply.clear();
         check_rpc(request.len(), 0)?;
         let mut r = Reader::new(request);
@@ -820,7 +937,9 @@ impl Server {
         match method {
             Method::TrackEnvVar | Method::TrackPath => {
                 let name = r.str().map_err(bad)?;
-                if self.tracked.len() >= self.limits.handles || name.len() > self.limits.text - self.tracked_bytes {
+                if self.tracked.len() >= self.limits.handles
+                    || name.len() > self.limits.text - self.tracked_bytes
+                {
                     return Err(ServerError::Limit(ProcLimit::Output));
                 }
                 let tracked = if method == Method::TrackEnvVar {
@@ -863,7 +982,9 @@ impl Server {
             Method::TsClone => {
                 let handle = r.handle().map_err(bad)?;
                 let toks = self.get(method, handle)?;
-                if toks.len() > self.limits.tokens - self.tokens || self.streams.len() >= self.limits.handles {
+                if toks.len() > self.limits.tokens - self.tokens
+                    || self.streams.len() >= self.limits.handles
+                {
                     return Err(ServerError::Limit(ProcLimit::Output));
                 }
                 let copy = <[_]>::to_vec(toks);
@@ -937,7 +1058,9 @@ impl Server {
                 let text = match place.source {
                     Source::Input => format!("#{} input {lo}..={hi}", origin_byte(span.hygiene)),
                     Source::Attr => format!("#{} attribute {lo}..={hi}", origin_byte(span.hygiene)),
-                    Source::CallSite | Source::DefSite => format!("#{} site", origin_byte(span.hygiene)),
+                    Source::CallSite | Source::DefSite => {
+                        format!("#{} site", origin_byte(span.hygiene))
+                    }
                 };
                 w.str(&text);
             }
@@ -973,7 +1096,10 @@ impl Server {
                 self.asked_file = true;
                 reply_string(&mut w, self.sym_text(file))?;
             }
-            Method::SpanByteRange | Method::SpanLine | Method::SpanColumn | Method::SpanLocalFile => {
+            Method::SpanByteRange
+            | Method::SpanLine
+            | Method::SpanColumn
+            | Method::SpanLocalFile => {
                 // Where the item sits in its file is not an input of an expansion (rule 71):
                 // answering it would need a keyed read of the position, which the host does
                 // not serve. Refused, never answered with a made-up place. `local_file` is a
@@ -1021,7 +1147,9 @@ impl Server {
                 if let Some(toks) = source {
                     let invalid = ServerError::NoSuchSpan { method, handle: u64::from(handle) };
                     let offset = |(token, side): (u32, Side)| {
-                        crate::wide(token).checked_add(usize::from(side == Side::After)).ok_or(invalid)
+                        crate::wide(token)
+                            .checked_add(usize::from(side == Side::After))
+                            .ok_or(invalid)
                     };
                     let range = offset(span.place.start)?..offset(span.place.end)?;
                     let text = self.print(toks.get(range).ok_or(invalid)?)?;
@@ -1038,7 +1166,8 @@ impl Server {
             }
             Method::SpanRecoverProcMacroSpan => {
                 let id = r.usize().map_err(bad)?;
-                let handle = u32::try_from(id).map_err(|_| ServerError::NoSuchSpan { method, handle: id })?;
+                let handle = u32::try_from(id)
+                    .map_err(|_| ServerError::NoSuchSpan { method, handle: id })?;
                 self.span_data(method, handle)?;
                 w.handle(handle);
             }
@@ -1073,7 +1202,12 @@ impl Server {
     }
 
     /// One `TokenTree`, its group's stream taken, appended to `out` flat.
-    fn read_tree(&mut self, r: &mut Reader<'_>, method: Method, out: &mut Vec<Tok>) -> Result<(), ServerError> {
+    fn read_tree(
+        &mut self,
+        r: &mut Reader<'_>,
+        method: Method,
+        out: &mut Vec<Tok>,
+    ) -> Result<(), ServerError> {
         let bad = |what| ServerError::Malformed { method: Some(method), what };
         let tag = r.u8().map_err(bad)?;
         // Moving a held group into this stream leaves the inner token count
@@ -1085,7 +1219,8 @@ impl Server {
         match tag {
             0 => {
                 let tag = r.u8().map_err(bad)?;
-                let delim = record::delim_of(tag).ok_or_else(|| bad(Malformed::Tag("the Delimiter tag", tag)))?;
+                let delim = record::delim_of(tag)
+                    .ok_or_else(|| bad(Malformed::Tag("the Delimiter tag", tag)))?;
                 let inner = self.read_base(r, method)?;
                 // Concatenation preserves depth. Wrapping a stream adds one level.
                 // Short streams cannot contain enough pairs to reach the cap.
@@ -1189,7 +1324,8 @@ impl Server {
             match *tok {
                 Tok::Open { delim, open, close, entire } => {
                     let end = close_index(toks, i)?;
-                    let inner = toks.get(i + 1..end).ok_or(ServerError::UnbalancedGroup { at: i })?;
+                    let inner =
+                        toks.get(i + 1..end).ok_or(ServerError::UnbalancedGroup { at: i })?;
                     check_rpc(out.len(), if inner.is_empty() { 15 } else { 19 })?;
                     let mut w = Writer { out };
                     w.u8(0);
@@ -1232,7 +1368,10 @@ impl Server {
                     w.u8(3);
                     lit_write(&mut w, kind);
                     // Symbol length, suffix option and optional length, then span.
-                    check_rpc(w.out.len(), payload.saturating_add(if suffix.is_some() { 21 } else { 13 }))?;
+                    check_rpc(
+                        w.out.len(),
+                        payload.saturating_add(if suffix.is_some() { 21 } else { 13 }),
+                    )?;
                     w.str(self.sym_text(sym));
                     w.some(suffix.is_some());
                     if let Some(suffix) = suffix {
@@ -1243,7 +1382,8 @@ impl Server {
             }
             i += 1;
         }
-        Writer { out }.set_usize(count_at, count)
+        Writer { out }
+            .set_usize(count_at, count)
             .map_err(|what| ServerError::Malformed { method: Some(Method::TsIntoTrees), what })?;
         Ok(())
     }
@@ -1253,10 +1393,17 @@ impl Server {
         use blaze_expand::{LexError, StreamError};
         match lex(text, self.edition) {
             Ok(stream) => Ok(Some(stream)),
-            Err(LexError::Stream(StreamError::TooLarge { .. })) => Err(ServerError::Limit(ProcLimit::Output)),
-            Err(LexError::Refused { .. } | LexError::Stream(
-                StreamError::ForcedKeyword | StreamError::MalformedAttribute { .. } | StreamError::NoSuchContext { .. }
-            )) => Ok(None),
+            Err(LexError::Stream(StreamError::TooLarge { .. })) => {
+                Err(ServerError::Limit(ProcLimit::Output))
+            }
+            Err(
+                LexError::Refused { .. }
+                | LexError::Stream(
+                    StreamError::ForcedKeyword
+                    | StreamError::MalformedAttribute { .. }
+                    | StreamError::NoSuchContext { .. },
+                ),
+            ) => Ok(None),
         }
     }
 
@@ -1267,26 +1414,40 @@ impl Server {
             return Ok(None);
         }
         let Some(stream) = self.lex_source(text)? else { return Ok(None) };
-        if stream.tokens().iter().any(|t| matches!(t.kind, TokenKind::Literal { kind: LitKind::Err, .. })) {
+        if stream
+            .tokens()
+            .iter()
+            .any(|t| matches!(t.kind, TokenKind::Literal { kind: LitKind::Err, .. }))
+        {
             return Ok(None);
         }
-        let site = SpanData { place: Place::token(Source::CallSite, 0), hygiene: TokenOrigin::Made(Transparency::Transparent) };
+        let site = SpanData {
+            place: Place::token(Source::CallSite, 0),
+            hygiene: TokenOrigin::Made(Transparency::Transparent),
+        };
         let mut tokens = self.import(&stream, |_| site)?;
         self.normalize_names(&mut tokens)?;
         Ok(Some(tokens))
     }
 
     /// `text` as one literal (a `-` before a number is part of it, as rustc reads it).
-    fn literal_from_str(&mut self, text: &str) -> Result<Option<(LitKind, String, Option<String>)>, ServerError> {
+    fn literal_from_str(
+        &mut self,
+        text: &str,
+    ) -> Result<Option<(LitKind, String, Option<String>)>, ServerError> {
         let Some(stream) = self.lex_source(text)? else { return Ok(None) };
         let tokens = stream.tokens();
         let (minus, token) = match tokens {
             [token] => ("", token),
-            [minus, token] if matches!(minus.kind, TokenKind::Punct { char: '-', .. }) => ("-", token),
+            [minus, token] if matches!(minus.kind, TokenKind::Punct { char: '-', .. }) => {
+                ("-", token)
+            }
             [] | [_, _] | [_, _, _, ..] => return Ok(None),
         };
         let TokenKind::Literal { kind, suffix_len, .. } = token.kind else { return Ok(None) };
-        if kind == LitKind::Err || (!minus.is_empty() && !matches!(kind, LitKind::Integer | LitKind::Float)) {
+        if kind == LitKind::Err
+            || (!minus.is_empty() && !matches!(kind, LitKind::Integer | LitKind::Float))
+        {
             return Ok(None);
         }
         let all = stream.text_of(token);
@@ -1305,7 +1466,9 @@ impl Server {
         } else {
             text
         };
-        if source != spelling.as_str() && !(suffix.is_empty() && source.strip_suffix('_') == Some(spelling.as_str())) {
+        if source != spelling.as_str()
+            && !(suffix.is_empty() && source.strip_suffix('_') == Some(spelling.as_str()))
+        {
             return Ok(None);
         }
         let suffix = if suffix.is_empty() {
@@ -1329,20 +1492,26 @@ impl Server {
             glue = false;
             match *tok {
                 Tok::Open { delim, .. } => {
-                    out.append(format_args!("{}", match delim {
-                        Delim::Paren => "(",
-                        Delim::Brace => "{",
-                        Delim::Bracket => "[",
-                        Delim::Invisible => "",
-                    }))?;
+                    out.append(format_args!(
+                        "{}",
+                        match delim {
+                            Delim::Paren => "(",
+                            Delim::Brace => "{",
+                            Delim::Bracket => "[",
+                            Delim::Invisible => "",
+                        }
+                    ))?;
                     glue = true;
                 }
-                Tok::Close { delim } => out.append(format_args!("{}", match delim {
-                    Delim::Paren => ")",
-                    Delim::Brace => "}",
-                    Delim::Bracket => "]",
-                    Delim::Invisible => "",
-                }))?,
+                Tok::Close { delim } => out.append(format_args!(
+                    "{}",
+                    match delim {
+                        Delim::Paren => ")",
+                        Delim::Brace => "}",
+                        Delim::Bracket => "]",
+                        Delim::Invisible => "",
+                    }
+                ))?,
                 Tok::Ident { sym, raw, .. } => {
                     if raw {
                         out.append(format_args!("r#"))?;
@@ -1375,7 +1544,8 @@ impl Server {
             }
             *top -= 1;
             let tag = r.u8().map_err(bad)?;
-            let level = record::level_of(tag).ok_or_else(|| bad(Malformed::Tag("the Level tag", tag)))?;
+            let level =
+                record::level_of(tag).ok_or_else(|| bad(Malformed::Tag("the Level tag", tag)))?;
             let message = r.str().map_err(bad)?;
             let spans = r.count().map_err(bad)?;
             let mut first = None;
@@ -1384,12 +1554,18 @@ impl Server {
                 self.span_data(method, span)?;
                 first.get_or_insert(span);
             }
-            if self.diags.len() >= self.limits.handles || message.len() > self.limits.text - self.diag_text.len() {
+            if self.diags.len() >= self.limits.handles
+                || message.len() > self.limits.text - self.diag_text.len()
+            {
                 return Err(ServerError::Limit(ProcLimit::Output));
             }
             let at = output_offset(self.diag_text.len())?;
             self.diag_text.extend_from_slice(message.as_bytes());
-            self.diags.push(Diag { level, message: (at, output_offset(message.len())?), span: first });
+            self.diags.push(Diag {
+                level,
+                message: (at, output_offset(message.len())?),
+                span: first,
+            });
             let children = r.count().map_err(bad)?;
             left.push(children);
         }
@@ -1403,10 +1579,18 @@ impl Server {
         let bad = |what| ServerError::Malformed { method: None, what };
         let ok = r.u8().map_err(bad)?;
         let outcome = match ok {
-            0 => Outcome::Tokens(if r.some().map_err(bad)? { Some(r.handle().map_err(bad)?) } else { None }),
+            0 => Outcome::Tokens(if r.some().map_err(bad)? {
+                Some(r.handle().map_err(bad)?)
+            } else {
+                None
+            }),
             1 => {
                 // `PanicMessage` is encoded as `Option<&str>`.
-                let message = if r.some().map_err(bad)? { r.str().map_err(bad)? } else { "a panic with no message" };
+                let message = if r.some().map_err(bad)? {
+                    r.str().map_err(bad)?
+                } else {
+                    "a panic with no message"
+                };
                 if message.len() > self.limits.text - self.diag_text.len() {
                     return Err(ServerError::Limit(ProcLimit::Output));
                 }
@@ -1422,7 +1606,12 @@ impl Server {
 
     /// The stream `handle` (none for a panic) as blaze tokens with their origins, the
     /// diagnostics, and `reads`, in `alloc`.
-    pub fn produce(&mut self, handle: Option<u32>, panicked: Option<&str>, reads: Reads) -> Result<Produced, ProduceError> {
+    pub fn produce(
+        &mut self,
+        handle: Option<u32>,
+        panicked: Option<&str>,
+        reads: Reads,
+    ) -> Result<Produced, ProduceError> {
         let toks = match handle {
             Some(handle) => self.take(Method::TsDrop, handle).map_err(ProduceError::Server)?,
             None => Vec::new(),
@@ -1431,7 +1620,11 @@ impl Server {
         let mut out = { record::new_produced(TokenStream::new(), reads) };
         let Produced { tokens, origins, text, diagnostics, .. } = &mut out;
         let ctx = Ctx::root(self.edition);
-        let origin = |span| self.span_data(Method::TsDrop, span).map(|data| data.hygiene).map_err(ProduceError::Server);
+        let origin = |span| {
+            self.span_data(Method::TsDrop, span)
+                .map(|data| data.hygiene)
+                .map_err(ProduceError::Server)
+        };
         let mut closes = CapVec::new();
         for (at, tok) in toks.iter().enumerate() {
             match *tok {
@@ -1451,7 +1644,10 @@ impl Server {
                     origins.push(origin(close)?);
                 }
                 Tok::Ident { sym, raw, span } => {
-                    let kind = TokenKind::Ident { raw: if raw { Raw::Yes } else { Raw::No }, spacing: Spacing::Alone };
+                    let kind = TokenKind::Ident {
+                        raw: if raw { Raw::Yes } else { Raw::No },
+                        spacing: Spacing::Alone,
+                    };
                     tokens.push(kind, self.sym_text(sym), ctx).map_err(ProduceError::Stream)?;
                     origins.push(origin(span)?);
                 }
@@ -1465,7 +1661,9 @@ impl Server {
                     if matches!(kind, LitKind::Integer | LitKind::Float) {
                         if let Some(rest) = body.strip_prefix('-') {
                             if tokens.tokens().len() >= self.limits.tokens - (toks.len() - at) {
-                                return Err(ProduceError::Server(ServerError::Limit(ProcLimit::Output)));
+                                return Err(ProduceError::Server(ServerError::Limit(
+                                    ProcLimit::Output,
+                                )));
                             }
                             tokens.punct('-', Spacing::Alone, ctx).map_err(ProduceError::Stream)?;
                             origins.push(origin(span)?);
@@ -1479,7 +1677,14 @@ impl Server {
                         text.push_str(suffix);
                         text
                     };
-                    tokens.literal(kind, text.as_str(), output_offset(suffix.len()).map_err(ProduceError::Server)?, ctx).map_err(ProduceError::Stream)?;
+                    tokens
+                        .literal(
+                            kind,
+                            text.as_str(),
+                            output_offset(suffix.len()).map_err(ProduceError::Server)?,
+                            ctx,
+                        )
+                        .map_err(ProduceError::Stream)?;
                     origins.push(origin(span)?);
                 }
             }
@@ -1489,9 +1694,16 @@ impl Server {
         }
         for diag in self.diags.iter() {
             let (at, len) = diag.message;
-            let message = Text { at: output_offset(text.len()).map_err(ProduceError::Server)?, len };
-            let bytes = self.diag_text.get(crate::wide(at)..).and_then(|rest| rest.get(..crate::wide(len)))
-                .ok_or(ProduceError::Server(ServerError::Malformed { method: Some(Method::EmitDiagnostic), what: Malformed::Short("diagnostic text") }))?;
+            let message =
+                Text { at: output_offset(text.len()).map_err(ProduceError::Server)?, len };
+            let bytes = self
+                .diag_text
+                .get(crate::wide(at)..)
+                .and_then(|rest| rest.get(..crate::wide(len)))
+                .ok_or(ProduceError::Server(ServerError::Malformed {
+                    method: Some(Method::EmitDiagnostic),
+                    what: Malformed::Short("diagnostic text"),
+                }))?;
             text.extend_from_slice(bytes);
             let at = diag.span.map(&origin).transpose()?;
             diagnostics.push(ProcDiagnostic::Emitted { level: diag.level, message, at });
@@ -1500,7 +1712,10 @@ impl Server {
             if panicked.len() > self.limits.text - text.len() {
                 return Err(ProduceError::Server(ServerError::Limit(ProcLimit::Output)));
             }
-            let message = Text { at: output_offset(text.len()).map_err(ProduceError::Server)?, len: output_offset(panicked.len()).map_err(ProduceError::Server)? };
+            let message = Text {
+                at: output_offset(text.len()).map_err(ProduceError::Server)?,
+                len: output_offset(panicked.len()).map_err(ProduceError::Server)?,
+            };
             text.extend_from_slice(panicked.as_bytes());
             diagnostics.push(ProcDiagnostic::Panicked { message });
         }
@@ -1511,14 +1726,21 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use crate::TestValue as _;
-    use blaze_expand::{lex, CallPath, Edition, LitKind, ProcCall, ProcKind, Reads, TokenKind};
+    use blaze_expand::{CallPath, Edition, LitKind, ProcCall, ProcKind, Reads, TokenKind, lex};
 
-use super::{Server, ServerLimits, SpanId, Tok};
+    use super::{Server, ServerLimits, SpanId, Tok};
     fn start_server(src: &str, kind: ProcKind) -> Server {
         let input = lex(src, Edition::E2021).required("the test input lexes");
-        let call = ProcCall { kind, input: &input, attr_args: None, file: Ok("src/lib.rs"), call_path: CallPath::Written };
+        let call = ProcCall {
+            kind,
+            input: &input,
+            attr_args: None,
+            file: Ok("src/lib.rs"),
+            call_path: CallPath::Written,
+        };
         let mut run_input = Vec::new();
-        let server = Server::new(Edition::E2021, ServerLimits::STANDARD, &call, &mut run_input).required("the server starts");
+        let server = Server::new(Edition::E2021, ServerLimits::STANDARD, &call, &mut run_input)
+            .required("the server starts");
         server
     }
 
@@ -1529,9 +1751,13 @@ use super::{Server, ServerLimits, SpanId, Tok};
 
         let mut server = start_server("r#cafe\u{301} \"e\u{301}\"e\u{301}", ProcKind::FnLike);
         let input = server.get(Method::TsClone, 1).required("input stream");
-        let Tok::Ident { sym, raw: true, span: ident } = input[0] else { panic!("expected raw name") };
+        let Tok::Ident { sym, raw: true, span: ident } = input[0] else {
+            panic!("expected raw name")
+        };
         assert_eq!(server.sym_text(sym), "café");
-        let Tok::Literal { sym, suffix: Some(suffix), span: literal, .. } = input[1] else { panic!("expected suffix") };
+        let Tok::Literal { sym, suffix: Some(suffix), span: literal, .. } = input[1] else {
+            panic!("expected suffix")
+        };
         assert_eq!(server.sym_text(sym), "e\u{301}");
         assert_eq!(server.sym_text(suffix), "é");
         for (span, expected) in [(ident, "r#cafe\u{301}"), (literal, "\"e\u{301}\"e\u{301}")] {
@@ -1563,7 +1789,9 @@ use super::{Server, ServerLimits, SpanId, Tok};
         use crate::wire::{Reader, Writer};
 
         let mut server = start_server("", ProcKind::FnLike);
-        for (src, expected) in [("cafe\u{301}", "café"), ("각", "각"), ("a\u{305}\u{301}", "a\u{305}\u{301}")] {
+        for (src, expected) in
+            [("cafe\u{301}", "café"), ("각", "각"), ("a\u{305}\u{301}", "a\u{305}\u{301}")]
+        {
             let mut request = <[_]>::to_vec(&[Method::SymbolNormalizeAndValidateIdent.tag()]);
             Writer { out: &mut request }.str(src);
             let mut reply = Vec::new();
@@ -1597,7 +1825,10 @@ use super::{Server, ServerLimits, SpanId, Tok};
         w.handle(super::CALL_SITE);
         assert!(matches!(
             server.dispatch(&request, &mut Vec::new()),
-            Err(super::ServerError::Malformed { method: Some(Method::TsFromTokenTree), what: Malformed::Tag(_, 2) })
+            Err(super::ServerError::Malformed {
+                method: Some(Method::TsFromTokenTree),
+                what: Malformed::Tag(_, 2)
+            })
         ));
         for tag in [0, 1] {
             let mut request = <[_]>::to_vec(&[Method::TsFromTokenTree.tag()]);
@@ -1662,7 +1893,10 @@ use super::{Server, ServerLimits, SpanId, Tok};
 
         let src = format!("{}x{}", "(".repeat(MAX_GROUP_DEPTH), ")".repeat(MAX_GROUP_DEPTH));
         let mut server = start_server(&src, ProcKind::FnLike);
-        assert!(matches!(server.from_str(&format!("({src})")), Err(ServerError::Limit(ProcLimit::Output))));
+        assert!(matches!(
+            server.from_str(&format!("({src})")),
+            Err(ServerError::Limit(ProcLimit::Output))
+        ));
         let mut request = Vec::new();
         let mut w = Writer { out: &mut request };
         w.u8(Method::TsFromTokenTree.tag());
@@ -1673,7 +1907,10 @@ use super::{Server, ServerLimits, SpanId, Tok};
         for _ in 0..3 {
             w.handle(super::CALL_SITE);
         }
-        assert_eq!(server.dispatch(&request, &mut Vec::new()), Err(ServerError::Limit(ProcLimit::Output)));
+        assert_eq!(
+            server.dispatch(&request, &mut Vec::new()),
+            Err(ServerError::Limit(ProcLimit::Output))
+        );
     }
 
     #[test]
@@ -1686,19 +1923,26 @@ use super::{Server, ServerLimits, SpanId, Tok};
         assert_eq!(server.tokens, 1);
         let mut request = <[_]>::to_vec(&[Method::TsExpandExpr.tag()]);
         crate::wire::Writer { out: &mut request }.handle(2);
-        assert!(matches!(server.dispatch(&request, &mut Vec::new()), Err(super::ServerError::NoSuchStream { handle: 2, .. })));
+        assert!(matches!(
+            server.dispatch(&request, &mut Vec::new()),
+            Err(super::ServerError::NoSuchStream { handle: 2, .. })
+        ));
     }
 
     #[test]
     fn source_tokens_preserves_module_names_and_quoted_paths() {
         let src = r##"/* mod fake; */ #[path = r#"foo/[mod x;]/file.rs"#] mod r#type;"##;
         let tokens: Vec<_> = super::source_tokens(src).collect();
-        assert_eq!(tokens, ["#", "[", "path", "=", r##"r#"foo/[mod x;]/file.rs"#"##, "]", "mod", "r#type", ";"]);
+        assert_eq!(
+            tokens,
+            ["#", "[", "path", "=", r##"r#"foo/[mod x;]/file.rs"#"##, "]", "mod", "r#type", ";"]
+        );
     }
 
     #[test]
     fn balance_respects_shebangs_and_edition_specific_prefixes() {
-        let balanced_source = |text: &str, edition| super::balanced_source(text, edition).required("shallow source");
+        let balanced_source =
+            |text: &str, edition| super::balanced_source(text, edition).required("shallow source");
 
         assert!(balanced_source("#!/bin/tool (\nfn f() {}", Edition::E2021));
         assert!(!balanced_source("#! [cfg(]", Edition::E2021));
@@ -1746,7 +1990,10 @@ use super::{Server, ServerLimits, SpanId, Tok};
             };
             assert_eq!(place(open), Place::token(Source::Input, lo));
             assert_eq!(place(close), Place::token(Source::Input, hi));
-            assert_eq!(place(entire), Place { source: Source::Input, start: (lo, Side::Before), end: (hi, Side::After) });
+            assert_eq!(
+                place(entire),
+                Place { source: Source::Input, start: (lo, Side::Before), end: (hi, Side::After) }
+            );
         }
     }
 
@@ -1781,7 +2028,9 @@ use super::{Server, ServerLimits, SpanId, Tok};
         }
 
         let mut server = start_server("(α)", ProcKind::FnLike);
-        let Tok::Open { open, close, entire, .. } = server.input[0] else { panic!("expected group") };
+        let Tok::Open { open, close, entire, .. } = server.input[0] else {
+            panic!("expected group")
+        };
         let resolved = handle(&mut server, Method::SpanResolvedAt, &[entire, super::MIXED_SITE]);
         let start = handle(&mut server, Method::SpanStart, &[resolved]);
         let end = handle(&mut server, Method::SpanEnd, &[resolved]);
@@ -1833,7 +2082,8 @@ use super::{Server, ServerLimits, SpanId, Tok};
     ) -> (Result<String, super::ServerError>, bool) {
         let call = ProcCall { kind, input, attr_args: None, file, call_path };
         let mut run_input = Vec::new();
-        let mut server = Server::new(Edition::E2021, ServerLimits::STANDARD, &call, &mut run_input).required("the server starts");
+        let mut server = Server::new(Edition::E2021, ServerLimits::STANDARD, &call, &mut run_input)
+            .required("the server starts");
         let mut request = <[_]>::to_vec(&[method.tag()]);
         crate::wire::Writer { out: &mut request }.handle(pick(&server));
         let mut reply = Vec::new();
@@ -1862,31 +2112,53 @@ use super::{Server, ServerLimits, SpanId, Tok};
     #[test]
     fn span_file_answers_the_calls_file_for_a_token_written_in_it() {
         use crate::protocol::Method;
-        use blaze_expand::{Ctx, CtxNode, DefSite, HostAsk, HostError, HostWhy, Mark, MarkOf, Transparency};
+        use blaze_expand::{
+            Ctx, CtxNode, DefSite, HostAsk, HostError, HostWhy, Mark, MarkOf, Transparency,
+        };
 
         let mut input = lex("x > 0", Edition::E2021).required("the input lexes");
         let site = DefSite { krate: crate::hook::crate_key("m"), module: None };
-        let mark = Mark { of: MarkOf::This, transparency: Transparency::SemiOpaque, edition: Edition::E2021, site, local_inner: false };
-        let made = input.context(CtxNode { parent: Ctx::root(Edition::E2021), mark }).required("a context");
+        let mark = Mark {
+            of: MarkOf::This,
+            transparency: Transparency::SemiOpaque,
+            edition: Edition::E2021,
+            site,
+            local_inner: false,
+        };
+        let made = input
+            .context(CtxNode { parent: Ctx::root(Edition::E2021), mark })
+            .required("a context");
         input.ident("y", made).required("a made token");
         let file = Ok("crates/core/src/lib.rs");
 
         let first = span_file(&input, file, Method::SpanFile, |s| span_of(s, 0));
-        assert_eq!(first, (Ok("crates/core/src/lib.rs".to_owned()), true), "the real case: the call's file, recorded");
+        assert_eq!(
+            first,
+            (Ok("crates/core/src/lib.rs".to_owned()), true),
+            "the real case: the call's file, recorded"
+        );
         // Any token written in the item answers the same even at an empty endpoint.
         let punct = span_file(&input, file, Method::SpanFile, |s| span_of(s, 1));
         assert_eq!(punct, (Ok("crates/core/src/lib.rs".to_owned()), true));
 
         let refused = HostError { ask: HostAsk::Place, why: HostWhy::Refused };
         let twin = span_file(&input, Err(refused), Method::SpanFile, |s| span_of(s, 0));
-        assert_eq!(twin, (Err(super::ServerError::FileUnknown { why: refused }), false), "no file known: refused, no read");
+        assert_eq!(
+            twin,
+            (Err(super::ServerError::FileUnknown { why: refused }), false),
+            "no file known: refused, no read"
+        );
 
         let def = span_file(&input, file, Method::SpanFile, |_| super::DEF_SITE);
         assert_eq!(def, (Err(super::ServerError::FileOfDefSite), false));
         let made = span_file(&input, file, Method::SpanFile, |s| span_of(s, 3));
         assert_eq!(made, (Err(super::ServerError::FileOfMadeToken), false));
         let line = span_file(&input, file, Method::SpanLine, |s| span_of(s, 0));
-        assert_eq!(line, (Err(super::ServerError::Position { method: Method::SpanLine }), false), "`line` stays refused (rule 71)");
+        assert_eq!(
+            line,
+            (Err(super::ServerError::Position { method: Method::SpanLine }), false),
+            "`line` stays refused (rule 71)"
+        );
     }
 
     /// harness-native-flecs-derive asks `Span::call_site().file()` (lib.rs:148): 299 errors of
@@ -1905,34 +2177,75 @@ use super::{Server, ServerLimits, SpanId, Tok};
         use blaze_expand::{HostAsk, HostError, HostWhy};
 
         let item = lex("struct Position { x: f32 }", Edition::E2021).required("the item lexes");
-        let ask = |call_path, file, site| span_file_of(ProcKind::Derive, call_path, &item, file, Method::SpanFile, move |_| site);
-        let (a, b): (Result<&str, HostError>, Result<&str, HostError>) = (Ok("crates/harness/a/src/lib.rs"), Ok("crates/harness/b/src/lib.rs"));
+        let ask = |call_path, file, site| {
+            span_file_of(ProcKind::Derive, call_path, &item, file, Method::SpanFile, move |_| site)
+        };
+        let (a, b): (Result<&str, HostError>, Result<&str, HostError>) =
+            (Ok("crates/harness/a/src/lib.rs"), Ok("crates/harness/b/src/lib.rs"));
 
-        assert_eq!(ask(CallPath::Written, a, super::CALL_SITE), (Ok("crates/harness/a/src/lib.rs".to_owned()), true), "the real case");
-        assert_eq!(ask(CallPath::Written, b, super::CALL_SITE), (Ok("crates/harness/b/src/lib.rs".to_owned()), true), "the same item in another file");
-        assert_eq!(ask(CallPath::Written, a, super::MIXED_SITE), (Ok("crates/harness/a/src/lib.rs".to_owned()), true), "`mixed_site`: the call site's place");
-        assert_eq!(ask(CallPath::Written, b, super::MIXED_SITE), (Ok("crates/harness/b/src/lib.rs".to_owned()), true));
+        assert_eq!(
+            ask(CallPath::Written, a, super::CALL_SITE),
+            (Ok("crates/harness/a/src/lib.rs".to_owned()), true),
+            "the real case"
+        );
+        assert_eq!(
+            ask(CallPath::Written, b, super::CALL_SITE),
+            (Ok("crates/harness/b/src/lib.rs".to_owned()), true),
+            "the same item in another file"
+        );
+        assert_eq!(
+            ask(CallPath::Written, a, super::MIXED_SITE),
+            (Ok("crates/harness/a/src/lib.rs".to_owned()), true),
+            "`mixed_site`: the call site's place"
+        );
+        assert_eq!(
+            ask(CallPath::Written, b, super::MIXED_SITE),
+            (Ok("crates/harness/b/src/lib.rs".to_owned()), true)
+        );
 
-        assert_eq!(ask(CallPath::Made, a, super::CALL_SITE), (Err(super::ServerError::FileOfMadeCall), false), "a made call's site");
-        assert_eq!(ask(CallPath::Made, a, super::MIXED_SITE), (Err(super::ServerError::FileOfMadeCall), false));
-        assert_eq!(ask(CallPath::Written, a, super::DEF_SITE), (Err(super::ServerError::FileOfDefSite), false), "`def_site` stays refused");
+        assert_eq!(
+            ask(CallPath::Made, a, super::CALL_SITE),
+            (Err(super::ServerError::FileOfMadeCall), false),
+            "a made call's site"
+        );
+        assert_eq!(
+            ask(CallPath::Made, a, super::MIXED_SITE),
+            (Err(super::ServerError::FileOfMadeCall), false)
+        );
+        assert_eq!(
+            ask(CallPath::Written, a, super::DEF_SITE),
+            (Err(super::ServerError::FileOfDefSite), false),
+            "`def_site` stays refused"
+        );
         let refused = HostError { ask: HostAsk::Place, why: HostWhy::Refused };
-        assert_eq!(ask(CallPath::Written, Err(refused), super::CALL_SITE), (Err(super::ServerError::FileUnknown { why: refused }), false));
+        assert_eq!(
+            ask(CallPath::Written, Err(refused), super::CALL_SITE),
+            (Err(super::ServerError::FileUnknown { why: refused }), false)
+        );
         // `line` of the call site stays refused: a file-absolute position (rule 71).
-        let line = span_file_of(ProcKind::Derive, CallPath::Written, &item, a, Method::SpanLine, |_| super::CALL_SITE);
+        let line =
+            span_file_of(ProcKind::Derive, CallPath::Written, &item, a, Method::SpanLine, |_| {
+                super::CALL_SITE
+            });
         assert_eq!(line, (Err(super::ServerError::Position { method: Method::SpanLine }), false));
     }
 
     #[test]
     fn a_literal_payload_keeps_a_leading_minus_inside_strings_but_splits_numeric_minus() {
         let string = produce_literal(LitKind::Str, "-output");
-        assert!(matches!(string.tokens()[0].kind, TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, .. }));
+        assert!(matches!(
+            string.tokens()[0].kind,
+            TokenKind::Literal { kind: LitKind::Str, suffix_len: 0, .. }
+        ));
         assert_eq!(string.text_at(0), "-output");
 
         let integer = produce_literal(LitKind::Integer, "-1");
         assert_eq!(integer.tokens().len(), 2);
         assert!(matches!(integer.tokens()[0].kind, TokenKind::Punct { char: '-', .. }));
-        assert!(matches!(integer.tokens()[1].kind, TokenKind::Literal { kind: LitKind::Integer, .. }));
+        assert!(matches!(
+            integer.tokens()[1].kind,
+            TokenKind::Literal { kind: LitKind::Integer, .. }
+        ));
         assert_eq!(integer.text_at(1), "1");
     }
 

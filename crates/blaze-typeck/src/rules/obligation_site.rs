@@ -34,7 +34,6 @@
 //! `segment_ranges`, `method_name_ranges` and `Anchor::ty_range` (body.rs); an empty range, or
 //! an index past a column, means "no range known", and the rule goes on to the next piece.
 
-
 use crate::body::Expr;
 use crate::diag::At;
 use crate::error::{CheckError, Limit, Malformed, Stop};
@@ -148,7 +147,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let preds = self.reads.predicates(u.item)?;
         let Some(&clause) = preds.clauses.get(nth as usize) else {
             let len = u32::try_from(preds.clauses.len()).unwrap_or(u32::MAX);
-            return Err(CheckError::Malformed(Malformed::List { column: "predicates", start: nth, len }).into());
+            return Err(CheckError::Malformed(Malformed::List {
+                column: "predicates",
+                start: nth,
+                len,
+            })
+            .into());
         };
         let param = match subject(clause, preds.types) {
             Ok(Some(param)) => param,
@@ -161,11 +165,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         if let (Some(sig), Some(list)) = (&sig, u.written) {
             if let Some(k) = param.checked_sub(sig.parent_count) {
                 if list.len == sig.declared_count && k < list.len {
-                    let ix = list.start.checked_add(k).ok_or(CheckError::Malformed(Malformed::List {
-                        column: "written generic arguments",
-                        start: list.start,
-                        len: list.len,
-                    }))?;
+                    let ix = list.start.checked_add(k).ok_or(CheckError::Malformed(
+                        Malformed::List {
+                            column: "written generic arguments",
+                            start: list.start,
+                            len: list.len,
+                        },
+                    ))?;
                     if let Some(r) = self.body.type_arg_range(ix) {
                         return Ok(At::Written(r));
                     }
@@ -208,7 +214,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                 return Ok(None);
             }
             let item = self.defs.iter().rev().find_map(|&(at, d)| {
-                let (At::Expr(x), Def::Fn(k) | Def::Const(k) | Def::Static(k, _)) = (at, d) else { return None };
+                let (At::Expr(x), Def::Fn(k) | Def::Const(k) | Def::Static(k, _)) = (at, d) else {
+                    return None;
+                };
                 (x == expr).then_some(k)
             });
             let Some(item) = item else { return Ok(None) };
@@ -223,7 +231,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let args = self.call_args_of(expr).map(|rest| CallArgs { receiver: None, rest });
             Ok(Some(ClauseUse { item, written, anchor, args, naming }))
         } else if let Expr::MethodCall { receiver, generic_args, args, .. } = node {
-            let Some(item) = self.callees.iter().rev().find(|c| c.0 == expr).map(|c| c.1) else { return Ok(None) };
+            let Some(item) = self.callees.iter().rev().find(|c| c.0 == expr).map(|c| c.1) else {
+                return Ok(None);
+            };
             Ok(Some(ClauseUse {
                 item,
                 written: (generic_args.len > 0).then_some(generic_args),

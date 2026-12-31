@@ -19,7 +19,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
 
@@ -234,15 +233,11 @@ pub fn insert_software_prefetch(
     view: View<'_>,
     lookahead: u64,
 ) -> Result<PrefetchOutput, SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     if lookahead == 0 || len < 4 || view.head.ptr_bits != 64 || view.head.attrs & FnAttrs::COLD != 0
     {
-        return Ok(PrefetchOutput {
-            func: view.to_func_in(),
-            stats: PrefetchStats::default(),
-        });
+        return Ok(PrefetchOutput { func: view.to_func_in(), stats: PrefetchStats::default() });
     }
 
     let mut inst_block = scratch_filled(len, 0u32);
@@ -394,8 +389,7 @@ pub fn insert_software_prefetch(
 
         // Deduplicate during planning, preserving the first occurrence in body order.
         let mut strided = scratch_vec(0);
-        let mut seen: Set<StridedLoad, FixedState> =
-            Set::with_hasher(FixedState::default());
+        let mut seen: Set<StridedLoad, FixedState> = Set::with_hasher(FixedState::default());
         let mut links = scratch_vec(0);
 
         let is_invariant_base = |base: u32| -> bool {
@@ -463,10 +457,7 @@ pub fn insert_software_prefetch(
     }
 
     if plans.is_empty() {
-        return Ok(PrefetchOutput {
-            func: view.to_func_in(),
-            stats: PrefetchStats::default(),
-        });
+        return Ok(PrefetchOutput { func: view.to_func_in(), stats: PrefetchStats::default() });
     }
 
     // Rebuild instruction columns, inserting clamped lookahead prefetches at each planned body head.
@@ -721,7 +712,6 @@ pub fn build_fast_utoa_u64() -> Result<Func, SimplifyError> {
 #[cfg(test)]
 mod tests {
 
-
     use super::{
         BlockKind, Builder, Conv, Flags, FnAttrs, Full, Func, IntCond, IntrinsicId, MemAttrs,
         Narrow, Op, PREFETCH_READ_L1_INTRINSIC, Param, PrefetchStats, Ty, Variadic, View,
@@ -813,8 +803,7 @@ mod tests {
 
         // Clamp the distance before the addition, even if i + lookahead would wrap.
         for distance in [4, u64::MAX] {
-            let result =
-                must_ok(insert_software_prefetch(func.view(), distance));
+            let result = must_ok(insert_software_prefetch(func.view(), distance));
             let v = result.func.view();
             must_ok(verify::verify_in(v));
             let clamp = must_some(v.block(body).find(|&k| v.op(k) == Op::Umin));
@@ -940,13 +929,7 @@ mod tests {
 
         let bodies = SingleCallee { func: probe };
         let outcome = must_ok_msg(
-            run_calls_in(
-                harness.view(),
-                CALLER_ID,
-                &[Val::Int(u128::from(h2))],
-                FUEL,
-                &bodies,
-            ),
+            run_calls_in(harness.view(), CALLER_ID, &[Val::Int(u128::from(h2))], FUEL, &bodies),
             "evaluator runs swisstable_probe_16b",
         );
         match outcome {
@@ -1056,13 +1039,7 @@ mod tests {
 
         let bodies = SingleCallee { func: utoa };
         let outcome = must_ok_msg(
-            run_calls_in(
-                harness.view(),
-                CALLER_ID,
-                &[Val::Int(u128::from(val))],
-                FUEL,
-                &bodies,
-            ),
+            run_calls_in(harness.view(), CALLER_ID, &[Val::Int(u128::from(val))], FUEL, &bodies),
             "evaluator runs fast_utoa_u64",
         );
         match outcome {

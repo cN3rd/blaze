@@ -1,7 +1,10 @@
 use std::path::Path;
 
 use blaze_sim::Config;
-use rand_xoshiro::{SplitMix64, rand_core::{Rng, SeedableRng}};
+use rand_xoshiro::{
+    SplitMix64,
+    rand_core::{Rng, SeedableRng},
+};
 
 use super::{Advice, MapOptions, Mapped};
 use crate::ok;

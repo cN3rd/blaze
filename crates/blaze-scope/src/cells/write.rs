@@ -17,9 +17,12 @@
 //! see `add_explicit`). R6's errors (cells/early.rs) are written at their use or call, R8's at
 //! the expansion that wrote the `extern crate`, as `Ambiguous`.
 
-use hashbrown::HashMap;
 use blaze_ids::id::ItemKey;
-use blaze_surface::{AnonImport, Binding, GlobEdge, Path, ScopeBuilder, ScopeEntry, ScopeError, Site, TextualDef, TextualMark, Unresolved, UseSite};
+use blaze_surface::{
+    AnonImport, Binding, GlobEdge, Path, ScopeBuilder, ScopeEntry, ScopeError, Site, TextualDef,
+    TextualMark, Unresolved, UseSite,
+};
+use hashbrown::HashMap;
 
 use super::{CellPlant, Cells, FragId, ItemId, ModId, NAMESPACES, Outcome, Slot, ns_at};
 use crate::{AmbiguityKind, BindingState, Def, DefKind, Namespace, Origin};
@@ -57,7 +60,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// (task/exports.rs): one an expansion wrote, or one in the text of a module an expansion
     /// or a block made. The root's own scope is written without it, as the old core's is.
     pub(super) fn published_later(&self, origin: Origin, frag: FragId) -> bool {
-        origin == Origin::MacroExport && (self.frags[frag as usize].depth > 0 || self.frags[frag as usize].module >= self.walked)
+        origin == Origin::MacroExport
+            && (self.frags[frag as usize].depth > 0
+                || self.frags[frag as usize].module >= self.walked)
     }
 
     /// Write directly into a fresh surface builder. Return the module and count of unknown named
@@ -75,7 +80,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if self.published_later(origin, frag) {
                 continue;
             }
-            let binding = Binding { def, vis, origin, expansion: self.depth_u16(frag), state: BindingState::Determined };
+            let binding = Binding {
+                def,
+                vis,
+                origin,
+                expansion: self.depth_u16(frag),
+                state: BindingState::Determined,
+            };
             bindings.push(ScopeEntry { ns, name, binding });
         }
         for (&name, imports) in md.named.iter() {
@@ -87,12 +98,20 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         for ns in NAMESPACES {
                             let at = ns_at(ns);
                             if let (None, Some((def, vis))) = (bound[at], b[at]) {
-                                bound[at] = Some(Binding { def, vis, origin: Origin::Import, expansion: self.depth_u16(it.at), state: BindingState::Determined });
+                                bound[at] = Some(Binding {
+                                    def,
+                                    vis,
+                                    origin: Origin::Import,
+                                    expansion: self.depth_u16(it.at),
+                                    state: BindingState::Determined,
+                                });
                             }
                         }
                     }
                     Some(Outcome::Outside) | None => unknown = unknown.saturating_add(1),
-                    Some(Outcome::Failed(_) | Outcome::Glob(_) | Outcome::Called(_) | Outcome::Inert) => {}
+                    Some(
+                        Outcome::Failed(_) | Outcome::Glob(_) | Outcome::Called(_) | Outcome::Inert,
+                    ) => {}
                 }
             }
             for ns in NAMESPACES {
@@ -107,7 +126,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
         let globs = &mut out.globs;
         globs.reserve_exact(md.edges.len());
-        let mut by_source: HashMap<ItemKey, usize, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(md.edges.len(), foldhash::fast::FixedState::default());
+        let mut by_source: HashMap<ItemKey, usize, foldhash::fast::FixedState> =
+            HashMap::with_capacity_and_hasher(
+                md.edges.len(),
+                foldhash::fast::FixedState::default(),
+            );
         for &j in md.glob_items.iter() {
             let it = &self.items[j as usize];
             let Some(&(source, vis)) = md.edges.get(&it.index) else {
@@ -117,7 +140,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 continue;
             };
             // An enum's edge names the enum (its variants are the names it brings).
-            let kind = if self.modules[source as usize].is_enum { DefKind::Enum } else { DefKind::Module };
+            let kind =
+                if self.modules[source as usize].is_enum { DefKind::Enum } else { DefKind::Module };
             let source = self.modules[source as usize].key;
             let expansion = self.depth_u16(it.at);
             let i = *by_source.entry(source).or_insert(globs.len());
@@ -166,7 +190,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             // A parent outside a one-group or separate body solve has no fragment
             // here. Its recorded scope or HeldBody supplies the cut.
             if let Ok(i) = cuts.binary_search_by_key(&place, |c| c.0) {
-                ix.blocks.entry(parent).or_insert_with(|| Vec::new())
+                ix.blocks
+                    .entry(parent)
+                    .or_insert_with(|| Vec::new())
                     .push(TextualMark { child, len: cuts[i].1 });
             }
         };
@@ -200,7 +226,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         }
         for (i, it) in self.items.iter().enumerate() {
             match (it.call, it.expansion) {
-                (None, _) => ix.uses[it.at as usize].push(ItemId::try_from(i).map_err(|_| self.modules[it.module as usize].key)?),
+                (None, _) => ix.uses[it.at as usize]
+                    .push(ItemId::try_from(i).map_err(|_| self.modules[it.module as usize].key)?),
                 (Some(at), Some(f)) => ix.call[f as usize] = Some(at.key),
                 (Some(_), None) => {}
             }
@@ -219,7 +246,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// The whole scope of `module` as the record holds it, and how many of its imports and
     /// calls the core left outside what it follows or undecided (with one, the scope is not
     /// the answer); `None` for a key that is no module of this crate.
-    pub(crate) fn scope(&self, ix: &WriteIndex<N>, module: ItemKey) -> Option<(ScopeBuilder<N>, u32)> {
+    pub(crate) fn scope(
+        &self,
+        ix: &WriteIndex<N>,
+        module: ItemKey,
+    ) -> Option<(ScopeBuilder<N>, u32)> {
         let mut storage = ScopeBuilder::<N>::new(module);
         let out = &mut storage;
         let (m, mut unknown) = self.written(out)?;
@@ -269,7 +300,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 stack[top].2 += 1;
                 let Some(i) = next_use else { continue };
                 let it = &self.items[i as usize];
-                let site = UseSite { expansion: ix.call[f as usize], index: u32::try_from(ui).ok()? };
+                let site =
+                    UseSite { expansion: ix.call[f as usize], index: u32::try_from(ui).ok()? };
                 // R6: the use's first segment took one candidate and an expansion not enclosing
                 // it wrote another. Its error stands in for a later segment's failure: that path
                 // read an ambiguous first segment, so the failure says nothing (r6e, D56).
@@ -279,10 +311,20 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 }
                 match it.outcome {
                     Some(Outcome::Failed(_)) if early.is_some() => {}
-                    Some(Outcome::Failed(why)) => out.errors.push(ScopeError::Import { site, path: path(i), segment: it.seg, why }),
+                    Some(Outcome::Failed(why)) => out.errors.push(ScopeError::Import {
+                        site,
+                        path: path(i),
+                        segment: it.seg,
+                        why,
+                    }),
                     Some(Outcome::Named(b)) if b.iter().all(Option::is_none) => {
                         let last = u32::try_from(it.segments.len().saturating_sub(1)).ok()?;
-                        out.errors.push(ScopeError::Import { site, path: path(i), segment: last, why: Unresolved::NotFound });
+                        out.errors.push(ScopeError::Import {
+                            site,
+                            path: path(i),
+                            segment: last,
+                            why: Unresolved::NotFound,
+                        });
                     }
                     Some(Outcome::Named(b)) => {
                         // E0364/E0365 (the Reference, `items.use.visibility`): a `use` re-exports
@@ -299,24 +341,43 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             }
                             if vis != it.vis && self.plant != CellPlant::NoWiderReexport {
                                 if let Some(name) = leaf {
-                                    out.errors.push(ScopeError::WiderReexport { site, ns, name, def });
+                                    out.errors.push(ScopeError::WiderReexport {
+                                        site,
+                                        ns,
+                                        name,
+                                        def,
+                                    });
                                 }
                             }
                         }
                         if it.binds.is_none() {
-                            if let Some((def, vis)) = b[ns_at(Namespace::Types)].filter(|(def, _)| def.kind == DefKind::Trait) {
+                            if let Some((def, vis)) = b[ns_at(Namespace::Types)]
+                                .filter(|(def, _)| def.kind == DefKind::Trait)
+                            {
                                 out.traits.push(AnonImport { site, def, vis });
                             }
                         }
                     }
                     // `written` counted the named imports and globs; an `as _` import here.
-                    Some(Outcome::Outside) | None if it.binds.is_none() && !it.glob => unknown = unknown.saturating_add(1),
-                    Some(Outcome::Outside | Outcome::Glob(_) | Outcome::Called(_) | Outcome::Inert) | None => {}
+                    Some(Outcome::Outside) | None if it.binds.is_none() && !it.glob => {
+                        unknown = unknown.saturating_add(1)
+                    }
+                    Some(
+                        Outcome::Outside | Outcome::Glob(_) | Outcome::Called(_) | Outcome::Inert,
+                    )
+                    | None => {}
                 }
                 // GlobVsExpanded at the use's first segment (`Cells::validate_expanded`).
                 for ns in NAMESPACES {
                     if let Some(&(name, first, second)) = self.glob_vs_expanded.get(&(i, ns)) {
-                        out.errors.push(ScopeError::Ambiguous { site: Site::Import(site), ns, name, kind: AmbiguityKind::GlobVsExpanded, first, second });
+                        out.errors.push(ScopeError::Ambiguous {
+                            site: Site::Import(site),
+                            ns,
+                            name,
+                            kind: AmbiguityKind::GlobVsExpanded,
+                            first,
+                            second,
+                        });
                     }
                 }
                 continue;
@@ -369,17 +430,36 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         match it.outcome {
                             Some(Outcome::Failed(why)) => {
                                 if let Some(at) = it.call {
-                                    out.errors.push(ScopeError::Macro { call: at.key, path: path(c), segment: it.seg, why });
+                                    out.errors.push(ScopeError::Macro {
+                                        call: at.key,
+                                        path: path(c),
+                                        segment: it.seg,
+                                        why,
+                                    });
                                 }
                             }
                             Some(Outcome::Outside) | None => unknown = unknown.saturating_add(1),
-                            Some(Outcome::Called(_) | Outcome::Named(_) | Outcome::Glob(_) | Outcome::Inert) => {}
+                            Some(
+                                Outcome::Called(_)
+                                | Outcome::Named(_)
+                                | Outcome::Glob(_)
+                                | Outcome::Inert,
+                            ) => {}
                         }
                         // GlobVsExpanded at the call path's first segment.
                         if let Some(at) = it.call {
                             for ns in NAMESPACES {
-                                if let Some(&(name, first, second)) = self.glob_vs_expanded.get(&(c, ns)) {
-                                    out.errors.push(ScopeError::Ambiguous { site: Site::Call(at.key), ns, name, kind: AmbiguityKind::GlobVsExpanded, first, second });
+                                if let Some(&(name, first, second)) =
+                                    self.glob_vs_expanded.get(&(c, ns))
+                                {
+                                    out.errors.push(ScopeError::Ambiguous {
+                                        site: Site::Call(at.key),
+                                        ns,
+                                        name,
+                                        kind: AmbiguityKind::GlobVsExpanded,
+                                        first,
+                                        second,
+                                    });
                                 }
                             }
                         }
@@ -394,7 +474,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             // dependency's `n`, at the call that wrote it.
                             if let (Some(at), Some(rows)) = (it.call, ix.r8.get(&e)) {
                                 for &i in rows.iter() {
-                                    out.errors.push(self.r8[i].1.error(Site::Call(at.key), path(c)));
+                                    out.errors
+                                        .push(self.r8[i].1.error(Site::Call(at.key), path(c)));
                                 }
                             }
                         }
@@ -420,56 +501,98 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// Which kind of unresolved item caused `unknown > 0` for `module` (rule 19: name the cause).
     pub(crate) fn first_unknown(&self, ix: &WriteIndex<N>, module: ItemKey) -> &'static str {
         let Some(&m) = self.by_key.get(&module) else { return "no_module" };
-        let Some(md) = usize::try_from(m).ok().and_then(|i| self.modules.get(i)) else { return "no_module" };
+        let Some(md) = usize::try_from(m).ok().and_then(|i| self.modules.get(i)) else {
+            return "no_module";
+        };
         for imports in md.named.values() {
             for &j in imports.iter() {
                 if let Some(it) = usize::try_from(j).ok().and_then(|i| self.items.get(i)) {
                     match it.outcome {
                         Some(Outcome::Outside) => return "named_outside",
                         None => return "named_none",
-                        Some(Outcome::Named(_) | Outcome::Glob(_) | Outcome::Failed(_) | Outcome::Called(_) | Outcome::Inert) => {}
+                        Some(
+                            Outcome::Named(_)
+                            | Outcome::Glob(_)
+                            | Outcome::Failed(_)
+                            | Outcome::Called(_)
+                            | Outcome::Inert,
+                        ) => {}
                     }
                 }
             }
         }
         for &j in md.glob_items.iter() {
-            let Some(it) = usize::try_from(j).ok().and_then(|i| self.items.get(i)) else { continue };
-            if !md.edges.contains_key(&it.index) && !matches!(it.outcome, Some(Outcome::Failed(_))) {
+            let Some(it) = usize::try_from(j).ok().and_then(|i| self.items.get(i)) else {
+                continue;
+            };
+            if !md.edges.contains_key(&it.index) && !matches!(it.outcome, Some(Outcome::Failed(_)))
+            {
                 return match it.outcome {
                     Some(Outcome::Outside) => "glob_outside",
                     None => "glob_none",
-                    Some(Outcome::Named(_) | Outcome::Glob(_) | Outcome::Failed(_) | Outcome::Called(_) | Outcome::Inert) => "glob_other",
+                    Some(
+                        Outcome::Named(_)
+                        | Outcome::Glob(_)
+                        | Outcome::Failed(_)
+                        | Outcome::Called(_)
+                        | Outcome::Inert,
+                    ) => "glob_other",
                 };
             }
         }
         let mut stack: Vec<(FragId, usize, usize, bool)> = Vec::new();
         stack.push((md.text, 0, 0, true));
         while let Some(&(f, si, ui, own)) = stack.last() {
-            let Some(fi) = usize::try_from(f).ok() else { stack.pop(); continue };
-            let Some(frag) = self.frags.get(fi) else { stack.pop(); continue };
+            let Some(fi) = usize::try_from(f).ok() else {
+                stack.pop();
+                continue;
+            };
+            let Some(frag) = self.frags.get(fi) else {
+                stack.pop();
+                continue;
+            };
             let next_slot = frag.slots.get(si).copied();
-            let next_use = if own { ix.uses.get(fi).and_then(|u| u.get(ui).copied()) } else { None };
+            let next_use =
+                if own { ix.uses.get(fi).and_then(|u| u.get(ui).copied()) } else { None };
             let take_use = match (next_slot, next_use) {
-                (None, None) => { stack.pop(); continue }
-                (Some((pos, _)), Some(i)) => usize::try_from(i).ok().and_then(|k| self.items.get(k)).map_or(false, |it| it.pos < pos),
+                (None, None) => {
+                    stack.pop();
+                    continue;
+                }
+                (Some((pos, _)), Some(i)) => usize::try_from(i)
+                    .ok()
+                    .and_then(|k| self.items.get(k))
+                    .map_or(false, |it| it.pos < pos),
                 (None, Some(_)) => true,
                 (Some(_), None) => false,
             };
             let top = stack.len().saturating_sub(1);
             if take_use {
-                if let Some(slot) = stack.get_mut(top) { slot.2 += 1; }
+                if let Some(slot) = stack.get_mut(top) {
+                    slot.2 += 1;
+                }
                 let Some(i) = next_use else { continue };
-                let Some(it) = usize::try_from(i).ok().and_then(|k| self.items.get(k)) else { continue };
+                let Some(it) = usize::try_from(i).ok().and_then(|k| self.items.get(k)) else {
+                    continue;
+                };
                 if it.binds.is_none() && !it.glob {
                     match it.outcome {
                         Some(Outcome::Outside) => return "anon_outside",
                         None => return "anon_none",
-                        Some(Outcome::Named(_) | Outcome::Glob(_) | Outcome::Failed(_) | Outcome::Called(_) | Outcome::Inert) => {}
+                        Some(
+                            Outcome::Named(_)
+                            | Outcome::Glob(_)
+                            | Outcome::Failed(_)
+                            | Outcome::Called(_)
+                            | Outcome::Inert,
+                        ) => {}
                     }
                 }
                 continue;
             }
-            if let Some(slot) = stack.get_mut(top) { slot.1 += 1; }
+            if let Some(slot) = stack.get_mut(top) {
+                slot.1 += 1;
+            }
             let Some((_, slot)) = next_slot else { continue };
             match slot {
                 Slot::Rules(..) => {}
@@ -477,7 +600,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     if let Some(c) = usize::try_from(child).ok().and_then(|k| self.modules.get(k)) {
                         if macro_use && !c.foreign && !c.unread && c.text != FragId::MAX {
                             stack.push((c.text, 0, 0, false));
-                        } else if macro_use && !c.foreign && !c.unread && !self.recorded_textual.contains_key(&child) {
+                        } else if macro_use
+                            && !c.foreign
+                            && !c.unread
+                            && !self.recorded_textual.contains_key(&child)
+                        {
                             return "macro_use_textual";
                         }
                     }
@@ -488,7 +615,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             match it.outcome {
                                 Some(Outcome::Outside) => return "call_outside",
                                 None => return "call_none",
-                                Some(Outcome::Named(_) | Outcome::Glob(_) | Outcome::Failed(_) | Outcome::Called(_) | Outcome::Inert) => {}
+                                Some(
+                                    Outcome::Named(_)
+                                    | Outcome::Glob(_)
+                                    | Outcome::Failed(_)
+                                    | Outcome::Called(_)
+                                    | Outcome::Inert,
+                                ) => {}
                             }
                         }
                         if let Some(e) = it.expansion {
@@ -503,4 +636,5 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 }
 
 /// The namespaces in the record's order are the order [`NAMESPACES`] lists them in.
-const _: () = assert!(matches!(NAMESPACES, [Namespace::Types, Namespace::Values, Namespace::Macros]));
+const _: () =
+    assert!(matches!(NAMESPACES, [Namespace::Types, Namespace::Values, Namespace::Macros]));

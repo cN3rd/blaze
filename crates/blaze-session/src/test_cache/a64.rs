@@ -13,8 +13,11 @@ fn got_call(view: &RecordView<'_>, index: usize) -> Option<(u64, usize)> {
     let inst = read32(code, at);
     let j = (index + 1..view.relocs()).find(|&i| !view.reloc(i).in_relro)?;
     let off = view.reloc(j);
-    if off.kind != RelocKind::GotPageOff12 || off.target != page.target || u64::from(off.at) != at + 4
-        || inst & a64::ADRP.0 != a64::ADRP.1 || !calls(code, off.at)
+    if off.kind != RelocKind::GotPageOff12
+        || off.target != page.target
+        || u64::from(off.at) != at + 4
+        || inst & a64::ADRP.0 != a64::ADRP.1
+        || !calls(code, off.at)
     {
         return None;
     }
@@ -39,11 +42,13 @@ fn block_start(view: &RecordView<'_>, call: u64) -> Option<u64> {
         }
         let inst = read32(code, to);
         inst & a64::BLR.0 == a64::BLR.1
-            || (inst & a64::LDR64.0 == a64::LDR64.1 && u32::try_from(to).is_ok_and(|at| calls(code, at)))
+            || (inst & a64::LDR64.0 == a64::LDR64.1
+                && u32::try_from(to).is_ok_and(|at| calls(code, at)))
     };
     let mut imports = (0..view.relocs()).filter(|&i| view.reloc(i).kind == RelocKind::GotPage21);
     let mut start = call.saturating_sub(64 * 4);
-    let entries = (0..view.pads()).map(|i| view.pad(i).landing)
+    let entries = (0..view.pads())
+        .map(|i| view.pad(i).landing)
         .chain((0..view.unwind_rows()).map(|i| view.unwind_row(i).landing))
         .chain((0..view.loops()).map(|i| view.loop_header(i).at));
     for entry in entries {
@@ -58,7 +63,8 @@ fn block_start(view: &RecordView<'_>, call: u64) -> Option<u64> {
     for (i, word) in code.chunks_exact(4).enumerate() {
         let pc = u64::try_from(i).ok()? * 4;
         let inst = u32::from_le_bytes(word.try_into().ok()?);
-        if inst & 0xfe00_0000 == 0xd600_0000 && !matches!(inst, a64::RET | a64::RETAA | a64::RETAB) {
+        if inst & 0xfe00_0000 == 0xd600_0000 && !matches!(inst, a64::RET | a64::RETAA | a64::RETAB)
+        {
             let page = imports.find(|&j| u64::from(view.reloc(j).at) + 8 >= pc)?;
             if got_call(view, page)?.0 != pc {
                 return None;

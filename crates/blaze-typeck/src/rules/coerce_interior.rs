@@ -33,7 +33,6 @@
 //! replay includes the target and every object predicate. A foreign coroutine record can
 //! still contain a provisional witness when its defining body's flow lowering was refused.
 
-
 use super::async_fn::Witness;
 use crate::diag::{At, Because, DiagCode, PendingDiag, PendingGoal, UnmetGoal};
 use crate::error::{CheckError, Limit, Stop};
@@ -76,9 +75,10 @@ impl crate::stalled::Stalled {
                 let args = import_list(cx, src, types, args, &[], 0)?;
                 Ok(Goal::Trait { trait_: self.trait_, args })
             }
-            Some(Because::Unmet { goal: UnmetGoal::Projection { trait_, args, name, term }, leaf: None })
-                if trait_ == self.trait_ && types.list(args)?.first() == Some(&self.ty) =>
-            {
+            Some(Because::Unmet {
+                goal: UnmetGoal::Projection { trait_, args, name, term },
+                leaf: None,
+            }) if trait_ == self.trait_ && types.list(args)?.first() == Some(&self.ty) => {
                 let args = import_list(cx, src, types, args, &[], 0)?;
                 let term = import(cx, src, types, term, &[], 0)?;
                 Ok(Goal::Projection { trait_: self.trait_, args, name, term })
@@ -95,7 +95,8 @@ impl crate::stalled::Stalled {
                 let args = cx.mk_list(&[ty])?;
                 Ok(Goal::Trait { trait_: self.trait_, args })
             }
-            None | Some(
+            None
+            | Some(
                 Because::Dyn { .. }
                 | Because::NoLangItem(..)
                 | Because::Unmet { .. }
@@ -107,10 +108,12 @@ impl crate::stalled::Stalled {
                 | Because::Unsafe(..)
                 | Because::DivergentBranch { .. }
                 | Because::ConstCall(..)
-                | Because::AmbiguousScoped { .. }
+                | Because::AmbiguousScoped { .. },
             ) => Err(CheckError::Malformed(crate::error::Malformed::StalledGoal {
-                trait_: self.trait_, at: self.diag.at,
-            }).into()),
+                trait_: self.trait_,
+                at: self.diag.at,
+            })
+            .into()),
         }
     }
 }
@@ -118,7 +121,11 @@ impl crate::stalled::Stalled {
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// Whether a `No` to `args[0]: tr<args[1]>` (`tr` the `Unsize` or `CoerceUnsized` lang
     /// trait) may rest only on an auto trait of a superset interior (the module doc).
-    pub(crate) fn unsize_no_may_rest_on_interior(&mut self, tr: ItemKey, args: TyList) -> Result<bool, Stop> {
+    pub(crate) fn unsize_no_may_rest_on_interior(
+        &mut self,
+        tr: ItemKey,
+        args: TyList,
+    ) -> Result<bool, Stop> {
         if self.ty.list_len(args) != 2 {
             return Ok(false);
         }
@@ -162,7 +169,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             return false;
         }
         let source = self.ty.list_get(args, 0);
-        let diag = PendingDiag::unmet(DiagCode::Unsatisfied, at, Some(source), PendingGoal::Trait { trait_, args }, None);
+        let diag = PendingDiag::unmet(
+            DiagCode::Unsatisfied,
+            at,
+            Some(source),
+            PendingGoal::Trait { trait_, args },
+            None,
+        );
         self.stalled.push(crate::stalled::PendingStalled { trait_, ty: source, diag });
         true
     }
@@ -188,7 +201,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // to `Box<dyn FnMut() -> bool + Send>`, the `Gen` captured holding an async block's
             // `Pin<Box<F>>`, was E0283 on the block's undecided interior, never deferred to
             // its exact one. The same walk as `stored_witness_source` (rules/async_fn.rs).
-            let mut available = remaining.checked_sub(work.len()).ok_or(CheckError::Limit(Limit::Steps))?;
+            let mut available =
+                remaining.checked_sub(work.len()).ok_or(CheckError::Limit(Limit::Steps))?;
             if let Some((_, Some(env))) = self.closure_witness(v) {
                 available = available.checked_sub(1).ok_or(CheckError::Limit(Limit::Steps))?;
                 work.push(env);
@@ -216,7 +230,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     match self.view(x) {
                         TyView::Dynamic(preds) => {
                             let n = self.ty.list_len(preds);
-                            remaining = remaining.checked_sub(n).ok_or(CheckError::Limit(Limit::Steps))?;
+                            remaining =
+                                remaining.checked_sub(n).ok_or(CheckError::Limit(Limit::Steps))?;
                             let mut kept = alloc::vec::Vec::<Ty>::new();
                             for i in 0..n {
                                 let row = self.ty.list_get(preds, i);
@@ -235,7 +250,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         }
                         TyView::Adt(_, args) => {
                             let n = self.ty.list_len(args);
-                            remaining = remaining.checked_sub(1).and_then(|r| r.checked_sub(n))
+                            remaining = remaining
+                                .checked_sub(1)
+                                .and_then(|r| r.checked_sub(n))
                                 .ok_or(CheckError::Limit(Limit::Steps))?;
                             work.push(Step::Exit(x));
                             // Reversed, so the first argument is rebuilt first and the results
@@ -246,18 +263,43 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             }
                         }
                         TyView::Ref(_, pointee) | TyView::Ptr(_, pointee) => {
-                            remaining = remaining.checked_sub(2).ok_or(CheckError::Limit(Limit::Steps))?;
+                            remaining =
+                                remaining.checked_sub(2).ok_or(CheckError::Limit(Limit::Steps))?;
                             work.push(Step::Exit(x));
                             work.push(Step::Enter(pointee));
                         }
-                        TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..)
-                        | TyView::Str | TyView::Never | TyView::Tuple(..) | TyView::Record(..) | TyView::Union(..)
-                        | TyView::OutRef(..) | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..)
-                        | TyView::FnDef(..) | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. }
-                        | TyView::CoroutineOf { .. } | TyView::Future(..) | TyView::Param(..)
-                        | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..) | TyView::Error
-                        | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
-                        | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..) | TyView::Foreign(..) => {
+                        TyView::Bool
+                        | TyView::Char
+                        | TyView::Int(..)
+                        | TyView::Uint(..)
+                        | TyView::Float(..)
+                        | TyView::Str
+                        | TyView::Never
+                        | TyView::Tuple(..)
+                        | TyView::Record(..)
+                        | TyView::Union(..)
+                        | TyView::OutRef(..)
+                        | TyView::Array(..)
+                        | TyView::Slice(..)
+                        | TyView::Pat(..)
+                        | TyView::FnDef(..)
+                        | TyView::FnPtr(..)
+                        | TyView::Closure(..)
+                        | TyView::ClosureOf { .. }
+                        | TyView::CoroutineOf { .. }
+                        | TyView::Future(..)
+                        | TyView::Param(..)
+                        | TyView::Alias { .. }
+                        | TyView::Opaque(..)
+                        | TyView::Infer(..)
+                        | TyView::Error
+                        | TyView::ConstValue { .. }
+                        | TyView::ConstParam(..)
+                        | TyView::ConstInfer(..)
+                        | TyView::ExTrait(..)
+                        | TyView::ExProj { .. }
+                        | TyView::ExAuto(..)
+                        | TyView::Foreign(..) => {
                             done.push(x);
                         }
                     }
@@ -270,8 +312,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             let Some(start) = done.len().checked_sub(count) else {
                                 return Err(CheckError::Limit(Limit::Steps).into());
                             };
-                            let rebuilt = done.get(start..).ok_or(CheckError::Limit(Limit::Steps))?;
-                            let changed = rebuilt.iter().zip(0..n).any(|(&ty, i)| ty != self.ty.list_get(args, i));
+                            let rebuilt =
+                                done.get(start..).ok_or(CheckError::Limit(Limit::Steps))?;
+                            let changed = rebuilt
+                                .iter()
+                                .zip(0..n)
+                                .any(|(&ty, i)| ty != self.ty.list_get(args, i));
                             let y = if changed {
                                 let l = self.mk_list(rebuilt)?;
                                 self.mk(TyView::Adt(k, l))?
@@ -282,7 +328,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             y
                         }
                         TyView::Ref(m, pointee) | TyView::Ptr(m, pointee) => {
-                            let Some(new) = done.pop() else { return Err(CheckError::Limit(Limit::Steps).into()) };
+                            let Some(new) = done.pop() else {
+                                return Err(CheckError::Limit(Limit::Steps).into());
+                            };
                             if new == pointee {
                                 x
                             } else if matches!(self.view(x), TyView::Ref(..)) {
@@ -292,14 +340,38 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                             }
                         }
                         // Only the three shapes above push an `Exit`.
-                        TyView::Bool | TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..)
-                        | TyView::Str | TyView::Never | TyView::Tuple(..) | TyView::Record(..) | TyView::Union(..)
-                        | TyView::OutRef(..) | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..)
-                        | TyView::FnDef(..) | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. }
-                        | TyView::CoroutineOf { .. } | TyView::Future(..) | TyView::Param(..)
-                        | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..) | TyView::Error
-                        | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
-                        | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..)
+                        TyView::Bool
+                        | TyView::Char
+                        | TyView::Int(..)
+                        | TyView::Uint(..)
+                        | TyView::Float(..)
+                        | TyView::Str
+                        | TyView::Never
+                        | TyView::Tuple(..)
+                        | TyView::Record(..)
+                        | TyView::Union(..)
+                        | TyView::OutRef(..)
+                        | TyView::Array(..)
+                        | TyView::Slice(..)
+                        | TyView::Pat(..)
+                        | TyView::FnDef(..)
+                        | TyView::FnPtr(..)
+                        | TyView::Closure(..)
+                        | TyView::ClosureOf { .. }
+                        | TyView::CoroutineOf { .. }
+                        | TyView::Future(..)
+                        | TyView::Param(..)
+                        | TyView::Alias { .. }
+                        | TyView::Opaque(..)
+                        | TyView::Infer(..)
+                        | TyView::Error
+                        | TyView::ConstValue { .. }
+                        | TyView::ConstParam(..)
+                        | TyView::ConstInfer(..)
+                        | TyView::Dynamic(..)
+                        | TyView::ExTrait(..)
+                        | TyView::ExProj { .. }
+                        | TyView::ExAuto(..)
                         | TyView::Foreign(..) => return Err(CheckError::Limit(Limit::Steps).into()),
                     };
                     done.push(y);

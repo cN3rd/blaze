@@ -24,7 +24,10 @@
 //! caller's buffer and read in place, borrowing its lists and text from the frame.
 
 use super::cbor::{Reader, Writer};
-use super::{LONGEST_FRAME, List, Listed, RecordId, WireError, bytes, data, id, native, personality, thread_locals, tier, tier_name, variant};
+use super::{
+    LONGEST_FRAME, List, Listed, RecordId, WireError, bytes, data, id, native, personality,
+    thread_locals, tier, tier_name, variant,
+};
 use crate::sink::Bytes;
 use crate::{Slot, Thread, Tier, Txn};
 
@@ -123,7 +126,9 @@ macro_rules! blaze_test_entry {
         let () = match ::std::panic::catch_unwind($entry) {
             ::core::result::Result::Ok(value) => value,
             ::core::result::Result::Err(payload) => {
-                if let ::core::option::Option::Some(text) = $crate::wire::run::PanicPayload::text(payload.as_ref()) {
+                if let ::core::option::Option::Some(text) =
+                    $crate::wire::run::PanicPayload::text(payload.as_ref())
+                {
                     report(text);
                 }
                 ::std::panic::resume_unwind(payload)
@@ -142,7 +147,9 @@ macro_rules! blaze_test_entry {
         match ::std::panic::catch_unwind($entry) {
             ::core::result::Result::Ok(value) => value,
             ::core::result::Result::Err(payload) => {
-                if let ::core::option::Option::Some(text) = $crate::wire::run::PanicPayload::text(payload.as_ref()) {
+                if let ::core::option::Option::Some(text) =
+                    $crate::wire::run::PanicPayload::text(payload.as_ref())
+                {
                     ($report)(text);
                 }
                 ::std::panic::resume_unwind(payload)
@@ -172,7 +179,9 @@ impl<'a> TestCompletion<'a> {
                 return frame;
             }
             Self::NormalReturn => (0, &[]),
-            Self::Panicked(Some(payload)) => (if payload.truncated { 2 } else { 1 }, payload.message.as_bytes()),
+            Self::Panicked(Some(payload)) => {
+                (if payload.truncated { 2 } else { 1 }, payload.message.as_bytes())
+            }
         };
         // Both lengths fit in two bytes by the fixed budget and the private payload fields.
         let len = MARKER_HEADER + bytes.len();

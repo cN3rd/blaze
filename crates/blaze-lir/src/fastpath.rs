@@ -300,7 +300,8 @@ fn trivial(v: View<'_>, i: usize, depth: u8) -> bool {
             v.op(x) == Op::Icmp
                 || (v.op(x) == Op::Zext && matches!(v.ty(v.operands(x).value()), Ty::I1 | Ty::I8))
         };
-        return (v.op(a).properties().constant && flag(b)) || (v.op(b).properties().constant && flag(a));
+        return (v.op(a).properties().constant && flag(b))
+            || (v.op(b).properties().constant && flag(a));
     }
     false
 }
@@ -327,13 +328,7 @@ fn root(v: View<'_>, mut i: usize) -> usize {
     i
 }
 
-fn flood(
-    cfg: &CfgAnalysis,
-    seen: &mut [bool],
-    allowed: &[bool],
-    reverse: bool,
-) -> Option<()> {
-
+fn flood(cfg: &CfgAnalysis, seen: &mut [bool], allowed: &[bool], reverse: bool) -> Option<()> {
     let mut work = guard_vec(alloc::vec::Vec::new());
     for (i, &seed) in seen.iter().enumerate() {
         if seed {
@@ -363,12 +358,7 @@ struct Partition {
 
 // A trivial guard can already avoid a prologue by machine shrink-wrapping.
 // Count stores only on the return side, excluding setup shared with the call.
-fn trivial_exit(
-    v: View<'_>,
-    cfg: &CfgAnalysis,
-    p: &Partition,
-) -> Option<bool> {
-
+fn trivial_exit(v: View<'_>, cfg: &CfgAnalysis, p: &Partition) -> Option<bool> {
     let mut to_rest = guard_filled(v.blocks(), false);
     for &t in p.targets.iter() {
         *to_rest.get_mut(t)? = true;
@@ -448,12 +438,7 @@ fn trivial_exit(
     Some(degree.iter().any(|&d| d != 0))
 }
 
-fn partition(
-    v: View<'_>,
-    cfg: &CfgAnalysis,
-    opts: FastpathOpts,
-) -> Option<Partition> {
-
+fn partition(v: View<'_>, cfg: &CfgAnalysis, opts: FastpathOpts) -> Option<Partition> {
     let n = v.blocks();
     let mut clean = guard_filled(n, false);
     let mut frame = guard_filled(n, false);
@@ -599,13 +584,7 @@ fn fits(params: &[ParamRec], selector: bool, opts: FastpathOpts) -> bool {
     ints <= opts.max_int_regs && fps <= opts.max_fp_regs && (!opts.win64 || ints <= 4)
 }
 
-fn layout(
-    v: View<'_>,
-    cfg: &CfgAnalysis,
-    p: &Partition,
-    opts: FastpathOpts,
-) -> Option<Layout> {
-
+fn layout(v: View<'_>, cfg: &CfgAnalysis, p: &Partition, opts: FastpathOpts) -> Option<Layout> {
     let mut home = guard_filled(v.len(), NONE);
     for b in 0..v.blocks() {
         if *p.keep.get(b)? {
@@ -772,10 +751,7 @@ fn column_index(index: usize) -> Result<u32, SimplifyError> {
 
 // Preserve table indices (including self calls with the original signature),
 // but rebuild all instruction columns and the packed extra stream together.
-fn shell(
-    v: View<'_>,
-    layout: &Layout,
-) -> Result<Func, SimplifyError> {
+fn shell(v: View<'_>, layout: &Layout) -> Result<Func, SimplifyError> {
     let mut f = View {
         ops: &[],
         flags: &[],
@@ -814,12 +790,7 @@ fn emit(f: &mut Func, op: Op, ty: Ty, data: u32) -> Result<u32, SimplifyError> {
     Ok(i)
 }
 
-fn extra(
-    f: &mut Func,
-    op: Op,
-    ty: Ty,
-    words: &[u32],
-) -> Result<u32, SimplifyError> {
+fn extra(f: &mut Func, op: Op, ty: Ty, words: &[u32]) -> Result<u32, SimplifyError> {
     let start = column_index(f.extra.len())?;
     f.extra.extend_from_slice(words);
     emit(f, op, ty, start)
@@ -847,7 +818,6 @@ fn fast_half(
     layout: &Layout,
     sym: u32,
 ) -> Result<(Func, RefId), SimplifyError> {
-
     let mut f = shell(v, layout)?;
     let slow_ref = RefId(column_index(f.refs.len())?);
     f.refs.push(RefRec { place: sym, kind: RefKind::Func.to_word() });
@@ -978,12 +948,7 @@ fn dispatch(
     Ok(())
 }
 
-fn slow_half(
-    v: View<'_>,
-    p: &Partition,
-    layout: &Layout,
-) -> Result<Func, SimplifyError> {
-
+fn slow_half(v: View<'_>, p: &Partition, layout: &Layout) -> Result<Func, SimplifyError> {
     let mut f = shell(v, layout)?;
     f.head.sig = column_index(v.sigs.len())?;
     f.head.attrs = FnAttrs(v.head.attrs).with_inline(Inline::Never).0;
@@ -1096,7 +1061,9 @@ fn slow_half(
             }
         }
         for i in v.params(block).end..v.block(block).end {
-            if v.op(i).properties().rematerializable && *values.get(i).ok_or(INVALID_LAYOUT)? != NONE {
+            if v.op(i).properties().rematerializable
+                && *values.get(i).ok_or(INVALID_LAYOUT)? != NONE
+            {
                 continue;
             }
             if spills {
@@ -1147,7 +1114,6 @@ pub fn split_leaf_fastpath(
     slow_ref_sym: u32,
     mut opts: FastpathOpts,
 ) -> Result<Option<FastpathSplit>, SimplifyError> {
-
     let excluded =
         FnAttrs::COLD | FnAttrs::NORETURN | FnAttrs::OPT_SIZE | FnAttrs::NAKED | FnAttrs::OPT_NONE;
     if view.blocks() < 3 || view.head.attrs & excluded != 0 {
@@ -1208,10 +1174,7 @@ pub fn split_leaf_fastpath(
 
 // Domain-separate the parent's opaque identity, then probe the whole
 // 256-bit space. The set includes earlier splits as well as all originals.
-fn slow_identity(
-    parent: BodyId,
-    ids: &mut Set<BodyId, FixedState>,
-) -> BodyId {
+fn slow_identity(parent: BodyId, ids: &mut Set<BodyId, FixedState>) -> BodyId {
     let mut h = blaze_ids::Hasher::new("blaze v2 lir fastpath slow 1");
     h.update(&parent.0);
     let mut id = BodyId(h.finish().0);
@@ -1234,7 +1197,6 @@ pub fn split_leaf_fastpaths(
     module: &mut ModuleLto,
     opts: FastpathOpts,
 ) -> Result<FastpathModuleResult, SimplifyError> {
-
     let bodies = &mut module.bodies;
     let orig_len = bodies.len();
     let mut ids = Set::with_capacity_and_hasher(orig_len, FixedState::default());
@@ -1368,7 +1330,6 @@ pub fn split_leaf_fastpaths(
 
 #[cfg(test)]
 mod tests {
-
 
     use super::{FastpathOpts, split_leaf_fastpath};
     use crate::tests::{must_ok, must_ok_msg, must_some};
@@ -1604,9 +1565,7 @@ mod tests {
     fn selector_distinguishes_all_entries_within_budget() {
         check_tags::<2>(Op::Br, 8);
         let three = tagged::<3>();
-        assert!(
-            must_ok(split_leaf_fastpath(three.view(), 1, FastpathOpts::default())).is_none()
-        );
+        assert!(must_ok(split_leaf_fastpath(three.view(), 1, FastpathOpts::default())).is_none());
         check_tags::<3>(Op::Switch, 9);
     }
 
@@ -1644,8 +1603,7 @@ mod tests {
         let fast = for_eval(split.fast.view());
         for x in [1, 3, 8] {
             let args = [Val::Int(x)];
-            let before =
-                must_ok(eval::run_calls_in(original.view(), ROOT, &args, 1000, &bank));
+            let before = must_ok(eval::run_calls_in(original.view(), ROOT, &args, 1000, &bank));
             let after = must_ok(eval::run_calls_in(fast.view(), ROOT, &args, 1000, &bank));
             assert_eq!(before, after);
         }
@@ -1713,8 +1671,7 @@ mod tests {
         b.call(Flags::NONE, r, callee, &[dst, src]);
         b.ret(&[]);
         let f = must_ok(b.finish_checked());
-        let split =
-            must_some(must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default())));
+        let split = must_some(must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default())));
         let slow = split.slow.view();
         let params = slow.sig(SigId(slow.head.sig)).params;
         assert_eq!(params.len(), 2);
@@ -1757,9 +1714,7 @@ mod tests {
             let z = b.call(Flags::NONE, r, callee, &[x]);
             b.ret(&[z]);
             let f = must_ok(b.finish_checked());
-            assert!(
-                must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default())).is_none()
-            );
+            assert!(must_ok(split_leaf_fastpath(f.view(), 1, FastpathOpts::default())).is_none());
         }
     }
 }

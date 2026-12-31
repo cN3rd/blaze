@@ -83,7 +83,17 @@ pub enum Filed {
     Text { shown: Box<str>, at: At, start: u32, end: u32, line: u32, col: u32 },
     /// At the call of `macro_name` as written (the last macro the walk out met: the one the
     /// user's text names), because the range is not wholly input tokens (`why`).
-    Call { shown: Box<str>, at: At, start: u32, end: u32, line: u32, col: u32, macro_name: Box<str>, attribute: bool, why: NotInput },
+    Call {
+        shown: Box<str>,
+        at: At,
+        start: u32,
+        end: u32,
+        line: u32,
+        col: u32,
+        macro_name: Box<str>,
+        attribute: bool,
+        why: NotInput,
+    },
     /// Not mapped, and why.
     Unmapped(Unmapped),
 }
@@ -119,18 +129,30 @@ fn line_col(text: &str, at: u32) -> (u32, u32) {
 /// member's text is, and filed as the container's ([`file_range`]). Before this every finding of
 /// an impl's or a trait's fn printed "not mapped to its source: NoPlace" (lane RF13: core's
 /// `<impl ErrorKind>::from_prim`).
-pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(names: S, container: LibKey, member: &str, range: tc::Range) -> Filed {
+pub(crate) fn file_member_range<'n, S: NamesSource<'n>>(
+    names: S,
+    container: LibKey,
+    member: &str,
+    range: tc::Range,
+) -> Filed {
     let Some(whole) = names.text_of(container) else { return Filed::Unmapped(Unmapped::NoPlace) };
     let Some(offset) = blaze_scope::expansion_origins::offset_in(whole.text, member) else {
         return Filed::Unmapped(Unmapped::MemberText { container });
     };
-    let moved = tc::Range { start: range.start.saturating_add(offset), end: range.end.saturating_add(offset) };
+    let moved = tc::Range {
+        start: range.start.saturating_add(offset),
+        end: range.end.saturating_add(offset),
+    };
     file_range(names, Some(container), moved)
 }
 
 /// Files a finding of item `lib` at `range` (relative to the item's first byte, as the checker's
 /// ranges are). `alloc` holds the input's places while one level is mapped.
-pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, range: tc::Range) -> Filed {
+pub(crate) fn file_range<'n, S: NamesSource<'n>>(
+    names: S,
+    lib: Option<LibKey>,
+    range: tc::Range,
+) -> Filed {
     let Some(lib) = lib else { return Filed::Unmapped(Unmapped::NoPlace) };
     let (Some(place), Some((at, first))) = (names.place_of(lib), names.item_start(lib)) else {
         return Filed::Unmapped(Unmapped::NoPlace);
@@ -149,9 +171,14 @@ pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, 
         (start, end) = match map_range(origin.view.column, start, end) {
             Mapped::Input { first, last } => {
                 let input_at = origin.entry.0.saturating_add(origin.view.input_start);
-                let input = origin.text.get((input_at as usize)..(input_at.saturating_add(origin.view.input_len) as usize));
-                let places = input.and_then(|input| input_places(input, origin.view.shape, origin.edition).ok());
-                let bytes = places.as_ref().and_then(|p| Some((p.get(first as usize)?.0, p.get(last as usize)?.1)));
+                let input = origin.text.get(
+                    (input_at as usize)..(input_at.saturating_add(origin.view.input_len) as usize),
+                );
+                let places = input
+                    .and_then(|input| input_places(input, origin.view.shape, origin.edition).ok());
+                let bytes = places
+                    .as_ref()
+                    .and_then(|p| Some((p.get(first as usize)?.0, p.get(last as usize)?.1)));
                 match bytes {
                     Some((a, b)) => (input_at + a, input_at + b),
                     None => return Filed::Unmapped(Unmapped::Input { call }),
@@ -169,9 +196,17 @@ pub(crate) fn file_range<'n, S: NamesSource<'n>>(names: S, lib: Option<LibKey>, 
                 let shown = Box::from(origin.shown);
                 return match via {
                     None => Filed::Text { shown, at: origin.view.text, start, end, line, col },
-                    Some((name, attribute, why)) => {
-                        Filed::Call { shown, at: origin.view.text, start, end, line, col, macro_name: Box::from(name), attribute, why }
-                    }
+                    Some((name, attribute, why)) => Filed::Call {
+                        shown,
+                        at: origin.view.text,
+                        start,
+                        end,
+                        line,
+                        col,
+                        macro_name: Box::from(name),
+                        attribute,
+                        why,
+                    },
                 };
             }
         }

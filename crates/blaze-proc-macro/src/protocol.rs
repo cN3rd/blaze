@@ -5,7 +5,8 @@
 //! refuses a toolchain whose bridge sources differ from these.
 
 /// Each file of the bridge, by its name, with its text.
-#[cfg(test)] pub(crate) const SOURCES: &[(&str, &str)] = &[
+#[cfg(test)]
+pub(crate) const SOURCES: &[(&str, &str)] = &[
     ("arena.rs", include_str!("../../../toolchain/bridge/arena.rs")),
     ("buffer.rs", include_str!("../../../toolchain/bridge/buffer.rs")),
     ("client.rs", include_str!("../../../toolchain/bridge/client.rs")),
@@ -135,7 +136,8 @@ impl Method {
     #[cfg(test)]
     pub(crate) fn tag(self) -> u8 {
         use crate::TestValue as _;
-        let index = METHODS.iter().position(|entry| entry.0 == self).required("bridge method has a tag");
+        let index =
+            METHODS.iter().position(|entry| entry.0 == self).required("bridge method has a tag");
         u8::try_from(index).required("bridge tag fits one byte")
     }
 

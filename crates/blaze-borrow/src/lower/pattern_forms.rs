@@ -98,7 +98,7 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     pub(crate) fn first_binds(
         &self,
         root: PatId,
-        out: &mut Vec<(PatId, PatId, usize)>
+        out: &mut Vec<(PatId, PatId, usize)>,
     ) -> Result<(BTreeSet<PatId>, BTreeSet<PatId>), Refusal> {
         struct Subtree {
             pat: PatId,
@@ -115,7 +115,8 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
             return Ok((binds, no_peel));
         }
         let mut pending: Vec<Subtree> = Vec::new();
-        let mut firsts: alloc::collections::BTreeMap<Name, PatId> = alloc::collections::BTreeMap::new();
+        let mut firsts: alloc::collections::BTreeMap<Name, PatId> =
+            alloc::collections::BTreeMap::new();
         // Pending siblings below this depth are outside the outermost or-pattern.
         let mut outside = None;
         let mut steps = 0usize;
@@ -138,7 +139,8 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
             };
             if let Pat::Bind { name, ann, .. } = pat {
                 subtree.binds = true;
-                subtree.no_peel = ann.by_ref.is_none() && !ann.mutable
+                subtree.no_peel = ann.by_ref.is_none()
+                    && !ann.mutable
                     && self.binding_ty(q)?.ty == self.pattern_type(q)?;
                 if outside.is_some() {
                     if let Some(&first) = firsts.get(&name) {
@@ -177,7 +179,12 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
 
     /// The local binding `p` (of type `lt`) binds: its name's first binding's in the same
     /// or-pattern when an earlier alternative made it ([`Self::first_binds`]), else a new one.
-    pub(crate) fn binding_local(&mut self, p: PatId, lt: TyD, first: PatId) -> Result<Local, Refusal> {
+    pub(crate) fn binding_local(
+        &mut self,
+        p: PatId,
+        lt: TyD,
+        first: PatId,
+    ) -> Result<Local, Refusal> {
         let root = self.body.root;
         let previous = if first == p { None } else { self.get_pat_local(first) };
         if let Some(l) = previous {
@@ -328,13 +335,23 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                     (Proj::Subslice { from: r, to: n - 1 - r, from_end: true }, TyD::of(own))
                 }
                 // After the `..`: the last element is 1 from the end.
-                Some(r) if j > r => (Proj::ConstantIndex { offset: n - j, min_length: fixed, from_end: true }, TyD::of(elem)),
-                Some(_) | None => (Proj::ConstantIndex { offset: j, min_length: fixed, from_end: false }, TyD::of(elem)),
+                Some(r) if j > r => (
+                    Proj::ConstantIndex { offset: n - j, min_length: fixed, from_end: true },
+                    TyD::of(elem),
+                ),
+                Some(_) | None => (
+                    Proj::ConstantIndex { offset: j, min_length: fixed, from_end: false },
+                    TyD::of(elem),
+                ),
             };
             let proj = if self.plant == Plant::SliceElementsOverlap { Proj::Index } else { proj };
             // An element of an unsized `[T]` is its own fact (blaze-flow `PlaceRow::of_slice`),
             // never the `Drop` field mark.
-            let mark = if unsized_ { blaze_flow::flow::PlaceMark::SliceElement } else { blaze_flow::flow::PlaceMark::None };
+            let mark = if unsized_ {
+                blaze_flow::flow::PlaceMark::SliceElement
+            } else {
+                blaze_flow::flow::PlaceMark::None
+            };
             let q = self.project_mark(place, ty, proj, t, mark, root)?;
             stack.push(BindItem::Pat(sp, q, t, mode, None));
         }

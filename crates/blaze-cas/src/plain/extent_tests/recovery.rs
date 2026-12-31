@@ -3,9 +3,9 @@
 use core::time::Duration;
 use std::path::Path;
 
-use blaze_core::{FileName};
-use crate::storage::{Faults};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::store::StoreError;
 use std::alloc::Global;
@@ -59,7 +59,10 @@ fn inspect(sim: &Sim) -> HeadInspection {
         }
     }
     let head = sim.contents(&must_some(FileName::new("plain/head"), "valid head path"));
-    must_some(inspect_head(&head, &mut Logs(sim, Vec::new())), "at least the first generation survives")
+    must_some(
+        inspect_head(&head, &mut Logs(sim, Vec::new())),
+        "at least the first generation survives",
+    )
 }
 
 #[test]
@@ -72,7 +75,8 @@ fn publish_cuts(payload: &[u8], positional: bool) {
     let next = spec(ExtentFamily::PrivShard, payload);
     let mut canonical = vec![0; must_ok(segment_len(next), "size canonical segment")];
     canonical[PAGE..PAGE + payload.len()].copy_from_slice(payload);
-    let (next_key, desc) = must_ok(seal_segment_in_place(NS, next, &mut canonical), "seal canonical segment");
+    let (next_key, desc) =
+        must_ok(seal_segment_in_place(NS, next, &mut canonical), "seal canonical segment");
     let mut before_fill = false;
     let mut before_flip = false;
     let mut after_flip = false;
@@ -98,7 +102,9 @@ fn publish_cuts(payload: &[u8], positional: bool) {
                 assert_eq!(proof.key(), next_key);
                 true
             }
-            Err(ExtentError::Store(StoreError::Unfinished { what: "a run the test's power cut stopped" })) => false,
+            Err(ExtentError::Store(StoreError::Unfinished {
+                what: "a run the test's power cut stopped",
+            })) => false,
             Err(why) => panic!("unexpected failure at cut {at}: {why:?}"),
         };
         let mut sim = writer.into_driver();
@@ -147,7 +153,9 @@ fn private_pwrite_cuts_and_short_writes_leave_the_previous_head_intact() {
     for seed in [641, 642, 643] {
         let cuts = (0..=PRIVATE_SYNC).map(Fault::CutAfter);
         let framing = must_ok(u64::try_from(payload.len() + 1), "framing fits in u64");
-        for fault in cuts.chain([Fault::Full(1), Fault::Full(framing), Fault::Sync, Fault::BadDigest]) {
+        for fault in
+            cuts.chain([Fault::Full(1), Fault::Full(framing), Fault::Sync, Fault::BadDigest])
+        {
             let root = test_root();
             let mut writer = open(Sim::new(seed, Faults::default()), 1, 1, &root);
             let old = put(&mut writer, b"durable");
@@ -162,14 +170,22 @@ fn private_pwrite_cuts_and_short_writes_leave_the_previous_head_intact() {
             }
             let failed = writer.admit_extent(NS, record, &input);
             match fault {
-                Fault::CutAfter(_) => assert!(matches!(failed, Err(ExtentError::Store(StoreError::Unfinished { .. })))),
-                Fault::Full(_) | Fault::Sync => assert!(matches!(failed, Err(ExtentError::Store(StoreError::Io { .. })))),
+                Fault::CutAfter(_) => assert!(matches!(
+                    failed,
+                    Err(ExtentError::Store(StoreError::Unfinished { .. }))
+                )),
+                Fault::Full(_) | Fault::Sync => {
+                    assert!(matches!(failed, Err(ExtentError::Store(StoreError::Io { .. }))))
+                }
                 Fault::BadDigest => assert!(matches!(failed, Err(ExtentError::DigestMismatch))),
             }
             assert_eq!(writer.core().generation(), base);
             let mut disk = writer.into_driver();
             disk.crash();
-            assert_eq!(must_some(inspect(&disk).committed, "committed head after failed write").generation, base);
+            assert_eq!(
+                must_some(inspect(&disk).committed, "committed head after failed write").generation,
+                base
+            );
             let mut reader = open(disk, 2, 2, &root);
             check(&mut reader, old, b"durable");
             assert!(must_ok(reader.get_extent(key), "look up failed write").is_none());
@@ -226,15 +242,22 @@ fn a_stale_extent_writer_cannot_replace_a_concurrent_ordinary_value() {
     *stale.driver() = winner.into_driver();
 
     let result = stale.admit_extent(NS, spec, b"extent");
-    assert!(matches!(result, Err(ExtentError::Store(StoreError::Other {
-        what: "a concurrent commit used the extent key for another value",
-    }))));
+    assert!(matches!(
+        result,
+        Err(ExtentError::Store(StoreError::Other {
+            what: "a concurrent commit used the extent key for another value",
+        }))
+    ));
     let mut disk = stale.into_driver();
-    assert_eq!(must_some(inspect(&disk).committed, "committed head after failed write").generation, generation);
+    assert_eq!(
+        must_some(inspect(&disk).committed, "committed head after failed write").generation,
+        generation
+    );
     disk.crash();
     let mut reader = open(disk, 3, 2, &root);
     check(&mut reader, base, b"base");
-    let found = must_some(must_ok(reader.get(&key), "read competing value"), "the concurrent writer won");
+    let found =
+        must_some(must_ok(reader.get(&key), "read competing value"), "the concurrent writer won");
     assert_eq!(reader.got(found).bytes, b"ordinary");
 }
 
@@ -279,8 +302,15 @@ fn extent_retirement_requires_a_fresh_complete_scan_and_preserves_pinned_maps() 
     let mut gc = open(park(&mut reader), 3, 1, &root);
     gc.release_lease();
     must_ok(gc.compact_foreground(1), "retire unrooted segment");
-    assert!(must_some(inspect(gc.driver()).committed, "head after retirement").retired_segments().any(|s| s == id));
-    assert!(must_ok(gc.get_extent(key), "look up retired extent").is_none(), "the old directory resurrected a retired extent");
+    assert!(
+        must_some(inspect(gc.driver()).committed, "head after retirement")
+            .retired_segments()
+            .any(|s| s == id)
+    );
+    assert!(
+        must_ok(gc.get_extent(key), "look up retired extent").is_none(),
+        "the old directory resurrected a retired extent"
+    );
     gc.driver().advance(Duration::from_nanos(GRACE_NS + 1_000_000));
     for scan in [None, Some(Some(0)), Some(Some(since))] {
         if let Some(opened) = scan {
@@ -311,7 +341,10 @@ fn extent_retirement_requires_a_fresh_complete_scan_and_preserves_pinned_maps() 
     must_ok(gc.compact_foreground(1), "sweep with fresh clearance");
     assert!(!gc.driver().exists(&file), "fresh scan did not reclaim the file");
     assert!(must_ok(gc.get_extent(key), "look up retired extent").is_none());
-    assert_eq!(must_some(must_ok(snapshot.get_extent(key), "read snapshot"), "pinned extent").bytes, b"pinned");
+    assert_eq!(
+        must_some(must_ok(snapshot.get_extent(key), "read snapshot"), "pinned extent").bytes,
+        b"pinned"
+    );
 }
 
 #[test]
@@ -331,21 +364,33 @@ fn tier_merge_keeps_extents_separate_and_sweep_restores_the_original_singleton()
             keys.push(put(&mut writer, &vec![n; size]));
         }
         must_ok(writer.map_all_for_maintenance(), "map segments for maintenance");
-        let original = must_some(must_ok(writer.get_extent(keys[0]), "look up first extent"), "first extent").proof.segment();
+        let original =
+            must_some(must_ok(writer.get_extent(keys[0]), "look up first extent"), "first extent")
+                .proof
+                .segment();
         for _ in 0..2 {
             let slices = must_ok(writer.compact_foreground(1), "merge one stream");
             assert!(slices[0].merged && !slices[0].aborted);
         }
         assert_eq!(writer.core().named_rows().len(), 2);
         assert!(must_ok(writer.scrub(), "scrub merged segments").is_empty());
-        let merged = must_some(must_ok(writer.get_extent(keys[0]), "look up first extent"), "first extent").proof.segment();
+        let merged =
+            must_some(must_ok(writer.get_extent(keys[0]), "look up first extent"), "first extent")
+                .proof
+                .segment();
         assert_ne!(merged, original);
         for (n, (&key, size)) in (1u8..).zip(keys.iter().zip(sizes)) {
-            let lend = must_some(must_ok(writer.get_extent(key), "look up merged extent"), "merged extent");
+            let lend = must_some(
+                must_ok(writer.get_extent(key), "look up merged extent"),
+                "merged extent",
+            );
             assert_eq!(lend.proof.segment(), merged);
             assert_eq!(lend.file_offset % 16_384, 0);
             assert_eq!(lend.bytes, vec![n; size].as_slice());
-            let found = must_some(must_ok(writer.get(&Key(ContentId([n; 32]))), "look up ordinary record"), "ordinary record");
+            let found = must_some(
+                must_ok(writer.get(&Key(ContentId([n; 32]))), "look up ordinary record"),
+                "ordinary record",
+            );
             assert_eq!(writer.got(found).bytes, &[n]);
         }
         must_ok(writer.root("survivor", &keys[..1]), "root first extent");
@@ -358,7 +403,10 @@ fn tier_merge_keeps_extents_separate_and_sweep_restores_the_original_singleton()
         sim.crash();
         let mut reader = open(sim, 2, 2, &root);
         assert!(must_ok(reader.scrub(), "scrub recovered segments").is_empty());
-        let kept = must_some(must_ok(reader.get_extent(keys[0]), "look up surviving extent"), "rooted singleton");
+        let kept = must_some(
+            must_ok(reader.get_extent(keys[0]), "look up surviving extent"),
+            "rooted singleton",
+        );
         assert_eq!(kept.bytes, &[1]);
         assert_eq!(kept.proof.segment(), original);
         for &dead in &keys[1..] {
@@ -395,10 +443,14 @@ fn stale_writer_carries_a_swept_extent_apart_from_ordinary_records() {
     let mut fresh = open(disk, 4, 2, &root);
     check(&mut fresh, key, b"carry");
     let extent = must_some(must_ok(fresh.get(&key), "look up carried extent"), "carried extent");
-    let record = must_some(must_ok(fresh.get(&ordinary), "look up ordinary record"), "ordinary record");
+    let record =
+        must_some(must_ok(fresh.get(&ordinary), "look up ordinary record"), "ordinary record");
     let place = must_some(fresh.core().placed(extent), "carried extent placement");
     assert_eq!(place.at, 128);
-    assert_ne!(place.segment, must_some(fresh.core().placed(record), "ordinary record placement").segment);
+    assert_ne!(
+        place.segment,
+        must_some(fresh.core().placed(record), "ordinary record placement").segment
+    );
     assert_eq!(fresh.got(record).bytes, b"ordinary");
     assert!(must_ok(fresh.scrub(), "scrub carried records").is_empty());
 }

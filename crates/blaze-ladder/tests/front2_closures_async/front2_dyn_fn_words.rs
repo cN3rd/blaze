@@ -13,8 +13,6 @@
 //! method of the value's type, found in the vtable; "Function item types": a fn item
 //! implements `Fn`, `FnMut`, `FnOnce`. The programs are `#![no_core]` (no toolchain).
 
-
-
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::program_texts::ProgramTexts;
@@ -22,7 +20,12 @@ use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, build_survey};
 
 /// No arithmetic below: overflow checks off, no `panic_const_*` item asked.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The lang items (core's marker.rs, ops/unsize.rs, ops/function.rs), as the pinned library's.
 const HEAD: &str = "#![feature(no_core, lang_items, unboxed_closures, rustc_attrs)]
@@ -127,20 +130,29 @@ fn survey(tail: &str) -> (Vec<String>, usize, usize) {
     let text = [HEAD, tail].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let tc = Toolchain::none();
-    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let texts = ProgramTexts::new(&files, "src/main.rs", NEW, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut left_out = Vec::new();
-    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out).unwrap_or_else(|e| panic!("no survey: {e}"));
+    let mut program = Front2Program::survey(&names, &frame, &files, &mut left_out)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
     let left: Vec<String> = left_out.iter().map(|(f, class)| format!("{f}: {class}")).collect();
     assert!(left.is_empty(), "front2 tables every fn of the program; left out: {left:?}");
     let mut refused = Vec::new();
-    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off).unwrap_or_else(|e| panic!("the survey stopped: {e}"));
+    let counts = build_survey(&mut program, &mut refused, blaze_build::OverflowChecks::Off)
+        .unwrap_or_else(|e| panic!("the survey stopped: {e}"));
     let rows: Vec<String> = refused.iter().map(|(f, class)| format!("{f}: {class}")).collect();
-    println!("SURVEY: {} of {} instances ({} refused: {})", counts.built, counts.tried, rows.len(), rows.join("; "));
+    println!(
+        "SURVEY: {} of {} instances ({} refused: {})",
+        counts.built,
+        counts.tried,
+        rows.len(),
+        rows.join("; ")
+    );
     (rows, counts.built, counts.tried)
 }
 

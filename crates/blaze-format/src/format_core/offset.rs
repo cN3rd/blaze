@@ -24,7 +24,9 @@ mod sealed {
 
 /// The integer a reference's offset is held in, and the one its slice's length is: `i32` and
 /// `u32`, `i16` and `u16`, or `i8` and `u8`. Implemented only here.
-pub trait Offset: Record + Copy + Eq + fmt::Debug + sealed::Sealed + Into<i64> + TryFrom<i64> {
+pub trait Offset:
+    Record + Copy + Eq + fmt::Debug + sealed::Sealed + Into<i64> + TryFrom<i64>
+{
     /// The length of a [`Slice`] with this offset.
     type Len: Record + Copy + Eq + fmt::Debug + Into<u64> + TryFrom<u64>;
     /// What the schema hash of a reference of this width adds, and what [`Unfit`] names.

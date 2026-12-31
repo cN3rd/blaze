@@ -17,7 +17,6 @@
 //! and [`crate::SimLimits`] so every durable-store DST proves it actually reached and survived
 //! every fault class under hostile tiny caps.
 
-
 use crate::tape::Tape;
 
 /// Sector size in bytes used for sector-aligned torn tail writes.
@@ -241,18 +240,15 @@ impl StorageFaultSwarm {
             }
             StorageFaultKind::ReorderedSync => {
                 let defer_max = state.pending_syncs - 1;
-                let defer_slot = if defer_max > 1 {
-                    tape.index(defer_max, "defer sync slot")
-                } else {
-                    0
-                };
+                let defer_slot =
+                    if defer_max > 1 { tape.index(defer_max, "defer sync slot") } else { 0 };
                 let span = state.pending_syncs - defer_slot - 1;
-                let promote_offset = if span > 1 {
-                    tape.index(span, "promote sync slot")
-                } else {
-                    0
-                };
-                StorageFault::ReorderedSync { promote_slot: defer_slot + 1 + promote_offset, defer_slot }
+                let promote_offset =
+                    if span > 1 { tape.index(span, "promote sync slot") } else { 0 };
+                StorageFault::ReorderedSync {
+                    promote_slot: defer_slot + 1 + promote_offset,
+                    defer_slot,
+                }
             }
             StorageFaultKind::CrashMidGc => {
                 let phase = if state.gc_phases > 1 {

@@ -6,22 +6,22 @@
 //! the pattern tree, so depth costs frames in a column sized from the body, not native stack.
 //! Every column and queue is plain data, so a run can stop anywhere at `Need`.
 
-
-use foldhash::fast::FixedState;
-use hashbrown::HashMap;
-use hashbrown::HashSet;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
 use alloc::vec::Vec;
 use blaze_zir::FnMode;
 use core::mem::DropGuard;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet;
+use hashbrown::HashSet as Set;
 
 use crate::body::BodyView;
 use crate::columns::{AdjustKind, CaptureKind, UnionPat};
 use crate::diag::{About, At, Because, DiagCode, PendingDiag, PendingGoal};
 use crate::error::{CheckError, Limit, Malformed, Stop};
 use crate::ids::{
-    ExprId, FloatTy, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, RecordSchema, StmtId, UintTy,
+    ExprId, FloatTy, IntTy, ItemKey, LangItem, List, Mutbl, Name, PatId, RecordSchema, StmtId,
+    UintTy,
 };
 use crate::portable::{PNode, PTy, PTys};
 use crate::rules::async_fn::Witness;
@@ -118,7 +118,9 @@ impl Expectation {
     pub(crate) fn only_has_type(self) -> Option<Ty> {
         match self {
             Expectation::HasType(t) => Some(t),
-            Expectation::None | Expectation::Castable(_) | Expectation::RvalueLikeUnsized(_) => None,
+            Expectation::None | Expectation::Castable(_) | Expectation::RvalueLikeUnsized(_) => {
+                None
+            }
         }
     }
 
@@ -126,9 +128,9 @@ impl Expectation {
     pub(crate) fn to_option(self) -> Option<Ty> {
         match self {
             Expectation::None => None,
-            Expectation::HasType(t) | Expectation::Castable(t) | Expectation::RvalueLikeUnsized(t) => {
-                Some(t)
-            }
+            Expectation::HasType(t)
+            | Expectation::Castable(t)
+            | Expectation::RvalueLikeUnsized(t) => Some(t),
         }
     }
 }
@@ -232,7 +234,6 @@ pub(crate) enum FieldNameSet<'s, T> {
 }
 
 impl<'s, T: HasFieldName> FieldNameSet<'s, T> {
-
     /// Keep the first repeated name in source order. Membership alone would erase
     /// a second occurrence, including a second mutable binding to the same field.
     pub(crate) fn with_duplicate(items: &'s [T]) -> (Self, Option<Name>) {
@@ -368,7 +369,9 @@ impl AdjustLog {
     }
 
     #[inline]
-    pub(crate) fn column<const I: usize>(&self) -> &[<crate::columns::AdjustmentRows as crate::columns::ColumnAt<I>>::Element]
+    pub(crate) fn column<const I: usize>(
+        &self,
+    ) -> &[<crate::columns::AdjustmentRows as crate::columns::ColumnAt<I>>::Element]
     where
         crate::columns::AdjustmentRows: crate::columns::ColumnAt<I>,
     {
@@ -428,7 +431,6 @@ pub(crate) struct CastCheck {
 /// A closure whose captures are analysed after selection (`closure_analyze`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PendingClosure {
-
     pub expr: ExprId,
     /// Where its signature's expectation came from (D148; rules/closure.rs `sig_from`).
     pub sig_from: crate::columns::SigFrom,
@@ -955,22 +957,28 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         let err = common.err;
         let expr_buckets = crate::expr_buckets::ExprBuckets::build(&body)?;
         let n_exprs = body.exprs.len();
-        let mut expr_ty = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
+        let mut expr_ty = Vec::try_with_capacity(n_exprs)
+            .map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         expr_ty.resize(n_exprs, err);
-        let mut reached = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
+        let mut reached = Vec::try_with_capacity(n_exprs)
+            .map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         reached.resize(n_exprs, false);
-        let mut closure_first_row = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
+        let mut closure_first_row = Vec::try_with_capacity(n_exprs)
+            .map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         closure_first_row.resize(n_exprs, usize::MAX);
-        let mut closure_kind_by_expr = Vec::try_with_capacity(n_exprs).map_err(crate::AllocationCause::from)
+        let mut closure_kind_by_expr = Vec::try_with_capacity(n_exprs)
+            .map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         closure_kind_by_expr.resize(n_exprs, 0u8);
-        let mut pat_ty = Vec::try_with_capacity(body.pats.len()).map_err(crate::AllocationCause::from)
+        let mut pat_ty = Vec::try_with_capacity(body.pats.len())
+            .map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         pat_ty.resize(body.pats.len(), err);
-        let mut local_ty = Vec::try_with_capacity(body.pats.len()).map_err(crate::AllocationCause::from)
+        let mut local_ty = Vec::try_with_capacity(body.pats.len())
+            .map_err(crate::AllocationCause::from)
             .map_err(crate::error::table_alloc)?;
         local_ty.resize(body.pats.len(), err);
         let mut record_schemas = Vec::new();
@@ -1169,7 +1177,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     /// Appends a settled closure kind row and populates the `O(1)` `closure_kind_by_expr` index.
     #[inline]
-    pub(crate) fn record_closure_kind(&mut self, owner: ExprId, kind: crate::ty::ClosureKind, upvars: Option<Ty>) {
+    pub(crate) fn record_closure_kind(
+        &mut self,
+        owner: ExprId,
+        kind: crate::ty::ClosureKind,
+        upvars: Option<Ty>,
+    ) {
         if let Some(slot) = self.closure_kind_by_expr.get_mut(owner.ix()) {
             if *slot == 0 {
                 *slot = encode_closure_kind(kind);
@@ -1216,7 +1229,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 Node::Expr(e) => self.step_expr(f, e)?,
                 Node::Pat(p) => {
                     if f.mode != FnMode::Exec {
-                        let slot = self.ghost_bindings.get_mut(p.ix())
+                        let slot = self
+                            .ghost_bindings
+                            .get_mut(p.ix())
                             .ok_or(CheckError::Malformed(Malformed::Pat(p)))?;
                         *slot = true;
                     }
@@ -1329,11 +1344,14 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         if self.logical_vars.is_empty() {
             return Ok(());
         }
-        let vars = core::mem::replace(&mut self.logical_vars, HashMap::with_hasher(foldhash::fast::FixedState::default()));
+        let vars = core::mem::replace(
+            &mut self.logical_vars,
+            HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        );
         // Equality can bind another runtime variable or emit a diagnostic.
         // Visit in type-ID order, independent of the hash table's bucket layout.
         let mut ordered = alloc::vec::Vec::new();
-        { 
+        {
             ordered.extend(vars.iter().map(|(&runtime, &(logical, at))| (runtime, logical, at)));
         }
         ordered.sort_unstable_by_key(|&(runtime, _, _)| runtime.0);
@@ -1361,7 +1379,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     /// Pushes the check of `e`.
-    pub(crate) fn push_expr(&mut self, e: ExprId, expect: Expectation, then: Then) -> Result<(), Stop> {
+    pub(crate) fn push_expr(
+        &mut self,
+        e: ExprId,
+        expect: Expectation,
+        then: Then,
+    ) -> Result<(), Stop> {
         let f = self.frame(Node::Expr(e), expect, then);
         self.push(f)
     }
@@ -1408,16 +1431,24 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         }
         let expr = self.body.expr(e)?;
         if f.state == 0 && !self.expr_closures.is_empty() {
-            *self.expr_closures.get_mut(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))? =
+            *self
+                .expr_closures
+                .get_mut(e.ix())
+                .ok_or(CheckError::Malformed(Malformed::Expr(e)))? =
                 self.closure_stack.last().copied();
         }
         if f.state == 0 && !self.expr_modes.is_empty() {
             if self.body.verification_block(e) {
                 let proof = self.body.proof_blocks.binary_search(&e).is_ok();
                 if proof && f.mode == FnMode::Spec {
-                    self.diag(DiagCode::ModeControl, At::Expr(e), About::Rule {
-                        rule: "mode.proof", says: "a specification cannot enter a proof block",
-                    });
+                    self.diag(
+                        DiagCode::ModeControl,
+                        At::Expr(e),
+                        About::Rule {
+                            rule: "mode.proof",
+                            says: "a specification cannot enter a proof block",
+                        },
+                    );
                 }
                 f.erased_block = f.mode == FnMode::Exec;
                 if f.erased_block {
@@ -1431,12 +1462,14 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     self.mode = inner;
                 }
             }
-            *self.expr_modes.get_mut(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))? = f.mode;
+            *self.expr_modes.get_mut(e.ix()).ok_or(CheckError::Malformed(Malformed::Expr(e)))? =
+                f.mode;
         }
         if self.mode != FnMode::Exec {
             use crate::body::Expr;
             let exit = matches!(expr, Expr::Return { .. } | Expr::Become { .. })
-                && self.return_boundary != 0 && self.ret_sites.len() <= self.return_boundary;
+                && self.return_boundary != 0
+                && self.ret_sites.len() <= self.return_boundary;
             let jump = matches!(expr, Expr::Break { target, .. } | Expr::Continue { target }
                 if self.expr_mode(target) != self.mode);
             if exit || jump || matches!(expr, Expr::Do(_) | Expr::Await(_)) {
@@ -1463,14 +1496,27 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     /// Check the operand without feeding its type into the enclosing return or break site.
-    fn forbidden_control(&mut self, f: Frame, e: ExprId, expr: crate::body::Expr) -> Result<(), Stop> {
+    fn forbidden_control(
+        &mut self,
+        f: Frame,
+        e: ExprId,
+        expr: crate::body::Expr,
+    ) -> Result<(), Stop> {
         use crate::body::Expr;
         if f.state == 0 {
-            self.diag(DiagCode::ModeControl, At::Expr(e), About::Rule {
-                rule: "mode.control", says: "verification code cannot suspend or escape its checking mode",
-            });
-            if let Expr::Return { value: Some(v) } | Expr::Break { value: Some(v), .. }
-                | Expr::Become { value: v } | Expr::Do(v) | Expr::Await(v) = expr
+            self.diag(
+                DiagCode::ModeControl,
+                At::Expr(e),
+                About::Rule {
+                    rule: "mode.control",
+                    says: "verification code cannot suspend or escape its checking mode",
+                },
+            );
+            if let Expr::Return { value: Some(v) }
+            | Expr::Break { value: Some(v), .. }
+            | Expr::Become { value: v }
+            | Expr::Do(v)
+            | Expr::Await(v) = expr
             {
                 self.resume(f, 1)?;
                 return self.push_expr(v, Expectation::None, Then::Nothing);
@@ -1547,14 +1593,16 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     pub(crate) fn checked_coerce_site(&self, site: u32) -> Result<CoerceMany, CheckError> {
         self.coerce_many.get(site as usize).copied().ok_or(CheckError::Malformed(Malformed::List {
-            column: "coerce_many", start: site, len: 1,
+            column: "coerce_many",
+            start: site,
+            len: 1,
         }))
     }
 
     pub(crate) fn checked_coerce_source(&self, index: u32) -> Result<(ExprId, u32), CheckError> {
-        self.coerce_sources.get(index as usize).copied().ok_or(CheckError::Malformed(Malformed::List {
-            column: "coerce_sources", start: index, len: 1,
-        }))
+        self.coerce_sources.get(index as usize).copied().ok_or(CheckError::Malformed(
+            Malformed::List { column: "coerce_sources", start: index, len: 1 },
+        ))
     }
 
     pub(crate) fn new_coerce_many(&mut self, expected: Ty) -> Result<u32, Stop> {
@@ -1602,17 +1650,24 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         crate::table_index(self.coerce_sources.len())
     }
 
-    pub(crate) fn coerce_many_push(&mut self, site: u32, source: Source, ty: Ty) -> Result<(), Stop> {
+    pub(crate) fn coerce_many_push(
+        &mut self,
+        site: u32,
+        source: Source,
+        ty: Ty,
+    ) -> Result<(), Stop> {
         let (e, at) = match source {
             Source::Expr(e) => (Some(e), At::Expr(e)),
             Source::Unit(of) => (None, At::Expr(of)),
         };
         let cm = self.checked_coerce_site(site)?;
-        let bad_site = CheckError::Malformed(Malformed::List { column: "coerce_many", start: site, len: 1 });
+        let bad_site =
+            CheckError::Malformed(Malformed::List { column: "coerce_many", start: site, len: 1 });
         let ty = self.try_structurally_resolve(ty)?;
         let merged = self.ty.shallow_resolve(cm.final_ty.unwrap_or(cm.expected));
         if self.is_err(ty) || self.is_err(merged) {
-            self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.final_ty = Some(self.common.err);
+            self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.final_ty =
+                Some(self.common.err);
             return Ok(());
         }
         // A diverging source (`!`) does not constrain the site's type yet; its `NeverToAny`
@@ -1662,15 +1717,20 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 };
                 let entry = self.coerce_many.get_mut(site as usize).ok_or(bad_site)?;
                 entry.final_ty = Some(t);
-                entry.pushed = entry.pushed.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
+                entry.pushed =
+                    entry.pushed.checked_add(1).ok_or(CheckError::Limit(Limit::Table))?;
                 if let Some((e, idx)) = source {
                     self.coerce_sources.push((e, u32::MAX));
                     if entry.first_source == u32::MAX {
                         entry.first_source = idx;
                     } else {
-                        let previous = self.coerce_sources.get_mut(entry.last_source as usize)
+                        let previous = self
+                            .coerce_sources
+                            .get_mut(entry.last_source as usize)
                             .ok_or(CheckError::Malformed(Malformed::List {
-                                column: "coerce_sources", start: entry.last_source, len: 1,
+                                column: "coerce_sources",
+                                start: entry.last_source,
+                                len: 1,
                             }))?;
                         previous.1 = idx;
                     }
@@ -1678,9 +1738,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 }
             }
             None => {
-                let code = if cm.pushed == 0 { DiagCode::Mismatch } else { DiagCode::IncompatibleArms };
+                let code =
+                    if cm.pushed == 0 { DiagCode::Mismatch } else { DiagCode::IncompatibleArms };
                 self.diag(code, at, About::types(merged, ty));
-                self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.final_ty = Some(self.common.err);
+                self.coerce_many.get_mut(site as usize).ok_or(bad_site)?.final_ty =
+                    Some(self.common.err);
             }
         }
         Ok(())
@@ -1691,7 +1753,13 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// coerced to the merged type; else every earlier source coerced to the new source's type
     /// when none carries an adjustment (rules/coerce_lub.rs `lub_earlier_to_new`); else the two
     /// unified as their least upper bound (equal, regions being erased).
-    fn coercion_lub(&mut self, site: u32, e: ExprId, merged: Ty, ty: Ty) -> Result<Option<Ty>, Stop> {
+    fn coercion_lub(
+        &mut self,
+        site: u32,
+        e: ExprId,
+        merged: Ty,
+        ty: Ty,
+    ) -> Result<Option<Ty>, Stop> {
         #[cfg(test)]
         let fn_lub_on = self.plant != Plant::FnLubOff;
         #[cfg(not(test))]
@@ -1749,15 +1817,13 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 let expected = self.ty.shallow_resolve(cm.expected);
                 if self.is_err(expected) {
                     expected
-                } else if self.is_ty_var(expected) && self.active_inferred_err_var() != Some(expected) {
+                } else if self.is_ty_var(expected)
+                    && self.active_inferred_err_var() != Some(expected)
+                {
                     // Queue a defining opaque hidden-type var itself for diverging fallback so
                     // `fn f() -> impl Sized { panic!() }` resolves its hidden type to `!`; for
                     // an unconstrained outer var, use a fresh diverging var instead of binding it.
-                    let v = if self.is_defining_var(expected) {
-                        expected
-                    } else {
-                        self.fresh()?
-                    };
+                    let v = if self.is_defining_var(expected) { expected } else { self.fresh()? };
                     self.diverging.push(v);
                     v
                 } else {
@@ -1841,8 +1907,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         mut lower: impl FnMut(&mut Self, T) -> Result<Ty, Stop>,
     ) -> Result<TyList, Stop> {
         let mut types = alloc::vec::Vec::new();
-        { 
-            types.try_reserve_exact(items.len()).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
+        {
+            types
+                .try_reserve_exact(items.len())
+                .map_err(crate::AllocationCause::from)
+                .map_err(crate::error::table_alloc)?;
             for item in items {
                 types.push(lower(self, item)?);
             }
@@ -1860,7 +1929,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// Fresh arguments for parameters `from..from + n` of `item`'s generics (the Reference,
     /// "Generic parameters"): a const parameter's is a const variable, a type parameter's a
     /// type variable.
-    pub(crate) fn fresh_generic_args(&mut self, item: ItemKey, from: u32, n: u32) -> Result<TyList, Stop> {
+    pub(crate) fn fresh_generic_args(
+        &mut self,
+        item: ItemKey,
+        from: u32,
+        n: u32,
+    ) -> Result<TyList, Stop> {
         if n == 0 {
             return self.mk_list(&[]);
         }
@@ -1879,8 +1953,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     pub(crate) fn list(&self, l: TyList) -> Result<alloc::vec::Vec<Ty>, Stop> {
         let n = self.ty.list_len(l);
         let mut v = alloc::vec::Vec::new();
-        { 
-            v.try_reserve_exact(crate::u32_to_usize(n)).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
+        {
+            v.try_reserve_exact(crate::u32_to_usize(n))
+                .map_err(crate::AllocationCause::from)
+                .map_err(crate::error::table_alloc)?;
             for i in 0..n {
                 v.push(self.ty.list_get(l, i));
             }
@@ -1946,7 +2022,8 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         let mut code = code;
         let about = about;
         if let (DiagCode::Mismatch, About::Types { expected, found, .. }) = (code, about) {
-            if expected.is_some_and(|e| self.pattern_over(e, found) || self.pattern_over(found, e)) {
+            if expected.is_some_and(|e| self.pattern_over(e, found) || self.pattern_over(found, e))
+            {
                 code = DiagCode::PatternNotBase;
             }
         }
@@ -1959,7 +2036,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     fn pattern_over(&mut self, p: Ty, other: Ty) -> bool {
         let TyView::Pat(base, _) = self.view(p) else { return false };
         let (base, other) = (self.ty.shallow_resolve(base), self.ty.shallow_resolve(other));
-        base == other || matches!(self.ty.view(other), TyView::Infer(Var { kind: VarKind::Int | VarKind::Float, .. }))
+        base == other
+            || matches!(
+                self.ty.view(other),
+                TyView::Infer(Var { kind: VarKind::Int | VarKind::Float, .. })
+            )
     }
 
     // Selection.
@@ -2009,9 +2090,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     fn bind_witnesses(&mut self, exact: bool) -> Result<(), Stop> {
         for i in 0..self.pending_witnesses.len() {
-            let &(index, solver) = self.pending_witnesses.get(i).ok_or(CheckError::Limit(Limit::Table))?;
+            let &(index, solver) =
+                self.pending_witnesses.get(i).ok_or(CheckError::Limit(Limit::Table))?;
             let f = *self.futures.get(index).ok_or(CheckError::Malformed(Malformed::List {
-                column: "futures", start: u32::try_from(index).unwrap_or(u32::MAX), len: 1,
+                column: "futures",
+                start: u32::try_from(index).unwrap_or(u32::MAX),
+                len: 1,
             }))?;
             if (f.witness == crate::CoroutineWitness::Complete) == exact {
                 self.demand_eq(At::Expr(f.expr), solver, f.interior)?;
@@ -2042,13 +2126,25 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         if len.saturating_sub(first) <= 1 {
             return Ok(());
         }
-        let mut trait_head = hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut trait_head =
+            hashbrown::HashMap::with_hasher(foldhash::fast::FixedState::with_seed(0));
         let mut trait_entries = alloc::vec::Vec::new();
         for o in self.diags.iter().skip(first) {
-            if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) = (o.code, o.unmet) {
+            if let (DiagCode::Unsatisfied, Some((PendingGoal::Trait { trait_, args }, _))) =
+                (o.code, o.unmet)
+            {
                 let idx = trait_entries.len();
                 {
-                    let prev = { let table = &mut trait_head; let key = (o.at, trait_); let value = idx; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) }.map_err(crate::error::table_alloc)?.unwrap_or(usize::MAX);
+                    let prev = {
+                        let table = &mut trait_head;
+                        let key = (o.at, trait_);
+                        let value = idx;
+                        let reserved =
+                            if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) };
+                        reserved.map(|()| table.insert(key, value))
+                    }
+                    .map_err(crate::error::table_alloc)?
+                    .unwrap_or(usize::MAX);
                     trait_entries.push((args, prev));
                 }
             }
@@ -2060,11 +2156,16 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         for read in first..len {
             let d = *self.diags.get(read).ok_or(CheckError::Limit(Limit::Table))?;
             let mut implied = false;
-            if let (DiagCode::Unsatisfied, Some((PendingGoal::Projection { trait_, args, .. }, _))) = (d.code, d.unmet) {
+            if let (
+                DiagCode::Unsatisfied,
+                Some((PendingGoal::Projection { trait_, args, .. }, _)),
+            ) = (d.code, d.unmet)
+            {
                 if let Some(&head) = trait_head.get(&(d.at, trait_)) {
                     let mut cur = head;
                     while cur != usize::MAX {
-                        let &(a2, next) = trait_entries.get(cur).ok_or(CheckError::Limit(Limit::Table))?;
+                        let &(a2, next) =
+                            trait_entries.get(cur).ok_or(CheckError::Limit(Limit::Table))?;
                         if self.same_args(args, a2)? {
                             implied = true;
                             break;
@@ -2113,11 +2214,19 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             // Flow lowering can replace this body's provisional witness. Keep both sides
             // of the coercion so its pointer impls and object predicates are checked again.
             let ambiguous = err.kind == crate::ty::FulfillErrorKind::Ambiguous;
-            let unsizing = if !ambiguous || ambiguity { self.unsize_interior_gap(err.obligation.goal)? } else { Witness::Fixed };
+            let unsizing = if !ambiguous || ambiguity {
+                self.unsize_interior_gap(err.obligation.goal)?
+            } else {
+                Witness::Fixed
+            };
             // The solver's own cause first: the opaque its evaluation stalled on, at any depth
             // (through a local async block's interior, a closure's capture, an impl's
             // where-clause), so the check loop reveals it and asks again (W3).
-            if ambiguity && ambiguous && self.errors == 0 && !matches!(unsizing, Witness::ForeignSuperset(..)) {
+            if ambiguity
+                && ambiguous
+                && self.errors == 0
+                && !matches!(unsizing, Witness::ForeignSuperset(..))
+            {
                 if let Some(gap) = self.hidden_stall(err.obligation.goal)? {
                     return Err(self.remaining_opaque_witness(gap, err.obligation, at)?.into());
                 }
@@ -2127,7 +2236,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     return Err(self.remaining_opaque_witness(gap, err.obligation, at)?.into());
                 }
             }
-            if matches!(unsizing, Witness::LocalFlow | Witness::ForeignSuperset(..)) || (!ambiguous && unsizing == Witness::External) {
+            if matches!(unsizing, Witness::LocalFlow | Witness::ForeignSuperset(..))
+                || (!ambiguous && unsizing == Witness::External)
+            {
                 if unsizing == Witness::LocalFlow && self.defer_local_unsizing(err, at) {
                     continue;
                 }
@@ -2136,7 +2247,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             // An auto trait of an async block's future that failed on the superset interior
             // and is not known to fail on the exact one: a typed gap, never E0277
             // (rules/async_fn.rs, 2).
-            let mut witness = if err.kind == crate::ty::FulfillErrorKind::Unsatisfied || (ambiguity && ambiguous) {
+            let mut witness = if err.kind == crate::ty::FulfillErrorKind::Unsatisfied
+                || (ambiguity && ambiguous)
+            {
                 self.coroutine_interior_gap(err.obligation.goal)?
             } else {
                 Witness::Fixed
@@ -2148,14 +2261,19 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             // stalled row re-asking it on the exact interior, never E0277 on a superset.
             let mut nested: Option<(ItemKey, TyList)> = None;
             if witness == Witness::Fixed
-                && (err.kind == crate::ty::FulfillErrorKind::Unsatisfied || (ambiguity && ambiguous))
+                && (err.kind == crate::ty::FulfillErrorKind::Unsatisfied
+                    || (ambiguity && ambiguous))
                 && err.because.is_none()
             {
                 let candidate = match err.obligation.goal {
                     crate::ty::Goal::Trait { trait_, args } => Some((trait_, args, None)),
                     crate::ty::Goal::Projection { trait_, args, name, term } => {
                         let resolved = self.ty.shallow_resolve(term);
-                        (!matches!(self.ty.view(resolved), TyView::Infer(_))).then_some((trait_, args, Some((name, term))))
+                        (!matches!(self.ty.view(resolved), TyView::Infer(_))).then_some((
+                            trait_,
+                            args,
+                            Some((name, term)),
+                        ))
                     }
                     Goal::WellFormed(_) | Goal::ForFields { .. } | Goal::ConstHolds { .. } => None,
                 };
@@ -2183,23 +2301,39 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             // Another fn's superset record (`Witness::ForeignSuperset`) leaves an ambiguous goal
             // open as it leaves an unmet one: a type its producer's body names but never stores
             // may be the one the solver could not decide.
-            if matches!(witness, Witness::External | Witness::LocalFlow | Witness::ForeignSuperset(..))
-                && (unmet || matches!(witness, Witness::LocalFlow | Witness::ForeignSuperset(..)))
+            if matches!(
+                witness,
+                Witness::External | Witness::LocalFlow | Witness::ForeignSuperset(..)
+            ) && (unmet || matches!(witness, Witness::LocalFlow | Witness::ForeignSuperset(..)))
             {
                 // Under `check_deferring`: a stalled row holding the finding the goal becomes if
                 // it fails on the exact interior (src/stalled.rs), made as the unmet-goal finding
                 // below is made; otherwise the gap.
                 match (self.interior, witness, err.obligation.goal) {
-                    (crate::stalled::Interior::Defer, Witness::LocalFlow, crate::ty::Goal::Trait { trait_, args }) => {
+                    (
+                        crate::stalled::Interior::Defer,
+                        Witness::LocalFlow,
+                        crate::ty::Goal::Trait { trait_, args },
+                    ) => {
                         let ty = self.ty.list_get(args, 0);
                         let leaf = match nested {
                             Some((lt, la)) => Some(PendingGoal::Trait { trait_: lt, args: la }),
-                            None if unmet => self.leaf_above_interior(trait_, args)?.map(|(trait_, args)| PendingGoal::Trait { trait_, args }),
+                            None if unmet => self
+                                .leaf_above_interior(trait_, args)?
+                                .map(|(trait_, args)| PendingGoal::Trait { trait_, args }),
                             None => None,
                         };
                         let diag = match err.because {
-                            Some(b) => PendingDiag::because(DiagCode::Unsatisfied, at, b, Some(ty), None),
-                            None => PendingDiag::unmet(DiagCode::Unsatisfied, at, Some(ty), PendingGoal::Trait { trait_, args }, leaf),
+                            Some(b) => {
+                                PendingDiag::because(DiagCode::Unsatisfied, at, b, Some(ty), None)
+                            }
+                            None => PendingDiag::unmet(
+                                DiagCode::Unsatisfied,
+                                at,
+                                Some(ty),
+                                PendingGoal::Trait { trait_, args },
+                                leaf,
+                            ),
                         };
                         // A stalled row re-asks an auto trait of a future (src/stalled.rs): the
                         // nested leaf's when the goal itself is none; its finding stays the goal's.
@@ -2207,12 +2341,18 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                             Some((lt, la)) => (lt, self.ty.list_get(la, 0)),
                             None => (trait_, ty),
                         };
-                        self.stalled.push(crate::stalled::PendingStalled { trait_: row_trait, ty: row_ty, diag });
+                        self.stalled.push(crate::stalled::PendingStalled {
+                            trait_: row_trait,
+                            ty: row_ty,
+                            diag,
+                        });
                         continue;
                     }
-                    (crate::stalled::Interior::Defer, Witness::LocalFlow, crate::ty::Goal::Projection { trait_, args, name, term })
-                        if let Some((lt, la)) = nested =>
-                    {
+                    (
+                        crate::stalled::Interior::Defer,
+                        Witness::LocalFlow,
+                        crate::ty::Goal::Projection { trait_, args, name, term },
+                    ) if let Some((lt, la)) = nested => {
                         let ty = self.ty.list_get(args, 0);
                         let leaf = Some(PendingGoal::Trait { trait_: lt, args: la });
                         let diag = PendingDiag::unmet(
@@ -2229,8 +2369,15 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         });
                         continue;
                     }
-                    (_, _, Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
-                        | Goal::ForFields { .. } | Goal::ConstHolds { .. }) => return Err(self.witness_gap_of(witness, at).into()),
+                    (
+                        _,
+                        _,
+                        Goal::Trait { .. }
+                        | Goal::Projection { .. }
+                        | Goal::WellFormed(_)
+                        | Goal::ForFields { .. }
+                        | Goal::ConstHolds { .. },
+                    ) => return Err(self.witness_gap_of(witness, at).into()),
                 }
             }
             if witness == Witness::Fixed && err.because.is_none() {
@@ -2240,26 +2387,40 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                             Some((PendingGoal::Trait { trait_, args }, err.obligation.goal))
                         }
                         crate::ty::Goal::Projection { trait_, args, name, term }
-                            if self.ty.list_len(args) > 0 && !matches!(self.view(term), TyView::Infer(_)) =>
+                            if self.ty.list_len(args) > 0
+                                && !matches!(self.view(term), TyView::Infer(_)) =>
                         {
-                            Some((PendingGoal::Projection { trait_, args, name, term }, err.obligation.goal))
+                            Some((
+                                PendingGoal::Projection { trait_, args, name, term },
+                                err.obligation.goal,
+                            ))
                         }
-                        Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
-                        | Goal::ForFields { .. } | Goal::ConstHolds { .. } => None,
+                        Goal::Trait { .. }
+                        | Goal::Projection { .. }
+                        | Goal::WellFormed(_)
+                        | Goal::ForFields { .. }
+                        | Goal::ConstHolds { .. } => None,
                     }
                 } else if err.kind == crate::ty::FulfillErrorKind::Mismatch {
                     match err.obligation.goal {
-                        Goal::Projection { trait_, args, name, term } if self.ty.list_len(args) > 0
-                            && !matches!(self.view(term), TyView::Infer(_))
-                            && self.projection_found(trait_, args, name)?.is_none() =>
+                        Goal::Projection { trait_, args, name, term }
+                            if self.ty.list_len(args) > 0
+                                && !matches!(self.view(term), TyView::Infer(_))
+                                && self.projection_found(trait_, args, name)?.is_none() =>
                         {
                             // A projection whose term disagreed before its trait/where-clauses could
                             // decide a local async block's interior: defer to replay so exact interiors
                             // decide between E0271 (`ProjectionMismatch`) and E0277 (`Unsatisfied`).
-                            Some((PendingGoal::Projection { trait_, args, name, term }, crate::ty::Goal::Trait { trait_, args }))
+                            Some((
+                                PendingGoal::Projection { trait_, args, name, term },
+                                crate::ty::Goal::Trait { trait_, args },
+                            ))
                         }
-                        Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
-                        | Goal::ForFields { .. } | Goal::ConstHolds { .. } => None,
+                        Goal::Trait { .. }
+                        | Goal::Projection { .. }
+                        | Goal::WellFormed(_)
+                        | Goal::ForFields { .. }
+                        | Goal::ConstHolds { .. } => None,
                     }
                 } else {
                     None
@@ -2271,19 +2432,38 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     let mut steps = alloc::vec::Vec::new();
                     if let Some(crate::diag::WhyLeaf::InteriorUnknown {
                         coroutine: crate::diag::WhyDef::Expr(block),
-                    }) = self.ty.why_maybe_chain(ask, &mut steps, &mut self.reads)? {
-                        if self.futures.iter().any(|f| f.expr == block && f.witness != crate::CoroutineWitness::Complete) {
+                    }) = self.ty.why_maybe_chain(ask, &mut steps, &mut self.reads)?
+                    {
+                        if self.futures.iter().any(|f| {
+                            f.expr == block && f.witness != crate::CoroutineWitness::Complete
+                        }) {
                             match self.interior {
-                                crate::stalled::Interior::Gap => return Err(self.witness_gap_of(Witness::LocalFlow, at).into()),
+                                crate::stalled::Interior::Gap => {
+                                    return Err(self.witness_gap_of(Witness::LocalFlow, at).into());
+                                }
                                 crate::stalled::Interior::Defer => {
-                                    let (PendingGoal::Trait { trait_, args } | PendingGoal::Projection { trait_, args, .. }) = goal;
+                                    let (PendingGoal::Trait { trait_, args }
+                                    | PendingGoal::Projection { trait_, args, .. }) = goal;
                                     let ty = self.ty.list_get(args, 0);
                                     let site = match err.obligation.cause {
                                         Cause::Clause { expr, nth } => self.clause_at(expr, nth)?,
-                                        cause @ (Cause::Expr(_) | Cause::Pat(_) | Cause::Body | Cause::Written(_)) => At::of(cause),
+                                        cause @ (Cause::Expr(_)
+                                        | Cause::Pat(_)
+                                        | Cause::Body
+                                        | Cause::Written(_)) => At::of(cause),
                                     };
-                                    let diag = PendingDiag::unmet(DiagCode::Unsatisfied, site, Some(ty), goal, None);
-                                    self.stalled.push(crate::stalled::PendingStalled { trait_, ty, diag });
+                                    let diag = PendingDiag::unmet(
+                                        DiagCode::Unsatisfied,
+                                        site,
+                                        Some(ty),
+                                        goal,
+                                        None,
+                                    );
+                                    self.stalled.push(crate::stalled::PendingStalled {
+                                        trait_,
+                                        ty,
+                                        diag,
+                                    });
                                     continue;
                                 }
                             }
@@ -2295,35 +2475,63 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 crate::ty::FulfillErrorKind::Ambiguous => {
                     if ambiguity && self.errors == 0 {
                         let code = match err.obligation.goal {
-                            crate::ty::Goal::Trait { trait_, .. } if self.lang(LangItem::Sized)? != Some(trait_) => {
+                            crate::ty::Goal::Trait { trait_, .. }
+                                if self.lang(LangItem::Sized)? != Some(trait_) =>
+                            {
                                 DiagCode::CannotSatisfy
                             }
-                            Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_)
-                            | Goal::ForFields { .. } | Goal::ConstHolds { .. } => DiagCode::AnnotationsNeeded,
+                            Goal::Trait { .. }
+                            | Goal::Projection { .. }
+                            | Goal::WellFormed(_)
+                            | Goal::ForFields { .. }
+                            | Goal::ConstHolds { .. } => DiagCode::AnnotationsNeeded,
                         };
                         // The finding names the goal left undecided, entire, as an unmet one
                         // does: "cannot satisfy `T: Tr`" says which goal had two answers.
                         match err.obligation.goal {
                             crate::ty::Goal::Trait { trait_, args } => {
-                                self.push_goal_finding(code, at, PendingGoal::Trait { trait_, args }, false)?;
+                                self.push_goal_finding(
+                                    code,
+                                    at,
+                                    PendingGoal::Trait { trait_, args },
+                                    false,
+                                )?;
                             }
                             crate::ty::Goal::Projection { trait_, args, name, term } => {
-                                self.push_goal_finding(code, at, PendingGoal::Projection { trait_, args, name, term }, false)?;
+                                self.push_goal_finding(
+                                    code,
+                                    at,
+                                    PendingGoal::Projection { trait_, args, name, term },
+                                    false,
+                                )?;
                             }
                             // `ty` well formed, undecided: the type is what the finding is about.
                             crate::ty::Goal::WellFormed(t) => self.diag(code, at, About::found(t)),
                             // A `where const` condition not decided at these types: the condition,
                             // with the bound's self type.
                             crate::ty::Goal::ConstHolds { cond, args } => {
-                                let found = if self.ty.list_len(args) > 0 { Some(self.ty.list_get(args, 0)) } else { None };
+                                let found = if self.ty.list_len(args) > 0 {
+                                    Some(self.ty.list_get(args, 0))
+                                } else {
+                                    None
+                                };
                                 self.errors = self.errors.saturating_add(1);
-                                self.diags.push(PendingDiag::because(code, at, Because::Generic(cond), found, None));
+                                self.diags.push(PendingDiag::because(
+                                    code,
+                                    at,
+                                    Because::Generic(cond),
+                                    found,
+                                    None,
+                                ));
                             }
-                            crate::ty::Goal::ForFields { container, .. } => self.diag(code, at, About::found(container)),
+                            crate::ty::Goal::ForFields { container, .. } => {
+                                self.diag(code, at, About::found(container))
+                            }
                         }
                     }
                 }
-                crate::ty::FulfillErrorKind::Unsatisfied | crate::ty::FulfillErrorKind::Mismatch => match err.because {
+                crate::ty::FulfillErrorKind::Unsatisfied
+                | crate::ty::FulfillErrorKind::Mismatch => match err.because {
                     // An impl's `where const` condition is the reason: the finding names it,
                     // with the bound's self type.
                     Some(because) => {
@@ -2332,17 +2540,31 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                                 Some(self.ty.list_get(args, 0))
                             }
                             crate::ty::Goal::ForFields { container, .. } => Some(container),
-                            Goal::Trait { .. } | Goal::Projection { .. } | Goal::WellFormed(_) | Goal::ConstHolds { .. } => None,
+                            Goal::Trait { .. }
+                            | Goal::Projection { .. }
+                            | Goal::WellFormed(_)
+                            | Goal::ConstHolds { .. } => None,
                         };
                         self.errors = self.errors.saturating_add(1);
-                        self.diags.push(PendingDiag::because(DiagCode::Unsatisfied, at, because, found, None));
+                        self.diags.push(PendingDiag::because(
+                            DiagCode::Unsatisfied,
+                            at,
+                            because,
+                            found,
+                            None,
+                        ));
                     }
                     // The finding carries the goal entire (trait or projection, every
                     // argument, the term) and the leaf where-clause that failed under it;
                     // `found` is the goal's self type.
                     None => match err.obligation.goal {
                         crate::ty::Goal::Trait { trait_, args } => {
-                            self.push_goal_finding(DiagCode::Unsatisfied, at, PendingGoal::Trait { trait_, args }, true)?;
+                            self.push_goal_finding(
+                                DiagCode::Unsatisfied,
+                                at,
+                                PendingGoal::Trait { trait_, args },
+                                true,
+                            )?;
                         }
                         // A projection whose trait goal selects and decides the associated type
                         // to another type than its term is E0271, "type mismatch resolving
@@ -2352,26 +2574,50 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                         crate::ty::Goal::Projection { trait_, args, name, term } => {
                             let goal = PendingGoal::Projection { trait_, args, name, term };
                             match self.projection_found(trait_, args, name)? {
-                                Some(found) if err.kind == crate::ty::FulfillErrorKind::Mismatch => {
-                                    let mut diag = PendingDiag::unmet(DiagCode::ProjectionMismatch, at, Some(found), goal, None);
+                                Some(found)
+                                    if err.kind == crate::ty::FulfillErrorKind::Mismatch =>
+                                {
+                                    let mut diag = PendingDiag::unmet(
+                                        DiagCode::ProjectionMismatch,
+                                        at,
+                                        Some(found),
+                                        goal,
+                                        None,
+                                    );
                                     diag.expected = Some(term);
                                     diag.name = Some(name);
                                     self.errors = self.errors.saturating_add(1);
                                     self.diags.push(diag);
                                 }
-                                Some(_) | None => self.push_goal_finding(DiagCode::Unsatisfied, at, goal, true)?,
+                                Some(_) | None => {
+                                    self.push_goal_finding(DiagCode::Unsatisfied, at, goal, true)?
+                                }
                             }
                         }
                         // `ty` is not well formed: the type is what the finding is about.
-                        crate::ty::Goal::WellFormed(t) => self.diag(DiagCode::Unsatisfied, at, About::found(t)),
+                        crate::ty::Goal::WellFormed(t) => {
+                            self.diag(DiagCode::Unsatisfied, at, About::found(t))
+                        }
                         // A `where const` condition false at these types, with no reason given
                         // by the solver: the condition, with the bound's self type.
                         crate::ty::Goal::ConstHolds { cond, args } => {
-                            let found = if self.ty.list_len(args) > 0 { Some(self.ty.list_get(args, 0)) } else { None };
+                            let found = if self.ty.list_len(args) > 0 {
+                                Some(self.ty.list_get(args, 0))
+                            } else {
+                                None
+                            };
                             self.errors = self.errors.saturating_add(1);
-                            self.diags.push(PendingDiag::because(DiagCode::Unsatisfied, at, Because::False(cond), found, None));
+                            self.diags.push(PendingDiag::because(
+                                DiagCode::Unsatisfied,
+                                at,
+                                Because::False(cond),
+                                found,
+                                None,
+                            ));
                         }
-                        crate::ty::Goal::ForFields { container, .. } => self.diag(DiagCode::Unsatisfied, at, About::found(container)),
+                        crate::ty::Goal::ForFields { container, .. } => {
+                            self.diag(DiagCode::Unsatisfied, at, About::found(container))
+                        }
                     },
                 },
             }
@@ -2383,7 +2629,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// of why it has no solution ends at ([`TypeCtx::why_leaf`], blaze-solve why_no.rs), the
     /// one that fails by itself (`None`: the goal itself fails so, or the leaf names a type the
     /// walk left open: the goal itself is what to fix). Asked in a probe: nothing is bound.
-    pub(crate) fn failed_leaf(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
+    pub(crate) fn failed_leaf(
+        &mut self,
+        trait_: ItemKey,
+        args: TyList,
+    ) -> Result<Option<(ItemKey, TyList)>, Stop> {
         self.ty.why_leaf(Goal::Trait { trait_, args }, &mut self.reads)
     }
 
@@ -2393,12 +2643,22 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// a slot there may hold a value the exact interior does not, so its goal is never named;
     /// the value is the exact interior's to say (front2 stalled_goals.rs `describe_storage`).
     /// `None`: the root itself, or no step above the interior's.
-    fn leaf_above_interior(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<(ItemKey, TyList)>, Stop> {
+    fn leaf_above_interior(
+        &mut self,
+        trait_: ItemKey,
+        args: TyList,
+    ) -> Result<Option<(ItemKey, TyList)>, Stop> {
         let mut steps = alloc::vec::Vec::new();
         if self.ty.why_chain(Goal::Trait { trait_, args }, &mut steps, &mut self.reads)?.is_none() {
             return Ok(None);
         }
-        let into = |s: &crate::diag::PendingWhyStep| matches!(s.reached, crate::diag::WhyReached::CoroutineSlot { .. } | crate::diag::WhyReached::Interior { .. });
+        let into = |s: &crate::diag::PendingWhyStep| {
+            matches!(
+                s.reached,
+                crate::diag::WhyReached::CoroutineSlot { .. }
+                    | crate::diag::WhyReached::Interior { .. }
+            )
+        };
         let above = steps.iter().position(into).unwrap_or(steps.len());
         Ok(if above >= 2 { steps.get(above - 1).and_then(|s| s.goal) } else { None })
     }
@@ -2406,9 +2666,18 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// [`Machine::failed_leaf`] with the whole chain: its steps appended to `why_steps` and the
     /// finding's [`crate::diag::PendingWhy`] (`None`, and no step, when the goal holds under
     /// the walk).
-    fn why_chain(&mut self, trait_: ItemKey, args: TyList) -> Result<Option<crate::diag::PendingWhy>, Stop> {
+    fn why_chain(
+        &mut self,
+        trait_: ItemKey,
+        args: TyList,
+    ) -> Result<Option<crate::diag::PendingWhy>, Stop> {
         let start = self.why_steps.len();
-        let Some(leaf) = self.ty.why_chain(Goal::Trait { trait_, args }, &mut self.why_steps, &mut self.reads)? else {
+        let Some(leaf) = self.ty.why_chain(
+            Goal::Trait { trait_, args },
+            &mut self.why_steps,
+            &mut self.reads,
+        )?
+        else {
             self.why_steps.truncate(start);
             return Ok(None);
         };
@@ -2435,7 +2704,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     pub(crate) fn method_goal_may_hold(&mut self, goal: Goal) -> Result<bool, Stop> {
-        let Goal::Trait { trait_, .. } = goal else { return self.ty.may_hold(goal, &mut self.reads) };
+        let Goal::Trait { trait_, .. } = goal else {
+            return self.ty.may_hold(goal, &mut self.reads);
+        };
         let defining = &self.deferred.defining;
         let skip = |k| defining.iter().any(|&(d, _)| d == k);
         let (answer, opaque) = self.ty.probe_answer(goal, &skip, &mut self.reads)?;
@@ -2450,7 +2721,8 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// `None`, and no step, when the goal is decided under the walk.
     fn why_maybe_chain(&mut self, goal: Goal) -> Result<Option<crate::diag::PendingWhy>, Stop> {
         let start = self.why_steps.len();
-        let Some(leaf) = self.ty.why_maybe_chain(goal, &mut self.why_steps, &mut self.reads)? else {
+        let Some(leaf) = self.ty.why_maybe_chain(goal, &mut self.why_steps, &mut self.reads)?
+        else {
             self.why_steps.truncate(start);
             return Ok(None);
         };
@@ -2464,7 +2736,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     /// The list `l` of `types` under the impl arguments `iargs`, each projection normalized
     /// immediately and each type resolved (called inside a probe).
-    fn lower_resolved(&mut self, types: PTys<'_>, l: crate::ids::List, iargs: TyList) -> Result<TyList, Stop> {
+    fn lower_resolved(
+        &mut self,
+        types: PTys<'_>,
+        l: crate::ids::List,
+        iargs: TyList,
+    ) -> Result<TyList, Stop> {
         let parts = types.list(l)?;
         self.map_types(parts.iter(), |machine, &p| {
             let t = machine.lower(types, p, Lower::NormalizedArgs(iargs), Cause::Body)?;
@@ -2483,9 +2760,15 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// selection's nested goals bind it. Left a variable, every trait clause on it "may hold",
     /// and a failing `Fut: Send` (tempo crates/zones/rpc/src/server.rs:63) was never seen. A
     /// projection that does not normalize now leaves its term as it was.
-    fn instantiate_for_leaf(&mut self, imp: ItemKey, trait_: ItemKey, args: TyList) -> Result<Option<(TyList, bool)>, Stop> {
+    fn instantiate_for_leaf(
+        &mut self,
+        imp: ItemKey,
+        trait_: ItemKey,
+        args: TyList,
+    ) -> Result<Option<(TyList, bool)>, Stop> {
         let Some(h) = self.reads.impl_header(imp)? else { return Ok(None) };
-        if h.trait_ != Some(trait_) || h.polarity != crate::world::ImplPolarity::Positive
+        if h.trait_ != Some(trait_)
+            || h.polarity != crate::world::ImplPolarity::Positive
             || h.trait_args.list().len.checked_add(1) != Some(self.ty.list_len(args))
         {
             return Ok(None);
@@ -2559,13 +2842,16 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         proj: Option<(Name, Ty)>,
     ) -> Result<Option<(Witness, Option<(ItemKey, TyList)>)>, Stop> {
         let before_impl = self.ty.var_mark();
-        let Some((iargs, true)) = self.instantiate_for_leaf(imp, trait_, args)? else { return Ok(None) };
+        let Some((iargs, true)) = self.instantiate_for_leaf(imp, trait_, args)? else {
+            return Ok(None);
+        };
         if let Some((name, term)) = proj {
             let Some(h) = self.reads.impl_header(imp)? else { return Ok(None) };
             let Some(&(_, assoc_ty)) = h.assoc_types.iter().find(|&&(n, _)| n == name) else {
                 return Ok(None);
             };
-            let lowered = self.lower(h.types, assoc_ty, Lower::NormalizedArgs(iargs), Cause::Body)?;
+            let lowered =
+                self.lower(h.types, assoc_ty, Lower::NormalizedArgs(iargs), Cause::Body)?;
             if !self.ty.unify(term, lowered)? {
                 return Ok(None);
             }
@@ -2599,7 +2885,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             }
         }
         match (suspects, first) {
-            (1, Some((w, ct, ca))) if !self.ty.list_has_infer_since(ca, before_impl) => Ok(Some((w, Some((ct, ca))))),
+            (1, Some((w, ct, ca))) if !self.ty.list_has_infer_since(ca, before_impl) => {
+                Ok(Some((w, Some((ct, ca)))))
+            }
             (_, Some((w, _, _))) => Ok(Some((w, None))),
             (_, None) => Ok(None),
         }
@@ -2620,7 +2908,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         if root != raw_root && self.ty.ty_flags(root).is_empty() {
             return Ok(root);
         }
-        if !matches!(usage, AliasUse::Snapshot) && flags.has(TyFlags::HAS_INFER) && matches!(self.ty.view(root), TyView::Infer(_) | TyView::ConstInfer(_)) {
+        if !matches!(usage, AliasUse::Snapshot)
+            && flags.has(TyFlags::HAS_INFER)
+            && matches!(self.ty.view(root), TyView::Infer(_) | TyView::ConstInfer(_))
+        {
             if matches!(usage, AliasUse::Equality) {
                 return Ok(root);
             }
@@ -2639,7 +2930,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         }
         // Check out the buffers so a recursive walk entered by selection has its own state.
         let mut work = core::mem::replace(&mut self.alias_work, Vec::new());
-        let mut done = core::mem::replace(&mut self.alias_done, HashMap::with_hasher(foldhash::fast::FixedState::default()));
+        let mut done = core::mem::replace(
+            &mut self.alias_done,
+            HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        );
         let mut items = core::mem::replace(&mut self.alias_items, Vec::new());
         let result = self.normalize_alias_tree(root, usage, &mut work, &mut done, &mut items);
         work.clear();
@@ -2722,7 +3016,14 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         Ok(self.normalized_child(root, done))
     }
 
-    fn projection_for_use(&mut self, original: Ty, trait_: ItemKey, args: TyList, name: Name, usage: AliasUse) -> Result<Ty, Stop> {
+    fn projection_for_use(
+        &mut self,
+        original: Ty,
+        trait_: ItemKey,
+        args: TyList,
+        name: Name,
+        usage: AliasUse,
+    ) -> Result<Ty, Stop> {
         use crate::ty::Normalized;
 
         let projection = TyView::Alias { trait_, args, name };
@@ -2745,25 +3046,34 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     })
                 })
             }
-            AliasUse::Shape(cause) => match self.ty.normalize(trait_, args, name, &mut self.reads)? {
-                Some(Normalized::Certain(value)) => Ok(value),
-                Some(Normalized::Ambiguous(value)) => {
-                    self.ty.register(Obligation { goal: Goal::Projection { trait_, args, name, term: value }, cause })?;
-                    // The answer stands in for the projection: an E0282 about it names the
-                    // projection (rule 19), not "a type the check made".
-                    if self.is_ty_var(value) {
-                        self.var_origins.push((value, crate::diag::VarOrigin::Projection { trait_, name }));
+            AliasUse::Shape(cause) => {
+                match self.ty.normalize(trait_, args, name, &mut self.reads)? {
+                    Some(Normalized::Certain(value)) => Ok(value),
+                    Some(Normalized::Ambiguous(value)) => {
+                        self.ty.register(Obligation {
+                            goal: Goal::Projection { trait_, args, name, term: value },
+                            cause,
+                        })?;
+                        // The answer stands in for the projection: an E0282 about it names the
+                        // projection (rule 19), not "a type the check made".
+                        if self.is_ty_var(value) {
+                            self.var_origins
+                                .push((value, crate::diag::VarOrigin::Projection { trait_, name }));
+                        }
+                        Ok(value)
                     }
-                    Ok(value)
+                    None => self.mk(projection),
                 }
-                None => self.mk(projection),
-            },
+            }
         }
     }
 
     /// Push in reverse so selection and obligation registration still visit children in order.
     fn push_normalization_children(
-        &self, view: TyView, work: &mut Vec<(Ty, bool)>, fuel: usize,
+        &self,
+        view: TyView,
+        work: &mut Vec<(Ty, bool)>,
+        fuel: usize,
     ) -> Result<(), CheckError> {
         let push = |t: Ty, work: &mut Vec<(Ty, bool)>| -> Result<(), CheckError> {
             if !self.ty.ty_flags(t).is_empty() {
@@ -2806,7 +3116,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 push(interior, work)?;
                 push(output, work)?;
             }
-            TyView::Ref(_, t) | TyView::OutRef(t) | TyView::Ptr(_, t) | TyView::Slice(t) | TyView::Closure(_, t) | TyView::ConstValue { ty: t, .. } => push(t, work)?,
+            TyView::Ref(_, t)
+            | TyView::OutRef(t)
+            | TyView::Ptr(_, t)
+            | TyView::Slice(t)
+            | TyView::Closure(_, t)
+            | TyView::ConstValue { ty: t, .. } => push(t, work)?,
             TyView::Future(_, output, interior) | TyView::Array(output, interior) => {
                 push(interior, work)?;
                 push(output, work)?;
@@ -2833,7 +3148,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         Ok(())
     }
 
-    fn normalized_child(&mut self, child: Ty, done: &HashMap<Ty, Ty, foldhash::fast::FixedState>) -> Ty {
+    fn normalized_child(
+        &mut self,
+        child: Ty,
+        done: &HashMap<Ty, Ty, foldhash::fast::FixedState>,
+    ) -> Ty {
         if self.ty.ty_flags(child).is_empty() {
             return child;
         }
@@ -2842,7 +3161,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     fn normalized_list(
-        &mut self, list: TyList, done: &HashMap<Ty, Ty, foldhash::fast::FixedState>, items: &mut Vec<Ty>,
+        &mut self,
+        list: TyList,
+        done: &HashMap<Ty, Ty, foldhash::fast::FixedState>,
+        items: &mut Vec<Ty>,
     ) -> Result<TyList, Stop> {
         if self.ty.list_flags(list).is_empty() {
             return Ok(list);
@@ -2865,7 +3187,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     fn rebuild_normalized(
-        &mut self, original: Ty, view: TyView, done: &HashMap<Ty, Ty, foldhash::fast::FixedState>, items: &mut Vec<Ty>,
+        &mut self,
+        original: Ty,
+        view: TyView,
+        done: &HashMap<Ty, Ty, foldhash::fast::FixedState>,
+        items: &mut Vec<Ty>,
     ) -> Result<Ty, Stop> {
         use TyView::{
             Adt, Alias, Array, Bool, Char, Closure, ClosureOf, ConstInfer, ConstParam, ConstValue,
@@ -2905,14 +3231,31 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 output: self.normalized_child(output, done),
                 interior: self.normalized_child(interior, done),
             },
-            Future(e, o, i) => Future(e, self.normalized_child(o, done), self.normalized_child(i, done)),
+            Future(e, o, i) => {
+                Future(e, self.normalized_child(o, done), self.normalized_child(i, done))
+            }
             Dynamic(l) => Dynamic(self.normalized_list(l, done, items)?),
             ExTrait(k, l) => ExTrait(k, self.normalized_list(l, done, items)?),
-            ExProj { trait_, name, args_term } => ExProj { trait_, name, args_term: self.normalized_list(args_term, done, items)? },
+            ExProj { trait_, name, args_term } => {
+                ExProj { trait_, name, args_term: self.normalized_list(args_term, done, items)? }
+            }
             ConstValue { ty, bits } => ConstValue { ty: self.normalized_child(ty, done), bits },
             // The caller handles projections through the solver. Leaves have no children to rebuild.
-            Alias { .. } | Bool | Char | Int(_) | Uint(_) | Float(_) | Str | Never | Param(_)
-            | Infer(_) | ConstParam(_) | ConstInfer(_) | ExAuto(_) | Foreign(_) | Error => return Ok(original),
+            Alias { .. }
+            | Bool
+            | Char
+            | Int(_)
+            | Uint(_)
+            | Float(_)
+            | Str
+            | Never
+            | Param(_)
+            | Infer(_)
+            | ConstParam(_)
+            | ConstInfer(_)
+            | ExAuto(_)
+            | Foreign(_)
+            | Error => return Ok(original),
         };
         if rebuilt == view { Ok(original) } else { Ok(self.ty.rebuild_view(original, rebuilt)?) }
     }
@@ -2944,7 +3287,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 // origin and the goals pending on it.
                 let undecided = self.undecided_of(t)?;
                 self.errors = self.errors.saturating_add(1);
-                self.diags.push(PendingDiag::new(DiagCode::AnnotationsNeeded, at, About::found(t)).with_undecided(undecided));
+                self.diags.push(
+                    PendingDiag::new(DiagCode::AnnotationsNeeded, at, About::found(t))
+                        .with_undecided(undecided),
+                );
             } else {
                 self.errors = self.errors.saturating_add(1);
             }
@@ -2954,8 +3300,6 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         }
         Ok(t)
     }
-
-
 
     // Snapshots: `DropGuard`s, so any early return rolls back.
 
@@ -3013,7 +3357,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         self.errors = s.errors;
         self.adjust.truncate(s.adjust);
         self.deferred.adj_scratch.truncate(s.adj_scratch);
-        for ((expr, _, _), link) in self.callees.iter().zip(self.callee_links.iter()).skip(s.callees).rev() {
+        for ((expr, _, _), link) in
+            self.callees.iter().zip(self.callee_links.iter()).skip(s.callees).rev()
+        {
             if let Some(head) = self.callee_head.get_mut(expr.ix()) {
                 *head = link.prev;
             }
@@ -3025,7 +3371,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         self.try_adjusts.truncate(s.try_adjusts);
         self.unresolved_operators.truncate(s.unresolved_operators);
         self.bindings.rollback(s.bindings);
-        if self.matrix_scratch.as_ref().is_some_and(|cache| cache.indexed_past([s.defs, s.const_args, s.union_pats])) {
+        if self
+            .matrix_scratch
+            .as_ref()
+            .is_some_and(|cache| cache.indexed_past([s.defs, s.const_args, s.union_pats]))
+        {
             self.matrix_scratch = None;
         }
         self.defs.truncate(s.defs);
@@ -3088,21 +3438,32 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     // Lowering portable types.
 
     fn in_body_record<T>(
-        &mut self, record: crate::world::Question, node: PTy, read: impl FnOnce(&mut Self) -> Result<T, Stop>,
+        &mut self,
+        record: crate::world::Question,
+        node: PTy,
+        read: impl FnOnce(&mut Self) -> Result<T, Stop>,
     ) -> Result<T, Stop> {
         if self.lowering_records.contains(&(record, node)) {
-            return Err(CheckError::Malformed(Malformed::BodyRecordCycle { record, node: node.0 }).into());
+            return Err(
+                CheckError::Malformed(Malformed::BodyRecordCycle { record, node: node.0 }).into()
+            );
         }
         const MAX_ACTIVE_RECORDS: usize = 256;
         if self.lowering_records.len() >= MAX_ACTIVE_RECORDS {
-            return Err(CheckError::Limit(Limit::HiddenBodyNodes { record, node, limit: MAX_ACTIVE_RECORDS }).into());
+            return Err(CheckError::Limit(Limit::HiddenBodyNodes {
+                record,
+                node,
+                limit: MAX_ACTIVE_RECORDS,
+            })
+            .into());
         }
         // Depth alone permits exponential expansion of a DAG of foreign records.
         if self.lowering_records.is_empty() {
             self.record_steps_left = MAX_TYPE_STEPS;
         }
-        self.record_steps_left = self.record_steps_left.checked_sub(1)
-            .ok_or(CheckError::Limit(Limit::HiddenBodyNodes { record, node, limit: MAX_TYPE_STEPS }))?;
+        self.record_steps_left = self.record_steps_left.checked_sub(1).ok_or(CheckError::Limit(
+            Limit::HiddenBodyNodes { record, node, limit: MAX_TYPE_STEPS },
+        ))?;
         self.lowering_records.push((record, node));
         let value = read(self);
         self.lowering_records.pop();
@@ -3117,10 +3478,20 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// A parameter past `Lower::Args`'s list is `Malformed::Param` naming this call's caller
     /// (`ParamSite::Lower`).
     #[track_caller]
-    pub(crate) fn lower(&mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause) -> Result<Ty, Stop> {
+    pub(crate) fn lower(
+        &mut self,
+        types: PTys<'_>,
+        root: PTy,
+        mode: Lower,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         let by = core::panic::Location::caller();
         self.lower_at(types, root, mode, cause, None).map_err(|e| match e {
-            Stop::Error(CheckError::Malformed(Malformed::Param { index, args, site: crate::error::ParamSite::Lower { at: None } })) => {
+            Stop::Error(CheckError::Malformed(Malformed::Param {
+                index,
+                args,
+                site: crate::error::ParamSite::Lower { at: None },
+            })) => {
                 let site = crate::error::ParamSite::Lower { at: Some(by) };
                 Stop::Error(CheckError::Malformed(Malformed::Param { index, args, site }))
             }
@@ -3130,10 +3501,21 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     /// [`Machine::lower`]; with `dyn_at`, each trait object's principal in the type is checked
     /// for dyn compatibility and reported there ([`Machine::check_dyn`]).
-    fn lower_at(&mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, dyn_at: Option<At>) -> Result<Ty, Stop> {
+    fn lower_at(
+        &mut self,
+        types: PTys<'_>,
+        root: PTy,
+        mode: Lower,
+        cause: Cause,
+        dyn_at: Option<At>,
+    ) -> Result<Ty, Stop> {
         // `len_now`: a live view's later types are lowered too (portable.rs `PTys`).
         if (root.0 as usize) >= types.len_now() {
-            return Err(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into());
+            return Err(CheckError::Malformed(Malformed::TypeOrder {
+                node: root.0,
+                child: root.0,
+            })
+            .into());
         }
         let node = types.node(root)?;
         // Validate even empty lists. A childless Dynamic has no principal to check.
@@ -3154,7 +3536,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     fn lower_tree(
-        &mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, dyn_at: Option<At>,
+        &mut self,
+        types: PTys<'_>,
+        root: PTy,
+        mode: Lower,
+        cause: Cause,
+        dyn_at: Option<At>,
         scratch: &mut LowerScratch,
     ) -> Result<Ty, Stop> {
         let LowerScratch { low, holey, stack, kids, reached } = scratch;
@@ -3169,12 +3556,22 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         stack.push((root.0, false));
         // Each node is expanded once and finished once; each list entry is pushed at most once
         // per expansion of its parent.
-        let bound = n.saturating_add(types.lists_len_now()).saturating_mul(2).saturating_add(2).min(MAX_TYPE_STEPS);
+        let bound = n
+            .saturating_add(types.lists_len_now())
+            .saturating_mul(2)
+            .saturating_add(2)
+            .min(MAX_TYPE_STEPS);
         let mut steps = 0usize;
         while let Some((at, expanded)) = stack.pop() {
             steps += 1;
             if steps > bound {
-                return Err(CheckError::Limit(Limit::LowerSteps { owner: self.body.owner, node: PTy(at), steps, limit: bound }).into());
+                return Err(CheckError::Limit(Limit::LowerSteps {
+                    owner: self.body.owner,
+                    node: PTy(at),
+                    steps,
+                    limit: bound,
+                })
+                .into());
             }
             if low.memo.contains_key(&at) || holey.contains(&at) {
                 continue;
@@ -3189,13 +3586,21 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 }
                 for &c in kids.iter() {
                     if c.0 >= at {
-                        return Err(CheckError::Malformed(Malformed::TypeOrder { node: at, child: c.0 }).into());
+                        return Err(CheckError::Malformed(Malformed::TypeOrder {
+                            node: at,
+                            child: c.0,
+                        })
+                        .into());
                     }
                     if !low.memo.contains_key(&c.0) && !holey.contains(&c.0) {
                         if stack.len() >= bound - steps {
                             return Err(CheckError::Limit(Limit::LowerSteps {
-                                owner: self.body.owner, node: c, steps: bound + 1, limit: bound,
-                            }).into());
+                                owner: self.body.owner,
+                                node: c,
+                                steps: bound + 1,
+                                limit: bound,
+                            })
+                            .into());
                         }
                         stack.push((c.0, false));
                     }
@@ -3234,7 +3639,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         }
         match low.memo.get(&root.0) {
             Some(&t) => Ok(t),
-            None => Err(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 }).into()),
+            None => {
+                Err(CheckError::Malformed(Malformed::TypeOrder { node: root.0, child: root.0 })
+                    .into())
+            }
         }
     }
 
@@ -3248,14 +3656,27 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// ([`Machine::lowered`]). The walk is over the written tree, so its steps are the
     /// written type's size; a table whose sharing makes that tree larger than
     /// [`HOLE_STEPS`] is refused ([`Limit::LowerHoleSteps`]).
-    fn lower_holes(&mut self, types: PTys<'_>, root: PTy, mode: Lower, cause: Cause, scratch: &mut LowerScratch) -> Result<Ty, Stop> {
+    fn lower_holes(
+        &mut self,
+        types: PTys<'_>,
+        root: PTy,
+        mode: Lower,
+        cause: Cause,
+        scratch: &mut LowerScratch,
+    ) -> Result<Ty, Stop> {
         let LowerScratch { low, holey, stack, kids, .. } = scratch;
         stack.push((root.0, false));
         let mut steps = 0usize;
         while let Some((at, expanded)) = stack.pop() {
             steps += 1;
             if steps > HOLE_STEPS {
-                return Err(CheckError::Limit(Limit::LowerHoleSteps { owner: self.body.owner, node: PTy(at), steps, limit: HOLE_STEPS }).into());
+                return Err(CheckError::Limit(Limit::LowerHoleSteps {
+                    owner: self.body.owner,
+                    node: PTy(at),
+                    steps,
+                    limit: HOLE_STEPS,
+                })
+                .into());
             }
             let node = types.node(PTy(at))?;
             if expanded {
@@ -3279,8 +3700,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 if holey.contains(&c.0) {
                     if stack.len() >= HOLE_STEPS - steps {
                         return Err(CheckError::Limit(Limit::LowerHoleSteps {
-                            owner: self.body.owner, node: c, steps: HOLE_STEPS + 1, limit: HOLE_STEPS,
-                        }).into());
+                            owner: self.body.owner,
+                            node: c,
+                            steps: HOLE_STEPS + 1,
+                            limit: HOLE_STEPS,
+                        })
+                        .into());
                     }
                     stack.push((c.0, false));
                 }
@@ -3298,11 +3723,18 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         }
         match low.pool.iter().rposition(|&(n, _)| n == t.0) {
             Some(i) => Ok(low.pool.swap_remove(i).1),
-            None => Err(CheckError::Malformed(Malformed::TypeOrder { node: t.0, child: t.0 }).into()),
+            None => {
+                Err(CheckError::Malformed(Malformed::TypeOrder { node: t.0, child: t.0 }).into())
+            }
         }
     }
 
-    fn lowered_list(&mut self, memo: &mut Lowered, types: PTys<'_>, l: crate::ids::List) -> Result<TyList, Stop> {
+    fn lowered_list(
+        &mut self,
+        memo: &mut Lowered,
+        types: PTys<'_>,
+        l: crate::ids::List,
+    ) -> Result<TyList, Stop> {
         let src = types.list(l)?;
         self.map_types(src.iter(), |_, &t| Self::lowered(memo, t))
     }
@@ -3311,7 +3743,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// declared const-parameter types (e.g. `let _: S<N>;` where `S<const B: bool>` and
     /// `const N: u8 = 1` must report E0308). Only reads `const_params(k)` when at least one
     /// argument is a `ConstValue`.
-    fn check_adt_const_args(&mut self, k: ItemKey, args: TyList, cause: Cause) -> Result<TyList, Stop> {
+    fn check_adt_const_args(
+        &mut self,
+        k: ItemKey,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<TyList, Stop> {
         let len = self.ty.list_len(args);
         let mut has_const_val = false;
         for i in 0..len {
@@ -3324,7 +3761,8 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             return Ok(args);
         }
         let consts = self.reads.const_params(k)?;
-        let use_site = if matches!(cause, Cause::Body) { At::Expr(self.body.root) } else { At::of(cause) };
+        let use_site =
+            if matches!(cause, Cause::Body) { At::Expr(self.body.root) } else { At::of(cause) };
         let empty = self.mk_list(&[])?;
         let mut replaced = None;
         for i in 0..len {
@@ -3339,7 +3777,8 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                     Some(list) => list,
                     None => replaced.insert(self.list(args)?),
                 };
-                *list.get_mut(crate::u32_to_usize(i)).ok_or(CheckError::Limit(Limit::Table))? = fresh;
+                *list.get_mut(crate::u32_to_usize(i)).ok_or(CheckError::Limit(Limit::Table))? =
+                    fresh;
             }
         }
         match replaced {
@@ -3348,7 +3787,15 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         }
     }
 
-    fn lower_node(&mut self, at: PTy, node: PNode, types: PTys<'_>, memo: &mut Lowered, mode: Lower, cause: Cause) -> Result<Ty, Stop> {
+    fn lower_node(
+        &mut self,
+        at: PTy,
+        node: PNode,
+        types: PTys<'_>,
+        memo: &mut Lowered,
+        mode: Lower,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         // A trait fn's `impl Trait` at a concrete `Self` (rules/rpitit_use.rs): the projection
         // it is in Rust (RFC 3425; the Reference, "Impl trait"), which the impl's row
         // normalizes to the type the impl's fn returns.
@@ -3400,16 +3847,28 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 let array = TyView::Array(Self::lowered(memo, t)?, len);
                 return self.mk(array).map_err(|stop| match stop {
                     Stop::Error(CheckError::Malformed(Malformed::Sort { node })) => {
-                        CheckError::Malformed(Malformed::ArrayLength { array: at, length: n, node, cause }).into()
+                        CheckError::Malformed(Malformed::ArrayLength {
+                            array: at,
+                            length: n,
+                            node,
+                            cause,
+                        })
+                        .into()
                     }
                     other => other,
                 });
             }
             PNode::Slice(t) => TyView::Slice(Self::lowered(memo, t)?),
-            PNode::Pat(t, l) => TyView::Pat(Self::lowered(memo, t)?, self.lowered_list(memo, types, l)?),
+            PNode::Pat(t, l) => {
+                TyView::Pat(Self::lowered(memo, t)?, self.lowered_list(memo, types, l)?)
+            }
             PNode::Adt(k, l) => {
                 let args = self.lowered_list(memo, types, l)?;
-                let args = if matches!(mode, Lower::Body) { self.check_adt_const_args(k, args, cause)? } else { args };
+                let args = if matches!(mode, Lower::Body) {
+                    self.check_adt_const_args(k, args, cause)?
+                } else {
+                    args
+                };
                 TyView::Adt(k, args)
             }
             PNode::FnDef(k, l) => TyView::FnDef(k, self.lowered_list(memo, types, l)?),
@@ -3419,19 +3878,38 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             PNode::Closure { owner, ordinal, args } => {
                 let args = self.lowered_list(memo, types, args)?;
                 let Some((facts, upvars)) = self.reads.closure(owner, ordinal)? else {
-                    return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(crate::world::Question::Closure(owner, ordinal))).into());
+                    return Err(CheckError::Malformed(Malformed::BodyTypeInRecord(
+                        crate::world::Question::Closure(owner, ordinal),
+                    ))
+                    .into());
                 };
                 let record = crate::world::Question::Closure(owner, ordinal);
-                let sig = self.in_body_record(record, facts.sig, |m| m.lower(facts.types, facts.sig, Lower::Args(args), cause))?;
-                let upvars = upvars.map(|p| self.in_body_record(record, p, |m| m.lower(facts.types, p, Lower::Args(args), cause))).transpose()?;
+                let sig = self.in_body_record(record, facts.sig, |m| {
+                    m.lower(facts.types, facts.sig, Lower::Args(args), cause)
+                })?;
+                let upvars = upvars
+                    .map(|p| {
+                        self.in_body_record(record, p, |m| {
+                            m.lower(facts.types, p, Lower::Args(args), cause)
+                        })
+                    })
+                    .transpose()?;
                 TyView::ClosureOf { owner, ordinal, args, sig, kind: facts.kind, upvars }
             }
             PNode::Future(block, output, interior) => {
                 if let Lower::CoroutineArgs { owner, ordinal, .. } = mode {
-                    let use_site = if matches!(cause, Cause::Body) { At::Expr(self.body.root) } else { At::of(cause) };
+                    let use_site = if matches!(cause, Cause::Body) {
+                        At::Expr(self.body.root)
+                    } else {
+                        At::of(cause)
+                    };
                     return Err(CheckError::Malformed(Malformed::NestedFutureIdentity {
-                        owner, ordinal, block, reader: Some((self.body.owner, self.range_of(use_site))),
-                    }).into());
+                        owner,
+                        ordinal,
+                        block,
+                        reader: Some((self.body.owner, self.range_of(use_site))),
+                    })
+                    .into());
                 }
                 TyView::Future(block, Self::lowered(memo, output)?, Self::lowered(memo, interior)?)
             }
@@ -3442,52 +3920,83 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 let Some(facts) = self.reads.coroutine_record(owner, ordinal)? else {
                     let site = match cause {
                         Cause::Body => At::Expr(self.body.root),
-                        Cause::Expr(_) | Cause::Pat(_) | Cause::Clause { .. } | Cause::Written(_) => At::of(cause),
+                        Cause::Expr(_)
+                        | Cause::Pat(_)
+                        | Cause::Clause { .. }
+                        | Cause::Written(_) => At::of(cause),
                     };
                     return Err(CheckError::Malformed(Malformed::CoroutineFactsMissing {
-                        reader: self.body.owner, at: self.range_of(site), owner, ordinal,
-                    }).into());
+                        reader: self.body.owner,
+                        at: self.range_of(site),
+                        owner,
+                        ordinal,
+                    })
+                    .into());
                 };
                 if facts.is == crate::InteriorIs::Superset {
-                    return Err(self.witness_gap_of(Witness::ForeignSuperset(owner, ordinal), At::of(cause)).into());
+                    return Err(self
+                        .witness_gap_of(Witness::ForeignSuperset(owner, ordinal), At::of(cause))
+                        .into());
                 }
                 let mode = Lower::CoroutineArgs { args, owner, ordinal };
                 let record = crate::world::Question::Coroutine(owner, ordinal);
-                let output = self.in_body_record(record, facts.output, |m| m.lower(facts.types, facts.output, mode, cause))?;
-                let interior = self.in_body_record(record, facts.interior, |m| m.lower(facts.types, facts.interior, mode, cause))?;
+                let output = self.in_body_record(record, facts.output, |m| {
+                    m.lower(facts.types, facts.output, mode, cause)
+                })?;
+                let interior = self.in_body_record(record, facts.interior, |m| {
+                    m.lower(facts.types, facts.interior, mode, cause)
+                })?;
                 TyView::CoroutineOf { owner, ordinal, args, output, interior }
             }
             PNode::Param(i) => match mode {
-                Lower::Args(args) | Lower::NormalizedArgs(args) | Lower::CoroutineArgs { args, .. } => {
+                Lower::Args(args)
+                | Lower::NormalizedArgs(args)
+                | Lower::CoroutineArgs { args, .. } => {
                     let len = self.ty.list_len(args);
                     if i >= len {
                         // `Machine::lower` fills in its caller.
                         let site = crate::error::ParamSite::Lower { at: None };
-                        return Err(CheckError::Malformed(Malformed::Param { index: i, args: len, site }).into());
+                        return Err(CheckError::Malformed(Malformed::Param {
+                            index: i,
+                            args: len,
+                            site,
+                        })
+                        .into());
                     }
                     return Ok(self.ty.list_get(args, i));
                 }
                 Lower::Body | Lower::Assumed => TyView::Param(i),
             },
             PNode::ConstParam(i) => match mode {
-                Lower::Args(args) | Lower::NormalizedArgs(args) | Lower::CoroutineArgs { args, .. } => {
+                Lower::Args(args)
+                | Lower::NormalizedArgs(args)
+                | Lower::CoroutineArgs { args, .. } => {
                     let len = self.ty.list_len(args);
                     if i >= len {
                         let site = crate::error::ParamSite::Lower { at: None };
-                        return Err(CheckError::Malformed(Malformed::Param { index: i, args: len, site }).into());
+                        return Err(CheckError::Malformed(Malformed::Param {
+                            index: i,
+                            args: len,
+                            site,
+                        })
+                        .into());
                     }
                     return Ok(self.ty.list_get(args, i));
                 }
                 Lower::Body | Lower::Assumed => TyView::ConstParam(i),
             },
-            PNode::ConstValue { ty, bits } => TyView::ConstValue { ty: Self::lowered(memo, ty)?, bits },
+            PNode::ConstValue { ty, bits } => {
+                TyView::ConstValue { ty: Self::lowered(memo, ty)?, bits }
+            }
             PNode::Alias { trait_, name, args } if matches!(mode, Lower::Assumed) => {
                 TyView::Alias { trait_, name, args: self.lowered_list(memo, types, args)? }
             }
             PNode::Alias { trait_, name, args } if matches!(mode, Lower::NormalizedArgs(_)) => {
                 let args = self.lowered_list(memo, types, args)?;
                 match self.ty.normalize(trait_, args, name, &mut self.reads)? {
-                    Some(crate::ty::Normalized::Certain(t) | crate::ty::Normalized::Ambiguous(t)) => {
+                    Some(
+                        crate::ty::Normalized::Certain(t) | crate::ty::Normalized::Ambiguous(t),
+                    ) => {
                         return Ok(self.ty.resolve(t)?);
                     }
                     None => TyView::Alias { trait_, name, args },
@@ -3513,7 +4022,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             PNode::ExTrait(k, l) => TyView::ExTrait(k, self.lowered_list(memo, types, l)?),
             PNode::ExProj { trait_, name, args, term } => {
                 let mut v = alloc::vec::Vec::new();
-                { 
+                {
                     for a in types.list(args)?.iter().copied().chain(core::iter::once(term)) {
                         v.push(Self::lowered(memo, a)?);
                     }
@@ -3524,7 +4033,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             PNode::Foreign(k) => TyView::Foreign(k),
             PNode::Infer => match mode {
                 Lower::Body => return self.fresh(),
-                Lower::Args(_) | Lower::NormalizedArgs(_) | Lower::CoroutineArgs { .. } | Lower::Assumed => {
+                Lower::Args(_)
+                | Lower::NormalizedArgs(_)
+                | Lower::CoroutineArgs { .. }
+                | Lower::Assumed => {
                     return Err(CheckError::Malformed(Malformed::HoleInAnswer).into());
                 }
             },
@@ -3534,7 +4046,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     /// Registers `schema -> sorted_names` on this machine (idempotent).
-    pub(crate) fn register_record_schema(&mut self, schema: RecordSchema, sorted_names: &[Name]) -> Result<(), Stop> {
+    pub(crate) fn register_record_schema(
+        &mut self,
+        schema: RecordSchema,
+        sorted_names: &[Name],
+    ) -> Result<(), Stop> {
         if self.record_schemas.iter().any(|&(s, _)| s == schema) {
             return Ok(());
         }
@@ -3599,7 +4115,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         name: Name,
     ) -> Result<Option<u32>, CheckError> {
         if declared.len() <= NAME_HASH_THRESHOLD {
-            return declared.iter().position(|d| d.name == name).map(crate::table_index).transpose();
+            return declared
+                .iter()
+                .position(|d| d.name == name)
+                .map(crate::table_index)
+                .transpose();
         }
         let key = NameIndexKey::AdtFields(adt, variant);
         if let Some(map) = self.name_index.get(&key) {
@@ -3630,7 +4150,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         name: Name,
     ) -> Option<u32> {
         if variants.len() <= NAME_HASH_THRESHOLD {
-            return variants.iter().position(|v| v.name == name).and_then(|i| u32::try_from(i).ok());
+            return variants
+                .iter()
+                .position(|v| v.name == name)
+                .and_then(|i| u32::try_from(i).ok());
         }
         let key = NameIndexKey::AdtVariants(adt);
         if let Some(map) = self.name_index.get(&key) {
@@ -3656,7 +4179,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     /// The owner's signature type `t` of `types`, checked for `dyn` as written in the body; a
     /// projection in it that fails is a finding at `cause` ([`Machine::sig_place`]).
-    pub(crate) fn lower_sig_ty(&mut self, types: PTys<'_>, t: PTy, cause: Cause) -> Result<Ty, Stop> {
+    pub(crate) fn lower_sig_ty(
+        &mut self,
+        types: PTys<'_>,
+        t: PTy,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         #[cfg(test)]
         let cause = if self.plant == Plant::ObligationsWithoutPlace { Cause::Body } else { cause };
         self.lower_at(types, t, Lower::Body, cause, Some(At::Body))
@@ -3698,7 +4226,13 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             crate::dyn_compat::Verdict::Not { trait_, by, member, rule } => {
                 self.errors = self.errors.saturating_add(1);
                 let because = Because::Dyn { trait_, by, member, rule };
-                self.diags.push(PendingDiag::because(DiagCode::DynIncompatible, at, because, None, member));
+                self.diags.push(PendingDiag::because(
+                    DiagCode::DynIncompatible,
+                    at,
+                    because,
+                    None,
+                    member,
+                ));
             }
             crate::dyn_compat::Verdict::Gap { trait_, by, why } => {
                 return Err(CheckError::DynUndecided { trait_, by, why }.into());
@@ -3709,7 +4243,13 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     /// A list of a world's answer, lowered with `args`.
-    pub(crate) fn lower_list(&mut self, types: PTys<'_>, l: crate::ids::List, args: TyList, cause: Cause) -> Result<TyList, Stop> {
+    pub(crate) fn lower_list(
+        &mut self,
+        types: PTys<'_>,
+        l: crate::ids::List,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<TyList, Stop> {
         let src = types.list(l)?;
         self.map_types(src.iter(), |machine, &t| machine.lower(types, t, Lower::Args(args), cause))
     }
@@ -3726,9 +4266,16 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     /// Registers `item`'s where-clauses, instantiated with `args`
     /// (`add_required_obligations_for_hir`).
-    pub(crate) fn register_predicates(&mut self, item: ItemKey, args: TyList, cause: Cause) -> Result<(), Stop> {
+    pub(crate) fn register_predicates(
+        &mut self,
+        item: ItemKey,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<(), Stop> {
         let site = self.pending_union_try.filter(|&(callee, _)| cause == Cause::Expr(callee));
-        let inferring = self.return_boundary == 0 && self.mode == self.body.fn_mode && self.inferred_err_var.is_some();
+        let inferring = self.return_boundary == 0
+            && self.mode == self.body.fn_mode
+            && self.inferred_err_var.is_some();
         if (site.is_some() || inferring)
             && self.reads.lang_path(LangItem::TryTraitFromResidual)? == Some(Def::Fn(item))
         {
@@ -3744,7 +4291,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
 
     /// Register all predicates, including those replayed after error inference.
     pub(crate) fn register_item_clauses(
-        &mut self, item: ItemKey, args: TyList, cause: Cause,
+        &mut self,
+        item: ItemKey,
+        args: TyList,
+        cause: Cause,
     ) -> Result<(), Stop> {
         let preds = self.reads.predicates(item)?;
         for (nth, clause) in preds.clauses.iter().enumerate() {
@@ -3756,10 +4306,7 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             let Some(goal) = self.clause_goal(preds.types, *clause, args, cause)? else { continue };
             // A use's clause is filed, if unmet, where its text is (rules/obligation_site.rs).
             let ob_cause = match cause {
-                Cause::Expr(expr) => Cause::Clause {
-                    expr,
-                    nth: crate::table_index(nth)?,
-                },
+                Cause::Expr(expr) => Cause::Clause { expr, nth: crate::table_index(nth)? },
                 Cause::Body | Cause::Pat(_) | Cause::Written(_) | Cause::Clause { .. } => cause,
             };
             self.ty.register(Obligation { goal, cause: ob_cause })?;
@@ -3774,27 +4321,44 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// the borrow checker's (D148), the checker takes it as true. The one lowering of a
     /// where-clause into a goal (rule 30): every path that instantiates an item takes its
     /// clauses through it.
-    pub(crate) fn clause_goal(&mut self, types: PTys<'_>, clause: PClause, args: TyList, cause: Cause) -> Result<Option<Goal>, Stop> {
+    pub(crate) fn clause_goal(
+        &mut self,
+        types: PTys<'_>,
+        clause: PClause,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<Option<Goal>, Stop> {
         Ok(Some(match clause {
-            PClause::Trait { trait_, args: l } => Goal::Trait { trait_, args: self.lower_list(types, l, args, cause)? },
+            PClause::Trait { trait_, args: l } => {
+                Goal::Trait { trait_, args: self.lower_list(types, l, args, cause)? }
+            }
             PClause::Projection { trait_, args: l, name, term } => Goal::Projection {
                 trait_,
                 args: self.lower_list(types, l, args, cause)?,
                 name,
                 term: self.lower(types, term, Lower::Args(args), cause)?,
             },
-            PClause::Const { cond, args: l } => Goal::ConstHolds { cond, args: self.lower_list(types, l, args, cause)? },
+            PClause::Const { cond, args: l } => {
+                Goal::ConstHolds { cond, args: self.lower_list(types, l, args, cause)? }
+            }
             PClause::ForFields { container, trait_, args: l } => Goal::ForFields {
                 container: self.lower(types, container, Lower::Args(args), cause)?,
                 trait_,
                 args: self.lower_list(types, l, args, cause)?,
             },
-            PClause::TypeOutlives { .. } | PClause::RegionOutlives { .. } | PClause::RowLacks { .. } => return Ok(None),
+            PClause::TypeOutlives { .. }
+            | PClause::RegionOutlives { .. }
+            | PClause::RowLacks { .. } => return Ok(None),
         }))
     }
 
     /// Registers `args[0]: trait_<args[1..]>`.
-    pub(crate) fn register_trait(&mut self, trait_: ItemKey, args: TyList, cause: Cause) -> Result<(), Stop> {
+    pub(crate) fn register_trait(
+        &mut self,
+        trait_: ItemKey,
+        args: TyList,
+        cause: Cause,
+    ) -> Result<(), Stop> {
         self.ty.register(Obligation { goal: Goal::Trait { trait_, args }, cause })?;
         Ok(())
     }
@@ -3807,9 +4371,17 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// borrow check's design B (borrow lowering `Lower::lay_through_impl`). A fn body's root
     /// is its block (an async fn's, its `async move` block), never a call, so no call's rows
     /// share that expression; every other reader of the rows asks at a call.
-    fn lowered_projection(&mut self, trait_: ItemKey, name: Name, args: TyList, mode: Lower, cause: Cause) -> Result<Ty, Stop> {
+    fn lowered_projection(
+        &mut self,
+        trait_: ItemKey,
+        name: Name,
+        args: TyList,
+        mode: Lower,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         let term = self.fresh()?;
-        self.ty.register(Obligation { goal: Goal::Projection { trait_, args, name, term }, cause })?;
+        self.ty
+            .register(Obligation { goal: Goal::Projection { trait_, args, name, term }, cause })?;
         if let Lower::Args(_) = mode {
             match cause {
                 Cause::Expr(e) => self.projected.push((e, trait_, Some(name), args)),
@@ -3824,9 +4396,16 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     }
 
     /// `<args[0] as trait_<args[1..]>>::name` as a fresh variable and a projection obligation.
-    pub(crate) fn project(&mut self, trait_: ItemKey, args: TyList, name: Name, cause: Cause) -> Result<Ty, Stop> {
+    pub(crate) fn project(
+        &mut self,
+        trait_: ItemKey,
+        args: TyList,
+        name: Name,
+        cause: Cause,
+    ) -> Result<Ty, Stop> {
         let term = self.fresh()?;
-        self.ty.register(Obligation { goal: Goal::Projection { trait_, args, name, term }, cause })?;
+        self.ty
+            .register(Obligation { goal: Goal::Projection { trait_, args, name, term }, cause })?;
         Ok(term)
     }
 
@@ -3853,7 +4432,13 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// Records `DiagCode::MissingLangItem` naming `item` at `at`. The body is tainted.
     pub(crate) fn missing_lang(&mut self, item: LangItem, at: At) {
         self.errors = self.errors.saturating_add(1);
-        self.diags.push(PendingDiag::because(DiagCode::MissingLangItem, at, Because::NoLangItem(item), None, None));
+        self.diags.push(PendingDiag::because(
+            DiagCode::MissingLangItem,
+            at,
+            Because::NoLangItem(item),
+            None,
+            None,
+        ));
     }
 
     /// A finding of `code` about `goal` entire (undecided, or unmet when `unmet`), with the leaf
@@ -3862,10 +4447,17 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// The type `<args[0] as trait_<args[1..]>>::name` is when one impl or bound selects it
     /// and decides it with no variable of its own (asked in a probe: nothing stays bound): the
     /// type an E0271 says was found. `None` when the trait goal fails or the type is not decided.
-    pub(crate) fn projection_found(&mut self, trait_: ItemKey, args: TyList, name: Name) -> Result<Option<Ty>, Stop> {
+    pub(crate) fn projection_found(
+        &mut self,
+        trait_: ItemKey,
+        args: TyList,
+        name: Name,
+    ) -> Result<Option<Ty>, Stop> {
         self.probe(|m| -> Result<Option<Ty>, Stop> {
             let mark = m.ty.var_mark();
-            let Some(crate::ty::Normalized::Certain(value)) = m.ty.normalize(trait_, args, name, &mut m.reads)? else {
+            let Some(crate::ty::Normalized::Certain(value)) =
+                m.ty.normalize(trait_, args, name, &mut m.reads)?
+            else {
                 return Ok(None);
             };
             let value = m.ty.resolve(value)?;
@@ -3874,15 +4466,26 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         })
     }
 
-    fn push_goal_finding(&mut self, code: DiagCode, at: At, goal: PendingGoal, unmet: bool) -> Result<(), Stop> {
-        let (PendingGoal::Trait { trait_, args } | PendingGoal::Projection { trait_, args, .. }) = goal;
+    fn push_goal_finding(
+        &mut self,
+        code: DiagCode,
+        at: At,
+        goal: PendingGoal,
+        unmet: bool,
+    ) -> Result<(), Stop> {
+        let (PendingGoal::Trait { trait_, args } | PendingGoal::Projection { trait_, args, .. }) =
+            goal;
         let found = if self.ty.list_len(args) > 0 { Some(self.ty.list_get(args, 0)) } else { None };
         let (leaf, why) = match (unmet, goal) {
             // An unmet trait goal: one walk of the solver gives the chain and its leaf, the
             // last step's goal under the root (`TypeCtx::why_leaf`'s rule).
             (true, PendingGoal::Trait { .. }) => match self.why_chain(trait_, args)? {
                 Some(why) => {
-                    let last = if why.len >= 2 { self.why_steps.last().and_then(|s| s.goal) } else { None };
+                    let last = if why.len >= 2 {
+                        self.why_steps.last().and_then(|s| s.goal)
+                    } else {
+                        None
+                    };
                     (last, Some(why))
                 }
                 None => (None, None),
@@ -3891,8 +4494,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             // An undecided goal (E0283, E0282): the chain to the goal under it that is
             // undecided by itself (`Solver::why_maybe`). Its leaf is no where-clause to fix:
             // the chain says what is not known.
-            (false, PendingGoal::Trait { .. }) => (None, self.why_maybe_chain(Goal::Trait { trait_, args })?),
-            (false, PendingGoal::Projection { name, term, .. }) => (None, self.why_maybe_chain(Goal::Projection { trait_, args, name, term })?),
+            (false, PendingGoal::Trait { .. }) => {
+                (None, self.why_maybe_chain(Goal::Trait { trait_, args })?)
+            }
+            (false, PendingGoal::Projection { name, term, .. }) => {
+                (None, self.why_maybe_chain(Goal::Projection { trait_, args, name, term })?)
+            }
         };
         let leaf = leaf.map(|(trait_, args)| PendingGoal::Trait { trait_, args });
         self.errors = self.errors.saturating_add(1);
@@ -3928,7 +4535,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// The autoderef steps of `base` (rustc's `Autoderef`): `base` first, then each builtin or
     /// overloaded deref, until a type that does not deref, a variable, or the recursion limit
     /// (the second value: E0055 when true).
-    pub(crate) fn autoderef(&mut self, base: Ty, raw_ptrs: bool) -> Result<(alloc::vec::Vec<Step>, bool), Stop> {
+    pub(crate) fn autoderef(
+        &mut self,
+        base: Ty,
+        raw_ptrs: bool,
+    ) -> Result<(alloc::vec::Vec<Step>, bool), Stop> {
         let out = self.autoderef_all(base, raw_ptrs)?;
         #[cfg(test)]
         let out = {
@@ -3941,7 +4552,11 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         Ok(out)
     }
 
-    fn autoderef_all(&mut self, base: Ty, raw_ptrs: bool) -> Result<(alloc::vec::Vec<Step>, bool), Stop> {
+    fn autoderef_all(
+        &mut self,
+        base: Ty,
+        raw_ptrs: bool,
+    ) -> Result<(alloc::vec::Vec<Step>, bool), Stop> {
         let mut steps = Vec::new();
         let mut cur = self.try_structurally_resolve(base)?;
         steps.push(Step { ty: cur, overloaded: false });
@@ -3952,18 +4567,42 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
                 // An object or rigid associated type projection can itself implement Deref, e.g.
                 // `impl Deref for dyn Inspector` or `type Guard<'a, T>: DerefMut<Target = T>`.
                 // Its Target is another receiver step with its own inherent methods and fields.
-                TyView::Adt(..) | TyView::Param(_) | TyView::Opaque(..) | TyView::Alias { .. } | TyView::Dynamic(_) => {
-                    match self.overloaded_deref_at(cur, DerefAt::Autoderef)? {
-                        Some(t) => (t, true),
-                        None => return Ok((steps, false)),
-                    }
-                }
-                TyView::Bool | TyView::Char | TyView::Int(_) | TyView::Uint(_) | TyView::Float(_) | TyView::Str
-                | TyView::Never | TyView::Tuple(_) | TyView::Record(..) | TyView::Union(_) | TyView::Ptr(..)
-                | TyView::Array(..) | TyView::Slice(_) | TyView::Pat(..) | TyView::FnDef(..) | TyView::FnPtr(..)
-                | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::Future(..) | TyView::CoroutineOf { .. }
-                | TyView::Foreign(_) | TyView::Infer(_) | TyView::Error | TyView::ConstValue { .. }
-                | TyView::ConstParam(_) | TyView::ConstInfer(_) | TyView::ExTrait(..) | TyView::ExProj { .. }
+                TyView::Adt(..)
+                | TyView::Param(_)
+                | TyView::Opaque(..)
+                | TyView::Alias { .. }
+                | TyView::Dynamic(_) => match self.overloaded_deref_at(cur, DerefAt::Autoderef)? {
+                    Some(t) => (t, true),
+                    None => return Ok((steps, false)),
+                },
+                TyView::Bool
+                | TyView::Char
+                | TyView::Int(_)
+                | TyView::Uint(_)
+                | TyView::Float(_)
+                | TyView::Str
+                | TyView::Never
+                | TyView::Tuple(_)
+                | TyView::Record(..)
+                | TyView::Union(_)
+                | TyView::Ptr(..)
+                | TyView::Array(..)
+                | TyView::Slice(_)
+                | TyView::Pat(..)
+                | TyView::FnDef(..)
+                | TyView::FnPtr(..)
+                | TyView::Closure(..)
+                | TyView::ClosureOf { .. }
+                | TyView::Future(..)
+                | TyView::CoroutineOf { .. }
+                | TyView::Foreign(_)
+                | TyView::Infer(_)
+                | TyView::Error
+                | TyView::ConstValue { .. }
+                | TyView::ConstParam(_)
+                | TyView::ConstInfer(_)
+                | TyView::ExTrait(..)
+                | TyView::ExProj { .. }
                 | TyView::ExAuto(_) => return Ok((steps, false)),
             };
             cur = self.try_structurally_resolve(next)?;
@@ -3992,7 +4631,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             // when `T: Deref<Target = U>`; the bound must hold).
             Some(crate::ty::Normalized::Ambiguous(t)) => {
                 let cause = self.place;
-                self.ty.register(Obligation { goal: Goal::Projection { trait_: deref, args, name: target, term: t }, cause })?;
+                self.ty.register(Obligation {
+                    goal: Goal::Projection { trait_: deref, args, name: target, term: t },
+                    cause,
+                })?;
                 Ok(Some(t))
             }
             // The operator `*`: `t: Deref` may hold, and the target is not decided yet. One
@@ -4005,7 +4647,10 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
             None if at == DerefAt::Operator => {
                 let u = self.fresh()?;
                 let cause = self.place;
-                self.ty.register(Obligation { goal: Goal::Projection { trait_: deref, args, name: target, term: u }, cause })?;
+                self.ty.register(Obligation {
+                    goal: Goal::Projection { trait_: deref, args, name: target, term: u },
+                    cause,
+                })?;
                 Ok(Some(u))
             }
             None => Ok(None),
@@ -4015,7 +4660,9 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
     /// Records the adjustments of an autoderef to step `n` of `steps` on `e`.
     pub(crate) fn adjust_autoderef(&mut self, e: ExprId, steps: &[Step], n: usize) {
         for s in steps.iter().skip(1).take(n) {
-            let kind = AdjustKind::Deref { overloaded: if s.overloaded { Some(Mutbl::Not) } else { None } };
+            let kind = AdjustKind::Deref {
+                overloaded: if s.overloaded { Some(Mutbl::Not) } else { None },
+            };
             self.adjust.push((e, kind, s.ty));
         }
     }
@@ -4032,7 +4679,12 @@ impl<'b, 'w, 'c, W: World, C: TypeCtx> Machine<'b, 'w, 'c, W, C> {
         match witness {
             Witness::ForeignSuperset(item, ordinal) => {
                 let at = if matches!(at, At::Body) { At::Expr(self.body.root) } else { at };
-                CheckError::ForeignWitness { gap: crate::EXTERNAL_WITNESS_GAP, item, ordinal: Some(ordinal), at: self.range_of(at) }
+                CheckError::ForeignWitness {
+                    gap: crate::EXTERNAL_WITNESS_GAP,
+                    item,
+                    ordinal: Some(ordinal),
+                    at: self.range_of(at),
+                }
             }
             Witness::Fixed | Witness::FailedCapture | Witness::LocalFlow | Witness::External => {
                 self.future_witness_gap(crate::INTERIOR_GAP, at)
@@ -4100,8 +4752,11 @@ fn lowering_reuses_scratch_after_a_rejected_hole() -> Result<(), Stop> {
     let reads = Reads::new_in(&world);
     let mut m = Machine::new_in(body.view(ItemKey(42), root), reads, &mut cx, Plant::None)?;
     let nodes = [
-        PNode::Bool, PNode::Infer, PNode::Tuple(List { start: 0, len: 3 }),
-        PNode::Array(PTy(1), PTy(1)), PNode::Pat(PTy(0), List { start: 4, len: 1 }),
+        PNode::Bool,
+        PNode::Infer,
+        PNode::Tuple(List { start: 0, len: 3 }),
+        PNode::Array(PTy(1), PTy(1)),
+        PNode::Pat(PTy(0), List { start: 4, len: 1 }),
     ];
     let items = [PTy(0), PTy(1), PTy(1)];
     let types = PTys::flat(&nodes, &items);
@@ -4127,12 +4782,19 @@ fn lowering_reuses_scratch_after_a_rejected_hole() -> Result<(), Stop> {
 
     assert_eq!(
         m.lower_sig_ty(types, PTy(u32::MAX), Cause::Body),
-        Err(Stop::Error(CheckError::Malformed(Malformed::TypeOrder { node: u32::MAX, child: u32::MAX }))),
+        Err(Stop::Error(CheckError::Malformed(Malformed::TypeOrder {
+            node: u32::MAX,
+            child: u32::MAX
+        }))),
     );
     // Pat appends its base before discovering the invalid list. No child may leak out.
     assert_eq!(
         m.lower_sig_ty(types, PTy(4), Cause::Body),
-        Err(Stop::Error(CheckError::Malformed(Malformed::List { column: "types.lists", start: 4, len: 1 }))),
+        Err(Stop::Error(CheckError::Malformed(Malformed::List {
+            column: "types.lists",
+            start: 4,
+            len: 1
+        }))),
     );
     assert!(m.lower_scratch.kids.is_empty());
     let array = m.lower_sig_ty(types, PTy(3), Cause::Body)?;
@@ -4155,8 +4817,22 @@ fn normalization_reuses_scratch_after_projection_bindings_change() -> Result<(),
     let boolean = world.ty(PNode::Bool);
     let byte = world.u8();
     let word = world.u16();
-    world.imp("HasOutput for bool", 0, boolean, Some((trait_, &[])), &[("Output", byte)], Default::default());
-    world.imp("HasOutput for u8", 0, byte, Some((trait_, &[])), &[("Output", word)], Default::default());
+    world.imp(
+        "HasOutput for bool",
+        0,
+        boolean,
+        Some((trait_, &[])),
+        &[("Output", byte)],
+        Default::default(),
+    );
+    world.imp(
+        "HasOutput for u8",
+        0,
+        byte,
+        Some((trait_, &[])),
+        &[("Output", word)],
+        Default::default(),
+    );
     world.finish();
 
     let mut body = Bb::new();
@@ -4186,14 +4862,21 @@ fn normalization_reuses_scratch_after_projection_bindings_change() -> Result<(),
         let snap = m.ty.snapshot();
         let args = m.mk_list(&[input])?;
         let alias = m.mk(TyView::Alias { trait_, name: Name::of("Output"), args })?;
-        assert!(m.ty.terms.unify(SolverTy(var.0), SolverTy(alias.0), Relate::Structural, &mut deferred).map_err(CheckError::Solve)?);
+        assert!(
+            m.ty.terms
+                .unify(SolverTy(var.0), SolverTy(alias.0), Relate::Structural, &mut deferred)
+                .map_err(CheckError::Solve)?
+        );
         assert!(deferred.is_empty());
         assert_eq!(m.ty.shallow_resolve(var), alias);
 
         let elements = m.mk_list(&[boolean, output, output])?;
         let expected = m.mk(TyView::Tuple(elements))?;
         assert_eq!(m.try_structurally_resolve(tuple), Ok(expected));
-        assert_eq!((m.alias_work.capacity(), m.alias_done.capacity(), m.alias_items.capacity()), capacity);
+        assert_eq!(
+            (m.alias_work.capacity(), m.alias_done.capacity(), m.alias_items.capacity()),
+            capacity
+        );
         assert!(m.alias_work.is_empty() && m.alias_done.is_empty() && m.alias_items.is_empty());
         m.ty.rollback_to(snap);
     }
@@ -4213,7 +4896,14 @@ fn projection_equality_keeps_the_term_and_place() -> Result<(), Stop> {
     let receipt = world.strukt("Receipt", 0, &[]);
     // By path: a world trait in scope has an `adt(&self, ..)` that plain method lookup finds first.
     let output = Fx::adt(&mut world, receipt, &[]);
-    world.imp("HasOutput for bool", 0, boolean, Some((trait_, &[])), &[("Output", output)], Default::default());
+    world.imp(
+        "HasOutput for bool",
+        0,
+        boolean,
+        Some((trait_, &[])),
+        &[("Output", output)],
+        Default::default(),
+    );
     world.finish();
 
     let mut body = Bb::new();
@@ -4224,8 +4914,11 @@ fn projection_equality_keeps_the_term_and_place() -> Result<(), Stop> {
     let name = Name::of("Output");
     let args = m.mk_list(&[m.common.bool_])?;
     let alias = m.mk(TyView::Alias { trait_, name, args })?;
-    let TyKind::Alias(_, kind, def, list) = m.ty.terms.kind(SolverTy(alias.0)) else { panic!("expected a projection") };
-    let rigid = Ty(m.ty.terms.mk(TyKind::Alias(Rigid::Yes, kind, def, list)).map_err(CheckError::Solve)?.0);
+    let TyKind::Alias(_, kind, def, list) = m.ty.terms.kind(SolverTy(alias.0)) else {
+        panic!("expected a projection")
+    };
+    let rigid =
+        Ty(m.ty.terms.mk(TyKind::Alias(Rigid::Yes, kind, def, list)).map_err(CheckError::Solve)?.0);
     let empty = m.mk_list(&[])?;
     let receipt = m.mk(TyView::Adt(receipt, empty))?;
     let cause = Cause::Expr(root);
@@ -4246,8 +4939,13 @@ fn projection_equality_keeps_the_term_and_place() -> Result<(), Stop> {
     m.select_all()?;
     let [diag] = m.diags.as_slice() else { panic!("expected one projection error: {:?}", m.diags) };
     assert_eq!((diag.code, diag.at), (DiagCode::ProjectionMismatch, At::Expr(root)));
-    assert_eq!((diag.found, diag.expected.map(|t| m.ty.shallow_resolve(t)), diag.name), (Some(receipt), Some(m.common.u8_), Some(name)));
-    let Some((PendingGoal::Projection { trait_: tr, name: assoc, args: substs, term }, None)) = diag.unmet else {
+    assert_eq!(
+        (diag.found, diag.expected.map(|t| m.ty.shallow_resolve(t)), diag.name),
+        (Some(receipt), Some(m.common.u8_), Some(name))
+    );
+    let Some((PendingGoal::Projection { trait_: tr, name: assoc, args: substs, term }, None)) =
+        diag.unmet
+    else {
         panic!("expected the failed projection: {diag:?}");
     };
     assert_eq!((tr, assoc, substs, m.ty.shallow_resolve(term)), (trait_, name, args, m.common.u8_));

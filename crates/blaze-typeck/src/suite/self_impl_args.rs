@@ -90,12 +90,20 @@ fn world_w() -> (Fx, ItemKey) {
 
 /// The body `{ <segments> }` of `owner`, checked: its differences from `want` (the path is
 /// expression 0, the block expression 1), and its diagnostic codes.
-fn path_body(fx: &Fx, owner: ItemKey, segments: &[&str], want: &Want<'_>) -> (Vec<String>, Vec<DiagCode>) {
+fn path_body(
+    fx: &Fx,
+    owner: ItemKey,
+    segments: &[&str],
+    want: &Want<'_>,
+) -> (Vec<String>, Vec<DiagCode>) {
     let mut b = Bb::new();
     let p = b.path(segments);
     let root = b.block(&[], Some(p));
     let c = check_body(fx, &b, owner, root, Plant::None, InferPlant::None);
-    let lines: Vec<String> = differences(fx, &b, &c, want).into_iter().filter(|l| !l.contains("no expectation written")).collect();
+    let lines: Vec<String> = differences(fx, &b, &c, want)
+        .into_iter()
+        .filter(|l| !l.contains("no expectation written"))
+        .collect();
     (lines, c.diags.iter().map(|d| d.code).collect())
 }
 
@@ -125,5 +133,8 @@ fn self_takes_the_impls_own_arguments() {
 
     let none = Want { exprs: &[], pats: &[], diags: &[] };
     let (_, codes) = path_body(&fx, k, &["C", "H"], &none);
-    assert!(codes.contains(&DiagCode::AnnotationsNeeded), "k: want E0282 (AnnotationsNeeded) for `C::H`, got {codes:?}");
+    assert!(
+        codes.contains(&DiagCode::AnnotationsNeeded),
+        "k: want E0282 (AnnotationsNeeded) for `C::H`, got {codes:?}"
+    );
 }

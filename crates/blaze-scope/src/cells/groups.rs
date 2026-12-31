@@ -43,17 +43,19 @@
 //! ([`NameGroup::scope_of`] reads one in place). Sorted throughout: two solves of one text
 //! write equal bytes (rule 25).
 
-
-use hashbrown::HashMap;
-use blaze_ids::id::{ContentId, ItemKey};
 use alloc::vec::Vec;
+use blaze_ids::id::{ContentId, ItemKey};
+use hashbrown::HashMap;
 
 use super::decide::{Seen, digest};
-use super::{Cell, CellId, Cells, FragId, Hold, ItemId, Layer, ModId, NAMESPACES, Node, Skip, Slot, Step, Value};
-use crate::cell_key::{CellKey, cell_key};
-use crate::cell_key::NameCell;
-use crate::scope::Resolved;
+use super::{
+    Cell, CellId, Cells, FragId, Hold, ItemId, Layer, ModId, NAMESPACES, Node, Skip, Slot, Step,
+    Value,
+};
 use crate::Namespace;
+use crate::cell_key::NameCell;
+use crate::cell_key::{CellKey, cell_key};
+use crate::scope::Resolved;
 use alloc::collections::BTreeSet;
 
 /// A decided value as a group read records it.
@@ -172,10 +174,14 @@ impl GroupRead {
             GroupSeen::Speculated => Err(of),
         };
         Ok(match self {
-            GroupRead::Binding { table, name, seen: s } => (table, NameCell::Binding { module: table, name }.key(), seen(s, table)?),
+            GroupRead::Binding { table, name, seen: s } => {
+                (table, NameCell::Binding { module: table, name }.key(), seen(s, table)?)
+            }
             GroupRead::Globs { table, seen: s } => (table, globs_cell(table), s),
             GroupRead::Textual { module, seen: s } => (module, textual_cell(module), s),
-            GroupRead::Expansion { call, seen: s } => (call, NameCell::Expansion { call }.key(), seen(s, call)?),
+            GroupRead::Expansion { call, seen: s } => {
+                (call, NameCell::Expansion { call }.key(), seen(s, call)?)
+            }
         })
     }
 }
@@ -209,7 +215,9 @@ pub fn write_groups<'a, N: crate::Name>(
         let mut reads = <[_]>::to_vec(&shape.reads);
         reads.extend(shape.calls.iter().map(|&call| GroupRead::Expansion {
             call,
-            seen: made(call).map_or(GroupSeen::Absent, |text| GroupSeen::Digest(ContentId::of(EXPANSION_DOMAIN, text.as_bytes()))),
+            seen: made(call).map_or(GroupSeen::Absent, |text| {
+                GroupSeen::Digest(ContentId::of(EXPANSION_DOMAIN, text.as_bytes()))
+            }),
         }));
         reads.sort_unstable();
         let mut cells_read: Vec<(ItemKey, [u8; 16], ContentId)> = Vec::with_capacity(reads.len());
@@ -285,7 +293,9 @@ fn skip_seen(b: &[u8], at: &mut usize) -> Result<(), RecordError> {
     let tag = take(b, at, 1)?[0];
     match tag {
         0 | 1 => {}
-        2 => { take(b, at, 32)?; }
+        2 => {
+            take(b, at, 32)?;
+        }
         tag => return Err(RecordError::Tag { at: start, tag }),
     }
     Ok(())
@@ -301,9 +311,15 @@ impl NameGroup {
 }
 
 /// `member`'s scope in the record `b` of a group of `members` ([`NameGroup::scope_of`]).
-pub(crate) fn scope_in<'b>(members: &[ItemKey], b: &'b [u8], member: ItemKey) -> Result<&'b [u8], RecordError> {
+pub(crate) fn scope_in<'b>(
+    members: &[ItemKey],
+    b: &'b [u8],
+    member: ItemKey,
+) -> Result<&'b [u8], RecordError> {
     {
-        let index = members.binary_search(&member).map_err(|_| RecordError::NotMember { module: member })?;
+        let index = members
+            .binary_search(&member)
+            .map_err(|_| RecordError::NotMember { module: member })?;
         let mut at = 0usize;
         if take(b, &mut at, 4)? != MAGIC {
             return Err(RecordError::Magic);
@@ -343,7 +359,9 @@ pub(crate) fn scope_in<'b>(members: &[ItemKey], b: &'b [u8], member: ItemKey) ->
         let mut selected = None;
         for i in 0..members.len() {
             let len = take(b, &mut at, 8)?;
-            let len = u64::from_le_bytes([len[0], len[1], len[2], len[3], len[4], len[5], len[6], len[7]]);
+            let len = u64::from_le_bytes([
+                len[0], len[1], len[2], len[3], len[4], len[5], len[6], len[7],
+            ]);
             let len = usize::try_from(len).map_err(|_| RecordError::Short { at })?;
             let pad = (SCOPE_ALIGN - at % SCOPE_ALIGN) % SCOPE_ALIGN;
             if take(b, &mut at, pad)?.iter().any(|&byte| byte != 0) {
@@ -373,12 +391,24 @@ impl core::fmt::Display for GroupsError {
         match self {
             GroupsError::Layout { what } => write!(f, "names groups: {what}"),
             GroupsError::Waited { module, reader, on } => {
-                write!(f, "names groups: {reader:?} of module {module:?} read the undecided {on:?} over the solved crate")
+                write!(
+                    f,
+                    "names groups: {reader:?} of module {module:?} read the undecided {on:?} over the solved crate"
+                )
             }
-            GroupsError::Scope { module, error } => write!(f, "names groups: the scope of module {module:?}: {error:?}"),
-            GroupsError::Speculated { module } => write!(f, "names groups: a cell of module {module:?} was read while the module still grew"),
-            GroupsError::Own { module, error } => write!(f, "names groups: the own text of module {module:?}: {error:?}"),
-            GroupsError::NoScope { module } => write!(f, "names groups: member {module:?} has no finished scope"),
+            GroupsError::Scope { module, error } => {
+                write!(f, "names groups: the scope of module {module:?}: {error:?}")
+            }
+            GroupsError::Speculated { module } => write!(
+                f,
+                "names groups: a cell of module {module:?} was read while the module still grew"
+            ),
+            GroupsError::Own { module, error } => {
+                write!(f, "names groups: the own text of module {module:?}: {error:?}")
+            }
+            GroupsError::NoScope { module } => {
+                write!(f, "names groups: member {module:?} has no finished scope")
+            }
         }
     }
 }
@@ -388,7 +418,13 @@ impl core::fmt::Display for GroupsError {
 pub enum NodeAt {
     /// A cell of `module`: its namespace, its name's cell key, its layer (0 full, 1 globs), and
     /// whether the groups pass made it (no node of the solve asked for it).
-    Cell { module: ItemKey, ns: blaze_surface::Namespace, name: CellKey, layer: u8, made_by_pass: bool },
+    Cell {
+        module: ItemKey,
+        ns: blaze_surface::Namespace,
+        name: CellKey,
+        layer: u8,
+        made_by_pass: bool,
+    },
     /// An import or a call of `module`, by its index there; `call` for a macro call.
     Item { module: ItemKey, index: u32, call: bool },
 }
@@ -421,7 +457,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     self.cells[top].value = Some(v);
                     stack.pop();
                 }
-                Step::Wait(Node::Cell(d)) if made(d, self) && !stack.contains(&d) && stack.len() < MOST_SETTLED => stack.push(d),
+                Step::Wait(Node::Cell(d))
+                    if made(d, self) && !stack.contains(&d) && stack.len() < MOST_SETTLED =>
+                {
+                    stack.push(d)
+                }
                 Step::Wait(_) => {
                     settled = false;
                     break;
@@ -434,7 +474,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
     /// `m`'s binding of `name` ([`Cells::own_value`]) over the finished values, each cell the
     /// pass made on the way settled; `Err` names the undecided node it stopped on.
-    fn settled_own(&mut self, m: ModId, ns: Namespace, name: N, cells_before: usize) -> Result<Option<Value>, Node> {
+    fn settled_own(
+        &mut self,
+        m: ModId,
+        ns: Namespace,
+        name: N,
+        cells_before: usize,
+    ) -> Result<Option<Value>, Node> {
         let mut last = None;
         for _ in 0..=MOST_SETTLED {
             match self.own_value(m, ns, name, None) {
@@ -494,7 +540,13 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// the binding cell of the name where the lookup is; when that is absent, the module's globs
     /// cell and the same lookup in each glob's source, each module once (bounded by the module
     /// count). A dependency's cell, an enum's and an unread module's are their decided value.
-    fn read_through(&mut self, c: CellId, reader: ModId, rows: &mut Vec<(ModId, GroupRead)>, cells_before: usize) -> Result<(), Node> {
+    fn read_through(
+        &mut self,
+        c: CellId,
+        reader: ModId,
+        rows: &mut Vec<(ModId, GroupRead)>,
+        cells_before: usize,
+    ) -> Result<(), Node> {
         let Cell { module: first, ns, name, layer, .. } = self.cells[c];
         let cell = cell_key(ns, name.as_ref());
         let mut walked: BTreeSet<ModId> = BTreeSet::new();
@@ -507,7 +559,10 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 if !walked.insert(t) {
                     continue;
                 }
-                let (foreign, growth) = (self.modules[t as usize].foreign || self.modules[t as usize].unread, self.modules[t as usize].growth);
+                let (foreign, growth) = (
+                    self.modules[t as usize].foreign || self.modules[t as usize].unread,
+                    self.modules[t as usize].growth,
+                );
                 let seen = if foreign {
                     let made = self.make_cell(t, ns, name, Layer::Full);
                     group_seen(self.cells[made].value)
@@ -518,7 +573,14 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         Some(v) => group_seen(Some(v)),
                         None => {
                             if t != reader {
-                                rows.push((t, GroupRead::Binding { table: key, name: cell, seen: GroupSeen::Absent }));
+                                rows.push((
+                                    t,
+                                    GroupRead::Binding {
+                                        table: key,
+                                        name: cell,
+                                        seen: GroupSeen::Absent,
+                                    },
+                                ));
                             }
                             todo.push((t, true));
                             continue;
@@ -547,11 +609,21 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     Layer::Full => 0,
                     Layer::Globs => 1,
                 };
-                NodeAt::Cell { module: self.modules[cell.module as usize].key, ns: cell.ns, name: cell_key(cell.ns, cell.name.as_ref()), layer, made_by_pass: c >= cells_before }
+                NodeAt::Cell {
+                    module: self.modules[cell.module as usize].key,
+                    ns: cell.ns,
+                    name: cell_key(cell.ns, cell.name.as_ref()),
+                    layer,
+                    made_by_pass: c >= cells_before,
+                }
             }
             Node::Item(j) => {
                 let it = &self.items[j as usize];
-                NodeAt::Item { module: self.modules[it.module as usize].key, index: it.index, call: it.call.is_some() }
+                NodeAt::Item {
+                    module: self.modules[it.module as usize].key,
+                    index: it.index,
+                    call: it.call.is_some(),
+                }
             }
         }
     }
@@ -581,13 +653,19 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         let mut local: Vec<ModId> = Vec::new();
         for (m, module) in self.modules.iter().enumerate() {
             if written(module.key) {
-                local.push(ModId::try_from(m).map_err(|_| GroupsError::Layout { what: "module id" })?);
+                local.push(
+                    ModId::try_from(m).map_err(|_| GroupsError::Layout { what: "module id" })?,
+                );
             }
         }
         local.sort_unstable_by_key(|&m| self.modules[m as usize].key);
-        let mut at: HashMap<ModId, u32, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut at: HashMap<ModId, u32, foldhash::fast::FixedState> =
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         for (i, &m) in local.iter().enumerate() {
-            at.insert(m, u32::try_from(i).map_err(|_| GroupsError::Layout { what: "module index" })?);
+            at.insert(
+                m,
+                u32::try_from(i).map_err(|_| GroupsError::Layout { what: "module index" })?,
+            );
         }
         // Each module's items, taken before any re-run makes a cell. A module's reads are its
         // items' and its own bindings' alone: a cell some other module asked of it is that
@@ -598,7 +676,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         }
         for (j, item) in self.items.iter().enumerate() {
             if let (Some(&i), Some(_)) = (at.get(&item.module), item.outcome) {
-                items_of[i as usize].push(ItemId::try_from(j).map_err(|_| GroupsError::Layout { what: "item id" })?);
+                items_of[i as usize].push(
+                    ItemId::try_from(j).map_err(|_| GroupsError::Layout { what: "item id" })?,
+                );
             }
         }
         // Each module's direct reads.
@@ -623,7 +703,14 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 match self.settled_own(m, ns, name, cells_before) {
                     Ok(Some(v)) => {
                         if let GroupSeen::Digest(d) = group_seen(Some(v)) {
-                            binds.push((NameCell::Binding { module: module_key, name: cell_key(ns, name.as_ref()) }.key(), d));
+                            binds.push((
+                                NameCell::Binding {
+                                    module: module_key,
+                                    name: cell_key(ns, name.as_ref()),
+                                }
+                                .key(),
+                                d,
+                            ));
                         }
                     }
                     Ok(None) => {}
@@ -631,8 +718,18 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         self.decide_log = None;
                         self.textual_log = None;
                         self.textual_rec_log = None;
-                        let reader = NodeAt::Cell { module: module_key, ns, name: cell_key(ns, name.as_ref()), layer: 0, made_by_pass: false };
-                        return Err(GroupsError::Waited { module: module_key, reader, on: self.node_at(on, cells_before) });
+                        let reader = NodeAt::Cell {
+                            module: module_key,
+                            ns,
+                            name: cell_key(ns, name.as_ref()),
+                            layer: 0,
+                            made_by_pass: false,
+                        };
+                        return Err(GroupsError::Waited {
+                            module: module_key,
+                            reader,
+                            on: self.node_at(on, cells_before),
+                        });
                     }
                 }
             }
@@ -646,7 +743,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                             self.decide_log = None;
                             self.textual_log = None;
                             self.textual_rec_log = None;
-                            return Err(GroupsError::Waited { module: module_key, reader: self.node_at(Node::Item(j), cells_before), on: self.node_at(on, cells_before) });
+                            return Err(GroupsError::Waited {
+                                module: module_key,
+                                reader: self.node_at(Node::Item(j), cells_before),
+                                on: self.node_at(on, cells_before),
+                            });
                         }
                     }
                 }
@@ -672,7 +773,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             let mut rows: Vec<(ModId, GroupRead)> = Vec::new();
             for &c in cells.iter() {
                 if let Err(on) = self.read_through(c, m, &mut rows, cells_before) {
-                    return Err(GroupsError::Waited { module: module_key, reader: self.node_at(Node::Cell(c), cells_before), on: self.node_at(on, cells_before) });
+                    return Err(GroupsError::Waited {
+                        module: module_key,
+                        reader: self.node_at(Node::Cell(c), cells_before),
+                        on: self.node_at(on, cells_before),
+                    });
                 }
             }
             rows.sort_unstable();
@@ -691,7 +796,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
         }
         let components = { strong_components(&edges) }?;
         // Each expansion's fragment by its call's key: what a textual digest names it by.
-        let mut expansion_of: HashMap<FragId, ItemKey, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut expansion_of: HashMap<FragId, ItemKey, foldhash::fast::FixedState> =
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         for it in self.items.iter() {
             if let (Some(x), Some(at)) = (it.expansion, it.call) {
                 expansion_of.insert(x, at.key);
@@ -703,9 +809,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             frags_of.push(Vec::new());
         }
         for (f, frag) in self.frags.iter().enumerate() {
-            frags_of[frag.module as usize].push(FragId::try_from(f).map_err(|_| GroupsError::Layout { what: "fragment id" })?);
+            frags_of[frag.module as usize].push(
+                FragId::try_from(f).map_err(|_| GroupsError::Layout { what: "fragment id" })?,
+            );
         }
-        let mut textual: HashMap<ModId, ContentId, foldhash::fast::FixedState> = HashMap::with_hasher(foldhash::fast::FixedState::default());
+        let mut textual: HashMap<ModId, ContentId, foldhash::fast::FixedState> =
+            HashMap::with_hasher(foldhash::fast::FixedState::default());
         // A module outside a one-group solve's members has no fragment here: its textual
         // cell's digest is its record's.
         for (&t, r) in self.recorded_textual.iter() {
@@ -731,8 +840,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 rows.extend(r.rows.iter().filter(|(t, _)| !inside(*t)).map(|(_, row)| *row));
                 for &t in r.texts.iter() {
                     if !inside(t) {
-                        let seen = self.textual_digest(t, &frags_of, &expansion_of, &mut textual, done)?;
-                        rows.push(GroupRead::Textual { module: self.modules[t as usize].key, seen });
+                        let seen =
+                            self.textual_digest(t, &frags_of, &expansion_of, &mut textual, done)?;
+                        rows.push(GroupRead::Textual {
+                            module: self.modules[t as usize].key,
+                            seen,
+                        });
                     }
                 }
             }
@@ -854,7 +967,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                     if let Some(frag) = usize::try_from(f).ok().and_then(|i| self.frags.get(i)) {
                         for &(_, slot) in frag.slots.iter() {
                             let Slot::Mod(child, true) = slot else { continue };
-                            let Some(c) = usize::try_from(child).ok().and_then(|i| self.modules.get(i)) else { continue };
+                            let Some(c) =
+                                usize::try_from(child).ok().and_then(|i| self.modules.get(i))
+                            else {
+                                continue;
+                            };
                             if !c.foreign
                                 && !c.unread
                                 && c.text != FragId::MAX
@@ -869,8 +986,10 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 if !children.is_empty() {
                     stack.push(Frame { cur: frame.cur, frags: frame.frags, ready: true });
                     for &child in children.iter().rev() {
-                        if let Some(of) = usize::try_from(child).ok().and_then(|i| frags_of.get(i)) {
-                            let mut cf: Vec<(Option<ItemKey>, FragId)> = Vec::with_capacity(of.len());
+                        if let Some(of) = usize::try_from(child).ok().and_then(|i| frags_of.get(i))
+                        {
+                            let mut cf: Vec<(Option<ItemKey>, FragId)> =
+                                Vec::with_capacity(of.len());
                             cf.extend(of.iter().map(|&f| (expansion_of.get(&f).copied(), f)));
                             cf.sort_unstable_by_key(|(call, _)| *call);
                             stack.push(Frame { cur: child, frags: cf, ready: false });
@@ -899,7 +1018,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                         Slot::Rules(name, def, export) => {
                             b.push(1);
                             let name = name.as_ref().as_bytes();
-                            let len = u32::try_from(name.len()).map_err(|_| GroupsError::Layout { what: "macro name length" })?;
+                            let len = u32::try_from(name.len())
+                                .map_err(|_| GroupsError::Layout { what: "macro name length" })?;
                             b.extend_from_slice(&len.to_le_bytes());
                             b.extend_from_slice(name);
                             b.extend_from_slice(&def.key.0.0);
@@ -947,15 +1067,27 @@ fn seen_bytes(b: &mut Vec<u8>, seen: GroupSeen) {
 }
 
 /// The record of one group: its members (sorted), its reads (sorted) and each member's scope.
-fn record<N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupRead], done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>) -> Result<Vec<u8>, GroupsError> {
+fn record<N: crate::Name>(
+    members: &[ItemKey],
+    own: &[ContentId],
+    rows: &[GroupRead],
+    done: &HashMap<ItemKey, Resolved<N>, foldhash::fast::FixedState>,
+) -> Result<Vec<u8>, GroupsError> {
     let mut b: Vec<u8> = Vec::new();
     b.extend_from_slice(&MAGIC);
     b.extend_from_slice(&FORM.to_le_bytes());
-    if members.is_empty() || members.len() != own.len() || members.windows(2).any(|pair| pair[0] >= pair[1]) {
-        return Err(GroupsError::Layout { what: "expected sorted unique members and one own digest per member" });
+    if members.is_empty()
+        || members.len() != own.len()
+        || members.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(GroupsError::Layout {
+            what: "expected sorted unique members and one own digest per member",
+        });
     }
-    let member_count = u32::try_from(members.len()).map_err(|_| GroupsError::Layout { what: "too many members" })?;
-    let row_count = u32::try_from(rows.len()).map_err(|_| GroupsError::Layout { what: "too many reads" })?;
+    let member_count = u32::try_from(members.len())
+        .map_err(|_| GroupsError::Layout { what: "too many members" })?;
+    let row_count =
+        u32::try_from(rows.len()).map_err(|_| GroupsError::Layout { what: "too many reads" })?;
     b.extend_from_slice(&member_count.to_le_bytes());
     b.extend_from_slice(&row_count.to_le_bytes());
     for (k, o) in members.iter().zip(own.iter()) {
@@ -991,11 +1123,15 @@ fn record<N: crate::Name>(members: &[ItemKey], own: &[ContentId], rows: &[GroupR
         // Every member is a key of `done` (the graph's nodes are); one missing would misalign
         // the scopes [`NameGroup::scope_of`] reads.
         let Some(resolved) = done.get(k) else { return Err(GroupsError::NoScope { module: *k }) };
-        let scope = resolved.scope.write().map_err(|error| GroupsError::Scope { module: *k, error })?;
+        let scope =
+            resolved.scope.write().map_err(|error| GroupsError::Scope { module: *k, error })?;
         b.extend_from_slice(&(scope.len() as u64).to_le_bytes());
         // Each scope at a 16-byte offset: read in place from a record held aligned.
         let pad = (SCOPE_ALIGN - b.len() % SCOPE_ALIGN) % SCOPE_ALIGN;
-        let aligned = b.len().checked_add(pad).ok_or(GroupsError::Layout { what: "scope padding overflow" })?;
+        let aligned = b
+            .len()
+            .checked_add(pad)
+            .ok_or(GroupsError::Layout { what: "scope padding overflow" })?;
         b.resize(aligned, 0);
         b.extend_from_slice(&scope);
     }

@@ -44,7 +44,8 @@ use alloc::vec::Vec as StdVec;
 use blaze_sim::{Broke, Config, Tape};
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{
-    BinOp, BodyView, Checked, Expr, ExprId, InferCtx, IntTy, ItemKey, LangItem, Needs, Outcome, PNode, PortableTys, UintTy, UnOp,
+    BinOp, BodyView, Checked, Expr, ExprId, InferCtx, IntTy, ItemKey, LangItem, Needs, Outcome,
+    PNode, PortableTys, UintTy, UnOp,
 };
 
 use crate::test_fixtures::Fixture;
@@ -64,7 +65,8 @@ fn world() -> World {
     let i64_ = fx.ty(PNode::Int(IntTy::I64));
     let never = fx.ty(PNode::Never);
     let main = fx.func("main", 0, &[], i64_, StdVec::new());
-    let panics = PanicConst::ALL.iter().map(|p| fx.func(p.lang(), 0, &[], never, StdVec::new())).collect();
+    let panics =
+        PanicConst::ALL.iter().map(|p| fx.func(p.lang(), 0, &[], never, StdVec::new())).collect();
     fx.finish();
     World { fx, main, panics }
 }
@@ -88,7 +90,18 @@ const U8: Int = int(8, false);
 const ISIZE: Int = Int { bits: 64, signed: true, ptr: true };
 const USIZE: Int = Int { bits: 64, signed: false, ptr: true };
 
-const INTS: [Int; 10] = [int(8, true), int(16, true), int(32, true), int(64, true), ISIZE, U8, int(16, false), int(32, false), int(64, false), USIZE];
+const INTS: [Int; 10] = [
+    int(8, true),
+    int(16, true),
+    int(32, true),
+    int(64, true),
+    ISIZE,
+    U8,
+    int(16, false),
+    int(32, false),
+    int(64, false),
+    USIZE,
+];
 
 impl Int {
     fn node(self) -> PNode {
@@ -117,7 +130,11 @@ impl Int {
     /// Bits `v` (masked) read as a value of this type.
     fn value(self, v: u128) -> i128 {
         let v = v & self.mask();
-        if self.signed && v >> (self.bits - 1) == 1 { v.cast_signed() - (1i128 << self.bits) } else { v.cast_signed() }
+        if self.signed && v >> (self.bits - 1) == 1 {
+            v.cast_signed() - (1i128 << self.bits)
+        } else {
+            v.cast_signed()
+        }
     }
 
     fn min(self) -> i128 {
@@ -206,10 +223,18 @@ fn definition(form: Form, t: Int, checks: bool, a: u128, b: u128) -> End {
             let amount = b & t.mask();
             let shl = op == BinOp::Shl;
             if checks && amount >= u128::from(t.bits) {
-                return End::Panic(if shl { PanicConst::ShlOverflow } else { PanicConst::ShrOverflow });
+                return End::Panic(if shl {
+                    PanicConst::ShlOverflow
+                } else {
+                    PanicConst::ShrOverflow
+                });
             }
             let n = fixture_ok(u32::try_from(amount % u128::from(t.bits)), "shift count");
-            End::Value(if shl { t.wrapped_as_i64(((a & t.mask()) << n).cast_signed()) } else { t.wrapped_as_i64(x >> n) })
+            End::Value(if shl {
+                t.wrapped_as_i64(((a & t.mask()) << n).cast_signed())
+            } else {
+                t.wrapped_as_i64(x >> n)
+            })
         }
         Form::Neg => {
             if checks && x == t.min() {
@@ -231,28 +256,40 @@ fn put(b: &mut Bb, x: Expr) -> ExprId {
 /// The module doc's `main`, after `pad` statements `let _pad: u64 = <k>;` (each at least one
 /// LIR value, so a `pad` past 2048 puts the operation's cells past `sp + 32 KiB`: see
 /// [`FAR_PAD`]). `Form::Assign` is `let mut a: T = x as T; a op= b; a as i64`.
-fn main_body(form: Form, t: Int, a: u128, b: u128, pad: u32) -> (Bb, ExprId, StdVec<(ExprId, u128)>) {
+fn main_body(
+    form: Form,
+    t: Int,
+    a: u128,
+    b: u128,
+    pad: u32,
+) -> (Bb, ExprId, StdVec<(ExprId, u128)>) {
     let mut bb = Bb::new();
     let mut lits = StdVec::new();
     let mut stmts = StdVec::new();
-    let (ty, uty, i64_, u64_) = (bb.ty(t.node()), bb.ty(t.unsigned()), bb.ty(PNode::Int(IntTy::I64)), bb.ty(PNode::Uint(UintTy::U64)));
+    let (ty, uty, i64_, u64_) = (
+        bb.ty(t.node()),
+        bb.ty(t.unsigned()),
+        bb.ty(PNode::Int(IntTy::I64)),
+        bb.ty(PNode::Uint(UintTy::U64)),
+    );
     for k in 0..pad {
         let lit = bb.int(None);
         lits.push((lit, u128::from(k)));
         let p = bb.bind("_pad");
         stmts.push(bb.let_(p, Some(u64_), lit));
     }
-    let mut operand = |bb: &mut Bb, stmts: &mut StdVec<_>, raw: &str, name: &str, bits: u128, mutable: bool| {
-        let lit = bb.int(None);
-        lits.push((lit, bits & t.mask()));
-        let p = bb.bind(raw);
-        stmts.push(bb.let_(p, Some(uty), lit));
-        let x = bb.local(p);
-        let cast = put(bb, Expr::Cast { operand: x, ty });
-        let q = if mutable { bb.bind_mut(name) } else { bb.bind(name) };
-        stmts.push(bb.let_(q, Some(ty), cast));
-        (q, bb.local(q))
-    };
+    let mut operand =
+        |bb: &mut Bb, stmts: &mut StdVec<_>, raw: &str, name: &str, bits: u128, mutable: bool| {
+            let lit = bb.int(None);
+            lits.push((lit, bits & t.mask()));
+            let p = bb.bind(raw);
+            stmts.push(bb.let_(p, Some(uty), lit));
+            let x = bb.local(p);
+            let cast = put(bb, Expr::Cast { operand: x, ty });
+            let q = if mutable { bb.bind_mut(name) } else { bb.bind(name) };
+            stmts.push(bb.let_(q, Some(ty), cast));
+            (q, bb.local(q))
+        };
     let (pa, l) = operand(&mut bb, &mut stmts, "x", "a", a, matches!(form, Form::Assign(_)));
     let value = match form {
         Form::Bin(op) => {
@@ -309,8 +346,16 @@ extern "C" fn host_panic<const INDEX: i32>() {
 
 /// The host fns, in [`PanicConst::ALL`]'s order.
 const HOSTS: [extern "C" fn(); PanicConst::ALL.len()] = [
-    host_panic::<0>, host_panic::<1>, host_panic::<2>, host_panic::<3>, host_panic::<4>,
-    host_panic::<5>, host_panic::<6>, host_panic::<7>, host_panic::<8>, host_panic::<9>,
+    host_panic::<0>,
+    host_panic::<1>,
+    host_panic::<2>,
+    host_panic::<3>,
+    host_panic::<4>,
+    host_panic::<5>,
+    host_panic::<6>,
+    host_panic::<7>,
+    host_panic::<8>,
+    host_panic::<9>,
 ];
 
 /// How a case is built: overflow checks on or off, what is planted, and how many lets come
@@ -323,7 +368,10 @@ struct Setting {
 }
 
 /// Builds `main` and runs it in a forked child: how it ended.
-#[expect(unsafe_code, reason = "execute the mapped arithmetic fixture in a child and collect its result via pipe")]
+#[expect(
+    unsafe_code,
+    reason = "execute the mapped arithmetic fixture in a child and collect its result via pipe"
+)]
 fn run(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<End, String> {
     let (mb, root, lits) = main_body(form, t, a, b, s.pad);
     let adts: Fixture<(&World, &[(ExprId, u128)], Setting)> = Fixture {
@@ -339,7 +387,9 @@ fn run(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<En
         lang_fn: |f, name| {
             PanicConst::ALL.iter().position(|p| p.lang() == name).map(|at| f.data.0.panics[at])
         },
-        overflow_checks: |f| if f.data.2.checks { crate::OverflowChecks::On } else { crate::OverflowChecks::Off },
+        overflow_checks: |f| {
+            if f.data.2.checks { crate::OverflowChecks::On } else { crate::OverflowChecks::Off }
+        },
         planted: |f| f.data.2.planted,
         ..Fixture::new((w, &lits, s))
     };
@@ -349,10 +399,13 @@ fn run(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<En
     let mut ground = PortableTys::new();
     let built: Built = {
         let mut subst = Subst { args: &[], ground: &mut ground };
-        crate::build(&view, &checked, &sig, &mut subst, &adts).map_err(|error| format!("the build of main failed: {error}"))?
+        crate::build(&view, &checked, &sig, &mut subst, &adts)
+            .map_err(|error| format!("the build of main failed: {error}"))?
     };
-    blaze_lir::verify(built.func.view()).map_err(|error| format!("main does not verify: {error}"))?;
-    let host: StdVec<(ItemKey, u64)> = w.panics.iter().zip(HOSTS).map(|(&k, f)| (k, crate::tests::host_address(f))).collect();
+    blaze_lir::verify(built.func.view())
+        .map_err(|error| format!("main does not verify: {error}"))?;
+    let host: StdVec<(ItemKey, u64)> =
+        w.panics.iter().zip(HOSTS).map(|(&k, f)| (k, crate::tests::host_address(f))).collect();
     // Emit and map BEFORE `fork()` so the child performs zero heap allocations (calling glibc
     // `malloc` after `fork()` in a multi-threaded test process deadlocks on Linux arena locks).
     let placed = super::place_native_with(&host, &[(w.main, None, &built)]);
@@ -408,7 +461,13 @@ const SAYS: &str = "where the Reference gives";
 fn agree(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<(), Broke> {
     let (checks, pad) = (s.checks, s.pad);
     let want = definition(form, t, checks, a, b);
-    let what = || format!("{form:?} at {t:?} on {} and {} (overflow checks {checks}, after {pad} lets)", t.value(a), t.value(b));
+    let what = || {
+        format!(
+            "{form:?} at {t:?} on {} and {} (overflow checks {checks}, after {pad} lets)",
+            t.value(a),
+            t.value(b)
+        )
+    };
     let got = run(w, form, t, a, b, s).map_err(|e| Broke::Oracle(format!("{}: {e}", what())))?;
     if got != want {
         return Err(Broke::Oracle(format!("{} ended {got:?}, {SAYS} {want:?}", what())));
@@ -420,10 +479,21 @@ fn agree(w: &World, form: Form, t: Int, a: u128, b: u128, s: Setting) -> Result<
 /// it), or any bits.
 fn operand(tape: &Tape, t: Int, label: &'static str) -> u128 {
     let edges = [
-        0, 1, t.mask(), t.min().cast_unsigned(), t.max().cast_unsigned(), (t.min() + 1).cast_unsigned(),
-        u128::from(t.bits), u128::from(t.bits) - 1, 2,
+        0,
+        1,
+        t.mask(),
+        t.min().cast_unsigned(),
+        t.max().cast_unsigned(),
+        (t.min() + 1).cast_unsigned(),
+        u128::from(t.bits),
+        u128::from(t.bits) - 1,
+        2,
     ];
-    if tape.coin(label) { edges[tape.index(edges.len(), label)] & t.mask() } else { u128::from(tape.next_u64(label)) & t.mask() }
+    if tape.coin(label) {
+        edges[tape.index(edges.len(), label)] & t.mask()
+    } else {
+        u128::from(tape.next_u64(label)) & t.mask()
+    }
 }
 
 fn case(w: &World, tape: &Tape, planted: Planted) -> Result<(), Broke> {
@@ -434,8 +504,19 @@ fn case(w: &World, tape: &Tape, planted: Planted) -> Result<(), Broke> {
     let checks = tape.coin("overflow checks");
     // A quarter of the cases are a pair at the edge of some check, drawn as a pair: two
     // independent edges would meet (`MIN`, `-1`) once in thousands of cases.
-    let (min, max, ones, width) = (t.min().cast_unsigned() & t.mask(), t.max().cast_unsigned(), t.mask(), u128::from(t.bits));
-    let pairs = [(min, ones), (max, ones), (min, 0), (max, max), (min, min), (min, 1), (1, width), (1, width - 1), (max, 2)];
+    let (min, max, ones, width) =
+        (t.min().cast_unsigned() & t.mask(), t.max().cast_unsigned(), t.mask(), u128::from(t.bits));
+    let pairs = [
+        (min, ones),
+        (max, ones),
+        (min, 0),
+        (max, max),
+        (min, min),
+        (min, 1),
+        (1, width),
+        (1, width - 1),
+        (max, 2),
+    ];
     let (a, b) = if tape.index(4, "an edge pair") == 0 {
         pairs[tape.index(pairs.len(), "which pair")]
     } else {
@@ -470,7 +551,8 @@ fn the_control_no_check_on_rem_is_caught() {
 fn the_edges_end_as_the_reference_defines() {
     let w = world();
     for t in INTS {
-        let edges = [0, 1, t.mask(), t.min().cast_unsigned(), t.max().cast_unsigned(), u128::from(t.bits)];
+        let edges =
+            [0, 1, t.mask(), t.min().cast_unsigned(), t.max().cast_unsigned(), u128::from(t.bits)];
         for form in FORMS {
             if form == Form::Neg && !t.signed {
                 continue;
@@ -479,7 +561,8 @@ fn the_edges_end_as_the_reference_defines() {
                 for a in edges {
                     for b in edges {
                         let s = Setting { checks, planted: Planted::Nothing, pad: 0 };
-                        agree(&w, form, t, a & t.mask(), b & t.mask(), s).unwrap_or_else(|e| panic!("{e:?}"));
+                        agree(&w, form, t, a & t.mask(), b & t.mask(), s)
+                            .unwrap_or_else(|e| panic!("{e:?}"));
                     }
                 }
             }
@@ -515,7 +598,19 @@ fn arithmetic_past_the_2048th_value_ends_as_the_reference_defines() {
     let (mut returned, mut panicked) = (0u32, 0u32);
     for t in INTS {
         let (min, max) = (t.min(), t.max());
-        let pairs = [(max - 1, 1), (max, 1), (min + 1, 1), (min, 1), (-5, 3), (3, 5), (0, 1), (200, 100), (max / 2, 2), (max / 2 + 1, 2), (-1, max)];
+        let pairs = [
+            (max - 1, 1),
+            (max, 1),
+            (min + 1, 1),
+            (min, 1),
+            (-5, 3),
+            (3, 5),
+            (0, 1),
+            (200, 100),
+            (max / 2, 2),
+            (max / 2 + 1, 2),
+            (-1, max),
+        ];
         for pad in [0, FAR_PAD] {
             let s = Setting { checks: true, planted: Planted::Nothing, pad };
             for form in CHECKED {
@@ -530,12 +625,16 @@ fn arithmetic_past_the_2048th_value_ends_as_the_reference_defines() {
             }
             if t.signed {
                 for a in [min + 1, min, 0, max] {
-                    agree(&w, Form::Neg, t, bits_of(t, a), 0, s).unwrap_or_else(|e| panic!("{e:?}"));
+                    agree(&w, Form::Neg, t, bits_of(t, a), 0, s)
+                        .unwrap_or_else(|e| panic!("{e:?}"));
                 }
             }
         }
     }
-    assert!(returned > 0 && panicked > 0, "the table holds both kinds: {returned} returned, {panicked} panicked");
+    assert!(
+        returned > 0 && panicked > 0,
+        "the table holds both kinds: {returned} returned, {panicked} panicked"
+    );
 }
 
 /// The reduced shapes of tempo's failing sites (t1500, 2026-11-21), each built past the 2048th
@@ -546,17 +645,63 @@ fn arithmetic_past_the_2048th_value_ends_as_the_reference_defines() {
 fn tempo_overflow_sites_return_their_values() {
     let w = world();
     let sites: [(&str, Form, Int, i128, i128); 7] = [
-        ("serde_json de.rs check_recursion!: `remaining_depth -= 1`, a u8 at 128", Form::Assign(BinOp::Sub), U8, 128, 1),
-        ("serde_json de.rs check_recursion!: `remaining_depth += 1`, back to 128", Form::Assign(BinOp::Add), U8, 127, 1),
-        ("sha2 sha512/aarch64_sha3.rs:121 `K64[t + 6]`, t from `(16..80).step_by(16)`", Form::Bin(BinOp::Add), USIZE, 16, 6),
-        ("base64 engine/general_purpose/mod.rs:154 `output_index + 2`", Form::Bin(BinOp::Add), USIZE, 40, 2),
-        ("tempo-primitives tt_signature.rs:191 `len - 128` after `(128..=MAX).contains(&len)`", Form::Bin(BinOp::Sub), USIZE, 128, 128),
-        ("tempo-primitives tt_authorization.rs:130 and RlpDecodable `started_len - buf.len()`", Form::Bin(BinOp::Sub), USIZE, 97, 32),
-        ("an isize difference below zero: `(a as isize) - (b as isize)`, b > a", Form::Bin(BinOp::Sub), ISIZE, 3, 40),
+        (
+            "serde_json de.rs check_recursion!: `remaining_depth -= 1`, a u8 at 128",
+            Form::Assign(BinOp::Sub),
+            U8,
+            128,
+            1,
+        ),
+        (
+            "serde_json de.rs check_recursion!: `remaining_depth += 1`, back to 128",
+            Form::Assign(BinOp::Add),
+            U8,
+            127,
+            1,
+        ),
+        (
+            "sha2 sha512/aarch64_sha3.rs:121 `K64[t + 6]`, t from `(16..80).step_by(16)`",
+            Form::Bin(BinOp::Add),
+            USIZE,
+            16,
+            6,
+        ),
+        (
+            "base64 engine/general_purpose/mod.rs:154 `output_index + 2`",
+            Form::Bin(BinOp::Add),
+            USIZE,
+            40,
+            2,
+        ),
+        (
+            "tempo-primitives tt_signature.rs:191 `len - 128` after `(128..=MAX).contains(&len)`",
+            Form::Bin(BinOp::Sub),
+            USIZE,
+            128,
+            128,
+        ),
+        (
+            "tempo-primitives tt_authorization.rs:130 and RlpDecodable `started_len - buf.len()`",
+            Form::Bin(BinOp::Sub),
+            USIZE,
+            97,
+            32,
+        ),
+        (
+            "an isize difference below zero: `(a as isize) - (b as isize)`, b > a",
+            Form::Bin(BinOp::Sub),
+            ISIZE,
+            3,
+            40,
+        ),
     ];
     for (site, form, t, a, b) in sites {
         let (a, b) = (bits_of(t, a), bits_of(t, b));
-        assert!(matches!(definition(form, t, true, a, b), End::Value(_)), "{site}: the reduced shape must not overflow");
-        agree(&w, form, t, a, b, Setting { checks: true, planted: Planted::Nothing, pad: FAR_PAD }).unwrap_or_else(|e| panic!("{site}: {e:?}"));
+        assert!(
+            matches!(definition(form, t, true, a, b), End::Value(_)),
+            "{site}: the reduced shape must not overflow"
+        );
+        agree(&w, form, t, a, b, Setting { checks: true, planted: Planted::Nothing, pad: FAR_PAD })
+            .unwrap_or_else(|e| panic!("{site}: {e:?}"));
     }
 }

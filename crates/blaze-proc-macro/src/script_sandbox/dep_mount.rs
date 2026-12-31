@@ -33,13 +33,13 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::vfs::{Answer, Errno, Filestat, Filetype, Open, Stop};
 use blaze_build_script::Outputs;
 use blaze_build_script::dep_paths::{self, DEPS_ROOT, DepMount, DepPathError, Producer, Sight};
 use blaze_build_script::env::DepMetadata;
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::{ContentId, Hasher};
 use std::string::String as CapString;
-use crate::vfs::{Answer, Errno, Filestat, Filetype, Open, Stop};
 
 use super::{Node, Opened, Place, RealRoot, Refusal, ScriptRoot, ScriptSandbox, Tree, filestat};
 
@@ -77,11 +77,20 @@ impl DepProducer {
     /// The producer of a run that gave `outputs`, over the `tree` it was served at `root`,
     /// with nothing upstream ([`DepProducer::with_upstream`] adds it).
     pub fn of(tree: Tree, root: ScriptRoot, outputs: &Outputs) -> DepProducer {
-        let mut out: Vec<(String, Vec<u8>)> = outputs.files.iter().map(|file| (file.name.as_str().to_owned(), file.bytes.to_vec())).collect();
+        let mut out: Vec<(String, Vec<u8>)> = outputs
+            .files
+            .iter()
+            .map(|file| (file.name.as_str().to_owned(), file.bytes.to_vec()))
+            .collect();
         // `Outputs::add_file` keeps them sorted; sorted here too, so `Tree::Mem`'s search holds.
         out.sort_by(|a, b| a.0.cmp(&b.0));
-        let stored: Vec<String> = outputs.stored.iter().map(|file| file.name.as_str().to_owned()).collect();
-        let mut stored_files: Vec<(String, [u8; 32])> = outputs.stored.iter().map(|file| (file.name.as_str().to_owned(), file.sha256)).collect();
+        let stored: Vec<String> =
+            outputs.stored.iter().map(|file| file.name.as_str().to_owned()).collect();
+        let mut stored_files: Vec<(String, [u8; 32])> = outputs
+            .stored
+            .iter()
+            .map(|file| (file.name.as_str().to_owned(), file.sha256))
+            .collect();
         stored_files.sort_by(|a, b| a.0.cmp(&b.0));
         DepProducer {
             tree,
@@ -98,11 +107,17 @@ impl DepProducer {
     /// the store, or of a run kept as its record, is handed), over the `tree` it was served at
     /// `root`, with nothing upstream. Equal to [`DepProducer::of`] of the outputs the record
     /// was encoded from: its inline files copied, its stored files named and never read.
-    pub fn of_record(tree: Tree, root: ScriptRoot, outputs: &blaze_build_script::OutputsRef<'_>) -> DepProducer {
-        let mut out: Vec<(String, Vec<u8>)> = outputs.files().map(|(path, bytes)| (path.to_owned(), bytes.to_vec())).collect();
+    pub fn of_record(
+        tree: Tree,
+        root: ScriptRoot,
+        outputs: &blaze_build_script::OutputsRef<'_>,
+    ) -> DepProducer {
+        let mut out: Vec<(String, Vec<u8>)> =
+            outputs.files().map(|(path, bytes)| (path.to_owned(), bytes.to_vec())).collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         let stored: Vec<String> = outputs.stored().map(|file| file.name.to_owned()).collect();
-        let mut stored_files: Vec<(String, [u8; 32])> = outputs.stored().map(|file| (file.name.to_owned(), *file.sha256)).collect();
+        let mut stored_files: Vec<(String, [u8; 32])> =
+            outputs.stored().map(|file| (file.name.to_owned(), *file.sha256)).collect();
         stored_files.sort_by(|a, b| a.0.cmp(&b.0));
         DepProducer {
             tree,
@@ -143,10 +158,7 @@ enum Served {
     /// Files whose content is in the reader's key: a producer's `OUT_DIR`, or its fetched tree.
     Keyed { files: Arc<Vec<(String, Vec<u8>)>>, submodules: Arc<[(String, [u8; 20])]> },
     /// Native producer's `OUT_DIR` with inline files and content-addressed stored files.
-    Stored {
-        inline: Arc<Vec<(String, Vec<u8>)>>,
-        stored: Arc<Vec<(String, [u8; 32])>>,
-    },
+    Stored { inline: Arc<Vec<(String, Vec<u8>)>>, stored: Arc<Vec<(String, [u8; 32])>> },
     /// The reader's own tree (a member producer of the reader's workspace): reads recorded.
     ReaderTree,
     /// A pinned native input's unpacked tree (native-inputs.md): keyed by its tree digest, which
@@ -268,26 +280,44 @@ impl DepViews {
 
     /// Looks up `rel` inside mount `index` (used by `comptime_script` to answer `Effect::Look`
     /// without duplicating `Served` dispatch).
-    pub(crate) fn lookup_mount(&self, index: usize, rel: &str, reader_tree: &Tree) -> Result<Option<Node<'static>>, String> {
+    pub(crate) fn lookup_mount(
+        &self,
+        index: usize,
+        rel: &str,
+        reader_tree: &Tree,
+    ) -> Result<Option<Node<'static>>, String> {
         let Some(mounted) = self.mounts.get(index) else {
             return Ok(None);
         };
         self.lookup_node(mounted, rel, reader_tree, false)
     }
 
-    fn lookup_node(&self, mounted: &Mounted, rel: &str, reader_tree: &Tree, show_area: bool) -> Result<Option<Node<'static>>, String> {
+    fn lookup_node(
+        &self,
+        mounted: &Mounted,
+        rel: &str,
+        reader_tree: &Tree,
+        show_area: bool,
+    ) -> Result<Option<Node<'static>>, String> {
         if !rel.is_empty() {
-            crate::include_reads::validate(rel).map_err(|error| format!("dependency path: {error}"))?;
+            crate::include_reads::validate(rel)
+                .map_err(|error| format!("dependency path: {error}"))?;
         }
         match &mounted.served {
             Served::Keyed { files, submodules } => {
-                let tree = Tree::Mem { files: Arc::clone(files), submodules: Arc::clone(submodules), git: None };
+                let tree = Tree::Mem {
+                    files: Arc::clone(files),
+                    submodules: Arc::clone(submodules),
+                    git: None,
+                };
                 tree.node(rel).map(|found| found.map(owned)).map_err(|why| why.to_string())
             }
             Served::Stored { inline, stored } => {
                 if !rel.is_empty() {
                     if let Ok(i) = inline.binary_search_by(|(p, _)| p.as_str().cmp(rel)) {
-                        let (_, bytes) = inline.get(i).ok_or_else(|| format!("missing inline OUT_DIR file {rel}"))?;
+                        let (_, bytes) = inline
+                            .get(i)
+                            .ok_or_else(|| format!("missing inline OUT_DIR file {rel}"))?;
                         return Ok(Some(Node::File(Cow::Owned(bytes.to_vec()))));
                     }
                     if let Ok(i) = stored.binary_search_by(|(p, _)| p.as_str().cmp(rel)) {
@@ -298,18 +328,31 @@ impl DepViews {
                             ));
                         };
                         let mut hex_buf = [0u8; 64];
-                        let (_, digest) = stored.get(i).ok_or_else(|| format!("missing stored OUT_DIR digest for {rel}"))?;
-                        let hex: &str = const_hex::encode_to_str(digest, &mut hex_buf)
-                            .map_err(|err| format!("encoding stored OUT_DIR digest for {rel}: {err}"))?;
+                        let (_, digest) = stored
+                            .get(i)
+                            .ok_or_else(|| format!("missing stored OUT_DIR digest for {rel}"))?;
+                        let hex: &str =
+                            const_hex::encode_to_str(digest, &mut hex_buf).map_err(|err| {
+                                format!("encoding stored OUT_DIR digest for {rel}: {err}")
+                            })?;
                         let read_err = |msg: &dyn fmt::Display, show_path: bool| {
-                            let at = if show_path { format!(" ({})", area.join(hex).display()) } else { String::new() };
-                            format!("reading `links = \"{}\"` stored OUT_DIR file `{rel}`{at}: {msg}", mounted.links)
+                            let at = if show_path {
+                                format!(" ({})", area.join(hex).display())
+                            } else {
+                                String::new()
+                            };
+                            format!(
+                                "reading `links = \"{}\"` stored OUT_DIR file `{rel}`{at}: {msg}",
+                                mounted.links
+                            )
                         };
-                        let area_root = RealRoot::resolve(area).map_err(|err| read_err(&err, true))?;
+                        let area_root =
+                            RealRoot::resolve(area).map_err(|err| read_err(&err, true))?;
                         // A stored digest names one regular file, never a link to another entry.
-                        let bytes = crate::include_reads::open_resolved(&area_root.path().join(hex))
-                            .and_then(|(file, meta)| crate::sandbox::read_input(file, &meta))
-                            .map_err(|err| read_err(&err, show_area))?;
+                        let bytes =
+                            crate::include_reads::open_resolved(&area_root.path().join(hex))
+                                .and_then(|(file, meta)| crate::sandbox::read_input(file, &meta))
+                                .map_err(|err| read_err(&err, show_area))?;
                         if <[u8; 32]>::from(crate::sha256(&bytes)) != *digest {
                             return Err(read_err(&"SHA-256 mismatch", show_area));
                         }
@@ -317,7 +360,11 @@ impl DepViews {
                     }
                 }
                 let mut entries: Vec<(Vec<u8>, Filetype)> = Vec::new();
-                for path in inline.iter().map(|(p, _)| p.as_str()).chain(stored.iter().map(|(p, _)| p.as_str())) {
+                for path in inline
+                    .iter()
+                    .map(|(p, _)| p.as_str())
+                    .chain(stored.iter().map(|(p, _)| p.as_str()))
+                {
                     let Some(rest) = (if rel.is_empty() {
                         Some(path)
                     } else {
@@ -341,7 +388,9 @@ impl DepViews {
                 entries.dedup_by(|a, b| a.0 == b.0);
                 Ok(Some(Node::Folder(entries)))
             }
-            Served::ReaderTree => reader_tree.node(rel).map(|found| found.map(owned)).map_err(|why| why.to_string()),
+            Served::ReaderTree => {
+                reader_tree.node(rel).map(|found| found.map(owned)).map_err(|why| why.to_string())
+            }
             Served::Native { files, .. } => match files.node(rel) {
                 Ok(None) => Ok(None),
                 Ok(Some(NativeNode::File(bytes))) => Ok(Some(Node::File(Cow::Owned(bytes)))),
@@ -364,7 +413,11 @@ impl DepViews {
             if self.mounts.iter().any(|mount| mount.parts == parts) {
                 return Err(NativeMountError::Twice { name: input.name.clone() });
             }
-            self.mounts.push(Mounted { parts, links: input.name.clone(), served: Served::Native { tree: input.tree, files: Arc::clone(&input.files) } });
+            self.mounts.push(Mounted {
+                parts,
+                links: input.name.clone(),
+                served: Served::Native { tree: input.tree, files: Arc::clone(&input.files) },
+            });
         }
         self.mounts.sort_by(|a, b| a.parts.cmp(&b.parts));
         self.content = (!self.mounts.is_empty()).then(|| content_id(&self.mounts));
@@ -376,7 +429,9 @@ impl DepViews {
     pub fn key(&self, base: ContentId) -> ContentId {
         match &self.content {
             None => base,
-            Some(content) => Hasher::new("blaze build-script links mounts 1").id(&base).id(content).finish(),
+            Some(content) => {
+                Hasher::new("blaze build-script links mounts 1").id(&base).id(content).finish()
+            }
         }
     }
 
@@ -393,7 +448,13 @@ impl DepViews {
         if !self.mounts.iter().any(|mount| mount.is_under(parts)) {
             return None;
         }
-        let mut entries: Vec<(Vec<u8>, Filetype)> = self.mounts.iter().filter(|m| m.is_under(parts)).filter_map(|m| m.parts.get(parts.len())).map(|name| (name.as_bytes().to_vec(), Filetype::Directory)).collect();
+        let mut entries: Vec<(Vec<u8>, Filetype)> = self
+            .mounts
+            .iter()
+            .filter(|m| m.is_under(parts))
+            .filter_map(|m| m.parts.get(parts.len()))
+            .map(|name| (name.as_bytes().to_vec(), Filetype::Directory))
+            .collect();
         if let Some(name) = own_out.strip_prefix(parts).and_then(|rest| rest.first()) {
             entries.push((name.as_bytes().to_vec(), Filetype::Directory));
         }
@@ -415,8 +476,13 @@ pub enum NativeMountError {
 impl fmt::Display for NativeMountError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NativeMountError::InvalidName { name } => write!(f, "invalid native mount name {name:?}"),
-            NativeMountError::Twice { name } => write!(f, "the native input `{name}` is given twice; it has one place, /native/{name} (native-inputs.md)"),
+            NativeMountError::InvalidName { name } => {
+                write!(f, "invalid native mount name {name:?}")
+            }
+            NativeMountError::Twice { name } => write!(
+                f,
+                "the native input `{name}` is given twice; it has one place, /native/{name} (native-inputs.md)"
+            ),
         }
     }
 }
@@ -447,9 +513,19 @@ pub enum DepViewError {
 impl From<DepPathError<'_>> for DepViewError {
     fn from(error: DepPathError<'_>) -> DepViewError {
         match error {
-            DepPathError::Outside { links, key, path } => DepViewError::Outside { links: links.to_owned(), key: key.to_owned(), path: path.to_owned() },
-            DepPathError::NoProducer { links, key } => DepViewError::NoProducer { links: links.to_owned(), key: key.to_owned() },
-            DepPathError::Climbs { links, key, path } => DepViewError::Climbs { links: links.to_owned(), key: key.to_owned(), path: path.to_owned() },
+            DepPathError::Outside { links, key, path } => DepViewError::Outside {
+                links: links.to_owned(),
+                key: key.to_owned(),
+                path: path.to_owned(),
+            },
+            DepPathError::NoProducer { links, key } => {
+                DepViewError::NoProducer { links: links.to_owned(), key: key.to_owned() }
+            }
+            DepPathError::Climbs { links, key, path } => DepViewError::Climbs {
+                links: links.to_owned(),
+                key: key.to_owned(),
+                path: path.to_owned(),
+            },
         }
     }
 }
@@ -461,14 +537,25 @@ impl fmt::Display for DepViewError {
                 f,
                 "DEP_{links}_{key} names `{path}`, outside the `links = \"{links}\"` package's OUT_DIR and its tree: a path of the machine is never given to a build script (decision D96 (5))"
             ),
-            DepViewError::NoProducer { links, key } => write!(f, "DEP_{links}_{key}: the `links = \"{links}\"` package's run was not given, so its paths cannot be served (decision D96 (5))"),
-            DepViewError::Climbs { links, key, path } => write!(f, "DEP_{links}_{key} names `{path}`, which climbs (`..`) out of the tree it is under (decision D96 (5))"),
+            DepViewError::NoProducer { links, key } => write!(
+                f,
+                "DEP_{links}_{key}: the `links = \"{links}\"` package's run was not given, so its paths cannot be served (decision D96 (5))"
+            ),
+            DepViewError::Climbs { links, key, path } => write!(
+                f,
+                "DEP_{links}_{key} names `{path}`, which climbs (`..`) out of the tree it is under (decision D96 (5))"
+            ),
             DepViewError::OtherWorkspace { links } => write!(
                 f,
                 "the `links = \"{links}\"` package is a workspace member whose paths name its workspace, and this script is not served that workspace (decision D96 (5))"
             ),
-            DepViewError::Snapshot { links, path, why } => write!(f, "cannot snapshot `{path}` for `links = \"{links}\"`: {why}"),
-            DepViewError::EntryName { links, directory, error } => write!(f, "invalid entry name under `{directory}` for `links = \"{links}\"`: {error}"),
+            DepViewError::Snapshot { links, path, why } => {
+                write!(f, "cannot snapshot `{path}` for `links = \"{links}\"`: {why}")
+            }
+            DepViewError::EntryName { links, directory, error } => write!(
+                f,
+                "invalid entry name under `{directory}` for `links = \"{links}\"`: {error}"
+            ),
             DepViewError::StoredOut { links, file } => write!(
                 f,
                 "a `links = \"{links}\"` path names that package's OUT_DIR, whose file `{file}` is a stored file of its record (in the home's file area, not held in the record): serving a stored file to a dependent's build script is not built, so it is refused (rule 3)"
@@ -490,7 +577,11 @@ pub struct Viewed {
 /// Plans `deps` (the reader's metadata pairs) against `producers` (each with its `links`) and
 /// makes the mounts the plan names; `reader` is the tree the reading script is served. The
 /// wasm sight of [`resolve`].
-pub fn view(reader: &Tree, producers: &[(&str, &DepProducer)], deps: &[DepMetadata<'_>]) -> Result<Viewed, DepViewError> {
+pub fn view(
+    reader: &Tree,
+    producers: &[(&str, &DepProducer)],
+    deps: &[DepMetadata<'_>],
+) -> Result<Viewed, DepViewError> {
     view_inner(reader, None, producers, deps, false)
 }
 
@@ -508,7 +599,11 @@ pub fn view_with_area(
 
 /// Like [`view`], but permits native producers whose `OUT_DIR` files are stored in the
 /// home's content-addressed file area (keyed by `(name, sha256)`).
-pub fn view_with_stored(reader: &Tree, producers: &[(&str, &DepProducer)], deps: &[DepMetadata<'_>]) -> Result<Viewed, DepViewError> {
+pub fn view_with_stored(
+    reader: &Tree,
+    producers: &[(&str, &DepProducer)],
+    deps: &[DepMetadata<'_>],
+) -> Result<Viewed, DepViewError> {
     view_inner(reader, None, producers, deps, true)
 }
 
@@ -528,7 +623,10 @@ fn view_inner(
     // One mount serves every pair under it (two pairs under one `OUT_DIR`, say).
     mounts.dedup_by(|a, b| a.parts == b.parts);
     let content = (!mounts.is_empty()).then(|| content_id(&mounts));
-    Ok(Viewed { values: resolved.values, views: DepViews { mounts, content, file_area: file_area.map(Path::to_path_buf) } })
+    Ok(Viewed {
+        values: resolved.values,
+        views: DepViews { mounts, content, file_area: file_area.map(Path::to_path_buf) },
+    })
 }
 
 /// A reader's `links` values resolved for a run of one [`Sight`], and the trees they are under.
@@ -544,20 +642,34 @@ pub(crate) struct Resolved<'p> {
 /// producer's `OUT_DIR` tree or its served tree) and its place in it, written where a run of
 /// `sight` sees that tree. Used by the wasm sandbox ([`view`]) and the native run
 /// ([`native::lay`]) alike; a value under neither tree of any candidate is refused by name.
-pub(crate) fn resolve<'p>(sight: Sight<'_>, producers: &[(&'p str, &'p DepProducer)], deps: &[DepMetadata<'p>]) -> Result<Resolved<'p>, DepViewError> {
+pub(crate) fn resolve<'p>(
+    sight: Sight<'_>,
+    producers: &[(&'p str, &'p DepProducer)],
+    deps: &[DepMetadata<'p>],
+) -> Result<Resolved<'p>, DepViewError> {
     let mut values = crate::initial_vec(deps.len().min(4096));
     let mut serve = Vec::new();
     for dep in deps {
-        let direct = producers.iter().find(|(name, _)| *name == dep.links)
+        let direct = producers
+            .iter()
+            .find(|(name, _)| *name == dep.links)
             .map(|(_, producer)| *producer)
-            .ok_or_else(|| DepViewError::NoProducer { links: dep.links.to_owned(), key: dep.key.to_owned() })?;
+            .ok_or_else(|| DepViewError::NoProducer {
+                links: dep.links.to_owned(),
+                key: dep.key.to_owned(),
+            })?;
         // The direct producer first, then each script upstream of it in `links` order (brief
         // S1b: a producer may forward an upstream script's paths): the first whose `OUT_DIR`
         // or tree holds the value serves it. Under none: `Outside`, naming this pair.
-        let candidates = core::iter::once((dep.links, direct)).chain(direct.upstream.iter().map(|(links, producer)| (links.as_str(), producer)));
+        let candidates = core::iter::once((dep.links, direct))
+            .chain(direct.upstream.iter().map(|(links, producer)| (links.as_str(), producer)));
         let mut planned = None;
         for (links, producer) in candidates {
-            let one = [Producer { links, seen: producer.root.seen(), out_dir: producer.out_dir.as_str() }];
+            let one = [Producer {
+                links,
+                seen: producer.root.seen(),
+                out_dir: producer.out_dir.as_str(),
+            }];
             let pair = [DepMetadata { links, key: dep.key, value: dep.value }];
             match dep_paths::plan_seen(sight, &one, &pair) {
                 Ok(plan) => {
@@ -569,13 +681,21 @@ pub(crate) fn resolve<'p>(sight: Sight<'_>, producers: &[(&'p str, &'p DepProduc
             }
         }
         let Some((mut plan, producer)) = planned else {
-            return Err(DepViewError::Outside { links: dep.links.to_owned(), key: dep.key.to_owned(), path: dep.value.to_owned() });
+            return Err(DepViewError::Outside {
+                links: dep.links.to_owned(),
+                key: dep.key.to_owned(),
+                path: dep.value.to_owned(),
+            });
         };
         for mount in plan.mounts.iter() {
             serve.push((*mount, producer));
         }
         let Some(value) = plan.values.pop() else {
-            return Err(DepViewError::Outside { links: dep.links.to_owned(), key: dep.key.to_owned(), path: dep.value.to_owned() });
+            return Err(DepViewError::Outside {
+                links: dep.links.to_owned(),
+                key: dep.key.to_owned(),
+                path: dep.value.to_owned(),
+            });
         };
         values.push(value);
     }
@@ -597,7 +717,8 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str) -> Result<Served
         path: if rel.is_empty() { dir.to_owned() } else { format!("{dir}/{rel}") },
         why,
     };
-    let base = RealRoot::resolve(&root.path().join(dir)).map_err(|error| snapshot("", error.to_string()))?;
+    let base = RealRoot::resolve(&root.path().join(dir))
+        .map_err(|error| snapshot("", error.to_string()))?;
     if !base.path().starts_with(root.path()) || base.path() == root.path() {
         return Err(other());
     }
@@ -613,17 +734,23 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str) -> Result<Served
             key: "tree".into(),
             path: format!("{dir}/{rel}"),
         },
-        super::TreeFault::Io { .. } | super::TreeFault::Special(_) | super::TreeFault::Submodule { .. } => snapshot(rel, why.to_string()),
+        super::TreeFault::Io { .. }
+        | super::TreeFault::Special(_)
+        | super::TreeFault::Submodule { .. } => snapshot(rel, why.to_string()),
     };
     while let Some(rel_dir) = stack.pop() {
         let parent = rel_dir.as_str();
-        let Some(Node::Folder(entries)) = tree.node(parent).map_err(|why| fault(parent, why))? else {
+        let Some(Node::Folder(entries)) = tree.node(parent).map_err(|why| fault(parent, why))?
+        else {
             return Err(snapshot(parent, "expected a directory".into()));
         };
         for (raw_name, kind) in entries {
-            let name = core::str::from_utf8(&raw_name).map_err(|error| DepViewError::EntryName {
-                links: links.to_owned(), directory: format!("{dir}/{parent}"), error,
-            })?;
+            let name =
+                core::str::from_utf8(&raw_name).map_err(|error| DepViewError::EntryName {
+                    links: links.to_owned(),
+                    directory: format!("{dir}/{parent}"),
+                    error,
+                })?;
             if name == ".git" || name == "target" {
                 continue;
             }
@@ -636,25 +763,38 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str) -> Result<Served
             if kind == Filetype::Directory {
                 // Directory symlinks can lead back to an ancestor even in an empty tree.
                 if directories >= MAX_MEMBER_MOUNT_FILES {
-                    return Err(snapshot(rel.as_str(), format!("directory limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
+                    return Err(snapshot(
+                        rel.as_str(),
+                        format!("directory limit {MAX_MEMBER_MOUNT_FILES} exceeded"),
+                    ));
                 }
                 directories += 1;
                 stack.push(rel);
             } else if kind == Filetype::RegularFile {
                 if files.len() >= MAX_MEMBER_MOUNT_FILES {
-                    return Err(snapshot(rel.as_str(), format!("file limit {MAX_MEMBER_MOUNT_FILES} exceeded")));
+                    return Err(snapshot(
+                        rel.as_str(),
+                        format!("file limit {MAX_MEMBER_MOUNT_FILES} exceeded"),
+                    ));
                 }
                 let name = rel.as_str();
-                let (path, _) = super::disk_node(&base, name, crate::script_sandbox::TreePlant::None)
-                    .map_err(|why| fault(name, why))?
-                    .ok_or_else(|| snapshot(name, "file disappeared".into()))?;
-                let (file, meta) = crate::include_reads::open_resolved(&path).map_err(|error| snapshot(name, format!("open: {error}")))?;
-                let size = usize::try_from(meta.len()).map_err(|error| snapshot(name, format!("length {}: {error}", meta.len())))?;
+                let (path, _) =
+                    super::disk_node(&base, name, crate::script_sandbox::TreePlant::None)
+                        .map_err(|why| fault(name, why))?
+                        .ok_or_else(|| snapshot(name, "file disappeared".into()))?;
+                let (file, meta) = crate::include_reads::open_resolved(&path)
+                    .map_err(|error| snapshot(name, format!("open: {error}")))?;
+                let size = usize::try_from(meta.len())
+                    .map_err(|error| snapshot(name, format!("length {}: {error}", meta.len())))?;
                 if size > MAX_MEMBER_MOUNT_BYTES - total_bytes {
-                    return Err(snapshot(name, format!("byte limit {MAX_MEMBER_MOUNT_BYTES} exceeded")));
+                    return Err(snapshot(
+                        name,
+                        format!("byte limit {MAX_MEMBER_MOUNT_BYTES} exceeded"),
+                    ));
                 }
                 total_bytes += size;
-                let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|error| snapshot(name, format!("read: {error}")))?;
+                let bytes = crate::include_reads::read_bytes(file, &meta)
+                    .map_err(|error| snapshot(name, format!("read: {error}")))?;
                 let mut full = CapString::new();
                 full.push_str(dir);
                 full.push('/');
@@ -668,35 +808,67 @@ fn snapshot_member_dir(root: &RealRoot, dir: &str, links: &str) -> Result<Served
 }
 
 /// The mount `mount` of a plan made against `producer`, as `reader`'s sandbox serves it.
-fn mounted(mount: DepMount<'_>, producer: &DepProducer, reader: &Tree, allow_stored: bool) -> Result<Mounted, DepViewError> {
+fn mounted(
+    mount: DepMount<'_>,
+    producer: &DepProducer,
+    reader: &Tree,
+    allow_stored: bool,
+) -> Result<Mounted, DepViewError> {
     let (links, at, served) = match mount {
         DepMount::Out { links, at } => {
             let at = at.trim_end_matches('/');
             if let Some(file) = producer.stored.first() {
                 if !allow_stored {
-                    return Err(DepViewError::StoredOut { links: links.to_owned(), file: file.clone() });
+                    return Err(DepViewError::StoredOut {
+                        links: links.to_owned(),
+                        file: file.clone(),
+                    });
                 }
-                (links, at.to_owned(), Served::Stored { inline: Arc::clone(&producer.out), stored: Arc::clone(&producer.stored_files) })
+                (
+                    links,
+                    at.to_owned(),
+                    Served::Stored {
+                        inline: Arc::clone(&producer.out),
+                        stored: Arc::clone(&producer.stored_files),
+                    },
+                )
             } else {
-                (links, at.to_owned(), Served::Keyed { files: Arc::clone(&producer.out), submodules: Arc::from([]) })
+                (
+                    links,
+                    at.to_owned(),
+                    Served::Keyed { files: Arc::clone(&producer.out), submodules: Arc::from([]) },
+                )
             }
         }
         DepMount::Tree { links } => {
             let served = match &producer.tree {
-                Tree::Mem { files, submodules, .. } => Served::Keyed { files: Arc::clone(files), submodules: Arc::clone(submodules) },
-                Tree::Dir(theirs) if matches!(reader, Tree::Dir(ours) if ours == theirs) => Served::ReaderTree,
+                Tree::Mem { files, submodules, .. } => {
+                    Served::Keyed { files: Arc::clone(files), submodules: Arc::clone(submodules) }
+                }
+                Tree::Dir(theirs) if matches!(reader, Tree::Dir(ours) if ours == theirs) => {
+                    Served::ReaderTree
+                }
                 Tree::Dir(theirs) => match producer.root.seen() {
-                    SeenRoot::Member { dir } if !dir.is_empty() => snapshot_member_dir(theirs, dir, links)?,
-                    SeenRoot::Member { .. } | SeenRoot::Package | SeenRoot::Git { .. } => return Err(DepViewError::OtherWorkspace { links: links.to_owned() }),
+                    SeenRoot::Member { dir } if !dir.is_empty() => {
+                        snapshot_member_dir(theirs, dir, links)?
+                    }
+                    SeenRoot::Member { .. } | SeenRoot::Package | SeenRoot::Git { .. } => {
+                        return Err(DepViewError::OtherWorkspace { links: links.to_owned() });
+                    }
                 },
             };
             (links, format!("{DEPS_ROOT}/{links}"), served)
         }
     };
-    if links.contains('/') || crate::include_reads::validate(links).is_err()
+    if links.contains('/')
+        || crate::include_reads::validate(links).is_err()
         || !at.strip_prefix('/').is_some_and(|rel| crate::include_reads::validate(rel).is_ok())
     {
-        return Err(DepViewError::Outside { links: links.to_owned(), key: "mount".into(), path: at });
+        return Err(DepViewError::Outside {
+            links: links.to_owned(),
+            key: "mount".into(),
+            path: at,
+        });
     }
     let parts = at.split('/').skip(1).map(str::to_owned).collect();
     Ok(Mounted { parts, links: links.to_owned(), served })
@@ -762,22 +934,32 @@ impl ScriptSandbox {
     /// The stop for a write under the mount `mount` at `rel`.
     pub(super) fn dep_write(&mut self, mount: usize, rel: &str) -> Stop {
         let Some(mounted) = self.script.deps.mounts.get(mount) else {
-            return self.refuse(Refusal::Path(format!("unknown dependency mount {mount} for {rel}")));
+            return self
+                .refuse(Refusal::Path(format!("unknown dependency mount {mount} for {rel}")));
         };
         let (at, links) = (mounted.at(), mounted.links.clone());
         let path = if rel.is_empty() { at } else { format!("{at}/{rel}") };
         let whose = match mounted.served {
             Served::Native { .. } => format!("the native input `{links}` served read-only"),
-            Served::Keyed { .. } | Served::Stored { .. } | Served::ReaderTree => format!("the `links = \"{links}\"` dependency served read-only (its DEP_* paths)"),
+            Served::Keyed { .. } | Served::Stored { .. } | Served::ReaderTree => {
+                format!("the `links = \"{links}\"` dependency served read-only (its DEP_* paths)")
+            }
         };
         self.refuse(Refusal::Path(format!("wrote {path}, a file of {whose}, outside OUT_DIR, the only folder a build script may write")))
     }
 
     /// Serve the operation through the mount whose grant the script used.
-    fn dep_node(&mut self, mount: usize, rel: String, op: super::NodeRead) -> Result<Option<Node<'static>>, Stop> {
+    fn dep_node(
+        &mut self,
+        mount: usize,
+        rel: String,
+        op: super::NodeRead,
+    ) -> Result<Option<Node<'static>>, Stop> {
         let script = &self.script;
         let Some(mounted) = script.deps.mounts.get(mount) else {
-            return Err(self.refuse(Refusal::Path(format!("unknown dependency mount {mount} for {rel}"))));
+            return Err(
+                self.refuse(Refusal::Path(format!("unknown dependency mount {mount} for {rel}")))
+            );
         };
         let found = match script.deps.lookup_node(mounted, &rel, &script.tree, true) {
             Ok(found) => found,
@@ -791,15 +973,28 @@ impl ScriptSandbox {
     }
 
     /// `path_open` under a mount: read-only; `path` is the whole path, for a folder's entries.
-    pub(super) fn dep_open(&mut self, mount: usize, rel: String, path: &[u8], how: Open) -> Answer<u32> {
+    pub(super) fn dep_open(
+        &mut self,
+        mount: usize,
+        rel: String,
+        path: &[u8],
+        how: Open,
+    ) -> Answer<u32> {
         if how.create() || how.truncate() || how.write() || how.append() {
             return Err(self.dep_write(mount, &rel));
         }
         let opened = match self.dep_node(mount, rel, super::NodeRead::open(&how))? {
             None => return Ok(Err(Errno::NOENT)),
-            Some(Node::Folder(entries)) => Opened::Ro { bytes: Vec::new(), pos: 0, entries: Some(entries), folder: path.to_vec() },
+            Some(Node::Folder(entries)) => Opened::Ro {
+                bytes: Vec::new(),
+                pos: 0,
+                entries: Some(entries),
+                folder: path.to_vec(),
+            },
             Some(Node::File(_)) if how.directory() => return Ok(Err(Errno::NOTDIR)),
-            Some(Node::File(bytes)) => Opened::Ro { bytes: bytes.into_owned(), pos: 0, entries: None, folder: Vec::new() },
+            Some(Node::File(bytes)) => {
+                Opened::Ro { bytes: bytes.into_owned(), pos: 0, entries: None, folder: Vec::new() }
+            }
         };
         crate::vfs::insert(&mut self.opened, opened)
     }
@@ -807,7 +1002,9 @@ impl ScriptSandbox {
     /// `path_filestat_get` under a mount.
     pub(super) fn dep_stat(&mut self, mount: usize, rel: String) -> Answer<Filestat> {
         Ok(match self.dep_node(mount, rel, super::NodeRead::Stat)? {
-            Some(Node::File(bytes)) => Ok(filestat(Filetype::RegularFile, crate::wire_len(bytes.len()))),
+            Some(Node::File(bytes)) => {
+                Ok(filestat(Filetype::RegularFile, crate::wire_len(bytes.len())))
+            }
             Some(Node::Folder(_)) => Ok(filestat(Filetype::Directory, 0)),
             None => Err(Errno::NOENT),
         })
@@ -822,31 +1019,41 @@ impl ScriptSandbox {
     }
 
     /// `path_open` of an ancestor of a mount: a folder of its `entries`, never written.
-    pub(super) fn ancestor_open(&mut self, entries: Vec<(Vec<u8>, Filetype)>, path: &[u8], writes: bool) -> Answer<u32> {
+    pub(super) fn ancestor_open(
+        &mut self,
+        entries: Vec<(Vec<u8>, Filetype)>,
+        path: &[u8],
+        writes: bool,
+    ) -> Answer<u32> {
         if writes {
             let shown = String::from_utf8_lossy(path).into_owned();
             return Err(self.refuse(Refusal::Path(format!("wrote {shown}, a folder above the read-only `links` dependencies' files and OUT_DIR, outside OUT_DIR"))));
         }
-        crate::vfs::insert(&mut self.opened, Opened::Ro { bytes: Vec::new(), pos: 0, entries: Some(entries), folder: path.to_vec() })
+        crate::vfs::insert(
+            &mut self.opened,
+            Opened::Ro { bytes: Vec::new(), pos: 0, entries: Some(entries), folder: path.to_vec() },
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::TestValue;
-    use blaze_build_script::key::{CMode, RunLimits};
     use crate::vfs::{ROOT_FD, System};
+    use blaze_build_script::key::{CMode, RunLimits};
 
-use super::{
-        Arc, ContentId, DepMetadata, DepProducer, DepViewError, DepViews, Errno, NativeMount, NativeMountError, Open, Refusal, ScriptRoot, ScriptSandbox, Tree,
-        view, view_with_area,
-    };    use crate::script_sandbox::Script;
+    use super::{
+        Arc, ContentId, DepMetadata, DepProducer, DepViewError, DepViews, Errno, NativeMount,
+        NativeMountError, Open, Refusal, ScriptRoot, ScriptSandbox, Tree, view, view_with_area,
+    };
+    use crate::script_sandbox::Script;
 
     const READER_OUT: &str = "/target/debug/build/reader-0000000000000000/out";
     const SYS_OUT: &str = "/target/debug/build/sys-1111111111111111/out";
 
     fn files(list: &[(&str, &[u8])]) -> Arc<Vec<(String, Vec<u8>)>> {
-        let mut out: Vec<(String, Vec<u8>)> = list.iter().map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec())).collect();
+        let mut out: Vec<(String, Vec<u8>)> =
+            list.iter().map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec())).collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         Arc::new(out)
     }
@@ -855,7 +1062,11 @@ use super::{
     /// `zstd/lib/zstd.h`, which left `include/a.h` in its `OUT_DIR`.
     fn producer(header: &[u8]) -> DepProducer {
         DepProducer {
-            tree: Tree::Mem { files: files(&[("zstd/lib/zstd.h", b"the producer's zstd.h")]), submodules: Arc::from([]), git: None },
+            tree: Tree::Mem {
+                files: files(&[("zstd/lib/zstd.h", b"the producer's zstd.h")]),
+                submodules: Arc::from([]),
+                git: None,
+            },
             root: ScriptRoot::package(),
             out_dir: SYS_OUT.to_owned(),
             out: files(&[("include/a.h", header)]),
@@ -872,7 +1083,11 @@ use super::{
         env.sort();
         Arc::new(Script {
             package: "reader 0.0.0".to_owned(),
-            tree: Tree::Mem { files: files(&[("zstd/lib/zstd.h", b"the reader's own zstd.h")]), submodules: Arc::from([]), git: None },
+            tree: Tree::Mem {
+                files: files(&[("zstd/lib/zstd.h", b"the reader's own zstd.h")]),
+                submodules: Arc::from([]),
+                git: None,
+            },
             root: ScriptRoot::package(),
             env,
             target: "aarch64-apple-darwin".to_owned(),
@@ -889,17 +1104,28 @@ use super::{
         })
     }
 
-    const READ: Open = Open { dirflags: 0, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
-    const CREATE: Open = Open { dirflags: 0, oflags: 1 | 8, rights_base: 1 << 6, rights_inheriting: 0, fdflags: 0 };
+    const READ: Open =
+        Open { dirflags: 0, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
+    const CREATE: Open =
+        Open { dirflags: 0, oflags: 1 | 8, rights_base: 1 << 6, rights_inheriting: 0, fdflags: 0 };
 
     #[test]
     fn renamed_output_keeps_its_open_descriptor() {
         let mut sandbox = ScriptSandbox::new(reader(DepViews::none(), &[]));
         let from = format!("{READER_OUT}/before");
         let to = format!("{READER_OUT}/after");
-        let fd = sandbox.open(ROOT_FD, from.as_bytes(), CREATE).required("open output").required("output descriptor");
-        sandbox.rename(ROOT_FD, from.as_bytes(), ROOT_FD, to.as_bytes()).required("rename output").required("renamed output");
-        assert_eq!(sandbox.remove(ROOT_FD, to.as_bytes(), false).required("remove output"), Err(Errno::NOTSUP));
+        let fd = sandbox
+            .open(ROOT_FD, from.as_bytes(), CREATE)
+            .required("open output")
+            .required("output descriptor");
+        sandbox
+            .rename(ROOT_FD, from.as_bytes(), ROOT_FD, to.as_bytes())
+            .required("rename output")
+            .required("renamed output");
+        assert_eq!(
+            sandbox.remove(ROOT_FD, to.as_bytes(), false).required("remove output"),
+            Err(Errno::NOTSUP)
+        );
         sandbox.seek(fd, 8, 0).required("seek past end").required("new offset");
         assert_eq!(sandbox.write(fd, b"").required("empty write"), Ok(0));
         assert_eq!(sandbox.out_bytes, 0);
@@ -927,31 +1153,46 @@ use super::{
 
     #[test]
     fn member_mount_records_the_served_operation_and_scopes_fetched_reader_to_producer_dir() {
-        let dir = std::env::temp_dir().join(format!("blaze-script-member-mount-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("blaze-script-member-mount-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir(&dir).required("create workspace");
         std::fs::create_dir(dir.join("producer")).required("create producer");
         std::fs::write(dir.join("producer/header.h"), b"header").required("write header");
-        std::fs::write(dir.join("workspace_secret.txt"), b"secret").required("write workspace secret");
+        std::fs::write(dir.join("workspace_secret.txt"), b"secret")
+            .required("write workspace secret");
         let mut made = producer(b"out");
-        made.tree = Tree::Dir(crate::script_sandbox::RealRoot::resolve(&dir).required("the fixture's folder resolves"));
+        made.tree = Tree::Dir(
+            crate::script_sandbox::RealRoot::resolve(&dir)
+                .required("the fixture's folder resolves"),
+        );
         made.root = ScriptRoot::member("producer").required("producer root");
         let pairs = [DepMetadata { links: "sys", key: "include", value: "/workspace/producer" }];
 
         // A fetched reader (e.g. registry `zstd-safe` depending on `[patch]` `vendor/zstd-sys`)
         // receives a read-only keyed snapshot scoped strictly to the producer's crate directory.
         let fetched = reader(DepViews::none(), &[]);
-        let fetched_viewed = view(&fetched.tree, &[("sys", &made)], &pairs).required("fetched dependency view");
+        let fetched_viewed =
+            view(&fetched.tree, &[("sys", &made)], &pairs).required("fetched dependency view");
         let key_before = fetched_viewed.views.key(ContentId::of("test", b"base"));
         let mut fetched_sandbox = ScriptSandbox::new(reader(fetched_viewed.views, &[]));
-        assert_eq!(read_whole(&mut fetched_sandbox, "/deps/sys/producer/header.h"), Ok(b"header".to_vec()));
+        assert_eq!(
+            read_whole(&mut fetched_sandbox, "/deps/sys/producer/header.h"),
+            Ok(b"header".to_vec())
+        );
         // Files outside the producer's crate dir are never visible to the fetched reader.
-        assert_eq!(read_whole(&mut fetched_sandbox, "/deps/sys/workspace_secret.txt"), Err(Errno::NOENT));
+        assert_eq!(
+            read_whole(&mut fetched_sandbox, "/deps/sys/workspace_secret.txt"),
+            Err(Errno::NOENT)
+        );
         // Writes to the mounted producer dir are refused.
         assert!(fetched_sandbox.open(ROOT_FD, b"/deps/sys/producer/new.h", CREATE).is_err());
         // Editing the producer's header moves the fetched reader's mount key (Rule 21).
         std::fs::write(dir.join("producer/header.h"), b"header-v2").required("update header");
-        let key_after = view(&fetched.tree, &[("sys", &made)], &pairs).required("updated dependency view").views.key(ContentId::of("test", b"base"));
+        let key_after = view(&fetched.tree, &[("sys", &made)], &pairs)
+            .required("updated dependency view")
+            .views
+            .key(ContentId::of("test", b"base"));
         assert_ne!(key_before, key_after);
         std::fs::write(dir.join("producer/header.h"), b"header").required("restore header");
 
@@ -959,7 +1200,10 @@ use super::{
         let mut root_made = made.clone();
         root_made.root = ScriptRoot::member("").required("workspace root");
         let root_pairs = [DepMetadata { links: "sys", key: "include", value: "/workspace" }];
-        assert!(matches!(view(&fetched.tree, &[("sys", &root_made)], &root_pairs), Err(DepViewError::OtherWorkspace { .. })));
+        assert!(matches!(
+            view(&fetched.tree, &[("sys", &root_made)], &root_pairs),
+            Err(DepViewError::OtherWorkspace { .. })
+        ));
 
         let viewed = view(&made.tree, &[("sys", &made)], &pairs).required("member dependency view");
         let mut member = reader(viewed.views, &[]);
@@ -973,14 +1217,30 @@ use super::{
         let directory = Open { oflags: 2, ..READ };
         for mount in ["/deps/sys", "/workspace"] {
             let path = format!("{mount}/producer/header.h");
-            assert_eq!(sandbox.open(ROOT_FD, path.as_bytes(), directory).required("open header as directory"), Err(Errno::NOTDIR));
+            assert_eq!(
+                sandbox
+                    .open(ROOT_FD, path.as_bytes(), directory)
+                    .required("open header as directory"),
+                Err(Errno::NOTDIR)
+            );
             let path = format!("{mount}/producer/missing");
-            assert_eq!(sandbox.open(ROOT_FD, path.as_bytes(), directory).required("open missing directory"), Err(Errno::NOENT));
+            assert_eq!(
+                sandbox
+                    .open(ROOT_FD, path.as_bytes(), directory)
+                    .required("open missing directory"),
+                Err(Errno::NOENT)
+            );
         }
         assert_eq!(sandbox.reads.len(), 3, "both grants resolve to the same checkout observations");
-        for (read, expected) in sandbox.reads[1..].iter().zip([Some(super::super::NOT_A_FOLDER), None]) {
+        for (read, expected) in
+            sandbox.reads[1..].iter().zip([Some(super::super::NOT_A_FOLDER), None])
+        {
             assert_eq!(read.digest, expected);
-            assert_eq!(super::super::answer_now(&made.tree, &read.subject).required("read recorded subject"), expected);
+            assert_eq!(
+                super::super::answer_now(&made.tree, &read.subject)
+                    .required("read recorded subject"),
+                expected
+            );
         }
         std::fs::remove_dir_all(dir).required("remove workspace");
     }
@@ -1003,7 +1263,11 @@ use super::{
             assert_eq!(bytes.split(|&b| b == 0).any(|pair| pair == b"OPTION="), empty);
             key
         };
-        assert_ne!(encoded(false), encoded(true), "enumeration exposes the whole keyed environment");
+        assert_ne!(
+            encoded(false),
+            encoded(true),
+            "enumeration exposes the whole keyed environment"
+        );
     }
 
     /// The cargo book, "The links Manifest Key": a `links` package's `cargo::metadata` pairs
@@ -1022,26 +1286,53 @@ use super::{
     fn a_links_dependency_s_files_are_read_only_and_its_package_is_not_the_reader_s() {
         let made = producer(b"#define A 1\n");
         let include = format!("{SYS_OUT}/include");
-        let deps = [DepMetadata { links: "x", key: "include", value: include.as_str() }, DepMetadata { links: "x", key: "root", value: "/package/zstd/lib" }];
-        let reader_tree = Tree::Mem { files: files(&[("zstd/lib/zstd.h", b"the reader's own zstd.h")]), submodules: Arc::from([]), git: None };
+        let deps = [
+            DepMetadata { links: "x", key: "include", value: include.as_str() },
+            DepMetadata { links: "x", key: "root", value: "/package/zstd/lib" },
+        ];
+        let reader_tree = Tree::Mem {
+            files: files(&[("zstd/lib/zstd.h", b"the reader's own zstd.h")]),
+            submodules: Arc::from([]),
+            git: None,
+        };
         let viewed = view(&reader_tree, &[("x", &made)], &deps).unwrap_or_else(|e| panic!("{e}"));
         let trailing = DepProducer { out_dir: format!("{SYS_OUT}/"), ..made.clone() };
-        let same = view(&reader_tree, &[("x", &trailing)], &deps).required("OUT_DIR with a trailing slash");
+        let same = view(&reader_tree, &[("x", &trailing)], &deps)
+            .required("OUT_DIR with a trailing slash");
         assert_eq!(same.values.first().map(|v| v.as_str()), Some(include.as_str()));
         let values: Vec<&str> = viewed.values.iter().map(|v| v.as_str()).collect();
-        assert_eq!(values, [include.as_str(), "/deps/x/zstd/lib"], "the producer's own mount is renamed for the reader");
-        let env = vec![("DEP_X_INCLUDE".to_owned(), values[0].to_owned()), ("DEP_X_ROOT".to_owned(), values[1].to_owned())];
+        assert_eq!(
+            values,
+            [include.as_str(), "/deps/x/zstd/lib"],
+            "the producer's own mount is renamed for the reader"
+        );
+        let env = vec![
+            ("DEP_X_INCLUDE".to_owned(), values[0].to_owned()),
+            ("DEP_X_ROOT".to_owned(), values[1].to_owned()),
+        ];
         let views = viewed.views;
         let base = ContentId([7; 32]);
         let script = reader(views.clone(), &env);
         let mut sandbox = ScriptSandbox::new(Arc::clone(&script));
 
         // Read: the producer's OUT_DIR file, through the DEP_ path.
-        assert_eq!(read_whole(&mut sandbox, &format!("{}/a.h", values[0])), Ok(b"#define A 1\n".to_vec()));
-        assert_eq!(read_whole(&mut sandbox, &format!("{SYS_OUT}/include/none.h")), Err(Errno::NOENT));
+        assert_eq!(
+            read_whole(&mut sandbox, &format!("{}/a.h", values[0])),
+            Ok(b"#define A 1\n".to_vec())
+        );
+        assert_eq!(
+            read_whole(&mut sandbox, &format!("{SYS_OUT}/include/none.h")),
+            Err(Errno::NOENT)
+        );
         // The producer's tree, at its renamed path; the reader's own `/package` is its own.
-        assert_eq!(read_whole(&mut sandbox, &format!("{}/zstd.h", values[1])), Ok(b"the producer's zstd.h".to_vec()));
-        assert_eq!(read_whole(&mut sandbox, "/package/zstd/lib/zstd.h"), Ok(b"the reader's own zstd.h".to_vec()));
+        assert_eq!(
+            read_whole(&mut sandbox, &format!("{}/zstd.h", values[1])),
+            Ok(b"the producer's zstd.h".to_vec())
+        );
+        assert_eq!(
+            read_whole(&mut sandbox, "/package/zstd/lib/zstd.h"),
+            Ok(b"the reader's own zstd.h".to_vec())
+        );
         // A shared ancestor lists the reader's OUT_DIR folder and the producer's.
         let listed = match sandbox.open(ROOT_FD, b"/target/debug/build", READ) {
             Ok(Ok(fd)) => fd,
@@ -1060,22 +1351,33 @@ use super::{
         let wrote = sandbox.open(ROOT_FD, format!("{SYS_OUT}/include/a.h").as_bytes(), CREATE);
         assert!(wrote.is_err(), "a write into a dependency's OUT_DIR stops the script");
         match &sandbox.refused {
-            Some(Refusal::Path(why)) => assert!(why.contains("`links = \"x\"`") && why.contains("read-only"), "{why}"),
+            Some(Refusal::Path(why)) => {
+                assert!(why.contains("`links = \"x\"`") && why.contains("read-only"), "{why}")
+            }
             other => panic!("refused {other:?}"),
         }
 
         // Keys: the same producer files give the same key; a changed header another; no
         // mounts leave the base as it was.
-        let again = view(&reader_tree, &[("x", &producer(b"#define A 1\n"))], &deps).unwrap_or_else(|e| panic!("{e}"));
-        let changed = view(&reader_tree, &[("x", &producer(b"#define A 2\n"))], &deps).unwrap_or_else(|e| panic!("{e}"));
+        let again = view(&reader_tree, &[("x", &producer(b"#define A 1\n"))], &deps)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let changed = view(&reader_tree, &[("x", &producer(b"#define A 2\n"))], &deps)
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(again.views.key(base), views.key(base));
-        assert_ne!(changed.views.key(base), views.key(base), "a dependency's changed OUT_DIR file changes its reader's key");
+        assert_ne!(
+            changed.views.key(base),
+            views.key(base),
+            "a dependency's changed OUT_DIR file changes its reader's key"
+        );
         assert_ne!(views.key(base), base);
         assert_eq!(DepViews::none().key(base), base);
 
         // A path of the machine is refused by name, never served.
         let system = [DepMetadata { links: "x", key: "include", value: "/usr/include" }];
-        assert!(matches!(view(&reader_tree, &[("x", &made)], &system), Err(DepViewError::Outside { .. })));
+        assert!(matches!(
+            view(&reader_tree, &[("x", &made)], &system),
+            Err(DepViewError::Outside { .. })
+        ));
     }
 
     /// Brief S1b: a producer's metadata may forward the paths of a script upstream of it.
@@ -1102,43 +1404,77 @@ use super::{
             upstream: Arc::new(Vec::new()),
         };
         let b_over = |a: &DepProducer| {
-            DepProducer { tree: Tree::Mem { files: files(&[]), submodules: Arc::from([]), git: None }, root: ScriptRoot::package(), out_dir: B_OUT.to_owned(), out: files(&[]), stored: Arc::new(Vec::new()), stored_files: Arc::new(Vec::new()), upstream: Arc::new(Vec::new()) }
-                .with_upstream(DepProducer::closure(&[("a", a)]))
+            DepProducer {
+                tree: Tree::Mem { files: files(&[]), submodules: Arc::from([]), git: None },
+                root: ScriptRoot::package(),
+                out_dir: B_OUT.to_owned(),
+                out: files(&[]),
+                stored: Arc::new(Vec::new()),
+                stored_files: Arc::new(Vec::new()),
+                upstream: Arc::new(Vec::new()),
+            }
+            .with_upstream(DepProducer::closure(&[("a", a)]))
         };
         let a_made = a(b"#define X 1\n");
         let b = b_over(&a_made);
-        assert_eq!(b.upstream.iter().map(|(links, _)| links.as_str()).collect::<Vec<_>>(), ["a"], "b's closure holds a");
+        assert_eq!(
+            b.upstream.iter().map(|(links, _)| links.as_str()).collect::<Vec<_>>(),
+            ["a"],
+            "b's closure holds a"
+        );
 
         let forwarded = format!("{A_OUT}/include");
         let deps = [DepMetadata { links: "b", key: "include", value: forwarded.as_str() }];
         let reader_tree = Tree::Mem { files: files(&[]), submodules: Arc::from([]), git: None };
-        let viewed = view(&reader_tree, &[("b", &b)], &deps).unwrap_or_else(|e| panic!("a forwarded path: {e}"));
+        let viewed = view(&reader_tree, &[("b", &b)], &deps)
+            .unwrap_or_else(|e| panic!("a forwarded path: {e}"));
         let values: Vec<&str> = viewed.values.iter().map(|v| v.as_str()).collect();
         assert_eq!(values, [forwarded.as_str()], "an OUT_DIR path keeps its text");
         let env = vec![("DEP_B_INCLUDE".to_owned(), forwarded.clone())];
         let views = viewed.views;
         let mut sandbox = ScriptSandbox::new(reader(views.clone(), &env));
-        assert_eq!(read_whole(&mut sandbox, &format!("{forwarded}/x.h")), Ok(b"#define X 1\n".to_vec()));
+        assert_eq!(
+            read_whole(&mut sandbox, &format!("{forwarded}/x.h")),
+            Ok(b"#define X 1\n".to_vec())
+        );
         // Still read-only.
         assert!(sandbox.open(ROOT_FD, format!("{forwarded}/x.h").as_bytes(), CREATE).is_err());
-        assert!(matches!(&sandbox.refused, Some(Refusal::Path(why)) if why.contains("read-only")), "{:?}", sandbox.refused);
+        assert!(
+            matches!(&sandbox.refused, Some(Refusal::Path(why)) if why.contains("read-only")),
+            "{:?}",
+            sandbox.refused
+        );
         // `a`'s files are in the reader's key.
         let base = ContentId([9; 32]);
-        let changed = view(&reader_tree, &[("b", &b_over(&a(b"#define X 2\n")))], &deps).unwrap_or_else(|e| panic!("{e}"));
-        assert_ne!(changed.views.key(base), views.key(base), "an upstream script's changed file changes the reader's key");
+        let changed = view(&reader_tree, &[("b", &b_over(&a(b"#define X 2\n")))], &deps)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_ne!(
+            changed.views.key(base),
+            views.key(base),
+            "an upstream script's changed file changes the reader's key"
+        );
 
         // A path under an unrelated script's OUT_DIR is refused, naming the reader's pair.
-        let unrelated = [DepMetadata { links: "b", key: "include", value: "/target/debug/build/other-4444444444444444/out/include" }];
+        let unrelated = [DepMetadata {
+            links: "b",
+            key: "include",
+            value: "/target/debug/build/other-4444444444444444/out/include",
+        }];
         assert_eq!(
             view(&reader_tree, &[("b", &b)], &unrelated).map(|_| ()),
-            Err(DepViewError::Outside { links: "b".to_owned(), key: "include".to_owned(), path: "/target/debug/build/other-4444444444444444/out/include".to_owned() })
+            Err(DepViewError::Outside {
+                links: "b".to_owned(),
+                key: "include".to_owned(),
+                path: "/target/debug/build/other-4444444444444444/out/include".to_owned()
+            })
         );
     }
 
     #[test]
     fn wasm_dep_mount_with_file_area_serves_inline_and_stored_out_dir_files() {
         const OUT: &str = "/target/debug/build/zstd-sys-1111111111111111/out";
-        let area = std::env::temp_dir().join(format!("blaze-dep-mount-stored-test-{}", std::process::id()));
+        let area = std::env::temp_dir()
+            .join(format!("blaze-dep-mount-stored-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&area);
         std::fs::create_dir_all(&area).required("create file area");
 
@@ -1156,25 +1492,37 @@ use super::{
             stored_files: Arc::new(vec![("lib/libzstd.a".to_owned(), sha)]),
             upstream: Arc::new(Vec::new()),
         };
-        let deps = [DepMetadata { links: "zstd", key: "include", value: &format!("{OUT}/include") }];
+        let deps =
+            [DepMetadata { links: "zstd", key: "include", value: &format!("{OUT}/include") }];
         let reader_tree = Tree::Mem { files: files(&[]), submodules: Arc::from([]), git: None };
 
         // Without file area (`view`), stored OUT_DIR files remain refused.
-        assert!(matches!(view(&reader_tree, &[("zstd", &producer)], &deps), Err(DepViewError::StoredOut { .. })));
+        assert!(matches!(
+            view(&reader_tree, &[("zstd", &producer)], &deps),
+            Err(DepViewError::StoredOut { .. })
+        ));
 
         // With file area (`view_with_area`), both inline headers and stored archives are served read-only.
-        let viewed = view_with_area(&reader_tree, Some(&area), &[("zstd", &producer)], &deps).required("view_with_area");
+        let viewed = view_with_area(&reader_tree, Some(&area), &[("zstd", &producer)], &deps)
+            .required("view_with_area");
         let env = vec![("DEP_ZSTD_INCLUDE".to_owned(), format!("{OUT}/include"))];
         let mut sandbox = ScriptSandbox::new(reader(viewed.views, &env));
-        assert_eq!(read_whole(&mut sandbox, &format!("{OUT}/include/zstd.h")), Ok(b"#define ZSTD 1\n".to_vec()));
-        assert_eq!(read_whole(&mut sandbox, &format!("{OUT}/lib/libzstd.a")), Ok(obj_bytes.to_vec()));
+        assert_eq!(
+            read_whole(&mut sandbox, &format!("{OUT}/include/zstd.h")),
+            Ok(b"#define ZSTD 1\n".to_vec())
+        );
+        assert_eq!(
+            read_whole(&mut sandbox, &format!("{OUT}/lib/libzstd.a")),
+            Ok(obj_bytes.to_vec())
+        );
         std::fs::write(area.join(&hex), b"changed").required("replace stored file");
         assert!(sandbox.script.deps.lookup_mount(0, "lib/libzstd.a", &reader_tree).is_err());
         #[cfg(unix)]
         {
             std::fs::remove_file(area.join(&hex)).required("unlink stored file");
             std::fs::write(area.join("copy"), obj_bytes).required("matching content");
-            std::os::unix::fs::symlink("copy", area.join(&hex)).required("link to matching content");
+            std::os::unix::fs::symlink("copy", area.join(&hex))
+                .required("link to matching content");
             assert!(sandbox.script.deps.lookup_mount(0, "lib/libzstd.a", &reader_tree).is_err());
         }
 
@@ -1182,7 +1530,14 @@ use super::{
     }
 
     fn cef(tree: u8, header: &[u8]) -> NativeMount {
-        let files = Tree::Mem { files: files(&[("include/cef_version.h", header), ("Release/libcef.dylib", b"\x7fMACHO")]), submodules: Arc::from([]), git: None };
+        let files = Tree::Mem {
+            files: files(&[
+                ("include/cef_version.h", header),
+                ("Release/libcef.dylib", b"\x7fMACHO"),
+            ]),
+            submodules: Arc::from([]),
+            git: None,
+        };
         NativeMount { name: "cef".to_owned(), tree: [tree; 32], files: Arc::new(files) }
     }
 
@@ -1190,7 +1545,10 @@ use super::{
     fn native_mount_names_and_relative_lookups_are_canonical() {
         for name in ["", "..", "some/name", "a\\b", "X:dir", "a\0b", "a\nb"] {
             let input = NativeMount { name: name.to_owned(), ..cef(1, b"") };
-            assert!(matches!(DepViews::none().with_native(&[input]), Err(NativeMountError::InvalidName { .. })));
+            assert!(matches!(
+                DepViews::none().with_native(&[input]),
+                Err(NativeMountError::InvalidName { .. })
+            ));
         }
         let input = cef(1, b"");
         let views = DepViews::none().with_native(&[input]).required("valid mount");
@@ -1207,20 +1565,43 @@ use super::{
         let base = ContentId::of("test", b"base");
         let none = DepViews::none();
         assert_eq!(none.key(base), base, "no mount: the key stands");
-        let views = DepViews::none().with_native(&[cef(1, b"#define CEF 156\n")]).required("one input");
-        let mut sandbox = ScriptSandbox::new(reader(views.clone(), &[("CEF_PATH".to_owned(), "/native/cef".to_owned())]));
-        assert_eq!(read_whole(&mut sandbox, "/native/cef/include/cef_version.h"), Ok(b"#define CEF 156\n".to_vec()));
+        let views =
+            DepViews::none().with_native(&[cef(1, b"#define CEF 156\n")]).required("one input");
+        let mut sandbox = ScriptSandbox::new(reader(
+            views.clone(),
+            &[("CEF_PATH".to_owned(), "/native/cef".to_owned())],
+        ));
+        assert_eq!(
+            read_whole(&mut sandbox, "/native/cef/include/cef_version.h"),
+            Ok(b"#define CEF 156\n".to_vec())
+        );
         assert_eq!(read_whole(&mut sandbox, "/native/cef/include/missing.h"), Err(Errno::NOENT));
-        assert!(sandbox.open(ROOT_FD, b"/native/cef/include/new.h", CREATE).is_err(), "a native input is read-only");
+        assert!(
+            sandbox.open(ROOT_FD, b"/native/cef/include/new.h", CREATE).is_err(),
+            "a native input is read-only"
+        );
         // The reader's own package is still its own, beside the mount.
-        assert_eq!(read_whole(&mut sandbox, "/package/zstd/lib/zstd.h"), Ok(b"the reader's own zstd.h".to_vec()));
+        assert_eq!(
+            read_whole(&mut sandbox, "/package/zstd/lib/zstd.h"),
+            Ok(b"the reader's own zstd.h".to_vec())
+        );
         // The tree digest moves the key; the same digest is the same key whatever serves it.
-        let other = DepViews::none().with_native(&[cef(2, b"#define CEF 156\n")]).required("one input");
+        let other =
+            DepViews::none().with_native(&[cef(2, b"#define CEF 156\n")]).required("one input");
         assert_ne!(views.key(base), other.key(base));
-        let same = DepViews::none().with_native(&[cef(1, b"other bytes, same pinned digest\n")]).required("one input");
-        assert_eq!(views.key(base), same.key(base), "the key holds the pinned digest, checked when the record was made");
+        let same = DepViews::none()
+            .with_native(&[cef(1, b"other bytes, same pinned digest\n")])
+            .required("one input");
+        assert_eq!(
+            views.key(base),
+            same.key(base),
+            "the key holds the pinned digest, checked when the record was made"
+        );
         assert_ne!(views.key(base), base);
         // One name, one place.
-        assert!(matches!(DepViews::none().with_native(&[cef(1, b""), cef(1, b"")]), Err(NativeMountError::Twice { .. })));
+        assert!(matches!(
+            DepViews::none().with_native(&[cef(1, b""), cef(1, b"")]),
+            Err(NativeMountError::Twice { .. })
+        ));
     }
 }

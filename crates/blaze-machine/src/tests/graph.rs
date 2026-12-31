@@ -3,8 +3,8 @@
 use std::string::String;
 
 use crate::{
-    EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MachineGraph, StateId,
-    StateNode, emit_lean, verify_graph,
+    EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MachineGraph, StateId, StateNode,
+    emit_lean, verify_graph,
 };
 
 #[test]
@@ -310,12 +310,7 @@ fn verify_graph_catches_unbounded_cancel_cleanup_with_plant_control() {
 
     // 3-step cleanup chain exceeds `grace_max_steps: 2`.
     const LONG_CLEANUP: [GraphEdge; 5] = [
-        GraphEdge {
-            from: INIT,
-            kind: EdgeKind::Done,
-            handle_op: HandleOp::None,
-            label: "done",
-        },
+        GraphEdge { from: INIT, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "done" },
         GraphEdge {
             from: INIT,
             kind: EdgeKind::CancelCleanup { to: C1 },
@@ -334,12 +329,7 @@ fn verify_graph_catches_unbounded_cancel_cleanup_with_plant_control() {
             handle_op: HandleOp::None,
             label: "c3",
         },
-        GraphEdge {
-            from: C3,
-            kind: EdgeKind::Fail,
-            handle_op: HandleOp::None,
-            label: "c_end",
-        },
+        GraphEdge { from: C3, kind: EdgeKind::Fail, handle_op: HandleOp::None, label: "c_end" },
     ];
     let long_graph = MachineGraph {
         name: "TooLongCleanup",
@@ -355,12 +345,7 @@ fn verify_graph_catches_unbounded_cancel_cleanup_with_plant_control() {
 
     // Cyclic cleanup loop caught even with a generous `grace_max_steps`.
     const CYCLIC_CLEANUP: [GraphEdge; 6] = [
-        GraphEdge {
-            from: INIT,
-            kind: EdgeKind::Done,
-            handle_op: HandleOp::None,
-            label: "done",
-        },
+        GraphEdge { from: INIT, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "done" },
         GraphEdge {
             from: INIT,
             kind: EdgeKind::CancelCleanup { to: C1 },
@@ -385,12 +370,7 @@ fn verify_graph_catches_unbounded_cancel_cleanup_with_plant_control() {
             handle_op: HandleOp::None,
             label: "c3",
         },
-        GraphEdge {
-            from: C3,
-            kind: EdgeKind::Fail,
-            handle_op: HandleOp::None,
-            label: "c_end",
-        },
+        GraphEdge { from: C3, kind: EdgeKind::Fail, handle_op: HandleOp::None, label: "c_end" },
     ];
     let cyclic_cleanup = MachineGraph {
         name: "CyclicCleanup",
@@ -450,12 +430,8 @@ fn verify_graph_catches_structural_and_handle_errors() {
     );
 
     // 3. UnreachableState.
-    const UNREACHABLE_EDGES: [GraphEdge; 1] = [GraphEdge {
-        from: S0,
-        kind: EdgeKind::Done,
-        handle_op: HandleOp::None,
-        label: "done",
-    }];
+    const UNREACHABLE_EDGES: [GraphEdge; 1] =
+        [GraphEdge { from: S0, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "done" }];
     let unreachable_graph = MachineGraph {
         name: "Unreachable",
         entry: S0,
@@ -489,12 +465,7 @@ fn verify_graph_catches_structural_and_handle_errors() {
             handle_op: HandleOp::Open(H0),
             label: "open1",
         },
-        GraphEdge {
-            from: S1,
-            kind: EdgeKind::Done,
-            handle_op: HandleOp::Open(H0),
-            label: "open2",
-        },
+        GraphEdge { from: S1, kind: EdgeKind::Done, handle_op: HandleOp::Open(H0), label: "open2" },
     ];
     let double_open = MachineGraph {
         name: "DoubleOpen",
@@ -503,10 +474,7 @@ fn verify_graph_catches_structural_and_handle_errors() {
         states: &TWO_STATES,
         edges: &DOUBLE_OPEN_EDGES,
     };
-    assert_eq!(
-        verify_graph(&double_open),
-        Err(GraphError::DoubleOpen { from: S1, slot: H0 })
-    );
+    assert_eq!(verify_graph(&double_open), Err(GraphError::DoubleOpen { from: S1, slot: H0 }));
 
     // 6. DoubleClose.
     const DOUBLE_CLOSE_EDGES: [GraphEdge; 2] = [
@@ -530,10 +498,7 @@ fn verify_graph_catches_structural_and_handle_errors() {
         states: &TWO_STATES,
         edges: &DOUBLE_CLOSE_EDGES,
     };
-    assert_eq!(
-        verify_graph(&double_close),
-        Err(GraphError::DoubleClose { from: S1, slot: H0 })
-    );
+    assert_eq!(verify_graph(&double_close), Err(GraphError::DoubleClose { from: S1, slot: H0 }));
 
     // 7. HandleMaskConflict on state merge.
     const THREE_STATES: [StateNode; 3] = [
@@ -560,12 +525,7 @@ fn verify_graph_catches_structural_and_handle_errors() {
             handle_op: HandleOp::None,
             label: "merge_open",
         },
-        GraphEdge {
-            from: S2,
-            kind: EdgeKind::Done,
-            handle_op: HandleOp::None,
-            label: "done",
-        },
+        GraphEdge { from: S2, kind: EdgeKind::Done, handle_op: HandleOp::None, label: "done" },
     ];
     let conflict = MachineGraph {
         name: "MaskConflict",

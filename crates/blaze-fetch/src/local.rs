@@ -20,7 +20,6 @@
 //! The IO (listing cargo's cache, reading one file) is the driver's: this module decides which
 //! file names to read ([`crates_io_folder`], [`archive_name`]) and what the bytes are worth.
 
-
 use alloc::vec::Vec;
 
 use crate::pack::Sink;
@@ -257,11 +256,10 @@ mod tests {
 
         assert_eq!(archive_name(&unit).expect("a crate's file name").as_str(), "c-1.0.0.crate");
 
-        let (record, made) = adopt(&unit, pinned.as_slice(), &limits)
-            .expect("the lock's archive is adopted");
-        let (network, _) =
-            unpack::crate_record("c", "1.0.0", sha256, pinned.as_slice(), &limits)
-                .expect("the network path's record of the same bytes");
+        let (record, made) =
+            adopt(&unit, pinned.as_slice(), &limits).expect("the lock's archive is adopted");
+        let (network, _) = unpack::crate_record("c", "1.0.0", sha256, pinned.as_slice(), &limits)
+            .expect("the network path's record of the same bytes");
         assert_eq!(
             record.as_slice(),
             network.as_slice(),

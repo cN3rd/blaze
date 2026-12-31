@@ -42,14 +42,16 @@ pub enum PersonalityError {
     Lang(LangTwice),
 }
 
-impl PersonalityError {
-}
+impl PersonalityError {}
 
 impl core::fmt::Display for PersonalityError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             PersonalityError::Twice { first, second } => {
-                write!(f, "two fns are declared the personality routine (`#[lang = \"eh_personality\"]`): {first:x} and {second:x}")
+                write!(
+                    f,
+                    "two fns are declared the personality routine (`#[lang = \"eh_personality\"]`): {first:x} and {second:x}"
+                )
             }
             PersonalityError::Lang(twice) => write!(f, "the personality routine: {twice}"),
         }
@@ -66,14 +68,20 @@ impl std::error::Error for PersonalityError {}
 ///
 /// Scans `names.each_lang(krate, ...)` directly for [`FnLang::EhPersonality`] with zero heap
 /// allocations instead of building a full ~160-entry `Index::from_source` map.
-pub fn personality_of<'n, S: NamesSource<'n>>(names: S, lang_crates: &[usize], panic: PanicStrategy) -> Result<Option<LibKey>, PersonalityError> {
+pub fn personality_of<'n, S: NamesSource<'n>>(
+    names: S,
+    lang_crates: &[usize],
+    panic: PanicStrategy,
+) -> Result<Option<LibKey>, PersonalityError> {
     if panic == PanicStrategy::Abort {
         return Ok(None);
     }
     let wanted = FnLang::EhPersonality.declared_as();
     let mut found: Option<(LibKey, usize, &'n str)> = None;
     let mut clash: Option<PersonalityError> = None;
-    let named = |krate: usize| (format!("{:?}", names.crate_key(krate)), format!("crate {krate} of the records"));
+    let named = |krate: usize| {
+        (format!("{:?}", names.crate_key(krate)), format!("crate {krate} of the records"))
+    };
     for &krate in lang_crates {
         if names.proc_macro(krate) == Some(true) {
             continue;
@@ -107,11 +115,11 @@ pub fn personality_of<'n, S: NamesSource<'n>>(names: S, lang_crates: &[usize], p
 
 #[cfg(test)]
 mod tests {
-    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
+    use blaze_ids::id::CrateItemKey;
     use blaze_scope::graph::Sysroot;
-    use blaze_scope::task::Serial;
     use blaze_scope::resolve::{CrateInput, SourceTexts, resolve_crates};
+    use blaze_scope::task::Serial;
     use blaze_surface::Edition;
     use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
@@ -143,7 +151,11 @@ mod tests {
             root,
             shown_from: "/",
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro,
+            },
             features: &[],
             deps: &[],
             cfg: &[],
@@ -156,20 +168,30 @@ mod tests {
             mk("c", "/c/lib.rs", false),
         ];
         let sysroot = Sysroot::default();
-        let solved = crate::must_ok(resolve_crates(&inputs, sysroot, &texts, &Serial, bump), "resolve");
+        let solved =
+            crate::must_ok(resolve_crates(&inputs, sysroot, &texts, &Serial, bump), "resolve");
 
         // Abort returns None without touching lang crates.
         assert_eq!(personality_of(&solved, &[0, 2], PanicStrategy::Abort), Ok(None));
 
         // Single eh_personality found; proc-macro crate 1 is skipped.
-        let found = crate::must_ok(personality_of(&solved, &[3, 1, 0], PanicStrategy::Unwind), "single eh_personality");
+        let found = crate::must_ok(
+            personality_of(&solved, &[3, 1, 0], PanicStrategy::Unwind),
+            "single eh_personality",
+        );
         assert!(found.is_some(), "eh_personality from crate 0 must be found");
 
         // None declared returns Ok(None).
         assert_eq!(personality_of(&solved, &[3, 1], PanicStrategy::Unwind), Ok(None));
 
         // Duplicate eh_personality across two non-proc-macro crates returns PersonalityError::Lang.
-        let err = crate::must_err(personality_of(&solved, &[0, 2], PanicStrategy::Unwind), "duplicate eh_personality must fail");
-        assert!(matches!(err, PersonalityError::Lang(ref t) if t.name == "eh_personality"), "unexpected error: {err:?}");
+        let err = crate::must_err(
+            personality_of(&solved, &[0, 2], PanicStrategy::Unwind),
+            "duplicate eh_personality must fail",
+        );
+        assert!(
+            matches!(err, PersonalityError::Lang(ref t) if t.name == "eh_personality"),
+            "unexpected error: {err:?}"
+        );
     }
 }

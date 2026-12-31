@@ -32,19 +32,22 @@ pub(crate) enum Class {
 }
 
 const KEYWORDS: &[&str] = &[
-    "Self", "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
-    "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref",
-    "return", "self", "static", "struct", "super", "trait", "true", "type", "union", "unsafe", "use", "where",
-    "while", "yield",
+    "Self", "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+    "extern", "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod",
+    "move", "mut", "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true",
+    "type", "union", "unsafe", "use", "where", "while", "yield",
 ];
 
 const PRIMITIVES: &[&str] = &[
-    "bool", "char", "f16", "f32", "f64", "f128", "i8", "i16", "i32", "i64", "i128", "isize", "str", "u8", "u16",
-    "u32", "u64", "u128", "usize",
+    "bool", "char", "f16", "f32", "f64", "f128", "i8", "i16", "i32", "i64", "i128", "isize", "str",
+    "u8", "u16", "u32", "u64", "u128", "usize",
 ];
 
 fn trivia(kind: TokenKind) -> bool {
-    matches!(kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. })
+    matches!(
+        kind,
+        TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+    )
 }
 
 /// The longest UTF-8 prefix of `text`: what the lexer reads; the rest is drawn plain.
@@ -116,15 +119,19 @@ impl Highlighter for Toml {
                     at + 1
                 }
                 b'#' => {
-                    let end = tail.iter().position(|&b| b == b'\n').map_or(text.len(), |it| at + it);
+                    let end =
+                        tail.iter().position(|&b| b == b'\n').map_or(text.len(), |it| at + it);
                     run(runs, end, Class::Comment)
                 }
                 b'[' if key_side && containers.is_empty() && line_start(text, at) => {
                     // `[name]` or `[[name]]`: the brackets punctuation, the name a name.
                     header = true;
                     classes.headers.push((frame_size(line), Some(start)));
-                    let Some(table) = tail.split(|&b| b == b'\n' || b == b'#').next() else { break };
-                    let len = table.iter().rposition(|&b| b == b']').map_or(table.len(), |it| it + 1);
+                    let Some(table) = tail.split(|&b| b == b'\n' || b == b'#').next() else {
+                        break;
+                    };
+                    let len =
+                        table.iter().rposition(|&b| b == b']').map_or(table.len(), |it| it + 1);
                     let Some(bracketed) = table.get(..len) else { break };
                     let close = at + len;
                     let open = at + bracketed.iter().take_while(|&&b| b == b'[').count();
@@ -162,17 +169,30 @@ impl Highlighter for Toml {
                     key_side = containers.last() == Some(&b'{');
                     run(runs, at + 1, Class::Punct)
                 }
-                _ if byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-' || byte == b'+' => {
+                _ if byte.is_ascii_alphanumeric()
+                    || byte == b'_'
+                    || byte == b'-'
+                    || byte == b'+' =>
+                {
                     let end = tail
                         .iter()
-                        .position(|&b| !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+' | b':') || (b == b'.' && !key_side)))
+                        .position(|&b| {
+                            !(b.is_ascii_alphanumeric()
+                                || matches!(b, b'_' | b'-' | b'+' | b':')
+                                || (b == b'.' && !key_side))
+                        })
                         .map_or(text.len(), |it| at + it);
                     let Some(word) = text.get(at..end) else { break };
                     let class = if key_side {
                         Class::Function
                     } else if word == b"true" || word == b"false" {
                         Class::Keyword
-                    } else if byte.is_ascii_digit() || byte == b'+' || byte == b'-' || word == b"inf" || word == b"nan" {
+                    } else if byte.is_ascii_digit()
+                        || byte == b'+'
+                        || byte == b'-'
+                        || word == b"inf"
+                        || word == b"nan"
+                    {
                         Class::Number
                     } else {
                         Class::Plain
@@ -251,7 +271,11 @@ impl Highlighter for Rust {
             at = end;
         }
         let next_significant = |from: usize| {
-            tokens.iter().enumerate().skip(from).find_map(|(i, token)| (!trivia(token.2)).then_some((i, token.2)))
+            tokens
+                .iter()
+                .enumerate()
+                .skip(from)
+                .find_map(|(i, token)| (!trivia(token.2)).then_some((i, token.2)))
         };
         let mut attribute: Option<u32> = None;
         let mut macro_bang = usize::MAX;
@@ -305,7 +329,9 @@ impl Highlighter for Rust {
                 let next_kind = next.map(|(_, kind)| kind);
                 // `name!` but not `name != x`: the `!` with no `=` right after it.
                 let bang = next_kind == Some(TokenKind::Bang)
-                    && next.is_some_and(|(it, _)| tokens.get(it + 1).map_or(true, |after| after.2 != TokenKind::Eq));
+                    && next.is_some_and(|(it, _)| {
+                        tokens.get(it + 1).map_or(true, |after| after.2 != TokenKind::Eq)
+                    });
                 let class = if bang {
                     macro_bang = next.map_or(usize::MAX, |(it, _)| it);
                     Class::Macro
@@ -313,7 +339,9 @@ impl Highlighter for Rust {
                     Class::Keyword
                 } else if after_fn || next_kind == Some(TokenKind::OpenParen) {
                     Class::Function
-                } else if word.starts_with(|c: char| c.is_ascii_uppercase()) || PRIMITIVES.contains(&word) {
+                } else if word.starts_with(|c: char| c.is_ascii_uppercase())
+                    || PRIMITIVES.contains(&word)
+                {
                     Class::Type
                 } else {
                     Class::Plain
@@ -354,7 +382,8 @@ impl Highlighter for Rust {
 }
 
 /// The keywords that make a braced body an item's: the scopes the frame shows the header of.
-const ITEMS: &[&str] = &["enum", "fn", "impl", "macro_rules", "mod", "static", "struct", "trait", "union"];
+const ITEMS: &[&str] =
+    &["enum", "fn", "impl", "macro_rules", "mod", "static", "struct", "trait", "union"];
 
 #[test]
 fn headers_follow_nested_items_and_tables() {

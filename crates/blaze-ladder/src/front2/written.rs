@@ -26,14 +26,13 @@
 //! program (rustc's E0391): step 3 would re-enter itself, which [`Heads::written_depth`]
 //! counts and [`MOST_NESTED`] bounds with a typed refusal.
 
-use std::{vec::Vec};
+use std::vec::Vec;
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{ZirBodyView, form as lf, head};
-use std::vec::Vec as CapVec;
 use blaze_surface::Range;
 use blaze_typeck::{Name, PNode, PTy, PortableTys};
-
+use blaze_zir::body::{ZirBodyView, form as lf, head};
+use std::vec::Vec as CapVec;
 
 use super::preds::segment_args;
 use super::types::{Bounded, Builder, Env, Heads, Why, intern, path_texts, path_texts_of};
@@ -56,15 +55,19 @@ enum Subject {
 
 /// The trait bounds written on `subject` in `v`'s header, as the types that name them, in
 /// writing order; `?Trait` and `!Trait` declare nothing of the subject and are left out.
-fn written_bounds(v: &ZirBodyView<'_>, subject: Subject, out: &mut CapVec<lf::TypeId>) -> Result<(), Why>
-{
+fn written_bounds(
+    v: &ZirBodyView<'_>,
+    subject: Subject,
+    out: &mut CapVec<lf::TypeId>,
+) -> Result<(), Why> {
     let mut lists = CapVec::new();
     let lists = &mut lists;
     match subject {
         Subject::TraitSelf => lists.push(v.list(head::BOUNDS)),
         Subject::Param(want) => {
             for &row in v.rows(v.list(head::GENERICS))? {
-                if let lf::GenericParam::Type { name, bounds, .. } = lf::GenericParam::decode(row)? {
+                if let lf::GenericParam::Type { name, bounds, .. } = lf::GenericParam::decode(row)?
+                {
                     if Name(v.name(name)?) == want {
                         lists.push(bounds);
                     }
@@ -130,7 +133,14 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// `Builder::predicates`'s, and reading them here would ask for more than the language
     /// does to find a name's trait). `Fn(A) -> B` gives the one tuple argument, as
     /// [`segment_args`] reads it.
-    fn positional<'t>(&self, tys: &mut PortableTys<'t>, env: &Env<'_>, v: &ZirBodyView<'_>, seg: &lf::Segment, r: Range) -> Result<Vec<PTy>, Why> {
+    fn positional<'t>(
+        &self,
+        tys: &mut PortableTys<'t>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        seg: &lf::Segment,
+        r: Range,
+    ) -> Result<Vec<PTy>, Why> {
         if seg.parenthesized || seg.return_notation {
             return Ok(segment_args(tys, v, seg, r, &mut |tys, t| self.ty(tys, env, v, t))?.0);
         }
@@ -143,8 +153,13 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                 lf::GenericArg::Type(t) => given.push(self.ty(tys, env, v, t)?),
                 // A lifetime is erased; a binding (`Name = T`, `N = 3`, `Name: Bounds`) is no
                 // positional argument.
-                lf::GenericArg::Lifetime(_) | lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {}
-                lf::GenericArg::Const(_) => return Err(Why::Unsupported("a const generic argument in a bound", r)),
+                lf::GenericArg::Lifetime(_)
+                | lf::GenericArg::AssocType { .. }
+                | lf::GenericArg::AssocConst { .. }
+                | lf::GenericArg::AssocBound { .. } => {}
+                lf::GenericArg::Const(_) => {
+                    return Err(Why::Unsupported("a const generic argument in a bound", r));
+                }
             }
         }
         Ok(given)
@@ -153,8 +168,22 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// `subject::name` (`me` is the subject's type) through the bounds written on it in `v`:
     /// `<me as Tr<..>>::name` for the one trait among them and their supertraits that declares
     /// `name`; `None` when no written bound declares it; two are the language's ambiguity.
-    #[expect(clippy::too_many_arguments, reason = "the path, where it is written, and whose bounds are read")]
-    fn written_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, subject: Subject, me: PTy, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<Option<PTy>, Why> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the path, where it is written, and whose bounds are read"
+    )]
+    fn written_assoc(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        subject: Subject,
+        me: PTy,
+        name: Name,
+        own: &[PTy],
+        r: Range,
+        shown: &str,
+    ) -> Result<Option<PTy>, Why> {
         let mut bounds = CapVec::new();
         {
             written_bounds(v, subject, &mut bounds)?;
@@ -171,20 +200,26 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
                 Bounded::Alias(alias) => {
                     let head = self.heads.trait_alias(alias).ok_or(Why::Need(alias))?;
                     for &(t, _) in &head.traits {
-                        let declares = {  self.declares(t, name, r)? };
+                        let declares = { self.declares(t, name, r)? };
                         if declares {
-                            return Err(Why::Unsupported("a type-relative path (`T::X`, `Self::X`) declared through a trait alias bound, read while that header's bounds are lowered", r));
+                            return Err(Why::Unsupported(
+                                "a type-relative path (`T::X`, `Self::X`) declared through a trait alias bound, read while that header's bounds are lowered",
+                                r,
+                            ));
                         }
                     }
                     continue;
                 }
             };
-            let declares = {  self.declares(key, name, r)? };
+            let declares = { self.declares(key, name, r)? };
             if !declares {
                 continue;
             }
             let Some(depth) = self.heads.written_depth() else {
-                return Err(Why::Unsupported("a type-relative path read through written bounds, by heads that count no nesting", r));
+                return Err(Why::Unsupported(
+                    "a type-relative path read through written bounds, by heads that count no nesting",
+                    r,
+                ));
             };
             let d = depth.get();
             if d >= MOST_NESTED {
@@ -200,7 +235,7 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
             let (key, args) = self.trait_args(tys, key, pr, me, &given?)?;
             if let Some(owner) = self.assoc_owner(tys, key, args, name, r, shown)? {
                 if !found.contains(&owner) {
-                    { 
+                    {
                         found.push(owner);
                     }
                 }
@@ -220,8 +255,20 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// `Self::name` in the header `v` of a trait whose supertraits are not filed yet (its own
     /// bounds are being lowered) and that does not declare `name` itself: through its
     /// supertrait list and `where Self: ..` as written.
-    #[expect(clippy::too_many_arguments, reason = "the associated item's arguments and the site of Self's written bounds")]
-    pub(super) fn written_self_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<PTy, Why> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the associated item's arguments and the site of Self's written bounds"
+    )]
+    pub(super) fn written_self_assoc(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        name: Name,
+        own: &[PTy],
+        r: Range,
+        shown: &str,
+    ) -> Result<PTy, Why> {
         let me = intern(tys, PNode::Param(0))?;
         match self.written_assoc(tys, env, v, Subject::TraitSelf, me, name, own, r, shown)? {
             Some(t) => Ok(t),
@@ -232,9 +279,24 @@ impl<'b, 'n, H: Heads, S: super::source::NamesSource<'n>> Builder<'b, H, S> {
     /// `T::name` with `T` the parameter `param`, while the bounds of `v`'s header are being
     /// lowered: through the bounds written on `T` in `v`. `None` when none of them declares
     /// `name` (the parameter may be an outer item's, whose bounds `env` holds).
-    #[expect(clippy::too_many_arguments, reason = "the path, where it is written, and the parameter")]
-    pub(super) fn written_param_assoc(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, param: u32, name: Name, own: &[PTy], r: Range, shown: &str) -> Result<Option<PTy>, Why> {
-        let Some(&(pname, _)) = env.params.iter().find(|(_, i)| *i == param) else { return Ok(None) };
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the path, where it is written, and the parameter"
+    )]
+    pub(super) fn written_param_assoc(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        param: u32,
+        name: Name,
+        own: &[PTy],
+        r: Range,
+        shown: &str,
+    ) -> Result<Option<PTy>, Why> {
+        let Some(&(pname, _)) = env.params.iter().find(|(_, i)| *i == param) else {
+            return Ok(None);
+        };
         let me = intern(tys, PNode::Param(param))?;
         self.written_assoc(tys, env, v, Subject::Param(pname), me, name, own, r, shown)
     }

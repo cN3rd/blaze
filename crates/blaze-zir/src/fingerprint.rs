@@ -1,18 +1,19 @@
 //! Item-relative semantic fingerprints and the separate byte coordinates for diagnostics.
 //! The crate's no_std and sans-IO attributes apply to this module.
 
+use alloc::vec::Vec;
 use blake3::Hasher;
 use blake3::hazmat::HasherExt;
 use blaze_expand::HoleOf;
 use blaze_ids::Domain;
-use alloc::vec::Vec;
 use parser::SyntaxKind as K;
 
 use crate::file_items::INITIAL_ROWS;
 use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT};
 use crate::syntax::{edition_byte, wide};
-use crate::{Edition, ItemIdx, ItemKind, ItemSpan, NONE, RangeU32, ZirFile, ZirTag, ZirView,
-    inst_flags};
+use crate::{
+    Edition, ItemIdx, ItemKind, ItemSpan, NONE, RangeU32, ZirFile, ZirTag, ZirView, inst_flags,
+};
 
 mod persisted;
 pub use persisted::verify_file_items_cutoff;
@@ -66,11 +67,15 @@ fn kind(view: ZirView<'_>, item: usize) -> ItemKind {
 /// Type and attribute facts can occur at any depth. Check even the rows
 /// skipped by direct-child walks before reporting a negative result.
 fn signature_nodes(
-    view: ZirView<'_>, item: usize, mut matches_node: impl FnMut(usize, ZirTag, K) -> bool,
+    view: ZirView<'_>,
+    item: usize,
+    mut matches_node: impl FnMut(usize, ZirTag, K) -> bool,
 ) -> Option<bool> {
     let range = *view.item_sig_range.get(item)?;
     let body = *view.item_body_range.get(item)?;
-    if range.is_empty() || range.end != body.start || body.start > body.end
+    if range.is_empty()
+        || range.end != body.start
+        || body.start > body.end
         || wide(body.end) > view.tags.len()
     {
         return None;
@@ -89,7 +94,8 @@ fn signature_nodes(
             view.span_overflow.get(overflow)?;
         }
         if (lo == u16::MAX) != (len == u16::MAX)
-            || tokens.start > tokens.end || wide(tokens.end) > view.raw_tokens.len()
+            || tokens.start > tokens.end
+            || wide(tokens.end) > view.raw_tokens.len()
             || (tag == ZirTag::Token) != (flags & inst_flags::TOKEN != 0)
         {
             return None;
@@ -105,14 +111,17 @@ fn signature_nodes(
         // Macro payloads store an event count, not a subtree size.
         if tag == ZirTag::MacroCall {
             let call = view.macro_call(crate::ZirInst(row))?;
-            if call.path_inst.0 != row { return None; }
+            if call.path_inst.0 != row {
+                return None;
+            }
             view.macro_events(inst)?;
             found |= owner == item && matches_node(inst, tag, K::MACRO_CALL);
             continue;
         }
         if tag == ZirTag::Token {
             let kind = data & 0xffff;
-            if tokens.is_empty() || flags != inst_flags::TOKEN
+            if tokens.is_empty()
+                || flags != inst_flags::TOKEN
                 || kind >= u64::from(u16::from(K::__LAST))
             {
                 return None;
@@ -120,7 +129,8 @@ fn signature_nodes(
             if data != kind {
                 let &[word] = view.raw_tokens.get(tokens.as_range())? else { return None };
                 let split = FLOAT_SPLIT | if word & parser::JOINT == 0 { ENDS_IN_DOT } else { 0 };
-                if !crate::body::valid_word(word) || parser::word_kind(word) != K::FLOAT_NUMBER
+                if !crate::body::valid_word(word)
+                    || parser::word_kind(word) != K::FLOAT_NUMBER
                     || data != (u64::from(u16::from(K::FLOAT_NUMBER)) | split)
                 {
                     return None;
@@ -129,11 +139,14 @@ fn signature_nodes(
             continue;
         }
         let kind = crate::syntax_kind(u16::try_from(data & u64::from(u32::MAX)).ok()?);
-        if kind == K::ERROR { return None; }
+        if kind == K::ERROR {
+            return None;
+        }
         let size = u32::try_from(data >> 32).ok()?;
         let end = row.checked_add(size)?;
         // Only the item root spans the body as well as the signature.
-        if size == 0 || (row == range.start && end != body.end)
+        if size == 0
+            || (row == range.start && end != body.end)
             || (row != range.start && end > range.end)
         {
             return None;
@@ -155,8 +168,10 @@ fn header_decoration(kind: K, words: &[u32]) -> Option<()> {
         return (head == K::OUTER_DOC_COMMENT && rest.is_empty()).then_some(());
     }
     if kind == K::ABI {
-        return (head == K::EXTERN_KW && (rest.is_empty()
-            || matches!(rest, [word] if parser::word_kind(*word) == K::STRING))).then_some(());
+        return (head == K::EXTERN_KW
+            && (rest.is_empty()
+                || matches!(rest, [word] if parser::word_kind(*word) == K::STRING)))
+        .then_some(());
     }
     let (open, close) = if kind == K::ATTR && head == K::POUND {
         (K::L_BRACK, K::R_BRACK)
@@ -214,7 +229,8 @@ fn generator_header(view: ZirView<'_>, item: usize) -> Option<bool> {
         if tag == ZirTag::MacroCall {
             let call = view.macro_call(crate::ZirInst(u32::try_from(at).ok()?))?;
             if !matches!(call.place, crate::MacroPlace::Attribute | crate::MacroPlace::Derive)
-                || call.tok_start != tokens.start || call.tok_len != tokens.len()
+                || call.tok_start != tokens.start
+                || call.tok_len != tokens.len()
             {
                 return None;
             }
@@ -235,14 +251,18 @@ fn generator_header(view: ZirView<'_>, item: usize) -> Option<bool> {
             // contextual. The shared header fold checks their position and separators.
             if parser::FnQualifier::is_hazard_token(kind) {
                 let text = view.raw_token_text(wide(tokens.start));
-                if raw_kind != kind || text.is_empty()
+                if raw_kind != kind
+                    || text.is_empty()
                     || kind.fixed_text().is_some_and(|fixed| fixed != text)
                 {
                     return None;
                 }
             } else {
                 let expected = if raw_kind == K::IDENT {
-                    K::from_contextual_keyword(view.raw_token_text(wide(tokens.start)), view.edition)?
+                    K::from_contextual_keyword(
+                        view.raw_token_text(wide(tokens.start)),
+                        view.edition,
+                    )?
                 } else {
                     raw_kind
                 };
@@ -254,10 +274,11 @@ fn generator_header(view: ZirView<'_>, item: usize) -> Option<bool> {
             return Some(kind);
         }
         let kind = crate::syntax_kind(u16::try_from(data & u64::from(u32::MAX)).ok()?);
-        if !matches!((tag, kind),
+        if !matches!(
+            (tag, kind),
             (ZirTag::Attr | ZirTag::CfgGate, K::ATTR)
-            | (ZirTag::Syntax, K::ABI | K::DOC_COMMENT | K::VISIBILITY | K::IMPL_RESTRICTION))
-        {
+                | (ZirTag::Syntax, K::ABI | K::DOC_COMMENT | K::VISIBILITY | K::IMPL_RESTRICTION)
+        ) {
             return None;
         }
         header_decoration(kind, words)?;
@@ -271,12 +292,15 @@ fn generator_header(view: ZirView<'_>, item: usize) -> Option<bool> {
         if (kind == K::ABI || words.len() == 1) && end.checked_sub(first)? != words.len() {
             return None;
         }
-        for (inst, token) in [(first, tokens.start), (end.checked_sub(1)?, tokens.end.checked_sub(1)?)] {
+        for (inst, token) in
+            [(first, tokens.start), (end.checked_sub(1)?, tokens.end.checked_sub(1)?)]
+        {
             let span = view.inst_tokens.get(inst)?;
             let raw = *view.raw_tokens.get(wide(token))?;
             if view.tags.get(inst) != Some(&ZirTag::Token.byte())
                 || wide(*view.inst_item.get(inst)?) != item
-                || span.start != token || span.len() != 1
+                || span.start != token
+                || span.len() != 1
                 || *view.flags.get(inst)? != inst_flags::TOKEN
                 || *view.data.get(inst)? != u64::from(u16::from(parser::word_kind(raw)))
             {
@@ -286,11 +310,10 @@ fn generator_header(view: ZirView<'_>, item: usize) -> Option<bool> {
         at = end;
         Some(kind)
     });
-    let (generator, modifiers) = parser::FnQualifier::fold_header(
-        children, (false, 0u8), |(generator, flags), q| {
+    let (generator, modifiers) =
+        parser::FnQualifier::fold_header(children, (false, 0u8), |(generator, flags), q| {
             (generator || q == parser::FnQualifier::Gen, flags | crate::lower::fn_modifier_flag(q))
-        },
-    )?;
+        })?;
     // An omitted root bit must never conceal a body dependency.
     let mask = inst_flags::COMPTIME | inst_flags::CONST | inst_flags::ASYNC | inst_flags::UNSAFE;
     ((modifiers & mask) == (*view.flags.get(range.start)? & mask)).then_some(generator)
@@ -299,7 +322,10 @@ fn generator_header(view: ZirView<'_>, item: usize) -> Option<bool> {
 /// A negative qualifier query needs a complete walk. Each packed jump must
 /// agree with the next sibling in both instruction and raw token coordinates.
 fn signature_children(
-    view: ZirView<'_>, item: usize, nodes: RangeU32, tokens: RangeU32,
+    view: ZirView<'_>,
+    item: usize,
+    nodes: RangeU32,
+    tokens: RangeU32,
     mut visit: impl FnMut(ZirTag, K, RangeU32, RangeU32) -> Option<()>,
 ) -> Option<()> {
     let mut start = nodes.start.checked_add(1)?;
@@ -307,8 +333,10 @@ fn signature_children(
     while start < nodes.end {
         let row = wide(start);
         let span = *view.inst_tokens.get(row)?;
-        if wide(*view.inst_item.get(row)?) != item || span.start != next
-            || span.is_empty() || span.end > tokens.end
+        if wide(*view.inst_item.get(row)?) != item
+            || span.start != next
+            || span.is_empty()
+            || span.end > tokens.end
         {
             return None;
         }
@@ -322,7 +350,9 @@ fn signature_children(
         } else {
             let kind = crate::syntax_kind(u16::try_from(data & u64::from(u32::MAX)).ok()?);
             let size = u32::try_from(data >> 32).ok()?;
-            if size <= 1 { return None; }
+            if size <= 1 {
+                return None;
+            }
             (kind, size)
         };
         let end = start.checked_add(size).filter(|&end| end <= nodes.end)?;
@@ -346,33 +376,51 @@ fn function_qualifiers(view: ZirView<'_>, item: usize) -> Option<(bool, bool)> {
     let root = wide(signature.start);
     let data = *view.data.get(root)?;
     let extent = *view.inst_tokens.get(root)?;
-    let body_token = if body.is_empty() { extent.end } else { view.inst_tokens.get(wide(body.start))?.start };
-    if view.tags.get(root) != Some(&ZirTag::FnSig.byte()) || wide(*view.inst_item.get(root)?) != item
+    let body_token =
+        if body.is_empty() { extent.end } else { view.inst_tokens.get(wide(body.start))?.start };
+    if view.tags.get(root) != Some(&ZirTag::FnSig.byte())
+        || wide(*view.inst_item.get(root)?) != item
         || data & u64::from(u32::MAX) != u64::from(u16::from(K::FN))
-        || extent.start != tokens.start || tokens.end != body_token || tokens.end > extent.end
-        || signature.end != body.start || body.end < body.start
+        || extent.start != tokens.start
+        || tokens.end != body_token
+        || tokens.end > extent.end
+        || signature.end != body.start
+        || body.end < body.start
         || signature.start.checked_add(u32::try_from(data >> 32).ok()?)? != body.end
-        || wide(body.end) > view.tags.len() || wide(tokens.end) > view.raw_tokens.len()
+        || wide(body.end) > view.tags.len()
+        || wide(tokens.end) > view.raw_tokens.len()
     {
         return None;
     }
     let mut qualified = *view.flags.get(root)? & inst_flags::COMPTIME != 0;
     let mut found = false;
     signature_children(view, item, signature, tokens, |tag, kind, list, span| {
-        if kind != K::PARAM_LIST { return Some(()); }
-        if found || tag != ZirTag::Syntax || span.len() < 2 { return None; }
+        if kind != K::PARAM_LIST {
+            return Some(());
+        }
+        if found || tag != ZirTag::Syntax || span.len() < 2 {
+            return None;
+        }
         found = true;
         let mut after_param = false;
         signature_children(view, item, list, span, |tag, kind, child, raw| {
             let row = wide(child.start);
             if raw.start == span.start || raw.end == span.end || tag == ZirTag::Token {
-                let expected = if raw.start == span.start { K::L_PAREN }
-                    else if raw.end == span.end { K::R_PAREN } else { K::COMMA };
+                let expected = if raw.start == span.start {
+                    K::L_PAREN
+                } else if raw.end == span.end {
+                    K::R_PAREN
+                } else {
+                    K::COMMA
+                };
                 let word = *view.raw_tokens.get(wide(raw.start))?;
-                if tag != ZirTag::Token || kind != expected || raw.len() != 1
+                if tag != ZirTag::Token
+                    || kind != expected
+                    || raw.len() != 1
                     || (kind == K::COMMA && !after_param)
                     || *view.flags.get(row)? != inst_flags::TOKEN
-                    || !crate::body::valid_word(word) || parser::word_kind(word) != expected
+                    || !crate::body::valid_word(word)
+                    || parser::word_kind(word) != expected
                 {
                     return None;
                 }
@@ -467,12 +515,15 @@ fn is_inline_attr(mut view: ZirView<'_>, inst: usize) -> bool {
     view.strings = source;
     // Raw tokens are nonempty. Missing ranges, truncated bytes and invalid UTF-8
     // all yield an empty slice from raw_token_text.
-    if words.is_empty() || !words.iter().copied().all(crate::body::valid_word)
+    if words.is_empty()
+        || !words.iter().copied().all(crate::body::valid_word)
         || range.as_range().any(|token| view.raw_token_text(token).is_empty())
     {
         return true;
     }
-    let mut text = range.as_range().zip(words.iter().copied())
+    let mut text = range
+        .as_range()
+        .zip(words.iter().copied())
         .filter(|&(_, word)| {
             let kind = parser::word_kind(word);
             !kind.is_trivia() && !is_doc_comment(kind)
@@ -487,8 +538,7 @@ fn is_inline_attr(mut view: ZirView<'_>, inst: usize) -> bool {
     match text.next() {
         Some("inline") => match text.next() {
             Some("]") => true,
-            Some("(") => text.next() == Some("always")
-                && matches!(text.next(), Some("," | ")")),
+            Some("(") => text.next() == Some("always") && matches!(text.next(), Some("," | ")")),
             Some(_) | None => false,
         },
         Some("cfg_attr") => cfg_attr_contains_inline(&mut text, MAX_CFG_ATTR_DEPTH),
@@ -508,9 +558,16 @@ fn item_exports_body_with_cache(
     owner_generic: Option<&[u8]>,
 ) -> bool {
     match kind(view, item) {
-        ItemKind::Const | ItemKind::Struct | ItemKind::Enum | ItemKind::Union
-        | ItemKind::Type | ItemKind::TraitAlias | ItemKind::MacroRules | ItemKind::MacroDef
-        | ItemKind::MacroCall | ItemKind::ExternBlock => true,
+        ItemKind::Const
+        | ItemKind::Struct
+        | ItemKind::Enum
+        | ItemKind::Union
+        | ItemKind::Type
+        | ItemKind::TraitAlias
+        | ItemKind::MacroRules
+        | ItemKind::MacroDef
+        | ItemKind::MacroCall
+        | ItemKind::ExternBlock => true,
         ItemKind::Fn => {
             let Some(range) = view.item_sig_range.get(item) else { return true };
             let Some(&flags) = view.flags.get(wide(range.start)) else { return true };
@@ -522,11 +579,14 @@ fn item_exports_body_with_cache(
                 || signature_nodes(view, item, |inst, tag, kind| {
                     matches!(
                         kind,
-                        K::TYPE_PARAM | K::CONST_PARAM | K::IMPL_TRAIT_TYPE
-                            | K::INFER_TYPE | K::UNDERSCORE_EXPR
-                    )
-                        || tag == ZirTag::MacroCall
-                        || (matches!(tag, ZirTag::Attr | ZirTag::CfgGate) && is_inline_attr(view, inst))
+                        K::TYPE_PARAM
+                            | K::CONST_PARAM
+                            | K::IMPL_TRAIT_TYPE
+                            | K::INFER_TYPE
+                            | K::UNDERSCORE_EXPR
+                    ) || tag == ZirTag::MacroCall
+                        || (matches!(tag, ZirTag::Attr | ZirTag::CfgGate)
+                            && is_inline_attr(view, inst))
                 }) != Some(false)
             {
                 return true;
@@ -537,7 +597,9 @@ fn item_exports_body_with_cache(
             }
             let owner = wide(parent);
             let owner_kind = kind(view, owner);
-            if owner_kind == ItemKind::Trait && view.item_body_range.get(item).map_or(true, |body| !body.is_empty()) {
+            if owner_kind == ItemKind::Trait
+                && view.item_body_range.get(item).map_or(true, |body| !body.is_empty())
+            {
                 return true;
             }
             // Only methods directly owned by a generic `impl` or `trait` inherit its type/const
@@ -551,8 +613,15 @@ fn item_exports_body_with_cache(
                 declares_generics(view, owner)
             }
         }
-        ItemKind::Trait | ItemKind::Impl | ItemKind::Mod | ItemKind::Use | ItemKind::Static
-        | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Machine => false,
+        ItemKind::Trait
+        | ItemKind::Impl
+        | ItemKind::Mod
+        | ItemKind::Use
+        | ItemKind::Static
+        | ItemKind::ExternCrate
+        | ItemKind::Variant
+        | ItemKind::Field
+        | ItemKind::Machine => false,
     }
 }
 
@@ -603,9 +672,11 @@ impl MacroTtTracker {
             self.macro_tt_depth = self.macro_tt_depth.saturating_sub(1);
             self.attr_depth = self.attr_depth.saturating_sub(1);
         }
-        self.after_bang = (self.path_end && kind == K::BANG) || (self.after_bang && kind == K::IDENT);
+        self.after_bang =
+            (self.path_end && kind == K::BANG) || (self.after_bang && kind == K::IDENT);
         self.after_pound = kind == K::POUND || (self.after_pound && kind == K::BANG);
-        self.path_end = matches!(kind, K::IDENT | K::SELF_KW | K::SUPER_KW | K::CRATE_KW | K::R_PAREN);
+        self.path_end =
+            matches!(kind, K::IDENT | K::SELF_KW | K::SUPER_KW | K::CRATE_KW | K::R_PAREN);
         true
     }
 }
@@ -641,7 +712,10 @@ fn hash_token(hash: &mut Hasher, kind: K, text: &str, joint: bool) {
 // Each token feeds the signature, the body, or both in a single pass.
 #[inline]
 fn hash_source_token<const N: usize>(
-    hashes: &mut [&mut Hasher; N], kind: K, bytes: &[u8], joint: bool,
+    hashes: &mut [&mut Hasher; N],
+    kind: K,
+    bytes: &[u8],
+    joint: bool,
 ) {
     for hash in hashes {
         hash_token_bytes(hash, kind, bytes, joint);
@@ -650,8 +724,11 @@ fn hash_source_token<const N: usize>(
 
 #[inline]
 fn hash_expansion_token<const N: usize>(
-    hashes: &mut [&mut Hasher; N], header: &[u8; 14], bytes: &[u8],
-    input_contexts: &[u32], contexts: &[[u8; 32]],
+    hashes: &mut [&mut Hasher; N],
+    header: &[u8; 14],
+    bytes: &[u8],
+    input_contexts: &[u32],
+    contexts: &[[u8; 32]],
 ) -> Option<()> {
     for hash in hashes {
         hash.update(header);
@@ -664,22 +741,31 @@ fn hash_expansion_token<const N: usize>(
 }
 
 fn hash_normalized_tokens<const N: usize>(
-    mut hashes: [&mut Hasher; N], view: ZirView<'_>, range: RangeU32, preserve_adjacency: bool,
+    mut hashes: [&mut Hasher; N],
+    view: ZirView<'_>,
+    range: RangeU32,
+    preserve_adjacency: bool,
     contexts: &[[u8; 32]],
 ) {
     let mut tracker = MacroTtTracker::default();
-    let mut tokens = range.as_range().take_while(|&index| index < view.raw_tokens.len()).filter_map(|index| {
-        let word = *view.raw_tokens.get(index)?;
-        if !crate::body::valid_word(word) { return None; }
-        let kind = parser::word_kind(word);
-        let was_in_attr = tracker.attr_depth != 0;
-        if !tracker.keep(kind, preserve_adjacency) {
-            return None;
-        }
-        let preserve = preserve_adjacency || tracker.in_macro_tt();
-        // Include the closing bracket's join to the following token.
-        Some((index, kind, preserve, was_in_attr || tracker.attr_depth != 0))
-    }).peekable();
+    let mut tokens = range
+        .as_range()
+        .take_while(|&index| index < view.raw_tokens.len())
+        .filter_map(|index| {
+            let word = *view.raw_tokens.get(index)?;
+            if !crate::body::valid_word(word) {
+                return None;
+            }
+            let kind = parser::word_kind(word);
+            let was_in_attr = tracker.attr_depth != 0;
+            if !tracker.keep(kind, preserve_adjacency) {
+                return None;
+            }
+            let preserve = preserve_adjacency || tracker.in_macro_tt();
+            // Include the closing bracket's join to the following token.
+            Some((index, kind, preserve, was_in_attr || tracker.attr_depth != 0))
+        })
+        .peekable();
     let has_ctx = !view.token_contexts.is_empty();
     // Input mapping and record validation guarantee a single hole per word,
     // in token order. Normalization keeps every placeholder literal.
@@ -699,7 +785,9 @@ fn hash_normalized_tokens<const N: usize>(
             // Retain semantic punctuation joins and the parser's float mark.
             let Some(mut word) = view.raw_tokens.get(index).copied() else { return };
             // The final word's join can refer to a token outside this item.
-            if kind != K::FLOAT_NUMBER && (tokens.peek().is_none() || (in_attr && !preserve && !joint)) {
+            if kind != K::FLOAT_NUMBER
+                && (tokens.peek().is_none() || (in_attr && !preserve && !joint))
+            {
                 word &= !parser::JOINT;
             }
             // One parser word can cover multiple inputs (lifetimes and folded `$crate`).
@@ -709,16 +797,20 @@ fn hash_normalized_tokens<const N: usize>(
             let [a, b, c, d] = word.to_le_bytes();
             let [e, f, g, h] = range.len().to_le_bytes();
             let [i, j, k, l] = inputs.len().to_le_bytes();
-            let location = match holes.next_if(|hole| hole.token == index).and_then(|hole| hole.kind()) {
-                None => 0,
-                Some(HoleOf::Line) => 1,
-                Some(HoleOf::Column) => 2,
-                Some(HoleOf::File) => 3,
-                Some(HoleOf::ModulePath) => 4,
-            };
+            let location =
+                match holes.next_if(|hole| hole.token == index).and_then(|hole| hole.kind()) {
+                    None => 0,
+                    Some(HoleOf::Line) => 1,
+                    Some(HoleOf::Column) => 2,
+                    Some(HoleOf::File) => 3,
+                    Some(HoleOf::ModulePath) => 4,
+                };
             let header = [a, b, c, d, e, f, g, h, i, j, k, l, u8::from(joint), location];
-            let Some(()) = hash_expansion_token(&mut hashes, &header, bytes, input_contexts, contexts)
-                else { return };
+            let Some(()) =
+                hash_expansion_token(&mut hashes, &header, bytes, input_contexts, contexts)
+            else {
+                return;
+            };
         }
     }
 }
@@ -734,21 +826,28 @@ pub fn normalized_token_hash(text: &str, edition: Edition, domain: &str) -> [u8;
     let mut previous: Option<(K, core::ops::Range<usize>)> = None;
     let mut tracker = MacroTtTracker::default();
     parser::LexedStr::new(edition, text).each_input_token(
-        edition, &mut parser::Joiner::new(), |word, range, _| {
+        edition,
+        &mut parser::Joiner::new(),
+        |word, range, _| {
             let kind = parser::word_kind(word);
             let inside = tracker.in_macro_tt();
             if !tracker.keep(kind, false) {
                 return;
             }
             if let Some((prior, bytes)) = previous.take() {
-                let joint = bytes.end == range.start && (inside || parser::token_key::joined(prior, kind));
-                if let Some(token) = text.get(bytes) { hash_token(&mut hash, prior, token, joint); }
+                let joint =
+                    bytes.end == range.start && (inside || parser::token_key::joined(prior, kind));
+                if let Some(token) = text.get(bytes) {
+                    hash_token(&mut hash, prior, token, joint);
+                }
             }
             previous = Some((kind, range));
         },
     );
     if let Some((kind, bytes)) = previous {
-        if let Some(token) = text.get(bytes) { hash_token(&mut hash, kind, token, false); }
+        if let Some(token) = text.get(bytes) {
+            hash_token(&mut hash, kind, token, false);
+        }
     }
     *hash.finalize().as_bytes()
 }
@@ -820,13 +919,24 @@ impl HashKeys {
 }
 
 fn hash_item<P: FingerprintPolicy>(
-    view: ZirView<'_>, item: usize, keys: &HashKeys,
+    view: ZirView<'_>,
+    item: usize,
+    keys: &HashKeys,
 ) -> (ItemSigHash, ItemBodyHash) {
-    let exports_body = item_exports_body_with_cache(view, item, Some(keys.owner_generic.as_slice()));
+    let exports_body =
+        item_exports_body_with_cache(view, item, Some(keys.owner_generic.as_slice()));
     let contexts = keys.contexts.as_slice();
     let signature = view.item_sig_tokens.get(item).copied().unwrap_or_default();
-    let body = RangeU32 { start: signature.end, end: view.item_tokens.get(item).map_or(signature.end, |tokens| tokens.end) };
-    let settings = [edition_byte(view.edition), view.extensions.bits(), u8::from(view.verification.is_enabled()), view.item_kind.get(item).copied().unwrap_or(u8::MAX)];
+    let body = RangeU32 {
+        start: signature.end,
+        end: view.item_tokens.get(item).map_or(signature.end, |tokens| tokens.end),
+    };
+    let settings = [
+        edition_byte(view.edition),
+        view.extensions.bits(),
+        u8::from(view.verification.is_enabled()),
+        view.item_kind.get(item).copied().unwrap_or(u8::MAX),
+    ];
     let mut sig_hash = Hasher::new_from_context_key(&keys.signature);
     let mut body_hash = Hasher::new_from_context_key(&keys.body);
     sig_hash.update(&settings);
@@ -836,21 +946,31 @@ fn hash_item<P: FingerprintPolicy>(
         sig_hash.update(&field.to_le_bytes());
     }
     let item_kind = kind(view, item);
-    let preserve_adjacency = matches!(
-        item_kind,
-        ItemKind::MacroCall | ItemKind::MacroRules | ItemKind::MacroDef
-    );
+    let preserve_adjacency =
+        matches!(item_kind, ItemKind::MacroCall | ItemKind::MacroRules | ItemKind::MacroDef);
     // Lowering stores an opaque invocation entirely in the signature range.
     // Its input is also the body, so feed both digests on the same walk.
     if item_kind == ItemKind::MacroCall {
-        hash_normalized_tokens([&mut sig_hash, &mut body_hash], view, signature, preserve_adjacency, contexts);
+        hash_normalized_tokens(
+            [&mut sig_hash, &mut body_hash],
+            view,
+            signature,
+            preserve_adjacency,
+            contexts,
+        );
     } else {
         hash_normalized_tokens([&mut sig_hash], view, signature, preserve_adjacency, contexts);
     }
     let includes_body = exports_body && !P::OMIT_EXPORTED_BODY_FROM_SIG;
     sig_hash.update(&[u8::from(includes_body)]);
     if includes_body {
-        hash_normalized_tokens([&mut sig_hash, &mut body_hash], view, body, preserve_adjacency, contexts);
+        hash_normalized_tokens(
+            [&mut sig_hash, &mut body_hash],
+            view,
+            body,
+            preserve_adjacency,
+            contexts,
+        );
     } else {
         hash_normalized_tokens([&mut body_hash], view, body, preserve_adjacency, contexts);
     }
@@ -889,7 +1009,9 @@ pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile) 
     // Reopen the surface and topology once for the entire sort.
     {
         let view = file.view();
-        order.sort_unstable_by(|&a, &b| sibling_key(&view, a).cmp(&sibling_key(&view, b)).then(a.cmp(&b)));
+        order.sort_unstable_by(|&a, &b| {
+            sibling_key(&view, a).cmp(&sibling_key(&view, b)).then(a.cmp(&b))
+        });
     }
     let mut previous = None;
     let mut count = 0u32;
@@ -911,8 +1033,17 @@ pub fn compute_file_fingerprints_with<P: FingerprintPolicy>(file: &mut ZirFile) 
 #[inline]
 fn sibling_key<'a>(view: &ZirView<'a>, item: usize) -> (u32, u8, &'a [u8], [u8; 32]) {
     let name = view.item_name_text(item).as_bytes();
-    let head = if name.is_empty() { view.item_sig_hash.get(item).copied().unwrap_or_default() } else { [0; 32] };
-    (view.item_parent.get(item).copied().unwrap_or(NONE), view.item_kind.get(item).copied().unwrap_or(u8::MAX), name, head)
+    let head = if name.is_empty() {
+        view.item_sig_hash.get(item).copied().unwrap_or_default()
+    } else {
+        [0; 32]
+    };
+    (
+        view.item_parent.get(item).copied().unwrap_or(NONE),
+        view.item_kind.get(item).copied().unwrap_or(u8::MAX),
+        name,
+        head,
+    )
 }
 
 /// Hash the local name (or unnamed signature) and sibling ordinal at each scope.
@@ -930,14 +1061,18 @@ pub fn item_identity_key(view: ZirView<'_>, item: usize) -> ItemIdentityKey {
         } else {
             hash.update(name.as_bytes());
         }
-        let Some(&ordinal) = view.item_disambig.get(step) else { return ItemIdentityKey::default() };
+        let Some(&ordinal) = view.item_disambig.get(step) else {
+            return ItemIdentityKey::default();
+        };
         hash.update(&ordinal.to_le_bytes());
         let Some(&parent) = view.item_parent.get(step) else { return ItemIdentityKey::default() };
         if parent == NONE {
             return ItemIdentityKey(*hash.finalize().as_bytes());
         }
         let parent = wide(parent);
-        if parent >= step { return ItemIdentityKey::default(); }
+        if parent >= step {
+            return ItemIdentityKey::default();
+        }
         step = parent;
     }
 }
@@ -970,7 +1105,10 @@ fn line_column(line_starts: &[u32], source_len: u32, abs_byte: u32) -> (u32, u32
     let abs_byte = abs_byte.min(source_len);
     let line = line_starts.partition_point(|&start| start <= abs_byte).saturating_sub(1);
     let start = line_starts.get(line).copied().unwrap_or(0);
-    (u32::try_from(line).unwrap_or(u32::MAX).saturating_add(1), abs_byte.saturating_sub(start).saturating_add(1))
+    (
+        u32::try_from(line).unwrap_or(u32::MAX).saturating_add(1),
+        abs_byte.saturating_sub(start).saturating_add(1),
+    )
 }
 
 impl<'a> SpanMapView<'a> {
@@ -991,7 +1129,9 @@ impl<'a> SpanMapView<'a> {
     pub fn item_byte_range(&self, item: ItemIdx) -> Option<RangeU32> {
         let start = self.item_file_start(item)?;
         let tokens = self.item_tokens.get(wide(item.0))?;
-        let end = if tokens.is_empty() { start } else {
+        let end = if tokens.is_empty() {
+            start
+        } else {
             self.token_ranges.get(tokens.as_range())?.last()?.end
         };
         Some(RangeU32 { start, end })
@@ -1030,17 +1170,28 @@ impl SpanMap {
         map.item_file_starts.extend_from_slice(spans.item_file_starts);
         map.item_byte_ranges.reserve_exact(count);
         map.item_byte_ranges.extend((0..count).map(|index| {
-            u32::try_from(index).ok().and_then(|i| spans.item_byte_range(ItemIdx(i))).unwrap_or_default()
+            u32::try_from(index)
+                .ok()
+                .and_then(|i| spans.item_byte_range(ItemIdx(i)))
+                .unwrap_or_default()
         }));
         map.line_starts.reserve_exact(spans.line_starts.len());
         map.line_starts.extend_from_slice(spans.line_starts);
         map
     }
 
-    pub fn item_file_starts(&self) -> &[u32] { &self.item_file_starts }
-    pub fn item_byte_ranges(&self) -> &[RangeU32] { &self.item_byte_ranges }
-    pub fn line_starts(&self) -> &[u32] { &self.line_starts }
-    pub fn source_len(&self) -> u32 { self.source_len }
+    pub fn item_file_starts(&self) -> &[u32] {
+        &self.item_file_starts
+    }
+    pub fn item_byte_ranges(&self) -> &[RangeU32] {
+        &self.item_byte_ranges
+    }
+    pub fn line_starts(&self) -> &[u32] {
+        &self.line_starts
+    }
+    pub fn source_len(&self) -> u32 {
+        self.source_len
+    }
 
     pub fn item_file_start(&self, item: ItemIdx) -> Option<u32> {
         self.item_file_starts.get(wide(item.0)).copied()
@@ -1070,12 +1221,21 @@ impl SpanMap {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ItemCutoff { Unchanged, BodyOnly, SignatureChanged, Added, Removed }
+pub enum ItemCutoff {
+    Unchanged,
+    BodyOnly,
+    SignatureChanged,
+    Added,
+    Removed,
+}
 
 /// Compare one item's previous and current span-free fingerprints.
 #[must_use]
 pub fn classify_item_cutoff(
-    old_sig: ItemSigHash, old_body: ItemBodyHash, new_sig: ItemSigHash, new_body: ItemBodyHash,
+    old_sig: ItemSigHash,
+    old_body: ItemBodyHash,
+    new_sig: ItemSigHash,
+    new_body: ItemBodyHash,
 ) -> ItemCutoff {
     if old_sig != new_sig {
         ItemCutoff::SignatureChanged
@@ -1108,11 +1268,16 @@ pub struct EarlyCutoffStats {
 
 impl EarlyCutoffStats {
     pub fn merge(&mut self, other: Self) {
-        self.zir_cutoff_unchanged_items = self.zir_cutoff_unchanged_items.saturating_add(other.zir_cutoff_unchanged_items);
-        self.zir_cutoff_body_only_items = self.zir_cutoff_body_only_items.saturating_add(other.zir_cutoff_body_only_items);
-        self.zir_cutoff_sig_changed_items = self.zir_cutoff_sig_changed_items.saturating_add(other.zir_cutoff_sig_changed_items);
-        self.zir_cutoff_added_items = self.zir_cutoff_added_items.saturating_add(other.zir_cutoff_added_items);
-        self.zir_cutoff_removed_items = self.zir_cutoff_removed_items.saturating_add(other.zir_cutoff_removed_items);
+        self.zir_cutoff_unchanged_items =
+            self.zir_cutoff_unchanged_items.saturating_add(other.zir_cutoff_unchanged_items);
+        self.zir_cutoff_body_only_items =
+            self.zir_cutoff_body_only_items.saturating_add(other.zir_cutoff_body_only_items);
+        self.zir_cutoff_sig_changed_items =
+            self.zir_cutoff_sig_changed_items.saturating_add(other.zir_cutoff_sig_changed_items);
+        self.zir_cutoff_added_items =
+            self.zir_cutoff_added_items.saturating_add(other.zir_cutoff_added_items);
+        self.zir_cutoff_removed_items =
+            self.zir_cutoff_removed_items.saturating_add(other.zir_cutoff_removed_items);
     }
 
     fn record(&mut self, verdict: ItemCutoff) {
@@ -1129,10 +1294,15 @@ impl EarlyCutoffStats {
 
 impl core::fmt::Display for EarlyCutoffStats {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "{} unchanged, {} body-only, {} sig-changed, {} added, {} removed",
-            self.zir_cutoff_unchanged_items, self.zir_cutoff_body_only_items,
-            self.zir_cutoff_sig_changed_items, self.zir_cutoff_added_items,
-            self.zir_cutoff_removed_items)
+        write!(
+            f,
+            "{} unchanged, {} body-only, {} sig-changed, {} added, {} removed",
+            self.zir_cutoff_unchanged_items,
+            self.zir_cutoff_body_only_items,
+            self.zir_cutoff_sig_changed_items,
+            self.zir_cutoff_added_items,
+            self.zir_cutoff_removed_items
+        )
     }
 }
 
@@ -1161,8 +1331,10 @@ fn join_cutoff(old: &mut [CutoffRow], new: &mut [CutoffRow], mut emit: impl FnMu
             (Some(a), Some(b)) => match a.identity.cmp(&b.identity) {
                 Equal => {
                     let verdict = classify_item_cutoff(
-                        ItemSigHash(a.sig), ItemBodyHash(a.body),
-                        ItemSigHash(b.sig), ItemBodyHash(b.body),
+                        ItemSigHash(a.sig),
+                        ItemBodyHash(a.body),
+                        ItemSigHash(b.sig),
+                        ItemBodyHash(b.body),
                     );
                     (a.identity, Some(a.idx), Some(b.idx), verdict)
                 }
@@ -1181,8 +1353,15 @@ fn join_cutoff(old: &mut [CutoffRow], new: &mut [CutoffRow], mut emit: impl FnMu
         }
         let head_green = matches!(verdict, ItemCutoff::Unchanged | ItemCutoff::BodyOnly);
         emit(ItemDecision {
-            identity, old_item, new_item, verdict, head_green,
-            needs_body_recheck: matches!(verdict, ItemCutoff::BodyOnly | ItemCutoff::SignatureChanged | ItemCutoff::Added),
+            identity,
+            old_item,
+            new_item,
+            verdict,
+            head_green,
+            needs_body_recheck: matches!(
+                verdict,
+                ItemCutoff::BodyOnly | ItemCutoff::SignatureChanged | ItemCutoff::Added
+            ),
             propagates_to_dependents: !head_green,
         });
     }
@@ -1193,7 +1372,8 @@ pub fn verify_early_cutoff(old: ZirView<'_>, new: ZirView<'_>) -> CutoffPlan {
 }
 
 pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
-    old: ZirView<'_>, new: ZirView<'_>,
+    old: ZirView<'_>,
+    new: ZirView<'_>,
 ) -> CutoffPlan {
     let mut before = cutoff_rows::<P>(old);
     let mut after = cutoff_rows::<P>(new);
@@ -1219,14 +1399,9 @@ pub fn verify_early_cutoff_with<P: FingerprintPolicy>(
     CutoffPlan { stats, decisions: decisions }
 }
 
-fn cutoff_rows<P: FingerprintPolicy>(view: ZirView<'_>) -> Vec<CutoffRow>
-{
+fn cutoff_rows<P: FingerprintPolicy>(view: ZirView<'_>) -> Vec<CutoffRow> {
     // Only planted policies rehash. The canonical join needs no exports-body query.
-    let keys = if P::OMIT_EXPORTED_BODY_FROM_SIG {
-        Some(HashKeys::new(view))
-    } else {
-        None
-    };
+    let keys = if P::OMIT_EXPORTED_BODY_FROM_SIG { Some(HashKeys::new(view)) } else { None };
     let mut rows = Vec::<CutoffRow>::with_capacity(view.item_kind.len());
     for item in 0..view.item_kind.len() {
         let (sig, body) = match &keys {
@@ -1236,27 +1411,38 @@ fn cutoff_rows<P: FingerprintPolicy>(view: ZirView<'_>) -> Vec<CutoffRow>
             }
             None => (view.item_sig_hash_typed(item).0, view.item_body_hash_typed(item).0),
         };
-        rows.push(CutoffRow { identity: item_identity_key(view, item), idx: ItemIdx(u32::try_from(item).unwrap_or(NONE)), sig, body });
+        rows.push(CutoffRow {
+            identity: item_identity_key(view, item),
+            idx: ItemIdx(u32::try_from(item).unwrap_or(NONE)),
+            sig,
+            body,
+        });
     }
     rows
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ CanonicalPolicy, Edition, Hasher, ItemCutoff, OmitInlineBodyFromSigPolicy, RangeU32,
+    use super::{
+        CanonicalPolicy, Edition, Hasher, ItemCutoff, OmitInlineBodyFromSigPolicy, RangeU32,
         ZirFile, ZirView, cutoff_rows, hash_normalized_tokens, normalized_token_hash,
         verify_early_cutoff,
     };
 
     fn expansion_body(site: u8, renumber: bool) -> Result<[u8; 32], alloc::string::String> {
-        use blaze_expand::{Ctx, CtxNode, DefSite, Delim, Fragment, Mark, MarkOf, TokenOrigin,
-            TokenStream, Transparency};
+        use blaze_expand::{
+            Ctx, CtxNode, DefSite, Delim, Fragment, Mark, MarkOf, TokenOrigin, TokenStream,
+            Transparency,
+        };
         use blaze_surface::{ContentId, CrateItemKey};
 
         let edition = blaze_expand::Edition::E2021;
         let root = Ctx::root(edition);
         let mark = |byte: u8| Mark {
-            of: MarkOf::This, transparency: Transparency::Opaque, edition, local_inner: false,
+            of: MarkOf::This,
+            transparency: Transparency::Opaque,
+            edition,
+            local_inner: false,
             site: DefSite { krate: CrateItemKey(ContentId([byte; 32])), module: None },
         };
         let stream_error = |err| std::format!("build marked function: {err:?}");
@@ -1264,7 +1450,8 @@ mod tests {
         if renumber {
             stream.context(CtxNode { parent: root, mark: mark(9) }).map_err(stream_error)?;
         }
-        let parent = stream.context(CtxNode { parent: root, mark: mark(site) }).map_err(stream_error)?;
+        let parent =
+            stream.context(CtxNode { parent: root, mark: mark(site) }).map_err(stream_error)?;
         let marked = stream.context(CtxNode { parent, mark: mark(3) }).map_err(stream_error)?;
         stream.ident("fn", root).map_err(stream_error)?;
         stream.ident("f", root).map_err(stream_error)?;
@@ -1273,13 +1460,18 @@ mod tests {
         stream.open(Delim::Brace, root).map_err(stream_error)?;
         stream.ident("x", marked).map_err(stream_error)?;
         stream.close(Delim::Brace, root).map_err(stream_error)?;
-        let count = u32::try_from(stream.len()).map_err(|err| std::format!("token count: {err}"))?;
+        let count =
+            u32::try_from(stream.len()).map_err(|err| std::format!("token count: {err}"))?;
         let origins = (0..count).map(TokenOrigin::Def);
         let expansion = crate::expand::test_expansion(stream, origins, None);
         let slab = crate::ZirSlab::from_expansion(
-            &expansion, Edition::Edition2021, crate::Extensions::NONE,
-            crate::VerificationEnabled::Disabled, Fragment::Items,
-        ).map_err(|err| std::format!("lower marked function: {err:?}"))?;
+            &expansion,
+            Edition::Edition2021,
+            crate::Extensions::NONE,
+            crate::VerificationEnabled::Disabled,
+            Fragment::Items,
+        )
+        .map_err(|err| std::format!("lower marked function: {err:?}"))?;
         Ok(slab.view().item_body_hash[0])
     }
 
@@ -1287,8 +1479,11 @@ mod tests {
     fn truncated_attribute_keeps_body_dependencies() -> Result<(), &'static str> {
         {
             let file = crate::lower_file(
-                b"#[inline] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "lower inline function")?;
+                b"#[inline] fn f() {}",
+                Edition::CURRENT,
+                crate::Extensions::NONE,
+            )
+            .map_err(|_| "lower inline function")?;
             let view = file.view();
             assert!(view.item_exports_body(0));
             let mut short = view;
@@ -1299,8 +1494,11 @@ mod tests {
             assert!(short.item_exports_body(0));
 
             let ordinary = crate::lower_file(
-                b"#[doc = \"text\"] fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "lower documented function")?;
+                b"#[doc = \"text\"] fn f() {}",
+                Edition::CURRENT,
+                crate::Extensions::NONE,
+            )
+            .map_err(|_| "lower documented function")?;
             let mut short = ordinary.view();
             assert!(!short.item_exports_body(0));
             short.source_len = 4;
@@ -1312,11 +1510,14 @@ mod tests {
     #[test]
     fn split_payload_on_a_name_keeps_body_dependencies() -> Result<(), &'static str> {
         {
-            let mut file = crate::lower_file(
-                b"fn f() {}", Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "lower ordinary function")?;
+            let mut file =
+                crate::lower_file(b"fn f() {}", Edition::CURRENT, crate::Extensions::NONE)
+                    .map_err(|_| "lower ordinary function")?;
             assert!(!file.view().item_exports_body(0));
-            let row = file.data.iter().position(|&data| data == u64::from(u16::from(super::K::IDENT)))
+            let row = file
+                .data
+                .iter()
+                .position(|&data| data == u64::from(u16::from(super::K::IDENT)))
                 .ok_or("missing name token")?;
             *file.data.get_mut(row).ok_or("missing name payload")? |= super::FLOAT_SPLIT;
             assert_eq!(super::signature_nodes(file.view(), 0, |_, _, _| false), None);
@@ -1330,14 +1531,20 @@ mod tests {
         use super::{K, ZirTag, signature_nodes};
 
         {
-            let mut file = crate::lower_file(
-                b"fn f<T>() {}", Edition::CURRENT, crate::Extensions::NONE,
-            ).map_err(|_| "lower generic function")?;
+            let mut file =
+                crate::lower_file(b"fn f<T>() {}", Edition::CURRENT, crate::Extensions::NONE)
+                    .map_err(|_| "lower generic function")?;
             let signature = file.item_sig_range.first().ok_or("missing signature")?;
-            let row = signature.as_range().find(|&inst| file.data.get(inst)
-                .is_some_and(|&data| data & 0xffff == u64::from(u16::from(K::TYPE_PARAM))))
+            let row = signature
+                .as_range()
+                .find(|&inst| {
+                    file.data
+                        .get(inst)
+                        .is_some_and(|&data| data & 0xffff == u64::from(u16::from(K::TYPE_PARAM)))
+                })
                 .ok_or("missing nested type parameter")?;
-            let generic = |view: ZirView<'_>| signature_nodes(view, 0, |_, _, kind| kind == K::TYPE_PARAM);
+            let generic =
+                |view: ZirView<'_>| signature_nodes(view, 0, |_, _, kind| kind == K::TYPE_PARAM);
             let damaged = |view: ZirView<'_>| {
                 assert_eq!(generic(view), None);
                 assert!(view.item_exports_body(0));
@@ -1346,8 +1553,15 @@ mod tests {
             assert_eq!(generic(view), Some(true));
             assert!(view.item_exports_body(0));
             let mut short = view;
-            short.inst_span_delta = view.inst_span_delta.get(..row.checked_mul(2)
-                .and_then(|n| n.checked_add(1)).ok_or("span offset overflow")?).ok_or("missing span")?;
+            short.inst_span_delta = view
+                .inst_span_delta
+                .get(
+                    ..row
+                        .checked_mul(2)
+                        .and_then(|n| n.checked_add(1))
+                        .ok_or("span offset overflow")?,
+                )
+                .ok_or("missing span")?;
             damaged(short);
             short = view;
             short.flags = view.flags.get(..row).ok_or("missing flags")?;
@@ -1367,7 +1581,8 @@ mod tests {
 
             let packed = *file.data.get(row).ok_or("missing type parameter")?;
             for size in [0, u32::MAX] {
-                *file.data.get_mut(row).ok_or("missing size")? = (packed & 0xffff) | (u64::from(size) << 32);
+                *file.data.get_mut(row).ok_or("missing size")? =
+                    (packed & 0xffff) | (u64::from(size) << 32);
                 damaged(file.view());
             }
             *file.data.get_mut(row).ok_or("missing size")? = packed;
@@ -1389,9 +1604,9 @@ mod tests {
             ("extern fn f() {}", K::ABI, false),
             ("extern \"C\" fn f() {}", K::ABI, false),
         ] {
-            let mut file = crate::lower_file(
-                source.as_bytes(), Edition::Edition2024, crate::Extensions::NONE,
-            ).map_err(|_| "lower function")?;
+            let mut file =
+                crate::lower_file(source.as_bytes(), Edition::Edition2024, crate::Extensions::NONE)
+                    .map_err(|_| "lower function")?;
             assert_eq!(super::generator_header(file.view(), 0), Some(generator), "{source}");
             assert_eq!(file.view().item_exports_body(0), generator, "{source}");
             let syntax = u64::from(u16::from(kind));
@@ -1415,16 +1630,20 @@ mod tests {
     #[test]
     fn only_a_unit_fn_token_can_end_a_source_header() -> Result<(), &'static str> {
         {
-            let mut file = crate::lower_file(
-                b"fn f() {}", Edition::Edition2024, crate::Extensions::NONE,
-            ).map_err(|_| "lower function")?;
-            let keyword = file.tags.iter().position(|&tag| tag == crate::ZirTag::Token.byte())
+            let mut file =
+                crate::lower_file(b"fn f() {}", Edition::Edition2024, crate::Extensions::NONE)
+                    .map_err(|_| "lower function")?;
+            let keyword = file
+                .tags
+                .iter()
+                .position(|&tag| tag == crate::ZirTag::Token.byte())
                 .ok_or("missing fn token")?;
             assert_eq!(super::generator_header(file.view(), 0), Some(false));
             assert!(!file.view().item_exports_body(0));
             let token = *file.inst_tokens.get(keyword).ok_or("missing token range")?;
             *file.inst_tokens.get_mut(keyword).ok_or("missing token range")? = RangeU32 {
-                start: token.start, end: token.end.checked_add(1).ok_or("token range overflow")?,
+                start: token.start,
+                end: token.end.checked_add(1).ok_or("token range overflow")?,
             };
             assert_eq!(super::generator_header(file.view(), 0), None);
             *file.inst_tokens.get_mut(keyword).ok_or("missing token range")? = token;
@@ -1442,15 +1661,23 @@ mod tests {
     fn truncated_source_function_header_keeps_body_dependencies() -> Result<(), &'static str> {
         {
             let file = crate::lower_file(
-                b"impl S { fn f() {} }", Edition::Edition2024, crate::Extensions::NONE,
-            ).map_err(|_| "lower associated function")?;
+                b"impl S { fn f() {} }",
+                Edition::Edition2024,
+                crate::Extensions::NONE,
+            )
+            .map_err(|_| "lower associated function")?;
             let mut view = file.view();
             assert!(!view.item_exports_body(1));
-            let [owner, method] = view.item_sig_range else { return Err("expected impl and method") };
-            let ranges = [*owner, RangeU32 {
-                start: method.start,
-                end: method.start.checked_add(1).ok_or("method range overflow")?,
-            }];
+            let [owner, method] = view.item_sig_range else {
+                return Err("expected impl and method");
+            };
+            let ranges = [
+                *owner,
+                RangeU32 {
+                    start: method.start,
+                    end: method.start.checked_add(1).ok_or("method range overflow")?,
+                },
+            ];
             view.item_sig_range = &ranges;
             assert!(view.item_exports_body(1));
         }
@@ -1469,10 +1696,15 @@ mod tests {
                 .map_err(|_| "lex location placeholder")?;
             let origins = (0..8).map(TokenOrigin::Def);
             let mut expansion = crate::expand::test_expansion(tokens, origins, None);
-            let lower = |expansion: &blaze_expand::Expansion| crate::ZirSlab::from_expansion(
-                expansion, Edition::Edition2021, crate::Extensions::NONE,
-                crate::VerificationEnabled::Disabled, Fragment::Items,
-            );
+            let lower = |expansion: &blaze_expand::Expansion| {
+                crate::ZirSlab::from_expansion(
+                    expansion,
+                    Edition::Edition2021,
+                    crate::Extensions::NONE,
+                    crate::VerificationEnabled::Disabled,
+                    Fragment::Items,
+                )
+            };
             let mut previous = None;
             for kind in [None, Some(left), Some(right)] {
                 expansion.holes.truncate(0);
@@ -1494,7 +1726,8 @@ mod tests {
     }
 
     #[test]
-    fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers() -> Result<(), alloc::string::String> {
+    fn expansion_fingerprints_follow_parent_marks_and_ignore_context_numbers()
+    -> Result<(), alloc::string::String> {
         {
             let original = expansion_body(1, false)?;
             assert_ne!(original, expansion_body(2, false)?);
@@ -1504,7 +1737,8 @@ mod tests {
     }
 
     #[test]
-    fn attribute_spacing_is_inert_but_macro_input_spacing_matters() -> Result<(), crate::ParseError> {
+    fn attribute_spacing_is_inert_but_macro_input_spacing_matters() -> Result<(), crate::ParseError>
+    {
         {
             let a = "#[repr(C, align(16))] fn f() {}";
             let b = "#[repr ( C , align (16) )] fn f() {}";
@@ -1562,7 +1796,8 @@ mod tests {
     }
 
     #[test]
-    fn signature_placeholders_export_bodies_but_patterns_and_docs_do_not() -> Result<(), crate::ParseError> {
+    fn signature_placeholders_export_bodies_but_patterns_and_docs_do_not()
+    -> Result<(), crate::ParseError> {
         for (source, exports) in [
             ("fn f() -> Result<Config, _> { x }", true),
             ("fn f() -> core::result::Result<Config, _> { x }", true),
@@ -1583,12 +1818,14 @@ mod tests {
             ("fn f() -> [u8; const { let _ = 1; 2 }] { [0; 2] }", false),
             ("fn f() -> [u8; match true { _ => 2 }] { [0; 2] }", false),
             ("#[doc = \"-> Result<Config, _>\"] fn f() -> Result<Config, ErrA> { x }", false),
-            ("#[cfg_attr(all(), doc = \"-> Result<Config, _>\")] fn f() -> Result<Config, ErrA> { x }", false),
+            (
+                "#[cfg_attr(all(), doc = \"-> Result<Config, _>\")] fn f() -> Result<Config, ErrA> { x }",
+                false,
+            ),
             ("static X: u8 = 1;", false),
         ] {
-            let file = crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-            )?;
+            let file =
+                crate::lower_file(source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE)?;
             assert_eq!(file.item_count(), 1, "{source}");
             assert_eq!(file.view().item_exports_body(0), exports, "{source}");
         }
@@ -1598,9 +1835,9 @@ mod tests {
     #[test]
     fn signature_edits_change_the_item_digest() -> Result<(), crate::ParseError> {
         {
-            let lower = |source: &str| crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-            );
+            let lower = |source: &str| {
+                crate::lower_file(source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE)
+            };
             for (before, after) in [
                 ("fn f(x: u64) {}", "fn f(x: u32) {}"),
                 ("unsafe fn f() {}", "fn f() {}"),
@@ -1622,7 +1859,11 @@ mod tests {
                 let new = lower(after)?;
                 assert_eq!(old.item_count(), 1, "{before}");
                 assert_eq!(new.item_count(), 1, "{after}");
-                assert_ne!(old.view().item_sig_hash_typed(0), new.view().item_sig_hash_typed(0), "{before}");
+                assert_ne!(
+                    old.view().item_sig_hash_typed(0),
+                    new.view().item_sig_hash_typed(0),
+                    "{before}"
+                );
             }
         }
         Ok(())
@@ -1631,9 +1872,9 @@ mod tests {
     #[test]
     fn inferred_and_macro_returns_propagate_body_edits() -> Result<(), crate::ParseError> {
         {
-            let lower = |source: &str| crate::lower_file(
-                source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE,
-            );
+            let lower = |source: &str| {
+                crate::lower_file(source.as_bytes(), Edition::CURRENT, crate::Extensions::NONE)
+            };
             let inferred = "fn f() -> Result<Config, _> { a() }";
             let explicit = "fn f() -> Result<Config, ErrA> { a() }";
             let a = lower(inferred)?;
@@ -1645,8 +1886,11 @@ mod tests {
 
             for (before, after, exports) in [
                 (inferred, "fn f() -> Result<Config, _> { b() }", true),
-                ("fn f() -> core::result::Result<Config, _> { a() }",
-                 "fn f() -> core::result::Result<Config, _> { b() }", true),
+                (
+                    "fn f() -> core::result::Result<Config, _> { a() }",
+                    "fn f() -> core::result::Result<Config, _> { b() }",
+                    true,
+                ),
                 ("fn f() -> some_macro!() { a() }", "fn f() -> some_macro!() { b() }", true),
                 (explicit, "fn f() -> Result<Config, ErrA> { b() }", false),
                 ("fn f() { x == A }", "fn f() { x == B }", false),
@@ -1659,12 +1903,17 @@ mod tests {
             ] {
                 let old = lower(before)?;
                 let new = lower(after)?;
-                assert_ne!(old.view().item_body_hash_typed(0), new.view().item_body_hash_typed(0), "{before}");
+                assert_ne!(
+                    old.view().item_body_hash_typed(0),
+                    new.view().item_body_hash_typed(0),
+                    "{before}"
+                );
                 let old_sig = old.view().item_sig_hash_typed(0);
                 let new_sig = new.view().item_sig_hash_typed(0);
                 assert_eq!(old_sig != new_sig, exports, "{before}");
                 let plan = verify_early_cutoff(old.view(), new.view());
-                let verdict = if exports { ItemCutoff::SignatureChanged } else { ItemCutoff::BodyOnly };
+                let verdict =
+                    if exports { ItemCutoff::SignatureChanged } else { ItemCutoff::BodyOnly };
                 assert_eq!(plan.decisions.len(), 1, "{before}");
                 for decision in plan.decisions.iter() {
                     assert_eq!(decision.verdict, verdict, "{before}");

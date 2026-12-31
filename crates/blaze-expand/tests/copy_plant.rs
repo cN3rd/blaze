@@ -12,15 +12,12 @@
 //! - "rules oracle: N calls: M arms equal, 0 different" with no plant;
 //! - "rules oracle with CopyPlant::DropLastToken: N calls: M arms equal, D different" with D > 0.
 
-
 use blaze_expand::{
     Call, CallSite, CopyPlant, Ctx, DefAt, DefSite, Edition, ExpandCx, Expanded, Export, HostAsk,
-    HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf,
-    ProcCall, Produced, TokenStream, expand, lex, rules_copy_plant, rules_oracle,
-    rules_oracle_counts,
+    HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, Place, PlaceOf, ProcCall,
+    Produced, TokenStream, expand, lex, rules_copy_plant, rules_oracle, rules_oracle_counts,
 };
 use blaze_ids::id::{ContentId, CrateItemKey};
-
 
 /// Nothing outside: the calls below are of `macro_rules!` alone.
 struct NoCx;
@@ -44,11 +41,7 @@ impl ExpandCx for NoCx {
         Ok(Place::Number(1))
     }
 
-    fn run_proc_macro(
-        &self,
-        _: &MacroDefinition,
-        _: ProcCall<'_>,
-    ) -> Result<Produced, HostError> {
+    fn run_proc_macro(&self, _: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
         Err(REFUSED)
     }
 }
@@ -97,10 +90,7 @@ const CASES: &[(&str, &[&str])] = &[
         &["1 + 2, x, Vec<u8>", "-1, y, &'static str", "f(a, b), z, [u8; 4]"],
     ),
     // A repetition with a separator and a definition token in its body: the stack machine.
-    (
-        "($($x:ident),* $(,)?) => { $(let $x = 1;)* }",
-        &["a, b, c", "a,", ""],
-    ),
+    ("($($x:ident),* $(,)?) => { $(let $x = 1;)* }", &["a, b, c", "a,", ""]),
 ];
 
 /// Expands every case's calls; returns the oracle's counts that the calls added. With `strict`

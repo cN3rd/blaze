@@ -10,7 +10,8 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
 const HEADER: &str = r#"#![feature(no_core, lang_items, intrinsics, macro_derive, rustc_attrs, unboxed_closures)]
 #![no_core]
 #![no_main]
@@ -25,8 +26,16 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
     let tc = Toolchain::none();
-    let new = NewFront { package: "private_inherent", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let texts = crate::must_ok(ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind), "fixture texts");
+    let new = NewFront {
+        package: "private_inherent",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
+    let texts = crate::must_ok(
+        ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind),
+        "fixture texts",
+    );
     let user = texts.user();
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crates");
     let crates = inputs.crates();
@@ -35,12 +44,21 @@ fn check(source: &str, cases: &[(&str, &[&str])]) {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &files), "front2");
     let bodies = world.bodies();
     for &(name, expected) in cases {
-        let body = bodies.iter().find_map(|&(body, _)| match body {
-            BodyRef::Free(key) => (names.item_text(key)?.name == Some(name)).then_some(body),
-            BodyRef::Member { .. } => None,
-        }).unwrap_or_else(|| panic!("missing fixture function `{name}`"));
+        let body = bodies
+            .iter()
+            .find_map(|&(body, _)| match body {
+                BodyRef::Free(key) => (names.item_text(key)?.name == Some(name)).then_some(body),
+                BodyRef::Member { .. } => None,
+            })
+            .unwrap_or_else(|| panic!("missing fixture function `{name}`"));
         let verdict = world.check(body);
-        assert!(verdict.reads.is_some() && verdict.gaps.is_empty() && verdict.refused.is_none() && verdict.undecided.is_empty(), "{name}: {verdict:?}");
+        assert!(
+            verdict.reads.is_some()
+                && verdict.gaps.is_empty()
+                && verdict.refused.is_none()
+                && verdict.undecided.is_empty(),
+            "{name}: {verdict:?}"
+        );
         let codes: Vec<_> = verdict.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), expected, "{name}: {verdict:?}");
     }

@@ -1,7 +1,7 @@
 //! Wire format for printed diagnostics. The host supplies task kinds and handles compression.
 
-use blaze_ids::ContentId;
 use alloc::vec::Vec;
+use blaze_ids::ContentId;
 
 /// The record's form.
 pub const LINES_MAGIC: &[u8; 4] = b"BEFB";
@@ -126,7 +126,12 @@ fn path_len(len: usize) -> Result<u32, SizeError> {
 }
 
 pub fn finding(
-    block: &mut Vec<u8>, rule: u16, start: u32, end: u32, path: Option<&[u8]>, words: &[u8],
+    block: &mut Vec<u8>,
+    rule: u16,
+    start: u32,
+    end: u32,
+    path: Option<&[u8]>,
+    words: &[u8],
 ) -> Result<(), SizeError> {
     let size = path.map(|p| path_len(p.len())).transpose()?.unwrap_or(NO_PATH);
     let message = wire_len(words.len(), "a finding exceeds the lines record limit")?;
@@ -152,8 +157,12 @@ pub enum Placement {
 }
 
 pub fn placed(
-    block: &mut Vec<u8>, rule: u16, place: Placement, path: &[u8],
-    edition: blaze_surface::Edition, words: &[u8],
+    block: &mut Vec<u8>,
+    rule: u16,
+    place: Placement,
+    path: &[u8],
+    edition: blaze_surface::Edition,
+    words: &[u8],
 ) -> Result<(), SizeError> {
     let size = path_len(path.len())?;
     let message = wire_len(words.len(), "a placed finding exceeds the lines record limit")?;
@@ -202,7 +211,11 @@ pub fn note(block: &mut Vec<u8>, class: Class, words: &[u8]) -> Result<(), SizeE
 }
 
 pub fn view(
-    block: &mut Vec<u8>, kind: u8, subject: ContentId, at: u32, units: &[ViewUnit<'_>],
+    block: &mut Vec<u8>,
+    kind: u8,
+    subject: ContentId,
+    at: u32,
+    units: &[ViewUnit<'_>],
 ) -> Result<(), SizeError> {
     let count = wire_len(units.len(), "too many units in a lines view")?;
     let start = block.len();
@@ -290,13 +303,28 @@ impl<'m> Reader<'m> {
             form if form == LINES_PLACED_MAGIC => Some(self.digest("the placement facts")?),
             form if form == LINES_MAGIC => None,
             // Before D164 a body's note held only its words.
-            form if OLDER_FORMS.iter().any(|old| form == *old) => return Err(ReadError::at(0, "the form is BEF3 to BEF6, older than BEFB and BEFC (a body's note was its words, not a noted finding)")),
+            form if OLDER_FORMS.iter().any(|old| form == *old) => {
+                return Err(ReadError::at(
+                    0,
+                    "the form is BEF3 to BEF6, older than BEFB and BEFC (a body's note was its words, not a noted finding)",
+                ));
+            }
             // Before a body's rows at its units' views named their view (D191): refused, and the
             // request is answered in full (rule 26).
-            form if PRE_VIEW_FORMS.iter().any(|old| form == *old) => return Err(ReadError::at(0, "the form is BEF7 or BEF8, older than BEFB and BEFC (a body was one row, checked under its first holder: D191)")),
+            form if PRE_VIEW_FORMS.iter().any(|old| form == *old) => {
+                return Err(ReadError::at(
+                    0,
+                    "the form is BEF7 or BEF8, older than BEFB and BEFC (a body was one row, checked under its first holder: D191)",
+                ));
+            }
             // Before a lint unit's finding was placed in its own text: refused, and the request is
             // answered in full (rule 26).
-            form if PRE_OWN_FORMS.iter().any(|old| form == *old) => return Err(ReadError::at(0, "the form is BEF9 or BEFA, older than BEFB and BEFC (a lint unit's finding held its children's lengths)")),
+            form if PRE_OWN_FORMS.iter().any(|old| form == *old) => {
+                return Err(ReadError::at(
+                    0,
+                    "the form is BEF9 or BEFA, older than BEFB and BEFC (a lint unit's finding held its children's lengths)",
+                ));
+            }
             _form => return Err(ReadError::at(0, "the form is neither BEFB nor BEFC")),
         };
         let count = self.read_u32("the block count")?;

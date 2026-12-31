@@ -4,8 +4,8 @@
 use blaze_lint_defs::{Level, LintId, LintSet};
 use std::vec::Vec;
 
-use crate::sequences::{byte_index, word_index};
 use crate::engine::{K, NO_MATCH_POS, Tok};
+use crate::sequences::{byte_index, word_index};
 use crate::{Findings, LintError, Linted, Rule, RuleSet, Scratch, Span, Unit, Variants};
 
 #[derive(Clone, Copy)]
@@ -240,15 +240,18 @@ pub fn lint_with_wave1(
     out: &mut Findings,
     syntax: &mut Vec<SyntaxFinding>,
 ) -> Result<Linted, LintError> {
-    let variants = if rules.runs(Rule::VariantCount) {
-        Variants::gather(unit.text)?
-    } else {
-        Variants::new()
-    };
+    let variants =
+        if rules.runs(Rule::VariantCount) { Variants::gather(unit.text)? } else { Variants::new() };
     let mut scratch = Scratch::new();
     let mut stream = Stream::new(options.active, unit.holes.is_empty(), syntax);
     let done = crate::lint_in_scratch_with_wave1(
-        rules, unit, &variants, 0, &mut scratch, out, &mut stream,
+        rules,
+        unit,
+        &variants,
+        0,
+        &mut scratch,
+        out,
+        &mut stream,
     )?;
     Ok(Linted {
         findings: done.findings,
@@ -307,8 +310,7 @@ pub(crate) const CLASS_LINT_MASK: [u128; OTHER_CLASS + 1] = {
     masks[byte_index(b'&')] |= bit(Check::DoubleComparisons);
     masks[byte_index(b':')] |= bit(Check::DuplicateArgument);
     masks[byte_index(b'=')] |= bit(Check::MutRangeBound);
-    masks[WORD_BASE + word_index("mod")] |=
-        bit(Check::SnakeCase) | bit(Check::RedundantVisibility);
+    masks[WORD_BASE + word_index("mod")] |= bit(Check::SnakeCase) | bit(Check::RedundantVisibility);
     masks[WORD_BASE + word_index("let")] |= bit(Check::SnakeCase);
     masks[WORD_BASE + word_index("enum")] |= bit(Check::CamelCase);
     masks[WORD_BASE + word_index("trait")] |= bit(Check::CamelCase);
@@ -410,14 +412,14 @@ impl<'o> Stream<'o> {
         }
     }
 
-    pub(crate) fn new(active: ActiveLintMask, complete: bool, out: &'o mut Vec<SyntaxFinding>) -> Self {
-        let wave2_state = if complete {
-            crate::wave2::State::new(active.1)
-        } else {
-            None
-        };
-        let enclosing_functions = (active.0 & bit(Check::CognitiveComplexity) != 0)
-            .then(|| Vec::new());
+    pub(crate) fn new(
+        active: ActiveLintMask,
+        complete: bool,
+        out: &'o mut Vec<SyntaxFinding>,
+    ) -> Self {
+        let wave2_state = if complete { crate::wave2::State::new(active.1) } else { None };
+        let enclosing_functions =
+            (active.0 & bit(Check::CognitiveComplexity) != 0).then(|| Vec::new());
         Self { active, wave2_state, enclosing_functions, out: Some(out), ..Self::disabled() }
     }
 
@@ -439,7 +441,7 @@ impl<'o> Stream<'o> {
         i: usize,
         in_use: bool,
         function_end: Option<usize>,
-        parent: usize
+        parent: usize,
     ) -> Result<(), LintError> {
         let v = Tokens { text, toks, links };
         let t = toks[i];
@@ -451,7 +453,7 @@ impl<'o> Stream<'o> {
                 if start < parent && parent.checked_add(1) == Some(i) && end < toks.len() {
                     self.pending_function = None;
                     if let Some(outer) = self.function.take() {
-                        { 
+                        {
                             stack.push(outer);
                         }
                     }
@@ -512,8 +514,8 @@ impl<'o> Stream<'o> {
 
     fn enter_macro(&mut self, v: Tokens<'_>, bang: usize) {
         let Some(name) = bang.checked_sub(1) else { return };
-        if !v.ident(name) || matches!(v.at(name),
-            "if" | "while" | "match" | "return" | "break" | "else" | "in")
+        if !v.ident(name)
+            || matches!(v.at(name), "if" | "while" | "match" | "return" | "break" | "else" | "in")
         {
             return;
         }
@@ -523,7 +525,8 @@ impl<'o> Stream<'o> {
         self.macro_first = open + 1;
         self.macro_bang = if v.is(open, "(") { bang } else { usize::MAX };
         self.macro_body = MacroBody::Opaque;
-        if self.active.0 & bit(Check::DebugMut) != 0 && v.is(open, "(")
+        if self.active.0 & bit(Check::DebugMut) != 0
+            && v.is(open, "(")
             && matches!(v.at(name), "debug_assert" | "debug_assert_eq" | "debug_assert_ne")
         {
             self.macro_body = MacroBody::Debug;
@@ -542,7 +545,9 @@ pub(crate) struct Tokens<'t> {
 
 impl<'t> Tokens<'t> {
     pub(crate) fn at(self, i: usize) -> &'t str {
-        self.toks.get(i).filter(|t| t.k != K::Hole)
+        self.toks
+            .get(i)
+            .filter(|t| t.k != K::Hole)
             .map_or("", |t| Span::new(t.start, t.end).of(self.text))
     }
 
@@ -643,25 +648,34 @@ impl Stream<'_> {
         use Check::{
             AlmostSwapped, ApproxConstant, AsciiCheck, AssignmentFormatting, BadMask, CamelCase,
             ClosureCall, CognitiveComplexity, CollapseElseIf, CollapseIf, DebugMut,
-            DoubleComparisons, DoubleNegations, DuplicateArgument, EmptyRanges,
-            ExcessivePrecision, FormatString, IdentityOp, LetAndReturn, MutRangeBound,
-            NeedlessBool, NeedlessElse, NeedlessReturn, RangeContains, RedundantField,
-            RedundantSemicolons, RedundantVisibility, SameCondition, SharedBranches, SnakeCase,
-            UnneededField, UnusedBraces, UnusedParens, UpperCase, UseSelf, VecPush, WhileTrue,
-            ZeroDivided,
+            DoubleComparisons, DoubleNegations, DuplicateArgument, EmptyRanges, ExcessivePrecision,
+            FormatString, IdentityOp, LetAndReturn, MutRangeBound, NeedlessBool, NeedlessElse,
+            NeedlessReturn, RangeContains, RedundantField, RedundantSemicolons,
+            RedundantVisibility, SameCondition, SharedBranches, SnakeCase, UnneededField,
+            UnusedBraces, UnusedParens, UpperCase, UseSelf, VecPush, WhileTrue, ZeroDivided,
         };
         let prev = i.wrapping_sub(1);
         let before_prev = i.wrapping_sub(2);
         let next = i + 1;
-        if v.is_kind(i, K::Ident) && !v.word_trigger(i) && !matches!(check, FormatString)
+        if v.is_kind(i, K::Ident)
+            && !v.word_trigger(i)
+            && !matches!(check, FormatString)
             && !(matches!(check, CognitiveComplexity) && v.match_operator(i).is_some())
         {
             return None;
         }
         let end = match check {
             WhileTrue if v.is(next, "true") && v.is(i + 2, "{") => next,
-            DoubleNegations if v.is(next, "-") && v.atom(i + 2)
-                && matches!(v.prev(i), "" | "=" | "(" | "[" | "{" | ";" | "," | "return" | ":") => next,
+            DoubleNegations
+                if v.is(next, "-")
+                    && v.atom(i + 2)
+                    && matches!(
+                        v.prev(i),
+                        "" | "=" | "(" | "[" | "{" | ";" | "," | "return" | ":"
+                    ) =>
+            {
+                next
+            }
             RedundantSemicolons if matches!(v.prev(i), ";" | "{") && !in_use => i,
             UnusedParens => {
                 let context = v.prev(i);
@@ -682,7 +696,8 @@ impl Stream<'_> {
                 if !v.is(end + 1, ";") || end != i + 2 || !v.atom(next) {
                     return None;
                 }
-                let import = in_use && v.pair(before_prev, ":", ":")
+                let import = in_use
+                    && v.pair(before_prev, ":", ":")
                     && !matches!(v.at(next), "self" | "super" | "crate");
                 let initializer = v.is(prev, "=") && v.let_binding(before_prev);
                 if !import && !initializer {
@@ -691,7 +706,8 @@ impl Stream<'_> {
                 end
             }
             SnakeCase | CamelCase | UpperCase => {
-                if v.is(i, "type") && i.checked_sub(2).is_some_and(|arrow| v.pair(arrow, "-", ">")) {
+                if v.is(i, "type") && i.checked_sub(2).is_some_and(|arrow| v.pair(arrow, "-", ">"))
+                {
                     return None;
                 }
                 let name = next + usize::from(v.is(next, "mut"));
@@ -704,7 +720,8 @@ impl Stream<'_> {
                     (!v.is(i, "let") || matches!(v.at(name + 1), "=" | ":" | ";"))
                         && spelling.chars().any(char::is_uppercase)
                 } else if matches!(check, CamelCase) {
-                    start.starts_with(char::is_lowercase) || start.trim_end_matches('_').contains('_')
+                    start.starts_with(char::is_lowercase)
+                        || start.trim_end_matches('_').contains('_')
                 } else {
                     v.is(name + 1, ":") && spelling.chars().any(char::is_lowercase)
                 };
@@ -712,9 +729,14 @@ impl Stream<'_> {
             }
             AlmostSwapped => {
                 let left = i.wrapping_sub(3);
-                if !v.ident(left) || !v.ident(prev) || v.at(left) == v.at(prev)
-                    || !v.is(before_prev, "=") || !v.is(i + 2, "=") || !v.is(i + 4, ";")
-                    || !v.is(next, v.at(prev)) || !v.is(i + 3, v.at(left))
+                if !v.ident(left)
+                    || !v.ident(prev)
+                    || v.at(left) == v.at(prev)
+                    || !v.is(before_prev, "=")
+                    || !v.is(i + 2, "=")
+                    || !v.is(i + 4, ";")
+                    || !v.is(next, v.at(prev))
+                    || !v.is(i + 3, v.at(left))
                     || !matches!(v.prev(left), "{" | ";" | "}" | "")
                 {
                     return None;
@@ -726,7 +748,8 @@ impl Stream<'_> {
                 let upper = i + 2 + usize::from(inclusive);
                 let lo = v.uint(prev)?;
                 let hi = v.uint(upper)?;
-                if lo < hi || (inclusive && lo == hi)
+                if lo < hi
+                    || (inclusive && lo == hi)
                     || !matches!(v.prev(prev), "in" | "[" | "=" | "(" | "," | "{" | "return")
                     || !matches!(v.at(upper + 1), "{" | "]" | ")" | "," | ";" | "}" | "")
                 {
@@ -735,8 +758,10 @@ impl Stream<'_> {
                 return Some(v.span(prev, upper));
             }
             ApproxConstant if approx_constant(v.at(i)) => i,
-            ZeroDivided if v.float(prev).is_some_and(|(x, _)| x == 0.0)
-                && v.float(next).is_some_and(|(x, _)| x == 0.0) => {
+            ZeroDivided
+                if v.float(prev).is_some_and(|(x, _)| x == 0.0)
+                    && v.float(next).is_some_and(|(x, _)| x == 0.0) =>
+            {
                 return Some(v.span(prev, next));
             }
             BadMask => {
@@ -757,11 +782,15 @@ impl Stream<'_> {
                 }
                 op + 2
             }
-            AssignmentFormatting if v.ident(prev)
-                && matches!(v.at(next), "-" | "*" | "!")
-                && v.toks[i].end == v.toks[next].start
-                && v.atom(i + 2)
-                && v.toks[next].end < v.toks[i + 2].start => next,
+            AssignmentFormatting
+                if v.ident(prev)
+                    && matches!(v.at(next), "-" | "*" | "!")
+                    && v.toks[i].end == v.toks[next].start
+                    && v.atom(i + 2)
+                    && v.toks[next].end < v.toks[i + 2].start =>
+            {
+                next
+            }
             DuplicateArgument => return self.parameters.check(v, i),
             DoubleComparisons => return double_comparison(v, i),
             SameCondition | NeedlessBool | CollapseIf | SharedBranches => {
@@ -774,8 +803,9 @@ impl Stream<'_> {
                 v.close(end + 1).filter(|_| v.is(end + 1, "("))?
             }
             NeedlessElse if v.is(next, "{") && v.is(i + 2, "}") => i + 2,
-            NeedlessReturn if v.atom(next) && v.is(i + 2, ";")
-                && function_end == Some(i + 3) => i + 2,
+            NeedlessReturn if v.atom(next) && v.is(i + 2, ";") && function_end == Some(i + 3) => {
+                i + 2
+            }
             CollapseElseIf if v.is(next, "{") && v.is(i + 2, "if") => {
                 let (_, inner) = if_body(v, i + 2)?;
                 if !v.is(inner + 1, "}") || v.close(next) != Some(inner + 1) {
@@ -784,7 +814,8 @@ impl Stream<'_> {
                 inner + 1
             }
             RedundantField | UnneededField => {
-                if !v.ident(prev) || !matches!(v.at(i + 2), "," | "}")
+                if !v.ident(prev)
+                    || !matches!(v.at(i + 2), "," | "}")
                     || !matches!(v.prev(prev), "{" | ",")
                 {
                     return None;
@@ -792,25 +823,46 @@ impl Stream<'_> {
                 let expected = if matches!(check, RedundantField) { v.at(prev) } else { "_" };
                 return v.is(next, expected).then(|| v.span(prev, next));
             }
-            LetAndReturn if v.ident(next) && v.is(i + 2, "=") && v.atom(i + 3)
-                && v.is(i + 4, ";") && v.is(i + 5, v.at(next)) && v.is(i + 6, "}") => i + 5,
+            LetAndReturn
+                if v.ident(next)
+                    && v.is(i + 2, "=")
+                    && v.atom(i + 3)
+                    && v.is(i + 4, ";")
+                    && v.is(i + 5, v.at(next))
+                    && v.is(i + 6, "}") =>
+            {
+                i + 5
+            }
             RangeContains | AsciiCheck => return range_comparison(check, v, i),
             // The standard vec! replacement would change the allocator and result type.
-            VecPush if self.cap_types & crate::rules::prefer_bstd_battery::parse_collection_bit("Vec") == 0 => {
+            VecPush
+                if self.cap_types
+                    & crate::rules::prefer_bstd_battery::parse_collection_bit("Vec")
+                    == 0 =>
+            {
                 return vec_push(v, i);
             }
-            FormatString if before_prev == self.macro_first + 2
-                && v.is(self.macro_first, "\"{}\"") && v.is(prev, ".") && v.atom(before_prev)
-                && v.is(next, "(") && v.is(i + 2, ")")
-                && matches!(v.at(i + 3), "," | ")")
-                && v.prev(before_prev) == "," => return Some(v.span(before_prev, i + 2)),
+            FormatString
+                if before_prev == self.macro_first + 2
+                    && v.is(self.macro_first, "\"{}\"")
+                    && v.is(prev, ".")
+                    && v.atom(before_prev)
+                    && v.is(next, "(")
+                    && v.is(i + 2, ")")
+                    && matches!(v.at(i + 3), "," | ")")
+                    && v.prev(before_prev) == "," =>
+            {
+                return Some(v.span(before_prev, i + 2));
+            }
             RedundantVisibility => {
                 if v.is(i, "mod") {
                     self.observe_scope(v, i);
                     return None;
                 }
-                if i >= self.module_end || !v.is(next, "(")
-                    || !v.is(i + 2, "crate") || !v.is(i + 3, ")")
+                if i >= self.module_end
+                    || !v.is(next, "(")
+                    || !v.is(i + 2, "crate")
+                    || !v.is(i + 3, ")")
                 {
                     return None;
                 }
@@ -829,7 +881,9 @@ impl Stream<'_> {
     }
 
     fn observe_scope(&mut self, v: Tokens<'_>, i: usize) {
-        if v.is(i, "mod") && v.ident(i + 1) && v.is(i + 2, "{")
+        if v.is(i, "mod")
+            && v.ident(i + 1)
+            && v.is(i + 2, "{")
             && !matches!(v.prev(i), "pub" | ")" | ":")
             && i >= self.module_end
         {
@@ -873,7 +927,9 @@ impl Stream<'_> {
             self.impl_end = v.close(i + 2)?;
             return None;
         }
-        if i < self.impl_end && v.ident(i) && !v.is(i, "Self")
+        if i < self.impl_end
+            && v.ident(i)
+            && !v.is(i, "Self")
             && v.is(i, self.impl_type?.of(v.text))
             && (v.pair(i.wrapping_sub(2), "-", ">")
                 || (v.pair(i + 1, ":", ":") && v.prev(i) != ":"))
@@ -886,8 +942,9 @@ impl Stream<'_> {
 
 impl Tokens<'_> {
     fn let_binding(self, name: usize) -> bool {
-        self.ident(name) && (self.prev(name) == "let"
-            || (self.prev(name) == "mut" && self.is(name.wrapping_sub(2), "let")))
+        self.ident(name)
+            && (self.prev(name) == "let"
+                || (self.prev(name) == "mut" && self.is(name.wrapping_sub(2), "let")))
     }
 
     fn float(self, i: usize) -> Option<(f64, bool)> {
@@ -935,18 +992,23 @@ fn check_if(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
     if matches!(check, Check::NeedlessBool) {
         let a = v.at(open + 1);
         let b = v.at(other + 1);
-        return (end == open + 2 && v.is(other + 2, "}")
+        return (end == open + 2
+            && v.is(other + 2, "}")
             && matches!((a, b), ("true", "false") | ("false", "true")))
-            .then(|| v.span(i, other + 2));
+        .then(|| v.span(i, other + 2));
     }
     let call = open + 1;
     let second_call = other + 1;
     (matches!(check, Check::SharedBranches)
-        && v.ident(call) && v.is(second_call, v.at(call))
-        && v.is(call + 1, "(") && v.is(call + 2, ")") && v.is(call + 3, ";")
-        && v.is(second_call + 1, "(") && v.is(second_call + 2, ")")
+        && v.ident(call)
+        && v.is(second_call, v.at(call))
+        && v.is(call + 1, "(")
+        && v.is(call + 2, ")")
+        && v.is(call + 3, ";")
+        && v.is(second_call + 1, "(")
+        && v.is(second_call + 2, ")")
         && v.is(second_call + 3, ";"))
-        .then(|| v.span(call, call + 3))
+    .then(|| v.span(call, call + 3))
 }
 
 impl Parameters {
@@ -960,17 +1022,22 @@ impl Parameters {
             return None;
         }
         let name = i.checked_sub(1)?;
-        if i >= self.end || name != self.start || !v.ident(name) || !v.ident(i + 1)
+        if i >= self.end
+            || name != self.start
+            || !v.ident(name)
+            || !v.ident(i + 1)
             || !matches!(v.at(i + 2), "," | ")")
         {
             return None;
         }
         self.start = i + 3;
         let spelling = v.at(name);
-        if spelling != "_" && self.names[..self.count].iter().any(|&old| {
-            let old = old.of(v.text);
-            spelling.strip_prefix('_') == Some(old) || old.strip_prefix('_') == Some(spelling)
-        }) {
+        if spelling != "_"
+            && self.names[..self.count].iter().any(|&old| {
+                let old = old.of(v.text);
+                spelling.strip_prefix('_') == Some(old) || old.strip_prefix('_') == Some(spelling)
+            })
+        {
             return Some(v.span(name, name));
         }
         if let Some(slot) = self.names.get_mut(self.count) {
@@ -985,14 +1052,17 @@ impl Stream<'_> {
     fn mutated_bound(&mut self, v: Tokens<'_>, i: usize) -> Option<Span> {
         if v.is(i, "for") {
             if self.range_loop.as_ref().is_some_and(|r| i < r.end)
-                || !v.ident(i + 1) || !v.is(i + 2, "in") || !v.atom(i + 3)
+                || !v.ident(i + 1)
+                || !v.is(i + 2, "in")
+                || !v.atom(i + 3)
                 || !v.pair(i + 4, ".", ".")
             {
                 return None;
             }
             let upper = i + 6 + usize::from(v.is(i + 6, "="));
             let body = upper + 1;
-            if v.atom(upper) && v.is(body, "{")
+            if v.atom(upper)
+                && v.is(body, "{")
                 && ![v.at(i + 3), v.at(upper)].contains(&v.at(i + 1))
             {
                 self.range_loop = Some(RangeLoop {
@@ -1009,10 +1079,10 @@ impl Stream<'_> {
         if i <= r.body || i >= r.end || r.reported || v.pair(i, "=", "=") {
             return None;
         }
-        let compound = matches!(v.prev(i), "+" | "-" | "*" | "/")
-            && v.pair(i - 1, v.prev(i), "=");
+        let compound = matches!(v.prev(i), "+" | "-" | "*" | "/") && v.pair(i - 1, v.prev(i), "=");
         let assigned = i.checked_sub(1 + usize::from(compound))?;
-        if !v.ident(assigned) || v.prev(assigned) != ";" && assigned != r.body + 1
+        if !v.ident(assigned)
+            || v.prev(assigned) != ";" && assigned != r.body + 1
             || ![r.lower.of(v.text), r.upper.of(v.text)].contains(&v.at(assigned))
         {
             return None;
@@ -1025,7 +1095,8 @@ impl Stream<'_> {
 fn identity(v: Tokens<'_>, i: usize) -> Option<Span> {
     let left = i.wrapping_sub(1);
     let right = i + 1;
-    if !v.atom(left) || !v.atom(right)
+    if !v.atom(left)
+        || !v.atom(right)
         || !matches!(v.at(i + 2), ";" | ")" | "," | "}" | "")
         || !matches!(v.prev(left), "" | "=" | "(" | "," | "{" | "return")
     {
@@ -1078,7 +1149,11 @@ fn comparisons(v: Tokens<'_>, i: usize) -> Option<(usize, Compare, usize, Compar
     let left = i.checked_sub(3 + width)?;
     let (a, rhs) = comparison(v, left + 1)?;
     let (b, end) = comparison(v, i + 3)?;
-    if rhs != i - 1 || !v.atom(left) || !v.atom(rhs) || !v.atom(i + 2) || !v.atom(end)
+    if rhs != i - 1
+        || !v.atom(left)
+        || !v.atom(rhs)
+        || !v.atom(i + 2)
+        || !v.atom(end)
         || !matches!(v.at(end + 1), "{" | ")" | ";" | "}" | "")
         || !matches!(v.prev(left), "if" | "while" | "=" | "(" | "{" | "return" | "")
     {
@@ -1120,9 +1195,16 @@ fn range_comparison(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
     }
     let hi = end;
     let inclusive = b == Le;
-    let ascii = inclusive && matches!((v.at(lo), v.at(hi)),
-        ("'a'", "'z'") | ("'A'", "'Z'") | ("'0'", "'9'")
-        | ("b'a'", "b'z'") | ("b'A'", "b'Z'") | ("b'0'", "b'9'"));
+    let ascii = inclusive
+        && matches!(
+            (v.at(lo), v.at(hi)),
+            ("'a'", "'z'")
+                | ("'A'", "'Z'")
+                | ("'0'", "'9'")
+                | ("b'a'", "b'z'")
+                | ("b'A'", "b'Z'")
+                | ("b'0'", "b'9'")
+        );
     let lint = if ascii { Check::AsciiCheck } else { Check::RangeContains };
     let numeric = v.uint(lo).zip(v.uint(hi)).is_some_and(|(lo, hi)| lo < hi);
     (check == lint && (ascii || numeric)).then(|| v.span(left, end))
@@ -1130,11 +1212,19 @@ fn range_comparison(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
 
 fn vec_push(v: Tokens<'_>, i: usize) -> Option<Span> {
     let name = i + 2;
-    if !v.is(i + 1, "mut") || !v.ident(name) || !v.is(i + 3, "=")
-        || !v.is(i + 4, "Vec") || !v.pair(i + 5, ":", ":")
-        || !v.is(i + 7, "new") || !v.is(i + 8, "(") || !v.is(i + 9, ")")
-        || !v.is(i + 10, ";") || !v.is(i + 11, v.at(name))
-        || !v.is(i + 12, ".") || !v.is(i + 13, "push") || !v.is(i + 14, "(")
+    if !v.is(i + 1, "mut")
+        || !v.ident(name)
+        || !v.is(i + 3, "=")
+        || !v.is(i + 4, "Vec")
+        || !v.pair(i + 5, ":", ":")
+        || !v.is(i + 7, "new")
+        || !v.is(i + 8, "(")
+        || !v.is(i + 9, ")")
+        || !v.is(i + 10, ";")
+        || !v.is(i + 11, v.at(name))
+        || !v.is(i + 12, ".")
+        || !v.is(i + 13, "push")
+        || !v.is(i + 14, "(")
     {
         return None;
     }
@@ -1145,10 +1235,25 @@ fn vec_push(v: Tokens<'_>, i: usize) -> Option<Span> {
 use core::f64::consts as math;
 
 const APPROX_CONSTANTS: &[f64] = &[
-    math::PI, math::TAU, math::FRAC_PI_2, math::FRAC_PI_3, math::FRAC_PI_4,
-    math::FRAC_PI_6, math::FRAC_PI_8, math::FRAC_1_PI, math::FRAC_2_PI,
-    math::FRAC_2_SQRT_PI, math::SQRT_2, math::FRAC_1_SQRT_2, math::E,
-    math::LOG2_E, math::LOG10_E, math::LN_2, math::LN_10, math::LOG2_10, math::LOG10_2,
+    math::PI,
+    math::TAU,
+    math::FRAC_PI_2,
+    math::FRAC_PI_3,
+    math::FRAC_PI_4,
+    math::FRAC_PI_6,
+    math::FRAC_PI_8,
+    math::FRAC_1_PI,
+    math::FRAC_2_PI,
+    math::FRAC_2_SQRT_PI,
+    math::SQRT_2,
+    math::FRAC_1_SQRT_2,
+    math::E,
+    math::LOG2_E,
+    math::LOG10_E,
+    math::LN_2,
+    math::LN_10,
+    math::LOG2_10,
+    math::LOG10_2,
 ];
 
 fn approx_constant(s: &str) -> bool {
@@ -1159,14 +1264,21 @@ fn approx_constant(s: &str) -> bool {
     }
     let Ok(value) = s.parse::<f64>() else { return false };
     let unit = (0..fraction.len()).fold(1.0, |unit, _| unit * 0.1);
-    APPROX_CONSTANTS.iter().any(|&constant| constant - value >= -0.5 * unit && constant - value < unit)
+    APPROX_CONSTANTS
+        .iter()
+        .any(|&constant| constant - value >= -0.5 * unit && constant - value < unit)
 }
 
 fn excessive_precision(v: Tokens<'_>, i: usize) -> bool {
     let Some((value, f32)) = v.float(i) else { return false };
     let s = v.at(i);
-    let mantissa = s.strip_suffix("f32").or_else(|| s.strip_suffix("f64")).unwrap_or(s)
-        .split(['e', 'E']).next().unwrap_or("");
+    let mantissa = s
+        .strip_suffix("f32")
+        .or_else(|| s.strip_suffix("f64"))
+        .unwrap_or(s)
+        .split(['e', 'E'])
+        .next()
+        .unwrap_or("");
     let mut digits = 0;
     let mut significant = 0;
     for b in mantissa.bytes().filter(u8::is_ascii_digit) {

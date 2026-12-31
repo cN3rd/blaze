@@ -30,12 +30,12 @@ use blaze_expand::seen::SeenRoot;
 use blaze_expand::{ReadAnswer, ReadKind, Reads};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::body_left::{BodyPlace, file_body_left_reads};
-use blaze_zir::body::call_reads::CallReads;
 use blaze_scope::crate_env::{CrateEnv, EnvFacts};
 use blaze_scope::include_place::LeftPackage;
 use blaze_scope::left_reads::{CallAt, file_left_reads};
 use blaze_scope::resolve::SourceTexts;
 use blaze_surface::{CallShape, Range};
+use blaze_zir::body::call_reads::CallReads;
 
 /// One finding told: (calling file, byte, macro as written, shape, file read).
 type Told = (String, u32, String, CallShape, String);
@@ -54,7 +54,13 @@ impl SourceTexts<'static> for Member {
         (krate == 0).then_some(&self.env)
     }
     fn left_package(&self, _: usize, left: LeftPackage<'_>) {
-        let told = (left.from.to_string(), left.at, left.call.to_string(), left.shape, left.path.to_string());
+        let told = (
+            left.from.to_string(),
+            left.at,
+            left.call.to_string(),
+            left.shape,
+            left.path.to_string(),
+        );
         self.told.lock().unwrap_or_else(|p| panic!("told: {p}")).push(told);
     }
 }
@@ -80,29 +86,64 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
         meta: None,
     };
     let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
-    let member: &'static Member = std::boxed::Box::leak(std::boxed::Box::new(Member { env, told: Mutex::new(Vec::new()) }));
-    let sources: &dyn BodySources = std::boxed::Box::leak(std::boxed::Box::new(Sourced::new(member)));
+    let member: &'static Member =
+        std::boxed::Box::leak(std::boxed::Box::new(Member { env, told: Mutex::new(Vec::new()) }));
+    let sources: &dyn BodySources =
+        std::boxed::Box::leak(std::boxed::Box::new(Sourced::new(member)));
 
     // The body's read list: `sol!`'s run (reads 0..4), then `own!`'s (4..5).
     let mut reads = Reads::new();
-    for subject in ["env:CARGO_MANIFEST_DIR", "file:crates/m/abi/own.json", "file:crates/sibling/x.json", "file:crates/sibling/x.json", "file:crates/m/abi/own.json"] {
-        reads.push(ReadKind::ProcMacro, subject, ReadAnswer::Absent).unwrap_or_else(|e| panic!("push: {e:?}"));
+    for subject in [
+        "env:CARGO_MANIFEST_DIR",
+        "file:crates/m/abi/own.json",
+        "file:crates/sibling/x.json",
+        "file:crates/sibling/x.json",
+        "file:crates/m/abi/own.json",
+    ] {
+        reads
+            .push(ReadKind::ProcMacro, subject, ReadAnswer::Absent)
+            .unwrap_or_else(|e| panic!("push: {e:?}"));
     }
     let body = Some(BodyPlace { from: "/0/crates/m/src/lib.rs", start: 100, len: 60 });
     // CallReads owns its path in blaze-zir's string type.
-    let sol = CallReads { at: Some(Range { start: 16, end: 30 }), path: String::from("macros::sol"), shape: CallShape::FnLike, reads: 0..4 };
-    let own = CallReads { at: Some(Range { start: 33, end: 45 }), path: String::from("macros::own"), shape: CallShape::FnLike, reads: 4..5 };
+    let sol = CallReads {
+        at: Some(Range { start: 16, end: 30 }),
+        path: String::from("macros::sol"),
+        shape: CallShape::FnLike,
+        reads: 0..4,
+    };
+    let own = CallReads {
+        at: Some(Range { start: 33, end: 45 }),
+        path: String::from("macros::own"),
+        shape: CallShape::FnLike,
+        reads: 4..5,
+    };
 
     // The body host: one finding, at the call, naming it.
     assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&sol), &reads), 1);
     let body_told = member.take();
-    let want: Told = ("/0/crates/m/src/lib.rs".to_string(), 116, "macros::sol".to_string(), CallShape::FnLike, "/0/crates/sibling/x.json".to_string());
+    let want: Told = (
+        "/0/crates/m/src/lib.rs".to_string(),
+        116,
+        "macros::sol".to_string(),
+        CallShape::FnLike,
+        "/0/crates/sibling/x.json".to_string(),
+    );
     assert_eq!(body_told, [want.clone()], "the body call's read outside the member is one finding");
 
     // Control 1: the same call at item level, through the item host's filing.
-    let item_call = CallAt { from: "/0/crates/m/src/lib.rs", at: 116, call: "macros::sol", shape: CallShape::FnLike };
+    let item_call = CallAt {
+        from: "/0/crates/m/src/lib.rs",
+        at: 116,
+        call: "macros::sol",
+        shape: CallShape::FnLike,
+    };
     assert_eq!(file_left_reads(member, 0, item_call, &reads, 0..4), 1);
-    assert_eq!(member.take(), body_told, "the item host gives the body host's finding, byte for byte");
+    assert_eq!(
+        member.take(),
+        body_told,
+        "the item host gives the body host's finding, byte for byte"
+    );
 
     // Control 2: a call that read only the member's own file gives none.
     assert_eq!(file_body_left_reads(sources, 0, body, core::slice::from_ref(&own), &reads), 0);
@@ -116,5 +157,10 @@ fn a_body_call_s_read_outside_the_member_is_one_finding_the_item_host_s() {
     twice.dedup();
     assert_eq!(twice, [want], "two passes over one body are one finding at the sink");
 
-    std::println!("body: 1 finding, `{}!` at {} reads {}; item: equal; no outside read: 0", body_told[0].2, body_told[0].1, body_told[0].4);
+    std::println!(
+        "body: 1 finding, `{}!` at {} reads {}; item: equal; no outside read: 0",
+        body_told[0].2,
+        body_told[0].1,
+        body_told[0].4
+    );
 }

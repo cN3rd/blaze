@@ -72,7 +72,6 @@ use core::sync::atomic::{AtomicPtr, AtomicU8, AtomicUsize, Ordering};
 use blaze_launch::{Frame, FrameKind};
 use std::string::String;
 
-
 /// The status a run that trapped ends with: the PROGRAM's own failure, never blaze's
 /// (decision D86: "the program's own status passes through unchanged (Rust's 101 stays the
 /// program's panic)"; blaze's own failure is blaze-cli program.rs `NOT_RUN`, 125). Two of the
@@ -213,7 +212,12 @@ impl Walk {
 /// checked to lie inside `stack`, aligned and above the record before it; every other frame
 /// pointer ends the walk with its [`WalkEnd`]. No allocation, no recursion, at most
 /// [`MOST_CALLERS`] + 1 records read: a signal handler's walk.
-pub(crate) fn walk(fp: usize, stack: Bounds, code: Bounds, read: &mut impl FnMut(usize) -> usize) -> Walk {
+pub(crate) fn walk(
+    fp: usize,
+    stack: Bounds,
+    code: Bounds,
+    read: &mut impl FnMut(usize) -> usize,
+) -> Walk {
     let mut out = Walk { returns: [0; MOST_CALLERS], count: 0, end: WalkEnd::Entered };
     let mut fp = fp;
     // The lowest address the next record may start at: the stack's bottom, then the end of the
@@ -259,9 +263,14 @@ pub(crate) fn walk(fp: usize, stack: Bounds, code: Bounds, read: &mut impl FnMut
 /// Where an address of the placed code is: a body's slot and the offset in it, or no body.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Located {
-    Body { slot: u32, offset: u64 },
+    Body {
+        slot: u32,
+        offset: u64,
+    },
     /// In the code area but in no placed body (padding, or a body freed): its area offset.
-    NoBody { area_offset: u64 },
+    NoBody {
+        area_offset: u64,
+    },
 }
 
 /// A trap's callers, innermost first, each at its CALL instruction (the return address
@@ -323,12 +332,27 @@ pub enum TrapError {
 impl core::fmt::Display for TrapError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            TrapError::Sigaction { errno } => write!(f, "`sigaction(SIGTRAP)` for the trap handler failed: errno {errno}"),
-            TrapError::HandlerBusy => write!(f, "another thread's install of the trap handler did not finish within {MOST_SPINS} spins"),
-            TrapError::TooManyRuns { most } => write!(f, "{most} runs are watched for traps at once in this process, the most there may be (trap.rs `MOST_RUNS`)"),
-            TrapError::StackBounds { call, code } => write!(f, "the run thread's stack bounds: `{call}` returned {code}"),
-            TrapError::NoBody { area_offset } => write!(f, "the program trapped at +{area_offset:#x} of the code area, where no placed body is"),
-            TrapError::NotThisSystem => write!(f, "a trap's context is read on AArch64 macOS and Linux only"),
+            TrapError::Sigaction { errno } => {
+                write!(f, "`sigaction(SIGTRAP)` for the trap handler failed: errno {errno}")
+            }
+            TrapError::HandlerBusy => write!(
+                f,
+                "another thread's install of the trap handler did not finish within {MOST_SPINS} spins"
+            ),
+            TrapError::TooManyRuns { most } => write!(
+                f,
+                "{most} runs are watched for traps at once in this process, the most there may be (trap.rs `MOST_RUNS`)"
+            ),
+            TrapError::StackBounds { call, code } => {
+                write!(f, "the run thread's stack bounds: `{call}` returned {code}")
+            }
+            TrapError::NoBody { area_offset } => write!(
+                f,
+                "the program trapped at +{area_offset:#x} of the code area, where no placed body is"
+            ),
+            TrapError::NotThisSystem => {
+                write!(f, "a trap's context is read on AArch64 macOS and Linux only")
+            }
         }
     }
 }
@@ -375,7 +399,10 @@ static WATCHES: [WatchSlot; MOST_RUNS] = [const {
 impl Watch {
     /// A watch for a run on THIS thread of the code at `code`, leaving through `jump` (stub.rs
     /// `Stops::jump`). Reads this thread's stack bounds now: never in the handler.
-    pub(crate) fn new(code: Range<usize>, jump: *mut crate::stub::Jump) -> Result<Watch, TrapError> {
+    pub(crate) fn new(
+        code: Range<usize>,
+        jump: *mut crate::stub::Jump,
+    ) -> Result<Watch, TrapError> {
         let stack = this_stack()?;
         #[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_os = "linux"))))]
         let _ = (stack, jump);
@@ -408,7 +435,11 @@ impl Watch {
         let me = thread_token();
         let mine = (self as *const Watch).cast_mut();
         for slot in &WATCHES {
-            if slot.watch.compare_exchange(core::ptr::null_mut(), mine, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+            if slot
+                .watch
+                .compare_exchange(core::ptr::null_mut(), mine, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
                 slot.lo.store(self.code.lo, Ordering::Release);
                 slot.hi.store(self.code.hi, Ordering::Release);
                 // Last: the handler finds the watch by its thread.
@@ -436,7 +467,9 @@ impl Watch {
         let stack = Bounds { lo: self.stack.lo.max(regs.sp), hi: self.stack.hi };
         // SAFETY: `walk` asks only for words of a record inside `stack`, which is this thread's
         // own stack between its live `sp` and its top: mapped and readable.
-        let walk = walk(regs.fp, stack, self.code, &mut |at| unsafe { (at as *const usize).read_volatile() });
+        let walk = walk(regs.fp, stack, self.code, &mut |at| unsafe {
+            (at as *const usize).read_volatile()
+        });
         Some(Caught { pc: regs.pc, brk, walk })
     }
 }
@@ -463,10 +496,15 @@ impl Drop for Armed<'_> {
 
 /// `caught` placed: the trap's code, its body's slot and offset, and its callers, each mapped
 /// by the launcher's own map of the code area (`Driver::placed`). Outside the handler.
-pub(crate) fn locate(driver: &blaze_launch_rt::Driver, caught: &Caught) -> Result<(TrapCode, u32, u64, Callers), TrapError> {
+pub(crate) fn locate(
+    driver: &blaze_launch_rt::Driver,
+    caught: &Caught,
+) -> Result<(TrapCode, u32, u64, Callers), TrapError> {
     let base = driver.base();
     let at = |address: usize, kind: FrameKind| -> Located {
-        let Some(offset) = address.checked_sub(base) else { return Located::NoBody { area_offset: 0 } };
+        let Some(offset) = address.checked_sub(base) else {
+            return Located::NoBody { area_offset: 0 };
+        };
         let offset = (offset) as u64;
         match driver.placed(Frame { at: offset, kind }) {
             Some(body) => Located::Body { slot: body.slot.0, offset: offset - body.range.at },
@@ -482,7 +520,9 @@ pub(crate) fn locate(driver: &blaze_launch_rt::Driver, caught: &Caught) -> Resul
     for (frame, &back) in frames.iter_mut().zip(returns) {
         *frame = match at(back, FrameKind::Return) {
             // The call is the instruction before the return address.
-            Located::Body { slot, offset } => Located::Body { slot, offset: offset.saturating_sub(4) },
+            Located::Body { slot, offset } => {
+                Located::Body { slot, offset: offset.saturating_sub(4) }
+            }
             no @ Located::NoBody { .. } => no,
         };
     }
@@ -505,27 +545,39 @@ type TrapText = (String, std::alloc::Global);
 fn trap_text() -> TrapText {
     let alloc = std::alloc::Global;
 
-
     (String::new(), alloc)
 }
 
 impl Trap {
     /// The trap `code` at `offset` in the body of `slot`, called from `callers`; `paths` is each
     /// slot's function path, by slot (run.rs `Built::paths`).
-    pub(crate) fn new(code: TrapCode, slot: u32, offset: u64, callers: &Callers, paths: &[Box<str>]) -> Trap {
-
+    pub(crate) fn new(
+        code: TrapCode,
+        slot: u32,
+        offset: u64,
+        callers: &Callers,
+        paths: &[Box<str>],
+    ) -> Trap {
         let mut function = trap_text();
         let mut line = trap_text();
         {
             name_slot(&mut function.0, paths, slot);
-            std::fmt::write(&mut line.0, format_args!("the program trapped ({code}) in `{}` +{offset:#x}", function.0.as_str())).expect("formatting into a String");
+            std::fmt::write(
+                &mut line.0,
+                format_args!(
+                    "the program trapped ({code}) in `{}` +{offset:#x}",
+                    function.0.as_str()
+                ),
+            )
+            .expect("formatting into a String");
             for (n, frame) in callers.frames().iter().enumerate() {
                 line.0.push_str(if n == 0 { ", called from " } else { ", " });
                 match *frame {
                     Located::Body { slot, offset } => {
                         line.0.push('`');
                         name_slot(&mut line.0, paths, slot);
-                        std::fmt::write(&mut line.0, format_args!("` +{offset:#x}")).expect("formatting into a String");
+                        std::fmt::write(&mut line.0, format_args!("` +{offset:#x}"))
+                            .expect("formatting into a String");
                     }
                     Located::NoBody { area_offset } => {
                         std::fmt::write(&mut line.0, format_args!("an address of the code area with no placed body (+{area_offset:#x})")).expect("formatting into a String");
@@ -534,7 +586,9 @@ impl Trap {
             }
             match callers.end() {
                 WalkEnd::Entered => {}
-                WalkEnd::Null => line.0.push_str("; the frame chain ended at a null frame pointer inside the placed code"),
+                WalkEnd::Null => line.0.push_str(
+                    "; the frame chain ended at a null frame pointer inside the placed code",
+                ),
                 WalkEnd::Outside { fp } => {
                     std::fmt::write(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is outside the thread's stack and was not read")).expect("formatting into a String");
                 }
@@ -545,7 +599,11 @@ impl Trap {
                     std::fmt::write(&mut line.0, format_args!("; the next frame pointer, {fp:#x}, is not above the frame before it and was not read")).expect("formatting into a String");
                 }
                 WalkEnd::Cap => {
-                    std::fmt::write(&mut line.0, format_args!("; callers past the {MOST_CALLERS}th were not read")).expect("formatting into a String");
+                    std::fmt::write(
+                        &mut line.0,
+                        format_args!("; callers past the {MOST_CALLERS}th were not read"),
+                    )
+                    .expect("formatting into a String");
                 }
             }
         }
@@ -575,7 +633,11 @@ impl core::fmt::Display for Trap {
 
 impl core::fmt::Debug for Trap {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("Trap").field("code", &self.code).field("function", &self.function()).field("line", &self.line()).finish()
+        f.debug_struct("Trap")
+            .field("code", &self.code)
+            .field("function", &self.function())
+            .field("line", &self.line())
+            .finish()
     }
 }
 
@@ -585,7 +647,8 @@ fn name_slot(out: &mut String, paths: &[Box<str>], slot: u32) {
     match paths.get(slot as usize) {
         Some(path) => out.push_str(path),
         None => {
-            std::fmt::write(out, format_args!("slot {slot}, which the build gave no path")).expect("formatting into a String");
+            std::fmt::write(out, format_args!("slot {slot}, which the build gave no path"))
+                .expect("formatting into a String");
         }
     }
 }
@@ -598,13 +661,15 @@ fn this_stack() -> Result<Bounds, TrapError> {
         use std::io::Read as _;
         let local = 0u8;
         let sp = core::ptr::addr_of!(local).addr();
-        let file = std::fs::File::open("/proc/self/maps")
-            .map_err(|error| TrapError::StackBounds { call: CALL, code: error.raw_os_error().unwrap_or(libc::EIO) })?;
+        let file = std::fs::File::open("/proc/self/maps").map_err(|error| {
+            TrapError::StackBounds { call: CALL, code: error.raw_os_error().unwrap_or(libc::EIO) }
+        })?;
         // A bounded scan of process maps; do not mistake a truncated VMA list
         // for authoritative stack bounds.
         let mut maps = Vec::new();
-        file.take(16 * 1024 * 1024 + 1).read_to_end(&mut maps)
-            .map_err(|error| TrapError::StackBounds { call: CALL, code: error.raw_os_error().unwrap_or(libc::EIO) })?;
+        file.take(16 * 1024 * 1024 + 1).read_to_end(&mut maps).map_err(|error| {
+            TrapError::StackBounds { call: CALL, code: error.raw_os_error().unwrap_or(libc::EIO) }
+        })?;
         if maps.len() > 16 * 1024 * 1024 {
             return Err(TrapError::StackBounds { call: CALL, code: libc::EOVERFLOW });
         }
@@ -612,8 +677,17 @@ fn this_stack() -> Result<Bounds, TrapError> {
             let Some(dash) = line.iter().position(|byte| *byte == b'-') else { continue };
             let Some(space) = line.iter().position(|byte| *byte == b' ') else { continue };
             let Some(high) = line.get(dash + 1..space) else { continue };
-            let Some(lo) = core::str::from_utf8(&line[..dash]).ok().and_then(|hex| usize::from_str_radix(hex, 16).ok()) else { continue };
-            let Some(hi) = core::str::from_utf8(high).ok().and_then(|hex| usize::from_str_radix(hex, 16).ok()) else { continue };
+            let Some(lo) = core::str::from_utf8(&line[..dash])
+                .ok()
+                .and_then(|hex| usize::from_str_radix(hex, 16).ok())
+            else {
+                continue;
+            };
+            let Some(hi) =
+                core::str::from_utf8(high).ok().and_then(|hex| usize::from_str_radix(hex, 16).ok())
+            else {
+                continue;
+            };
             if lo <= sp && sp < hi && line.get(space + 1..space + 3) == Some(b"rw".as_slice()) {
                 return Ok(Bounds { lo, hi });
             }
@@ -627,7 +701,9 @@ fn this_stack() -> Result<Bounds, TrapError> {
         let me = unsafe { libc::pthread_self() };
         let top = unsafe { libc::pthread_get_stackaddr_np(me) }.addr();
         let size = unsafe { libc::pthread_get_stacksize_np(me) };
-        let lo = top.checked_sub(size).filter(|lo| *lo < top)
+        let lo = top
+            .checked_sub(size)
+            .filter(|lo| *lo < top)
             .ok_or(TrapError::StackBounds { call: CALL, code: libc::ERANGE })?;
         Ok(Bounds { lo, hi: top })
     }
@@ -692,14 +768,18 @@ fn install_now() -> Result<(), TrapError> {
         // SAFETY: libc writes the previous action into this live local.
         let mut previous: libc::sigaction = core::mem::zeroed();
         if libc::sigaction(libc::SIGTRAP, core::ptr::null(), &raw mut previous) != 0 {
-            return Err(TrapError::Sigaction { errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO) });
+            return Err(TrapError::Sigaction {
+                errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+            });
         }
         (*PREVIOUS.0.get()).write(previous);
         let mut action: libc::sigaction = core::mem::zeroed();
         action.sa_sigaction = (on_trap as *const ()).expose_provenance();
         action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
         if libc::sigaction(libc::SIGTRAP, &raw const action, core::ptr::null_mut()) != 0 {
-            return Err(TrapError::Sigaction { errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO) });
+            return Err(TrapError::Sigaction {
+                errno: std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+            });
         }
     }
     Ok(())
@@ -737,11 +817,7 @@ unsafe fn regs(context: *mut c_void) -> Regs {
     // SAFETY: the caller's contract; on macOS `uc_mcontext` points at the thread state the
     // kernel saved for this signal (`__darwin_mcontext64`), valid as long as the context.
     let ss = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
-    Regs {
-        pc: ((ss.__pc) as usize),
-        fp: ((ss.__fp) as usize),
-        sp: ((ss.__sp) as usize),
-    }
+    Regs { pc: ((ss.__pc) as usize), fp: ((ss.__fp) as usize), sp: ((ss.__sp) as usize) }
 }
 
 /// # Safety
@@ -751,11 +827,7 @@ unsafe fn regs(context: *mut c_void) -> Regs {
     // SAFETY: the caller's contract; Linux's `ucontext_t` holds the saved registers inline.
     let mc = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext };
     let [.., fp, _] = &mc.regs;
-    Regs {
-        pc: ((mc.pc) as usize),
-        fp: ((*fp) as usize),
-        sp: ((mc.sp) as usize),
-    }
+    Regs { pc: ((mc.pc) as usize), fp: ((*fp) as usize), sp: ((mc.sp) as usize) }
 }
 
 /// Makes the interrupted thread resume at `pc` with `x0` and `x1` set, when the handler returns.
@@ -813,7 +885,12 @@ extern "C" fn on_trap(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut
             unsafe {
                 watch.caught.get().write_volatile(Some(caught));
                 core::sync::atomic::compiler_fence(Ordering::SeqCst);
-                resume_at(context, (crate::stub::leave as *const ()).expose_provenance(), watch.jump, 0);
+                resume_at(
+                    context,
+                    (crate::stub::leave as *const ()).expose_provenance(),
+                    watch.jump,
+                    0,
+                );
             }
             return;
         }
@@ -838,7 +915,9 @@ extern "C" fn on_trap(_signal: c_int, _info: *mut libc::siginfo_t, context: *mut
     // Not the program's trap: SIGTRAP goes back to the action it had, and the instruction runs
     // again under it.
     // SAFETY: `PREVIOUS` was written before this handler was installed (`install_now`).
-    let _ = unsafe { libc::sigaction(libc::SIGTRAP, (*PREVIOUS.0.get()).as_ptr(), core::ptr::null_mut()) };
+    let _ = unsafe {
+        libc::sigaction(libc::SIGTRAP, (*PREVIOUS.0.get()).as_ptr(), core::ptr::null_mut())
+    };
 }
 
 /// The other-thread line, by `write` only.
@@ -941,7 +1020,10 @@ mod tests {
         let words = stack.0;
         let mut read = |at: usize| words[(at - lo) / 8];
         let walked = walk(lo, Bounds { lo, hi }, code, &mut read);
-        assert_eq!((walked.returns(), walked.end()), (&[0x1010, 0x1040][..], WalkEnd::NotRising { fp: lo }));
+        assert_eq!(
+            (walked.returns(), walked.end()),
+            (&[0x1010, 0x1040][..], WalkEnd::NotRising { fp: lo })
+        );
         // And a return address outside the code is the walk's normal end (the entry's frame).
         stack.0[4] = lo + 64;
         stack.0[9] = 0x9000;
@@ -949,7 +1031,9 @@ mod tests {
         let mut read = |at: usize| words[(at - lo) / 8];
         let walked = walk(lo, Bounds { lo, hi }, code, &mut read);
         assert_eq!((walked.returns(), walked.end()), (&[0x1010, 0x1040][..], WalkEnd::Entered));
-        println!("WALK: 3 returns, then Outside at the stack's top + 4096, {outside} reads outside");
+        println!(
+            "WALK: 3 returns, then Outside at the stack's top + 4096, {outside} reads outside"
+        );
     }
 
     /// The `brk` decoding and the one line: `brk #0xff02` (0xd43fe040) is LIR's `unreachable`;
@@ -968,7 +1052,10 @@ mod tests {
         let paths: [Box<str>; 2] = [Box::from("main"), Box::from("boom")];
         let callers = Callers::new(&[Located::Body { slot: 0, offset: 0x24 }], WalkEnd::Entered);
         let trap = Trap::new(TrapCode::Unreachable, 1, 0x18, &callers, &paths);
-        assert_eq!(trap.line(), "the program trapped (`brk #0xff02`, unreachable) in `boom` +0x18, called from `main` +0x24");
+        assert_eq!(
+            trap.line(),
+            "the program trapped (`brk #0xff02`, unreachable) in `boom` +0x18, called from `main` +0x24"
+        );
         assert_eq!(trap.function(), "boom");
         println!("LINE: {trap}");
     }

@@ -23,10 +23,18 @@ const MAIN: &str = "fn main(cx: &Cx, io: Io) -> Result<(), Error> {
 fn his_main_names_bstds_and_cores_items() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -41,19 +49,31 @@ fn his_main_names_bstds_and_cores_items() {
         ("Ok", Namespace::Values, "core", None, None),
     ];
     for (path, ns, krate, name, kind) in expected {
-        let found = names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[path] })
-            .unwrap_or_else(|e| panic!("`{path}` from his crate root: {e}"));
-        let def = found.whole(1).unwrap_or_else(|| panic!("`{path}`: only {} of 1 segments named", found.consumed));
+        let found =
+            names::path(&names, root, ns, Written { kind: PathKind::Plain, segments: &[path] })
+                .unwrap_or_else(|e| panic!("`{path}` from his crate root: {e}"));
+        let def = found
+            .whole(1)
+            .unwrap_or_else(|| panic!("`{path}`: only {} of 1 segments named", found.consumed));
         let at = names.crate_of(def.key).map(|c| crates[c].name);
         assert_eq!(at, Some(krate), "`{path}` names an item of {at:?}, not of `{krate}`");
         if let Some(name) = name {
-            assert_eq!(names.item_text(def.key).and_then(|t| t.name), Some(name), "`{path}` names another item");
+            assert_eq!(
+                names.item_text(def.key).and_then(|t| t.name),
+                Some(name),
+                "`{path}` names another item"
+            );
         }
         if let Some(kind) = kind {
             assert_eq!(def.kind, kind, "`{path}`'s kind");
         }
     }
     // One name only: bstd is `std` under the blaze edition, and `bstd` is not bound.
-    let bstd = names::path(&names, root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["bstd", "cx", "Cx"] });
+    let bstd = names::path(
+        &names,
+        root,
+        Namespace::Types,
+        Written { kind: PathKind::Plain, segments: &["bstd", "cx", "Cx"] },
+    );
     assert!(bstd.is_err(), "`bstd::cx::Cx` resolved, yet only `std` names bstd: {bstd:?}");
 }

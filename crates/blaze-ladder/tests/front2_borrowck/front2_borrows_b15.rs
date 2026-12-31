@@ -40,7 +40,6 @@
 //! the test's own, kept for the process because the world takes `Alloc<'static>` (as
 //! front2_borrows_b14.rs does).
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::{BorrowVerdict, FactsPlant};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -92,26 +91,48 @@ fn get_static<'a>(f: fn() -> &'a u8) -> &'static u8 {
 ";
 
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"))).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} at {:?}",
+                d.code,
+                item.get(
+                    crate::must_ok(usize::try_from(d.start), "source offset")
+                        ..crate::must_ok(usize::try_from(d.end), "source offset")
+                )
+                .unwrap_or("<out of range>")
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?}", v.refused)
 }
-
 
 #[test]
 fn b15_fn_pointer_binders() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/b15/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "b15", dir: "/b15/", root: "/b15/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "b15",
+        dir: "/b15/",
+        root: "/b15/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -119,7 +140,13 @@ fn b15_fn_pointer_binders() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -134,7 +161,12 @@ fn b15_fn_pointer_binders() {
         let line = shown(text_of(b), &v);
         println!("borrows {n} [{plant:?}]: {line}");
         assert!(types.is_clean(), "{n}'s types: {types:?}");
-        (v.findings.is_empty() && v.refused.is_none(), !v.findings.is_empty(), v.refused.is_some(), line)
+        (
+            v.findings.is_empty() && v.refused.is_none(),
+            !v.findings.is_empty(),
+            v.refused.is_some(),
+            line,
+        )
     };
 
     // (a), (b)'s clean halves, (c)'s clean half.

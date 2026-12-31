@@ -16,8 +16,7 @@
 use core::fmt;
 
 use blaze_cas::plain::{
-    ExclusiveLock, Liveness, MIN_MAX_STORE_BYTES, OsPidCheck, PidCheck,
-    Settings, Sliced,
+    ExclusiveLock, Liveness, MIN_MAX_STORE_BYTES, OsPidCheck, PidCheck, Settings, Sliced,
 };
 use blaze_core::FileName;
 use blaze_keyed::store::StoreError;

@@ -12,8 +12,8 @@
 use blaze_fetch::correct::Table;
 use blaze_manifest::lock::{Lock, LockRefused};
 
-use crate::TestValue;
 use super::{ClosureError, LockedPackages, sha256_hex};
+use crate::TestValue;
 
 /// An excerpt of tempo's `Cargo.lock` (port27/tempo-deps/copy/tempo, 2026-11-21), its lines as
 /// written: two macro crates over synstructure (0.13.2 is the D58 row's), the three syns, a git
@@ -186,12 +186,19 @@ struct OldLocked<'l> {
 fn old_read(lock: &str) -> Vec<OldLocked<'_>> {
     let mut packages = Vec::new();
     for entry in lock.split("[[package]]").skip(1) {
-        let field = |key: &str| entry.lines().find_map(|line| line.trim().strip_prefix(key)).map(|it| it.trim().trim_matches('"'));
+        let field = |key: &str| {
+            entry
+                .lines()
+                .find_map(|line| line.trim().strip_prefix(key))
+                .map(|it| it.trim().trim_matches('"'))
+        };
         let mut deps = Vec::new();
         if let Some(at) = entry.find("dependencies = [") {
             let list = &entry[at + "dependencies = [".len()..];
             let list = &list[..list.find(']').unwrap_or(list.len())];
-            deps.extend(list.split(',').map(|it| it.trim().trim_matches('"')).filter(|it| !it.is_empty()));
+            deps.extend(
+                list.split(',').map(|it| it.trim().trim_matches('"')).filter(|it| !it.is_empty()),
+            );
         }
         packages.push(OldLocked {
             name: field("name = ").unwrap_or(""),
@@ -206,21 +213,31 @@ fn old_read(lock: &str) -> Vec<OldLocked<'_>> {
 
 /// The old closure, verbatim but for its error (a [`ClosureError`] where it had one, the
 /// dependency text where it named an unresolved one).
-fn old_closure(lock: &str, name: &str, version: &str, corrections: &Table) -> Result<String, Result<ClosureError, String>> {
+fn old_closure(
+    lock: &str,
+    name: &str,
+    version: &str,
+    corrections: &Table,
+) -> Result<String, Result<ClosureError, String>> {
     let packages = old_read(lock);
-    let root = packages
-        .iter()
-        .position(|it| it.name == name && it.version == version)
-        .ok_or_else(|| Ok(ClosureError::NotLocked { name: name.to_owned(), version: version.to_owned() }))?;
+    let root = packages.iter().position(|it| it.name == name && it.version == version).ok_or_else(
+        || Ok(ClosureError::NotLocked { name: name.to_owned(), version: version.to_owned() }),
+    )?;
     let mut seen = vec![false; packages.len()];
     seen[root] = true;
     let mut stack = vec![root];
     while let Some(at) = stack.pop() {
         for dep in &packages[at].deps {
             let mut parts = dep.splitn(3, ' ');
-            let (dep_name, dep_version, dep_source) = (parts.next().unwrap_or(""), parts.next(), parts.next().map(|it| it.trim_matches(|c| c == '(' || c == ')')));
+            let (dep_name, dep_version, dep_source) = (
+                parts.next().unwrap_or(""),
+                parts.next(),
+                parts.next().map(|it| it.trim_matches(|c| c == '(' || c == ')')),
+            );
             let mut found = packages.iter().enumerate().filter(|(_, it)| {
-                it.name == dep_name && dep_version.map_or(true, |v| it.version == v) && dep_source.map_or(true, |s| it.source == Some(s))
+                it.name == dep_name
+                    && dep_version.map_or(true, |v| it.version == v)
+                    && dep_source.map_or(true, |s| it.source == Some(s))
             });
             let (Some((index, _)), None) = (found.next(), found.next()) else {
                 return Err(Err((*dep).to_owned()));
@@ -236,10 +253,12 @@ fn old_closure(lock: &str, name: &str, version: &str, corrections: &Table) -> Re
         if !seen[at] || at == root {
             continue;
         }
-        let pin = package
-            .checksum
-            .or(package.source)
-            .ok_or_else(|| Ok(ClosureError::Unpinned { name: package.name.to_owned(), version: package.version.to_owned() }))?;
+        let pin = package.checksum.or(package.source).ok_or_else(|| {
+            Ok(ClosureError::Unpinned {
+                name: package.name.to_owned(),
+                version: package.version.to_owned(),
+            })
+        })?;
         let pin = corrections.pin(package.name, package.version, pin);
         lines.push(format!("{} {} {pin}", package.name, package.version));
     }
@@ -248,7 +267,8 @@ fn old_closure(lock: &str, name: &str, version: &str, corrections: &Table) -> Re
 }
 
 /// Every package of `text` with the closure both readers give it: `(name version, old, new)`.
-type Compared = Vec<(String, Result<String, Result<ClosureError, String>>, Result<String, ClosureError>)>;
+type Compared =
+    Vec<(String, Result<String, Result<ClosureError, String>>, Result<String, ClosureError>)>;
 
 fn compare(old_text: &str, new_text: &str) -> Compared {
     let table = Table::checked_in();
@@ -257,7 +277,11 @@ fn compare(old_text: &str, new_text: &str) -> Compared {
     let mut out = Vec::new();
     for package in lock.packages.iter() {
         let (name, version) = (package.name.as_str(), package.version.to_string());
-        out.push((format!("{name} {version}"), old_closure(old_text, name, &version, &table), locked.closure(name, &version)));
+        out.push((
+            format!("{name} {version}"),
+            old_closure(old_text, name, &version, &table),
+            locked.closure(name, &version),
+        ));
     }
     out
 }
@@ -294,12 +318,25 @@ fn the_closure_is_the_old_readers_byte_for_byte_on_tempos_lock() {
 #[test]
 fn control_a_changed_pin_is_seen_by_the_comparison() {
     let true_sum = "d245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954";
-    let planted = TEMPO.replace(true_sum, "e245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954");
+    let planted =
+        TEMPO.replace(true_sum, "e245f478577f809a851594d02313b640fb437e0bb33866753cff937863096954");
     assert_ne!(planted, TEMPO, "the plant changed the text");
     let compared = compare(&planted, TEMPO);
-    let moved: Vec<&str> = compared.iter().filter(|(_, old, new)| matches!((old, new), (Ok(a), Ok(b)) if a != b)).map(|(p, _, _)| p.as_str()).collect();
-    let kept: Vec<&str> = compared.iter().filter(|(_, old, new)| matches!((old, new), (Ok(a), Ok(b)) if a == b)).map(|(p, _, _)| p.as_str()).collect();
-    assert_eq!(kept, ["evm2-jit-build 0.1.0", "unicode-ident 1.0.26"], "only the closures without unicode-ident keep their digest");
+    let moved: Vec<&str> = compared
+        .iter()
+        .filter(|(_, old, new)| matches!((old, new), (Ok(a), Ok(b)) if a != b))
+        .map(|(p, _, _)| p.as_str())
+        .collect();
+    let kept: Vec<&str> = compared
+        .iter()
+        .filter(|(_, old, new)| matches!((old, new), (Ok(a), Ok(b)) if a == b))
+        .map(|(p, _, _)| p.as_str())
+        .collect();
+    assert_eq!(
+        kept,
+        ["evm2-jit-build 0.1.0", "unicode-ident 1.0.26"],
+        "only the closures without unicode-ident keep their digest"
+    );
     // 15 packages: two kept, `tempo-member` refused alike under both, the other twelve moved.
     assert_eq!(moved.len(), 12, "every closure holding unicode-ident moved: {moved:?}");
 }
@@ -310,13 +347,19 @@ fn control_a_changed_pin_is_seen_by_the_comparison() {
 fn a_malformed_entry_is_refused_with_its_line_not_a_package_named_empty() {
     let text = "version = 4\n\n[[package]]\nname = \"m\"\nversion = \"1.0.0\"\n\n[[package]]\nversion = \"2.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     match Lock::read(text.as_bytes()) {
-        Err(LockRefused::Bad { line, package, why, .. }) => assert_eq!((line, package.as_str(), why), (7, "", "has no `name`")),
+        Err(LockRefused::Bad { line, package, why, .. }) => {
+            assert_eq!((line, package.as_str(), why), (7, "", "has no `name`"))
+        }
         Err(other) => panic!("refused otherwise: {other}"),
         Ok(_) => panic!("a lock entry with no name read"),
     }
     let old = old_read(text);
     assert_eq!(old.len(), 2);
-    assert_eq!((old[1].name, old[1].version), ("", "2.0.0"), "the twin: the old reader's package named \"\"");
+    assert_eq!(
+        (old[1].name, old[1].version),
+        ("", "2.0.0"),
+        "the twin: the old reader's package named \"\""
+    );
 }
 
 /// A path proc-macro crate whose path dependency has a `dev-dependency` in `Cargo.lock`
@@ -353,32 +396,42 @@ version = "0.0.0"
 
     // Control: walking Cargo.lock directly hits `dev-only` and refuses it as unpinned.
     let via_lock = locked
-        .closure_with("pm", "0.0.0", |id| Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("aaa")))
+        .closure_with("pm", "0.0.0", |id| {
+            Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("aaa"))
+        })
         .required("pin lookup is infallible");
-    assert_eq!(via_lock, Err(ClosureError::Unpinned { name: "dev-only".into(), version: "0.0.0".into() }));
+    assert_eq!(
+        via_lock,
+        Err(ClosureError::Unpinned { name: "dev-only".into(), version: "0.0.0".into() })
+    );
 
     // UnitGraph closure contains only `shared`, not `dev-only`: pins cleanly and changes when
     // `shared`'s files digest changes.
     let d1 = locked
-        .closure_of_packages(
-            pm,
-            [shared],
-            |id| {
-                assert_ne!(id, dev_only, "uncompiled dev-dep must never be queried");
-                Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("aaa"))
-            },
-        )
+        .closure_of_packages(pm, [shared], |id| {
+            assert_ne!(id, dev_only, "uncompiled dev-dep must never be queried");
+            Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("aaa"))
+        })
         .required("pin lookup is infallible")
         .required("compiled path dep pinned");
     let d2 = locked
-        .closure_of_packages(pm, [shared], |id| Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("bbb")))
+        .closure_of_packages(pm, [shared], |id| {
+            Ok::<Option<&str>, core::convert::Infallible>((id == shared).then_some("bbb"))
+        })
         .required("pin lookup is infallible")
         .required("compiled path dep pinned");
-    assert_ne!(d1.as_str(), d2.as_str(), "changing a compiled path dep's digest must change the closure key");
+    assert_ne!(
+        d1.as_str(),
+        d2.as_str(),
+        "changing a compiled path dep's digest must change the closure key"
+    );
 
     // Negative: missing pin for an actual compiled path dep is still refused.
     let missing = locked
         .closure_of_packages(pm, [shared], |_| Ok::<Option<&str>, core::convert::Infallible>(None))
         .required("pin lookup is infallible");
-    assert_eq!(missing, Err(ClosureError::Unpinned { name: "shared".into(), version: "0.0.0".into() }));
+    assert_eq!(
+        missing,
+        Err(ClosureError::Unpinned { name: "shared".into(), version: "0.0.0".into() })
+    );
 }

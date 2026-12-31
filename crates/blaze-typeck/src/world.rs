@@ -7,17 +7,18 @@
 //! modules hold `&mut Reads` and neither the world nor a way to make a `Seal`. A read that is
 //! not in the read list cannot be written outside this file.
 
-
+use alloc::vec::Vec;
 use blaze_air::const_eval_seam::ConstUsingCaps;
 use hashbrown::HashMap;
-use alloc::vec::Vec;
 
 use crate::asks::{Ask, AskLog, Clock, Cursor, Tally, Tallying, question_kind};
 use crate::body::BodyView;
 use crate::checked_record::{closure_kind_tag, ctor_tag, float_tag, mutbl_tag};
 use crate::error::{CheckError, Malformed, Stop};
 use crate::hash::{ContentHash, StableHasher};
-use crate::ids::{FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PathIdx, ScopeId, UintTy};
+use crate::ids::{
+    FloatTy, FnPtrHeader, IntTy, ItemKey, LangItem, List, Mutbl, Name, PathIdx, ScopeId, UintTy,
+};
 use crate::portable::{PTy, PTys};
 use crate::regions::Region;
 
@@ -123,7 +124,9 @@ fn one_trait_read_still_checks_each_impl_arity() -> Result<(), CheckError> {
     for _ in 0..2 {
         assert_eq!(
             reads.impl_header(orphan).err(),
-            Some(Stop::Error(CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(absent))))),
+            Some(Stop::Error(CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(
+                absent
+            ))))),
         );
     }
     let Some(log) = reads.take_log() else { panic!("missing read log") };
@@ -541,8 +544,12 @@ impl FnSig<'_> {
     /// Inputs handled by ordinary argument lowering. The caller-location pointer is
     /// supplied by the call ABI.
     pub fn call_inputs(&self) -> impl Iterator<Item = PTy> + '_ {
-        let hidden = self.caller_location_param().map(|param| crate::u32_to_usize(param.param_index));
-        self.inputs.iter().copied().enumerate()
+        let hidden =
+            self.caller_location_param().map(|param| crate::u32_to_usize(param.param_index));
+        self.inputs
+            .iter()
+            .copied()
+            .enumerate()
             .filter_map(move |(index, ty)| (hidden != Some(index)).then_some(ty))
     }
 
@@ -556,12 +563,23 @@ impl FnSig<'_> {
 /// A where-clause, its types in the answer's table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PClause {
-    Trait { trait_: ItemKey, args: List },
-    Projection { trait_: ItemKey, args: List, name: Name, term: PTy },
+    Trait {
+        trait_: ItemKey,
+        args: List,
+    },
+    Projection {
+        trait_: ItemKey,
+        args: List,
+        name: Name,
+        term: PTy,
+    },
     /// `where const { COND }`: `cond` is the condition's anonymous constant, whose generics are
     /// its item's; `args` are those generics as this item's table writes them (the identity
     /// for the item's own clause), substituted as a trait clause's are.
-    Const { cond: ItemKey, args: List },
+    Const {
+        cond: ItemKey,
+        args: List,
+    },
     /// `ty: 'region` (`T: 'a`, `where &'b U: 'static`; D148). The type checker treats it as
     /// true: lifetimes are erased here, and the borrow check is what proves it (as rustc's
     /// typeck leaves region obligations to region resolution). Every place that turns a clause
@@ -570,16 +588,29 @@ pub enum PClause {
     /// specialize.rs, stalled.rs, instance.rs); the region is in the head's region numbering
     /// (`regions::Region`), the clause's place in its head's list keyed by `nth` in the head's
     /// `HeadRegions::outlives`.
-    TypeOutlives { ty: PTy, region: Region },
+    TypeOutlives {
+        ty: PTy,
+        region: Region,
+    },
     /// `'long: 'short` (`'a: 'b`, `where 'a: 'static`; D148): true for the type checker, as
     /// [`PClause::TypeOutlives`] is.
-    RegionOutlives { long: Region, short: Region },
+    RegionOutlives {
+        long: Region,
+        short: Region,
+    },
     /// `where for<F in fields(container)> F: trait_<args...>`: every field type `F` of
     /// `container` implements `trait_` with `args` (the trait's arguments after `Self`).
-    ForFields { container: PTy, trait_: ItemKey, args: List },
+    ForFields {
+        container: PTy,
+        trait_: ItemKey,
+        args: List,
+    },
     /// `where R: Lacks<"field">` / `where R: Lacks<field>`: row-polymorphic disjointness
     /// constraint proving that row variable `row` does not contain field `field`.
-    RowLacks { row: PTy, field: Name },
+    RowLacks {
+        row: PTy,
+        field: Name,
+    },
 }
 
 /// The value of a `where const` condition at ground arguments: blaze-solve's answer type,
@@ -730,7 +761,11 @@ impl ArgsAfterSelf {
 
     /// Takes `with_self` (`[Self, A, B]`, a trait reference's whole list) apart: its first
     /// argument must be `self_ty`; the rest is the list after `Self`, the same table's slice.
-    pub fn split(types: PTys<'_>, with_self: List, self_ty: PTy) -> Result<ArgsAfterSelf, SplitSelf> {
+    pub fn split(
+        types: PTys<'_>,
+        with_self: List,
+        self_ty: PTy,
+    ) -> Result<ArgsAfterSelf, SplitSelf> {
         let all = types.list_slice(with_self).ok_or(SplitSelf::OutsideTable)?;
         match all.first() {
             None => Err(SplitSelf::NoSelf),
@@ -778,7 +813,11 @@ pub enum Def {
     Const(ItemKey),
     Static(ItemKey, Mutbl),
     /// A struct's or variant's ctor or name; `variant` is its index in the ADT.
-    Ctor { adt: ItemKey, variant: u32, kind: CtorKind },
+    Ctor {
+        adt: ItemKey,
+        variant: u32,
+        kind: CtorKind,
+    },
     /// A type: an ADT's name (for a struct literal or a type-relative path).
     Adt(ItemKey),
     Trait(ItemKey),
@@ -1024,11 +1063,7 @@ impl TypeAttrs {
     /// Minimum alignment declared by `#[repr(align(N))]`, or `1` when absent.
     pub const fn repr_min_align(self) -> u32 {
         let code = (self.0 & Self::REPR_ALIGN_MASK) >> Self::REPR_ALIGN_SHIFT;
-        if code == 0 {
-            1
-        } else {
-            1u32 << (code - 1)
-        }
+        if code == 0 { 1 } else { 1u32 << (code - 1) }
     }
 
     /// Sets `#[repr(packed(1 << log2))]` maximum field alignment (and sets [`Self::PACKED`]).
@@ -1036,7 +1071,10 @@ impl TypeAttrs {
         match log2 {
             Some(k) => {
                 let code: u64 = if k < 30 { (k as u64) + 1 } else { 30 };
-                TypeAttrs(((self.0 & !Self::REPR_PACKED_MASK) | Self::PACKED) | (code << Self::REPR_PACKED_SHIFT))
+                TypeAttrs(
+                    ((self.0 & !Self::REPR_PACKED_MASK) | Self::PACKED)
+                        | (code << Self::REPR_PACKED_SHIFT),
+                )
             }
             None => TypeAttrs(self.0 & !Self::REPR_PACKED_MASK),
         }
@@ -1332,7 +1370,11 @@ pub trait World {
 
     /// Written callable contracts aligned to FnSig inputs, including self. Equal
     /// pointer types can have distinct environments and tails in different slots.
-    fn fn_param_callables(&self, _: Seal, _: ItemKey) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
+    fn fn_param_callables(
+        &self,
+        _: Seal,
+        _: ItemKey,
+    ) -> Fetch<&[Option<blaze_ty::CallableCapture>]> {
         Ok(&[])
     }
 
@@ -1376,7 +1418,12 @@ pub trait World {
     fn closure(&self, seal: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<ClosureFacts<'_>>>;
     /// The exact environment in the signature's type table. Signature-only
     /// providers can answer callable goals, but cannot establish a capture trait.
-    fn closure_with_captures(&self, seal: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<(ClosureFacts<'_>, Option<PTy>)>> {
+    fn closure_with_captures(
+        &self,
+        seal: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<(ClosureFacts<'_>, Option<PTy>)>> {
         self.closure(seal, owner, ordinal).map(|row| row.map(|call| (call, None)))
     }
     /// The facts of async block `ordinal` of `owner`'s body (`Question::Coroutine`): `Missing`
@@ -1385,7 +1432,12 @@ pub trait World {
     /// body records cannot answer it, and
     /// a `PNode::Coroutine` it meets stays unlowered (never guessed). DEFAULTED so no world
     /// breaks; a world that holds body records answers it (blaze-ladder front2, the fixture).
-    fn coroutine(&self, seal: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<CoroutineFacts<'_>>> {
+    fn coroutine(
+        &self,
+        seal: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<CoroutineFacts<'_>>> {
         let (_, _, _) = (seal, owner, ordinal);
         Err(Missing)
     }
@@ -1425,7 +1477,13 @@ pub trait World {
     /// `types` (no parameter, no inference variable): `True` or `False` from its value, `Error`
     /// when evaluating it failed (a panic included: never taken as false). `Missing` is the
     /// evaluator's own need.
-    fn const_holds(&self, seal: Seal, cond: ItemKey, args: &[PTy], types: PTys<'_>) -> Fetch<ConstHolds>;
+    fn const_holds(
+        &self,
+        seal: Seal,
+        cond: ItemKey,
+        args: &[PTy],
+        types: PTys<'_>,
+    ) -> Fetch<ConstHolds>;
     /// The const generic parameters of `item`'s generics, the parent's first ([`ConstParams`]).
     fn const_params(&self, seal: Seal, item: ItemKey) -> Fetch<ConstParams<'_>>;
     /// The generics of the associated type `name` of trait `trait_`: the trait's count and
@@ -1435,7 +1493,12 @@ pub trait World {
     /// count, as it did before this question). A world that reads real traits answers it
     /// (blaze-ladder front2 does); the method becomes required with the next batch over
     /// the worlds.
-    fn assoc_generics(&self, seal: Seal, trait_: ItemKey, name: Name) -> Fetch<Option<AssocGenerics>> {
+    fn assoc_generics(
+        &self,
+        seal: Seal,
+        trait_: ItemKey,
+        name: Name,
+    ) -> Fetch<Option<AssocGenerics>> {
         let (_, _, _) = (seal, trait_, name);
         Ok(None)
     }
@@ -1681,7 +1744,10 @@ pub fn extract_param_positional_opt_out_from_zir(
 /// Keep anonymous slots, capability inputs and the variadic marker aligned across columns.
 fn param_column<T: Copy>(
     view: &blaze_zir::ZirBodyView<'_>,
-    project: impl Fn(Option<blaze_zir::body::NameIdx>, Option<crate::PatId>) -> Result<T, crate::zir::Refused>,
+    project: impl Fn(
+        Option<blaze_zir::body::NameIdx>,
+        Option<crate::PatId>,
+    ) -> Result<T, crate::zir::Refused>,
 ) -> Result<alloc::vec::Vec<T>, crate::zir::Refused> {
     use blaze_zir::body::form::{NONE, Param, PatId};
     use blaze_zir::body::view::head;
@@ -1711,7 +1777,8 @@ fn param_column<T: Copy>(
 
 #[cfg(test)]
 #[test]
-fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need> {
+fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), blaze_zir::body::Need>
+{
     use blaze_zir::body::{Cfg, CfgAnswer, NoModule, lower_body, lower_signature};
 
     struct NoCfg;
@@ -1739,7 +1806,10 @@ fn zir_names_preserve_unnamed_slots_in_signatures_and_bodies() -> Result<(), bla
             drop(names);
         }
         let flags = { extract_param_positional_opt_out_from_zir(&view) };
-        assert_eq!(flags.as_ref().map(|v| v.as_slice()), Ok([false, true, false, true, true].as_slice()));
+        assert_eq!(
+            flags.as_ref().map(|v| v.as_slice()),
+            Ok([false, true, false, true, true].as_slice())
+        );
         if let Ok(flags) = flags {
             drop(flags);
         }
@@ -1879,18 +1949,22 @@ impl Hashes {
             }
             let node = t.node(PTy(n))?;
             kids.clear();
-            ({  crate::portable::node_children(t, node, kids) })?;
+            ({ crate::portable::node_children(t, node, kids) })?;
             // A future's output and interior are terms too, though conversion does not walk
             // them (a head never holds a future: infer/facts.rs refuses one): its digest covers
             // them, by content like every other child.
             if let crate::portable::PNode::Future(_, o, i) = node {
-                ({  crate::error::extend(&mut *kids, &[o.0, i.0]) }).map_err(crate::error::table_alloc)?;
+                ({ crate::error::extend(&mut *kids, &[o.0, i.0]) })
+                    .map_err(crate::error::table_alloc)?;
             }
             if !expanded {
                 work.push((n, true));
                 for &c in kids.iter() {
                     if c >= n {
-                        return Err(CheckError::Malformed(Malformed::TypeOrder { node: n, child: c }));
+                        return Err(CheckError::Malformed(Malformed::TypeOrder {
+                            node: n,
+                            child: c,
+                        }));
                     }
                     work.push((c, false));
                 }
@@ -1902,12 +1976,18 @@ impl Hashes {
                 h.u64(t.record_defaults_tag(PTy(n)));
             }
             for c in kids.iter() {
-                let d = self.memo.get(&(tab, *c)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: n, child: *c }))?;
+                let d =
+                    self.memo.get(&(tab, *c)).copied().ok_or(CheckError::Malformed(
+                        Malformed::TypeOrder { node: n, child: *c },
+                    ))?;
                 h.u64(d);
             }
             self.memo.insert((tab, n), h.finish());
         }
-        self.memo.get(&(tab, root)).copied().ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root, child: root }))
+        self.memo
+            .get(&(tab, root))
+            .copied()
+            .ok_or(CheckError::Malformed(Malformed::TypeOrder { node: root, child: root }))
     }
 
     /// The read-list digest of a record with a table: the record without its table and without
@@ -2055,7 +2135,9 @@ fn clauses_shape(cs: &[PClause], h: &mut StableHasher) {
 fn clause_roots(cs: &[PClause], roots: &mut Vec<Root>) {
     for c in cs {
         match *c {
-            PClause::Trait { args, .. } | PClause::Const { args, .. } => roots.push(Root::List(args)),
+            PClause::Trait { args, .. } | PClause::Const { args, .. } => {
+                roots.push(Root::List(args))
+            }
             PClause::Projection { args, term, .. } => {
                 roots.push(Root::List(args));
                 roots.push(Root::Ty(term));
@@ -2216,7 +2298,10 @@ fn hash_region_slots(slots: &[Region], h: &mut StableHasher) {
     }
 }
 
-fn hash_pred_regions(regions: Option<&dyn crate::region_facts::HeadRegionRead>, h: &mut StableHasher) {
+fn hash_pred_regions(
+    regions: Option<&dyn crate::region_facts::HeadRegionRead>,
+    h: &mut StableHasher,
+) {
     let Some(hr) = regions else { return };
     let n = hr.clause_count();
     if n == 0 {
@@ -2237,7 +2322,10 @@ fn hash_pred_regions(regions: Option<&dyn crate::region_facts::HeadRegionRead>, 
     }
 }
 
-fn hash_impl_regions(regions: Option<&dyn crate::region_facts::HeadRegionRead>, h: &mut StableHasher) {
+fn hash_impl_regions(
+    regions: Option<&dyn crate::region_facts::HeadRegionRead>,
+    h: &mut StableHasher,
+) {
     let Some((self_col, trait_col)) = regions.and_then(|hr| hr.impl_header()) else { return };
     h.tag(1);
     hash_region_slots(self_col.as_slice(), h);
@@ -2495,7 +2583,11 @@ impl<'w, W: World> Reads<'w, W> {
     /// scratch here rather than fetching an allocator of its own.
 
     /// The recorder with its log and tally, each optional: the one place a `Reads` is built.
-    fn made(world: &'w W, log: Option<AskRecorder<'w>>, tally: Option<Tallying<'w>>) -> Reads<'w, W> {
+    fn made(
+        world: &'w W,
+        log: Option<AskRecorder<'w>>,
+        tally: Option<Tallying<'w>>,
+    ) -> Reads<'w, W> {
         Reads {
             world,
             structural_reads: None,
@@ -2520,7 +2612,10 @@ impl<'w, W: World> Reads<'w, W> {
     /// answered it already ([`World::asking`]); the stamp the tally times the answer from.
     /// [`Reads::record_with`] tells the world the answer is in.
     fn ask(&self, q: Question) -> u64 {
-        self.world.asking(Self::seal(), Some(Asking { kind: question_kind(q), repeat: self.heard.contains(&q) }));
+        self.world.asking(
+            Self::seal(),
+            Some(Asking { kind: question_kind(q), repeat: self.heard.contains(&q) }),
+        );
         self.stamp()
     }
 
@@ -2528,7 +2623,10 @@ impl<'w, W: World> Reads<'w, W> {
     /// framed as [`Reads::ask`] frames a read, so the world counts and mutes it alike; an `Ok`
     /// answer enters [`Reads::heard`] (the world recorded its reads).
     fn ask_ahead<T>(&mut self, q: Question, answer: impl FnOnce(&'w W) -> Fetch<T>) -> Fetch<T> {
-        self.world.asking(Self::seal(), Some(Asking { kind: question_kind(q), repeat: self.heard.contains(&q) }));
+        self.world.asking(
+            Self::seal(),
+            Some(Asking { kind: question_kind(q), repeat: self.heard.contains(&q) }),
+        );
         let got = answer(self.world);
         self.world.asking(Self::seal(), None);
         if got.is_ok() {
@@ -2538,7 +2636,11 @@ impl<'w, W: World> Reads<'w, W> {
     }
 
     /// The recorder for one run that also keeps `tally`, reading `clock`.
-    pub(crate) fn counted_in(world: &'w W, tally: &'w mut Tally, clock: &'w dyn Clock) -> Reads<'w, W> {
+    pub(crate) fn counted_in(
+        world: &'w W,
+        tally: &'w mut Tally,
+        clock: &'w dyn Clock,
+    ) -> Reads<'w, W> {
         Self::made(world, None, Some(Tallying { tally, clock }))
     }
 
@@ -2592,10 +2694,10 @@ impl<'w, W: World> Reads<'w, W> {
     pub(crate) fn logged_in(world: &'w W, clock: &'w dyn Clock) -> Reads<'w, W> {
         let start_ns = clock.now_ns();
         let log = AskRecorder {
-            log: AskLog {
-                asks: alloc::vec::Vec::new(), end_step: 0, end_ns: 0,
-            },
-            clock, start_ns, cursor: Cursor::default(),
+            log: AskLog { asks: alloc::vec::Vec::new(), end_step: 0, end_ns: 0 },
+            clock,
+            start_ns,
+            cursor: Cursor::default(),
         };
         Self::made(world, Some(log), None)
     }
@@ -2628,7 +2730,12 @@ impl<'w, W: World> Reads<'w, W> {
 
     /// The one seam every read of another item's record goes through: asks the world, logs
     /// the ask when measuring, and enters the answer's hash into the read list.
-    fn record<T: ContentHash + Holed>(&mut self, q: Question, got: Fetch<T>, asked_at: u64) -> Result<T, Stop> {
+    fn record<T: ContentHash + Holed>(
+        &mut self,
+        q: Question,
+        got: Fetch<T>,
+        asked_at: u64,
+    ) -> Result<T, Stop> {
         self.record_with(q, got, asked_at, |_, v| Ok(Some(hash_of("answer", v))))
     }
 
@@ -2651,7 +2758,12 @@ impl<'w, W: World> Reads<'w, W> {
     }
 
     /// `record` for an answer with a table: its digest covers only the terms it reaches.
-    fn record_tabled<T: Tabled + Holed>(&mut self, q: Question, got: Fetch<T>, asked_at: u64) -> Result<T, Stop> {
+    fn record_tabled<T: Tabled + Holed>(
+        &mut self,
+        q: Question,
+        got: Fetch<T>,
+        asked_at: u64,
+    ) -> Result<T, Stop> {
         self.record_with(q, got, asked_at, |h, v| h.rooted(v).map(Some))
     }
 
@@ -2689,7 +2801,7 @@ impl<'w, W: World> Reads<'w, W> {
                 missing: got.is_err(),
                 ground_goal: l.cursor.ground_goal,
             };
-            { 
+            {
                 l.log.asks.push(ask);
             }
         }
@@ -2698,7 +2810,10 @@ impl<'w, W: World> Reads<'w, W> {
                 if !self.digests.contains_key(&q) {
                     let d = digest(&mut self.hashes, &v)?;
                     if d.is_some() {
-                        self.entries.try_reserve(1).map_err(crate::AllocationCause::from).map_err(crate::error::table_alloc)?;
+                        self.entries
+                            .try_reserve(1)
+                            .map_err(crate::AllocationCause::from)
+                            .map_err(crate::error::table_alloc)?;
                     }
                     if !self.digests.contains_key(&q) {
                         self.digests.try_reserve(1).map_err(crate::error::table_alloc)?;
@@ -2733,7 +2848,8 @@ impl<'w, W: World> Reads<'w, W> {
                 *count = count.saturating_add(1);
             }
             t.tally.missing = t.tally.missing.saturating_add(u64::from(missing));
-            t.tally.world_ns = t.tally.world_ns.saturating_add(answered_at.saturating_sub(asked_at));
+            t.tally.world_ns =
+                t.tally.world_ns.saturating_add(answered_at.saturating_sub(asked_at));
             t.tally.hash_ns = t.tally.hash_ns.saturating_add(hashed_at.saturating_sub(answered_at));
         }
     }
@@ -2777,7 +2893,10 @@ impl<'w, W: World> Reads<'w, W> {
                     let Ok(segs) = body.segment_list(bp.segments) else { continue };
                     names.extend(segs.iter().map(|s| s.name));
                     let path = PathIdx(i);
-                    self.ask_ahead(Question::Path(bp.scope, path), |w| w.resolve_path(Self::seal(), bp.scope, path, &names)).map(|r| r.ok().map(|r| r.def))
+                    self.ask_ahead(Question::Path(bp.scope, path), |w| {
+                        w.resolve_path(Self::seal(), bp.scope, path, &names)
+                    })
+                    .map(|r| r.ok().map(|r| r.def))
                 }
             };
             let Ok(Some(def)) = def else { continue };
@@ -2801,7 +2920,11 @@ impl<'w, W: World> Reads<'w, W> {
         }
         for e in body.exprs {
             let crate::body::Expr::MethodCall { scope, name, .. } = *e else { continue };
-            let Ok(traits) = self.ask_ahead(Question::TraitsInScope(scope), |w| w.traits_in_scope(Self::seal(), scope)) else { continue };
+            let Ok(traits) = self.ask_ahead(Question::TraitsInScope(scope), |w| {
+                w.traits_in_scope(Self::seal(), scope)
+            }) else {
+                continue;
+            };
             for &t in traits {
                 questions.push(Question::AssocItem(t, name));
                 questions.push(Question::TraitDef(t));
@@ -2900,11 +3023,17 @@ impl<'w, W: World> Reads<'w, W> {
         Ok(self.fn_facts(item)?.sig)
     }
 
-    pub fn fn_unsafe_hazards(&mut self, item: ItemKey) -> Result<Option<blaze_zir::UnsafeHazards>, Stop> {
+    pub fn fn_unsafe_hazards(
+        &mut self,
+        item: ItemKey,
+    ) -> Result<Option<blaze_zir::UnsafeHazards>, Stop> {
         Ok(self.fn_facts(item)?.unsafe_hazards)
     }
 
-    pub(crate) fn fn_sig_and_intrinsic(&mut self, item: ItemKey) -> Result<(Option<FnSig<'w>>, Option<Name>), Stop> {
+    pub(crate) fn fn_sig_and_intrinsic(
+        &mut self,
+        item: ItemKey,
+    ) -> Result<(Option<FnSig<'w>>, Option<Name>), Stop> {
         let facts = self.fn_facts(item)?;
         Ok((facts.sig, facts.intrinsic_name))
     }
@@ -2913,8 +3042,10 @@ impl<'w, W: World> Reads<'w, W> {
         Ok(self.fn_facts(item)?.names)
     }
 
-
-    pub fn fn_param_positional_opt_out(&mut self, item: ItemKey) -> Result<Option<&'w [bool]>, Stop> {
+    pub fn fn_param_positional_opt_out(
+        &mut self,
+        item: ItemKey,
+    ) -> Result<Option<&'w [bool]>, Stop> {
         Ok(self.fn_facts(item)?.positional_opt_out)
     }
 
@@ -2922,14 +3053,13 @@ impl<'w, W: World> Reads<'w, W> {
         self.world.tracks_using_caps(Self::seal())
     }
 
-
     pub fn fn_using_caps(&mut self, item: ItemKey) -> Result<Option<ConstUsingCaps>, Stop> {
         Ok(self.fn_facts(item)?.using_caps)
     }
 
     pub fn predicates(&mut self, item: ItemKey) -> Result<Predicates<'w>, Stop> {
         let asked_at = self.ask(Question::Predicates(item));
-                let got = self.world.predicates(Self::seal(), item);
+        let got = self.world.predicates(Self::seal(), item);
         let preds = self.record_tabled(Question::Predicates(item), got, asked_at)?;
         check_condition_keys(preds.clauses)?;
         Ok(preds)
@@ -2937,7 +3067,7 @@ impl<'w, W: World> Reads<'w, W> {
 
     pub fn adt(&mut self, item: ItemKey) -> Result<Option<Adt<'w>>, Stop> {
         let asked_at = self.ask(Question::Adt(item));
-                let got = self.world.adt(Self::seal(), item);
+        let got = self.world.adt(Self::seal(), item);
         self.record_tabled(Question::Adt(item), got, asked_at)
     }
 
@@ -2950,7 +3080,9 @@ impl<'w, W: World> Reads<'w, W> {
             use core::sync::atomic::{AtomicU64, Ordering};
             static NEXT: AtomicU64 = AtomicU64::new(1);
             if self.run_id == 0 {
-                self.run_id = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)).unwrap_or(0);
+                self.run_id = NEXT
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                    .unwrap_or(0);
             }
             self.run_id
         }
@@ -2989,12 +3121,21 @@ impl<'w, W: World> Reads<'w, W> {
                         // The trait's record is a hole: no arity to compare yet (`Hole`).
                         return Ok(h);
                     }
-                    return Err(CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(trait_))).into());
+                    return Err(CheckError::Malformed(Malformed::NoRecord(Question::TraitDef(
+                        trait_,
+                    )))
+                    .into());
                 };
                 def.generics.saturating_sub(1)
             };
             if trait_args.list().len != expected {
-                return Err(CheckError::ImplTraitArity { impl_: item, trait_, expected, got: trait_args.list().len }.into());
+                return Err(CheckError::ImplTraitArity {
+                    impl_: item,
+                    trait_,
+                    expected,
+                    got: trait_args.list().len,
+                }
+                .into());
             }
             if cached.is_none() {
                 self.trait_arities.insert(trait_, expected);
@@ -3005,19 +3146,23 @@ impl<'w, W: World> Reads<'w, W> {
 
     pub fn inherent(&mut self, shape: Shape, name: Name) -> Result<&'w [AssocItem], Stop> {
         let asked_at = self.ask(Question::Inherent(shape, name));
-                let got = self.world.inherent(Self::seal(), shape, name);
+        let got = self.world.inherent(Self::seal(), shape, name);
         self.record(Question::Inherent(shape, name), got, asked_at)
     }
 
-    pub fn assoc_item(&mut self, container: ItemKey, name: Name) -> Result<Option<AssocItem>, Stop> {
+    pub fn assoc_item(
+        &mut self,
+        container: ItemKey,
+        name: Name,
+    ) -> Result<Option<AssocItem>, Stop> {
         let asked_at = self.ask(Question::AssocItem(container, name));
-                let got = self.world.assoc_item(Self::seal(), container, name);
+        let got = self.world.assoc_item(Self::seal(), container, name);
         self.record(Question::AssocItem(container, name), got, asked_at)
     }
 
     pub fn traits_in_scope(&mut self, scope: ScopeId) -> Result<&'w [ItemKey], Stop> {
         let asked_at = self.ask(Question::TraitsInScope(scope));
-                let got = self.world.traits_in_scope(Self::seal(), scope);
+        let got = self.world.traits_in_scope(Self::seal(), scope);
         self.record(Question::TraitsInScope(scope), got, asked_at)
     }
 
@@ -3028,25 +3173,25 @@ impl<'w, W: World> Reads<'w, W> {
         segments: &[Name],
     ) -> Result<crate::path_miss::PathAnswer, Stop> {
         let asked_at = self.ask(Question::Path(scope, path));
-                let got = self.world.resolve_path(Self::seal(), scope, path, segments);
+        let got = self.world.resolve_path(Self::seal(), scope, path, segments);
         self.record(Question::Path(scope, path), got, asked_at)
     }
 
     pub fn lang_item(&mut self, item: LangItem) -> Result<Option<ItemKey>, Stop> {
         let asked_at = self.ask(Question::Lang(item));
-                let got = self.world.lang_item(Self::seal(), item);
+        let got = self.world.lang_item(Self::seal(), item);
         self.record(Question::Lang(item), got, asked_at)
     }
 
     pub fn lang_path(&mut self, item: LangItem) -> Result<Option<Def>, Stop> {
         let asked_at = self.ask(Question::LangPath(item));
-                let got = self.world.lang_path(Self::seal(), item);
+        let got = self.world.lang_path(Self::seal(), item);
         self.record(Question::LangPath(item), got, asked_at)
     }
 
     pub fn const_value(&mut self, item: ItemKey) -> Result<Option<u64>, Stop> {
         let asked_at = self.ask(Question::Const(item));
-                let got = self.world.const_value(Self::seal(), item);
+        let got = self.world.const_value(Self::seal(), item);
         self.record(Question::Const(item), got, asked_at)
     }
 
@@ -3083,19 +3228,31 @@ impl<'w, W: World> Reads<'w, W> {
         })
     }
 
-    pub fn closure(&mut self, owner: ItemKey, ordinal: u32) -> Result<Option<(ClosureFacts<'w>, Option<PTy>)>, Stop> {
+    pub fn closure(
+        &mut self,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Result<Option<(ClosureFacts<'w>, Option<PTy>)>, Stop> {
         let asked_at = self.ask(Question::Closure(owner, ordinal));
         let got = self.world.closure_with_captures(Self::seal(), owner, ordinal);
         self.record_tabled(Question::Closure(owner, ordinal), got, asked_at)
     }
 
-    pub fn coroutine(&mut self, owner: ItemKey, ordinal: u32) -> Result<Option<CoroutineFacts<'w>>, Stop> {
+    pub fn coroutine(
+        &mut self,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Result<Option<CoroutineFacts<'w>>, Stop> {
         Ok(self.coroutine_record(owner, ordinal)?.filter(|facts| facts.is == InteriorIs::Exact))
     }
 
     /// Read the precision and hash the producer's actual answer, including provisional
     /// rows. Only `coroutine` supplies facts for importing a solver term.
-    pub(crate) fn coroutine_record(&mut self, owner: ItemKey, ordinal: u32) -> Result<Option<CoroutineFacts<'w>>, Stop> {
+    pub(crate) fn coroutine_record(
+        &mut self,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Result<Option<CoroutineFacts<'w>>, Stop> {
         let asked_at = self.ask(Question::Coroutine(owner, ordinal));
         let got = self.world.coroutine(Self::seal(), owner, ordinal);
         self.record_tabled(Question::Coroutine(owner, ordinal), got, asked_at)
@@ -3134,7 +3291,7 @@ impl<'w, W: World> Reads<'w, W> {
 
     pub fn trait_def(&mut self, trait_: ItemKey) -> Result<Option<TraitDef<'w>>, Stop> {
         let asked_at = self.ask(Question::TraitDef(trait_));
-                let got = self.world.trait_def(Self::seal(), trait_);
+        let got = self.world.trait_def(Self::seal(), trait_);
         let def = self.record_tabled(Question::TraitDef(trait_), got, asked_at)?;
         if let Some(t) = &def {
             check_condition_keys(t.supertraits)?;
@@ -3144,25 +3301,34 @@ impl<'w, W: World> Reads<'w, W> {
 
     pub fn assoc_parent(&mut self, item: ItemKey) -> Result<Option<AssocParent>, Stop> {
         let asked_at = self.ask(Question::AssocParent(item));
-                let got = self.world.assoc_parent(Self::seal(), item);
+        let got = self.world.assoc_parent(Self::seal(), item);
         self.record(Question::AssocParent(item), got, asked_at)
     }
 
-    pub fn const_holds(&mut self, cond: ItemKey, args: &[PTy], types: PTys<'_>) -> Result<ConstHolds, Stop> {
+    pub fn const_holds(
+        &mut self,
+        cond: ItemKey,
+        args: &[PTy],
+        types: PTys<'_>,
+    ) -> Result<ConstHolds, Stop> {
         let q = Question::ConstHolds(cond, ground_args_digest(args, types));
         let asked_at = self.ask(q);
-                let got = self.world.const_holds(Self::seal(), cond, args, types);
+        let got = self.world.const_holds(Self::seal(), cond, args, types);
         self.record(q, got, asked_at)
     }
 
     pub fn const_params(&mut self, item: ItemKey) -> Result<ConstParams<'w>, Stop> {
         let asked_at = self.ask(Question::ConstParams(item));
-                let got = self.world.const_params(Self::seal(), item);
+        let got = self.world.const_params(Self::seal(), item);
         self.record_tabled(Question::ConstParams(item), got, asked_at)
     }
 
     /// The generics of a trait's associated type ([`World::assoc_generics`]).
-    pub fn assoc_generics(&mut self, trait_: ItemKey, name: Name) -> Result<Option<AssocGenerics>, Stop> {
+    pub fn assoc_generics(
+        &mut self,
+        trait_: ItemKey,
+        name: Name,
+    ) -> Result<Option<AssocGenerics>, Stop> {
         let asked_at = self.ask(Question::AssocGenerics(trait_, name));
         let got = self.world.assoc_generics(Self::seal(), trait_, name);
         self.record(Question::AssocGenerics(trait_, name), got, asked_at)
@@ -3207,7 +3373,11 @@ impl<'w, W: World> Reads<'w, W> {
     }
 
     /// Whether `callee` may be called from a `const` context in `caller` ([`World::const_call`]).
-    pub fn const_call(&mut self, caller: ItemKey, callee: ItemKey) -> Result<ConstCallStatus, Stop> {
+    pub fn const_call(
+        &mut self,
+        caller: ItemKey,
+        callee: ItemKey,
+    ) -> Result<ConstCallStatus, Stop> {
         let asked_at = self.ask(Question::ConstCall(callee));
         let got = self.world.const_call(Self::seal(), caller, callee);
         self.record(Question::ConstCall(callee), got, asked_at)
@@ -3260,7 +3430,8 @@ impl<'w, W: World> Reads<'w, W> {
         missing.extend(stopped);
         missing.sort_unstable();
         missing.dedup();
-        let mut questions = Vec::with_capacity(self.entries.len().saturating_add(missing.len()).min(1024));
+        let mut questions =
+            Vec::with_capacity(self.entries.len().saturating_add(missing.len()).min(1024));
         questions.extend(self.entries.iter().map(|&(q, _)| q));
         questions.extend_from_slice(&missing);
         questions.sort_unstable();
@@ -3393,7 +3564,11 @@ fn adt_kind_tag(kind: AdtKind) -> u8 {
 
 impl ContentHash for ConstHolds {
     fn hash_into(&self, h: &mut StableHasher) {
-        h.tag(match self { Self::True => 0, Self::False => 1, Self::Error => 2 });
+        h.tag(match self {
+            Self::True => 0,
+            Self::False => 1,
+            Self::Error => 2,
+        });
     }
 }
 
@@ -3673,7 +3848,9 @@ impl ContentHash for TraitMembers<'_> {
                         Receiver::Other => 8,
                     });
                     h.u32(f.own_non_lifetime_params);
-                    for b in [f.where_self_sized, f.is_async, f.opaque_return, f.self_outside_receiver] {
+                    for b in
+                        [f.where_self_sized, f.is_async, f.opaque_return, f.self_outside_receiver]
+                    {
                         h.tag(u8::from(b));
                     }
                 }

@@ -1,10 +1,10 @@
 //! A literal token's form: its kind, its suffix's type, a byte string's length. The value
 //! itself stays the token's text, read by whoever needs it (const evaluation, codegen).
 
-use rustc_lexer::{Base, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 use parser::SyntaxKind::{
-    self, BYTE, BYTE_STRING, CHAR, C_STRING, FALSE_KW, FLOAT_NUMBER, INT_NUMBER, STRING, TRUE_KW,
+    self, BYTE, BYTE_STRING, C_STRING, CHAR, FALSE_KW, FLOAT_NUMBER, INT_NUMBER, STRING, TRUE_KW,
 };
+use rustc_lexer::{Base, FrontmatterAllowed, LiteralKind, TokenKind, tokenize};
 
 use crate::body::form::{FloatTy, IntSuffix, IntTy, Lit, UintTy};
 
@@ -121,7 +121,8 @@ fn float_suffix(text: &str) -> Option<Option<FloatTy>> {
     let TokenKind::Literal {
         kind: LiteralKind::Float { base: Base::Decimal, empty_exponent: false },
         suffix_start,
-    } = token.kind else {
+    } = token.kind
+    else {
         return None;
     };
     if token.len != expected_len {
@@ -140,11 +141,12 @@ fn byte_string_len(text: &str) -> Option<u64> {
     let (start, end, raw) = str_contents(body)?;
     let inner = body.get(start..end)?;
     let mut len = Some(0u64);
-    let mut each = |_: core::ops::Range<usize>, byte: Result<u8, parser::unescape::EscapeError>| match byte {
-        Ok(_) => len = len.and_then(|n| n.checked_add(1)),
-        Err(e) if e.is_fatal() => len = None,
-        Err(_) => {}
-    };
+    let mut each =
+        |_: core::ops::Range<usize>, byte: Result<u8, parser::unescape::EscapeError>| match byte {
+            Ok(_) => len = len.and_then(|n| n.checked_add(1)),
+            Err(e) if e.is_fatal() => len = None,
+            Err(_) => {}
+        };
     if raw {
         parser::unescape::check_raw_byte_str(inner, &mut each);
     } else {
@@ -193,15 +195,16 @@ pub(crate) fn decode_str_lit(text: &str, out: &mut alloc::string::String) -> boo
     };
     let Some(contents) = text.get(start..end) else { return false };
     let mut ok = true;
-    let mut each = |_r: core::ops::Range<usize>, c: Result<char, parser::unescape::EscapeError>| match c {
-        Ok(c) => {
-            if ok {
-                out.push(c);
+    let mut each =
+        |_r: core::ops::Range<usize>, c: Result<char, parser::unescape::EscapeError>| match c {
+            Ok(c) => {
+                if ok {
+                    out.push(c);
+                }
             }
-        }
-        Err(e) if e.is_fatal() => ok = false,
-        Err(_) => {}
-    };
+            Err(e) if e.is_fatal() => ok = false,
+            Err(_) => {}
+        };
     if raw {
         parser::unescape::check_raw_str(contents, &mut each);
     } else {

@@ -2,10 +2,10 @@
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use parking_lot::RwLock;
-use hashbrown::HashMap;
-use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
+use blaze_ids::id::ItemKey;
+use hashbrown::HashMap;
+use parking_lot::RwLock;
 
 /// Power of two so selection uses a single mask.
 pub(crate) const SHARDS: usize = 64;
@@ -56,7 +56,12 @@ impl<K: Eq + core::hash::Hash, V> ShardedReadMap<K, V> {
     }
 
     #[inline]
-    pub(crate) fn get_with<Q: ?Sized + Eq + core::hash::Hash, R>(&self, shard: usize, key: &Q, f: impl FnOnce(&V) -> R) -> Option<R>
+    pub(crate) fn get_with<Q: ?Sized + Eq + core::hash::Hash, R>(
+        &self,
+        shard: usize,
+        key: &Q,
+        f: impl FnOnce(&V) -> R,
+    ) -> Option<R>
     where
         K: core::borrow::Borrow<Q>,
     {
@@ -64,7 +69,12 @@ impl<K: Eq + core::hash::Hash, V> ShardedReadMap<K, V> {
     }
 
     #[inline]
-    pub(crate) fn with_opt<Q: ?Sized + Eq + core::hash::Hash, R>(&self, shard: usize, key: &Q, f: impl FnOnce(Option<&V>) -> R) -> R
+    pub(crate) fn with_opt<Q: ?Sized + Eq + core::hash::Hash, R>(
+        &self,
+        shard: usize,
+        key: &Q,
+        f: impl FnOnce(Option<&V>) -> R,
+    ) -> R
     where
         K: core::borrow::Borrow<Q>,
     {
@@ -73,7 +83,11 @@ impl<K: Eq + core::hash::Hash, V> ShardedReadMap<K, V> {
     }
 
     #[inline]
-    pub(crate) fn get_copied<Q: ?Sized + Eq + core::hash::Hash>(&self, shard: usize, key: &Q) -> Option<V>
+    pub(crate) fn get_copied<Q: ?Sized + Eq + core::hash::Hash>(
+        &self,
+        shard: usize,
+        key: &Q,
+    ) -> Option<V>
     where
         K: core::borrow::Borrow<Q>,
         V: Copy,
@@ -82,7 +96,11 @@ impl<K: Eq + core::hash::Hash, V> ShardedReadMap<K, V> {
     }
 
     #[inline]
-    pub(crate) fn contains_key<Q: ?Sized + Eq + core::hash::Hash>(&self, shard: usize, key: &Q) -> bool
+    pub(crate) fn contains_key<Q: ?Sized + Eq + core::hash::Hash>(
+        &self,
+        shard: usize,
+        key: &Q,
+    ) -> bool
     where
         K: core::borrow::Borrow<Q>,
     {
@@ -156,7 +174,8 @@ impl<K: Eq + core::hash::Hash, V> ShardedReadMap<K, V> {
 
     pub(crate) fn into_map(self) -> HashMap<K, V, foldhash::fast::FixedState> {
         let total = self.len();
-        let mut out = HashMap::with_capacity_and_hasher(total, foldhash::fast::FixedState::default());
+        let mut out =
+            HashMap::with_capacity_and_hasher(total, foldhash::fast::FixedState::default());
         self.drain_into(&mut out);
         out
     }

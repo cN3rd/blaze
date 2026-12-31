@@ -10,8 +10,10 @@
 use std::format;
 use std::string::String;
 
+use crate::flow::{
+    Block, BorrowKind, Flow, FlowBuilder, Local, Operand, Place, Span, Stmt, StmtKind,
+};
 use crate::must_ok;
-use crate::flow::{Block, BorrowKind, Flow, FlowBuilder, Local, Operand, Place, Span, Stmt, StmtKind};
 use crate::suspend::{SavedPlant, saved, saved_planted};
 
 const S: Span = Span { lo: 0, hi: 0 };
@@ -119,7 +121,10 @@ fn a_local_dead_before_the_suspension_is_not_saved() {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
-    assert!(!got.is_saved(Local(1)), "local _1 must not be saved: its storage ended before suspend {s}");
+    assert!(
+        !got.is_saved(Local(1)),
+        "local _1 must not be saved: its storage ended before suspend {s}"
+    );
 }
 
 /// The flow of the borrowed-local case: `s0 live _1; s1 _1 = const; s2 _2 = &_1; s3 suspend;
@@ -210,7 +215,10 @@ fn a_local_used_only_on_the_cancel_path_is_saved() {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
-    assert!(got.is_saved(Local(1)), "local _1 must be saved: the cancel path of suspend {s} drops it");
+    assert!(
+        got.is_saved(Local(1)),
+        "local _1 must be saved: the cancel path of suspend {s} drops it"
+    );
 
     let mut b = FlowBuilder::new(3, 0);
     let (bb0, resume, cancel) = (b.block(), b.block(), b.block());
@@ -236,7 +244,10 @@ fn a_local_used_only_on_the_cancel_path_is_saved() {
         Ok(g) => g,
         Err(e) => panic!("{e:?}"),
     };
-    assert!(got.is_saved(Local(2)), "local _2 must be saved: the cancel path of suspend {s} drops it");
+    assert!(
+        got.is_saved(Local(2)),
+        "local _2 must be saved: the cancel path of suspend {s} drops it"
+    );
     assert!(
         !got.is_saved(Local(1)),
         "local _1 must not be saved: it was moved out before suspend {s}, so its drop runs nothing",
@@ -248,7 +259,8 @@ fn unreachable_storage_and_borrows_do_not_change_a_reachable_suspend() {
     let mut b = FlowBuilder::new(4, 0);
     let o = b.origin(false);
     b.mentions(3, o);
-    let (entry, dead, park, resume, cancel) = (b.block(), b.block(), b.block(), b.block(), b.block());
+    let (entry, dead, park, resume, cancel) =
+        (b.block(), b.block(), b.block(), b.block(), b.block());
     b.start(entry);
     b.assign(Place(1), Operand::Const, S);
     b.assign(Place(2), Operand::Const, S);
@@ -340,7 +352,10 @@ fn saved_plan_disjoint_suspends_have_no_storage_conflict() {
     let plan = must_ok(crate::suspend::saved_plan(&flow), "saved_plan");
     assert_eq!(plan.locals.as_slice(), &[Local(1), Local(2), Local(3)]);
     let conflicts = |i: usize, j: usize| plan.conflicts[i] & (1u64 << j) != 0;
-    assert!(!conflicts(0, 1) && !conflicts(1, 0), "_1 and _2 are storage-disjoint and must not conflict");
+    assert!(
+        !conflicts(0, 1) && !conflicts(1, 0),
+        "_1 and _2 are storage-disjoint and must not conflict"
+    );
     assert!(conflicts(0, 2) && conflicts(2, 0), "_1 and _3 overlap at suspend 0 and must conflict");
     assert!(conflicts(1, 2) && conflicts(2, 1), "_2 and _3 overlap at suspend 1 and must conflict");
 }

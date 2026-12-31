@@ -5,7 +5,10 @@
 
 // SAFETY: Darwin's pthread_key_t is unsigned long, pointer-sized on arm64.
 unsafe extern "C" {
-    fn pthread_key_create(key: *mut usize, destructor: Option<unsafe extern "C" fn(*mut u8)>) -> i32;
+    fn pthread_key_create(
+        key: *mut usize,
+        destructor: Option<unsafe extern "C" fn(*mut u8)>,
+    ) -> i32;
     fn pthread_key_delete(key: usize) -> i32;
     fn pthread_getspecific(key: usize) -> *mut u8;
     fn pthread_setspecific(key: usize, value: *const u8) -> i32;

@@ -37,7 +37,12 @@ impl LoadNames<'static> for Loaded {
 }
 
 fn made_under(c: &CrateNames<'static>, parent: ItemKey, name: &str) -> ItemKey {
-    let found: Vec<ItemKey> = c.made.iter().filter(|(_, m)| m.info.parent == Some(parent) && m.info.name == Some(name)).map(|(k, _)| *k).collect();
+    let found: Vec<ItemKey> = c
+        .made
+        .iter()
+        .filter(|(_, m)| m.info.parent == Some(parent) && m.info.name == Some(name))
+        .map(|(k, _)| *k)
+        .collect();
     assert_eq!(found.len(), 1, "one module `{name}` made under {parent:x}");
     found[0]
 }
@@ -51,14 +56,19 @@ fn self_and_super_heads_from_a_block_pass_over_it() {
     let crates = [input("user", "/user/lib.rs", &[])];
     let fresh: Names<'static> = resolved(&crates, &TEXTS);
     let c = fresh.krate(0);
-    let record: &'static [u8] = aligned(&encode(c).unwrap_or_else(|e| panic!("encode: {e:?}")), crate::tests::retained());
+    let record: &'static [u8] =
+        aligned(&encode(c).unwrap_or_else(|e| panic!("encode: {e:?}")), crate::tests::retained());
     let keys: Vec<CrateItemKey> = std::vec![c.key];
     let read = RecordNames::new(&keys, Loaded(std::vec![record]));
 
     let root = fresh.root(0);
     let module = |segments: &'static [&'static str]| -> ItemKey {
         let w = Written { kind: PathKind::Plain, segments };
-        path(&fresh, root, Namespace::Types, w).expect("resolve written path").whole(segments.len()).map(|d| d.key).unwrap_or_else(|| panic!("{segments:?} from the root"))
+        path(&fresh, root, Namespace::Types, w)
+            .expect("resolve written path")
+            .whole(segments.len())
+            .map(|d| d.key)
+            .unwrap_or_else(|| panic!("{segments:?} from the root"))
     };
     let (q, deep) = (module(&["q"]), module(&["q", "deep"]));
     let outer = made_under(c, deep, "__blaze_block_0");

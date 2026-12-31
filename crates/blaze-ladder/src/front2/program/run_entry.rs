@@ -64,8 +64,17 @@ impl RootStart {
     /// the two agree by construction). `atoms` are the crate's cfg atoms (the items record's
     /// `cfg_atoms`, or the crate input's), `alloc` holds the outline and is dropped by the
     /// caller.
-    pub fn of_root(std: StdIs, root_text: &str, edition: Edition, atoms: &[(&str, Option<&str>)]) -> RootStart {
-        let outline = blaze_zir::file_items::outline_auto_extensions(root_text, edition, blaze_zir::Bodies::Skipped);
+    pub fn of_root(
+        std: StdIs,
+        root_text: &str,
+        edition: Edition,
+        atoms: &[(&str, Option<&str>)],
+    ) -> RootStart {
+        let outline = blaze_zir::file_items::outline_auto_extensions(
+            root_text,
+            edition,
+            blaze_zir::Bodies::Skipped,
+        );
         let cfg = blaze_scope::task::Cfg::from_atoms(atoms);
         let attrs = blaze_scope::task::file_attrs(&cfg, &outline, root_text);
         RootStart::of(std, attrs.no_core, attrs.no_std)
@@ -86,7 +95,6 @@ impl RootStart {
         let attrs = names.root_attrs(0)?;
         Some(RootStart::of(std, attrs.no_core, attrs.no_std))
     }
-
 }
 
 /// The run's entry: the fn the record walk starts at.
@@ -131,8 +139,14 @@ impl core::fmt::Display for EntryRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             EntryRefusal::Rule(r) => write!(f, "the run's entry: {r}"),
-            EntryRefusal::NoMain => write!(f, "the run's entry: no `fn main` at the top of the crate root (the Reference, crates-and-source-files.main)"),
-            EntryRefusal::NoRows => write!(f, "the run's entry: the program crate's items record did not list its items"),
+            EntryRefusal::NoMain => write!(
+                f,
+                "the run's entry: no `fn main` at the top of the crate root (the Reference, crates-and-source-files.main)"
+            ),
+            EntryRefusal::NoRows => write!(
+                f,
+                "the run's entry: the program crate's items record did not list its items"
+            ),
         }
     }
 }
@@ -140,10 +154,17 @@ impl core::fmt::Display for EntryRefusal {
 /// THE RUN'S ENTRY over any names source: the entry rule ([`exported_entry`]), then
 /// `start`. Reads only crate 0's items record (its rows, its fns' texts). `alloc` holds the
 /// entry rule's lists for the call.
-pub fn run_entry<'n, S: NamesSource<'n>>(names: S, start: RootStart) -> Result<RunEntry, EntryRefusal> {
+pub fn run_entry<'n, S: NamesSource<'n>>(
+    names: S,
+    start: RootStart,
+) -> Result<RunEntry, EntryRefusal> {
     match exported_entry(names).map_err(EntryRefusal::Rule)? {
-        Some(Entry2::Hosted(lib)) => return Ok(RunEntry { key: checker_of(lib), lib, how: EntryHow::Hosted }),
-        Some(Entry2::CMain(lib)) => return Ok(RunEntry { key: checker_of(lib), lib, how: EntryHow::CMain }),
+        Some(Entry2::Hosted(lib)) => {
+            return Ok(RunEntry { key: checker_of(lib), lib, how: EntryHow::Hosted });
+        }
+        Some(Entry2::CMain(lib)) => {
+            return Ok(RunEntry { key: checker_of(lib), lib, how: EntryHow::CMain });
+        }
         // `exported_entry` answers only the two exported arms.
         Some(Entry2::Rust(_) | Entry2::Direct(_)) | None => {}
     }
@@ -162,7 +183,12 @@ pub fn root_main<'n, S: NamesSource<'n>>(names: S) -> Result<LibKey, EntryRefusa
     let root = names.root_module(0).ok_or(EntryRefusal::NoRows)?;
     let mut found: Option<LibKey> = None;
     let listed = names.each_item(0, &mut |key, module| {
-        if found.is_none() && module == root && names.name_of(key) == Some("main") && names.kind_of_item(key) == Some(ItemKind::Function) && names.member_owner(key).is_none() {
+        if found.is_none()
+            && module == root
+            && names.name_of(key) == Some("main")
+            && names.kind_of_item(key) == Some(ItemKind::Function)
+            && names.member_owner(key).is_none()
+        {
             found = Some(key);
         }
     });

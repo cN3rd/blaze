@@ -24,7 +24,6 @@
 //! build. Every buffer is in the allocator the caller names (what `Tape::vec` hands back is
 //! blaze-sim's, copied out at once).
 
-
 use crate::{GuardedVec, guard_vec};
 use blaze_sim::Tape;
 
@@ -575,11 +574,7 @@ impl Drop for FlatProgram {
 /// by construction, so a refusal is the generator's bug. Up to 6 blocks of up to 12
 /// operations, forward edges plus counted self-loops (a counter in a stack slot, run at most 6
 /// times), every value mixed into an accumulator slot the last block returns.
-pub fn flat(
-    tape: &Tape,
-    vocab: &Vocab,
-) -> Result<FlatProgram, BuildError> {
-
+pub fn flat(tape: &Tape, vocab: &Vocab) -> Result<FlatProgram, BuildError> {
     // Switch terminators draw from stored even in a vocabulary without loads or stores.
     if vocab.ints.is_empty()
         || vocab.stored.is_empty()
@@ -1723,11 +1718,7 @@ fn generation_error(rule: &'static str) -> BuildError {
 /// Reorders blocks `1..blocks` of `func` according to `order` (a permutation of `0..blocks` with
 /// `order[0] == 0`), keeping SSA dominance and semantics identical while placing dominating defs
 /// at higher block indices than their uses.
-fn permute_non_entry_blocks(
-    func: Func,
-    order: &[u32],
-) -> Result<Func, BuildError> {
-
+fn permute_non_entry_blocks(func: Func, order: &[u32]) -> Result<Func, BuildError> {
     let view = func.view();
     let blocks = view.blocks();
     let len = view.len();
@@ -1821,7 +1812,6 @@ fn permute_non_entry_blocks(
 /// into the result, so the memory image and the impure callee's trace are part of what `f`
 /// returns. Run it on [`pass_args`] with [`PassInput::callees`].
 pub fn pass_input(tape: &Tape) -> Result<PassInput, BuildError> {
-
     let mut b = Builder::<Full>::new(64);
     // The references first, so they are rows 0 and 1 (`PURE_REF`, `LOG_REF`).
     let pure_ref = b.reference(RefKind::Func, 0);

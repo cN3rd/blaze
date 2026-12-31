@@ -36,7 +36,13 @@ pub(crate) fn deterministic(bytes: &[u8]) -> Result<(), crate::wire::WireError> 
 }
 
 fn bind(slot: u32, len: u64) -> Bind {
-    Bind { slot: Slot(slot), len, align: 16, tier: Tier::Zero, code: CodeId([slot.to_le_bytes()[0]; 32]) }
+    Bind {
+        slot: Slot(slot),
+        len,
+        align: 16,
+        tier: Tier::Zero,
+        code: CodeId([slot.to_le_bytes()[0]; 32]),
+    }
 }
 
 fn edit(txn: u64, binds: &[Bind], together: bool) -> Edit<'_> {

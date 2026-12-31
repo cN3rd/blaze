@@ -88,10 +88,24 @@ fn world() -> (Fx, Items) {
     let rc = fx.strukt("Rc", 0, &[]);
     let rc_t = fx.adt(rc, &[]);
     let rc_never = fx.bound(never, &[rc_t]);
-    fx.imp("impl Send for Rc where Rc: Never", 0, rc_t, Some((send, &[])), &[], std::vec![rc_never]);
+    fx.imp(
+        "impl Send for Rc where Rc: Never",
+        0,
+        rc_t,
+        Some((send, &[])),
+        &[],
+        std::vec![rc_never],
+    );
     let ready = fx.strukt("Ready", 0, &[]);
     let ready_t = fx.adt(ready, &[]);
-    fx.imp("impl Future for Ready", 0, ready_t, Some((future, &[])), &[("Output", u8_)], Vec::new());
+    fx.imp(
+        "impl Future for Ready",
+        0,
+        ready_t,
+        Some((future, &[])),
+        &[("Output", u8_)],
+        Vec::new(),
+    );
 
     fx.func("ready", 0, &[], ready_t, Vec::new());
     fx.func("make_rc", 0, &[], rc_t, Vec::new());
@@ -204,7 +218,12 @@ fn await_outside_async_is_a_finding() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "fn ready"), (ExprId(1), "Ready"), (ExprId(2), "{error}"), (ExprId(3), "()")],
+            exprs: &[
+                (ExprId(0), "fn ready"),
+                (ExprId(1), "Ready"),
+                (ExprId(2), "{error}"),
+                (ExprId(3), "()"),
+            ],
             pats: &[],
             diags: &[(DiagCode::AwaitOutsideAsync, ExprId(2))],
         },
@@ -313,7 +332,11 @@ fn async_closure_called_and_awaited() {
 }
 
 /// One `spawn(async { .. })` in `c_sync`, the async block's body built by `inner`.
-fn spawn_case(owner: fn(&Items) -> ItemKey, inner: fn(&mut Bb) -> ExprId, capture: Capture) -> Vec<DiagCode> {
+fn spawn_case(
+    owner: fn(&Items) -> ItemKey,
+    inner: fn(&mut Bb) -> ExprId,
+    capture: Capture,
+) -> Vec<DiagCode> {
     let (fx, it) = world();
     let mut b = Bb::new();
     if owner(&it) != it.c_sync {
@@ -369,13 +392,22 @@ fn no_rc(b: &mut Bb) -> ExprId {
 }
 
 /// As [`spawn_case`], with the check's own refusal kept: a typed gap is the `Err`.
-fn spawn_outcome(owner: fn(&Items) -> ItemKey, inner: fn(&mut Bb) -> ExprId, capture: Capture) -> Result<Vec<DiagCode>, crate::error::CheckError> {
+fn spawn_outcome(
+    owner: fn(&Items) -> ItemKey,
+    inner: fn(&mut Bb) -> ExprId,
+    capture: Capture,
+) -> Result<Vec<DiagCode>, crate::error::CheckError> {
     call_outcome("spawn", owner, inner, capture)
 }
 
 /// `callee(async { .. })` in `owner`, the async block's body built by `inner`, with the
 /// check's own refusal kept.
-fn call_outcome(callee: &str, owner: fn(&Items) -> ItemKey, inner: fn(&mut Bb) -> ExprId, capture: Capture) -> Result<Vec<DiagCode>, crate::error::CheckError> {
+fn call_outcome(
+    callee: &str,
+    owner: fn(&Items) -> ItemKey,
+    inner: fn(&mut Bb) -> ExprId,
+    capture: Capture,
+) -> Result<Vec<DiagCode>, crate::error::CheckError> {
     let (fx, it) = world();
     let mut b = Bb::new();
     if owner(&it) != it.c_sync {
@@ -446,7 +478,10 @@ fn send_under_a_blanket_impl_is_a_gap_not_e0277() {
 /// `T: Send`), so the goal's failure is decided: E0277, as `spawn`'s is.
 #[test]
 fn send_under_a_blanket_impl_failing_by_capture_is_refused() {
-    assert_eq!(call_outcome("job", |it| it.c_gen_unbound, move_t, Capture::Move), Ok(std::vec![DiagCode::Unsatisfied]));
+    assert_eq!(
+        call_outcome("job", |it| it.c_gen_unbound, move_t, Capture::Move),
+        Ok(std::vec![DiagCode::Unsatisfied])
+    );
 }
 
 /// The control: with `T: Send` the clause holds and `job` accepts the future.
@@ -479,12 +514,19 @@ fn generic_async_block_is_send_by_the_bound() {
 /// impl), so the future is not, E0277.
 #[test]
 fn generic_async_block_without_the_bound_is_refused() {
-    assert_eq!(spawn_case(|it| it.c_gen_unbound, move_t, Capture::Move), std::vec![DiagCode::Unsatisfied]);
+    assert_eq!(
+        spawn_case(|it| it.c_gen_unbound, move_t, Capture::Move),
+        std::vec![DiagCode::Unsatisfied]
+    );
 }
 
 /// The capture rows of `fn <owner>(t: T) { <block>; }`, and the block's expression (no
 /// `spawn`: the rows are asked, not the future's `Send`).
-fn capture_rows(owner: fn(&Items) -> ItemKey, inner: fn(&mut Bb) -> ExprId, capture: Capture) -> (ExprId, Vec<(ExprId, PatId, crate::columns::CaptureKind)>) {
+fn capture_rows(
+    owner: fn(&Items) -> ItemKey,
+    inner: fn(&mut Bb) -> ExprId,
+    capture: Capture,
+) -> (ExprId, Vec<(ExprId, PatId, crate::columns::CaptureKind)>) {
     let (fx, it) = world();
     let mut b = Bb::new();
     b.param("t");
@@ -494,7 +536,11 @@ fn capture_rows(owner: fn(&Items) -> ItemKey, inner: fn(&mut Bb) -> ExprId, capt
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, owner(&it), root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
-    let rows = (0..c.captures.len()).map(|i| (c.captures.column::<0>()[i], c.captures.column::<1>()[i], c.captures.column::<2>()[i])).collect();
+    let rows = (0..c.captures.len())
+        .map(|i| {
+            (c.captures.column::<0>()[i], c.captures.column::<1>()[i], c.captures.column::<2>()[i])
+        })
+        .collect();
     (fut, rows)
 }
 
@@ -569,8 +615,14 @@ fn await_output_mismatch_is_refused() {
     assert_eq!(codes, std::vec![DiagCode::ProjectionMismatch], "{:?}", c.diags);
     let d = &c.diags[0];
     assert_eq!(d.code.code(), "E0271");
-    assert_eq!(crate::fixture::show(&fx, c.types.view(), d.expected.expect("the annotation")), "u16");
-    assert_eq!(crate::fixture::show(&fx, c.types.view(), d.found.expect("the future's output")), "u8");
+    assert_eq!(
+        crate::fixture::show(&fx, c.types.view(), d.expected.expect("the annotation")),
+        "u16"
+    );
+    assert_eq!(
+        crate::fixture::show(&fx, c.types.view(), d.found.expect("the future's output")),
+        "u8"
+    );
 }
 
 /// Auto-trait goals decided on the exact interior (src/stalled.rs).

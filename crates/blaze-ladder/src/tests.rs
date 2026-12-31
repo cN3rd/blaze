@@ -8,7 +8,8 @@ use crate::refusal::{Refusal, RefusalRule, SourceFile, syntax_name};
 use crate::run::{NewFront, OverflowChecks, build_new};
 
 /// A package with no toolchain crate, its edition 2024, overflow checks on.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::On };
+const NEW: NewFront<'static> =
+    NewFront { package: "ladder", edition: "2024", shelf: None, overflow: OverflowChecks::On };
 
 /// The refusals of the program of `files` (crate root `src/main.rs`): none when it builds, else
 /// its build's error as findings ([`crate::run::RunError::refusals`]).
@@ -34,8 +35,14 @@ fn an_unmet_bound_is_refused() {
     };
     let met = found("fn main() { let a = A { n: 1 }; let _x = of(&a); let _y = a.size(); }");
     assert!(met.is_empty(), "`A: Size` holds: {met:?}");
-    assert!(!found("fn main() { let b = B { n: 1 }; let _x = of(&b); }").is_empty(), "`B: Size` has no impl");
-    assert!(!found("fn main() { let b = B { n: 1 }; let _x = b.size(); }").is_empty(), "`B` has no method `size`");
+    assert!(
+        !found("fn main() { let b = B { n: 1 }; let _x = of(&b); }").is_empty(),
+        "`B: Size` has no impl"
+    );
+    assert!(
+        !found("fn main() { let b = B { n: 1 }; let _x = b.size(); }").is_empty(),
+        "`B` has no method `size`"
+    );
 }
 
 /// A `mod` with no file is one refusal of the program naming the module.
@@ -75,10 +82,18 @@ fn every_node_kind_has_a_plain_name() {
         SyntaxKind::MACHINE_STATE,
         SyntaxKind::MACHINE_TRANSITION,
     ];
-    let nodes = (u16::from(SyntaxKind::ABI)..=u16::from(SyntaxKind::YIELD_EXPR)).map(SyntaxKind::from).chain(late);
+    let nodes = (u16::from(SyntaxKind::ABI)..=u16::from(SyntaxKind::YIELD_EXPR))
+        .map(SyntaxKind::from)
+        .chain(late);
     let missing: Vec<SyntaxKind> = nodes.filter(|&k| syntax_name(k).is_none()).collect();
     assert!(missing.is_empty(), "node kinds with no plain name: {missing:?}");
-    for k in [SyntaxKind::TRY_EXPR, SyntaxKind::CLOSURE_EXPR, SyntaxKind::FOR_EXPR, SyntaxKind::MACRO_CALL, SyntaxKind::ENUM] {
+    for k in [
+        SyntaxKind::TRY_EXPR,
+        SyntaxKind::CLOSURE_EXPR,
+        SyntaxKind::FOR_EXPR,
+        SyntaxKind::MACRO_CALL,
+        SyntaxKind::ENUM,
+    ] {
         let words = crate::must_some(syntax_name(k), "named");
         assert!(!words.contains('_') || words.contains('`'), "{k:?}: {words}");
     }

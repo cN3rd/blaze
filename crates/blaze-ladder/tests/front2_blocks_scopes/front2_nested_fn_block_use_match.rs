@@ -6,7 +6,6 @@
 //!    (`Task::DerefPlace` / `Task::Ref` must preserve `V::None` when `!self.live` instead of
 //!    lowering to a thin `V::Scalar`).
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
@@ -59,8 +58,7 @@ enum Component<'a> {
 fn run(main: &str) -> Result<u8, String> {
     let text = format!("{PRELUDE}\n{main}\n");
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
-        .map_err(|e| format!("{e}"))
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}"))
 }
 
 #[test]
@@ -96,7 +94,11 @@ pub extern "C" fn main() -> i32 {
 }
 "#;
     let res = run(main);
-    assert_eq!(res, Ok(7), "expected Ok(7) proving CurDir is a unit variant (not a catch-all binding), got {res:?}");
+    assert_eq!(
+        res,
+        Ok(7),
+        "expected Ok(7) proving CurDir is a unit variant (not a catch-all binding), got {res:?}"
+    );
 }
 
 #[test]

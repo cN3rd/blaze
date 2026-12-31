@@ -138,8 +138,7 @@ fn tar_refuses_absolute_parent_symlink_traversal_and_oversized_metadata() {
             flate2::write::GzEncoder::new(alloc::vec::Vec::new(), flate2::Compression::fast());
         gzip.write_all(tar).expect("gzip archive");
         let archive = gzip.finish().expect("gzip trailer");
-        let got =
-            stream_tar_gz_strip_first(&archive, &Limits::REAL, &mut |_| Ok::<(), ()>(()));
+        let got = stream_tar_gz_strip_first(&archive, &Limits::REAL, &mut |_| Ok::<(), ()>(()));
         assert!(matches!(got, Err(TarGzError::Unpack(UnpackError::Outside { .. }))), "{got:?}");
     };
 
@@ -365,8 +364,7 @@ fn a_listing_is_sorted_and_refuses_escapes() {
         assert!(tree::parse(bad.as_bytes()).is_err(), "{bad:?}");
     }
     assert_eq!(
-        tree::parse(format!("blaze tree 3\nfile {hex} 1 a b\n").as_bytes()).unwrap()[0]
-            .path,
+        tree::parse(format!("blaze tree 3\nfile {hex} 1 a b\n").as_bytes()).unwrap()[0].path,
         "a b"
     );
     let sub_listing = format!("blaze tree 3\nsubmodule {hex} 20 third_party/v8\n");

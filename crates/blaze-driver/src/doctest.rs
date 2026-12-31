@@ -124,11 +124,7 @@ pub fn try_skip_char_literal(source: &str, start: usize, line: u32) -> Option<(u
         return None;
     }
     let close = start + 1 + ch.len_utf8();
-    if close < len && bytes[close] == b'\'' {
-        Some((close + 1, line))
-    } else {
-        None
-    }
+    if close < len && bytes[close] == b'\'' { Some((close + 1, line)) } else { None }
 }
 
 pub fn is_error_code_token(token: &str) -> bool {
@@ -281,9 +277,27 @@ fn cfg_predicate<'s>(
             (True, True) => True,
             (False, False) => False,
             (Unknown, Unknown) => Unknown,
-            (True, False) | (False, True) => if all { False } else { True },
-            (True, Unknown) | (Unknown, True) => if all { Unknown } else { True },
-            (False, Unknown) | (Unknown, False) => if all { False } else { Unknown },
+            (True, False) | (False, True) => {
+                if all {
+                    False
+                } else {
+                    True
+                }
+            }
+            (True, Unknown) | (Unknown, True) => {
+                if all {
+                    Unknown
+                } else {
+                    True
+                }
+            }
+            (False, Unknown) | (Unknown, False) => {
+                if all {
+                    False
+                } else {
+                    Unknown
+                }
+            }
         };
         if tokens.next_if_eq(&",").is_none() {
             break;
@@ -364,11 +378,8 @@ pub fn split_crate_attrs(code: &str) -> (String, String) {
 
 /// Heuristic for snippets without `fn main` that return `Ok(())` (so `?` works in doctests).
 pub fn snippet_returns_result(body: &str) -> bool {
-    let last_non_empty = body
-        .lines()
-        .rev()
-        .map(|line| line.trim())
-        .find(|l| !l.is_empty() && !l.starts_with("//"));
+    let last_non_empty =
+        body.lines().rev().map(|line| line.trim()).find(|l| !l.is_empty() && !l.starts_with("//"));
     matches!(
         last_non_empty,
         Some(l) if l == "Ok(())" || l.starts_with("Ok::<") || l.starts_with("Result::Ok(())")
@@ -418,8 +429,12 @@ mod tests {
     #[test]
     fn char_literals_and_lifetimes_do_not_hide_main() {
         assert!(contains_fn_main(r#"const Q: char = '"'; fn main() {}"#));
-        assert!(contains_fn_main(r#"let _ = ('x', '\\', '\'', '\n', '\x7f', '\u{1234}', b'"', b'\''); fn main() {}"#));
-        assert!(contains_fn_main("fn f<'a>(_: &'a str, _: &'static str, _: &'_ str) {} fn main() {}"));
+        assert!(contains_fn_main(
+            r#"let _ = ('x', '\\', '\'', '\n', '\x7f', '\u{1234}', b'"', b'\''); fn main() {}"#
+        ));
+        assert!(contains_fn_main(
+            "fn f<'a>(_: &'a str, _: &'static str, _: &'_ str) {} fn main() {}"
+        ));
         assert_eq!(try_skip_char_literal(r"'\''", 0, 1), Some((4, 1)));
         assert_eq!(try_skip_char_literal("'𝄞' 'a", 0, 1), Some((6, 1)));
         assert_eq!(try_skip_char_literal("'a + 'b", 0, 1), None);
@@ -433,14 +448,18 @@ mod tests {
         assert!(!contains_no_main_attr("let _ = stringify!(#![no_main]);"));
         assert!(!contains_no_std_attr("#![no_main]\nmod inner { #![no_std] }"));
         assert!(contains_no_main_attr("#![cfg_attr(any(), no_main)]\n#![ /* a */ no_main // b\n]"));
-        assert!(!contains_no_main_attr("#![cfg_attr(any(a, b), doc = \"text\", cfg_attr(c, no_main))]"));
+        assert!(!contains_no_main_attr(
+            "#![cfg_attr(any(a, b), doc = \"text\", cfg_attr(c, no_main))]"
+        ));
         assert!(!contains_no_main_attr("#[other(#[no_main])]"));
         assert!(!contains_no_main_attr(r#"#![doc = "no_main"]"#));
         assert!(!contains_no_main_attr("#![cfg_attr(any(a, no_main), allow(dead_code, no_main))]"));
         assert!(!contains_no_main_attr("#![other_no_main] // #[no_main]\n/* #![no_main] */"));
-        assert!(!contains_no_main_attr(r##"r#"
+        assert!(!contains_no_main_attr(
+            r##"r#"
 #![no_main]
-"#"##));
+"#"##
+        ));
         assert!(contains_no_std_attr("#![ no_std ]"));
         assert!(!contains_no_std_attr(r#"#![doc = "no_std"]"#));
     }
@@ -450,7 +469,9 @@ mod tests {
         assert!(contains_no_main_attr("#![cfg_attr(all(), no_main)]"));
         assert!(contains_no_main_attr("#![cfg_attr(true, no_main)]"));
         assert!(contains_no_std_attr("#![cfg_attr(all(), no_std)]"));
-        assert!(contains_no_main_attr("#![cfg_attr(not(any()), doc = \"x\", cfg_attr(all(), no_main))]"));
+        assert!(contains_no_main_attr(
+            "#![cfg_attr(not(any()), doc = \"x\", cfg_attr(all(), no_main))]"
+        ));
         assert!(contains_no_main_attr("#![cfg_attr(all(all(), not(any())), no_main)]"));
         assert!(contains_no_main_attr("#![cfg_attr(any(all(), foo), allow(a, b), no_main,)]"));
         assert!(contains_no_main_attr("#![cfg_attr(not(not(all())), no_main)]"));
@@ -470,7 +491,9 @@ mod tests {
         assert!(!contains_no_main_attr("#![cfg_attr(not(any(foo, false)), no_main)]"));
         assert!(!contains_no_main_attr("#![cfg_attr(all(), no_main(), no_main = true)]"));
         assert!(!contains_no_main_attr("#![cfg_attr(all(), cfg_attr(any(), no_main))]"));
-        assert!(!contains_no_main_attr("#![cfg_attr(all(), allow(a, no_main), doc = \"no_main\")]"));
+        assert!(!contains_no_main_attr(
+            "#![cfg_attr(all(), allow(a, no_main), doc = \"no_main\")]"
+        ));
     }
 
     #[test]
@@ -489,7 +512,8 @@ mod tests {
             let (attrs, body) = split_crate_attrs(code.as_str());
             assert_eq!(attrs.as_str(), "#![no_std]\n");
             assert_eq!(body.as_str(), "use core::fmt;\n#[test]\n");
-            let (attrs, body) = split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}");
+            let (attrs, body) =
+                split_crate_attrs("#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n] fn f() {}");
             assert_eq!(attrs.as_str(), "#![doc = stringify!([x])]\n#![\n /* ] */ no_main\n]\n");
             assert_eq!(body.as_str(), " fn f() {}\n");
         }

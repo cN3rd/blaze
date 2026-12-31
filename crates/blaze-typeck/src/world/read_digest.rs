@@ -104,10 +104,10 @@ fn one_head_in_two_tables_has_one_digest() {
 
 #[test]
 fn record_defaults_tag_changes_fn_sig_and_ptys_digests() {
-    use crate::tests::success;
     use crate::hash::{ContentHash, StableHasher};
     use crate::ids::{IntTy, Name, RecordSchema};
     use crate::portable::PortableTys;
+    use crate::tests::success;
 
     let schema = RecordSchema::of_sorted_names(&[Name::of("n")]);
     let ptys_hash = |v: PTys<'_>| {
@@ -138,10 +138,22 @@ fn record_defaults_tag_changes_fn_sig_and_ptys_digests() {
     let db = digest(&sig(tb.view(), &[rb], outb));
     let da_reordered = digest(&sig(ta_reordered.view(), &[ra_reordered], outa_reordered));
 
-    assert_ne!(da, db, "same-schema records with distinct defaults tags must produce distinct FnSig digests");
-    assert_ne!(d0, da, "untagged and tagged same-schema records must produce distinct FnSig digests");
-    assert_ne!(d0, db, "untagged and tagged same-schema records must produce distinct FnSig digests");
-    assert_eq!(da, da_reordered, "tagged record FnSig digest must remain independent of table interning order");
+    assert_ne!(
+        da, db,
+        "same-schema records with distinct defaults tags must produce distinct FnSig digests"
+    );
+    assert_ne!(
+        d0, da,
+        "untagged and tagged same-schema records must produce distinct FnSig digests"
+    );
+    assert_ne!(
+        d0, db,
+        "untagged and tagged same-schema records must produce distinct FnSig digests"
+    );
+    assert_eq!(
+        da, da_reordered,
+        "tagged record FnSig digest must remain independent of table interning order"
+    );
 
     let h0 = ptys_hash(t0.view());
     let ha = ptys_hash(ta.view());

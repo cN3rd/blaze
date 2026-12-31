@@ -38,7 +38,7 @@ use alloc::vec::Vec;
 
 use super::check_body;
 use crate::fixture::{Bb, Fx};
-use crate::ids::{List, LangItem};
+use crate::ids::{LangItem, List};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
 use crate::portable::PNode;
@@ -63,7 +63,14 @@ fn world() -> Fx {
     let p_k = fx.strukt("P", 1, &[]);
     let (p_t, p_u) = (fx.adt(p_k, &[p0]), fx.adt(p_k, &[p1]));
     let t_unsize_u = fx.bound(unsize, &[p0, p1]);
-    let cu = fx.imp("impl CoerceUnsized<P<U>> for P<T>", 2, p_t, Some((coerce, &[p_u])), &[], Vec::from([t_unsize_u]));
+    let cu = fx.imp(
+        "impl CoerceUnsized<P<U>> for P<T>",
+        2,
+        p_t,
+        Some((coerce, &[p_u])),
+        &[],
+        Vec::from([t_unsize_u]),
+    );
     fx.unsized_param(cu, 0);
     fx.unsized_param(cu, 1);
 
@@ -86,7 +93,8 @@ fn world() -> Fx {
     let lock_dyn = fx.adt(lock_k, &[u8_, dyn_tr]);
     let bad_dyn = fx.adt(bad_k, &[dyn_tr]);
     let lock_c = fx.adt(lock_k, &[u8_, c]);
-    let (ret_a, ret_b, ret_d) = (fx.adt(p_k, &[lock_dyn]), fx.adt(p_k, &[bad_dyn]), fx.adt(p_k, &[lock_c]));
+    let (ret_a, ret_b, ret_d) =
+        (fx.adt(p_k, &[lock_dyn]), fx.adt(p_k, &[bad_dyn]), fx.adt(p_k, &[lock_c]));
     fx.func("a", 0, &[c], ret_a, Vec::new());
     fx.func("b", 0, &[c], ret_b, Vec::new());
     fx.func("d", 0, &[c], ret_d, Vec::new());

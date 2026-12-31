@@ -63,7 +63,11 @@ fn record(order: &[usize]) -> Emitted {
             e.targets.push(all[i]);
             if !seen[i] {
                 seen[i] = true;
-                e.words.push(Word { at: must_ok(u32::try_from(8 * i)), target: must_ok(u32::try_from(k)), addend: 0 });
+                e.words.push(Word {
+                    at: must_ok(u32::try_from(8 * i)),
+                    target: must_ok(u32::try_from(k)),
+                    addend: 0,
+                });
             }
         }
         e.text.extend_from_slice(b"puts");
@@ -95,7 +99,6 @@ fn text_append_fits_both_the_wire_count_and_host_slice() {
 
 #[test]
 fn duplicate_declarations_require_valid_and_equal_name_bytes() {
-
     let mut e = record(&[0, 0, 5]);
     let symbol = e.declared[0].symbol;
     e.declared[1].at = u32::MAX;
@@ -112,10 +115,13 @@ fn duplicate_declarations_require_valid_and_equal_name_bytes() {
 /// order (rule 25), or if a row's kind, item or name comes back other than it went in.
 #[test]
 fn declared_section_round_trips_and_is_canonical() {
-
     let first = bytes_of(record(&[0, 1, 2, 3, 4, 5]));
     let second = bytes_of(record(&[5, 4, 3, 2, 1, 0, 0, 2]));
-    assert_eq!(first.as_slice(), second.as_slice(), "the order of insertion (and a repeated target) does not reach the bytes");
+    assert_eq!(
+        first.as_slice(),
+        second.as_slice(),
+        "the order of insertion (and a repeated target) does not reach the bytes"
+    );
     assert_eq!(first.as_slice()[..8], MAGIC, "the head is the form's");
     let view = match read(first.as_slice()) {
         Ok(view) => view,
@@ -123,16 +129,37 @@ fn declared_section_round_trips_and_is_canonical() {
     };
     assert_eq!(view.declared_count(), 5, "one row per in-program target, none for the outside one");
     for i in 1..view.declared_count() {
-        assert!(view.declared(i - 1).symbol < view.declared(i).symbol, "rows sorted by symbol, each once");
+        assert!(
+            view.declared(i - 1).symbol < view.declared(i).symbol,
+            "rows sorted by symbol, each once"
+        );
     }
     let callee = view.declared_of(Symbol::of_name("callee"));
-    assert_eq!(callee.map(|d| (d.kind, d.item, d.name)), Some((DeclaredKind::Instance, 0x11, &b"callee instance name"[..])));
+    assert_eq!(
+        callee.map(|d| (d.kind, d.item, d.name)),
+        Some((DeclaredKind::Instance, 0x11, &b"callee instance name"[..]))
+    );
     let vtable = view.declared_of(Symbol::of_name("VTABLE"));
-    assert_eq!(vtable.map(|d| (d.kind, d.item, d.name)), Some((DeclaredKind::Vtable, 0x33, &b"concrete tree, trait args"[..])));
-    assert_eq!(view.declared_of(Symbol::of_name("puts")), None, "an outside name is no declared instance");
-    assert_eq!(view.name(Symbol::of_name("puts")), Some("puts"), "the C names keep their place in the text");
+    assert_eq!(
+        vtable.map(|d| (d.kind, d.item, d.name)),
+        Some((DeclaredKind::Vtable, 0x33, &b"concrete tree, trait args"[..]))
+    );
+    assert_eq!(
+        view.declared_of(Symbol::of_name("puts")),
+        None,
+        "an outside name is no declared instance"
+    );
+    assert_eq!(
+        view.name(Symbol::of_name("puts")),
+        Some("puts"),
+        "the C names keep their place in the text"
+    );
     let again = bytes_of(view.to_emitted());
-    assert_eq!(first.as_slice(), again.as_slice(), "read, back in memory, sealed again: equal bytes");
+    assert_eq!(
+        first.as_slice(),
+        again.as_slice(),
+        "read, back in memory, sealed again: equal bytes"
+    );
 }
 
 /// Prints `bzcode03: every truncation and 4096 seeded bit flips are refused by a typed error`.
@@ -140,10 +167,13 @@ fn declared_section_round_trips_and_is_canonical() {
 /// are untrusted, and `read` is where they are checked, once.
 #[test]
 fn truncations_and_bit_flips_are_refused() {
-
     let mut bytes = bytes_of(record(&[0, 1, 2, 3, 4, 5]));
     for len in 0..bytes.as_slice().len() {
-        assert!(read(&bytes.as_slice()[..len]).is_err(), "the prefix of {len} of {} bytes is refused", bytes.as_slice().len());
+        assert!(
+            read(&bytes.as_slice()[..len]).is_err(),
+            "the prefix of {len} of {} bytes is refused",
+            bytes.as_slice().len()
+        );
     }
     let flipped = bytes.as_mut_slice();
     // xorshift64 from a fixed seed: the sample is the same on every machine and every run.
@@ -165,7 +195,6 @@ fn truncations_and_bit_flips_are_refused() {
 /// which form it is (rule 26: reported and rebuilt).
 #[test]
 fn an_old_form_is_refused_by_both_numbers() {
-
     let mut record_bytes = bytes_of(record(&[0, 1, 2, 3, 4, 5]));
     let bytes = record_bytes.as_mut_slice();
     bytes[..8].copy_from_slice(b"bzcode03");
@@ -182,7 +211,6 @@ fn an_old_form_is_refused_by_both_numbers() {
 /// if a record whose section and targets disagree seals: a walk must trust the section.
 #[test]
 fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
-
     {
         // The control.
         assert!(seal(record(&[0, 1, 2, 3, 4, 5])).is_ok(), "the control seals");
@@ -197,12 +225,30 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
         );
         // Only the unused row: an extra row for a symbol no target is.
         let mut e = record(&[0, 1, 2, 3, 4, 5]);
-        e.declared.push(super::DeclaredRow { symbol: Symbol::of_name("nobody"), kind: DeclaredKind::Static, item: 7, at: 0, len: 0 });
-        assert_eq!(seal(e).err(), Some(FormError::DeclaredUnused { symbol: Symbol::of_name("nobody"), kind: DeclaredKind::Static }));
+        e.declared.push(super::DeclaredRow {
+            symbol: Symbol::of_name("nobody"),
+            kind: DeclaredKind::Static,
+            item: 7,
+            at: 0,
+            len: 0,
+        });
+        assert_eq!(
+            seal(e).err(),
+            Some(FormError::DeclaredUnused {
+                symbol: Symbol::of_name("nobody"),
+                kind: DeclaredKind::Static
+            })
+        );
         // Only the missing row: a target added after the declare.
         let mut e = record(&[0, 1, 2, 3, 4, 5]);
         e.targets.push(target(Space::Static, "UNDECLARED"));
-        assert_eq!(seal(e).err(), Some(FormError::DeclaredMissing { symbol: Symbol::of_name("UNDECLARED"), space: Space::Static }));
+        assert_eq!(
+            seal(e).err(),
+            Some(FormError::DeclaredMissing {
+                symbol: Symbol::of_name("UNDECLARED"),
+                space: Space::Static
+            })
+        );
         // A row of the wrong space for its target.
         let mut e = record(&[0, 1, 2, 3, 4, 5]);
         for r in e.declared.iter_mut() {
@@ -213,13 +259,26 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
         }
         let err = seal(e).err();
         assert!(
-            matches!(err, Some(FormError::DeclaredUnused { kind: DeclaredKind::TlsGetter, .. }) | Some(FormError::DeclaredSpace { .. })),
+            matches!(
+                err,
+                Some(FormError::DeclaredUnused { kind: DeclaredKind::TlsGetter, .. })
+                    | Some(FormError::DeclaredSpace { .. })
+            ),
             "a static declared as a getter is refused, got {err:?}"
         );
         // Two different rows of one symbol.
         let mut e = record(&[0, 1, 2, 3, 4, 5]);
-        e.declared.push(super::DeclaredRow { symbol: Symbol::of_name("ANSWER"), kind: DeclaredKind::Static, item: 0x99, at: 0, len: 0 });
-        assert_eq!(seal(e).err(), Some(FormError::DeclaredTwice { symbol: Symbol::of_name("ANSWER") }));
+        e.declared.push(super::DeclaredRow {
+            symbol: Symbol::of_name("ANSWER"),
+            kind: DeclaredKind::Static,
+            item: 0x99,
+            at: 0,
+            len: 0,
+        });
+        assert_eq!(
+            seal(e).err(),
+            Some(FormError::DeclaredTwice { symbol: Symbol::of_name("ANSWER") })
+        );
         // A producer with no row for a target: `declare` refuses it by name.
         struct Nobody;
         impl Declares for Nobody {
@@ -230,6 +289,12 @@ fn the_seal_refuses_a_section_that_disagrees_with_the_targets() {
         let mut e = Emitted::new();
         e.code.extend_from_slice(&RET.to_le_bytes());
         e.targets.push(target(Space::Func, "callee"));
-        assert_eq!(declare(&mut e, &Nobody).err(), Some(FormError::DeclaredMissing { symbol: Symbol::of_name("callee"), space: Space::Func }));
+        assert_eq!(
+            declare(&mut e, &Nobody).err(),
+            Some(FormError::DeclaredMissing {
+                symbol: Symbol::of_name("callee"),
+                space: Space::Func
+            })
+        );
     }
 }

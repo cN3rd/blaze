@@ -196,10 +196,13 @@ fn rust_files(dirs: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
 }
 
 fn read_all(paths: &[PathBuf]) -> Vec<String> {
-    paths.iter().map(|path| match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => panic!("reading {}: {error}", path.display()),
-    }).collect()
+    paths
+        .iter()
+        .map(|path| match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) => panic!("reading {}: {error}", path.display()),
+        })
+        .collect()
 }
 
 fn manifest_dir() -> &'static Path {
@@ -379,12 +382,18 @@ fn special_tokens_lex_alike_at_every_offset_of_a_window() {
 #[test]
 fn every_file_of_the_corpus_lexes_alike() {
     let root = manifest_dir().join("../..");
-    let cache = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from)
-        .unwrap_or_else(|| root.join("target")).join("test-rust-src-cache");
+    let cache = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.join("target"))
+        .join("test-rust-src-cache");
     let library = blaze_toolchain::source::materialize(&root, &cache, true)
         .expect("materialize pinned Rust library");
     let files = rust_files([library, root.join("crates"), root.join("harness")]);
-    assert!(files.len() > 7000, "{} files in the pinned library, crates/ and harness/", files.len());
+    assert!(
+        files.len() > 7000,
+        "{} files in the pinned library, crates/ and harness/",
+        files.len()
+    );
     let (next, read) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let workers = std::thread::available_parallelism().map_or(4, |it| it.get());
     std::thread::scope(|scope| {
@@ -446,7 +455,10 @@ fn mutated_texts_lex_alike() {
                 }
                 _ => {
                     let len = text[at..].chars().next().map_or(0, char::len_utf8);
-                    text.replace_range(at..at + len, PIECES[rng.next_u64() as usize % (PIECES.len())]);
+                    text.replace_range(
+                        at..at + len,
+                        PIECES[rng.next_u64() as usize % (PIECES.len())],
+                    );
                 }
             }
         }

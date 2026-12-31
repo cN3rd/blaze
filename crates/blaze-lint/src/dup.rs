@@ -14,10 +14,10 @@
 //!
 //! Pure, deterministic, `#![no_std]`, `#![forbid(unsafe_code)]`, explicit allocator only.
 
+use crate::Span;
 use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::collections::BTreeMap;
 use std::vec::Vec;
-use crate::{Span};
 
 /// One extracted function item with its alpha-normalized BLAKE3 fingerprint and 5-gram shingles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,12 +90,8 @@ pub struct HealthLimits {
 }
 
 impl HealthLimits {
-    pub const DEFAULT: HealthLimits = HealthLimits {
-        min_dup_tokens: 24,
-        max_nesting: 5,
-        max_branches: 24,
-        max_fn_tokens: 320,
-    };
+    pub const DEFAULT: HealthLimits =
+        HealthLimits { min_dup_tokens: 24, max_nesting: 5, max_branches: 24, max_fn_tokens: 320 };
 }
 
 /// One code-health finding on a function or expression.
@@ -150,7 +146,10 @@ fn lex(text: &str) -> Vec<Tok> {
     for t in tokenize(text, FrontmatterAllowed::No) {
         let start = pos;
         pos += t.len;
-        if !matches!(t.kind, TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }) {
+        if !matches!(
+            t.kind,
+            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+        ) {
             toks.push(Tok { kind: t.kind, start, end: pos });
         }
     }
@@ -165,7 +164,10 @@ struct Header {
 // Both scanners skip function pointers, declarations and parentheses in generic bounds.
 fn header(toks: &[Tok], text: &str, i: usize) -> Option<Header> {
     let keyword = toks.get(i)?;
-    if keyword.kind != TokenKind::Ident || keyword.spelling(text) != "fn" || !toks.get(i + 1)?.ident() {
+    if keyword.kind != TokenKind::Ident
+        || keyword.spelling(text) != "fn"
+        || !toks.get(i + 1)?.ident()
+    {
         return None;
     }
     let mut groups = 0usize;
@@ -176,7 +178,8 @@ fn header(toks: &[Tok], text: &str, i: usize) -> Option<Header> {
     for (j, &tok) in toks.iter().enumerate().skip(i + 2) {
         // Stop malformed headers at the next named function. A function
         // pointer in a bound or parameter has no name after its keyword.
-        if tok.kind == TokenKind::Ident && tok.spelling(text) == "fn"
+        if tok.kind == TokenKind::Ident
+            && tok.spelling(text) == "fn"
             && toks.get(j + 1).is_some_and(|t| t.ident())
         {
             return None;
@@ -185,7 +188,9 @@ fn header(toks: &[Tok], text: &str, i: usize) -> Option<Header> {
         if groups == 0 {
             // A contract is an expression, so its comparisons cannot change
             // the signature's generic depth or hide the following body.
-            if params.is_some() && angles == 0 && tok.kind == TokenKind::Ident
+            if params.is_some()
+                && angles == 0
+                && tok.kind == TokenKind::Ident
                 && matches!(tok.spelling(text), "requires" | "ensures" | "decreases")
                 && !matches!(prev.kind, TokenKind::Colon | TokenKind::Dot)
             {
@@ -193,15 +198,20 @@ fn header(toks: &[Tok], text: &str, i: usize) -> Option<Header> {
             }
             if !contract && tok.kind == TokenKind::Lt {
                 angles += 1;
-            } else if !contract && tok.kind == TokenKind::Gt && !matches!(prev.kind, TokenKind::Minus | TokenKind::Or) {
+            } else if !contract
+                && tok.kind == TokenKind::Gt
+                && !matches!(prev.kind, TokenKind::Minus | TokenKind::Or)
+            {
                 angles = angles.checked_sub(1)?;
             } else if angles == 0 {
                 if tok.kind == TokenKind::OpenBrace {
                     // A contextual keyword after `->` or `::` names the return type.
-                    let type_name = j >= 3 && matches!(
-                        (toks.get(j - 3)?.kind, toks.get(j - 2)?.kind),
-                        (TokenKind::Colon, TokenKind::Colon) | (TokenKind::Minus, TokenKind::Gt)
-                    );
+                    let type_name = j >= 3
+                        && matches!(
+                            (toks.get(j - 3)?.kind, toks.get(j - 2)?.kind),
+                            (TokenKind::Colon, TokenKind::Colon)
+                                | (TokenKind::Minus, TokenKind::Gt)
+                        );
                     if !crate::rules::signature_group(true, prev.spelling(text), type_name) {
                         return Some(Header { params: params?, open: j });
                     }
@@ -235,7 +245,12 @@ struct Binding<'a> {
 
 fn value_name(word: &str) -> bool {
     !matches!(word, "self" | "mut" | "ref" | "_")
-        && !word.strip_prefix("r#").unwrap_or(word).as_bytes().first().is_some_and(u8::is_ascii_uppercase)
+        && !word
+            .strip_prefix("r#")
+            .unwrap_or(word)
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_uppercase)
 }
 
 fn seed_params<'a>(params: &[Tok], text: &'a str, locals: &mut Vec<Binding<'a>>) {
@@ -253,7 +268,9 @@ fn seed_params<'a>(params: &[Tok], text: &'a str, locals: &mut Vec<Binding<'a>>)
             in_type = true;
         } else if tok.opens_group() || tok.kind == TokenKind::Lt {
             depth += 1;
-        } else if tok.closes_group() || (tok.kind == TokenKind::Gt && (i == 0 || params[i - 1].kind != TokenKind::Minus)) {
+        } else if tok.closes_group()
+            || (tok.kind == TokenKind::Gt && (i == 0 || params[i - 1].kind != TokenKind::Minus))
+        {
             depth = depth.saturating_sub(1);
         }
     }
@@ -266,7 +283,7 @@ fn local_id<'a>(
     i: usize,
     depth: usize,
     locals: &mut Vec<Binding<'a>>,
-    active: &BTreeMap<(&'a str, usize), ()>
+    active: &BTreeMap<(&'a str, usize), ()>,
 ) -> Option<usize> {
     let word = toks[i].spelling(text);
     let prev = toks[i - 1].kind;
@@ -288,7 +305,9 @@ fn local_id<'a>(
         before = before.checked_sub(1)?;
     }
     let keyword = toks[before].spelling(text);
-    if matches!(keyword, "let" | "for") && !(next == TokenKind::Colon && toks[i + 2].kind == TokenKind::Colon) {
+    if matches!(keyword, "let" | "for")
+        && !(next == TokenKind::Colon && toks[i + 2].kind == TokenKind::Colon)
+    {
         let block = keyword == "for" || matches!(toks[before - 1].spelling(text), "if" | "while");
         let pending = Some(if block { TokenKind::OpenBrace } else { TokenKind::Semi });
         let id = locals.len();
@@ -323,12 +342,7 @@ pub fn fingerprint_file(file_id: u32, text: &str, min_tokens: u32) -> Vec<FnFing
     }
 }
 
-fn fingerprint_file_into(
-    file_id: u32,
-    text: &str,
-    min_tokens: u32,
-    out: &mut Vec<FnFingerprint>,
-) {
+fn fingerprint_file_into(file_id: u32, text: &str, min_tokens: u32, out: &mut Vec<FnFingerprint>) {
     let toks = lex(text);
     let mut locals = Vec::new();
     // Keep every active shadow by id. Lookup and block exit stay logarithmic
@@ -408,7 +422,13 @@ fn fingerprint_file_into(
                     }
                 }
                 // Length framing also handles embedded NULs in literal source.
-                let tag = if matches!(tok.kind, TokenKind::Literal { .. }) { 1 } else if tok.ident() { 2 } else { 3 };
+                let tag = if matches!(tok.kind, TokenKind::Literal { .. }) {
+                    1
+                } else if tok.ident() {
+                    2
+                } else {
+                    3
+                };
                 let bytes = tok.spelling(text).as_bytes();
                 hasher.update(&[tag]).update(&(tok.end - tok.start).to_le_bytes()).update(bytes);
                 let mut code = u64::from(tag);
@@ -538,10 +558,15 @@ fn find_duplicates_into(fingerprints: &[FnFingerprint], mut emit: impl FnMut(Dup
 
     // 2. Stop each bucket scan as soon as the size ratio exceeds 5:4.
     let subset = |omit: u64, idx: usize| {
-        fingerprints.get(idx).into_iter().flat_map(|fp| fp.minhash).filter(move |&hash| hash != omit)
+        fingerprints
+            .get(idx)
+            .into_iter()
+            .flat_map(|fp| fp.minhash)
+            .filter(move |&hash| hash != omit)
     };
     by_sig.sort_unstable_by(|&(ha, a), &(hb, b)| {
-        subset(ha, a).cmp(subset(hb, b))
+        subset(ha, a)
+            .cmp(subset(hb, b))
             .then_with(|| fingerprints[a].token_count.cmp(&fingerprints[b].token_count))
             .then_with(|| site(&fingerprints[a]).cmp(&site(&fingerprints[b])))
     });
@@ -582,7 +607,8 @@ fn ends_operand(tok: Tok, text: &str) -> bool {
             "move" | "async" | "return" | "break" | "yield" | "if" | "while" | "in" | "match"
         );
     }
-    tok.closes_group() || matches!(tok.kind, TokenKind::RawIdent | TokenKind::Literal { .. } | TokenKind::Question)
+    tok.closes_group()
+        || matches!(tok.kind, TokenKind::RawIdent | TokenKind::Literal { .. } | TokenKind::Question)
 }
 
 struct HealthBlock {
@@ -651,8 +677,13 @@ pub fn analyze_health(text: &str, limits: HealthLimits) -> Vec<HealthFinding> {
                     });
                 }
                 if branches >= limits.max_branches || body_tokens >= limits.max_fn_tokens {
-                    let metric = if branches >= limits.max_branches { branches } else { body_tokens };
-                    let limit = if branches >= limits.max_branches { limits.max_branches } else { limits.max_fn_tokens };
+                    let metric =
+                        if branches >= limits.max_branches { branches } else { body_tokens };
+                    let limit = if branches >= limits.max_branches {
+                        limits.max_branches
+                    } else {
+                        limits.max_fn_tokens
+                    };
                     out.push(HealthFinding {
                         kind: HealthKind::HighComplexity,
                         range: fn_span,
@@ -662,18 +693,28 @@ pub fn analyze_health(text: &str, limits: HealthLimits) -> Vec<HealthFinding> {
                 }
             }
         }
-        if tok.kind == TokenKind::Ident && matches!(tok.spelling(text), "if" | "match" | "for" | "while" | "loop")
+        if tok.kind == TokenKind::Ident
+            && matches!(tok.spelling(text), "if" | "match" | "for" | "while" | "loop")
             || matches!(tok.kind, TokenKind::And | TokenKind::Or)
-                && i.checked_sub(1).and_then(|p| toks.get(p)).is_some_and(|prev| ends_operand(*prev, text))
-                && toks.get(i + 1).is_some_and(|next| next.kind == tok.kind && tok.end == next.start)
+                && i.checked_sub(1)
+                    .and_then(|p| toks.get(p))
+                    .is_some_and(|prev| ends_operand(*prev, text))
+                && toks
+                    .get(i + 1)
+                    .is_some_and(|next| next.kind == tok.kind && tok.end == next.start)
         {
             branches += 1;
         }
         if follows_if && tok.kind == TokenKind::OpenBrace {
             if let Some([a, close, otherwise, open, b, end]) = toks.get(i + 1..i + 7) {
-                if close.kind == TokenKind::CloseBrace && otherwise.spelling(text) == "else"
-                    && open.kind == TokenKind::OpenBrace && end.kind == TokenKind::CloseBrace
-                    && matches!((a.spelling(text), b.spelling(text)), ("true", "false") | ("false", "true"))
+                if close.kind == TokenKind::CloseBrace
+                    && otherwise.spelling(text) == "else"
+                    && open.kind == TokenKind::OpenBrace
+                    && end.kind == TokenKind::CloseBrace
+                    && matches!(
+                        (a.spelling(text), b.spelling(text)),
+                        ("true", "false") | ("false", "true")
+                    )
                 {
                     out.push(HealthFinding {
                         kind: HealthKind::RedundantBoolIf,
@@ -689,7 +730,9 @@ pub fn analyze_health(text: &str, limits: HealthLimits) -> Vec<HealthFinding> {
     drop(blocks);
 
     drop(toks);
-    out.sort_unstable_by(|a, b| a.range.start.cmp(&b.range.start).then_with(|| a.kind.cmp(&b.kind)));
+    out.sort_unstable_by(|a, b| {
+        a.range.start.cmp(&b.range.start).then_with(|| a.kind.cmp(&b.kind))
+    });
     out
 }
 
@@ -758,9 +801,10 @@ fn deep_functions_and_truncated_headers_have_bounded_walks() {
         for _ in 0..2048 {
             src.push_str("}");
         }
-        let health = analyze_health(src.as_str(), HealthLimits {
-            max_nesting: 1, max_fn_tokens: u32::MAX, ..HealthLimits::DEFAULT
-        });
+        let health = analyze_health(
+            src.as_str(),
+            HealthLimits { max_nesting: 1, max_fn_tokens: u32::MAX, ..HealthLimits::DEFAULT },
+        );
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::DeepNesting).count(), 2048);
         assert_eq!(health.iter().filter(|h| h.kind == HealthKind::RedundantBoolIf).count(), 1);
         drop(health);
@@ -790,9 +834,13 @@ fn shared_minima_alone_do_not_make_near_clones() {
         for id in 0u32..2048 {
             let h = u64::from(id) * 6 + 3;
             fps.push(FnFingerprint {
-                file_id: id, range: Span::new(0, 80), name_span: Span::new(3, 4),
-                token_count: 40, exact_hash: u128::from(id).to_le_bytes(),
-                minhash: [1, 2, h, h + 1, h + 2, h + 3, h + 4, h + 5], shingle_count: 8,
+                file_id: id,
+                range: Span::new(0, 80),
+                name_span: Span::new(3, 4),
+                token_count: 40,
+                exact_hash: u128::from(id).to_le_bytes(),
+                minhash: [1, 2, h, h + 1, h + 2, h + 3, h + 4, h + 5],
+                shingle_count: 8,
             });
         }
         assert!(find_duplicates(&fps).is_empty());

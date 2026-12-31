@@ -45,7 +45,11 @@ pub enum WireWhy {
 
 impl fmt::Display for WireError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "a stored {} is not one at byte {}: {:?} (rule 3: refused, not read past)", self.what, self.at, self.why)
+        write!(
+            f,
+            "a stored {} is not one at byte {}: {:?} (rule 3: refused, not read past)",
+            self.what, self.at, self.why
+        )
     }
 }
 
@@ -145,7 +149,11 @@ pub(crate) struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) fn new(bytes: &'a [u8], magic: &[u8; 4], what: &'static str) -> Result<Reader<'a>, WireError> {
+    pub(crate) fn new(
+        bytes: &'a [u8],
+        magic: &[u8; 4],
+        what: &'static str,
+    ) -> Result<Reader<'a>, WireError> {
         let mut reader = Reader { bytes, at: 0, what };
         match reader.take(4)? == magic {
             true => Ok(reader),

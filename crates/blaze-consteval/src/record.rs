@@ -4,12 +4,11 @@
 //! The data form is blaze-build's (`blaze_build::data`, the one home of it, agreed with the
 //! build-support lane): the builder places a record as data without converting it.
 
-
+use alloc::vec::Vec;
+pub use blaze_build::data::{DataAlloc, DataRecord, DataReloc, DataTarget};
 use blaze_build::vtable::{VtableKey, VtableRef};
 use blaze_build::{Instance, InstanceKey};
-pub use blaze_build::data::{DataAlloc, DataRecord, DataReloc, DataTarget};
 use blaze_ids::{ContentId, Hasher};
-use alloc::vec::Vec;
 use blaze_ty::TargetLayout;
 use blaze_typeck::{ItemKey, PTy};
 
@@ -173,7 +172,14 @@ impl core::fmt::Debug for ConstRecord {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "ConstRecord {{ key: {:?}, allocs: [", self.key)?;
         for a in self.data.allocs.iter() {
-            write!(f, "{{ bytes: {:?}, align: {}, mutable: {}, relocs: {:?} }}", a.bytes.as_slice(), a.align, a.mutable, a.relocs.as_slice())?;
+            write!(
+                f,
+                "{{ bytes: {:?}, align: {}, mutable: {}, relocs: {:?} }}",
+                a.bytes.as_slice(),
+                a.align,
+                a.mutable,
+                a.relocs.as_slice()
+            )?;
         }
         write!(f, "], reads: {} }}", self.reads.len())
     }

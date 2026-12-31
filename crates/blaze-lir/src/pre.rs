@@ -28,7 +28,6 @@
 //!   (`ANT` intersection guarantees down-safety).
 //! - Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only, zero stored-allocator ADTs.
 
-
 use crate::{GuardedVec, guard_filled, scratch_vec};
 
 use crate::{
@@ -171,7 +170,9 @@ fn set_at<T>(slice: &mut [T], idx: usize, val: T) {
 /// - Calls, intrinsics, asm, pointer/provenance ops (`PtrAdd`, `Expose`, `SlotAddr`, ...),
 /// - Non-deterministic / undef ops (`Uninit`, `Freeze`, `Assume`).
 #[inline]
-pub const fn is_lcm_pure_op(op: Op) -> bool { op.properties().lcm_pure }
+pub const fn is_lcm_pure_op(op: Op) -> bool {
+    op.properties().lcm_pure
+}
 
 #[inline]
 const fn is_commutative_binary(op: Op) -> bool {
@@ -394,9 +395,7 @@ fn value_def_block(view: &View<'_>, inst_block: &[u32], opnd: u32) -> u32 {
 }
 
 /// Runs GVN-PRE / Knoop-Rüthing-Steffen Lazy Code Motion with default options (`PreOpts::default()`).
-pub fn eliminate_partial_redundancies(
-    view: View<'_>,
-) -> Result<(Func, PreStats), SimplifyError> {
+pub fn eliminate_partial_redundancies(view: View<'_>) -> Result<(Func, PreStats), SimplifyError> {
     eliminate_partial_redundancies_with_opts(view, PreOpts::default())
 }
 
@@ -721,7 +720,6 @@ fn pre_round(
     max_exprs: usize,
     verify_output: bool,
 ) -> Result<(Func, PreStats, bool), SimplifyError> {
-
     let blocks = view.blocks();
     if blocks == 0 || view.len() == 0 {
         return Ok((view.to_func_in(), PreStats::default(), false));
@@ -1060,8 +1058,7 @@ fn pre_round(
         // remains available even across a barrier.
         let block = Block(b_u32);
         let term = view.terminator(block);
-        let barrier =
-            (view.params(block).end..term).find(|&i| !view.op(i).properties().removable);
+        let barrier = (view.params(block).end..term).find(|&i| !view.op(i).properties().removable);
         set_at(&mut through_body, b, barrier.is_none());
         set_at(&mut through_term, b, matches!(view.op(term), Op::Jump | Op::Br | Op::Switch));
         for e in 0..num_exprs {
@@ -2302,11 +2299,10 @@ mod tests {
         b.ret(&[result]);
 
         let orig: Func = must_ok(b.finish_checked());
-        let (opt, stats): (Func, PreStats) =
-            must_ok(eliminate_partial_redundancies_with_opts(
-                orig.view(),
-                PreOpts { max_rounds: 1, ..PreOpts::default() },
-            ));
+        let (opt, stats): (Func, PreStats) = must_ok(eliminate_partial_redundancies_with_opts(
+            orig.view(),
+            PreOpts { max_rounds: 1, ..PreOpts::default() },
+        ));
         assert_eq!(stats.critical_edges_split, 256);
         for i in 0u128..=256 {
             let values: [Val; 3] = [Val::Int(0), Val::Int(i), Val::Int(17)];
@@ -2563,9 +2559,7 @@ mod tests {
             );
             assert_eq!(
                 must_ok(eval::run_in(view, &[Val::Int(1)], FUEL)),
-                Outcome::Returned(
-                    [Val::Int(2)].to_vec()
-                )
+                Outcome::Returned([Val::Int(2)].to_vec())
             );
         }
     }
@@ -2598,15 +2592,10 @@ mod tests {
         let orig = must_ok(b.finish_checked());
         let (opt, _) = must_ok(eliminate_partial_redundancies(orig.view()));
         for view in [orig.view(), opt.view()] {
-            assert_eq!(
-                must_ok(eval::run_in(view, &[Val::Int(0)], 64)),
-                Outcome::OutOfFuel
-            );
+            assert_eq!(must_ok(eval::run_in(view, &[Val::Int(0)], 64)), Outcome::OutOfFuel);
             assert_eq!(
                 must_ok(eval::run_in(view, &[Val::Int(1)], 64)),
-                Outcome::Returned(
-                    [Val::Int(2)].to_vec()
-                )
+                Outcome::Returned([Val::Int(2)].to_vec())
             );
         }
     }
@@ -2658,9 +2647,7 @@ mod tests {
         let safe_args = [Val::Int(0), Val::Int(10), Val::Int(0)];
         assert_eq!(
             must_ok(eval::run_in(opt.view(), &safe_args, FUEL)),
-            Outcome::Returned(
-                [Val::Int(0)].to_vec()
-            )
+            Outcome::Returned([Val::Int(0)].to_vec())
         );
         // `cond = 1, y = 0` MUST still trap with `DivByZero`.
         let trap_args = [Val::Int(1), Val::Int(10), Val::Int(0)];

@@ -34,15 +34,22 @@ pub struct BulkStats {
     pub short_io_retries: u64,
 }
 
-pub fn workspace_bulk_stats() -> BulkStats { BulkStats::default() }
+pub fn workspace_bulk_stats() -> BulkStats {
+    BulkStats::default()
+}
 
 pub struct WorkspaceSourceLoader {
     root: PathBuf,
 }
 
 fn checked(root: &Path, rel: &Path) -> io::Result<PathBuf> {
-    if rel.as_os_str().is_empty() || rel.components().any(|part| !matches!(part, Component::Normal(_))) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "source path must be relative to its workspace root"));
+    if rel.as_os_str().is_empty()
+        || rel.components().any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "source path must be relative to its workspace root",
+        ));
     }
     Ok(root.join(rel))
 }
@@ -56,12 +63,18 @@ impl WorkspaceSourceLoader {
         &self.root
     }
 
-    pub fn read_source_bytes(&mut self, path: &Path, len: u64, into: &mut Vec<u8>) -> io::Result<usize> {
+    pub fn read_source_bytes(
+        &mut self,
+        path: &Path,
+        len: u64,
+        into: &mut Vec<u8>,
+    ) -> io::Result<usize> {
         let file = fs::File::open(checked(&self.root, path)?)?;
         if file.metadata()?.len() != len {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "source changed since listing"));
         }
-        let size = usize::try_from(len).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "source is too large"))?;
+        let size = usize::try_from(len)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "source is too large"))?;
         let mut read = Vec::new();
         file.take(len + 1).read_to_end(&mut read)?;
         if read.len() != size {
@@ -81,13 +94,21 @@ impl WorkspaceSourceLoader {
         mut on_file: impl FnMut(usize, &str),
     ) {
         for (index, raw) in rel_paths.iter().enumerate() {
-            if *total_bytes >= max_total_bytes { break; }
+            if *total_bytes >= max_total_bytes {
+                break;
+            }
             let Ok(path) = checked(&self.root, Path::new(raw)) else { continue };
             let Ok(meta) = fs::metadata(&path) else { continue };
             let Ok(len) = usize::try_from(meta.len()) else { continue };
-            if !meta.is_file() || len > max_file_bytes || len > max_total_bytes - *total_bytes { continue; }
+            if !meta.is_file() || len > max_file_bytes || len > max_total_bytes - *total_bytes {
+                continue;
+            }
             read_buf.clear();
-            if fs::File::open(path).and_then(|file| file.take(meta.len() + 1).read_to_end(read_buf)).ok() != Some(len) {
+            if fs::File::open(path)
+                .and_then(|file| file.take(meta.len() + 1).read_to_end(read_buf))
+                .ok()
+                != Some(len)
+            {
                 continue;
             }
             let Ok(text) = std::str::from_utf8(read_buf) else { continue };
@@ -126,7 +147,14 @@ mod tests {
         let mut total = 0;
         let mut buffer = Vec::new();
         let mut found = Vec::new();
-        loader.read_batch_utf8_lenient(&["../outside", "one.rs", "two.rs"], 10, 10, &mut total, &mut buffer, |i, text| found.push((i, text.to_owned())));
+        loader.read_batch_utf8_lenient(
+            &["../outside", "one.rs", "two.rs"],
+            10,
+            10,
+            &mut total,
+            &mut buffer,
+            |i, text| found.push((i, text.to_owned())),
+        );
         assert_eq!(found, [(1, "first".to_owned())]);
         assert_eq!(total, 5);
     }

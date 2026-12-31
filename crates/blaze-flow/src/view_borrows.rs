@@ -4,9 +4,9 @@
 //! Tracks active partial-borrow view loans per CFG point/scope using a 256-bit zero-alloc
 //! [`FieldMask`]. The checker is sans-IO and uses standard collection storage.
 
-use std::vec::Vec;
 use core::cell::Cell;
 use core::fmt;
+use std::vec::Vec;
 
 pub use crate::flow::FieldMask;
 
@@ -117,11 +117,7 @@ impl<'c> ViewLoanSet<'c> {
     /// Create an empty view-loan set with preallocated capacity.
     #[inline]
     pub fn with_capacity(counter: &'c ViewLoanCounter, capacity: usize) -> Self {
-        Self {
-            active: Vec::with_capacity(capacity),
-            lineage: Vec::new(),
-            counter,
-        }
+        Self { active: Vec::with_capacity(capacity), lineage: Vec::new(), counter }
     }
 
     /// Number of currently active view loans.
@@ -315,8 +311,8 @@ impl<'c> ViewLoanSet<'c> {
             if self.is_ancestor_or_self(entry.loan.loan_id, parent_loan) {
                 continue;
             }
-            let kind_conflicts = matches!(kind, ViewLoanKind::Mut)
-                || matches!(entry.loan.kind, ViewLoanKind::Mut);
+            let kind_conflicts =
+                matches!(kind, ViewLoanKind::Mut) || matches!(entry.loan.kind, ViewLoanKind::Mut);
             if kind_conflicts {
                 if let Some(overlap_field) = entry.loan.mask.first_overlap(sub_mask) {
                     return Err(ViewLoanConflict {
@@ -351,7 +347,9 @@ impl<'c> ViewLoanSet<'c> {
     pub fn merge_branch(&mut self, other: &ViewLoanSet<'_>) {
         assert!(core::ptr::eq(self.counter, other.counter), "view loan counters differ");
         for &entry in &other.active {
-            if let Some(existing) = self.active.iter().find(|e| e.loan.loan_id == entry.loan.loan_id) {
+            if let Some(existing) =
+                self.active.iter().find(|e| e.loan.loan_id == entry.loan.loan_id)
+            {
                 debug_assert_eq!(existing.loan, entry.loan);
                 debug_assert_eq!(existing.parent, entry.parent);
             } else {
@@ -434,7 +432,6 @@ mod tests {
         const WALK: u8 = 2;
         const TLS_GETTER: u8 = 3;
 
-
         let counter = ViewLoanCounter::new();
         let mut loans = ViewLoanSet::new(&counter);
 
@@ -474,7 +471,6 @@ mod tests {
         const COL_B: u8 = 65;
         const COL_C: u8 = 200;
 
-
         let counter = ViewLoanCounter::new();
         let mut loans = ViewLoanSet::new(&counter);
 
@@ -507,7 +503,6 @@ mod tests {
         const B: u8 = 2;
         const C: u8 = 3;
         const D: u8 = 4;
-
 
         let counter = ViewLoanCounter::new();
         let mut loans = ViewLoanSet::new(&counter);
@@ -544,7 +539,12 @@ mod tests {
 
         // Widening beyond parent's `{a, b, c}` to include `{d}` fails with `overlap_field = D`.
         assert_eq!(
-            loans.reborrow_narrow(parent, FieldMask::bit(A).union(FieldMask::bit(D)), ViewLoanKind::Shared, 8),
+            loans.reborrow_narrow(
+                parent,
+                FieldMask::bit(A).union(FieldMask::bit(D)),
+                ViewLoanKind::Shared,
+                8
+            ),
             Err(ViewLoanConflict { existing_loan: parent, base_local: 0, overlap_field: D })
         );
 
@@ -555,7 +555,6 @@ mod tests {
 
     #[test]
     fn merge_branch_unions_incoming_loans_cleanly() {
-
         let counter = ViewLoanCounter::new();
         let mut base = ViewLoanSet::with_capacity(&counter, 1);
         let l0 = base.issue_view(0, FieldMask::bit(0), ViewLoanKind::Shared, 0);
@@ -581,7 +580,6 @@ mod tests {
 
     #[test]
     fn forked_roots_and_nested_reborrows_keep_distinct_ids_after_join() {
-
         let counter = ViewLoanCounter::new();
         let base = ViewLoanSet::new(&counter);
         let mut b1 = base.clone();
@@ -618,7 +616,6 @@ mod tests {
     #[test]
     #[should_panic]
     fn merge_branch_rejects_distinct_counters() {
-
         let first = ViewLoanCounter::new();
         let second = ViewLoanCounter::new();
         let mut left = ViewLoanSet::new(&first);
@@ -831,7 +828,6 @@ mod tests {
 
     #[test]
     fn diamond_killing_different_ancestors_preserves_both_after_join() {
-
         let counter = ViewLoanCounter::new();
         let mut b1 = ViewLoanSet::new(&counter);
         let mask = FieldMask::bit(0);
@@ -850,7 +846,6 @@ mod tests {
 
     #[test]
     fn killing_intermediate_reborrow_preserves_active_ancestors() {
-
         let counter = ViewLoanCounter::new();
         let oracle_counter = ViewLoanCounter::new();
         let mut set = ViewLoanSet::new(&counter);
@@ -904,8 +899,7 @@ mod tests {
             match t.below(5, "op") {
                 0 => {
                     let (arr, mask) = draw_fields(t);
-                    let kind =
-                        if t.coin("mut") { ViewLoanKind::Mut } else { ViewLoanKind::Shared };
+                    let kind = if t.coin("mut") { ViewLoanKind::Mut } else { ViewLoanKind::Shared };
                     let got = set.issue_view_checked(
                         local,
                         mask,
@@ -938,8 +932,11 @@ mod tests {
                 }
                 2 => {
                     let (arr, mask) = draw_fields(t);
-                    let kind =
-                        if t.coin("reborrow_mut") { ViewLoanKind::Mut } else { ViewLoanKind::Shared };
+                    let kind = if t.coin("reborrow_mut") {
+                        ViewLoanKind::Mut
+                    } else {
+                        ViewLoanKind::Shared
+                    };
                     let parent_id = if !oracle.loans.is_empty() && t.coin("existing_parent") {
                         let idx = t.index(oracle.loans.len(), "parent_idx");
                         oracle.loans.get(idx).map_or(0, |l| l.loan_id)

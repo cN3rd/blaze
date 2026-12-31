@@ -84,9 +84,15 @@ fn ext_outside() -> u8 { unsafe { ext(1) } }
 
 /// The bodies that must check clean, each with the rule it proves.
 const CLEAN: &[(&str, &str)] = &[
-    ("ext_call", "a block's extern block declares its fn (the call is a `u8`) and its static (a `u32`) in the block"),
+    (
+        "ext_call",
+        "a block's extern block declares its fn (the call is a `u8`) and its static (a `u32`) in the block",
+    ),
     ("ext_before", "a block's foreign fn is in scope before its declaration"),
-    ("ext_never", "core's `panic_fmt` shape: an attributed foreign fn of `extern \"Rust\"` returning `!`"),
+    (
+        "ext_never",
+        "core's `panic_fmt` shape: an attributed foreign fn of `extern \"Rust\"` returning `!`",
+    ),
 ];
 
 /// The bodies that must be refused, with the finding each must have.
@@ -104,10 +110,18 @@ const LIBRARY: &[(&str, &[&str])] = &[("core", &["panicking", "panic_fmt"])];
 fn an_extern_block_in_a_body_declares_its_fns_and_statics() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/exts/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "exts", dir: "/exts/", root: "/exts/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "exts",
+        dir: "/exts/",
+        root: "/exts/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -116,11 +130,16 @@ fn an_extern_block_in_a_body_declares_its_fns_and_statics() {
     let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let find = |krate: usize, segments: &[&str]| {
-        names::path(&names, names.root(krate), Namespace::Values, Written { kind: PathKind::Plain, segments })
-            .ok()
-            .and_then(|f| f.whole(segments.len()))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
+        names::path(
+            &names,
+            names.root(krate),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments },
+        )
+        .ok()
+        .and_then(|f| f.whole(segments.len()))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{segments:?}` from crate {krate}'s root"))
     };
     let prepared = &Prepares::new();
     let mut buckets = None;
@@ -134,8 +153,16 @@ fn an_extern_block_in_a_body_declares_its_fns_and_statics() {
         cases.push((n.to_string(), find(0, &[n]), "must be refused", Some(w)));
     }
     for &(krate, path) in LIBRARY {
-        let ix = crates.iter().position(|c| c.name == krate).unwrap_or_else(|| panic!("{krate} among the crates"));
-        cases.push((format!("{krate}::{}", path.join("::")), find(ix, path), "a library fn whose body declares an extern block and calls its fn", None));
+        let ix = crates
+            .iter()
+            .position(|c| c.name == krate)
+            .unwrap_or_else(|| panic!("{krate} among the crates"));
+        cases.push((
+            format!("{krate}::{}", path.join("::")),
+            find(ix, path),
+            "a library fn whose body declares an extern block and calls its fn",
+            None,
+        ));
     }
     for (name, key, proves, want) in cases {
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Fn(key)) {
@@ -154,7 +181,15 @@ fn an_extern_block_in_a_body_declares_its_fns_and_statics() {
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match (check_body(&mut records, &body, &scope), want) {
             (Ok(_), None) => report.push(format!("{name}: clean")),
             (Err(CheckFail::Diags { diags, .. }), Some(w)) if format!("{diags:?}").contains(w) => {
@@ -179,6 +214,14 @@ fn an_extern_block_in_a_body_declares_its_fns_and_statics() {
     for line in &report {
         println!("{line}");
     }
-    let why: Vec<String> = report.iter().filter(|l| !l.contains(": clean")).map(|l| l.chars().take(300).collect()).collect();
-    assert!(failed.is_empty(), "bodies that did not check as they must: {failed:?}\n{}", why.join("\n"));
+    let why: Vec<String> = report
+        .iter()
+        .filter(|l| !l.contains(": clean"))
+        .map(|l| l.chars().take(300).collect())
+        .collect();
+    assert!(
+        failed.is_empty(),
+        "bodies that did not check as they must: {failed:?}\n{}",
+        why.join("\n")
+    );
 }

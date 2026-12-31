@@ -25,7 +25,6 @@
 //! lengths `const MAX_DEC_N: usize = $T::MAX.ilog10() as usize + 1;` (core/src/fmt/num.rs) and
 //! `const SIZE: usize = $unsigned::MAX.ilog10() as usize + 1;` (alloc/src/string.rs) call it.
 
-
 use blaze_typeck::{BinOp, Expr, ExprId};
 
 use super::super::{Machine, Mode, R, malformed};
@@ -42,10 +41,12 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk,
     /// `if` expression `e` whose condition `cond` is compiled by links: the links, then the
     /// consequent, then the end (`C::IfLetEnd`), which places the `else` block at the fail list.
     pub(super) fn if_let(&mut self, cc: &mut Cc<'w, '_>, e: ExprId, cond: ExprId) -> R<()> {
-        let Expr::If { then, .. } = self.expr_c(cc, e)? else { return Err(malformed("an `if let` that is not an `if`")) };
+        let Expr::If { then, .. } = self.expr_c(cc, e)? else {
+            return Err(malformed("an `if let` that is not an `if`"));
+        };
         let dst = self.reg(cc, Kind::V)?;
         let fail = self.list(cc);
-        { 
+        {
             cc.tasks.push(C::IfLetEnd { e, dst, fail });
             cc.tasks.push(C::Eval(then, Mode::Value));
             cc.tasks.push(C::CondLink { e: cond, fail });
@@ -60,44 +61,92 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk,
             C::CondLink { e, fail } => match self.expr_c(cc, e)? {
                 // Left before right: the right is pushed first, so it is taken after.
                 Expr::Binary { op: BinOp::And, lhs, rhs } => {
-                    { 
-                        cc.tasks.push(C::CondLink { e: rhs, fail });
-                        cc.tasks.push(C::CondLink { e: lhs, fail });
-                    }
+                    cc.tasks.push(C::CondLink { e: rhs, fail });
+                    cc.tasks.push(C::CondLink { e: lhs, fail });
                 }
                 Expr::Let { pat, init } => {
                     // As a `match` scrutinee: a register local is matched through a copy unless
                     // the pattern binds by reference.
-                    let mode = if !self.binds_by_ref(cc, pat) && self.reg_local(cc, init).is_some() { Mode::Value } else { Mode::Place };
-                    { 
+                    let mode = if !self.binds_by_ref(cc, pat) && self.reg_local(cc, init).is_some()
+                    {
+                        Mode::Value
+                    } else {
+                        Mode::Place
+                    };
+                    {
                         cc.tasks.push(C::CondLet { e, fail });
                         cc.tasks.push(C::Eval(init, mode));
                     }
                 }
                 Expr::Binary {
-                    op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
-                        | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr
-                        | BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::Or,
+                    op:
+                        BinOp::Add
+                        | BinOp::Sub
+                        | BinOp::Mul
+                        | BinOp::Div
+                        | BinOp::Rem
+                        | BinOp::BitAnd
+                        | BinOp::BitOr
+                        | BinOp::BitXor
+                        | BinOp::Shl
+                        | BinOp::Shr
+                        | BinOp::Eq
+                        | BinOp::Ne
+                        | BinOp::Lt
+                        | BinOp::Le
+                        | BinOp::Gt
+                        | BinOp::Ge
+                        | BinOp::Or,
                     ..
                 }
-                | Expr::Missing | Expr::Lit(_) | Expr::Local(_) | Expr::Path(_) | Expr::Paren(_)
-                | Expr::Block { .. } | Expr::If { .. } | Expr::Match { .. } | Expr::Loop { .. }
-                | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. }
-                | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. }
-                | Expr::Unary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-                | Expr::Cast { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-                | Expr::Struct { .. } | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. }
-                | Expr::FormatArgs { .. } | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_)
-                | Expr::AsyncBlock { .. } | Expr::Underscore | Expr::OffsetOf { .. } | Expr::RawRef { .. }
-                | Expr::OutRef { .. } | Expr::ConstBlock { .. } | Expr::Asm { .. } => {
-                    { 
-                        cc.tasks.push(C::CondBool { e, fail });
-                        cc.tasks.push(C::Eval(e, Mode::Value));
-                    }
+                | Expr::Missing
+                | Expr::Lit(_)
+                | Expr::Local(_)
+                | Expr::Path(_)
+                | Expr::Paren(_)
+                | Expr::Block { .. }
+                | Expr::If { .. }
+                | Expr::Match { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::Closure { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(_)
+                | Expr::Do(_)
+                | Expr::Defer(_)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::ConstBlock { .. }
+                | Expr::Asm { .. } => {
+                    cc.tasks.push(C::CondBool { e, fail });
+                    cc.tasks.push(C::Eval(e, Mode::Value));
                 }
             },
             C::CondLet { e, fail } => {
-                let Expr::Let { pat, init } = self.expr_c(cc, e)? else { return Err(malformed("a condition `let` task")) };
+                let Expr::Let { pat, init } = self.expr_c(cc, e)? else {
+                    return Err(malformed("a condition `let` task"));
+                };
                 let s = self.pop_r(cc)?;
                 let ty = self.final_ty_c(cc, init)?;
                 let place = self.as_place(cc, code, s, ty)?;
@@ -109,34 +158,64 @@ impl<'w, 'l, 'g, 't, 'wk, W: ConstWorld, L: Layout> Machine<'w, 'l, 'g, 't, 'wk,
                 self.to_list(cc, fail, j)?;
             }
             C::IfLetEnd { e, dst, fail } => {
-                let Expr::If { else_, .. } = self.expr_c(cc, e)? else { return Err(malformed("an `if let` end task")) };
+                let Expr::If { else_, .. } = self.expr_c(cc, e)? else {
+                    return Err(malformed("an `if let` end task"));
+                };
                 let t = self.pop_r(cc)?;
                 self.emit(code, cc, Op::Move { dst, src: t })?;
                 let end = self.jump(code, cc)?;
                 self.patch(code, cc, fail)?;
                 match else_ {
                     Some(x) => {
-                        { 
-                            cc.tasks.push(C::IfElse { e, dst, jump: end });
-                            cc.tasks.push(C::Eval(x, Mode::Value));
-                        }
+                        cc.tasks.push(C::IfElse { e, dst, jump: end });
+                        cc.tasks.push(C::Eval(x, Mode::Value));
                     }
                     None => {
                         self.emit_unit(code, cc, dst)?;
                         self.patch_one(code, end)?;
-                        { 
+                        {
                             cc.rs.push(dst);
                         }
                     }
                 }
             }
-            C::Eval(..) | C::Adjust(..) | C::Unary(_) | C::Binary(_) | C::Cast(_) | C::Ref(..)
-            | C::RawRef(_) | C::Deref(_) | C::Field(_) | C::Index(_) | C::Aggregate(_) | C::Repeat(_)
-            | C::Struct(_) | C::Call(_) | C::Assign(_) | C::AssignOp(_) | C::IfCond(_)
-            | C::IfThen { .. } | C::IfElse { .. } | C::Logic(_) | C::LogicEnd { .. } | C::Block { .. }
-            | C::BlockEnd(_) | C::StmtEnd { .. } | C::Let { .. } | C::LetElse { .. } | C::LoopBody(_)
-            | C::LoopEnd(_) | C::Break(_) | C::Return(_) | C::Match(_) | C::Arm { .. } | C::Guard { .. }
-            | C::ArmBody { .. } | C::ConstTryFail { .. } => return Err(malformed("a task that is not a condition link's")),
+            C::Eval(..)
+            | C::Adjust(..)
+            | C::Unary(_)
+            | C::Binary(_)
+            | C::Cast(_)
+            | C::Ref(..)
+            | C::RawRef(_)
+            | C::Deref(_)
+            | C::Field(_)
+            | C::Index(_)
+            | C::Aggregate(_)
+            | C::Repeat(_)
+            | C::Struct(_)
+            | C::Call(_)
+            | C::Assign(_)
+            | C::AssignOp(_)
+            | C::IfCond(_)
+            | C::IfThen { .. }
+            | C::IfElse { .. }
+            | C::Logic(_)
+            | C::LogicEnd { .. }
+            | C::Block { .. }
+            | C::BlockEnd(_)
+            | C::StmtEnd { .. }
+            | C::Let { .. }
+            | C::LetElse { .. }
+            | C::LoopBody(_)
+            | C::LoopEnd(_)
+            | C::Break(_)
+            | C::Return(_)
+            | C::Match(_)
+            | C::Arm { .. }
+            | C::Guard { .. }
+            | C::ArmBody { .. }
+            | C::ConstTryFail { .. } => {
+                return Err(malformed("a task that is not a condition link's"));
+            }
         }
         Ok(())
     }
@@ -186,7 +265,11 @@ mod tests {
             "u32",
             "{ if let Opt::Has(log) = checked_ilog10(n) { log } else { panic_display(\"argument of integer logarithm must be positive\") } }",
         );
-        w.konst("L", "u32", "{ let x: Opt = Opt::Has(3); if let Opt::Has(v) = x { v } else { 0 } }");
+        w.konst(
+            "L",
+            "u32",
+            "{ let x: Opt = Opt::Has(3); if let Opt::Has(v) = x { v } else { 0 } }",
+        );
         w.konst("N", "u32", "{ let x: Opt = Opt::No; if let Opt::Has(v) = x { v } else { 5 } }");
         w.konst(
             "CH",
@@ -220,12 +303,32 @@ mod tests {
         w.konst("M", "usize", "ilog10(255) as usize + 1");
         w.konst("ONE", "usize", "ilog10(9) as usize + 1");
         w.assert_build();
-        assert_eq!(eval_int(&mut w, "L"), Ok(3), "`if let` whose pattern matches takes the consequent");
+        assert_eq!(
+            eval_int(&mut w, "L"),
+            Ok(3),
+            "`if let` whose pattern matches takes the consequent"
+        );
         assert_eq!(eval_int(&mut w, "N"), Ok(5), "`if let` whose pattern fails takes the `else`");
-        assert_eq!(eval_int(&mut w, "CH"), Ok(34), "a chain whose links all hold, bindings in scope");
-        assert_eq!(eval_int(&mut w, "CF"), Ok(9), "a chain whose `bool` link is false takes the `else`");
-        assert_eq!(eval_int(&mut w, "CN"), Ok(8), "a chain whose second `let` fails takes the `else`");
-        assert_eq!(eval_int(&mut w, "W"), Ok(6), "`while let` runs while the pattern matches: 3 + 2 + 1 + 0");
+        assert_eq!(
+            eval_int(&mut w, "CH"),
+            Ok(34),
+            "a chain whose links all hold, bindings in scope"
+        );
+        assert_eq!(
+            eval_int(&mut w, "CF"),
+            Ok(9),
+            "a chain whose `bool` link is false takes the `else`"
+        );
+        assert_eq!(
+            eval_int(&mut w, "CN"),
+            Ok(8),
+            "a chain whose second `let` fails takes the `else`"
+        );
+        assert_eq!(
+            eval_int(&mut w, "W"),
+            Ok(6),
+            "`while let` runs while the pattern matches: 3 + 2 + 1 + 0"
+        );
         assert_eq!(eval_int(&mut w, "M"), Ok(3), "`u8::MAX.ilog10() as usize + 1`");
         assert_eq!(eval_int(&mut w, "ONE"), Ok(1), "`9u8.ilog10() as usize + 1`");
     }

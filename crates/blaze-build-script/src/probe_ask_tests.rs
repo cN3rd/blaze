@@ -3,10 +3,12 @@
 //! empty crate, rustix 1.1.5's `LowerExp` snippet, each with the arguments the check printed),
 //! a refusal by name, one key for one question, and the decider agreeing with every row.
 
-
-use crate::pinned::{THISERROR_2_PROBE, TEMPO};
+use crate::pinned::{TEMPO, THISERROR_2_PROBE};
 use crate::probe::{Row, Table, pinned_rows};
-use crate::probe_ask::{Answered, Ask, By, Compile, Decided, Needs, Open, Refused, Rejection, Verdict, Why, answer, classify, decide, feature_rows, ships_rows};
+use crate::probe_ask::{
+    Answered, Ask, By, Compile, Decided, Needs, Open, Refused, Rejection, Verdict, Why, answer,
+    classify, decide, feature_rows, ships_rows,
+};
 
 const WASM: &str = "wasm32-wasip1";
 const HOST: &str = "aarch64-apple-darwin";
@@ -21,7 +23,9 @@ fn nix_probes_consume_escaped_words_without_losing_later_flags() {
     );
     assert_eq!(paths.as_slice(), ["/nix/lib", "/usable dir"]);
     assert_eq!(
-        crate::toolchain::nix_dynamic_linker_in_flags(r#"--dynamic-linker /bad\ path /unrelated --dynamic-linker=/nix/ld"#),
+        crate::toolchain::nix_dynamic_linker_in_flags(
+            r#"--dynamic-linker /bad\ path /unrelated --dynamic-linker=/nix/ld"#
+        ),
         Some("/nix/ld")
     );
 }
@@ -71,7 +75,15 @@ const NUM_TRAITS: &[&str] = &[
     "wasm32-wasip1",
     "-",
 ];
-const RUSTIX: &[&str] = &["--crate-type=rlib", "--emit=metadata", "--target", "wasm32-wasip1", "-o", "/target/debug/build/rustix-b7706fda628b31da/out/rustix_test_can_compile", "-"];
+const RUSTIX: &[&str] = &[
+    "--crate-type=rlib",
+    "--emit=metadata",
+    "--target",
+    "wasm32-wasip1",
+    "-o",
+    "/target/debug/build/rustix-b7706fda628b31da/out/rustix_test_can_compile",
+    "-",
+];
 const RUSTIX_SNIPPET: &str = "fn a(x: &core::num::NonZeroI32, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { core::fmt::LowerExp::fmt(x, f) }\n";
 
 /// The three asks tempo's check stopped on, for the macro side's `wasm32-wasip1`, each answered:
@@ -93,9 +105,15 @@ fn probe_ask_tempos_three_real_probes_are_answered_for_the_macro_side() {
     // The host's table answers none of the three: a row of one triple never answers another,
     // and it holds no ships fact for wasm32-wasip1, so not even the empty crate is decided.
     let host_rows = { table_for(HOST, SYSROOT) };
-    assert!(matches!(answered(THISERROR, THISERROR_2_PROBE, &host_rows).verdict, Verdict::Unanswered(_)));
+    assert!(matches!(
+        answered(THISERROR, THISERROR_2_PROBE, &host_rows).verdict,
+        Verdict::Unanswered(_)
+    ));
     assert!(matches!(answered(RUSTIX, RUSTIX_SNIPPET, &host_rows).verdict, Verdict::Unanswered(_)));
-    assert_eq!(answered(NUM_TRAITS, "", &host_rows).verdict, Verdict::Unanswered(Open::Sysroot(Needs::Std)));
+    assert_eq!(
+        answered(NUM_TRAITS, "", &host_rows).verdict,
+        Verdict::Unanswered(Open::Sysroot(Needs::Std))
+    );
     println!("probe_ask: three real probes answered for wasm32-wasip1");
 }
 
@@ -112,7 +130,11 @@ fn probe_ask_a_type_error_is_never_accepted_and_what_blaze_decides_is_exact() {
     let host = String::from(HOST);
     assert_eq!(answer(&command, &host, b"", &Table { rows: &rows }).target, HOST);
     let typed = answered(&lib, "pub fn f() -> u32 { \"x\" }\n", &rows);
-    assert_eq!(typed.verdict, Verdict::Unanswered(Open::Items { at: 0 }), "a type error is not decided here: {typed:?}");
+    assert_eq!(
+        typed.verdict,
+        Verdict::Unanswered(Open::Items { at: 0 }),
+        "a type error is not decided here: {typed:?}"
+    );
     let bin = answered(&["--emit=metadata", "-"], "// nothing\n#![allow(dead_code)]\n", &rows);
     assert_eq!(bin.verdict, Verdict::Rejected(Rejection::NoMain));
     let edition = compile(&["--edition", "2017", "--crate-type=lib", "-"]);
@@ -120,13 +142,28 @@ fn probe_ask_a_type_error_is_never_accepted_and_what_blaze_decides_is_exact() {
     assert!(Rejection::Edition.stderr(&edition, b"").as_str().contains("(instead was `2017`)"));
     // Inner attributes that change nothing are decided; one that does is left, by its byte.
     let c = compile(&lib);
-    assert_eq!(decide(&c, b"/* a */ #![no_std] //! doc\n#![warn(missing_docs)]"), Decided::Accepted { needs: Needs::Core, library: false });
-    assert_eq!(decide(&c, b"#![allow(stable_features)]\n#![feature(core_c_str)]\n"), Decided::Accepted { needs: Needs::Std, library: true });
-    assert_eq!(decide(&c, b"#![cfg_attr(x, feature(a))]\n"), Decided::Open(Open::Attribute { at: 0 }));
-    assert_eq!(decide(&c, b"#![feature(a, a)]\n"), Decided::Open(Open::Attribute { at: 0 }), "a name twice is left");
+    assert_eq!(
+        decide(&c, b"/* a */ #![no_std] //! doc\n#![warn(missing_docs)]"),
+        Decided::Accepted { needs: Needs::Core, library: false }
+    );
+    assert_eq!(
+        decide(&c, b"#![allow(stable_features)]\n#![feature(core_c_str)]\n"),
+        Decided::Accepted { needs: Needs::Std, library: true }
+    );
+    assert_eq!(
+        decide(&c, b"#![cfg_attr(x, feature(a))]\n"),
+        Decided::Open(Open::Attribute { at: 0 })
+    );
+    assert_eq!(
+        decide(&c, b"#![feature(a, a)]\n"),
+        Decided::Open(Open::Attribute { at: 0 }),
+        "a name twice is left"
+    );
     assert_eq!(decide(&c, b"/// doc\n"), Decided::Open(Open::Items { at: 0 }));
     assert_eq!(decide(&c, b"/* open"), Decided::Open(Open::Text));
-    assert!(matches!(decide(&c, b"// \xff"), Decided::Open(Open::Utf8(source)) if source.valid_up_to() == 3));
+    assert!(
+        matches!(decide(&c, b"// \xff"), Decided::Open(Open::Utf8(source)) if source.valid_up_to() == 3)
+    );
     // A flag it does not model leaves the probe.
     let deny = compile(&["--crate-type=lib", "-D", "warnings", "-"]);
     assert_eq!(decide(&deny, b""), Decided::Open(Open::Flag));
@@ -156,10 +193,20 @@ fn probe_ask_cap_lints_given_twice_is_one_question() {
     ];
     let (a, b) = (compile(&twice), compile(THISERROR));
     assert_eq!(a.cap_lints, Some("allow"));
-    assert_eq!(a.key(HOST, THISERROR_2_PROBE.as_bytes()), b.key(HOST, THISERROR_2_PROBE.as_bytes()), "the flag again is the same question");
+    assert_eq!(
+        a.key(HOST, THISERROR_2_PROBE.as_bytes()),
+        b.key(HOST, THISERROR_2_PROBE.as_bytes()),
+        "the flag again is the same question"
+    );
     let refused = |args: &[&str]| classify(args).err();
-    assert_eq!(refused(&["--edition=2018", "--edition=2018", "-"]), Some(Refused { at: 1, why: Why::Repeated }));
-    assert_eq!(refused(&["--cap-lints=allow", "--cap-lints", "warn", "-"]), Some(Refused { at: 1, why: Why::Differs }));
+    assert_eq!(
+        refused(&["--edition=2018", "--edition=2018", "-"]),
+        Some(Refused { at: 1, why: Why::Repeated })
+    );
+    assert_eq!(
+        refused(&["--cap-lints=allow", "--cap-lints", "warn", "-"]),
+        Some(Refused { at: 1, why: Why::Differs })
+    );
     println!("probe_ask: --cap-lints again");
 }
 
@@ -168,11 +215,20 @@ fn probe_ask_cap_lints_given_twice_is_one_question() {
 #[test]
 fn probe_ask_an_unknown_flag_is_refused_by_name() {
     let refused = |args: &[&str]| classify(args).err();
-    assert_eq!(refused(&["--crate-type=lib", "--frobnicate", "-"]), Some(Refused { at: 1, why: Why::UnknownFlag }));
+    assert_eq!(
+        refused(&["--crate-type=lib", "--frobnicate", "-"]),
+        Some(Refused { at: 1, why: Why::UnknownFlag })
+    );
     assert_eq!(refused(&["-Q", "-"]), Some(Refused { at: 0, why: Why::UnknownFlag }));
     assert_eq!(refused(&["-vX"]), Some(Refused { at: 0, why: Why::UnknownFlag }));
-    assert_eq!(refused(&["--crate-type=lib", "--edition"]), Some(Refused { at: 1, why: Why::NoValue }));
-    assert_eq!(refused(&["--edition=2018", "--edition=2021", "-"]), Some(Refused { at: 1, why: Why::Repeated }));
+    assert_eq!(
+        refused(&["--crate-type=lib", "--edition"]),
+        Some(Refused { at: 1, why: Why::NoValue })
+    );
+    assert_eq!(
+        refused(&["--edition=2018", "--edition=2021", "-"]),
+        Some(Refused { at: 1, why: Why::Repeated })
+    );
     assert_eq!(refused(&["a.rs", "-"]), Some(Refused { at: 1, why: Why::TwoInputs }));
     assert!(classify(&["/repo/pkg/a.rs"]).is_ok());
     for path in ["../a.rs", "/package/../a.rs", "/etc/a.rs", "C:/a.rs", "a\0.rs"] {
@@ -180,11 +236,20 @@ fn probe_ask_an_unknown_flag_is_refused_by_name() {
     }
     assert_eq!(refused(&["--crate-type=lib"]), Some(Refused { at: 1, why: Why::NoInput }));
     assert_eq!(refused(&["--emit=wasm", "-"]), Some(Refused { at: 0, why: Why::Emit }));
-    assert_eq!(refused(&["--target", "@args", "-"]), Some(Refused { at: 1, why: Why::UnknownFlag }));
-    assert_eq!(refused(&["--print=cfg", "--print=sysroot"]), Some(Refused { at: 1, why: Why::Repeated }));
+    assert_eq!(
+        refused(&["--target", "@args", "-"]),
+        Some(Refused { at: 1, why: Why::UnknownFlag })
+    );
+    assert_eq!(
+        refused(&["--print=cfg", "--print=sysroot"]),
+        Some(Refused { at: 1, why: Why::Repeated })
+    );
     assert!(crate::probe::target_features_list("x86_64-not-a-target").is_none());
     assert!(crate::probe::target_features_list("wasm64-blaze-wasip1").is_some());
-    assert!(matches!(classify(&["--print", "cfg", "--target", WASM]), Ok(Ask::Print { what: "cfg", target: Some(WASM) })));
+    assert!(matches!(
+        classify(&["--print", "cfg", "--target", WASM]),
+        Ok(Ask::Print { what: "cfg", target: Some(WASM) })
+    ));
     assert!(matches!(classify(&["-vV"]), Ok(Ask::Version { verbose: true })));
     println!("probe_ask: refused by name");
 }
@@ -198,17 +263,44 @@ fn probe_ask_an_unknown_flag_is_refused_by_name() {
 fn probe_ask_the_same_question_is_one_key() {
     let key = |args: &[&str], snippet: &str| compile(args).key(HOST, snippet.as_bytes());
     let base = key(NUM_TRAITS, "");
-    let renamed = ["--crate-name", "autocfg_ffff_7", "--out-dir", "/elsewhere", "--target", WASM, "--emit=llvm-ir", "--crate-type", "lib", "-"];
+    let renamed = [
+        "--crate-name",
+        "autocfg_ffff_7",
+        "--out-dir",
+        "/elsewhere",
+        "--target",
+        WASM,
+        "--emit=llvm-ir",
+        "--crate-type",
+        "lib",
+        "-",
+    ];
     assert_eq!(base, key(&renamed, ""), "output-only flags or order split one question");
     let cfg_a = ["--cfg", "a", "--cfg=b", "--crate-type=lib", "-"];
     let cfg_b = ["--cfg=b", "--crate-type=lib", "--cfg", "a", "-"];
     assert_eq!(key(&cfg_a, ""), key(&cfg_b, ""), "cfgs are a set");
-    assert_ne!(base, key(&["--crate-type=lib", "--emit=llvm-ir", "-"], ""), "the target (wasm32-wasip1 against the host) is not keyed");
-    assert_ne!(base, key(&["--crate-type=lib", "--emit=metadata", "--target", WASM, "-"], ""), "whether code is generated is not keyed");
-    assert_ne!(base, key(&["--crate-type=rlib", "--emit=llvm-ir", "--target", WASM, "-"], ""), "the crate type is not keyed");
+    assert_ne!(
+        base,
+        key(&["--crate-type=lib", "--emit=llvm-ir", "-"], ""),
+        "the target (wasm32-wasip1 against the host) is not keyed"
+    );
+    assert_ne!(
+        base,
+        key(&["--crate-type=lib", "--emit=metadata", "--target", WASM, "-"], ""),
+        "whether code is generated is not keyed"
+    );
+    assert_ne!(
+        base,
+        key(&["--crate-type=rlib", "--emit=llvm-ir", "--target", WASM, "-"], ""),
+        "the crate type is not keyed"
+    );
     assert_ne!(base, key(NUM_TRAITS, " "), "the snippet is not keyed");
     assert_ne!(base, key(&["--crate-type=lib", "--emit=link", "--target", WASM, "-"], ""));
-    assert_ne!(key(&cfg_a, ""), key(&["--cfg", "a", "--crate-type=lib", "-"], ""), "a cfg is not keyed");
+    assert_ne!(
+        key(&cfg_a, ""),
+        key(&["--cfg", "a", "--crate-type=lib", "-"], ""),
+        "a cfg is not keyed"
+    );
     println!("probe_ask: one question one key");
 }
 
@@ -228,9 +320,20 @@ fn pinned_rows_read_as_try_compiles() {
             args.push("-");
             compile(&args[..])
         };
-        assert!(c.target.is_none(), "{}: a row names no --target: it is keyed for its side's", known.probe);
+        assert!(
+            c.target.is_none(),
+            "{}: a row names no --target: it is keyed for its side's",
+            known.probe
+        );
         // Items, or an inner `cfg_attr` over them (anyhow's): both the item probe's.
-        assert!(matches!(decide(&c, known.snippet.as_bytes()), Decided::Open(Open::Items { .. } | Open::Attribute { .. })), "{}: blaze decides this probe itself; its row is dead", known.probe);
+        assert!(
+            matches!(
+                decide(&c, known.snippet.as_bytes()),
+                Decided::Open(Open::Items { .. } | Open::Attribute { .. })
+            ),
+            "{}: blaze decides this probe itself; its row is dead",
+            known.probe
+        );
         let got = answer(&c, WASM, known.snippet.as_bytes(), &Table { rows: &rows });
         match got.verdict {
             Verdict::Accepted(By::Table) => assert!(known.accepted),
@@ -265,7 +368,9 @@ fn listed_table(target: &str, declared: &[&str], mentioned: &[&str]) -> Vec<Row>
 /// Control: list `wasi_ext` as declared for the host and the third case is accepted.
 #[test]
 fn probe_ask_features_are_answered_from_the_language_list_and_the_library_listing() {
-    let wasm = { listed_table(WASM, &["alloc_ffi", "core_c_str", "rust1", "wasi_ext"], &["in_macro_only"]) };
+    let wasm = {
+        listed_table(WASM, &["alloc_ffi", "core_c_str", "rust1", "wasi_ext"], &["in_macro_only"])
+    };
     let host = { listed_table(HOST, &["alloc_ffi", "core_c_str", "rust1"], &["in_macro_only"]) };
     let bare = { table_for(HOST, SYSROOT) };
     let lib = ["--crate-type=rlib", "--emit=metadata", "-"];
@@ -278,15 +383,24 @@ fn probe_ask_features_are_answered_from_the_language_list_and_the_library_listin
 
     // A library feature the target declares: rustix's probe, its line as the check printed it.
     let present = answered(RUSTIX, RUSTIX_FEATURE, &wasm);
-    assert_eq!(present.verdict, Verdict::Accepted(By::Decided), "rustix's wasi_ext probe for wasm32-wasip1");
+    assert_eq!(
+        present.verdict,
+        Verdict::Accepted(By::Decided),
+        "rustix's wasi_ext probe for wasm32-wasip1"
+    );
     assert_eq!(present.target, WASM);
 
     // The same feature for the host: E0635, as rustc says it.
     let absent = answered(&lib, RUSTIX_FEATURE, &host);
-    let Verdict::Rejected(rejection) = absent.verdict else { panic!("wasi_ext for the host: {absent:?}") };
+    let Verdict::Rejected(rejection) = absent.verdict else {
+        panic!("wasi_ext for the host: {absent:?}")
+    };
     assert_eq!(rejection, Rejection::UnknownFeature { at: 38, len: 8 });
     let c = compile(&lib);
-    assert_eq!(rejection.stderr(&c, RUSTIX_FEATURE.as_bytes()).as_str(), "error[E0635]: unknown feature `wasi_ext`\n");
+    assert_eq!(
+        rejection.stderr(&c, RUSTIX_FEATURE.as_bytes()).as_str(),
+        "error[E0635]: unknown feature `wasi_ext`\n"
+    );
 
     // An unknown name: E0635 wherever the listing is; a mention alone or no listing: open.
     let unknown = answered(RUSTIX, "#![feature(core_c_str, no_such_feature)]\n", &wasm);

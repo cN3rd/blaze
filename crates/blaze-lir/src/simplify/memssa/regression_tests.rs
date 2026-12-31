@@ -46,8 +46,7 @@ fn memory_licm_hoists_non_aliasing_invariant_load_out_of_loop() {
     b.ret(&[res]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert_eq!(
         out.stats.loads_hoisted, 1,
         "non-overlapping invariant load at [ptr+0] must hoist to preheader"
@@ -81,8 +80,7 @@ fn dead_store_elimination_removes_overwritten_store_on_non_aliasing_slot() {
     b.ret(&[res]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     // MemorySSA forwards `loaded -> k2`, making both stack stores dead and compacting `s`.
     assert_eq!(
         out.stats.dead_stores_eliminated, 2,
@@ -137,8 +135,7 @@ fn memory_licm_does_not_hoist_sret_slot_load_past_invoke() {
     b.resume(exc);
 
     let func = must_ok_msg(b.finish_checked(), "valid input");
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert_eq!(
         out.stats.loads_hoisted, 0,
         "sret slot load after Op::Invoke inside loop must NEVER hoist into preheader"
@@ -179,8 +176,7 @@ fn memory_licm_does_not_hoist_slot_load_past_dynamic_ptradd_store() {
     b.ret(&[res]);
 
     let func = must_ok_msg(b.finish_checked(), "valid input");
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert_eq!(
         out.stats.loads_hoisted, 0,
         "load from [slot+0] must NOT hoist across dynamic PtrAdd(slot, i) store"
@@ -193,7 +189,6 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
         eval::{Bodies, BodyId, Outcome, Val, run_calls_in, run_in},
         func::{RefId, RefKind},
     };
-
 
     // Build a `slice::swap`-style function using a local 8-byte `StackSlot` and 3
     // `Op::Memmove(..., 8)` calls (`tmp <- p`, `p <- q`, `q <- tmp`).
@@ -217,10 +212,7 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
 
     // Run `scalarize_small_memops` -> `scalar_replace` -> `aegraph_optimize`.
     let scalarized = must_some_msg(
-        must_ok_msg(
-            scalarize_small_memops(swap_fn.view()),
-            "scalarize_small_memops succeeds",
-        ),
+        must_ok_msg(scalarize_small_memops(swap_fn.view()), "scalarize_small_memops succeeds"),
         "must scalarize 8-byte memmove",
     );
     // First `Memmove` had `src_align == 0`: emitted `Load` must not over-claim alignment.
@@ -297,23 +289,11 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
     for (same_flag, want0, want1) in [(0u128, y, x), (1u128, x, y)] {
         let args = [Val::Int(x), Val::Int(y), Val::Int(same_flag)];
         let before = must_ok_msg(
-            run_calls_in(
-                driver.view(),
-                root,
-                &args,
-                fuel,
-                &OneCallee { view: swap_fn.view() },
-            ),
+            run_calls_in(driver.view(), root, &args, fuel, &OneCallee { view: swap_fn.view() }),
             "eval unoptimized swap",
         );
         let after = must_ok_msg(
-            run_calls_in(
-                driver.view(),
-                root,
-                &args,
-                fuel,
-                &OneCallee { view: after_ae.view() },
-            ),
+            run_calls_in(driver.view(), root, &args, fuel, &OneCallee { view: after_ae.view() }),
             "eval optimized swap",
         );
         assert_eq!(before, after, "swap mismatch for same={same_flag}");
@@ -345,10 +325,8 @@ fn scalarize_small_memops_rewrites_swap_and_enables_sroa() {
         must_ok_msg(scalarize_small_memops(ov_fn.view()), "scalarize overlap succeeds"),
         "must scalarize overlap memmove",
     );
-    let ov_before =
-        must_ok_msg(run_in(ov_fn.view(), &[Val::Int(x)], fuel), "eval overlap before");
-    let ov_after =
-        must_ok_msg(run_in(ov_opt.view(), &[Val::Int(x)], fuel), "eval overlap after");
+    let ov_before = must_ok_msg(run_in(ov_fn.view(), &[Val::Int(x)], fuel), "eval overlap before");
+    let ov_after = must_ok_msg(run_in(ov_opt.view(), &[Val::Int(x)], fuel), "eval overlap after");
     assert_eq!(ov_before, ov_after);
     assert!(matches!(ov_after, Outcome::Returned(ref vals) if vals.as_slice() == [Val::Int(x)]));
 }
@@ -380,7 +358,6 @@ fn scalarize_small_memops_skips_volatile_and_large_sizes() {
 #[test]
 fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
     use crate::eval::{Outcome, Val, run_in};
-
 
     // Exact `SeqEntry::unpack()` pattern:
     // `Store(I64, sp, x)` -> 8x `Load(I8, sp+0..8)` (mixing direct offsets and `PtrAdd`)
@@ -491,7 +468,6 @@ fn memssa_forwards_wide_store_to_byte_loads_and_reconstructs_from_le_bytes() {
 
 #[test]
 fn memssa_invalidates_subword_forwarding_on_partial_overwrite() {
-
     // Negative soundness test:
     // 1. `Store(I64, sp, v)` followed by partial overwrite `Store(I8, sp+2, 0xaa)`
     //    then `Load(I32, sp)`, `Load(I8, sp+2)`, and `Load(I8, sp+0)` — must never forward stale bytes!
@@ -599,10 +575,8 @@ fn scalarize_slot_memcpy_12b_seqop_eliminates_slot_via_sroa() {
         must_ok_msg(scalarize_small_memops(func.view()), "scalarize_small_memops succeeds"),
         "must scalarize 12B slot memcpy",
     );
-    let after_sroa = must_ok_msg(
-        crate::simplify::sroa::scalar_replace(scalarized.view()),
-        "sroa succeeds",
-    );
+    let after_sroa =
+        must_ok_msg(crate::simplify::sroa::scalar_replace(scalarized.view()), "sroa succeeds");
     must_ok_msg(verify(after_sroa.view()), "after_sroa verifies");
     assert!(after_sroa.slots.is_empty(), "12B SeqOp local slot must be eliminated by SROA");
 
@@ -762,7 +736,6 @@ fn scalarize_slot_to_slot_padded_tuple_preserves_sroa() {
 
 #[test]
 fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
-
     // Exact `FseDecEntry` pattern: out-of-order stores `u8 @ +2`, `u8 @ +3`, `u16 @ +0` ->
     // `u32 @ +0`, plus 64-bit mixed-width `u16 @ +4`, `u8 @ +7`, `u32 @ +0`, `u8 @ +6` ->
     // `u64 @ +0`.
@@ -882,8 +855,7 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
     nb.ret(&[nw32]);
     let nfunc = must_ok_msg(nb.finish_checked(), "valid partial-overwrite mixed-width input");
 
-    let nout =
-        must_ok_msg(optimize_memssa(nfunc.view()), "memssa succeeds on partial overwrite");
+    let nout = must_ok_msg(optimize_memssa(nfunc.view()), "memssa succeeds on partial overwrite");
     assert!(verify(nout.func.view()).is_ok(), "partial-overwrite optimized function must verify");
     let nopt_view = nout.func.view();
     let has_load = (0..nopt_view.len()).any(|i| nopt_view.op(i) == Op::Load);
@@ -919,7 +891,6 @@ fn forward_mixed_width_u16_u8_u8_stores_to_u32_load_and_dse() {
 
 #[test]
 fn elides_chained_temp_memset_and_memcpy() {
-
     // Exact `[0u32; 256]` lowering chain:
     // `memset(t1, fill, 1024) -> memcpy(t2, t1, 1024) -> memcpy(out, t2, 1024)`
     // with `slot_live` / `slot_dead` markers and pre-poisoned `out`.
@@ -1265,8 +1236,7 @@ fn memssa_pointer_vector_store_clobbers_upper_lane() {
     b.ret(&[loaded]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
@@ -1297,8 +1267,7 @@ fn memssa_scalable_vector_store_clobbers_subsequent_load() {
     b.ret(&[loaded]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
@@ -1331,8 +1300,7 @@ fn memssa_gpu_barrier_blocks_load_forwarding() {
     b.ret(&[sum]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,
@@ -1362,8 +1330,7 @@ fn memssa_workgroup_shared_slot_does_not_forward_across_gpu_barrier() {
     b.ret(&[loaded]);
     let func = must_ok_msg(b.finish_checked(), "valid input");
 
-    let out =
-        must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
+    let out = must_ok_msg(optimize_memssa(func.view()), "optimize_memssa succeeds");
     assert!(verify::verify_in(out.func.view()).is_ok());
     assert_eq!(
         out.stats.loads_forwarded, 0,

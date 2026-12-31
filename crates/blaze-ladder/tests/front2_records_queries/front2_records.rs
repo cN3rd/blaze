@@ -75,7 +75,6 @@
 //! `row misses: header unread <n>, trait unread <n>, self type other <n>, self path not plain <n>, trait path not plain <n>, trait not resolved <n>`
 //! It needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -83,7 +82,9 @@ use std::time::Instant;
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::body::lower_fn;
-use blaze_ladder::front2::buckets::{Ask, Buckets, Home, UNFILED_LIST, inherent_home, prepare_home, trait_home};
+use blaze_ladder::front2::buckets::{
+    Ask, Buckets, Home, UNFILED_LIST, inherent_home, prepare_home, trait_home,
+};
 use blaze_ladder::front2::check::{self, BuildOrder, CheckFail, check_body};
 use blaze_ladder::front2::consts::Consts;
 use blaze_ladder::front2::heads::Store;
@@ -112,7 +113,8 @@ const MAIN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {
 ";
 
 /// The lang names compared one by one (the whole set is compared by its count).
-const LANGS: [&str; 8] = ["sized", "copy", "clone", "drop", "deref", "future_trait", "Option", "Result"];
+const LANGS: [&str; 8] =
+    ["sized", "copy", "clone", "drop", "deref", "future_trait", "Option", "Result"];
 
 /// The written paths asked in each item's module: prelude names, a variant through the
 /// prelude, a variant through its enum, a builtin, the crate root, and one that names nothing.
@@ -147,7 +149,10 @@ struct Kept {
 /// The origin column an expansion's text keeps, as a loader serves it: empty for a text that
 /// keeps none by design (blaze-scope `OriginsError::Rewritten`, `Unplaced`). Any other error is
 /// the solve's, and the test stops on it.
-fn made_origins(call: ItemKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: ItemKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -168,7 +173,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -176,13 +185,15 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
@@ -193,14 +204,27 @@ fn answers<'n, S: NamesSource<'n>>(names: S, item: ItemKey) -> String {
     let paths = Paths { names };
     let mut out = String::new();
     out.push_str(&format!("text {:?}\n", names.text_of(item)));
-    out.push_str(&format!("name {:?} home {:?} has_text {} ctor {}\n", names.name_of(item), names.home_of(item), names.has_text(item), names.is_ctor(item)));
+    out.push_str(&format!(
+        "name {:?} home {:?} has_text {} ctor {}\n",
+        names.name_of(item),
+        names.home_of(item),
+        names.has_text(item),
+        names.is_ctor(item)
+    ));
     out.push_str(&format!("place {:?}\n", names.place_of(item).map(|p| (p.krate, p.at, p.item))));
     out.push_str(&format!("item_start {:?}\n", names.item_start(item)));
-    out.push_str(&format!("kind {:?} detail {:?}\n", names.kind_of_item(item), names.detail_of(item)));
-    out.push_str(&format!("want {}\n", match fill::want_of_item(names, item) {
-        Ok(_) => "a head".to_string(),
-        Err(e) => format!("{e}"),
-    }));
+    out.push_str(&format!(
+        "kind {:?} detail {:?}\n",
+        names.kind_of_item(item),
+        names.detail_of(item)
+    ));
+    out.push_str(&format!(
+        "want {}\n",
+        match fill::want_of_item(names, item) {
+            Ok(_) => "a head".to_string(),
+            Err(e) => format!("{e}"),
+        }
+    ));
     let krate = names.crate_of(item);
     out.push_str(&format!("crate {krate:?}\n"));
     if let Some(k) = krate {
@@ -234,14 +258,31 @@ fn answers<'n, S: NamesSource<'n>>(names: S, item: ItemKey) -> String {
             }
             Kind::Enum => out.push_str(&format!("  variants {:?}\n", names.variants(target.key))),
             Kind::Variant { adt, .. } => {
-                out.push_str(&format!("  variant of {:?} (its enum by path: {adt:?}), index {:?}\n", names.variant_of(target.key), paths.variant_index(adt, target.key)));
+                out.push_str(&format!(
+                    "  variant of {:?} (its enum by path: {adt:?}), index {:?}\n",
+                    names.variant_of(target.key),
+                    paths.variant_index(adt, target.key)
+                ));
             }
-            Kind::Module | Kind::Fn | Kind::Const | Kind::Static | Kind::Struct | Kind::Union | Kind::TraitAlias
-            | Kind::TypeAlias | Kind::Macro | Kind::Builtin(_) | Kind::WideInt { .. } | Kind::Other(_) => {}
+            Kind::Module
+            | Kind::Fn
+            | Kind::Const
+            | Kind::Static
+            | Kind::Struct
+            | Kind::Union
+            | Kind::TraitAlias
+            | Kind::TypeAlias
+            | Kind::Macro
+            | Kind::Builtin(_)
+            | Kind::WideInt { .. }
+            | Kind::Other(_) => {}
         }
     }
     for name in ["println", "vec", "no_such_macro_anywhere"] {
-        out.push_str(&format!("macro {name}: {:?}\n", paths.macro_body(module, false, &[name]).map(|b| b.is_some())));
+        out.push_str(&format!(
+            "macro {name}: {:?}\n",
+            paths.macro_body(module, false, &[name]).map(|b| b.is_some())
+        ));
     }
     out
 }
@@ -261,24 +302,40 @@ fn lang_answers<'n, S: NamesSource<'n>>(names: S, index: &Index<'_>) -> String {
 /// The impl index's answers to `bool: Clone` and to bool's inherent impls, as text, and the
 /// trait question's candidates. `b` is the source's own index (`Buckets::new`, or
 /// `Buckets::lazy`, which `admit` then fills for each question's home).
-fn impl_answers<'n, S: NamesSource<'n>>(names: S, sized: Option<ItemKey>, frame: &'n blaze_ladder::front2::locals::LocalSources, root: ItemKey, b: &mut Buckets) -> (String, usize) {
+fn impl_answers<'n, S: NamesSource<'n>>(
+    names: S,
+    sized: Option<ItemKey>,
+    frame: &'n blaze_ladder::front2::locals::LocalSources,
+    root: ItemKey,
+    b: &mut Buckets,
+) -> (String, usize) {
     let mut keys = Keys::new_in();
     let mut store = Store::new(sized, frame);
-    let clone = Paths { names }.path(root, false, &["Clone"], Ns::Type).unwrap_or_else(|e| panic!("`Clone` from the program's root: {e}"));
+    let clone = Paths { names }
+        .path(root, false, &["Clone"], Ns::Type)
+        .unwrap_or_else(|e| panic!("`Clone` from the program's root: {e}"));
     assert_eq!(clone.kind, Kind::Trait, "`Clone` names a trait");
     keys.item(clone.key).unwrap_or_else(|e| panic!("filing `Clone`: {e}"));
     let trait_ = checker_of(clone.key);
     // As production does before reading a home: the question's coherence wants are made first.
-    prepare_home(names, &mut keys, &mut store, Ask::Trait(trait_, Shape::Bool)).unwrap_or_else(|e| panic!("prepare coherence: {e}"));
-    let home = trait_home(names, &keys, &store, trait_, Shape::Bool).unwrap_or_else(|e| panic!("trait home: {e}"));
+    prepare_home(names, &mut keys, &mut store, Ask::Trait(trait_, Shape::Bool))
+        .unwrap_or_else(|e| panic!("prepare coherence: {e}"));
+    let home = trait_home(names, &keys, &store, trait_, Shape::Bool)
+        .unwrap_or_else(|e| panic!("trait home: {e}"));
     b.admit(names, home);
-    b.admit_asked(names, &keys, home, Ask::Trait(trait_, Shape::Bool)).unwrap_or_else(|e| panic!("admit `bool: Clone`: {e}"));
+    b.admit_asked(names, &keys, home, Ask::Trait(trait_, Shape::Bool))
+        .unwrap_or_else(|e| panic!("admit `bool: Clone`: {e}"));
     let of_trait = b.trait_candidates(trait_, Shape::Bool, home);
-    let inherent = inherent_home(names, &keys, &store, Shape::Bool).unwrap_or_else(|e| panic!("inherent home: {e}"));
+    let inherent = inherent_home(names, &keys, &store, Shape::Bool)
+        .unwrap_or_else(|e| panic!("inherent home: {e}"));
     b.admit(names, inherent);
-    b.admit_asked(names, &keys, inherent, Ask::Inherent(Shape::Bool)).unwrap_or_else(|e| panic!("admit `impl bool`: {e}"));
+    b.admit_asked(names, &keys, inherent, Ask::Inherent(Shape::Bool))
+        .unwrap_or_else(|e| panic!("admit `impl bool`: {e}"));
     let of_bool = b.inherent_candidates(Shape::Bool, inherent);
-    (format!("bool: Clone in {home:?}: {of_trait:?}\nimpl bool in {inherent:?}: {of_bool:?}\n"), of_trait.len())
+    (
+        format!("bool: Clone in {home:?}: {of_trait:?}\nimpl bool in {inherent:?}: {of_bool:?}\n"),
+        of_trait.len(),
+    )
 }
 
 /// What identifies a gap: for a candidate impl whose header was refused or unread, the impl's
@@ -287,9 +344,12 @@ fn impl_answers<'n, S: NamesSource<'n>>(names: S, sized: Option<ItemKey>, frame:
 /// followed by ` [asked: <question>]`, which is kept). Any other gap is its `Debug` text.
 fn gap_identity(gap: &Gap) -> String {
     // The text from ` [asked: ` on; a text without it is kept whole (and then compared whole).
-    let asked = |text: &str| text.find(" [asked: ").map_or(text.to_string(), |at| text[at..].to_string());
+    let asked =
+        |text: &str| text.find(" [asked: ").map_or(text.to_string(), |at| text[at..].to_string());
     match gap {
-        Gap::RefusedImpl { impl_, place, why } => format!("RefusedImpl {impl_:x}{}: {why}", asked(place)),
+        Gap::RefusedImpl { impl_, place, why } => {
+            format!("RefusedImpl {impl_:x}{}: {why}", asked(place))
+        }
         Gap::UnreadImpl(impl_, text) => format!("UnreadImpl {impl_:x}{}", asked(text)),
         other => format!("{other:?}"),
     }
@@ -353,9 +413,18 @@ fn body_checked_timed<'n, S: NamesSource<'n>>(
     let scope = body.scope(&spell);
     times[1] = start.elapsed();
     let start = Instant::now();
-    let mut records = check::Records { names, keys, index, store, buckets, order: BuildOrder::AsAsked, consts: Some((consts, prepared)) };
+    let mut records = check::Records {
+        names,
+        keys,
+        index,
+        store,
+        buckets,
+        order: BuildOrder::AsAsked,
+        consts: Some((consts, prepared)),
+    };
     let checked = check_body(&mut records, &body, &scope);
-    let got = format!("{}\nreads filed: {:?}", outcome(&checked), records.store.reads.get(body.owner));
+    let got =
+        format!("{}\nreads filed: {:?}", outcome(&checked), records.store.reads.get(body.owner));
     times[2] = start.elapsed();
     (got, times)
 }
@@ -387,14 +456,20 @@ fn terms(t: blaze_typeck::PTys<'_>, roots: &[blaze_typeck::PTy]) -> String {
             PNode::Adt(k, l) => (format!("Adt({k:?})"), list(l)),
             PNode::FnDef(k, l) => (format!("FnDef({k:?})"), list(l)),
             PNode::FnPtr(l, h) => (format!("FnPtr({h:?})"), list(l)),
-            PNode::Closure { owner, ordinal, args } => (format!("Closure({owner:?}, {ordinal})"), list(args)),
+            PNode::Closure { owner, ordinal, args } => {
+                (format!("Closure({owner:?}, {ordinal})"), list(args))
+            }
             PNode::Future(e, a, b) => (format!("Future({e:?})"), vec![a, b]),
-            PNode::Alias { trait_, name, args } => (format!("Alias({trait_:?}, {name:?})"), list(args)),
+            PNode::Alias { trait_, name, args } => {
+                (format!("Alias({trait_:?}, {name:?})"), list(args))
+            }
             PNode::Opaque(k, l) => (format!("Opaque({k:?})"), list(l)),
             PNode::ConstValue { ty, bits } => (format!("ConstValue({bits})"), vec![ty]),
             PNode::Dynamic(l) => ("Dynamic".to_string(), list(l)),
             PNode::ExTrait(k, l) => (format!("ExTrait({k:?})"), list(l)),
-            PNode::ExProj { trait_, name, args, term } => (format!("ExProj({trait_:?}, {name:?})"), [list(args), vec![term]].concat()),
+            PNode::ExProj { trait_, name, args, term } => {
+                (format!("ExProj({trait_:?}, {name:?})"), [list(args), vec![term]].concat())
+            }
             other => (format!("{other:?}"), Vec::new()),
         };
         out.push_str(&format!(" {shown}/{}", kids.len()));
@@ -407,14 +482,24 @@ fn terms(t: blaze_typeck::PTys<'_>, roots: &[blaze_typeck::PTy]) -> String {
 /// `ImplHeader <key>`, `Predicates <key>`): the parts the checker's read-list digest covers,
 /// its terms by content ([`terms`]), and the item's text as `names` holds it. For telling
 /// which head two sources made differently (`FRONT2_RECORDS_DIFF`).
-fn heads_dump<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>) -> std::collections::BTreeMap<String, String> {
+fn heads_dump<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+) -> std::collections::BTreeMap<String, String> {
     use blaze_typeck::PClause;
     let t = store.tys.view();
     let text = |k: blaze_typeck::ItemKey| -> String {
         let lib = keys.library_in(names, k);
         let text = lib.and_then(|lib| names.text_of(lib));
-        let shown: String = text.map(|t| t.impl_header.unwrap_or(t.text).chars().take(700).collect()).unwrap_or_default();
-        format!("names key {:?} place {:?} text `{shown}`", lib.map(|l| format!("{l:x}")), lib.and_then(|l| names.place_of(l)).map(|p| (p.krate, p.at, p.item)))
+        let shown: String = text
+            .map(|t| t.impl_header.unwrap_or(t.text).chars().take(700).collect())
+            .unwrap_or_default();
+        format!(
+            "names key {:?} place {:?} text `{shown}`",
+            lib.map(|l| format!("{l:x}")),
+            lib.and_then(|l| names.place_of(l)).map(|p| (p.krate, p.at, p.item))
+        )
     };
     let mut out = std::collections::BTreeMap::new();
     for (k, f) in store.fns.iter() {
@@ -437,27 +522,54 @@ fn heads_dump<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>) 
     // The same heads by their handles' numbers in the store's table (`RAW <question>`): what
     // two stores that interned their terms in different orders hold differently.
     for (k, f) in store.fns.iter() {
-        out.insert(format!("RAW FnSig {k:?}"), format!("inputs {:?} output {:?}", f.inputs, f.output));
+        out.insert(
+            format!("RAW FnSig {k:?}"),
+            format!("inputs {:?} output {:?}", f.inputs, f.output),
+        );
     }
     for (k, a) in store.adts.iter() {
         out.insert(format!("RAW Adt {k:?}"), format!("fields {:?}", a.fields));
     }
     for (k, i) in store.impls.iter() {
-        out.insert(format!("RAW ImplHeader {k:?}"), format!("self {:?} trait args {:?} assoc {:?}", i.self_ty, i.trait_args, i.assoc));
+        out.insert(
+            format!("RAW ImplHeader {k:?}"),
+            format!("self {:?} trait args {:?} assoc {:?}", i.self_ty, i.trait_args, i.assoc),
+        );
     }
     for (k, p) in store.preds.iter() {
         out.insert(format!("RAW Predicates {k:?}"), format!("{:?}", p.clauses));
     }
     for (k, c) in store.ctors.iter() {
-        out.insert(format!("FnSig {k:?}"), format!("ctor of {:?} generics {}\n  inputs:{}\n  output:{}", c.adt, c.generics, terms(t, &c.inputs), terms(t, &[c.output])));
+        out.insert(
+            format!("FnSig {k:?}"),
+            format!(
+                "ctor of {:?} generics {}\n  inputs:{}\n  output:{}",
+                c.adt,
+                c.generics,
+                terms(t, &c.inputs),
+                terms(t, &[c.output])
+            ),
+        );
     }
     for (k, a) in store.adts.iter() {
-        let fields: Vec<String> = a.fields.iter().map(|f| format!("{:?}:{}", f.name, terms(t, &[f.ty]))).collect();
-        out.insert(format!("Adt {k:?}"), format!("kind {:?} generics {}\n  variants {:?}\n  fields {}\n  {}", a.kind, a.generics, a.variants, fields.join("\n         "), text(*k)));
+        let fields: Vec<String> =
+            a.fields.iter().map(|f| format!("{:?}:{}", f.name, terms(t, &[f.ty]))).collect();
+        out.insert(
+            format!("Adt {k:?}"),
+            format!(
+                "kind {:?} generics {}\n  variants {:?}\n  fields {}\n  {}",
+                a.kind,
+                a.generics,
+                a.variants,
+                fields.join("\n         "),
+                text(*k)
+            ),
+        );
     }
     for (k, i) in store.impls.iter() {
         let args = t.list(i.trait_args.list()).map(|s| s.to_vec()).unwrap_or_default();
-        let assoc: Vec<String> = i.assoc.iter().map(|(n, ty)| format!("{n:?}:{}", terms(t, &[*ty]))).collect();
+        let assoc: Vec<String> =
+            i.assoc.iter().map(|(n, ty)| format!("{n:?}:{}", terms(t, &[*ty]))).collect();
         out.insert(
             format!("ImplHeader {k:?}"),
             format!(
@@ -477,79 +589,196 @@ fn heads_dump<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>) 
             .clauses
             .iter()
             .map(|c| match c {
-                PClause::Trait { trait_, args } => format!("Trait {trait_:?}:{}", terms(t, &t.list(*args).map(|s| s.to_vec()).unwrap_or_default())),
+                PClause::Trait { trait_, args } => format!(
+                    "Trait {trait_:?}:{}",
+                    terms(t, &t.list(*args).map(|s| s.to_vec()).unwrap_or_default())
+                ),
                 PClause::Projection { trait_, args, name, term } => {
-                    format!("Projection {trait_:?} {name:?}:{} =={}", terms(t, &t.list(*args).map(|s| s.to_vec()).unwrap_or_default()), terms(t, &[*term]))
+                    format!(
+                        "Projection {trait_:?} {name:?}:{} =={}",
+                        terms(t, &t.list(*args).map(|s| s.to_vec()).unwrap_or_default()),
+                        terms(t, &[*term])
+                    )
                 }
-                PClause::Const { cond, args } => format!("Const {cond:?}:{}", terms(t, &t.list(*args).map(|s| s.to_vec()).unwrap_or_default())),
-                PClause::TypeOutlives { ty, region } => format!("TypeOutlives {region:?}:{}", terms(t, &[*ty])),
-                PClause::RegionOutlives { long, short } => format!("RegionOutlives {long:?}: {short:?}"),
+                PClause::Const { cond, args } => format!(
+                    "Const {cond:?}:{}",
+                    terms(t, &t.list(*args).map(|s| s.to_vec()).unwrap_or_default())
+                ),
+                PClause::TypeOutlives { ty, region } => {
+                    format!("TypeOutlives {region:?}:{}", terms(t, &[*ty]))
+                }
+                PClause::RegionOutlives { long, short } => {
+                    format!("RegionOutlives {long:?}: {short:?}")
+                }
                 PClause::ForFields { container, trait_, args } => {
-                    format!("ForFields {trait_:?} {}:{}", terms(t, &[*container]), terms(t, t.list(*args).unwrap_or(&[])))
+                    format!(
+                        "ForFields {trait_:?} {}:{}",
+                        terms(t, &[*container]),
+                        terms(t, t.list(*args).unwrap_or(&[]))
+                    )
                 }
                 PClause::RowLacks { row, field } => {
                     format!("RowLacks {field:?}:{}", terms(t, &[*row]))
                 }
             })
             .collect();
-        out.insert(format!("Predicates {k:?}"), format!("conds {}\n  {}\n  {}", p.conds.len(), clauses.join("\n  "), text(*k)));
+        out.insert(
+            format!("Predicates {k:?}"),
+            format!("conds {}\n  {}\n  {}", p.conds.len(), clauses.join("\n  "), text(*k)),
+        );
     }
     out
 }
 
 /// A reader over `kept` alone: its log, its frame and itself live for the test (leaked: a
 /// `Records` borrows itself for its whole life).
-fn reader(keys: &'static [CrateItemKey], crate_names: &'static [&'static str], kept: Kept) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
-    let _scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+fn reader(
+    keys: &'static [CrateItemKey],
+    crate_names: &'static [&'static str],
+    kept: Kept,
+) -> (&'static Records<'static>, &'static blaze_ladder::front2::locals::LocalSources) {
+    let _scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    (Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default()))))), frame)
+    (
+        Box::leak(Box::new(Records::new(
+            keys,
+            load,
+            log,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::source::RecordsStorage::default(),
+            )),
+        ))),
+        frame,
+    )
 }
 
 #[test]
 fn records_answer_what_the_solved_names_answer() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
     // The crates that can declare a lang item: the standard library's and the program's own.
-    let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
+    let lang_crates: Vec<usize> = [
+        Some(0),
+        Some(core),
+        position("alloc"),
+        position("std"),
+        position("bstd"),
+        position("blaze_std"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
     // The solve, the records written from it, and every solved answer as text. Nothing of the
     // solved names leaves this block.
     let make = |names: &blaze_scope::resolve::Names<'_>, no_items: Option<usize>| -> Kept {
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new(), no_items };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+            origins: Vec::new(),
+            no_items,
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
             // The bucket index resolved by the whole graph's names (`encode_with`): every impl
             // header's paths are walked to their end, as the reader's names would walk them.
-            kept.items.push(aligned(&items_record::encode_with(c, names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
+            kept.items.push(aligned(
+                &items_record::encode_with(c, names)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
             // By each file's path in its package: what the items record asks for (D96).
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-            kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-            kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
+            kept.expansions.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                    .collect(),
+            );
+            kept.origins.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| {
+                        e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                    })
+                    .collect(),
+            );
         }
         kept
     };
-    let (kept, kept_planted, kept_no_core, chosen, root, solved_items, solved_langs, solved_impls, solved_candidates, kept_bodies, kept_bodies_planted, kept_question, kept_question_text, solved_bodies, (io, out_ty), solved_heads) = {
+    let (
+        kept,
+        kept_planted,
+        kept_no_core,
+        chosen,
+        root,
+        solved_items,
+        solved_langs,
+        solved_impls,
+        solved_candidates,
+        kept_bodies,
+        kept_bodies_planted,
+        kept_question,
+        kept_question_text,
+        solved_bodies,
+        (io, out_ty),
+        solved_heads,
+    ) = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let root = names.root(0);
-        let main = Paths { names: &names }.path(root, false, &["main"], Ns::Value).unwrap_or_else(|e| panic!("`main` from his crate root: {e}")).key;
+        let main = Paths { names: &names }
+            .path(root, false, &["main"], Ns::Value)
+            .unwrap_or_else(|e| panic!("`main` from his crate root: {e}"))
+            .key;
         // Ten fns of blaze's own standard library, chosen by key: the ten least.
-        let library = position("bstd").or(position("blaze_std")).unwrap_or_else(|| panic!("no crate named bstd or blaze_std among {crate_names:?}"));
-        let mut fns: Vec<ItemKey> = names.items(library).map(|(key, _, _)| key).filter(|key| (&names).kind_of_item(*key) == Some(ItemKind::Function)).collect();
+        let library = position("bstd")
+            .or(position("blaze_std"))
+            .unwrap_or_else(|| panic!("no crate named bstd or blaze_std among {crate_names:?}"));
+        let mut fns: Vec<ItemKey> = names
+            .items(library)
+            .map(|(key, _, _)| key)
+            .filter(|key| (&names).kind_of_item(*key) == Some(ItemKind::Function))
+            .collect();
         fns.sort();
         fns.truncate(10);
         assert_eq!(fns.len(), 10, "`{}` has ten fns", crate_names[library]);
@@ -558,18 +787,35 @@ fn records_answer_what_the_solved_names_answer() {
         let solved_items: Vec<String> = chosen.iter().map(|k| answers(&names, *k)).collect();
         let solved_langs = lang_answers(&names, &front.index);
         let mut buckets = Buckets::new_in(&names, &front.index);
-        let (solved_impls, solved_candidates) = impl_answers(&names, front.index.lang("sized"), &frame, root, &mut buckets);
+        let (solved_impls, solved_candidates) =
+            impl_answers(&names, front.index.lang("sized"), &frame, root, &mut buckets);
         // The proof's solved half: the eleven bodies lowered and checked over the solved names,
         // one store, key map, impl index and set of constants for the eleven.
         // D104: `Io` is in no prelude; it is bstd's world type at `std::Io`.
-        let io = Paths { names: &names }.path(root, false, &["std", "Io"], Ns::Type).unwrap_or_else(|e| panic!("`std::Io` from his crate root: {e}")).key;
+        let io = Paths { names: &names }
+            .path(root, false, &["std", "Io"], Ns::Type)
+            .unwrap_or_else(|e| panic!("`std::Io` from his crate root: {e}"))
+            .key;
         // `Out`: the type `main`'s signature names (D104), for the planted bug.
-        let out_ty = Paths { names: &names }.path(root, false, &["Out"], Ns::Type).unwrap_or_else(|e| panic!("`Out` from his crate root: {e}")).key;
+        let out_ty = Paths { names: &names }
+            .path(root, false, &["Out"], Ns::Type)
+            .unwrap_or_else(|e| panic!("`Out` from his crate root: {e}"))
+            .key;
         let prepared = &Prepares::new();
-        let (mut store, mut body_buckets, mut consts) = (Store::new(front.index.lang("sized"), front.frame), None, Consts::new());
+        let (mut store, mut body_buckets, mut consts) =
+            (Store::new(front.index.lang("sized"), front.frame), None, Consts::new());
         let mut solved_bodies: Vec<String> = Vec::new();
         for key in chosen.iter() {
-            solved_bodies.push(body_checked(&names, prepared, &mut front.keys, &front.index, &mut store, &mut body_buckets, &mut consts, *key));
+            solved_bodies.push(body_checked(
+                &names,
+                prepared,
+                &mut front.keys,
+                &front.index,
+                &mut store,
+                &mut body_buckets,
+                &mut consts,
+                *key,
+            ));
         }
         (
             make(&names, None),
@@ -588,13 +834,15 @@ fn records_answer_what_the_solved_names_answer() {
             solved_bodies,
             (io, out_ty),
             // The solved heads as text, only when a diff file is asked for.
-            std::env::var_os("FRONT2_RECORDS_DIFF").map(|_| heads_dump(&names, &front.keys, &store)),
+            std::env::var_os("FRONT2_RECORDS_DIFF")
+                .map(|_| heads_dump(&names, &front.keys, &store)),
         )
     };
 
     // Over the records alone.
     let (records, frame) = reader(keys, crate_names, kept);
-    let front = Front2::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let front = Front2::from_records(records, frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let mut times = Vec::new();
     for (i, key) in chosen.iter().enumerate() {
         let start = Instant::now();
@@ -605,7 +853,11 @@ fn records_answer_what_the_solved_names_answer() {
         assert_eq!(got, solved_items[i], "item {i} ({key:x}): the records answer differently");
     }
     let opened = records.opened();
-    assert_eq!(lang_answers(records, &front.index), solved_langs, "the lang index over records (lang crates {lang_crates:?})");
+    assert_eq!(
+        lang_answers(records, &front.index),
+        solved_langs,
+        "the lang index over records (lang crates {lang_crates:?})"
+    );
     let mut lazy = Buckets::lazy_in(records);
     let (impls, _) = impl_answers(records, front.index.lang("sized"), frame, root, &mut lazy);
     assert_eq!(impls, solved_impls, "the impl index over records");
@@ -614,19 +866,41 @@ fn records_answer_what_the_solved_names_answer() {
     println!("RECORDS: {} items, every answer equal over both sources", chosen.len());
     println!(
         "RECORDS: first item {:?}, tenth item {:?}; names records opened {} ({} bytes); items records opened {} ({} bytes), texts read {} ({} bytes)",
-        times[0], times[9], opened.names.crates, opened.names.bytes, opened.items.crates, opened.items.bytes, opened.items.texts, opened.items.text_bytes
+        times[0],
+        times[9],
+        opened.names.crates,
+        opened.names.bytes,
+        opened.items.crates,
+        opened.items.bytes,
+        opened.items.texts,
+        opened.items.text_bytes
     );
 
     // The planted bug: core's impl rows withheld. `impl Clone for bool` is core's, so the
     // candidates of `bool: Clone` must be fewer than the solved names', and the answers differ.
     let (planted, planted_frame) = reader(keys, crate_names, kept_planted);
     planted.plant_no_impls(core);
-    let planted_front = Front2::from_records(planted, planted_frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over planted records: {e}"));
+    let planted_front = Front2::from_records(planted, planted_frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over planted records: {e}"));
     let mut planted_lazy = Buckets::lazy_in(planted);
-    let (planted_impls, planted_candidates) = impl_answers(planted, planted_front.index.lang("sized"), planted_frame, root, &mut planted_lazy);
-    assert_ne!(planted_impls, solved_impls, "the planted bug (core's impl rows withheld) was not caught");
-    assert!(planted_candidates < solved_candidates, "core's impl rows withheld: {planted_candidates} candidates, {solved_candidates} solved");
-    println!("PLANT caught: core's impl rows withheld: bool: Clone has {planted_candidates} candidates over records, {solved_candidates} solved");
+    let (planted_impls, planted_candidates) = impl_answers(
+        planted,
+        planted_front.index.lang("sized"),
+        planted_frame,
+        root,
+        &mut planted_lazy,
+    );
+    assert_ne!(
+        planted_impls, solved_impls,
+        "the planted bug (core's impl rows withheld) was not caught"
+    );
+    assert!(
+        planted_candidates < solved_candidates,
+        "core's impl rows withheld: {planted_candidates} candidates, {solved_candidates} solved"
+    );
+    println!(
+        "PLANT caught: core's impl rows withheld: bool: Clone has {planted_candidates} candidates over records, {solved_candidates} solved"
+    );
 
     // No record kept for core: a typed error naming the crate, never an empty answer taken
     // for a fact.
@@ -641,9 +915,11 @@ fn records_answer_what_the_solved_names_answer() {
     // THE PROOF: the eleven bodies checked over records alone. A fresh reader, so what it
     // opened is what the lang rows and these bodies asked for and nothing else.
     let (body_records, body_frame) = reader(keys, crate_names, kept_bodies);
-    let mut body_front = Front2::from_records(body_records, body_frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over the bodies' records: {e}"));
+    let mut body_front = Front2::from_records(body_records, body_frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over the bodies' records: {e}"));
     let prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
-    let (mut store, mut body_buckets, mut consts) = (Store::new(body_front.index.lang("sized"), body_frame), None, Consts::new());
+    let (mut store, mut body_buckets, mut consts) =
+        (Store::new(body_front.index.lang("sized"), body_frame), None, Consts::new());
     let mut body_times = Vec::new();
     // Per body: its phases and what it opened beyond the bodies before it (the first body's
     // line says where its time goes).
@@ -651,13 +927,24 @@ fn records_answer_what_the_solved_names_answer() {
     for (i, key) in chosen.iter().enumerate() {
         let before = body_records.opened();
         let start = Instant::now();
-        let (got, phases) = body_checked_timed(body_records, prepared, &mut body_front.keys, &body_front.index, &mut store, &mut body_buckets, &mut consts, *key);
+        let (got, phases) = body_checked_timed(
+            body_records,
+            prepared,
+            &mut body_front.keys,
+            &body_front.index,
+            &mut store,
+            &mut body_buckets,
+            &mut consts,
+            *key,
+        );
         body_times.push(start.elapsed());
         body_phases.push((phases, before, body_records.opened()));
         let errors: Vec<String> = body_records.errors().iter().map(|e| e.to_string()).collect();
         // The check scripts cut a panic's text: `FRONT2_RECORDS_DIFF` names a file for the whole
         // of what a failing body filed and of both outcomes.
-        if let Some(path) = std::env::var_os("FRONT2_RECORDS_DIFF").filter(|_| !errors.is_empty() || got != solved_bodies[i]) {
+        if let Some(path) = std::env::var_os("FRONT2_RECORDS_DIFF")
+            .filter(|_| !errors.is_empty() || got != solved_bodies[i])
+        {
             // The heads the two stores hold differently, both texts: a read's digest that
             // differs is one of these.
             let mut heads = String::new();
@@ -670,12 +957,14 @@ fn records_answer_what_the_solved_names_answer() {
                     let at = outcome.find(&row)? + row.len();
                     Some(outcome[at..].chars().take_while(|c| c.is_ascii_digit()).collect())
                 };
-                for (question, text) in over_records.iter().filter(|(q, _)| !q.starts_with("RAW ")) {
+                for (question, text) in over_records.iter().filter(|(q, _)| !q.starts_with("RAW "))
+                {
                     let Some(s) = solved.get(question) else { continue };
                     if s != text {
                         heads.push_str(&format!("HEAD {question}: THE CONTENT DIFFERS\n OVER RECORDS: {text}\n SOLVED: {s}\n"));
                     }
-                    let (a, b) = (digest_in(&got, question), digest_in(&solved_bodies[i], question));
+                    let (a, b) =
+                        (digest_in(&got, question), digest_in(&solved_bodies[i], question));
                     if a != b {
                         let raw = format!("RAW {question}");
                         heads.push_str(&format!(
@@ -686,15 +975,30 @@ fn records_answer_what_the_solved_names_answer() {
                         ));
                     }
                 }
-                heads.push_str(&format!("HEADS: {} over records, {} solved\n", over_records.len(), solved.len()));
+                heads.push_str(&format!(
+                    "HEADS: {} over records, {} solved\n",
+                    over_records.len(),
+                    solved.len()
+                ));
             }
-            let whole = format!("body {i} ({key:x})\nFILED BY THE RECORDS:\n{}\n{heads}OVER RECORDS:\n{got}\nOVER THE SOLVED NAMES:\n{}\n", errors.join("\n"), solved_bodies[i]);
+            let whole = format!(
+                "body {i} ({key:x})\nFILED BY THE RECORDS:\n{}\n{heads}OVER RECORDS:\n{got}\nOVER THE SOLVED NAMES:\n{}\n",
+                errors.join("\n"),
+                solved_bodies[i]
+            );
             std::fs::write(&path, whole).must("writing FRONT2_RECORDS_DIFF");
         }
         assert!(errors.is_empty(), "body {i} ({key:x}): the records filed {errors:?}");
         // Compared by a bool so a failure prints where the texts part, not two whole records.
-        let parts = got.bytes().zip(solved_bodies[i].bytes()).position(|(a, b)| a != b).unwrap_or(got.len().min(solved_bodies[i].len()));
-        let from = (0..=parts.saturating_sub(60)).rev().find(|at| got.is_char_boundary(*at) && solved_bodies[i].is_char_boundary(*at)).unwrap_or(0);
+        let parts = got
+            .bytes()
+            .zip(solved_bodies[i].bytes())
+            .position(|(a, b)| a != b)
+            .unwrap_or(got.len().min(solved_bodies[i].len()));
+        let from = (0..=parts.saturating_sub(60))
+            .rev()
+            .find(|at| got.is_char_boundary(*at) && solved_bodies[i].is_char_boundary(*at))
+            .unwrap_or(0);
         let shown = |text: &str| text[from..].chars().take(160).collect::<String>();
         assert!(
             got == solved_bodies[i],
@@ -709,31 +1013,67 @@ fn records_answer_what_the_solved_names_answer() {
     // (D104: `out: Out`), so its head cannot be made and `main`'s outcome must differ.
     let (withheld, withheld_frame) = reader(keys, crate_names, kept_bodies_planted);
     withheld.plant_no_item(out_ty);
-    let mut withheld_front = Front2::from_records(withheld, withheld_frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over the withheld records: {e}"));
+    let mut withheld_front = Front2::from_records(withheld, withheld_frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over the withheld records: {e}"));
     let withheld_prepared = std::boxed::Box::leak(std::boxed::Box::new(Prepares::new()));
-    let (mut withheld_store, mut withheld_buckets, mut withheld_consts) = (Store::new(withheld_front.index.lang("sized"), withheld_frame), None, Consts::new());
-    let withheld_main = body_checked(withheld, withheld_prepared, &mut withheld_front.keys, &withheld_front.index, &mut withheld_store, &mut withheld_buckets, &mut withheld_consts, chosen[0]);
-    assert_ne!(withheld_main, solved_bodies[0], "the planted bug (the item row of `Out` withheld) was not caught: `main` checks the same");
+    let (mut withheld_store, mut withheld_buckets, mut withheld_consts) =
+        (Store::new(withheld_front.index.lang("sized"), withheld_frame), None, Consts::new());
+    let withheld_main = body_checked(
+        withheld,
+        withheld_prepared,
+        &mut withheld_front.keys,
+        &withheld_front.index,
+        &mut withheld_store,
+        &mut withheld_buckets,
+        &mut withheld_consts,
+        chosen[0],
+    );
+    assert_ne!(
+        withheld_main, solved_bodies[0],
+        "the planted bug (the item row of `Out` withheld) was not caught: `main` checks the same"
+    );
 
     // One candidates question over a reader asked nothing else: the texts it opens.
     let (asked, asked_frame) = reader(keys, crate_names, kept_question);
-    let asked_front = Front2::from_records(asked, asked_frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over the question's records: {e}"));
+    let asked_front = Front2::from_records(asked, asked_frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over the question's records: {e}"));
     let mut asked_lazy = Buckets::lazy_in(asked);
     // The trait question ALONE first (`bool: Clone`: its home is core): what it opens and
     // files, before `impl_answers` asks it again (nothing more is opened for a crate filed)
     // and then asks the inherent question, whose home is every crate that may write an
     // incoherent impl.
     let before_alone = asked.opened();
-    let (alone_opened, alone_rows, alone_text, alone_index, alone_asked, alone_reads, alone_home, clone_lib, alone_candidates) = {
+    let (
+        alone_opened,
+        alone_rows,
+        alone_text,
+        alone_index,
+        alone_asked,
+        alone_reads,
+        alone_home,
+        clone_lib,
+        alone_candidates,
+    ) = {
         let mut alone_keys = Keys::new_in();
         let mut alone_store = Store::new(asked_front.index.lang("sized"), asked_frame);
-        let clone = Paths { names: asked }.path(root, false, &["Clone"], Ns::Type).unwrap_or_else(|e| panic!("`Clone` from the program's root over records: {e}"));
+        let clone = Paths { names: asked }
+            .path(root, false, &["Clone"], Ns::Type)
+            .unwrap_or_else(|e| panic!("`Clone` from the program's root over records: {e}"));
         alone_keys.item(clone.key).unwrap_or_else(|e| panic!("filing `Clone`: {e}"));
         // As production does before reading a home: the question's coherence wants are made first.
-        prepare_home(asked, &mut alone_keys, &mut alone_store, Ask::Trait(checker_of(clone.key), Shape::Bool)).unwrap_or_else(|e| panic!("prepare coherence: {e}"));
-        let home = trait_home(asked, &alone_keys, &alone_store, checker_of(clone.key), Shape::Bool).unwrap_or_else(|e| panic!("trait home: {e}"));
+        prepare_home(
+            asked,
+            &mut alone_keys,
+            &mut alone_store,
+            Ask::Trait(checker_of(clone.key), Shape::Bool),
+        )
+        .unwrap_or_else(|e| panic!("prepare coherence: {e}"));
+        let home = trait_home(asked, &alone_keys, &alone_store, checker_of(clone.key), Shape::Bool)
+            .unwrap_or_else(|e| panic!("trait home: {e}"));
         asked_lazy.admit(asked, home);
-        asked_lazy.admit_asked(asked, &alone_keys, home, Ask::Trait(checker_of(clone.key), Shape::Bool)).unwrap_or_else(|e| panic!("admit `bool: Clone`: {e}"));
+        asked_lazy
+            .admit_asked(asked, &alone_keys, home, Ask::Trait(checker_of(clone.key), Shape::Bool))
+            .unwrap_or_else(|e| panic!("admit `bool: Clone`: {e}"));
         let candidates = asked_lazy.trait_candidates(checker_of(clone.key), Shape::Bool, home);
         (
             asked.opened(),
@@ -750,9 +1090,13 @@ fn records_answer_what_the_solved_names_answer() {
     // `Clone` has no parameter but `Self` and `bool` is no crate's local type: the orphan rules
     // leave the trait's own crate (module docs of this section's asserts, below).
     assert_eq!(alone_home.all, Home::In(core, None), "the home of `bool: Clone` is core alone");
-    assert_eq!(alone_asked, 1, "`bool: Clone` asked {alone_asked} crates by bucket; its home is core alone");
+    assert_eq!(
+        alone_asked, 1,
+        "`bool: Clone` asked {alone_asked} crates by bucket; its home is core alone"
+    );
     assert!(alone_index > 0, "`impl Clone for bool` was not filed from core's bucket index");
-    let (asked_impls, _) = impl_answers(asked, asked_front.index.lang("sized"), asked_frame, root, &mut asked_lazy);
+    let (asked_impls, _) =
+        impl_answers(asked, asked_front.index.lang("sized"), asked_frame, root, &mut asked_lazy);
     assert_eq!(asked_impls, solved_impls, "the impl index over a fresh reader");
     let errors: Vec<String> = asked.errors().iter().map(|e| e.to_string()).collect();
     assert!(errors.is_empty(), "the question's records filed {errors:?}");
@@ -761,34 +1105,75 @@ fn records_answer_what_the_solved_names_answer() {
     // filed from its header's text as before the rows were read. It must answer the same and
     // open more texts.
     let (by_text, by_text_frame) = reader(keys, crate_names, kept_question_text);
-    let by_text_front = Front2::from_records(by_text, by_text_frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over the text question's records: {e}"));
+    let by_text_front = Front2::from_records(by_text, by_text_frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over the text question's records: {e}"));
     let mut by_text_lazy = Buckets::lazy_in(by_text);
     by_text_lazy.plant_no_rows();
-    let (by_text_impls, _) = impl_answers(by_text, by_text_front.index.lang("sized"), by_text_frame, root, &mut by_text_lazy);
-    assert_eq!(by_text_impls, solved_impls, "the impl index over a fresh reader, every impl filed from text");
+    let (by_text_impls, _) = impl_answers(
+        by_text,
+        by_text_front.index.lang("sized"),
+        by_text_frame,
+        root,
+        &mut by_text_lazy,
+    );
+    assert_eq!(
+        by_text_impls, solved_impls,
+        "the impl index over a fresh reader, every impl filed from text"
+    );
     let by_text_opened = by_text.opened();
-    assert_eq!(by_text_lazy.index().filed_from_rows, 0,"with the rows off no impl is filed from a row");
-    assert!(asked_lazy.filed_from_index() > 0, "no impl was filed from a bucket of an items record");
-    assert_eq!(by_text_lazy.filed_from_index(), 0, "with the rows off no impl is filed from a bucket");
+    assert_eq!(
+        by_text_lazy.index().filed_from_rows,
+        0,
+        "with the rows off no impl is filed from a row"
+    );
+    assert!(
+        asked_lazy.filed_from_index() > 0,
+        "no impl was filed from a bucket of an items record"
+    );
+    assert_eq!(
+        by_text_lazy.filed_from_index(),
+        0,
+        "with the rows off no impl is filed from a bucket"
+    );
 
     // PLANTED BUG for the bucket index: the bucket row of one candidate of `bool: Clone` (an
     // impl core's index files under (`Clone`, `bool`)) is withheld; over a new index on the
     // same reader the question's candidates must lose exactly that impl.
     let bool_key = blaze_scope::builtin_type("bool").must("`bool` is a builtin type").key;
-    let clone_bool = blaze_scope::items_record::buckets::BucketKey::of_trait(clone_lib, blaze_scope::items_record::buckets::Head::Named(bool_key));
+    let clone_bool = blaze_scope::items_record::buckets::BucketKey::of_trait(
+        clone_lib,
+        blaze_scope::items_record::buckets::Head::Named(bool_key),
+    );
     let mut in_bucket: Vec<ItemKey> = Vec::new();
-    asked.bucket(core, &clone_bool, &mut |it| in_bucket.push(it.key)).unwrap_or_else(|| panic!("core's record answers no bucket"));
-    assert!(!in_bucket.is_empty() && in_bucket.iter().all(|k| alone_candidates.contains(k)), "core files {in_bucket:?} under (`Clone`, `bool`); the question's candidates are {alone_candidates:?}");
+    asked
+        .bucket(core, &clone_bool, &mut |it| in_bucket.push(it.key))
+        .unwrap_or_else(|| panic!("core's record answers no bucket"));
+    assert!(
+        !in_bucket.is_empty() && in_bucket.iter().all(|k| alone_candidates.contains(k)),
+        "core files {in_bucket:?} under (`Clone`, `bool`); the question's candidates are {alone_candidates:?}"
+    );
     asked.plant_no_bucket_impl(in_bucket[0]);
     let planted_candidates = {
         let mut planted_index = Buckets::lazy_in(asked);
         let planted_keys = Keys::new_in();
         planted_keys.item(clone_lib).unwrap_or_else(|e| panic!("filing `Clone`: {e}"));
-        planted_index.admit_asked(asked, &planted_keys, alone_home, Ask::Trait(checker_of(clone_lib), Shape::Bool)).unwrap_or_else(|e| panic!("admit `bool: Clone` (planted): {e}"));
+        planted_index
+            .admit_asked(
+                asked,
+                &planted_keys,
+                alone_home,
+                Ask::Trait(checker_of(clone_lib), Shape::Bool),
+            )
+            .unwrap_or_else(|e| panic!("admit `bool: Clone` (planted): {e}"));
         planted_index.trait_candidates(checker_of(clone_lib), Shape::Bool, alone_home)
     };
-    let expected: Vec<ItemKey> = alone_candidates.iter().copied().filter(|k| *k != in_bucket[0]).collect();
-    assert_eq!(planted_candidates.to_vec(), expected, "the planted bug (one bucket row withheld) was not caught: `bool: Clone` has the same candidates");
+    let expected: Vec<ItemKey> =
+        alone_candidates.iter().copied().filter(|k| *k != in_bucket[0]).collect();
+    assert_eq!(
+        planted_candidates.to_vec(),
+        expected,
+        "the planted bug (one bucket row withheld) was not caught: `bool: Clone` has the same candidates"
+    );
     assert!(
         asked_opened.items.texts < by_text_opened.items.texts,
         "filing from rows opened {} texts, filing from text {}: the rows saved no text",
@@ -800,7 +1185,10 @@ fn records_answer_what_the_solved_names_answer() {
         format!("front2 records: bodies {} equal", chosen.len()),
         format!("crates opened {}", body_opened.items.crates),
         format!("record bytes {}", body_opened.items.bytes + body_opened.names.bytes),
-        format!("texts opened {} (bytes {})", body_opened.items.texts, body_opened.items.text_bytes),
+        format!(
+            "texts opened {} (bytes {})",
+            body_opened.items.texts, body_opened.items.text_bytes
+        ),
         format!("first body check over records {} us", body_times[0].as_micros()),
         format!("tenth body check over records {} us", body_times[9].as_micros()),
         {
@@ -826,15 +1214,25 @@ fn records_answer_what_the_solved_names_answer() {
         ),
         format!(
             "bool: Clone, then impl bool, over that reader: texts opened {} (crates {}); impls filed from rows {}, from header text {}",
-            asked_opened.items.texts, asked_opened.items.crates, asked_lazy.index().filed_from_rows, asked_lazy.index().filed_from_text
+            asked_opened.items.texts,
+            asked_opened.items.crates,
+            asked_lazy.index().filed_from_rows,
+            asked_lazy.index().filed_from_text
         ),
         format!(
             "bool: Clone with the rows off: texts opened {} (crates {}); impls filed from header text {}",
-            by_text_opened.items.texts, by_text_opened.items.crates, by_text_lazy.index().filed_from_text
+            by_text_opened.items.texts,
+            by_text_opened.items.crates,
+            by_text_lazy.index().filed_from_text
         ),
         format!(
             "row misses: {}",
-            blaze_ladder::front2::buckets::ROW_MISSES.iter().zip(asked_lazy.index().row_misses.iter()).map(|(class, n)| format!("{class} {n}")).collect::<Vec<_>>().join(", ")
+            blaze_ladder::front2::buckets::ROW_MISSES
+                .iter()
+                .zip(asked_lazy.index().row_misses.iter())
+                .map(|(class, n)| format!("{class} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         format!(
             "bool: Clone alone, by bucket: crates asked {alone_asked}; items records opened by the question {}; impls filed from the index {alone_index}; (crate, bucket) facts read {}",
@@ -844,10 +1242,23 @@ fn records_answer_what_the_solved_names_answer() {
         format!(
             "bool: Clone, then impl bool, by bucket: crates asked {} ({}); impls filed from the index {}",
             asked_lazy.crates_asked(),
-            asked_lazy.crates_asked_sorted().iter().map(|c| format!("`{}`", crate_names[*c])).collect::<Vec<_>>().join(", "),
+            asked_lazy
+                .crates_asked_sorted()
+                .iter()
+                .map(|c| format!("`{}`", crate_names[*c]))
+                .collect::<Vec<_>>()
+                .join(", "),
             asked_lazy.filed_from_index()
         ),
-        format!("not filed when written, in the crates asked: {}", asked_lazy.not_filed().iter().map(|(class, n)| format!("{class} {n}")).collect::<Vec<_>>().join(", ")),
+        format!(
+            "not filed when written, in the crates asked: {}",
+            asked_lazy
+                .not_filed()
+                .iter()
+                .map(|(class, n)| format!("{class} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         "planted: bucket row withheld -> candidates differ".to_string(),
     ];
     for line in lines.iter() {
@@ -874,7 +1285,9 @@ fn records_answer_what_the_solved_names_answer() {
     // last: the lines above are written whatever it finds.
     let a = asked.crate_of(io).unwrap_or_else(|| panic!("`Io` ({io:x}) is of no crate"));
     let core_root = asked.root_module(core).must("core's root module");
-    let display = Paths { names: asked }.path(core_root, false, &["fmt", "Display"], Ns::Type).unwrap_or_else(|e| panic!("`fmt::Display` from core's root over records: {e}"));
+    let display = Paths { names: asked }
+        .path(core_root, false, &["fmt", "Display"], Ns::Type)
+        .unwrap_or_else(|e| panic!("`fmt::Display` from core's root over records: {e}"));
     assert_eq!(display.kind, Kind::Trait, "`fmt::Display` names a trait");
     let mut display_keys = Keys::new_in();
     display_keys.item(display.key).unwrap_or_else(|e| panic!("filing `Display`: {e}"));
@@ -882,14 +1295,19 @@ fn records_answer_what_the_solved_names_answer() {
     let mut display_store = Store::new(asked_front.index.lang("sized"), asked_frame);
     let (display_trait, io_shape) = (checker_of(display.key), Shape::Adt(checker_of(io)));
     // As production does before reading a home: the question's coherence wants are made first.
-    prepare_home(asked, &mut display_keys, &mut display_store, Ask::Trait(display_trait, io_shape)).unwrap_or_else(|e| panic!("prepare coherence: {e}"));
-    let display_home = trait_home(asked, &display_keys, &display_store, display_trait, io_shape).unwrap_or_else(|e| panic!("trait home: {e}"));
+    prepare_home(asked, &mut display_keys, &mut display_store, Ask::Trait(display_trait, io_shape))
+        .unwrap_or_else(|e| panic!("prepare coherence: {e}"));
+    let display_home = trait_home(asked, &display_keys, &display_store, display_trait, io_shape)
+        .unwrap_or_else(|e| panic!("trait home: {e}"));
     let before_display = asked.opened();
     let mut display_index = Buckets::lazy_in(asked);
-    display_index.admit_asked(asked, &display_keys, display_home, Ask::Trait(display_trait, io_shape)).unwrap_or_else(|e| panic!("admit `Display`: {e}"));
+    display_index
+        .admit_asked(asked, &display_keys, display_home, Ask::Trait(display_trait, io_shape))
+        .unwrap_or_else(|e| panic!("admit `Display`: {e}"));
     let after_display = asked.opened();
     let reads = display_index.trait_reads(display_trait, io_shape);
-    let first_16 = |key: CrateItemKey| u128::from_be_bytes(key.0.0[..16].try_into().must("sixteen bytes"));
+    let first_16 =
+        |key: CrateItemKey| u128::from_be_bytes(key.0.0[..16].try_into().must("sixteen bytes"));
     let mut read_crates: Vec<u128> = reads.iter().map(|r| r.krate).collect();
     read_crates.dedup();
     let mut want_crates = vec![first_16(keys[core]), first_16(keys[a])];
@@ -904,13 +1322,32 @@ fn records_answer_what_the_solved_names_answer() {
     );
     println!("{display_line}");
     if let Some(path) = out.as_ref() {
-        std::fs::write(path, lines.join("\n") + "\n" + &display_line + "\n").must("writing FRONT2_RECORDS_OUT");
+        std::fs::write(path, lines.join("\n") + "\n" + &display_line + "\n")
+            .must("writing FRONT2_RECORDS_OUT");
     }
     assert_ne!(a, core, "`Io` is not core's");
-    assert_eq!(display_home.all, Home::In(core, Some(a)), "the home of `Io: Display` is core and `{}`", crate_names[a]);
-    assert_eq!(display_index.crates_asked(), 2, "`Io: Display` asked {} crates by bucket; the orphan rules allow two", display_index.crates_asked());
-    assert_eq!(read_crates, want_crates, "the read rows of `Io: Display` name other crates than core and `{}`", crate_names[a]);
-    assert_eq!(reads.iter().filter(|r| r.bucket == UNFILED_LIST).count(), 2, "each crate asked is read with its unfiled list: {reads:?}");
+    assert_eq!(
+        display_home.all,
+        Home::In(core, Some(a)),
+        "the home of `Io: Display` is core and `{}`",
+        crate_names[a]
+    );
+    assert_eq!(
+        display_index.crates_asked(),
+        2,
+        "`Io: Display` asked {} crates by bucket; the orphan rules allow two",
+        display_index.crates_asked()
+    );
+    assert_eq!(
+        read_crates, want_crates,
+        "the read rows of `Io: Display` name other crates than core and `{}`",
+        crate_names[a]
+    );
+    assert_eq!(
+        reads.iter().filter(|r| r.bucket == UNFILED_LIST).count(),
+        2,
+        "each crate asked is read with its unfiled list: {reads:?}"
+    );
     let errors: Vec<String> = asked.errors().iter().map(|e| e.to_string()).collect();
     assert!(errors.is_empty(), "`Io: Display` over records filed {errors:?}");
 }

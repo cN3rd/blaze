@@ -37,13 +37,13 @@ use core::ffi::CStr;
 use core::fmt;
 use core::time::Duration;
 
+use blaze_cli_core::status::Watch;
 use blaze_engine::code_pool::Child;
 use blaze_engine::code_pool::relay::Reply;
 use blaze_ladder::code_records::Builder;
 use blaze_ladder::run::make_one::{MakeWatch, NamesRecords};
 use blaze_ladder::run::special::{Roots, run_roots};
 use blaze_run::plan::NotKept;
-use blaze_cli_core::status::Watch;
 #[cfg(unix)]
 use rustix::event::PollFlags as PollEvents;
 use rustix::io::Errno;
@@ -52,7 +52,6 @@ use std::os::fd::{AsFd, AsRawFd};
 use std::path::{Path, PathBuf};
 
 use crate::code_pool::{MultiSuiteError, MultiSuitePool, PoolClock, SuiteAsker, SuiteFront};
-use blaze_cli_store_ops::code_store::HomeCodeStore;
 use crate::guarded::dedup_sorted;
 use crate::run_ids::ReadableRunIds;
 use crate::run_parent::{Codes, Needs, ParentError, Tally, WireOut, wire_out};
@@ -63,6 +62,7 @@ use crate::test_drive::suite_cache::{
     ChildAnswer, ChildResolver, ChildSent, CrossSuiteVerdict, NeedCode, RetryDecision, SuiteCache,
 };
 use crate::test_loop::SuiteId;
+use blaze_cli_store_ops::code_store::HomeCodeStore;
 
 /// Maximum non-blocking poll/serve bursts per `BinServer::pump` tick so active binaries stream
 /// without starving test child turns or delaying `OneEach`'s injected-clock deadline checks.
@@ -99,8 +99,9 @@ const MAX_BOOT_IMAGE_REBUILDS: usize = 2;
 /// Minimum newly warmed functions before upgrading an already-built `BZEX01` slab mid-run.
 const BOOT_IMAGE_UPGRADE_MIN_DELTA: usize = 256;
 
-use crate::launcher_stub::{STUB_SLOT_SIZE, resign_macho_after_patch,
-    ReadFileError, find_stub_slot, patch_stub_slot, read_file_bytes,
+use crate::launcher_stub::{
+    ReadFileError, STUB_SLOT_SIZE, find_stub_slot, patch_stub_slot, read_file_bytes,
+    resign_macho_after_patch,
 };
 #[cfg(test)]
 use crate::launcher_stub::{
@@ -135,7 +136,6 @@ pub(crate) struct BinPool<'p, 's, 'n> {
     pub(crate) suite_base: u32,
     /// First `Child` id assigned to helper binary peers in `pool` (`test_children`).
     pub(crate) child_base: usize,
-
 }
 
 impl BinPool<'_, '_, '_> {
@@ -183,7 +183,9 @@ pub(crate) enum BinServeWhy {
     Protocol(&'static str),
     ListenerPoll(Errno),
     Pool(MultiSuiteError),
-    CodeLate { waited: u64 },
+    CodeLate {
+        waited: u64,
+    },
     /// The binary's code could not be made for an earlier test ([`BinServeWhy::spoils_binary`]):
     /// this peer is refused at its handshake, and nothing is made for it again (no retry, rule 3).
     Unservable,
@@ -226,10 +228,18 @@ impl BinServeError {
 impl fmt::Display for BinServeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.why {
-            BinServeWhy::Parent(err) => write!(f, "binary `{}/{}` code serving failed: {err}", self.package, self.bin),
-            BinServeWhy::Protocol(msg) => write!(f, "binary `{}/{}` protocol limit exceeded: {msg}", self.package, self.bin),
-            BinServeWhy::ListenerPoll(errno) => write!(f, "binary server listener poll failed: {errno}"),
-            BinServeWhy::Pool(err) => write!(f, "binary `{}/{}` code_pool failed: {err}", self.package, self.bin),
+            BinServeWhy::Parent(err) => {
+                write!(f, "binary `{}/{}` code serving failed: {err}", self.package, self.bin)
+            }
+            BinServeWhy::Protocol(msg) => {
+                write!(f, "binary `{}/{}` protocol limit exceeded: {msg}", self.package, self.bin)
+            }
+            BinServeWhy::ListenerPoll(errno) => {
+                write!(f, "binary server listener poll failed: {errno}")
+            }
+            BinServeWhy::Pool(err) => {
+                write!(f, "binary `{}/{}` code_pool failed: {err}", self.package, self.bin)
+            }
             BinServeWhy::CodeLate { waited } => write!(
                 f,
                 "binary `{}/{}` code worker did not answer within {}.{} s (rule 18)",
@@ -272,7 +282,10 @@ impl fmt::Display for BinStubError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             BinStubError::Roots { package, bin, why } => {
-                write!(f, "CARGO_BIN_EXE stub for `{package}/{bin}`: computing program roots: {why}")
+                write!(
+                    f,
+                    "CARGO_BIN_EXE stub for `{package}/{bin}`: computing program roots: {why}"
+                )
             }
             BinStubError::Parent { package, bin, why } => {
                 write!(f, "CARGO_BIN_EXE stub for `{package}/{bin}`: {why}")
@@ -311,13 +324,11 @@ impl fmt::Display for BinStubError {
 struct PrivateSocketDir {
     dir: String,
     socket: String,
-
 }
 
 #[cfg(unix)]
 impl Drop for PrivateSocketDir {
     fn drop(&mut self) {
-
         remove_in_cleanup(self.socket.as_str(), rustix::fs::AtFlags::empty());
         remove_in_cleanup(self.dir.as_str(), rustix::fs::AtFlags::REMOVEDIR);
     }
@@ -344,21 +355,21 @@ fn remove_in_cleanup(path: &str, how: rustix::fs::AtFlags) {
 /// strictly `[a-zA-Z0-9/_.-]`, independent of `$HOME`, so unquoted/quoted shell invocations on
 /// macOS never split or interpret spaces/metacharacters from `$HOME`, and Linux mounts it strictly
 /// read-only at `/target/debug/bin` separately from the socket directory).
-#[cfg_attr(not(unix), expect(dead_code, reason = "constructed only by Unix BinServer::prepare_row_stubs"))]
+#[cfg_attr(
+    not(unix),
+    expect(dead_code, reason = "constructed only by Unix BinServer::prepare_row_stubs")
+)]
 pub(crate) struct PrivateBinsDir {
     dir: String,
     pkg_dirs: Vec<String>,
     files: Vec<String>,
-
 }
 
-impl PrivateBinsDir {
-}
+impl PrivateBinsDir {}
 
 #[cfg(unix)]
 impl Drop for PrivateBinsDir {
     fn drop(&mut self) {
-
         for file in self.files.iter().rev() {
             remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty());
         }
@@ -375,13 +386,11 @@ impl Drop for PrivateBinsDir {
 struct PrivateSharedStubsDir {
     dir: String,
     files: Vec<String>,
-
 }
 
 #[cfg(unix)]
 impl Drop for PrivateSharedStubsDir {
     fn drop(&mut self) {
-
         for file in self.files.iter().rev() {
             remove_in_cleanup(file.as_str(), rustix::fs::AtFlags::empty());
         }
@@ -405,11 +414,7 @@ impl SharedStubsPool {
         for _ in 0..bin_count {
             stubs.push(None);
         }
-        Self {
-            dir_guard: None,
-            stubs,
-            signed_count: 0,
-        }
+        Self { dir_guard: None, stubs, signed_count: 0 }
     }
 }
 
@@ -497,7 +502,10 @@ trait BinBackend<'a> {
     /// Initializes per-peer state once the 16-byte handshake completes, writing initial frames
     /// (`Down::Native`, `Down::Personality`, bounded warm prepublish) into `outbox` — or syncing
     /// directly with the peer's mapped `BZEX01` warm-boot slab when `image_gen > 0`.
-    #[expect(clippy::too_many_arguments, reason = "pure protocol handshake step over one peer's slot and buffers")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pure protocol handshake step over one peer's slot and buffers"
+    )]
     fn on_handshake(
         &mut self,
         slot: usize,
@@ -513,7 +521,10 @@ trait BinBackend<'a> {
 
     /// Serves one complete frame from `inbox` into `outbox`, returning `(bytes_consumed, stop_loop)`.
     /// Returns `(0, true)` when `inbox` holds an incomplete frame waiting for more bytes.
-    #[expect(clippy::too_many_arguments, reason = "pure protocol step over one peer's buffers and evidence")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pure protocol step over one peer's buffers and evidence"
+    )]
     fn serve_frame(
         &mut self,
         bin_id: usize,
@@ -570,10 +581,7 @@ enum ListenerPoll {
 
 /// Sans-I/O interpretation of a non-blocking `poll` result on the listening socket.
 #[cfg(unix)]
-fn interpret_listener_poll(
-    res: Result<usize, Errno>,
-    found: PollEvents,
-) -> ListenerPoll {
+fn interpret_listener_poll(res: Result<usize, Errno>, found: PollEvents) -> ListenerPoll {
     match res {
         Err(errno) => ListenerPoll::Err(errno),
         Ok(_) if found.contains(PollEvents::ERR) || found.contains(PollEvents::NVAL) => {
@@ -586,14 +594,21 @@ fn interpret_listener_poll(
 }
 
 #[cfg(unix)]
-#[expect(unsafe_code, reason = "poll stores raw descriptors because peers may close between pump steps")]
+#[expect(
+    unsafe_code,
+    reason = "poll stores raw descriptors because peers may close between pump steps"
+)]
 fn poll_raw(fds: &mut [libc::pollfd]) -> Result<usize, Errno> {
     // Peer descriptors can close during a pump; stored poll entries cannot borrow them.
     // SAFETY: the slice is a live writable array of libc poll descriptors.
     let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 0) };
     if ready < 0 {
-        Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)))
-    } else { Ok(ready as usize) }
+        Err(Errno::from_raw_os_error(
+            std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+        ))
+    } else {
+        Ok(ready as usize)
+    }
 }
 
 #[cfg(unix)]
@@ -606,23 +621,32 @@ fn listen_socket(path: &[u8]) -> Result<std::os::fd::OwnedFd, Errno> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
     let listener = std::os::unix::net::UnixListener::bind(path)
-        .and_then(|listener| { listener.set_nonblocking(true)?; Ok(listener) })
+        .and_then(|listener| {
+            listener.set_nonblocking(true)?;
+            Ok(listener)
+        })
         .map_err(|error| Errno::from_raw_os_error(error.raw_os_error().unwrap_or(libc::EIO)))?;
     Ok(listener.into())
 }
 
 #[cfg(unix)]
-#[cfg_attr(target_os = "macos", expect(unsafe_code, reason = "getpeereid reads this connected socket's credentials"))]
+#[cfg_attr(
+    target_os = "macos",
+    expect(unsafe_code, reason = "getpeereid reads this connected socket's credentials")
+)]
 fn peer_is_self_uid(fd: &std::os::fd::OwnedFd) -> Result<bool, Errno> {
     #[cfg(target_os = "linux")]
-    return rustix::net::sockopt::socket_peercred(fd).map(|cred| cred.uid == rustix::process::geteuid());
+    return rustix::net::sockopt::socket_peercred(fd)
+        .map(|cred| cred.uid == rustix::process::geteuid());
     #[cfg(target_os = "macos")]
     {
         let mut uid = 0;
         let mut gid = 0;
         // SAFETY: fd is an open connected Unix socket; output pointers are valid.
         if unsafe { libc::getpeereid(fd.as_raw_fd(), &mut uid, &mut gid) } != 0 {
-            return Err(Errno::from_raw_os_error(std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)));
+            return Err(Errno::from_raw_os_error(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO),
+            ));
         }
 
         Ok(uid == rustix::process::geteuid().as_raw())
@@ -632,7 +656,10 @@ fn peer_is_self_uid(fd: &std::os::fd::OwnedFd) -> Result<bool, Errno> {
 #[cfg(unix)]
 fn accept_socket(listener: &std::os::fd::OwnedFd) -> Result<std::os::fd::OwnedFd, Errno> {
     #[cfg(target_os = "linux")]
-    return rustix::net::accept_with(listener, rustix::net::SocketFlags::NONBLOCK | rustix::net::SocketFlags::CLOEXEC);
+    return rustix::net::accept_with(
+        listener,
+        rustix::net::SocketFlags::NONBLOCK | rustix::net::SocketFlags::CLOEXEC,
+    );
     #[cfg(target_os = "macos")]
     {
         let fd = rustix::net::accept(listener)?;
@@ -661,17 +688,10 @@ struct BinProtocol<S, T> {
     /// The binaries whose code could not be made ([`BinServeWhy::spoils_binary`]), each once:
     /// a later peer of one is refused at its handshake, never served again (no retry).
     unservable: hashbrown::HashSet<usize, foldhash::fast::FixedState>,
-
-
 }
 
 impl<'a, S, T> BinProtocol<S, T> {
-    fn new(
-        max_conns: usize,
-        max_inbox: usize,
-        max_outbox: usize,
-    ) -> Self {
-
+    fn new(max_conns: usize, max_inbox: usize, max_outbox: usize) -> Self {
         BinProtocol {
             next_id: 1,
             max_conns,
@@ -745,10 +765,7 @@ impl<'a, S, T> BinProtocol<S, T> {
     }
 
     fn pending_out(&self, idx: usize) -> &[u8] {
-        self.conns
-            .get(idx)
-            .and_then(|c| c.outbox.get(c.out_at..))
-            .unwrap_or(&[])
+        self.conns.get(idx).and_then(|c| c.outbox.get(c.out_at..)).unwrap_or(&[])
     }
 
     fn inbox_room(&self, idx: usize) -> usize {
@@ -831,8 +848,10 @@ impl<'a, S, T> BinProtocol<S, T> {
                 progress = true;
             }
             if conn.handshake_len == HANDSHAKE_LEN {
-                let [b0, b1, b2, b3, s0, s1, s2, s3, r0, r1, r2, r3, g0, g1, g2, g3] = conn.handshake;
-                let id = usize::try_from(u32::from_le_bytes([b0, b1, b2, b3])).unwrap_or(usize::MAX);
+                let [b0, b1, b2, b3, s0, s1, s2, s3, r0, r1, r2, r3, g0, g1, g2, g3] =
+                    conn.handshake;
+                let id =
+                    usize::try_from(u32::from_le_bytes([b0, b1, b2, b3])).unwrap_or(usize::MAX);
                 let owner_suite = u32::from_le_bytes([s0, s1, s2, s3]);
                 let owner_row = u32::from_le_bytes([r0, r1, r2, r3]);
                 let image_gen = u32::from_le_bytes([g0, g1, g2, g3]);
@@ -908,7 +927,9 @@ impl<'a, S, T> BinProtocol<S, T> {
         }
 
         // 3. Serve complete frames from `inbox`.
-        if let (false, false, Some(bin_id), Some(session)) = (conn.dead, conn.inbox.is_empty(), conn.bin_id, conn.session.as_mut()) {
+        if let (false, false, Some(bin_id), Some(session)) =
+            (conn.dead, conn.inbox.is_empty(), conn.bin_id, conn.session.as_mut())
+        {
             // A peer that shook hands before its binary's code failed for another test is not
             // served again either: the binary is diagnosed once, never made again (rule 3).
             if self.unservable.contains(&bin_id) {
@@ -943,7 +964,9 @@ impl<'a, S, T> BinProtocol<S, T> {
                                 owner: conn.owner,
                                 package: owned_text(pkg),
                                 bin: owned_text(bin),
-                                why: BinServeWhy::Protocol("peer consumed more bytes than its inbox held"),
+                                why: BinServeWhy::Protocol(
+                                    "peer consumed more bytes than its inbox held",
+                                ),
                             });
                         };
                         conn.inbox.copy_within(taken.., 0);
@@ -1076,7 +1099,8 @@ impl<'a, S, T> BinProtocol<S, T> {
         }
         let mut i = 0;
         while i < self.evidence.len() {
-            let matches = self.evidence.get(i).map_or(false, |ev| ev.suite == suite && ev.row == row);
+            let matches =
+                self.evidence.get(i).map_or(false, |ev| ev.suite == suite && ev.row == row);
             if matches {
                 let mut ev = self.evidence.swap_remove(i);
                 if let (Err(why), true) = (ev.keep, keep.is_ok()) {
@@ -1120,8 +1144,6 @@ struct RealBackend<'r, 'a, 'h, 'm, 'p, 's, 'n> {
     ids: &'r ReadableRunIds<'h>,
     watch: &'r dyn Watch,
     pool: Option<BinPool<'p, 's, 'n>>,
-
-
 }
 
 impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 's, 'n> {
@@ -1132,9 +1154,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
     }
 
     fn bin_names(&self, bin_id: usize) -> (&str, &str) {
-        self.bins
-            .get(bin_id)
-            .map_or(("<unknown>", "<unknown>"), |b| (b.package, b.bin_name))
+        self.bins.get(bin_id).map_or(("<unknown>", "<unknown>"), |b| (b.package, b.bin_name))
     }
 
     fn on_handshake(
@@ -1210,7 +1230,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                 bin: owned_text(bin.bin_name),
                 why: BinServeWhy::BootImage(owned_boot_err(why)),
             };
-            let held = self.lent.get(&rec_key)
+            let held = self
+                .lent
+                .get(&rec_key)
                 .map_err(|why| image_error(crate::boot_image::BootImageError::Cas(why)))?
                 .ok_or_else(|| BinServeError {
                     owner,
@@ -1225,7 +1247,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                     what: "binary boot record tag",
                 }));
             }
-            let view = crate::boot_image::ImageView::verify_record(held.bytes, rec_key).map_err(image_error)?;
+            let view = crate::boot_image::ImageView::verify_record(held.bytes, rec_key)
+                .map_err(image_error)?;
             session.needs.load_boot_image_head(&view).map_err(make_err)?;
             let warm_cursor = if bin.boot_from_cas { 0 } else { warm_count };
             session.child_sent.mark_boot_image(&view, warm_cursor);
@@ -1234,7 +1257,10 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
             *keep = if eager_native { Err(NotKept::Foreign) } else { Err(NotKept::Untraced) };
             if let Some(send) = bin.native {
                 if eager_native {
-                    session.needs.tell_native_lazy(send.library, send.words, outbox).map_err(make_err)?;
+                    session
+                        .needs
+                        .tell_native_lazy(send.library, send.words, outbox)
+                        .map_err(make_err)?;
                 } else {
                     session.needs.arm_lazy_native(send.library, send.words);
                 }
@@ -1338,8 +1364,12 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                             NeedCode::Ask(ask) => {
                                 let suite_id = bin_pool.suite_id(bin_id);
                                 let job = bin.suite_cache.borrow().job_for(suite_id, &ask);
-                                if let Err(err) = bin_pool.pool.ask(bin_pool.child_of(session.slot), ask.key, job) {
-                                    bin.suite_cache.borrow_mut().release_in_flight(ask.row, ask.epoch, false);
+                                if let Err(err) =
+                                    bin_pool.pool.ask(bin_pool.child_of(session.slot), ask.key, job)
+                                {
+                                    bin.suite_cache
+                                        .borrow_mut()
+                                        .release_in_flight(ask.row, ask.epoch, false);
                                     return Err(BinServeError {
                                         owner,
                                         package: owned_text(bin.package),
@@ -1378,7 +1408,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinBackend<'a> for RealBackend<'_, 'a, 'h, 'm, 'p, 
                 let warm_len = bin.suite_cache.borrow().warm_len();
                 if keep.is_err()
                     && session.child_sent.warm_cursor < warm_len
-                    && (was_keep_ok || warm_len.saturating_sub(session.child_sent.warm_cursor) >= 256)
+                    && (was_keep_ok
+                        || warm_len.saturating_sub(session.child_sent.warm_cursor) >= 256)
                 {
                     session.needs.flush_pending_native(outbox).map_err(make_err)?;
                     let cap = out_at.saturating_add(max_outbox);
@@ -1425,8 +1456,6 @@ pub(crate) struct BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// and gives each owner its NOT RUN while every other peer goes on being served.
     not_served: Vec<BinServeError>,
     lent: &'m CommandLent,
-
-
 }
 
 #[cfg(unix)]
@@ -1448,7 +1477,10 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// warm-boot slabs from CAS under today's certificate). Per-test-row hardlinks to the single
     /// shared signed launcher stub + tiny per-row sidecars (`owner=<suite>:<row>` + optional
     /// `BZEX01` coordinates) are materialized on demand by [`Self::prepare_row_stubs`].
-    #[expect(clippy::too_many_arguments, reason = "prepares the command's binary stub server from run_dirty's capabilities")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "prepares the command's binary stub server from run_dirty's capabilities"
+    )]
     pub(crate) fn start(
         home_root: crate::store::HomeRoot<'_>,
         sock_nonce: u64,
@@ -1463,13 +1495,12 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         make_watch: MakeWatch<'static>,
         backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
-
-        let records_dir = home_root
-            .open_subpath(blaze_paths::home::EXTENTS)
-            .map_err(BinStubError::Home)?;
-        let extent_dir = records_dir.to_str().ok_or_else(|| BinStubError::PathInvalid {
-            path: owned_text("home extents"),
-        })?.to_owned();
+        let records_dir =
+            home_root.open_subpath(blaze_paths::home::EXTENTS).map_err(BinStubError::Home)?;
+        let extent_dir = records_dir
+            .to_str()
+            .ok_or_else(|| BinStubError::PathInvalid { path: owned_text("home extents") })?
+            .to_owned();
         let sock_dir_guard = create_private_socket_dir(sock_nonce)?;
         let listener = listen_socket(sock_dir_guard.socket.as_bytes()).map_err(|errno| {
             BinStubError::Socket { path: owned_text(sock_dir_guard.socket.as_str()), errno }
@@ -1482,13 +1513,16 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         })?;
 
         let mut store_hex = { String::with_capacity(store.len().saturating_mul(2)) };
-        std::fmt::write(&mut store_hex, format_args!("{}", const_hex::display(store.as_bytes()))).expect("formatting into a String");
+        std::fmt::write(&mut store_hex, format_args!("{}", const_hex::display(store.as_bytes())))
+            .expect("formatting into a String");
 
         let boot_geom = if cfg!(target_arch = "aarch64") {
-            Some(crate::boot_image::Geometry::for_host().map_err(|why| BinStubError::BootImage {
-                package: owned_text("<host>"),
-                bin: owned_text("<host>"),
-                why,
+            Some(crate::boot_image::Geometry::for_host().map_err(|why| {
+                BinStubError::BootImage {
+                    package: owned_text("<host>"),
+                    bin: owned_text("<host>"),
+                    why,
+                }
             })?)
         } else {
             None
@@ -1514,21 +1548,20 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 why,
             })?;
             let head = roots.head();
-            let cache_id = crate::test_cache::bin_cache_id(bin.package, bin.bin_name, bin.key, &bin.builder);
+            let cache_id =
+                crate::test_cache::bin_cache_id(bin.package, bin.bin_name, bin.key, &bin.builder);
             let bin_front = share_front.then(|| {
                 bin_fronts.get(idx).map(SuiteFront::handle).unwrap_or_else(|| {
                     std::sync::Arc::new(
                         blaze_ladder::front2::program::lazy::SharedLazyFront::new()
-                            .with_backing_heads(backing_heads.cloned())
+                            .with_backing_heads(backing_heads.cloned()),
                     )
                 })
             });
             let mut sc = SuiteCache::new(bin.names, bin.builder, typed, make_watch, bin_front);
             let (closed_set, ws_set) = sc.verified_sets_mut();
             crate::test_cache::load_verified_by_id(lent, cache_id, certificate, closed_set, ws_set)
-                .map_err(|why| {
-                    BinStubError::Cache(Box::new(why))
-                })?;
+                .map_err(|why| BinStubError::Cache(Box::new(why)))?;
             let entry_sym = sc.root_test(&roots).map_err(|why| BinStubError::Parent {
                 package: owned_text(bin.package),
                 bin: owned_text(bin.bin_name),
@@ -1560,16 +1593,20 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     extent_dir.as_str(),
                 ) {
                     Ok(Some((img, root, frontier))) => {
-                        let seeded = sc.seed_boot_frontier(frontier).map_err(|why| BinStubError::Parent {
-                            package: owned_text(bin.package),
-                            bin: owned_text(bin.bin_name),
-                            why,
+                        let seeded = sc.seed_boot_frontier(frontier).map_err(|why| {
+                            BinStubError::Parent {
+                                package: owned_text(bin.package),
+                                bin: owned_text(bin.bin_name),
+                                why,
+                            }
                         })?;
                         if !seeded {
                             return Err(BinStubError::BootImage {
                                 package: owned_text(bin.package),
                                 bin: owned_text(bin.bin_name),
-                                why: crate::boot_image::BootImageError::BadSection { what: "invalid BZBF01 binary frontier" },
+                                why: crate::boot_image::BootImageError::BadSection {
+                                    what: "invalid BZBF01 binary frontier",
+                                },
                             });
                         }
                         {
@@ -1591,13 +1628,20 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
             #[cfg(target_os = "macos")]
             if let Some(send) = bin.native.filter(|send| {
-                !natives.iter().any(|existing: &crate::engine_native::NativeSend<'_>| existing.hex == send.hex)
+                !natives
+                    .iter()
+                    .any(|existing: &crate::engine_native::NativeSend<'_>| existing.hex == send.hex)
             }) {
                 natives.push(send);
             }
 
             let env_name = std::fmt::format(format_args!("CARGO_BIN_EXE_{}", bin.bin_name));
-            let guest_path = std::fmt::format(format_args!("{}{}/{}", blaze_scope::crate_env::BIN_EXE_ROOT, bin.package, bin.bin_name));
+            let guest_path = std::fmt::format(format_args!(
+                "{}{}/{}",
+                blaze_scope::crate_env::BIN_EXE_ROOT,
+                bin.package,
+                bin.bin_name
+            ));
             let entry_line = std::fmt::format(format_args!("{}", head.line));
             runtimes.push(BinRuntime {
                 package: bin.package,
@@ -1635,7 +1679,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             pool,
             #[cfg(target_os = "macos")]
             natives,
-            proto: BinProtocol::new(MAX_CONNS, max_inbox(), MAX_OUTBOX, ),
+            proto: BinProtocol::new(MAX_CONNS, max_inbox(), MAX_OUTBOX),
             pollfds: Vec::new(),
             not_served: Vec::new(),
             lent,
@@ -1664,7 +1708,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 if codes.has_activity() {
                     codes.ensure_persisted().map_err(|why| {
                         DriveError::One(crate::test_drive::OneError::Parent(ParentError::Store {
-                            symbol: bin.entry_sym, why,
+                            symbol: bin.entry_sym,
+                            why,
                         }))
                     })?;
                     let reached = codes.reached();
@@ -1692,27 +1737,28 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 }
             }
             if let Some(root) = *bin.boot_root.borrow() {
-                crate::store::roots::keep_warm_boot_image(lent, &root.root_id, &root.keys).map_err(|e| {
-                    DriveError::CacheStore {
+                crate::store::roots::keep_warm_boot_image(lent, &root.root_id, &root.keys)
+                    .map_err(|e| DriveError::CacheStore {
                         what: "pinning binary stub BZEX01 warm-boot image root",
                         why: crate::test_cache::CacheError::Root(e),
-                    }
-                })?;
+                    })?;
             }
         }
         if !toolchain_keys.is_empty() {
             let tc = toolchain_id.ok_or_else(|| DriveError::CacheStore {
                 what: "pinning binary stub toolchain code root",
-                why: crate::test_cache::CacheError::Corrupt("toolchain code keys have no toolchain identity"),
+                why: crate::test_cache::CacheError::Corrupt(
+                    "toolchain code keys have no toolchain identity",
+                ),
             })?;
             toolchain_keys.sort_unstable();
             dedup_sorted(&mut toolchain_keys);
-            crate::store::roots::keep_toolchain(lent, tc, toolchain_keys.as_slice(), &[]).map_err(|e| {
-                DriveError::CacheStore {
+            crate::store::roots::keep_toolchain(lent, tc, toolchain_keys.as_slice(), &[]).map_err(
+                |e| DriveError::CacheStore {
                     what: "pinning binary stub toolchain code root",
                     why: crate::test_cache::CacheError::Root(e),
-                }
-            })?;
+                },
+            )?;
         }
         Ok(())
     }
@@ -1744,7 +1790,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         if !self.bins.iter().any(|b| b.package == package) {
             return Ok(None);
         }
-        let rel_name = std::fmt::format(core::format_args!("bzb-{:016x}-r{suite}-{row}", self.sock_nonce));
+        let rel_name =
+            std::fmt::format(core::format_args!("bzb-{:016x}-r{suite}-{row}", self.sock_nonce));
         let mut guard = create_private_bins_dir(rel_name.as_str())?;
         let mut env_pairs = Vec::new();
         let mut boot_images = Vec::new();
@@ -1759,7 +1806,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
             let mut base_config = std::fmt::format(format_args!(
                 "mode=run\nsocket={}\nbin={id}\nstore_hex={}\nentry={}\n",
-                self.sock_dir_guard.socket.as_str(), self.store_hex.as_str(), bin.entry_line.as_str(),
+                self.sock_dir_guard.socket.as_str(),
+                self.store_hex.as_str(),
+                bin.entry_line.as_str(),
             ));
             if let Some(send) = bin.native {
                 let prefix = match send.load_mode {
@@ -1787,7 +1836,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 suite,
                 row,
                 base_config.as_bytes(),
-                image.zip(digest.as_deref()).map(|(img, digest)| (img.path_hex.as_str(), digest, img.generation)),
+                image
+                    .zip(digest.as_deref())
+                    .map(|(img, digest)| (img.path_hex.as_str(), digest, img.generation)),
                 &mut cached_launcher,
                 &mut shared_stubs,
                 &mut guard,
@@ -1800,7 +1851,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                std::fmt::write(&mut bin_map, format_args!("{}\t{}\n", bin.guest_path.as_str(), host_path.as_str())).expect("formatting into a String");
+                std::fmt::write(
+                    &mut bin_map,
+                    format_args!("{}\t{}\n", bin.guest_path.as_str(), host_path.as_str()),
+                )
+                .expect("formatting into a String");
                 env_pairs.push((env_k, host_path));
             }
             #[cfg(target_os = "linux")]
@@ -1852,11 +1907,18 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             return Ok(());
         }
         let (rec, root) = crate::boot_image::save_warm_image(
-            &self.records_dir, lent, boot_key, img_buf.as_slice(), frontier_buf.as_slice(),
-        ).map_err(make_err)?;
+            &self.records_dir,
+            lent,
+            boot_key,
+            img_buf.as_slice(),
+            frontier_buf.as_slice(),
+        )
+        .map_err(make_err)?;
         let name_buf = crate::boot_image::record_file_name(rec);
         let file_name = core::str::from_utf8(&name_buf).map_err(|_| {
-            make_err(crate::boot_image::BootImageError::BadSection { what: "BZEX01 file name not UTF-8" })
+            make_err(crate::boot_image::BootImageError::BadSection {
+                what: "BZEX01 file name not UTF-8",
+            })
         })?;
         let path = std::fmt::format(format_args!("{}/{}", self.store_dir.as_str(), file_name));
         let path_hex = std::fmt::format(format_args!("{}", const_hex::display(path.as_bytes())));
@@ -1890,7 +1952,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         // Check non-blockingly whether any peer is already queued on the listening socket waiting
         // to be accepted; retry transient `EINTR` up to a small bound and propagate any real
         // kernel error via `interpret_listener_poll` (rule 3, rule 18).
-        let mut pfd = libc::pollfd { fd: self.listener.as_raw_fd(), events: PollEvents::IN.bits() as _, revents: 0 };
+        let mut pfd = libc::pollfd {
+            fd: self.listener.as_raw_fd(),
+            events: PollEvents::IN.bits() as _,
+            revents: 0,
+        };
         let mut result = poll_raw(core::slice::from_mut(&mut pfd));
         for _ in 1..8 {
             if result != Err(Errno::INTR) {
@@ -1905,7 +1971,10 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
     /// Pumps the shared `code_pool` [`MultiSuitePool`] and advances any connected helper binary
     /// peers parked on cold compilation misses, resuming their buffered `inbox` frames and
     /// flushing replies back over their Unix sockets without blocking the coordinator thread.
-    #[expect(clippy::too_many_arguments, reason = "pumps parked helper-binary peers against the shared MultiSuitePool")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pumps parked helper-binary peers against the shared MultiSuitePool"
+    )]
     fn pump_parked(
         &mut self,
         clock: PoolClock,
@@ -1954,7 +2023,8 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
             if park.peer {
                 let done = !bin.suite_cache.borrow().is_in_flight(park.row, park.epoch);
                 if done {
-                    if let Some(session) = self.proto.conn_mut(idx).and_then(|c| c.session.as_mut()) {
+                    if let Some(session) = self.proto.conn_mut(idx).and_then(|c| c.session.as_mut())
+                    {
                         session.parked = None;
                     }
                     resume_now = true;
@@ -1988,16 +2058,26 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             let entry = made.entry.as_slice();
                             let mut sc = bin.suite_cache.borrow_mut();
                             if cross_suite {
-                                match sc.verify_cross_suite_in_flight(park.row, park.epoch, entry, ids) {
+                                match sc
+                                    .verify_cross_suite_in_flight(park.row, park.epoch, entry, ids)
+                                {
                                     Ok(CrossSuiteVerdict::AlreadyDone) => return BinCame::Made,
-                                    Ok(CrossSuiteVerdict::Retry) => return BinCame::RetrySuitePrivate,
+                                    Ok(CrossSuiteVerdict::Retry) => {
+                                        return BinCame::RetrySuitePrivate;
+                                    }
                                     Ok(CrossSuiteVerdict::Holds) => {}
                                     Err(cause) => return BinCame::Failed(cause),
                                 }
                             }
                             let mut codes = bin.codes.borrow_mut();
                             let finished = sc.finish_in_flight(
-                                park.row, park.epoch, entry, made.poly_artifact.as_ref(), ids, &mut *codes, watch,
+                                park.row,
+                                park.epoch,
+                                entry,
+                                made.poly_artifact.as_ref(),
+                                ids,
+                                &mut *codes,
+                                watch,
                             );
                             match finished {
                                 Ok(()) => BinCame::Made,
@@ -2008,7 +2088,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             if cross_suite {
                                 BinCame::RetrySuitePrivate
                             } else {
-                                match bin.suite_cache.borrow_mut().refused_in_flight(park.row, park.epoch) {
+                                match bin
+                                    .suite_cache
+                                    .borrow_mut()
+                                    .refused_in_flight(park.row, park.epoch)
+                                {
                                     Ok(()) => BinCame::Failed(ParentError::CodeRefused {
                                         symbol: park.symbol,
                                         why: why.clone(),
@@ -2030,9 +2114,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             }
                             conn.dead = true;
                         }
-                        bin.suite_cache
-                            .borrow_mut()
-                            .release_in_flight(park.row, park.epoch, park.private_retry);
+                        bin.suite_cache.borrow_mut().release_in_flight(
+                            park.row,
+                            park.epoch,
+                            park.private_retry,
+                        );
                         return Err(BinServeError {
                             owner,
                             package: owned_text(bin.package),
@@ -2050,17 +2136,18 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                         resume_now = true;
                     }
                     BinCame::RetrySuitePrivate => {
-                        let decision = bin.suite_cache.borrow_mut().begin_suite_private_retry(
-                            suite_id,
-                            park.row,
-                            park.epoch,
-                        );
+                        let decision = bin
+                            .suite_cache
+                            .borrow_mut()
+                            .begin_suite_private_retry(suite_id, park.row, park.epoch);
                         match decision {
                             RetryDecision::AlreadyDone => {
                                 resume_now = true;
                             }
                             RetryDecision::WaitPeer => {
-                                if let Some(session) = self.proto.conn_mut(idx).and_then(|c| c.session.as_mut()) {
+                                if let Some(session) =
+                                    self.proto.conn_mut(idx).and_then(|c| c.session.as_mut())
+                                {
                                     session.parked = Some(BinParked {
                                         since: clock.since_start(),
                                         symbol: park.symbol,
@@ -2073,7 +2160,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                             }
                             RetryDecision::Submit(job) => {
                                 if let Err(err) = bin_pool.pool.ask(child, None, job) {
-                                    bin.suite_cache.borrow_mut().release_in_flight(park.row, park.epoch, true);
+                                    bin.suite_cache
+                                        .borrow_mut()
+                                        .release_in_flight(park.row, park.epoch, true);
                                     if let Some(conn) = self.proto.conn_mut(idx) {
                                         conn.dead = true;
                                     }
@@ -2103,7 +2192,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     BinCame::Failed(cause) => {
                         // Cross-suite verification can fail before finish consumes the flight.
                         // The session has already cleared its parked waiter.
-                        bin.suite_cache.borrow_mut().release_in_flight(park.row, park.epoch, park.private_retry);
+                        bin.suite_cache.borrow_mut().release_in_flight(
+                            park.row,
+                            park.epoch,
+                            park.private_retry,
+                        );
                         let err = BinServeError {
                             owner,
                             package: owned_text(bin.package),
@@ -2125,9 +2218,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                         }
                     }
                     BinCame::Late { waited } => {
-                        bin.suite_cache
-                            .borrow_mut()
-                            .release_in_flight(park.row, park.epoch, park.private_retry);
+                        bin.suite_cache.borrow_mut().release_in_flight(
+                            park.row,
+                            park.epoch,
+                            park.private_retry,
+                        );
                         if let Some(conn) = self.proto.conn_mut(idx) {
                             conn.dead = true;
                         }
@@ -2147,9 +2242,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 match self.proto.feed_bytes(idx, &[], &mut backend) {
                     Ok(_) => {}
                     Err(err) if err.is_tests() => {
-                        {
-                            self.not_served.push(err);
-                        }
+                        self.not_served.push(err);
                     }
                     Err(err) => {
                         if serve_err.is_none() {
@@ -2196,7 +2289,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
 
             self.pollfds.clear();
             {
-                self.pollfds.push(libc::pollfd { fd: self.listener.as_raw_fd(), events: PollEvents::IN.bits() as _, revents: 0 });
+                self.pollfds.push(libc::pollfd {
+                    fd: self.listener.as_raw_fd(),
+                    events: PollEvents::IN.bits() as _,
+                    revents: 0,
+                });
             }
             for conn in self.proto.conns() {
                 let mut ev = PollEvents::IN;
@@ -2204,7 +2301,11 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                     ev = ev | PollEvents::OUT;
                 }
                 {
-                    self.pollfds.push(libc::pollfd { fd: conn.transport.as_raw_fd(), events: ev.bits() as _, revents: 0 });
+                    self.pollfds.push(libc::pollfd {
+                        fd: conn.transport.as_raw_fd(),
+                        events: ev.bits() as _,
+                        revents: 0,
+                    });
                 }
             }
             let ready = match poll_raw(self.pollfds.as_mut_slice()) {
@@ -2291,7 +2392,9 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
                 let is_dead = self.proto.conn(idx).map_or(true, |c| c.dead);
                 if !is_dead && (found.contains(PollEvents::IN) || found.contains(PollEvents::HUP)) {
                     for _ in 0..4 {
-                        let Some(fd) = self.proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.as_fd()) else {
+                        let Some(fd) =
+                            self.proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.as_fd())
+                        else {
                             break;
                         };
                         let room = self.proto.inbox_room(idx).min(read_buf.len());
@@ -2406,7 +2509,7 @@ impl<'a, 'h, 'm, 'p, 's, 'n> BinServer<'a, 'h, 'm, 'p, 's, 'n> {
         _make_watch: MakeWatch<'static>,
         _backing_heads: Option<&blaze_ladder::front2::program::lazy::BackingHeadsHandle>,
     ) -> Result<BinServer<'a, 'h, 'm, 'p, 's, 'n>, BinStubError> {
-    let tables = std::alloc::Global;
+        let tables = std::alloc::Global;
 
         Err(BinStubError::StubSlot {
             path: owned_text(launcher, tables),
@@ -2470,7 +2573,10 @@ fn should_build_warm_boot_image(warm_len: usize, prev_warm: usize) -> bool {
         && warm_len >= prev_warm.saturating_add(prev_warm / 2)
 }
 
-#[expect(clippy::too_many_arguments, reason = "loads and validates one cached BZEX01 + BZBF01 pair from CAS")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "loads and validates one cached BZEX01 + BZBF01 pair from CAS"
+)]
 fn load_cached_bin_boot_image<'m>(
     records_dir: &Path,
     lent: &'m CommandLent,
@@ -2478,14 +2584,19 @@ fn load_cached_bin_boot_image<'m>(
     head: blaze_ladder::run::special::StartHead,
     geom: crate::boot_image::Geometry,
     store: &str,
-) -> Result<Option<(BinBootImage, crate::boot_image::WarmRoot, &'m [u8])>, crate::boot_image::BootImageError> {
-    let Some(image) = crate::boot_image::load_warm_image(records_dir, lent, boot_key, head, geom)? else {
+) -> Result<
+    Option<(BinBootImage, crate::boot_image::WarmRoot, &'m [u8])>,
+    crate::boot_image::BootImageError,
+> {
+    let Some(image) = crate::boot_image::load_warm_image(records_dir, lent, boot_key, head, geom)?
+    else {
         return Ok(None);
     };
     let rec = image.record;
     let name_buf = crate::boot_image::record_file_name(rec);
-    let file_name = core::str::from_utf8(&name_buf)
-        .map_err(|_| crate::boot_image::BootImageError::BadSection { what: "BZEX01 file name not UTF-8" })?;
+    let file_name = core::str::from_utf8(&name_buf).map_err(|_| {
+        crate::boot_image::BootImageError::BadSection { what: "BZEX01 file name not UTF-8" }
+    })?;
     let path = std::fmt::format(format_args!("{}/{}", store.trim_end_matches('/'), file_name));
     let path_hex = std::fmt::format(format_args!("{}", const_hex::display(path.as_bytes())));
     Ok(Some((
@@ -2505,7 +2616,9 @@ fn load_cached_bin_boot_image<'m>(
 fn flush_peer<S>(proto: &mut BinProtocol<S, std::os::fd::OwnedFd>, idx: usize) -> bool {
     let mut wrote_any = false;
     loop {
-        let Some(fd) = proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.as_fd()) else { break };
+        let Some(fd) = proto.conn(idx).filter(|c| !c.dead).map(|c| c.transport.as_fd()) else {
+            break;
+        };
         let pending = proto.pending_out(idx);
         if pending.is_empty() {
             break;
@@ -2532,24 +2645,18 @@ fn flush_peer<S>(proto: &mut BinProtocol<S, std::os::fd::OwnedFd>, idx: usize) -
 
 #[cfg(unix)]
 fn create_private_bins_dir(rel_name: &str) -> Result<PrivateBinsDir, BinStubError> {
-
     let dir = std::fmt::format(format_args!("/tmp/{rel_name}"));
     with_cstr(dir.as_str(), |cdir| {
         rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
             .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str()), errno })
     })?;
-    let guard = PrivateBinsDir {
-        dir,
-        pkg_dirs: Vec::new(),
-        files: Vec::new(),
-    };
+    let guard = PrivateBinsDir { dir, pkg_dirs: Vec::new(), files: Vec::new() };
     chmod_path(guard.dir.as_str(), 0o700)?;
     Ok(guard)
 }
 
 #[cfg(unix)]
 fn create_private_socket_dir(nonce: u64) -> Result<PrivateSocketDir, BinStubError> {
-
     let dir = std::fmt::format(format_args!("/tmp/bzb-{nonce:016x}"));
     let socket = std::fmt::format(format_args!("{}/s", dir.as_str()));
     with_cstr(dir.as_str(), |cdir| {
@@ -2566,16 +2673,12 @@ fn create_private_socket_dir(nonce: u64) -> Result<PrivateSocketDir, BinStubErro
 
 #[cfg(unix)]
 fn create_private_shared_stubs_dir(nonce: u64) -> Result<PrivateSharedStubsDir, BinStubError> {
-
     let dir = std::fmt::format(format_args!("/tmp/bzb-{nonce:016x}-s"));
     with_cstr(dir.as_str(), |cdir| {
         rustix::fs::mkdir(cdir, rustix::fs::Mode::from_bits_retain(0o700))
             .map_err(|errno| BinStubError::Stub { path: owned_text(dir.as_str()), errno })
     })?;
-    let guard = PrivateSharedStubsDir {
-        dir,
-        files: Vec::new(),
-    };
+    let guard = PrivateSharedStubsDir { dir, files: Vec::new() };
     chmod_path(guard.dir.as_str(), 0o700)?;
     Ok(guard)
 }
@@ -2604,18 +2707,11 @@ fn link_path(from: &str, to: &str) -> Result<(), BinStubError> {
 }
 
 #[cfg(unix)]
-fn write_small_file_posix(
-    path: &str,
-    bytes: &[u8],
-    mode: u32,
-) -> Result<(), BinStubError> {
+fn write_small_file_posix(path: &str, bytes: &[u8], mode: u32) -> Result<(), BinStubError> {
     use rustix::fs::{CWD, Mode, OFlags, openat};
 
     let fd = with_cstr(path, |cpath| {
-        let flags = OFlags::WRONLY
-             | OFlags::CREATE
-             | OFlags::EXCL
-             | OFlags::CLOEXEC;
+        let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
         openat(CWD, cpath, flags, Mode::from_bits_retain(mode))
             .map_err(|errno| BinStubError::Stub { path: owned_text(path), errno })
     })?;
@@ -2642,7 +2738,10 @@ fn write_small_file_posix(
 /// tiny `<bin_name>.blaze-program` per-row sidecar (`owner=<suite>:<row>` and optional
 /// `image_hex`/`image_gen`).
 #[cfg(unix)]
-#[expect(clippy::too_many_arguments, reason = "places one row's hardlinked shared stub and sidecar without copying or re-signing")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "places one row's hardlinked shared stub and sidecar without copying or re-signing"
+)]
 fn prepare_shared_row_stub_files(
     sock_nonce: u64,
     launcher_abs: &str,
@@ -2658,7 +2757,8 @@ fn prepare_shared_row_stub_files(
     guard: &mut PrivateBinsDir,
 ) -> Result<String, BinStubError> {
     // 1. Lazily create + patch + Mach-O sign ONE shared binary for `bin_id` across all rows.
-    let shared_path_existing = shared_stubs.stubs.get(bin_id).and_then(|opt| opt.as_ref()).is_some();
+    let shared_path_existing =
+        shared_stubs.stubs.get(bin_id).and_then(|opt| opt.as_ref()).is_some();
     if !shared_path_existing {
         if shared_stubs.dir_guard.is_none() {
             let sguard = create_private_shared_stubs_dir(sock_nonce)?;
@@ -2667,7 +2767,11 @@ fn prepare_shared_row_stub_files(
         let shared_name = std::fmt::format(core::format_args!("b{bin_id}"));
         let shared_abs = match shared_stubs.dir_guard.as_mut() {
             Some(sguard) => {
-                let abs = std::fmt::format(format_args!("{}/{}", sguard.dir.as_str(), shared_name.as_str()));
+                let abs = std::fmt::format(format_args!(
+                    "{}/{}",
+                    sguard.dir.as_str(),
+                    shared_name.as_str()
+                ));
                 {
                     sguard.files.push(owned_text(abs.as_str()));
                 }
@@ -2710,7 +2814,8 @@ fn prepare_shared_row_stub_files(
             guard.pkg_dirs.push(pkg_abs);
         }
     }
-    let host_path = std::fmt::format(format_args!("{}/{}/{}", guard.dir.as_str(), package, bin_name));
+    let host_path =
+        std::fmt::format(format_args!("{}/{}/{}", guard.dir.as_str(), package, bin_name));
     {
         guard.files.push(owned_text(host_path.as_str()));
     }
@@ -2721,11 +2826,15 @@ fn prepare_shared_row_stub_files(
         guard.files.push(owned_text(sidecar_path.as_str()));
     }
     let mut sidecar = String::new();
-    std::fmt::write(&mut sidecar, format_args!("owner={suite}:{row}\n")).expect("formatting into a String");
+    std::fmt::write(&mut sidecar, format_args!("owner={suite}:{row}\n"))
+        .expect("formatting into a String");
     if let Some((image_hex, image_digest, image_gen)) = boot_image {
-        std::fmt::write(&mut sidecar, format_args!("image_hex={image_hex}\n")).expect("formatting into a String");
-        std::fmt::write(&mut sidecar, format_args!("image_digest={image_digest}\n")).expect("formatting into a String");
-        std::fmt::write(&mut sidecar, format_args!("image_gen={image_gen}\n")).expect("formatting into a String");
+        std::fmt::write(&mut sidecar, format_args!("image_hex={image_hex}\n"))
+            .expect("formatting into a String");
+        std::fmt::write(&mut sidecar, format_args!("image_digest={image_digest}\n"))
+            .expect("formatting into a String");
+        std::fmt::write(&mut sidecar, format_args!("image_gen={image_gen}\n"))
+            .expect("formatting into a String");
     }
     write_small_file_posix(sidecar_path.as_str(), sidecar.as_bytes(), 0o600)?;
     Ok(host_path)
@@ -2754,51 +2863,54 @@ fn with_cstr<T>(
 }
 
 #[cfg(unix)]
-#[expect(clippy::too_many_arguments, reason = "places one self-describing launcher stub using the command's directory, template cache, and allocators")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "places one self-describing launcher stub using the command's directory, template cache, and allocators"
+)]
 fn place_self_describing_stub(
     launcher_abs: &str,
     stub_abs: &str,
     config: &[u8],
     cached_template: &mut Option<LauncherTemplate>,
 ) -> Result<(), BinStubError> {
-
     let template = match cached_template.as_mut() {
         Some(t) => t,
         None => {
-            let bytes = read_file_posix(launcher_abs, )?;
-            let slot_offset = find_stub_slot(bytes.as_slice()).map_err(|why| BinStubError::StubSlot {
-                path: owned_text(launcher_abs),
-                why,
-            })?;
+            let bytes = read_file_posix(launcher_abs)?;
+            let slot_offset = find_stub_slot(bytes.as_slice())
+                .map_err(|why| BinStubError::StubSlot { path: owned_text(launcher_abs), why })?;
             cached_template.insert(LauncherTemplate { bytes, slot_offset })
         }
     };
-    patch_stub_slot(template.bytes.as_mut_slice(), template.slot_offset, config).map_err(|why| {
-        BinStubError::StubSlot { path: owned_text(stub_abs), why }
-    })?;
+    patch_stub_slot(template.bytes.as_mut_slice(), template.slot_offset, config)
+        .map_err(|why| BinStubError::StubSlot { path: owned_text(stub_abs), why })?;
     #[cfg(target_os = "macos")]
-    { resign_macho_after_patch(&mut template.bytes, template.slot_offset, STUB_SLOT_SIZE, alloc) }.map_err(|why| {
-        BinStubError::MachoSignature { path: owned_text(stub_abs, tables), why }
-    })?;
+    { resign_macho_after_patch(&mut template.bytes, template.slot_offset, STUB_SLOT_SIZE, alloc) }
+        .map_err(|why| BinStubError::MachoSignature { path: owned_text(stub_abs, tables), why })?;
     std::fs::write(stub_abs, template.bytes.as_slice()).map_err(BinStubError::Fs)?;
     chmod_path(stub_abs, 0o755)?;
     Ok(())
 }
 
 #[cfg(unix)]
-fn read_file_posix(path: &str, ) -> Result<Vec<u8>, BinStubError> {
+fn read_file_posix(path: &str) -> Result<Vec<u8>, BinStubError> {
     read_file_bytes(path).map_err(|why| match why {
         ReadFileError::InvalidPath => BinStubError::PathInvalid { path: owned_text(path) },
         ReadFileError::Os(errno) => match i32::try_from(errno.raw_os_error()) {
-            Ok(raw) => BinStubError::Stub { path: owned_text(path), errno: Errno::from_raw_os_error(raw as i32) },
-            Err(_) => BinStubError::StubUnlisted { path: owned_text(path), errno: errno.raw_os_error() },
+            Ok(raw) => BinStubError::Stub {
+                path: owned_text(path),
+                errno: Errno::from_raw_os_error(raw as i32),
+            },
+            Err(_) => {
+                BinStubError::StubUnlisted { path: owned_text(path), errno: errno.raw_os_error() }
+            }
         },
     })
 }
 
 #[cfg(unix)]
 fn chmod_path(path: &str, mode: libc::mode_t) -> Result<(), BinStubError> {
-    use rustix::fs::{chmod, Mode};
+    use rustix::fs::{Mode, chmod};
 
     with_cstr(path, |cstr| {
         chmod(cstr, Mode::from_bits_retain(mode))
@@ -2808,29 +2920,29 @@ fn chmod_path(path: &str, mode: libc::mode_t) -> Result<(), BinStubError> {
 
 #[cfg(test)]
 mod dst_tests {
+    #[cfg(unix)]
+    use super::PollEvents;
     use super::{
         BinBackend, BinProtocol, BinServeError, BinServeWhy, BinStubError, Child, ChildSent,
-        EnteredFn, Errno, HANDSHAKE_LEN, LauncherTemplate, ListenerPoll, MultiSuiteError, Needs, NotKept,
-        ParentError, Reply, STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED, STUB_SLOT_SIZE,
-        STUB_SLOT_UNPATCHED, WireOut, dedup_sorted, find_stub_slot,
-        owned_boot_err, owned_text, patch_stub_slot, read_be32, read_le32, resign_macho_after_patch,
+        EnteredFn, Errno, HANDSHAKE_LEN, LauncherTemplate, ListenerPoll, MultiSuiteError, Needs,
+        NotKept, ParentError, Reply, STUB_SLOT_HEADER, STUB_SLOT_MAGIC, STUB_SLOT_PATCHED,
+        STUB_SLOT_SIZE, STUB_SLOT_UNPATCHED, WireOut, dedup_sorted, find_stub_slot, owned_boot_err,
+        owned_text, patch_stub_slot, read_be32, read_le32, resign_macho_after_patch,
         should_build_warm_boot_image, wire_out,
     };
     #[cfg(unix)]
     use super::{
         SharedStubsPool, chmod_path, create_private_bins_dir, create_private_socket_dir,
-        interpret_listener_poll, listen_socket, prepare_shared_row_stub_files, read_file_posix, with_cstr,
-        write_small_file_posix,
+        interpret_listener_poll, listen_socket, prepare_shared_row_stub_files, read_file_posix,
+        with_cstr, write_small_file_posix,
     };
-    #[cfg(unix)]
-    use super::PollEvents;
-    use foldhash::fast::FixedState;
-    use hashbrown::HashSet as Set;
     use blaze_launch::wire::run::{Down, Needed, Symbol, Up};
     use blaze_launch::wire::{RecordId, split};
     use blaze_launch::{Slot, Tier};
     use blaze_run::postings::FnName;
     use blaze_typeck::ItemKey;
+    use foldhash::fast::FixedState;
+    use hashbrown::HashSet as Set;
 
     use crate::start_list::Certificate;
     use crate::test_cache::{VerifiedDecode, decode_verified_status, encode_verified};
@@ -2891,13 +3003,10 @@ mod dst_tests {
         /// Fault injection: emit an oversized `Down::Bytes` frame past `max_outbox`.
         inject_outbox_overflow: bool,
         bug: PlantedBug,
-
-
     }
 
     impl SimBackend {
-        fn new(bin_count: usize, bug: PlantedBug, ) -> Self {
-
+        fn new(bin_count: usize, bug: PlantedBug) -> Self {
             let mut verified = { Vec::with_capacity(bin_count) };
             let mut warm_counts = { Vec::with_capacity(bin_count) };
             for _ in 0..bin_count {
@@ -2971,7 +3080,8 @@ mod dst_tests {
                 package: owned_text(self.bin_names(bin_id).0),
                 bin: owned_text(self.bin_names(bin_id).1),
                 why: BinServeWhy::Parent(ParentError::Wire(why)),
-            })? else {
+            })?
+            else {
                 return Ok((0, true));
             };
             let (req_id, up) = Up::decode(item).map_err(|why| BinServeError {
@@ -2982,7 +3092,8 @@ mod dst_tests {
             })?;
             if self.inject_parent_err {
                 self.inject_parent_err = false;
-                let err_owner = if self.bug == PlantedBug::WrongErrorOwner { Some((999, 999)) } else { owner };
+                let err_owner =
+                    if self.bug == PlantedBug::WrongErrorOwner { Some((999, 999)) } else { owner };
                 return Err(BinServeError {
                     owner: err_owner,
                     package: owned_text(self.bin_names(bin_id).0),
@@ -3029,7 +3140,7 @@ mod dst_tests {
                 self.inject_outbox_overflow = false;
                 // Push more than `max_outbox` bytes into `outbox` to verify `BinProtocol` catches it.
                 let over = max_outbox.saturating_add(128);
-                let mut big = {  Vec::with_capacity(over) };
+                let mut big = { Vec::with_capacity(over) };
                 {
                     big.resize(over, 0xAB);
                 }
@@ -3075,7 +3186,12 @@ mod dst_tests {
         encode_handshake_with_image(bin_id, owner, 0, out);
     }
 
-    fn encode_handshake_with_image(bin_id: u32, owner: Option<(u32, u32)>, image_gen: u32, out: &mut Vec<u8>) {
+    fn encode_handshake_with_image(
+        bin_id: u32,
+        owner: Option<(u32, u32)>,
+        image_gen: u32,
+        out: &mut Vec<u8>,
+    ) {
         out.extend_from_slice(&bin_id.to_le_bytes());
         let (s, r) = owner.unwrap_or((u32::MAX, u32::MAX));
         out.extend_from_slice(&s.to_le_bytes());
@@ -3091,8 +3207,8 @@ mod dst_tests {
 
         let mut rng = Rng::new(seed);
         let mut proto: BinProtocol<SimSession, ()> =
-            BinProtocol::new(MAX_SIM_CONNS, MAX_SIM_INBOX, MAX_SIM_OUTBOX, );
-        let mut backend = SimBackend::new(BIN_COUNT, bug, );
+            BinProtocol::new(MAX_SIM_CONNS, MAX_SIM_INBOX, MAX_SIM_OUTBOX);
+        let mut backend = SimBackend::new(BIN_COUNT, bug);
         let mut peers: Vec<SimPeer> = Vec::new();
         // Simulated kernel accept queue on the listening socket (`same_uid` for each queued peer).
         let mut listen_queue: Vec<bool> = Vec::new();
@@ -3115,7 +3231,8 @@ mod dst_tests {
             // must occur exactly once across active peers and the free stack.
             let issued = proto.conns().len() + proto.free_slots.len();
             let mut seen = [false; MAX_SIM_CONNS];
-            for slot in proto.conns().iter().map(|c| c.slot).chain(proto.free_slots.iter().copied()) {
+            for slot in proto.conns().iter().map(|c| c.slot).chain(proto.free_slots.iter().copied())
+            {
                 if slot >= issued || slot >= MAX_SIM_CONNS || seen[slot] {
                     return Err("duplicate or out-of-range relay slot");
                 }
@@ -3156,7 +3273,10 @@ mod dst_tests {
                 let owner = if rng.range(6) == 0 {
                     None
                 } else {
-                    Some((u32::try_from(rng.range(2)).unwrap_or(0), u32::try_from(rng.range(4)).unwrap_or(0)))
+                    Some((
+                        u32::try_from(rng.range(2)).unwrap_or(0),
+                        u32::try_from(rng.range(4)).unwrap_or(0),
+                    ))
                 };
                 let mut to_send = Vec::new();
                 encode_handshake(u32::try_from(bin_id).unwrap_or(0), owner, &mut to_send);
@@ -3206,9 +3326,17 @@ mod dst_tests {
                     proto.reap_dead();
                     continue;
                 }
-                let want_parent_err = rng.range(40) == 0 && peer.handshake_sent && peer.bin_id < BIN_COUNT;
-                let want_outbox_over = !want_parent_err && rng.range(45) == 0 && peer.handshake_sent && peer.bin_id < BIN_COUNT;
-                let want_inbox_over = !want_parent_err && !want_outbox_over && rng.range(50) == 0 && peer.handshake_sent && peer.bin_id < BIN_COUNT;
+                let want_parent_err =
+                    rng.range(40) == 0 && peer.handshake_sent && peer.bin_id < BIN_COUNT;
+                let want_outbox_over = !want_parent_err
+                    && rng.range(45) == 0
+                    && peer.handshake_sent
+                    && peer.bin_id < BIN_COUNT;
+                let want_inbox_over = !want_parent_err
+                    && !want_outbox_over
+                    && rng.range(50) == 0
+                    && peer.handshake_sent
+                    && peer.bin_id < BIN_COUNT;
                 if want_inbox_over {
                     let mut junk = { Vec::with_capacity(MAX_SIM_INBOX + 16) };
                     junk.resize(MAX_SIM_INBOX + 16, 0xFF);
@@ -3226,10 +3354,8 @@ mod dst_tests {
                 }
                 // Pick chunk size; when injecting a serve fault, deliver up to the next frame boundary
                 // so the fault deterministically fires on this step.
-                let next_end = peer
-                    .frame_ends
-                    .get(peer.frame_idx)
-                    .map_or(peer.to_send.len(), |&(end, _)| end);
+                let next_end =
+                    peer.frame_ends.get(peer.frame_idx).map_or(peer.to_send.len(), |&(end, _)| end);
                 let chunk_len = if want_parent_err || want_outbox_over {
                     next_end.saturating_sub(peer.send_at).max(1)
                 } else {
@@ -3359,8 +3485,12 @@ mod dst_tests {
                     (Ok(0), PollEvents::empty())
                 };
                 let listener = match interpret_listener_poll(poll_res, poll_found) {
-                    ListenerPoll::Err(_) if bug == PlantedBug::SwallowListenerPollError => ListenerPoll::Queued,
-                    poll @ (ListenerPoll::Idle | ListenerPoll::Queued | ListenerPoll::Err(_)) => poll,
+                    ListenerPoll::Err(_) if bug == PlantedBug::SwallowListenerPollError => {
+                        ListenerPoll::Queued
+                    }
+                    poll @ (ListenerPoll::Idle | ListenerPoll::Queued | ListenerPoll::Err(_)) => {
+                        poll
+                    }
                 };
                 let mut drained_entered = Vec::new();
                 let mut drained_keep: Result<(), NotKept> = Ok(());
@@ -3397,7 +3527,11 @@ mod dst_tests {
                             }
                             let mut i = 0;
                             while i < proto.evidence.len() {
-                                if proto.evidence.get(i).is_some_and(|ev| ev.suite == suite && ev.row == row) {
+                                if proto
+                                    .evidence
+                                    .get(i)
+                                    .is_some_and(|ev| ev.suite == suite && ev.row == row)
+                                {
                                     let mut ev = proto.evidence.swap_remove(i);
                                     if let Err(why) = ev.keep
                                         && drained_keep.is_ok()
@@ -3428,7 +3562,8 @@ mod dst_tests {
                                 if conn.owner == Some((suite, row)) {
                                     if !conn.dead {
                                         if drained_keep.is_ok() {
-                                            drained_keep = Err(conn.keep.err().unwrap_or(NotKept::Untraced));
+                                            drained_keep =
+                                                Err(conn.keep.err().unwrap_or(NotKept::Untraced));
                                         }
                                     } else if let Err(why) = conn.keep
                                         && drained_keep.is_ok()
@@ -3442,7 +3577,11 @@ mod dst_tests {
                             }
                             let mut i = 0;
                             while i < proto.evidence.len() {
-                                if proto.evidence.get(i).is_some_and(|ev| ev.suite == suite && ev.row == row) {
+                                if proto
+                                    .evidence
+                                    .get(i)
+                                    .is_some_and(|ev| ev.suite == suite && ev.row == row)
+                                {
                                     let mut ev = proto.evidence.swap_remove(i);
                                     if let Err(why) = ev.keep
                                         && drained_keep.is_ok()
@@ -3461,7 +3600,14 @@ mod dst_tests {
                     }
                 } else {
                     let mut drained_detail = None;
-                    proto.drain_owner_evidence(suite, row, listener, &mut drained_entered, &mut drained_keep, &mut drained_detail)
+                    proto.drain_owner_evidence(
+                        suite,
+                        row,
+                        listener,
+                        &mut drained_entered,
+                        &mut drained_keep,
+                        &mut drained_detail,
+                    )
                 };
 
                 if inject_poll_err {
@@ -3474,7 +3620,9 @@ mod dst_tests {
                                 return Err("listener poll error had wrong variant");
                             }
                         }
-                        Ok(()) => return Err("listener poll error was swallowed instead of propagated"),
+                        Ok(()) => {
+                            return Err("listener poll error was swallowed instead of propagated");
+                        }
                     }
                     continue;
                 }
@@ -3485,19 +3633,17 @@ mod dst_tests {
                 // Oracle: check whether ANY live peer currently has `owner == Some((suite, row))`,
                 // OR any live peer is still pre-handshake (`bin_id.is_none()`), OR `listen_queue`
                 // holds an unaccepted peer.
-                let has_live_owned = proto
-                    .conns()
-                    .iter()
-                    .any(|c| !c.dead && c.owner == Some((suite, row)));
+                let has_live_owned =
+                    proto.conns().iter().any(|c| !c.dead && c.owner == Some((suite, row)));
                 let has_unattributed = !listen_queue.is_empty()
                     || proto.conns().iter().any(|c| !c.dead && c.bin_id.is_none());
                 let mut expected_keep: Result<(), NotKept> = Ok(());
                 let mut expected_entered: Vec<[u8; 32]> = Vec::new();
                 let mut idx = 0;
                 while idx < peers.len() {
-                    let matches = peers
-                        .get(idx)
-                        .is_some_and(|p| p.handshake_sent && p.bin_id < BIN_COUNT && p.owner == Some((suite, row)));
+                    let matches = peers.get(idx).is_some_and(|p| {
+                        p.handshake_sent && p.bin_id < BIN_COUNT && p.owner == Some((suite, row))
+                    });
                     if matches {
                         let is_closed = peers.get(idx).is_some_and(|p| p.closed);
                         if is_closed {
@@ -3561,7 +3707,13 @@ mod dst_tests {
                         Set::with_hasher(FixedState::default());
                     let mut reloaded_ws: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher(FixedState::default());
-                    match decode_verified_status(bytes.as_slice(), today, today, &mut reloaded_closed, &mut reloaded_ws) {
+                    match decode_verified_status(
+                        bytes.as_slice(),
+                        today,
+                        today,
+                        &mut reloaded_closed,
+                        &mut reloaded_ws,
+                    ) {
                         VerifiedDecode::Loaded(n, 0) if n == oset.len() => {
                             for pair in oset.iter() {
                                 if !reloaded_closed.contains(pair) {
@@ -3569,7 +3721,9 @@ mod dst_tests {
                                 }
                             }
                         }
-                        VerifiedDecode::Loaded(..) | VerifiedDecode::StaleCertificate | VerifiedDecode::Corrupt => {
+                        VerifiedDecode::Loaded(..)
+                        | VerifiedDecode::StaleCertificate
+                        | VerifiedDecode::Corrupt => {
                             return Err("BZTV round-trip failed under matching certificate");
                         }
                     }
@@ -3577,8 +3731,13 @@ mod dst_tests {
                         Set::with_hasher(FixedState::default());
                     let mut stale_ws: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher(FixedState::default());
-                    if decode_verified_status(bytes.as_slice(), stale, stale, &mut stale_closed, &mut stale_ws)
-                        != VerifiedDecode::StaleCertificate
+                    if decode_verified_status(
+                        bytes.as_slice(),
+                        stale,
+                        stale,
+                        &mut stale_closed,
+                        &mut stale_ws,
+                    ) != VerifiedDecode::StaleCertificate
                     {
                         return Err("BZTV did not reject stale certificate");
                     }
@@ -3591,8 +3750,13 @@ mod dst_tests {
                         Set::with_hasher(FixedState::default());
                     let mut corrupt_ws: Set<([u8; 32], [u8; 32]), FixedState> =
                         Set::with_hasher(FixedState::default());
-                    if decode_verified_status(bytes.as_slice(), today, today, &mut corrupt_closed, &mut corrupt_ws)
-                        != VerifiedDecode::Corrupt
+                    if decode_verified_status(
+                        bytes.as_slice(),
+                        today,
+                        today,
+                        &mut corrupt_closed,
+                        &mut corrupt_ws,
+                    ) != VerifiedDecode::Corrupt
                     {
                         return Err("truncated BZTV was not flagged corrupt");
                     }
@@ -3629,7 +3793,9 @@ mod dst_tests {
     fn dst_planted_bug_wrong_owner_error_is_caught() {
         let mut caught = false;
         for seed in 1u64..=32 {
-            if run_dst(seed, PlantedBug::WrongErrorOwner) == Err("serve error attributed to wrong owner") {
+            if run_dst(seed, PlantedBug::WrongErrorOwner)
+                == Err("serve error attributed to wrong owner")
+            {
                 caught = true;
                 break;
             }
@@ -3641,7 +3807,8 @@ mod dst_tests {
     fn dst_planted_bug_outbox_cap_bypass_is_caught() {
         let mut caught = false;
         for seed in 1u64..=32 {
-            if run_dst(seed, PlantedBug::IgnoreOutboxCap) == Err("outbox overflow was not rejected") {
+            if run_dst(seed, PlantedBug::IgnoreOutboxCap) == Err("outbox overflow was not rejected")
+            {
                 caught = true;
                 break;
             }
@@ -3677,10 +3844,7 @@ mod dst_tests {
                 break;
             }
         }
-        assert!(
-            caught,
-            "planted bug SwallowListenerPollError must be caught by the DST oracle"
-        );
+        assert!(caught, "planted bug SwallowListenerPollError must be caught by the DST oracle");
     }
 
     /// Brief test (b), the protocol half: three tests start the same binary, whose code cannot
@@ -3693,7 +3857,6 @@ mod dst_tests {
     fn a_binary_whose_code_cannot_be_made_is_diagnosed_once() {
         struct Refusing {
             made: u32,
-
         }
 
         impl<'a> BinBackend<'a> for Refusing {
@@ -3724,7 +3887,11 @@ mod dst_tests {
                     owner,
                     package: owned_text("bgit"),
                     bin: owned_text("bgit"),
-                    why: BinServeWhy::Parent(ParentError::NoPersonality { function: None, path: None, symbol: [7; 32] }),
+                    why: BinServeWhy::Parent(ParentError::NoPersonality {
+                        function: None,
+                        path: None,
+                        symbol: [7; 32],
+                    }),
                 })
             }
 
@@ -3745,7 +3912,7 @@ mod dst_tests {
             }
         }
 
-        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 512, 2048, );
+        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 512, 2048);
         let mut backend = Refusing { made: 0 };
         let mut causes = Vec::new();
         for row in 0..3u32 {
@@ -3753,14 +3920,22 @@ mod dst_tests {
             proto.accept(true, ()).expect("a slot");
             let mut hello = Vec::new();
             encode_handshake(0, Some((0, row)), &mut hello);
-            let err = proto.feed_bytes(idx, hello.as_slice(), &mut backend).expect_err("the binary's code is refused");
+            let err = proto
+                .feed_bytes(idx, hello.as_slice(), &mut backend)
+                .expect_err("the binary's code is refused");
             assert!(err.is_tests(), "row {row}: one test's failure, not the suite's: {err}");
             assert_eq!(err.owner, Some((0, row)), "row {row}: the failure names its own test");
             causes.push(err.why);
         }
         assert_eq!(backend.made, 1, "the binary is made once, never again for a later test");
-        assert!(matches!(causes[0], BinServeWhy::Parent(_)), "the first test carries the whole cause");
-        assert!(causes[1..].iter().all(|why| matches!(why, BinServeWhy::Unservable)), "later tests point at the first");
+        assert!(
+            matches!(causes[0], BinServeWhy::Parent(_)),
+            "the first test carries the whole cause"
+        );
+        assert!(
+            causes[1..].iter().all(|why| matches!(why, BinServeWhy::Unservable)),
+            "later tests point at the first"
+        );
     }
 
     #[test]
@@ -3787,14 +3962,24 @@ mod dst_tests {
         patch_stub_slot(fake.as_mut_slice(), off, payload).expect("patch 1");
         assert_eq!(&fake[off..off + 16], STUB_SLOT_MAGIC);
         assert_eq!(&fake[off + 16..off + 32], STUB_SLOT_PATCHED);
-        assert_eq!(read_le32(fake.as_slice(), off + 32), Some(u32::try_from(payload.len()).expect("fixture length")));
+        assert_eq!(
+            read_le32(fake.as_slice(), off + 32),
+            Some(u32::try_from(payload.len()).expect("fixture length"))
+        );
         assert_eq!(&fake[off + STUB_SLOT_HEADER..off + STUB_SLOT_HEADER + payload.len()], payload);
 
         // Re-patching with a shorter payload zeroes trailing stale bytes from the first payload.
         let shorter = b"mode=run\n";
         patch_stub_slot(fake.as_mut_slice(), off, shorter).expect("patch 2");
-        assert_eq!(read_le32(fake.as_slice(), off + 32), Some(u32::try_from(shorter.len()).expect("fixture length")));
-        assert!(fake[off + STUB_SLOT_HEADER + shorter.len()..off + STUB_SLOT_SIZE].iter().all(|&b| b == 0));
+        assert_eq!(
+            read_le32(fake.as_slice(), off + 32),
+            Some(u32::try_from(shorter.len()).expect("fixture length"))
+        );
+        assert!(
+            fake[off + STUB_SLOT_HEADER + shorter.len()..off + STUB_SLOT_SIZE]
+                .iter()
+                .all(|&b| b == 0)
+        );
     }
 
     #[test]
@@ -3832,38 +4017,54 @@ mod dst_tests {
         let sig_cmd = c;
         macho[c..c + 4].copy_from_slice(&0x1Du32.to_le_bytes());
         macho[c + 4..c + 8].copy_from_slice(&16u32.to_le_bytes());
-        macho[c + 8..c + 12].copy_from_slice(&u32::try_from(sig_off).expect("fixture length").to_le_bytes());
+        macho[c + 8..c + 12]
+            .copy_from_slice(&u32::try_from(sig_off).expect("fixture length").to_le_bytes());
 
         // Put an unpatched slot at `slot_off`, then sign with `blaze_export::sign::sign`.
         macho[slot_off..slot_off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         macho[slot_off + 16..slot_off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", sig_off as u64)).expect("len");
-        macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
-        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
+        let init_sig_len =
+            usize::try_from(blaze_export::sign::len("blaze-launcher", sig_off as u64))
+                .expect("len");
+        macho[sig_cmd + 12..sig_cmd + 16]
+            .copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
+        macho[linkedit_cmd + 48..linkedit_cmd + 56]
+            .copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&(init_sig_len as u64).next_multiple_of(16 * 1024).to_le_bytes());
-        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", u64::try_from(text_len).unwrap(), true));
+        assert!(blaze_export::sign::sign(
+            &mut macho,
+            "blaze-launcher",
+            u64::try_from(text_len).unwrap(),
+            true
+        ));
 
         let verify_all_pages = |buf: &[u8]| {
-            let sig_sz = usize::try_from(read_le32(buf, sig_cmd + 12).expect("sig_sz")).expect("usize");
+            let sig_sz =
+                usize::try_from(read_le32(buf, sig_cmd + 12).expect("sig_sz")).expect("usize");
             assert_eq!(sig_off + sig_sz, buf.len());
             assert_eq!(read_be32(buf, sig_off), Some(blaze_export::sign::SUPER_BLOB));
             assert_eq!(read_be32(buf, sig_off + 8), Some(1));
-            let cd = sig_off + usize::try_from(read_be32(buf, sig_off + 16).expect("cd_rel")).expect("usize");
+            let cd = sig_off
+                + usize::try_from(read_be32(buf, sig_off + 16).expect("cd_rel")).expect("usize");
             assert_eq!(read_be32(buf, cd), Some(blaze_export::sign::CODE_DIRECTORY));
-            let hash_off = usize::try_from(read_be32(buf, cd + 16).expect("hash_off")).expect("usize");
-            let n_slots = usize::try_from(read_be32(buf, cd + 28).expect("n_slots")).expect("usize");
+            let hash_off =
+                usize::try_from(read_be32(buf, cd + 16).expect("hash_off")).expect("usize");
+            let n_slots =
+                usize::try_from(read_be32(buf, cd + 28).expect("n_slots")).expect("usize");
             let page = blaze_export::sign::PAGE;
             assert_eq!(n_slots, sig_off / page + usize::from(sig_off % page != 0));
             for p in 0..n_slots {
-                let expected = blaze_export::sign::page_digest(&buf[p * page..((p + 1) * page).min(sig_off)]);
+                let expected =
+                    blaze_export::sign::page_digest(&buf[p * page..((p + 1) * page).min(sig_off)]);
                 let stored = &buf[cd + hash_off + p * 32..cd + hash_off + (p + 1) * 32];
                 assert_eq!(stored, &expected, "page {p} hash mismatch");
             }
         };
 
         // 1. Fast path: patch slot and re-hash overlapping pages in place.
-        patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=3:7\n").expect("patch fast");
+        patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=3:7\n")
+            .expect("patch fast");
         ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("fast resign");
         verify_all_pages(macho.as_slice());
 
@@ -3873,12 +4074,16 @@ mod dst_tests {
         let cms_sig_len = init_sig_len + 256;
         macho.resize(sig_off + cms_sig_len, 0xCC);
         macho[sig_off + 8..sig_off + 12].copy_from_slice(&2u32.to_be_bytes());
-        macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(cms_sig_len).expect("fixture length").to_le_bytes());
-        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(cms_sig_len as u64).to_le_bytes());
+        macho[sig_cmd + 12..sig_cmd + 16]
+            .copy_from_slice(&u32::try_from(cms_sig_len).expect("fixture length").to_le_bytes());
+        macho[linkedit_cmd + 48..linkedit_cmd + 56]
+            .copy_from_slice(&(cms_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&(cms_sig_len as u64).next_multiple_of(16 * 1024).to_le_bytes());
-        patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=9:11\n").expect("patch general");
-        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) }).expect("general resign");
+        patch_stub_slot(macho.as_mut_slice(), slot_off, b"mode=run\nowner=9:11\n")
+            .expect("patch general");
+        ({ resign_macho_after_patch(&mut macho, slot_off, STUB_SLOT_SIZE) })
+            .expect("general resign");
         verify_all_pages(macho.as_slice());
     }
 
@@ -3892,8 +4097,10 @@ mod dst_tests {
     #[cfg(unix)]
     fn fill_nonce(bytes: &mut [u8]) {
         use std::io::Read;
-        std::fs::File::open("/dev/urandom").expect("open OS randomness")
-            .read_exact(bytes).expect("read OS randomness");
+        std::fs::File::open("/dev/urandom")
+            .expect("open OS randomness")
+            .read_exact(bytes)
+            .expect("read OS randomness");
     }
 
     #[test]
@@ -3902,23 +4109,19 @@ mod dst_tests {
         fill_nonce(&mut nonce_bytes);
         let nonce = u64::from_le_bytes(nonce_bytes);
         let sock_dir_guard = ok_stub(create_private_socket_dir(nonce), "create private socket dir");
-        let listener = listen_socket(sock_dir_guard.socket.as_bytes())
-            .expect("listen on unix domain socket");
+        let listener =
+            listen_socket(sock_dir_guard.socket.as_bytes()).expect("listen on unix domain socket");
         ok_stub(
             chmod_path(sock_dir_guard.socket.as_str(), 0o600),
             "chmod_path must succeed on a Unix domain socket without openat (EOPNOTSUPP/ENXIO)",
         );
         let mode = ok_stub(
             with_cstr(sock_dir_guard.socket.as_str(), |cstr| {
-                let st = rustix::fs::statat(
-                    rustix::fs::CWD,
-                    cstr,
-                    rustix::fs::AtFlags::empty(),
-                )
-                .map_err(|errno| BinStubError::Socket {
-                    path: owned_text(sock_dir_guard.socket.as_str()),
-                    errno,
-                })?;
+                let st = rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty())
+                    .map_err(|errno| BinStubError::Socket {
+                        path: owned_text(sock_dir_guard.socket.as_str()),
+                        errno,
+                    })?;
                 Ok(st.st_mode)
             }),
             "stat_at socket",
@@ -3935,8 +4138,8 @@ mod dst_tests {
     #[test]
     fn bin_protocol_reused_slots_reopen_relay_cleanly_across_peer_churn() {
         use blaze_engine::SVec;
-        use blaze_engine::code_pool::{Affinity, CodeKey as EngineCodeKey, Time};
         use blaze_engine::code_pool::relay::{Options as RelayOptions, Relay as PoolRelay};
+        use blaze_engine::code_pool::{Affinity, CodeKey as EngineCodeKey, Time};
         use blaze_ids::id::ContentId;
 
         const CHILD_BASE: usize = 507;
@@ -3963,12 +4166,15 @@ mod dst_tests {
         struct RelayBackend<'r> {
             relay: &'r mut PoolRelay<u32, ()>,
             now: u64,
-
         }
         impl<'a> BinBackend<'a> for RelayBackend<'_> {
             type Session = RelaySession;
-            fn bin_count(&self) -> usize { 1 }
-            fn bin_names(&self, _: usize) -> (&str, &str) { ("ripgrep", "rg") }
+            fn bin_count(&self) -> usize {
+                1
+            }
+            fn bin_names(&self, _: usize) -> (&str, &str) {
+                ("ripgrep", "rg")
+            }
             fn on_handshake(
                 &mut self,
                 slot: usize,
@@ -3982,14 +4188,14 @@ mod dst_tests {
                 _max_outbox: usize,
             ) -> Result<Self::Session, BinServeError> {
                 self.now += 1;
-                self.relay
-                    .reopen(Time(self.now), Child(CHILD_BASE + slot))
-                    .map_err(|err| BinServeError {
+                self.relay.reopen(Time(self.now), Child(CHILD_BASE + slot)).map_err(|err| {
+                    BinServeError {
                         owner,
                         package: owned_text("ripgrep"),
                         bin: owned_text("rg"),
                         why: BinServeWhy::Pool(MultiSuiteError::Relay(err)),
-                    })?;
+                    }
+                })?;
                 Ok(RelaySession { slot, asked: false })
             }
             fn serve_frame(
@@ -4009,10 +4215,17 @@ mod dst_tests {
                     return Ok((0, true));
                 }
                 let tag = inbox[0];
-                let key = (tag % 3 != 0).then(|| EngineCodeKey(ContentId::of("rg-test-sym", &[tag % 5])));
+                let key =
+                    (tag % 3 != 0).then(|| EngineCodeKey(ContentId::of("rg-test-sym", &[tag % 5])));
                 self.now += 1;
                 self.relay
-                    .ask(Time(self.now), Child(CHILD_BASE + session.slot), key, Affinity(0), u32::from(tag))
+                    .ask(
+                        Time(self.now),
+                        Child(CHILD_BASE + session.slot),
+                        key,
+                        Affinity(0),
+                        u32::from(tag),
+                    )
                     .map_err(|err| BinServeError {
                         owner,
                         package: owned_text("ripgrep"),
@@ -4024,8 +4237,7 @@ mod dst_tests {
             }
         }
 
-        let mut proto: BinProtocol<RelaySession, ()> =
-            BinProtocol::new(SLOTS, 256, 256, );
+        let mut proto: BinProtocol<RelaySession, ()> = BinProtocol::new(SLOTS, 256, 256);
         let mut backend = RelayBackend { relay: &mut relay, now: 1 };
         let mut inflight: Vec<(blaze_engine::code_pool::Worker, u32)> = Vec::new();
 
@@ -4049,7 +4261,10 @@ mod dst_tests {
             occupied[conn.slot] = true;
         }
         assert_eq!(occupied, [true; SLOTS]);
-        assert_eq!(proto.conns().iter().find(|c| c.id == survivor).map(|c| c.slot), Some(survivor_slot));
+        assert_eq!(
+            proto.conns().iter().find(|c| c.id == survivor).map(|c| c.slot),
+            Some(survivor_slot)
+        );
         for i in 0..SLOTS {
             proto.on_eof(i);
         }
@@ -4101,7 +4316,8 @@ mod dst_tests {
 
             // Consume ready answers for live peers and close them so slots churn continuously.
             for i in 0..proto.conns().len() {
-                let Some(slot) = proto.conn(i).and_then(|c| c.session.as_ref().map(|s| s.slot)) else {
+                let Some(slot) = proto.conn(i).and_then(|c| c.session.as_ref().map(|s| s.slot))
+                else {
                     continue;
                 };
                 if backend.relay.ready(Child(CHILD_BASE + slot)) {
@@ -4149,7 +4365,7 @@ mod dst_tests {
 
     #[test]
     fn drain_owner_evidence_propagates_foreign_symbol_detail() {
-        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 1024, 4096, );
+        let mut proto: BinProtocol<(), ()> = BinProtocol::new(4, 1024, 4096);
         assert!(proto.accept(true, ()).is_some());
         let conn = proto.conn_mut(0).expect("accepted peer");
         conn.owner = Some((2, 7));
@@ -4162,7 +4378,14 @@ mod dst_tests {
         let mut keep = Ok(());
         let mut keep_detail = None;
         proto
-            .drain_owner_evidence(2, 7, ListenerPoll::Idle, &mut entered, &mut keep, &mut keep_detail)
+            .drain_owner_evidence(
+                2,
+                7,
+                ListenerPoll::Idle,
+                &mut entered,
+                &mut keep,
+                &mut keep_detail,
+            )
             .expect("idle listener must drain evidence");
         assert_eq!(keep, Err(NotKept::Foreign));
         assert_eq!(keep_detail.as_ref().map(|detail| detail.as_str()), Some("rg: pcre2_compile_8"));
@@ -4175,7 +4398,6 @@ mod dst_tests {
     /// and cleaning up every hardlink, sidecar, and shared stub directory on drop.
     #[test]
     fn prepare_shared_row_stubs_signs_once_across_many_rows_with_distinct_sidecars() {
-
         // 1. Build a synthetic validly signed thin 64-bit Mach-O `blaze-launcher` binary on disk.
         let text_len: usize = 32 * 1024;
         let slot_off: usize = 8 * 1024;
@@ -4200,28 +4422,44 @@ mod dst_tests {
         let sig_cmd = c;
         macho[c..c + 4].copy_from_slice(&0x1Du32.to_le_bytes());
         macho[c + 4..c + 8].copy_from_slice(&16u32.to_le_bytes());
-        macho[c + 8..c + 12].copy_from_slice(&u32::try_from(sig_off).expect("fixture length").to_le_bytes());
+        macho[c + 8..c + 12]
+            .copy_from_slice(&u32::try_from(sig_off).expect("fixture length").to_le_bytes());
         macho[slot_off..slot_off + 16].copy_from_slice(STUB_SLOT_MAGIC);
         macho[slot_off + 16..slot_off + 32].copy_from_slice(STUB_SLOT_UNPATCHED);
-        let init_sig_len = usize::try_from(blaze_export::sign::len("blaze-launcher", sig_off as u64)).expect("len");
-        macho[sig_cmd + 12..sig_cmd + 16].copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
-        macho[linkedit_cmd + 48..linkedit_cmd + 56].copy_from_slice(&(init_sig_len as u64).to_le_bytes());
+        let init_sig_len =
+            usize::try_from(blaze_export::sign::len("blaze-launcher", sig_off as u64))
+                .expect("len");
+        macho[sig_cmd + 12..sig_cmd + 16]
+            .copy_from_slice(&u32::try_from(init_sig_len).expect("fixture length").to_le_bytes());
+        macho[linkedit_cmd + 48..linkedit_cmd + 56]
+            .copy_from_slice(&(init_sig_len as u64).to_le_bytes());
         macho[linkedit_cmd + 32..linkedit_cmd + 40]
             .copy_from_slice(&(init_sig_len as u64).next_multiple_of(16 * 1024).to_le_bytes());
-        assert!(blaze_export::sign::sign(&mut macho, "blaze-launcher", u64::try_from(text_len).unwrap(), true));
+        assert!(blaze_export::sign::sign(
+            &mut macho,
+            "blaze-launcher",
+            u64::try_from(text_len).unwrap(),
+            true
+        ));
 
         let mut nonce_bytes = [0u8; 8];
         fill_nonce(&mut nonce_bytes);
         let nonce = u64::from_le_bytes(nonce_bytes);
         let tpl_dir_name = std::fmt::format(core::format_args!("bzb-{nonce:016x}-tpl"));
         let mut tpl_guard = ok_stub(create_private_bins_dir(tpl_dir_name.as_str()), "tpl dir");
-        let launcher_path = std::fmt::format(core::format_args!("{}/blaze-launcher", tpl_guard.dir.as_str()));
+        let launcher_path =
+            std::fmt::format(core::format_args!("{}/blaze-launcher", tpl_guard.dir.as_str()));
         tpl_guard.files.push(owned_text(launcher_path.as_str()));
-        ok_stub(write_small_file_posix(launcher_path.as_str(), macho.as_slice(), 0o755), "write fake launcher");
+        ok_stub(
+            write_small_file_posix(launcher_path.as_str(), macho.as_slice(), 0o755),
+            "write fake launcher",
+        );
 
-        let base_config = b"mode=run\nsocket=/tmp/bzb-test/s\nbin=0\nstore_hex=2f746d70\nentry=c-main:11\n";
+        let base_config =
+            b"mode=run\nsocket=/tmp/bzb-test/s\nbin=0\nstore_hex=2f746d70\nentry=c-main:11\n";
         let boot_path = "/tmp/fake-store/0123456789abcdef";
-        let boot_hex = std::fmt::format(format_args!("{}", const_hex::display(boot_path.as_bytes())));
+        let boot_hex =
+            std::fmt::format(format_args!("{}", const_hex::display(boot_path.as_bytes())));
         let boot_digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
         let mut cached_launcher: Option<LauncherTemplate> = None;
@@ -4255,22 +4493,27 @@ mod dst_tests {
             // Every row shares ONE single signed inode (0 copies, 0 Mach-O re-signs after row 0!).
             let st = ok_stub(
                 with_cstr(host_path.as_str(), |cstr| {
-                    rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty())
-                        .map_err(|errno| BinStubError::Stub { path: owned_text(host_path.as_str()), errno })
+                    rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty()).map_err(
+                        |errno| BinStubError::Stub { path: owned_text(host_path.as_str()), errno },
+                    )
                 }),
                 "stat row stub",
             );
             let ino = u64::from(st.st_ino);
             match first_ino {
                 None => first_ino = Some(ino),
-                Some(want) => assert_eq!(ino, want, "row {row} must hardlink the single shared signed inode"),
+                Some(want) => {
+                    assert_eq!(ino, want, "row {row} must hardlink the single shared signed inode")
+                }
             }
             assert_eq!(st.st_mode & 0o777, 0o755, "shared stub inode stays executable (0o755)");
 
             // Verify per-row `.blaze-program` sidecar has exact `owner=<suite>:<row>` and boot coords.
-            let sidecar_path = std::fmt::format(core::format_args!("{}.blaze-program", host_path.as_str()));
-            let sidecar_bytes = ok_stub(read_file_posix(sidecar_path.as_str(), ), "read sidecar");
-            let sidecar_text = core::str::from_utf8(sidecar_bytes.as_slice()).expect("utf8 sidecar");
+            let sidecar_path =
+                std::fmt::format(core::format_args!("{}.blaze-program", host_path.as_str()));
+            let sidecar_bytes = ok_stub(read_file_posix(sidecar_path.as_str()), "read sidecar");
+            let sidecar_text =
+                core::str::from_utf8(sidecar_bytes.as_slice()).expect("utf8 sidecar");
             let expected_owner = std::fmt::format(core::format_args!("owner={suite}:{row}\n"));
             assert!(
                 sidecar_text.contains(expected_owner.as_str()),
@@ -4279,9 +4522,9 @@ mod dst_tests {
             );
             if row >= 4 {
                 let expected_img = std::fmt::format(core::format_args!(
-                        "image_hex={}\nimage_digest={boot_digest}\nimage_gen=1\n",
-                        boot_hex.as_str()
-                    ));
+                    "image_hex={}\nimage_digest={boot_digest}\nimage_gen=1\n",
+                    boot_hex.as_str()
+                ));
                 assert!(
                     sidecar_text.contains(expected_img.as_str()),
                     "warm row {row} sidecar missing BZEX01 coordinates: `{sidecar_text}`"
@@ -4298,7 +4541,8 @@ mod dst_tests {
             drop(row_guard);
             let exists_after = ok_stub(
                 with_cstr(row_dir_copy.as_str(), |cstr| {
-                    Ok(rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty()).is_ok())
+                    Ok(rustix::fs::statat(rustix::fs::CWD, cstr, rustix::fs::AtFlags::empty())
+                        .is_ok())
                 }),
                 "stat after drop",
             );
@@ -4306,16 +4550,24 @@ mod dst_tests {
         }
 
         // Core proof: ONE single patch + Mach-O sign across all 16 rows!
-        assert_eq!(shared_stubs.signed_count, 1, "must sign ONE shared launcher stub across all 16 rows");
+        assert_eq!(
+            shared_stubs.signed_count, 1,
+            "must sign ONE shared launcher stub across all 16 rows"
+        );
 
         // Verify the shared binary itself is self-describing (`EMBEDDED_STUB_SLOT` patched with base config).
         let shared_path = shared_stubs.stubs[0].as_ref().expect("shared stub path");
-        let shared_bytes = ok_stub(read_file_posix(shared_path.as_str(), ), "read shared stub");
-        let embedded = crate::launcher_stub::read_patched_slot(shared_bytes.as_slice()).expect("patched embedded slot");
-        assert_eq!(embedded, base_config, "shared stub stays self-describing if copied without sidecar");
+        let shared_bytes = ok_stub(read_file_posix(shared_path.as_str()), "read shared stub");
+        let embedded = crate::launcher_stub::read_patched_slot(shared_bytes.as_slice())
+            .expect("patched embedded slot");
+        assert_eq!(
+            embedded, base_config,
+            "shared stub stays self-describing if copied without sidecar"
+        );
 
         // Dropping `shared_stubs` cleans up `/tmp/bzb-<nonce>-s`.
-        let shared_dir = owned_text(shared_stubs.dir_guard.as_ref().expect("shared dir").dir.as_str());
+        let shared_dir =
+            owned_text(shared_stubs.dir_guard.as_ref().expect("shared dir").dir.as_str());
         drop(shared_stubs);
         drop(tpl_guard);
         let shared_exists = ok_stub(
@@ -4330,8 +4582,6 @@ mod dst_tests {
     struct WarmSlabBackend<'b> {
         img_bytes: &'b [u8],
         seen_gens: Vec<u32>,
-
-
     }
 
     struct WarmSession<'a> {
@@ -4371,8 +4621,12 @@ mod dst_tests {
 
     impl<'a> BinBackend<'a> for WarmSlabBackend<'_> {
         type Session = WarmSession<'a>;
-        fn bin_count(&self) -> usize { 1 }
-        fn bin_names(&self, _: usize) -> (&str, &str) { ("ripgrep", "rg") }
+        fn bin_count(&self) -> usize {
+            1
+        }
+        fn bin_names(&self, _: usize) -> (&str, &str) {
+            ("ripgrep", "rg")
+        }
         fn on_handshake(
             &mut self,
             _slot: usize,
@@ -4437,7 +4691,9 @@ mod dst_tests {
         load_static: Option<[u8; 32]>,
     ) -> blaze_tier::record::RecordBytes {
         use blaze_code::record::{Space, Symbol as CodeSymbol, Target};
-        use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, encoded, seal};
+        use blaze_tier::record::{
+            BasicDeclares, Emitted, Reloc, RelocKind, declare, encoded, seal,
+        };
         let mut rec = Emitted::new();
         let insts: [u32; 8] = [
             0xa9bf_7bfd, // stp x29, x30, [sp, #-16]!
@@ -4454,12 +4710,36 @@ mod dst_tests {
                 rec.code.extend_from_slice(&inst.to_le_bytes());
             }
             let t_callee = rec.target(Target { space: Space::Func, symbol: CodeSymbol(callee) });
-            rec.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: t_callee, addend: 0 });
-            rec.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: t_callee, addend: 0 });
+            rec.relocs.push(Reloc {
+                at: 8,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: t_callee,
+                addend: 0,
+            });
+            rec.relocs.push(Reloc {
+                at: 12,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: t_callee,
+                addend: 0,
+            });
             if let Some(st) = load_static {
                 let t_st = rec.target(Target { space: Space::Static, symbol: CodeSymbol(st) });
-                rec.relocs.push(Reloc { at: 20, in_relro: false, kind: RelocKind::GotPage21, target: t_st, addend: 0 });
-                rec.relocs.push(Reloc { at: 24, in_relro: false, kind: RelocKind::GotPageOff12, target: t_st, addend: 0 });
+                rec.relocs.push(Reloc {
+                    at: 20,
+                    in_relro: false,
+                    kind: RelocKind::GotPage21,
+                    target: t_st,
+                    addend: 0,
+                });
+                rec.relocs.push(Reloc {
+                    at: 24,
+                    in_relro: false,
+                    kind: RelocKind::GotPageOff12,
+                    target: t_st,
+                    addend: 0,
+                });
             }
             declare(&mut rec, &BasicDeclares).unwrap();
         }
@@ -4561,9 +4841,21 @@ mod dst_tests {
         let k1 = ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, None);
         let k2 = ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, None);
         assert_eq!(k1, k2, "ImageKey::for_bin must be deterministic");
-        assert_ne!(k1, ImageKey::for_bin(&cert_b, cid_a, head, geom, isa, None), "cert must change key");
-        assert_ne!(k1, ImageKey::for_bin(&cert_a, cid_b, head, geom, isa, None), "cache_id must change key");
-        assert_ne!(k1, ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, Some([0x77; 32])), "native must change key");
+        assert_ne!(
+            k1,
+            ImageKey::for_bin(&cert_b, cid_a, head, geom, isa, None),
+            "cert must change key"
+        );
+        assert_ne!(
+            k1,
+            ImageKey::for_bin(&cert_a, cid_b, head, geom, isa, None),
+            "cache_id must change key"
+        );
+        assert_ne!(
+            k1,
+            ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, Some([0x77; 32])),
+            "native must change key"
+        );
 
         // 2. Verify 16-byte handshake layout (`[bin_id, suite, row, image_gen]`).
         let mut hs = Vec::new();
@@ -4599,13 +4891,13 @@ mod dst_tests {
 
         use crate::boot_image::{ImageKey, NONE_U32};
 
-
         let entry_sym = [0x11u8; 32];
         let warm_callee = [0x22u8; 32];
         let cold_callee = [0x33u8; 32];
         let static_sym = [0x44u8; 32];
 
-        let (head, geom, img_bytes) = build_test_bzex01(entry_sym, warm_callee, cold_callee, static_sym);
+        let (head, geom, img_bytes) =
+            build_test_bzex01(entry_sym, warm_callee, cold_callee, static_sym);
 
         // 1. Verify `ImageKey::for_bin` determinism and input sensitivity (Rule 21).
         let cert_a = Certificate::for_tests([0xA1; 32]);
@@ -4616,9 +4908,21 @@ mod dst_tests {
         let k1 = ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, None);
         let k2 = ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, None);
         assert_eq!(k1, k2, "ImageKey::for_bin must be deterministic");
-        assert_ne!(k1, ImageKey::for_bin(&cert_b, cid_a, head, geom, isa, None), "cert must change key");
-        assert_ne!(k1, ImageKey::for_bin(&cert_a, cid_b, head, geom, isa, None), "cache_id must change key");
-        assert_ne!(k1, ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, Some([0x77; 32])), "native must change key");
+        assert_ne!(
+            k1,
+            ImageKey::for_bin(&cert_b, cid_a, head, geom, isa, None),
+            "cert must change key"
+        );
+        assert_ne!(
+            k1,
+            ImageKey::for_bin(&cert_a, cid_b, head, geom, isa, None),
+            "cache_id must change key"
+        );
+        assert_ne!(
+            k1,
+            ImageKey::for_bin(&cert_a, cid_a, head, geom, isa, Some([0x77; 32])),
+            "native must change key"
+        );
 
         // 2. Verify the `BZEX01` image layout.
         let (slot_count, off0, off1, off2) = verify_test_bzex01_slots(&img_bytes);
@@ -4629,12 +4933,8 @@ mod dst_tests {
 
         // 3. Drive `BinProtocol` with `WarmSlabBackend` loading `view` via `load_boot_image_head`
         //    when `image_gen == 1`, verifying ZERO wire bytes emitted at handshake and exact slot sync.
-        let mut proto: BinProtocol<WarmSession<'static>, ()> =
-            BinProtocol::new(4, 512, 4096, );
-        let mut backend = WarmSlabBackend {
-            img_bytes: &img_bytes,
-            seen_gens: Vec::new(),
-        };
+        let mut proto: BinProtocol<WarmSession<'static>, ()> = BinProtocol::new(4, 512, 4096);
+        let mut backend = WarmSlabBackend { img_bytes: &img_bytes, seen_gens: Vec::new() };
 
         // Cold peer (gen = 0): emits initial wire bytes and stays pure (`Ok(())`).
         proto.accept(true, ()).expect("accept cold");
@@ -4650,21 +4950,35 @@ mod dst_tests {
         let mut hs1 = Vec::new();
         encode_handshake_with_image(0, Some((0, 1)), 1, &mut hs1);
         proto.feed_bytes(1, hs1.as_slice(), &mut backend).expect("warm handshake");
-        assert!(proto.pending_out(1).is_empty(), "BZEX01 warm-boot handshake must emit 0 wire bytes");
+        assert!(
+            proto.pending_out(1).is_empty(),
+            "BZEX01 warm-boot handshake must emit 0 wire bytes"
+        );
         let c1 = proto.conn(1).expect("c1");
         assert_eq!(c1.keep, Err(NotKept::Untraced));
         let s1 = c1.session.as_ref().expect("s1");
         assert!(s1.needs.is_settled(&Symbol(entry_sym)), "entry_sym must be settled via BZEX01");
-        assert!(s1.needs.is_settled(&Symbol(warm_callee)), "warm_callee must be settled via BZEX01");
-        assert!(!s1.needs.is_settled(&Symbol(cold_callee)), "cold_callee stays stubbed for on-demand RPC");
+        assert!(
+            s1.needs.is_settled(&Symbol(warm_callee)),
+            "warm_callee must be settled via BZEX01"
+        );
+        assert!(
+            !s1.needs.is_settled(&Symbol(cold_callee)),
+            "cold_callee stays stubbed for on-demand RPC"
+        );
         assert_eq!(s1.child_sent.warm_cursor, 2);
 
         // Invalid generation (gen = 99): refused loudly with typed `BinServeWhy::Protocol` (Rule 3).
         proto.accept(true, ()).expect("accept bad gen");
         let mut hs_bad = Vec::new();
         encode_handshake_with_image(0, Some((0, 2)), 99, &mut hs_bad);
-        let bad_err = proto.feed_bytes(2, hs_bad.as_slice(), &mut backend).expect_err("unknown gen must fail");
-        assert!(matches!(bad_err.why, BinServeWhy::Protocol(_)), "unknown gen must fail with BinServeWhy::Protocol");
+        let bad_err = proto
+            .feed_bytes(2, hs_bad.as_slice(), &mut backend)
+            .expect_err("unknown gen must fail");
+        assert!(
+            matches!(bad_err.why, BinServeWhy::Protocol(_)),
+            "unknown gen must fail with BinServeWhy::Protocol"
+        );
         assert_eq!(bad_err.owner, Some((0, 2)));
         assert_eq!(backend.seen_gens.as_slice(), &[0u32, 1, 99][..]);
 

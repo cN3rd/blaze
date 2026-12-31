@@ -1,15 +1,18 @@
 use super::super::{
-    Arm, BinOp, BodyBuf, Expr, I32, ItemKey, List, MAIN, Mutbl, Pat, Run, StaticItem, Stmt, TestWorld,
-    U32, U8, Val, e_world, p_and_mk, p_lit, variant_pat,
+    Arm, BinOp, BodyBuf, Expr, I32, ItemKey, List, MAIN, Mutbl, Pat, Run, StaticItem, Stmt,
+    TestWorld, U8, U32, Val, e_world, p_and_mk, p_lit, variant_pat,
 };
-use super::{compare};
+use super::compare;
 
 fn assert_returns_42(stage: &crate::AirStageB) {
     let result = match blaze_lir::eval::run_in(stage.lir.view(), &[], 10_000) {
         Ok(result) => result,
         Err(err) => panic!("run direct LIR: {err:?}"),
     };
-    assert!(matches!(&result, Run::Returned(values) if values.as_slice() == &[Val::Int(42)]), "{result:?}");
+    assert!(
+        matches!(&result, Run::Returned(values) if values.as_slice() == &[Val::Int(42)]),
+        "{result:?}"
+    );
 }
 
 #[test]
@@ -95,7 +98,7 @@ fn copied_enum_discriminant_and_payload() {
     let other = body.pat(Pat::Wild);
     let result = body.local(payload);
     let zero = body.int(0, None);
-    { 
+    {
         body.arms.push(Arm { pat: selected, guard: None, body: result });
         body.arms.push(Arm { pat: other, guard: None, body: zero });
     }
@@ -116,9 +119,15 @@ fn ordinary_and_thread_local_directories() {
     world.func(MAIN.0, "main", &[], U32);
     world.func(20, "N", &[], U32);
     world.func(21, "T", &[], U32);
-    { 
-        world.statics.push((ItemKey(20), StaticItem { thread_local: false, mutable: true, extern_weak: false }));
-        world.statics.push((ItemKey(21), StaticItem { thread_local: true, mutable: false, extern_weak: false }));
+    {
+        world.statics.push((
+            ItemKey(20),
+            StaticItem { thread_local: false, mutable: true, extern_weak: false },
+        ));
+        world.statics.push((
+            ItemKey(21),
+            StaticItem { thread_local: true, mutable: false, extern_weak: false },
+        ));
     }
     let mut body = BodyBuf::new();
     let tls = body.path("T");

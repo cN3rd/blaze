@@ -7,12 +7,13 @@
 //! associated item of `T`'s implementation of `Trait`. At an instance `T` is concrete, so the
 //! projection is that impl's definition.
 
-use super::{
-    BodyBuf, DEREF, Expr, FieldInit, Instance, IntSuffix, ItemKey, List, MAIN, Mutbl, Name, PClause,
-    PNode, PTys, PortableTys, Stmt, T, TestWorld, U32, U8, UintTy, Val, build_instance, one,
-};
 #[cfg(target_arch = "aarch64")]
-use super::{run_native_with};
+use super::run_native_with;
+use super::{
+    BodyBuf, DEREF, Expr, FieldInit, Instance, IntSuffix, ItemKey, List, MAIN, Mutbl, Name,
+    PClause, PNode, PTys, PortableTys, Stmt, T, TestWorld, U8, U32, UintTy, Val, build_instance,
+    one,
+};
 
 const WRAP: ItemKey = ItemKey(10);
 const MID: ItemKey = ItemKey(11);
@@ -49,7 +50,7 @@ fn wrap_world(target: PNode) -> TestWorld {
     w.func(12, "wrap_deref", &[r_wrap], r_target);
     w.deref_impl(wrap, target, ItemKey(12));
     let (s, t) = (w.ty(wrap), w.ty(target));
-    { 
+    {
         w.projs.push((s, t));
     }
     w
@@ -78,36 +79,50 @@ fn a_projection_in_a_signature_a_local_and_a_field_is_normalized() {
 
     let mut b = BodyBuf::new();
     let (wp, x, h) = (b.bind("w"), b.bind("x"), b.bind("h"));
-    { 
+    {
         b.params.extend_from_slice(&[wp, x]);
     }
     let x_e = b.local(x);
     let one_ = b.local(wp);
     let path = b.path("Holder");
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("v"), expr: x_e });
         b.field_inits.push(FieldInit { name: Name::of("k"), expr: one_ });
     }
-    let lit = b.e(Expr::Struct { path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
+    let lit = b.e(Expr::Struct {
+        path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    });
     let h_e = b.local(h);
     let hv = b.e(Expr::Field { base: h_e, name: Name::of("v") });
     let root = b.block(&[Stmt::Let { pat: h, ty: None, init: Some(lit), else_: None }], Some(hv));
 
     let mut g = PortableTys::new();
     let Ok(wrap_g) = g.intern(PNode::Adt(WRAP, List::EMPTY)) else { panic!("a type interns") };
-    let first = build_instance(&w, &b, FIRST, root, &[wrap_g], &mut g).unwrap_or_else(|e| panic!("{e}"));
+    let first =
+        build_instance(&w, &b, FIRST, root, &[wrap_g], &mut g).unwrap_or_else(|e| panic!("{e}"));
     let largest = first.func.view().slots.iter().map(|s| s.size).max();
-    assert_eq!(largest, Some(4), "Holder<Wrap> is a u16 and a u8\n{}", blaze_lir::print(first.func.view()));
+    assert_eq!(
+        largest,
+        Some(4),
+        "Holder<Wrap> is a u16 and a u8\n{}",
+        blaze_lir::print(first.func.view())
+    );
 
     let mut m = BodyBuf::new();
     let path = m.path("Wrap");
     let n = m.int(1, Some(IntSuffix::Uint(UintTy::U8)));
     let Ok(start) = u32::try_from(m.field_inits.len()) else { panic!("fixture index") };
-    { 
+    {
         m.field_inits.push(FieldInit { name: Name::of("n"), expr: n });
     }
-    let wrap_lit = m.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
+    let wrap_lit = m.e(Expr::Struct {
+        path,
+        fields: List { start, len: 1 },
+        base: blaze_typeck::StructBase::None,
+    });
     let v = m.int(700, Some(IntSuffix::Uint(UintTy::U16)));
     let path = m.path("first");
     let callee = m.e(Expr::Path(path));
@@ -128,7 +143,7 @@ fn a_nested_projection_is_normalized_inside_out() {
     let mut w = wrap_world(PNode::Adt(MID, List::EMPTY));
     w.strukt(11, "Mid", &[("m", U16)]);
     let (mid, u8_) = (w.ty(PNode::Adt(MID, List::EMPTY)), w.ty(U8));
-    { 
+    {
         w.projs.push((mid, u8_));
     }
     let inner = target_of(&mut w, T);
@@ -137,18 +152,21 @@ fn a_nested_projection_is_normalized_inside_out() {
     deref_bounds(&mut w, FIRST, &[T, inner]);
     let mut b = BodyBuf::new();
     let x = b.bind("x");
-    { 
+    {
         b.params.push(x);
     }
     let x_e = b.local(x);
     let root = b.block(&[], Some(x_e));
     let mut g = PortableTys::new();
     let Ok(wrap_g) = g.intern(PNode::Adt(WRAP, List::EMPTY)) else { panic!("a type interns") };
-    let built = build_instance(&w, &b, FIRST, root, &[wrap_g], &mut g).unwrap_or_else(|e| panic!("{e}"));
+    let built =
+        build_instance(&w, &b, FIRST, root, &[wrap_g], &mut g).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(one(&built, &[Val::Int(201)]), 201);
     let Ok(u8_g) = g.intern(U8) else { panic!("a type interns") };
     let s = w.ty(outer);
-    let Ok(normalized) = crate::ground(w.types.view(), s, &[wrap_g], &mut g, &super::world_facts(&w, ())) else {
+    let Ok(normalized) =
+        crate::ground(w.types.view(), s, &[wrap_g], &mut g, &super::world_facts(&w, ()))
+    else {
         panic!("normalizes");
     };
     assert_eq!(normalized, u8_g);
@@ -163,14 +181,16 @@ fn a_projection_the_solver_does_not_answer_is_refused_by_name() {
     deref_bounds(&mut w, FIRST, &[T]);
     let mut b = BodyBuf::new();
     let x = b.bind("x");
-    { 
+    {
         b.params.push(x);
     }
     let x_e = b.local(x);
     let root = b.block(&[], Some(x_e));
     let mut g = PortableTys::new();
     let Ok(u32_g) = g.intern(U32) else { panic!("a type interns") };
-    let Err(error) = build_instance(&w, &b, FIRST, root, &[u32_g], &mut g) else { panic!("refused") };
+    let Err(error) = build_instance(&w, &b, FIRST, root, &[u32_g], &mut g) else {
+        panic!("refused")
+    };
     assert!(error.contains("of trait 0x5a at this instance was not normalized"), "{error}");
 }
 
@@ -190,11 +210,13 @@ fn an_instance_key_covers_what_its_projections_normalize_to() {
         let Ok(args) = g.intern_list(&[wrap_g]) else { panic!("a list interns") };
         let Ok(plain) = crate::instance_key(code, args, g.view()) else { panic!("a key") };
         let facts = super::world_facts(&w, ());
-        let Ok(normalized) = crate::instance_key_normalized(code, args, w.types.view(), &mut g, &facts)
+        let Ok(normalized) =
+            crate::instance_key_normalized(code, args, w.types.view(), &mut g, &facts)
         else {
             panic!("a key");
         };
-        let Ok(none) = crate::instance_key_normalized(code, args, PTys::EMPTY, &mut g, &facts) else {
+        let Ok(none) = crate::instance_key_normalized(code, args, PTys::EMPTY, &mut g, &facts)
+        else {
             panic!("a key");
         };
         assert_eq!(none, plain, "no projection: the plain key");

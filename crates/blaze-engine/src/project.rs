@@ -63,7 +63,11 @@ pub struct ProjectedBase<'a> {
     pub stats: ProjectStats,
 }
 
-fn stored_cell(stored: &dyn StoredPages, id: &CellId, serial: Gen) -> Result<Option<(ContentId, Gen)>, PagesError> {
+fn stored_cell(
+    stored: &dyn StoredPages,
+    id: &CellId,
+    serial: Gen,
+) -> Result<Option<(ContentId, Gen)>, PagesError> {
     let Some(page) = stored.page_for(id.of, Ask::Cell(id.cell))? else {
         return Ok(None);
     };
@@ -71,7 +75,10 @@ fn stored_cell(stored: &dyn StoredPages, id: &CellId, serial: Gen) -> Result<Opt
         let tasks = compact_tasks(stored)?;
         if let Some((prefix, moved_at)) = page.cell_prefix(id, Some(tasks)) {
             if moved_at > serial {
-                return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected cell generation" });
+                return Err(PagesError::Total {
+                    page: crate::pages::ROOT_PAGE,
+                    field: "projected cell generation",
+                });
             }
             return Ok(Some((compact_digest(page, tasks, id, prefix, serial)?, moved_at)));
         }
@@ -81,21 +88,33 @@ fn stored_cell(stored: &dyn StoredPages, id: &CellId, serial: Gen) -> Result<Opt
     };
     let definition = page.try_row_define_of_with_tasks(id.of, id.cell, tasks)?;
     if matches!(definition, Some((_, at)) if at > serial) {
-        return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected row generation" });
+        return Err(PagesError::Total {
+            page: crate::pages::ROOT_PAGE,
+            field: "projected row generation",
+        });
     }
     if tasks.is_none() {
         if let Some((digest, at)) = page.cell(id) {
             if at > serial {
-                return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected cell generation" });
+                return Err(PagesError::Total {
+                    page: crate::pages::ROOT_PAGE,
+                    field: "projected cell generation",
+                });
             }
             if matches!(definition, Some((value, _)) if value != digest) {
-                return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "cell definition digest" });
+                return Err(PagesError::Total {
+                    page: crate::pages::ROOT_PAGE,
+                    field: "cell definition digest",
+                });
             }
             return Ok(Some((digest, at)));
         }
     }
     if matches!(definition, Some((value, _)) if value != ABSENT) {
-        return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "missing projected cell" });
+        return Err(PagesError::Total {
+            page: crate::pages::ROOT_PAGE,
+            field: "missing projected cell",
+        });
     }
     Ok(None)
 }
@@ -115,8 +134,10 @@ pub fn project_kept_base<'a>(
     // Re-reading the immutable pages after a fold would resurrect retired rows
     // and discard replacements. Always use the store attached to the answer.
     let source = base.stored().ok_or(PagesError::Base { serial: base.serial })?;
-    if !core::ptr::eq(core::ptr::addr_of!(*source).cast::<()>(), core::ptr::addr_of!(*stored).cast::<()>())
-        || base.work().is_some()
+    if !core::ptr::eq(
+        core::ptr::addr_of!(*source).cast::<()>(),
+        core::ptr::addr_of!(*stored).cast::<()>(),
+    ) || base.work().is_some()
         || !base.rows.is_empty()
         || !base.cells.is_empty()
         || !base.by_file.is_empty()
@@ -130,7 +151,10 @@ pub fn project_kept_base<'a>(
         return Err(error);
     }
     if base.invalid_page.load(core::sync::atomic::Ordering::Acquire) {
-        return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "invalid projection base" });
+        return Err(PagesError::Total {
+            page: crate::pages::ROOT_PAGE,
+            field: "invalid projection base",
+        });
     }
     let mut answer = Answer::new();
     answer.serial = base.serial;
@@ -149,7 +173,8 @@ pub fn project_kept_base<'a>(
     };
     kept_sorted.sort_unstable();
     kept_sorted.dedup();
-    stats.kept_files = PagesError::wire_u32(crate::pages::ROOT_PAGE, "projected files", kept_sorted.len())?;
+    stats.kept_files =
+        PagesError::wire_u32(crate::pages::ROOT_PAGE, "projected files", kept_sorted.len())?;
 
     let mut visited: Set<NameKey, DigestState> =
         Set::with_capacity_and_hasher(kept_sorted.len(), DigestState::default());
@@ -183,7 +208,10 @@ pub fn project_kept_base<'a>(
         }
         members.sort_unstable();
         if members.windows(2).any(|w| matches!(w, [a, b] if a == b)) {
-            return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "duplicate projected member" });
+            return Err(PagesError::Total {
+                page: crate::pages::ROOT_PAGE,
+                field: "duplicate projected member",
+            });
         }
         Ok(members)
     };
@@ -193,11 +221,7 @@ pub fn project_kept_base<'a>(
         let Some(page) = stored.page_for(file, Ask::File)? else {
             continue;
         };
-        let tasks = if page.is_compact() {
-            Some(compact_tasks(stored)?)
-        } else {
-            None
-        };
+        let tasks = if page.is_compact() { Some(compact_tasks(stored)?) } else { None };
         let members = file_members(page, file, tasks)?;
         if !members.is_empty() {
             for &member in members.iter() {
@@ -228,11 +252,7 @@ pub fn project_kept_base<'a>(
             let Some(page) = stored.page_for(name, Ask::Row)? else {
                 continue;
             };
-            let tasks = if page.is_compact() {
-                Some(compact_tasks(stored)?)
-            } else {
-                None
-            };
+            let tasks = if page.is_compact() { Some(compact_tasks(stored)?) } else { None };
             // Filter-only edits update READERS without rewriting ROWS. Projection
             // skips READERS, so wake conservatively instead of using stale row hints.
             let Some(row) = page.try_owned_row(name, tasks)? else {
@@ -240,7 +260,10 @@ pub fn project_kept_base<'a>(
             };
             let is_gen = page.is_gen_reads();
             if row.serial > base.serial {
-                return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected row generation" });
+                return Err(PagesError::Total {
+                    page: crate::pages::ROOT_PAGE,
+                    field: "projected row generation",
+                });
             }
             if let Some(key) = page.try_record(name, tasks)? {
                 let _ = records.insert(name, key);
@@ -251,7 +274,10 @@ pub fn project_kept_base<'a>(
             };
             if let Some(c) = cause {
                 if c.0 > base.serial {
-                    return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected cause generation" });
+                    return Err(PagesError::Total {
+                        page: crate::pages::ROOT_PAGE,
+                        field: "projected cause generation",
+                    });
                 }
                 let _ = causes.insert(name, c);
             }
@@ -266,14 +292,26 @@ pub fn project_kept_base<'a>(
                 let cid = CellId { of: name, cell };
                 let moved_at = if page.is_compact() {
                     match page.cell_prefix(&cid, tasks) {
-                        Some((prefix, at)) if prefix == crate::pages::digest_prefix16(&digest) => Some(at),
-                        Some(_) => return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "cell definition digest" }),
+                        Some((prefix, at)) if prefix == crate::pages::digest_prefix16(&digest) => {
+                            Some(at)
+                        }
+                        Some(_) => {
+                            return Err(PagesError::Total {
+                                page: crate::pages::ROOT_PAGE,
+                                field: "cell definition digest",
+                            });
+                        }
                         None => None,
                     }
                 } else {
                     match page.cell(&cid) {
                         Some((full, at)) if full == digest => Some(at),
-                        Some(_) => return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "cell definition digest" }),
+                        Some(_) => {
+                            return Err(PagesError::Total {
+                                page: crate::pages::ROOT_PAGE,
+                                field: "cell definition digest",
+                            });
+                        }
                         None => None,
                     }
                 };
@@ -288,7 +326,10 @@ pub fn project_kept_base<'a>(
                     }
                 };
                 if moved_at > base.serial {
-                    return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected cell generation" });
+                    return Err(PagesError::Total {
+                        page: crate::pages::ROOT_PAGE,
+                        field: "projected cell generation",
+                    });
                 }
                 let _ = answer.cells.try_insert(cid, (digest, moved_at)).map_err(allocation)?;
             }
@@ -299,8 +340,11 @@ pub fn project_kept_base<'a>(
                 if !grown.is_empty() {
                     for &child in grown.iter() {
                         if visited.replace(NameKey(child)).is_none() {
-                            stats.grown_tasks = stats.grown_tasks.checked_add(1)
-                                .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "grown_tasks" })?;
+                            stats.grown_tasks =
+                                stats.grown_tasks.checked_add(1).ok_or(PagesError::Total {
+                                    page: crate::pages::ROOT_PAGE,
+                                    field: "grown_tasks",
+                                })?;
                             worklist.push(child);
                         }
                     }
@@ -311,9 +355,13 @@ pub fn project_kept_base<'a>(
                 let _ = gen_reads_rows.replace(NameKey(name));
             }
             let _ = kept_rows.replace(NameKey(name));
-            total_reads = total_reads.checked_add(row.reads.len())
-                .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected reads" })?;
-            stats.kept_tasks = stats.kept_tasks.checked_add(1)
+            total_reads = total_reads.checked_add(row.reads.len()).ok_or(PagesError::Total {
+                page: crate::pages::ROOT_PAGE,
+                field: "projected reads",
+            })?;
+            stats.kept_tasks = stats
+                .kept_tasks
+                .checked_add(1)
                 .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "kept_tasks" })?;
             let _ = answer.rows.insert(name, row);
             scan_reads_queue.push(name);
@@ -338,15 +386,16 @@ pub fn project_kept_base<'a>(
                 let Some(page) = stored.page_for(cid.of, Ask::Row)? else {
                     continue;
                 };
-                let tasks = if page.is_compact() {
-                    Some(compact_tasks(stored)?)
-                } else {
-                    None
-                };
+                let tasks = if page.is_compact() { Some(compact_tasks(stored)?) } else { None };
                 let ext_row = page.try_row(cid.of, tasks)?;
-                if matches!(ext_row, Some(ext) if ext.facts.inline) && visited.replace(def_key).is_none() {
-                    stats.inline_tasks = stats.inline_tasks.checked_add(1)
-                        .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "inline_tasks" })?;
+                if matches!(ext_row, Some(ext) if ext.facts.inline)
+                    && visited.replace(def_key).is_none()
+                {
+                    stats.inline_tasks =
+                        stats.inline_tasks.checked_add(1).ok_or(PagesError::Total {
+                            page: crate::pages::ROOT_PAGE,
+                            field: "inline_tasks",
+                        })?;
                     worklist.push(cid.of);
                     found_inline = true;
                 }
@@ -361,7 +410,10 @@ pub fn project_kept_base<'a>(
     // key. An absent row is legitimate only for an uncertified plan.
     for &(file, name, key) in claims.as_slice() {
         if !matches!(answer.rows.get(&name), Some(row) if row.key == key && row.file == file) {
-            return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected member claim" });
+            return Err(PagesError::Total {
+                page: crate::pages::ROOT_PAGE,
+                field: "projected member claim",
+            });
         }
     }
 
@@ -374,7 +426,10 @@ pub fn project_kept_base<'a>(
     }
     for (&cid, &at) in base.owed_cells.iter() {
         if at > base.serial {
-            return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected debt generation" });
+            return Err(PagesError::Total {
+                page: crate::pages::ROOT_PAGE,
+                field: "projected debt generation",
+            });
         }
         if kept_rows.contains(&NameKey(cid.of)) {
             let _ = answer.owed_cells.insert(cid, at);
@@ -392,7 +447,10 @@ pub fn project_kept_base<'a>(
 
     let mut owe = |id: CellId, at: Gen| -> Result<bool, PagesError> {
         if at > base.serial {
-            return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "projected debt generation" });
+            return Err(PagesError::Total {
+                page: crate::pages::ROOT_PAGE,
+                field: "projected debt generation",
+            });
         }
         if let Some(old) = answer.owed_cells.get_mut(&id) {
             *old = at.max(*old);
@@ -407,9 +465,14 @@ pub fn project_kept_base<'a>(
         let mut force_owe_row = false;
         for (cid, seen) in row.reads.iter_mut() {
             if sparse.contains(cid) {
-                return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "missing projected cell" });
+                return Err(PagesError::Total {
+                    page: crate::pages::ROOT_PAGE,
+                    field: "missing projected cell",
+                });
             }
-            {  reader_pairs.push((*cid, reader_name)) };
+            {
+                reader_pairs.push((*cid, reader_name))
+            };
             if is_gen {
                 // Like decode_compact_at, preserve pre-existing debt even if
                 // the stored generation alone would certify the placeholder.
@@ -433,9 +496,13 @@ pub fn project_kept_base<'a>(
                     } else {
                         let old = stored_cell(stored, cid, base.serial)?;
                         if matches!(old, Some((digest, _)) if digest != ABSENT) {
-                            return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "orphan projected cell" });
+                            return Err(PagesError::Total {
+                                page: crate::pages::ROOT_PAGE,
+                                field: "orphan projected cell",
+                            });
                         }
-                        let stored_at = old.map(|(_, at)| at)
+                        let stored_at = old
+                            .map(|(_, at)| at)
                             .max(base.owed_cells.get(cid).copied())
                             .unwrap_or(Gen(0));
                         *kept_absent_moved_cache.entry(*cid).or_insert(stored_at)
@@ -462,8 +529,13 @@ pub fn project_kept_base<'a>(
                     } else if let Some((dig, _)) = old.filter(|(dig, _)| *dig != ABSENT) {
                         *seen = dig;
                         if owe(*cid, base.serial)? {
-                            stats.cross_boundary_owed = stats.cross_boundary_owed.checked_add(1)
-                                .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "cross_boundary_owed" })?;
+                            stats.cross_boundary_owed = stats
+                                .cross_boundary_owed
+                                .checked_add(1)
+                                .ok_or(PagesError::Total {
+                                    page: crate::pages::ROOT_PAGE,
+                                    field: "cross_boundary_owed",
+                                })?;
                         }
                     } else {
                         *seen = ABSENT;
@@ -472,22 +544,25 @@ pub fn project_kept_base<'a>(
             } else if !kept_rows.contains(&NameKey(cid.of)) {
                 if *seen != ABSENT {
                     if owe(*cid, base.serial)? {
-                        stats.cross_boundary_owed = stats.cross_boundary_owed.checked_add(1)
-                            .ok_or(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "cross_boundary_owed" })?;
+                        stats.cross_boundary_owed =
+                            stats.cross_boundary_owed.checked_add(1).ok_or(PagesError::Total {
+                                page: crate::pages::ROOT_PAGE,
+                                field: "cross_boundary_owed",
+                            })?;
                     }
-                } else if let Some(at) = base.owed_cells.get(cid).copied().filter(|at| *at > row.serial) {
+                } else if let Some(at) =
+                    base.owed_cells.get(cid).copied().filter(|at| *at > row.serial)
+                {
                     let _ = owe(*cid, at)?;
                     force_owe_row = true;
                 }
             }
         }
         if force_owe_row && !answer.owed_tasks.contains_key(&reader_name) {
-            let _ = answer.owed_tasks.insert(reader_name, Planned {
-                name: reader_name,
-                phase: row.phase,
-                file: row.file,
-                source: row.source,
-            });
+            let _ = answer.owed_tasks.insert(
+                reader_name,
+                Planned { name: reader_name, phase: row.phase, file: row.file, source: row.source },
+            );
         }
     }
 
@@ -592,7 +667,12 @@ mod tests {
                         Key::default()
                     } else {
                         let ss = get(sk).require("shard").require("shard hash");
-                        let shard = pages::decode_radix_shard(ss, u32::try_from(shard_idx).require("shard index"), root.bits).require("shard");
+                        let shard = pages::decode_radix_shard(
+                            ss,
+                            u32::try_from(shard_idx).require("shard index"),
+                            root.bits,
+                        )
+                        .require("shard");
                         shard.keys[slot_idx]
                     }
                 };
@@ -658,7 +738,10 @@ mod tests {
             self.root.findings.get(&name).copied()
         }
 
-        fn visit_rows(&self, _visit: &mut dyn FnMut(Name) -> Result<(), crate::LastError>) -> Result<(), crate::LastError> {
+        fn visit_rows(
+            &self,
+            _visit: &mut dyn FnMut(Name) -> Result<(), crate::LastError>,
+        ) -> Result<(), crate::LastError> {
             panic!("projection and retirement must not scan every stored row")
         }
 
@@ -697,7 +780,8 @@ mod tests {
                 kept.answer.cells.insert(id, (src(4), at));
             }
             let mut tasks = TaskTable::new();
-            let encoded = pages::encode_compact_at_bits(&kept, &mut tasks, 2).require("compact fixture");
+            let encoded =
+                pages::encode_compact_at_bits(&kept, &mut tasks, 2).require("compact fixture");
             let mut backing = StdBTreeMap::new();
             for (key, bytes) in encoded.puts.iter() {
                 backing.insert(*key, bytes.as_slice().to_vec());
@@ -706,10 +790,13 @@ mod tests {
             let (base_serial, expected) = match stamp {
                 None => {
                     let base = Answer::from_pages(&store, store.root.serial);
-                    let projected = project_kept_base(&store, &base, &[file]).require("unread sparse definition");
+                    let projected = project_kept_base(&store, &base, &[file])
+                        .require("unread sparse definition");
                     assert_eq!(projected.answer.cells.get(&id), Some(&(src(4), Gen(2))));
-                    assert!(matches!(stored_cell(&store, &id, store.root.serial),
-                        Err(PagesError::Total { field: "missing projected cell", .. })));
+                    assert!(matches!(
+                        stored_cell(&store, &id, store.root.serial),
+                        Err(PagesError::Total { field: "missing projected cell", .. })
+                    ));
                     continue;
                 }
                 Some(Gen(1)) => {
@@ -756,16 +843,12 @@ mod tests {
             }
             plans.push((fname, tasks));
         }
-        let edit_refs: StdVec<(Name, &[Planned])> = plans.iter().map(|(f, p)| (*f, p.as_slice())).collect();
+        let edit_refs: StdVec<(Name, &[Planned])> =
+            plans.iter().map(|(f, p)| (*f, p.as_slice())).collect();
 
-        let cold_engine = Engine::new_in(
-            t,
-            Answer::new(),
-            &Edit { files: &edit_refs },
-            Everything,
-            Plant::None,
-        )
-        .require("cold engine");
+        let cold_engine =
+            Engine::new_in(t, Answer::new(), &Edit { files: &edit_refs }, Everything, Plant::None)
+                .require("cold engine");
         let cold_finished = run_engine(cold_engine, |phase, tasks, buf| {
             for task in tasks {
                 let mut defines = Vec::new();
@@ -930,7 +1013,10 @@ mod tests {
             "edited task must enter with KeyMoved"
         );
         // Surviving inline `Made` record and standing finding on `sig_name(2, 0)` must both be preserved.
-        assert!(fin_b.answer.rows.contains_key(&shared_inline), "surviving inline record preserved");
+        assert!(
+            fin_b.answer.rows.contains_key(&shared_inline),
+            "surviving inline record preserved"
+        );
         assert!(fin_b.answer.with_findings.contains(&sig_name(2, 0)), "kept finding preserved");
         assert!(projected.records.contains_key(&sig_name(2, 0)), "standing record key preserved");
         assert!(projected.causes.contains_key(&sig_name(2, 0)), "standing cause preserved");
@@ -1005,12 +1091,8 @@ mod tests {
                 for i in 0..orphan_count {
                     let m_name = inline_name(i);
                     let digest = src(5000 + i);
-                    let m_planned = Planned {
-                        name: m_name,
-                        phase,
-                        source: src(6000 + i),
-                        file: owner_file,
-                    };
+                    let m_planned =
+                        Planned { name: m_name, phase, source: src(6000 + i), file: owner_file };
                     let m_done = Done {
                         name: m_name,
                         key: t.key(m_name, &m_planned.source),
@@ -1060,7 +1142,10 @@ mod tests {
             assert_eq!(cost.writes, edges);
             assert_eq!(cost.edges, edges);
             // Includes the name and cell intern tables for 50,000 distinct definers.
-            assert!(cost.bytes <= 128 * edges, "reader index grew past its linear budget: {cost:?}");
+            assert!(
+                cost.bytes <= 128 * edges,
+                "reader index grew past its linear budget: {cost:?}"
+            );
             assert!(cost.seals <= 8, "expected at most four chunks per batch: {cost:?}");
         }
     }

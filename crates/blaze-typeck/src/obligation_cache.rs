@@ -9,10 +9,10 @@ mod ground;
 #[cfg(test)]
 mod tests;
 
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
 use alloc::vec::Vec;
 use blaze_solve::fulfill::State;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use spin::Mutex;
 
 use crate::ids::{ItemKey, List};
@@ -165,17 +165,23 @@ pub(crate) struct Probe {
 
 impl Probe {
     pub(crate) fn selection<W: World>(
-        reads: &Reads<'_, W>, trait_: ItemKey, types: PTys<'_>, args: &[PTy],
+        reads: &Reads<'_, W>,
+        trait_: ItemKey,
+        types: PTys<'_>,
+        args: &[PTy],
     ) -> Option<Self> {
         if reads.holed() {
             return None;
         }
-        let key = Key { scope: reads.impl_scope_fingerprint(), trait_, args: Ground::new(types, args)? };
+        let key =
+            Key { scope: reads.impl_scope_fingerprint(), trait_, args: Ground::new(types, args)? };
         Some(Self { key, hash: key.hash() })
     }
 
     pub(crate) fn shared_hit<W: World>(
-        &self, cache: &SharedObligationCache, reads: &mut Reads<'_, W>,
+        &self,
+        cache: &SharedObligationCache,
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<Selection>, Stop> {
         if self.key.scope.is_none() {
             return Ok(None);
@@ -187,20 +193,27 @@ impl Probe {
     pub(crate) fn matches(&self, header: &ImplHeader<'_>) -> bool {
         // impl_var_kinds walks associated values too. Require a small,
         // independently well-formed walk even on unversioned replay.
-        header.trait_ == Some(self.key.trait_) && header.polarity == ImplPolarity::Positive
+        header.trait_ == Some(self.key.trait_)
+            && header.polarity == ImplPolarity::Positive
             && self.key.args.matches_header(header)
             && header.assoc_types.len() <= 8
             && header.assoc_types.iter().all(|&(_, t)| Ground::new(header.types, &[t]).is_some())
     }
 
     pub(crate) fn lookup<W: World>(
-        &self, cx: &mut InferCtxIn<'_>, reads: &mut Reads<'_, W>,
+        &self,
+        cx: &mut InferCtxIn<'_>,
+        reads: &mut Reads<'_, W>,
     ) -> Result<Option<Selection>, Stop> {
         let local = cx.obligations.get(self.hash, &self.key);
         let found = local.or_else(|| {
             self.key.scope?;
-            cx.facts.stretch_obligations().and_then(|c| c.get(self.hash, &self.key))
-                .or_else(|| cx.shared_obligations.or_else(|| reads.obligation_cache())?.selections.get(self.hash, &self.key))
+            cx.facts.stretch_obligations().and_then(|c| c.get(self.hash, &self.key)).or_else(|| {
+                cx.shared_obligations
+                    .or_else(|| reads.obligation_cache())?
+                    .selections
+                    .get(self.hash, &self.key)
+            })
         });
         let Some(proof) = found else { return Ok(None) };
         if !self.replay(proof, reads)? {
@@ -239,7 +252,11 @@ impl Probe {
     }
 
     pub(crate) fn publish<W: World>(
-        self, cx: &mut InferCtxIn<'_>, reads: &Reads<'_, W>, shape: Shape, imp: Option<ItemKey>,
+        self,
+        cx: &mut InferCtxIn<'_>,
+        reads: &Reads<'_, W>,
+        shape: Shape,
+        imp: Option<ItemKey>,
     ) {
         if reads.holed() || !cx.isolated_selection() {
             return;
@@ -326,7 +343,11 @@ impl Witness {
 
 impl SharedObligationCache {
     pub(crate) fn holds<'w, W: World>(
-        &self, reads: &mut Reads<'w, W>, trait_: ItemKey, types: PTys<'_>, args: &[PTy],
+        &self,
+        reads: &mut Reads<'w, W>,
+        trait_: ItemKey,
+        types: PTys<'_>,
+        args: &[PTy],
         solve: impl FnOnce(&mut Reads<'w, W>) -> Result<bool, crate::ResolveError>,
     ) -> Result<bool, crate::ResolveError> {
         let Some(scope) = reads.impl_scope_fingerprint() else { return solve(reads) };
@@ -335,7 +356,9 @@ impl SharedObligationCache {
         if reads.holed() || reads.goal_share().is_some() || args.len() != 1 {
             return solve(reads);
         }
-        let Some(args) = Ground::new(types, args).filter(|ground| ground.structural()) else { return solve(reads) };
+        let Some(args) = Ground::new(types, args).filter(|ground| ground.structural()) else {
+            return solve(reads);
+        };
         let key = Key { trait_, scope: Some(scope), args };
         let hash = key.hash();
         if let Some(witness) = self.structural.get(hash, &key) {
@@ -361,7 +384,12 @@ impl SharedObligationCache {
     /// A positive Drop answer depends on one bucket, its sole header and
     /// that header's trait arity. The caller always reads the bucket first.
     pub(crate) fn drop_header<W: World>(
-        &self, reads: &mut Reads<'_, W>, scope: u128, tr: ItemKey, adt: ItemKey, imp: ItemKey,
+        &self,
+        reads: &mut Reads<'_, W>,
+        scope: u128,
+        tr: ItemKey,
+        adt: ItemKey,
+        imp: ItemKey,
     ) -> Result<Option<ItemKey>, crate::ResolveError> {
         let mut h = StableHasher::new("typeck Drop");
         h.u128(scope);
@@ -399,7 +427,10 @@ pub(crate) struct Structural {
 
 impl Structural {
     pub(crate) fn new<W: World>(
-        reads: &Reads<'_, W>, trait_: ItemKey, list: crate::TyList, node: crate::PNode,
+        reads: &Reads<'_, W>,
+        trait_: ItemKey,
+        list: crate::TyList,
+        node: crate::PNode,
     ) -> Option<Self> {
         let nodes = [node];
         let args = Ground::new(PTys::flat(&nodes, &[]), &[PTy(0)])?;
@@ -407,9 +438,13 @@ impl Structural {
     }
 
     pub(crate) fn lookup<W: World>(
-        &self, reads: &mut Reads<'_, W>, cold: bool, shared: Option<&SharedObligationCache>,
+        &self,
+        reads: &mut Reads<'_, W>,
+        cold: bool,
+        shared: Option<&SharedObligationCache>,
     ) -> Result<Option<State>, Stop> {
-        let local = reads.structural_hit.as_ref().filter(|p| p.list == self.list && p.key == self.key);
+        let local =
+            reads.structural_hit.as_ref().filter(|p| p.list == self.list && p.key == self.key);
         let hit = if let Some(p) = local {
             Some((p.state, *p.witness))
         } else if cold && self.key.scope.is_some() {
@@ -426,11 +461,14 @@ impl Structural {
     }
 
     pub(crate) fn finish<W: World>(
-        &self, reads: &mut Reads<'_, W>, state: State, completed: bool, shared: Option<&SharedObligationCache>,
+        &self,
+        reads: &mut Reads<'_, W>,
+        state: State,
+        completed: bool,
+        shared: Option<&SharedObligationCache>,
     ) {
         let Some(witness) = reads.structural_reads.take() else { return };
-        if !completed || reads.holed() || state != State::Holds
-            || !witness.covers(self.key.trait_)
+        if !completed || reads.holed() || state != State::Holds || !witness.covers(self.key.trait_)
         {
             return;
         }

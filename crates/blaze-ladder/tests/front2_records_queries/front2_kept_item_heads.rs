@@ -15,10 +15,11 @@
 //! calls `dep`'s fns, whose bodies ask `&str: PartialEq<CallKind>` (and the same of a type with a
 //! lifetime, a lifetime's `'` and name also sharing one place). Expected: nothing left out.
 
-
 use crate::test_assert::Must;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::program::Front2Program;
 use blaze_scope::graph::{CrateId, Sysroot};
@@ -139,29 +140,48 @@ impl SourceTexts<'static> for Texts {
         (krate == MACROS_AT).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         if !matches!((call.kind, def.proc_name()), (ProcKind::Derive, Some("Show"))) {
             return Err(refused);
         }
         // What the derive writes is not this test's subject: one impl of the item's crate's trait.
         let input = call.input;
-        let text = if input.tokens().iter().any(|t| input.text_of(t) == "CallKind") { "impl crate::Shown for CallKind {}" } else { "impl<'a> crate::Shown for Named<'a> {}" };
+        let text = if input.tokens().iter().any(|t| input.text_of(t) == "CallKind") {
+            "impl crate::Shown for CallKind {}"
+        } else {
+            "impl<'a> crate::Shown for Named<'a> {}"
+        };
         let tokens = lex(text, Edition::E2021).map_err(|_| refused)?;
         Ok(crate::proc_macro_fixture::produced(tokens, Transparency::Transparent))
     }
 }
 
-#[cfg(test)] fn a() -> std::alloc::Global {
+#[cfg(test)]
+fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)], proc_macro: bool) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+    proc_macro: bool,
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-ladder kept item heads crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -172,32 +192,45 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("app", "/app/lib.rs", &[("core", CORE_AT), ("dep", DEP_AT)], false),
         input("core", "/core/lib.rs", &[], false),
         input("dep", "/dep/lib.rs", &[("core", CORE_AT), ("macros", MACROS_AT)], false),
         input("macros", "/macros/lib.rs", &[], true),
     ];
-    let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let sysroot = Sysroot {
+        core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))),
+        ..Sysroot::default()
+    };
+    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
 #[test]
 fn a_kept_item_s_head_reads_in_an_impl_header_of_a_dependency() {
     let names = names();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let segments = ["go"];
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
-    let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written).unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
+    let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written)
+        .unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
     let roots = [found.whole(1).unwrap_or_else(|| panic!("`app::go` names no fn")).key];
     let mut left_out = Vec::new();
-    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
-    let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
+    let left: Vec<(String, String)> =
+        left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     for (f, class) in left.iter() {
         println!("LEFT {f}: {class}");
     }
-    assert!(left.is_empty(), "fns left out that check clean by Rust's rules (before OC: the head of `CallKind` refused, origin row 1 out of order): {left:#?}");
+    assert!(
+        left.is_empty(),
+        "fns left out that check clean by Rust's rules (before OC: the head of `CallKind` refused, origin row 1 out of order): {left:#?}"
+    );
     println!("kept heads: nothing left out");
 }

@@ -106,15 +106,21 @@ static DERIVED_TEXTS: Texts = Texts(&[&[("/user/lib.rs", DERIVED)], &[("/serde/l
 /// The impl of `krate` whose header (as written, spaces dropped) ends with `tail`.
 fn impl_ending<'n>(names: &'n Names<'static>, krate: usize, tail: &str) -> &'n ImplSrc<'static> {
     let impls = &names.krate(krate).tables.impls;
-    let squeezed = |h: &str| -> std::string::String { h.chars().filter(|c| !c.is_whitespace()).collect() };
-    let found: Vec<&ImplSrc<'static>> = impls.iter().filter(|i| squeezed(i.header).trim_end_matches('{').ends_with(tail)).collect();
+    let squeezed =
+        |h: &str| -> std::string::String { h.chars().filter(|c| !c.is_whitespace()).collect() };
+    let found: Vec<&ImplSrc<'static>> =
+        impls.iter().filter(|i| squeezed(i.header).trim_end_matches('{').ends_with(tail)).collect();
     let all: Vec<&str> = impls.iter().map(|i| i.header).collect();
     assert_eq!(found.len(), 1, "one impl ending `{tail}` among {all:?}");
     found[0]
 }
 
 /// The crate a type path names, read in the module of `imp`.
-fn named_in(names: &Names<'static>, imp: &ImplSrc<'static>, segments: &'static [&'static str]) -> usize {
+fn named_in(
+    names: &Names<'static>,
+    imp: &ImplSrc<'static>,
+    segments: &'static [&'static str],
+) -> usize {
     names
         .item_at(imp.module, Namespace::Types, Written { kind: PathKind::Plain, segments })
         .unwrap_or_else(|e| panic!("{segments:?} read in the module of `{}`: {e}", imp.header))
@@ -130,25 +136,48 @@ fn named_in(names: &Names<'static>, imp: &ImplSrc<'static>, segments: &'static [
 /// attributes with arguments) and the type outside both blocks (`Burn`) must be found there.
 #[test]
 fn blocks_read_what_serde_s_derive_writes() {
-    let crates = [input("user", "/user/lib.rs", &[("serde", 1)]), input("serde", "/serde/lib.rs", &[])];
+    let crates =
+        [input("user", "/user/lib.rs", &[("serde", 1)]), input("serde", "/serde/lib.rs", &[])];
     let names = resolved(&crates, &DERIVED_TEXTS);
     let all: Vec<&str> = names.krate(0).tables.impls.iter().map(|i| i.header).collect();
     assert_eq!(all.len(), 4, "the four derived impls: {all:?}");
     let ser = impl_ending(&names, 0, "_serde::SerializeforBurn");
-    assert_eq!(named_in(&names, ser, &["_serde", "Serialize"]), 1, "`_serde::Serialize` is serde's");
+    assert_eq!(
+        named_in(&names, ser, &["_serde", "Serialize"]),
+        1,
+        "`_serde::Serialize` is serde's"
+    );
     assert_eq!(named_in(&names, ser, &["Burn"]), 0);
     let de = impl_ending(&names, 0, "_serde::Deserialize<'de>forBurn");
-    assert_eq!(named_in(&names, de, &["_serde", "Deserialize"]), 1, "`_serde::Deserialize` is serde's");
+    assert_eq!(
+        named_in(&names, de, &["_serde", "Deserialize"]),
+        1,
+        "`_serde::Deserialize` is serde's"
+    );
     let visitor = impl_ending(&names, 0, "for__FieldVisitor");
-    assert_eq!(named_in(&names, visitor, &["_serde", "de", "Visitor"]), 1, "`_serde` of the block around the member's block");
-    assert_eq!(named_in(&names, visitor, &["__FieldVisitor"]), 0, "a unit struct written after `#[doc(hidden)]`");
+    assert_eq!(
+        named_in(&names, visitor, &["_serde", "de", "Visitor"]),
+        1,
+        "`_serde` of the block around the member's block"
+    );
+    assert_eq!(
+        named_in(&names, visitor, &["__FieldVisitor"]),
+        0,
+        "a unit struct written after `#[doc(hidden)]`"
+    );
     let field = impl_ending(&names, 0, "for__Field");
     assert_eq!(named_in(&names, field, &["_serde", "Deserialize"]), 1);
-    assert_eq!(named_in(&names, field, &["__Field"]), 0, "an enum written after two attributes with arguments");
+    assert_eq!(
+        named_in(&names, field, &["__Field"]),
+        0,
+        "an enum written after two attributes with arguments"
+    );
     assert_eq!(named_in(&names, field, &["Burn"]), 0, "the module's type, through both blocks");
     assert_ne!(visitor.module, de.module, "the member's block is its own module");
     assert_eq!(visitor.module, field.module);
-    let members = |i: &ImplSrc<'static>| -> Vec<Option<&str>> { names.members(i.key).unwrap_or(&[]).iter().map(|m| m.name).collect() };
+    let members = |i: &ImplSrc<'static>| -> Vec<Option<&str>> {
+        names.members(i.key).unwrap_or(&[]).iter().map(|m| m.name).collect()
+    };
     assert_eq!(members(ser), [Some("serialize")]);
     assert_eq!(members(visitor), [Some("visit")]);
 }
@@ -173,10 +202,15 @@ static BY_PATH_TEXTS: Texts = Texts(&[&[("/user/lib.rs", BY_PATH)], &[("/serde/l
 
 #[test]
 fn blocks_read_a_crate_path_given_to_serde_s_derive() {
-    let crates = [input("user", "/user/lib.rs", &[("serde", 1)]), input("serde", "/serde/lib.rs", &[])];
+    let crates =
+        [input("user", "/user/lib.rs", &[("serde", 1)]), input("serde", "/serde/lib.rs", &[])];
     let names = resolved(&crates, &BY_PATH_TEXTS);
     let ser = impl_ending(&names, 0, "_serde::SerializeforMint");
-    assert_eq!(named_in(&names, ser, &["_serde", "Serialize"]), 1, "`_serde::Serialize` through `serde::private::serde`");
+    assert_eq!(
+        named_in(&names, ser, &["_serde", "Serialize"]),
+        1,
+        "`_serde::Serialize` through `serde::private::serde`"
+    );
 }
 
 /// The Reference, "Macro invocation": a macro may be invoked as a statement, and "Statements"
@@ -202,15 +236,23 @@ static BY_CALLS_TEXTS: Texts = Texts(&[&[("/user/lib.rs", BY_CALLS)], &[("/serde
 
 #[test]
 fn blocks_expand_a_statement_call_that_writes_an_impl() {
-    let crates = [input("user", "/user/lib.rs", &[("serde", 1)]), input("serde", "/serde/lib.rs", &[])];
+    let crates =
+        [input("user", "/user/lib.rs", &[("serde", 1)]), input("serde", "/serde/lib.rs", &[])];
     let names = resolved(&crates, &BY_CALLS_TEXTS);
     let all: Vec<&str> = names.krate(0).tables.impls.iter().map(|i| i.header).collect();
     let marker = impl_ending(&names, 0, "MarkerforA");
     let here = impl_ending(&names, 0, "LocalforHere");
-    assert_eq!(marker.module, here.module, "the call's impl is read in its block's module: {all:?}");
+    assert_eq!(
+        marker.module, here.module,
+        "the call's impl is read in its block's module: {all:?}"
+    );
     assert_eq!(named_in(&names, marker, &["A"]), 0);
     assert_eq!(all.len(), 2, "one written impl and one written by a statement call: {all:?}");
-    let refused: Vec<_> = names.notes(0).iter().filter(|n| matches!(n, crate::resolve::NamesNote::Expand { .. })).collect();
+    let refused: Vec<_> = names
+        .notes(0)
+        .iter()
+        .filter(|n| matches!(n, crate::resolve::NamesNote::Expand { .. }))
+        .collect();
     assert!(refused.is_empty(), "no expansion refused: {refused:?}");
 }
 
@@ -243,7 +285,11 @@ fn blocks_expand_a_statement_call_named_by_textual_scope() {
     let names = resolved(&crates, &BY_TEXTUAL_TEXTS);
     let all: Vec<&str> = names.krate(0).tables.impls.iter().map(|i| i.header).collect();
     let local_c = impl_ending(&names, 0, "LocalforC");
-    assert_eq!(named_in(&names, local_c, &["Local"]), 0, "written by the block's own `macro_rules!`: {all:?}");
+    assert_eq!(
+        named_in(&names, local_c, &["Local"]),
+        0,
+        "written by the block's own `macro_rules!`: {all:?}"
+    );
     // When the owed case above is built this becomes 3 (`impl Local for B`).
     std::println!("BLOCK impls by textual scope: {} of 3: {all:?}", all.len());
     assert!(all.len() >= 2, "{all:?}");
@@ -280,28 +326,45 @@ fn a_block_reads_the_macro_rules_of_its_module_first() {
         .and_then(|r| r.scope.textual.iter().find(|d| d.name == "seven").map(|d| d.def))
         .unwrap_or_else(|| panic!("the module's `macro_rules! seven`"));
     // Every block's module of the crate, by its chain; in key order, so the run is one order.
-    let mut blocks: Vec<(blaze_ids::id::ItemKey, usize)> =
-        krate.chains.iter().filter(|(k, _)| crate::names::World::anonymous(&names, **k)).map(|(k, c)| (*k, c.len())).collect();
+    let mut blocks: Vec<(blaze_ids::id::ItemKey, usize)> = krate
+        .chains
+        .iter()
+        .filter(|(k, _)| crate::names::World::anonymous(&names, **k))
+        .map(|(k, c)| (*k, c.len()))
+        .collect();
     blocks.sort_unstable();
-    assert_eq!(blocks.len(), 5, "one block each for by_module, by_block, by_nothing, two for by_nested: {blocks:?}");
+    assert_eq!(
+        blocks.len(),
+        5,
+        "one block each for by_module, by_block, by_nothing, two for by_nested: {blocks:?}"
+    );
     let read = |module: blaze_ids::id::ItemKey, name: &'static str| {
         let segments: &'static [&'static str] = match name {
             "seven" => &["seven"],
             _ => &["nothing_binds"],
         };
-        names.item_at(module, Namespace::Macros, Written { kind: PathKind::Plain, segments }).map(|at| at.def.key)
+        names
+            .item_at(module, Namespace::Macros, Written { kind: PathKind::Plain, segments })
+            .map(|at| at.def.key)
     };
     let (mut by_module, mut by_own, mut inner) = (0, 0, 0);
     for &(block, depth) in blocks.iter() {
-        let own = krate.done.get(&block).and_then(|r| r.scope.textual.iter().find(|d| d.name == "seven").map(|d| d.def));
-        let got = read(block, "seven").unwrap_or_else(|e| panic!("`seven` at block {block:x} (chain {depth}): {e}"));
+        let own = krate
+            .done
+            .get(&block)
+            .and_then(|r| r.scope.textual.iter().find(|d| d.name == "seven").map(|d| d.def));
+        let got = read(block, "seven")
+            .unwrap_or_else(|e| panic!("`seven` at block {block:x} (chain {depth}): {e}"));
         match own {
             Some(def) => {
                 assert_eq!(got, def, "a block's own `macro_rules! seven` shadows the module's");
                 by_own += 1;
             }
             None => {
-                assert_eq!(got, module_seven, "the module's `macro_rules! seven` at block {block:x} (chain {depth})");
+                assert_eq!(
+                    got, module_seven,
+                    "the module's `macro_rules! seven` at block {block:x} (chain {depth})"
+                );
                 by_module += 1;
                 if depth > 2 {
                     inner += 1;
@@ -311,7 +374,11 @@ fn a_block_reads_the_macro_rules_of_its_module_first() {
         let none = read(block, "nothing_binds");
         assert!(none.is_err(), "a name nothing defines is not found at block {block:x}: {none:?}");
     }
-    assert_eq!((by_module, by_own, inner), (4, 1, 1), "four blocks read the module's (one an inner block), one its own");
+    assert_eq!(
+        (by_module, by_own, inner),
+        (4, 1, 1),
+        "four blocks read the module's (one an inner block), one its own"
+    );
 }
 
 /// A trait declared in a block: the shape of core's `Write::write_fmt` (library/core/src/fmt/
@@ -346,10 +413,16 @@ fn blocks_hold_a_trait_as_an_item_of_their_module() {
     let names = resolved(&crates, &BLOCK_TRAIT_TEXTS);
     let spec = impl_ending(&names, 0, "SpecWriteFmtfor&mutW");
     let tr = names
-        .item_at(spec.module, Namespace::Types, Written { kind: PathKind::Plain, segments: &["SpecWriteFmt"] })
+        .item_at(
+            spec.module,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["SpecWriteFmt"] },
+        )
         .unwrap_or_else(|e| panic!("`SpecWriteFmt` read in the impl's block module: {e}"));
     assert_eq!(tr.def.kind, DefKind::Trait, "`SpecWriteFmt` is a trait of the block's module");
-    let in_scope = names.traits_in_scope(spec.module).unwrap_or_else(|e| panic!("traits in scope at the block's module: {e}"));
+    let in_scope = names
+        .traits_in_scope(spec.module)
+        .unwrap_or_else(|e| panic!("traits in scope at the block's module: {e}"));
     assert!(in_scope.contains(&tr.def.key), "the block's trait is in scope in its block");
     // The block whose only item is a trait: its module's key from the same scan.
     let root = names.root(0);
@@ -357,15 +430,32 @@ fn blocks_hold_a_trait_as_an_item_of_their_module() {
         .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["alone"] })
         .unwrap_or_else(|e| panic!("`alone`: {e}"));
     let at = BLOCK_TRAIT.find("pub fn alone").unwrap_or_else(|| panic!("the text holds `alone`"));
-    let nested = {  blaze_zir::nested::scan(&BLOCK_TRAIT[at..]) };
+    let nested = { blaze_zir::nested::scan(&BLOCK_TRAIT[at..]) };
     let modules = crate::blocks::block_modules(names.krate(0).key, alone.def.key, &nested);
-    let module = modules.first().copied().flatten().unwrap_or_else(|| panic!("`alone`'s block is written as a module"));
+    let module = modules
+        .first()
+        .copied()
+        .flatten()
+        .unwrap_or_else(|| panic!("`alone`'s block is written as a module"));
     let provided = names
-        .item_at(module, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Provided"] })
+        .item_at(
+            module,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["Provided"] },
+        )
         .unwrap_or_else(|e| panic!("`Provided` read in its block's module: {e}"));
     assert_eq!(provided.def.kind, DefKind::Trait);
     // Outside the block the trait is no name (the Reference's sentence above).
-    assert!(names.item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &["Provided"] }).is_err(), "a block's trait is not the module's");
+    assert!(
+        names
+            .item_at(
+                root,
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["Provided"] }
+            )
+            .is_err(),
+        "a block's trait is not the module's"
+    );
     std::println!("BLOCK trait: SpecWriteFmt and Provided are traits of their blocks' modules");
 }
 
@@ -414,8 +504,14 @@ fn an_expression_call_is_expanded_by_the_names_only_when_it_may_declare() {
         .map(|n| std::format!("{n:?}"))
         .filter(|n| n.contains("no_arm_takes") || n.contains("\"vec\""))
         .collect();
-    assert!(expanded.is_empty(), "`vec![1]` and `no_arm_takes!(1)` are not expanded by the names: {expanded:?}");
-    std::println!("BLOCK expression calls: sel! and decl! expanded ({} impls), vec! and no_arm_takes! not", all.len());
+    assert!(
+        expanded.is_empty(),
+        "`vec![1]` and `no_arm_takes!(1)` are not expanded by the names: {expanded:?}"
+    );
+    std::println!(
+        "BLOCK expression calls: sel! and decl! expanded ({} impls), vec! and no_arm_takes! not",
+        all.len()
+    );
 }
 
 /// The shape of the pinned alloc's `format!` in a finished crate: `$crate::__export::must_use({
@@ -442,7 +538,8 @@ pub fn f1() { fmtlib::shown!(\"{v:?}\"); fmtlib::flat!(1); }
 pub fn f2() { fmtlib::shown!(\"{v:?}\"); fmtlib::flat!(1); }
 ";
 
-static THROUGH_TEXTS: Texts = Texts(&[&[("/user/lib.rs", THROUGH_USER)], &[("/fmtlib/lib.rs", THROUGH_LIB)]]);
+static THROUGH_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", THROUGH_USER)], &[("/fmtlib/lib.rs", THROUGH_LIB)]]);
 
 /// The body numbers the written blocks of each expansion of a statement call and reads each
 /// as the module the names filed for it (front2 scope_table.rs `build`), so the names must
@@ -458,7 +555,8 @@ static THROUGH_TEXTS: Texts = Texts(&[&[("/user/lib.rs", THROUGH_USER)], &[("/fm
 #[test]
 fn a_dependency_s_call_whose_expansion_writes_a_block_is_expanded() {
     const BODIES: usize = 3;
-    let crates = [input("user", "/user/lib.rs", &[("fmtlib", 1)]), input("fmtlib", "/fmtlib/lib.rs", &[])];
+    let crates =
+        [input("user", "/user/lib.rs", &[("fmtlib", 1)]), input("fmtlib", "/fmtlib/lib.rs", &[])];
     let names = resolved(&crates, &THROUGH_TEXTS);
     let notes: Vec<std::string::String> = names
         .notes(0)
@@ -466,15 +564,29 @@ fn a_dependency_s_call_whose_expansion_writes_a_block_is_expanded() {
         .filter(|n| matches!(n, crate::resolve::NamesNote::Expand { .. }))
         .map(|n| std::format!("{n:?}"))
         .collect();
-    assert_eq!(notes.iter().filter(|n| n.contains("flat")).count(), 0, "`flat!` writes no block: not expanded: {notes:?}");
+    assert_eq!(
+        notes.iter().filter(|n| n.contains("flat")).count(),
+        0,
+        "`flat!` writes no block: not expanded: {notes:?}"
+    );
     let expansion_blocks = names
         .krate(0)
         .made
         .values()
-        .filter(|m| m.origin.is_block() && m.info.name.map_or(false, |n| n.starts_with(crate::expanded_blocks::EXPANSION_BLOCK)))
+        .filter(|m| {
+            m.origin.is_block()
+                && m.info
+                    .name
+                    .map_or(false, |n| n.starts_with(crate::expanded_blocks::EXPANSION_BLOCK))
+        })
         .count();
-    assert_eq!(expansion_blocks, BODIES, "one module per `shown!` expansion's block holding a call: {notes:?}");
-    std::println!("BLOCK a dependency's format!-shaped call: expanded in {BODIES} bodies, {expansion_blocks} expansion block modules; flat! not expanded");
+    assert_eq!(
+        expansion_blocks, BODIES,
+        "one module per `shown!` expansion's block holding a call: {notes:?}"
+    );
+    std::println!(
+        "BLOCK a dependency's format!-shaped call: expanded in {BODIES} bodies, {expansion_blocks} expansion block modules; flat! not expanded"
+    );
 }
 
 /// tempo crates/consensus/src/follow/executor/actor.rs:325 (the check of 2026-11-20 gave
@@ -519,17 +631,35 @@ fn a_call_in_a_statement_under_a_false_cfg_names_nothing() {
     // in both layers (task/lower.rs `Lower::item`). Without the count it is `0`.
     let root = names.root(0);
     let body = names
-        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["executes"] })
+        .item_at(
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &["executes"] },
+        )
         .unwrap_or_else(|e| panic!("`executes`: {e}"));
-    let at = CFG_STATEMENT.find("pub fn executes").unwrap_or_else(|| panic!("the text holds `executes`"));
-    let nested = {  blaze_zir::nested::scan(&CFG_STATEMENT[at..]) };
+    let at = CFG_STATEMENT
+        .find("pub fn executes")
+        .unwrap_or_else(|| panic!("the text holds `executes`"));
+    let nested = { blaze_zir::nested::scan(&CFG_STATEMENT[at..]) };
     let krate = names.krate(0).key;
     let modules = crate::blocks::block_modules(krate, body.def.key, &nested);
-    let module = modules.first().copied().flatten().unwrap_or_else(|| panic!("`executes`' block is written as a module"));
+    let module = modules
+        .first()
+        .copied()
+        .flatten()
+        .unwrap_or_else(|| panic!("`executes`' block is written as a module"));
     let calls = &names.krate(0).tables.calls;
-    assert!(calls.contains_key(&crate::task::key_of(krate, module, "MacroCall", "", 1)), "the live call is the block's second");
-    assert!(!calls.contains_key(&crate::task::key_of(krate, module, "MacroCall", "", 0)), "the removed call is lowered as none");
-    std::println!("BLOCK cfg statements: serde_json under a false cfg refused 0 times; absent_json {twin}");
+    assert!(
+        calls.contains_key(&crate::task::key_of(krate, module, "MacroCall", "", 1)),
+        "the live call is the block's second"
+    );
+    assert!(
+        !calls.contains_key(&crate::task::key_of(krate, module, "MacroCall", "", 0)),
+        "the removed call is lowered as none"
+    );
+    std::println!(
+        "BLOCK cfg statements: serde_json under a false cfg refused 0 times; absent_json {twin}"
+    );
 }
 
 /// tempo crates/zones/l1/src/tests.rs: `serde_json::from_str(include_str!(concat!(
@@ -575,12 +705,18 @@ fn a_literal_builtin_in_a_body_is_never_expanded_by_the_names() {
     let erased = crate::resolve::ScopeStorage::default();
     let source = DataReads { asked: core::sync::atomic::AtomicU32::new(0) };
     let crates = [input("user", "/user/lib.rs", &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), &source, &Serial, &erased).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &source, &Serial, &erased)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let all: Vec<&str> = names.krate(0).tables.impls.iter().map(|i| i.header).collect();
-    assert!(all.iter().any(|h| h.replace(' ', "").ends_with("LocalforA")), "the `sel!` beside the data reads is expanded: {all:?}");
+    assert!(
+        all.iter().any(|h| h.replace(' ', "").ends_with("LocalforA")),
+        "the `sel!` beside the data reads is expanded: {all:?}"
+    );
     let asked = source.asked.load(core::sync::atomic::Ordering::Relaxed);
     assert_eq!(asked, 0, "the names library read the data file of an `include_str!` in a body");
-    std::println!("BLOCK literal builtins: include_str!(concat!(..)) in a body read {asked} data files; sel! expanded");
+    std::println!(
+        "BLOCK literal builtins: include_str!(concat!(..)) in a body read {asked} data files; sel! expanded"
+    );
 }
 
 /// The pinned core's panicking.rs: `panic_fmt` and `panic_nounwind_fmt` each write
@@ -625,8 +761,15 @@ fn a_weak_lang_item_declared_in_two_bodies_is_no_lang_row() {
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &PANIC_IMPL_TWICE_TEXTS);
     let langs: Vec<&str> = names.krate(0).tables.langs.iter().map(|l| l.name).collect();
-    assert!(!langs.contains(&"panic_impl"), "a foreign fn's weak `#[lang]` is a use, no row: {langs:?}");
-    assert_eq!(langs.iter().filter(|l| **l == "panic").count(), 1, "a fn's own `#[lang]` is a row: {langs:?}");
+    assert!(
+        !langs.contains(&"panic_impl"),
+        "a foreign fn's weak `#[lang]` is a use, no row: {langs:?}"
+    );
+    assert_eq!(
+        langs.iter().filter(|l| **l == "panic").count(),
+        1,
+        "a fn's own `#[lang]` is a row: {langs:?}"
+    );
     std::println!("BLOCK weak lang uses: lang rows {langs:?}");
 }
 
@@ -670,13 +813,21 @@ fn builtin_assert_with_message_files_its_expansion_block_modules() {
         .krate(0)
         .made
         .values()
-        .filter(|m| m.origin.is_block() && m.info.name.map_or(false, |n| n.starts_with(crate::expanded_blocks::EXPANSION_BLOCK)))
+        .filter(|m| {
+            m.origin.is_block()
+                && m.info
+                    .name
+                    .map_or(false, |n| n.starts_with(crate::expanded_blocks::EXPANSION_BLOCK))
+        })
         .count();
     // `with_msg`'s `assert!(x > K, ..)` writes two nested expansion block modules:
     // 1. `assert!`'s `if !(..) { $crate::panic::panic_2021!(..) }`
     // 2. `panic_2021!`'s `{ $crate::panicking::panic_fmt($crate::const_format_args!(..)); }`
     // `without_msg`'s `assert!(x > K)` writes none.
-    assert_eq!(expansion_blocks, 2, "expected 2 expansion block modules for `assert!` with message");
+    assert_eq!(
+        expansion_blocks, 2,
+        "expected 2 expansion block modules for `assert!` with message"
+    );
 }
 
 /// Out-of-line `#[path = "..."] mod` and nested inline `mod` inside function blocks of a
@@ -764,13 +915,22 @@ static BLOCK_PATH_TEXTS: Texts = Texts(&[&[
     ("/user/src/utils/lazy_ptr.rs", "pub struct LazyPtr;\n"),
     ("/user/src/backends/inline_m/a.rs", "pub struct InlineTarget;\n"),
     ("/user/src/backends/__blaze_block_real/child.rs", "pub struct BlockUserModTarget;\n"),
-    ("/user/src/backends/linux_android/__blaze_block_real/child.rs", "pub struct MacroUserModTarget;\n"),
+    (
+        "/user/src/backends/linux_android/__blaze_block_real/child.rs",
+        "pub struct MacroUserModTarget;\n",
+    ),
     ("/user/src/backends/sub/b.rs", "pub struct SubTarget;\n"),
-    ("/user/src/inc/inc.rs", "pub fn from_inc() {\n    #[path = \"helper.rs\"]\n    mod h;\n    impl Marker for h::IncTarget {}\n}\n"),
+    (
+        "/user/src/inc/inc.rs",
+        "pub fn from_inc() {\n    #[path = \"helper.rs\"]\n    mod h;\n    impl Marker for h::IncTarget {}\n}\n",
+    ),
     ("/user/src/inc/helper.rs", "pub struct IncTarget;\n"),
     // Decoys at the wrong paths (old buggy dir joining or name-based synthetic check):
     ("/user/src/backends/linux_android/utils/lazy_ptr.rs", "pub struct WrongLazy;\n"),
-    ("/user/src/backends/linux_android/__blaze_block_0/utils/lazy_ptr.rs", "pub struct WrongBlockLazy;\n"),
+    (
+        "/user/src/backends/linux_android/__blaze_block_0/utils/lazy_ptr.rs",
+        "pub struct WrongBlockLazy;\n",
+    ),
     ("/user/src/backends/linux_android/inline_m/a.rs", "pub struct WrongInline;\n"),
     ("/user/src/backends/child.rs", "pub struct WrongUserMod;\n"),
     ("/user/src/backends/linux_android/sub/b.rs", "pub struct WrongSub;\n"),
@@ -781,8 +941,14 @@ static BLOCK_PATH_TEXTS: Texts = Texts(&[&[
 fn block_and_macro_path_mods_resolve_against_path_dir() {
     let mut user = input("user", "/user/src/lib.rs", &[]);
     user.shown_from = "/user/";
-    let names = resolve_crates(&[user], Sysroot::default(), &BLOCK_PATH_TEXTS, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(
+        &[user],
+        Sysroot::default(),
+        &BLOCK_PATH_TEXTS,
+        &Serial,
+        crate::tests::retained(),
+    )
+    .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let notes = std::format!("{:?}", names.notes(0));
     assert!(!notes.contains("FileNotFound"), "all block/macro #[path] mods must be found: {notes}");
 
@@ -801,8 +967,16 @@ fn block_and_macro_path_mods_resolve_against_path_dir() {
     let inline_imp = impl_ending(&names, 0, "Markerforinline_m::a::InlineTarget");
     assert_eq!(named_in(&names, inline_imp, &["inline_m", "a", "InlineTarget"]), 0);
 
-    let block_user_mod_imp = impl_ending(&names, 0, "Markerfor__blaze_block_real::child::BlockUserModTarget");
-    assert_eq!(named_in(&names, block_user_mod_imp, &["__blaze_block_real", "child", "BlockUserModTarget"]), 0);
+    let block_user_mod_imp =
+        impl_ending(&names, 0, "Markerfor__blaze_block_real::child::BlockUserModTarget");
+    assert_eq!(
+        named_in(
+            &names,
+            block_user_mod_imp,
+            &["__blaze_block_real", "child", "BlockUserModTarget"]
+        ),
+        0
+    );
 
     let inc_imp = impl_ending(&names, 0, "Markerforh::IncTarget");
     assert_eq!(named_in(&names, inc_imp, &["h", "IncTarget"]), 0);
@@ -812,12 +986,18 @@ fn block_and_macro_path_mods_resolve_against_path_dir() {
         Namespace::Types,
         Written { kind: PathKind::Plain, segments: &["backends", "linux_android", "SubTarget"] },
     );
-    assert!(sub_ok.is_ok(), "macro-written #[path = \"sub\"] inline mod should resolve SubTarget: {sub_ok:?}");
+    assert!(
+        sub_ok.is_ok(),
+        "macro-written #[path = \"sub\"] inline mod should resolve SubTarget: {sub_ok:?}"
+    );
 
     let macro_user_mod_ok = names.item_at(
         names.root(0),
         Namespace::Types,
-        Written { kind: PathKind::Plain, segments: &["backends", "linux_android", "MacroUserModTarget"] },
+        Written {
+            kind: PathKind::Plain,
+            segments: &["backends", "linux_android", "MacroUserModTarget"],
+        },
     );
     assert!(
         macro_user_mod_ok.is_ok(),
@@ -865,7 +1045,8 @@ pub fn csi_with_local_item() {
 }
 "#;
 
-static FORMAT_ARGS_NESTED_RULES_TEXTS: Texts = Texts(&[&[("/user/lib.rs", FORMAT_ARGS_NESTED_RULES)]]);
+static FORMAT_ARGS_NESTED_RULES_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", FORMAT_ARGS_NESTED_RULES)]]);
 
 /// `format_args!` / `format_args_nl!` inside a block whose template invokes user `macro_rules!`
 /// (`csi!`, `concat!(row_select!(), ..)`): skipped when trailing arguments declare nothing, and
@@ -963,7 +1144,8 @@ where
 {}
 "#;
 
-static BODY_FREE_FN_WHERE_CONST_BLOCK_TEXTS: Texts = Texts(&[&[("/user/lib.rs", BODY_FREE_FN_WHERE_CONST_BLOCK)]]);
+static BODY_FREE_FN_WHERE_CONST_BLOCK_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", BODY_FREE_FN_WHERE_CONST_BLOCK)]]);
 
 /// A body-free `fn` (`{}` so `body_holds_items == false`) declaring an item inside a `where`-clause
 /// const block still emits a `BodySrc` in `blaze-scope` and creates a block module holding `E`.
@@ -1026,7 +1208,8 @@ where
 }
 "#;
 
-static ALL_ITEM_HEADS_CONST_BLOCKS_TEXTS: Texts = Texts(&[&[("/user/lib.rs", ALL_ITEM_HEADS_CONST_BLOCKS)]]);
+static ALL_ITEM_HEADS_CONST_BLOCKS_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", ALL_ITEM_HEADS_CONST_BLOCKS)]]);
 
 /// Every item form (`type`, tuple/record `struct`, `enum`, `trait` header) with an item-declaring
 /// const block creates its `blaze-scope` block module cleanly, and `trait` scans only its header
@@ -1039,24 +1222,30 @@ fn all_item_heads_with_const_blocks_create_block_modules() {
     let root = names.root(0);
     let check = |item_name: &str, needle: &str, enum_name: &str, is_trait: bool| {
         let item = names
-            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: &[item_name] })
+            .item_at(
+                root,
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &[item_name] },
+            )
             .unwrap_or_else(|e| panic!("`{item_name}`: {e}"));
-        let at = ALL_ITEM_HEADS_CONST_BLOCKS.find(needle).unwrap_or_else(|| panic!("missing `{needle}`"));
+        let at = ALL_ITEM_HEADS_CONST_BLOCKS
+            .find(needle)
+            .unwrap_or_else(|| panic!("missing `{needle}`"));
         let rest = &ALL_ITEM_HEADS_CONST_BLOCKS[at..];
         let end = rest.find("\n\n").unwrap_or(rest.len());
         let slice = &rest[..end];
         let scan_text = if is_trait { blaze_zir::nested::trait_head(slice) } else { slice };
         let nested = { blaze_zir::nested::scan(scan_text) };
         let mods = crate::blocks::block_modules(names.krate(0).key, item.def.key, &nested);
-        let found = mods
-            .iter()
-            .copied()
-            .flatten()
-            .any(|m| {
-                names
-                    .item_at(m, Namespace::Types, Written { kind: PathKind::Plain, segments: &[enum_name] })
-                    .map_or(false, |res| res.def.kind == DefKind::Enum)
-            });
+        let found = mods.iter().copied().flatten().any(|m| {
+            names
+                .item_at(
+                    m,
+                    Namespace::Types,
+                    Written { kind: PathKind::Plain, segments: &[enum_name] },
+                )
+                .map_or(false, |res| res.def.kind == DefKind::Enum)
+        });
         assert!(found, "`{enum_name}` must resolve in a block module of `{item_name}`");
     };
     check("AliasWithBlock", "pub type AliasWithBlock", "AliasEnum", false);
@@ -1115,7 +1304,11 @@ fn direct_macro_call_in_type_alias_head_creates_expansion_block_module() {
     let exp_mod = crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
     assert_eq!(mark_impl.module, exp_mod);
     let e = names
-        .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadMacroEnum"] })
+        .item_at(
+            exp_mod,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["HeadMacroEnum"] },
+        )
         .unwrap_or_else(|e| panic!("`HeadMacroEnum` in expansion block module: {e}"));
     assert_eq!(e.def.kind, DefKind::Enum);
 }
@@ -1160,7 +1353,8 @@ pub fn r(
 ) {}
 "#;
 
-static CFG_GATED_HEAD_MACRO_CALLS_TEXTS: Texts = Texts(&[&[("/user/lib.rs", CFG_GATED_HEAD_MACRO_CALLS)]]);
+static CFG_GATED_HEAD_MACRO_CALLS_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", CFG_GATED_HEAD_MACRO_CALLS)]]);
 
 /// Round 9 P1: `#[cfg(any())]` on a fn parameter, struct field, or tuple field containing a
 /// direct macro call prevents `blaze-scope` from expanding the disabled `missing!()` call,
@@ -1186,7 +1380,11 @@ fn cfg_disabled_head_macro_calls_are_not_expanded_while_enabled_ones_are() {
     let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
     let exp_mod = crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
     let e = names
-        .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] })
+        .item_at(
+            exp_mod,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] },
+        )
         .unwrap_or_else(|e| panic!("`HeadCfgEnum` in fn `f` enabled head call: {e}"));
     assert_eq!(e.def.kind, DefKind::Enum);
 
@@ -1201,8 +1399,14 @@ fn cfg_disabled_head_macro_calls_are_not_expanded_while_enabled_ones_are() {
         let en = crate::expanded_blocks::expansion_block_name(ck, 0);
         let em = crate::task::key_of(names.krate(0).key, ck, "mod", en.as_str(), 0);
         let he = names
-            .item_at(em, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] })
-            .unwrap_or_else(|e| panic!("`HeadCfgEnum` in fn `h` tool-qualified attr call {ordinal}: {e}"));
+            .item_at(
+                em,
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] },
+            )
+            .unwrap_or_else(|e| {
+                panic!("`HeadCfgEnum` in fn `h` tool-qualified attr call {ordinal}: {e}")
+            });
         assert_eq!(he.def.kind, DefKind::Enum);
     }
 
@@ -1216,7 +1420,11 @@ fn cfg_disabled_head_macro_calls_are_not_expanded_while_enabled_ones_are() {
     let r_en = crate::expanded_blocks::expansion_block_name(r_ck, 0);
     let r_em = crate::task::key_of(names.krate(0).key, r_ck, "mod", r_en.as_str(), 0);
     let re = names
-        .item_at(r_em, Namespace::Types, Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] })
+        .item_at(
+            r_em,
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["HeadCfgEnum"] },
+        )
         .unwrap_or_else(|e| panic!("`HeadCfgEnum` in fn `r` raw-cfg enabled call: {e}"));
     assert_eq!(re.def.kind, DefKind::Enum);
 }
@@ -1299,37 +1507,58 @@ fn super_and_self_head_macro_calls_resolve_in_enclosing_module_context() {
         let head_mod = crate::blocks::head_call_module(names.krate(0).key, alias.def.key);
         let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 0);
         let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
-        let exp_mod = crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
+        let exp_mod =
+            crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0);
         let e = names
-            .item_at(exp_mod, Namespace::Types, Written { kind: PathKind::Plain, segments: &[expected_enum] })
-            .unwrap_or_else(|e| panic!("`{expected_enum}` in {segs:?} expansion block module: {e}"));
+            .item_at(
+                exp_mod,
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &[expected_enum] },
+            )
+            .unwrap_or_else(|e| {
+                panic!("`{expected_enum}` in {segs:?} expansion block module: {e}")
+            });
         assert_eq!(e.def.kind, DefKind::Enum);
     };
     check_alias(&["outer", "parent", "inner", "FromParent"], "ParentMacroEnum");
     check_alias(&["outer", "parent", "inner", "FromOuter"], "DeepOuterEnum");
     check_alias(&["outer", "parent", "inner", "FromSelf"], "LocalSelfEnum");
     check_alias(&["outer", "parent", "inner_no_shadow", "FromParent"], "ParentMacroEnum");
-    let expected_mods: std::vec::Vec<_> = [&["outer", "parent", "inner", "FromParent"][..], &["outer", "parent", "inner_no_shadow", "FromParent"][..]]
-        .into_iter()
-        .map(|segs| {
-            let alias = names
-                .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: segs })
-                .unwrap_or_else(|e| panic!("{segs:?}: {e}"));
-            let head_mod = crate::blocks::head_call_module(names.krate(0).key, alias.def.key);
-            let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 0);
-            let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
-            crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0)
-        })
-        .collect();
+    let expected_mods: std::vec::Vec<_> = [
+        &["outer", "parent", "inner", "FromParent"][..],
+        &["outer", "parent", "inner_no_shadow", "FromParent"][..],
+    ]
+    .into_iter()
+    .map(|segs| {
+        let alias = names
+            .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments: segs })
+            .unwrap_or_else(|e| panic!("{segs:?}: {e}"));
+        let head_mod = crate::blocks::head_call_module(names.krate(0).key, alias.def.key);
+        let call_key = crate::task::key_of(names.krate(0).key, head_mod, "MacroCall", "", 0);
+        let exp_name = crate::expanded_blocks::expansion_block_name(call_key, 0);
+        crate::task::key_of(names.krate(0).key, call_key, "mod", exp_name.as_str(), 0)
+    })
+    .collect();
     let got_mods: std::vec::Vec<_> = names
         .krate(0)
         .tables
         .impls
         .iter()
-        .filter(|i| i.header.chars().filter(|c| !c.is_whitespace()).collect::<std::string::String>().trim_end_matches('{').ends_with("MarkforParentMacroEnum"))
+        .filter(|i| {
+            i.header
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<std::string::String>()
+                .trim_end_matches('{')
+                .ends_with("MarkforParentMacroEnum")
+        })
         .map(|i| i.module)
         .collect();
-    assert_eq!(got_mods.len(), 2, "both inner::FromParent and inner_no_shadow::FromParent must expand parent::make_len");
+    assert_eq!(
+        got_mods.len(),
+        2,
+        "both inner::FromParent and inner_no_shadow::FromParent must expand parent::make_len"
+    );
     for exp_mod in &expected_mods {
         assert!(got_mods.contains(exp_mod), "missing Mark impl in {exp_mod:x}, got {got_mods:?}");
     }
@@ -1377,6 +1606,14 @@ fn cfg_off_match_arm_with_struct_pattern_strips_body_macro_calls() {
             .filter(|e| matches!(e, blaze_surface::ScopeError::Macro { path, .. } if path.segments.first().map_or(false, |s| *s == first)))
             .count()
     };
-    assert_eq!(refused("ready"), 0, "calls inside cfg-off struct-pattern match arms must not be resolved");
-    assert_ne!(refused("absent_ready"), 0, "control: ungated arm in same match must still report unresolved macro");
+    assert_eq!(
+        refused("ready"),
+        0,
+        "calls inside cfg-off struct-pattern match arms must not be resolved"
+    );
+    assert_ne!(
+        refused("absent_ready"),
+        0,
+        "control: ungated arm in same match must still report unresolved macro"
+    );
 }

@@ -3,10 +3,10 @@
 use super::Anchor;
 use crate::engine::{K, NO_MATCH_POS};
 use crate::wave1::{CheckSpec, Tokens, check_spec};
+use crate::{LintError, Span, SyntaxFinding};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use std::vec::Vec;
-use crate::{LintError, Span, SyntaxFinding};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -168,9 +168,14 @@ pub(super) fn check(
         Check::EagerTransmute => eager_transmute(v, i),
         Check::UnitHash => unit_hash(v, i),
         Check::InvalidRegex => invalid_regex(v, i),
-        Check::DeriveOrd | Check::DeriveHash | Check::UnportableVariant
-        | Check::HashBorrow | Check::ShadowDisplay | Check::RecursiveFormat
-        | Check::SerdeVisitor | Check::PrintInFormat => None,
+        Check::DeriveOrd
+        | Check::DeriveHash
+        | Check::UnportableVariant
+        | Check::HashBorrow
+        | Check::ShadowDisplay
+        | Check::RecursiveFormat
+        | Check::SerdeVisitor
+        | Check::PrintInFormat => None,
     }
 }
 
@@ -178,8 +183,10 @@ const fn bit(check: Check) -> u128 {
     1 << core::intrinsics::discriminant_value(&check)
 }
 
-const TYPE_PAIRS: u128 =
-    bit(Check::DeriveOrd) | bit(Check::DeriveHash) | bit(Check::HashBorrow) | bit(Check::ShadowDisplay);
+const TYPE_PAIRS: u128 = bit(Check::DeriveOrd)
+    | bit(Check::DeriveHash)
+    | bit(Check::HashBorrow)
+    | bit(Check::ShadowDisplay);
 const FORMAT_CHECKS: u128 = bit(Check::RecursiveFormat) | bit(Check::PrintInFormat);
 const IMPL_BODIES: u128 = FORMAT_CHECKS | bit(Check::SerdeVisitor) | bit(Check::ShadowDisplay);
 pub(super) const STATEFUL: u128 = TYPE_PAIRS | IMPL_BODIES | bit(Check::UnportableVariant);
@@ -265,12 +272,15 @@ impl State {
         v: Tokens<'_>,
         i: usize,
         parent: usize,
-        out: &mut Vec<SyntaxFinding>
+        out: &mut Vec<SyntaxFinding>,
     ) -> Result<(), LintError> {
         let t = v.toks[i];
         if t.in_attr() {
-            if self.active & TYPE_PAIRS != 0 && i < self.attrs.derive_end && t.k == K::Ident
-                && matches!(v.prev(i), "(" | ",") && matches!(v.at(i + 1), "," | ")")
+            if self.active & TYPE_PAIRS != 0
+                && i < self.attrs.derive_end
+                && t.k == K::Ident
+                && matches!(v.prev(i), "(" | ",")
+                && matches!(v.at(i + 1), "," | ")")
             {
                 self.attrs.derives |= match v.at(i) {
                     "Ord" => ORD,
@@ -350,14 +360,15 @@ impl State {
         name: usize,
         bits: u16,
         range: Span,
-        out: &mut Vec<SyntaxFinding>
+        out: &mut Vec<SyntaxFinding>,
     ) -> Result<(), LintError> {
         let spelling = v.at(name);
         use core::hash::Hasher;
         let mut hash = fnv::FnvHasher::default();
         hash.write(spelling.as_bytes());
         let key = (parent, hash.finish());
-        let facts = self.types.entry(key).or_insert(TypeFacts { name: v.span(name, name), seen: 0 });
+        let facts =
+            self.types.entry(key).or_insert(TypeFacts { name: v.span(name, name), seen: 0 });
         if facts.name.of(v.text) != spelling {
             return Ok(());
         }
@@ -376,7 +387,13 @@ impl State {
         Ok(())
     }
 
-    fn impl_header(&mut self, v: Tokens<'_>, i: usize, parent: usize, out: &mut Vec<SyntaxFinding>) -> Result<(), LintError> {
+    fn impl_header(
+        &mut self,
+        v: Tokens<'_>,
+        i: usize,
+        parent: usize,
+        out: &mut Vec<SyntaxFinding>,
+    ) -> Result<(), LintError> {
         if self.attrs.conditional {
             return Ok(());
         }
@@ -398,11 +415,17 @@ impl State {
                     trait_at + 2
                 }
                 ("core" | "std", "borrow", "Borrow") if self.runs(Check::HashBorrow) => {
-                    if v.is(trait_at + 1, "<") && v.is(trait_at + 2, "str") && v.is(trait_at + 3, ">") {
+                    if v.is(trait_at + 1, "<")
+                        && v.is(trait_at + 2, "str")
+                        && v.is(trait_at + 3, ">")
+                    {
                         facts = BORROW_STR;
                         trait_at + 5
-                    } else if v.is(trait_at + 1, "<") && v.is(trait_at + 2, "[")
-                        && v.is(trait_at + 3, "u8") && v.is(trait_at + 4, "]") && v.is(trait_at + 5, ">")
+                    } else if v.is(trait_at + 1, "<")
+                        && v.is(trait_at + 2, "[")
+                        && v.is(trait_at + 3, "u8")
+                        && v.is(trait_at + 4, "]")
+                        && v.is(trait_at + 5, ">")
                     {
                         facts = BORROW_BYTES;
                         trait_at + 7
@@ -421,8 +444,11 @@ impl State {
                     kind = Some(ImplKind::Debug);
                     trait_at + 2
                 }
-                ("serde", "de", "Visitor") if self.runs(Check::SerdeVisitor)
-                    && v.is(trait_at + 1, "<") && v.is_kind(trait_at + 2, K::Life) && v.is(trait_at + 3, ">") =>
+                ("serde", "de", "Visitor")
+                    if self.runs(Check::SerdeVisitor)
+                        && v.is(trait_at + 1, "<")
+                        && v.is_kind(trait_at + 2, K::Life)
+                        && v.is(trait_at + 3, ">") =>
                 {
                     kind = Some(ImplKind::Visitor);
                     trait_at + 5
@@ -441,13 +467,26 @@ impl State {
         }
         if self.active & IMPL_BODIES != 0 && self.implementation.is_none() {
             self.implementation = kind.map(|kind| ImplBody {
-                open, end, kind, name, parent, fmt: None, visit_str: false, visit_string: None,
+                open,
+                end,
+                kind,
+                name,
+                parent,
+                fmt: None,
+                visit_str: false,
+                visit_string: None,
             });
         }
         Ok(())
     }
 
-    fn impl_token(&mut self, v: Tokens<'_>, i: usize, scope: usize, out: &mut Vec<SyntaxFinding>) -> Result<(), LintError> {
+    fn impl_token(
+        &mut self,
+        v: Tokens<'_>,
+        i: usize,
+        scope: usize,
+        out: &mut Vec<SyntaxFinding>,
+    ) -> Result<(), LintError> {
         let Some(body) = &mut self.implementation else { return Ok(()) };
         if i == body.end {
             if !body.visit_str {
@@ -464,7 +503,7 @@ impl State {
                     "visit_str" => body.visit_str = true,
                     "visit_string" => body.visit_string = Some(v.span(i, i + 1)),
                     _ => {}
-                }
+                },
                 ImplKind::Display | ImplKind::Debug if v.is(i + 1, "fmt") => body.fmt = Some(i + 1),
                 ImplKind::Inherent if self.active & bit(Check::ShadowDisplay) != 0 => {
                     if let Some(range) = inherent_to_string(v, i) {
@@ -517,8 +556,10 @@ fn inherent_to_string(v: Tokens<'_>, i: usize) -> Option<Span> {
     }
     let ty = self_name + 4;
     let end = if v.pair(ty, ":", ":")
-        && matches!(v.at(ty + 2), "std" | "alloc") && v.pair(ty + 3, ":", ":")
-        && v.is(ty + 5, "string") && v.pair(ty + 6, ":", ":")
+        && matches!(v.at(ty + 2), "std" | "alloc")
+        && v.pair(ty + 3, ":", ":")
+        && v.is(ty + 5, "string")
+        && v.pair(ty + 6, ":", ":")
     {
         ty + 8
     } else {
@@ -547,7 +588,13 @@ fn unportable_discriminant(v: Tokens<'_>, i: usize, repr: Repr) -> Option<Span> 
     (!portable).then(|| v.span(variant, value))
 }
 
-fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut Vec<SyntaxFinding>) -> Result<(), LintError> {
+fn format_macro(
+    v: Tokens<'_>,
+    i: usize,
+    kind: ImplKind,
+    active: u128,
+    out: &mut Vec<SyntaxFinding>,
+) -> Result<(), LintError> {
     let Some(root) = i.checked_sub(6) else { return Ok(()) };
     if !standard_root(v, root + 2) || !v.pair(root + 3, ":", ":") {
         return Ok(());
@@ -562,7 +609,8 @@ fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut
     if active & bit(Check::RecursiveFormat) == 0 {
         return Ok(());
     }
-    let format = if matches!(name, "write" | "writeln") && v.ident(open + 1) && v.is(open + 2, ",") {
+    let format = if matches!(name, "write" | "writeln") && v.ident(open + 1) && v.is(open + 2, ",")
+    {
         open + 3
     } else if printing || matches!(name, "format" | "format_args") {
         open + 1
@@ -574,8 +622,10 @@ fn format_macro(v: Tokens<'_>, i: usize, kind: ImplKind, active: u128, out: &mut
         ImplKind::Debug => ("\"{:?}\"", "\"{self:?}\""),
         ImplKind::Inherent | ImplKind::Visitor => return Ok(()),
     };
-    if v.is(format, recursive.0) && v.is(format + 1, ",")
-        && v.is(format + 2, "self") && end == format + 3
+    if v.is(format, recursive.0)
+        && v.is(format + 1, ",")
+        && v.is(format + 2, "self")
+        && end == format + 3
         || v.is(format, recursive.1) && end == format + 1
     {
         emit(out, Check::RecursiveFormat, v.span(root, end))?;
@@ -664,9 +714,12 @@ fn regex_literal(v: Tokens<'_>, i: usize) -> Option<(&str, bool)> {
 fn unit_hash(v: Tokens<'_>, i: usize) -> Option<Span> {
     let trait_name = i.checked_sub(3)?;
     let root = std_item(v, trait_name, "hash")?;
-    if !v.is(trait_name, "Hash") || !v.pair(i - 2, ":", ":")
-        || !v.is(i + 1, "(") || !v.is(i + 2, "&")
-        || !v.pair(i + 3, "(", ")") || !v.is(i + 5, ",")
+    if !v.is(trait_name, "Hash")
+        || !v.pair(i - 2, ":", ":")
+        || !v.is(i + 1, "(")
+        || !v.is(i + 2, "&")
+        || !v.pair(i + 3, "(", ")")
+        || !v.is(i + 5, ",")
     {
         return None;
     }
@@ -686,8 +739,7 @@ fn eager_transmute(v: Tokens<'_>, i: usize) -> Option<Span> {
     }
     let end = opens(v, i + 1, "(")?;
     let outer = v.close(receiver + 3)?;
-    (outer == end + 1 || (outer == end + 2 && v.is(end + 1, ",")))
-        .then(|| v.span(receiver, outer))
+    (outer == end + 1 || (outer == end + 2 && v.is(end + 1, ","))).then(|| v.span(receiver, outer))
 }
 
 fn invisible_characters(v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -722,15 +774,19 @@ fn open_of(v: Tokens<'_>, close: usize) -> Option<usize> {
 
 // An absolute ::core/::std prefix excludes paths through arbitrary local modules.
 fn standard_root(v: Tokens<'_>, root: usize) -> bool {
-    root >= 2 && matches!(v.at(root), "core" | "std")
+    root >= 2
+        && matches!(v.at(root), "core" | "std")
         && v.pair(root - 2, ":", ":")
         && (expr_boundary(v, root - 2) || v.prev(root - 2) == "<" || v.prev(root - 2) == "as")
 }
 
 fn std_item(v: Tokens<'_>, item: usize, module: &str) -> Option<usize> {
     let root = item.checked_sub(6)?;
-    (standard_root(v, root) && v.pair(root + 1, ":", ":")
-        && v.is(root + 3, module) && v.pair(root + 4, ":", ":")).then_some(root)
+    (standard_root(v, root)
+        && v.pair(root + 1, ":", ":")
+        && v.is(root + 3, module)
+        && v.pair(root + 4, ":", ":"))
+    .then_some(root)
 }
 
 fn method_end(v: Tokens<'_>, dot: usize, method: &str) -> Option<usize> {
@@ -764,14 +820,25 @@ fn option_env_unwrap(v: Tokens<'_>, i: usize) -> Option<Span> {
         return None;
     }
     let end = v.close(i + 2)?;
-    let call = method_end(v, end + 1, "unwrap")
-        .or_else(|| method_end(v, end + 1, "expect"))?;
+    let call = method_end(v, end + 1, "unwrap").or_else(|| method_end(v, end + 1, "expect"))?;
     Some(v.span(root - 2, call))
 }
 
 fn primitive_integer(name: &str) -> bool {
-    matches!(name, "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
-        | "i8" | "i16" | "i32" | "i64" | "i128" | "isize")
+    matches!(
+        name,
+        "u8" | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+    )
 }
 
 fn uninit_assumed_init(v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -791,20 +858,25 @@ fn uninit_assumed_init(v: Tokens<'_>, i: usize) -> Option<Span> {
     } else {
         let primitive = i + 12;
         if std_item(v, primitive, "primitive")? != i + 6
-            || !(primitive_integer(v.at(primitive)) || matches!(v.at(primitive), "bool" | "char" | "f32" | "f64"))
+            || !(primitive_integer(v.at(primitive))
+                || matches!(v.at(primitive), "bool" | "char" | "f32" | "f64"))
         {
             return None;
         }
         primitive
     };
     let close = ty + 1 + usize::from(v.is(ty + 1, ","));
-    if !v.is(close, ">") || !v.pair(close + 1, ":", ":")
-        || !v.is(close + 3, "uninit") || !v.is(close + 4, "(") || !v.is(close + 5, ")")
+    if !v.is(close, ">")
+        || !v.pair(close + 1, ":", ":")
+        || !v.is(close + 3, "uninit")
+        || !v.is(close + 4, "(")
+        || !v.is(close + 5, ")")
     {
         return None;
     }
     let method = v.at(close + 7);
-    if !matches!(method, "assume_init" | "assume_init_read" | "assume_init_ref" | "assume_init_mut") {
+    if !matches!(method, "assume_init" | "assume_init_read" | "assume_init_ref" | "assume_init_mut")
+    {
         return None;
     }
     let end = method_end(v, close + 6, method)?;
@@ -821,7 +893,9 @@ fn mem_replace_with_uninit(v: Tokens<'_>, i: usize) -> Option<Span> {
     }
     let uninit = dest + 10;
     if std_item(v, uninit, "mem")? != dest + 4
-        || !v.is(uninit, "uninitialized") || !v.is(uninit + 1, "(") || !v.is(uninit + 2, ")")
+        || !v.is(uninit, "uninitialized")
+        || !v.is(uninit + 1, "(")
+        || !v.is(uninit + 2, ")")
         || !(end == uninit + 3 || (v.is(uninit + 3, ",") && end == uninit + 4))
     {
         return None;
@@ -835,25 +909,35 @@ fn non_octal_unix_permissions(v: Tokens<'_>, i: usize) -> Option<Span> {
     let root = i.checked_sub(16)?;
     let permissions = root.checked_sub(4)?;
     let type_root = std_item(v, permissions, "fs")?;
-    if !v.is(type_root.checked_sub(3)?, "<") || !v.is(type_root, "std")
-        || !v.is(permissions, "Permissions") || !v.is(permissions + 1, "as")
-        || !standard_root(v, root) || !v.is(root, "std")
-        || !v.pair(root + 1, ":", ":") || !v.is(root + 3, "os")
-        || !v.pair(root + 4, ":", ":") || !v.is(root + 6, "unix")
-        || !v.pair(root + 7, ":", ":") || !v.is(root + 9, "fs")
+    if !v.is(type_root.checked_sub(3)?, "<")
+        || !v.is(type_root, "std")
+        || !v.is(permissions, "Permissions")
+        || !v.is(permissions + 1, "as")
+        || !standard_root(v, root)
+        || !v.is(root, "std")
+        || !v.pair(root + 1, ":", ":")
+        || !v.is(root + 3, "os")
+        || !v.pair(root + 4, ":", ":")
+        || !v.is(root + 6, "unix")
+        || !v.pair(root + 7, ":", ":")
+        || !v.is(root + 9, "fs")
     {
         return None;
     }
     let item = root + 12;
-    if !v.pair(root + 10, ":", ":") || !v.is(item, "PermissionsExt") || !v.is(item + 1, ">")
+    if !v.pair(root + 10, ":", ":")
+        || !v.is(item, "PermissionsExt")
+        || !v.is(item + 1, ">")
         || !v.pair(item + 2, ":", ":")
     {
         return None;
     }
     let arg = i + 2;
     let text = v.at(arg);
-    if !v.is(i + 1, "(") || !v.is_kind(arg, K::Int)
-        || text.starts_with("0o") || text.starts_with("0b")
+    if !v.is(i + 1, "(")
+        || !v.is_kind(arg, K::Int)
+        || text.starts_with("0o")
+        || text.starts_with("0b")
         || !(v.is(arg + 1, ")") || (v.is(arg + 1, ",") && v.is(arg + 2, ")")))
     {
         return None;
@@ -874,7 +958,8 @@ fn mistyped_literal_suffix(v: Tokens<'_>, i: usize) -> Option<Span> {
     } else {
         (text.strip_suffix("_64")?, "18446744073709551615")
     };
-    if prefix.len() > max.len() || !prefix.bytes().all(|b| b.is_ascii_digit())
+    if prefix.len() > max.len()
+        || !prefix.bytes().all(|b| b.is_ascii_digit())
         || (prefix.len() == max.len() && prefix > max)
     {
         return None;
@@ -886,15 +971,24 @@ fn modulo_one(v: Tokens<'_>, i: usize) -> Option<Span> {
     let lhs = i.checked_sub(1)?;
     let neg = usize::from(v.is(i + 1, "-"));
     let rhs = i + 1 + neg;
-    (v.is_kind(lhs, K::Int) && expr_boundary(v, lhs) && v.is_kind(rhs, K::Int)
-        && v.is(rhs, "1") && expr_end(v, rhs + 1)).then(|| v.span(lhs, rhs))
+    (v.is_kind(lhs, K::Int)
+        && expr_boundary(v, lhs)
+        && v.is_kind(rhs, K::Int)
+        && v.is(rhs, "1")
+        && expr_end(v, rhs + 1))
+    .then(|| v.span(lhs, rhs))
 }
 
 fn unit_cmp(v: Tokens<'_>, i: usize) -> Option<Span> {
     let lhs = i.checked_sub(2)?;
-    (expr_boundary(v, lhs) && v.is(lhs, "(") && v.is(lhs + 1, ")")
-        && v.pair(i, "=", "=") && v.is(i + 2, "(") && v.is(i + 3, ")")
-        && expr_end(v, i + 4)).then(|| v.span(lhs, i + 3))
+    (expr_boundary(v, lhs)
+        && v.is(lhs, "(")
+        && v.is(lhs + 1, ")")
+        && v.pair(i, "=", "=")
+        && v.is(i + 2, "(")
+        && v.is(i + 3, ")")
+        && expr_end(v, i + 4))
+    .then(|| v.span(lhs, i + 3))
 }
 
 fn suspicious_splitn(v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -905,8 +999,7 @@ fn suspicious_splitn(v: Tokens<'_>, i: usize) -> Option<Span> {
         return None;
     }
     let end = method_end(v, i - 1, "splitn")?;
-    (matches!(v.at(i + 2), "0" | "1") && v.is(i + 3, ",") && end > i + 4)
-        .then(|| v.span(recv, end))
+    (matches!(v.at(i + 2), "0" | "1") && v.is(i + 3, ",") && end > i + 4).then(|| v.span(recv, end))
 }
 
 fn iterator_zero_argument(v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -918,7 +1011,8 @@ fn iterator_zero_argument(v: Tokens<'_>, i: usize) -> Option<Span> {
     let arg = i + 2;
     let end = opens(v, i + 1, "(")?;
     let comma = if v.ident(arg) { arg + 1 } else { v.close(arg)? + 1 };
-    if v.is(comma, ",") && v.is(comma + 1, "0")
+    if v.is(comma, ",")
+        && v.is(comma + 1, "0")
         && (end == comma + 2 || (v.is(comma + 2, ",") && end == comma + 3))
     {
         return Some(v.span(root - 2, end));
@@ -927,18 +1021,21 @@ fn iterator_zero_argument(v: Tokens<'_>, i: usize) -> Option<Span> {
 }
 
 fn possible_missing_comma(v: Tokens<'_>, i: usize) -> Option<Span> {
-    if !expr_boundary(v, i) || !v.is_kind(i + 1, K::Int)
-        || !matches!(v.at(i + 2), "-" | "*" | "&") || !v.is_kind(i + 3, K::Int)
+    if !expr_boundary(v, i)
+        || !v.is_kind(i + 1, K::Int)
+        || !matches!(v.at(i + 2), "-" | "*" | "&")
+        || !v.is_kind(i + 3, K::Int)
         || !matches!(v.at(i + 4), "]" | ",")
     {
         return None;
     }
     let opening_gap = v.text.get(crate::index(v.toks[i].end)..crate::index(v.toks[i + 1].start))?;
-    let binary_gap = v.text.get(crate::index(v.toks[i + 1].end)..crate::index(v.toks[i + 2].start))?;
+    let binary_gap =
+        v.text.get(crate::index(v.toks[i + 1].end)..crate::index(v.toks[i + 2].start))?;
     // Equal short, newline-prefixed indent gaps prove the operator appears at
     // the same column as the preceding element.
-    (opening_gap.len() <= 17 && opening_gap.starts_with('\n')
-        && opening_gap == binary_gap).then(|| v.span(i + 2, i + 2))
+    (opening_gap.len() <= 17 && opening_gap.starts_with('\n') && opening_gap == binary_gap)
+        .then(|| v.span(i + 2, i + 2))
 }
 
 fn min_max(v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -946,14 +1043,19 @@ fn min_max(v: Tokens<'_>, i: usize) -> Option<Span> {
     let end = opens(v, i + 1, "(")?;
     let inner_root = i + 6;
     let inner_max = inner_root + 6;
-    if !v.is_kind(i + 2, K::Int) || !v.is(i + 3, ",")
-        || std_item(v, inner_max, "cmp")? != inner_root || !v.is(inner_max, "max")
+    if !v.is_kind(i + 2, K::Int)
+        || !v.is(i + 3, ",")
+        || std_item(v, inner_max, "cmp")? != inner_root
+        || !v.is(inner_max, "max")
     {
         return None;
     }
     let inner_end = opens(v, inner_max + 1, "(")?;
-    if !v.is_kind(inner_max + 2, K::Int) || !v.is(inner_max + 3, ",")
-        || !v.atom(inner_max + 4) || inner_end != inner_max + 5 || end != inner_end + 1
+    if !v.is_kind(inner_max + 2, K::Int)
+        || !v.is(inner_max + 3, ",")
+        || !v.atom(inner_max + 4)
+        || inner_end != inner_max + 5
+        || end != inner_end + 1
         || small_uint(v, i + 2)? > small_uint(v, inner_max + 2)?
     {
         return None;
@@ -968,15 +1070,18 @@ fn small_uint(v: Tokens<'_>, at: usize) -> Option<u128> {
 
 fn unsigned_suffix(text: &str) -> Option<&str> {
     // Longest possible primitive suffix is u128 or usize.
-    ["u8", "u16", "u32", "u64", "u128", "usize"].into_iter()
-        .find(|&suffix| text.ends_with(suffix))
+    ["u8", "u16", "u32", "u64", "u128", "usize"].into_iter().find(|&suffix| text.ends_with(suffix))
 }
 
 fn panicking_overflow(v: Tokens<'_>, i: usize) -> Option<Span> {
     let lhs = i.checked_sub(3)?;
     let rhs = i + 1;
-    if !expr_boundary(v, lhs) || !v.is_kind(lhs, K::Int) || !v.is(lhs + 1, "+")
-        || !v.is_kind(lhs + 2, K::Int) || !v.is_kind(rhs, K::Int) || !expr_end(v, rhs + 1)
+    if !expr_boundary(v, lhs)
+        || !v.is_kind(lhs, K::Int)
+        || !v.is(lhs + 1, "+")
+        || !v.is_kind(lhs + 2, K::Int)
+        || !v.is_kind(rhs, K::Int)
+        || !expr_end(v, rhs + 1)
     {
         return None;
     }
@@ -984,14 +1089,20 @@ fn panicking_overflow(v: Tokens<'_>, i: usize) -> Option<Span> {
     let other = v.at(lhs + 2);
     let rhs_text = v.at(rhs);
     let suffix = unsigned_suffix(rhs_text)?;
-    (rhs_text.len() <= 44 && unsigned_suffix(lhs_text) == Some(suffix) && unsigned_suffix(other) == Some(suffix)
-        && (lhs_text == rhs_text || other == rhs_text)).then(|| v.span(lhs, rhs))
+    (rhs_text.len() <= 44
+        && unsigned_suffix(lhs_text) == Some(suffix)
+        && unsigned_suffix(other) == Some(suffix)
+        && (lhs_text == rhs_text || other == rhs_text))
+        .then(|| v.span(lhs, rhs))
 }
 
 fn nonsensical_open_options(v: Tokens<'_>, i: usize) -> Option<Span> {
     let root = std_item(v, i, "fs")?;
-    if !v.is(root, "std") || !v.pair(i + 1, ":", ":") || !v.is(i + 3, "new")
-        || !v.is(i + 4, "(") || !v.is(i + 5, ")")
+    if !v.is(root, "std")
+        || !v.pair(i + 1, ":", ":")
+        || !v.is(i + 3, "new")
+        || !v.is(i + 4, "(")
+        || !v.is(i + 5, ")")
     {
         return None;
     }
@@ -1004,7 +1115,8 @@ fn nonsensical_open_options(v: Tokens<'_>, i: usize) -> Option<Span> {
         return None;
     }
     let conflicting = matches!((first, second), ("append", "truncate") | ("truncate", "append"))
-        && v.is(i + 9, "true") && v.is(i + 14, "true");
+        && v.is(i + 9, "true")
+        && v.is(i + 14, "true");
     let end = method_end(v, i + 16, "open")?;
     (first == second || conflicting).then(|| v.span(root - 2, end))
 }
@@ -1014,25 +1126,35 @@ fn vec_resize_to_zero(v: Tokens<'_>, i: usize) -> Option<Span> {
     let ctor_open = open_of(v, ctor_close)?;
     let vec = ctor_open.checked_sub(4)?;
     let root = std_item(v, vec, "vec")?;
-    if !v.is(ctor_open, "(") || !v.is(ctor_close, ")")
-        || !v.is(vec, "Vec") || !v.pair(vec + 1, ":", ":")
+    if !v.is(ctor_open, "(")
+        || !v.is(ctor_close, ")")
+        || !v.is(vec, "Vec")
+        || !v.pair(vec + 1, ":", ":")
         || !matches!(v.at(vec + 3), "new" | "with_capacity")
     {
         return None;
     }
     let end = method_end(v, i - 1, "resize")?;
-    (v.is(i + 2, "0") && v.is(i + 3, ",") && v.is_kind(i + 4, K::Int)
-        && end == i + 5).then(|| v.span(root - 2, end))
+    (v.is(i + 2, "0") && v.is(i + 3, ",") && v.is_kind(i + 4, K::Int) && end == i + 5)
+        .then(|| v.span(root - 2, end))
 }
 
 fn mut_from_ref(v: Tokens<'_>, i: usize) -> Option<Span> {
     // One elided input lifetime fixes the elided output lifetime. A mutable
     // parameter or an explicit output lifetime needs the type-level check.
     let param = i + 4;
-    if !v.is(i + 1, "fn") || !v.ident(i + 2) || !v.is(i + 3, "(") || !v.ident(param)
-        || !v.is(param + 1, ":") || !v.is(param + 2, "&") || !v.ident(param + 3)
-        || !v.is(param + 4, ")") || !v.pair(param + 5, "-", ">")
-        || !v.is(param + 7, "&") || !v.is(param + 8, "mut") || !v.ident(param + 9)
+    if !v.is(i + 1, "fn")
+        || !v.ident(i + 2)
+        || !v.is(i + 3, "(")
+        || !v.ident(param)
+        || !v.is(param + 1, ":")
+        || !v.is(param + 2, "&")
+        || !v.ident(param + 3)
+        || !v.is(param + 4, ")")
+        || !v.pair(param + 5, "-", ">")
+        || !v.is(param + 7, "&")
+        || !v.is(param + 8, "mut")
+        || !v.ident(param + 9)
         || !matches!(v.at(param + 10), "{" | ";")
     {
         return None;
@@ -1049,8 +1171,12 @@ fn match_str_case_mismatch(v: Tokens<'_>, i: usize) -> Option<Span> {
     };
     let first = recv + 1;
     let method = v.at(first + 1);
-    if !v.is_kind(recv, K::Lit) || !v.at(recv).starts_with('"')
-        || !matches!(method, "to_ascii_lowercase" | "to_lowercase" | "to_ascii_uppercase" | "to_uppercase")
+    if !v.is_kind(recv, K::Lit)
+        || !v.at(recv).starts_with('"')
+        || !matches!(
+            method,
+            "to_ascii_lowercase" | "to_lowercase" | "to_ascii_uppercase" | "to_uppercase"
+        )
         || method_end(v, first, method)? != first + 3
     {
         return None;
@@ -1058,8 +1184,11 @@ fn match_str_case_mismatch(v: Tokens<'_>, i: usize) -> Option<Span> {
     let end = method_end(v, first + 4, "as_str")?;
     let open = if operator.is_some() { i + 1 } else { end + 1 };
     let pat = open + 1;
-    if end != first + 7 || !v.is(open, "{")
-        || !v.is_kind(pat, K::Lit) || !v.at(pat).starts_with('"') || !v.pair(pat + 1, "=", ">")
+    if end != first + 7
+        || !v.is(open, "{")
+        || !v.is_kind(pat, K::Lit)
+        || !v.at(pat).starts_with('"')
+        || !v.pair(pat + 1, "=", ">")
     {
         return None;
     }
@@ -1076,17 +1205,26 @@ fn transmuting_null(v: Tokens<'_>, i: usize) -> Option<Span> {
     let root = std_item(v, i, "mem")?;
     // In this form the source and destination types are both explicit.
     let op = i + 11;
-    if !v.pair(i + 1, ":", ":") || !v.is(i + 3, "<") || !v.is(i + 4, "*")
-        || !v.is(i + 5, "const") || !v.ident(i + 6) || !v.is(i + 7, ",")
-        || !v.is(i + 8, "&") || !v.ident(i + 9) || !v.is(i + 10, ">")
+    if !v.pair(i + 1, ":", ":")
+        || !v.is(i + 3, "<")
+        || !v.is(i + 4, "*")
+        || !v.is(i + 5, "const")
+        || !v.ident(i + 6)
+        || !v.is(i + 7, ",")
+        || !v.is(i + 8, "&")
+        || !v.ident(i + 9)
+        || !v.is(i + 10, ">")
         || !v.is(op, "(")
     {
         return None;
     }
     let null = op + 9;
     let end = op + 12;
-    if std_item(v, null, "ptr")? == op + 3 && v.is(null, "null")
-        && v.is(null + 1, "(") && v.is(null + 2, ")") && v.is(end, ")")
+    if std_item(v, null, "ptr")? == op + 3
+        && v.is(null, "null")
+        && v.is(null + 1, "(")
+        && v.is(null + 2, ")")
+        && v.is(end, ")")
     {
         return Some(v.span(root - 2, end));
     }
@@ -1096,7 +1234,8 @@ fn transmuting_null(v: Tokens<'_>, i: usize) -> Option<Span> {
 fn wrong_transmute(v: Tokens<'_>, i: usize) -> Option<Span> {
     let root = std_item(v, i, "mem")?.checked_sub(2)?;
     let source = i + 12;
-    if !v.pair(i + 1, ":", ":") || !v.is(i + 3, "<")
+    if !v.pair(i + 1, ":", ":")
+        || !v.is(i + 3, "<")
         || std_item(v, source, "primitive")? != i + 6
         || !matches!(v.at(source), "f32" | "f64" | "char")
         || !v.is(source + 1, ",")
@@ -1119,9 +1258,16 @@ fn wrong_transmute(v: Tokens<'_>, i: usize) -> Option<Span> {
 fn transmute_null_to_fn(v: Tokens<'_>, i: usize) -> Option<Span> {
     let root = std_item(v, i, "mem")?;
     let arg = i + 11;
-    if v.pair(i + 1, ":", ":") && v.is(i + 3, "<") && v.is(i + 4, "usize")
-        && v.is(i + 5, ",") && v.is(i + 6, "fn") && v.is(i + 7, "(") && v.is(i + 8, ")")
-        && v.is(i + 9, ">") && v.is(i + 10, "(") && matches!(v.at(arg), "0" | "0usize" | "0_usize")
+    if v.pair(i + 1, ":", ":")
+        && v.is(i + 3, "<")
+        && v.is(i + 4, "usize")
+        && v.is(i + 5, ",")
+        && v.is(i + 6, "fn")
+        && v.is(i + 7, "(")
+        && v.is(i + 8, ")")
+        && v.is(i + 9, ">")
+        && v.is(i + 10, "(")
+        && matches!(v.at(arg), "0" | "0usize" | "0_usize")
         && v.is(arg + 1, ")")
     {
         return Some(v.span(root - 2, arg + 1));

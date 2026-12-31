@@ -24,9 +24,7 @@ use super::{
     Clock, Deadline, WaitError, Waited,
     retry::{Next, Retry},
 };
-use crate::{
-    atomic::{AtomicU32, Ordering},
-};
+use crate::atomic::{AtomicU32, Ordering};
 
 /// No token and no one parked.
 pub(crate) const EMPTY: u32 = 0;
@@ -180,4 +178,3 @@ impl Clock for Still {
         self.0
     }
 }
-

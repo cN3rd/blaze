@@ -37,7 +37,6 @@
 //!    driver), [`Machine::reserved`] writes the record into it, and the driver finishes it at
 //!    the length made. Never the whole record in memory.
 
-
 use alloc::string::String;
 use core::fmt::Write as _;
 use core::net::{IpAddr, SocketAddr};
@@ -583,7 +582,6 @@ struct Buffers {
     banned_peers: CapVec<IpAddr>,
     puts: VecDeque<(u32, Made, Vec<u8>)>,
     reserves: VecDeque<(u32, ContentId, u64)>,
-
 }
 
 // All internal buffers grow under this one grant. Queued records keep their
@@ -613,7 +611,6 @@ impl<'l> Machine<'l> {
     /// it, so a command whose `Fetch` tasks stand on their records asks for nothing, and one
     /// that runs a few shares one budget and one set of in-flight limits among them.
     pub fn wanting(units: Arc<[Unit<'l>]>, limits: Limits) -> Machine<'l> {
-
         let mut limits = limits;
         limits.crate_most = limits.crate_most.min(Limits::REAL.crate_most);
         limits.advert_most = limits.advert_most.min(Limits::REAL.advert_most);
@@ -1520,13 +1517,7 @@ impl<'l> Machine<'l> {
             self.reserve(unit, body_len, room.most);
             return;
         }
-        match unpack::verified_record_in(
-            name,
-            version,
-            verified,
-            &limits,
-            Vec::new(),
-        ) {
+        match unpack::verified_record_in(name, version, verified, &limits, Vec::new()) {
             Ok((record, made)) => self.queue_record(unit, record, made),
             Err(why) => self.fail(unit, Why::Unpack(why)),
         }
@@ -1554,10 +1545,11 @@ impl<'l> Machine<'l> {
     /// The earliest time something is due without a completion: a request's deadline (there is
     /// no backoff: one try, D172).
     pub fn next_deadline(&self) -> Option<u64> {
-        let wan =
-            self.buffers.asked.iter().filter_map(|unit| {
-                self.buffers.states.get((*unit) as usize)?.phase.wan_deadline()
-            });
+        let wan = self
+            .buffers
+            .asked
+            .iter()
+            .filter_map(|unit| self.buffers.states.get((*unit) as usize)?.phase.wan_deadline());
         let peer = self.buffers.peer_asked.iter().filter_map(|unit| {
             let idx = (*unit) as usize;
             self.buffers.states.get(idx)?.peer.map(|pf| pf.deadline)
@@ -1700,13 +1692,7 @@ impl<'l> Machine<'l> {
                         ask = Ask { unit, seq: state.seq };
                     }
                     self.buffers.asked.push(unit);
-                    return Ok(Effect::Git {
-                        ask,
-                        repo: url,
-                        commit,
-                        most,
-                        deadline_ns: deadline,
-                    });
+                    return Ok(Effect::Git { ask, repo: url, commit, most, deadline_ns: deadline });
                 }
                 (None, Step::Crate | Step::GitFetch) => (Method::Get, &[]),
             };
@@ -1803,17 +1789,10 @@ impl<'l> Machine<'l> {
         let limits = self.limits.unpack;
         let out = Fixed::new(room);
         let made = match self.units.get(unit as usize)? {
-            Unit::Crate { name, version, sha256, .. } => unpack::crate_record_in(
-                name,
-                version,
-                *sha256,
-                body,
-                &limits,
-                out,
-            ),
-            Unit::Git { commit, .. } => {
-                unpack::git_record_in(*commit, body, &limits, out)
+            Unit::Crate { name, version, sha256, .. } => {
+                unpack::crate_record_in(name, version, *sha256, body, &limits, out)
             }
+            Unit::Git { commit, .. } => unpack::git_record_in(*commit, body, &limits, out),
         };
         match made {
             Ok((out, made)) => {
@@ -1861,7 +1840,9 @@ mod test_debug {
         let mut machine = Machine::wanting(Arc::clone(&units), Limits::REAL);
         drop(units);
         machine.want(1);
-        assert!(matches!(machine.poll(0), Some(Effect::Lookup { unit: 1, key }) if key == expected));
+        assert!(
+            matches!(machine.poll(0), Some(Effect::Lookup { unit: 1, key }) if key == expected)
+        );
     }
 
     #[test]

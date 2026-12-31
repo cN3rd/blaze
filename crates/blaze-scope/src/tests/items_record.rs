@@ -8,9 +8,9 @@
 //! reader must refuse it as stale. Planted: an impl row dropped, a member list cut by one (in
 //! the encoder), a text's digest not checked (in the reader); each must be caught.
 
-use std::{boxed::Box, format};
 use std::string::String;
 use std::vec::Vec;
+use std::{boxed::Box, format};
 
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_sim::{Broke, Config, Tape};
@@ -19,10 +19,15 @@ use blaze_surface::ImplFlags;
 use super::entry::{Texts, input};
 use crate::crate_scope::{Ready, resolve_by_records};
 use crate::graph::Sysroot;
+use crate::held_bodies_record::{
+    HeldBodiesRecord, HeldBodyRow, HeldBodySource, VerifiedHeldBodies, write as write_held_bodies,
+};
 use crate::items_record::plant::{PLANT, Plant};
+use crate::items_record::{
+    CurrentFile, ItemsRecord, ItemsRecordError, LoadItems, RecordItems, SelfHead, VerifiedItems,
+    encode,
+};
 use crate::items_record::{IncompleteReason, Inventory};
-use crate::held_bodies_record::{HeldBodiesRecord, HeldBodyRow, HeldBodySource, VerifiedHeldBodies, write as write_held_bodies};
-use crate::items_record::{CurrentFile, ItemsRecord, ItemsRecordError, LoadItems, RecordItems, SelfHead, VerifiedItems, encode};
 use crate::names_record::{NamesRecord, Verified as VerifiedNames, encode as encode_names};
 use crate::package_path::PackagePath;
 use crate::resolve::{At, CrateInput, CrateNames, Names, RecordHost, aligned, resolve_crates};
@@ -33,7 +38,8 @@ const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 const CRATES: [&str; 4] = ["k0", "k1", "k2", "k3"];
 
 /// What every drawn crate has: one struct, one trait with a member of each kind.
-const ALWAYS: &str = "#![no_core]\npub struct Always;\npub trait Tr { fn f(&self); const K: u8; type Out; }\n";
+const ALWAYS: &str =
+    "#![no_core]\npub struct Always;\npub trait Tr { fn f(&self); const K: u8; type Out; }\n";
 
 /// The parts a drawn crate may have, each whole by itself beside [`ALWAYS`].
 const PARTS: [&str; 12] = [
@@ -51,7 +57,8 @@ const PARTS: [&str; 12] = [
     "pub struct Neg;\nimpl !Tr for Neg {}\n",
 ];
 
-const SUB: &str = "pub struct InSub;\nimpl InSub { pub fn there() {} }\nimpl crate::Tr for InSub {}\n";
+const SUB: &str =
+    "pub struct InSub;\nimpl InSub { pub fn there() {} }\nimpl crate::Tr for InSub {}\n";
 
 #[derive(Clone, Debug)]
 struct Spec {
@@ -133,8 +140,19 @@ impl<'a> LoadItems<'a> for Loaded {
         }
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _: blaze_ids::id::ContentId, edition: blaze_surface::Edition, alloc: &'a crate::resolve::ScopeStorage<'a>) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
-        let Some(file) = self.names.get(krate).and_then(|names| names.files.get(index as usize)) else { return Ok(None) };
+    fn file_items(
+        &self,
+        krate: usize,
+        index: u32,
+        path: PackagePath<'_>,
+        _: blaze_ids::id::ContentId,
+        edition: blaze_surface::Edition,
+        alloc: &'a crate::resolve::ScopeStorage<'a>,
+    ) -> Result<Option<CurrentFile<'a>>, ItemsRecordError> {
+        let Some(file) = self.names.get(krate).and_then(|names| names.files.get(index as usize))
+        else {
+            return Ok(None);
+        };
         assert_eq!(file.package, path);
         if let Some((k, p, text)) = self.changed {
             if k == krate && p == file.path {
@@ -159,45 +177,82 @@ fn rec<T>(r: Result<T, ItemsRecordError>, what: &str) -> Result<T, Broke> {
 }
 
 fn same<T: PartialEq + core::fmt::Debug>(fresh: T, record: T, what: &str) -> Result<(), Broke> {
-    if fresh == record { Ok(()) } else { Err(differs(format!("{what}: fresh {fresh:?}, record {record:?}"))) }
+    if fresh == record {
+        Ok(())
+    } else {
+        Err(differs(format!("{what}: fresh {fresh:?}, record {record:?}")))
+    }
 }
 
 /// Every question of part 1's table that the items record answers, asked of both.
-fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateNames<'static>]) -> Result<(), Broke> {
+fn ask(
+    fresh: &Names<'static>,
+    read: &RecordItems<'_>,
+    all: &[&'static CrateNames<'static>],
+) -> Result<(), Broke> {
     crate::tests::retained();
     for (k, n) in all.iter().enumerate() {
         let c = n.name;
-        let r = rec(read.checked_record(k), c)?.ok_or_else(|| Broke::Harness(format!("crate `{c}` has no items record")))?;
+        let r = rec(read.checked_record(k), c)?
+            .ok_or_else(|| Broke::Harness(format!("crate `{c}` has no items record")))?;
         // Questions 5, 6, 16, 17, 22: the crate's own facts.
         same(fresh.edition(k), r.edition(), &format!("`{c}`'s edition"))?;
-        same(fresh.krate(k).cfg.atoms(), rec(r.cfg_atoms(), "cfg atoms")?, &format!("`{c}`'s cfg atoms"))?;
+        same(
+            fresh.krate(k).cfg.atoms(),
+            rec(r.cfg_atoms(), "cfg atoms")?,
+            &format!("`{c}`'s cfg atoms"),
+        )?;
         same(n.implicit.proc_macro, r.proc_macro(), &format!("`{c}` is a proc-macro unit"))?;
         same(n.key, r.key(), &format!("`{c}`'s key"))?;
         same(fresh.root(k), r.root_module(), &format!("`{c}`'s root module"))?;
         same(n.proc_key, r.proc_key(), &format!("`{c}`'s proc key"))?;
         same(c, rec(r.name(), "name")?, "a crate's name")?;
-        let marked = n.crate_root.features.contains(&"rustc_attrs") || n.files.first().map_or(true, |f| {
-            f.outline.file_attrs().iter().any(|a| crate::task::strip_attr(a.range.of(f.text)) == "rustc_coherence_is_core")
-        });
+        let marked = n.crate_root.features.contains(&"rustc_attrs")
+            || n.files.first().map_or(true, |f| {
+                f.outline.file_attrs().iter().any(|a| {
+                    crate::task::strip_attr(a.range.of(f.text)) == "rustc_coherence_is_core"
+                })
+            });
         same(marked, r.may_write_incoherent(), &format!("`{c}` may write incoherent impls"))?;
 
         // Question 19: every text, whole.
         same(n.files.len(), r.files(), &format!("`{c}`'s files"))?;
         for (i, f) in n.files.iter().enumerate() {
             let i = u32::try_from(i).expect("fixture file index");
-            let row = rec(r.file_surface(i), "a file row")?.ok_or_else(|| differs(format!("`{c}` file {i}: no row")))?;
+            let row = rec(r.file_surface(i), "a file row")?
+                .ok_or_else(|| differs(format!("`{c}` file {i}: no row")))?;
             let digest = blaze_ids::id::ContentId::of("blaze v2 vfs file 1", f.text.as_bytes());
-            same((f.package, f.shown, f.outline.surface()), (row.path, row.shown, row.surface), &format!("`{c}` file {i}'s surface"))?;
+            same(
+                (f.package, f.shown, f.outline.surface()),
+                (row.path, row.shown, row.surface),
+                &format!("`{c}` file {i}'s surface"),
+            )?;
             let now = rec(read.whole(k, At::File(i)), "a file's text")?;
-            same((digest, f.text.len()), (blaze_ids::id::ContentId::of("blaze v2 vfs file 1", now.as_bytes()), now.len()), &format!("`{c}` file {i}"))?;
-            same(f.text, rec(read.whole(k, At::File(i)), "a file's text")?, &format!("`{c}` file {i}'s text"))?;
+            same(
+                (digest, f.text.len()),
+                (blaze_ids::id::ContentId::of("blaze v2 vfs file 1", now.as_bytes()), now.len()),
+                &format!("`{c}` file {i}"),
+            )?;
+            same(
+                f.text,
+                rec(read.whole(k, At::File(i)), "a file's text")?,
+                &format!("`{c}` file {i}'s text"),
+            )?;
         }
         let mut made = 0;
         for (call, e) in crate::resolve::by_item_key(&n.expansions) {
             let Some(m) = e.made else { continue };
             made += 1;
-            same(Some(m.text.len()), r.expansion(*call).map(|x| x.len as usize), &format!("`{c}`: the expansion of {call:?}"))?;
-            same(m.text, rec(read.whole(k, At::Expansion(*call)), "an expansion's text")?, &format!("`{c}`: the text of the expansion of {call:?}"))?;
+            same(
+                Some(m.text.len()),
+                r.expansion(*call).map(|x| x.len as usize),
+                &format!("`{c}`: the expansion of {call:?}"),
+            )?;
+            same(
+                m.text,
+                rec(read.whole(k, At::Expansion(*call)), "an expansion's text")?,
+                &format!("`{c}`: the text of the expansion of {call:?}"),
+            )?;
         }
         same(made, r.expansions(), &format!("`{c}`'s expansions"))?;
 
@@ -205,17 +260,39 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
         let mut count = 0;
         for (key, module, place) in fresh.items(k) {
             count += 1;
-            let it = fresh.item_text(key).ok_or_else(|| Broke::Harness(format!("item {key:?} has no text")))?;
-            let row = rec(read.item(key), "an item")?.ok_or_else(|| differs(format!("`{c}` item {key:?} ({:?}): no row", it.name)))?;
+            let it = fresh
+                .item_text(key)
+                .ok_or_else(|| Broke::Harness(format!("item {key:?} has no text")))?;
+            let row = rec(read.item(key), "an item")?
+                .ok_or_else(|| differs(format!("`{c}` item {key:?} ({:?}): no row", it.name)))?;
             let what = format!("`{c}` item `{}`", it.name.unwrap_or("(unnamed)"));
-            same(Some(module), rec(read.module_of(key), "an item's module")?, &format!("{what}: module"))?;
+            same(
+                Some(module),
+                rec(read.module_of(key), "an item's module")?,
+                &format!("{what}: module"),
+            )?;
             same(it.name, row.name, &format!("{what}: name"))?;
-            same(Some((place.at, place.item)), row.text.map(|s| (s.at, row.outline)), &format!("{what}: place"))?;
-            same(Some(it.text), rec(read.item_text(key), "an item's text")?, &format!("{what}: text"))?;
-            let (_, outline) = fresh.outline_at(place.krate, place.at).ok_or_else(|| Broke::Harness(format!("{what}: no outline")))?;
+            same(
+                Some((place.at, place.item)),
+                row.text.map(|s| (s.at, row.outline)),
+                &format!("{what}: place"),
+            )?;
+            same(
+                Some(it.text),
+                rec(read.item_text(key), "an item's text")?,
+                &format!("{what}: text"),
+            )?;
+            let (_, outline) = fresh
+                .outline_at(place.krate, place.at)
+                .ok_or_else(|| Broke::Harness(format!("{what}: no outline")))?;
             let entry = outline.item(place.item);
-            same(Some((entry.range.start, entry.range.len())), row.text.map(|s| (s.start, s.len)), &format!("{what}: byte range"))?;
-            let pieces = rec(r.pieces(key), "item digests")?.ok_or_else(|| differs(format!("{what}: missing item digests")))?;
+            same(
+                Some((entry.range.start, entry.range.len())),
+                row.text.map(|s| (s.start, s.len)),
+                &format!("{what}: byte range"),
+            )?;
+            let pieces = rec(r.pieces(key), "item digests")?
+                .ok_or_else(|| differs(format!("{what}: missing item digests")))?;
             same(entry.hash, pieces.body, &format!("{what}: body digest"))?;
             let detail = entry.detail;
             same(detail.kind(), row.kind, &format!("{what}: kind"))?;
@@ -236,24 +313,52 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
                     for (m, row) in a.iter().zip(b.iter()) {
                         let row = rec(row, "a member row")?;
                         let what = format!("{what}: member `{}`", m.name.unwrap_or("(unnamed)"));
-                        same((m.key, m.name, m.item, m.detail.kind(), m.written_by), (row.key, row.name, row.outline, row.kind, row.written_by), &what)?;
-                        same(format!("{:?}", m.detail).contains("body_holds_items: true"), row.body_holds_items, &format!("{what}: body holds items"))?;
-                        same(m.text, rec(read.member_text(key, &row), "a member's text")?, &format!("{what}: text"))?;
+                        same(
+                            (m.key, m.name, m.item, m.detail.kind(), m.written_by),
+                            (row.key, row.name, row.outline, row.kind, row.written_by),
+                            &what,
+                        )?;
+                        same(
+                            format!("{:?}", m.detail).contains("body_holds_items: true"),
+                            row.body_holds_items,
+                            &format!("{what}: body holds items"),
+                        )?;
+                        same(
+                            m.text,
+                            rec(read.member_text(key, &row), "a member's text")?,
+                            &format!("{what}: text"),
+                        )?;
                     }
                 }
-                (a, b) => return Err(differs(format!("{what}: members: fresh {:?}, record {:?}", a.map(<[_]>::len), b.map(|m| m.len())))),
+                (a, b) => {
+                    return Err(differs(format!(
+                        "{what}: members: fresh {:?}, record {:?}",
+                        a.map(<[_]>::len),
+                        b.map(|m| m.len())
+                    )));
+                }
             }
         }
         same(count, r.items(), &format!("`{c}`'s items"))?;
         let mut last: Option<ItemKey> = None;
         for i in 0..r.items() {
-            let row = rec(r.item_at(i), "an item row")?.ok_or_else(|| differs(format!("`{c}`: item row {i} of {} is missing", r.items())))?;
+            let row = rec(r.item_at(i), "an item row")?.ok_or_else(|| {
+                differs(format!("`{c}`: item row {i} of {} is missing", r.items()))
+            })?;
             if last.map_or(false, |l| l >= row.key) {
                 return Err(differs(format!("`{c}`: item rows are not sorted by key at row {i}")));
             }
             last = Some(row.key);
         }
-        same(n.tables.members.len(), n.tables.members.keys().filter(|o| read.members(**o).map_or(false, |m| m.is_some())).count(), &format!("`{c}`'s member owners"))?;
+        same(
+            n.tables.members.len(),
+            n.tables
+                .members
+                .keys()
+                .filter(|o| read.members(**o).map_or(false, |m| m.is_some()))
+                .count(),
+            &format!("`{c}`'s member owners"),
+        )?;
 
         // Question 14: the crate's impls, each with the facts of its header.
         // And a row per refused derive, its gap (D193 point 5), as the solve's values give it.
@@ -262,37 +367,53 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
         same(n.tables.impls.len() + gaps.len(), r.impls(), &format!("`{c}`'s impl rows"))?;
         let mut before: Option<(&str, ItemKey, ItemKey)> = None;
         for i in 0..r.impls() {
-            let row = rec(r.impl_at(i), "an impl row")?.ok_or_else(|| differs(format!("`{c}`: impl row {i} is missing")))?;
+            let row = rec(r.impl_at(i), "an impl row")?
+                .ok_or_else(|| differs(format!("`{c}`: impl row {i} is missing")))?;
             if row.refused_call {
                 if !gaps.contains(&row) {
-                    return Err(differs(format!("`{c}`: impl row {i} is a refused derive's gap the solve's values do not give: {row:?}")));
+                    return Err(differs(format!(
+                        "`{c}`: impl row {i} is a refused derive's gap the solve's values do not give: {row:?}"
+                    )));
                 }
                 let sort = (row.trait_path.unwrap_or(""), row.module, row.key);
-                if before.map_or(false, |b| (b.0.as_bytes(), b.1, b.2) > (sort.0.as_bytes(), sort.1, sort.2)) {
+                if before.map_or(false, |b| {
+                    (b.0.as_bytes(), b.1, b.2) > (sort.0.as_bytes(), sort.1, sort.2)
+                }) {
                     return Err(differs(format!("`{c}`: impl rows are not sorted at row {i}")));
                 }
                 before = Some(sort);
                 continue;
             }
-            let src = n.tables.impls.iter().find(|s| s.key == row.key).ok_or_else(|| differs(format!("`{c}`: impl row {i} names {:?}, no impl of the solve", row.key)))?;
+            let src = n.tables.impls.iter().find(|s| s.key == row.key).ok_or_else(|| {
+                differs(format!("`{c}`: impl row {i} names {:?}, no impl of the solve", row.key))
+            })?;
             let what = format!("`{c}` `{}`", src.header);
             same(src.module, row.module, &format!("{what}: module"))?;
-            let h = {  blaze_zir::impl_header(src.header, n.edition) }.map_err(|e| Broke::Harness(format!("{what}: {e}")))?;
+            let h = { blaze_zir::impl_header(src.header, n.edition) }
+                .map_err(|e| Broke::Harness(format!("{what}: {e}")))?;
             same(h.flags, row.flags, &format!("{what}: flags"))?;
             same(h.trait_.is_some(), row.has_trait, &format!("{what}: has a trait"))?;
             same(false, row.header_unread, &format!("{what}: header unread"))?;
             if let (Some(t), Some(path)) = (h.trait_, row.trait_path) {
                 if !t.starts_with(path) {
-                    return Err(differs(format!("{what}: trait path `{path}` does not begin `{t}`")));
+                    return Err(differs(format!(
+                        "{what}: trait path `{path}` does not begin `{t}`"
+                    )));
                 }
                 same(t == path, row.bare, &format!("{what}: bare"))?;
             }
             let item = rec(read.item(row.key), "an impl's item")?;
             if let Some(item) = item {
-                same(Some(u32::try_from(i).expect("fixture fits u32")), item.impl_row, &format!("{what}: the item row's impl row"))?;
+                same(
+                    Some(u32::try_from(i).expect("fixture fits u32")),
+                    item.impl_row,
+                    &format!("{what}: the item row's impl row"),
+                )?;
             }
             let sort = (row.trait_path.unwrap_or(""), row.module, row.key);
-            if before.map_or(false, |b| (b.0.as_bytes(), b.1, b.2) > (sort.0.as_bytes(), sort.1, sort.2)) {
+            if before
+                .map_or(false, |b| (b.0.as_bytes(), b.1, b.2) > (sort.0.as_bytes(), sort.1, sort.2))
+            {
                 return Err(differs(format!("`{c}`: impl rows are not sorted at row {i}")));
             }
             before = Some(sort);
@@ -306,8 +427,13 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
             let first = n.tables.langs.iter().filter(|l| l.name == *name).map(|l| l.key).min();
             same(first, rec(r.lang(name), "a lang item")?, &format!("`{c}`: lang item `{name}`"))?;
         }
-        same(None, rec(r.lang("no such lang item"), "a lang item")?, &format!("`{c}`: a lang item nobody declares"))?;
-        let mut pairs: Vec<(&str, ItemKey)> = n.tables.langs.iter().map(|l| (l.name, l.key)).collect();
+        same(
+            None,
+            rec(r.lang("no such lang item"), "a lang item")?,
+            &format!("`{c}`: a lang item nobody declares"),
+        )?;
+        let mut pairs: Vec<(&str, ItemKey)> =
+            n.tables.langs.iter().map(|l| (l.name, l.key)).collect();
         pairs.sort_unstable();
         pairs.dedup();
         same(pairs.len(), r.langs(), &format!("`{c}`'s lang rows"))?;
@@ -316,16 +442,29 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
         for (def, _) in crate::resolve::by_item_key(&n.tables.macros) {
             let a = fresh.macro_src(*def);
             let b = rec(read.macro_src(*def), "a macro definition")?;
-            same(a.map(|m| format!("{m:?}")), b.map(|m| format!("{m:?}")), &format!("`{c}`: macro {def:?}"))?;
+            same(
+                a.map(|m| format!("{m:?}")),
+                b.map(|m| format!("{m:?}")),
+                &format!("`{c}`: macro {def:?}"),
+            )?;
         }
 
         // Questions 8 and 20: every module, and that an item's key is no module row's twin.
         let mut listed = 0;
         for m in fresh.modules(k) {
             listed += 1;
-            let row = rec(read.module(m.key), "a module")?.ok_or_else(|| differs(format!("`{c}` module `{}`: no row", m.path)))?;
-            same((m.parent, Some(m.path), true, m.origin), (row.parent, row.path, row.listed, row.origin), &format!("`{c}` module `{}`", m.path))?;
-            same(n.tables.texts.contains_key(&m.key), rec(read.item(m.key), "an item")?.is_some(), &format!("`{c}` module `{}` as an item", m.path))?;
+            let row = rec(read.module(m.key), "a module")?
+                .ok_or_else(|| differs(format!("`{c}` module `{}`: no row", m.path)))?;
+            same(
+                (m.parent, Some(m.path), true, m.origin),
+                (row.parent, row.path, row.listed, row.origin),
+                &format!("`{c}` module `{}`", m.path),
+            )?;
+            same(
+                n.tables.texts.contains_key(&m.key),
+                rec(read.item(m.key), "an item")?.is_some(),
+                &format!("`{c}` module `{}` as an item", m.path),
+            )?;
         }
         let mut rows = 0;
         for i in 0..r.modules() {
@@ -340,7 +479,12 @@ fn ask(fresh: &Names<'static>, read: &RecordItems<'_>, all: &[&'static CrateName
 
 /// A file changed under the record: any item of it must be refused as stale, never answered
 /// with its old range of the new text.
-fn stale(tape: &Tape, records: &[&'static [u8]], all: &[&'static CrateNames<'static>], keys: &[CrateItemKey]) -> Result<(), Broke> {
+fn stale(
+    tape: &Tape,
+    records: &[&'static [u8]],
+    all: &[&'static CrateNames<'static>],
+    keys: &[CrateItemKey],
+) -> Result<(), Broke> {
     crate::tests::retained();
     let k = tape.index(all.len(), "changed crate");
     let n = all[k];
@@ -349,23 +493,39 @@ fn stale(tape: &Tape, records: &[&'static [u8]], all: &[&'static CrateNames<'sta
     let file = u32::try_from(file).expect("fixture file index");
     // A new outline entry changes the file's surface and must refuse the old names record.
     let now = leak(format!("{}\nfn added_after_solve() {{}}\n", f.text));
-    let file_source_352 = Loaded { records: records.to_vec(), names: all.to_vec(), changed: Some((k, f.path, now)) };
+    let file_source_352 =
+        Loaded { records: records.to_vec(), names: all.to_vec(), changed: Some((k, f.path, now)) };
     let read = RecordItems::new(keys, &file_source_352, crate::tests::retained());
-    let mut items: Vec<ItemKey> = n.tables.texts.iter().filter(|(_, t)| t.1 == At::File(file)).map(|(key, _)| *key).collect();
+    let mut items: Vec<ItemKey> =
+        n.tables.texts.iter().filter(|(_, t)| t.1 == At::File(file)).map(|(key, _)| *key).collect();
     items.sort_unstable();
     let Some(&item) = items.first() else { return Ok(()) };
     for round in 0..2 {
         match read.item_text(item) {
-            Err(ItemsRecordError::Stale { file: Some(at), saw, found, .. }) if at == file && saw == f.outline.surface() && found != f.outline.surface() => {}
-            Ok(text) => return Err(Broke::Oracle(format!("a changed file was read through the stale record (ask {round}): `{}` gave {text:?}", f.path))),
-            Err(e) => return Err(Broke::Oracle(format!("a changed file was read through the stale record (ask {round}): not refused as stale but as {e:?}"))),
+            Err(ItemsRecordError::Stale { file: Some(at), saw, found, .. })
+                if at == file && saw == f.outline.surface() && found != f.outline.surface() => {}
+            Ok(text) => {
+                return Err(Broke::Oracle(format!(
+                    "a changed file was read through the stale record (ask {round}): `{}` gave {text:?}",
+                    f.path
+                )));
+            }
+            Err(e) => {
+                return Err(Broke::Oracle(format!(
+                    "a changed file was read through the stale record (ask {round}): not refused as stale but as {e:?}"
+                )));
+            }
         }
     }
     // The other crates' texts are still answered.
     for (other, o) in all.iter().enumerate() {
         if other != k {
             if let Some((key, t)) = o.tables.texts.iter().min_by_key(|(key, _)| **key) {
-                same(Some(t.0.text), rec(read.item_text(*key), "an item's text beside a stale file")?, "an unchanged crate's item beside a stale file")?;
+                same(
+                    Some(t.0.text),
+                    rec(read.item_text(*key), "an item's text beside a stale file")?,
+                    "an unchanged crate's item beside a stale file",
+                )?;
             }
         }
     }
@@ -376,22 +536,27 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let bump = crate::tests::retained();
     let specs = draw(tape);
     let (texts, inputs) = world(&specs);
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump).map_err(|e| Broke::Harness(format!("solve: {e:?}")))?;
+    let (solved, _) =
+        resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), bump)
+            .map_err(|e| Broke::Harness(format!("solve: {e:?}")))?;
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).map_err(|e| Broke::Harness(format!("names: {e:?}")))?;
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all)
+        .map_err(|e| Broke::Harness(format!("names: {e:?}")))?;
     PLANT.with(|p| p.set(plant));
     let out = (|| {
         let mut records: Vec<&'static [u8]> = Vec::new();
         for n in all.iter() {
             let a = encode(n).map_err(|e| Broke::Harness(format!("encode `{}`: {e:?}", n.name)))?;
-            let b = encode(n).map_err(|e| Broke::Harness(format!("encode `{}` again: {e:?}", n.name)))?;
+            let b = encode(n)
+                .map_err(|e| Broke::Harness(format!("encode `{}` again: {e:?}", n.name)))?;
             if a != b {
                 return Err(differs(format!("`{}` encodes to different bytes twice", n.name)));
             }
             records.push(aligned(&a, bump));
         }
         let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
-        let file_source_393 = Loaded { records: records.clone(), names: all.clone(), changed: None };
+        let file_source_393 =
+            Loaded { records: records.clone(), names: all.clone(), changed: None };
         let read = RecordItems::new(&keys, &file_source_393, crate::tests::retained());
         ask(&fresh, &read, &all)?;
         stale(tape, &records, &all, &keys)
@@ -409,26 +574,48 @@ fn the_items_record_answers_as_a_fresh_solve() {
 /// Planted: the first impl row left out of the record.
 #[test]
 fn a_dropped_impl_row_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::DropImpl, "answers differently", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::DropImpl,
+        "answers differently",
+        case,
+    );
 }
 
 /// Planted: one member list written one short.
 #[test]
 fn a_member_list_cut_by_one_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ShortMembers, "answers differently", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::ShortMembers,
+        "answers differently",
+        case,
+    );
 }
 
 /// Planted: the reader hands out a text without checking its digest.
 #[test]
 fn a_file_changed_under_the_record_is_refused_as_stale() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::SkipDigest, "read through the stale record", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::SkipDigest,
+        "read through the stale record",
+        case,
+    );
 }
 
 #[test]
 fn a_body_only_edit_keeps_the_items_record_bytes() {
-    let tail = "\nstruct S; impl S { fn g() {} } macro_rules! make { () => { struct Made; } } make!();\n";
+    let tail =
+        "\nstruct S; impl S { fn g() {} } macro_rules! make { () => { struct Made; } } make!();\n";
     let before = solve_one(leak(format!("#![no_core]\nfn f() {{ 1 }}{tail}")), None);
-    let after = solve_one(leak(format!("#![no_core]\nfn f() {{ let rustc_attrs = 100; rustc_attrs }}{tail}")), None);
+    let after = solve_one(
+        leak(format!("#![no_core]\nfn f() {{ let rustc_attrs = 100; rustc_attrs }}{tail}")),
+        None,
+    );
     assert_eq!(before.files[0].outline.surface(), after.files[0].outline.surface());
     assert_ne!(before.files[0].text.len(), after.files[0].text.len());
     let erased = crate::resolve::ScopeStorage::default();
@@ -438,30 +625,49 @@ fn a_body_only_edit_keeps_the_items_record_bytes() {
     assert_eq!(first, second, "a body-only edit changed the items record bytes");
     let record = one_file(aligned(&first, bump), after.files[0].text, bump);
     for (&key, (item, at)) in crate::resolve::by_item_key(&after.tables.texts) {
-        if !matches!(at, At::File(_)) { continue; }
+        if !matches!(at, At::File(_)) {
+            continue;
+        }
         let row = record.item(key).expect("read joined row").expect("present item");
         let span = row.text.expect("file item's range");
         assert_eq!(record.slice(span, &|_| None).expect("current file slice"), item.text);
-        assert_eq!(record.pieces(key).expect("read pieces").expect("body hash").body, after.files[0].outline.item(row.outline).hash);
+        assert_eq!(
+            record.pieces(key).expect("read pieces").expect("body hash").body,
+            after.files[0].outline.item(row.outline).hash
+        );
     }
     for (&key, src) in crate::resolve::by_item_key(&after.tables.macros) {
-        let restored = record.macro_src(key, &|_| None).expect("the macro reads").expect("the macro is present");
+        let restored = record
+            .macro_src(key, &|_| None)
+            .expect("the macro reads")
+            .expect("the macro is present");
         assert_eq!(format!("{:?}", restored.body), format!("{:?}", src.body));
     }
 }
 
 /// Open a single-file fixture with the same indexed join used by a multi-file loader.
-pub(super) fn one_file<'a>(bytes: &'a [u8], text: &'a str, alloc: &'a crate::resolve::ScopeStorage<'a>) -> ItemsRecord<'a> {
+pub(super) fn one_file<'a>(
+    bytes: &'a [u8],
+    text: &'a str,
+    alloc: &'a crate::resolve::ScopeStorage<'a>,
+) -> ItemsRecord<'a> {
     ItemsRecord::open_single_file(bytes, text, alloc).expect("open the single-file fixture")
 }
 
-pub(super) fn solve_one(text: &'static str, sub: Option<&'static str>) -> &'static CrateNames<'static> {
+pub(super) fn solve_one(
+    text: &'static str,
+    sub: Option<&'static str>,
+) -> &'static CrateNames<'static> {
     let g = crate::tests::retained();
     let mut of_crate = std::vec![("/k0/lib.rs", text)];
     of_crate.extend(sub.map(|s| ("/k0/sub.rs", s)));
-    let texts: &'static Texts = std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(std::vec![&*Vec::leak(of_crate)]))));
+    let texts: &'static Texts = std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(
+        std::vec![&*Vec::leak(of_crate)],
+    ))));
     let inputs = std::vec![input("k0", "/k0/lib.rs", &[])];
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), g).unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) =
+        resolve_by_records(&inputs, Sysroot::default(), texts, &Serial, &Ready::serial(WAIT), g)
+            .unwrap_or_else(|e| panic!("solve: {e:?}"));
     solved[0].names
 }
 
@@ -474,12 +680,18 @@ fn the_drawn_parts_fill_every_table() {
     assert!(n.files.len() == 2, "files: {}", n.files.len());
     assert!(n.tables.impls.len() >= 14, "impls: {}", n.tables.impls.len());
     assert!(n.tables.members.values().any(|m| m.len() >= 3), "no owner with three members");
-    assert!(n.tables.members.values().flat_map(|m| m.iter()).any(|m| m.written_by.is_some()), "no member written by a macro call");
+    assert!(
+        n.tables.members.values().flat_map(|m| m.iter()).any(|m| m.written_by.is_some()),
+        "no member written by a macro call"
+    );
     assert!(!n.tables.macros.is_empty(), "no macro definition");
     assert!(!n.tables.langs.is_empty(), "no lang item");
     assert!(!n.tables.ctors.is_empty(), "no constructor");
     assert!(n.expansions.values().any(|e| e.made.is_some()), "no expansion made a text");
-    assert!(n.tables.texts.values().any(|t| matches!(t.1, At::Expansion(_))), "no item in an expansion");
+    assert!(
+        n.tables.texts.values().any(|t| matches!(t.1, At::Expansion(_))),
+        "no item in an expansion"
+    );
     assert!(!n.made.is_empty() || n.tree.modules.len() >= 3, "modules: {}", n.tree.modules.len());
 }
 
@@ -510,7 +722,8 @@ impl<'i> Tr<'i> for Z { type Gat<'g, 'h> = u8; type Plain = u8; fn f(&self) {} }
     let bytes = aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
     let file_source_509 = Loaded { records: std::vec![bytes], names: std::vec![n], changed: None };
     let read = RecordItems::new(&[n.key], &file_source_509, crate::tests::retained());
-    let Some(r) = read.checked_record(0).unwrap_or_else(|e| panic!("open items record: {e:?}")) else {
+    let Some(r) = read.checked_record(0).unwrap_or_else(|e| panic!("open items record: {e:?}"))
+    else {
         panic!("no record");
     };
     let key_of = |name: &str| -> ItemKey {
@@ -520,23 +733,31 @@ impl<'i> Tr<'i> for Z { type Gat<'g, 'h> = u8; type Plain = u8; fn f(&self) {} }
             .map(|it| it.key)
             .unwrap_or_else(|| panic!("`{name}` has no item row"))
     };
-    let lives = |name: &str| r.declared_lifetimes(key_of(name)).unwrap_or_else(|e| panic!("`{name}`'s lifetimes: {e:?}"));
-    for (name, want) in [("Z", 0), ("One", 1), ("Mixed", 2), ("Def", 0), ("E", 1), ("U", 1), ("Tr", 1), ("Al", 1)] {
+    let lives = |name: &str| {
+        r.declared_lifetimes(key_of(name)).unwrap_or_else(|e| panic!("`{name}`'s lifetimes: {e:?}"))
+    };
+    for (name, want) in
+        [("Z", 0), ("One", 1), ("Mixed", 2), ("Def", 0), ("E", 1), ("U", 1), ("Tr", 1), ("Al", 1)]
+    {
         assert_eq!(lives(name), Some(want), "ORACLE: `{name}`'s declared lifetimes");
     }
     assert_eq!(lives("free"), None, "CONTROL: a fn's row holds a count");
     let tr = key_of("Tr");
-    let assoc = |name: &str| r.assoc_lifetimes(tr, |m| m == name).unwrap_or_else(|e| panic!("`Tr::{name}`: {e:?}"));
+    let assoc = |name: &str| {
+        r.assoc_lifetimes(tr, |m| m == name).unwrap_or_else(|e| panic!("`Tr::{name}`: {e:?}"))
+    };
     assert_eq!(assoc("Gat"), Some(2), "ORACLE: `Tr::Gat`'s own lifetimes");
     assert_eq!(assoc("Plain"), Some(0), "ORACLE: `Tr::Plain`'s own lifetimes");
     assert_eq!(assoc("f"), None, "CONTROL: a fn member answered as an associated type");
     // The solved crate answers alike, from the same texts (the source over solved names).
     for name in ["Z", "One", "Mixed", "Def", "E", "U", "Tr", "Al", "free"] {
-        let solved = crate::items_record::solved_lifetimes(n, key_of(name)).unwrap_or_else(|e| panic!("`{name}` solved: {e:?}"));
+        let solved = crate::items_record::solved_lifetimes(n, key_of(name))
+            .unwrap_or_else(|e| panic!("`{name}` solved: {e:?}"));
         assert_eq!(solved, lives(name), "the solved names and the record disagree on `{name}`");
     }
     for name in ["Gat", "Plain", "f"] {
-        let solved = crate::items_record::solved_assoc_lifetimes(n, tr, |m| m == name).unwrap_or_else(|e| panic!("`Tr::{name}` solved: {e:?}"));
+        let solved = crate::items_record::solved_assoc_lifetimes(n, tr, |m| m == name)
+            .unwrap_or_else(|e| panic!("`Tr::{name}` solved: {e:?}"));
         assert_eq!(solved, assoc(name), "the solved names and the record disagree on `Tr::{name}`");
     }
 }
@@ -589,38 +810,69 @@ unsafe impl<T> Gen<[T; 2]> for m::Other<T> {}
         ("impl Tr for dyn Gen<u8>", Some("Tr"), true, SelfHead::Other, None, false),
         ("impl Tr for fn(S) -> S", Some("Tr"), true, SelfHead::Other, None, false),
         ("impl !Tr for G<S>", Some("Tr"), true, SelfHead::Path, Some("G"), true),
-        ("unsafe impl<T> Gen<[T; 2]> for m::Other<T>", Some("Gen"), false, SelfHead::Path, Some("m::Other"), false),
+        (
+            "unsafe impl<T> Gen<[T; 2]> for m::Other<T>",
+            Some("Gen"),
+            false,
+            SelfHead::Path,
+            Some("m::Other"),
+            false,
+        ),
     ];
     let bump = crate::tests::retained();
     let n = solve_one(TEXT, None);
     let bytes = aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump);
     let file_source_594 = Loaded { records: std::vec![bytes], names: std::vec![n], changed: None };
     let read = RecordItems::new(&[n.key], &file_source_594, crate::tests::retained());
-    let Some(r) = read.checked_record(0).unwrap_or_else(|e| panic!("open items record: {e:?}")) else {
+    let Some(r) = read.checked_record(0).unwrap_or_else(|e| panic!("open items record: {e:?}"))
+    else {
         panic!("no record");
     };
     assert!(r.impls() == want.len(), "{} impl rows for {} impls", r.impls(), want.len());
     let mut inherent_done = false;
     for i in 0..r.impls() {
-        let row = r.impl_at(i).unwrap_or_else(|e| panic!("impl row {i}: {e:?}")).unwrap_or_else(|| panic!("impl row {i} missing"));
+        let row = r
+            .impl_at(i)
+            .unwrap_or_else(|e| panic!("impl row {i}: {e:?}"))
+            .unwrap_or_else(|| panic!("impl row {i} missing"));
         // Inherent impls (no trait path) sort before every trait impl.
         if row.trait_path.is_some() {
             inherent_done = true;
         } else {
             assert!(!inherent_done, "an inherent impl after a trait impl at row {i}");
         }
-        let item = read.item(row.key).unwrap_or_else(|e| panic!("item of impl row {i}: {e:?}")).unwrap_or_else(|| panic!("impl row {i} has no item"));
-        let span = item.impl_header.unwrap_or_else(|| panic!("impl row {i}: its item has no header"));
-        let header = read.text(0, span).unwrap_or_else(|e| panic!("header of impl row {i}: {e:?}")).trim();
-        let w = want.iter().find(|w| w.0 == header).unwrap_or_else(|| panic!("no expectation for the header `{header}`"));
+        let item = read
+            .item(row.key)
+            .unwrap_or_else(|e| panic!("item of impl row {i}: {e:?}"))
+            .unwrap_or_else(|| panic!("impl row {i} has no item"));
+        let span =
+            item.impl_header.unwrap_or_else(|| panic!("impl row {i}: its item has no header"));
+        let header =
+            read.text(0, span).unwrap_or_else(|e| panic!("header of impl row {i}: {e:?}")).trim();
+        let w = want
+            .iter()
+            .find(|w| w.0 == header)
+            .unwrap_or_else(|| panic!("no expectation for the header `{header}`"));
         assert!(!row.header_unread && !row.trait_unread, "`{header}`: unread");
-        assert!(row.trait_path == w.1, "`{header}`: trait path {:?}, want {:?}", row.trait_path, w.1);
+        assert!(
+            row.trait_path == w.1,
+            "`{header}`: trait path {:?}, want {:?}",
+            row.trait_path,
+            w.1
+        );
         assert!(row.has_trait == w.1.is_some(), "`{header}`: has_trait {}", row.has_trait);
         assert!(row.bare == w.2, "`{header}`: bare {}, want {}", row.bare, w.2);
         assert!(row.head == w.3, "`{header}`: head {:?}, want {:?}", row.head, w.3);
         assert!(row.self_path == w.4, "`{header}`: self path {:?}, want {:?}", row.self_path, w.4);
-        assert!(row.flags.contains(ImplFlags::NEGATIVE) == w.5, "`{header}`: negative {}", row.flags.contains(ImplFlags::NEGATIVE));
-        assert!(row.flags.contains(ImplFlags::UNSAFE) == header.starts_with("unsafe"), "`{header}`: unsafe");
+        assert!(
+            row.flags.contains(ImplFlags::NEGATIVE) == w.5,
+            "`{header}`: negative {}",
+            row.flags.contains(ImplFlags::NEGATIVE)
+        );
+        assert!(
+            row.flags.contains(ImplFlags::UNSAFE) == header.starts_with("unsafe"),
+            "`{header}`: unsafe"
+        );
     }
 }
 
@@ -751,7 +1003,8 @@ pub fn run() {
     let lib = input("explicit_core", "/lib/lib.rs", &[]);
     let app = input("app", "/app/lib.rs", &[("core", 0)]);
     let texts = Texts(&[&[("/lib/lib.rs", LIB)], &[("/app/lib.rs", APP)]]);
-    let names = resolve_crates(&[lib, app], Sysroot::default(), &texts, &BodiesPar, bump).expect("resolve");
+    let names =
+        resolve_crates(&[lib, app], Sysroot::default(), &texts, &BodiesPar, bump).expect("resolve");
     let c = names.krate(1);
     assert!(c.bodies.iter().any(|body| body.src.text.contains("use local::make as inner")));
     let Inventory::Complete(solved) = c.code_unit() else { panic!("held bodies are complete") };
@@ -767,7 +1020,10 @@ pub fn run() {
     assert_eq!(record.proc_key(), solved.runner);
     assert_eq!(record.files(), solved.files.len());
     assert_eq!(record.macros(), solved.macros.len());
-    assert_eq!(record.file_surface(0).expect("file row").expect("root file").path.as_str(), solved.files[0].package);
+    assert_eq!(
+        record.file_surface(0).expect("file row").expect("root file").path.as_str(),
+        solved.files[0].package
+    );
     assert_eq!(solved.files[0].id, c.files[0].id);
     assert_eq!(read.prelude, solved.prelude);
     assert_eq!(read.deps, solved.deps);
@@ -778,7 +1034,8 @@ pub fn run() {
     // An explicit std supplies the prelude, but cannot replace a missing core.
     let missing = input("missing_core", "/missing/lib.rs", &[("std", 0)]);
     let texts = Texts(&[&[("/lib/lib.rs", LIB)], &[("/missing/lib.rs", "pub fn run() {}")]]);
-    let names = resolve_crates(&[lib, missing], Sysroot::default(), &texts, &BodiesPar, bump).expect("resolve");
+    let names = resolve_crates(&[lib, missing], Sysroot::default(), &texts, &BodiesPar, bump)
+        .expect("resolve");
     let c = names.krate(1);
     assert!(matches!(c.code_unit(), Inventory::Unavailable(IncompleteReason::MissingExterns)));
     let bytes = encode(c).expect("ordinary item queries remain available");
@@ -800,10 +1057,18 @@ fn after() -> u8 { let x = value!(); x }
     fn compare(par: &impl Par) {
         let bump = crate::tests::retained();
         let texts = Texts(&[&[("/user/lib.rs", SRC)]]);
-        let names = resolve_crates(&[input("user", "/user/lib.rs", &[])], Sysroot::default(), &texts, par, bump).expect("resolve");
+        let names = resolve_crates(
+            &[input("user", "/user/lib.rs", &[])],
+            Sysroot::default(),
+            &texts,
+            par,
+            bump,
+        )
+        .expect("resolve");
         let c = names.krate(0);
         let bytes = encode_names(c).expect("encode names");
-        let record = NamesRecord::open(VerifiedNames::check(aligned(&bytes, bump)).expect("verify names"));
+        let record =
+            NamesRecord::open(VerifiedNames::check(aligned(&bytes, bump)).expect("verify names"));
         let scope = &c.done[&c.root].scope;
         let plain = Written { kind: PathKind::Plain, segments: &["value"] };
         for (name, len) in [("before", 1u32), ("after", 2u32)] {
@@ -814,7 +1079,10 @@ fn after() -> u8 { let x = value!(); x }
             assert_eq!(cut, Some(len));
             let expected = scope.textual[(len as usize) - 1].def;
             assert_eq!(names.macro_at_cut(c.root, plain, cut).expect("solved").def.key, expected);
-            assert_eq!(crate::names::body_macro_path(&record, c.root, cut, plain).expect("record").def.key, expected);
+            assert_eq!(
+                crate::names::body_macro_path(&record, c.root, cut, plain).expect("record").def.key,
+                expected
+            );
         }
     }
     compare(&Serial);
@@ -855,35 +1123,53 @@ write_body!();
     let krate = input("d189_rec", "/d189/lib.rs", &[]);
     let texts = Texts(&[&[("/d189/lib.rs", SRC)]]);
     let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
-    let names = resolve_crates(&[krate], sysroot, &texts, &BodiesPar, bump).expect("resolve under BlockScopes::Bodies");
+    let names = resolve_crates(&[krate], sysroot, &texts, &BodiesPar, bump)
+        .expect("resolve under BlockScopes::Bodies");
     let c = names.krate(0);
     let target = Written { kind: PathKind::Plain, segments: &["with_local_items"] };
     let local = names.item_at(c.root, Namespace::Values, target).expect("with_local_items").def.key;
-    assert!(c.bodies.iter().any(|body| body.src.key == local), "the body between the two macro definitions must be held");
+    assert!(
+        c.bodies.iter().any(|body| body.src.key == local),
+        "the body between the two macro definitions must be held"
+    );
 
     // Persist NamesRecord, ItemsRecord, TreeRecord, and HeldBodiesRecord (`BZHB` v2).
     let names_bytes = encode_names(c).expect("encode NamesRecord");
-    let names_rec = NamesRecord::open(VerifiedNames::check(aligned(&names_bytes, bump)).expect("check NamesRecord"));
+    let names_rec = NamesRecord::open(
+        VerifiedNames::check(aligned(&names_bytes, bump)).expect("check NamesRecord"),
+    );
     let items_bytes = encode(c).expect("encode ItemsRecord");
     let file_storage = crate::resolve::ScopeStorage::default();
     let file_source = |index, _, _, _| {
         let Some(file) = c.files.get(index as usize) else { return Ok(None) };
         CurrentFile::from_outline(index, file.text, &file.outline, &file_storage).map(Some)
     };
-    let items_rec = ItemsRecord::open_with_files(aligned(&items_bytes, bump), &file_source).expect("open ItemsRecord");
-    let Inventory::Complete(inventory) = c.code_unit() else { panic!("held file and expansion bodies") };
+    let items_rec = ItemsRecord::open_with_files(aligned(&items_bytes, bump), &file_source)
+        .expect("open ItemsRecord");
+    let Inventory::Complete(inventory) = c.code_unit() else {
+        panic!("held file and expansion bodies")
+    };
     assert!(!inventory.expansions.is_empty());
     assert!(inventory.bodies.iter().any(|body| body.text.contains("from_expansion")));
     assert!(inventory.macros.iter().any(|(_, definition)| definition.name == "write_body"));
     assert_eq!(items_rec.macros(), inventory.macros.len());
     for i in 0..items_rec.macros() {
         let row = items_rec.macro_at(i).expect("macro row").expect("in bounds");
-        assert!(inventory.macros.iter().any(|(key, definition)| *key == row.key && definition.name == row.name));
+        assert!(
+            inventory
+                .macros
+                .iter()
+                .any(|(key, definition)| *key == row.key && definition.name == row.name)
+        );
     }
-    assert_eq!(items_rec.code_inventory_checked().expect("record inventory").expansions, inventory.expansions);
+    assert_eq!(
+        items_rec.code_inventory_checked().expect("record inventory").expansions,
+        inventory.expansions
+    );
     let hb_bytes = write_held_bodies(c).expect("write BZHB v2");
     let hb_aligned = aligned(&hb_bytes, bump);
-    let hb_rec = HeldBodiesRecord::open(VerifiedHeldBodies::check(hb_aligned).expect("check BZHB v2"));
+    let hb_rec =
+        HeldBodiesRecord::open(VerifiedHeldBodies::check(hb_aligned).expect("check BZHB v2"));
     assert_eq!(hb_rec.len(), c.bodies.len());
 
     struct CountExpansions<'a> {
@@ -900,7 +1186,8 @@ write_body!();
         }
     }
     let expansions = CountExpansions { names: c, reads: core::cell::Cell::new(0) };
-    let host = RecordHost::new(names_rec, items_rec, c.tree_record, &expansions, &c.files, bump).expect("RecordHost::new");
+    let host = RecordHost::new(names_rec, items_rec, c.tree_record, &expansions, &c.files, bump)
+        .expect("RecordHost::new");
     assert_eq!(expansions.reads.get(), 0, "opening a host does not read expansion records");
 
     let deps = BodyDeps::of_names(&names, 0);
@@ -917,9 +1204,11 @@ write_body!();
             ));
             assert!(host.held_source(row).is_ok(), "retry the missing expansion");
         }
-        let in_mem = body_scope(c, &deps, &krate, 0, held_body, &texts, prepares, bump).expect("in-memory body_scope");
-        let from_rec = body_scope_from_records(&host, row, &deps, krate.into(), 0, &texts, prepares, bump)
-            .expect("record-backed body_scope_from_records");
+        let in_mem = body_scope(c, &deps, &krate, 0, held_body, &texts, prepares, bump)
+            .expect("in-memory body_scope");
+        let from_rec =
+            body_scope_from_records(&host, row, &deps, krate.into(), 0, &texts, prepares, bump)
+                .expect("record-backed body_scope_from_records");
         assert_eq!(row.cut, held_body.cut);
         assert_eq!(host.names.scope(row.module).expect("body module").mark(row.key), row.cut);
         if held_body.src.key == local {
@@ -929,21 +1218,40 @@ write_body!();
             let block = in_mem.outermost[0];
             let plain = Written { kind: PathKind::Plain, segments: &["make_impl"] };
             let first = c.done[&module].scope.textual[0].def;
-            let last = names.item_at(module, Namespace::Macros, plain).expect("later definition").def.key;
+            let last =
+                names.item_at(module, Namespace::Macros, plain).expect("later definition").def.key;
             assert_ne!(first, last);
             assert_eq!(row.cut, Some(1));
-            assert_eq!(crate::names::body_macro_path(&host.names, row.module, row.cut, plain).expect("held row").def.key, first);
+            assert_eq!(
+                crate::names::body_macro_path(&host.names, row.module, row.cut, plain)
+                    .expect("held row")
+                    .def
+                    .key,
+                first
+            );
             assert!(crate::names::body_macro_path(&host.names, row.module, None, plain).is_err());
-            assert!(crate::names::body_macro_path(&host.names, row.module, Some(u32::MAX), plain).is_err());
+            assert!(
+                crate::names::body_macro_path(&host.names, row.module, Some(u32::MAX), plain)
+                    .is_err()
+            );
             assert_eq!(in_mem.impls.len(), 2, "the earlier definition writes an impl");
             let live = BodyWorld { krate: c, body: &in_mem };
             let restored = RecordBodyWorld { host: &host, body: &from_rec };
             assert_eq!(path(&live, block, Namespace::Macros, plain).expect("live").def.key, first);
-            assert_eq!(path(&restored, block, Namespace::Macros, plain).expect("records").def.key, first);
+            assert_eq!(
+                path(&restored, block, Namespace::Macros, plain).expect("records").def.key,
+                first
+            );
             let cache = &Prepares::new();
-            let scoped = crate::body_macros::Scoped { names: &names, module, prepared: Some(cache) }
-                .for_body(row.key).expect("the held function");
-            assert!(scoped.resolve("make_impl", PathAt::default(), blaze_expand::ProcKind::FnLike).is_ok());
+            let scoped =
+                crate::body_macros::Scoped { names: &names, module, prepared: Some(cache) }
+                    .for_body(row.key)
+                    .expect("the held function");
+            assert!(
+                scoped
+                    .resolve("make_impl", PathAt::default(), blaze_expand::ProcKind::FnLike)
+                    .is_ok()
+            );
             assert!(cache.get(first).is_some());
             assert!(cache.get(last).is_none());
         }
@@ -955,32 +1263,47 @@ write_body!();
         assert_eq!(from_rec.locals, in_mem.locals, "BodyScope locals must match");
         let mem_bytes = in_mem.write().expect("write in_mem");
         let rec_bytes = from_rec.write().expect("write from_rec");
-        let view = crate::body_scope::BodyScopeView::read(aligned(&rec_bytes, bump)).expect("reopen body scope");
+        let view = crate::body_scope::BodyScopeView::read(aligned(&rec_bytes, bump))
+            .expect("reopen body scope");
         assert_eq!(view.cut, row.cut);
-        assert_eq!(rec_bytes.as_slice(), mem_bytes.as_slice(), "BodyScope serialized bytes must match bit-for-bit");
+        assert_eq!(
+            rec_bytes.as_slice(),
+            mem_bytes.as_slice(),
+            "BodyScope serialized bytes must match bit-for-bit"
+        );
     }
     assert_eq!(expanded_bodies, 1, "the macro-written function must be held");
     assert_eq!(expansions.reads.get(), 2, "the body solver reuses the successful retry");
 }
 
-fn d189_solve(src: &'static str, bump: &'static crate::resolve::ScopeStorage<'static>) -> &'static CrateNames<'static> {
+fn d189_solve(
+    src: &'static str,
+    bump: &'static crate::resolve::ScopeStorage<'static>,
+) -> &'static CrateNames<'static> {
     let krate = input("d189_held_sources", "/d189/lib.rs", &[]);
-    let files: &'static [(&'static str, &'static str)] = Box::leak(Box::new([("/d189/lib.rs", src)]));
+    let files: &'static [(&'static str, &'static str)] =
+        Box::leak(Box::new([("/d189/lib.rs", src)]));
     let texts = Texts(Box::leak(Box::new([files])));
     let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
-    let resolved = resolve_crates(&[krate], sysroot, &texts, &BodiesPar, bump).expect("resolve held bodies");
+    let resolved =
+        resolve_crates(&[krate], sysroot, &texts, &BodiesPar, bump).expect("resolve held bodies");
     resolved.krate(0)
 }
 
-fn d189_held_expansion(bump: &'static crate::resolve::ScopeStorage<'static>) -> (&'static CrateNames<'static>, NamesRecord<'static>, HeldBodyRow<'static>) {
+fn d189_held_expansion(
+    bump: &'static crate::resolve::ScopeStorage<'static>,
+) -> (&'static CrateNames<'static>, NamesRecord<'static>, HeldBodyRow<'static>) {
     let names = d189_solve(
         "#![no_core]\nmacro_rules! make_body { () => { pub fn from_expansion() { struct ExpandedLocal; } } }\nmake_body!();",
         bump,
     );
     let names_bytes = encode_names(names).expect("encode names");
-    let names_record = NamesRecord::open(VerifiedNames::check(aligned(&names_bytes, bump)).expect("verify names"));
+    let names_record =
+        NamesRecord::open(VerifiedNames::check(aligned(&names_bytes, bump)).expect("verify names"));
     let held_bytes = write_held_bodies(names).expect("encode held bodies");
-    let held_record = HeldBodiesRecord::open(VerifiedHeldBodies::check(aligned(&held_bytes, bump)).expect("verify held bodies"));
+    let held_record = HeldBodiesRecord::open(
+        VerifiedHeldBodies::check(aligned(&held_bytes, bump)).expect("verify held bodies"),
+    );
     assert_eq!(held_record.len(), 1);
     (names, names_record, held_record.at(0).expect("held body"))
 }
@@ -991,21 +1314,21 @@ fn body_reads_include_the_root_recursion_limit_even_without_a_module_read() {
     use crate::resolve::BodyReads;
 
     let bump = crate::tests::retained();
-    let reads = BodyReads {
-        modules: Vec::new(),
-        enums: Vec::new(),
-        macros: Vec::new(),
-        deps: Vec::new(),
-    };
+    let reads =
+        BodyReads { modules: Vec::new(), enums: Vec::new(), macros: Vec::new(), deps: Vec::new() };
     let digest = |src| {
         let c = d189_solve(src, bump);
         let bytes = encode_names(c).expect("encode names");
-        let stored = NamesRecord::open(VerifiedNames::check(aligned(&bytes, bump)).expect("verify names"));
+        let stored =
+            NamesRecord::open(VerifiedNames::check(aligned(&bytes, bump)).expect("verify names"));
         let live = reads_digest(c, None, &reads).expect("live reads");
         assert_eq!(live, reads_digest_from_records(&stored, None, &reads).expect("record reads"));
         live
     };
-    assert_ne!(digest("#![no_core]\n#![recursion_limit = \"1\"]"), digest("#![no_core]\n#![recursion_limit = \"2\"]"));
+    assert_ne!(
+        digest("#![no_core]\n#![recursion_limit = \"1\"]"),
+        digest("#![no_core]\n#![recursion_limit = \"2\"]")
+    );
 }
 
 #[test]
@@ -1013,7 +1336,8 @@ fn checked_record_rejects_another_crates_items() -> Result<(), ItemsRecordError>
     let bump = crate::tests::retained();
     let names = solve_one(ALWAYS, None);
     let bytes = aligned(&encode(names)?, bump);
-    let expected = CrateItemKey(blaze_ids::id::ContentId::of("blaze-scope wrong owner test", b"other"));
+    let expected =
+        CrateItemKey(blaze_ids::id::ContentId::of("blaze-scope wrong owner test", b"other"));
     assert_ne!(names.key, expected);
     let load = Loaded { records: std::vec![bytes], names: std::vec![names], changed: None };
     let read = RecordItems::new(&[expected], &load, crate::tests::retained());
@@ -1032,7 +1356,9 @@ fn record_host_rejects_another_crates_items() {
     let files = names.files.as_slice();
     assert!(matches!(
         RecordHost::new(stored, items, names.tree_record, names, files, bump),
-        Err(crate::tree_record::TreeRecordError::Malformed { what: "held body crate or root module mismatch" })
+        Err(crate::tree_record::TreeRecordError::Malformed {
+            what: "held body crate or root module mismatch"
+        })
     ));
 }
 
@@ -1040,7 +1366,12 @@ fn record_host_rejects_another_crates_items() {
 fn held_expansion_uses_call_key_with_different_items_expansions() {
     let bump = crate::tests::retained();
     let (names, names_record, row) = d189_held_expansion(bump);
-    let (&call, _) = names.expansions.iter().filter(|(_, entry)| entry.made.is_some()).min_by_key(|(key, _)| **key).expect("writing call");
+    let (&call, _) = names
+        .expansions
+        .iter()
+        .filter(|(_, entry)| entry.made.is_some())
+        .min_by_key(|(key, _)| **key)
+        .expect("writing call");
     assert_eq!(row.source, HeldBodySource::Expansion(call));
 
     let other_names = d189_solve(
@@ -1054,7 +1385,8 @@ fn held_expansion_uses_call_key_with_different_items_expansions() {
     assert!(items.expansion(call).is_none());
 
     let files = names.files.as_slice();
-    let host = RecordHost::new(names_record, items, names.tree_record, names, files, bump).expect("open host");
+    let host = RecordHost::new(names_record, items, names.tree_record, names, files, bump)
+        .expect("open host");
     let (text, expansion) = host.held_source(row).expect("find held body by its writing call");
     assert_eq!(text, names.bodies[0].src.text);
     assert!(expansion.expect("writing expansion").origins.is_some());
@@ -1079,7 +1411,8 @@ fn held_source_preserves_corrupt_expansion_origins() {
     let bump = crate::tests::retained();
     let (names, stored, row) = d189_held_expansion(bump);
     let bytes = encode(names).unwrap_or_else(|e| panic!("encode items: {e:?}"));
-    let items = ItemsRecord::open(aligned(&bytes, bump)).unwrap_or_else(|e| panic!("open items: {e:?}"));
+    let items =
+        ItemsRecord::open(aligned(&bytes, bump)).unwrap_or_else(|e| panic!("open items: {e:?}"));
     let files = names.files.as_slice();
     let host = RecordHost::new(stored, items, names.tree_record, &Corrupt, files, bump)
         .unwrap_or_else(|e| panic!("open host: {e:?}"));
@@ -1099,7 +1432,8 @@ fn held_source_leaves_expansion_text_memos_cold() {
     let external = ItemsRecord::from_verified(proof);
     let private = ItemsRecord::from_verified(proof);
     let files = names.files.as_slice();
-    let host = RecordHost::new(names_record, private, names.tree_record, names, files, bump).expect("open host");
+    let host = RecordHost::new(names_record, private, names.tree_record, names, files, bump)
+        .expect("open host");
     let (_, expansion) = host.held_source(row).expect("read held body source");
     let text = expansion.expect("writing expansion").text;
 
@@ -1110,10 +1444,15 @@ fn held_source_leaves_expansion_text_memos_cold() {
             Err(ItemsRecordError::Gone { call: Some(missing), .. }) if missing == call
         ));
         let reads = core::cell::Cell::new(0);
-        assert_eq!(items.whole(At::Expansion(call), &|_| {
-            reads.set(reads.get() + 1);
-            Some(text)
-        }).expect("read expansion text"), text);
+        assert_eq!(
+            items
+                .whole(At::Expansion(call), &|_| {
+                    reads.set(reads.get() + 1);
+                    Some(text)
+                })
+                .expect("read expansion text"),
+            text
+        );
         assert_eq!(reads.get(), 1, "the retry must reach the loader");
     }
 }

@@ -3,9 +3,9 @@
 //!
 //! Pure, deterministic, `#![no_std]`, zero `unsafe`, explicit-allocator only.
 
+use crate::{Findings, Level, Levels, Rule, Span};
 use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::collections::BTreeSet;
-use crate::{Findings, Level, Levels, Rule, Span};
 
 /// Canonical 64-bit hash of a function symbol or item path, deterministic across runs and hosts.
 #[inline]
@@ -112,7 +112,6 @@ impl PgoHints {
         PgoHints { sites, max_ppm }
     }
 
-    
     pub fn free(self) {
         let Self { sites, .. } = self;
         drop(sites);
@@ -178,10 +177,12 @@ pub struct PgoPolicy {
 
 impl PgoPolicy {
     /// Promote perf findings in `Hot`/`Critical` functions (`>= 1%` runtime); keep cold advice.
-    pub const DEFAULT: PgoPolicy = PgoPolicy { promote_perf_at: Heat::Hot, suppress_cold_perf: false };
+    pub const DEFAULT: PgoPolicy =
+        PgoPolicy { promote_perf_at: Heat::Hot, suppress_cold_perf: false };
 
     /// Focus exclusively on hot paths: promote `Hot`/`Critical` perf findings and suppress cold perf noise.
-    pub const HOT_ONLY: PgoPolicy = PgoPolicy { promote_perf_at: Heat::Hot, suppress_cold_perf: true };
+    pub const HOT_ONLY: PgoPolicy =
+        PgoPolicy { promote_perf_at: Heat::Hot, suppress_cold_perf: true };
 }
 
 /// Whether `rule` is a performance-sensitive rule that benefits from PGO heat weighting.
@@ -274,7 +275,10 @@ fn function_runs(spans: &[FnSpan]) -> Vec<FnSpan> {
     for &(pos, idx) in edges.iter() {
         if start < pos {
             if let Some(&(_, winner)) = active.first() {
-                runs.push(FnSpan { range: Span::new(start, pos), symbol_hash: spans[winner].symbol_hash });
+                runs.push(FnSpan {
+                    range: Span::new(start, pos),
+                    symbol_hash: spans[winner].symbol_hash,
+                });
             }
             start = pos;
         }
@@ -473,7 +477,7 @@ pub struct JitAdvice {
 pub fn suggest_from_jit(
     observations: &[JitObservation],
     hints: &PgoHints,
-    min_heat: Heat
+    min_heat: Heat,
 ) -> Vec<JitAdvice> {
     let mut out = Vec::new();
     for &obs in observations {
@@ -491,7 +495,9 @@ pub fn suggest_from_jit(
                     && trip_count >= 128
                 {
                     let wasted = stride_bytes - accessed_bytes;
-                    let waste_pct = u8::try_from(((u64::from(wasted) * 100) / u64::from(stride_bytes)).min(99)).unwrap_or(99);
+                    let waste_pct =
+                        u8::try_from(((u64::from(wasted) * 100) / u64::from(stride_bytes)).min(99))
+                            .unwrap_or(99);
                     let est_speedup_x10 = u16::try_from(
                         ((u64::from(stride_bytes) * 10) / u64::from(accessed_bytes)).clamp(15, 80),
                     )
@@ -510,7 +516,8 @@ pub fn suggest_from_jit(
                     let skew_pct = if taken_ppm >= 500_000 {
                         u8::try_from((taken_ppm / 10_000).min(100)).unwrap_or(100)
                     } else {
-                        u8::try_from(((1_000_000u32.saturating_sub(taken_ppm)) / 10_000).min(100)).unwrap_or(100)
+                        u8::try_from(((1_000_000u32.saturating_sub(taken_ppm)) / 10_000).min(100))
+                            .unwrap_or(100)
                     };
                     let impact_score = heat_mult.saturating_mul(executions.min(1_000_000));
                     Some((AdviceKind::UseColdErrorPath, impact_score, skew_pct, 15))
@@ -535,9 +542,12 @@ pub fn suggest_from_jit(
                     && polls >= 100
                 {
                     let saved = frame_bytes - colored_bytes;
-                    let waste_pct = u8::try_from(((u64::from(saved) * 100) / u64::from(frame_bytes)).min(99)).unwrap_or(99);
+                    let waste_pct =
+                        u8::try_from(((u64::from(saved) * 100) / u64::from(frame_bytes)).min(99))
+                            .unwrap_or(99);
                     let est_speedup_x10 = u16::try_from(
-                        ((u64::from(frame_bytes) * 10) / u64::from(colored_bytes.max(1))).clamp(12, 40),
+                        ((u64::from(frame_bytes) * 10) / u64::from(colored_bytes.max(1)))
+                            .clamp(12, 40),
                     )
                     .unwrap_or(40);
                     let impact_score = heat_mult
@@ -662,7 +672,9 @@ pub fn suggest_from_pgo(
         pos = end;
 
         match tok.kind {
-            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => {
+            TokenKind::Whitespace
+            | TokenKind::LineComment { .. }
+            | TokenKind::BlockComment { .. } => {
                 continue;
             }
             TokenKind::OpenBrace => {
@@ -734,8 +746,10 @@ pub fn suggest_from_pgo(
                                     heat,
                                     share_ppm,
                                 });
-                            } else if matches!(w1, "new" | "with_capacity" | "new_in" | "with_capacity_in")
-                                && prev2_word == Some("Vec")
+                            } else if matches!(
+                                w1,
+                                "new" | "with_capacity" | "new_in" | "with_capacity_in"
+                            ) && prev2_word == Some("Vec")
                                 && prev2_punct == b':'
                                 && prev1_punct == b':'
                             {
@@ -801,14 +815,37 @@ pub fn suggest_from_pgo(
                     prev1_punct = 0;
                 }
             }
-            TokenKind::Frontmatter { .. } | TokenKind::InvalidIdent | TokenKind::ForcedKeywordIdent
-            | TokenKind::UnknownPrefix | TokenKind::UnknownPrefixLifetime | TokenKind::RawLifetime
-            | TokenKind::GuardedStrPrefix | TokenKind::Literal { .. } | TokenKind::Lifetime { .. }
-            | TokenKind::Comma | TokenKind::CloseParen | TokenKind::OpenBracket | TokenKind::CloseBracket
-            | TokenKind::At | TokenKind::Pound | TokenKind::Tilde | TokenKind::Question | TokenKind::Dollar
-            | TokenKind::Eq | TokenKind::Bang | TokenKind::Gt | TokenKind::Minus | TokenKind::And
-            | TokenKind::Or | TokenKind::Plus | TokenKind::Star | TokenKind::Slash | TokenKind::Caret
-            | TokenKind::Percent | TokenKind::Unknown | TokenKind::Eof => {
+            TokenKind::Frontmatter { .. }
+            | TokenKind::InvalidIdent
+            | TokenKind::ForcedKeywordIdent
+            | TokenKind::UnknownPrefix
+            | TokenKind::UnknownPrefixLifetime
+            | TokenKind::RawLifetime
+            | TokenKind::GuardedStrPrefix
+            | TokenKind::Literal { .. }
+            | TokenKind::Lifetime { .. }
+            | TokenKind::Comma
+            | TokenKind::CloseParen
+            | TokenKind::OpenBracket
+            | TokenKind::CloseBracket
+            | TokenKind::At
+            | TokenKind::Pound
+            | TokenKind::Tilde
+            | TokenKind::Question
+            | TokenKind::Dollar
+            | TokenKind::Eq
+            | TokenKind::Bang
+            | TokenKind::Gt
+            | TokenKind::Minus
+            | TokenKind::And
+            | TokenKind::Or
+            | TokenKind::Plus
+            | TokenKind::Star
+            | TokenKind::Slash
+            | TokenKind::Caret
+            | TokenKind::Percent
+            | TokenKind::Unknown
+            | TokenKind::Eof => {
                 prev1_word = None;
                 prev2_punct = prev1_punct;
                 prev1_punct = 0;
@@ -831,7 +868,7 @@ pub fn suggest_from_pgo(
 
 #[cfg(test)]
 mod tests {
-use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, suggest_from_pgo};
+    use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, suggest_from_pgo};
     use crate::Span;
 
     #[test]
@@ -846,8 +883,14 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
                 FnSpan { range: Span::new(12, 13), symbol_hash: 6 },
             ]);
             for (pos, expected) in [
-                (11, None), (1, Some(3)), (5, Some(1)), (3, Some(2)),
-                (6, Some(4)), (7, Some(1)), (10, Some(3)), (12, Some(6)),
+                (11, None),
+                (1, Some(3)),
+                (5, Some(1)),
+                (3, Some(2)),
+                (6, Some(4)),
+                (7, Some(1)),
+                (10, Some(3)),
+                (12, Some(6)),
             ] {
                 assert_eq!(enclosing_fn(&runs, pos).map(|sp| sp.symbol_hash), expected);
             }
@@ -857,13 +900,17 @@ use super::{FnSpan, Heat, HotSite, PgoHints, enclosing_fn, function_runs, sugges
 
     #[test]
     fn trait_implementation_is_not_a_loop() -> Result<(), crate::LintError> {
-        let src = "impl Trait for T { fn f() { xs.clear(); for Pair { x } in pairs { ys.clear(); } } }";
+        let src =
+            "impl Trait for T { fn f() { xs.clear(); for Pair { x } in pairs { ys.clear(); } } }";
         let spans = [FnSpan::for_symbol(Span::new(0, crate::count(src.len())?), "f")];
         {
             let hints = PgoHints::from_sites(&[HotSite::for_symbol("f", 1, 100_000)]);
             let advice = suggest_from_pgo(src, &spans, &hints, Heat::Hot);
             assert_eq!(advice.len(), 1);
-            assert_eq!(advice.first().map(|a| a.kind), Some(super::AdviceKind::UseGenMapForHotClear));
+            assert_eq!(
+                advice.first().map(|a| a.kind),
+                Some(super::AdviceKind::UseGenMapForHotClear)
+            );
             assert_eq!(advice.first().map(|a| crate::index(a.range.start)), src.rfind("clear"));
             drop(advice);
             hints.free();

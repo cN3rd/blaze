@@ -45,9 +45,10 @@ use blaze_surface::Range;
 
 use crate::body::asm::AsmKind;
 use crate::body::form::{
-    Arm, BadRow, BindAnn, BlockKind, CallArgLabel, Closure, CoroutineKind, CoroutineSource, DiagKind,
-    Expr, ExprId, FieldInit, FieldPat, FmtArg, LangItem, List, Lit, LoopCost, LoopSource, MatchSource,
-    MethodCall, Mutbl, NONE, Pat, PatId, PathIdx, PathRef, Stmt, StmtId, StructBase, unopt,
+    Arm, BadRow, BindAnn, BlockKind, CallArgLabel, Closure, CoroutineKind, CoroutineSource,
+    DiagKind, Expr, ExprId, FieldInit, FieldPat, FmtArg, LangItem, List, Lit, LoopCost, LoopSource,
+    MatchSource, MethodCall, Mutbl, NONE, Pat, PatId, PathIdx, PathRef, Stmt, StmtId, StructBase,
+    unopt,
 };
 use crate::body::machine::{Machine, idx};
 
@@ -72,14 +73,19 @@ impl Machine<'_, '_> {
         let path = self.lang_path(lang, r);
         let callee = self.put_expr(Expr::Path(path), r);
         let start = idx(self.out.buffers.ids.len());
-        {  self.out.buffers.ids.extend(args.iter().map(|a| a.0)) };
+        {
+            self.out.buffers.ids.extend(args.iter().map(|a| a.0))
+        };
         self.put_expr(Expr::Call { callee, args: List { start, len: idx(args.len()) } }, r)
     }
 
     /// An expression naming a binding made here: a local with a path of no segments.
     pub(crate) fn hygienic_local(&mut self, pat: PatId, r: Range) -> ExprId {
         let segments = List { start: idx(self.out.buffers.rows.len()), len: 0 };
-        let path = self.put_path(PathRef { segments, absolute: false, scope: Some(self.scope()), lang: None }, r);
+        let path = self.put_path(
+            PathRef { segments, absolute: false, scope: Some(self.scope()), lang: None },
+            r,
+        );
         self.put_expr(Expr::Local { pat, path }, r)
     }
 
@@ -96,14 +102,19 @@ impl Machine<'_, '_> {
             return self.put_pat(Pat::Path(path), r);
         }
         let start = idx(self.out.buffers.ids.len());
-        {  self.out.buffers.ids.extend(elems.iter().map(|p| p.0)) };
-        self.put_pat(Pat::TupleStruct { path, elems: List { start, len: idx(elems.len()) }, rest: None }, r)
+        {
+            self.out.buffers.ids.extend(elems.iter().map(|p| p.0))
+        };
+        self.put_pat(
+            Pat::TupleStruct { path, elems: List { start, len: idx(elems.len()) }, rest: None },
+            r,
+        )
     }
 
     fn arms(&mut self, arms: &[Arm], r: Range) -> List {
         let start = idx(self.out.buffers.rows.len());
         for a in arms {
-            { 
+            {
                 self.out.buffers.rows.push(a.encode());
                 self.out.buffers.row_ranges.push(r);
             }
@@ -111,15 +122,33 @@ impl Machine<'_, '_> {
         List { start, len: idx(arms.len()) }
     }
 
-    pub(crate) fn block_of(&mut self, stmts: &[StmtId], tail: Option<ExprId>, kind: BlockKind, r: Range) -> ExprId {
+    pub(crate) fn block_of(
+        &mut self,
+        stmts: &[StmtId],
+        tail: Option<ExprId>,
+        kind: BlockKind,
+        r: Range,
+    ) -> ExprId {
         let start = idx(self.out.buffers.ids.len());
-        {  self.out.buffers.ids.extend(stmts.iter().map(|s| s.0)) };
+        {
+            self.out.buffers.ids.extend(stmts.iter().map(|s| s.0))
+        };
         let scope = self.scope();
-        self.put_expr(Expr::Block { stmts: List { start, len: idx(stmts.len()) }, tail, scope, kind }, r)
+        self.put_expr(
+            Expr::Block { stmts: List { start, len: idx(stmts.len()) }, tail, scope, kind },
+            r,
+        )
     }
 
     /// `for PAT in HEAD BODY`; the user's `break`s and `continue`s target `inner_loop`.
-    pub(crate) fn for_loop(&mut self, pat: PatId, head: ExprId, body: ExprId, cost: LoopCost, r: Range) -> ForParts {
+    pub(crate) fn for_loop(
+        &mut self,
+        pat: PatId,
+        head: ExprId,
+        body: ExprId,
+        cost: LoopCost,
+        r: Range,
+    ) -> ForParts {
         let head_r = self.out.buffers.expr_ranges.get(head.ix()).copied().unwrap_or(r);
         // `None => break`
         let break_ = self.put_expr(Expr::Break { value: None, target: None }, r);
@@ -131,15 +160,21 @@ impl Machine<'_, '_> {
         let iter = self.hygienic_bind("iter", true, head_r);
         // `Iterator::next(&mut iter)`
         let iter_ref = self.hygienic_local(iter, head_r);
-        let borrow = self.put_expr(Expr::Ref { mutbl: Mutbl::Mut, raw: false, operand: iter_ref }, head_r);
+        let borrow =
+            self.put_expr(Expr::Ref { mutbl: Mutbl::Mut, raw: false, operand: iter_ref }, head_r);
         let next = self.lang_call(LangItem::IteratorNext, &[borrow], head_r);
-        let arms = self.arms(&[Arm { pat: none, guard: None, body: break_ }, Arm { pat: some, guard: None, body }], r);
-        let inner = self.put_expr(Expr::Match { scrutinee: next, arms, source: MatchSource::ForLoop }, head_r);
+        let arms = self.arms(
+            &[Arm { pat: none, guard: None, body: break_ }, Arm { pat: some, guard: None, body }],
+            r,
+        );
+        let inner = self
+            .put_expr(Expr::Match { scrutinee: next, arms, source: MatchSource::ForLoop }, head_r);
         let stmt = self.put_stmt(Stmt::Expr { expr: inner, semi: false });
         let loop_body = self.block_of(&[stmt], None, BlockKind::Plain, r);
         // ForIndices authorizes bounds elision. Only method resolution can prove
         // that indices() is the compiler-provided method on this container.
-        let inner_loop = self.put_expr(Expr::Loop { body: loop_body, source: LoopSource::ForLoop, cost }, r);
+        let inner_loop =
+            self.put_expr(Expr::Loop { body: loop_body, source: LoopSource::ForLoop, cost }, r);
         if let Some(slot) = self.out.buffers.exprs.get_mut(break_.ix()) {
             *slot = Expr::Break { value: None, target: Some(inner_loop) }.encode();
         } else {
@@ -148,12 +183,19 @@ impl Machine<'_, '_> {
         // `match IntoIterator::into_iter(HEAD) { mut iter => loop { .. } }`
         let into_iter = self.lang_call(LangItem::IntoIterIntoIter, &[head], head_r);
         let arms = self.arms(&[Arm { pat: iter, guard: None, body: inner_loop }], r);
-        let outer = self.put_expr(Expr::Match { scrutinee: into_iter, arms, source: MatchSource::ForLoop }, r);
+        let outer = self
+            .put_expr(Expr::Match { scrutinee: into_iter, arms, source: MatchSource::ForLoop }, r);
         ForParts { outer, inner_loop }
     }
 
     /// `while COND BODY`: `loop { if COND BODY else { break } }`. Returns the loop.
-    pub(crate) fn while_loop(&mut self, cond: ExprId, body: ExprId, cost: LoopCost, r: Range) -> ExprId {
+    pub(crate) fn while_loop(
+        &mut self,
+        cond: ExprId,
+        body: ExprId,
+        cost: LoopCost,
+        r: Range,
+    ) -> ExprId {
         let break_ = self.put_expr(Expr::Break { value: None, target: None }, r);
         let stmt = self.put_stmt(Stmt::Expr { expr: break_, semi: false });
         let else_ = self.block_of(&[stmt], None, BlockKind::Plain, r);
@@ -198,21 +240,32 @@ impl Machine<'_, '_> {
         let continue_pat = self.lang_variant_pat(LangItem::ControlFlowContinue, &[val], r);
         let val_ref = self.hygienic_local(val, r);
         let arms = self.arms(
-            &[Arm { pat: break_pat, guard: None, body: leave }, Arm { pat: continue_pat, guard: None, body: val_ref }],
+            &[
+                Arm { pat: break_pat, guard: None, body: leave },
+                Arm { pat: continue_pat, guard: None, body: val_ref },
+            ],
             r,
         );
         self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r)
     }
 
     /// A range expression, by which ends it has.
-    pub(crate) fn range_expr(&mut self, lo: Option<ExprId>, hi: Option<ExprId>, inclusive: bool, r: Range) -> ExprId {
+    pub(crate) fn range_expr(
+        &mut self,
+        lo: Option<ExprId>,
+        hi: Option<ExprId>,
+        inclusive: bool,
+        r: Range,
+    ) -> ExprId {
         let lang = match (lo, hi, inclusive) {
             (None, None, false) => LangItem::RangeFull,
             (Some(_), None, false) => LangItem::RangeFrom,
             (None, Some(_), false) => LangItem::RangeTo,
             (Some(_), Some(_), false) => LangItem::Range,
             (None, Some(_), true) => LangItem::RangeToInclusive,
-            (Some(lo), Some(hi), true) => return self.lang_call(LangItem::RangeInclusiveNew, &[lo, hi], r),
+            (Some(lo), Some(hi), true) => {
+                return self.lang_call(LangItem::RangeInclusiveNew, &[lo, hi], r);
+            }
             (start, None, true) => {
                 // E0586; rustc goes on with the half-open range, and so does the lowering.
                 self.diag(DiagKind::InclusiveRangeNoEnd, r);
@@ -224,12 +277,16 @@ impl Machine<'_, '_> {
         for (field, e) in [("start", lo), ("end", hi)] {
             if let Some(e) = e {
                 let er = self.out.buffers.expr_ranges.get(e.ix()).copied().unwrap_or(r);
-                let init = FieldInit { name: self.synth_name(field, er), expr: e, shorthand: false };
+                let init =
+                    FieldInit { name: self.synth_name(field, er), expr: e, shorthand: false };
                 self.put_row(init.encode(), r);
             }
         }
         let n = usize::from(lo.is_some()) + usize::from(hi.is_some());
-        self.put_expr(Expr::Struct { path, fields: List { start, len: idx(n) }, base: StructBase::None }, r)
+        self.put_expr(
+            Expr::Struct { path, fields: List { start, len: idx(n) }, base: StructBase::None },
+            r,
+        )
     }
 
     /// `EXPR.await`.
@@ -247,7 +304,7 @@ impl Machine<'_, '_> {
     }
 
     /// `EXPR.do`: one-shot lexical algebraic effect suspension (`docs/plan/design/sans-io-machines.md`).
-        ///
+    ///
     /// Unlike `.await`, `.do` is legal in any function body without `async`; typeck proves
     /// `T: Request` and projects `<T as Request>::Answer`.
     pub(crate) fn do_op(&mut self, e: ExprId, r: Range) -> ExprId {
@@ -281,7 +338,7 @@ impl Machine<'_, '_> {
     /// A stage consumes its outer call. Only a bare argument of that call can
     /// select the insertion point. In particular, parentheses are real nodes.
     pub(crate) fn pipe_op(&mut self, lhs: ExprId, rhs: ExprId, r: Range) -> Expr {
-        let result = {  self.pipe_op_in(lhs, rhs, r) };
+        let result = { self.pipe_op_in(lhs, rhs, r) };
         match result {
             Ok(expr) => expr,
             Err(BadRow { .. }) => {
@@ -309,7 +366,8 @@ impl Machine<'_, '_> {
         let pure = |e: Expr| matches!(e, Expr::Lit(_) | Expr::Local { .. } | Expr::Path(_));
         // The left side may change a local or mutable static read by a preceding operand.
         let lhs_effect = !pure(view.expr(lhs)?);
-        let needs_hoist = |e: Expr| !pure(e) || (lhs_effect && matches!(e, Expr::Local { .. } | Expr::Path(_)));
+        let needs_hoist =
+            |e: Expr| !pure(e) || (lhs_effect && matches!(e, Expr::Local { .. } | Expr::Path(_)));
         let target_expr = view.expr(target)?;
         let mut hoist = needs_hoist(target_expr);
         let mut walk = !pure(target_expr);
@@ -372,7 +430,7 @@ impl Machine<'_, '_> {
             *ids.get_mut(index).ok_or(bad_ids)? = input.0;
             args
         } else {
-            { 
+            {
                 self.out.buffers.ids.push(input.0);
                 for i in args.range() {
                     let id = *self.out.buffers.ids.get(i).ok_or(bad_ids)?;
@@ -386,13 +444,16 @@ impl Machine<'_, '_> {
                 let first = idx(self.out.buffers.rows.len());
                 first.checked_add(labels.len).ok_or(bad_labels)?;
                 for i in labels.range() {
-                    let mut label = CallArgLabel::decode(*self.out.buffers.rows.get(i).ok_or(bad_labels)?)?;
+                    let mut label =
+                        CallArgLabel::decode(*self.out.buffers.rows.get(i).ok_or(bad_labels)?)?;
                     let range = *self.out.buffers.row_ranges.get(i).ok_or(bad_labels)?;
                     label.arg_index = label.arg_index.checked_add(1).ok_or(bad_labels)?;
                     self.put_row(label.encode(), range);
                 }
                 let shifted = List { start: first, len: labels.len };
-                {  self.out.buffers.call_arg_labels.push((start, shifted)) };
+                {
+                    self.out.buffers.call_arg_labels.push((start, shifted))
+                };
             }
             List { start, len: added }
         };
@@ -442,15 +503,21 @@ impl Machine<'_, '_> {
                 if work.len() >= limit {
                     return Err(bad);
                 }
-                { work.push(child) };
+                {
+                    work.push(child)
+                };
                 Ok(())
             };
             let mut children = List::EMPTY;
             let mut initializers = List::EMPTY;
             let mut spread = StructBase::None;
             match view.expr(id)? {
-                Expr::Missing | Expr::Lit(_) | Expr::Local { .. } | Expr::Path(_)
-                | Expr::Continue { .. } | Expr::MacroCall { .. }
+                Expr::Missing
+                | Expr::Lit(_)
+                | Expr::Local { .. }
+                | Expr::Path(_)
+                | Expr::Continue { .. }
+                | Expr::MacroCall { .. }
                 | Expr::OffsetOf { .. } => {}
                 Expr::Assign { lhs, rhs } => {
                     if !discard(lhs)? {
@@ -462,7 +529,8 @@ impl Machine<'_, '_> {
                     let asm = view.asm_form(view.row(row)?)?;
                     for &raw in view.rows(asm.operands)? {
                         let op = view.asm_operand(raw)?;
-                        if !matches!(op.kind, AsmKind::Out | AsmKind::LateOut) || !discard(op.expr)? {
+                        if !matches!(op.kind, AsmKind::Out | AsmKind::LateOut) || !discard(op.expr)?
+                        {
                             push(op.expr)?;
                         }
                         if let Some(output) = op.out_expr {
@@ -477,19 +545,28 @@ impl Machine<'_, '_> {
                         invalid.push(id);
                     }
                 }
-                Expr::Paren(e) | Expr::Await(e) | Expr::Do(e) | Expr::Defer(e)
-                | Expr::Let { init: e, .. } | Expr::Loop { body: e, .. }
+                Expr::Paren(e)
+                | Expr::Await(e)
+                | Expr::Do(e)
+                | Expr::Defer(e)
+                | Expr::Let { init: e, .. }
+                | Expr::Loop { body: e, .. }
                 | Expr::Become { value: e }
-                | Expr::Field { base: e, .. } | Expr::TupleField { base: e, .. }
-                | Expr::Unary { operand: e, .. } | Expr::Ref { operand: e, .. }
-                | Expr::OutRef { operand: e } | Expr::Cast { operand: e, .. } => push(e)?,
+                | Expr::Field { base: e, .. }
+                | Expr::TupleField { base: e, .. }
+                | Expr::Unary { operand: e, .. }
+                | Expr::Ref { operand: e, .. }
+                | Expr::OutRef { operand: e }
+                | Expr::Cast { operand: e, .. } => push(e)?,
                 Expr::Break { value, .. } | Expr::Return { value } | Expr::Yield { value } => {
                     if let Some(e) = value {
                         push(e)?;
                     }
                 }
-                Expr::Binary { lhs, rhs, .. } | Expr::AssignOp { lhs, rhs, .. }
-                | Expr::Index { base: lhs, index: rhs } | Expr::Repeat { elem: lhs, len: rhs }
+                Expr::Binary { lhs, rhs, .. }
+                | Expr::AssignOp { lhs, rhs, .. }
+                | Expr::Index { base: lhs, index: rhs }
+                | Expr::Repeat { elem: lhs, len: rhs }
                 | Expr::ReflectedField { base: lhs, field: rhs }
                 | Expr::InlineFor { iter: lhs, body: rhs, .. } => {
                     push(lhs)?;
@@ -602,12 +679,7 @@ impl Machine<'_, '_> {
     }
 
     /// Appends `__errdefer_armed = false;` statements for every `flag` in `flags`.
-    pub(crate) fn errdefer_disarm_stmts(
-        &mut self,
-        flags: &[PatId],
-        r: Range,
-        out: &mut Vec<u32>
-    ) {
+    pub(crate) fn errdefer_disarm_stmts(&mut self, flags: &[PatId], r: Range, out: &mut Vec<u32>) {
         for &flag in flags {
             let lhs = self.hygienic_local(flag, r);
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
@@ -635,7 +707,9 @@ impl Machine<'_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.ids.push(stmt.0) };
+                {
+                    self.out.buffers.ids.push(stmt.0)
+                };
             }
             let ret = self.put_expr(Expr::Return { value: None }, r);
             return Expr::Block {
@@ -650,17 +724,14 @@ impl Machine<'_, '_> {
         // `Ok(vec![])`, `Err(e.into())`, `Box<dyn Error>`) never loses the expected return type
         // when branching through `Try::branch`.
         let ret_pat = self.hygienic_bind("errdefer_ret", false, r);
-        let bind_stmt = self.put_stmt(Stmt::Let {
-            pat: ret_pat,
-            ty: None,
-            init: Some(val),
-            else_: None,
-        });
+        let bind_stmt =
+            self.put_stmt(Stmt::Let { pat: ret_pat, ty: None, init: Some(val), else_: None });
         let false_lit = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
         let ret_constrain_ref = self.hygienic_local(ret_pat, r);
         let dead_ret = self.put_expr(Expr::Return { value: Some(ret_constrain_ref) }, r);
         let dead_then = self.block_of(&[], Some(dead_ret), BlockKind::Plain, r);
-        let constrain_if = self.put_expr(Expr::If { cond: false_lit, then: dead_then, else_: None }, r);
+        let constrain_if =
+            self.put_expr(Expr::If { cond: false_lit, then: dead_then, else_: None }, r);
         let constrain_stmt = self.put_stmt(Stmt::Expr { expr: constrain_if, semi: true });
 
         let ret_branch_ref = self.hygienic_local(ret_pat, r);
@@ -674,7 +745,9 @@ impl Machine<'_, '_> {
             let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
             let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
             let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-            {  self.out.buffers.ids.push(stmt.0) };
+            {
+                self.out.buffers.ids.push(stmt.0)
+            };
         }
         let ok_ref = self.hygienic_local(ok_pat, r);
         let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -701,9 +774,10 @@ impl Machine<'_, '_> {
             ],
             r,
         );
-        let matched = self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
+        let matched =
+            self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
         let outer_start = idx(self.out.buffers.ids.len());
-        { 
+        {
             self.out.buffers.ids.push(bind_stmt.0);
             self.out.buffers.ids.push(constrain_stmt.0);
         }
@@ -730,17 +804,14 @@ impl Machine<'_, '_> {
     ) -> ExprId {
         if is_fn_root {
             let ret_pat = self.hygienic_bind("errdefer_ret", false, r);
-            let bind_stmt = self.put_stmt(Stmt::Let {
-                pat: ret_pat,
-                ty: None,
-                init: Some(tail),
-                else_: None,
-            });
+            let bind_stmt =
+                self.put_stmt(Stmt::Let { pat: ret_pat, ty: None, init: Some(tail), else_: None });
             let false_lit = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
             let ret_constrain_ref = self.hygienic_local(ret_pat, r);
             let dead_ret = self.put_expr(Expr::Return { value: Some(ret_constrain_ref) }, r);
             let dead_then = self.block_of(&[], Some(dead_ret), BlockKind::Plain, r);
-            let constrain_if = self.put_expr(Expr::If { cond: false_lit, then: dead_then, else_: None }, r);
+            let constrain_if =
+                self.put_expr(Expr::If { cond: false_lit, then: dead_then, else_: None }, r);
             let constrain_stmt = self.put_stmt(Stmt::Expr { expr: constrain_if, semi: true });
 
             let ret_branch_ref = self.hygienic_local(ret_pat, r);
@@ -753,7 +824,9 @@ impl Machine<'_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.ids.push(stmt.0) };
+                {
+                    self.out.buffers.ids.push(stmt.0)
+                };
             }
             let ok_ref = self.hygienic_local(ok_pat, r);
             let from_ok = self.lang_call(LangItem::TryTraitFromOutput, &[ok_ref], r);
@@ -777,24 +850,25 @@ impl Machine<'_, '_> {
                 ],
                 r,
             );
-            let matched = self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
+            let matched =
+                self.put_expr(Expr::Match { scrutinee: branch, arms, source: MatchSource::Try }, r);
             self.block_of(&[bind_stmt, constrain_stmt], Some(matched), BlockKind::Plain, r)
         } else {
             let val_pat = self.hygienic_bind("val", false, r);
-            let bind_stmt = self.put_stmt(Stmt::Let {
-                pat: val_pat,
-                ty: None,
-                init: Some(tail),
-                else_: None,
-            });
+            let bind_stmt =
+                self.put_stmt(Stmt::Let { pat: val_pat, ty: None, init: Some(tail), else_: None });
             let start = idx(self.out.buffers.ids.len());
-            {  self.out.buffers.ids.push(bind_stmt.0) };
+            {
+                self.out.buffers.ids.push(bind_stmt.0)
+            };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.ids.push(stmt.0) };
+                {
+                    self.out.buffers.ids.push(stmt.0)
+                };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             self.put_expr(
@@ -822,20 +896,20 @@ impl Machine<'_, '_> {
     ) -> (ExprId, ExprId) {
         if let (false, Some(val)) = (want_loop, value) {
             let val_pat = self.hygienic_bind("val", false, r);
-            let bind_stmt = self.put_stmt(Stmt::Let {
-                pat: val_pat,
-                ty: None,
-                init: Some(val),
-                else_: None,
-            });
+            let bind_stmt =
+                self.put_stmt(Stmt::Let { pat: val_pat, ty: None, init: Some(val), else_: None });
             let start = idx(self.out.buffers.ids.len());
-            {  self.out.buffers.ids.push(bind_stmt.0) };
+            {
+                self.out.buffers.ids.push(bind_stmt.0)
+            };
             for &flag in flags {
                 let lhs = self.hygienic_local(flag, r);
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.ids.push(stmt.0) };
+                {
+                    self.out.buffers.ids.push(stmt.0)
+                };
             }
             let val_ref = self.hygienic_local(val_pat, r);
             let jump = self.put_expr(Expr::Break { value: Some(val_ref), target: None }, r);
@@ -856,7 +930,9 @@ impl Machine<'_, '_> {
                 let rhs = self.put_expr(Expr::Lit(Lit::Bool(false)), r);
                 let assign = self.put_expr(Expr::Assign { lhs, rhs }, r);
                 let stmt = self.put_stmt(Stmt::Expr { expr: assign, semi: true });
-                {  self.out.buffers.ids.push(stmt.0) };
+                {
+                    self.out.buffers.ids.push(stmt.0)
+                };
             }
             let jump = if want_loop {
                 self.put_expr(Expr::Continue { target: None }, r)
@@ -878,7 +954,13 @@ impl Machine<'_, '_> {
 
     /// An async or generator function's parameters (`pats`, the written patterns) become the coroutine's
     /// moved arguments. Returns the body's root and the fn's parameter patterns, in `ids`.
-    pub(crate) fn coroutine_fn(&mut self, kind: CoroutineKind, pats: &[u32], body: ExprId, r: Range) -> (ExprId, List) {
+    pub(crate) fn coroutine_fn(
+        &mut self,
+        kind: CoroutineKind,
+        pats: &[u32],
+        body: ExprId,
+        r: Range,
+    ) -> (ExprId, List) {
         let mut stmts = alloc::vec::Vec::<StmtId>::new();
         let mut params = alloc::vec::Vec::<u32>::new();
         for (n, &orig) in pats.iter().enumerate() {
@@ -886,26 +968,36 @@ impl Machine<'_, '_> {
                 params.push(NONE);
                 continue;
             };
-            let (Some(&pr), Some(&row)) = (
-                self.out.buffers.pat_ranges.get(orig.ix()), self.out.buffers.pats.get(orig.ix()),
-            ) else {
+            let (Some(&pr), Some(&row)) =
+                (self.out.buffers.pat_ranges.get(orig.ix()), self.out.buffers.pats.get(orig.ix()))
+            else {
                 self.parse_error();
                 params.push(NONE);
                 continue;
             };
             let pat = Pat::decode(row);
-            let simple = if let Ok(Pat::Bind { ann: BindAnn { by_ref: None, .. }, name, sub: None, .. }) = pat {
-                Some(name)
-            } else {
-                None
-            };
+            let simple =
+                if let Ok(Pat::Bind {
+                    ann: BindAnn { by_ref: None, .. }, name, sub: None, ..
+                }) = pat
+                {
+                    Some(name)
+                } else {
+                    None
+                };
             match simple {
                 // `x: T` => `x: T`, then `let x = x;`, the written pattern kept.
                 Some(name) => {
                     let ann = BindAnn { by_ref: None, mutable: false };
-                    let param = self.put_pat(Pat::Bind { ann, name, sub: None, shadows: None, ty: None }, pr);
+                    let param = self
+                        .put_pat(Pat::Bind { ann, name, sub: None, shadows: None, ty: None }, pr);
                     let init = self.hygienic_local(param, pr);
-                    stmts.push(self.put_stmt(Stmt::Let { pat: orig, ty: None, init: Some(init), else_: None }));
+                    stmts.push(self.put_stmt(Stmt::Let {
+                        pat: orig,
+                        ty: None,
+                        init: Some(init),
+                        else_: None,
+                    }));
                     params.push(param.0);
                 }
                 // `PAT: T` => `__argN: T`, then `let mut __argN = __argN; let PAT = __argN;`.
@@ -919,9 +1011,19 @@ impl Machine<'_, '_> {
                     let param = self.hygienic_bind(text.as_str(), false, pr);
                     let moved = self.hygienic_bind(text.as_str(), true, pr);
                     let init = self.hygienic_local(param, pr);
-                    stmts.push(self.put_stmt(Stmt::Let { pat: moved, ty: None, init: Some(init), else_: None }));
+                    stmts.push(self.put_stmt(Stmt::Let {
+                        pat: moved,
+                        ty: None,
+                        init: Some(init),
+                        else_: None,
+                    }));
                     let init = self.hygienic_local(moved, pr);
-                    stmts.push(self.put_stmt(Stmt::Let { pat: orig, ty: None, init: Some(init), else_: None }));
+                    stmts.push(self.put_stmt(Stmt::Let {
+                        pat: orig,
+                        ty: None,
+                        init: Some(init),
+                        else_: None,
+                    }));
                     params.push(param.0);
                 }
             }
@@ -957,7 +1059,7 @@ impl Machine<'_, '_> {
     /// walked breadth first (a node's children consecutive), the patterns made from the last
     /// node back, so every pattern is written after its children.
     pub(crate) fn destructuring_assign(&mut self, lhs: ExprId, rhs: ExprId) -> Expr {
-        let result = {  self.destructuring_assign_in(lhs, rhs) };
+        let result = { self.destructuring_assign_in(lhs, rhs) };
         match result {
             Some(expr) => expr,
             None => {
@@ -987,8 +1089,14 @@ impl Machine<'_, '_> {
                 let kid = match n.shape {
                     // The struct expression's field rows (`put_rows(f, ROW_FIELD_INIT)`): one that
                     // does not read back is a bug of the lowering, never a field skipped.
-                    Shape::Struct { .. } => FieldInit::decode(*self.out.buffers.rows.get(at)?).ok()?.expr,
-                    Shape::Place | Shape::Rest | Shape::Wild | Shape::Tuple | Shape::Slice
+                    Shape::Struct { .. } => {
+                        FieldInit::decode(*self.out.buffers.rows.get(at)?).ok()?.expr
+                    }
+                    Shape::Place
+                    | Shape::Rest
+                    | Shape::Wild
+                    | Shape::Tuple
+                    | Shape::Slice
                     | Shape::TupleStruct(_) => ExprId(*self.out.buffers.ids.get(at)?),
                 };
                 let mut a = self.assignee(kid, within)?;
@@ -1027,8 +1135,12 @@ impl Machine<'_, '_> {
                             }
                         }
                     }
-                    Shape::Place | Shape::Wild | Shape::Struct { .. } | Shape::Tuple
-                    | Shape::TupleStruct(_) | Shape::Slice => kids.push(p.0),
+                    Shape::Place
+                    | Shape::Wild
+                    | Shape::Struct { .. }
+                    | Shape::Tuple
+                    | Shape::TupleStruct(_)
+                    | Shape::Slice => kids.push(p.0),
                 }
             }
             let pat = match n.shape {
@@ -1053,12 +1165,17 @@ impl Machine<'_, '_> {
                         let at = usize::try_from(n.src.start.checked_add(k.index)?).ok()?;
                         let init = FieldInit::decode(*self.out.buffers.rows.get(at)?).ok()?;
                         let kr = *self.out.buffers.expr_ranges.get(k.expr.ix())?;
-                        { 
-                            self.out.buffers.rows.push(FieldPat { name: init.name, pat: *p, shorthand: false }.encode());
+                        {
+                            self.out.buffers.rows.push(
+                                FieldPat { name: init.name, pat: *p, shorthand: false }.encode(),
+                            );
                             self.out.buffers.row_ranges.push(kr);
                         }
                     }
-                    let fields = List { start, len: u32::try_from(self.out.buffers.rows.len()).ok()?.checked_sub(start)? };
+                    let fields = List {
+                        start,
+                        len: u32::try_from(self.out.buffers.rows.len()).ok()?.checked_sub(start)?,
+                    };
                     self.put_pat(Pat::Struct { path, fields, rest }, er)
                 }
             };
@@ -1066,7 +1183,15 @@ impl Machine<'_, '_> {
         }
         // The `let`, then each place's assignment, in the order written: a preorder walk.
         let mut stmts = alloc::vec::Vec::<u32>::new();
-        stmts.push(self.put_stmt(Stmt::Let { pat: *pats.first()?, ty: None, init: Some(rhs), else_: None }).0);
+        stmts.push(
+            self.put_stmt(Stmt::Let {
+                pat: *pats.first()?,
+                ty: None,
+                init: Some(rhs),
+                else_: None,
+            })
+            .0,
+        );
         let mut stack = alloc::vec::Vec::<u32>::new();
         stack.push(0);
         while let Some(i) = stack.pop() {
@@ -1088,7 +1213,10 @@ impl Machine<'_, '_> {
         for n in nodes.iter() {
             let mut cur = n.outer;
             while cur != n.expr {
-                let Ok(Expr::Paren(inner)) = Expr::decode(*self.out.buffers.exprs.get(cur.ix())?) else { return None };
+                let Ok(Expr::Paren(inner)) = Expr::decode(*self.out.buffers.exprs.get(cur.ix())?)
+                else {
+                    return None;
+                };
                 if inner.0 >= cur.0 {
                     return None;
                 }
@@ -1098,7 +1226,9 @@ impl Machine<'_, '_> {
             if matches!(n.shape, Shape::Place) {
                 continue;
             }
-            if let Ok(Expr::Call { callee, .. }) = Expr::decode(*self.out.buffers.exprs.get(n.expr.ix())?) {
+            if let Ok(Expr::Call { callee, .. }) =
+                Expr::decode(*self.out.buffers.exprs.get(n.expr.ix())?)
+            {
                 *self.out.buffers.exprs.get_mut(callee.ix())? = Expr::Missing.encode();
             }
             *self.out.buffers.exprs.get_mut(n.expr.ix())? = Expr::Missing.encode();
@@ -1126,7 +1256,9 @@ impl Machine<'_, '_> {
                 Ok(Expr::Tuple { elems }) => (shape, src) = (Shape::Tuple, elems),
                 Ok(Expr::Array { elems }) => (shape, src) = (Shape::Slice, elems),
                 Ok(Expr::Call { callee, args }) => {
-                    if let Ok(Expr::Path(path)) = Expr::decode(*self.out.buffers.exprs.get(callee.ix())?) {
+                    if let Ok(Expr::Path(path)) =
+                        Expr::decode(*self.out.buffers.exprs.get(callee.ix())?)
+                    {
                         (shape, src) = (Shape::TupleStruct(path), args);
                     }
                 }
@@ -1157,9 +1289,9 @@ impl Machine<'_, '_> {
                                     .and_then(|id| usize::try_from(id).ok())
                                     .and_then(|i| self.out.buffers.expr_ranges.get(i).copied())
                                     .or_else(|| {
-                                        usize::try_from(cur.0)
-                                            .ok()
-                                            .and_then(|i| self.out.buffers.expr_ranges.get(i).copied())
+                                        usize::try_from(cur.0).ok().and_then(|i| {
+                                            self.out.buffers.expr_ranges.get(i).copied()
+                                        })
                                     })
                                     .unwrap_or(Range::new(0, 0));
                                 self.diag(DiagKind::FruInDestructuringAssignment, br);
@@ -1171,16 +1303,44 @@ impl Machine<'_, '_> {
                 }
                 Err(_) => return None,
                 Ok(
-                    Expr::Missing | Expr::Lit(_) | Expr::Local { .. } | Expr::Path(_) | Expr::Block { .. }
-                    | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. }
-                    | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. }
-                    | Expr::Yield { .. } | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. }
-                    | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. }
-                    | Expr::Ref { .. } | Expr::OutRef { .. } | Expr::Cast { .. } | Expr::Repeat { .. }
-                    | Expr::Index { .. } | Expr::ReflectedField { .. } | Expr::Closure { .. }
-                    | Expr::FormatArgs { .. } | Expr::MacroCall { .. } | Expr::Asm { .. } | Expr::OffsetOf { .. }
-                    | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_) | Expr::Record { .. }
-                    | Expr::InlineFor { .. } | Expr::InferredVariant { .. },
+                    Expr::Missing
+                    | Expr::Lit(_)
+                    | Expr::Local { .. }
+                    | Expr::Path(_)
+                    | Expr::Block { .. }
+                    | Expr::If { .. }
+                    | Expr::Let { .. }
+                    | Expr::Match { .. }
+                    | Expr::Loop { .. }
+                    | Expr::Break { .. }
+                    | Expr::Continue { .. }
+                    | Expr::Return { .. }
+                    | Expr::Become { .. }
+                    | Expr::Yield { .. }
+                    | Expr::MethodCall { .. }
+                    | Expr::Field { .. }
+                    | Expr::TupleField { .. }
+                    | Expr::Unary { .. }
+                    | Expr::Binary { .. }
+                    | Expr::Assign { .. }
+                    | Expr::AssignOp { .. }
+                    | Expr::Ref { .. }
+                    | Expr::OutRef { .. }
+                    | Expr::Cast { .. }
+                    | Expr::Repeat { .. }
+                    | Expr::Index { .. }
+                    | Expr::ReflectedField { .. }
+                    | Expr::Closure { .. }
+                    | Expr::FormatArgs { .. }
+                    | Expr::MacroCall { .. }
+                    | Expr::Asm { .. }
+                    | Expr::OffsetOf { .. }
+                    | Expr::Await(_)
+                    | Expr::Do(_)
+                    | Expr::Defer(_)
+                    | Expr::Record { .. }
+                    | Expr::InlineFor { .. }
+                    | Expr::InferredVariant { .. },
                 ) => {}
             }
             break;
@@ -1220,7 +1380,10 @@ enum Shape {
     Tuple,
     Slice,
     TupleStruct(PathIdx),
-    Struct { path: PathIdx, rest: bool },
+    Struct {
+        path: PathIdx,
+        rest: bool,
+    },
 }
 
 #[cfg(test)]
@@ -1234,7 +1397,8 @@ mod tests {
             "fn f(a: &[u8]) { for i in ((&a).indices()) { let _ = a[i]; } }",
             "fn f(a: Soa<Row>) { for i in a.indices() {} }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "lower body")?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule)
+                .map_err(|_| "lower body")?;
             let view = body.view();
             assert!(view.diags.is_empty(), "{src}");
             let mut loops = 0;
@@ -1257,16 +1421,21 @@ mod tests {
             "fn f() { S(.., x, ..) = S(1, 2); }",
             "fn f() { [.., x, ..] = [1, 2]; }",
         ] {
-            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "lower body")?;
+            let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule)
+                .map_err(|_| "lower body")?;
             let view = body.view();
             let mut diags = view.diags();
             let diag = diags.next().ok_or("missing diagnostic")?.map_err(|_| "diagnostic")?;
             assert_eq!(diag.kind, DiagKind::Syntax);
-            assert_eq!(usize::try_from(diag.range.raw().start).map_err(|_| "range start")?, src.rfind("..").ok_or("rest")?);
+            assert_eq!(
+                usize::try_from(diag.range.raw().start).map_err(|_| "range start")?,
+                src.rfind("..").ok_or("rest")?
+            );
             assert!(diags.next().is_none());
         }
         let src = "fn f() { (.., S(x, ..), [.., y]) = (1, S(2), [3]); }";
-        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "lower body")?;
+        let body = lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule)
+            .map_err(|_| "lower body")?;
         assert!(body.view().diags.is_empty());
         Ok(())
     }

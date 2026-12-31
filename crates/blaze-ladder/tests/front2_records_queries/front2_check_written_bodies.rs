@@ -28,7 +28,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use crate::test_assert::Must;
 use std::collections::HashMap;
 
@@ -91,7 +90,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -100,7 +103,8 @@ impl Load<'static> for Kept {
         let origins = if bytes.is_empty() {
             (&[][..], &[][..])
         } else {
-            blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("origins of {call:?}: {e}"))
+            blaze_scope::expansion_origins::split(bytes)
+                .unwrap_or_else(|e| panic!("origins of {call:?}: {e}"))
         };
         Some(LoadedExpansion { text, origins: Some(origins) })
     }
@@ -118,34 +122,81 @@ struct Seen {
 fn every_written_body_is_checked_over_records() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
-    let placed: Vec<(String, String)> = vec![("/project/src/main.rs".to_string(), MAIN.to_string())];
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let placed: Vec<(String, String)> =
+        vec![("/project/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "project", dir: "/project/", root: "/project/src/main.rs", files: &placed, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "project",
+        dir: "/project/",
+        root: "/project/src/main.rs",
+        files: &placed,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let position = |name: &str| crate_names.iter().position(|n| *n == name);
     let core = position("core").must("a crate named core");
-    let lang_crates: Vec<usize> = [Some(0), Some(core), position("alloc"), position("std"), position("bstd"), position("blaze_std")].into_iter().flatten().collect();
+    let lang_crates: Vec<usize> = [
+        Some(0),
+        Some(core),
+        position("alloc"),
+        position("std"),
+        position("bstd"),
+        position("blaze_std"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
 
     // The records the solve writes: what the command reads.
     let kept = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new() };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode(c).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
             kept.expansions.push(
                 c.expansions
                     .iter()
                     .filter_map(|(call, e)| {
                         let m = e.made?;
                         let bytes: &'static [u8] = match &m.origins {
-                            Ok(b) => aligned(b, std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))),
-                            Err(blaze_scope::expansion_origins::OriginsError::Rewritten { .. } | blaze_scope::expansion_origins::OriginsError::Unplaced { .. }) => &[],
+                            Ok(b) => aligned(
+                                b,
+                                std::boxed::Box::leak(std::boxed::Box::new(
+                                    blaze_scope::resolve::ScopeStorage::default(),
+                                )),
+                            ),
+                            Err(
+                                blaze_scope::expansion_origins::OriginsError::Rewritten { .. }
+                                | blaze_scope::expansion_origins::OriginsError::Unplaced { .. },
+                            ) => &[],
                             Err(err) => panic!("origins of {call:x}: {err:?}"),
                         };
                         Some((*call, (leak(m.text), bytes)))
@@ -155,14 +206,24 @@ fn every_written_body_is_checked_over_records() {
         }
         kept
     };
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
 
     // CONTROL: the listed bodies alone, each checked (the path before `each_body`).
     let (listed_count, listed_e0308) = {
-        let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+        let mut world = ProjectWorld::from_records(records, frame, &lang_crates)
+            .unwrap_or_else(|e| panic!("front2 over records: {e}"));
         let listed: Vec<BodyRef<'static>> = world.bodies().iter().map(|(b, _)| *b).collect();
         let mut e0308 = 0usize;
         for b in listed.iter() {
@@ -170,14 +231,23 @@ fn every_written_body_is_checked_over_records() {
         }
         (listed.len(), e0308)
     };
-    assert!(listed_count >= 4, "listed: `std::main!` launcher fns, `outer`, and the two derived `eq`s (got {listed_count})");
+    assert!(
+        listed_count >= 4,
+        "listed: `std::main!` launcher fns, `outer`, and the two derived `eq`s (got {listed_count})"
+    );
     // `deep` is a local fn inside `outer`/`mid`, so `list_bodies` alone misses its E0308 (at most
     // `main`'s E0308 can be listed directly when `std::main!` emits it at top level).
-    assert!(listed_e0308 <= 1, "the control: `deep`'s planted E0308 is in a local fn (got {listed_e0308})");
-    println!("CONTROL list_bodies alone: {listed_count} bodies, {listed_e0308} E0308 (deep is never checked)");
+    assert!(
+        listed_e0308 <= 1,
+        "the control: `deep`'s planted E0308 is in a local fn (got {listed_e0308})"
+    );
+    println!(
+        "CONTROL list_bodies alone: {listed_count} bodies, {listed_e0308} E0308 (deep is never checked)"
+    );
 
     // THE FIX: every body, the local fns reached through the bodies that keep them.
-    let mut world = ProjectWorld::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let mut world = ProjectWorld::from_records(records, frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over records: {e}"));
     let reached = world.each_body(|w, b| w.check(b));
     let seen: Vec<Seen> = reached
         .iter()
@@ -206,11 +276,25 @@ fn every_written_body_is_checked_over_records() {
     // `main`'s written body: the launcher's local `main` (the launcher itself is listed, not
     // local, so the one local `main` is the written one).
     let main = one_local("main");
-    assert_eq!(main.codes.iter().filter(|c| **c == "E0308").count(), 1, "the written main's planted E0308; its codes {:?}", main.codes);
+    assert_eq!(
+        main.codes.iter().filter(|c| **c == "E0308").count(),
+        1,
+        "the written main's planted E0308; its codes {:?}",
+        main.codes
+    );
     let mid = one_local("mid");
-    assert!(!mid.codes.contains(&"E0308"), "`mid` holds no planted error; its codes {:?}", mid.codes);
+    assert!(
+        !mid.codes.contains(&"E0308"),
+        "`mid` holds no planted error; its codes {:?}",
+        mid.codes
+    );
     let deep = one_local("deep");
-    assert_eq!(deep.codes.iter().filter(|c| **c == "E0308").count(), 1, "`deep`'s planted E0308; its codes {:?}", deep.codes);
+    assert_eq!(
+        deep.codes.iter().filter(|c| **c == "E0308").count(),
+        1,
+        "`deep`'s planted E0308; its codes {:?}",
+        deep.codes
+    );
 
     // The derived `eq`s: members a macro wrote, found by their impl's text.
     let derived = |of: &str| -> &Seen {
@@ -221,13 +305,25 @@ fn every_written_body_is_checked_over_records() {
                 records.text_of(container).is_some_and(|it| it.text.contains(of))
             })
             .collect();
-        assert_eq!(found.len(), 1, "exactly one derived `eq` of `{of}` is reached; got {}", found.len());
+        assert_eq!(
+            found.len(),
+            1,
+            "exactly one derived `eq` of `{of}` is reached; got {}",
+            found.len()
+        );
         found[0]
     };
     let holds = derived("Holds");
-    assert!(!holds.clean, "the derived `eq` of `Holds` compares a `NoEq`, which is not `PartialEq`: not clean");
+    assert!(
+        !holds.clean,
+        "the derived `eq` of `Holds` compares a `NoEq`, which is not `PartialEq`: not clean"
+    );
     let fine = derived("Fine");
-    assert!(fine.clean, "the derived `eq` of `Fine` (a `u8` field) checks clean; its codes {:?}", fine.codes);
+    assert!(
+        fine.clean,
+        "the derived `eq` of `Fine` (a `u8` field) checks clean; its codes {:?}",
+        fine.codes
+    );
 
     println!(
         "WRITTEN BODIES: {} bodies reached, E0308 in the written main and in deep; derived eq: Holds {:?}, Fine clean",

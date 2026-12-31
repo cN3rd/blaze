@@ -4,11 +4,11 @@
 //! - **Tail-Call Optimization (`TCO`) site detection** (`r = call f(args); return r` -> `b f`)
 //! - **Dense switch jump-table planner** (O(1) PC-relative `ldrsw` + `br` dispatch).
 
+use alloc::vec::Vec;
 use blaze_lir::{
     Block, Op, Ty, View,
     func::{Conv, ParamKind, Sig, SigId},
 };
-use alloc::vec::Vec;
 
 use crate::scalar::vec_filled;
 
@@ -16,8 +16,6 @@ use super::{
     lir_helpers::{for_each_edge, for_each_succ},
     x86_64::{X64Abi, next_x64_arg},
 };
-
-
 
 #[cfg(test)]
 #[test]
@@ -139,14 +137,17 @@ fn frame_escape_blocks(view: &View<'_>) -> alloc::vec::Vec<bool> {
 
         // Seed the flood at the escaping use, not the address definition or phi edge.
         for (b, (&reach, escape)) in reachable.iter().zip(escaped.as_mut_slice()).enumerate() {
-            if reach && (*escape || view.block(Block(u32_of(b))).any(|i| escapes_frame(view, i, &taint))) {
+            if reach
+                && (*escape || view.block(Block(u32_of(b))).any(|i| escapes_frame(view, i, &taint)))
+            {
                 *escape = true;
                 work.push(b);
             }
         }
         flood_blocks(view, escaped.as_mut_slice(), &mut work)?;
         Some(escaped)
-    })().unwrap_or_else(|| { vec_filled(view.blocks(), true) })
+    })()
+    .unwrap_or_else(|| vec_filled(view.blocks(), true))
 }
 
 fn escapes_frame(view: &View<'_>, inst: usize, taint: &[bool]) -> bool {
@@ -165,7 +166,8 @@ fn escapes_frame(view: &View<'_>, inst: usize, taint: &[bool]) -> bool {
         }
         blaze_lir::FrameEscape::SecondAndThird => {
             args.value();
-            taint.get(args.value().index()).copied().unwrap_or(true) || taint.get(args.value().index()).copied().unwrap_or(true)
+            taint.get(args.value().index()).copied().unwrap_or(true)
+                || taint.get(args.value().index()).copied().unwrap_or(true)
         }
         blaze_lir::FrameEscape::All => {
             let mut escapes = false;
@@ -272,7 +274,8 @@ fn tail_call_sites(
     for inst in 0..len {
         let op = view.op(inst);
         is_tail.push(matches!(op, Op::TailCall | Op::TailCallIndirect));
-        may_escape |= op.properties().frame_address || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
+        may_escape |= op.properties().frame_address
+            || matches!(op, Op::TargetIntrinsic | Op::Asm | Op::AsmBr);
     }
     let func_sig = view.sig(SigId(view.head.sig));
     let Some(abi) = target.register_abi(view, func_sig) else {
@@ -315,9 +318,11 @@ fn tail_call_sites(
         if call_sig.rets.len() != func_sig.rets.len() {
             continue;
         }
-        let rets_match = call_sig.rets.iter().zip(func_sig.rets.iter()).all(|(a, b)| {
-            a.ty == b.ty && a.kind == b.kind && a.ext == b.ext
-        });
+        let rets_match = call_sig
+            .rets
+            .iter()
+            .zip(func_sig.rets.iter())
+            .all(|(a, b)| a.ty == b.ty && a.kind == b.kind && a.ext == b.ext);
         if !rets_match {
             continue;
         }
@@ -337,8 +342,13 @@ fn tail_call_sites(
         if !returns_call {
             continue;
         }
-        if may_escape && escaped.get_or_insert_with(|| frame_escape_blocks(view))
-            .as_slice().get(b).copied().unwrap_or(true)
+        if may_escape
+            && escaped
+                .get_or_insert_with(|| frame_escape_blocks(view))
+                .as_slice()
+                .get(b)
+                .copied()
+                .unwrap_or(true)
         {
             continue;
         }
@@ -394,10 +404,5 @@ pub(crate) fn dense_switch_plan(view: &View<'_>, inst: usize) -> Option<(u64, us
         return None;
     }
     let span = usize::try_from(diff).ok()? + 1;
-    if span <= num_cases * 2 + 4 {
-        Some((min_v, span))
-    } else {
-        None
-    }
+    if span <= num_cases * 2 + 4 { Some((min_v, span)) } else { None }
 }
-

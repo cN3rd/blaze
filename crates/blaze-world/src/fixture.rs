@@ -6,8 +6,8 @@
 //! can be opened as a valid record. Packs allow 64 files, 1 MiB and 256 bytes
 //! per path.
 
-use std::string::{String as StdString, ToString};
 use alloc::vec::Vec as StdVec;
+use std::string::{String as StdString, ToString};
 
 use blaze_fetch::Mode;
 use blaze_fetch::pack::{Builder, Kind, Limits};
@@ -113,7 +113,6 @@ pub fn shelf(
     triple: &'static str,
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
-
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     shelf_of(&[(triple, cfg)], CORE, std)
 }
@@ -124,7 +123,6 @@ pub fn shelf_with_langs(
     triple: &'static str,
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
-
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     shelf_of(&[(triple, cfg)], CORE_WITH_LANGS, std)
 }
@@ -134,7 +132,6 @@ pub fn shelf_with_langs(
 pub fn shelf_with_targets(
     targets: &[(&'static str, &'static [(&'static str, Option<&'static str>)])],
     std: &str,
-
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     shelf_of(targets, CORE_WITH_LANGS, std)
 }
@@ -144,7 +141,6 @@ pub fn shelf_with_async_langs(
     triple: &'static str,
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
-
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     shelf_of(&[(triple, cfg)], CORE_WITH_ASYNC_LANGS, std)
 }
@@ -156,7 +152,6 @@ pub fn shelf_with_macro_side(
     std: &str,
     cfg: &'static [(&'static str, Option<&'static str>)],
     macro_cfg: &'static [(&'static str, Option<&'static str>)],
-
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     shelf_of(&[(triple, cfg), ("wasm32-wasip1", macro_cfg)], CORE, std)
 }
@@ -169,34 +164,34 @@ fn shelf_of(
     targets: &[(&'static str, &'static [(&'static str, Option<&'static str>)])],
     core: &str,
     std: &str,
-
 ) -> (ToolchainId, StdVec<(StdString, StdVec<u8>)>) {
     use blaze_toolchain::ImplicitSysroot;
-    let library = pack(
-        &[
-            // Two items a body calls through a head, a fn and a struct with an inherent method:
-            // what blaze-cli's engine tests read as toolchain heads (engine_seeds_tests.rs).
-            ("core/src/lib.rs", core),
-            ("alloc/src/lib.rs", "#![no_std]\npub mod vec {}"),
-            ("std/src/lib.rs", std),
-            ("proc_macro/src/lib.rs", "#![no_std]\npub struct TokenStream;"),
-        ],
-    );
+    let library = pack(&[
+        // Two items a body calls through a head, a fn and a struct with an inherent method:
+        // what blaze-cli's engine tests read as toolchain heads (engine_seeds_tests.rs).
+        ("core/src/lib.rs", core),
+        ("alloc/src/lib.rs", "#![no_std]\npub mod vec {}"),
+        ("std/src/lib.rs", std),
+        ("proc_macro/src/lib.rs", "#![no_std]\npub struct TokenStream;"),
+    ]);
     let Some(library_id) = blaze_toolchain::shelf::pack_digest(&library) else {
         return (ToolchainView::id_of_bytes(&[]), StdVec::new());
     };
-    let row = |name: &'static str, lib: &'static str, dir: &'static str, role: Role, (pack_len, pack)| CrateIn {
-        name,
-        version: "1.0.0",
-        edition: "2024",
-        lib,
-        root: "src/lib.rs",
-        dir,
-        role,
-        pack_kind: 3,
-        pack_len,
-        pack,
-    };
+    let row =
+        |name: &'static str, lib: &'static str, dir: &'static str, role: Role, (pack_len, pack)| {
+            CrateIn {
+                name,
+                version: "1.0.0",
+                edition: "2024",
+                lib,
+                root: "src/lib.rs",
+                dir,
+                role,
+                pack_kind: 3,
+                pack_len,
+                pack,
+            }
+        };
     let lib_pack = (u64::from_le_bytes(crate::len_bytes(library.len())), library_id);
     let crates = [
         row("core", "core", "core", Role::Core, lib_pack),
@@ -213,8 +208,14 @@ fn shelf_of(
         deps,
         sysroot: if krate == 0 { ImplicitSysroot::None } else { ImplicitSysroot::Core },
     };
-    let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)])];
-    let cut: StdVec<TargetIn<'_>> = targets.iter().map(|(triple, cfg)| TargetIn { triple, units: &units, cfg }).collect();
+    let units = [
+        lib(0, &[]),
+        lib(1, &[("core", 0)]),
+        lib(2, &[("alloc", 1), ("core", 0)]),
+        lib(3, &[("core", 0), ("std", 2)]),
+    ];
+    let cut: StdVec<TargetIn<'_>> =
+        targets.iter().map(|(triple, cfg)| TargetIn { triple, units: &units, cfg }).collect();
     let manifest = manifest_bytes(&crates, &cut);
     let id = ToolchainView::id_of_bytes(&manifest);
     let mut files = StdVec::new();

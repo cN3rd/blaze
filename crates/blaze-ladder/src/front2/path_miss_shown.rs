@@ -23,7 +23,11 @@ pub const MACRO_REFUSED: &str = "unknown, because a macro call of its module was
 /// ([`NamesSource::failed_call`], blaze-scope call_refusal.rs), else the refusal's own words.
 /// Never the key (rule 19): two units of one package (its library and its test unit) call one
 /// macro at one place under two keys, and say one cause in equal words.
-fn refused_call<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, call: blaze_ids::id::ItemKey, why: tc::Refusal) -> String {
+fn refused_call<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    call: blaze_ids::id::ItemKey,
+    why: tc::Refusal,
+) -> String {
     match why {
         tc::Refusal::UnknownEnv => "an `env!` of a variable this build could not answer".to_string(),
         tc::Refusal::BuildScriptOutputs => "`env!(\"OUT_DIR\")` of a package whose build script's outputs are missing (the build script has not run)".to_string(),
@@ -38,7 +42,13 @@ fn refused_call<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, call: blaze_ids:
 
 /// The words of `miss`, whose failing segment the checker named `name`, a `kind` of path
 /// ([`kind_at`]: `function` or `value`, as rustc says it).
-pub(super) fn path_miss_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'_>, name: Option<tc::Name>, kind: &str, miss: tc::PathMiss) -> String {
+pub(super) fn path_miss_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    spell: &Spelling<'_>,
+    name: Option<tc::Name>,
+    kind: &str,
+    miss: tc::PathMiss,
+) -> String {
     let seg = match name.map(|n| spell.get(n)) {
         Some(Ok(text)) => format!("{kind} `{text}`"),
         Some(Err(unspelled)) => format!("{kind} {unspelled:?}"),
@@ -60,9 +70,17 @@ pub(super) fn kind_at(v: &tc::BodyView<'_>, at: tc::Range) -> &'static str {
 
 /// The words of `miss`, its failing segment shown as `seg` (`` `f` ``). A written type's miss
 /// (E0412) is said by front2 type_miss.rs from the names alone, in the same forms.
-fn path_miss_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, seg: &str, miss: tc::PathMiss) -> String {
+fn path_miss_words<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    seg: &str,
+    miss: tc::PathMiss,
+) -> String {
     let (segment, after, why) = match miss {
-        tc::PathMiss::Whole => return format!("{seg}: the path names nothing (this world does not say at which segment)"),
+        tc::PathMiss::Whole => {
+            return format!(
+                "{seg}: the path names nothing (this world does not say at which segment)"
+            );
+        }
         tc::PathMiss::At { segment, after, why } => (segment, after, why),
     };
     let miss_why = why;
@@ -73,15 +91,29 @@ fn path_miss_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, seg: &str, mi
         tc::MissWhy::NotAModule => "after an item with no members",
         tc::MissWhy::SuperPastRoot => "`super` past the crate's root",
         // The cause last, whole: what follows MACRO_REFUSED is the cause's words alone.
-        tc::MissWhy::Refused { call, why } => return format!("{seg} (segment {segment}) {MACRO_REFUSED}{}", refused_call(r, call, why)),
+        tc::MissWhy::Refused { call, why } => {
+            return format!(
+                "{seg} (segment {segment}) {MACRO_REFUSED}{}",
+                refused_call(r, call, why)
+            );
+        }
         tc::MissWhy::ThroughUse => "a `use` or glob binding whose own path names no item",
-        tc::MissWhy::NotAValue(k) => return format!("{seg} (segment {segment}) names {}, which is no value", item_shown(r, k)),
+        tc::MissWhy::NotAValue(k) => {
+            return format!(
+                "{seg} (segment {segment}) names {}, which is no value",
+                item_shown(r, k)
+            );
+        }
     };
     // rustc's words for the plain case ("cannot find function `f` in module `a`"), the segment's
     // index after them; every other reason says why beside the segment.
     match (miss_why, after) {
-        (tc::MissWhy::NotFound, None) => format!("cannot find {seg} in this scope (segment {segment})"),
-        (tc::MissWhy::NotFound, Some(p)) => format!("cannot find {seg} in {} (segment {segment})", prefix_shown(r, p)),
+        (tc::MissWhy::NotFound, None) => {
+            format!("cannot find {seg} in this scope (segment {segment})")
+        }
+        (tc::MissWhy::NotFound, Some(p)) => {
+            format!("cannot find {seg} in {} (segment {segment})", prefix_shown(r, p))
+        }
         (_, None) => format!("{seg} (segment {segment}) {why} in this scope"),
         (_, Some(p)) => format!("{seg} (segment {segment}) {why} on {}", prefix_shown(r, p)),
     }
@@ -104,8 +136,12 @@ fn prefix_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, p: tc::PathPrefi
         tc::PathPrefix::Def(d) => match d {
             tc::Def::Adt(k) => format!("the type {}", item_shown(r, k)),
             tc::Def::Trait(k) => format!("the trait {}", item_shown(r, k)),
-            tc::Def::Fn(k) | tc::Def::Const(k) | tc::Def::Static(k, _) => format!("the item {}", item_shown(r, k)),
-            tc::Def::Ctor { adt, variant, .. } => format!("variant {variant} of {}", item_shown(r, adt)),
+            tc::Def::Fn(k) | tc::Def::Const(k) | tc::Def::Static(k, _) => {
+                format!("the item {}", item_shown(r, k))
+            }
+            tc::Def::Ctor { adt, variant, .. } => {
+                format!("variant {variant} of {}", item_shown(r, adt))
+            }
             tc::Def::TyParam(i) => format!("the generic parameter #{i}"),
             tc::Def::Prim(prim) => format!("the built-in type {prim:?}"),
             tc::Def::SelfTy => "`Self`".to_string(),

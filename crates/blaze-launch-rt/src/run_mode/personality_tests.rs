@@ -14,17 +14,19 @@
 //! with a landing row is never made without the program's routine, and the routine it names is
 //! that fn's entry thunk.
 
+use super::tests::encoded_record;
 use blaze_code::eh::EhError;
 use blaze_code::record::{Space, Symbol, Target};
 use blaze_code::unwind::{Action, Frame, Row};
-use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal};
 use blaze_launch::wire::run::{Declared, Down, Symbol as WireSymbol};
 use blaze_launch::wire::{List, RecordId};
 use blaze_launch::{Slot, Thread, Tier};
-use super::tests::encoded_record;
 use blaze_run::{Nanos, SlotId};
+use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal};
 
-use super::{Act, Event, Memory, Outside, Placing, Plant, RecordSource, RunMode, RunModeError, ThreadKey};
+use super::{
+    Act, Event, Memory, Outside, Placing, Plant, RecordSource, RunMode, RunModeError, ThreadKey,
+};
 use crate::code_unwind::Step;
 
 const ADRP_X16: u32 = 0x9000_0010;
@@ -60,8 +62,20 @@ fn record() -> Vec<u8> {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let g = r.target(Target { space: Space::Func, symbol: G });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: g, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: g, addend: 0 });
+        r.relocs.push(Reloc {
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: g,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: g,
+            addend: 0,
+        });
         r.unwind_frame = Some(Frame::PLAIN);
         r.unwind.push(Row { start: 8, len: 4, landing: 12, action: Action::Cleanup });
     }
@@ -111,8 +125,19 @@ impl Memory for Sim {
         THUNKS + 16 * u64::from(slot.0)
     }
 
-    fn outside(&mut self, record: RecordId, symbol: Symbol, name: &str, _weak: bool) -> Result<Outside, RunModeError> {
-        Err(RunModeError::Outside { record, symbol, name: super::CName::new(name), why: "the simulation binds no C names" })
+    fn outside(
+        &mut self,
+        record: RecordId,
+        symbol: Symbol,
+        name: &str,
+        _weak: bool,
+    ) -> Result<Outside, RunModeError> {
+        Err(RunModeError::Outside {
+            record,
+            symbol,
+            name: super::CName::new(name),
+            why: "the simulation binds no C names",
+        })
     }
 
     fn reserve(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> {
@@ -134,7 +159,7 @@ impl Memory for Sim {
                     self.entries.push((placing.slot, kept));
                 }
             }
-            Step::Register => { self.registered.push(placing.slot) },
+            Step::Register => self.registered.push(placing.slot),
             Step::Flush | Step::Store => {}
         }
         Ok(())
@@ -148,7 +173,13 @@ impl Memory for Sim {
         Err(RunModeError::NotBuilt { what: "the personality tests place no static" })
     }
 
-    fn publish_static(&mut self, _index: u32, _at: u64, _bytes: &[u8], _room: super::Room) -> Result<(), RunModeError> {
+    fn publish_static(
+        &mut self,
+        _index: u32,
+        _at: u64,
+        _bytes: &[u8],
+        _room: super::Room,
+    ) -> Result<(), RunModeError> {
         Err(RunModeError::NotBuilt { what: "the personality tests place no static" })
     }
 
@@ -174,32 +205,31 @@ struct Seen {
 /// as the native driver does, until the placement's result.
 fn run(bind: bool) -> Seen {
     let bytes = record();
-    let source = One {
-        id: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()),
-        bytes,
-    };
-    let mut memory = Sim {
-        next: AREA,
-        stubbed: Vec::new(),
-        entries: Vec::new(),
-        registered: Vec::new(),
-    };
+    let source = One { id: RecordId(*blake3::hash(bytes.as_slice()).as_bytes()), bytes };
+    let mut memory =
+        Sim { next: AREA, stubbed: Vec::new(), entries: Vec::new(), registered: Vec::new() };
     let mut mode = RunMode::new();
     let mut acts = Vec::new();
 
     let entry = mode.start(F, &mut acts).expect("the entry is numbered");
     assert_eq!(entry, SlotId(0), "the entry is slot 0");
     mode.on(Event::Tick(Nanos(1)), &mut acts).expect("a tick");
-    mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts).expect("the entry's stub fires");
+    mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts)
+        .expect("the entry's stub fires");
     mode.sent();
 
     let mut down = Vec::new();
-    let pairs = [Declared { symbol: WireSymbol(F.0), slot: F_WIRE }, Declared { symbol: WireSymbol(P.0), slot: P_WIRE }];
+    let pairs = [
+        Declared { symbol: WireSymbol(F.0), slot: F_WIRE },
+        Declared { symbol: WireSymbol(P.0), slot: P_WIRE },
+    ];
     Down::Declare { pairs: List::of(&pairs) }.encode(1, &mut down).expect("Declare encodes");
     if bind {
         Down::Personality { slot: P_WIRE }.encode(2, &mut down).expect("Personality encodes");
     }
-    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: source.id }.encode(3, &mut down).expect("Publish encodes");
+    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: source.id }
+        .encode(3, &mut down)
+        .expect("Publish encodes");
     mode.on(Event::Frame(down.as_slice()), &mut acts).expect("the parent's frames read");
     let p_local = SlotId(1);
 
@@ -220,11 +250,15 @@ fn run(bind: bool) -> Seen {
             Act::Promote { .. } => panic!("the personality tests publish no optimized record"),
             Act::InstallOsr { .. } => panic!("the personality tests install no OSR entry"),
             Act::Stop(stop) => panic!("the run stopped: {stop:?}"),
-            Act::Native { record } => panic!("the personality tests send no native library: {record:?}"),
+            Act::Native { record } => {
+                panic!("the personality tests send no native library: {record:?}")
+            }
             Act::Statics => panic!("the personality tests send no static"),
             Act::ThreadLocals => panic!("the personality tests send no thread-local"),
             Act::Hook { slot, kind } => mode.hook(slot, kind, &mut memory).expect("hook"),
-            Act::HotPatch => mode.apply_hot_patch(&source, &mut memory, Plant::None).expect("hot patch"),
+            Act::HotPatch => {
+                mode.apply_hot_patch(&source, &mut memory, Plant::None).expect("hot patch")
+            }
             Act::UpdateBlob => mode.apply_update_blob(&mut memory).expect("update blob"),
         }
     }
@@ -266,7 +300,9 @@ fn a_landing_record_is_refused_before_the_personality_and_names_its_thunk_after(
     let before = run(false);
     let record = match before.placed {
         Err(RunModeError::Eh { record, why: EhError::NoPersonality }) => record,
-        other => panic!("before `Personality` a landing record must be refused as NoPersonality, got {other:?}"),
+        other => panic!(
+            "before `Personality` a landing record must be refused as NoPersonality, got {other:?}"
+        ),
     };
     assert!(before.memory.entries.is_empty(), "nothing copied for the refused record");
     assert!(before.memory.registered.is_empty(), "nothing registered for the refused record");
@@ -277,9 +313,16 @@ fn a_landing_record_is_refused_before_the_personality_and_names_its_thunk_after(
     assert_eq!(after.memory.entries.len(), 1, "one entry copied");
     let (slot, entry) = &after.memory.entries[0];
     assert_eq!(*slot, SlotId(0), "the entry is f's");
-    assert!(after.memory.stubbed.contains(&after.p_local), "the personality's slot has its stub and thunk");
+    assert!(
+        after.memory.stubbed.contains(&after.p_local),
+        "the personality's slot has its stub and thunk"
+    );
     let named = cie_personality(entry.as_slice());
-    assert_eq!(named, after.memory.thunk(after.p_local), "the CIE names the personality slot's entry thunk");
+    assert_eq!(
+        named,
+        after.memory.thunk(after.p_local),
+        "the CIE names the personality slot's entry thunk"
+    );
     assert_ne!(named, after.memory.thunk(SlotId(0)), "not f's own thunk");
 
     // A second `Personality`, and one for a slot never declared, each in a fresh run.
@@ -293,12 +336,18 @@ fn a_landing_record_is_refused_before_the_personality_and_names_its_thunk_after(
     mode.on(Event::Frame(down.as_slice()), &mut acts).expect("Declare and one Personality read");
     down.clear();
     Down::Personality { slot: P_WIRE }.encode(3, &mut down).expect("Personality encodes");
-    assert_eq!(mode.on(Event::Frame(down.as_slice()), &mut acts), Err(RunModeError::PersonalityTwice { slot: P_WIRE }));
+    assert_eq!(
+        mode.on(Event::Frame(down.as_slice()), &mut acts),
+        Err(RunModeError::PersonalityTwice { slot: P_WIRE })
+    );
 
     let mut fresh = RunMode::new();
     fresh.start(F, &mut acts).expect("the entry is numbered");
     down.clear();
     Down::Personality { slot: Slot(40) }.encode(1, &mut down).expect("Personality encodes");
-    assert_eq!(fresh.on(Event::Frame(down.as_slice()), &mut acts), Err(RunModeError::Undeclared { slot: Slot(40) }));
+    assert_eq!(
+        fresh.on(Event::Frame(down.as_slice()), &mut acts),
+        Err(RunModeError::Undeclared { slot: Slot(40) })
+    );
     println!("run_mode: personality bound once; refused before, placed after");
 }

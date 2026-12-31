@@ -19,16 +19,16 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
+use super::tests::encoded_record;
 use blaze_code::a64::{BLR_X16, RET};
 use blaze_code::record::{Space, Symbol as CodeSymbol, Target};
-use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal};
 use blaze_launch::wire::run::{
     Declared, Down, FnSigHash, HotPatchRefuse, HotPatchUp, PatchBind, SlotSig,
     Symbol as WireSymbol, Up, is_hot_patch_frame,
 };
 use blaze_launch::wire::{List, RecordId, split};
 use blaze_launch::{Slot, Tier, Txn};
-use super::tests::encoded_record;
+use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal};
 
 use super::bind::{Bind, BindError};
 use super::{End, Handed, RecordFiles, RecordSource, RunModeError, run};
@@ -78,16 +78,40 @@ fn encode_entry_fn() -> (RecordId, Vec<u8>) {
             push_inst(&mut r, ADRP_X16);
             push_inst(&mut r, LDR_X16_X16);
             push_inst(&mut r, BLR_X16);
-            r.relocs.push(Reloc { at: call_callee_at, in_relro: false, kind: RelocKind::GotPage21, target: callee_target, addend: 0 });
-            r.relocs.push(Reloc { at: call_callee_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: callee_target, addend: 0 });
+            r.relocs.push(Reloc {
+                at: call_callee_at,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: callee_target,
+                addend: 0,
+            });
+            r.relocs.push(Reloc {
+                at: call_callee_at + 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: callee_target,
+                addend: 0,
+            });
             push_inst(&mut r, MOV_W1_W0);
             push_inst(&mut r, movz_w0(stage));
             let call_cp_at = u32::try_from(r.code.len()).expect("tiny code fixture");
             push_inst(&mut r, ADRP_X16);
             push_inst(&mut r, LDR_X16_X16);
             push_inst(&mut r, BLR_X16);
-            r.relocs.push(Reloc { at: call_cp_at, in_relro: false, kind: RelocKind::GotPage21, target: cp_target, addend: 0 });
-            r.relocs.push(Reloc { at: call_cp_at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target: cp_target, addend: 0 });
+            r.relocs.push(Reloc {
+                at: call_cp_at,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target: cp_target,
+                addend: 0,
+            });
+            r.relocs.push(Reloc {
+                at: call_cp_at + 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target: cp_target,
+                addend: 0,
+            });
         }
 
         push_inst(&mut r, LDP_FP_LR_POST);
@@ -130,7 +154,9 @@ impl Bind for TestBind {
     fn address(&mut self, name: &str, _cname: &CStr) -> Result<u64, BindError> {
         if name == CHECKPOINT_NAME {
             // SAFETY: the checkpoint is a thin C function pointer.
-            Ok(unsafe { crate::fn_address::<extern "C" fn(c_int, c_int) -> c_int>(test_hot_checkpoint) })
+            Ok(unsafe {
+                crate::fn_address::<extern "C" fn(c_int, c_int) -> c_int>(test_hot_checkpoint)
+            })
         } else {
             Err(BindError::NotFound)
         }
@@ -149,11 +175,7 @@ struct GateState {
 }
 
 static LIVE_GATE: SyncGate = SyncGate {
-    mu: Mutex::new(GateState {
-        reached_stage: 0,
-        observed: [(0, 0); 3],
-        release_stage: 0,
-    }),
+    mu: Mutex::new(GateState { reached_stage: 0, observed: [(0, 0); 3], release_stage: 0 }),
     cv: Condvar::new(),
 };
 
@@ -229,7 +251,9 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
     let (v3_id, v3_bytes) = encode_const_fn(99);
 
     let mut records = super::HashIndexMap::new();
-    for (id, bytes) in [(entry_id, entry_bytes), (v1_id, v1_bytes), (v2_id, v2_bytes), (v3_id, v3_bytes)] {
+    for (id, bytes) in
+        [(entry_id, entry_bytes), (v1_id, v1_bytes), (v2_id, v2_bytes), (v3_id, v3_bytes)]
+    {
         records.insert(id.0, bytes);
     }
     let store = MemStore { records };
@@ -251,17 +275,8 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
     std::thread::scope(|scope| {
         let store_ref = &store;
         let child = scope.spawn(move || {
-            run(
-                child_fd,
-                store_ref,
-                ENTRY_SYM,
-                None,
-                None,
-                Handed::Unit,
-                TestBind,
-                End::Return,
-            )
-            .expect("live run_mode::run")
+            run(child_fd, store_ref, ENTRY_SYM, None, None, Handed::Unit, TestBind, End::Return)
+                .expect("live run_mode::run")
         });
 
         // Pre-declare entry (slot 0) and callee (slot 1), register callee's FnSigHash, and
@@ -288,7 +303,8 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
         let pid_stage1 = {
             let mut g = LIVE_GATE.mu.lock().expect("lock");
             while g.reached_stage < 1 {
-                let (ng, res) = LIVE_GATE.cv.wait_timeout(g, Duration::from_secs(5)).expect("wait 1");
+                let (ng, res) =
+                    LIVE_GATE.cv.wait_timeout(g, Duration::from_secs(5)).expect("wait 1");
                 assert!(!res.timed_out(), "timed out waiting for stage 1");
                 g = ng;
             }
@@ -311,7 +327,12 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
                 let (_, reply) = HotPatchUp::decode(item.as_slice()).expect("decode ack");
                 assert_eq!(
                     reply,
-                    HotPatchUp::HotPatchAck { txn: Txn(1), generation: 1, patched: 1, retreated: 0 }
+                    HotPatchUp::HotPatchAck {
+                        txn: Txn(1),
+                        generation: 1,
+                        patched: 1,
+                        retreated: 0
+                    }
                 );
                 break;
             } else {
@@ -326,7 +347,8 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
             g.release_stage = 1;
             LIVE_GATE.cv.notify_all();
             while g.reached_stage < 2 {
-                let (ng, res) = LIVE_GATE.cv.wait_timeout(g, Duration::from_secs(5)).expect("wait 2");
+                let (ng, res) =
+                    LIVE_GATE.cv.wait_timeout(g, Duration::from_secs(5)).expect("wait 2");
                 assert!(!res.timed_out(), "timed out waiting for stage 2");
                 g = ng;
             }
@@ -366,7 +388,9 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
         let blob_item = recv_one_frame(parent_raw, &mut inbox);
         assert!(is_hot_patch_frame(blob_item.as_slice()));
         let (_, blob_reply) = HotPatchUp::decode(blob_item.as_slice()).expect("decode blob reply");
-        assert!(matches!(blob_reply, HotPatchUp::BlobUpdated { asset_id: 9001, generation } if generation >= 1));
+        assert!(
+            matches!(blob_reply, HotPatchUp::BlobUpdated { asset_id: 9001, generation } if generation >= 1)
+        );
         assert_eq!(LIVE_BLOBS.read(9001).map(|v| v.bytes), Some(&b"live_shader_v2"[..]));
 
         // Release stage 2 -> stage 3 calls `callee()` a third time -> MUST STILL return v2 (42)!
@@ -375,7 +399,8 @@ fn live_same_pid_hot_patch_swaps_v1_to_v2_refuses_sig_mismatch_and_updates_blob(
             g.release_stage = 2;
             LIVE_GATE.cv.notify_all();
             while g.reached_stage < 3 {
-                let (ng, res) = LIVE_GATE.cv.wait_timeout(g, Duration::from_secs(5)).expect("wait 3");
+                let (ng, res) =
+                    LIVE_GATE.cv.wait_timeout(g, Duration::from_secs(5)).expect("wait 3");
                 assert!(!res.timed_out(), "timed out waiting for stage 3");
                 g = ng;
             }
@@ -436,9 +461,15 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
         mem.commit_gate(unpublished),
         Err(RunModeError::DataPast { at, len: 8 }) if at == unpublished
     ));
-    let body = mem.reserve(8, usize::try_from(crate::arch::GATE_ALIGN).expect("gate alignment")).expect("aligned body");
-    assert!(matches!(mem.commit_gate(body), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
-    assert!(matches!(mem.write(body, &[1; 8]), Err(RunModeError::DataPast { at, len: 8 }) if at == body));
+    let body = mem
+        .reserve(8, usize::try_from(crate::arch::GATE_ALIGN).expect("gate alignment"))
+        .expect("aligned body");
+    assert!(
+        matches!(mem.commit_gate(body), Err(RunModeError::DataPast { at, len: 8 }) if at == body)
+    );
+    assert!(
+        matches!(mem.write(body, &[1; 8]), Err(RunModeError::DataPast { at, len: 8 }) if at == body)
+    );
     let mut entries = Vec::new();
     let gate = { mem.install_gate(&[(body, body)], &mut entries) };
     let gate = gate.expect("gate");
@@ -466,12 +497,12 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
         Declared { symbol: WireSymbol(CALLEE2_SYM.0), slot: Slot(2) },
     ];
     Down::Declare { pairs: List::of(&decls) }.encode(1, &mut wire).unwrap();
-    let sigs = [
-        SlotSig { slot: Slot(1), sig_hash: sig_a },
-        SlotSig { slot: Slot(2), sig_hash: sig_b },
-    ];
+    let sigs =
+        [SlotSig { slot: Slot(1), sig_hash: sig_a }, SlotSig { slot: Slot(2), sig_hash: sig_b }];
     Down::SlotSig { pairs: List::of(&sigs) }.encode(2, &mut wire).unwrap();
-    Down::Publish { slot: Slot(0), tier: Tier::Zero, record: caller_fast }.encode(3, &mut wire).unwrap();
+    Down::Publish { slot: Slot(0), tier: Tier::Zero, record: caller_fast }
+        .encode(3, &mut wire)
+        .unwrap();
     Down::Publish { slot: Slot(1), tier: Tier::Zero, record: a_v1 }.encode(4, &mut wire).unwrap();
     Down::Publish { slot: Slot(2), tier: Tier::Zero, record: b_v1 }.encode(5, &mut wire).unwrap();
     // Promote caller (slot 0) to opt having inlined callee A (slot 1)!
@@ -485,8 +516,12 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
     while next < acts.as_slice().len() {
         match acts.as_slice()[next] {
             Act::Stub { slot } => mem.stub(slot).unwrap(),
-            Act::Place { slot, record } => mode.place(slot, record, &store, &mut mem, Plant::None, &mut acts).unwrap(),
-            Act::Promote { slot, record } => mode.promote(slot, record, &store, &mut mem, Plant::None).unwrap(),
+            Act::Place { slot, record } => {
+                mode.place(slot, record, &store, &mut mem, Plant::None, &mut acts).unwrap()
+            }
+            Act::Promote { slot, record } => {
+                mode.promote(slot, record, &store, &mut mem, Plant::None).unwrap()
+            }
             other => panic!("unexpected act {other:?}"),
         }
         next += 1;
@@ -533,7 +568,11 @@ fn transactional_together_gate_retreats_opt_inliner_and_pins_retired_pages() {
     // Both callees now execute v2 AND the opt caller that inlined A retreated to its fast body (1)!
     assert_eq!(call_thunk(&mem, SlotId(1)), 100, "callee A swapped atomically to 100");
     assert_eq!(call_thunk(&mem, SlotId(2)), 200, "callee B swapped atomically to 200");
-    assert_eq!(call_thunk(&mem, SlotId(0)), 1, "opt caller that inlined A retreated to fast body (1)");
+    assert_eq!(
+        call_thunk(&mem, SlotId(0)),
+        1,
+        "opt caller that inlined A retreated to fast body (1)"
+    );
     assert_eq!(mode.hot_generation(), 1);
     // 2 old bodies + 1 commit gate pinned in bounded retired ring = 3 entries.
     assert_eq!(mode.retired_code_count(), 3);

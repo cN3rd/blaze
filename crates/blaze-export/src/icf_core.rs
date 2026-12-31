@@ -6,7 +6,6 @@ extern crate alloc;
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-
 use alloc::collections::TryReserveError;
 use alloc::vec::Vec as CapVec;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target};
@@ -74,9 +73,12 @@ pub(crate) fn dedup_readonly_data<D: Datum>(
     pinned_symbols: &[Symbol],
 ) -> Result<DataDedupPlan, FoldError> {
     let count = u32::try_from(data.len()).map_err(|cause| FoldError::Integer {
-        what: "ICF datum count", len: usize_to_u64(data.len()), cause,
+        what: "ICF datum count",
+        len: usize_to_u64(data.len()),
+        cause,
     })?;
-    if by_target.len() != data.len() || is_init.len() != data.len() || is_custom.len() != data.len() {
+    if by_target.len() != data.len() || is_init.len() != data.len() || is_custom.len() != data.len()
+    {
         return Err(FoldError::Incomplete("ICF datum tables"));
     }
     validate_pins(pinned_symbols)?;
@@ -108,7 +110,10 @@ pub(crate) fn dedup_readonly_data<D: Datum>(
                 return Err(FoldError::Incomplete("ICF candidate symbol order"));
             }
             previous = Some(symbol);
-            if !*at(is_init, idx(i))? && !*at(is_custom, idx(i))? && pinned_symbols.binary_search(&symbol).is_err() {
+            if !*at(is_init, idx(i))?
+                && !*at(is_custom, idx(i))?
+                && pinned_symbols.binary_search(&symbol).is_err()
+            {
                 entries.push((datum.digest(), rank, i));
             }
         }
@@ -118,7 +123,8 @@ pub(crate) fn dedup_readonly_data<D: Datum>(
     let mut deduped_bytes = 0u64;
     for bucket in runs(entries.as_slice(), |a, b| a.0 == b.0) {
         // A digest collision may cost a deduplication, never a quadratic search.
-        let (&(_, _, canonical), rest) = bucket.split_first().ok_or(FoldError::Incomplete("empty ICF bucket"))?;
+        let (&(_, _, canonical), rest) =
+            bucket.split_first().ok_or(FoldError::Incomplete("empty ICF bucket"))?;
         let representative = at(data, idx(canonical))?;
         for &(_, _, current) in rest {
             let datum = at(data, idx(current))?;
@@ -129,17 +135,13 @@ pub(crate) fn dedup_readonly_data<D: Datum>(
                 let align = at_mut(effective_align.as_mut_slice(), idx(canonical))?;
                 *align = (*align).max(current_align);
                 deduped_items += 1;
-                deduped_bytes = deduped_bytes.checked_add(usize_to_u64(len))
+                deduped_bytes = deduped_bytes
+                    .checked_add(usize_to_u64(len))
                     .ok_or(FoldError::Limit("ICF deduplicated bytes", u64::MAX))?;
             }
         }
     }
-    Ok(DataDedupPlan {
-        rep: rep,
-        effective_align: effective_align,
-        deduped_items,
-        deduped_bytes,
-    })
+    Ok(DataDedupPlan { rep: rep, effective_align: effective_align, deduped_items, deduped_bytes })
 }
 
 #[cfg(test)]
@@ -154,11 +156,21 @@ mod datum_tests {
     }
 
     impl Datum for Item {
-        fn align(&self) -> u32 { self.align }
-        fn byte_len(&self) -> usize { 1 }
-        fn candidate(&self) -> Option<Symbol> { Some(Symbol([self.id; 32])) }
-        fn digest(&self) -> Digest { Digest::new() }
-        fn same_data(&self, other: &Self) -> bool { self.byte == other.byte }
+        fn align(&self) -> u32 {
+            self.align
+        }
+        fn byte_len(&self) -> usize {
+            1
+        }
+        fn candidate(&self) -> Option<Symbol> {
+            Some(Symbol([self.id; 32]))
+        }
+        fn digest(&self) -> Digest {
+            Digest::new()
+        }
+        fn same_data(&self, other: &Self) -> bool {
+            self.byte == other.byte
+        }
     }
 
     #[test]
@@ -177,7 +189,8 @@ mod datum_tests {
                 (first, [0, 1], none),
                 (second, [0, 1], reversed.as_slice()),
             ] {
-                let result = dedup_readonly_data(&[first, item], &order, &[false; 2], &[false; 2], pins);
+                let result =
+                    dedup_readonly_data(&[first, item], &order, &[false; 2], &[false; 2], pins);
                 assert!(result.map(|plan| plan.free()).is_err());
             }
         }
@@ -194,7 +207,11 @@ mod datum_tests {
                 first,
             ];
             let plan = match dedup_readonly_data(
-                &items, &[3, 2, 1, 0], &[false; 4], &[false; 4], &[Symbol([3; 32])],
+                &items,
+                &[3, 2, 1, 0],
+                &[false; 4],
+                &[false; 4],
+                &[Symbol([3; 32])],
             ) {
                 Ok(plan) => plan,
                 Err(error) => panic!("deduplication failed: {error:?}"),
@@ -228,14 +245,20 @@ fn idx(value: u32) -> usize {
         usize::from_le_bytes([a, b, c, d, 0, 0, 0, 0])
     }
     #[cfg(target_pointer_width = "32")]
-    { usize::from_le_bytes(value.to_le_bytes()) }
+    {
+        usize::from_le_bytes(value.to_le_bytes())
+    }
 }
 
 fn usize_to_u64(value: usize) -> u64 {
     #[cfg(target_pointer_width = "64")]
-    { u64::from_le_bytes(value.to_le_bytes()) }
+    {
+        u64::from_le_bytes(value.to_le_bytes())
+    }
     #[cfg(target_pointer_width = "32")]
-    { u64::from(u32::from_le_bytes(value.to_le_bytes())) }
+    {
+        u64::from(u32::from_le_bytes(value.to_le_bytes()))
+    }
 }
 
 // Internal partition indices are bounded by the checked order length. Site
@@ -326,9 +349,9 @@ fn structure_hash(record: &RecordView<'_>, reloc_kind_tag: impl Fn(RelocKind) ->
         let poll = record.poll(k);
         hash.word(u64::from(poll.at) | (u64::from(poll.header) << 32));
     }
-    hash.word(record.unwind_frame().map_or(0, |frame| {
-        1 | (u64::from(frame.word().unwrap_or(0)) << 1)
-    }));
+    hash.word(
+        record.unwind_frame().map_or(0, |frame| 1 | (u64::from(frame.word().unwrap_or(0)) << 1)),
+    );
     hash.len(record.unwind_rows());
     for k in 0..record.unwind_rows() {
         let row = record.unwind_row(k);
@@ -377,7 +400,9 @@ fn same_structure(a: &RecordView<'_>, b: &RecordView<'_>) -> bool {
 #[cfg(test)]
 #[test]
 fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
-    use blaze_code::record::{Held, Pad, PositionField, PositionPart, PositionRow, TrapKind, TrapRow};
+    use blaze_code::record::{
+        Held, Pad, PositionField, PositionPart, PositionRow, TrapKind, TrapRow,
+    };
     use blaze_code::unwind::Action;
     use blaze_tier::record::{Emitted, encoded, read, seal};
 
@@ -389,9 +414,19 @@ fn equal_code_requires_matching_frame_pads_traps_and_position_slots() {
             record.code.extend_from_slice(&0xd420_0000u32.to_le_bytes());
             record.pads.push(Pad { start: 0, len: 4, landing: 4, action: action.code() });
             record.relro.extend_from_slice(&[0; 8]);
-            record.traps.push(TrapRow { at: 4, kind, site: None, held: Held::Unknown, subject: None });
+            record.traps.push(TrapRow {
+                at: 4,
+                kind,
+                site: None,
+                held: Held::Unknown,
+                subject: None,
+            });
             record.position_slots.push(PositionRow {
-                part: PositionPart::Relro, at: 0, item: 1, site, field: PositionField::Line,
+                part: PositionPart::Relro,
+                at: 0,
+                item: 1,
+                site,
+                field: PositionField::Line,
             });
             match seal(record) {
                 Ok(sealed) => encoded(&sealed),
@@ -495,12 +530,16 @@ pub(crate) trait HashJobs {
     type Error: From<FoldError>;
 
     fn dispatch(
-        &self, entries: &mut [Entry], job: impl Fn(&mut [Entry]) + Sync,
+        &self,
+        entries: &mut [Entry],
+        job: impl Fn(&mut [Entry]) + Sync,
     ) -> Result<(), Self::Error>;
 }
 
 fn hash_positions<J: HashJobs>(
-    runner: &J, entries: &mut [Entry], hash: impl Fn(u32) -> Option<Digest> + Sync,
+    runner: &J,
+    entries: &mut [Entry],
+    hash: impl Fn(u32) -> Option<Digest> + Sync,
 ) -> Result<(), J::Error> {
     // Bind positions to their slots before dispatch. No runner-supplied
     // offset can be used to index the input tables.
@@ -553,7 +592,10 @@ fn at<T, I: core::slice::SliceIndex<[T]>>(table: &[T], index: I) -> Result<&I::O
     table.get(index).ok_or(FoldError::Incomplete("ICF table index"))
 }
 
-fn at_mut<T, I: core::slice::SliceIndex<[T]>>(table: &mut [T], index: I) -> Result<&mut I::Output, FoldError> {
+fn at_mut<T, I: core::slice::SliceIndex<[T]>>(
+    table: &mut [T],
+    index: I,
+) -> Result<&mut I::Output, FoldError> {
     table.get_mut(index).ok_or(FoldError::Incomplete("ICF table write"))
 }
 
@@ -568,7 +610,10 @@ pub(crate) struct Records<'a, S> {
 // A complete, strictly increasing index proves both uniqueness and coverage.
 // The folding order may still select only a subset of those members.
 fn validate_index<K: Ord>(
-    indices: &[u32], len: usize, key: impl Fn(usize) -> Option<K>, what: &'static str,
+    indices: &[u32],
+    len: usize,
+    key: impl Fn(usize) -> Option<K>,
+    what: &'static str,
 ) -> Result<(), FoldError> {
     if indices.len() != len || u32::try_from(len).is_err() {
         return Err(FoldError::Incomplete(what));
@@ -589,11 +634,14 @@ fn validate_index<K: Ord>(
 }
 
 fn validate_data_roots(
-    reps: &[u32], align: &[u32], target: impl Fn(usize) -> Option<Target>,
+    reps: &[u32],
+    align: &[u32],
+    target: impl Fn(usize) -> Option<Target>,
 ) -> Result<(), FoldError> {
     for (i, &raw) in reps.iter().enumerate() {
         let root = idx(raw);
-        if reps.get(root) != Some(&raw) || !at(align, i)?.is_power_of_two()
+        if reps.get(root) != Some(&raw)
+            || !at(align, i)?.is_power_of_two()
             || at(align, root)? < at(align, i)?
         {
             return Err(FoldError::Incomplete("ICF data representative"));
@@ -624,9 +672,9 @@ fn lookup_indices_require_complete_strict_order() {
 #[cfg(test)]
 #[test]
 fn data_aliases_need_an_earlier_aligned_root() {
-    let target = |i: usize| [0, 1, 2].get(i).map(|&byte| Target {
-        space: Space::Vtable, symbol: Symbol([byte; 32]),
-    });
+    let target = |i: usize| {
+        [0, 1, 2].get(i).map(|&byte| Target { space: Space::Vtable, symbol: Symbol([byte; 32]) })
+    };
     assert_eq!(validate_data_roots(&[0, 0], &[8, 4], target), Ok(()));
     for reps in [[0, u32::MAX], [1, 0], [1, 1]] {
         assert!(validate_data_roots(&reps, &[8, 8], target).is_err());
@@ -669,14 +717,21 @@ impl<S: Source> Records<'_, S> {
             return Err(FoldError::Limit("ICF positions", usize_to_u64(n)));
         }
         let members = self.source.members();
-        validate_index(self.by_symbol, members, |i| self.source.member(i).map(|node| node.symbol), "ICF symbol index")?;
+        validate_index(
+            self.by_symbol,
+            members,
+            |i| self.source.member(i).map(|node| node.symbol),
+            "ICF symbol index",
+        )?;
         let len = self.source.data_len();
         validate_index(self.by_target, len, |i| self.source.target(i), "ICF data index")?;
         if let Some(plan) = self.data_dedup {
             if plan.rep.len() != len || plan.effective_align.len() != len {
                 return Err(FoldError::Incomplete("ICF data index"));
             }
-            validate_data_roots(plan.rep.as_slice(), plan.effective_align.as_slice(), |i| self.source.target(i))?;
+            validate_data_roots(plan.rep.as_slice(), plan.effective_align.as_slice(), |i| {
+                self.source.target(i)
+            })?;
         }
         // RecordView admission already checks each relocation/word end in
         // u64 against its own part, target indices and log2 alignments.
@@ -686,8 +741,11 @@ impl<S: Source> Records<'_, S> {
             if idx(i) >= members {
                 return Err(FoldError::Limit("ICF member index", u64::from(i)));
             }
-            let record = self.source.member(idx(i)).ok_or(FoldError::Incomplete("ICF member"))?.record;
-            let uses = record.relocs().checked_add(record.words())
+            let record =
+                self.source.member(idx(i)).ok_or(FoldError::Incomplete("ICF member"))?.record;
+            let uses = record
+                .relocs()
+                .checked_add(record.words())
                 .ok_or(FoldError::Limit("ICF target uses", u64::MAX))?;
             if u32::try_from(uses).is_err() {
                 return Err(FoldError::Limit("ICF target uses", usize_to_u64(uses)));
@@ -728,10 +786,13 @@ impl<S: Source> Records<'_, S> {
             }
             Space::Static | Space::Vtable => {
                 if let Some(plan) = self.data_dedup {
-                    if let Ok(k) = self.by_target.binary_search_by_key(&Some(target), |&i| {
-                        self.source.target(idx(i))
-                    }) {
-                        if let Some(&rep) = self.by_target.get(k).and_then(|&i| plan.rep.get(idx(i))) {
+                    if let Ok(k) = self
+                        .by_target
+                        .binary_search_by_key(&Some(target), |&i| self.source.target(idx(i)))
+                    {
+                        if let Some(&rep) =
+                            self.by_target.get(k).and_then(|&i| plan.rep.get(idx(i)))
+                        {
                             return TargetNorm::DataRep(rep);
                         }
                     }
@@ -766,10 +827,12 @@ impl<S: Source> Records<'_, S> {
     ) -> Option<u32> {
         let mut difference = None;
         for (x, y) in target_uses(a.record).zip(target_uses(b.record)) {
-            if self.resolve_target_norm(a, x, class_of) == self.resolve_target_norm(b, y, class_of) {
+            if self.resolve_target_norm(a, x, class_of) == self.resolve_target_norm(b, y, class_of)
+            {
                 continue;
             }
-            if idx(x) >= a.record.targets() || idx(y) >= b.record.targets()
+            if idx(x) >= a.record.targets()
+                || idx(y) >= b.record.targets()
                 || matches!(difference, Some(pair) if pair != (x, y))
             {
                 return None;
@@ -778,14 +841,16 @@ impl<S: Source> Records<'_, S> {
         }
         let (left, right) = difference?;
         // Changing a slot must change all and only its paired uses in the other record.
-        target_uses(a.record).zip(target_uses(b.record))
+        target_uses(a.record)
+            .zip(target_uses(b.record))
             .all(|(x, y)| (x == left) == (y == right))
             .then_some(left)
     }
 }
 
 fn target_uses(record: RecordView<'_>) -> impl Iterator<Item = u32> {
-    (0..record.relocs()).map(move |k| record.reloc(k).target)
+    (0..record.relocs())
+        .map(move |k| record.reloc(k).target)
         .chain((0..record.words()).map(move |k| record.word(k).target))
 }
 
@@ -806,7 +871,10 @@ fn runs<T>(mut rest: &[T], same: impl Fn(&T, &T) -> bool) -> impl Iterator<Item 
         if rest.is_empty() {
             return None;
         }
-        let len = rest.iter().zip(rest.iter().skip(1)).position(|(a, b)| !same(a, b))
+        let len = rest
+            .iter()
+            .zip(rest.iter().skip(1))
+            .position(|(a, b)| !same(a, b))
             .map_or(rest.len(), |i| i + 1);
         let run = rest.get(..len)?;
         rest = rest.get(len..)?;
@@ -855,15 +923,24 @@ fn discover_param_groups(
     for bucket in runs(structures, |a, b| a.hash == b.hash) {
         let mut add_group = |pos, diff_reloc_idx, member_count: u32| -> Result<(), FoldError> {
             let merged = member_count - 1;
-            let code_len = records.member(pos).ok_or(FoldError::Incomplete("ICF group"))?.record.code().len();
-            let savings = code_len.checked_sub(thunk_bytes).ok_or(FoldError::Incomplete("ICF group code size"))?;
-            let saved_bytes = u64::from(merged).checked_mul(usize_to_u64(savings))
+            let code_len =
+                records.member(pos).ok_or(FoldError::Incomplete("ICF group"))?.record.code().len();
+            let savings = code_len
+                .checked_sub(thunk_bytes)
+                .ok_or(FoldError::Incomplete("ICF group code size"))?;
+            let saved_bytes = u64::from(merged)
+                .checked_mul(usize_to_u64(savings))
                 .ok_or(FoldError::Limit("ICF group bytes", u64::MAX))?;
             groups.push(ParamMergeGroup {
-                canonical_pos: pos, member_count, diff_reloc_idx, saved_bytes,
+                canonical_pos: pos,
+                member_count,
+                diff_reloc_idx,
+                saved_bytes,
             });
             stats.icf_param_merged_fns += merged;
-            stats.icf_param_bytes_saved = stats.icf_param_bytes_saved.checked_add(saved_bytes)
+            stats.icf_param_bytes_saved = stats
+                .icf_param_bytes_saved
+                .checked_add(saved_bytes)
                 .ok_or(FoldError::Limit("ICF saved bytes", u64::MAX))?;
             Ok(())
         };
@@ -871,8 +948,10 @@ fn discover_param_groups(
             [] | [_] => continue,
             [a, b] => {
                 if eligible(a.pos)? && eligible(b.pos)? {
-                    let a_member = records.member(a.pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
-                    let b_member = records.member(b.pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
+                    let a_member =
+                        records.member(a.pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
+                    let b_member =
+                        records.member(b.pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
                     if same_structure(&a_member.record, &b_member.record) {
                         if let Some(slot) = records.differing_target(a_member, b_member, class_of) {
                             add_group(a.pos, slot, 2)?;
@@ -921,14 +1000,16 @@ fn discover_param_groups(
                 }
             }
             let Some((slot, pos)) = first else { continue };
-            let canonical = records.member(pos).ok_or(FoldError::Incomplete("ICF representative"))?;
+            let canonical =
+                records.member(pos).ok_or(FoldError::Incomplete("ICF representative"))?;
             let mut member_count = 1;
             for &(_, _, other_pos) in candidates {
                 let taken = at_mut(claimed.as_mut_slice(), idx(other_pos))?;
                 if *taken {
                     continue;
                 }
-                let other = records.member(other_pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
+                let other =
+                    records.member(other_pos).ok_or(FoldError::Incomplete("ICF candidate"))?;
                 if same_structure(&canonical.record, &other.record)
                     && (0..canonical.record.targets()).map(index).all(|target| {
                         target == slot
@@ -993,7 +1074,9 @@ impl Signature {
         if self.hash != other.hash || self.len != other.len {
             return false;
         }
-        let (Some(left), Some(right)) = (self.sites(touches), other.sites(touches)) else { return false };
+        let (Some(left), Some(right)) = (self.sites(touches), other.sites(touches)) else {
+            return false;
+        };
         left.iter().zip(right).all(|(a, b)| (a.2, a.3) == (b.2, b.3))
     }
 }
@@ -1003,7 +1086,7 @@ impl Signature {
 fn sort_words<T: Copy, const N: usize>(
     rows: &mut [T],
     scratch: &mut CapVec<T>,
-    key: impl Fn(T) -> Result<[u32; N], FoldError>
+    key: impl Fn(T) -> Result<[u32; N], FoldError>,
 ) -> Result<(), FoldError> {
     if rows.len() <= 32 {
         // Stable insertion keeps the lower-order sites sorted across passes.
@@ -1055,7 +1138,7 @@ fn sort_words<T: Copy, const N: usize>(
 fn group_signatures(
     touches: &[Touch],
     signatures: &mut CapVec<Signature>,
-    scratch: &mut CapVec<Signature>
+    scratch: &mut CapVec<Signature>,
 ) -> Result<(), FoldError> {
     signatures.clear();
     let mut start = 0;
@@ -1084,7 +1167,9 @@ fn group_signatures(
             // Equal lengths bound all passes together by the number of touched edges.
             for i in (0..first.len).rev() {
                 sort_words(run, scratch, |s| {
-                    let site = s.sites(touches).and_then(|sites| sites.get(i))
+                    let site = s
+                        .sites(touches)
+                        .and_then(|sites| sites.get(i))
                         .ok_or(FoldError::Incomplete("ICF signature site"))?;
                     Ok([site.2, site.3])
                 })?;
@@ -1122,8 +1207,12 @@ impl Partition<'_> {
         Ok(())
     }
 
-    fn split(&mut self, cid: usize, touches: &[Touch], signatures: &[Signature]) -> Result<(), FoldError>
-{
+    fn split(
+        &mut self,
+        cid: usize,
+        touches: &[Touch],
+        signatures: &[Signature],
+    ) -> Result<(), FoldError> {
         let new = self.classes.len();
         let mut groups = runs(signatures, |a, b| a.same(*b, touches));
         // The empty signature stays put. If everyone was touched, retain the
@@ -1135,7 +1224,8 @@ impl Partition<'_> {
             let child = index(self.classes.len());
             let parent = at_mut(self.classes.as_mut_slice(), cid)?;
             let len = index(group.len());
-            parent.len = parent.len.checked_sub(len).ok_or(FoldError::Incomplete("ICF split size"))?;
+            parent.len =
+                parent.len.checked_sub(len).ok_or(FoldError::Incomplete("ICF split size"))?;
             let start = parent.start + parent.len;
             for (offset, sig) in group.iter().enumerate() {
                 let caller = at(touches, sig.start)?.1;
@@ -1176,7 +1266,9 @@ impl Partition<'_> {
             let caller = index(p);
             let member = records.member(caller).ok_or(FoldError::Incomplete("ICF caller"))?;
             for (i, target) in target_uses(member.record).enumerate() {
-                if let TargetNorm::FuncClass(q) = records.resolve_target_norm(member, target, &position) {
+                if let TargetNorm::FuncClass(q) =
+                    records.resolve_target_norm(member, target, &position)
+                {
                     emit(idx(q), RevEdge { caller, use_idx: index(i) })?;
                 }
             }
@@ -1200,8 +1292,11 @@ fn refine_splits(
     // Each initial class queues at most once. Each split queues one item per new class.
     let mut worklist = reserved(n).map_err(FoldError::allocation)?;
     let mut part = Partition {
-        elems: elems.as_mut_slice(), loc: loc.as_mut_slice(), class_of,
-        classes: &mut classes, worklist: &mut worklist,
+        elems: elems.as_mut_slice(),
+        loc: loc.as_mut_slice(),
+        class_of,
+        classes: &mut classes,
+        worklist: &mut worklist,
     };
 
     // Representatives precede their peers. Use loc to translate them to dense
@@ -1234,7 +1329,8 @@ fn refine_splits(
     }
     for (p, &cid) in part.class_of.iter().enumerate().rev() {
         let class = at_mut(part.classes.as_mut_slice(), idx(cid))?;
-        class.start = class.start.checked_sub(1).ok_or(FoldError::Incomplete("ICF class offset"))?;
+        class.start =
+            class.start.checked_sub(1).ok_or(FoldError::Incomplete("ICF class offset"))?;
         *at_mut(part.loc, p)? = class.start;
         *at_mut(part.elems, idx(class.start))? = index(p);
     }
@@ -1284,7 +1380,9 @@ fn refine_splits(
                 for edge in at(rev_edges.as_slice(), start..end)? {
                     #[cfg(test)]
                     {
-                        _work.touches = _work.touches.checked_add(1)
+                        _work.touches = _work
+                            .touches
+                            .checked_add(1)
                             .ok_or(FoldError::Limit("ICF refinement touches", u64::MAX))?;
                     }
                     let cid = *at(part.class_of, idx(edge.caller))?;
@@ -1320,7 +1418,9 @@ fn reversed_hash_jobs_choose_the_first_exact_match_even_on_collision() {
         type Error = FoldError;
 
         fn dispatch(
-            &self, entries: &mut [Entry], job: impl Fn(&mut [Entry]) + Sync,
+            &self,
+            entries: &mut [Entry],
+            job: impl Fn(&mut [Entry]) + Sync,
         ) -> Result<(), Self::Error> {
             for entry in entries.iter_mut().rev() {
                 job(core::slice::from_mut(entry));
@@ -1344,8 +1444,11 @@ fn equal_sized_splits_queue_one_child_per_new_class() {
         classes.push(ClassSpan { start: 0, len: 3 });
         let mut worklist = CapVec::<u32>::with_capacity(3);
         let mut part = Partition {
-            elems: &mut [0, 1, 2], loc: &mut [0, 1, 2], class_of: &mut [0; 3],
-            classes: &mut classes, worklist: &mut worklist,
+            elems: &mut [0, 1, 2],
+            loc: &mut [0, 1, 2],
+            class_of: &mut [0; 3],
+            classes: &mut classes,
+            worklist: &mut worklist,
         };
         let touches = [(0, 0, 0, 1), (0, 1, 0, 2), (0, 2, 0, 3)];
         let signatures = [0, 1, 2].map(|start| Signature { hash: 0, start, len: 1 });
@@ -1427,7 +1530,12 @@ pub(crate) fn fold_records<J: HashJobs>(
         stats.icf_rounds += 1;
         if refined != class_count {
             refine_splits(
-                records, member_to_pos, rep.as_mut_slice(), next.as_mut_slice(), &mut stats, work,
+                records,
+                member_to_pos,
+                rep.as_mut_slice(),
+                next.as_mut_slice(),
+                &mut stats,
+                work,
             )?;
         }
     }
@@ -1436,8 +1544,13 @@ pub(crate) fn fold_records<J: HashJobs>(
     let class_of = |member| function_class(member_to_pos, rep.as_slice(), member);
     let thunk_bytes = if is_x86_64 { 12 } else { 16 };
     let param_groups = discover_param_groups(
-        records, structures.as_slice(), rep.as_slice(), &class_of, pinned_symbols,
-        thunk_bytes, &mut stats,
+        records,
+        structures.as_slice(),
+        rep.as_slice(),
+        &class_of,
+        pinned_symbols,
+        thunk_bytes,
+        &mut stats,
     )?;
     Ok(IcfPlan { rep: rep, param_groups, stats })
 }
@@ -1452,9 +1565,7 @@ pub(crate) enum VerifyError {
 
 /// Independently compare each folded pair under the final map.
 #[cfg(test)]
-pub(crate) fn verify(
-    records: &Records<'_, impl Source>, rep: &[u32],
-) -> Result<(), VerifyError> {
+pub(crate) fn verify(records: &Records<'_, impl Source>, rep: &[u32]) -> Result<(), VerifyError> {
     if rep.len() != records.order.len() {
         return Err(VerifyError::Length { expected: records.order.len(), actual: rep.len() });
     }
@@ -1488,9 +1599,13 @@ fn copied_hash_cannot_replace_a_missing_position() {
         type Error = FoldError;
 
         fn dispatch(
-            &self, entries: &mut [Entry], job: impl Fn(&mut [Entry]) + Sync,
+            &self,
+            entries: &mut [Entry],
+            job: impl Fn(&mut [Entry]) + Sync,
         ) -> Result<(), Self::Error> {
-            let [first, second] = entries else { return Err(FoldError::Incomplete("expected two slots")) };
+            let [first, second] = entries else {
+                return Err(FoldError::Incomplete("expected two slots"));
+            };
             job(core::slice::from_mut(first));
             *second = *first;
             Ok(())

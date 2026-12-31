@@ -1,7 +1,6 @@
 //! Host target selection for [`Target::host`], isolated from `lower.rs` so the rest of
 //! lowering remains checked by `host-target-fact`.
 
-
 use super::lower::Target;
 
 impl Target<'static> {

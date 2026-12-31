@@ -33,9 +33,9 @@
 
 use core::fmt;
 
-use blaze_ids::Hasher;
 use alloc::collections::TryReserveError;
 use alloc::{string::String, vec::Vec};
+use blaze_ids::Hasher;
 use blaze_typeck::{
     AdtKind, CtorKind, FloatTy, IntTy, ItemKey, List, Name, PNode, PTy, PTys, RecordSchema, UintTy,
 };
@@ -83,18 +83,29 @@ pub struct FieldSchemaInfo {
 pub enum SchemaHashError {
     /// A type construct that cannot appear in a persisted schema (e.g. reference, raw pointer,
     /// closure, fn pointer, `dyn Trait`, or non-ground parameter/alias/opaque/infer/error node).
-    UnsupportedType { what: &'static str },
+    UnsupportedType {
+        what: &'static str,
+    },
     /// The iterative walk exceeded [`MAX_TY_WALK`] steps or encountered a count exceeding the
     /// remaining budget.
-    WalkLimitExceeded { limit: usize },
+    WalkLimitExceeded {
+        limit: usize,
+    },
     /// An ADT's fields transitively reach the same instantiated ADT while it is still active on
     /// the walk stack.
-    CycleDetected { adt: ItemKey },
+    CycleDetected {
+        adt: ItemKey,
+    },
     /// The caller-provided [`Alloc`] refused a scratch allocation.
     Alloc(TryReserveError),
     /// [`SchemaFacts`] or [`PTys`] failed to supply required metadata or held malformed indices.
-    TypeList { what: &'static str, cause: blaze_typeck::CheckError },
-    FactsFailed { what: &'static str },
+    TypeList {
+        what: &'static str,
+        cause: blaze_typeck::CheckError,
+    },
+    FactsFailed {
+        what: &'static str,
+    },
 }
 
 impl SchemaHashError {
@@ -103,9 +114,7 @@ impl SchemaHashError {
         match self {
             SchemaHashError::UnsupportedType { what }
             | SchemaHashError::TypeList { what, .. }
-            | SchemaHashError::FactsFailed { what } => {
-                what
-            }
+            | SchemaHashError::FactsFailed { what } => what,
             SchemaHashError::WalkLimitExceeded { .. } => "type schema walk exceeded MAX_TY_WALK",
             SchemaHashError::CycleDetected { .. } => "recursive ADT cycle in type schema",
             SchemaHashError::Alloc(_) => "allocator refused scratch buffer during schema hashing",
@@ -200,16 +209,12 @@ pub trait SchemaFacts {
 /// Default array length resolution from a ground `usize` [`PNode::ConstValue`].
 fn default_eval_const_len(len: PTy, tys: PTys<'_>) -> Result<u64, SchemaHashError> {
     let Some(&node) = tys.get(len) else {
-        return Err(SchemaHashError::FactsFailed {
-            what: "array length handle past type table",
-        });
+        return Err(SchemaHashError::FactsFailed { what: "array length handle past type table" });
     };
     match node {
         PNode::ConstValue { ty, bits } => match tys.get(ty) {
             Some(PNode::Uint(UintTy::Usize)) => u64::try_from(bits).map_err(|_| {
-                SchemaHashError::FactsFailed {
-                    what: "array length constant exceeds u64",
-                }
+                SchemaHashError::FactsFailed { what: "array length constant exceeds u64" }
             }),
             Some(_) => Err(SchemaHashError::FactsFailed {
                 what: "array length constant does not have type `usize`",
@@ -224,19 +229,41 @@ fn default_eval_const_len(len: PTy, tys: PTys<'_>) -> Result<u64, SchemaHashErro
         PNode::Infer => Err(SchemaHashError::UnsupportedType {
             what: "unresolved inference variable in array length",
         }),
-        PNode::Error => Err(SchemaHashError::UnsupportedType {
-            what: "error type in array length",
-        }),
-        PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..)
-        | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
-        | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..)
-        | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..) | PNode::Future(..)
-        | PNode::Coroutine { .. } | PNode::ExTrait(..) | PNode::ExProj { .. }
-        | PNode::ExAuto(..) | PNode::Foreign(..) | PNode::Param(..) | PNode::Alias { .. }
-        | PNode::Opaque(..) | PNode::Dynamic(..) | PNode::Closure { .. }
-        | PNode::FnDef(..) | PNode::FnPtr(..) => Err(SchemaHashError::FactsFailed {
-            what: "array length is not a constant value",
-        }),
+        PNode::Error => {
+            Err(SchemaHashError::UnsupportedType { what: "error type in array length" })
+        }
+        PNode::Bool
+        | PNode::Char
+        | PNode::Int(..)
+        | PNode::Uint(..)
+        | PNode::Float(..)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(..)
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
+        | PNode::Foreign(..)
+        | PNode::Param(..)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Dynamic(..)
+        | PNode::Closure { .. }
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..) => {
+            Err(SchemaHashError::FactsFailed { what: "array length is not a constant value" })
+        }
     }
 }
 
@@ -290,7 +317,6 @@ fn hash_type_schema_inner<F: SchemaFacts>(
     tys: PTys<'_>,
     root: PTy,
 ) -> Result<[u8; 32], SchemaHashError> {
-
     let mut h = Hasher::new(SCHEMA_DOMAIN);
     let mut work = Vec::new();
     let mut active_adts = Vec::new();
@@ -369,9 +395,10 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                 try_push(&mut work, Work::VisitTy(finfo.ty))?;
             }
             Work::VisitTy(ty) => {
-                let node = tys.get(ty).copied().ok_or(SchemaHashError::FactsFailed {
-                    what: "type handle past type table",
-                })?;
+                let node = tys
+                    .get(ty)
+                    .copied()
+                    .ok_or(SchemaHashError::FactsFailed { what: "type handle past type table" })?;
                 match node {
                     PNode::Bool => {
                         h.update(&[TAG_BOOL]);
@@ -408,10 +435,11 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         }
                     }
                     PNode::Record(schema, list) => {
-                        let field_tys = tys.list(list).map_err(|cause| SchemaHashError::TypeList {
-                            cause,
-                            what: "structural record field list past type table",
-                        })?;
+                        let field_tys =
+                            tys.list(list).map_err(|cause| SchemaHashError::TypeList {
+                                cause,
+                                what: "structural record field list past type table",
+                            })?;
                         h.update(&[TAG_RECORD]);
                         h.update(&u64_len(field_tys.len())?.to_le_bytes());
                         if !field_tys.is_empty() {
@@ -424,24 +452,25 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                             check_budget(field_tys.len(), committed)?;
                             record_buf.clear();
                             record_buf
-                                .try_reserve(field_tys.len()).map_err(core::convert::identity)
+                                .try_reserve(field_tys.len())
+                                .map_err(core::convert::identity)
                                 .map_err(SchemaHashError::Alloc)?;
                             for (&name, &fty) in names.iter().zip(field_tys.iter()) {
                                 try_push(&mut record_buf, (name, fty))?;
                             }
                             record_buf.sort_unstable_by_key(|&(name, _)| name);
-                            work.try_reserve(record_buf.len())
-                                .map_err(SchemaHashError::Alloc)?;
+                            work.try_reserve(record_buf.len()).map_err(SchemaHashError::Alloc)?;
                             for &(name, fty) in record_buf.iter().rev() {
                                 try_push(&mut work, Work::VisitRecordField { name, ty: fty })?;
                             }
                         }
                     }
                     PNode::Union(list) => {
-                        let members = tys.list(list).map_err(|cause| SchemaHashError::TypeList {
-                            cause,
-                            what: "structural union member list past type table",
-                        })?;
+                        let members =
+                            tys.list(list).map_err(|cause| SchemaHashError::TypeList {
+                                cause,
+                                what: "structural union member list past type table",
+                            })?;
                         h.update(&[TAG_STRUCTURAL_UNION]);
                         h.update(&u64_len(members.len())?.to_le_bytes());
                         check_budget(members.len(), committed)?;
@@ -461,16 +490,18 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         try_push(&mut work, Work::VisitTy(elem))?;
                     }
                     PNode::Pat(base, ranges) => {
-                        let items = tys.list(ranges).map_err(|cause| SchemaHashError::TypeList {
-                            cause,
-                            what: "pattern type range list past type table",
-                        })?;
+                        let items =
+                            tys.list(ranges).map_err(|cause| SchemaHashError::TypeList {
+                                cause,
+                                what: "pattern type range list past type table",
+                            })?;
                         h.update(&[TAG_PAT]);
                         check_budget(items.len(), committed)?;
                         steps += items.len();
-                        if let Some((_, members)) = items.split_first().filter(|(ty, _)| {
-                            matches!(tys.get(**ty), Some(PNode::Never))
-                        }) {
+                        if let Some((_, members)) = items
+                            .split_first()
+                            .filter(|(ty, _)| matches!(tys.get(**ty), Some(PNode::Never)))
+                        {
                             if members.is_empty() {
                                 return Err(SchemaHashError::FactsFailed {
                                     what: "const-set pattern type has no members",
@@ -479,8 +510,10 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                             h.update(&[PAT_KIND_CONST_SET]);
                             h.update(&u64_len(members.len())?.to_le_bytes());
                             for &member in members {
-                                let PNode::ConstValue { ty: mty, bits } =
-                                    tys.get(member).copied().ok_or(SchemaHashError::FactsFailed {
+                                let PNode::ConstValue { ty: mty, bits } = tys
+                                    .get(member)
+                                    .copied()
+                                    .ok_or(SchemaHashError::FactsFailed {
                                         what: "const-set pattern member past type table",
                                     })?
                                 else {
@@ -548,7 +581,9 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let mut path_result = Ok(());
                         facts.item_path(adt, &mut |piece| {
                             if path_result.is_ok() {
-                                path_result = Ok::<_, alloc::collections::TryReserveError>(path_buf.push_str(piece));
+                                path_result = Ok::<_, alloc::collections::TryReserveError>(
+                                    path_buf.push_str(piece),
+                                );
                             }
                         })?;
                         path_result.map_err(SchemaHashError::Alloc)?;
@@ -562,9 +597,10 @@ fn hash_type_schema_inner<F: SchemaFacts>(
                         let variant_count = usize::try_from(info.variant_count).map_err(|_| {
                             SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK }
                         })?;
-                        let pending = arg_slice.len().checked_add(variant_count).ok_or(
-                            SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK },
-                        )?;
+                        let pending = arg_slice
+                            .len()
+                            .checked_add(variant_count)
+                            .ok_or(SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK })?;
                         check_budget(pending, committed)?;
 
                         try_push(&mut active_adts, ty)?;
@@ -687,14 +723,13 @@ fn check_budget(pending: usize, steps: usize) -> Result<(), SchemaHashError> {
     Ok(())
 }
 
-fn try_push<T>(vec: &mut Vec<T>,  value: T) -> Result<(), SchemaHashError> {
+fn try_push<T>(vec: &mut Vec<T>, value: T) -> Result<(), SchemaHashError> {
     Ok(vec.push(value))
 }
 
 pub(super) fn u64_len(len: usize) -> Result<u64, SchemaHashError> {
-    u64::try_from(len).map_err(|_| SchemaHashError::FactsFailed {
-        what: "collection length exceeds u64",
-    })
+    u64::try_from(len)
+        .map_err(|_| SchemaHashError::FactsFailed { what: "collection length exceeds u64" })
 }
 
 fn hash_repr(h: &mut Hasher, repr: ReprAttrs) {
@@ -805,15 +840,15 @@ mod tests {
     const FOREIGN_K: ItemKey = ItemKey(0x4004);
 
     #[track_caller]
-    fn ok<T, E: core::fmt::Debug>( result: Result<T, E>) -> T {
+    fn ok<T, E: core::fmt::Debug>(result: Result<T, E>) -> T {
         match result {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         }
     }
 
-    fn append<T>(items: &mut Vec<T>,  value: T) {
-        { 
+    fn append<T>(items: &mut Vec<T>, value: T) {
+        {
             items.push(value);
         }
     }
@@ -843,11 +878,7 @@ mod tests {
 
     impl MockFacts {
         fn new() -> Self {
-            Self {
-                adts: Vec::new(),
-                reads: RefCell::new(Vec::new()),
-                record_override: None,
-            }
+            Self { adts: Vec::new(), reads: RefCell::new(Vec::new()), record_override: None }
         }
 
         fn push_struct(
@@ -862,20 +893,21 @@ mod tests {
                 append(&mut fvec, FieldSchemaInfo { name: Name::of(name), offset, ty });
             }
             let mut vvec = Vec::new();
-            append(&mut vvec, MockVariant {
-                name: "",
-                ctor: CtorKind::Braces,
-                discriminant: None,
-                fields: fvec,
-            });
-            append(&mut self.adts, MockAdt {
-                key,
-                path_pieces,
-                kind: AdtKind::Struct,
-                repr,
-                variant_count_override: None,
-                variants: vvec,
-            });
+            append(
+                &mut vvec,
+                MockVariant { name: "", ctor: CtorKind::Braces, discriminant: None, fields: fvec },
+            );
+            append(
+                &mut self.adts,
+                MockAdt {
+                    key,
+                    path_pieces,
+                    kind: AdtKind::Struct,
+                    repr,
+                    variant_count_override: None,
+                    variants: vvec,
+                },
+            );
         }
 
         fn push_enum(
@@ -885,14 +917,17 @@ mod tests {
             repr: ReprAttrs,
             variants: Vec<MockVariant>,
         ) {
-            append(&mut self.adts, MockAdt {
-                key,
-                path_pieces,
-                kind: AdtKind::Enum,
-                repr,
-                variant_count_override: None,
-                variants,
-            });
+            append(
+                &mut self.adts,
+                MockAdt {
+                    key,
+                    path_pieces,
+                    kind: AdtKind::Enum,
+                    repr,
+                    variant_count_override: None,
+                    variants,
+                },
+            );
         }
 
         fn find(&self, key: ItemKey) -> Result<&MockAdt, SchemaHashError> {
@@ -1005,7 +1040,6 @@ mod tests {
 
     #[test]
     fn deterministic_across_runs_and_independent_of_interner_indices() {
-
         // Table 1: intern target types directly.
         let mut g1 = PortableTys::new();
         let u32_1 = ok(g1.intern(PNode::Uint(UintTy::U32)));
@@ -1068,7 +1102,8 @@ mod tests {
         let renamed = hash_fields(&[("x", Some(0), u32_t), ("b", Some(4), u32_t)]);
         let reordered = hash_fields(&[("b", Some(0), u32_t), ("a", Some(4), u32_t)]);
         let type_changed = hash_fields(&[("a", Some(0), i32_t), ("b", Some(4), u32_t)]);
-        let added = hash_fields(&[("a", Some(0), u32_t), ("b", Some(4), u32_t), ("c", Some(8), u8_t)]);
+        let added =
+            hash_fields(&[("a", Some(0), u32_t), ("b", Some(4), u32_t), ("c", Some(8), u8_t)]);
         let removed = hash_fields(&[("a", Some(0), u32_t)]);
         let offset_changed = hash_fields(&[("a", Some(0), u32_t), ("b", Some(8), u32_t)]);
         let offset_none = hash_fields(&[("a", None, u32_t), ("b", Some(4), u32_t)]);
@@ -1094,18 +1129,24 @@ mod tests {
          -> [u8; 32] {
             let mut f = MockFacts::new();
             let mut variants = Vec::new();
-            append(&mut variants, MockVariant {
-                name: v0_name,
-                ctor: v0_ctor,
-                discriminant: v0_discr,
-                fields: Vec::new(),
-            });
-            append(&mut variants, MockVariant {
-                name: "Beta",
-                ctor: CtorKind::Unit,
-                discriminant: v1_discr,
-                fields: Vec::new(),
-            });
+            append(
+                &mut variants,
+                MockVariant {
+                    name: v0_name,
+                    ctor: v0_ctor,
+                    discriminant: v0_discr,
+                    fields: Vec::new(),
+                },
+            );
+            append(
+                &mut variants,
+                MockVariant {
+                    name: "Beta",
+                    ctor: CtorKind::Unit,
+                    discriminant: v1_discr,
+                    fields: Vec::new(),
+                },
+            );
             f.push_enum(ENUM_E, &["m::E"], ReprAttrs::RUST, variants);
             ok(hash_type_schema(&f, g.view(), e_ty))
         };
@@ -1166,8 +1207,18 @@ mod tests {
 
         let hash_outer = |inner_field_ty: PTy| -> [u8; 32] {
             let mut f = MockFacts::new();
-            f.push_struct(STRUCT_INNER, &["m::Inner"], ReprAttrs::RUST, &[("v", Some(0), inner_field_ty)]);
-            f.push_struct(STRUCT_OUTER, &["m::Outer"], ReprAttrs::RUST, &[("inner", Some(0), inner_ty)]);
+            f.push_struct(
+                STRUCT_INNER,
+                &["m::Inner"],
+                ReprAttrs::RUST,
+                &[("v", Some(0), inner_field_ty)],
+            );
+            f.push_struct(
+                STRUCT_OUTER,
+                &["m::Outer"],
+                ReprAttrs::RUST,
+                &[("inner", Some(0), inner_ty)],
+            );
             ok(hash_type_schema(&f, g.view(), outer_ty))
         };
 
@@ -1270,20 +1321,29 @@ mod tests {
 
         let mut facts = MockFacts::new();
         let mut opt_variants = Vec::new();
-        append(&mut opt_variants, MockVariant {
-            name: "None",
-            ctor: CtorKind::Unit,
-            discriminant: Some(0),
-            fields: Vec::new(),
-        });
+        append(
+            &mut opt_variants,
+            MockVariant {
+                name: "None",
+                ctor: CtorKind::Unit,
+                discriminant: Some(0),
+                fields: Vec::new(),
+            },
+        );
         let mut some_fields = Vec::new();
-        append(&mut some_fields, FieldSchemaInfo { name: Name::of("0"), offset: Some(4), ty: u32_t });
-        append(&mut opt_variants, MockVariant {
-            name: "Some",
-            ctor: CtorKind::Tuple,
-            discriminant: Some(1),
-            fields: some_fields,
-        });
+        append(
+            &mut some_fields,
+            FieldSchemaInfo { name: Name::of("0"), offset: Some(4), ty: u32_t },
+        );
+        append(
+            &mut opt_variants,
+            MockVariant {
+                name: "Some",
+                ctor: CtorKind::Tuple,
+                discriminant: Some(1),
+                fields: some_fields,
+            },
+        );
         facts.push_enum(OPTION_K, &["core::option::Option"], ReprAttrs::RUST, opt_variants);
         facts.push_struct(STRUCT_INNER, &["m::Point"], ReprAttrs::RUST, &[("x", Some(0), u32_t)]);
         facts.push_struct(
@@ -1310,7 +1370,8 @@ mod tests {
         let mut_ref_u32 = ok(g.intern(PNode::Ref(Mutbl::Mut, u32_t)));
         let ptr_u8 = ok(g.intern(PNode::Ptr(Mutbl::Not, u8_t)));
         let mut_ptr_u8 = ok(g.intern(PNode::Ptr(Mutbl::Mut, u8_t)));
-        let closure = ok(g.intern(PNode::Closure { owner: FN_OWNER, ordinal: 0, args: List::EMPTY }));
+        let closure =
+            ok(g.intern(PNode::Closure { owner: FN_OWNER, ordinal: 0, args: List::EMPTY }));
         let ex_trait = ok(g.intern(PNode::ExTrait(TRAIT_K, List::EMPTY)));
         let dyn_trait = ok(g.dynamic(&[ex_trait]));
         let fn_sig = ok(g.intern_list(&[u32_t, u32_t]));
@@ -1393,18 +1454,20 @@ mod tests {
         // Adversarial ADT reporting u32::MAX variants must fail the budget check before reserving.
         let huge_ty = ok(g.intern(PNode::Adt(HUGE_K, List::EMPTY)));
         let mut adv_facts = MockFacts::new();
-        append(&mut adv_facts.adts, MockAdt {
-            key: HUGE_K,
-            path_pieces: &["m::Huge"],
-            kind: AdtKind::Enum,
-            repr: ReprAttrs::RUST,
-            variant_count_override: Some(u32::MAX),
-            variants: Vec::new(),
-        });
+        append(
+            &mut adv_facts.adts,
+            MockAdt {
+                key: HUGE_K,
+                path_pieces: &["m::Huge"],
+                kind: AdtKind::Enum,
+                repr: ReprAttrs::RUST,
+                variant_count_override: Some(u32::MAX),
+                variants: Vec::new(),
+            },
+        );
         assert_eq!(
             hash_type_schema(&adv_facts, g.view(), huge_ty),
             Err(SchemaHashError::WalkLimitExceeded { limit: MAX_TY_WALK }),
         );
     }
-
 }

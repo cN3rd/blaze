@@ -30,7 +30,6 @@ use alloc::vec::Vec;
 pub(super) const HOST: &str = "aarch64-apple-darwin";
 const MACRO: &str = "wasm32-wasip1";
 
-
 fn t(s: &str) -> std::string::String {
     std::string::String::from(s)
 }
@@ -98,8 +97,22 @@ pub(super) fn toolchain(macro_side: bool) -> impl core::ops::Deref<Target = [u8]
         krate("proc_macro", Role::ProcMacro, 4),
         krate("bstd", Role::Library, 5),
     ];
-    let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn { krate, kind: ToolchainKind::Lib, for_host: false, root: "src/lib.rs", features: &[], deps, sysroot: blaze_toolchain::ImplicitSysroot::Core };
-    let units = [lib(0, &[]), lib(1, &[("core", 0)]), lib(2, &[("alloc", 1), ("core", 0)]), lib(3, &[("core", 0), ("std", 2)]), lib(4, &[("core", 0)])];
+    let lib = |krate: u32, deps: &'static [(&'static str, u32)]| UnitIn {
+        krate,
+        kind: ToolchainKind::Lib,
+        for_host: false,
+        root: "src/lib.rs",
+        features: &[],
+        deps,
+        sysroot: blaze_toolchain::ImplicitSysroot::Core,
+    };
+    let units = [
+        lib(0, &[]),
+        lib(1, &[("core", 0)]),
+        lib(2, &[("alloc", 1), ("core", 0)]),
+        lib(3, &[("core", 0), ("std", 2)]),
+        lib(4, &[("core", 0)]),
+    ];
     let host_cfg = [("target_arch", Some("aarch64")), ("target_os", Some("macos")), ("unix", None)];
     let wasm_cfg = [
         ("target_arch", Some("wasm32")),
@@ -129,7 +142,11 @@ fn unit(package: u32, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str,
         version: t("1.0.0"),
         kind,
         for_host,
-        feature_side: if for_host { blaze_unit_graph::HostFeatureSide::Host } else { blaze_unit_graph::HostFeatureSide::Target },
+        feature_side: if for_host {
+            blaze_unit_graph::HostFeatureSide::Host
+        } else {
+            blaze_unit_graph::HostFeatureSide::Target
+        },
         edition: PackageEdition::of_manifest("2021").expect("an edition"),
         crate_name: t(name),
         root: t("src/lib.rs"),
@@ -150,7 +167,12 @@ pub(super) fn graph() -> UnitGraph {
     units.push(unit(1, "dep", UnitKind::Lib, false, &[]));
     units.push(unit(2, "pm", UnitKind::ProcMacro, true, &[("dep", 3)]));
     units.push(unit(1, "dep", UnitKind::Lib, true, &[]));
-    UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() }
+    UnitGraph {
+        units,
+        resolver: Resolver::V3,
+        meta: std::vec::Vec::new(),
+        left_out: std::vec::Vec::new(),
+    }
 }
 
 /// Each crate's one file, at the root the list gave it: by its name.
@@ -185,12 +207,21 @@ impl<'c> SourceTexts<'c> for Texts<'c> {
 pub(super) fn seen(names: &Names<'_>, from: usize, item: &str) -> Result<usize, Why> {
     let segments = ["dep", item];
     let written = Written { kind: PathKind::Plain, segments: &segments };
-    names.item_at(names.root(from), Namespace::Types, written).map(|found| found.krate).map_err(|e| e.why)
+    names
+        .item_at(names.root(from), Namespace::Types, written)
+        .map(|found| found.krate)
+        .map_err(|e| e.why)
 }
 
 /// The index of the crate named `name` past `from` in the list.
 pub(super) fn index_of(crates: &UnitCrates<'_>, name: &str, from: usize) -> usize {
-    crates.crates.iter().skip(from).position(|c| c.name == name).map(|at| at + from).unwrap_or_else(|| panic!("no crate `{name}` at or past {from}"))
+    crates
+        .crates
+        .iter()
+        .skip(from)
+        .position(|c| c.name == name)
+        .map(|at| at + from)
+        .unwrap_or_else(|| panic!("no crate `{name}` at or past {from}"))
 }
 
 /// Expected line: `test units::macro_side_names::a_member_proc_macro_names_its_dependency_on_the_macro_side ... ok`.
@@ -204,7 +235,10 @@ pub(super) fn index_of(crates: &UnitCrates<'_>, name: &str, from: usize) -> usiz
 #[test]
 fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
     let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
-    let members = [Member::new(LockId(0), "m0").expect("a plain dir"), Member::new(LockId(2), "m2").expect("a plain dir")];
+    let members = [
+        Member::new(LockId(0), "m0").expect("a plain dir"),
+        Member::new(LockId(2), "m2").expect("a plain dir"),
+    ];
     let g = graph();
     let bytes = toolchain(true);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
@@ -215,16 +249,36 @@ fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
     let target_dep = index_of(&crates, "dep", 0);
     let pm = index_of(&crates, "pm", 0);
     let side_dep = index_of(&crates, "dep", pm + 1);
-    assert_ne!(crates.crates[side_dep].key, crates.crates[target_dep].key, "one package on two sides: two crates (rule 21)");
-    assert!(crates.crates[pm].deps.iter().any(|&(name, to)| name == "dep" && to == side_dep), "pm's `dep` is the macro side's");
+    assert_ne!(
+        crates.crates[side_dep].key, crates.crates[target_dep].key,
+        "one package on two sides: two crates (rule 21)"
+    );
+    assert!(
+        crates.crates[pm].deps.iter().any(|&(name, to)| name == "dep" && to == side_dep),
+        "pm's `dep` is the macro side's"
+    );
 
     {
         let texts = Texts::of(&crates);
         let inputs = crates.inputs();
-        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        assert_eq!(seen(&names, pm, "Expr"), Ok(side_dep), "`dep::Expr` in the proc macro: the macro side's dep");
-        assert_eq!(seen(&names, pm, "OnWasm"), Ok(side_dep), "the macro side's cfg is wasm32-wasip1's");
-        assert_eq!(seen(&names, pm, "OnHost"), Err(Why::NotFound), "`not(target_arch = \"wasm32\")` is false on the macro side");
+        let names =
+            resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained())
+                .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        assert_eq!(
+            seen(&names, pm, "Expr"),
+            Ok(side_dep),
+            "`dep::Expr` in the proc macro: the macro side's dep"
+        );
+        assert_eq!(
+            seen(&names, pm, "OnWasm"),
+            Ok(side_dep),
+            "the macro side's cfg is wasm32-wasip1's"
+        );
+        assert_eq!(
+            seen(&names, pm, "OnHost"),
+            Err(Why::NotFound),
+            "`not(target_arch = \"wasm32\")` is false on the macro side"
+        );
         assert_eq!(seen(&names, app, "Expr"), Ok(target_dep), "the target side names its own dep");
         assert_eq!(seen(&names, app, "OnHost"), Ok(target_dep), "the target's cfg is not wasm32");
         assert_eq!(seen(&names, app, "OnWasm"), Err(Why::NotFound));
@@ -236,8 +290,14 @@ fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
     {
         let texts = Texts::of(&control);
         let inputs = control.inputs();
-        let names = resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        assert_eq!(seen(&names, pm, "Expr"), Err(Why::NotFound), "with no deps, `dep` names nothing: tempo's NotFound at segment 0");
+        let names =
+            resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::retained())
+                .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        assert_eq!(
+            seen(&names, pm, "Expr"),
+            Err(Why::NotFound),
+            "with no deps, `dep` names nothing: tempo's NotFound at segment 0"
+        );
     }
 
     // No `wasm32-wasip1` cut: the proc macro alone is refused by name, never given the host's.
@@ -245,8 +305,15 @@ fn a_member_proc_macro_names_its_dependency_on_the_macro_side() {
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
     let uncut = unit_crates(&g, &lock, &members, view, HOST).expect("the list is made");
     let pm = index_of(&uncut, "pm", 0);
-    assert!(uncut.crates[pm].deps.is_empty(), "the refused proc macro is given no crate of another side");
+    assert!(
+        uncut.crates[pm].deps.is_empty(),
+        "the refused proc macro is given no crate of another side"
+    );
     assert_eq!(uncut.refused.len(), 1);
     assert_eq!(uncut.refused[0].krate, pm);
-    assert_eq!(uncut.refusal(pm), Some(&UnitsError::NoMacroToolchain { krate: "pm", target: MACRO }), "pm's refusal names it");
+    assert_eq!(
+        uncut.refusal(pm),
+        Some(&UnitsError::NoMacroToolchain { krate: "pm", target: MACRO }),
+        "pm's refusal names it"
+    );
 }

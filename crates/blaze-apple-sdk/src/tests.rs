@@ -5,7 +5,10 @@ use core::fmt::{Display, Write as _};
 
 use arrayvec::ArrayString as FixedString;
 
-use super::{Build, Found, NotSdk, SdkId, SdkRefused, Unread, Version, XcrunFailed, identity_of, resolve, settings_version, system_version_build};
+use super::{
+    Build, Found, NotSdk, SdkId, SdkRefused, Unread, Version, XcrunFailed, identity_of, resolve,
+    settings_version, system_version_build,
+};
 
 const SETTINGS_27_2: &str = r#"{"CanonicalName":"macosx27.2","VersionMap":{"Version":"1.0","macOS_iOSMac":{"27.2":"27.2"}},"Version":"27.2"}"#;
 
@@ -40,17 +43,21 @@ fn shown(value: impl Display) -> FixedString<512> {
     out
 }
 
-fn never() ->Result<&'static str, XcrunFailed<'static>> {
+fn never() -> Result<&'static str, XcrunFailed<'static>> {
     panic!("xcrun was asked although SDKROOT is set")
 }
 
 fn id_27_2() -> SdkId {
-    SdkId { version: Version::new(27, 2, 0).expect("in range"), build: Build::parse("26B118").expect("a build") }
+    SdkId {
+        version: Version::new(27, 2, 0).expect("in range"),
+        build: Build::parse("26B118").expect("a build"),
+    }
 }
 
 #[test]
 fn sdkroot_set_to_an_sdk_folder_is_taken_and_xcrun_is_not_asked() {
-    let sdk = resolve(Some("/sdk/a"), never, settings, system_version).expect("SDKROOT names an SDK");
+    let sdk =
+        resolve(Some("/sdk/a"), never, settings, system_version).expect("SDKROOT names an SDK");
     assert_eq!((sdk.folder(), sdk.found(), sdk.version_text()), ("/sdk/a", Found::SdkRoot, "27.2"));
     assert_eq!(sdk.identity(), id_27_2());
     assert_eq!(sdk.version(), Version::new(27, 2, 0).expect("in range"));
@@ -58,28 +65,56 @@ fn sdkroot_set_to_an_sdk_folder_is_taken_and_xcrun_is_not_asked() {
 
 #[test]
 fn sdkroot_set_to_no_sdk_folder_is_refused_naming_the_value() {
-    let refused = resolve(Some("/nowhere"), never, settings, system_version).expect_err("no SDK there");
-    assert_eq!(refused, SdkRefused::SdkRoot { value: "/nowhere", why: NotSdk::Unread(Unread { why: "No such file or directory (os error 2)" }) });
+    let refused =
+        resolve(Some("/nowhere"), never, settings, system_version).expect_err("no SDK there");
+    assert_eq!(
+        refused,
+        SdkRefused::SdkRoot {
+            value: "/nowhere",
+            why: NotSdk::Unread(Unread { why: "No such file or directory (os error 2)" })
+        }
+    );
     let words = shown(&refused);
-    assert!(words.as_str().contains("SDKROOT=/nowhere") && words.as_str().contains("SDKSettings.json"), "{words}");
+    assert!(
+        words.as_str().contains("SDKROOT=/nowhere") && words.as_str().contains("SDKSettings.json"),
+        "{words}"
+    );
     // An SDK's name is xcrun's form, and a folder with no version is no SDK.
-    assert_eq!(resolve(Some("macosx"), never, settings, system_version), Err(SdkRefused::SdkRoot { value: "macosx", why: NotSdk::NotAbsolute }));
-    assert_eq!(resolve(Some("/sdk/empty"), never, settings, |_| Ok(PLIST_26B118)), Err(SdkRefused::SdkRoot { value: "/sdk/empty", why: NotSdk::NoVersion }));
+    assert_eq!(
+        resolve(Some("macosx"), never, settings, system_version),
+        Err(SdkRefused::SdkRoot { value: "macosx", why: NotSdk::NotAbsolute })
+    );
+    assert_eq!(
+        resolve(Some("/sdk/empty"), never, settings, |_| Ok(PLIST_26B118)),
+        Err(SdkRefused::SdkRoot { value: "/sdk/empty", why: NotSdk::NoVersion })
+    );
     // A folder with a version and no build file is no SDK either, named by the file.
-    let refused = resolve(Some("/sdk/nobuild"), never, settings, system_version).expect_err("no build");
-    assert!(matches!(refused, SdkRefused::SdkRoot { value: "/sdk/nobuild", why: NotSdk::BuildUnread(_) }), "{refused:?}");
+    let refused =
+        resolve(Some("/sdk/nobuild"), never, settings, system_version).expect_err("no build");
+    assert!(
+        matches!(
+            refused,
+            SdkRefused::SdkRoot { value: "/sdk/nobuild", why: NotSdk::BuildUnread(_) }
+        ),
+        "{refused:?}"
+    );
     assert!(shown(&refused).as_str().contains("SystemVersion.plist"), "{refused}");
 }
 
 #[test]
 fn sdkroot_unset_takes_the_folder_xcrun_printed() {
     for unset in [None, Some("")] {
-        let sdk = resolve(unset, || Ok("/sdk/b\n"), settings, system_version).expect("xcrun names an SDK");
+        let sdk = resolve(unset, || Ok("/sdk/b\n"), settings, system_version)
+            .expect("xcrun names an SDK");
         assert_eq!((sdk.folder(), sdk.found()), ("/sdk/b", Found::Xcrun));
         assert_eq!(sdk.identity(), id_27_2());
     }
-    let refused = resolve(None, || Ok("/gone\n"), settings, system_version).expect_err("xcrun printed no SDK folder");
-    assert!(matches!(refused, SdkRefused::Xcrun { printed: "/gone", why: NotSdk::Unread(_) }), "{refused:?}");
+    let refused = resolve(None, || Ok("/gone\n"), settings, system_version)
+        .expect_err("xcrun printed no SDK folder");
+    assert!(
+        matches!(refused, SdkRefused::Xcrun { printed: "/gone", why: NotSdk::Unread(_) }),
+        "{refused:?}"
+    );
 }
 
 #[test]
@@ -91,11 +126,21 @@ fn sdkroot_unset_and_xcrun_failing_names_both_and_how_to_set_it() {
         XcrunFailed::NotMacos,
     ];
     for xcrun in failures {
-        let refused = resolve(None, || Err(xcrun), |_| panic!("no folder to read"), |_| panic!("no folder to read")).expect_err("no SDK");
+        let refused = resolve(
+            None,
+            || Err(xcrun),
+            |_| panic!("no folder to read"),
+            |_| panic!("no folder to read"),
+        )
+        .expect_err("no SDK");
         assert_eq!(refused, SdkRefused::Neither { xcrun });
         let words = shown(&refused);
         let words = words.as_str();
-        assert!(words.contains("SDKROOT is not set") && words.contains("xcrun --sdk macosx --show-sdk-path"), "{words}");
+        assert!(
+            words.contains("SDKROOT is not set")
+                && words.contains("xcrun --sdk macosx --show-sdk-path"),
+            "{words}"
+        );
         assert!(words.contains("export SDKROOT="), "the refusal says how to set SDKROOT: {words}");
     }
 }
@@ -113,8 +158,14 @@ fn two_builds_of_one_version_are_two_identities() {
     assert_eq!(shown(&release).as_str(), "27.2 (26B118)");
     // The build is read only from its own key, and refused when it is no build.
     assert_eq!(system_version_build("<key>ProductVersion</key><string>27.2</string>"), None);
-    assert_eq!(system_version_build("<key>ProductBuildVersion</key>\n <string>26 B</string>"), None);
-    assert_eq!(system_version_build("<key>ProductBuildVersion</key><string>12345678901234567</string>"), None);
+    assert_eq!(
+        system_version_build("<key>ProductBuildVersion</key>\n <string>26 B</string>"),
+        None
+    );
+    assert_eq!(
+        system_version_build("<key>ProductBuildVersion</key><string>12345678901234567</string>"),
+        None
+    );
     assert_eq!(identity_of(SETTINGS_27_2, "<plist/>"), Err(NotSdk::NoBuild));
 }
 
@@ -176,7 +227,10 @@ fn only_one_outer_build_counts() {
         <key>Nested</key><array><dict><key>ProductBuildVersion</key><string>Inner</string></dict></array>
         <key>ProductBuildVersion</key><string>26B118</string></dict></plist>"#;
     assert_eq!(system_version_build(xml), Build::parse("26B118"));
-    assert_eq!(system_version_build("<key>ProductBuildVersion</key><string>26B118</string>"), Build::parse("26B118"));
+    assert_eq!(
+        system_version_build("<key>ProductBuildVersion</key><string>26B118</string>"),
+        Build::parse("26B118")
+    );
     for bad in [
         "<dict><key>ProductBuildVersion</key><string>A</string><key>ProductBuildVersion</key><string>B</string></dict>",
         "<plist><dict><key>ProductBuildVersion</key><string>A</string></dict>",
@@ -191,9 +245,11 @@ fn only_one_outer_build_counts() {
 #[test]
 fn ambiguous_folder_is_refused_before_reading() {
     for folder in ["/sdk/../a", "/sdk/a\0junk", "/sdk/a\n/sdk/b"] {
-        let refused = resolve(Some(folder), never, |_| panic!("read settings"), |_| panic!("read build"));
+        let refused =
+            resolve(Some(folder), never, |_| panic!("read settings"), |_| panic!("read build"));
         assert_eq!(refused, Err(SdkRefused::SdkRoot { value: folder, why: NotSdk::NotAbsolute }));
     }
-    let sdk = resolve(None, || Ok("/sdk/a \r\n"), |_| Ok(SETTINGS_27_2), |_| Ok(PLIST_26B118)).expect("one line");
+    let sdk = resolve(None, || Ok("/sdk/a \r\n"), |_| Ok(SETTINGS_27_2), |_| Ok(PLIST_26B118))
+        .expect("one line");
     assert_eq!(sdk.folder(), "/sdk/a ");
 }

@@ -5,7 +5,7 @@ use blaze_scope::items_record::{LoadItems, RecordItems};
 use blaze_scope::names::{Written, path};
 use blaze_scope::names_record::{LoadNames, RecordNames, Verified};
 use blaze_scope::resolve::{ScopeStorage, aligned};
-use blaze_surface::{DefKind, ItemKind, ItemKey, Namespace, PathKind};
+use blaze_surface::{DefKind, ItemKey, ItemKind, Namespace, PathKind};
 
 use super::write;
 use crate::names::sections::{HEAD, Section, SectionsError, WATCHED, sections};
@@ -28,7 +28,11 @@ impl<'a> LoadItems<'a> for OneItems<'a> {
         (krate == 0).then_some(self.0)
     }
 
-    fn file(&self, _krate: usize, _path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'a str> {
+    fn file(
+        &self,
+        _krate: usize,
+        _path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'a str> {
         None
     }
 
@@ -68,9 +72,17 @@ fn a_crate_scope_record_files_its_names_and_items() {
     let checkout = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("test checkout");
     let root = checkout.path();
     write(root, "Cargo.toml", "[workspace]\nmembers = [\"filed\", \"reader\"]\nresolver = \"2\"\n");
-    write(root, "filed/Cargo.toml", "[package]\nname = \"filed\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        root,
+        "filed/Cargo.toml",
+        "[package]\nname = \"filed\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(root, "filed/src/lib.rs", "pub mod m { pub fn f() {} }\n");
-    write(root, "reader/Cargo.toml", "[package]\nname = \"reader\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfiled = { path = \"../filed\" }\n");
+    write(
+        root,
+        "reader/Cargo.toml",
+        "[package]\nname = \"reader\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nfiled = { path = \"../filed\" }\n",
+    );
     write(root, "reader/src/lib.rs", "pub fn h() {\n    filed::m::f()\n}\n");
     let checked = super::engine_check_tests::with_opts_at(root, 1, true, |opts| {
         super::check_once::<super::fix::Atomic>(root, opts, super::View::Person, None, false).0
@@ -84,24 +96,47 @@ fn a_crate_scope_record_files_its_names_and_items() {
         kept
     };
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
-    assert!(!payload.is_empty(), "`reader`'s names step read no record of `filed`:\n{out}\n{}", checked.profile);
+    assert!(
+        !payload.is_empty(),
+        "`reader`'s names step read no record of `filed`:\n{out}\n{}",
+        checked.profile
+    );
 
     // 1. The names section answers `crate::m::f` and `crate::m`.
     let parts = sections(&payload).unwrap_or_else(|e| panic!("`filed`'s payload: {e}"));
-    assert!(!parts.exports.is_empty() && !parts.names.is_empty() && !parts.items.is_empty(), "an empty section: {parts:?}");
-    assert!(parts.tests.is_empty(), "`filed`'s plain library is not compiled with `test`, so it has no tests record: {parts:?}");
+    assert!(
+        !parts.exports.is_empty() && !parts.names.is_empty() && !parts.items.is_empty(),
+        "an empty section: {parts:?}"
+    );
+    assert!(
+        parts.tests.is_empty(),
+        "`filed`'s plain library is not compiled with `test`, so it has no tests record: {parts:?}"
+    );
     let storage = ScopeStorage::default();
     let names_bytes = aligned(parts.names, &storage);
     let items_bytes = aligned(parts.items, &storage);
-    let key = Verified::check(names_bytes).unwrap_or_else(|e| panic!("the names section does not check: {e:?}")).key();
+    let key = Verified::check(names_bytes)
+        .unwrap_or_else(|e| panic!("the names section does not check: {e:?}"))
+        .key();
     let world = RecordNames::new(&[key], OneNames(names_bytes));
-    let root = world.record(0).unwrap_or_else(|| panic!("no names record of `filed`")).root_module();
+    let root =
+        world.record(0).unwrap_or_else(|| panic!("no names record of `filed`")).root_module();
     let (m_f, just_m): ([&'static str; 2], [&'static str; 1]) = (["m", "f"], ["m"]);
-    let f = path(&world, root, Namespace::Values, Written { kind: PathKind::Crate, segments: &m_f[..] })
-        .unwrap_or_else(|e| panic!("`crate::m::f` through the names section: {e:?}"));
+    let f = path(
+        &world,
+        root,
+        Namespace::Values,
+        Written { kind: PathKind::Crate, segments: &m_f[..] },
+    )
+    .unwrap_or_else(|e| panic!("`crate::m::f` through the names section: {e:?}"));
     assert_eq!(f.consumed, 2, "`crate::m::f` resolved only in part: {f:?}");
-    let m = path(&world, root, Namespace::Types, Written { kind: PathKind::Crate, segments: &just_m[..] })
-        .unwrap_or_else(|e| panic!("`crate::m` through the names section: {e:?}"));
+    let m = path(
+        &world,
+        root,
+        Namespace::Types,
+        Written { kind: PathKind::Crate, segments: &just_m[..] },
+    )
+    .unwrap_or_else(|e| panic!("`crate::m` through the names section: {e:?}"));
     assert_eq!((m.consumed, m.def.kind), (1, DefKind::Module), "`crate::m`: {m:?}");
 
     // 2. The items section gives `f`'s row.
@@ -111,36 +146,68 @@ fn a_crate_scope_record_files_its_names_and_items() {
         .identity(f.def.key)
         .unwrap_or_else(|e| panic!("`f`'s row through the items section: {e:?}"))
         .unwrap_or_else(|| panic!("the items section has no row for `f` ({:?})", f.def.key));
-    assert_eq!((row.name, row.kind, row.module), (Some("f"), ItemKind::Function, m.def.key), "`f`'s row: {row:?}");
+    assert_eq!(
+        (row.name, row.kind, row.module),
+        (Some("f"), ItemKind::Function, m.def.key),
+        "`f`'s row: {row:?}"
+    );
 
     // 3. Cut short at every section boundary: a typed refusal.
     let mut cuts = std::vec::Vec::from([0, HEAD - 1, HEAD]);
-    for part in [parts.exports, parts.inner, parts.names, parts.items, parts.tests, parts.expansions, parts.links, parts.cells] {
+    for part in [
+        parts.exports,
+        parts.inner,
+        parts.names,
+        parts.items,
+        parts.tests,
+        parts.expansions,
+        parts.links,
+        parts.cells,
+    ] {
         let at = payload.partition_point(|byte| core::ptr::addr_of!(*byte) < part.as_ptr());
         cuts.extend([at, at + part.len()]);
     }
     for cut in cuts.into_iter().filter(|cut| *cut < payload.len()) {
         match sections(&payload[..cut]) {
-            Err(SectionsError::Head { len }) => assert!(cut < HEAD && len == cut, "cut at {cut}: refused as a short head of {len}"),
-            Err(SectionsError::Short { section, len, .. }) => assert!(cut >= HEAD && len == cut, "cut at {cut}: {section:?} short at {len}"),
-            other => panic!("a payload cut at byte {cut} of {} was not refused as short: {other:?}", payload.len()),
+            Err(SectionsError::Head { len }) => {
+                assert!(cut < HEAD && len == cut, "cut at {cut}: refused as a short head of {len}")
+            }
+            Err(SectionsError::Short { section, len, .. }) => {
+                assert!(cut >= HEAD && len == cut, "cut at {cut}: {section:?} short at {len}")
+            }
+            other => panic!(
+                "a payload cut at byte {cut} of {} was not refused as short: {other:?}",
+                payload.len()
+            ),
         }
     }
     // The last section is cut: the cell table, never empty in a resolved crate's record (its
     // root's cell at least: blaze-scope names_cells.rs).
     assert!(
-        matches!(sections(&payload[..payload.len() - 1]), Err(SectionsError::Short { section: Section::Cells, .. })),
+        matches!(
+            sections(&payload[..payload.len() - 1]),
+            Err(SectionsError::Short { section: Section::Cells, .. })
+        ),
         "one byte off the end is the cell table cut short"
     );
     let mut longer = payload.clone();
     longer.push(0);
-    assert!(matches!(sections(&longer), Err(SectionsError::Trailing { .. })), "a byte past the items is refused");
+    assert!(
+        matches!(sections(&longer), Err(SectionsError::Trailing { .. })),
+        "a byte past the items is refused"
+    );
     let mut older = payload.clone();
     older[4] = 1;
-    assert!(matches!(sections(&older), Err(SectionsError::Form { form: 1, .. })), "another form's number is refused");
+    assert!(
+        matches!(sections(&older), Err(SectionsError::Form { form: 1, .. })),
+        "another form's number is refused"
+    );
     let mut prev = payload.clone();
     prev[4] = 6;
-    assert!(matches!(sections(&prev), Err(SectionsError::Form { form: 6, .. })), "previous form 6 is refused");
+    assert!(
+        matches!(sections(&prev), Err(SectionsError::Form { form: 6, .. })),
+        "previous form 6 is refused"
+    );
 }
 
 /// The tests record filed as the fifth section of a TEST unit's `CrateScope` payload (test.md,
@@ -177,7 +244,11 @@ fn a_test_units_payload_files_its_tests_record() {
     let checkout = tempfile::tempdir_in(".").expect("test checkout");
     let root = checkout.path();
     write(root, "Cargo.toml", "[workspace]\nmembers = [\"tested\"]\nresolver = \"2\"\n");
-    write(root, "tested/Cargo.toml", "[package]\nname = \"tested\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        root,
+        "tested/Cargo.toml",
+        "[package]\nname = \"tested\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         root,
         "tested/src/lib.rs",
@@ -195,15 +266,23 @@ fn a_test_units_payload_files_its_tests_record() {
         kept
     };
     assert_eq!(checked.failures, 0, "{out}\n{}", checked.profile);
-    assert!(!payload.is_empty(), "no payload with a tests section was written for `tested`'s test unit:\n{out}\n{}", checked.profile);
+    assert!(
+        !payload.is_empty(),
+        "no payload with a tests section was written for `tested`'s test unit:\n{out}\n{}",
+        checked.profile
+    );
 
     let parts = sections(&payload).unwrap_or_else(|e| panic!("the test unit's payload: {e}"));
     assert!(!parts.tests.is_empty(), "the test unit's tests section is empty: {parts:?}");
     let storage = ScopeStorage::default();
-    let record = TestsRecord::open(aligned(parts.tests, &storage)).unwrap_or_else(|e| panic!("the tests section does not open: {e}"));
+    let record = TestsRecord::open(aligned(parts.tests, &storage))
+        .unwrap_or_else(|e| panic!("the tests section does not open: {e}"));
     let mut rows = std::vec::Vec::new();
     for at in 0..record.len() {
-        let row = record.row(at).unwrap_or_else(|e| panic!("row {at}: {e}")).unwrap_or_else(|| panic!("no row {at} below {}", record.len()));
+        let row = record
+            .row(at)
+            .unwrap_or_else(|e| panic!("row {at}: {e}"))
+            .unwrap_or_else(|| panic!("no row {at} below {}", record.len()));
         rows.push((row.path, row.ignore, row.should_panic, row.bench));
     }
     assert_eq!(
@@ -215,9 +294,28 @@ fn a_test_units_payload_files_its_tests_record() {
         ],
         "the test unit's tests, in path order"
     );
-    assert!(record.find("helper").unwrap_or_else(|e| panic!("find: {e}")).is_none(), "`helper` is no test");
+    assert!(
+        record.find("helper").unwrap_or_else(|e| panic!("find: {e}")).is_none(),
+        "`helper` is no test"
+    );
 
     // The round trip: the payload written again from its own sections is the same bytes.
-    let again = write_payload(parts.unresolved, [parts.exports, parts.inner, parts.names, parts.items, parts.tests, parts.expansions, parts.links, parts.cells]);
-    assert_eq!(&again[..], payload.as_slice(), "the payload written from its eight sections differs from the one filed");
+    let again = write_payload(
+        parts.unresolved,
+        [
+            parts.exports,
+            parts.inner,
+            parts.names,
+            parts.items,
+            parts.tests,
+            parts.expansions,
+            parts.links,
+            parts.cells,
+        ],
+    );
+    assert_eq!(
+        &again[..],
+        payload.as_slice(),
+        "the payload written from its eight sections differs from the one filed"
+    );
 }

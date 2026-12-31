@@ -19,8 +19,8 @@
 //!
 //! Sans-IO. [`column_of_copy`] allocates through the caller's capability.
 
-use blaze_expand::Transparency;
 use alloc::vec::Vec;
+use blaze_expand::Transparency;
 use blaze_surface::{CrateItemKey, ItemKey};
 
 /// A token's mark as an expansion's text keeps it: its one home is blaze-expand's origin
@@ -220,7 +220,10 @@ pub fn column_of_copy(
         let rest = text.get(start..next).ok_or(bad)?;
         let lead = ["$", "r#", "'"].iter().find(|p| rest.starts_with(**p)).map_or(0, |p| p.len());
         // Adjacent marks may split one identifier. Scan each byte at most once.
-        let body = rest.get(lead..).ok_or(bad)?.bytes()
+        let body = rest
+            .get(lead..)
+            .ok_or(bad)?
+            .bytes()
             .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
             .count();
         let word = if lead == 0 && body == 0 {
@@ -229,12 +232,7 @@ pub fn column_of_copy(
             lead + body
         };
         let end = start + word; // word is a prefix of text[start..next].
-        column.push(
-            start,
-            end,
-            blaze_expand::origin_column::TextOrigin::Made,
-            Some(mark),
-        )?;
+        column.push(start, end, blaze_expand::origin_column::TextOrigin::Made, Some(mark))?;
     }
     let mut bytes = alloc::vec::Vec::<u8>::new();
     column.write(&mut bytes)?;

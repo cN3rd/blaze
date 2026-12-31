@@ -31,7 +31,8 @@ pub(crate) fn direct() {
 const LONG: Duration = Duration::from_secs(20);
 
 fn rows(most: u32) -> Waiters {
-    Waiters::reserve(NonZeroU32::new(most).expect("a nonzero row count")).expect("the waiters' mapping")
+    Waiters::reserve(NonZeroU32::new(most).expect("a nonzero row count"))
+        .expect("the waiters' mapping")
 }
 
 #[test]
@@ -89,7 +90,10 @@ fn pop_all<const N: usize>(waiters: &Waiters) -> [Waiting; N] {
                 count += 1;
             }
             None => {
-                assert!(!deadline.passed(clock.now()), "only {count} of {N} rows came through the ring within {LONG:?}");
+                assert!(
+                    !deadline.passed(clock.now()),
+                    "only {count} of {N} rows came through the ring within {LONG:?}"
+                );
                 std::thread::yield_now();
             }
         }
@@ -101,7 +105,9 @@ fn pop_all<const N: usize>(waiters: &Waiters) -> [Waiting; N] {
 /// indices from the ring and answers BOUND once each: every waiter returns BOUND, the eight
 /// rows are distinct and each names the slot and its thread, and the ring is then empty.
 /// Runs `f` inside a `std::thread::scope` (shared across `blaze-launch-rt` unit tests).
-pub(crate) fn in_scope<'env, T>(f: impl for<'scope> FnOnce(&'scope std::thread::Scope<'scope, 'env>) -> T) -> T {
+pub(crate) fn in_scope<'env, T>(
+    f: impl for<'scope> FnOnce(&'scope std::thread::Scope<'scope, 'env>) -> T,
+) -> T {
     std::thread::scope(f)
 }
 
@@ -117,7 +123,8 @@ fn eight_waiters_on_one_slot_eight_answers_none_lost() {
             let waiters = &waiters;
             scope.spawn(move || {
                 let clock = Monotonic::new();
-                let row = waiters.claim(SLOT, 100 + crate::wide(index)).expect("a free row of eight");
+                let row =
+                    waiters.claim(SLOT, 100 + crate::wide(index)).expect("a free row of eight");
                 let answer = waiters.wait(row, Deadline::after(clock.now(), LONG), &clock);
                 if answer.is_ok() {
                     waiters.release(row);
@@ -128,7 +135,11 @@ fn eight_waiters_on_one_slot_eight_answers_none_lost() {
         let control = scope.spawn(|| {
             let popped: [Waiting; 8] = pop_all(&waiters);
             for waiting in popped {
-                assert_eq!(waiting.slot, SLOT, "row {} names slot {}, not the one its thread waits for", waiting.row, waiting.slot);
+                assert_eq!(
+                    waiting.slot, SLOT,
+                    "row {} names slot {}, not the one its thread waits for",
+                    waiting.row, waiting.slot
+                );
                 waiters.answer(waiting.row, Answer::Bound);
             }
             popped
@@ -139,7 +150,11 @@ fn eight_waiters_on_one_slot_eight_answers_none_lost() {
         assert!(rows.windows(2).all(|pair| pair[0] != pair[1]), "a row was popped twice: {rows:?}");
         let mut threads = popped.map(|it| it.thread);
         threads.sort_unstable();
-        assert_eq!(threads, core::array::from_fn::<u64, 8, _>(|index| 100 + crate::wide(index)), "a thread's row was lost or named another");
+        assert_eq!(
+            threads,
+            core::array::from_fn::<u64, 8, _>(|index| 100 + crate::wide(index)),
+            "a thread's row was lost or named another"
+        );
         handles.map(|handle| handle.join().expect("a waiting thread"))
     });
     for (index, answer) in answers.iter().enumerate() {
@@ -175,5 +190,9 @@ fn an_unanswered_stub_overruns_its_deadline() {
         Err(Overran::Deadline { slot, .. }) => assert_eq!(slot, SLOT),
         other => panic!("an unanswered wait ended {other:?}, not at its deadline"),
     }
-    assert_eq!(waiters.popped(), Some(Waiting { row, slot: SLOT, thread: 0 }), "the waiting row was not on the ring");
+    assert_eq!(
+        waiters.popped(),
+        Some(Waiting { row, slot: SLOT, thread: 0 }),
+        "the waiting row was not on the ring"
+    );
 }

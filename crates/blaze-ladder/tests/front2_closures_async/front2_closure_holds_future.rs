@@ -85,12 +85,19 @@ fn main() {}
 /// Checks each of `bodies` of the one-crate program, handing each verdict to `see`.
 fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/chf/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "chf", dir: "/chf/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "chf",
+        dir: "/chf/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -99,7 +106,12 @@ fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for &name in bodies {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        );
         let v = world.check(BodyRef::Free(key));
         println!("{name}: {v:?}");
         see(name, &v);
@@ -109,14 +121,20 @@ fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
 #[test]
 fn a_closure_holding_a_send_future_boxes_to_a_send_object() {
     check_each(&["sends"], &mut |name, v| {
-        assert!(v.is_clean() && v.reads.is_some(), "ORACLE `{name}` must be clean (its future is `Send` on what it holds): {v:?}");
+        assert!(
+            v.is_clean() && v.reads.is_some(),
+            "ORACLE `{name}` must be clean (its future is `Send` on what it holds): {v:?}"
+        );
     });
 }
 
 #[test]
 fn a_closure_holding_a_future_with_an_rc_across_await_is_not_send() {
     check_each(&["holds_rc"], &mut |name, v| {
-        assert!(v.gaps.is_empty() && v.refused.is_none(), "TWIN `{name}`: a gap or a refusal, not the finding: {v:?}");
+        assert!(
+            v.gaps.is_empty() && v.refused.is_none(),
+            "TWIN `{name}`: a gap or a refusal, not the finding: {v:?}"
+        );
         assert!(
             !v.diagnostics.is_empty() && v.diagnostics.iter().all(|d| d.code == "E0277"),
             "TWIN `{name}` must be E0277 (`Rc<u8>` held across the `.await`), never E0283: {v:?}"

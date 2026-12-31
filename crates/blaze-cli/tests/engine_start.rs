@@ -60,7 +60,8 @@ const FIXED: &str = "fn broken() -> u8 {\n    7\n}\n\n#[test]\nfn fine() {}\n\n#
 /// The status of a `check` that found nothing with `BORROWS_ARE_ERRORS = true`: 0.
 const CLEAN_CHECK: Option<i32> = Some(0);
 /// What [`CLEAN_CHECK`]'s evidence says.
-const CLEAN_CHECK_RULE: &str = "a clean check exits 0 when every stage (including borrows) runs clean";
+const CLEAN_CHECK_RULE: &str =
+    "a clean check exits 0 when every stage (including borrows) runs clean";
 
 struct Said {
     stdout: String,
@@ -70,7 +71,10 @@ struct Said {
 
 impl Said {
     fn evidence(&self, why: &str) -> String {
-        format!("--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}", self.code, self.stderr, self.stdout)
+        format!(
+            "--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}",
+            self.code, self.stderr, self.stdout
+        )
     }
 }
 
@@ -102,7 +106,8 @@ fn fixture<T>(name: &str, files: &[(&str, &str)], check: impl FnOnce(&Path, &Pat
 
 fn write(dir: &Path, name: &str, source: &str) {
     let path = dir.join(name);
-    std::fs::create_dir_all(path.parent().expect("a file in the fixture")).unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
+    std::fs::create_dir_all(path.parent().expect("a file in the fixture"))
+        .unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
     std::fs::write(&path, source).unwrap_or_else(|error| panic!("writing {name}: {error}"));
 }
 
@@ -132,13 +137,17 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
         if started.elapsed() > DEADLINE {
             child.kill().expect("stop the timed-out command");
             let _ = child.wait();
-            panic!("`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)", dir.display());
+            panic!(
+                "`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)",
+                dir.display()
+            );
         }
         pause_poll();
     };
     let read = |p: &Path, what: &str| std::fs::read(p).expect(what);
     Said {
-        stdout: String::from_utf8(read(&stdout, "read blaze's standard output")).expect("utf8 stdout"),
+        stdout: String::from_utf8(read(&stdout, "read blaze's standard output"))
+            .expect("utf8 stdout"),
         stderr: String::from_utf8_lossy(&read(&stderr, "read blaze's standard error")).into_owned(),
         code: status.code(),
     }
@@ -147,39 +156,64 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
 /// The start's profile's `start list:` line (engine_start.rs `START_PROFILE`, run_parent.rs
 /// `StartTally`).
 fn start_line(dir: &Path) -> String {
-    let profile = std::fs::read_to_string(dir.join(blaze_paths::checkout::START)).expect("the start's profile is written after every start");
-    profile.lines().find(|line| line.contains("start list: placed ")).map(str::to_owned).unwrap_or_else(|| panic!("no start list line in the start's profile:\n{profile}"))
+    let profile = std::fs::read_to_string(dir.join(blaze_paths::checkout::START))
+        .expect("the start's profile is written after every start");
+    profile
+        .lines()
+        .find(|line| line.contains("start list: placed "))
+        .map(str::to_owned)
+        .unwrap_or_else(|| panic!("no start list line in the start's profile:\n{profile}"))
 }
 
 /// `placed P of A first answers`: P.
 fn placed(line: &str) -> u32 {
     let rest = line.split_once("start list: placed ").expect("the start list line").1;
-    rest.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no placed count in {line:?}"))
+    rest.split(' ')
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no placed count in {line:?}"))
 }
 
 #[test]
 fn hello_world_runs_and_the_second_run_replays_its_start_list() {
     fixture("engine_start_hello", &[("Cargo.toml", BIN), ("src/main.rs", HELLO)], |dir, home| {
         let first = blaze(dir, home, "run", &[]);
-        assert_eq!((first.code, first.stdout.as_str()), (Some(0), "hello, world\n"), "{}", first.evidence("the first run"));
+        assert_eq!(
+            (first.code, first.stdout.as_str()),
+            (Some(0), "hello, world\n"),
+            "{}",
+            first.evidence("the first run")
+        );
         let cold = start_line(dir);
         // Control: a fresh home has no list, so the first run places nothing and builds its head.
         assert_eq!(placed(&cold), 0, "the first run in a fresh home placed answers: {cold}");
         assert!(cold.contains("front end built: yes"), "{cold}");
         let second = blaze(dir, home, "run", &[]);
-        assert_eq!((second.code, second.stdout.as_str()), (Some(0), "hello, world\n"), "{}", second.evidence("the second run"));
+        assert_eq!(
+            (second.code, second.stdout.as_str()),
+            (Some(0), "hello, world\n"),
+            "{}",
+            second.evidence("the second run")
+        );
         let warm = start_line(dir);
         assert!(placed(&warm) > 0, "the second run did not replay its start list: {warm}");
-        assert!(warm.contains("front end built: no"), "the second run built the front end again: {warm}");
+        assert!(
+            warm.contains("front end built: no"),
+            "the second run built the front end again: {warm}"
+        );
         // The whole list: every first answer placed, a positioned group's too (start_list.rs
         // version 5), none resolved after it.
-        assert!(warm.contains("resolved after the list 0;"), "the second run resolved first answers its list did not hold: {warm}");
+        assert!(
+            warm.contains("resolved after the list 0;"),
+            "the second run resolved first answers its list did not hold: {warm}"
+        );
     });
 }
 
 /// A `main` that calls a fn it declares: a body checked inside `main`'s check (front2
 /// every_body.rs `each_from`), never an outline entry of its own.
-const CALLS_LOCAL: &str = "fn main() {\n    fn say() {\n        println!(\"hello, world\");\n    }\n    say();\n}\n";
+const CALLS_LOCAL: &str =
+    "fn main() {\n    fn say() {\n        println!(\"hello, world\");\n    }\n    say();\n}\n";
 
 /// A fn declared in a body is run like any checked fn: its row is in the covers of the body
 /// whose check reached it (run_ids.rs `workspace_of`, work.rs `covered`). Two forms: a written
@@ -189,10 +223,19 @@ const CALLS_LOCAL: &str = "fn main() {\n    fn say() {\n        println!(\"hello
 /// runs (`hello_world_runs_and_the_second_run_replays_its_start_list`).
 #[test]
 fn a_fn_declared_in_a_body_runs() {
-    fixture("engine_start_local", &[("Cargo.toml", BIN), ("src/main.rs", CALLS_LOCAL)], |dir, home| {
-        let said = blaze(dir, home, "run", &[]);
-        assert_eq!((said.code, said.stdout.as_str()), (Some(0), "hello, world\n"), "{}", said.evidence("a local fn called from main"));
-    });
+    fixture(
+        "engine_start_local",
+        &[("Cargo.toml", BIN), ("src/main.rs", CALLS_LOCAL)],
+        |dir, home| {
+            let said = blaze(dir, home, "run", &[]);
+            assert_eq!(
+                (said.code, said.stdout.as_str()),
+                (Some(0), "hello, world\n"),
+                "{}",
+                said.evidence("a local fn called from main")
+            );
+        },
+    );
 }
 
 #[test]
@@ -200,7 +243,11 @@ fn two_passing_tests_run_and_exit_zero() {
     let lib = format!("{PASS}\n{ALSO}");
     fixture("engine_start_two", &[("Cargo.toml", LIB), ("src/lib.rs", &lib)], |dir, home| {
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(said.stdout.contains("ran 2: 2 passed, 0 failed"), "{}", said.evidence("both tests ran"));
+        assert!(
+            said.stdout.contains("ran 2: 2 passed, 0 failed"),
+            "{}",
+            said.evidence("both tests ran")
+        );
         assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
         assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
     });
@@ -211,14 +258,29 @@ fn a_test_not_run_beside_a_passing_one_exits_nonzero() {
     let lib = format!("{PASS}\n{CALLS_TEST_ONLY_BROKEN}");
     fixture("engine_start_not_run", &[("Cargo.toml", LIB), ("src/lib.rs", &lib)], |dir, home| {
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed, 1 not run"), "{}", said.evidence("`passes` ran, `calls` did not"));
-        assert!(said.stdout.lines().any(|line| line.contains("NOT RUN calls")), "{}", said.evidence("`calls` is NOT RUN by name"));
-        support::assert_exited_nonzero(said.code, &said.evidence("a test NOT RUN fails the command"));
+        assert!(
+            said.stdout.contains("ran 1: 1 passed, 0 failed, 1 not run"),
+            "{}",
+            said.evidence("`passes` ran, `calls` did not")
+        );
+        assert!(
+            said.stdout.lines().any(|line| line.contains("NOT RUN calls")),
+            "{}",
+            said.evidence("`calls` is NOT RUN by name")
+        );
+        support::assert_exited_nonzero(
+            said.code,
+            &said.evidence("a test NOT RUN fails the command"),
+        );
     });
     // Control: the passing test alone exits 0, so the status above is the NOT RUN's.
     fixture("engine_start_one", &[("Cargo.toml", LIB), ("src/lib.rs", PASS)], |dir, home| {
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("the test ran"));
+        assert!(
+            said.stdout.contains("ran 1: 1 passed, 0 failed"),
+            "{}",
+            said.evidence("the test ran")
+        );
         assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
     });
 }
@@ -238,14 +300,26 @@ const EXTRA_BIN: &str = "fn main() {\n    let _ = 1u8;\n}\n";
 /// the walk refuses that body by name.
 #[test]
 fn a_test_after_a_check_walks_past_a_features_skipped_bin() {
-    fixture("engine_start_skipped_bin", &[("Cargo.toml", SKIPPING), ("src/lib.rs", PASS), ("src/bin/extra.rs", EXTRA_BIN)], |dir, home| {
-        let checked = blaze(dir, home, "check", &[]);
-        assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stderr.contains("the walk reached"), "{}", said.evidence("the skipped bin's body is not walked"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("the lib's test ran"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-    });
+    fixture(
+        "engine_start_skipped_bin",
+        &[("Cargo.toml", SKIPPING), ("src/lib.rs", PASS), ("src/bin/extra.rs", EXTRA_BIN)],
+        |dir, home| {
+            let checked = blaze(dir, home, "check", &[]);
+            assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(
+                !said.stderr.contains("the walk reached"),
+                "{}",
+                said.evidence("the skipped bin's body is not walked")
+            );
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("the lib's test ran")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+        },
+    );
 }
 
 /// The failing-assert case: `fails` panics in `assert_eq!(1, 2)`, so it is counted failed and the
@@ -256,8 +330,16 @@ fn a_failing_test_beside_a_passing_one_exits_one() {
     let lib = format!("{PASS}\n{FAIL}");
     fixture("engine_start_fail", &[("Cargo.toml", LIB), ("src/lib.rs", &lib)], |dir, home| {
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(said.stdout.contains("ran 2: 1 passed, 1 failed"), "{}", said.evidence("both tests ran"));
-        assert!(said.stdout.lines().any(|line| line.starts_with("FAILED fails")), "{}", said.evidence("`fails` failed"));
+        assert!(
+            said.stdout.contains("ran 2: 1 passed, 1 failed"),
+            "{}",
+            said.evidence("both tests ran")
+        );
+        assert!(
+            said.stdout.lines().any(|line| line.starts_with("FAILED fails")),
+            "{}",
+            said.evidence("`fails` failed")
+        );
         assert_eq!(said.code, Some(1), "{}", said.evidence("a failing suite exits 1"));
     });
 }
@@ -272,21 +354,51 @@ fn an_error_no_test_calls_does_not_stop_the_tests() {
     fixture("engine_start_gate", &[("Cargo.toml", LIB), ("src/lib.rs", BROKEN)], |dir, home| {
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
         // The check printed the error (its summary is out before any test runs).
-        assert!(said.stdout.contains("src/lib.rs") && said.stdout.contains("error"), "{}", said.evidence("the check's finding is printed"));
+        assert!(
+            said.stdout.contains("src/lib.rs") && said.stdout.contains("error"),
+            "{}",
+            said.evidence("the check's finding is printed")
+        );
         // The gate is the call: `fine` runs and passes.
-        assert!(!said.stdout.lines().any(|line| line.contains("NOT RUN fine") || line.starts_with("FAILED fine")), "{}", said.evidence("`fine` ran"));
+        assert!(
+            !said
+                .stdout
+                .lines()
+                .any(|line| line.contains("NOT RUN fine") || line.starts_with("FAILED fine")),
+            "{}",
+            said.evidence("`fine` ran")
+        );
         // `calls` is NOT RUN, with the words of `broken`'s check.
-        let not_run = said.stdout.lines().find(|line| line.contains("NOT RUN") && line.contains("calls")).unwrap_or_else(|| panic!("{}", said.evidence("`calls` is NOT RUN")));
-        assert!(said.stdout.contains("whose check today is Errors") || not_run.contains("Errors"), "{}", said.evidence("`calls` names `broken`'s finding"));
-        support::assert_exited_nonzero(said.code, &said.evidence("a test NOT RUN fails the command"));
+        let not_run = said
+            .stdout
+            .lines()
+            .find(|line| line.contains("NOT RUN") && line.contains("calls"))
+            .unwrap_or_else(|| panic!("{}", said.evidence("`calls` is NOT RUN")));
+        assert!(
+            said.stdout.contains("whose check today is Errors") || not_run.contains("Errors"),
+            "{}",
+            said.evidence("`calls` names `broken`'s finding")
+        );
+        support::assert_exited_nonzero(
+            said.code,
+            &said.evidence("a test NOT RUN fails the command"),
+        );
     });
     // Control: `broken` fixed, both run and pass; the NOT RUN above was the error's.
-    fixture("engine_start_gate_fixed", &[("Cargo.toml", LIB), ("src/lib.rs", FIXED)], |dir, home| {
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
-        assert!(said.stdout.contains("ran 2: 2 passed, 0 failed"), "{}", said.evidence("both ran"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-    });
+    fixture(
+        "engine_start_gate_fixed",
+        &[("Cargo.toml", LIB), ("src/lib.rs", FIXED)],
+        |dir, home| {
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
+            assert!(
+                said.stdout.contains("ran 2: 2 passed, 0 failed"),
+                "{}",
+                said.evidence("both ran")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+        },
+    );
 }
 
 /// A workspace whose member `pkg` is in a folder of its own, so the package's root is not where
@@ -305,12 +417,28 @@ const READS_ITS_PACKAGE: &str = "#[test]\nfn runs_in_its_package_root() {\n    l
 /// `a_members_tests_run_in_its_package_root_told_its_package` holds the in-process control.
 #[test]
 fn a_test_runs_in_its_package_root_told_its_package() {
-    fixture("engine_start_package_root", &[("Cargo.toml", WORKSPACE), ("pkg/Cargo.toml", PKG), ("pkg/src/lib.rs", READS_ITS_PACKAGE)], |dir, home| {
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"), "{}", said.evidence("the test read its package's manifest and variables"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("the test ran and passed"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-    });
+    fixture(
+        "engine_start_package_root",
+        &[
+            ("Cargo.toml", WORKSPACE),
+            ("pkg/Cargo.toml", PKG),
+            ("pkg/src/lib.rs", READS_ITS_PACKAGE),
+        ],
+        |dir, home| {
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(
+                !said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"),
+                "{}",
+                said.evidence("the test read its package's manifest and variables")
+            );
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("the test ran and passed")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+        },
+    );
 }
 
 // --- Each holder unit checks a body under its own view (D191) ---
@@ -332,15 +460,27 @@ const CALLED_BY_MOD_TESTS: &str = "pub fn add(a: u8, b: u8) -> u8 {\n    a + b\n
 /// view. Under the old rule it was NOT RUN for "the body ids hold nothing".
 #[test]
 fn a_lib_fn_called_by_a_mod_tests_test_runs_after_a_check() {
-    fixture("engine_start_mod_tests", &[("Cargo.toml", LIB), ("src/lib.rs", CALLED_BY_MOD_TESTS)], |dir, home| {
-        let checked = blaze(dir, home, "check", &[]);
-        assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"), "{}", said.evidence("the test build's `add` has a row"));
-        assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("`adds` ran and passed"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-    });
+    fixture(
+        "engine_start_mod_tests",
+        &[("Cargo.toml", LIB), ("src/lib.rs", CALLED_BY_MOD_TESTS)],
+        |dir, home| {
+            let checked = blaze(dir, home, "check", &[]);
+            assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(
+                !said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"),
+                "{}",
+                said.evidence("the test build's `add` has a row")
+            );
+            assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("`adds` ran and passed")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+        },
+    );
 }
 
 /// A body whose unit facts differ between the library and its test build: `cfg!(test)` is
@@ -354,20 +494,38 @@ const CFG_TEST_MAIN: &str = "fn main() {\n    println!(\"{}\", two::f());\n}\n";
 /// control that the library's row says 2.
 #[test]
 fn cfg_test_in_a_body_is_true_in_the_test_build_only() {
-    fixture("engine_start_cfg_test", &[("Cargo.toml", LIB), ("src/lib.rs", CFG_TEST_LIB), ("src/main.rs", CFG_TEST_MAIN)], |dir, home| {
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"), "{}", said.evidence("the test build's `f` is 1"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("`f_is_one_under_test` ran and passed"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-        // Control: the library's `f` (the bin's call) is 2.
-        let ran = blaze(dir, home, "run", &[]);
-        assert_eq!((ran.code, ran.stdout.as_str()), (Some(0), "2\n"), "{}", ran.evidence("the library's `f` outside the test build"));
-    });
+    fixture(
+        "engine_start_cfg_test",
+        &[("Cargo.toml", LIB), ("src/lib.rs", CFG_TEST_LIB), ("src/main.rs", CFG_TEST_MAIN)],
+        |dir, home| {
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(
+                !said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"),
+                "{}",
+                said.evidence("the test build's `f` is 1")
+            );
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("`f_is_one_under_test` ran and passed")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+            // Control: the library's `f` (the bin's call) is 2.
+            let ran = blaze(dir, home, "run", &[]);
+            assert_eq!(
+                (ran.code, ran.stdout.as_str()),
+                (Some(0), "2\n"),
+                "{}",
+                ran.evidence("the library's `f` outside the test build")
+            );
+        },
+    );
 }
 
 /// A file both the lib and the bin `mod`: two units hold `word`, each checks it.
 const SHARED: &str = "pub fn word() -> &'static str {\n    \"shared\"\n}\n";
-const SHARED_LIB: &str = "mod shared;\n\npub fn lib_word() -> &'static str {\n    shared::word()\n}\n";
+const SHARED_LIB: &str =
+    "mod shared;\n\npub fn lib_word() -> &'static str {\n    shared::word()\n}\n";
 const SHARED_MAIN: &str = "mod shared;\n\nfn main() {\n    println!(\"{}\", shared::word());\n}\n";
 
 /// (c) The bin runs its own row of a file the lib holds too (the bin's `shared::word` is the
@@ -375,11 +533,29 @@ const SHARED_MAIN: &str = "mod shared;\n\nfn main() {\n    println!(\"{}\", shar
 /// stopped on "the body ids hold nothing").
 #[test]
 fn a_file_a_lib_and_a_bin_both_mod_runs_in_the_bin() {
-    fixture("engine_start_shared_mod", &[("Cargo.toml", LIB), ("src/lib.rs", SHARED_LIB), ("src/main.rs", SHARED_MAIN), ("src/shared.rs", SHARED)], |dir, home| {
-        let said = blaze(dir, home, "run", &[]);
-        assert!(!said.stderr.contains("hold nothing"), "{}", said.evidence("the bin's `word` has a row"));
-        assert_eq!((said.code, said.stdout.as_str()), (Some(0), "shared\n"), "{}", said.evidence("the bin's own row of the shared file"));
-    });
+    fixture(
+        "engine_start_shared_mod",
+        &[
+            ("Cargo.toml", LIB),
+            ("src/lib.rs", SHARED_LIB),
+            ("src/main.rs", SHARED_MAIN),
+            ("src/shared.rs", SHARED),
+        ],
+        |dir, home| {
+            let said = blaze(dir, home, "run", &[]);
+            assert!(
+                !said.stderr.contains("hold nothing"),
+                "{}",
+                said.evidence("the bin's `word` has a row")
+            );
+            assert_eq!(
+                (said.code, said.stdout.as_str()),
+                (Some(0), "shared\n"),
+                "{}",
+                said.evidence("the bin's own row of the shared file")
+            );
+        },
+    );
 }
 
 /// A body with a type error only in the test build (a `#[cfg(test)]` statement), and a bin that
@@ -394,13 +570,34 @@ const TEST_ONLY_ERROR_MAIN: &str = "fn main() {\n    println!(\"{}\", two::g());
 /// prints 2.
 #[test]
 fn a_type_error_only_under_test_is_reported_and_the_program_still_runs() {
-    fixture("engine_start_test_only_error", &[("Cargo.toml", LIB), ("src/lib.rs", TEST_ONLY_ERROR_LIB), ("src/main.rs", TEST_ONLY_ERROR_MAIN)], |dir, home| {
-        let checked = blaze(dir, home, "check", &[]);
-        assert!(checked.stdout.contains("src/lib.rs") && checked.stdout.contains("error"), "{}", checked.evidence("the test build's error is printed"));
-        assert!(checked.stdout.contains("in the test build of `two`"), "{}", checked.evidence("the finding names the view it is under"));
-        let ran = blaze(dir, home, "run", &[]);
-        assert_eq!((ran.code, ran.stdout.as_str()), (Some(0), "2\n"), "{}", ran.evidence("the non-test program runs"));
-    });
+    fixture(
+        "engine_start_test_only_error",
+        &[
+            ("Cargo.toml", LIB),
+            ("src/lib.rs", TEST_ONLY_ERROR_LIB),
+            ("src/main.rs", TEST_ONLY_ERROR_MAIN),
+        ],
+        |dir, home| {
+            let checked = blaze(dir, home, "check", &[]);
+            assert!(
+                checked.stdout.contains("src/lib.rs") && checked.stdout.contains("error"),
+                "{}",
+                checked.evidence("the test build's error is printed")
+            );
+            assert!(
+                checked.stdout.contains("in the test build of `two`"),
+                "{}",
+                checked.evidence("the finding names the view it is under")
+            );
+            let ran = blaze(dir, home, "run", &[]);
+            assert_eq!(
+                (ran.code, ran.stdout.as_str()),
+                (Some(0), "2\n"),
+                "{}",
+                ran.evidence("the non-test program runs")
+            );
+        },
+    );
 }
 
 /// A method of a plain `impl`, called by a `#[cfg(test)] mod tests` test and by the bin.
@@ -423,34 +620,69 @@ const MACRO_METHOD_LIB: &str = "macro_rules! make {\n    () => {\n        pub st
 /// keys agree) ran before the fix too; only the method's route changed.
 #[test]
 fn a_method_called_by_a_test_and_by_the_bin_runs_after_a_check() {
-    fixture("engine_start_method", &[("Cargo.toml", LIB), ("src/lib.rs", METHOD_LIB), ("src/main.rs", METHOD_MAIN)], |dir, home| {
-        let checked = blaze(dir, home, "check", &[]);
-        assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"), "{}", said.evidence("the test build's `<impl S>::name` has a row: its covers hold its member key"));
-        assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("`t` ran and passed"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-        // The base row: the library's `name`, called by the bin.
-        let ran = blaze(dir, home, "run", &[]);
-        assert!(!ran.stderr.contains("hold nothing"), "{}", ran.evidence("the library's `<impl S>::name` has a row"));
-        assert_eq!((ran.code, ran.stdout.as_str()), (Some(0), "s\n"), "{}", ran.evidence("the bin calls the library's method"));
-    });
+    fixture(
+        "engine_start_method",
+        &[("Cargo.toml", LIB), ("src/lib.rs", METHOD_LIB), ("src/main.rs", METHOD_MAIN)],
+        |dir, home| {
+            let checked = blaze(dir, home, "check", &[]);
+            assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(
+                !said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"),
+                "{}",
+                said.evidence(
+                    "the test build's `<impl S>::name` has a row: its covers hold its member key"
+                )
+            );
+            assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("`t` ran and passed")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+            // The base row: the library's `name`, called by the bin.
+            let ran = blaze(dir, home, "run", &[]);
+            assert!(
+                !ran.stderr.contains("hold nothing"),
+                "{}",
+                ran.evidence("the library's `<impl S>::name` has a row")
+            );
+            assert_eq!(
+                (ran.code, ran.stdout.as_str()),
+                (Some(0), "s\n"),
+                "{}",
+                ran.evidence("the bin calls the library's method")
+            );
+        },
+    );
 }
 
 /// (f) The tempo-hardfork reduction: struct, impl and `mod tests` all from one `macro_rules!`
 /// call. `check`, then `test` in a second command: "ran 1: 1 passed".
 #[test]
 fn a_method_a_macro_rules_call_wrote_runs_in_the_test_its_call_wrote() {
-    fixture("engine_start_macro_method", &[("Cargo.toml", LIB), ("src/lib.rs", MACRO_METHOD_LIB)], |dir, home| {
-        let checked = blaze(dir, home, "check", &[]);
-        assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"), "{}", said.evidence("the method `make!` wrote has a row at the test build's view"));
-        assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("`t` ran and passed"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-    });
+    fixture(
+        "engine_start_macro_method",
+        &[("Cargo.toml", LIB), ("src/lib.rs", MACRO_METHOD_LIB)],
+        |dir, home| {
+            let checked = blaze(dir, home, "check", &[]);
+            assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(
+                !said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"),
+                "{}",
+                said.evidence("the method `make!` wrote has a row at the test build's view")
+            );
+            assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("`t` ran and passed")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+        },
+    );
 }
 
 /// A tuple struct's and a tuple variant's constructors, each passed as a fn value
@@ -471,18 +703,35 @@ const CTOR_MAIN: &str = "fn main() {\n    let direct = two::Wrap(2);\n    let ma
 /// part, whose constructor has no row.
 #[test]
 fn a_tuple_struct_and_a_tuple_variant_constructor_run_after_a_check() {
-    fixture("engine_start_ctors", &[("Cargo.toml", LIB), ("src/lib.rs", CTOR_LIB), ("src/main.rs", CTOR_MAIN)], |dir, home| {
-        let checked = blaze(dir, home, "check", &[]);
-        assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        assert!(!said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"), "{}", said.evidence("the test build's `Wrap` and `E::V` have rows: their ADTs' head tasks cover them"));
-        assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
-        assert!(said.stdout.contains("ran 1: 1 passed, 0 failed"), "{}", said.evidence("`ctors` ran and passed"));
-        assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
-        let ran = blaze(dir, home, "run", &[]);
-        assert!(!ran.stderr.contains("hold nothing"), "{}", ran.evidence("the library's constructors have rows"));
-        assert_eq!((ran.code, ran.stdout.as_str()), (Some(0), "13 8\n"), "{}", ran.evidence("the bin calls the library's constructors, directly and as fn values"));
-    });
+    fixture(
+        "engine_start_ctors",
+        &[("Cargo.toml", LIB), ("src/lib.rs", CTOR_LIB), ("src/main.rs", CTOR_MAIN)],
+        |dir, home| {
+            let checked = blaze(dir, home, "check", &[]);
+            assert_eq!(checked.code, CLEAN_CHECK, "{}", checked.evidence(CLEAN_CHECK_RULE));
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            assert!(!said.stdout.contains("hold nothing") && !said.stderr.contains("hold nothing"), "{}", said.evidence("the test build's `Wrap` and `E::V` have rows: their ADTs' head tasks cover them"));
+            assert!(!said.stdout.contains("NOT RUN"), "{}", said.evidence("nothing is NOT RUN"));
+            assert!(
+                said.stdout.contains("ran 1: 1 passed, 0 failed"),
+                "{}",
+                said.evidence("`ctors` ran and passed")
+            );
+            assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
+            let ran = blaze(dir, home, "run", &[]);
+            assert!(
+                !ran.stderr.contains("hold nothing"),
+                "{}",
+                ran.evidence("the library's constructors have rows")
+            );
+            assert_eq!(
+                (ran.code, ran.stdout.as_str()),
+                (Some(0), "13 8\n"),
+                "{}",
+                ran.evidence("the bin calls the library's constructors, directly and as fn values")
+            );
+        },
+    );
 }
 
 /// An ADT whose head has an error (its field's type names nothing), its constructor taken as a
@@ -495,39 +744,85 @@ const BROKEN_CTOR_LIB: &str = "pub struct Wrap(pub Missing);\n\n#[test]\nfn uses
 /// that does not touch it runs: the error stops only what reads it.
 #[test]
 fn a_constructor_of_an_adt_whose_head_has_an_error_is_not_run() {
-    fixture("engine_start_broken_ctor", &[("Cargo.toml", LIB), ("src/lib.rs", BROKEN_CTOR_LIB)], |dir, home| {
-        let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
-        let not_run = said.stdout.lines().find(|line| line.contains("NOT RUN") && line.contains("uses")).unwrap_or_else(|| panic!("{}", said.evidence("`uses` is NOT RUN")));
-        assert!(
-            not_run.contains("Wrap") || said.stdout.lines().any(|line| line.contains("Wrap") && line.contains("head")),
-            "{}",
-            said.evidence("what stops `uses` names the ADT `Wrap` whose head did not freeze")
-        );
-        assert!(!said.stdout.lines().any(|line| line.contains("NOT RUN fine") || line.starts_with("FAILED fine")), "{}", said.evidence("`fine` ran"));
-        support::assert_exited_nonzero(said.code, &said.evidence("a test NOT RUN fails the command"));
-    });
+    fixture(
+        "engine_start_broken_ctor",
+        &[("Cargo.toml", LIB), ("src/lib.rs", BROKEN_CTOR_LIB)],
+        |dir, home| {
+            let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
+            let not_run = said
+                .stdout
+                .lines()
+                .find(|line| line.contains("NOT RUN") && line.contains("uses"))
+                .unwrap_or_else(|| panic!("{}", said.evidence("`uses` is NOT RUN")));
+            assert!(
+                not_run.contains("Wrap")
+                    || said
+                        .stdout
+                        .lines()
+                        .any(|line| line.contains("Wrap") && line.contains("head")),
+                "{}",
+                said.evidence("what stops `uses` names the ADT `Wrap` whose head did not freeze")
+            );
+            assert!(
+                !said
+                    .stdout
+                    .lines()
+                    .any(|line| line.contains("NOT RUN fine") || line.starts_with("FAILED fine")),
+                "{}",
+                said.evidence("`fine` ran")
+            );
+            support::assert_exited_nonzero(
+                said.code,
+                &said.evidence("a test NOT RUN fails the command"),
+            );
+        },
+    );
 }
 
 /// A Rust main body must be invalidated on warm edits and after checkout cleanup.
 #[test]
 fn editing_rust_main_body_rebuilds_warm_and_after_checkout_clean() {
     let main_for = |word: &str| format!("fn main() {{\n    println!(\"{word}\");\n}}\n");
-    fixture("engine_start_rust_edit_main", &[("Cargo.toml", BIN), ("src/main.rs", &main_for("v1"))], |dir, home| {
-        let first = blaze(dir, home, "run", &[]);
-        assert_eq!((first.code, first.stdout.as_str()), (Some(0), "v1\n"), "{}", first.evidence("initial 2024 run prints v1"));
+    fixture(
+        "engine_start_rust_edit_main",
+        &[("Cargo.toml", BIN), ("src/main.rs", &main_for("v1"))],
+        |dir, home| {
+            let first = blaze(dir, home, "run", &[]);
+            assert_eq!(
+                (first.code, first.stdout.as_str()),
+                (Some(0), "v1\n"),
+                "{}",
+                first.evidence("initial 2024 run prints v1")
+            );
 
-        // Warm edit: ONLY inside `fn main`'s body.
-        write(dir, "src/main.rs", &main_for("v2"));
-        let warm = blaze(dir, home, "run", &[]);
-        assert_eq!((warm.code, warm.stdout.as_str()), (Some(0), "v2\n"), "{}", warm.evidence("warm edit inside fn main prints v2"));
+            // Warm edit: ONLY inside `fn main`'s body.
+            write(dir, "src/main.rs", &main_for("v2"));
+            let warm = blaze(dir, home, "run", &[]);
+            assert_eq!(
+                (warm.code, warm.stdout.as_str()),
+                (Some(0), "v2\n"),
+                "{}",
+                warm.evidence("warm edit inside fn main prints v2")
+            );
 
-        // Edit again and run `blaze clean` (removes checkout state while keeping `home` store).
-        write(dir, "src/main.rs", &main_for("v3"));
-        let cleaned = blaze(dir, home, "clean", &[]);
-        assert_eq!(cleaned.code, Some(0), "{}", cleaned.evidence("blaze clean removes checkout state"));
-        let after_clean = blaze(dir, home, "run", &[]);
-        assert_eq!((after_clean.code, after_clean.stdout.as_str()), (Some(0), "v3\n"), "{}", after_clean.evidence("edit + remove checkout state prints v3"));
-    });
+            // Edit again and run `blaze clean` (removes checkout state while keeping `home` store).
+            write(dir, "src/main.rs", &main_for("v3"));
+            let cleaned = blaze(dir, home, "clean", &[]);
+            assert_eq!(
+                cleaned.code,
+                Some(0),
+                "{}",
+                cleaned.evidence("blaze clean removes checkout state")
+            );
+            let after_clean = blaze(dir, home, "run", &[]);
+            assert_eq!(
+                (after_clean.code, after_clean.stdout.as_str()),
+                (Some(0), "v3\n"),
+                "{}",
+                after_clean.evidence("edit + remove checkout state prints v3")
+            );
+        },
+    );
 }
 
 /// Fixing a syntax error in a struct (`pub gen: u32,` -> `pub generation: u32,`) must immediately
@@ -545,28 +840,74 @@ fn fixing_syntax_error_in_struct_invalidates_stale_failed_bodies() {
              fn main() {{\n    let e = EntityRec {{ generation: 1 }};\n    let _ = use_rec(&e) + direct();\n    println!(\"fixed\");\n}}\n"
         )
     };
-    fixture("engine_start_fix_struct_syntax", &[("Cargo.toml", BIN), ("src/main.rs", &source("gen"))], |dir, home| {
-        let broken = blaze(dir, home, "check", &[]);
-        support::assert_exited_nonzero(broken.code, &broken.evidence("syntax error in EntityRec fails check"));
-        assert!(broken.stdout.contains("could not be frozen") || broken.stderr.contains("could not be frozen"), "{}", broken.evidence("bodies record head freeze failure"));
+    fixture(
+        "engine_start_fix_struct_syntax",
+        &[("Cargo.toml", BIN), ("src/main.rs", &source("gen"))],
+        |dir, home| {
+            let broken = blaze(dir, home, "check", &[]);
+            support::assert_exited_nonzero(
+                broken.code,
+                &broken.evidence("syntax error in EntityRec fails check"),
+            );
+            assert!(
+                broken.stdout.contains("could not be frozen")
+                    || broken.stderr.contains("could not be frozen"),
+                "{}",
+                broken.evidence("bodies record head freeze failure")
+            );
 
-        // Warm repair: ONLY fix the struct field name; leave `use_rec`, `direct`, and `main` untouched.
-        write(dir, "src/main.rs", &source("generation"));
-        let warm = blaze(dir, home, "run", &[]);
-        assert!(!warm.stderr.contains("could not be frozen"), "{}", warm.evidence("warm repair clears stale head failure"));
-        assert!(!warm.stderr.contains("pub gen"), "{}", warm.evidence("warm repair does not cite old syntax error"));
-        assert_eq!((warm.code, warm.stdout.as_str()), (Some(0), "fixed\n"), "{}", warm.evidence("warm repair runs and prints fixed"));
+            // Warm repair: ONLY fix the struct field name; leave `use_rec`, `direct`, and `main` untouched.
+            write(dir, "src/main.rs", &source("generation"));
+            let warm = blaze(dir, home, "run", &[]);
+            assert!(
+                !warm.stderr.contains("could not be frozen"),
+                "{}",
+                warm.evidence("warm repair clears stale head failure")
+            );
+            assert!(
+                !warm.stderr.contains("pub gen"),
+                "{}",
+                warm.evidence("warm repair does not cite old syntax error")
+            );
+            assert_eq!(
+                (warm.code, warm.stdout.as_str()),
+                (Some(0), "fixed\n"),
+                "{}",
+                warm.evidence("warm repair runs and prints fixed")
+            );
 
-        // Re-introduce the syntax error, check, repair again, remove checkout state while keeping `home` store, and run.
-        write(dir, "src/main.rs", &source("gen"));
-        let broken2 = blaze(dir, home, "check", &[]);
-        support::assert_exited_nonzero(broken2.code, &broken2.evidence("second broken check fails"));
-        write(dir, "src/main.rs", &source("generation"));
-        let cleaned = blaze(dir, home, "clean", &[]);
-        assert_eq!(cleaned.code, Some(0), "{}", cleaned.evidence("blaze clean removes checkout state"));
-        let after_clean = blaze(dir, home, "run", &[]);
-        assert!(!after_clean.stderr.contains("could not be frozen"), "{}", after_clean.evidence("after-clean repair clears stale head failure"));
-        assert!(!after_clean.stderr.contains("pub gen"), "{}", after_clean.evidence("after-clean repair does not cite old syntax error"));
-        assert_eq!((after_clean.code, after_clean.stdout.as_str()), (Some(0), "fixed\n"), "{}", after_clean.evidence("after-clean repair runs and prints fixed"));
-    });
+            // Re-introduce the syntax error, check, repair again, remove checkout state while keeping `home` store, and run.
+            write(dir, "src/main.rs", &source("gen"));
+            let broken2 = blaze(dir, home, "check", &[]);
+            support::assert_exited_nonzero(
+                broken2.code,
+                &broken2.evidence("second broken check fails"),
+            );
+            write(dir, "src/main.rs", &source("generation"));
+            let cleaned = blaze(dir, home, "clean", &[]);
+            assert_eq!(
+                cleaned.code,
+                Some(0),
+                "{}",
+                cleaned.evidence("blaze clean removes checkout state")
+            );
+            let after_clean = blaze(dir, home, "run", &[]);
+            assert!(
+                !after_clean.stderr.contains("could not be frozen"),
+                "{}",
+                after_clean.evidence("after-clean repair clears stale head failure")
+            );
+            assert!(
+                !after_clean.stderr.contains("pub gen"),
+                "{}",
+                after_clean.evidence("after-clean repair does not cite old syntax error")
+            );
+            assert_eq!(
+                (after_clean.code, after_clean.stdout.as_str()),
+                (Some(0), "fixed\n"),
+                "{}",
+                after_clean.evidence("after-clean repair runs and prints fixed")
+            );
+        },
+    );
 }

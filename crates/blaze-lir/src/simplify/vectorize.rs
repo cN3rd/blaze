@@ -26,7 +26,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
@@ -910,11 +909,7 @@ struct LoopHeader<'a> {
 /// A candidate spans at most two blocks. For each definition record its only
 /// foreign user block, NONE for local uses only, or its own block for multiple
 /// foreign users. Edge arguments are uses in the predecessor.
-fn foreign_users(
-    view: &View<'_>,
-    owners: &[u32],
-) -> GuardedVec<u32> {
-
+fn foreign_users(view: &View<'_>, owners: &[u32]) -> GuardedVec<u32> {
     let mut users = scratch_filled(view.len(), NONE);
     for inst in 0..view.len() {
         let user = at(owners, inst);
@@ -1179,7 +1174,6 @@ pub fn recognize_parallel_call_reductions(
     view: View<'_>,
     laws: AlgebraicLawTable<'_>,
 ) -> Result<alloc::vec::Vec<ParallelCallReduction>, SimplifyError> {
-
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let mut plans = alloc::vec::Vec::new();
     if laws.is_empty() || super::aegraph::unstable_values(&view) {
@@ -1442,7 +1436,6 @@ fn find_vectorizable_loop<'a, 'id>(
     preds: &crate::cfg::AllPreds,
     vi: &mut Option<ValueInfo<'id>>,
 ) -> Option<VecLoopPlan<'a>> {
-
     let len = view.len();
     let mut alias_cfg = None;
     // Rejected candidates share this budget. A bounded dominator depth alone
@@ -2713,15 +2706,7 @@ fn push_fadd_identity(func: &mut Func, ty: Ty, flags: Flags) -> u32 {
     }
 }
 
-fn push_tern(
-    func: &mut Func,
-    op: Op,
-    flags: Flags,
-    ty: Ty,
-    a: u32,
-    b: u32,
-    c: u32,
-) -> u32 {
+fn push_tern(func: &mut Func, op: Op, flags: Flags, ty: Ty, a: u32, b: u32, c: u32) -> u32 {
     let idx = to_u32(func.extra.len());
     func.extra.push(a);
     func.extra.push(b);
@@ -3193,7 +3178,6 @@ fn emit_prefix_scan_loop(
     view: &View<'_>,
     plan: PrefixScanPlan<'_>,
 ) -> Result<VectorizeOutput, SimplifyError> {
-
     const SCAN_K: u64 = 8;
     let blocks = view.blocks();
     let len = view.len();
@@ -3657,9 +3641,7 @@ fn vector_arg_count(
 /// Automatically vectorizes eligible countable unit-stride scalar loops into 4x-unrolled (or
 /// 2x-unrolled for larger bodies) 128-bit SIMD loops (`64` or `32 bytes / iteration`) with
 /// independent accumulators and an exact scalar tail.
-pub fn auto_vectorize_loops(
-    view: View<'_>,
-) -> Result<VectorizeOutput, SimplifyError> {
+pub fn auto_vectorize_loops(view: View<'_>) -> Result<VectorizeOutput, SimplifyError> {
     auto_vectorize_loops_with_width(view, 16)
 }
 
@@ -3700,12 +3682,8 @@ pub fn auto_vectorize_loops_with_width(
     view: View<'_>,
     vec_bytes: u32,
 ) -> Result<VectorizeOutput, SimplifyError> {
-
     if !has_vectorizable_loop_candidate(&view) {
-        return Ok(VectorizeOutput {
-            func: view.to_func_in(),
-            stats: VectorizeStats::default(),
-        });
+        return Ok(VectorizeOutput { func: view.to_func_in(), stats: VectorizeStats::default() });
     }
     {
         (|| {
@@ -3714,20 +3692,12 @@ pub fn auto_vectorize_loops_with_width(
                 let inst_block = super::dce::scratch_owners(&view);
                 let preds = crate::cfg::AllPreds::build(&view);
                 let users = foreign_users(&view, &inst_block);
-                if let Some(plan) = find_vectorizable_loop(
-                    &view,
-                    vec_bytes,
-                    &inst_block,
-                    &users,
-                    &preds,
-                    &mut vi,
-                ) {
+                if let Some(plan) =
+                    find_vectorizable_loop(&view, vec_bytes, &inst_block, &users, &preds, &mut vi)
+                {
                     (Some(plan), None)
                 } else {
-                    (
-                        None,
-                        find_prefix_scan_loop(&view, &inst_block, &users, &preds, &mut vi),
-                    )
+                    (None, find_prefix_scan_loop(&view, &inst_block, &users, &preds, &mut vi))
                 }
             };
             let Some(plan) = vec_plan else {
@@ -3923,8 +3893,7 @@ pub fn auto_vectorize_loops_with_width(
                     {
                         let cond_emit = EmitVal::resolve(&val_map, cond);
                         let other_blk_new = at(&blk_map, to_idx(other_blk));
-                        let mut other_args_new: GuardedVec<EmitVal> =
-                            scratch_vec(other_argc);
+                        let mut other_args_new: GuardedVec<EmitVal> = scratch_vec(other_argc);
                         for k in 0..other_argc {
                             other_args_new.push(EmitVal::resolve(
                                 &val_map,
@@ -4688,8 +4657,7 @@ pub fn auto_vectorize_loops_with_width(
                         }
                     }
 
-                    let mut fallback_args: GuardedVec<EmitVal> =
-                        scratch_vec(plan.pre_args.len());
+                    let mut fallback_args: GuardedVec<EmitVal> = scratch_vec(plan.pre_args.len());
                     for &a in plan.pre_args.iter() {
                         fallback_args.push(EmitVal::resolve(&val_map, a));
                     }
@@ -4770,13 +4738,10 @@ pub fn auto_vectorize_loops_with_width(
                             inst: pre_term_inst,
                             what: "vector stream count overflow",
                         })?;
-                    let mut stream_index = Map::with_capacity_and_hasher(
-                        stream_count,
-                        FixedState::default(),
-                    );
+                    let mut stream_index =
+                        Map::with_capacity_and_hasher(stream_count, FixedState::default());
                     let mut streams: GuardedVec<PtrStream> = scratch_vec(stream_count);
-                    let mut load_stream_idx: GuardedVec<usize> =
-                        scratch_vec(plan.loads.len());
+                    let mut load_stream_idx: GuardedVec<usize> = scratch_vec(plan.loads.len());
                     for (lidx, ld) in plan.loads.iter().enumerate() {
                         let key = (ld.base, ld.row_idx_off, ld.mem_shift);
                         if let Some(&si) = stream_index.get(&key) {
@@ -4824,8 +4789,7 @@ pub fn auto_vectorize_loops_with_width(
                             load_stream_idx.push(si);
                         }
                     }
-                    let mut store_stream_idx: GuardedVec<usize> =
-                        scratch_vec(plan.stores.len());
+                    let mut store_stream_idx: GuardedVec<usize> = scratch_vec(plan.stores.len());
                     for (sidx, st) in plan.stores.iter().enumerate() {
                         let key = (st.base, st.row_idx_off, st.mem_shift);
                         if let Some(&si) = stream_index.get(&key) {
@@ -4984,8 +4948,7 @@ pub fn auto_vectorize_loops_with_width(
                             }
                         }
                     };
-                    let mut sec_ptr_ends: GuardedVec<u32> =
-                        scratch_vec(plan.sec_ptr_ivs.len());
+                    let mut sec_ptr_ends: GuardedVec<u32> = scratch_vec(plan.sec_ptr_ivs.len());
                     for sec in plan.sec_ptr_ivs.iter() {
                         let si_init = EmitVal::resolve(&val_map, sec.init_val);
                         let se = if streams.first().is_some_and(|s0| {
@@ -5012,8 +4975,7 @@ pub fn auto_vectorize_loops_with_width(
                         sec_ptr_ends.push(se);
                     }
 
-                    let mut red_id_splats: GuardedVec<EmitVal> =
-                        scratch_vec(plan.reductions.len());
+                    let mut red_id_splats: GuardedVec<EmitVal> = scratch_vec(plan.reductions.len());
                     for red in plan.reductions.iter() {
                         if matches!(red.input, ReductionInput::OrderedFadd { .. })
                             || (needs_chunk && is_minmax_op(red.op))
@@ -5115,8 +5077,7 @@ pub fn auto_vectorize_loops_with_width(
                         0
                     };
                     let (loop_p0_end, chunk_acc_params, chunk_rem_after) = if needs_chunk {
-                        let mut chunk_init_args: GuardedVec<EmitVal> =
-                            scratch_vec(chunk_arg_count);
+                        let mut chunk_init_args: GuardedVec<EmitVal> = scratch_vec(chunk_arg_count);
                         for s in streams.iter() {
                             chunk_init_args.push(s.init_ptr);
                         }
@@ -5143,8 +5104,7 @@ pub fn auto_vectorize_loops_with_width(
                         }
                         let chunk_rem_bytes =
                             push_inst(&mut func, Op::Param, Flags::NONE, Ty::I64, 0, 0);
-                        let mut chunk_accs: GuardedVec<u32> =
-                            scratch_vec(plan.reductions.len());
+                        let mut chunk_accs: GuardedVec<u32> = scratch_vec(plan.reductions.len());
                         for red in plan.reductions.iter() {
                             chunk_accs.push(push_inst(
                                 &mut func,
@@ -5176,8 +5136,7 @@ pub fn auto_vectorize_loops_with_width(
                             step_c,
                         );
 
-                        let mut vloop_args: GuardedVec<EmitVal> =
-                            scratch_vec(loop_arg_count);
+                        let mut vloop_args: GuardedVec<EmitVal> = scratch_vec(loop_arg_count);
                         for &cp in chunk_ptrs.iter() {
                             vloop_args.push(EmitVal::New(cp));
                         }
@@ -5207,8 +5166,7 @@ pub fn auto_vectorize_loops_with_width(
                         push_jump_emit(&mut func, vec_loop_blk, &vloop_args, &mut fixups);
                         (c_end, chunk_accs, rem_after)
                     } else {
-                        let mut vec_init_args: GuardedVec<EmitVal> =
-                            scratch_vec(loop_arg_count);
+                        let mut vec_init_args: GuardedVec<EmitVal> = scratch_vec(loop_arg_count);
                         if use_ptr_iv {
                             for s in streams.iter() {
                                 vec_init_args.push(s.init_ptr);
@@ -5252,8 +5210,7 @@ pub fn auto_vectorize_loops_with_width(
                         };
                         push_inst(&mut func, Op::Param, Flags::NONE, iv_ty, 0, 0)
                     };
-                    let mut vacc_params: GuardedVec<[u32; 4]> =
-                        scratch_vec(plan.reductions.len());
+                    let mut vacc_params: GuardedVec<[u32; 4]> = scratch_vec(plan.reductions.len());
                     for red in plan.reductions.iter() {
                         let mut row = [NONE; 4];
                         if matches!(red.input, ReductionInput::OrderedFadd { .. }) {
@@ -5860,8 +5817,7 @@ pub fn auto_vectorize_loops_with_width(
                         }
                         done_acc_params.push(row);
                     }
-                    let mut red_scalar_vals: GuardedVec<u32> =
-                        scratch_vec(plan.reductions.len());
+                    let mut red_scalar_vals: GuardedVec<u32> = scratch_vec(plan.reductions.len());
                     for (ridx, red) in plan.reductions.iter().enumerate() {
                         let [d0, d1, d2, d3] =
                             done_acc_params.get(ridx).copied().unwrap_or([NONE; 4]);
@@ -6018,8 +5974,7 @@ pub fn auto_vectorize_loops_with_width(
                     };
                     let build_tail_args = |accs: &[u32]| {
                         // Every non-IV parameter has an indexed carry in the plan.
-                        let mut targs =
-                            scratch_filled(plan.pre_args.len(), EmitVal::New(vec_end));
+                        let mut targs = scratch_filled(plan.pre_args.len(), EmitVal::New(vec_end));
                         for (sec, &end) in plan.sec_ptr_ivs.iter().zip(sec_ptr_ends.iter()) {
                             set_at(&mut targs, to_idx(sec.param_pos), EmitVal::New(end));
                         }
@@ -6032,8 +5987,7 @@ pub fn auto_vectorize_loops_with_width(
                     if needs_chunk {
                         let k_z64 = push_iconst(&mut func, Ty::I64, 0);
                         let more_chunks = push_icmp(&mut func, IntCond::Ne, chunk_rem_after, k_z64);
-                        let mut chunk_back_args: GuardedVec<EmitVal> =
-                            scratch_vec(chunk_arg_count);
+                        let mut chunk_back_args: GuardedVec<EmitVal> = scratch_vec(chunk_arg_count);
                         for &dp in done_ptr_params.iter() {
                             chunk_back_args.push(EmitVal::New(dp));
                         }
@@ -6273,15 +6227,9 @@ fn emit_div_params(func: &mut Func, ty: Ty, rows: &mut [[u32; DIV_UNROLL]]) {
 ///
 /// Guards dynamically on `bound <= u32::MAX && rem >= 8` (falling back to the untouched 64-bit
 /// loop for huge bounds > 4B), turning 1-wide scalar `umulh` bottlenecks into 4-wide NEON `umull.2d`!
-pub fn vectorize_iv_div_loops(
-    view: View<'_>,
-) -> Result<VectorizeOutput, SimplifyError> {
-
+pub fn vectorize_iv_div_loops(view: View<'_>) -> Result<VectorizeOutput, SimplifyError> {
     if view.head.ptr_bits != 64 || view.blocks() < 2 {
-        return Ok(VectorizeOutput {
-            func: view.to_func_in(),
-            stats: VectorizeStats::default(),
-        });
+        return Ok(VectorizeOutput { func: view.to_func_in(), stats: VectorizeStats::default() });
     }
     let blocks = view.blocks();
     let len = view.len();
@@ -6832,10 +6780,7 @@ pub fn vectorize_iv_div_loops(
     };
 
     let Some((plan, can_use_4xi32)) = found else {
-        return Ok(VectorizeOutput {
-            func: view.to_func_in(),
-            stats: VectorizeStats::default(),
-        });
+        return Ok(VectorizeOutput { func: view.to_func_in(), stats: VectorizeStats::default() });
     };
 
     let div_arg_count = vector_arg_count(
@@ -6847,10 +6792,7 @@ pub fn vectorize_iv_div_loops(
     let (Some(vec_ty), Some(vec32_ty)) =
         (Ty::vector(crate::ty::Scalar::I64, 2), Ty::vector(crate::ty::Scalar::I32, 4))
     else {
-        return Ok(VectorizeOutput {
-            func: view.to_func_in(),
-            stats: VectorizeStats::default(),
-        });
+        return Ok(VectorizeOutput { func: view.to_func_in(), stats: VectorizeStats::default() });
     };
     let insert_at = to_idx(plan.preheader) + 1;
     let vpre_blk = to_u32(insert_at);
@@ -6979,10 +6921,8 @@ pub fn vectorize_iv_div_loops(
                 let k_sh32 = push_iconst(&mut func, Ty::I64, 32);
                 let v_sh32 = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, k_sh32, 0);
 
-                let mut div_splats = Map::with_capacity_and_hasher(
-                    plan.div_sites.len(),
-                    FixedState::default(),
-                );
+                let mut div_splats =
+                    Map::with_capacity_and_hasher(plan.div_sites.len(), FixedState::default());
                 for ds in plan.div_sites.iter() {
                     let km = push_iconst(&mut func, Ty::I32, u64::from(ds.magic32));
                     let vm = push_inst(&mut func, Op::Splat, Flags::NONE, vec32_ty, km, 0);
@@ -7157,8 +7097,7 @@ pub fn vectorize_iv_div_loops(
                         &mut fixups,
                     ));
                 }
-                let mut tail_args =
-                    scratch_filled(plan.pre_args.len(), EmitVal::New(iv_done));
+                let mut tail_args = scratch_filled(plan.pre_args.len(), EmitVal::New(iv_done));
                 for (red, &acc) in plan.reductions.iter().zip(red_scalars.iter()) {
                     set_at(&mut tail_args, to_idx(red.param_pos), EmitVal::New(acc));
                 }
@@ -7201,10 +7140,8 @@ pub fn vectorize_iv_div_loops(
                 let v_off2 = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, k2, 0);
                 let v_mask32 = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, k_lim, 0);
 
-                let mut div_splats = Map::with_capacity_and_hasher(
-                    plan.div_sites.len(),
-                    FixedState::default(),
-                );
+                let mut div_splats =
+                    Map::with_capacity_and_hasher(plan.div_sites.len(), FixedState::default());
                 for ds in plan.div_sites.iter() {
                     let km = push_iconst(&mut func, Ty::I64, u64::from(ds.magic32));
                     let vm = push_inst(&mut func, Op::Splat, Flags::NONE, vec_ty, km, 0);
@@ -7386,8 +7323,7 @@ pub fn vectorize_iv_div_loops(
                         &mut fixups,
                     ));
                 }
-                let mut tail_args =
-                    scratch_filled(plan.pre_args.len(), EmitVal::New(iv_done));
+                let mut tail_args = scratch_filled(plan.pre_args.len(), EmitVal::New(iv_done));
                 for (red, &acc) in plan.reductions.iter().zip(red_scalars.iter()) {
                     set_at(&mut tail_args, to_idx(red.param_pos), EmitVal::New(acc));
                 }
@@ -7531,11 +7467,7 @@ mod tests {
         }
     }
 
-    fn vectorize_sum(
-        ty: Ty,
-        flags: Flags,
-        effect: Option<Op>,
-    ) -> VectorizeOutput {
+    fn vectorize_sum(ty: Ty, flags: Flags, effect: Option<Op>) -> VectorizeOutput {
         use crate::{Scalar, flags::Ordering, gpu_barrier};
 
         let mut b = Builder::<Full>::new(64);
@@ -7704,9 +7636,7 @@ mod tests {
         assert_eq!(out.stats.loops_vectorized, 1);
         must_ok(legalize(&mut out.func, &NoRoutines));
         for view in [func.view(), out.func.view()] {
-            let Outcome::Returned(result) =
-                must_ok(eval::run_in(view, &[], 200_000))
-            else {
+            let Outcome::Returned(result) = must_ok(eval::run_in(view, &[], 200_000)) else {
                 panic!("byte reductions did not return");
             };
             assert_eq!(result.as_slice(), &[Val::Int(0), Val::Int(255), Val::Int(255)]);
@@ -7882,11 +7812,9 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let ae1 =
-            must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
+        let ae1 = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
         let (hoisted, _) = must_ok(hoist_loop_invariants(ae1.func.view()));
-        let opt =
-            must_ok(aegraph_optimize(hoisted.view(), AegraphOpts::new(true)));
+        let opt = must_ok(aegraph_optimize(hoisted.view(), AegraphOpts::new(true)));
         let vec = must_ok(vectorize_iv_div_loops(opt.func.view()));
         assert_eq!(vec.stats.loops_vectorized, 1);
         let v = vec.func.view();
@@ -7901,11 +7829,9 @@ mod tests {
             else {
                 panic!("orig eval");
             };
-            let Outcome::Returned(got) = must_ok(eval::run_in(
-                vec.func.view(),
-                &[Val::Int(nv)],
-                20_000,
-            )) else {
+            let Outcome::Returned(got) =
+                must_ok(eval::run_in(vec.func.view(), &[Val::Int(nv)], 20_000))
+            else {
                 panic!("vec eval");
             };
             assert_eq!(orig, got, "vectorize_iv_div_loops mismatch at n={nv}");
@@ -7958,8 +7884,7 @@ mod tests {
         b.ret(&[res]);
         let func = must_ok(b.finish_checked());
 
-        let opt =
-            must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
+        let opt = must_ok(aegraph_optimize(func.view(), AegraphOpts::new(true)));
         assert!(
             (0..opt.func.view().len()).any(|idx| opt.func.view().op(idx) == Op::Fma),
             "expected egraph to contract fadd(fmul) into Op::Fma"
@@ -8102,8 +8027,7 @@ mod tests {
         m.ret(&[]);
         let matmul = must_ok(m.finish_checked());
 
-        let mat_opt =
-            must_ok(aegraph_optimize(matmul.view(), AegraphOpts::new(true)));
+        let mat_opt = must_ok(aegraph_optimize(matmul.view(), AegraphOpts::new(true)));
         let mat_out = must_ok(auto_vectorize_loops(mat_opt.func.view()));
         must_ok(verify(mat_out.func.view()));
         assert_eq!(mat_out.stats.loops_vectorized, 1);
@@ -8404,13 +8328,10 @@ mod tests {
         // equivalence on all sub-vector boundary cases (`nv - s < 16`, including nonzero `start`)!
         for &(s, nv) in &[(0u128, 0u128), (0, 1), (0, 3), (0, 15), (3, 3), (3, 18)] {
             let args = [Val::Int(s), Val::Int(nv)];
-            let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &args, 50_000))
-            else {
+            let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 50_000)) else {
                 panic!("orig dot_i32 eval");
             };
-            let Outcome::Returned(got) =
-                must_ok(eval::run_in(out.func.view(), &args, 50_000))
+            let Outcome::Returned(got) = must_ok(eval::run_in(out.func.view(), &args, 50_000))
             else {
                 panic!("vec dot_i32 eval");
             };
@@ -8981,8 +8902,7 @@ mod tests {
             for &n in &[0usize, 1, 7, 8, 15, 16, 33] {
                 let expected: u64 = data[..n].iter().fold(0u64, |s, &x| s.wrapping_add(x));
                 let args = [Val::Int(must_ok(u128::try_from(n)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig sum_u64 eval failed at n={n}");
                 };
@@ -9148,8 +9068,7 @@ mod tests {
                 let expected =
                     must_ok(u64::try_from(data[..n].iter().filter(|&&x| x < thresh_val).count()));
                 let args = [Val::Int(must_ok(u128::try_from(n))), Val::Int(u128::from(thresh_val))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig count_lt_u32 eval failed at n={n}");
                 };
@@ -9323,8 +9242,7 @@ mod tests {
                     Val::Int(must_ok(u128::try_from(len))),
                     Val::Int(u128::from(init_f.to_bits())),
                 ];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig strict dot_f32 eval failed at len={len}");
                 };
@@ -9523,8 +9441,7 @@ mod tests {
             for &n in &[0usize, 1, 7, 8, 9, 16, 240, 250, 300] {
                 let expected: u64 = vals[..n].iter().map(|&x| u64::from(x.count_ones())).sum();
                 let args = [Val::Int(must_ok(u128::try_from(n)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 500_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 500_000))
                 else {
                     panic!("orig popcount_u64 eval failed at n={n}");
                 };
@@ -9603,8 +9520,7 @@ mod tests {
             for &n in &[0usize, 1, 15, 16, 17, 35] {
                 let expected: u64 = data32[..n].iter().map(|&x| u64::from(x.count_ones())).sum();
                 let args = [Val::Int(must_ok(u128::try_from(n)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig popcount_u32 eval failed at n={n}");
                 };
@@ -9680,8 +9596,7 @@ mod tests {
             for &n in &[0usize, 1, 7, 63, 64, 65, 130] {
                 let expected: u64 = data8[..n].iter().map(|&x| u64::from(x.count_ones())).sum();
                 let args = [Val::Int(must_ok(u128::try_from(n)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig popcount_u8 eval failed at n={n}");
                 };
@@ -9926,8 +9841,7 @@ mod tests {
 
             for &n in &[0usize, 1, 3, 4, 7, 8, 15, 16, 17, 31, 32, 33, DOT_LEN] {
                 let args = [Val::Int(must_ok(u128::try_from(n)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig strict {ty:?} eval failed at n={n}");
                 };
@@ -10161,11 +10075,9 @@ mod tests {
                     else {
                         panic!("orig eval failed at rotated={rotated} n={n} idx={check_i}");
                     };
-                    let Outcome::Returned(got) = must_ok(eval::run_in(
-                        out.func.view(),
-                        &args,
-                        200_000,
-                    )) else {
+                    let Outcome::Returned(got) =
+                        must_ok(eval::run_in(out.func.view(), &args, 200_000))
+                    else {
                         panic!("scan eval failed at rotated={rotated} n={n} idx={check_i}");
                     };
                     let want = [
@@ -10286,18 +10198,14 @@ mod tests {
                             Val::Int(must_ok(u128::try_from(n))),
                             Val::Int(must_ok(u128::try_from(check_i))),
                         ];
-                        let Outcome::Returned(orig) = must_ok(eval::run_in(
-                            func.view(),
-                            &args,
-                            200_000,
-                        )) else {
+                        let Outcome::Returned(orig) =
+                            must_ok(eval::run_in(func.view(), &args, 200_000))
+                        else {
                             panic!("orig i32 eval failed");
                         };
-                        let Outcome::Returned(got) = must_ok(eval::run_in(
-                            out.func.view(),
-                            &args,
-                            200_000,
-                        )) else {
+                        let Outcome::Returned(got) =
+                            must_ok(eval::run_in(out.func.view(), &args, 200_000))
+                        else {
                             panic!("scan i32 eval failed");
                         };
                         let want = [
@@ -10373,96 +10281,95 @@ mod tests {
             func::SlotKind,
         };
 
-        let build_seed_copy =
-            |guard: Option<(IntCond, u64, bool)>, use_ptr_iv: bool| -> Func {
-                let mut b = Builder::<Full>::new(64);
-                let sig = b.sig(
-                    Conv::C,
-                    Variadic::No,
-                    &[Param::of(Ty::I64), Param::of(Ty::I64)],
-                    &[Param::of(Ty::I8)],
-                );
-                b.set_signature(sig);
-                let src_slot = b.slot(32, 0, SlotKind::Temp);
-                let dst_slot = b.slot(32, 0, SlotKind::Temp);
-                let entry = b.create_block(BlockKind::Normal);
-                let seed_pre = guard.map(|_| b.create_block(BlockKind::Normal));
-                let header = b.create_block(BlockKind::Normal);
-                let body = b.create_block(BlockKind::Normal);
-                let exit = b.create_block(BlockKind::Normal);
+        let build_seed_copy = |guard: Option<(IntCond, u64, bool)>, use_ptr_iv: bool| -> Func {
+            let mut b = Builder::<Full>::new(64);
+            let sig = b.sig(
+                Conv::C,
+                Variadic::No,
+                &[Param::of(Ty::I64), Param::of(Ty::I64)],
+                &[Param::of(Ty::I8)],
+            );
+            b.set_signature(sig);
+            let src_slot = b.slot(32, 0, SlotKind::Temp);
+            let dst_slot = b.slot(32, 0, SlotKind::Temp);
+            let entry = b.create_block(BlockKind::Normal);
+            let seed_pre = guard.map(|_| b.create_block(BlockKind::Normal));
+            let header = b.create_block(BlockKind::Normal);
+            let body = b.create_block(BlockKind::Normal);
+            let exit = b.create_block(BlockKind::Normal);
 
-                b.begin(entry);
-                let offset = b.param(Ty::I64);
-                let check_idx = b.param(Ty::I64);
-                let src = b.slot_addr(src_slot);
-                let dst = b.slot_addr(dst_slot);
-                let z8 = b.iconst(Ty::I8, 0);
-                for k in 0..32u32 {
-                    let off_i32 = must_ok(i32::try_from(k));
-                    let pat = must_ok(u8::try_from(((k + 1) * 7) & 0xff));
-                    let cv = b.iconst(Ty::I8, u128::from(pat));
-                    b.store(Flags::NONE, cv, src, off_i32, MemAttrs::aligned(0));
-                    b.store(Flags::NONE, z8, dst, off_i32, MemAttrs::aligned(0));
-                }
-                let k0 = b.iconst(Ty::I64, 0);
-                let k1 = b.iconst(Ty::I64, 1);
-                let k3 = b.iconst(Ty::I64, 3);
-                let k9 = b.iconst(Ty::I64, 9);
+            b.begin(entry);
+            let offset = b.param(Ty::I64);
+            let check_idx = b.param(Ty::I64);
+            let src = b.slot_addr(src_slot);
+            let dst = b.slot_addr(dst_slot);
+            let z8 = b.iconst(Ty::I8, 0);
+            for k in 0..32u32 {
+                let off_i32 = must_ok(i32::try_from(k));
+                let pat = must_ok(u8::try_from(((k + 1) * 7) & 0xff));
+                let cv = b.iconst(Ty::I8, u128::from(pat));
+                b.store(Flags::NONE, cv, src, off_i32, MemAttrs::aligned(0));
+                b.store(Flags::NONE, z8, dst, off_i32, MemAttrs::aligned(0));
+            }
+            let k0 = b.iconst(Ty::I64, 0);
+            let k1 = b.iconst(Ty::I64, 1);
+            let k3 = b.iconst(Ty::I64, 3);
+            let k9 = b.iconst(Ty::I64, 9);
 
-                if let (Some((cond, limit, true_enters)), Some(pre_blk)) = (guard, seed_pre) {
-                    let klim = b.iconst(Ty::I64, u128::from(limit));
-                    let cmp = b.icmp(cond, offset, klim);
-                    if true_enters {
-                        b.br(Flags::NONE, cmp, (pre_blk, &[]), (exit, &[]));
-                    } else {
-                        b.br(Flags::NONE, cmp, (exit, &[]), (pre_blk, &[]));
-                    }
-                    b.begin(pre_blk);
-                }
-
-                let is3 = b.icmp(IntCond::Eq, offset, k3);
-                let off2 = b.binary(Op::Shl, Flags::NONE, offset, k1);
-                let step = b.select(Flags::NONE, is3, k9, off2);
-
-                if use_ptr_iv {
-                    let end_p = b.ptr_add(Flags::INBOUNDS, dst, step);
-                    b.jump((header, &[dst, src]));
-
-                    b.begin(header);
-                    let dp = b.param(Ty::PTR);
-                    let sp = b.param(Ty::PTR);
-                    let keep = b.icmp(IntCond::Ult, dp, end_p);
-                    b.br(Flags::NONE, keep, (body, &[]), (exit, &[]));
-
-                    b.begin(body);
-                    let byte = b.load(Ty::I8, Flags::NONE, sp, 0, MemAttrs::aligned(0));
-                    b.store(Flags::NONE, byte, dp, 0, MemAttrs::aligned(0));
-                    let dp_next = b.ptr_add(Flags::INBOUNDS, dp, k1);
-                    let sp_next = b.ptr_add(Flags::INBOUNDS, sp, k1);
-                    b.jump((header, &[dp_next, sp_next]));
+            if let (Some((cond, limit, true_enters)), Some(pre_blk)) = (guard, seed_pre) {
+                let klim = b.iconst(Ty::I64, u128::from(limit));
+                let cmp = b.icmp(cond, offset, klim);
+                if true_enters {
+                    b.br(Flags::NONE, cmp, (pre_blk, &[]), (exit, &[]));
                 } else {
-                    b.jump((header, &[k0]));
-
-                    b.begin(header);
-                    let i = b.param(Ty::I64);
-                    let keep = b.icmp(IntCond::Ult, i, step);
-                    b.br(Flags::NONE, keep, (body, &[]), (exit, &[]));
-
-                    b.begin(body);
-                    let sp = b.ptr_add(Flags::NONE, src, i);
-                    let dp = b.ptr_add(Flags::NONE, dst, i);
-                    let byte = b.load(Ty::I8, Flags::NONE, sp, 0, MemAttrs::aligned(0));
-                    b.store(Flags::NONE, byte, dp, 0, MemAttrs::aligned(0));
-                    let i_next = b.binary(Op::Add, Flags::NONE, i, k1);
-                    b.jump((header, &[i_next]));
+                    b.br(Flags::NONE, cmp, (exit, &[]), (pre_blk, &[]));
                 }
+                b.begin(pre_blk);
+            }
 
-                b.begin(exit);
-                let chk_p = b.ptr_add(Flags::NONE, dst, check_idx);
-                let out_b = b.load(Ty::I8, Flags::NONE, chk_p, 0, MemAttrs::aligned(0));
-                b.ret(&[out_b]);
-                must_ok(b.finish_checked())
-            };
+            let is3 = b.icmp(IntCond::Eq, offset, k3);
+            let off2 = b.binary(Op::Shl, Flags::NONE, offset, k1);
+            let step = b.select(Flags::NONE, is3, k9, off2);
+
+            if use_ptr_iv {
+                let end_p = b.ptr_add(Flags::INBOUNDS, dst, step);
+                b.jump((header, &[dst, src]));
+
+                b.begin(header);
+                let dp = b.param(Ty::PTR);
+                let sp = b.param(Ty::PTR);
+                let keep = b.icmp(IntCond::Ult, dp, end_p);
+                b.br(Flags::NONE, keep, (body, &[]), (exit, &[]));
+
+                b.begin(body);
+                let byte = b.load(Ty::I8, Flags::NONE, sp, 0, MemAttrs::aligned(0));
+                b.store(Flags::NONE, byte, dp, 0, MemAttrs::aligned(0));
+                let dp_next = b.ptr_add(Flags::INBOUNDS, dp, k1);
+                let sp_next = b.ptr_add(Flags::INBOUNDS, sp, k1);
+                b.jump((header, &[dp_next, sp_next]));
+            } else {
+                b.jump((header, &[k0]));
+
+                b.begin(header);
+                let i = b.param(Ty::I64);
+                let keep = b.icmp(IntCond::Ult, i, step);
+                b.br(Flags::NONE, keep, (body, &[]), (exit, &[]));
+
+                b.begin(body);
+                let sp = b.ptr_add(Flags::NONE, src, i);
+                let dp = b.ptr_add(Flags::NONE, dst, i);
+                let byte = b.load(Ty::I8, Flags::NONE, sp, 0, MemAttrs::aligned(0));
+                b.store(Flags::NONE, byte, dp, 0, MemAttrs::aligned(0));
+                let i_next = b.binary(Op::Add, Flags::NONE, i, k1);
+                b.jump((header, &[i_next]));
+            }
+
+            b.begin(exit);
+            let chk_p = b.ptr_add(Flags::NONE, dst, check_idx);
+            let out_b = b.load(Ty::I8, Flags::NONE, chk_p, 0, MemAttrs::aligned(0));
+            b.ret(&[out_b]);
+            must_ok(b.finish_checked())
+        };
 
         let v16i8 = must_some(Ty::vector(crate::ty::Scalar::I8, 16));
 
@@ -10497,8 +10404,7 @@ mod tests {
                 let expected_step = if off < 8 { if off == 3 { 9 } else { off << 1 } } else { 0 };
                 for &idx in &[0u64, 8, 9, 13, 14, 15] {
                     let args = [Val::Int(u128::from(off)), Val::Int(u128::from(idx))];
-                    let Outcome::Returned(orig) =
-                        must_ok(eval::run_in(func.view(), &args, 10_000))
+                    let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 10_000))
                     else {
                         panic!("orig eval failed");
                     };
@@ -10608,18 +10514,10 @@ mod tests {
 
         // `(n & 15) + 4 <= 19 < 64` -> skip; `(n & 63) <= 63 < 64` -> skip; `(n & 63) + 1 <= 64` -> vectorize!
         let f_small = build_masked_copy(15, 4);
-        assert_eq!(
-            must_ok(auto_vectorize_loops(f_small.view()))
-                .stats
-                .loops_vectorized,
-            0
-        );
+        assert_eq!(must_ok(auto_vectorize_loops(f_small.view())).stats.loops_vectorized, 0);
 
         let f_63 = build_masked_copy(63, 0);
-        assert_eq!(
-            must_ok(auto_vectorize_loops(f_63.view())).stats.loops_vectorized,
-            0
-        );
+        assert_eq!(must_ok(auto_vectorize_loops(f_63.view())).stats.loops_vectorized, 0);
 
         let f_64 = build_masked_copy(63, 1);
         let out_64 = must_ok(auto_vectorize_loops(f_64.view()));
@@ -10850,8 +10748,7 @@ mod tests {
                     expected_hash = (expected_hash ^ elem).wrapping_mul(FNV_PRIME);
                 }
                 let args = [Val::Int(must_ok(u128::try_from(n))), Val::Int(u128::from(fill_val))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig fill eval failed for {elem_ty:?} at n={n}");
                 };
@@ -11168,8 +11065,7 @@ mod tests {
                 }
                 let args =
                     [Val::Int(must_ok(u128::try_from(len_val))), Val::Int(u128::from(fill_val))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig counted fill eval failed for {elem_ty:?} at n={len_val}");
                 };
@@ -11263,8 +11159,7 @@ mod tests {
 
             for &len_val in lengths {
                 let args = [Val::Int(must_ok(u128::try_from(len_val)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig lowercase scan failed at n={len_val}");
                 };
@@ -11369,8 +11264,7 @@ mod tests {
 
             for &len_val in lengths {
                 let args = [Val::Int(must_ok(u128::try_from(len_val)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig crlf select failed at n={len_val}");
                 };
@@ -11479,8 +11373,7 @@ mod tests {
 
             for &len_val in lengths {
                 let args = [Val::Int(must_ok(u128::try_from(len_val)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig {src:?}->{dst:?} sum failed at n={len_val}");
                 };
@@ -11584,8 +11477,7 @@ mod tests {
 
             for &len_val in lengths {
                 let args = [Val::Int(must_ok(u128::try_from(len_val)))];
-                let Outcome::Returned(orig) =
-                    must_ok(eval::run_in(func.view(), &args, 200_000))
+                let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000))
                 else {
                     panic!("orig u32->u8 store failed at n={len_val}");
                 };
@@ -11714,13 +11606,10 @@ mod tests {
                 Val::Int(must_ok(u128::try_from(len_val))),
                 Val::Int(must_ok(u128::try_from(px_off))),
             ];
-            let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &args, 200_000))
-            else {
+            let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000)) else {
                 panic!("orig SoA eval failed at n={len_val}, off={px_off}");
             };
-            let Outcome::Returned(got) =
-                must_ok(eval::run_in(legalized.view(), &args, 200_000))
+            let Outcome::Returned(got) = must_ok(eval::run_in(legalized.view(), &args, 200_000))
             else {
                 panic!("vec SoA eval failed at n={len_val}, off={px_off}");
             };
@@ -11837,13 +11726,10 @@ mod tests {
                 Val::Int(must_ok(u128::try_from(len_val))),
                 Val::Int(must_ok(u128::try_from(dst_off))),
             ];
-            let Outcome::Returned(orig) =
-                must_ok(eval::run_in(func.view(), &args, 200_000))
-            else {
+            let Outcome::Returned(orig) = must_ok(eval::run_in(func.view(), &args, 200_000)) else {
                 panic!("orig copy-and-sum failed at n={len_val}, off={dst_off}");
             };
-            let Outcome::Returned(got) =
-                must_ok(eval::run_in(legalized.view(), &args, 200_000))
+            let Outcome::Returned(got) = must_ok(eval::run_in(legalized.view(), &args, 200_000))
             else {
                 panic!("vec copy-and-sum failed at n={len_val}, off={dst_off}");
             };

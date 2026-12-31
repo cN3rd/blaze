@@ -24,9 +24,8 @@
 
 use core::{fmt, ops::Range};
 
-
-use alloc::vec::Vec;
 use crate::atoms::wide;
+use alloc::vec::Vec;
 use parser::{PrefixEntryPoint, Step, SyntaxKind};
 
 use crate::{
@@ -91,7 +90,10 @@ impl Extent {
             Some(Extent::Field)
         } else if kind == SyntaxKind::VARIANT {
             Some(Extent::Variant)
-        } else if matches!(kind, SyntaxKind::TYPE_PARAM | SyntaxKind::LIFETIME_PARAM | SyntaxKind::CONST_PARAM) {
+        } else if matches!(
+            kind,
+            SyntaxKind::TYPE_PARAM | SyntaxKind::LIFETIME_PARAM | SyntaxKind::CONST_PARAM
+        ) {
             Some(Extent::GenericParam)
         } else if kind == SyntaxKind::WHERE_PRED {
             Some(Extent::WherePredicate)
@@ -112,7 +114,6 @@ impl Extent {
 pub(crate) enum Prefix {
     Item,
     Expr,
-
 }
 
 impl Prefix {
@@ -273,7 +274,9 @@ impl Tree {
         let range = self.range(node);
         let next = self.past(node);
         match self.nodes.get(next) {
-            Some(after) if after.kind == SyntaxKind::COMMA && self.parent(next) == self.parent(node) => {
+            Some(after)
+                if after.kind == SyntaxKind::COMMA && self.parent(next) == self.parent(node) =>
+            {
                 range.start..wide(after.end)
             }
             Some(_) | None => range,
@@ -335,7 +338,9 @@ fn boundaries(tokens: &[Token]) -> Vec<Boundary> {
             | TokenKind::Literal { .. }
             | TokenKind::Punct { .. }
             | TokenKind::Open(Delim::Paren | Delim::Bracket | Delim::Brace)
-            | TokenKind::Close(Delim::Paren | Delim::Bracket | Delim::Brace) => current.visible = index(at),
+            | TokenKind::Close(Delim::Paren | Delim::Bracket | Delim::Brace) => {
+                current.visible = index(at)
+            }
         }
         next = *current;
     }
@@ -377,8 +382,12 @@ impl<'s> Words<'s> {
         // Each token starts at most one word. Invisible groups and joined
         // lifetimes are the only reasons this mapping can be shorter.
         let invisible = if count != tokens.len()
-            && tokens.iter().any(|t| matches!(t.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
-        {
+            && tokens.iter().any(|t| {
+                matches!(
+                    t.kind,
+                    TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
+                )
+            }) {
             Some(boundaries(tokens))
         } else {
             None
@@ -388,8 +397,11 @@ impl<'s> Words<'s> {
 
     /// The word the token `at` starts (the next one, for an invisible delimiter).
     fn word_of(&self, at: usize, prefix: Prefix) -> Result<usize, ExtentError> {
-        self.word_at.get(at).map(|&word| wide(word))
-            .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(at) })
+        self.word_at.get(at).map(|&word| wide(word)).ok_or(ExtentError {
+            what: prefix.extent(),
+            why: ExtentWhy::Refused,
+            token: index(at),
+        })
     }
 
     /// The first token whose word is `word` or later.
@@ -459,7 +471,7 @@ impl<'s> Words<'s> {
         range: Range<usize>,
     ) -> Result<Vec<Range<usize>>, ExtentError> {
         let mut out = Vec::<Range<usize>>::new();
-        self.visit_list(prefix, range, |piece, _| { out.push(piece) })?;
+        self.visit_list(prefix, range, |piece, _| out.push(piece))?;
         Ok(out)
     }
 
@@ -472,7 +484,11 @@ impl<'s> Words<'s> {
         mut visit: impl FnMut(Range<usize>, &Tree),
     ) -> Result<(), ExtentError> {
         if range.start > range.end || range.end > self.tokens.len() {
-            return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.tokens.len()) });
+            return Err(ExtentError {
+                what: prefix.extent(),
+                why: ExtentWhy::Refused,
+                token: index(self.tokens.len()),
+            });
         }
         let mut at = range.start;
         let mut window = Vec::<u32>::new();
@@ -480,7 +496,8 @@ impl<'s> Words<'s> {
             // Tokens::new validates every word. Charge that scan to this element
             // alone, using the same forward-only lookahead bound as parse_fragment.
             // Geometric growth bounds total words parsed by O(element length).
-            let refused = ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(at) };
+            let refused =
+                ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(at) };
             let suffix = self.words.get(self.word_of(at, prefix)?..).ok_or(refused)?;
             let available = suffix.len().checked_sub(parser::Tokens::PAD).ok_or(refused)?;
             let mut size = 16usize;
@@ -500,14 +517,25 @@ impl<'s> Words<'s> {
             let tree = self.tree_in(prefix, at, output)?;
             let end = tree.end();
             if end > range.end {
-                return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Trailing, token: index(range.end) });
+                return Err(ExtentError {
+                    what: prefix.extent(),
+                    why: ExtentWhy::Trailing,
+                    token: index(range.end),
+                });
             }
             visit(at..end, &tree);
             if end == range.end {
                 break;
             }
-            if !matches!(self.tokens.get(end).map(|t| t.kind), Some(TokenKind::Punct { char: ',', .. })) {
-                return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Unseparated, token: index(end) });
+            if !matches!(
+                self.tokens.get(end).map(|t| t.kind),
+                Some(TokenKind::Punct { char: ',', .. })
+            ) {
+                return Err(ExtentError {
+                    what: prefix.extent(),
+                    why: ExtentWhy::Unseparated,
+                    token: index(end),
+                });
             }
             at = end + 1;
         }
@@ -517,11 +545,21 @@ impl<'s> Words<'s> {
     /// The element `prefix` reads from the token `from`, parsed into an owned [`Tree`].
     pub(crate) fn tree(&self, prefix: Prefix, from: usize) -> Result<Tree, ExtentError> {
         if from >= self.tokens.len() {
-            return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.tokens.len()) });
+            return Err(ExtentError {
+                what: prefix.extent(),
+                why: ExtentWhy::Refused,
+                token: index(self.tokens.len()),
+            });
         }
-        let suffix = self.words.get(self.word_of(from, prefix)?..)
+        let suffix = self
+            .words
+            .get(self.word_of(from, prefix)?..)
             .filter(|words| words.len() >= parser::Tokens::PAD)
-            .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) })?;
+            .ok_or(ExtentError {
+                what: prefix.extent(),
+                why: ExtentWhy::Refused,
+                token: index(from),
+            })?;
         let output = prefix.entry().parse(parser::Tokens::new(suffix, true));
         self.tree_in(prefix, from, output)
     }
@@ -541,27 +579,53 @@ impl<'s> Words<'s> {
         // Word ranges first; tokens once the parse is whole.
         fn leaf(nodes: &mut Vec<Node>, parent: u32, kind: SyntaxKind, word: usize, n: usize) {
             let past = index(nodes.len() + 1);
-            nodes.push(Node { kind, start: index(word), end: index(word + n), parent, past, leaf: true });
+            nodes.push(Node {
+                kind,
+                start: index(word),
+                end: index(word + n),
+                parent,
+                past,
+                leaf: true,
+            });
         }
         for step in output.iter() {
             // Nodes include nonterminals, so the stream's u32 bound alone does
             // not prove that the next node and its one-past index fit.
             if nodes.len() >= crate::limit::OUTPUT_BYTES / core::mem::size_of::<Node>() {
-                return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.token_at(word)) });
+                return Err(ExtentError {
+                    what: prefix.extent(),
+                    why: ExtentWhy::Refused,
+                    token: index(self.token_at(word)),
+                });
             }
             match step {
                 Step::Enter { kind } => {
                     let parent = open.last().copied().unwrap_or(ROOT);
                     open.push(index(nodes.len()));
-                    nodes.push(Node { kind, start: index(word), end: index(word), parent, past: 0, leaf: false });
+                    nodes.push(Node {
+                        kind,
+                        start: index(word),
+                        end: index(word),
+                        parent,
+                        past: 0,
+                        leaf: false,
+                    });
                 }
                 Step::Exit => {
                     let Some(node) = open.pop() else {
-                        return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.token_at(word)) });
+                        return Err(ExtentError {
+                            what: prefix.extent(),
+                            why: ExtentWhy::Refused,
+                            token: index(self.token_at(word)),
+                        });
                     };
                     let past = index(nodes.len());
                     let Some(node) = nodes.get_mut(wide(node)) else {
-                        return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.token_at(word)) });
+                        return Err(ExtentError {
+                            what: prefix.extent(),
+                            why: ExtentWhy::Refused,
+                            token: index(self.token_at(word)),
+                        });
                     };
                     (node.end, node.past) = (index(word), past);
                 }
@@ -580,26 +644,47 @@ impl<'s> Words<'s> {
                     let exits = if ends_in_dot { 1 } else { 2 };
                     for _ in 0..exits {
                         let Some(node) = open.pop() else {
-                            return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.token_at(word)) });
+                            return Err(ExtentError {
+                                what: prefix.extent(),
+                                why: ExtentWhy::Refused,
+                                token: index(self.token_at(word)),
+                            });
                         };
                         let past = index(nodes.len());
                         let Some(node) = nodes.get_mut(wide(node)) else {
-                            return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(self.token_at(word)) });
+                            return Err(ExtentError {
+                                what: prefix.extent(),
+                                why: ExtentWhy::Refused,
+                                token: index(self.token_at(word)),
+                            });
                         };
                         (node.end, node.past) = (index(word), past);
                     }
                 }
                 Step::Error { .. } => {
-                    let what = open.iter().rev().find_map(|&n| Extent::of(nodes.get(wide(n))?.kind)).unwrap_or(prefix.extent());
-                    return Err(ExtentError { what, why: ExtentWhy::Refused, token: index(self.token_at(word).max(from)) });
+                    let what = open
+                        .iter()
+                        .rev()
+                        .find_map(|&n| Extent::of(nodes.get(wide(n))?.kind))
+                        .unwrap_or(prefix.extent());
+                    return Err(ExtentError {
+                        what,
+                        why: ExtentWhy::Refused,
+                        token: index(self.token_at(word).max(from)),
+                    });
                 }
             }
         }
         if word == base || !open.is_empty() {
-            return Err(ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) });
+            return Err(ExtentError {
+                what: prefix.extent(),
+                why: ExtentWhy::Refused,
+                token: index(from),
+            });
         }
         for at in 0..nodes.len() {
-            let refused = ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) };
+            let refused =
+                ExtentError { what: prefix.extent(), why: ExtentWhy::Refused, token: index(from) };
             let node = *nodes.get(at).ok_or(refused)?;
             let range = match node.leaf {
                 // A token: without the invisible delimiters before it (a lifetime from its `'`).
@@ -629,10 +714,11 @@ impl<'s> Words<'s> {
         }
         let start = from;
         let end = self.token_at(word).max(start);
-        let end = self
-            .balanced(start, end, start)
-            .map(|range| range.end)
-            .ok_or(ExtentError { what: prefix.extent(), why: ExtentWhy::Unbalanced, token: index(start) })?;
+        let end = self.balanced(start, end, start).map(|range| range.end).ok_or(ExtentError {
+            what: prefix.extent(),
+            why: ExtentWhy::Unbalanced,
+            token: index(start),
+        })?;
         Ok(Tree { nodes: node_storage, end })
     }
 
@@ -670,7 +756,11 @@ pub(crate) fn item(stream: &TokenStream) -> Result<Tree, ExtentError> {
     let words = Words::new(stream);
     let tree = words.tree(Prefix::Item, 0)?;
     if tree.end != stream.len() {
-        return Err(ExtentError { what: Extent::Item, why: ExtentWhy::Trailing, token: index(tree.end) });
+        return Err(ExtentError {
+            what: Extent::Item,
+            why: ExtentWhy::Trailing,
+            token: index(tree.end),
+        });
     }
     Ok(tree)
 }
@@ -682,7 +772,6 @@ mod tests {
 
     #[test]
     fn left_associated_nodes_keep_exact_token_ranges() {
-
         let ctx = Ctx::root(Edition::E2021);
         for wrapped in [false, true] {
             let mut stream = TokenStream::new();
@@ -716,7 +805,6 @@ mod tests {
 
     #[test]
     fn adjacent_fragments_at_equal_depth_have_distinct_parents() {
-
         let ctx = Ctx::root(Edition::E2021);
         let mut stream = TokenStream::new();
         let depth = 4096;

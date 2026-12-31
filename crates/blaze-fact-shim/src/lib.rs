@@ -19,9 +19,7 @@ use core::time::Duration;
 #[cfg(unix)]
 use std::{
     io::Read as _,
-    os::{
-        unix::fs::{FileTypeExt as _, OpenOptionsExt as _, PermissionsExt as _},
-    },
+    os::unix::fs::{FileTypeExt as _, OpenOptionsExt as _, PermissionsExt as _},
 };
 use std::{
     io::{self, Write as _},
@@ -41,9 +39,9 @@ use blaze_build_script::{
     fact_shim::{MAX_RPC_ENV, MAX_RPC_RES_BYTES, RPC_REQ_FIFO, RUSTC_PROBE_PREFIX},
     probe_check,
 };
+use blaze_ids::ContentId;
 #[cfg(unix)]
 use std::time::Instant;
-use blaze_ids::ContentId;
 
 /// Receipt prefix for versioned pkg-config reply digests in the native fact log.
 pub const REPLY_V1: &str = "pkg-config-reply-v1\n";
@@ -66,7 +64,8 @@ pub fn pkg_config(subject: &str) -> bool {
 pub fn reply_digest(code: i32, stdout: &[u8], stderr: &[u8]) -> ContentId {
     // Keep v1 receipts byte-identical. Saturating either delimiter would
     // make distinct stdout/stderr splits share the same hash input.
-    let (Ok(out_len), Ok(err_len)) = (u32::try_from(stdout.len()), u32::try_from(stderr.len())) else {
+    let (Ok(out_len), Ok(err_len)) = (u32::try_from(stdout.len()), u32::try_from(stderr.len()))
+    else {
         let mut hash = blaze_ids::Hasher::new("blaze build-script spawn reply wide 1");
         hash.update(&code.to_le_bytes());
         for part in [stdout, stderr] {
@@ -99,7 +98,10 @@ pub fn make_fifo_path(path: &str) -> io::Result<()> {
         .map_err(io::Error::from)?;
     if let Err(cause) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
         if let Err(cleanup) = std::fs::remove_file(path) {
-            return Err(io::Error::new(cause.kind(), format!("setting FIFO permissions: {cause}, removing {path}: {cleanup}")));
+            return Err(io::Error::new(
+                cause.kind(),
+                format!("setting FIFO permissions: {cause}, removing {path}: {cleanup}"),
+            ));
         }
         return Err(cause);
     }
@@ -150,7 +152,11 @@ fn open_regular_with(path: &Path, options: &mut std::fs::OpenOptions) -> io::Res
     Ok(file)
 }
 
-fn read_bounded(mut reader: impl io::Read, mut remaining: usize, mut append: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+fn read_bounded(
+    mut reader: impl io::Read,
+    mut remaining: usize,
+    mut append: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     let mut buf = [0u8; 8192];
     loop {
         let n = match reader.read(&mut buf) {
@@ -216,7 +222,8 @@ pub fn load_rpc_ready(folder: &Path) -> Result<Option<RpcReady>, RpcReadyError> 
         })
     });
     match read {
-        Ok(()) => fits.and_then(|()| fact_shim::decode_rpc_ready(bytes.as_slice()))
+        Ok(()) => fits
+            .and_then(|()| fact_shim::decode_rpc_ready(bytes.as_slice()))
             .map(Some)
             .map_err(|source| RpcReadyError::Decode { path, source }),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
@@ -233,7 +240,9 @@ fn collect_probe_env<'s>(
         return Err(format!("probe exceeds {} quoted names", probe_check::MOST_NAMES));
     };
     let bootstrap: &'s str = "RUSTC_BOOTSTRAP";
-    for name in core::iter::once(bootstrap).chain(names.iter().copied().filter(|name| *name != bootstrap)) {
+    for name in
+        core::iter::once(bootstrap).chain(names.iter().copied().filter(|name| *name != bootstrap))
+    {
         match std::env::var(name) {
             Ok(value) => {
                 if env_pairs.len() >= MAX_RPC_ENV {
@@ -321,9 +330,7 @@ pub fn rpc_ask_rustc_probe(
         let candidate = format!("{pid}-{seq}");
         let path = rpc_dir.join(format!("q-{candidate}.req"));
         let mut options = std::fs::OpenOptions::new();
-        options
-            .mode(0o600)
-            .custom_flags(libc::O_CLOEXEC);
+        options.mode(0o600).custom_flags(libc::O_CLOEXEC);
         match options.write(true).create_new(true).open(&path) {
             Ok(mut f) => {
                 if let Err(e) = f.write_all(req_bytes.as_slice()) {
@@ -347,7 +354,10 @@ pub fn rpc_ask_rustc_probe(
         None => return fail_and_remove("reply FIFO path is not UTF-8", &[&req_path]),
     };
     if let Err(e) = make_fifo_path(reply_fifo_str) {
-        return fail_and_remove(&format!("creating reply FIFO {reply_fifo_str}: {e}"), &[&req_path]);
+        return fail_and_remove(
+            &format!("creating reply FIFO {reply_fifo_str}: {e}"),
+            &[&req_path],
+        );
     }
     let fail_pending = |why: &str| fail_and_remove(why, &[&reply_fifo_path, &req_path]);
     // Open reply FIFO O_RDWR|O_NONBLOCK BEFORE ringing the parent doorbell so:
@@ -380,15 +390,19 @@ pub fn rpc_ask_rustc_probe(
             Ok(1) if wake_byte == [b'!'] => break,
             Ok(0) => {}
             Ok(_) => {
-                return fail_and_remove("invalid probe RPC reply wake byte", &[&reply_fifo_path, &req_path, &res_path]);
+                return fail_and_remove(
+                    "invalid probe RPC reply wake byte",
+                    &[&reply_fifo_path, &req_path, &res_path],
+                );
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(e) => return fail_pending(&format!("reading reply FIFO: {e}")),
         }
         let left = deadline.saturating_duration_since(Instant::now());
-        let poll_timeout = rustix::time::Timespec::try_from(left)
-            .map_err(|error| io::Error::other(format!("probe RPC timeout is not representable: {error}")));
+        let poll_timeout = rustix::time::Timespec::try_from(left).map_err(|error| {
+            io::Error::other(format!("probe RPC timeout is not representable: {error}"))
+        });
         let poll_timeout = match poll_timeout {
             Ok(timeout) => timeout,
             Err(error) => return fail_pending(&error.to_string()),
@@ -397,13 +411,17 @@ pub fn rpc_ask_rustc_probe(
         match rustix::event::poll(&mut fds, Some(&poll_timeout)) {
             Ok(ready) if ready > 0 => {
                 let found = fds[0].revents();
-                if found.intersects(rustix::event::PollFlags::ERR | rustix::event::PollFlags::NVAL) {
+                if found.intersects(rustix::event::PollFlags::ERR | rustix::event::PollFlags::NVAL)
+                {
                     return fail_pending("reply FIFO reported poll error");
                 }
                 continue;
             }
             Ok(_) if Instant::now() >= deadline => {
-                return fail_pending(&format!("timed out after {} ms waiting for parent ProbeChecker", timeout.as_millis()));
+                return fail_pending(&format!(
+                    "timed out after {} ms waiting for parent ProbeChecker",
+                    timeout.as_millis()
+                ));
             }
             Ok(_) | Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
             Err(e) => return fail_pending(&format!("waiting on reply FIFO: {e}")),
@@ -411,12 +429,14 @@ pub fn rpc_ask_rustc_probe(
     }
     drop(reply_fifo);
     if let Err(e) = std::fs::remove_file(&reply_fifo_path) {
-        return fail_and_remove(&format!("removing reply FIFO {reply_fifo_str}: {e}"), &[&res_path]);
+        return fail_and_remove(
+            &format!("removing reply FIFO {reply_fifo_str}: {e}"),
+            &[&res_path],
+        );
     }
     let mut res_bytes = Vec::new();
-    let read = open_regular(&res_path).and_then(|file| {
-        read_probe(file, MAX_RPC_RES_BYTES, &mut res_bytes)
-    });
+    let read = open_regular(&res_path)
+        .and_then(|file| read_probe(file, MAX_RPC_RES_BYTES, &mut res_bytes));
     if let Err(e) = read {
         return fail_and_remove(&format!("reading {}: {e}", res_path.display()), &[&res_path]);
     }
@@ -428,7 +448,10 @@ pub fn rpc_ask_rustc_probe(
         Err(e) => return fail(&format!("decoding response: {e}")),
     };
     if !resp.answered
-        && (resp.code != REFUSED_CODE || !resp.stdout.is_empty() || resp.probe_key != [0; 32] || resp.digest != [0; 32])
+        && (resp.code != REFUSED_CODE
+            || !resp.stdout.is_empty()
+            || resp.probe_key != [0; 32]
+            || resp.digest != [0; 32])
     {
         return fail("invalid probe RPC refusal");
     }
@@ -446,8 +469,10 @@ pub fn rpc_ask_rustc_probe(
         }
         let mut key_hex_buf = [0u8; 64];
         let mut dig_hex_buf = [0u8; 64];
-        let key_hex = const_hex::encode_to_str(&resp.probe_key, &mut key_hex_buf).expect("exact hex output buffer");
-        let dig_hex = const_hex::encode_to_str(&resp.digest, &mut dig_hex_buf).expect("exact hex output buffer");
+        let key_hex = const_hex::encode_to_str(&resp.probe_key, &mut key_hex_buf)
+            .expect("exact hex output buffer");
+        let dig_hex = const_hex::encode_to_str(&resp.digest, &mut dig_hex_buf)
+            .expect("exact hex output buffer");
         format!("{RUSTC_PROBE_PREFIX}{key_hex}\n{dig_hex}")
     } else {
         raw_subject
@@ -489,13 +514,17 @@ pub fn shim_main() -> i32 {
             argv.push(arg);
         }
     }
-    let Some((argv0, rest)) = argv.as_slice().split_first() else { return say_refused("no argv[0]") };
+    let Some((argv0, rest)) = argv.as_slice().split_first() else {
+        return say_refused("no argv[0]");
+    };
     let mut args = Vec::new();
     {
         args.extend(rest.iter().map(|arg| arg.as_str()));
     }
     let Some(folder) = std::env::var_os(FOLDER_VAR) else {
-        return say_refused(format_args!("`{argv0}`: no {FOLDER_VAR}: started outside blaze's native runner"));
+        return say_refused(format_args!(
+            "`{argv0}`: no {FOLDER_VAR}: started outside blaze's native runner"
+        ));
     };
     let folder = std::path::PathBuf::from(folder);
     let say_err = |label: &str, msg: &str| -> i32 {
@@ -534,10 +563,15 @@ pub fn shim_main() -> i32 {
                 };
                 let mut snippet = Vec::new();
                 let (label, read) = match compile.input {
-                    Snippet::Stdin => ("reading probe stdin", read_probe(io::stdin().lock(), PROBE_READ_LIMIT, &mut snippet)),
-                    Snippet::File(path) => (path, open_regular(Path::new(path)).and_then(|file| {
-                        read_probe(file, PROBE_READ_LIMIT, &mut snippet)
-                    })),
+                    Snippet::Stdin => (
+                        "reading probe stdin",
+                        read_probe(io::stdin().lock(), PROBE_READ_LIMIT, &mut snippet),
+                    ),
+                    Snippet::File(path) => (
+                        path,
+                        open_regular(Path::new(path))
+                            .and_then(|file| read_probe(file, PROBE_READ_LIMIT, &mut snippet)),
+                    ),
                 };
                 if let Err(e) = read {
                     return say_err(label, &e.to_string());
@@ -546,7 +580,8 @@ pub fn shim_main() -> i32 {
                     Ok(ready) => ready,
                     Err(err) => return say_rpc_error(err),
                 };
-                let bootstrap_gated = std::env::var_os("RUSTC_BOOTSTRAP").is_some_and(|v| v == "-1");
+                let bootstrap_gated =
+                    std::env::var_os("RUSTC_BOOTSTRAP").is_some_and(|v| v == "-1");
                 if let Some(ready) = rpc_ready.as_ref().filter(|_| bootstrap_gated) {
                     rpc_ask_rustc_probe(&folder, ready, &args, snippet.as_slice())
                 } else {
@@ -651,7 +686,8 @@ mod tests {
         read_bounded(Input(0), 2, |chunk| {
             bytes.try_extend_from_slice(chunk).expect("within read budget");
             Ok(())
-        }).expect("interrupted read");
+        })
+        .expect("interrupted read");
         let error = read_bounded(Input(0), 2, |_| Err(io::ErrorKind::OutOfMemory.into()))
             .expect_err("append refused");
         assert_eq!(error.kind(), io::ErrorKind::OutOfMemory);
@@ -716,6 +752,9 @@ mod tests {
         #[cfg(unix)]
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         #[cfg(not(unix))]
-        assert!(matches!(err.kind(), io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied));
+        assert!(matches!(
+            err.kind(),
+            io::ErrorKind::InvalidInput | io::ErrorKind::PermissionDenied
+        ));
     }
 }

@@ -131,15 +131,24 @@ fn g_adt(g: &mut PortableTys<'static>, adt: ItemKey, inner: PTy) -> PTy {
 
 /// objects.rs's `run_body` with the drop glue of the three structs at `A` and at `dyn Ob`
 /// (and `Outer<Wrap<_>>` at both) beside its own.
-fn run_nested(w: &World, n: &Nested, body: impl FnOnce(&mut Bb) -> (ExprId, StdVec<(ExprId, u128)>)) -> u64 {
-    run_with_glue(w, w.main, |ground, a, dyn_ob, glue_tys| {
-        for inner in [a, dyn_ob] {
-            let wrap = g_adt(ground, n.wrap, inner);
-            glue_tys.push(wrap);
-            glue_tys.push(g_adt(ground, n.outer, wrap));
-            glue_tys.push(g_adt(ground, n.two, inner));
-        }
-    }, body)
+fn run_nested(
+    w: &World,
+    n: &Nested,
+    body: impl FnOnce(&mut Bb) -> (ExprId, StdVec<(ExprId, u128)>),
+) -> u64 {
+    run_with_glue(
+        w,
+        w.main,
+        |ground, a, dyn_ob, glue_tys| {
+            for inner in [a, dyn_ob] {
+                let wrap = g_adt(ground, n.wrap, inner);
+                glue_tys.push(wrap);
+                glue_tys.push(g_adt(ground, n.outer, wrap));
+                glue_tys.push(g_adt(ground, n.two, inner));
+            }
+        },
+        body,
+    )
 }
 
 /// `let y = Wrap(900, mk_a()); let x: Wrap<dyn Ob> = y; x.1.take() + x.0 as u64`.
@@ -159,7 +168,9 @@ fn a_wrapped_box_unsizes_keeping_its_other_field() {
     {
         let mut ground = PortableTys::new();
         let a = ground_of(&w.fx, &mut ground, w.boxes.concrete[0].1);
-        let Ok(ex) = ground.intern(PNode::ExTrait(w.boxes.ob, blaze_typeck::List::EMPTY)) else { panic!("full") };
+        let Ok(ex) = ground.intern(PNode::ExTrait(w.boxes.ob, blaze_typeck::List::EMPTY)) else {
+            panic!("full")
+        };
         let Ok(dyn_ob) = ground.dynamic(&[ex]) else { panic!("full") };
         let (wa, wd) = (g_adt(&mut ground, n.wrap, a), g_adt(&mut ground, n.wrap, dyn_ob));
         let mut ls = Layouts::new();
@@ -174,7 +185,10 @@ fn a_wrapped_box_unsizes_keeping_its_other_field() {
             Err(err) => panic!("Wrap<dyn Ob>'s layout: {err:?}"),
         };
         let (oa, od) = (ls.field_offset(la, 0), ls.field_offset(ld, 0));
-        assert_ne!(oa, od, "the tag moves once the box is wide: a copy at the same offset would be wrong");
+        assert_ne!(
+            oa, od,
+            "the tag moves once the box is wide: a copy at the same offset would be wrong"
+        );
     }
     let got = run_nested(&w, &n, |b| {
         let y = b.bind("y");

@@ -18,7 +18,11 @@ pub fn batch_len(bodies: impl Iterator<Item = (u32, bool, u64)>, limit: usize) -
     let mut len = 1;
     if cost < SINGLE_BODY_BYTES {
         for (member, demand, next) in bodies {
-            if member != group || demand != reachable || next >= SINGLE_BODY_BYTES || cost.saturating_add(next) > TINY_BATCH_BYTES {
+            if member != group
+                || demand != reachable
+                || next >= SINGLE_BODY_BYTES
+                || cost.saturating_add(next) > TINY_BATCH_BYTES
+            {
                 break;
             }
             cost += next;
@@ -34,7 +38,8 @@ mod tests {
 
     #[test]
     fn tiny_batches_do_not_cross_demand_classes() {
-        let bodies = [(0, false, 256), (0, false, 256), (0, true, 256), (0, false, 256), (1, false, 256)];
+        let bodies =
+            [(0, false, 256), (0, false, 256), (0, true, 256), (0, false, 256), (1, false, 256)];
         assert_eq!(batch_len(bodies.iter().copied(), TINY_BATCH_MAX), 2);
         assert_eq!(batch_len(bodies[2..].iter().copied(), TINY_BATCH_MAX), 1);
         assert_eq!(batch_len(bodies[3..].iter().copied(), TINY_BATCH_MAX), 1);

@@ -118,7 +118,10 @@ pub(crate) fn check_fn_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) ->
 
 /// Scans a `struct Name<...> ... { ... }` or tuple `struct Name<...>(...)` starting at `struct_kw`.
 /// Returns `(span_of_struct_and_name, open_delim, close_delim, is_braced)`.
-pub(crate) fn scan_struct_header(view: &View<'_, '_>, struct_kw: usize) -> Option<(Span, usize, usize, bool)> {
+pub(crate) fn scan_struct_header(
+    view: &View<'_, '_>,
+    struct_kw: usize,
+) -> Option<(Span, usize, usize, bool)> {
     let name_at = struct_kw + 1;
     view.ident(name_at)?;
     let n = view.len();
@@ -214,7 +217,12 @@ pub(crate) fn for_each_struct_field_type(
 }
 
 /// Invokes `f(ty_from, ty_to)` for each typed parameter in a `fn` parameter list `( ... )`.
-pub(super) fn for_each_fn_param_type(view: &View<'_, '_>, open: usize, close: usize, mut f: impl FnMut(usize, usize)) {
+pub(super) fn for_each_fn_param_type(
+    view: &View<'_, '_>,
+    open: usize,
+    close: usize,
+    mut f: impl FnMut(usize, usize),
+) {
     let mut k = open + 1;
     // Bounded: each turn advances `k` strictly past one parameter.
     while k < close {
@@ -315,7 +323,11 @@ fn parse_type_path<'u>(view: &View<'u, '_>, mut k: usize, to: usize) -> Option<(
 
 /// Returns the first generic argument in `from..to` (inside `<...>`) that is not a bare lifetime
 /// (`'a`, `'id`, `'_`, `'static`).
-fn first_non_lifetime_generic_arg(view: &View<'_, '_>, from: usize, to: usize) -> Option<(usize, usize)> {
+fn first_non_lifetime_generic_arg(
+    view: &View<'_, '_>,
+    from: usize,
+    to: usize,
+) -> Option<(usize, usize)> {
     let mut k = from;
     // Bounded: each turn advances `k` strictly past one generic argument.
     while k < to {
@@ -414,7 +426,8 @@ fn find_top_level_single_colon(view: &View<'_, '_>, from: usize, to: usize) -> O
 /// Returns `true` if the `>` at `k` is the second half of `->`, `=>` or `|>`.
 #[inline]
 fn is_arrow_gt(view: &View<'_, '_>, k: usize) -> bool {
-    view.after_pipe(k + 1) || (k > 0 && (view.pair(k - 1, b'-', b'>') || view.pair(k - 1, b'=', b'>')))
+    view.after_pipe(k + 1)
+        || (k > 0 && (view.pair(k - 1, b'-', b'>') || view.pair(k - 1, b'=', b'>')))
 }
 
 /// One normalized token slice (`from..to`) plus its FNV-1a hash for fast grouping.
@@ -443,7 +456,8 @@ impl TypeGroupCollector {
             return;
         }
         let hash = hash_normalized_type(view, from, to);
-        self.entries[self.len] = TypeSlice { from: crate::low_u32(from), to: crate::low_u32(to), hash };
+        self.entries[self.len] =
+            TypeSlice { from: crate::low_u32(from), to: crate::low_u32(to), hash };
         self.len += 1;
     }
 
@@ -587,10 +601,13 @@ mod tests {
         let src = "#[blaze::reflect] struct S<F> where F: Fn(u8) -> u8 {
             #[hint(a(b(c)))] a: Map<K, F>, b: Set<K>, c: Map<K, u8> }";
         assert_eq!(found(R, src, FILE), [("struct-fields", "struct S")]);
-        none(R, &[
-            "#[blaze::reflect] struct S<F> where F: Fn(Set<K>, Set<K>, Set<K>) { f: F }",
-            "struct Broken struct Good { x: Map<K, A>, y: Set<K> }",
-        ]);
+        none(
+            R,
+            &[
+                "#[blaze::reflect] struct S<F> where F: Fn(Set<K>, Set<K>, Set<K>) { f: F }",
+                "struct Broken struct Good { x: Map<K, A>, y: Set<K> }",
+            ],
+        );
     }
 
     #[test]

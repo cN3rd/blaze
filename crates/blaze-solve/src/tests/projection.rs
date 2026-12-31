@@ -1,29 +1,39 @@
 //! Object requirements may use the same projection at several binder depths.
 
-use std::vec::Vec as CapVec;
-use std::vec::Vec;
 use crate::assembly::{Cx, EnvId, Goal, Langs, Via};
 use crate::builtin::{Callable, ClosureKind, callable, projection_index, replace_projections};
 use crate::error::{Limit, SolveError, Stop};
 use crate::facts::Ask;
 use crate::fold::Scratch;
 use crate::readlog::ReadLog;
-use crate::term::{AliasKind, CONST_SLOT, Def, FnPtrHeader, List, Mutbl, Pred, Rigid, Ty, TyKind, TypingMode};
+use crate::term::{
+    AliasKind, CONST_SLOT, Def, FnPtrHeader, List, Mutbl, Pred, Rigid, Ty, TyKind, TypingMode,
+};
 use crate::testing::{tys::TestTys, world::World};
 use crate::tys::{FnBinder, Tys};
+use std::vec::Vec as CapVec;
+use std::vec::Vec;
 
-fn in_context(run: impl FnOnce(&mut Cx<'_, TestTys, World>) -> Result<(), Stop>) -> Result<(), Stop> {
-
+fn in_context(
+    run: impl FnOnce(&mut Cx<'_, TestTys, World>) -> Result<(), Stop>,
+) -> Result<(), Stop> {
     let world = match World::build(&[]) {
         Ok(world) => world,
         Err(e) => panic!("empty world: {e}"),
     };
     let mut added = CapVec::new();
     let mut cx = Cx {
-        tys: &mut TestTys::new(), ask: Ask::new(&world), reads: &mut ReadLog::new(),
-        added: &mut added, deferred: &mut Vec::new(),
-        scratch: &mut Scratch::new(), langs: &mut Langs::new(),
-        universe: &mut 0, via: Via::None, env: &[], mode: TypingMode::Analysis,
+        tys: &mut TestTys::new(),
+        ask: Ask::new(&world),
+        reads: &mut ReadLog::new(),
+        added: &mut added,
+        deferred: &mut Vec::new(),
+        scratch: &mut Scratch::new(),
+        langs: &mut Langs::new(),
+        universe: &mut 0,
+        via: Via::None,
+        env: &[],
+        mode: TypingMode::Analysis,
         goal: Goal { env: EnvId(0), pred: Pred::DynCompatible(Def(1)), bound: 0 },
     };
     run(&mut cx)
@@ -42,7 +52,12 @@ fn replacement(tys: &mut TestTys, outer: u32) -> Result<Ty, SolveError> {
     tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder { bound_vars: 1, effects: Some(0) })
 }
 
-fn requirement(tys: &mut TestTys, root: Ty, under_fn: Ty, under_pred: Ty) -> Result<Ty, SolveError> {
+fn requirement(
+    tys: &mut TestTys,
+    root: Ty,
+    under_fn: Ty,
+    under_pred: Ty,
+) -> Result<Ty, SolveError> {
     let args = tys.mk_list(&[under_pred])?;
     let principal = tys.mk(TyKind::ExTrait(Def(3), args))?;
     let projection = tys.mk(TyKind::ExProj(Def(4), args, under_pred))?;
@@ -100,15 +115,19 @@ fn projection_overflow_leaves_the_fold_reusable() -> Result<(), Stop> {
         let index = projection_index(cx, bounds);
         let mut found = CapVec::new();
         let mut ambiguous = false;
-        assert_eq!(replace_projections(cx, ptr, obj, &index, &mut found, &mut ambiguous),
-            Err(Stop::Error(SolveError::Limit(Limit::Walk))));
+        assert_eq!(
+            replace_projections(cx, ptr, obj, &index, &mut found, &mut ambiguous),
+            Err(Stop::Error(SolveError::Limit(Limit::Walk)))
+        );
         assert!(found.is_empty());
         assert_eq!(replace_projections(cx, alias, obj, &index, &mut found, &mut ambiguous)?, value);
         let bad = cx.mk(TyKind::ExProj(Def(2), List::EMPTY, len))?;
         let bounds = cx.mk_list(&[bad])?;
         let index = projection_index(cx, bounds);
-        assert!(matches!(replace_projections(cx, alias, obj, &index, &mut found, &mut ambiguous),
-            Err(Stop::Error(SolveError::Malformed(_)))));
+        assert!(matches!(
+            replace_projections(cx, alias, obj, &index, &mut found, &mut ambiguous),
+            Err(Stop::Error(SolveError::Malformed(_)))
+        ));
         Ok(())
     })
 }
@@ -118,14 +137,19 @@ fn callable_opens_one_shared_slot_for_inputs_and_output() -> Result<(), Stop> {
     in_context(|cx| {
         let slot = cx.mk(TyKind::Bound(0, 0))?;
         let io = cx.mk_list(&[slot, slot])?;
-        let ptr = cx.tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder { bound_vars: 1, effects: None })?;
-        let Callable::Sig(inputs, output) = callable(cx, ptr, ClosureKind::FnOnce)? else { panic!("missing signature") };
+        let ptr =
+            cx.tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder { bound_vars: 1, effects: None })?;
+        let Callable::Sig(inputs, output) = callable(cx, ptr, ClosureKind::FnOnce)? else {
+            panic!("missing signature")
+        };
         let TyKind::Tuple(args) = cx.kind(inputs) else { panic!("missing input tuple") };
         assert!(matches!(cx.kind(output), TyKind::Infer(_)));
         assert_eq!(cx.arg(args, 0), output);
         let unbound = cx.tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder::default())?;
-        assert!(matches!(callable(cx, unbound, ClosureKind::FnOnce),
-            Err(Stop::Error(SolveError::Malformed(_)))));
+        assert!(matches!(
+            callable(cx, unbound, ClosureKind::FnOnce),
+            Err(Stop::Error(SolveError::Malformed(_)))
+        ));
         Ok(())
     })
 }
@@ -143,15 +167,25 @@ fn callable_and_wf_require_type_operands_and_an_output() -> Result<(), Stop> {
         let region = cx.mk(TyKind::ReStatic)?;
         let konst = cx.mk(TyKind::ConstParam(0))?;
         let pred = cx.mk(TyKind::ExAuto(Def(2)))?;
-        for io in [List::EMPTY, cx.mk_list(&[region])?, cx.mk_list(&[konst, ty])?, cx.mk_list(&[ty, pred])?] {
+        for io in [
+            List::EMPTY,
+            cx.mk_list(&[region])?,
+            cx.mk_list(&[konst, ty])?,
+            cx.mk_list(&[ty, pred])?,
+        ] {
             let ptr = cx.tys.mk_fn_ptr(io, FnPtrHeader::RUST, FnBinder::default())?;
-            assert!(matches!(callable(cx, ptr, ClosureKind::FnOnce), Err(Stop::Error(SolveError::Malformed(_)))));
+            assert!(matches!(
+                callable(cx, ptr, ClosureKind::FnOnce),
+                Err(Stop::Error(SolveError::Malformed(_)))
+            ));
             let mut solver = Solver::new();
             let mut reads = Vec::new();
             let env = solver.env(cx.tys, &world, &[], &mut reads)?;
             let goal = Goal { env, pred: Pred::WellFormed(ptr), bound: 0 };
-            assert!(matches!(solver.evaluate(cx.tys, &world, TypingMode::Analysis, goal, &mut reads),
-                Err(Stop::Error(SolveError::Malformed(_)))));
+            assert!(matches!(
+                solver.evaluate(cx.tys, &world, TypingMode::Analysis, goal, &mut reads),
+                Err(Stop::Error(SolveError::Malformed(_)))
+            ));
         }
         Ok(())
     })
@@ -175,7 +209,10 @@ fn projection_probe_and_replay_share_the_shifted_argument() -> Result<(), Stop> 
         let index = projection_index(cx, bounds);
         let mut found = CapVec::new();
         let mut ambiguous = false;
-        assert_eq!(replace_projections(cx, ptr, obj, &index, &mut found, &mut ambiguous)?, expected);
+        assert_eq!(
+            replace_projections(cx, ptr, obj, &index, &mut found, &mut ambiguous)?,
+            expected
+        );
         assert_eq!(found.as_slice(), &[(alias, expected_args)]);
         assert!(!ambiguous);
         Ok(())
@@ -213,7 +250,13 @@ fn gat_arity_is_checked_even_for_a_constant_impl_value() -> Result<(), Stop> {
         let args = tys.mk_list(args)?;
         let alias = tys.mk(TyKind::Alias(Rigid::No, AliasKind::Projection, item, args))?;
         let pred = if wf { Pred::WellFormed(alias) } else { Pred::Projection { alias, term: b } };
-        solver.evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred, bound: 0 }, &mut reads)
+        solver.evaluate(
+            &mut tys,
+            &world,
+            TypingMode::Analysis,
+            Goal { env, pred, bound: 0 },
+            &mut reads,
+        )
     };
     assert_eq!(evaluate(&[b, c], true)?, Answer::Yes);
     assert_eq!(evaluate(&[b, c], false)?, Answer::Yes);

@@ -45,7 +45,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as
 //! tests/front2_field_defaults_cross.rs.
 
-
 use crate::test_assert::Must;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
@@ -133,24 +132,56 @@ pub fn main() {}
 /// A row: the user fn, what it must say (`clean`, or `|`-separated words one of which the
 /// outcome holds), and what it proves.
 const ROWS: [(&str, &str, &str); 14] = [
-    ("via_table", "clean", "a call through `TailInstrFn`, three aliases deep, of the \"rust-preserve-none\" ABI"),
+    (
+        "via_table",
+        "clean",
+        "a call through `TailInstrFn`, three aliases deep, of the \"rust-preserve-none\" ABI",
+    ),
     ("via_static", "clean", "a call through a static table of that type"),
     ("make_table", "clean", "a fn item of that ABI coerces to its fn pointer type"),
     ("abi_bad", "Mismatch", "the same fn item to an `extern \"C\"` fn pointer: two types (E0308)"),
     ("through_bound", "clean", "a method of an alias's opaque, through its written bound"),
     ("needs_hidden", "define_opaque", "an auto trait of an alias's opaque: refused by name"),
     ("held_x", "clean", "`$crate::inner_ty!()` an expansion wrote: read in `tails`"),
-    ("user_mac", "TypeMacro|macro call", "`crate::inner_ty!()` written in the user's file: its own crate, no such macro"),
+    (
+        "user_mac",
+        "TypeMacro|macro call",
+        "`crate::inner_ty!()` written in the user's file: its own crate, no such macro",
+    ),
     // OPEN (first run, 2026-11-18): must be `clean`. The length's name is found among the body's
     // constants (types.rs `body_const_len`) and asks its value (`NeedConst`), and nothing on
     // this path evaluates a constant declared in a body: "to_typeck refused Form { what: an
     // array repeat length }". The row states what is said today so the fix flips it.
-    ("body_const_len", "an array repeat length", "OPEN: `[u8; SIZE]` with the body's `const SIZE`: its value is asked and not evaluated yet"),
-    ("out_of_block", "cannot find|NotFound|TypeMiss", "a const of an inner block is not in scope outside it"),
-    ("class_f", "clean", "`$crate::pick!((<$s as $crate::Kind>::Sub) ..)` an expansion wrote: the passed-on `crate::Kind` is `tails`'"),
-    ("own_pick", "cannot find|NotFound|TypeMiss|did not resolve", "`crate::Kind` written in the user's file inside `tails::pick!`: its own crate, no such trait"),
-    ("proto_get", "clean", "`where Self: $crate::helpers::Sized` on a trait an expansion wrote: `tails`' `Sized`"),
-    ("own_proto", "cannot find|NotFound|TypeMiss|did not resolve", "`where Self: crate::helpers::Sized` written in the user's file: its own crate, no such module"),
+    (
+        "body_const_len",
+        "an array repeat length",
+        "OPEN: `[u8; SIZE]` with the body's `const SIZE`: its value is asked and not evaluated yet",
+    ),
+    (
+        "out_of_block",
+        "cannot find|NotFound|TypeMiss",
+        "a const of an inner block is not in scope outside it",
+    ),
+    (
+        "class_f",
+        "clean",
+        "`$crate::pick!((<$s as $crate::Kind>::Sub) ..)` an expansion wrote: the passed-on `crate::Kind` is `tails`'",
+    ),
+    (
+        "own_pick",
+        "cannot find|NotFound|TypeMiss|did not resolve",
+        "`crate::Kind` written in the user's file inside `tails::pick!`: its own crate, no such trait",
+    ),
+    (
+        "proto_get",
+        "clean",
+        "`where Self: $crate::helpers::Sized` on a trait an expansion wrote: `tails`' `Sized`",
+    ),
+    (
+        "own_proto",
+        "cannot find|NotFound|TypeMiss|did not resolve",
+        "`where Self: crate::helpers::Sized` written in the user's file: its own crate, no such module",
+    ),
 ];
 
 /// The texts of the two-crate layout: the library's file for crate `dep`, the rest as
@@ -178,21 +209,45 @@ fn written_types_across_crates() {
     // process (the store takes `Alloc<'static>`), as tests/front2_cast_infer.rs keeps it.
     // Two crates over the real library's names: more than a frame's default reserve (first run,
     // 2026-11-18: "the allocator refused 16384 bytes"); the census tests' size.
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let edition = edition::PackageEdition::of_manifest("2024").must("Rust 2024");
     let user_files = [("/user/src/main.rs".to_string(), USER.to_string())];
     let dep_files = [("/tails/src/lib.rs".to_string(), TAILS.to_string())];
-    let user = UserCrate { name: "user", dir: "/user/", root: "/user/src/main.rs", files: &user_files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "user",
+        dir: "/user/",
+        root: "/user/src/main.rs",
+        files: &user_files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
-    let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(u32::try_from(i).must("crate index")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
-    assert!(sysroot.core.is_some() && sysroot.std.is_some(), "the toolchain at {shelf} has `core` and `std` units");
+    let at = |name: &str| {
+        crates
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| CrateId(u32::try_from(i).must("crate index")))
+    };
+    let sysroot = Sysroot {
+        core: at("core"),
+        alloc: at("alloc"),
+        std: at("std"),
+        proc_macro: at("proc_macro"),
+    };
+    assert!(
+        sysroot.core.is_some() && sysroot.std.is_some(),
+        "the toolchain at {shelf} has `core` and `std` units"
+    );
     let dep = crates.len();
-    let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("tails", dep)].into_boxed_slice());
+    let user_deps: &'static [(&'static str, usize)] =
+        Box::leak(vec![("tails", dep)].into_boxed_slice());
     let (cfg, crate_edition, implicit) = (crates[0].cfg, crates[0].edition, crates[0].implicit);
     crates[0].deps = user_deps;
     crates.push(CrateInput {
@@ -208,7 +263,8 @@ fn written_types_across_crates() {
         script: None,
     });
     let texts = WithDep { base: inputs.texts(), dep, files: &dep_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
     let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
@@ -217,7 +273,13 @@ fn written_types_across_crates() {
 
     let mut failed: Vec<String> = Vec::new();
     for (n, want, proves) in ROWS {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let said = match lower_fn(&names, prepared, &mut front.keys, &mut store, k) {
             Err(e) => format!("not lowered: {e} ({e:?})"),
@@ -225,7 +287,15 @@ fn written_types_across_crates() {
                 let view = body.lowered.view();
                 let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                 let scope = body.scope(&spell);
-                let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+                let mut records = Records {
+                    names: &names,
+                    keys: &mut front.keys,
+                    index: &front.index,
+                    store: &mut store,
+                    buckets: &mut buckets,
+                    order: BuildOrder::AsAsked,
+                    consts: None,
+                };
                 match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => "clean".to_string(),
                     Ok(done) => format!("diags {:?}", done.diags),
@@ -234,7 +304,11 @@ fn written_types_across_crates() {
                 }
             }
         };
-        let ok = if want == "clean" { said == "clean" } else { want.split('|').any(|w| said.contains(w)) };
+        let ok = if want == "clean" {
+            said == "clean"
+        } else {
+            want.split('|').any(|w| said.contains(w))
+        };
         if ok {
             println!("written: {n}: as stated ({proves})");
         } else {

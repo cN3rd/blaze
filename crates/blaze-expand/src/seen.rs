@@ -148,7 +148,10 @@ impl<'a> SeenRoot<'a> {
     pub fn left_package(&self, in_tree: &str) -> bool {
         match *self {
             SeenRoot::Package | SeenRoot::Member { dir: "" } | SeenRoot::Git { dir: "" } => false,
-            SeenRoot::Git { dir } | SeenRoot::Member { dir } => !(in_tree == dir || matches!(in_tree.strip_prefix(dir), Some(rest) if rest.starts_with('/'))),
+            SeenRoot::Git { dir } | SeenRoot::Member { dir } => {
+                !(in_tree == dir
+                    || matches!(in_tree.strip_prefix(dir), Some(rest) if rest.starts_with('/')))
+            }
         }
     }
 
@@ -172,9 +175,16 @@ impl<'a> SeenRoot<'a> {
     /// openable from the workspace's root: member records are not shared), a dependency's
     /// (a git one's too) `<name>-<version>/<path>` (says which crate, stable, already in its
     /// key). D96 (4).
-    pub fn write_shown(&self, package: (&str, &str), path: &str, out: &mut impl fmt::Write) -> fmt::Result {
+    pub fn write_shown(
+        &self,
+        package: (&str, &str),
+        path: &str,
+        out: &mut impl fmt::Write,
+    ) -> fmt::Result {
         match *self {
-            SeenRoot::Package | SeenRoot::Git { .. } => write!(out, "{}-{}/{path}", package.0, package.1),
+            SeenRoot::Package | SeenRoot::Git { .. } => {
+                write!(out, "{}-{}/{path}", package.0, package.1)
+            }
             SeenRoot::Member { dir: "" } => out.write_str(path),
             SeenRoot::Member { dir } => write!(out, "{dir}/{path}"),
         }
@@ -230,8 +240,15 @@ mod tests {
         let member = crate::ok(SeenRoot::member("crates/app"));
         assert_eq!(text(&shown(|b| write!(b, "{}", SeenRoot::Package))), "/package");
         assert_eq!(text(&shown(|b| write!(b, "{member}"))), "/workspace/crates/app");
-        assert_eq!(text(&shown(|b| write!(b, "{}", crate::ok(SeenRoot::member(""))))), "/workspace");
-        assert!(SeenRoot::member("../out").is_err() && SeenRoot::member("/abs").is_err() && SeenRoot::member("a/").is_err());
+        assert_eq!(
+            text(&shown(|b| write!(b, "{}", crate::ok(SeenRoot::member(""))))),
+            "/workspace"
+        );
+        assert!(
+            SeenRoot::member("../out").is_err()
+                && SeenRoot::member("/abs").is_err()
+                && SeenRoot::member("a/").is_err()
+        );
     }
 
     /// An absolute path under the crate's own root is the package's (D96 (4)); any other
@@ -295,23 +312,49 @@ mod tests {
         assert_eq!((git.mount(), git.folder()), ("/repo", "crates/flecs-c"));
         assert_eq!(text(&shown(|b| write!(b, "{git}"))), "/repo/crates/flecs-c");
         assert_eq!(text(&shown(|b| write!(b, "{}", crate::ok(SeenRoot::git(""))))), "/repo");
-        assert_eq!(git.in_tree("/repo/vendor/flecs/distr/flecs.c"), Some("vendor/flecs/distr/flecs.c"));
-        assert_eq!(git.in_tree("/repo/crates/flecs-c/csrc/glue.c"), Some("crates/flecs-c/csrc/glue.c"));
+        assert_eq!(
+            git.in_tree("/repo/vendor/flecs/distr/flecs.c"),
+            Some("vendor/flecs/distr/flecs.c")
+        );
+        assert_eq!(
+            git.in_tree("/repo/crates/flecs-c/csrc/glue.c"),
+            Some("crates/flecs-c/csrc/glue.c")
+        );
         assert_eq!(git.in_tree("/package/build.rs"), None, "a git dependency has no /package");
         assert_eq!(git.in_tree("/repo/../etc/passwd"), None);
         assert_eq!(git.under("/repo/crates/flecs-c/csrc/glue.c"), Some("csrc/glue.c"));
-        assert_eq!(git.under("/repo/vendor/flecs/distr/flecs.c"), None, "the repository is not the package");
-        assert!(git.left_package("vendor/flecs/distr/flecs.c") && !git.left_package("crates/flecs-c/build.rs"));
+        assert_eq!(
+            git.under("/repo/vendor/flecs/distr/flecs.c"),
+            None,
+            "the repository is not the package"
+        );
+        assert!(
+            git.left_package("vendor/flecs/distr/flecs.c")
+                && !git.left_package("crates/flecs-c/build.rs")
+        );
         assert!(!crate::ok(SeenRoot::git("")).left_package("vendor/x"));
-        assert_eq!(text(&shown(|b| git.write_shown(("flecs-c", "0.1.0"), "src/lib.rs", b))), "flecs-c-0.1.0/src/lib.rs");
-        assert!(SeenRoot::git("../x").is_err() && SeenRoot::git("/abs").is_err() && SeenRoot::git("a//b").is_err());
+        assert_eq!(
+            text(&shown(|b| git.write_shown(("flecs-c", "0.1.0"), "src/lib.rs", b))),
+            "flecs-c-0.1.0/src/lib.rs"
+        );
+        assert!(
+            SeenRoot::git("../x").is_err()
+                && SeenRoot::git("/abs").is_err()
+                && SeenRoot::git("a//b").is_err()
+        );
     }
 
     /// `file!()`: a dependency's `<name>-<version>/<path>`, a member's workspace-relative path.
     #[test]
     fn file_shows_a_dependency_by_name_and_version_and_a_member_from_the_workspace() {
         let member = crate::ok(SeenRoot::member("crates/app"));
-        assert_eq!(text(&shown(|b| SeenRoot::Package.write_shown(("serde", "1.0.0"), "src/lib.rs", b))), "serde-1.0.0/src/lib.rs");
-        assert_eq!(text(&shown(|b| member.write_shown(("app", "0.1.0"), "src/lib.rs", b))), "crates/app/src/lib.rs");
+        assert_eq!(
+            text(&shown(|b| SeenRoot::Package.write_shown(("serde", "1.0.0"), "src/lib.rs", b))),
+            "serde-1.0.0/src/lib.rs"
+        );
+        assert_eq!(
+            text(&shown(|b| member.write_shown(("app", "0.1.0"), "src/lib.rs", b))),
+            "crates/app/src/lib.rs"
+        );
     }
 }

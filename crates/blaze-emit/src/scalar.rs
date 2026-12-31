@@ -1,10 +1,8 @@
 //! Shared scalar conversions and bounds-checked table access for the emitters.
 
-
-
 pub(crate) use blaze_cfg_layout::scalar::{
-    at, at_bool, at_u8, at_u32, at_usize, ceil_usize, has_flag, set_at, set_flag, to_idx, trunc_u32,
-    u32_of, u32_or_max,
+    at, at_bool, at_u8, at_u32, at_usize, ceil_usize, has_flag, set_at, set_flag, to_idx,
+    trunc_u32, u32_of, u32_or_max,
 };
 
 /// Round to any nonzero multiple, rejecting zero alignment and overflow.
@@ -44,8 +42,7 @@ pub(crate) fn u8_of(v: u32) -> Option<u8> {
     u8::try_from(v).ok()
 }
 
-pub(crate) fn vec_filled<T: Copy>(len: usize, val: T) -> alloc::vec::Vec<T>
-{
+pub(crate) fn vec_filled<T: Copy>(len: usize, val: T) -> alloc::vec::Vec<T> {
     alloc::vec::Vec::from_iter(core::iter::repeat_n(val, len))
 }
 

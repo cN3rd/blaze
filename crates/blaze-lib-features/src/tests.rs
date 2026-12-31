@@ -32,7 +32,9 @@ fn feature_lists_ignore_discovery_order_and_repeated_mentions() {
         let mut features = LibFeatures::new();
         let files = Files(&[("/a.rs", A), ("/b.rs", B)]);
         for root in roots {
-            features.scan_with::<Vector, _, _>(&files, root, &Disabled).expect("scan feature declarations");
+            features
+                .scan_with::<Vector, _, _>(&files, root, &Disabled)
+                .expect("scan feature declarations");
         }
         let found = features.listed();
         assert_eq!(found.declared.as_slice(), &["a", "z"]);
@@ -59,9 +61,12 @@ fn nested_includes_set_the_file_and_module_directories() {
 #[test]
 fn include_and_path_decode_rust_strings() {
     const TREE: &[(&str, &str)] = &[
-        ("/lib.rs", r##"include!["\x61.rs"]; include![r"a.rs"]; include![r#"\x61.rs"#];
+        (
+            "/lib.rs",
+            r##"include!["\x61.rs"]; include![r"a.rs"]; include![r#"\x61.rs"#];
             #[path = "\u{62}\
-                .rs"] mod b;"##),
+                .rs"] mod b;"##,
+        ),
         ("/a.rs", r#"#[stable(feature = "a")] pub struct A;"#),
         (r"/\x61.rs", r#"#[stable(feature = "raw")] pub struct Raw;"#),
         ("/b.rs", r#"#[stable(feature = "b")] pub struct B;"#),
@@ -88,7 +93,10 @@ fn include_and_path_decode_rust_strings() {
 
 #[test]
 fn disabled_include_checks_groups_without_following_paths() {
-    const OFF: &[(&str, &str)] = &[("/lib.rs", r#"#[cfg(off)] include!["a.rs"]; #[cfg(off)] include![concat!("a", ".rs")];"#)];
+    const OFF: &[(&str, &str)] = &[(
+        "/lib.rs",
+        r#"#[cfg(off)] include!["a.rs"]; #[cfg(off)] include![concat!("a", ".rs")];"#,
+    )];
     assert_eq!(listed(OFF).expect("disabled include").files, 1);
     for files in [
         &[("/lib.rs", r#"#[cfg(off)] include!["a.rs");"#)],
@@ -183,7 +191,8 @@ fn stability_requires_a_borrowable_string_feature() {
     ] {
         assert!(matches!(listed(files), Err(ScanError::Unfollowed { .. })));
     }
-    const VALID: &[(&str, &str)] = &[("/lib.rs", r#"#[unstable(issue = "none", feature = r"ok",)] struct S;"#)];
+    const VALID: &[(&str, &str)] =
+        &[("/lib.rs", r#"#[unstable(issue = "none", feature = r"ok",)] struct S;"#)];
     assert_eq!(listed(VALID).expect("raw feature").declared.as_slice(), &["ok"]);
 }
 
@@ -191,7 +200,10 @@ fn stability_requires_a_borrowable_string_feature() {
 fn failed_attribute_does_not_retain_pending_features() {
     let mut features = LibFeatures::new();
     let files = Files(&[("/bad.rs", r#"#[stable(feature = "lost")"#), ("/ok.rs", "")]);
-    assert!(matches!(features.scan_with::<Vector, _, _>(&files, "/bad.rs", &Disabled), Err(ScanError::Text { .. })));
+    assert!(matches!(
+        features.scan_with::<Vector, _, _>(&files, "/bad.rs", &Disabled),
+        Err(ScanError::Text { .. })
+    ));
     assert!(features.pending.is_empty());
     features.scan_with::<Vector, _, _>(&files, "/ok.rs", &Disabled).expect("next scan");
     assert!(features.listed().declared.as_slice().is_empty());

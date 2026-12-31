@@ -6,7 +6,6 @@
 //! `outer_exclusive_binder`): the least `d` such that no bound variable inside escapes `d`
 //! binders above the node. It saturates at 15, which reads as "maybe any depth": a walk enters.
 
-
 /// A node's flags.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Flags(pub(crate) u16);
@@ -100,8 +99,7 @@ impl Flags {
     /// `self`'s node, so its outer binder counts one less here.
     #[inline]
     pub(crate) fn with_child(self, child: Flags, binder: bool) -> Flags {
-        let bools = ((self.0 as u32) | (child.0 as u32))
-            & (Flags::BOOLS as u32);
+        let bools = ((self.0 as u32) | (child.0 as u32)) & (Flags::BOOLS as u32);
         let c = child.outer_binder();
         let c = if c == Flags::OUTER_ANY {
             Flags::OUTER_ANY

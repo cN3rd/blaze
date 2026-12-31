@@ -45,7 +45,9 @@ fn every_cut_of_a_rename_after_a_barrier_holds_a_whole_table() {
         Step { name: "rename", run: Box::new(|d| d.rename_unsynced(part, table)) },
     ];
     every_cut(&disk, steps, |disk, boundary| {
-        if boundary == 0 { return Ok(()); }
+        if boundary == 0 {
+            return Ok(());
+        }
         let got = disk.contents(table);
         if got == old || got == new { Ok(()) } else { Err(got.len()) }
     });
@@ -75,13 +77,23 @@ fn every_cut_of_a_write_ahead_log_recovers() {
         let mut at = 0;
         let mut valid = 0;
         while let Some(frame) = got.get(at..).and_then(|tail| tail.get(..304)) {
-            if blaze_ids::crc32c::crc32c(&frame[..300]) != u32::from_le_bytes(frame[300..].try_into().unwrap()) { break; }
-            if frame[..300] != [valid as u8 + 1; 300] { return Err("incorrect record"); }
+            if blaze_ids::crc32c::crc32c(&frame[..300])
+                != u32::from_le_bytes(frame[300..].try_into().unwrap())
+            {
+                break;
+            }
+            if frame[..300] != [valid as u8 + 1; 300] {
+                return Err("incorrect record");
+            }
             valid += 1;
             at += 304;
         }
-        if boundary >= 3 && valid < 1 { return Err("lost acknowledged record"); }
-        if boundary >= 5 && valid < 2 { return Err("lost second acknowledged record"); }
+        if boundary >= 3 && valid < 1 {
+            return Err("lost acknowledged record");
+        }
+        if boundary >= 5 && valid < 2 {
+            return Err("lost second acknowledged record");
+        }
         Ok(())
     });
 }

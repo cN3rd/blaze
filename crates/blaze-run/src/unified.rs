@@ -1,6 +1,5 @@
 //! Dispatch a `#[blaze::test]` from its resolved signature, before planning a run.
 
-
 use crate::TestId;
 use crate::plan::{Asked, ShouldPanic};
 
@@ -102,7 +101,9 @@ impl FaultSweepPlan {
             UnifiedTestKind::SimDst if error_union_variants > 0 => {
                 Self::SweepUnion { variant_count: error_union_variants }
             }
-            UnifiedTestKind::SimDst | UnifiedTestKind::Unit | UnifiedTestKind::Property
+            UnifiedTestKind::SimDst
+            | UnifiedTestKind::Unit
+            | UnifiedTestKind::Property
             | UnifiedTestKind::Bench => Self::None,
         }
     }
@@ -196,7 +197,6 @@ impl UnifiedSimRun {
         };
         UnifiedSimEvidence { run: self, outcome }
     }
-
 }
 
 impl UnifiedSimEvidence {

@@ -7,7 +7,6 @@
 //! authenticate a publisher. For imported records use the portable set and verify
 //! against caller-supplied roots with [`ReadSet::verify_with`].
 
-
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
@@ -85,7 +84,12 @@ impl ReadSet {
     }
 
     /// For readers that already hashed the bytes.
-    pub fn record_digest(&mut self, scope: Scope, path: &str, digest: Option<[u8; 32]>) -> io::Result<()> {
+    pub fn record_digest(
+        &mut self,
+        scope: Scope,
+        path: &str,
+        digest: Option<[u8; 32]>,
+    ) -> io::Result<()> {
         validate(path)?;
         let key = (scope, path.to_owned());
         if let Some(old) = self.entries.get(&key) {
@@ -160,7 +164,9 @@ impl ReadSet {
     pub fn digest(&self) -> [u8; 32] {
         let mut hasher = crate::Sha256::new();
         hasher.update(b"blaze compile-time include reads 1\0");
-        self.encode(|part| { hasher.update(part); });
+        self.encode(|part| {
+            hasher.update(part);
+        });
         hasher.finish()
     }
 
@@ -175,7 +181,10 @@ impl ReadSet {
 
     /// A pack or virtual source reader returns SHA-256 of the current bytes, or None
     /// for absence. Propagate all other failures.
-    pub fn verify_with(&self, mut read: impl FnMut(Scope, &str) -> io::Result<Option<[u8; 32]>>) -> io::Result<()> {
+    pub fn verify_with(
+        &self,
+        mut read: impl FnMut(Scope, &str) -> io::Result<Option<[u8; 32]>>,
+    ) -> io::Result<()> {
         for ((scope, path), expected) in &self.entries {
             let actual = read(*scope, path)
                 .map_err(|e| io::Error::new(e.kind(), format!("include {scope:?}/{path}: {e}")))?;
@@ -207,7 +216,10 @@ impl ReadSet {
 
     /// Encode for an existing atomic directory publisher. Each used scope has one
     /// canonical local root, in scope order. Pack inputs need a materialized tree here.
-    pub fn sidecar_bytes(&self, mut root: impl FnMut(Scope) -> io::Result<PathBuf>) -> io::Result<Vec<u8>> {
+    pub fn sidecar_bytes(
+        &self,
+        mut root: impl FnMut(Scope) -> io::Result<PathBuf>,
+    ) -> io::Result<Vec<u8>> {
         let portable_len = MAGIC.len() + 4 + self.payload;
         let mut out = Vec::with_capacity(LOCAL.len() + 4 + portable_len + 32);
         out.extend_from_slice(LOCAL);
@@ -231,7 +243,11 @@ impl ReadSet {
     }
 
     /// Install a complete manifest atomically inside a caller-owned staging directory.
-    pub fn write_sidecar(&self, dir: &Path, root: impl FnMut(Scope) -> io::Result<PathBuf>) -> io::Result<()> {
+    pub fn write_sidecar(
+        &self,
+        dir: &Path,
+        root: impl FnMut(Scope) -> io::Result<PathBuf>,
+    ) -> io::Result<()> {
         let bytes = self.sidecar_bytes(root)?;
         let tmp = dir.join("include-reads.tmp");
         let mut file = File::create_new(&tmp)?;
@@ -243,7 +259,10 @@ impl ReadSet {
         };
         if let Err(error) = publish() {
             fs::remove_file(&tmp).map_err(|cleanup| {
-                io::Error::new(cleanup.kind(), format!("{error}; removing {}: {cleanup}", tmp.display()))
+                io::Error::new(
+                    cleanup.kind(),
+                    format!("{error}; removing {}: {cleanup}", tmp.display()),
+                )
             })?;
             return Err(error);
         }
@@ -295,13 +314,16 @@ fn size(bytes: &mut &[u8], limit: usize) -> io::Result<usize> {
 
 fn name<'a>(bytes: &mut &'a [u8]) -> io::Result<&'a str> {
     let n = size(bytes, MAX_PATH)?;
-    std::str::from_utf8(take(bytes, n)?).map_err(|error| invalid(format!("non-UTF-8 include path: {error}")))
+    std::str::from_utf8(take(bytes, n)?)
+        .map_err(|error| invalid(format!("non-UTF-8 include path: {error}")))
 }
 
 fn validate_root(root: &str) -> io::Result<()> {
     #[cfg(windows)]
     let rel = match root.as_bytes() {
-        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => root.get(3..).ok_or_else(|| invalid("invalid drive prefix"))?,
+        [drive, b':', b'/', ..] if drive.is_ascii_alphabetic() => {
+            root.get(3..).ok_or_else(|| invalid("invalid drive prefix"))?
+        }
         _ => return Err(invalid("expected absolute drive path for include root")),
     };
     #[cfg(not(windows))]
@@ -318,7 +340,8 @@ fn verify_local(bytes: &[u8]) -> io::Result<()> {
     if bytes.len() > MAX_LOCAL || hash(LOCAL, body).as_slice() != seal {
         return Err(invalid("invalid include sidecar seal or size"));
     }
-    let mut input = body.strip_prefix(LOCAL).ok_or_else(|| invalid("invalid include sidecar version"))?;
+    let mut input =
+        body.strip_prefix(LOCAL).ok_or_else(|| invalid("invalid include sidecar version"))?;
     let length = size(&mut input, MAX_BYTES)?;
     let set = ReadSet::decode(take(&mut input, length)?)?;
     let mut roots = BTreeMap::new();
@@ -354,14 +377,19 @@ pub fn verify_sidecar(dir: &Path) -> io::Result<()> {
 fn open_nofollow(path: &Path) -> io::Result<File> {
     if !cfg!(any(unix, windows)) {
         fs::symlink_metadata(path)?;
-        return Err(io::Error::new(ErrorKind::Unsupported, "cannot open artifact without following links"));
+        return Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "cannot open artifact without following links",
+        ));
     }
     let mut options = fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32);
+        options.custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32
+        );
     }
     #[cfg(windows)]
     {
@@ -425,7 +453,9 @@ pub(crate) fn open_native(root: &File, path: &Path) -> io::Result<Option<File>> 
     let mut parent = None;
     let mut parts = path.components().peekable();
     while let Some(part) = parts.next() {
-        let std::path::Component::Normal(part) = part else { return Err(invalid("invalid package path")) };
+        let std::path::Component::Normal(part) = part else {
+            return Err(invalid("invalid package path"));
+        };
         let directory = parts.peek().is_some();
         let file = match child(parent.as_ref().unwrap_or(root), part, directory) {
             Ok(file) => file,
@@ -466,7 +496,10 @@ pub(crate) fn digest_file(file: File, output: &mut impl Write) -> io::Result<[u8
 /// truncation and changes to the open file's modification time.
 pub(crate) fn verify_unchanged(input: &io::Take<File>, before: &fs::Metadata) -> io::Result<()> {
     let after = input.get_ref().metadata()?;
-    if input.limit() != 1 || after.len() != before.len() || after.modified()? != before.modified()? {
+    if input.limit() != 1
+        || after.len() != before.len()
+        || after.modified()? != before.modified()?
+    {
         return Err(invalid("file changed during verification"));
     }
     Ok(())
@@ -481,7 +514,9 @@ pub(crate) fn open_root(root: &Path) -> io::Result<File> {
         match component {
             std::path::Component::Prefix(_) | std::path::Component::RootDir => base.push(component),
             std::path::Component::Normal(_) => break,
-            std::path::Component::CurDir | std::path::Component::ParentDir => return Err(invalid("invalid include root")),
+            std::path::Component::CurDir | std::path::Component::ParentDir => {
+                return Err(invalid("invalid include root"));
+            }
         }
         let _ = components.next();
     }
@@ -497,7 +532,9 @@ pub(crate) fn open_root(root: &Path) -> io::Result<File> {
     }
     let mut dir = options.open(base)?;
     for part in components {
-        let std::path::Component::Normal(part) = part else { return Err(invalid("invalid include root")) };
+        let std::path::Component::Normal(part) = part else {
+            return Err(invalid("invalid include root"));
+        };
         dir = child(&dir, part, true)?;
     }
     Ok(dir)
@@ -510,21 +547,24 @@ fn child(_dir: &File, _name: &std::ffi::OsStr, _directory: bool) -> io::Result<F
 
 #[cfg(unix)]
 fn child(dir: &File, name: &std::ffi::OsStr, directory: bool) -> io::Result<File> {
-    use std::os::fd::AsFd;
     use rustix::fs::{Mode, OFlags, openat};
+    use std::os::fd::AsFd;
     use std::os::unix::ffi::OsStrExt;
-    let name = std::ffi::CString::new(name.as_bytes()).map_err(|error| invalid(format!("NUL in include name: {error}")))?;
+    let name = std::ffi::CString::new(name.as_bytes())
+        .map_err(|error| invalid(format!("NUL in include name: {error}")))?;
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
     let flags = if directory { flags | OFlags::DIRECTORY } else { flags };
-    let fd = openat(dir.as_fd(), &name, flags, Mode::empty())
-        .map_err(io::Error::from)?;
+    let fd = openat(dir.as_fd(), &name, flags, Mode::empty()).map_err(io::Error::from)?;
     Ok(File::from(fd))
 }
 
 #[cfg(windows)]
 fn reject_reparse(meta: &fs::Metadata) -> io::Result<()> {
     use std::os::windows::fs::MetadataExt;
-    if meta.file_attributes() & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+    if meta.file_attributes()
+        & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+        != 0
+    {
         return Err(invalid("include path contains a reparse point"));
     }
     Ok(())
@@ -538,8 +578,12 @@ fn child(dir: &File, name: &std::ffi::OsStr, directory: bool) -> io::Result<File
     let mut wide = Vec::new();
     wide.extend(name.encode_wide());
     let handle = crate::windows_host::open_beneath(
-        dir, &wide, win::FILE_READ_DATA | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
-        win::FILE_SHARE_READ, 1, 0x0000_0020 | kind,
+        dir,
+        &wide,
+        win::FILE_READ_DATA | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
+        win::FILE_SHARE_READ,
+        1,
+        0x0000_0020 | kind,
     )?;
     let file = File::from(handle);
     reject_reparse(&file.metadata()?)?;
@@ -551,11 +595,11 @@ pub(crate) use publication::{ensure_child, stage_file};
 
 #[cfg(feature = "runtime")]
 mod publication {
-    use super::{ErrorKind, File, invalid, io, validate};
     #[cfg(unix)]
     use super::child;
     #[cfg(windows)]
     use super::reject_reparse;
+    use super::{ErrorKind, File, invalid, io, validate};
 
     fn leaf(name: &str) -> io::Result<()> {
         validate(name)?;
@@ -583,8 +627,12 @@ mod publication {
         let mut wide = Vec::new();
         wide.extend(name.encode_utf16());
         let opened = crate::windows_host::open_beneath(
-            dir, &wide, access | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
-            share, disposition, 0x0000_0020 | kind,
+            dir,
+            &wide,
+            access | win::FILE_READ_ATTRIBUTES | win::SYNCHRONIZE,
+            share,
+            disposition,
+            0x0000_0020 | kind,
         )?;
         let file = File::from(opened);
         if directory {
@@ -598,7 +646,13 @@ mod publication {
         #[cfg(unix)]
         {
             let entry = std::ffi::CString::new(name)?;
-            if let Err(error) = rustix::fs::mkdirat(dir, &entry, rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR | rustix::fs::Mode::XUSR).map_err(errno) {
+            if let Err(error) = rustix::fs::mkdirat(
+                dir,
+                &entry,
+                rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR | rustix::fs::Mode::XUSR,
+            )
+            .map_err(errno)
+            {
                 if error.kind() != ErrorKind::AlreadyExists {
                     return Err(error);
                 }
@@ -606,9 +660,16 @@ mod publication {
             child(dir, name.as_ref(), true)
         }
         #[cfg(windows)]
-        { create(dir, name, true) }
+        {
+            create(dir, name, true)
+        }
         #[cfg(not(any(unix, windows)))]
-        { Err(io::Error::new(ErrorKind::Unsupported, "handle-relative directory creation unavailable")) }
+        {
+            Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "handle-relative directory creation unavailable",
+            ))
+        }
     }
 
     #[cfg(windows)]
@@ -624,18 +685,25 @@ mod publication {
         }
         let mut info = Rename {
             flags: 0x0000_0001 | 0x0000_0002,
-            root: dir.as_raw_handle(), bytes: 0, name: [0; 255],
+            root: dir.as_raw_handle(),
+            bytes: 0,
+            name: [0; 255],
         };
         for (index, unit) in name.encode_utf16().enumerate() {
             *info.name.get_mut(index).ok_or_else(|| invalid("publication name too long"))? = unit;
             info.bytes += 2;
         }
-        let size = u32::try_from(core::mem::size_of::<Rename>()).map_err(|error| invalid(format!("oversized rename information: {error}")))?;
+        let size = u32::try_from(core::mem::size_of::<Rename>())
+            .map_err(|error| invalid(format!("oversized rename information: {error}")))?;
         // SAFETY: FILE_RENAME_INFO has this C layout. Its counted UTF-16 leaf
         // fits in the inline array, and both handles remain live across the call.
         let ok = unsafe {
-            win::SetFileInformationByHandle(file.as_raw_handle(), win::FileRenameInfoEx,
-                core::ptr::addr_of!(info).cast(), size)
+            win::SetFileInformationByHandle(
+                file.as_raw_handle(),
+                win::FileRenameInfoEx,
+                core::ptr::addr_of!(info).cast(),
+                size,
+            )
         };
         if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
     }
@@ -651,13 +719,19 @@ mod publication {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let mut attempts = 0;
         let (mut temp, entry) = loop {
-            let part = format!(".part.{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let part =
+                format!(".part.{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
             #[cfg(unix)]
-            let entry = std::ffi::CString::new(part).map_err(|error| io_error(invalid(format!("invalid staging name: {error}"))))?;
+            let entry = std::ffi::CString::new(part)
+                .map_err(|error| io_error(invalid(format!("invalid staging name: {error}"))))?;
             #[cfg(unix)]
             let opened = {
                 use rustix::fs::{Mode, OFlags, openat};
-                let flags = OFlags::WRONLY | OFlags::NOFOLLOW | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC;
+                let flags = OFlags::WRONLY
+                    | OFlags::NOFOLLOW
+                    | OFlags::CREATE
+                    | OFlags::EXCL
+                    | OFlags::CLOEXEC;
                 openat(dir, &entry, flags, Mode::RUSR | Mode::WUSR).map_err(errno).map(File::from)
             };
             #[cfg(not(unix))]
@@ -665,7 +739,8 @@ mod publication {
             #[cfg(windows)]
             let opened = create(dir, &part, false);
             #[cfg(not(any(unix, windows)))]
-            let opened: io::Result<File> = Err(io::Error::new(ErrorKind::Unsupported, "handle-relative staging unavailable"));
+            let opened: io::Result<File> =
+                Err(io::Error::new(ErrorKind::Unsupported, "handle-relative staging unavailable"));
             match opened {
                 Ok(file) => break (file, entry),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists && attempts < 128 => attempts += 1,
@@ -680,9 +755,10 @@ mod publication {
                 leaf(&name).map_err(&io_error)?;
                 #[cfg(unix)]
                 {
-                    let to = std::ffi::CString::new(name).map_err(|error| io_error(invalid(format!("invalid publication name: {error}"))))?;
-                    rustix::fs::renameat(dir, &entry, dir, &to)
-                        .map_err(|e| io_error(errno(e)))?;
+                    let to = std::ffi::CString::new(name).map_err(|error| {
+                        io_error(invalid(format!("invalid publication name: {error}")))
+                    })?;
+                    rustix::fs::renameat(dir, &entry, dir, &to).map_err(|e| io_error(errno(e)))?;
                 }
                 #[cfg(windows)]
                 rename(dir, &temp, &name).map_err(&io_error)?;
@@ -696,14 +772,17 @@ mod publication {
             Err(error) => Err(error),
         };
         #[cfg(unix)]
-        let cleanup = rustix::fs::unlinkat(dir, &entry, rustix::fs::AtFlags::empty()).map_err(errno);
+        let cleanup =
+            rustix::fs::unlinkat(dir, &entry, rustix::fs::AtFlags::empty()).map_err(errno);
         #[cfg(windows)]
         let cleanup = crate::windows_host::dispose_posix(&temp);
         #[cfg(any(unix, windows))]
         if let Err(error) = cleanup {
             return Err(io_error(match discarded {
                 Ok(_) => error,
-                Err(cause) => io::Error::new(error.kind(), format!("{cause}; removing staged file: {error}")),
+                Err(cause) => {
+                    io::Error::new(error.kind(), format!("{cause}; removing staged file: {error}"))
+                }
             }));
         }
         discarded

@@ -107,22 +107,34 @@ fn trait_delegation_by_clause_and_contextual_by_ident() {
 }
 
 #[test]
-fn retired_pipe_is_rejected() { assert!(!parse_tree("fn f() { x |> double; }").1.is_empty()); }
+fn retired_pipe_is_rejected() {
+    assert!(!parse_tree("fn f() { x |> double; }").1.is_empty());
+}
 
 #[test]
-fn retired_postfix_match_is_rejected() { assert!(!parse_tree("fn f() { x.match { _ => 1 }; }").1.is_empty()); }
+fn retired_postfix_match_is_rejected() {
+    assert!(!parse_tree("fn f() { x.match { _ => 1 }; }").1.is_empty());
+}
 
 #[test]
-fn retired_long_pipes_are_rejected() { assert!(!parse_tree(&format!("fn f() {{ x{}; }}", " |> f".repeat(2_048))).1.is_empty()); }
+fn retired_long_pipes_are_rejected() {
+    assert!(!parse_tree(&format!("fn f() {{ x{}; }}", " |> f".repeat(2_048))).1.is_empty());
+}
 
 #[test]
-fn retired_postfix_match_recovers_at_semicolon() { assert!(!parse_tree("fn f() { x.match; y.match { _ => 1 }; }").1.is_empty()); }
+fn retired_postfix_match_recovers_at_semicolon() {
+    assert!(!parse_tree("fn f() { x.match; y.match { _ => 1 }; }").1.is_empty());
+}
 
 #[test]
-fn retired_joint_pipe_is_rejected() { assert!(!parse_tree("fn f() { x|>f(a, _)|>match { _ => 1 }; }").1.is_empty()); }
+fn retired_joint_pipe_is_rejected() {
+    assert!(!parse_tree("fn f() { x|>f(a, _)|>match { _ => 1 }; }").1.is_empty());
+}
 
 #[test]
-fn retired_match_suffixes_are_rejected() { assert!(!parse_tree("fn f() { if x.match { _ => true } {} }").1.is_empty()); }
+fn retired_match_suffixes_are_rejected() {
+    assert!(!parse_tree("fn f() { if x.match { _ => true } {} }").1.is_empty());
+}
 
 #[test]
 fn errdefer_block_and_expr_and_contextual_ident() {
@@ -141,7 +153,10 @@ fn errdefer_block_and_expr_and_contextual_ident() {
         "expected 2 ERRDEFER_EXPR nodes: {tree:#?}"
     );
     assert!(
-        has_run(&tree, &["ERRDEFER_EXPR", "ERRDEFER_KW \"errdefer\"", "WHITESPACE \" \"", "BLOCK_EXPR"]),
+        has_run(
+            &tree,
+            &["ERRDEFER_EXPR", "ERRDEFER_KW \"errdefer\"", "WHITESPACE \" \"", "BLOCK_EXPR"]
+        ),
         "expected block form of errdefer: {tree:#?}"
     );
 
@@ -169,10 +184,9 @@ fn errdefer_block_and_expr_and_contextual_ident() {
 #[test]
 fn interpolated_strings_are_no_longer_literals() {
     for extensions in [Extensions::NONE, Extensions::NONE] {
-        for src in [
-            r#"fn f() { let s = f"hello {name}"; }"#,
-            r#"fn f() { match x { f"hello" => 1 } }"#,
-        ] {
+        for src in
+            [r#"fn f() { let s = f"hello {name}"; }"#, r#"fn f() { match x { f"hello" => 1 } }"#]
+        {
             let (tree, errors) = parse_with_extensions(src, Edition::Edition2024, extensions);
             assert!(!errors.is_empty(), "{src}: {tree:#?}");
             assert!(!tree.iter().any(|it| it.starts_with("F_STRING ")));
@@ -184,7 +198,12 @@ fn interpolated_strings_are_no_longer_literals() {
 }
 
 #[test]
-fn retired_named_call_arguments_are_rejected() { let (tree, errors) = parse_with_extensions("fn f() { foo(offset: x); }", Edition::Edition2024, Extensions::NONE); assert!(!errors.is_empty()); assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD")); }
+fn retired_named_call_arguments_are_rejected() {
+    let (tree, errors) =
+        parse_with_extensions("fn f() { foo(offset: x); }", Edition::Edition2024, Extensions::NONE);
+    assert!(!errors.is_empty());
+    assert!(!tree.iter().any(|it| it == "RECORD_EXPR_FIELD"));
+}
 
 #[test]
 fn retired_ownership_and_layout_syntax_is_rejected() {

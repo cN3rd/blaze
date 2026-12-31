@@ -1,8 +1,8 @@
 //! Hidden ABI operands for caller location and machine witnesses.
 
-pub use blaze_typeck::UsingCap;
-use blaze_typeck::FnSig;
 use crate::BuildError;
+use blaze_typeck::FnSig;
+pub use blaze_typeck::UsingCap;
 
 const CAPACITY: usize = 16;
 
@@ -22,9 +22,10 @@ impl UsingCapList {
     };
 
     pub fn push(&mut self, cap: UsingCap) -> Result<(), BuildError> {
-        let slot = self.entries.get_mut(usize::from(self.len)).ok_or(BuildError::UnsupportedSig {
-            what: "more than 16 hidden ABI operands",
-        })?;
+        let slot = self
+            .entries
+            .get_mut(usize::from(self.len))
+            .ok_or(BuildError::UnsupportedSig { what: "more than 16 hidden ABI operands" })?;
         *slot = cap;
         self.len += 1;
         Ok(())
@@ -34,8 +35,12 @@ impl UsingCapList {
         &self.entries[..usize::from(self.len)]
     }
 
-    pub fn contains(&self, cap: UsingCap) -> bool { self.as_slice().contains(&cap) }
-    pub fn tracks_caller(&self) -> bool { self.contains(UsingCap::CallerLocation) }
+    pub fn contains(&self, cap: UsingCap) -> bool {
+        self.as_slice().contains(&cap)
+    }
+    pub fn tracks_caller(&self) -> bool {
+        self.contains(UsingCap::CallerLocation)
+    }
     pub fn witness_count(&self) -> u32 {
         self.as_slice().iter().map(|&cap| u32::from(cap == UsingCap::Witness)).sum()
     }
@@ -59,7 +64,9 @@ impl UsingCapList {
     }
 
     pub fn with_witnesses(mut self, count: usize) -> Result<Self, BuildError> {
-        for _ in 0..count { self.push(UsingCap::Witness)?; }
+        for _ in 0..count {
+            self.push(UsingCap::Witness)?;
+        }
         Ok(self)
     }
 
@@ -94,7 +101,10 @@ impl UsingCapList {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UsingCapQuery { Known(UsingCapList), Unknown }
+pub enum UsingCapQuery {
+    Known(UsingCapList),
+    Unknown,
+}
 
 impl UsingCapQuery {
     pub fn tracks_caller(self) -> bool {

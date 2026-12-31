@@ -164,7 +164,6 @@ pub(crate) enum UseTag {
 }
 
 impl UseTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -173,7 +172,6 @@ impl UseTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -221,7 +219,6 @@ pub(crate) enum ExternTargetTag {
 }
 
 impl ExternTargetTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -230,7 +227,6 @@ impl ExternTargetTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

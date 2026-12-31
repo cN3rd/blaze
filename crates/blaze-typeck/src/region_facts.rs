@@ -13,7 +13,6 @@
 //! A region of a head that cannot be read is a typed [`RegionsUnread`] naming the item and why
 //! (rule 19): never a guess, never a fresh origin in place of a declared one (rule 3).
 
-
 use alloc::vec::Vec;
 
 use crate::ids::ItemKey;
@@ -66,11 +65,21 @@ pub trait RegionFacts {
     fn clauses(&self, item: ItemKey) -> Result<&[ClauseView<'_>], RegionsUnread>;
     fn outlives(&self, item: ItemKey) -> Result<&[Outlives], RegionsUnread>;
     fn field(&self, adt: ItemKey, variant: u32, field: u32) -> Result<ColView<'_>, RegionsUnread>;
-    fn impl_header(&self, impl_: ItemKey) -> Result<(ColView<'_>, Option<ColView<'_>>), RegionsUnread>;
+    fn impl_header(
+        &self,
+        impl_: ItemKey,
+    ) -> Result<(ColView<'_>, Option<ColView<'_>>), RegionsUnread>;
     fn opaque_captures(&self, opaque: ItemKey) -> Result<u32, RegionsUnread>;
     fn lifetime_params(&self, item: ItemKey) -> Result<ParamsView<'_>, RegionsUnread>;
     /// An impl's `type name = U;` value: U's column, numbered as the impl's (`Param(i)` its lifetimes); `NoHead` where none is filed.
-    fn impl_assoc(&self, impl_: ItemKey, name: crate::ids::Name) -> Result<ColView<'_>, RegionsUnread> { let _ = name; Err(RegionsUnread { item: impl_, why: UnreadWhy::NoHead }) }
+    fn impl_assoc(
+        &self,
+        impl_: ItemKey,
+        name: crate::ids::Name,
+    ) -> Result<ColView<'_>, RegionsUnread> {
+        let _ = name;
+        Err(RegionsUnread { item: impl_, why: UnreadWhy::NoHead })
+    }
 }
 
 /// Borrowed read of a head's region columns and the [`crate::regions::Arity`] table they were laid
@@ -124,12 +133,21 @@ impl core::fmt::Display for RegionsUnread {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let item = self.item.0;
         match self.why {
-            UnreadWhy::NoHead => write!(f, "regions of item {item:#034x}: no head holds them (D148)"),
-            UnreadWhy::HeadRefused => write!(f, "regions of item {item:#034x}: its head was refused (D148)"),
-            UnreadWhy::RecordForm { found } => {
-                write!(f, "regions of item {item:#034x}: its head record is form {found}, not this reader's: rebuild it (rule 26)")
+            UnreadWhy::NoHead => {
+                write!(f, "regions of item {item:#034x}: no head holds them (D148)")
             }
-            UnreadWhy::Refused { what } => write!(f, "regions of item {item:#034x}: refused, {what} (D148)"),
+            UnreadWhy::HeadRefused => {
+                write!(f, "regions of item {item:#034x}: its head was refused (D148)")
+            }
+            UnreadWhy::RecordForm { found } => {
+                write!(
+                    f,
+                    "regions of item {item:#034x}: its head record is form {found}, not this reader's: rebuild it (rule 26)"
+                )
+            }
+            UnreadWhy::Refused { what } => {
+                write!(f, "regions of item {item:#034x}: refused, {what} (D148)")
+            }
         }
     }
 }
@@ -236,7 +254,11 @@ impl<'a> ColView<'a> {
 
 impl core::fmt::Debug for ColView<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("ColView").field("ty", &self.ty()).field("slots", &self.as_slice()).field("own", &self.own().len()).finish()
+        f.debug_struct("ColView")
+            .field("ty", &self.ty())
+            .field("slots", &self.as_slice())
+            .field("own", &self.own().len())
+            .finish()
     }
 }
 
@@ -289,13 +311,18 @@ impl<'a> ParamsView<'a> {
 
     /// Whether two views read the same parameters.
     pub fn same(&self, other: &ParamsView<'_>) -> bool {
-        self.count() == other.count() && self.outlives() == other.outlives() && (0..self.count()).all(|i| self.is_late(i) == other.is_late(i))
+        self.count() == other.count()
+            && self.outlives() == other.outlives()
+            && (0..self.count()).all(|i| self.is_late(i) == other.is_late(i))
     }
 }
 
 impl core::fmt::Debug for ParamsView<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("ParamsView").field("count", &self.count()).field("outlives", &self.outlives()).finish()
+        f.debug_struct("ParamsView")
+            .field("count", &self.count())
+            .field("outlives", &self.outlives())
+            .finish()
     }
 }
 
@@ -313,7 +340,12 @@ pub struct ClauseView<'a> {
 impl<'a> ClauseView<'a> {
     /// The view of `clause`.
     pub fn of(clause: &'a ClauseRegions) -> ClauseView<'a> {
-        ClauseView { nth: clause.nth, binders: clause.binders, col: ColView::of(&clause.col), outlives: None }
+        ClauseView {
+            nth: clause.nth,
+            binders: clause.binders,
+            col: ColView::of(&clause.col),
+            outlives: None,
+        }
     }
 
     /// The view of `clause`, pairing any matching `Outlives::Type` entry from `outlives`.
@@ -322,7 +354,12 @@ impl<'a> ClauseView<'a> {
             Outlives::Type { clause: c, region } if c == clause.nth => Some(region),
             Outlives::Type { .. } | Outlives::Region { .. } => None,
         });
-        ClauseView { nth: clause.nth, binders: clause.binders, col: ColView::of(&clause.col), outlives: rhs }
+        ClauseView {
+            nth: clause.nth,
+            binders: clause.binders,
+            col: ColView::of(&clause.col),
+            outlives: rhs,
+        }
     }
 }
 
@@ -347,7 +384,11 @@ impl HeadRegions {
     /// A fn's signature regions as a reader reads them; `None` when the head has no `sig`.
     pub fn sig_view(&self) -> Option<SigRegions<'_>> {
         let col = self.sig.as_ref()?;
-        Some(SigRegions { params: ParamsView::of(&self.params), col: ColView::of(col), written_output: self.written_output.as_ref().map(ColView::of) })
+        Some(SigRegions {
+            params: ParamsView::of(&self.params),
+            col: ColView::of(col),
+            written_output: self.written_output.as_ref().map(ColView::of),
+        })
     }
 
     /// Whether two heads' regions are one, part by part (both in one type table).
@@ -362,17 +403,29 @@ impl HeadRegions {
             && opt(self.sig.as_ref(), other.sig.as_ref())
             && opt(self.written_output.as_ref(), other.written_output.as_ref())
             && self.clauses.len() == other.clauses.len()
-            && self.clauses.iter().zip(other.clauses.iter()).all(|(a, b)| a.nth == b.nth && a.binders == b.binders && col(&a.col, &b.col))
+            && self
+                .clauses
+                .iter()
+                .zip(other.clauses.iter())
+                .all(|(a, b)| a.nth == b.nth && a.binders == b.binders && col(&a.col, &b.col))
             && self.outlives.as_slice() == other.outlives.as_slice()
             && self.fields.len() == other.fields.len()
-            && self.fields.iter().zip(other.fields.iter()).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && col(&a.2, &b.2))
+            && self
+                .fields
+                .iter()
+                .zip(other.fields.iter())
+                .all(|(a, b)| a.0 == b.0 && a.1 == b.1 && col(&a.2, &b.2))
             && match (&self.impl_header, &other.impl_header) {
                 (None, None) => true,
                 (Some((s1, t1)), Some((s2, t2))) => col(s1, s2) && opt(t1.as_ref(), t2.as_ref()),
                 (Some(_), None) | (None, Some(_)) => false,
             }
             && self.impl_assoc.len() == other.impl_assoc.len()
-            && self.impl_assoc.iter().zip(other.impl_assoc.iter()).all(|(a, b)| a.0 == b.0 && col(&a.1, &b.1))
+            && self
+                .impl_assoc
+                .iter()
+                .zip(other.impl_assoc.iter())
+                .all(|(a, b)| a.0 == b.0 && col(&a.1, &b.1))
             && self.opaque_captures == other.opaque_captures
     }
 }
@@ -451,7 +504,10 @@ mod tests {
 
         // CONTROL: numbering by first appearance (`'b` first) lays [Param(0), Param(1), Param(1)].
         let first_seen = sig_of(&mut t, &[a, b, b]);
-        assert!(!ColView::of(&first_seen).same(&v), "CONTROL: two columns differing in every slot read the same");
+        assert!(
+            !ColView::of(&first_seen).same(&v),
+            "CONTROL: two columns differing in every slot read the same"
+        );
     }
 
     /// Two heads are the same part by part; one outlives clause more is not (the control).

@@ -11,15 +11,15 @@
 //!    `ExProj` equalities and transitive supertrait `'static` on associated items, with strict
 //!    negative controls for unproven `'static` / unrelated lifetimes.
 
-use std::vec::Vec;
 use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::{ItemKey, LangItem, Mutbl, Name, PNode, PTy};
+use std::vec::Vec;
 
+use super::region_fixture::{self, Decls, FnHead, ImplHead, P0, P1, P2, Run};
 use crate::lower::{
     AdtFacts, CallBounds, CalleeFacts, Facts, FieldLead, FieldRegion, Form, InstCopy, MalformedWhy,
     NoRegions, OneRuleWhy, Plant, Refusal, Region, RegionFacts, Requirement, Shape, Ties, Variance,
 };
-use super::region_fixture::{self, Decls, FnHead, ImplHead, P0, P1, P2, Run};
 
 const P3: Region = Region::Param(3);
 
@@ -75,8 +75,6 @@ impl Top100World {
             from_trait: None,
         }
     }
-
-    
 }
 
 impl crate::lower::LowerFacts for Top100World {
@@ -150,7 +148,9 @@ impl Facts for Top100World {
         None
     }
     fn field_count(&self, adt: ItemKey, variant: u32) -> Option<u32> {
-        if let Some(&(_, _, n)) = self.variant_field_counts.iter().find(|&&(k, v, _)| k == adt && v == variant) {
+        if let Some(&(_, _, n)) =
+            self.variant_field_counts.iter().find(|&&(k, v, _)| k == adt && v == variant)
+        {
             return Some(n);
         }
         if variant != 0 {
@@ -159,14 +159,22 @@ impl Facts for Top100World {
         self.field_counts.iter().find(|&&(k, _)| k == adt).map(|&(_, n)| n)
     }
     fn adt(&self, k: ItemKey) -> Option<AdtFacts> {
-        self.adts
-            .iter()
-            .find(|&&(id, _)| id == k)
-            .map(|&(_, f)| f)
-            .or(Some(AdtFacts { copy: true, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }))
+        self.adts.iter().find(|&&(id, _)| id == k).map(|&(_, f)| f).or(Some(AdtFacts {
+            copy: true,
+            drop_impl: false,
+            needs_drop: false,
+            lifetimes: 0,
+            union: false,
+            is_enum: false,
+            is_box: false,
+        }))
     }
     fn callee(&self, item: ItemKey) -> Option<CalleeFacts> {
-        Some(CalleeFacts { writes_lifetimes: false, self_ref: false, c_variadic: self.c_variadics.contains(&item) })
+        Some(CalleeFacts {
+            writes_lifetimes: false,
+            self_ref: false,
+            c_variadic: self.c_variadics.contains(&item),
+        })
     }
     fn deref_impl(&self, adt: ItemKey) -> Option<ItemKey> {
         self.deref_impls.iter().find(|&&(k, _)| k == adt).map(|&(_, imp)| imp)
@@ -199,7 +207,14 @@ impl Facts for Top100World {
     }
 }
 
-fn run_world(fx: &Fx, b: &Bb, owner: ItemKey, root: blaze_typeck::ExprId, world: &Top100World, decls: &Decls) -> Result<Run, Refusal> {
+fn run_world(
+    fx: &Fx,
+    b: &Bb,
+    owner: ItemKey,
+    root: blaze_typeck::ExprId,
+    world: &Top100World,
+    decls: &Decls,
+) -> Result<Run, Refusal> {
     let view = b.view(owner, root);
     region_fixture::run(fx, &view, world, decls, Plant::None)
 }
@@ -223,12 +238,32 @@ fn context_call_shortens_elements_without_returning_scratch() {
     let mut decls = Decls::new();
     decls.adt(collection, 0);
     // lower<'c>((&'c Collection<&'c u32>, &'c u32)) -> &'c u32
-    decls.func(lower, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[cx], output: reference, slots: &[P0, P0, P0, P0] });
-    decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[stored, word, reference], output: reference, slots: &[P0, P0, P0] });
+    decls.func(
+        lower,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[cx],
+            output: reference,
+            slots: &[P0, P0, P0, P0],
+        },
+    );
+    decls.func(
+        caller,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[stored, word, reference],
+            output: reference,
+            slots: &[P0, P0, P0],
+        },
+    );
 
     let run = |variance: &'static [Variance], escape: bool| {
         let mut world = Top100World::guarded();
-        { 
+        {
             world.variances.push((collection, variance));
             // Collection<T> is a structural wrapper with no custom Drop impl.
             world.copy_args_none.push(collection);
@@ -253,7 +288,10 @@ fn context_call_shortens_elements_without_returning_scratch() {
             let result = b.local(long);
             b.block(&[statement], Some(result))
         };
-        crate::must_ok(run_world(&fx, &b, caller, root, &world, &decls), "context call lowers precisely")
+        crate::must_ok(
+            run_world(&fx, &b, caller, root, &world, &decls),
+            "context call lowers precisely",
+        )
     };
     let ok = run(&[Variance::Co], false);
     assert!(ok.lines.is_empty() && ok.coarse.is_none(), "{ok:?}");
@@ -266,7 +304,11 @@ fn add_fn_traits(fx: &mut Fx) -> (ItemKey, ItemKey, ItemKey) {
     let sized = fx.tr("Sized", 1, Default::default(), &[]);
     fx.lang(LangItem::Sized, sized);
     let (p0, p1) = (fx.param(0), fx.param(1));
-    let rust_call = blaze_typeck::FnPtrHeader { abi: blaze_typeck::Abi::RustCall, safety: blaze_typeck::Safety::Safe, c_variadic: false };
+    let rust_call = blaze_typeck::FnPtrHeader {
+        abi: blaze_typeck::Abi::RustCall,
+        safety: blaze_typeck::Safety::Safe,
+        c_variadic: false,
+    };
 
     let fn_once = fx.tr("FnOnce", 2, Default::default(), &["Output"]);
     fx.lang(LangItem::FnOnce, fn_once);
@@ -332,20 +374,62 @@ fn pin_deref_forwarding_maps_target_slots_exact_without_coarse_deref_target() {
         let p0_target = fx.alias(deref_tr, "Target", &[p0]);
         let p0_deref = fx.bound(deref_tr, &[p0]);
         let p0_deref_mut = fx.bound(deref_mut_tr, &[p0]);
-        let pin_deref = fx.imp("impl<P: Deref> Deref for Pin<P> { type Target = P::Target; }", 1, pin_p0, Some((deref_tr, &[])), &[("Target", p0_target)], [p0_deref].into_iter().collect());
-        let pin_deref_mut = fx.imp("impl<P: DerefMut> DerefMut for Pin<P>", 1, pin_p0, Some((deref_mut_tr, &[])), &[], [p0_deref_mut].into_iter().collect());
+        let pin_deref = fx.imp(
+            "impl<P: Deref> Deref for Pin<P> { type Target = P::Target; }",
+            1,
+            pin_p0,
+            Some((deref_tr, &[])),
+            &[("Target", p0_target)],
+            [p0_deref].into_iter().collect(),
+        );
+        let pin_deref_mut = fx.imp(
+            "impl<P: DerefMut> DerefMut for Pin<P>",
+            1,
+            pin_p0,
+            Some((deref_mut_tr, &[])),
+            &[],
+            [p0_deref_mut].into_iter().collect(),
+        );
 
         let frame_k = fx.strukt("Frame", 0, &[]);
         let frame_t = fx.adt(frame_k, &[]);
         let box_k = fx.strukt("MyBox", 2, &[]);
         let box_p = fx.adt(box_k, &[p0, p1]);
-        let box_deref = fx.imp("impl<T, A> Deref for MyBox<T, A> { type Target = T; }", 2, box_p, Some((deref_tr, &[])), &[("Target", p0)], Default::default());
+        let box_deref = fx.imp(
+            "impl<T, A> Deref for MyBox<T, A> { type Target = T; }",
+            2,
+            box_p,
+            Some((deref_tr, &[])),
+            &[("Target", p0)],
+            Default::default(),
+        );
 
         let ref_p0 = fx.r(Mutbl::Not, p0);
         let rmut_p0 = fx.r(Mutbl::Mut, p0);
-        let _ref_deref = fx.imp("impl<T> Deref for &T", 1, ref_p0, Some((deref_tr, &[])), &[("Target", p0)], Default::default());
-        let _rmut_deref = fx.imp("impl<T> Deref for &mut T", 1, rmut_p0, Some((deref_tr, &[])), &[("Target", p0)], Default::default());
-        let _rmut_deref_mut = fx.imp("impl<T> DerefMut for &mut T", 1, rmut_p0, Some((deref_mut_tr, &[])), &[], Default::default());
+        let _ref_deref = fx.imp(
+            "impl<T> Deref for &T",
+            1,
+            ref_p0,
+            Some((deref_tr, &[])),
+            &[("Target", p0)],
+            Default::default(),
+        );
+        let _rmut_deref = fx.imp(
+            "impl<T> Deref for &mut T",
+            1,
+            rmut_p0,
+            Some((deref_tr, &[])),
+            &[("Target", p0)],
+            Default::default(),
+        );
+        let _rmut_deref_mut = fx.imp(
+            "impl<T> DerefMut for &mut T",
+            1,
+            rmut_p0,
+            Some((deref_mut_tr, &[])),
+            &[],
+            Default::default(),
+        );
 
         let pin_rmut_rs = fx.adt(pin_k, &[r_mut_rs]);
         let ref_pin_rmut_rs = fx.r(Mutbl::Not, pin_rmut_rs);
@@ -356,8 +440,12 @@ fn pin_deref_forwarding_maps_target_slots_exact_without_coarse_deref_target() {
 
         let f = match case {
             Case::RefOk => fx.func("ref_ok", 0, &[ref_pin_rmut_rs], rs, Default::default()),
-            Case::RefBadOutlives => fx.func("ref_bad", 0, &[ref_pin_rmut_rs], rs, Default::default()),
-            Case::MutWriteBad => fx.func("mut_write_bad", 0, &[rmut_pin_rmut_rs, rs], unit, Default::default()),
+            Case::RefBadOutlives => {
+                fx.func("ref_bad", 0, &[ref_pin_rmut_rs], rs, Default::default())
+            }
+            Case::MutWriteBad => {
+                fx.func("mut_write_bad", 0, &[rmut_pin_rmut_rs, rs], unit, Default::default())
+            }
             Case::PinBoxOk => fx.func("pin_box_ok", 0, &[ref_pin_box], rs, Default::default()),
         };
         fx.finish();
@@ -370,36 +458,136 @@ fn pin_deref_forwarding_maps_target_slots_exact_without_coarse_deref_target() {
         decls.trait_(deref_tr, 0);
         decls.trait_(deref_mut_tr, 0);
         decls.alias(deref_tr, "Target", 0);
-        decls.imp(pin_deref, ImplHead { lifetimes: 0, outlives: &[], self_ty: pin_p0, self_slots: &[], trait_ref: Some((deref_tr, &[], &[])) });
+        decls.imp(
+            pin_deref,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: pin_p0,
+                self_slots: &[],
+                trait_ref: Some((deref_tr, &[], &[])),
+            },
+        );
         decls.impl_assoc(pin_deref, "Target", p0_target, &[]);
-        decls.imp(pin_deref_mut, ImplHead { lifetimes: 0, outlives: &[], self_ty: pin_p0, self_slots: &[], trait_ref: Some((deref_mut_tr, &[], &[])) });
-        decls.imp(box_deref, ImplHead { lifetimes: 0, outlives: &[], self_ty: box_p, self_slots: &[], trait_ref: Some((deref_tr, &[], &[])) });
+        decls.imp(
+            pin_deref_mut,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: pin_p0,
+                self_slots: &[],
+                trait_ref: Some((deref_mut_tr, &[], &[])),
+            },
+        );
+        decls.imp(
+            box_deref,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: box_p,
+                self_slots: &[],
+                trait_ref: Some((deref_tr, &[], &[])),
+            },
+        );
         decls.impl_assoc(box_deref, "Target", p0, &[]);
 
         match case {
             Case::RefOk => {
                 // fn ref_ok<'p, 'a, 'b>(p: &'p Pin<&'a mut &'b S>) -> &'b S
-                decls.func(f, FnHead { lifetimes: 3, late: &[0, 1, 2], outlives: &[], inputs: &[ref_pin_rmut_rs], output: rs, slots: &[P0, P1, P2, P2] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 3,
+                        late: &[0, 1, 2],
+                        outlives: &[],
+                        inputs: &[ref_pin_rmut_rs],
+                        output: rs,
+                        slots: &[P0, P1, P2, P2],
+                    },
+                );
             }
             Case::RefBadOutlives => {
                 // fn ref_bad<'p, 'a, 'b, 'c>(p: &'p Pin<&'a mut &'b S>) -> &'c S
-                decls.func(f, FnHead { lifetimes: 4, late: &[0, 1, 2, 3], outlives: &[], inputs: &[ref_pin_rmut_rs], output: rs, slots: &[P0, P1, P2, P3] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 4,
+                        late: &[0, 1, 2, 3],
+                        outlives: &[],
+                        inputs: &[ref_pin_rmut_rs],
+                        output: rs,
+                        slots: &[P0, P1, P2, P3],
+                    },
+                );
             }
             Case::MutWriteBad => {
                 // fn mut_write_bad<'p, 'a, 'b>(p: &'p mut Pin<&'a mut &'b S>, short: &'a S)
-                decls.func(f, FnHead { lifetimes: 3, late: &[0, 1, 2], outlives: &[], inputs: &[rmut_pin_rmut_rs, rs], output: unit, slots: &[P0, P1, P2, P1] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 3,
+                        late: &[0, 1, 2],
+                        outlives: &[],
+                        inputs: &[rmut_pin_rmut_rs, rs],
+                        output: unit,
+                        slots: &[P0, P1, P2, P1],
+                    },
+                );
             }
             Case::PinBoxOk => {
                 // fn pin_box_ok<'p, 'a, 'alloc>(p: &'p Pin<MyBox<&'a S, Frame<'alloc>>>) -> &'a S
-                decls.func(f, FnHead { lifetimes: 3, late: &[0, 1, 2], outlives: &[], inputs: &[ref_pin_box], output: rs, slots: &[P0, P1, P2, P1] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 3,
+                        late: &[0, 1, 2],
+                        outlives: &[],
+                        inputs: &[ref_pin_box],
+                        output: rs,
+                        slots: &[P0, P1, P2, P1],
+                    },
+                );
             }
         }
 
         let mut world = Top100World::guarded();
-        { 
-            world.adts.push((frame_k, AdtFacts { copy: true, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
-            world.adts.push((pin_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
-            world.adts.push((box_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                frame_k,
+                AdtFacts {
+                    copy: true,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                pin_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                box_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.variances.push((s_k, &[]));
             world.variances.push((frame_k, &[Variance::Co]));
             world.variances.push((pin_k, &[Variance::Co]));
@@ -433,21 +621,46 @@ fn pin_deref_forwarding_maps_target_slots_exact_without_coarse_deref_target() {
         run_world(&fx, &b, f, root, &world, &decls)
     }
 
-    let ok_ref = crate::must_ok(run_case(Case::RefOk), "POSITIVE: Pin<&'a mut &'b S> deref lowers cleanly");
-    assert!(ok_ref.coarse.is_none(), "POSITIVE: must NOT record coarse DerefTarget: {:?}", ok_ref.coarse);
+    let ok_ref =
+        crate::must_ok(run_case(Case::RefOk), "POSITIVE: Pin<&'a mut &'b S> deref lowers cleanly");
+    assert!(
+        ok_ref.coarse.is_none(),
+        "POSITIVE: must NOT record coarse DerefTarget: {:?}",
+        ok_ref.coarse
+    );
     assert!(ok_ref.lines.is_empty(), "POSITIVE: expected 0 findings, got {:?}", ok_ref.lines);
 
-    let ok_box = crate::must_ok(run_case(Case::PinBoxOk), "POSITIVE: nested Pin<MyBox<&'a S, Frame<'alloc>>> deref lowers cleanly");
-    assert!(ok_box.coarse.is_none(), "POSITIVE: nested Pin<Box> must NOT record coarse DerefTarget: {:?}", ok_box.coarse);
+    let ok_box = crate::must_ok(
+        run_case(Case::PinBoxOk),
+        "POSITIVE: nested Pin<MyBox<&'a S, Frame<'alloc>>> deref lowers cleanly",
+    );
+    assert!(
+        ok_box.coarse.is_none(),
+        "POSITIVE: nested Pin<Box> must NOT record coarse DerefTarget: {:?}",
+        ok_box.coarse
+    );
     assert!(ok_box.lines.is_empty(), "POSITIVE: expected 0 findings, got {:?}", ok_box.lines);
 
-    let bad_ref = crate::must_ok(run_case(Case::RefBadOutlives), "NEGATIVE: unrelated &'c S must produce borrow finding");
-    assert!(bad_ref.coarse.is_none(), "NEGATIVE: exact mapping keeps coarse=None: {:?}", bad_ref.coarse);
-    assert!(bad_ref.lines.iter().any(|l| l.contains("UnprovenOutlives")), "NEGATIVE: expected UnprovenOutlives, got {:?}", bad_ref.lines);
+    let bad_ref = crate::must_ok(
+        run_case(Case::RefBadOutlives),
+        "NEGATIVE: unrelated &'c S must produce borrow finding",
+    );
+    assert!(
+        bad_ref.coarse.is_none(),
+        "NEGATIVE: exact mapping keeps coarse=None: {:?}",
+        bad_ref.coarse
+    );
+    assert!(
+        bad_ref.lines.iter().any(|l| l.contains("UnprovenOutlives")),
+        "NEGATIVE: expected UnprovenOutlives, got {:?}",
+        bad_ref.lines
+    );
 
     let bad_mut = run_case(Case::MutWriteBad);
-    assert!(matches!(bad_mut, Err(Refusal { form: Form::CalleeUnknown, .. })),
-        "expected refusal before region checking without a selected DerefMut impl, got {bad_mut:?}");
+    assert!(
+        matches!(bad_mut, Err(Refusal { form: Form::CalleeUnknown, .. })),
+        "expected refusal before region checking without a selected DerefMut impl, got {bad_mut:?}"
+    );
 }
 
 /// 2. `Form::Bound` (`digest@0.11.3`, `block-buffer@0.12.1`): `InstCopy::Unknown` on an ADT
@@ -489,24 +702,95 @@ fn inst_copy_unknown_single_move_passes_and_invalid_copy_or_move_refuses_bound()
         let mut decls = Decls::new();
         decls.adt(bs_k, 0);
         decls.adt(arr_k, 0);
-        decls.func(consume, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[arr_t], output: unit, slots: &[] });
-        decls.func(make, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: arr_t, slots: &[] });
-        decls.func(use_ref, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[r_arr], output: unit, slots: &[P0] });
+        decls.func(
+            consume,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[arr_t],
+                output: unit,
+                slots: &[],
+            },
+        );
+        decls.func(
+            make,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: arr_t,
+                slots: &[],
+            },
+        );
+        decls.func(
+            use_ref,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[r_arr],
+                output: unit,
+                slots: &[P0],
+            },
+        );
         match case {
             Case::SingleMove | Case::BadDoubleUse | Case::BadMoveWhileBorrowed => {
-                decls.func(f, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[arr_t], output: unit, slots: &[] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[arr_t],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
             }
             Case::ReturnMove => {
-                decls.func(f, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: arr_t, slots: &[] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[],
+                        output: arr_t,
+                        slots: &[],
+                    },
+                );
             }
             Case::BadMoveBehindRef => {
-                decls.func(f, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[r_arr], output: unit, slots: &[P0] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[r_arr],
+                        output: unit,
+                        slots: &[P0],
+                    },
+                );
             }
         }
 
         let mut world = Top100World::guarded();
-        { 
-            world.adts.push((arr_k, AdtFacts { copy: true, drop_impl: false, needs_drop: true, lifetimes: 0, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                arr_k,
+                AdtFacts {
+                    copy: true,
+                    drop_impl: false,
+                    needs_drop: true,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.copy_args_none.push(arr_k);
         }
         world.inst_copy = Some(InstCopy::Unknown);
@@ -568,9 +852,15 @@ fn inst_copy_unknown_single_move_passes_and_invalid_copy_or_move_refuses_bound()
         run_world(&fx, &b, f, root, &world, &decls)
     }
 
-    let ok1 = crate::must_ok(run_case(Case::SingleMove), "POSITIVE: single move of InstCopy::Unknown must pass");
+    let ok1 = crate::must_ok(
+        run_case(Case::SingleMove),
+        "POSITIVE: single move of InstCopy::Unknown must pass",
+    );
     assert!(ok1.lines.is_empty(), "POSITIVE single move: {:?}", ok1.lines);
-    let ok2 = crate::must_ok(run_case(Case::ReturnMove), "POSITIVE: return move of InstCopy::Unknown must pass");
+    let ok2 = crate::must_ok(
+        run_case(Case::ReturnMove),
+        "POSITIVE: return move of InstCopy::Unknown must pass",
+    );
     assert!(ok2.lines.is_empty(), "POSITIVE return move: {:?}", ok2.lines);
 
     assert!(
@@ -625,17 +915,67 @@ fn legacy_const_generics_call_strips_zero_slot_const_args_soundly() {
 
         let mut decls = Decls::new();
         decls.adt(vec_k, 0);
-        decls.func(vget, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[vec_t], output: u64t, slots: &[] });
-        decls.func(pick, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ru8], output: ru8, slots: &[P0, P0] });
+        decls.func(
+            vget,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[vec_t],
+                output: u64t,
+                slots: &[],
+            },
+        );
+        decls.func(
+            pick,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[ru8],
+                output: ru8,
+                slots: &[P0, P0],
+            },
+        );
         match case {
             Case::NeonVgetOk => {
-                decls.func(f, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[vec_t], output: u64t, slots: &[] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[vec_t],
+                        output: u64t,
+                        slots: &[],
+                    },
+                );
             }
             Case::LifetimeOk => {
-                decls.func(f, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ru8], output: ru8, slots: &[P0, P0] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ru8],
+                        output: ru8,
+                        slots: &[P0, P0],
+                    },
+                );
             }
             Case::LifetimeBadEscape => {
-                decls.func(f, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ru8], output: ru8, slots: &[P0, Region::Static] });
+                decls.func(
+                    f,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ru8],
+                        output: ru8,
+                        slots: &[P0, Region::Static],
+                    },
+                );
             }
         }
 
@@ -662,14 +1002,27 @@ fn legacy_const_generics_call_strips_zero_slot_const_args_soundly() {
         run_world(&fx, &b, f, root, &world, &decls)
     }
 
-    let ok_neon = crate::must_ok(run_case(Case::NeonVgetOk), "POSITIVE: vget_lane_u64(v, 0) must not hit ValueArgs");
+    let ok_neon = crate::must_ok(
+        run_case(Case::NeonVgetOk),
+        "POSITIVE: vget_lane_u64(v, 0) must not hit ValueArgs",
+    );
     assert!(ok_neon.lines.is_empty(), "POSITIVE neon: {:?}", ok_neon.lines);
 
-    let ok_lt = crate::must_ok(run_case(Case::LifetimeOk), "POSITIVE: lifetime-bearing legacy const call passes");
+    let ok_lt = crate::must_ok(
+        run_case(Case::LifetimeOk),
+        "POSITIVE: lifetime-bearing legacy const call passes",
+    );
     assert!(ok_lt.lines.is_empty(), "POSITIVE lifetime: {:?}", ok_lt.lines);
 
-    let bad_lt = crate::must_ok(run_case(Case::LifetimeBadEscape), "NEGATIVE: returning &'a u8 as &'static u8 through legacy const call must fail");
-    assert!(bad_lt.lines.iter().any(|l| l.contains("UnprovenOutlives")), "NEGATIVE lifetime: {:?}", bad_lt.lines);
+    let bad_lt = crate::must_ok(
+        run_case(Case::LifetimeBadEscape),
+        "NEGATIVE: returning &'a u8 as &'static u8 through legacy const call must fail",
+    );
+    assert!(
+        bad_lt.lines.iter().any(|l| l.contains("UnprovenOutlives")),
+        "NEGATIVE lifetime: {:?}",
+        bad_lt.lines
+    );
 
     // NEGATIVE control: genuine arity mismatch (no legacy const generic on callee) still refuses `ValueArgs`.
     let mut fx = Fx::new();
@@ -681,8 +1034,28 @@ fn legacy_const_generics_call_strips_zero_slot_const_args_soundly() {
     let mut decls = Decls::new();
     // Deliberately declare `plain`'s head with only 1 input so `sc.args.len() == 2 > sc.inputs.len() == 1`
     // while `g` has 0 const generic arguments.
-    decls.func(plain, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[u64t], output: u64t, slots: &[] });
-    decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[u64t], output: u64t, slots: &[] });
+    decls.func(
+        plain,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[u64t],
+            output: u64t,
+            slots: &[],
+        },
+    );
+    decls.func(
+        caller,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[u64t],
+            output: u64t,
+            slots: &[],
+        },
+    );
     let mut b = Bb::new();
     let pv = b.param("v");
     let lv = b.local(pv);
@@ -692,7 +1065,16 @@ fn legacy_const_generics_call_strips_zero_slot_const_args_soundly() {
     let root = b.block(&[], Some(c));
     let err = run_world(&fx, &b, caller, root, &Top100World::guarded(), &decls);
     assert!(
-        matches!(err, Err(Refusal { form: Form::OneRule { why: OneRuleWhy::Malformed { why: MalformedWhy::ValueArgs, .. }, .. }, .. })),
+        matches!(
+            err,
+            Err(Refusal {
+                form: Form::OneRule {
+                    why: OneRuleWhy::Malformed { why: MalformedWhy::ValueArgs, .. },
+                    ..
+                },
+                ..
+            })
+        ),
         "NEGATIVE: non-legacy arity mismatch must still refuse ValueArgs, got {err:?}"
     );
 }
@@ -761,7 +1143,12 @@ fn ex_proj_adt_implied_outlives_and_assoc_supertrait_static_soundness() {
         let d_plain_out = fx.alias(plain_user_tr, "Out", &[p0]);
 
         let raw_cv_list_p1 = fx.list(&[p1]);
-        let ex_proj_raw_mutex = fx.ty(PNode::ExProj { trait_: raw_cv, name: Name::of("RawMutex"), args: raw_cv_list_p1, term: p0 });
+        let ex_proj_raw_mutex = fx.ty(PNode::ExProj {
+            trait_: raw_cv,
+            name: Name::of("RawMutex"),
+            args: raw_cv_list_p1,
+            term: p0,
+        });
         let self_list = fx.list(&[p0]);
         let ex_unsigned_self = fx.ty(PNode::ExTrait(unsigned_tr, self_list));
         let out_self_list = fx.list(&[d_output_size]);
@@ -773,12 +1160,24 @@ fn ex_proj_adt_implied_outlives_and_assoc_supertrait_static_soundness() {
             Case::WaitWhileUntilOk => {
                 let b_cv = fx.bound(raw_cv, &[p1]);
                 let b_eq = fx.proj(raw_cv, &[p1], "RawMutex", p0);
-                fx.func("wait_while_until", 3, &[rmut_guard_until], unit, [b_cv, b_eq].into_iter().collect())
+                fx.func(
+                    "wait_while_until",
+                    3,
+                    &[rmut_guard_until],
+                    unit,
+                    [b_cv, b_eq].into_iter().collect(),
+                )
             }
             Case::WaitWhileUntilBadStatic => {
                 let b_cv = fx.bound(raw_cv, &[p1]);
                 let b_eq = fx.proj(raw_cv, &[p1], "RawMutex", p0);
-                fx.func("wait_while_until_bad", 3, &[rmut_guard_until, p0], unit, [b_cv, b_eq].into_iter().collect())
+                fx.func(
+                    "wait_while_until_bad",
+                    3,
+                    &[rmut_guard_until, p0],
+                    unit,
+                    [b_cv, b_eq].into_iter().collect(),
+                )
             }
             Case::WaitWhileOk => {
                 let b_cv = fx.bound(raw_cv, &[p0]);
@@ -786,7 +1185,13 @@ fn ex_proj_adt_implied_outlives_and_assoc_supertrait_static_soundness() {
             }
             Case::WaitWhileBadStatic => {
                 let b_cv = fx.bound(raw_cv, &[p0]);
-                fx.func("wait_while_bad", 2, &[rmut_guard_while, c_raw_mutex_p0], unit, [b_cv].into_iter().collect())
+                fx.func(
+                    "wait_while_bad",
+                    2,
+                    &[rmut_guard_while, c_raw_mutex_p0],
+                    unit,
+                    [b_cv].into_iter().collect(),
+                )
             }
             Case::DigestOutputSizeOk => {
                 let b_user = fx.bound(out_user_tr, &[p0]);
@@ -821,23 +1226,57 @@ fn ex_proj_adt_implied_outlives_and_assoc_supertrait_static_soundness() {
         decls.opaque_outlives(unsigned_tr, 0, 0, Region::Static);
 
         // `deref_mut<'m, 'a, R: 'a, T: 'a>(g: &'m mut MutexGuard<'a, R, T>) -> &'m mut T`
-        decls.func(deref_mut_fn, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rmut_guard_p01], output: rmut_p1, slots: &[P0, P1, P0] });
+        decls.func(
+            deref_mut_fn,
+            FnHead {
+                lifetimes: 2,
+                late: &[0, 1],
+                outlives: &[],
+                inputs: &[rmut_guard_p01],
+                output: rmut_p1,
+                slots: &[P0, P1, P0],
+            },
+        );
         decls.clause(deref_mut_fn, 0, 0, p0, &[]);
         decls.type_outlives(deref_mut_fn, 0, P1);
         decls.clause(deref_mut_fn, 1, 0, p1, &[]);
         decls.type_outlives(deref_mut_fn, 1, P1);
 
-        decls.func(need_static_fn, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: u8t, slots: &[] });
+        decls.func(
+            need_static_fn,
+            FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: u8t, slots: &[] },
+        );
         decls.clause(need_static_fn, 0, 0, p0, &[]);
         decls.type_outlives(need_static_fn, 0, Region::Static);
 
-        decls.func(need_static_val, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p0], output: unit, slots: &[] });
+        decls.func(
+            need_static_val,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[p0],
+                output: unit,
+                slots: &[],
+            },
+        );
         decls.clause(need_static_val, 0, 0, p0, &[]);
         decls.type_outlives(need_static_val, 0, Region::Static);
 
         let mut world = Top100World::guarded();
-        { 
-            world.adts.push((guard_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                guard_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.variances.push((guard_k, &[Variance::Co, Variance::Co, Variance::In]));
             world.field_counts.push((guard_k, 1));
             world.assoc_items.push((out_user_tr, Name::of("OutputSize"), out_assoc_item));
@@ -850,43 +1289,103 @@ fn ex_proj_adt_implied_outlives_and_assoc_supertrait_static_soundness() {
                 // the unnormalized head wrote `C::RawMutex`), exercising `adt_implied_param_bounds`
                 // + owner `ExProj` resolution even when `implied_given == true`.
                 world.give_implied = true;
-                { 
+                {
                     world.implied_params.push((2, P1));
                     world.implied_regions.push((P1, P0));
                 }
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rmut_guard_until], output: unit, slots: &[P0, P1] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[rmut_guard_until],
+                        output: unit,
+                        slots: &[P0, P1],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_proj_raw_mutex, &[]);
             }
             Case::WaitWhileUntilBadStatic => {
                 world.give_implied = true;
-                { 
+                {
                     world.implied_params.push((2, P1));
                     world.implied_regions.push((P1, P0));
                 }
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rmut_guard_until, p0], output: unit, slots: &[P0, P1] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[rmut_guard_until, p0],
+                        output: unit,
+                        slots: &[P0, P1],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_proj_raw_mutex, &[]);
             }
             Case::WaitWhileOk => {
                 world.give_implied = true;
-                { 
+                {
                     world.implied_params.push((1, P1));
                     world.implied_regions.push((P1, P0));
                 }
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rmut_guard_while], output: unit, slots: &[P0, P1] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[rmut_guard_while],
+                        output: unit,
+                        slots: &[P0, P1],
+                    },
+                );
             }
             Case::WaitWhileBadStatic => {
                 world.give_implied = true;
-                { 
+                {
                     world.implied_params.push((1, P1));
                     world.implied_regions.push((P1, P0));
                 }
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[rmut_guard_while, c_raw_mutex_p0], output: unit, slots: &[P0, P1] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[rmut_guard_while, c_raw_mutex_p0],
+                        output: unit,
+                        slots: &[P0, P1],
+                    },
+                );
             }
             Case::DigestOutputSizeOk => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[d_output_size], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[d_output_size],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
             }
             Case::DigestOutputSizeBadPlain => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[d_plain_out], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[d_plain_out],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
             }
         }
 
@@ -922,23 +1421,53 @@ fn ex_proj_adt_implied_outlives_and_assoc_supertrait_static_soundness() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok_until = crate::must_ok(run_case(Case::WaitWhileUntilOk), "POSITIVE: wait_while_until resolves R: 'g via ExProj + MutexGuard field");
+    let ok_until = crate::must_ok(
+        run_case(Case::WaitWhileUntilOk),
+        "POSITIVE: wait_while_until resolves R: 'g via ExProj + MutexGuard field",
+    );
     assert!(ok_until.lines.is_empty(), "POSITIVE wait_while_until: {:?}", ok_until.lines);
 
-    let ok_while = crate::must_ok(run_case(Case::WaitWhileOk), "POSITIVE: wait_while proves C::RawMutex: 'g via ADT-implied alias bound");
+    let ok_while = crate::must_ok(
+        run_case(Case::WaitWhileOk),
+        "POSITIVE: wait_while proves C::RawMutex: 'g via ADT-implied alias bound",
+    );
     assert!(ok_while.lines.is_empty(), "POSITIVE wait_while: {:?}", ok_while.lines);
 
-    let ok_digest = crate::must_ok(run_case(Case::DigestOutputSizeOk), "POSITIVE: digest::output_size proves OutputSize: 'static via ArraySize -> Unsigned -> 'static");
+    let ok_digest = crate::must_ok(
+        run_case(Case::DigestOutputSizeOk),
+        "POSITIVE: digest::output_size proves OutputSize: 'static via ArraySize -> Unsigned -> 'static",
+    );
     assert!(ok_digest.lines.is_empty(), "POSITIVE digest output_size: {:?}", ok_digest.lines);
 
-    let bad_until = crate::must_ok(run_case(Case::WaitWhileUntilBadStatic), "NEGATIVE: R: 'static not implied by MutexGuard<'g, C::RawMutex, T>");
-    assert!(bad_until.lines.iter().any(|l| l.contains("UnprovenOutlives")), "NEGATIVE wait_while_until static: {:?}", bad_until.lines);
+    let bad_until = crate::must_ok(
+        run_case(Case::WaitWhileUntilBadStatic),
+        "NEGATIVE: R: 'static not implied by MutexGuard<'g, C::RawMutex, T>",
+    );
+    assert!(
+        bad_until.lines.iter().any(|l| l.contains("UnprovenOutlives")),
+        "NEGATIVE wait_while_until static: {:?}",
+        bad_until.lines
+    );
 
-    let bad_while = crate::must_ok(run_case(Case::WaitWhileBadStatic), "NEGATIVE: C::RawMutex: 'static not implied by MutexGuard<'g, C::RawMutex, T>");
-    assert!(bad_while.lines.iter().any(|l| l.contains("UnprovenOutlives")), "NEGATIVE wait_while static: {:?}", bad_while.lines);
+    let bad_while = crate::must_ok(
+        run_case(Case::WaitWhileBadStatic),
+        "NEGATIVE: C::RawMutex: 'static not implied by MutexGuard<'g, C::RawMutex, T>",
+    );
+    assert!(
+        bad_while.lines.iter().any(|l| l.contains("UnprovenOutlives")),
+        "NEGATIVE wait_while static: {:?}",
+        bad_while.lines
+    );
 
-    let bad_plain = crate::must_ok(run_case(Case::DigestOutputSizeBadPlain), "NEGATIVE: PlainBound without : 'static must still fail UnprovenOutlives");
-    assert!(bad_plain.lines.iter().any(|l| l.contains("UnprovenOutlives")), "NEGATIVE plain assoc bound: {:?}", bad_plain.lines);
+    let bad_plain = crate::must_ok(
+        run_case(Case::DigestOutputSizeBadPlain),
+        "NEGATIVE: PlainBound without : 'static must still fail UnprovenOutlives",
+    );
+    assert!(
+        bad_plain.lines.iter().any(|l| l.contains("UnprovenOutlives")),
+        "NEGATIVE plain assoc bound: {:?}",
+        bad_plain.lines
+    );
 }
 
 /// 5. `Malformed { why: ValueArgs }` on C-variadic calls with lifetime-bearing trailing arguments
@@ -967,12 +1496,32 @@ fn c_variadic_call_accepts_lifetime_bearing_trailing_args_soundly() {
 
         let mut decls = Decls::new();
         // Fixed signature has only 1 parameter (`num: c_long`); trailing `&i32` and `i32` are `...`.
-        decls.func(syscall, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[i64t], output: i64t, slots: &[] });
-        decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: i64t, slots: &[] });
+        decls.func(
+            syscall,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[i64t],
+                output: i64t,
+                slots: &[],
+            },
+        );
+        decls.func(
+            caller,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: i64t,
+                slots: &[],
+            },
+        );
 
         let mut world = Top100World::guarded();
         if !matches!(case, Case::NonVariadicRefuses) {
-            { 
+            {
                 world.c_variadics.push(syscall);
             }
         }
@@ -1014,15 +1563,30 @@ fn c_variadic_call_accepts_lifetime_bearing_trailing_args_soundly() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok = crate::must_ok(run_case(Case::SyscallRefOk), "POSITIVE: c_variadic syscall(SYS, &x, op) must not hit ValueArgs");
+    let ok = crate::must_ok(
+        run_case(Case::SyscallRefOk),
+        "POSITIVE: c_variadic syscall(SYS, &x, op) must not hit ValueArgs",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE syscall: {:?}", ok.lines);
 
-    let conflict = crate::must_ok(run_case(Case::SyscallRefConflict), "NEGATIVE: mutating x while &x is passed to c_variadic must be checked");
+    let conflict = crate::must_ok(
+        run_case(Case::SyscallRefConflict),
+        "NEGATIVE: mutating x while &x is passed to c_variadic must be checked",
+    );
     assert!(!conflict.lines.is_empty(), "NEGATIVE conflict must report a borrow error");
 
     let err = run_case(Case::NonVariadicRefuses);
     assert!(
-        matches!(err, Err(Refusal { form: Form::OneRule { why: OneRuleWhy::Malformed { why: MalformedWhy::ValueArgs, .. }, .. }, .. })),
+        matches!(
+            err,
+            Err(Refusal {
+                form: Form::OneRule {
+                    why: OneRuleWhy::Malformed { why: MalformedWhy::ValueArgs, .. },
+                    ..
+                },
+                ..
+            })
+        ),
         "NEGATIVE: non-variadic arity mismatch with ref arg must still refuse ValueArgs, got {err:?}"
     );
 }
@@ -1063,11 +1627,19 @@ fn slice_index_exproj_get_avoids_param_outlives_unread_end_to_end() {
 
         let p0_slice_idx = fx.bound(slice_idx_tr, &[p0, slice_u8]);
         let p0_slice_proj = fx.proj(slice_idx_tr, &[p0, slice_u8], "Output", slice_u8);
-        let slice_get = fx.func("slice_get", 1, &[slice_ref, p0], ref_p0_out, [p0_slice_idx].into_iter().collect());
+        let slice_get = fx.func(
+            "slice_get",
+            1,
+            &[slice_ref, p0],
+            ref_p0_out,
+            [p0_slice_idx].into_iter().collect(),
+        );
 
         let unit = fx.unit();
         let caller_clauses = match case {
-            Case::ExProjOk | Case::BadLifetimeOutlives => [p0_slice_idx, p0_slice_proj].into_iter().collect(),
+            Case::ExProjOk | Case::BadLifetimeOutlives => {
+                [p0_slice_idx, p0_slice_proj].into_iter().collect()
+            }
             Case::NoExProjDemandsParamOutlives => [p0_slice_idx].into_iter().collect(),
         };
         let caller_out = match case {
@@ -1078,7 +1650,12 @@ fn slice_index_exproj_get_avoids_param_outlives_unread_end_to_end() {
 
         let ex_args = fx.list(&[p0, slice_u8]);
         let ex_trait = fx.ty(PNode::ExTrait(slice_idx_tr, ex_args));
-        let ex_proj = fx.ty(PNode::ExProj { trait_: slice_idx_tr, name: Name::of("Output"), args: ex_args, term: slice_u8 });
+        let ex_proj = fx.ty(PNode::ExProj {
+            trait_: slice_idx_tr,
+            name: Name::of("Output"),
+            args: ex_args,
+            term: slice_u8,
+        });
         fx.finish();
 
         let mut decls = Decls::new();
@@ -1089,19 +1666,59 @@ fn slice_index_exproj_get_avoids_param_outlives_unread_end_to_end() {
         // `slice_get<'a, I>(s: SliceRef<'a>, idx: I) -> &'a <I as SliceIndex<Bytes>>::Output`
         // `SliceRef<'a>` is invariant (no reborrow), so `'a` is exact universal `'o0` and
         // `<I as SliceIndex<Bytes>>::Output: 'a` directly demands `ρ_R: 'a` if unnormalized.
-        decls.func(slice_get, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[slice_ref, p0], output: ref_p0_out, slots: &[P0, P0] });
+        decls.func(
+            slice_get,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[slice_ref, p0],
+                output: ref_p0_out,
+                slots: &[P0, P0],
+            },
+        );
         match case {
             Case::ExProjOk => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[slice_ref, p0], output: ref_slice, slots: &[P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[slice_ref, p0],
+                        output: ref_slice,
+                        slots: &[P0, P0],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_trait, &[]);
                 decls.clause(caller, 1, 0, ex_proj, &[]);
             }
             Case::NoExProjDemandsParamOutlives => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[slice_ref, p0], output: unit, slots: &[P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[slice_ref, p0],
+                        output: unit,
+                        slots: &[P0],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_trait, &[]);
             }
             Case::BadLifetimeOutlives => {
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[slice_ref, p0], output: ref_slice, slots: &[P0, P1] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[slice_ref, p0],
+                        output: ref_slice,
+                        slots: &[P0, P1],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_trait, &[]);
                 decls.clause(caller, 1, 0, ex_proj, &[]);
             }
@@ -1109,11 +1726,19 @@ fn slice_index_exproj_get_avoids_param_outlives_unread_end_to_end() {
 
         let mut world = Top100World::guarded();
         const INV: [Variance; 1] = [Variance::In];
-        { 
+        {
             world.variances.push((slice_ref_k, &INV));
             world.adts.push((
                 slice_ref_k,
-                AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false },
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
             ));
         }
 
@@ -1134,17 +1759,26 @@ fn slice_index_exproj_get_avoids_param_outlives_unread_end_to_end() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok = crate::must_ok(run_case(Case::ExProjOk), "POSITIVE: R: SliceIndex<Bytes, Output = Bytes> must check cleanly");
+    let ok = crate::must_ok(
+        run_case(Case::ExProjOk),
+        "POSITIVE: R: SliceIndex<Bytes, Output = Bytes> must check cleanly",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE get_range: {:?}", ok.lines);
 
-    let unread = crate::must_ok(run_case(Case::NoExProjDemandsParamOutlives), "NEGATIVE CONTROL 1: without Output = Bytes, must check and fail UnprovenOutlives on ρ_R");
+    let unread = crate::must_ok(
+        run_case(Case::NoExProjDemandsParamOutlives),
+        "NEGATIVE CONTROL 1: without Output = Bytes, must check and fail UnprovenOutlives on ρ_R",
+    );
     assert!(
         unread.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE CONTROL 1: without Output = Bytes, unnormalized alias must still demand ρ_R: 'a (UnprovenOutlives), got {:?}",
         unread.lines
     );
 
-    let bad_lt = crate::must_ok(run_case(Case::BadLifetimeOutlives), "NEGATIVE CONTROL 2: unrelated lifetimes must check and report error");
+    let bad_lt = crate::must_ok(
+        run_case(Case::BadLifetimeOutlives),
+        "NEGATIVE CONTROL 2: unrelated lifetimes must check and report error",
+    );
     assert!(
         bad_lt.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE CONTROL 2: returning &'a mut Bytes as &'b mut Bytes must report UnprovenOutlives: {:?}",
@@ -1185,9 +1819,22 @@ fn loose_generic_row_at_call_does_not_shadow_owner_trait_impl() {
         let comb_iter = fx.bound(iter_tr, &[comb_alias]);
         let p0_has_comb = fx.bound(has_comb, &[p0]);
 
-        let imp_tc = fx.imp("impl<T> Iter for TC<T>", 1, tc_p0, Some((iter_tr, &[])), &[("Item", p0)], Default::default());
+        let imp_tc = fx.imp(
+            "impl<T> Iter for TC<T>",
+            1,
+            tc_p0,
+            Some((iter_tr, &[])),
+            &[("Item", p0)],
+            Default::default(),
+        );
         let pass_item = fx.func("pass_item", 1, &[ref_p0_item], ref_p0_item, Default::default());
-        let caller = fx.func("tc_fold", 1, &[ref_p0], ref_p0, [p0_has_comb, comb_iter].into_iter().collect());
+        let caller = fx.func(
+            "tc_fold",
+            1,
+            &[ref_p0],
+            ref_p0,
+            [p0_has_comb, comb_iter].into_iter().collect(),
+        );
         fx.finish();
 
         let mut decls = Decls::new();
@@ -1195,22 +1842,61 @@ fn loose_generic_row_at_call_does_not_shadow_owner_trait_impl() {
         decls.trait_(has_comb, 0);
         decls.trait_(iter_tr, 0);
         decls.alias(iter_tr, "Item", 0);
-        decls.imp(imp_tc, ImplHead { lifetimes: 0, outlives: &[], self_ty: tc_p0, self_slots: &[], trait_ref: Some((iter_tr, &[], &[])) });
+        decls.imp(
+            imp_tc,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: tc_p0,
+                self_slots: &[],
+                trait_ref: Some((iter_tr, &[], &[])),
+            },
+        );
         decls.impl_assoc(imp_tc, "Item", p0, &[]);
-        decls.func(pass_item, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_p0_item], output: ref_p0_item, slots: &[P0, P0] });
+        decls.func(
+            pass_item,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[ref_p0_item],
+                output: ref_p0_item,
+                slots: &[P0, P0],
+            },
+        );
         match case {
             Case::WithOtiOk | Case::WithoutOtiRefuses => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_p0], output: ref_p0, slots: &[P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ref_p0],
+                        output: ref_p0,
+                        slots: &[P0, P0],
+                    },
+                );
             }
             Case::WithOtiBadLifetime => {
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[ref_p0], output: ref_p0, slots: &[P0, P1] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[ref_p0],
+                        output: ref_p0,
+                        slots: &[P0, P1],
+                    },
+                );
             }
         }
 
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
         const CO: [Variance; 1] = [Variance::Co];
-        { 
+        {
             world.variances.push((tc_k, &CO));
         }
         if matches!(case, Case::WithOtiOk | Case::WithOtiBadLifetime) {
@@ -1238,7 +1924,14 @@ fn loose_generic_row_at_call_does_not_shadow_owner_trait_impl() {
         // Inject the exact `Keyed::Unknown` non-`Impl` row at `call`: `<<T as HasComb>::Comb as Iter>::Item`
         // (`Selected::Generic`) alongside `<TC<T> as Iter>::Item` (removing any auto-filed Impl row).
         c.selected.retain(|r| !(r.expr == call && r.trait_ == iter_tr));
-        let comb_ty = crate::must_ok(c.types.intern(PNode::Alias { trait_: has_comb, name: Name::of("Comb"), args: List::EMPTY }), "alias");
+        let comb_ty = crate::must_ok(
+            c.types.intern(PNode::Alias {
+                trait_: has_comb,
+                name: Name::of("Comb"),
+                args: List::EMPTY,
+            }),
+            "alias",
+        );
         let comb_args = crate::must_ok(c.types.intern_list(&[comb_ty]), "comb args");
         c.selected.push(Projected {
             expr: call,
@@ -1253,10 +1946,16 @@ fn loose_generic_row_at_call_does_not_shadow_owner_trait_impl() {
         region_fixture::lower(&fx, &view, &mut c, &world, &decls, Plant::None)
     }
 
-    let ok = crate::must_ok(run_case(Case::WithOtiOk), "POSITIVE: loose Generic row on alias must not shadow owner_trait_impl");
+    let ok = crate::must_ok(
+        run_case(Case::WithOtiOk),
+        "POSITIVE: loose Generic row on alias must not shadow owner_trait_impl",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE tc_fold: {:?}", ok.lines);
 
-    let bad_lt = crate::must_ok(run_case(Case::WithOtiBadLifetime), "NEGATIVE CONTROL 1: unrelated lifetimes must check and fail");
+    let bad_lt = crate::must_ok(
+        run_case(Case::WithOtiBadLifetime),
+        "NEGATIVE CONTROL 1: unrelated lifetimes must check and fail",
+    );
     assert!(
         bad_lt.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE CONTROL 1: returning &'a T as &'b T must report UnprovenOutlives: {:?}",
@@ -1265,7 +1964,10 @@ fn loose_generic_row_at_call_does_not_shadow_owner_trait_impl() {
 
     let no_oti = run_case(Case::WithoutOtiRefuses);
     assert!(
-        matches!(no_oti, Err(Refusal { form: Form::OneRule { why: OneRuleWhy::Unselected { .. }, .. }, .. })),
+        matches!(
+            no_oti,
+            Err(Refusal { form: Form::OneRule { why: OneRuleWhy::Unselected { .. }, .. }, .. })
+        ),
         "NEGATIVE CONTROL 2: without owner_trait_impl, loose Generic row must still refuse Unselected, got {no_oti:?}"
     );
 }
@@ -1302,9 +2004,20 @@ fn param_env_exproj_lays_visitor_value_regions_for_serde() {
         let v_val = fx.alias(visitor_tr, "Value", &[p0]);
         let v_vis = fx.bound(visitor_tr, &[p0]);
         let v_proj = fx.proj(visitor_tr, &[p0], "Value", content_ty);
-        let caller = fx.func("deserialize_any", 1, &[content_ty], v_val, [v_vis, v_proj].into_iter().collect());
+        let caller = fx.func(
+            "deserialize_any",
+            1,
+            &[content_ty],
+            v_val,
+            [v_vis, v_proj].into_iter().collect(),
+        );
         let p0_list = fx.list(&[p0]);
-        let ex_proj = fx.ty(PNode::ExProj { trait_: visitor_tr, name: Name::of("Value"), args: p0_list, term: content_ty });
+        let ex_proj = fx.ty(PNode::ExProj {
+            trait_: visitor_tr,
+            name: Name::of("Value"),
+            args: p0_list,
+            term: content_ty,
+        });
         fx.finish();
 
         let mut decls = Decls::new();
@@ -1315,19 +2028,49 @@ fn param_env_exproj_lays_visitor_value_regions_for_serde() {
             Case::MatchingDeOk => {
                 // `fn deserialize_any<'de, V>(c: Content<'de>) -> <V as Visitor<'de>>::Value`
                 // `where V: Visitor<'de, Value = Content<'de>>`
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[content_ty], output: v_val, slots: &[P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[content_ty],
+                        output: v_val,
+                        slots: &[P0, P0],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_proj, &[P0, P0]);
             }
             Case::WrongReturnLifetimeBad => {
                 // `fn deserialize_any<'de, 'other, V>(c: Content<'other>) -> <V as Visitor<'de>>::Value`
                 // `where V: Visitor<'de, Value = Content<'de>>`
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[content_ty], output: v_val, slots: &[P1, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[content_ty],
+                        output: v_val,
+                        slots: &[P1, P0],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_proj, &[P0, P0]);
             }
             Case::MismatchedClauseLifetimeBad => {
                 // `fn deserialize_any<'de, 'other, V>(c: Content<'other>) -> <V as Visitor<'de>>::Value`
                 // `where V: Visitor<'other, Value = Content<'other>>` (does NOT match `Visitor<'de>`!)
-                decls.func(caller, FnHead { lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &[content_ty], output: v_val, slots: &[P1, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &[content_ty],
+                        output: v_val,
+                        slots: &[P1, P0],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_proj, &[P1, P1]);
             }
         }
@@ -1335,11 +2078,19 @@ fn param_env_exproj_lays_visitor_value_regions_for_serde() {
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
         const CO: [Variance; 1] = [Variance::Co];
-        { 
+        {
             world.variances.push((content_k, &CO));
             world.adts.push((
                 content_k,
-                AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false },
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
             ));
         }
 
@@ -1367,18 +2118,27 @@ fn param_env_exproj_lays_visitor_value_regions_for_serde() {
         region_fixture::lower(&fx, &view, &mut c, &world, &decls, Plant::None)
     }
 
-    let ok = crate::must_ok(run_case(Case::MatchingDeOk), "POSITIVE: ParamEnv ExProj Visitor<'de, Value = Content<'de>> must lay 'de cleanly");
+    let ok = crate::must_ok(
+        run_case(Case::MatchingDeOk),
+        "POSITIVE: ParamEnv ExProj Visitor<'de, Value = Content<'de>> must lay 'de cleanly",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE serde deserialize_any: {:?}", ok.lines);
     assert!(ok.coarse.is_none(), "POSITIVE serde must not be coarse: {:?}", ok.coarse);
 
-    let bad_ret = crate::must_ok(run_case(Case::WrongReturnLifetimeBad), "NEGATIVE CONTROL 1: Content<'other> as Content<'de> must check and fail");
+    let bad_ret = crate::must_ok(
+        run_case(Case::WrongReturnLifetimeBad),
+        "NEGATIVE CONTROL 1: Content<'other> as Content<'de> must check and fail",
+    );
     assert!(
         bad_ret.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE CONTROL 1: returning Content<'other> as V::Value (= Content<'de>) must report UnprovenOutlives: {:?}",
         bad_ret.lines
     );
 
-    let bad_clause = crate::must_ok(run_case(Case::MismatchedClauseLifetimeBad), "NEGATIVE CONTROL 2: mismatched Visitor<'other> clause must not match Visitor<'de>");
+    let bad_clause = crate::must_ok(
+        run_case(Case::MismatchedClauseLifetimeBad),
+        "NEGATIVE CONTROL 2: mismatched Visitor<'other> clause must not match Visitor<'de>",
+    );
     assert!(
         bad_clause.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE CONTROL 2: Visitor<'other, Value = Content<'other>> must NOT match Visitor<'de>::Value: {:?}",
@@ -1407,7 +2167,14 @@ fn selected_rows_other_param_proj_eq_and_opaque_end_to_end() {
 
         let fi = fx.tr("FI", 1, Default::default(), &["Error"]);
         let my_from = fx.tr("MyFrom", 2, Default::default(), &[]);
-        let impl_refl = fx.imp("impl<A> MyFrom<A> for A", 1, p0, Some((my_from, &[p0])), &[], Default::default());
+        let impl_refl = fx.imp(
+            "impl<A> MyFrom<A> for A",
+            1,
+            p0,
+            Some((my_from, &[p0])),
+            &[],
+            Default::default(),
+        );
 
         let p0_from_p1 = fx.bound(my_from, &[p0, p1]);
         fx.func("need_from", 2, &[p1], unit, [p0_from_p1].into_iter().collect());
@@ -1417,11 +2184,23 @@ fn selected_rows_other_param_proj_eq_and_opaque_end_to_end() {
         let t_err = fx.alias(fi, "Error", &[p0]);
         let u_err_eq_t_err = fx.proj(fi, &[p1], "Error", t_err);
         let e_from_t_err = fx.bound(my_from, &[p2, t_err]);
-        let caller_ok = fx.func("caller_ok", 3, &[p2], unit, [t_fi, u_fi, u_err_eq_t_err, e_from_t_err].into_iter().collect());
+        let caller_ok = fx.func(
+            "caller_ok",
+            3,
+            &[p2],
+            unit,
+            [t_fi, u_fi, u_err_eq_t_err, e_from_t_err].into_iter().collect(),
+        );
 
         let t_err_eq_e = fx.proj(fi, &[p0], "Error", p1);
         let e1_from_t_err = fx.bound(my_from, &[p1, t_err]);
-        let caller_equated = fx.func("caller_equated", 2, &[p1], unit, [t_fi, t_err_eq_e, e1_from_t_err].into_iter().collect());
+        let caller_equated = fx.func(
+            "caller_equated",
+            2,
+            &[p1],
+            unit,
+            [t_fi, t_err_eq_e, e1_from_t_err].into_iter().collect(),
+        );
         fx.finish();
 
         // Positive: `U: FI<Error = T::Error>` keeps `T::Error` rigid -> `Selected::Impl(impl_refl)`.
@@ -1455,7 +2234,9 @@ fn selected_rows_other_param_proj_eq_and_opaque_end_to_end() {
         assert!(c2.diags.is_empty(), "Part A NEGATIVE diags: {:?}", c2.diags);
         let rows2 = c2.call_selections(call2);
         assert!(
-            rows2.iter().any(|r| r.trait_ == my_from && r.name.is_none() && matches!(r.selected, blaze_typeck::Selected::ParamEnv { clause: 2 })),
+            rows2.iter().any(|r| r.trait_ == my_from
+                && r.name.is_none()
+                && matches!(r.selected, blaze_typeck::Selected::ParamEnv { clause: 2 })),
             "Part A NEGATIVE CONTROL: expected Selected::ParamEnv {{ clause: 2 }}, got {rows2:?}"
         );
     }
@@ -1497,7 +2278,8 @@ fn selected_rows_other_param_proj_eq_and_opaque_end_to_end() {
 
         let caller_ok = fx.func("caller_ok", 1, &[], unit, [p0_into].into_iter().collect());
         let op_into = fx.bound(into_iter_tr, &[op_ty]);
-        let caller_same_opaque = fx.func("caller_same_opaque", 0, &[], unit, [op_into].into_iter().collect());
+        let caller_same_opaque =
+            fx.func("caller_same_opaque", 0, &[], unit, [op_into].into_iter().collect());
         fx.finish();
 
         // Positive: generic `G: IntoIter` must not shadow `impl<T: Iter> IntoIter for T` for `Opaque`.
@@ -1523,7 +2305,9 @@ fn selected_rows_other_param_proj_eq_and_opaque_end_to_end() {
         assert!(c2.diags.is_empty(), "Part B NEGATIVE diags: {:?}", c2.diags);
         let rows2 = c2.call_selections(call);
         assert!(
-            rows2.iter().any(|r| r.trait_ == into_iter_tr && r.name.is_none() && matches!(r.selected, blaze_typeck::Selected::OpaqueBound)),
+            rows2.iter().any(|r| r.trait_ == into_iter_tr
+                && r.name.is_none()
+                && matches!(r.selected, blaze_typeck::Selected::OpaqueBound)),
             "Part B NEGATIVE CONTROL: expected Selected::OpaqueBound, got {rows2:?}"
         );
     }
@@ -1559,13 +2343,37 @@ fn mut_empty_slice_index_promotion_and_non_empty_negative() {
         let u8_ = fx.u8();
         let slice_u8 = fx.ty(PNode::Slice(u8_));
         let mut_slice_u8 = fx.r(Mutbl::Mut, slice_u8);
-        fx.imp("impl Index<RangeFull> for [u8]", 0, slice_u8, Some((index_tr, &[rf_ty])), &[("Output", slice_u8)], Default::default());
-        fx.imp("impl IndexMut<RangeFull> for [u8]", 0, slice_u8, Some((index_mut, &[rf_ty])), &[], Default::default());
+        fx.imp(
+            "impl Index<RangeFull> for [u8]",
+            0,
+            slice_u8,
+            Some((index_tr, &[rf_ty])),
+            &[("Output", slice_u8)],
+            Default::default(),
+        );
+        fx.imp(
+            "impl IndexMut<RangeFull> for [u8]",
+            0,
+            slice_u8,
+            Some((index_mut, &[rf_ty])),
+            &[],
+            Default::default(),
+        );
         let caller = fx.func("empty_slice_mut", 0, &[], mut_slice_u8, Default::default());
         fx.finish();
 
         let mut decls = Decls::new();
-        decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: mut_slice_u8, slots: &[Region::Static] });
+        decls.func(
+            caller,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: mut_slice_u8,
+                slots: &[Region::Static],
+            },
+        );
 
         let mut b = Bb::new();
         let arr = if empty {
@@ -1582,10 +2390,20 @@ fn mut_empty_slice_index_promotion_and_non_empty_negative() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok = crate::must_ok(run_case(true), "POSITIVE: `&mut [][..]` as `&'static mut [u8]` must lower cleanly");
-    assert!(ok.lines.is_empty(), "POSITIVE `&mut [][..]`: expected 0 borrow errors, got {:?}", ok.lines);
+    let ok = crate::must_ok(
+        run_case(true),
+        "POSITIVE: `&mut [][..]` as `&'static mut [u8]` must lower cleanly",
+    );
+    assert!(
+        ok.lines.is_empty(),
+        "POSITIVE `&mut [][..]`: expected 0 borrow errors, got {:?}",
+        ok.lines
+    );
 
-    let bad = crate::must_ok(run_case(false), "NEGATIVE: `&mut [1u8][..]` lowers cleanly so borrowck rejects it");
+    let bad = crate::must_ok(
+        run_case(false),
+        "NEGATIVE: `&mut [1u8][..]` lowers cleanly so borrowck rejects it",
+    );
     assert!(
         !bad.lines.is_empty(),
         "NEGATIVE: `&mut [1u8][..]` as `&'static mut [u8]` MUST fail borrowck as returning ref to local"
@@ -1620,43 +2438,124 @@ fn winnow_direct_match_fndef_and_multi_arm_enum_callable_soundness() {
         let bool_ = fx.ty(PNode::Bool);
         let fn_list = fx.list(&[rms, unit]);
         let fn_ty = fx.ty(PNode::FnPtr(fn_list, blaze_typeck::FnPtrHeader::RUST));
-        let (infix_k, _) = fx.enum_("Infix", 0, &[("Left", &[u8_, fn_ty]), ("Right", &[u8_, fn_ty])]);
+        let (infix_k, _) =
+            fx.enum_("Infix", 0, &[("Left", &[u8_, fn_ty]), ("Right", &[u8_, fn_ty])]);
         let infix_ty = fx.adt(infix_k, &[]);
         let mk = fx.func("mk", 0, &[], st, Default::default());
         let f1 = fx.func("f1", 0, &[rms], unit, Default::default());
         let f2 = fx.func("f2", 0, &[rms], unit, Default::default());
         let need_static = fx.func("need_static", 0, &[rms], unit, Default::default());
         let caller = match case {
-            Case::DirectMatchOk | Case::DirectMatchBadStatic => fx.func("caller", 0, &[bool_], unit, Default::default()),
-            Case::EnumMatchTupleOk | Case::EnumMatchTupleDisagree => fx.func("caller", 0, &[infix_ty], unit, Default::default()),
+            Case::DirectMatchOk | Case::DirectMatchBadStatic => {
+                fx.func("caller", 0, &[bool_], unit, Default::default())
+            }
+            Case::EnumMatchTupleOk | Case::EnumMatchTupleDisagree => {
+                fx.func("caller", 0, &[infix_ty], unit, Default::default())
+            }
         };
         fx.finish();
 
         let mut decls = Decls::new();
         decls.adt(s_k, 0);
         decls.adt(infix_k, 0);
-        decls.func(mk, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] });
-        decls.func(f1, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rms], output: unit, slots: &[P0] });
-        decls.func(f2, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rms], output: unit, slots: &[P0] });
-        decls.func(need_static, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[rms], output: unit, slots: &[Region::Static] });
+        decls.func(
+            mk,
+            FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] },
+        );
+        decls.func(
+            f1,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[P0],
+            },
+        );
+        decls.func(
+            f2,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[P0],
+            },
+        );
+        decls.func(
+            need_static,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[Region::Static],
+            },
+        );
         let bound0 = Region::Late { binder: 0, var: 0 };
         decls.field(infix_k, 0, 1, fn_ty, &[bound0]);
-        let right_slot = if matches!(case, Case::EnumMatchTupleDisagree) { Region::Static } else { bound0 };
+        let right_slot =
+            if matches!(case, Case::EnumMatchTupleDisagree) { Region::Static } else { bound0 };
         decls.field(infix_k, 1, 1, fn_ty, &[right_slot]);
         match case {
             Case::DirectMatchOk | Case::DirectMatchBadStatic => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[bool_], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[bool_],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
             }
             Case::EnumMatchTupleOk | Case::EnumMatchTupleDisagree => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[infix_ty], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[infix_ty],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
             }
         }
 
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
-        { 
-            world.adts.push((s_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
-            world.adts.push((infix_k, AdtFacts { copy: true, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: true, is_box: false }));
+        {
+            world.adts.push((
+                s_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                infix_k,
+                AdtFacts {
+                    copy: true,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: true,
+                    is_box: false,
+                },
+            ));
             world.variant_field_counts.push((infix_k, 0, 2));
             world.variant_field_counts.push((infix_k, 1, 2));
         }
@@ -1671,7 +2570,11 @@ fn winnow_direct_match_fndef_and_multi_arm_enum_callable_soundness() {
                 let st_s = b.let_(ps, None, call_mk);
                 let lflag = b.local(pflag);
                 let pf1 = b.path(&["f1"]);
-                let pf2 = b.path(&[if matches!(case, Case::DirectMatchOk) { "f2" } else { "need_static" }]);
+                let pf2 = b.path(&[if matches!(case, Case::DirectMatchOk) {
+                    "f2"
+                } else {
+                    "need_static"
+                }]);
                 let pat_t = b.lit_pat(blaze_typeck::Lit::Bool(true));
                 let pat_f = b.wild();
                 let m = b.match_(lflag, &[(pat_t, pf1), (pat_f, pf2)]);
@@ -1716,13 +2619,25 @@ fn winnow_direct_match_fndef_and_multi_arm_enum_callable_soundness() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok1 = crate::must_ok(run_case(Case::DirectMatchOk), "POSITIVE 1: direct match over FnDef leaves lowers cleanly");
+    let ok1 = crate::must_ok(
+        run_case(Case::DirectMatchOk),
+        "POSITIVE 1: direct match over FnDef leaves lowers cleanly",
+    );
     assert!(ok1.lines.is_empty(), "POSITIVE 1 direct match: {:?}", ok1.lines);
 
-    let bad1 = crate::must_ok(run_case(Case::DirectMatchBadStatic), "NEGATIVE 1: lowers so borrowck enforces static arm");
-    assert!(!bad1.lines.is_empty(), "NEGATIVE 1: static arm in direct match MUST fail borrowck on local &mut s");
+    let bad1 = crate::must_ok(
+        run_case(Case::DirectMatchBadStatic),
+        "NEGATIVE 1: lowers so borrowck enforces static arm",
+    );
+    assert!(
+        !bad1.lines.is_empty(),
+        "NEGATIVE 1: static arm in direct match MUST fail borrowck on local &mut s"
+    );
 
-    let ok2 = crate::must_ok(run_case(Case::EnumMatchTupleOk), "POSITIVE 2: multi-arm match tuple enum field lowers cleanly");
+    let ok2 = crate::must_ok(
+        run_case(Case::EnumMatchTupleOk),
+        "POSITIVE 2: multi-arm match tuple enum field lowers cleanly",
+    );
     assert!(ok2.lines.is_empty(), "POSITIVE 2 enum match tuple: {:?}", ok2.lines);
 
     let bad2 = run_case(Case::EnumMatchTupleDisagree);
@@ -1765,16 +2680,70 @@ fn prettyplease_reassigned_mut_fndef_local_soundness() {
 
         let mut decls = Decls::new();
         decls.adt(s_k, 0);
-        decls.func(mk, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] });
-        decls.func(f1, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rms], output: unit, slots: &[P0] });
-        decls.func(f2, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rms], output: unit, slots: &[P0] });
-        decls.func(need_static, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[rms], output: unit, slots: &[Region::Static] });
-        decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] });
+        decls.func(
+            mk,
+            FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] },
+        );
+        decls.func(
+            f1,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[P0],
+            },
+        );
+        decls.func(
+            f2,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[P0],
+            },
+        );
+        decls.func(
+            need_static,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[Region::Static],
+            },
+        );
+        decls.func(
+            caller,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: unit,
+                slots: &[],
+            },
+        );
 
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
-        { 
-            world.adts.push((s_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                s_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
         }
 
         let mut b = Bb::new();
@@ -1816,11 +2785,20 @@ fn prettyplease_reassigned_mut_fndef_local_soundness() {
         region_fixture::run(&fx, &view, &world, &decls, Plant::None)
     }
 
-    let ok = crate::must_ok(run_case(Case::Ok), "POSITIVE: directly reassigned mut FnDef local lowers cleanly");
+    let ok = crate::must_ok(
+        run_case(Case::Ok),
+        "POSITIVE: directly reassigned mut FnDef local lowers cleanly",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE reassigned mut FnDef: {:?}", ok.lines);
 
-    let bad_static = crate::must_ok(run_case(Case::BadStaticReassign), "NEGATIVE 1: lowers so borrowck enforces static reassignment");
-    assert!(!bad_static.lines.is_empty(), "NEGATIVE 1: reassigned &'static mut S fn MUST fail borrowck");
+    let bad_static = crate::must_ok(
+        run_case(Case::BadStaticReassign),
+        "NEGATIVE 1: lowers so borrowck enforces static reassignment",
+    );
+    assert!(
+        !bad_static.lines.is_empty(),
+        "NEGATIVE 1: reassigned &'static mut S fn MUST fail borrowck"
+    );
 
     let bad_borrow = run_case(Case::BadMutBorrowed);
     assert!(
@@ -1860,7 +2838,12 @@ fn written_callable_box_dyn_and_turbofish_cast_soundness() {
         let tup = fx.tuple(&[rms]);
         let tup_l = fx.list(&[tup]);
         let ex_fn = fx.ty(PNode::ExTrait(fn_tr, tup_l));
-        let ex_out = fx.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: tup_l, term: unit });
+        let ex_out = fx.ty(PNode::ExProj {
+            trait_: fn_once,
+            name: Name::of("Output"),
+            args: tup_l,
+            term: unit,
+        });
         let dyn_preds = fx.list(&[ex_fn, ex_out]);
         let dyn_fn = fx.ty(PNode::Dynamic(dyn_preds));
         let box_k = fx.strukt("MyBox", 1, &[]);
@@ -1869,10 +2852,38 @@ fn written_callable_box_dyn_and_turbofish_cast_soundness() {
         fx.lang(LangItem::Deref, deref_tr);
         let p0 = fx.param(0);
         let box_p0 = fx.adt(box_k, &[p0]);
-        let box_deref = fx.imp("impl<T> Deref for MyBox<T>", 1, box_p0, Some((deref_tr, &[])), &[("Target", p0)], Default::default());
-        fx.imp("impl FnOnce<(&mut S,)> for MyBox<dyn Fn(&mut S)>", 0, box_dyn, Some((fn_once, &[tup])), &[("Output", unit)], Default::default());
-        fx.imp("impl FnMut<(&mut S,)> for MyBox<dyn Fn(&mut S)>", 0, box_dyn, Some((fn_mut, &[tup])), &[], Default::default());
-        fx.imp("impl Fn<(&mut S,)> for MyBox<dyn Fn(&mut S)>", 0, box_dyn, Some((fn_tr, &[tup])), &[], Default::default());
+        let box_deref = fx.imp(
+            "impl<T> Deref for MyBox<T>",
+            1,
+            box_p0,
+            Some((deref_tr, &[])),
+            &[("Target", p0)],
+            Default::default(),
+        );
+        fx.imp(
+            "impl FnOnce<(&mut S,)> for MyBox<dyn Fn(&mut S)>",
+            0,
+            box_dyn,
+            Some((fn_once, &[tup])),
+            &[("Output", unit)],
+            Default::default(),
+        );
+        fx.imp(
+            "impl FnMut<(&mut S,)> for MyBox<dyn Fn(&mut S)>",
+            0,
+            box_dyn,
+            Some((fn_mut, &[tup])),
+            &[],
+            Default::default(),
+        );
+        fx.imp(
+            "impl Fn<(&mut S,)> for MyBox<dyn Fn(&mut S)>",
+            0,
+            box_dyn,
+            Some((fn_tr, &[tup])),
+            &[],
+            Default::default(),
+        );
         let mk = fx.func("mk", 0, &[], st, Default::default());
         let ptr_k = fx.strukt("RawArg", 0, &[]);
         let ptr_t = fx.adt(ptr_k, &[]);
@@ -1890,18 +2901,72 @@ fn written_callable_box_dyn_and_turbofish_cast_soundness() {
         decls.alias(fn_once, "Output", 0);
         decls.trait_(deref_tr, 0);
         decls.alias(deref_tr, "Target", 0);
-        decls.imp(box_deref, ImplHead { lifetimes: 0, outlives: &[], self_ty: box_p0, self_slots: &[], trait_ref: Some((deref_tr, &[], &[])) });
+        decls.imp(
+            box_deref,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: box_p0,
+                self_slots: &[],
+                trait_ref: Some((deref_tr, &[], &[])),
+            },
+        );
         decls.impl_assoc(box_deref, "Target", p0, &[]);
-        decls.func(mk, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] });
+        decls.func(
+            mk,
+            FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] },
+        );
         // `cast` returns `MyBox<dyn Fn(&mut S)>` with no declared callable root in its generic signature (opaque `T`).
-        decls.func(cast_fn, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ptr_t], output: p0, slots: &[] });
-        decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ptr_t], output: unit, slots: &[] });
+        decls.func(
+            cast_fn,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[ptr_t],
+                output: p0,
+                slots: &[],
+            },
+        );
+        decls.func(
+            caller,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[ptr_t],
+                output: unit,
+                slots: &[],
+            },
+        );
 
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
-        { 
-            world.adts.push((s_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
-            world.adts.push((box_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: true }));
+        {
+            world.adts.push((
+                s_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                box_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: true,
+                },
+            ));
             world.drop_args.push((box_k, &[false]));
             world.deref_impls.push((box_k, box_deref));
             world.fn_traits.extend_from_slice(&[fn_tr, fn_mut, fn_once]);
@@ -1927,10 +2992,29 @@ fn written_callable_box_dyn_and_turbofish_cast_soundness() {
 
         let mut view = b.view(caller, root);
         view.types = fx.t.view();
-        let in0 = crate::must_some(ClosureParamRegion::push_step(ClosureParamRegion::ROOT, 0), "in0");
-        let written_hr = [ClosureParamRegion { closure: cast_call, param: ClosureParamRegion::WRITTEN_CALLABLE, path: in0, own: 0, kind: WrittenRegion::Late(0) }];
-        let written_static = [ClosureParamRegion { closure: cast_call, param: ClosureParamRegion::WRITTEN_CALLABLE, path: in0, own: 0, kind: WrittenRegion::Static }];
-        let written_named = [ClosureParamRegion { closure: cast_call, param: ClosureParamRegion::WRITTEN_CALLABLE, path: in0, own: 0, kind: WrittenRegion::Named }];
+        let in0 =
+            crate::must_some(ClosureParamRegion::push_step(ClosureParamRegion::ROOT, 0), "in0");
+        let written_hr = [ClosureParamRegion {
+            closure: cast_call,
+            param: ClosureParamRegion::WRITTEN_CALLABLE,
+            path: in0,
+            own: 0,
+            kind: WrittenRegion::Late(0),
+        }];
+        let written_static = [ClosureParamRegion {
+            closure: cast_call,
+            param: ClosureParamRegion::WRITTEN_CALLABLE,
+            path: in0,
+            own: 0,
+            kind: WrittenRegion::Static,
+        }];
+        let written_named = [ClosureParamRegion {
+            closure: cast_call,
+            param: ClosureParamRegion::WRITTEN_CALLABLE,
+            path: in0,
+            own: 0,
+            kind: WrittenRegion::Named,
+        }];
         view.closure_param_regions = match case {
             Case::BoxDynHrOk => &written_hr,
             Case::BoxDynStaticBad => &written_static,
@@ -1940,11 +3024,20 @@ fn written_callable_box_dyn_and_turbofish_cast_soundness() {
         region_fixture::run(&fx, &view, &world, &decls, Plant::None)
     }
 
-    let ok = crate::must_ok(run_case(Case::BoxDynHrOk), "POSITIVE: WRITTEN_CALLABLE Late(0) on Box<dyn Fn(&mut S)> lowers cleanly");
+    let ok = crate::must_ok(
+        run_case(Case::BoxDynHrOk),
+        "POSITIVE: WRITTEN_CALLABLE Late(0) on Box<dyn Fn(&mut S)> lowers cleanly",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE Box<dyn Fn>: {:?}", ok.lines);
 
-    let bad_static = crate::must_ok(run_case(Case::BoxDynStaticBad), "NEGATIVE 1: lowers so borrowck enforces &'static mut S");
-    assert!(!bad_static.lines.is_empty(), "NEGATIVE 1: Box<dyn Fn(&'static mut S)> MUST reject &mut local_s");
+    let bad_static = crate::must_ok(
+        run_case(Case::BoxDynStaticBad),
+        "NEGATIVE 1: lowers so borrowck enforces &'static mut S",
+    );
+    assert!(
+        !bad_static.lines.is_empty(),
+        "NEGATIVE 1: Box<dyn Fn(&'static mut S)> MUST reject &mut local_s"
+    );
 
     let bad_named = run_case(Case::BoxDynNamedRefuses);
     assert!(
@@ -2004,19 +3097,78 @@ fn opaque_fn_generic_type_args_and_primitive_self_shape_soundness() {
         decls.opaque(op_k, 0);
         let op_args_l = fx.list(&[op_head, tup_p0]);
         let ex_fn = fx.ty(PNode::ExTrait(fn_tr, op_args_l));
-        let ex_out = fx.ty(PNode::ExProj { trait_: fn_once, name: Name::of("Output"), args: op_args_l, term: p0 });
+        let ex_out = fx.ty(PNode::ExProj {
+            trait_: fn_once,
+            name: Name::of("Output"),
+            args: op_args_l,
+            term: p0,
+        });
         decls.opaque_clause(op_k, 0, 0, 0, ex_fn, &[]);
         decls.opaque_clause(op_k, 0, 1, 0, ex_out, &[]);
-        decls.func(mk, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] });
-        decls.func(mk_parser, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: op_head, slots: &[] });
-        decls.func(use_s, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rs], output: unit, slots: &[P0] });
-        decls.func(mut_s, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[rms], output: unit, slots: &[P0] });
-        decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] });
+        decls.func(
+            mk,
+            FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: st, slots: &[] },
+        );
+        decls.func(
+            mk_parser,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: op_head,
+                slots: &[],
+            },
+        );
+        decls.func(
+            use_s,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[rs],
+                output: unit,
+                slots: &[P0],
+            },
+        );
+        decls.func(
+            mut_s,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[rms],
+                output: unit,
+                slots: &[P0],
+            },
+        );
+        decls.func(
+            caller,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: unit,
+                slots: &[],
+            },
+        );
 
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
-        { 
-            world.adts.push((s_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                s_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.fn_traits.extend_from_slice(&[fn_tr, fn_mut, fn_once]);
         }
 
@@ -2054,11 +3206,20 @@ fn opaque_fn_generic_type_args_and_primitive_self_shape_soundness() {
         region_fixture::run(&fx, &view, &world, &decls, Plant::None)
     };
 
-    let op_ok = crate::must_ok(run_opaque(false), "POSITIVE 1: opaque impl Fn(I) -> I with I=&S lowers cleanly");
+    let op_ok = crate::must_ok(
+        run_opaque(false),
+        "POSITIVE 1: opaque impl Fn(I) -> I with I=&S lowers cleanly",
+    );
     assert!(op_ok.lines.is_empty(), "POSITIVE 1 opaque Fn(I) -> I: {:?}", op_ok.lines);
 
-    let op_bad = crate::must_ok(run_opaque(true), "NEGATIVE 1: lowers so borrowck catches mutation while opaque return is live");
-    assert!(!op_bad.lines.is_empty(), "NEGATIVE 1: mutating s while r = op(&s) is live MUST fail borrowck");
+    let op_bad = crate::must_ok(
+        run_opaque(true),
+        "NEGATIVE 1: lowers so borrowck catches mutation while opaque return is live",
+    );
+    assert!(
+        !op_bad.lines.is_empty(),
+        "NEGATIVE 1: mutating s while r = op(&s) is live MUST fail borrowck"
+    );
 
     // Part B: `yoke` `impl<'a> Yokeable<'a> for u8 { type Output = Self; fn transform_mut<F>(&'a mut self, f: F) where F: for<'b> FnOnce(&'b mut Self::Output) { f(self) } }`.
     let mut fx = Fx::new();
@@ -2071,10 +3232,23 @@ fn opaque_fn_generic_type_args_and_primitive_self_shape_soundness() {
     let self_out = fx.alias(yoke_tr, "Output", &[u8_]);
     let rm_self_out = fx.r(Mutbl::Mut, self_out);
     let tup_out = fx.tuple(&[rm_self_out]);
-    let yoke_imp = fx.imp("impl Yokeable for u8", 0, u8_, Some((yoke_tr, &[])), &[("Output", u8_)], Default::default());
+    let yoke_imp = fx.imp(
+        "impl Yokeable for u8",
+        0,
+        u8_,
+        Some((yoke_tr, &[])),
+        &[("Output", u8_)],
+        Default::default(),
+    );
     let f_bound = fx.bound(fn_once_tr, &[p0, tup_out]);
     let f_out_bound = fx.proj(fn_once_tr, &[p0, tup_out], "Output", unit);
-    let transform_mut = fx.func("transform_mut", 1, &[rm_u8, p0], unit, [f_bound, f_out_bound].into_iter().collect());
+    let transform_mut = fx.func(
+        "transform_mut",
+        1,
+        &[rm_u8, p0],
+        unit,
+        [f_bound, f_out_bound].into_iter().collect(),
+    );
     fx.finish();
 
     let mut decls = Decls::new();
@@ -2084,15 +3258,34 @@ fn opaque_fn_generic_type_args_and_primitive_self_shape_soundness() {
     decls.trait_(fn_mut, 0);
     decls.trait_(fn_once_tr, 0);
     decls.alias(fn_once_tr, "Output", 0);
-    decls.imp(yoke_imp, ImplHead { lifetimes: 1, outlives: &[], self_ty: u8_, self_slots: &[], trait_ref: Some((yoke_tr, &[], &[P0])) });
+    decls.imp(
+        yoke_imp,
+        ImplHead {
+            lifetimes: 1,
+            outlives: &[],
+            self_ty: u8_,
+            self_slots: &[],
+            trait_ref: Some((yoke_tr, &[], &[P0])),
+        },
+    );
     decls.impl_assoc(yoke_imp, "Output", u8_, &[]);
-    decls.func(transform_mut, FnHead { lifetimes: 1, late: &[], outlives: &[], inputs: &[rm_u8, p0], output: unit, slots: &[P0] });
+    decls.func(
+        transform_mut,
+        FnHead {
+            lifetimes: 1,
+            late: &[],
+            outlives: &[],
+            inputs: &[rm_u8, p0],
+            output: unit,
+            slots: &[P0],
+        },
+    );
     let fn_once_l = fx.list(&[p0, tup_out]);
     let ex_fn_once = fx.ty(PNode::ExTrait(fn_once_tr, fn_once_l));
     decls.clause(transform_mut, 0, 1, ex_fn_once, &[Region::Late { binder: 0, var: 0 }, P0]);
 
     let mut world = Top100World::guarded();
-    { 
+    {
         world.fn_traits.extend_from_slice(&[fn_tr, fn_mut, fn_once_tr]);
         world.trait_lts.push((yoke_tr, 1));
         world.alias_lts.push((yoke_tr, Name::of("Output"), 1));
@@ -2113,7 +3306,10 @@ fn opaque_fn_generic_type_args_and_primitive_self_shape_soundness() {
     let call_f = b.call(lf, &[lself]);
     let st = b.semi(call_f);
     let root = b.block(&[st], None);
-    let yoke_ok = crate::must_ok(run_world(&fx, &b, transform_mut, root, &world, &decls), "POSITIVE 2: yoke primitive SelfShape::Uint(U8) lowers cleanly");
+    let yoke_ok = crate::must_ok(
+        run_world(&fx, &b, transform_mut, root, &world, &decls),
+        "POSITIVE 2: yoke primitive SelfShape::Uint(U8) lowers cleanly",
+    );
     assert!(yoke_ok.lines.is_empty(), "POSITIVE 2 yoke transform_mut: {:?}", yoke_ok.lines);
 }
 
@@ -2176,7 +3372,13 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
             [b_vec_slice_idx].into_iter().collect(),
         );
         // `fn vec_index<'a, T, I: SliceIndex<[T]>>(v: &'a MyVec<T>, i: I) -> &'a <MyVec<T> as Index<I>>::Output`
-        let vec_index_fn = fx.func("vec_index", 2, &[ref_vec_p0, p1], ref_vec_self_out, [b_vec_slice_idx].into_iter().collect());
+        let vec_index_fn = fx.func(
+            "vec_index",
+            2,
+            &[ref_vec_p0, p1],
+            ref_vec_self_out,
+            [b_vec_slice_idx].into_iter().collect(),
+        );
 
         // `impl<'i, I: SliceIndex<[Spanned<DeValue<'i>>]>> Index<I> for DeArray<'i> { type Output = <I as SliceIndex<[Spanned<DeValue<'i>>]>>::Output; }`
         let dearray_idx_out = fx.alias(slice_idx_tr, "Output", &[p0, slice_spanned]);
@@ -2199,15 +3401,27 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
         let ex_slice_trait = fx.ty(PNode::ExTrait(slice_idx_tr, ex_slice_args));
 
         let caller = match case {
-            Case::DeArrayIndexOk | Case::BadUnrelatedReturnLt => {
-                fx.func("index", 1, &[ref_dearray, p0], ref_dearray_self_out, [b_dearray_slice_idx].into_iter().collect())
-            }
-            Case::BadStaticOutlives => {
-                fx.func("index_static_bad", 1, &[ref_dearray, p0], unit, [b_dearray_slice_idx].into_iter().collect())
-            }
-            Case::BadDifferentUniversalInnerLt => {
-                fx.func("index_diff_inner_bad", 1, &[ref_dearray, p0], ref_dearray_self_out, [b_dearray_slice_idx].into_iter().collect())
-            }
+            Case::DeArrayIndexOk | Case::BadUnrelatedReturnLt => fx.func(
+                "index",
+                1,
+                &[ref_dearray, p0],
+                ref_dearray_self_out,
+                [b_dearray_slice_idx].into_iter().collect(),
+            ),
+            Case::BadStaticOutlives => fx.func(
+                "index_static_bad",
+                1,
+                &[ref_dearray, p0],
+                unit,
+                [b_dearray_slice_idx].into_iter().collect(),
+            ),
+            Case::BadDifferentUniversalInnerLt => fx.func(
+                "index_diff_inner_bad",
+                1,
+                &[ref_dearray, p0],
+                ref_dearray_self_out,
+                [b_dearray_slice_idx].into_iter().collect(),
+            ),
         };
         fx.finish();
 
@@ -2223,20 +3437,52 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
         decls.alias(index_tr, "Output", 0);
 
         // `impl<T, I> Index<I> for MyVec<T>`: 0 lifetimes; `Output` col has 0 slots (T is Param(0)!).
-        decls.imp(imp_vec_index, ImplHead { lifetimes: 0, outlives: &[], self_ty: vec_p0, self_slots: &[], trait_ref: Some((index_tr, &[p1], &[])) });
+        decls.imp(
+            imp_vec_index,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: vec_p0,
+                self_slots: &[],
+                trait_ref: Some((index_tr, &[p1], &[])),
+            },
+        );
         decls.impl_assoc(imp_vec_index, "Output", vec_idx_out, &[]);
-        decls.func(vec_index_fn, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_vec_p0, p1], output: ref_vec_self_out, slots: &[P0, P0] });
+        decls.func(
+            vec_index_fn,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[ref_vec_p0, p1],
+                output: ref_vec_self_out,
+                slots: &[P0, P0],
+            },
+        );
 
         // `impl<'i, I> Index<I> for DeArray<'i>`: 1 lifetime `'i`; `Output` col has 1 slot `[P0]`!
         decls.imp(
             imp_dearray_index,
-            ImplHead { lifetimes: 1, outlives: &[], self_ty: dearray, self_slots: &[P0], trait_ref: Some((index_tr, &[p0], &[])) },
+            ImplHead {
+                lifetimes: 1,
+                outlives: &[],
+                self_ty: dearray,
+                self_slots: &[P0],
+                trait_ref: Some((index_tr, &[p0], &[])),
+            },
         );
         decls.impl_assoc(imp_dearray_index, "Output", dearray_idx_out, &[P0]);
 
         decls.func(
             need_static_ref,
-            FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[ref_p0], output: unit, slots: &[Region::Static] },
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[ref_p0],
+                output: unit,
+                slots: &[Region::Static],
+            },
         );
 
         match case {
@@ -2244,7 +3490,14 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
                 // `fn index<'i, 'a>(&'a DeArray<'i>, I) -> &'a <DeArray<'i> as Index<I>>::Output`
                 decls.func(
                     caller,
-                    FnHead { lifetimes: 2, late: &[1], outlives: &[], inputs: &[ref_dearray, p0], output: ref_dearray_self_out, slots: &[P1, P0, P1, P0] },
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[1],
+                        outlives: &[],
+                        inputs: &[ref_dearray, p0],
+                        output: ref_dearray_self_out,
+                        slots: &[P1, P0, P1, P0],
+                    },
                 );
                 decls.clause(caller, 0, 0, ex_slice_trait, &[P0]);
             }
@@ -2252,7 +3505,14 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
                 // `fn index<'i, 'a, 'b>(&'a DeArray<'i>, I) -> &'b <DeArray<'i> as Index<I>>::Output`
                 decls.func(
                     caller,
-                    FnHead { lifetimes: 3, late: &[1, 2], outlives: &[], inputs: &[ref_dearray, p0], output: ref_dearray_self_out, slots: &[P1, P0, P2, P0] },
+                    FnHead {
+                        lifetimes: 3,
+                        late: &[1, 2],
+                        outlives: &[],
+                        inputs: &[ref_dearray, p0],
+                        output: ref_dearray_self_out,
+                        slots: &[P1, P0, P2, P0],
+                    },
                 );
                 decls.clause(caller, 0, 0, ex_slice_trait, &[P0]);
             }
@@ -2260,7 +3520,14 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
                 // `fn index_static_bad<'i, 'a>(&'a DeArray<'i>, I)` calling `need_static_ref(vec_index(&self.items, i))`
                 decls.func(
                     caller,
-                    FnHead { lifetimes: 2, late: &[1], outlives: &[], inputs: &[ref_dearray, p0], output: unit, slots: &[P1, P0] },
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[1],
+                        outlives: &[],
+                        inputs: &[ref_dearray, p0],
+                        output: unit,
+                        slots: &[P1, P0],
+                    },
                 );
                 decls.clause(caller, 0, 0, ex_slice_trait, &[P0]);
             }
@@ -2269,7 +3536,14 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
                 // `'j` and `'i` are distinct universal lifetimes, so `DeArray<'j>`'s `items` MUST NOT match `DeArray<'i>`.
                 decls.func(
                     caller,
-                    FnHead { lifetimes: 3, late: &[2], outlives: &[], inputs: &[ref_dearray, p0], output: ref_dearray_self_out, slots: &[P2, P1, P2, P0] },
+                    FnHead {
+                        lifetimes: 3,
+                        late: &[2],
+                        outlives: &[],
+                        inputs: &[ref_dearray, p0],
+                        output: ref_dearray_self_out,
+                        slots: &[P2, P1, P2, P0],
+                    },
                 );
                 decls.clause(caller, 0, 0, ex_slice_trait, &[P0]);
             }
@@ -2278,15 +3552,59 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
         const CO: [Variance; 1] = [Variance::Co];
-        { 
+        {
             world.variances.push((deval_k, &CO));
             world.variances.push((spanned_k, &CO));
             world.variances.push((vec_k, &CO));
             world.variances.push((dearray_k, &CO));
-            world.adts.push((deval_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
-            world.adts.push((spanned_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
-            world.adts.push((vec_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
-            world.adts.push((dearray_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
+            world.adts.push((
+                deval_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                spanned_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                vec_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                dearray_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.field_counts.push((dearray_k, 1));
             world.owner_trait_impls.push(crate::lower::OwnerTraitImpl {
                 imp: imp_dearray_index,
@@ -2308,7 +3626,9 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
         let pf = b.path(&["vec_index"]);
         let call = b.call(pf, &[bor_items, lidx]);
         let root = match case {
-            Case::DeArrayIndexOk | Case::BadUnrelatedReturnLt | Case::BadDifferentUniversalInnerLt => b.block(&[], Some(call)),
+            Case::DeArrayIndexOk
+            | Case::BadUnrelatedReturnLt
+            | Case::BadDifferentUniversalInnerLt => b.block(&[], Some(call)),
             Case::BadStaticOutlives => {
                 let ps = b.path(&["need_static_ref"]);
                 let c2 = b.call(ps, &[call]);
@@ -2319,24 +3639,36 @@ fn wave24b_toml_dearray_index_resolved_alias_slot_match_soundness() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok = crate::must_ok(run_case(Case::DeArrayIndexOk), "POSITIVE: toml DeArray<'i>::index must check cleanly via resolved lockstep alias match");
+    let ok = crate::must_ok(
+        run_case(Case::DeArrayIndexOk),
+        "POSITIVE: toml DeArray<'i>::index must check cleanly via resolved lockstep alias match",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE DeArray::index: {:?}", ok.lines);
 
-    let bad_ret = crate::must_ok(run_case(Case::BadUnrelatedReturnLt), "NEGATIVE 1: unrelated return lifetime lowers and reports UnprovenOutlives");
+    let bad_ret = crate::must_ok(
+        run_case(Case::BadUnrelatedReturnLt),
+        "NEGATIVE 1: unrelated return lifetime lowers and reports UnprovenOutlives",
+    );
     assert!(
         bad_ret.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE 1 unrelated return lifetime: {:?}",
         bad_ret.lines
     );
 
-    let bad_static = crate::must_ok(run_case(Case::BadStaticOutlives), "NEGATIVE 2: static requirement on &'a I::Output lowers and reports UnprovenOutlives");
+    let bad_static = crate::must_ok(
+        run_case(Case::BadStaticOutlives),
+        "NEGATIVE 2: static requirement on &'a I::Output lowers and reports UnprovenOutlives",
+    );
     assert!(
         bad_static.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE 2 static outlives: {:?}",
         bad_static.lines
     );
 
-    let bad_diff = crate::must_ok(run_case(Case::BadDifferentUniversalInnerLt), "NEGATIVE 3: distinct universal inner lifetime lowers and reports UnprovenOutlives");
+    let bad_diff = crate::must_ok(
+        run_case(Case::BadDifferentUniversalInnerLt),
+        "NEGATIVE 3: distinct universal inner lifetime lowers and reports UnprovenOutlives",
+    );
     assert!(
         bad_diff.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE 3 distinct universal inner lifetime: {:?}",
@@ -2375,9 +3707,15 @@ fn wave24b_syn_iter_mut_adt_return_implied_outlives_soundness() {
         let need_static = fx.func("need_static", 1, &[p0], unit, Default::default());
 
         let caller = match case {
-            Case::IterMutReturnOk => fx.func("empty_punctuated_iter_mut", 1, &[], iter_mut_t, Default::default()),
-            Case::IterMutReturnBadStatic => fx.func("empty_punctuated_bad_static", 1, &[p0], iter_mut_t, Default::default()),
-            Case::IterMutUnboundedBad => fx.func("empty_unbounded_bad", 1, &[ru8], iter_unbounded_t, Default::default()),
+            Case::IterMutReturnOk => {
+                fx.func("empty_punctuated_iter_mut", 1, &[], iter_mut_t, Default::default())
+            }
+            Case::IterMutReturnBadStatic => {
+                fx.func("empty_punctuated_bad_static", 1, &[p0], iter_mut_t, Default::default())
+            }
+            Case::IterMutUnboundedBad => {
+                fx.func("empty_unbounded_bad", 1, &[ru8], iter_unbounded_t, Default::default())
+            }
         };
         fx.finish();
 
@@ -2390,37 +3728,119 @@ fn wave24b_syn_iter_mut_adt_return_implied_outlives_soundness() {
         decls.adt(iter_unbounded_k, 1);
 
         // `fn mk_iter<'a, T: 'a>() -> IterMut<'a, T>`
-        decls.func(mk_iter, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[], output: iter_mut_t, slots: &[P0] });
+        decls.func(
+            mk_iter,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[],
+                output: iter_mut_t,
+                slots: &[P0],
+            },
+        );
         decls.clause(mk_iter, 0, 0, p0, &[]);
         decls.type_outlives(mk_iter, 0, P0);
 
         // `fn mk_unbounded<'a, T: 'a>() -> IterMutUnbounded<'a, T>`
-        decls.func(mk_unbounded, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[], output: iter_unbounded_t, slots: &[P0] });
+        decls.func(
+            mk_unbounded,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[],
+                output: iter_unbounded_t,
+                slots: &[P0],
+            },
+        );
         decls.clause(mk_unbounded, 0, 0, p0, &[]);
         decls.type_outlives(mk_unbounded, 0, P0);
 
-        decls.func(need_static, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p0], output: unit, slots: &[] });
+        decls.func(
+            need_static,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[p0],
+                output: unit,
+                slots: &[],
+            },
+        );
         decls.clause(need_static, 0, 0, p0, &[]);
         decls.type_outlives(need_static, 0, Region::Static);
 
         match case {
             Case::IterMutReturnOk => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[], output: iter_mut_t, slots: &[P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[],
+                        output: iter_mut_t,
+                        slots: &[P0],
+                    },
+                );
             }
             Case::IterMutReturnBadStatic => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[p0], output: iter_mut_t, slots: &[P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[p0],
+                        output: iter_mut_t,
+                        slots: &[P0],
+                    },
+                );
             }
             Case::IterMutUnboundedBad => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ru8], output: iter_unbounded_t, slots: &[P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ru8],
+                        output: iter_unbounded_t,
+                        slots: &[P0, P0],
+                    },
+                );
             }
         }
 
         let mut world = Top100World::guarded();
         world.inst_drop = Some(false);
         const CO2: [Variance; 2] = [Variance::Co, Variance::Co];
-        { 
-            world.adts.push((iter_mut_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
-            world.adts.push((iter_unbounded_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                iter_mut_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                iter_unbounded_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.variances.push((iter_mut_k, &CO2));
             world.variances.push((iter_unbounded_k, &CO2));
             world.drop_args.push((iter_mut_k, &[false]));
@@ -2455,17 +3875,26 @@ fn wave24b_syn_iter_mut_adt_return_implied_outlives_soundness() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok = crate::must_ok(run_case(Case::IterMutReturnOk), "POSITIVE: IterMut<'a, T: 'a> return type implies T: 'a");
+    let ok = crate::must_ok(
+        run_case(Case::IterMutReturnOk),
+        "POSITIVE: IterMut<'a, T: 'a> return type implies T: 'a",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE syn empty_punctuated_iter_mut: {:?}", ok.lines);
 
-    let bad_static = crate::must_ok(run_case(Case::IterMutReturnBadStatic), "NEGATIVE 1: IterMut<'a, T: 'a> must NOT imply T: 'static");
+    let bad_static = crate::must_ok(
+        run_case(Case::IterMutReturnBadStatic),
+        "NEGATIVE 1: IterMut<'a, T: 'a> must NOT imply T: 'static",
+    );
     assert!(
         bad_static.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE 1 IterMut static: {:?}",
         bad_static.lines
     );
 
-    let bad_unbounded = crate::must_ok(run_case(Case::IterMutUnboundedBad), "NEGATIVE 2: IterMutUnbounded<'a, T> without T: 'a must fail UnprovenOutlives");
+    let bad_unbounded = crate::must_ok(
+        run_case(Case::IterMutUnboundedBad),
+        "NEGATIVE 2: IterMutUnbounded<'a, T> without T: 'a must fail UnprovenOutlives",
+    );
     assert!(
         bad_unbounded.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE 2 IterMutUnbounded: {:?}",
@@ -2532,7 +3961,12 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
         let ref_fn_ref_u = fx.r(Mutbl::Not, fn_ref_u);
 
         let ex_iter_trait = fx.ty(PNode::ExTrait(iter_tr, blaze_typeck::List::EMPTY));
-        let ex_iter_proj = fx.ty(PNode::ExProj { trait_: iter_tr, name: Name::of("Item"), args: blaze_typeck::List::EMPTY, term: rmp0 });
+        let ex_iter_proj = fx.ty(PNode::ExProj {
+            trait_: iter_tr,
+            name: Name::of("Item"),
+            args: blaze_typeck::List::EMPTY,
+            term: rmp0,
+        });
         let dyn_iter_list = fx.list(&[ex_iter_trait, ex_iter_proj]);
         let dyn_iter = fx.ty(PNode::Dynamic(dyn_iter_list));
         let ref_dyn_iter = fx.r(Mutbl::Not, dyn_iter);
@@ -2556,16 +3990,34 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
 
         let caller = match case {
             Case::AnyStaticOk => fx.func("any_ok", 1, &[p0], unit, Default::default()),
-            Case::TransitiveSuperLtOk => fx.func("sub_lt_ok", 1, &[ru8, p0], ru8, Default::default()),
-            Case::CompoundSelfAnyOk => fx.func("compound_any_ok", 1, &[p0], unit, Default::default()),
-            Case::FnPtrImpliedOk => fx.func("fn_ptr_ok", 1, &[ref_fn_u, ru8, p0], ru8, Default::default()),
-            Case::HrtbFnPtrOuterRefOk => fx.func("hrtb_fn_ptr_ok", 1, &[ref_fn_ref_u, ru8, p0], ru8, Default::default()),
-            Case::DynExProjImpliedOk => fx.func("dyn_proj_ok", 1, &[ref_dyn_iter, ru8, p0], ru8, Default::default()),
-            Case::TransitiveAdtImpliedOk => fx.func("trans_adt_ok", 1, &[outer_p0, ru8, p0], ru8, Default::default()),
+            Case::TransitiveSuperLtOk => {
+                fx.func("sub_lt_ok", 1, &[ru8, p0], ru8, Default::default())
+            }
+            Case::CompoundSelfAnyOk => {
+                fx.func("compound_any_ok", 1, &[p0], unit, Default::default())
+            }
+            Case::FnPtrImpliedOk => {
+                fx.func("fn_ptr_ok", 1, &[ref_fn_u, ru8, p0], ru8, Default::default())
+            }
+            Case::HrtbFnPtrOuterRefOk => {
+                fx.func("hrtb_fn_ptr_ok", 1, &[ref_fn_ref_u, ru8, p0], ru8, Default::default())
+            }
+            Case::DynExProjImpliedOk => {
+                fx.func("dyn_proj_ok", 1, &[ref_dyn_iter, ru8, p0], ru8, Default::default())
+            }
+            Case::TransitiveAdtImpliedOk => {
+                fx.func("trans_adt_ok", 1, &[outer_p0, ru8, p0], ru8, Default::default())
+            }
             Case::PlainTraitBadStatic => fx.func("plain_bad", 1, &[p0], unit, Default::default()),
-            Case::HrtbFnPtrNoOuterBad => fx.func("hrtb_no_outer_bad", 1, &[fn_ref_u, ru8, p0], ru8, Default::default()),
-            Case::RefDynDoesNotLeakBad => fx.func("ref_dyn_bad", 1, &[ref_dyn_plain, ru8, p0], ru8, Default::default()),
-            Case::TransitiveAdtBadStatic => fx.func("trans_adt_bad_static", 1, &[outer_p0, p0], unit, Default::default()),
+            Case::HrtbFnPtrNoOuterBad => {
+                fx.func("hrtb_no_outer_bad", 1, &[fn_ref_u, ru8, p0], ru8, Default::default())
+            }
+            Case::RefDynDoesNotLeakBad => {
+                fx.func("ref_dyn_bad", 1, &[ref_dyn_plain, ru8, p0], ru8, Default::default())
+            }
+            Case::TransitiveAdtBadStatic => {
+                fx.func("trans_adt_bad_static", 1, &[outer_p0, p0], unit, Default::default())
+            }
         };
         fx.finish();
 
@@ -2591,29 +4043,89 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
         decls.opaque_outlives(base_tr, 1, 0, P0);
         decls.opaque_clause(sub_tr, 1, 0, 0, ex_base_p0, &[P0]);
 
-        decls.func(need_static, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p0], output: unit, slots: &[] });
+        decls.func(
+            need_static,
+            FnHead {
+                lifetimes: 0,
+                late: &[],
+                outlives: &[],
+                inputs: &[p0],
+                output: unit,
+                slots: &[],
+            },
+        );
         decls.clause(need_static, 0, 0, p0, &[]);
         decls.type_outlives(need_static, 0, Region::Static);
 
-        decls.func(need_a, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ru8, p0], output: ru8, slots: &[P0, P0] });
+        decls.func(
+            need_a,
+            FnHead {
+                lifetimes: 1,
+                late: &[0],
+                outlives: &[],
+                inputs: &[ru8, p0],
+                output: ru8,
+                slots: &[P0, P0],
+            },
+        );
         decls.clause(need_a, 0, 0, p0, &[]);
         decls.type_outlives(need_a, 0, P0);
 
         match case {
             Case::AnyStaticOk => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p0], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[p0],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_any_p0, &[]);
             }
             Case::TransitiveSuperLtOk => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ru8, p0], output: ru8, slots: &[P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ru8, p0],
+                        output: ru8,
+                        slots: &[P0, P0],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_sub_p0, &[P0]);
             }
             Case::CompoundSelfAnyOk => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p0], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[p0],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_any_boxed, &[]);
             }
             Case::FnPtrImpliedOk => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_fn_u, ru8, p0], output: ru8, slots: &[P0, P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ref_fn_u, ru8, p0],
+                        output: ru8,
+                        slots: &[P0, P0, P0],
+                    },
+                );
             }
             Case::HrtbFnPtrOuterRefOk => {
                 decls.func(
@@ -2632,14 +4144,41 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
                 // `f: &'a (dyn IterTr<Item = &'a mut T> + 'a)` -> slots: `[P0 (ref), P0 (obj), P0 (&mut T)]`
                 decls.func(
                     caller,
-                    FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_dyn_iter, ru8, p0], output: ru8, slots: &[P0, P0, P0, P0, P0] },
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ref_dyn_iter, ru8, p0],
+                        output: ru8,
+                        slots: &[P0, P0, P0, P0, P0],
+                    },
                 );
             }
             Case::TransitiveAdtImpliedOk => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[outer_p0, ru8, p0], output: ru8, slots: &[P0, P0, P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[outer_p0, ru8, p0],
+                        output: ru8,
+                        slots: &[P0, P0, P0],
+                    },
+                );
             }
             Case::PlainTraitBadStatic => {
-                decls.func(caller, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p0], output: unit, slots: &[] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[p0],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
                 decls.clause(caller, 0, 0, ex_plain_p0, &[]);
             }
             Case::HrtbFnPtrNoOuterBad => {
@@ -2659,11 +4198,28 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
                 // `f: &'a (dyn PlainGen<U> + 'a)` -> slots: `[P0 (ref), P0 (obj)]`
                 decls.func(
                     caller,
-                    FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_dyn_plain, ru8, p0], output: ru8, slots: &[P0, P0, P0, P0] },
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[ref_dyn_plain, ru8, p0],
+                        output: ru8,
+                        slots: &[P0, P0, P0, P0],
+                    },
                 );
             }
             Case::TransitiveAdtBadStatic => {
-                decls.func(caller, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[outer_p0, p0], output: unit, slots: &[P0] });
+                decls.func(
+                    caller,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[outer_p0, p0],
+                        output: unit,
+                        slots: &[P0],
+                    },
+                );
             }
         }
 
@@ -2671,10 +4227,43 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
         world.inst_drop = Some(false);
         const CO1: [Variance; 1] = [Variance::Co];
         const CO2: [Variance; 2] = [Variance::Co, Variance::Co];
-        { 
-            world.adts.push((boxed_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
-            world.adts.push((inner_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
-            world.adts.push((outer_k, AdtFacts { copy: false, drop_impl: false, needs_drop: false, lifetimes: 1, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                boxed_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                inner_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                outer_k,
+                AdtFacts {
+                    copy: false,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 1,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.variances.push((boxed_k, &CO1));
             world.variances.push((inner_k, &CO2));
             world.variances.push((outer_k, &CO2));
@@ -2753,13 +4342,21 @@ fn wave24b_supertrait_any_and_rfc1214_fn_ptr_dyn_transitive_adt_soundness() {
     match run_case(Case::PlainTraitBadStatic) {
         Err(Refusal { form: Form::ParamOutlivesUnread { param: 0 }, .. }) => {}
         Ok(bad) if bad.lines.iter().any(|l| l.contains("UnprovenOutlives")) => {}
-        other => panic!("NEGATIVE Plain trait (no 'static) must fail or refuse ParamOutlivesUnread, got {other:?}"),
+        other => panic!(
+            "NEGATIVE Plain trait (no 'static) must fail or refuse ParamOutlivesUnread, got {other:?}"
+        ),
     }
 
     for (name, case) in [
         ("for<'x> fn(&'x U) without outer ref -> UnprovenOutlives", Case::HrtbFnPtrNoOuterBad),
-        ("&'a dyn PlainGen<U> + 'a must NOT leak 'a into U -> UnprovenOutlives", Case::RefDynDoesNotLeakBad),
-        ("transitive Outer<'a, T> demanding T: 'static -> UnprovenOutlives", Case::TransitiveAdtBadStatic),
+        (
+            "&'a dyn PlainGen<U> + 'a must NOT leak 'a into U -> UnprovenOutlives",
+            Case::RefDynDoesNotLeakBad,
+        ),
+        (
+            "transitive Outer<'a, T> demanding T: 'static -> UnprovenOutlives",
+            Case::TransitiveAdtBadStatic,
+        ),
     ] {
         let bad = run_case(case).unwrap_or_else(|e| panic!("NEGATIVE {name}: refused {e:?}"));
         assert!(
@@ -2823,7 +4420,10 @@ fn wave26c_combine_tuple_param_callable_and_soundness() {
     let ok = crate::must_ok(run_case(false), "POSITIVE (combine): (pair.0)(x) must lower cleanly");
     assert!(ok.lines.is_empty(), "POSITIVE (combine): expected 0 findings, got {:?}", ok.lines);
 
-    let bad = crate::must_ok(run_case(true), "NEGATIVE (combine): returning &'b from elem0 (&'a) must lower and report error");
+    let bad = crate::must_ok(
+        run_case(true),
+        "NEGATIVE (combine): returning &'b from elem0 (&'a) must lower and report error",
+    );
     assert!(
         bad.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE (combine): expected UnprovenOutlives when returning &'b from elem0 (&'a), got {:?}",
@@ -2867,7 +4467,14 @@ fn wave26c_equator_vtable_adt_param_callable_and_soundness() {
         let vtab_fns = fx.adt(vtab_k, &[fn_ru8, fn_ru8, fn_ru8]);
 
         let expr_tr = fx.tr("Expr", 1, Default::default(), &["VTable"]);
-        let imp_expr = fx.imp("impl Expr for Wrap", 0, wrap_ty, Some((expr_tr, &[])), &[("VTable", vtab_fns)], Default::default());
+        let imp_expr = fx.imp(
+            "impl Expr for Wrap",
+            0,
+            wrap_ty,
+            Some((expr_tr, &[])),
+            &[("VTable", vtab_fns)],
+            Default::default(),
+        );
         let alias_vtable = fx.alias(expr_tr, "VTable", &[wrap_ty]);
         let ref_vtable = fx.r(Mutbl::Not, alias_vtable);
         let caller = fx.func("eval_vtable", 0, &[ref_vtable, ru8], ru8, Default::default());
@@ -2919,10 +4526,43 @@ fn wave26c_equator_vtable_adt_param_callable_and_soundness() {
         world.inst_drop = Some(false);
         const CO2: [Variance; 2] = [Variance::Co, Variance::Co];
         const INV3: [Variance; 3] = [Variance::In, Variance::In, Variance::In];
-        { 
-            world.adts.push((wrap_k, AdtFacts { copy: true, drop_impl: false, needs_drop: false, lifetimes: 2, union: false, is_enum: false, is_box: false }));
-            world.adts.push((other_k, AdtFacts { copy: true, drop_impl: false, needs_drop: false, lifetimes: 2, union: false, is_enum: false, is_box: false }));
-            world.adts.push((vtab_k, AdtFacts { copy: true, drop_impl: false, needs_drop: false, lifetimes: 0, union: false, is_enum: false, is_box: false }));
+        {
+            world.adts.push((
+                wrap_k,
+                AdtFacts {
+                    copy: true,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 2,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                other_k,
+                AdtFacts {
+                    copy: true,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 2,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
+            world.adts.push((
+                vtab_k,
+                AdtFacts {
+                    copy: true,
+                    drop_impl: false,
+                    needs_drop: false,
+                    lifetimes: 0,
+                    union: false,
+                    is_enum: false,
+                    is_box: false,
+                },
+            ));
             world.variances.push((wrap_k, &CO2));
             world.variances.push((other_k, &CO2));
             world.variances.push((vtab_k, &INV3));
@@ -2949,10 +4589,16 @@ fn wave26c_equator_vtable_adt_param_callable_and_soundness() {
         run_world(&fx, &b, caller, root, &world, &decls)
     }
 
-    let ok = crate::must_ok(run_case(Mode::Ok), "POSITIVE (equator): (vtable.lhs)(x) must lower cleanly");
+    let ok = crate::must_ok(
+        run_case(Mode::Ok),
+        "POSITIVE (equator): (vtable.lhs)(x) must lower cleanly",
+    );
     assert!(ok.lines.is_empty(), "POSITIVE (equator): expected 0 findings, got {:?}", ok.lines);
 
-    let bad_ret = crate::must_ok(run_case(Mode::BadRetB), "NEGATIVE 1 (equator): returning &'b from lhs (&'a) must lower and report error");
+    let bad_ret = crate::must_ok(
+        run_case(Mode::BadRetB),
+        "NEGATIVE 1 (equator): returning &'b from lhs (&'a) must lower and report error",
+    );
     assert!(
         bad_ret.lines.iter().any(|l| l.contains("UnprovenOutlives")),
         "NEGATIVE 1 (equator): expected UnprovenOutlives, got {:?}",

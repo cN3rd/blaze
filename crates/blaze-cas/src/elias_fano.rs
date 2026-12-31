@@ -122,8 +122,10 @@ fn block_layout<T: Copy + Into<u64>>(block: &[T]) -> Result<(u64, u64, Layout), 
 }
 
 fn directory_end(n: usize) -> Result<usize, Error> {
-    crate::ceil_ratio(n, BLOCK).checked_mul(DIRECTORY)
-        .and_then(|size| size.checked_add(HEADER)).ok_or(Error::TooLarge)
+    crate::ceil_ratio(n, BLOCK)
+        .checked_mul(DIRECTORY)
+        .and_then(|size| size.checked_add(HEADER))
+        .ok_or(Error::TooLarge)
 }
 
 fn read_u64(bytes: &[u8], at: usize) -> Option<u64> {
@@ -161,7 +163,9 @@ fn write_low(bytes: &mut [u8], width: usize, index: usize, value: u64) -> Result
         return Ok(());
     }
     let word = (u128::from(value & ((1u64 << width) - 1)) << (bit % 8)).to_le_bytes();
-    for (dst, src) in bytes.get_mut(bit / 8..bit / 8 + size).ok_or(Error::InvalidLayout)?.iter_mut().zip(&word) {
+    for (dst, src) in
+        bytes.get_mut(bit / 8..bit / 8 + size).ok_or(Error::InvalidLayout)?.iter_mut().zip(&word)
+    {
         *dst |= *src;
     }
     Ok(())
@@ -244,12 +248,24 @@ impl<A: Allocator> EliasFano<A> {
         for (b, block) in values.chunks(BLOCK).enumerate() {
             let (base, last, layout) = block_layout(block)?;
             let entry = HEADER + b * DIRECTORY;
-            bytes.get_mut(entry..entry + 8).ok_or(Error::InvalidLayout)?.copy_from_slice(&base.to_le_bytes());
-            bytes.get_mut(entry + 8..entry + 16).ok_or(Error::InvalidLayout)?.copy_from_slice(&last.to_le_bytes());
+            bytes
+                .get_mut(entry..entry + 8)
+                .ok_or(Error::InvalidLayout)?
+                .copy_from_slice(&base.to_le_bytes());
+            bytes
+                .get_mut(entry + 8..entry + 16)
+                .ok_or(Error::InvalidLayout)?
+                .copy_from_slice(&last.to_le_bytes());
             let offset = ((cursor - payload) as u64) | (u64::from(layout.stride != 0) * UNIFORM);
-            bytes.get_mut(entry + 16..entry + DIRECTORY).ok_or(Error::InvalidLayout)?.copy_from_slice(&offset.to_le_bytes());
+            bytes
+                .get_mut(entry + 16..entry + DIRECTORY)
+                .ok_or(Error::InvalidLayout)?
+                .copy_from_slice(&offset.to_le_bytes());
             if layout.high_bits != 0 {
-                let (low, high) = bytes.get_mut(cursor..cursor + layout.bytes()).ok_or(Error::InvalidLayout)?.split_at_mut(layout.low_bytes());
+                let (low, high) = bytes
+                    .get_mut(cursor..cursor + layout.bytes())
+                    .ok_or(Error::InvalidLayout)?
+                    .split_at_mut(layout.low_bytes());
                 for (i, value) in block.iter().enumerate() {
                     let delta = (*value).into() - base;
                     write_low(low, usize::from(layout.width), i, delta)?;
@@ -296,7 +312,9 @@ impl BlockView<'_> {
     }
 
     fn validate(&self, last: u64) -> Result<(), Error> {
-        if !zero_padding(self.low, self.layout.low_bits()) || !zero_padding(self.high, usize::from(self.layout.high_bits)) {
+        if !zero_padding(self.low, self.layout.low_bits())
+            || !zero_padding(self.high, usize::from(self.layout.high_bits))
+        {
             return Err(Error::InvalidLayout);
         }
         if self.high.is_empty() {
@@ -319,7 +337,7 @@ impl BlockView<'_> {
                 let upper = position - rank;
                 // Hostile high bits may exceed u64 after shifting. Validate in
                 // u128 before narrowing or adding the base, never wrapping.
-                let delta = (((upper as u128)) << width)
+                let delta = ((upper as u128) << width)
                     | u128::from(low_at(self.low, width, rank).ok_or(Error::InvalidLayout)?);
                 if delta > span || delta < previous || (rank == 0 && delta != 0) {
                     return Err(Error::InvalidValues);
@@ -372,7 +390,10 @@ impl<'a> EliasFanoView<'a> {
             }
             let layout = Layout::new(span, count, uniform).ok_or(Error::TooLarge)?;
             let end = cursor.checked_add(layout.bytes()).ok_or(Error::TooLarge)?;
-            let body = bytes.get(payload..).and_then(|body| body.get(cursor..end)).ok_or(Error::InvalidLayout)?;
+            let body = bytes
+                .get(payload..)
+                .and_then(|body| body.get(cursor..end))
+                .ok_or(Error::InvalidLayout)?;
             let (low, high) = body.split_at(layout.low_bytes());
             BlockView { base, layout, low, high }.validate(last)?;
             cursor = end;
@@ -477,9 +498,10 @@ mod tests {
         for (i, &value) in values.iter().enumerate() {
             assert_eq!(view.select(i), Some(value));
         }
-        for target in [0, u64::MAX].into_iter().chain(values.iter().flat_map(|&v| {
-            [v.saturating_sub(1), v, v.saturating_add(1)]
-        })) {
+        for target in [0, u64::MAX]
+            .into_iter()
+            .chain(values.iter().flat_map(|&v| [v.saturating_sub(1), v, v.saturating_add(1)]))
+        {
             let index = values.partition_point(|&v| v < target);
             assert_eq!(view.next_geq(target), values.get(index).map(|&v| (index, v)));
         }
@@ -491,7 +513,9 @@ mod tests {
         for n in [0, 1, 2, 127, 128, 129, 255, 256, 257] {
             let mut values = [0; 257];
             for (i, value) in values[..n].iter_mut().enumerate() {
-                *value = if n < 2 { u64::MAX } else {
+                *value = if n < 2 {
+                    u64::MAX
+                } else {
                     let scaled = (i as u128) * u128::from(u64::MAX);
                     let divisor = (n - 1) as u128;
                     must_ok(u64::try_from(scaled / divisor), "scaled offset")
@@ -499,21 +523,41 @@ mod tests {
             }
             let encoded = must_ok(EliasFano::encode(&values[..n], &alloc), "encode offsets");
             elias_fano_oracle(&values[..n], encoded.as_view());
-            elias_fano_oracle(&values[..n], must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"));
+            elias_fano_oracle(
+                &values[..n],
+                must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"),
+            );
             values.fill(u64::MAX);
             let constant = must_ok(EliasFano::encode(&values[..n], &alloc), "encode offsets");
             assert_eq!(constant.as_bytes().len(), HEADER + crate::ceil_ratio(n, BLOCK) * DIRECTORY);
-            elias_fano_oracle(&values[..n], must_ok(EliasFanoView::new(constant.as_bytes()), "validate offsets"));
+            elias_fano_oracle(
+                &values[..n],
+                must_ok(EliasFanoView::new(constant.as_bytes()), "validate offsets"),
+            );
         }
         // Equal values cross block boundaries; lower_bound must choose the first.
-        let values: [u64; 385] = core::array::from_fn(|i| if i < 127 { 0 } else if i < 384 { 7 } else { u64::MAX });
+        let values: [u64; 385] = core::array::from_fn(|i| {
+            if i < 127 {
+                0
+            } else if i < 384 {
+                7
+            } else {
+                u64::MAX
+            }
+        });
         let encoded = must_ok(EliasFano::encode(&values, &alloc), "encode offsets");
-        elias_fano_oracle(&values, must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"));
+        elias_fano_oracle(
+            &values,
+            must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"),
+        );
 
         let uniform: [u64; 259] = core::array::from_fn(|i| (i as u64) << 54);
         let encoded = must_ok(EliasFano::encode(&uniform, &alloc), "encode offsets");
         assert_eq!(encoded.as_bytes().len(), HEADER + 3 * DIRECTORY);
-        elias_fano_oracle(&uniform, must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"));
+        elias_fano_oracle(
+            &uniform,
+            must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"),
+        );
     }
 
     #[test]
@@ -540,10 +584,16 @@ mod tests {
             let encoded = must_ok(EliasFano::encode(&values[..n], &alloc), "encode offsets");
             let again = must_ok(EliasFano::encode(&values[..n], &alloc), "encode offsets");
             assert_eq!(encoded.as_bytes(), again.as_bytes());
-            elias_fano_oracle(&values[..n], must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"));
+            elias_fano_oracle(
+                &values[..n],
+                must_ok(EliasFanoView::new(encoded.as_bytes()), "validate offsets"),
+            );
             let target = tape.next_u64("elias_fano successor probe");
             let index = values[..n].partition_point(|&v| v < target);
-            assert_eq!(encoded.as_view().next_geq(target), values[..n].get(index).map(|&v| (index, v)));
+            assert_eq!(
+                encoded.as_view().next_geq(target),
+                values[..n].get(index).map(|&v| (index, v))
+            );
         });
     }
 
@@ -598,7 +648,8 @@ mod tests {
     #[test]
     fn elias_fano_u32_borrowed_queries() {
         let root = crate::plain::test_root();
-        let small: [u32; 257] = core::array::from_fn(|i| must_ok(u32::try_from(i / 3), "small offset"));
+        let small: [u32; 257] =
+            core::array::from_fn(|i| must_ok(u32::try_from(i / 3), "small offset"));
         let encoded = must_ok(EliasFano::encode_u32(&small, &root), "encode offsets");
         let wide = small.map(u64::from);
         let other = must_ok(EliasFano::encode(&wide, &root), "encode offsets");
@@ -708,7 +759,10 @@ mod tests {
                 let alloc = erased.clone();
                 let mut bytes = <[_]>::to_vec(encoded.as_bytes());
                 let len = bytes.len() as u64;
-                let at = must_ok(usize::try_from(tape.below(len, "elias_fano corrupt byte")), "byte index");
+                let at = must_ok(
+                    usize::try_from(tape.below(len, "elias_fano corrupt byte")),
+                    "byte index",
+                );
                 bytes[at] ^= 1 << tape.below(8, "elias_fano corrupt bit");
                 // Some mutations encode another valid monotone sequence. Every
                 // accepted image must have exactly the canonical re-encoding.
@@ -721,7 +775,10 @@ mod tests {
                         *value = must_some(view.select(i), "select decoded offset");
                     }
                     elias_fano_oracle(&decoded[..view.len()], view);
-                    let again = must_ok(EliasFano::encode(&decoded[..view.len()], &alloc), "encode offsets");
+                    let again = must_ok(
+                        EliasFano::encode(&decoded[..view.len()], &alloc),
+                        "encode offsets",
+                    );
                     assert_eq!(again.as_bytes(), bytes.as_slice());
                 }
             }

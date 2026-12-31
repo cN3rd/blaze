@@ -1,46 +1,88 @@
 //! Store instructions and their synchronous completion. These describe the pure CAS
 //! state machine; file operations are executed by the storage boundary.
-use core::{fmt, time::Duration};
-use blaze_core::{DirName, FileName, IoError, LockMode, Mapping, MappingWrite, Meta};
 use blaze_core::Extent;
-struct EffectMeta { kind: EffectKind, tag: Tag }
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Access;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Above;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct AboveOp;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Address;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Ancestors;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Cache;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Conn;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Dgram;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Exit;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Priority;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct ReadPart;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Stream;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Command;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Cursor;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Journaled;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Listing;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Names;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Span;
-#[derive(Clone, PartialEq, Eq, Debug)] pub struct Stamp;
+use blaze_core::{DirName, FileName, IoError, LockMode, Mapping, MappingWrite, Meta};
+use core::{fmt, time::Duration};
+struct EffectMeta {
+    kind: EffectKind,
+    tag: Tag,
+}
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Access;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Above;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct AboveOp;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Address;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Ancestors;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Cache;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Conn;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Dgram;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Exit;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Priority;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ReadPart;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Stream;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Command;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Cursor;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Journaled;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Listing;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Names;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Span;
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Stamp;
 pub mod dgram {
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct Options;
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct Batch;
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct Slots;
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct DgramError;
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct Unresolved;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct Options;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct Batch;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct Slots;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct DgramError;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct Unresolved;
 }
 pub mod sockopt {
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct Tcp;
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct Buffers;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct Tcp;
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct Buffers;
 }
 pub mod trust {
     pub struct Roots<A>(core::marker::PhantomData<A>);
-    impl<A> Clone for Roots<A> { fn clone(&self) -> Self { Self(core::marker::PhantomData) } }
-    impl<A> PartialEq for Roots<A> { fn eq(&self, _: &Self) -> bool { true } }
+    impl<A> Clone for Roots<A> {
+        fn clone(&self) -> Self {
+            Self(core::marker::PhantomData)
+        }
+    }
+    impl<A> PartialEq for Roots<A> {
+        fn eq(&self, _: &Self) -> bool {
+            true
+        }
+    }
     impl<A> Eq for Roots<A> {}
-    impl<A> core::fmt::Debug for Roots<A> { fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { f.write_str("Roots") } }
-    #[derive(Clone, PartialEq, Eq, Debug)] pub struct TrustError;
+    impl<A> core::fmt::Debug for Roots<A> {
+        fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+            f.write_str("Roots")
+        }
+    }
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub struct TrustError;
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Tag(pub u64);
@@ -1314,9 +1356,16 @@ pub trait Executor {
         self.submit(&mut effects);
         let since = self.now();
         while self.in_flight() != 0 {
-            if self.poll(&mut out, blaze_core::wait::Deadline::after(since, Duration::from_secs(120))) != 0 {
-                if let Some(done) = out.pop() { return done; }
-            } else if blaze_core::wait::Deadline::after(since, Duration::from_secs(120)).passed(self.now()) {
+            if self
+                .poll(&mut out, blaze_core::wait::Deadline::after(since, Duration::from_secs(120)))
+                != 0
+            {
+                if let Some(done) = out.pop() {
+                    return done;
+                }
+            } else if blaze_core::wait::Deadline::after(since, Duration::from_secs(120))
+                .passed(self.now())
+            {
                 break;
             }
         }
@@ -1328,7 +1377,17 @@ pub trait Executor {
     fn now(&self) -> Duration;
     fn wall_ns(&self) -> u64;
     fn boot(&self) -> Result<blaze_core::Boot, blaze_core::NoBoot>;
-    fn direct_mmap_root(&self) -> Option<String> { None }
-    fn storage_head(&self, _file: &FileName, _len: usize) -> Option<std::io::Result<Option<(Meta, Vec<u8>)>>> { None }
-    fn storage_backed(&self) -> bool { false }
+    fn direct_mmap_root(&self) -> Option<String> {
+        None
+    }
+    fn storage_head(
+        &self,
+        _file: &FileName,
+        _len: usize,
+    ) -> Option<std::io::Result<Option<(Meta, Vec<u8>)>>> {
+        None
+    }
+    fn storage_backed(&self) -> bool {
+        false
+    }
 }

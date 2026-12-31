@@ -102,9 +102,7 @@ impl FnSummary {
     }
 
     /// Checked variant for callers that refuse malformed unverified callees by error.
-    pub(crate) fn try_compute(
-        view: View<'_>,
-    ) -> Result<FnSummary, SimplifyError> {
+    pub(crate) fn try_compute(view: View<'_>) -> Result<FnSummary, SimplifyError> {
         // Structure checks the indexed tables, but edge arity is semantic. Escape
         // propagation requires every argument to have a destination parameter.
         let verified = crate::verify_in(view).map_err(SimplifyError::Verify)?;
@@ -161,7 +159,6 @@ fn is_int_const(view: &View<'_>, v: u32) -> bool {
 }
 
 fn compute_impl(view: View<'_>) -> Result<FnSummary, SimplifyError> {
-
     let len = view.len();
     let blocks = view.blocks();
     let Ok(insts) = u32::try_from(len) else {
@@ -550,11 +547,7 @@ fn mark_escaped_values(
 
 /// Kahn's topological order over the verified block graph. Revisit terminators
 /// instead of allocating a second copy of every edge.
-fn is_acyclic_kahn(
-    view: View<'_>,
-    block_count: u32,
-) -> Result<bool, SimplifyError> {
-
+fn is_acyclic_kahn(view: View<'_>, block_count: u32) -> Result<bool, SimplifyError> {
     let blocks = view.blocks();
     let buffer = ({
         {

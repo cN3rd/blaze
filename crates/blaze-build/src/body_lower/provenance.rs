@@ -1,9 +1,9 @@
 //! Ownership of projected storage follows the referent, not the pointer local.
 
-
 use super::{
-    BuildError, CallCheckKind, CapVec, DropAction, DropRefusal, Lower, Mutbl, Operand, OriginRegion, PNode, PTy, PlaceId,
-    Proj, PtyMap, RefTarget, WRONG_ALLOC_DROP, WrongAllocatorDrop, ix, malformed,
+    BuildError, CallCheckKind, CapVec, DropAction, DropRefusal, Lower, Mutbl, Operand,
+    OriginRegion, PNode, PTy, PlaceId, Proj, PtyMap, RefTarget, WRONG_ALLOC_DROP,
+    WrongAllocatorDrop, ix, malformed,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,8 +21,12 @@ enum TypeQuery {
 fn is_deref(proj: Proj) -> bool {
     match proj {
         Proj::Deref | Proj::DerefBox => true,
-        Proj::Field(_) | Proj::Fields(_) | Proj::Index(_) | Proj::ConstIndex { .. }
-        | Proj::Subslice { .. } | Proj::Downcast(_) => false,
+        Proj::Field(_)
+        | Proj::Fields(_)
+        | Proj::Index(_)
+        | Proj::ConstIndex { .. }
+        | Proj::Subslice { .. }
+        | Proj::Downcast(_) => false,
     }
 }
 
@@ -40,8 +44,12 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             let Some(parent) = row.parent else { return Ok(owner) };
             match row.projection.ok_or(malformed("an AIR child without a projection"))? {
                 Proj::Index(_) | Proj::Subslice { .. } => owner = parent,
-                Proj::Deref | Proj::DerefBox | Proj::Field(_) | Proj::Fields(_)
-                | Proj::ConstIndex { .. } | Proj::Downcast(_) => {}
+                Proj::Deref
+                | Proj::DerefBox
+                | Proj::Field(_)
+                | Proj::Fields(_)
+                | Proj::ConstIndex { .. }
+                | Proj::Downcast(_) => {}
             }
             place = parent;
         }
@@ -54,7 +62,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         Ok(self.work.referents.get(place.index()).copied().flatten())
     }
 
-    pub(super) fn set_referent(&mut self, place: PlaceId, target: RefTarget) -> Result<(), BuildError> {
+    pub(super) fn set_referent(
+        &mut self,
+        place: PlaceId,
+        target: RefTarget,
+    ) -> Result<(), BuildError> {
         self.record_loop_write(place);
         let root = self.invalidation_root(place)?;
         let target = if root != place {
@@ -63,12 +75,18 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         } else if self.control_depth == 0 {
             target
         } else {
-            self.work.referents.get(place.index()).copied().flatten().map_or(target, |old| old.join(target))
+            self.work
+                .referents
+                .get(place.index())
+                .copied()
+                .flatten()
+                .map_or(target, |old| old.join(target))
         };
         let refs = &mut self.work.referents;
         if refs.len() <= place.index() {
-            let len = place.index().checked_add(1).ok_or(malformed("an AIR referent index overflow"))?;
-            { 
+            let len =
+                place.index().checked_add(1).ok_or(malformed("an AIR referent index overflow"))?;
+            {
                 refs.resize(len, None);
             }
         }
@@ -84,7 +102,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         self.type_reaches(ty, TypeQuery::ContextualRef)
     }
 
-    pub(super) fn ty_contains_writable_contextual_ref(&mut self, ty: PTy) -> Result<bool, BuildError> {
+    pub(super) fn ty_contains_writable_contextual_ref(
+        &mut self,
+        ty: PTy,
+    ) -> Result<bool, BuildError> {
         self.type_reaches(ty, TypeQuery::WritableContextualRef)
     }
 
@@ -101,56 +122,75 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn ty_reaches_provider(
-        &mut self, ty: PTy, check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
+        &mut self,
+        ty: PTy,
+        check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
     ) -> Result<bool, BuildError> {
         self.walk_types(ty, TypeQuery::Leaf, check_leaf)
     }
 
     fn ty_reaches_writable_provider(&mut self, ty: PTy) -> Result<bool, BuildError> {
-        self.walk_types(ty, TypeQuery::WritableProvider, |this, field| this.is_alloc_provider(field))
+        self.walk_types(ty, TypeQuery::WritableProvider, |this, field| {
+            this.is_alloc_provider(field)
+        })
     }
 
     // Walk instantiated fields so that, for example, *mut T distinguishes
     // T = i32 from T = &G. Shared pointers can still lead to writable slots.
     fn walk_types(
-        &mut self, ty: PTy, query: TypeQuery,
+        &mut self,
+        ty: PTy,
+        query: TypeQuery,
         mut check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
     ) -> Result<bool, BuildError> {
         let mut pending = CapVec::new();
         let mut seen = PtyMap::new();
         let mut current = Some((ty, query, 0u32));
         let mut remaining = crate::drop_facts::SEEN_CAP;
-        { 
+        {
             while let Some((field, query, depth)) = current.take().or_else(|| pending.pop()) {
                 // After crossing the qualifying edge, the stronger query
                 // subsumes the initial one. Revisit only in the other direction.
                 if let Some(previous) = seen.get(field)
                     && (previous == query
-                        || matches!(previous, TypeQuery::Reference | TypeQuery::Leaf | TypeQuery::WritableProvider)
-                        || (previous == TypeQuery::ProviderRef && query == TypeQuery::ProviderBehindConst))
+                        || matches!(
+                            previous,
+                            TypeQuery::Reference | TypeQuery::Leaf | TypeQuery::WritableProvider
+                        )
+                        || (previous == TypeQuery::ProviderRef
+                            && query == TypeQuery::ProviderBehindConst))
                 {
                     continue;
                 }
                 if depth >= 256 {
-                    return Err(BuildError::UnsupportedSig { what: "reference containment exceeds 256 nested types" });
+                    return Err(BuildError::UnsupportedSig {
+                        what: "reference containment exceeds 256 nested types",
+                    });
                 }
                 remaining = remaining.checked_sub(1).ok_or(BuildError::UnsupportedSig {
                     what: "reference containment exceeds the type walk limit",
                 })?;
                 seen.set(field, query);
-                if matches!(query, TypeQuery::Leaf | TypeQuery::WritableProvider) && check_leaf(self, field)? {
+                if matches!(query, TypeQuery::Leaf | TypeQuery::WritableProvider)
+                    && check_leaf(self, field)?
+                {
                     return Ok(true);
                 }
                 let types = self.subst.ground.view();
                 match types.node(field).map_err(BuildError::Erasure)? {
                     node @ (PNode::Ref(_, inner) | PNode::Ptr(_, inner) | PNode::OutRef(inner)) => {
                         let next = match query {
-                            TypeQuery::ProviderRef | TypeQuery::ProviderBehindConst | TypeQuery::WritableProvider => {
+                            TypeQuery::ProviderRef
+                            | TypeQuery::ProviderBehindConst
+                            | TypeQuery::WritableProvider => {
                                 // Behind & or *const, only a nested *mut restores write access.
                                 if matches!(node, PNode::Ptr(Mutbl::Mut, _)) {
                                     TypeQuery::WritableProvider
                                 } else if query == TypeQuery::ProviderBehindConst
-                                    || matches!(node, PNode::Ref(Mutbl::Not, _) | PNode::Ptr(Mutbl::Not, _))
+                                    || matches!(
+                                        node,
+                                        PNode::Ref(Mutbl::Not, _) | PNode::Ptr(Mutbl::Not, _)
+                                    )
                                 {
                                     TypeQuery::ProviderBehindConst
                                 } else if matches!(node, PNode::Ref(Mutbl::Mut, _)) {
@@ -160,22 +200,40 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                                 }
                             }
                             TypeQuery::Reference => return Ok(true),
-                            TypeQuery::WritableSlot if matches!(node,
-                                PNode::Ref(Mutbl::Not, _) | PNode::Ptr(Mutbl::Not, _)
-                            ) => TypeQuery::WritableSlot,
+                            TypeQuery::WritableSlot
+                                if matches!(
+                                    node,
+                                    PNode::Ref(Mutbl::Not, _) | PNode::Ptr(Mutbl::Not, _)
+                                ) =>
+                            {
+                                TypeQuery::WritableSlot
+                            }
                             TypeQuery::WritableSlot => TypeQuery::Reference,
-                            TypeQuery::WritableContextualRef if matches!(node,
-                                PNode::Ref(Mutbl::Mut, _) | PNode::Ptr(Mutbl::Mut, _)
-                            ) => TypeQuery::Leaf,
+                            TypeQuery::WritableContextualRef
+                                if matches!(
+                                    node,
+                                    PNode::Ref(Mutbl::Mut, _) | PNode::Ptr(Mutbl::Mut, _)
+                                ) =>
+                            {
+                                TypeQuery::Leaf
+                            }
                             TypeQuery::WritableContextualRef => TypeQuery::WritableContextualRef,
-                            TypeQuery::ContextualRef if matches!(node, PNode::OutRef(_)) => TypeQuery::ContextualRef,
+                            TypeQuery::ContextualRef if matches!(node, PNode::OutRef(_)) => {
+                                TypeQuery::ContextualRef
+                            }
                             TypeQuery::ContextualRef | TypeQuery::Leaf => TypeQuery::Leaf,
                         };
                         current = Some((inner, next, depth + 1));
                     }
-                    PNode::Dynamic(_) | PNode::Alias { .. } | PNode::Opaque(..)
-                    | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(_)
-                    | PNode::Infer | PNode::Error | PNode::Foreign(_) => {
+                    PNode::Dynamic(_)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Param(_)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::Foreign(_) => {
                         // An unknown layout can hide a writable slot. Only
                         // ty_is_contextual establishes a drop obligation.
                         if matches!(query, TypeQuery::WritableSlot | TypeQuery::Reference) {
@@ -221,10 +279,20 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                             }
                         }
                     }
-                    PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                    | PNode::Str | PNode::Never | PNode::FnDef(..) | PNode::FnPtr(..)
-                    | PNode::ConstValue { .. } | PNode::ConstParam(_)
-                    | PNode::ExAuto(_) | PNode::ExTrait(..) | PNode::ExProj { .. } => {}
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::ExAuto(_)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. } => {}
                 }
             }
         }
@@ -245,13 +313,20 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let root = self.root_place(self.place_row(owner)?.local)?;
         let mut next = self.work.reference_fields.get(root.index()).copied().flatten();
         while let Some(field) = next {
-            next = *self.work.reference_fields.get(field.index()).ok_or(malformed("an AIR reference field"))?;
+            next = *self
+                .work
+                .reference_fields
+                .get(field.index())
+                .ok_or(malformed("an AIR reference field"))?;
             let mut parent = self.place_row(field)?.parent;
             while let Some(base) = parent {
                 if base == owner {
                     // Every reference projection is registered when interned.
                     // Clear directly so an indexed field cannot restart this walk.
-                    let slot = self.work.referents.get_mut(field.index())
+                    let slot = self
+                        .work
+                        .referents
+                        .get_mut(field.index())
                         .ok_or(malformed("a missing AIR reference field target"))?;
                     *slot = Some(RefTarget::Ambiguous);
                     break;
@@ -280,7 +355,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     fn invalidate_writable_provider(
-        &mut self, arg: Operand, ty: super::AirTy, verified_receiver: bool,
+        &mut self,
+        arg: Operand,
+        ty: super::AirTy,
+        verified_receiver: bool,
     ) -> Result<(), BuildError> {
         if self.work.provider_regions.is_empty() {
             return Ok(());
@@ -291,7 +369,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             if let PNode::Ref(_, inner) | PNode::Ptr(_, inner) = self.node(ty)? {
                 root = inner;
             }
-        } else if let PNode::Ref(Mutbl::Mut, inner) | PNode::Ptr(Mutbl::Mut, inner) = self.node(ty)?
+        } else if let PNode::Ref(Mutbl::Mut, inner) | PNode::Ptr(Mutbl::Mut, inner) =
+            self.node(ty)?
             && let Operand::Copy(place) | Operand::Move(place) = arg
         {
             if !self.ty_reaches_writable_provider(inner)? {
@@ -343,16 +422,23 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn invalidate_writable_argument(
-        &mut self, arg: Operand, verified_receiver: bool,
+        &mut self,
+        arg: Operand,
+        verified_receiver: bool,
     ) -> Result<(), BuildError> {
         let ty = self.operand_type(arg)?;
         self.invalidate_writable_provider(arg, ty, verified_receiver)?;
         self.invalidate_writable_reference_slots(arg, ty)
     }
 
-    fn invalidate_writable_reference_slots(&mut self, arg: Operand, ty: super::AirTy) -> Result<(), BuildError> {
-        if let PNode::Ref(Mutbl::Mut, inner) | PNode::Ptr(Mutbl::Mut, inner) | PNode::OutRef(inner) =
-            self.node(ty)?
+    fn invalidate_writable_reference_slots(
+        &mut self,
+        arg: Operand,
+        ty: super::AirTy,
+    ) -> Result<(), BuildError> {
+        if let PNode::Ref(Mutbl::Mut, inner)
+        | PNode::Ptr(Mutbl::Mut, inner)
+        | PNode::OutRef(inner) = self.node(ty)?
         {
             if self.ty_contains_writable_ref_slot(inner)? {
                 self.invalidate_all_referents();
@@ -388,9 +474,14 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn write_referent(
-        &mut self, dest: PlaceId, incoming: RefTarget, source: Option<(PlaceId, bool)>,
+        &mut self,
+        dest: PlaceId,
+        incoming: RefTarget,
+        source: Option<(PlaceId, bool)>,
     ) -> Result<(), BuildError> {
-        if self.is_reference(dest)? && let Some((base, _)) = self.deref_base(dest)? {
+        if self.is_reference(dest)?
+            && let Some((base, _)) = self.deref_base(dest)?
+        {
             self.record_indirect_ref_write(base)?;
             // A projection can be reused after its base changes. Keep the
             // joined target on the actual reference slot, never on *base.
@@ -409,13 +500,18 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             }
             return self.set_referent(dest, RefTarget::Ambiguous);
         }
-        if self.control_depth > 0 && let Some((src, borrow)) = source {
+        if self.control_depth > 0
+            && let Some((src, borrow)) = source
+        {
             self.record_reference_flow(src, dest, borrow)?;
         }
         self.set_referent(dest, incoming)
     }
 
-    pub(super) fn deref_base(&self, mut place: PlaceId) -> Result<Option<(PlaceId, Proj)>, BuildError> {
+    pub(super) fn deref_base(
+        &self,
+        mut place: PlaceId,
+    ) -> Result<Option<(PlaceId, Proj)>, BuildError> {
         loop {
             let row = self.place_row(place)?;
             let Some(parent) = row.parent else { return Ok(None) };
@@ -433,16 +529,24 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
 
     // Replay fields only where a product has independent obligations. A
     // whole-value destructor owns all projections below it.
-    fn projected_owner(&self, place: PlaceId, owner: PlaceId, depth: u32) -> Result<PlaceId, BuildError> {
+    fn projected_owner(
+        &self,
+        place: PlaceId,
+        owner: PlaceId,
+        depth: u32,
+    ) -> Result<PlaceId, BuildError> {
         if depth >= 256 {
-            return Err(BuildError::UnsupportedSig { what: "contextual drop exceeds 256 nested products" });
+            return Err(BuildError::UnsupportedSig {
+                what: "contextual drop exceeds 256 nested products",
+            });
         }
         let row = self.place_row(place)?;
         let Some(Proj::Field(index)) = row.projection else { return Ok(owner) };
         let parent = row.parent.ok_or(malformed("a projected AIR field without a parent"))?;
         let base = self.projected_owner(parent, owner, depth + 1)?;
         if matches!(self.work.scheduled.get(base.index()), Some(Some(DropAction::Fields { .. }))) {
-            return self.find_projection(base, Proj::Field(index), row.ty)
+            return self
+                .find_projection(base, Proj::Field(index), row.ty)
                 .ok_or(malformed("a contextual referent without its projected field"));
         }
         Ok(base)
@@ -450,15 +554,22 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
 
     // Strip owned boxes until we reach a reference or direct storage. Keep
     // the path to the outer box so (*r).field can replay its field on r's owner.
-    fn deref_owner_path(&self, mut place: PlaceId) -> Result<(PlaceId, Option<PlaceId>), BuildError> {
+    fn deref_owner_path(
+        &self,
+        mut place: PlaceId,
+    ) -> Result<(PlaceId, Option<PlaceId>), BuildError> {
         for _ in 0..256 {
-            let Some((base, projection)) = self.deref_base(place)? else { return Ok((place, None)) };
+            let Some((base, projection)) = self.deref_base(place)? else {
+                return Ok((place, None));
+            };
             if projection == Proj::Deref {
                 return Ok((place, Some(base)));
             }
             place = base;
         }
-        Err(BuildError::UnsupportedSig { what: "allocator provenance exceeds 256 nested dereferences" })
+        Err(BuildError::UnsupportedSig {
+            what: "allocator provenance exceeds 256 nested dereferences",
+        })
     }
 
     pub(super) fn deref_target(&mut self, place: PlaceId) -> Result<Option<RefTarget>, BuildError> {
@@ -467,7 +578,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             return Ok((path != place).then_some(RefTarget::Place(path)));
         };
         let target = match self.referent(base)? {
-            Some(RefTarget::Place(owner)) => RefTarget::Place(self.projected_owner(path, owner, 0)?),
+            Some(RefTarget::Place(owner)) => {
+                RefTarget::Place(self.projected_owner(path, owner, 0)?)
+            }
             Some(RefTarget::External(region)) => RefTarget::External(region),
             Some(RefTarget::Ambiguous) | None => RefTarget::Ambiguous,
         };
@@ -481,9 +594,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 return None;
             }
             place = row.parent?;
-            if matches!(self.work.scheduled.get(place.index()),
-                Some(Some(DropAction::Context { region: Some(_), .. } | DropAction::Unresolved)))
-                || self.origin_region(place) != OriginRegion::Unwritten
+            if matches!(
+                self.work.scheduled.get(place.index()),
+                Some(Some(DropAction::Context { region: Some(_), .. } | DropAction::Unresolved))
+            ) || self.origin_region(place) != OriginRegion::Unwritten
             {
                 return Some(place);
             }
@@ -493,8 +607,13 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn owner_origin(&self, owner: PlaceId) -> Result<OriginRegion, BuildError> {
         let local = self.place_row(owner)?.local;
         let mut origin = OriginRegion::Unwritten;
-        if let Some(Some(DropAction::Fields { start, end })) = self.work.scheduled.get(owner.index()) {
-            let fields = self.work.drop_fields.get(*start..*end)
+        if let Some(Some(DropAction::Fields { start, end })) =
+            self.work.scheduled.get(owner.index())
+        {
+            let fields = self
+                .work
+                .drop_fields
+                .get(*start..*end)
                 .ok_or(malformed("an AIR referent field plan"))?;
             for &(field, _) in fields {
                 origin = origin.join(self.origin_region(field), local);
@@ -512,7 +631,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             current = self.enclosing_contextual_ancestor(place);
         }
         if origin == OriginRegion::Unwritten {
-            origin = declared.or(self.declaration_region(local)?)
+            origin = declared
+                .or(self.declaration_region(local)?)
                 .map_or(OriginRegion::Unwritten, OriginRegion::Exact);
         }
         Ok(origin)
@@ -520,7 +640,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
 
     // Projected assignments can reuse a place ID after the pointer changed.
     // Recompute the binding at the use site instead of caching it on *r.
-    fn projected_plan(&mut self, place: PlaceId, origin: OriginRegion) -> Result<DropAction, BuildError> {
+    fn projected_plan(
+        &mut self,
+        place: PlaceId,
+        origin: OriginRegion,
+    ) -> Result<DropAction, BuildError> {
         let scope = match origin {
             OriginRegion::Exact(region) => self.alloc_scope_for_region(region),
             OriginRegion::Unwritten | OriginRegion::Conflict(_) => None,
@@ -534,7 +658,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             OriginRegion::Unwritten => return Ok(action),
             OriginRegion::Conflict(wrong) => wrong,
             OriginRegion::Exact(origin_region) => WrongAllocatorDrop {
-                local: self.place_row(place)?.local, origin_region, active_region: self.active_alloc_region(),
+                local: self.place_row(place)?.local,
+                origin_region,
+                active_region: self.active_alloc_region(),
             },
         };
         Ok(self.unresolved_drop(place, DropRefusal::WrongAllocator(wrong)))
@@ -544,7 +670,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         Ok(match self.deref_target(place)? {
             Some(RefTarget::Place(owner)) => self.owner_origin(owner)?,
             Some(RefTarget::External(Some(region))) => OriginRegion::Exact(region),
-            Some(RefTarget::External(None) | RefTarget::Ambiguous) | None => OriginRegion::Unwritten,
+            Some(RefTarget::External(None) | RefTarget::Ambiguous) | None => {
+                OriginRegion::Unwritten
+            }
         })
     }
 
@@ -573,7 +701,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn record_owner_origin(
-        &mut self, place: PlaceId, incoming: OriginRegion,
+        &mut self,
+        place: PlaceId,
+        incoming: OriginRegion,
     ) -> Result<(), BuildError> {
         let wrong = BuildError::UnsupportedSig { what: WRONG_ALLOC_DROP };
         let (region, owner) = match self.deref_target(place)? {
@@ -598,7 +728,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 return Ok(());
             }
         };
-        if self.alloc_scope_for_region(region).is_none() || incoming != OriginRegion::Exact(region) {
+        if self.alloc_scope_for_region(region).is_none() || incoming != OriginRegion::Exact(region)
+        {
             return Err(wrong);
         }
         self.record_checked_call(place, region, CallCheckKind::Owner)?;

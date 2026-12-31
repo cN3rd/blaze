@@ -24,15 +24,23 @@ fn key(n: u32) -> Key {
 /// Record `n`'s one value: its number, then 2 to 6 KiB, as a names record's size runs.
 fn value(n: u32) -> std::vec::Vec<u8> {
     let mut bytes = n.to_le_bytes().to_vec();
-    bytes.extend((0..2048 + ((n as usize) * 811) % 4096).map(|i| (n as usize).wrapping_mul(97).wrapping_add(i).to_le_bytes()[0]));
+    bytes.extend(
+        (0..2048 + ((n as usize) * 811) % 4096)
+            .map(|i| (n as usize).wrapping_mul(97).wrapping_add(i).to_le_bytes()[0]),
+    );
     bytes
 }
 
 #[test]
 fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
     let temp = tempfile::tempdir_in(std::env::current_dir().unwrap()).expect("temporary home");
-    let home = Home::of(Some(crate::store::HomeRoot::UserHome(temp.path().to_str().expect("UTF-8 temp path")))).expect("the home");
-    let lent = home.open_store(&Settings::default(), Facts { boot: Some(1), nonce: 31 }, std::alloc::Global).expect("the store opens");
+    let home = Home::of(Some(crate::store::HomeRoot::UserHome(
+        temp.path().to_str().expect("UTF-8 temp path"),
+    )))
+    .expect("the home");
+    let lent = home
+        .open_store(&Settings::default(), Facts { boot: Some(1), nonce: 31 }, std::alloc::Global)
+        .expect("the store opens");
     let mut store = CommandStore::new(&lent, false, 0).expect("the command's store");
     for n in 0..RECORDS {
         store.put(key(n), &value(n)).expect("a put");
@@ -59,8 +67,15 @@ fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
                             let n = (i + t * 3 + round) % (RECORDS + 1);
                             let got = snapshot.get(&CasKey(key(n).0)).expect("a snapshot read");
                             match want.get(n as usize) {
-                                Some(bytes) => assert_eq!(got, Some(bytes.as_slice()), "thread {t}, record {n}"),
-                                None => assert_eq!(got, None, "thread {t}, record {n}: committed after the take"),
+                                Some(bytes) => assert_eq!(
+                                    got,
+                                    Some(bytes.as_slice()),
+                                    "thread {t}, record {n}"
+                                ),
+                                None => assert_eq!(
+                                    got, None,
+                                    "thread {t}, record {n}: committed after the take"
+                                ),
                             }
                         }
                     }
@@ -71,5 +86,8 @@ fn a_snapshot_after_a_phase_commit_reads_its_records_from_eight_threads() {
             reader.join().expect("a reader thread");
         }
     });
-    println!("command store snapshot: 8 threads read {RECORDS} records through one snapshot of {} segments, byte-equal to Store::get; a later record absent", snapshot.segments());
+    println!(
+        "command store snapshot: 8 threads read {RECORDS} records through one snapshot of {} segments, byte-equal to Store::get; a later record absent",
+        snapshot.segments()
+    );
 }

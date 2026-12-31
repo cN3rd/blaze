@@ -25,11 +25,11 @@
 //! from the text) are those of any local fn or static: no second path.
 
 use blaze_expand::{CfgAttrError, CfgPredicateError, Delim, TokenKind};
+use blaze_scope::items_record::wasm_import_attr;
+use blaze_surface::{AttrKind, Edition, ItemDetail, Range};
 use blaze_zir::body::{Cfg, CfgAnswer};
 use std::string::String;
 use std::vec::Vec;
-use blaze_scope::items_record::wasm_import_attr;
-use blaze_surface::{AttrKind, Edition, ItemDetail, Range};
 
 /// What a foreign item of a block is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,13 +101,23 @@ impl Refused {
         match self {
             Refused::Syntax => "an extern block in a block whose text has a syntax error",
             Refused::NotOneBlock => "an extern block in a block whose text is not one extern block",
-            Refused::Range => "an extern block in a block whose outline names a range outside its text",
-            Refused::CfgForm => "a `cfg` or `cfg_attr` attribute that is no predicate, on a declaration of an extern block in a block",
-            Refused::CfgAtom => "a `cfg` or `cfg_attr` attribute asking a cfg atom the crate's set does not answer, on a declaration of an extern block in a block",
-            Refused::Comment => "a comment between the qualifiers and the name of a declaration of an extern block in a block",
+            Refused::Range => {
+                "an extern block in a block whose outline names a range outside its text"
+            }
+            Refused::CfgForm => {
+                "a `cfg` or `cfg_attr` attribute that is no predicate, on a declaration of an extern block in a block"
+            }
+            Refused::CfgAtom => {
+                "a `cfg` or `cfg_attr` attribute asking a cfg atom the crate's set does not answer, on a declaration of an extern block in a block"
+            }
+            Refused::Comment => {
+                "a comment between the qualifiers and the name of a declaration of an extern block in a block"
+            }
             Refused::Unnamed => "a declaration without a name in an extern block in a block",
             Refused::MacroCall => "a macro call in an extern block in a block",
-            Refused::OtherItem => "a declaration that is neither a fn nor a static in an extern block in a block",
+            Refused::OtherItem => {
+                "a declaration that is neither a fn nor a static in an extern block in a block"
+            }
         }
     }
 }
@@ -137,20 +147,32 @@ fn slice(text: &str, r: Range) -> Result<&str, Refused> {
 /// (`link_name`, as the pinned library's `core::arch` writes it) stay in the declaration's
 /// text for its signature's lowering, which applies them under the same cfg
 /// (`blaze_zir::body::lower_signature`).
-pub(crate) fn declared<'t>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
+pub(crate) fn declared<'t>(
+    block: &'t str,
+    edition: Edition,
+    cfg: &mut dyn Cfg,
+) -> Result<(&'t str, Vec<Declared<'t>>), Refused> {
     let outline = blaze_zir::file_items::outline_with_syntax(
-        block, edition, blaze_zir::Bodies::Skipped, parser::Extensions::NONE, cfg.verification_enabled(),
+        block,
+        edition,
+        blaze_zir::Bodies::Skipped,
+        parser::Extensions::NONE,
+        cfg.verification_enabled(),
     );
     if !outline.errors().is_empty() {
         return Err(Refused::Syntax);
     }
     let mut top = outline.children(None);
-    let (Some((at, item)), None) = (top.next(), top.next()) else { return Err(Refused::NotOneBlock) };
+    let (Some((at, item)), None) = (top.next(), top.next()) else {
+        return Err(Refused::NotOneBlock);
+    };
     let ItemDetail::ExternBlock { abi } = item.detail else { return Err(Refused::NotOneBlock) };
     let abi = match abi {
         None => C_ABI,
         Some(r) => {
-            let written = slice(block, Range::new(item.range.start + r.start, item.range.start + r.end))?.trim();
+            let written =
+                slice(block, Range::new(item.range.start + r.start, item.range.start + r.end))?
+                    .trim();
             written.strip_prefix("extern").unwrap_or(written).trim()
         }
     };
@@ -186,12 +208,24 @@ pub(crate) fn declared<'t>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg) 
             ItemDetail::Fn { .. } => Ok(ForeignKind::Fn),
             ItemDetail::Static { .. } => Ok(ForeignKind::Static),
             ItemDetail::MacroCall { .. } => Err(Refused::MacroCall),
-            ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::Trait
-            | ItemDetail::TraitAlias | ItemDetail::Impl | ItemDetail::Const { .. }
-            | ItemDetail::TypeAlias | ItemDetail::Mod { .. } | ItemDetail::Use { .. }
-            | ItemDetail::ExternCrate { .. } | ItemDetail::ExternBlock { .. }
-            | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef | ItemDetail::Variant { .. }
-            | ItemDetail::Field { .. } | ItemDetail::Error | ItemDetail::Unhandled { .. } => Err(Refused::OtherItem),
+            ItemDetail::Struct
+            | ItemDetail::Enum
+            | ItemDetail::Union
+            | ItemDetail::Trait
+            | ItemDetail::TraitAlias
+            | ItemDetail::Impl
+            | ItemDetail::Const { .. }
+            | ItemDetail::TypeAlias
+            | ItemDetail::Mod { .. }
+            | ItemDetail::Use { .. }
+            | ItemDetail::ExternCrate { .. }
+            | ItemDetail::ExternBlock { .. }
+            | ItemDetail::MacroRules { .. }
+            | ItemDetail::MacroDef
+            | ItemDetail::Variant { .. }
+            | ItemDetail::Field { .. }
+            | ItemDetail::Error
+            | ItemDetail::Unhandled { .. } => Err(Refused::OtherItem),
         };
         let text = slice(block, child.range)?;
         // Where its attributes and doc comments end: its qualifiers start there.
@@ -235,7 +269,11 @@ pub(crate) fn declared<'t>(block: &'t str, edition: Edition, cfg: &mut dyn Cfg) 
 /// by name. The predicate's reading is blaze-expand's (`cfg_predicate_at`), the one every
 /// `#[cfg]` and `cfg!` is read by.
 fn attr_keeps(
-    attr: &str, kind: AttrKind, edition: Edition, cfg: &mut dyn Cfg, mut wasm_import: Option<&mut bool>,
+    attr: &str,
+    kind: AttrKind,
+    edition: Edition,
+    cfg: &mut dyn Cfg,
+    mut wasm_import: Option<&mut bool>,
 ) -> Result<bool, Refused> {
     let tokens = blaze_expand::lex(attr, edition).map_err(|_| Refused::CfgForm)?;
     let cfg_version = cfg.cfg_version_enabled();
@@ -258,8 +296,10 @@ fn attr_keeps(
     let expanded;
     let metas = match kind {
         AttrKind::Cfg => {
-            let is_hash = list.first().is_some_and(|t| matches!(t.kind, TokenKind::Punct { char: '#', .. }));
-            let is_bracket = list.get(1).is_some_and(|t| matches!(t.kind, TokenKind::Open(Delim::Bracket)));
+            let is_hash =
+                list.first().is_some_and(|t| matches!(t.kind, TokenKind::Punct { char: '#', .. }));
+            let is_bracket =
+                list.get(1).is_some_and(|t| matches!(t.kind, TokenKind::Open(Delim::Bracket)));
             let last = list.len().checked_sub(1).ok_or(Refused::CfgForm)?;
             if !(is_hash && is_bracket && tokens.close_of(1) == Some(last)) {
                 return Err(Refused::CfgForm);
@@ -268,14 +308,17 @@ fn attr_keeps(
             core::slice::from_ref(&single)
         }
         AttrKind::CfgAttr => {
-            expanded = blaze_expand::cfg_attr_metas_with_version(&tokens, cfg_version, &mut atom).map_err(|e| match e {
+            expanded = blaze_expand::cfg_attr_metas_with_version(&tokens, cfg_version, &mut atom)
+                .map_err(|e| match e {
                 CfgAttrError::Predicate(p) => predicate(p),
                 CfgAttrError::NotCfgAttr | CfgAttrError::NoPredicate { .. } => Refused::CfgForm,
             })?;
             expanded.as_slice()
         }
         // Only the two kinds above are asked for (`declared`).
-        AttrKind::Doc | AttrKind::Path { .. } | AttrKind::MacroExport | AttrKind::Other => return Err(Refused::CfgForm),
+        AttrKind::Doc | AttrKind::Path { .. } | AttrKind::MacroExport | AttrKind::Other => {
+            return Err(Refused::CfgForm);
+        }
     };
     for m in metas.iter() {
         let start = usize::try_from(m.start).map_err(|_| Refused::CfgForm)?;
@@ -304,10 +347,20 @@ fn attr_keeps(
             }
             continue;
         }
-        if span.len() < 3 || !matches!(span.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren))) || tokens.close_of(start + 1) != Some(end - 1) {
+        if span.len() < 3
+            || !matches!(span.get(1).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren)))
+            || tokens.close_of(start + 1) != Some(end - 1)
+        {
             return Err(Refused::CfgForm);
         }
-        if !blaze_expand::cfg_predicate_at_with_version(&tokens, start + 2..end - 1, cfg_version, &mut atom).map_err(predicate)? {
+        if !blaze_expand::cfg_predicate_at_with_version(
+            &tokens,
+            start + 2..end - 1,
+            cfg_version,
+            &mut atom,
+        )
+        .map_err(predicate)?
+        {
             return Ok(false);
         }
     }
@@ -324,19 +377,42 @@ mod tests {
         let mut cfg = CrateCfg::atoms_only(&[("on", None)]);
         for (block, expected) in [
             ("extern { #![cfg(false) // comment\n] fn f(); }", None),
-            ("extern { #![cfg_attr(all(), link(wasm_import_module = \"env\") // comment\n)] fn f(); }", Some(true)),
-            ("extern { #![cfg_attr(all(), link(wasm_import_module = \"env\")) // comment\n] fn f(); }", Some(true)),
+            (
+                "extern { #![cfg_attr(all(), link(wasm_import_module = \"env\") // comment\n)] fn f(); }",
+                Some(true),
+            ),
+            (
+                "extern { #![cfg_attr(all(), link(wasm_import_module = \"env\")) // comment\n] fn f(); }",
+                Some(true),
+            ),
             (r#"#[link(wasm_import_module = "env")] extern "C" { fn f(); }"#, Some(true)),
-            (r#"#[cfg_attr(on, cfg_attr(on, link(wasm_import_module = "env")))] extern "C" { fn f(); }"#, Some(true)),
-            (r#"#[cfg_attr(off, link(wasm_import_module = "env"))] extern "C" { fn f(); }"#, Some(false)),
-            (r#"#[cfg_attr(on, link(name = "wasm_import_module"))] extern "C" { fn f(); }"#, Some(false)),
-            (r#"#[cfg_attr(on, link(wasm_import_module = "env"), cfg(off))] extern "C" { fn f(); }"#, None),
-            (r#"#[cfg(off)] #[cfg_attr(not(), link(wasm_import_module = "env"))] extern "C" { fn f(); }"#, None),
+            (
+                r#"#[cfg_attr(on, cfg_attr(on, link(wasm_import_module = "env")))] extern "C" { fn f(); }"#,
+                Some(true),
+            ),
+            (
+                r#"#[cfg_attr(off, link(wasm_import_module = "env"))] extern "C" { fn f(); }"#,
+                Some(false),
+            ),
+            (
+                r#"#[cfg_attr(on, link(name = "wasm_import_module"))] extern "C" { fn f(); }"#,
+                Some(false),
+            ),
+            (
+                r#"#[cfg_attr(on, link(wasm_import_module = "env"), cfg(off))] extern "C" { fn f(); }"#,
+                None,
+            ),
+            (
+                r#"#[cfg(off)] #[cfg_attr(not(), link(wasm_import_module = "env"))] extern "C" { fn f(); }"#,
+                None,
+            ),
         ] {
-            let (_, rows) = crate::must_ok(declared(block, Edition::E2021, &mut cfg), "block attributes read");
+            let (_, rows) =
+                crate::must_ok(declared(block, Edition::E2021, &mut cfg), "block attributes read");
             assert_eq!(rows.first().map(|row| row.wasm_import), expected, "{block}");
         }
-        let invalid = r#"#[cfg_attr(not(), link(wasm_import_module = "env"))] extern "C" { fn f(); }"#;
+        let invalid =
+            r#"#[cfg_attr(not(), link(wasm_import_module = "env"))] extern "C" { fn f(); }"#;
         assert_eq!(declared(invalid, Edition::E2021, &mut cfg).err(), Some(Refused::CfgForm));
     }
 }

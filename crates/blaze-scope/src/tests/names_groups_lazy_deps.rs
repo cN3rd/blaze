@@ -14,11 +14,11 @@ use std::vec::Vec;
 use blaze_ids::id::ItemKey;
 
 use super::entry::{Texts, input};
+use crate::GroupRead;
 use crate::cells::names_on_demand;
 use crate::graph::Sysroot;
 use crate::resolve::{CrateInput, resolve_crates};
 use crate::task::{Par, Serial};
-use crate::GroupRead;
 
 const MODULES: usize = 300;
 
@@ -49,10 +49,14 @@ fn texts() -> &'static Texts {
     }
     d.push_str("pub mod a { pub use crate::m10::X; }\npub mod b { pub use crate::m11::*; }\n");
     let d: &'static str = std::boxed::Box::leak(d.into_boxed_str());
-    let app: &'static str = "#![no_core]\npub use dep::a::X;\npub use dep::b::Y;\npub use dep::m7::Z;\n";
-    let dep_files: &'static [(&'static str, &'static str)] = std::boxed::Box::leak(std::vec![("/dep/lib.rs", d)].into_boxed_slice());
-    let app_files: &'static [(&'static str, &'static str)] = std::boxed::Box::leak(std::vec![("/app/lib.rs", app)].into_boxed_slice());
-    let crates: &'static [&'static [(&'static str, &'static str)]] = std::boxed::Box::leak(std::vec![dep_files, app_files].into_boxed_slice());
+    let app: &'static str =
+        "#![no_core]\npub use dep::a::X;\npub use dep::b::Y;\npub use dep::m7::Z;\n";
+    let dep_files: &'static [(&'static str, &'static str)] =
+        std::boxed::Box::leak(std::vec![("/dep/lib.rs", d)].into_boxed_slice());
+    let app_files: &'static [(&'static str, &'static str)] =
+        std::boxed::Box::leak(std::vec![("/app/lib.rs", app)].into_boxed_slice());
+    let crates: &'static [&'static [(&'static str, &'static str)]] =
+        std::boxed::Box::leak(std::vec![dep_files, app_files].into_boxed_slice());
     std::boxed::Box::leak(std::boxed::Box::new(Texts(crates)))
 }
 
@@ -66,7 +70,8 @@ fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
     let bump = &erased;
     let texts = texts();
     let inputs = inputs();
-    let whole = resolve_crates(&inputs, Sysroot::default(), texts, &Grouped, bump).unwrap_or_else(|e| panic!("the whole solve: {e}"));
+    let whole = resolve_crates(&inputs, Sysroot::default(), texts, &Grouped, bump)
+        .unwrap_or_else(|e| panic!("the whole solve: {e}"));
     let (dep, app) = (whole.krate(0), whole.krate(1));
     // The prediction: `app`'s groups' reads into `dep`, then `dep`'s groups' reads, transitively.
     let mut of: BTreeMap<ItemKey, usize> = BTreeMap::new();
@@ -84,7 +89,12 @@ fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
     // table's glob edges where the name is not bound there, and the reader's record names the
     // table alone. So each such table's glob sources, transitively, are reached too (an upper
     // bound: a name bound in the table itself walks none).
-    let mut crossing: Vec<ItemKey> = app.groups.iter().flat_map(|g| g.reads.iter().filter_map(target)).filter(|t| of.contains_key(t)).collect();
+    let mut crossing: Vec<ItemKey> = app
+        .groups
+        .iter()
+        .flat_map(|g| g.reads.iter().filter_map(target))
+        .filter(|t| of.contains_key(t))
+        .collect();
     let mut seen_globs: BTreeSet<ItemKey> = BTreeSet::new();
     let mut todo: Vec<usize> = Vec::new();
     while let Some(t) = crossing.pop() {
@@ -101,14 +111,17 @@ fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
     let mut want: BTreeSet<usize> = BTreeSet::new();
     while let Some(i) = todo.pop() {
         if want.insert(i) {
-            todo.extend(dep.groups[i].reads.iter().filter_map(target).filter_map(|t| of.get(&t).copied()));
+            todo.extend(
+                dep.groups[i].reads.iter().filter_map(target).filter_map(|t| of.get(&t).copied()),
+            );
         }
     }
     let want: BTreeSet<ItemKey> = want.iter().map(|&i| dep.groups[i].members[0]).collect();
     let path = |k: &ItemKey| dep.path_of(*k).map_or_else(|| std::format!("{k:?}"), String::from);
     let paths: Vec<String> = want.iter().map(path).collect();
 
-    let lazy = names_on_demand(&inputs, Sysroot::default(), texts, &[1], bump).unwrap_or_else(|e| panic!("names on demand: {e:?}"));
+    let lazy = names_on_demand(&inputs, Sysroot::default(), texts, &[1], bump)
+        .unwrap_or_else(|e| panic!("names on demand: {e:?}"));
     let got = &lazy.demanded[0];
     let solved: BTreeSet<ItemKey> = got.groups.iter().map(|g| g.members[0]).collect();
     std::println!(
@@ -120,32 +133,68 @@ fn names_on_demand_across_crates_solve_the_closure_of_what_the_root_reads() {
         want.len(),
         lazy.root_solves
     );
-    assert_eq!(solved, want, "the groups solved in dep are not the closure the whole solve predicts ({paths:?})");
+    assert_eq!(
+        solved, want,
+        "the groups solved in dep are not the closure the whole solve predicts ({paths:?})"
+    );
     // B2: one walk of dep, ever; every one-group solve after it reads the walk's tree record
     // (a solve that walked again would count here: `NamesPart::TreeAgain`).
-    std::println!("NAMES ON DEMAND dep: {} one-group solves, {} walks", lazy.one_group_solves[0], lazy.walks[0]);
-    assert_eq!(lazy.walks[0], 1, "dep was walked more than once: a one-group solve did not take the tree record");
-    assert!(lazy.trees[0].map_or(false, |t| t == dep.tree_record), "the tree record the driver kept is not the whole solve's");
-    let by_first: BTreeMap<ItemKey, &crate::NameGroup> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
+    std::println!(
+        "NAMES ON DEMAND dep: {} one-group solves, {} walks",
+        lazy.one_group_solves[0],
+        lazy.walks[0]
+    );
+    assert_eq!(
+        lazy.walks[0], 1,
+        "dep was walked more than once: a one-group solve did not take the tree record"
+    );
+    assert!(
+        lazy.trees[0].map_or(false, |t| t == dep.tree_record),
+        "the tree record the driver kept is not the whole solve's"
+    );
+    let by_first: BTreeMap<ItemKey, &crate::NameGroup> =
+        dep.groups.iter().map(|g| (g.members[0], g)).collect();
     for g in got.groups.iter() {
         let w = by_first[&g.members[0]];
-        assert!(g.members[..] == w.members[..], "{}: other members than the whole solve's", path(&g.members[0]));
-        assert!(g.bytes[..] == w.bytes[..], "{}: its record differs from the whole solve's group", path(&g.members[0]));
+        assert!(
+            g.members[..] == w.members[..],
+            "{}: other members than the whole solve's",
+            path(&g.members[0])
+        );
+        assert!(
+            g.bytes[..] == w.bytes[..],
+            "{}: its record differs from the whole solve's group",
+            path(&g.members[0])
+        );
     }
-    assert!(!got.holds(dep.tree.modules.iter().find(|m| m.path.as_str() == "dep::m5").expect("m5").key), "m5, which nothing reads, was solved");
+    assert!(
+        !got.holds(dep.tree.modules.iter().find(|m| m.path.as_str() == "dep::m5").expect("m5").key),
+        "m5, which nothing reads, was solved"
+    );
     let app_lazy = lazy.roots[1].expect("app was solved");
     assert_eq!(app_lazy.groups.len(), app.groups.len(), "app's groups");
     for (a, b) in app_lazy.groups.iter().zip(app.groups.iter()) {
-        assert!(a.members[..] == b.members[..] && a.bytes[..] == b.bytes[..], "app's group records differ from the whole solve's");
+        assert!(
+            a.members[..] == b.members[..] && a.bytes[..] == b.bytes[..],
+            "app's group records differ from the whole solve's"
+        );
     }
     assert!(want.len() < 10, "the closure is a handful of groups: {paths:?}");
     // The counters (rule 16): every decode of dep's tree record is the driver's (one a walk)
     // or a record-backed solve's (one each). B2's floor is one decode per crate per request
     // (NOT DONE: the decoded rows handed to every solve).
     std::println!("NAMES ON DEMAND counts: {}", lazy.counts);
-    assert_eq!(lazy.counts.tree_reads[0], lazy.counts.walks[0] + lazy.counts.one_group_solves[0], "a tree record decode not counted, or counted twice");
+    assert_eq!(
+        lazy.counts.tree_reads[0],
+        lazy.counts.walks[0] + lazy.counts.one_group_solves[0],
+        "a tree record decode not counted, or counted twice"
+    );
     // One walk (asserted above): every decode is of the walk's record, the whole solve's.
-    assert_eq!(lazy.counts.tree_read_bytes[0], lazy.counts.tree_reads[0] * dep.tree_record.len(), "the decoded bytes are not counted");
+    assert_eq!(
+        lazy.counts.tree_read_bytes[0],
+        lazy.counts.tree_reads[0] * dep.tree_record.len(),
+        "the decoded bytes are not counted"
+    );
 }
 
 // alloc's `borrow` (2026-11-17, the std hello world's refusal `GlobSource`): `use Cow::*;`, a
@@ -167,7 +216,8 @@ pub mod m0 { pub struct T; }
 pub mod m1 { pub use crate::b::B; }
 ";
 const ENUM_GLOB_APP: &str = "#![no_core]\npub use dep::c::A;\npub use dep::c::S;\n";
-static ENUM_GLOB: Texts = Texts(&[&[("/dep/lib.rs", ENUM_GLOB_DEP)], &[("/app/lib.rs", ENUM_GLOB_APP)]]);
+static ENUM_GLOB: Texts =
+    Texts(&[&[("/dep/lib.rs", ENUM_GLOB_DEP)], &[("/app/lib.rs", ENUM_GLOB_APP)]]);
 
 /// `app` reads `dep::c::A`, which `c` imports from `b`, where a glob of `b`'s own enum binds
 /// it. On demand: `c`'s group is solved with `b` outside its members (from `b`'s record, its
@@ -180,32 +230,64 @@ fn names_on_demand_a_glob_of_an_enum_outside_the_members_reads_the_tree_record()
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let inputs = inputs();
-    let whole = resolve_crates(&inputs, Sysroot::default(), &ENUM_GLOB, &Grouped, bump).unwrap_or_else(|e| panic!("the whole solve: {e}"));
+    let whole = resolve_crates(&inputs, Sysroot::default(), &ENUM_GLOB, &Grouped, bump)
+        .unwrap_or_else(|e| panic!("the whole solve: {e}"));
     let dep = whole.krate(0);
-    let key = |p: &str| dep.tree.modules.iter().find(|m| m.path.as_str() == p).unwrap_or_else(|| panic!("{p}: no such module")).key;
+    let key = |p: &str| {
+        dep.tree
+            .modules
+            .iter()
+            .find(|m| m.path.as_str() == p)
+            .unwrap_or_else(|| panic!("{p}: no such module"))
+            .key
+    };
     let (b, c, m0, m1) = (key("dep::b"), key("dep::c"), key("dep::m0"), key("dep::m1"));
-    let group_of = |m: ItemKey| dep.groups.iter().find(|g| g.members.binary_search(&m).is_ok()).unwrap_or_else(|| panic!("{m:?}: in no group"));
-    assert!(group_of(b).members[..] != group_of(c).members[..], "the fixture: b and c are one group");
+    let group_of = |m: ItemKey| {
+        dep.groups
+            .iter()
+            .find(|g| g.members.binary_search(&m).is_ok())
+            .unwrap_or_else(|| panic!("{m:?}: in no group"))
+    };
     assert!(
-        group_of(c).reads.iter().any(|r| matches!(*r, GroupRead::Globs { table, .. } if table == b)),
+        group_of(b).members[..] != group_of(c).members[..],
+        "the fixture: b and c are one group"
+    );
+    assert!(
+        group_of(c)
+            .reads
+            .iter()
+            .any(|r| matches!(*r, GroupRead::Globs { table, .. } if table == b)),
         "the control: c's group does not read b's globs cell, so its read of `A` through the glob is not recorded"
     );
 
-    let lazy = names_on_demand(&inputs, Sysroot::default(), &ENUM_GLOB, &[1], bump).unwrap_or_else(|e| panic!("names on demand: {e:?}"));
+    let lazy = names_on_demand(&inputs, Sysroot::default(), &ENUM_GLOB, &[1], bump)
+        .unwrap_or_else(|e| panic!("names on demand: {e:?}"));
     let got = &lazy.demanded[0];
-    std::println!("NAMES ON DEMAND enum glob: {} groups solved of {}; counts: {}", got.groups.len(), dep.groups.len(), lazy.counts);
+    std::println!(
+        "NAMES ON DEMAND enum glob: {} groups solved of {}; counts: {}",
+        got.groups.len(),
+        dep.groups.len(),
+        lazy.counts
+    );
     assert!(got.holds(b) && got.holds(c), "b's and c's groups were not both solved");
     assert!(!got.holds(m0) && !got.holds(m1), "a group outside the closure was solved");
-    let by_first: BTreeMap<ItemKey, &crate::NameGroup> = dep.groups.iter().map(|g| (g.members[0], g)).collect();
+    let by_first: BTreeMap<ItemKey, &crate::NameGroup> =
+        dep.groups.iter().map(|g| (g.members[0], g)).collect();
     for g in got.groups.iter() {
         let w = by_first[&g.members[0]];
         let p = dep.path_of(g.members[0]).unwrap_or("?");
         assert!(g.members[..] == w.members[..], "{p}: other members than the whole solve's");
         assert!(g.bytes[..] == w.bytes[..], "{p}: its record differs from the whole solve's group");
     }
-    assert_eq!(lazy.walks[0], 1, "dep was walked more than once: the enum rows moved the tree record");
+    assert_eq!(
+        lazy.walks[0], 1,
+        "dep was walked more than once: the enum rows moved the tree record"
+    );
     let app_lazy = lazy.roots[1].expect("app was solved");
     for (a, w) in app_lazy.groups.iter().zip(whole.krate(1).groups.iter()) {
-        assert!(a.members[..] == w.members[..] && a.bytes[..] == w.bytes[..], "app's group records differ from the whole solve's");
+        assert!(
+            a.members[..] == w.members[..] && a.bytes[..] == w.bytes[..],
+            "app's group records differ from the whole solve's"
+        );
     }
 }

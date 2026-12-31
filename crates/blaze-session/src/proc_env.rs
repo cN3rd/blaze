@@ -137,7 +137,6 @@ mod tests {
     //! Control: a planted copy of the old routing (callers by `shown_from`, the package's one
     //! folder, `binary_search`) hands both crates ONE package, so both read the same name.
 
-
     use std::string::String;
     use std::sync::Arc;
     use std::vec::Vec;
@@ -172,7 +171,8 @@ mod tests {
     /// The member `app` as the runner serves it (D96 (3)): its workspace at `/workspace`, the
     /// member at `app` in it, the same dir its `CrateEnv` was made with.
     fn served() -> Files {
-        let root = blaze_proc_macro::script_sandbox::ScriptRoot::member("app").unwrap_or_else(|e| panic!("{e}"));
+        let root = blaze_proc_macro::script_sandbox::ScriptRoot::member("app")
+            .unwrap_or_else(|e| panic!("{e}"));
         Files::Member { workspace: std::path::PathBuf::from("/nonexistent-ws"), root }
     }
 
@@ -181,37 +181,67 @@ mod tests {
         match package.env.get(name) {
             blaze_proc_macro::package_env::EnvAnswer::Set(value) => Some(value),
             blaze_proc_macro::package_env::EnvAnswer::Unset => None,
-            blaze_proc_macro::package_env::EnvAnswer::Unknown => panic!("{name} is unknown in this package"),
+            blaze_proc_macro::package_env::EnvAnswer::Unknown => {
+                panic!("{name} is unknown in this package")
+            }
         }
     }
 
     /// The old routing (proc_runner.rs `run` before this piece): callers by folder, sorted,
     /// found by `binary_search`.
     fn by_folder<'c>(callers: &'c [(String, Arc<Package>)], shown_from: &str) -> &'c Arc<Package> {
-        let at = callers.binary_search_by(|(from, _)| from.as_str().cmp(shown_from)).unwrap_or_else(|_| panic!("no caller at {shown_from}"));
+        let at = callers
+            .binary_search_by(|(from, _)| from.as_str().cmp(shown_from))
+            .unwrap_or_else(|_| panic!("no caller at {shown_from}"));
         &callers[at].1
     }
 
     #[test]
     fn a_lib_and_a_bin_of_one_package_read_their_own_crate_name() {
-        let lib = Arc::new(unit_package(&env_of("app", None), served()).unwrap_or_else(|e| panic!("{e:?}")));
-        let bin = Arc::new(unit_package(&env_of("app_cli", Some("app-cli")), served()).unwrap_or_else(|e| panic!("{e:?}")));
+        let lib = Arc::new(
+            unit_package(&env_of("app", None), served()).unwrap_or_else(|e| panic!("{e:?}")),
+        );
+        let bin = Arc::new(
+            unit_package(&env_of("app_cli", Some("app-cli")), served())
+                .unwrap_or_else(|e| panic!("{e:?}")),
+        );
         // D96: the member served as a plain listing at `/package` while its crate says
         // `/workspace/app` is refused by name, never overwritten.
         let at_package = unit_package(&env_of("app", None), Files::Listed(Arc::from(Vec::new())));
-        let Err(super::UnitPackageError::Seen(at_package)) = at_package else { panic!("a member served at /package was taken: {at_package:?}") };
-        assert_eq!((at_package.name.as_str(), at_package.given.as_str(), at_package.row.as_str()), ("CARGO_MANIFEST_DIR", "/workspace/app", "/package"));
+        let Err(super::UnitPackageError::Seen(at_package)) = at_package else {
+            panic!("a member served at /package was taken: {at_package:?}")
+        };
+        assert_eq!(
+            (at_package.name.as_str(), at_package.given.as_str(), at_package.row.as_str()),
+            ("CARGO_MANIFEST_DIR", "/workspace/app", "/package")
+        );
         let mut callers = Callers::new();
         assert_eq!(callers.put(LIB, Arc::clone(&lib)), Ok(()), "the lib, once");
         assert_eq!(callers.put(BIN, Arc::clone(&bin)), Ok(()), "the bin, once");
-        assert_eq!(callers.put(BIN, Arc::clone(&bin)), Err(GivenTwice { krate: BIN }), "a crate given two packages");
+        assert_eq!(
+            callers.put(BIN, Arc::clone(&bin)),
+            Err(GivenTwice { krate: BIN }),
+            "a crate given two packages"
+        );
 
         let lib_seen = callers.of(LIB).unwrap_or_else(|| panic!("the lib's package"));
         let bin_seen = callers.of(BIN).unwrap_or_else(|| panic!("the bin's package"));
-        assert_eq!(read(lib_seen, "CARGO_CRATE_NAME"), Some("app"), "the lib's call reads the lib's crate name");
-        assert_eq!(read(bin_seen, "CARGO_CRATE_NAME"), Some("app_cli"), "the bin's call reads the bin's crate name");
+        assert_eq!(
+            read(lib_seen, "CARGO_CRATE_NAME"),
+            Some("app"),
+            "the lib's call reads the lib's crate name"
+        );
+        assert_eq!(
+            read(bin_seen, "CARGO_CRATE_NAME"),
+            Some("app_cli"),
+            "the bin's call reads the bin's crate name"
+        );
         assert_eq!(read(lib_seen, "CARGO_BIN_NAME"), None, "a lib has no CARGO_BIN_NAME");
-        assert_eq!(read(bin_seen, "CARGO_BIN_NAME"), Some("app-cli"), "the bin's call reads its binary name");
+        assert_eq!(
+            read(bin_seen, "CARGO_BIN_NAME"),
+            Some("app-cli"),
+            "the bin's call reads its binary name"
+        );
         // The manifest's folder is where the files are served: the member's row, the value
         // its `CrateEnv` (and `env!`) gives.
         assert_eq!(read(lib_seen, "CARGO_MANIFEST_DIR"), Some("/workspace/app"));
@@ -220,9 +250,19 @@ mod tests {
 
         // The key: a kept answer that read `CARGO_CRATE_NAME` holds for one crate only; one
         // that read `CARGO_PKG_NAME` alone holds for both (shared, worked once).
-        let now = |p: &Package, subject: &str| answer_now(p, subject).unwrap_or_else(|e| panic!("{subject}: {e:?}"));
-        assert_ne!(now(lib_seen, "env:CARGO_CRATE_NAME"), now(bin_seen, "env:CARGO_CRATE_NAME"), "lib and bin answer one read the same: one kept answer would serve both");
-        assert_eq!(now(lib_seen, "env:CARGO_PKG_NAME"), now(bin_seen, "env:CARGO_PKG_NAME"), "a package-wide read differs between the package's crates");
+        let now = |p: &Package, subject: &str| {
+            answer_now(p, subject).unwrap_or_else(|e| panic!("{subject}: {e:?}"))
+        };
+        assert_ne!(
+            now(lib_seen, "env:CARGO_CRATE_NAME"),
+            now(bin_seen, "env:CARGO_CRATE_NAME"),
+            "lib and bin answer one read the same: one kept answer would serve both"
+        );
+        assert_eq!(
+            now(lib_seen, "env:CARGO_PKG_NAME"),
+            now(bin_seen, "env:CARGO_PKG_NAME"),
+            "a package-wide read differs between the package's crates"
+        );
 
         // The control: the old routing by folder gives the two crates one package.
         let mut old: Vec<(String, Arc<Package>)> = Vec::new();
@@ -230,7 +270,11 @@ mod tests {
         old.push((String::from(FOLDER), Arc::clone(&bin)));
         old.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let (old_lib, old_bin) = (by_folder(&old, FOLDER), by_folder(&old, FOLDER));
-        assert_eq!(read(old_lib, "CARGO_CRATE_NAME"), read(old_bin, "CARGO_CRATE_NAME"), "the planted old routing told the two crates apart");
+        assert_eq!(
+            read(old_lib, "CARGO_CRATE_NAME"),
+            read(old_bin, "CARGO_CRATE_NAME"),
+            "the planted old routing told the two crates apart"
+        );
 
         println!(
             "lib reads CARGO_CRATE_NAME={}, bin reads CARGO_CRATE_NAME={}; by folder both read the same",

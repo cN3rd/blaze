@@ -99,10 +99,6 @@ pub(crate) enum BuildPhase {
 }
 
 impl BuildPhase {
-
-
-
-
     #[inline]
     pub(crate) const fn as_str(self) -> &'static str {
         match self {
@@ -513,7 +509,10 @@ fn write_phase_bucket(out: &mut impl fmt::Write, name: &str, ns: u64, workers: u
 /// `blaze build: 1234/4000 | check 0.4s | opt 1.2s (16c) | codegen 2.8s (16c) | commit 0.02s (1c) | link 0.0s | 1.8G`
 /// plus ` 🚨 1c-stall: <phase>/<span_name> (<secs>s)` whenever a single-core phase runs `> 1.0s`
 /// or accounts for `> 25%` of total elapsed time.
-pub(crate) fn format_heartbeat_line(snap: &PhaseSnapshot, out: &mut impl fmt::Write) -> fmt::Result {
+pub(crate) fn format_heartbeat_line(
+    snap: &PhaseSnapshot,
+    out: &mut impl fmt::Write,
+) -> fmt::Result {
     out.write_str("blaze build: ")?;
     if snap.total > 0 {
         write!(out, "{}/{}", snap.done, snap.total)?;
@@ -834,12 +833,16 @@ mod tests {
         let snap = telemetry.finish_snapshot();
         assert!(snap.check_ns >= 50_000_000);
         assert!(snap.stall_ns >= 10_000_000, "outer single-threaded work is counted: {snap:?}");
-        assert!(snap.stall_ns + 30_000_000 <= snap.check_ns, "parallel work must not count as stall: {snap:?}");
+        assert!(
+            snap.stall_ns + 30_000_000 <= snap.check_ns,
+            "parallel work must not count as stall: {snap:?}"
+        );
         assert!(snap.stall_span.is_empty());
     }
 
     #[test]
-    fn active_telemetry_accumulates_nested_phase_scopes_and_restores_outer_phase() -> Result<(), Box<dyn core::error::Error>> {
+    fn active_telemetry_accumulates_nested_phase_scopes_and_restores_outer_phase()
+    -> Result<(), Box<dyn core::error::Error>> {
         let telemetry = Arc::new(BuildTelemetry::new());
         let _active = ActiveTelemetryGuard::install(Arc::clone(&telemetry));
         {

@@ -1,8 +1,8 @@
-use blaze_ids::ContentId;
 use blaze_build_script::record::{Kind, Store};
+use blaze_ids::ContentId;
 
-use crate::TestValue as _;
 use super::{DirStore, FilesError};
+use crate::TestValue as _;
 
 fn key() -> ContentId {
     ContentId::of("blaze-proc-macro record test", b"one")
@@ -10,7 +10,8 @@ fn key() -> ContentId {
 
 #[test]
 fn records_reject_conflicts_and_repair_torn_files() {
-    let dir = tempfile::Builder::new().prefix("blaze-proc-record-").tempdir_in(".").required("fixture");
+    let dir =
+        tempfile::Builder::new().prefix("blaze-proc-record-").tempdir_in(".").required("fixture");
     let store = DirStore::expansions(dir.path());
     store.put(Kind::Answer, key(), b"one").required("publish");
     assert_eq!(store.get(Kind::Answer, &key()).required("read"), Some(b"one".to_vec()));
@@ -20,7 +21,10 @@ fn records_reject_conflicts_and_repair_torn_files() {
     std::fs::write(&file, b"torn").required("corrupt record");
     assert_eq!(store.get(Kind::Answer, &key()).required("read torn"), None);
     store.put(Kind::Answer, key(), b"repaired").required("repair");
-    assert_eq!(store.get(Kind::Answer, &key()).required("read repaired"), Some(b"repaired".to_vec()));
+    assert_eq!(
+        store.get(Kind::Answer, &key()).required("read repaired"),
+        Some(b"repaired".to_vec())
+    );
 }
 
 #[test]

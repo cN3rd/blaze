@@ -1,17 +1,17 @@
 //! The scheduler owns priority and producer completion. The engine alone decides whether a
 //! released row stands, needs revalidation, or must run. All tables here are request-local.
-use blaze_build::compiled_world::{DagBuilder, KahnLptScheduler, NodeId, PriorityMode, ScheduleMode};
+use blaze_build::compiled_world::{
+    DagBuilder, KahnLptScheduler, NodeId, PriorityMode, ScheduleMode,
+};
 use blaze_drive::view::{UnitView, ViewKey, at_view};
 use blaze_driver::source_scan::private_function;
+use blaze_world::crate_list::{CrateGraph, CrateList};
 use hashbrown::HashMap;
 use std::vec::Vec;
 use std::vec::Vec as CapVec;
-use blaze_world::crate_list::{CrateGraph, CrateList};
 
 use super::{CliError, EngineCheckError, Kind, Name, Outlined, Planned, ScopeIndex, Stage};
 use crate::engine_body_plan::UnitViews;
-
-
 
 /// Classify the actual active files after D161 and Ready read-back. A signature
 /// has a physical name even when several logical module slots reach it. Use the
@@ -40,7 +40,8 @@ pub(crate) fn private_heads(
             if part.name.kind == Kind::Signature {
                 // A physical signature can have several logical slots. Defer
                 // it only when every outline agrees it is private.
-                *private.entry(part.name).or_insert(true) &= starts.binary_search(&part.place).is_ok();
+                *private.entry(part.name).or_insert(true) &=
+                    starts.binary_search(&part.place).is_ok();
             }
         }
     }
@@ -58,7 +59,6 @@ struct Row {
 }
 
 struct Tasks<'f> {
-
     ids: HashMap<Name, NodeId, foldhash::fast::FixedState>,
     rows: CapVec<Row>,
     // Each file's scope and impl producers, including shared files. A newly discovered
@@ -103,7 +103,9 @@ impl Tasks<'_> {
             return Err(CliError::Text { what: "non-contiguous check schedule node" });
         }
         self.ids.insert(name, id);
-        {  self.rows.push(Row { name, stage, bytes, longest_body: 0, order: None }); }
+        {
+            self.rows.push(Row { name, stage, bytes, longest_body: 0, order: None });
+        }
         Ok(())
     }
 
@@ -120,11 +122,18 @@ impl Tasks<'_> {
     ) -> Result<(), CliError> {
         let Some(first) = plan.first() else { return Ok(()) };
         let file = first.file;
-        if !plan.iter().any(|p| matches!(p.name.kind, Kind::Signature | Kind::BodyCheck) && !self.ids.contains_key(&p.name)) {
+        if !plan.iter().any(|p| {
+            matches!(p.name.kind, Kind::Signature | Kind::BodyCheck)
+                && !self.ids.contains_key(&p.name)
+        }) {
             return Ok(());
         }
-        let producers = self.owners.get(&file).or_else(|| owner.and_then(|root| self.owners.get(&root)))
-            .cloned().unwrap_or(0..0);
+        let producers = self
+            .owners
+            .get(&file)
+            .or_else(|| owner.and_then(|root| self.owners.get(&root)))
+            .cloned()
+            .unwrap_or(0..0);
         let FileScratch { parts, spans, heads, deps } = scratch;
         parts.clear();
         spans.clear();
@@ -137,19 +146,34 @@ impl Tasks<'_> {
                 for entry in view.items() {
                     let item = entry.item;
                     let body = u64::from(item.body.unwrap_or(item.range).len()).max(1);
-                    total = total.checked_add(body).ok_or_else(|| CliError::Text { what: "outline body size overflow" })?;
+                    total = total
+                        .checked_add(body)
+                        .ok_or_else(|| CliError::Text { what: "outline body size overflow" })?;
                     spans.insert(item.range.start, (u64::from(item.signature.len()).max(1), body));
                 }
                 mean = (total / (view.len() as u64).max(1)).max(1);
-                for part in record.parts.iter().filter(|p| matches!(p.name.kind, Kind::Signature | Kind::BodyCheck)) {
+                for part in record
+                    .parts
+                    .iter()
+                    .filter(|p| matches!(p.name.kind, Kind::Signature | Kind::BodyCheck))
+                {
                     parts.insert(part.name, part.place);
                 }
                 // The first cfg holder keeps the base name. Only additional holders need
                 // view hashing. Build one collision index only if an extra view is needed.
-                if plan.iter().any(|p| p.name.kind == Kind::BodyCheck && !parts.contains_key(&p.name)) {
+                if plan
+                    .iter()
+                    .any(|p| p.name.kind == Kind::BodyCheck && !parts.contains_key(&p.name))
+                {
                     let index = self.view_index.get_or_insert_with(|| UnitViews::new(&self.list));
-                    for &(_, _, c) in self.producers.get(producers.clone()).ok_or_else(|| CliError::Text { what: "invalid view producers" })? {
-                        let slot = self.views.get_mut(c).ok_or_else(|| CliError::Text { what: "invalid check schedule view" })?;
+                    for &(_, _, c) in self
+                        .producers
+                        .get(producers.clone())
+                        .ok_or_else(|| CliError::Text { what: "invalid view producers" })?
+                    {
+                        let slot = self.views.get_mut(c).ok_or_else(|| CliError::Text {
+                            what: "invalid check schedule view",
+                        })?;
                         let view = *slot.get_or_insert_with(|| index.view(c));
                         for part in record.parts.iter().filter(|p| p.name.kind == Kind::BodyCheck) {
                             parts.insert(at_view(part.name, UnitView::At(view)), part.place);
@@ -160,16 +184,22 @@ impl Tasks<'_> {
         }
         for kind in [Kind::Signature, Kind::BodyCheck] {
             deps.clear();
-            let sources = self.producers.get(producers.clone()).ok_or_else(|| CliError::Text { what: "invalid task producers" })?;
-            deps.extend(sources.iter().map(|&(scope, table, _)| {
-                if kind == Kind::Signature { scope } else { table }
-            }));
+            let sources = self
+                .producers
+                .get(producers.clone())
+                .ok_or_else(|| CliError::Text { what: "invalid task producers" })?;
+            deps.extend(sources.iter().map(
+                |&(scope, table, _)| {
+                    if kind == Kind::Signature { scope } else { table }
+                },
+            ));
             for task in plan.iter().filter(|p| p.name.kind == kind) {
                 let place = parts.get(&task.name);
                 let id = if let Some(&known) = self.ids.get(&task.name) {
                     known
                 } else {
-                    let (head, body) = place.and_then(|at| spans.get(at)).copied().unwrap_or((mean, mean));
+                    let (head, body) =
+                        place.and_then(|at| spans.get(at)).copied().unwrap_or((mean, mean));
                     let bytes = if kind == Kind::Signature { head } else { body };
                     let initial = deps.len();
                     if kind == Kind::BodyCheck {
@@ -184,7 +214,9 @@ impl Tasks<'_> {
                     let id = add(bytes, deps, root)?;
                     if kind == Kind::BodyCheck {
                         for dep in deps.iter() {
-                            let row = self.rows.get_mut(dep.0 as usize).ok_or_else(|| CliError::Text { what: "invalid schedule dependency" })?;
+                            let row = self.rows.get_mut(dep.0 as usize).ok_or_else(|| {
+                                CliError::Text { what: "invalid schedule dependency" }
+                            })?;
                             row.longest_body = row.longest_body.max(bytes);
                         }
                     }
@@ -213,13 +245,18 @@ impl<'f> Schedule<'f> {
         planned: &[Planned],
         reachable: Option<&[Name]>,
     ) -> Result<Self, CliError> {
-
         let mut builder = DagBuilder::new();
         let mut roots = Vec::new();
         let mut tasks = Tasks {
-            ids: HashMap::with_capacity_and_hasher(planned.len(), foldhash::fast::FixedState::default()),
+            ids: HashMap::with_capacity_and_hasher(
+                planned.len(),
+                foldhash::fast::FixedState::default(),
+            ),
             rows: { CapVec::with_capacity(planned.len()) },
-            owners: HashMap::with_capacity_and_hasher(index.file_members_index.len(), foldhash::fast::FixedState::default()),
+            owners: HashMap::with_capacity_and_hasher(
+                index.file_members_index.len(),
+                foldhash::fast::FixedState::default(),
+            ),
             producers: { CapVec::with_capacity(index.file_members_flat.len()) },
             list: *list,
             view_index: None,
@@ -232,8 +269,12 @@ impl<'f> Schedule<'f> {
                 if let Ok(record) = &outlined[at].made {
                     let size = record.payload_bytes()?.len() as u64;
                     for &owner in index.file_members_at(fi) {
-                        let total = bytes.get_mut(owner as usize).ok_or_else(|| CliError::Text { what: "invalid outline owner" })?;
-                        *total = total.checked_add(size).ok_or_else(|| CliError::Text { what: "outline payload size overflow" })?;
+                        let total = bytes
+                            .get_mut(owner as usize)
+                            .ok_or_else(|| CliError::Text { what: "invalid outline owner" })?;
+                        *total = total.checked_add(size).ok_or_else(|| CliError::Text {
+                            what: "outline payload size overflow",
+                        })?;
                     }
                 }
             }
@@ -242,8 +283,10 @@ impl<'f> Schedule<'f> {
         // when the full crate list contains a cycle outside the selected workspace.
         let mut active = vec![false; count];
         for task in planned.iter().filter(|p| p.phase.stage == Stage::Names) {
-            if let Ok(at) = index.scope_by_name.binary_search_by_key(&task.name, |&(name, _)| name) {
-                *active.get_mut(index.scope_by_name[at].1 as usize)
+            if let Ok(at) = index.scope_by_name.binary_search_by_key(&task.name, |&(name, _)| name)
+            {
+                *active
+                    .get_mut(index.scope_by_name[at].1 as usize)
                     .ok_or_else(|| CliError::Text { what: "invalid active scope index" })? = true;
             }
         }
@@ -252,7 +295,10 @@ impl<'f> Schedule<'f> {
             let scope = builder.add_node(cost);
             tasks.record(scope, name, Stage::Names, cost)?;
             let table = builder.add_node(cost);
-            let &table_name = index.impl_names.get(c).ok_or_else(|| CliError::Text { what: "missing check schedule impl table" })?;
+            let &table_name = index
+                .impl_names
+                .get(c)
+                .ok_or_else(|| CliError::Text { what: "missing check schedule impl table" })?;
             tasks.record(table, table_name, Stage::Heads, cost)?;
             units.push((scope, table));
         }
@@ -265,7 +311,9 @@ impl<'f> Schedule<'f> {
                 direct.sort_unstable();
                 direct.dedup();
                 for &dep in &direct {
-                    let producer = units.get(dep).ok_or_else(|| CliError::Text { what: "invalid direct dependency in check schedule" })?;
+                    let producer = units.get(dep).ok_or_else(|| CliError::Text {
+                        what: "invalid direct dependency in check schedule",
+                    })?;
                     builder.add_edge(producer.0, scope).map_err(EngineCheckError::Schedule)?;
                 }
             }
@@ -273,10 +321,15 @@ impl<'f> Schedule<'f> {
             // Target toolchain tables additionally read implicit sysroot scopes. For a
             // partial edit, a standing scope can cut the path to another planned producer.
             let closure = index.closure_slice(c);
-            if list.toolchain(c) || !is_active || closure.iter().any(|&dep| active.get(dep as usize) != Some(&true)) {
+            if list.toolchain(c)
+                || !is_active
+                || closure.iter().any(|&dep| active.get(dep as usize) != Some(&true))
+            {
                 for &dep in closure {
                     if (dep as usize) != c {
-                        let unit = units.get(dep as usize).ok_or_else(|| CliError::Text { what: "invalid check schedule closure" })?;
+                        let unit = units.get(dep as usize).ok_or_else(|| CliError::Text {
+                            what: "invalid check schedule closure",
+                        })?;
                         builder.add_edge(unit.0, table).map_err(EngineCheckError::Schedule)?;
                     }
                 }
@@ -285,8 +338,12 @@ impl<'f> Schedule<'f> {
         for (fi, &(file, _, _)) in index.file_members_index.iter().enumerate() {
             let start = tasks.producers.len();
             for &c in index.file_members_at(fi) {
-                let &(scope, table) = units.get(c as usize).ok_or_else(|| CliError::Text { what: "invalid schedule file member" })?;
-                {  tasks.producers.push((scope, table, (c as usize))); }
+                let &(scope, table) = units
+                    .get(c as usize)
+                    .ok_or_else(|| CliError::Text { what: "invalid schedule file member" })?;
+                {
+                    tasks.producers.push((scope, table, (c as usize)));
+                }
             }
             tasks.owners.insert(file, start..tasks.producers.len());
         }
@@ -297,7 +354,9 @@ impl<'f> Schedule<'f> {
                 for &dep in deps {
                     builder.add_edge(dep, id).map_err(EngineCheckError::Schedule)?;
                 }
-                if root { roots.push(id); }
+                if root {
+                    roots.push(id);
+                }
                 Ok(id)
             })?;
         }
@@ -305,7 +364,8 @@ impl<'f> Schedule<'f> {
             None => ScheduleMode::All,
             Some(_) => ScheduleMode::ReachableFirst { roots: &roots },
         };
-        let scheduler = builder.build_scheduler_with_mode(PriorityMode::CriticalPathLpt, mode)
+        let scheduler = builder
+            .build_scheduler_with_mode(PriorityMode::CriticalPathLpt, mode)
             .map_err(EngineCheckError::Schedule)?;
         let mut schedule = Self {
             scheduler,
@@ -346,9 +406,18 @@ impl<'f> Schedule<'f> {
             return Err(CliError::Text { what: "mixed files in check schedule admission" });
         }
         let first = self.tasks.rows.len();
-        self.tasks.file(now, outlined, reachable, owner, &mut FileScratch::new(), |weight, deps, root| {
-            self.scheduler.add_node_with_deps(weight, deps, root).map_err(EngineCheckError::Schedule)
-        })?;
+        self.tasks.file(
+            now,
+            outlined,
+            reachable,
+            owner,
+            &mut FileScratch::new(),
+            |weight, deps, root| {
+                self.scheduler
+                    .add_node_with_deps(weight, deps, root)
+                    .map_err(EngineCheckError::Schedule)
+            },
+        )?;
         let owner = if self.tasks.owners.contains_key(&file) { Some(file) } else { owner };
         if let Some(owner) = owner {
             for row in self.tasks.rows.iter().skip(first) {
@@ -366,9 +435,18 @@ impl<'f> Schedule<'f> {
 
     fn poll(&mut self) -> Result<(), CliError> {
         while let Some(id) = self.scheduler.poll_ready() {
-            self.tasks.rows.get_mut(id.0 as usize).ok_or_else(|| CliError::Text { what: "invalid ready schedule node" })?.order = Some(self.next);
-            self.next = self.next.checked_add(1).ok_or_else(|| CliError::Text { what: "schedule order exceeds u32" })?;
-            {  self.claimed.push(id); }
+            self.tasks
+                .rows
+                .get_mut(id.0 as usize)
+                .ok_or_else(|| CliError::Text { what: "invalid ready schedule node" })?
+                .order = Some(self.next);
+            self.next = self
+                .next
+                .checked_add(1)
+                .ok_or_else(|| CliError::Text { what: "schedule order exceeds u32" })?;
+            {
+                self.claimed.push(id);
+            }
         }
         Ok(())
     }
@@ -383,7 +461,11 @@ impl<'f> Schedule<'f> {
             while read < self.claimed.len() {
                 let id = self.claimed[read];
                 read += 1;
-                let row = self.tasks.rows.get(id.0 as usize).ok_or_else(|| CliError::Text { what: "invalid claimed schedule node" })?;
+                let row = self
+                    .tasks
+                    .rows
+                    .get(id.0 as usize)
+                    .ok_or_else(|| CliError::Text { what: "invalid claimed schedule node" })?;
                 if unsettled(row.name) {
                     self.claimed[kept] = id;
                     kept += 1;
@@ -391,7 +473,9 @@ impl<'f> Schedule<'f> {
                     self.scheduler.complete(id).map_err(EngineCheckError::Schedule)?;
                 }
             }
-            if self.scheduler.ready_count() == 0 { break; }
+            if self.scheduler.ready_count() == 0 {
+                break;
+            }
         }
         self.claimed.truncate(kept);
         self.scheduler.check_progress().map_err(EngineCheckError::Schedule)?;
@@ -399,31 +483,39 @@ impl<'f> Schedule<'f> {
     }
 
     pub(super) fn preferred(&self) -> Option<Stage> {
-        self.claimed.iter().filter_map(|&id| {
-            let row = self.tasks.rows.get(id.0 as usize)?;
-            (row.stage != Stage::Names).then_some((
-                self.scheduler.is_reachable(id),
-                row.bytes.saturating_add(row.longest_body),
-                core::cmp::Reverse(id),
-                row.stage,
-            ))
-        }).max().map(|(_, _, _, stage)| stage)
+        self.claimed
+            .iter()
+            .filter_map(|&id| {
+                let row = self.tasks.rows.get(id.0 as usize)?;
+                (row.stage != Stage::Names).then_some((
+                    self.scheduler.is_reachable(id),
+                    row.bytes.saturating_add(row.longest_body),
+                    core::cmp::Reverse(id),
+                    row.stage,
+                ))
+            })
+            .max()
+            .map(|(_, _, _, stage)| stage)
     }
 
     pub(super) fn ready(&self, name: Name) -> bool {
         // Made rows admitted during engine revalidation are absent from the input plan.
-        self.tasks.ids.get(&name).map_or(true, |id| self.tasks.rows.get(id.0 as usize).and_then(|row| row.order).is_some())
+        self.tasks.ids.get(&name).map_or(true, |id| {
+            self.tasks.rows.get(id.0 as usize).and_then(|row| row.order).is_some()
+        })
     }
 
     pub(super) fn reachable(&self, name: Name) -> bool {
-        self.selective && self.tasks.ids.get(&name).map_or(false, |&id| self.scheduler.is_reachable(id))
+        self.selective
+            && self.tasks.ids.get(&name).map_or(false, |&id| self.scheduler.is_reachable(id))
     }
 
     pub(super) fn name_rank(&self, name: Name) -> Option<u64> {
         let id = self.tasks.ids.get(&name)?;
         // The pipeline may settle standing names inside its first admit(). Delayed
         // scopes still get the demand bit and retain their measured preparse priority.
-        let priority = self.tasks.rows.get(id.0 as usize)?.order.map_or(0, |order| u32::MAX - order);
+        let priority =
+            self.tasks.rows.get(id.0 as usize)?.order.map_or(0, |order| u32::MAX - order);
         let reachable = self.selective && self.scheduler.is_reachable(*id);
         Some((u64::from(reachable) << 63) | u64::from(priority))
     }
@@ -482,7 +574,12 @@ impl BodyReadyStream {
         self.cancelled.store(true, core::sync::atomic::Ordering::Release);
     }
 
-    pub(crate) fn stage(&self, item: blaze_typeck::ItemKey, check: Name, bytes: &[u8]) -> Option<PendingBody<'_>> {
+    pub(crate) fn stage(
+        &self,
+        item: blaze_typeck::ItemKey,
+        check: Name,
+        bytes: &[u8],
+    ) -> Option<PendingBody<'_>> {
         if self.cancelled.load(core::sync::atomic::Ordering::Acquire) {
             return None;
         }
@@ -537,7 +634,11 @@ impl<T> BodyEmitScheduler<T> {
         Self { through: first, width: workers.clamp(1, 16), dirty: false, jobs: CapVec::new() }
     }
 
-    pub(crate) fn try_admit(&mut self, row: usize, limit: usize) -> Result<core::ops::Range<usize>, CliError> {
+    pub(crate) fn try_admit(
+        &mut self,
+        row: usize,
+        limit: usize,
+    ) -> Result<core::ops::Range<usize>, CliError> {
         let start = self.through;
         if row > start || start > limit {
             return Err(CliError::Text { what: "invalid body emission window" });
@@ -551,11 +652,19 @@ impl<T> BodyEmitScheduler<T> {
         Ok(start..self.through)
     }
 
-    pub(crate) fn try_push(&mut self, row: usize, needs_body: bool, weight: usize, job: T) -> Result<(), CliError> {
+    pub(crate) fn try_push(
+        &mut self,
+        row: usize,
+        needs_body: bool,
+        weight: usize,
+        job: T,
+    ) -> Result<(), CliError> {
         if self.jobs.len() >= self.width || row >= self.through {
             return Err(CliError::Text { what: "job outside body emission window" });
         }
-        {  self.jobs.push((needs_body, weight, core::cmp::Reverse(row), job)); }
+        {
+            self.jobs.push((needs_body, weight, core::cmp::Reverse(row), job));
+        }
         self.dirty = true;
         Ok(())
     }
@@ -608,9 +717,12 @@ mod stream_tests {
         let stream = BodyReadyStream::new();
         let key = Key(ContentId([1; 32]));
         let check = Name::new(Kind::BodyCheck, key.0);
-        let pending = stream.stage(ItemKey(1), check, &columns)
+        let pending = stream
+            .stage(ItemKey(1), check, &columns)
             .ok_or_else(|| CliError::Text { what: "missing first producer" })?;
-        let bytes = stream.front.get_typed_bytes(ItemKey(1))
+        let bytes = stream
+            .front
+            .get_typed_bytes(ItemKey(1))
             .ok_or_else(|| CliError::Text { what: "columns missing before facts and join" })?;
         assert_eq!(bytes.as_slice(), columns.as_slice());
         assert_eq!(stream.front.typed_len(), 1);
@@ -619,7 +731,8 @@ mod stream_tests {
         assert!(stream.witnesses.lock().is_empty());
         assert!(stream.stage(ItemKey(2), check, &columns).is_none());
         assert_eq!(stream.front.typed_len(), 1);
-        let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("cancelled front escaped"))?;
+        let front = std::boxed::Box::into_inner(stream)
+            .finish(|_, _, _| panic!("cancelled front escaped"))?;
         assert!(front.is_none());
         Ok(())
     }
@@ -630,7 +743,8 @@ mod stream_tests {
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         for confirm_first in [false, true] {
             let stream = BodyReadyStream::new();
-            let pending = stream.stage(ItemKey(1), check, &columns)
+            let pending = stream
+                .stage(ItemKey(1), check, &columns)
                 .ok_or_else(|| CliError::Text { what: "missing first producer" })?;
             let facts = Key(ContentId([1; 32]));
             if confirm_first {
@@ -640,7 +754,8 @@ mod stream_tests {
                 assert!(stream.stage(ItemKey(1), check, &columns).is_none());
                 pending.confirm(facts);
             }
-            let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("ambiguous item escaped"))?;
+            let front = std::boxed::Box::into_inner(stream)
+                .finish(|_, _, _| panic!("ambiguous item escaped"))?;
             assert!(front.is_none());
         }
         Ok(())
@@ -652,7 +767,8 @@ mod stream_tests {
         let stream = BodyReadyStream::new();
         let check = Name::new(Kind::BodyCheck, ContentId([3; 32]));
         assert!(stream.stage(ItemKey(1), check, &columns).is_some());
-        let front = std::boxed::Box::into_inner(stream).finish(|_, _, _| panic!("unwitnessed item escaped"))?;
+        let front = std::boxed::Box::into_inner(stream)
+            .finish(|_, _, _| panic!("unwitnessed item escaped"))?;
         assert!(front.is_none());
         Ok(())
     }
@@ -665,8 +781,10 @@ mod stream_tests {
                 let stream = BodyReadyStream::new();
                 for id in order {
                     let key = Key(ContentId([id; 32]));
-                    stream.stage(ItemKey(u128::from(id)), Name::new(Kind::BodyCheck, key.0), &columns)
-                        .ok_or_else(|| CliError::Text { what: "expected a unique producer" })?.confirm(key);
+                    stream
+                        .stage(ItemKey(u128::from(id)), Name::new(Kind::BodyCheck, key.0), &columns)
+                        .ok_or_else(|| CliError::Text { what: "expected a unique producer" })?
+                        .confirm(key);
                 }
                 let mut next = 0u8;
                 let front = std::boxed::Box::into_inner(stream).finish(|item, name, facts| {
@@ -679,13 +797,15 @@ mod stream_tests {
                 assert_eq!(front.is_none(), superseded);
                 if let Some(front) = front {
                     for id in order {
-                        let bytes = front.get_typed_bytes(ItemKey(u128::from(id)))
+                        let bytes = front
+                            .get_typed_bytes(ItemKey(u128::from(id)))
                             .ok_or_else(|| CliError::Text { what: "missing staged columns" })?;
-                        blaze_typeck::checked_record::decode(bytes.as_slice())
-                            .map_err(|why| EngineCheckError::BodyColumns {
+                        blaze_typeck::checked_record::decode(bytes.as_slice()).map_err(|why| {
+                            EngineCheckError::BodyColumns {
                                 body: Name::new(Kind::BodyCheck, ContentId([id; 32])),
                                 why: std::boxed::Box::new(why),
-                            })?;
+                            }
+                        })?;
                     }
                 }
             }

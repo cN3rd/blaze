@@ -11,7 +11,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
 use super::{
     SimplifyError,
     dce::{NONE, copy_remapped_checked},
@@ -96,14 +95,10 @@ pub fn partition_cold_blocks(
     view: View<'_>,
     is_cold_callee: impl Fn(u32) -> bool,
 ) -> Result<ColdSplitOutput, SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     if blocks <= 1 {
-        return Ok(ColdSplitOutput {
-            func: view.to_func_in(),
-            stats: ColdSplitStats::default(),
-        });
+        return Ok(ColdSplitOutput { func: view.to_func_in(), stats: ColdSplitStats::default() });
     }
 
     // Backward propagation also needs edges from unreachable blocks.
@@ -456,11 +451,7 @@ pub fn partition_cold_blocks(
 /// strictly dominated by `u` with minimum `pos[w]`; its reachable predecessor `p` with
 /// `pos[p] < pos[w]` must also be dominated by `u` (and `p != u` since `pos[p] < pos[w] < pos[u]`),
 /// contradicting minimality of `w`.
-fn is_order_dominator_valid(
-    cfg: &CfgAnalysis,
-    order: &[usize],
-) -> bool {
-
+fn is_order_dominator_valid(cfg: &CfgAnalysis, order: &[usize]) -> bool {
     let blocks = cfg.blocks;
     if blocks <= 1 {
         return true;
@@ -489,11 +480,7 @@ fn is_order_dominator_valid(
 /// Cold successors are explored first in post-order so they land last in RPO while strictly
 /// preserving dominator-before-dominated ordering for all reachable blocks (and any unreachable
 /// components appended at the tail).
-fn compute_hot_first_rpo(
-    cfg: &CfgAnalysis,
-    is_cold: &[bool],
-) -> crate::GuardedVec<usize> {
-
+fn compute_hot_first_rpo(cfg: &CfgAnalysis, is_cold: &[bool]) -> crate::GuardedVec<usize> {
     let blocks = cfg.blocks;
     let mut visited = super::scratch_filled(blocks, false);
     let mut post = { alloc::vec::Vec::with_capacity(blocks) };
@@ -547,10 +534,7 @@ fn compute_hot_first_rpo(
 ///
 /// Fast-paths to `Ok(None)` in O(V+E) with zero function copying when `view` is already
 /// dominator-ordered; otherwise rewrites `view` into deterministic hot-first DFS RPO.
-pub fn reorder_blocks_rpo(
-    view: View<'_>,
-) -> Result<Option<RpoOrderOutput>, SimplifyError> {
-
+pub fn reorder_blocks_rpo(view: View<'_>) -> Result<Option<RpoOrderOutput>, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks <= 1 {
@@ -625,7 +609,6 @@ pub fn reorder_blocks_rpo(
 
 #[cfg(test)]
 mod tests {
-
 
     use super::{
         Block, BlockKind, CfgAnalysis, Flags, Op, View, compute_hot_first_rpo,
@@ -727,10 +710,7 @@ mod tests {
 
         let func = must_ok(b.finish_checked());
 
-        let split = must_ok(partition_cold_blocks(
-            func.view(),
-            |r| r == cold_panic_ref.0,
-        ));
+        let split = must_ok(partition_cold_blocks(func.view(), |r| r == cold_panic_ref.0));
         assert_eq!(split.stats.cold_blocks_identified, 2);
         assert_eq!(split.stats.blocks_sunk, 2);
         assert_eq!(split.func.view().blocks(), 7);
@@ -890,29 +870,13 @@ mod tests {
             assert_eq!(split.func.view().block_kind(Block(b)), BlockKind::Cold);
         }
 
-        let orig = must_ok(eval::run_in(
-            func.view(),
-            &[Val::Int(0), Val::Int(0)],
-            10_000,
-        ));
-        let part = must_ok(eval::run_in(
-            split.func.view(),
-            &[Val::Int(0), Val::Int(0)],
-            10_000,
-        ));
+        let orig = must_ok(eval::run_in(func.view(), &[Val::Int(0), Val::Int(0)], 10_000));
+        let part = must_ok(eval::run_in(split.func.view(), &[Val::Int(0), Val::Int(0)], 10_000));
         assert_eq!(orig, part);
         assert!(matches!(part, Outcome::Returned(ref v) if v.as_slice() == [Val::Int(42)]));
 
-        let orig_t = must_ok(eval::run_in(
-            func.view(),
-            &[Val::Int(1), Val::Int(1)],
-            10_000,
-        ));
-        let part_t = must_ok(eval::run_in(
-            split.func.view(),
-            &[Val::Int(1), Val::Int(1)],
-            10_000,
-        ));
+        let orig_t = must_ok(eval::run_in(func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
+        let part_t = must_ok(eval::run_in(split.func.view(), &[Val::Int(1), Val::Int(1)], 10_000));
         assert_eq!(orig_t, part_t);
         assert!(matches!(part_t, Outcome::Trapped(Trap::Code(7))));
     }
@@ -920,18 +884,14 @@ mod tests {
     #[test]
     fn rpo_descends_through_pending_siblings_and_places_dead_blocks_last() {
         // Entry has edges to 2 and 3. The edge 3 -> 2 forces 3 before 2 in RPO.
-        let cfg = CfgAnalysis::build_from_edges(
-            4,
-            0,
-            |b, emit| {
-                if b == 0 {
-                    emit(2);
-                    emit(3);
-                } else if b == 3 {
-                    emit(2);
-                }
-            },
-        );
+        let cfg = CfgAnalysis::build_from_edges(4, 0, |b, emit| {
+            if b == 0 {
+                emit(2);
+                emit(3);
+            } else if b == 3 {
+                emit(2);
+            }
+        });
         assert!(!is_order_dominator_valid(&cfg, &[0, 1, 2, 3]));
         let order = compute_hot_first_rpo(&cfg, &[false; 4]);
         assert_eq!(order.as_slice(), &[0, 3, 2, 1]);
@@ -969,16 +929,14 @@ block3 normal:
 block4 normal:
   return (v6)
 ";
-        let func =
-            must_ok_msg(crate::parse::parse_in(src), "parses non-RPO LIR");
+        let func = must_ok_msg(crate::parse::parse_in(src), "parses non-RPO LIR");
         must_ok_msg(verify(func.view()), "valid SSA CFG despite non-RPO block order");
         assert!(matches!(
             must_ok(eval::run_in(func.view(), &[], 10_000)),
             Outcome::Returned(ref v) if v.as_slice() == [Val::Int(3)]
         ));
 
-        let Some(reordered) =
-            must_ok_msg(reorder_blocks_rpo(func.view()), "reorder succeeds")
+        let Some(reordered) = must_ok_msg(reorder_blocks_rpo(func.view()), "reorder succeeds")
         else {
             panic!("non-RPO CFG must be reordered");
         };

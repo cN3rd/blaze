@@ -29,10 +29,7 @@ struct Scopes {
 /// be open on every path to an access. A conflict on any path forbids reuse.
 /// Each block input can gain at most two bits per candidate, including on
 /// back edges. Only changes enqueue work, independent of CFG layout.
-pub fn color_stack(
-    view: View<'_>,
-) -> Result<Option<Func>, VerifyError> {
-
+pub fn color_stack(view: View<'_>) -> Result<Option<Func>, VerifyError> {
     if view.slots.len() < 2 || !view.ops.contains(&Op::SlotLive.to_byte()) {
         return Ok(None);
     }
@@ -45,8 +42,7 @@ pub fn color_stack(
         return Ok(None);
     }
     let alias = AliasAnalysis::analyze(&view);
-    let mut ids =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
+    let mut ids = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
     let mut selected = 0usize;
     for inst in 0..view.len() {
         if view.op(inst) != Op::SlotLive {
@@ -74,12 +70,11 @@ pub fn color_stack(
 
     let words = crate::arith::ceil_div_usize(selected, WIDTH);
     let bit = |id: usize| 1u64 << (id % WIDTH);
-    let mut conflicts =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) });
+    let mut conflicts = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u64, selected * words)) });
     let mut rejected = [0u64; MAX_WORDS];
-    let mut incoming = guard_vec(
-        { Vec::from_iter(core::iter::repeat_n(Scopes::default(), view.blocks() * words)) },
-    );
+    let mut incoming = guard_vec({
+        Vec::from_iter(core::iter::repeat_n(Scopes::default(), view.blocks() * words))
+    });
     let entry = incoming.get_mut(..words).ok_or_else(invalid)?;
     for scope in entry.iter_mut() {
         scope.closed = u64::MAX;
@@ -261,8 +256,7 @@ pub fn color_stack(
     // reference rows and control flow, including unreachable blocks.
     let mut out = view.to_func_in();
     out.slots.clear();
-    let mut remap =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
+    let mut remap = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE, view.slots.len())) });
     for (slot, &row) in view.slots.iter().enumerate() {
         let id = *ids.get(slot).ok_or_else(invalid)?;
         if id != NONE {

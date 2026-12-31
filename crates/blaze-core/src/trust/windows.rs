@@ -11,13 +11,15 @@
 
 use core::alloc::Allocator;
 
+use windows_sys::Win32::Foundation::{
+    ERROR_NO_MORE_FILES, ERROR_SUCCESS, GetLastError, SetLastError,
+};
 use windows_sys::Win32::Security::Cryptography::{
-    CertCloseStore, CertEnumCertificatesInStore, CertFreeCertificateContext, CertOpenStore, CertVerifyTimeValidity,
     CERT_CONTEXT, CERT_STORE_OPEN_EXISTING_FLAG, CERT_STORE_PROV_SYSTEM_W,
-    CERT_STORE_READONLY_FLAG, CERT_SYSTEM_STORE_CURRENT_USER,
+    CERT_STORE_READONLY_FLAG, CERT_SYSTEM_STORE_CURRENT_USER, CertCloseStore,
+    CertEnumCertificatesInStore, CertFreeCertificateContext, CertOpenStore, CertVerifyTimeValidity,
     X509_ASN_ENCODING,
 };
-use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, ERROR_SUCCESS, GetLastError, SetLastError};
 
 use super::{Looked, Place, Roots, TrustError, Why};
 
@@ -31,22 +33,28 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
     // SAFETY: UTF-16 NUL-terminated store name and documented system store flags.
     let handle = unsafe {
         CertOpenStore(
-            CERT_STORE_PROV_SYSTEM_W, 0, 0,
-            CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG,
+            CERT_STORE_PROV_SYSTEM_W,
+            0,
+            0,
+            CERT_SYSTEM_STORE_CURRENT_USER
+                | CERT_STORE_OPEN_EXISTING_FLAG
+                | CERT_STORE_READONLY_FLAG,
             [b'R' as u16, b'O' as u16, b'O' as u16, b'T' as u16, 0].as_ptr().cast(),
         )
     };
     if handle.is_null() {
-            return fail(Why::Status {
-                call: "CertOpenStore",
-                status: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
-            });
+        return fail(Why::Status {
+            call: "CertOpenStore",
+            status: std::io::Error::last_os_error().raw_os_error().unwrap_or(0),
+        });
     }
     struct Store(windows_sys::Win32::Security::Cryptography::HCERTSTORE);
     impl Drop for Store {
         fn drop(&mut self) {
             // SAFETY: one successful CertOpenStore handle, with no outstanding contexts.
-            unsafe { CertCloseStore(self.0, 0); }
+            unsafe {
+                CertCloseStore(self.0, 0);
+            }
         }
     }
     let store = Store(handle);
@@ -63,7 +71,9 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
         let cert = unsafe { CertEnumCertificatesInStore(store.0, previous) };
         if cert.is_null() {
             let code = unsafe { GetLastError() };
-            if code == ERROR_SUCCESS || code == ERROR_NO_MORE_FILES || code == 0x8009_2004 { break; }
+            if code == ERROR_SUCCESS || code == ERROR_NO_MORE_FILES || code == 0x8009_2004 {
+                break;
+            }
             return fail(Why::Status { call: "CertEnumCertificatesInStore", status: code as i32 });
         }
         previous = cert;
@@ -75,9 +85,12 @@ pub(crate) fn roots<A: Allocator + Clone>(alloc: A) -> Result<Roots<A>, TrustErr
         {
             continue;
         }
-        if cert.pbCertEncoded.is_null() { continue; }
+        if cert.pbCertEncoded.is_null() {
+            continue;
+        }
         // SAFETY: CryptoAPI owns this DER buffer until the next enumeration or store close.
-        let der = unsafe { core::slice::from_raw_parts(cert.pbCertEncoded, cert.cbCertEncoded as usize) };
+        let der =
+            unsafe { core::slice::from_raw_parts(cert.pbCertEncoded, cert.cbCertEncoded as usize) };
         if der.is_empty() {
             continue;
         }

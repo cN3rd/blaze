@@ -32,7 +32,9 @@ impl IntMode {
         }
         // Scalar integers have fixed widths, independent of pointer size.
         let width = ty.bits(view.head.ptr_bits);
-        if (self != Self::Fitting && width > 64) || (self == Self::Unflagged && *view.flags.get(inst)? != 0) {
+        if (self != Self::Fitting && width > 64)
+            || (self == Self::Unflagged && *view.flags.get(inst)? != 0)
+        {
             return None;
         }
         let op = Op::from_byte(*view.ops.get(inst)?)?;
@@ -95,7 +97,8 @@ pub(super) fn disjoint_or_const(view: &View<'_>, inst: usize) -> Option<(u32, u6
     let (a, b) = pair(bi)?;
     let disjoint = if op == Op::Shl {
         let shift = u32::try_from(constant(b)?).ok()?;
-        shift < Ty(*view.tys.get(bi)?).bits(view.head.ptr_bits) && disjoint_field(1u64.checked_shl(shift)?, 0, field)
+        shift < Ty(*view.tys.get(bi)?).bits(view.head.ptr_bits)
+            && disjoint_field(1u64.checked_shl(shift)?, 0, field)
     } else {
         let k = constant(b).or_else(|| constant(a))?;
         if op == Op::And { k & field == 0 } else { disjoint_field(k, 0, field) }
@@ -168,7 +171,8 @@ impl BoolMode {
                 return None;
             }
             let (l, r) = (*args.get(1)?, *args.get(2)?);
-            let (val, k) = if let Some(k) = ints.const_u64(view, ints.index(r)).filter(|&k| k <= 1) {
+            let (val, k) = if let Some(k) = ints.const_u64(view, ints.index(r)).filter(|&k| k <= 1)
+            {
                 (l, k)
             } else {
                 (r, ints.const_u64(view, ints.index(l)).filter(|&k| k <= 1)?)
@@ -177,11 +181,8 @@ impl BoolMode {
             if vi >= view.len() {
                 return None;
             }
-            let inner = if Ty(*view.tys.get(vi)?) == Ty::I1 {
-                val
-            } else {
-                zext_i1(view, vi, ints)?
-            };
+            let inner =
+                if Ty(*view.tys.get(vi)?) == Ty::I1 { val } else { zext_i1(view, vi, ints)? };
             let invert = (k == 0 && ic == IntCond::Eq) || (k == 1 && ic == IntCond::Ne);
             return Some((inner, invert));
         } else if op == Op::Trunc && self != Self::Basic {

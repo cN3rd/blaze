@@ -23,7 +23,6 @@
 
 use core::{fmt, hash, iter::FusedIterator, marker::PhantomData, ops::Range};
 
-
 use core::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(test)]

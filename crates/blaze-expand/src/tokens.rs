@@ -7,14 +7,11 @@
 //! context is pushed once (an equal one is found and reused), so a stream is canonical by
 //! construction.
 
-
-
-
-use alloc::{string::String as CapString, vec::Vec as CapVec};
 use crate::atoms::wide;
+use alloc::{string::String as CapString, vec::Vec as CapVec};
 
-use crate::literal::Buf;
 use crate::limit::{check_table, reserve_table};
+use crate::literal::Buf;
 use crate::origin_column::InputShape;
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey, Portable};
@@ -118,9 +115,17 @@ impl LitKind {
     pub const fn without_doc_provenance(self) -> LitKind {
         match self {
             LitKind::DocStrRaw(hashes) => LitKind::StrRaw(hashes),
-            LitKind::Byte | LitKind::Char | LitKind::Integer | LitKind::Float
-            | LitKind::Str | LitKind::StrRaw(_) | LitKind::ByteStr | LitKind::ByteStrRaw(_)
-            | LitKind::CStr | LitKind::CStrRaw(_) | LitKind::Err => self,
+            LitKind::Byte
+            | LitKind::Char
+            | LitKind::Integer
+            | LitKind::Float
+            | LitKind::Str
+            | LitKind::StrRaw(_)
+            | LitKind::ByteStr
+            | LitKind::ByteStrRaw(_)
+            | LitKind::CStr
+            | LitKind::CStrRaw(_)
+            | LitKind::Err => self,
         }
     }
 
@@ -179,7 +184,7 @@ impl Text {
 pub(crate) fn push_text(
     table: &mut CapVec<u8>,
     text: &str,
-    which: Table
+    which: Table,
 ) -> Result<Text, StreamError> {
     check_table::<u8>(table.len(), text.len(), which)?;
     let range = text_range(table.len(), text.len(), which)?;
@@ -384,19 +389,23 @@ pub(crate) struct Ident<'a>(pub(crate) &'a str);
 
 impl PartialEq for Ident<'_> {
     fn eq(&self, other: &Self) -> bool {
-        unicode_normalization::UnicodeNormalization::nfd(self.0).eq(unicode_normalization::UnicodeNormalization::nfd(other.0))
+        unicode_normalization::UnicodeNormalization::nfd(self.0)
+            .eq(unicode_normalization::UnicodeNormalization::nfd(other.0))
     }
 }
 
 impl<'a> Ident<'a> {
     /// Materialize the symbol seen by a macro, without rewriting its source token.
-    pub(crate) fn nfc<'s>(self, scratch: &'s mut Buf) -> Result<&'s str, StreamError> where 'a: 's {
+    pub(crate) fn nfc<'s>(self, scratch: &'s mut Buf) -> Result<&'s str, StreamError>
+    where
+        'a: 's,
+    {
         if self.0.is_ascii() {
             return Ok(self.0);
         }
         scratch.clear();
-        let bytes = unicode_normalization::UnicodeNormalization::nfc(self.0)
-            .map(|ch| ch.len_utf8()).sum();
+        let bytes =
+            unicode_normalization::UnicodeNormalization::nfc(self.0).map(|ch| ch.len_utf8()).sum();
         scratch.check_output(bytes)?;
         for c in unicode_normalization::UnicodeNormalization::nfc(self.0) {
             scratch.push_char(c);
@@ -417,7 +426,9 @@ impl<'a> Ident<'a> {
         if self.0.is_ascii() {
             self.0.bytes().map(u64::from).fold(seed, step)
         } else {
-            unicode_normalization::UnicodeNormalization::nfd(self.0).map(|c| u64::from(u32::from(c))).fold(seed, step)
+            unicode_normalization::UnicodeNormalization::nfd(self.0)
+                .map(|c| u64::from(u32::from(c)))
+                .fold(seed, step)
         }
     }
 
@@ -475,7 +486,7 @@ pub(crate) fn probe_row(
     len: usize,
     hash: u64,
     row_hash: impl Fn(usize) -> u64,
-    equal: impl Fn(usize) -> bool
+    equal: impl Fn(usize) -> bool,
 ) -> usize {
     if len >= slots.len() / 2 {
         let mut size = 8usize;
@@ -672,8 +683,7 @@ impl TokenStream {
     pub fn text_of(&self, token: &Token) -> &str {
         let table = self.tables.text.as_str();
         let (at, len) = (wide(token.text.at), wide(token.text.len));
-        at.checked_add(len).and_then(|end| table.get(at..end))
-            .unwrap_or_default()
+        at.checked_add(len).and_then(|end| table.get(at..end)).unwrap_or_default()
     }
 
     /// The text of the token at `at`, empty if the index is out of bounds.
@@ -690,10 +700,14 @@ impl TokenStream {
             TokenKind::Punct { char: '$', .. } => {
                 let next = self.tokens().get(at + 1)?;
                 (matches!(next.kind, TokenKind::Ident { raw: Raw::No, .. })
-                    && self.text_of(next) == "crate").then_some(2)
+                    && self.text_of(next) == "crate")
+                    .then_some(2)
             }
-            TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Literal { .. }
-            | TokenKind::Open(_) | TokenKind::Close(_) => None,
+            TokenKind::Ident { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Literal { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_) => None,
         }
     }
 
@@ -751,7 +765,11 @@ impl TokenStream {
     /// (so tokens from distinct recursive invocations of the same macro stay hygienically
     /// distinct). Returns `None` at a root context (tokens written in a file or included via
     /// `include!`).
-    pub fn text_mark_of(&self, ctx: Ctx, this: ContentId) -> Option<crate::origin_column::TextMark> {
+    pub fn text_mark_of(
+        &self,
+        ctx: Ctx,
+        this: ContentId,
+    ) -> Option<crate::origin_column::TextMark> {
         let innermost = self.node(ctx)?.mark;
         let hygiene_mark = self.non_transparent_mark(ctx).unwrap_or(innermost);
         Some(crate::origin_column::TextMark {
@@ -771,7 +789,8 @@ impl TokenStream {
             return range;
         }
         let Some(tokens) = self.tokens().get(range.clone()) else { return range };
-        let mut wrappers = tokens.iter().take_while(|t| t.kind == TokenKind::Open(Delim::Invisible)).count();
+        let mut wrappers =
+            tokens.iter().take_while(|t| t.kind == TokenKind::Open(Delim::Invisible)).count();
         if wrappers == 0 || self.unbalanced_range(range.clone()).is_some() {
             return range;
         }
@@ -835,18 +854,18 @@ impl TokenStream {
 
     /// Also report each matched pair, so a reader can index groups during validation.
     pub(crate) fn check_groups(&self, pair: impl FnMut(u32, u32)) -> Option<u32> {
-        {
-            self.unbalanced_in(0..self.len(), pair)
-        }
+        { self.unbalanced_in(0..self.len(), pair) }
     }
 
     pub(crate) fn unbalanced_range(&self, range: core::ops::Range<usize>) -> Option<u32> {
-        {
-            self.unbalanced_in(range, |_, _| {})
-        }
+        { self.unbalanced_in(range, |_, _| {}) }
     }
 
-    fn unbalanced_in(&self, range: core::ops::Range<usize>, mut pair: impl FnMut(u32, u32)) -> Option<u32> {
+    fn unbalanced_in(
+        &self,
+        range: core::ops::Range<usize>,
+        mut pair: impl FnMut(u32, u32),
+    ) -> Option<u32> {
         let mut open = CapVec::<u32>::new();
         let end = range.end;
         for at in range {
@@ -855,7 +874,9 @@ impl TokenStream {
                 TokenKind::Open(_) => open.push(index(at)),
                 TokenKind::Close(delim) => {
                     let Some(start) = open.pop() else { return Some(index(at)) };
-                    if self.tokens().get(wide(start)).map(|t| t.kind) != Some(TokenKind::Open(delim)) {
+                    if self.tokens().get(wide(start)).map(|t| t.kind)
+                        != Some(TokenKind::Open(delim))
+                    {
                         return Some(index(at));
                     }
                     pair(start, index(at));
@@ -927,7 +948,12 @@ impl TokenStream {
 
     /// [`TokenStream::push`] of a text proved a whole `str` ([`WholeText`]): a copy of a token
     /// reads and writes its text so, with no UTF-8 scan.
-    pub(crate) fn push_whole(&mut self, kind: TokenKind, text: WholeText<'_>, ctx: Ctx) -> Result<(), StreamError> {
+    pub(crate) fn push_whole(
+        &mut self,
+        kind: TokenKind,
+        text: WholeText<'_>,
+        ctx: Ctx,
+    ) -> Result<(), StreamError> {
         self.push_joined(kind, text.0, "", ctx)
     }
 
@@ -949,9 +975,15 @@ impl TokenStream {
     /// Bound both tables before allocating either, even for compressed atom rows.
     pub(crate) fn try_reserve(&mut self, tokens: usize, text: usize) -> Result<(), StreamError> {
         self.check_growth(tokens, text)?;
-        { 
-            self.tables.tokens.try_reserve(tokens).map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
-            self.tables.text.try_reserve(text).map_err(|_| StreamError::TooLarge { table: Table::Text })?;
+        {
+            self.tables
+                .tokens
+                .try_reserve(tokens)
+                .map_err(|_| StreamError::TooLarge { table: Table::Tokens })?;
+            self.tables
+                .text
+                .try_reserve(text)
+                .map_err(|_| StreamError::TooLarge { table: Table::Text })?;
         }
         Ok(())
     }
@@ -969,7 +1001,10 @@ impl TokenStream {
         if matches!(ctx.node(), Some(at) if wide(at) >= self.contexts().len()) {
             return Err(StreamError::NoSuchContext { ctx: ctx.0 });
         }
-        let len = head.len().checked_add(tail.len()).ok_or(StreamError::TooLarge { table: Table::Text })?;
+        let len = head
+            .len()
+            .checked_add(tail.len())
+            .ok_or(StreamError::TooLarge { table: Table::Text })?;
         let text = text_range(self.text_table().len(), len, Table::Text)?;
         // Renderers and matchers split at this byte offset. Validate the whole
         // token before extending either table, including for atom and proc-macro input.
@@ -986,7 +1021,7 @@ impl TokenStream {
             }
         }
         self.try_reserve(1, len)?;
-        { 
+        {
             let tables = &mut self.tables;
             if !head.is_empty() {
                 tables.text.push_str(head);
@@ -1000,13 +1035,15 @@ impl TokenStream {
         // later spacing edit may unglue any pair, so reserve every separator.
         let token = Token { kind, text, ctx };
         let mut charge = usize::from(!self.is_empty());
-        crate::body::spell_token(self, &token, &mut |piece| charge = charge.saturating_add(piece.len()));
+        crate::body::spell_token(self, &token, &mut |piece| {
+            charge = charge.saturating_add(piece.len())
+        });
         if let Err(error) = check_table::<u8>(self.tables.spelled, charge, Table::Text) {
             self.tables.text.truncate(wide(text.at));
             return Err(error);
         }
         self.tables.spelled += charge;
-        { 
+        {
             self.tables.tokens.push(token);
         }
         Ok(())
@@ -1063,10 +1100,16 @@ impl TokenStream {
             return Ctx::of_node(0);
         }
         let slot = probe_row(
-            &mut tables.context_slots, rows.len(), hash_node(node),
-            |at| rows.get(at).copied().map_or(0, hash_node), |at| rows.get(at) == Some(&node),
+            &mut tables.context_slots,
+            rows.len(),
+            hash_node(node),
+            |at| rows.get(at).copied().map_or(0, hash_node),
+            |at| rows.get(at) == Some(&node),
         );
-        let place = tables.context_slots.get_mut(slot).ok_or(StreamError::TooLarge { table: Table::Contexts })?;
+        let place = tables
+            .context_slots
+            .get_mut(slot)
+            .ok_or(StreamError::TooLarge { table: Table::Contexts })?;
         if let Some(at) = place.checked_sub(1) {
             return Ctx::of_node(at);
         }
@@ -1078,11 +1121,7 @@ impl TokenStream {
     }
 
     /// `ctx`, a context of `from`, as a context of this stream: its chain of marks pushed here.
-    pub fn import_ctx(
-        &mut self,
-        from: &TokenStream,
-        ctx: Ctx,
-    ) -> Result<Ctx, StreamError> {
+    pub fn import_ctx(&mut self, from: &TokenStream, ctx: Ctx) -> Result<Ctx, StreamError> {
         let Some(mut node_at) = ctx.node() else { return Ok(ctx) };
 
         let mut marks = CapVec::<Mark>::new();
@@ -1091,8 +1130,10 @@ impl TokenStream {
             if marks.len() > from.contexts().len() {
                 return Err(StreamError::NoSuchContext { ctx: cur.0 });
             }
-            let node =
-                *from.contexts().get(wide(node_at)).ok_or(StreamError::NoSuchContext { ctx: cur.0 })?;
+            let node = *from
+                .contexts()
+                .get(wide(node_at))
+                .ok_or(StreamError::NoSuchContext { ctx: cur.0 })?;
             // A single mark already has a portable parent. No reversal or partial chain to undo.
             if marks.is_empty() && node.parent.node().is_none() {
                 return self.context(node);
@@ -1116,11 +1157,7 @@ impl TokenStream {
     }
 
     /// Appends the token at `at` of `from`, its context imported.
-    pub fn push_from(
-        &mut self,
-        from: &TokenStream,
-        at: usize,
-    ) -> Result<(), StreamError> {
+    pub fn push_from(&mut self, from: &TokenStream, at: usize) -> Result<(), StreamError> {
         let token = *from.tokens().get(at).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
         let checkpoint = self.mark();
         let mut pending = StreamRollback { stream: self, checkpoint, committed: false };
@@ -1131,11 +1168,11 @@ impl TokenStream {
     }
 
     /// The tokens `range` of this stream, as an owned stream.
-    pub fn copy(
-        &self,
-        range: core::ops::Range<usize>,
-    ) -> Result<TokenStream, StreamError> {
-        let tokens = self.tokens().get(range.clone()).ok_or(StreamError::TooLarge { table: Table::Tokens })?;
+    pub fn copy(&self, range: core::ops::Range<usize>) -> Result<TokenStream, StreamError> {
+        let tokens = self
+            .tokens()
+            .get(range.clone())
+            .ok_or(StreamError::TooLarge { table: Table::Tokens })?;
         let mut out = TokenStream::new();
         // The destination only grows, so a run can share its first imported context.
         let mut previous = None;
@@ -1229,7 +1266,8 @@ impl TokenStream {
     /// Importing a context can fail before its first token is written, so equal token
     /// counts alone do not imply an empty rollback.
     pub(crate) fn truncate(&mut self, mark: StreamMark) {
-        if mark.tokens > self.len() || mark.contexts > self.contexts().len()
+        if mark.tokens > self.len()
+            || mark.contexts > self.contexts().len()
             || (mark.tokens == self.len() && mark.contexts == self.contexts().len())
         {
             return;
@@ -1295,10 +1333,7 @@ pub(crate) fn index(at: usize) -> u32 {
 /// it owns the allocations it makes. Groups and spacing are read as rust-analyzer's token
 /// trees read them (a stray closer is punctuation; a group left open is closed at the end),
 /// which the tests held it equal to while that path was in the tree.
-pub fn lex(
-    text: &str,
-    edition: Edition,
-) -> Result<TokenStream, LexError> {
+pub fn lex(text: &str, edition: Edition) -> Result<TokenStream, LexError> {
     lex_placed(text, InputShape::Whole, edition, None::<fn(usize, (u32, u32))>)
 }
 
@@ -1332,7 +1367,8 @@ fn lex_placed_in(
     // A macro argument has no file header. Only if the file lexer consumed one,
     // suppress its file-start special case with a trivia token and skip that token.
     // Keep offsets relative to the original input, with nothing after its last byte.
-    let header = shape == InputShape::Inside && lexed.len() != 0
+    let header = shape == InputShape::Inside
+        && lexed.len() != 0
         && matches!(lexed.kind(0), parser::SyntaxKind::SHEBANG | parser::SyntaxKind::FRONTMATTER);
     if header {
         let trivia = "/* */";
@@ -1376,7 +1412,9 @@ fn lex_placed_in(
             open.push(delim);
             *counts.get_mut(usize::from(delim.byte())).ok_or(refused)? += 1;
             out.open(delim, ctx)?;
-        } else if let Some(target) = delimiter.filter(|target| matches!(counts.get(usize::from(target.byte())), Some(&n) if n != 0)) {
+        } else if let Some(target) = delimiter
+            .filter(|target| matches!(counts.get(usize::from(target.byte())), Some(&n) if n != 0))
+        {
             loop {
                 let delim = open.pop().ok_or(refused)?;
                 let count = counts.get_mut(usize::from(delim.byte())).ok_or(refused)?;
@@ -1390,8 +1428,15 @@ fn lex_placed_in(
         } else if kind == INNER_DOC_COMMENT || kind == OUTER_DOC_COMMENT {
             joined_to(&mut out, &mut last, start);
             last = None;
-            doc_comment(&mut out, &mut scratch, token, text.as_bytes().get(offset) == Some(&b'\n'), kind == INNER_DOC_COMMENT, ctx)
-                .ok_or(refused)??;
+            doc_comment(
+                &mut out,
+                &mut scratch,
+                token,
+                text.as_bytes().get(offset) == Some(&b'\n'),
+                kind == INNER_DOC_COMMENT,
+                ctx,
+            )
+            .ok_or(refused)??;
         } else if kind.is_punct() && kind != UNDERSCORE {
             joined_to(&mut out, &mut last, start);
             let joint = i + 1 < lexed.len() && glues_after(lexed.kind(i + 1));
@@ -1456,10 +1501,16 @@ fn lex_placed_in(
 /// Gives each token pushed since the last call the bytes `start..end`: a doc comment's tokens,
 /// a lifetime's two and the groups one closer closes all stand at the text they were read from;
 /// a group the text left open closes at its end.
-fn place_new(places: &mut Option<impl FnMut(usize, (u32, u32))>, tokens: usize, start: usize, end: usize) -> Result<(), LexError> {
+fn place_new(
+    places: &mut Option<impl FnMut(usize, (u32, u32))>,
+    tokens: usize,
+    start: usize,
+    end: usize,
+) -> Result<(), LexError> {
     let Some(places) = places.as_mut() else { return Ok(()) };
     let too_large = |_| StreamError::TooLarge { table: Table::Text };
-    let (start, end) = (u32::try_from(start).map_err(too_large)?, u32::try_from(end).map_err(too_large)?);
+    let (start, end) =
+        (u32::try_from(start).map_err(too_large)?, u32::try_from(end).map_err(too_large)?);
     places(tokens, (start, end));
     Ok(())
 }
@@ -1503,8 +1554,10 @@ fn glues_after(kind: parser::SyntaxKind) -> bool {
 fn literal_parts(text: &str) -> Option<(LitKind, &str, &str)> {
     use rustc_lexer::LiteralKind as L;
     let token = rustc_lexer::tokenize(text, rustc_lexer::FrontmatterAllowed::No).next();
-    let Some(rustc_lexer::Token { kind: rustc_lexer::TokenKind::Literal { kind, suffix_start }, .. }) =
-        token
+    let Some(rustc_lexer::Token {
+        kind: rustc_lexer::TokenKind::Literal { kind, suffix_start },
+        ..
+    }) = token
     else {
         return Some((LitKind::Err, text, ""));
     };
@@ -1517,9 +1570,11 @@ fn literal_parts(text: &str) -> Option<(LitKind, &str, &str)> {
         L::Str { terminated } => (LitKind::Str, 1, usize::from(terminated)),
         L::ByteStr { terminated } => (LitKind::ByteStr, 2, usize::from(terminated)),
         L::CStr { terminated } => (LitKind::CStr, 2, usize::from(terminated)),
-        L::RawStr { n_hashes } => {
-            (LitKind::StrRaw(raw(n_hashes)), 2 + usize::from(raw(n_hashes)), 1 + usize::from(raw(n_hashes)))
-        }
+        L::RawStr { n_hashes } => (
+            LitKind::StrRaw(raw(n_hashes)),
+            2 + usize::from(raw(n_hashes)),
+            1 + usize::from(raw(n_hashes)),
+        ),
         L::RawByteStr { n_hashes } => (
             LitKind::ByteStrRaw(raw(n_hashes)),
             3 + usize::from(raw(n_hashes)),
@@ -1606,10 +1661,7 @@ fn doc_comment(
 /// group's own lexing makes it. This is the one form of a call's input: the names library lexes
 /// a call's text with it, and the body's lowering copies the same tokens out of the stream of
 /// the body around the call, so one call is one [`crate::call_key`] in both layers.
-pub fn lex_inside(
-    text: &str,
-    edition: Edition,
-) -> Result<TokenStream, LexError> {
+pub fn lex_inside(text: &str, edition: Edition) -> Result<TokenStream, LexError> {
     lex_placed(text, InputShape::Inside, edition, None::<fn(usize, (u32, u32))>)
 }
 
@@ -1637,9 +1689,8 @@ pub fn lex_marked(
 ) -> Result<TokenStream, LexError> {
     let mut storage = CapVec::<(u32, u32)>::new();
     let places = &mut storage;
-    let lexed = lex_placed(text, InputShape::Whole, edition, Some(|n, place| {
-        places.resize(n, place)
-    }))?;
+    let lexed =
+        lex_placed(text, InputShape::Whole, edition, Some(|n, place| places.resize(n, place)))?;
     let tokens = lexed.tokens();
     // One place per token, always (`place_new`): fewer is a lexer this function does not know.
     if places.len() != tokens.len() {
@@ -1652,8 +1703,12 @@ pub fn lex_marked(
         let &(start, end) = places.get(i).ok_or(LexError::Refused { edition })?;
         // Both halves of a lifetime share one lexer range. A rendered token column
         // can mark the name separately, while a parser word marks only the quote.
-        let mark = if i > 0 && places.get(i - 1) == Some(&(start, end))
-            && matches!(tokens.get(i - 1).map(|t| t.kind), Some(TokenKind::Punct { char: '\'', spacing: Spacing::Joint }))
+        let mark = if i > 0
+            && places.get(i - 1) == Some(&(start, end))
+            && matches!(
+                tokens.get(i - 1).map(|t| t.kind),
+                Some(TokenKind::Punct { char: '\'', spacing: Spacing::Joint })
+            )
             && matches!(token.kind, TokenKind::Ident { .. })
         {
             start.checked_add(1).and_then(mark_at).or_else(|| mark_at(start))
@@ -1670,16 +1725,26 @@ pub fn lex_marked(
         // `$crate` identifier with `ctx` so an inner macro's `$p:path`/`$t:tt`/`$e:expr` keeps
         // the defining crate's root.
         let crate_after = mark.and_then(|m| match token.kind {
-            TokenKind::Punct { char: '$', .. } if m.transparency != crate::Transparency::Transparent => {
+            TokenKind::Punct { char: '$', .. }
+                if m.transparency != crate::Transparency::Transparent =>
+            {
                 let next = tokens.get(i + 1)?;
                 let TokenKind::Ident { raw: Raw::No, spacing } = next.kind else { return None };
-                (places.get(i + 1)?.0 == end && lexed.text_of(next) == "crate").then_some((spacing, 2usize))
+                (places.get(i + 1)?.0 == end && lexed.text_of(next) == "crate")
+                    .then_some((spacing, 2usize))
             }
             TokenKind::Ident { raw: Raw::No, spacing }
-                if m.transparency == crate::Transparency::Opaque && m.site.module.is_none()
-                    && lexed.text_of(&token) == "crate" => Some((spacing, 1usize)),
-            TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Literal { .. }
-            | TokenKind::Open(_) | TokenKind::Close(_) => None,
+                if m.transparency == crate::Transparency::Opaque
+                    && m.site.module.is_none()
+                    && lexed.text_of(&token) == "crate" =>
+            {
+                Some((spacing, 1usize))
+            }
+            TokenKind::Ident { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Literal { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_) => None,
         });
         match crate_after {
             Some((spacing, step)) => {
@@ -1749,21 +1814,20 @@ fn fields_are_portable() {
 #[cfg(test)]
 mod text_tests {
 
-use blaze_ids::{ContentId, Hasher};
+    use blaze_ids::{ContentId, Hasher};
     use blaze_sim::{Config, Tape};
 
     use super::{
         BUFFERED, Buf, Buffered, CapVec, CrateItemKey, Ctx, CtxNode, DefSite, Delim, Edition,
-        Ident, InputShape, LitKind, Mark, MarkOf, Raw, Sink, Spacing, StreamError, StreamMark, Table,
-        Token, TokenKind, TokenStream, Transparency, WholeText, index, lex, lex_inside,
+        Ident, InputShape, LitKind, Mark, MarkOf, Raw, Sink, Spacing, StreamError, StreamMark,
+        Table, Token, TokenKind, TokenStream, Transparency, WholeText, index, lex, lex_inside,
         lex_marked, probe_row, row_slot,
     };
-    use crate::{ok, some};
     use crate::atoms::{Atoms, AtomsBuilder};
+    use crate::{ok, some};
 
     #[test]
     fn rendered_raw_hashes_count_even_when_the_payload_is_empty() {
-
         let ctx = Ctx::root(Edition::E2024);
         let mut stream = TokenStream::new();
         ok(stream.ident("x", ctx));
@@ -1776,14 +1840,16 @@ use blaze_ids::{ContentId, Hasher};
         assert_eq!(stream.ident("y", ctx), Err(StreamError::TooLarge { table: Table::Text }));
         assert_eq!(stream, full);
         stream.truncate(before);
-        assert_eq!(stream.literal(raw, "x", 0, ctx), Err(StreamError::TooLarge { table: Table::Text }));
+        assert_eq!(
+            stream.literal(raw, "x", 0, ctx),
+            Err(StreamError::TooLarge { table: Table::Text })
+        );
         ok(stream.literal(raw, "", 0, ctx));
         assert_eq!(stream.mark(), full.mark());
     }
 
     #[test]
     fn doubling_is_checked_against_both_remaining_tables_before_reserve() {
-
         let mut stream = TokenStream::new();
         ok(stream.ident("x", Ctx::root(Edition::E2015)));
         let rows = crate::limit::OUTPUT_BYTES / core::mem::size_of::<Token>();
@@ -1793,17 +1859,22 @@ use blaze_ids::{ContentId, Hasher};
         while stream.check_growth(copies, copies).is_ok() {
             copies *= 2;
         }
-        assert_eq!(stream.try_reserve(copies, copies), Err(StreamError::TooLarge { table: Table::Tokens }));
+        assert_eq!(
+            stream.try_reserve(copies, copies),
+            Err(StreamError::TooLarge { table: Table::Tokens })
+        );
         while stream.check_growth(0, copies).is_ok() {
             copies *= 2;
         }
-        assert_eq!(stream.try_reserve(0, copies), Err(StreamError::TooLarge { table: Table::Text }));
+        assert_eq!(
+            stream.try_reserve(0, copies),
+            Err(StreamError::TooLarge { table: Table::Text })
+        );
         assert_eq!(stream.len(), 1);
     }
 
     #[test]
     fn forced_keywords_follow_the_lexer_but_never_become_one_name() {
-
         for edition in [Edition::E2015, Edition::E2018] {
             let stream = ok(lex_inside("k#fn", edition));
             assert_eq!(stream.len(), 3);
@@ -1823,7 +1894,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn symbols_compose_without_changing_token_spelling() {
-
         let mut scratch = Buf::new();
         for (source, symbol) in [("cafe\u{301}", "café"), ("각", "각"), ("K", "K")] {
             let stream = ok(lex_inside(source, Edition::E2021));
@@ -1859,7 +1929,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn inside_preserves_header_like_tokens_and_boundary_spacing() {
-
         for text in ["", ")", "#!foo", "---\nx\n---\n", "x", "x ", "'a", "[x]", "x +"] {
             let inside = ok(lex_inside(text, Edition::E2021));
             let mut source = Buf::new();
@@ -1873,13 +1942,14 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn invalid_literal_suffix_leaves_both_tables_unchanged() {
-
         let mut stream = TokenStream::new();
         let ctx = Ctx::root(Edition::E2021);
         ok(stream.ident("before", ctx));
         let before = stream.clone();
         let literal = |suffix_len| TokenKind::Literal {
-            kind: LitKind::Str, suffix_len, spacing: Spacing::Alone,
+            kind: LitKind::Str,
+            suffix_len,
+            spacing: Spacing::Alone,
         };
         // "éβ" has character boundaries at 0, 2 and 4 only.
         for suffix_len in [1, 3, 5, u32::MAX] {
@@ -1897,7 +1967,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn colliding_rows_remain_distinct_across_growth_and_wraparound() {
-
         let mut slots = CapVec::<u32>::new();
         for row in 0..64 {
             let slot = probe_row(&mut slots, row, u64::MAX, |_| u64::MAX, |i| i == row);
@@ -1913,7 +1982,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn marked_lifetime_and_derive_paths_keep_their_own_contexts() {
-
         let mark = |hygiene| crate::origin_column::TextMark {
             site: DefSite { krate: CrateItemKey(ContentId([3; 32])), module: None },
             transparency: Transparency::SemiOpaque,
@@ -1930,8 +1998,10 @@ use blaze_ids::{ContentId, Hasher};
             let stream = ok(lex_marked("'a", Edition::E2021, &marks));
             let tokens = stream.tokens();
             assert_eq!(stream.non_transparent_mark(tokens[0].ctx), Some(mark(1).as_outer_mark()));
-            assert_eq!(stream.non_transparent_mark(tokens[1].ctx),
-                Some(mark(if separate { 2 } else { 1 }).as_outer_mark()));
+            assert_eq!(
+                stream.non_transparent_mark(tokens[1].ctx),
+                Some(mark(if separate { 2 } else { 1 }).as_outer_mark())
+            );
         }
 
         let sites = |first: usize| {
@@ -1941,7 +2011,8 @@ use blaze_ids::{ContentId, Hasher};
                 _ => None,
             };
             let item = ok(lex_marked("#[derive(A,B)] struct S;", Edition::E2021, &marks));
-            let mut derives = some(ok(crate::ItemAttrs::new(item).derives(&mut |_, _| Ok::<bool, ()>(true))));
+            let mut derives =
+                some(ok(crate::ItemAttrs::new(item).derives(&mut |_, _| Ok::<bool, ()>(true))));
             let _ = ok(derives.call_site(first, Edition::E2021));
             [ok(derives.call_site(0, Edition::E2021)), ok(derives.call_site(1, Edition::E2021))]
         };
@@ -1952,7 +2023,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn transparent_marks_keep_the_parser_edition_and_local_inner_flag() {
-
         let mut stream = TokenStream::new();
         let mark = Mark {
             of: MarkOf::This,
@@ -1964,7 +2034,7 @@ use blaze_ids::{ContentId, Hasher};
         let ctx = ok(stream.context(CtxNode { parent: Ctx::root(Edition::E2015), mark }));
         ok(stream.ident("gen", ctx));
         let origins = [crate::TokenOrigin::Made(Transparency::Transparent)];
-        let bytes = ok(crate::token_record( &stream, &origins, &crate::OriginMaps::NONE));
+        let bytes = ok(crate::token_record(&stream, &origins, &crate::OriginMaps::NONE));
         let record = ok(blaze_tokens::Tokens::open(&bytes));
         assert_eq!(record.edition(0), Edition::E2024);
         assert_eq!(record.mark(0), Some(crate::token_record::record_mark(mark)));
@@ -1973,7 +2043,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn context_indices_survive_rollback_copy_and_sealing_equal_marks() {
-
         let mut stream = TokenStream::new();
         let root = Ctx::root(Edition::E2021);
         let node = |of| CtxNode {
@@ -2030,7 +2099,7 @@ use blaze_ids::{ContentId, Hasher};
         for _ in 0..2 {
             expansion.origins.push(crate::TokenOrigin::Made(Transparency::Transparent));
         }
-        let bytes = ok(expansion.write_record( &crate::OriginMaps::NONE));
+        let bytes = ok(expansion.write_record(&crate::OriginMaps::NONE));
         let read = ok(crate::Expansion::read_record(&bytes));
         assert_eq!(read, expansion);
         assert_eq!(read.tokens.tokens()[1].ctx, last);
@@ -2040,7 +2109,6 @@ use blaze_ids::{ContentId, Hasher};
 
     #[test]
     fn unmatched_closers_above_deep_open_groups_stay_punctuation() {
-
         let depth = if cfg!(miri) { 16 } else { 8192 };
         let mut source = CapVec::<u8>::new();
         source.resize(depth, b'(');
@@ -2089,7 +2157,9 @@ use blaze_ids::{ContentId, Hasher};
             }
             let as_str = text.as_str();
             let pushed = ok(match tape.below(4, "kind") {
-                0 => stream.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, as_str, ctx).map(|()| as_str),
+                0 => stream
+                    .push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, as_str, ctx)
+                    .map(|()| as_str),
                 1 => stream.punct('+', Spacing::Joint, ctx).map(|()| ""),
                 2 => stream.literal(LitKind::Str, as_str, 0, ctx).map(|()| as_str),
                 _ => stream.open(Delim::Paren, ctx).map(|()| ""),
@@ -2111,7 +2181,10 @@ use blaze_ids::{ContentId, Hasher};
     /// The whole text table is one `str`, and every token reads back the text it was pushed
     /// with.
     fn reads_back(stream: &TokenStream, want: &[Buf], step: &str) {
-        assert!(core::str::from_utf8(stream.text_table()).is_ok(), "after {step}: the text table is not one `str`");
+        assert!(
+            core::str::from_utf8(stream.text_table()).is_ok(),
+            "after {step}: the text table is not one `str`"
+        );
         assert_eq!(stream.len(), want.len(), "after {step}: the token count");
         for (at, text) in want.iter().enumerate() {
             assert_eq!(stream.text_at(at), text.as_str(), "after {step}: token {at}");
@@ -2121,8 +2194,18 @@ use blaze_ids::{ContentId, Hasher};
     /// The ways a token's text enters a table, as [`every_push_path_keeps_the_table_one_str`]
     /// draws them; it also cuts back to marks and clears.
     const PATHS: [&str; 12] = [
-        "push", "ident", "punct", "literal", "open or close", "push_whole of a &str",
-        "push_whole of whole_at", "push_joined", "push_from", "mark", "truncate", "clear",
+        "push",
+        "ident",
+        "punct",
+        "literal",
+        "open or close",
+        "push_whole of a &str",
+        "push_whole of whole_at",
+        "push_joined",
+        "push_from",
+        "mark",
+        "truncate",
+        "clear",
     ];
 
     /// No way in puts anything but UTF-8 into a stream's text table, so
@@ -2142,7 +2225,6 @@ use blaze_ids::{ContentId, Hasher};
     #[test]
     fn every_push_path_keeps_the_table_one_str() {
         blaze_sim::check(Config::cases(if cfg!(miri) { 4 } else { 128 }), |tape| {
-
             let ctx = Ctx::root(Edition::ALL[tape.index(Edition::ALL.len(), "edition")]);
             // A second stream, to copy tokens from.
             let mut other_texts = CapVec::<Buf>::new();
@@ -2197,7 +2279,11 @@ use blaze_ids::{ContentId, Hasher};
                         let tail_text = { piece_text(tape) };
                         let tail = tail_text.as_str();
                         let suffix_len = ok(u32::try_from(tail.len()));
-                        let kind = TokenKind::Literal { kind: LitKind::Str, suffix_len, spacing: Spacing::Alone };
+                        let kind = TokenKind::Literal {
+                            kind: LitKind::Str,
+                            suffix_len,
+                            spacing: Spacing::Alone,
+                        };
                         ok(stream.push_joined(kind, text, tail, ctx));
                         let mut joined = drawn_text;
                         joined.push_str(tail);
@@ -2209,7 +2295,7 @@ use blaze_ids::{ContentId, Hasher};
                         ok(stream.push_from(&other, at));
                         keep(want, other_texts[at].as_str());
                     }
-                    9 => { marks.push((stream.mark(), want.len())) },
+                    9 => marks.push((stream.mark(), want.len())),
                     10 if marks.is_empty() => continue,
                     10 => {
                         let back = tape.index(marks.len(), "mark");
@@ -2232,7 +2318,7 @@ use blaze_ids::{ContentId, Hasher};
             reads_back(&copy, want, "copy_in");
             reads_back(&stream.clone(), want, "clone_in");
 
-            let mut builder = AtomsBuilder::new( tape.below(u64::MAX, "seed"));
+            let mut builder = AtomsBuilder::new(tape.below(u64::MAX, "seed"));
             let mut interned = CapVec::<u32>::new();
             ok(builder.intern_stream(&stream, &mut interned));
             let built = builder.finish();
@@ -2259,7 +2345,6 @@ use blaze_ids::{ContentId, Hasher};
     /// taken between pushes, so this one is made by hand, its text cut one byte into `é`.
     #[test]
     fn a_cut_inside_a_character_is_refused() {
-
         let ctx = Ctx::root(Edition::E2021);
         let mut stream = TokenStream::new();
         ok(stream.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "é", ctx));
@@ -2277,7 +2362,6 @@ use blaze_ids::{ContentId, Hasher};
     #[test]
     fn buffered_encode_is_encode() {
         blaze_sim::check(Config::cases(if cfg!(miri) { 4 } else { 128 }), |tape| {
-
             let mut texts = CapVec::<Buf>::new();
             let stream = { drawn(tape, &mut texts) };
             for (at, text) in texts.iter().enumerate() {

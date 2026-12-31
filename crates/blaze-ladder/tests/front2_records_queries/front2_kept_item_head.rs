@@ -16,7 +16,6 @@
 //! The derive is a built-in one `core` declares with a helper, as the pinned library declares
 //! `Default` (core/src/default.rs `#[rustc_builtin_macro(Default, attributes(default))]`).
 
-
 use crate::test_assert::Must;
 
 use blaze_ids::id::{ContentId, CrateItemKey};
@@ -136,16 +135,25 @@ impl SourceTexts<'static> for Texts {
     }
 }
 
-#[cfg(test)] fn a() -> std::alloc::Global {
+#[cfg(test)]
+fn a() -> std::alloc::Global {
     std::alloc::Global
 }
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)]) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("blaze-ladder kept item head crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -156,14 +164,19 @@ fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, 
 }
 
 fn names() -> &'static Names<'static> {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let crates = [
         input("app", "/app/lib.rs", &[("core", CORE_AT), ("dep", DEP_AT)]),
         input("core", "/core/lib.rs", &[]),
         input("dep", "/dep/lib.rs", &[("core", CORE_AT)]),
     ];
-    let sysroot = Sysroot { core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))), ..Sysroot::default() };
-    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let sysroot = Sysroot {
+        core: Some(CrateId(u32::try_from(CORE_AT).must("crate index"))),
+        ..Sysroot::default()
+    };
+    let names = resolve_crates(&crates, sysroot, &Texts, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     Box::leak(Box::new(names))
 }
 
@@ -175,14 +188,19 @@ fn names() -> &'static Names<'static> {
 #[test]
 fn a_kept_item_with_a_doc_comment_in_a_dependency_reads_its_head() {
     let names = names();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let segments = ["go"];
     let written = Written { kind: PathKind::Plain, segments: &segments[..] };
-    let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written).unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
+    let found = blaze_scope::names::path(names, names.root(APP_AT), Namespace::Values, written)
+        .unwrap_or_else(|e| panic!("`app::go`: {e:?}"));
     let roots = [found.whole(1).unwrap_or_else(|| panic!("`app::go` names no fn")).key];
     let mut left_out = Vec::new();
-    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None).unwrap_or_else(|e| panic!("no survey: {e}"));
-    let left: Vec<(String, String)> = left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
+    let _program = Front2Program::survey_from(names, frame, &[], &roots, &mut left_out, None)
+        .unwrap_or_else(|e| panic!("no survey: {e}"));
+    let left: Vec<(String, String)> =
+        left_out.iter().map(|(f, class)| (f.to_string(), class.to_string())).collect();
     for (f, class) in left.iter() {
         println!("LEFT {f}: {class}");
     }

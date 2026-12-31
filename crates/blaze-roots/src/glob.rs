@@ -8,7 +8,6 @@
 //! form of a [`RelPath`] (no leading `/`, no empty, `.` or `..` segment), so it cannot reach
 //! outside its root either, and `**` mixed into a segment (`a**`) is refused here as ambiguous.
 
-
 extern crate alloc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -89,7 +88,9 @@ fn mixed_double_star(segment: &str) -> bool {
                             // A POSIX name cannot be
                             // a range endpoint. Leave the dash and name as separate items.
                             let named = high.strip_prefix("[:").map_or(false, |rest| {
-                                rest.split_inclusive(['[', ']']).next().map_or(false, |part| part.ends_with(":]"))
+                                rest.split_inclusive(['[', ']'])
+                                    .next()
+                                    .map_or(false, |part| part.ends_with(":]"))
                             });
                             if !high.starts_with(']') && !named {
                                 chars.next();
@@ -119,13 +120,19 @@ impl<'g> Glob<'g> {
             return Err(GlobError::MixedDoubleStar);
         }
         let compile = |pattern: &str| {
-            GlobBuilder::new(pattern).literal_separator(true).backslash_escape(true).case_insensitive(false)
-                .build().map(|glob| glob.compile_matcher()).map_err(GlobError::Pattern)
+            GlobBuilder::new(pattern)
+                .literal_separator(true)
+                .backslash_escape(true)
+                .case_insensitive(false)
+                .build()
+                .map(|glob| glob.compile_matcher())
+                .map_err(GlobError::Pattern)
         };
         let matcher = compile(text)?;
-        let segments = text.split('/').map(|part| {
-            if part == "**" { Ok(None) } else { compile(part).map(Some) }
-        }).collect::<Result<Vec<_>, _>>()?;
+        let segments = text
+            .split('/')
+            .map(|part| if part == "**" { Ok(None) } else { compile(part).map(Some) })
+            .collect::<Result<Vec<_>, _>>()?;
         let literal = |tail: &str| !tail.bytes().any(|b| matches!(b, b'*' | b'?' | b'[' | b'\\'));
         let kind = if literal(text) {
             MatchKind::Literal
@@ -148,15 +155,24 @@ impl<'g> Glob<'g> {
         let name = path.as_str();
         match self.kind {
             MatchKind::Literal => name == self.as_str(),
-            MatchKind::PathSuffix => self.as_str().strip_prefix("**/")
+            MatchKind::PathSuffix => self
+                .as_str()
+                .strip_prefix("**/")
                 .and_then(|tail| name.strip_suffix(tail))
                 .map_or(false, |head| head.is_empty() || head.ends_with('/')),
-            MatchKind::NameSuffix => !name.is_empty() && self.as_str().strip_prefix('*')
-                .and_then(|tail| name.strip_suffix(tail))
-                .map_or(false, |head| !head.contains('/')),
-            MatchKind::General => !name.is_empty()
-                && !(self.text.strip_suffix("/**") == Some(name))
-                && self.matcher.is_match(name),
+            MatchKind::NameSuffix => {
+                !name.is_empty()
+                    && self
+                        .as_str()
+                        .strip_prefix('*')
+                        .and_then(|tail| name.strip_suffix(tail))
+                        .map_or(false, |head| !head.contains('/'))
+            }
+            MatchKind::General => {
+                !name.is_empty()
+                    && !(self.text.strip_suffix("/**") == Some(name))
+                    && self.matcher.is_match(name)
+            }
         }
     }
 

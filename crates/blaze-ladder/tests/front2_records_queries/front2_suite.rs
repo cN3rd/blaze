@@ -14,7 +14,6 @@
 //! Run by the front-end integrator:
 //! `LANECHECK_WAIT=540 bash /Volumes/Projects/blaze-int-1112-notes/lanecheck.sh blaze-ladder test "--test front2_suite -- --nocapture"`.
 
-
 use crate::test_assert::Must;
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
@@ -23,13 +22,16 @@ use blaze_ladder::front2::program::Front2Program;
 use blaze_ladder::front2::program::suite::{Reach, Suite, SuiteEntry};
 use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld};
 use blaze_ladder::front2::reads::FactKind;
-use blaze_ladder::front2::shared_keys::{ByPlace, Look, Relative, SharedReads, SharedRecords, UnitBase, atom_digest, cfg_reads, relative_reads, shared_key};
+use blaze_ladder::front2::shared_keys::{
+    ByPlace, Look, Relative, SharedReads, SharedRecords, UnitBase, atom_digest, cfg_reads,
+    relative_reads, shared_key,
+};
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::seam::FrontEnd;
-use std::vec::Vec as CapVec;
 use blaze_scope::resolve::{Names, aligned};
 use blaze_scope::tests_record::{ShouldPanic, TestsRecord, encode};
 use blaze_surface::Edition;
+use std::vec::Vec as CapVec;
 
 /// The library: `add` reads no cfg and is shared by two tests; `width` reads `test` (its body
 /// differs under it: a `u64` given to a `u32` in the test unit, E0308); `bump` reads no cfg in
@@ -109,19 +111,33 @@ fn source() -> ContentId {
 fn toolchain() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// The crate `suite` with `text` as its `src/lib.rs`, solved as its library unit, or (`test`)
 /// as its test unit: `test` added to its cfg and the unit's own crate key, as `blaze test` keys
 /// a test unit apart today (blaze-scope units.rs `unit_key`).
-fn with_unit<R>(tc: &Toolchain, text: &str, test: bool, f: impl FnOnce(&Names<'_>, &[(&str, Option<&str>)], &[SourceFile<'_>]) -> R) -> R {
+fn with_unit<R>(
+    tc: &Toolchain,
+    text: &str,
+    test: bool,
+    f: impl FnOnce(&Names<'_>, &[(&str, Option<&str>)], &[SourceFile<'_>]) -> R,
+) -> R {
     let files = [("/suite/src/lib.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "suite", dir: "/suite/", root: "/suite/src/lib.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "suite",
+        dir: "/suite/",
+        root: "/suite/src/lib.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let mut crates = inputs.crates();
-    let cfg: Vec<(&str, Option<&str>)> = crates[0].cfg.iter().copied().chain(test.then_some(("test", None))).collect();
+    let cfg: Vec<(&str, Option<&str>)> =
+        crates[0].cfg.iter().copied().chain(test.then_some(("test", None))).collect();
     crates[0].cfg = &cfg;
     if test {
         crates[0].key = CrateItemKey(ContentId::of("blaze program crate test", SOURCE_NAME));
@@ -133,7 +149,11 @@ fn with_unit<R>(tc: &Toolchain, text: &str, test: bool, f: impl FnOnce(&Names<'_
 
 /// The free item of crate 0 named `name`.
 fn item(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
-    names.items(0).find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(name)).map(|(k, _, _)| k).unwrap_or_else(|| panic!("no item `{name}` in crate 0"))
+    names
+        .items(0)
+        .find(|(k, _, _)| names.item_text(*k).and_then(|t| t.name) == Some(name))
+        .map(|(k, _, _)| k)
+        .unwrap_or_else(|| panic!("no item `{name}` in crate 0"))
 }
 
 /// One row as printed and compared: its path, its entry's shape (with the report fn's path),
@@ -154,7 +174,10 @@ fn show(suite: &Suite<'_, '_>) -> Vec<Shown> {
             path: r.path.to_string(),
             entry: match &r.entry {
                 Ok(SuiteEntry::Direct { .. }) => "direct".to_string(),
-                Ok(SuiteEntry::Report { report, .. }) => format!("report({})", suite.program.function(*report).must("indexed function row").path),
+                Ok(SuiteEntry::Report { report, .. }) => format!(
+                    "report({})",
+                    suite.program.function(*report).must("indexed function row").path
+                ),
                 Err(e) => format!("refused({e:?})"),
             },
             ignore: r.ignore.map(str::to_string),
@@ -168,13 +191,25 @@ fn show(suite: &Suite<'_, '_>) -> Vec<Shown> {
 }
 
 /// The suite of `text`'s test unit, made in `f`'s hands.
-fn with_suite<R>(tc: &Toolchain, text: &str, f: impl FnOnce(&Names<'_>, &mut Suite<'_, '_>) -> R) -> R {
+fn with_suite<R>(
+    tc: &Toolchain,
+    text: &str,
+    f: impl FnOnce(&Names<'_>, &mut Suite<'_, '_>) -> R,
+) -> R {
     with_unit(tc, text, true, |names, _cfg, sources| {
-        let bytes = encode(names.krate(0)).unwrap_or_else(|e| panic!("the tests record: {e}")).bytes;
-        let record = TestsRecord::open(aligned(&bytes, std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())))).unwrap_or_else(|e| panic!("the tests record does not open: {e}"));
+        let bytes =
+            encode(names.krate(0)).unwrap_or_else(|e| panic!("the tests record: {e}")).bytes;
+        let record = TestsRecord::open(aligned(
+            &bytes,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ))
+        .unwrap_or_else(|e| panic!("the tests record does not open: {e}"));
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left: Vec<(Box<str>, blaze_ladder::front2::program::LeftOut)> = Vec::new();
-        let mut suite = Front2Program::suite(names, &frame, sources, &record, Some(&mut left)).unwrap_or_else(|e| panic!("the suite: {e}"));
+        let mut suite = Front2Program::suite(names, &frame, sources, &record, Some(&mut left))
+            .unwrap_or_else(|e| panic!("the suite: {e}"));
         for (what, why) in &left {
             println!("SUITE left out {what}: {why}");
         }
@@ -200,19 +235,42 @@ fn suite_is_one_program_with_three_entries() {
     with_suite(&tc, LIB, |names, suite| {
         let shown = show(suite);
         for s in &shown {
-            println!("SUITE {} entry={} ignore={:?} should_panic={}", s.path, s.entry, s.ignore, s.should_panic);
+            println!(
+                "SUITE {} entry={} ignore={:?} should_panic={}",
+                s.path, s.entry, s.ignore, s.should_panic
+            );
         }
         let paths: Vec<&str> = shown.iter().map(|s| s.path.as_str()).collect();
         assert_eq!(paths, ["tests::adds", "tests::ignored", "tests::panics"], "{shown:?}");
-        assert!(shown[0].entry.starts_with("report(") && shown[0].entry.ends_with("report)"), "adds: {:?}", shown[0]);
-        assert_eq!((shown[1].entry.as_str(), shown[1].ignore.as_deref(), shown[1].should_panic.as_str()), ("direct", Some("slow"), "no"), "ignored: {:?}", shown[1]);
-        assert_eq!((shown[2].entry.as_str(), shown[2].ignore.as_deref(), shown[2].should_panic.as_str()), ("direct", None, "with \"boom\""), "panics: {:?}", shown[2]);
+        assert!(
+            shown[0].entry.starts_with("report(") && shown[0].entry.ends_with("report)"),
+            "adds: {:?}",
+            shown[0]
+        );
+        assert_eq!(
+            (shown[1].entry.as_str(), shown[1].ignore.as_deref(), shown[1].should_panic.as_str()),
+            ("direct", Some("slow"), "no"),
+            "ignored: {:?}",
+            shown[1]
+        );
+        assert_eq!(
+            (shown[2].entry.as_str(), shown[2].ignore.as_deref(), shown[2].should_panic.as_str()),
+            ("direct", None, "with \"boom\""),
+            "panics: {:?}",
+            shown[2]
+        );
         match suite.rows[0].entry {
-            Ok(SuiteEntry::Report { test, .. }) => assert_eq!(suite.program.function(test).must("indexed function row").key, suite.rows[0].test, "the shim's test fn is the row's"),
+            Ok(SuiteEntry::Report { test, .. }) => assert_eq!(
+                suite.program.function(test).must("indexed function row").key,
+                suite.rows[0].test,
+                "the shim's test fn is the row's"
+            ),
             ref other => panic!("adds: {other:?}"),
         }
         let add = checker_of(item(names, "add"));
-        let tabled = (0..suite.program.fn_count()).filter(|&i| suite.program.function(i).must("indexed function row").key == add).count();
+        let tabled = (0..suite.program.fn_count())
+            .filter(|&i| suite.program.function(i).must("indexed function row").key == add)
+            .count();
         println!("SUITE add tabled {tabled} time(s) of {} fns", suite.program.fn_count());
         assert_eq!(tabled, 1, "the shared callee `add` is tabled once");
         assert!(suite.program.entry().is_none(), "a suite has no one entry: each row has its own");
@@ -242,11 +300,21 @@ struct Body {
 
 const ITEMS: [&str; 3] = ["add", "width", "bump"];
 
-fn check_items(names: &Names<'_>, cfg: &[(&str, Option<&str>)], sources: &[SourceFile<'_>]) -> Vec<Body> {
+fn check_items(
+    names: &Names<'_>,
+    cfg: &[(&str, Option<&str>)],
+    sources: &[SourceFile<'_>],
+) -> Vec<Body> {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(names, &frame, sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(names, &frame, sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
-    let base = UnitBase { source: source(), relative: ByPlace::of_names(names, 0).must("root crate"), cfg, edition: Edition::E2024 };
+    let base = UnitBase {
+        source: source(),
+        relative: ByPlace::of_names(names, 0).must("root crate"),
+        cfg,
+        edition: Edition::E2024,
+    };
     let test_atom = atom_digest("test", None);
     let mut out = Vec::new();
     for name in ITEMS {
@@ -259,16 +327,27 @@ fn check_items(names: &Names<'_>, cfg: &[(&str, Option<&str>)], sources: &[Sourc
             .unwrap_or_else(|| panic!("`{name}` is not listed"));
         let text = names.item_text(lib).must("its text").text;
         let verdict = world.check(body);
-        let facts = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e:?}"));
-        let cfg_read = cfg_reads(text, Edition::E2024, cfg).unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
+        let facts =
+            verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e:?}"));
+        let cfg_read = cfg_reads(text, Edition::E2024, cfg)
+            .unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
         let mut kept = CapVec::new();
         for c in cfg_read.iter().filter(|c| c.atom != test_atom) {
-            {  kept.push(*c); }
+            {
+                kept.push(*c);
+            }
         }
         let reads = relative_reads(&base, cfg_read, &facts.rows);
         let planted = relative_reads(&base, kept, &facts.rows);
         let checker = checker_of(lib).0;
-        out.push(Body { name, checker, key: shared_key(&base, checker, text), reads, planted, verdict: verdict_of(&verdict) });
+        out.push(Body {
+            name,
+            checker,
+            key: shared_key(&base, checker, text),
+            reads,
+            planted,
+            verdict: verdict_of(&verdict),
+        });
     }
     out
 }
@@ -314,9 +393,15 @@ fn lib_and_test_units_share_what_reads_no_test() {
     }
     with_unit(&tc, LIB, true, |names, cfg, sources| {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut world = ProjectWorld::new(names, &frame, sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut world =
+            ProjectWorld::new(names, &frame, sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let bodies = world.bodies();
-        let base = UnitBase { source: source(), relative: ByPlace::of_names(names, 0).must("root crate"), cfg, edition: Edition::E2024 };
+        let base = UnitBase {
+            source: source(),
+            relative: ByPlace::of_names(names, 0).must("root crate"),
+            cfg,
+            edition: Edition::E2024,
+        };
         let test_atom = atom_digest("test", None);
         let mut test = Vec::new();
         for name in ITEMS {
@@ -329,19 +414,32 @@ fn lib_and_test_units_share_what_reads_no_test() {
                 .unwrap_or_else(|| panic!("`{name}` is not listed"));
             let text = names.item_text(lib_key).must("its text").text;
             let verdict = world.check(body);
-            let facts = verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e:?}"));
-            let cfg_read = cfg_reads(text, Edition::E2024, cfg).unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
+            let facts =
+                verdict.facts.as_ref().unwrap_or_else(|e| panic!("`{name}`'s read list: {e:?}"));
+            let cfg_read = cfg_reads(text, Edition::E2024, cfg)
+                .unwrap_or_else(|e| panic!("`{name}`'s cfg reads: {e:?}"));
             let mut kept = CapVec::new();
             for c in cfg_read.iter().filter(|c| c.atom != test_atom) {
-                {  kept.push(*c); }
+                {
+                    kept.push(*c);
+                }
             }
             let reads = relative_reads(&base, cfg_read, &facts.rows);
             let planted_reads = relative_reads(&base, kept, &facts.rows);
             let checker = checker_of(lib_key).0;
-            test.push(Body { name, checker, key: shared_key(&base, checker, text), reads, planted: planted_reads, verdict: verdict_of(&verdict) });
+            test.push(Body {
+                name,
+                checker,
+                key: shared_key(&base, checker, text),
+                reads,
+                planted: planted_reads,
+                verdict: verdict_of(&verdict),
+            });
         }
         let add_test = test.iter().find(|b| b.name == "add").must("add").checker;
-        println!("SHARED add: lib key {add_lib:#034x}, test key {add_test:#034x} (prefix and low bits differ)");
+        println!(
+            "SHARED add: lib key {add_lib:#034x}, test key {add_test:#034x} (prefix and low bits differ)"
+        );
         assert!(add_lib >> 64 != add_test >> 64, "the units' crate prefixes are equal");
         assert!(
             (add_lib ^ add_test) & u128::from(u64::MAX) != 0,
@@ -354,10 +452,17 @@ fn lib_and_test_units_share_what_reads_no_test() {
             match records.look(b.key, &b.reads) {
                 Look::Found(filed) => {
                     println!("SHARED {}: found", b.name);
-                    assert_eq!(filed, &b.verdict, "`{}` was found with a verdict today's check does not give", b.name);
+                    assert_eq!(
+                        filed, &b.verdict,
+                        "`{}` was found with a verdict today's check does not give",
+                        b.name
+                    );
                     found.push(b.name);
                 }
-                Look::NoRecord => panic!("`{}`: no record under its shared key: the key holds something of the unit", b.name),
+                Look::NoRecord => panic!(
+                    "`{}`: no record under its shared key: the key holds something of the unit",
+                    b.name
+                ),
                 Look::CfgMoved { atom } => {
                     let shown = if atom == test_atom { "test" } else { "another" };
                     println!("SHARED {}: recomputed (cfg atom {shown} moved)", b.name);
@@ -382,14 +487,24 @@ fn lib_and_test_units_share_what_reads_no_test() {
         match planted.look_with(width.key, &width.planted, |r| {
             r.fact.kind == FactKind::Attrs
                 && r.fact.key == width_rel
-                && r.answer.is_some_and(|ans| world.attrs_holds(blaze_typeck::ItemKey(width.checker), ans))
+                && r.answer
+                    .is_some_and(|ans| world.attrs_holds(blaze_typeck::ItemKey(width.checker), ans))
         }) {
             Look::Found(filed) => {
                 let caught = filed != &width.verdict;
-                println!("SHARED planted bug (test atom dropped): width found with {filed:?}, today {:?}: {}", width.verdict, if caught { "caught" } else { "NOT caught" });
-                assert!(caught, "the planted bug gave the library's verdict and today's alike: the fixture no longer tells the units apart");
+                println!(
+                    "SHARED planted bug (test atom dropped): width found with {filed:?}, today {:?}: {}",
+                    width.verdict,
+                    if caught { "caught" } else { "NOT caught" }
+                );
+                assert!(
+                    caught,
+                    "the planted bug gave the library's verdict and today's alike: the fixture no longer tells the units apart"
+                );
             }
-            other => panic!("with the `test` atom dropped, `width` should be wrongly found; it was {other:?}"),
+            other => panic!(
+                "with the `test` atom dropped, `width` should be wrongly found; it was {other:?}"
+            ),
         }
     });
 }
@@ -403,7 +518,10 @@ fn own_part(suite: &Suite<'_, '_>, own: u128, reach: &Reach) -> (Vec<String>, us
             outside += 1;
             continue;
         }
-        let path = suite.program.fn_index(k).map_or("?", |i| suite.program.function(i).must("indexed function row").path);
+        let path = suite
+            .program
+            .fn_index(k)
+            .map_or("?", |i| suite.program.function(i).must("indexed function row").path);
         out.push(path.rsplit("::").next().unwrap_or(path).to_string());
     }
     out.sort();
@@ -447,17 +565,35 @@ fn reach_digest_moves_only_for_the_test_that_reaches_the_edit() {
     for (path, own, outside, _) in &before {
         println!("REACH {path} own {own:?} +{outside} outside");
     }
-    let own_of = |p: &str| -> &Vec<String> { &before.iter().find(|r| r.0 == p).unwrap_or_else(|| panic!("no row {p}")).1 };
+    let own_of = |p: &str| -> &Vec<String> {
+        &before.iter().find(|r| r.0 == p).unwrap_or_else(|| panic!("no row {p}")).1
+    };
     let has = |p: &str, n: &str| own_of(p).iter().any(|x| x == n);
     for n in ["adds", "helper", "add"] {
         assert!(has("tests::adds", n), "tests::adds reaches `{n}`: {:?}", own_of("tests::adds"));
     }
-    assert!(!has("tests::adds", "bump"), "tests::adds does not reach `bump`: {:?}", own_of("tests::adds"));
-    assert_eq!(own_of("tests::panics"), &["add".to_string(), "panics".to_string()], "tests::panics");
+    assert!(
+        !has("tests::adds", "bump"),
+        "tests::adds does not reach `bump`: {:?}",
+        own_of("tests::adds")
+    );
+    assert_eq!(
+        own_of("tests::panics"),
+        &["add".to_string(), "panics".to_string()],
+        "tests::panics"
+    );
     for n in ["ignored", "bump", "step"] {
-        assert!(has("tests::ignored", n), "tests::ignored reaches `{n}`: {:?}", own_of("tests::ignored"));
+        assert!(
+            has("tests::ignored", n),
+            "tests::ignored reaches `{n}`: {:?}",
+            own_of("tests::ignored")
+        );
     }
-    assert!(!has("tests::ignored", "add"), "tests::ignored does not reach `add`: {:?}", own_of("tests::ignored"));
+    assert!(
+        !has("tests::ignored", "add"),
+        "tests::ignored does not reach `add`: {:?}",
+        own_of("tests::ignored")
+    );
 
     let edited = LIB.replace("c.step() + c.0", "c.0 + c.step()");
     assert_ne!(edited, LIB, "the edit applies");
@@ -534,9 +670,16 @@ mod tests {
         ];
         for (path, want_status) in cases {
             let row = suite.row_of(path).unwrap_or_else(|| panic!("row `{path}` missing"));
-            let entry = suite.rows[row].entry.clone().unwrap_or_else(|e| panic!("entry `{path}` refused: {e:?}"));
-            let built = blaze_ladder::run::build_suite_entry(&mut suite.program, entry, blaze_ladder::run::OverflowChecks::On)
-                .unwrap_or_else(|e| panic!("build_suite_entry `{path}` failed: {e}"));
+            let entry = suite.rows[row]
+                .entry
+                .clone()
+                .unwrap_or_else(|e| panic!("entry `{path}` refused: {e:?}"));
+            let built = blaze_ladder::run::build_suite_entry(
+                &mut suite.program,
+                entry,
+                blaze_ladder::run::OverflowChecks::On,
+            )
+            .unwrap_or_else(|e| panic!("build_suite_entry `{path}` failed: {e}"));
             let ran = blaze_ladder::run::ran_built(built, None)
                 .unwrap_or_else(|e| panic!("ran_built `{path}` failed: {e}"));
             assert_eq!(ran.status, want_status, "test `{path}` returned wrong status");

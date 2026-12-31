@@ -9,8 +9,8 @@
 //! `host_tools::tool_env`, and `the_script_env_has_nm_from_the_table` fails; drop `bin/llvm-nm`
 //! from `toolchain::SHELF_MEMBERS` and `the_shelf_holds_llvm_nm` and the table's parse fail.
 
-use crate::tests::Required;
 use crate::host_tools::{HostToolError, Place, granted, host_tools, path_folders, tool_env};
+use crate::tests::Required;
 use crate::toolchain::{SHELF_MEMBERS, clang_major, shelf_missing};
 use blaze_pins::CLANG_JSON as PIN;
 
@@ -45,7 +45,10 @@ fn the_shelf_holds_llvm_nm() {
     assert!(SHELF_MEMBERS.contains(&"bin/llvm-ar"), "{SHELF_MEMBERS:?}");
     let major = clang_major(PIN).required("the pin's version");
     let versioned = std::format!("bin/clang-{major}");
-    assert!(SHELF_MEMBERS.iter().any(|m| *m == versioned.as_str()), "{versioned} in {SHELF_MEMBERS:?}");
+    assert!(
+        SHELF_MEMBERS.iter().any(|m| *m == versioned.as_str()),
+        "{versioned} in {SHELF_MEMBERS:?}"
+    );
     let mut sorted = SHELF_MEMBERS;
     sorted.sort_unstable();
     assert_eq!(sorted, SHELF_MEMBERS, "the members are sorted");
@@ -58,7 +61,10 @@ fn the_shelf_holds_llvm_nm() {
 fn a_shelf_without_llvm_nm_is_refused_by_name() {
     assert_eq!(shelf_missing(|member| member != "bin/llvm-nm"), Some("bin/llvm-nm"));
     assert_eq!(shelf_missing(|_| true), None);
-    println!("shelf missing: {}", shelf_missing(|member| member != "bin/llvm-nm").unwrap_or("nothing"));
+    println!(
+        "shelf missing: {}",
+        shelf_missing(|member| member != "bin/llvm-nm").unwrap_or("nothing")
+    );
 }
 
 /// The checked-in table's nm row: the shelf's `bin/llvm-nm`, named by `NM`, granted to
@@ -79,7 +85,12 @@ fn the_nm_row_is_the_shelf_llvm_nm() {
     assert_eq!(program.as_str(), want_nm.as_str());
     for tool in mac.iter() {
         for program in tool.programs_in(&shelf) {
-            assert!(program.as_str() != "/usr/bin/nm" && !program.as_str().ends_with("/xcrun"), "{}: {}", tool.name, program.as_str());
+            assert!(
+                program.as_str() != "/usr/bin/nm" && !program.as_str().ends_with("/xcrun"),
+                "{}: {}",
+                tool.name,
+                program.as_str()
+            );
         }
     }
     // Machine rows are named by `PATH`, as before, and keep their real paths.
@@ -99,12 +110,16 @@ fn the_script_env_has_nm_from_the_table() {
     let mac = host_tools(PIN, MAC).required("the macOS row");
     let jemalloc = granted(&mac, "tikv-jemalloc-sys");
     let env = tool_env(&jemalloc, &shelf);
-    let pairs: std::vec::Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let pairs: std::vec::Vec<(&str, &str)> =
+        env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(pairs, [("NM", want_nm.as_str())]);
     let sha3 = granted(&mac, "sha3-asm");
     assert_eq!(tool_env(&sha3, &shelf).len(), 0);
     let folders = path_folders(&jemalloc);
-    assert_eq!(&folders[..], ["/Applications/Xcode.app/Contents/Developer/usr/bin", "/bin", "/usr/bin"]);
+    assert_eq!(
+        &folders[..],
+        ["/Applications/Xcode.app/Contents/Developer/usr/bin", "/bin", "/usr/bin"]
+    );
     assert!(!folders.iter().any(|f| f.contains("toolchain") || *f == "bin"), "{:?}", &folders[..]);
     println!("script env: {}={}", pairs[0].0, pairs[0].1);
 }
@@ -124,7 +139,8 @@ fn a_shelf_row_is_refused_unless_whole() {
         text.push_str(r#", "reads": "", "runs": "", "needed_by": "x", "runs_out_dir": "no"}, "names": "nm"}}}"#);
         text
     };
-    let refused = |field: &'static str| Some(HostToolError::Malformed { target: "t", tool: "nm", field });
+    let refused =
+        |field: &'static str| Some(HostToolError::Malformed { target: "t", tool: "nm", field });
     for (fields, field) in [
         (r#""path": null, "shelf": "llvm-nm", "env": "NM""#, "path"),
         (r#""path": "/bin/nm", "shelf": 1"#, "shelf"),
@@ -136,7 +152,12 @@ fn a_shelf_row_is_refused_unless_whole() {
     let duplicate = row(r#""path": "/bin/nm", "env": "NM", "env": "NM""#);
     assert!(matches!(
         host_tools(duplicate.as_str(), "t").err(),
-        Some(HostToolError::Invalid { target: "t", tool: "", field: "host_tools", source: crate::toolchain::PinWhy::Duplicate { .. } })
+        Some(HostToolError::Invalid {
+            target: "t",
+            tool: "",
+            field: "host_tools",
+            source: crate::toolchain::PinWhy::Duplicate { .. }
+        })
     ));
     let no_row = row(r#""shelf": "nm", "env": "NM""#);
     assert_eq!(host_tools(no_row.as_str(), "t").err(), refused("shelf"));

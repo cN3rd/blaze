@@ -37,7 +37,10 @@
 //! kinds; only [`Input::Text`] is built.
 
 #![forbid(unsafe_code)]
-#![expect(internal_features, reason = "read repr integer tags with the safe discriminant_value intrinsic")]
+#![expect(
+    internal_features,
+    reason = "read repr integer tags with the safe discriminant_value intrinsic"
+)]
 #![feature(core_intrinsics)]
 #![feature(variant_count)]
 // `#![blaze::spelling_table = ".."]` on rules/path_by_spelling.rs: the module rules' file marks.
@@ -78,17 +81,22 @@ pub use allowed::{
     is_hermetic_path, statics_of_path,
 };
 pub use complexity_lint::{
-    CORE_COMPILER_CRATES, ComplexityClass, ComplexityConfig, ComplexityFinding,
-    ComplexityLintKind, analyze_complexity, analyze_complexity_with,
-    is_core_compiler_crate_path, parse_max_complexity_attr,
+    CORE_COMPILER_CRATES, ComplexityClass, ComplexityConfig, ComplexityFinding, ComplexityLintKind,
+    analyze_complexity, analyze_complexity_with, is_core_compiler_crate_path,
+    parse_max_complexity_attr,
 };
 pub use engine::Scratch;
 pub use fix::{FixError, apply, apply_all};
 pub use marks::{CrateMarks, LevelSet, LintLevels, MarksKey, OwnHeads, RootMarks};
 pub use message::show_message;
-pub use rules::prefer_bstd_battery::{ModuleBindings, module_bindings, module_bindings_zir, top_level_battery_bound};
+pub use rules::prefer_bstd_battery::{
+    ModuleBindings, module_bindings, module_bindings_zir, top_level_battery_bound,
+};
 pub use rules::{FileMarks, TEMPLATE_BASE, kind_of};
-pub use units::{ChildHoles, HOLE_MARK, HOLE_MARK_LEN, OwnUnit, UnitLinted, UnitPlan, Units, holes_in, own_place, own_text, real_place, real_range};
+pub use units::{
+    ChildHoles, HOLE_MARK, HOLE_MARK_LEN, OwnUnit, UnitLinted, UnitPlan, Units, holes_in,
+    own_place, own_text, real_place, real_range,
+};
 pub use variants::{Geometry, Variants, VariantsView};
 pub use wave1::{ActiveLintMask, SyntaxFinding, Wave1Options, lint_with_wave1};
 
@@ -536,11 +544,8 @@ pub enum Rule {
 impl Rule {
     /// Compile-time complexity & bump-arena leak rules enforced as deny-by-default errors across
     /// Blaze's core compiler crates and `Step::Edition` / `Step::Strict`.
-    pub const COMPLEXITY_DENY: [Rule; 3] = [
-        Rule::InterleavedBumpVecPush,
-        Rule::QuadraticLoopOp,
-        Rule::MaxComplexityAttr,
-    ];
+    pub const COMPLEXITY_DENY: [Rule; 3] =
+        [Rule::InterleavedBumpVecPush, Rule::QuadraticLoopOp, Rule::MaxComplexityAttr];
 
     /// How many rules there are: the largest id.
     pub const COUNT: usize = core::mem::variant_count::<Rule>();
@@ -548,7 +553,10 @@ impl Rule {
     /// Every rule, by id: the built-in rules and the module rules (rules.rs `MODULES`), each at
     /// `id - 1` (the module rules hold 49..57; the built-in rules added after them go on at 58).
     pub const ALL: [Rule; Rule::COUNT] = {
-        assert!(Rule::COUNT < RuleMask::BITS, "rule ids must fit in RuleSet, with bit zero reserved");
+        assert!(
+            Rule::COUNT < RuleMask::BITS,
+            "rule ids must fit in RuleSet, with bit zero reserved"
+        );
         let mut all = [Rule::Casts; Rule::COUNT];
         let mut filled = [false; Rule::COUNT];
         let mut b = 0;
@@ -566,7 +574,10 @@ impl Rule {
         while m < rules::MODULES.len() {
             let r = rules::MODULES[m].rule;
             assert!(!filled[r.index() - 1], "a module rule's id is taken once");
-            assert!(rules::MODULES[m].template.rule().id() == r.id(), "module template routes to its own rule");
+            assert!(
+                rules::MODULES[m].template.rule().id() == r.id(),
+                "module template routes to its own rule"
+            );
             all[r.index() - 1] = r;
             filled[r.index() - 1] = true;
             m += 1;
@@ -578,7 +589,10 @@ impl Rule {
         let mut check = 0;
         // Bounded: one turn per rule. `Levels` and `Cost` index by `id - 1`.
         while check < Rule::COUNT {
-            assert!(filled[check] && all[check].index() == check + 1, "Rule::ALL is in id order without a gap");
+            assert!(
+                filled[check] && all[check].index() == check + 1,
+                "Rule::ALL is in id order without a gap"
+            );
             assert!(!all[check].name().is_empty(), "every rule has a name");
             check += 1;
         }
@@ -699,54 +713,131 @@ impl Rule {
             Rule::UnsafeOpInUnsafeFn => ("unsafe-op-in-unsafe-fn", None, 1, TestBits::ANY),
             Rule::ProcessStatic => ("process-static", Some("process_static"), 1, TestBits::ANY),
             Rule::SansIoCore => ("sans-io-core", Some("sans_io_core"), 2, TestBits::ANY),
-            Rule::LockWithoutReason => ("lock-without-reason", Some("lock_without_reason"), 2, TestBits::ANY),
-            Rule::WorkspaceUnsafe => ("workspace-unsafe", Some("workspace_unsafe"), 1, TestBits::ANY),
-            Rule::SeqCstUnexplained => ("seqcst-unexplained", Some("seqcst_unexplained"), 1, TestBits::ANY),
+            Rule::LockWithoutReason => {
+                ("lock-without-reason", Some("lock_without_reason"), 2, TestBits::ANY)
+            }
+            Rule::WorkspaceUnsafe => {
+                ("workspace-unsafe", Some("workspace_unsafe"), 1, TestBits::ANY)
+            }
+            Rule::SeqCstUnexplained => {
+                ("seqcst-unexplained", Some("seqcst_unexplained"), 1, TestBits::ANY)
+            }
             Rule::RawSync => ("raw-sync", Some("raw_sync"), 2, TestBits::ANY),
-            Rule::BlockingOnPool => ("blocking-on-pool", Some("blocking_on_pool"), 2, TestBits::ANY),
+            Rule::BlockingOnPool => {
+                ("blocking-on-pool", Some("blocking_on_pool"), 2, TestBits::ANY)
+            }
             Rule::Transmute => ("transmute", Some("transmute"), 1, TestBits::ANY),
             Rule::BoolParam => ("bool-param", Some("bool_param"), 3, TestBits::ANY),
-            Rule::SwappableParameters => ("swappable-parameters", Some("swappable_parameters"), 3, TestBits::ANY),
-            Rule::PrimitiveMeaning => ("primitive-meaning", Some("primitive_meaning"), 3, TestBits::ANY),
-            Rule::AnonTupleReturn => ("anon-tuple-return", Some("anon_tuple_return"), 3, TestBits::ANY),
-            Rule::HandWrittenDerivable => ("hand-written-derivable", Some("hand_written_derivable"), 1, TestBits::ANY),
+            Rule::SwappableParameters => {
+                ("swappable-parameters", Some("swappable_parameters"), 3, TestBits::ANY)
+            }
+            Rule::PrimitiveMeaning => {
+                ("primitive-meaning", Some("primitive_meaning"), 3, TestBits::ANY)
+            }
+            Rule::AnonTupleReturn => {
+                ("anon-tuple-return", Some("anon_tuple_return"), 3, TestBits::ANY)
+            }
+            Rule::HandWrittenDerivable => {
+                ("hand-written-derivable", Some("hand_written_derivable"), 1, TestBits::ANY)
+            }
             Rule::ProcMacroDef => ("proc-macro-def", Some("proc_macro_derive"), 10, TestBits::ANY),
-            Rule::DoubleIndirectionArc => ("double-indirection-arc", Some("double_indirection_arc"), 1, TestBits::ANY),
-            Rule::RawSandboxExec => ("raw-sandbox-exec", Some("raw_sandbox_exec"), 1, TestBits::ANY),
+            Rule::DoubleIndirectionArc => {
+                ("double-indirection-arc", Some("double_indirection_arc"), 1, TestBits::ANY)
+            }
+            Rule::RawSandboxExec => {
+                ("raw-sandbox-exec", Some("raw_sandbox_exec"), 1, TestBits::ANY)
+            }
             Rule::MagicSliceLen => ("magic-slice-len", Some("magic_slice_len"), 1, TestBits::ANY),
             Rule::BoolAsInt => ("bool-as-int", Some("bool_as_int"), 2, TestBits::ANY),
-            Rule::ManualSliceIdioms => ("manual-slice-idioms", Some("manual_slice_idioms"), 3, TestBits::ANY),
-            Rule::TestAmbientLeak => ("test-ambient-leak", Some("test_ambient_leak"), 1, TestBits::NONE),
+            Rule::ManualSliceIdioms => {
+                ("manual-slice-idioms", Some("manual_slice_idioms"), 3, TestBits::ANY)
+            }
+            Rule::TestAmbientLeak => {
+                ("test-ambient-leak", Some("test_ambient_leak"), 1, TestBits::NONE)
+            }
             Rule::UnusedImport => ("unused-import", Some("unused_import"), 4, TestBits::NONE),
             Rule::UnusedMut => ("unused-mut", Some("unused_mut"), 5, TestBits::NONE),
             Rule::HeapLeak => ("heap-leak", Some("heap_leak"), 3, TestBits::ANY),
             Rule::ParallelVecs => ("parallel-vecs", Some("parallel_vecs"), 3, TestBits::ANY),
-            Rule::UnsafeDisallowed => ("unsafe-disallowed", Some("unsafe_disallowed"), 1, TestBits::NONE),
+            Rule::UnsafeDisallowed => {
+                ("unsafe-disallowed", Some("unsafe_disallowed"), 1, TestBits::NONE)
+            }
             Rule::ConstantTime => ("constant-time", Some("constant_time"), 2, TestBits::ANY),
-            Rule::WildcardEnumMatch => ("wildcard-enum-match", Some("wildcard_enum_match"), 3, TestBits::NONE),
-            Rule::InterleavedBumpVecPush => ("interleaved-bump-vec-push", Some("interleaved_bump_vec_push"), 7, TestBits::ANY),
-            Rule::QuadraticLoopOp => ("quadratic-loop-op", Some("quadratic_loop_op"), 7, TestBits::ANY),
-            Rule::MaxComplexityAttr => ("max-complexity-attr", Some("max_complexity_attr"), 8, TestBits::ANY),
-            Rule::EagerOkOrConstruct => ("eager-ok-or-construct", Some("eager_ok_or_construct"), 2, TestBits::ANY),
-            Rule::LargeResultErr => ("large-result-err", Some("large_result_err"), 3, TestBits::ANY),
-            Rule::DiscardedError | Rule::PathBySpelling | Rule::HostTargetFact
-            | Rule::CoreAssertEq | Rule::QueryOption | Rule::ThreadBoundCache | Rule::FreestandingBound
-            | Rule::RawKeyBytes | Rule::FmtIdiom | Rule::StringDispatch | Rule::ParallelSameKeyMaps
-            | Rule::ParallelBuckets | Rule::NoExpectTooManyArgs | Rule::SharedLock | Rule::AllocInLoop
-            | Rule::PointerChasingCollection | Rule::CloneInLoop | Rule::IndexedSliceLoop | Rule::ZipTruncating
-            | Rule::CompileInLoop | Rule::CollectThenIter | Rule::PreferBstdBattery | Rule::SequentialFloatAccum
-            | Rule::RawThreadMath | Rule::BranchDivergentInnerLoop
-            | Rule::DynDispatchInHotLoop | Rule::AosHotTraversal | Rule::ManualAnyAllFind
-            | Rule::ManualMapFilterPush | Rule::ManualFoldReduce | Rule::TempVecBetweenLoops
-            | Rule::ImpureCombinatorCapture | Rule::ManualOptionResultCombinator | Rule::PreferExpectOverAllow
-            | Rule::SwallowedErrorCause | Rule::DuplicateContainer | Rule::ChainedStrMatch
-            | Rule::SilentStoreErrorDrop | Rule::IncompleteKeyHashDestructure | Rule::LossyMapErr
-            | Rule::FailOpenBudgetBreak | Rule::BoolStateAcrossTry | Rule::LossyIoInDigest
-            | Rule::UncheckedAlignRound | Rule::BrandedAllocNew | Rule::UncheckedSliceCopyCast
-            | Rule::UncheckedSymbolUnderscoreStrip | Rule::TransmuteLifetimeExtend | Rule::UncheckedNanPartialCmpSort
-            | Rule::UnboundedWithCapacity | Rule::Stage0UnsupportedStd | Rule::UnorderedMapIterInCodegen
-            | Rule::ProcMacroFnLike | Rule::IgnoredFallibleResult => {
-                let Some(module) = rules::module(self) else { panic!("module rule missing from MODULES") };
+            Rule::WildcardEnumMatch => {
+                ("wildcard-enum-match", Some("wildcard_enum_match"), 3, TestBits::NONE)
+            }
+            Rule::InterleavedBumpVecPush => {
+                ("interleaved-bump-vec-push", Some("interleaved_bump_vec_push"), 7, TestBits::ANY)
+            }
+            Rule::QuadraticLoopOp => {
+                ("quadratic-loop-op", Some("quadratic_loop_op"), 7, TestBits::ANY)
+            }
+            Rule::MaxComplexityAttr => {
+                ("max-complexity-attr", Some("max_complexity_attr"), 8, TestBits::ANY)
+            }
+            Rule::EagerOkOrConstruct => {
+                ("eager-ok-or-construct", Some("eager_ok_or_construct"), 2, TestBits::ANY)
+            }
+            Rule::LargeResultErr => {
+                ("large-result-err", Some("large_result_err"), 3, TestBits::ANY)
+            }
+            Rule::DiscardedError
+            | Rule::PathBySpelling
+            | Rule::HostTargetFact
+            | Rule::CoreAssertEq
+            | Rule::QueryOption
+            | Rule::ThreadBoundCache
+            | Rule::FreestandingBound
+            | Rule::RawKeyBytes
+            | Rule::FmtIdiom
+            | Rule::StringDispatch
+            | Rule::ParallelSameKeyMaps
+            | Rule::ParallelBuckets
+            | Rule::NoExpectTooManyArgs
+            | Rule::SharedLock
+            | Rule::AllocInLoop
+            | Rule::PointerChasingCollection
+            | Rule::CloneInLoop
+            | Rule::IndexedSliceLoop
+            | Rule::ZipTruncating
+            | Rule::CompileInLoop
+            | Rule::CollectThenIter
+            | Rule::PreferBstdBattery
+            | Rule::SequentialFloatAccum
+            | Rule::RawThreadMath
+            | Rule::BranchDivergentInnerLoop
+            | Rule::DynDispatchInHotLoop
+            | Rule::AosHotTraversal
+            | Rule::ManualAnyAllFind
+            | Rule::ManualMapFilterPush
+            | Rule::ManualFoldReduce
+            | Rule::TempVecBetweenLoops
+            | Rule::ImpureCombinatorCapture
+            | Rule::ManualOptionResultCombinator
+            | Rule::PreferExpectOverAllow
+            | Rule::SwallowedErrorCause
+            | Rule::DuplicateContainer
+            | Rule::ChainedStrMatch
+            | Rule::SilentStoreErrorDrop
+            | Rule::IncompleteKeyHashDestructure
+            | Rule::LossyMapErr
+            | Rule::FailOpenBudgetBreak
+            | Rule::BoolStateAcrossTry
+            | Rule::LossyIoInDigest
+            | Rule::UncheckedAlignRound
+            | Rule::BrandedAllocNew
+            | Rule::UncheckedSliceCopyCast
+            | Rule::UncheckedSymbolUnderscoreStrip
+            | Rule::TransmuteLifetimeExtend
+            | Rule::UncheckedNanPartialCmpSort
+            | Rule::UnboundedWithCapacity
+            | Rule::Stage0UnsupportedStd
+            | Rule::UnorderedMapIterInCodegen
+            | Rule::ProcMacroFnLike
+            | Rule::IgnoredFallibleResult => {
+                let Some(module) = rules::module(self) else {
+                    panic!("module rule missing from MODULES")
+                };
                 (module.name, Some(module.lint), module.version, module.exempt)
             }
         }
@@ -771,7 +862,9 @@ impl Rule {
     /// Project a qualified Blaze lint, alias or group onto this pass's rule ids.
     fn lint_bits(name: &str) -> RuleMask {
         let mut bits = RuleMask::EMPTY;
-        for lint in blaze_lint_defs::Store::default().lints_named(Some(blaze_lint_defs::BLAZE_TOOL), name) {
+        for lint in
+            blaze_lint_defs::Store::default().lints_named(Some(blaze_lint_defs::BLAZE_TOOL), name)
+        {
             if let Some(rule) = lint.name.strip_prefix("blaze::").and_then(Rule::from_lint) {
                 bits = bits.union(rule.bit());
             }
@@ -784,12 +877,7 @@ impl Rule {
     /// A typed rule is in no [`RuleSet`] a step makes, so a token record's key never moves with
     /// it; the step turns it on through its level alone ([`Step::levels`]).
     pub const fn typed(self) -> bool {
-        matches!(
-            self,
-            Rule::ArgsInline
-                | Rule::UnsafeOpInUnsafeFn
-                | Rule::WildcardEnumMatch
-        )
+        matches!(self, Rule::ArgsInline | Rule::UnsafeOpInUnsafeFn | Rule::WildcardEnumMatch)
     }
 
     /// The rule configuration names `name` ([`Rule::name`]'s spelling), if any.
@@ -1189,12 +1277,18 @@ impl Template {
             Template::SwappableParameters => (Rule::SwappableParameters, "swappable-parameters"),
             Template::PrimitiveMeaning => (Rule::PrimitiveMeaning, "primitive-meaning"),
             Template::AnonTupleReturn => (Rule::AnonTupleReturn, "anon-tuple-return"),
-            Template::HandWrittenDiscriminant => (Rule::HandWrittenDerivable, "hand-written-discriminant"),
+            Template::HandWrittenDiscriminant => {
+                (Rule::HandWrittenDerivable, "hand-written-discriminant")
+            }
             Template::ProcMacroDef => (Rule::ProcMacroDef, "proc-macro-def"),
-            Template::DoubleIndirectionArc => (Rule::DoubleIndirectionArc, "double-indirection-arc"),
+            Template::DoubleIndirectionArc => {
+                (Rule::DoubleIndirectionArc, "double-indirection-arc")
+            }
             Template::RawSandboxExec => (Rule::RawSandboxExec, "raw-sandbox-exec"),
             Template::MagicSlicePrefix => (Rule::MagicSliceLen, "magic-slice-prefix"),
-            Template::MagicSlicePrefixMismatch => (Rule::MagicSliceLen, "magic-slice-prefix-mismatch"),
+            Template::MagicSlicePrefixMismatch => {
+                (Rule::MagicSliceLen, "magic-slice-prefix-mismatch")
+            }
             Template::MagicSliceAdvance => (Rule::MagicSliceLen, "magic-slice-advance"),
             Template::MagicSliceBytes => (Rule::MagicSliceLen, "magic-slice-bytes"),
             Template::MagicSliceRange => (Rule::MagicSliceLen, "magic-slice-range"),
@@ -1210,32 +1304,74 @@ impl Template {
             Template::ParallelVecs => (Rule::ParallelVecs, "parallel-vecs"),
             Template::UnsafeDisallowed => (Rule::UnsafeDisallowed, "unsafe-disallowed"),
             Template::ConstantTimeDiv => (Rule::ConstantTime, "constant-time-div"),
-            Template::InterleavedBumpVecPush => (Rule::InterleavedBumpVecPush, "interleaved-bump-vec-push"),
+            Template::InterleavedBumpVecPush => {
+                (Rule::InterleavedBumpVecPush, "interleaved-bump-vec-push")
+            }
             Template::QuadraticLoopOp => (Rule::QuadraticLoopOp, "quadratic-loop-op"),
             Template::MaxComplexityDepth => (Rule::MaxComplexityAttr, "max-complexity-loop-depth"),
             Template::MaxComplexityCall => (Rule::MaxComplexityAttr, "max-complexity-callee"),
-            Template::MaxComplexityMalformed => (Rule::MaxComplexityAttr, "max-complexity-malformed"),
+            Template::MaxComplexityMalformed => {
+                (Rule::MaxComplexityAttr, "max-complexity-malformed")
+            }
             Template::EagerOkOrConstruct => (Rule::EagerOkOrConstruct, "eager-ok-or-construct"),
             Template::LargeResultErr => (Rule::LargeResultErr, "large-result-err"),
-            Template::DiscardedError | Template::PathBySpelling | Template::HostTargetFact
-            | Template::CoreAssertEq | Template::QueryOption | Template::ThreadBoundCache | Template::FreestandingBound
-            | Template::RawKeyBytes | Template::FmtIdiom | Template::StringDispatch | Template::ParallelSameKeyMaps
-            | Template::ParallelBuckets | Template::NoExpectTooManyArgs | Template::SharedLock | Template::AllocInLoop
-            | Template::PointerChasingCollection | Template::CloneInLoop | Template::IndexedSliceLoop | Template::ZipTruncating
-            | Template::CompileInLoop | Template::CollectThenIter | Template::PreferBstdBattery | Template::SequentialFloatAccum
-            | Template::RawThreadMath | Template::BranchDivergentInnerLoop
-            | Template::DynDispatchInHotLoop | Template::AosHotTraversal
-            | Template::ManualAnyAllFind | Template::ManualMapFilterPush
-            | Template::ManualFoldReduce | Template::TempVecBetweenLoops | Template::ImpureCombinatorCapture
-            | Template::ManualOptionResultCombinator | Template::PreferExpectOverAllow | Template::SwallowedErrorCause
-            | Template::DuplicateContainer | Template::ChainedStrMatch
-            | Template::SilentStoreErrorDrop | Template::IncompleteKeyHashDestructure | Template::LossyMapErr
-            | Template::FailOpenBudgetBreak | Template::BoolStateAcrossTry | Template::LossyIoInDigest
-            | Template::UncheckedAlignRound | Template::BrandedAllocNew | Template::UncheckedSliceCopyCast
-            | Template::UncheckedSymbolUnderscoreStrip | Template::TransmuteLifetimeExtend | Template::UncheckedNanPartialCmpSort
-            | Template::UnboundedWithCapacity | Template::Stage0UnsupportedStd | Template::UnorderedMapIterInCodegen
-            | Template::ProcMacroFnLike | Template::IgnoredFallibleResult => {
-                let Some(module) = rules::by_template(self) else { panic!("template missing from MODULES") };
+            Template::DiscardedError
+            | Template::PathBySpelling
+            | Template::HostTargetFact
+            | Template::CoreAssertEq
+            | Template::QueryOption
+            | Template::ThreadBoundCache
+            | Template::FreestandingBound
+            | Template::RawKeyBytes
+            | Template::FmtIdiom
+            | Template::StringDispatch
+            | Template::ParallelSameKeyMaps
+            | Template::ParallelBuckets
+            | Template::NoExpectTooManyArgs
+            | Template::SharedLock
+            | Template::AllocInLoop
+            | Template::PointerChasingCollection
+            | Template::CloneInLoop
+            | Template::IndexedSliceLoop
+            | Template::ZipTruncating
+            | Template::CompileInLoop
+            | Template::CollectThenIter
+            | Template::PreferBstdBattery
+            | Template::SequentialFloatAccum
+            | Template::RawThreadMath
+            | Template::BranchDivergentInnerLoop
+            | Template::DynDispatchInHotLoop
+            | Template::AosHotTraversal
+            | Template::ManualAnyAllFind
+            | Template::ManualMapFilterPush
+            | Template::ManualFoldReduce
+            | Template::TempVecBetweenLoops
+            | Template::ImpureCombinatorCapture
+            | Template::ManualOptionResultCombinator
+            | Template::PreferExpectOverAllow
+            | Template::SwallowedErrorCause
+            | Template::DuplicateContainer
+            | Template::ChainedStrMatch
+            | Template::SilentStoreErrorDrop
+            | Template::IncompleteKeyHashDestructure
+            | Template::LossyMapErr
+            | Template::FailOpenBudgetBreak
+            | Template::BoolStateAcrossTry
+            | Template::LossyIoInDigest
+            | Template::UncheckedAlignRound
+            | Template::BrandedAllocNew
+            | Template::UncheckedSliceCopyCast
+            | Template::UncheckedSymbolUnderscoreStrip
+            | Template::TransmuteLifetimeExtend
+            | Template::UncheckedNanPartialCmpSort
+            | Template::UnboundedWithCapacity
+            | Template::Stage0UnsupportedStd
+            | Template::UnorderedMapIterInCodegen
+            | Template::ProcMacroFnLike
+            | Template::IgnoredFallibleResult => {
+                let Some(module) = rules::by_template(self) else {
+                    panic!("template missing from MODULES")
+                };
                 (module.rule, module.name)
             }
         }
@@ -1757,7 +1893,8 @@ impl Scope {
             | flag(self.in_fmt_impl) << 81
             | u128::from_le_bytes(zero_extend(self.cap_types.to_le_bytes())) << 84
             | flag(self.has_digest_context) << 100
-            | u128::from_le_bytes(zero_extend((self.impl_copy_params & 0x03FF_FFFF).to_le_bytes())) << 101;
+            | u128::from_le_bytes(zero_extend((self.impl_copy_params & 0x03FF_FFFF).to_le_bytes()))
+                << 101;
         let lo = base.to_le_bytes();
         let hi = self.battery_bound.to_le_bytes();
         let mut out = [0u8; ScopeKey::BYTES];
@@ -1909,7 +2046,8 @@ pub struct RuleSet {
 }
 
 impl RuleSet {
-    pub(crate) const DEFAULT_DENY_MASK: RuleMask = Rule::PreferExpectOverAllow.bit()
+    pub(crate) const DEFAULT_DENY_MASK: RuleMask = Rule::PreferExpectOverAllow
+        .bit()
         .union(Rule::LossyMapErr.bit())
         .union(Rule::IgnoredFallibleResult.bit());
     /// Bitmask of [`Rule::COMPLEXITY_DENY`].
@@ -2198,8 +2336,7 @@ impl Step {
                 .with(Rule::UnboundedWithCapacity)
                 .with(Rule::Stage0UnsupportedStd)
                 .with(Rule::UnorderedMapIterInCodegen)
-                .with(Rule::IgnoredFallibleResult)
-                ,
+                .with(Rule::IgnoredFallibleResult),
         }
     }
 
@@ -2412,9 +2549,7 @@ pub(crate) fn lint_in_scratch(
     scratch: &mut Scratch,
     out: &mut Findings,
 ) -> Result<engine::PassDone, LintError> {
-    let mut done = {
-        engine::run_with(rules, unit, scratch, out)?
-    };
+    let mut done = { engine::run_with(rules, unit, scratch, out)? };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
 }
@@ -2428,9 +2563,7 @@ pub(crate) fn lint_in_scratch_with_wave1(
     out: &mut Findings,
     wave1: &mut wave1::Stream<'_>,
 ) -> Result<engine::PassDone, LintError> {
-    let mut done = {
-        engine::run_with_wave1(rules, unit, scratch, out, wave1)?
-    };
+    let mut done = { engine::run_with_wave1(rules, unit, scratch, out, wave1)? };
     finish_scratch(rules, unit, variants, base, out, &mut done)?;
     Ok(done)
 }
@@ -2471,7 +2604,13 @@ pub fn lint_in_with(
 ) -> Result<Linted, LintError> {
     let done = lint_in_scratch(rules, unit, variants, base, scratch, out)?;
     let children = copy_children(scratch)?;
-    Ok(Linted { findings: done.findings, children, test_at_end: done.test_at_end, cost: done.cost, tokens: done.tokens })
+    Ok(Linted {
+        findings: done.findings,
+        children,
+        test_at_end: done.test_at_end,
+        cost: done.cost,
+        tokens: done.tokens,
+    })
 }
 
 /// Lints one item of a file: every rule of `rules` in one pass over the tokens of `unit`'s own
@@ -2500,9 +2639,7 @@ pub fn lint_own_with(
     scratch: &mut Scratch,
     out: &mut Findings,
 ) -> Result<Linted, LintError> {
-    let mut done = {
-        engine::run_with(rules, &own.unit(scope), scratch, out)?
-    };
+    let mut done = { engine::run_with(rules, &own.unit(scope), scratch, out)? };
     if rules.runs(Rule::VariantCount) {
         let variants = variants.ok_or(LintError::NoFact { rule: Rule::VariantCount })?;
         // One probe of the file's fact a unit.
@@ -2511,7 +2648,13 @@ pub fn lint_own_with(
         done.findings.to = count(out.list.len())?;
     }
     let children = copy_children(scratch)?;
-    Ok(Linted { findings: done.findings, children, test_at_end: done.test_at_end, cost: done.cost, tokens: done.tokens })
+    Ok(Linted {
+        findings: done.findings,
+        children,
+        test_at_end: done.test_at_end,
+        cost: done.cost,
+        tokens: done.tokens,
+    })
 }
 
 /// Lints one unit of a file as its OWN text ([`Units::own`]: each child one [`HOLE_MARK`]):
@@ -2541,9 +2684,7 @@ pub fn lint_file_imports(
     out: &mut Findings,
 ) -> Result<Run, LintError> {
     let mut scratch = Scratch::new();
-    let done = {
-        engine::run_file_imports(full_text, scope, &mut scratch, out)?
-    };
+    let done = { engine::run_file_imports(full_text, scope, &mut scratch, out)? };
     Ok(done.findings)
 }
 
@@ -2560,9 +2701,7 @@ pub fn unused_imports_for_range(
 ) -> Result<(), LintError> {
     let mut scratch = Scratch::new();
     let mut temp = Findings::new();
-    let done = {
-        engine::run_file_imports(full_text, scope, &mut scratch, &mut temp)?
-    };
+    let done = { engine::run_file_imports(full_text, scope, &mut scratch, &mut temp)? };
     linted.cost.add_all(&done.cost);
     let map_span = |s: Span| -> Option<Span> {
         if s.start < base || s.end < s.start || s.end > end {
@@ -2570,7 +2709,7 @@ pub fn unused_imports_for_range(
         }
         Some(Span::new(s.start - base, s.end - base))
     };
-    { 
+    {
         for finding in temp.list.iter() {
             let Some(range) = map_span(finding.range) else { continue };
             let args_from = count(out.args.len())?;
@@ -2608,7 +2747,8 @@ pub fn unused_imports_for_range(
                     }
                 }
                 if ok {
-                    out.fixes.push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
+                    out.fixes
+                        .push(Fix { edits: Run { from: edits_from, to: count(out.edits.len())? } });
                 }
             }
             let fixes = Run { from: fixes_from, to: count(out.fixes.len())? };

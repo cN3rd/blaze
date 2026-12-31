@@ -17,7 +17,6 @@
 //!   "lazy objects = whole: 2 tables, 0 differences"
 //!   "one body: checked 1, statics 2, object tables 2"
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{Inputs, Toolchain};
 use blaze_ladder::front2::keys::checker_of;
@@ -64,8 +63,20 @@ fn main() {
 fn with_program(each: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[SourceFile<'_>])) {
     let files = [SourceFile { path: "src/main.rs", text: PROGRAM }];
     let tc = Toolchain::none();
-    let new = blaze_ladder::run::NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = blaze_ladder::run::NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -74,16 +85,25 @@ fn with_program(each: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[SourceFile
 }
 
 /// The checker key of the item `name` of the root, by path in `ns`.
-fn key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static str) -> blaze_typeck::ItemKey {
+fn key_of(
+    names: &blaze_scope::resolve::Names<'_>,
+    ns: Namespace,
+    name: &'static str,
+) -> blaze_typeck::ItemKey {
     let segments: &[&str] = &[name];
     let written = Written { kind: PathKind::Plain, segments };
-    let found = names::path(names, names.root(0), ns, written).unwrap_or_else(|e| panic!("`{name}` by path: {e:?}"));
+    let found = names::path(names, names.root(0), ns, written)
+        .unwrap_or_else(|e| panic!("`{name}` by path: {e:?}"));
     checker_of(found.whole(1).unwrap_or_else(|| panic!("`{name}` resolves whole")).key)
 }
 
 /// A static's record as plain data: each allocation's bytes, alignment and relocation count.
 fn record_shown(r: &blaze_build::data::DataRecord) -> String {
-    r.allocs.iter().map(|a| format!("{:?}/{:?}/{}", &a.bytes[..], a.align, a.relocs.len())).collect::<Vec<_>>().join(";")
+    r.allocs
+        .iter()
+        .map(|a| format!("{:?}/{:?}/{}", &a.bytes[..], a.align, a.relocs.len()))
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 fn trait_shown<P: FrontEnd>(p: &P, k: blaze_typeck::ItemKey) -> String {
@@ -96,20 +116,30 @@ fn trait_shown<P: FrontEnd>(p: &P, k: blaze_typeck::ItemKey) -> String {
 #[test]
 fn lazy_statics_answer_as_the_whole() {
     with_program(|names, files| {
-        let (wf, lf) = (blaze_ladder::front2::locals::LocalSources::default(), blaze_ladder::front2::locals::LocalSources::default());
-        let whole = Front2Program::new(names, &wf, files).unwrap_or_else(|e| panic!("the whole program: {e}"));
+        let (wf, lf) = (
+            blaze_ladder::front2::locals::LocalSources::default(),
+            blaze_ladder::front2::locals::LocalSources::default(),
+        );
+        let whole = Front2Program::new(names, &wf, files)
+            .unwrap_or_else(|e| panic!("the whole program: {e}"));
         let main = key_of(names, Namespace::Values, "main");
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
-        lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
+            .unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        lazy.check_one(main)
+            .unwrap_or_else(|e| panic!("check_one(main): {e}"))
+            .must("main is a fn");
         let mut diffs: Vec<String> = Vec::new();
         for name in ["A", "B"] {
             let k = key_of(names, Namespace::Values, name);
-            let (w, l) = (format!("{:?}", whole.static_item(k)), format!("{:?}", lazy.static_item(k)));
+            let (w, l) =
+                (format!("{:?}", whole.static_item(k)), format!("{:?}", lazy.static_item(k)));
             if w != l || w == "None" {
                 diffs.push(format!("static_item({name}): whole {w}, lazy {l}"));
             }
         }
-        let shown = |rs: &[(blaze_typeck::ItemKey, blaze_build::data::DataRecord)]| rs.iter().map(|(k, r)| format!("{k:?} {}", record_shown(r))).collect::<Vec<_>>();
+        let shown = |rs: &[(blaze_typeck::ItemKey, blaze_build::data::DataRecord)]| {
+            rs.iter().map(|(k, r)| format!("{k:?} {}", record_shown(r))).collect::<Vec<_>>()
+        };
         let (w, l) = (shown(whole.static_records()), shown(lazy.static_records()));
         if w != l {
             diffs.push(format!("static_records: whole {w:?}, lazy {l:?}"));
@@ -136,7 +166,9 @@ fn lazy_static_cache_hits_still_walk_relocations_on_a_fresh_worker() {
                 lazy.make_static_value(b).unwrap_or_else(|e| panic!("preload B: {e}"));
                 assert!(lazy.static_item(a).is_none());
             }
-            lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
+            lazy.check_one(main)
+                .unwrap_or_else(|e| panic!("check_one(main): {e}"))
+                .must("main is a fn");
             assert_eq!(shared.stats().pure_static_hits, hits);
             assert_eq!(lazy.static_records().len(), 2);
             assert!(lazy.static_item(a).is_some());
@@ -151,11 +183,18 @@ fn lazy_static_cache_hits_still_walk_relocations_on_a_fresh_worker() {
 #[test]
 fn lazy_objects_answer_as_the_whole() {
     with_program(|names, files| {
-        let (wf, lf) = (blaze_ladder::front2::locals::LocalSources::default(), blaze_ladder::front2::locals::LocalSources::default());
-        let whole = Front2Program::new(names, &wf, files).unwrap_or_else(|e| panic!("the whole program: {e}"));
+        let (wf, lf) = (
+            blaze_ladder::front2::locals::LocalSources::default(),
+            blaze_ladder::front2::locals::LocalSources::default(),
+        );
+        let whole = Front2Program::new(names, &wf, files)
+            .unwrap_or_else(|e| panic!("the whole program: {e}"));
         let main = key_of(names, Namespace::Values, "main");
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
-        lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
+            .unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        lazy.check_one(main)
+            .unwrap_or_else(|e| panic!("check_one(main): {e}"))
+            .must("main is a fn");
         let mut diffs: Vec<String> = Vec::new();
         let mut tables = 0;
         for name in ["Tr", "Base"] {
@@ -177,12 +216,19 @@ fn one_body_makes_its_own_data_alone() {
     with_program(|names, files| {
         let lf = blaze_ladder::front2::locals::LocalSources::default();
         let main = key_of(names, Namespace::Values, "main");
-        let mut lazy = LazyProgram::new(names, &lf, files, Some(main)).unwrap_or_else(|e| panic!("the lazy program: {e}"));
+        let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
+            .unwrap_or_else(|e| panic!("the lazy program: {e}"));
         assert_eq!(lazy.data_counts(), (0, 0), "nothing is made before a body is asked");
-        lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main): {e}")).must("main is a fn");
+        lazy.check_one(main)
+            .unwrap_or_else(|e| panic!("check_one(main): {e}"))
+            .must("main is a fn");
         let c = lazy.counts();
         let (statics, objects) = lazy.data_counts();
         println!("one body: checked {}, statics {statics}, object tables {objects}", c.checked);
-        assert_eq!((c.checked, statics, objects), (1, 2, 2), "main's statics (B, A) and tables (Tr, Base), and no other body checked");
+        assert_eq!(
+            (c.checked, statics, objects),
+            (1, 2, 2),
+            "main's statics (B, A) and tables (Tr, Base), and no other body checked"
+        );
     });
 }

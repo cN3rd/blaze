@@ -396,9 +396,9 @@ const fn named(rows: &[Feature], mut names: &[&str]) -> u128 {
 /// `target_feature` entries of `cfg` (30) and of `nightly_cfg` (`flagm2`, `lse2`, `v8.1a` ..
 /// `v8.4a`), sorted.
 const BASE_ARM64_MACOS: &[&str] = &[
-    "aes", "crc", "dit", "dotprod", "dpb", "dpb2", "fcma", "fhm", "flagm", "flagm2", "fp16", "frintts", "jsconv",
-    "lor", "lse", "lse2", "neon", "paca", "pacg", "pan", "pmuv3", "ras", "rcpc", "rcpc2", "rdm", "sb", "sha2", "sha3",
-    "ssbs", "v8.1a", "v8.2a", "v8.3a", "v8.4a", "vh",
+    "aes", "crc", "dit", "dotprod", "dpb", "dpb2", "fcma", "fhm", "flagm", "flagm2", "fp16",
+    "frintts", "jsconv", "lor", "lse", "lse2", "neon", "paca", "pacg", "pan", "pmuv3", "ras",
+    "rcpc", "rcpc2", "rdm", "sb", "sha2", "sha3", "ssbs", "v8.1a", "v8.2a", "v8.3a", "v8.4a", "vh",
 ];
 
 /// aarch64-unknown-linux-gnu, CPU `generic`: rustc.json's `cfg` for it.
@@ -489,7 +489,8 @@ impl Features {
 
     /// Both sets, or `None` if their bits refer to different architecture tables.
     pub fn union(self, other: Features) -> Option<Features> {
-        (self.arch == other.arch).then_some(Features { arch: self.arch, bits: self.bits | other.bits })
+        (self.arch == other.arch)
+            .then_some(Features { arch: self.arch, bits: self.bits | other.bits })
     }
 
     /// Whether the arches match and every feature of `self` is in `other`.
@@ -515,7 +516,11 @@ impl Features {
 
     /// The rows in the set, in table order.
     pub fn iter(self) -> impl Iterator<Item = &'static Feature> {
-        table(self.arch).iter().enumerate().filter(move |(i, _)| self.bits & (1u128 << i) != 0).map(|(_, row)| row)
+        table(self.arch)
+            .iter()
+            .enumerate()
+            .filter(move |(i, _)| self.bits & (1u128 << i) != 0)
+            .map(|(_, row)| row)
     }
 
     /// The LLVM names the set turns on, in table order; a name may come twice (`paca` and
@@ -557,7 +562,9 @@ impl FeatureName {
     pub fn as_str(&self) -> &str {
         // The bytes are a prefix of a `&str` cut at a char boundary.
         match core::str::from_utf8(&self.bytes) {
-            Ok(text) => text.get(..usize::from(self.len)).unwrap_or("<invalid feature name length>"),
+            Ok(text) => {
+                text.get(..usize::from(self.len)).unwrap_or("<invalid feature name length>")
+            }
             Err(_) => "<invalid feature name encoding>",
         }
     }

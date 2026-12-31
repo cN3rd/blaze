@@ -4,18 +4,20 @@
 //! macro call, when the feed has an expander, is expanded where it closes and its
 //! expansion's parse fed next, its words' ranges those [`Machine::append_expansion`] gave.
 
-use blaze_expand::origin_column::OriginsRef;
 use alloc::vec::Vec;
+use blaze_expand::origin_column::OriginsRef;
 use blaze_surface::Range;
 use parser::{LexedStr, OutlineStep, Output, Reparser, Step, SyntaxKind, Tokens};
 
-use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT, OpaqueEvent, PARSE_ERROR};
-use crate::lower::BindingStream;
-use crate::{MacroPlace, RangeU32, ZirFile, ZirInst, ZirTag, ZirView, inst_flags};
-use super::expand::{BodyCall, BodyOut, EXPANSION_BUDGET, EXPANSION_DEPTH, Expand, Expansion, LocalMacro};
+use super::expand::{
+    BodyCall, BodyOut, EXPANSION_BUDGET, EXPANSION_DEPTH, Expand, Expansion, LocalMacro,
+};
 use super::form::Why;
 use super::machine::{Machine, Mode};
 use super::{Cfg, Need, ValueNames, ZirBody, valid_word};
+use crate::lower::BindingStream;
+use crate::record::opaque::{ENDS_IN_DOT, FLOAT_SPLIT, OpaqueEvent, PARSE_ERROR};
+use crate::{MacroPlace, RangeU32, ZirFile, ZirInst, ZirTag, ZirView, inst_flags};
 
 /// Where the feed is in the lexer's tokens.
 struct Cursor<'l, 't> {
@@ -74,7 +76,10 @@ fn lexed_toks<'l, 't>(lexed: &'l LexedStr<'t>, base: u32) -> Toks<'l, 't> {
 /// `expand` when there is one: the expansion's `$crate` and its other words are read as the
 /// expander wrote them, never lexed again from text.
 pub(crate) fn feed_words(
-    m: &mut Machine<'_, '_>, output: &Output, item: super::ItemWords<'_>, expand: Option<&mut dyn Expand>,
+    m: &mut Machine<'_, '_>,
+    output: &Output,
+    item: super::ItemWords<'_>,
+    expand: Option<&mut dyn Expand>,
 ) {
     let Ok(end) = u32::try_from(m.text().len()) else {
         m.parse_error();
@@ -113,7 +118,11 @@ pub(crate) fn feed_expanding(
 enum Toks<'l, 't> {
     Lexed(Cursor<'l, 't>),
     /// The base parse borrows its caller's words for the duration of the feed.
-    Supplied { item: super::ItemWords<'l>, pos: usize, end: u32 },
+    Supplied {
+        item: super::ItemWords<'l>,
+        pos: usize,
+        end: u32,
+    },
     /// Owned input or expansion words, with their own EOF even after nested appends.
     Input {
         ranges: Vec<Range>,
@@ -153,7 +162,12 @@ struct Level<'l, 't> {
 }
 
 // Feed each event once, including lazy replays and nested expansions.
-fn run(m: &mut Machine<'_, '_>, output: &Output, mut toks: Toks<'_, '_>, expand: Option<&mut dyn Expand>) {
+fn run(
+    m: &mut Machine<'_, '_>,
+    output: &Output,
+    mut toks: Toks<'_, '_>,
+    expand: Option<&mut dyn Expand>,
+) {
     let mut steps = BindingStream::default();
     run_events(m, expand, |m| {
         let Some(step) = steps.next(output) else { return false };
@@ -177,7 +191,7 @@ fn run_events(
     let mut starts = alloc::vec::Vec::<u32>::new();
     let mut bytes = alloc::vec::Vec::<u8>::new();
     if expand.is_some() && !m.out.buffers.mark_starts.is_empty() {
-        { 
+        {
             starts.extend_from_slice(&m.out.buffers.mark_starts);
             bytes.extend_from_slice(&m.out.buffers.mark_bytes);
         }
@@ -223,7 +237,9 @@ fn run_events(
         let cfg = m.lend_cfg();
         while locals.len() < m.local_macro_count() {
             let added = m.local_macro(locals.len(), &starts, &bytes);
-            {  locals.push(added) };
+            {
+                locals.push(added)
+            };
         }
         let Some(path) = request.path_range.get(m.text()) else {
             m.return_cfg(cfg);
@@ -253,7 +269,9 @@ fn run_events(
                     continue;
                 };
                 if real != out.words.words.len()
-                    || !words.get(real..).is_some_and(|pad| pad.iter().all(|&word| word == Tokens::EOF_WORD))
+                    || !words
+                        .get(real..)
+                        .is_some_and(|pad| pad.iter().all(|&word| word == Tokens::EOF_WORD))
                     || !words.iter().take(real).copied().all(valid_word)
                 {
                     m.unexpanded(request, Why::ExpansionFailed);
@@ -269,8 +287,12 @@ fn run_events(
                 }
                 let mut adapted = alloc::vec::Vec::<u32>::new();
                 let tokens = crate::syntax::item_tokens(
-                    &out.words.parser.words, true, m.extensions, &mut adapted,
-                ).with_verification(m.verification());
+                    &out.words.parser.words,
+                    true,
+                    m.extensions,
+                    &mut adapted,
+                )
+                .with_verification(m.verification());
                 let has_marks = !tokens.marked().is_none();
                 let output = request.fragment.entry().parse(tokens);
                 let marked = has_marks.then_some(out.words.parser.words);
@@ -278,10 +300,15 @@ fn run_events(
                     m.parse_error();
                     return;
                 };
-                { 
+                {
                     levels.reserve(1);
                     let toks = Toks::Input { ranges, marked, pos: 0, end };
-                    levels.push(Level { caller_end: m.last_end, output, steps: BindingStream::default(), toks });
+                    levels.push(Level {
+                        caller_end: m.last_end,
+                        output,
+                        steps: BindingStream::default(),
+                        toks,
+                    });
                 }
             }
             Expansion::Unsupported => m.unexpanded(request, Why::NotExpanded),
@@ -320,7 +347,11 @@ fn skip_outer_attrs(words: &[u32]) -> Option<usize> {
     while let Some(&word) = words.get(i) {
         match attr_token(word) {
             AttrToken::Doc => i += 1,
-            AttrToken::Pound if words.get(i + 1).is_some_and(|&next| matches!(attr_token(next), AttrToken::Open)) => {
+            AttrToken::Pound
+                if words
+                    .get(i + 1)
+                    .is_some_and(|&next| matches!(attr_token(next), AttrToken::Open)) =>
+            {
                 i += 2;
                 let mut depth = 1usize;
                 while depth > 0 {
@@ -365,7 +396,9 @@ fn strip_trailing_expr_semis(parser: &mut blaze_expand::ParserWords, ranges: &mu
     let (Some(&last), Some(&prev)) = (words.get(trimmed), words.get(trimmed - 1)) else {
         return;
     };
-    if parser::word_kind(last) != SyntaxKind::SEMICOLON || parser::word_kind(prev) == SyntaxKind::SEMICOLON {
+    if parser::word_kind(last) != SyntaxKind::SEMICOLON
+        || parser::word_kind(prev) == SyntaxKind::SEMICOLON
+    {
         return;
     }
     let Some(body) = words.get(..trimmed) else {
@@ -507,7 +540,13 @@ impl<'z> ZirFeed<'z> {
         } else {
             self.zir.token_ranges.get(usize::try_from(range.start).ok()?)?.start
         };
-        Some(ZirTokens { ranges, raw: self.zir.raw_tokens.get(range.as_range())?, at: 0, base: self.base, end })
+        Some(ZirTokens {
+            ranges,
+            raw: self.zir.raw_tokens.get(range.as_range())?,
+            at: 0,
+            base: self.base,
+            end,
+        })
     }
 
     fn step(&mut self, m: &mut Machine<'_, '_>) -> Option<bool> {
@@ -525,18 +564,24 @@ impl<'z> ZirFeed<'z> {
                         OpaqueEvent::RawRun(len) => {
                             for _ in 0..len {
                                 let raw = *tokens.raw.get(tokens.at)?;
-                                if !valid_word(raw) { return None; }
+                                if !valid_word(raw) {
+                                    return None;
+                                }
                                 let range = tokens.take(1)?;
                                 range.get(m.text())?;
                                 m.token(parser::word_kind(raw), range);
                             }
                         }
                         OpaqueEvent::Exit => m.exit(),
-                        OpaqueEvent::FloatSplit(ends_in_dot) => float_split(m, tokens.take(1)?, ends_in_dot)?,
+                        OpaqueEvent::FloatSplit(ends_in_dot) => {
+                            float_split(m, tokens.take(1)?, ends_in_dot)?
+                        }
                         OpaqueEvent::Error => m.parse_error(),
                     }
                 } else {
-                    if tokens.at != tokens.ranges.len() { return None; }
+                    if tokens.at != tokens.ranges.len() {
+                        return None;
+                    }
                     self.replay = None;
                     m.exit();
                 }
@@ -574,8 +619,11 @@ impl<'z> ZirFeed<'z> {
             let call = self.zir.macro_call(ZirInst(u32::try_from(inst).ok()?))?;
             let kind = match call.place {
                 MacroPlace::Attribute | MacroPlace::Derive => SyntaxKind::ATTR,
-                MacroPlace::Item | MacroPlace::Statement | MacroPlace::Expression
-                | MacroPlace::Pattern | MacroPlace::Type => SyntaxKind::MACRO_CALL,
+                MacroPlace::Item
+                | MacroPlace::Statement
+                | MacroPlace::Expression
+                | MacroPlace::Pattern
+                | MacroPlace::Type => SyntaxKind::MACRO_CALL,
             };
             let events = self.zir.macro_events(inst)?.iter();
             m.enter(kind);
@@ -594,8 +642,11 @@ impl<'z> ZirFeed<'z> {
             } else {
                 let ends_in_dot = data & ENDS_IN_DOT != 0;
                 for _ in 0..if ends_in_dot { 1 } else { 2 } {
-                    let expected = Close { at: self.at, token_end: span.end, kind: SyntaxKind::FIELD_EXPR };
-                    if self.closes.pop() != Some(expected) { return None; }
+                    let expected =
+                        Close { at: self.at, token_end: span.end, kind: SyntaxKind::FIELD_EXPR };
+                    if self.closes.pop() != Some(expected) {
+                        return None;
+                    }
                 }
                 float_split(m, range, ends_in_dot)?;
             }
@@ -603,7 +654,9 @@ impl<'z> ZirFeed<'z> {
             m.parse_error();
         } else {
             let end = inst.checked_add(usize::try_from(data >> 32).ok()?)?;
-            if end < self.at || end > self.end { return None; }
+            if end < self.at || end > self.end {
+                return None;
+            }
             if tag == ZirTag::LazyBody {
                 self.at = end;
                 let mut tokens = self.tokens(span)?;
@@ -621,7 +674,7 @@ impl<'z> ZirFeed<'z> {
                     }
                     let capacity = tokens.raw.len().checked_add(Tokens::PAD)?;
                     core::alloc::Layout::array::<u32>(capacity).ok()?;
-                    let words = { 
+                    let words = {
                         let mut words = Vec::<u32>::with_capacity(capacity.min(1024));
                         words.extend_from_slice(tokens.raw);
                         words.extend_from_slice(&[Tokens::EOF_WORD; Tokens::PAD]);
@@ -630,10 +683,20 @@ impl<'z> ZirFeed<'z> {
                     let mut adapted = alloc::vec::Vec::<u32>::new();
                     let comptime = false;
                     let input = crate::syntax::metatype_tokens(
-                        Tokens::new(&words, true), &words, true, self.zir.extensions, comptime, &mut adapted,
-                    ).with_verification(m.verification());
+                        Tokens::new(&words, true),
+                        &words,
+                        true,
+                        self.zir.extensions,
+                        comptime,
+                        &mut adapted,
+                    )
+                    .with_verification(m.verification());
                     let output = Reparser::for_node(kind, None, None)?.parse(input);
-                    self.replay = Some(Replay::Lazy { output, steps: BindingStream::default(), tokens: Toks::Zir(tokens) });
+                    self.replay = Some(Replay::Lazy {
+                        output,
+                        steps: BindingStream::default(),
+                        tokens: Toks::Zir(tokens),
+                    });
                 }
             } else if kind == SyntaxKind::TOKEN_TREE && end == self.at && !span.is_empty() {
                 // The writer omits the children of macro definitions' token trees.
@@ -642,7 +705,7 @@ impl<'z> ZirFeed<'z> {
                 range.get(m.text())?;
                 m.lazy(kind, range);
             } else {
-                { 
+                {
                     self.closes.push(Close { at: end, token_end: span.end, kind });
                 }
                 m.enter(kind);
@@ -662,18 +725,28 @@ fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<
     let last = root.end;
     while at < end {
         while let Some(close) = ends.last() {
-            if close.at > at { break; }
-            if close.at != at || close.token_end != token { return false; }
+            if close.at > at {
+                break;
+            }
+            if close.at != at || close.token_end != token {
+                return false;
+            }
             ends.pop();
         }
         let (Some(tag), Some(&flags), Some(&tokens), Some(&data)) = (
-            zir.tags.get(at).copied().and_then(ZirTag::from_byte), zir.flags.get(at),
-            zir.inst_tokens.get(at), zir.data.get(at),
-        ) else { return false };
+            zir.tags.get(at).copied().and_then(ZirTag::from_byte),
+            zir.flags.get(at),
+            zir.inst_tokens.get(at),
+            zir.data.get(at),
+        ) else {
+            return false;
+        };
         // In-memory views can reach replay without passing through record validation.
         // Preflight and replay must agree on which rows consume tokens directly.
         if tag == ZirTag::Token {
-            if flags != inst_flags::TOKEN || tokens.is_empty() { return false; }
+            if flags != inst_flags::TOKEN || tokens.is_empty() {
+                return false;
+            }
         } else if flags & inst_flags::TOKEN != 0 {
             return false;
         }
@@ -689,14 +762,18 @@ fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<
             token = tokens.end;
             if data & FLOAT_SPLIT != 0 {
                 for _ in 0..if data & ENDS_IN_DOT != 0 { 1 } else { 2 } {
-                    if ends.pop() != Some(Close { at, token_end: token, kind: SyntaxKind::FIELD_EXPR }) {
+                    if ends.pop()
+                        != Some(Close { at, token_end: token, kind: SyntaxKind::FIELD_EXPR })
+                    {
                         return false;
                     }
                 }
             }
         } else if data & PARSE_ERROR == 0 {
             let Ok(size) = usize::try_from(data >> 32) else { return false };
-            let Some(close) = (at - 1).checked_add(size).filter(|&close| close >= at && close <= limit) else {
+            let Some(close) =
+                (at - 1).checked_add(size).filter(|&close| close >= at && close <= limit)
+            else {
                 return false;
             };
             let Some(kind) = instruction_kind(data) else { return false };
@@ -716,11 +793,15 @@ fn valid_item_events(zir: ZirView<'_>, start: usize, end: usize, ends: &mut Vec<
 
 /// Feed an item straight from its pre-order instruction and raw token columns.
 fn feed_zir_item(
-    m: &mut Machine<'_, '_>, zir: ZirView<'_>, item: usize, mode: Mode, expand: Option<&mut dyn Expand>,
+    m: &mut Machine<'_, '_>,
+    zir: ZirView<'_>,
+    item: usize,
+    mode: Mode,
+    expand: Option<&mut dyn Expand>,
 ) {
-    let (Some(sig), Some(&base), Ok(item_id)) = (
-        zir.item_sig_range.get(item), zir.item_file_starts.get(item), u32::try_from(item),
-    ) else {
+    let (Some(sig), Some(&base), Ok(item_id)) =
+        (zir.item_sig_range.get(item), zir.item_file_starts.get(item), u32::try_from(item))
+    else {
         m.parse_error();
         return;
     };
@@ -733,28 +814,29 @@ fn feed_zir_item(
         return;
     }
     // The root extent also includes any tokens after a nested body range.
-    let size = if zir.tags.get(start).copied().and_then(ZirTag::from_byte) == Some(ZirTag::MacroCall) {
-        Some(1)
-    } else {
-        zir.data.get(start).and_then(|&data| usize::try_from(data >> 32).ok())
-    };
-    let Some(end) = size.and_then(|size| start.checked_add(size)).filter(|&end| end > start && end <= zir.tags.len()) else {
+    let size =
+        if zir.tags.get(start).copied().and_then(ZirTag::from_byte) == Some(ZirTag::MacroCall) {
+            Some(1)
+        } else {
+            zir.data.get(start).and_then(|&data| usize::try_from(data >> 32).ok())
+        };
+    let Some(end) = size
+        .and_then(|size| start.checked_add(size))
+        .filter(|&end| end > start && end <= zir.tags.len())
+    else {
         m.parse_error();
         return;
     };
     let mut ends = alloc::vec::Vec::<Close>::new();
-    let valid = {  valid_item_events(zir, start, end, &mut ends) };
+    let valid = { valid_item_events(zir, start, end, &mut ends) };
     if !valid {
         m.parse_error();
         return;
     }
     // Reuse the preflight's stack as the replay stack.
     ends.clear();
-    let mut cursor = ZirFeed {
-        zir, base, item: item_id, at: start, end, mode,
-        closes: ends,
-        replay: None,
-    };
+    let mut cursor =
+        ZirFeed { zir, base, item: item_id, at: start, end, mode, closes: ends, replay: None };
     m.expanding = expand.is_some();
     run_events(m, expand, |m| match cursor.step(m) {
         Some(progress) => progress,
@@ -769,15 +851,16 @@ fn feed_zir_item(
 impl<'z> ZirView<'z> {
     /// Lower the designated signature directly from ZIR. Deferred function bodies
     /// contribute their span without being parsed. `item` must index this view.
-    pub fn lower_item_signature(
-        self, item: usize, cfg: &mut dyn Cfg,
-    ) -> Result<ZirBody<'z>, Need> {
+    pub fn lower_item_signature(self, item: usize, cfg: &mut dyn Cfg) -> Result<ZirBody<'z>, Need> {
         self.lower_item(item, Mode::Signature, cfg, None, None, None)
     }
 
     /// Lower a rendered item's signature with the origin column of this ZIR's source.
     pub fn lower_item_signature_marked(
-        self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg,
+        self,
+        item: usize,
+        origins: OriginsRef<'_>,
+        cfg: &mut dyn Cfg,
     ) -> Result<ZirBody<'z>, Need> {
         self.lower_item(item, Mode::Signature, cfg, None, None, Some(origins))
     }
@@ -785,14 +868,20 @@ impl<'z> ZirView<'z> {
     /// Lower the designated item directly from ZIR. A deferred block is parsed
     /// once from its existing token words. `item` must index this view.
     pub fn lower_item_body(
-        self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+        self,
+        item: usize,
+        cfg: &mut dyn Cfg,
+        values: &mut dyn ValueNames,
     ) -> Result<ZirBody<'z>, Need> {
         self.lower_item(item, Mode::Body, cfg, Some(values), None, None)
     }
 
     /// As [Self::lower_item_body], with body macros expanded in event order.
     pub fn lower_item_body_expanding(
-        self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+        self,
+        item: usize,
+        cfg: &mut dyn Cfg,
+        values: &mut dyn ValueNames,
         expand: &mut dyn Expand,
     ) -> Result<ZirBody<'z>, Need> {
         expand.begin_body();
@@ -802,7 +891,11 @@ impl<'z> ZirView<'z> {
     /// Lower a rendered body with the origin column in this ZIR's byte coordinates.
     /// This retains the renderer's marks, including marks for rewritten `$crate` tokens.
     pub fn lower_item_body_expanding_marked(
-        self, item: usize, origins: OriginsRef<'_>, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+        self,
+        item: usize,
+        origins: OriginsRef<'_>,
+        cfg: &mut dyn Cfg,
+        values: &mut dyn ValueNames,
         expand: &mut dyn Expand,
     ) -> Result<ZirBody<'z>, Need> {
         expand.begin_body();
@@ -810,10 +903,17 @@ impl<'z> ZirView<'z> {
     }
 
     fn lower_item<'c>(
-        self, item: usize, mode: Mode, cfg: &'c mut dyn Cfg, values: Option<&'c mut dyn ValueNames>,
-        expand: Option<&mut dyn Expand>, origins: Option<OriginsRef<'_>>,
+        self,
+        item: usize,
+        mode: Mode,
+        cfg: &'c mut dyn Cfg,
+        values: Option<&'c mut dyn ValueNames>,
+        expand: Option<&mut dyn Expand>,
+        origins: Option<OriginsRef<'_>>,
     ) -> Result<ZirBody<'z>, Need> {
-        let source = self.item_tokens.get(item)
+        let source = self
+            .item_tokens
+            .get(item)
             .filter(|tokens| tokens.start <= tokens.end)
             .and_then(|_| self.item_source_range(item))
             .and_then(|range| {
@@ -830,14 +930,26 @@ impl<'z> ZirView<'z> {
         // same grammar that produced the slab, including in nested expansions.
         let Some((range, text)) = source else {
             let mut m = Machine::with_verification(
-                "", mode, edition, self.extensions, self.verification, cfg, values,
+                "",
+                mode,
+                edition,
+                self.extensions,
+                self.verification,
+                cfg,
+                values,
             );
             m.parse_error();
             return m.finish();
         };
         super::item_end(text)?;
         let mut m = Machine::with_verification(
-            text, mode, edition, self.extensions, self.verification, cfg, values,
+            text,
+            mode,
+            edition,
+            self.extensions,
+            self.verification,
+            cfg,
+            values,
         );
         if let Some(origins) = origins {
             m.mark_item_words(super::mark_site::marks_in(origins, range.start, range.end));
@@ -850,21 +962,29 @@ impl<'z> ZirView<'z> {
 impl ZirFile {
     /// Lower an item signature through the file's borrowed ZIR columns.
     pub fn lower_item_signature(
-        &self, item: usize, cfg: &mut dyn Cfg,
+        &self,
+        item: usize,
+        cfg: &mut dyn Cfg,
     ) -> Result<ZirBody<'_>, Need> {
         self.view().lower_item_signature(item, cfg)
     }
 
     /// Lower an item body through the file's borrowed ZIR columns.
     pub fn lower_item_body(
-        &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+        &self,
+        item: usize,
+        cfg: &mut dyn Cfg,
+        values: &mut dyn ValueNames,
     ) -> Result<ZirBody<'_>, Need> {
         self.view().lower_item_body(item, cfg, values)
     }
 
     /// Lower an item body through the file's borrowed ZIR columns, expanding body macros.
     pub fn lower_item_body_expanding(
-        &self, item: usize, cfg: &mut dyn Cfg, values: &mut dyn ValueNames,
+        &self,
+        item: usize,
+        cfg: &mut dyn Cfg,
+        values: &mut dyn ValueNames,
         expand: &mut dyn Expand,
     ) -> Result<ZirBody<'_>, Need> {
         self.view().lower_item_body_expanding(item, cfg, values, expand)
@@ -895,15 +1015,15 @@ fn item_preflight_rejects_unknown_tags_and_conflicting_token_flags() -> Result<(
 
 #[cfg(test)]
 pub(super) mod macro_tests {
+    use crate::body::{
+        Edition, Expr, ExprId, NoModule, Pat, PatId, TestCfg, ZirBody, by_name::ByName,
+        lower_body_expanding,
+    };
     use blaze_expand::{
         DefAt, DefSite, ExpandCx, Export, HostError, IncludeAs, Included, LocalInner,
         MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream,
     };
     use blaze_surface::{ContentId, CrateItemKey};
-    use crate::body::{
-        Edition, Expr, ExprId, NoModule, Pat, PatId, TestCfg, ZirBody, by_name::ByName,
-        lower_body_expanding,
-    };
 
     pub(crate) struct NoHost;
 
@@ -925,7 +1045,9 @@ pub(super) mod macro_tests {
         }
 
         fn run_proc_macro(
-            &self, _: &MacroDefinition, _: ProcCall<'_>,
+            &self,
+            _: &MacroDefinition,
+            _: ProcCall<'_>,
         ) -> Result<Produced, HostError> {
             panic!("unexpected proc macro")
         }
@@ -943,16 +1065,17 @@ pub(super) mod macro_tests {
 
     fn lower(text: &str) -> Result<ZirBody<'_>, &'static str> {
         let mut expand = ByName::new(&[], def_at(), NoHost);
-        let body = lower_body_expanding(
-            text, Edition::E2024, &mut TestCfg, &mut NoModule, &mut expand,
-        ).map_err(|_| "could not lower local macro body")?;
+        let body =
+            lower_body_expanding(text, Edition::E2024, &mut TestCfg, &mut NoModule, &mut expand)
+                .map_err(|_| "could not lower local macro body")?;
         assert!(expand.findings().is_empty(), "{:?}", expand.findings());
         assert!(body.view().diags.is_empty(), "{:?}", body.view().diags);
         Ok(body)
     }
 
     #[test]
-    fn local_templates_capture_each_definition_even_with_raw_shadowing() -> Result<(), &'static str> {
+    fn local_templates_capture_each_definition_even_with_raw_shadowing() -> Result<(), &'static str>
+    {
         for text in [
             "fn f() {
                 let x = 1; macro_rules! read { () => { x } } let _ = read!();
@@ -989,13 +1112,15 @@ pub(super) mod macro_tests {
 
     #[test]
     fn visible_macros_follow_scope_pop_and_same_depth_replacement() -> Result<(), &'static str> {
-        let body = lower("fn f() {
+        let body = lower(
+            "fn f() {
             macro_rules! m { () => { 1 } }
             let _ = m!();
             { macro_rules! m { () => { 2 } } let _ = (m!(), m!()); }
             { macro_rules! m { () => { 3 } } let _ = m!(); }
             let _ = m!();
-        }")?;
+        }",
+        )?;
         let view = body.view();
         let count = u32::try_from(view.exprs.len()).map_err(|_| "too many expressions")?;
         let mut expected = ["1", "2", "2", "3", "1"].into_iter();
@@ -1012,18 +1137,23 @@ pub(super) mod macro_tests {
 
     #[test]
     fn nested_macro_ends_restore_the_written_repeat_length() -> Result<(), &'static str> {
-        let body = lower("fn f() {
+        let body = lower(
+            "fn f() {
             macro_rules! one { () => { 1 } }
             macro_rules! n { () => { 2 + one!() } }
             let _ = [0u8; 1 + n!()];
-        }")?;
+        }",
+        )?;
         let view = body.view();
         assert_eq!(view.expansion_calls().count(), 2);
         let count = u32::try_from(view.exprs.len()).map_err(|_| "too many expressions")?;
         for id in (0..count).map(ExprId) {
             if let Expr::Repeat { len, .. } = view.expr(id).map_err(|_| "invalid expression")? {
                 let range = view.expr_range(len).map_err(|_| "missing repeat length range")?;
-                assert_eq!(view.text_at(range).map_err(|_| "invalid repeat length range")?, "1 + n!()");
+                assert_eq!(
+                    view.text_at(range).map_err(|_| "invalid repeat length range")?,
+                    "1 + n!()"
+                );
                 return Ok(());
             }
         }
@@ -1039,7 +1169,8 @@ pub(super) mod match_tests {
     };
 
     fn lower(src: &str) -> Result<ZirBody<'_>, &'static str> {
-        lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| "could not lower body")
+        lower_body(src, Edition::E2024, &mut TestCfg, &mut NoModule)
+            .map_err(|_| "could not lower body")
     }
 
     fn expr_text<'a>(view: &ZirBodyView<'a>, id: ExprId) -> Result<&'a str, &'static str> {
@@ -1050,14 +1181,22 @@ pub(super) mod match_tests {
     fn tail(view: &ZirBodyView<'_>) -> Result<ExprId, &'static str> {
         assert!(view.diags.is_empty(), "{:?}", view.diags);
         let (root, _) = view.body().ok_or("missing body")?;
-        let Expr::Block { tail: Some(tail), .. } = view.expr(root).map_err(|_| "invalid expr")? else {
+        let Expr::Block { tail: Some(tail), .. } = view.expr(root).map_err(|_| "invalid expr")?
+        else {
             return Err("expected tail");
         };
         Ok(tail)
     }
 
-    fn normal(view: &ZirBodyView<'_>, id: ExprId, full: &str, input: &str) -> Result<(ExprId, List), &'static str> {
-        let Expr::Match { scrutinee, arms, source: MatchSource::Normal } = view.expr(id).map_err(|_| "invalid expr")? else {
+    fn normal(
+        view: &ZirBodyView<'_>,
+        id: ExprId,
+        full: &str,
+        input: &str,
+    ) -> Result<(ExprId, List), &'static str> {
+        let Expr::Match { scrutinee, arms, source: MatchSource::Normal } =
+            view.expr(id).map_err(|_| "invalid expr")?
+        else {
             return Err("expected match");
         };
         assert_eq!(expr_text(view, id)?, full);
@@ -1067,10 +1206,8 @@ pub(super) mod match_tests {
 
     #[test]
     fn match_forms_keep_expression_scrutinee_arm_and_body_ranges() -> Result<(), &'static str> {
-        for full in [
-            "match x { 0 => 1, _ => 2 }",
-            "#[outer] match x { #![inner] 0 => 1, _ => 2 }",
-        ] {
+        for full in ["match x { 0 => 1, _ => 2 }", "#[outer] match x { #![inner] 0 => 1, _ => 2 }"]
+        {
             let src = std::format!("fn f() {{ {full} }}");
             let body = lower(&src)?;
             let view = body.view();
@@ -1080,7 +1217,8 @@ pub(super) mod match_tests {
                 let row = arms.start.checked_add(offset).ok_or("arm offset overflow")?;
                 let range = view.row_range(row).map_err(|_| "missing arm range")?;
                 assert_eq!(view.text_at(range).map_err(|_| "invalid arm range")?, arm_text);
-                let arm = Arm::decode(view.row(RowIdx(row)).map_err(|_| "invalid row")?).map_err(|_| "invalid arm")?;
+                let arm = Arm::decode(view.row(RowIdx(row)).map_err(|_| "invalid row")?)
+                    .map_err(|_| "invalid arm")?;
                 assert_eq!(expr_text(&view, arm.body)?, body_text);
             }
         }
@@ -1093,7 +1231,9 @@ pub(super) mod match_tests {
             let src = std::format!("fn f() {{ if {cond_text} {{}} }}");
             let body = lower(&src)?;
             let view = body.view();
-            let Expr::If { cond, then, else_: None } = view.expr(tail(&view)?).map_err(|_| "invalid expr")? else {
+            let Expr::If { cond, then, else_: None } =
+                view.expr(tail(&view)?).map_err(|_| "invalid expr")?
+            else {
                 return Err("expected if");
             };
             let (_, arms) = normal(&view, cond, cond_text, "x")?;
@@ -1108,17 +1248,22 @@ pub(super) mod match_tests {
         let body = lower("fn f() { match x; match y { _ => 1 } }")?;
         let view = body.view();
         let mut diags = view.diags();
-        let diag = diags.next().ok_or("missing syntax diagnostic")?.map_err(|_| "invalid diagnostic")?;
+        let diag =
+            diags.next().ok_or("missing syntax diagnostic")?.map_err(|_| "invalid diagnostic")?;
         assert_eq!(diag.kind, DiagKind::Syntax);
         assert!(diags.next().is_none());
         let (root, _) = view.body().ok_or("missing body")?;
-        let Expr::Block { stmts, tail: Some(last), .. } = view.expr(root).map_err(|_| "invalid expr")? else {
+        let Expr::Block { stmts, tail: Some(last), .. } =
+            view.expr(root).map_err(|_| "invalid expr")?
+        else {
             return Err("expected block");
         };
         let [stmt] = view.ids(stmts).map_err(|_| "invalid ids")? else {
             return Err("expected one statement");
         };
-        let Stmt::Expr { expr, semi: true } = view.stmt(StmtId(*stmt)).map_err(|_| "invalid stmt")? else {
+        let Stmt::Expr { expr, semi: true } =
+            view.stmt(StmtId(*stmt)).map_err(|_| "invalid stmt")?
+        else {
             return Err("expected statement");
         };
         assert_eq!(view.expr(expr).map_err(|_| "invalid expr")?, Expr::Missing);

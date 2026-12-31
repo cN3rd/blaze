@@ -42,12 +42,12 @@ use std::boxed::Box;
 use std::format;
 use std::vec::Vec;
 
+use blaze_typeck::{self as tc, Checked, ItemKey, PNode, PTy, Shape};
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use std::string::String;
 use std::vec::Vec as CapVec;
-use blaze_typeck::{self as tc, Checked, ItemKey, PNode, PTy, Shape};
 
 mod slots;
 
@@ -141,7 +141,9 @@ impl Coerced {
             }
             let source = match prior {
                 Some((last, source)) if last == expr => Some(source),
-                Some(_) | None => usize::try_from(expr.0).ok().and_then(|i| c.expr_ty.get(i)).copied(),
+                Some(_) | None => {
+                    usize::try_from(expr.0).ok().and_then(|i| c.expr_ty.get(i)).copied()
+                }
             };
             let Some(source) = source else {
                 self.open_all = true;
@@ -164,40 +166,73 @@ impl Coerced {
                     // An upcast: the vtable is made from the one the object holds, whose types
                     // were read where that object was made.
                     (PNode::Dynamic(_), PNode::Dynamic(_)) => {}
-                    (_, PNode::Dynamic(l)) => match (shape_of(t, from), tc::object_principal(t, *l)) {
-                        (Some(s), p) => {
-                            self.shapes.insert(s);
-                            if let Some(p) = p {
-                                self.tables.insert((p, s));
+                    (_, PNode::Dynamic(l)) => {
+                        match (shape_of(t, from), tc::object_principal(t, *l)) {
+                            (Some(s), p) => {
+                                self.shapes.insert(s);
+                                if let Some(p) = p {
+                                    self.tables.insert((p, s));
+                                }
                             }
-                        },
-                        (None, Some(p)) => { self.open.push(p) },
-                        // A `dyn` of auto traits alone has no method in its vtable (the
-                        // Reference, "Auto traits": they have no associated items): no trait fn
-                        // is called through it.
-                        (None, None) => {}
-                    },
-                    (PNode::Ref(_, x) | PNode::Ptr(_, x), PNode::Ref(_, y) | PNode::Ptr(_, y)) =>
-                        { pairs.push((*x, *y)) },
-                    (PNode::Adt(ka, la), PNode::Adt(kb, lb)) if ka == kb => match (t.list(*la), t.list(*lb)) {
-                        (Ok(xs), Ok(ys)) if xs.len() == ys.len() => {
-                            pairs.extend(xs.iter().copied().zip(ys.iter().copied()));
+                            (None, Some(p)) => self.open.push(p),
+                            // A `dyn` of auto traits alone has no method in its vtable (the
+                            // Reference, "Auto traits": they have no associated items): no trait fn
+                            // is called through it.
+                            (None, None) => {}
                         }
-                        (Ok(_), Ok(_)) | (Err(_), _) | (Ok(_), Err(_)) => {
-                            self.open_all = true;
-                            break;
+                    }
+                    (PNode::Ref(_, x) | PNode::Ptr(_, x), PNode::Ref(_, y) | PNode::Ptr(_, y)) => {
+                        pairs.push((*x, *y))
+                    }
+                    (PNode::Adt(ka, la), PNode::Adt(kb, lb)) if ka == kb => {
+                        match (t.list(*la), t.list(*lb)) {
+                            (Ok(xs), Ok(ys)) if xs.len() == ys.len() => {
+                                pairs.extend(xs.iter().copied().zip(ys.iter().copied()));
+                            }
+                            (Ok(_), Ok(_)) | (Err(_), _) | (Ok(_), Err(_)) => {
+                                self.open_all = true;
+                                break;
+                            }
                         }
-                    },
+                    }
                     // No `dyn` below: a slice's unsizing (`[T; N]` to `[T]`), or a part the two
                     // sides share.
-                    (_, PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                        | PNode::Str | PNode::Never | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_)
-                        | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-                        | PNode::Slice(_) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..)
-                        | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                        | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                        | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::ExTrait(..)
-                        | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_)) => {}
+                    (
+                        _,
+                        PNode::Bool
+                        | PNode::Char
+                        | PNode::Int(_)
+                        | PNode::Uint(_)
+                        | PNode::Float(_)
+                        | PNode::Str
+                        | PNode::Never
+                        | PNode::Tuple(_)
+                        | PNode::Record(..)
+                        | PNode::Union(_)
+                        | PNode::Ref(..)
+                        | PNode::OutRef(_)
+                        | PNode::Ptr(..)
+                        | PNode::Array(..)
+                        | PNode::Slice(_)
+                        | PNode::Pat(..)
+                        | PNode::Adt(..)
+                        | PNode::FnDef(..)
+                        | PNode::FnPtr(..)
+                        | PNode::Closure { .. }
+                        | PNode::Future(..)
+                        | PNode::Coroutine { .. }
+                        | PNode::Param(_)
+                        | PNode::Alias { .. }
+                        | PNode::Opaque(..)
+                        | PNode::Infer
+                        | PNode::Error
+                        | PNode::ConstValue { .. }
+                        | PNode::ConstParam(_)
+                        | PNode::ExTrait(..)
+                        | PNode::ExProj { .. }
+                        | PNode::ExAuto(_)
+                        | PNode::Foreign(_),
+                    ) => {}
                 }
             }
         }
@@ -268,13 +303,14 @@ impl Instances {
         let how = match decided {
             Some(Reached::AtInstance) => AT_INSTANCE,
             Some(Reached::AtObject) => AT_OBJECT,
-            Some(Reached::Checked | Reached::NoBody | Reached::Ctor | Reached::Failed { .. }) | None => return,
+            Some(Reached::Checked | Reached::NoBody | Reached::Ctor | Reached::Failed { .. })
+            | None => return,
         };
         match self.decided.get_mut(&k) {
             Some(h) => *h |= how,
             None => {
                 self.decided.insert(k, how);
-            },
+            }
         }
     }
 
@@ -289,7 +325,9 @@ impl Instances {
     pub(super) fn finish(self, census: &mut Census<'_>) {
         for clash in self.key_failures.into_iter() {
             let failed = Reached::Failed {
-                class: Box::from(clash.reason()), detail: format!("{clash}").into_boxed_str(), refusal: None,
+                class: Box::from(clash.reason()),
+                detail: format!("{clash}").into_boxed_str(),
+                refusal: None,
             };
             if let Some((_, outcome)) = census.fns.iter_mut().find(|(k, _)| *k == clash.key) {
                 *outcome = failed;
@@ -313,7 +351,15 @@ impl Instances {
     /// fn queued is an edge ([`Census::edges`]) from the trait's fn decided at the call, or from
     /// [`AMBIENT`] for a question the builder asks on its own (drop glue, an overloaded index or
     /// dereference, `.await`). `inits` holds the coercions the reached initializers make.
-    pub(super) fn round(&mut self, r: &mut Records<'_, '_>, firsts: &[&Checked<'_>], census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced, queue: &mut Vec<(ItemKey, Option<Reached>)>) -> bool {
+    pub(super) fn round(
+        &mut self,
+        r: &mut Records<'_, '_>,
+        firsts: &[&Checked<'_>],
+        census: &mut Census<'_>,
+        needs: &BackNeeds,
+        inits: &Coerced,
+        queue: &mut Vec<(ItemKey, Option<Reached>)>,
+    ) -> bool {
         let add = |tys: tc::PTys<'_>, shapes: &mut Set<Shape, foldhash::fast::FixedState>| {
             for i in (0..=u32::MAX).take(tys.len()) {
                 if let Some(s) = shape_of(tys, PTy(i)) {
@@ -343,16 +389,17 @@ impl Instances {
         // such a fn is met: the closure makes trait heads).
         let mut open = CapVec::new();
         let object_only = fns.iter().any(|m| m.how & (AT_INSTANCE | BY_BUILDER) == 0);
-        let open_all = object_only && (self.coerced.open_all || inits.open_all || {
-            {
-                let mut principals = CapVec::new();
-                principals.extend_from_slice(self.coerced.open.as_slice());
-                principals.extend_from_slice(inits.open.as_slice());
-                principals.sort_unstable();
-                dedup_sorted(&mut principals);
-                !supertrait_closure(r, principals.as_slice(), &mut open)
-            }
-        });
+        let open_all = object_only
+            && (self.coerced.open_all || inits.open_all || {
+                {
+                    let mut principals = CapVec::new();
+                    principals.extend_from_slice(self.coerced.open.as_slice());
+                    principals.extend_from_slice(inits.open.as_slice());
+                    principals.sort_unstable();
+                    dedup_sorted(&mut principals);
+                    !supertrait_closure(r, principals.as_slice(), &mut open)
+                }
+            });
         open.sort_unstable();
         let mut coerced = CapVec::new();
         coerced.extend(self.coerced.shapes.iter().copied());
@@ -364,7 +411,9 @@ impl Instances {
         let shapes = &mut shapes;
         let before = queue.len();
         for m in fns.iter() {
-            let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0 || open_all || open.binary_search(&m.trait_).is_ok();
+            let wide = m.how & (AT_INSTANCE | BY_BUILDER) != 0
+                || open_all
+                || open.binary_search(&m.trait_).is_ok();
             shapes.clear();
             if wide {
                 shapes.push(Shape::Param);
@@ -376,12 +425,20 @@ impl Instances {
                     shapes.extend_from_slice(met_sorted.as_slice());
                 } else {
                     let met = &self.shapes;
-                    let filed: &[Shape] = self.by_trait.get(&m.trait_).map_or(&[], |v| v.as_slice());
+                    let filed: &[Shape] =
+                        self.by_trait.get(&m.trait_).map_or(&[], |v| v.as_slice());
                     let lowered = match self.at_param.get(&m.trait_) {
                         Some(AtParam::Lowered(v)) => v.as_slice(),
                         Some(AtParam::Gap) | None => &[],
                     };
-                    shapes.extend(filed.iter().chain(self.unread_shapes.iter()).chain(lowered.iter()).copied().filter(|s| met.contains(s)));
+                    shapes.extend(
+                        filed
+                            .iter()
+                            .chain(self.unread_shapes.iter())
+                            .chain(lowered.iter())
+                            .copied()
+                            .filter(|s| met.contains(s)),
+                    );
                 }
             } else if m.how & AT_OBJECT != 0 {
                 shapes.extend_from_slice(coerced.as_slice());
@@ -423,7 +480,8 @@ impl Instances {
                     queue.push((m.f, None));
                     note_edges(&mut census.edges, source, &[(m.f, None)], &[]);
                 }
-                let hook_lang = if m.name.as_str() == "eq" && is_lang_trait(tc::LangItem::PartialEq) {
+                let hook_lang = if m.name.as_str() == "eq" && is_lang_trait(tc::LangItem::PartialEq)
+                {
                     Some("blaze_auto_partial_eq")
                 } else if m.name.as_str() == "hash" && is_lang_trait(tc::LangItem::Hash) {
                     Some("blaze_auto_hash")
@@ -434,7 +492,9 @@ impl Instances {
                 };
                 // Required methods have no body to remove their declaration. Requeuing
                 // their hook every round would keep an otherwise exhausted walk alive.
-                if let Some(lang) = hook_lang.filter(|_| last_hook_source.replace(source) != Some(source)) {
+                if let Some(lang) =
+                    hook_lang.filter(|_| last_hook_source.replace(source) != Some(source))
+                {
                     if let Some(hook_lib) = r.index.lang(lang) {
                         let hook_key = match r.keys.file_asked_key(r.names, hook_lib) {
                             Ok(key) => {
@@ -468,7 +528,9 @@ impl Instances {
                         // functions"), walked once as the trait's own member. A required fn
                         // left out is the checker's E0046, never reached here.
                         None => {
-                            if (self.declared.contains_key(&m.f) || m.how & IN_TABLE != 0) && r.store.fns.get(&m.f).is_some_and(|h| h.has_body) {
+                            if (self.declared.contains_key(&m.f) || m.how & IN_TABLE != 0)
+                                && r.store.fns.get(&m.f).is_some_and(|h| h.has_body)
+                            {
                                 queue.push((m.f, None));
                             }
                         }
@@ -481,15 +543,25 @@ impl Instances {
     }
 
     /// The trait fns to ask about this round, each once, sorted by key, with how each was met.
-    fn met(&mut self, r: &mut Records<'_, '_>, census: &mut Census<'_>, needs: &BackNeeds, inits: &Coerced) -> CapVec<Met> {
+    fn met(
+        &mut self,
+        r: &mut Records<'_, '_>,
+        census: &mut Census<'_>,
+        needs: &BackNeeds,
+        inits: &Coerced,
+    ) -> CapVec<Met> {
         let mut fns: Vec<Met> = Vec::new();
         for (k, outcome) in census.fns.iter() {
             let how = match outcome {
                 Reached::AtInstance => AT_INSTANCE,
                 Reached::AtObject => AT_OBJECT,
-                Reached::Checked | Reached::NoBody | Reached::Ctor | Reached::Failed { .. } => continue,
+                Reached::Checked | Reached::NoBody | Reached::Ctor | Reached::Failed { .. } => {
+                    continue;
+                }
             };
-            if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
+            if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) =
+                r.keys.origin(*k)
+            {
                 {
                     let name = str::to_owned(name);
                     fns.push(Met { trait_: *container, f: *k, name, how });
@@ -499,7 +571,9 @@ impl Instances {
         // The sites' decisions the census no longer holds (a provided fn walked as a body too):
         // merged with the rows above by key below.
         for (k, &how) in self.decided.iter() {
-            if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) = r.keys.origin(*k) {
+            if let Some(Origin::Member { container, kind: MemberKind::Fn, name }) =
+                r.keys.origin(*k)
+            {
                 {
                     let name = str::to_owned(name);
                     fns.push(Met { trait_: *container, f: *k, name, how });
@@ -521,11 +595,15 @@ impl Instances {
         ];
         for (_, lang, name) in builder.into_iter().filter(|(needed, _, _)| *needed) {
             let Some(lib) = r.index.lang(lang) else { continue };
-            match r.keys.item(lib).and_then(|tr| r.keys.member(tr, MemberKind::Fn, name).map(|f| (tr, f))) {
+            match r
+                .keys
+                .item(lib)
+                .and_then(|tr| r.keys.member(tr, MemberKind::Fn, name).map(|f| (tr, f)))
+            {
                 Ok((tr, f)) => {
                     let name = str::to_owned(name);
                     fns.push(Met { trait_: tr, f, name, how: BY_BUILDER });
-                },
+                }
                 // Two origins under the fn's key: refused by name, as the walk's own entries are.
                 Err(clash) => {
                     note_edges(&mut census.edges, AMBIENT, &[(clash.key, None)], &[]);
@@ -565,7 +643,11 @@ impl Instances {
                         if let Some(b) = r.buckets.as_ref() {
                             ks.extend(b.shapeless_unread().into_iter());
                             // Narrowed as the `(trait_, Param)` question just answered was.
-                            ks.extend_from_slice(&b.negative_of(trait_, Shape::Param, b.home_of(trait_, Shape::Param)));
+                            ks.extend_from_slice(&b.negative_of(
+                                trait_,
+                                Shape::Param,
+                                b.home_of(trait_, Shape::Param),
+                            ));
                         }
                         let view = r.store.tys.view();
                         let mut lowered = CapVec::new();
@@ -597,14 +679,12 @@ impl Instances {
         if self.by_trait_of != Some(filed) {
             self.by_trait.clear();
             let by_trait = &mut self.by_trait;
-            b.each_trait_bucket(|t, s| {
-                match by_trait.get_mut(&t) {
-                    Some(v) => v.push(s),
-                    None => {
-                        let mut v = CapVec::new();
-                        v.push(s);
-                        by_trait.insert(t, v);
-                    }
+            b.each_trait_bucket(|t, s| match by_trait.get_mut(&t) {
+                Some(v) => v.push(s),
+                None => {
+                    let mut v = CapVec::new();
+                    v.push(s);
+                    by_trait.insert(t, v);
                 }
             });
             for v in self.by_trait.values_mut() {
@@ -612,7 +692,7 @@ impl Instances {
             }
             self.unread_shapes.clear();
             let unread = &mut self.unread_shapes;
-            b.each_unread_shape(|s| { unread.push(s) });
+            b.each_unread_shape(|s| unread.push(s));
             self.unread_shapes.sort_unstable();
             self.by_trait_of = Some(filed);
         }
@@ -622,8 +702,11 @@ impl Instances {
 
 /// Fills `out` with `principals` and every trait their supertrait clauses name, transitively (a
 /// work list); whether it is whole (each trait's head made, within [`MOST_SUPERTRAITS`]).
-fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut CapVec<ItemKey>) -> bool
-{
+fn supertrait_closure(
+    r: &mut Records<'_, '_>,
+    principals: &[ItemKey],
+    out: &mut CapVec<ItemKey>,
+) -> bool {
     let mut stack = CapVec::new();
     let stack = &mut stack;
     stack.extend_from_slice(principals);
@@ -644,8 +727,14 @@ fn supertrait_closure(r: &mut Records<'_, '_>, principals: &[ItemKey], out: &mut
         let Some(def) = r.store.trait_defs.probe(t).loaded() else { return false };
         for c in def.supertraits.iter() {
             match c {
-                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => stack.push(*trait_),
-                tc::PClause::Const { .. } | tc::PClause::ForFields { .. } | tc::PClause::TypeOutlives { .. } | tc::PClause::RegionOutlives { .. } | tc::PClause::RowLacks { .. } => {}
+                tc::PClause::Trait { trait_, .. } | tc::PClause::Projection { trait_, .. } => {
+                    stack.push(*trait_)
+                }
+                tc::PClause::Const { .. }
+                | tc::PClause::ForFields { .. }
+                | tc::PClause::TypeOutlives { .. }
+                | tc::PClause::RegionOutlives { .. }
+                | tc::PClause::RowLacks { .. } => {}
             }
         }
     }

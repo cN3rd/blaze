@@ -24,7 +24,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as
 //! tests/names_groups_shelf.rs.
 
-
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};
@@ -158,9 +157,17 @@ fn table_kind(c: &blaze_scope::resolve::CrateNames<'_>, table: ItemKey) -> &'sta
     if c.tables.enums.contains_key(&table) {
         "enum"
     } else if c.tree.by_key.contains_key(&table) {
-        if c.done.contains_key(&table) { "walked module, done, in no group" } else { "walked module, not done" }
+        if c.done.contains_key(&table) {
+            "walked module, done, in no group"
+        } else {
+            "walked module, not done"
+        }
     } else if c.made.contains_key(&table) {
-        if c.done.contains_key(&table) { "made module, done, in no group" } else { "made module, not done" }
+        if c.done.contains_key(&table) {
+            "made module, done, in no group"
+        } else {
+            "made module, not done"
+        }
     } else if c.tables.members.contains_key(&table) {
         "trait or impl"
     } else if c.tables.texts.contains_key(&table) {
@@ -175,18 +182,29 @@ fn table_kind(c: &blaze_scope::resolve::CrateNames<'_>, table: ItemKey) -> &'sta
 fn reach(label: &str, main: &str) {
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/reach/src/main.rs".to_string(), main.to_string())];
     let edition = must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "reach", dir: "/reach/", root: "/reach/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "reach",
+        dir: "/reach/",
+        root: "/reach/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let t0 = Instant::now();
-    let names = inputs.resolve_with(&crates, &Grouped).unwrap_or_else(|e| panic!("resolve_crates with groups: {e}"));
+    let names = inputs
+        .resolve_with(&crates, &Grouped)
+        .unwrap_or_else(|e| panic!("resolve_crates with groups: {e}"));
     let solve_s = t0.elapsed().as_secs_f64();
 
     let all = names.crates();
-    let root = must_some(all.iter().position(|c| c.name == "reach"), "the root crate is in the graph");
+    let root =
+        must_some(all.iter().position(|c| c.name == "reach"), "the root crate is in the graph");
     // Each written module's group.
     let mut at: HashMap<ItemKey, (usize, usize)> = HashMap::new();
     for (k, c) in all.iter().enumerate() {
@@ -207,7 +225,8 @@ fn reach(label: &str, main: &str) {
     let mut root_cells: Vec<BTreeSet<(ItemKey, [u8; 16])>> = vec![BTreeSet::new(); all.len()];
     let mut unmapped = vec![0usize; all.len()];
     // The reads of a table no group holds, by (crate, read kind, table kind): count, an example.
-    let mut unmapped_kinds: std::collections::BTreeMap<(String, &str, &str), (usize, String)> = std::collections::BTreeMap::new();
+    let mut unmapped_kinds: std::collections::BTreeMap<(String, &str, &str), (usize, String)> =
+        std::collections::BTreeMap::new();
     while let Some((k, gi)) = todo.pop_front() {
         for r in all[k].groups[gi].reads.iter() {
             let target = match *r {
@@ -263,10 +282,14 @@ fn reach(label: &str, main: &str) {
                             GroupRead::Expansion { .. } => "expansion",
                         };
                         let kind = table_kind(all[tk], target);
-                        let e = unmapped_kinds.entry((all[tk].name.to_string(), read, kind)).or_insert((0, String::new()));
+                        let e = unmapped_kinds
+                            .entry((all[tk].name.to_string(), read, kind))
+                            .or_insert((0, String::new()));
                         e.0 += 1;
                         if e.1.is_empty() {
-                            e.1 = all[tk].path_of(target).map_or_else(|| format!("{target:?}"), str::to_string);
+                            e.1 = all[tk]
+                                .path_of(target)
+                                .map_or_else(|| format!("{target:?}"), str::to_string);
                         }
                     }
                 }
@@ -287,19 +310,30 @@ fn reach(label: &str, main: &str) {
     let mut mismatched: Vec<String> = Vec::new();
     let mut rows: Vec<Row> = Vec::new();
     for (k, c) in all.iter().enumerate() {
-        let mut row = Row { name: c.name.to_string(), modules: c.done.len(), groups: c.groups.len(), ..Row::default() };
+        let mut row = Row {
+            name: c.name.to_string(),
+            modules: c.done.len(),
+            groups: c.groups.len(),
+            ..Row::default()
+        };
         if let Some(lazy) = lazy.as_ref().filter(|_| k != root) {
             let got = &lazy.demanded[k];
             row.on_demand = got.groups.len();
             row.walks = lazy.walks[k];
             for grp in got.groups.iter() {
                 match at.get(&grp.members[0]) {
-                    Some(&(wk, wg)) if wk == k && all[k].groups[wg].members[..] == grp.members[..] && all[k].groups[wg].bytes[..] == grp.bytes[..] => {
+                    Some(&(wk, wg))
+                        if wk == k
+                            && all[k].groups[wg].members[..] == grp.members[..]
+                            && all[k].groups[wg].bytes[..] == grp.bytes[..] =>
+                    {
                         if !reached[k][wg] {
                             row.outside += 1;
                         }
                     }
-                    Some(_) | None => mismatched.push(format!("{}: {:?}", c.name, c.path_of(grp.members[0]))),
+                    Some(_) | None => {
+                        mismatched.push(format!("{}: {:?}", c.name, c.path_of(grp.members[0])))
+                    }
                 }
             }
         }
@@ -325,7 +359,10 @@ fn reach(label: &str, main: &str) {
         said.push('\n');
     };
     // First, so a 30-line window of the output holds it.
-    let (want, got, out): (usize, usize, usize) = rows.iter().enumerate().filter(|(k, _)| *k != root).fold((0, 0, 0), |a, (_, r)| (a.0 + r.reached_groups, a.1 + r.on_demand, a.2 + r.outside));
+    let (want, got, out): (usize, usize, usize) =
+        rows.iter().enumerate().filter(|(k, _)| *k != root).fold((0, 0, 0), |a, (_, r)| {
+            (a.0 + r.reached_groups, a.1 + r.on_demand, a.2 + r.outside)
+        });
     match (&lazy, &refused) {
         (Some(lazy), _) => {
             // B2's floor: one walk per crate read (its tree record taken by every one-group
@@ -334,7 +371,8 @@ fn reach(label: &str, main: &str) {
             let walks: usize = deps().map(|k| lazy.walks[k]).sum();
             let walked = deps().filter(|&k| lazy.walks[k] > 0).count();
             let most = deps().max_by_key(|&k| (lazy.walks[k], core::cmp::Reverse(k)));
-            let most = most.map_or_else(String::new, |k| format!("{} {}", all[k].name, lazy.walks[k]));
+            let most =
+                most.map_or_else(String::new, |k| format!("{} {}", all[k].name, lazy.walks[k]));
             let one_group: usize = deps().map(|k| lazy.one_group_solves[k]).sum();
             say(format!(
                 "ONDEMAND {label}: {got} groups solved on demand against {want} predicted by the reach, {out} of them outside it; walks {walks} over {walked} crates walked (most: {most}; floor 1 a crate); {one_group} one-group solves; {} root solves; {:.2} s (the whole solve {solve_s:.2} s); {} groups not byte-equal; by crate: {}",
@@ -344,12 +382,19 @@ fn reach(label: &str, main: &str) {
                 lazy.counts
             ))
         }
-        (None, refused) => say(format!("ONDEMAND {label}: REFUSED after {lazy_s:.2} s (predicted reach {want} groups): {}", refused.as_deref().unwrap_or("?"))),
+        (None, refused) => say(format!(
+            "ONDEMAND {label}: REFUSED after {lazy_s:.2} s (predicted reach {want} groups): {}",
+            refused.as_deref().unwrap_or("?")
+        )),
     }
     say(format!("ROOT {label}: {}", rows[root].line("crate")));
-    let mut deps: Vec<Row> = rows.iter().enumerate().filter(|(k, _)| *k != root).map(|(_, r)| r.clone()).collect();
+    let mut deps: Vec<Row> =
+        rows.iter().enumerate().filter(|(k, _)| *k != root).map(|(_, r)| r.clone()).collect();
     deps.sort_by(|a, b| b.modules.cmp(&a.modules).then_with(|| a.name.cmp(&b.name)));
-    let mut rest = Row { name: format!("the other {} crates", deps.len().saturating_sub(24)), ..Row::default() };
+    let mut rest = Row {
+        name: format!("the other {} crates", deps.len().saturating_sub(24)),
+        ..Row::default()
+    };
     let mut total = Row { name: format!("{} dependencies", deps.len()), ..Row::default() };
     for (i, d) in deps.iter().enumerate() {
         if i < 24 {
@@ -370,17 +415,31 @@ fn reach(label: &str, main: &str) {
     let out = std::env::temp_dir().join(format!("names_reach_shelf.{label}.out"));
     std::fs::write(&out, said).unwrap_or_else(|e| panic!("writing {}: {e}", out.display()));
 
-    assert!(rows[root].reached_groups == rows[root].groups, "the root's own groups are all in its closure");
-    assert!(mismatched.is_empty(), "groups solved on demand that are not byte-equal to the whole solve's: {mismatched:?}");
+    assert!(
+        rows[root].reached_groups == rows[root].groups,
+        "the root's own groups are all in its closure"
+    );
+    assert!(
+        mismatched.is_empty(),
+        "groups solved on demand that are not byte-equal to the whole solve's: {mismatched:?}"
+    );
     if let Some(lazy) = lazy.as_ref() {
         let root_lazy = must_some(lazy.roots[root], "the root was solved");
         assert!(
-            root_lazy.groups.len() == all[root].groups.len() && root_lazy.groups.iter().zip(all[root].groups.iter()).all(|(a, b)| a.bytes[..] == b.bytes[..]),
+            root_lazy.groups.len() == all[root].groups.len()
+                && root_lazy
+                    .groups
+                    .iter()
+                    .zip(all[root].groups.iter())
+                    .all(|(a, b)| a.bytes[..] == b.bytes[..]),
             "the root's groups on demand differ from the whole solve's"
         );
     }
     let std_row = must_some(rows.iter().find(|r| r.name == "std"), "std is in the graph");
-    assert!(std_row.reached_groups > 0, "`{label}`'s root reads nothing of std: the reads are not recorded");
+    assert!(
+        std_row.reached_groups > 0,
+        "`{label}`'s root reads nothing of std: the reads are not recorded"
+    );
 }
 
 // One solve of the shelf each, about a minute in a test build: asked by name

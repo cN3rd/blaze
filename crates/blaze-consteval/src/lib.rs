@@ -47,14 +47,23 @@ mod tests;
 
 use blaze_ids::ContentId;
 use blaze_typeck::{
-    AdjustKind, BodyView, Checked, Def, ExprId, Fetch, ItemKey, List, PTy, PTys, PatId, PortableTys, Range, UnionPat,
+    AdjustKind, BodyView, Checked, Def, ExprId, Fetch, ItemKey, List, PTy, PTys, PatId,
+    PortableTys, Range, UnionPat,
 };
 
 pub use error::{At, ConstError, Op, PanicPart, Refusal};
-pub use layout::{IntRepr, Layout, LayoutCx, LayoutFacts, Layouts, Missing, PtrBytes, ReprAttrs, TagWrite, TargetLayout, ValidRange};
+pub use layout::{
+    IntRepr, Layout, LayoutCx, LayoutFacts, Layouts, Missing, PtrBytes, ReprAttrs, TagWrite,
+    TargetLayout, ValidRange,
+};
 pub use lit::LitError;
-pub use machine::{Answer, Codes, Need, NeedKind, Outcome, Settle, eval_discriminant, eval_len, value_of};
-pub use record::{ConstFn, ConstRecord, ConstTypeId, ConstVtable, DataAlloc, DataRecord, DataReloc, DataTarget, RecordKey, TypeIdTarget, frt_hash};
+pub use machine::{
+    Answer, Codes, Need, NeedKind, Outcome, Settle, eval_discriminant, eval_len, value_of,
+};
+pub use record::{
+    ConstFn, ConstRecord, ConstTypeId, ConstVtable, DataAlloc, DataRecord, DataReloc, DataTarget,
+    RecordKey, TypeIdTarget, frt_hash,
+};
 
 pub(crate) fn call_kind(world: &impl ConstWorld, caller: ItemKey, item: ItemKey) -> FnKind {
     let kind = world.fn_kind(item);
@@ -152,7 +161,13 @@ pub struct Typed<'b> {
 
 impl<'b> Typed<'b> {
     /// The body `body`, checked as `checked`, of the item whose text is `text`.
-    pub fn new(body: BodyView<'b>, checked: &'b Checked<'_>, text: &'b str, lits: Lits<'b>, hash: ContentId) -> Typed<'b> {
+    pub fn new(
+        body: BodyView<'b>,
+        checked: &'b Checked<'_>,
+        text: &'b str,
+        lits: Lits<'b>,
+        hash: ContentId,
+    ) -> Typed<'b> {
         Typed {
             body,
             text,
@@ -162,15 +177,38 @@ impl<'b> Typed<'b> {
             expr_ty: &checked.expr_ty,
             pat_ty: &checked.pat_ty,
             local_ty: &checked.local_ty,
-            adjusts: (checked.adjusts.column::<0>(), checked.adjusts.column::<1>(), checked.adjusts.column::<2>()),
-            callees: (checked.callees.column::<0>(), checked.callees.column::<1>(), checked.callees.column::<2>()),
-            fields: (checked.fields.column::<0>(), checked.fields.column::<1>(), checked.fields.column::<2>()),
+            adjusts: (
+                checked.adjusts.column::<0>(),
+                checked.adjusts.column::<1>(),
+                checked.adjusts.column::<2>(),
+            ),
+            callees: (
+                checked.callees.column::<0>(),
+                checked.callees.column::<1>(),
+                checked.callees.column::<2>(),
+            ),
+            fields: (
+                checked.fields.column::<0>(),
+                checked.fields.column::<1>(),
+                checked.fields.column::<2>(),
+            ),
             expr_defs: (checked.expr_defs.column::<0>(), checked.expr_defs.column::<1>()),
             pat_defs: (checked.pat_defs.column::<0>(), checked.pat_defs.column::<1>()),
             const_args: (checked.const_args.column::<0>(), checked.const_args.column::<1>()),
-            pat_const_args: (checked.pat_const_args.column::<0>(), checked.pat_const_args.column::<1>()),
-            default_fields: (checked.default_fields.column::<0>(), checked.default_fields.column::<1>(), checked.default_fields.column::<2>()),
-            fru_fields: (checked.fru_fields.column::<0>(), checked.fru_fields.column::<1>(), checked.fru_fields.column::<2>()),
+            pat_const_args: (
+                checked.pat_const_args.column::<0>(),
+                checked.pat_const_args.column::<1>(),
+            ),
+            default_fields: (
+                checked.default_fields.column::<0>(),
+                checked.default_fields.column::<1>(),
+                checked.default_fields.column::<2>(),
+            ),
+            fru_fields: (
+                checked.fru_fields.column::<0>(),
+                checked.fru_fields.column::<1>(),
+                checked.fru_fields.column::<2>(),
+            ),
             union_pats: (checked.union_pats.column::<0>(), checked.union_pats.column::<1>()),
             skip_adjusts: None,
         }
@@ -178,15 +216,20 @@ impl<'b> Typed<'b> {
 
     /// A row found by key must exist in every parallel payload column.
     fn columns_valid(&self) -> bool {
-        self.adjusts.0.len() == self.adjusts.1.len() && self.adjusts.0.len() == self.adjusts.2.len()
-            && self.callees.0.len() == self.callees.1.len() && self.callees.0.len() == self.callees.2.len()
-            && self.fields.0.len() == self.fields.1.len() && self.fields.0.len() == self.fields.2.len()
+        self.adjusts.0.len() == self.adjusts.1.len()
+            && self.adjusts.0.len() == self.adjusts.2.len()
+            && self.callees.0.len() == self.callees.1.len()
+            && self.callees.0.len() == self.callees.2.len()
+            && self.fields.0.len() == self.fields.1.len()
+            && self.fields.0.len() == self.fields.2.len()
             && self.expr_defs.0.len() == self.expr_defs.1.len()
             && self.pat_defs.0.len() == self.pat_defs.1.len()
             && self.const_args.0.len() == self.const_args.1.len()
             && self.pat_const_args.0.len() == self.pat_const_args.1.len()
-            && self.default_fields.0.len() == self.default_fields.1.len() && self.default_fields.0.len() == self.default_fields.2.len()
-            && self.fru_fields.0.len() == self.fru_fields.1.len() && self.fru_fields.0.len() == self.fru_fields.2.len()
+            && self.default_fields.0.len() == self.default_fields.1.len()
+            && self.default_fields.0.len() == self.default_fields.2.len()
+            && self.fru_fields.0.len() == self.fru_fields.1.len()
+            && self.fru_fields.0.len() == self.fru_fields.2.len()
             && self.union_pats.0.len() == self.union_pats.1.len()
     }
 
@@ -256,7 +299,9 @@ impl core::fmt::Display for Fact {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             Fact::Text => "its head was not read: no text is held for it",
-            Fact::Crate => "its head was not read: its crate, or the crate's edition or cfg, is not known",
+            Fact::Crate => {
+                "its head was not read: its crate, or the crate's edition or cfg, is not known"
+            }
             Fact::Head => "its head is written and did not lower",
             Fact::IntrinsicName => "it is a `#[rustc_intrinsic]` and no name is held for it",
             Fact::Signature => "it is an impl's fn whose signature is not made",
@@ -284,7 +329,9 @@ pub enum FnTraitMethod {
     Found(ItemKey),
     Absent,
     /// The trait exists, but its members have not been loaded yet.
-    Pending { trait_: ItemKey },
+    Pending {
+        trait_: ItemKey,
+    },
 }
 
 /// Everything the evaluator reads from outside the body. Implemented by the driver over the
@@ -317,7 +364,11 @@ pub trait ConstWorld: LayoutFacts {
         false
     }
     /// Resolve a precondition to its predicate body, never by spelling.
-    fn requires_predicate(&self, _callee: ItemKey, _pred_expr: ExprId) -> Option<const_requires::RequiresPredicate> {
+    fn requires_predicate(
+        &self,
+        _callee: ItemKey,
+        _pred_expr: ExprId,
+    ) -> Option<const_requires::RequiresPredicate> {
         None
     }
     /// Checks `#[rustc_const_unstable]` stability when `caller` calls `callee` in const-eval.
@@ -325,13 +376,22 @@ pub trait ConstWorld: LayoutFacts {
     /// `caller` does not enable that feature (via `#![feature(..)]`,
     /// `#[rustc_allow_const_fn_unstable(..)]`, or `staged_api`). Mirrors `World::const_call`
     /// in `blaze-typeck` so check-time and eval-time enforce the exact same stability gate.
-    fn const_unstable_denied(&self, _caller: ItemKey, _callee: ItemKey) -> Option<blaze_typeck::Name> {
+    fn const_unstable_denied(
+        &self,
+        _caller: ItemKey,
+        _callee: ItemKey,
+    ) -> Option<blaze_typeck::Name> {
         None
     }
     /// The item that runs for an associated fn or const at ground arguments `args` (impl
     /// selection: `blaze_typeck::resolve_instance`); an inherent item resolves to itself.
-    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Option<(ItemKey, List)> {
-    let scratch = alloc::alloc::Global;
+    fn resolve(
+        &self,
+        item: ItemKey,
+        args: List,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<(ItemKey, List)> {
+        let scratch = alloc::alloc::Global;
 
         let _ = (ground, scratch);
         Some((item, args))
@@ -346,7 +406,9 @@ pub trait ConstWorld: LayoutFacts {
     /// dependency information must refuse reflection, even for a known symbol.
     /// Include the defining units of nominal arguments supplied by the caller.
     fn transitive_code_id(
-        &self, _item: ItemKey, _dependencies: &[ItemKey],
+        &self,
+        _item: ItemKey,
+        _dependencies: &[ItemKey],
     ) -> Result<ContentId, blaze_build::code_hash::FnCodeHashError> {
         Err(blaze_build::code_hash::FnCodeHashError::MissingWorld)
     }
@@ -363,7 +425,11 @@ pub trait ConstWorld: LayoutFacts {
     /// `needs_drop` intrinsic (drop_ask.rs). `None`, the default: this world does not answer,
     /// and `needs_drop` of a type reaching an ADT is refused naming the ADT
     /// ([`Refusal::Missing`]); never a guessed "no impl".
-    fn drop_impl(&self, ty: PTy, ground: &mut PortableTys<'_>) -> Option<Result<Option<ItemKey>, blaze_build::BuildError>> {
+    fn drop_impl(
+        &self,
+        ty: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<Result<Option<ItemKey>, blaze_build::BuildError>> {
         let _ = (ty, ground);
         None
     }
@@ -371,7 +437,13 @@ pub trait ConstWorld: LayoutFacts {
     /// Whether ground type `concrete` implements `trait_` at trait arguments `args` (excluding
     /// `Self`, which is `concrete`), as `type_id_vtable` asks (blaze-typeck `select_impl`).
     /// `None`, the default: this world does not answer (`Refusal::Missing`); never a guessed `false`.
-    fn implements_trait(&self, concrete: PTy, trait_: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Option<Result<bool, blaze_build::BuildError>> {
+    fn implements_trait(
+        &self,
+        concrete: PTy,
+        trait_: ItemKey,
+        args: List,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<Result<bool, blaze_build::BuildError>> {
         let _ = (concrete, trait_, args, ground);
         None
     }
@@ -427,7 +499,9 @@ impl Limits {
 /// Widen host lengths to the fixed-width record format on supported hosts.
 pub(crate) const fn host_count(value: usize) -> u64 {
     #[cfg(target_pointer_width = "64")]
-    { u64::from_le_bytes(value.to_le_bytes()) }
+    {
+        u64::from_le_bytes(value.to_le_bytes())
+    }
     #[cfg(target_pointer_width = "32")]
     {
         let [a, b, c, d] = value.to_le_bytes();
@@ -438,7 +512,9 @@ pub(crate) const fn host_count(value: usize) -> u64 {
 /// Every 32-bit arena index fits on both supported host widths.
 pub const fn host_index(value: u32) -> usize {
     #[cfg(target_pointer_width = "32")]
-    { usize::from_le_bytes(value.to_le_bytes()) }
+    {
+        usize::from_le_bytes(value.to_le_bytes())
+    }
     #[cfg(target_pointer_width = "64")]
     {
         let [a, b, c, d] = value.to_le_bytes();

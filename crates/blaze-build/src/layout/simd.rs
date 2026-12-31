@@ -23,7 +23,6 @@
 //! AAPCS64 passes a short vector in one SIMD register (`v0` to `v7`), which blaze's C calls
 //! do not build yet; nothing about a vector is ABI-compatible with C until they do.
 
-
 use blaze_typeck::{Adt, AdtKind, FloatTy, PNode, PTy};
 
 use super::simd_rule::{MAX_ALIGN, vector_shape};
@@ -52,7 +51,11 @@ pub struct Lanes {
 impl Layouts {
     /// The lanes of ground type `t` when it is a `repr(simd)` vector; `None` for any other
     /// type. Lays `t` out first, so a vector [`Layouts::simd`] refuses is refused here too.
-    pub fn lanes(&mut self, t: PTy, cx: &mut LayoutCx<'_, '_>) -> Result<Option<Lanes>, LayoutError> {
+    pub fn lanes(
+        &mut self,
+        t: PTy,
+        cx: &mut LayoutCx<'_, '_>,
+    ) -> Result<Option<Lanes>, LayoutError> {
         let id = self.of(t, cx)?;
         let refuse = |why| LayoutError { ty: t, why };
         let facts = cx.facts;
@@ -64,54 +67,85 @@ impl Layouts {
             return Ok(None);
         }
         let adt = facts.adt(key).ok_or(refuse(Refusal::NoAdt(key)))?;
-        let [variant] = adt.variants else { return Err(refuse(Refusal::Malformed("a struct without exactly one variant"))) };
+        let [variant] = adt.variants else {
+            return Err(refuse(Refusal::Malformed("a struct without exactly one variant")));
+        };
         let fields = crate::checked_lookup::list(adt.fields, variant.fields)
             .ok_or(refuse(Refusal::Malformed("a struct's fields past their column")))?;
-        let [field] = fields else { return Err(refuse(Refusal::Malformed("a laid-out vector without exactly one field"))) };
-        let list = view.list(l).map_err(|e| refuse(Refusal::checked_type(e)))?;
-        let args = { 
-            <[_]>::to_vec(list)
+        let [field] = fields else {
+            return Err(refuse(Refusal::Malformed("a laid-out vector without exactly one field")));
         };
-        let array = ground(adt.types, field.ty, args.as_slice(), cx.ground, facts).map_err(|e| refuse(Refusal::Ground(e)))?;
+        let list = view.list(l).map_err(|e| refuse(Refusal::checked_type(e)))?;
+        let args = { <[_]>::to_vec(list) };
+        let array = ground(adt.types, field.ty, args.as_slice(), cx.ground, facts)
+            .map_err(|e| refuse(Refusal::Ground(e)))?;
         let array = self.of(array, cx)?;
         let Fields::Array { elem, stride, count } = self.get(array).fields else {
-            return Err(refuse(Refusal::Malformed("a laid-out vector whose field is not an array")));
+            return Err(refuse(Refusal::Malformed(
+                "a laid-out vector whose field is not an array",
+            )));
         };
         let lane = self.get(elem);
-        let elem = lane.scalar.ok_or(refuse(Refusal::Malformed("a laid-out vector whose element is not a scalar")))?.prim;
+        let elem = lane
+            .scalar
+            .ok_or(refuse(Refusal::Malformed("a laid-out vector whose element is not a scalar")))?
+            .prim;
         let v = *self.get(id);
         Ok(Some(Lanes { count, elem_ty: lane.ty, elem, stride, size: v.size, align: v.align }))
     }
 
     /// The layout of `t`, a `repr(simd)` ADT `adt` with `attrs`, its fields' ground types
     /// `parts` laid out already.
-    pub(super) fn simd(&mut self, t: PTy, adt: &Adt<'_>, attrs: ReprAttrs, cx: &mut LayoutCx<'_, '_>, parts: &[PTy]) -> Result<LayoutId, Refusal> {
+    pub(super) fn simd(
+        &mut self,
+        t: PTy,
+        adt: &Adt<'_>,
+        attrs: ReprAttrs,
+        cx: &mut LayoutCx<'_, '_>,
+        parts: &[PTy],
+    ) -> Result<LayoutId, Refusal> {
         if adt.kind != AdtKind::Struct {
-            return Err(Refusal::Malformed("a `repr(simd)` enum or union (only a struct is a vector)"));
+            return Err(Refusal::Malformed(
+                "a `repr(simd)` enum or union (only a struct is a vector)",
+            ));
         }
         if attrs.c || attrs.transparent || attrs.int.is_some() {
             return Err(Refusal::Unsupported("a `repr(simd)` type with another `repr` hint"));
         }
-        let [variant] = adt.variants else { return Err(Refusal::Malformed("a struct without exactly one variant")) };
-        let fields = crate::checked_lookup::list(parts, variant.fields).ok_or(Refusal::Malformed("a struct's fields past their column"))?;
+        let [variant] = adt.variants else {
+            return Err(Refusal::Malformed("a struct without exactly one variant"));
+        };
+        let fields = crate::checked_lookup::list(parts, variant.fields)
+            .ok_or(Refusal::Malformed("a struct's fields past their column"))?;
         let field = match fields {
             [one] => *one,
             [] => return Err(Refusal::Malformed("a `repr(simd)` type without a field")),
-            [_, _, ..] => return Err(Refusal::Unsupported("a `repr(simd)` type of several scalar fields (the older form; the pinned library declares every vector as one array field)")),
+            [_, _, ..] => {
+                return Err(Refusal::Unsupported(
+                    "a `repr(simd)` type of several scalar fields (the older form; the pinned library declares every vector as one array field)",
+                ));
+            }
         };
         let view = cx.ground.view();
         let PNode::Array(elem, _) = view.node(field).map_err(Refusal::checked_type)? else {
             return Err(Refusal::Unsupported("a `repr(simd)` type whose field is not an array"));
         };
         let node = view.node(elem).map_err(Refusal::checked_type)?;
-        let scalar_kind = matches!(node, PNode::Int(_) | PNode::Uint(_) | PNode::Ptr(..)
-            | PNode::Float(FloatTy::F16 | FloatTy::F32 | FloatTy::F64));
+        let scalar_kind = matches!(
+            node,
+            PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Ptr(..)
+                | PNode::Float(FloatTy::F16 | FloatTy::F32 | FloatTy::F64)
+        );
         let array = *self.get(self.done(field).ok_or(Refusal::Malformed("a field not laid out"))?);
         let lane = *self.get(self.done(elem).ok_or(Refusal::Malformed("an element not laid out"))?);
         // A thin raw pointer is one scalar; a wide one (to a slice or `dyn`) is a pair.
         let lane_is_scalar = matches!(lane.scalar, Some(s) if s.prim != Prim::F128);
         if !scalar_kind || !lane_is_scalar {
-            return Err(Refusal::Unsupported("a `repr(simd)` type whose element is not an integer, float or thin pointer"));
+            return Err(Refusal::Unsupported(
+                "a `repr(simd)` type whose element is not an integer, float or thin pointer",
+            ));
         }
         let Fields::Array { count, .. } = array.fields else {
             return Err(Refusal::Malformed("a laid-out vector field that is not an array"));
@@ -119,17 +153,24 @@ impl Layouts {
         // rustc_abi's rule (simd_rule.rs): `packed` only changes a vector whose lane count is
         // not a power of two (no padding, alignment the largest power of two dividing the
         // size).
-        let (size, align) = vector_shape(count, lane.size, attrs.packed.is_some(), MAX_ALIGN).map_err(|r| r.refusal())?;
+        let (size, align) = vector_shape(count, lane.size, attrs.packed.is_some(), MAX_ALIGN)
+            .map_err(|r| r.refusal())?;
         // The vector's alignment (a power of two: log2 is its trailing zeros), raised as
         // `repr(align(n))` raises a struct's. `packed` is spent by the rule: the one array
         // field is never under-aligned by it (its alignment divides the vector's).
         let vector_align = u8::try_from(align.trailing_zeros()).map_err(|_| Refusal::TooLarge)?;
-        let raised = ReprAttrs { packed: None, align: Some(attrs.align.map_or(vector_align, |a| a.max(vector_align))), ..attrs };
+        let raised = ReprAttrs {
+            packed: None,
+            align: Some(attrs.align.map_or(vector_align, |a| a.max(vector_align))),
+            ..attrs
+        };
         let mut u = self.univariant(fields, Order::Declaration, raised, 0, 0, false)?;
         // Without `repr(align)`, the struct's size is the rule's: the array rounded up to the
         // vector alignment.
         if attrs.align.is_none() && u.size != size {
-            return Err(Refusal::Malformed("a laid-out vector whose size is not its rule's (simd_rule.rs)"));
+            return Err(Refusal::Malformed(
+                "a laid-out vector whose size is not its rule's (simd_rule.rs)",
+            ));
         }
         // An aggregate: no scalar or pair form (an array has none; said here, not inherited),
         // and no niche (every bit pattern of an integer or float lane is valid; a vector is

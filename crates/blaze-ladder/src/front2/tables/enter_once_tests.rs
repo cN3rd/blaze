@@ -91,11 +91,29 @@ impl Run {
     /// refusal's words included) and its verdict (its facts as one digest).
     fn diagnosis(&self) -> std::string::String {
         let mut s = std::string::String::new();
-        let _ = writeln!(s, "{:?} on a chain of {}: {} rounds, {} entered again, task failed {}, types clean {}, {} needs served", self.side, self.links, self.rounds, self.again, self.body.failed, self.types_clean(), served(&self.body));
+        let _ = writeln!(
+            s,
+            "{:?} on a chain of {}: {} rounds, {} entered again, task failed {}, types clean {}, {} needs served",
+            self.side,
+            self.links,
+            self.rounds,
+            self.again,
+            self.body.failed,
+            self.types_clean(),
+            served(&self.body)
+        );
         for said in self.body.said.iter() {
-            let _ = writeln!(s, "said: {:?} at {}..{}: {}", said.what, said.start, said.end, said.words.as_str());
+            let _ = writeln!(
+                s,
+                "said: {:?} at {}..{}: {}",
+                said.what,
+                said.start,
+                said.end,
+                said.words.as_str()
+            );
         }
-        let verdict = core::str::from_utf8(self.body.verdict_bytes()).unwrap_or("(the verdict text is not UTF-8)");
+        let verdict = core::str::from_utf8(self.body.verdict_bytes())
+            .unwrap_or("(the verdict text is not UTF-8)");
         // Every line, the facts' digest (`reads Some(..)`) included: it is one id, not the list.
         for line in verdict.lines() {
             let _ = writeln!(s, "verdict: {line}");
@@ -111,7 +129,11 @@ fn chain_text(links: usize) -> &'static str {
         let _ = writeln!(s, "pub struct T{i};");
     }
     for i in 0..links {
-        let _ = writeln!(s, "impl T{i} {{\n    pub fn next(self) -> T{n} {{\n        T{n}\n    }}\n}}", n = i + 1);
+        let _ = writeln!(
+            s,
+            "impl T{i} {{\n    pub fn next(self) -> T{n} {{\n        T{n}\n    }}\n}}",
+            n = i + 1
+        );
     }
     let _ = write!(s, "pub fn chain() -> T{links} {{\n    T0");
     for _ in 0..links {
@@ -129,7 +151,12 @@ fn task_of(names: Src, name: &str) -> Task {
         .find(|w| matches!(w, Want::Fn(_)) && NamesSource::name_of(names, w.key()) == Some(name))
         .unwrap_or_else(|| panic!("the chain's world declares no fn `{name}`"))
         .key();
-    let planned = Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) };
+    let planned = Planned {
+        name: Name::new(Kind::BodyCheck, key.0),
+        phase: Phase::new(Stage::Bodies, 0),
+        source: ABSENT,
+        file: Name::new(Kind::FileItems, ABSENT),
+    };
     Task { planned, key: Key(ABSENT) }
 }
 
@@ -144,12 +171,23 @@ fn chain(links: usize) -> World {
 /// `chain`'s body of a chain of `links` (its world `world`), checked on `side`, metered.
 fn run(world: World, links: usize, side: Side) -> Run {
     let (names, sized, frame) = world;
-    let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&STILL)));
+    let cost: &'static Cost<'static> =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(&STILL)));
     let heads = match side {
         Side::Restart => None,
         Side::Once => {
-            let opts = SeededHeadsOpts { names, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: None, known: None, owners: None };
-            let freezing: &'static Freezing<'static, 'static, Src> = &*std::boxed::Box::leak(std::boxed::Box::new(Freezing::new(names, SeededHeads::new(opts))));
+            let opts = SeededHeadsOpts {
+                names,
+                sized,
+                pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP,
+                frame,
+                consts: None,
+                known: None,
+                owners: None,
+            };
+            let freezing: &'static Freezing<'static, 'static, Src> = &*std::boxed::Box::leak(
+                std::boxed::Box::new(Freezing::new(names, SeededHeads::new(opts))),
+            );
             Some(Heads::Borrowed(freezing))
         }
     };
@@ -157,10 +195,29 @@ fn run(world: World, links: usize, side: Side) -> Run {
         Side::Restart => AsksMet::Again,
         Side::Once => AsksMet::Once(AsksPlant::Clean),
     };
-    let body_frame = BodyFrame { frame, plant_drop: None, cost: Some(cost), needs: NeedsMet::First, heads, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let body_frame = BodyFrame {
+        frame,
+        plant_drop: None,
+        cost: Some(cost),
+        needs: NeedsMet::First,
+        heads,
+        sources: None,
+        goals: None,
+        prepared: None,
+        front: None,
+        body_scopes: None,
+    };
     let recorder = Recorder::new();
-    let tables = Tables::new(TablesOpts { records: names, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
-    let body = record_body_met(tables, &task_of(names, "chain"), &body_frame, met).unwrap_or_else(|e| panic!("{side:?} on a chain of {links}: the chain's body task refused: {e}"));
+    let tables = Tables::new(TablesOpts {
+        records: names,
+        impls: None,
+        lang_crates: &[CORE_AT],
+        reads: &recorder,
+    });
+    let body =
+        record_body_met(tables, &task_of(names, "chain"), &body_frame, met).unwrap_or_else(|e| {
+            panic!("{side:?} on a chain of {links}: the chain's body task refused: {e}")
+        });
     let spent = cost.spent();
     Run { side, links, body, rounds: spent.rounds, again: spent.census.entered_again }
 }
@@ -174,18 +231,41 @@ fn served(body: &BodyReads) -> u64 {
 /// and every head its store holds is a read of the body.
 fn assert_entered_once(run: &Run) {
     let body = &run.body;
-    assert!(run.types_clean(), "ONE ASK: the chain's types did not check clean:\n{}", run.diagnosis());
-    assert_eq!(run.rounds, 1, "ONE ASK: entered {} times (one entry is the design):\n{}", run.rounds, run.diagnosis());
+    assert!(
+        run.types_clean(),
+        "ONE ASK: the chain's types did not check clean:\n{}",
+        run.diagnosis()
+    );
+    assert_eq!(
+        run.rounds,
+        1,
+        "ONE ASK: entered {} times (one entry is the design):\n{}",
+        run.rounds,
+        run.diagnosis()
+    );
     assert_eq!(run.again, 0, "ONE ASK: entered again:\n{}", run.diagnosis());
-    assert!(served(body) >= ((run.links) as u64), "ONE ASK: fewer needs served than links (each link's inherent answer is one):\n{}", run.diagnosis());
+    assert!(
+        served(body) >= ((run.links) as u64),
+        "ONE ASK: fewer needs served than links (each link's inherent answer is one):\n{}",
+        run.diagnosis()
+    );
     let reads = body.reads.as_slice();
-    let unread: std::vec::Vec<_> = body.held_heads().iter().filter(|(read, _)| reads.binary_search(read).is_err()).collect();
-    assert!(unread.is_empty(), "ONE ASK: heads made that the body's final typing never read: {unread:?}\n{}", run.diagnosis());
+    let unread: std::vec::Vec<_> =
+        body.held_heads().iter().filter(|(read, _)| reads.binary_search(read).is_err()).collect();
+    assert!(
+        unread.is_empty(),
+        "ONE ASK: heads made that the body's final typing never read: {unread:?}\n{}",
+        run.diagnosis()
+    );
 }
 
 /// The restart path's run and the one ask's agree (task.rs `asks_agree`), both types clean.
 fn assert_agree(old: &Run, new: &Run) {
-    assert!(old.types_clean(), "RESTART: the chain's types did not check clean:\n{}", old.diagnosis());
+    assert!(
+        old.types_clean(),
+        "RESTART: the chain's types did not check clean:\n{}",
+        old.diagnosis()
+    );
     assert!(
         old.body.agrees_with_once(&new.body),
         "the two sides disagree (task.rs `asks_agree`: equal findings, verdict bytes and typed record; the one ask's reads a subset), by field:\n{}{}\n{}",
@@ -198,9 +278,21 @@ fn assert_agree(old: &Run, new: &Run) {
 /// The restart path stopped at its progress round cap: types not clean, every round the cap
 /// allows entered, each but the last ending in a need.
 fn assert_at_cap(old: &Run) {
-    assert!(!old.types_clean(), "CONTROL: the restart path checked the chain clean under a cap of {MOST_PROGRESS_ROUNDS} rounds:\n{}", old.diagnosis());
-    assert!(old.rounds >= u64::from(MOST_PROGRESS_ROUNDS), "CONTROL: the restart path stopped before its cap of {MOST_PROGRESS_ROUNDS}:\n{}", old.diagnosis());
-    assert!(old.again >= u64::from(MOST_PROGRESS_ROUNDS) - 1, "CONTROL: too few rounds ended in a need:\n{}", old.diagnosis());
+    assert!(
+        !old.types_clean(),
+        "CONTROL: the restart path checked the chain clean under a cap of {MOST_PROGRESS_ROUNDS} rounds:\n{}",
+        old.diagnosis()
+    );
+    assert!(
+        old.rounds >= u64::from(MOST_PROGRESS_ROUNDS),
+        "CONTROL: the restart path stopped before its cap of {MOST_PROGRESS_ROUNDS}:\n{}",
+        old.diagnosis()
+    );
+    assert!(
+        old.again >= u64::from(MOST_PROGRESS_ROUNDS) - 1,
+        "CONTROL: too few rounds ended in a need:\n{}",
+        old.diagnosis()
+    );
 }
 
 #[test]
@@ -209,8 +301,19 @@ fn a_chain_of_forty_needs_checks_alike_on_both_sides_and_the_one_ask_enters_once
     let (old, new) = (run(world, 40, Side::Restart), run(world, 40, Side::Once));
     assert_entered_once(&new);
     assert_agree(&old, &new);
-    assert!(old.rounds >= 40, "CONTROL: the restart path met 40 links in fewer rounds; a round a link is what the one ask removes:\n{}", old.diagnosis());
-    std::println!("chain of 40: restart {} rounds, {} reads; one ask {} entry, {} needs served, {} reads", old.rounds, old.body.reads.len(), new.rounds, served(&new.body), new.body.reads.len());
+    assert!(
+        old.rounds >= 40,
+        "CONTROL: the restart path met 40 links in fewer rounds; a round a link is what the one ask removes:\n{}",
+        old.diagnosis()
+    );
+    std::println!(
+        "chain of 40: restart {} rounds, {} reads; one ask {} entry, {} needs served, {} reads",
+        old.rounds,
+        old.body.reads.len(),
+        new.rounds,
+        served(&new.body),
+        new.body.reads.len()
+    );
 }
 
 #[test]
@@ -222,10 +325,22 @@ fn a_chain_of_a_hundred_needs_is_one_entry_and_alike_where_the_restart_path_fini
     // then it must have stopped AT the cap (said), else the two must agree.
     if old.rounds >= u64::from(MOST_ROUNDS) && !old.types_clean() {
         assert_at_cap(&old);
-        std::println!("chain of 100: the restart path stopped at its cap after {} rounds; one ask {} entry, {} needs served", old.rounds, new.rounds, served(&new.body));
+        std::println!(
+            "chain of 100: the restart path stopped at its cap after {} rounds; one ask {} entry, {} needs served",
+            old.rounds,
+            new.rounds,
+            served(&new.body)
+        );
     } else {
         assert_agree(&old, &new);
-        std::println!("chain of 100: restart {} rounds, {} reads; one ask {} entry, {} needs served, {} reads", old.rounds, old.body.reads.len(), new.rounds, served(&new.body), new.body.reads.len());
+        std::println!(
+            "chain of 100: restart {} rounds, {} reads; one ask {} entry, {} needs served, {} reads",
+            old.rounds,
+            old.body.reads.len(),
+            new.rounds,
+            served(&new.body),
+            new.body.reads.len()
+        );
     }
 }
 
@@ -238,7 +353,11 @@ fn a_chain_of_three_hundred_needs_is_one_entry_where_the_restart_path_stops_at_i
     let new = run(world, 300, Side::Once);
     assert_entered_once(&new);
     let old = run(world, 300, Side::Restart);
-    assert!(old.rounds > u64::from(MOST_ROUNDS), "CONTROL: expected > {MOST_ROUNDS} restart rounds on 300 links:\n{}", old.diagnosis());
+    assert!(
+        old.rounds > u64::from(MOST_ROUNDS),
+        "CONTROL: expected > {MOST_ROUNDS} restart rounds on 300 links:\n{}",
+        old.diagnosis()
+    );
     assert_agree(&old, &new);
     // Past `MOST_PROGRESS_ROUNDS` (2048): the restart path stops at its progress cap while
     // the one ask still enters once.

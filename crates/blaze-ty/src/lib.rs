@@ -40,7 +40,6 @@ extern crate std;
 mod canonical;
 pub mod context_ty;
 mod cx;
-pub mod policy;
 mod error;
 mod flags;
 mod fold;
@@ -57,6 +56,7 @@ mod memo;
 pub mod mode_ty;
 pub mod out_ref_ty;
 pub mod pat_ty;
+pub mod policy;
 mod print;
 pub mod product_row;
 mod properties;
@@ -80,7 +80,6 @@ mod tests;
 pub use blaze_ids::id::ItemKey;
 pub use canonical::TyRemap;
 pub use cx::{Outlives, Snapshot, TyCx};
-pub use policy::CallableCapture;
 pub use error::{FoldError, TypeError};
 pub use flags::{Flags, markers};
 pub use fold::{AllInvariant, BoundTo, VarianceOf};
@@ -104,6 +103,7 @@ pub use mode_ty::{
     ModeCrossBlockReason, ModeCrossVerdict, Portability, can_cross_actor_spawn, can_escape_region,
     can_project_field_escape_region,
 };
+pub use policy::CallableCapture;
 pub use print::{DefaultNames, Names, Out, decimal, print};
 pub use properties::{Prop, PropConflict, PropState, TyPropsView};
 pub use quant_ty::{CastKind, NumericTy, SmallFloat, SubByteInt, classify_cast};

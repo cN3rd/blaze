@@ -58,12 +58,19 @@ fn main() {}
 
 fn check_cases(cases: &[(&str, &str)]) {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/w4/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "w4", dir: "/w4/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "edition"), panic: blaze_build::Panic::Unwind,
+        name: "w4",
+        dir: "/w4/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "edition"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture inputs");
     let crates = inputs.crates();
@@ -72,14 +79,24 @@ fn check_cases(cases: &[(&str, &str)]) {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front2");
     for &(name, expected) in cases {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), "fixture body");
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            "fixture body",
+        );
         let (typed, borrows) = world.check_borrows(BodyRef::Free(key));
-        assert!(typed.is_clean() && typed.reads.is_some() && typed.undecided.is_empty(), "{name}: {typed:?}");
+        assert!(
+            typed.is_clean() && typed.reads.is_some() && typed.undecided.is_empty(),
+            "{name}: {typed:?}"
+        );
         match expected {
             "clean" => assert!(borrows.is_clean(), "{name}: {borrows:?}"),
             code => {
                 assert!(borrows.refused.is_none(), "{name}: {borrows:?}");
-                let [finding] = &borrows.findings[..] else { panic!("{name}: expected one lifetime error: {borrows:?}") };
+                let [finding] = &borrows.findings[..] else {
+                    panic!("{name}: expected one lifetime error: {borrows:?}")
+                };
                 assert_eq!(finding.code, code, "{name}: {borrows:?}");
             }
         }

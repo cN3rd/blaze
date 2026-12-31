@@ -15,7 +15,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as
 //! tests/front2_head_consts.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -43,10 +42,18 @@ const MOST_LENS: u32 = 8;
 fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(edition).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -58,7 +65,13 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -66,7 +79,15 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = error.need_const().must("matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -74,13 +95,36 @@ fn check_fns(edition: &str, text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at `{}`", d.code.code(), text.get(usize::try_from(d.at.start).must("source offset")..usize::try_from(d.at.end).must("source offset")).unwrap_or("?"))).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| {
+                                    format!(
+                                        "{} at `{}`",
+                                        d.code.code(),
+                                        text.get(
+                                            usize::try_from(d.at.start).must("source offset")
+                                                ..usize::try_from(d.at.end).must("source offset")
+                                        )
+                                        .unwrap_or("?")
+                                    )
+                                })
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
@@ -105,7 +149,10 @@ fn shown(what: &str, got: &[(String, String)]) -> String {
 
 /// The outcome of fn `n`.
 fn of<'g>(got: &'g [(String, String)], n: &str) -> &'g str {
-    got.iter().find(|(m, _)| m == n).map(|(_, o)| o.as_str()).unwrap_or_else(|| panic!("`{n}` was not checked"))
+    got.iter()
+        .find(|(m, _)| m == n)
+        .map(|(_, o)| o.as_str())
+        .unwrap_or_else(|| panic!("`{n}` was not checked"))
 }
 
 /// The three-field options struct of rule 83: `a` written, `b` and `c` their defaults, so
@@ -146,7 +193,10 @@ pub fn main() {}
     assert_eq!(of(&got, "two").matches("(MissingFields,").count(), 2, "{lines}");
     // Each names its field as the ADT's head spells it (the body never wrote it).
     assert!(of(&got, "one").contains("about `a`"), "{lines}");
-    assert!(of(&got, "two").contains("about `a`") && of(&got, "two").contains("about `c`"), "{lines}");
+    assert!(
+        of(&got, "two").contains("about `a`") && of(&got, "two").contains("about `c`"),
+        "{lines}"
+    );
 }
 
 /// `struct T(u8 = 1)` is a syntax error in Rust (RFC 3681: only a named field has a default):
@@ -175,7 +225,8 @@ pub fn main() {}
 /// its own arguments. Expected: "generic: buf: clean", "generic: buf8: clean".
 #[test]
 fn a_default_names_the_adts_generics() {
-    const TEXT: &str = "pub struct Buf<const N: usize> { pub len: usize = N, pub data: [u8; N] = [0; N] }
+    const TEXT: &str =
+        "pub struct Buf<const N: usize> { pub len: usize = N, pub data: [u8; N] = [0; N] }
 pub fn buf() -> Buf<4> { Buf { .. } }
 pub fn buf8() -> usize { let b: Buf<8> = Buf { .. }; b.len }
 pub fn main() {}
@@ -200,7 +251,10 @@ fn main() {}
     let got = check_fns(RUST, TEXT, &["with_default", "bare"]);
     let lines = shown("rust edition", &got);
     for (n, o) in &got {
-        assert!(o != "clean" && o.contains("default_field_values"), "`{n}` must be refused naming the feature\n{lines}");
+        assert!(
+            o != "clean" && o.contains("default_field_values"),
+            "`{n}` must be refused naming the feature\n{lines}"
+        );
     }
 }
 
@@ -278,7 +332,13 @@ pub fn main() {}
     }
     for n in ["missing_nominal", "missing_inferred"] {
         let out = of(&got, n);
-        assert!(out.starts_with("diags ") && out.matches("(MissingFields,").count() == 1, "`{n}` must report MissingFields\n{lines}");
-        assert!(out.contains("about `host`"), "`{n}` must name missing required field `host`\n{lines}");
+        assert!(
+            out.starts_with("diags ") && out.matches("(MissingFields,").count() == 1,
+            "`{n}` must report MissingFields\n{lines}"
+        );
+        assert!(
+            out.contains("about `host`"),
+            "`{n}` must name missing required field `host`\n{lines}"
+        );
     }
 }

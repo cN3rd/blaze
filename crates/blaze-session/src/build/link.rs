@@ -17,12 +17,13 @@ use blaze_code::record::Symbol as CodeSymbol;
 use blaze_export::RunnerErrorKind;
 use blaze_export::{
     BulkIoBackend, BulkSliceWriter, DeltaRefusal, ExportError, ExportLinkTimes, ExportRunner,
-    Exported, FileStamp, InPlacePatchOps, IncrementalLayoutConfig, IncrementalPatchResult, PatchBatch, PatchCommitState, PatchEdit, Platform, RecordView,
-    RecordsProgramIn, RelinkRequired, RunnerError, SequentialExportRunner, SliceOutputSink,
-    SlotDirectory, SlotTable, SlotTableCodecError, plan_inplace_patch_par,
+    Exported, FileStamp, InPlacePatchOps, IncrementalLayoutConfig, IncrementalPatchResult,
+    PatchBatch, PatchCommitState, PatchEdit, Platform, RecordView, RecordsProgramIn,
+    RelinkRequired, RunnerError, SequentialExportRunner, SliceOutputSink, SlotDirectory, SlotTable,
+    SlotTableCodecError, plan_inplace_patch_par,
 };
-use std::vec::Vec;
 use std::path::Path;
+use std::vec::Vec;
 
 use crate::CliError;
 use crate::phases::Phases;
@@ -450,12 +451,8 @@ pub(super) fn link_export_program<'a>(
         export_workers.max(1),
         true,
     );
-    let export_runner = CliExportRunner {
-        workers,
-        phases,
-        began: link_began,
-        progress: Some(link_progress),
-    };
+    let export_runner =
+        CliExportRunner { workers, phases, began: link_began, progress: Some(link_progress) };
     let output = LockedOutput::acquire(output_path)?;
     let delta_runner = CliExportRunner { progress: None, ..export_runner };
     let patch_attempt = match (link_mode, incremental_layout.enabled) {
@@ -499,10 +496,7 @@ pub(super) fn link_export_program<'a>(
                     &export_runner,
                 )
             };
-            let mut sink = HostSliceOutputSink {
-                output_path,
-                stamp: FileStamp::default(),
-            };
+            let mut sink = HostSliceOutputSink { output_path, stamp: FileStamp::default() };
             let result = export(&mut sink);
             let stamp = sink.stamp;
             let (exported, link_times, slots) = result
@@ -537,10 +531,7 @@ impl<'a> LockedOutput<'a> {
     pub(super) fn acquire(path: &'a str) -> Result<Self, CliError> {
         ensure_output_parent_dir(path)?;
         let sidecar = std::fmt::format(format_args!("{path}{SLOTS_SIDECAR_SUFFIX}"));
-        let lock = Some(
-            OutputLock::acquire(sidecar.as_str())
-                .map_err(|err| err.into_cli_error())?,
-        );
+        let lock = Some(OutputLock::acquire(sidecar.as_str()).map_err(|err| err.into_cli_error())?);
         Ok(Self { path, sidecar, _lock: lock })
     }
 
@@ -562,11 +553,8 @@ struct OutputLock {
 
 #[cfg(windows)]
 impl OutputLock {
-    fn acquire(
-        sidecar_path: &str,
-    ) -> Result<Self, OutputIoWorkerError> {
-        let path =
-            std::fmt::format(format_args!("{sidecar_path}.lock"));
+    fn acquire(sidecar_path: &str) -> Result<Self, OutputIoWorkerError> {
+        let path = std::fmt::format(format_args!("{sidecar_path}.lock"));
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -581,14 +569,11 @@ impl OutputLock {
 
 #[cfg(unix)]
 impl OutputLock {
-    fn acquire(
-        sidecar_path: &str,
-    ) -> Result<Self, OutputIoWorkerError> {
+    fn acquire(sidecar_path: &str) -> Result<Self, OutputIoWorkerError> {
         use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
         use rustix::io::Errno;
 
-        let path =
-            std::fmt::format(format_args!("{sidecar_path}.lock"));
+        let path = std::fmt::format(format_args!("{sidecar_path}.lock"));
         let path = path.as_str();
         let mut buf = [0; 4096];
         let sys_path = syscall_path(path, &mut buf)?;
@@ -629,7 +614,6 @@ fn posix_slice_backend() -> BulkIoBackend {
 struct PosixNativeSliceWriter<'a> {
     fd: &'a std::os::fd::OwnedFd,
     path: &'a str,
-
 }
 
 #[cfg(any(
@@ -643,9 +627,8 @@ impl<'a> PosixNativeSliceWriter<'a> {
         len: Option<usize>,
     ) -> Result<Self, OutputIoWorkerError> {
         if let Some(len) = len {
-            rustix::fs::ftruncate(fd, len as u64).map_err(|errno| {
-                executable_io(sink.output_path, "size executable", errno)
-            })?;
+            rustix::fs::ftruncate(fd, len as u64)
+                .map_err(|errno| executable_io(sink.output_path, "size executable", errno))?;
         }
         Ok(Self { fd, path: sink.output_path })
     }
@@ -879,30 +862,26 @@ impl SliceOutputSink for HostSliceOutputSink<'_> {
     }
 }
 
-fn executable_stage_path(
-    output: &str,
-    pid: u32,
-) -> String {
+fn executable_stage_path(output: &str, pid: u32) -> String {
     use core::sync::atomic::{AtomicU64, Ordering};
 
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let mut stage = String::new();
-    _ = core::fmt::Write::write_fmt(&mut stage, format_args!("{}.blaze-link.{}.{}", output, pid, seq));
+    _ = core::fmt::Write::write_fmt(
+        &mut stage,
+        format_args!("{}.blaze-link.{}.{}", output, pid, seq),
+    );
     stage
 }
 
-fn encode_slots(
-    slots: &SlotTable,
-) -> Result<std::vec::Vec<u8>, CliError> {
+fn encode_slots(slots: &SlotTable) -> Result<std::vec::Vec<u8>, CliError> {
     slots.encode().map_err(|why| {
-        box_err(
-            ExportCliError::Decode {
-                symbol: [0; 32],
-                what: "BLZSLT01 slot table encode",
-                shown: owned_fmt(format_args!("{why}")),
-            },
-        )
+        box_err(ExportCliError::Decode {
+            symbol: [0; 32],
+            what: "BLZSLT01 slot table encode",
+            shown: owned_fmt(format_args!("{why}")),
+        })
     })
 }
 
@@ -953,15 +932,13 @@ impl OutputIoWorkerError {
             }
             #[cfg(unix)]
             OutputIoWorkerError::ExecutableIo { path, what, errno } => {
-                let shown = super::error::ErrorText::format(
-                    format_args!(
-                        "`{}`: {} ({}): {}",
-                        path.as_str(),
-                        errno,
-                        errno.raw_os_error(),
-                        std::io::Error::from(errno)
-                    ),
-                );
+                let shown = super::error::ErrorText::format(format_args!(
+                    "`{}`: {} ({}): {}",
+                    path.as_str(),
+                    errno,
+                    errno.raw_os_error(),
+                    std::io::Error::from(errno)
+                ));
                 ExportCliError::Decode { symbol: [0; 32], what, shown }
             }
             OutputIoWorkerError::SliceRange => ExportCliError::Decode {
@@ -980,9 +957,7 @@ impl OutputIoWorkerError {
     }
 }
 
-fn ensure_output_parent_dir_send(
-    target: OutputTarget<'_>,
-) -> Result<(), OutputIoWorkerError> {
+fn ensure_output_parent_dir_send(target: OutputTarget<'_>) -> Result<(), OutputIoWorkerError> {
     let path = match target {
         OutputTarget::Relative(rel) => Path::new(rel),
         OutputTarget::Absolute { parent, dir, .. } => {
@@ -998,10 +973,7 @@ fn ensure_output_parent_dir_send(
     Ok(())
 }
 
-fn publish_slot_table(
-    path: &str,
-    bytes: &[u8],
-) -> Result<(), OutputIoWorkerError> {
+fn publish_slot_table(path: &str, bytes: &[u8]) -> Result<(), OutputIoWorkerError> {
     let parent = Path::new(path).parent().unwrap_or(Path::new("."));
     let mut staged =
         tempfile::NamedTempFile::new_in(parent).map_err(OutputIoWorkerError::WriteOutput)?;
@@ -1011,9 +983,7 @@ fn publish_slot_table(
     Ok(())
 }
 
-fn read_slot_table_shared(
-    path: &str,
-) -> Result<Option<Vec<u8>>, OutputIoWorkerError> {
+fn read_slot_table_shared(path: &str) -> Result<Option<Vec<u8>>, OutputIoWorkerError> {
     match std::fs::read(path) {
         Ok(bytes) => {
             let mut out = Vec::with_capacity(bytes.len());
@@ -1100,23 +1070,16 @@ pub(super) fn parse_output_target(raw: &str) -> Result<OutputTarget<'_>, OutputP
 
 /// Ensures the parent directory of `output_path` exists before zero-copy cloning a JIT launcher
 /// directly into place.
-pub(super) fn ensure_output_parent_dir(
-    output_path: &str,
-) -> Result<(), CliError> {
+pub(super) fn ensure_output_parent_dir(output_path: &str) -> Result<(), CliError> {
     let target = parse_output_target(output_path).map_err(|why| {
-        box_err(
-            ExportCliError::BadOutputPath { path: owned_str(output_path), why },
-        )
+        box_err(ExportCliError::BadOutputPath { path: owned_str(output_path), why })
     })?;
     ensure_output_parent_dir_send(target).map_err(|err| err.into_cli_error())
 }
 
 /// The JIT driver holds LockedOutput across both this publisher and direct launcher cloning.
 /// Reacquiring here would deadlock on a second descriptor for the same lock file.
-pub(super) fn write_executable(
-    output_path: &str,
-    bytes: &[u8],
-) -> Result<(), CliError> {
+pub(super) fn write_executable(output_path: &str, bytes: &[u8]) -> Result<(), CliError> {
     ensure_output_parent_dir(output_path)?;
     let parent = Path::new(output_path)
         .parent()
@@ -1135,9 +1098,7 @@ pub(super) fn write_executable(
             .map_err(|err| box_err(ExportCliError::WriteOutput(err)))?;
     }
     staged.as_file().sync_all().map_err(|err| box_err(ExportCliError::WriteOutput(err)))?;
-    staged
-        .persist(output_path)
-        .map_err(|err| box_err(ExportCliError::WriteOutput(err.error)))?;
+    staged.persist(output_path).map_err(|err| box_err(ExportCliError::WriteOutput(err.error)))?;
     Ok(())
 }
 
@@ -1149,11 +1110,8 @@ pub(super) fn write_executable(
 pub(super) fn read_existing_output_file(
     path_str: &str,
 ) -> Result<Option<std::vec::Vec<u8>>, CliError> {
-    parse_output_target(path_str).map_err(|why| {
-        box_err(
-            ExportCliError::BadOutputPath { path: owned_str(path_str), why },
-        )
-    })?;
+    parse_output_target(path_str)
+        .map_err(|why| box_err(ExportCliError::BadOutputPath { path: owned_str(path_str), why }))?;
     match std::fs::read(path_str) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -1224,12 +1182,9 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     program_in: &RecordsProgramIn<'_>,
     runner: &R,
 ) -> Result<IncrementalPatchAttempt, CliError> {
-
-
     // Stage 1: overlap reading `slot_path` (disk I/O on worker) with computing
     // `records_delta_inputs_digest` (CPU BLAKE3 on coordinator, where `program_in` stays local).
-    let slot_raw_res =
-        read_slot_table_shared(slot_path).map_err(|e| e.into_cli_error());
+    let slot_raw_res = read_slot_table_shared(slot_path).map_err(|e| e.into_cli_error());
     let inputs_digest = blaze_export::records_delta_inputs_digest(program_in);
 
     let Some(slot_raw) = slot_raw_res? else {
@@ -1405,8 +1360,7 @@ pub(super) fn try_incremental_patch_link<R: ExportRunner>(
     };
     let seal = || -> Result<(), CliError> {
         if let Some(bytes) = marker {
-            publish_slot_table(slot_path, bytes.as_slice())
-                .map_err(|e| e.into_cli_error())?;
+            publish_slot_table(slot_path, bytes.as_slice()).map_err(|e| e.into_cli_error())?;
         }
         Ok(())
     };
@@ -1522,11 +1476,7 @@ fn syscall_path<'b>(
 }
 
 #[cfg(unix)]
-fn executable_io(
-    path: &str,
-    what: &'static str,
-    errno: rustix::io::Errno,
-) -> OutputIoWorkerError {
+fn executable_io(path: &str, what: &'static str, errno: rustix::io::Errno) -> OutputIoWorkerError {
     OutputIoWorkerError::ExecutableIo { path: String::from(path), what, errno }
 }
 
@@ -1553,9 +1503,7 @@ fn file_stamp(stat: rustix::fs::Stat) -> FileStamp {
     target_os = "macos",
     all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64"))
 ))]
-fn executable_stamp(
-    path: &str,
-) -> Result<FileStamp, OutputIoWorkerError> {
+fn executable_stamp(path: &str) -> Result<FileStamp, OutputIoWorkerError> {
     use rustix::fs::{AtFlags, CWD, statat};
 
     let mut buf = [0; 4096];
@@ -1605,7 +1553,6 @@ fn patch_opened_executable(
     mark_executable: bool,
     flush: impl FnOnce(&PosixNativeSliceWriter<'_>) -> Result<(), OutputIoWorkerError>,
 ) -> Result<FileStamp, OutputIoWorkerError> {
-
     use rustix::fs::{Mode, fchmod, fstat};
 
     let error = |what, errno| executable_io(path, what, errno);

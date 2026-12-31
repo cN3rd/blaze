@@ -11,7 +11,7 @@ fn push_old_lsof_record<'t>(
     name: &'t str,
     state: &'t str,
     sockets: &mut Vec<OldLsofRow<'t>>,
-    files: &mut Vec<&'t str>
+    files: &mut Vec<&'t str>,
 ) {
     if ty == "IPv4" || ty == "IPv6" {
         let (local, remote) = name.split_once("->").unwrap_or((name, ""));
@@ -155,10 +155,15 @@ const UNSET: End = End { ip: Ip::V4([0; 4]), port: 0 };
 fn facts() -> Resources {
     let mut facts = Resources::new_in(4242);
     facts.fd_count = 8;
-    let tcp = |local, remote, state| Socket { proto: Proto::Tcp, local, remote, state: Some(state) };
+    let tcp =
+        |local, remote, state| Socket { proto: Proto::Tcp, local, remote, state: Some(state) };
     let udp = |local, remote| Socket { proto: Proto::Udp, local, remote, state: None };
     facts.push_socket(tcp(v4(127, 0, 0, 1, 41937), UNSET, TcpState::Listen));
-    facts.push_socket(tcp(v6([0, 0, 0, 0, 0, 0, 0, 1], 5000), v6([0, 0, 0, 0, 0, 0, 0, 1], 61000), TcpState::Established));
+    facts.push_socket(tcp(
+        v6([0, 0, 0, 0, 0, 0, 0, 1], 5000),
+        v6([0, 0, 0, 0, 0, 0, 0, 1], 61000),
+        TcpState::Established,
+    ));
     facts.push_socket(udp(v4(0, 0, 0, 0, 5353), UNSET));
     facts.push_file(b"/tmp/held log \"q\".txt");
     facts.push_socket(tcp(UNSET, UNSET, TcpState::Closed));
@@ -177,8 +182,18 @@ fn the_answer_is_the_old_parsers_for_the_same_facts() {
     let mut new = String::new();
     facts().write_json(&mut new);
     assert_eq!(new.as_str(), old.as_str());
-    assert!(old.as_str().contains(r#"{"proto":"UDP","local":"*:5353","remote":"","state":"LISTEN","port":5353}"#), "{}", old.as_str());
-    assert!(old.as_str().contains(r#""local":"*:*","remote":"","state":"CLOSED","port":0"#), "{}", old.as_str());
+    assert!(
+        old.as_str().contains(
+            r#"{"proto":"UDP","local":"*:5353","remote":"","state":"LISTEN","port":5353}"#
+        ),
+        "{}",
+        old.as_str()
+    );
+    assert!(
+        old.as_str().contains(r#""local":"*:*","remote":"","state":"CLOSED","port":0"#),
+        "{}",
+        old.as_str()
+    );
 }
 
 #[test]
@@ -196,10 +211,18 @@ fn no_process_is_the_old_empty_answer() {
 fn the_caps_are_the_old_ones() {
     let mut facts = Resources::new_in(1);
     for port in 1..=60 {
-        facts.push_socket(Socket { proto: Proto::Tcp, local: v4(127, 0, 0, 1, port), remote: UNSET, state: Some(TcpState::Listen) });
+        facts.push_socket(Socket {
+            proto: Proto::Tcp,
+            local: v4(127, 0, 0, 1, port),
+            remote: UNSET,
+            state: Some(TcpState::Listen),
+        });
         facts.push_file(b"/f");
     }
-    assert_eq!((facts.sockets.as_slice().len(), facts.files.as_slice().len()), (MOST_SOCKETS, MOST_FILES));
+    assert_eq!(
+        (facts.sockets.as_slice().len(), facts.files.as_slice().len()),
+        (MOST_SOCKETS, MOST_FILES)
+    );
 }
 
 #[test]
@@ -242,8 +265,15 @@ const UDP: &[u8] = b"   sl  local_address rem_address   st tx_queue rx_queue tr 
 #[test]
 fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
     {
-        let links: [&[u8]; 7] =
-            [b"socket:[111]", b"/tmp/x.log", b"pipe:[5]", b"socket:[444]", b"socket:[333]", b"socket:[999]", b"socket:[222]"];
+        let links: [&[u8]; 7] = [
+            b"socket:[111]",
+            b"/tmp/x.log",
+            b"pipe:[5]",
+            b"socket:[444]",
+            b"socket:[333]",
+            b"socket:[999]",
+            b"socket:[222]",
+        ];
         let mut wanted = Vec::<u64>::new();
         for link in links {
             if let FdLink::Socket(inode) = fd_link(link) {
@@ -255,7 +285,11 @@ fn the_linux_tables_are_read_by_inode_in_descriptor_order() {
         proc_net_sockets(TCP, Proto::Tcp, false, wanted.as_slice(), &mut sockets).unwrap();
         proc_net_sockets(TCP6, Proto::Tcp, true, wanted.as_slice(), &mut sockets).unwrap();
         proc_net_sockets(UDP, Proto::Udp, false, wanted.as_slice(), &mut sockets).unwrap();
-        assert_eq!(sockets.as_slice().len(), 4, "inode 555 is not the process's, 999 is no IP socket");
+        assert_eq!(
+            sockets.as_slice().len(),
+            4,
+            "inode 555 is not the process's, 999 is no IP socket"
+        );
         sockets.as_mut_slice().sort_unstable_by_key(|&(inode, _)| inode);
         let mut facts = Resources::new_in(7);
         for link in links {
@@ -303,7 +337,10 @@ fn a_refusal_names_the_call_the_pid_and_the_errno() {
     };
     let mut out = String::new();
     error.write_json(&mut out);
-    assert_eq!(out.as_str(), r#"{"error":{"call":"proc_pidinfo(PROC_PIDLISTFDS)","pid":99,"errno":3,"name":"ESRCH"}}"#);
+    assert_eq!(
+        out.as_str(),
+        r#"{"error":{"call":"proc_pidinfo(PROC_PIDLISTFDS)","pid":99,"errno":3,"name":"ESRCH"}}"#
+    );
     assert_eq!(error.status(), "404 Not Found");
 }
 

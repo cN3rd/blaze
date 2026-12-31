@@ -8,7 +8,10 @@
 
 use super::{MANIFEST, lang_shelf, write};
 
-use super::engine_edit_rows_tests::{A_LIB, a_lib_above, a_lib_doc, a_lib_wrong, a_lib_wrong_inside, Oracle, Seen, cold, entered_existing, findings, request, seen, settle, world};
+use super::engine_edit_rows_tests::{
+    A_LIB, Oracle, Seen, a_lib_above, a_lib_doc, a_lib_wrong, a_lib_wrong_inside, cold,
+    entered_existing, findings, request, seen, settle, world,
+};
 use blaze_engine::Stage;
 
 #[test]
@@ -18,23 +21,33 @@ fn file_items_whole_ignores_part_placement() {
     let outline = |text: &str| {
         write(io.root(), slot, text);
         let job = crate::work::Job {
-            name: blaze_drive::Name::file(slot.as_bytes()), slot, flags: 0,
+            name: blaze_drive::Name::file(slot.as_bytes()),
+            slot,
+            flags: 0,
             edition: blaze_surface::Edition::E2024.byte(),
             expect: blaze_ids::ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()),
             lints: None,
         };
         crate::work::outline_file(io.root(), &job)
-            .unwrap_or_else(|_| panic!("outline input")).expect("outline")
+            .unwrap_or_else(|_| panic!("outline input"))
+            .expect("outline")
     };
     let old = outline("fn f() {}\n");
     let prefix = "// moved down\n\n";
     let new = outline(&format!("{prefix}fn f() {{}}\n"));
     let place = |row: &crate::work::Record| {
-        row.parts.iter().find(|part| part.name.kind == blaze_drive::Kind::Signature).expect("function part").place
+        row.parts
+            .iter()
+            .find(|part| part.name.kind == blaze_drive::Kind::Signature)
+            .expect("function part")
+            .place
     };
     assert_eq!(old.out, new.out, "the file's WHOLE cell must stand");
     assert_eq!(new.parts.len(), old.parts.len());
-    assert_eq!(place(&new) - place(&old), u32::try_from(prefix.len()).expect("fixture size fits u32"));
+    assert_eq!(
+        place(&new) - place(&old),
+        u32::try_from(prefix.len()).expect("fixture size fits u32")
+    );
     assert_ne!(old.out, outline("fn g() {}\n").out, "a renamed part moves WHOLE");
 }
 
@@ -53,23 +66,36 @@ fn private_static_initializer_does_not_move_its_head() {
     assert_ne!(old.1, edited.1, "the initializer's definition must still move");
     assert_ne!(old.0, digest("static N: u32 /* = */ = 1;").0);
     assert_ne!(digest("pub static N: usize = 1;").0, digest("pub static N: usize = 2;").0);
-    assert_ne!(digest("const N: usize = 1; type A = [u8; N];").0, digest("const N: usize = 2; type A = [u8; N];").0);
+    assert_ne!(
+        digest("const N: usize = 1; type A = [u8; N];").0,
+        digest("const N: usize = 2; type A = [u8; N];").0
+    );
 
     let io = super::engine_check_tests::TestWorld::new();
-    write(io.root(), "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        io.root(),
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(io.root(), "src/lib.rs", "static N: u8 = 1;\npub fn get() -> u8 { N }\n");
     let (_, cold) = engine_opts(&io, opts(&io, 2, false));
     assert_ne!(cold.status, 1);
     assert!(cold.stages[Stage::Heads.index()].entered > 0);
 
-    write(io.root(), "src/lib.rs", "static N: u8 = /* new initializer */ true;\npub fn get() -> u8 { N }\n");
+    write(
+        io.root(),
+        "src/lib.rs",
+        "static N: u8 = /* new initializer */ true;\npub fn get() -> u8 { N }\n",
+    );
     let (findings, edit) = engine_opts(&io, opts(&io, 2, false));
     assert!(edit.from_last, "the edit must start with the frozen head");
     assert_eq!(edit.stages[Stage::Heads.index()].entered, 0);
     assert!(edit.stages[Stage::Bodies.index()].entered > 0);
     assert_eq!(edit.status, 1);
-    assert!(findings.iter().any(|(code, _)| code == "types") && io.stdout().contains("E0308"),
-        "the initializer must still be type checked: {findings:?}");
+    assert!(
+        findings.iter().any(|(code, _)| code == "types") && io.stdout().contains("E0308"),
+        "the initializer must still be type checked: {findings:?}"
+    );
 }
 
 #[test]
@@ -96,11 +122,19 @@ fn private_static_value_edits_invalidate_array_heads() {
     }
 
     const READER: &str = "pub fn takes(_: [u8; N]) {}\npub fn check() { takes([0; 1]); }\n";
-    check_edit(&format!("static N: usize = 1;\n{READER}"), &format!("static N: usize = 2;\n{READER}"));
+    check_edit(
+        &format!("static N: usize = 1;\n{READER}"),
+        &format!("static N: usize = 2;\n{READER}"),
+    );
 
     let line = CALLSITE_SUPPORT.lines().count() + 1;
-    let static_and_reader = format!("static N: usize = line!() as usize;\npub fn takes(_: [u8; N]) {{}}\npub fn check() {{ takes([0; {line}]); }}\n");
-    check_edit(&format!("{CALLSITE_SUPPORT}{static_and_reader}"), &format!("{CALLSITE_SUPPORT}\n{static_and_reader}"));
+    let static_and_reader = format!(
+        "static N: usize = line!() as usize;\npub fn takes(_: [u8; N]) {{}}\npub fn check() {{ takes([0; {line}]); }}\n"
+    );
+    check_edit(
+        &format!("{CALLSITE_SUPPORT}{static_and_reader}"),
+        &format!("{CALLSITE_SUPPORT}\n{static_and_reader}"),
+    );
 }
 
 #[test]
@@ -108,7 +142,11 @@ fn plain_rust_main_body_edit_keeps_crate_scope() {
     use super::engine_check_tests::{engine_opts, opts};
 
     let io = super::engine_check_tests::TestWorld::new();
-    write(io.root(), "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        io.root(),
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(io.root(), "src/main.rs", "fn main() { let _ = 1u8; }\n");
     let (_, cold) = engine_opts(&io, opts(&io, 2, false));
     assert_ne!(cold.status, 1);
@@ -129,7 +167,10 @@ fn plain_rust_main_body_edit_keeps_crate_scope() {
 
 /// How many `error[` lines `lines` prints, and the first.
 fn errors(lines: &[std::string::String]) -> (usize, Option<&str>) {
-    (findings(lines).filter(|line| line.contains("error[")).count(), findings(lines).find(|line| line.contains("error[")))
+    (
+        findings(lines).filter(|line| line.contains("error[")).count(),
+        findings(lines).find(|line| line.contains("error[")),
+    )
 }
 
 /// RULE 71 THROUGH A STANDING BODY: a comment line inside `wrong`, above its one error. The
@@ -141,7 +182,11 @@ fn a_finding_below_a_grown_comment_prints_at_its_new_line_unchecked() {
     let io = world(&a_lib_wrong());
     let first = cold(&io, "K1");
     let before = errors(&first.lines);
-    assert_eq!(before.0, 1, "K1 CONTROL: the cold request prints the planted error once: {:?}", first.lines);
+    assert_eq!(
+        before.0, 1,
+        "K1 CONTROL: the cold request prints the planted error once: {:?}",
+        first.lines
+    );
     write(io.root(), "a/src/lib.rs", &a_lib_wrong_inside());
     let now = request(&io, false);
     let after = errors(&now.lines);
@@ -151,7 +196,10 @@ fn a_finding_below_a_grown_comment_prints_at_its_new_line_unchecked() {
     assert_eq!(row.bodies, 0, "K1: no body entered: the finding is placed by its tokens");
     assert_eq!(after.0, 1, "K1: the one error is printed: {:?}", now.lines);
     assert_ne!(after.1, before.1, "K1 CONTROL: the error's printed line moved with the comment");
-    println!("token keys: the error moved from {:?} to {:?} with no body entered", before.1, after.1);
+    println!(
+        "token keys: the error moved from {:?} to {:?} with no body entered",
+        before.1, after.1
+    );
 }
 
 /// A DOC EDIT (rule 21: a doc is tokens): a doc comment added to `base` moves its head, so `base`
@@ -183,8 +231,14 @@ fn a_fn_added_above_moves_no_existing_key() {
     let from_base = seen(&io, "K3", "b/src/lib.rs::from_base");
     let existing = entered_existing(&now.checked, Stage::Bodies);
     let row = settle(&io, "K3 a fn added above", &now, Oracle::Equal);
-    println!("row K3: bodies entered that existed before {existing} (R6's `CrateScope` reads, pinned there)");
+    println!(
+        "row K3: bodies entered that existed before {existing} (R6's `CrateScope` reads, pinned there)"
+    );
     assert_eq!(above, Seen::Last, "K3: the new fn's body was entered");
-    assert_eq!((base, from_base), (Seen::Earlier, Seen::Earlier), "K3: a fn added above moved `base`'s key or its reader's");
+    assert_eq!(
+        (base, from_base),
+        (Seen::Earlier, Seen::Earlier),
+        "K3: a fn added above moved `base`'s key or its reader's"
+    );
     assert!(row.outlines == 1, "K3: one outline: {row:?}");
 }

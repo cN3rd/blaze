@@ -20,7 +20,6 @@
 //!
 //! Expected (`--test run_own_not_run`): "test blaze-cli: exit 0; 1 passed, 0 failed".
 
-
 pub mod support;
 
 use std::process::Command;
@@ -37,7 +36,8 @@ const NOT_RUN: i32 = 125;
 const DEADLINE: Duration = Duration::from_secs(300);
 
 /// A Rust-edition binary: its start is `lang_start` through the C entry shim.
-const MANIFEST: &str = "[package]\nname = \"own-not-run\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+const MANIFEST: &str =
+    "[package]\nname = \"own-not-run\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
 
 /// The program: it would exit 0.
 const MAIN: &str = "fn main() {}\n";
@@ -72,10 +72,15 @@ fn run_own_not_run_a_blocked_records_folder_exits_125() -> std::io::Result<()> {
         // on Linux where `std` links non-libc shared libraries, `send_of` opens the blocked
         // records folder first). Both exit 125 and name the records folder refusal.
         said.lines().any(|line| {
-            line.starts_with("error: ") && (line.contains("the records folder `") || line.contains("the records folder:"))
+            line.starts_with("error: ")
+                && (line.contains("the records folder `") || line.contains("the records folder:"))
         }),
         "an `error: ` line says the run parent or native image handoff failed on the blocked records folder:\n{said}"
     );
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "", "standard output is the program's alone, and nothing ran");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "",
+        "standard output is the program's alone, and nothing ran"
+    );
     Ok(())
 }

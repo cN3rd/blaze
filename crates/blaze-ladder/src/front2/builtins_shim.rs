@@ -30,12 +30,12 @@
 use core::fmt;
 
 use blaze_code::record::Symbol;
-use blaze_tier::record::FormError;
 use blaze_emit::{RecordEmitError, RoutinePlaces};
 use blaze_lir::legalize::{LegalizeError, SoftFloat};
+use blaze_tier::record::FormError;
+use blaze_typeck::{ItemKey, List, PortableTys};
 use blaze_zir::body::head;
 use std::vec::Vec as CapVec;
-use blaze_typeck::{ItemKey, List, PortableTys};
 
 use super::heads::CrateCfg;
 use super::keys::checker_of;
@@ -98,7 +98,6 @@ pub struct Builtins {
 }
 
 impl Builtins {
-
     pub(crate) fn found(&self, r: SoftFloat) -> Found {
         self.found.get(routine_index(r)).copied().unwrap_or(Found::Unanswered)
     }
@@ -128,16 +127,25 @@ impl fmt::Display for BuiltinsRefused {
         let symbol = self.routine.symbol();
         let why = match self.why {
             Found::Key(_) => "found, yet not bound (a bug of front2/builtins_shim.rs)",
-            Found::Missing => "compiler_builtins exports no fn of this name (`#[no_mangle]`): its cfg left it out, or the toolchain's compiler_builtins lacks it",
+            Found::Missing => {
+                "compiler_builtins exports no fn of this name (`#[no_mangle]`): its cfg left it out, or the toolchain's compiler_builtins lacks it"
+            }
             Found::Twice => "compiler_builtins exports two fns of this name",
             Found::NoCrate => "the program links no crate named `compiler_builtins`",
             Found::CrateTwice => "the program links two crates named `compiler_builtins`",
             Found::Roots => "the program's roots make no link closure (a root of no crate)",
             Found::Attrs => "a compiler_builtins fn of this name whose attributes do not read",
-            Found::Unanswered => "the names records did not answer about compiler_builtins (the error is in the source's log)",
-            Found::NotLookedUp => "this front end does not look compiler_builtins' routines up (the record walk over front2 does)",
+            Found::Unanswered => {
+                "the names records did not answer about compiler_builtins (the error is in the source's log)"
+            }
+            Found::NotLookedUp => {
+                "this front end does not look compiler_builtins' routines up (the record walk over front2 does)"
+            }
         };
-        write!(f, "an `f128` operation needs the soft-float routine `{symbol}` of the program's compiler_builtins (INTRINSICS.md 3.5; never libSystem's): {why}")
+        write!(
+            f,
+            "an `f128` operation needs the soft-float routine `{symbol}` of the program's compiler_builtins (INTRINSICS.md 3.5; never libSystem's): {why}"
+        )
     }
 }
 
@@ -232,7 +240,9 @@ fn no_mangle<'n, S: NamesSource<'n>>(
     if !text.contains("no_mangle") {
         return Ok(false);
     }
-    let sig = blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms)).map_err(|_| Found::Attrs)?;
+    let sig =
+        blaze_zir::body::lower_signature(text, edition, &mut CrateCfg::of(names, krate, atoms))
+            .map_err(|_| Found::Attrs)?;
     let v = sig.view();
     for &n in v.rows(v.list(head::ATTRS)).map_err(|_| Found::Attrs)? {
         let a = v.attr(n).map_err(|_| Found::Attrs)?;
@@ -256,25 +266,26 @@ impl Bound {
     /// Each found routine's instance: its fn with no generic arguments (`List::EMPTY`), named
     /// by symbols.rs `encode_instance_into` as every declared instance is.
     pub fn new(found: Builtins, ground: &PortableTys<'_>) -> Result<Bound, SymbolError> {
-        let mut bound = Bound {
-            found,
-            symbols: [None; COUNT],
-            spans: [(0, 0); COUNT],
-            text: CapVec::new(),
-        };
+        let mut bound =
+            Bound { found, symbols: [None; COUNT], spans: [(0, 0); COUNT], text: CapVec::new() };
         for r in SoftFloat::ALL {
             let Found::Key(item) = found.found(r) else { continue };
             let at = bound.text.len();
             encode_instance_into(item, List::EMPTY, ground.view(), &mut bound.text)?;
-            let (Ok(start), Ok(len)) = (u32::try_from(at), u32::try_from(bound.text.len() - at)) else {
-                return Err(SymbolError::NotGround { what: "a soft-float routine's instance name past 4 GiB" });
+            let (Ok(start), Ok(len)) = (u32::try_from(at), u32::try_from(bound.text.len() - at))
+            else {
+                return Err(SymbolError::NotGround {
+                    what: "a soft-float routine's instance name past 4 GiB",
+                });
             };
             let (Some(span), Some(symbol), Some(name)) = (
                 bound.spans.get_mut(routine_index(r)),
                 bound.symbols.get_mut(routine_index(r)),
                 bound.text.as_slice().get(at..),
             ) else {
-                return Err(SymbolError::NotGround { what: "invalid soft-float routine index or name span" });
+                return Err(SymbolError::NotGround {
+                    what: "invalid soft-float routine index or name span",
+                });
             };
             *span = (start, len);
             *symbol = Some(fn_symbol_of_name(name));
@@ -296,7 +307,10 @@ impl Bound {
     /// Appends one callee per found routine to an instance's function references `funcs` (in
     /// [`SoftFloat::ALL`]'s order, after the instance's own) and gives the emitter's table of
     /// their places.
-    pub(crate) fn bind<'b>(&'b self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'b>, CodeRecordError> {
+    pub(crate) fn bind<'b>(
+        &'b self,
+        funcs: &mut CapVec<Callee<'_>>,
+    ) -> Result<Routines<'b>, CodeRecordError> {
         self.as_ref().bind(funcs)
     }
 
@@ -318,14 +332,20 @@ pub struct BoundRef<'a> {
 
 impl<'a> BoundRef<'a> {
     /// Appends one callee per found routine to `funcs` and returns the emitter's routine table.
-    pub(crate) fn bind(self, funcs: &mut CapVec<Callee<'_>>) -> Result<Routines<'a>, CodeRecordError> {
+    pub(crate) fn bind(
+        self,
+        funcs: &mut CapVec<Callee<'_>>,
+    ) -> Result<Routines<'a>, CodeRecordError> {
         let mut places = RoutinePlaces::NONE;
         for r in SoftFloat::ALL {
-            let Some(symbol) = self.symbols.get(routine_index(r)).copied().flatten() else { continue };
-            let place = u32::try_from(funcs.len())
-                .ok()
-                .filter(|&p| p != u32::MAX)
-                .ok_or(CodeRecordError::Seal(FormError::TooLarge { what: "an instance's function references" }))?;
+            let Some(symbol) = self.symbols.get(routine_index(r)).copied().flatten() else {
+                continue;
+            };
+            let place = u32::try_from(funcs.len()).ok().filter(|&p| p != u32::MAX).ok_or(
+                CodeRecordError::Seal(FormError::TooLarge {
+                    what: "an instance's function references",
+                }),
+            )?;
             places.bind(r, place);
             funcs.push(Callee::Symbol(symbol));
         }
@@ -411,12 +431,12 @@ impl<'r> Routines<'r> {
 
 #[cfg(test)]
 mod tests {
+    use arrayvec::ArrayVec;
     use blaze_emit::{Isa, Os};
     use blaze_lir::builder::{Param, Variadic};
     use blaze_lir::func::Conv;
     use blaze_lir::legalize::SoftFloat;
     use blaze_lir::{BlockKind, Builder, Flags, Full, Func, Op, Ty};
-    use arrayvec::ArrayVec;
     use blaze_typeck::{ItemKey, PortableTys};
 
     use super::{Bound, Builtins, COUNT};
@@ -424,7 +444,6 @@ mod tests {
 
     /// `fn(a: f128, b: f128) -> f128 { a + b }`, calling nothing of its own.
     fn add_f128() -> Func {
-
         let mut b = Builder::<Full>::new(64);
         let q = Param::of(Ty::F128);
         let sig = b.sig(Conv::C, Variadic::No, &[q, q], &[q]);
@@ -449,27 +468,46 @@ mod tests {
     fn one_f128_add_declares_addtf3_only() {
         let keys: [ItemKey; COUNT] = core::array::from_fn(|k| ItemKey(0xb0_0000 + ((k) as u128)));
         let ground = PortableTys::new();
-        let bound = crate::must_ok(Bound::new(Builtins::of_keys(keys), &ground), "24 plain fns name their instances");
+        let bound = crate::must_ok(
+            Bound::new(Builtins::of_keys(keys), &ground),
+            "24 plain fns name their instances",
+        );
         let mut funcs = super::CapVec::new();
         let routines = crate::must_ok({ bound.bind(&mut funcs) }, "24 places fit");
         assert_eq!(funcs.len(), COUNT, "one function reference per routine");
-        let names = InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
+        let names =
+            InstanceNames { funcs: &funcs, statics: &[], c_statics: &[], vtables: &[], tls: &[] };
         let mut declared = super::CapVec::new();
         let isa = Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs };
         let func = add_f128();
         let verified = crate::must_ok(blaze_lir::verify(func.view()), "the f128 add is valid LIR");
-        let entry = make_entry(verified, &names, routines, &mut declared, isa)
-            .unwrap_or_else(|why| panic!("an f128 add with every routine bound makes an entry: {why}"));
+        let entry =
+            make_entry(verified, &names, routines, &mut declared, isa).unwrap_or_else(|why| {
+                panic!("an f128 add with every routine bound makes an entry: {why}")
+            });
         let view = EntryView::read(&entry).unwrap_or_else(|why| panic!("the entry reads: {why}"));
         // At most one declared fn per routine: a fixed list, no allocator.
         let mut tabled: ArrayVec<ItemKey, COUNT> = ArrayVec::new();
         crate::must_ok(
-            view.each_declared(|d| -> Result<(), ()> { tabled.try_push(d.tabled).map_err(|_| ()) }, |_| ()),
+            view.each_declared(
+                |d| -> Result<(), ()> { tabled.try_push(d.tabled).map_err(|_| ()) },
+                |_| (),
+            ),
             "the declared section reads, at most one fn per routine",
         );
         let add = keys[super::routine_index(SoftFloat::AddTf3)];
-        assert_eq!(tabled.as_slice(), [add], "declared {:x?}; want only __addtf3's fn {:#x}", tabled.as_slice(), add.0);
+        assert_eq!(
+            tabled.as_slice(),
+            [add],
+            "declared {:x?}; want only __addtf3's fn {:#x}",
+            tabled.as_slice(),
+            add.0
+        );
         let want = crate::must_some(bound.declared(SoftFloat::AddTf3), "__addtf3 is bound");
-        assert_eq!(declared.as_slice(), &[want], "the caller's declared list holds __addtf3's instance alone");
+        assert_eq!(
+            declared.as_slice(),
+            &[want],
+            "the caller's declared list holds __addtf3's instance alone"
+        );
     }
 }

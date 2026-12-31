@@ -29,7 +29,12 @@ fn two_impls_leave_the_goal_undecided() {
     let (fx, it) = world();
     let (b, root, owner) = case_ambiguous(&it);
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
-    assert_eq!(c.diags.iter().map(|d| d.code).collect::<Vec<_>>(), std::vec![DiagCode::CannotSatisfy], "{:?}", c.diags);
+    assert_eq!(
+        c.diags.iter().map(|d| d.code).collect::<Vec<_>>(),
+        std::vec![DiagCode::CannotSatisfy],
+        "{:?}",
+        c.diags
+    );
     let why = c.diags[0].why.expect("the undecided finding carries the solver's chain");
     let steps = c.why_of(why).expect("the chain's rows in the record");
     assert_eq!(steps.len(), 1, "the goal is undecided by itself: {steps:?}");
@@ -37,7 +42,11 @@ fn two_impls_leave_the_goal_undecided() {
     let u8_impl: ItemKey = fx.key_of("impl Conv<u8> for A");
     let u16_impl: ItemKey = fx.key_of("impl Conv<u16> for A");
     match why.leaf {
-        WhyLeaf::Ambiguous { first: WhyCand::Impl { impl_: one }, second: WhyCand::Impl { impl_: two }, count: 2 } => {
+        WhyLeaf::Ambiguous {
+            first: WhyCand::Impl { impl_: one },
+            second: WhyCand::Impl { impl_: two },
+            count: 2,
+        } => {
             let mut got = [one, two];
             got.sort();
             let mut want = [u8_impl, u16_impl];
@@ -104,7 +113,11 @@ fn an_unknown_type_leaves_the_goal_undecided() {
     let (b, root) = need_body(false);
     let c = check_body(&fx, &b, h, root, Plant::None, InferPlant::None);
     assert_eq!(c.diags.len(), 1, "one undecided finding: {:?}", c.diags);
-    assert!(matches!(c.diags[0].code, DiagCode::CannotSatisfy | DiagCode::AnnotationsNeeded), "{:?}", c.diags);
+    assert!(
+        matches!(c.diags[0].code, DiagCode::CannotSatisfy | DiagCode::AnnotationsNeeded),
+        "{:?}",
+        c.diags
+    );
     let why = c.diags[0].why.expect("the undecided finding carries the solver's chain");
     let steps = c.why_of(why).expect("the chain's rows in the record");
     assert_eq!(steps.len(), 1, "{steps:?}");

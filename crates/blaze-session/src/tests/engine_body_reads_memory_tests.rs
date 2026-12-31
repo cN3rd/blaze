@@ -15,8 +15,10 @@
 //! a body's tail is coerced to its return type, and no coercion turns `u16` into `u8`, so
 //! `base` made to return `u16` is one E0308 in every body whose tail is `base()`.
 
+use super::engine_check_tests::{
+    TestWorld, engine_opts, opts, profile, stdout_world as stdout, write_world as write,
+};
 use super::{MANIFEST, SHELF_CFG, engine_check, graph, install_shelf};
-use super::engine_check_tests::{TestWorld, engine_opts, opts, profile, stdout_world as stdout, write_world as write};
 
 /// The member's bodies, `std`'s types, and how many of them each body calls.
 const BODIES: usize = 300;
@@ -52,7 +54,8 @@ fn member(io: &TestWorld, base_returns: &str) {
     for i in 0..BODIES {
         writeln!(lib, "pub fn b{i}() -> u8 {{").expect("a string takes text");
         for j in 0..PER {
-            writeln!(lib, "    let _ = std::t{}().get();", (i + j) % TYPES).expect("a string takes text");
+            writeln!(lib, "    let _ = std::t{}().get();", (i + j) % TYPES)
+                .expect("a string takes text");
         }
         writeln!(lib, "    base()\n}}").expect("a string takes text");
     }
@@ -65,7 +68,10 @@ fn member(io: &TestWorld, base_returns: &str) {
 fn wide_shelf(io: &TestWorld) -> blaze_toolchain::ToolchainId {
     let mut std_text = String::new();
     wide_std(&mut std_text);
-    install_shelf(io.home(), blaze_world::fixture::shelf(graph::TRIPLE, std_text.as_str(), SHELF_CFG))
+    install_shelf(
+        io.home(),
+        blaze_world::fixture::shelf(graph::TRIPLE, std_text.as_str(), SHELF_CFG),
+    )
 }
 
 /// One request on the wide toolchain: what it listed, printed (its closing line dropped) and
@@ -118,13 +124,22 @@ struct MemLine {
 }
 
 fn mem_line(profile: &str) -> MemLine {
-    let line = profile.lines().find(|line| line.starts_with("bodies memory: ")).unwrap_or_else(|| panic!("no `bodies memory:` line in the profile:\n{profile}"));
+    let line = profile
+        .lines()
+        .find(|line| line.starts_with("bodies memory: "))
+        .unwrap_or_else(|| panic!("no `bodies memory:` line in the profile:\n{profile}"));
     let number_in = |part: &str, key: &str| -> u64 {
         let at = part.find(key).unwrap_or_else(|| panic!("`{key}` not in {part:?}")) + key.len();
-        part[at..].split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no number after `{key}` in {part:?}"))
+        part[at..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no number after `{key}` in {part:?}"))
     };
     let number_after = |key: &str| number_in(line, key);
-    let scratch_part = line.split_once("in its scratch: ").map_or_else(|| panic!("no scratch part in {line:?}"), |(_, part)| part);
+    let scratch_part = line
+        .split_once("in its scratch: ")
+        .map_or_else(|| panic!("no scratch part in {line:?}"), |(_, part)| part);
     MemLine {
         bodies: number_after("bodies memory: "),
         row: number_after("request's end "),
@@ -147,9 +162,11 @@ fn mem_line(profile: &str) -> MemLine {
 /// Each reported giant must be a distinct body from the wide member, with the same peak
 /// recorded count as the aggregate and a row whose per-kind counts account for all its ids.
 fn check_largest_bodies(report: &str) {
-    let line = report.lines().find(|line| line.starts_with("bodies memory: ")).expect("body memory line");
+    let line =
+        report.lines().find(|line| line.starts_with("bodies memory: ")).expect("body memory line");
     let (aggregate, ranked) = line.split_once(" · #1 ").expect("the largest body");
-    let (_, recorded) = aggregate.split_once("read cells a body: recorded ").expect("recorded reads");
+    let (_, recorded) =
+        aggregate.split_once("read cells a body: recorded ").expect("recorded reads");
     let (_, maximum) = recorded.split_once('/').expect("mean and most");
     let most: u64 = maximum.split(',').next().unwrap().parse().expect("maximum recorded reads");
     let mut previous = most;
@@ -157,9 +174,18 @@ fn check_largest_bodies(report: &str) {
     let mut entries = ranked.split(" · #");
     for rank in 1..=3 {
         let entry = entries.next().expect("three bodies named");
-        let body = if rank == 1 { entry } else { entry.strip_prefix(&format!("{rank} ")).expect("rank in order") };
-        let (label, counts) = body.strip_prefix("`src/lib.rs` item `").expect("member's file").split_once("`: ").expect("its item");
-        let index: usize = label.strip_prefix('b').expect("a caller of the methods").parse().expect("body index");
+        let body = if rank == 1 {
+            entry
+        } else {
+            entry.strip_prefix(&format!("{rank} ")).expect("rank in order")
+        };
+        let (label, counts) = body
+            .strip_prefix("`src/lib.rs` item `")
+            .expect("member's file")
+            .split_once("`: ")
+            .expect("its item");
+        let index: usize =
+            label.strip_prefix('b').expect("a caller of the methods").parse().expect("body index");
         assert!(index < BODIES && seen.insert(index), "unexpected or duplicate giant: {body}");
         let (n, counts) = counts.split_once(" reads recorded, ").expect("recorded count");
         let recorded: u64 = n.parse().expect("reads");
@@ -173,12 +199,17 @@ fn check_largest_bodies(report: &str) {
         let (_, rest) = counts.split_once(" scratch bytes").expect("scratch use");
         assert!(distinct > 0, "{body}");
         if rank == 1 {
-            let (keys, row) = rest.split_once("; row whole records ").expect("top body's recorded and row splits");
+            let (keys, row) = rest
+                .split_once("; row whole records ")
+                .expect("top body's recorded and row splits");
             for kind in ["recorded names ", "heads ", "impl buckets "] {
                 assert!(keys.contains(kind), "{keys}");
             }
             let row = row.trim_end_matches(')');
-            let counts: std::vec::Vec<u64> = row.split(", ").map(|s| s.split_whitespace().last().expect("kind count").parse().expect("count")).collect();
+            let counts: std::vec::Vec<u64> = row
+                .split(", ")
+                .map(|s| s.split_whitespace().last().expect("kind count").parse().expect("count"))
+                .collect();
             assert_eq!(counts.len(), 5, "whole, names, heads, buckets, other");
             assert_eq!(counts.iter().sum::<u64>(), distinct, "{body}");
         }
@@ -216,14 +247,33 @@ fn a_body_leaves_its_row_alone_at_its_length() {
         m.scope,
         m.recorder
     );
-    assert!(usize::try_from(m.bodies).expect("fixture index fits usize") > BODIES, "every body counted (and `base`): {m:?}");
+    assert!(
+        usize::try_from(m.bodies).expect("fixture index fits usize") > BODIES,
+        "every body counted (and `base`): {m:?}"
+    );
     assert!(m.row >= m.floor, "a row under its floor: the count misses a list: {m:?}");
-    assert!(m.row * 10 <= m.floor * 11, "the row is not at its length (over 10% past its floor): {m:?}");
-    assert!(m.row <= ROW_MOST, "a body keeps {} bytes in the request's arena, over {ROW_MOST}: {m:?}", m.row);
+    assert!(
+        m.row * 10 <= m.floor * 11,
+        "the row is not at its length (over 10% past its floor): {m:?}"
+    );
+    assert!(
+        m.row <= ROW_MOST,
+        "a body keeps {} bytes in the request's arena, over {ROW_MOST}: {m:?}",
+        m.row
+    );
     assert!(m.after <= m.before, "the widening added reads: {m:?}");
-    assert!(m.recorded > 0 && m.recorder >= m.recorder_floor, "the scratch's recorder is counted: {m:?}");
-    assert!(m.ids_made > 0 && m.memo_hits > 0 && m.ids_made < m.offers, "the repeated calls reuse IDs: {m:?}");
-    println!("READ IDS: {} made for {} recorded reads, {} memo hits", m.ids_made, m.offers, m.memo_hits);
+    assert!(
+        m.recorded > 0 && m.recorder >= m.recorder_floor,
+        "the scratch's recorder is counted: {m:?}"
+    );
+    assert!(
+        m.ids_made > 0 && m.memo_hits > 0 && m.ids_made < m.offers,
+        "the repeated calls reuse IDs: {m:?}"
+    );
+    println!(
+        "READ IDS: {} made for {} recorded reads, {} memo hits",
+        m.ids_made, m.offers, m.memo_hits
+    );
 }
 
 /// THE ORACLE (`Oracle::Equal`'s sense, engine_edit_rows_tests.rs, on this file's toolchain):
@@ -240,22 +290,48 @@ fn an_edit_a_body_read_still_enters_it_under_the_coarse_reads() {
     let cold = answer(&io, false);
     assert_eq!(cold.errors(), 0, "the fixture checks clean:\n{}", cold.lines());
     let again = answer(&io, false);
-    assert_eq!((&again.ids, again.lines()), (&cold.ids, cold.lines()), "nothing moved: the answer is the first's");
+    assert_eq!(
+        (&again.ids, again.lines()),
+        (&cold.ids, cold.lines()),
+        "nothing moved: the answer is the first's"
+    );
     member(&io, "u16");
     let edited = answer(&io, false);
     let entered = edited.checked.stages[blaze_engine::Stage::Bodies.index()].entered;
     let fresh = answer(&io, true);
-    let equal = edited.ids == fresh.ids && edited.lines() == fresh.lines() && edited.checked.status == fresh.checked.status;
-    println!("ORACLE: cold {} errors; after the edit {} errors, bodies entered {entered}; equal a fresh world's: {}", cold.errors(), edited.errors(), if equal { "yes" } else { "no" });
-    assert!(equal, "the answer after the edit is not a fresh world's (stale under the coarse reads)\nafter the edit:\n{}\nfresh:\n{}", edited.lines(), fresh.lines());
-    assert_eq!(edited.errors(), BODIES, "every body whose tail is `base()` entered and found its E0308:\n{}", edited.lines());
-    assert!(entered as usize >= BODIES, "the edit entered {entered} bodies, not every one that read `base`");
+    let equal = edited.ids == fresh.ids
+        && edited.lines() == fresh.lines()
+        && edited.checked.status == fresh.checked.status;
+    println!(
+        "ORACLE: cold {} errors; after the edit {} errors, bodies entered {entered}; equal a fresh world's: {}",
+        cold.errors(),
+        edited.errors(),
+        if equal { "yes" } else { "no" }
+    );
+    assert!(
+        equal,
+        "the answer after the edit is not a fresh world's (stale under the coarse reads)\nafter the edit:\n{}\nfresh:\n{}",
+        edited.lines(),
+        fresh.lines()
+    );
+    assert_eq!(
+        edited.errors(),
+        BODIES,
+        "every body whose tail is `base()` entered and found its E0308:\n{}",
+        edited.lines()
+    );
+    assert!(
+        entered as usize >= BODIES,
+        "the edit entered {entered} bodies, not every one that read `base`"
+    );
 }
 
 fn dependency_answer(io: &TestWorld, fresh: bool) -> Answer {
     let before = stdout(io).len();
     let mut options = opts(io, 2, fresh);
-    options.place.cargo_home = Some(std::boxed::Box::leak(io.dir().join("c").to_string_lossy().into_owned().into_boxed_str()));
+    options.place.cargo_home = Some(std::boxed::Box::leak(
+        io.dir().join("c").to_string_lossy().into_owned().into_boxed_str(),
+    ));
     options.scope_reads = crate::engine_scope_reads::ScopeReadsAs::Cells;
     let (ids, checked) = engine_opts(io, options);
     Answer { ids, said: stdout(io).split_off(before), checked }
@@ -281,7 +357,13 @@ fn locked(io: &TestWorld, source: &str) -> (blaze_drive::Name, std::vec::Vec<u8>
     let (sha256, archive) = crate_archive("dep", source);
     let checksum = crate::fetch::key_hex(&blaze_ids::ContentId(sha256));
     let checksum = core::str::from_utf8(&checksum).expect("hex digits");
-    write(io, "Cargo.lock", &format!("version = 4\n\n[[package]]\nname = \"wide\"\nversion = \"0.1.0\"\ndependencies = [\n \"dep\",\n]\n\n[[package]]\nname = \"dep\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{checksum}\"\n"));
+    write(
+        io,
+        "Cargo.lock",
+        &format!(
+            "version = 4\n\n[[package]]\nname = \"wide\"\nversion = \"0.1.0\"\ndependencies = [\n \"dep\",\n]\n\n[[package]]\nname = \"dep\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{checksum}\"\n"
+        ),
+    );
     let source_id = blaze_fetch::SourceId::Crate { name: "dep", version: "1.0.0", sha256 };
     (blaze_drive::Name::new(blaze_drive::Kind::Fetch, source_id.key()), archive)
 }
@@ -294,18 +376,26 @@ fn cache_archive(io: &TestWorld, archive: &[u8]) {
     std::fs::write(path, archive).expect("publish archive");
 }
 
-fn with_dependency_rows<R>(io: &TestWorld, inspect: impl FnOnce(&blaze_engine::pages::Kept<'_>) -> R) -> R {
+fn with_dependency_rows<R>(
+    io: &TestWorld,
+    inspect: impl FnOnce(&blaze_engine::pages::Kept<'_>) -> R,
+) -> R {
     let mut err = std::vec::Vec::new();
-    crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, inspect).expect("open answer").expect("persisted answer")
+    crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, inspect)
+        .expect("open answer")
+        .expect("persisted answer")
 }
 
 /// Check the fetch, the graph it fed, and the proof the caller actually persisted: every cell of
 /// the graph the caller read (its whole record's, or since D187 the cell of each settled crate
 /// it reads, engine_units.rs `crate_cell`) is one the graph's row defines at the digest read.
 /// Return those reads, so the edit must move one of them.
-fn check_archive_row(io: &TestWorld, fetch: blaze_drive::Name) -> std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)> {
-    use blaze_drive::Kind;
+fn check_archive_row(
+    io: &TestWorld,
+    fetch: blaze_drive::Name,
+) -> std::vec::Vec<(blaze_engine::CellId, blaze_ids::ContentId)> {
     use crate::engine_tasks::{CELLS, WHOLE};
+    use blaze_drive::Kind;
     let graph = blaze_drive::Name::unit_graph();
     with_dependency_rows(io, |kept| {
         let rows = &kept.answer.rows;
@@ -313,7 +403,10 @@ fn check_archive_row(io: &TestWorld, fetch: blaze_drive::Name) -> std::vec::Vec<
         assert_eq!(fetched.out, fetch.subject, "Fetch must hold the pinned archive");
         let published = rows.get(&graph).expect("the request's UnitGraph row");
         assert!(!published.failed, "UnitGraph failed after Fetch held {fetch:?}");
-        assert!(published.defines.contains(&(WHOLE, published.out)), "UnitGraph must publish its whole record");
+        assert!(
+            published.defines.contains(&(WHOLE, published.out)),
+            "UnitGraph must publish its whole record"
+        );
         let mut bodies = 0;
         let mut graph_reads = std::vec::Vec::new();
         for (_, row) in rows.iter().filter(|(name, _)| name.kind == Kind::BodyCheck) {
@@ -322,37 +415,77 @@ fn check_archive_row(io: &TestWorld, fetch: blaze_drive::Name) -> std::vec::Vec<
             graph_reads.extend(row.reads.iter().copied().filter(|(id, _)| id.of == graph));
             assert!(!graph_reads.is_empty(), "the caller reads the graph: {:?}", row.reads);
             for (id, saw) in &graph_reads {
-                assert!(published.defines.contains(&(id.cell, *saw)), "the caller read {id:?} at a digest the graph does not define: {:?}", published.defines);
+                assert!(
+                    published.defines.contains(&(id.cell, *saw)),
+                    "the caller read {id:?} at a digest the graph does not define: {:?}",
+                    published.defines
+                );
             }
             assert!(row.reads.windows(2).all(|w| w[0].0 < w[1].0));
             for (id, _) in &row.reads {
                 match id.of.kind {
-                    Kind::CrateScope => assert!(rows[&id.of].defines.iter().any(|(cell, _)| *cell == CELLS), "redundant dependency names read {id:?}"),
-                    Kind::ImplBucket => assert_ne!(id.cell, WHOLE, "redundant dependency tables read {id:?}"),
-                    Kind::Units | Kind::UnitGraph | Kind::Fetch | Kind::FileItems | Kind::ModuleScope
-                    | Kind::Group | Kind::Expansion | Kind::Signature | Kind::BodyCheck | Kind::Code
-                    | Kind::Test | Kind::MacroModule | Kind::Surface | Kind::Owners | Kind::Script
-                    | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
+                    Kind::CrateScope => assert!(
+                        rows[&id.of].defines.iter().any(|(cell, _)| *cell == CELLS),
+                        "redundant dependency names read {id:?}"
+                    ),
+                    Kind::ImplBucket => {
+                        assert_ne!(id.cell, WHOLE, "redundant dependency tables read {id:?}")
+                    }
+                    Kind::Units
+                    | Kind::UnitGraph
+                    | Kind::Fetch
+                    | Kind::FileItems
+                    | Kind::ModuleScope
+                    | Kind::Group
+                    | Kind::Expansion
+                    | Kind::Signature
+                    | Kind::BodyCheck
+                    | Kind::Code
+                    | Kind::Test
+                    | Kind::MacroModule
+                    | Kind::Surface
+                    | Kind::Owners
+                    | Kind::Script
+                    | Kind::Links
+                    | Kind::Native
+                    | Kind::Given
+                    | Kind::Lint => {}
                 }
             }
         }
-        assert_eq!(bodies, 2, "one workspace caller, in its 2 units' rows (D191: the library's and its test build's)");
+        assert_eq!(
+            bodies, 2,
+            "one workspace caller, in its 2 units' rows (D191: the library's and its test build's)"
+        );
         graph_reads
     })
 }
 
 /// The read of `before` (the caller's graph reads before an edit) the edit moved: one not read
 /// again at the same digest after it.
-fn moved_graph_read(before: &[(blaze_engine::CellId, blaze_ids::ContentId)], after: &[(blaze_engine::CellId, blaze_ids::ContentId)]) -> blaze_engine::CellId {
-    before.iter().find(|read| !after.contains(read)).map(|(id, _)| *id).expect("the edit must move a graph cell the caller read")
+fn moved_graph_read(
+    before: &[(blaze_engine::CellId, blaze_ids::ContentId)],
+    after: &[(blaze_engine::CellId, blaze_ids::ContentId)],
+) -> blaze_engine::CellId {
+    before
+        .iter()
+        .find(|read| !after.contains(read))
+        .map(|(id, _)| *id)
+        .expect("the edit must move a graph cell the caller read")
 }
 
 fn assert_body_read_moved(answer: &Answer, id: blaze_engine::CellId) {
     let because = &answer.checked.because;
-    assert!(because.iter().any(|(group, count)| {
-        group.stage == blaze_engine::Stage::Bodies && group.cause == "read moved" && group.definer == Some(id.of)
-            && group.cell == Some(crate::engine_scope_reads::CellKind::of(&id)) && *count > 0
-    }), "expected Bodies to enter on {id:?}, got {because:?}");
+    assert!(
+        because.iter().any(|(group, count)| {
+            group.stage == blaze_engine::Stage::Bodies
+                && group.cause == "read moved"
+                && group.definer == Some(id.of)
+                && group.cell == Some(crate::engine_scope_reads::CellKind::of(&id))
+                && *count > 0
+        }),
+        "expected Bodies to enter on {id:?}, got {because:?}"
+    );
 }
 
 /// The caller's tail can return the original u8. Returning the new u16 requires an explicit
@@ -372,7 +505,10 @@ fn a_changed_archive_checksum_enters_the_body_through_the_graph() {
     let after = check_archive_row(&io, replacement);
     assert_body_read_moved(&edited, moved_graph_read(&before, &after));
     let fresh = dependency_answer(&io, true);
-    assert_eq!((&edited.ids, edited.lines(), edited.checked.status), (&fresh.ids, fresh.lines(), fresh.checked.status));
+    assert_eq!(
+        (&edited.ids, edited.lines(), edited.checked.status),
+        (&fresh.ids, fresh.lines(), fresh.checked.status)
+    );
     assert_eq!(edited.errors(), 1, "{}", edited.lines());
     assert!(edited.lines().contains(MISMATCH), "{}", edited.lines());
     println!("ARCHIVE: checksum changed, graph entered caller, 1 {MISMATCH}");
@@ -392,12 +528,21 @@ fn crate_archive(name: &str, source: &str) -> ([u8; 32], std::vec::Vec<u8>) {
         header.set_cksum();
         writer.append_data(&mut header, path, bytes).expect("deterministic tar entry");
     };
-    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\n");
+    let manifest =
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\n");
     append(&format!("{name}-1.0.0/Cargo.toml"), manifest.as_bytes());
     append(&format!("{name}-1.0.0/src/lib.rs"), source.as_bytes());
     let tar = writer.into_inner().expect("tar trailer");
     let mut archive = std::vec::Vec::new();
-    (|| -> std::io::Result<()> { use std::io::Write as _; let mut encoder = flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast()); encoder.write_all(&tar)?; archive.extend_from_slice(&encoder.finish()?); Ok(()) })().expect("a .crate archive");
+    (|| -> std::io::Result<()> {
+        use std::io::Write as _;
+        let mut encoder =
+            flate2::write::GzEncoder::new(std::vec::Vec::new(), flate2::Compression::fast());
+        encoder.write_all(&tar)?;
+        archive.extend_from_slice(&encoder.finish()?);
+        Ok(())
+    })()
+    .expect("a .crate archive");
     (<[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive)), archive)
 }
 
@@ -406,8 +551,18 @@ fn crate_archive(name: &str, source: &str) -> ([u8; 32], std::vec::Vec<u8>) {
 fn two_registry(io: &TestWorld, dep_source: &str) {
     let (dep_sum, dep) = crate_archive("dep", dep_source);
     let (pin_sum, pin) = crate_archive("pin", BYTE);
-    let hex = |sum: [u8; 32]| std::string::String::from(core::str::from_utf8(&crate::fetch::key_hex(&blaze_ids::ContentId(sum))).expect("hex digits"));
-    let entry = |name: &str, sum: [u8; 32]| format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{}\"\n", hex(sum));
+    let hex = |sum: [u8; 32]| {
+        std::string::String::from(
+            core::str::from_utf8(&crate::fetch::key_hex(&blaze_ids::ContentId(sum)))
+                .expect("hex digits"),
+        )
+    };
+    let entry = |name: &str, sum: [u8; 32]| {
+        format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{}\"\n",
+            hex(sum)
+        )
+    };
     write(
         io,
         "Cargo.lock",
@@ -418,7 +573,9 @@ fn two_registry(io: &TestWorld, dep_source: &str) {
         ),
     );
     for (name, archive) in [("dep", &dep), ("pin", &pin)] {
-        let path = io.dir().join(format!("c/registry/cache/index.crates.io-1949cf8c6b5b557f/{name}-1.0.0.crate"));
+        let path = io
+            .dir()
+            .join(format!("c/registry/cache/index.crates.io-1949cf8c6b5b557f/{name}-1.0.0.crate"));
         std::fs::create_dir_all(path.parent().expect("cache parent")).expect("create cache");
         std::fs::write(path, archive.as_slice()).expect("publish archive");
     }
@@ -426,7 +583,13 @@ fn two_registry(io: &TestWorld, dep_source: &str) {
 
 /// The bodies the request entered, by the Bodies groups of its "entered because" lines.
 fn bodies_entered(answer: &Answer) -> u32 {
-    answer.checked.because.iter().filter(|(group, _)| group.stage == blaze_engine::Stage::Bodies).map(|(_, count)| *count).sum()
+    answer
+        .checked
+        .because
+        .iter()
+        .filter(|(group, _)| group.stage == blaze_engine::Stage::Bodies)
+        .map(|(_, count)| *count)
+        .sum()
 }
 
 /// A DEPENDENCY BUMPED ENTERS ONLY THE BODIES THAT READ IT (D187: the graph's crate cells,
@@ -438,26 +601,52 @@ fn bodies_entered(answer: &Answer) -> u32 {
 /// settled crate (`PLANT_WHOLE_GRAPH`, the grain before D187), the same bump enters both bodies.
 #[test]
 fn a_dependency_bumped_enters_only_the_bodies_that_read_it() {
-        let io = TestWorld::new();
-        write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
-        write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = \"1\"\n");
-        write(&io, "a/src/lib.rs", "pub fn caller() -> u8 {\n    dep::value()\n}\n");
-        write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npin = \"1\"\n");
-        write(&io, "b/src/lib.rs", "pub fn pinned() -> u8 {\n    pin::value()\n}\n");
-        two_registry(&io, BYTE);
-        let cold = dependency_answer(&io, false);
-        assert_eq!(cold.errors(), 0, "{}", cold.lines());
-        two_registry(&io, WIDE);
-        let edited = dependency_answer(&io, false);
-        let fresh = dependency_answer(&io, true);
-        let entered = bodies_entered(&edited);
-        println!("BUMP: {entered} bodies entered; because {:?}", edited.checked.because);
-        assert_eq!((&edited.ids, edited.lines(), edited.checked.status), (&fresh.ids, fresh.lines(), fresh.checked.status), "the edit's answer is a fresh check's");
-        assert_eq!(edited.errors(), 1, "{}", edited.lines());
-        // D191: each body is checked in its 2 units' rows (the library's and its test build's),
-        // and a row is entered by its own reads: a body entered is 2 rows entered.
-        assert_eq!(entered, 2, "only `a::caller` reads `dep`, in its 2 units' rows (D191): {:?}", edited.checked.because);
-        assert!(edited.checked.because.iter().any(|(group, count)| group.stage == blaze_engine::Stage::Bodies && group.cell == Some(crate::engine_scope_reads::CellKind::GraphCrate) && *count == 2), "entered on `dep`'s graph crate cell, both of caller's rows (D191): {:?}", edited.checked.because);
+    let io = TestWorld::new();
+    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n");
+    write(
+        &io,
+        "a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = \"1\"\n",
+    );
+    write(&io, "a/src/lib.rs", "pub fn caller() -> u8 {\n    dep::value()\n}\n");
+    write(
+        &io,
+        "b/Cargo.toml",
+        "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npin = \"1\"\n",
+    );
+    write(&io, "b/src/lib.rs", "pub fn pinned() -> u8 {\n    pin::value()\n}\n");
+    two_registry(&io, BYTE);
+    let cold = dependency_answer(&io, false);
+    assert_eq!(cold.errors(), 0, "{}", cold.lines());
+    two_registry(&io, WIDE);
+    let edited = dependency_answer(&io, false);
+    let fresh = dependency_answer(&io, true);
+    let entered = bodies_entered(&edited);
+    println!("BUMP: {entered} bodies entered; because {:?}", edited.checked.because);
+    assert_eq!(
+        (&edited.ids, edited.lines(), edited.checked.status),
+        (&fresh.ids, fresh.lines(), fresh.checked.status),
+        "the edit's answer is a fresh check's"
+    );
+    assert_eq!(edited.errors(), 1, "{}", edited.lines());
+    // D191: each body is checked in its 2 units' rows (the library's and its test build's),
+    // and a row is entered by its own reads: a body entered is 2 rows entered.
+    assert_eq!(
+        entered, 2,
+        "only `a::caller` reads `dep`, in its 2 units' rows (D191): {:?}",
+        edited.checked.because
+    );
+    assert!(
+        edited
+            .checked
+            .because
+            .iter()
+            .any(|(group, count)| group.stage == blaze_engine::Stage::Bodies
+                && group.cell == Some(crate::engine_scope_reads::CellKind::GraphCrate)
+                && *count == 2),
+        "entered on `dep`'s graph crate cell, both of caller's rows (D191): {:?}",
+        edited.checked.because
+    );
 }
 
 /// A FETCH THAT FAILED OUTSIDE THE CHECKOUT IS OWED, NEVER REPLAYED (turso, 2026-11-20: after a
@@ -472,60 +661,107 @@ fn a_dependency_bumped_enters_only_the_bodies_that_read_it() {
 /// stands on the first's certificate and prints the first's failure again: the bug.
 #[test]
 fn a_fetch_failed_for_want_of_its_source_is_fetched_by_the_next_command() {
-        let io = TestWorld::new();
-        write(&io, "Cargo.toml", &format!("{MANIFEST}\n[dependencies]\ndep = \"1\"\n"));
-        write(&io, "src/lib.rs", CALLER);
-        let (fetch, archive) = locked(&io, BYTE);
-        let first = dependency_answer(&io, false);
-        // fetch.rs: with `fetch` the Hole's words name the unit and the offline policy; without
-        // it, the Done that cannot fetch names the unit and the places tried.
-        #[cfg(feature = "fetch")]
-        assert!(first.lines().contains("--offline forbids network access"), "the first command's fetch fails, naming why:\n{}", first.lines());
-        assert!(first.lines().contains("crate dep 1.0.0"), "the failure names its source:\n{}", first.lines());
-        assert_eq!(first.checked.plan.owed_again, 0, "nothing was owed before the first command");
-        cache_archive(&io, archive.as_slice());
-        // The network stays off: the second command can only take the source from cargo's cache.
-        let second = dependency_answer(&io, false);
-        println!(
-            "OWED: second command certified {}, owed again {}, still owed {}, said:\n{}",
-            second.checked.certified, second.checked.plan.owed_again, second.checked.plan.owed_still, second.lines()
-        );
-        assert!(!second.checked.certified, "a failed fetch is owed: no certificate stands on it");
-        assert!(!second.lines().contains("crate dep 1.0.0"), "the source in cargo's cache is fetched:\n{}", second.lines());
-        assert_eq!((second.checked.plan.owed_again, second.checked.plan.owed_still), (1, 0), "one fetch owed again, none still owed");
-        assert_eq!(second.errors(), 0, "the caller checks against the fetched `dep`:\n{}", second.lines());
-        check_archive_row(&io, fetch);
-        let third = dependency_answer(&io, false);
-        assert!(third.checked.certified, "nothing owed, nothing moved: the certificate stands\n{}", third.lines());
+    let io = TestWorld::new();
+    write(&io, "Cargo.toml", &format!("{MANIFEST}\n[dependencies]\ndep = \"1\"\n"));
+    write(&io, "src/lib.rs", CALLER);
+    let (fetch, archive) = locked(&io, BYTE);
+    let first = dependency_answer(&io, false);
+    // fetch.rs: with `fetch` the Hole's words name the unit and the offline policy; without
+    // it, the Done that cannot fetch names the unit and the places tried.
+    #[cfg(feature = "fetch")]
+    assert!(
+        first.lines().contains("--offline forbids network access"),
+        "the first command's fetch fails, naming why:\n{}",
+        first.lines()
+    );
+    assert!(
+        first.lines().contains("crate dep 1.0.0"),
+        "the failure names its source:\n{}",
+        first.lines()
+    );
+    assert_eq!(first.checked.plan.owed_again, 0, "nothing was owed before the first command");
+    cache_archive(&io, archive.as_slice());
+    // The network stays off: the second command can only take the source from cargo's cache.
+    let second = dependency_answer(&io, false);
+    println!(
+        "OWED: second command certified {}, owed again {}, still owed {}, said:\n{}",
+        second.checked.certified,
+        second.checked.plan.owed_again,
+        second.checked.plan.owed_still,
+        second.lines()
+    );
+    assert!(!second.checked.certified, "a failed fetch is owed: no certificate stands on it");
+    assert!(
+        !second.lines().contains("crate dep 1.0.0"),
+        "the source in cargo's cache is fetched:\n{}",
+        second.lines()
+    );
+    assert_eq!(
+        (second.checked.plan.owed_again, second.checked.plan.owed_still),
+        (1, 0),
+        "one fetch owed again, none still owed"
+    );
+    assert_eq!(
+        second.errors(),
+        0,
+        "the caller checks against the fetched `dep`:\n{}",
+        second.lines()
+    );
+    check_archive_row(&io, fetch);
+    let third = dependency_answer(&io, false);
+    assert!(
+        third.checked.certified,
+        "nothing owed, nothing moved: the certificate stands\n{}",
+        third.lines()
+    );
 }
 
 #[test]
 fn a_path_dependency_edit_needs_its_own_cell() {
-        let io = TestWorld::new();
-        write(&io, "Cargo.toml", "[workspace]\nmembers = [\"app\", \"dep\"]\nresolver = \"2\"\n");
-        write(&io, "dep/Cargo.toml", DEP_MANIFEST);
-        write(&io, "dep/src/lib.rs", BYTE);
-        write(&io, "app/Cargo.toml", &format!("{MANIFEST}\n[dependencies]\ndep = {{ path = \"../dep\" }}\n"));
-        write(&io, "app/src/lib.rs", CALLER);
-        let cold = dependency_answer(&io, false);
-        assert_eq!(cold.errors(), 0, "{}", cold.lines());
-        write(&io, "dep/src/lib.rs", WIDE);
-        let edited = dependency_answer(&io, false);
-            let head = with_dependency_rows(&io, |kept| {
-                let rows = &kept.answer.rows;
-                let app = blaze_drive::Name::file(b"app/src/lib.rs");
-                let (caller, _) = rows.iter().find(|(name, row)| name.kind == blaze_drive::Kind::BodyCheck && row.file == app).expect("app's caller");
-                let (request, cause) = kept.causes[caller];
-                assert_eq!(request, kept.answer.serial, "the edited request must enter the caller");
-                let blaze_engine::Cause::ReadMoved { read, .. } = cause else { panic!("caller entered for {cause:?}") };
-                assert_eq!(crate::engine_scope_reads::CellKind::of(&read), crate::engine_scope_reads::CellKind::HeadCell);
-                assert_eq!(rows[&read.of].file, blaze_drive::Name::file(b"dep/src/lib.rs"), "the caller read dep::value's head");
-                read
-            });
-            assert_body_read_moved(&edited, head);
-        let fresh = dependency_answer(&io, true);
-        assert_eq!(fresh.errors(), 1, "{}", fresh.lines());
-        assert!(fresh.lines().contains(MISMATCH), "{}", fresh.lines());
-        assert_eq!((&edited.ids, edited.lines(), edited.checked.status), (&fresh.ids, fresh.lines(), fresh.checked.status));
-        println!("PATH: incremental {}, fresh 1 ({MISMATCH})", edited.errors());
+    let io = TestWorld::new();
+    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"app\", \"dep\"]\nresolver = \"2\"\n");
+    write(&io, "dep/Cargo.toml", DEP_MANIFEST);
+    write(&io, "dep/src/lib.rs", BYTE);
+    write(
+        &io,
+        "app/Cargo.toml",
+        &format!("{MANIFEST}\n[dependencies]\ndep = {{ path = \"../dep\" }}\n"),
+    );
+    write(&io, "app/src/lib.rs", CALLER);
+    let cold = dependency_answer(&io, false);
+    assert_eq!(cold.errors(), 0, "{}", cold.lines());
+    write(&io, "dep/src/lib.rs", WIDE);
+    let edited = dependency_answer(&io, false);
+    let head = with_dependency_rows(&io, |kept| {
+        let rows = &kept.answer.rows;
+        let app = blaze_drive::Name::file(b"app/src/lib.rs");
+        let (caller, _) = rows
+            .iter()
+            .find(|(name, row)| name.kind == blaze_drive::Kind::BodyCheck && row.file == app)
+            .expect("app's caller");
+        let (request, cause) = kept.causes[caller];
+        assert_eq!(request, kept.answer.serial, "the edited request must enter the caller");
+        let blaze_engine::Cause::ReadMoved { read, .. } = cause else {
+            panic!("caller entered for {cause:?}")
+        };
+        assert_eq!(
+            crate::engine_scope_reads::CellKind::of(&read),
+            crate::engine_scope_reads::CellKind::HeadCell
+        );
+        assert_eq!(
+            rows[&read.of].file,
+            blaze_drive::Name::file(b"dep/src/lib.rs"),
+            "the caller read dep::value's head"
+        );
+        read
+    });
+    assert_body_read_moved(&edited, head);
+    let fresh = dependency_answer(&io, true);
+    assert_eq!(fresh.errors(), 1, "{}", fresh.lines());
+    assert!(fresh.lines().contains(MISMATCH), "{}", fresh.lines());
+    assert_eq!(
+        (&edited.ids, edited.lines(), edited.checked.status),
+        (&fresh.ids, fresh.lines(), fresh.checked.status)
+    );
+    println!("PATH: incremental {}, fresh 1 ({MISMATCH})", edited.errors());
 }

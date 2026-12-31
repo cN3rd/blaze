@@ -15,7 +15,6 @@
 //! Prints: `ROW PATH FORMS: variant: <the run's result>` and
 //! `ROW PATH FORMS: variant shown: <crate>::E::Two (key <12 hex>)`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
 use blaze_ladder::front2::item_shown::ItemShown;
@@ -24,7 +23,12 @@ use blaze_ladder::run::{NewFront, run};
 use blaze_scope::names::{self, Written};
 use blaze_surface::{Namespace, PathKind};
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 const A_VARIANT_CTOR: &str = "#![feature(no_core, lang_items)]
 #![no_core]
@@ -68,10 +72,18 @@ fn a_variant_ctor_has_a_row_path() {
 fn a_variant_is_shown_by_its_path() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), AN_ENUM.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -79,8 +91,13 @@ fn a_variant_is_shown_by_its_path() {
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let _front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let segments = ["E", "Two"];
-    let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &segments })
-        .unwrap_or_else(|e| panic!("`E::Two`: {e}"));
+    let found = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &segments },
+    )
+    .unwrap_or_else(|e| panic!("`E::Two`: {e}"));
     let k = found.whole(segments.len()).unwrap_or_else(|| panic!("`E::Two` not named")).key;
     let shown = ItemShown::of_lib(&names, k).to_string();
     println!("ROW PATH FORMS: variant shown: {shown}");

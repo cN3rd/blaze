@@ -31,7 +31,7 @@ pub enum Seen {
 }
 
 impl Seen {
-    pub(crate) fn with_path(&self,  path: String) -> Self {
+    pub(crate) fn with_path(&self, path: String) -> Self {
         match self {
             Self::Read { digest, .. } => Self::Read { path, digest: *digest },
             Self::Miss { .. } => Self::Miss { path },
@@ -42,7 +42,9 @@ impl Seen {
     /// The guest path the row is about.
     pub fn path(&self) -> &str {
         match self {
-            Seen::Read { path, .. } | Seen::Miss { path } | Seen::List { path, .. } => path.as_str(),
+            Seen::Read { path, .. } | Seen::Miss { path } | Seen::List { path, .. } => {
+                path.as_str()
+            }
         }
     }
 
@@ -63,9 +65,13 @@ impl Seen {
 impl fmt::Debug for Seen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Read { path, digest } => f.debug_tuple("Read").field(&path.as_str()).field(digest).finish(),
+            Self::Read { path, digest } => {
+                f.debug_tuple("Read").field(&path.as_str()).field(digest).finish()
+            }
             Self::Miss { path } => f.debug_tuple("Miss").field(&path.as_str()).finish(),
-            Self::List { path, digest } => f.debug_tuple("List").field(&path.as_str()).field(digest).finish(),
+            Self::List { path, digest } => {
+                f.debug_tuple("List").field(&path.as_str()).field(digest).finish()
+            }
         }
     }
 }
@@ -79,7 +85,10 @@ pub struct Written {
 
 impl fmt::Debug for Written {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Written").field("path", &self.path.as_str()).field("bytes", &self.bytes).finish()
+        f.debug_struct("Written")
+            .field("path", &self.path.as_str())
+            .field("bytes", &self.bytes)
+            .finish()
     }
 }
 
@@ -110,13 +119,25 @@ impl fmt::Display for AnswerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AnswerError::WrittenTwice { path } => {
-                write!(f, "`{path}`: a spawn answer writes it twice (one result per path)", path = path.as_str())
+                write!(
+                    f,
+                    "`{path}`: a spawn answer writes it twice (one result per path)",
+                    path = path.as_str()
+                )
             }
             AnswerError::SeenTwice { path } => {
-                write!(f, "`{path}`: a spawn answer's read list gives two different results for it", path = path.as_str())
+                write!(
+                    f,
+                    "`{path}`: a spawn answer's read list gives two different results for it",
+                    path = path.as_str()
+                )
             }
             AnswerError::Path { path } => {
-                write!(f, "`{path}`: a spawn answer's written file must be an absolute guest path without `..` or NUL", path = path.as_str())
+                write!(
+                    f,
+                    "`{path}`: a spawn answer's written file must be an absolute guest path without `..` or NUL",
+                    path = path.as_str()
+                )
             }
         }
     }
@@ -144,10 +165,10 @@ impl SpawnAnswer {
     /// refused).
     pub fn new(
         status: Status,
-         stdout: Vec<u8>,
-         stderr: Vec<u8>,
-         written: Vec<Written>,
-         seen: Vec<Seen>,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+        written: Vec<Written>,
+        seen: Vec<Seen>,
     ) -> Result<SpawnAnswer, AnswerError> {
         let mut answer = Self { status, stdout, stderr, written, seen };
         let written = &mut answer.written;
@@ -173,7 +194,9 @@ impl SpawnAnswer {
                 let path = match row {
                     Seen::Read { path, .. } | Seen::Miss { path } | Seen::List { path, .. } => path,
                 };
-                return Err(AnswerError::SeenTwice { path: core::mem::replace(path, String::new()) });
+                return Err(AnswerError::SeenTwice {
+                    path: core::mem::replace(path, String::new()),
+                });
             }
         }
         Ok(answer)
@@ -264,9 +287,15 @@ impl SpawnAnswer {
             let kind = take.u8()?;
             let path = take.str("seen")?;
             match kind {
-                1 => Ok(Seen::Read { digest: take.id()?, path: super::own_text(path).map_err(Malformed::Allocation)? }),
+                1 => Ok(Seen::Read {
+                    digest: take.id()?,
+                    path: super::own_text(path).map_err(Malformed::Allocation)?,
+                }),
                 2 => Ok(Seen::Miss { path: super::own_text(path).map_err(Malformed::Allocation)? }),
-                3 => Ok(Seen::List { digest: take.id()?, path: super::own_text(path).map_err(Malformed::Allocation)? }),
+                3 => Ok(Seen::List {
+                    digest: take.id()?,
+                    path: super::own_text(path).map_err(Malformed::Allocation)?,
+                }),
                 0 | 4..=u8::MAX => Err(Malformed::NotCanonical { field: "seen" }),
             }
         })?;

@@ -41,13 +41,36 @@ fn sized_tail(stream: &TokenStream, start: usize, end: usize, ty: &str) -> bool 
         TokenKind::Open(Delim::Bracket) => stream.close_of(start).map_or(false, |close| {
             close + 1 == end && find_top_level(stream, start + 1, close, &[';']) < close
         }),
-        TokenKind::Open(Delim::Paren) => stream.close_of(start) == Some(start + 1) && end == start + 2,
-        TokenKind::Punct { char: ':', .. } => ty.strip_prefix("::core::primitive::").map_or(false, |primitive| {
-            matches!(primitive, "bool" | "char" | "f32" | "f64" | "i8" | "i16" | "i32"
-                | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize")
-        }),
-        TokenKind::Punct { .. } | TokenKind::Ident { raw: Raw::Yes, .. }
-        | TokenKind::Open(Delim::Brace | Delim::Invisible) | TokenKind::Close(_)
+        TokenKind::Open(Delim::Paren) => {
+            stream.close_of(start) == Some(start + 1) && end == start + 2
+        }
+        TokenKind::Punct { char: ':', .. } => {
+            ty.strip_prefix("::core::primitive::").map_or(false, |primitive| {
+                matches!(
+                    primitive,
+                    "bool"
+                        | "char"
+                        | "f32"
+                        | "f64"
+                        | "i8"
+                        | "i16"
+                        | "i32"
+                        | "i64"
+                        | "i128"
+                        | "isize"
+                        | "u8"
+                        | "u16"
+                        | "u32"
+                        | "u64"
+                        | "u128"
+                        | "usize"
+                )
+            })
+        }
+        TokenKind::Punct { .. }
+        | TokenKind::Ident { raw: Raw::Yes, .. }
+        | TokenKind::Open(Delim::Brace | Delim::Invisible)
+        | TokenKind::Close(_)
         | TokenKind::Literal { .. } => false,
     }
 }
@@ -75,7 +98,8 @@ pub(crate) fn plan_zerocopy(
     let unsupported = |attrs: &[RawAttr]| attrs.iter().any(|attr| attr.path == "zerocopy");
     if unsupported(&adt.attrs)
         || adt.variants.iter().any(|variant| {
-            unsupported(&variant.attrs) || variant.fields.iter().any(|field| unsupported(&field.attrs))
+            unsupported(&variant.attrs)
+                || variant.fields.iter().any(|field| unsupported(&field.attrs))
         })
     {
         return Err(Declined::Attribute);
@@ -95,7 +119,9 @@ pub(crate) fn plan_zerocopy(
     let mut needs_padding_check = false;
     let known_layout_repr_c = if derive == Derive::KnownLayout {
         let repr = bytemuck_repr(&adt.attrs).ok_or(Declined::Attribute)?;
-        if let Some(field) = adt.variants.first().ok_or(Declined::Shape)?.fields.last().filter(|_| repr.c) {
+        if let Some(field) =
+            adt.variants.first().ok_or(Declined::Shape)?.fields.last().filter(|_| repr.c)
+        {
             let (start, end) = field.ty_range;
             if !sized_tail(stream, start, end, &field.ty) {
                 return Err(Declined::Shape);
@@ -108,28 +134,40 @@ pub(crate) fn plan_zerocopy(
     if matches!(derive, Derive::IntoBytes | Derive::Unaligned) {
         let repr = bytemuck_repr(&adt.attrs).ok_or(Declined::Attribute)?;
         packed_one = repr.packed == Some(1);
-        if !(repr.c || repr.transparent || packed_one) || repr.packed.map_or(false, |n| n > 1)
+        if !(repr.c || repr.transparent || packed_one)
+            || repr.packed.map_or(false, |n| n > 1)
             || (derive == Derive::Unaligned && repr.align.map_or(false, |n| n > 1))
         {
             return Err(Declined::Attribute);
         }
-        needs_padding_check = derive == Derive::IntoBytes && !repr.transparent && !packed_one
-            && (adt.variants.first().ok_or(Declined::Shape)?.fields.len() > 1 || repr.align.map_or(false, |n| n > 1));
+        needs_padding_check = derive == Derive::IntoBytes
+            && !repr.transparent
+            && !packed_one
+            && (adt.variants.first().ok_or(Declined::Shape)?.fields.len() > 1
+                || repr.align.map_or(false, |n| n > 1));
     }
     if matches!(derive, Derive::KnownLayout | Derive::IntoBytes | Derive::FromBytes) && generic {
         // IntoBytes needs an unconditional padding assertion. Generic FromBytes
         // also needs per-field validators for its broader TryFromBytes impl.
         return Err(Declined::Generics);
     }
-    if let Some(field) = adt.variants.first().and_then(|variant| variant.fields.last())
+    if let Some(field) = adt
+        .variants
+        .first()
+        .and_then(|variant| variant.fields.last())
         .filter(|_| derive == Derive::KnownLayout || needs_padding_check)
     {
         let (start, end) = field.ty_range;
-        let slice = matches!(stream.tokens().get(start).map(|token| token.kind), Some(TokenKind::Open(Delim::Bracket)))
-            && stream.close_of(start).map_or(false, |close| {
-                close + 1 == end && find_top_level(stream, start + 1, close, &[';']) == close
-            });
-        if slice || is_ident(stream, start, "dyn") || (start + 1 == end && is_ident(stream, start, "str")) {
+        let slice = matches!(
+            stream.tokens().get(start).map(|token| token.kind),
+            Some(TokenKind::Open(Delim::Bracket))
+        ) && stream.close_of(start).map_or(false, |close| {
+            close + 1 == end && find_top_level(stream, start + 1, close, &[';']) == close
+        });
+        if slice
+            || is_ident(stream, start, "dyn")
+            || (start + 1 == end && is_ident(stream, start, "str"))
+        {
             return Err(Declined::Shape);
         }
     }
@@ -137,7 +175,8 @@ pub(crate) fn plan_zerocopy(
 }
 
 pub(crate) fn emit_zerocopy(plan: &ZerocopyPlan) -> String {
-    let ZerocopyPlan { adt, derive, patch, packed_one, needs_padding_check, known_layout_repr_c } = plan;
+    let ZerocopyPlan { adt, derive, patch, packed_one, needs_padding_check, known_layout_repr_c } =
+        plan;
     let name = &adt.name;
     let impl_generics = adt.impl_generics(None);
     let type_generics = adt.ty_generics();
@@ -156,15 +195,21 @@ pub(crate) fn emit_zerocopy(plan: &ZerocopyPlan) -> String {
         }
     } else if *derive == Derive::KnownLayout {
         bounds.push("Self: ::core::marker::Sized".to_owned());
-        if let Some(field) = adt.variants.first().and_then(|v| v.fields.last()).filter(|_| *known_layout_repr_c) {
+        if let Some(field) =
+            adt.variants.first().and_then(|v| v.fields.last()).filter(|_| *known_layout_repr_c)
+        {
             bounds.push(format!("{}: ::zerocopy::KnownLayout", field.ty));
         }
     }
-    let where_clause = if bounds.is_empty() { String::new() } else { format!(" where {}", bounds.join(", ")) };
+    let where_clause =
+        if bounds.is_empty() { String::new() } else { format!(" where {}", bounds.join(", ")) };
 
     let mut output = String::new();
     if *needs_padding_check {
-        let _ = write!(output, "const _: () = ::core::assert!(::core::mem::size_of::<{name}>() == (0usize");
+        let _ = write!(
+            output,
+            "const _: () = ::core::assert!(::core::mem::size_of::<{name}>() == (0usize"
+        );
         for field in fields() {
             let _ = write!(output, " + ::core::mem::size_of::<{}>()", field.ty);
         }

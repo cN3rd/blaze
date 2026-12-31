@@ -55,8 +55,14 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let program = format!("{PRELUDE}{text}");
     let files = [SourceFile { path: "src/main.rs", text: &program }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2021", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2021",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -68,7 +74,13 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] }).unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
         let mut lens = 0;
         let outcome = loop {
@@ -76,7 +88,15 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(error) if lens < MOST_LENS && error.need_const().is_some() => {
                     let c = crate::must_some(error.need_const(), "matched a missing constant");
                     lens += 1;
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     if let Err(e) = eval_len(&mut records, c) {
                         break format!("not lowered: the constant {c:x} its body names: {e}");
                     }
@@ -84,17 +104,33 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 Err(e) => break format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     break match check_body(&mut records, &body, &scope) {
                         Ok(done) if !done.diags.is_empty() => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Ok(_) => "clean".to_string(),
                         Err(CheckFail::Diags { diags, .. }) => {
-                            let d: Vec<String> = diags.iter().map(|(code, _, about)| format!("{} {about}", code.code())).collect();
+                            let d: Vec<String> = diags
+                                .iter()
+                                .map(|(code, _, about)| format!("{} {about}", code.code()))
+                                .collect();
                             d.join("; ")
                         }
                         Err(e) => format!("not checked: {e} ({e:?})"),

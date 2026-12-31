@@ -18,7 +18,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::fs::File;
@@ -34,7 +33,8 @@ const DEADLINE: Duration = Duration::from_secs(300);
 /// How long the child killed at [`DEADLINE`] may take to be reaped.
 const REAP: Duration = Duration::from_secs(10);
 
-const CLEAN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"x\")?;\n    Ok(())\n}\n";
+const CLEAN: &str =
+    "fn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"x\")?;\n    Ok(())\n}\n";
 const REFUSED_BODY: &str = "fn helper() {\n    nowhere::missing!();\n}\n";
 
 const INVARIANT: &str = "a types-not-checked finding without its item and cause";
@@ -55,12 +55,21 @@ const HELPER_CALL: &str = ", the call of `nowhere::missing!`): ";
 fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
     let dir = base.join(name);
     std::fs::create_dir_all(dir.join("src")).expect("the package's folders");
-    std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")).expect("the manifest");
-    std::fs::write(dir.join("Cargo.lock"), format!("version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n")).expect("the lock");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+    )
+    .expect("the manifest");
+    std::fs::write(
+        dir.join("Cargo.lock"),
+        format!("version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
+    )
+    .expect("the lock");
     std::fs::write(dir.join("src/main.rs"), main).expect("src/main.rs");
     let home = base.join("home");
     let said = dir.with_extension("said");
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -86,7 +95,10 @@ fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` in {} did not end within {DEADLINE:?} (rule 18)", dir.display());
+                panic!(
+                    "`blaze check` in {} did not end within {DEADLINE:?} (rule 18)",
+                    dir.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -96,7 +108,8 @@ fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (status.code(), text)
 }
 
@@ -112,13 +125,27 @@ fn a_body_refused_at_lowering_is_named_with_its_macro_path() {
     let (status, said) = &refused;
     assert!(!said.contains(INVARIANT), "refused body: the printer's invariant was hit:\n{said}");
     assert!(status.is_some() && *status != Some(0), "refused body: status {status:?}:\n{said}");
-    assert_eq!(said.lines().filter(|line| line.contains(HELPER) && line.contains(HELPER_CALL)).count(), 1, "refused body: one line naming `helper` under the lowering's refusal and the macro it could not take:\n{said}");
-    assert!(said.contains("nowhere") && said.contains("missing"), "refused body: the macro path in the lowering's words:\n{said}");
+    assert_eq!(
+        said.lines().filter(|line| line.contains(HELPER) && line.contains(HELPER_CALL)).count(),
+        1,
+        "refused body: one line naming `helper` under the lowering's refusal and the macro it could not take:\n{said}"
+    );
+    assert!(
+        said.contains("nowhere") && said.contains("missing"),
+        "refused body: the macro path in the lowering's words:\n{said}"
+    );
 
     let (status, said) = &control;
     support::assert_exited_ok(*status, said);
     assert!(!said.contains(INVARIANT), "control: the printer's invariant was hit:\n{said}");
-    assert!(!said.contains(NOT_CHECKED), "control: a not-checked line without a refused body: status {status:?}:\n{said}");
+    assert!(
+        !said.contains(NOT_CHECKED),
+        "control: a not-checked line without a refused body: status {status:?}:\n{said}"
+    );
 
-    println!("UNEXPANDABLE MACRO: refused-body {}, control {}", refused.0.unwrap_or(-1), control.0.unwrap_or(-1));
+    println!(
+        "UNEXPANDABLE MACRO: refused-body {}, control {}",
+        refused.0.unwrap_or(-1),
+        control.0.unwrap_or(-1)
+    );
 }

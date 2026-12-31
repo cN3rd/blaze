@@ -83,9 +83,11 @@ fn rest(v: &View<'_, '_>, at: usize) -> Option<usize> {
     if !(name.ends_with("Inputs") || name.ends_with("Key") || name.ends_with("Source")) {
         return None;
     }
-    if at >= 3 && v.colons(at - 2)
+    if at >= 3
+        && v.colons(at - 2)
         && (v.punct(at - 3, b'>')
-            || v.path_ident(at - 3).is_some_and(|s| s.as_bytes().first().is_some_and(u8::is_ascii_uppercase)))
+            || v.path_ident(at - 3)
+                .is_some_and(|s| s.as_bytes().first().is_some_and(u8::is_ascii_uppercase)))
     {
         return None;
     }
@@ -96,13 +98,19 @@ fn rest(v: &View<'_, '_>, at: usize) -> Option<usize> {
     }
     let tail = if v.punct(close - 1, b',') { close - 1 } else { close };
     let dot = tail.checked_sub(2)?;
-    (dot > at + 1 && (dot == at + 2 || v.punct(dot - 1, b',')) && v.pair(dot, b'.', b'.')).then_some(dot)
+    (dot > at + 1 && (dot == at + 2 || v.punct(dot - 1, b',')) && v.pair(dot, b'.', b'.'))
+        .then_some(dot)
 }
 
 /// Unlike raw-key-bytes, a ContentId merely read as data is insufficient. For Source, also
 /// recognize a supplied builder by its type and a call to a unit-graph hashing method on it.
 fn hashes(
-    v: &View<'_, '_>, words: impl Iterator<Item = usize>, params: usize, params_end: usize, body: usize, end: usize,
+    v: &View<'_, '_>,
+    words: impl Iterator<Item = usize>,
+    params: usize,
+    params_end: usize,
+    body: usize,
+    end: usize,
 ) -> bool {
     let mut saw_source = false;
     // Only the heuristic receiver lookup needs backward walks. Share the
@@ -111,17 +119,25 @@ fn hashes(
     for at in words {
         let Some(tok) = v.tok(at) else { continue };
         // Receiver spelling can itself be a known type word.
-        if saw_source && at > body && !tok.after_dot() && !tok.after_colons()
+        if saw_source
+            && at > body
+            && !tok.after_dot()
+            && !tok.after_colons()
             && ((v.punct(at + 1, b'.') && source_method(v, at + 2) && v.punct(at + 3, b'('))
-                || (v.pair(at + 1, b'|', b'>') && source_method(v, at + 3)
-                    && terminal_target(v, at + 3) && v.direct_pipe_input(at)))
+                || (v.pair(at + 1, b'|', b'>')
+                    && source_method(v, at + 3)
+                    && terminal_target(v, at + 3)
+                    && v.direct_pipe_input(at)))
             && source_receiver(v, at, params, params_end, body, &mut remaining)
         {
             return true;
         }
         // A piped path can also name a module prefix or invoke a macro.
-        let associated_call = || v.colons(at + 1) && v.path_ident(at + 3).is_some()
-            && (v.punct(at + 4, b'(') || (terminal_target(v, at + 3) && piped_path(v, at)));
+        let associated_call = || {
+            v.colons(at + 1)
+                && v.path_ident(at + 3).is_some()
+                && (v.punct(at + 4, b'(') || (terminal_target(v, at + 3) && piped_path(v, at)))
+        };
         match tok.word() {
             HASHER => {
                 if associated_call() || typed_binding(v, at, params_end).is_some() {
@@ -130,7 +146,10 @@ fn hashes(
             }
             CONTENT_ID => {
                 let start = path_start(v, at);
-                if (at > params_end && at < body && start == params_end + 3 && v.pair(params_end + 1, b'-', b'>'))
+                if (at > params_end
+                    && at < body
+                    && start == params_end + 3
+                    && v.pair(params_end + 1, b'-', b'>'))
                     || (v.is_ident(at + 3, "of") && associated_call())
                 {
                     return true;
@@ -151,7 +170,12 @@ fn hashes(
 /// Resolve only actual method receivers. A later parameter cannot displace an earlier one,
 /// and a completed inner block cannot supply a binding to the enclosing scope.
 fn source_receiver(
-    v: &View<'_, '_>, at: usize, params: usize, params_end: usize, body: usize, remaining: &mut usize,
+    v: &View<'_, '_>,
+    at: usize,
+    params: usize,
+    params_end: usize,
+    body: usize,
+    remaining: &mut usize,
 ) -> bool {
     let Some(name) = v.path_ident(at) else { return false };
     let mut cur = at;
@@ -171,7 +195,9 @@ fn source_receiver(
             if v.is_ident(cur, "Source") && typed_binding(v, cur, params_end) == Some(name) {
                 return true;
             }
-            if v.is_ident(cur, "let") && super::func_scan::parse_let_binding_name(v, cur) == Some(name) {
+            if v.is_ident(cur, "let")
+                && super::func_scan::parse_let_binding_name(v, cur) == Some(name)
+            {
                 return false;
             }
         }
@@ -184,7 +210,11 @@ fn source_receiver(
 fn typed_binding<'u>(v: &View<'u, '_>, at: usize, params_end: usize) -> Option<&'u str> {
     let mut start = path_start(v, at);
     // Bounded: each reference qualifier consumes one preceding token.
-    while start > 0 && (v.punct(start - 1, b'&') || v.kind(start - 1) == Some(K::Life) || v.is_ident(start - 1, "mut")) {
+    while start > 0
+        && (v.punct(start - 1, b'&')
+            || v.kind(start - 1) == Some(K::Life)
+            || v.is_ident(start - 1, "mut"))
+    {
         start -= 1;
     }
     let name = start.checked_sub(2)?;
@@ -204,7 +234,20 @@ fn typed_binding<'u>(v: &View<'u, '_>, at: usize, params_end: usize) -> Option<&
 }
 
 fn source_method(v: &View<'_, '_>, at: usize) -> bool {
-    matches!(v.ident(at), Some("lock" | "workspace" | "manifest" | "listing" | "platform" | "ask" | "toolchain" | "resolution" | "finish"))
+    matches!(
+        v.ident(at),
+        Some(
+            "lock"
+                | "workspace"
+                | "manifest"
+                | "listing"
+                | "platform"
+                | "ask"
+                | "toolchain"
+                | "resolution"
+                | "finish"
+        )
+    )
 }
 
 #[cfg(test)]
@@ -240,49 +283,65 @@ mod tests {
         ] {
             assert_eq!(found(R, text, FILE), [("rest", "..")], "{text}");
         }
-        assert_eq!(kinds(R, "fn f() { let Key { .. } = x; let Inputs { .. } = y; Source::new(); }"), ["rest", "rest"]);
+        assert_eq!(
+            kinds(R, "fn f() { let Key { .. } = x; let Inputs { .. } = y; Source::new(); }"),
+            ["rest", "rest"]
+        );
     }
 
     #[test]
     fn distinguishes_variants_updates_nested_patterns_and_ranges() {
-        none(R, &[
-            "fn f() -> ContentId { match x { NodeKind::Source { .. } => a, PackOrigin::Source { .. } => b, TypeSynthesisError::MissingKey { .. } => c } }",
-            "fn f() -> ContentId { match x { NodeKind::<T>::Source { .. } => a, _ => b } }",
-            "fn f() -> ContentId { let x = BuildKey { a, ..base }; x }",
-            "fn f() -> ContentId { let BuildInputs { inner: Inner { x, .. }, other } = x; other }",
-            "fn f() -> ContentId { let BuildInputs { inner: [a, ..], n: 3.. } = x; a }",
-            "fn f() -> ContentId { let Inputs { a, b: c } = x; let Other { .. } = y; a }",
-            "fn f() -> ContentId { let s = \"let Key { .. } = x;\"; /* Inputs { .. } */ a }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() -> ContentId { match x { NodeKind::Source { .. } => a, PackOrigin::Source { .. } => b, TypeSynthesisError::MissingKey { .. } => c } }",
+                "fn f() -> ContentId { match x { NodeKind::<T>::Source { .. } => a, _ => b } }",
+                "fn f() -> ContentId { let x = BuildKey { a, ..base }; x }",
+                "fn f() -> ContentId { let BuildInputs { inner: Inner { x, .. }, other } = x; other }",
+                "fn f() -> ContentId { let BuildInputs { inner: [a, ..], n: 3.. } = x; a }",
+                "fn f() -> ContentId { let Inputs { a, b: c } = x; let Other { .. } = y; a }",
+                "fn f() -> ContentId { let s = \"let Key { .. } = x;\"; /* Inputs { .. } */ a }",
+            ],
+        );
     }
 
     #[test]
     fn digest_is_local_and_test_code_is_exempt() {
-        none(R, &[
-            "fn f(k: ContentId) { let Key { .. } = x; }",
-            "fn f() { use blaze_ids::Hasher; let Key { .. } = x; }",
-            "fn f(s: &Source) { let Key { .. } = x; other.finish(); }",
-            "fn f() using s: &Source { let Key { .. } = x; other |> finish; }",
-            "fn f(s: &Source) { let Key { .. } = x; other == s |> finish; }",
-            "fn f(s: &Source) { let Key { .. } = x; s |> finish::other; }",
-            "fn f() { let Key { .. } = x; x |> ContentId::of!(arg); }",
-            "fn f() { let Key { .. } = x; x |> Hasher::helpers::other; }",
-            "fn f() { let Key { .. } = x; let f = ContentId::of; }",
-            "fn f(s: &Source) { let Key { .. } = x; other.s.finish(); }",
-            "fn f(s: &Source) { let Key { .. } = x; let s = other; s.finish(); }",
-            "fn f() { let Key { .. } = x; { let s: &Source = src; } s.finish(); }",
-            "fn f() { struct State { h: Hasher } let Key { .. } = x; }",
-            "fn f() { let Key { kind: Hasher, .. } = x; }",
-            "fn f(Key { kind: Hasher, .. }: Key) {}",
-            "fn f() { let Key { .. } = x; macro_rules! make { () => { Hasher::new() } } }",
-            "fn f() { let Key { .. } = x; fn inner() { Hasher::new(); } }",
-            "fn f() { let Key { .. } = x; fn r#type() { Hasher::new(); } }",
-            "fn f() -> ContentId { fn inner() { let Key { .. } = x; } a }",
-            "fn f() { let Key { .. } = x; } fn g() { Source::new(); }",
-            "fn f() { Hasher::new(); } fn g() { let Key { .. } = x; }",
-            "#[cfg(test)] mod tests { fn f() -> ContentId { let Key { .. } = x; a } }",
-            "#[test] fn t() { let Inputs { .. } = x; Source::new(); }",
-        ]);
-        assert!(found(R, "fn f() -> ContentId { let Key { .. } = x; a }", Scope::file(TestBits::ANY, false, false)).is_empty());
+        none(
+            R,
+            &[
+                "fn f(k: ContentId) { let Key { .. } = x; }",
+                "fn f() { use blaze_ids::Hasher; let Key { .. } = x; }",
+                "fn f(s: &Source) { let Key { .. } = x; other.finish(); }",
+                "fn f() using s: &Source { let Key { .. } = x; other |> finish; }",
+                "fn f(s: &Source) { let Key { .. } = x; other == s |> finish; }",
+                "fn f(s: &Source) { let Key { .. } = x; s |> finish::other; }",
+                "fn f() { let Key { .. } = x; x |> ContentId::of!(arg); }",
+                "fn f() { let Key { .. } = x; x |> Hasher::helpers::other; }",
+                "fn f() { let Key { .. } = x; let f = ContentId::of; }",
+                "fn f(s: &Source) { let Key { .. } = x; other.s.finish(); }",
+                "fn f(s: &Source) { let Key { .. } = x; let s = other; s.finish(); }",
+                "fn f() { let Key { .. } = x; { let s: &Source = src; } s.finish(); }",
+                "fn f() { struct State { h: Hasher } let Key { .. } = x; }",
+                "fn f() { let Key { kind: Hasher, .. } = x; }",
+                "fn f(Key { kind: Hasher, .. }: Key) {}",
+                "fn f() { let Key { .. } = x; macro_rules! make { () => { Hasher::new() } } }",
+                "fn f() { let Key { .. } = x; fn inner() { Hasher::new(); } }",
+                "fn f() { let Key { .. } = x; fn r#type() { Hasher::new(); } }",
+                "fn f() -> ContentId { fn inner() { let Key { .. } = x; } a }",
+                "fn f() { let Key { .. } = x; } fn g() { Source::new(); }",
+                "fn f() { Hasher::new(); } fn g() { let Key { .. } = x; }",
+                "#[cfg(test)] mod tests { fn f() -> ContentId { let Key { .. } = x; a } }",
+                "#[test] fn t() { let Inputs { .. } = x; Source::new(); }",
+            ],
+        );
+        assert!(
+            found(
+                R,
+                "fn f() -> ContentId { let Key { .. } = x; a }",
+                Scope::file(TestBits::ANY, false, false)
+            )
+            .is_empty()
+        );
     }
 }

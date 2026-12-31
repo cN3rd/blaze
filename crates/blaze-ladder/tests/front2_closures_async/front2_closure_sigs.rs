@@ -33,7 +33,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::BorrowVerdict;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -106,7 +105,22 @@ fn mapped_rows_escape(args: &[String]) {
 ";
 
 fn shown(item: &str, v: &BorrowVerdict) -> String {
-    let found: Vec<String> = v.findings.iter().map(|d| format!("{} at {:?}: {}", d.code, item.get(crate::must_ok(usize::try_from(d.start), "source offset")..crate::must_ok(usize::try_from(d.end), "source offset")).unwrap_or("<out of range>"), d.text)).collect();
+    let found: Vec<String> = v
+        .findings
+        .iter()
+        .map(|d| {
+            format!(
+                "{} at {:?}: {}",
+                d.code,
+                item.get(
+                    crate::must_ok(usize::try_from(d.start), "source offset")
+                        ..crate::must_ok(usize::try_from(d.end), "source offset")
+                )
+                .unwrap_or("<out of range>"),
+                d.text
+            )
+        })
+        .collect();
     format!("{found:?} refused {:?}", v.refused)
 }
 
@@ -114,17 +128,26 @@ fn shown(item: &str, v: &BorrowVerdict) -> String {
 fn closure_and_projection_signatures_are_laid_and_checked() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/sigs/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-    let user = UserCrate { name: "sigs", dir: "/sigs/", root: "/sigs/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "sigs",
+        dir: "/sigs/",
+        root: "/sigs/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -132,7 +155,13 @@ fn closure_and_projection_signatures_are_laid_and_checked() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -143,7 +172,9 @@ fn closure_and_projection_signatures_are_laid_and_checked() {
 
     // Print every verdict first, so one run shows them all, whichever assertion fails.
     let mut verdicts = Vec::new();
-    for n in ["user", "user_keeps", "peek", "get", "get_static", "mapped_rows", "mapped_rows_escape"] {
+    for n in
+        ["user", "user_keeps", "peek", "get", "get_static", "mapped_rows", "mapped_rows_escape"]
+    {
         let b = find(n);
         let (types, v) = world.check_borrows(b);
         let line = shown(text_of(b), &v);
@@ -162,7 +193,10 @@ fn closure_and_projection_signatures_are_laid_and_checked() {
         let (_, types, checked, found, line) = of(n);
         assert!(*types, "CONTROL `{n}`: its types are not clean: {line}");
         assert!(*checked, "CONTROL `{n}` not borrow-checked (refused): {line}");
-        assert!(*found > 0, "CONTROL `{n}`: rustc refuses it (a borrow escapes / may not live long enough), yet it checked clean: {line}");
+        assert!(
+            *found > 0,
+            "CONTROL `{n}`: rustc refuses it (a borrow escapes / may not live long enough), yet it checked clean: {line}"
+        );
     }
     let (_, types, checked, found, line) = of("get");
     assert!(*types && *checked, "`get` not checked: {line}");

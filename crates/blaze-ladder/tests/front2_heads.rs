@@ -27,7 +27,6 @@
 //! `FRONT2_HEADS_OUT` (a file the report is also written to). It needs the installed toolchain
 //! under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-
 #[path = "support/assertions.rs"]
 pub mod assertions;
 use assertions::{must_ok, must_some};
@@ -113,7 +112,8 @@ fn short(s: &str, n: usize) -> String {
 
 /// The files of front2 whose source holds `needle`, joined by `+`.
 fn files_with(needle: &str) -> String {
-    let hits: Vec<&str> = SOURCES.iter().filter(|(_, s)| s.contains(needle)).map(|(n, _)| *n).collect();
+    let hits: Vec<&str> =
+        SOURCES.iter().filter(|(_, s)| s.contains(needle)).map(|(n, _)| *n).collect();
     if hits.is_empty() { "(not found by its text)".to_string() } else { hits.join("+") }
 }
 
@@ -145,9 +145,18 @@ fn why_refusal(base: blaze_ids::id::ItemKey, why: &Why) -> Refusal {
         // A formatted text: found by its longest part outside backticks (the names put in).
         Why::Program(s, _) => {
             let fixed = s.split('`').step_by(2).max_by_key(|p| p.len()).unwrap_or("");
-            (format!("{variant} \"{}\"", short(s, 60)), if fixed.trim().len() >= 8 { files_with(fixed) } else { files_with("Why::Program(") })
+            (
+                format!("{variant} \"{}\"", short(s, 60)),
+                if fixed.trim().len() >= 8 {
+                    files_with(fixed)
+                } else {
+                    files_with("Why::Program(")
+                },
+            )
         }
-        Why::PatternType(s, _) | Why::TypeMacro(s, _) => (format!("{variant} \"{}\"", short(s, 60)), files_with(&format!("Why::{variant}("))),
+        Why::PatternType(s, _) | Why::TypeMacro(s, _) => {
+            (format!("{variant} \"{}\"", short(s, 60)), files_with(&format!("Why::{variant}(")))
+        }
         Why::Resolve(e, _) => {
             let e = format!("{e:?}");
             (format!("Resolve {}", cls(&e)), files_with("Why::Resolve("))
@@ -192,7 +201,13 @@ fn make(r: &mut Records<'_, '_>, w: Want) -> Result<(), Refusal> {
                 let c = must_some(error.need_const(), "matched a missing constant");
                 lens += 1;
                 if let Err(e) = eval_len(r, c) {
-                    return Err(Refusal { class: format!("const length: {}", cls(&format!("{e:?}"))), file: "check.rs".to_string(), base: None, range: None, owner: None });
+                    return Err(Refusal {
+                        class: format!("const length: {}", cls(&format!("{e:?}"))),
+                        file: "check.rs".to_string(),
+                        base: None,
+                        range: None,
+                        owner: None,
+                    });
                 }
             }
             Err(e) => return Err(head_refusal(&e)),
@@ -265,22 +280,33 @@ fn head_census() {
     let out_path = std::env::var("FRONT2_HEADS_OUT").ok();
     let home = must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = must_ok(edition::PackageEdition::of_manifest(EDITION), "a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let names: Names<'_> = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names: Names<'_> =
+        inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let crate_names: Vec<&str> = crates.iter().map(|c| c.name).collect();
     let mut out = format!("head census: names resolved in {:?}\n", start.elapsed());
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prev_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(|info| {
         if let Ok(mut at) = PANIC_AT.lock() {
-            *at = info.location().map_or_else(|| "?".to_string(), |l| format!("{}:{}", l.file(), l.line()));
+            *at = info
+                .location()
+                .map_or_else(|| "?".to_string(), |l| format!("{}:{}", l.file(), l.line()));
         }
     }));
     for w in want.split(',') {
@@ -298,7 +324,13 @@ fn head_census() {
     }
 }
 
-fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, cname: &str, out: &mut String) {
+fn census_crate<'n>(
+    names: &'n Names<'n>,
+    front: &mut Front2<'n>,
+    krate: usize,
+    cname: &str,
+    out: &mut String,
+) {
     let start = Instant::now();
     let resolver = front.resolver;
     let cn = names.krate(krate);
@@ -311,11 +343,22 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
             let Some(p) = names.place(k) else { break };
             let Some((base, _)) = cn.outline_at(p.at) else { break };
             let b = base.as_ptr().addr();
-            let off = if sub_text >= b && sub_text <= b + base.len() { must_ok(u32::try_from(sub_text - b), "source offset") } else { 0 };
+            let off = if sub_text >= b && sub_text <= b + base.len() {
+                must_ok(u32::try_from(sub_text - b), "source offset")
+            } else {
+                0
+            };
             match p.at {
                 At::File(f) => {
-                    let line = base.as_bytes()[..must_ok(usize::try_from(off), "source offset")].iter().filter(|c| **c == b'\n').count() + 1;
-                    let path = cn.files.get(must_ok(usize::try_from(f), "file index")).map_or("?", |s| s.path);
+                    let line = base.as_bytes()[..must_ok(usize::try_from(off), "source offset")]
+                        .iter()
+                        .filter(|c| **c == b'\n')
+                        .count()
+                        + 1;
+                    let path = cn
+                        .files
+                        .get(must_ok(usize::try_from(f), "file index"))
+                        .map_or("?", |s| s.path);
                     let shown = match inner {
                         Some(i) => format!("{path}:{line} (in a macro expansion, offset {i})"),
                         None => format!("{path}:{line}"),
@@ -331,7 +374,8 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         }
         (u32::MAX, 0, inner.map_or(0, |i| i + 1), "(no file place)".to_string())
     };
-    let mut items: Vec<(blaze_ids::id::ItemKey, ItemDetail)> = names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
+    let mut items: Vec<(blaze_ids::id::ItemKey, ItemDetail)> =
+        names.items(krate).filter_map(|(k, _, _)| resolver.detail(k).map(|d| (k, d))).collect();
     let mut member_keys: BTreeSet<blaze_ids::id::ItemKey> = BTreeSet::new();
     for (k, d) in &items {
         if matches!(d, ItemDetail::Impl | ItemDetail::Trait) {
@@ -344,10 +388,24 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         !member_keys.contains(k)
             && matches!(
                 d,
-                ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union | ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::Impl | ItemDetail::Fn { .. } | ItemDetail::Const { .. } | ItemDetail::Static { .. } | ItemDetail::TypeAlias
+                ItemDetail::Struct
+                    | ItemDetail::Enum
+                    | ItemDetail::Union
+                    | ItemDetail::Trait
+                    | ItemDetail::TraitAlias
+                    | ItemDetail::Impl
+                    | ItemDetail::Fn { .. }
+                    | ItemDetail::Const { .. }
+                    | ItemDetail::Static { .. }
+                    | ItemDetail::TypeAlias
             )
     });
-    let mut ordered: Vec<((u32, u32, u32, blaze_ids::id::ItemKey), String, blaze_ids::id::ItemKey, ItemDetail)> = items
+    let mut ordered: Vec<(
+        (u32, u32, u32, blaze_ids::id::ItemKey),
+        String,
+        blaze_ids::id::ItemKey,
+        ItemDetail,
+    )> = items
         .iter()
         .filter_map(|(k, d)| {
             let it = names.item_text(*k)?;
@@ -371,7 +429,15 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         } else {
             format!("{module}::{}", it.name.unwrap_or("?"))
         };
-        let mut r = Records { names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, &prepared)) };
+        let mut r = Records {
+            names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, &prepared)),
+        };
         let got = catch_unwind(AssertUnwindSafe(|| -> Vec<Row> {
             let mut rs = Vec::new();
             let ck = checker_of(*k);
@@ -379,20 +445,33 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
                 ItemDetail::Struct => ("struct", make(&mut r, Want::Adt(*k)), None),
                 ItemDetail::Enum => ("enum", make(&mut r, Want::Adt(*k)), None),
                 ItemDetail::Union => ("union", make(&mut r, Want::Adt(*k)), None),
-                ItemDetail::Trait => ("trait", make(&mut r, Want::Head(*k)).and_then(|()| make(&mut r, Want::Members(*k))), None),
+                ItemDetail::Trait => (
+                    "trait",
+                    make(&mut r, Want::Head(*k)).and_then(|()| make(&mut r, Want::Members(*k))),
+                    None,
+                ),
                 ItemDetail::TraitAlias => ("trait alias", make(&mut r, Want::Head(*k)), None),
                 ItemDetail::Impl => {
                     let t = it.impl_header.and_then(header_trait);
-                    (if t.is_some() { "impl (trait)" } else { "impl (inherent)" }, make(&mut r, Want::Impl(*k)), t)
+                    (
+                        if t.is_some() { "impl (trait)" } else { "impl (inherent)" },
+                        make(&mut r, Want::Impl(*k)),
+                        t,
+                    )
                 }
                 ItemDetail::Fn { .. } => ("fn", make(&mut r, Want::Fn(*k)), None),
                 ItemDetail::Const { .. } => ("const", make(&mut r, Want::Fn(*k)), None),
                 ItemDetail::Static { .. } => ("static", make(&mut r, Want::Fn(*k)), None),
                 ItemDetail::TypeAlias => {
-                    let got = make(&mut r, Want::Head(*k)).and_then(|()| match r.store.maps.alias_gaps.get(k) {
-                        // Lowered here, never filed from a record: the builder's `Why` is kept.
-                        Some(gap) => Err(why_refusal(*k, must_some(gap.why.as_ref(), "a refusal lowered here keeps its Why"))),
-                        None => Ok(()),
+                    let got = make(&mut r, Want::Head(*k)).and_then(|()| {
+                        match r.store.maps.alias_gaps.get(k) {
+                            // Lowered here, never filed from a record: the builder's `Why` is kept.
+                            Some(gap) => Err(why_refusal(
+                                *k,
+                                must_some(gap.why.as_ref(), "a refusal lowered here keeps its Why"),
+                            )),
+                            None => Ok(()),
+                        }
                     });
                     ("type alias", got, None)
                 }
@@ -417,9 +496,17 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
             for m in names.members(*k).unwrap_or(&[]) {
                 let Some(name) = m.name else { continue };
                 let (mk, kind) = match m.detail {
-                    ItemDetail::Fn { .. } => (MemberKind::Fn, if is_trait { "trait fn" } else { "impl fn" }),
-                    ItemDetail::Const { .. } => (MemberKind::Const, if is_trait { "trait assoc const" } else { "impl assoc const" }),
-                    ItemDetail::TypeAlias => (MemberKind::Type, if is_trait { "trait assoc type" } else { "impl assoc type" }),
+                    ItemDetail::Fn { .. } => {
+                        (MemberKind::Fn, if is_trait { "trait fn" } else { "impl fn" })
+                    }
+                    ItemDetail::Const { .. } => (
+                        MemberKind::Const,
+                        if is_trait { "trait assoc const" } else { "impl assoc const" },
+                    ),
+                    ItemDetail::TypeAlias => (
+                        MemberKind::Type,
+                        if is_trait { "trait assoc type" } else { "impl assoc type" },
+                    ),
                     ItemDetail::Struct
                     | ItemDetail::Enum
                     | ItemDetail::Union
@@ -442,19 +529,27 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
                 let (_, _, _, mat) = pos(*k, m.text);
                 let mpath = format!("{path}::{name}");
                 let got = if !built {
-                    Err(Refusal { class: CONTAINER_REFUSED.to_string(), file: "-".to_string(), base: None, range: None, owner: None })
+                    Err(Refusal {
+                        class: CONTAINER_REFUSED.to_string(),
+                        file: "-".to_string(),
+                        base: None,
+                        range: None,
+                        owner: None,
+                    })
                 } else {
                     let filed = r.keys.filed_member(ck, mk, name);
                     // An impl's fn's signature is its own want (heads.rs `Want::MemberFn`),
                     // never made with the impl's head: asked here. Its own refusal is its
                     // `fn_gaps` row; a want that does not settle is the made want's refusal.
-                    let member_made = if let (MemberKind::Fn, Some(fk), false) = (mk, filed, is_trait) {
-                        make(&mut r, Want::MemberFn(*k, fk))
-                    } else {
-                        Ok(())
-                    };
+                    let member_made =
+                        if let (MemberKind::Fn, Some(fk), false) = (mk, filed, is_trait) {
+                            make(&mut r, Want::MemberFn(*k, fk))
+                        } else {
+                            Ok(())
+                        };
                     match (mk, filed) {
-                        (MemberKind::Fn, Some(fk)) => match (member_made, r.store.fn_gaps.get(&fk)) {
+                        (MemberKind::Fn, Some(fk)) => match (member_made, r.store.fn_gaps.get(&fk))
+                        {
                             (Err(x), _) => Err(x),
                             // Its range is relative to the member's own text.
                             (Ok(()), Some(why)) => {
@@ -463,17 +558,55 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
                                 Err(x)
                             }
                             (Ok(()), None) if r.store.fns.contains_key(&fk) => Ok(()),
-                            (Ok(()), None) => Err(Refusal { class: "member fn filed but no head in the store".to_string(), file: "heads.rs".to_string(), base: None, range: None, owner: None }),
+                            (Ok(()), None) => Err(Refusal {
+                                class: "member fn filed but no head in the store".to_string(),
+                                file: "heads.rs".to_string(),
+                                base: None,
+                                range: None,
+                                owner: None,
+                            }),
                         },
                         (MemberKind::Const, Some(_)) => Ok(()),
-                        (MemberKind::Const, None) if is_trait => Err(Refusal { class: "trait assoc const: no head made (trait_members files none)".to_string(), file: "heads.rs".to_string(), base: None, range: None, owner: None }),
+                        (MemberKind::Const, None) if is_trait => Err(Refusal {
+                            class: "trait assoc const: no head made (trait_members files none)"
+                                .to_string(),
+                            file: "heads.rs".to_string(),
+                            base: None,
+                            range: None,
+                            owner: None,
+                        }),
                         (MemberKind::Type, _) if !is_trait => {
-                            let has = r.store.impls.get(&ck).is_some_and(|h| h.assoc.iter().any(|(n, _)| *n == blaze_typeck::Name::of(name)));
-                            if has { Ok(()) } else { Err(Refusal { class: "cfg".to_string(), file: String::new(), base: None, range: None, owner: None }) }
+                            let has = r.store.impls.get(&ck).is_some_and(|h| {
+                                h.assoc.iter().any(|(n, _)| *n == blaze_typeck::Name::of(name))
+                            });
+                            if has {
+                                Ok(())
+                            } else {
+                                Err(Refusal {
+                                    class: "cfg".to_string(),
+                                    file: String::new(),
+                                    base: None,
+                                    range: None,
+                                    owner: None,
+                                })
+                            }
                         }
                         (MemberKind::Type | MemberKind::Ctor | MemberKind::Anon, Some(_)) => Ok(()),
                         // The container skipped it for its cfg.
-                        (MemberKind::Fn | MemberKind::Type | MemberKind::Const | MemberKind::Ctor | MemberKind::Anon, None) => Err(Refusal { class: "cfg".to_string(), file: String::new(), base: None, range: None, owner: None }),
+                        (
+                            MemberKind::Fn
+                            | MemberKind::Type
+                            | MemberKind::Const
+                            | MemberKind::Ctor
+                            | MemberKind::Anon,
+                            None,
+                        ) => Err(Refusal {
+                            class: "cfg".to_string(),
+                            file: String::new(),
+                            base: None,
+                            range: None,
+                            owner: None,
+                        }),
                     }
                 };
                 rs.push(Row { kind, path: mpath, at: mat, got, trait_: None });
@@ -493,8 +626,24 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
             Err(p) => {
                 let at_p = PANIC_AT.lock().map(|s| s.clone()).unwrap_or_default();
                 let file = at_p.rsplit_once(':').map_or(at_p.as_str(), |x| x.0).to_string();
-                let text = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_default();
-                rows.push(Row { kind: "panicked item", path, at: at.clone(), got: Err(Refusal { class: format!("panic at {file}: {}", short(&text, 60)), file: at_p, base: None, range: None, owner: None }), trait_: None });
+                let text = p
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| p.downcast_ref::<String>().cloned())
+                    .unwrap_or_default();
+                rows.push(Row {
+                    kind: "panicked item",
+                    path,
+                    at: at.clone(),
+                    got: Err(Refusal {
+                        class: format!("panic at {file}: {}", short(&text, 60)),
+                        file: at_p,
+                        base: None,
+                        range: None,
+                        owner: None,
+                    }),
+                    trait_: None,
+                });
             }
         }
     }
@@ -527,7 +676,15 @@ fn census_crate<'n>(names: &'n Names<'n>, front: &mut Front2<'n>, krate: usize, 
         if slot.2.len() < EXAMPLES {
             let text = match (base_text(names, x), x.range) {
                 (Some(t), Some(rg)) if rg.end == 0 => format!("(no range; item: {})", short(t, 60)),
-                (Some(t), Some(rg)) => t.get(must_ok(usize::try_from(rg.start), "source offset")..must_ok(usize::try_from(rg.end), "source offset")).map_or_else(|| format!("(range {}..{} past the item's text)", rg.start, rg.end), |s| format!("`{}`", short(s, 80))),
+                (Some(t), Some(rg)) => t
+                    .get(
+                        must_ok(usize::try_from(rg.start), "source offset")
+                            ..must_ok(usize::try_from(rg.end), "source offset"),
+                    )
+                    .map_or_else(
+                        || format!("(range {}..{} past the item's text)", rg.start, rg.end),
+                        |s| format!("`{}`", short(s, 80)),
+                    ),
                 (None, _) | (Some(_), None) => "(no range)".to_string(),
             };
             slot.2.push(format!("{} [{}] at {}: {text}", r.path, r.kind, r.at));

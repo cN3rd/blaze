@@ -49,7 +49,10 @@ impl LtHash {
 
     pub fn to_bytes(&self) -> [u8; BYTES] {
         let mut bytes = [0; BYTES];
-        bytes.chunks_exact_mut(2).zip(&self.0).for_each(|(pair, lane)| pair.copy_from_slice(&lane.to_le_bytes()));
+        bytes
+            .chunks_exact_mut(2)
+            .zip(&self.0)
+            .for_each(|(pair, lane)| pair.copy_from_slice(&lane.to_le_bytes()));
         bytes
     }
 

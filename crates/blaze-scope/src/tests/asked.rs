@@ -53,10 +53,21 @@ pub(super) fn draw(tape: &Tape) -> Vec<Spec> {
         for dep in 0..i {
             if tape.bool("depends") {
                 let named = tape.bool("named").then(|| tape.index(3, "named name"));
-                uses.push(Use { dep, glob_g: tape.bool("glob g"), glob_h: tape.bool("glob h"), named, probes: names(tape, "probe") });
+                uses.push(Use {
+                    dep,
+                    glob_g: tape.bool("glob g"),
+                    glob_h: tape.bool("glob h"),
+                    named,
+                    probes: names(tape, "probe"),
+                });
             }
         }
-        specs.push(Spec { g: names(tape, "g"), h: names(tape, "h"), g_globs_h: tape.bool("g globs h"), uses });
+        specs.push(Spec {
+            g: names(tape, "g"),
+            h: names(tape, "h"),
+            g_globs_h: tape.bool("g globs h"),
+            uses,
+        });
     }
     specs
 }
@@ -136,7 +147,8 @@ pub(super) fn world(specs: &[Spec]) -> (&'static Texts, Vec<CrateInput<'static>>
     for (i, s) in specs.iter().enumerate() {
         let path = leak(format!("/{}/lib.rs", CRATES[i]));
         files.push(&*Vec::leak(std::vec![(path, text(s))]));
-        let deps: Vec<(&'static str, usize)> = s.uses.iter().map(|u| (CRATES[u.dep], u.dep)).collect();
+        let deps: Vec<(&'static str, usize)> =
+            s.uses.iter().map(|u| (CRATES[u.dep], u.dep)).collect();
         inputs.push(input(CRATES[i], path, Vec::leak(deps)));
     }
     (std::boxed::Box::leak(std::boxed::Box::new(Texts(Vec::leak(files)))), inputs)
@@ -146,19 +158,26 @@ pub(super) fn world(specs: &[Spec]) -> (&'static Texts, Vec<CrateInput<'static>>
 /// checked by the queue).
 struct Mem {
     now: std::sync::Mutex<&'static Texts>,
-    kept: std::sync::Mutex<Vec<Option<(&'static str, &'static [u8], &'static [u8], &'static [u8])>>>,
+    kept:
+        std::sync::Mutex<Vec<Option<(&'static str, &'static [u8], &'static [u8], &'static [u8])>>>,
 }
 
 impl Kept for Mem {
     fn find(&self, krate: usize) -> Option<(&[u8], &[u8], &[u8])> {
-        let (text, record, inner, read) = self.kept.lock().unwrap_or_else(|p| panic!("kept: {p}"))[krate]?;
+        let (text, record, inner, read) =
+            self.kept.lock().unwrap_or_else(|p| panic!("kept: {p}"))[krate]?;
         let now = *self.now.lock().unwrap_or_else(|p| panic!("now: {p}"));
         (now.0[krate][0].1 == text).then_some((record, inner, read))
     }
 
     fn made(&self, krate: usize, record: &[u8], inner: &[u8], read: &[u8]) {
         let now = *self.now.lock().unwrap_or_else(|p| panic!("now: {p}"));
-        let solve = (now.0[krate][0].1, &*Vec::leak(record.to_vec()), &*Vec::leak(inner.to_vec()), &*Vec::leak(read.to_vec()));
+        let solve = (
+            now.0[krate][0].1,
+            &*Vec::leak(record.to_vec()),
+            &*Vec::leak(inner.to_vec()),
+            &*Vec::leak(read.to_vec()),
+        );
         self.kept.lock().unwrap_or_else(|p| panic!("kept: {p}"))[krate] = Some(solve);
     }
 }
@@ -170,21 +189,32 @@ fn case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let (before, inputs) = world(&specs);
     let what = edit(tape, &mut specs);
     let (after, _) = world(&specs);
-    let kept = Mem { now: std::sync::Mutex::new(before), kept: std::sync::Mutex::new(std::vec![None; inputs.len()]) };
+    let kept = Mem {
+        now: std::sync::Mutex::new(before),
+        kept: std::sync::Mutex::new(std::vec![None; inputs.len()]),
+    };
     PLANT.with(|p| p.set(plant));
-    let first = resolve_kept(&inputs, Sysroot::default(), before, &Serial, &Ready::serial(WAIT), &kept, g);
+    let first =
+        resolve_kept(&inputs, Sysroot::default(), before, &Serial, &Ready::serial(WAIT), &kept, g);
     PLANT.with(|p| p.set(Plant::None));
     first.map_err(|e| Broke::Harness(format!("first run: {e:?}")))?;
     *kept.now.lock().unwrap_or_else(|p| panic!("now: {p}")) = after;
-    let (again, _) = resolve_kept(&inputs, Sysroot::default(), after, &Serial, &Ready::serial(WAIT), &kept, g).map_err(|e| Broke::Harness(format!("{what}: {e:?}")))?;
-    let (cold, _) = resolve_by_records(&inputs, Sysroot::default(), after, &Serial, &Ready::serial(WAIT), g).map_err(|e| Broke::Harness(format!("{what} cold: {e:?}")))?;
+    let (again, _) =
+        resolve_kept(&inputs, Sysroot::default(), after, &Serial, &Ready::serial(WAIT), &kept, g)
+            .map_err(|e| Broke::Harness(format!("{what}: {e:?}")))?;
+    let (cold, _) =
+        resolve_by_records(&inputs, Sysroot::default(), after, &Serial, &Ready::serial(WAIT), g)
+            .map_err(|e| Broke::Harness(format!("{what} cold: {e:?}")))?;
     for (i, (a, c)) in again.iter().zip(cold.iter()).enumerate() {
         let (record, inner, found) = match a {
             Solved::Solved(s) => (&s.record[..], &s.inner[..], false),
             Solved::Found { record, inner } => (*record, *inner, true),
         };
         if record != &c.record[..] || inner != &c.inner[..] {
-            return Err(Broke::Oracle(format!("{what}: crate `k{i}` (found {found}) differs from a cold solve\n{}", after.0[i][0].1)));
+            return Err(Broke::Oracle(format!(
+                "{what}: crate `k{i}` (found {found}) differs from a cold solve\n{}",
+                after.0[i][0].1
+            )));
         }
     }
     Ok(())
@@ -199,17 +229,35 @@ fn kept_solves_at_question_grain_equal_a_cold_solve() {
 /// Planted: a named read that found a binding is left out of the list.
 #[test]
 fn forgetting_a_found_name_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ForgetFound, "differs from a cold solve", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::ForgetFound,
+        "differs from a cold solve",
+        case,
+    );
 }
 
 /// Planted: a named read that found nothing is left out (a name that appears later).
 #[test]
 fn forgetting_a_failed_lookup_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ForgetFailed, "differs from a cold solve", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::ForgetFailed,
+        "differs from a cold solve",
+        case,
+    );
 }
 
 /// Planted: a read of a module's glob edges is left out (a glob edge added later).
 #[test]
 fn forgetting_a_glob_read_is_caught() {
-    crate::tests::assert_control(Config::cases(300), Plant::None, Plant::ForgetGlobs, "differs from a cold solve", case);
+    crate::tests::assert_control(
+        Config::cases(300),
+        Plant::None,
+        Plant::ForgetGlobs,
+        "differs from a cold solve",
+        case,
+    );
 }

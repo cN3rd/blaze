@@ -45,7 +45,11 @@ impl<'s, 't, 'n, S: NamesSource<'n>> BodyHeadFacts<'s, 't, S> {
         Self { store, names }
     }
 
-    pub(in crate::front2) fn library(self, keys: &super::super::keys::Keys, key: blaze_typeck::ItemKey) -> Option<ItemKey> {
+    pub(in crate::front2) fn library(
+        self,
+        keys: &super::super::keys::Keys,
+        key: blaze_typeck::ItemKey,
+    ) -> Option<ItemKey> {
         keys.library_in(self.names, key)
     }
 
@@ -69,7 +73,11 @@ impl<'s, 't, 'n, S: NamesSource<'n>> BodyHeadFacts<'s, 't, S> {
     pub(crate) fn marks(self, lib: ItemKey) -> Option<CoherenceMarks> {
         let key = checker_of(lib);
         self.read(key);
-        self.store.adt_declarations.get(&key).map(|decl| decl.marks).or_else(|| self.store.maps.traits.get(&lib).map(|row| row.marks))
+        self.store
+            .adt_declarations
+            .get(&key)
+            .map(|decl| decl.marks)
+            .or_else(|| self.store.maps.traits.get(&lib).map(|row| row.marks))
     }
 
     /// Type and const parameter count (including `Self`), and whether every parameter
@@ -106,7 +114,12 @@ pub struct Tables<'t, 'n> {
 
 impl<'t, 'n> Tables<'t, 'n> {
     pub fn new(opts: TablesOpts<'t, 'n>) -> Tables<'t, 'n> {
-        Tables { records: opts.records, impls: opts.impls, lang_crates: opts.lang_crates, reads: opts.reads }
+        Tables {
+            records: opts.records,
+            impls: opts.impls,
+            lang_crates: opts.lang_crates,
+            reads: opts.reads,
+        }
     }
 
     /// The records the view answers from.
@@ -186,11 +199,21 @@ impl<'t, 'n> Tables<'t, 'n> {
     }
 
     /// The walk's cells are recorded while resolving the path.
-    fn walked(self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    fn walked(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         self.records.walk_logged(&NamesInto(self.reads), module, ns, written)
     }
 
-    fn resolved_macro(self, module: ItemKey, len: usize, found: Resolved) -> Result<MacroAt<'n>, PathError> {
+    fn resolved_macro(
+        self,
+        module: ItemKey,
+        len: usize,
+        found: Resolved,
+    ) -> Result<MacroAt<'n>, PathError> {
         if let Some(def) = found.whole(len) {
             self.item(def.key);
             self.reads.read(TableRead::Text { key: def.key });
@@ -208,7 +231,8 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         'n: 'a,
     {
         self.whole(krate, Section::Items);
-        if let (Some(prefix), Some(record)) = (self.prefix(krate), self.records.items_record(krate)) {
+        if let (Some(prefix), Some(record)) = (self.prefix(krate), self.records.items_record(krate))
+        {
             self.cell(NameCell::Files { krate: prefix });
             for i in 0..record.files() {
                 let Ok(file) = u32::try_from(i) else {
@@ -305,7 +329,10 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// Each crate whose link facts (`proc_macro`, extern prelude, `Origin::ExternCrate` bindings)
     /// are inspected by the link closure gets one [`NameCell::Links`] read, instead of recording
     /// every crate's names and items sections whole.
-    fn linked(self, roots: &[usize]) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
+    fn linked(
+        self,
+        roots: &[usize],
+    ) -> Option<Result<super::super::linked::Linked, super::super::linked::RootsError>> {
         self.records.linked_logged(roots, |krate| {
             if let Some(prefix) = self.prefix(krate) {
                 self.cell(NameCell::Links { krate: prefix });
@@ -337,7 +364,12 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.may_write_incoherent(krate)
     }
 
-    fn walk(self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    fn walk(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         self.walked(module, ns, written)
     }
 
@@ -350,11 +382,18 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.module_origin(module)
     }
 
-    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope(
+        self,
+        module: ItemKey,
+    ) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         self.records.traits_in_scope_logged(&NamesInto(self.reads), module)
     }
 
-    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    fn traits_exported_for(
+        self,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError> {
         self.records.traits_exported_for_logged(&NamesInto(self.reads), target, caller)
     }
 
@@ -450,13 +489,25 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     /// a finding filed through it holds that entry's line (expansion_origin.rs `file_range`), so
     /// an edit that moves the entry moves the reader. A `#[track_caller]` site asks it too, and
     /// already reads that section for the file's shown path (`file_paths`).
-    fn call_origin(self, krate: usize, call: ItemKey) -> Result<super::super::expansion_origin::CallOrigin<'n>, super::super::expansion_origin::Unmapped> {
+    fn call_origin(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<
+        super::super::expansion_origin::CallOrigin<'n>,
+        super::super::expansion_origin::Unmapped,
+    > {
         self.cell(NameCell::Expansion { call });
         self.whole(krate, Section::Items);
         self.records.call_origin(krate, call)
     }
 
-    fn text_marks(self, krate: usize, call: ItemKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::super::item_site::MarksLost> {
+    fn text_marks(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::super::item_site::MarksLost>
+    {
         self.cell(NameCell::Expansion { call });
         self.records.text_marks(krate, call)
     }
@@ -472,13 +523,21 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     }
 
     /// WHOLE: the answer is a search of the items record's owned-members index.
-    fn member_beginning(self, krate: usize, item: blaze_typeck::ItemKey) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
+    fn member_beginning(
+        self,
+        krate: usize,
+        item: blaze_typeck::ItemKey,
+    ) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
         self.whole(krate, Section::Items);
         self.records.member_beginning(krate, item)
     }
 
     /// WHOLE: every item row of the crate, and each impl's and trait's members, are visited.
-    fn enclosing_keys(self, krate: usize, visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>) -> Result<(), crate::seam::PositionGap> {
+    fn enclosing_keys(
+        self,
+        krate: usize,
+        visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>,
+    ) -> Result<(), crate::seam::PositionGap> {
         self.whole(krate, Section::Items);
         self.records.enclosing_keys(krate, visit)
     }
@@ -551,7 +610,11 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     }
 
     /// The crate's impl rows cell ([`NameCell::ImplRows`]).
-    fn each_impl_row(self, krate: usize, each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>)) -> bool {
+    fn each_impl_row(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>),
+    ) -> bool {
         if let Some(prefix) = self.prefix(krate) {
             self.cell(NameCell::ImplRows { krate: prefix });
         }
@@ -576,12 +639,27 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.reads.asking(ask);
     }
 
-    fn bucket(self, krate: usize, key: &blaze_scope::items_record::buckets::BucketKey, each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_ids::id::ContentId> {
-        self.reads.read(TableRead::Impls { krate: self.crate16(krate), bucket: bucket_cell(key.bytes()) });
+    fn bucket(
+        self,
+        krate: usize,
+        key: &blaze_scope::items_record::buckets::BucketKey,
+        each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl),
+    ) -> Option<blaze_ids::id::ContentId> {
+        self.reads.read(TableRead::Impls {
+            krate: self.crate16(krate),
+            bucket: bucket_cell(key.bytes()),
+        });
         self.records.bucket(krate, key, each)
     }
 
-    fn unfiled(self, krate: usize, each: &mut dyn FnMut(blaze_scope::items_record::ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_ids::id::ContentId> {
+    fn unfiled(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(
+            blaze_scope::items_record::ImplRow<'n>,
+            blaze_scope::items_record::buckets::NotFiled,
+        ),
+    ) -> Option<blaze_ids::id::ContentId> {
         self.reads.read(TableRead::Impls { krate: self.crate16(krate), bucket: UNFILED });
         self.records.unfiled(krate, each)
     }
@@ -615,7 +693,11 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
     }
 
     /// The walk's cells, then the definition's item cell.
-    fn macro_body_of(self, module: ItemKey, written: Written<'_, &str>) -> Result<Option<MacroBody<'n>>, PathError> {
+    fn macro_body_of(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<Option<MacroBody<'n>>, PathError> {
         let found = self.walked(module, Namespace::Macros, written)?;
         if let Some(def) = found.whole(written.segments.len()) {
             self.item(def.key);
@@ -626,7 +708,11 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
 
     /// The walk's cells, the definition's item cell and its crate's root cell (its key, its
     /// proc-macro runner, its edition).
-    fn macro_at(self, module: ItemKey, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
+    fn macro_at(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
         let found = self.walked(module, Namespace::Macros, written)?;
         self.resolved_macro(module, written.segments.len(), found)
     }
@@ -636,11 +722,15 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.body_cut(module, body)
     }
 
-    fn body_macro_at(self, module: ItemKey, cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let logged = blaze_scope::names_cells::Logged { world: self.records, log: &NamesInto(self.reads) };
-        let found = (|| {
-            blaze_scope::names::body_macro_path(&logged, module, cut, written)
-        })()?;
+    fn body_macro_at(
+        self,
+        module: ItemKey,
+        cut: Option<u32>,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
+        let logged =
+            blaze_scope::names_cells::Logged { world: self.records, log: &NamesInto(self.reads) };
+        let found = (|| blaze_scope::names::body_macro_path(&logged, module, cut, written))()?;
         self.resolved_macro(module, written.segments.len(), found)
     }
 
@@ -665,21 +755,34 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
         self.records.each_item(krate, each)
     }
 
-    fn each_export_candidate(self, krate: usize, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool),
+    ) -> bool {
         if let Some(prefix) = self.prefix(krate) {
             self.cell(NameCell::Exports { krate: prefix });
         }
         self.records.each_export_candidate(krate, each)
     }
 
-    fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>> {
+    fn block_binding(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &str,
+    ) -> Option<Option<blaze_surface::Binding>> {
         self.cell(NameCell::Module { module });
         blaze_scope::names_cells::CellSink::put_binding(&NamesInto(self.reads), module, ns, name);
         self.records.block_binding(module, ns, name)
     }
 
     fn binds(self, module: ItemKey, ns: Namespace, name: &'n str) -> bool {
-        let _ = self.walked(module, ns, Written { kind: blaze_surface::PathKind::SelfMod, segments: &[name] });
+        let _ = self.walked(
+            module,
+            ns,
+            Written { kind: blaze_surface::PathKind::SelfMod, segments: &[name] },
+        );
         self.records.binds(module, ns, name)
     }
 
@@ -700,7 +803,11 @@ impl<'n> NamesSource<'n> for Tables<'_, 'n> {
 
     /// The item's `Item` cell: its digest covers the item's value rows (blaze-scope
     /// names_cells.rs `item_digest`), so a value that moves while the item's text stays moves it.
-    fn attr_value(self, key: ItemKey, attr: &'static str) -> Option<Option<blaze_scope::attr_values::RowValue<'n>>> {
+    fn attr_value(
+        self,
+        key: ItemKey,
+        attr: &'static str,
+    ) -> Option<Option<blaze_scope::attr_values::RowValue<'n>>> {
         self.item(key);
         self.records.attr_value(key, attr)
     }
@@ -733,7 +840,11 @@ impl<'n> BodySource<'n> for Tables<'_, 'n> {
     }
 
     /// WHOLE, as [`BodySource::own_file`].
-    fn with_outline(self, file: u32, each: &mut dyn FnMut(&str, &blaze_zir::file_items::Outline)) -> bool {
+    fn with_outline(
+        self,
+        file: u32,
+        each: &mut dyn FnMut(&str, &blaze_zir::file_items::Outline),
+    ) -> bool {
         self.whole(0, Section::Items);
         BodySource::with_outline(self.records, file, each)
     }

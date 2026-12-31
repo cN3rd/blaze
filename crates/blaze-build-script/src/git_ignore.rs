@@ -61,7 +61,14 @@ impl Ignores {
 
     /// A lookup never shifts previously cached folders, even when incremental
     /// status visits them in reverse order.
-    fn folder_rule(&mut self, work: &str, base: &str, path: &str, directory: bool, files: &mut impl GitFiles) -> Result<Option<bool>, Refused> {
+    fn folder_rule(
+        &mut self,
+        work: &str,
+        base: &str,
+        path: &str,
+        directory: bool,
+        files: &mut impl GitFiles,
+    ) -> Result<Option<bool>, Refused> {
         if let Some(rules) = self.folders.get(base) {
             return last_of(rules, base, path, directory);
         }
@@ -74,7 +81,14 @@ impl Ignores {
 
     /// Whether `path` (from the worktree's root) is ignored by the repository's served ignore
     /// files, in git's precedence (the type's docs).
-    pub(crate) fn ignored(&mut self, work: &str, common: &str, path: &str, directory: bool, files: &mut impl GitFiles) -> Result<bool, Refused> {
+    pub(crate) fn ignored(
+        &mut self,
+        work: &str,
+        common: &str,
+        path: &str,
+        directory: bool,
+        files: &mut impl GitFiles,
+    ) -> Result<bool, Refused> {
         let mut answer = false;
         if self.exclude.is_none() {
             let info = join(common, "info/exclude");
@@ -86,7 +100,9 @@ impl Ignores {
         }
         let parent = path.rsplit_once('/').map_or("", |(base, _)| base);
         // The root's file, then each folder down to the path's own.
-        let ends = core::iter::once(0).chain(parent.match_indices('/').map(|(at, _)| at)).chain((!parent.is_empty()).then_some(parent.len()));
+        let ends = core::iter::once(0)
+            .chain(parent.match_indices('/').map(|(at, _)| at))
+            .chain((!parent.is_empty()).then_some(parent.len()));
         for end in ends {
             let base = parent.get(..end).ok_or(Refused::QuotedPath)?;
             if let Some(value) = self.folder_rule(work, base, path, directory, files)? {
@@ -98,7 +114,12 @@ impl Ignores {
 }
 
 /// The last rule of `rules` (one file's, relative to `base`) that matches `path`.
-fn last_of(rules: &[Rule], base: &str, path: &str, directory: bool) -> Result<Option<bool>, Refused> {
+fn last_of(
+    rules: &[Rule],
+    base: &str,
+    path: &str,
+    directory: bool,
+) -> Result<Option<bool>, Refused> {
     for rule in rules.iter().rev() {
         if rule.only_directory && !directory {
             continue;
@@ -215,7 +236,9 @@ fn path_match(mut pattern: &[u8], mut path: &[u8], budget: &mut Budget) -> Resul
             let (part, after) = segment(pattern, budget)?;
             // A separator consumes an unpaired escape. Paired backslashes
             // still match literal backslashes in the directory name.
-            let part = if !after.is_empty() && part.iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 1 {
+            let part = if !after.is_empty()
+                && part.iter().rev().take_while(|&&b| b == b'\\').count() % 2 == 1
+            {
                 part.strip_suffix(b"\\").ok_or(Refused::IgnoreMatchLimit)?
             } else {
                 part
@@ -245,7 +268,11 @@ fn path_match(mut pattern: &[u8], mut path: &[u8], budget: &mut Budget) -> Resul
 }
 
 /// Bytewise, including on UTF-8 paths. No byte position indexes a str.
-fn segment_match(mut pattern: &[u8], mut path: &[u8], budget: &mut Budget) -> Result<bool, Refused> {
+fn segment_match(
+    mut pattern: &[u8],
+    mut path: &[u8],
+    budget: &mut Budget,
+) -> Result<bool, Refused> {
     let mut retry = None;
     while let Some((&byte, rest)) = path.split_first() {
         budget.spend(1)?;
@@ -277,7 +304,11 @@ fn segment_match(mut pattern: &[u8], mut path: &[u8], budget: &mut Budget) -> Re
     Ok(pattern.iter().all(|byte| *byte == b'*'))
 }
 
-fn class<'a>(mut body: &'a [u8], byte: u8, budget: &mut Budget) -> Result<Option<&'a [u8]>, Refused> {
+fn class<'a>(
+    mut body: &'a [u8],
+    byte: u8,
+    budget: &mut Budget,
+) -> Result<Option<&'a [u8]>, Refused> {
     let negated = matches!(body.first(), Some(b'!' | b'^'));
     if negated {
         let Some((_, rest)) = body.split_first() else { return Ok(None) };
@@ -321,7 +352,8 @@ fn class<'a>(mut body: &'a [u8], byte: u8, budget: &mut Budget) -> Result<Option
             };
             if after.starts_with(b"-") && after.get(1) != Some(&b']') {
                 let Some(high) = after.strip_prefix(b"-") else { return Ok(None) };
-                let Some((&high, rest)) = high.strip_prefix(b"\\").unwrap_or(high).split_first() else {
+                let Some((&high, rest)) = high.strip_prefix(b"\\").unwrap_or(high).split_first()
+                else {
                     return Ok(None);
                 };
                 // Git tests the first literal before interpreting the dash.
@@ -366,7 +398,11 @@ mod tests {
             ("*.log\n!important.log", "important.log", false, false),
         ];
         for (patterns, path, directory, expected) in rows {
-            assert_eq!(last(patterns.as_bytes(), "", path, directory).unwrap_or(false), expected, "{patterns:?} {path:?}");
+            assert_eq!(
+                last(patterns.as_bytes(), "", path, directory).unwrap_or(false),
+                expected,
+                "{patterns:?} {path:?}"
+            );
         }
     }
 

@@ -132,7 +132,11 @@ fn close_of(tokens: &[blaze_expand::Token], open: usize) -> Option<usize> {
 /// The cfg atoms `text` (one item's, its attributes included) evaluates under `cfg`, sorted by
 /// atom, once each. A superset of what its lowering asks (a predicate inside a macro's
 /// definition is read too): a superset only recomputes more, never shares wrongly.
-pub fn cfg_reads(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> Result<Vec<CfgRead>, CfgReadError> {
+pub fn cfg_reads(
+    text: &str,
+    edition: Edition,
+    cfg: &[(&str, Option<&str>)],
+) -> Result<Vec<CfgRead>, CfgReadError> {
     let stream = lex(text, edition).map_err(|_| CfgReadError::Lex)?;
     let tokens = stream.tokens();
     let mut out: Vec<CfgRead> = Vec::new();
@@ -140,15 +144,23 @@ pub fn cfg_reads(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> 
         let token = tokens.get(i)?;
         matches!(token.kind, TokenKind::Ident { .. }).then(|| stream.text_of(token))
     };
-    let open_paren = |i: usize| matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren)));
-    let bang = |i: usize| matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. }));
-    let malformed = |i: usize| CfgReadError::Malformed { token: u32::try_from(i).unwrap_or(u32::MAX) };
+    let open_paren =
+        |i: usize| matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Open(Delim::Paren)));
+    let bang = |i: usize| {
+        matches!(tokens.get(i).map(|t| t.kind), Some(TokenKind::Punct { char: '!', .. }))
+    };
+    let malformed =
+        |i: usize| CfgReadError::Malformed { token: u32::try_from(i).unwrap_or(u32::MAX) };
     let mut i = 0;
     while i < tokens.len() {
         // The predicate's token range, when a cfg form starts at `i`.
         let range = match ident(i) {
-            Some("cfg") if open_paren(i + 1) => Some((i + 2, close_of(tokens, i + 1).ok_or(malformed(i))?)),
-            Some("cfg") if bang(i + 1) && open_paren(i + 2) => Some((i + 3, close_of(tokens, i + 2).ok_or(malformed(i))?)),
+            Some("cfg") if open_paren(i + 1) => {
+                Some((i + 2, close_of(tokens, i + 1).ok_or(malformed(i))?))
+            }
+            Some("cfg") if bang(i + 1) && open_paren(i + 2) => {
+                Some((i + 3, close_of(tokens, i + 2).ok_or(malformed(i))?))
+            }
             Some("cfg_attr") if open_paren(i + 1) => {
                 let close = close_of(tokens, i + 1).ok_or(malformed(i))?;
                 // The predicate ends at the group's first comma at its own depth.
@@ -162,12 +174,16 @@ pub fn cfg_reads(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> 
                             end = j;
                             break;
                         }
-                        TokenKind::Ident { .. } | TokenKind::Punct { .. } | TokenKind::Literal { .. } => {}
+                        TokenKind::Ident { .. }
+                        | TokenKind::Punct { .. }
+                        | TokenKind::Literal { .. } => {}
                     }
                 }
                 Some((i + 2, end))
             }
-            Some("cfg_select") if bang(i + 1) => return Err(CfgReadError::Unread { form: "cfg_select!" }),
+            Some("cfg_select") if bang(i + 1) => {
+                return Err(CfgReadError::Unread { form: "cfg_select!" });
+            }
             Some(_) | None => None,
         };
         if let Some((start, end)) = range {
@@ -191,9 +207,6 @@ pub fn cfg_reads(text: &str, edition: Edition, cfg: &[(&str, Option<&str>)]) -> 
 pub trait Relative {
     fn relative(&self, key: u128) -> u128;
 }
-
-
-
 
 /// TODAY'S FORM: each own item's checker key mapped through its place: its file's path and its
 /// item chain (blaze-zir `item_chain`), sorted by key for a binary search. An item a macro
@@ -226,7 +239,12 @@ impl ByPlace {
         }
         rows.sort_unstable();
         dedup_sorted(&mut rows);
-        Some(ByPlace { own: ((own_crate >> 64) as u64), own_crate, root: checker_of(owner.root).0, rows })
+        Some(ByPlace {
+            own: ((own_crate >> 64) as u64),
+            own_crate,
+            root: checker_of(owner.root).0,
+            rows,
+        })
     }
 }
 
@@ -261,7 +279,11 @@ pub struct UnitBase<'c, R: Relative> {
 /// A record's shared key: the source, the item's relative key and its text's digest. No cfg.
 pub fn shared_key<R: Relative>(base: &UnitBase<'_, R>, item: u128, text: &str) -> ContentId {
     let text_id = ContentId::of(TEXT_DOMAIN, text.as_bytes());
-    Hasher::new(SHARED_DOMAIN).id(&base.source).part(&base.relative.relative(item).to_be_bytes()).id(&text_id).finish()
+    Hasher::new(SHARED_DOMAIN)
+        .id(&base.source)
+        .part(&base.relative.relative(item).to_be_bytes())
+        .id(&text_id)
+        .finish()
 }
 
 /// A record's read list in relative form: the cfg atoms its text evaluates, then the facts its
@@ -273,10 +295,21 @@ pub struct SharedReads {
 }
 
 /// `facts` (a body's read list, reads.rs) with each key made relative, beside `cfg`.
-pub fn relative_reads<R: Relative>(base: &UnitBase<'_, R>, cfg: Vec<CfgRead>, facts: &[Read]) -> SharedReads {
+pub fn relative_reads<R: Relative>(
+    base: &UnitBase<'_, R>,
+    cfg: Vec<CfgRead>,
+    facts: &[Read],
+) -> SharedReads {
     let mut out: Vec<Read> = { Vec::with_capacity(facts.len()) };
     for r in facts {
-        out.push(Read { fact: Fact { kind: r.fact.kind, key: base.relative.relative(r.fact.key), detail: r.fact.detail }, answer: r.answer });
+        out.push(Read {
+            fact: Fact {
+                kind: r.fact.kind,
+                key: base.relative.relative(r.fact.key),
+                detail: r.fact.detail,
+            },
+            answer: r.answer,
+        });
     }
     out.sort_unstable();
     dedup_sorted(&mut out);
@@ -291,17 +324,31 @@ pub enum Look<'v, V> {
     /// No record under the key: computed fresh.
     NoRecord,
     /// Records under the key, none valid: the first read that moved in the first record.
-    CfgMoved { atom: u64 },
-    FactMoved { fact: Fact },
+    CfgMoved {
+        atom: u64,
+    },
+    FactMoved {
+        fact: Fact,
+    },
 }
 
 /// The first read of `filed` that `today` does not answer alike, as a [`Look`]; `None` when all do.
 /// For a fact that `today`'s check did not happen to ask (e.g. a post-typeck pass skipped after an
 /// error), `replay` may answer whether `filed`'s fact still holds in today's world.
-fn moved<'v, V>(filed: &SharedReads, today: &SharedReads, replay: &mut impl FnMut(&Read) -> bool) -> Option<Look<'v, V>> {
+fn moved<'v, V>(
+    filed: &SharedReads,
+    today: &SharedReads,
+    replay: &mut impl FnMut(&Read) -> bool,
+) -> Option<Look<'v, V>> {
     if filed.cfg != today.cfg {
-        let at = filed.cfg.iter().zip(today.cfg.iter()).position(|(a, b)| a != b).unwrap_or(filed.cfg.len().min(today.cfg.len()));
-        let atom = filed.cfg.as_slice().get(at).or(today.cfg.as_slice().get(at)).map_or(0, |c| c.atom);
+        let at = filed
+            .cfg
+            .iter()
+            .zip(today.cfg.iter())
+            .position(|(a, b)| a != b)
+            .unwrap_or(filed.cfg.len().min(today.cfg.len()));
+        let atom =
+            filed.cfg.as_slice().get(at).or(today.cfg.as_slice().get(at)).map_or(0, |c| c.atom);
         return Some(Look::CfgMoved { atom });
     }
     for r in filed.facts.iter() {
@@ -331,7 +378,7 @@ impl<V> SharedRecords<V> {
     /// Files a record; its place keeps the rows sorted by key.
     pub fn file(&mut self, key: ContentId, reads: SharedReads, value: V) {
         let at = self.rows.partition_point(|(k, _, _)| k.0 <= key.0);
-        { 
+        {
             self.rows.insert(at, (key, reads, value));
         }
     }
@@ -346,7 +393,12 @@ impl<V> SharedRecords<V> {
     /// [`Self::look`], falling back to `replay` for any filed fact not present in `today.facts`
     /// (for example when `today`'s check had a type error and skipped a post-typeck pass that
     /// `filed`'s clean check ran).
-    pub fn look_with(&self, key: ContentId, today: &SharedReads, mut replay: impl FnMut(&Read) -> bool) -> Look<'_, V> {
+    pub fn look_with(
+        &self,
+        key: ContentId,
+        today: &SharedReads,
+        mut replay: impl FnMut(&Read) -> bool,
+    ) -> Look<'_, V> {
         let start = self.rows.partition_point(|(k, _, _)| k.0 < key.0);
         let mut first: Option<Look<'_, V>> = None;
         for (k, reads, value) in self.rows.iter().skip(start) {

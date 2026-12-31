@@ -76,7 +76,8 @@ fn world() -> Fx {
     let call = fx.trait_fn(fn_, "call", true, &[r_self, p1], out);
     fx.set_header(call, rust_call);
 
-    let (from_tr, error_k, io_k, io_impl) = (fx.key_of("From"), fx.key_of("Error"), fx.key_of("Io"), fx.key_of("impl Io"));
+    let (from_tr, error_k, io_k, io_impl) =
+        (fx.key_of("From"), fx.key_of("Error"), fx.key_of("Io"), fx.key_of("impl Io"));
     let error = fx.adt(error_k, &[]);
     let io = fx.adt(io_k, &[]);
     let std_error = fx.tr("StdError", 1, Vec::new(), &[]);
@@ -84,7 +85,14 @@ fn world() -> Fx {
     let reg_err = fx.adt(reg_err_k, &[]);
     fx.imp("impl StdError for RegErr", 0, reg_err, Some((std_error, &[])), &[], Vec::new());
     let e_std = fx.bound(std_error, &[p0]);
-    fx.imp("impl<E: StdError> From<E> for Error", 1, error, Some((from_tr, &[p0])), &[], std::vec![e_std]);
+    fx.imp(
+        "impl<E: StdError> From<E> for Error",
+        1,
+        error,
+        Some((from_tr, &[p0])),
+        &[],
+        std::vec![e_std],
+    );
     let u8_ = fx.u8();
     let r_io = fx.r(Mutbl::Not, io);
     let res_u8_reg = fx.adt(s.result, &[u8_, reg_err]);

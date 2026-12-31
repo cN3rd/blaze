@@ -1,8 +1,7 @@
 //! Source facts for the item and module scope flags.
 
-
-use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
+use blaze_ids::id::ItemKey;
 
 use super::{CrateNames, has_leading_inner_sans_io, module_parent, module_sans_io_here};
 use crate::task::skip_attr_token_or_comment;
@@ -54,7 +53,7 @@ fn set_coverage(
     intervals: &mut Vec<(usize, usize)>,
     open: &mut Option<usize>,
     target: usize,
-    covered: bool
+    covered: bool,
 ) {
     match (*open, covered) {
         (None, true) => *open = Some(target - 1),
@@ -117,11 +116,7 @@ impl AttrBrackets {
 /// One full brace walk. Only the outermost qualifying intervals are needed for a point query,
 /// so the stored intervals are disjoint, with their endpoints in source order. The close offset
 /// is included because a query examines the bytes strictly before its target.
-fn scan_file(
-    text: &str,
-    marker_end: usize,
-    intervals: &mut Vec<(usize, usize)>,
-) -> bool {
+fn scan_file(text: &str, marker_end: usize, intervals: &mut Vec<(usize, usize)>) -> bool {
     let mut brackets = AttrBrackets {
         ends: super::Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
         opens: Vec::new(),
@@ -158,7 +153,10 @@ fn scan_file(
                         record_scan(1);
                         match bytes[j] {
                             b'{' => {
-                                if active.is_none() && partial_depth < DEPTH_LIMIT && leading_at(j + 1) {
+                                if active.is_none()
+                                    && partial_depth < DEPTH_LIMIT
+                                    && leading_at(j + 1)
+                                {
                                     active = Some(partial_depth);
                                 }
                                 partial_depth += 1;
@@ -274,7 +272,10 @@ impl ModuleSansIoCache {
                         distances[node] = VISITING;
                         path.push(node);
                         let Some(parent) = module_parent(names, modules[node])
-                            .and_then(|key| modules.binary_search(&key).ok()) else { break OUTSIDE };
+                            .and_then(|key| modules.binary_search(&key).ok())
+                        else {
+                            break OUTSIDE;
+                        };
                         node = parent;
                     }
                     known => break known,

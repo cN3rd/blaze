@@ -52,8 +52,15 @@ impl Quad {
 impl Names for Quad {
     fn name(&self, of: Outside) -> Option<Named<'_>> {
         match of {
-            Outside::Func(place) => SoftFloat::ALL.into_iter().find(|&r| self.routines.place(r) == Some(place)).map(|r| Named::C(r.symbol())),
-            Outside::Static(_) | Outside::Vtable(_) | Outside::Tls(_) | Outside::TlsDesc | Outside::TlsGetter => None,
+            Outside::Func(place) => SoftFloat::ALL
+                .into_iter()
+                .find(|&r| self.routines.place(r) == Some(place))
+                .map(|r| Named::C(r.symbol())),
+            Outside::Static(_)
+            | Outside::Vtable(_)
+            | Outside::Tls(_)
+            | Outside::TlsDesc
+            | Outside::TlsGetter => None,
         }
     }
 
@@ -79,7 +86,8 @@ fn isa(machine: Machine) -> Isa {
 
 /// `e` sealed and encoded: the bytes two records are compared by.
 fn bytes(e: Emitted, what: &str) -> blaze_tier::record::RecordBytes<'static> {
-    let sealed = seal(e).unwrap_or_else(|error| panic!("{what}: the record does not seal: {error}"));
+    let sealed =
+        seal(e).unwrap_or_else(|error| panic!("{what}: the record does not seal: {error}"));
     encoded(&sealed)
 }
 
@@ -117,22 +125,31 @@ impl Words for Bound {
 /// `record` read and placed by the one new placer: its code where it runs, then in the data its
 /// relro part 8-aligned and the import word after it.
 fn placed(record: &[u8], name: &str) -> Executable {
-    let view = read(record).unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
+    let view = read(record)
+        .unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
     let relro_len = view.relro().len();
     let align = 1usize << view.relro_align();
     let symbol = Symbol::of_name("blaze-emit tier_tests::routines: the f128 add");
     let mut done: Result<(), PlaceError> = Ok(());
-    let exec = must_ok_msg(Executable::written(view.code().len(), POLL_PAGE_ROOM + relro_len + align + 16, |code, data| {
-        let (page, rest) = carve_poll_page(data);
-        let skip = (align - rest.as_ptr().addr() % align) % align;
-        let word_at = super::import_word_offset(skip, relro_len);
-        rest[word_at..word_at + 8].copy_from_slice(&addr_u64(__addtf3 as *const ()).to_le_bytes());
-        let word = addr_u64(rest[word_at..].as_ptr());
-        let relro = &mut rest[skip..skip + relro_len];
-        let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
-        let mut words = Bound { page, word };
-        done = place(&view, symbol, at, &mut words, code, relro);
-    }), "the code maps");
+    let exec = must_ok_msg(
+        Executable::written(
+            view.code().len(),
+            POLL_PAGE_ROOM + relro_len + align + 16,
+            |code, data| {
+                let (page, rest) = carve_poll_page(data);
+                let skip = (align - rest.as_ptr().addr() % align) % align;
+                let word_at = super::import_word_offset(skip, relro_len);
+                rest[word_at..word_at + 8]
+                    .copy_from_slice(&addr_u64(__addtf3 as *const ()).to_le_bytes());
+                let word = addr_u64(rest[word_at..].as_ptr());
+                let relro = &mut rest[skip..skip + relro_len];
+                let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+                let mut words = Bound { page, word };
+                done = place(&view, symbol, at, &mut words, code, relro);
+            },
+        ),
+        "the code maps",
+    );
     done.unwrap_or_else(|error| panic!("the {name} tier's record does not place: {error}"));
     exec
 }
@@ -152,17 +169,27 @@ fn both_emitters_use_the_supplied_routine_table() {
     let verified = must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR");
     let names = Quad::all();
     let emit_fast = |names: &Quad| {
-        emit_opt_record_with_profile(verified, names, &names.routines, machine, EmitProfile::Fast, &[])
-            .map(|(record, _, called)| (record, called))
+        emit_opt_record_with_profile(
+            verified,
+            names,
+            &names.routines,
+            machine,
+            EmitProfile::Fast,
+            &[],
+        )
+        .map(|(record, _, called)| (record, called))
     };
     let emit_cell = |names: &Quad| emit_record(verified, names, &names.routines, isa(machine));
     for (name, made) in [("Fast", emit_fast(&names)), ("cell emitter", emit_cell(&names))] {
-        let (record, called) = made.unwrap_or_else(|error| panic!("{name} refused the bound f128 add: {error}"));
+        let (record, called) =
+            made.unwrap_or_else(|error| panic!("{name} refused the bound f128 add: {error}"));
         assert!(called.iter().eq([SoftFloat::AddTf3]), "{name} calls __addtf3 only: {called:?}");
         let encoded = bytes(record, name);
         let read_back = must_ok(read(encoded.as_slice()));
-        assert!((0..read_back.targets()).any(|i| is_c(read_back.target(i), SoftFloat::AddTf3.symbol())),
-            "{name} named no __addtf3 target");
+        assert!(
+            (0..read_back.targets()).any(|i| is_c(read_back.target(i), SoftFloat::AddTf3.symbol())),
+            "{name} named no __addtf3 target"
+        );
         let got = sum_of_one_and_two(&placed(encoded.as_slice(), name));
         assert_eq!(got, THREE, "{name}: 1.0 + 2.0 = {got:#034x}");
     }

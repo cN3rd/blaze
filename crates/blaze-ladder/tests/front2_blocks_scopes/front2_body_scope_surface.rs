@@ -17,7 +17,10 @@
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
 use blaze_ladder::front2::surface_names::surface_of;
-use blaze_scope::body_scope::{BodyScope, ImplHeaders, ImplRow, bodies_impl_table, body_scope, impl_diff, inside_only, modules_impl_table, written_in_a_body};
+use blaze_scope::body_scope::{
+    BodyScope, ImplHeaders, ImplRow, bodies_impl_table, body_scope, impl_diff, inside_only,
+    modules_impl_table, written_in_a_body,
+};
 use blaze_scope::graph::{CrateId, Sysroot};
 use blaze_scope::prepares::Prepares;
 use blaze_scope::resolve::{BodyDeps, CrateInput, Names, SourceTexts, resolve_crates};
@@ -91,20 +94,47 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 }
 
 /// The two crates' inputs (the user crate at 0, `dep` last), leaked for the test's life.
-fn two_crates(user: &'static str, dep: &'static str) -> (&'static [CrateInput<'static>], Sysroot, &'static WithDep<'static>, usize) {
+fn two_crates(
+    user: &'static str,
+    dep: &'static str,
+) -> (&'static [CrateInput<'static>], Sysroot, &'static WithDep<'static>, usize) {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc: &'static Toolchain = Box::leak(Box::new(Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))));
+    let tc: &'static Toolchain = Box::leak(Box::new(
+        Toolchain::open(&mut DirShelf::new(shelf.clone()))
+            .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}")),
+    ));
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2021"), "a known edition");
-    let user_files: &'static [(String, String)] = Box::leak(vec![("/user/src/main.rs".to_string(), user.to_string())].into_boxed_slice());
-    let dep_files: &'static [(String, String)] = Box::leak(vec![("/dep/src/lib.rs".to_string(), dep.to_string())].into_boxed_slice());
-    let user: &'static UserCrate<'static> = Box::leak(Box::new(UserCrate { name: "user", dir: "/user/", root: "/user/src/main.rs", files: user_files, edition, panic: blaze_build::Panic::Unwind }));
-    let inputs: &'static Inputs<'static> = Box::leak(Box::new(Inputs::new(user, tc).unwrap_or_else(|e| panic!("the crates: {e}"))));
+    let user_files: &'static [(String, String)] =
+        Box::leak(vec![("/user/src/main.rs".to_string(), user.to_string())].into_boxed_slice());
+    let dep_files: &'static [(String, String)] =
+        Box::leak(vec![("/dep/src/lib.rs".to_string(), dep.to_string())].into_boxed_slice());
+    let user: &'static UserCrate<'static> = Box::leak(Box::new(UserCrate {
+        name: "user",
+        dir: "/user/",
+        root: "/user/src/main.rs",
+        files: user_files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    }));
+    let inputs: &'static Inputs<'static> =
+        Box::leak(Box::new(Inputs::new(user, tc).unwrap_or_else(|e| panic!("the crates: {e}"))));
     let mut crates: Vec<CrateInput<'static>> = inputs.crates();
-    let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
+    let at = |name: &str| {
+        crates
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| CrateId(crate::must_ok(u32::try_from(i), "few crates")))
+    };
+    let sysroot = Sysroot {
+        core: at("core"),
+        alloc: at("alloc"),
+        std: at("std"),
+        proc_macro: at("proc_macro"),
+    };
     let dep_at = crates.len();
-    let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("dep", dep_at)].into_boxed_slice());
+    let user_deps: &'static [(&'static str, usize)] =
+        Box::leak(vec![("dep", dep_at)].into_boxed_slice());
     let (cfg, crate_edition, implicit) = (crates[0].cfg, crates[0].edition, crates[0].implicit);
     crates[0].deps = user_deps;
     crates.push(CrateInput {
@@ -119,14 +149,18 @@ fn two_crates(user: &'static str, dep: &'static str) -> (&'static [CrateInput<'s
         cfg,
         script: None,
     });
-    let texts: &'static WithDep<'static> = Box::leak(Box::new(WithDep { base: inputs.texts(), dep: dep_at, files: dep_files }));
+    let texts: &'static WithDep<'static> =
+        Box::leak(Box::new(WithDep { base: inputs.texts(), dep: dep_at, files: dep_files }));
     (Vec::leak(crates), sysroot, texts, dep_at)
 }
 
 fn line_of(text: &str, start: &str) -> Range {
     let at = text.find(start).unwrap_or_else(|| panic!("`{start}` in the text"));
     let end = text[at..].find('\n').map_or(text.len(), |e| at + e);
-    Range::new(crate::must_ok(u32::try_from(at), "a short text"), crate::must_ok(u32::try_from(end), "a short text"))
+    Range::new(
+        crate::must_ok(u32::try_from(at), "a short text"),
+        crate::must_ok(u32::try_from(end), "a short text"),
+    )
 }
 
 /// One run of the oracle: the bodies `plant`'s surface pass names get their `BodyScope`. The
@@ -148,13 +182,24 @@ struct Verdict {
     listed_misses_modules: Vec<&'static str>,
 }
 
-fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, crates: &'static [CrateInput<'static>], texts: &'static WithDep<'static>, plant: Plant, bump: &'static blaze_scope::resolve::ScopeStorage<'static>) -> Verdict {
+fn oracle(
+    modules: &'static Names<'static>,
+    bodies: &'static Names<'static>,
+    crates: &'static [CrateInput<'static>],
+    texts: &'static WithDep<'static>,
+    plant: Plant,
+    bump: &'static blaze_scope::resolve::ScopeStorage<'static>,
+) -> Verdict {
     let (c_mod, c_bod) = (modules.crates()[0], bodies.crates()[0]);
     let root = bodies.root(0);
     let spans = [line_of(USER, "pub fn g"), line_of(USER, "pub fn h")];
     let at = [("g", spans[0]), ("h", spans[1])].map(|(name, range)| {
         let path = blaze_scope::names::Written { kind: PathKind::Plain, segments: &[name] };
-        let owner = crate::must_some(crate::must_ok(bodies.path(root, Namespace::Values, path), "resolve body").whole(1), "root function").key;
+        let owner = crate::must_some(
+            crate::must_ok(bodies.path(root, Namespace::Values, path), "resolve body").whole(1),
+            "root function",
+        )
+        .key;
         BodyAt { range, module: root }.with_owner(owner)
     });
     let (_, record) = surface_of(bodies, 0, USER, &at, plant).unwrap_or_else(|e| panic!("{e}"));
@@ -165,18 +210,29 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
     let mut scopes = std::vec::Vec::<BodyScope<'static>>::new();
     for held in c_bod.bodies.iter() {
         let surface = (0..spans.len()).any(|i| {
-            let span = &USER[crate::must_ok(usize::try_from(spans[i].start), "source offset")..crate::must_ok(usize::try_from(spans[i].end), "source offset")];
-            record.is_surface(crate::must_ok(u32::try_from(i), "two bodies")) && span.contains(held.src.text)
+            let span = &USER[crate::must_ok(usize::try_from(spans[i].start), "source offset")
+                ..crate::must_ok(usize::try_from(spans[i].end), "source offset")];
+            record.is_surface(crate::must_ok(u32::try_from(i), "two bodies"))
+                && span.contains(held.src.text)
         });
         if surface {
-            scopes.push(body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump).unwrap_or_else(|e| panic!("body_scope: {e}")));
+            scopes.push(
+                body_scope(c_bod, &deps, &crates[0], 0, *held, texts, prepares, bump)
+                    .unwrap_or_else(|e| panic!("body_scope: {e}")),
+            );
         }
     }
-    let rows_mod = modules_impl_table(c_mod).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
-    let rows_bod = bodies_impl_table(c_bod, &scopes).unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
+    let rows_mod =
+        modules_impl_table(c_mod).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
+    let rows_bod = bodies_impl_table(c_bod, &scopes)
+        .unwrap_or_else(|e| panic!("the Bodies impl table: {e:?}"));
     let diff = impl_diff(&rows_mod, &rows_bod);
     let headers = ImplHeaders::of(c_mod, &[]);
-    let named = |r: &ImplRow| headers.of_key(r.key).map_or_else(|| "an impl with no header".to_string(), |h| h.to_string());
+    let named = |r: &ImplRow| {
+        headers
+            .of_key(r.key)
+            .map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())
+    };
     let mut truth: Vec<String> = Vec::new();
     let mut misses: Vec<String> = Vec::new();
     for r in rows_mod.iter() {
@@ -193,18 +249,48 @@ fn oracle(modules: &'static Names<'static>, bodies: &'static Names<'static>, cra
     // the body records' with the crate's), and in the `Modules` table among the rows written
     // in a body.
     let bodies_headers = ImplHeaders::of(c_bod, &scopes);
-    let bodies_named: Vec<String> = rows_bod.iter().map(|r| bodies_headers.of_key(r.key).map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())).collect();
-    let listed_misses: Vec<&'static str> = WRITTEN_IN_BODIES.iter().filter(|(_, words)| !holds(&bodies_named, words)).map(|(body, _)| *body).collect();
-    let listed_misses_modules: Vec<&'static str> = WRITTEN_IN_BODIES.iter().filter(|(_, words)| !holds(&truth, words)).map(|(body, _)| *body).collect();
-    Verdict { surface: record.rows.len(), scoped: scopes.len(), truth, misses, only_bodies: diff.only_bodies.len(), differ: diff.differ.len(), listed_misses, listed_misses_modules }
+    let bodies_named: Vec<String> = rows_bod
+        .iter()
+        .map(|r| {
+            bodies_headers
+                .of_key(r.key)
+                .map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())
+        })
+        .collect();
+    let listed_misses: Vec<&'static str> = WRITTEN_IN_BODIES
+        .iter()
+        .filter(|(_, words)| !holds(&bodies_named, words))
+        .map(|(body, _)| *body)
+        .collect();
+    let listed_misses_modules: Vec<&'static str> = WRITTEN_IN_BODIES
+        .iter()
+        .filter(|(_, words)| !holds(&truth, words))
+        .map(|(body, _)| *body)
+        .collect();
+    Verdict {
+        surface: record.rows.len(),
+        scoped: scopes.len(),
+        truth,
+        misses,
+        only_bodies: diff.only_bodies.len(),
+        differ: diff.differ.len(),
+        listed_misses,
+        listed_misses_modules,
+    }
 }
 
 #[test]
 fn a_renamed_emitting_macro_is_a_surface_body_and_the_oracle_catches_its_skip() {
     let bump = Box::leak(Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, _dep) = two_crates(USER, DEP);
-    let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
-    let bodies: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Bodies, bump).unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}"))));
+    let modules: &'static Names<'static> = Box::leak(Box::new(
+        resolve_crates(crates, sysroot, texts, &Serial, bump)
+            .unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}")),
+    ));
+    let bodies: &'static Names<'static> = Box::leak(Box::new(
+        resolve_crates(crates, sysroot, texts, &Bodies, bump)
+            .unwrap_or_else(|e| panic!("resolve_crates under Bodies: {e}")),
+    ));
 
     let real = oracle(modules, bodies, crates, texts, Plant::None, bump);
     let planted = oracle(modules, bodies, crates, texts, Plant::SkipEffect, bump);
@@ -224,20 +310,44 @@ fn a_renamed_emitting_macro_is_a_surface_body_and_the_oracle_catches_its_skip() 
         println!("surface oracle: planted: missed {m}");
     }
 
-    println!("surface oracle: listed truth {WRITTEN_IN_BODIES:?}: real misses {:?} (Modules {:?}); planted misses {:?}", real.listed_misses, real.listed_misses_modules, planted.listed_misses);
+    println!(
+        "surface oracle: listed truth {WRITTEN_IN_BODIES:?}: real misses {:?} (Modules {:?}); planted misses {:?}",
+        real.listed_misses, real.listed_misses_modules, planted.listed_misses
+    );
 
     // The truth is the explicit list (a table-derived truth was vacuous once: both tables lacked
     // `g`'s impl and the planted run then missed nothing either). Both tables must hold it: the
     // `Bodies` table through `g`'s BodyScope, the `Modules` table (the default path) since the
     // shadowing `use` is read before the prelude.
-    assert!(real.listed_misses.is_empty(), "the Bodies table holds every impl the bodies write: missing for {:?}", real.listed_misses);
-    assert!(real.listed_misses_modules.is_empty(), "the Modules table holds every impl the bodies write: missing for {:?}; its rows written in bodies: {:?}", real.listed_misses_modules, real.truth);
+    assert!(
+        real.listed_misses.is_empty(),
+        "the Bodies table holds every impl the bodies write: missing for {:?}",
+        real.listed_misses
+    );
+    assert!(
+        real.listed_misses_modules.is_empty(),
+        "the Modules table holds every impl the bodies write: missing for {:?}; its rows written in bodies: {:?}",
+        real.listed_misses_modules,
+        real.truth
+    );
     assert!(real.scoped >= 1, "`g` is a surface body and gets its BodyScope");
-    assert!(real.misses.is_empty() && real.only_bodies == 0 && real.differ == 0, "every impl seen outside is in the Bodies table: {:?}", real.misses);
+    assert!(
+        real.misses.is_empty() && real.only_bodies == 0 && real.differ == 0,
+        "every impl seen outside is in the Bodies table: {:?}",
+        real.misses
+    );
     // The planted bug must miss `g`'s listed impl, and both oracles must say so, or this test
     // proves nothing.
-    assert_eq!(planted.listed_misses, ["g"], "the planted bug (no MacroEffect lookup) misses `g`'s impl of `dep::Marker` against the listed truth");
-    assert!(planted.misses.iter().any(|h| h.contains("Marker")), "the planted bug must miss `g`'s impl of `dep::Marker` against the Modules table too: {:?}", planted.misses);
+    assert_eq!(
+        planted.listed_misses,
+        ["g"],
+        "the planted bug (no MacroEffect lookup) misses `g`'s impl of `dep::Marker` against the listed truth"
+    );
+    assert!(
+        planted.misses.iter().any(|h| h.contains("Marker")),
+        "the planted bug must miss `g`'s impl of `dep::Marker` against the Modules table too: {:?}",
+        planted.misses
+    );
 }
 
 /// The twin of the truth above: without `use dep::emits_impl as format;` the call `format!("x")`
@@ -252,13 +362,25 @@ fn a_renamed_emitting_macro_is_a_surface_body_and_the_oracle_catches_its_skip() 
 #[test]
 fn a_plain_format_call_in_a_block_writes_no_impl() {
     const PLAIN: &str = "pub fn g() { format!(\"x\"); }\npub fn main() {}\n";
-    let bump = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let bump =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
     let (crates, sysroot, texts, _dep) = two_crates(PLAIN, DEP);
-    let modules: &'static Names<'static> = Box::leak(Box::new(resolve_crates(crates, sysroot, texts, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}"))));
+    let modules: &'static Names<'static> = Box::leak(Box::new(
+        resolve_crates(crates, sysroot, texts, &Serial, bump)
+            .unwrap_or_else(|e| panic!("resolve_crates under Modules: {e}")),
+    ));
     let c = modules.crates()[0];
     let rows = modules_impl_table(c).unwrap_or_else(|e| panic!("the Modules impl table: {e:?}"));
     let headers = ImplHeaders::of(c, &[]);
-    let in_bodies: Vec<String> = rows.iter().filter(|r| written_in_a_body(c, r)).map(|r| headers.of_key(r.key).map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())).collect();
+    let in_bodies: Vec<String> = rows
+        .iter()
+        .filter(|r| written_in_a_body(c, r))
+        .map(|r| {
+            headers
+                .of_key(r.key)
+                .map_or_else(|| "an impl with no header".to_string(), |h| h.to_string())
+        })
+        .collect();
     println!("surface twin: impls written in bodies under Modules: {in_bodies:?}");
     assert!(in_bodies.is_empty(), "the prelude's `format!` writes no impl: {in_bodies:?}");
 }

@@ -5,7 +5,6 @@
 //!
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic, explicit allocator only.
 
-
 use super::dce::{Item, each};
 use crate::{Block, Op, Ty, View, cfg::CfgAnalysis};
 
@@ -83,11 +82,7 @@ pub const fn op_latency_cycles(op: Op) -> u32 {
 
 /// Estimates register pressure using SSA intervals in reverse postorder. A single
 /// interval per value may span holes where the value is dead on another path.
-pub fn plan_ssa_regalloc(
-    view: View<'_>,
-    budget: RegBudget,
-) -> SsaRegPlan {
-
+pub fn plan_ssa_regalloc(view: View<'_>, budget: RegBudget) -> SsaRegPlan {
     let len = view.len();
     let blocks = view.blocks();
     if len == 0 || blocks == 0 {
@@ -278,7 +273,6 @@ pub fn visit_opportunistic_inline_sites(
 #[cfg(test)]
 mod tests {
 
-
     use super::{RegBudget, SsaRegPlan, op_latency_cycles, plan_ssa_regalloc, u32_ix, usize_u32};
     use crate::simplify::sound_tests::{must_ok, must_ok_msg};
     use crate::{
@@ -303,8 +297,7 @@ block2 normal:
   v4 = iconst i64 4
   jump block1()
 ";
-        let func =
-            must_ok_msg(crate::parse::parse_in(src), "parses non-RPO LIR");
+        let func = must_ok_msg(crate::parse::parse_in(src), "parses non-RPO LIR");
         must_ok_msg(crate::verify(func.view()), "block2 dominates block1");
         let plan = plan_ssa_regalloc(func.view(), RegBudget::AARCH64);
         assert_eq!(plan.peak_gprs, 2);

@@ -49,35 +49,32 @@ mod tests;
 
 use core::fmt;
 
+pub use arrayvec::ArrayVec;
 pub use buchi::{
     BuchiError, FairnessRule, LassoCounterexample, LivenessProof, LivenessSpec,
     verify_buchi_liveness, verify_buchi_liveness_with_terminals,
 };
 pub use durable::{
     DEFAULT_JOURNAL_CAP, DEFAULT_PAYLOAD_CAP, DurableCodec, DurableError, DurableHandlerError,
-    DurableJournal, DurableRecorder, DurableReplayHandler, DurableRequest,
-    HibernateOutcome, JOURNAL_MAGIC, JOURNAL_VERSION, JournalEntry, JournalKind, SchemaHash,
-    drive_and_snapshot,
+    DurableJournal, DurableRecorder, DurableReplayHandler, DurableRequest, HibernateOutcome,
+    JOURNAL_MAGIC, JOURNAL_VERSION, JournalEntry, JournalKind, SchemaHash, drive_and_snapshot,
 };
-pub use arrayvec::ArrayVec;
 pub use graph::{
     EdgeKind, EmitLeanError, GraphEdge, GraphError, HandleOp, HandleSlot, MAX_GRAPH_STATES,
     MachineGraph, StateId, StateNode, emit_lean, verify_graph, verify_graph_with_terminals,
 };
 pub use lease::{
-    BufferRing, DEFAULT_RING_WORDS, LeaseError, LeasedBuf, ReturnBuf, RingBufId,
-    RingGroupId,
+    BufferRing, DEFAULT_RING_WORDS, LeaseError, LeasedBuf, ReturnBuf, RingBufId, RingGroupId,
 };
 pub use myhill_nerode::{
-    MAX_MINIMIZE_EDGES, MinimalityProof, MinimizeError, MinimizedMachine,
-    MinimizedMachineGraph, QuotientError, StateEquivalenceMap, StateMappingEntry,
-    UnverifiedMinimization, minimize_graph, minimize_graph_unverified,
-    minimize_graph_with_terminals, minimize_graph_with_terminals_unverified,
-    verify_minimality, verify_minimality_with_terminals,
+    MAX_MINIMIZE_EDGES, MinimalityProof, MinimizeError, MinimizedMachine, MinimizedMachineGraph,
+    QuotientError, StateEquivalenceMap, StateMappingEntry, UnverifiedMinimization, minimize_graph,
+    minimize_graph_unverified, minimize_graph_with_terminals,
+    minimize_graph_with_terminals_unverified, verify_minimality, verify_minimality_with_terminals,
 };
 pub use race::{
-    BranchFailure, BranchStep, CancelledTransfer, RaceBranch, RaceProgress, RaceSlot,
-    RaceVerdict, TransferHandle, VerifiedRace,
+    BranchFailure, BranchStep, CancelledTransfer, RaceBranch, RaceProgress, RaceSlot, RaceVerdict,
+    TransferHandle, VerifiedRace,
 };
 pub use record::{RecordHandler, RecordableRequest, StepCopy, TranscriptEntry};
 pub use script::{DEFAULT_SCRIPT_CAP, Expect, Script, ScriptError};
@@ -196,7 +193,6 @@ impl<R, W> Ask<R, W> {
         Self { request, waiting }
     }
 
-    
     #[inline]
     pub fn split(self) -> (R, W) {
         (self.request, self.waiting)
@@ -217,7 +213,6 @@ impl<Child, K> Call<Child, K> {
         Self { child, then }
     }
 
-    
     #[inline]
     pub fn split(self) -> (Child, K) {
         (self.child, self.then)
@@ -240,14 +235,14 @@ pub trait Waiting<Ctx = ()>: Sized {
     type Next;
 
     /// Consumes this state with the answer to [`Self::Waits`] and returns the next transition.
-    
+
     fn resume(self, answer: <Self::Waits as Request>::Answer<'_>, cx: &mut Ctx) -> Self::Next;
 
     /// Handles external cancellation or deadline expiry under [`Stopped::grace`].
     ///
     /// Defaults to [`CancelAction::Abandon`], letting the handler reclaim any task-owned handles
     /// once in-flight DMA buffers drain.
-    
+
     fn on_cancel(self, _stopped: Stopped, _cx: &mut Ctx) -> CancelAction<Self::Next> {
         CancelAction::Abandon
     }
@@ -299,7 +294,6 @@ impl<A, B> Race<A, B> {
         Self { first, second }
     }
 
-    
     #[inline]
     pub fn split(self) -> (A, B) {
         (self.first, self.second)
@@ -335,7 +329,6 @@ impl<A, B> Join<A, B> {
         Self { first, second }
     }
 
-    
     #[inline]
     pub fn split(self) -> (A, B) {
         (self.first, self.second)
@@ -363,7 +356,6 @@ impl<A, B> Chain<A, B> {
         Self { first, second }
     }
 
-    
     #[inline]
     pub fn split(self) -> (A, B) {
         (self.first, self.second)
@@ -401,7 +393,7 @@ impl<R, const CAP: usize> Batch<R, CAP> {
 
     /// Appends one request to the batch; refuses cleanly with the request returned if full.
     #[inline]
-    pub fn try_push( &mut self,  req: R) -> Result<usize, R> {
+    pub fn try_push(&mut self, req: R) -> Result<usize, R> {
         let idx = self.items.len();
         if idx >= self.cap() {
             return Err(req);
@@ -442,7 +434,7 @@ impl<R, const CAP: usize> Batch<R, CAP> {
     }
 
     /// Consumes the batch and yields its requests in submission order.
-    
+
     #[inline]
     pub fn into_items(self) -> ArrayVec<R, CAP> {
         self.items
@@ -489,11 +481,11 @@ pub trait Machine<Ctx = ()>: Sized {
     type Err;
 
     /// Advances the machine into its first request or immediate terminal result.
-    
+
     fn start(self, cx: &mut Ctx) -> Turn<Self, Self::Req, Self::Out, Self::Err>;
 
     /// Resumes the paused machine with the answer to its last emitted request.
-    
+
     fn resume(
         self,
         answer: <Self::Req as Request>::Answer<'_>,
@@ -501,7 +493,7 @@ pub trait Machine<Ctx = ()>: Sized {
     ) -> Turn<Self, Self::Req, Self::Out, Self::Err>;
 
     /// Notifies the paused machine of external cancellation or deadline expiry.
-    
+
     fn on_cancel(
         self,
         _stopped: Stopped,
@@ -532,7 +524,7 @@ pub trait Handler<R: Request> {
     /// of normal or cleanup fuel). Do not perform the requested IO or deliver an answer.
     /// Handlers for linear resources must discharge their obligations here,
     /// and wrappers must forward to the owner. Ordinary values need only drop.
-    fn discard(&mut self,  request: R) -> Result<(), Self::Error> {
+    fn discard(&mut self, request: R) -> Result<(), Self::Error> {
         core::mem::drop(request);
         Ok(())
     }
@@ -551,8 +543,8 @@ pub trait Handler<R: Request> {
     /// calling `deliver` and return its linear output intact, as it may own the next request.
     fn perform<Out>(
         &mut self,
-         request: R,
-         deliver: impl FnOnce(Perform<R::Answer<'_>>) -> Out,
+        request: R,
+        deliver: impl FnOnce(Perform<R::Answer<'_>>) -> Out,
     ) -> Result<Out, Self::Error>;
 }
 
@@ -635,9 +627,9 @@ impl DriveBudget {
 /// The handler owns the clock and must enforce elapsed time against the original
 /// cleanup deadline. This sans-IO loop enforces step counts and zero time grants.
 pub fn drive<M, Ctx, H>(
-     handler: &mut H,
+    handler: &mut H,
     cx: &mut Ctx,
-     machine: M,
+    machine: M,
     opts: DriveOpts,
 ) -> Result<M::Out, DriveError<M::Err, H::Error>>
 where
@@ -658,9 +650,9 @@ where
 /// Only the outer [`drive`] finalizes the run. The parent may still need to
 /// consume further requests from the same replay history.
 pub fn run_sub<Child, Ctx, H>(
-     handler: &mut H,
+    handler: &mut H,
     cx: &mut Ctx,
-     child: Child,
+    child: Child,
     opts: DriveOpts,
 ) -> Result<Child::Out, DriveError<Child::Err, H::Error>>
 where
@@ -826,7 +818,10 @@ impl<W> CompiledMachine<W> {
     }
 
     #[inline]
-    fn map_step<R, Out>(mut self, step: DoStep<R, Out>) -> Turn<Self, R, Out, core::convert::Infallible> {
+    fn map_step<R, Out>(
+        mut self,
+        step: DoStep<R, Out>,
+    ) -> Turn<Self, R, Out, core::convert::Infallible> {
         match step {
             DoStep::Ask { request, point } => {
                 self.last_point = Some(point);
@@ -976,12 +971,7 @@ pub struct FnDoWorkflow<S, R, Out, Ctx, StepF, CancelF> {
 impl<S, R, Out, Ctx, StepF, CancelF> FnDoWorkflow<S, R, Out, Ctx, StepF, CancelF> {
     #[inline]
     pub const fn new(state: S, step_fn: StepF, cancel_fn: CancelF) -> Self {
-        Self {
-            state,
-            step_fn,
-            cancel_fn,
-            _marker: core::marker::PhantomData,
-        }
+        Self { state, step_fn, cancel_fn, _marker: core::marker::PhantomData }
     }
 
     #[inline]
@@ -1000,7 +990,8 @@ impl<S, R, Out, Ctx, StepF, CancelF> FnDoWorkflow<S, R, Out, Ctx, StepF, CancelF
     }
 }
 
-impl<S, R, Out, Ctx, StepF, CancelF> DoWorkflow<Ctx> for FnDoWorkflow<S, R, Out, Ctx, StepF, CancelF>
+impl<S, R, Out, Ctx, StepF, CancelF> DoWorkflow<Ctx>
+    for FnDoWorkflow<S, R, Out, Ctx, StepF, CancelF>
 where
     R: Request,
     StepF: for<'s> FnMut(&mut S, Option<R::Answer<'s>>, &mut Ctx) -> DoStep<R, Out>,

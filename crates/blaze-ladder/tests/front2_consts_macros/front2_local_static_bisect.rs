@@ -25,13 +25,43 @@ use blaze_ladder::run::{NewFront, build_stubbed};
 
 /// (case, the statements before `let _kept = &<name>;`, the static's name, inside `main`?)
 const CASES: [(&str, &str, &str, bool); 10] = [
-    ("control-local: plain path, unit variant", "static L: std::grant::Kind = std::grant::Kind::Out;", "L", true),
-    ("a: absolute `::std::` path (the expansion's `$crate::` resolves to bstd so)", "static L: ::std::grant::Manifest = ::std::grant::Manifest::new(&[]);", "L", true),
+    (
+        "control-local: plain path, unit variant",
+        "static L: std::grant::Kind = std::grant::Kind::Out;",
+        "L",
+        true,
+    ),
+    (
+        "a: absolute `::std::` path (the expansion's `$crate::` resolves to bstd so)",
+        "static L: ::std::grant::Manifest = ::std::grant::Manifest::new(&[]);",
+        "L",
+        true,
+    ),
     ("b: `stringify!` in the initializer", "static L: &str = stringify!(out);", "L", true),
-    ("c: a doc attribute", "/// The program's manifest: what it takes, as data in the binary.\n    static L: std::grant::Kind = std::grant::Kind::Out;", "L", true),
-    ("d: qualified `<Out as Grant>::KIND`", "static L: std::grant::Kind = <std::out::Out as std::grant::Grant>::KIND;", "L", true),
-    ("d2: `Param::new` of the qualified constant", "static L: std::grant::Param = std::grant::Param::new(\"out\", <std::out::Out as std::grant::Grant>::KIND);", "L", true),
-    ("d3: a `&[Param]` of one, by `Manifest::new`", "static L: std::grant::Manifest = std::grant::Manifest::new(&[std::grant::Param::new(\"out\", std::grant::Kind::Out)]);", "L", true),
+    (
+        "c: a doc attribute",
+        "/// The program's manifest: what it takes, as data in the binary.\n    static L: std::grant::Kind = std::grant::Kind::Out;",
+        "L",
+        true,
+    ),
+    (
+        "d: qualified `<Out as Grant>::KIND`",
+        "static L: std::grant::Kind = <std::out::Out as std::grant::Grant>::KIND;",
+        "L",
+        true,
+    ),
+    (
+        "d2: `Param::new` of the qualified constant",
+        "static L: std::grant::Param = std::grant::Param::new(\"out\", <std::out::Out as std::grant::Grant>::KIND);",
+        "L",
+        true,
+    ),
+    (
+        "d3: a `&[Param]` of one, by `Manifest::new`",
+        "static L: std::grant::Manifest = std::grant::Manifest::new(&[std::grant::Param::new(\"out\", std::grant::Kind::Out)]);",
+        "L",
+        true,
+    ),
     (
         "e: the expansion's one-line printed text",
         "# [doc = \" The program's manifest: what it takes, as data in the binary.\"] static MANIFEST : :: std :: grant :: Manifest = :: std :: grant :: Manifest :: new (& [:: std :: grant :: Param :: new (stringify ! (out), < std :: out :: Out as :: std :: grant :: Grant > :: KIND)]) ;",
@@ -91,64 +121,82 @@ fn local_static_bisect() {
     use std::{env, sync::Mutex, thread};
     let home = env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let next = AtomicUsize::new(0);
     let results = Mutex::new([const { None }; CASES.len()]);
     let workers = thread::available_parallelism().map_or(2, |n| n.get().min(6));
     thread::scope(|s| {
         for _ in 0..workers {
-            s.spawn(|| loop {
-                let idx = next.fetch_add(1, Ordering::Relaxed);
-                let Some(&(case, decl, name, local)) = CASES.get(idx) else { break };
-                let mut lines = format!("");
-                let text = match local {
-                    true => format!("fn main() {{\n    {decl}\n    let _kept = &{name};\n}}\n"),
-                    false => format!("{decl}\n\nfn main() {{\n    let _kept = &{name};\n}}\n"),
-                };
-                let files = [SourceFile { path: "src/main.rs", text: &text }];
-                let new = NewFront { package: "bisect", edition: "2024", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
-                let texts = match ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        let _ = writeln!(lines, "case {case}: the program's texts: {e}");
-                        results.lock().must("lock results")[idx] = Some(lines);
-                        continue;
+            s.spawn(|| {
+                loop {
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(&(case, decl, name, local)) = CASES.get(idx) else { break };
+                    let mut lines = format!("");
+                    let text = match local {
+                        true => format!("fn main() {{\n    {decl}\n    let _kept = &{name};\n}}\n"),
+                        false => format!("{decl}\n\nfn main() {{\n    let _kept = &{name};\n}}\n"),
+                    };
+                    let files = [SourceFile { path: "src/main.rs", text: &text }];
+                    let new = NewFront {
+                        package: "bisect",
+                        edition: "2024",
+                        shelf: Some(&shelf),
+                        overflow: blaze_build::OverflowChecks::On,
+                    };
+                    let texts = match ProgramTexts::new(
+                        &files,
+                        "src/main.rs",
+                        new,
+                        &tc,
+                        blaze_build::Panic::Unwind,
+                    ) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            let _ = writeln!(lines, "case {case}: the program's texts: {e}");
+                            results.lock().must("lock results")[idx] = Some(lines);
+                            continue;
+                        }
+                    };
+                    let user = texts.user();
+                    let inputs = match Inputs::new(&user, &tc) {
+                        Ok(i) => i,
+                        Err(e) => {
+                            let _ = writeln!(lines, "case {case}: the crates: {e}");
+                            results.lock().must("lock results")[idx] = Some(lines);
+                            continue;
+                        }
+                    };
+                    let crates = inputs.crates();
+                    blaze_ladder::front2::locals::LocalSources::default();
+                    let names = match inputs.resolve(&crates) {
+                        Ok(n) => n,
+                        Err(e) => {
+                            let _ = writeln!(lines, "case {case}: resolve_crates: {e}");
+                            results.lock().must("lock results")[idx] = Some(lines);
+                            continue;
+                        }
+                    };
+                    let said = match build_stubbed(&names, &files, &texts) {
+                        Ok(_) => {
+                            let _ = writeln!(lines, "case {case}: ok");
+                            results.lock().must("lock results")[idx] = Some(lines);
+                            continue;
+                        }
+                        Err(e) => format!("{e}").replace('\n', " "),
+                    };
+                    let _ = writeln!(lines, "case {case}: {said}");
+                    for k in keys_in(&said) {
+                        let prefix = k.to_be_bytes();
+                        let owner = names
+                            .crates()
+                            .iter()
+                            .find(|c| c.key.prefix()[..] == prefix[..8])
+                            .map_or("no crate of this program", |c| c.name);
+                        let _ = writeln!(lines, "  key {k:#034x}: crate {owner}");
                     }
-                };
-                let user = texts.user();
-                let inputs = match Inputs::new(&user, &tc) {
-                    Ok(i) => i,
-                    Err(e) => {
-                        let _ = writeln!(lines, "case {case}: the crates: {e}");
-                        results.lock().must("lock results")[idx] = Some(lines);
-                        continue;
-                    }
-                };
-                let crates = inputs.crates();
-                blaze_ladder::front2::locals::LocalSources::default();
-                let names = match inputs.resolve(&crates) {
-                    Ok(n) => n,
-                    Err(e) => {
-                        let _ = writeln!(lines, "case {case}: resolve_crates: {e}");
-                        results.lock().must("lock results")[idx] = Some(lines);
-                        continue;
-                    }
-                };
-                let said = match build_stubbed(&names, &files, &texts) {
-                    Ok(_) => {
-                        let _ = writeln!(lines, "case {case}: ok");
-                        results.lock().must("lock results")[idx] = Some(lines);
-                        continue;
-                    }
-                    Err(e) => format!("{e}").replace('\n', " "),
-                };
-                let _ = writeln!(lines, "case {case}: {said}");
-                for k in keys_in(&said) {
-                    let prefix = k.to_be_bytes();
-                    let owner = names.crates().iter().find(|c| c.key.prefix()[..] == prefix[..8]).map_or("no crate of this program", |c| c.name);
-                    let _ = writeln!(lines, "  key {k:#034x}: crate {owner}");
+                    results.lock().must("lock results")[idx] = Some(lines);
                 }
-                results.lock().must("lock results")[idx] = Some(lines);
             });
         }
     });

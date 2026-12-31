@@ -59,9 +59,7 @@ const MAX_MERGES: usize = 512;
 /// concatenations only (`X ++ Y`, `Y ++ X`) so mega-chains stay fast.
 const MAX_SPLIT_CHAIN_LEN: usize = 192;
 
-const _: () = assert!(
-    MAX_EXT_TSP_BLOCKS <= 512 && MAX_MERGES <= 512 && MAX_SPLIT_CHAIN_LEN <= 512
-);
+const _: () = assert!(MAX_EXT_TSP_BLOCKS <= 512 && MAX_MERGES <= 512 && MAX_SPLIT_CHAIN_LEN <= 512);
 
 /// Fixed-point denominator for outgoing branch probabilities (`1.0 == 1024`).
 const PROB_SCALE: u64 = 1024;
@@ -242,10 +240,14 @@ impl BlockLayout {
     /// Returns the total solved edge weight from `src` to `dst` (`0` if no edge or out of bounds).
     #[inline]
     pub fn edge_weight_between(&self, src: usize, dst: usize) -> u64 {
-        let (Some(&start), Some(&end)) = (self.freq.edge_off.get(src), self.freq.edge_off.get(src.saturating_add(1))) else {
+        let (Some(&start), Some(&end)) =
+            (self.freq.edge_off.get(src), self.freq.edge_off.get(src.saturating_add(1)))
+        else {
             return 0;
         };
-        let (Some(dsts), Some(weights)) = (self.freq.edge_dst.get(start..end), self.freq.edge_weight.get(start..end)) else {
+        let (Some(dsts), Some(weights)) =
+            (self.freq.edge_dst.get(start..end), self.freq.edge_weight.get(start..end))
+        else {
             return 0;
         };
         let mut total = 0u64;
@@ -506,8 +508,36 @@ impl CfgBlocks {
         }
     }
 
-    fn columns_mut(&mut self) -> (&mut [u8], &mut [u8], &mut [usize], &mut [u32], &mut [u32], &mut [u32], &mut [usize], &mut [u32], &mut [u32], &mut [u32], &mut [usize], &mut [usize]) {
-        (&mut self.flags, &mut self.entry_dist, &mut self.rpo_rank, &mut self.loop_depth, &mut self.eff_depth, &mut self.entry_depth, &mut self.guard_bypass, &mut self.guard_deep_depth, &mut self.size_bytes, &mut self.distinct_preds, &mut self.jump_target, &mut self.rotatable_latch_hdr)
+    fn columns_mut(
+        &mut self,
+    ) -> (
+        &mut [u8],
+        &mut [u8],
+        &mut [usize],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [usize],
+        &mut [u32],
+        &mut [u32],
+        &mut [u32],
+        &mut [usize],
+        &mut [usize],
+    ) {
+        (
+            &mut self.flags,
+            &mut self.entry_dist,
+            &mut self.rpo_rank,
+            &mut self.loop_depth,
+            &mut self.eff_depth,
+            &mut self.entry_depth,
+            &mut self.guard_bypass,
+            &mut self.guard_deep_depth,
+            &mut self.size_bytes,
+            &mut self.distinct_preds,
+            &mut self.jump_target,
+            &mut self.rotatable_latch_hdr,
+        )
     }
 }
 
@@ -516,7 +546,7 @@ impl CfgBlocks {
         &self.flags
     }
 
-    fn flags_mut( &mut self) -> &mut [u8] {
+    fn flags_mut(&mut self) -> &mut [u8] {
         &mut self.flags
     }
 
@@ -729,8 +759,8 @@ fn analyze_cfg(view: &View<'_>) -> CfgInfo {
                 && (kind == BlockKind::Cold
                     || kind.is_landing()
                     || matches!(top, Op::Trap | Op::Unreachable | Op::Resume));
-            let direct_exit = b != 0
-                && (cold || matches!(top, Op::Return | Op::TailCall | Op::TailCallIndirect));
+            let direct_exit =
+                b != 0 && (cold || matches!(top, Op::Return | Op::TailCall | Op::TailCallIndirect));
             let jt = if top == Op::Jump {
                 let mut ops = view.operands(term);
                 let dst = to_idx(ops.target().block.0);
@@ -1020,9 +1050,7 @@ fn branch_probs(
         let total = u128::from(t_cnt) + u128::from(e_cnt);
         if total > 0 {
             let num = u128::from(t_cnt) * u128::from(PROB_SCALE) + (total / 2);
-            let t_prob = u64::try_from(num / total)
-                .unwrap_or(PROB_SCALE / 2)
-                .min(PROB_SCALE);
+            let t_prob = u64::try_from(num / total).unwrap_or(PROB_SCALE / 2).min(PROB_SCALE);
             return (t_prob, PROB_SCALE - t_prob);
         }
     }
@@ -1051,12 +1079,10 @@ fn branch_probs(
 
     // 4. Loop back-edge vs loop exit.
     let is_back = |s: usize, s_depth: u32| -> bool {
-        cfg.rpo_rank(s) <= b_rank
-            || (b_depth > 0 && cfg.is_loop_hdr(s) && s_depth == b_depth)
+        cfg.rpo_rank(s) <= b_rank || (b_depth > 0 && cfg.is_loop_hdr(s) && s_depth == b_depth)
     };
-    let is_exit = |s_depth: u32, s_term: bool| -> bool {
-        (b_depth > 0 && s_depth < b_depth) || s_term
-    };
+    let is_exit =
+        |s_depth: u32, s_term: bool| -> bool { (b_depth > 0 && s_depth < b_depth) || s_term };
     let t_back = is_back(t, t_depth);
     let e_back = is_back(e, e_depth);
     let t_exit = is_exit(t_depth, t_term);
@@ -1074,14 +1100,10 @@ fn branch_probs(
     //     `fast_path -> (slow_tail, loop_hdr)` where `slow_tail -> jump(loop_hdr)`), strongly
     //     prefer the direct loop-header back-edge (`88%` vs `12%`). Never fire against a forward
     //     in-loop continuation like an early-`continue;` guard (`if !valid { continue outer_hdr }`).
-    let t_hdr_back = b_depth > 0
-        && cfg.is_loop_hdr(t)
-        && t_depth >= b_depth
-        && cfg.rpo_rank(t) <= b_rank;
-    let e_hdr_back = b_depth > 0
-        && cfg.is_loop_hdr(e)
-        && e_depth >= b_depth
-        && cfg.rpo_rank(e) <= b_rank;
+    let t_hdr_back =
+        b_depth > 0 && cfg.is_loop_hdr(t) && t_depth >= b_depth && cfg.rpo_rank(t) <= b_rank;
+    let e_hdr_back =
+        b_depth > 0 && cfg.is_loop_hdr(e) && e_depth >= b_depth && cfg.rpo_rank(e) <= b_rank;
     let is_back_or_shared_tail = |s: usize, s_depth: u32, s_back: bool| -> bool {
         s_back
             || (s_depth == b_depth
@@ -1114,10 +1136,10 @@ fn branch_probs(
     if b_depth > 0 {
         let t_ed = cfg.entry_depth(t);
         let e_ed = cfg.entry_depth(e);
-        let t_deeper = t_ed > b_depth
-            || (cfg.guard_deep_depth(t) > b_depth && cfg.guard_bypass(t) == e);
-        let e_deeper = e_ed > b_depth
-            || (cfg.guard_deep_depth(e) > b_depth && cfg.guard_bypass(e) == t);
+        let t_deeper =
+            t_ed > b_depth || (cfg.guard_deep_depth(t) > b_depth && cfg.guard_bypass(t) == e);
+        let e_deeper =
+            e_ed > b_depth || (cfg.guard_deep_depth(e) > b_depth && cfg.guard_bypass(e) == t);
         let t_spine = !t_deeper && t_ed == b_depth && !t_term;
         let e_spine = !e_deeper && e_ed == b_depth && !e_term;
         if t_deeper && e_spine {
@@ -1220,7 +1242,7 @@ fn collect_block_edge_probs(
     block: usize,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
     edge_slot: &mut [usize],
-    out: &mut Vec<(usize, u64)>
+    out: &mut Vec<(usize, u64)>,
 ) {
     out.clear();
     let term = view.terminator(Block(u32_or_max(block)));
@@ -1287,7 +1309,7 @@ fn solve_frequencies_and_edges(
     view: &View<'_>,
     cfg: &CfgInfo,
     branch_weights: Option<&dyn Fn(usize, usize) -> Option<(u64, u64)>>,
-    freq: &mut FreqInfo
+    freq: &mut FreqInfo,
 ) {
     let blocks = cfg.blocks;
 
@@ -1306,14 +1328,7 @@ fn solve_frequencies_and_edges(
         if !cfg.reachable(b) {
             continue;
         }
-        collect_block_edge_probs(
-            view,
-            cfg,
-            b,
-            branch_weights,
-            &mut edge_slot,
-            &mut tmp_edges,
-        );
+        collect_block_edge_probs(view, cfg, b, branch_weights, &mut edge_slot, &mut tmp_edges);
         for &(dst, prob) in tmp_edges.iter() {
             edge_dst.push(dst);
             edge_weight.push(prob);
@@ -1421,11 +1436,7 @@ struct EdgeCand {
 }
 
 /// Materializes an intrusive linked chain starting at `head` into `out`.
-fn materialize_chain(
-    head: usize,
-    next_blk: &[usize],
-    out: &mut Vec<usize>
-) {
+fn materialize_chain(head: usize, next_blk: &[usize], out: &mut Vec<usize>) {
     out.clear();
     let mut cur = head;
     let limit = next_blk.len();
@@ -1470,7 +1481,7 @@ fn build_merge_cand(
     by: &[usize],
     split_x: usize,
     split_y: usize,
-    cand: &mut Vec<usize>
+    cand: &mut Vec<usize>,
 ) {
     cand.clear();
     let (x1, x2) = bx.split_at(split_x.min(bx.len()));
@@ -1613,7 +1624,7 @@ fn evaluate_edge_merge(
     freq: &FreqInfo,
     cand: &mut Vec<usize>,
     block_pos: &mut [usize],
-    block_off: &mut [u64]
+    block_off: &mut [u64],
 ) -> (i128, MergeMode) {
     let x_has_entry = bx.first().copied() == Some(0);
     let y_has_entry = by.first().copied() == Some(0);
@@ -1626,7 +1637,8 @@ fn evaluate_edge_merge(
 
     let base_i128 = i128::try_from(base_score).unwrap_or(i128::MAX);
     for mode in ALL_MERGE_MODES {
-        if !merge_mode_valid(mode, x_has_entry, y_has_entry, has_split_x, has_split_y, allow_split) {
+        if !merge_mode_valid(mode, x_has_entry, y_has_entry, has_split_x, has_split_y, allow_split)
+        {
             continue;
         }
         build_merge_cand(mode, bx, by, split_x, split_y, cand);
@@ -1690,286 +1702,323 @@ impl ExtTspBlocks {
         }
     }
 
-    fn columns_mut(&mut self) -> (&mut [usize], &mut [usize], &mut [usize], &mut [usize], &mut [u32], &mut [u128], &mut [usize], &mut [u64], &mut [usize], &mut [u64], &mut [u8]) {
-        (&mut self.chain_head, &mut self.next_blk, &mut self.chain_of, &mut self.pos_in_chain, &mut self.chain_ver, &mut self.chain_score, &mut self.chain_min_rpo, &mut self.chain_max_freq, &mut self.block_pos, &mut self.block_off, &mut self.flags)
+    fn columns_mut(
+        &mut self,
+    ) -> (
+        &mut [usize],
+        &mut [usize],
+        &mut [usize],
+        &mut [usize],
+        &mut [u32],
+        &mut [u128],
+        &mut [usize],
+        &mut [u64],
+        &mut [usize],
+        &mut [u64],
+        &mut [u8],
+    ) {
+        (
+            &mut self.chain_head,
+            &mut self.next_blk,
+            &mut self.chain_of,
+            &mut self.pos_in_chain,
+            &mut self.chain_ver,
+            &mut self.chain_score,
+            &mut self.chain_min_rpo,
+            &mut self.chain_max_freq,
+            &mut self.block_pos,
+            &mut self.block_off,
+            &mut self.flags,
+        )
     }
 }
 
 /// Stage 3 (primary): Newell–Pupyrev Ext-TSP basic-block chain merging for functions with at most
 /// [`MAX_EXT_TSP_BLOCKS`] hot reachable blocks.
-fn ext_tsp_order(
-    cfg: &CfgInfo,
-    freq: &FreqInfo,
-    order: &mut Vec<usize>,
-) {
+fn ext_tsp_order(cfg: &CfgInfo, freq: &FreqInfo, order: &mut Vec<usize>) {
     let blocks = cfg.blocks;
 
     // Initialize chain columns and scoring scratch for every block.
     {
-    let mut tsp = ExtTspBlocks::from_elem(
-        ExtTspRow {
-            chain_head: usize::MAX,
-            next_blk: usize::MAX,
-            chain_of: usize::MAX,
-            pos_in_chain: 0,
-            chain_ver: 1,
-            chain_score: 0,
-            chain_min_rpo: usize::MAX,
-            chain_max_freq: 0,
-            block_pos: usize::MAX,
-            block_off: 0,
-            flags: 0,
-        },
-        blocks,
-    );
-    let (
-        chain_head,
-        next_blk,
-        chain_of,
-        pos_in_chain,
-        chain_ver,
-        chain_score,
-        chain_min_rpo,
-        chain_max_freq,
-        block_pos,
-        block_off,
-        chain_flags,
-    ) = tsp.columns_mut();
+        let mut tsp = ExtTspBlocks::from_elem(
+            ExtTspRow {
+                chain_head: usize::MAX,
+                next_blk: usize::MAX,
+                chain_of: usize::MAX,
+                pos_in_chain: 0,
+                chain_ver: 1,
+                chain_score: 0,
+                chain_min_rpo: usize::MAX,
+                chain_max_freq: 0,
+                block_pos: usize::MAX,
+                block_off: 0,
+                flags: 0,
+            },
+            blocks,
+        );
+        let (
+            chain_head,
+            next_blk,
+            chain_of,
+            pos_in_chain,
+            chain_ver,
+            chain_score,
+            chain_min_rpo,
+            chain_max_freq,
+            block_pos,
+            block_off,
+            chain_flags,
+        ) = tsp.columns_mut();
 
-    for b in 0..blocks {
-        if cfg.reachable(b) && !cfg.is_cold(b) {
-            set_at(chain_head, b, b);
-            set_at(chain_of, b, b);
-            set_at(pos_in_chain, b, 0);
-            set_at(chain_min_rpo, b, cfg.rpo_rank(b));
-            set_at(chain_max_freq, b, at_u64(&freq.block_freq, b));
-            set_flag(
-                chain_flags,
-                b,
-                CHAIN_ALL_TERM_EXIT,
-                cfg.loop_depth(b) == 0 && cfg.is_terminal_exit(b),
-            );
+        for b in 0..blocks {
+            if cfg.reachable(b) && !cfg.is_cold(b) {
+                set_at(chain_head, b, b);
+                set_at(chain_of, b, b);
+                set_at(pos_in_chain, b, 0);
+                set_at(chain_min_rpo, b, cfg.rpo_rank(b));
+                set_at(chain_max_freq, b, at_u64(&freq.block_freq, b));
+                set_flag(
+                    chain_flags,
+                    b,
+                    CHAIN_ALL_TERM_EXIT,
+                    cfg.loop_depth(b) == 0 && cfg.is_terminal_exit(b),
+                );
+            }
         }
-    }
 
-    // Collect active cross-chain hot edges, deferring edges into depth-0 direct function exits
-    // when the function contains a loop so `ret` epilogues are never interleaved into loop bodies.
-    let has_any_loop = (0..blocks).any(|b| cfg.loop_depth(b) > 0);
-    let mut active_edges = Vec::<EdgeCand>::with_capacity(freq.edge_dst.len());
-    for u in 0..blocks {
-        if at_usize(chain_of, u) == usize::MAX {
-            continue;
-        }
-        let u_depth = cfg.loop_depth(u);
-        let start = at_usize(&freq.edge_off, u);
-        let end = at_usize(&freq.edge_off, u + 1);
-        for ei in start..end {
-            let w = at_u64(&freq.edge_weight, ei);
-            if w == 0 {
+        // Collect active cross-chain hot edges, deferring edges into depth-0 direct function exits
+        // when the function contains a loop so `ret` epilogues are never interleaved into loop bodies.
+        let has_any_loop = (0..blocks).any(|b| cfg.loop_depth(b) > 0);
+        let mut active_edges = Vec::<EdgeCand>::with_capacity(freq.edge_dst.len());
+        for u in 0..blocks {
+            if at_usize(chain_of, u) == usize::MAX {
                 continue;
             }
-            let v = at_usize(&freq.edge_dst, ei);
-            if v == u || at_usize(chain_of, v) == usize::MAX {
-                continue;
+            let u_depth = cfg.loop_depth(u);
+            let start = at_usize(&freq.edge_off, u);
+            let end = at_usize(&freq.edge_off, u + 1);
+            for ei in start..end {
+                let w = at_u64(&freq.edge_weight, ei);
+                if w == 0 {
+                    continue;
+                }
+                let v = at_usize(&freq.edge_dst, ei);
+                if v == u || at_usize(chain_of, v) == usize::MAX {
+                    continue;
+                }
+                if has_any_loop
+                    && !cfg.is_terminal_exit(u)
+                    && cfg.loop_depth(v) == 0
+                    && (u_depth > 0 && cfg.is_terminal_exit(v) || cfg.is_direct_exit(v))
+                {
+                    continue;
+                }
+                active_edges.push(EdgeCand {
+                    u,
+                    v,
+                    cached_cx: usize::MAX,
+                    cached_cy: usize::MAX,
+                    stamp_x: 0,
+                    stamp_y: 0,
+                    best_gain: 0,
+                    best_mode: MergeMode::XY,
+                });
             }
-            if has_any_loop
-                && !cfg.is_terminal_exit(u)
-                && cfg.loop_depth(v) == 0
-                && (u_depth > 0 && cfg.is_terminal_exit(v) || cfg.is_direct_exit(v))
-            {
-                continue;
-            }
-            active_edges.push(EdgeCand {
-                u,
-                v,
-                cached_cx: usize::MAX,
-                cached_cy: usize::MAX,
-                stamp_x: 0,
-                stamp_y: 0,
-                best_gain: 0,
-                best_mode: MergeMode::XY,
-            });
         }
-    }
 
-    let mut buf_x = Vec::<usize>::with_capacity(blocks.min(128));
-    let mut buf_y = Vec::<usize>::with_capacity(blocks.min(128));
-    let mut cand = Vec::<usize>::with_capacity(blocks.min(256));
+        let mut buf_x = Vec::<usize>::with_capacity(blocks.min(128));
+        let mut buf_y = Vec::<usize>::with_capacity(blocks.min(128));
+        let mut cand = Vec::<usize>::with_capacity(blocks.min(256));
 
-    for _round in 0..MAX_MERGES {
-        let mut best_edge_idx = usize::MAX;
-        let mut best_key: Option<(i128, Reverse<usize>, Reverse<usize>, Reverse<MergeMode>, Reverse<usize>, Reverse<usize>)> = None;
+        for _round in 0..MAX_MERGES {
+            let mut best_edge_idx = usize::MAX;
+            let mut best_key: Option<(
+                i128,
+                Reverse<usize>,
+                Reverse<usize>,
+                Reverse<MergeMode>,
+                Reverse<usize>,
+                Reverse<usize>,
+            )> = None;
 
-        let mut write = 0usize;
-        let len = active_edges.len();
-        for read in 0..len {
-            let Some(mut edge) = active_edges.get(read).copied() else {
+            let mut write = 0usize;
+            let len = active_edges.len();
+            for read in 0..len {
+                let Some(mut edge) = active_edges.get(read).copied() else {
+                    break;
+                };
+                let cx = at_usize(chain_of, edge.u);
+                let cy = at_usize(chain_of, edge.v);
+                if cx == cy || cx == usize::MAX || cy == usize::MAX {
+                    continue;
+                }
+                let vx = at_u32(chain_ver, cx);
+                let vy = at_u32(chain_ver, cy);
+                if edge.cached_cx != cx
+                    || edge.cached_cy != cy
+                    || edge.stamp_x != vx
+                    || edge.stamp_y != vy
+                {
+                    materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
+                    materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
+                    let split_x = at_usize(pos_in_chain, edge.u).saturating_add(1);
+                    let split_y = at_usize(pos_in_chain, edge.v);
+                    let base_score =
+                        at_u128(chain_score, cx).saturating_add(at_u128(chain_score, cy));
+                    let (gain, mode) = evaluate_edge_merge(
+                        buf_x.as_slice(),
+                        buf_y.as_slice(),
+                        split_x,
+                        split_y,
+                        base_score,
+                        cfg,
+                        freq,
+                        &mut cand,
+                        block_pos,
+                        block_off,
+                    );
+                    edge.cached_cx = cx;
+                    edge.cached_cy = cy;
+                    edge.stamp_x = vx;
+                    edge.stamp_y = vy;
+                    edge.best_gain = gain;
+                    edge.best_mode = mode;
+                }
+                set_at(&mut active_edges, write, edge);
+                if edge.best_gain > 0 {
+                    let ru = cfg.rpo_rank(edge.u);
+                    let rv = cfg.rpo_rank(edge.v);
+                    let key = (
+                        edge.best_gain,
+                        Reverse(ru.min(rv)),
+                        Reverse(ru.max(rv)),
+                        Reverse(edge.best_mode),
+                        Reverse(edge.u),
+                        Reverse(edge.v),
+                    );
+                    if best_key.map_or(true, |cur| key > cur) {
+                        best_key = Some(key);
+                        best_edge_idx = write;
+                    }
+                }
+                write += 1;
+            }
+            active_edges.truncate(write);
+
+            if best_edge_idx == usize::MAX {
+                break;
+            }
+
+            let Some(chosen) = active_edges.get(best_edge_idx).copied() else {
                 break;
             };
-            let cx = at_usize(chain_of, edge.u);
-            let cy = at_usize(chain_of, edge.v);
+            let cx = at_usize(chain_of, chosen.u);
+            let cy = at_usize(chain_of, chosen.v);
             if cx == cy || cx == usize::MAX || cy == usize::MAX {
                 continue;
             }
-            let vx = at_u32(chain_ver, cx);
-            let vy = at_u32(chain_ver, cy);
-            if edge.cached_cx != cx || edge.cached_cy != cy || edge.stamp_x != vx || edge.stamp_y != vy {
-                materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
-                materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
-                let split_x = at_usize(pos_in_chain, edge.u).saturating_add(1);
-                let split_y = at_usize(pos_in_chain, edge.v);
-                let base_score = at_u128(chain_score, cx).saturating_add(at_u128(chain_score, cy));
-                let (gain, mode) = evaluate_edge_merge(
-                    buf_x.as_slice(),
-                    buf_y.as_slice(),
-                    split_x,
-                    split_y,
-                    base_score,
-                    cfg,
-                    freq,
-                    &mut cand,
-                    block_pos,
-                    block_off,
-                );
-                edge.cached_cx = cx;
-                edge.cached_cy = cy;
-                edge.stamp_x = vx;
-                edge.stamp_y = vy;
-                edge.best_gain = gain;
-                edge.best_mode = mode;
+            materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
+            materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
+            let split_x = at_usize(pos_in_chain, chosen.u).saturating_add(1);
+            let split_y = at_usize(pos_in_chain, chosen.v);
+            build_merge_cand(
+                chosen.best_mode,
+                buf_x.as_slice(),
+                buf_y.as_slice(),
+                split_x,
+                split_y,
+                &mut cand,
+            );
+            let new_score = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
+
+            // Keep `cx` as the merged chain identifier (or `cy` if `cy == 0` so entry stays on chain 0).
+            let keep = if cy == 0 { cy } else { cx };
+            let drop = if keep == cx { cy } else { cx };
+
+            if let Some(&first_blk) = cand.first() {
+                set_at(chain_head, keep, first_blk);
             }
-            set_at(&mut active_edges, write, edge);
-            if edge.best_gain > 0 {
-                let ru = cfg.rpo_rank(edge.u);
-                let rv = cfg.rpo_rank(edge.v);
-                let key = (
-                    edge.best_gain,
-                    Reverse(ru.min(rv)),
-                    Reverse(ru.max(rv)),
-                    Reverse(edge.best_mode),
-                    Reverse(edge.u),
-                    Reverse(edge.v),
-                );
-                if best_key.map_or(true, |cur| key > cur) {
-                    best_key = Some(key);
-                    best_edge_idx = write;
+            set_at(chain_score, keep, new_score);
+            let merged_min_rpo = at_usize(chain_min_rpo, keep).min(at_usize(chain_min_rpo, drop));
+            let merged_max_freq = at_u64(chain_max_freq, keep).max(at_u64(chain_max_freq, drop));
+            let merged_all_term_exit = has_flag(chain_flags, keep, CHAIN_ALL_TERM_EXIT)
+                && has_flag(chain_flags, drop, CHAIN_ALL_TERM_EXIT);
+            set_at(chain_min_rpo, keep, merged_min_rpo);
+            set_at(chain_max_freq, keep, merged_max_freq);
+            set_flag(chain_flags, keep, CHAIN_ALL_TERM_EXIT, merged_all_term_exit);
+            if let Some(ver) = chain_ver.get_mut(keep) {
+                *ver = ver.wrapping_add(1).max(1);
+            }
+
+            for (pos, &blk) in cand.iter().enumerate() {
+                set_at(chain_of, blk, keep);
+                set_at(pos_in_chain, blk, pos);
+                let nxt = cand.get(pos + 1).copied().unwrap_or(usize::MAX);
+                set_at(next_blk, blk, nxt);
+            }
+            set_at(chain_head, drop, usize::MAX);
+            set_at(chain_score, drop, 0);
+        }
+
+        // Order final hot chains:
+        // 1. Chain containing entry block `0` first.
+        // 2. Remaining non-terminal-exit hot chains sorted by `(Reverse(max_block_freq), min_rpo, head)`.
+        // 3. Remaining pure terminal-exit hot chains sorted by `(Reverse(max_block_freq), min_rpo, head)`.
+        // 4. Unreachable non-cold blocks in RPO order.
+        // 5. Cold blocks in RPO order.
+        let entry_chain = at_usize(chain_of, 0);
+        let mut rem_chains = Vec::<usize>::new();
+        for c in 0..blocks {
+            if c != entry_chain && at_usize(chain_head, c) != usize::MAX {
+                rem_chains.push(c);
+            }
+        }
+        rem_chains.sort_unstable_by_key(|&c| {
+            (
+                has_flag(chain_flags, c, CHAIN_ALL_TERM_EXIT),
+                Reverse(at_u64(chain_max_freq, c)),
+                at_usize(chain_min_rpo, c),
+                c,
+            )
+        });
+
+        let emit_chain = |c: usize, order: &mut Vec<usize>, flags_col: &mut [u8]| {
+            let mut cur = at_usize(chain_head, c);
+            let mut steps = 0usize;
+            while cur != usize::MAX && steps < blocks {
+                if !has_flag(flags_col, cur, CHAIN_PLACED) {
+                    set_flag(flags_col, cur, CHAIN_PLACED, true);
+                    order.push(cur);
                 }
+                cur = at_usize(next_blk, cur);
+                steps += 1;
             }
-            write += 1;
-        }
-        active_edges.truncate(write);
-
-        if best_edge_idx == usize::MAX {
-            break;
-        }
-
-        let Some(chosen) = active_edges.get(best_edge_idx).copied() else {
-            break;
         };
-        let cx = at_usize(chain_of, chosen.u);
-        let cy = at_usize(chain_of, chosen.v);
-        if cx == cy || cx == usize::MAX || cy == usize::MAX {
-            continue;
-        }
-        materialize_chain(at_usize(chain_head, cx), next_blk, &mut buf_x);
-        materialize_chain(at_usize(chain_head, cy), next_blk, &mut buf_y);
-        let split_x = at_usize(pos_in_chain, chosen.u).saturating_add(1);
-        let split_y = at_usize(pos_in_chain, chosen.v);
-        build_merge_cand(chosen.best_mode, buf_x.as_slice(), buf_y.as_slice(), split_x, split_y, &mut cand);
-        let new_score = score_sequence(cand.as_slice(), cfg, freq, block_pos, block_off);
 
-        // Keep `cx` as the merged chain identifier (or `cy` if `cy == 0` so entry stays on chain 0).
-        let keep = if cy == 0 { cy } else { cx };
-        let drop = if keep == cx { cy } else { cx };
-
-        if let Some(&first_blk) = cand.first() {
-            set_at(chain_head, keep, first_blk);
+        if entry_chain != usize::MAX {
+            emit_chain(entry_chain, order, chain_flags);
         }
-        set_at(chain_score, keep, new_score);
-        let merged_min_rpo = at_usize(chain_min_rpo, keep).min(at_usize(chain_min_rpo, drop));
-        let merged_max_freq = at_u64(chain_max_freq, keep).max(at_u64(chain_max_freq, drop));
-        let merged_all_term_exit =
-            has_flag(chain_flags, keep, CHAIN_ALL_TERM_EXIT) && has_flag(chain_flags, drop, CHAIN_ALL_TERM_EXIT);
-        set_at(chain_min_rpo, keep, merged_min_rpo);
-        set_at(chain_max_freq, keep, merged_max_freq);
-        set_flag(chain_flags, keep, CHAIN_ALL_TERM_EXIT, merged_all_term_exit);
-        if let Some(ver) = chain_ver.get_mut(keep) {
-            *ver = ver.wrapping_add(1).max(1);
+        for &c in rem_chains.iter() {
+            emit_chain(c, order, chain_flags);
         }
-
-        for (pos, &blk) in cand.iter().enumerate() {
-            set_at(chain_of, blk, keep);
-            set_at(pos_in_chain, blk, pos);
-            let nxt = cand.get(pos + 1).copied().unwrap_or(usize::MAX);
-            set_at(next_blk, blk, nxt);
-        }
-        set_at(chain_head, drop, usize::MAX);
-        set_at(chain_score, drop, 0);
-    }
-
-    // Order final hot chains:
-    // 1. Chain containing entry block `0` first.
-    // 2. Remaining non-terminal-exit hot chains sorted by `(Reverse(max_block_freq), min_rpo, head)`.
-    // 3. Remaining pure terminal-exit hot chains sorted by `(Reverse(max_block_freq), min_rpo, head)`.
-    // 4. Unreachable non-cold blocks in RPO order.
-    // 5. Cold blocks in RPO order.
-    let entry_chain = at_usize(chain_of, 0);
-    let mut rem_chains = Vec::<usize>::new();
-    for c in 0..blocks {
-        if c != entry_chain && at_usize(chain_head, c) != usize::MAX {
-            rem_chains.push(c);
-        }
-    }
-    rem_chains.sort_unstable_by_key(|&c| {
-        (
-            has_flag(chain_flags, c, CHAIN_ALL_TERM_EXIT),
-            Reverse(at_u64(chain_max_freq, c)),
-            at_usize(chain_min_rpo, c),
-            c,
-        )
-    });
-
-    let emit_chain = |c: usize, order: &mut Vec<usize>, flags_col: &mut [u8]| {
-        let mut cur = at_usize(chain_head, c);
-        let mut steps = 0usize;
-        while cur != usize::MAX && steps < blocks {
-            if !has_flag(flags_col, cur, CHAIN_PLACED) {
-                set_flag(flags_col, cur, CHAIN_PLACED, true);
-                order.push(cur);
+        for &b in cfg.rpo.iter() {
+            if !has_flag(chain_flags, b, CHAIN_PLACED) && !cfg.is_cold(b) {
+                set_flag(chain_flags, b, CHAIN_PLACED, true);
+                order.push(b);
             }
-            cur = at_usize(next_blk, cur);
-            steps += 1;
         }
-    };
-
-    if entry_chain != usize::MAX {
-        emit_chain(entry_chain, order, chain_flags);
-    }
-    for &c in rem_chains.iter() {
-        emit_chain(c, order, chain_flags);
-    }
-    for &b in cfg.rpo.iter() {
-        if !has_flag(chain_flags, b, CHAIN_PLACED) && !cfg.is_cold(b) {
-            set_flag(chain_flags, b, CHAIN_PLACED, true);
-            order.push(b);
+        for &b in cfg.rpo.iter() {
+            if !has_flag(chain_flags, b, CHAIN_PLACED) {
+                set_flag(chain_flags, b, CHAIN_PLACED, true);
+                order.push(b);
+            }
         }
-    }
-    for &b in cfg.rpo.iter() {
-        if !has_flag(chain_flags, b, CHAIN_PLACED) {
-            set_flag(chain_flags, b, CHAIN_PLACED, true);
-            order.push(b);
-        }
-    }
     }
 }
 
 /// Stage 3 (large or dense CFG fallback): deterministic
 /// `O(V log V + E)` frequency-weighted greedy trace layout.
-fn greedy_trace_order(
-    cfg: &CfgInfo,
-    freq: &FreqInfo,
-    order: &mut Vec<usize>
-) {
+fn greedy_trace_order(cfg: &CfgInfo, freq: &FreqInfo, order: &mut Vec<usize>) {
     let blocks = cfg.blocks;
     let mut placed = Vec::<bool>::from_iter(core::iter::repeat_n(false, blocks));
 
@@ -2081,7 +2130,6 @@ mod tests {
         builder::{Builder, Full, MemAttrs, Param, Variadic},
         func::{BlockKind, Conv},
     };
-
 
     use super::{block_size_bytes, compute_block_layout, compute_block_layout_with_pgo};
 
@@ -2698,7 +2746,12 @@ mod tests {
 
             let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
-            assert_eq!(layout.order[0], idx_of(entry), "entry must stay first, order={:?}", layout.order);
+            assert_eq!(
+                layout.order[0],
+                idx_of(entry),
+                "entry must stay first, order={:?}",
+                layout.order
+            );
             assert_eq!(
                 layout.order[1],
                 idx_of(hdr),
@@ -2849,7 +2902,12 @@ mod tests {
 
             let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
-            assert_eq!(layout.order[0], idx_of(entry), "entry must stay first, order={:?}", layout.order);
+            assert_eq!(
+                layout.order[0],
+                idx_of(entry),
+                "entry must stay first, order={:?}",
+                layout.order
+            );
             assert_eq!(
                 layout.order[1],
                 idx_of(outer_hdr),
@@ -3028,7 +3086,12 @@ mod tests {
 
             let layout = compute_block_layout(&view);
             assert_valid_permutation(&layout.order, view.blocks());
-            assert_eq!(layout.order[0], idx_of(entry), "entry must stay first, order={:?}", layout.order);
+            assert_eq!(
+                layout.order[0],
+                idx_of(entry),
+                "entry must stay first, order={:?}",
+                layout.order
+            );
             assert_eq!(
                 layout.order[1],
                 idx_of(outer_hdr),
@@ -3460,7 +3523,6 @@ mod tests {
 
     #[test]
     fn ext_tsp_one_hop_continue_stub_and_step7_precedence() {
-
         // 1. 1-hop `continue;` stub: `valid_dist -> (match_check, cont_stub -> jump outer_hdr)`.
         //    In both branch polarities, `match_check` must be placed as fallthrough over the
         //    1-hop `continue;` stub.
@@ -3659,12 +3721,7 @@ mod tests {
             let sig = b.sig(
                 Conv::C,
                 Variadic::No,
-                &[
-                    Param::of(Ty::I64),
-                    Param::of(Ty::I32),
-                    Param::of(Ty::PTR),
-                    Param::of(Ty::I32),
-                ],
+                &[Param::of(Ty::I64), Param::of(Ty::I32), Param::of(Ty::PTR), Param::of(Ty::I32)],
                 &[Param::of(Ty::I64)],
             );
             b.set_signature(sig);
@@ -3996,5 +4053,4 @@ mod tests {
             );
         }
     }
-
 }

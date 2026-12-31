@@ -34,7 +34,6 @@
 //! This emitter is arm64's only (`Isa` names no other architecture): an x86-64 placement of
 //! `f128` (SysV's SSE class, `xmm`) belongs to the tier that emits x86-64.
 
-
 use blaze_lir::{Op, Ty, Value, View};
 
 use super::{EmitError, Pass, WideOp, unsupported};
@@ -97,13 +96,25 @@ impl FloatWidth {
                 "an `f16` operation other than a move, a constant, a bitcast to or from `i16`, `fpext` to `f32` or \
                  `f64`, or `fptrunc` from them (legalize does its arithmetic in `f32`)"
             }
-            FloatWidth::Single | FloatWidth::Double => "a computed float routed to the move-only path",
+            FloatWidth::Single | FloatWidth::Double => {
+                "a computed float routed to the move-only path"
+            }
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MoveOp { Load, Store, Select, Freeze, Fconst, FconstWide, Bitcast, Fpext, Fptrunc }
+pub(super) enum MoveOp {
+    Load,
+    Store,
+    Select,
+    Freeze,
+    Fconst,
+    FconstWide,
+    Bitcast,
+    Fpext,
+    Fptrunc,
+}
 
 /// The operation and width of the `f16` or `f128` value instruction `inst` (`op`) moves or converts, if it
 /// moves one; `None` sends it on to the integer, `i128` and `f32`/`f64` routes (pass.rs
@@ -133,7 +144,9 @@ pub(super) fn moved_of(view: View<'_>, inst: usize, op: Op) -> Option<(MoveOp, F
         return None;
     };
     let width = match kind {
-        MoveOp::Load | MoveOp::Select | MoveOp::Freeze | MoveOp::Fconst | MoveOp::FconstWide => only_moved(result),
+        MoveOp::Load | MoveOp::Select | MoveOp::Freeze | MoveOp::Fconst | MoveOp::FconstWide => {
+            only_moved(result)
+        }
         MoveOp::Store => only_moved(view.ty(view.operands(inst).value())),
         MoveOp::Bitcast | MoveOp::Fpext | MoveOp::Fptrunc => {
             only_moved(result).or_else(|| only_moved(view.ty(view.operands(inst).value())))
@@ -153,7 +166,9 @@ impl Pass<'_, '_> {
     /// `f16`/`f32`/`f64`, 16-aligned for `f128`).
     pub(super) fn v_in_at(&mut self, v: u32, off: u32, w: FloatWidth) {
         match w {
-            FloatWidth::Single | FloatWidth::Double => self.float_in_at(v, off, w == FloatWidth::Double),
+            FloatWidth::Single | FloatWidth::Double => {
+                self.float_in_at(v, off, w == FloatWidth::Double)
+            }
             FloatWidth::Half => {
                 self.put(enc::umov_h0(X9, v));
                 self.st_sp(X9, off);
@@ -165,7 +180,9 @@ impl Pass<'_, '_> {
     /// `value` (of width `w`) into vector register `v`, as an argument or a return.
     pub(super) fn v_out(&mut self, v: u32, value: Value, w: FloatWidth) {
         match w {
-            FloatWidth::Single | FloatWidth::Double => self.float_out(v, value, w == FloatWidth::Double),
+            FloatWidth::Single | FloatWidth::Double => {
+                self.float_out(v, value, w == FloatWidth::Double)
+            }
             FloatWidth::Half => {
                 self.ld(X9, value);
                 self.put(enc::fmov_to_s(v, X9));
@@ -192,7 +209,12 @@ impl Pass<'_, '_> {
 
     /// `op` at `inst`, which moves or converts an `f16` or `f128` value of width `w`
     /// ([`moved_of`]).
-    pub(super) fn moved(&mut self, inst: usize, kind: MoveOp, w: FloatWidth) -> Result<(), EmitError> {
+    pub(super) fn moved(
+        &mut self,
+        inst: usize,
+        kind: MoveOp,
+        w: FloatWidth,
+    ) -> Result<(), EmitError> {
         let op = self.view.op(inst);
         let view = self.view;
         let mut o = view.operands(inst);
@@ -208,7 +230,11 @@ impl Pass<'_, '_> {
             }
             (FloatWidth::Quad, MoveOp::FconstWide) => {
                 let &[a, b, c, d] = o.constant() else {
-                    return Err(unsupported(inst, op, "an `f128` constant of other than four words"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `f128` constant of other than four words",
+                    ));
                 };
                 self.mov_imm(X0, u64::from(a) | (u64::from(b) << 32));
                 self.mov_imm(X1, u64::from(c) | (u64::from(d) << 32));
@@ -219,7 +245,11 @@ impl Pass<'_, '_> {
                 let (from, to) = (view.ty(a), view.ty(super::inst_value(inst)?));
                 let fits = |t: Ty| t == Ty::I128 || FloatWidth::of(t) == Some(FloatWidth::Quad);
                 if !fits(from) || !fits(to) {
-                    return Err(unsupported(inst, op, "a bitcast of `f128` to or from other than `i128`"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a bitcast of `f128` to or from other than `i128`",
+                    ));
                 }
                 self.ld2(X0, X1, a);
                 self.st2(X0, X1, inst);
@@ -260,7 +290,11 @@ impl Pass<'_, '_> {
                 let (from, to) = (view.ty(a), view.ty(super::inst_value(inst)?));
                 let fits = |t: Ty| t == Ty::I16 || FloatWidth::of(t) == Some(FloatWidth::Half);
                 if !fits(from) || !fits(to) {
-                    return Err(unsupported(inst, op, "a bitcast of `f16` to or from other than `i16`"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a bitcast of `f16` to or from other than `i16`",
+                    ));
                 }
                 self.ld(X9, a);
                 self.st(X9, inst);
@@ -268,9 +302,15 @@ impl Pass<'_, '_> {
             // `f16` to `f32` or `f64`: exact.
             (FloatWidth::Half, MoveOp::Fpext) => {
                 let a = o.value();
-                let to = FloatWidth::of(view.ty(super::inst_value(inst)?)).and_then(FloatWidth::computed);
-                let (Some(double), Some(FloatWidth::Half)) = (to, FloatWidth::of(view.ty(a))) else {
-                    return Err(unsupported(inst, op, "an `fpext` of `f16` to other than `f32` or `f64`"));
+                let to = FloatWidth::of(view.ty(super::inst_value(inst)?))
+                    .and_then(FloatWidth::computed);
+                let (Some(double), Some(FloatWidth::Half)) = (to, FloatWidth::of(view.ty(a)))
+                else {
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `fpext` of `f16` to other than `f32` or `f64`",
+                    ));
                 };
                 self.ld(X9, a);
                 self.put(enc::fmov_to_s(V0, X9));
@@ -281,19 +321,36 @@ impl Pass<'_, '_> {
             (FloatWidth::Half, MoveOp::Fptrunc) => {
                 let a = o.value();
                 let from = FloatWidth::of(view.ty(a)).and_then(FloatWidth::computed);
-                let (Some(double), Some(FloatWidth::Half)) = (from, FloatWidth::of(view.ty(super::inst_value(inst)?))) else {
-                    return Err(unsupported(inst, op, "an `fptrunc` to `f16` from other than `f32` or `f64`"));
+                let (Some(double), Some(FloatWidth::Half)) =
+                    (from, FloatWidth::of(view.ty(super::inst_value(inst)?)))
+                else {
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "an `fptrunc` to `f16` from other than `f32` or `f64`",
+                    ));
                 };
                 self.float_out(V0, a, double);
                 self.put(enc::fcvt_to_h(double, V0, V0));
                 self.put(enc::umov_h0(X9, V0));
                 self.st(X9, inst);
             }
-            (FloatWidth::Single | FloatWidth::Double,
-                MoveOp::Load | MoveOp::Store | MoveOp::Select | MoveOp::Freeze | MoveOp::Bitcast
-                | MoveOp::Fconst | MoveOp::FconstWide | MoveOp::Fpext | MoveOp::Fptrunc)
+            (
+                FloatWidth::Single | FloatWidth::Double,
+                MoveOp::Load
+                | MoveOp::Store
+                | MoveOp::Select
+                | MoveOp::Freeze
+                | MoveOp::Bitcast
+                | MoveOp::Fconst
+                | MoveOp::FconstWide
+                | MoveOp::Fpext
+                | MoveOp::Fptrunc,
+            )
             | (FloatWidth::Quad, MoveOp::Fconst | MoveOp::Fpext | MoveOp::Fptrunc)
-            | (FloatWidth::Half, MoveOp::FconstWide) => return Err(unsupported(inst, op, w.refused())),
+            | (FloatWidth::Half, MoveOp::FconstWide) => {
+                return Err(unsupported(inst, op, w.refused()));
+            }
         }
         Ok(())
     }

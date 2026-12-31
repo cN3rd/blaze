@@ -9,9 +9,7 @@
 //! point, where each variant stores the data needed to resume from its corresponding point"
 //! ("Async blocks"): its captures and the values live across an `.await`.
 
-use alloc::string::String;
 use super::{Items, rc_across_await, rc_before_await, world};
-use crate::suite::clauses;
 use crate::body::Capture;
 use crate::diag::DiagCode;
 use crate::fixture::{Bb, Fx};
@@ -19,7 +17,9 @@ use crate::ids::ExprId;
 use crate::infer::InferCtx;
 use crate::portable::{PNode, PTy, PortableTys};
 use crate::stalled::{StalledError, check_deferring, decide_stalled};
+use crate::suite::clauses;
 use crate::world::Needs;
+use alloc::string::String;
 
 /// `fn c_sync() { spawn(async { inner }); }` checked deferring: the fixture, the body, the
 /// block and the record.
@@ -158,10 +158,15 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     let k = case(rc_across_await);
     let (out, t) = exact(&k, true);
     let view = k.b.view(k.owner, k.root);
-    let got = k.c.decide_stalled_with_storage(&view, &out, &[(k.block, t)], &k.fx, |_, _, _| {}).expect("decided");
+    let got =
+        k.c.decide_stalled_with_storage(&view, &out, &[(k.block, t)], &k.fx, |_, _, _| {})
+            .expect("decided");
     assert_eq!(got.found.len(), 1, "{:?}", got.found);
     let w = got.found[0].why.expect("the stalled finding carries its chain");
-    let steps = got.why.get((w.start as usize)..((w.start + w.len) as usize)).expect("the chain's rows in the decision's column");
+    let steps = got
+        .why
+        .get((w.start as usize)..((w.start + w.len) as usize))
+        .expect("the chain's rows in the decision's column");
     let tys = got.types.view();
     let mut said = alloc::vec::Vec::with_capacity(steps.len());
     for s in steps {
@@ -169,7 +174,12 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
         let mut line = String::new();
         match s.goal {
             Some(UnmetGoal::Trait { trait_, args }) => {
-                let _ = write!(line, "{}: {}", crate::fixture::show(&k.fx, tys, tys.list(args).expect("args")[0]), k.fx.name_of(trait_));
+                let _ = write!(
+                    line,
+                    "{}: {}",
+                    crate::fixture::show(&k.fx, tys, tys.list(args).expect("args")[0]),
+                    k.fx.name_of(trait_)
+                );
             }
             other => {
                 let _ = write!(line, "{other:?}");
@@ -179,7 +189,11 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     }
     assert_eq!(steps.len(), 3, "{said:?}");
     assert_eq!(steps[0].reached, WhyReached::Root, "{said:?}");
-    assert_eq!(steps[1].reached, WhyReached::CoroutineSlot { coroutine: WhyDef::Expr(k.block), slot: 0 }, "{said:?}");
+    assert_eq!(
+        steps[1].reached,
+        WhyReached::CoroutineSlot { coroutine: WhyDef::Expr(k.block), slot: 0 },
+        "{said:?}"
+    );
     assert_eq!(said[1].as_str(), "Rc: Send", "{said:?}");
     let imp = k.fx.key_of("impl Send for Rc where Rc: Never");
     assert_eq!(steps[2].reached, WhyReached::ImplClause { impl_: imp, clause: 0 }, "{said:?}");
@@ -196,7 +210,16 @@ fn a_stalled_finding_chains_on_the_exact_interior() {
     let twin = case(rc_before_await);
     let (twin_out, twin_t) = exact(&twin, false);
     let twin_view = twin.b.view(twin.owner, twin.root);
-    let none = twin.c.decide_stalled_with_storage(&twin_view, &twin_out, &[(twin.block, twin_t)], &twin.fx, |_, _, _| {}).expect("decided");
+    let none = twin
+        .c
+        .decide_stalled_with_storage(
+            &twin_view,
+            &twin_out,
+            &[(twin.block, twin_t)],
+            &twin.fx,
+            |_, _, _| {},
+        )
+        .expect("decided");
     assert!(none.found.is_empty() && none.why.is_empty(), "{:?} {:?}", none.found, none.why);
 }
 
@@ -232,16 +255,19 @@ fn check_keeps_the_gap() {
 fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     use crate::ids::{Name, UintTy};
     let (mut fx, it) = world();
-    let (p0, u32_, u64_, unit) = (
-        fx.param(0),
-        fx.ty(PNode::Uint(UintTy::U32)),
-        fx.ty(PNode::Uint(UintTy::U64)),
-        fx.unit(),
-    );
+    let (p0, u32_, u64_, unit) =
+        (fx.param(0), fx.ty(PNode::Uint(UintTy::U32)), fx.ty(PNode::Uint(UintTy::U64)), fx.unit());
     let send = fx.key_of("Send");
     let inner = fx.tr("Inner", 1, clauses(&[]), &["Out"]);
     let is_send = fx.bound(send, &[p0]);
-    fx.imp("impl<F: Send> Inner for F", 1, p0, Some((inner, &[])), &[("Out", u32_)], clauses(&[is_send]));
+    fx.imp(
+        "impl<F: Send> Inner for F",
+        1,
+        p0,
+        Some((inner, &[])),
+        &[("Out", u32_)],
+        clauses(&[is_send]),
+    );
     let outer = fx.tr("Outer", 1, clauses(&[]), &["Assoc"]);
     let wrap = fx.strukt("Wrap", 1, &[("v", p0)]);
     let wrap_p0 = fx.adt(wrap, &[p0]);
@@ -279,7 +305,11 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
         Err(e) => panic!("check_deferring refused: {e:?}"),
     };
     assert!(c.diags.is_empty(), "stalled before replay: {:?}", c.diags);
-    assert!(c.stalled.len() >= 2, "expected Outer trait + Assoc projection stalled: {:?}", c.stalled);
+    assert!(
+        c.stalled.len() >= 2,
+        "expected Outer trait + Assoc projection stalled: {:?}",
+        c.stalled
+    );
 
     // Exact interior without Rc: `F: Send` holds, `Outer` holds, and `<Wrap<F> as Outer>::Assoc`
     // normalizes cleanly to `u32` != `u64` -> E0271 with found=`u32`, expected=`u64`.
@@ -292,19 +322,32 @@ fn stalled_projection_mismatch_emits_e0271_on_exact_replay() {
     let bad_list = out.intern_list(&[rc, ready]).expect("list");
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
     let view = b.view(it.c_sync, root);
-    let decided = c.decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, |_, _, _| {}).expect("decided");
-    assert_eq!(decided.found.len(), 1, "only the projection mismatch should fail: {:?}", decided.found);
+    let decided = c
+        .decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, |_, _, _| {})
+        .expect("decided");
+    assert_eq!(
+        decided.found.len(),
+        1,
+        "only the projection mismatch should fail: {:?}",
+        decided.found
+    );
     let d = decided.found[0];
     assert_eq!(d.code, DiagCode::ProjectionMismatch, "expected E0271, got {d:?}");
     assert_eq!(d.name, Some(Name::of("Assoc")), "{d:?}");
     let tys = decided.types.view();
     assert_eq!(d.found.map(|t| crate::fixture::show(&fx, tys, t)).as_deref(), Some("u32"), "{d:?}");
-    assert_eq!(d.expected.map(|t| crate::fixture::show(&fx, tys, t)).as_deref(), Some("u64"), "{d:?}");
+    assert_eq!(
+        d.expected.map(|t| crate::fixture::show(&fx, tys, t)).as_deref(),
+        Some("u64"),
+        "{d:?}"
+    );
 
     // Negative twin: exact interior with Rc -> `F: Send` fails, so BOTH `Wrap<F>: Outer` and
     // `<Wrap<F> as Outer>::Assoc == u64` fail as E0277 at the same site; `drop_implied_projections`
     // must suppress the implied projection so only the single trait E0277 is emitted (Codex R2 P2 #3).
-    let failed = c.decide_stalled_with_storage(&view, &out, &[(block, exact_bad)], &fx, |_, _, _| {}).expect("decided");
+    let failed = c
+        .decide_stalled_with_storage(&view, &out, &[(block, exact_bad)], &fx, |_, _, _| {})
+        .expect("decided");
     assert_eq!(
         failed.found.len(),
         1,
@@ -340,7 +383,14 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     // `Self` is plain `u8`, while `args[1]` (`R`) carries `(LocalFuture, ForeignFut)`.
     let pair = fx.tr("Pair", 2, clauses(&[]), &["Out"]);
     let p1_wrap = fx.bound(send_wrap, &[p1]);
-    fx.imp("impl<R: SendWrap> Pair<R> for u8", 2, u8_, Some((pair, &[p1])), &[("Out", u8_)], clauses(&[p1_wrap]));
+    fx.imp(
+        "impl<R: SendWrap> Pair<R> for u8",
+        2,
+        u8_,
+        Some((pair, &[p1])),
+        &[("Out", u8_)],
+        clauses(&[p1_wrap]),
+    );
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
     let foreign_op = fx.opaque_key("ForeignFut");
     let foreign_op_t = fx.ty(PNode::Opaque(foreign_op, crate::ids::List::EMPTY));
@@ -371,10 +421,15 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     };
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     assert_eq!(c.stalled.len(), 1, "expected one stalled Pair row: {:?}", c.stalled);
-    assert_eq!(c.types.view().node(c.stalled[0].ty), Ok(PNode::Uint(crate::ids::UintTy::U8)), "Self is u8");
+    assert_eq!(
+        c.types.view().node(c.stalled[0].ty),
+        Ok(PNode::Uint(crate::ids::UintTy::U8)),
+        "Self is u8"
+    );
 
     // Case 2a (opaque in non-Self arg revealed to a Superset foreign coroutine):
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let superset_interior = fx.tuple(&[rc_t]);
     fx.hidden.push((foreign_op, cor_t));
     fx.coroutines.push((foreign_fn, 0, unit, superset_interior));
@@ -409,12 +464,27 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     let ready_t = fx2.adt(fx2.key_of("Ready"), &[]);
     let send_wrap = fx2.tr("SendWrap", 1, clauses(&[]), &[]);
     let p0_send = fx2.bound(send, &[p0]);
-    fx2.imp("impl<T: Send> SendWrap for T", 1, p0, Some((send_wrap, &[])), &[], clauses(&[p0_send]));
+    fx2.imp(
+        "impl<T: Send> SendWrap for T",
+        1,
+        p0,
+        Some((send_wrap, &[])),
+        &[],
+        clauses(&[p0_send]),
+    );
     let pair = fx2.tr("Pair", 2, clauses(&[]), &[]);
     let p1_wrap = fx2.bound(send_wrap, &[p1]);
-    fx2.imp("impl<R: SendWrap> Pair<R> for u8", 2, u8_, Some((pair, &[p1])), &[], clauses(&[p1_wrap]));
+    fx2.imp(
+        "impl<R: SendWrap> Pair<R> for u8",
+        2,
+        u8_,
+        Some((pair, &[p1])),
+        &[],
+        clauses(&[p1_wrap]),
+    );
     let foreign_fn2 = fx2.func("foreign_fn2", 0, &[], unit, clauses(&[]));
-    let cor2_t = fx2.ty(PNode::Coroutine { owner: foreign_fn2, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor2_t =
+        fx2.ty(PNode::Coroutine { owner: foreign_fn2, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx2.tuple(&[ready_t]);
     let superset_foreign = fx2.tuple(&[rc_t]);
     fx2.coroutines.push((foreign_fn2, 0, unit, exact_foreign));
@@ -443,7 +513,11 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     };
     assert!(c2.diags.is_empty(), "{:?}", c2.diags);
     assert_eq!(c2.stalled.len(), 1, "expected one stalled Pair row: {:?}", c2.stalled);
-    assert_eq!(c2.types.view().node(c2.stalled[0].ty), Ok(PNode::Uint(crate::ids::UintTy::U8)), "Self is u8");
+    assert_eq!(
+        c2.types.view().node(c2.stalled[0].ty),
+        Ok(PNode::Uint(crate::ids::UintTy::U8)),
+        "Self is u8"
+    );
 
     // Flip `foreign_fn2 #0` to a `Superset` record holding `Rc`: `Exact::coroutine_of` imports
     // `(Rc,)` so replay returns `Unsatisfied` (`No`), which `unavailable_goal_witness` must
@@ -456,7 +530,8 @@ fn non_self_foreign_superset_witness_returns_gap_not_e0277() {
     let ready2 = out2.intern(PNode::Adt(fx2.key_of("Ready"), none2)).expect("Ready");
     let list2 = out2.intern_list(&[ready2]).expect("list");
     let exact_ok2 = out2.intern(PNode::Tuple(list2)).expect("tuple");
-    let got2 = decide_stalled(&b2.view(it2.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx2);
+    let got2 =
+        decide_stalled(&b2.view(it2.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx2);
     assert!(
         matches!(
             got2,
@@ -486,7 +561,14 @@ fn ordinary_two_arg_trait_with_dyn_send_does_not_run_unsize_storage() {
     let holder_p0 = fx.adt(holder, &[p0]);
     let outer2 = fx.tr("Outer2", 2, clauses(&[]), &[]);
     let p0_wrap = fx.bound(send_wrap, &[p0]);
-    fx.imp("impl<F: SendWrap, T> Outer2<T> for Holder<F>", 2, holder_p0, Some((outer2, &[p1])), &[], clauses(&[p0_wrap]));
+    fx.imp(
+        "impl<F: SendWrap, T> Outer2<T> for Holder<F>",
+        2,
+        holder_p0,
+        Some((outer2, &[p1])),
+        &[],
+        clauses(&[p0_wrap]),
+    );
     fx.func("hold", 1, &[p0], holder_p0, clauses(&[]));
     let ex_send = fx.ty(PNode::ExAuto(send));
     let dyn_rows = fx.list(&[ex_send]);
@@ -554,7 +636,14 @@ fn non_send_future_returning_foreign_superset_emits_e0277() {
     let holder_p0 = fx.adt(holder, &[p0]);
     let outer = fx.tr("Outer", 1, clauses(&[]), &[]);
     let p0_wrap = fx.bound(send_wrap, &[p0]);
-    fx.imp("impl<F: SendWrap> Outer for Holder<F>", 1, holder_p0, Some((outer, &[])), &[], clauses(&[p0_wrap]));
+    fx.imp(
+        "impl<F: SendWrap> Outer for Holder<F>",
+        1,
+        holder_p0,
+        Some((outer, &[])),
+        &[],
+        clauses(&[p0_wrap]),
+    );
     fx.func("hold", 1, &[p0], holder_p0, clauses(&[]));
     let outer_bound = fx.bound(outer, &[p0]);
     fx.func("check_outer", 1, &[p0], unit, clauses(&[outer_bound]));
@@ -563,7 +652,8 @@ fn non_send_future_returning_foreign_superset_emits_e0277() {
     let foreign_op_t = fx.ty(PNode::Opaque(foreign_op, crate::ids::List::EMPTY));
     let foreign_sized = fx.bound(sized, &[foreign_op_t]);
     fx.set_opaque_bounds(foreign_op, clauses(&[foreign_sized]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let ready_t = fx.adt(fx.key_of("Ready"), &[]);
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_interior = fx.tuple(&[rc_t]);
@@ -642,9 +732,17 @@ fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
     let fn_io = fx.list(&[p0]);
     let fn_ptr_p0 = fx.ty(PNode::FnPtr(fn_io, FnPtrHeader::RUST));
     let p0_wrap = fx.bound(send_wrap, &[p0]);
-    fx.imp("impl<F: SendWrap> OutputSend for fn() -> F", 1, fn_ptr_p0, Some((output_send, &[])), &[], clauses(&[p0_wrap]));
+    fx.imp(
+        "impl<F: SendWrap> OutputSend for fn() -> F",
+        1,
+        fn_ptr_p0,
+        Some((output_send, &[])),
+        &[],
+        clauses(&[p0_wrap]),
+    );
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_foreign = fx.tuple(&[rc_t]);
     fx.coroutines.push((foreign_fn, 0, unit, exact_foreign));
@@ -708,7 +806,8 @@ fn fn_ptr_signature_foreign_superset_witness_returns_gap() {
 fn rigid_composite_self_projection_mismatch_emits_e0271() {
     use crate::ids::{Mutbl, Name, UintTy};
     let (mut fx, _it) = world();
-    let (p0, p1, u64_, unit) = (fx.param(0), fx.param(1), fx.ty(PNode::Uint(UintTy::U64)), fx.unit());
+    let (p0, p1, u64_, unit) =
+        (fx.param(0), fx.param(1), fx.ty(PNode::Uint(UintTy::U64)), fx.unit());
     let sized = fx.key_of("Sized");
     let send = fx.key_of("Send");
     let ext = fx.tr("Ext", 1, clauses(&[]), &["Out"]);
@@ -721,7 +820,14 @@ fn rigid_composite_self_projection_mismatch_emits_e0271() {
     // `trait Inner<U> { type Out; }  impl<F: Send, U> Inner<U> for F { type Out = U; }`
     let inner = fx.tr("Inner", 2, clauses(&[]), &["Out"]);
     let p0_send = fx.bound(send, &[p0]);
-    fx.imp("impl<F: Send, U> Inner<U> for F", 2, p0, Some((inner, &[p1])), &[("Out", p1)], clauses(&[p0_send]));
+    fx.imp(
+        "impl<F: Send, U> Inner<U> for F",
+        2,
+        p0,
+        Some((inner, &[p1])),
+        &[("Out", p1)],
+        clauses(&[p0_send]),
+    );
     // `struct Wrap<F, U>(F, U);  trait Outer { type Assoc; }  impl<F: Inner<U>, U> Outer for Wrap<F, U> { type Assoc = <F as Inner<U>>::Out; }`
     let wrap = fx.strukt("Wrap", 2, &[("f", p0), ("u", p1)]);
     let wrap_p0_p1 = fx.adt(wrap, &[p0, p1]);
@@ -771,13 +877,23 @@ fn rigid_composite_self_projection_mismatch_emits_e0271() {
     let list = out.intern_list(&[ready]).expect("list");
     let exact_ok = out.intern(PNode::Tuple(list)).expect("tuple");
     let view = b.view(owner, root);
-    let decided = c.decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, |_, _, _| {}).expect("decided");
+    let decided = c
+        .decide_stalled_with_storage(&view, &out, &[(block, exact_ok)], &fx, |_, _, _| {})
+        .expect("decided");
     assert_eq!(decided.found.len(), 1, "{:?}", decided.found);
     let d = decided.found[0];
-    assert_eq!(d.code, DiagCode::ProjectionMismatch, "expected E0271 for rigid <&T as Ext>::Out != u64, got {d:?}");
+    assert_eq!(
+        d.code,
+        DiagCode::ProjectionMismatch,
+        "expected E0271 for rigid <&T as Ext>::Out != u64, got {d:?}"
+    );
     assert_eq!(d.name, Some(Name::of("Assoc")), "{d:?}");
     let tys = decided.types.view();
-    assert_eq!(d.expected.map(|t| crate::fixture::show(&fx, tys, t)).as_deref(), Some("u64"), "{d:?}");
+    assert_eq!(
+        d.expected.map(|t| crate::fixture::show(&fx, tys, t)).as_deref(),
+        Some("u64"),
+        "{d:?}"
+    );
     assert!(d.found.is_some(), "found type should be exported: {d:?}");
 }
 
@@ -797,9 +913,17 @@ fn unrelated_projection_term_foreign_superset_emits_e0277() {
     fx.imp("impl<T: Send> SendWrap for T", 1, p0, Some((send_wrap, &[])), &[], clauses(&[p0_send]));
     let assoc = fx.tr("Assoc", 1, clauses(&[]), &["Out"]);
     let p0_wrap = fx.bound(send_wrap, &[p0]);
-    fx.imp("impl<F: SendWrap> Assoc for F", 1, p0, Some((assoc, &[])), &[("Out", u8_)], clauses(&[p0_wrap]));
+    fx.imp(
+        "impl<F: SendWrap> Assoc for F",
+        1,
+        p0,
+        Some((assoc, &[])),
+        &[("Out", u8_)],
+        clauses(&[p0_wrap]),
+    );
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_foreign = fx.tuple(&[rc_t]);
     fx.coroutines.push((foreign_fn, 0, unit, exact_foreign));
@@ -857,7 +981,8 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     let p0_send = fx.bound(send, &[p0]);
     fx.imp("impl<T: Send> SendWrap for T", 1, p0, Some((send_wrap, &[])), &[], clauses(&[p0_send]));
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_foreign = fx.tuple(&[rc_t]);
     fx.coroutines.push((foreign_fn, 0, unit, exact_foreign));
@@ -941,8 +1066,9 @@ fn non_auto_trait_constraining_future_output_foreign_superset_returns_gap() {
     );
 
     // Local `F` is `!Send` -> `F: SendWrap` is definitively `No` -> E0277 even though `O` is Superset.
-    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
-        .expect("must emit definitive E0277 when F is !Send");
+    let got_bad =
+        decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
+            .expect("must emit definitive E0277 when F is !Send");
     assert_eq!(got_bad.len(), 1, "{got_bad:?}");
     assert_eq!(got_bad[0].code, DiagCode::Unsatisfied, "{got_bad:?}");
 }
@@ -964,7 +1090,8 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     let p0_send = fx.bound(send, &[p0]);
     fx.imp("impl<T: Send> SendWrap for T", 1, p0, Some((send_wrap, &[])), &[], clauses(&[p0_send]));
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_foreign = fx.tuple(&[rc_t]);
     fx.coroutines.push((foreign_fn, 0, unit, exact_foreign));
@@ -979,7 +1106,14 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     fx.set_assoc_bounds(make, "Out", clauses(&[make_out_sized]));
     let maker = fx.strukt("Maker", 0, &[]);
     let maker_t = fx.adt(maker, &[]);
-    fx.imp("impl Make for Maker", 0, maker_t, Some((make, &[])), &[("Out", foreign_opaque_t)], clauses(&[]));
+    fx.imp(
+        "impl Make for Maker",
+        0,
+        maker_t,
+        Some((make, &[])),
+        &[("Out", foreign_opaque_t)],
+        clauses(&[]),
+    );
     let wrap = fx.tr("Wrap", 2, clauses(&[]), &[]);
     let p0_wrap = fx.bound(send_wrap, &[p0]);
     let p1_make = fx.bound(make, &[p1]);
@@ -1028,7 +1162,8 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
 
     // Local `F` is `Send` -> failure rests on projected `T::Out: Send` -> `EXTERNAL_WITNESS_GAP`.
-    let got_ok = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
+    let got_ok =
+        decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got_ok,
@@ -1043,8 +1178,9 @@ fn impl_where_clause_projected_opaque_superset_returns_gap_or_e0277() {
     );
 
     // Local `F` is `!Send` -> `F: SendWrap` is definitively `No` -> E0277 even though `T::Out` is Superset.
-    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
-        .expect("must emit definitive E0277 when F is !Send");
+    let got_bad =
+        decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
+            .expect("must emit definitive E0277 when F is !Send");
     assert_eq!(got_bad.len(), 1, "{got_bad:?}");
     assert_eq!(got_bad[0].code, DiagCode::Unsatisfied, "{got_bad:?}");
 }
@@ -1064,7 +1200,8 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     let p0_send = fx.bound(send, &[p0]);
     fx.imp("impl<T: Send> SendWrap for T", 1, p0, Some((send_wrap, &[])), &[], clauses(&[p0_send]));
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_foreign = fx.tuple(&[rc_t]);
     fx.coroutines.push((foreign_fn, 0, unit, exact_foreign));
@@ -1074,7 +1211,14 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     fx.set_assoc_bounds(make, "Out", clauses(&[make_out_sized]));
     let maker = fx.strukt("Maker", 1, &[("x", p0)]);
     let maker_p0 = fx.adt(maker, &[p0]);
-    fx.imp("impl<X> Make for Maker<X>", 1, maker_p0, Some((make, &[])), &[("Out", p0)], clauses(&[]));
+    fx.imp(
+        "impl<X> Make for Maker<X>",
+        1,
+        maker_p0,
+        Some((make, &[])),
+        &[("Out", p0)],
+        clauses(&[]),
+    );
     let maker_cor = fx.adt(maker, &[cor_t]);
     let wrap = fx.tr("Wrap", 2, clauses(&[]), &[]);
     let p0_wrap = fx.bound(send_wrap, &[p0]);
@@ -1124,7 +1268,8 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     let exact_bad = out.intern(PNode::Tuple(bad_list)).expect("tuple");
 
     // Local `F` is `Send` -> failure rests on projected `T::Out: Send` -> `EXTERNAL_WITNESS_GAP`.
-    let got_ok = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
+    let got_ok =
+        decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_ok)], &fx);
     assert!(
         matches!(
             got_ok,
@@ -1139,8 +1284,9 @@ fn impl_where_clause_projected_coroutine_superset_returns_gap_or_e0277() {
     );
 
     // Local `F` is `!Send` -> `F: SendWrap` is definitively `No` -> E0277 even though `T::Out` is Superset.
-    let got_bad = decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
-        .expect("must emit definitive E0277 when F is !Send");
+    let got_bad =
+        decide_stalled(&b.view(it.c_sync, root), &c, out.view(), &[(block, exact_bad)], &fx)
+            .expect("must emit definitive E0277 when F is !Send");
     assert_eq!(got_bad.len(), 1, "{got_bad:?}");
     assert_eq!(got_bad[0].code, DiagCode::Unsatisfied, "{got_bad:?}");
 }
@@ -1169,7 +1315,8 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     fx.imp("impl<T: Send> SendWrap for T", 1, p0, Some((send_wrap, &[])), &[], clauses(&[p0_send]));
 
     let foreign_fn = fx.func("foreign_fn", 0, &[], unit, clauses(&[]));
-    let cor_t = fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
+    let cor_t =
+        fx.ty(PNode::Coroutine { owner: foreign_fn, ordinal: 0, args: crate::ids::List::EMPTY });
     let exact_foreign = fx.tuple(&[ready_t]);
     let superset_bad = fx.tuple(&[rc_t]);
     fx.coroutines.push((foreign_fn, 0, unit, exact_foreign));
@@ -1180,12 +1327,20 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let closure_env = fx.tuple(&[cor_t]);
     fx.closures.push((closure_owner, 0, ClosureKind::FnOnce, closure_sig));
     fx.closure_capture = Some((closure_owner, 0, closure_env));
-    let foreign_closure_t = fx.ty(PNode::Closure { owner: closure_owner, ordinal: 0, args: crate::ids::List::EMPTY });
+    let foreign_closure_t =
+        fx.ty(PNode::Closure { owner: closure_owner, ordinal: 0, args: crate::ids::List::EMPTY });
 
     // `impl<F: SendWrap, U> Wrapper<U> for F` (U unconstrained).
     let wrapper = fx.tr("Wrapper", 2, clauses(&[]), &[]);
     let p0_wrap = fx.bound(send_wrap, &[p0]);
-    fx.imp("impl<F: SendWrap, U> Wrapper<U> for F", 2, p0, Some((wrapper, &[p1])), &[], clauses(&[p0_wrap]));
+    fx.imp(
+        "impl<F: SendWrap, U> Wrapper<U> for F",
+        2,
+        p0,
+        Some((wrapper, &[p1])),
+        &[],
+        clauses(&[p0_wrap]),
+    );
     let wrap_u = fx.bound(wrapper, &[p0, foreign_closure_t]);
     fx.func("check_unconstrained", 1, &[p0], unit, clauses(&[wrap_u]));
 
@@ -1251,8 +1406,11 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let exact_ok1 = out1.intern(PNode::Tuple(ok_list1)).expect("tuple");
 
     // Unconstrained `U`: `Wrapper<U> for F` MUST PASS (not EXTERNAL_WITNESS_GAP).
-    let got1 = decide_stalled(&b1.view(it.c_sync, root1), &c1, out1.view(), &[(block1, exact_ok1)], &fx)
-        .expect("unconstrained foreign closure capturing Superset coroutine must not fail import");
+    let got1 =
+        decide_stalled(&b1.view(it.c_sync, root1), &c1, out1.view(), &[(block1, exact_ok1)], &fx)
+            .expect(
+                "unconstrained foreign closure capturing Superset coroutine must not fail import",
+            );
     assert!(got1.is_empty(), "expected pass for unconstrained U, got {got1:?}");
 
     let mut out2 = c2.types.fork_in().expect("fork");
@@ -1262,7 +1420,8 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
     let exact_ok2 = out2.intern(PNode::Tuple(ok_list2)).expect("tuple");
 
     // Constrained `U: Send` with `Superset (Rc,)`: MUST return `EXTERNAL_WITNESS_GAP`.
-    let got2_gap = decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx);
+    let got2_gap =
+        decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx);
     assert!(
         matches!(
             got2_gap,
@@ -1278,7 +1437,8 @@ fn foreign_closure_capturing_superset_coroutine_participates_in_two_pass_replay(
 
     // Constrained `U: Send` with `Superset (Ready,)`: Pass 1 proves `U: Send` over superset -> PASS.
     fx.coroutines[0].3 = exact_foreign;
-    let got2_ok = decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx)
-        .expect("Superset (Ready,) satisfies U: Send in Pass 1");
+    let got2_ok =
+        decide_stalled(&b2.view(it.c_sync, root2), &c2, out2.view(), &[(block2, exact_ok2)], &fx)
+            .expect("Superset (Ready,) satisfies U: Send in Pass 1");
     assert!(got2_ok.is_empty(), "expected pass when Superset satisfies Send, got {got2_ok:?}");
 }

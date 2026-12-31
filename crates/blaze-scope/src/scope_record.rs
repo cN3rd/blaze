@@ -45,20 +45,22 @@
 //! module's names, never its `macro_rules!` order: crate_scope.rs `write_records_in`), and the check
 //! refuses one that does, so [`ExportsScope`] answers those reads empty exactly as the scope does.
 
-
 use core::marker::PhantomData;
 use core::sync::atomic::AtomicU64;
 
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{
-    Binding, BuildError, CallShape, Edition, GlobEdge, Globs, Namespace, ProcKind, RecordBytes, ScopeBuilder, ScopeEntry, ScopeError, ScopeView, TextualDef,
+    Binding, BuildError, CallShape, Edition, GlobEdge, Globs, Namespace, ProcKind, RecordBytes,
+    ScopeBuilder, ScopeEntry, ScopeError, ScopeView, TextualDef,
 };
 
 use crate::crate_scope::RecordRead;
 use crate::facts::Name;
 use crate::names::{VariantHit, variant_in};
-use crate::names_record::{VARIANT_ROW_WIDTH, Variants, VerifiedModules, find_row, key_at, le32, record_end, verify_module};
+use crate::names_record::{
+    VARIANT_ROW_WIDTH, Variants, VerifiedModules, find_row, key_at, le32, record_end, verify_module,
+};
 use crate::resolve::ResolveOpts;
 use crate::task::{MacroBody, MacroSrc, Par, Variant};
 
@@ -178,17 +180,21 @@ pub(crate) fn encode_modules<P: Par>(
     let mut out = Vec::with_capacity(inputs.len());
     if opts.runs_parallel() && inputs.len() >= 16 {
         let mut results = Vec::with_capacity(inputs.len());
-        par.map(inputs.len(), |i| {
-            let (key, exports, inner) = inputs[i];
-            let mut buf = RecordBytes::new();
-            let mut encode = |scope: Builder<'_>| -> Result<_, BuildError> {
-                let mut bytes = RecordBytes::new();
-                scope.write_into(&mut buf, &mut bytes)?;
-                Ok(encoded(key, scope, bytes))
-            };
-            let inner = inner.map(&mut encode).transpose()?;
-            Ok::<_, BuildError>((exports.map(encode).transpose()?, inner))
-        }, &mut results);
+        par.map(
+            inputs.len(),
+            |i| {
+                let (key, exports, inner) = inputs[i];
+                let mut buf = RecordBytes::new();
+                let mut encode = |scope: Builder<'_>| -> Result<_, BuildError> {
+                    let mut bytes = RecordBytes::new();
+                    scope.write_into(&mut buf, &mut bytes)?;
+                    Ok(encoded(key, scope, bytes))
+                };
+                let inner = inner.map(&mut encode).transpose()?;
+                Ok::<_, BuildError>((exports.map(encode).transpose()?, inner))
+            },
+            &mut results,
+        );
         for result in results {
             out.push(result?);
         }
@@ -243,7 +249,8 @@ fn word(out: &mut RecordBytes, n: usize, table: &'static str) -> Result<(), Buil
 
 /// `s` appended to the strings: its (at, length).
 fn put(strings: &mut RecordBytes, s: &str) -> Result<(u32, u32), BuildError> {
-    record_end(strings.len(), s.len(), 1).ok_or(BuildError::TooLarge { table: "CrateScope strings" })?;
+    record_end(strings.len(), s.len(), 1)
+        .ok_or(BuildError::TooLarge { table: "CrateScope strings" })?;
     let at = u32_of(strings.len(), "CrateScope strings")?;
     let len = u32_of(s.len(), "a CrateScope string")?;
     strings.extend_from_slice(s.as_bytes());
@@ -270,7 +277,11 @@ fn scope_export_bloom(module: ItemKey, scope: &[u8], scratch: &mut Vec<u128>) ->
 }
 
 /// The indices `0..n` in increasing order of `key`; two equal keys are [`BuildError::Twice`].
-fn order(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> Result<Vec<usize>, BuildError> {
+fn order(
+    n: usize,
+    key: impl Fn(usize) -> ItemKey,
+    table: &'static str,
+) -> Result<Vec<usize>, BuildError> {
     let mut order = Vec::from_iter(0..n);
     order.sort_unstable_by_key(|&i| key(i));
     if let Some(w) = order.windows(2).find(|w| key(w[0]) == key(w[1])) {
@@ -282,22 +293,37 @@ fn order(n: usize, key: impl Fn(usize) -> ItemKey, table: &'static str) -> Resul
 /// The record of `parts`, its working buffers and its bytes in `alloc`.
 pub(crate) fn write(parts: &Parts<'_>) -> Result<RecordBytes, BuildError> {
     let mut scratch = Vec::new();
-    assemble(parts, |i| {
-        let m = &parts.modules[i];
-        scope_export_bloom(m.key, m.scope, &mut scratch)
-    }, Some(&[]))
+    assemble(
+        parts,
+        |i| {
+            let m = &parts.modules[i];
+            scope_export_bloom(m.key, m.scope, &mut scratch)
+        },
+        Some(&[]),
+    )
 }
 
 /// Each mask belongs to the module at the same input index, before any reordering.
 /// Only an inner record has no declaration section payload (`None` versus `Some(&[])`).
-pub(crate) fn write_with_blooms(parts: &Parts<'_>, blooms: &[u128], declarations: Option<&[u8]>) -> Result<RecordBytes, BuildError> {
+pub(crate) fn write_with_blooms(
+    parts: &Parts<'_>,
+    blooms: &[u128],
+    declarations: Option<&[u8]>,
+) -> Result<RecordBytes, BuildError> {
     if parts.modules.len() != blooms.len() {
-        return Err(BuildError::Disagrees { table: "CrateScope modules", what: "export bloom count" });
+        return Err(BuildError::Disagrees {
+            table: "CrateScope modules",
+            what: "export bloom count",
+        });
     }
     assemble(parts, |i| blooms[i], declarations)
 }
 
-fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declarations: Option<&[u8]>) -> Result<RecordBytes, BuildError> {
+fn assemble(
+    parts: &Parts<'_>,
+    mut bloom: impl FnMut(usize) -> u128,
+    declarations: Option<&[u8]>,
+) -> Result<RecordBytes, BuildError> {
     let inner = declarations.is_none();
     let declarations = declarations.unwrap_or(&[]);
     let mut reaches = <[_]>::to_vec(parts.reaches);
@@ -318,12 +344,14 @@ fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declaration
     let name = put(&mut strings, parts.name)?;
 
     let offsets = BuildError::TooLarge { table: "CrateScope offsets" };
-    let mut reach_keys = RecordBytes::with_capacity(record_end(0, reaches.len(), KEY).ok_or(offsets)?);
+    let mut reach_keys =
+        RecordBytes::with_capacity(record_end(0, reaches.len(), KEY).ok_or(offsets)?);
     for k in reaches.iter() {
         reach_keys.extend_from_slice(&k.0.0);
     }
 
-    let mut module_rows = RecordBytes::with_capacity(record_end(0, modules.len(), MODULE_ROW).ok_or(offsets)?);
+    let mut module_rows =
+        RecordBytes::with_capacity(record_end(0, modules.len(), MODULE_ROW).ok_or(offsets)?);
     let mut chain_keys = RecordBytes::new();
     let mut blob_len = 0usize;
     let mut chains = 0usize;
@@ -333,7 +361,9 @@ fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declaration
         module_rows.extend_from_slice(&m.key.0.0);
         word(&mut module_rows, blob_len, "CrateScope blob")?;
         word(&mut module_rows, m.scope.len(), "a module scope")?;
-        blob_len = blob_len.checked_add(m.scope.len()).and_then(crate::names_record::padded_end)
+        blob_len = blob_len
+            .checked_add(m.scope.len())
+            .and_then(crate::names_record::padded_end)
             .ok_or(BuildError::TooLarge { table: "CrateScope blob" })?;
         match m.chain {
             Some(chain) => {
@@ -353,7 +383,8 @@ fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declaration
         module_rows.extend_from_slice(&bloom(i).to_le_bytes());
     }
 
-    let mut enum_rows = RecordBytes::with_capacity(record_end(0, enums.len(), ENUM_ROW).ok_or(offsets)?);
+    let mut enum_rows =
+        RecordBytes::with_capacity(record_end(0, enums.len(), ENUM_ROW).ok_or(offsets)?);
     let mut variant_rows = RecordBytes::new();
     let mut variants = 0usize;
     for &i in enums.iter() {
@@ -372,7 +403,8 @@ fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declaration
         variants += list.len();
     }
 
-    let mut macro_rows = RecordBytes::with_capacity(record_end(0, macros.len(), MACRO_ROW).ok_or(offsets)?);
+    let mut macro_rows =
+        RecordBytes::with_capacity(record_end(0, macros.len(), MACRO_ROW).ok_or(offsets)?);
     for &i in macros.iter() {
         let (def, m) = parts.macros[i];
         let name = put(&mut strings, m.name)?;
@@ -388,7 +420,9 @@ fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declaration
             }
             MacroBody::BuiltinFn(text) => (2, 0, put(&mut strings, text)?, none),
             MacroBody::BuiltinOther(shape) => (3, shape.byte(), none, none),
-            MacroBody::Proc { kind, helpers } => (4, kind.byte(), put(&mut strings, helpers)?, none),
+            MacroBody::Proc { kind, helpers } => {
+                (4, kind.byte(), put(&mut strings, helpers)?, none)
+            }
             MacroBody::BuiltinDerive { helpers } => (5, 0, put(&mut strings, helpers)?, none),
         };
         macro_rows.extend_from_slice(&def.0.0);
@@ -439,7 +473,12 @@ fn assemble(parts: &Parts<'_>, mut bloom: impl FnMut(usize) -> u128, declaration
     out.extend_from_slice(&VERSION.to_le_bytes());
     out.extend_from_slice(&parts.key.0.0);
     out.extend_from_slice(&parts.root.0.0);
-    out.extend_from_slice(&[parts.edition.byte(), u8::from(parts.proc_key.is_some()), if parts.errored { ERRORED } else { 0 }, u8::from(inner)]);
+    out.extend_from_slice(&[
+        parts.edition.byte(),
+        u8::from(parts.proc_key.is_some()),
+        if parts.errored { ERRORED } else { 0 },
+        u8::from(inner),
+    ]);
     out.extend_from_slice(&parts.proc_key.map_or([0; KEY], |k| k.0.0));
     out.extend_from_slice(&name.0.to_le_bytes());
     out.extend_from_slice(&name.1.to_le_bytes());
@@ -493,7 +532,10 @@ pub(crate) fn peek_reaches(bytes: &[u8]) -> Result<(CrateItemKey, &[[u8; KEY]]),
     }
     let field = field_of(REACHES);
     let (count, at) = ((le32(bytes, field) as usize), (le32(bytes, field + 4) as usize));
-    let keys = count.checked_mul(KEY).and_then(|len| bytes.get(at..at.checked_add(len)?)).ok_or(RecordRead::Past { table: "reaches", at: field })?;
+    let keys = count
+        .checked_mul(KEY)
+        .and_then(|len| bytes.get(at..at.checked_add(len)?))
+        .ok_or(RecordRead::Past { table: "reaches", at: field })?;
     Ok((CrateItemKey(key_at(bytes, 8).0), (keys).as_chunks().0))
 }
 
@@ -526,7 +568,11 @@ struct Head {
 }
 
 /// The bytes of `range` all zero, or the first that is not, named `what`.
-fn zeros(bytes: &[u8], range: core::ops::Range<usize>, what: &'static str) -> Result<(), RecordRead> {
+fn zeros(
+    bytes: &[u8],
+    range: core::ops::Range<usize>,
+    what: &'static str,
+) -> Result<(), RecordRead> {
     match bytes[range.start..range.end].iter().position(|b| *b != 0) {
         Some(i) => Err(RecordRead::BadByte { at: range.start + i, what }),
         None => Ok(()),
@@ -555,7 +601,8 @@ impl Head {
         if !is_this(bytes) || bytes[INNER_AT] != u8::from(holds == Holds::Inner) {
             return Err(RecordRead::NotThisRecord);
         }
-        let edition = Edition::from_byte(bytes[EDITION_AT]).ok_or(RecordRead::BadByte { at: EDITION_AT, what: "edition" })?;
+        let edition = Edition::from_byte(bytes[EDITION_AT])
+            .ok_or(RecordRead::BadByte { at: EDITION_AT, what: "edition" })?;
         let has_proc = flag(bytes, HAS_PROC_AT, "has-proc flag")?;
         let errored = match bytes[ERRORED_AT] {
             0 => false,
@@ -579,26 +626,49 @@ impl Head {
                 // writer's. Named by the section whose rows end there, at its count's field.
                 return Err(match i {
                     0 => RecordRead::Layout { table: "header", next: table, at: field + 4 },
-                    _ => RecordRead::Layout { table: SECTIONS[i - 1].0, next: table, at: field_of(i - 1) },
+                    _ => RecordRead::Layout {
+                        table: SECTIONS[i - 1].0,
+                        next: table,
+                        at: field_of(i - 1),
+                    },
                 });
             }
-            let next = count.checked_mul(width).and_then(|len| at.checked_add(len)).filter(|e| *e <= bytes.len()).ok_or(RecordRead::Past { table, at: field })?;
+            let next = count
+                .checked_mul(width)
+                .and_then(|len| at.checked_add(len))
+                .filter(|e| *e <= bytes.len())
+                .ok_or(RecordRead::Past { table, at: field })?;
             zeros(bytes, end..at, "section pad")?;
             end = next;
             sections[i] = (count, at);
         }
         if end != bytes.len() || u32::try_from(end).is_err() {
-            return Err(RecordRead::Layout { table: SECTIONS[DECLARATIONS].0, next: "the record's end", at: field_of(DECLARATIONS) });
+            return Err(RecordRead::Layout {
+                table: SECTIONS[DECLARATIONS].0,
+                next: "the record's end",
+                at: field_of(DECLARATIONS),
+            });
         }
         if errored && sections[DECLARATIONS].0 != 0 {
-            return Err(RecordRead::BadByte { at: field_of(DECLARATIONS), what: "declarations in an error record" });
+            return Err(RecordRead::BadByte {
+                at: field_of(DECLARATIONS),
+                what: "declarations in an error record",
+            });
         }
         let name = ((le32(bytes, NAME_AT) as usize), (le32(bytes, NAME_AT + 4) as usize));
         if name.0.checked_add(name.1).map_or(true, |e| e > sections[STRINGS].0) {
             return Err(RecordRead::Past { table: "crate name", at: NAME_AT });
         }
         let proc = CrateItemKey(key_at(bytes, PROC_AT).0);
-        Ok(Head { key: CrateItemKey(key_at(bytes, 8).0), root: key_at(bytes, 40), edition, proc_key: has_proc.then_some(proc), errored, name, sections })
+        Ok(Head {
+            key: CrateItemKey(key_at(bytes, 8).0),
+            root: key_at(bytes, 40),
+            edition,
+            proc_key: has_proc.then_some(proc),
+            errored,
+            name,
+            sections,
+        })
     }
 }
 
@@ -639,7 +709,8 @@ fn read_module(part: &[u8], module: ItemKey, holds: Holds) -> Result<ScopeView<'
     if view.module() != module {
         return Err(RecordRead::NotItsScope { module, found: view.module() });
     }
-    if holds == Holds::Exports && (view.textual().next().is_some() || view.marks().next().is_some()) {
+    if holds == Holds::Exports && (view.textual().next().is_some() || view.marks().next().is_some())
+    {
         return Err(RecordRead::NotExports { module });
     }
     Ok(view)
@@ -653,23 +724,32 @@ fn read_module(part: &[u8], module: ItemKey, holds: Holds) -> Result<ScopeView<'
 fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> {
     let head = Head::read(bytes, holds)?;
     if holds == Holds::Inner && head.sections[DECLARATIONS].0 != 0 {
-        return Err(RecordRead::BadByte { at: field_of(DECLARATIONS), what: "declarations in an inner record" });
+        return Err(RecordRead::BadByte {
+            at: field_of(DECLARATIONS),
+            what: "declarations in an inner record",
+        });
     }
     let (strings_len, strings_at) = head.sections[STRINGS];
     // The texts in the writer's order (the name, each enum's variants, each macro's name and
     // texts), each where the one before ends, so the strings are covered exactly once: a
     // strings count a byte long too many is refused, not read as a zero nothing names.
-    let strings = core::str::from_utf8(&bytes[strings_at..strings_at + strings_len])
-        .map_err(|error| RecordRead::Utf8 { table: "strings", at: strings_at + error.valid_up_to() })?;
+    let strings =
+        core::str::from_utf8(&bytes[strings_at..strings_at + strings_len]).map_err(|error| {
+            RecordRead::Utf8 { table: "strings", at: strings_at + error.valid_up_to() }
+        })?;
     let strings_end = core::cell::Cell::new(0usize);
-    let text = |table: &'static str, field: usize, at: usize, len: usize| -> Result<&'a str, RecordRead> {
-        if at != strings_end.get() {
-            return Err(RecordRead::Misplaced { table, at: field });
-        }
-        let end = at.checked_add(len).filter(|e| *e <= strings_len).ok_or(RecordRead::Past { table, at: field + 4 })?;
-        strings_end.set(end);
-        strings.get(at..end).ok_or(RecordRead::Utf8 { table, at: field })
-    };
+    let text =
+        |table: &'static str, field: usize, at: usize, len: usize| -> Result<&'a str, RecordRead> {
+            if at != strings_end.get() {
+                return Err(RecordRead::Misplaced { table, at: field });
+            }
+            let end = at
+                .checked_add(len)
+                .filter(|e| *e <= strings_len)
+                .ok_or(RecordRead::Past { table, at: field + 4 })?;
+            strings_end.set(end);
+            strings.get(at..end).ok_or(RecordRead::Utf8 { table, at: field })
+        };
     let name = text("crate name", NAME_AT, head.name.0, head.name.1)?;
     for section in [REACHES, MODULES, ENUMS, MACROS] {
         increasing(bytes, &head, section)?;
@@ -686,8 +766,12 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
         if at != scope_end {
             return Err(RecordRead::Misplaced { table: "module scope", at: row + 32 });
         }
-        let end = at.checked_add(len).filter(|e| *e <= blob_len).ok_or(RecordRead::Past { table: "module scope", at: row + 36 })?;
-        scope_end = crate::names_record::padded_end(end).ok_or(RecordRead::Past { table: "module scope", at: row + 36 })?;
+        let end = at
+            .checked_add(len)
+            .filter(|e| *e <= blob_len)
+            .ok_or(RecordRead::Past { table: "module scope", at: row + 36 })?;
+        scope_end = crate::names_record::padded_end(end)
+            .ok_or(RecordRead::Past { table: "module scope", at: row + 36 })?;
         if scope_end > blob_len {
             return Err(RecordRead::Past { table: "module scope", at: row + 36 });
         }
@@ -703,20 +787,30 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
         let (first, n) = (le32(bytes, row + 40), (le32(bytes, row + 44) as usize));
         if first == NONE {
             if n != 0 {
-                return Err(RecordRead::BadByte { at: row + 44, what: "chain length of a module with no chain" });
+                return Err(RecordRead::BadByte {
+                    at: row + 44,
+                    what: "chain length of a module with no chain",
+                });
             }
         } else {
             if (first as usize) != chain_end {
                 return Err(RecordRead::Misplaced { table: "chain keys", at: row + 40 });
             }
-            chain_end = chain_end.checked_add(n).filter(|e| *e <= chain_keys).ok_or(RecordRead::Past { table: "chain keys", at: row + 44 })?;
+            chain_end = chain_end
+                .checked_add(n)
+                .filter(|e| *e <= chain_keys)
+                .ok_or(RecordRead::Past { table: "chain keys", at: row + 44 })?;
         }
     }
     if scope_end != blob_len {
         return Err(RecordRead::Layout { table: "module rows", next: "blob", at: field_of(BLOB) });
     }
     if chain_end != chain_keys {
-        return Err(RecordRead::Layout { table: "module rows", next: "chain keys", at: field_of(CHAINS) });
+        return Err(RecordRead::Layout {
+            table: "module rows",
+            next: "chain keys",
+            at: field_of(CHAINS),
+        });
     }
 
     let (enums, enums_at) = head.sections[ENUMS];
@@ -728,22 +822,39 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
         if first != variant_end {
             return Err(RecordRead::Misplaced { table: "variant rows", at: row + 32 });
         }
-        variant_end = first.checked_add(count).filter(|e| *e <= variants).ok_or(RecordRead::Past { table: "variant rows", at: row + 36 })?;
+        variant_end = first
+            .checked_add(count)
+            .filter(|e| *e <= variants)
+            .ok_or(RecordRead::Past { table: "variant rows", at: row + 36 })?;
         for k in first..variant_end {
             let v = variants_at + k * VARIANT_ROW;
-            text("variant name", v + 32, le32(bytes, v + 32) as usize, le32(bytes, v + 36) as usize)?;
+            text(
+                "variant name",
+                v + 32,
+                le32(bytes, v + 32) as usize,
+                le32(bytes, v + 36) as usize,
+            )?;
             flag(bytes, v + 40, "variant record flag")?;
             zeros(bytes, v + 41..v + VARIANT_ROW, "variant row pad")?;
         }
     }
     if variant_end != variants {
-        return Err(RecordRead::Layout { table: "enum rows", next: "variant rows", at: field_of(VARIANTS) });
+        return Err(RecordRead::Layout {
+            table: "enum rows",
+            next: "variant rows",
+            at: field_of(VARIANTS),
+        });
     }
 
     let (macros, macros_at) = head.sections[MACROS];
     for i in 0..macros {
         let row = macros_at + i * MACRO_ROW;
-        text("macro name", row + 64, le32(bytes, row + 64) as usize, le32(bytes, row + 68) as usize)?;
+        text(
+            "macro name",
+            row + 64,
+            le32(bytes, row + 64) as usize,
+            le32(bytes, row + 68) as usize,
+        )?;
         flag(bytes, row + 88, "macro export flag")?;
         flag(bytes, row + 89, "macro local-inner flag")?;
         let extra = bytes[row + 91];
@@ -758,11 +869,13 @@ fn check<'a>(bytes: &'a [u8], holds: Holds) -> Result<Verified<'a>, RecordRead> 
             }
             1 => (flag(bytes, row + 91, "2.0 macro has-params flag")?, true),
             3 => {
-                CallShape::from_byte(extra).ok_or(RecordRead::BadByte { at: row + 91, what: "call shape" })?;
+                CallShape::from_byte(extra)
+                    .ok_or(RecordRead::BadByte { at: row + 91, what: "call shape" })?;
                 (false, false)
             }
             4 => {
-                ProcKind::from_byte(extra).ok_or(RecordRead::BadByte { at: row + 91, what: "proc-macro kind" })?;
+                ProcKind::from_byte(extra)
+                    .ok_or(RecordRead::BadByte { at: row + 91, what: "proc-macro kind" })?;
                 (true, false)
             }
             _ => return Err(RecordRead::BadByte { at: row + 90, what: "macro body tag" }),
@@ -804,10 +917,19 @@ fn check_header_only(bytes: &[u8]) -> Result<Verified<'_>, RecordRead> {
 /// name on the current borrow before exposing it as a string.
 fn lazy_with_ordered_modules(bytes: &[u8], head: Head) -> Result<Verified<'_>, RecordRead> {
     let (strings_len, strings_at) = head.sections[STRINGS];
-    let name_end = head.name.0.checked_add(head.name.1).filter(|e| *e <= strings_len).ok_or(RecordRead::Past { table: "crate name", at: NAME_AT })?;
-    let name_slice = bytes.get(strings_at + head.name.0..strings_at + name_end).ok_or(RecordRead::Past { table: "crate name", at: NAME_AT })?;
-    let name = core::str::from_utf8(name_slice)
-        .map_err(|error| RecordRead::Utf8 { table: "crate name", at: strings_at + head.name.0 + error.valid_up_to() })?;
+    let name_end = head
+        .name
+        .0
+        .checked_add(head.name.1)
+        .filter(|e| *e <= strings_len)
+        .ok_or(RecordRead::Past { table: "crate name", at: NAME_AT })?;
+    let name_slice = bytes
+        .get(strings_at + head.name.0..strings_at + name_end)
+        .ok_or(RecordRead::Past { table: "crate name", at: NAME_AT })?;
+    let name = core::str::from_utf8(name_slice).map_err(|error| RecordRead::Utf8 {
+        table: "crate name",
+        at: strings_at + head.name.0 + error.valid_up_to(),
+    })?;
     Ok(Verified { bytes, head, name, mode: CheckMode::Lazy(&[]) })
 }
 
@@ -881,7 +1003,10 @@ impl<'a> Verified<'a> {
     /// As [`Verified::check_header`], attaching a branded zero-initialized per-module
     /// verification bitmap so each accessed module's `ScopeView::read` runs at most once across
     /// concurrent readers.
-    pub fn check_header_with_bitmap<const WORDS: usize>(bytes: &'a [u8], bitmap: &'a ModuleBitmap<'a, WORDS>) -> Result<Verified<'a>, RecordRead> {
+    pub fn check_header_with_bitmap<const WORDS: usize>(
+        bytes: &'a [u8],
+        bitmap: &'a ModuleBitmap<'a, WORDS>,
+    ) -> Result<Verified<'a>, RecordRead> {
         let mut proof = check_header_only(bytes)?;
         proof.mode = CheckMode::Lazy(bitmap.slice_for(bytes));
         Ok(proof)
@@ -908,7 +1033,12 @@ impl<'a> Verified<'a> {
         // these private bits, after checking the corresponding exports scope.
         let words = unsafe { cache.for_record(self.bytes, self.head.key) };
         let Some(words) = words else { return self };
-        Verified { bytes: self.bytes, head: self.head, name: self.name, mode: CheckMode::Lazy(words) }
+        Verified {
+            bytes: self.bytes,
+            head: self.head,
+            name: self.name,
+            mode: CheckMode::Lazy(words),
+        }
     }
 
     /// The crate the record is of.
@@ -1014,7 +1144,11 @@ impl CheckedHead {
     }
 
     /// Like [`Self::try_rebind_with_bitmap`], treating validation errors as cache misses.
-    pub fn rebind_with_bitmap<'a, const WORDS: usize>(self, bytes: &'a [u8], bitmap: &'a ModuleBitmap<'a, WORDS>) -> Option<Verified<'a>> {
+    pub fn rebind_with_bitmap<'a, const WORDS: usize>(
+        self,
+        bytes: &'a [u8],
+        bitmap: &'a ModuleBitmap<'a, WORDS>,
+    ) -> Option<Verified<'a>> {
         match self.try_rebind_with_bitmap(bytes, bitmap) {
             Ok(proof) => proof,
             Err(_) => None,
@@ -1122,7 +1256,9 @@ impl<'a> DepRecord<'a> {
         let reopen = || unsafe { ScopeView::trusted(part) };
         let view = match self.mode {
             CheckMode::Full(_) => reopen(),
-            CheckMode::Lazy(words) => verify_module(words, index, || read_module(part, module, Holds::Exports), reopen)?,
+            CheckMode::Lazy(words) => {
+                verify_module(words, index, || read_module(part, module, Holds::Exports), reopen)?
+            }
         };
         Ok(Some(view))
     }
@@ -1187,7 +1323,8 @@ impl<'a> DepRecord<'a> {
         if end_variants > self.head.sections[VARIANTS].0 {
             return None;
         }
-        let rows_at = self.head.sections[VARIANTS].1.checked_add(first.checked_mul(VARIANT_ROW)?)?;
+        let rows_at =
+            self.head.sections[VARIANTS].1.checked_add(first.checked_mul(VARIANT_ROW)?)?;
         let (strings_len, strings_at) = self.head.sections[STRINGS];
         if matches!(self.mode, CheckMode::Lazy(_)) {
             for k in 0..count {
@@ -1221,11 +1358,16 @@ impl<'a> DepRecord<'a> {
 
     fn macro_at(&self, row: usize) -> Option<MacroSrc<'a>> {
         let bytes: &'a [u8] = self.bytes;
-        let range = |field: usize| self.checked_text(le32(bytes, field) as usize, le32(bytes, field + 4) as usize);
+        let range = |field: usize| {
+            self.checked_text(le32(bytes, field) as usize, le32(bytes, field + 4) as usize)
+        };
         let extra = bytes[row + 91];
         let body = match bytes[row + 90] {
             0 => MacroBody::Rules(range(row + 72)?),
-            1 => MacroBody::Macro2 { params: if extra != 0 { Some(range(row + 72)?) } else { None }, body: range(row + 80)? },
+            1 => MacroBody::Macro2 {
+                params: if extra != 0 { Some(range(row + 72)?) } else { None },
+                body: range(row + 80)?,
+            },
             2 => MacroBody::BuiltinFn(range(row + 72)?),
             3 => MacroBody::BuiltinOther(CallShape::from_byte(extra)?),
             4 => MacroBody::Proc { kind: ProcKind::from_byte(extra)?, helpers: range(row + 72)? },
@@ -1458,13 +1600,26 @@ mod bzcs_v12_export_bloom_tests {
             assert_eq!(record.bloom, actual);
             assert_eq!(record.bloom, expected);
         };
-        scope.globs.push(GlobEdge { source: Def::module(key("sub")), vis: Visibility::Restricted(root), expansion: 0 });
-        scope.macro_exports.push(TextualDef { name: "made", def: key("made"), expansion: 1, shapes: crate::MacroShapes::FN_LIKE });
+        scope.globs.push(GlobEdge {
+            source: Def::module(key("sub")),
+            vis: Visibility::Restricted(root),
+            expansion: 0,
+        });
+        scope.macro_exports.push(TextualDef {
+            name: "made",
+            def: key("made"),
+            expansion: 1,
+            shapes: crate::MacroShapes::FN_LIKE,
+        });
         check(scope, name_bloom_bits(Namespace::Macros, "made"));
         scope.globs[0].vis = Visibility::Restricted(key("ancestor"));
         check(scope, u128::MAX);
         scope.globs.clear();
-        for why in [blaze_surface::RefusedWhy::BuildScriptOutputs, blaze_surface::RefusedWhy::UnknownEnv, blaze_surface::RefusedWhy::Expansion] {
+        for why in [
+            blaze_surface::RefusedWhy::BuildScriptOutputs,
+            blaze_surface::RefusedWhy::UnknownEnv,
+            blaze_surface::RefusedWhy::Expansion,
+        ] {
             scope.errors.clear();
             scope.errors.push(ScopeError::Refused { call: key("call"), name: "made", why });
             check(scope, u128::MAX);
@@ -1473,13 +1628,19 @@ mod bzcs_v12_export_bloom_tests {
 
     #[test]
     fn export_bloom_zero_false_negatives_and_checked_canonical() {
-        const NAMES: [&str; 12] = ["alpha", "beta", "gamma", "delta", "eps", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu"];
+        const NAMES: [&str; 12] = [
+            "alpha", "beta", "gamma", "delta", "eps", "zeta", "eta", "theta", "iota", "kappa",
+            "lambda", "mu",
+        ];
         const NSS: [Namespace; 3] = [Namespace::Types, Namespace::Values, Namespace::Macros];
 
         blaze_sim::check(Config::cases(200), |tape| {
             let arena = crate::resolve::ScopeStorage::default();
             let bump = &arena;
-            let krate = CrateItemKey(ContentId::of("bzcs v12 krate", &[u8::try_from(tape.range(0..256, "k")).expect("byte draw")]));
+            let krate = CrateItemKey(ContentId::of(
+                "bzcs v12 krate",
+                &[u8::try_from(tape.range(0..256, "k")).expect("byte draw")],
+            ));
             let root = key("root");
             let sub = key("sub");
 
@@ -1497,7 +1658,13 @@ mod bzcs_v12_export_bloom_tests {
                     sb_root.bindings.push(ScopeEntry {
                         ns,
                         name,
-                        binding: Binding { def, vis, origin: Origin::Declared, expansion: 0, state: BindingState::Determined },
+                        binding: Binding {
+                            def,
+                            vis,
+                            origin: Origin::Declared,
+                            expansion: 0,
+                            state: BindingState::Determined,
+                        },
                     });
                     if is_pub {
                         exported.push((ns, name));
@@ -1507,12 +1674,18 @@ mod bzcs_v12_export_bloom_tests {
             sb_root.bindings.sort_unstable_by(|a, b| (a.ns, a.name).cmp(&(b.ns, b.name)));
             let has_glob = tape.bool("glob");
             if has_glob {
-                sb_root.globs.push(GlobEdge { source: Def::module(sub), vis: Visibility::Public, expansion: 0 });
+                sb_root.globs.push(GlobEdge {
+                    source: Def::module(sub),
+                    vis: Visibility::Public,
+                    expansion: 0,
+                });
             }
-            let root_scope = sb_root.write().map_err(|e| Broke::Oracle(std::format!("write scope: {e:?}")))?;
+            let root_scope =
+                sb_root.write().map_err(|e| Broke::Oracle(std::format!("write scope: {e:?}")))?;
             let root_scope = encoded(root, sb_root, root_scope);
             let sub_builder = ScopeBuilder::<&str>::new(sub);
-            let sub_scope = sub_builder.write().map_err(|e| Broke::Oracle(std::format!("write sub: {e:?}")))?;
+            let sub_scope =
+                sub_builder.write().map_err(|e| Broke::Oracle(std::format!("write sub: {e:?}")))?;
             let mods = [
                 Module { key: root, scope: &root_scope.bytes, chain: None },
                 Module { key: sub, scope: &sub_scope, chain: Some(&[sub, root]) },
@@ -1530,14 +1703,17 @@ mod bzcs_v12_export_bloom_tests {
                 macros: &[],
                 macro_effects: None,
             };
-            let raw = write(&parts).map_err(|e| Broke::Oracle(std::format!("write bzcs: {e:?}")))?;
+            let raw =
+                write(&parts).map_err(|e| Broke::Oracle(std::format!("write bzcs: {e:?}")))?;
             let direct = write_with_blooms(&parts, &[root_scope.bloom, 0], Some(&[]))
                 .map_err(|e| Broke::Oracle(std::format!("write with builder masks: {e:?}")))?;
             assert_eq!(direct.as_slice(), raw.as_slice());
             let aligned_bytes = crate::resolve::aligned(&raw, bump);
-            let verified = Verified::check(aligned_bytes).map_err(|e| Broke::Oracle(std::format!("check: {e:?}")))?;
+            let verified = Verified::check(aligned_bytes)
+                .map_err(|e| Broke::Oracle(std::format!("check: {e:?}")))?;
             let dep = DepRecord::open(verified);
-            let lazy = Verified::check_header(aligned_bytes).map_err(|e| Broke::Oracle(std::format!("check header: {e:?}")))?;
+            let lazy = Verified::check_header(aligned_bytes)
+                .map_err(|e| Broke::Oracle(std::format!("check header: {e:?}")))?;
             assert_eq!(dep.name(), parts.name);
             assert_eq!(DepRecord::open(lazy).name(), parts.name);
 
@@ -1549,14 +1725,20 @@ mod bzcs_v12_export_bloom_tests {
             }
             // Public glob forces u128::MAX.
             if has_glob && dep.module_export_bloom(root) != Some(u128::MAX) {
-                return Err(Broke::Oracle(alloc::string::String::from("exported glob must store u128::MAX bloom")));
+                return Err(Broke::Oracle(alloc::string::String::from(
+                    "exported glob must store u128::MAX bloom",
+                )));
             }
             // Empty submodule exports nothing and absent module returns false.
             if dep.module_export_bloom(sub) != Some(0) {
-                return Err(Broke::Oracle(alloc::string::String::from("empty module must store 0 bloom")));
+                return Err(Broke::Oracle(alloc::string::String::from(
+                    "empty module must store 0 bloom",
+                )));
             }
             if dep.may_export(key("absent"), Namespace::Types, "alpha") {
-                return Err(Broke::Oracle(alloc::string::String::from("absent module must return false")));
+                return Err(Broke::Oracle(alloc::string::String::from(
+                    "absent module must return false",
+                )));
             }
             Ok(())
         });
@@ -1608,14 +1790,19 @@ mod bzcs_v12_export_bloom_tests {
         let copied = crate::resolve::aligned(&raw, bump);
         let other = Verified::check_header(copied).expect("intact outer header");
         let corrupt = DepRecord::open(other.bind_cache(&cache));
-        assert!(matches!(corrupt.try_scope(root), Err(RecordRead::Scope { module, .. }) if module == root));
+        assert!(
+            matches!(corrupt.try_scope(root), Err(RecordRead::Scope { module, .. }) if module == root)
+        );
         assert!(corrupt.scope(root).is_none());
         assert!(Verified::check(copied).is_err());
         raw[blob_at] ^= 1;
         let mod_at = le32(&raw, field_of(MODULES) + 4) as usize;
         raw[mod_at + 48] ^= 0xFF;
         let aligned_corrupt = crate::resolve::aligned(&raw, bump);
-        assert!(matches!(Verified::check(aligned_corrupt), Err(RecordRead::BadByte { what: "module export bloom", .. })));
+        assert!(matches!(
+            Verified::check(aligned_corrupt),
+            Err(RecordRead::BadByte { what: "module export bloom", .. })
+        ));
     }
 }
 
@@ -1658,7 +1845,13 @@ pub(crate) fn is_exported_vis(module: ItemKey, vis: blaze_surface::Visibility) -
 /// `may_export` has zero false negatives); otherwise the bitwise OR of [`name_bloom_bits`] over
 /// every exported binding and every `#[macro_export]` definition in `view`.
 pub fn mod_export_bloom(view: &ScopeView<'_>, module: ItemKey) -> u128 {
-    export_bloom(module, view.refused().is_some(), view.globs(), view.bindings(), view.macro_exports())
+    export_bloom(
+        module,
+        view.refused().is_some(),
+        view.globs(),
+        view.bindings(),
+        view.macro_exports(),
+    )
 }
 
 fn export_bloom<'a>(

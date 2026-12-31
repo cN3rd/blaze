@@ -30,7 +30,6 @@
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), bounded (Rule 18), explicit
 //! allocator only.
 
-
 use super::dce::clear_code_columns;
 use super::{
     SimplifyError,
@@ -181,12 +180,7 @@ fn push_jump(func: &mut Func, target: u32, args: &[u32]) -> u32 {
     push_inst(func, Op::Jump, Flags::NONE, Ty::NONE, idx, 0)
 }
 
-fn push_target_intrinsic(
-    func: &mut Func,
-    id: IntrinsicId,
-    ret_ty: Ty,
-    args: &[u32],
-) -> u32 {
+fn push_target_intrinsic(func: &mut Func, id: IntrinsicId, ret_ty: Ty, args: &[u32]) -> u32 {
     let idx = to_u32(func.extra.len());
     func.extra.push(id.0);
     func.extra.push(to_u32(args.len()));
@@ -198,12 +192,7 @@ fn push_target_intrinsic(
 
 /// Ensures target intrinsic `name` with signature `(params...) -> ret` exists in `func.intrinsics`,
 /// preserving canonical CSR tiling of `sigs`/`sig_params` and `intrinsics`/`names`.
-fn ensure_intrinsic(
-    func: &mut Func,
-    name: &str,
-    params: &[Ty],
-    ret: Ty,
-) -> IntrinsicId {
+fn ensure_intrinsic(func: &mut Func, name: &str, params: &[Ty], ret: Ty) -> IntrinsicId {
     let want = name.as_bytes();
     let want_params_u16 = to_u16(params.len());
     let c_conv = Conv::C.to_byte();
@@ -286,12 +275,7 @@ fn ensure_intrinsic(
 
 /// Checks that SSA value `val` is defined in a block dominating `target_blk` (forward references in
 /// non-RPO layouts are patched via `ValFixup`).
-fn is_ready_invariant(
-    inst_block: &[u32],
-    cfg: &CfgAnalysis,
-    val: u32,
-    target_blk: u32,
-) -> bool {
+fn is_ready_invariant(inst_block: &[u32], cfg: &CfgAnalysis, val: u32, target_blk: u32) -> bool {
     let def_blk = at(inst_block, to_idx(val));
     cfg.dominates(def_blk, target_blk)
 }
@@ -315,11 +299,7 @@ struct CfgInfo {
     cfg: CfgAnalysis,
 }
 
-fn build_cfg_info(
-    view: &View<'_>,
-) -> Result<CfgInfo, SimplifyError> {
-
-
+fn build_cfg_info(view: &View<'_>) -> Result<CfgInfo, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     let mut inst_block = super::scratch_filled(len, 0u32);
@@ -424,13 +404,7 @@ fn unwrap_unit_scale(view: &View<'_>, cfg: &CfgInfo, mut v: u32, body: u32) -> u
 }
 
 #[inline]
-fn is_ptr_step1(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    body: u32,
-    step_v: u32,
-    ptr_iv: u32,
-) -> bool {
+fn is_ptr_step1(view: &View<'_>, cfg: &CfgInfo, body: u32, step_v: u32, ptr_iv: u32) -> bool {
     let si = to_idx(step_v);
     if at(&cfg.inst_block, si) != body || view.op(si) != Op::PtrAdd {
         return false;
@@ -440,13 +414,7 @@ fn is_ptr_step1(
 }
 
 #[inline]
-fn is_int_step1(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    body: u32,
-    step_v: u32,
-    iv: u32,
-) -> bool {
+fn is_int_step1(view: &View<'_>, cfg: &CfgInfo, body: u32, step_v: u32, iv: u32) -> bool {
     let si = to_idx(step_v);
     if at(&cfg.inst_block, si) != body || view.op(si) != Op::Add {
         return false;
@@ -460,11 +428,7 @@ fn is_int_step1(
 /// Matches a counted or pointer-IV byte loop (`HeaderBody` or `SingleBlock`) with 1..=3 params:
 /// - Counted `Ty::I64` IV (`iv += 1`, `iv < bound` or `iv != bound` from 0) + optional `acc`.
 /// - Pointer `Ty::PTR` IV (`p0 += 1`, `p0 != end` / `p0 < end`) + optional lockstep `p1 += 1` + optional `acc`.
-fn match_counted_loop(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    header: u32,
-) -> Option<CountedLoop> {
+fn match_counted_loop(view: &View<'_>, cfg: &CfgInfo, header: u32) -> Option<CountedLoop> {
     if view.block_kind(Block(header)) != BlockKind::Normal {
         return None;
     }
@@ -1117,11 +1081,7 @@ fn match_lut_index_expr(
     Some((load_cand, mode))
 }
 
-fn find_lut_plan(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    enable_dotprod: bool,
-) -> Option<LutPlan> {
+fn find_lut_plan(view: &View<'_>, cfg: &CfgInfo, enable_dotprod: bool) -> Option<LutPlan> {
     for h in 1..view.blocks() {
         let Some(lp) = match_counted_loop(view, cfg, to_u32(h)) else {
             continue;
@@ -1267,11 +1227,7 @@ fn find_lut_plan(
     None
 }
 
-fn apply_lut_plan(
-    view: &View<'_>,
-    plan: LutPlan,
-) -> Result<Func, SimplifyError> {
-
+fn apply_lut_plan(view: &View<'_>, plan: LutPlan) -> Result<Func, SimplifyError> {
     let Some(v16i8) = Ty::vector(Scalar::I8, 16) else {
         return Err(SimplifyError::Refused { inst: 0, what: "vector type <16 x i8>" });
     };
@@ -1804,9 +1760,7 @@ fn apply_lut_plan(
 /// high-nibble `lut[src[i] >> 4]`, and LUT reductions) into 4x-unrolled (64 B/iter) NEON `TBL`
 /// loops (`"blaze.neon.tbl16"` / `"blaze.neon.tbl64"`) with sound alias guards and scalar tail.
 /// Widening sums require FEAT_DotProd. Use `lower_simd_idioms` to disable them.
-pub fn lower_byte_lut_loops(
-    view: View<'_>,
-) -> Result<SimdIdiomOutput, SimplifyError> {
+pub fn lower_byte_lut_loops(view: View<'_>) -> Result<SimdIdiomOutput, SimplifyError> {
     lower_lut_with_features(view, true)
 }
 
@@ -1814,12 +1768,8 @@ fn lower_lut_with_features(
     view: View<'_>,
     enable_dotprod: bool,
 ) -> Result<SimdIdiomOutput, SimplifyError> {
-
     if view.blocks() < 3 || view.head.ptr_bits != 64 {
-        return Ok(SimdIdiomOutput {
-            func: view.to_func_in(),
-            stats: SimdIdiomStats::default(),
-        });
+        return Ok(SimdIdiomOutput { func: view.to_func_in(), stats: SimdIdiomStats::default() });
     }
 
     let mut current: Option<Func> = None;
@@ -2019,11 +1969,7 @@ fn find_dotprod_plan(view: &View<'_>, cfg: &CfgInfo) -> Option<DotProdPlan> {
     None
 }
 
-fn apply_dotprod_plan(
-    view: &View<'_>,
-    plan: DotProdPlan,
-) -> Result<Func, SimplifyError> {
-
+fn apply_dotprod_plan(view: &View<'_>, plan: DotProdPlan) -> Result<Func, SimplifyError> {
     let Some(v16i8) = Ty::vector(Scalar::I8, 16) else {
         return Err(SimplifyError::Refused { inst: 0, what: "vector type <16 x i8>" });
     };
@@ -2345,15 +2291,9 @@ fn apply_dotprod_plan(
 /// Lowers widening `i8`/`u8` dot-product loops into 4x-unrolled (64 MACs/iter) NEON `SDOT`/`UDOT`
 /// loops (`"blaze.neon.sdot"` / `"blaze.neon.udot"`) with 4 independent `<4 x i32>` accumulators,
 /// horizontal `Op::ReduceAdd`, overflow-free chunking for `i64`, and scalar tail.
-pub fn lower_dotprod_loops(
-    view: View<'_>,
-) -> Result<SimdIdiomOutput, SimplifyError> {
-
+pub fn lower_dotprod_loops(view: View<'_>) -> Result<SimdIdiomOutput, SimplifyError> {
     if view.blocks() < 3 || view.head.ptr_bits != 64 {
-        return Ok(SimdIdiomOutput {
-            func: view.to_func_in(),
-            stats: SimdIdiomStats::default(),
-        });
+        return Ok(SimdIdiomOutput { func: view.to_func_in(), stats: SimdIdiomStats::default() });
     }
 
     let mut current: Option<Func> = None;
@@ -2527,12 +2467,7 @@ fn resolve_trampoline(
     Some((blk, args_start, args_len))
 }
 
-fn match_compare_swap_diamond(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    blk: u32,
-) -> Option<DiamondRewrite> {
-
+fn match_compare_swap_diamond(view: &View<'_>, cfg: &CfgInfo, blk: u32) -> Option<DiamondRewrite> {
     if to_idx(blk) >= view.blocks() {
         return None;
     }
@@ -2624,17 +2559,11 @@ fn match_compare_swap_diamond(
 /// Canonicalizes `Select`-based compare-swap pairs and conditional compare-and-swap CFG diamonds
 /// into pure branchless `Smin`/`Smax` or `Umin`/`Umax` operations, then runs `dead` to collapse
 /// now-trivial branches and coalesce straight-line sorting networks into a single basic block.
-pub fn lower_sorting_networks(
-    view: View<'_>,
-) -> Result<SimdIdiomOutput, SimplifyError> {
-
+pub fn lower_sorting_networks(view: View<'_>) -> Result<SimdIdiomOutput, SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks == 0 || len == 0 {
-        return Ok(SimdIdiomOutput {
-            func: view.to_func_in(),
-            stats: SimdIdiomStats::default(),
-        });
+        return Ok(SimdIdiomOutput { func: view.to_func_in(), stats: SimdIdiomStats::default() });
     }
 
     let cfg = build_cfg_info(&view)?;
@@ -2709,10 +2638,7 @@ pub fn lower_sorting_networks(
 
     let total_swaps = sel_swaps.saturating_add(diamond_swaps);
     if total_swaps == 0 {
-        return Ok(SimdIdiomOutput {
-            func: view.to_func_in(),
-            stats: SimdIdiomStats::default(),
-        });
+        return Ok(SimdIdiomOutput { func: view.to_func_in(), stats: SimdIdiomStats::default() });
     }
 
     let mut func = view.to_func_in();
@@ -2837,12 +2763,7 @@ pub fn lower_sorting_networks(
 
 /// Emits a single branchless compare-exchange `(min(a, b), max(a, b))` into `b`.
 #[inline]
-fn emit_cas<S: Sink>(
-    b: &mut Builder<S>,
-    a: Value,
-    c: Value,
-    signed: bool,
-) -> (Value, Value) {
+fn emit_cas<S: Sink>(b: &mut Builder<S>, a: Value, c: Value, signed: bool) -> (Value, Value) {
     let (min_op, max_op) = if signed { (Op::Smin, Op::Smax) } else { (Op::Umin, Op::Umax) };
     let lo = b.binary(min_op, Flags::NONE, a, c);
     let hi = b.binary(max_op, Flags::NONE, a, c);
@@ -2912,10 +2833,7 @@ fn check_sort_elem_ty(elem_ty: Ty) -> Result<(), SimplifyError> {
 /// Builds a verified standalone branchless 4-element sorting network LIR function
 /// `fn(x0, x1, x2, x3) -> (y0, y1, y2, y3)` of integer scalar or SIMD vector type `elem_ty`
 /// using 5 compare-exchange stages (`Smin`/`Smax` or `Umin`/`Umax`, depth 3, zero branches).
-pub fn emit_sort4_network(
-    elem_ty: Ty,
-    signed: bool,
-) -> Result<Func, SimplifyError> {
+pub fn emit_sort4_network(elem_ty: Ty, signed: bool) -> Result<Func, SimplifyError> {
     check_sort_elem_ty(elem_ty)?;
     let mut b = Builder::<Full>::new(64);
     let p = Param::of(elem_ty);
@@ -2935,10 +2853,7 @@ pub fn emit_sort4_network(
 /// Builds a verified standalone branchless 8-element sorting network LIR function
 /// `fn(x0..x7) -> (y0..y7)` of integer scalar or SIMD vector type `elem_ty`
 /// using 19 compare-exchange stages (Batcher odd-even merge, depth 6, zero branches).
-pub fn emit_sort8_network(
-    elem_ty: Ty,
-    signed: bool,
-) -> Result<Func, SimplifyError> {
+pub fn emit_sort8_network(elem_ty: Ty, signed: bool) -> Result<Func, SimplifyError> {
     check_sort_elem_ty(elem_ty)?;
     let mut b = Builder::<Full>::new(64);
     let p = Param::of(elem_ty);
@@ -3278,13 +3193,7 @@ fn ordered_crc_header_args(iv_pos: usize, iv_val: EmitVal, crc_val: EmitVal) -> 
 }
 
 #[inline]
-fn is_crc_lshr8(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    val: u32,
-    crc_param: u32,
-    body: u32,
-) -> bool {
+fn is_crc_lshr8(view: &View<'_>, cfg: &CfgInfo, val: u32, crc_param: u32, body: u32) -> bool {
     let vi = to_idx(val);
     if at(&cfg.inst_block, vi) != body || view.op(vi) != Op::Lshr {
         return false;
@@ -3364,12 +3273,7 @@ fn is_crc_low8(
 }
 
 /// Traces a zero-extended byte value (optionally masked by `0xff`) to its non-volatile `Ty::I8` load.
-fn match_crc_byte_load_val(
-    view: &View<'_>,
-    cfg: &CfgInfo,
-    val: u32,
-    body: u32,
-) -> Option<usize> {
+fn match_crc_byte_load_val(view: &View<'_>, cfg: &CfgInfo, val: u32, body: u32) -> Option<usize> {
     let mut cur = to_idx(val);
     for _ in 0..3 {
         if at(&cfg.inst_block, cur) != body {
@@ -4116,11 +4020,7 @@ fn emit_verify_and_fast_crc_path(
     }
 }
 
-fn apply_crc32_plan(
-    view: &View<'_>,
-    plan: Crc32Plan,
-) -> Result<Func, SimplifyError> {
-
+fn apply_crc32_plan(view: &View<'_>, plan: Crc32Plan) -> Result<Func, SimplifyError> {
     let single_exit_old = match plan.shape {
         LoopShape::HeaderBody => NONE,
         LoopShape::SingleBlock { exit } => exit,
@@ -4444,15 +4344,9 @@ fn apply_crc32_plan(
 /// table check (`blaze.a64.crc32{,c}b`) and 4x-unrolled 32 B/iter & 8 B/iter hardware
 /// `FEAT_CRC32` (`blaze.a64.crc32{,c}x`) fast path, keeping the original scalar loop for `< 8` B
 /// tails and any non-matching lookup table.
-pub fn lower_crc32_table_loops(
-    view: View<'_>,
-) -> Result<SimdIdiomOutput, SimplifyError> {
-
+pub fn lower_crc32_table_loops(view: View<'_>) -> Result<SimdIdiomOutput, SimplifyError> {
     if view.blocks() < 3 || view.head.ptr_bits != 64 {
-        return Ok(SimdIdiomOutput {
-            func: view.to_func_in(),
-            stats: SimdIdiomStats::default(),
-        });
+        return Ok(SimdIdiomOutput { func: view.to_func_in(), stats: SimdIdiomStats::default() });
     }
 
     let mut current: Option<Func> = None;
@@ -4565,7 +4459,6 @@ pub fn lower_simd_idioms(
 #[cfg(test)]
 mod tests {
 
-
     use super::{
         A64_CRC32B_INTRINSIC, A64_CRC32CB_INTRINSIC, A64_CRC32CX_INTRINSIC, A64_CRC32X_INTRINSIC,
         CRC32_CASTAGNOLI_POLY, CRC32_IEEE_POLY, NEON_SDOT_INTRINSIC, NEON_TBL16_INTRINSIC,
@@ -4659,10 +4552,7 @@ mod tests {
     #[test]
     fn lut16_map_loop_lowers_to_4x_neon_tbl16() {
         let func = build_byte_lut_map_loop(15, Some(&[0; 16]));
-        let out = must_ok(lower_simd_idioms(
-            func.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.tbl_loops, 1);
         assert!(has_intrinsic(&out.func.view(), NEON_TBL16_INTRINSIC));
@@ -4672,10 +4562,7 @@ mod tests {
     #[test]
     fn lut64_map_loop_lowers_to_4x_neon_tbl64() {
         let func = build_byte_lut_map_loop(63, Some(&[0; 64]));
-        let out = must_ok(lower_simd_idioms(
-            func.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.tbl_loops, 1);
         assert!(has_intrinsic(&out.func.view(), NEON_TBL64_INTRINSIC));
@@ -4725,10 +4612,7 @@ mod tests {
         b.ret(&[acc]);
         let func = must_ok(b.finish_checked());
 
-        let out = must_ok(lower_simd_idioms(
-            func.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.tbl_loops, 1);
         assert_eq!(count_intrinsic_calls(&out.func.view(), NEON_TBL16_INTRINSIC), 4);
@@ -4739,10 +4623,7 @@ mod tests {
     fn lut_requires_full_readable_table() {
         for (mask, data) in [(15, None), (15, Some(&[0; 15][..])), (63, Some(&[0; 63][..]))] {
             let func = build_byte_lut_map_loop(mask, data);
-            let out = must_ok(lower_simd_idioms(
-                func.view(),
-                SimdIdiomOpts::apple_silicon(),
-            ));
+            let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
             assert_eq!(out.stats.tbl_loops, 0);
         }
     }
@@ -4793,10 +4674,7 @@ mod tests {
     #[test]
     fn signed_i8_dotprod_lowers_to_4x_neon_sdot() {
         let func = build_dotprod_loop(Ty::I32, true);
-        let out = must_ok(lower_simd_idioms(
-            func.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.dotprod_loops, 1);
         assert!(has_intrinsic(&out.func.view(), NEON_SDOT_INTRINSIC));
@@ -4807,10 +4685,7 @@ mod tests {
     #[test]
     fn unsigned_u8_dotprod_lowers_to_4x_neon_udot() {
         let func = build_dotprod_loop(Ty::I32, false);
-        let out = must_ok(lower_simd_idioms(
-            func.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.dotprod_loops, 1);
         assert!(has_intrinsic(&out.func.view(), NEON_UDOT_INTRINSIC));
@@ -4821,10 +4696,7 @@ mod tests {
     #[test]
     fn signed_i8_to_i64_dotprod_lowers_to_chunked_neon_sdot() {
         let func = build_dotprod_loop(Ty::I64, true);
-        let out = must_ok(lower_simd_idioms(
-            func.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.dotprod_loops, 1);
         assert_eq!(count_intrinsic_calls(&out.func.view(), NEON_SDOT_INTRINSIC), 4);
@@ -4871,10 +4743,7 @@ mod tests {
         b.ret(&v);
         let orig = must_ok(b.finish_checked());
 
-        let out = must_ok(lower_simd_idioms(
-            orig.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.sort_swaps_canonicalized, 5);
         assert_eq!(
@@ -4938,10 +4807,7 @@ mod tests {
         b.ret(&res);
         let orig = must_ok(b.finish_checked());
 
-        let out = must_ok(lower_simd_idioms(
-            orig.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.sort_swaps_canonicalized, 5);
         assert_eq!(
@@ -5063,10 +4929,7 @@ mod tests {
         b.ret(&[]);
         let func_and_zext = must_ok(b.finish_checked());
 
-        let out1 = must_ok(lower_simd_idioms(
-            func_and_zext.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out1 = must_ok(lower_simd_idioms(func_and_zext.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out1.func.view()));
         assert_eq!(out1.stats.tbl_loops, 1);
         assert_eq!(count_intrinsic_calls(&out1.func.view(), NEON_TBL16_INTRINSIC), 4);
@@ -5112,10 +4975,7 @@ mod tests {
         p.ret(&[]);
         let func_ptr = must_ok(p.finish_checked());
 
-        let out2 = must_ok(lower_simd_idioms(
-            func_ptr.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out2 = must_ok(lower_simd_idioms(func_ptr.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out2.func.view()));
         assert_eq!(out2.stats.tbl_loops, 1);
         assert_eq!(count_intrinsic_calls(&out2.func.view(), NEON_TBL16_INTRINSIC), 4);
@@ -5164,10 +5024,7 @@ mod tests {
         b.ret(&[res]);
         let func_ptr = must_ok(b.finish_checked());
 
-        let out = must_ok(lower_simd_idioms(
-            func_ptr.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(func_ptr.view(), SimdIdiomOpts::apple_silicon()));
         must_ok(verify(out.func.view()));
         assert_eq!(out.stats.dotprod_loops, 1);
         assert_eq!(count_intrinsic_calls(&out.func.view(), NEON_SDOT_INTRINSIC), 4);
@@ -5179,10 +5036,7 @@ mod tests {
         for &(mask, intr_name) in &[(15u128, NEON_TBL16_INTRINSIC), (63u128, NEON_TBL64_INTRINSIC)]
         {
             let func = build_byte_lut_map_loop(mask, Some(&[0; 64]));
-            let out = must_ok(lower_simd_idioms(
-                func.view(),
-                SimdIdiomOpts::apple_silicon(),
-            ));
+            let out = must_ok(lower_simd_idioms(func.view(), SimdIdiomOpts::apple_silicon()));
             let v = out.func.view();
             must_ok(verify(v));
             assert_eq!(out.stats.tbl_loops, 1);
@@ -5293,10 +5147,8 @@ mod tests {
 
         // With `NOALIAS` on `out`: runtime alias guards (`PtrAddr`/`Umin`) are completely elided!
         let f_noalias = build(true);
-        let out_noalias = must_ok(lower_simd_idioms(
-            f_noalias.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out_noalias =
+            must_ok(lower_simd_idioms(f_noalias.view(), SimdIdiomOpts::apple_silicon()));
         let v_noalias = out_noalias.func.view();
         must_ok(verify(v_noalias));
         assert_eq!(out_noalias.stats.tbl_loops, 1);
@@ -5314,10 +5166,8 @@ mod tests {
 
         // Control: without `NOALIAS`, guard both the source and table against the destination.
         let f_aliased = build(false);
-        let out_aliased = must_ok(lower_simd_idioms(
-            f_aliased.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out_aliased =
+            must_ok(lower_simd_idioms(f_aliased.view(), SimdIdiomOpts::apple_silicon()));
         let v_aliased = out_aliased.func.view();
         must_ok(verify(v_aliased));
         assert!(
@@ -5336,13 +5186,7 @@ mod tests {
         Unbounded,
     }
 
-    fn build_crc_byte(
-        input: CrcInput,
-        poly: u64,
-        steps: usize,
-        shift: u128,
-        escape: bool,
-    ) -> Func {
+    fn build_crc_byte(input: CrcInput, poly: u64, steps: usize, shift: u128, escape: bool) -> Func {
         let mut b = Builder::<Full>::new(64);
         let ty =
             if matches!(input, CrcInput::Byte | CrcInput::Combined) { Ty::I32 } else { Ty::I64 };
@@ -5437,10 +5281,8 @@ mod tests {
             for input in [CrcInput::Byte, CrcInput::Combined, CrcInput::WideByte, CrcInput::Masked]
             {
                 let orig = build_crc_byte(input, poly, 8, 1, false);
-                let mut out = must_ok(lower_simd_idioms(
-                    orig.view(),
-                    SimdIdiomOpts::apple_silicon(),
-                ));
+                let mut out =
+                    must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
                 assert_eq!(out.stats.crc32_loops, 1);
                 let v = out.func.view();
                 must_ok(verify(v));
@@ -5479,10 +5321,7 @@ mod tests {
     #[test]
     fn unrolled_crc_preserves_escaping_steps_and_nonoverlapping_bytes() {
         let orig = build_crc_byte(CrcInput::Byte, CRC32_IEEE_POLY, 16, 1, true);
-        let out = must_ok(lower_simd_idioms(
-            orig.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
         let v = out.func.view();
         must_ok(verify(v));
         assert_eq!(count_intrinsic_calls(&v, A64_CRC32B_INTRINSIC), 2);
@@ -5564,8 +5403,7 @@ mod tests {
     }
 
     fn eval_crc32_func(callee: View<'_>, bytes: &[u8], align_off: usize) -> u32 {
-        let mut padded =
-            super::super::scratch_vec::<u8>(align_off + bytes.len().max(1));
+        let mut padded = super::super::scratch_vec::<u8>(align_off + bytes.len().max(1));
         for _ in 0..align_off {
             {
                 padded.push(0xAA)
@@ -5620,11 +5458,7 @@ mod tests {
 
     /// Builds exact `w9b` rotated `SingleBlock` pointer-IV CRC-32 table loop with `PreTerm::Br`:
     /// `fn(bytes_ptr: ptr, len: i64) -> i32`.
-    fn build_crc32_single_block_br(
-        direct_escape: bool,
-        data: &[u8],
-        narrow: bool,
-    ) -> Func {
+    fn build_crc32_single_block_br(direct_escape: bool, data: &[u8], narrow: bool) -> Func {
         let mut b = Builder::<Full>::new(64);
         let sig = b.sig(
             Conv::C,
@@ -5745,10 +5579,7 @@ mod tests {
             build_crc32_single_block_br(false, &data[..1020], false),
             build_crc32_single_block_br(false, &data, true),
         ] {
-            let out = must_ok(lower_simd_idioms(
-                orig.view(),
-                SimdIdiomOpts::apple_silicon(),
-            ));
+            let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
             assert_eq!(out.stats.crc32_loops, 0);
         }
     }
@@ -5769,10 +5600,7 @@ mod tests {
             build_crc32_single_block_br(true, &data, false),
             build_crc32_header_body_counted(&data),
         ] {
-            let out = must_ok(lower_simd_idioms(
-                orig.view(),
-                SimdIdiomOpts::apple_silicon(),
-            ));
+            let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
             let v = out.func.view();
             must_ok(verify(v));
             assert_eq!(out.stats.crc32_loops, 1);
@@ -5782,8 +5610,7 @@ mod tests {
             assert_eq!(count_intrinsic_calls(&v, A64_CRC32X_INTRINSIC), 5);
 
             // Idempotence: a second pass must not re-transform the lowered function.
-            let out2 =
-                must_ok(lower_simd_idioms(v, SimdIdiomOpts::apple_silicon()));
+            let out2 = must_ok(lower_simd_idioms(v, SimdIdiomOpts::apple_silicon()));
             assert_eq!(out2.stats.crc32_loops, 0);
 
             for &len in &lengths {
@@ -5807,10 +5634,7 @@ mod tests {
             *slot = ((i * 131 + 7) & 0xff).to_le_bytes()[0];
         }
         let orig = build_crc32_single_block_br(false, &crc_table_bytes(&cast_table), false);
-        let out = must_ok(lower_simd_idioms(
-            orig.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
         let v = out.func.view();
         must_ok(verify(v));
         assert_eq!(out.stats.crc32_loops, 1);
@@ -5843,10 +5667,7 @@ mod tests {
             *slot = (i * 17).to_le_bytes()[0];
         }
         let orig = build_crc32_single_block_br(false, &crc_table_bytes(&tampered), false);
-        let out = must_ok(lower_simd_idioms(
-            orig.view(),
-            SimdIdiomOpts::apple_silicon(),
-        ));
+        let out = must_ok(lower_simd_idioms(orig.view(), SimdIdiomOpts::apple_silicon()));
         let v = out.func.view();
         must_ok(verify(v));
         assert_eq!(out.stats.crc32_loops, 1);

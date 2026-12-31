@@ -40,9 +40,9 @@
 //!   well-formedness there either, so nothing yet rests on an impl's own clauses.
 
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_zir::body::{ZirBodyView, form as lf, head};
 use blaze_surface::Range;
 use blaze_typeck::{List, Name, PClause, PortableTys};
+use blaze_zir::body::{ZirBodyView, form as lf, head};
 
 use super::preds::seg_args;
 use super::types::{Builder, Env, Heads, Why, intern_list};
@@ -79,7 +79,10 @@ pub(crate) struct AssocWhere {
 
 impl Default for AssocWhere {
     fn default() -> AssocWhere {
-        AssocWhere { clauses: [Outlives { subject: Outlived::SelfTy, lifetime: Name(0) }; MOST_OUTLIVES], len: 0 }
+        AssocWhere {
+            clauses: [Outlives { subject: Outlived::SelfTy, lifetime: Name(0) }; MOST_OUTLIVES],
+            len: 0,
+        }
     }
 }
 
@@ -107,7 +110,10 @@ impl AssocWhere {
 
     fn push(&mut self, o: Outlives, at: Range) -> Result<(), Why> {
         let Some(slot) = self.clauses.get_mut(usize::from(self.len)) else {
-            return Err(Why::Unsupported("more than 8 outlives where clauses on one associated type", at));
+            return Err(Why::Unsupported(
+                "more than 8 outlives where clauses on one associated type",
+                at,
+            ));
         };
         *slot = o;
         self.len += 1;
@@ -125,27 +131,48 @@ pub(super) fn member_where(v: &ZirBodyView<'_>, name: &str) -> Result<AssocWhere
     let mut kept = AssocWhere::default();
     let list = v.list(head::WHERE);
     for (k, &row) in (0..list.len).zip(v.rows(list)?.iter()) {
-        let index = list.start.checked_add(k).ok_or(lf::BadRow { column: "where predicate", tag: 0 })?;
+        let index =
+            list.start.checked_add(k).ok_or(lf::BadRow { column: "where predicate", tag: 0 })?;
         let at = v.site(v.row_range(index)?)?;
         let (subject, bounds) = match lf::WherePred::decode(row)? {
             lf::WherePred::Type { ty, bounds, .. } => {
                 let text = v.text_at(v.type_range(ty)?)?.trim();
-                let subject = if text == "Self" { Outlived::SelfTy } else { Outlived::Type(Name::of(text)) };
+                let subject =
+                    if text == "Self" { Outlived::SelfTy } else { Outlived::Type(Name::of(text)) };
                 (subject, bounds)
             }
-            lf::WherePred::Lifetime { name, bounds } => (Outlived::Lifetime(Name(v.name(name)?)), bounds),
-            lf::WherePred::Const { .. } => return Err(Why::Unsupported("a `where const` condition on an associated type", at)),
-            lf::WherePred::ForFields { .. } => return Err(Why::Unsupported("a `for<F in fields(..)>` bound on an associated type", at)),
+            lf::WherePred::Lifetime { name, bounds } => {
+                (Outlived::Lifetime(Name(v.name(name)?)), bounds)
+            }
+            lf::WherePred::Const { .. } => {
+                return Err(Why::Unsupported(
+                    "a `where const` condition on an associated type",
+                    at,
+                ));
+            }
+            lf::WherePred::ForFields { .. } => {
+                return Err(Why::Unsupported(
+                    "a `for<F in fields(..)>` bound on an associated type",
+                    at,
+                ));
+            }
         };
         for &b in v.rows(bounds)? {
             match lf::Bound::decode(b)? {
-                lf::Bound::Lifetime(l) => kept.push(Outlives { subject, lifetime: Name(v.name(l)?) }, at)?,
+                lf::Bound::Lifetime(l) => {
+                    kept.push(Outlives { subject, lifetime: Name(v.name(l)?) }, at)?
+                }
                 // A trait bound is one of the associated type's own clauses (decision D89 (b)):
                 // in a trait, filed after its item bounds and proved at each use by the
                 // projection's well-formedness (preds.rs `Builder::assoc_own_clauses`); in an
                 // impl, assumed when the value is checked. Not kept here.
                 lf::Bound::Trait { .. } => {}
-                lf::Bound::Use(_) => return Err(Why::Unsupported("a `use<..>` bound in an associated type's where clause", at)),
+                lf::Bound::Use(_) => {
+                    return Err(Why::Unsupported(
+                        "a `use<..>` bound in an associated type's where clause",
+                        at,
+                    ));
+                }
             }
         }
     }
@@ -165,13 +192,30 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
     ///
     /// A binding whose arguments are lifetimes only (or none) is not made here:
     /// `const_args_in_bounds::angle_args` hands it back as a plain `Name = T`.
-    #[expect(clippy::too_many_arguments, reason = "the bound's trait reference, where it is written, and the out list")]
-    pub(super) fn gat_bindings(&self, tys: &mut PortableTys<'_>, env: &Env<'_>, v: &ZirBodyView<'_>, seg: &lf::Segment, key: LibKey, args: List, r: Range, shown: &str, out: &mut dyn FnMut(PClause)) -> Result<(), Why> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the bound's trait reference, where it is written, and the out list"
+    )]
+    pub(super) fn gat_bindings(
+        &self,
+        tys: &mut PortableTys<'_>,
+        env: &Env<'_>,
+        v: &ZirBodyView<'_>,
+        seg: &lf::Segment,
+        key: LibKey,
+        args: List,
+        r: Range,
+        shown: &str,
+        out: &mut dyn FnMut(PClause),
+    ) -> Result<(), Why> {
         if seg.return_notation || seg.parenthesized || !seg.has_args {
             return Ok(());
         }
         for &n in v.rows(seg.args)? {
-            let lf::GenericArg::AssocType { name, args: own_rows, ty } = lf::GenericArg::decode(n)? else { continue };
+            let lf::GenericArg::AssocType { name, args: own_rows, ty } = lf::GenericArg::decode(n)?
+            else {
+                continue;
+            };
             // The trait's arguments first, then the binding's own, in writing order.
             let (mut all, _, _) = seg_args();
             for &a in v.rows(own_rows)? {
@@ -179,9 +223,14 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
                     lf::GenericArg::Lifetime(_) => {}
                     lf::GenericArg::Type(t) => all.push(self.ty(tys, env, v, t)?),
                     lf::GenericArg::Const(_) => {
-                        return Err(Why::Unsupported("a const argument in a binding of a generic associated type (`Name<3> = U`)", r));
+                        return Err(Why::Unsupported(
+                            "a const argument in a binding of a generic associated type (`Name<3> = U`)",
+                            r,
+                        ));
                     }
-                    lf::GenericArg::AssocType { .. } | lf::GenericArg::AssocConst { .. } | lf::GenericArg::AssocBound { .. } => {
+                    lf::GenericArg::AssocType { .. }
+                    | lf::GenericArg::AssocConst { .. }
+                    | lf::GenericArg::AssocBound { .. } => {
                         return Err(Why::Program("a binding is written among the arguments of an associated type's binding".into(), r));
                     }
                 }
@@ -195,12 +244,17 @@ impl<'b, 's, H: Heads, S: super::source::NamesSource<'s>> Builder<'b, H, S> {
                 return Err(Why::AssocNotFound(shown.into(), r));
             };
             let Some(declared) = self.heads.assoc_generics(owner, name) else {
-                return Err(Why::Unsupported("a binding with type arguments of an associated type whose own parameters are not on record", r));
+                return Err(Why::Unsupported(
+                    "a binding with type arguments of an associated type whose own parameters are not on record",
+                    r,
+                ));
             };
             if (declared as usize) != own {
                 return Err(Why::Program("a binding of a generic associated type is written with another count of type arguments than the associated type declares".into(), r));
             }
-            let of_trait = tys.view().list(oargs).map_err(|_| Why::Program("a bound's trait arguments are past the type table".into(), r))?;
+            let of_trait = tys.view().list(oargs).map_err(|_| {
+                Why::Program("a bound's trait arguments are past the type table".into(), r)
+            })?;
             // The own arguments were pushed first: put the trait's before them.
             let (mut whole, _, _) = seg_args();
             whole.extend_from_slice(of_trait);

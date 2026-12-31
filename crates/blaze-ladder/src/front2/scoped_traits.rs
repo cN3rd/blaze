@@ -41,7 +41,7 @@ impl ScopedWitnessTable {
 
     #[cfg(test)]
     pub(crate) fn push_scope(&mut self) {
-        { 
+        {
             self.scopes.push(Scope(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
         }
     }
@@ -55,11 +55,20 @@ impl ScopedWitnessTable {
     #[cfg(test)]
     /// Registering the same impl again, including under another name, does
     /// not introduce a second candidate for implicit lookup.
-    pub(crate) fn register(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
+    pub(crate) fn register(
+        &mut self,
+        trait_: ItemKey,
+        shape: Shape,
+        name: Option<Name>,
+        key: LibKey,
+    ) {
         let scope = self.scopes.last_mut().unwrap_or(&mut self.root);
         {
             for selector in core::iter::once(None).chain(name.map(Some)) {
-                let entry = scope.0.entry((trait_, shape, selector)).or_insert(WitnessResolution::Resolved(key));
+                let entry = scope
+                    .0
+                    .entry((trait_, shape, selector))
+                    .or_insert(WitnessResolution::Resolved(key));
                 if let WitnessResolution::Resolved(first) = *entry {
                     if first != key {
                         *entry = WitnessResolution::Ambiguous(first, key);
@@ -71,7 +80,13 @@ impl ScopedWitnessTable {
 
     #[cfg(test)]
     /// Enter a child scope with one binding. Popping it restores the parent.
-    pub(crate) fn with_override(&mut self, trait_: ItemKey, shape: Shape, name: Option<Name>, key: LibKey) {
+    pub(crate) fn with_override(
+        &mut self,
+        trait_: ItemKey,
+        shape: Shape,
+        name: Option<Name>,
+        key: LibKey,
+    ) {
         self.push_scope();
         self.register(trait_, shape, name, key);
     }
@@ -81,12 +96,19 @@ impl ScopedWitnessTable {
     }
 
     #[cfg(test)]
-    pub(crate) fn resolve_named(&self, trait_: ItemKey, shape: Shape, name: Name) -> WitnessResolution {
+    pub(crate) fn resolve_named(
+        &self,
+        trait_: ItemKey,
+        shape: Shape,
+        name: Name,
+    ) -> WitnessResolution {
         self.lookup(trait_, shape, Some(name))
     }
 
     fn lookup(&self, trait_: ItemKey, shape: Shape, name: Option<Name>) -> WitnessResolution {
-        self.scopes.iter().rev()
+        self.scopes
+            .iter()
+            .rev()
             .chain(core::iter::once(&self.root))
             .find_map(|scope| scope.0.get(&(trait_, shape, name)).copied())
             .unwrap_or(WitnessResolution::Missing)
@@ -95,7 +117,10 @@ impl ScopedWitnessTable {
 
 #[cfg(test)]
 mod witness_tests {
-    use super::{ItemKey, LibKey, Name, ScopedWitnessTable, Shape, WitnessResolution::{Ambiguous, Missing, Resolved}};
+    use super::{
+        ItemKey, LibKey, Name, ScopedWitnessTable, Shape,
+        WitnessResolution::{Ambiguous, Missing, Resolved},
+    };
     use blaze_ids::id::ContentId;
 
     #[test]
@@ -193,7 +218,8 @@ impl TraitDiscipline {
     /// Fold one cfg-expanded ZIR attribute path, never arbitrary item text.
     pub(crate) fn attribute(self, path: &str) -> Result<Self, ConflictingAttributes> {
         let lexed = parser::LexedStr::new(parser::Edition::Edition2024, path);
-        let mut tokens = (0..lexed.len()).filter(|&i| !lexed.kind(i).is_trivia()).map(|i| lexed.text(i));
+        let mut tokens =
+            (0..lexed.len()).filter(|&i| !lexed.kind(i).is_trivia()).map(|i| lexed.text(i));
         let (Some("blaze"), Some(":"), Some(":"), Some(mark), None) =
             (tokens.next(), tokens.next(), tokens.next(), tokens.next(), tokens.next())
         else {
@@ -224,13 +250,12 @@ pub(crate) enum OwnershipError {
 
 /// Reflection expands at the type declaration. The expansion's crate is
 /// authoritative, so a foreign impl cannot claim an exemption by annotation.
-pub(crate) fn check_canonical_impl_ownership(owner: usize, defining: Option<usize>) -> Result<(), OwnershipError> {
+pub(crate) fn check_canonical_impl_ownership(
+    owner: usize,
+    defining: Option<usize>,
+) -> Result<(), OwnershipError> {
     let defining = defining.ok_or(OwnershipError::UnknownImplCrate)?;
-    if owner == defining {
-        Ok(())
-    } else {
-        Err(OwnershipError::Remote { owner, defining })
-    }
+    if owner == defining { Ok(()) } else { Err(OwnershipError::Remote { owner, defining }) }
 }
 
 #[cfg(test)]
@@ -247,7 +272,8 @@ mod discipline_tests {
             assert!(is_builtin_canonical(name));
             assert_eq!(GlobalRust.attribute(name), Ok(GlobalRust));
         }
-        for other in ["scoped", "other::canonical", "blaze::scoped_impl", "blaze::canonical::extra"] {
+        for other in ["scoped", "other::canonical", "blaze::scoped_impl", "blaze::canonical::extra"]
+        {
             assert_eq!(GlobalRust.attribute(other), Ok(GlobalRust));
         }
         assert_eq!(GlobalRust.attribute("blaze :: canonical"), Ok(CanonicalTypeOwned));
@@ -260,7 +286,10 @@ mod discipline_tests {
     #[test]
     fn ownership_includes_local_expansions_and_fails_closed() {
         assert_eq!(check_canonical_impl_ownership(4, Some(4)), Ok(()));
-        assert_eq!(check_canonical_impl_ownership(4, Some(7)), Err(OwnershipError::Remote { owner: 4, defining: 7 }));
+        assert_eq!(
+            check_canonical_impl_ownership(4, Some(7)),
+            Err(OwnershipError::Remote { owner: 4, defining: 7 })
+        );
         assert_eq!(check_canonical_impl_ownership(4, None), Err(OwnershipError::UnknownImplCrate));
     }
 }

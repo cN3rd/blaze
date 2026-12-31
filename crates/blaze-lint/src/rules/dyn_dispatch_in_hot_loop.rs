@@ -15,7 +15,9 @@ use hashbrown::HashMap as Map;
 use std::vec::Vec;
 
 use crate::rules::scope_track::is_locally_allowed;
-use crate::rules::{Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, fn_has_gpu_attr, nested_item_end};
+use crate::rules::{
+    Kind, Module, Sink, View, find_fn_parts, find_loop_body_open, fn_has_gpu_attr, nested_item_end,
+};
 use crate::{Rule, Template, TestBits};
 
 pub(crate) const RULE: Module = Module {
@@ -65,7 +67,10 @@ pub(crate) struct Stream<'u> {
 
 impl<'u> Stream<'u> {
     pub(crate) fn new() -> Self {
-        Self { frames: Vec::new(), loops: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)) }
+        Self {
+            frames: Vec::new(),
+            loops: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+        }
     }
 
     pub(crate) fn finish(self) {
@@ -101,7 +106,8 @@ impl<'u> Stream<'u> {
                                 }
                             }
                         }
-                        if frame.vars_len > 0 && super::func_scan::is_for_loop_start(view, i)
+                        if frame.vars_len > 0
+                            && super::func_scan::is_for_loop_start(view, i)
                             && view.is_ident(i + 2, "in")
                         {
                             let item = view.ident(i + 1).filter(|name| *name != "_");
@@ -111,20 +117,30 @@ impl<'u> Stream<'u> {
                             if let (Some(item), Some((open, close))) = (item, body) {
                                 let key = (frame.open, item);
                                 if !self.loops.get(&key).is_some_and(|&(_, end)| end >= close)
-                                    && frame.vars.get(..frame.vars_len)
-                                        .is_some_and(|vars| iter_uses_dyn_var(view, i + 3, open, vars))
+                                    && frame.vars.get(..frame.vars_len).is_some_and(|vars| {
+                                        iter_uses_dyn_var(view, i + 3, open, vars)
+                                    })
                                 {
                                     {
                                         let bounds = (open, close.min(frame.close));
-                                        let Some(_previous) = sink.record(crate::try_map_insert(&mut self.loops, key, bounds)) else { return };
+                                        let Some(_previous) = sink.record(crate::try_map_insert(
+                                            &mut self.loops,
+                                            key,
+                                            bounds,
+                                        )) else {
+                                            return;
+                                        };
                                     }
                                 }
                             }
                         }
                         if let Some(name) = view.ident(i).filter(|_| !tok.is_decl_name()) {
-                            let iteration_end = self.loops.get(&(frame.open, name)).and_then(|&(open, close)| {
-                                (i > open && i < close).then(|| dyn_call_end(view, i, close)).flatten()
-                            });
+                            let iteration_end =
+                                self.loops.get(&(frame.open, name)).and_then(|&(open, close)| {
+                                    (i > open && i < close)
+                                        .then(|| dyn_call_end(view, i, close))
+                                        .flatten()
+                                });
                             let end = iteration_end.or_else(|| {
                                 if tok.in_loop() && frame.vars[..frame.vars_len].contains(&name) {
                                     dyn_call_end(view, i, frame.close)
@@ -152,12 +168,26 @@ impl<'u> Stream<'u> {
             }
         }
         if !tok.after_dot() && !tok.after_colons() && view.is_ident(i, "fn") {
-            let Some((params_open, params_close, open, close)) = find_fn_parts(view, i) else { return };
+            let Some((params_open, params_close, open, close)) = find_fn_parts(view, i) else {
+                return;
+            };
             let gpu = fn_has_gpu_attr(view, i, &["kernel", "fragment", "vertex"]);
             let mut vars = [""; MAX_DYN_VARS];
-            let vars_len = if gpu { 0 } else { collect_dyn_params(view, params_open + 1, params_close, &mut vars) };
-            { 
-                let frame = Frame { sig_from: params_open + 1, open, close, skip_to: 0, gpu, vars, vars_len };
+            let vars_len = if gpu {
+                0
+            } else {
+                collect_dyn_params(view, params_open + 1, params_close, &mut vars)
+            };
+            {
+                let frame = Frame {
+                    sig_from: params_open + 1,
+                    open,
+                    close,
+                    skip_to: 0,
+                    gpu,
+                    vars,
+                    vars_len,
+                };
                 self.frames.push(frame);
             }
         }
@@ -323,7 +353,9 @@ fn is_dyn_keyword(view: &View<'_, '_>, k: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::DynDispatchInHotLoop;
 
@@ -351,7 +383,10 @@ mod tests {
                 comptime { x |> f; } let callback = h; }
             loop { x |> f; x |> h::other; }
         }";
-        assert_eq!(found(R, text, FILE), [("dyn-in-loop", "f"), ("dyn-in-loop", "g"), ("dyn-in-loop", "h")]);
+        assert_eq!(
+            found(R, text, FILE),
+            [("dyn-in-loop", "f"), ("dyn-in-loop", "g"), ("dyn-in-loop", "h")]
+        );
     }
 
     #[test]
@@ -361,16 +396,25 @@ mod tests {
                 == [("dyn-in-loop", "f(")]
         );
         assert!(
-            found(R, "fn step(xs: &[u32], h: &mut dyn Handler) { for &x in xs { h.handle(x); } }", FILE)
-                == [("dyn-in-loop", "h.handle")]
+            found(
+                R,
+                "fn step(xs: &[u32], h: &mut dyn Handler) { for &x in xs { h.handle(x); } }",
+                FILE
+            ) == [("dyn-in-loop", "h.handle")]
         );
         assert!(
-            found(R, "fn step(xs: &[u32], h: &uniq dyn Handler) { while next() { h.tick(); } }", FILE)
-                == [("dyn-in-loop", "h.tick")]
+            found(
+                R,
+                "fn step(xs: &[u32], h: &uniq dyn Handler) { while next() { h.tick(); } }",
+                FILE
+            ) == [("dyn-in-loop", "h.tick")]
         );
         assert!(
-            found(R, "fn run(xs: &[Item]) { for x in xs { let obj: &dyn Draw = x as &dyn Draw; draw(obj); } }", FILE)
-                == [("dyn-in-loop", "dyn Draw"), ("dyn-in-loop", "dyn Draw")]
+            found(
+                R,
+                "fn run(xs: &[Item]) { for x in xs { let obj: &dyn Draw = x as &dyn Draw; draw(obj); } }",
+                FILE
+            ) == [("dyn-in-loop", "dyn Draw"), ("dyn-in-loop", "dyn Draw")]
         );
         assert!(
             found(R, "fn run(hs: &[Box<dyn Op>]) { for h in hs { h.apply(); } }", FILE)

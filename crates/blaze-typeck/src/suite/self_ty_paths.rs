@@ -24,9 +24,9 @@
 //! Each clean test fails without `Def::SelfTy`'s arm and the two-segment step of
 //! `Machine::value_path` (rules/lit_path.rs): the path is then E0425 at expression 0.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::{Want, check_body, differences};
 use crate::diag::DiagCode;
@@ -85,11 +85,24 @@ fn world(which: Imp) -> (Fx, ItemKey, &'static str) {
         Imp::Blanket => {
             let other = fx.tr("Other", 1, Vec::new(), &["Out2"]);
             let t_tr = fx.bound(tr, &[p0]);
-            (fx.imp("impl<T: Tr> Other for T", 1, p0, Some((other, &[])), &[("Out2", u16_)], std::vec![t_tr]), "Out2")
+            (
+                fx.imp(
+                    "impl<T: Tr> Other for T",
+                    1,
+                    p0,
+                    Some((other, &[])),
+                    &[("Out2", u16_)],
+                    std::vec![t_tr],
+                ),
+                "Out2",
+            )
         }
         Imp::Array => {
             let a = fx.array(u8_, 4);
-            (fx.imp("impl Tr for [u8; 4]", 0, a, Some((tr, &[])), &[("Out", u16_)], Vec::new()), "Out")
+            (
+                fx.imp("impl Tr for [u8; 4]", 0, a, Some((tr, &[])), &[("Out", u16_)], Vec::new()),
+                "Out",
+            )
         }
         Imp::Prim => {
             let u = fx.u32();
@@ -97,11 +110,24 @@ fn world(which: Imp) -> (Fx, ItemKey, &'static str) {
         }
         Imp::Tuple => {
             let t = fx.tuple(&[p0, p1]);
-            (fx.imp("impl<A, B> Tr for (A, B)", 2, t, Some((tr, &[])), &[("Out", u16_)], Vec::new()), "Out")
+            (
+                fx.imp(
+                    "impl<A, B> Tr for (A, B)",
+                    2,
+                    t,
+                    Some((tr, &[])),
+                    &[("Out", u16_)],
+                    Vec::new(),
+                ),
+                "Out",
+            )
         }
         Imp::Ref => {
             let r = fx.r(Mutbl::Not, p0);
-            (fx.imp("impl<T> Tr for &T", 1, r, Some((tr, &[])), &[("Out", u16_)], Vec::new()), "Out")
+            (
+                fx.imp("impl<T> Tr for &T", 1, r, Some((tr, &[])), &[("Out", u16_)], Vec::new()),
+                "Out",
+            )
         }
     };
     let h = fx.impl_fn(imp, "h", false, &[], unit);
@@ -136,9 +162,15 @@ fn refused(fx: &Fx, owner: ItemKey, segs: &[&str], code: DiagCode, name: &str) -
     let s = b.semi(v);
     let root = b.block(&[s], None);
     let c = check_body(fx, &b, owner, root, Plant::None, InferPlant::None);
-    let mut d = written(differences(fx, &b, &c, &Want { exprs: &[], pats: &[], diags: &[(code, ExprId(0))] }));
+    let mut d = written(differences(
+        fx,
+        &b,
+        &c,
+        &Want { exprs: &[], pats: &[], diags: &[(code, ExprId(0))] },
+    ));
     if !c.diags.iter().any(|x| x.code == code && x.name == Some(Name::of(name))) {
-        let got: Vec<String> = c.diags.iter().map(|x| format!("{:?} naming {:?}", x.code, x.name)).collect();
+        let got: Vec<String> =
+            c.diags.iter().map(|x| format!("{:?} naming {:?}", x.code, x.name)).collect();
         d.push(format!("the diagnostic names `{name}`: got [{}]", got.join(", ")));
     }
     d.into_iter().map(|l| format!("`{}`: {l}", segs.join("::"))).collect()
@@ -252,7 +284,8 @@ fn a_constant_through_a_qualified_associated_type() {
     let s = b.semi(p);
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, one, root, Plant::None, InferPlant::None);
-    let d = written(differences(&fx, &b, &c, &Want { exprs: &[(p, "u16")], pats: &[], diags: &[] }));
+    let d =
+        written(differences(&fx, &b, &c, &Want { exprs: &[(p, "u16")], pats: &[], diags: &[] }));
     assert!(d.is_empty(), "\n{}", d.join("\n"));
 }
 

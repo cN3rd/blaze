@@ -120,7 +120,10 @@ fn self_fn_with_a_plain_return_is_at_the_impls_own_arguments() {
         pats: &[(PatId(0), "u8"), (PatId(1), "u8")],
         diags: &[],
     };
-    let d: Vec<_> = differences(&fx, &b, &c, &want).into_iter().filter(|l| !l.contains("no expectation written")).collect();
+    let d: Vec<_> = differences(&fx, &b, &c, &want)
+        .into_iter()
+        .filter(|l| !l.contains("no expectation written"))
+        .collect();
     assert!(d.is_empty(), "on_frame:\n{}", d.join("\n"));
 }
 
@@ -154,7 +157,10 @@ fn self_fn_returning_a_projection_takes_a_method_call() {
         pats: &[(PatId(0), "P0"), (PatId(1), "u8")],
         diags: &[],
     };
-    let d: Vec<_> = differences(&fx, &b, &c, &want).into_iter().filter(|l| !l.contains("no expectation written")).collect();
+    let d: Vec<_> = differences(&fx, &b, &c, &want)
+        .into_iter()
+        .filter(|l| !l.contains("no expectation written"))
+        .collect();
     assert!(d.is_empty(), "push:\n{}", d.join("\n"));
 }
 
@@ -175,5 +181,8 @@ fn self_fn_with_an_unfixed_own_parameter_stays_e0282() {
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, guess, root, Plant::None, InferPlant::None);
     let codes: Vec<DiagCode> = c.diags.iter().map(|d| d.code).collect();
-    assert!(codes.contains(&DiagCode::AnnotationsNeeded), "guess: want E0282 (AnnotationsNeeded) for `Self::make()`, got {codes:?}");
+    assert!(
+        codes.contains(&DiagCode::AnnotationsNeeded),
+        "guess: want E0282 (AnnotationsNeeded) for `Self::make()`, got {codes:?}"
+    );
 }

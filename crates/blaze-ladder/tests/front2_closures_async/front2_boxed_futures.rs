@@ -2,7 +2,6 @@
 //! of `CoerceUnsized` for `Pin` and `Box`. The stream trait and extension method reproduce
 //! the associated-type signature of `StreamExt::boxed` without a dependency on futures-util.
 
-
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
 use blaze_ladder::refusal::SourceFile;
@@ -82,10 +81,20 @@ fn main() {}
 
 fn check_future_imports(program: &str, cases: &[(&str, Option<&str>)]) {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let toolchain = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let files = [("/imports/src/main.rs".to_owned(), program.to_owned())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-    let user = UserCrate { name: "imports", dir: "/imports/", root: "/imports/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "imports",
+        dir: "/imports/",
+        root: "/imports/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "fixture and toolchain");
     let crates = inputs.crates();
     let names = crate::must_ok(inputs.resolve(&crates), "resolve the fixture");
@@ -94,16 +103,25 @@ fn check_future_imports(program: &str, cases: &[(&str, Option<&str>)]) {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
     let bodies = world.bodies();
     for &(name, error) in cases {
-        let b = bodies.iter().find_map(|&(b, _)| match b {
-            BodyRef::Free(k) if names.item_text(k)?.name == Some(name) => Some(b),
-            BodyRef::Free(_) | BodyRef::Member { .. } => None,
-        }).unwrap_or_else(|| panic!("missing {name}"));
+        let b = bodies
+            .iter()
+            .find_map(|&(b, _)| match b {
+                BodyRef::Free(k) if names.item_text(k)?.name == Some(name) => Some(b),
+                BodyRef::Free(_) | BodyRef::Member { .. } => None,
+            })
+            .unwrap_or_else(|| panic!("missing {name}"));
         let got = world.check(b);
-        assert!(got.gaps.is_empty() && got.refused.is_none() && got.undecided.is_empty(), "{name}: {got:?}");
+        assert!(
+            got.gaps.is_empty() && got.refused.is_none() && got.undecided.is_empty(),
+            "{name}: {got:?}"
+        );
         let codes: Vec<_> = got.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), error.as_slice(), "{name}: {got:?}");
         if error.is_none() {
-            assert!(got.is_clean() && got.reads.is_some() && got.findings.is_empty(), "{name}: {got:?}");
+            assert!(
+                got.is_clean() && got.reads.is_some() && got.findings.is_empty(),
+                "{name}: {got:?}"
+            );
         }
     }
 }
@@ -140,10 +158,20 @@ fn main() {}
 #[test]
 fn boxed_return_values_keep_the_future_output_and_stream_item() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let toolchain = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "open the installed toolchain");
+    let toolchain = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "open the installed toolchain",
+    );
     let files = [("/boxed/src/main.rs".to_owned(), PROGRAM.to_owned())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024");
-    let user = UserCrate { name: "boxed", dir: "/boxed/", root: "/boxed/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "boxed",
+        dir: "/boxed/",
+        root: "/boxed/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = crate::must_ok(Inputs::new(&user, &toolchain), "toolchain and user crate");
     let crates = inputs.crates();
     let names = crate::must_ok(inputs.resolve(&crates), "resolve the boxed-return crate");
@@ -152,17 +180,23 @@ fn boxed_return_values_keep_the_future_output_and_stream_item() {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "front end");
     let bodies = world.bodies();
     let body = |name: &str| {
-        bodies.iter().find_map(|&(b, _)| {
-            let written = match b {
-                BodyRef::Free(k) => names.item_text(k)?.name?,
-                BodyRef::Member { name, .. } => name,
-            };
-            (written == name).then_some(b)
-        }).unwrap_or_else(|| panic!("missing body for `{name}`"))
+        bodies
+            .iter()
+            .find_map(|&(b, _)| {
+                let written = match b {
+                    BodyRef::Free(k) => names.item_text(k)?.name?,
+                    BodyRef::Member { name, .. } => name,
+                };
+                (written == name).then_some(b)
+            })
+            .unwrap_or_else(|| panic!("missing body for `{name}`"))
     };
     for name in ["immediate", "suspending", "boxed", "boxed_stream", "listed", "inherited"] {
         let (types, borrows) = world.check_borrows(body(name));
-        assert!(types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
+        assert!(
+            types.is_clean() && types.findings.is_empty() && types.undecided.is_empty(),
+            "{name}: {types:?}"
+        );
         assert!(types.reads.is_some(), "{name}: {types:?}");
         assert!(borrows.is_clean(), "{name}: {borrows:?}");
     }
@@ -172,14 +206,31 @@ fn boxed_return_values_keep_the_future_output_and_stream_item() {
         let BodyRef::Free(k) = b else { panic!("expected a free fn for {name}") };
         let item = crate::must_some(names.item_text(k), "the fn's text").text;
         let types = world.check(b);
-        assert!(types.gaps.is_empty() && types.refused.is_none() && types.undecided.is_empty(), "{name}: {types:?}");
-        let [diag] = types.diagnostics.as_slice() else { panic!("{name}: expected one type mismatch, got {types:?}") };
+        assert!(
+            types.gaps.is_empty() && types.refused.is_none() && types.undecided.is_empty(),
+            "{name}: {types:?}"
+        );
+        let [diag] = types.diagnostics.as_slice() else {
+            panic!("{name}: expected one type mismatch, got {types:?}")
+        };
         assert_eq!(diag.code, "E0308", "{name}: {types:?}");
-        assert_eq!(item.get(crate::must_ok(usize::try_from(diag.start), "source offset")..crate::must_ok(usize::try_from(diag.end), "source offset")), Some("value"), "{name}: {types:?}");
+        assert_eq!(
+            item.get(
+                crate::must_ok(usize::try_from(diag.start), "source offset")
+                    ..crate::must_ok(usize::try_from(diag.end), "source offset")
+            ),
+            Some("value"),
+            "{name}: {types:?}"
+        );
     }
     let types = world.check(body("absent"));
-    assert!(types.gaps.is_empty() && types.refused.is_none() && types.undecided.is_empty(), "{types:?}");
-    let [diag] = types.diagnostics.as_slice() else { panic!("expected an unmet Send obligation: {types:?}") };
+    assert!(
+        types.gaps.is_empty() && types.refused.is_none() && types.undecided.is_empty(),
+        "{types:?}"
+    );
+    let [diag] = types.diagnostics.as_slice() else {
+        panic!("expected an unmet Send obligation: {types:?}")
+    };
     assert_eq!(diag.code, "E0277", "{types:?}");
     assert!(diag.text.contains("Send"), "{types:?}");
 }

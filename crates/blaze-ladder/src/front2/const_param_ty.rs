@@ -103,19 +103,43 @@ impl NotConstParamTy {
     /// The refusal's text, naming the form and the rule.
     pub(super) fn text(self) -> &'static str {
         match self {
-            NotConstParamTy::Float => "a const parameter of a floating-point type (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::RawPointer => "a const parameter of a raw-pointer type (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::MutRef => "a const parameter of a `&mut` type (E0741: only `&T` implements `ConstParamTy_`)",
-            NotConstParamTy::Unsized => "a const parameter of type `str` or `[T]` not behind `&` (a const parameter's type is `Sized`)",
-            NotConstParamTy::Fn => "a const parameter of a fn pointer or fn item type (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::Never => "a const parameter of type `!` (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::Closure => "a const parameter of a closure or async block type (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::TraitObject => "a const parameter of a trait object type (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::ExternType => "a const parameter of an extern type (E0741: no `ConstParamTy_` impl)",
-            NotConstParamTy::Parameter => "a const parameter whose type names a generic parameter (E0770)",
-            NotConstParamTy::Projection => "a const parameter whose type is a projection or an opaque type",
+            NotConstParamTy::Float => {
+                "a const parameter of a floating-point type (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::RawPointer => {
+                "a const parameter of a raw-pointer type (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::MutRef => {
+                "a const parameter of a `&mut` type (E0741: only `&T` implements `ConstParamTy_`)"
+            }
+            NotConstParamTy::Unsized => {
+                "a const parameter of type `str` or `[T]` not behind `&` (a const parameter's type is `Sized`)"
+            }
+            NotConstParamTy::Fn => {
+                "a const parameter of a fn pointer or fn item type (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::Never => {
+                "a const parameter of type `!` (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::Closure => {
+                "a const parameter of a closure or async block type (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::TraitObject => {
+                "a const parameter of a trait object type (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::ExternType => {
+                "a const parameter of an extern type (E0741: no `ConstParamTy_` impl)"
+            }
+            NotConstParamTy::Parameter => {
+                "a const parameter whose type names a generic parameter (E0770)"
+            }
+            NotConstParamTy::Projection => {
+                "a const parameter whose type is a projection or an opaque type"
+            }
             NotConstParamTy::PatternType => "a const parameter of a pattern type",
-            NotConstParamTy::NotAType => "a const parameter whose type is a hole, an error or no type (a malformed head)",
+            NotConstParamTy::NotAType => {
+                "a const parameter whose type is a hole, an error or no type (a malformed head)"
+            }
             NotConstParamTy::TooLarge => "a const parameter whose type has more than 4096 nodes",
         }
     }
@@ -134,13 +158,45 @@ pub(super) const NO_VALUE_NODE: &str = "a const argument of a reference, tuple, 
 /// caller's own reading). `false` for every other admitted type ([`NO_VALUE_NODE`]).
 pub(super) fn value_has_node(want: Option<&PNode>) -> bool {
     match want {
-        Some(PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Infer | PNode::Error) => true,
+        Some(
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Infer
+            | PNode::Error,
+        ) => true,
         Some(PNode::Adt(_, l)) => l.len == 0,
-        None | Some(PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-        | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::FnDef(..)
-        | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-        | PNode::Alias { .. } | PNode::Opaque(..) | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..)
-        | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..)) => false,
+        None
+        | Some(
+            PNode::Float(..)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Tuple(..)
+            | PNode::Record(..)
+            | PNode::Union(..)
+            | PNode::Ref(..)
+            | PNode::OutRef(..)
+            | PNode::Ptr(..)
+            | PNode::Array(..)
+            | PNode::Slice(..)
+            | PNode::Pat(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(..)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(..)
+            | PNode::Dynamic(..)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(..)
+            | PNode::Foreign(..),
+        ) => false,
     }
 }
 
@@ -185,13 +241,20 @@ fn admits_in(tys: &PortableTys<'_>, t: PTy) -> Result<(), NotConstParamTy> {
             PNode::Ptr(..) => return Err(NotConstParamTy::RawPointer),
             PNode::FnPtr(..) | PNode::FnDef(..) => return Err(NotConstParamTy::Fn),
             PNode::Never => return Err(NotConstParamTy::Never),
-            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => return Err(NotConstParamTy::Closure),
+            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => {
+                return Err(NotConstParamTy::Closure);
+            }
             PNode::Dynamic(_) => return Err(NotConstParamTy::TraitObject),
             PNode::Foreign(_) => return Err(NotConstParamTy::ExternType),
             PNode::Param(_) | PNode::ConstParam(_) => return Err(NotConstParamTy::Parameter),
             PNode::Alias { .. } | PNode::Opaque(..) => return Err(NotConstParamTy::Projection),
             PNode::Pat(..) => return Err(NotConstParamTy::PatternType),
-            PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => {
+            PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_) => {
                 return Err(NotConstParamTy::NotAType);
             }
         }

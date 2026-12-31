@@ -65,10 +65,16 @@ impl core::fmt::Display for UserlandError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             UserlandError::NoKey { key } => {
-                write!(f, "{SYSTEM_VERSION_PLIST}: no `{key}` string: the Apple userland is not declared, so its derived facts have no pins (READINESS 1f)")
+                write!(
+                    f,
+                    "{SYSTEM_VERSION_PLIST}: no `{key}` string: the Apple userland is not declared, so its derived facts have no pins (READINESS 1f)"
+                )
             }
             UserlandError::Malformed { what, text } => {
-                write!(f, "the Apple userland's {what} `{text}` is not of its form (dotted numbers, or letters and digits for a build): no pins (READINESS 1f)")
+                write!(
+                    f,
+                    "the Apple userland's {what} `{text}` is not of its form (dotted numbers, or letters and digits for a build): no pins (READINESS 1f)"
+                )
             }
         }
     }
@@ -89,13 +95,19 @@ pub enum FactPinsError<'t> {
 impl core::fmt::Display for FactPinsError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            FactPinsError::Pin { field } => write!(f, "{CLANG_PATH}: no top-level `{field}` of its form: `clang --version` cannot be derived (brief P)"),
+            FactPinsError::Pin { field } => write!(
+                f,
+                "{CLANG_PATH}: no top-level `{field}` of its form: `clang --version` cannot be derived (brief P)"
+            ),
             FactPinsError::VersionMismatch { pinned } => write!(
                 f,
                 "{CLANG_PATH}: version {pinned} is not the LLVM {RUSTC_LLVM} the facts answer for `-dumpversion` (blaze_pins::RUSTC_LLVM): one clang, one version"
             ),
             FactPinsError::NoTriple { target } => {
-                write!(f, "no default triple is stated for the pinned clang of {target}: its derived facts are not answered (brief P)")
+                write!(
+                    f,
+                    "no default triple is stated for the pinned clang of {target}: its derived facts are not answered (brief P)"
+                )
             }
         }
     }
@@ -150,7 +162,10 @@ pub(crate) fn dotted(text: &str) -> bool {
 
 /// The declared userland from its `SystemVersion.plist` text and its kernel release text
 /// (trailing whitespace ignored). Each value is checked for its form, never guessed.
-pub fn apple_userland<'t>(plist: &'t str, darwin_release: &'t str) -> Result<AppleUserland<'t>, UserlandError<'t>> {
+pub fn apple_userland<'t>(
+    plist: &'t str,
+    darwin_release: &'t str,
+) -> Result<AppleUserland<'t>, UserlandError<'t>> {
     let product_version = plist_string(plist, "ProductVersion")?;
     if !dotted(product_version) {
         return Err(UserlandError::Malformed { what: "ProductVersion", text: product_version });
@@ -216,7 +231,9 @@ pub fn fact_pins<'t>(
     let (version, repository, revision) = clang_header(pin)?;
     let stem = triple_stem(target).ok_or(FactPinsError::NoTriple { target })?;
 
-    let text = { clang_version_text(version, repository, revision, stem, userland.darwin_release, clang_dir) };
+    let text = {
+        clang_version_text(version, repository, revision, stem, userland.darwin_release, clang_dir)
+    };
     Ok(OwnedPins {
         clang_version_text: text,
         macos_product_version: String::from(userland.product_version),
@@ -228,7 +245,11 @@ pub fn fact_pins<'t>(
 /// composed from the pin table `pin` ([`blaze_pins::CLANG_JSON`]), the clang seen in `clang_dir`
 /// ([`CLANG_GUEST_DIR`]). Linux declares no Apple userland, so the macOS version fields stay empty
 /// and [`crate::facts::answer`] refuses `sw_vers` by name.
-pub fn linux_fact_pins<'t>(pin: &'t str, target: &'t str, clang_dir: &str) -> Result<OwnedPins, FactPinsError<'t>> {
+pub fn linux_fact_pins<'t>(
+    pin: &'t str,
+    target: &'t str,
+    clang_dir: &str,
+) -> Result<OwnedPins, FactPinsError<'t>> {
     let (version, repository, revision) = clang_header(pin)?;
     let triple = linux_triple(target).ok_or(FactPinsError::NoTriple { target })?;
 
@@ -250,8 +271,18 @@ fn clang_version_text(
 ) -> String {
     let mut text = String::new();
     for part in [
-        "clang version ", version, " (", repository, " ", revision, ")\nTarget: ", target, release,
-        "\nThread model: posix\nInstalledDir: ", clang_dir, "\n",
+        "clang version ",
+        version,
+        " (",
+        repository,
+        " ",
+        revision,
+        ")\nTarget: ",
+        target,
+        release,
+        "\nThread model: posix\nInstalledDir: ",
+        clang_dir,
+        "\n",
     ] {
         text.push_str(part);
     }

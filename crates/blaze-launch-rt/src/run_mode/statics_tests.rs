@@ -9,18 +9,21 @@
 //! record naming it reads the one word that holds that address; a static whose value holds
 //! another static's address holds the address that static was placed at.
 
+use super::tests::encoded_record;
 use blaze_code::a64::adrp_ldr_target;
 use blaze_code::datum::{Datum, OWN_DATUM, Place, SealedDatum};
 use blaze_code::record::{Space, Symbol, Target, Word};
-use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal};
 use blaze_launch::wire::data::Datum as Told;
 use blaze_launch::wire::run::{Declared, Down, Symbol as WireSymbol};
 use blaze_launch::wire::{List, RecordId};
 use blaze_launch::{Slot, Thread, Tier};
-use super::tests::encoded_record;
 use blaze_run::{Nanos, SlotId};
+use blaze_tier::record::{BasicDeclares, Emitted, Reloc, RelocKind, declare, seal};
 
-use super::{Act, Event, Memory, Outside, Placing, Plant, RecordSource, Room, RunMode, RunModeError, ThreadKey};
+use super::{
+    Act, Event, Memory, Outside, Placing, Plant, RecordSource, Room, RunMode, RunModeError,
+    ThreadKey,
+};
 use crate::code_unwind::Step;
 
 const ADRP_X0: u32 = 0x9000_0000;
@@ -50,8 +53,20 @@ fn code() -> Vec<u8> {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let s = r.target(Target { space: Space::Static, symbol: S });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: s, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: s, addend: 0 });
+        r.relocs.push(Reloc {
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: s,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: s,
+            addend: 0,
+        });
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
@@ -158,14 +173,29 @@ impl Memory for Sim {
         THUNKS + 16 * u64::from(slot.0)
     }
 
-    fn outside(&mut self, record: RecordId, symbol: Symbol, name: &str, _weak: bool) -> Result<Outside, RunModeError> {
-        Err(RunModeError::Outside { record, symbol, name: super::CName::new(name), why: "the simulation binds no C names" })
+    fn outside(
+        &mut self,
+        record: RecordId,
+        symbol: Symbol,
+        name: &str,
+        _weak: bool,
+    ) -> Result<Outside, RunModeError> {
+        Err(RunModeError::Outside {
+            record,
+            symbol,
+            name: super::CName::new(name),
+            why: "the simulation binds no C names",
+        })
     }
 
     fn reserve(&mut self, len: usize, align: usize) -> Result<u64, RunModeError> {
-        let at = self.next.checked_next_multiple_of(crate::wide(align))
+        let at = self
+            .next
+            .checked_next_multiple_of(crate::wide(align))
             .ok_or(RunModeError::AreaFull { want: crate::wide(len), left: u64::MAX - self.next })?;
-        self.next = at.checked_add(crate::wide(len)).ok_or(RunModeError::AreaFull { want: crate::wide(len), left: u64::MAX - at })?;
+        self.next = at
+            .checked_add(crate::wide(len))
+            .ok_or(RunModeError::AreaFull { want: crate::wide(len), left: u64::MAX - at })?;
         Ok(at)
     }
 
@@ -179,7 +209,7 @@ impl Memory for Sim {
                 let kept = { <[_]>::to_vec(placing.code) };
                 self.copied.push((placing.code_at, kept));
             }
-            Step::Store => { self.order.push("store") },
+            Step::Store => self.order.push("store"),
             Step::Register | Step::Flush => {}
         }
         Ok(())
@@ -195,11 +225,19 @@ impl Memory for Sim {
         Ok(at)
     }
 
-    fn publish_static(&mut self, index: u32, at: u64, bytes: &[u8], room: Room) -> Result<(), RunModeError> {
+    fn publish_static(
+        &mut self,
+        index: u32,
+        at: u64,
+        bytes: &[u8],
+        room: Room,
+    ) -> Result<(), RunModeError> {
         let kept = { <[_]>::to_vec(bytes) };
         self.published.push((index, at, kept));
         self.rooms.push(room);
-        { self.order.push("static"); }
+        {
+            self.order.push("static");
+        }
         Ok(())
     }
 
@@ -262,7 +300,8 @@ fn run_declaring(
     let mut acts = Vec::new();
     let entry = mode.start(F, &mut acts).expect("the entry is numbered");
     mode.on(Event::Tick(Nanos(1)), &mut acts).expect("a tick");
-    mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts).expect("the entry's stub fires");
+    mode.on(Event::Fired { thread: Thread(1), slot: entry }, &mut acts)
+        .expect("the entry's stub fires");
     mode.sent();
     acts.clear();
 
@@ -279,7 +318,9 @@ fn run_declaring(
             .encode(10 + crate::wide(n), &mut down)
             .expect("ThreadLocals encodes");
     }
-    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: f }.encode(4, &mut down).expect("Publish encodes");
+    Down::Publish { slot: F_WIRE, tier: Tier::Zero, record: f }
+        .encode(4, &mut down)
+        .expect("Publish encodes");
     if let Err(why) = mode.on(Event::Frame(down.as_slice()), &mut acts) {
         return Seen { result: Err(why), memory };
     }
@@ -295,7 +336,9 @@ fn run_declaring(
             Act::Hook { slot, kind } => mode.hook(slot, kind, &mut memory),
             Act::HotPatch => mode.apply_hot_patch(&store, &mut memory, Plant::None),
             Act::UpdateBlob => mode.apply_update_blob(&mut memory),
-            Act::Place { slot, record } => mode.place(slot, record, &store, &mut memory, Plant::None, &mut acts),
+            Act::Place { slot, record } => {
+                mode.place(slot, record, &store, &mut memory, Plant::None, &mut acts)
+            }
             Act::Wake { .. } => Ok(()),
             Act::Promote { .. } => panic!("this simulation publishes no optimized record"),
             Act::InstallOsr { .. } => panic!("this simulation installs no OSR entry"),
@@ -319,14 +362,23 @@ fn a_static_is_placed_before_the_record_that_names_it() {
     let t = datum(
         Place::ReadOnly,
         &[0; 24],
-        &[(0, Some(Target { space: Space::Static, symbol: S }), 0), (8, None, 8), (16, Some(Target { space: Space::Func, symbol: F }), 0)],
+        &[
+            (0, Some(Target { space: Space::Static, symbol: S }), 0),
+            (8, None, 8),
+            (16, Some(Target { space: Space::Func, symbol: F }), 0),
+        ],
     );
     // `T` first: a word naming a static later in the same batch resolves.
     let seen = run([(T, t), (S, s)], false);
     assert_eq!(seen.result, Ok(()), "the run placed its statics and f");
     let m = &seen.memory;
     assert_eq!(m.published.len(), 2, "both statics published");
-    assert_eq!(m.order.first().copied(), Some("static"), "a static before any record's word: {:?}", m.order.as_slice());
+    assert_eq!(
+        m.order.first().copied(),
+        Some("static"),
+        "a static before any record's word: {:?}",
+        m.order.as_slice()
+    );
     assert_eq!(m.order.iter().filter(|it| **it == "static").count(), 2);
     assert_eq!(m.order.last().copied(), Some("store"), "f's word last: {:?}", m.order.as_slice());
     let (t_index, t_at, t_bytes) = &m.published[0];
@@ -345,7 +397,11 @@ fn a_static_is_placed_before_the_record_that_names_it() {
     let code = code.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
-    assert_eq!(adrp_ldr_target(first, second, *code_at), Some(m.static_word(*s_index)), "f's load reads S's word");
+    assert_eq!(
+        adrp_ldr_target(first, second, *code_at),
+        Some(m.static_word(*s_index)),
+        "f's load reads S's word"
+    );
 
     // Control: the record without the `Data` before it.
     let bare = run([], false);
@@ -354,12 +410,25 @@ fn a_static_is_placed_before_the_record_that_names_it() {
         "a record naming an untold static: {:?}",
         bare.result
     );
-    assert!(bare.memory.copied.is_empty() && bare.memory.order.is_empty(), "nothing of f was written");
+    assert!(
+        bare.memory.copied.is_empty() && bare.memory.order.is_empty(),
+        "nothing of f was written"
+    );
     // Control: a static told twice.
     let again = run([(S, datum(Place::ReadOnly, HELLO, &[]))], true);
-    assert!(matches!(again.result, Err(RunModeError::StaticTwice { .. })), "a static sent twice: {:?}", again.result);
-    assert_eq!(m.rooms.as_slice(), &[Room::Code, Room::Code], "read-only statics lie in the code area");
-    println!("run mode: 2 statics placed before the record naming them; its load reads S's word; T holds S, itself and f; 2 controls refused");
+    assert!(
+        matches!(again.result, Err(RunModeError::StaticTwice { .. })),
+        "a static sent twice: {:?}",
+        again.result
+    );
+    assert_eq!(
+        m.rooms.as_slice(),
+        &[Room::Code, Room::Code],
+        "read-only statics lie in the code area"
+    );
+    println!(
+        "run mode: 2 statics placed before the record naming them; its load reads S's word; T holds S, itself and f; 2 controls refused"
+    );
 }
 
 /// A static initialized with `[g, f]` holds both function addresses even when only `f` has
@@ -379,12 +448,17 @@ fn the_oracle_catches_a_wrong_instance_and_a_zero_function_word() {
         if let Some(symbol) = first {
             words.push((0, Some(Target { space: Space::Func, symbol }), 0));
         }
-        { words.push((8, Some(Target { space: Space::Func, symbol: F }), 0)); }
+        {
+            words.push((8, Some(Target { space: Space::Func, symbol: F }), 0));
+        }
         let array = datum(Place::ReadOnly, &[0; 16], words.as_slice());
         let seen = run_declaring(code(), [(S, array)], false, 0, declared);
         assert_eq!(seen.result, Ok(()));
         if first == Some(g) {
-            assert!(seen.memory.stubbed.contains(&SlotId(1)), "g must have a stub before its first call");
+            assert!(
+                seen.memory.stubbed.contains(&SlotId(1)),
+                "g must have a stub before its first call"
+            );
         }
         let bytes = seen.memory.published[0].2.as_slice();
         let first = u64::from_le_bytes(bytes[..8].try_into().unwrap());
@@ -417,7 +491,8 @@ fn the_oracle_catches_a_wrong_instance_and_a_zero_function_word() {
 #[test]
 fn a_written_static_is_placed_in_the_data_area() {
     let zeroed = {
-        let sealed = Datum::new(Place::Zeroed { len: 64 }, 4).seal().expect("the zeroed datum seals");
+        let sealed =
+            Datum::new(Place::Zeroed { len: 64 }, 4).seal().expect("the zeroed datum seals");
         encoded_datum(&sealed)
     };
     let seen = run([(S, datum(Place::Writable, HELLO, &[])), (T, zeroed)], false);
@@ -438,7 +513,11 @@ fn a_written_static_is_placed_in_the_data_area() {
     let code = code.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
-    assert_eq!(adrp_ldr_target(first, second, *code_at), Some(m.static_word(*s_index)), "f's load reads S's word");
+    assert_eq!(
+        adrp_ldr_target(first, second, *code_at),
+        Some(m.static_word(*s_index)),
+        "f's load reads S's word"
+    );
     println!("run mode: a writable and a zeroed static placed in the data area before f");
 }
 
@@ -456,8 +535,20 @@ fn vtable_code() -> Vec<u8> {
             r.code.extend_from_slice(&inst.to_le_bytes());
         }
         let v = r.target(Target { space: Space::Vtable, symbol: V });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: v, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: v, addend: 0 });
+        r.relocs.push(Reloc {
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: v,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: v,
+            addend: 0,
+        });
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
@@ -477,7 +568,15 @@ fn a_vtable_is_placed_as_a_datum_before_the_record_that_names_it() {
     let mut header = [0u8; 40];
     header[8..16].copy_from_slice(&4u64.to_le_bytes());
     header[16..24].copy_from_slice(&4u64.to_le_bytes());
-    let v = datum(Place::ReadOnly, &header, &[(0, Some(f), 0), (24, Some(f), 0), (32, Some(Target { space: Space::Vtable, symbol: U }), 0)]);
+    let v = datum(
+        Place::ReadOnly,
+        &header,
+        &[
+            (0, Some(f), 0),
+            (24, Some(f), 0),
+            (32, Some(Target { space: Space::Vtable, symbol: U }), 0),
+        ],
+    );
     let u = datum(Place::ReadOnly, &header[..32], &[(24, Some(f), 0)]);
     let seen = run_with(vtable_code(), [(V, v), (U, u)], false, 0);
     assert_eq!(seen.result, Ok(()), "the run placed the vtables and h");
@@ -488,12 +587,20 @@ fn a_vtable_is_placed_as_a_datum_before_the_record_that_names_it() {
     let v_bytes = v_bytes.as_slice();
     let (_, u_at, _) = &m.published[1];
     let word = |at: usize| u64::from_le_bytes(v_bytes[at..at + 8].try_into().expect("8 bytes"));
-    assert_eq!((word(0), word(8), word(16), word(24), word(32)), (m.thunk(SlotId(0)), 4, 4, m.thunk(SlotId(0)), *u_at), "V's words");
+    assert_eq!(
+        (word(0), word(8), word(16), word(24), word(32)),
+        (m.thunk(SlotId(0)), 4, 4, m.thunk(SlotId(0)), *u_at),
+        "V's words"
+    );
     let (code_at, code) = &m.copied[0];
     let code = code.as_slice();
     let first = u32::from_le_bytes(code[0..4].try_into().expect("4 bytes"));
     let second = u32::from_le_bytes(code[4..8].try_into().expect("4 bytes"));
-    assert_eq!(adrp_ldr_target(first, second, *code_at), Some(m.static_word(*v_index)), "h's load reads V's word");
+    assert_eq!(
+        adrp_ldr_target(first, second, *code_at),
+        Some(m.static_word(*v_index)),
+        "h's load reads V's word"
+    );
 
     let bare = run_with(vtable_code(), [], false, 0);
     assert!(
@@ -501,7 +608,9 @@ fn a_vtable_is_placed_as_a_datum_before_the_record_that_names_it() {
         "a record naming an untold vtable: {:?}",
         bare.result
     );
-    println!("run mode: vtable V placed as a datum before h; h's load reads V's word; V holds f's thunk twice and U; 1 control refused");
+    println!(
+        "run mode: vtable V placed as a datum before h; h's load reads V's word; V holds f's thunk twice and U; 1 control refused"
+    );
 }
 
 /// The thread-local descriptor's symbol, the ender's, and thread-local `N` (its template is the
@@ -523,7 +632,10 @@ fn rejected_tls_descriptor_never_creates_a_pthread_key() {
     let mut acts = Vec::new();
     mode.slots.bound_outside.insert(DESC.0, ());
     mode.tell_thread_locals(WireSymbol(DESC.0), WireSymbol(ENDER.0), &mut acts).unwrap();
-    assert_eq!(mode.make_thread_locals(&mut memory), Err(RunModeError::DefinedAfterBound { symbol: DESC }));
+    assert_eq!(
+        mode.make_thread_locals(&mut memory),
+        Err(RunModeError::DefinedAfterBound { symbol: DESC })
+    );
     assert_eq!(memory.ender, None);
 
     let mut mode = RunMode::new();
@@ -544,26 +656,44 @@ fn tls_words_keep_first_use_indexes_through_table_growth() {
     let mut words = [0u64; 64];
     for (index, word) in words.iter_mut().enumerate() {
         let symbol = Symbol([63 - u8::try_from(index).expect("small index"); 32]);
-        let template = super::StaticAt { index: u32::try_from(index).expect("small index"), at: DATA, len: 8, align: 8 };
+        let template = super::StaticAt {
+            index: u32::try_from(index).expect("small index"),
+            at: DATA,
+            len: 8,
+            align: 8,
+        };
         *word = made.index_word(symbol, Ok(template), &mut memory).unwrap();
         let writes = &memory.written;
         let (at, bytes) = &writes[writes.len() - 2];
         assert_eq!(*at, *word);
         assert_eq!(bytes.as_slice(), &crate::wide(index).to_le_bytes());
         let (count_at, count) = writes.last().unwrap();
-        assert_eq!(*count_at, AREA + u64::try_from(blaze_code::tls::DESC_COUNT).expect("descriptor offset"));
+        assert_eq!(
+            *count_at,
+            AREA + u64::try_from(blaze_code::tls::DESC_COUNT).expect("descriptor offset")
+        );
         assert_eq!(count.as_slice(), &(crate::wide(index) + 1).to_le_bytes());
     }
     let writes = memory.written.len();
     for (index, word) in words.iter().enumerate().rev() {
         let symbol = Symbol([63 - u8::try_from(index).expect("small index"); 32]);
-        assert_eq!(made.index_word(symbol, Err(RunModeError::ThreadLocalsFull), &mut memory), Ok(*word));
+        assert_eq!(
+            made.index_word(symbol, Err(RunModeError::ThreadLocalsFull), &mut memory),
+            Ok(*word)
+        );
     }
     assert_eq!(memory.written.len(), writes);
     memory.next = u64::MAX - 7;
     let template = super::StaticAt { index: 64, at: DATA, len: 8, align: 8 };
-    assert!(matches!(made.index_word(N, Ok(template), &mut memory), Err(RunModeError::AreaFull { .. })));
-    assert_eq!(memory.written.len(), writes, "failed index reservation must not advance the row count");
+    assert!(matches!(
+        made.index_word(N, Ok(template), &mut memory),
+        Err(RunModeError::AreaFull { .. })
+    ));
+    assert_eq!(
+        memory.written.len(),
+        writes,
+        "failed index reservation must not advance the row count"
+    );
 }
 
 /// `g`: the access sequence's two loads, `adrp x0, DESC; ldr x0, [x0, DESC]` (the descriptor's
@@ -576,10 +706,34 @@ fn tls_code() -> Vec<u8> {
         }
         let desc = r.target(Target { space: Space::Static, symbol: DESC });
         let n = r.target(Target { space: Space::Tls, symbol: N });
-        r.relocs.push(Reloc { at: 0, in_relro: false, kind: RelocKind::GotPage21, target: desc, addend: 0 });
-        r.relocs.push(Reloc { at: 4, in_relro: false, kind: RelocKind::GotPageOff12, target: desc, addend: 0 });
-        r.relocs.push(Reloc { at: 8, in_relro: false, kind: RelocKind::GotPage21, target: n, addend: 0 });
-        r.relocs.push(Reloc { at: 12, in_relro: false, kind: RelocKind::GotPageOff12, target: n, addend: 0 });
+        r.relocs.push(Reloc {
+            at: 0,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: desc,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: desc,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 8,
+            in_relro: false,
+            kind: RelocKind::GotPage21,
+            target: n,
+            addend: 0,
+        });
+        r.relocs.push(Reloc {
+            at: 12,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target: n,
+            addend: 0,
+        });
     }
     declare(&mut r, &BasicDeclares).expect("the record declares");
     let sealed = seal(r).expect("the record seals");
@@ -601,28 +755,56 @@ fn a_thread_local_is_numbered_from_its_template_before_the_record_naming_it() {
     let seen = run_with(tls_code(), [(N, template())], false, 1);
     assert_eq!(seen.result, Ok(()), "the run made the descriptor and placed g");
     let m = &seen.memory;
-    assert_eq!(m.ender, Some(m.thunk(SlotId(1))), "the key's destructor is the ender's entry thunk (slot 1, after g)");
+    assert_eq!(
+        m.ender,
+        Some(m.thunk(SlotId(1))),
+        "the key's destructor is the ender's entry thunk (slot 1, after g)"
+    );
     assert_eq!(m.published.len(), 2, "the template and the descriptor: {:?}", m.order.as_slice());
     let (n_index, n_at, n_bytes) = &m.published[0];
     let n_bytes = n_bytes.as_slice();
     assert_eq!(&n_bytes[..], &7u32.to_le_bytes()[..], "N's template holds its initial value");
     let (desc_index, desc_at, header) = &m.published[1];
     let header = header.as_slice();
-    assert_eq!(&header[..], &descriptor(KEY, KEY * 8, 0, CAP, desc_at + crate::wide(DESC_BYTES))[..], "the header");
+    assert_eq!(
+        &header[..],
+        &descriptor(KEY, KEY * 8, 0, CAP, desc_at + crate::wide(DESC_BYTES))[..],
+        "the header"
+    );
     let row_at = desc_at + crate::wide(DESC_BYTES);
     let row = m.written.iter().find(|(at, _)| *at == row_at).expect("row 0 written");
     assert_eq!(&row.1[..], &var_row(4, 8, *n_at, 4)[..], "row 0 is N's template");
-    let count = m.written.iter().find(|(at, _)| *at == desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset")).expect("count written");
+    let count = m
+        .written
+        .iter()
+        .find(|(at, _)| *at == desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset"))
+        .expect("count written");
     assert_eq!(&count.1[..], &1u64.to_le_bytes()[..], "one row");
     let index_word = &m.written[1];
-    assert_eq!(m.written.last().unwrap().0, desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset"));
+    assert_eq!(
+        m.written.last().unwrap().0,
+        desc_at + u64::try_from(DESC_COUNT).expect("descriptor offset")
+    );
     assert_eq!(&index_word.1[..], &0u64.to_le_bytes()[..], "N's index is 0");
-    assert_eq!(m.order.last().copied(), Some("store"), "g's word after every row and word: {:?}", m.order.as_slice());
+    assert_eq!(
+        m.order.last().copied(),
+        Some("store"),
+        "g's word after every row and word: {:?}",
+        m.order.as_slice()
+    );
     let (code_at, code) = &m.copied[0];
     let code = code.as_slice();
     let inst = |i: usize| u32::from_le_bytes(code[4 * i..4 * i + 4].try_into().expect("4 bytes"));
-    assert_eq!(adrp_ldr_target(inst(0), inst(1), *code_at), Some(m.static_word(*desc_index)), "g's first load reads the descriptor's word");
-    assert_eq!(adrp_ldr_target(inst(2), inst(3), code_at + 8), Some(index_word.0), "g's second load reads N's index word");
+    assert_eq!(
+        adrp_ldr_target(inst(0), inst(1), *code_at),
+        Some(m.static_word(*desc_index)),
+        "g's first load reads the descriptor's word"
+    );
+    assert_eq!(
+        adrp_ldr_target(inst(2), inst(3), code_at + 8),
+        Some(index_word.0),
+        "g's second load reads N's index word"
+    );
     assert_ne!(n_index, desc_index);
 
     let untold = run_with(tls_code(), [(N, template())], false, 0);
@@ -632,12 +814,18 @@ fn a_thread_local_is_numbered_from_its_template_before_the_record_naming_it() {
         untold.result
     );
     let twice = run_with(tls_code(), [(N, template())], false, 2);
-    assert!(matches!(twice.result, Err(RunModeError::ThreadLocalsTwice)), "two ThreadLocals: {:?}", twice.result);
+    assert!(
+        matches!(twice.result, Err(RunModeError::ThreadLocalsTwice)),
+        "two ThreadLocals: {:?}",
+        twice.result
+    );
     let bare = run_with(tls_code(), [], false, 1);
     assert!(
         matches!(bare.result, Err(RunModeError::StaticNotTold { symbol, .. }) if symbol == N),
         "N with no template sent: {:?}",
         bare.result
     );
-    println!("run mode: thread-local descriptor made, N numbered 0 from its template before g; 3 controls refused");
+    println!(
+        "run mode: thread-local descriptor made, N numbered 0 from its template before g; 3 controls refused"
+    );
 }

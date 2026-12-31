@@ -53,8 +53,18 @@ impl Declares for ThreadLocals {
         match (target.space, target.symbol) {
             (Space::Static, s) if s == Symbol::of_name(DESC) => row(DeclaredKind::TlsDescriptor, 0),
             (Space::Func, s) if s == Symbol::of_name(GETTER) => row(DeclaredKind::TlsGetter, 0),
-            (Space::Tls, s) if s == Symbol::of_name(PLACE_0) => row(DeclaredKind::ThreadLocal, PLACE_0_ITEM),
-            (Space::Func | Space::Static | Space::Tls | Space::Vtable | Space::Outside | Space::WeakOutside, _) => None,
+            (Space::Tls, s) if s == Symbol::of_name(PLACE_0) => {
+                row(DeclaredKind::ThreadLocal, PLACE_0_ITEM)
+            }
+            (
+                Space::Func
+                | Space::Static
+                | Space::Tls
+                | Space::Vtable
+                | Space::Outside
+                | Space::WeakOutside,
+                _,
+            ) => None,
         }
     }
 }
@@ -75,7 +85,15 @@ impl Words for Bound {
             (Space::Static, s) if s == Symbol::of_name(DESC) => Ok(self.words),
             (Space::Func, s) if s == Symbol::of_name(GETTER) => Ok(self.words + 8),
             (Space::Tls, s) if s == Symbol::of_name(PLACE_0) => Ok(self.words + 16),
-            (Space::Func | Space::Static | Space::Tls | Space::Vtable | Space::Outside | Space::WeakOutside, _) => Err(ImageError::Unbound { target }),
+            (
+                Space::Func
+                | Space::Static
+                | Space::Tls
+                | Space::Vtable
+                | Space::Outside
+                | Space::WeakOutside,
+                _,
+            ) => Err(ImageError::Unbound { target }),
         }
     }
 
@@ -91,28 +109,40 @@ impl Words for Bound {
 /// and 0.
 fn placed(mut e: Emitted, tier: TierName, desc: &Desc) -> Executable {
     let name = tier.as_str();
-    declare(&mut e, &ThreadLocals).unwrap_or_else(|error| panic!("the {name} tier's record does not declare its targets: {error}"));
-    let sealed = seal(e).unwrap_or_else(|error| panic!("the {name} tier's record does not seal: {error}"));
+    declare(&mut e, &ThreadLocals).unwrap_or_else(|error| {
+        panic!("the {name} tier's record does not declare its targets: {error}")
+    });
+    let sealed =
+        seal(e).unwrap_or_else(|error| panic!("the {name} tier's record does not seal: {error}"));
     let bytes = encoded(&sealed);
-    let view = read(bytes.as_slice()).unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
+    let view = read(bytes.as_slice())
+        .unwrap_or_else(|error| panic!("the {name} tier's record does not read back: {error}"));
     let relro_len = view.relro().len();
     let align = 1usize << view.relro_align();
     let symbol = Symbol::of_name("blaze-emit tier_tests::thread_locals: bump");
     let mut done: Result<(), PlaceError> = Ok(());
-    let exec = must_ok_msg(Executable::written(view.code().len(), POLL_PAGE_ROOM + relro_len + align + 8 + 24, |code, data| {
-        let (page, rest) = carve_poll_page(data);
-        let skip = (align - rest.as_ptr().addr() % align) % align;
-        let words_at = super::import_word_offset(skip, relro_len);
-        let values = [addr_u64(desc), addr_u64(getter as *const ()), 0];
-        for (k, value) in values.into_iter().enumerate() {
-            rest[words_at + 8 * k..words_at + 8 * k + 8].copy_from_slice(&value.to_le_bytes());
-        }
-        let words = addr_u64(rest[words_at..].as_ptr());
-        let relro = &mut rest[skip..skip + relro_len];
-        let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
-        let mut bound = Bound { page, words };
-        done = place(&view, symbol, at, &mut bound, code, relro);
-    }), "the code maps");
+    let exec = must_ok_msg(
+        Executable::written(
+            view.code().len(),
+            POLL_PAGE_ROOM + relro_len + align + 8 + 24,
+            |code, data| {
+                let (page, rest) = carve_poll_page(data);
+                let skip = (align - rest.as_ptr().addr() % align) % align;
+                let words_at = super::import_word_offset(skip, relro_len);
+                let values = [addr_u64(desc), addr_u64(getter as *const ()), 0];
+                for (k, value) in values.into_iter().enumerate() {
+                    rest[words_at + 8 * k..words_at + 8 * k + 8]
+                        .copy_from_slice(&value.to_le_bytes());
+                }
+                let words = addr_u64(rest[words_at..].as_ptr());
+                let relro = &mut rest[skip..skip + relro_len];
+                let at = At { code: addr_u64(code.as_ptr()), relro: addr_u64(relro.as_ptr()) };
+                let mut bound = Bound { page, words };
+                done = place(&view, symbol, at, &mut bound, code, relro);
+            },
+        ),
+        "the code maps",
+    );
     done.unwrap_or_else(|error| panic!("the {name} tier's record does not place: {error}"));
     exec
 }
@@ -125,7 +155,8 @@ fn fast_gives_each_thread_its_own_copy() {
     let tiers: [(TierName, TierFn); 1] = [(TierName::Fast, emit_fast)];
     for (name, emit) in tiers {
         let tier = name.as_str();
-        let emitted = emit(func.view(), &ThreadLocals, machine).unwrap_or_else(|error| panic!("the {tier} tier refused `bump`: {error}"));
+        let emitted = emit(func.view(), &ThreadLocals, machine)
+            .unwrap_or_else(|error| panic!("the {tier} tier refused `bump`: {error}"));
         let desc = Desc::new();
         let exec = placed(emitted, name, &desc);
         // SAFETY: bump() -> i64 uses the C ABI. Its code, key and descriptor live

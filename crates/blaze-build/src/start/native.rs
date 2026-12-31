@@ -1,7 +1,6 @@
 //! Native entry wrappers. The driver resolves host adapters in the same reference table
 //! as the user's function. No symbol names or process addresses enter the LIR.
 
-
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv, Ext, RefId, SlotKind};
 use blaze_lir::{Builder, Flags, Full, IntCond, Op, Ty};
@@ -16,9 +15,40 @@ use blaze_typeck::{IntTy, ItemKey, Mutbl, PNode, PTys, UintTy};
 /// trailing ABI slots (`UsingParam::param_index`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostCapability {
-    Alloc, Out, Cx, Fs, Net, Clock, Args, Env, Heap, Rng, In, Term, Code, Host, Streams,
-    Mem, Roots, User, Locale, Power, Opener, Window, Audio, Keys, Screen, Clipboard,
-    Notify, Location, Camera, Bluetooth, Serial, Usb, Automation, Http,
+    Alloc,
+    Out,
+    Cx,
+    Fs,
+    Net,
+    Clock,
+    Args,
+    Env,
+    Heap,
+    Rng,
+    In,
+    Term,
+    Code,
+    Host,
+    Streams,
+    Mem,
+    Roots,
+    User,
+    Locale,
+    Power,
+    Opener,
+    Window,
+    Audio,
+    Keys,
+    Screen,
+    Clipboard,
+    Notify,
+    Location,
+    Camera,
+    Bluetooth,
+    Serial,
+    Usb,
+    Automation,
+    Http,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,10 +70,12 @@ impl CapabilityParam {
         let name = name.trim();
         let (passing, name) = match name.strip_prefix('&').map(str::trim_start) {
             None => (ParamPassing::ByVal, name),
-            Some(rest) => match rest.strip_prefix("mut").and_then(|s| s.strip_prefix(char::is_whitespace)) {
-                Some(inner) => (ParamPassing::MutRef, inner.trim_start()),
-                None => (ParamPassing::SharedRef, rest),
-            },
+            Some(rest) => {
+                match rest.strip_prefix("mut").and_then(|s| s.strip_prefix(char::is_whitespace)) {
+                    Some(inner) => (ParamPassing::MutRef, inner.trim_start()),
+                    None => (ParamPassing::SharedRef, rest),
+                }
+            }
         };
         let capability = match name.split_once('<') {
             None => HostCapability::from_path(name.strip_prefix("r#").unwrap_or(name))?,
@@ -51,14 +83,18 @@ impl CapabilityParam {
                 // Only the qualified Alloc type takes an argument. Do not erase
                 // arbitrary type arguments before deciding which grant to request.
                 let path = path.trim_end();
-                if !path.contains("::") || HostCapability::from_path(path)? != HostCapability::Alloc {
+                if !path.contains("::") || HostCapability::from_path(path)? != HostCapability::Alloc
+                {
                     return None;
                 }
                 let args = args.strip_suffix('>')?.trim();
-                let lifetime = args.strip_suffix(',').unwrap_or(args).trim_end().strip_prefix('\'')?;
+                let lifetime =
+                    args.strip_suffix(',').unwrap_or(args).trim_end().strip_prefix('\'')?;
                 let mut chars = lifetime.chars();
                 let first = chars.next()?;
-                if !(first == '_' || first.is_alphabetic()) || !chars.all(|c| c == '_' || c.is_alphanumeric()) {
+                if !(first == '_' || first.is_alphabetic())
+                    || !chars.all(|c| c == '_' || c.is_alphanumeric())
+                {
                     return None;
                 }
                 HostCapability::Alloc
@@ -71,8 +107,12 @@ impl CapabilityParam {
 impl HostCapability {
     fn from_path(path: &str) -> Option<Self> {
         Some(match path {
-            "alloc" | "bstd::Alloc" | "bstd::cap::Alloc" | "bstd::mem::Alloc"
-            | "blaze_own::Alloc" | "blaze_own::alloc_ref::Alloc" => Self::Alloc,
+            "alloc"
+            | "bstd::Alloc"
+            | "bstd::cap::Alloc"
+            | "bstd::mem::Alloc"
+            | "blaze_own::Alloc"
+            | "blaze_own::alloc_ref::Alloc" => Self::Alloc,
             "out" | "bstd::Out" | "bstd::out::Out" => Self::Out,
             "cx" | "bstd::Cx" | "bstd::cx::Cx" => Self::Cx,
             "fs" | "bstd::Fs" | "bstd::fs::Fs" => Self::Fs,
@@ -130,9 +170,16 @@ pub enum EntryReturn {
     /// A primitive status, classified from its ground type and Rust ABI.
     Scalar(ExitScalar),
     /// A niche-encoded scalar Result.
-    ResultScalar { report: RefId, scalar: Param },
+    ResultScalar {
+        report: RefId,
+        scalar: Param,
+    },
     /// Rust's indirect aggregate result. Alignment is log2 bytes, from Layout.
-    ResultIndirect { report: RefId, size: u32, align: u8 },
+    ResultIndirect {
+        report: RefId,
+        size: u32,
+        align: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -145,7 +192,11 @@ fn rust_pass(layout: &Layout, ground: PTys<'_>) -> Result<Pass, BuildError> {
 impl EntryReturn {
     /// Only primitive u8 and i32 are their own statuses. A wrapper, including a
     /// transparent wrapper, passes through the same outcome reporter as a Result.
-    pub fn checked(layout: &Layout, ground: PTys<'_>, report: Option<RefId>) -> Result<Self, BuildError> {
+    pub fn checked(
+        layout: &Layout,
+        ground: PTys<'_>,
+        report: Option<RefId>,
+    ) -> Result<Self, BuildError> {
         let node = ground.node(layout.ty).map_err(BuildError::Erasure)?;
         let pass = rust_pass(layout, ground)?;
         if let PNode::Tuple(fields) = node
@@ -155,22 +206,35 @@ impl EntryReturn {
             return Ok(Self::Unit);
         }
         if let Pass::Scalar { ty, ext, agg: false } = pass
-            && matches!((node, ty, ext),
+            && matches!(
+                (node, ty, ext),
                 (PNode::Uint(UintTy::U8), Ty::I8, Ext::Zext)
-                | (PNode::Int(IntTy::I32), Ty::I32, Ext::None))
+                    | (PNode::Int(IntTy::I32), Ty::I32, Ext::None)
+            )
         {
             return Ok(Self::Scalar(ExitScalar(Param { ext, ..Param::of(ty) })));
         }
-        let report = report.ok_or(BuildError::UnsupportedSig { what: "native entry outcome requires a reporter" })?;
+        let report = report.ok_or(BuildError::UnsupportedSig {
+            what: "native entry outcome requires a reporter",
+        })?;
         match pass {
-            Pass::Scalar { ty, ext, .. } => Ok(Self::ResultScalar { report, scalar: Param { ext, ..Param::of(ty) } }),
+            Pass::Scalar { ty, ext, .. } => {
+                Ok(Self::ResultScalar { report, scalar: Param { ext, ..Param::of(ty) } })
+            }
             Pass::Ref => Ok(Self::ResultIndirect {
                 report,
-                size: u32::try_from(layout.size).map_err(|_| BuildError::UnsupportedSig { what: "native outcome exceeds slot size" })?,
+                size: u32::try_from(layout.size).map_err(|_| BuildError::UnsupportedSig {
+                    what: "native outcome exceeds slot size",
+                })?,
                 align: layout.align,
             }),
-            Pass::Ignore | Pass::Wide { .. } | Pass::Memory { .. } | Pass::Words { .. } | Pass::Hfa { .. } =>
-                Err(BuildError::UnsupportedSig { what: "unsupported native outcome ABI" }),
+            Pass::Ignore
+            | Pass::Wide { .. }
+            | Pass::Memory { .. }
+            | Pass::Words { .. }
+            | Pass::Hfa { .. } => {
+                Err(BuildError::UnsupportedSig { what: "unsupported native outcome ABI" })
+            }
         }
     }
 }
@@ -206,7 +270,9 @@ impl<'a> EntryBinding<'a> {
             ParamPassing::ByVal
         };
         let PNode::Adt(item, _) = node else {
-            return Err(BuildError::UnsupportedSig { what: "native capability must name a grant type" });
+            return Err(BuildError::UnsupportedSig {
+                what: "native capability must name a grant type",
+            });
         };
         let capability = resolve(item)?;
         let pass = rust_pass(layout, ground)?;
@@ -252,7 +318,9 @@ pub fn build<'a>(
         if param.passing != ParamPassing::ByVal
             && !matches!(pass, Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false })
         {
-            return Err(BuildError::UnsupportedSig { what: "borrowed native grant requires a pointer ABI" });
+            return Err(BuildError::UnsupportedSig {
+                what: "borrowed native grant requires a pointer ABI",
+            });
         }
         Ok(EntryBinding { name, param, pass, bind })
     });
@@ -315,7 +383,11 @@ pub fn build_resolved<'a>(
     let mut indirect = None;
     let ret = match outcome {
         EntryReturn::Unit => None,
-        EntryReturn::ExitCode => return Err(BuildError::UnsupportedSig { what: "native ExitCode requires a checked return layout" }),
+        EntryReturn::ExitCode => {
+            return Err(BuildError::UnsupportedSig {
+                what: "native ExitCode requires a checked return layout",
+            });
+        }
         EntryReturn::Scalar(ExitScalar(scalar)) => Some(scalar),
         EntryReturn::ResultScalar { scalar, .. } => Some(scalar),
         EntryReturn::ResultIndirect { size, align, .. } => {
@@ -332,9 +404,14 @@ pub fn build_resolved<'a>(
         let name = name.trim();
         let name = name.strip_prefix("r#").unwrap_or(name);
         if name.is_empty() || seen.contains(&Some(name)) {
-            return Err(BuildError::UnsupportedSig { what: "empty or duplicate native entry binding" });
+            return Err(BuildError::UnsupportedSig {
+                what: "empty or duplicate native entry binding",
+            });
         }
-        *seen.get_mut(i).ok_or(BuildError::UnsupportedSig { what: "too many native entry capabilities" })? = Some(name);
+        *seen
+            .get_mut(i)
+            .ok_or(BuildError::UnsupportedSig { what: "too many native entry capabilities" })? =
+            Some(name);
         let storage = b.call(Flags::NONE, bind, bind_sig, &[frame]);
         let denied = b.icmp(IntCond::Eq, storage, null);
         let granted = b.create_block(BlockKind::Normal);
@@ -344,19 +421,31 @@ pub fn build_resolved<'a>(
             Pass::Ignore => {}
             Pass::Ref => push(PTR, storage)?,
             Pass::Scalar { ty, ext, .. } => {
-                push(Param { ext, ..Param::of(ty) }, b.load(ty, Flags::NONE, storage, 0, MemAttrs::default()))?;
+                push(
+                    Param { ext, ..Param::of(ty) },
+                    b.load(ty, Flags::NONE, storage, 0, MemAttrs::default()),
+                )?;
             }
             Pass::Wide { metadata } => {
                 let offset = match b.ptr_bits() {
                     32 => 4,
                     64 => 8,
-                    _unsupported_width => return Err(BuildError::UnsupportedSig { what: "unsupported native entry pointer width" }),
+                    _unsupported_width => {
+                        return Err(BuildError::UnsupportedSig {
+                            what: "unsupported native entry pointer width",
+                        });
+                    }
                 };
                 push(PTR, b.load(Ty::PTR, Flags::NONE, storage, 0, MemAttrs::default()))?;
-                push(Param::of(metadata), b.load(metadata, Flags::NONE, storage, offset, MemAttrs::default()))?;
+                push(
+                    Param::of(metadata),
+                    b.load(metadata, Flags::NONE, storage, offset, MemAttrs::default()),
+                )?;
             }
             Pass::Memory { .. } | Pass::Words { .. } | Pass::Hfa { .. } => {
-                return Err(BuildError::UnsupportedSig { what: "C aggregate pass for a Rust entry capability" });
+                return Err(BuildError::UnsupportedSig {
+                    what: "C aggregate pass for a Rust entry capability",
+                });
             }
         }
     }
@@ -367,16 +456,25 @@ pub fn build_resolved<'a>(
     b.begin(normal);
     let status = match outcome {
         EntryReturn::Unit => b.iconst(Ty::I32, 0),
-        EntryReturn::ExitCode => return Err(BuildError::UnsupportedSig { what: "native ExitCode requires a checked return layout" }),
+        EntryReturn::ExitCode => {
+            return Err(BuildError::UnsupportedSig {
+                what: "native ExitCode requires a checked return layout",
+            });
+        }
         EntryReturn::Scalar(ExitScalar(scalar)) => {
-            if scalar.ty == Ty::I8 { b.convert(Op::Zext, Flags::NONE, Ty::I32, result) } else { result }
+            if scalar.ty == Ty::I8 {
+                b.convert(Op::Zext, Flags::NONE, Ty::I32, result)
+            } else {
+                result
+            }
         }
         EntryReturn::ResultScalar { report, scalar } => {
             let sig = b.sig(Conv::C, Variadic::No, &[PTR, scalar], &[STATUS]);
             b.call(Flags::NONE, report, sig, &[frame, result])
         }
         EntryReturn::ResultIndirect { report, .. } => {
-            let address = indirect.ok_or(BuildError::Malformed { what: "missing entry result slot" })?;
+            let address =
+                indirect.ok_or(BuildError::Malformed { what: "missing entry result slot" })?;
             let sig = b.sig(Conv::C, Variadic::No, &[PTR, PTR], &[STATUS]);
             b.call(Flags::NONE, report, sig, &[frame, address])
         }
@@ -400,15 +498,14 @@ pub fn build_resolved<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        BlockKind, BuildError, Builder, CapabilityParam, EntryBinding, EntryReturn, ExitScalar, Ext,
-        Full, HostCapability, HostEntry, IntTy, Mutbl, Op, PNode, Param, ParamPassing, Pass, RefId,
-        STATUS, Ty, UintTy, build, build_resolved, layout_error,
+        BlockKind, BuildError, Builder, CapabilityParam, EntryBinding, EntryReturn, ExitScalar,
+        Ext, Full, HostCapability, HostEntry, IntTy, Mutbl, Op, PNode, Param, ParamPassing, Pass,
+        RefId, STATUS, Ty, UintTy, build, build_resolved, layout_error,
     };
     use crate::layout::tests::{F, G, World, lay};
     use crate::layout::{Layouts, ReprAttrs};
     use blaze_lir::func::{RefKind, SigId};
     use blaze_typeck::ItemKey;
-
 
     fn check_wrapper(
         main: bool,
@@ -467,7 +564,11 @@ mod tests {
     #[test]
     fn native_main_and_test_preserve_using_order() -> Result<(), BuildError> {
         use HostCapability::{Alloc, Clock, Cx, Fs, Net, Out};
-        check_wrapper(true, &["alloc", "out", "cx", "fs", "net", "clock"], &[Alloc, Out, Cx, Fs, Net, Clock])?;
+        check_wrapper(
+            true,
+            &["alloc", "out", "cx", "fs", "net", "clock"],
+            &[Alloc, Out, Cx, Fs, Net, Clock],
+        )?;
         check_wrapper(false, &["alloc", "cx"], &[Alloc, Cx])
     }
 
@@ -483,9 +584,13 @@ mod tests {
             (HostCapability::Out, SharedRef),
             (HostCapability::Out, MutRef),
             (HostCapability::Alloc, ByVal),
-        ].into_iter().zip(refs);
+        ]
+        .into_iter()
+        .zip(refs);
         build(&mut b, HostEntry::Test, user, EntryReturn::Unit, finish, names, |param| {
-            let Some(((capability, passing), bind)) = expected.next() else { panic!("extra grant") };
+            let Some(((capability, passing), bind)) = expected.next() else {
+                panic!("extra grant")
+            };
             assert_eq!(param, CapabilityParam { capability, passing });
             let pass = match passing {
                 ByVal => Pass::Ref,
@@ -504,12 +609,20 @@ mod tests {
 
     #[test]
     fn native_grants_respect_reexports_and_type_arguments() {
-        let alloc = CapabilityParam { capability: HostCapability::Alloc, passing: ParamPassing::ByVal };
-        for name in ["r#alloc", "bstd::cap::Alloc<'_>", "bstd::mem::Alloc<'a,>", "blaze_own::Alloc<'static>"] {
+        let alloc =
+            CapabilityParam { capability: HostCapability::Alloc, passing: ParamPassing::ByVal };
+        for name in [
+            "r#alloc",
+            "bstd::cap::Alloc<'_>",
+            "bstd::mem::Alloc<'a,>",
+            "blaze_own::Alloc<'static>",
+        ] {
             assert_eq!(CapabilityParam::parse(name), Some(alloc));
         }
         assert_eq!(CapabilityParam::parse("bstd::cap::Heap"), CapabilityParam::parse("heap"));
-        for name in ["alloc<'_>", "bstd::Out<Other>", "blaze_own::Alloc<T>", "bstd::mem::Alloc<'a, 'b>"] {
+        for name in
+            ["alloc<'_>", "bstd::Out<Other>", "blaze_own::Alloc<T>", "bstd::mem::Alloc<'a, 'b>"]
+        {
             assert_eq!(CapabilityParam::parse(name), None);
         }
     }
@@ -520,10 +633,19 @@ mod tests {
         let user = b.reference(RefKind::Func, 0);
         let finish = b.reference(RefKind::Func, 1);
         let bind = b.reference(RefKind::Func, 2);
-        let result = build(&mut b, HostEntry::Test, user, EntryReturn::Unit, finish, ["in", " r#in "], |_| {
-            Ok((bind, Pass::Ref))
-        });
-        assert!(matches!(result, Err(BuildError::UnsupportedSig { what: "empty or duplicate native entry binding" })));
+        let result = build(
+            &mut b,
+            HostEntry::Test,
+            user,
+            EntryReturn::Unit,
+            finish,
+            ["in", " r#in "],
+            |_| Ok((bind, Pass::Ref)),
+        );
+        assert!(matches!(
+            result,
+            Err(BuildError::UnsupportedSig { what: "empty or duplicate native entry binding" })
+        ));
     }
 
     #[test]
@@ -533,12 +655,16 @@ mod tests {
             let user = b.reference(RefKind::Func, 0);
             let finish = b.reference(RefKind::Func, 1);
             let bind = b.reference(RefKind::Func, 2);
-            let result = build(&mut b, HostEntry::Test, user, EntryReturn::Unit, finish, [name], |_| {
-                Ok((bind, Pass::Ref))
-            });
-            assert!(matches!(result, Err(BuildError::UnsupportedSig {
-                what: "borrowed native grant requires a pointer ABI",
-            })));
+            let result =
+                build(&mut b, HostEntry::Test, user, EntryReturn::Unit, finish, [name], |_| {
+                    Ok((bind, Pass::Ref))
+                });
+            assert!(matches!(
+                result,
+                Err(BuildError::UnsupportedSig {
+                    what: "borrowed native grant requires a pointer ABI",
+                })
+            ));
         }
     }
 
@@ -566,9 +692,12 @@ mod tests {
         let refs = [2, 3, 4].map(|place| b.reference(RefKind::Func, place));
         let ty = g.adt(unrelated, &[]);
         let row = lay(&w, &mut g, &mut ls, ty).map_err(layout_error)?;
-        assert!(EntryBinding::checked("alloc", ls.get(row), g.t.view(), resolve, |_, _, _, _| {
-            panic!("requested an adapter for app::Alloc")
-        }).is_err());
+        assert!(
+            EntryBinding::checked("alloc", ls.get(row), g.t.view(), resolve, |_, _, _, _| {
+                panic!("requested an adapter for app::Alloc")
+            })
+            .is_err()
+        );
         assert_eq!(CapabilityParam::parse("Alloc"), None);
         assert_eq!(CapabilityParam::parse("app::Alloc"), None);
         let grants = [
@@ -576,27 +705,38 @@ mod tests {
             ("err", out, HostCapability::Out, ParamPassing::MutRef),
             ("input", input, HostCapability::In, ParamPassing::ByVal),
         ];
-        let bindings = grants.into_iter().zip(refs).map(|((name, item, capability, passing), bind)| {
-            let inner = g.adt(item, &[]);
-            let pointer = Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false };
-            let (ty, expected) = match passing {
-                ParamPassing::SharedRef => (g.n(PNode::Ref(Mutbl::Not, inner)), pointer),
-                ParamPassing::MutRef => (g.n(PNode::Ref(Mutbl::Mut, inner)), pointer),
-                ParamPassing::ByVal => (inner, Pass::Ref),
-            };
-            let row = lay(&w, &mut g, &mut ls, ty).map_err(layout_error)?;
-            EntryBinding::checked(name, ls.get(row), g.t.view(), resolve, |actual, param, layout, pass| {
-                assert_eq!(param, CapabilityParam { capability, passing });
-                assert_eq!((actual, layout.ty, pass), (name, ty, expected));
-                Ok(bind)
-            })
-        });
+        let bindings =
+            grants.into_iter().zip(refs).map(|((name, item, capability, passing), bind)| {
+                let inner = g.adt(item, &[]);
+                let pointer = Pass::Scalar { ty: Ty::PTR, ext: Ext::None, agg: false };
+                let (ty, expected) = match passing {
+                    ParamPassing::SharedRef => (g.n(PNode::Ref(Mutbl::Not, inner)), pointer),
+                    ParamPassing::MutRef => (g.n(PNode::Ref(Mutbl::Mut, inner)), pointer),
+                    ParamPassing::ByVal => (inner, Pass::Ref),
+                };
+                let row = lay(&w, &mut g, &mut ls, ty).map_err(layout_error)?;
+                EntryBinding::checked(
+                    name,
+                    ls.get(row),
+                    g.t.view(),
+                    resolve,
+                    |actual, param, layout, pass| {
+                        assert_eq!(param, CapabilityParam { capability, passing });
+                        assert_eq!((actual, layout.ty, pass), (name, ty, expected));
+                        Ok(bind)
+                    },
+                )
+            });
         build_resolved(&mut b, HostEntry::Test, user, EntryReturn::Unit, finish, bindings)?;
         let f = b.finish_checked().map_err(BuildError::Lir)?;
         let view = f.view();
         assert!(blaze_lir::verify(view).is_ok());
-        assert!((0..view.len()).filter(|&i| view.op(i) == Op::Call)
-            .map(|i| view.operands(i).reference()).eq(refs.into_iter().chain([finish])));
+        assert!(
+            (0..view.len())
+                .filter(|&i| view.op(i) == Op::Call)
+                .map(|i| view.operands(i).reference())
+                .eq(refs.into_iter().chain([finish]))
+        );
         Ok(())
     }
 
@@ -616,12 +756,20 @@ mod tests {
         let status = EntryReturn::checked(ls.get(status), g.t.view(), None)?;
         assert!(EntryReturn::checked(ls.get(aggregate), g.t.view(), None).is_err());
         let aggregate = EntryReturn::checked(ls.get(aggregate), g.t.view(), Some(RefId(2)))?;
-        assert!(matches!(byte, EntryReturn::Scalar(ExitScalar(Param { ty: Ty::I8, ext: Ext::Zext, .. }))));
-        assert!(matches!(status, EntryReturn::Scalar(ExitScalar(Param { ty: Ty::I32, ext: Ext::None, .. }))));
+        assert!(matches!(
+            byte,
+            EntryReturn::Scalar(ExitScalar(Param { ty: Ty::I8, ext: Ext::Zext, .. }))
+        ));
+        assert!(matches!(
+            status,
+            EntryReturn::Scalar(ExitScalar(Param { ty: Ty::I32, ext: Ext::None, .. }))
+        ));
         assert!(matches!(aggregate, EntryReturn::ResultIndirect { size: 1, align: 0, .. }));
         for bits in [32, 64] {
             for outcome in [
-                byte, status, aggregate,
+                byte,
+                status,
+                aggregate,
                 EntryReturn::ResultScalar { report: RefId(2), scalar: STATUS },
                 EntryReturn::ResultIndirect { report: RefId(2), size: 24, align: 3 },
             ] {

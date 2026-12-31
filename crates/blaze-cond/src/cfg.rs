@@ -9,7 +9,6 @@
 //! ([`parse`]), or a value with no allocation at all ([`holds`], [`lone_atom`]).
 //! [`parse_cfg`] borrows unchanged values and owns decoded text.
 
-
 use alloc::{string::String, vec::Vec};
 
 use crate::bdd::{Bdd, Cond};

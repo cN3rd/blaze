@@ -28,7 +28,8 @@ fn expected() -> Result<[u128; 3], alloc::string::String> {
     let l = t.intern_list(&[u8_, u32_]).map_err(|e| alloc::format!("{e:?}"))?;
     let pair = t.intern(PNode::Tuple(l)).map_err(|e| alloc::format!("{e:?}"))?;
     assert_ne!(filler, u8_);
-    let h = |x| blaze_build::instance::type_id_hash(x, t.view()).map_err(|e| alloc::format!("{e:?}"));
+    let h =
+        |x| blaze_build::instance::type_id_hash(x, t.view()).map_err(|e| alloc::format!("{e:?}"));
     Ok([h(u8_)?, h(u32_)?, h(pair)?])
 }
 
@@ -81,8 +82,20 @@ fn field_and_variant_names_come_from_the_world() {
         let usize_ = w.ty("usize");
         let str_ = w.ty("&str");
         w.intrinsic("type_id", 1, &[], tid, Intrinsic::TypeId);
-        w.intrinsic("type_id_field_representing_type", 0, &[tid, usize_, usize_], tid, Intrinsic::TypeIdFieldRepresentingType);
-        w.intrinsic("field_representing_type_name", 0, &[tid], str_, Intrinsic::FieldRepresentingTypeName);
+        w.intrinsic(
+            "type_id_field_representing_type",
+            0,
+            &[tid, usize_, usize_],
+            tid,
+            Intrinsic::TypeIdFieldRepresentingType,
+        );
+        w.intrinsic(
+            "field_representing_type_name",
+            0,
+            &[tid],
+            str_,
+            Intrinsic::FieldRepresentingTypeName,
+        );
         w.intrinsic("type_id_variant_name", 0, &[tid, usize_], str_, Intrinsic::TypeIdVariantName);
         w.intrinsic("blaze_type_name_of", 0, &[tid], str_, Intrinsic::BlazeTypeNameOf);
         let u32_ = w.ty("u32");
@@ -128,7 +141,11 @@ fn field_and_variant_names_come_from_the_world() {
 fn a_fn_pointer_type_is_described() {
     let mut w = world();
     w.strukt("Tid", &[("lo", "u64"), ("hi", "u64")]);
-    w.enum_("Abi", None, &[("Named", &["&str"], None), ("ExternRust", &[], None), ("ExternC", &[], None)]);
+    w.enum_(
+        "Abi",
+        None,
+        &[("Named", &["&str"], None), ("ExternRust", &[], None), ("ExternC", &[], None)],
+    );
     w.strukt(
         "FnPtr",
         &[
@@ -168,7 +185,8 @@ fn a_fn_pointer_type_is_described() {
 /// blaze-std's `bstd::sync::chan::bounded` met (test-17 log, "a `TypeId` whose type was not
 /// produced in this constant evaluation").
 #[test]
-fn a_type_id_made_by_one_evaluation_is_reflected_on_in_another() -> Result<(), alloc::string::String> {
+fn a_type_id_made_by_one_evaluation_is_reflected_on_in_another() -> Result<(), alloc::string::String>
+{
     let mut w = world();
     w.strukt("Tid", &[("lo", "u64"), ("hi", "u64")]);
     w.strukt("Pair", &[("a", "u64"), ("b", "u32")]);
@@ -180,12 +198,28 @@ fn a_type_id_made_by_one_evaluation_is_reflected_on_in_another() -> Result<(), a
     w.intrinsic("type_id", 1, &[], tid, Intrinsic::TypeId);
     w.intrinsic("type_id_size_of", 0, &[tid], opt_usize, Intrinsic::TypeIdSizeOf);
     w.intrinsic("type_id_is_signed", 0, &[tid], bool_, Intrinsic::TypeIdIsSigned);
-    w.intrinsic("type_id_field_representing_type", 0, &[tid, usize_, usize_], tid, Intrinsic::TypeIdFieldRepresentingType);
-    w.intrinsic("field_representing_type_offset", 0, &[tid], usize_, Intrinsic::FieldRepresentingTypeOffset);
+    w.intrinsic(
+        "type_id_field_representing_type",
+        0,
+        &[tid, usize_, usize_],
+        tid,
+        Intrinsic::TypeIdFieldRepresentingType,
+    );
+    w.intrinsic(
+        "field_representing_type_offset",
+        0,
+        &[tid],
+        usize_,
+        Intrinsic::FieldRepresentingTypeOffset,
+    );
     w.konst("TID_U32", "Tid", "type_id::<u32>()");
     w.konst("F1", "Tid", "type_id_field_representing_type(type_id::<Pair>(), 0, 1)");
     w.konst("SIGNED", "bool", "type_id_is_signed(type_id::<i32>())");
-    w.konst("U32_SIZE", "usize", "match type_id_size_of(TID_U32) { OptUsize::Some(n) => n, OptUsize::None => 0 }");
+    w.konst(
+        "U32_SIZE",
+        "usize",
+        "match type_id_size_of(TID_U32) { OptUsize::Some(n) => n, OptUsize::None => 0 }",
+    );
     w.konst("F1_OFF", "usize", "field_representing_type_offset(F1)");
     w.konst("FORGED", "usize", "match type_id_size_of(transmute::<u128, Tid>(0x1234)) { OptUsize::Some(n) => n, OptUsize::None => 0 }");
     w.assert_build();
@@ -201,7 +235,10 @@ fn a_type_id_made_by_one_evaluation_is_reflected_on_in_another() -> Result<(), a
     assert_eq!(eval_int(&mut w, "U32_SIZE"), Ok(4), "the id read from `TID_U32`'s record");
     assert_eq!(eval_int(&mut w, "F1_OFF"), Ok(8), "a field's id read from `F1`'s record");
     let forged = super::refusal(&mut w, "FORGED");
-    assert!(forged.contains("neither made in this constant evaluation nor named by a record it read"), "{forged}");
+    assert!(
+        forged.contains("neither made in this constant evaluation nor named by a record it read"),
+        "{forged}"
+    );
     Ok(())
 }
 
@@ -246,9 +283,27 @@ fn type_id_reflection_intrinsics_and_write_bytes_evaluate() {
     w.intrinsic("type_id_type_of", 0, &[tid], type_, Intrinsic::TypeIdTypeOf);
     w.intrinsic("type_id_variants", 0, &[tid], usize_, Intrinsic::TypeIdVariants);
     w.intrinsic("type_id_fields", 0, &[tid, usize_], usize_, Intrinsic::TypeIdFields);
-    w.intrinsic("type_id_field_representing_type", 0, &[tid, usize_, usize_], tid, Intrinsic::TypeIdFieldRepresentingType);
-    w.intrinsic("field_representing_type_actual_type_id", 0, &[tid], tid, Intrinsic::FieldRepresentingTypeActualTypeId);
-    w.intrinsic("field_representing_type_offset", 0, &[tid], usize_, Intrinsic::FieldRepresentingTypeOffset);
+    w.intrinsic(
+        "type_id_field_representing_type",
+        0,
+        &[tid, usize_, usize_],
+        tid,
+        Intrinsic::TypeIdFieldRepresentingType,
+    );
+    w.intrinsic(
+        "field_representing_type_actual_type_id",
+        0,
+        &[tid],
+        tid,
+        Intrinsic::FieldRepresentingTypeActualTypeId,
+    );
+    w.intrinsic(
+        "field_representing_type_offset",
+        0,
+        &[tid],
+        usize_,
+        Intrinsic::FieldRepresentingTypeOffset,
+    );
     w.intrinsic("type_id_is_signed", 0, &[tid], bool_, Intrinsic::TypeIdIsSigned);
     w.intrinsic("type_id_array_len", 0, &[tid], usize_, Intrinsic::TypeIdArrayLen);
     w.intrinsic("type_id_size_of", 0, &[tid], opt_usize, Intrinsic::TypeIdSizeOf);
@@ -266,7 +321,11 @@ fn type_id_reflection_intrinsics_and_write_bytes_evaluate() {
     w.konst("PAIR_IS_STRUCT", "bool", "match type_id_type_of(type_id::<Pair>()).kind { TypeKind::Struct => true, TypeKind::Tuple | TypeKind::Array | TypeKind::Slice | TypeKind::Enum | TypeKind::Union | TypeKind::Bool | TypeKind::Char | TypeKind::Int | TypeKind::Float | TypeKind::Reference | TypeKind::Pointer | TypeKind::FnPtr | TypeKind::Other => false }");
     w.konst("E_VARIANTS", "usize", "type_id_variants(type_id::<E>())");
     w.konst("PAIR_FIELDS", "usize", "type_id_fields(type_id::<Pair>(), 0)");
-    w.konst("PAIR_F1_OFF", "usize", "field_representing_type_offset(type_id_field_representing_type(type_id::<Pair>(), 0, 1))");
+    w.konst(
+        "PAIR_F1_OFF",
+        "usize",
+        "field_representing_type_offset(type_id_field_representing_type(type_id::<Pair>(), 0, 1))",
+    );
     w.konst(
         "PAIR_F1_IS_U32",
         "bool",
@@ -275,7 +334,11 @@ fn type_id_reflection_intrinsics_and_write_bytes_evaluate() {
     w.konst("I32_SIGNED", "bool", "type_id_is_signed(type_id::<i32>())");
     w.konst("U32_SIGNED", "bool", "type_id_is_signed(type_id::<u32>())");
     w.konst("ARR_LEN", "usize", "type_id_array_len(type_id::<[u16; 7]>())");
-    w.konst("PAIR_SZ", "usize", "match type_id_size_of(type_id::<Pair>()) { OptUsize::Some(n) => n, OptUsize::None => 0 }");
+    w.konst(
+        "PAIR_SZ",
+        "usize",
+        "match type_id_size_of(type_id::<Pair>()) { OptUsize::Some(n) => n, OptUsize::None => 0 }",
+    );
     w.konst("MUT_PTR", "bool", "type_id_points_mutably(type_id::<*mut u8>())");
     w.konst(
         "WB",

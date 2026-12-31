@@ -14,11 +14,10 @@
 //! discriminants or a reserved value inside the payload. Copying it installs its own
 //! niche scalar. Never overwrite that scalar with the wire tag.
 
-
+use alloc::vec::Vec as CapVec;
 use blaze_lir::builder::{MemAttrs, Param, Sink};
 use blaze_lir::func::SlotKind;
 use blaze_lir::{BlockKind, Builder, Flags, IntCond, Op, Ty, Value};
-use alloc::vec::Vec as CapVec;
 use blaze_typeck::{AdtKind, CtorKind, Name, PNode, PTy, Variant};
 
 use crate::abi::air_column_start;
@@ -57,8 +56,11 @@ pub fn cold_variants(variants: &[Variant], index: usize) -> VariantColdness {
         return Cold(ColdAttr);
     }
     let [first, second] = variants else { return Hot };
-    if index != 1 || first.ctor != CtorKind::Tuple || second.ctor != CtorKind::Tuple
-        || first.fields.len != 1 || second.fields.len != 1
+    if index != 1
+        || first.ctor != CtorKind::Tuple
+        || second.ctor != CtorKind::Tuple
+        || first.fields.len != 1
+        || second.fields.len != 1
     {
         return Hot;
     }
@@ -82,7 +84,6 @@ struct Arm {
 }
 
 pub struct SplitColdVariantPlan {
-
     arms: CapVec<Arm>,
     tag_offset: i32,
     tag_ty: Ty,
@@ -94,7 +95,10 @@ pub struct SplitColdVariantPlan {
 
 impl Drop for SplitColdVariantPlan {
     fn drop(&mut self) {
-        {  self.arms.clear(); self.arms.shrink_to_fit(); }
+        {
+            self.arms.clear();
+            self.arms.shrink_to_fit();
+        }
     }
 }
 
@@ -102,8 +106,13 @@ impl Drop for SplitColdVariantPlan {
 // a union or an inactive enum field would introduce poison. Pointer lanes
 // must agree across arms so the LIR signature keeps their provenance.
 fn hot_field(
-    layouts: &mut Layouts, cx: &mut LayoutCx<'_, '_>, ty: PTy, at: u64,
-    initialized: &mut u16, lanes: &mut [Option<Ty>; 2], pending: &mut CapVec<(PTy, u64)>,
+    layouts: &mut Layouts,
+    cx: &mut LayoutCx<'_, '_>,
+    ty: PTy,
+    at: u64,
+    initialized: &mut u16,
+    lanes: &mut [Option<Ty>; 2],
+    pending: &mut CapVec<(PTy, u64)>,
 ) -> Result<bool, BuildError> {
     let id = layouts.of(ty, cx).map_err(crate::shims::layout_error)?;
     let field = *layouts.get(id);
@@ -114,20 +123,28 @@ fn hot_field(
         return Ok(false);
     };
     let node = cx.ground.view().node(ty).map_err(BuildError::Erasure)?;
-    let pointer = matches!(node, PNode::Ref(..) | PNode::Ptr(..) | PNode::FnPtr(..) | PNode::OutRef(_));
+    let pointer =
+        matches!(node, PNode::Ref(..) | PNode::Ptr(..) | PNode::FnPtr(..) | PNode::OutRef(_));
     if pointer {
         if at % 8 != 0 || !matches!(field.size, 8 | 16) {
             return Ok(false);
         }
-    } else if !matches!(node, PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)) {
+    } else if !matches!(
+        node,
+        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
+    ) {
         if let Fields::Array { elem, stride, count } = field.fields {
-            if count > 16 || stride == 0 { return Ok(false); }
+            if count > 16 || stride == 0 {
+                return Ok(false);
+            }
             let element = layouts.get(elem).ty;
             for i in 0..count {
                 let Some(offset) = i.checked_mul(stride).and_then(|n| at.checked_add(n)) else {
                     return Ok(false);
                 };
-                {  pending.push((element, offset)); }
+                {
+                    pending.push((element, offset));
+                }
             }
             return Ok(true);
         }
@@ -138,7 +155,7 @@ fn hot_field(
             return Ok(false);
         }
         let mut children = CapVec::new();
-        ({  layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
+        ({ layouts.field_types(ty, cx, &mut children) }).map_err(crate::shims::layout_error)?;
         if children.len() != (len as usize) {
             return Ok(false);
         }
@@ -150,15 +167,19 @@ fn hot_field(
             if layouts.field_bit_layout(id, i).is_some() {
                 return Ok(false);
             }
-            {  pending.push((child, offset)); }
+            {
+                pending.push((child, offset));
+            }
         }
         return Ok(true);
     }
     *initialized |= (u16::MAX >> (16 - field.size)) << at;
     for lane in at / 8..end / 8 + u64::from(end % 8 != 0) {
-        let ptr = pointer && (lane == at / 8 || field.pair.map_or(false, |(_, m)| m.prim == Prim::Ptr));
+        let ptr =
+            pointer && (lane == at / 8 || field.pair.map_or(false, |(_, m)| m.prim == Prim::Ptr));
         let ty = if ptr { Ty::PTR } else { Ty::I64 };
-        let slot = lanes.get_mut(usize::try_from(lane).map_err(|_| malformed())?).ok_or_else(malformed)?;
+        let slot =
+            lanes.get_mut(usize::try_from(lane).map_err(|_| malformed())?).ok_or_else(malformed)?;
         if slot.map_or(false, |old| old != ty) {
             return Ok(false);
         }
@@ -170,10 +191,15 @@ fn hot_field(
 impl SplitColdVariantPlan {
     /// Both ends must have the same closed identity, layout and attribute facts.
     pub fn new(
-        target: SplitColdVariantAbi, instance: Instance, abi: Abi, result: PTy, layouts: &mut Layouts,
+        target: SplitColdVariantAbi,
+        instance: Instance,
+        abi: Abi,
+        result: PTy,
+        layouts: &mut Layouts,
         cx: &mut LayoutCx<'_, '_>,
     ) -> Result<Option<SplitColdVariantPlan>, BuildError> {
-        if abi != Abi::Rust || instance.item != MONO_OUTLINE_ITEM
+        if abi != Abi::Rust
+            || instance.item != MONO_OUTLINE_ITEM
             || crate::mono_outline_of(instance, cx.ground.view()).is_none()
             || layouts.ptr_bytes() != 8
             || (target == SplitColdVariantAbi::Aarch64Fast && layouts.arch() != LayoutArch::Aarch64)
@@ -192,7 +218,8 @@ impl SplitColdVariantPlan {
             return Ok(None);
         };
         if !matches!(row.rust_pass(cx.ground.view()), Ok(crate::abi::Pass::Ref))
-            || i32::try_from(row.size).is_err() || (count as usize) != adt.variants.len()
+            || i32::try_from(row.size).is_err()
+            || (count as usize) != adt.variants.len()
             || encoding == TagEncoding::TbiTopByte
         {
             return Ok(None);
@@ -208,11 +235,9 @@ impl SplitColdVariantPlan {
         let malformed = || BuildError::Malformed { what: "invalid split enum layout" };
         let tag_offset = i32::try_from(tag_offset).map_err(|_| malformed())?;
         let mut types = CapVec::new();
-        ({  layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
+        ({ layouts.field_types(result, cx, &mut types) }).map_err(crate::shims::layout_error)?;
         layouts.alloc();
-        let mut arms = { 
-            CapVec::with_capacity(adt.variants.len())
-        };
+        let mut arms = { CapVec::with_capacity(adt.variants.len()) };
         let mut lanes = [None; 2];
         // The byte budget does not bound the depth of nested one-field wrappers.
         let mut pending = CapVec::new();
@@ -227,7 +252,8 @@ impl SplitColdVariantPlan {
                 continue;
             }
             let bits = layouts.tag_write(id, index).map(|w| w.value);
-            if bits.is_none() && !matches!(encoding, TagEncoding::Niche { untagged, .. } if untagged == index)
+            if bits.is_none()
+                && !matches!(encoding, TagEncoding::Niche { untagged, .. } if untagged == index)
                 || tag_ty == Ty::PTR && bits.map_or(false, |value| value != 0)
             {
                 return Ok(None);
@@ -256,7 +282,8 @@ impl SplitColdVariantPlan {
                 }
             }
             let size = u32::try_from(end.saturating_sub(start)).map_err(|_| malformed())?;
-            let payload = Payload { offset: u32::try_from(start).map_err(|_| malformed())?, size, align };
+            let payload =
+                Payload { offset: u32::try_from(start).map_err(|_| malformed())?, size, align };
             let mut initialized = 0;
             if coldness == VariantColdness::Hot {
                 if target.return_count(size).is_none() {
@@ -270,11 +297,23 @@ impl SplitColdVariantPlan {
                         continue;
                     }
                     let n = u32::try_from(n).map_err(|_| malformed())?;
-                    let at = layouts.field_offset(variant, n).and_then(|offset| offset.checked_sub(start))
+                    let at = layouts
+                        .field_offset(variant, n)
+                        .and_then(|offset| offset.checked_sub(start))
                         .ok_or_else(malformed)?;
-                    {  pending.push((ty, at)); }
+                    {
+                        pending.push((ty, at));
+                    }
                     while let Some((child, offset)) = pending.pop() {
-                        if !hot_field(layouts, cx, child, offset, &mut initialized, &mut lanes, &mut pending)? {
+                        if !hot_field(
+                            layouts,
+                            cx,
+                            child,
+                            offset,
+                            &mut initialized,
+                            &mut lanes,
+                            &mut pending,
+                        )? {
                             return Ok(None);
                         }
                     }
@@ -283,7 +322,9 @@ impl SplitColdVariantPlan {
                 cold_size = cold_size.max(size);
                 cold_align = cold_align.max(align);
             }
-            {  arms.push(Arm { index, bits, payload, coldness, initialized }); }
+            {
+                arms.push(Arm { index, bits, payload, coldness, initialized });
+            }
         }
         if cold_size <= 16 || !arms.iter().any(|a| a.coldness == VariantColdness::Hot) {
             return Ok(None);
@@ -296,12 +337,20 @@ impl SplitColdVariantPlan {
         }
         let wire = if count <= 256 { Ty::I8 } else { Ty::I32 };
         let [first, second] = lanes;
-        let returns = [Param::of(wire), Param::of(first.unwrap_or(Ty::I64)),
-            Param::of(second.unwrap_or(Ty::I64))];
+        let returns = [
+            Param::of(wire),
+            Param::of(first.unwrap_or(Ty::I64)),
+            Param::of(second.unwrap_or(Ty::I64)),
+        ];
         let Some(return_count) = target.return_count(max_hot) else { return Ok(None) };
         Ok(Some(SplitColdVariantPlan {
             arms: arms,
-            tag_offset, tag_ty, returns, return_count, cold_size, cold_align,
+            tag_offset,
+            tag_ty,
+            returns,
+            return_count,
+            cold_size,
+            cold_align,
         }))
     }
 }
@@ -326,7 +375,12 @@ impl Arm {
                 8.. => (8, if lane == 0 { lanes.0 } else { lanes.1 }),
             };
             mask &= !(((1u32 << width) - 1) << at);
-            Some((lane + 1, i32::from_ne_bytes((self.payload.offset + at).to_ne_bytes()), ty, u128::from(at % 8) * 8))
+            Some((
+                lane + 1,
+                i32::from_ne_bytes((self.payload.offset + at).to_ne_bytes()),
+                ty,
+                u128::from(at % 8) * 8,
+            ))
         })
     }
 
@@ -344,7 +398,11 @@ impl Arm {
 }
 
 fn merge_chunk<S: Sink>(
-    b: &mut Builder<S>, word: Value, mut part: Value, ty: Ty, shift: u128,
+    b: &mut Builder<S>,
+    word: Value,
+    mut part: Value,
+    ty: Ty,
+    shift: u128,
 ) -> Value {
     if ty != Ty::I64 && ty != Ty::PTR {
         part = b.convert(Op::Zext, Flags::NONE, Ty::I64, part);
@@ -363,7 +421,9 @@ impl SplitColdVariantPlan {
         wire.ty
     }
 
-    fn wire_bytes(&self) -> u64 { if self.wire_ty() == Ty::I8 { 1 } else { 4 } }
+    fn wire_bytes(&self) -> u64 {
+        if self.wire_ty() == Ty::I8 { 1 } else { 4 }
+    }
 
     pub fn returns(&self) -> &[Param] {
         self.return_prefix(&self.returns)
@@ -389,11 +449,18 @@ impl SplitColdVariantPlan {
     }
 
     fn dispatch<S: Sink>(
-        &self, b: &mut Builder<S>, tag: Value, wire: bool,
+        &self,
+        b: &mut Builder<S>,
+        tag: Value,
+        wire: bool,
         mut emit: impl FnMut(&mut Builder<S>, Arm),
     ) {
         for (i, &arm) in self.arms.iter().enumerate() {
-            let kind = if arm.coldness == VariantColdness::Hot { BlockKind::Normal } else { BlockKind::Cold };
+            let kind = if arm.coldness == VariantColdness::Hot {
+                BlockKind::Normal
+            } else {
+                BlockKind::Cold
+            };
             let target = b.create_block(kind);
             let Some(bits) = arm.bits.filter(|_| i + 1 < self.arms.len()) else {
                 b.jump((target, &[]));
@@ -415,15 +482,11 @@ impl SplitColdVariantPlan {
         }
     }
 
-    pub fn emit_return<S: Sink>(
-        &self, b: &mut Builder<S>, result: Value, cold_out_ptr: Value,
-    ) {
+    pub fn emit_return<S: Sink>(&self, b: &mut Builder<S>, result: Value, cold_out_ptr: Value) {
         self.finish(b, result, cold_out_ptr, true);
     }
 
-    fn finish<S: Sink>(
-        &self, b: &mut Builder<S>, result: Value, out: Value, split: bool,
-    ) {
+    fn finish<S: Sink>(&self, b: &mut Builder<S>, result: Value, out: Value, split: bool) {
         let mem = MemAttrs::default();
         let bits = b.load(self.tag_ty, Flags::NONE, result, self.tag_offset, mem);
         self.dispatch(b, bits, false, |b, arm| {
@@ -450,7 +513,9 @@ impl SplitColdVariantPlan {
             }
             for (lane, offset, ty, shift) in arm.chunks(&self.returns) {
                 let part = b.load(ty, Flags::NONE, result, offset, mem);
-                let Some(word) = values.get_mut(lane) else { return b.trap(blaze_code::trap::ABORT) };
+                let Some(word) = values.get_mut(lane) else {
+                    return b.trap(blaze_code::trap::ABORT);
+                };
                 *word = merge_chunk(b, *word, part, ty, shift);
             }
             b.ret(self.return_prefix(&values));
@@ -458,7 +523,11 @@ impl SplitColdVariantPlan {
     }
 
     pub fn reconstruct<S: Sink>(
-        &self, b: &mut Builder<S>, dest: Value, cold_out_ptr: Value, values: &[Value],
+        &self,
+        b: &mut Builder<S>,
+        dest: Value,
+        cold_out_ptr: Value,
+        values: &[Value],
     ) {
         let Some(&tag) = values.first().filter(|_| values.len() == self.returns().len()) else {
             return b.trap(blaze_code::trap::ABORT);
@@ -471,7 +540,9 @@ impl SplitColdVariantPlan {
                 arm.copy(b, dst, cold_out_ptr);
             }
             for (lane, offset, ty, shift) in arm.chunks(&self.returns) {
-                let Some(mut part) = values.get(lane).copied() else { return b.trap(blaze_code::trap::ABORT) };
+                let Some(mut part) = values.get(lane).copied() else {
+                    return b.trap(blaze_code::trap::ABORT);
+                };
                 if shift != 0 {
                     let count = b.iconst(Ty::I64, shift);
                     part = b.binary(Op::Lshr, Flags::NONE, part, count);
@@ -495,14 +566,14 @@ impl SplitColdVariantPlan {
 // the cold output pointer an ordinary first parameter in a borrowed AIR overlay,
 // leaving the original statement and place numbers intact for DropAnalysis.
 // Only the verified overlay is fed to the normal Stage B emitter.
-use blaze_lir::func::Ext;
-use blaze_typeck::typed_body::{
-    AirTy, Block, BlockDecl, Callee, CalleeId, Local, LocalDecl, LocalKind, LoweringView,
-    Operand, Place, PlaceId, PortableTy, PortableTys, Proj, Range, Statement, StmtKind,
-    Unwind, VerifiedLowering, verify_lowering_in,
-};
 use crate::lower_lir::{
     CallPass, IntrinsicResult, IntrinsicValue, LayoutKind, StageBError, StageBIntrinsic, TypeLayout,
+};
+use blaze_lir::func::Ext;
+use blaze_typeck::typed_body::{
+    AirTy, Block, BlockDecl, Callee, CalleeId, Local, LocalDecl, LocalKind, LoweringView, Operand,
+    Place, PlaceId, PortableTy, PortableTys, Proj, Range, Statement, StmtKind, Unwind,
+    VerifiedLowering, verify_lowering_in,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -529,7 +600,11 @@ impl Transport {
         } else if ty != self.wire {
             return None;
         } else if self.plan.return_count == 1 {
-            (LayoutKind::Scalar(self.plan.wire_ty()), self.plan.wire_bytes(), self.plan.wire_bytes())
+            (
+                LayoutKind::Scalar(self.plan.wire_ty()),
+                self.plan.wire_bytes(),
+                self.plan.wire_bytes(),
+            )
         } else {
             (LayoutKind::Aggregate, 16, 8)
         };
@@ -547,7 +622,10 @@ impl Transport {
             Some(CallPass::Scalar { ty: self.plan.wire_ty(), ext: Ext::None, aggregate: false })
         } else {
             Some(CallPass::Pair {
-                first: self.plan.wire_ty(), second: self.plan.returns().get(1)?.ty, second_offset: 8, last_bytes: None,
+                first: self.plan.wire_ty(),
+                second: self.plan.returns().get(1)?.ty,
+                second_offset: 8,
+                last_bytes: None,
             })
         }
     }
@@ -561,21 +639,25 @@ impl Transport {
             return None;
         }
         let previous = view.statement_at(previous);
-        let (place, index, args) = if let StmtKind::SetDiscriminant { place, variant } = previous.kind {
-            (place, variant, Range::EMPTY)
-        } else if let StmtKind::Assign {
-            dest, value: AirValue::Aggregate { kind: AggregateKind::Adt(index), operands, .. },
-        } = previous.kind {
-            (dest, index, operands)
-        } else {
-            return None;
-        };
+        let (place, index, args) =
+            if let StmtKind::SetDiscriminant { place, variant } = previous.kind {
+                (place, variant, Range::EMPTY)
+            } else if let StmtKind::Assign {
+                dest,
+                value: AirValue::Aggregate { kind: AggregateKind::Adt(index), operands, .. },
+            } = previous.kind
+            {
+                (dest, index, operands)
+            } else {
+                return None;
+            };
         let root = view.places.get(place.index())?;
         if root.local != Local(0) || root.parent.is_some() {
             return None;
         }
         let arm = *self.plan.arms.iter().find(|a| a.index == index)?;
-        if arm.coldness != VariantColdness::Hot || args.range().len() > 1
+        if arm.coldness != VariantColdness::Hot
+            || args.range().len() > 1
             || (args.is_empty() && arm.payload.size != 0)
         {
             return None;
@@ -588,10 +670,14 @@ impl Transport {
     }
 
     pub(crate) fn emit<S: Sink>(
-        &self, b: &mut Builder<S>, request: StageBIntrinsic<'_>, view: LoweringView<'_>,
+        &self,
+        b: &mut Builder<S>,
+        request: StageBIntrinsic<'_>,
+        view: LoweringView<'_>,
     ) -> Result<IntrinsicResult, StageBError> {
         let bad = || StageBError::Unsupported {
-            statement: request.statement, operation: "malformed split enum transport",
+            statement: request.statement,
+            operation: "malformed split enum transport",
         };
         if request.diverges && self.boundary == Boundary::Entry && request.inputs.len() < 2 {
             let (arm, _) = self.direct_hot(view, request.statement).ok_or_else(bad)?;
@@ -603,7 +689,11 @@ impl Transport {
             let input = request.inputs.first().map_or(IntrinsicValue::None, |pair| pair.1);
             let word = match input {
                 IntrinsicValue::None => {
-                    if lane.ty == Ty::PTR { b.null() } else { b.iconst(Ty::I64, 0) }
+                    if lane.ty == Ty::PTR {
+                        b.null()
+                    } else {
+                        b.iconst(Ty::I64, 0)
+                    }
                 }
                 IntrinsicValue::Scalar(value) => {
                     let mut word = value;
@@ -632,7 +722,10 @@ impl Transport {
         }
         if request.diverges {
             let [(_, IntrinsicValue::At(source)), (_, IntrinsicValue::Scalar(out))] =
-                request.inputs else { return Err(bad()) };
+                request.inputs
+            else {
+                return Err(bad());
+            };
             if self.boundary == Boundary::Entry {
                 self.plan.emit_return(b, *source, *out);
             } else {
@@ -647,14 +740,24 @@ impl Transport {
             }
             Boundary::Call { .. } => {
                 let [(_, wire), (_, IntrinsicValue::Scalar(out)), (_, IntrinsicValue::At(dest))] =
-                    request.inputs else { return Err(bad()) };
+                    request.inputs
+                else {
+                    return Err(bad());
+                };
                 match *wire {
                     IntrinsicValue::Scalar(tag) if self.plan.return_count == 1 => {
                         self.plan.reconstruct(b, *dest, *out, &[tag]);
                     }
                     IntrinsicValue::At(addr) if self.plan.return_count != 1 => {
-                        let tag = b.load(self.plan.wire_ty(), Flags::NONE, addr, 0, MemAttrs::default());
-                        let word = b.load(self.plan.returns().get(1).ok_or_else(bad)?.ty, Flags::NONE, addr, 8, MemAttrs::default());
+                        let tag =
+                            b.load(self.plan.wire_ty(), Flags::NONE, addr, 0, MemAttrs::default());
+                        let word = b.load(
+                            self.plan.returns().get(1).ok_or_else(bad)?.ty,
+                            Flags::NONE,
+                            addr,
+                            8,
+                            MemAttrs::default(),
+                        );
                         self.plan.reconstruct(b, *dest, *out, &[tag, word]);
                     }
                     IntrinsicValue::None | IntrinsicValue::Scalar(_) | IntrinsicValue::At(_) => {
@@ -682,7 +785,10 @@ fn malformed() -> BuildError {
 // Reproduce type ordinals, including the lists and full-width constants.
 // The new transport types have no source identity and use Transport::layout.
 fn extend_types(
-    view: LoweringView<'_>, tys: &mut PortableTys, plan: SplitColdVariantPlan, boundary: Boundary
+    view: LoweringView<'_>,
+    tys: &mut PortableTys,
+    plan: SplitColdVariantPlan,
+    boundary: Boundary,
 ) -> Result<Transport, BuildError> {
     air_column_start(view.tys.list_words().len(), 0)?;
     let types = air_column_start(view.tys.len(), 4)?;
@@ -712,11 +818,19 @@ fn extend_types(
 }
 
 pub(crate) fn lower<R>(
-    body: VerifiedLowering<'_>, plan: SplitColdVariantPlan, boundary: Boundary,
-    emit: impl FnOnce(VerifiedLowering<'_>, Transport, Option<(PlaceId, PlaceId)>) -> Result<R, BuildError>,
+    body: VerifiedLowering<'_>,
+    plan: SplitColdVariantPlan,
+    boundary: Boundary,
+    emit: impl FnOnce(
+        VerifiedLowering<'_>,
+        Transport,
+        Option<(PlaceId, PlaceId)>,
+    ) -> Result<R, BuildError>,
 ) -> Result<R, BuildError> {
     if plan.returns().len() > 2 {
-        return Err(BuildError::UnsupportedSig { what: "Stage B split transport requires at most two registers" });
+        return Err(BuildError::UnsupportedSig {
+            what: "Stage B split transport requires at most two registers",
+        });
     }
     let view = body.view();
     let call = matches!(boundary, Boundary::Call { .. });
@@ -724,7 +838,7 @@ pub(crate) fn lower<R>(
     let original_places = air_column_start(view.places.len(), if call { 5 } else { 3 })?;
     let original_operands = air_column_start(view.operands.len(), 2)?;
     let mut tys = PortableTys::new();
-    let transport = {  extend_types(view, &mut tys, plan, boundary) }?;
+    let transport = { extend_types(view, &mut tys, plan, boundary) }?;
     let Transport { pointer, wire, operation, .. } = transport;
     let mut locals = CapVec::new();
     let mut places = CapVec::new();
@@ -732,7 +846,7 @@ pub(crate) fn lower<R>(
     let mut statements = CapVec::new();
     let mut operands = CapVec::new();
     let mut callees = CapVec::new();
-    { 
+    {
         places.extend_from_slice(view.places);
         blocks.extend_from_slice(view.blocks);
         statements.extend((0..view.stmt_len()).map(|i| *view.statement_at(i)));
@@ -746,7 +860,7 @@ pub(crate) fn lower<R>(
     };
     let (result, rest) = view.locals.split_first().ok_or_else(malformed)?;
     let result_ty = result.ty;
-    { 
+    {
         // Local 0 remains the ABI return. Insert cold_out_ptr at 1 and move
         // the source result to the end, after all original parameters.
         let end = Local(original_locals + 1);
@@ -781,18 +895,24 @@ pub(crate) fn lower<R>(
         let start = original_operands;
         operands.extend_from_slice(&[Operand::Copy(src), Operand::Copy(out)]);
         for row in statements.iter_mut() {
-            if let StmtKind::StorageLive(id) | StmtKind::StorageDead(id)
-                | StmtKind::DropWith { ctx: id, .. } = &mut row.kind
+            if let StmtKind::StorageLive(id)
+            | StmtKind::StorageDead(id)
+            | StmtKind::DropWith { ctx: id, .. } = &mut row.kind
             {
                 *id = shift(*id);
             }
             if matches!(row.kind, StmtKind::TailCall { .. }) {
-                return Err(BuildError::UnsupportedSig { what: "tail call inside a split outline" });
+                return Err(BuildError::UnsupportedSig {
+                    what: "tail call inside a split outline",
+                });
             }
             if row.kind == StmtKind::Return {
                 row.kind = StmtKind::Intrinsic {
-                    callee: operation, args: Range { start, end: start + 2 }, dest: None,
-                    next: None, unwind: Unwind::Unreachable,
+                    callee: operation,
+                    args: Range { start, end: start + 2 },
+                    dest: None,
+                    next: None,
+                    unwind: Unwind::Unreachable,
                 };
             }
         }
@@ -815,19 +935,32 @@ pub(crate) fn lower<R>(
                 let previous = index.checked_sub(1).ok_or_else(malformed)?;
                 statements.get_mut(previous).ok_or_else(malformed)?.kind = StmtKind::Nop;
                 statements.get_mut(index).ok_or_else(malformed)?.kind = StmtKind::Intrinsic {
-                    callee: operation, args, dest: None, next: None, unwind: Unwind::Unreachable,
+                    callee: operation,
+                    args,
+                    dest: None,
+                    next: None,
+                    unwind: Unwind::Unreachable,
                 };
             }
         }
     }
     if let Boundary::Call { statement } = boundary {
-        { 
+        {
             let call = Block(air_column_start(blocks.len(), 2)?);
             let call_stmt = air_column_start(statements.len(), 2)?;
             let row = statements.get_mut(statement as usize).ok_or_else(malformed)?;
             let StmtKind::CallPoly {
-                callee, witness_args, using_args, args, dest: Some(dest), next: Some(next), unwind,
-            } = row.kind else { return Err(malformed()) };
+                callee,
+                witness_args,
+                using_args,
+                args,
+                dest: Some(dest),
+                next: Some(next),
+                unwind,
+            } = row.kind
+            else {
+                return Err(malformed());
+            };
             let span = row.span;
             if places.get(dest.index()).ok_or_else(malformed)?.ty != result_ty {
                 return Err(malformed());
@@ -841,7 +974,10 @@ pub(crate) fn lower<R>(
             flag_alias = Some((reply, dest));
             let unpack = Block(call.0 + 1);
             row.kind = StmtKind::Intrinsic {
-                callee: operation, args: Range::EMPTY, dest: Some(out), next: Some(call),
+                callee: operation,
+                args: Range::EMPTY,
+                dest: Some(out),
+                next: Some(call),
                 unwind: Unwind::Unreachable,
             };
             let start = air_column_start(operands.len(), args.range().len() + 4)?;
@@ -850,18 +986,33 @@ pub(crate) fn lower<R>(
             let args = Range { start, end: start + 1 + args.len() };
             let start = call_stmt;
             statements.push(Statement {
-                span, kind: StmtKind::CallPoly {
-                    callee, witness_args, using_args, args, dest: Some(reply), next: Some(unpack), unwind,
+                span,
+                kind: StmtKind::CallPoly {
+                    callee,
+                    witness_args,
+                    using_args,
+                    args,
+                    dest: Some(reply),
+                    next: Some(unpack),
+                    unwind,
                 },
             });
             // Aggregate operands in Stage B are addresses. The last operand
             // supplies the destination address without reading its contents.
             let from = args.end;
-            operands.extend_from_slice(&[Operand::Copy(reply), Operand::Copy(out), Operand::Copy(dest)]);
+            operands.extend_from_slice(&[
+                Operand::Copy(reply),
+                Operand::Copy(out),
+                Operand::Copy(dest),
+            ]);
             statements.push(Statement {
-                span, kind: StmtKind::Intrinsic {
-                    callee: operation, args: Range { start: from, end: from + 3 },
-                    dest: None, next: Some(next), unwind: Unwind::Unreachable,
+                span,
+                kind: StmtKind::Intrinsic {
+                    callee: operation,
+                    args: Range { start: from, end: from + 3 },
+                    dest: None,
+                    next: Some(next),
+                    unwind: Unwind::Unreachable,
                 },
             });
             for at in [start, start + 1] {
@@ -872,13 +1023,24 @@ pub(crate) fn lower<R>(
             }
         }
     }
-    let Some(PortableTy::Adt { item, args }) = view.tys.get(result_ty) else { return Err(malformed()) };
+    let Some(PortableTy::Adt { item, args }) = view.tys.get(result_ty) else {
+        return Err(malformed());
+    };
     // This private, body-local operation is identified by its fresh callee
     // index. Its type reference never enters the function reference table.
-    {  callees.push(Callee::Intrinsic { item, args }); }
+    {
+        callees.push(Callee::Intrinsic { item, args });
+    }
     let overlay = LoweringView {
-        tys: tys.view(), locals: &locals, places: &places, blocks: &blocks,
-        statements: &statements, stmt_order: None, operands: &operands, callees: &callees, ..view
+        tys: tys.view(),
+        locals: &locals,
+        places: &places,
+        blocks: &blocks,
+        statements: &statements,
+        stmt_order: None,
+        operands: &operands,
+        callees: &callees,
+        ..view
     };
     let verified = verify_lowering_in(overlay).map_err(BuildError::AirBody)?;
     emit(verified, transport, flag_alias)
@@ -887,14 +1049,14 @@ pub(crate) fn lower<R>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Abi, AdtKind, Block, BlockDecl, BlockKind, Builder, Callee, CalleeId,
-        ColdVariantReason, Flags, Instance, IntCond, LayoutArch, LayoutCx, Layouts, Local, LocalKind,
+        Abi, AdtKind, Block, BlockDecl, BlockKind, Builder, Callee, CalleeId, ColdVariantReason,
+        Flags, Instance, IntCond, LayoutArch, LayoutCx, Layouts, Local, LocalKind,
         MONO_OUTLINE_ITEM, MemAttrs, Name, Op, Operand, PNode, PTy, Param, PlaceId, PortableTy,
-        PortableTys, Range, SlotKind, SplitColdVariantAbi, SplitColdVariantPlan, Statement, StmtKind,
-        Ty, Unwind, VariantColdness, local, root,
+        PortableTys, Range, SlotKind, SplitColdVariantAbi, SplitColdVariantPlan, Statement,
+        StmtKind, Ty, Unwind, VariantColdness, local, root,
     };
-    use crate::layout::tests::{F, G, World};
     use crate::layout::ReprAttrs;
+    use crate::layout::tests::{F, G, World};
     use crate::{CalleeTarget, LoweredAir, MonoOutlineTarget, Subst, UsingCapList};
     use blaze_lir::body::{Bodies, BodyId};
     use blaze_lir::builder::Variadic;
@@ -911,9 +1073,15 @@ mod tests {
     const BYTE: PNode = PNode::Uint(UintTy::U8);
 
     fn outline(g: &mut G) -> Instance {
-        match crate::mono_outline_instance(MonoOutlineTarget {
-            owner: OWNER, region_index: 0, region_key: ItemKey(109), caps: UsingCapList::EMPTY,
-        }, &mut g.t) {
+        match crate::mono_outline_instance(
+            MonoOutlineTarget {
+                owner: OWNER,
+                region_index: 0,
+                region_key: ItemKey(109),
+                caps: UsingCapList::EMPTY,
+            },
+            &mut g.t,
+        ) {
             Ok(instance) => instance,
             Err(err) => panic!("failed to create outline: {err:?}"),
         }
@@ -942,7 +1110,10 @@ mod tests {
     }
 
     fn plan(
-        abi: SplitColdVariantAbi, world: &World, g: &mut G, result: PTy,
+        abi: SplitColdVariantAbi,
+        world: &World,
+        g: &mut G,
+        result: PTy,
     ) -> Option<SplitColdVariantPlan> {
         let entry = outline(g);
         let mut cx = LayoutCx { ground: &mut g.t, facts: world };
@@ -972,12 +1143,27 @@ mod tests {
         assert_eq!(Abi::from_typeck(blaze_typeck::Abi::System), Some((Abi::C, true)));
         for arch in [LayoutArch::Other, LayoutArch::X86_64] {
             let mut other = Layouts::with_target_in(8, arch);
-            assert!(matches!(SplitColdVariantPlan::new(
-                SplitColdVariantAbi::Aarch64Fast, entry, Abi::Rust, result, &mut other, &mut cx,
-            ), Ok(None)));
+            assert!(matches!(
+                SplitColdVariantPlan::new(
+                    SplitColdVariantAbi::Aarch64Fast,
+                    entry,
+                    Abi::Rust,
+                    result,
+                    &mut other,
+                    &mut cx,
+                ),
+                Ok(None)
+            ));
         }
         for abi in Abi::ALL {
-            let answer = match SplitColdVariantPlan::new(native, entry, abi, result, &mut layouts, &mut cx) {
+            let answer = match SplitColdVariantPlan::new(
+                native,
+                entry,
+                abi,
+                result,
+                &mut layouts,
+                &mut cx,
+            ) {
                 Ok(answer) => answer,
                 Err(err) => panic!("ABI planning failed: {err:?}"),
             };
@@ -993,24 +1179,37 @@ mod tests {
             Instance { item: crate::REIFY_SHIM_ITEM, args: entry.args },
             Instance { item: MONO_OUTLINE_ITEM, args: List::EMPTY },
         ] {
-            assert!(matches!(SplitColdVariantPlan::new(
-                native, rejected, Abi::Rust, result, &mut layouts, &mut cx,
-            ), Ok(None)));
+            assert!(matches!(
+                SplitColdVariantPlan::new(
+                    native,
+                    rejected,
+                    Abi::Rust,
+                    result,
+                    &mut layouts,
+                    &mut cx,
+                ),
+                Ok(None)
+            ));
         }
         let small = g.array(byte, 16);
         let too_big = g.array(byte, 17);
         let word = g.n(PNode::Uint(UintTy::U64));
         let padded = g.tuple(&[byte, word]);
         let padded_result = g.adt(key, &[padded, large]);
-        let Some(padded_plan) = plan(SplitColdVariantAbi::Aarch64Fast, &world, &mut g, padded_result) else {
+        let Some(padded_plan) =
+            plan(SplitColdVariantAbi::Aarch64Fast, &world, &mut g, padded_result)
+        else {
             panic!("expected padded result split")
         };
         assert_eq!(padded_plan.arms[0].initialized.count_ones(), 9);
         verify_leaf(&padded_plan, 1);
-        let three = define(&mut world, &[&[F::P(0)], &[F::P(1)], &[]], &["Small", "LargeHot", "Empty"]);
+        let three =
+            define(&mut world, &[&[F::P(0)], &[F::P(1)], &[]], &["Small", "LargeHot", "Empty"]);
         for ty in [
-            g.adt(key, &[too_big, large]), g.adt(key, &[byte, small]),
-            g.adt(three, &[byte, large]), g.tuple(&[]),
+            g.adt(key, &[too_big, large]),
+            g.adt(key, &[byte, small]),
+            g.adt(three, &[byte, large]),
+            g.tuple(&[]),
         ] {
             assert!(plan(SplitColdVariantAbi::Aarch64Fast, &world, &mut g, ty).is_none());
         }
@@ -1053,14 +1252,19 @@ mod tests {
         let byte = g.n(BYTE);
         let large = g.array(byte, 400);
         let slice = g.n(PNode::Slice(byte));
-        for (n, hot) in [g.tuple(&[]), g.n(PNode::Uint(UintTy::U64)), g.r(slice)].into_iter().enumerate() {
+        for (n, hot) in
+            [g.tuple(&[]), g.n(PNode::Uint(UintTy::U64)), g.r(slice)].into_iter().enumerate()
+        {
             let ty = g.adt(key, &[large, hot]);
             let Some(p) = plan(SplitColdVariantAbi::Aarch64Fast, &facts, &mut g, ty) else {
                 panic!("expected AArch64 split for case {n}")
             };
             assert_eq!(p.returns().len(), n + 1);
             assert_eq!(p.arms[0].coldness, VariantColdness::Hot);
-            assert_eq!(p.arms[1].coldness, VariantColdness::Cold(ColdVariantReason::ControlFlowBreak));
+            assert_eq!(
+                p.arms[1].coldness,
+                VariantColdness::Cold(ColdVariantReason::ControlFlowBreak)
+            );
             assert_eq!(p.cold_size, 400);
             verify_leaf(&p, 1);
             round_trip(&p, 1);
@@ -1079,7 +1283,8 @@ mod tests {
             let ty = g.adt(pair, &[first, large]);
             assert!(plan(SplitColdVariantAbi::Aarch64Fast, &facts, &mut g, ty).is_none());
         }
-        let key = define(&mut facts, &[&[F::P(0)], &[], &[F::P(1)]], &["Hit", "Empty", "Diagnostic"]);
+        let key =
+            define(&mut facts, &[&[F::P(0)], &[], &[F::P(1)]], &["Hit", "Empty", "Diagnostic"]);
         let ty = g.adt(key, &[word, large]);
         assert!(plan(SplitColdVariantAbi::NativePair, &facts, &mut g, ty).is_none());
         facts.def_mut(key).variants[2].is_cold = true;
@@ -1090,8 +1295,11 @@ mod tests {
         assert_eq!(p.arms[1].payload.size, 0);
         assert_eq!(p.arms[2].coldness, VariantColdness::Cold(ColdVariantReason::ColdAttr));
         round_trip(&p, 1);
-        let four = define(&mut facts, &[&[F::P(1)], &[], &[F::P(0)], &[F::P(1)]],
-            &["Error", "Empty", "Hit", "Diagnostic"]);
+        let four = define(
+            &mut facts,
+            &[&[F::P(1)], &[], &[F::P(0)], &[F::P(1)]],
+            &["Error", "Empty", "Hit", "Diagnostic"],
+        );
         facts.def_mut(four).variants[0].is_cold = true;
         facts.def_mut(four).variants[3].is_cold = true;
         let ty = g.adt(four, &[word, large]);
@@ -1100,7 +1308,8 @@ mod tests {
         };
         round_trip(&p, 2);
 
-        let niche_key = define(&mut facts, &[&[F::P(1)], &[F::P(0)], &[]], &["Diagnostic", "Hit", "Empty"]);
+        let niche_key =
+            define(&mut facts, &[&[F::P(1)], &[F::P(0)], &[]], &["Diagnostic", "Hit", "Empty"]);
         facts.def_mut(niche_key).variants[0].is_cold = true;
         let boolean = g.n(PNode::Bool);
         let carrier = g.tuple(&[large, boolean]);
@@ -1181,7 +1390,9 @@ mod tests {
             let Some(p) = plan(SplitColdVariantAbi::Aarch64Fast, &world, &mut g, result) else {
                 panic!("expected split for payload size {size}")
             };
-            let Ok(words) = usize::try_from(size.div_ceil(8)) else { panic!("word count exceeds usize") };
+            let Ok(words) = usize::try_from(size.div_ceil(8)) else {
+                panic!("word count exceeds usize")
+            };
             assert_eq!(p.returns().len(), 1 + words);
             assert_eq!(p.cold_size, 400);
             round_trip(&p, 1);
@@ -1227,9 +1438,13 @@ mod tests {
                 Err(err) => panic!("payload offset exceeds i32: {err:?}"),
             };
             let pattern = |i: u32| {
-                if slice { u128::from(i == 8) }
-                else if arm.bits.is_none() && offset(i) == p.tag_offset { 1 }
-                else { u128::from(i & 0xff) }
+                if slice {
+                    u128::from(i == 8)
+                } else if arm.bits.is_none() && offset(i) == p.tag_offset {
+                    1
+                } else {
+                    u128::from(i & 0xff)
+                }
             };
             let sentinel = b.iconst(Ty::I8, 201);
             let Ok(cold_size) = i32::try_from(p.cold_size) else { panic!("cold size exceeds i32") };
@@ -1287,7 +1502,11 @@ mod tests {
             };
             only_cold_copies(caller.view(), copies);
             let result = match run_calls_in(
-                caller.view(), BodyId([0; 32]), &[], 10000, &Program(leaf.view())
+                caller.view(),
+                BodyId([0; 32]),
+                &[],
+                10000,
+                &Program(leaf.view()),
             ) {
                 Ok(outcome) => outcome,
                 Err(err) => panic!("round-trip call failed: {err:?}"),
@@ -1297,7 +1516,12 @@ mod tests {
     }
 
     fn stage(
-        facts: &World, g: &mut G, key: ItemKey, entry: Instance, caller: bool, zst: bool,
+        facts: &World,
+        g: &mut G,
+        key: ItemKey,
+        entry: Instance,
+        caller: bool,
+        zst: bool,
         hot_index: u32,
     ) -> VerifiedFunc {
         {
@@ -1321,7 +1545,13 @@ mod tests {
             ground_types.push(err);
             ground_types.push(g.adt(key, &[ok, err]));
             let mut body = AirBodyBuilder::new(tys);
-            body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), Range::EMPTY, 2, ref_kind::ADT, 0));
+            body.refs.push(RefEntry::new(
+                blaze_ids::Fingerprint(1),
+                Range::EMPTY,
+                2,
+                ref_kind::ADT,
+                0,
+            ));
             body.locals.push(local(result, LocalKind::Return));
             body.places.push(root(Local(0), result));
             let mut refs = alloc::vec::Vec::new();
@@ -1330,29 +1560,45 @@ mod tests {
             let span = Span::default();
             let kind = blaze_typeck::typed_body::BlockKind::Normal;
             if caller {
-                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), Range::EMPTY, 0, ref_kind::FN, 0));
+                body.refs.push(RefEntry::new(
+                    blaze_ids::Fingerprint(2),
+                    Range::EMPTY,
+                    0,
+                    ref_kind::FN,
+                    0,
+                ));
                 refs.push(MONO_OUTLINE_ITEM);
                 callees.push(CalleeTarget::Direct(entry));
                 body.callees.push(Callee::FnItem { item: ItemId(1), args: Range::EMPTY });
                 body.statements.push(Statement {
-                    span, kind: StmtKind::CallPoly {
-                        callee: CalleeId(0), args: Range::EMPTY, witness_args: Range::EMPTY,
-                        using_args: Range::EMPTY, dest: Some(PlaceId(0)), next: Some(Block(1)),
+                    span,
+                    kind: StmtKind::CallPoly {
+                        callee: CalleeId(0),
+                        args: Range::EMPTY,
+                        witness_args: Range::EMPTY,
+                        using_args: Range::EMPTY,
+                        dest: Some(PlaceId(0)),
+                        next: Some(Block(1)),
                         unwind: if zst { Unwind::Continue } else { Unwind::Cleanup(Block(2)) },
                     },
                 });
                 body.blocks.push(BlockDecl { kind, stmts: Range { start: 0, end: 1 } });
             } else if zst {
                 body.statements.push(Statement {
-                    span, kind: StmtKind::SetDiscriminant { place: PlaceId(0), variant: hot_index },
+                    span,
+                    kind: StmtKind::SetDiscriminant { place: PlaceId(0), variant: hot_index },
                 });
             } else {
                 body.consts.push(ConstDecl { ty: hot, kind: ConstKind::Scalar { bits: 42 } });
                 body.operands.push(Operand::Const(ConstId(0)));
                 body.statements.push(Statement {
-                    span, kind: StmtKind::Assign {
-                        dest: PlaceId(0), value: AirValue::Aggregate {
-                            kind: AggregateKind::Adt(hot_index), ty: result, operands: Range { start: 0, end: 1 },
+                    span,
+                    kind: StmtKind::Assign {
+                        dest: PlaceId(0),
+                        value: AirValue::Aggregate {
+                            kind: AggregateKind::Adt(hot_index),
+                            ty: result,
+                            operands: Range { start: 0, end: 1 },
                         },
                     },
                 });
@@ -1368,8 +1614,13 @@ mod tests {
             }
             let owner = Instance { item: OWNER, args: List::EMPTY };
             let air = LoweredAir {
-                body: body.finish(), owner: OWNER, entry: Some(if caller { owner } else { entry }),
-                using_caps: UsingCapList::EMPTY, refs, callees, ground_types,
+                body: body.finish(),
+                owner: OWNER,
+                entry: Some(if caller { owner } else { entry }),
+                using_caps: UsingCapList::EMPTY,
+                refs,
+                callees,
+                ground_types,
             };
             let mut subst = Subst { args: &[], ground: &mut g.t };
             let stage = match crate::build_air_stage_b(&air, &mut subst, facts, None) {

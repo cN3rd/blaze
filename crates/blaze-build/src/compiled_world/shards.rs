@@ -3,11 +3,10 @@
 
 use alloc::vec::Vec;
 
-use blaze_ids::{ContentId, Hasher};
-use alloc::vec::Vec as CapVec;
 use alloc::collections::TryReserveError;
+use alloc::vec::Vec as CapVec;
+use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::ItemKey;
-
 
 use super::{
     FRAME_LEN, RelocError, ShardId, VerifiedRelocWorld, WorldFormatError, WorldItemId, key_hash,
@@ -81,9 +80,7 @@ fn allocation(error: TryReserveError) -> ShardError {
     ShardError::Frame(WorldFormatError::Allocation(error))
 }
 
-fn shard_scratch<T>(
-    capacity: usize,
-) -> Result<CapVec<T>, ShardError> {
+fn shard_scratch<T>(capacity: usize) -> Result<CapVec<T>, ShardError> {
     let values = { crate::reserve::exact(capacity) }.map_err(allocation)?;
     Ok(values)
 }
@@ -342,7 +339,9 @@ impl<'a> ItemShardView<'a> {
                 found = true;
                 item = ShardItem { key, content_hash, payload };
             }
-            {  items.push(item); }
+            {
+                items.push(item);
+            }
         }
         if !found {
             return Err(ShardError::MissingItem(key));
@@ -353,7 +352,6 @@ impl<'a> ItemShardView<'a> {
 
 #[derive(Debug)]
 pub struct ItemShardBuf {
-
     bytes: CapVec<u8>,
     header: ItemShardHeader,
 }
@@ -381,7 +379,6 @@ fn encode_shard(
     tag: [u8; 8],
     imports: &[ShardImportEntry],
 ) -> Result<ItemShardBuf, ShardError> {
-
     let rows_off = HEADER
         .checked_add(imports.len().checked_mul(IMPORT_STRIDE).ok_or(ShardError::Overflow)?)
         .ok_or(ShardError::Overflow)?;
@@ -397,7 +394,7 @@ fn encode_shard(
     // The wire length can exceed Vec's maximum allocation on 32-bit hosts.
     let mut bytes = shard_scratch(capacity)?;
     let payload_off = u32::try_from(payload_off).map_err(|_| ShardError::Overflow)?;
-    { 
+    {
         bytes.resize(FRAME_LEN, 0);
         bytes.extend_from_slice(&MAGIC);
         for field in [
@@ -441,7 +438,6 @@ fn encode_shard(
 }
 
 pub struct ShardSetBuilder<'a> {
-
     items: CapVec<ShardItem<'a>>,
     failure: Option<TryReserveError>,
 }
@@ -471,7 +467,7 @@ impl<'a> ShardSetBuilder<'a> {
         let count = shard_count_for_items(self.items.len());
         let capacity = usize::try_from(count).map_err(|_| ShardError::Overflow)?;
         let mut groups = shard_scratch(capacity)?;
-        { 
+        {
             for _ in 0..count {
                 groups.push(CapVec::new());
             }
@@ -482,7 +478,10 @@ impl<'a> ShardSetBuilder<'a> {
             let group = groups.get_mut(slot).ok_or(ShardError::WrongShard(item.key))?;
             group.push(item);
         }
-        {  self.items.clear(); self.items.shrink_to_fit(); }
+        {
+            self.items.clear();
+            self.items.shrink_to_fit();
+        }
         let mut set = ShardSet::empty_in(count)?;
         for (id, group) in (0..count).zip(groups.iter_mut()) {
             group.sort_unstable_by_key(|item| item.key);
@@ -515,13 +514,12 @@ impl Drop for ShardSet {
 
 impl ShardSet {
     fn empty_in(count: u32) -> Result<Self, ShardError> {
-
         let capacity = usize::try_from(count).map_err(|_| ShardError::Overflow)?;
         let mut set = Self {
             shards: CapVec::new(),
             manifest: ShardManifest { shard_count: count, indices: CapVec::new() },
         };
-        { 
+        {
             set.shards.try_reserve_exact(capacity).map_err(allocation)?;
             set.manifest.indices.try_reserve_exact(capacity).map_err(allocation)?;
         }
@@ -529,7 +527,7 @@ impl ShardSet {
     }
 
     fn push(&mut self, shard: ItemShardBuf, index: ShardIndex) {
-        { 
+        {
             self.shards.push(shard);
             self.manifest.indices.push(index);
         }
@@ -538,7 +536,6 @@ impl ShardSet {
     /// Reopen one complete partition, in any order. Validation checks both
     /// digests once. The original frames and stored item hashes are retained.
     pub fn from_existing_shards_in(shards: &[&[u8]]) -> Result<Self, ShardError> {
-
         let count = u32::try_from(shards.len()).map_err(|_| ShardError::Overflow)?;
         if !count.is_power_of_two() {
             return Err(ShardError::InvalidPartition { index: 0, count });
@@ -546,7 +543,7 @@ impl ShardSet {
         // A directory of decoded rows can exceed host capacity even when the
         // input slice of frame references fits.
         let mut views = shard_scratch(shards.len())?;
-        { 
+        {
             for &bytes in shards {
                 views.push(ItemShardView::from_bytes(bytes)?);
             }
@@ -557,7 +554,8 @@ impl ShardSet {
             let header = view.header;
             // Validated rows hash to their shard, so unique slots also
             // exclude duplicate keys across the entire partition.
-            if header.shard_count != count || usize::try_from(header.shard_index) != Ok(set.shards.len())
+            if header.shard_count != count
+                || usize::try_from(header.shard_index) != Ok(set.shards.len())
             {
                 return Err(ShardError::InvalidPartition { index: header.shard_index, count });
             }
@@ -567,9 +565,7 @@ impl ShardSet {
                 let item = view.item(i).ok_or(ShardError::PayloadBounds)?;
                 index.insert(item.key, item.content_hash)?;
             }
-            let bytes = { 
-                crate::reserve::copied(view.as_bytes())
-            }.map_err(allocation)?;
+            let bytes = { crate::reserve::copied(view.as_bytes()) }.map_err(allocation)?;
             set.push(ItemShardBuf { header, bytes }, index);
         }
         Ok(set)
@@ -596,11 +592,13 @@ impl ShardSet {
         upserts: &[ShardItem<'_>],
     ) -> Result<(), ShardError> {
         let count = self.manifest.shard_count;
-        let supplied = {  crate::reserve::copied(upserts) }.map_err(allocation)?;
+        let supplied = { crate::reserve::copied(upserts) }.map_err(allocation)?;
         let mut supplied = supplied;
         sort_unique_items(&mut supplied)?;
 
-        let edit_count = plan.added_items.len()
+        let edit_count = plan
+            .added_items
+            .len()
             .checked_add(plan.changed_items.len())
             .and_then(|n| n.checked_add(plan.removed_items.len()))
             .ok_or(ShardError::Overflow)?;
@@ -620,16 +618,22 @@ impl ShardSet {
             supplied.get(slot).copied().ok_or(ShardError::MissingUpsert(key))
         };
         for &key in &plan.added_items {
-            {  edits.push((shard_index_for_key(key, count), key, ShardEdit::Add(upsert(key)?))); }
+            {
+                edits.push((shard_index_for_key(key, count), key, ShardEdit::Add(upsert(key)?)));
+            }
         }
         for &key in &plan.changed_items {
-            {  edits.push((shard_index_for_key(key, count), key, ShardEdit::Change(upsert(key)?))); }
+            {
+                edits.push((shard_index_for_key(key, count), key, ShardEdit::Change(upsert(key)?)));
+            }
         }
         if edits.len() != supplied.len() {
             return Err(ShardError::InvalidDelta);
         }
         for &key in &plan.removed_items {
-            {  edits.push((shard_index_for_key(key, count), key, ShardEdit::Remove)); }
+            {
+                edits.push((shard_index_for_key(key, count), key, ShardEdit::Remove));
+            }
         }
         edits.sort_unstable_by_key(|&(id, key, _)| (id, key));
         if edits.iter().zip(edits.iter().skip(1)).any(|(a, b)| a.1 == b.1) {
@@ -653,12 +657,14 @@ impl ShardSet {
                 .checked_add(added)
                 .ok_or(ShardError::Overflow)?;
             let mut items = shard_scratch(size)?;
-            let mut rows = (0..view.header.item_count)
-                .map(|i| view.item(i).ok_or(ShardError::PayloadBounds));
+            let mut rows =
+                (0..view.header.item_count).map(|i| view.item(i).ok_or(ShardError::PayloadBounds));
             let mut old = rows.next().transpose()?;
             for &(_, key, edit) in group {
                 while let Some(item) = old.filter(|item| item.key < key) {
-                    {  items.push(item); }
+                    {
+                        items.push(item);
+                    }
                     old = rows.next().transpose()?;
                 }
                 let prior = old.filter(|item| item.key == key);
@@ -666,12 +672,14 @@ impl ShardSet {
                     old = rows.next().transpose()?;
                 }
                 match (edit, prior) {
-                    (ShardEdit::Add(item), None) => {  items.push(item) },
+                    (ShardEdit::Add(item), None) => items.push(item),
                     (ShardEdit::Change(item), Some(prev)) => {
                         if prev.content_hash == item.content_hash {
                             return Err(ShardError::InvalidDelta);
                         }
-                        {  items.push(item); }
+                        {
+                            items.push(item);
+                        }
                     }
                     (ShardEdit::Remove, Some(_)) => {}
                     (ShardEdit::Add(_), Some(_))
@@ -680,7 +688,7 @@ impl ShardSet {
                     }
                 }
             }
-            { 
+            {
                 items.extend(old);
                 for row in rows {
                     items.push(row?);
@@ -688,7 +696,9 @@ impl ShardSet {
             }
             let index = ShardIndex::from_items_in(count, &items)?;
             let shard = encode_shard(id.0, count, &items, TAG, &[])?;
-            {  staged.push((slot, index, shard)); }
+            {
+                staged.push((slot, index, shard));
+            }
         }
         if staged.len() != plan.dirty_shards.len() {
             return Err(ShardError::InvalidDelta);
@@ -755,13 +765,12 @@ impl Drop for ShardIndex {
 
 impl ShardIndex {
     fn empty_in(count: u32, len: usize) -> Result<Self, ShardError> {
-
         let size = len
             .checked_mul(2)
             .and_then(usize::checked_next_power_of_two)
             .ok_or(ShardError::Overflow)?;
         // An index can outgrow the address space even when the wire rows fit.
-        let entries = {  crate::reserve::filled(None, size) }.map_err(allocation)?;
+        let entries = { crate::reserve::filled(None, size) }.map_err(allocation)?;
         Ok(Self { partition_bits: count.trailing_zeros(), entries })
     }
 
@@ -828,9 +837,7 @@ impl ShardManifest {
     pub fn diff(&self, updated: &[(ItemKey, u128)]) -> Result<ShardDelta, ShardError> {
         let mut next = ShardIndex::empty_in(1, updated.len())?;
         let mut plan = ShardDelta::new();
-        let dirty = { 
-            crate::reserve::filled(false, self.indices.len())
-        }.map_err(allocation)?;
+        let dirty = { crate::reserve::filled(false, self.indices.len()) }.map_err(allocation)?;
         let mut dirty = dirty;
         let mut mark_dirty = |key| {
             let id = shard_index_for_key(key, self.shard_count);
@@ -872,8 +879,9 @@ fn push_delta<T>(column: &mut Vec<T>, value: T) -> Result<(), ShardError> {
     if column.len() == column.capacity() {
         let additional = column.len().max(1);
         let count = column.len().checked_add(additional).ok_or(ShardError::Overflow)?;
-        column.try_reserve_exact(additional)
-            .map_err(|error| ShardError::Frame(super::reserve_failure::<T>(count, "shard delta", error)))?;
+        column.try_reserve_exact(additional).map_err(|error| {
+            ShardError::Frame(super::reserve_failure::<T>(count, "shard delta", error))
+        })?;
     }
     column.push(value);
     Ok(())
@@ -882,8 +890,6 @@ fn push_delta<T>(column: &mut Vec<T>, value: T) -> Result<(), ShardError> {
 #[cfg(test)]
 #[test]
 fn shard_build_and_delta_planning_keep_keys_in_order() -> Result<(), ShardError> {
-
-
     let mut builder = ShardSetBuilder::new();
     builder.push_item(ItemKey(1), 1, b"changed");
     builder.push_item(ItemKey(2), 2, b"removed");
@@ -961,7 +967,11 @@ impl ToolchainShard {
         }
         let mut bytes = Vec::new();
         if let Err(error) = bytes.try_reserve_exact(total) {
-            return Err(ShardError::Frame(super::reserve_failure::<u8>(total, "toolchain frame", error)));
+            return Err(ShardError::Frame(super::reserve_failure::<u8>(
+                total,
+                "toolchain frame",
+                error,
+            )));
         }
         bytes.resize(FRAME_LEN, 0);
         bytes.extend_from_slice(&scope.0);
@@ -1000,7 +1010,7 @@ impl ToolchainShard {
                 return Err(ShardError::PayloadBounds);
             }
             let start = bytes.len() - rest.len();
-            { 
+            {
                 rows.push((id, generation, start..start + len));
             }
             tail = rest.get(len..).ok_or(ShardError::PayloadBounds)?;
@@ -1115,10 +1125,7 @@ pub struct SealedShardBuf(ItemShardBuf);
 
 impl SealedShardBuf {
     /// Items must be strictly sorted by key so local IDs survive sealing.
-    pub fn new(
-        items: &[ShardItem<'_>],
-        imports: &[ShardImportEntry],
-    ) -> Result<Self, ShardError> {
+    pub fn new(items: &[ShardItem<'_>], imports: &[ShardImportEntry]) -> Result<Self, ShardError> {
         for (a, b) in items.iter().zip(items.iter().skip(1)) {
             if a.key >= b.key {
                 return Err(ShardError::UnsortedKeys);
@@ -1169,7 +1176,8 @@ impl<'a> SealedShardView<'a, RawShard> {
         bytes: &'a [u8],
     ) -> Result<Option<DependencyHeadsCandidate<'a>>, DependencyHeadsError> {
         if !bytes.starts_with(&blaze_ids::extent::MANIFEST_MAGIC)
-            || bytes.get(super::MANIFEST_HEADER_LEN..super::ENTRY_OFF) != Some(SEALED_TAG.as_slice())
+            || bytes.get(super::MANIFEST_HEADER_LEN..super::ENTRY_OFF)
+                != Some(SEALED_TAG.as_slice())
         {
             return Ok(None);
         }
@@ -1599,7 +1607,7 @@ impl CrateShardSplit {
                 return Err(ShardError::DuplicateItem(item.key));
             }
         }
-        let imports = {  crate::reserve::copied(public_imports) }.map_err(allocation)?;
+        let imports = { crate::reserve::copied(public_imports) }.map_err(allocation)?;
         let mut imports = imports;
         imports.sort_unstable();
         for (a, b) in imports.iter().zip(imports.iter().skip(1)) {
@@ -1631,7 +1639,6 @@ enum MountedShard<'a> {
 
 /// Views stay in mount order. Only small handles move when the index grows.
 pub struct ShardMountSet<'a> {
-
     views: CapVec<(ContentId, MountedShard<'a>)>,
     index: CapVec<Option<MountId>>,
     api_count: usize,
@@ -1639,9 +1646,11 @@ pub struct ShardMountSet<'a> {
 
 impl Drop for ShardMountSet<'_> {
     fn drop(&mut self) {
-        { 
-            self.index.clear(); self.index.shrink_to_fit();
-            self.views.clear(); self.views.shrink_to_fit();
+        {
+            self.index.clear();
+            self.index.shrink_to_fit();
+            self.views.clear();
+            self.views.shrink_to_fit();
         }
     }
 }
@@ -1655,13 +1664,9 @@ impl<'a> ShardMountSet<'a> {
     /// Mounts within the reservation need no allocation.
     pub fn with_capacity(capacity: usize) -> Self {
         let capacity = capacity.min(usize::from(u16::MAX) + 1);
-        let mut mounts = Self {
-            views: CapVec::new(),
-            index: CapVec::new(),
-            api_count: 0,
-        };
+        let mut mounts = Self { views: CapVec::new(), index: CapVec::new(), api_count: 0 };
         if capacity != 0 {
-            { 
+            {
                 mounts.views.reserve_exact(capacity);
                 mounts.index.resize(2 * capacity.next_power_of_two(), None);
             }
@@ -1806,14 +1811,21 @@ impl<'a> ShardMountSet<'a> {
         };
         let mount =
             MountId(u16::try_from(self.views.len()).map_err(|_| ShardError::TooManyMounts)?);
-        { 
+        {
             self.views.try_reserve(1).map_err(allocation)?;
         }
         let slot = if self.views.len() == self.index.len() / 2 {
             let size = 2 * self.index.len().max(1);
             // Keep the old directory searchable if growth is refused.
-            { 
-                { let length = size; let values = &mut self.index; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, None)) }.map_err(allocation)?;
+            {
+                {
+                    let length = size;
+                    let values = &mut self.index;
+                    values
+                        .try_reserve_exact(length.saturating_sub(values.len()))
+                        .map(|()| values.resize(length, None))
+                }
+                .map_err(allocation)?;
             }
             self.index.fill(None);
             for (old, (stored, _)) in (0..mount.0).zip(self.views.iter()) {
@@ -1826,7 +1838,9 @@ impl<'a> ShardMountSet<'a> {
         };
         let entry = self.index.get_mut(slot).ok_or(ShardError::Overflow)?;
         self.api_count += usize::from(matches!(&view, MountedShard::Api(_)));
-        {  self.views.push((id, view)); }
+        {
+            self.views.push((id, view));
+        }
         *entry = Some(mount);
         Ok(mount)
     }

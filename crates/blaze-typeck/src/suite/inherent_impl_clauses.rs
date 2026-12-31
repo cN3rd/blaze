@@ -157,7 +157,8 @@ fn unknown_world() -> (Fx, [ItemKey; 2]) {
     let r_d_t = fx.r(Mutbl::Not, d_t);
     // No `fx.condition` names this key, so the world's `const_holds` answers `Missing`.
     let unanswered = fx.holds(ItemKey(u128::MAX), &[p0]);
-    let d_any = fx.imp("impl<T> D<T> where const { ?? }", 1, d_t, None, &[], Vec::from([unanswered]));
+    let d_any =
+        fx.imp("impl<T> D<T> where const { ?? }", 1, d_t, None, &[], Vec::from([unanswered]));
     fx.impl_fn(d_any, "get", true, &[r_d_t], u8_);
     let (d_u8, d_u16) = (fx.adt(d, &[u8_]), fx.adt(d, &[u16_]));
     let d_one = fx.imp("impl D<u8>", 0, d_u8, None, &[], Vec::new());
@@ -202,7 +203,10 @@ fn an_unknown_candidate_in_the_picking_group_leaves_the_body_not_checked() {
     let needs = crate::world::Needs::new();
     match crate::check_with(&b.view(s, root), &fx, &mut cx, &needs, Plant::None) {
         Ok(crate::Outcome::Need(_)) => {}
-        Ok(crate::Outcome::Done(c)) => panic!("s: checked, with {:?}", c.diags.iter().map(|d| d.code.code()).collect::<Vec<_>>()),
+        Ok(crate::Outcome::Done(c)) => panic!(
+            "s: checked, with {:?}",
+            c.diags.iter().map(|d| d.code.code()).collect::<Vec<_>>()
+        ),
         Err(e) => panic!("s: {e:?}"),
     }
 }
@@ -260,16 +264,35 @@ fn inherent_assoc_const_whose_impl_clause_fails_yields_to_in_scope_trait() {
 
     let run = |owner: ItemKey, adt_key: ItemKey, arg_u16: bool| -> Vec<&'static str> {
         let mut b = Bb::new();
-        let arg = b.ty(crate::portable::PNode::Uint(if arg_u16 { crate::ids::UintTy::U16 } else { crate::ids::UintTy::U8 }));
+        let arg = b.ty(crate::portable::PNode::Uint(if arg_u16 {
+            crate::ids::UintTy::U16
+        } else {
+            crate::ids::UintTy::U8
+        }));
         let args = b.t.intern_list(&[arg]).expect("intern_list");
         let self_ty = b.ty(crate::portable::PNode::Adt(adt_key, args));
         let e = b.qpath(self_ty, &["YES"]);
         let root = b.block(&[], Some(e));
-        check_body(&fx, &b, owner, root, Plant::None, InferPlant::None).diags.iter().map(|d| d.code.code()).collect()
+        check_body(&fx, &b, owner, root, Plant::None, InferPlant::None)
+            .diags
+            .iter()
+            .map(|d| d.code.code())
+            .collect()
     };
 
     assert!(run(f_trait, sp, false).is_empty(), "SyncP<u8>::YES should pick NoOpt::YES: u8");
-    assert_eq!(run(f_trait_wrong_ret, sp, false), ["E0308"], "twin: NoOpt::YES has type u8, not u16");
-    assert!(run(f_inh, sp, true).is_empty(), "CONTROL: SyncP<u16>::YES should pick inherent YES: u16");
-    assert_eq!(run(f_only, only, false), ["E0599"], "no trait in scope: unmet inherent impl yields E0599");
+    assert_eq!(
+        run(f_trait_wrong_ret, sp, false),
+        ["E0308"],
+        "twin: NoOpt::YES has type u8, not u16"
+    );
+    assert!(
+        run(f_inh, sp, true).is_empty(),
+        "CONTROL: SyncP<u16>::YES should pick inherent YES: u16"
+    );
+    assert_eq!(
+        run(f_only, only, false),
+        ["E0599"],
+        "no trait in scope: unmet inherent impl yields E0599"
+    );
 }

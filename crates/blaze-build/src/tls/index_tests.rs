@@ -32,8 +32,8 @@ use blaze_sim::{Broke, Config, Tape};
 use crate::tests::host_address;
 
 use super::index::{
-    DESC_BYTES, DESC_CAP, DESC_COUNT, DESC_KEY, DESC_ROOT, DESC_VARS, ENDER_IMPORTS, GETTER_IMPORTS, ROOT_OWN,
-    ROUNDS, ROW_BYTES, ender, getter, var_row,
+    DESC_BYTES, DESC_CAP, DESC_COUNT, DESC_KEY, DESC_ROOT, DESC_VARS, ENDER_IMPORTS,
+    GETTER_IMPORTS, ROOT_OWN, ROUNDS, ROW_BYTES, ender, getter, var_row,
 };
 
 /// This host's: every Apple M-series core has FEAT_LSE; the Linux arm64 hosts blaze runs on too.
@@ -55,7 +55,10 @@ type PthreadKey = core::ffi::c_ulong;
 #[cfg(target_os = "linux")]
 type PthreadKey = core::ffi::c_uint;
 
-#[expect(unsafe_code, reason = "declare the host thread and allocation APIs used by emitted TLS code")]
+#[expect(
+    unsafe_code,
+    reason = "declare the host thread and allocation APIs used by emitted TLS code"
+)]
 unsafe extern "C" {
     fn pthread_key_create(key: *mut PthreadKey, destructor: Option<Destructor>) -> i32;
     fn pthread_getspecific(key: PthreadKey) -> *mut u8;
@@ -71,11 +74,19 @@ unsafe extern "C" {
 
 fn libc_symbol(name: &str) -> u64 {
     match name {
-        "pthread_getspecific" => host_address::<unsafe extern "C" fn(PthreadKey) -> *mut u8>(pthread_getspecific),
-        "pthread_setspecific" => host_address::<unsafe extern "C" fn(PthreadKey, *const u8) -> i32>(pthread_setspecific),
+        "pthread_getspecific" => {
+            host_address::<unsafe extern "C" fn(PthreadKey) -> *mut u8>(pthread_getspecific)
+        }
+        "pthread_setspecific" => {
+            host_address::<unsafe extern "C" fn(PthreadKey, *const u8) -> i32>(pthread_setspecific)
+        }
         "realloc" => host_address::<unsafe extern "C" fn(*mut u8, usize) -> *mut u8>(realloc),
-        "aligned_alloc" => host_address::<unsafe extern "C" fn(usize, usize) -> *mut u8>(aligned_alloc),
-        "memcpy" => host_address::<unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8>(memcpy),
+        "aligned_alloc" => {
+            host_address::<unsafe extern "C" fn(usize, usize) -> *mut u8>(aligned_alloc)
+        }
+        "memcpy" => {
+            host_address::<unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8>(memcpy)
+        }
         "memset" => host_address::<unsafe extern "C" fn(*mut u8, i32, usize) -> *mut u8>(memset),
         "free" => host_address::<unsafe extern "C" fn(*mut u8)>(free),
         other => panic!("no symbol {other}"),
@@ -141,7 +152,11 @@ fn placed_getter() -> u64 {
     if let Err(err) = emit(get.verified(), &[Via::Address; 6], ISA, &mut code) {
         panic!("the getter emits: {err:?}");
     }
-    place(&code, |p| libc_symbol(GETTER_IMPORTS[(p as usize)]), |o| panic!("the getter names {o:?}"))
+    place(
+        &code,
+        |p| libc_symbol(GETTER_IMPORTS[(p as usize)]),
+        |o| panic!("the getter names {o:?}"),
+    )
 }
 
 /// The ender emitted and placed, its three imports filled by `import`; its address.
@@ -197,12 +212,16 @@ fn placed_access(func: &Func, desc: u64, getter_at: u64) -> usize {
     if let Err(err) = emit(verified, &[], ISA, &mut code) {
         panic!("the access emits: {err:?}");
     }
-    let address = place(&code, |p| panic!("the access names fixup {p}"), |o| match o {
-        RelocTo::TlsDesc => desc,
-        RelocTo::TlsGetter => getter_at,
-        RelocTo::TlsIndex(k) => u64::from(k),
-        other => panic!("the access names {other:?}"),
-    });
+    let address = place(
+        &code,
+        |p| panic!("the access names fixup {p}"),
+        |o| match o {
+            RelocTo::TlsDesc => desc,
+            RelocTo::TlsGetter => getter_at,
+            RelocTo::TlsIndex(k) => u64::from(k),
+            other => panic!("the access names {other:?}"),
+        },
+    );
     let Ok(address) = usize::try_from(address) else { panic!("invalid address") };
     address
 }
@@ -273,7 +292,9 @@ fn place_row(desc: u64, index: u64, row: [u8; 32]) {
     let Ok(slot) = usize::try_from(index) else { panic!("invalid slot") };
     let at = base + DESC_BYTES + slot * ROW_BYTES;
     // SAFETY: row `index` < cap is inside the leaked descriptor.
-    unsafe { core::ptr::copy_nonoverlapping(row.as_ptr(), with_exposed_provenance_mut(at), ROW_BYTES) };
+    unsafe {
+        core::ptr::copy_nonoverlapping(row.as_ptr(), with_exposed_provenance_mut(at), ROW_BYTES)
+    };
     write(desc, DESC_COUNT, index + 1);
 }
 
@@ -289,12 +310,17 @@ fn a_thread_local_first_touched_after_another_was_placed() {
     // SAFETY: `sysconf` reads a constant of the system.
     let rounds = unsafe { sysconf(SC_THREAD_DESTRUCTOR_ITERATIONS) };
     let Ok(required) = i64::try_from(ROUNDS) else { panic!("invalid destructor round count") };
-    assert!(rounds >= required, "PTHREAD_DESTRUCTOR_ITERATIONS is {rounds}, the ender frees in round {ROUNDS}");
+    assert!(
+        rounds >= required,
+        "PTHREAD_DESTRUCTOR_ITERATIONS is {rounds}, the ender frees in round {ROUNDS}"
+    );
     static INIT_A: u64 = 40;
     static INIT_B: u64 = 7;
     let getter_at = placed_getter();
     let ender_at = placed_ender(|p| match ENDER_IMPORTS[(p as usize)] {
-        "pthread_setspecific" => host_address::<extern "C" fn(PthreadKey, *const u8) -> i32>(counting_set),
+        "pthread_setspecific" => {
+            host_address::<extern "C" fn(PthreadKey, *const u8) -> i32>(counting_set)
+        }
         "free" => host_address::<extern "C" fn(*mut u8)>(counting_free),
         other => panic!("the ender names {other}"),
     });
@@ -320,7 +346,9 @@ fn a_thread_local_first_touched_after_another_was_placed() {
         println!("index 1 placed after thread A's first touch: A reads {}", b_first - 1);
         (first, b_first, f(0), f(1))
     })
-    .join() else { panic!("thread A") };
+    .join() else {
+        panic!("thread A")
+    };
     assert_eq!(a, (41, 8, 42, 9), "A counts each thread-local from its own copy, B from 7");
     let Ok(b) = std::thread::spawn(move || (f(0), f(1))).join() else { panic!("thread B") };
     assert_eq!(b, (41, 8), "thread B: its own copies, from 40 and 7");
@@ -457,7 +485,10 @@ fn run_case(steps: &[Step], desc: u64, touch: extern "C" fn(u64) -> u64) -> Resu
 
 /// The planted bug: D2's getter, but growth makes a NEW zeroed table without the old slots, so a
 /// thread's earlier copies are forgotten once an index past the table is touched.
-#[expect(unsafe_code, reason = "exercise the planted TLS getter with raw descriptor and pthread storage")]
+#[expect(
+    unsafe_code,
+    reason = "exercise the planted TLS getter with raw descriptor and pthread storage"
+)]
 extern "C" fn planted_getter(desc: *const u8, index: u64, root_at: *mut *mut u8) -> *mut u8 {
     let desc = (desc.expose_provenance() as u64);
     // SAFETY (each read below): `desc` is the test's leaked descriptor, its words and rows set
@@ -501,7 +532,8 @@ extern "C" fn planted_getter(desc: *const u8, index: u64, root_at: *mut *mut u8)
     let mut p = unsafe { slot.read() };
     if p.is_null() {
         let row = field(DESC_VARS) + index * (ROW_BYTES as u64);
-        let (size, align, init, init_len) = (word(row), word(row + 8).max(16), word(row + 16), word(row + 24));
+        let (size, align, init, init_len) =
+            (word(row), word(row + 8).max(16), word(row + 16), word(row + 24));
         let rounded = (size.max(1) + align - 1) & !(align - 1);
         let Ok(init) = usize::try_from(init) else { panic!("invalid initializer address") };
         let init = with_exposed_provenance::<u8>(init);
@@ -546,7 +578,9 @@ fn copies_stay_put_across_growth() {
     let (desc, touch) = world(placed_getter());
     blaze_sim::check(Config::cases(200), |tape| run_case(&steps(tape), desc, touch));
 
-    let (desc, touch) = world(host_address::<extern "C" fn(*const u8, u64, *mut *mut u8) -> *mut u8>(planted_getter));
+    let (desc, touch) = world(
+        host_address::<extern "C" fn(*const u8, u64, *mut *mut u8) -> *mut u8>(planted_getter),
+    );
     let verdict = blaze_sim::search(Config::cases(400), |tape| run_case(&steps(tape), desc, touch));
     assert!(
         matches!(&verdict, blaze_sim::Verdict::Failed(failed) if failed.failure.origin == blaze_sim::Origin::Oracle),

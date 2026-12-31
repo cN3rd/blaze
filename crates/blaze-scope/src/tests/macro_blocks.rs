@@ -70,7 +70,9 @@ use crate::exported as alias;
     static FILES: Texts = Texts(&[&[("/user/lib.rs", SRC)]]);
     let names = resolved(&[input("user", "/user/lib.rs", &[])], &FILES);
     let c = names.krate(0);
-    let f = names.item_at(c.root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }).expect("f");
+    let f = names
+        .item_at(c.root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] })
+        .expect("f");
     let text = names.item_text(f.def.key).expect("source").text;
     let nested = { blaze_zir::nested::scan(text) };
     let blocks = crate::blocks::block_modules(c.key, f.def.key, &nested);
@@ -78,16 +80,23 @@ use crate::exported as alias;
     let pick = Written { kind: PathKind::Plain, segments: &["pick"] };
     let first = c.done[&c.root].scope.textual[0].def;
     assert_ne!(names.item_at(c.root, Namespace::Macros, pick).expect("last").def.key, first);
-    assert!(names.try_lookup(block, Namespace::Types, "First").expect("read block scope").is_some());
+    assert!(
+        names.try_lookup(block, Namespace::Types, "First").expect("read block scope").is_some()
+    );
     assert_eq!(names.item_at(block, Namespace::Macros, pick).expect("live").def.key, first);
     let bump = crate::tests::retained();
     let bytes = encode(c).expect("encode names");
-    let records = NamesRecord::open(Verified::check(crate::resolve::aligned(&bytes, bump)).expect("reopen names"));
+    let records = NamesRecord::open(
+        Verified::check(crate::resolve::aligned(&bytes, bump)).expect("reopen names"),
+    );
     assert_eq!(path(&records, block, Namespace::Macros, pick).expect("restored").def.key, first);
     let qualified = Written { kind: PathKind::Crate, segments: &["exported"] };
     let alias = Written { kind: PathKind::Plain, segments: &["alias"] };
     let exported = path(&records, block, Namespace::Macros, qualified).expect("export").def;
-    assert_eq!(path(&records, block, Namespace::Macros, alias).expect("later import").def, exported);
+    assert_eq!(
+        path(&records, block, Namespace::Macros, alias).expect("later import").def,
+        exported
+    );
 }
 
 /// The module of the body's outermost block, by the same scan the names library makes
@@ -98,11 +107,14 @@ fn calling_block(names: &Names<'static>, name: &str, until: &str) -> ItemKey {
         .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
         .unwrap_or_else(|e| panic!("`{name}`: {e}"));
     let head = std::format!("pub fn {name}");
-    let from = MACRO_BLOCKS.find(head.as_str()).unwrap_or_else(|| panic!("the text holds `{head}`"));
+    let from =
+        MACRO_BLOCKS.find(head.as_str()).unwrap_or_else(|| panic!("the text holds `{head}`"));
     let to = MACRO_BLOCKS[from..].find(until).map_or(MACRO_BLOCKS.len(), |i| from + i);
     let nested = { blaze_zir::nested::scan(&MACRO_BLOCKS[from..to]) };
     let modules = crate::blocks::block_modules(names.krate(0).key, item.def.key, &nested);
-    modules.first().copied().flatten().unwrap_or_else(|| panic!("`{name}`'s block holds a statement call: it is written as a module"))
+    modules.first().copied().flatten().unwrap_or_else(|| {
+        panic!("`{name}`'s block holds a statement call: it is written as a module")
+    })
 }
 
 /// The one module the expansion of the call in `calling` made: a child of `calling` named
@@ -112,7 +124,13 @@ fn expansion_block(names: &Names<'static>, calling: ItemKey) -> ItemKey {
         .krate(0)
         .made
         .iter()
-        .filter(|(_, m)| m.origin.is_block() && m.info.parent == Some(calling) && m.info.name.map_or(false, |n| n.starts_with(crate::expanded_blocks::EXPANSION_BLOCK)))
+        .filter(|(_, m)| {
+            m.origin.is_block()
+                && m.info.parent == Some(calling)
+                && m.info
+                    .name
+                    .map_or(false, |n| n.starts_with(crate::expanded_blocks::EXPANSION_BLOCK))
+        })
         .map(|(k, _)| *k)
         .collect();
     assert_eq!(made.len(), 1, "the expansion's one block is one module under the calling block");
@@ -139,7 +157,11 @@ fn an_expansions_block_declares_a_mod_and_a_use() {
         .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["K"] })
         .unwrap_or_else(|e| panic!("`K` in the expansion's block: {e}"));
     let through = names
-        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["inner", "K"] })
+        .item_at(
+            block,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &["inner", "K"] },
+        )
         .unwrap_or_else(|e| panic!("`inner::K` in the expansion's block: {e}"));
     assert_eq!(k.def.key, through.def.key, "the `use` binds the const `inner` declares");
     std::println!("MACRO BLOCK: K resolves in the expansion's block");
@@ -158,7 +180,11 @@ fn an_item_declared_after_its_use_resolves() {
         .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["K"] })
         .unwrap_or_else(|e| panic!("`K`, imported before its module is declared: {e}"));
     let through = names
-        .item_at(block, Namespace::Values, Written { kind: PathKind::Plain, segments: &["inner", "K"] })
+        .item_at(
+            block,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &["inner", "K"] },
+        )
         .unwrap_or_else(|e| panic!("`inner::K` in the expansion's block: {e}"));
     assert_eq!(k.def.key, through.def.key);
     std::println!("MACRO BLOCK: an item declared after its use resolves");
@@ -178,7 +204,9 @@ fn an_expansions_names_do_not_leak_out_of_its_block() {
     for (at, what) in [(calling, "the calling block"), (root, "the crate's module")] {
         for (ns, name) in [(Namespace::Values, "K"), (Namespace::Types, "inner")] {
             assert!(
-                names.item_at(at, ns, Written { kind: PathKind::Plain, segments: &[name] }).is_err(),
+                names
+                    .item_at(at, ns, Written { kind: PathKind::Plain, segments: &[name] })
+                    .is_err(),
                 "`{name}` of the expansion's block is no name of {what}"
             );
         }
@@ -213,26 +241,49 @@ fn f() {
     let crates = [input("user", "/user/lib.rs", &[])];
     let names = resolved(&crates, &FILES);
     let root = names.root(0);
-    let f = names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }).expect("f").def.key;
+    let f = names
+        .item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] })
+        .expect("f")
+        .def
+        .key;
     let body = names.item_text(f).expect("f's source");
     let nested = { blaze_zir::nested::scan(body.text) };
     let modules = crate::blocks::block_modules(crates[0].key, f, &nested);
-    let [Some(outer), Some(inner)] = modules.as_slice() else { panic!("the blocks around Layout are modules: {modules:?}") };
+    let [Some(outer), Some(inner)] = modules.as_slice() else {
+        panic!("the blocks around Layout are modules: {modules:?}")
+    };
 
     fn constant(world: &impl World<&'static str>, module: ItemKey) -> ItemKey {
-        path(world, module, Namespace::Values, Written { kind: PathKind::Plain, segments: &["slots", "FIELD_A"] })
-            .expect("slots::FIELD_A resolves").whole(2).expect("slots::FIELD_A names a value").key
+        path(
+            world,
+            module,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &["slots", "FIELD_A"] },
+        )
+        .expect("slots::FIELD_A resolves")
+        .whole(2)
+        .expect("slots::FIELD_A names a value")
+        .key
     }
     let enclosing = constant(&names, root);
     let sibling = constant(&names, *inner);
     assert_ne!(sibling, enclosing, "reading the enclosing module would select its bool instead");
-    assert_eq!(constant(&names, *outer), enclosing, "the generated module is private to the inner block");
+    assert_eq!(
+        constant(&names, *outer),
+        enclosing,
+        "the generated module is private to the inner block"
+    );
     let erased = crate::resolve::ScopeStorage::default();
     let bytes = encode(names.krate(0)).expect("encode both block scopes");
-    let records = NamesRecord::open(Verified::check(crate::resolve::aligned(&bytes, &erased)).expect("reopen both block scopes"));
+    let records = NamesRecord::open(
+        Verified::check(crate::resolve::aligned(&bytes, &erased))
+            .expect("reopen both block scopes"),
+    );
     assert_eq!(constant(&records, *inner), sibling);
     assert_eq!(constant(&records, *outer), enclosing);
-    std::println!("slots::FIELD_A resolves to the attribute's sibling only inside its block, live and reopened");
+    std::println!(
+        "slots::FIELD_A resolves to the attribute's sibling only inside its block, live and reopened"
+    );
 }
 
 /// An item-position expansion writes an anonymous const containing an impl and a
@@ -261,12 +312,21 @@ macro_rules! declare { ($name:ident) => { const $name: u8 = 1; }; }
     static FILES: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)]]);
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &FILES);
-    let [imp] = names.krate(0).tables.impls.as_slice() else { panic!("the expansion declares one impl") };
+    let [imp] = names.krate(0).tables.impls.as_slice() else {
+        panic!("the expansion declares one impl")
+    };
     let members = names.members(imp.key).expect("the impl declares two methods");
     assert_eq!(members.iter().map(|m| m.name).collect::<Vec<_>>(), [Some("first"), Some("second")]);
     let binding = |module, name| {
-        names.item_at(module, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .unwrap_or_else(|e| panic!("{name} in {module:?}: {e}")).def.key
+        names
+            .item_at(
+                module,
+                Namespace::Values,
+                Written { kind: PathKind::Plain, segments: &[name] },
+            )
+            .unwrap_or_else(|e| panic!("{name} in {module:?}: {e}"))
+            .def
+            .key
     };
     // Dropping the macro invocation still leaves a visible COUNT via the lexical
     // glob. Its owner distinguishes that false positive from the sibling item.
@@ -305,12 +365,16 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
     static FILES: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)]]);
 
     fn field_type<'t>(
-        world: &impl World<&'t str>, caller: CrateItemKey, module: ItemKey, item: &'t str,
+        world: &impl World<&'t str>,
+        caller: CrateItemKey,
+        module: ItemKey,
+        item: &'t str,
         marks: Option<TextMarks<'_>>,
     ) -> ItemKey {
         let (_, tuple) = item.split_once('(').expect("L's tuple fields");
         let (ty, _) = tuple.split_once(')').expect("L's one field type");
-        let mark = |word| marks.and_then(|m| m.mark_of(word).expect("field token in the block text"));
+        let mark =
+            |word| marks.and_then(|m| m.mark_of(word).expect("field token in the block text"));
         let Some(ty) = crate::task::parse_path_marked(ty, caller, &mark) else {
             panic!("a field type path");
         };
@@ -332,12 +396,34 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &FILES);
     let user = names.krate(0);
-    let t = |i| names.item_at(names.root(i), Namespace::Types, Written { kind: PathKind::Plain, segments: &["T"] }).expect("root T").def.key;
+    let t = |i| {
+        names
+            .item_at(
+                names.root(i),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["T"] },
+            )
+            .expect("root T")
+            .def
+            .key
+    };
     let (dep_t, caller_t) = (t(1), t(0));
     assert_ne!(dep_t, caller_t);
-    let f = names.item_at(names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] }).expect("macro-written f");
+    let f = names
+        .item_at(
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &["f"] },
+        )
+        .expect("macro-written f");
     let block = crate::task::key_of(user.key, f.def.key, "blocks", "", 0);
-    let local = user.tables.texts.values().map(|(item, _)| item).find(|item| item.name == Some("L")).expect("local struct L");
+    let local = user
+        .tables
+        .texts
+        .values()
+        .map(|(item, _)| item)
+        .find(|item| item.name == Some("L"))
+        .expect("local struct L");
     assert_eq!(names.place(local.key).expect("L's place").at, At::Expansion(block));
     let made = user.expansions[&block].made.expect("f's block module");
     let lookup = |column| {
@@ -355,25 +441,38 @@ fn dollar_crate_in_a_copied_field_names_the_defining_crate() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let keys = [crates[0].key, crates[1].key];
-    let loaded = Loaded([0, 1].map(|i| aligned(&names_record::encode(names.krate(i)).expect("encode names"), bump)));
+    let loaded = Loaded(
+        [0, 1].map(|i| aligned(&names_record::encode(names.krate(i)).expect("encode names"), bump)),
+    );
     let records = RecordNames::new(&keys, loaded);
     let split = expansion_records::write(user).expect("encode expansions");
     let directory = Directory::open(&split.directory).expect("open expansion directory");
     let entry = directory.entry(block).expect("read directory row").expect("recorded block module");
-    let At::Expansion(writer) = names.place(f.def.key).expect("f's place").at else { panic!("make! wrote f") };
-    let writer = directory.entry(writer).expect("read writer's row").expect("recorded make! invocation");
+    let At::Expansion(writer) = names.place(f.def.key).expect("f's place").at else {
+        panic!("make! wrote f")
+    };
+    let writer =
+        directory.entry(writer).expect("read writer's row").expect("recorded make! invocation");
     assert_eq!(entry.call_part, writer.call_part, "copied tokens refer to the original invocation");
-    let bytes = &split.records.iter().find(|r| r.key == entry.record).expect("the block's record").bytes;
+    let bytes =
+        &split.records.iter().find(|r| r.key == entry.record).expect("the block's record").bytes;
     let payload = ExpansionRecord::open(bytes).expect("open the block's record");
     let held = payload.as_record();
     let text = entry.text(&held).expect("the block's text");
-    let items = ItemsRecord::open(aligned(&items_record::encode(user).expect("encode items"), bump)).expect("open items");
+    let items =
+        ItemsRecord::open(aligned(&items_record::encode(user).expect("encode items"), bump))
+            .expect("open items");
     let row = items.item(local.key).expect("read item row").expect("recorded L");
     let span = row.text.expect("L's recorded text span");
     assert_eq!(span.at, At::Expansion(block));
-    let item = items.slice(span, &|at| (at == TextOf::Expansion { call: block }).then_some(text)).expect("L's declaration");
-    let origins = entry.origins(&held).expect("read block origins").expect("the block keeps origins");
+    let item = items
+        .slice(span, &|at| (at == TextOf::Expansion { call: block }).then_some(text))
+        .expect("L's declaration");
+    let origins =
+        entry.origins(&held).expect("read block origins").expect("the block keeps origins");
     let marks = TextMarks { text, column: origins.column };
     assert_eq!(field_type(&records, user.key, row.module, item, Some(marks)), dep_t);
-    std::println!("MACRO BLOCK: L's field resolves to dep::T over names and records; without marks it resolves to user::T");
+    std::println!(
+        "MACRO BLOCK: L's field resolves to dep::T over names and records; without marks it resolves to user::T"
+    );
 }

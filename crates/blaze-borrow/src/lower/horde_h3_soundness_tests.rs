@@ -1,13 +1,13 @@
 //! Hold the erased body fixed and vary only the region facts being checked.
-use alloc::vec::Vec;
-use blaze_typeck::fixture::{Bb, Fx};
-use blaze_typeck::{Expr, ExprId, FnPtrHeader, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy};
 use super::tests::region_fixture as fixture;
-use fixture::{Decls, FnHead, ImplHead, P0};
 use super::{
     AdtFacts, CallBounds, CalleeFacts, Facts, FieldLead, FieldRegion, Form, LowerFacts, NoRegions,
     Plant, Region, RegionFacts, Requirement, Shape, Ties, UnreadWhy, Variance,
 };
+use alloc::vec::Vec;
+use blaze_typeck::fixture::{Bb, Fx};
+use blaze_typeck::{Expr, ExprId, FnPtrHeader, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy};
+use fixture::{Decls, FnHead, ImplHead, P0};
 
 #[derive(Default)]
 struct World {
@@ -20,41 +20,90 @@ struct World {
 impl LowerFacts for World {}
 
 impl Facts for World {
-    fn is_fn_trait(&self, k: ItemKey) -> bool { self.callable == Some(k) }
-    fn regions(&self) -> &dyn RegionFacts { &NoRegions }
-    fn region_tys(&self) -> Option<blaze_typeck::PTys<'_>> { None }
-    fn constant_initializer(&self) -> bool { false }
-    fn implied_bounds(&self) -> Option<(&[(u32, Region)], &[(Region, Region)])> { None }
-    fn fn_binders(&self) -> bool { true }
-    fn closure_bodies_checked(&self) -> bool { false }
-    fn closure_requirements(&self, _: ExprId) -> &[Requirement] { &[] }
-    fn async_bodies_checked(&self) -> bool { false }
-    fn is_future(&self, _: PTy) -> Option<bool> { None }
-    fn shape(&self, _: ItemKey) -> Option<Shape<'_>> { None }
-    fn object_trait_lifetimes(&self, _: ItemKey) -> Option<bool> { Some(false) }
-    fn call_bounds(&self, _: ItemKey) -> Option<CallBounds<'_>> { None }
-    fn trait_lifetimes(&self, _: ItemKey) -> Option<u32> { Some(0) }
-    fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Option<u32> { Some(0) }
-    fn ties(&self, _: ItemKey) -> Option<Ties<'_>> { None }
-    fn field_param(&self, _: ItemKey, _: u32, _: u32) -> Option<u32> { None }
-    fn field_lead(&self, _: ItemKey, _: u32, _: u32) -> Option<FieldLead> { None }
+    fn is_fn_trait(&self, k: ItemKey) -> bool {
+        self.callable == Some(k)
+    }
+    fn regions(&self) -> &dyn RegionFacts {
+        &NoRegions
+    }
+    fn region_tys(&self) -> Option<blaze_typeck::PTys<'_>> {
+        None
+    }
+    fn constant_initializer(&self) -> bool {
+        false
+    }
+    fn implied_bounds(&self) -> Option<(&[(u32, Region)], &[(Region, Region)])> {
+        None
+    }
+    fn fn_binders(&self) -> bool {
+        true
+    }
+    fn closure_bodies_checked(&self) -> bool {
+        false
+    }
+    fn closure_requirements(&self, _: ExprId) -> &[Requirement] {
+        &[]
+    }
+    fn async_bodies_checked(&self) -> bool {
+        false
+    }
+    fn is_future(&self, _: PTy) -> Option<bool> {
+        None
+    }
+    fn shape(&self, _: ItemKey) -> Option<Shape<'_>> {
+        None
+    }
+    fn object_trait_lifetimes(&self, _: ItemKey) -> Option<bool> {
+        Some(false)
+    }
+    fn call_bounds(&self, _: ItemKey) -> Option<CallBounds<'_>> {
+        None
+    }
+    fn trait_lifetimes(&self, _: ItemKey) -> Option<u32> {
+        Some(0)
+    }
+    fn alias_lifetimes(&self, _: ItemKey, _: Name) -> Option<u32> {
+        Some(0)
+    }
+    fn ties(&self, _: ItemKey) -> Option<Ties<'_>> {
+        None
+    }
+    fn field_param(&self, _: ItemKey, _: u32, _: u32) -> Option<u32> {
+        None
+    }
+    fn field_lead(&self, _: ItemKey, _: u32, _: u32) -> Option<FieldLead> {
+        None
+    }
     fn field_regions(&self, k: ItemKey, v: u32, f: u32) -> Option<&[FieldRegion]> {
-        if v != 0 || f != 0 { return None; }
-        if Some(k) == self.callbacks { return Some(&[FieldRegion::Bound(0)]); }
-        if Some(k) == self.holder { return Some(&[FieldRegion::Lifetime(0)]); }
+        if v != 0 || f != 0 {
+            return None;
+        }
+        if Some(k) == self.callbacks {
+            return Some(&[FieldRegion::Bound(0)]);
+        }
+        if Some(k) == self.holder {
+            return Some(&[FieldRegion::Lifetime(0)]);
+        }
         None
     }
     fn field(&self, k: ItemKey, v: u32, n: Name) -> Option<u32> {
-        (v == 0 && ((Some(k) == self.callbacks && n == Name::of("f"))
-            || (Some(k) == self.holder && n == Name::of("x")))).then_some(0)
+        (v == 0
+            && ((Some(k) == self.callbacks && n == Name::of("f"))
+                || (Some(k) == self.holder && n == Name::of("x"))))
+        .then_some(0)
     }
     fn field_count(&self, k: ItemKey, v: u32) -> Option<u32> {
         (v == 0).then_some(u32::from(Some(k) == self.callbacks || Some(k) == self.holder))
     }
     fn adt(&self, k: ItemKey) -> Option<AdtFacts> {
         Some(AdtFacts {
-            copy: false, drop_impl: false, needs_drop: false, lifetimes: u32::from(Some(k) == self.holder),
-            union: false, is_enum: false, is_box: false,
+            copy: false,
+            drop_impl: false,
+            needs_drop: false,
+            lifetimes: u32::from(Some(k) == self.holder),
+            union: false,
+            is_enum: false,
+            is_box: false,
         })
     }
     fn adt_variances(&self, k: ItemKey) -> Option<&[Variance]> {
@@ -66,13 +115,21 @@ impl Facts for World {
     fn callee(&self, _: ItemKey) -> Option<CalleeFacts> {
         Some(CalleeFacts { writes_lifetimes: false, self_ref: false, c_variadic: false })
     }
-    fn copy_args(&self, _: ItemKey) -> Option<&[bool]> { Some(&[]) }
-    fn drop_args(&self, _: ItemKey) -> Option<&[bool]> { Some(&[]) }
-    fn drop_strict(&self, _: ItemKey) -> Option<&[bool]> { Some(&[]) }
+    fn copy_args(&self, _: ItemKey) -> Option<&[bool]> {
+        Some(&[])
+    }
+    fn drop_args(&self, _: ItemKey) -> Option<&[bool]> {
+        Some(&[])
+    }
+    fn drop_strict(&self, _: ItemKey) -> Option<&[bool]> {
+        Some(&[])
+    }
     fn drop_lifetimes(&self, k: ItemKey) -> Option<&[bool]> {
         if Some(k) == self.holder { Some(&[false]) } else { Some(&[]) }
     }
-    fn param_copy(&self, _: u32) -> bool { false }
+    fn param_copy(&self, _: u32) -> bool {
+        false
+    }
 }
 
 // Bb::e is private to typeck. Use a one-child expression's allocated ID and range.
@@ -92,7 +149,10 @@ fn expect_outlives(run: &fixture::Run, rejected: bool) {
 
 mod operators {
     use super::Vec;
-    use super::{Bb, Decls, Expr, FnHead, Fx, ImplHead, LangItem, Mutbl, P0, PNode, Plant, Region, World, expect_outlives, expression, fixture};
+    use super::{
+        Bb, Decls, Expr, FnHead, Fx, ImplHead, LangItem, Mutbl, P0, PNode, Plant, Region, World,
+        expect_outlives, expression, fixture,
+    };
     use blaze_typeck::{BinOp, IntSuffix, UintTy, UnOp};
 
     #[derive(Clone, Copy, Debug)]
@@ -126,8 +186,25 @@ mod operators {
                 fx.lang(LangItem::Neg, tr);
                 d.trait_(tr, 0);
                 let callee = fx.trait_fn(tr, "neg", true, &[p], byte);
-                fx.imp("impl Neg for Holder", 0, h, Some((tr, &[])), &[("Output", byte)], Vec::new());
-                d.func(callee, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[p], output: byte, slots: &[] });
+                fx.imp(
+                    "impl Neg for Holder",
+                    0,
+                    h,
+                    Some((tr, &[])),
+                    &[("Output", byte)],
+                    Vec::new(),
+                );
+                d.func(
+                    callee,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[p],
+                        output: byte,
+                        slots: &[],
+                    },
+                );
                 d.clause(callee, 0, 0, p, &[]);
                 d.type_outlives(callee, 0, Region::Static);
                 (expression(&mut b, lhs, Expr::Unary { op: UnOp::Neg, operand: lhs }), byte)
@@ -139,9 +216,17 @@ mod operators {
                 let (receiver, unit) = (fx.r(Mutbl::Mut, p), fx.unit());
                 let callee = fx.trait_fn(tr, "add_assign", true, &[receiver, q], unit);
                 fx.imp("impl AddAssign for Holder", 0, h, Some((tr, &[byte])), &[], Vec::new());
-                d.func(callee, FnHead {
-                    lifetimes: 1, late: &[0], outlives: &[], inputs: &[receiver, q], output: unit, slots: &[P0],
-                });
+                d.func(
+                    callee,
+                    FnHead {
+                        lifetimes: 1,
+                        late: &[0],
+                        outlives: &[],
+                        inputs: &[receiver, q],
+                        output: unit,
+                        slots: &[P0],
+                    },
+                );
                 d.clause(callee, 0, 0, p, &[]);
                 d.type_outlives(callee, 0, Region::Static);
                 let rhs = b.int(Some(IntSuffix::Uint(UintTy::U8)));
@@ -155,9 +240,17 @@ mod operators {
                 let inputs = [fx.r(Mutbl::Not, p), fx.r(Mutbl::Not, q)];
                 let callee = fx.trait_fn(tr, "eq", true, &inputs, boolean);
                 fx.imp("impl PartialEq for Holder", 0, h, Some((tr, &[byte])), &[], Vec::new());
-                d.func(callee, FnHead {
-                    lifetimes: 2, late: &[0, 1], outlives: &[], inputs: &inputs, output: boolean, slots: &[P0, fixture::P1],
-                });
+                d.func(
+                    callee,
+                    FnHead {
+                        lifetimes: 2,
+                        late: &[0, 1],
+                        outlives: &[],
+                        inputs: &inputs,
+                        output: boolean,
+                        slots: &[P0, fixture::P1],
+                    },
+                );
                 d.clause(callee, 0, 0, p, &[]);
                 d.type_outlives(callee, 0, Region::Static);
                 let rhs = b.int(Some(IntSuffix::Uint(UintTy::U8)));
@@ -166,12 +259,26 @@ mod operators {
             Op::Deref => {
                 let tr = fx.tr("Deref", 1, Vec::new(), &["Target"]);
                 fx.lang(LangItem::Deref, tr);
-                let imp = fx.imp("impl Deref for Holder", 0, h, Some((tr, &[])), &[("Target", byte)], Vec::new());
+                let imp = fx.imp(
+                    "impl Deref for Holder",
+                    0,
+                    h,
+                    Some((tr, &[])),
+                    &[("Target", byte)],
+                    Vec::new(),
+                );
                 world.deref = Some(imp);
                 d.trait_(tr, 0);
-                d.imp(imp, ImplHead {
-                    lifetimes: 0, outlives: &[], self_ty: h, self_slots: &[Region::Static], trait_ref: Some((tr, &[], &[])),
-                });
+                d.imp(
+                    imp,
+                    ImplHead {
+                        lifetimes: 0,
+                        outlives: &[],
+                        self_ty: h,
+                        self_slots: &[Region::Static],
+                        trait_ref: Some((tr, &[], &[])),
+                    },
+                );
                 d.impl_assoc(imp, "Target", byte, &[]);
                 (b.deref_expr(lhs), byte)
             }
@@ -179,11 +286,25 @@ mod operators {
                 let tr = fx.tr("Index", 2, Vec::new(), &["Output"]);
                 fx.lang(LangItem::Index, tr);
                 let idx = fx.usize();
-                let imp = fx.imp("impl Index for Holder", 0, h, Some((tr, &[idx])), &[("Output", byte)], Vec::new());
+                let imp = fx.imp(
+                    "impl Index for Holder",
+                    0,
+                    h,
+                    Some((tr, &[idx])),
+                    &[("Output", byte)],
+                    Vec::new(),
+                );
                 d.trait_(tr, 0);
-                d.imp(imp, ImplHead {
-                    lifetimes: 1, outlives: &[(P0, Region::Static)], self_ty: h, self_slots: &[P0], trait_ref: Some((tr, &[idx], &[])),
-                });
+                d.imp(
+                    imp,
+                    ImplHead {
+                        lifetimes: 1,
+                        outlives: &[(P0, Region::Static)],
+                        self_ty: h,
+                        self_slots: &[P0],
+                        trait_ref: Some((tr, &[idx], &[])),
+                    },
+                );
                 d.impl_assoc(imp, "Output", byte, &[]);
                 let index = b.int(Some(IntSuffix::Uint(UintTy::Usize)));
                 (b.index(lhs, index), byte)
@@ -194,7 +315,17 @@ mod operators {
         fx.finish();
         let root = b.block(&[], Some(tail));
         for (owner, region) in [(short, P0), (long, Region::Static)] {
-            d.func(owner, FnHead { lifetimes: u32::from(region == P0), late: &[], outlives: &[], inputs: &[h], output, slots: &[region] });
+            d.func(
+                owner,
+                FnHead {
+                    lifetimes: u32::from(region == P0),
+                    late: &[],
+                    outlives: &[],
+                    inputs: &[h],
+                    output,
+                    slots: &[region],
+                },
+            );
             let run = fixture::run(&fx, &b.view(owner, root), &world, &d, Plant::None)
                 .unwrap_or_else(|why| panic!("{op:?} at {region:?}: {why:?}"));
             expect_outlives(&run, region == P0);
@@ -227,16 +358,30 @@ mod operators {
         let idx = fx.r(Mutbl::Not, byte);
         let table = fx.strukt("Table", 0, &[]);
         let t = fx.adt(table, &[]);
-        let imp = fx.imp("impl Index for Table", 0, t, Some((tr, &[idx])), &[("Output", byte)], Vec::new());
+        let imp = fx.imp(
+            "impl Index for Table",
+            0,
+            t,
+            Some((tr, &[idx])),
+            &[("Output", byte)],
+            Vec::new(),
+        );
         let short = fx.func("short", 0, &[t, idx], byte, Vec::new());
         let long = fx.func("long", 0, &[t, idx], byte, Vec::new());
         fx.finish();
         let mut d = Decls::new();
         d.adt(table, 0);
         d.trait_(tr, 0);
-        d.imp(imp, ImplHead {
-            lifetimes: 0, outlives: &[], self_ty: t, self_slots: &[], trait_ref: Some((tr, &[idx], &[Region::Static])),
-        });
+        d.imp(
+            imp,
+            ImplHead {
+                lifetimes: 0,
+                outlives: &[],
+                self_ty: t,
+                self_slots: &[],
+                trait_ref: Some((tr, &[idx], &[Region::Static])),
+            },
+        );
         d.impl_assoc(imp, "Output", byte, &[]);
         let mut b = Bb::new();
         let (base, key) = (b.param("t"), b.param("k"));
@@ -244,17 +389,31 @@ mod operators {
         let tail = b.index(lhs, rhs);
         let root = b.block(&[], Some(tail));
         for (owner, region) in [(short, P0), (long, Region::Static)] {
-            d.func(owner, FnHead {
-                lifetimes: u32::from(region == P0), late: &[], outlives: &[], inputs: &[t, idx], output: byte, slots: &[region],
-            });
-            let run = crate::must_ok(fixture::run(&fx, &b.view(owner, root), &World::default(), &d, Plant::None), "selected Index impl");
+            d.func(
+                owner,
+                FnHead {
+                    lifetimes: u32::from(region == P0),
+                    late: &[],
+                    outlives: &[],
+                    inputs: &[t, idx],
+                    output: byte,
+                    slots: &[region],
+                },
+            );
+            let run = crate::must_ok(
+                fixture::run(&fx, &b.view(owner, root), &World::default(), &d, Plant::None),
+                "selected Index impl",
+            );
             expect_outlives(&run, region == P0);
         }
     }
 }
 
 mod generic_regions {
-    use super::{World, fixture::{Decls, FnHead, P0, P1, P2, WithRegions, checked}};
+    use super::{
+        World,
+        fixture::{Decls, FnHead, P0, P1, P2, WithRegions, checked},
+    };
     use crate::lower::{At, Lower, Region, RegionFacts, TyD, Val, one_call::Production};
     use blaze_typeck::fixture::{Bb, Fx};
     use blaze_typeck::{FnPtrHeader, Mutbl, Name, PNode};
@@ -279,15 +438,30 @@ mod generic_regions {
         let mut decls = Decls::new();
         decls.trait_(tr, 0);
         decls.alias(tr, "Value", 1);
-        decls.func(owner, FnHead { lifetimes: 3, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] });
+        decls.func(
+            owner,
+            FnHead {
+                lifetimes: 3,
+                late: &[],
+                outlives: &[],
+                inputs: &[],
+                output: unit,
+                slots: &[],
+            },
+        );
         decls.clause(owner, 0, 0, projection, &[P0, P1]);
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let facts = WithRegions { base: &World::default(), regions: &regions };
         let t = crate::must_ok(ck.types.intern(PNode::Param(0)), "intern fixture type");
-        let subject = crate::must_ok(ck.types.intern(PNode::Ref(Mutbl::Not, t)), "intern fixture type");
+        let subject =
+            crate::must_ok(ck.types.intern(PNode::Ref(Mutbl::Not, t)), "intern fixture type");
         let args = crate::must_ok(ck.types.intern_list(&[subject]), "intern fixture type list");
-        let alias = crate::must_ok(ck.types.intern(PNode::Alias { trait_: tr, name, args }), "intern fixture type");
-        let reference = crate::must_ok(ck.types.intern(PNode::Ref(Mutbl::Not, alias)), "intern fixture type");
+        let alias = crate::must_ok(
+            ck.types.intern(PNode::Alias { trait_: tr, name, args }),
+            "intern fixture type",
+        );
+        let reference =
+            crate::must_ok(ck.types.intern(PNode::Ref(Mutbl::Not, alias)), "intern fixture type");
         for (gat, arg, matches) in [(P0, P1, true), (P2, P1, false), (P0, P2, false)] {
             // &'static <&'arg T as Project>::Value<'gat> implies U: 'static
             // only for the instance identified by the owner's equality.
@@ -296,7 +470,10 @@ mod generic_regions {
             let ga = lower.universal(gat);
             let ar = lower.universal(arg);
             lower.origs.extend_from_slice(&[st, ga, ar]);
-            crate::must_ok(lower.sig_param_bounds(TyD::of(reference), 0, root), "lower signature parameter bounds");
+            crate::must_ok(
+                lower.sig_param_bounds(TyD::of(reference), 0, root),
+                "lower signature parameter bounds",
+            );
             let param = lower.param_origin(1);
             assert_eq!(lower.b.known_edges().contains(&(param, st)), matches, "{gat:?} {arg:?}");
         }
@@ -327,10 +504,17 @@ mod generic_regions {
         decls.alias(tr, "Value", 1);
         decls.adt(holder, 1);
         decls.field(holder, 0, 0, field, &[P0]);
-        decls.func(head, FnHead {
-            lifetimes: 3, late: &[], outlives: &[], inputs: &[nested, held], output: unit,
-            slots: &[P0, P1, P2, P1],
-        });
+        decls.func(
+            head,
+            FnHead {
+                lifetimes: 3,
+                late: &[],
+                outlives: &[],
+                inputs: &[nested, held],
+                output: unit,
+                slots: &[P0, P1, P2, P1],
+            },
+        );
         let regions = decls.lay(fx.t.view(), &mut ck.types);
         let world = World { holder: Some(holder), ..World::default() };
         let facts = WithRegions { base: &world, regions: &regions };
@@ -361,19 +545,35 @@ mod generic_regions {
         for nested in [false, true] {
             let mut ck = checked(&fx, &view);
             let unit = ck.expr_ty[crate::index32(root.0)];
-            let byte = crate::must_ok(ck.types.intern(PNode::Uint(blaze_typeck::UintTy::U8)), "intern fixture type");
-            let reference = crate::must_ok(ck.types.intern(PNode::Ref(Mutbl::Not, byte)), "intern fixture type");
+            let byte = crate::must_ok(
+                ck.types.intern(PNode::Uint(blaze_typeck::UintTy::U8)),
+                "intern fixture type",
+            );
+            let reference = crate::must_ok(
+                ck.types.intern(PNode::Ref(Mutbl::Not, byte)),
+                "intern fixture type",
+            );
             let arg = if nested {
-                let sig = crate::must_ok(ck.types.intern_list(&[reference, unit]), "intern fixture type list");
-                crate::must_ok(ck.types.intern(PNode::FnPtr(sig, FnPtrHeader::RUST)), "intern fixture type")
+                let sig = crate::must_ok(
+                    ck.types.intern_list(&[reference, unit]),
+                    "intern fixture type list",
+                );
+                crate::must_ok(
+                    ck.types.intern(PNode::FnPtr(sig, FnPtrHeader::RUST)),
+                    "intern fixture type",
+                )
             } else {
                 reference
             };
             let args = crate::must_ok(ck.types.intern_list(&[arg]), "intern fixture type list");
             let tuple = crate::must_ok(ck.types.intern(PNode::Tuple(args)), "intern fixture type");
             let params = crate::must_ok(ck.types.intern_list(&[tuple]), "intern fixture type list");
-            let predicate = crate::must_ok(ck.types.intern(PNode::ExTrait(callable, params)), "intern fixture type");
-            let predicates = crate::must_ok(ck.types.intern_list(&[predicate]), "intern fixture type list");
+            let predicate = crate::must_ok(
+                ck.types.intern(PNode::ExTrait(callable, params)),
+                "intern fixture type",
+            );
+            let predicates =
+                crate::must_ok(ck.types.intern_list(&[predicate]), "intern fixture type list");
             let mut lower = Lower::<_, Production>::new(&view, &ck, &world);
             lower.fresh();
             let arg_ty = TyD::of(arg);
@@ -384,14 +584,32 @@ mod generic_regions {
             let result = crate::must_ok(lower.temp(TyD::of(unit), root), "allocate temporary");
             let dest = lower.place_of(result);
             let slots = [Region::Static, Region::Late { binder: 3, var: 0 }];
-            assert!(crate::must_ok(lower.call_through_dyn_fn(predicates, &slots, false, &[], &[value], dest, TyD::of(unit), root), "lower dynamic call"));
+            assert!(crate::must_ok(
+                lower.call_through_dyn_fn(
+                    predicates,
+                    &slots,
+                    false,
+                    &[],
+                    &[value],
+                    dest,
+                    TyD::of(unit),
+                    root
+                ),
+                "lower dynamic call"
+            ));
             let edges = lower.b.subset_edges();
             if nested {
                 // A fn(&'static u8) would require a rigid placeholder to
                 // outlive 'static, which cannot be discharged by inference.
-                assert!(edges.iter().any(|&(_, from, to)| to == actual && lower.b.is_placeholder(from)));
+                assert!(
+                    edges.iter().any(|&(_, from, to)| to == actual && lower.b.is_placeholder(from))
+                );
             } else {
-                assert!(edges.iter().any(|&(_, from, to)| from == actual && !lower.b.is_placeholder(to)));
+                assert!(
+                    edges
+                        .iter()
+                        .any(|&(_, from, to)| from == actual && !lower.b.is_placeholder(to))
+                );
             }
         }
     }
@@ -428,20 +646,32 @@ fn unused_callback_still_requires_a_universally_callable_item() {
             } else {
                 item
             };
-            let rhs = if cast { expression(&mut b, operand, Expr::Cast { operand, ty: ptr }) } else { operand };
+            let rhs = if cast {
+                expression(&mut b, operand, Expr::Cast { operand, ty: ptr })
+            } else {
+                operand
+            };
             let f = b.bind("callback");
             stmts.push(b.let_(f, Some(ptr), rhs));
             let root = b.block(&stmts, None);
             let named = [ClosureParamRegion {
-                closure: rhs, param: ClosureParamRegion::WRITTEN_CALLABLE,
-                path: crate::must_some(ClosureParamRegion::push_step(ClosureParamRegion::ROOT, 0), "closure parameter path"),
-                own: 0, kind: WrittenRegion::Named,
+                closure: rhs,
+                param: ClosureParamRegion::WRITTEN_CALLABLE,
+                path: crate::must_some(
+                    ClosureParamRegion::push_step(ClosureParamRegion::ROOT, 0),
+                    "closure parameter path",
+                ),
+                own: 0,
+                kind: WrittenRegion::Named,
             }];
             // A named target can specialize either a late-bound item or an
             // unconstrained early lifetime, including after storing the item.
             for (static_only, early, named_target) in [
-                (false, false, false), (true, false, false),
-                (false, false, true), (false, true, true), (true, false, true),
+                (false, false, false),
+                (true, false, false),
+                (false, false, true),
+                (false, true, true),
+                (true, false, true),
             ] {
                 let mut view = b.view(owner, root);
                 view.types = fx.t.view();
@@ -449,20 +679,44 @@ fn unused_callback_still_requires_a_universally_callable_item() {
                     view.closure_param_regions = &named;
                 }
                 let mut d = Decls::new();
-                d.func(owner, FnHead { lifetimes: u32::from(named_target), late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] });
-                d.func(callee, FnHead {
-                    lifetimes: u32::from(!static_only), late: if static_only || early { &[] } else { &[0] },
-                    outlives: &[], inputs: &[input], output: unit,
-                    slots: if static_only { &[Region::Static] } else { &[P0] },
-                });
+                d.func(
+                    owner,
+                    FnHead {
+                        lifetimes: u32::from(named_target),
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
+                d.func(
+                    callee,
+                    FnHead {
+                        lifetimes: u32::from(!static_only),
+                        late: if static_only || early { &[] } else { &[0] },
+                        outlives: &[],
+                        inputs: &[input],
+                        output: unit,
+                        slots: if static_only { &[Region::Static] } else { &[P0] },
+                    },
+                );
                 let mut ck = fixture::checked(&fx, &view);
                 if cast {
                     // Typeck may also file ReifyFnPointer on the operand. Exercise
                     // the cast itself with only its checked source and target.
-                    assert!(ck.adjusts.column::<1>().iter().all(|k| *k == blaze_typeck::AdjustKind::ReifyFnPointer));
+                    assert!(
+                        ck.adjusts
+                            .column::<1>()
+                            .iter()
+                            .all(|k| *k == blaze_typeck::AdjustKind::ReifyFnPointer)
+                    );
                     ck.adjusts.clear();
                 }
-                let run = crate::must_ok(fixture::lower(&fx, &view, &mut ck, &World::default(), &d, Plant::None), "reify fn item");
+                let run = crate::must_ok(
+                    fixture::lower(&fx, &view, &mut ck, &World::default(), &d, Plant::None),
+                    "reify fn item",
+                );
                 expect_outlives(&run, static_only);
             }
         }
@@ -482,7 +736,8 @@ fn reification_checks_type_outlives_even_when_the_pointer_has_no_slots() {
     let item = fx.func("require", 1, &[], unit, Default::default());
     let owner = fx.func("owner", 1, &[], unit, Default::default());
     fx.finish();
-    let head = FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] };
+    let head =
+        FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] };
     let mut d = Decls::new();
     d.func(owner, head);
     d.func(item, head);
@@ -496,7 +751,10 @@ fn reification_checks_type_outlives_even_when_the_pointer_has_no_slots() {
         let root = b.block(&[stmt], None);
         let mut view = b.view(owner, root);
         view.types = fx.t.view();
-        let run = crate::must_ok(fixture::run(&fx, &view, &World::default(), &d, Plant::None), "reify require::<T>");
+        let run = crate::must_ok(
+            fixture::run(&fx, &view, &World::default(), &d, Plant::None),
+            "reify require::<T>",
+        );
         expect_outlives(&run, arg == param);
     }
 }
@@ -516,17 +774,25 @@ fn raw_address_preserves_the_pointees_reference() {
         let addr = expression(&mut b, operand, Expr::RawRef { mutbl, operand });
         let root = b.block(&[], Some(addr));
         // Shortening a &'static u8 pointee is valid only through *const.
-        for (source, output, rejected) in [
-            (P0, P0, false),
-            (P0, Region::Static, true),
-            (Region::Static, P0, mutbl == Mutbl::Mut),
-        ] {
+        for (source, output, rejected) in
+            [(P0, P0, false), (P0, Region::Static, true), (Region::Static, P0, mutbl == Mutbl::Mut)]
+        {
             let mut d = Decls::new();
-            d.func(owner, FnHead {
-                lifetimes: 1, late: if source == P0 { &[0] } else { &[] },
-                outlives: &[], inputs: &[input], output: ptr, slots: &[source, output],
-            });
-            let run = crate::must_ok(fixture::run(&fx, &b.view(owner, root), &World::default(), &d, Plant::None), "raw address");
+            d.func(
+                owner,
+                FnHead {
+                    lifetimes: 1,
+                    late: if source == P0 { &[0] } else { &[] },
+                    outlives: &[],
+                    inputs: &[input],
+                    output: ptr,
+                    slots: &[source, output],
+                },
+            );
+            let run = crate::must_ok(
+                fixture::run(&fx, &b.view(owner, root), &World::default(), &d, Plant::None),
+                "raw address",
+            );
             expect_outlives(&run, rejected);
         }
     }
@@ -548,12 +814,28 @@ fn callback_field_checks_writes_and_opens_the_binder_on_reads() {
     let mut d = Decls::new();
     d.adt(key, 0);
     d.field(key, 0, 0, ptr, &[Region::Late { binder: 0, var: 0 }]);
-    d.func(write, FnHead {
-        lifetimes: 0, late: &[], outlives: &[], inputs: &[callbacks, ptr], output: unit, slots: &[Region::Static],
-    });
-    d.func(read, FnHead {
-        lifetimes: 1, late: &[0], outlives: &[], inputs: &[callbacks, arg], output: ptr, slots: &[P0, P0],
-    });
+    d.func(
+        write,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[callbacks, ptr],
+            output: unit,
+            slots: &[Region::Static],
+        },
+    );
+    d.func(
+        read,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[callbacks, arg],
+            output: ptr,
+            slots: &[P0, P0],
+        },
+    );
 
     // An already materialized pointer bypasses item reification.
     for indirect in [false, true] {
@@ -572,7 +854,10 @@ fn callback_field_checks_writes_and_opens_the_binder_on_reads() {
         let store = b.assign_expr(lhs, rhs);
         let stmt = b.semi(store);
         let root = b.block(&[stmt], None);
-        let bad = crate::must_ok(fixture::run(&fx, &b.view(write, root), &world, &d, Plant::None), "field assignment");
+        let bad = crate::must_ok(
+            fixture::run(&fx, &b.view(write, root), &world, &d, Plant::None),
+            "field assignment",
+        );
         expect_outlives(&bad, true);
     }
 
@@ -588,7 +873,10 @@ fn callback_field_checks_writes_and_opens_the_binder_on_reads() {
     let base = b.local(s);
     let returned = b.field_expr(base, "f");
     let root = b.block(&[stmt], Some(returned));
-    let good = crate::must_ok(fixture::run(&fx, &b.view(read, root), &world, &d, Plant::None), "field call and specialization");
+    let good = crate::must_ok(
+        fixture::run(&fx, &b.view(read, root), &world, &d, Plant::None),
+        "field call and specialization",
+    );
     expect_outlives(&good, false);
 }
 
@@ -601,7 +889,8 @@ fn missing_head_cannot_hide_an_explicit_generic_argument() {
     let plain = fx.func("plain", 0, &[], unit, Default::default());
     let owner = fx.func("owner", 1, &[], unit, Default::default());
     fx.finish();
-    let head = FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] };
+    let head =
+        FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] };
     let mut d = Decls::new();
     d.func(owner, head);
     for item in [plain, generic] {
@@ -616,7 +905,10 @@ fn missing_head_cannot_hide_an_explicit_generic_argument() {
             assert!(matches!(crate::must_err(run, "generic::<T>() needs a head").form,
                 Form::RegionsUnread { item: missing, why: UnreadWhy::NoHead } if missing == generic));
             d.func(generic, head);
-            let known = crate::must_ok(fixture::run(&fx, &view, &World::default(), &d, Plant::None), "declared generic");
+            let known = crate::must_ok(
+                fixture::run(&fx, &view, &World::default(), &d, Plant::None),
+                "declared generic",
+            );
             expect_outlives(&known, false);
         } else {
             expect_outlives(&crate::must_ok(run, "plain() is closed"), false);
@@ -629,7 +921,11 @@ fn object_without_trait_arguments_still_checks_the_selected_impl_and_trait() {
     use blaze_typeck::{AdjustKind, Projected, Selected};
 
     #[derive(Clone, Copy, Debug)]
-    enum Bound { Header, ImplWhere, Supertrait }
+    enum Bound {
+        Header,
+        ImplWhere,
+        Supertrait,
+    }
 
     let mut fx = Fx::new();
     let sized = fx.tr("Sized", 1, Default::default(), &[]);
@@ -665,31 +961,72 @@ fn object_without_trait_arguments_still_checks_the_selected_impl_and_trait() {
             d.trait_(marker, 0);
             if matches!(bound, Bound::Supertrait) {
                 // Give Marker its own Self: 'static clause.
-                d.func(marker, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: unit, slots: &[] });
+                d.func(
+                    marker,
+                    FnHead {
+                        lifetimes: 0,
+                        late: &[],
+                        outlives: &[],
+                        inputs: &[],
+                        output: unit,
+                        slots: &[],
+                    },
+                );
                 d.clause(marker, 0, 0, subject, &[]);
                 d.type_outlives(marker, 0, Region::Static);
             }
-            d.imp(imp, ImplHead {
-                lifetimes: u32::from(!matches!(bound, Bound::Header)),
-                outlives: if matches!(bound, Bound::ImplWhere) { &[(P0, Region::Static)] } else { &[] },
-                self_ty: h, self_slots: if matches!(bound, Bound::Header) { &[Region::Static] } else { &[P0] },
-                trait_ref: Some((marker, &[], &[])),
-            });
-            d.func(owner, FnHead {
-                lifetimes: 1, late: &[0], outlives: &[], inputs: &[input], output, slots: &[P0, inner, P0, P0],
-            });
+            d.imp(
+                imp,
+                ImplHead {
+                    lifetimes: u32::from(!matches!(bound, Bound::Header)),
+                    outlives: if matches!(bound, Bound::ImplWhere) {
+                        &[(P0, Region::Static)]
+                    } else {
+                        &[]
+                    },
+                    self_ty: h,
+                    self_slots: if matches!(bound, Bound::Header) {
+                        &[Region::Static]
+                    } else {
+                        &[P0]
+                    },
+                    trait_ref: Some((marker, &[], &[])),
+                },
+            );
+            d.func(
+                owner,
+                FnHead {
+                    lifetimes: 1,
+                    late: &[0],
+                    outlives: &[],
+                    inputs: &[input],
+                    output,
+                    slots: &[P0, inner, P0, P0],
+                },
+            );
             let mut ck = fixture::checked(&fx, &view);
-            let pos = crate::must_some(ck.adjusts.column::<1>().iter().position(|k| *k == AdjustKind::Unsize), "object adjustment");
+            let pos = crate::must_some(
+                ck.adjusts.column::<1>().iter().position(|k| *k == AdjustKind::Unsize),
+                "object adjustment",
+            );
             let expr = ck.adjusts.column::<0>()[pos];
             // Typeck can omit the marker row on an adjustment. Supply its unique
             // witness here so a refusal for a missing row cannot pass this test.
             if !ck.call_selections(expr).iter().any(|r| r.trait_ == marker) {
                 let ty = crate::must_ok(ck.types.intern(PNode::Adt(holder, List::EMPTY)), "holder");
                 let args = crate::must_ok(ck.types.intern_list(&[ty]), "marker args");
-                let at = crate::must_ok(u32::try_from(ck.call_selections(expr).len()), "fixture index fits u32");
+                let at = crate::must_ok(
+                    u32::try_from(ck.call_selections(expr).len()),
+                    "fixture index fits u32",
+                );
                 ck.selected.push(Projected {
-                    expr, at, trait_: marker, name: None,
-                    args, selected: Selected::Impl { imp, args: List::EMPTY }, global_env: true,
+                    expr,
+                    at,
+                    trait_: marker,
+                    name: None,
+                    args,
+                    selected: Selected::Impl { imp, args: List::EMPTY },
+                    global_env: true,
                 });
                 ck.selected.sort_unstable_by_key(|r| (r.expr, r.at));
             }

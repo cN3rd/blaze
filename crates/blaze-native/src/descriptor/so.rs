@@ -49,7 +49,12 @@ const PN_XNUM: u16 = 0xffff;
 /// The section the descriptor starts (native_so.rs's `Region::Data` row).
 const DATA: &[u8] = b".data";
 
-fn bytes<'f>(file: &'f [u8], at: u64, len: u64, what: &'static str) -> Result<&'f [u8], DescriptorError> {
+fn bytes<'f>(
+    file: &'f [u8],
+    at: u64,
+    len: u64,
+    what: &'static str,
+) -> Result<&'f [u8], DescriptorError> {
     let truncated = DescriptorError::Truncated { what, at };
     let start = index(at, what)?;
     let end = index(at.checked_add(len).ok_or(truncated)?, what)?;
@@ -147,9 +152,29 @@ fn header(file: &[u8]) -> Result<Header<'_>, DescriptorError> {
     }
     // Extended numbering: section 0 holds the true values (a saturated offset is past the bytes,
     // so it reads as Truncated).
-    let shnum = if shnum == 0 { u64_at(file, shoff.saturating_add(32), "section 0's sh_size (the extended e_shnum)")? } else { u64::from(shnum) };
-    let shstrndx = if shstrndx == SHN_XINDEX { u64::from(u32_at(file, shoff.saturating_add(40), "section 0's sh_link (the extended e_shstrndx)")?) } else { u64::from(shstrndx) };
-    let phnum = if phnum == PN_XNUM { u64::from(u32_at(file, shoff.saturating_add(44), "section 0's sh_info (the extended e_phnum)")?) } else { u64::from(phnum) };
+    let shnum = if shnum == 0 {
+        u64_at(file, shoff.saturating_add(32), "section 0's sh_size (the extended e_shnum)")?
+    } else {
+        u64::from(shnum)
+    };
+    let shstrndx = if shstrndx == SHN_XINDEX {
+        u64::from(u32_at(
+            file,
+            shoff.saturating_add(40),
+            "section 0's sh_link (the extended e_shstrndx)",
+        )?)
+    } else {
+        u64::from(shstrndx)
+    };
+    let phnum = if phnum == PN_XNUM {
+        u64::from(u32_at(
+            file,
+            shoff.saturating_add(44),
+            "section 0's sh_info (the extended e_phnum)",
+        )?)
+    } else {
+        u64::from(phnum)
+    };
     if shstrndx == 0 || shstrndx >= shnum {
         return refuse("e_shstrndx (no section-name table among the sections)", shstrndx);
     }
@@ -158,7 +183,10 @@ fn header(file: &[u8]) -> Result<Header<'_>, DescriptorError> {
     bytes(file, shoff, sh_end - shoff, "the section headers")?;
     let ph_end = row(phoff, phnum, PHDR, "the program headers")?;
     bytes(file, phoff, ph_end - phoff, "the program headers")?;
-    if phoff < u64::from(EHDR) || shoff < u64::from(EHDR) || phoff % 8 != 0 || shoff % 8 != 0
+    if phoff < u64::from(EHDR)
+        || shoff < u64::from(EHDR)
+        || phoff % 8 != 0
+        || shoff % 8 != 0
         || (phoff < sh_end && shoff < ph_end)
     {
         return refuse("overlapping or misaligned ELF header tables", phoff);
@@ -180,7 +208,11 @@ impl Header<'_> {
 }
 
 /// The file offset of image address `at`, through the `PT_LOAD` program headers' file bytes.
-fn file_offset(h: &Header<'_>, at: u64, what: &'static str) -> Result<(usize, usize), DescriptorError> {
+fn file_offset(
+    h: &Header<'_>,
+    at: u64,
+    what: &'static str,
+) -> Result<(usize, usize), DescriptorError> {
     let file = h.file;
     let mut vm_end = 0;
     let mut file_end = 0;
@@ -233,7 +265,10 @@ pub(super) fn locate(file: &[u8]) -> Result<super::Data, DescriptorError> {
     }
     // Every in-bounds suffix is terminated. Many sections can share a long suffix.
     if names.last() != Some(&0) {
-        return Err(DescriptorError::Truncated { what: "the section-name table's final NUL", at: names_off });
+        return Err(DescriptorError::Truncated {
+            what: "the section-name table's final NUL",
+            at: names_off,
+        });
     }
 
     // `.data`, by name: exactly one.
@@ -271,7 +306,10 @@ pub(super) fn locate(file: &[u8]) -> Result<super::Data, DescriptorError> {
                 return refuse("misframed dynamic or symbol table at section index", k);
             }
             let link = u64::from(u32_at(file, s + 40, "a table's sh_link")?);
-            if link >= h.shnum || u32_at(file, row(h.shoff, link, SHDR, "a string table")? + 4, "linked sh_type")? != SHT_STRTAB {
+            if link >= h.shnum
+                || u32_at(file, row(h.shoff, link, SHDR, "a string table")? + 4, "linked sh_type")?
+                    != SHT_STRTAB
+            {
                 return refuse("a table's sh_link (string table required)", link);
             }
         }
@@ -295,7 +333,10 @@ pub(super) fn locate(file: &[u8]) -> Result<super::Data, DescriptorError> {
     let offset = u64_at(file, s + 24, "`.data`'s sh_offset")?;
     let size = u64_at(file, s + 32, "`.data`'s sh_size")?;
     if size < LEN {
-        return Err(DescriptorError::Truncated { what: "the descriptor (`.data` shorter than 48 bytes)", at: offset });
+        return Err(DescriptorError::Truncated {
+            what: "the descriptor (`.data` shorter than 48 bytes)",
+            at: offset,
+        });
     }
     let address = u64_at(file, s + 16, "`.data`'s sh_addr")?;
     let align = u64_at(file, s + 48, "`.data`'s sh_addralign")?;
@@ -333,19 +374,48 @@ mod tests {
         let mut file = [0u8; 0x1d0];
         file[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
         for (at, value) in [
-            (16, ET_DYN), (18, EM_AARCH64), (20, 1), (32, EHDR), (40, 0xc0),
-            (52, EHDR), (54, PHDR), (56, 1), (58, SHDR), (60, 4), (62, 1),
-            (64, 1), (72, 0x80), (80, 0x80), (96, 48), (104, 64),
-            (0x104, 3), (0x118, 0xb0), (0x120, 7),
-            (0x140, 1), (0x144, 1), (0x150, 0x80), (0x158, 0x80), (0x160, 48),
-            (0x184, 6), (0x198, 0x1c0), (0x1a0, 16), (0x1a8, 1), (0x1b8, 16),
+            (16, ET_DYN),
+            (18, EM_AARCH64),
+            (20, 1),
+            (32, EHDR),
+            (40, 0xc0),
+            (52, EHDR),
+            (54, PHDR),
+            (56, 1),
+            (58, SHDR),
+            (60, 4),
+            (62, 1),
+            (64, 1),
+            (72, 0x80),
+            (80, 0x80),
+            (96, 48),
+            (104, 64),
+            (0x104, 3),
+            (0x118, 0xb0),
+            (0x120, 7),
+            (0x140, 1),
+            (0x144, 1),
+            (0x150, 0x80),
+            (0x158, 0x80),
+            (0x160, 48),
+            (0x184, 6),
+            (0x198, 0x1c0),
+            (0x1a0, 16),
+            (0x1a8, 1),
+            (0x1b8, 16),
         ] {
             file[at..at + 2].copy_from_slice(&value.to_le_bytes());
         }
         file[0xb0..0xb7].copy_from_slice(b"\0.data\0");
         let d = descriptor::Descriptor {
-            magic: descriptor::MAGIC, words: 0, pointers: 0, inits: 0,
-            word_at: 0xb0, init_at: 0xb0, pointer_at: 0xb0, name_at: 0xb0,
+            magic: descriptor::MAGIC,
+            words: 0,
+            pointers: 0,
+            inits: 0,
+            word_at: 0xb0,
+            init_at: 0xb0,
+            pointer_at: 0xb0,
+            name_at: 0xb0,
         };
         file[0x80..0xb0].copy_from_slice(&d.to_bytes());
         let read = |bytes: &[u8]| descriptor::read(bytes, Platform::LinuxArm64).map(|(d, _)| d);
@@ -356,17 +426,20 @@ mod tests {
         overlap[0x88] = 1; // initializer would consume the name table
         assert!(matches!(read(&overlap), Err(DescriptorError::Unmapped { .. })));
         for (at, value) in [
-            (0xc4, 1), // non-null section zero
-            (0xb0, 1), // missing initial NUL
+            (0xc4, 1),   // non-null section zero
+            (0xb0, 1),   // missing initial NUL
             (0x160, 49), // .data extends into names
             (0x120, 17), // names extend into section zero
             (0x1a0, 15), // partial dynamic entry
-            (0x1a8, 4), // string table outside the section headers
+            (0x1a8, 4),  // string table outside the section headers
             (0x184, 11), // dynamic entry width on a symbol table
         ] {
             let mut damaged = file;
             damaged[at] = value;
-            assert!(matches!(read(&damaged), Err(DescriptorError::ElfField { .. })), "field at {at}");
+            assert!(
+                matches!(read(&damaged), Err(DescriptorError::ElfField { .. })),
+                "field at {at}"
+            );
         }
         file[0x198..0x1a0].copy_from_slice(&u64::MAX.to_le_bytes());
         assert!(matches!(read(&file), Err(DescriptorError::Truncated { .. })));

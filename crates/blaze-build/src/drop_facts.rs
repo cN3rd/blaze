@@ -36,7 +36,10 @@ pub const SEEN_CAP: usize = 1 << 16;
 
 /// Only a ground usize proves an array empty. A symbolic length must
 /// retain element obligations until instantiation.
-pub(crate) fn array_length(tys: blaze_typeck::PTys<'_>, len: PTy) -> Result<Option<u64>, CheckError> {
+pub(crate) fn array_length(
+    tys: blaze_typeck::PTys<'_>,
+    len: PTy,
+) -> Result<Option<u64>, CheckError> {
     let PNode::ConstValue { ty, .. } = tys.node(len)? else { return Ok(None) };
     if tys.node(ty)? != PNode::Uint(UintTy::Usize) {
         return Ok(None);
@@ -70,18 +73,34 @@ impl<E: fmt::Display> fmt::Display for NeedsDropError<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         const RULE: &str = "the Reference, \"Destructors\"";
         match self {
-            NeedsDropError::Ask(e) => write!(f, "`needs_drop`: the `Drop` impl question failed: {e}"),
+            NeedsDropError::Ask(e) => {
+                write!(f, "`needs_drop`: the `Drop` impl question failed: {e}")
+            }
             NeedsDropError::Ground(e) => write!(f, "`needs_drop`: a part's type: {e}"),
             NeedsDropError::NotGround { what, ty } => {
-                write!(f, "`needs_drop` of type {} reached {what}, which is not a ground type ({RULE})", ty.0)
+                write!(
+                    f,
+                    "`needs_drop` of type {} reached {what}, which is not a ground type ({RULE})",
+                    ty.0
+                )
             }
-            NeedsDropError::ArrayLength { ty } => write!(f, "`needs_drop` of array type {} whose length is not a ground `usize`", ty.0),
-            NeedsDropError::NoAdt { adt } => write!(f, "`needs_drop`: the facts define no ADT {:#x}", adt.0),
+            NeedsDropError::ArrayLength { ty } => write!(
+                f,
+                "`needs_drop` of array type {} whose length is not a ground `usize`",
+                ty.0
+            ),
+            NeedsDropError::NoAdt { adt } => {
+                write!(f, "`needs_drop`: the facts define no ADT {:#x}", adt.0)
+            }
             NeedsDropError::NoClosure { owner, ordinal } => {
                 write!(f, "`needs_drop`: no facts for closure {ordinal} of {:#x}", owner.0)
             }
-            NeedsDropError::Malformed { what } => write!(f, "`needs_drop`: a malformed type table: {what}"),
-            NeedsDropError::TooManyTypes { cap } => write!(f, "`needs_drop` visited more than {cap} distinct types"),
+            NeedsDropError::Malformed { what } => {
+                write!(f, "`needs_drop`: a malformed type table: {what}")
+            }
+            NeedsDropError::TooManyTypes { cap } => {
+                write!(f, "`needs_drop` visited more than {cap} distinct types")
+            }
         }
     }
 }
@@ -97,12 +116,13 @@ pub fn needs_drop<'g, E>(
     manually_drop: Option<ItemKey>,
     drop_impl: &mut dyn FnMut(PTy, &mut PortableTys<'g>) -> Result<Option<ItemKey>, E>,
 ) -> Result<bool, NeedsDropError<E>> {
-
     let malformed = |what: &'static str| move |_: CheckError| NeedsDropError::Malformed { what };
     let mut todo = CapVec::<PTy>::new();
     let mut seen: crate::instance::PtyMap<()> = crate::instance::PtyMap::new();
     let mut args = CapVec::<PTy>::new();
-    {  todo.push(ty); }
+    {
+        todo.push(ty);
+    }
     while let Some(t) = todo.pop() {
         if seen.get(t).is_some() {
             continue;
@@ -130,17 +150,24 @@ pub fn needs_drop<'g, E>(
             // what it holds is foreign code's to free.
             PNode::Foreign(_) => {}
             // A pattern type's values are its base's (an integer, `char` or raw pointer).
-            PNode::Pat(base, _) => {  todo.push(base) },
+            PNode::Pat(base, _) => todo.push(base),
             PNode::Tuple(l) | PNode::Record(_, l) | PNode::Union(l) => {
-                {  todo.extend_from_slice(ground_tys.view().list(l).map_err(malformed("a tuple's list past the ground table"))?); }
+                todo.extend_from_slice(
+                    ground_tys
+                        .view()
+                        .list(l)
+                        .map_err(malformed("a tuple's list past the ground table"))?,
+                );
             }
-            PNode::Slice(elem) => {  todo.push(elem) },
+            PNode::Slice(elem) => todo.push(elem),
             PNode::Array(elem, len) => {
                 let length = array_length(ground_tys.view(), len)
                     .map_err(malformed("an array length past the ground table"))?
                     .ok_or(NeedsDropError::ArrayLength { ty: t })?;
                 if length != 0 {
-                    {  todo.push(elem); }
+                    {
+                        todo.push(elem);
+                    }
                 }
             }
             // The underlying type is not known: its destructor may do anything.
@@ -153,11 +180,23 @@ pub fn needs_drop<'g, E>(
                 }));
             }
             PNode::Closure { owner, ordinal, args: l } => {
-                let c = facts.closure(owner, ordinal).ok_or(NeedsDropError::NoClosure { owner, ordinal })?;
+                let c = facts
+                    .closure(owner, ordinal)
+                    .ok_or(NeedsDropError::NoClosure { owner, ordinal })?;
                 args.clear();
-                {  args.extend_from_slice(ground_tys.view().list(l).map_err(malformed("a closure's arguments past the ground table"))?); }
-                let env = ground(c.types, c.env, &args, ground_tys, facts).map_err(NeedsDropError::Ground)?;
-                {  todo.push(env); }
+                {
+                    args.extend_from_slice(
+                        ground_tys
+                            .view()
+                            .list(l)
+                            .map_err(malformed("a closure's arguments past the ground table"))?,
+                    );
+                }
+                let env = ground(c.types, c.env, &args, ground_tys, facts)
+                    .map_err(NeedsDropError::Ground)?;
+                {
+                    todo.push(env);
+                }
             }
             PNode::Adt(k, l) => {
                 if drop_impl(t, ground_tys).map_err(NeedsDropError::Ask)?.is_some() {
@@ -172,29 +211,56 @@ pub fn needs_drop<'g, E>(
                     continue;
                 }
                 args.clear();
-                {  args.extend_from_slice(ground_tys.view().list(l).map_err(malformed("an ADT's arguments past the ground table"))?); }
+                {
+                    args.extend_from_slice(
+                        ground_tys
+                            .view()
+                            .list(l)
+                            .map_err(malformed("an ADT's arguments past the ground table"))?,
+                    );
+                }
                 if usize::try_from(adt.generics) != Ok(args.len()) {
-                    return Err(NeedsDropError::Malformed { what: "an ADT type whose argument count is not its ADT's generic count" });
+                    return Err(NeedsDropError::Malformed {
+                        what: "an ADT type whose argument count is not its ADT's generic count",
+                    });
                 }
                 for variant in adt.variants {
-                    let fields = crate::checked_lookup::list(adt.fields, variant.fields)
-                        .ok_or(NeedsDropError::Malformed { what: "an ADT's fields past their column" })?;
+                    let fields = crate::checked_lookup::list(adt.fields, variant.fields).ok_or(
+                        NeedsDropError::Malformed { what: "an ADT's fields past their column" },
+                    )?;
                     for (index, f) in (variant.fields.start..=u32::MAX).zip(fields) {
                         let ft = ground(adt.types, f.ty, &args, ground_tys, facts)
                             .map_err(|error| NeedsDropError::Ground(error.in_field(k, index)))?;
-                        {  todo.push(ft); }
+                        {
+                            todo.push(ft);
+                        }
                     }
                 }
             }
-            PNode::Param(_) => return Err(NeedsDropError::NotGround { what: "a generic parameter", ty: t }),
-            PNode::ConstParam(_) => return Err(NeedsDropError::NotGround { what: "a const parameter", ty: t }),
-            PNode::Alias { .. } => return Err(NeedsDropError::NotGround { what: "a projection", ty: t }),
-            PNode::Opaque(..) => return Err(NeedsDropError::NotGround { what: "an opaque type", ty: t }),
+            PNode::Param(_) => {
+                return Err(NeedsDropError::NotGround { what: "a generic parameter", ty: t });
+            }
+            PNode::ConstParam(_) => {
+                return Err(NeedsDropError::NotGround { what: "a const parameter", ty: t });
+            }
+            PNode::Alias { .. } => {
+                return Err(NeedsDropError::NotGround { what: "a projection", ty: t });
+            }
+            PNode::Opaque(..) => {
+                return Err(NeedsDropError::NotGround { what: "an opaque type", ty: t });
+            }
             PNode::Infer => return Err(NeedsDropError::NotGround { what: "a hole (`_`)", ty: t }),
-            PNode::Error => return Err(NeedsDropError::NotGround { what: "the error type", ty: t }),
-            PNode::ConstValue { .. } => return Err(NeedsDropError::NotGround { what: "a const value", ty: t }),
+            PNode::Error => {
+                return Err(NeedsDropError::NotGround { what: "the error type", ty: t });
+            }
+            PNode::ConstValue { .. } => {
+                return Err(NeedsDropError::NotGround { what: "a const value", ty: t });
+            }
             PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_) => {
-                return Err(NeedsDropError::NotGround { what: "a trait object's predicate", ty: t });
+                return Err(NeedsDropError::NotGround {
+                    what: "a trait object's predicate",
+                    ty: t,
+                });
             }
         }
     }

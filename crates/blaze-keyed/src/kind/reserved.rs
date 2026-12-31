@@ -20,7 +20,6 @@
 //! Format 3 is the one that gave [`ReservedTag::Expansion`] its own value (it had shared
 //! [`ReservedTag::Index`]'s, `u16::MAX - 6`).
 
-
 use super::{TAGS, Tag};
 
 /// The lowest tag a reserved tag may take: the top 256 of the u16 range are the reserved
@@ -209,7 +208,10 @@ const _: () = {
         }
         if matches!(current.reach(), TagReach::IndexKeys) {
             indexes += 1;
-            assert!(current.is(ReservedTag::Index.tag()), "a reservation other than Index is followed as an index");
+            assert!(
+                current.is(ReservedTag::Index.tag()),
+                "a reservation other than Index is followed as an index"
+            );
         }
         all = rest;
     }

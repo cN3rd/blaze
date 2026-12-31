@@ -22,7 +22,10 @@
 use crate::error::CheckError;
 use crate::ids::ItemKey;
 use crate::infer::InferCtxIn;
-use crate::instance::{ClauseRole, NoClosures, ResolveError, header_args, import, import_list, register_impl_clauses, unify_header};
+use crate::instance::{
+    ClauseRole, NoClosures, ResolveError, header_args, import, import_list, register_impl_clauses,
+    unify_header,
+};
 use crate::portable::PTys;
 use crate::ty::{FulfillErrorKind, Goal, Ty, TypeCtx};
 use crate::world::{ImplHeader, PClause, Question, Reads, World};
@@ -30,16 +33,26 @@ use crate::world::{ImplHeader, PClause, Question, Reads, World};
 /// Where-clause `c` of a record in `types`, imported with `Param(i)` as `subst[i]` (a
 /// parameter past `subst` stays a rigid `TyView::Param(i)`), as a goal; `None` for an outlives
 /// clause (borrow checking, D148).
-pub(crate) fn clause_goal(cx: &mut InferCtxIn<'_>, types: PTys<'_>, c: PClause, subst: &[Ty]) -> Result<Option<Goal>, CheckError> {
+pub(crate) fn clause_goal(
+    cx: &mut InferCtxIn<'_>,
+    types: PTys<'_>,
+    c: PClause,
+    subst: &[Ty],
+) -> Result<Option<Goal>, CheckError> {
     Ok(Some(match c {
-        PClause::Trait { trait_, args } => Goal::Trait { trait_, args: import_list(cx, &mut NoClosures, types, args, subst, 0)? },
+        PClause::Trait { trait_, args } => {
+            Goal::Trait { trait_, args: import_list(cx, &mut NoClosures, types, args, subst, 0)? }
+        }
         PClause::Projection { trait_, args, name, term } => Goal::Projection {
             trait_,
             args: import_list(cx, &mut NoClosures, types, args, subst, 0)?,
             name,
             term: import(cx, &mut NoClosures, types, term, subst, 0)?,
         },
-        PClause::Const { cond, args } => Goal::ConstHolds { cond, args: import_list(cx, &mut NoClosures, types, args, subst, 0)? },
+        PClause::Const { cond, args } => Goal::ConstHolds {
+            cond,
+            args: import_list(cx, &mut NoClosures, types, args, subst, 0)?,
+        },
         PClause::ForFields { container, trait_, args } => Goal::ForFields {
             container: import(cx, &mut NoClosures, types, container, subst, 0)?,
             trait_,
@@ -64,8 +77,12 @@ pub(crate) fn specializes<W: World>(
     b: ItemKey,
     trait_: ItemKey,
 ) -> Result<bool, ResolveError> {
-    let Some(ha) = reads.impl_header(a)? else { return Err(ResolveError::Missing(Question::ImplHeader(a))) };
-    let Some(hb) = reads.impl_header(b)? else { return Err(ResolveError::Missing(Question::ImplHeader(b))) };
+    let Some(ha) = reads.impl_header(a)? else {
+        return Err(ResolveError::Missing(Question::ImplHeader(a)));
+    };
+    let Some(hb) = reads.impl_header(b)? else {
+        return Err(ResolveError::Missing(Question::ImplHeader(b)));
+    };
     // Both came out of the selection of `trait_`; anything else is a caller's slip, refused by
     // name rather than answered.
     if ha.trait_ != Some(trait_) {
@@ -188,28 +205,49 @@ mod tests {
         let show = fx.tr("Show", 1, Default::default(), &[]);
         let cycle = fx.bound(recursive, &[t]);
         let fails = fx.bound(missing, &[t]);
-        fx.imp("impl<T: Recursive> Recursive for T", 1, t, Some((recursive, &[])), &[], [cycle].into());
+        fx.imp(
+            "impl<T: Recursive> Recursive for T",
+            1,
+            t,
+            Some((recursive, &[])),
+            &[],
+            [cycle].into(),
+        );
         let a = fx.imp("impl Show for u8", 0, byte, Some((show, &[])), &[], Default::default());
-        let b = fx.imp("impl<T: Recursive> Show for T", 1, t, Some((show, &[])), &[], [cycle].into());
-        let c = fx.imp("impl<T: Recursive + Missing> Show for T", 1, t, Some((show, &[])), &[], [cycle, fails].into());
+        let b =
+            fx.imp("impl<T: Recursive> Show for T", 1, t, Some((show, &[])), &[], [cycle].into());
+        let c = fx.imp(
+            "impl<T: Recursive + Missing> Show for T",
+            1,
+            t,
+            Some((show, &[])),
+            &[],
+            [cycle, fails].into(),
+        );
         fx.finish();
 
         let mut cx = InferCtx::post_analysis_in();
         let mut reads = Reads::new_in(&fx);
-        assert_eq!(specializes(&mut cx, &mut reads, a, b, show), Err(ResolveError::NotGround { item: b }));
+        assert_eq!(
+            specializes(&mut cx, &mut reads, a, b, show),
+            Err(ResolveError::NotGround { item: b })
+        );
         assert_eq!(specializes(&mut cx, &mut reads, a, c, show), Ok(false));
         assert!(cx.isolated_selection());
     }
 
     #[test]
-    fn owner_bound_selects_an_impl_without_making_the_blanket_equivalent() -> Result<(), ResolveError> {
+    fn owner_bound_selects_an_impl_without_making_the_blanket_equivalent()
+    -> Result<(), ResolveError> {
         let mut fx = Fx::new();
         let t = fx.param(0);
         let bound = fx.tr("Bound", 1, Default::default(), &[]);
         let show = fx.tr("Show", 1, Default::default(), &[]);
         let required = fx.bound(bound, &[t]);
-        let blanket = fx.imp("impl<T> Show for T", 1, t, Some((show, &[])), &[], Default::default());
-        let restricted = fx.imp("impl<T: Bound> Show for T", 1, t, Some((show, &[])), &[], [required].into());
+        let blanket =
+            fx.imp("impl<T> Show for T", 1, t, Some((show, &[])), &[], Default::default());
+        let restricted =
+            fx.imp("impl<T: Bound> Show for T", 1, t, Some((show, &[])), &[], [required].into());
         fx.finish();
 
         let mut cx = InferCtx::post_analysis_in();
@@ -219,7 +257,13 @@ mod tests {
         // In the restricted impl's body both candidates hold. Its T: Bound is irrelevant
         // when deciding whether the blanket implies the restricted impl for all T.
         let selected = crate::instance::select_owning_owner(
-            &mut cx, &mut reads, restricted, None, show, &[param], &mut ground,
+            &mut cx,
+            &mut reads,
+            restricted,
+            None,
+            show,
+            &[param],
+            &mut ground,
         )?;
         let Some((chosen, args)) = selected else { panic!("both impls hold") };
         assert_eq!(chosen, restricted);

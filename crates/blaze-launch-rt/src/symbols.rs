@@ -24,14 +24,14 @@
 
 #![cfg(target_os = "linux")]
 
-use rustix::io::Errno;
-use rustix::fs::{MemfdFlags, memfd_create};
-use libc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD, dl_iterate_phdr, dl_phdr_info, c_int, c_void, size_t};
-use std::os::fd::IntoRawFd;
-use parking_lot::Mutex;
-use std::collections::TryReserveError;
 use core::ffi::CStr;
 use core::fmt::Write as _;
+use libc::{Elf64_Phdr, PF_R, PF_X, PT_LOAD, c_int, c_void, dl_iterate_phdr, dl_phdr_info, size_t};
+use parking_lot::Mutex;
+use rustix::fs::{MemfdFlags, memfd_create};
+use rustix::io::Errno;
+use std::collections::TryReserveError;
+use std::os::fd::IntoRawFd;
 
 use crate::stub_wait::Line;
 
@@ -60,7 +60,13 @@ struct Table {
 static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 
 /// One more placed body. `mapping` is the reach limit, which may exceed the actual reservation.
-pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Result<(), SymbolsError> {
+pub fn add(
+    base: usize,
+    mapping: usize,
+    offset: u64,
+    len: u64,
+    name: &str,
+) -> Result<(), SymbolsError> {
     let range = || SymbolsError::Range { base, mapping, offset, len };
     let end = usize::try_from(offset.checked_add(len).ok_or_else(range)?).map_err(|_| range())?;
     if len == 0 || end > mapping || base.checked_add(end).is_none() {
@@ -68,14 +74,17 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
     }
     let mut table = TABLE.lock();
     let table = table.get_or_insert_with(|| Table {
-        base, len: 0, file: None, off: None,
+        base,
+        len: 0,
+        file: None,
+        off: None,
         bodies: Vec::new(),
     });
     if table.base != base {
         // A backtrace sees only the first launcher's image.
         return Ok(());
     }
-    { 
+    {
         table.bodies.push((offset, len, name.into()));
     }
     table.len = table.len.max(end);
@@ -83,7 +92,16 @@ pub fn add(base: usize, mapping: usize, offset: u64, len: u64, name: &str) -> Re
 }
 
 /// One section header.
-fn section(out: &mut Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link: u32, info: u32, entry: u64) {
+fn section(
+    out: &mut Vec<u8>,
+    name: u32,
+    kind: u32,
+    offset: u64,
+    size: u64,
+    link: u32,
+    info: u32,
+    entry: u64,
+) {
     out.extend_from_slice(&name.to_le_bytes());
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&[0; 16]); // flags and virtual address
@@ -101,13 +119,16 @@ fn section(out: &mut Vec<u8>, name: u32, kind: u32, offset: u64, size: u64, link
 pub fn file(bodies: &[(u64, u64, Box<str>)]) -> Result<Vec<u8>, SymbolsError> {
     let symbols = 64 + 4 * 64 + NAMES.len();
     let overflow = || SymbolsError::Create { errno: Errno::OVERFLOW };
-    let names = bodies.len().checked_add(1)
+    let names = bodies
+        .len()
+        .checked_add(1)
         .and_then(|count| count.checked_mul(SYMBOL))
         .and_then(|bytes| symbols.checked_add(bytes))
         .ok_or_else(overflow)?;
     let mut strings = 1usize;
     for (_, _, name) in bodies {
-        strings = strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or_else(overflow)?;
+        strings =
+            strings.checked_add(name.len()).and_then(|n| n.checked_add(1)).ok_or_else(overflow)?;
     }
     let total = names.checked_add(strings).ok_or_else(overflow)?;
     let mut owner = Vec::try_with_capacity(total).map_err(SymbolsError::Allocation)?;
@@ -124,7 +145,16 @@ pub fn file(bodies: &[(u64, u64, Box<str>)]) -> Result<Vec<u8>, SymbolsError> {
         out.extend_from_slice(&field.to_le_bytes());
     }
     out.extend_from_slice(&[0; 64]);
-    section(out, 1, 2, crate::wide(symbols), crate::wide(names - symbols), 2, 1, crate::wide(SYMBOL));
+    section(
+        out,
+        1,
+        2,
+        crate::wide(symbols),
+        crate::wide(names - symbols),
+        2,
+        1,
+        crate::wide(SYMBOL),
+    );
     section(out, 9, 3, crate::wide(names), crate::wide(strings), 0, 0, 0);
     section(out, 17, 3, 64 + 4 * 64, 27, 0, 0, 0);
     out.extend_from_slice(NAMES);
@@ -150,14 +180,28 @@ pub fn file(bodies: &[(u64, u64, Box<str>)]) -> Result<Vec<u8>, SymbolsError> {
 /// `<unknown>`, and the launcher says so once (`symbols: off`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum SymbolsError {
-    Range { base: usize, mapping: usize, offset: u64, len: u64 },
+    Range {
+        base: usize,
+        mapping: usize,
+        offset: u64,
+        len: u64,
+    },
     Allocation(TryReserveError),
     /// The symbol file could not be represented or created.
-    Create { errno: Errno },
+    Create {
+        errno: Errno,
+    },
     /// `write` to the memfd refused after `done` of `of` bytes.
-    Write { done: usize, of: usize, errno: Errno },
+    Write {
+        done: usize,
+        of: usize,
+        errno: Errno,
+    },
     /// `write` to the memfd took nothing after `done` of `of` bytes.
-    Stalled { done: usize, of: usize },
+    Stalled {
+        done: usize,
+        of: usize,
+    },
 }
 
 impl core::fmt::Display for SymbolsError {
@@ -170,7 +214,10 @@ impl core::fmt::Display for SymbolsError {
             SymbolsError::Allocation(ref why) => write!(f, "symbol allocation failed: {why} {at}"),
             SymbolsError::Create { errno } => write!(f, "cannot create symbol file: {errno} {at}"),
             SymbolsError::Write { done, of, errno } => {
-                write!(f, "writing the symbol file refused after {done} of {of} bytes: {errno} {at}")
+                write!(
+                    f,
+                    "writing the symbol file refused after {done} of {of} bytes: {errno} {at}"
+                )
             }
             SymbolsError::Stalled { done, of } => {
                 write!(f, "writing the symbol file took no bytes after {done} of {of} {at}")
@@ -190,12 +237,19 @@ fn kept(bodies: &Vec<(u64, u64, Box<str>)>) -> Result<i32, SymbolsError> {
     let mut rest = bytes;
     while !rest.is_empty() {
         let done = bytes.len() - rest.len();
-        let wrote = rustix::io::write(&file, rest)
-            .map_err(|errno| SymbolsError::Write { done, of: bytes.len(), errno })?;
+        let wrote = rustix::io::write(&file, rest).map_err(|errno| SymbolsError::Write {
+            done,
+            of: bytes.len(),
+            errno,
+        })?;
         if wrote == 0 {
             return Err(SymbolsError::Stalled { done, of: bytes.len() });
         }
-        rest = rest.get(wrote..).ok_or(SymbolsError::Write { done, of: bytes.len(), errno: Errno::OVERFLOW })?;
+        rest = rest.get(wrote..).ok_or(SymbolsError::Write {
+            done,
+            of: bytes.len(),
+            errno: Errno::OVERFLOW,
+        })?;
     }
     Ok(file.into_raw_fd())
 }
@@ -243,7 +297,10 @@ pub unsafe extern "C" fn iterate(
                     // The process goes on whether or not this line could be written; the
                     // line's `write_str` never fails.
                     let mut line = Line::new();
-                    let _ = writeln!(line, "blaze: symbols: off ({why}): frames in placed code print as <unknown>");
+                    let _ = writeln!(
+                        line,
+                        "blaze: symbols: off ({why}): frames in placed code print as <unknown>"
+                    );
                     line.say();
                     return 0;
                 }
@@ -295,7 +352,10 @@ mod tests {
     fn a_descriptor_path_is_its_decimal_number() {
         let mut room = [0u8; FD_PATH];
         assert_eq!(fd_path(7, &mut room).expect("descriptor path").to_bytes(), b"/proc/self/fd/7");
-        assert_eq!(fd_path(i32::MAX, &mut room).expect("descriptor path").to_bytes(), b"/proc/self/fd/2147483647");
+        assert_eq!(
+            fd_path(i32::MAX, &mut room).expect("descriptor path").to_bytes(),
+            b"/proc/self/fd/2147483647"
+        );
     }
 
     fn word(bytes: &[u8], at: usize) -> u64 {
@@ -306,7 +366,10 @@ mod tests {
     /// reader of ELF does, from the section headers.
     #[test]
     fn the_symbol_file_names_each_body_at_its_offset() {
-        let bodies = [(0x40u64, 0x20u64, Box::<str>::from("app::first")), (0x80, 0x10, "app::second".into())];
+        let bodies = [
+            (0x40u64, 0x20u64, Box::<str>::from("app::first")),
+            (0x80, 0x10, "app::second".into()),
+        ];
         let image = { file(&bodies).expect("symbol file") };
         let bytes = image.as_slice();
         assert_eq!(&bytes[..4], b"\x7fELF");
@@ -314,17 +377,26 @@ mod tests {
         let header = |index: usize| &bytes[sections + index * 64..sections + (index + 1) * 64];
         let (symtab, strtab) = (header(1), header(2));
         assert_eq!(u32::from_le_bytes(symtab[4..8].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(symtab[40..44].try_into().unwrap()), 2, "its strings are section 2");
+        assert_eq!(
+            u32::from_le_bytes(symtab[40..44].try_into().unwrap()),
+            2,
+            "its strings are section 2"
+        );
         let field = |row: &[u8], at| usize::from_ne_bytes(word(row, at).to_ne_bytes());
         let (at, size) = (field(symtab, 24), field(symtab, 32));
         let strings = &bytes[field(strtab, 24)..][..field(strtab, 32)];
         assert_eq!(size, 3 * SYMBOL);
         assert_eq!(at + size, field(strtab, 24));
         assert_eq!(bytes.len(), at + size + strings.len());
-        for (symbol, (offset, len, text)) in bytes[at..at + size].chunks(SYMBOL).skip(1).zip(&bodies) {
+        for (symbol, (offset, len, text)) in
+            bytes[at..at + size].chunks(SYMBOL).skip(1).zip(&bodies)
+        {
             let name = u32::from_le_bytes(symbol[0..4].try_into().unwrap()) as usize;
             let end = name + strings[name..].iter().position(|it| *it == 0).unwrap();
-            assert_eq!((word(symbol, 8), word(symbol, 16), &strings[name..end]), (*offset, *len, text.as_bytes()));
+            assert_eq!(
+                (word(symbol, 8), word(symbol, 16), &strings[name..end]),
+                (*offset, *len, text.as_bytes())
+            );
         }
     }
 }

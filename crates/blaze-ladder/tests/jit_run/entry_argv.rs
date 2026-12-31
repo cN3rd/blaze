@@ -22,12 +22,16 @@
 //! `C MAIN NO VECTOR: `main` is a C `main` of `argc` and `argv`, and this run was given no argument vector to call it with`
 //! and `test result: ok. 5 passed`.
 
-
 use blaze_ladder::argv::Argv;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{Given, NewFront, build_new, ran_built_given, run};
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 /// The lang items a `#![no_core]` program declares, as tests/stub_run.rs's.
 const HEAD: &str = "#![feature(no_core, lang_items)]
@@ -87,7 +91,8 @@ fn run_given(text: &str, rest: &[&str]) -> Result<u8, String> {
 /// `argc` counts the program's name and the two arguments: 3.
 #[test]
 fn a_c_main_is_called_with_its_argc() {
-    let status = run_given(&program(ARGC), &["one", "two"]).unwrap_or_else(|e| panic!("C MAIN ARGC: refused: {e}"));
+    let status = run_given(&program(ARGC), &["one", "two"])
+        .unwrap_or_else(|e| panic!("C MAIN ARGC: refused: {e}"));
     println!("C MAIN ARGC: status {status}");
     assert_eq!(status, 3);
 }
@@ -95,7 +100,8 @@ fn a_c_main_is_called_with_its_argc() {
 /// `argv[0]` is the program's name, `ladder`: its first byte is `l`, 108.
 #[test]
 fn a_c_main_reads_its_name_through_argv() {
-    let status = run_given(&program(ARGV), &["one"]).unwrap_or_else(|e| panic!("C MAIN ARGV: refused: {e}"));
+    let status =
+        run_given(&program(ARGV), &["one"]).unwrap_or_else(|e| panic!("C MAIN ARGV: refused: {e}"));
     println!("C MAIN ARGV: status {status}");
     assert_eq!(status, b'l');
 }
@@ -105,10 +111,17 @@ fn a_c_main_reads_its_name_through_argv() {
 fn a_c_main_of_three_parameters_is_refused_by_name() {
     let said = match run_given(&program(THREE), &[]) {
         Err(e) => e,
-        Ok(status) => panic!("C MAIN THREE: ran to status {status}; no start passes three parameters"),
+        Ok(status) => {
+            panic!("C MAIN THREE: ran to status {status}; no start passes three parameters")
+        }
     };
     println!("C MAIN THREE: {said}");
-    assert!(said.contains("its parameters are neither none nor `(argc: i32, argv: *const *const c_char)`"), "{said}");
+    assert!(
+        said.contains(
+            "its parameters are neither none nor `(argc: i32, argv: *const *const c_char)`"
+        ),
+        "{said}"
+    );
 }
 
 /// A run given no argument vector refuses a C `main` of `argc` and `argv` by name (as a hosted

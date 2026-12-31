@@ -78,9 +78,18 @@ fn reborrow_world() -> ReborrowWorld {
     let pass_to_val = fx.func("pass_to_val", 0, &[node_ref], unit, Vec::new());
     let return_bare = fx.func("return_bare", 0, &[node_ref], unit, Vec::new());
     let copy_non_ref = fx.func("copy_non_ref", 0, &[u8_], unit, Vec::new());
-    let mutate_ref_binding = fx.func("mutate_ref_binding", 0, &[node_ref, node_ref], unit, Vec::new());
+    let mutate_ref_binding =
+        fx.func("mutate_ref_binding", 0, &[node_ref, node_ref], unit, Vec::new());
     fx.finish();
-    ReborrowWorld { fx, node, pass_to_ref, pass_to_val, return_bare, copy_non_ref, mutate_ref_binding }
+    ReborrowWorld {
+        fx,
+        node,
+        pass_to_ref,
+        pass_to_val,
+        return_bare,
+        copy_non_ref,
+        mutate_ref_binding,
+    }
 }
 
 /// Positive (`graph.rs:150` `path_to_top`): `|pk: &Node| { || get(pk) }` emits a shared reborrow
@@ -254,5 +263,8 @@ fn mutating_ref_binding_merges_reborrow_into_mut_local_capture() {
     let pk_field = fields.iter().find(|f| f.base == pk).expect("`pk` must be captured");
     assert_eq!(pk_field.len, 0, "mutating `pk` must merge `*pk` into whole `pk` (len 0)");
     assert_eq!(pk_field.how, CaptureKind::ByMutRef);
-    assert_eq!(show(&w.fx, c.types.view(), pk_field.stored.expect("place stored type")), "&mut &Node");
+    assert_eq!(
+        show(&w.fx, c.types.view(), pk_field.stored.expect("place stored type")),
+        "&mut &Node"
+    );
 }

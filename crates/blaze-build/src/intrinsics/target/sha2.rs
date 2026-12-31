@@ -51,10 +51,9 @@
 //! Every addition wraps (the pseudocode's `+` on bit strings). None has undefined behaviour:
 //! every input is a valid vector of bits.
 
-
+use blaze_lir::builder::Sink;
 use blaze_lir::builder::{Param, Variadic};
 use blaze_lir::func::Conv;
-use blaze_lir::builder::Sink;
 use blaze_lir::{Builder, Flags, Op, Ty, Value};
 
 use super::neon::IntShape;
@@ -83,7 +82,8 @@ pub fn all() -> impl Iterator<Item = Sha2Fn> {
         Sha2Fn::Sha512h2,
         Sha2Fn::Sha512su0,
         Sha2Fn::Sha512su1,
-    ].into_iter()
+    ]
+    .into_iter()
 }
 
 /// The SHA-2 intrinsic whose link name is exactly `link_name`, if any.
@@ -110,8 +110,12 @@ impl Sha2Fn {
     /// lanes for SHA-512.
     pub fn shape(self) -> IntShape {
         match self {
-            Sha2Fn::Sha256h | Sha2Fn::Sha256h2 | Sha2Fn::Sha256su0 | Sha2Fn::Sha256su1 => IntShape::V4I32,
-            Sha2Fn::Sha512h | Sha2Fn::Sha512h2 | Sha2Fn::Sha512su0 | Sha2Fn::Sha512su1 => IntShape::V2I64,
+            Sha2Fn::Sha256h | Sha2Fn::Sha256h2 | Sha2Fn::Sha256su0 | Sha2Fn::Sha256su1 => {
+                IntShape::V4I32
+            }
+            Sha2Fn::Sha512h | Sha2Fn::Sha512h2 | Sha2Fn::Sha512su0 | Sha2Fn::Sha512su1 => {
+                IntShape::V2I64
+            }
         }
     }
 
@@ -119,8 +123,12 @@ impl Sha2Fn {
     pub fn vectors(self) -> usize {
         match self {
             Sha2Fn::Sha256su0 | Sha2Fn::Sha512su0 => 2,
-            Sha2Fn::Sha256h | Sha2Fn::Sha256h2 | Sha2Fn::Sha256su1
-            | Sha2Fn::Sha512h | Sha2Fn::Sha512h2 | Sha2Fn::Sha512su1 => 3,
+            Sha2Fn::Sha256h
+            | Sha2Fn::Sha256h2
+            | Sha2Fn::Sha256su1
+            | Sha2Fn::Sha512h
+            | Sha2Fn::Sha512h2
+            | Sha2Fn::Sha512su1 => 3,
         }
     }
 }

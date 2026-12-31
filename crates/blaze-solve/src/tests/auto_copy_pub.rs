@@ -243,7 +243,10 @@ fn structural_defaults_require_their_lang_items() -> Result<(), crate::Stop> {
     use crate::error::{SolveError, Stop};
     use crate::eval::Solver;
     use crate::term::{List, Polarity, Pred, TyKind, TypingMode};
-    use crate::testing::{tys::TestTys, world::{World, def_of}};
+    use crate::testing::{
+        tys::TestTys,
+        world::{World, def_of},
+    };
     use crate::tys::Tys;
 
     // A unit struct has no field goals to hide a missing prerequisite.
@@ -267,7 +270,8 @@ fn structural_defaults_require_their_lang_items() -> Result<(), crate::Stop> {
         let env = solver.env(&mut tys, &world, &[], &mut reads)?;
         let unit = tys.mk(TyKind::Adt(def_of("adt", "Unit"), List::EMPTY))?;
         let args = tys.mk_list(&[unit])?;
-        let pred = Pred::Trait { trait_: def_of("trait", name), args, polarity: Polarity::Positive };
+        let pred =
+            Pred::Trait { trait_: def_of("trait", name), args, polarity: Polarity::Positive };
         let goal = Goal { env, pred, bound: 0 };
         let answer = solver.evaluate(&mut tys, &world, TypingMode::Analysis, goal, &mut reads);
         assert!(matches!(answer, Err(Stop::Error(SolveError::Malformed(_)))), "{name}: {answer:?}");

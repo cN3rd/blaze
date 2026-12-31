@@ -28,25 +28,30 @@
 
 use core::cell::{Cell, OnceCell, Ref, RefCell};
 
+use blaze_ids::id::{CrateItemKey, ItemKey};
+use elsa::FrozenMap;
 use hashbrown::HashMap;
 use hashbrown::HashMap as Map;
-use blaze_ids::id::{CrateItemKey, ItemKey};
-use std::vec::Vec;
-use elsa::FrozenMap;
 use std::rc::Rc;
+use std::vec::Vec;
 
 use blaze_scope::attr_values::RowValue;
 use blaze_scope::blocks::ModuleOrigin;
 use blaze_scope::crate_roots::RootsLost;
 use blaze_scope::expansion_origins::OriginsView;
-use blaze_scope::items_record::{CurrentFile, ImplRow, ItemsDecoded, ItemsRecord, ItemsRecordError, LoadItems, RecordItems};
 use blaze_scope::items_record::{CodeBody, CodeFile, IncompleteReason, Inventory, scans_body};
+use blaze_scope::items_record::{
+    CurrentFile, ImplRow, ItemsDecoded, ItemsRecord, ItemsRecordError, LoadItems, RecordItems,
+};
 use blaze_scope::names::{self, PathError, Resolved, Unheld, VariantHit, Why, World, Written};
 use blaze_scope::names_record::{Decoded, NamesRecord, NamesRecordError, Verified};
 use blaze_scope::package_path::PackagePath;
 use blaze_scope::resolve::{Names, Place, ScopeStorage};
 use blaze_scope::task::{ItemText, MacroBody, MacroSrc, Variant};
-use blaze_surface::{CrateRootView, Def, Edition, ItemDetail, ItemIndex, ItemKind, Namespace, ScopeView, ThroughScratch};
+use blaze_surface::{
+    CrateRootView, Def, Edition, ItemDetail, ItemIndex, ItemKind, Namespace, ScopeView,
+    ThroughScratch,
+};
 
 mod item_grain;
 
@@ -61,7 +66,6 @@ use crate::seam::PositionGap;
 struct BoundedMemo<K: core::hash::Hash + Eq, V: Copy> {
     map: RefCell<Map<K, V, foldhash::fast::FixedState>>,
     most: usize,
-
 }
 
 enum BoundedMemoTryError<E> {
@@ -71,7 +75,6 @@ enum BoundedMemoTryError<E> {
 
 impl<K: core::hash::Hash + Eq, V: Copy> BoundedMemo<K, V> {
     fn new(most: usize) -> Self {
-
         Self { map: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))), most }
     }
 
@@ -87,7 +90,11 @@ impl<K: core::hash::Hash + Eq, V: Copy> BoundedMemo<K, V> {
         }
     }
 
-    fn get_or_try_compute<E>(&self, key: K, compute: impl FnOnce(&K) -> Result<V, E>) -> Result<V, BoundedMemoTryError<E>> {
+    fn get_or_try_compute<E>(
+        &self,
+        key: K,
+        compute: impl FnOnce(&K) -> Result<V, E>,
+    ) -> Result<V, BoundedMemoTryError<E>> {
         if let Some(found) = self.get(&key) {
             return Ok(found);
         }
@@ -160,14 +167,27 @@ pub(crate) fn detail_from(kind: ItemKind, body_holds_items: bool) -> Option<Item
         ItemKind::Static => ItemDetail::Static { body_holds_items },
         ItemKind::TypeAlias => ItemDetail::TypeAlias,
         ItemKind::Macro2 => ItemDetail::MacroDef,
-        ItemKind::Module | ItemKind::MacroRules | ItemKind::Use | ItemKind::ExternCrate | ItemKind::Variant
-        | ItemKind::Field | ItemKind::ExternBlock | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => return None,
+        ItemKind::Module
+        | ItemKind::MacroRules
+        | ItemKind::Use
+        | ItemKind::ExternCrate
+        | ItemKind::Variant
+        | ItemKind::Field
+        | ItemKind::ExternBlock
+        | ItemKind::MacroCall
+        | ItemKind::Error
+        | ItemKind::Unhandled => return None,
     })
 }
 
 /// Whether an outline detail says its body holds items (the flag the items record keeps).
 fn holds_items(detail: ItemDetail) -> bool {
-    matches!(detail, ItemDetail::Fn { body_holds_items: true } | ItemDetail::Const { body_holds_items: true } | ItemDetail::Static { body_holds_items: true })
+    matches!(
+        detail,
+        ItemDetail::Fn { body_holds_items: true }
+            | ItemDetail::Const { body_holds_items: true }
+            | ItemDetail::Static { body_holds_items: true }
+    )
 }
 
 /// Where front2's questions about names are answered from. `Copy`: a source is a reference.
@@ -267,12 +287,13 @@ pub trait NamesSource<'n>: Copy {
         let defaults = edition::Extensions::NONE;
         // The in-memory solve already parsed the root. Reuse its exact
         // settings instead of rescanning its attributes for every item.
-        if let Some(file) = self.solved().and_then(|names| names.crates().get(krate))
-            .and_then(|c| c.files.first())
+        if let Some(file) =
+            self.solved().and_then(|names| names.crates().get(krate)).and_then(|c| c.files.first())
         {
             return (defaults.with(file.outline.extensions()), file.outline.verification());
         }
-        let (written, verification) = self.file_text(krate, 0)
+        let (written, verification) = self
+            .file_text(krate, 0)
             .map(blaze_zir::syntax_settings)
             .unwrap_or((parser::Extensions::NONE, parser::VerificationEnabled::Disabled));
         (defaults.with(written), verification)
@@ -282,7 +303,10 @@ pub trait NamesSource<'n>: Copy {
     /// rule): each crate's extern prelude and each `extern crate` it writes, transitively, a
     /// proc-macro unit reached never linked. `None`: a fact of a crate's links not answered
     /// (filed in the log).
-    fn linked(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
+    fn linked(
+        self,
+        roots: &[usize],
+    ) -> Option<Result<super::linked::Linked, super::linked::RootsError>>;
 
     /// The index of Rust's `std` among the crates (`Some(None)`: the program has none).
     fn sysroot_std(self) -> Option<Option<usize>>;
@@ -298,7 +322,12 @@ pub trait NamesSource<'n>: Copy {
     fn may_write_incoherent(self, krate: usize) -> Option<bool>;
 
     /// Question 1: what `written` means in `module`, looked up in `ns`.
-    fn walk(self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError>;
+    fn walk(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError>;
 
     /// Question 1b: the module a path head `self` (`n == 0`) or `super` written `n` times names
     /// from `module`, a block's module passed over (`names::written_module`): what a glob
@@ -311,11 +340,18 @@ pub trait NamesSource<'n>: Copy {
     }
 
     /// Question 2: the traits method resolution may use in `module`, sorted.
-    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError>;
+    fn traits_in_scope(
+        self,
+        module: ItemKey,
+    ) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError>;
 
     /// Traits a glob of `target` can import at `caller`. Sources must establish
     /// visibility from the caller before returning any traits.
-    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError>;
+    fn traits_exported_for(
+        self,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError>;
 
     /// Question 3: an enum's variants, in declaration order, as the source holds them: read in
     /// place, never copied per question ([`VariantRows`]).
@@ -330,8 +366,12 @@ pub trait NamesSource<'n>: Copy {
     /// Questions 7, 8, 9: an item's whole text, its module, its name, its impl header.
     fn text_of(self, key: ItemKey) -> Option<ItemText<'n>>;
 
-    fn signature_text_of(self, key: ItemKey) -> Option<ItemText<'n>> { self.text_of(key) }
-    fn seeded_text_of(self, key: ItemKey) -> Option<ItemText<'n>> { self.text_of(key) }
+    fn signature_text_of(self, key: ItemKey) -> Option<ItemText<'n>> {
+        self.text_of(key)
+    }
+    fn seeded_text_of(self, key: ItemKey) -> Option<ItemText<'n>> {
+        self.text_of(key)
+    }
     fn read_member_signature(self, _member: ItemKey, _written_by: Option<ItemKey>) {}
     fn read_member_body(self, _member: ItemKey, _written_by: Option<ItemKey>) {}
 
@@ -367,14 +407,23 @@ pub trait NamesSource<'n>: Copy {
     fn file_text(self, krate: usize, file: u32) -> Option<&'n str>;
 
     /// A frozen loader can rank a byte in the same file across worker resets.
-    fn indexed_position(self, _krate: usize, _file: u32, _byte: u32) -> Option<Result<(u32, u32), crate::seam::PositionGap>> {
+    fn indexed_position(
+        self,
+        _krate: usize,
+        _file: u32,
+        _byte: u32,
+    ) -> Option<Result<(u32, u32), crate::seam::PositionGap>> {
         None
     }
 
     /// Question 10d: the origins of the expansion `call` of crate `krate` made, with the text the
     /// call is written in as it is now (front2 expansion_origin.rs): what a finding in the
     /// expansion's text is filed through. `Err` names why it cannot be.
-    fn call_origin(self, krate: usize, call: ItemKey) -> Result<super::expansion_origin::CallOrigin<'n>, super::expansion_origin::Unmapped>;
+    fn call_origin(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<super::expansion_origin::CallOrigin<'n>, super::expansion_origin::Unmapped>;
 
     /// Question 10h: the text the expansion `call` of crate `krate` is written in (a file, or
     /// another expansion): the call part of its origins (`CallView::text`). What an include in
@@ -391,7 +440,11 @@ pub trait NamesSource<'n>: Copy {
     /// `source_position`). Asked of every names source alike, so a body's place
     /// (`seam_rules::body_place`) is the one rule over solved names, records and a table view
     /// (it was `PositionSource`'s own, which the view did not implement).
-    fn member_beginning(self, krate: usize, item: blaze_typeck::ItemKey) -> Result<Option<ItemKey>, crate::seam::PositionGap>;
+    fn member_beginning(
+        self,
+        krate: usize,
+        item: blaze_typeck::ItemKey,
+    ) -> Result<Option<ItemKey>, crate::seam::PositionGap>;
 
     fn position_member(self, owner: ItemKey, key: ItemKey) -> Option<MemberOf<'n>> {
         let mut row = None;
@@ -406,7 +459,11 @@ pub trait NamesSource<'n>: Copy {
     /// Question 10j: each item and member of crate `krate` whose body can declare an item (a
     /// fn, const or static whose body holds items), visited by key. A visitor resolving a
     /// member may also read the rest of that owner's member rows and their text.
-    fn enclosing_keys(self, krate: usize, visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>) -> Result<(), crate::seam::PositionGap>;
+    fn enclosing_keys(
+        self,
+        krate: usize,
+        visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>,
+    ) -> Result<(), crate::seam::PositionGap>;
 
     /// Cached lookup of a written local item `wanted` inside crate `krate`, populating its
     /// index on the first miss. Returns `None` for sources that do not
@@ -427,7 +484,11 @@ pub trait NamesSource<'n>: Copy {
     /// of its tokens (front2 item_site.rs, token-mark-F1): what an item that call writes resolves
     /// its head's paths by. `Ok(None)`: the text keeps no column by design
     /// (`item_site::marks_of`).
-    fn text_marks(self, krate: usize, call: ItemKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>;
+    fn text_marks(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>;
 
     /// Question 10c: the abi of the `extern` block that declares `key`, unquoted as written,
     /// `"C"` when none is written (the Reference, items.extern.abi.default): `Some(Some(abi))`;
@@ -519,14 +580,23 @@ pub trait NamesSource<'n>: Copy {
     /// impl of a trait), and the digest of that answer (what a body's read list holds for the
     /// (crate, bucket) it asked). `None`: no bucket index (the solved names), or no record of
     /// the crate, or a record that did not read (its error is filed).
-    fn bucket(self, _krate: usize, _key: &blaze_scope::items_record::buckets::BucketKey, _each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_ids::id::ContentId> {
+    fn bucket(
+        self,
+        _krate: usize,
+        _key: &blaze_scope::items_record::buckets::BucketKey,
+        _each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl),
+    ) -> Option<blaze_ids::id::ContentId> {
         None
     }
 
     /// Each impl of crate `krate` its record's writer filed under NO bucket, as its impl row
     /// with why, and the digest of the list: candidates of every question the crate is asked,
     /// filed by the reader. `None` as [`NamesSource::bucket`].
-    fn unfiled(self, _krate: usize, _each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_ids::id::ContentId> {
+    fn unfiled(
+        self,
+        _krate: usize,
+        _each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled),
+    ) -> Option<blaze_ids::id::ContentId> {
         None
     }
 
@@ -562,7 +632,8 @@ pub trait NamesSource<'n>: Copy {
     }
 
     /// Ends a capture started at `mark` and hands the captured slice to `f`.
-    fn end_read_tap(self, _mark: usize, _f: &mut dyn FnMut(&[super::tables::recorder::TableRead])) {}
+    fn end_read_tap(self, _mark: usize, _f: &mut dyn FnMut(&[super::tables::recorder::TableRead])) {
+    }
 
     /// Replays previously captured [`TableRead`]s through this source's recorder.
     fn replay_table_reads(self, _reads: &[super::tables::recorder::TableRead]) {}
@@ -577,12 +648,20 @@ pub trait NamesSource<'n>: Copy {
 
     /// Question 21, the body: the definition the macro path `written` in `module` names
     /// (`None`: a definition with no source record).
-    fn macro_body_of(self, module: ItemKey, written: Written<'_, &str>) -> Result<Option<MacroBody<'n>>, PathError>;
+    fn macro_body_of(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<Option<MacroBody<'n>>, PathError>;
 
     /// Question 21, whole: the item the macro path `written` in `module` names, its lowered
     /// source and its defining crate's facts ([`MacroAt`]): what `blaze_scope::resolve::
     /// definition_of` makes a definition from ([`super::scoped::ScopedBy`]).
-    fn macro_at(self, module: ItemKey, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError>;
+    fn macro_at(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError>;
 
     /// The textual sequence length at the body's declaration in this module.
     fn body_cut(self, _module: ItemKey, _body: ItemKey) -> Option<u32> {
@@ -590,9 +669,18 @@ pub trait NamesSource<'n>: Copy {
     }
 
     /// An unqualified call requires a source that can read the bounded sequence.
-    fn body_macro_at(self, module: ItemKey, _cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
+    fn body_macro_at(
+        self,
+        module: ItemKey,
+        _cut: Option<u32>,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
         if written.kind == blaze_surface::PathKind::Plain && written.segments.len() == 1 {
-            return Err(PathError { module, at: 0, why: Why::NotRead { module, layer: Unheld::Step } });
+            return Err(PathError {
+                module,
+                at: 0,
+                why: Why::NotRead { module, layer: Unheld::Step },
+            });
         }
         self.macro_at(module, written)
     }
@@ -631,10 +719,19 @@ pub trait NamesSource<'n>: Copy {
     /// `no_mangle` or `export_name`, in key order, passing `(key, name, has_no_mangle, has_export_name)`.
     /// Over records this scans only the `meta` column of `ItemsRecord` (zero file reads); under a
     /// read recorder (`Tables`) it records `NameCell::Exports { krate }`.
-    fn each_export_candidate(self, krate: usize, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool;
+    fn each_export_candidate(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool),
+    ) -> bool;
 
     /// A block's direct binding, before globs. The outer option says whether the scope was read.
-    fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>>;
+    fn block_binding(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &str,
+    ) -> Option<Option<blaze_surface::Binding>>;
 
     /// Whether `module` (a module, a block's module or an enum) binds `name` in `ns`: its own
     /// binding, else through its glob edges (`Names::try_lookup`). Only a proven binding
@@ -683,13 +780,25 @@ pub struct MacroAt<'n> {
 // Solved: each method is the expression front2 wrote, moved.
 
 impl<'n> MacroAt<'n> {
-    fn solved(names: &'n Names<'n>, module: ItemKey, len: usize, found: blaze_scope::resolve::ItemAt<'n>) -> Result<Self, PathError> {
+    fn solved(
+        names: &'n Names<'n>,
+        module: ItemKey,
+        len: usize,
+        found: blaze_scope::resolve::ItemAt<'n>,
+    ) -> Result<Self, PathError> {
         let owner = names.try_krate(found.krate).ok_or(PathError {
             module,
             at: len.saturating_sub(1),
             why: Why::NotRead { module: found.def.key, layer: Unheld::Step },
         })?;
-        Ok(Self { krate: found.krate, def: found.def, src: found.macro_src, crate_key: owner.key, proc_key: owner.proc_key, edition: owner.edition })
+        Ok(Self {
+            krate: found.krate,
+            def: found.def,
+            src: found.macro_src,
+            crate_key: owner.key,
+            proc_key: owner.proc_key,
+            edition: owner.edition,
+        })
     }
 }
 
@@ -759,7 +868,10 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.crates().get(krate).map(|c| c.crate_root.features.binary_search(&name).is_ok())
     }
 
-    fn linked(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
+    fn linked(
+        self,
+        roots: &[usize],
+    ) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         Some(super::linked::Linked::of(self, roots))
     }
 
@@ -778,7 +890,12 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.crates().get(krate).map(|c| blaze_scope::items_record::root_may_write_incoherent(c))
     }
 
-    fn walk(self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    fn walk(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         // The solved names' own allocator, the one they were resolved in (rule 75): a glob walk's
         // scratch is made in it per call, and allocates only when the walk reaches a glob.
         names::path(self, module, ns, written)
@@ -793,25 +910,38 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         Some(if self.anonymous(module) { ModuleOrigin::AnonBlock } else { ModuleOrigin::Named })
     }
 
-    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope(
+        self,
+        module: ItemKey,
+    ) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         Names::traits_in_scope(self, module)
     }
 
-    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    fn traits_exported_for(
+        self,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError> {
         Names::traits_exported_for(self, target, caller)
     }
 
     fn variants(self, owner: ItemKey) -> Option<VariantRows<'n>> {
-        let c: &'n blaze_scope::resolve::CrateNames<'n> = self.try_krate(Names::crate_of(self, owner)?)?;
+        let c: &'n blaze_scope::resolve::CrateNames<'n> =
+            self.try_krate(Names::crate_of(self, owner)?)?;
         c.tables.enums.get(&owner).map(|vs| VariantRows::Solved(vs.as_slice()))
     }
 
     fn variant_of(self, variant: ItemKey) -> Option<(ItemKey, u32)> {
         let c = Names::crate_of(self, variant)?;
-        self.try_krate(c)?.tables.enums.iter().filter_map(|(e, vs)| {
-            let index = vs.iter().position(|v| v.key == variant)?;
-            Some((*e, u32::try_from(index).ok()?))
-        }).min()
+        self.try_krate(c)?
+            .tables
+            .enums
+            .iter()
+            .filter_map(|(e, vs)| {
+                let index = vs.iter().position(|v| v.key == variant)?;
+                Some((*e, u32::try_from(index).ok()?))
+            })
+            .min()
     }
 
     fn has_text(self, key: ItemKey) -> bool {
@@ -849,20 +979,38 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.crates().get(krate)?.files.get(usize::try_from(file).ok()?).map(|f| f.text)
     }
 
-    fn member_beginning(self, krate: usize, item: blaze_typeck::ItemKey) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
+    fn member_beginning(
+        self,
+        krate: usize,
+        item: blaze_typeck::ItemKey,
+    ) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
         use crate::seam::PositionGap;
         let c = self.crates().get(krate).ok_or(PositionGap::NoItem)?;
-        let mut rows = c.tables.members.values().flat_map(|ms| ms.iter())
+        let mut rows = c
+            .tables
+            .members
+            .values()
+            .flat_map(|ms| ms.iter())
             .filter(|m| m.name.is_some() && super::keys::checker_of(m.key) == item);
         let first = rows.next().map(|m| m.key);
         if rows.next().is_some() { Err(PositionGap::NoItem) } else { Ok(first) }
     }
 
-    fn enclosing_keys(self, krate: usize, mut visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>) -> Result<(), crate::seam::PositionGap> {
+    fn enclosing_keys(
+        self,
+        krate: usize,
+        mut visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>,
+    ) -> Result<(), crate::seam::PositionGap> {
         use crate::seam::PositionGap;
         let c = self.crates().get(krate).ok_or(PositionGap::NoItem)?;
-        let holds = |detail| matches!(detail, ItemDetail::Fn { body_holds_items: true }
-            | ItemDetail::Const { body_holds_items: true } | ItemDetail::Static { body_holds_items: true });
+        let holds = |detail| {
+            matches!(
+                detail,
+                ItemDetail::Fn { body_holds_items: true }
+                    | ItemDetail::Const { body_holds_items: true }
+                    | ItemDetail::Static { body_holds_items: true }
+            )
+        };
         // Neither the texts nor the members table has a stable traversal order.
         (|| {
             let mut keys = Vec::new();
@@ -887,15 +1035,24 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         Some(self.outline_at(krate, blaze_scope::resolve::At::Expansion(call))?.0)
     }
 
-    fn call_origin(self, krate: usize, call: ItemKey) -> Result<super::expansion_origin::CallOrigin<'n>, super::expansion_origin::Unmapped> {
+    fn call_origin(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<super::expansion_origin::CallOrigin<'n>, super::expansion_origin::Unmapped> {
         use super::expansion_origin::{CallOrigin, Unmapped};
         let c = self.crates().get(krate).ok_or(Unmapped::NoText { call })?;
         let made = c.expansions.get(&call).and_then(|e| e.made).ok_or(Unmapped::NoText { call })?;
         let bytes = made.origins.map_err(|error| Unmapped::Origins { call, error })?;
-        let view = blaze_scope::expansion_origins::OriginsView::open(bytes).map_err(|error| Unmapped::Origins { call, error })?;
+        let view = blaze_scope::expansion_origins::OriginsView::open(bytes)
+            .map_err(|error| Unmapped::Origins { call, error })?;
         let (text, outline) = self.outline_at(krate, view.text).ok_or(Unmapped::NoText { call })?;
         let shown = match view.text {
-            blaze_scope::resolve::At::File(i) => usize::try_from(i).ok().and_then(|index| c.files.get(index)).map(|f| f.shown).ok_or(Unmapped::NoText { call })?,
+            blaze_scope::resolve::At::File(i) => usize::try_from(i)
+                .ok()
+                .and_then(|index| c.files.get(index))
+                .map(|f| f.shown)
+                .ok_or(Unmapped::NoText { call })?,
             // An expansion's text has no file: it prints as its crate, as texts.rs `Row::shown`.
             blaze_scope::resolve::At::Expansion(_) => c.name,
         };
@@ -903,8 +1060,17 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         Ok(CallOrigin { view, text, shown, entry: (entry.start, entry.end), edition: c.edition })
     }
 
-    fn text_marks(self, krate: usize, call: ItemKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost> {
-        let made = self.crates().get(krate).and_then(|c| c.expansions.get(&call)).and_then(|e| e.made).ok_or(MarksLost::NoExpansion { call })?;
+    fn text_marks(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost> {
+        let made = self
+            .crates()
+            .get(krate)
+            .and_then(|c| c.expansions.get(&call))
+            .and_then(|e| e.made)
+            .ok_or(MarksLost::NoExpansion { call })?;
         // The column the solve opened once when it made the text (blaze-scope resolve.rs
         // `ExpansionText::column`): O(1).
         marks_of_column(call, made.text, made.column)
@@ -930,12 +1096,14 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
     fn attr_value(self, key: ItemKey, attr: &'static str) -> Option<Option<RowValue<'n>>> {
         // The rows the crate's solve made (`CrateNames::values`, sorted by item and attribute):
         // the very rows its items record's value table is written from.
-        let krate: &'n blaze_scope::resolve::CrateNames<'n> = self.crates().get(Names::crate_of(self, key)?).copied()?;
+        let krate: &'n blaze_scope::resolve::CrateNames<'n> =
+            self.crates().get(Names::crate_of(self, key)?).copied()?;
         Some(blaze_scope::attr_values::row(&krate.values, key, attr).map(|row| row.answer()))
     }
 
     fn in_sans_io_scope(self, key: ItemKey, module: ItemKey) -> bool {
-        let Some(krate_idx) = Names::crate_of(self, key).or_else(|| Names::crate_of(self, module)) else {
+        let Some(krate_idx) = Names::crate_of(self, key).or_else(|| Names::crate_of(self, module))
+        else {
             return false;
         };
         let Some(krate) = self.crates().get(krate_idx).copied() else {
@@ -985,7 +1153,14 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
             return None;
         }
         let c = Names::crate_of(self, member)?;
-        self.try_krate(c)?.tables.members.iter().filter_map(|(owner, ms)| ms.iter().find(|m| m.key == member).and_then(|m| m.name.map(|n| (*owner, n)))).min()
+        self.try_krate(c)?
+            .tables
+            .members
+            .iter()
+            .filter_map(|(owner, ms)| {
+                ms.iter().find(|m| m.key == member).and_then(|m| m.name.map(|n| (*owner, n)))
+            })
+            .min()
     }
 
     fn each_impl(self, krate: usize, each: &mut dyn FnMut(ImplAt<'n>)) {
@@ -1002,7 +1177,12 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
 
     fn impl_with_header(self, krate: usize, key: ItemKey, _module: ItemKey) -> Option<ImplAt<'n>> {
         let c = self.crates().get(krate).copied()?;
-        c.tables.impls.iter().find(|i| i.key == key).map(|i| ImplAt { krate, key: i.key, module: i.module, header: i.header })
+        c.tables.impls.iter().find(|i| i.key == key).map(|i| ImplAt {
+            krate,
+            key: i.key,
+            module: i.module,
+            header: i.header,
+        })
     }
 
     fn each_lang(self, krate: usize, each: &mut dyn FnMut(&'n str, ItemKey)) {
@@ -1012,7 +1192,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         }
     }
 
-    fn macro_body_of(self, module: ItemKey, written: Written<'_, &str>) -> Result<Option<MacroBody<'n>>, PathError> {
+    fn macro_body_of(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<Option<MacroBody<'n>>, PathError> {
         Ok(self.macro_at(module, written)?.src.map(|s| s.body))
     }
 
@@ -1020,22 +1204,28 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         self.scope(module)?.mark(body)
     }
 
-    fn body_macro_at(self, module: ItemKey, cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let found = (|| {
-            self.macro_at_cut(module, written, cut)
-        })()?;
+    fn body_macro_at(
+        self,
+        module: ItemKey,
+        cut: Option<u32>,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
+        let found = (|| self.macro_at_cut(module, written, cut))()?;
         MacroAt::solved(self, module, written.segments.len(), found)
     }
 
-    fn macro_at(self, module: ItemKey, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let found = (|| {
-            self.item_at(module, Namespace::Macros, written)
-        })()?;
+    fn macro_at(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
+        let found = (|| self.item_at(module, Namespace::Macros, written))()?;
         MacroAt::solved(self, module, written.segments.len(), found)
     }
 
     fn module_path(self, module: ItemKey) -> Option<&'n str> {
-        let c: &'n blaze_scope::resolve::CrateNames<'n> = self.try_krate(Names::crate_of(self, module)?)?;
+        let c: &'n blaze_scope::resolve::CrateNames<'n> =
+            self.try_krate(Names::crate_of(self, module)?)?;
         c.path_of(module)
     }
 
@@ -1045,7 +1235,10 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
     {
         // The crate that stored the call refused, joined as its record's writer joins it
         // (blaze-scope names_record.rs `refused_row`, the one join).
-        self.crates().iter().copied().find_map(|krate| blaze_scope::names_record::refused_row(krate, call))
+        self.crates()
+            .iter()
+            .copied()
+            .find_map(|krate| blaze_scope::names_record::refused_row(krate, call))
     }
 
     fn each_item(self, krate: usize, each: &mut dyn FnMut(ItemKey, ItemKey)) -> bool {
@@ -1065,7 +1258,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         true
     }
 
-    fn each_export_candidate(self, krate: usize, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool),
+    ) -> bool {
         let Some(c) = self.crates().get(krate).copied() else {
             return false;
         };
@@ -1097,7 +1294,12 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
         true
     }
 
-    fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>> {
+    fn block_binding(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &str,
+    ) -> Option<Option<blaze_surface::Binding>> {
         let scope = &self.try_krate(Names::crate_of(self, module)?)?.done.get(&module)?.scope;
         Some(scope.get(ns, name).copied())
     }
@@ -1129,7 +1331,11 @@ impl<'n> NamesSource<'n> for &'n Names<'n> {
 
     fn assoc_lifetimes(self, trait_: ItemKey, name: blaze_typeck::Name) -> Option<u32> {
         let krate = self.try_krate(Names::crate_of(self, trait_)?)?;
-        blaze_scope::items_record::solved_assoc_lifetimes(krate, trait_, |m| blaze_typeck::Name::of(m) == name).ok()?.map(u32::from)
+        blaze_scope::items_record::solved_assoc_lifetimes(krate, trait_, |m| {
+            blaze_typeck::Name::of(m) == name
+        })
+        .ok()?
+        .map(u32::from)
     }
 }
 
@@ -1170,15 +1376,30 @@ pub enum SourceError<'n> {
     /// item's row is stale and no text of it is answered (item_grain.rs). A rename or removal
     /// moves the file's `Surface`, so the crate's scope is remade by its own key. (A head edit
     /// is not stale: the record holds no head, D114 ruling.)
-    ItemStale { krate: usize, name: &'n str, key: ItemKey, file: u32, chain: blaze_ids::id::ContentId },
+    ItemStale {
+        krate: usize,
+        name: &'n str,
+        key: ItemKey,
+        file: u32,
+        chain: blaze_ids::id::ContentId,
+    },
 }
 
 impl SourceError<'_> {
     fn stale_file(&self) -> Option<(usize, u32)> {
         match self {
-            Self::Items { krate, error: ItemsRecordError::Stale { file: Some(file), .. }, .. } => Some((*krate, *file)),
-            Self::LocalScan { .. } | Self::NoRecord { .. } | Self::Items { .. } | Self::Names { .. } | Self::NamesOwner { .. }
-            | Self::ImplFrame { .. } | Self::Gap { .. } | Self::KeysBeginAlike { .. } | Self::ItemStale { .. } => None,
+            Self::Items {
+                krate, error: ItemsRecordError::Stale { file: Some(file), .. }, ..
+            } => Some((*krate, *file)),
+            Self::LocalScan { .. }
+            | Self::NoRecord { .. }
+            | Self::Items { .. }
+            | Self::Names { .. }
+            | Self::NamesOwner { .. }
+            | Self::ImplFrame { .. }
+            | Self::Gap { .. }
+            | Self::KeysBeginAlike { .. }
+            | Self::ItemStale { .. } => None,
         }
     }
 }
@@ -1187,22 +1408,52 @@ impl core::fmt::Display for SourceError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             SourceError::LocalScan { message } => f.write_str(message),
-            SourceError::NoRecord { krate, name, which: Which::Names } => write!(f, "no names record for crate `{name}` (crate {krate})"),
-            SourceError::NoRecord { krate, name, which: Which::Items } => write!(f, "no items record for crate `{name}` (crate {krate})"),
-            SourceError::Items { krate, name, error: ItemsRecordError::Stale { file: Some(file), saw, found, .. } } => {
-                write!(f, "stale source in crate `{name}` (crate {krate}, file {file}): expected {saw:x}, observed {found:x}")
+            SourceError::NoRecord { krate, name, which: Which::Names } => {
+                write!(f, "no names record for crate `{name}` (crate {krate})")
             }
-            SourceError::Items { krate, name, error } => write!(f, "the items record of crate `{name}` (crate {krate}): {error:?}"),
-            SourceError::Names { krate, name, error } => write!(f, "the names record of crate `{name}` (crate {krate}): {error:?}"),
-            SourceError::NamesOwner { krate, name, expected, found } => write!(f, "the names record of crate `{name}` (crate {krate}) belongs to {found:x}, expected {expected:x}"),
-            SourceError::ImplFrame { krate, name, error } => write!(f, "the impl tables of crate `{name}` (crate {krate}): {error}"),
-            SourceError::Gap { question, key: Some(key) } => write!(f, "no record answers yet: {question} (asked of {key:x})"),
-            SourceError::Gap { question, key: None } => write!(f, "no record answers yet: {question}"),
+            SourceError::NoRecord { krate, name, which: Which::Items } => {
+                write!(f, "no items record for crate `{name}` (crate {krate})")
+            }
+            SourceError::Items {
+                krate,
+                name,
+                error: ItemsRecordError::Stale { file: Some(file), saw, found, .. },
+            } => {
+                write!(
+                    f,
+                    "stale source in crate `{name}` (crate {krate}, file {file}): expected {saw:x}, observed {found:x}"
+                )
+            }
+            SourceError::Items { krate, name, error } => {
+                write!(f, "the items record of crate `{name}` (crate {krate}): {error:?}")
+            }
+            SourceError::Names { krate, name, error } => {
+                write!(f, "the names record of crate `{name}` (crate {krate}): {error:?}")
+            }
+            SourceError::NamesOwner { krate, name, expected, found } => write!(
+                f,
+                "the names record of crate `{name}` (crate {krate}) belongs to {found:x}, expected {expected:x}"
+            ),
+            SourceError::ImplFrame { krate, name, error } => {
+                write!(f, "the impl tables of crate `{name}` (crate {krate}): {error}")
+            }
+            SourceError::Gap { question, key: Some(key) } => {
+                write!(f, "no record answers yet: {question} (asked of {key:x})")
+            }
+            SourceError::Gap { question, key: None } => {
+                write!(f, "no record answers yet: {question}")
+            }
             SourceError::KeysBeginAlike { krate, name, first, second } => {
-                write!(f, "the records of crate `{name}` (crate {krate}) hold two keys that begin with the same 16 bytes, {first:x} and {second:x}: one checker key would stand for both")
+                write!(
+                    f,
+                    "the records of crate `{name}` (crate {krate}) hold two keys that begin with the same 16 bytes, {first:x} and {second:x}: one checker key would stand for both"
+                )
             }
             SourceError::ItemStale { krate, name, key, file, chain } => {
-                write!(f, "item {key:x} of crate `{name}` (crate {krate}), file {file}: no single entry of the file as it is now has its place by names (chain {chain:?} when written): its crate's scope is remade by its own key")
+                write!(
+                    f,
+                    "item {key:x} of crate `{name}` (crate {krate}), file {file}: no single entry of the file as it is now has its place by names (chain {chain:?} when written): its crate's scope is remade by its own key"
+                )
             }
         }
     }
@@ -1232,7 +1483,7 @@ impl<'n> Log<'n> {
     fn put(&self, error: SourceError<'n>) {
         let mut errors = self.errors.borrow_mut();
         if errors.len() < MOST_ERRORS {
-            { 
+            {
                 errors.push(error);
             }
         } else {
@@ -1295,9 +1546,22 @@ pub trait Load<'n> {
         Some(self.expansion(krate, call)?.origins.map(|(header, _)| header))
     }
     /// The current FileItems snapshot. Text-backed sources produce it once per file.
-    #[expect(clippy::too_many_arguments, reason = "a file snapshot's identity, syntax and allocator")]
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, _surface: blaze_ids::id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
-        self.file(krate, path).map(|text| CurrentFile::from_text(index, text, edition, storage)).transpose()
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a file snapshot's identity, syntax and allocator"
+    )]
+    fn file_items(
+        &self,
+        krate: usize,
+        index: u32,
+        path: PackagePath<'_>,
+        _surface: blaze_ids::id::ContentId,
+        edition: Edition,
+        storage: &'n ScopeStorage<'n>,
+    ) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+        self.file(krate, path)
+            .map(|text| CurrentFile::from_text(index, text, edition, storage))
+            .transpose()
     }
     /// Only loaders with a frozen source generation can share lexical starts
     /// between independent readers. Return one distinct cell per crate and generation.
@@ -1312,7 +1576,10 @@ pub trait Load<'n> {
     }
     /// An already-verified items record proof for crate `krate` (rule 74), avoiding redundant
     /// `ItemsRecord::open` column and UTF-8 checks per job and stretch.
-    fn items_verified(&self, _krate: usize) -> Option<blaze_scope::items_record::VerifiedItems<'n>> {
+    fn items_verified(
+        &self,
+        _krate: usize,
+    ) -> Option<blaze_scope::items_record::VerifiedItems<'n>> {
         None
     }
     /// Whether crate `krate` is a proc-macro crate when known from the crate graph without
@@ -1345,7 +1612,8 @@ pub struct LoadedExpansion<'n> {
 /// key). Bounded by the expansion rows of the records' items records (each call is read
 /// through the items memo once, `ItemsRecord::whole`'s `seen`); an entry is two slices of a
 /// record, so keeping it costs a map row a read text.
-type OriginParts<'n> = RefCell<Map<(usize, ItemKey), Option<(&'n [u8], &'n [u8])>, foldhash::fast::FixedState>>;
+type OriginParts<'n> =
+    RefCell<Map<(usize, ItemKey), Option<(&'n [u8], &'n [u8])>, foldhash::fast::FixedState>>;
 
 /// The loader the two readers hold: the caller's, with "no record kept" filed in the log, and
 /// each expansion read's origin parts kept for its marks ([`OriginParts`]).
@@ -1378,37 +1646,54 @@ impl<'n> Records<'n> {
     }
 
     fn names_of(&self, krate: usize) -> Option<&NamesRecord<'n>> {
-        self.slots.get(krate)?.names.get_or_init(|| {
-            let proof = match self.load.names_verified(krate) {
-                // Keep a loader's shared bitmap. For an unbound lazy proof, scope_of
-                // already caches each validated view. A bitmap per reader would
-                // zero the entire crate's module inventory on every stretch.
-                Some(proof) => proof,
-                None => {
-                    let Some(bytes) = self.load.names(krate) else {
-                        self.log.put(SourceError::NoRecord { krate, name: self.log.name(krate), which: Which::Names });
-                        return None;
-                    };
-                    match Verified::check(bytes) {
-                        Ok(proof) => proof,
-                        Err(error) => {
-                            self.log.put(SourceError::Names { krate, name: self.log.name(krate), error });
+        self.slots
+            .get(krate)?
+            .names
+            .get_or_init(|| {
+                let proof = match self.load.names_verified(krate) {
+                    // Keep a loader's shared bitmap. For an unbound lazy proof, scope_of
+                    // already caches each validated view. A bitmap per reader would
+                    // zero the entire crate's module inventory on every stretch.
+                    Some(proof) => proof,
+                    None => {
+                        let Some(bytes) = self.load.names(krate) else {
+                            self.log.put(SourceError::NoRecord {
+                                krate,
+                                name: self.log.name(krate),
+                                which: Which::Names,
+                            });
                             return None;
+                        };
+                        match Verified::check(bytes) {
+                            Ok(proof) => proof,
+                            Err(error) => {
+                                self.log.put(SourceError::Names {
+                                    krate,
+                                    name: self.log.name(krate),
+                                    error,
+                                });
+                                return None;
+                            }
                         }
                     }
+                };
+                let expected = *self.keys.get(krate)?;
+                if proof.key() != expected {
+                    self.log.put(SourceError::NamesOwner {
+                        krate,
+                        name: self.log.name(krate),
+                        expected,
+                        found: proof.key(),
+                    });
+                    return None;
                 }
-            };
-            let expected = *self.keys.get(krate)?;
-            if proof.key() != expected {
-                self.log.put(SourceError::NamesOwner { krate, name: self.log.name(krate), expected, found: proof.key() });
-                return None;
-            }
-            let mut decoded = self.names_decoded.get();
-            decoded.crates += 1;
-            decoded.bytes += proof.byte_len();
-            self.names_decoded.set(decoded);
-            Some(Box::new(NamesRecord::open(proof)))
-        }).as_deref()
+                let mut decoded = self.names_decoded.get();
+                decoded.crates += 1;
+                decoded.bytes += proof.byte_len();
+                self.names_decoded.set(decoded);
+                Some(Box::new(NamesRecord::open(proof)))
+            })
+            .as_deref()
     }
 
     fn names_for_key(&self, key: ItemKey) -> Option<&NamesRecord<'n>> {
@@ -1483,7 +1768,11 @@ impl<'n> LoadItems<'n> for Loader<'n> {
     fn load(&self, krate: usize) -> Option<&'n [u8]> {
         let bytes = self.load.items(krate);
         if bytes.is_none() {
-            self.log.put(SourceError::NoRecord { krate, name: self.log.name(krate), which: Which::Items });
+            self.log.put(SourceError::NoRecord {
+                krate,
+                name: self.log.name(krate),
+                which: Which::Items,
+            });
         }
         bytes
     }
@@ -1506,7 +1795,15 @@ impl<'n> LoadItems<'n> for Loader<'n> {
         Some(read.text)
     }
 
-    fn file_items(&self, krate: usize, index: u32, path: PackagePath<'_>, surface: blaze_ids::id::ContentId, edition: Edition, storage: &'n ScopeStorage<'n>) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
+    fn file_items(
+        &self,
+        krate: usize,
+        index: u32,
+        path: PackagePath<'_>,
+        surface: blaze_ids::id::ContentId,
+        edition: Edition,
+        storage: &'n ScopeStorage<'n>,
+    ) -> Result<Option<CurrentFile<'n>>, ItemsRecordError> {
         self.load.file_items(krate, index, path, surface, edition, storage)
     }
 }
@@ -1601,7 +1898,9 @@ pub struct Records<'n> {
     view_langs: OnceCell<(Vec<usize>, blaze_ids::id::ContentId)>,
     slots: Vec<CrateSlot<'n>>,
     scopes: FrozenMap<ItemKey, Box<ScopeView<'n>>, foldhash::fast::FixedState>,
-    enums: RefCell<HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState>>,
+    enums: RefCell<
+        HashMap<ItemKey, blaze_scope::names_record::Variants<'n>, foldhash::fast::FixedState>,
+    >,
     names_decoded: Cell<Decoded>,
     items: RecordItems<'n>,
     keys: &'n [CrateItemKey],
@@ -1643,7 +1942,13 @@ pub struct Records<'n> {
     /// column opened and verified ONCE (rule 74), its view handed out after in O(1). Before
     /// (tempo `engine-check`, 2026-11-17): every head and body site of an expansion re-opened
     /// the column, each open reading every mark and row. At most [`MOST_MARKED_TEXTS`].
-    marks: RefCell<Map<(usize, ItemKey), Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>, foldhash::fast::FixedState>>,
+    marks: RefCell<
+        Map<
+            (usize, ItemKey),
+            Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost>,
+            foldhash::fast::FixedState,
+        >,
+    >,
     /// Origin columns opened so far ([`Opened::origins`]).
     origins_opened: Cell<u64>,
     /// The ONE glob walk's working memory of every path these records resolve
@@ -1658,19 +1963,31 @@ pub struct Records<'n> {
     /// Per-crate written-local item start cache (`local_position::in_source`), built lazily once
     /// per crate on the first written-local source-position lookup so repeated publications do
     /// not rescan every enclosing body in the crate.
-    local_starts: RefCell<Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>, foldhash::fast::FixedState>>,
+    local_starts: RefCell<
+        Map<usize, Result<LocalStarts<'n>, crate::seam::PositionGap>, foldhash::fast::FixedState>,
+    >,
     /// Each member's current text borrows this reader's checked file snapshot.
-    position_members: RefCell<HashMap<ItemKey, HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState>, foldhash::fast::FixedState>>,
+    position_members: RefCell<
+        HashMap<
+            ItemKey,
+            HashMap<ItemKey, MemberOf<'n>, foldhash::fast::FixedState>,
+            foldhash::fast::FixedState,
+        >,
+    >,
     position_lines: RefCell<HashMap<(usize, u32), PositionLines, foldhash::fast::FixedState>>,
     /// Per-(crate, file) source-domain digest (`blaze_scope::resolve::file_id`) memoized by
     /// borrowed snapshot slice identity so repeated `code_id_of` evaluations over one `Records`
     /// reader hash each linked source file at most once.
-    code_file_ids: RefCell<HashMap<(usize, u32), (&'n str, blaze_ids::id::ContentId), foldhash::fast::FixedState>>,
-    }
+    code_file_ids: RefCell<
+        HashMap<(usize, u32), (&'n str, blaze_ids::id::ContentId), foldhash::fast::FixedState>,
+    >,
+}
 
-type LocalStarts<'n> = Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
+type LocalStarts<'n> =
+    Map<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
-type FrozenStarts = HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
+type FrozenStarts =
+    HashMap<blaze_typeck::ItemKey, Option<(ItemKey, u32)>, foldhash::fast::FixedState>;
 
 /// Store only line starts and the extra bytes of multi-byte characters.
 /// Even a single generated line with many positions needs just one scan.
@@ -1703,7 +2020,10 @@ impl PositionLines {
         let start = *self.lines.starts.get(line.checked_sub(1).ok_or(PastText)?).ok_or(PastText)?;
         let extra = |at| self.continuation.partition_point(|&i| i < at);
         let column = byte - start - (extra(byte) - extra(start)) + 1;
-        Ok((u32::try_from(line).map_err(|_| PastText)?, u32::try_from(column).map_err(|_| PastText)?))
+        Ok((
+            u32::try_from(line).map_err(|_| PastText)?,
+            u32::try_from(column).map_err(|_| PastText)?,
+        ))
     }
 }
 
@@ -1717,18 +2037,20 @@ enum ScanCause {
 /// One crate in one immutable native compile. Only keys and offsets cross
 /// worker boundaries. Neither text nor a worker allocator escapes the scan.
 pub struct SharedLocalStarts {
-
     starts: std::sync::OnceLock<Result<FrozenStarts, (PositionGap, Option<ScanCause>)>>,
     files: parking_lot::RwLock<FrozenLines>,
 }
 
 impl SharedLocalStarts {
     pub fn new() -> Self {
-    let alloc = std::alloc::Global;
+        let alloc = std::alloc::Global;
 
         Self {
             starts: std::sync::OnceLock::new(),
-            files: parking_lot::RwLock::new(FrozenLines::with_hasher_in(foldhash::fast::FixedState::default(), alloc)),
+            files: parking_lot::RwLock::new(FrozenLines::with_hasher_in(
+                foldhash::fast::FixedState::default(),
+                alloc,
+            )),
         }
     }
 
@@ -1749,18 +2071,26 @@ impl SharedLocalStarts {
             let scanned = records.scan_local_starts(krate).map_err(|gap| {
                 let errors = records.errors();
                 // Match first_failure's preference for a stale file.
-                let first = errors.iter().find(|e| e.stale_file().is_some()).or_else(|| errors.first());
+                let first =
+                    errors.iter().find(|e| e.stale_file().is_some()).or_else(|| errors.first());
                 let cause = first.map(|e| match e {
-                    SourceError::Items { krate, error, .. } => ScanCause::Items(*krate, error.clone()),
+                    SourceError::Items { krate, error, .. } => {
+                        ScanCause::Items(*krate, error.clone())
+                    }
                     other => {
                         let mut message = String::new();
-                        std::fmt::write(&mut message, format_args!("{other}")).expect("formatting into a String");
+                        std::fmt::write(&mut message, format_args!("{other}"))
+                            .expect("formatting into a String");
                         ScanCause::Diagnostic(message)
                     }
                 });
                 (gap, cause)
             })?;
-            let mut kept = FrozenStarts::with_capacity_and_hasher_in(scanned.len(), foldhash::fast::FixedState::default(), std::alloc::Global);
+            let mut kept = FrozenStarts::with_capacity_and_hasher_in(
+                scanned.len(),
+                foldhash::fast::FixedState::default(),
+                std::alloc::Global,
+            );
             for (key, start) in scanned {
                 kept.insert(key, start);
             }
@@ -1772,11 +2102,13 @@ impl SharedLocalStarts {
                 if let Some(cause) = cause.as_ref().filter(|_| records.log.is_empty()) {
                     records.log.put(match cause {
                         ScanCause::Items(index, error) => SourceError::Items {
-                            krate: *index, name: records.log.name(*index), error: error.clone(),
+                            krate: *index,
+                            name: records.log.name(*index),
+                            error: error.clone(),
                         },
-                        ScanCause::Diagnostic(message) => SourceError::LocalScan {
-                            message: message.to_string(),
-                        },
+                        ScanCause::Diagnostic(message) => {
+                            SourceError::LocalScan { message: message.to_string() }
+                        }
                     });
                 }
                 Err(*gap)
@@ -1807,7 +2139,11 @@ enum SolverSnapshot<'n> {
 }
 
 impl<'n> Records<'n> {
-    pub(super) fn trait_header_len(&self, key: ItemKey, scan: impl FnOnce() -> Option<usize>) -> Option<usize> {
+    pub(super) fn trait_header_len(
+        &self,
+        key: ItemKey,
+        scan: impl FnOnce() -> Option<usize>,
+    ) -> Option<usize> {
         if let Some(&len) = self.trait_headers.borrow().get(&key) {
             return len;
         }
@@ -1827,7 +2163,10 @@ impl<'n> Records<'n> {
         &self.method_views_active
     }
 
-    pub(super) fn method_views(&'n self, scope: &[usize]) -> Option<(&'n super::borrows::MethodViews, &'n [usize], blaze_ids::id::ContentId)> {
+    pub(super) fn method_views(
+        &'n self,
+        scope: &[usize],
+    ) -> Option<(&'n super::borrows::MethodViews, &'n [usize], blaze_ids::id::ContentId)> {
         let views = self.method_views.get()?;
         let (langs, identity) = match self.view_langs.get() {
             Some((langs, identity)) if langs == scope => (langs.as_slice(), *identity),
@@ -1839,7 +2178,8 @@ impl<'n> Records<'n> {
                 for &krate in scope {
                     hash.id(&self.keys.get(krate)?.0);
                 }
-                let (langs, identity) = self.view_langs.get_or_init(|| (scope.to_vec(), hash.finish()));
+                let (langs, identity) =
+                    self.view_langs.get_or_init(|| (scope.to_vec(), hash.finish()));
                 (langs.as_slice(), *identity)
             }
         };
@@ -1850,20 +2190,30 @@ impl<'n> Records<'n> {
     /// The group must have a single ordered crate inventory, immutable records,
     /// proc-macro flags and shelf generation. Never keep the slot in a BSF1 front
     /// or reuse it in another request, even for the same member.
-    pub fn share_solver_snapshot(&self, tables: &'n super::buckets::TableSet<'n>, group: &'n std::sync::OnceLock<Option<blaze_ids::id::ContentId>>) {
+    pub fn share_solver_snapshot(
+        &self,
+        tables: &'n super::buckets::TableSet<'n>,
+        group: &'n std::sync::OnceLock<Option<blaze_ids::id::ContentId>>,
+    ) {
         self.solver_snapshot.set(Some(SolverSnapshot::Shared { tables, group }));
     }
 
     /// A fault-injected reader no longer answers the immutable records.
     fn solver_snapshot_intact(&self) -> bool {
-        !self.stale_scratch.get() && !self.reread_origins.get()
-            && self.no_impls.get().is_none() && self.no_bucket_impl.get().is_none()
-            && self.no_item.get().is_none() && self.no_lifetimes.get().is_none()
+        !self.stale_scratch.get()
+            && !self.reread_origins.get()
+            && self.no_impls.get().is_none()
+            && self.no_bucket_impl.get().is_none()
+            && self.no_item.get().is_none()
+            && self.no_lifetimes.get().is_none()
     }
 
     /// Bind the proof to this reader, even when a BSF1 front survives an edit.
     /// Reference equality only validates the memo. No address enters the key.
-    pub fn solver_snapshot(&self, tables: Option<&'n super::buckets::TableSet<'n>>) -> Option<blaze_ids::id::ContentId> {
+    pub fn solver_snapshot(
+        &self,
+        tables: Option<&'n super::buckets::TableSet<'n>>,
+    ) -> Option<blaze_ids::id::ContentId> {
         if !self.solver_snapshot_intact() {
             return None;
         }
@@ -1878,14 +2228,20 @@ impl<'n> Records<'n> {
                 h.update(&[u8::from(proc_macro)]);
                 // Same inventory as the member group's SharedAnyFilter.
                 // Host-only macro dependencies have no target impl table.
-                if let Some(tables) = tables.filter(|_| super::linked::links_unit(i == 0, proc_macro)) {
+                if let Some(tables) =
+                    tables.filter(|_| super::linked::links_unit(i == 0, proc_macro))
+                {
                     let id = match tables.content_id(*key) {
                         Ok(id) => id,
                         Err(unavailable) => {
                             // A partial shelf cannot certify a shared proof. A supplied
                             // but malformed frame also invalidates this reader's answer.
                             if let Some(error) = unavailable.frame {
-                                self.log.put(SourceError::ImplFrame { krate: i, name: self.log.name(i), error });
+                                self.log.put(SourceError::ImplFrame {
+                                    krate: i,
+                                    name: self.log.name(i),
+                                    error,
+                                });
                             }
                             return None;
                         }
@@ -1923,13 +2279,24 @@ impl<'n> Records<'n> {
 
     /// `keys`: each crate's key by index (index 0 the program's own), as `load` and `log` know
     /// the crates. Nothing is read here.
-    pub fn new(keys: &'n [CrateItemKey], load: &'n dyn Load<'n>, log: &'n Log<'n>, storage: &'n RecordsStorage<'n>) -> Records<'n> {
-
-        let origin_parts = Rc::new(RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
-        let loader = storage.loaders.push_get(Box::new(Loader { load, log, origins: Rc::clone(&origin_parts) }));
+    pub fn new(
+        keys: &'n [CrateItemKey],
+        load: &'n dyn Load<'n>,
+        log: &'n Log<'n>,
+        storage: &'n RecordsStorage<'n>,
+    ) -> Records<'n> {
+        let origin_parts =
+            Rc::new(RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))));
+        let loader = storage.loaders.push_get(Box::new(Loader {
+            load,
+            log,
+            origins: Rc::clone(&origin_parts),
+        }));
         let slots = keys.iter().map(|_| CrateSlot::default()).collect();
         Records {
-            trait_headers: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
+            trait_headers: RefCell::new(
+                HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            ),
             method_views: Cell::new(None),
             method_views_active: Cell::new(false),
             view_langs: OnceCell::new(),
@@ -1958,9 +2325,15 @@ impl<'n> Records<'n> {
             scratch: RefCell::new(ThroughScratch::new()),
             extensions: BoundedMemo::new(keys.len()),
             local_starts: RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
-            position_members: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
-            position_lines: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
-            code_file_ids: RefCell::new(HashMap::with_hasher(foldhash::fast::FixedState::default())),
+            position_members: RefCell::new(HashMap::with_hasher(
+                foldhash::fast::FixedState::default(),
+            )),
+            position_lines: RefCell::new(HashMap::with_hasher(
+                foldhash::fast::FixedState::default(),
+            )),
+            code_file_ids: RefCell::new(
+                HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            ),
         }
     }
 
@@ -1985,7 +2358,12 @@ impl<'n> Records<'n> {
     /// [`NamesSource::walk`] with a fresh scratch for this one path (`names::path`), the held
     /// one untouched: the oracle tests/front2_walk_scratch.rs compares the held walk with.
     #[doc(hidden)]
-    pub fn walk_fresh(&'n self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    pub fn walk_fresh(
+        &'n self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         names::path(self, module, ns, written)
     }
 
@@ -2058,11 +2436,20 @@ impl<'n> Records<'n> {
             let index = errors.iter().position(|error| error.stale_file().is_some()).unwrap_or(0);
             (index, errors.as_slice().get(index)?.stale_file())
         };
-        let path = stale.map(|(krate, file)| {
-            let missing = || ItemsRecordError::Short { what: "a file row", at: usize::try_from(file).unwrap_or(usize::MAX) };
-            let row = self.items_of(krate).ok_or_else(missing)?.file_surface(file)?.ok_or_else(missing)?;
-            Ok(row.shown)
-        }).transpose();
+        let path = stale
+            .map(|(krate, file)| {
+                let missing = || ItemsRecordError::Short {
+                    what: "a file row",
+                    at: usize::try_from(file).unwrap_or(usize::MAX),
+                };
+                let row = self
+                    .items_of(krate)
+                    .ok_or_else(missing)?
+                    .file_surface(file)?
+                    .ok_or_else(missing)?;
+                Ok(row.shown)
+            })
+            .transpose();
         Some(Failure { log: self.log, index, path })
     }
 
@@ -2085,7 +2472,11 @@ impl<'n> Records<'n> {
     /// The WHOLE text's digest is what this asks: a file with any byte changed is refused.
     /// A reader that reads the items in a file one by one asks [`Records::file_now`]
     /// (item_grain.rs) instead.
-    pub(crate) fn whole_text(&'n self, krate: usize, at: blaze_scope::resolve::At) -> Option<&'n str> {
+    pub(crate) fn whole_text(
+        &'n self,
+        krate: usize,
+        at: blaze_scope::resolve::At,
+    ) -> Option<&'n str> {
         self.items_of(krate)?;
         self.read(krate, self.items.whole(krate, at))
     }
@@ -2102,7 +2493,11 @@ impl<'n> Records<'n> {
         let record = self.items_of(krate)?;
         let row = self.read(krate, record.identity(key))??;
         let Some(at) = row.at else {
-            self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: ItemsRecordError::NoPlace { key } });
+            self.log.put(SourceError::Items {
+                krate,
+                name: self.log.name(krate),
+                error: ItemsRecordError::NoPlace { key },
+            });
             return None;
         };
         Some(at)
@@ -2117,7 +2512,11 @@ impl<'n> Records<'n> {
     /// items_record.rs `item_span`, `current_file`: a file whose surface moved is refused).
     /// `false`: no such owner, or its rows do not read; a row that does not read is filed in the
     /// log, which voids the result, and the rest are still given.
-    pub fn each_member_row(&'n self, owner: ItemKey, each: &mut dyn FnMut(&blaze_scope::items_record::MemberRow<'n>)) -> bool {
+    pub fn each_member_row(
+        &'n self,
+        owner: ItemKey,
+        each: &mut dyn FnMut(&blaze_scope::items_record::MemberRow<'n>),
+    ) -> bool {
         let Some(krate) = self.items.crate_of(owner) else { return false };
         if self.items_of(krate).is_none() {
             return false;
@@ -2133,7 +2532,13 @@ impl<'n> Records<'n> {
     /// [`NamesSource::walk`] with every cell the walk consults put in `sink` (blaze-scope
     /// names_cells.rs `Logged`, the one seam a reader by cell walks through): what the
     /// read-only view (front2 tables/view.rs) answers a path from.
-    pub(crate) fn walk_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    pub(crate) fn walk_logged(
+        &'n self,
+        sink: &dyn blaze_scope::names_cells::CellSink,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         // The segments are read for the call alone ([`Records::walk`]'s note); the glob walk's
         // memory is the records' one scratch.
@@ -2141,9 +2546,22 @@ impl<'n> Records<'n> {
     }
 
     /// Complete a logged or unlogged macro walk from the same defining item.
-    pub(super) fn resolved_macro(&'n self, module: ItemKey, len: usize, found: Resolved) -> Result<MacroAt<'n>, PathError> {
-        let def = found.whole(len).ok_or(PathError { module, at: found.consumed, why: Why::NotAModule })?;
-        let unread = || PathError { module, at: len.saturating_sub(1), why: Why::NotRead { module: def.key, layer: Unheld::Step } };
+    pub(super) fn resolved_macro(
+        &'n self,
+        module: ItemKey,
+        len: usize,
+        found: Resolved,
+    ) -> Result<MacroAt<'n>, PathError> {
+        let def = found.whole(len).ok_or(PathError {
+            module,
+            at: found.consumed,
+            why: Why::NotAModule,
+        })?;
+        let unread = || PathError {
+            module,
+            at: len.saturating_sub(1),
+            why: Why::NotRead { module: def.key, layer: Unheld::Step },
+        };
         let krate = self.items.crate_of(def.key).ok_or_else(unread)?;
         // No record: the loader filed `NoRecord`; the path is then one into a crate not read.
         let record = self.items_of(krate).ok_or_else(unread)?;
@@ -2151,30 +2569,55 @@ impl<'n> Records<'n> {
             self.log.put(SourceError::Items { krate, name: self.log.name(krate), error });
             unread()
         })?;
-        Ok(MacroAt { krate, def, src, crate_key: record.key(), proc_key: record.proc_key(), edition: record.edition() })
+        Ok(MacroAt {
+            krate,
+            def,
+            src,
+            crate_key: record.key(),
+            proc_key: record.proc_key(),
+            edition: record.edition(),
+        })
     }
 
     /// [`NamesSource::written_module`] with every cell consulted put in `sink`.
-    pub(crate) fn written_module_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey, n: u8) -> Result<ItemKey, PathError> {
+    pub(crate) fn written_module_logged(
+        &'n self,
+        sink: &dyn blaze_scope::names_cells::CellSink,
+        module: ItemKey,
+        n: u8,
+    ) -> Result<ItemKey, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::written_module::<&'n str, _>(&logged, module, n)
     }
 
     /// [`NamesSource::traits_in_scope`] with every cell consulted put in `sink`.
-    pub(crate) fn traits_in_scope_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, module: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub(crate) fn traits_in_scope_logged(
+        &'n self,
+        sink: &dyn blaze_scope::names_cells::CellSink,
+        module: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::traits_in_scope::<&'n str, _>(&logged, module)
     }
 
     /// [`NamesSource::traits_exported_for`] with every cell consulted put in `sink`.
-    pub(crate) fn traits_exported_for_logged(&'n self, sink: &dyn blaze_scope::names_cells::CellSink, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    pub(crate) fn traits_exported_for_logged(
+        &'n self,
+        sink: &dyn blaze_scope::names_cells::CellSink,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError> {
         let logged = blaze_scope::names_cells::Logged { world: self, log: sink };
         names::traits_exported_for::<&'n str, _>(&logged, target, caller)
     }
 
     /// What was opened and decoded so far.
     pub fn opened(&self) -> Opened {
-        Opened { names: self.names_decoded.get(), items: self.items.decoded(), origins: self.origins_opened.get() }
+        Opened {
+            names: self.names_decoded.get(),
+            items: self.items.decoded(),
+            origins: self.origins_opened.get(),
+        }
     }
 
     /// PLANTED BUG, for tests/front2_records.rs only: crate `krate`'s impl rows are withheld
@@ -2225,7 +2668,11 @@ impl<'n> Records<'n> {
         match answer {
             Ok(t) => Some(t),
             Err(error) => {
-                self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: error.into() });
+                self.log.put(SourceError::Items {
+                    krate,
+                    name: self.log.name(krate),
+                    error: error.into(),
+                });
                 None
             }
         }
@@ -2233,7 +2680,13 @@ impl<'n> Records<'n> {
 
     /// In a table of `count` rows sorted by key (`key_at(i)` is row `i`'s key, `None` where the
     /// row did not read: its error is filed), the one key that begins with `first`.
-    fn one_beginning(&self, krate: usize, first: [u8; 16], count: usize, key_at: &dyn Fn(usize) -> Option<ItemKey>) -> Beginning {
+    fn one_beginning(
+        &self,
+        krate: usize,
+        first: [u8; 16],
+        count: usize,
+        key_at: &dyn Fn(usize) -> Option<ItemKey>,
+    ) -> Beginning {
         // The first row whose key's first 16 bytes are not below `first`.
         let (mut lo, mut hi) = (0usize, count);
         while lo < hi {
@@ -2256,7 +2709,12 @@ impl<'n> Records<'n> {
         if lo + 1 < count {
             let Some(next) = key_at(lo + 1) else { return Beginning::Void };
             if first_16(next) == first {
-                self.log.put(SourceError::KeysBeginAlike { krate, name: self.log.name(krate), first: key, second: next });
+                self.log.put(SourceError::KeysBeginAlike {
+                    krate,
+                    name: self.log.name(krate),
+                    first: key,
+                    second: next,
+                });
                 return Beginning::Void;
             }
         }
@@ -2280,19 +2738,22 @@ impl<'n> Records<'n> {
         let Some(record) = self.items_of(krate) else {
             return Err(Voided);
         };
-        let item_at = |i: usize| self.read(krate, record.identity_at(i)).flatten().map(|row| row.key);
+        let item_at =
+            |i: usize| self.read(krate, record.identity_at(i)).flatten().map(|row| row.key);
         match self.one_beginning(krate, first, record.items(), &item_at) {
             Beginning::One(key) => return Ok(Some(key)),
             Beginning::Void => return Err(Voided),
             Beginning::Absent => {}
         }
-        let module_at = |i: usize| self.read(krate, record.module_at(i)).flatten().map(|row| row.key);
+        let module_at =
+            |i: usize| self.read(krate, record.module_at(i)).flatten().map(|row| row.key);
         match self.one_beginning(krate, first, record.modules(), &module_at) {
             Beginning::One(key) => return Ok(Some(key)),
             Beginning::Void => return Err(Voided),
             Beginning::Absent => {}
         }
-        let variant_at = |i: usize| self.read(krate, record.variant_at(i)).flatten().map(|row| row.0);
+        let variant_at =
+            |i: usize| self.read(krate, record.variant_at(i)).flatten().map(|row| row.0);
         match self.one_beginning(krate, first, record.variant_rows(), &variant_at) {
             Beginning::One(key) => Ok(Some(key)),
             Beginning::Absent => Ok(None),
@@ -2326,11 +2787,12 @@ impl<'n> Records<'n> {
         if self.incoherent.get().is_some() {
             return;
         }
-        let marked = |krate: usize| self.items_of(krate).is_some_and(|record| record.may_write_incoherent());
+        let marked =
+            |krate: usize| self.items_of(krate).is_some_and(|record| record.may_write_incoherent());
         let crates = lang_crates.iter().copied().filter(|&krate| marked(krate)).collect();
         // The fact's digest: each crate asked, by key, with its answer.
         let mut bytes = Vec::new();
-        { 
+        {
             for krate in lang_crates.iter() {
                 if let Some(key) = self.keys.get(*krate) {
                     bytes.extend_from_slice(&key.0.0);
@@ -2338,7 +2800,10 @@ impl<'n> Records<'n> {
                 }
             }
         };
-        let _ = self.incoherent.set((crates, blaze_ids::id::ContentId::of("blaze-ladder front2 incoherent crates 1", &bytes)));
+        let _ = self.incoherent.set((
+            crates,
+            blaze_ids::id::ContentId::of("blaze-ladder front2 incoherent crates 1", &bytes),
+        ));
     }
 
     /// PLANTED BUG, for tests/front2_records.rs only: the bucket row of impl `key` is withheld
@@ -2450,14 +2915,20 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             let mut files = Vec::with_capacity(record.files());
             for i in 0..record.files() {
                 let file = u32::try_from(i).map_err(|_| Reason::FileIndexOverflow)?;
-                let package = self.file_paths(krate, file).ok_or(Reason::MissingFilePath)?.package.as_str();
+                let package =
+                    self.file_paths(krate, file).ok_or(Reason::MissingFilePath)?.package.as_str();
                 let text = self.file_text(krate, file).ok_or(Reason::MissingFileText)?;
                 files.push(CodeFile { package, id: self.code_file_id(krate, file, text) });
             }
             let mut macros = Vec::with_capacity(record.macros());
             for i in 0..record.macros() {
-                let row = self.read(krate, record.macro_at(i)).flatten().ok_or(Reason::UnreadableMacro)?;
-                let definition = self.read(krate, self.items.macro_src(row.key)).flatten()
+                let row = self
+                    .read(krate, record.macro_at(i))
+                    .flatten()
+                    .ok_or(Reason::UnreadableMacro)?;
+                let definition = self
+                    .read(krate, self.items.macro_src(row.key))
+                    .flatten()
                     .ok_or(Reason::MissingMacroSource(row.key))?;
                 macros.push((row.key, definition));
             }
@@ -2467,22 +2938,31 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             let mut bodies = Vec::with_capacity(record.items());
             let mut cursor = 0;
             for i in 0..record.items() {
-                let row = self.read(krate, record.item_at(i)).flatten().ok_or(Reason::UnreadableItem)?;
+                let row =
+                    self.read(krate, record.item_at(i)).flatten().ok_or(Reason::UnreadableItem)?;
                 if !scans_body(row.kind) {
                     continue;
                 }
                 let span = row.text.ok_or(Reason::MissingItemSpan(row.key))?;
                 let text = self.span_now(krate, span).ok_or(Reason::MissingItemText(row.key))?;
                 bodies.push(CodeBody { owner: row.key, module: row.module, key: row.key, text });
-                let members = self.read(krate, record.members_for_item(&mut cursor, row.key))
+                let members = self
+                    .read(krate, record.members_for_item(&mut cursor, row.key))
                     .ok_or(Reason::UnreadableMemberRange(row.key))?;
                 let Some(members) = members else { continue };
                 for member in members.iter() {
-                    let member = self.read(krate, member).ok_or(Reason::UnreadableMember(row.key))?;
+                    let member =
+                        self.read(krate, member).ok_or(Reason::UnreadableMember(row.key))?;
                     if member.written_by.is_some() {
-                        let (_, text) = self.member_now(krate, row.key, &member)
+                        let (_, text) = self
+                            .member_now(krate, row.key, &member)
                             .ok_or(Reason::MissingMemberText(member.key))?;
-                        bodies.push(CodeBody { owner: row.key, module: row.module, key: member.key, text });
+                        bodies.push(CodeBody {
+                            owner: row.key,
+                            module: row.module,
+                            key: member.key,
+                            text,
+                        });
                     }
                 }
             }
@@ -2607,7 +3087,10 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// the names library's, already made) adds no link. `extern crate name as _;` binds no
     /// name, so no scope holds it: such a crate is linked only if something else names it
     /// (the end form: the items record's `extern crate` row with its target crate).
-    fn linked(self, roots: &[usize]) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
+    fn linked(
+        self,
+        roots: &[usize],
+    ) -> Option<Result<super::linked::Linked, super::linked::RootsError>> {
         self.linked_logged(roots, |_| {})
     }
 
@@ -2653,7 +3136,12 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
     /// `World<N>` for EVERY name type `N` (blaze-scope names_record.rs: its scope and variant
     /// views compare the name's bytes in place), so the walk's `N` is the caller's `&'w str` and
     /// no segment is copied to the records' lifetime; `Resolved` and `PathError` hold none.
-    fn walk(self, module: ItemKey, ns: Namespace, written: Written<'_, &str>) -> Result<Resolved, PathError> {
+    fn walk(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        written: Written<'_, &str>,
+    ) -> Result<Resolved, PathError> {
         names::path_in(self, module, ns, written, &mut self.scratch.borrow_mut())
     }
 
@@ -2661,11 +3149,18 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         names::written_module::<&'n str, _>(self, module, n)
     }
 
-    fn traits_in_scope(self, module: ItemKey) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
+    fn traits_in_scope(
+        self,
+        module: ItemKey,
+    ) -> Result<impl core::ops::Deref<Target = [ItemKey]>, PathError> {
         names::traits_in_scope::<&'n str, _>(self, module)
     }
 
-    fn traits_exported_for(self, target: ItemKey, caller: ItemKey) -> Result<Vec<ItemKey>, PathError> {
+    fn traits_exported_for(
+        self,
+        target: ItemKey,
+        caller: ItemKey,
+    ) -> Result<Vec<ItemKey>, PathError> {
         names::traits_exported_for::<&'n str, _>(self, target, caller)
     }
 
@@ -2706,7 +3201,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         // body, leaves its row standing at today's place; a moved head is refused by name.
         let row = self.row_now(krate, key)?;
         let Some(span) = row.text else {
-            self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: ItemsRecordError::NoPlace { key } });
+            self.log.put(SourceError::Items {
+                krate,
+                name: self.log.name(krate),
+                error: ItemsRecordError::NoPlace { key },
+            });
             return None;
         };
         let text = self.span_now(krate, span)?;
@@ -2714,7 +3213,14 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             Some(header) => Some(self.span_now(krate, header)?),
             None => None,
         };
-        Some(ItemText { key, module: row.module, item: row.outline, name: row.name, impl_header, text })
+        Some(ItemText {
+            key,
+            module: row.module,
+            item: row.outline,
+            name: row.name,
+            impl_header,
+            text,
+        })
     }
 
     fn name_of(self, key: ItemKey) -> Option<&'n str> {
@@ -2742,7 +3248,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         // Today's place (item_grain.rs): the row's span is in today's text of its file.
         let row = self.row_now(krate, key)?;
         let Some(span) = row.text else {
-            self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: ItemsRecordError::NoPlace { key } });
+            self.log.put(SourceError::Items {
+                krate,
+                name: self.log.name(krate),
+                error: ItemsRecordError::NoPlace { key },
+            });
             return None;
         };
         Some((span.at, span.start))
@@ -2754,7 +3264,14 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         match self.read(krate, record.file_surface(file))? {
             Some(row) => Some(FilePaths { package: row.path, shown: row.shown }),
             None => {
-                self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: ItemsRecordError::Short { what: "a file row", at: usize::try_from(file).unwrap_or(usize::MAX) } });
+                self.log.put(SourceError::Items {
+                    krate,
+                    name: self.log.name(krate),
+                    error: ItemsRecordError::Short {
+                        what: "a file row",
+                        at: usize::try_from(file).unwrap_or(usize::MAX),
+                    },
+                });
                 None
             }
         }
@@ -2766,7 +3283,12 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.file_now(krate, file)
     }
 
-    fn indexed_position(self, krate: usize, file: u32, byte: u32) -> Option<Result<(u32, u32), crate::seam::PositionGap>> {
+    fn indexed_position(
+        self,
+        krate: usize,
+        file: u32,
+        byte: u32,
+    ) -> Option<Result<(u32, u32), crate::seam::PositionGap>> {
         let Some(text) = self.file_now(krate, file) else {
             return Some(Err(crate::seam::PositionGap::NoFile));
         };
@@ -2783,7 +3305,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         Some(index.at(text, byte))
     }
 
-    fn member_beginning(self, krate: usize, item: blaze_typeck::ItemKey) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
+    fn member_beginning(
+        self,
+        krate: usize,
+        item: blaze_typeck::ItemKey,
+    ) -> Result<Option<ItemKey>, crate::seam::PositionGap> {
         use crate::seam::PositionGap;
         // A failed item-prefix read invalidates the lookup, even when a
         // different table has a row beginning with those bytes.
@@ -2819,7 +3345,8 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         let mut rows = HashMap::with_hasher(foldhash::fast::FixedState::default());
         if !self.each_member(owner, &mut |member| {
             rows.insert(member.key, member);
-        }) || !self.log.is_empty() {
+        }) || !self.log.is_empty()
+        {
             return None;
         }
         let found = rows.get(&key).copied();
@@ -2827,7 +3354,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         found
     }
 
-    fn enclosing_keys(self, krate: usize, mut visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>) -> Result<(), crate::seam::PositionGap> {
+    fn enclosing_keys(
+        self,
+        krate: usize,
+        mut visit: impl FnMut(ItemKey) -> Result<(), crate::seam::PositionGap>,
+    ) -> Result<(), crate::seam::PositionGap> {
         use crate::seam::PositionGap;
         let record = self.items_record(krate).ok_or(PositionGap::NoItem)?;
         for key in record.enclosing_keys() {
@@ -2846,7 +3377,10 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
         if !self.local_starts.borrow().contains_key(&krate) {
             let built = self.scan_local_starts(krate).map(|starts| {
-                let mut kept = Map::with_capacity_and_hasher(starts.len(), foldhash::fast::FixedState::default());
+                let mut kept = Map::with_capacity_and_hasher(
+                    starts.len(),
+                    foldhash::fast::FixedState::default(),
+                );
                 for (key, start) in starts {
                     kept.insert(key, start);
                 }
@@ -2869,7 +3403,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.whole_text(krate, blaze_scope::resolve::At::Expansion(call))
     }
 
-    fn call_origin(self, krate: usize, call: ItemKey) -> Result<super::expansion_origin::CallOrigin<'n>, super::expansion_origin::Unmapped> {
+    fn call_origin(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<super::expansion_origin::CallOrigin<'n>, super::expansion_origin::Unmapped> {
         // The origins' two parts as `call_text` reads them: those the text's read brought
         // (`OriginParts`), peeked as `text_marks` peeks them; else one loader read.
         // The calling entry is then found in the items record and today's text of its file
@@ -2926,7 +3464,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
     }
 
-    fn text_marks(self, krate: usize, call: ItemKey) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost> {
+    fn text_marks(
+        self,
+        krate: usize,
+        call: ItemKey,
+    ) -> Result<Option<blaze_scope::crate_roots::TextMarks<'n>>, super::item_site::MarksLost> {
         // Asked before: the opened view, O(1) (the field's docs).
         if let Some(answer) = self.marks.borrow().get(&(krate, call)) {
             return *answer;
@@ -2941,7 +3483,9 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             // once, never a second store read past the memo (D149 piece I4, rule 77). A text the
             // record does not keep or that moved is filed in the log there, which voids the
             // result, and the marks are lost by name.
-            let text = self.whole_text(krate, blaze_scope::resolve::At::Expansion(call)).ok_or(MarksLost::NoExpansion { call })?;
+            let text = self
+                .whole_text(krate, blaze_scope::resolve::At::Expansion(call))
+                .ok_or(MarksLost::NoExpansion { call })?;
             // The origin parts the SAME read brought (`Loader`'s `LoadItems::expansion` kept
             // them, F4): one store read of the record serves the text and its marks. The text
             // read above went through the loader (only it fills the items memo of these
@@ -2952,7 +3496,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             // answered `NoExpansion`, disagreeing with the first.
             let kept = self.origin_parts.borrow().get(&(krate, call)).copied();
             // The planted bug (tests/front2_token_mark_bodies.rs): the second read F4 removed.
-            let kept = if self.reread_origins.get() { self.load.expansion(krate, call).map(|read| read.origins) } else { kept };
+            let kept = if self.reread_origins.get() {
+                self.load.expansion(krate, call).map(|read| read.origins)
+            } else {
+                kept
+            };
             let Some(parts) = kept else {
                 self.gap("`text_marks`: the origin parts of an expansion text read through the records' loader were not kept beside it (source.rs `OriginParts`)", Some(call));
                 return Err(MarksLost::NoExpansion { call });
@@ -2966,12 +3514,16 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                 None | Some(([], _)) => Ok(None),
                 Some((call_part, column)) => {
                     self.origins_opened.set(self.origins_opened.get() + 1);
-                    let column = OriginsView::open_parts(call_part, column).map(|view| view.column).map_err(|error| RootsLost::NoOrigins { error });
+                    let column = OriginsView::open_parts(call_part, column)
+                        .map(|view| view.column)
+                        .map_err(|error| RootsLost::NoOrigins { error });
                     marks_of_column(call, text, column)
                 }
             }
         })();
-        { self.marks.borrow_mut().insert((krate, call), answer) };
+        {
+            self.marks.borrow_mut().insert((krate, call), answer)
+        };
         answer
     }
 
@@ -2993,10 +3545,25 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
             // Only a fn or a static can be a foreign item: its items row's `foreign` field
             // (`Records::block_abi`), which needs no text read.
             ItemKind::Function | ItemKind::Static => self.block_abi(key),
-            ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::Trait | ItemKind::TraitAlias
-            | ItemKind::Impl | ItemKind::Const | ItemKind::TypeAlias | ItemKind::Macro2
-            | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use | ItemKind::ExternCrate | ItemKind::Variant
-            | ItemKind::Field | ItemKind::ExternBlock | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => Some(None),
+            ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Union
+            | ItemKind::Trait
+            | ItemKind::TraitAlias
+            | ItemKind::Impl
+            | ItemKind::Const
+            | ItemKind::TypeAlias
+            | ItemKind::Macro2
+            | ItemKind::Module
+            | ItemKind::MacroRules
+            | ItemKind::Use
+            | ItemKind::ExternCrate
+            | ItemKind::Variant
+            | ItemKind::Field
+            | ItemKind::ExternBlock
+            | ItemKind::MacroCall
+            | ItemKind::Error
+            | ItemKind::Unhandled => Some(None),
         }
     }
 
@@ -3129,7 +3696,10 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
                     None => continue,
                 },
                 None => {
-                    self.gap("an impl's header text (its item row has no header range)", Some(row.key));
+                    self.gap(
+                        "an impl's header text (its item row has no header range)",
+                        Some(row.key),
+                    );
                     continue;
                 }
             };
@@ -3141,7 +3711,12 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         true
     }
 
-    fn bucket(self, krate: usize, key: &blaze_scope::items_record::buckets::BucketKey, each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl)) -> Option<blaze_ids::id::ContentId> {
+    fn bucket(
+        self,
+        krate: usize,
+        key: &blaze_scope::items_record::buckets::BucketKey,
+        each: &mut dyn FnMut(blaze_scope::items_record::buckets::BucketImpl),
+    ) -> Option<blaze_ids::id::ContentId> {
         // No record: the loader filed `NoRecord` the one time it was asked.
         let record = self.items_of(krate)?;
         if self.no_impls.get() != Some(krate) {
@@ -3155,7 +3730,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.read(krate, record.bucket_digest(key))
     }
 
-    fn unfiled(self, krate: usize, each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled)) -> Option<blaze_ids::id::ContentId> {
+    fn unfiled(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(ImplRow<'n>, blaze_scope::items_record::buckets::NotFiled),
+    ) -> Option<blaze_ids::id::ContentId> {
         let record = self.items_of(krate)?;
         if self.no_impls.get() != Some(krate) {
             let mut i = 0;
@@ -3211,11 +3790,19 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
     }
 
-    fn macro_body_of(self, module: ItemKey, written: Written<'_, &str>) -> Result<Option<MacroBody<'n>>, PathError> {
+    fn macro_body_of(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<Option<MacroBody<'n>>, PathError> {
         Ok(self.macro_at(module, written)?.src.map(|s| s.body))
     }
 
-    fn macro_at(self, module: ItemKey, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
+    fn macro_at(
+        self,
+        module: ItemKey,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
         let found = self.walk(module, Namespace::Macros, written)?;
         self.resolved_macro(module, written.segments.len(), found)
     }
@@ -3224,10 +3811,13 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.scope_of(module)?.mark(body)
     }
 
-    fn body_macro_at(self, module: ItemKey, cut: Option<u32>, written: Written<'_, &str>) -> Result<MacroAt<'n>, PathError> {
-        let found = (|| {
-            names::body_macro_path(self, module, cut, written)
-        })()?;
+    fn body_macro_at(
+        self,
+        module: ItemKey,
+        cut: Option<u32>,
+        written: Written<'_, &str>,
+    ) -> Result<MacroAt<'n>, PathError> {
+        let found = (|| names::body_macro_path(self, module, cut, written))()?;
         self.resolved_macro(module, written.segments.len(), found)
     }
 
@@ -3248,7 +3838,10 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         match names.failed(call) {
             Ok(row) => row,
             Err(_) => {
-                self.gap("failed_call: a names record's failed-call row did not decode", Some(call));
+                self.gap(
+                    "failed_call: a names record's failed-call row did not decode",
+                    Some(call),
+                );
                 None
             }
         }
@@ -3275,7 +3868,11 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         true
     }
 
-    fn each_export_candidate(self, krate: usize, each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool)) -> bool {
+    fn each_export_candidate(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(ItemKey, Option<&'n str>, bool, bool),
+    ) -> bool {
         let Some(record) = self.items_of(krate) else { return false };
         if record.proc_macro() {
             return true;
@@ -3283,7 +3880,12 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         self.read(krate, record.each_export_candidate(each)).is_some()
     }
 
-    fn block_binding(self, module: ItemKey, ns: Namespace, name: &str) -> Option<Option<blaze_surface::Binding>> {
+    fn block_binding(
+        self,
+        module: ItemKey,
+        ns: Namespace,
+        name: &str,
+    ) -> Option<Option<blaze_surface::Binding>> {
         Some(self.scope_of(module)?.get(ns, name))
     }
 
@@ -3339,7 +3941,8 @@ impl<'n> NamesSource<'n> for &'n Records<'n> {
         }
         let krate = self.items.crate_of(trait_)?;
         let record = self.items_of(krate)?;
-        self.read(krate, record.assoc_lifetimes(trait_, |m| blaze_typeck::Name::of(m) == name))?.map(u32::from)
+        self.read(krate, record.assoc_lifetimes(trait_, |m| blaze_typeck::Name::of(m) == name))?
+            .map(u32::from)
     }
 }
 
@@ -3356,9 +3959,9 @@ mod tests {
     use blaze_unit_graph::{Implicit, Prelude, StdIs};
 
     use super::{
-        Decoded, ItemKey, ItemsRecordError, Load, LoadedExpansion, Log, MOST_ERRORS,
-        ModuleOrigin, NamesSource, Namespace, PackagePath, PathError, PositionLines, Records,
-        SourceError, Why, World, Written,
+        Decoded, ItemKey, ItemsRecordError, Load, LoadedExpansion, Log, MOST_ERRORS, ModuleOrigin,
+        NamesSource, Namespace, PackagePath, PathError, PositionLines, Records, SourceError, Why,
+        World, Written,
     };
 
     const LIB_SRC: &str = "#![no_core]\npub struct Alpha;\n";
@@ -3445,7 +4048,11 @@ mod tests {
             name: "lib",
             key: keys[0],
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/lib.rs",
             shown_from: "/",
             features: &[],
@@ -3453,12 +4060,21 @@ mod tests {
             cfg: &[],
             script: None,
         }];
-        let solved = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &Source, &blaze_scope::task::Serial, bump), "solve");
+        let solved = crate::must_ok(
+            resolve_crates(&inputs, Sysroot::default(), &Source, &blaze_scope::task::Serial, bump),
+            "solve",
+        );
         let root = crate::must_some(solved.try_root(0), "root module");
-        let names = aligned(&crate::must_ok(names_record::encode(&solved.crates()[0]), "names"), bump);
+        let names =
+            aligned(&crate::must_ok(names_record::encode(&solved.crates()[0]), "names"), bump);
         let load = FastLoad {
-            names_bytes: &[names], proofs: &[], items_bytes: &[], proc_macros: &[], use_fast: false,
-            names_calls: Cell::new(0), items_calls: Cell::new(0),
+            names_bytes: &[names],
+            proofs: &[],
+            items_bytes: &[],
+            proc_macros: &[],
+            use_fast: false,
+            names_calls: Cell::new(0),
+            items_calls: Cell::new(0),
         };
         let log = &(Log::new(&["lib"]));
         let reader_storage = crate::front2::source::RecordsStorage::default();
@@ -3478,7 +4094,10 @@ mod tests {
             assert_eq!(cut, Some(0));
             let path = Written { kind: blaze_surface::PathKind::Plain, segments: &["late"] };
             assert!(source.walk(root, Namespace::Macros, path).is_ok());
-            assert!(matches!(source.body_macro_at(root, cut, path), Err(PathError { why: Why::NotFound, .. })));
+            assert!(matches!(
+                source.body_macro_at(root, cut, path),
+                Err(PathError { why: Why::NotFound, .. })
+            ));
         }
         inspect(&solved, root);
         inspect(&*records, root);
@@ -3490,8 +4109,13 @@ mod tests {
         let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         crate::front2::locals::LocalSources::default();
         let load = FastLoad {
-            names_bytes: &[], proofs: &[], items_bytes: &[], proc_macros: &[], use_fast: false,
-            names_calls: Cell::new(0), items_calls: Cell::new(0),
+            names_bytes: &[],
+            proofs: &[],
+            items_bytes: &[],
+            proc_macros: &[],
+            use_fast: false,
+            names_calls: Cell::new(0),
+            items_calls: Cell::new(0),
         };
         let log = &(Log::new(&[]));
         let reader_storage = crate::front2::source::RecordsStorage::default();
@@ -3522,9 +4146,13 @@ mod tests {
             // Same crate key and shelf across edits, fresh group each time.
             let group = OnceLock::new();
             let load = FastLoad {
-                names_bytes: &[b"names"], proofs: &[], items_bytes: &[items],
-                proc_macros: &[false], use_fast: true,
-                names_calls: Cell::new(0), items_calls: Cell::new(0),
+                names_bytes: &[b"names"],
+                proofs: &[],
+                items_bytes: &[items],
+                proc_macros: &[false],
+                use_fast: true,
+                names_calls: Cell::new(0),
+                items_calls: Cell::new(0),
             };
             for stretch in 0..3 {
                 crate::front2::locals::LocalSources::default();
@@ -3539,7 +4167,8 @@ mod tests {
                     assert!(group.get().is_none());
                     continue;
                 }
-                let digest = crate::must_some(records.solver_snapshot(Some(view)), "complete snapshot");
+                let digest =
+                    crate::must_some(records.solver_snapshot(Some(view)), "complete snapshot");
                 if stretch == 1 {
                     let id = crate::must_some(records.content_id(0), "memoized record identity");
                     assert_eq!(records.content_id(0), Some(id));
@@ -3549,7 +4178,10 @@ mod tests {
                 records.plant_no_impls(0);
                 assert_eq!(records.solver_snapshot(Some(view)), None);
             }
-            let current = crate::must_some(crate::must_some(group.into_inner(), "initialized"), "complete snapshot");
+            let current = crate::must_some(
+                crate::must_some(group.into_inner(), "initialized"),
+                "complete snapshot",
+            );
             assert_ne!(previous, Some(current));
             previous = Some(current);
         }
@@ -3560,13 +4192,19 @@ mod tests {
         let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         struct Changed<'n>(&'n [u8]);
         impl<'n> Load<'n> for Changed<'n> {
-            fn names(&self, _: usize) -> Option<&'n [u8]> { None }
-            fn items(&self, krate: usize) -> Option<&'n [u8]> { (krate == 0).then_some(self.0) }
+            fn names(&self, _: usize) -> Option<&'n [u8]> {
+                None
+            }
+            fn items(&self, krate: usize) -> Option<&'n [u8]> {
+                (krate == 0).then_some(self.0)
+            }
             fn file(&self, _: usize, path: PackagePath<'_>) -> Option<&'n str> {
                 assert_eq!(path.as_str(), "0/lib/lib.rs");
                 Some(PM_SRC)
             }
-            fn expansion(&self, _: usize, _: ItemKey) -> Option<LoadedExpansion<'n>> { None }
+            fn expansion(&self, _: usize, _: ItemKey) -> Option<LoadedExpansion<'n>> {
+                None
+            }
         }
 
         crate::front2::locals::LocalSources::default();
@@ -3575,7 +4213,11 @@ mod tests {
             name: "lib",
             key: CrateItemKey(ContentId::of("front2 source test", b"lib")),
             edition: Edition::E2021,
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
             root: "/0/lib/lib.rs",
             shown_from: "/",
             features: &[],
@@ -3583,8 +4225,20 @@ mod tests {
             cfg: &[],
             script: None,
         }];
-        let solved = crate::must_ok(resolve_crates(&inputs, Sysroot::default(), &MemTexts, &blaze_scope::task::Serial, bump), "outline Alpha");
-        let bytes = aligned(&crate::must_ok(items_record::encode(&solved.crates()[0]), "encode Alpha"), bump);
+        let solved = crate::must_ok(
+            resolve_crates(
+                &inputs,
+                Sysroot::default(),
+                &MemTexts,
+                &blaze_scope::task::Serial,
+                bump,
+            ),
+            "outline Alpha",
+        );
+        let bytes = aligned(
+            &crate::must_ok(items_record::encode(&solved.crates()[0]), "encode Alpha"),
+            bump,
+        );
         let changed = Changed(bytes);
         let keys = [inputs[0].key];
         let log = &(Log::new(&["lib"]));
@@ -3595,18 +4249,22 @@ mod tests {
             log.put(SourceError::Gap { question: "earlier lookup", key: None });
         }
         {
-            let first = crate::must_some(records.first_failure(), "earliest lookup before a stale file");
+            let first =
+                crate::must_some(records.first_failure(), "earliest lookup before a stale file");
             // A retained diagnostic must not keep the log borrowed. This
             // lookup replaces the last row of the full log with a stale file.
             assert!(records.current_file(0, 0).is_none());
             assert!(format!("{first}").contains("earlier lookup"));
         }
-        let Err(ItemsRecordError::Stale { file: Some(0), saw, found, .. }) = records.try_file_now(0, 0) else {
+        let Err(ItemsRecordError::Stale { file: Some(0), saw, found, .. }) =
+            records.try_file_now(0, 0)
+        else {
             panic!("Alpha's file now declares Beta");
         };
         assert_ne!(saw, found);
         assert_eq!(log.stale_files(), 1);
-        let why = crate::must_some(records.first_failure(), "the changed file outlives the log bound");
+        let why =
+            crate::must_some(records.first_failure(), "the changed file outlives the log bound");
         let message = std::fmt::format(format_args!("{why}"));
         assert!(message.contains("0/lib/lib.rs"));
         assert!(message.contains(format!("expected {saw:x}, observed {found:x}").as_str()));
@@ -3617,7 +4275,11 @@ mod tests {
         let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
         crate::front2::locals::LocalSources::default();
         let bump = &blaze_scope::resolve::ScopeStorage::default();
-        let plain = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+        let plain = Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: false,
+        };
         let pm = Implicit { proc_macro: true, ..plain };
         let inputs = [
             CrateInput {
@@ -3646,13 +4308,23 @@ mod tests {
             },
         ];
         let solved = crate::must_ok(
-            resolve_crates(&inputs, Sysroot::default(), &MemTexts, &blaze_scope::task::Serial, bump),
+            resolve_crates(
+                &inputs,
+                Sysroot::default(),
+                &MemTexts,
+                &blaze_scope::task::Serial,
+                bump,
+            ),
             "solve test crates",
         );
-        let n0 = aligned(&crate::must_ok(names_record::encode(&solved.crates()[0]), "encode n0"), bump);
-        let n1 = aligned(&crate::must_ok(names_record::encode(&solved.crates()[1]), "encode n1"), bump);
-        let i0 = aligned(&crate::must_ok(items_record::encode(&solved.crates()[0]), "encode i0"), bump);
-        let i1 = aligned(&crate::must_ok(items_record::encode(&solved.crates()[1]), "encode i1"), bump);
+        let n0 =
+            aligned(&crate::must_ok(names_record::encode(&solved.crates()[0]), "encode n0"), bump);
+        let n1 =
+            aligned(&crate::must_ok(names_record::encode(&solved.crates()[1]), "encode n1"), bump);
+        let i0 =
+            aligned(&crate::must_ok(items_record::encode(&solved.crates()[0]), "encode i0"), bump);
+        let i1 =
+            aligned(&crate::must_ok(items_record::encode(&solved.crates()[1]), "encode i1"), bump);
         let p0 = crate::must_ok(Verified::check(n0), "verify n0");
         let p1 = crate::must_ok(Verified::check(n1), "verify n1");
         let keys = [inputs[0].key, inputs[1].key];
@@ -3667,7 +4339,15 @@ mod tests {
         let fast_pm = {
             crate::front2::locals::LocalSources::default();
             let swapped = [keys[1], keys[0]];
-            let fast_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: true, names_calls: Cell::new(0), items_calls: Cell::new(0) };
+            let fast_load = FastLoad {
+                names_bytes: &names_bytes,
+                proofs: &proofs,
+                items_bytes: &items_bytes,
+                proc_macros: &proc_macros,
+                use_fast: true,
+                names_calls: Cell::new(0),
+                items_calls: Cell::new(0),
+            };
             let fast_log = &(Log::new(&crate_names));
             let reader_storage = crate::front2::source::RecordsStorage::default();
             let fast = &(Records::new(&keys, &fast_load, fast_log, &reader_storage));
@@ -3675,15 +4355,29 @@ mod tests {
             let pm1 = NamesSource::proc_macro(&*fast, 1);
             assert_eq!(pm0, Some(false));
             assert_eq!(pm1, Some(true));
-            assert_eq!(fast_load.items_calls.get(), 0, "proc_macro fast-path must not open ItemsRecord");
+            assert_eq!(
+                fast_load.items_calls.get(),
+                0,
+                "proc_macro fast-path must not open ItemsRecord"
+            );
             assert_eq!(fast.opened().items.crates, 0, "no ItemsRecord decoded for proc_macro");
             assert!(NamesSource::binds(&*fast, root0, Namespace::Types, "Alpha"));
             let names = crate::must_some(fast.names_of(0), "first names view");
-            assert!(core::ptr::eq(names, &*crate::must_some(fast.names_for_key(root0), "same names view")));
+            assert!(core::ptr::eq(
+                names,
+                &*crate::must_some(fast.names_for_key(root0), "same names view")
+            ));
             let scope = crate::must_some(fast.scope_of(root0), "first module view");
-            assert!(core::ptr::eq(scope, &*crate::must_some(fast.scope_of(root0), "same module view")));
+            assert!(core::ptr::eq(
+                scope,
+                &*crate::must_some(fast.scope_of(root0), "same module view")
+            ));
             assert_eq!(fast.opened().names, Decoded { crates: 1, bytes: n0.len() });
-            assert_eq!(fast_load.names_calls.get(), 0, "names_verified fast-path must not call Load::names");
+            assert_eq!(
+                fast_load.names_calls.get(),
+                0,
+                "names_verified fast-path must not call Load::names"
+            );
             assert!(fast_log.errors().is_empty(), "zero source errors on fast path");
             let mut lookalike = keys[0].0;
             lookalike.0[31] ^= 1;
@@ -3693,15 +4387,25 @@ mod tests {
             assert!(wrong.names_of(0).is_none());
             assert!(wrong.names_of(0).is_none());
             assert_eq!(wrong.opened().names.crates, 0);
-            assert!(matches!(fast_log.errors().as_slice(), [SourceError::NamesOwner { krate: 0, expected, found, .. }]
-                if *expected == keys[1] && *found == keys[0]));
+            assert!(
+                matches!(fast_log.errors().as_slice(), [SourceError::NamesOwner { krate: 0, expected, found, .. }]
+                if *expected == keys[1] && *found == keys[0])
+            );
             (pm0, pm1)
         };
 
         // Fallback path: default `None` for both hooks matches byte-for-byte.
         {
             crate::front2::locals::LocalSources::default();
-            let slow_load = FastLoad { names_bytes: &names_bytes, proofs: &proofs, items_bytes: &items_bytes, proc_macros: &proc_macros, use_fast: false, names_calls: Cell::new(0), items_calls: Cell::new(0) };
+            let slow_load = FastLoad {
+                names_bytes: &names_bytes,
+                proofs: &proofs,
+                items_bytes: &items_bytes,
+                proc_macros: &proc_macros,
+                use_fast: false,
+                names_calls: Cell::new(0),
+                items_calls: Cell::new(0),
+            };
             let slow_log = &(Log::new(&crate_names));
             let reader_storage = crate::front2::source::RecordsStorage::default();
             let slow = &(Records::new(&keys, &slow_load, slow_log, &reader_storage));

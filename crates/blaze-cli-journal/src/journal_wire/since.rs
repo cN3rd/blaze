@@ -127,14 +127,21 @@ pub enum Fault {
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Fault::Overflowed => f.write_str("the system dropped changes (inotify's queue overflowed)"),
-            Fault::RootChanged => f.write_str("the checkout's folder was moved, replaced or unmounted"),
+            Fault::Overflowed => {
+                f.write_str("the system dropped changes (inotify's queue overflowed)")
+            }
+            Fault::RootChanged => {
+                f.write_str("the checkout's folder was moved, replaced or unmounted")
+            }
             Fault::WatchRefused { watched, limit: Some(limit) } => write!(
                 f,
                 "the system refused a watch after {watched} folders (fs.inotify.max_user_watches is {limit}; raise it with sysctl)"
             ),
             Fault::WatchRefused { watched, limit: None } => {
-                write!(f, "the system refused a watch after {watched} folders (fs.inotify.max_user_watches)")
+                write!(
+                    f,
+                    "the system refused a watch after {watched} folders (fs.inotify.max_user_watches)"
+                )
             }
             Fault::WatchFailed => f.write_str("the watch failed"),
         }
@@ -191,11 +198,19 @@ impl fmt::Display for CannotVouch {
             CannotVouch::NoHelper => f.write_str("no watcher answered; one is started"),
             CannotVouch::NoPlace => f.write_str("no place was saved"),
             CannotVouch::OtherInstance { asked, here } => {
-                write!(f, "the place is of watcher {asked:016x}, which is gone; this one is {here:016x}")
+                write!(
+                    f,
+                    "the place is of watcher {asked:016x}, which is gone; this one is {here:016x}"
+                )
             }
-            CannotVouch::NotIssued { seq, newest } => write!(f, "place {seq} was never issued; the newest is {newest}"),
+            CannotVouch::NotIssued { seq, newest } => {
+                write!(f, "place {seq} was never issued; the newest is {newest}")
+            }
             CannotVouch::Forgotten { seq, from } => {
-                write!(f, "place {seq} is older than the names kept, which reach back to place {from}")
+                write!(
+                    f,
+                    "place {seq} is older than the names kept, which reach back to place {from}"
+                )
             }
             CannotVouch::Dead(death) => write!(f, "{death}"),
             CannotVouch::TooManyAsks { most } => write!(f, "more than {most} asks wait"),
@@ -243,9 +258,14 @@ impl fmt::Display for SinceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SinceError::NoMemory(why) => write!(f, "the change watcher's tables: {why}"),
-            SinceError::FlushNotAsked => f.write_str("the change watcher heard a flush it did not ask for"),
+            SinceError::FlushNotAsked => {
+                f.write_str("the change watcher heard a flush it did not ask for")
+            }
             SinceError::AnswersNotTaken { most } => {
-                write!(f, "the change watcher's driver left {most} answers untaken (since.rs `take_answer`)")
+                write!(
+                    f,
+                    "the change watcher's driver left {most} answers untaken (since.rs `take_answer`)"
+                )
             }
         }
     }
@@ -272,7 +292,13 @@ impl Config {
     /// An edit loop's pauses are minutes; a request after the expiry costs one full sweep
     /// and a new helper's walk. 64 Ki names of 8 MiB is a rebase's worth of changes.
     pub const fn new() -> Config {
-        Config { most_paths: 1 << 16, most_bytes: 8 << 20, most_asks: 64, idle: super::helper::IDLE, held_most: Nanos::secs(12 * 3600) }
+        Config {
+            most_paths: 1 << 16,
+            most_bytes: 8 << 20,
+            most_asks: 64,
+            idle: super::helper::IDLE,
+            held_most: Nanos::secs(12 * 3600),
+        }
     }
 }
 
@@ -359,7 +385,12 @@ impl Watcher {
         Watcher::planted(config, instance, now, SincePlant::None)
     }
 
-    pub(crate) fn planted(config: Config, instance: u64, now: Nanos, plant: SincePlant) -> Result<Watcher, SinceError> {
+    pub(crate) fn planted(
+        config: Config,
+        instance: u64,
+        now: Nanos,
+        plant: SincePlant,
+    ) -> Result<Watcher, SinceError> {
         // A name's offset is a u32.
         let bytes = config.most_bytes.min(usize::try_from(u32::MAX).unwrap_or(usize::MAX));
         let mut kept = Vec::new();
@@ -398,7 +429,11 @@ impl Watcher {
 
     /// The watch told `names` (relative to the checkout, `""` the checkout itself); `lost`: it
     /// dropped some it cannot name.
-    pub(crate) fn heard<'n>(&mut self, names: impl IntoIterator<Item = &'n str>, lost: bool) -> Result<Step, SinceError> {
+    pub(crate) fn heard<'n>(
+        &mut self,
+        names: impl IntoIterator<Item = &'n str>,
+        lost: bool,
+    ) -> Result<Step, SinceError> {
         if self.is_dead() {
             // Every ask is refused from here: nothing heard can be used.
             return Ok(Step::default());
@@ -433,7 +468,12 @@ impl Watcher {
     }
 
     /// A request asks what changed since `since` (`None`: it saved no place), at `now`.
-    pub(crate) fn asked(&mut self, id: AskId, since: Option<Place>, now: Nanos) -> Result<Step, SinceError> {
+    pub(crate) fn asked(
+        &mut self,
+        id: AskId,
+        since: Option<Place>,
+        now: Nanos,
+    ) -> Result<Step, SinceError> {
         self.last_ask = now;
         if let State::Dead(death) = self.state {
             self.answer(id, Answer::CannotVouch { why: CannotVouch::Dead(death), place: None })?;
@@ -448,7 +488,10 @@ impl Watcher {
         }
         if self.waiting.len() == self.config.most_asks {
             let most = self.config.most_asks;
-            self.answer(id, Answer::CannotVouch { why: CannotVouch::TooManyAsks { most }, place: None })?;
+            self.answer(
+                id,
+                Answer::CannotVouch { why: CannotVouch::TooManyAsks { most }, place: None },
+            )?;
             return Ok(Step::default());
         }
         let covered = !self.flush_out || self.plant == SincePlant::JoinOutstandingFlush;
@@ -509,7 +552,9 @@ impl Watcher {
         if self.is_dead() {
             return Ok(Step::default());
         }
-        if now >= self.last_ask.after(self.config.idle) || now >= self.born.after(self.config.held_most) {
+        if now >= self.last_ask.after(self.config.idle)
+            || now >= self.born.after(self.config.held_most)
+        {
             return self.die(Death::Expired);
         }
         Ok(Step::default())
@@ -527,7 +572,10 @@ impl Watcher {
     /// The names heard since `since` (an [`Answer::Vouched`]'s): unsorted, a name possibly more
     /// than once, a folder covering what is under it.
     pub(crate) fn names_since(&self, since: Place) -> impl Iterator<Item = &str> + '_ {
-        self.kept.iter().filter(move |kept| kept.tag >= since.seq).map(|kept| name_of(&self.names, kept))
+        self.kept
+            .iter()
+            .filter(move |kept| kept.tag >= since.seq)
+            .map(|kept| name_of(&self.names, kept))
     }
 
     /// The answer to an ask from `since`, once `place` is issued.
@@ -535,7 +583,10 @@ impl Watcher {
         let refuse = |why| Answer::CannotVouch { why, place: Some(place) };
         let Some(since) = since else { return refuse(CannotVouch::NoPlace) };
         if since.instance != self.instance && self.plant != SincePlant::OtherInstanceAccepted {
-            return refuse(CannotVouch::OtherInstance { asked: since.instance, here: self.instance });
+            return refuse(CannotVouch::OtherInstance {
+                asked: since.instance,
+                here: self.instance,
+            });
         }
         // The place just issued is newer than any a request can hold.
         if since.seq == 0 || since.seq >= place.seq {
@@ -565,7 +616,10 @@ impl Watcher {
     fn die(&mut self, death: Death) -> Result<Step, SinceError> {
         self.state = State::Dead(death);
         while let Some(ask) = self.waiting.pop() {
-            self.answer(ask.id, Answer::CannotVouch { why: CannotVouch::Dead(death), place: None })?;
+            self.answer(
+                ask.id,
+                Answer::CannotVouch { why: CannotVouch::Dead(death), place: None },
+            )?;
         }
         self.kept.clear();
         self.names.clear();
@@ -581,7 +635,8 @@ impl Watcher {
         if name.len() > MOST_NAME {
             // Longer than any path the system makes: its folder stands for it (a `/` is a
             // character's boundary).
-            let cut = name.as_bytes()[..MOST_NAME].iter().rposition(|byte| *byte == b'/').unwrap_or(0);
+            let cut =
+                name.as_bytes()[..MOST_NAME].iter().rposition(|byte| *byte == b'/').unwrap_or(0);
             return self.keep_cut(&name[..cut]);
         }
         self.keep_cut(name);
@@ -646,7 +701,9 @@ impl Watcher {
     fn compact(&mut self, floor: u64) {
         let names = &self.names;
         self.kept.retain(|kept| kept.tag >= floor);
-        self.kept.sort_unstable_by(|a, b| name_of(names, a).cmp(name_of(names, b)).then(b.tag.cmp(&a.tag)));
+        self.kept.sort_unstable_by(|a, b| {
+            name_of(names, a).cmp(name_of(names, b)).then(b.tag.cmp(&a.tag))
+        });
         // The first of each name, its newest tag, is kept.
         self.kept.dedup_by(|later, first| name_of(names, later) == name_of(names, first));
         self.spare.clear();
@@ -710,7 +767,9 @@ mod tests {
 
     use blaze_sim::{Broke, Config as SimConfig, Tape, check};
 
-    use crate::journal_wire::since::{self, Answer, AskId, CannotVouch, Fault, Place, SincePlant, Step, Watcher};
+    use crate::journal_wire::since::{
+        self, Answer, AskId, CannotVouch, Fault, Place, SincePlant, Step, Watcher,
+    };
     use crate::journal_wire::{Nanos, harness};
 
     /// A path of the model checkout: at most three folders deep, one letter a part.
@@ -814,20 +873,29 @@ mod tests {
                     let _room = told.try_push(path);
                 }
                 2 => {
-                    let Some(gone) = self.entries.get(tape.index(self.entries.len(), "removed")).map(|entry| entry.path) else {
+                    let Some(gone) = self
+                        .entries
+                        .get(tape.index(self.entries.len(), "removed"))
+                        .map(|entry| entry.path)
+                    else {
                         return told;
                     };
                     self.entries.retain(|entry| !since::covers(gone.as_str(), entry.path.as_str()));
                     let _room = told.try_push(gone);
                 }
                 _ => {
-                    let Some(from) = self.entries.get(tape.index(self.entries.len(), "renamed")).map(|entry| entry.path) else {
+                    let Some(from) = self
+                        .entries
+                        .get(tape.index(self.entries.len(), "renamed"))
+                        .map(|entry| entry.path)
+                    else {
                         return told;
                     };
                     let parent = self.pick_dir(tape, Some(from.as_str()));
                     let leaf = *tape.pick(&["a", "b", "x", "y"], "new name").unwrap_or(&"a");
                     let Some(to) = joined(parent.as_str(), leaf) else { return told };
-                    if self.find(to.as_str()).is_some() || since::covers(from.as_str(), to.as_str()) {
+                    if self.find(to.as_str()).is_some() || since::covers(from.as_str(), to.as_str())
+                    {
                         return told;
                     }
                     // Every path under `from` moves under `to`; a path too long is refused whole.
@@ -867,10 +935,22 @@ mod tests {
     trait Source {
         fn told(&mut self, tape: &Tape, names: &[Name]);
         fn step(&mut self, tape: &Tape, now: Nanos, out: &mut Replies) -> Result<(), Broke>;
-        fn ask(&mut self, tape: &Tape, id: AskId, since: Option<Place>, now: Nanos, out: &mut Replies) -> Result<(), Broke>;
+        fn ask(
+            &mut self,
+            tape: &Tape,
+            id: AskId,
+            since: Option<Place>,
+            now: Nanos,
+            out: &mut Replies,
+        ) -> Result<(), Broke>;
     }
 
-    fn reply(out: &mut Replies, id: AskId, answer: Answer, names: FixedVec<Name, MOST_TOLD>) -> Result<(), Broke> {
+    fn reply(
+        out: &mut Replies,
+        id: AskId,
+        answer: Answer,
+        names: FixedVec<Name, MOST_TOLD>,
+    ) -> Result<(), Broke> {
         out.try_push(Reply { id, answer, names }).map_err(|_| harness("more replies than asks"))
     }
 
@@ -900,7 +980,8 @@ mod tests {
                 self.delivered += 1;
             }
             let lost = core::mem::take(&mut self.overflowed);
-            let step = self.core.heard(batch.iter().map(|name| name.as_str()), lost).map_err(harness)?;
+            let step =
+                self.core.heard(batch.iter().map(|name| name.as_str()), lost).map_err(harness)?;
             self.handle(step, out)
         }
 
@@ -910,7 +991,9 @@ mod tests {
                 let mut names = FixedVec::new();
                 if let Answer::Vouched { since, .. } = answer {
                     for told in self.core.names_since(since) {
-                        names.try_push(name(told)).map_err(|_| harness("more names than an answer here carries"))?;
+                        names
+                            .try_push(name(told))
+                            .map_err(|_| harness("more names than an answer here carries"))?;
                     }
                 }
                 self.asked.retain(|it| *it != id);
@@ -924,7 +1007,6 @@ mod tests {
     }
 
     struct HelperSource {
-
         helper: Option<Helper>,
         started: u64,
         plant: SincePlant,
@@ -932,7 +1014,13 @@ mod tests {
 
     /// Small tables, so compaction and forgetting happen within a case.
     fn sim_config() -> since::Config {
-        since::Config { most_paths: 6, most_bytes: 40, most_asks: 4, idle: Nanos::secs(60), held_most: Nanos::secs(600) }
+        since::Config {
+            most_paths: 6,
+            most_bytes: 40,
+            most_asks: 4,
+            idle: Nanos::secs(60),
+            held_most: Nanos::secs(600),
+        }
     }
 
     impl HelperSource {
@@ -940,7 +1028,12 @@ mod tests {
         fn end(&mut self, out: &mut Replies) -> Result<(), Broke> {
             if let Some(helper) = self.helper.take() {
                 for id in helper.asked.iter() {
-                    reply(out, *id, Answer::CannotVouch { why: CannotVouch::NoHelper, place: None }, FixedVec::new())?;
+                    reply(
+                        out,
+                        *id,
+                        Answer::CannotVouch { why: CannotVouch::NoHelper, place: None },
+                        FixedVec::new(),
+                    )?;
                 }
             }
             Ok(())
@@ -953,9 +1046,19 @@ mod tests {
             self.started += 1;
             // Random, as the driver draws it; the count in the top bits keeps two apart.
             let instance = (self.started << 48) | (tape.next_u64("instance") & 0xffff_ffff_ffff);
-            let core = Watcher::planted(sim_config(), instance, now, self.plant).map_err(harness)?;
+            let core =
+                Watcher::planted(sim_config(), instance, now, self.plant).map_err(harness)?;
             // Made with its first flush out.
-            self.helper = Some(Helper { core, queue: FixedVec::new(), enqueued: 0, delivered: 0, overflowed: false, barrier: Some(0), started: false, asked: FixedVec::new() });
+            self.helper = Some(Helper {
+                core,
+                queue: FixedVec::new(),
+                enqueued: 0,
+                delivered: 0,
+                overflowed: false,
+                barrier: Some(0),
+                started: false,
+                asked: FixedVec::new(),
+            });
             Ok(())
         }
     }
@@ -987,7 +1090,8 @@ mod tests {
                 1 => {
                     let Some(barrier) = helper.barrier else { return Ok(()) };
                     // What was queued when the flush was asked is told before it completes.
-                    let owed = usize::try_from(barrier.saturating_sub(helper.delivered)).unwrap_or(usize::MAX);
+                    let owed = usize::try_from(barrier.saturating_sub(helper.delivered))
+                        .unwrap_or(usize::MAX);
                     if (owed > 0 || helper.overflowed) && helper.deliver(owed, out)? {
                         return self.end(out);
                     }
@@ -1005,7 +1109,10 @@ mod tests {
                 }
                 3 => true,
                 4 => {
-                    let step = helper.core.failed(Fault::WatchRefused { watched: 7, limit: Some(8192) }).map_err(harness)?;
+                    let step = helper
+                        .core
+                        .failed(Fault::WatchRefused { watched: 7, limit: Some(8192) })
+                        .map_err(harness)?;
                     helper.handle(step, out)?
                 }
                 _ => {
@@ -1019,10 +1126,22 @@ mod tests {
             Ok(())
         }
 
-        fn ask(&mut self, tape: &Tape, id: AskId, since: Option<Place>, now: Nanos, out: &mut Replies) -> Result<(), Broke> {
+        fn ask(
+            &mut self,
+            tape: &Tape,
+            id: AskId,
+            since: Option<Place>,
+            now: Nanos,
+            out: &mut Replies,
+        ) -> Result<(), Broke> {
             let Some(helper) = self.helper.as_mut() else {
                 // Nothing answers on the socket: the request stats all and starts a helper.
-                reply(out, id, Answer::CannotVouch { why: CannotVouch::NoHelper, place: None }, FixedVec::new())?;
+                reply(
+                    out,
+                    id,
+                    Answer::CannotVouch { why: CannotVouch::NoHelper, place: None },
+                    FixedVec::new(),
+                )?;
                 return self.start(tape, now);
             };
             helper.asked.try_push(id).map_err(|_| harness("more asks in flight than requests"))?;
@@ -1068,14 +1187,27 @@ mod tests {
             Ok(())
         }
 
-        fn ask(&mut self, _tape: &Tape, id: AskId, since: Option<Place>, _now: Nanos, out: &mut Replies) -> Result<(), Broke> {
+        fn ask(
+            &mut self,
+            _tape: &Tape,
+            id: AskId,
+            since: Option<Place>,
+            _now: Nanos,
+            out: &mut Replies,
+        ) -> Result<(), Broke> {
             let place = Place { instance: self.id, seq: self.next };
             let refuse = |why| Answer::CannotVouch { why, place: Some(place) };
             let answer = match since {
                 None => refuse(CannotVouch::NoPlace),
-                Some(since) if since.instance != self.id => refuse(CannotVouch::OtherInstance { asked: since.instance, here: self.id }),
-                Some(since) if since.seq > self.next => refuse(CannotVouch::NotIssued { seq: since.seq, newest: self.next }),
-                Some(since) if since.seq < self.first => refuse(CannotVouch::Forgotten { seq: since.seq, from: self.first }),
+                Some(since) if since.instance != self.id => {
+                    refuse(CannotVouch::OtherInstance { asked: since.instance, here: self.id })
+                }
+                Some(since) if since.seq > self.next => {
+                    refuse(CannotVouch::NotIssued { seq: since.seq, newest: self.next })
+                }
+                Some(since) if since.seq < self.first => {
+                    refuse(CannotVouch::Forgotten { seq: since.seq, from: self.first })
+                }
                 Some(since) => Answer::Vouched { since, place },
             };
             let mut names = FixedVec::new();
@@ -1102,13 +1234,21 @@ mod tests {
     /// The oracle (the module's doc).
     fn vouched(read: &Tree, at_ask: &Tree, names: &[Name], from: Place) -> Result<(), Broke> {
         let named = |path: &str| names.iter().any(|told| since::covers(told.as_str(), path));
-        let moved = |entry: &Entry, now: Option<&Entry>| now.map_or(true, |now| now.dir != entry.dir || now.version != entry.version);
-        let before = read.entries.iter().filter(|entry| moved(entry, at_ask.find(entry.path.as_str())));
+        let moved = |entry: &Entry, now: Option<&Entry>| {
+            now.map_or(true, |now| now.dir != entry.dir || now.version != entry.version)
+        };
+        let before =
+            read.entries.iter().filter(|entry| moved(entry, at_ask.find(entry.path.as_str())));
         let made = at_ask.entries.iter().filter(|entry| read.find(entry.path.as_str()).is_none());
         for entry in before.chain(made) {
             if !named(entry.path.as_str()) {
                 let mut why: FixedString<160> = FixedString::new();
-                let _fits = write!(why, "{} changed after place {from} but was not named ({} names told)", entry.path, names.len());
+                let _fits = write!(
+                    why,
+                    "{} changed after place {from} but was not named ({} names told)",
+                    entry.path,
+                    names.len()
+                );
                 // blaze-sim's finding is a `String`: made only when the oracle fails.
                 return Err(Broke::Oracle(why.as_str().into()));
             }
@@ -1118,7 +1258,10 @@ mod tests {
 
     fn run_with(tape: &Tape, source: &mut dyn Source) -> Result<(), Broke> {
         let mut world = Tree::new();
-        let mut clients = [Client::Idle { saved: None, read: world.clone() }, Client::Idle { saved: None, read: world.clone() }];
+        let mut clients = [
+            Client::Idle { saved: None, read: world.clone() },
+            Client::Idle { saved: None, read: world.clone() },
+        ];
         let mut now = Nanos(0);
         let mut next_id = 0;
         let mut replies = Replies::new();
@@ -1152,10 +1295,14 @@ mod tests {
                 }
             }
             while let Some(reply) = replies.pop() {
-                let Some(at) = clients.iter().position(|client| matches!(client, Client::Waiting { id, .. } if *id == reply.id)) else {
+                let Some(at) = clients.iter().position(
+                    |client| matches!(client, Client::Waiting { id, .. } if *id == reply.id),
+                ) else {
                     return Err(harness("an answer to an ask no request made"));
                 };
-                let Client::Waiting { read, at_ask, .. } = &clients[at] else { return Err(harness("not waiting")) };
+                let Client::Waiting { read, at_ask, .. } = &clients[at] else {
+                    return Err(harness("not waiting"));
+                };
                 let place = match reply.answer {
                     Answer::Vouched { since, place } => {
                         vouched(read, at_ask, &reply.names, since)?;
@@ -1170,13 +1317,13 @@ mod tests {
     }
 
     fn run_helper(tape: &Tape, plant: SincePlant) -> Result<(), Broke> {
-
         let mut source = HelperSource { helper: None, started: 0, plant };
         run_with(tape, &mut source)
     }
 
     fn run_journal(tape: &Tape) -> Result<(), Broke> {
-        let mut source = JournalSource { id: 1 << 48, resets: 1, first: 1, next: 1, log: FixedVec::new() };
+        let mut source =
+            JournalSource { id: 1 << 48, resets: 1, first: 1, next: 1, log: FixedVec::new() };
         run_with(tape, &mut source)
     }
 
@@ -1196,19 +1343,29 @@ mod tests {
     /// another instance is refused; a place survives its bytes.
     #[test]
     fn a_quiet_interval_is_vouched_for_by_name() {
-
         let config = sim_config();
-        let Ok(mut core) = Watcher::new(config, 7, Nanos(0)) else { panic!("tables in the buffer") };
+        let Ok(mut core) = Watcher::new(config, 7, Nanos(0)) else {
+            panic!("tables in the buffer")
+        };
         assert_eq!(core.flushed(), Ok(Step::default()));
         assert_eq!(core.asked(AskId(1), None, Nanos(1)), Ok(Step { flush: true, exit: None }));
         assert_eq!(core.flushed(), Ok(Step::default()));
         let first = Place { instance: 7, seq: 2 };
-        assert_eq!(core.take_answer(), Some((AskId(1), Answer::CannotVouch { why: CannotVouch::NoPlace, place: Some(first) })));
+        assert_eq!(
+            core.take_answer(),
+            Some((AskId(1), Answer::CannotVouch { why: CannotVouch::NoPlace, place: Some(first) }))
+        );
         assert_eq!(core.heard(["src/lib.rs"], false), Ok(Step::default()));
-        assert_eq!(core.asked(AskId(2), Some(first), Nanos(2)), Ok(Step { flush: true, exit: None }));
+        assert_eq!(
+            core.asked(AskId(2), Some(first), Nanos(2)),
+            Ok(Step { flush: true, exit: None })
+        );
         assert_eq!(core.flushed(), Ok(Step::default()));
         let second = Place { instance: 7, seq: 3 };
-        assert_eq!(core.take_answer(), Some((AskId(2), Answer::Vouched { since: first, place: second })));
+        assert_eq!(
+            core.take_answer(),
+            Some((AskId(2), Answer::Vouched { since: first, place: second }))
+        );
         {
             // In its own block: the iterator borrows the core, which the asks below change.
             let mut names = core.names_since(first);
@@ -1217,10 +1374,19 @@ mod tests {
         }
         assert_eq!(core.names_since(second).count(), 0);
         let stranger = Place { instance: 8, seq: 2 };
-        assert_eq!(core.asked(AskId(3), Some(stranger), Nanos(3)), Ok(Step { flush: true, exit: None }));
+        assert_eq!(
+            core.asked(AskId(3), Some(stranger), Nanos(3)),
+            Ok(Step { flush: true, exit: None })
+        );
         assert_eq!(core.flushed(), Ok(Step::default()));
         let refused = core.take_answer();
-        assert!(matches!(refused, Some((AskId(3), Answer::CannotVouch { why: CannotVouch::OtherInstance { asked: 8, here: 7 }, .. }))));
+        assert!(matches!(
+            refused,
+            Some((
+                AskId(3),
+                Answer::CannotVouch { why: CannotVouch::OtherInstance { asked: 8, here: 7 }, .. }
+            ))
+        ));
         assert_eq!(Place::decode(&second.encode()), Some(second));
         assert_eq!(Place::decode(&[0; Place::BYTES]), None);
     }
@@ -1228,13 +1394,19 @@ mod tests {
     /// An overflow ends the helper, refusing what waits, and the line printed names it.
     #[test]
     fn an_overflow_refuses_what_waits_and_says_why() {
-
-        let Ok(mut core) = Watcher::new(sim_config(), 7, Nanos(0)) else { panic!("tables in the buffer") };
+        let Ok(mut core) = Watcher::new(sim_config(), 7, Nanos(0)) else {
+            panic!("tables in the buffer")
+        };
         assert_eq!(core.flushed(), Ok(Step::default()));
         assert_eq!(core.asked(AskId(1), None, Nanos(1)), Ok(Step { flush: true, exit: None }));
         let step = core.heard([], true);
-        assert_eq!(step, Ok(Step { flush: false, exit: Some(since::Death::Fault(Fault::Overflowed)) }));
-        let Some((AskId(1), Answer::CannotVouch { why, place: None })) = core.take_answer() else { panic!("the waiting ask is refused") };
+        assert_eq!(
+            step,
+            Ok(Step { flush: false, exit: Some(since::Death::Fault(Fault::Overflowed)) })
+        );
+        let Some((AskId(1), Answer::CannotVouch { why, place: None })) = core.take_answer() else {
+            panic!("the waiting ask is refused")
+        };
         let mut line: FixedString<256> = FixedString::new();
         let _fits = write!(line, "{why}");
         assert!(line.as_str().contains("inotify's queue overflowed"), "{}", line.as_str());

@@ -14,7 +14,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_start_rule.rs.
 
-
 use crate::test_assert::Must;
 use std::collections::{BTreeSet, HashMap};
 use std::time::Instant;
@@ -118,7 +117,10 @@ struct Kept {
 }
 
 /// An expansion's origin column as a loader serves it (tests/front2_records.rs `made_origins`).
-fn made_origins(call: ItemKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: ItemKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -136,7 +138,11 @@ impl Load<'static> for Kept {
         self.items.get(krate).copied()
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
 
@@ -144,13 +150,15 @@ impl Load<'static> for Kept {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
         // The fixture keeps the origins in the joined form: its two parts, cut where the column
         // starts (empty: the text keeps none). None kept for the call: none served.
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("the fixture's origins of {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
@@ -207,13 +215,22 @@ fn line(name: &str, t: &Tally) -> String {
 fn the_solver_s_cost_per_real_body() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/cost/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "cost", dir: "/cost/", root: "/cost/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "cost",
+        dir: "/cost/",
+        root: "/cost/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
     let core = crate_names.iter().position(|n| *n == "core").must("a crate named core");
     let lang_crates = [0, core];
@@ -221,26 +238,72 @@ fn the_solver_s_cost_per_real_body() {
     // The solve, the records written from it, the root's fns (with their names).
     let (kept, fns) = {
         let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        let mut kept = Kept { names: Vec::new(), items: Vec::new(), files: Vec::new(), expansions: Vec::new(), origins: Vec::new() };
+        let mut kept = Kept {
+            names: Vec::new(),
+            items: Vec::new(),
+            files: Vec::new(),
+            expansions: Vec::new(),
+            origins: Vec::new(),
+        };
         for c in names.crates().iter() {
-            kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-            kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-            kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-            kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+            kept.names.push(aligned(
+                &names_record::encode(c)
+                    .unwrap_or_else(|e| panic!("the names record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.items.push(aligned(
+                &items_record::encode_with(c, &names)
+                    .unwrap_or_else(|e| panic!("the items record of `{}`: {e:?}", c.name)),
+                std::boxed::Box::leak(std::boxed::Box::new(
+                    blaze_scope::resolve::ScopeStorage::default(),
+                )),
+            ));
+            kept.files.push(
+                c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect(),
+            );
+            kept.expansions.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                    .collect(),
+            );
+            kept.origins.push(
+                c.expansions
+                    .iter()
+                    .filter_map(|(call, e)| {
+                        e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                    })
+                    .collect(),
+            );
         }
-        let mut fns: Vec<ItemKey> = names.items(0).map(|(key, _, _)| key).filter(|key| (&names).kind_of_item(*key) == Some(ItemKind::Function)).collect();
+        let mut fns: Vec<ItemKey> = names
+            .items(0)
+            .map(|(key, _, _)| key)
+            .filter(|key| (&names).kind_of_item(*key) == Some(ItemKind::Function))
+            .collect();
         fns.sort_unstable();
         (kept, fns)
     };
     println!("SOLVED {} crates, {} fns of the root", crate_names.len(), fns.len());
     assert!(fns.len() >= 10, "the root has its fns: {}", fns.len());
 
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(crate_names)));
     let load: &'static Kept = Box::leak(Box::new(kept));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
-    let mut front = Front2::from_records(records, frame, &lang_crates).unwrap_or_else(|e| panic!("front2 over records: {e}"));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
+    let mut front = Front2::from_records(records, frame, &lang_crates)
+        .unwrap_or_else(|e| panic!("front2 over records: {e}"));
 
     let clock = Mono(Instant::now());
     let prepared = &Prepares::new();
@@ -260,12 +323,23 @@ fn the_solver_s_cost_per_real_body() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("{key:x} not spelled: {e:?}"));
         let scope = body.scope(&spell);
-        let mut r = check::Records { names: records, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut r = check::Records {
+            names: records,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let mut tally = Tally::default();
         root_keys.clear();
         match check_body_metered(&mut r, &body, &scope, &mut tally, &clock, &mut root_keys) {
             Ok(_) => clean += 1,
-            Err(e) => println!("NOT CLEAN {key:x}: {}", format!("{e:?}").chars().take(300).collect::<String>()),
+            Err(e) => println!(
+                "NOT CLEAN {key:x}: {}",
+                format!("{e:?}").chars().take(300).collect::<String>()
+            ),
         }
         ground_sum += root_keys.len();
         let mine: BTreeSet<u64> = root_keys.iter().copied().collect();
@@ -300,14 +374,24 @@ fn the_solver_s_cost_per_real_body() {
     lines.push('\n');
     assert_eq!(clean, fns.len(), "every body checks clean\n{lines}");
     // The counters seen through: a body that asked goals counted them.
-    assert!(total.solve.stats.evaluations > 0 && total.solve.stats.canonicalized > 0 && total.solve.fills > 0, "the counters reached the tally\n{lines}");
-    assert!(total.asks.iter().any(|&count| count > 0), "counted checks recorded no world questions\n{lines}");
+    assert!(
+        total.solve.stats.evaluations > 0
+            && total.solve.stats.canonicalized > 0
+            && total.solve.fills > 0,
+        "the counters reached the tally\n{lines}"
+    );
+    assert!(
+        total.asks.iter().any(|&count| count > 0),
+        "counted checks recorded no world questions\n{lines}"
+    );
     // Ceilings a quarter over the counts of 2026-11-17 (green d9773a9f76: frames 3194, 2124 of
     // them abandoned by 1445 need stops, 5780 goals canonicalized, 1692 fills all missed), so
     // the checker's own growth passes and a step back in the solver's cost fails here with the
     // counters in its message. Each fix of a counter lowers its ceiling.
     let s = &total.solve.stats;
-    let ceil = |name: &str, got: u64, max: u64| assert!(got <= max, "{name}: {got} over its ceiling {max}\n{lines}");
+    let ceil = |name: &str, got: u64, max: u64| {
+        assert!(got <= max, "{name}: {got} over its ceiling {max}\n{lines}")
+    };
     // The pull (blaze-solve facts.rs `Source`, typeck infer/mod.rs `Pull`; lane SW): a fact
     // the cache lacks is filled at the step that met it, so each distinct goal is one frame
     // (3194 frames for 1114 goals before; 1114 after) and the 1415 pulls stop nothing. The
@@ -321,7 +405,11 @@ fn the_solver_s_cost_per_real_body() {
     // inference variable seen before, found by their own identity (blaze-solve eval.rs
     // `Solver::input_of`: 71 skipped, 2439 walked).
     ceil("canonicalized", s.canonicalized, 2560);
-    ceil("canonical walks over goals asked", s.canonicalized + s.canon_skipped, s.frames + s.cache_hits + s.frames_abandoned);
+    ceil(
+        "canonical walks over goals asked",
+        s.canonicalized + s.canon_skipped,
+        s.frames + s.cache_hits + s.frames_abandoned,
+    );
     assert!(s.canon_skipped > 0, "no goal was found by its plain key\n{lines}");
     ceil("terms imported", s.terms_imported, 6190);
     ceil("fact cache misses", total.solve.fill_misses, 2115);

@@ -21,8 +21,8 @@
 //! Every question is a row of the record's read list (`value_reads`, flagged [`BY_USES`]):
 //! [`reads_hold`] asks each again.
 
-use hashbrown::HashMap as Map;
 use alloc::vec::Vec;
+use hashbrown::HashMap as Map;
 use parser::SyntaxKind::USE;
 
 use crate::body::form::{BadRow, LocalItem, NameIdx, Node, ScopeId};
@@ -81,7 +81,11 @@ pub struct InScope<'b> {
 
 /// Each block owns its item rows. A malformed record reusing one block's
 /// list at every ancestor would otherwise multiply work and storage by depth.
-pub(super) fn scoped_item(v: &ZirBodyView<'_>, row: Node, scope: ScopeId) -> Result<LocalItem, TextAt> {
+pub(super) fn scoped_item(
+    v: &ZirBodyView<'_>,
+    row: Node,
+    scope: ScopeId,
+) -> Result<LocalItem, TextAt> {
     let item = v.local_item(row)?;
     if item.scope != Some(scope) {
         return Err(TextAt::Row(BadRow { column: "local items", tag: row.tag }));
@@ -132,7 +136,8 @@ pub fn in_scope<'b>(
             return Ok(found);
         }
         at = block.parent;
-        depth = depth.checked_add(1).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
+        depth =
+            depth.checked_add(1).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
     }
     Err(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))
 }
@@ -151,7 +156,10 @@ pub fn ask(
 }
 
 fn ask_found(
-    v: &ZirBodyView<'_>, name: NameIdx, found: &InScope<'_>, names: &mut dyn ValueNames,
+    v: &ZirBodyView<'_>,
+    name: NameIdx,
+    found: &InScope<'_>,
+    names: &mut dyn ValueNames,
 ) -> Result<Asked, TextAt> {
     if found.uses.is_empty() {
         return Ok(Asked::NoUses);
@@ -178,7 +186,11 @@ impl<'b> Lookup<'b> {
     }
 
     pub(super) fn resolve(
-        &mut self, v: &ZirBodyView<'b>, scope: ScopeId, name: NameIdx, names: &mut dyn ValueNames,
+        &mut self,
+        v: &ZirBodyView<'b>,
+        scope: ScopeId,
+        name: NameIdx,
+        names: &mut dyn ValueNames,
     ) -> Result<(Option<ValueName>, Asked), TextAt> {
         let hash = v.name(name)?;
         let (owner, uses) = self.items.lookup(v, scope, hash)?;
@@ -191,7 +203,8 @@ impl<'b> Lookup<'b> {
             let found = in_scope(v, scope, hash, owner.is_some())?;
             self.lists.insert(key, found);
         }
-        let found = self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
+        let found =
+            self.lists.get(&key).ok_or(TextAt::Row(BadRow { column: "scopes", tag: u16::MAX }))?;
         Ok((local, ask_found(v, name, found, names)?))
     }
 }
@@ -216,10 +229,7 @@ pub fn read_row(name: NameIdx, scope: ScopeId, own_item: bool, asked: Asked) -> 
 /// Whether every answer of `view`'s read list still holds: the module's
 /// ([`ValueNames::value_name`]) and those through the blocks' `use`s. When one does not (a glob
 /// import's enum gained a variant of a name the body binds), the body is lowered again.
-pub fn reads_hold(
-    view: &ZirBodyView<'_>,
-    names: &mut dyn ValueNames,
-) -> Result<bool, TextAt> {
+pub fn reads_hold(view: &ZirBodyView<'_>, names: &mut dyn ValueNames) -> Result<bool, TextAt> {
     let mut blocks = Lookup::new();
     for row in view.value_reads.iter() {
         let Some(answer) = ValueName::of_code(row.tag) else {
@@ -243,7 +253,9 @@ pub fn reads_hold(
 
 #[cfg(test)]
 mod tests {
-    use super::{Asked, BY_USES, Lookup, NameIdx, OWN_ITEM, ScopeId, UNBOUND, ValueName, reads_hold};
+    use super::{
+        Asked, BY_USES, Lookup, NameIdx, OWN_ITEM, ScopeId, UNBOUND, ValueName, reads_hold,
+    };
     use crate::body::{Edition, NoModule, Pat, PatId, TestCfg, lower_body};
 
     #[test]
@@ -255,8 +267,8 @@ mod tests {
             "fn f() { struct S /* comment */; let S = (); }",
             "fn f() { struct/**/r#S /* nested /* ; */ */ // line\n; let S = (); }",
         ] {
-            let body = lower_body(text, Edition::E2024, &mut TestCfg, &mut NoModule)
-                .map_err(|_| text)?;
+            let body =
+                lower_body(text, Edition::E2024, &mut TestCfg, &mut NoModule).map_err(|_| text)?;
             let view = body.view();
             assert!(matches!(view.pat(PatId(0)), Ok(Pat::Path(_))), "{text}");
             assert!(view.value_reads.is_empty(), "{text}");
@@ -275,15 +287,14 @@ mod tests {
         let mut blocks = Lookup::new();
         for row in view.value_reads {
             assert_eq!(row.flags, BY_USES | OWN_ITEM | UNBOUND);
-            let (local, asked) = {
-                blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule)
-            }.map_err(|_| "resolve block import")?;
+            let (local, asked) =
+                { blocks.resolve(&view, ScopeId(row.b), NameIdx(row.a), &mut NoModule) }
+                    .map_err(|_| "resolve block import")?;
             assert_eq!(local, Some(ValueName::Const));
             assert_eq!(asked, Asked::Unbound);
         }
         assert_eq!(blocks.lists.len(), 1);
-        let held = { reads_hold(&view, &mut NoModule) }
-            .map_err(|_| "replay block reads")?;
+        let held = { reads_hold(&view, &mut NoModule) }.map_err(|_| "replay block reads")?;
         assert!(held);
         Ok(())
     }

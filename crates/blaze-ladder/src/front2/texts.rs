@@ -38,8 +38,13 @@ pub enum TextsError {
 impl core::fmt::Display for TextsError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            TextsError::TooManyRows => f.write_str("too many source texts for the front end's u32 file indices"),
-            TextsError::NotRead { path } => write!(f, "the program's file `{path}` was not read by the names library: no `mod` reaches it"),
+            TextsError::TooManyRows => {
+                f.write_str("too many source texts for the front end's u32 file indices")
+            }
+            TextsError::NotRead { path } => write!(
+                f,
+                "the program's file `{path}` was not read by the names library: no `mod` reaches it"
+            ),
         }
     }
 }
@@ -58,7 +63,6 @@ fn at_key(krate: usize, at: At) -> AtKey {
 /// Every text, by index; and the index of each `(crate, At)`, sorted by [`AtKey`].
 pub struct Texts<'n> {
     pub(crate) rows: Vec<Row<'n>>,
-
 }
 
 /// A path with its leading `/` and `./` taken off, as the caller and the library each write
@@ -78,14 +82,27 @@ impl<'n> Texts<'n> {
 
     /// The table: `user` (the program's files, as the caller gave them) first, then every other
     /// file and expansion of every crate in crate order.
-    pub(crate) fn new(names: &'n Names<'n>, user: &[SourceFile<'_>]) -> Result<Texts<'n>, TextsError> {
+    pub(crate) fn new(
+        names: &'n Names<'n>,
+        user: &[SourceFile<'_>],
+    ) -> Result<Texts<'n>, TextsError> {
         let mut rows = Vec::new();
         rows.resize(user.len(), None);
         let mut rest = Vec::new();
         for (krate, c) in names.crates().iter().enumerate() {
             for (i, f) in c.files.iter().enumerate() {
-                let row = Row { krate, at: At::File(u32::try_from(i).map_err(|_| TextsError::TooManyRows)?), shown: f.shown, text: f.text, outline: &f.outline };
-                let slot = if krate == 0 { user.iter().zip(rows.iter_mut()).find(|(u, _)| plain(u.path) == plain(f.shown)) } else { None };
+                let row = Row {
+                    krate,
+                    at: At::File(u32::try_from(i).map_err(|_| TextsError::TooManyRows)?),
+                    shown: f.shown,
+                    text: f.text,
+                    outline: &f.outline,
+                };
+                let slot = if krate == 0 {
+                    user.iter().zip(rows.iter_mut()).find(|(u, _)| plain(u.path) == plain(f.shown))
+                } else {
+                    None
+                };
                 match slot {
                     Some((_, s)) => *s = Some(row),
                     None => rest.push(row),
@@ -97,7 +114,13 @@ impl<'n> Texts<'n> {
             calls.extend(c.expansions.iter().filter_map(|(k, e)| e.made.map(|m| (*k, m))));
             calls.sort_unstable_by_key(|(k, _)| *k);
             for &(call, made) in calls.iter() {
-                rest.push(Row { krate, at: At::Expansion(call), shown: c.name, text: made.text, outline: &made.outline });
+                rest.push(Row {
+                    krate,
+                    at: At::Expansion(call),
+                    shown: c.name,
+                    text: made.text,
+                    outline: &made.outline,
+                });
             }
         }
         let len = rows.len().checked_add(rest.len()).ok_or(TextsError::TooManyRows)?;
@@ -108,7 +131,8 @@ impl<'n> Texts<'n> {
         }
         out.extend_from_slice(&rest);
         // Each `(crate, At)` is one text of the library, so the keys are unique.
-        let mut by_at: Vec<_> = (0..count).zip(&out).map(|(i, r)| (at_key(r.krate, r.at), i)).collect();
+        let mut by_at: Vec<_> =
+            (0..count).zip(&out).map(|(i, r)| (at_key(r.krate, r.at), i)).collect();
         by_at.sort_unstable_by_key(|(k, _)| *k);
         Ok(Texts { rows: out })
     }

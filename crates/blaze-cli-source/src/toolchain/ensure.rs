@@ -62,7 +62,13 @@ impl ShelfClock for StdShelfClock {
     }
 
     fn wall_ns(&self) -> u64 {
-        u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()).unwrap_or(u64::MAX)
+        u64::try_from(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos(),
+        )
+        .unwrap_or(u64::MAX)
     }
 
     fn sleep(&self, step: Duration) -> Result<(), SleepError> {
@@ -163,31 +169,13 @@ impl fmt::Display for EnsureOutcome {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) enum EnsureError {
     /// Auto-ensure was explicitly disabled via `BLAZE_NO_AUTO_TOOLCHAIN_CUT=1`.
-    DisabledByEnv {
-        id: ToolchainId,
-        shelf_dir: PathBuf,
-        has_workspace: bool,
-        rendered_fix: String,
-    },
+    DisabledByEnv { id: ToolchainId, shelf_dir: PathBuf, has_workspace: bool, rendered_fix: String },
     /// No matching Blaze checkout sources are available for cutting the pinned shelf.
-    Unavailable {
-        id: ToolchainId,
-        shelf_dir: PathBuf,
-        reason: String,
-        rendered_fix: String,
-    },
+    Unavailable { id: ToolchainId, shelf_dir: PathBuf, reason: String, rendered_fix: String },
     /// The cutter produced a manifest whose BLAKE3 digest does not match `expected`.
-    DigestMismatch {
-        expected: ToolchainId,
-        found: ToolchainId,
-        shelf_dir: PathBuf,
-    },
+    DigestMismatch { expected: ToolchainId, found: ToolchainId, shelf_dir: PathBuf },
     /// The cutter produced manifest bytes that failed `ToolchainView::open`.
-    InvalidManifest {
-        expected: ToolchainId,
-        shelf_dir: PathBuf,
-        detail: String,
-    },
+    InvalidManifest { expected: ToolchainId, shelf_dir: PathBuf, detail: String },
     /// A pack referenced by the freshly cut manifest was missing or failed BLAKE3/length checks.
     PackVerificationFailed {
         expected_toolchain: ToolchainId,
@@ -203,12 +191,7 @@ pub(crate) enum EnsureError {
     /// Filesystem error while creating directories, locking, or atomically installing files.
     Io { what: &'static str, path: PathBuf, detail: String },
     /// Workspace toolchain cutting failed.
-    CutFailed {
-        id: ToolchainId,
-        shelf_dir: PathBuf,
-        detail: String,
-        rendered_fix: String,
-    },
+    CutFailed { id: ToolchainId, shelf_dir: PathBuf, detail: String, rendered_fix: String },
 }
 
 impl fmt::Display for EnsureError {
@@ -295,7 +278,6 @@ pub(crate) trait ToolchainCutter {
         workspace_root: &StdPath,
         expected_id: ToolchainId,
     ) -> Result<CutShelfOutput, CutError>;
-
 }
 
 /// Strategy selected when the pinned shelf is missing locally.
@@ -347,17 +329,15 @@ fn find_workspace_root<'a>(
     start: Option<&StdPath>,
     exe_dir: impl FnOnce() -> Option<&'a StdPath>,
 ) -> Option<PathBuf> {
-    start
-        .and_then(find_blaze_repo_root)
-        .or_else(|| exe_dir().and_then(find_blaze_repo_root))
+    start.and_then(find_blaze_repo_root).or_else(|| exe_dir().and_then(find_blaze_repo_root))
 }
 
 /// Reads and parses `<workspace_root>/crates/blaze-toolchain/PINNED`.
 fn read_workspace_pinned(workspace_root: &StdPath) -> Result<ToolchainId, PinReadError> {
     let bytes = std::fs::read(workspace_root.join("crates/blaze-toolchain/PINNED"))
         .map_err(|e| PinReadError::Io(format!("{e}")))?;
-    let decoded = blaze_toolchain::parse_hex(strip_pin_newline(&bytes))
-        .ok_or(PinReadError::InvalidHex)?;
+    let decoded =
+        blaze_toolchain::parse_hex(strip_pin_newline(&bytes)).ok_or(PinReadError::InvalidHex)?;
     Ok(ToolchainId(decoded))
 }
 
@@ -397,7 +377,11 @@ fn inspect_shelf(shelf_dir: &StdPath, expected_id: ToolchainId) -> ShelfState {
             Ok(meta) if meta.len() != krate.pack_len => {
                 return ShelfState::Corrupt {
                     path: pack_path,
-                    detail: format!("pack length {} does not match manifest {}", meta.len(), krate.pack_len),
+                    detail: format!(
+                        "pack length {} does not match manifest {}",
+                        meta.len(),
+                        krate.pack_len
+                    ),
                 };
             }
             Ok(_) => {}
@@ -499,10 +483,7 @@ fn acquire_shelf_lock(
             }
         }
     }
-    Err(EnsureError::LockTimeout {
-        lock_path,
-        waited_secs: wait_deadline.as_secs(),
-    })
+    Err(EnsureError::LockTimeout { lock_path, waited_secs: wait_deadline.as_secs() })
 }
 
 /// Atomically writes `bytes` to `<shelf_dir>/<name>` via a unique sibling temp file and rename.
@@ -642,13 +623,12 @@ fn verify_and_install_cut(
                 detail: format!("crate `{}` pack was not returned by cutter", krate.name),
             });
         };
-        let actual_len = u64::try_from(pack_bytes.len()).map_err(|_| {
-            EnsureError::PackVerificationFailed {
+        let actual_len =
+            u64::try_from(pack_bytes.len()).map_err(|_| EnsureError::PackVerificationFailed {
                 expected_toolchain: expected_id,
                 pack_digest: krate.pack,
                 detail: String::from("pack length overflows u64"),
-            }
-        })?;
+            })?;
         if actual_len != krate.pack_len {
             return Err(EnsureError::PackVerificationFailed {
                 expected_toolchain: expected_id,
@@ -714,14 +694,12 @@ fn verify_and_install_cut(
 }
 
 /// Decides whether to cut from matching checkout sources or refuse loudly.
-fn decide_strategy(
-    cfg: &EnsureConfig<'_>,
-    caps: Caps,
-) -> Result<EnsureStrategy, EnsureError> {
+fn decide_strategy(cfg: &EnsureConfig<'_>, caps: Caps) -> Result<EnsureStrategy, EnsureError> {
     let valid_workspace = cfg.workspace_root.filter(|root| is_blaze_workspace_checkout(root));
 
     if cfg.no_auto_cut {
-        let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, valid_workspace.is_some(), caps);
+        let rendered_fix =
+            render_missing_toolchain_fix_box(cfg.expected_id, valid_workspace.is_some(), caps);
         return Err(EnsureError::DisabledByEnv {
             id: cfg.expected_id,
             shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -733,9 +711,7 @@ fn decide_strategy(
     if let Some(root) = valid_workspace {
         match read_workspace_pinned(root) {
             Ok(tree_pin) if tree_pin == cfg.expected_id => {
-                return Ok(EnsureStrategy::CutWorkspace {
-                    workspace_root: root.to_path_buf(),
-                });
+                return Ok(EnsureStrategy::CutWorkspace { workspace_root: root.to_path_buf() });
             }
             Ok(tree_pin) => {
                 let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
@@ -765,7 +741,9 @@ fn decide_strategy(
     Err(EnsureError::Unavailable {
         id: cfg.expected_id,
         shelf_dir: cfg.shelf_dir.to_path_buf(),
-        reason: String::from("not inside a Blaze repository checkout; build blaze from a checkout so the toolchain can be cut from its sources"),
+        reason: String::from(
+            "not inside a Blaze repository checkout; build blaze from a checkout so the toolchain can be cut from its sources",
+        ),
         rendered_fix,
     })
 }
@@ -818,7 +796,8 @@ pub(crate) fn ensure_local_toolchain_shelf_with<C: ToolchainCutter>(
             let cut_out = cutter
                 .cut_from_workspace(workspace_root.as_path(), cfg.expected_id)
                 .map_err(|err| {
-                    let rendered_fix = render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
+                    let rendered_fix =
+                        render_missing_toolchain_fix_box(cfg.expected_id, false, caps);
                     EnsureError::CutFailed {
                         id: cfg.expected_id,
                         shelf_dir: cfg.shelf_dir.to_path_buf(),
@@ -828,10 +807,7 @@ pub(crate) fn ensure_local_toolchain_shelf_with<C: ToolchainCutter>(
                 })?;
             let (manifest_path, files_written) =
                 verify_and_install_cut(cfg.shelf_dir, cfg.expected_id, &cut_out, clock)?;
-            Ok(EnsureOutcome::CutFromWorkspace {
-                manifest_path,
-                files_written,
-            })
+            Ok(EnsureOutcome::CutFromWorkspace { manifest_path, files_written })
         }
     }
 }
@@ -889,10 +865,9 @@ pub(super) fn ensure_toolchain_with_env<E: ToolchainEnsureEnv>(
         let checkout = env.checkout();
         (!checkout.is_empty()).then_some(checkout)
     });
-    let workspace_root = find_workspace_root(
-        search_anchor.map(StdPath::new),
-        || env.exe_dir().ok().map(StdPath::new),
-    );
+    let workspace_root = find_workspace_root(search_anchor.map(StdPath::new), || {
+        env.exe_dir().ok().map(StdPath::new)
+    });
 
     let cfg = EnsureConfig {
         shelf_dir: shelf_dir.as_path(),
@@ -934,7 +909,7 @@ mod tests {
 
     use super::{
         CutError, CutShelfOutput, EnsureConfig, EnsureError, EnsureOutcome, NO_AUTO_CUT_ENV,
-        SleepError, ShelfClock, ToolchainCutter, ensure_local_toolchain_shelf_with,
+        ShelfClock, SleepError, ToolchainCutter, ensure_local_toolchain_shelf_with,
         find_blaze_repo_root, find_workspace_root,
     };
     use crate::test_support::{must_err, must_ok};
@@ -972,9 +947,7 @@ mod tests {
         path: PathBuf,
     }
 
-    impl TempDir {
-
-    }
+    impl TempDir {}
 
     impl Drop for TempDir {
         fn drop(&mut self) {
@@ -983,7 +956,6 @@ mod tests {
     }
 
     fn make_verified_shelf_output(seed: u8) -> CutShelfOutput {
-
         let source_bytes = vec![seed; 64];
         let mut entries = vec![TreeEntry {
             path: String::from("src/lib.rs"),
@@ -1006,7 +978,8 @@ mod tests {
         must_ok(builder.file("src/lib.rs", Mode::File, &source_bytes), "pack file");
         let pack_buf = must_ok(builder.finish(), "pack finish");
         let pack_bytes = pack_buf.as_slice().to_vec();
-        let pack_digest: [u8; 32] = must_ok(pack_bytes[pack_bytes.len() - 32..].try_into(), "32-byte footer");
+        let pack_digest: [u8; 32] =
+            must_ok(pack_bytes[pack_bytes.len() - 32..].try_into(), "32-byte footer");
 
         let crates = [CrateIn {
             name: "demo_tc",
@@ -1033,9 +1006,15 @@ mod tests {
         must_ok(std::fs::create_dir_all(root.join("crates/blaze-toolchain")), "mkdir crates");
         must_ok(std::fs::create_dir_all(root.join("toolchain")), "mkdir toolchain");
         must_ok(std::fs::create_dir_all(root.join("pins/answers")), "mkdir pins/answers");
-        must_ok(std::fs::write(root.join("crates/blaze-toolchain/PINNED"), format!("{pinned}\n")), "write PINNED");
+        must_ok(
+            std::fs::write(root.join("crates/blaze-toolchain/PINNED"), format!("{pinned}\n")),
+            "write PINNED",
+        );
         must_ok(std::fs::write(root.join("toolchain/UPSTREAM"), ""), "write upstream pin");
-        must_ok(std::fs::write(root.join("toolchain/rust-src.sha256"), ""), "write source manifest");
+        must_ok(
+            std::fs::write(root.join("toolchain/rust-src.sha256"), ""),
+            "write source manifest",
+        );
         must_ok(std::fs::write(root.join("Cargo.lock"), ""), "write root lock");
         must_ok(std::fs::write(root.join(cut::ANSWERS_PATH), "{}"), "write rustc.json");
         must_ok(std::fs::write(root.join(cut::OWN_TARGETS_PATH), "{}"), "write own_targets.json");
@@ -1048,17 +1027,11 @@ mod tests {
 
     impl FakeCutter {
         fn returning(output: CutShelfOutput) -> FakeCutter {
-            FakeCutter {
-                cut_calls: 0,
-                cut_result: Some(Ok(output)),
-            }
+            FakeCutter { cut_calls: 0, cut_result: Some(Ok(output)) }
         }
 
         fn empty() -> FakeCutter {
-            FakeCutter {
-                cut_calls: 0,
-                cut_result: None,
-            }
+            FakeCutter { cut_calls: 0, cut_result: None }
         }
     }
 
@@ -1069,11 +1042,10 @@ mod tests {
             _expected_id: ToolchainId,
         ) -> Result<CutShelfOutput, CutError> {
             self.cut_calls += 1;
-            self.cut_result
-                .clone()
-                .unwrap_or_else(|| Err(CutError::new(String::from("unexpected cut_from_workspace call"))))
+            self.cut_result.clone().unwrap_or_else(|| {
+                Err(CutError::new(String::from("unexpected cut_from_workspace call")))
+            })
         }
-
     }
 
     #[test]
@@ -1113,10 +1085,12 @@ mod tests {
 
         let hash_hex = expected_out.id.hex();
         let hash12 = &hash_hex.as_str()[..12];
-        assert_eq!(statuses,
-        vec![format!(
-            "toolchain {hash12} missing locally; cutting from workspace sources into ~/.blaze/toolchain..."
-        )]);
+        assert_eq!(
+            statuses,
+            vec![format!(
+                "toolchain {hash12} missing locally; cutting from workspace sources into ~/.blaze/toolchain..."
+            )]
+        );
 
         // Second call hits the fast path with zero additional cutter calls.
         let mut statuses2 = Vec::new();
@@ -1156,28 +1130,30 @@ mod tests {
         };
         let mut cutter = FakeCutter::returning(wrong_out.clone());
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "digest mismatch must be refused loudly",
         );
 
         assert_eq!(cutter.cut_calls, 1);
-        assert_eq!(err,
-        EnsureError::DigestMismatch {
-            expected: expected_out.id,
-            found: wrong_out.id,
-            shelf_dir: shelf.clone(),
-        });
+        assert_eq!(
+            err,
+            EnsureError::DigestMismatch {
+                expected: expected_out.id,
+                found: wrong_out.id,
+                shelf_dir: shelf.clone(),
+            }
+        );
         let msg = format!("{err}");
         assert!(msg.contains(expected_out.id.hex().as_str()), "{msg}");
         assert!(msg.contains(wrong_out.id.hex().as_str()), "{msg}");
-        assert!(!shelf.join(expected_out.id.hex().as_str()).exists(), "must never write expected manifest on mismatch");
-        assert!(!shelf.join(wrong_out.id.hex().as_str()).exists(), "must never write wrong manifest on mismatch");
+        assert!(
+            !shelf.join(expected_out.id.hex().as_str()).exists(),
+            "must never write expected manifest on mismatch"
+        );
+        assert!(
+            !shelf.join(wrong_out.id.hex().as_str()).exists(),
+            "must never write wrong manifest on mismatch"
+        );
     }
 
     #[test]
@@ -1199,20 +1175,17 @@ mod tests {
         };
         let mut cutter = FakeCutter::returning(expected_out.clone());
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "BLAZE_NO_AUTO_TOOLCHAIN_CUT=1 must refuse cleanly",
         );
 
         assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::DisabledByEnv { has_workspace: true, .. }));
         let msg = format!("{err}");
-        assert!(msg.contains(expected_out.id.hex().as_str()), "must name exact missing hash: {msg}");
+        assert!(
+            msg.contains(expected_out.id.hex().as_str()),
+            "must name exact missing hash: {msg}"
+        );
         assert!(msg.contains("blaze build -p blaze-cli"), "must include checkout build fix: {msg}");
         assert!(msg.contains(NO_AUTO_CUT_ENV), "must name env var: {msg}");
     }
@@ -1234,22 +1207,22 @@ mod tests {
         };
         let mut cutter = FakeCutter::empty();
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "outside repo must refuse cleanly",
         );
 
         assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::Unavailable { .. }));
         let msg = format!("{err}");
-        assert!(msg.contains(expected_out.id.hex().as_str()), "must name exact missing hash: {msg}");
+        assert!(
+            msg.contains(expected_out.id.hex().as_str()),
+            "must name exact missing hash: {msg}"
+        );
         assert!(msg.contains("not inside a Blaze repository checkout"), "{msg}");
-        assert!(msg.contains("blaze build -p blaze-cli"), "must include checkout build command: {msg}");
+        assert!(
+            msg.contains("blaze build -p blaze-cli"),
+            "must include checkout build command: {msg}"
+        );
     }
 
     #[test]
@@ -1262,7 +1235,10 @@ mod tests {
             let name = blaze_toolchain::Hex::of(digest);
             must_ok(std::fs::write(shelf.join(name.as_str()), bytes), "write pack");
         }
-        must_ok(std::fs::write(shelf.join(expected_out.id.hex().as_str()), &expected_out.manifest), "write manifest");
+        must_ok(
+            std::fs::write(shelf.join(expected_out.id.hex().as_str()), &expected_out.manifest),
+            "write manifest",
+        );
 
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
@@ -1312,13 +1288,7 @@ mod tests {
         };
         let mut cutter = FakeCutter::returning(other_out.clone());
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "mismatched workspace PINNED must refuse without cutting",
         );
 
@@ -1337,7 +1307,10 @@ mod tests {
         let shelf = tmp.path().join("home/.blaze/toolchain");
         let expected_out = make_verified_shelf_output(0x7c);
         write_workspace_stub(&ws, expected_out.id);
-        must_ok(std::fs::write(ws.join("crates/blaze-toolchain/PINNED"), "invalid"), "overwrite PINNED");
+        must_ok(
+            std::fs::write(ws.join("crates/blaze-toolchain/PINNED"), "invalid"),
+            "overwrite PINNED",
+        );
 
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
@@ -1350,13 +1323,7 @@ mod tests {
         };
         let mut cutter = FakeCutter::empty();
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "invalid checkout PINNED must refuse without cutting",
         );
         assert_eq!(cutter.cut_calls, 0);
@@ -1372,7 +1339,10 @@ mod tests {
         let expected_out = make_verified_shelf_output(0x88);
         write_workspace_stub(&ws, expected_out.id);
         must_ok(std::fs::create_dir_all(&shelf), "mkdir shelf");
-        must_ok(std::fs::write(shelf.join(expected_out.id.hex().as_str()), b"corrupt-bytes"), "write corrupt manifest");
+        must_ok(
+            std::fs::write(shelf.join(expected_out.id.hex().as_str()), b"corrupt-bytes"),
+            "write corrupt manifest",
+        );
 
         let clock = TestShelfClock::new();
         let cfg = EnsureConfig {
@@ -1385,13 +1355,7 @@ mod tests {
         };
         let mut cutter = FakeCutter::returning(expected_out);
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "corrupt existing manifest must fail loudly",
         );
 
@@ -1423,7 +1387,10 @@ mod tests {
         must_ok(std::fs::create_dir_all(&exe_dir), "mkdir executable directory");
         must_ok(std::fs::create_dir_all(&project_dir), "mkdir project");
 
-        assert!(find_workspace_root(Some(&project_dir), || Some(&exe_dir)).as_deref() == Some(ws.as_path()));
+        assert!(
+            find_workspace_root(Some(&project_dir), || Some(&exe_dir)).as_deref()
+                == Some(ws.as_path())
+        );
     }
 
     #[test]
@@ -1460,7 +1427,10 @@ mod tests {
                 let name = blaze_toolchain::Hex::of(digest);
                 must_ok(std::fs::write(shelf_bg.join(name.as_str()), bytes), "write bg pack");
             }
-            must_ok(std::fs::write(shelf_bg.join(out_bg.id.hex().as_str()), &out_bg.manifest), "write bg manifest");
+            must_ok(
+                std::fs::write(shelf_bg.join(out_bg.id.hex().as_str()), &out_bg.manifest),
+                "write bg manifest",
+            );
         });
 
         let clock = TestShelfClock::new();
@@ -1474,13 +1444,7 @@ mod tests {
         };
         let mut cutter = FakeCutter::returning(expected_out);
         let outcome = must_ok(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "waiter should observe installed shelf after lock release",
         );
         must_ok(handle.join(), "bg thread join");
@@ -1540,17 +1504,15 @@ mod tests {
         };
         let mut cutter = FakeCutter::returning(expected_out);
         let err = must_err(
-            ensure_local_toolchain_shelf_with(
-                &cfg,
-                &mut cutter,
-                &clock,
-                &mut |_| {},
-                Caps::LINES,
-            ),
+            ensure_local_toolchain_shelf_with(&cfg, &mut cutter, &clock, &mut |_| {}, Caps::LINES),
             "cancelled wait must abort immediately",
         );
 
-        assert_eq!(clock.sleep_calls.load(Ordering::Relaxed), 1, "must abort on first interrupted sleep without spinning");
+        assert_eq!(
+            clock.sleep_calls.load(Ordering::Relaxed),
+            1,
+            "must abort on first interrupted sleep without spinning"
+        );
         assert_eq!(cutter.cut_calls, 0);
         assert!(matches!(err, EnsureError::Interrupted { .. }));
     }

@@ -4,11 +4,11 @@
 
 use core::fmt::Write;
 
-use rustc_lexer::TokenKind;
 use crate::SkipOptions;
 use alloc::string::String;
 use alloc::vec::Vec;
 use blaze_sim::{Broke, Config, Tape};
+use rustc_lexer::TokenKind;
 
 use super::{
     Part, Plant, join, join_with, part_digest, resplit_in, resplit_with, speculate, speculate_with,
@@ -57,27 +57,15 @@ fn prefix_recovery_preserves_item_boundaries_by_edition() {
 fn expression_prefixes_follow_edition_rules() {
     let token = |prefix, options| crate::opaque::token(prefix, options).map(|t| (t.kind, t.len));
     for prefix in ["##", "#\""] {
-        assert_eq!(
-            token(prefix, SkipOptions::RUST_2021),
-            Some((TokenKind::Pound, 1)),
-        );
-        assert_eq!(
-            token(prefix, SkipOptions::CURRENT),
-            Some((TokenKind::GuardedStrPrefix, 2)),
-        );
+        assert_eq!(token(prefix, SkipOptions::RUST_2021), Some((TokenKind::Pound, 1)),);
+        assert_eq!(token(prefix, SkipOptions::CURRENT), Some((TokenKind::GuardedStrPrefix, 2)),);
     }
-    assert_eq!(
-        token("k#r", SkipOptions::CURRENT),
-        Some((TokenKind::Ident, 1)),
-    );
+    assert_eq!(token("k#r", SkipOptions::CURRENT), Some((TokenKind::Ident, 1)),);
     assert_eq!(
         token("'r#a", SkipOptions::RUST_2015),
         Some((TokenKind::Lifetime { starts_with_number: false }, 2)),
     );
-    assert_eq!(
-        token("'r#a", SkipOptions::RUST_2021),
-        Some((TokenKind::RawLifetime, 4)),
-    );
+    assert_eq!(token("'r#a", SkipOptions::RUST_2021), Some((TokenKind::RawLifetime, 4)),);
 }
 
 #[test]
@@ -127,10 +115,8 @@ fn incremental_and_speculative_rescans_keep_legacy_rules() -> Result<(), &'stati
         // A guess inside the macro forces the true scan to resume after a().
         let guess = u32::try_from(text.find("cr#").ok_or("missing legacy prefix")?)
             .map_err(|_| "fixture exceeds u32")?;
-        let chunks = [
-            speculate_with(text, 0, 1, options),
-            speculate_with(text, guess, end, options),
-        ];
+        let chunks =
+            [speculate_with(text, 0, 1, options), speculate_with(text, guess, end, options)];
         let (joined, again) = join_with(text, &chunks, options);
         assert!(again > 0);
         assert_eq!(&joined[..], &want[..]);
@@ -222,7 +208,7 @@ fn inner_docs_and_attributes_preserve_standalone_macro_cuts() {
         "/*! docs */\nm!{}\nn!{}\nfn next() {}",
         "#![cfg(all(x, y))]\nm!{}\nn!{}\nfn next() {}",
     ] {
-        let parts = {  split_top_level(text) };
+        let parts = { split_top_level(text) };
         assert_eq!(parts.len(), 3, "{text}");
         assert_eq!(&text[parts[1].to_usize()], "\nn!{}", "{text}");
         assert_eq!(&text[parts[2].to_usize()], "\nfn next() {}", "{text}");
@@ -269,9 +255,7 @@ const FRAGMENTS: [&str; 14] = [
 
 fn file(tape: &Tape) -> Result<String, Broke> {
     let mut text = alloc::string::String::new();
-    for snippet in
-        tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied())
-    {
+    for snippet in tape.vec(0..=12, "snippets", |tape| tape.pick(&SNIPPETS, "snippet").copied()) {
         text.push_str(snippet.ok_or_else(|| Broke::oracle("missing snippet"))?);
     }
     Ok(text)
@@ -310,7 +294,8 @@ fn place(tape: &Tape, text: &str) -> usize {
 
 fn edit(tape: &Tape, text: &str) -> Result<String, Broke> {
     let at = place(tape, text);
-    let fragment = *tape.pick(&FRAGMENTS, "fragment").ok_or_else(|| Broke::oracle("missing fragment"))?;
+    let fragment =
+        *tape.pick(&FRAGMENTS, "fragment").ok_or_else(|| Broke::oracle("missing fragment"))?;
     let cut_to = boundary(text, at + tape.index(8, "length"));
     let mut out = alloc::string::String::new();
     let kind = tape.below(3, "edit");
@@ -326,10 +311,7 @@ fn edit(tape: &Tape, text: &str) -> Result<String, Broke> {
 fn parts(text: &str) -> Vec<Part> {
     let mut parts = alloc::vec::Vec::<Part>::new();
     super::serial_ranges(text, SkipOptions::CURRENT, |range| {
-        parts.push(Part {
-            range,
-            digest: part_digest(&text.as_bytes()[range.to_usize()]),
-        });
+        parts.push(Part { range, digest: part_digest(&text.as_bytes()[range.to_usize()]) });
     });
     parts
 }
@@ -376,8 +358,11 @@ fn the_oracle_catches_a_suffix_kept_unsynced() {
     let verdict = blaze_sim::search(Config::cases(2000), |tape| {
         resplit_equals_split(tape, Plant::KeepSuffixUnsynced)
     });
-    assert!(matches!(&verdict, Verdict::Failed(f)
-        if f.failure.origin == Origin::Oracle && f.failure.text.contains("resplit differs")), "{verdict:?}");
+    assert!(
+        matches!(&verdict, Verdict::Failed(f)
+        if f.failure.origin == Origin::Oracle && f.failure.text.contains("resplit differs")),
+        "{verdict:?}"
+    );
 }
 
 /// `join` of speculative scans from any starts (char boundaries, mid-token too) is the split.
@@ -397,7 +382,8 @@ fn joined_equals_split(text: &str, starts: &[u32]) -> Result<(), Broke> {
             "join differs from split_top_level at starts {starts:?}:\n{text:?}\n{:?}\n{:?}",
             &joined[..],
             &want[..]
-        ).map_err(|_| Broke::oracle("could not format join mismatch"))?;
+        )
+        .map_err(|_| Broke::oracle("could not format join mismatch"))?;
         return Err(Broke::oracle(&why[..]));
     }
     Ok(())
@@ -407,11 +393,7 @@ fn joined_equals_split(text: &str, starts: &[u32]) -> Result<(), Broke> {
 fn join_counts_rescans_across_seams_and_the_tail() {
     let text = "a; b; c;";
     {
-        let chunks = [
-            speculate(text, 0, 2),
-            speculate(text, 2, 5),
-            speculate(text, 5, 8),
-        ];
+        let chunks = [speculate(text, 0, 2), speculate(text, 2, 5), speculate(text, 5, 8)];
         let (joined, again) = join(text, &chunks);
         assert_eq!(&joined[..], &split_top_level(text)[..]);
         // The scan resumes at 2, syncs at 5, then scans the remaining tail.

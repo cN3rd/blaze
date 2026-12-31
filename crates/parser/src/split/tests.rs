@@ -1,8 +1,8 @@
 use core::cell::Cell;
 
 use crate::{
-    ChunkPar, Edition, LexedStr, Message, SerialChunkPar, SyntaxKind, TopEntryPoint::SourceFile,
-    Sink, TreeSink, event, grammar, parser::Parser, sink::EventSink,
+    ChunkPar, Edition, LexedStr, Message, SerialChunkPar, Sink, SyntaxKind,
+    TopEntryPoint::SourceFile, TreeSink, event, grammar, parser::Parser, sink::EventSink,
 };
 
 /// Dispatch interleaved lanes backwards, then return each result at its original index.
@@ -102,7 +102,12 @@ fn compare(lexed: &LexedStr<'_>, outline: bool, threaded: &StdScopedChunkPar) {
             assert!(expected.steps().eq(output.steps()), "output at target {target}");
             let mut actual = Vec::new();
             assert!(SourceFile.parse_into_tree_chunked(
-                input, lexed, outline, &mut actual, target, par,
+                input,
+                lexed,
+                outline,
+                &mut actual,
+                target,
+                par,
             ));
             assert_eq!(tree, actual.as_slice(), "tree at target {target}, outline {outline}");
         }

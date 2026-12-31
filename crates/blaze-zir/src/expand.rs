@@ -27,11 +27,15 @@ pub enum ExpansionInput<'r> {
 }
 
 impl From<Fragment> for ExpansionInput<'_> {
-    fn from(fragment: Fragment) -> Self { Self::Fragment(fragment) }
+    fn from(fragment: Fragment) -> Self {
+        Self::Fragment(fragment)
+    }
 }
 
 impl<'r> From<RenderedItems<'r>> for ExpansionInput<'r> {
-    fn from(items: RenderedItems<'r>) -> Self { Self::RenderedItems(items) }
+    fn from(items: RenderedItems<'r>) -> Self {
+        Self::RenderedItems(items)
+    }
 }
 
 impl ZirSlab {
@@ -45,7 +49,9 @@ impl ZirSlab {
         verification: VerificationEnabled,
         input: impl Into<ExpansionInput<'r>>,
     ) -> Result<Self, ParseError> {
-        let file = lower::fill_file(ZirFile::empty(edition, ext, verification), |file| append_metadata(file, expansion))?;
+        let file = lower::fill_file(ZirFile::empty(edition, ext, verification), |file| {
+            append_metadata(file, expansion)
+        })?;
         let file = match input.into() {
             ExpansionInput::Fragment(fragment) => {
                 let file = lower::fill_file(file, |file| append_expansion_tokens(file, expansion))?;
@@ -57,9 +63,7 @@ impl ZirSlab {
     }
 }
 
-fn append_metadata(
-    file: &mut ZirFile, expansion: &Expansion
-) -> Result<(), ParseError> {
+fn append_metadata(file: &mut ZirFile, expansion: &Expansion) -> Result<(), ParseError> {
     let stream = &expansion.tokens;
     u32::try_from(stream.len()).map_err(ParseError::size_limit)?;
     if stream.len() != expansion.origins.len() {
@@ -76,16 +80,16 @@ fn append_metadata(
         file.token_contexts.push(token.ctx.raw());
     }
     for (index, node) in stream.contexts().iter().enumerate() {
-        let row = node.record(index).ok_or(ParseError::BadExpansion("invalid expansion context parent"))?;
+        let row = node
+            .record(index)
+            .ok_or(ParseError::BadExpansion("invalid expansion context parent"))?;
         file.hygiene.push(row);
     }
     file.origin_map.extend(expansion.origins.iter().copied().map(Origin::from_token_origin));
     Ok(())
 }
 
-fn append_expansion_tokens(
-    file: &mut ZirFile, expansion: &Expansion,
-) -> Result<(), ParseError> {
+fn append_expansion_tokens(file: &mut ZirFile, expansion: &Expansion) -> Result<(), ParseError> {
     let stream = &expansion.tokens;
     let tokens = stream.tokens();
     let parser = parser_words(stream);
@@ -110,13 +114,18 @@ fn append_expansion_tokens(
         let mut word = word_before(range.end)?;
         let paired_root = range.len() == 1 && stream.dollar_crate_len(range.start) == Some(2);
         if paired_root {
-            let keyword = ranges.next().filter(|next| next.start == range.end && next.len() == 1)
-                .ok_or(ParseError::BadExpansion("missing crate keyword in expansion parser words"))?;
+            let keyword =
+                ranges.next().filter(|next| next.start == range.end && next.len() == 1).ok_or(
+                    ParseError::BadExpansion("missing crate keyword in expansion parser words"),
+                )?;
             range.end = keyword.end;
-            let edition = crate::parser_edition(stream.edition_of(tokens.get(keyword.start).ok_or_else(invalid_range)?.ctx));
+            let edition = crate::parser_edition(
+                stream.edition_of(tokens.get(keyword.start).ok_or_else(invalid_range)?.ctx),
+            );
             let fragment = (word | word_before(keyword.end)?) & parser::FRAGMENT;
             word = parser::word(K::IDENT, K::IDENT, edition) | fragment;
-            crate::scratch::try_extend(&mut file.strings, b"$crate").map_err(ParseError::allocation)?;
+            crate::scratch::try_extend(&mut file.strings, b"$crate")
+                .map_err(ParseError::allocation)?;
         } else {
             for token in source {
                 let mut written = Ok(());
@@ -156,12 +165,21 @@ fn append_expansion_tokens(
         file.raw_tokens.push(word);
         file.token_ranges.push(RangeU32 { start, end: hi });
         file.token_inputs.push(input);
-        previous = Some(tokens.get(range.clone()).and_then(|slice| slice.last()).ok_or_else(invalid_range)?.kind);
+        previous = Some(
+            tokens
+                .get(range.clone())
+                .and_then(|slice| slice.last())
+                .ok_or_else(invalid_range)?
+                .kind,
+        );
         end = range.end;
     }
-    if tokens.get(end..).ok_or_else(invalid_range)?.iter().any(|token|
-        !matches!(token.kind, TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)))
-    {
+    if tokens.get(end..).ok_or_else(invalid_range)?.iter().any(|token| {
+        !matches!(
+            token.kind,
+            TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible)
+        )
+    }) {
         return Err(ParseError::BadExpansion("incomplete expansion parser word"));
     }
     file.source_len = u32::try_from(file.strings.len()).map_err(ParseError::size_limit)?;
@@ -169,29 +187,49 @@ fn append_expansion_tokens(
 }
 
 fn parse_rendered_items(
-     file: ZirFile, expansion: &Expansion, items: RenderedItems<'_>,
+    file: ZirFile,
+    expansion: &Expansion,
+    items: RenderedItems<'_>,
 ) -> Result<ZirFile, ParseError> {
     let mut lexed = None;
     let file = lower::fill_file(file, |file| {
         file.rendered_expansion = true;
         file.source_len = u32::try_from(items.text.len()).map_err(ParseError::size_limit)?;
-        crate::scratch::try_extend(&mut file.strings, items.text.as_bytes()).map_err(ParseError::allocation)?;
+        crate::scratch::try_extend(&mut file.strings, items.text.as_bytes())
+            .map_err(ParseError::allocation)?;
         lexed = match items.columns {
             Some(columns) => {
-                file_items::copy_rendered_tokens(file, items.text, columns, &mut items.scratch.surface)
-                    .map_err(|error| {
-                        use crate::file_items::TokensRefused;
-                        match error {
-                            TokensRefused::Allocation(cause) => ParseError::allocation(cause),
-                            TokensRefused::TextTooLong { .. } => ParseError::TooLarge,
-                            TokensRefused::Empty { .. } => ParseError::BadExpansion("empty rendered token"),
-                            TokensRefused::Overlaps { .. } => ParseError::BadExpansion("overlapping rendered tokens"),
-                            TokensRefused::Word { .. } => ParseError::BadExpansion("invalid rendered token word"),
-                            TokensRefused::NotAToken { .. } => ParseError::BadExpansion("rendered trivia or EOF"),
-                            TokensRefused::OutsideText { .. } => ParseError::BadExpansion("rendered token outside text"),
-                            TokensRefused::SplitsChar { .. } => ParseError::BadExpansion("rendered token splits character"),
+                file_items::copy_rendered_tokens(
+                    file,
+                    items.text,
+                    columns,
+                    &mut items.scratch.surface,
+                )
+                .map_err(|error| {
+                    use crate::file_items::TokensRefused;
+                    match error {
+                        TokensRefused::Allocation(cause) => ParseError::allocation(cause),
+                        TokensRefused::TextTooLong { .. } => ParseError::TooLarge,
+                        TokensRefused::Empty { .. } => {
+                            ParseError::BadExpansion("empty rendered token")
                         }
-                    })?;
+                        TokensRefused::Overlaps { .. } => {
+                            ParseError::BadExpansion("overlapping rendered tokens")
+                        }
+                        TokensRefused::Word { .. } => {
+                            ParseError::BadExpansion("invalid rendered token word")
+                        }
+                        TokensRefused::NotAToken { .. } => {
+                            ParseError::BadExpansion("rendered trivia or EOF")
+                        }
+                        TokensRefused::OutsideText { .. } => {
+                            ParseError::BadExpansion("rendered token outside text")
+                        }
+                        TokensRefused::SplitsChar { .. } => {
+                            ParseError::BadExpansion("rendered token splits character")
+                        }
+                    }
+                })?;
                 None
             }
             None => {
@@ -203,12 +241,21 @@ fn parse_rendered_items(
         map_rendered_inputs(file, expansion, items.text, items.places)
     })?;
     lower::lower_tokens_in::<SideBySide, ByTokens>(
-        file, parser::TopEntryPoint::SourceFile, true, true, lexed.as_ref(), false, items.scratch,
+        file,
+        parser::TopEntryPoint::SourceFile,
+        true,
+        true,
+        lexed.as_ref(),
+        false,
+        items.scratch,
     )
 }
 
 fn map_rendered_inputs(
-    file: &mut ZirFile, expansion: &Expansion, text: &str, places: &[(u32, u32, u32)]
+    file: &mut ZirFile,
+    expansion: &Expansion,
+    text: &str,
+    places: &[(u32, u32, u32)],
 ) -> Result<(), ParseError> {
     let stream = &expansion.tokens;
     let tokens = stream.tokens();
@@ -216,9 +263,12 @@ fn map_rendered_inputs(
     let mut previous_end = 0;
     let mut previous_token = None;
     for &(start, end, token) in places {
-        if start < previous_end || end <= start || end > file.source_len
+        if start < previous_end
+            || end <= start
+            || end > file.source_len
             || text.get(index(start)?..index(end)?).is_none()
-            || index(token)? >= tokens.len() || previous_token.is_some_and(|at| token <= at)
+            || index(token)? >= tokens.len()
+            || previous_token.is_some_and(|at| token <= at)
         {
             return Err(ParseError::BadExpansion("invalid rendered expansion token placement"));
         }
@@ -233,7 +283,9 @@ fn map_rendered_inputs(
         while places.get(first).is_some_and(|&(_, end, _)| end <= range.start) {
             first += 1;
         }
-        let Some(&(lo, mut covered, start)) = places.get(first).filter(|&&(start, _, _)| start < range.end) else {
+        let Some(&(lo, mut covered, start)) =
+            places.get(first).filter(|&&(start, _, _)| start < range.end)
+        else {
             return Err(ParseError::BadExpansion("rendered expansion word has no stream token"));
         };
         // A word can split a place ($crate) or join adjacent places ('a). Every
@@ -252,7 +304,8 @@ fn map_rendered_inputs(
         if lo > range.start || covered < range.end {
             return Err(ParseError::BadExpansion("incomplete rendered expansion word placement"));
         }
-        let last_token = places.get(last).ok_or(ParseError::BadExpansion("missing token placement"))?.2;
+        let last_token =
+            places.get(last).ok_or(ParseError::BadExpansion("missing token placement"))?.2;
         let next_token = last_token.checked_add(1).ok_or(ParseError::TooLarge)?;
         // A collapsed dollar/keyword pair has just one place. A caller may also supply
         // separate spans, in which case each parser word keeps its own stream token.
@@ -263,10 +316,13 @@ fn map_rendered_inputs(
 
         // Match ZirView::token_context even for a lifetime or folded `$crate`.
         // Both the renderer and the source lexer can have used the call's edition.
-        let token = tokens.get(index(start)?..index(end)?).and_then(|slice| slice.last())
+        let token = tokens
+            .get(index(start)?..index(end)?)
+            .and_then(|slice| slice.last())
             .ok_or(ParseError::BadExpansion("invalid rendered expansion origin"))?;
         let edition = crate::parser_edition(stream.edition_of(token.ctx));
-        let spelling = text.get(range.as_range())
+        let spelling = text
+            .get(range.as_range())
             .ok_or(ParseError::BadExpansion("invalid rendered spelling range"))?;
         let missing_word = || ParseError::BadExpansion("missing rendered expansion word");
         let raw = *file.raw_tokens.get(at).ok_or_else(missing_word)?;
@@ -280,7 +336,11 @@ fn map_rendered_inputs(
         }
         let joins = joiner.token(parser::word_kind(word), || spelling.ends_with('.'));
         if joins.before {
-            *file.raw_tokens.get_mut(..at).and_then(|words| words.last_mut()).ok_or_else(missing_word)? |= parser::JOINT;
+            *file
+                .raw_tokens
+                .get_mut(..at)
+                .and_then(|words| words.last_mut())
+                .ok_or_else(missing_word)? |= parser::JOINT;
         }
         *file.raw_tokens.get_mut(at).ok_or_else(missing_word)? = joins.marked(word);
         previous_end = range.end;
@@ -291,7 +351,8 @@ fn map_rendered_inputs(
 fn rendered_word(word: u32, spelling: &str, edition: Edition) -> u32 {
     let word = word & !parser::JOINT;
     let kind = parser::word_kind(word);
-    if word == parser::word(kind, K::EOF, edition) || word == parser::word(kind, K::IDENT, edition) {
+    if word == parser::word(kind, K::EOF, edition) || word == parser::word(kind, K::IDENT, edition)
+    {
         return word;
     }
     if kind.is_any_identifier() {
@@ -299,23 +360,35 @@ fn rendered_word(word: u32, spelling: &str, edition: Edition) -> u32 {
         if let Some(keyword) = K::from_keyword(spelling, edition) {
             return parser::word(keyword, K::EOF, edition);
         }
-        return parser::word(K::IDENT, K::from_contextual_keyword(spelling, edition).unwrap_or(K::IDENT), edition);
+        return parser::word(
+            K::IDENT,
+            K::from_contextual_keyword(spelling, edition).unwrap_or(K::IDENT),
+            edition,
+        );
     }
     // Decode through the parser so contextual literal kinds survive an edition change.
     let mut padded = [parser::Tokens::EOF_WORD; parser::Tokens::PAD + 1];
-    if let Some(first) = padded.first_mut() { *first = word; }
+    if let Some(first) = padded.first_mut() {
+        *first = word;
+    }
     parser::word(kind, parser::Tokens::new(&padded, false).contextual_kind(0), edition)
 }
 
-fn finish_input_map(file: &mut ZirFile, expansion: &Expansion) -> Result<(), ParseError>
-{
+fn finish_input_map(file: &mut ZirFile, expansion: &Expansion) -> Result<(), ParseError> {
     for hole in expansion.holes.iter() {
         let word = file.token_inputs.partition_point(|range| range.end <= hole.token);
-        let invalid = || ParseError::BadExpansion("location hole does not name its placeholder literal");
+        let invalid =
+            || ParseError::BadExpansion("location hole does not name its placeholder literal");
         let raw = *file.raw_tokens.get(word).ok_or_else(invalid)?;
-        let spelling = file.token_ranges.get(word).and_then(|range| file.strings.get(range.as_range()))
+        let spelling = file
+            .token_ranges
+            .get(word)
+            .and_then(|range| file.strings.get(range.as_range()))
             .ok_or_else(invalid)?;
-        if !file.token_inputs.get(word).is_some_and(|range| range.start == hole.token && range.len() == 1)
+        if !file
+            .token_inputs
+            .get(word)
+            .is_some_and(|range| range.start == hole.token && range.len() == 1)
             || !is_location_placeholder(hole.of, raw, spelling)
         {
             return Err(invalid());
@@ -330,20 +403,29 @@ fn finish_input_map(file: &mut ZirFile, expansion: &Expansion) -> Result<(), Par
         return Err(ParseError::BadExpansion("duplicate location hole for parser token"));
     }
     if file.token_inputs.len() == file.origin_map.len()
-        && file.token_inputs.iter().enumerate().all(|(word, range)| {
-            usize::try_from(range.start) == Ok(word) && range.len() == 1
-        })
+        && file
+            .token_inputs
+            .iter()
+            .enumerate()
+            .all(|(word, range)| usize::try_from(range.start) == Ok(word) && range.len() == 1)
     {
-        file.token_inputs.clear(); file.token_inputs.shrink_to_fit();
+        file.token_inputs.clear();
+        file.token_inputs.shrink_to_fit();
     }
     Ok(())
 }
 
 pub(crate) fn is_location_placeholder(kind: HoleOf, word: u32, text: &[u8]) -> bool {
-    if !crate::body::valid_word(word) { return false; }
+    if !crate::body::valid_word(word) {
+        return false;
+    }
     match kind {
-        HoleOf::Line | HoleOf::Column => parser::word_kind(word) == K::INT_NUMBER && text == b"0u32",
-        HoleOf::File | HoleOf::ModulePath => parser::word_kind(word) == K::STRING && text == b"\"\"",
+        HoleOf::Line | HoleOf::Column => {
+            parser::word_kind(word) == K::INT_NUMBER && text == b"0u32"
+        }
+        HoleOf::File | HoleOf::ModulePath => {
+            parser::word_kind(word) == K::STRING && text == b"\"\""
+        }
     }
 }
 
@@ -378,26 +460,34 @@ pub(crate) fn test_expansion(
 
 #[cfg(test)]
 mod tests {
-    use blaze_expand::{Ctx, CtxNode, DefSite, LitKind, Mark, MarkOf, Raw, Spacing, TokenOrigin,
-        TokenStream, Transparency};
+    use blaze_expand::{
+        Ctx, CtxNode, DefSite, LitKind, Mark, MarkOf, Raw, Spacing, TokenOrigin, TokenStream,
+        Transparency,
+    };
     use blaze_surface::{ContentId, CrateItemKey, ItemKey};
 
     use super::{
-        Delim, Edition, Extensions, Fragment, Hole, HoleOf, K, OutlineScratch, ParseError, RangeU32,
-        RenderedItems, TokenKind, ZirSlab, file_items, rendered_word, test_expansion,
+        Delim, Edition, Extensions, Fragment, Hole, HoleOf, K, OutlineScratch, ParseError,
+        RangeU32, RenderedItems, TokenKind, ZirSlab, file_items, rendered_word, test_expansion,
     };
     use crate::{VerificationEnabled, ZirInst, ZirTag, ZirView};
 
     #[test]
     fn rendered_keywords_follow_the_token_edition_and_raw_spelling() {
         let ident = parser::word(K::IDENT, K::IDENT, Edition::Edition2021);
-        assert_eq!(rendered_word(ident, "gen", Edition::Edition2024),
-            parser::word(K::GEN_KW, K::EOF, Edition::Edition2024));
-        assert_eq!(rendered_word(ident, "r#gen", Edition::Edition2024),
-            parser::word(K::IDENT, K::IDENT, Edition::Edition2024));
+        assert_eq!(
+            rendered_word(ident, "gen", Edition::Edition2024),
+            parser::word(K::GEN_KW, K::EOF, Edition::Edition2024)
+        );
+        assert_eq!(
+            rendered_word(ident, "r#gen", Edition::Edition2024),
+            parser::word(K::IDENT, K::IDENT, Edition::Edition2024)
+        );
         let dyn_kw = parser::word(K::DYN_KW, K::EOF, Edition::Edition2021);
-        assert_eq!(rendered_word(dyn_kw, "dyn", Edition::Edition2015),
-            parser::word(K::IDENT, K::DYN_KW, Edition::Edition2015));
+        assert_eq!(
+            rendered_word(dyn_kw, "dyn", Edition::Edition2015),
+            parser::word(K::IDENT, K::DYN_KW, Edition::Edition2015)
+        );
     }
 
     #[test]
@@ -406,11 +496,18 @@ mod tests {
             let mut tokens = TokenStream::new();
             let caller = Ctx::root(blaze_expand::Edition::E2024);
             let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None };
-            let marked = tokens.context(CtxNode {
-                parent: caller,
-                mark: Mark { of: MarkOf::This, transparency: Transparency::SemiOpaque,
-                    edition: blaze_expand::Edition::E2021, site, local_inner: false },
-            }).map_err(|_| "invalid context")?;
+            let marked = tokens
+                .context(CtxNode {
+                    parent: caller,
+                    mark: Mark {
+                        of: MarkOf::This,
+                        transparency: Transparency::SemiOpaque,
+                        edition: blaze_expand::Edition::E2021,
+                        site,
+                        local_inner: false,
+                    },
+                })
+                .map_err(|_| "invalid context")?;
             tokens.ident("fn", caller).map_err(|_| "invalid token")?;
             tokens.ident("gen", marked).map_err(|_| "invalid token")?;
             tokens.open(Delim::Paren, caller).map_err(|_| "invalid token")?;
@@ -430,15 +527,25 @@ mod tests {
             for columns in [None, Some(&columns)] {
                 let mut scratch = OutlineScratch::new();
                 let slab = ZirSlab::from_expansion(
-                    &expansion, Edition::Edition2024, Extensions::NONE, VerificationEnabled::Disabled,
+                    &expansion,
+                    Edition::Edition2024,
+                    Extensions::NONE,
+                    VerificationEnabled::Disabled,
                     RenderedItems { text, columns, places: &places, scratch: &mut scratch },
-                ).map_err(|_| "mixed-edition item")?;
+                )
+                .map_err(|_| "mixed-edition item")?;
                 let view = slab.view();
                 assert!(scratch.copy_surface_outline().errors().is_empty());
                 assert_eq!(view.item_name_text(0), "gen");
                 assert_eq!(view.token_context(1).ok_or("missing context")?.raw(), marked.raw());
-                assert_eq!(view.raw_tokens[0], parser::word(K::FN_KW, K::EOF, Edition::Edition2024));
-                assert_eq!(view.raw_tokens[1], parser::word(K::IDENT, K::IDENT, Edition::Edition2021));
+                assert_eq!(
+                    view.raw_tokens[0],
+                    parser::word(K::FN_KW, K::EOF, Edition::Edition2024)
+                );
+                assert_eq!(
+                    view.raw_tokens[1],
+                    parser::word(K::IDENT, K::IDENT, Edition::Edition2021)
+                );
             }
         }
         Ok(())
@@ -455,10 +562,15 @@ mod tests {
                 let places = [(0, 2, 0), name, (6, 7, 2), (7, 8, 3), (8, 9, 4), (9, 10, 5)];
                 let mut scratch = OutlineScratch::new();
                 match ZirSlab::from_expansion(
-                    &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled,
+                    &expansion,
+                    Edition::Edition2021,
+                    Extensions::NONE,
+                    VerificationEnabled::Disabled,
                     RenderedItems { text, columns: None, places: &places, scratch: &mut scratch },
                 ) {
-                    Err(ParseError::BadExpansion("incomplete rendered expansion word placement")) => {}
+                    Err(ParseError::BadExpansion(
+                        "incomplete rendered expansion word placement",
+                    )) => {}
                     Err(_) => return Err("unexpected expansion error"),
                     Ok(slab) => {
                         drop(slab);
@@ -477,10 +589,18 @@ mod tests {
             let root = Ctx::root(edition);
             let mut tokens = TokenStream::new();
             let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None };
-            let marked = tokens.context(CtxNode {
-                parent: root,
-                mark: Mark { of: MarkOf::This, transparency: Transparency::Opaque, edition, site, local_inner: false },
-            }).map_err(|_| "invalid context")?;
+            let marked = tokens
+                .context(CtxNode {
+                    parent: root,
+                    mark: Mark {
+                        of: MarkOf::This,
+                        transparency: Transparency::Opaque,
+                        edition,
+                        site,
+                        local_inner: false,
+                    },
+                })
+                .map_err(|_| "invalid context")?;
             tokens.punct('$', Spacing::JointHidden, root).map_err(|_| "invalid token")?;
             tokens.ident("crate", marked).map_err(|_| "invalid token")?;
             tokens.punct(':', Spacing::Joint, marked).map_err(|_| "invalid token")?;
@@ -493,8 +613,13 @@ mod tests {
             let origins = (0..count).map(TokenOrigin::Def);
             let expansion = test_expansion(tokens, origins, None);
             let slab = ZirSlab::from_expansion(
-                &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Enabled, Fragment::Expr,
-            ).map_err(|_| "direct expression")?;
+                &expansion,
+                Edition::Edition2021,
+                Extensions::NONE,
+                VerificationEnabled::Enabled,
+                Fragment::Expr,
+            )
+            .map_err(|_| "direct expression")?;
             let bytes = blaze_format::to_bytes(&slab.file, blaze_format::Own);
             let view = ZirView::read(&bytes).map_err(|_| "direct expression round-trip")?;
             assert_eq!(view.verification, VerificationEnabled::Enabled);
@@ -512,21 +637,50 @@ mod tests {
     }
 
     #[test]
-    fn rendered_items_map_split_dollar_crate_merged_lifetime_and_hole() -> Result<(), &'static str> {
+    fn rendered_items_map_split_dollar_crate_merged_lifetime_and_hole() -> Result<(), &'static str>
+    {
         {
             let edition = blaze_expand::Edition::E2021;
             let mut tokens = TokenStream::new();
             let root = Ctx::root(edition);
             let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: None };
-            let marked = tokens.context(CtxNode {
-                parent: root,
-                mark: Mark { of: MarkOf::This, transparency: Transparency::Opaque, edition, site, local_inner: true },
-            }).map_err(|_| "invalid context")?;
+            let marked = tokens
+                .context(CtxNode {
+                    parent: root,
+                    mark: Mark {
+                        of: MarkOf::This,
+                        transparency: Transparency::Opaque,
+                        edition,
+                        site,
+                        local_inner: true,
+                    },
+                })
+                .map_err(|_| "invalid context")?;
             let mut text = alloc::string::String::new();
             let mut places = alloc::vec::Vec::<(u32, u32, u32)>::new();
             let mut line = None;
-            for (at, piece) in ["macro_rules", "!", "exported", "{", "(", ")", "=", ">", "{",
-                "$crate", "(", "'", "a", ",", "0u32", ")", "}", "}"].into_iter().enumerate()
+            for (at, piece) in [
+                "macro_rules",
+                "!",
+                "exported",
+                "{",
+                "(",
+                ")",
+                "=",
+                ">",
+                "{",
+                "$crate",
+                "(",
+                "'",
+                "a",
+                ",",
+                "0u32",
+                ")",
+                "}",
+                "}",
+            ]
+            .into_iter()
+            .enumerate()
             {
                 let at = u32::try_from(at).map_err(|_| "too many tokens")?;
                 let spacing = Spacing::Alone;
@@ -536,7 +690,10 @@ mod tests {
                     "(" => TokenKind::Open(Delim::Paren),
                     ")" => TokenKind::Close(Delim::Paren),
                     "0u32" => TokenKind::Literal { kind: LitKind::Integer, suffix_len: 3, spacing },
-                    "!" | "=" | ">" | "'" | "," => TokenKind::Punct { char: piece.chars().next().ok_or("missing punctuation")?, spacing },
+                    "!" | "=" | ">" | "'" | "," => TokenKind::Punct {
+                        char: piece.chars().next().ok_or("missing punctuation")?,
+                        spacing,
+                    },
                     _ => TokenKind::Ident { raw: Raw::No, spacing },
                 };
                 let spelling = match kind {
@@ -549,7 +706,9 @@ mod tests {
                 let start = u32::try_from(text.len()).map_err(|_| "text too long")?;
                 text.push_str(piece);
                 places.push((start, u32::try_from(text.len()).map_err(|_| "text too long")?, at));
-                tokens.push(kind, spelling, if piece == "$crate" { marked } else { root }).map_err(|_| "invalid token")?;
+                tokens
+                    .push(kind, spelling, if piece == "$crate" { marked } else { root })
+                    .map_err(|_| "invalid token")?;
                 if piece == "0u32" {
                     line = Some(at);
                 }
@@ -558,17 +717,30 @@ mod tests {
             let expansion = test_expansion(tokens, origins, line);
             let mut scratch = OutlineScratch::new();
             let slab = ZirSlab::from_expansion(
-                &expansion, Edition::Edition2021, Extensions::NONE, VerificationEnabled::Disabled,
-                RenderedItems { text: &text, columns: None, places: &places, scratch: &mut scratch },
-            ).map_err(|_| "rendered item expansion")?;
+                &expansion,
+                Edition::Edition2021,
+                Extensions::NONE,
+                VerificationEnabled::Disabled,
+                RenderedItems {
+                    text: &text,
+                    columns: None,
+                    places: &places,
+                    scratch: &mut scratch,
+                },
+            )
+            .map_err(|_| "rendered item expansion")?;
             let outline = scratch.copy_surface_outline();
             assert!(outline.errors().is_empty());
-            assert_eq!(outline.items(), file_items::outline(&text, blaze_surface::Edition::E2021).items());
+            assert_eq!(
+                outline.items(),
+                file_items::outline(&text, blaze_surface::Edition::E2021).items()
+            );
 
             let bytes = blaze_format::to_bytes(&slab.file, blaze_format::Own);
             let view = ZirView::read(&bytes).map_err(|_| "rendered expansion round-trip")?;
             let word = |text| {
-                let at = (0..view.raw_tokens.len()).find(|&at| view.raw_token_text(at) == text)
+                let at = (0..view.raw_tokens.len())
+                    .find(|&at| view.raw_token_text(at) == text)
                     .ok_or("missing rendered word")?;
                 u32::try_from(at).map_err(|_| "word index overflow")
             };
@@ -576,7 +748,11 @@ mod tests {
             let crate_word = word("crate")?;
             for at in [dollar, crate_word] {
                 assert_eq!(view.token_input(at), Some(RangeU32 { start: 9, end: 10 }));
-                let node = view.token_context(at).ok_or("missing context")?.node().ok_or("missing mark")?;
+                let node = view
+                    .token_context(at)
+                    .ok_or("missing context")?
+                    .node()
+                    .ok_or("missing mark")?;
                 let index = usize::try_from(node).map_err(|_| "mark index overflow")?;
                 assert_eq!(view.hygiene.get(index).ok_or("invalid mark")?.node().mark.site, site);
             }
@@ -597,26 +773,65 @@ mod tests {
                 krate: CrateItemKey(ContentId([7; 32])),
                 module: Some(ItemKey(ContentId([9; 32]))),
             };
-            let outer = tokens.context(CtxNode {
-                parent: root,
-                mark: Mark { of: MarkOf::Outer(ContentId([5; 32])), transparency: Transparency::Opaque,
-                    edition, site, local_inner: true },
-            }).map_err(|_| "invalid context")?;
-            let inner = tokens.context(CtxNode {
-                parent: outer,
-                mark: Mark { of: MarkOf::This, transparency: Transparency::SemiOpaque,
-                    edition, site, local_inner: false },
-            }).map_err(|_| "invalid context")?;
+            let outer = tokens
+                .context(CtxNode {
+                    parent: root,
+                    mark: Mark {
+                        of: MarkOf::Outer(ContentId([5; 32])),
+                        transparency: Transparency::Opaque,
+                        edition,
+                        site,
+                        local_inner: true,
+                    },
+                })
+                .map_err(|_| "invalid context")?;
+            let inner = tokens
+                .context(CtxNode {
+                    parent: outer,
+                    mark: Mark {
+                        of: MarkOf::This,
+                        transparency: Transparency::SemiOpaque,
+                        edition,
+                        site,
+                        local_inner: false,
+                    },
+                })
+                .map_err(|_| "invalid context")?;
             // `gen` is a keyword in the slab's edition, but an identifier in this token's.
-            tokens.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::JointHidden }, "gen", outer).map_err(|_| "invalid token")?;
-            tokens.push(TokenKind::Punct { char: '!', spacing: Spacing::Alone }, "", outer).map_err(|_| "invalid token")?;
+            tokens
+                .push(
+                    TokenKind::Ident { raw: Raw::No, spacing: Spacing::JointHidden },
+                    "gen",
+                    outer,
+                )
+                .map_err(|_| "invalid token")?;
+            tokens
+                .push(TokenKind::Punct { char: '!', spacing: Spacing::Alone }, "", outer)
+                .map_err(|_| "invalid token")?;
             tokens.push(TokenKind::Open(Delim::Paren), "", outer).map_err(|_| "invalid token")?;
-            tokens.push(TokenKind::Open(Delim::Invisible), "", inner).map_err(|_| "invalid token")?;
-            tokens.push(TokenKind::Literal { kind: LitKind::Integer, suffix_len: 3, spacing: Spacing::Alone },
-                "0u32", inner).map_err(|_| "invalid integer")?;
-            tokens.push(TokenKind::Close(Delim::Invisible), "", inner).map_err(|_| "invalid token")?;
-            tokens.push(TokenKind::Punct { char: '\'', spacing: Spacing::Joint }, "", inner).map_err(|_| "invalid token")?;
-            tokens.push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "a", outer).map_err(|_| "invalid token")?;
+            tokens
+                .push(TokenKind::Open(Delim::Invisible), "", inner)
+                .map_err(|_| "invalid token")?;
+            tokens
+                .push(
+                    TokenKind::Literal {
+                        kind: LitKind::Integer,
+                        suffix_len: 3,
+                        spacing: Spacing::Alone,
+                    },
+                    "0u32",
+                    inner,
+                )
+                .map_err(|_| "invalid integer")?;
+            tokens
+                .push(TokenKind::Close(Delim::Invisible), "", inner)
+                .map_err(|_| "invalid token")?;
+            tokens
+                .push(TokenKind::Punct { char: '\'', spacing: Spacing::Joint }, "", inner)
+                .map_err(|_| "invalid token")?;
+            tokens
+                .push(TokenKind::Ident { raw: Raw::No, spacing: Spacing::Alone }, "a", outer)
+                .map_err(|_| "invalid token")?;
             tokens.push(TokenKind::Close(Delim::Paren), "", outer).map_err(|_| "invalid token")?;
             let mut origins = [TokenOrigin::Def(17); 9];
             origins[3] = TokenOrigin::Params(10);
@@ -626,21 +841,32 @@ mod tests {
             origins[7] = TokenOrigin::Input(5);
             let expansion = test_expansion(tokens, origins.into_iter(), Some(4));
             let slab = ZirSlab::from_expansion(
-                &expansion, Edition::Edition2024, Extensions::NONE, VerificationEnabled::Disabled, Fragment::Expr,
-            ).map_err(|_| "direct expansion")?;
+                &expansion,
+                Edition::Edition2024,
+                Extensions::NONE,
+                VerificationEnabled::Disabled,
+                Fragment::Expr,
+            )
+            .map_err(|_| "direct expansion")?;
             let bytes = blaze_format::to_bytes(&slab.file, blaze_format::Own);
             let view = ZirView::read(&bytes).map_err(|_| "expansion slab round-trip")?;
             assert_eq!(view.raw_tokens.len(), 6);
             assert_eq!(parser::word_kind(view.raw_tokens[0]), parser::SyntaxKind::IDENT);
             assert_ne!(view.raw_tokens[3] & parser::FRAGMENT, 0);
-            let at = view.tags.iter().position(|&tag| tag == ZirTag::MacroCall.byte())
+            let at = view
+                .tags
+                .iter()
+                .position(|&tag| tag == ZirTag::MacroCall.byte())
                 .ok_or("missing macro call")?;
             let call = ZirInst(u32::try_from(at).map_err(|_| "call index overflow")?);
             assert_eq!(view.macro_call(call).ok_or("missing call data")?.hygiene_ctx, 0);
             let origins = view.inst_origins(call);
             assert_eq!(origins[0].token_origin(), Some(TokenOrigin::Def(17)));
             assert_eq!(origins[3].token_origin(), Some(TokenOrigin::Params(10)));
-            assert_eq!(origins[4].token_origin(), Some(TokenOrigin::Made(Transparency::SemiOpaque)));
+            assert_eq!(
+                origins[4].token_origin(),
+                Some(TokenOrigin::Made(Transparency::SemiOpaque))
+            );
             assert_eq!(origins[5].token_origin(), Some(TokenOrigin::Input(3)));
             assert_eq!(view.token_input(3), Some(RangeU32 { start: 4, end: 5 }));
             assert_eq!(view.token_input(4), Some(RangeU32 { start: 6, end: 8 }));
@@ -652,9 +878,11 @@ mod tests {
             assert_eq!(view.holes, &[Hole::new(3, HoleOf::Line)]);
             assert_eq!(view.raw_token_text(3), "0u32");
             let context = view.token_context(3).ok_or("missing context")?;
-            let index = usize::try_from(context.node().ok_or("missing mark")?).map_err(|_| "mark index overflow")?;
+            let index = usize::try_from(context.node().ok_or("missing mark")?)
+                .map_err(|_| "mark index overflow")?;
             let inner = view.hygiene.get(index).ok_or("invalid mark")?.node();
-            let index = usize::try_from(inner.parent.node().ok_or("missing mark")?).map_err(|_| "mark index overflow")?;
+            let index = usize::try_from(inner.parent.node().ok_or("missing mark")?)
+                .map_err(|_| "mark index overflow")?;
             let outer = view.hygiene.get(index).ok_or("invalid mark")?.node();
             assert_eq!(outer.parent.root_edition(), Some(edition));
             assert_eq!(outer.mark.of, blaze_tokens::MarkOf::Outer(ContentId([5; 32])));

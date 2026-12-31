@@ -18,16 +18,16 @@
 
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use papaya::HashMap as SharedMap;
 use blaze_fetch::Mode;
-use std::sync::Arc;
-use std::vec::Vec;
 use blaze_scope::resolve::SharedOutline;
 use blaze_surface::Edition;
 use blaze_zir::Extensions;
 use blaze_zir::file_items::Outline;
-use std::time::Instant as Clock;
+use papaya::HashMap as SharedMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant as Clock;
+use std::vec::Vec;
 
 use crate::engine_tasks::Outlined;
 use crate::job_texts::SyncPacks;
@@ -117,7 +117,12 @@ impl PreparsedOutlines {
             if count >= MAX_PREPARSE_FILES {
                 return false;
             }
-            match self.0.slots.compare_exchange_weak(count, count + 1, Ordering::AcqRel, Ordering::Acquire) {
+            match self.0.slots.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
                 Ok(_) => break,
                 Err(updated) => count = updated,
             }
@@ -206,7 +211,10 @@ fn discover_one_tree(
     let Some(tail) = pack_targets_slice.get(lo..) else { return };
     let Some(targets) = tail.get(..tail.partition_point(|t| t.tree == tree)) else { return };
     for entry in view.entries() {
-        if entry.mode == Mode::Submodule || !edition::is_source_path(entry.path) || entry.raw_len > MAX_SINGLE_PREPARSE_BYTES {
+        if entry.mode == Mode::Submodule
+            || !edition::is_source_path(entry.path)
+            || entry.raw_len > MAX_SINGLE_PREPARSE_BYTES
+        {
             continue;
         }
         for target in targets {
@@ -439,7 +447,9 @@ pub(crate) fn preparse_world_outlines(
     let mut capped_len = 0usize;
     let mut acc_bytes = 0u64;
     for item in work.iter() {
-        if capped_len >= MAX_PREPARSE_FILES || acc_bytes.saturating_add(item.raw_len) > MAX_PREPARSE_SOURCE_BYTES {
+        if capped_len >= MAX_PREPARSE_FILES
+            || acc_bytes.saturating_add(item.raw_len) > MAX_PREPARSE_SOURCE_BYTES
+        {
             break;
         }
         acc_bytes = acc_bytes.saturating_add(item.raw_len);
@@ -473,6 +483,9 @@ pub(crate) fn reweight_critical_heights(
     crate_source_bytes: &[u64],
 ) -> Vec<u64> {
     blaze_driver::outline_schedule::reweight_critical_heights(
-        dag.len(), dag.topo(), |node| dag.dependents_of(node), crate_source_bytes,
+        dag.len(),
+        dag.topo(),
+        |node| dag.dependents_of(node),
+        crate_source_bytes,
     )
 }

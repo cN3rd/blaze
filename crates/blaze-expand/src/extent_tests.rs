@@ -8,7 +8,6 @@ extern crate alloc;
 use self::alloc::{format, string::String, vec::Vec};
 use core::ops::Range;
 
-
 use parser::SyntaxKind;
 
 use crate::adt::{self, FieldsKind, NotAnAdt, ParamKind};
@@ -62,7 +61,9 @@ fn a_field_default_with_a_comma_is_one_field() {
     // The negative twin: a field with no type is refused naming the field.
     let missing = tokens("struct S { f: , h: u8 }");
     match adt::read(&missing) {
-        Err(NotAnAdt::Syntax(ExtentError { what: Extent::Field, why: ExtentWhy::Refused, .. })) => {}
+        Err(NotAnAdt::Syntax(ExtentError {
+            what: Extent::Field, why: ExtentWhy::Refused, ..
+        })) => {}
         other => panic!("a field with no type must be refused naming the field: {:?}", other.err()),
     }
 }
@@ -73,22 +74,30 @@ fn a_field_default_with_a_comma_is_one_field() {
 /// parameter at `K,`, leaving `V>, U>` in the derive's input (derive_input.rs has that case).
 #[test]
 fn generic_params_are_the_parsers() {
-    let item = tokens("struct S<'a: 'b, T: Clone + Tr<A, B> = HashMap<K, V>, const N: usize = 3, U> { t: T }");
+    let item = tokens(
+        "struct S<'a: 'b, T: Clone + Tr<A, B> = HashMap<K, V>, const N: usize = 3, U> { t: T }",
+    );
     let adt = crate::ok(adt::read(&item));
     assert_eq!(adt.params().len(), 4);
     assert_eq!(adt.params()[0].kind, ParamKind::Lifetime);
     assert_eq!(text(&item, adt.params()[0].decl.clone()), "' a : ' b");
     assert_eq!(text(&item, adt.params()[0].name.clone()), "' a");
-    let ParamKind::Type { bounds: Some(bounds) } = adt.params()[1].kind.clone() else { panic!("T has bounds") };
+    let ParamKind::Type { bounds: Some(bounds) } = adt.params()[1].kind.clone() else {
+        panic!("T has bounds")
+    };
     assert_eq!(text(&item, bounds), "Clone + Tr < A , B >");
-    let ParamKind::Const { ty } = adt.params()[2].kind.clone() else { panic!("N is a const parameter") };
+    let ParamKind::Const { ty } = adt.params()[2].kind.clone() else {
+        panic!("N is a const parameter")
+    };
     assert_eq!(text(&item, ty), "usize");
     assert_eq!(adt.params()[3].kind, ParamKind::Type { bounds: None });
     // The negative twin: a default with no type is refused naming the parameter.
     let missing = tokens("struct S<T = > { t: T }");
     match adt::read(&missing) {
         Err(NotAnAdt::Syntax(ExtentError { what: Extent::GenericParam, .. })) => {}
-        other => panic!("a parameter default with no type must be refused naming it: {:?}", other.err()),
+        other => {
+            panic!("a parameter default with no type must be refused naming it: {:?}", other.err())
+        }
     }
 }
 
@@ -96,7 +105,8 @@ fn generic_params_are_the_parsers() {
 /// (`Angles::UntilEq`) read `A = f::<u8, u16>()` as the pieces `A = f::<u8` and `u16>()`.
 #[test]
 fn a_discriminant_with_a_comma_is_one_variant() {
-    let item = tokens("enum E { A = f::<u8, u16>(), B(u8, HashMap<u8, u16>), #[default] C { c: u8 } }");
+    let item =
+        tokens("enum E { A = f::<u8, u16>(), B(u8, HashMap<u8, u16>), #[default] C { c: u8 } }");
     let adt = crate::ok(adt::read(&item));
     assert_eq!(adt.variants().len(), 3);
     assert_eq!(adt.variants()[1].kind, FieldsKind::Tuple);
@@ -106,7 +116,10 @@ fn a_discriminant_with_a_comma_is_one_variant() {
     let missing = tokens("enum E { A = , B }");
     match adt::read(&missing) {
         Err(NotAnAdt::Syntax(ExtentError { what: Extent::Variant, .. })) => {}
-        other => panic!("a discriminant with no expression must be refused naming the variant: {:?}", other.err()),
+        other => panic!(
+            "a discriminant with no expression must be refused naming the variant: {:?}",
+            other.err()
+        ),
     }
 }
 
@@ -128,7 +141,9 @@ fn a_tuple_field_visibility_is_the_parsers() {
 /// bounded, and skipped what was inside an `assoc` it took.
 #[test]
 fn associated_path_types_are_rustcs() {
-    let item = tokens("struct S<T, const N: usize> { a: T::A::B, b: Vec<T::C<T::D>>, c: <T as Tr>::E, d: ::T::F, e: N::G }");
+    let item = tokens(
+        "struct S<T, const N: usize> { a: T::A::B, b: Vec<T::C<T::D>>, c: <T as Tr>::E, d: ::T::F, e: N::G }",
+    );
     let adt = crate::ok(adt::read(&item));
     let assoc: Vec<_> = adt.assoc().iter().map(|r| text(&item, r.clone())).collect();
     assert_eq!(assoc, ["T : : A : : B", "T : : C < T : : D >", "T : : D"]);
@@ -163,7 +178,11 @@ impl crate::ExpandCx for NoCx {
         Ok(false)
     }
 
-    fn include(&self, _: &str, _: crate::IncludeAs) -> Result<crate::Included<'_>, crate::HostError> {
+    fn include(
+        &self,
+        _: &str,
+        _: crate::IncludeAs,
+    ) -> Result<crate::Included<'_>, crate::HostError> {
         Ok(crate::Included::Missing)
     }
 
@@ -182,7 +201,10 @@ impl crate::ExpandCx for NoCx {
 
 fn def_at(krate: u8) -> crate::DefAt {
     crate::DefAt {
-        site: crate::DefSite { krate: blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId([krate; 32])), module: None },
+        site: crate::DefSite {
+            krate: blaze_ids::id::CrateItemKey(blaze_ids::id::ContentId([krate; 32])),
+            module: None,
+        },
         edition: Edition::E2021,
         export: crate::Export::Local,
         local_inner: crate::LocalInner::No,
@@ -191,11 +213,18 @@ fn def_at(krate: u8) -> crate::DefAt {
 }
 
 fn site() -> crate::CallSite {
-    crate::CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: crate::Ctx::root(Edition::E2021) }
+    crate::CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: crate::Ctx::root(Edition::E2021),
+    }
 }
 
 /// What `def` answers for the call with arguments `args`.
-fn call(def: &crate::MacroDefinition, args: &TokenStream) -> Result<crate::Expanded, crate::ExpandError> {
+fn call(
+    def: &crate::MacroDefinition,
+    args: &TokenStream,
+) -> Result<crate::Expanded, crate::ExpandError> {
     crate::expand(def, &crate::Call::fn_like(args, site()), &NoCx)
 }
 
@@ -204,10 +233,16 @@ fn call(def: &crate::MacroDefinition, args: &TokenStream) -> Result<crate::Expan
 fn expand_rules(body: &str, krate: u8, args: &TokenStream) -> TokenStream {
     match call(&crate::MacroDefinition::rules(tokens(body), def_at(krate)), args) {
         Ok(crate::Expanded::Expansion(expansion)) => {
-            assert!(expansion.diagnostics.is_empty(), "the rules expand clean: {:?}", expansion.diagnostics);
+            assert!(
+                expansion.diagnostics.is_empty(),
+                "the rules expand clean: {:?}",
+                expansion.diagnostics
+            );
             expansion.tokens
         }
-        Ok(crate::Expanded::NeedsExpanded(nested)) => panic!("the rules need {} nested calls", nested.len()),
+        Ok(crate::Expanded::NeedsExpanded(nested)) => {
+            panic!("the rules need {} nested calls", nested.len())
+        }
         Err(error) => panic!("the rules do not expand: {error:?}"),
     }
 }
@@ -285,12 +320,13 @@ fn a_struct_written_from_fragments_is_one_item() {
          #[cfg(windows)] pub st_gone: crate::gone_t, pub st_qspare: [i64; 2], }",
     );
     let written = expand_rules(LIBC_FIELDS, 1, &input);
-    let item = expand_rules(LIBC_EMIT_STRUCT_DEFINITION, 1, &args_of(&written, "emit_struct_definition"));
-    let invisible = item.tokens().iter().filter(|t| t.kind == TokenKind::Open(Delim::Invisible)).count();
+    let item =
+        expand_rules(LIBC_EMIT_STRUCT_DEFINITION, 1, &args_of(&written, "emit_struct_definition"));
+    let invisible =
+        item.tokens().iter().filter(|t| t.kind == TokenKind::Open(Delim::Invisible)).count();
     assert!(invisible >= 4, "the item is written from fragments: {}", text(&item, 0..item.len()));
     let mut unix = |name: &str, _: Option<&str>| Ok::<bool, ()>(name == "unix");
-    let derives = crate::some(crate::ok(crate::ItemAttrs::new(item)
-        .derives(&mut unix)));
+    let derives = crate::some(crate::ok(crate::ItemAttrs::new(item).derives(&mut unix)));
     assert_eq!(derives.uses.len(), 3, "Clone, Copy and Debug");
     assert_eq!(derives.facts(&derives.uses[0]).copy, crate::AlsoCopy::Yes);
     let input = text(&derives.input, 0..derives.input.len());
@@ -299,7 +335,8 @@ fn a_struct_written_from_fragments_is_one_item() {
     let adt = crate::ok(adt::read(&derives.input));
     let tys: Vec<_> = adt.fields().iter().map(|f| text(&derives.input, f.ty.clone())).collect();
     assert_eq!(tys, ["~ dev_t ~", "~ crate : : uid_t ~", "~ [ i64 ; 2 ] ~"]);
-    let names: Vec<_> = adt.fields().iter().map(|f| derives.input.text_at(crate::some(f.name))).collect();
+    let names: Vec<_> =
+        adt.fields().iter().map(|f| derives.input.text_at(crate::some(f.name))).collect();
     assert_eq!(names, ["st_dev", "st_uid", "st_qspare"]);
 }
 
@@ -336,7 +373,11 @@ fn an_assert_message_fragment_is_the_template() {
     let assert_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::Assert, def_at(2));
     let panic = match call(&assert_def, &args_of(&assert, "assert")) {
         Ok(crate::Expanded::Expansion(expansion)) => {
-            assert!(expansion.diagnostics.is_empty(), "`assert!` reads its condition and message: {:?}", expansion.diagnostics);
+            assert!(
+                expansion.diagnostics.is_empty(),
+                "`assert!` reads its condition and message: {:?}",
+                expansion.diagnostics
+            );
             expansion.tokens
         }
         other => panic!("`assert!` expands at once: {:?}", other.err()),
@@ -348,13 +389,16 @@ fn an_assert_message_fragment_is_the_template() {
         "the template is the message's fragment: {}",
         text(&template, 0..template.len())
     );
-    let format_def = crate::MacroDefinition::builtin_fn(crate::BuiltinFn::ConstFormatArgs, def_at(2));
+    let format_def =
+        crate::MacroDefinition::builtin_fn(crate::BuiltinFn::ConstFormatArgs, def_at(2));
     match call(&format_def, &template) {
         Ok(crate::Expanded::NeedsExpanded(nested)) => {
             assert_eq!(nested.len(), 1, "the template's `concat!`, first");
             assert_eq!(template.text_at(crate::atoms::wide(nested[0].path.start)), "concat");
         }
-        Ok(crate::Expanded::Expansion(expansion)) => panic!("the template must be expanded first: {:?}", expansion.diagnostics),
+        Ok(crate::Expanded::Expansion(expansion)) => {
+            panic!("the template must be expanded first: {:?}", expansion.diagnostics)
+        }
         Err(error) => panic!("`const_format_args!` does not expand: {error:?}"),
     }
     // The negative twin: no expression before the comma.
@@ -381,7 +425,8 @@ fn plain(stream: &TokenStream, range: Range<usize>) -> String {
 /// tokens), each one as its kind and its tokens as [`plain`] writes them (`PAREN_EXPR ( 1 )`).
 fn child_nodes(stream: &TokenStream, kind: SyntaxKind) -> Vec<String> {
     let all = || text(stream, 0..stream.len());
-    let tree = crate::extent::item(stream).unwrap_or_else(|error| panic!("the item reads: {error:?} in {}", all()));
+    let tree = crate::extent::item(stream)
+        .unwrap_or_else(|error| panic!("the item reads: {error:?} in {}", all()));
     let node = (0..tree.len())
         .find(|&node| !tree.is_token(node) && tree.kind(node) == kind)
         .unwrap_or_else(|| panic!("no {kind:?} in {}", all()));
@@ -395,8 +440,7 @@ fn child_nodes(stream: &TokenStream, kind: SyntaxKind) -> Vec<String> {
 fn derive_input(rules: &str, args: &str) -> TokenStream {
     let item = expand_rules(rules, 1, &tokens(args));
     let mut none = |_: &str, _: Option<&str>| Ok::<bool, ()>(false);
-    let derives = crate::some(crate::ok(crate::ItemAttrs::new(item)
-        .derives(&mut none)));
+    let derives = crate::some(crate::ok(crate::ItemAttrs::new(item).derives(&mut none)));
     derives.input
 }
 
@@ -411,13 +455,18 @@ fn derive_input(rules: &str, args: &str) -> TokenStream {
 /// leaf, a group and a negative literal stay as they are, unparenthesized.
 #[test]
 fn an_expression_fragment_is_one_operand() {
-    let input = derive_input("($e:expr) => { #[derive(Clone)] struct S { f: [u8; 2 * $e] } };", "1 + 2");
+    let input =
+        derive_input("($e:expr) => { #[derive(Clone)] struct S { f: [u8; 2 * $e] } };", "1 + 2");
     assert_eq!(child_nodes(&input, SyntaxKind::BIN_EXPR), ["LITERAL 2", "PAREN_EXPR ( 1 + 2 )"]);
     let negated = expand_rules("($e:expr) => { const C: i32 = -$e; };", 1, &tokens("1 + 2"));
     assert_eq!(child_nodes(&negated, SyntaxKind::PREFIX_EXPR), ["PAREN_EXPR ( 1 + 2 )"]);
     let called = expand_rules("($e:expr) => { fn f() { $e.method(); } };", 1, &tokens("a + b"));
     let receiver = child_nodes(&called, SyntaxKind::METHOD_CALL_EXPR);
-    assert_eq!(receiver.first().map(|node| node.as_str()), Some("PAREN_EXPR ( a + b )"), "{receiver:?}");
+    assert_eq!(
+        receiver.first().map(|node| node.as_str()),
+        Some("PAREN_EXPR ( a + b )"),
+        "{receiver:?}"
+    );
     // The twins: nothing to keep apart, nothing added.
     let leaf = expand_rules("($e:expr) => { const C: i32 = -$e; };", 1, &tokens("x"));
     assert_eq!(child_nodes(&leaf, SyntaxKind::PREFIX_EXPR), ["PATH_EXPR x"]);
@@ -439,10 +488,18 @@ fn a_type_of_bounds_is_one_operand() {
     let rules = "($t:ty) => { #[derive(Clone)] struct S<'a> { f: &'a $t } };";
     let bare = derive_input(rules, "A + B");
     let pointee = child_nodes(&bare, SyntaxKind::REF_TYPE);
-    assert_eq!(pointee.last().map(|node| node.as_str()), Some("PAREN_TYPE ( A + B )"), "{pointee:?}");
+    assert_eq!(
+        pointee.last().map(|node| node.as_str()),
+        Some("PAREN_TYPE ( A + B )"),
+        "{pointee:?}"
+    );
     let dyn_ = derive_input(rules, "dyn A + Send");
     let pointee = child_nodes(&dyn_, SyntaxKind::REF_TYPE);
-    assert_eq!(pointee.last().map(|node| node.as_str()), Some("PAREN_TYPE ( dyn A + Send )"), "{pointee:?}");
+    assert_eq!(
+        pointee.last().map(|node| node.as_str()),
+        Some("PAREN_TYPE ( dyn A + Send )"),
+        "{pointee:?}"
+    );
     assert_eq!(child_nodes(&dyn_, SyntaxKind::PAREN_TYPE), ["DYN_TRAIT_TYPE dyn A + Send"]);
     // The twin: one pair of parentheses, the call's own.
     let written = derive_input(rules, "(dyn A + Send)");
@@ -458,7 +515,10 @@ fn a_type_of_bounds_is_one_operand() {
 fn an_or_pattern_fragment_is_one_pattern() {
     let rules = "($p:pat) => { fn f(t: (E, E)) { match t { (&$p, $p) => {} _ => {} } } };";
     let written = expand_rules(rules, 1, &tokens("A | B"));
-    assert_eq!(child_nodes(&written, SyntaxKind::TUPLE_PAT), ["REF_PAT & ( A | B )", "PAREN_PAT ( A | B )"]);
+    assert_eq!(
+        child_nodes(&written, SyntaxKind::TUPLE_PAT),
+        ["REF_PAT & ( A | B )", "PAREN_PAT ( A | B )"]
+    );
     assert_eq!(child_nodes(&written, SyntaxKind::REF_PAT), ["PAREN_PAT ( A | B )"]);
     // The twin.
     let single = expand_rules(rules, 1, &tokens("A"));
@@ -471,18 +531,24 @@ fn an_or_pattern_fragment_is_one_pattern() {
 /// Both `Words::extent`/`Words::list` and builtin `assert!` must accept them cleanly.
 #[test]
 fn chained_tuple_field_indices_parse_in_extent_and_assert() {
-    for src in ["x.0.0", "x.3.2.is_some()", "x.0.0 == 1", "x.0. bar", "carried.iter().any(|b| b == &beside.0.0)"] {
+    for src in [
+        "x.0.0",
+        "x.3.2.is_some()",
+        "x.0.0 == 1",
+        "x.0. bar",
+        "carried.iter().any(|b| b == &beside.0.0)",
+    ] {
         let stream = tokens(src);
         let words = Words::new(&stream);
-        let got = words.extent(Prefix::Expr, 0).unwrap_or_else(|e| panic!("extent refused `{src}`: {e:?}"));
+        let got = words
+            .extent(Prefix::Expr, 0)
+            .unwrap_or_else(|e| panic!("extent refused `{src}`: {e:?}"));
         assert_eq!(got, stream.len(), "extent did not consume all of `{src}`");
     }
 
     let list_stream = tokens(r#"literal.3.2.is_some(), "missing""#);
     let words = Words::new(&list_stream);
-    let list = {
-        crate::ok(words.list(Prefix::Expr, 0..list_stream.len()))
-    };
+    let list = { crate::ok(words.list(Prefix::Expr, 0..list_stream.len())) };
     let pieces = list.iter().map(|r| text(&list_stream, r.clone()));
     assert!(pieces.eq(["literal . 3.2 . is_some ( )", "missing"]));
 
@@ -495,9 +561,15 @@ fn chained_tuple_field_indices_parse_in_extent_and_assert() {
     ] {
         match call(&assert_def, &tokens(args)) {
             Ok(crate::Expanded::Expansion(expansion)) => {
-                assert!(expansion.diagnostics.is_empty(), "assert!({args}) diagnostics: {:?}", expansion.diagnostics);
+                assert!(
+                    expansion.diagnostics.is_empty(),
+                    "assert!({args}) diagnostics: {:?}",
+                    expansion.diagnostics
+                );
             }
-            Ok(crate::Expanded::NeedsExpanded(nested)) => panic!("assert!({args}) unexpectedly needed {} nested calls", nested.len()),
+            Ok(crate::Expanded::NeedsExpanded(nested)) => {
+                panic!("assert!({args}) unexpectedly needed {} nested calls", nested.len())
+            }
             Err(error) => panic!("assert!({args}) failed to expand: {error:?}"),
         }
     }

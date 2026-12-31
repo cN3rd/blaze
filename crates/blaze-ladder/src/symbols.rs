@@ -63,9 +63,10 @@ use core::hash::Hasher;
 use blaze_build::vtable::VtableRef;
 use blaze_code::record::Symbol;
 use blaze_ids::ContentId;
+use blaze_typeck::{
+    FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, PortableTys, UintTy,
+};
 use std::vec::Vec as CapVec;
-use blaze_typeck::{FloatTy, FnPtrHeader, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, PortableTys, UintTy};
-
 
 // Form 2 (the shared forest): a symbol of form 1 (trees) is never equal to one of form 2, so a
 // record of an old home is never read as a new one's (rule 26: reported and rebuilt).
@@ -119,9 +120,16 @@ pub struct CallContextKey {
     pub type_arg_shape_digest: ContentId,
 }
 
-pub(crate) fn append_witness_context(name: &mut CapVec<u8>, context: CallContextKey, specialized: bool)
-{
-    name.extend_from_slice(if specialized { WITNESS_SPECIALIZATION_TAG } else { WITNESS_OBSERVATION_TAG });
+pub(crate) fn append_witness_context(
+    name: &mut CapVec<u8>,
+    context: CallContextKey,
+    specialized: bool,
+) {
+    name.extend_from_slice(if specialized {
+        WITNESS_SPECIALIZATION_TAG
+    } else {
+        WITNESS_OBSERVATION_TAG
+    });
     name.extend_from_slice(&context.caller_body_digest.0);
     name.extend_from_slice(&context.callee_body_digest.0);
     name.extend_from_slice(&context.type_arg_shape_digest.0);
@@ -147,7 +155,8 @@ pub fn witness_call_context(name: &[u8]) -> Option<(CallContextKey, bool)> {
         callee_body_digest: ContentId(suffix.get(32..64)?.try_into().ok()?),
         type_arg_shape_digest: ContentId(suffix.get(64..)?.try_into().ok()?),
     };
-    (context.type_arg_shape_digest == witness_type_arg_shape_digest(shape)).then_some((context, specialized))
+    (context.type_arg_shape_digest == witness_type_arg_shape_digest(shape))
+        .then_some((context, specialized))
 }
 
 pub(crate) fn witness_type_arg_shape_digest(shape: &[u8]) -> ContentId {
@@ -188,20 +197,39 @@ pub enum SymbolError {
 
 impl fmt::Display for SymbolError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let rule = "an instance's symbol is its item and ground arguments (blaze-ladder symbols.rs)";
+        let rule =
+            "an instance's symbol is its item and ground arguments (blaze-ladder symbols.rs)";
         match *self {
-            SymbolError::NotGround { what } => write!(f, "{what} in an instance's arguments: {rule}"),
-            SymbolError::Truncated { at } => write!(f, "an instance name ends inside a node at byte {at}: {rule}"),
-            SymbolError::UnknownTag { tag, at } => write!(f, "an instance name holds tag {tag} at byte {at}, which the form does not have: {rule}"),
-            SymbolError::Children { tag, got } => write!(f, "an instance name's node of tag {tag} has {got} children: {rule}"),
-            SymbolError::BadByte { what } => write!(f, "an instance name's {what} is a byte the form never writes: {rule}"),
-            SymbolError::Trailing { at } => write!(f, "an instance name has bytes after its last tree, from byte {at}: {rule}"),
-            SymbolError::TableFull => write!(f, "the ground table is full decoding an instance name: {rule}"),
+            SymbolError::NotGround { what } => {
+                write!(f, "{what} in an instance's arguments: {rule}")
+            }
+            SymbolError::Truncated { at } => {
+                write!(f, "an instance name ends inside a node at byte {at}: {rule}")
+            }
+            SymbolError::UnknownTag { tag, at } => write!(
+                f,
+                "an instance name holds tag {tag} at byte {at}, which the form does not have: {rule}"
+            ),
+            SymbolError::Children { tag, got } => {
+                write!(f, "an instance name's node of tag {tag} has {got} children: {rule}")
+            }
+            SymbolError::BadByte { what } => {
+                write!(f, "an instance name's {what} is a byte the form never writes: {rule}")
+            }
+            SymbolError::Trailing { at } => {
+                write!(f, "an instance name has bytes after its last tree, from byte {at}: {rule}")
+            }
+            SymbolError::TableFull => {
+                write!(f, "the ground table is full decoding an instance name: {rule}")
+            }
             SymbolError::TooLarge { nodes, bytes } => write!(
                 f,
                 "an instance name reached {nodes} distinct type nodes and {bytes} bytes, past its cap of {NAME_MOST_NODES} nodes (rustc's default `type_length_limit`) or {NAME_MOST_BYTES} bytes (rule 18): {rule}"
             ),
-            SymbolError::Ref { at } => write!(f, "an instance name refers, at byte {at}, to a node not written before it: {rule}"),
+            SymbolError::Ref { at } => write!(
+                f,
+                "an instance name refers, at byte {at}, to a node not written before it: {rule}"
+            ),
         }
     }
 }
@@ -215,18 +243,23 @@ pub(crate) fn item_identity(item: ItemKey) -> ContentId {
 }
 
 /// Appends the instance name of `item` at `args` (a list of `ground`) to `out`.
-pub fn encode_instance_into(item: ItemKey, args: List, ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError>
-{
+pub fn encode_instance_into(
+    item: ItemKey,
+    args: List,
+    ground: PTys<'_>,
+    out: &mut CapVec<u8>,
+) -> Result<(), SymbolError> {
     out.extend_from_slice(&item.0.to_le_bytes());
-    let top = ground.list(args).map_err(|_| SymbolError::NotGround { what: "an argument list past the ground table" })?;
+    let top = ground
+        .list(args)
+        .map_err(|_| SymbolError::NotGround { what: "an argument list past the ground table" })?;
     encode_forest(top, ground, out)
 }
 
 /// Appends the forest of `top` (the module doc's form): its count, and when it is not empty,
 /// the count of distinct nodes, the nodes, and a reference per type of `top`. Linear in the
 /// distinct nodes `top` reaches; at most [`NAME_MOST_NODES`] of them and [`NAME_MOST_BYTES`].
-fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError>
-{
+fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError> {
     // Nonempty forests have two count words and one reference per root,
     // including repeated roots which cost no additional node bytes.
     let overhead = top.len().saturating_mul(REF).saturating_add(8);
@@ -251,7 +284,9 @@ fn encode_forest(top: &[PTy], ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<
     if bytes > NAME_MOST_BYTES {
         return Err(SymbolError::TooLarge { nodes: count, bytes });
     }
-    out.as_mut_slice().get_mut(count_at..base).ok_or(SymbolError::Truncated { at: count_at })?
+    out.as_mut_slice()
+        .get_mut(count_at..base)
+        .ok_or(SymbolError::Truncated { at: count_at })?
         .copy_from_slice(&count.to_le_bytes());
     for r in refs.iter() {
         out.extend_from_slice(&r.to_le_bytes());
@@ -318,9 +353,13 @@ fn probe(slots: &[u32], hash: u64, mut is: impl FnMut(usize) -> bool) -> Result<
 
 /// `slots` made long enough (16 at first, doubled) for `rows + 1` rows at most half full, every
 /// row filed again by `hash_of` when it grows.
-fn room(slots: &mut CapVec<u32>, rows: usize, hash_of: impl Fn(usize) -> Option<u64>) -> Result<(), SymbolError>
-{
-    let needed = rows.checked_add(1).and_then(|n| n.checked_mul(2)).ok_or(SymbolError::TableFull)?;
+fn room(
+    slots: &mut CapVec<u32>,
+    rows: usize,
+    hash_of: impl Fn(usize) -> Option<u64>,
+) -> Result<(), SymbolError> {
+    let needed =
+        rows.checked_add(1).and_then(|n| n.checked_mul(2)).ok_or(SymbolError::TableFull)?;
     if needed <= slots.len() {
         return Ok(());
     }
@@ -362,7 +401,8 @@ impl Forest {
             return None;
         }
         let memo = self.memo.as_slice();
-        let Ok(row) = probe(&self.by_ty, ty_hash(t), |row| memo.get(row).is_some_and(|m| m.0 == t)) else {
+        let Ok(row) = probe(&self.by_ty, ty_hash(t), |row| memo.get(row).is_some_and(|m| m.0 == t))
+        else {
             return None;
         };
         Some(memo.get(row)?.1)
@@ -383,17 +423,23 @@ impl Forest {
     /// The node of `t`: written once, after its children (post-order, children in order), or
     /// the node already written for it or for a type equal to it in content. By a stack of
     /// open nodes, never by recursion.
-    fn node_of(&mut self, t: PTy, ground: PTys<'_>, out: &mut CapVec<u8>, base: usize) -> Result<u32, SymbolError>
-{
+    fn node_of(
+        &mut self,
+        t: PTy,
+        ground: PTys<'_>,
+        out: &mut CapVec<u8>,
+        base: usize,
+    ) -> Result<u32, SymbolError> {
         if let Some(node) = self.memo_get(t) {
             return Ok(node);
         }
         self.open(t, ground)?;
         let mut last = 0;
         while let Some(&f) = self.frames.last() {
-            let have = self.done.len().checked_sub(f.done_at as usize).ok_or(SymbolError::TableFull)?;
+            let have =
+                self.done.len().checked_sub(f.done_at as usize).ok_or(SymbolError::TableFull)?;
             if have < (f.kids_len as usize) {
-                let at = ((f.kids_at as usize)).checked_add(have).ok_or(SymbolError::TableFull)?;
+                let at = (f.kids_at as usize).checked_add(have).ok_or(SymbolError::TableFull)?;
                 let child = *self.kids.as_slice().get(at).ok_or(SymbolError::TableFull)?;
                 match self.memo_get(child) {
                     Some(node) => self.done.push(node),
@@ -405,7 +451,9 @@ impl Forest {
             self.node.clear();
             head(f.node, &mut self.node)?;
             self.node.extend_from_slice(&f.kids_len.to_le_bytes());
-            for &r in self.done.as_slice().get((f.done_at as usize)..).ok_or(SymbolError::TableFull)? {
+            for &r in
+                self.done.as_slice().get((f.done_at as usize)..).ok_or(SymbolError::TableFull)?
+            {
                 self.node.extend_from_slice(&r.to_le_bytes());
             }
             let node = self.write(out, base)?;
@@ -423,15 +471,19 @@ impl Forest {
 
     /// `t` opened: its node read and checked to have a ground form, its children stacked.
     fn open(&mut self, t: PTy, ground: PTys<'_>) -> Result<(), SymbolError> {
-        let node = ground.node(t).map_err(|_| SymbolError::NotGround { what: "a type past the ground table" })?;
+        let node = ground
+            .node(t)
+            .map_err(|_| SymbolError::NotGround { what: "a type past the ground table" })?;
         // Refused here, before any child is walked, when it has no ground form.
         self.node.clear();
         head(node, &mut self.node)?;
         let kids_at = self.kids.len();
-        ground.children_of(node, &mut self.kids)
+        ground
+            .children_of(node, &mut self.kids)
             .map_err(|_| SymbolError::NotGround { what: "a type's list past the ground table" })?;
         // Stack offsets span every open ancestor, not just one ground list.
-        let kids_len = u32::try_from(self.kids.len() - kids_at).map_err(|_| SymbolError::TableFull)?;
+        let kids_len =
+            u32::try_from(self.kids.len() - kids_at).map_err(|_| SymbolError::TableFull)?;
         let kids_at = u32::try_from(kids_at).map_err(|_| SymbolError::TableFull)?;
         let done_at = u32::try_from(self.done.len()).map_err(|_| SymbolError::TableFull)?;
         self.frames.push(Frame { ty: t, node, kids_at, kids_len, done_at });
@@ -452,7 +504,9 @@ impl Forest {
             // FNV-1a: fixed and seedless, it decides only where a node is looked for, never
             // what is written.
             room(by_bytes, rows.len(), |row| Some(crate::symbols::name_hash(at(row)?)))?;
-            probe(by_bytes, crate::symbols::name_hash(node.as_slice()), |row| at(row) == Some(node.as_slice()))
+            probe(by_bytes, crate::symbols::name_hash(node.as_slice()), |row| {
+                at(row) == Some(node.as_slice())
+            })
         };
         match found {
             Ok(row) => u32::try_from(row).map_err(|_| SymbolError::TableFull),
@@ -529,7 +583,11 @@ fn head(node: PNode, out: &mut CapVec<u8>) -> Result<(), SymbolError> {
             out.extend_from_slice(&ordinal.to_le_bytes());
         }
         PNode::FnPtr(_, header) => out.extend_from_slice(&[21, header.bits()]),
-        PNode::Future(..) => return Err(SymbolError::NotGround { what: "an async block's future named by its expression" }),
+        PNode::Future(..) => {
+            return Err(SymbolError::NotGround {
+                what: "an async block's future named by its expression",
+            });
+        }
         // A future of another body by identity (`PNode::Coroutine`): its own tag, its owner and
         // ordinal, as a closure's; its children the owner's arguments.
         PNode::Coroutine { owner, ordinal, .. } => {
@@ -544,8 +602,12 @@ fn head(node: PNode, out: &mut CapVec<u8>) -> Result<(), SymbolError> {
             out.extend_from_slice(&k.0.to_le_bytes());
         }
         PNode::Param(_) => return Err(SymbolError::NotGround { what: "a generic parameter" }),
-        PNode::ConstParam(_) => return Err(SymbolError::NotGround { what: "a const generic parameter" }),
-        PNode::Alias { .. } => return Err(SymbolError::NotGround { what: "a projection not normalized" }),
+        PNode::ConstParam(_) => {
+            return Err(SymbolError::NotGround { what: "a const generic parameter" });
+        }
+        PNode::Alias { .. } => {
+            return Err(SymbolError::NotGround { what: "a projection not normalized" });
+        }
         PNode::Opaque(..) => return Err(SymbolError::NotGround { what: "an opaque type" }),
         PNode::Infer => return Err(SymbolError::NotGround { what: "a hole" }),
         PNode::Error => return Err(SymbolError::NotGround { what: "an error type" }),
@@ -563,7 +625,8 @@ impl Reader<'_> {
     fn take<const N: usize>(&mut self) -> Result<[u8; N], SymbolError> {
         let truncated = SymbolError::Truncated { at: self.at };
         let end = self.at.checked_add(N).ok_or(truncated)?;
-        let out = self.bytes.get(self.at..end).ok_or(truncated)?.try_into().map_err(|_| truncated)?;
+        let out =
+            self.bytes.get(self.at..end).ok_or(truncated)?.try_into().map_err(|_| truncated)?;
         self.at = end;
         Ok(out)
     }
@@ -611,12 +674,14 @@ struct Open {
 /// [`encode_instance_into`]. Every count is bounded by the bytes left; each node is interned once,
 /// its children already interned (each reference is to a node before it), so no stack and no
 /// recursion.
-pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), SymbolError> {
-
+pub fn decode_instance(
+    name: &[u8],
+    ground: &mut PortableTys<'_>,
+) -> Result<(ItemKey, List), SymbolError> {
     let name = instance_without_context(name);
     let mut r = Reader { bytes: name, at: 0 };
     let item = ItemKey(r.u128()?);
-    let list = {  decode_forest(&mut r, ground) }?;
+    let list = { decode_forest(&mut r, ground) }?;
     if r.at != name.len() {
         return Err(SymbolError::Trailing { at: r.at });
     }
@@ -625,8 +690,7 @@ pub fn decode_instance(name: &[u8], ground: &mut PortableTys<'_>) -> Result<(Ite
 
 /// One forest (the module doc's form) read at `r` and interned in `ground`: the list of its
 /// arguments.
-fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<List, SymbolError>
-{
+fn decode_forest(r: &mut Reader<'_>, ground: &mut PortableTys<'_>) -> Result<List, SymbolError> {
     let bytes = r.left();
     let top = (r.count(REF)?) as usize;
     if top == 0 {
@@ -732,15 +796,29 @@ fn intern_node(o: Open, kids: &[PTy], ground: &mut PortableTys<'_>) -> Result<PT
         17 => PNode::ExTrait(ItemKey(o.wide), list(ground, kids)?),
         18 => {
             let (&term, args) = kids.split_last().ok_or(children)?;
-            PNode::ExProj { trait_: ItemKey(o.wide), name: Name(o.name), args: list(ground, args)?, term }
+            PNode::ExProj {
+                trait_: ItemKey(o.wide),
+                name: Name(o.name),
+                args: list(ground, args)?,
+                term,
+            }
         }
         19 => exactly(0).map(|()| PNode::ExAuto(ItemKey(o.wide)))?,
-        20 => PNode::Closure { owner: ItemKey(o.wide), ordinal: o.ordinal, args: list(ground, kids)? },
+        20 => {
+            PNode::Closure { owner: ItemKey(o.wide), ordinal: o.ordinal, args: list(ground, kids)? }
+        }
         21 => {
-            let header = u8::try_from(o.wide).ok().and_then(FnPtrHeader::from_bits).ok_or(byte("fn pointer header"))?;
+            let header = u8::try_from(o.wide)
+                .ok()
+                .and_then(FnPtrHeader::from_bits)
+                .ok_or(byte("fn pointer header"))?;
             PNode::FnPtr(list(ground, kids)?, header)
         }
-        23 => PNode::Coroutine { owner: ItemKey(o.wide), ordinal: o.ordinal, args: list(ground, kids)? },
+        23 => PNode::Coroutine {
+            owner: ItemKey(o.wide),
+            ordinal: o.ordinal,
+            args: list(ground, kids)?,
+        },
         24 => exactly(0).map(|()| PNode::Foreign(ItemKey(o.wide)))?,
         25 => PNode::Record(blaze_typeck::RecordSchema(o.name), list(ground, kids)?),
         26 => PNode::Union(list(ground, kids)?),
@@ -760,7 +838,6 @@ pub fn fn_symbol_of_name(name: &[u8]) -> Symbol {
 
 /// The symbol of the function instance `item` at `args` (a list of `ground`).
 pub fn fn_symbol(item: ItemKey, args: List, ground: PTys<'_>) -> Result<Symbol, SymbolError> {
-
     let mut name = CapVec::new();
     {
         encode_instance_into(item, args, ground, &mut name)?;
@@ -781,7 +858,6 @@ pub fn tls_symbol(item: ItemKey) -> Symbol {
 /// The symbol of the vtable `table`: its principal's key, then the trees of its concrete type
 /// and of the trait's arguments after `Self`.
 pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>) -> Result<Symbol, SymbolError> {
-
     let mut trees = CapVec::new();
     {
         vtable_trees(table, ground, &mut trees)?;
@@ -792,10 +868,15 @@ pub(crate) fn vtable_symbol(table: VtableRef, ground: PTys<'_>) -> Result<Symbol
 /// The forests a vtable's symbol and its declared row hold after the principal: its concrete
 /// type's, then the trait's arguments' after `Self`, appended to `out` (the module doc's form,
 /// each forest on its own; nobody decodes them: they are hashed and stored).
-pub(crate) fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<u8>) -> Result<(), SymbolError>
-{
+pub(crate) fn vtable_trees(
+    table: VtableRef,
+    ground: PTys<'_>,
+    out: &mut CapVec<u8>,
+) -> Result<(), SymbolError> {
     encode_forest(&[table.concrete], ground, out)?;
-    let args = ground.list(table.args).map_err(|_| SymbolError::NotGround { what: "a vtable's argument list past the ground table" })?;
+    let args = ground.list(table.args).map_err(|_| SymbolError::NotGround {
+        what: "a vtable's argument list past the ground table",
+    })?;
     encode_forest(args, ground, out)?;
     if let Some(mask) = table.slot_mask {
         let words = u8::try_from(blaze_build::vtable::WITNESS_HEADER_WORDS)
@@ -809,7 +890,7 @@ pub(crate) fn vtable_trees(table: VtableRef, ground: PTys<'_>, out: &mut CapVec<
 /// The symbol of the vtable of `principal` whose trees are `trees` ([`vtable_trees`]): what a
 /// declared `Vtable` row (blaze-tier record/declared.rs) holds, hashed as [`vtable_symbol`] does.
 pub(crate) fn vtable_symbol_of_parts(principal: ItemKey, trees: &[u8]) -> Symbol {
-    { 
+    {
         let mut name = CapVec::with_capacity(16 + trees.len());
         name.extend_from_slice(&principal.0.to_le_bytes());
         name.extend_from_slice(trees);
@@ -832,7 +913,10 @@ mod tests {
     //! The shared forest (form 2): a name is linear in its DISTINCT types, canonical across
     //! ground tables, and decodes back to equal bytes. Each claim with its control.
 
-    use super::{CapVec, IntTy, ItemKey, List, Mutbl, NAME_MOST_NODES, PNode, PTy, PTys, PortableTys, Symbol, SymbolError, UintTy, decode_instance, encode_instance_into, fn_symbol_of_name};
+    use super::{
+        CapVec, IntTy, ItemKey, List, Mutbl, NAME_MOST_NODES, PNode, PTy, PTys, PortableTys,
+        Symbol, SymbolError, UintTy, decode_instance, encode_instance_into, fn_symbol_of_name,
+    };
 
     const F: ItemKey = ItemKey(0xF001);
     const OWNER: ItemKey = ItemKey(0xF0AA);
@@ -840,7 +924,6 @@ mod tests {
     /// The nodes of `t`'s TREE (form 1 wrote each), counted over the DAG with a memo: the
     /// control the forest is measured against.
     fn tree_nodes(ground: PTys<'_>, t: PTy, memo: &mut [Option<u128>]) -> u128 {
-
         if let Some(n) = memo[t.0 as usize] {
             return n;
         }
@@ -863,7 +946,15 @@ mod tests {
     /// `(t, t)` nested `depth` times over `u8`, interned in `ground`, after `noise` unrelated
     /// types (so two tables give it other ids).
     fn doubling(ground: &mut PortableTys<'_>, depth: u32, noise: usize) -> PTy {
-        let others = [PNode::Bool, PNode::Char, PNode::Str, PNode::Never, PNode::Uint(UintTy::U16), PNode::Uint(UintTy::U32), PNode::Int(IntTy::I8)];
+        let others = [
+            PNode::Bool,
+            PNode::Char,
+            PNode::Str,
+            PNode::Never,
+            PNode::Uint(UintTy::U16),
+            PNode::Uint(UintTy::U32),
+            PNode::Int(IntTy::I8),
+        ];
         for &other in others.iter().take(noise) {
             crate::must_ok(ground.intern(other), "an unrelated type");
         }
@@ -901,14 +992,21 @@ mod tests {
         let args = crate::must_ok(b.intern_list(&[t]), "args");
         let mut name_b = CapVec::new();
         crate::must_ok(encode_instance_into(F, args, b.view(), &mut name_b), "a linear name");
-        assert_eq!(name_a.as_slice(), name_b.as_slice(), "canonical: the bytes are the structure's, not the table's ids");
+        assert_eq!(
+            name_a.as_slice(),
+            name_b.as_slice(),
+            "canonical: the bytes are the structure's, not the table's ids"
+        );
         assert_eq!(fn_symbol_of_name(&name_a), fn_symbol_of_name(&name_b));
         // Control: the tree form of the same type.
         let mut memo = { CapVec::from_iter(core::iter::repeat_n(None, b.view().len())) };
         let tree = tree_nodes(b.view(), t, &mut memo);
         assert_eq!(tree, (1u128 << 41) - 1);
         assert!(tree > u128::from(NAME_MOST_NODES), "control: the tree form is past the cap");
-        std::println!("names: doubling chain at 40 levels: {} bytes, 41 nodes; its tree {tree} nodes", name_a.len());
+        std::println!(
+            "names: doubling chain at 40 levels: {} bytes, 41 nodes; its tree {tree} nodes",
+            name_a.len()
+        );
     }
 
     /// (b) A closure instantiated at three types (`fn call<C: Fn()>(c: C)` at the closure of
@@ -927,7 +1025,10 @@ mod tests {
         let mut name = CapVec::new();
         for (symbol, (t, distinct)) in symbols.iter_mut().zip([(u8_, 2), (u16_, 2), (pair, 4)]) {
             let owner_args = crate::must_ok(g.intern_list(&[t]), "owner args");
-            let closure = crate::must_ok(g.intern(PNode::Closure { owner: OWNER, ordinal: 0, args: owner_args }), "closure");
+            let closure = crate::must_ok(
+                g.intern(PNode::Closure { owner: OWNER, ordinal: 0, args: owner_args }),
+                "closure",
+            );
             // The call's arguments: the closure, and T again (shared, not copied).
             let args = crate::must_ok(g.intern_list(&[closure, t]), "args");
             name.clear();
@@ -938,16 +1039,29 @@ mod tests {
             assert_eq!(items.as_slice(), [F, OWNER], "the fn, then the closure's owner, once");
             *symbol = fn_symbol_of_name(&name);
         }
-        assert!(symbols[0] != symbols[1] && symbols[1] != symbols[2] && symbols[0] != symbols[2], "three instances, three symbols");
+        assert!(
+            symbols[0] != symbols[1] && symbols[1] != symbols[2] && symbols[0] != symbols[2],
+            "three instances, three symbols"
+        );
         // Nested: a closure whose owner arguments hold the first closure and T.
         let owner_args = crate::must_ok(g.intern_list(&[pair]), "owner args");
-        let inner = crate::must_ok(g.intern(PNode::Closure { owner: OWNER, ordinal: 0, args: owner_args }), "inner");
+        let inner = crate::must_ok(
+            g.intern(PNode::Closure { owner: OWNER, ordinal: 0, args: owner_args }),
+            "inner",
+        );
         let outer_args = crate::must_ok(g.intern_list(&[inner, pair]), "outer args");
-        let outer = crate::must_ok(g.intern(PNode::Closure { owner: OWNER, ordinal: 1, args: outer_args }), "outer");
+        let outer = crate::must_ok(
+            g.intern(PNode::Closure { owner: OWNER, ordinal: 1, args: outer_args }),
+            "outer",
+        );
         let args = crate::must_ok(g.intern_list(&[outer, inner, pair]), "args");
         name.clear();
         crate::must_ok(encode_instance_into(F, args, g.view(), &mut name), "a name");
-        assert_eq!(nodes_of(&name), 5, "u8, u16, the pair, inner, outer: each once (and nothing else)");
+        assert_eq!(
+            nodes_of(&name),
+            5,
+            "u8, u16, the pair, inner, outer: each once (and nothing else)"
+        );
     }
 
     /// (d) A round trip: every name above decodes into a fresh table and encodes back to equal
@@ -960,10 +1074,15 @@ mod tests {
         let t = doubling(&mut g, 30, 0);
         let u8_ = crate::must_ok(g.intern(PNode::Uint(UintTy::U8)), "u8");
         let owner_args = crate::must_ok(g.intern_list(&[t, u8_]), "owner args");
-        let closure = crate::must_ok(g.intern(PNode::Closure { owner: OWNER, ordinal: 2, args: owner_args }), "closure");
+        let closure = crate::must_ok(
+            g.intern(PNode::Closure { owner: OWNER, ordinal: 2, args: owner_args }),
+            "closure",
+        );
         let r = crate::must_ok(g.intern(PNode::Ref(Mutbl::Mut, closure)), "ref");
-        let i56 = crate::must_ok(g.intern(PNode::Int(crate::must_some(IntTy::bits(56), "i56"))), "i56");
-        let u17 = crate::must_ok(g.intern(PNode::Uint(crate::must_some(UintTy::bits(17), "u17"))), "u17");
+        let i56 =
+            crate::must_ok(g.intern(PNode::Int(crate::must_some(IntTy::bits(56), "i56"))), "i56");
+        let u17 =
+            crate::must_ok(g.intern(PNode::Uint(crate::must_some(UintTy::bits(17), "u17"))), "u17");
         let args = crate::must_ok(g.intern_list(&[r, t, u8_, i56, u17]), "args");
         let mut name = CapVec::new();
         crate::must_ok(encode_instance_into(F, args, g.view(), &mut name), "a name");
@@ -972,7 +1091,10 @@ mod tests {
         let (item, back) = crate::must_ok(decode_instance(&name, &mut fresh), "it decodes");
         assert_eq!(item, F);
         let mut again = CapVec::new();
-        crate::must_ok(encode_instance_into(item, back, fresh.view(), &mut again), "it encodes again");
+        crate::must_ok(
+            encode_instance_into(item, back, fresh.view(), &mut again),
+            "it encodes again",
+        );
         assert_eq!(name.as_slice(), again.as_slice(), "equal bytes");
         assert_eq!(fn_symbol_of_name(&name), fn_symbol_of_name(&again));
         // The item walk and the decoder must agree on the first node's tag.
@@ -995,9 +1117,15 @@ mod tests {
         let last = name.len() - 4;
         let mut bad = { <[_]>::to_vec(&name) };
         bad[last..].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(decode_instance(&bad, &mut fresh).map(|(k, _)| k), Err(SymbolError::Ref { at: last }));
+        assert_eq!(
+            decode_instance(&bad, &mut fresh).map(|(k, _)| k),
+            Err(SymbolError::Ref { at: last })
+        );
         let mut short = { <[_]>::to_vec(&name) };
         short[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert_eq!(decode_instance(&short, &mut fresh).map(|(k, _)| k), Err(SymbolError::Truncated { at: 20 }));
+        assert_eq!(
+            decode_instance(&short, &mut fresh).map(|(k, _)| k),
+            Err(SymbolError::Truncated { at: 20 })
+        );
     }
 }

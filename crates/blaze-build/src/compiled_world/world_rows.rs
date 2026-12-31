@@ -12,8 +12,8 @@ use super::{
     FRAME_LEN, LocalItemIdx, ShardPhase, WorldAdtId, WorldConstId, WorldFnId, WorldFormatError,
     WorldItemId, WorldOpaqueId, WorldResult, key_hash, open_frame, seal_frame, split_field,
 };
-use WorldFormatError::{Invalid, Overflow};
 use crate::u32_to_usize;
+use WorldFormatError::{Invalid, Overflow};
 
 const TAG: [u8; 8] = *b"BZWRLD01";
 const EMPTY: u32 = u32::MAX;
@@ -465,10 +465,7 @@ pub struct CalleeRefRow {
 
 impl Wire for CalleeRefRow {
     const NAME: &'static str = "CalleeRefRow";
-    const WIDTH: usize = size_of::<u32>()
-        + size_of::<u32>()
-        + size_of::<u16>()
-        + size_of::<u16>();
+    const WIDTH: usize = size_of::<u32>() + size_of::<u32>() + size_of::<u16>() + size_of::<u16>();
 
     fn read(bytes: &[u8]) -> Option<Self> {
         let mut reader = WireReader(bytes);
@@ -514,31 +511,41 @@ impl<T: Edge> Wire for T {
 impl Edge for WorldAdtId {
     const NAME: &'static str = "WorldAdtId";
     const NEW: fn(u32) -> Self = WorldAdtId;
-    fn index(self) -> u32 { self.0 }
+    fn index(self) -> u32 {
+        self.0
+    }
 }
 
 impl Edge for WorldOpaqueId {
     const NAME: &'static str = "WorldOpaqueId";
     const NEW: fn(u32) -> Self = WorldOpaqueId;
-    fn index(self) -> u32 { self.0 }
+    fn index(self) -> u32 {
+        self.0
+    }
 }
 
 impl Edge for WorldConstId {
     const NAME: &'static str = "WorldConstId";
     const NEW: fn(u32) -> Self = WorldConstId;
-    fn index(self) -> u32 { self.0 }
+    fn index(self) -> u32 {
+        self.0
+    }
 }
 
 impl Edge for WorldFnId {
     const NAME: &'static str = "WorldFnId";
     const NEW: fn(u32) -> Self = WorldFnId;
-    fn index(self) -> u32 { self.0 }
+    fn index(self) -> u32 {
+        self.0
+    }
 }
 
 impl Edge for WorldItemId {
     const NAME: &'static str = "WorldItemId";
     const NEW: fn(u32) -> Self = WorldItemId;
-    fn index(self) -> u32 { self.0 }
+    fn index(self) -> u32 {
+        self.0
+    }
 }
 
 impl<'a, T: Wire> TableView<'a, T> {
@@ -592,8 +599,7 @@ impl<T: Wire> Column<T> {
     fn reserve(&mut self, len: usize) -> WorldResult<(u32, u32)> {
         let range = span(self.bytes.len() / T::WIDTH, len, T::WIDTH, T::NAME)?;
         let additional = byte_len(len, T::WIDTH, T::NAME)?;
-        ({ self.bytes.try_reserve(additional) })
-            .map_err(WorldFormatError::Allocation)?;
+        ({ self.bytes.try_reserve(additional) }).map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }
 
@@ -606,7 +612,7 @@ impl<T: Wire> Column<T> {
     // The caller reserves every participating column before the first write.
     fn extend(&mut self, rows: &[T]) {
         for row in rows {
-            row.write(|bytes| { self.bytes.extend_from_slice(bytes) });
+            row.write(|bytes| self.bytes.extend_from_slice(bytes));
         }
     }
 }
@@ -683,7 +689,6 @@ const DIRECTORY_LEN: usize = 4 * (2 + COLUMN_COUNT);
 
 /// Immutable frame and the column lengths validated at finish.
 pub struct CompiledWorldBuf {
-
     bytes: CapVec<u8>,
     outlines: usize,
     names: usize,
@@ -753,7 +758,6 @@ impl CompiledWorldBuf {
 
 /// Append-only stage columns. Push methods assign byte offsets and edge spans.
 pub struct CompiledWorldBuilder {
-
     outlines: Column<OutlineRow>,
     names: Column<NameRow>,
     heads: Column<HeadRow>,
@@ -843,7 +847,6 @@ impl CompiledWorldBuilder {
     }
 
     pub fn finish_in(self) -> WorldResult<CompiledWorldBuf> {
-
         let mut bytes = CapVec::new();
         let index_bytes = self.pack(
             &[
@@ -853,13 +856,33 @@ impl CompiledWorldBuilder {
                 ("adts", self.adts.view().len(), self.adts.bytes.as_slice()),
                 ("opaques", self.opaques.view().len(), self.opaques.bytes.as_slice()),
                 ("consts", self.consts.view().len(), self.consts.bytes.as_slice()),
-                ("checked_bodies", self.checked_bodies.view().len(), self.checked_bodies.bytes.as_slice()),
+                (
+                    "checked_bodies",
+                    self.checked_bodies.view().len(),
+                    self.checked_bodies.bytes.as_slice(),
+                ),
                 ("air_bodies", self.air_bodies.view().len(), self.air_bodies.bytes.as_slice()),
                 ("fn_adt_refs", self.fn_adt_refs.view().len(), self.fn_adt_refs.bytes.as_slice()),
-                ("fn_callee_refs", self.fn_callee_refs.view().len(), self.fn_callee_refs.bytes.as_slice()),
-                ("fn_opaque_refs", self.fn_opaque_refs.view().len(), self.fn_opaque_refs.bytes.as_slice()),
-                ("fn_const_refs", self.fn_const_refs.view().len(), self.fn_const_refs.bytes.as_slice()),
-                ("air_dep_refs", self.air_dep_refs.view().len(), self.air_dep_refs.bytes.as_slice()),
+                (
+                    "fn_callee_refs",
+                    self.fn_callee_refs.view().len(),
+                    self.fn_callee_refs.bytes.as_slice(),
+                ),
+                (
+                    "fn_opaque_refs",
+                    self.fn_opaque_refs.view().len(),
+                    self.fn_opaque_refs.bytes.as_slice(),
+                ),
+                (
+                    "fn_const_refs",
+                    self.fn_const_refs.view().len(),
+                    self.fn_const_refs.bytes.as_slice(),
+                ),
+                (
+                    "air_dep_refs",
+                    self.air_dep_refs.view().len(),
+                    self.air_dep_refs.bytes.as_slice(),
+                ),
             ],
             &mut bytes,
         )?;
@@ -1019,8 +1042,16 @@ impl CompiledWorldBuilder {
         let outlines = self.outlines.view();
         let slots = index_len(outlines.len())?;
         let len = index_byte_len(slots)?;
-        ({  { let length = len; let values = &mut self.index; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, 0xff)) } })
-            .map_err(WorldFormatError::Allocation)?;
+        ({
+            {
+                let length = len;
+                let values = &mut self.index;
+                values
+                    .try_reserve_exact(length.saturating_sub(values.len()))
+                    .map(|()| values.resize(length, 0xff))
+            }
+        })
+        .map_err(WorldFormatError::Allocation)?;
         if let Err(error) = write_index(&mut self.index, slots, outlines) {
             self.index.clear();
             return Err(error);
@@ -1031,7 +1062,7 @@ impl CompiledWorldBuilder {
     fn pack(
         &self,
         columns: &[(&'static str, u32, &[u8])],
-        bytes: &mut CapVec<u8>
+        bytes: &mut CapVec<u8>,
     ) -> WorldResult<usize> {
         let slots = index_len(self.outlines.view().len())?;
         let index_bytes = index_byte_len(slots)?;
@@ -1039,10 +1070,13 @@ impl CompiledWorldBuilder {
         for &(name, _, column) in columns {
             total = total.checked_add(column.len()).ok_or(Overflow(name))?;
         }
-        let total = total.checked_add(index_bytes)
-            .and_then(|n| n.checked_add(self.payload.len())).ok_or(Overflow("world"))?;
+        let total = total
+            .checked_add(index_bytes)
+            .and_then(|n| n.checked_add(self.payload.len()))
+            .ok_or(Overflow("world"))?;
         let payload_len = u32::try_from(self.payload.len()).map_err(|_| Overflow("payload"))?;
-        bytes.try_reserve_exact(byte_len(total, 1, "world")?)
+        bytes
+            .try_reserve_exact(byte_len(total, 1, "world")?)
             .map_err(WorldFormatError::Allocation)?;
         bytes.resize(FRAME_LEN, 0);
         for &(_, count, _) in columns {
@@ -1067,8 +1101,7 @@ impl CompiledWorldBuilder {
 
     fn reserve_payload(&mut self, len: usize, section: &'static str) -> WorldResult<(u32, u32)> {
         let range = span(self.payload.len(), len, 1, section)?;
-        ({  self.payload.try_reserve(len) })
-            .map_err(WorldFormatError::Allocation)?;
+        ({ self.payload.try_reserve(len) }).map_err(WorldFormatError::Allocation)?;
         Ok(range)
     }
 
@@ -1085,7 +1118,9 @@ impl CompiledWorldBuilder {
     pub fn push_head(&mut self, mut row: HeadRow, bytes: &[u8]) -> WorldResult<WorldItemId> {
         (row.payload_off, row.payload_len) = self.reserve_payload(bytes.len(), "head")?;
         let id = self.heads.push(row)?;
-        {  self.payload.extend_from_slice(bytes); }
+        {
+            self.payload.extend_from_slice(bytes);
+        }
         Ok(WorldItemId(id))
     }
 
@@ -1097,14 +1132,18 @@ impl CompiledWorldBuilder {
         (row.hidden_ty_off, row.hidden_ty_len) =
             self.reserve_payload(bytes.len(), "hidden type")?;
         let id = self.opaques.push(row)?;
-        {  self.payload.extend_from_slice(bytes); }
+        {
+            self.payload.extend_from_slice(bytes);
+        }
         Ok(WorldOpaqueId(id))
     }
 
     pub fn push_const(&mut self, mut row: ConstRow, bytes: &[u8]) -> WorldResult<WorldConstId> {
         (row.value_off, row.value_len) = self.reserve_payload(bytes.len(), "const value")?;
         let id = self.consts.push(row)?;
-        {  self.payload.extend_from_slice(bytes); }
+        {
+            self.payload.extend_from_slice(bytes);
+        }
         Ok(WorldConstId(id))
     }
 
@@ -1124,7 +1163,9 @@ impl CompiledWorldBuilder {
         (row.opaque_start, row.opaque_len) = self.fn_opaque_refs.reserve(opaques.len())?;
         (row.const_start, row.const_len) = self.fn_const_refs.reserve(consts.len())?;
         let id = self.checked_bodies.push(row)?;
-        {  self.payload.extend_from_slice(bytes); }
+        {
+            self.payload.extend_from_slice(bytes);
+        }
         self.fn_adt_refs.extend(adts);
         self.fn_callee_refs.extend(callees);
         self.fn_opaque_refs.extend(opaques);
@@ -1141,7 +1182,9 @@ impl CompiledWorldBuilder {
         (row.air_off, row.air_len) = self.reserve_payload(bytes.len(), "AIR")?;
         (row.dep_start, row.dep_len) = self.air_dep_refs.reserve(deps.len())?;
         let id = self.air_bodies.push(row)?;
-        {  self.payload.extend_from_slice(bytes); }
+        {
+            self.payload.extend_from_slice(bytes);
+        }
         self.air_dep_refs.extend(deps);
         Ok(WorldFnId(id))
     }
@@ -1261,15 +1304,21 @@ impl<'a, Image> CompiledWorldView<'a, Image> {
 
     /// Borrow the completed upstream phases for a dense shard. Function and
     /// item ordinals differ when the crate also contains non-function items.
-    pub fn function_phases(&self, id: WorldFnId) -> Option<(LocalItemIdx, [(ShardPhase, &'a [u8]); 3])> {
+    pub fn function_phases(
+        &self,
+        id: WorldFnId,
+    ) -> Option<(LocalItemIdx, [(ShardPhase, &'a [u8]); 3])> {
         let body = self.checked_body(id)?;
         let air = self.air_body(id)?;
         let head = self.head_bytes(WorldItemId(body.fn_item))?;
-        Some((LocalItemIdx(body.fn_item), [
-            (ShardPhase::Heads, head),
-            (ShardPhase::Bodies, self.payload(body.body_off, body.body_len)?),
-            (ShardPhase::Lower, self.payload(air.air_off, air.air_len)?),
-        ]))
+        Some((
+            LocalItemIdx(body.fn_item),
+            [
+                (ShardPhase::Heads, head),
+                (ShardPhase::Bodies, self.payload(body.body_off, body.body_len)?),
+                (ShardPhase::Lower, self.payload(air.air_off, air.air_len)?),
+            ],
+        ))
     }
 
     pub fn fn_emit_view(&self, id: WorldFnId) -> Option<FnEmitView<'a>> {

@@ -94,7 +94,11 @@ fn find_branch_body_open(view: &View<'_, '_>, start: usize) -> Option<usize> {
         }
         // Nested conditions cannot be a simple string predicate. Do not
         // search the same suffix again for a run of unfinished `if`s.
-        if view.punct(k, b';') || view.punct(k, b'}') || view.is_ident(k, "if") || view.pair(k, b'=', b'>') {
+        if view.punct(k, b';')
+            || view.punct(k, b'}')
+            || view.is_ident(k, "if")
+            || view.pair(k, b'=', b'>')
+        {
             return None;
         }
         if view.punct(k, b'(') || view.punct(k, b'[') {
@@ -205,7 +209,10 @@ fn extract_single_clause_target(
     } else {
         // `s |> str::starts_with("a")` supplies the receiver as argument
         // zero. An explicit placeholder must occupy that same position.
-        let root = if method_idx >= lo + 3 && view.colons(method_idx - 2) && view.is_ident(method_idx - 3, "str") {
+        let root = if method_idx >= lo + 3
+            && view.colons(method_idx - 2)
+            && view.is_ident(method_idx - 3, "str")
+        {
             method_idx - 3
         } else {
             method_idx
@@ -226,11 +233,7 @@ fn extract_single_clause_target(
         return None;
     }
 
-    if is_valid_target(view, lo, target_end) {
-        Some((lo, target_end))
-    } else {
-        None
-    }
+    if is_valid_target(view, lo, target_end) { Some((lo, target_end)) } else { None }
 }
 
 fn find_top_level_eq_eq(view: &View<'_, '_>, lo: usize, hi: usize) -> Option<usize> {
@@ -304,11 +307,14 @@ mod tests {
             if s |> str::starts_with("a") {} else if s |> str::ends_with(_, "b") {} else if s == "c" {}
         }"#;
         assert_eq!(found(rule, text, FILE), [("chained-str-match", "if")]);
-        none(rule, &[
-            r#"fn f() { if s |> str::starts_with("a") {} else if s |> str::ends_with("b", _) {} else if s == "c" {} }"#,
-            r#"fn f() { s.match { "a" => 0, "b" => 1, "c" => 2, _ => 3 } }"#,
-            r#"fn f() { stringify!(if s == "a" {} else if s == "b" {} else if s == "c" {}); }"#,
-        ]);
+        none(
+            rule,
+            &[
+                r#"fn f() { if s |> str::starts_with("a") {} else if s |> str::ends_with("b", _) {} else if s == "c" {} }"#,
+                r#"fn f() { s.match { "a" => 0, "b" => 1, "c" => 2, _ => 3 } }"#,
+                r#"fn f() { stringify!(if s == "a" {} else if s == "b" {} else if s == "c" {}); }"#,
+            ],
+        );
     }
 
     #[test]
@@ -360,9 +366,11 @@ mod tests {
 
     #[test]
     fn skips_two_branch_chains_different_targets_and_suppressions() {
-        none(Rule::ChainedStrMatch, &[
-            // Only 2 branches -> must NOT fire.
-            r#"fn two_branches(name: &str) -> &'static str {
+        none(
+            Rule::ChainedStrMatch,
+            &[
+                // Only 2 branches -> must NOT fire.
+                r#"fn two_branches(name: &str) -> &'static str {
                 if name.ends_with(".tar.gz") {
                     "tar.gz"
                 } else if name.ends_with(".gz") {
@@ -371,35 +379,36 @@ mod tests {
                     "other"
                 }
             }"#,
-            // Different targets -> must NOT fire.
-            r#"fn diff_targets(a: &str, b: &str, c: &str) -> u32 {
+                // Different targets -> must NOT fire.
+                r#"fn diff_targets(a: &str, b: &str, c: &str) -> u32 {
                 if a.ends_with(".gz") { 1 }
                 else if b.ends_with(".tar") { 2 }
                 else if c.ends_with(".zip") { 3 }
                 else { 0 }
             }"#,
-            // Dynamic non-literal argument -> must NOT fire.
-            r#"fn dynamic_arg(name: &str, ext: &str) -> u32 {
+                // Dynamic non-literal argument -> must NOT fire.
+                r#"fn dynamic_arg(name: &str, ext: &str) -> u32 {
                 if name.ends_with(".gz") { 1 }
                 else if name.ends_with(ext) { 2 }
                 else if name.ends_with(".zip") { 3 }
                 else { 0 }
             }"#,
-            // Compound `&&` guard -> must NOT fire.
-            r#"fn guarded(name: &str, ok: bool) -> u32 {
+                // Compound `&&` guard -> must NOT fire.
+                r#"fn guarded(name: &str, ok: bool) -> u32 {
                 if name.ends_with(".gz") && ok { 1 }
                 else if name.ends_with(".tar") { 2 }
                 else if name.ends_with(".zip") { 3 }
                 else { 0 }
             }"#,
-            // Local documented `#[expect(...)]` -> must NOT fire.
-            r#"#[expect(blaze::chained_str_match, reason = "dynamic policy")]
+                // Local documented `#[expect(...)]` -> must NOT fire.
+                r#"#[expect(blaze::chained_str_match, reason = "dynamic policy")]
             fn silenced(name: &str) -> u32 {
                 if name.ends_with(".a") { 1 }
                 else if name.ends_with(".b") { 2 }
                 else if name.ends_with(".c") { 3 }
                 else { 0 }
             }"#,
-        ]);
+            ],
+        );
     }
 }

@@ -53,7 +53,9 @@ pub(crate) fn check_at(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::CloneInLoop;
 
@@ -80,14 +82,18 @@ mod tests {
     fn piped_clones_require_a_runtime_loop_and_a_complete_target() {
         let text = "fn f() { loop { x |> clone |> consume; x |> core::clone::Clone::clone;
             comptime { x.clone(); } x |> clone::other; x |> clone!(); let f = Clone::clone; } }";
-        assert_eq!(found(R, text, FILE), [
-            ("clone-in-loop", "clone"), ("clone-in-loop", "core::clone::Clone::clone")
-        ]);
-        none(R, &[
-            "pub comptime fn f() -> type { loop { x |> clone; x.clone(); } }",
-            "fn f() { inline for x in fields { x |> clone; } }",
-            "fn f() { loop { x | > clone; } }",
-        ]);
+        assert_eq!(
+            found(R, text, FILE),
+            [("clone-in-loop", "clone"), ("clone-in-loop", "core::clone::Clone::clone")]
+        );
+        none(
+            R,
+            &[
+                "pub comptime fn f() -> type { loop { x |> clone; x.clone(); } }",
+                "fn f() { inline for x in fields { x |> clone; } }",
+                "fn f() { loop { x | > clone; } }",
+            ],
+        );
     }
 
     #[test]
@@ -105,8 +111,11 @@ mod tests {
                 == [("clone-in-loop", "Clone::clone")]
         );
         assert!(
-            found(R, "fn f(s: &String) { for _ in 0..4 { let _ = core::clone::Clone::clone(s); } }", FILE)
-                == [("clone-in-loop", "core::clone::Clone::clone")]
+            found(
+                R,
+                "fn f(s: &String) { for _ in 0..4 { let _ = core::clone::Clone::clone(s); } }",
+                FILE
+            ) == [("clone-in-loop", "core::clone::Clone::clone")]
         );
 
         let src = "fn f(xs: &[String]) { for x in xs { let _ = x.clone(); } }";
@@ -151,6 +160,13 @@ mod tests {
         // Statement-level allow suppresses only the annotated statement.
         let partial = "fn f(xs: &[String]) { for x in xs { #[allow(blaze::clone_in_loop)] let _ = x.clone(); let _ = Clone::clone(x); } }";
         assert!(found(R, partial, FILE) == [("clone-in-loop", "Clone::clone")]);
-        assert!(found(R, "fn f(s: &String) { loop { let _ = s.clone(); break; } }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(
+                R,
+                "fn f(s: &String) { loop { let _ = s.clone(); break; } }",
+                Scope::file(TestBits::CFG, false, false)
+            )
+            .is_empty()
+        );
     }
 }

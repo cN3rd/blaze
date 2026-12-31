@@ -11,14 +11,22 @@ fn darwin_tree_requires_complete_metadata_and_internal_relative_links() {
     fs::create_dir_all(root.join("System/Library/CoreServices")).expect("SDK metadata folder");
     fs::write(root.join(blaze_apple_sdk::SETTINGS), br#"{"Version":"27.2"}"#).expect("settings");
     assert!(digest().is_err());
-    fs::write(root.join(blaze_apple_sdk::SYSTEM_VERSION), b"<key>ProductBuildVersion</key><string>26B118</string>").expect("build");
+    fs::write(
+        root.join(blaze_apple_sdk::SYSTEM_VERSION),
+        b"<key>ProductBuildVersion</key><string>26B118</string>",
+    )
+    .expect("build");
     let original = digest().expect("complete SDK");
     let link = root.join("alias");
     symlink(blaze_apple_sdk::SETTINGS, &link).expect("relative link");
     assert_ne!(original, digest().expect("internal relative link"));
     fs::remove_file(&link).expect("unlink");
     fs::write(base.path().join("outside"), b"outside").expect("external file");
-    for target in [root.join(blaze_apple_sdk::SETTINGS), std::path::PathBuf::from("../outside"), std::path::PathBuf::from("missing")] {
+    for target in [
+        root.join(blaze_apple_sdk::SETTINGS),
+        std::path::PathBuf::from("../outside"),
+        std::path::PathBuf::from("missing"),
+    ] {
         symlink(target, &link).expect("link");
         assert!(digest().is_err());
         fs::remove_file(&link).expect("unlink");

@@ -4,9 +4,9 @@
 
 use std::sync::{Arc, OnceLock};
 
-use hashbrown::HashMap;
 use blaze_ids::id::ItemKey as LibKey;
 use blaze_typeck::ItemKey;
+use hashbrown::HashMap;
 
 use super::{LazyProgram, LazyRefusal, PositionSource};
 use crate::front2::keys::{MemberKind, checker_of, opaque_key};
@@ -38,7 +38,13 @@ impl Reverse {
         // allocated rows already occupy at least four bytes per Owner (ItemKey
         // alone is 128 bits), so this count fits in the slice's byte length.
         let capacity = rows.len() * 4;
-        let mut index = Self { by_key: HashMap::with_capacity_and_hasher(capacity, foldhash::fast::FixedState::default()), rows };
+        let mut index = Self {
+            by_key: HashMap::with_capacity_and_hasher(
+                capacity,
+                foldhash::fast::FixedState::default(),
+            ),
+            rows,
+        };
         for (at, &owner) in index.rows.iter().enumerate() {
             let key = match owner {
                 Owner::Free(lib) | Owner::Alias(lib) => checker_of(lib),
@@ -86,7 +92,10 @@ impl Catalog {
     }
 
     fn lookup<'n, S: PositionSource<'n>>(
-        &self, program: &LazyProgram<'n, S>, krate: usize, opaque: ItemKey
+        &self,
+        program: &LazyProgram<'n, S>,
+        krate: usize,
+        opaque: ItemKey,
     ) -> Result<Option<Owner>, LazyRefusal> {
         // Enumeration can fail or call into a source. Hold no initialization
         // lock across those calls and publish only complete, successful reads.
@@ -104,7 +113,8 @@ impl Catalog {
             if !complete || program.names_failed() {
                 return Err(LazyRefusal::Unanswered {
                     question: "each_item_kind",
-                    item: format!("crate {krate} (opaque owner of {:032x})", opaque.0).into_boxed_str(),
+                    item: format!("crate {krate} (opaque owner of {:032x})", opaque.0)
+                        .into_boxed_str(),
                 });
             }
             // Only the winner hashes the four ordinals of every item.
@@ -127,13 +137,15 @@ impl Catalog {
                 question: "member_index",
                 item: format!("crate {krate} (opaque owner of {:032x})", opaque.0).into_boxed_str(),
             })?;
-            self.members.get_or_init(|| Reverse::members(|add| {
-                for (&key, row) in ix.rows.iter() {
-                    if row.as_ref().is_some_and(|r| r.kind == MemberKind::Fn) {
-                        add(key);
+            self.members.get_or_init(|| {
+                Reverse::members(|add| {
+                    for (&key, row) in ix.rows.iter() {
+                        if row.as_ref().is_some_and(|r| r.kind == MemberKind::Fn) {
+                            add(key);
+                        }
                     }
-                }
-            }))
+                })
+            })
         };
         Ok(members.get(opaque))
     }
@@ -154,10 +166,18 @@ pub(super) struct Owners {
 
 impl Owners {
     pub(super) fn new() -> Self {
-        Self { crates: HashMap::with_hasher(foldhash::fast::FixedState::default()), seen: HashMap::with_hasher(foldhash::fast::FixedState::default()), twins: HashMap::with_hasher(foldhash::fast::FixedState::default()) }
+        Self {
+            crates: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            seen: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+            twins: HashMap::with_hasher(foldhash::fast::FixedState::default()),
+        }
     }
 
-    pub(super) fn loaded_twin(&mut self, store: &super::Store<'_>, opaque: ItemKey) -> Option<ItemKey> {
+    pub(super) fn loaded_twin(
+        &mut self,
+        store: &super::Store<'_>,
+        opaque: ItemKey,
+    ) -> Option<ItemKey> {
         // The store can contain a twin source beyond the cold search ordinals.
         // Keys only accumulate. Hash each source once, even across head fills.
         if self.seen.len() != store.opaques.len() {
@@ -184,10 +204,12 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             };
             self.opaque_owners.crates.insert(krate, index);
         }
-        let catalog = self.opaque_owners.crates.get(&krate).ok_or_else(|| LazyRefusal::Unanswered {
-            question: "opaque_owner",
-            item: format!("crate {krate} (opaque catalog for {:032x})", opaque.0).into_boxed_str(),
-        })?;
+        let catalog =
+            self.opaque_owners.crates.get(&krate).ok_or_else(|| LazyRefusal::Unanswered {
+                question: "opaque_owner",
+                item: format!("crate {krate} (opaque catalog for {:032x})", opaque.0)
+                    .into_boxed_str(),
+            })?;
         match catalog {
             Index::Local(index) => index.lookup(self, krate, opaque),
             Index::Shared(index) => index.lookup(self, krate, opaque),
@@ -197,8 +219,8 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
 #[test]
 fn same_crate_opaque_queries_share_one_reverse_index() {
-    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
+    use blaze_ids::id::CrateItemKey;
 
     let shared = super::SharedLazyFront::new();
     let krate = CrateItemKey(ContentId([0x42; 32]));
@@ -216,15 +238,20 @@ fn same_crate_opaque_queries_share_one_reverse_index() {
     let reused = second.free.get_or_init(|| panic!("rebuilt the free item index"));
     assert!(core::ptr::eq(free, reused));
     for ordinal in 0..4 {
-        assert_eq!(free.get(opaque_key(checker_of(function), ordinal)), Some(Owner::Free(function)));
+        assert_eq!(
+            free.get(opaque_key(checker_of(function), ordinal)),
+            Some(Owner::Free(function))
+        );
         assert_eq!(free.get(opaque_key(checker_of(alias), ordinal)), Some(Owner::Alias(alias)));
     }
     assert!(first.members.get().is_none());
-    let build = || Reverse::members(|add| {
-        for member in members {
-            add(member);
-        }
-    });
+    let build = || {
+        Reverse::members(|add| {
+            for member in members {
+                add(member);
+            }
+        })
+    };
     let cold = first.members.get_or_init(build);
     let hot = second.members.get_or_init(|| panic!("rescanned the same crate"));
     assert!(core::ptr::eq(cold, hot));

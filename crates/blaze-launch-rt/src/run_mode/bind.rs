@@ -22,14 +22,14 @@
 //! 3. Otherwise the strategy's [`Bind::address`] resolves the symbol (`Dlsym`, `Table`, or
 //!    `native_lib` when present). Refusal is a typed [`BindError`].
 
+use core::ffi::CStr;
 #[cfg(unix)]
 use core::ffi::{c_char, c_int, c_void};
-use core::ffi::CStr;
 use core::fmt;
 
-use crate::wide;
 #[cfg(unix)]
 use crate::fn_address;
+use crate::wide;
 
 use blaze_comptime_sys::child::{Binding, binding};
 use blaze_comptime_sys::{How, NAMES, Os, Unbound, find};
@@ -97,8 +97,8 @@ pub struct Dlsym;
 fn find_process_symbol(name: &CStr) -> Option<usize> {
     use windows_sys::Win32::Foundation::HMODULE;
     use windows_sys::Win32::System::LibraryLoader::{
-        FreeLibrary, GetModuleHandleExW, GetProcAddress,
-        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
+        FreeLibrary, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN,
+        GetModuleHandleExW, GetProcAddress,
     };
 
     let mut modules: [HMODULE; 256] = [core::ptr::null_mut(); 256];
@@ -111,7 +111,8 @@ fn find_process_symbol(name: &CStr) -> Option<usize> {
             core::mem::size_of_val(&modules) as u32,
             &mut needed,
         )
-    } == 0 {
+    } == 0
+    {
         return None;
     }
     for &module in modules.iter().take(needed as usize / core::mem::size_of::<HMODULE>()) {
@@ -120,7 +121,10 @@ fn find_process_symbol(name: &CStr) -> Option<usize> {
         }
         let mut held = core::ptr::null_mut();
         // SAFETY: FROM_ADDRESS looks up the module owning this snapshot address.
-        if unsafe { GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, module.cast(), &mut held) } == 0 {
+        if unsafe {
+            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, module.cast(), &mut held)
+        } == 0
+        {
             continue;
         }
         // SAFETY: the held module remains live throughout symbol lookup and pinning.
@@ -132,9 +136,11 @@ fn find_process_symbol(name: &CStr) -> Option<usize> {
             (unsafe {
                 GetModuleHandleExW(
                     GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                    ptr.cast(), &mut pinned,
+                    ptr.cast(),
+                    &mut pinned,
                 )
-            } != 0).then(|| ptr.expose_provenance())
+            } != 0)
+                .then(|| ptr.expose_provenance())
         });
         // SAFETY: release the temporary reference; a successful result has a separate pin.
         if unsafe { FreeLibrary(held) } == 0 {
@@ -160,16 +166,12 @@ impl Bind for Dlsym {
         #[cfg(unix)]
         {
             // SAFETY: `RTLD_DEFAULT` searches all loaded images and `cname` is NUL-terminated.
-            let address = unsafe {
-                libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr())
-            };
+            let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, cname.as_ptr()) };
             crate::native_lib::dlsym_addr(address).ok_or(BindError::NotFound)
         }
         #[cfg(target_os = "windows")]
         {
-            find_process_symbol(cname)
-                .map(wide)
-                .ok_or(BindError::NotFound)
+            find_process_symbol(cname).map(wide).ok_or(BindError::NotFound)
         }
     }
 }
@@ -228,15 +230,23 @@ impl<B: Bind> Bind for LauncherOwn<B> {
     fn intercept(&mut self, name: &str) -> Option<u64> {
         // SAFETY: each fn_address type argument coerces its entry to a thin function pointer.
         if let Some(addr) = match name {
-            "__dso_handle" => Some(wide((&raw const crate::native_lib::GUEST_DSO_HANDLE).expose_provenance())),
-            #[cfg(unix)]
-            "pthread_create" if !self.standalone => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(crate::threads::create) }),
-            #[cfg(unix)]
-            "_Unwind_RaiseException" => {
-                Some(unsafe { fn_address::<unsafe extern "C-unwind" fn(_) -> _>(crate::observe::unwind_raise_exception) })
+            "__dso_handle" => {
+                Some(wide((&raw const crate::native_lib::GUEST_DSO_HANDLE).expose_provenance()))
             }
+            #[cfg(unix)]
+            "pthread_create" if !self.standalone => Some(unsafe {
+                fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(crate::threads::create)
+            }),
+            #[cfg(unix)]
+            "_Unwind_RaiseException" => Some(unsafe {
+                fn_address::<unsafe extern "C-unwind" fn(_) -> _>(
+                    crate::observe::unwind_raise_exception,
+                )
+            }),
             #[cfg(target_os = "linux")]
-            "dl_iterate_phdr" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(crate::symbols::iterate) }),
+            "dl_iterate_phdr" => Some(unsafe {
+                fn_address::<unsafe extern "C" fn(_, _) -> _>(crate::symbols::iterate)
+            }),
             #[cfg(unix)]
             "blaze_poll_page" => Some(crate::poll::poll_page_addr()),
             _ => None,
@@ -250,56 +260,122 @@ impl<B: Bind> Bind for LauncherOwn<B> {
             use super::bin_remap;
             // SAFETY: each remap wrapper is explicitly coerced to a thin C function pointer.
             if let Some(target) = match name {
-                "execve" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_execve) }),
-                "execv" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_execv) }),
-                "execvp" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_execvp) }),
+                "execve" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_execve)
+                }),
+                "execv" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_execv)
+                }),
+                "execvp" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_execvp)
+                }),
                 #[cfg(target_os = "linux")]
-                "execvpe" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_execvpe) }),
+                "execvpe" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_execvpe)
+                }),
                 #[cfg(target_os = "macos")]
-                "execvP" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_execv_p) }),
-                "execl" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_execl) }),
-                "execlp" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_execlp) }),
-                "execle" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_execle) }),
-                "posix_spawn" => {
-                    Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _, _, _) -> _>(bin_remap::remap_posix_spawn) })
-                }
-                "posix_spawnp" => {
-                    Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _, _, _) -> _>(bin_remap::remap_posix_spawnp) })
-                }
-                "posix_spawn_file_actions_addopen" => {
-                    Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _, _) -> _>(bin_remap::remap_posix_spawn_file_actions_addopen) })
-                }
+                "execvP" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_execv_p)
+                }),
+                "execl" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_execl)
+                }),
+                "execlp" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_execlp)
+                }),
+                "execle" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_execle)
+                }),
+                "posix_spawn" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _, _, _) -> _>(
+                        bin_remap::remap_posix_spawn,
+                    )
+                }),
+                "posix_spawnp" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _, _, _) -> _>(
+                        bin_remap::remap_posix_spawnp,
+                    )
+                }),
+                "posix_spawn_file_actions_addopen" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _, _) -> _>(
+                        bin_remap::remap_posix_spawn_file_actions_addopen,
+                    )
+                }),
                 #[cfg(target_os = "macos")]
-                "posix_spawn_file_actions_addchdir_np" => {
-                    Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_posix_spawn_file_actions_addchdir_np) })
-                }
-                "chdir" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(bin_remap::remap_chdir) }),
-                "opendir" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(bin_remap::remap_opendir) }),
-                "system" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(bin_remap::remap_system) }),
-                "popen" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_popen) }),
-                "stat" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_stat) }),
-                "lstat" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_lstat) }),
-                "fstatat" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_fstatat) }),
+                "posix_spawn_file_actions_addchdir_np" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(
+                        bin_remap::remap_posix_spawn_file_actions_addchdir_np,
+                    )
+                }),
+                "chdir" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_) -> _>(bin_remap::remap_chdir)
+                }),
+                "opendir" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_) -> _>(bin_remap::remap_opendir)
+                }),
+                "system" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_) -> _>(bin_remap::remap_system)
+                }),
+                "popen" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_popen)
+                }),
+                "stat" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_stat)
+                }),
+                "lstat" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_lstat)
+                }),
+                "fstatat" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_fstatat)
+                }),
                 #[cfg(target_os = "linux")]
-                "stat64" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_stat64) }),
+                "stat64" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_stat64)
+                }),
                 #[cfg(target_os = "linux")]
-                "lstat64" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_lstat64) }),
+                "lstat64" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_lstat64)
+                }),
                 #[cfg(target_os = "linux")]
-                "fstatat64" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_fstatat64) }),
+                "fstatat64" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_fstatat64)
+                }),
                 #[cfg(target_os = "linux")]
-                "statx" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _, _) -> _>(bin_remap::remap_statx) }),
-                "access" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_access) }),
-                "faccessat" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_faccessat) }),
-                "realpath" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_realpath) }),
-                "readlink" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_readlink) }),
-                "readlinkat" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_readlinkat) }),
-                "fopen" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_fopen) }),
-                "open" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_open) }),
-                "openat" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, ...) -> _>(bin_remap::remap_openat) }),
+                "statx" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _, _) -> _>(bin_remap::remap_statx)
+                }),
+                "access" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_access)
+                }),
+                "faccessat" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_faccessat)
+                }),
+                "realpath" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_realpath)
+                }),
+                "readlink" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _) -> _>(bin_remap::remap_readlink)
+                }),
+                "readlinkat" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, _) -> _>(bin_remap::remap_readlinkat)
+                }),
+                "fopen" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _) -> _>(bin_remap::remap_fopen)
+                }),
+                "open" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_open)
+                }),
+                "openat" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, ...) -> _>(bin_remap::remap_openat)
+                }),
                 #[cfg(target_os = "linux")]
-                "open64" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_open) }),
+                "open64" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, ...) -> _>(bin_remap::remap_open)
+                }),
                 #[cfg(target_os = "linux")]
-                "openat64" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _, ...) -> _>(bin_remap::remap_openat) }),
+                "openat64" => Some(unsafe {
+                    fn_address::<unsafe extern "C" fn(_, _, _, ...) -> _>(bin_remap::remap_openat)
+                }),
                 _ => None,
             } {
                 return Some(target);
@@ -344,17 +420,33 @@ impl<B: Bind> Bind for ObservedBind<B> {
         // SAFETY: each tracing wrapper is explicitly coerced to a thin C function pointer.
         match name {
             "malloc" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_malloc) }),
-            "calloc" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(traced_calloc) }),
-            "realloc" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(traced_realloc) }),
-            "posix_memalign" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_posix_memalign) }),
+            "calloc" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(traced_calloc) })
+            }
+            "realloc" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_, _) -> _>(traced_realloc) })
+            }
+            "posix_memalign" => Some(unsafe {
+                fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_posix_memalign)
+            }),
             "free" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_free) }),
-            "read" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_read) }),
-            "write" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_write) }),
+            "read" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_read) })
+            }
+            "write" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_write) })
+            }
             "close" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_close) }),
-            "connect" => Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_connect) }),
+            "connect" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_, _, _) -> _>(traced_connect) })
+            }
             "getenv" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_getenv) }),
-            "pthread_mutex_lock" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_mutex_lock) }),
-            "pthread_mutex_unlock" => Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_mutex_unlock) }),
+            "pthread_mutex_lock" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_mutex_lock) })
+            }
+            "pthread_mutex_unlock" => {
+                Some(unsafe { fn_address::<unsafe extern "C" fn(_) -> _>(traced_mutex_unlock) })
+            }
             _ => None,
         }
     }
@@ -453,7 +545,11 @@ unsafe extern "C" fn traced_posix_memalign(
     let guard = crate::telemetry::try_enter_alloc_hook();
     // SAFETY: forwarded from caller with POSIX `posix_memalign` contract.
     let ret = unsafe { crate::libc_interpose::posix_memalign(memptr, alignment, size) };
-    if guard.is_some() && ret == 0 && !memptr.is_null() && crate::telemetry::should_sample_alloc(size) {
+    if guard.is_some()
+        && ret == 0
+        && !memptr.is_null()
+        && crate::telemetry::should_sample_alloc(size)
+    {
         // SAFETY: `ret == 0` guarantees `*memptr` was written by `posix_memalign`.
         let ptr = unsafe { *memptr };
         let frames = caller_frames();
@@ -617,9 +713,12 @@ impl LockSlot {
     // tuple at a time. Lose a sample on contention, never wait inside a hook.
     fn replace(&self, seq: u64, mutex: u64, tid: u32, pc: u64) {
         use core::sync::atomic::{Ordering, fence};
-        if seq & 1 != 0 || self.sequence.compare_exchange(
-            seq, seq.wrapping_add(1), Ordering::Acquire, Ordering::Relaxed,
-        ).is_err() {
+        if seq & 1 != 0
+            || self
+                .sequence
+                .compare_exchange(seq, seq.wrapping_add(1), Ordering::Acquire, Ordering::Relaxed)
+                .is_err()
+        {
             return;
         }
         fence(Ordering::Release);
@@ -655,11 +754,7 @@ fn read_lock_holder(mutex_addr: u64) -> (u32, u64) {
     let holder = (slot.holder_tid.load(Ordering::Relaxed), slot.holder_pc.load(Ordering::Relaxed));
     // Seeing any replacement field orders its odd claim before the recheck.
     fence(Ordering::Acquire);
-    if slot.sequence.load(Ordering::Relaxed) == seq {
-        holder
-    } else {
-        (0, 0)
-    }
+    if slot.sequence.load(Ordering::Relaxed) == seq { holder } else { (0, 0) }
 }
 
 #[cfg(unix)]
@@ -675,7 +770,9 @@ fn clear_lock_holder(mutex_addr: u64, tid: u32) {
     use core::sync::atomic::Ordering;
     let slot = &LOCK_HOLDERS[lock_slot_idx(mutex_addr)];
     let seq = slot.sequence.load(Ordering::Acquire);
-    if slot.mutex.load(Ordering::Relaxed) == mutex_addr && slot.holder_tid.load(Ordering::Relaxed) == tid {
+    if slot.mutex.load(Ordering::Relaxed) == mutex_addr
+        && slot.holder_tid.load(Ordering::Relaxed) == tid
+    {
         // Conditional on the exact generation we inspected, even for a reused address.
         slot.replace(seq, 0, 0, 0);
     }
@@ -757,7 +854,10 @@ impl core::fmt::Display for TableError {
                 "blaze-comptime-sys's table for {os:?} holds more than {most} data rows (run_mode/bind.rs `MOST_DATA_ROWS`)"
             ),
             TableError::DataUnbound { name, why } => {
-                write!(f, "blaze-comptime-sys's layer gives no word for its data row `{name}` ({why:?}; child.rs `data`)")
+                write!(
+                    f,
+                    "blaze-comptime-sys's layer gives no word for its data row `{name}` ({why:?}; child.rs `data`)"
+                )
             }
         }
     }
@@ -769,12 +869,18 @@ impl Table {
     pub fn bind(os: Os) -> Result<Table, TableError> {
         let mut table = Table { os, data: [("", 0); MOST_DATA_ROWS], count: 0 };
         for row in NAMES.iter().filter(|row| row.how == How::Data && row.on.has(os)) {
-            let dest = table.data.get_mut(table.count)
+            let dest = table
+                .data
+                .get_mut(table.count)
                 .ok_or(TableError::TooManyData { os, most: MOST_DATA_ROWS })?;
             let at = match binding(row.c, os) {
                 Ok(Binding::Here(at)) => at,
-                Ok(Binding::Own) => return Err(TableError::DataUnbound { name: row.c, why: Unbound::NotInTable }),
-                Err(refused) => return Err(TableError::DataUnbound { name: row.c, why: refused.why }),
+                Ok(Binding::Own) => {
+                    return Err(TableError::DataUnbound { name: row.c, why: Unbound::NotInTable });
+                }
+                Err(refused) => {
+                    return Err(TableError::DataUnbound { name: row.c, why: refused.why });
+                }
             };
             *dest = (row.c, at);
             table.count += 1;
@@ -862,7 +968,10 @@ mod test_read_bind_tests {
         // Core launcher intercepts and unintercepted libc symbols stay intact.
         let create: unsafe extern "C" fn(_, _, _, _) -> _ = crate::threads::create;
         // SAFETY: the signature above coerces the entry to a thin C function pointer.
-        assert_eq!(test_bind.intercept("pthread_create"), Some(unsafe { crate::fn_address(create) }));
+        assert_eq!(
+            test_bind.intercept("pthread_create"),
+            Some(unsafe { crate::fn_address(create) })
+        );
         assert_eq!(test_bind.intercept("memcpy"), None);
 
         // When layered under `ObservedBind`, test-mode `getenv` wins over telemetry `traced_getenv`.

@@ -1,8 +1,8 @@
 //! Strict bounded maintenance input decoded with serde_json.
 
-use std::io::Read;
-use serde_json::{Map, Value};
 use super::json;
+use serde_json::{Map, Value};
+use std::io::Read;
 
 /// What is wrong with the input, naming the field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,11 +22,16 @@ pub(crate) fn read(text: &str) -> Result<Value, InputError> {
     // Read one byte past the parser's limit so a valid prefix cannot hide a longer input.
     // Apply the bound before buffering, even for a pipe or a file with no reported size.
     let limit = json::MAX_BYTES;
-    let probe = u64::try_from(limit).map_err(|e| InputError(format!("JSON byte limit: {e}")))?
-        .checked_add(1).ok_or_else(|| InputError("JSON byte limit leaves no room for lookahead".to_owned()))?;
+    let probe = u64::try_from(limit)
+        .map_err(|e| InputError(format!("JSON byte limit: {e}")))?
+        .checked_add(1)
+        .ok_or_else(|| InputError("JSON byte limit leaves no room for lookahead".to_owned()))?;
     let mut held = Vec::new();
     let bytes = if text == "-" {
-        std::io::stdin().take(probe).read_to_end(&mut held).map_err(|e| InputError(e.to_string()))?;
+        std::io::stdin()
+            .take(probe)
+            .read_to_end(&mut held)
+            .map_err(|e| InputError(e.to_string()))?;
         held.as_slice()
     } else if !text.trim_start().starts_with(['{', '[']) {
         // `Path(text).read_text()`: the path as `Path` writes it (`""` is `.`), in the error too.
@@ -60,7 +65,8 @@ pub(crate) fn of<T: Input>(value: &Value, where_: &str) -> Result<T, InputError>
         return Err(InputError(format!("{what} is a JSON object, not {}", json::to_string(value))));
     };
     let prefix = if where_.is_empty() { String::new() } else { format!("{where_}.") };
-    let mut unknown: Vec<&str> = given.iter().map(|(key, _)| key.as_str()).filter(|key| !T::FIELDS.contains(key)).collect();
+    let mut unknown: Vec<&str> =
+        given.iter().map(|(key, _)| key.as_str()).filter(|key| !T::FIELDS.contains(key)).collect();
     if !unknown.is_empty() {
         unknown.sort_unstable();
         let names: Vec<String> = unknown.iter().map(|it| format!("{prefix}{it}")).collect();
@@ -120,7 +126,6 @@ impl Fields<'_> {
         }
     }
 
-
     /// A `bool` field.
     pub(crate) fn bool(&self, name: &str, default: Option<bool>) -> Result<bool, InputError> {
         match self.get(name) {
@@ -131,7 +136,12 @@ impl Fields<'_> {
     }
 
     /// A `Literal[...]` of strings: one of `allowed`.
-    pub(crate) fn one_of(&self, name: &str, allowed: &[&str], default: Option<&str>) -> Result<String, InputError> {
+    pub(crate) fn one_of(
+        &self,
+        name: &str,
+        allowed: &[&str],
+        default: Option<&str>,
+    ) -> Result<String, InputError> {
         match self.get(name) {
             None => self.required(name, default.map(str::to_owned)),
             Some(Value::String(it)) if allowed.contains(&it.as_str()) => Ok(it.as_str().to_owned()),
@@ -140,10 +150,15 @@ impl Fields<'_> {
     }
 
     fn not_one_of(&self, name: &str, allowed: &[&str], value: &Value) -> InputError {
-        let listed: Vec<String> = allowed.iter().map(|it| json::to_string(&json::text(it))).collect();
-        InputError(format!("{} is one of {}, not {}", self.at(name), listed.join(", "), json::to_string(value)))
+        let listed: Vec<String> =
+            allowed.iter().map(|it| json::to_string(&json::text(it))).collect();
+        InputError(format!(
+            "{} is one of {}, not {}",
+            self.at(name),
+            listed.join(", "),
+            json::to_string(value)
+        ))
     }
-
 
     /// A `str | None` field whose default is `None`.
     pub(crate) fn str_or_null(&self, name: &str) -> Result<Option<String>, InputError> {
@@ -168,7 +183,11 @@ impl Fields<'_> {
             .enumerate()
             .map(|(i, item)| match item {
                 Value::String(it) => Ok(it.as_str().to_owned()),
-                other => Err(InputError(format!("{}[{i}] is a str, not {}", self.at(name), json::to_string(other)))),
+                other => Err(InputError(format!(
+                    "{}[{i}] is a str, not {}",
+                    self.at(name),
+                    json::to_string(other)
+                ))),
             })
             .collect()
     }
@@ -180,9 +199,4 @@ impl Fields<'_> {
             Some(_) => self.strs(name),
         }
     }
-
-
-
-
-
 }

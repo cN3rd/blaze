@@ -28,7 +28,13 @@ use crate::world::{Def, World};
 impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// `format_args!`: the arguments in order (`f.a` the next), each followed by its uses'
     /// obligations and borrow.
-    pub(crate) fn expr_format_args(&mut self, mut f: Frame, e: ExprId, args: List, uses: List) -> Result<Flow, Stop> {
+    pub(crate) fn expr_format_args(
+        &mut self,
+        mut f: Frame,
+        e: ExprId,
+        args: List,
+        uses: List,
+    ) -> Result<Flow, Stop> {
         let arg_ids = self.body.expr_list(args)?;
         let use_list = self.body.fmt_use_list(uses)?;
         if f.state == 0 {
@@ -78,7 +84,11 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             self.fmt_count_borrow(arg, t, has_value)?
         } else {
             let borrowed = self.mk(TyView::Ref(Mutbl::Not, t))?;
-            self.adjust.push((arg, AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false }, borrowed));
+            self.adjust.push((
+                arg,
+                AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false },
+                borrowed,
+            ));
             t
         };
         if self.is_err(value_ty) {
@@ -121,15 +131,26 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             let (steps, reached_limit) = m.autoderef(t, false)?;
             limit = reached_limit;
             for (idx, step) in steps.iter().enumerate() {
-                if m.commit_if(|m| Ok::<_, Stop>(m.unify(step.ty, usize_)?.then_some(())))?.is_some() {
+                if m.commit_if(|m| Ok::<_, Stop>(m.unify(step.ty, usize_)?.then_some(())))?
+                    .is_some()
+                {
                     if has_value && idx > 0 {
                         let borrowed = m.mk(TyView::Ref(Mutbl::Not, t))?;
-                        m.adjust.push((arg, AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false }, borrowed));
-                        let first = steps.first().ok_or(CheckError::Malformed(Malformed::Expr(arg)))?;
+                        m.adjust.push((
+                            arg,
+                            AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false },
+                            borrowed,
+                        ));
+                        let first =
+                            steps.first().ok_or(CheckError::Malformed(Malformed::Expr(arg)))?;
                         m.adjust.push((arg, AdjustKind::Deref { overloaded: None }, first.ty));
                     }
                     m.adjust_autoderef(arg, &steps, idx);
-                    m.adjust.push((arg, AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false }, ref_usize));
+                    m.adjust.push((
+                        arg,
+                        AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false },
+                        ref_usize,
+                    ));
                     return Ok(Some(()));
                 }
             }
@@ -142,12 +163,21 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let code = if limit { DiagCode::RecursionLimit } else { DiagCode::Mismatch };
         self.diag(code, At::Expr(arg), About::types(usize_, t));
         let borrowed = self.mk(TyView::Ref(Mutbl::Not, t))?;
-        self.adjust.push((arg, AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false }, borrowed));
+        self.adjust.push((
+            arg,
+            AdjustKind::Borrow { mutbl: Mutbl::Not, two_phase: false, raw: false },
+            borrowed,
+        ));
         Ok(t)
     }
 
     /// `operand.await`.
-    pub(crate) fn expr_await(&mut self, f: Frame, e: ExprId, operand: ExprId) -> Result<Flow, Stop> {
+    pub(crate) fn expr_await(
+        &mut self,
+        f: Frame,
+        e: ExprId,
+        operand: ExprId,
+    ) -> Result<Flow, Stop> {
         if f.state == 0 {
             self.resume(f, 1)?;
             self.push_expr(operand, Expectation::None, Then::Nothing)?;
@@ -172,7 +202,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         let Some(tr) = self.need_lang(LangItem::IntoFuture, At::Expr(e))? else {
             return Ok(Flow::Done(self.common.err));
         };
-        let Some(Def::Fn(into_future)) = self.reads.lang_path(LangItem::IntoFutureIntoFuture)? else {
+        let Some(Def::Fn(into_future)) = self.reads.lang_path(LangItem::IntoFutureIntoFuture)?
+        else {
             self.missing_lang(LangItem::IntoFutureIntoFuture, At::Expr(e));
             return Ok(Flow::Done(self.common.err));
         };

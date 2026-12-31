@@ -29,8 +29,8 @@ use blaze_lir::{Block, BlockKind, Op, Value, View};
 
 use super::{
     BodyBuf, BuildError, Built, CtorKind, DROP_IN_PLACE, Expr, ExprId, FieldInit, H_DROP, I32,
-    Instance, ItemKey, List, MAIN, Mutbl, Name, PNode, PortableTys, Stmt, String, Subst,
-    test_adts, TestWorld, UNIT, format, g_lit, g_world,
+    Instance, ItemKey, List, MAIN, Mutbl, Name, PNode, PortableTys, Stmt, String, Subst, TestWorld,
+    UNIT, format, g_lit, g_world, test_adts,
 };
 
 /// `fn f() -> i32`.
@@ -53,7 +53,10 @@ struct Landing {
 }
 
 fn path_matching(landing: &Landing, valid: impl Fn(&[PartDrop]) -> bool) -> &[PartDrop] {
-    landing.paths.iter().find(|path| valid(path.as_slice()))
+    landing
+        .paths
+        .iter()
+        .find(|path| valid(path.as_slice()))
         .map(Vec::as_slice)
         .unwrap_or_else(|| panic!("no matching cleanup path among {:?}", landing.paths))
 }
@@ -92,7 +95,12 @@ fn build_main(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<Built, BuildEr
 
 /// [`build_main`] over the ground table `ground`, kept so a test can name a drop's type: the
 /// argument list of `drop_in_place::<T>` for a `T` interned again is the one the build made.
-fn build_main_in(w: &TestWorld, b: &BodyBuf, root: ExprId, ground: &mut PortableTys<'static>) -> Result<Built, BuildError> {
+fn build_main_in(
+    w: &TestWorld,
+    b: &BodyBuf,
+    root: ExprId,
+    ground: &mut PortableTys<'static>,
+) -> Result<Built, BuildError> {
     let view = b.view(MAIN, root);
     let checked = crate::tests::checked_fixture(&view, w);
     assert!(checked.diags.is_empty(), "diagnostics: {:?}", checked.diags);
@@ -120,8 +128,14 @@ fn built(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Built {
 /// The instance a function reference `r` names, through `Built::refs`.
 fn instance(built: &Built, view: &View<'_>, r: RefId, text: &str) -> Instance {
     let rec = view.reference(r);
-    assert!(matches!(RefKind::from_word(rec.kind), Some(RefKind::Func)), "{r} is not a function reference:\n{text}");
-    *built.refs.get(crate::u32_to_usize(rec.place)).unwrap_or_else(|| panic!("{r} names place {} past `Built::refs`:\n{text}", rec.place))
+    assert!(
+        matches!(RefKind::from_word(rec.kind), Some(RefKind::Func)),
+        "{r} is not a function reference:\n{text}"
+    );
+    *built
+        .refs
+        .get(crate::u32_to_usize(rec.place))
+        .unwrap_or_else(|| panic!("{r} names place {} past `Built::refs`:\n{text}", rec.place))
 }
 
 /// The item a function reference `r` names, through `Built::refs`.
@@ -144,11 +158,21 @@ fn place_of(view: &View<'_>, v: Value, text: &str) -> (u32, u32) {
         Op::PtrAdd => {
             let mut o = view.operands(at);
             let (base, by) = (o.value(), o.value());
-            assert_eq!(view.op(base.index()), Op::SlotAddr, "the drop's pointer {v} adds to {base}, not a slot's address:\n{text}");
-            assert_eq!(view.op(by.index()), Op::Iconst, "the drop's pointer {v} adds {by}, not a constant:\n{text}");
+            assert_eq!(
+                view.op(base.index()),
+                Op::SlotAddr,
+                "the drop's pointer {v} adds to {base}, not a slot's address:\n{text}"
+            );
+            assert_eq!(
+                view.op(by.index()),
+                Op::Iconst,
+                "the drop's pointer {v} adds {by}, not a constant:\n{text}"
+            );
             (view.operands(base.index()).slot().0, view.operands(by.index()).imm())
         }
-        other => panic!("the drop's pointer {v} is a {other:?}, not a slot's address or a part of one:\n{text}"),
+        other => panic!(
+            "the drop's pointer {v} is a {other:?}, not a slot's address or a part of one:\n{text}"
+        ),
     }
 }
 
@@ -165,17 +189,25 @@ struct PartDrop {
 /// The drop-analysis tests own flag-value proofs; here every structural branch is
 /// checked and the source-order oracle selects the path for initialized fields.
 fn cleanup_paths(
-    built: &Built, view: &View<'_>, pad: Block, text: &str,
+    built: &Built,
+    view: &View<'_>,
+    pad: Block,
+    text: &str,
     from_cleanup: &mut [bool],
 ) -> Vec<Vec<PartDrop>> {
     let mut pending = Vec::new();
     pending.push((pad, Vec::<PartDrop>::new(), Vec::<Block>::new()));
     let mut paths = Vec::new();
     while let Some((block, mut parts, mut visited)) = pending.pop() {
-        assert!(paths.len() + pending.len() < 1024, "cleanup path enumeration exceeded 1024 states:\n{text}");
+        assert!(
+            paths.len() + pending.len() < 1024,
+            "cleanup path enumeration exceeded 1024 states:\n{text}"
+        );
         assert!(!visited.contains(&block), "cleanup cycle at {block}:\n{text}");
         visited.push(block);
-        let Some(reachable) = from_cleanup.get_mut(block.index()) else { panic!("invalid cleanup block {block}:\n{text}") };
+        let Some(reachable) = from_cleanup.get_mut(block.index()) else {
+            panic!("invalid cleanup block {block}:\n{text}")
+        };
         *reachable = true;
         let range = view.block(block);
         assert!(range.end > range.start, "empty cleanup block {block}:\n{text}");
@@ -184,12 +216,18 @@ fn cleanup_paths(
                 let mut o = view.operands(at);
                 let Instance { item, args } = instance(built, view, o.reference(), text);
                 let _sig = o.sig();
-                assert_eq!(item, DROP_IN_PLACE, "cleanup {block} calls {item:?}, not drop glue:\n{text}");
+                assert_eq!(
+                    item, DROP_IN_PLACE,
+                    "cleanup {block} calls {item:?}, not drop glue:\n{text}"
+                );
                 if view.op(at) == Op::Invoke {
                     let _normal = o.block();
                     let secondary = o.block();
-                    assert_eq!(view.block_kind(secondary), BlockKind::Terminate,
-                        "a second panic while dropping must terminate:\n{text}");
+                    assert_eq!(
+                        view.block_kind(secondary),
+                        BlockKind::Terminate,
+                        "a second panic while dropping must terminate:\n{text}"
+                    );
                 }
                 let (slot, off) = place_of(view, o.values().get(0), text);
                 parts.push(PartDrop { slot, off, ty: args });
@@ -199,8 +237,12 @@ fn cleanup_paths(
         match view.op(term) {
             Op::Resume => {
                 for (i, part) in parts.iter().enumerate() {
-                    assert!(parts[..i].iter().all(|before| (before.slot, before.off) != (part.slot, part.off)),
-                        "cleanup drops the same place twice: {parts:?}\n{text}");
+                    assert!(
+                        parts[..i]
+                            .iter()
+                            .all(|before| (before.slot, before.off) != (part.slot, part.off)),
+                        "cleanup drops the same place twice: {parts:?}\n{text}"
+                    );
                 }
                 paths.push(parts);
             }
@@ -214,11 +256,23 @@ fn cleanup_paths(
             Op::Switch => {
                 let mut o = view.operands(term);
                 let flag = o.value();
-                assert_eq!(view.op(flag.index()), Op::Load, "cleanup branches only on drop flags:\n{text}");
+                assert_eq!(
+                    view.op(flag.index()),
+                    Op::Load,
+                    "cleanup branches only on drop flags:\n{text}"
+                );
                 let address = view.operands(flag.index()).value();
-                assert_eq!(view.op(address.index()), Op::SlotAddr, "cleanup flag is not read from a slot:\n{text}");
+                assert_eq!(
+                    view.op(address.index()),
+                    Op::SlotAddr,
+                    "cleanup flag is not read from a slot:\n{text}"
+                );
                 let slot = view.operands(address.index()).slot();
-                assert_eq!(view.slots[slot.index()].size, 1, "cleanup branches on a non-byte flag:\n{text}");
+                assert_eq!(
+                    view.slots[slot.index()].size,
+                    1,
+                    "cleanup branches on a non-byte flag:\n{text}"
+                );
                 let default = o.target().block;
                 let cases: Vec<_> = o.cases(flag).collect();
                 assert_eq!(cases.len(), 1, "cleanup flag has one zero arm:\n{text}");
@@ -226,7 +280,9 @@ fn cleanup_paths(
                 pending.push((default, parts.clone(), visited.clone()));
                 pending.push((cases[0].1.block, parts, visited));
             }
-            op => panic!("cleanup {block} ends with {op:?}, not jump, switch, invoke or resume:\n{text}"),
+            op => panic!(
+                "cleanup {block} ends with {op:?}, not jump, switch, invoke or resume:\n{text}"
+            ),
         }
     }
     assert!(!paths.is_empty(), "no cleanup path resumes from {pad}:\n{text}");
@@ -258,15 +314,25 @@ fn edges(built: &Built) -> Edges {
                 if view.block_kind(pad) == BlockKind::Cleanup {
                     landings.push(Landing { callee: item, pad, paths: Vec::new() });
                 } else {
-                    assert_eq!(view.block_kind(pad), BlockKind::Terminate, "invalid invoke unwind target:\n{text}");
-                    assert_eq!(item, DROP_IN_PLACE, "only double-panic drop edges terminate:\n{text}");
+                    assert_eq!(
+                        view.block_kind(pad),
+                        BlockKind::Terminate,
+                        "invalid invoke unwind target:\n{text}"
+                    );
+                    assert_eq!(
+                        item, DROP_IN_PLACE,
+                        "only double-panic drop edges terminate:\n{text}"
+                    );
                 }
             } else if op == Op::Call {
                 let mut o = view.operands(at);
                 let item = callee(built, &view, o.reference(), &text);
                 let _sig = o.sig();
                 if item != DROP_IN_PLACE {
-                    assert!(!kind.is_landing() && kind != BlockKind::Cold, "landing/cold block {block} calls {item:?}, not drop glue:\n{text}");
+                    assert!(
+                        !kind.is_landing() && kind != BlockKind::Cold,
+                        "landing/cold block {block} calls {item:?}, not drop glue:\n{text}"
+                    );
                     callees.push(item);
                 }
             } else if matches!(op, Op::CallIndirect | Op::InvokeIndirect) {
@@ -350,12 +416,22 @@ fn operand_cleanup_a_waiting_owned_operand_is_dropped_on_unwind() {
     assert_eq!(f.len(), 1, "f() lands: the G waits, owned, while it runs:\n{text}");
     let drops = path_matching(f[0], |path| path.len() == 1);
     for l in e.of(TAKE) {
-        assert!(l.paths.iter().any(Vec::is_empty), "take's cleanup must allow the moved argument to remain the callee's:\n{text}");
+        assert!(
+            l.paths.iter().any(Vec::is_empty),
+            "take's cleanup must allow the moved argument to remain the callee's:\n{text}"
+        );
     }
-    assert!(e.normal_drops.is_empty(), "the normal path drops {:?}, but the G moved into take:\n{text}", e.normal_drops);
+    assert!(
+        e.normal_drops.is_empty(),
+        "the normal path drops {:?}, but the G moved into take:\n{text}",
+        e.normal_drops
+    );
     let abort = one_waiting_operand(crate::Panic::Abort);
     assert!(!lands(&abort), "no unwind edge under abort:\n{}", blaze_lir::print(abort.func.view()));
-    println!("operand_cleanup: f() lands dropping {:?}, take's landings drop nothing, no drop on the normal path; none under abort", drops);
+    println!(
+        "operand_cleanup: f() lands dropping {:?}, take's landings drop nothing, no drop on the normal path; none under abort",
+        drops
+    );
 }
 
 /// `fn main() { let a = G { x: 0 }; take2(G { x: 1 }, G { x: 2 }, f()); }` under `Unwind`,
@@ -385,21 +461,34 @@ fn operand_cleanup_drops_waiting_operands_top_first_then_locals() {
     let g2 = g_lit(&mut b, 2);
     let fc = b.call("f", &[]);
     let call = b.call("take2", &[g1, g2, fc]);
-    let stmts = [Stmt::Let { pat: a, ty: None, init: Some(g0), else_: None }, Stmt::Expr { expr: call, semi: true }];
+    let stmts = [
+        Stmt::Let { pat: a, ty: None, init: Some(g0), else_: None },
+        Stmt::Expr { expr: call, semi: true },
+    ];
     let root = b.block(&stmts, None);
     let built = built(&w, &b, root);
     let e = edges(&built);
     let text = &e.text;
     assert_eq!(e.calls(F), 1, "one call of f:\n{text}");
     assert_eq!(e.calls(TAKE2), 1, "one call of take2:\n{text}");
-    assert_eq!(e.normal_drops.len(), 1, "the normal path drops `a` once, at the block's end: {:?}\n{text}", e.normal_drops);
+    assert_eq!(
+        e.normal_drops.len(),
+        1,
+        "the normal path drops `a` once, at the block's end: {:?}\n{text}",
+        e.normal_drops
+    );
     let sa = e.normal_drops[0];
     let f = e.of(F);
     assert_eq!(f.len(), 1, "f() lands: two G operands and `a` are live while it runs:\n{text}");
     let d = path_matching(f[0], |path| path.len() == 3 && path[2].slot == sa);
-    assert!(d[0].slot != sa && d[1].slot != sa && d[0].slot != d[1].slot,
-        "f's cleanup drops two operand slots besides `a`: {d:?}\n{text}");
-    assert!(d[0].slot > d[1].slot, "the second operand (the later slot) drops before the first: {d:?}\n{text}");
+    assert!(
+        d[0].slot != sa && d[1].slot != sa && d[0].slot != d[1].slot,
+        "f's cleanup drops two operand slots besides `a`: {d:?}\n{text}"
+    );
+    assert!(
+        d[0].slot > d[1].slot,
+        "the second operand (the later slot) drops before the first: {d:?}\n{text}"
+    );
     let t = e.of(TAKE2);
     assert_eq!(t.len(), 1, "take2(..) lands: `a` is live while it runs:\n{text}");
     let td = path_matching(t[0], |path| path.len() == 1 && path[0].slot == sa);
@@ -423,7 +512,7 @@ fn operand_cleanup_a_waiting_borrow_is_not_dropped() {
     w.func(37, "poke", &[r, I32], UNIT);
     let mut b = BodyBuf::new();
     let v = b.bind("v");
-    { 
+    {
         b.params.push(v);
     }
     let ve = b.local(v);
@@ -437,9 +526,17 @@ fn operand_cleanup_a_waiting_borrow_is_not_dropped() {
     assert_eq!(e.calls(F), 1, "one call of f:\n{text}");
     assert_eq!(e.calls(POKE), 1, "one call of poke:\n{text}");
     for l in &e.landings {
-        assert!(l.paths.iter().all(Vec::is_empty), "the cleanup of {:?} drops a borrowed value:\n{text}", l.callee);
+        assert!(
+            l.paths.iter().all(Vec::is_empty),
+            "the cleanup of {:?} drops a borrowed value:\n{text}",
+            l.callee
+        );
     }
-    assert!(e.normal_drops.is_empty(), "nothing of this frame needs drop, yet {:?} drop:\n{text}", e.normal_drops);
+    assert!(
+        e.normal_drops.is_empty(),
+        "nothing of this frame needs drop, yet {:?} drop:\n{text}",
+        e.normal_drops
+    );
     println!("operand_cleanup: a waiting borrow joins no cleanup");
 }
 
@@ -469,7 +566,7 @@ fn literal_world(panic: crate::Panic) -> (TestWorld, PNode, PNode) {
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
     w.strukt(K_KEY, "K", &[("x", I32)]);
-    { 
+    {
         w.drops.push((ItemKey(K_KEY), H_DROP));
     }
     let k = PNode::Adt(ItemKey(K_KEY), List::EMPTY);
@@ -486,11 +583,16 @@ fn k_lit(b: &mut BodyBuf, v: u128) -> ExprId {
 }
 
 /// `name { fields.. }`, with `..base` when given.
-fn struct_lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)], base: Option<ExprId>) -> ExprId {
+fn struct_lit(
+    b: &mut BodyBuf,
+    name: &str,
+    fields: &[(&str, ExprId)],
+    base: Option<ExprId>,
+) -> ExprId {
     let path = b.path(name);
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
     for &(n, expr) in fields {
-        { 
+        {
             b.field_inits.push(FieldInit { name: Name::of(n), expr });
         }
     }
@@ -503,7 +605,11 @@ fn struct_lit(b: &mut BodyBuf, name: &str, fields: &[(&str, ExprId)], base: Opti
 }
 
 /// `main` from `root` in `w`, built and verified, with the ground table it built over.
-fn built_from(w: &TestWorld, b: &BodyBuf, root: ExprId) -> Result<(Built, PortableTys<'static>), BuildError> {
+fn built_from(
+    w: &TestWorld,
+    b: &BodyBuf,
+    root: ExprId,
+) -> Result<(Built, PortableTys<'static>), BuildError> {
     let mut ground = PortableTys::new();
     let built = build_main_in(w, b, root, &mut ground)?;
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
@@ -535,7 +641,10 @@ enum LitForm {
 }
 
 /// `fn main() { let x = <form>; }` built under `panic`, with its ground table.
-fn half_built(form: LitForm, panic: crate::Panic) -> Result<(Built, PortableTys<'static>, PNode, PNode), BuildError> {
+fn half_built(
+    form: LitForm,
+    panic: crate::Panic,
+) -> Result<(Built, PortableTys<'static>, PNode, PNode), BuildError> {
     let (w, g, k) = literal_world(panic);
     let mut b = BodyBuf::new();
     let x = b.bind("x");
@@ -565,20 +674,46 @@ fn half_built(form: LitForm, panic: crate::Panic) -> Result<(Built, PortableTys<
 fn operand_cleanup_a_half_built_literal_drops_its_stored_parts_last_first() {
     let mut seen = String::new();
     for form in [LitForm::Struct, LitForm::Tuple, LitForm::Ctor] {
-        let (built, mut ground, g, k) = half_built(form, crate::Panic::Unwind).unwrap_or_else(|e| panic!("{form:?}: the build failed: {e}"));
+        let (built, mut ground, g, k) = half_built(form, crate::Panic::Unwind)
+            .unwrap_or_else(|e| panic!("{form:?}: the build failed: {e}"));
         let (gt, kt) = (glue_args(&mut ground, g), glue_args(&mut ground, k));
         let e = edges(&built);
         let text = &e.text;
         assert_eq!(e.calls(F), 1, "{form:?}: one call of f:\n{text}");
         let f = e.of(F);
-        assert_eq!(f.len(), 1, "{form:?}: f() lands: G and K are stored in the literal while it runs:\n{text}");
+        assert_eq!(
+            f.len(),
+            1,
+            "{form:?}: f() lands: G and K are stored in the literal while it runs:\n{text}"
+        );
         let p = path_matching(f[0], |path| path.len() == 2 && path[0].ty == kt && path[1].ty == gt);
-        assert_eq!(p.len(), 2, "{form:?}: f's cleanup drops the two stored parts and nothing else: {p:?}\n{text}");
-        assert_eq!((p[0].ty, p[1].ty), (kt, gt), "{form:?}: K (stored last) drops first, then G: {p:?}\n{text}");
-        assert_ne!(p[0].slot, p[1].slot, "{form:?}: Stage B keeps each waiting operand in its own slot: {p:?}\n{text}");
-        assert_eq!(e.normal_drops.len(), 1, "{form:?}: the normal path drops `x` once: {:?}\n{text}", e.normal_drops);
-        let (abort, _, _, _) = half_built(form, crate::Panic::Abort).unwrap_or_else(|e| panic!("{form:?}: under abort the build failed: {e}"));
-        assert!(!lands(&abort), "{form:?}: no unwind edge under abort:\n{}", blaze_lir::print(abort.func.view()));
+        assert_eq!(
+            p.len(),
+            2,
+            "{form:?}: f's cleanup drops the two stored parts and nothing else: {p:?}\n{text}"
+        );
+        assert_eq!(
+            (p[0].ty, p[1].ty),
+            (kt, gt),
+            "{form:?}: K (stored last) drops first, then G: {p:?}\n{text}"
+        );
+        assert_ne!(
+            p[0].slot, p[1].slot,
+            "{form:?}: Stage B keeps each waiting operand in its own slot: {p:?}\n{text}"
+        );
+        assert_eq!(
+            e.normal_drops.len(),
+            1,
+            "{form:?}: the normal path drops `x` once: {:?}\n{text}",
+            e.normal_drops
+        );
+        let (abort, _, _, _) = half_built(form, crate::Panic::Abort)
+            .unwrap_or_else(|e| panic!("{form:?}: under abort the build failed: {e}"));
+        assert!(
+            !lands(&abort),
+            "{form:?}: no unwind edge under abort:\n{}",
+            blaze_lir::print(abort.func.view())
+        );
         seen.push_str(&format!(" {form:?} {}", places(p)));
     }
     println!("operand_cleanup: a half-built literal drops its stored parts, last first:{seen}");
@@ -607,31 +742,74 @@ fn operand_cleanup_nested_literals_drop_each_part_once_inner_first() {
     let inner = b.tuple(&[k2, f1]);
     let f2 = b.call("f", &[]);
     let outer = b.tuple(&[g1, inner, f2]);
-    let stmts = [Stmt::Let { pat: a, ty: None, init: Some(g8), else_: None }, Stmt::Let { pat: t, ty: None, init: Some(outer), else_: None }];
+    let stmts = [
+        Stmt::Let { pat: a, ty: None, init: Some(g8), else_: None },
+        Stmt::Let { pat: t, ty: None, init: Some(outer), else_: None },
+    ];
     let root = b.block(&stmts, None);
-    let (built, mut ground) = built_from(&w, &b, root).unwrap_or_else(|e| panic!("the build failed: {e}"));
+    let (built, mut ground) =
+        built_from(&w, &b, root).unwrap_or_else(|e| panic!("the build failed: {e}"));
     let (gt, kt) = (glue_args(&mut ground, g), glue_args(&mut ground, k));
     let e = edges(&built);
     let text = &e.text;
     assert_eq!(e.calls(F), 2, "two calls of f:\n{text}");
-    assert_eq!(e.normal_drops.len(), 2, "the normal path drops `t` then `a`, once each: {:?}\n{text}", e.normal_drops);
+    assert_eq!(
+        e.normal_drops.len(),
+        2,
+        "the normal path drops `t` then `a`, once each: {:?}\n{text}",
+        e.normal_drops
+    );
     let sa = e.normal_drops[1];
     let f = e.of(F);
     assert_eq!(f.len(), 2, "both f() calls land:\n{text}");
-    let p1 = path_matching(f[0], |path| path.len() == 3
-        && (path[0].ty, path[1].ty, path[2].ty) == (kt, gt, gt) && path[2].slot == sa);
-    let p2 = path_matching(f[1], |path| path.len() == 3
-        && path[0].ty != gt && path[0].ty != kt && path[1].ty == gt && path[2].slot == sa);
-    assert_eq!(p1.len(), 3, "the first f()'s cleanup drops the inner K, the outer G and `a`: {p1:?}\n{text}");
-    assert_eq!((p1[0].ty, p1[1].ty, p1[2].ty), (kt, gt, gt), "the first f(): K, then G, then `a`: {p1:?}\n{text}");
+    let p1 = path_matching(f[0], |path| {
+        path.len() == 3
+            && (path[0].ty, path[1].ty, path[2].ty) == (kt, gt, gt)
+            && path[2].slot == sa
+    });
+    let p2 = path_matching(f[1], |path| {
+        path.len() == 3
+            && path[0].ty != gt
+            && path[0].ty != kt
+            && path[1].ty == gt
+            && path[2].slot == sa
+    });
+    assert_eq!(
+        p1.len(),
+        3,
+        "the first f()'s cleanup drops the inner K, the outer G and `a`: {p1:?}\n{text}"
+    );
+    assert_eq!(
+        (p1[0].ty, p1[1].ty, p1[2].ty),
+        (kt, gt, gt),
+        "the first f(): K, then G, then `a`: {p1:?}\n{text}"
+    );
     assert_ne!(p1[0].slot, p1[1].slot, "the inner literal has a place of its own: {p1:?}\n{text}");
     assert_eq!(p1[2].slot, sa, "the first f()'s cleanup drops `a` last: {p1:?}\n{text}");
-    assert_eq!(p2.len(), 3, "the second f()'s cleanup drops the made inner tuple, the G and `a`: {p2:?}\n{text}");
-    assert!(p2[0].ty != gt && p2[0].ty != kt, "the made inner tuple drops as one `(K, i32)`, not a part of it: {p2:?}\n{text}");
-    assert_ne!(p2[0].slot, p2[1].slot, "the completed inner tuple and outer G have separate snapshot slots: {p2:?}\n{text}");
-    assert_eq!((p2[1].ty, p2[1].slot, p2[1].off), (gt, p1[1].slot, p1[1].off), "the outer's G, as at the first f(): {p2:?}\n{text}");
+    assert_eq!(
+        p2.len(),
+        3,
+        "the second f()'s cleanup drops the made inner tuple, the G and `a`: {p2:?}\n{text}"
+    );
+    assert!(
+        p2[0].ty != gt && p2[0].ty != kt,
+        "the made inner tuple drops as one `(K, i32)`, not a part of it: {p2:?}\n{text}"
+    );
+    assert_ne!(
+        p2[0].slot, p2[1].slot,
+        "the completed inner tuple and outer G have separate snapshot slots: {p2:?}\n{text}"
+    );
+    assert_eq!(
+        (p2[1].ty, p2[1].slot, p2[1].off),
+        (gt, p1[1].slot, p1[1].off),
+        "the outer's G, as at the first f(): {p2:?}\n{text}"
+    );
     assert_eq!(p2[2].slot, sa, "the second f()'s cleanup drops `a` last: {p2:?}\n{text}");
-    println!("operand_cleanup: nested literals: first f() drops {}, second f() drops {}", places(p1), places(p2));
+    println!(
+        "operand_cleanup: nested literals: first f() drops {}, second f() drops {}",
+        places(p1),
+        places(p2)
+    );
 }
 
 /// `fn main() { let s0 = S { g: G{7}, k: K{8}, n: 0 }; let s = S { g: G{1}, k: K{2}, n: f(), ..s0 }; }`
@@ -655,20 +833,36 @@ fn operand_cleanup_a_half_built_struct_update_drops_its_written_parts() {
     let fc = b.call("f", &[]);
     let base = b.local(s0);
     let update = struct_lit(&mut b, "S", &[("g", g1), ("k", k2), ("n", fc)], Some(base));
-    let stmts = [Stmt::Let { pat: s0, ty: None, init: Some(s0_init), else_: None }, Stmt::Let { pat: s, ty: None, init: Some(update), else_: None }];
+    let stmts = [
+        Stmt::Let { pat: s0, ty: None, init: Some(s0_init), else_: None },
+        Stmt::Let { pat: s, ty: None, init: Some(update), else_: None },
+    ];
     let root = b.block(&stmts, None);
-    let (built, mut ground) = built_from(&w, &b, root).unwrap_or_else(|e| panic!("the build failed: {e}"));
+    let (built, mut ground) =
+        built_from(&w, &b, root).unwrap_or_else(|e| panic!("the build failed: {e}"));
     let (gt, kt) = (glue_args(&mut ground, g), glue_args(&mut ground, k));
     let st = glue_args(&mut ground, PNode::Adt(ItemKey(S_KEY), List::EMPTY));
     let e = edges(&built);
     let text = &e.text;
     let f = e.of(F);
-    assert_eq!(f.len(), 1, "f() lands: the new value's parts and `s0` are live while it runs:\n{text}");
-    let p = path_matching(f[0], |path| path.len() == 3
-        && (path[0].ty, path[1].ty, path[2].ty) == (kt, gt, st));
+    assert_eq!(
+        f.len(),
+        1,
+        "f() lands: the new value's parts and `s0` are live while it runs:\n{text}"
+    );
+    let p = path_matching(f[0], |path| {
+        path.len() == 3 && (path[0].ty, path[1].ty, path[2].ty) == (kt, gt, st)
+    });
     assert_eq!(p.len(), 3, "f's cleanup drops the written K and G, and `s0`: {p:?}\n{text}");
-    assert_eq!((p[0].ty, p[1].ty, p[2].ty), (kt, gt, st), "the new value's K, its G, then `s0` whole: {p:?}\n{text}");
-    assert_ne!(p[0].slot, p[1].slot, "each waiting operand has its own snapshot slot: {p:?}\n{text}");
+    assert_eq!(
+        (p[0].ty, p[1].ty, p[2].ty),
+        (kt, gt, st),
+        "the new value's K, its G, then `s0` whole: {p:?}\n{text}"
+    );
+    assert_ne!(
+        p[0].slot, p[1].slot,
+        "each waiting operand has its own snapshot slot: {p:?}\n{text}"
+    );
     assert_ne!(p[1].slot, p[2].slot, "the new value has a place of its own: {p:?}\n{text}");
     println!("operand_cleanup: struct update: f() drops {}", places(p));
 }

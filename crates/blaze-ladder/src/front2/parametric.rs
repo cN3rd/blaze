@@ -7,19 +7,22 @@ use core::cell::Cell;
 
 #[cfg(test)]
 use blaze_build::intrinsics::Which;
-use blaze_build::parametric_mono::{TargetAbi, HeadParametricOracle};
-use blaze_ids::{Hasher, ContentId};
+use blaze_build::parametric_mono::{HeadParametricOracle, TargetAbi};
+use blaze_ids::{ContentId, Hasher};
 use blaze_surface::Range;
-use blaze_typeck::{PNode, ItemKey, Name, PTy};
-pub(crate) use blaze_typeck::parametric::{check_parametric_body, LayoutDependenceMask, ParametricCalleeSummary, ParametricBodyEvidence, ParametricBitMask as ParametricHeadFlags, type_index};
-use blaze_typeck::parametric::{NominalIntrinsicKind, ParametricBodyUse, ParametricIntrinsic,
-    NominalOptOutMask, ParametricDecl, ParametricProof, ParametricViolation,
-    argument_params,
+pub(crate) use blaze_typeck::parametric::{
+    LayoutDependenceMask, ParametricBitMask as ParametricHeadFlags, ParametricBodyEvidence,
+    ParametricCalleeSummary, check_parametric_body, type_index,
 };
+use blaze_typeck::parametric::{
+    NominalIntrinsicKind, NominalOptOutMask, ParametricBodyUse, ParametricDecl,
+    ParametricIntrinsic, ParametricProof, ParametricViolation, argument_params,
+};
+use blaze_typeck::{ItemKey, Name, PNode, PTy};
 
 use super::heads::{FnHead, Store, is_blaze_attr};
-use super::keys::{MemberKind, member_key_of, Origin};
-use super::poly_canon::{IntrinsicClass, AnalysisFacts};
+use super::keys::{MemberKind, Origin, member_key_of};
+use super::poly_canon::{AnalysisFacts, IntrinsicClass};
 use super::source::NamesSource;
 use super::types::{SelfTy, Why};
 
@@ -43,12 +46,18 @@ impl<'a> ParametricAttr<'a> {
         if *self != Self::Unmarked {
             return Err(Why::Program("duplicate #[blaze::parametric]".into(), site));
         }
-        let malformed = || Why::Program("expected #[blaze::parametric] or #[blaze::parametric(T, U)]".into(), site);
+        let malformed = || {
+            Why::Program("expected #[blaze::parametric] or #[blaze::parametric(T, U)]".into(), site)
+        };
         *self = match args {
             None => Self::All(site),
             Some(text) => {
-                let list = text.trim().strip_prefix('(').and_then(|s| s.strip_suffix(')'))
-                    .ok_or_else(malformed)?.trim();
+                let list = text
+                    .trim()
+                    .strip_prefix('(')
+                    .and_then(|s| s.strip_suffix(')'))
+                    .ok_or_else(malformed)?
+                    .trim();
                 let list = list.strip_suffix(',').unwrap_or(list);
                 if list.split(',').any(|part| part.trim().is_empty()) {
                     return Err(malformed());
@@ -61,7 +70,10 @@ impl<'a> ParametricAttr<'a> {
 
     /// Resolve a required subset against the same names as a written parameter type.
     pub(crate) fn required(
-        self, arity: usize, params: &[(Name, u32)], consts: &[(u32, PTy)],
+        self,
+        arity: usize,
+        params: &[(Name, u32)],
+        consts: &[(u32, PTy)],
     ) -> Result<ParametricHeadFlags, ParametricViolation> {
         let mut flags = ParametricHeadFlags::from_raw(0);
         match self {
@@ -76,11 +88,15 @@ impl<'a> ParametricAttr<'a> {
                 for part in list.split(',') {
                     let text = part.trim();
                     let name = Name::of(text.strip_prefix("r#").unwrap_or(text));
-                    let index = params.iter().find(|(n, _)| *n == name)
+                    let index = params
+                        .iter()
+                        .find(|(n, _)| *n == name)
                         .and_then(|&(_, slot)| type_index(slot, consts))
                         .ok_or(ParametricViolation::UnknownParamName { name })?;
                     if index >= arity || !flags.set_parametric(index) {
-                        return Err(ParametricViolation::ParamIndexOutOfRange { param_index: index });
+                        return Err(ParametricViolation::ParamIndexOutOfRange {
+                            param_index: index,
+                        });
                     }
                 }
             }
@@ -89,7 +105,11 @@ impl<'a> ParametricAttr<'a> {
     }
 
     pub(super) fn file<'n>(
-        self, store: &Store<'n>, names: impl NamesSource<'n>, key: ItemKey, head: FnHead<'n>,
+        self,
+        store: &Store<'n>,
+        names: impl NamesSource<'n>,
+        key: ItemKey,
+        head: FnHead<'n>,
     ) -> Result<(), Why> {
         let summary = self.lower(names, key, &head)?;
         let previous = store.fns.push_override(key, head)?;
@@ -98,7 +118,10 @@ impl<'a> ParametricAttr<'a> {
             // old lookup if the second table cannot accept the corresponding proof.
             let Some(filed) = store.fns.get(&key) else {
                 store.fns.restore_override(key, previous);
-                return Err(Why::Unsupported("missing fn head after filing parametric summary", Range::new(0, 0)));
+                return Err(Why::Unsupported(
+                    "missing fn head after filing parametric summary",
+                    Range::new(0, 0),
+                ));
             };
             if let Err(error) = store.parametric.insert(filed.parametric_row(), summary) {
                 store.fns.restore_override(key, previous);
@@ -109,12 +132,20 @@ impl<'a> ParametricAttr<'a> {
     }
 
     fn lower<'n>(
-        self, names: impl NamesSource<'n>, key: ItemKey, head: &FnHead<'_>,
+        self,
+        names: impl NamesSource<'n>,
+        key: ItemKey,
+        head: &FnHead<'_>,
     ) -> Result<Option<ParametricHead>, Why> {
         let consts = head.consts.as_slice();
-        let arity = head.parent.checked_add(head.own)
+        let arity = head
+            .parent
+            .checked_add(head.own)
             .and_then(|n| usize::try_from(n).ok()?.checked_sub(consts.len()))
-            .ok_or(Why::Unsupported("inconsistent fn generic parameter counts", Range::new(0, 0)))?;
+            .ok_or(Why::Unsupported(
+                "inconsistent fn generic parameter counts",
+                Range::new(0, 0),
+            ))?;
         if arity == 0 && self == Self::Unmarked {
             return Ok(None);
         }
@@ -123,7 +154,10 @@ impl<'a> ParametricAttr<'a> {
                 Self::Unmarked => Range::new(0, 0),
                 Self::All(r) | Self::Named(_, r) => r,
             };
-            Why::Program(format!("invalid #[blaze::parametric] {self:?} ({error:?})").into_boxed_str(), site)
+            Why::Program(
+                format!("invalid #[blaze::parametric] {self:?} ({error:?})").into_boxed_str(),
+                site,
+            )
         })?;
         if !head.has_body {
             return Ok(None);
@@ -138,7 +172,8 @@ impl<'a> ParametricAttr<'a> {
                 }
             }
         }
-        let decl = ParametricDecl { arity, required, nominal: NominalOptOutMask::from_raw(nominal) };
+        let decl =
+            ParametricDecl { arity, required, nominal: NominalOptOutMask::from_raw(nominal) };
         Ok(Some(ParametricHead { key, decl, proof: Cell::new(None) }))
     }
 }
@@ -159,7 +194,10 @@ impl ParametricHead {
     #[cfg(test)]
     /// Supply the resolved uses of this exact body, including nested type arguments.
     /// An unmarked declaration has no required bits and gets the same inference pass.
-    pub(crate) fn check(&self, evidence: ParametricBodyEvidence<'_>) -> Result<ParametricProof, ParametricViolation> {
+    pub(crate) fn check(
+        &self,
+        evidence: ParametricBodyEvidence<'_>,
+    ) -> Result<ParametricProof, ParametricViolation> {
         self.proof.set(None);
         let proof = check_parametric_body(self.decl, evidence)?;
         self.proof.set(Some(proof));
@@ -205,7 +243,9 @@ impl FnHead<'_> {
 
     #[cfg(test)]
     pub(crate) fn parametric_flags(&self, store: &Store<'_>) -> ParametricHeadFlags {
-        store.parametric.get(&self.parametric_row())
+        store
+            .parametric
+            .get(&self.parametric_row())
             .filter(|head| store.fns.get(&head.key).is_some_and(|live| core::ptr::eq(live, self)))
             .map_or(ParametricHeadFlags::from_raw(0), ParametricHead::parametric_flags)
     }
@@ -278,10 +318,15 @@ impl<'n> Store<'n> {
         for (row, &item) in calls.column::<1>().iter().enumerate() {
             let expr = *calls.column::<0>().get(row).ok_or(missing)?;
             let span = *body.expr_ranges.get(expr.ix()).ok_or(missing)?;
-            let args = tys.list(*calls.column::<2>().get(row).ok_or(missing)?).map_err(ParametricViolation::InvalidArgument)?;
+            let args = tys
+                .list(*calls.column::<2>().get(row).ok_or(missing)?)
+                .map_err(ParametricViolation::InvalidArgument)?;
             let target = self.fns.get(&item);
             let consts = if let Some(f) = target {
-                if args.len() != usize::try_from(f.parent.checked_add(f.own).ok_or(missing)?).map_err(|_| missing)? {
+                if args.len()
+                    != usize::try_from(f.parent.checked_add(f.own).ok_or(missing)?)
+                        .map_err(|_| missing)?
+                {
                     return Err(missing);
                 }
                 f.consts.as_slice()
@@ -294,22 +339,30 @@ impl<'n> Store<'n> {
             let which = facts.intrinsic_which(item);
             let intrinsic = match which {
                 Some(which) => classify(which),
-                None => target.and_then(|f| self.reflection_wrapper(front, item, f)).map(ParametricIntrinsic::Nominal),
+                None => target
+                    .and_then(|f| self.reflection_wrapper(front, item, f))
+                    .map(ParametricIntrinsic::Nominal),
             };
             let callee = if intrinsic.is_some() {
                 None
             } else {
                 let name = match front.keys.origin(item) {
                     Some(Origin::Member { name, .. }) => Some(Name::of(name)),
-                    Some(Origin::Item(_)) | None => front.keys.library_in(front.names, item)
-                        .and_then(|lib| front.names.name_of(lib)).map(Name::of),
+                    Some(Origin::Item(_)) | None => front
+                        .keys
+                        .library_in(front.names, item)
+                        .and_then(|lib| front.names.name_of(lib))
+                        .map(Name::of),
                 };
                 // A default trait body says nothing about an overriding impl.
-                let direct = which.is_none() && !facts.is_trait_method(item)
+                let direct = which.is_none()
+                    && !facts.is_trait_method(item)
                     && !target.is_some_and(|f| matches!(f.self_, SelfTy::Trait(_)));
                 name.map(|name| match self.parametric_head(item).filter(|_| direct) {
                     Some(other) => other.callee_summary(name),
-                    None => ParametricCalleeSummary::from_head(name, ParametricHeadFlags::default()),
+                    None => {
+                        ParametricCalleeSummary::from_head(name, ParametricHeadFlags::default())
+                    }
                 })
             };
             for (slot, &arg) in args.iter().enumerate() {
@@ -321,14 +374,23 @@ impl<'n> Store<'n> {
                 let slot = u32::try_from(slot).map_err(|_| missing)?;
                 let callee_param_index = type_index(slot, consts).ok_or(missing)?;
                 let usage = match intrinsic {
-                    Some(intrinsic) => ParametricBodyUse::Intrinsic { intrinsic, span, params: &params },
+                    Some(intrinsic) => {
+                        ParametricBodyUse::Intrinsic { intrinsic, span, params: &params }
+                    }
                     None => ParametricBodyUse::Call {
-                        callee: callee.ok_or(missing)?, callee_param_index, span, params: &params,
+                        callee: callee.ok_or(missing)?,
+                        callee_param_index,
+                        span,
+                        params: &params,
                     },
                 };
-                let part = check_parametric_body(head.decl, ParametricBodyEvidence::Complete(&[usage]))?;
-                proof.parametric = ParametricHeadFlags::from_raw(proof.parametric.to_raw() & part.parametric.to_raw());
-                proof.layout = LayoutDependenceMask::from_raw(proof.layout.to_raw() | part.layout.to_raw());
+                let part =
+                    check_parametric_body(head.decl, ParametricBodyEvidence::Complete(&[usage]))?;
+                proof.parametric = ParametricHeadFlags::from_raw(
+                    proof.parametric.to_raw() & part.parametric.to_raw(),
+                );
+                proof.layout =
+                    LayoutDependenceMask::from_raw(proof.layout.to_raw() | part.layout.to_raw());
             }
         }
         head.proof.set(Some(proof));
@@ -342,22 +404,36 @@ impl<'n> Store<'n> {
 fn classify(which: Which) -> Option<ParametricIntrinsic> {
     use blaze_typeck::parametric::{LayoutIntrinsicKind as L, NominalIntrinsicKind as N};
     match IntrinsicClass::of(which) {
-        IntrinsicClass::Reflection => Some(ParametricIntrinsic::Nominal(
-            if which == Which::TypeId { N::TypeId }
-            else if which == Which::TypeName { N::TypeName }
-            else if which == Which::BlazeTypeNameOf { N::BlazeTypeNameOf }
-            else { N::Reflection(Name::of(which.entry().name)) }
-        )),
-        IntrinsicClass::LayoutOnly => Some(ParametricIntrinsic::Layout(
-            if which == Which::SizeOf { L::SizeOf }
-            else if which == Which::SizeOfVal { L::SizeOfVal }
-            else if which == Which::AlignOf { L::AlignOf }
-            else if which == Which::AlignOfVal { L::AlignOfVal }
-            else if which == Which::NeedsDrop { L::NeedsDrop }
-            else { L::Memory(Name::of(which.entry().name)) }
-        )),
-        IntrinsicClass::NoTypeDependence | IntrinsicClass::OpaquePtr
-        | IntrinsicClass::ValueOp | IntrinsicClass::UnsizedMeta => None,
+        IntrinsicClass::Reflection => {
+            Some(ParametricIntrinsic::Nominal(if which == Which::TypeId {
+                N::TypeId
+            } else if which == Which::TypeName {
+                N::TypeName
+            } else if which == Which::BlazeTypeNameOf {
+                N::BlazeTypeNameOf
+            } else {
+                N::Reflection(Name::of(which.entry().name))
+            }))
+        }
+        IntrinsicClass::LayoutOnly => {
+            Some(ParametricIntrinsic::Layout(if which == Which::SizeOf {
+                L::SizeOf
+            } else if which == Which::SizeOfVal {
+                L::SizeOfVal
+            } else if which == Which::AlignOf {
+                L::AlignOf
+            } else if which == Which::AlignOfVal {
+                L::AlignOfVal
+            } else if which == Which::NeedsDrop {
+                L::NeedsDrop
+            } else {
+                L::Memory(Name::of(which.entry().name))
+            }))
+        }
+        IntrinsicClass::NoTypeDependence
+        | IntrinsicClass::OpaquePtr
+        | IntrinsicClass::ValueOp
+        | IntrinsicClass::UnsizedMeta => None,
     }
 }
 
@@ -370,8 +446,10 @@ mod tests {
     };
     use crate::front2::heads::Want;
     use crate::front2::keys::{Keys, checker_of};
-    use crate::front2::tables::head_tests::{world_of};
-    use blaze_build::parametric_mono::{AbiClass, AbiLayoutDesc, CollapseDecision, DropGlueId, Metadata};
+    use crate::front2::tables::head_tests::world_of;
+    use blaze_build::parametric_mono::{
+        AbiClass, AbiLayoutDesc, CollapseDecision, DropGlueId, Metadata,
+    };
     use blaze_typeck::parametric::LayoutIntrinsicKind;
     use blaze_typeck::parametric::ParametricBodyEvidence::Complete;
 
@@ -385,18 +463,33 @@ mod tests {
         });
         let lib = crate::must_some(item, name);
         let mut store = Store::new(sized, frame);
-        crate::must_ok(store.ensure(names, &mut Keys::new_in(), Want::Fn(lib)), "file function head");
+        crate::must_ok(
+            store.ensure(names, &mut Keys::new_in(), Want::Fn(lib)),
+            "file function head",
+        );
         (store, checker_of(lib))
     }
 
     #[test]
     fn resolved_intrinsics_use_the_canonical_classes() {
-        assert_eq!(classify(Which::TypeId), Some(ParametricIntrinsic::Nominal(NominalIntrinsicKind::TypeId)));
-        assert_eq!(classify(Which::NeedsDrop), Some(ParametricIntrinsic::Layout(LayoutIntrinsicKind::NeedsDrop)));
-        assert!(matches!(classify(Which::BlazeTypeSchemaHash),
-            Some(ParametricIntrinsic::Nominal(NominalIntrinsicKind::Reflection(_)))));
-        assert_eq!(classify(Which::BlazeFnCodeHash),
-            Some(ParametricIntrinsic::Nominal(NominalIntrinsicKind::Reflection(Name::of("blaze_fn_code_hash")))));
+        assert_eq!(
+            classify(Which::TypeId),
+            Some(ParametricIntrinsic::Nominal(NominalIntrinsicKind::TypeId))
+        );
+        assert_eq!(
+            classify(Which::NeedsDrop),
+            Some(ParametricIntrinsic::Layout(LayoutIntrinsicKind::NeedsDrop))
+        );
+        assert!(matches!(
+            classify(Which::BlazeTypeSchemaHash),
+            Some(ParametricIntrinsic::Nominal(NominalIntrinsicKind::Reflection(_)))
+        ));
+        assert_eq!(
+            classify(Which::BlazeFnCodeHash),
+            Some(ParametricIntrinsic::Nominal(NominalIntrinsicKind::Reflection(Name::of(
+                "blaze_fn_code_hash"
+            ))))
+        );
         assert_eq!(classify(Which::Transmute), None);
     }
 
@@ -410,31 +503,41 @@ mod tests {
         crate::must_ok(attr.read(Some("(T, U,)"), site), "parse parametric attribute");
         let params = [(Name::of("T"), 0), (Name::of("N"), 1), (Name::of("U"), 2)];
         let consts = [(1, PTy(0))];
-        assert_eq!(crate::must_ok(attr.required(2, &params, &consts), "resolve type parameters").to_raw(), 3);
+        assert_eq!(
+            crate::must_ok(attr.required(2, &params, &consts), "resolve type parameters").to_raw(),
+            3
+        );
         assert!(attr.read(None, site).is_err());
         for args in [Some("()"), Some("(T,,U)")] {
             let mut bad = ParametricAttr::Unmarked;
             assert!(bad.read(args, site).is_err());
         }
         for part in ["N", "Missing"] {
-            assert_eq!(ParametricAttr::Named(part, site).required(2, &params, &consts),
-                Err(ParametricViolation::UnknownParamName { name: Name::of(part) }));
+            assert_eq!(
+                ParametricAttr::Named(part, site).required(2, &params, &consts),
+                Err(ParametricViolation::UnknownParamName { name: Name::of(part) })
+            );
         }
-        assert_eq!(ParametricAttr::All(site).required(65, &[], &[]),
-            Err(ParametricViolation::ParamIndexOutOfRange { param_index: 64 }));
+        assert_eq!(
+            ParametricAttr::All(site).required(65, &[], &[]),
+            Err(ParametricViolation::ParamIndexOutOfRange { param_index: 64 })
+        );
     }
 
     #[test]
     fn swap_slice_requires_evidence_before_sharing() {
-        use crate::front2::{Front2, body::lower_fn, poly_canon::NoFacts, spell::Spelling};
         use crate::front2::check::{BuildOrder, Records, check_body};
-        let (names, sized, frame) = world_of("#![no_std]
+        use crate::front2::{Front2, body::lower_fn, poly_canon::NoFacts, spell::Spelling};
+        let (names, sized, frame) = world_of(
+            "#![no_std]
             pub fn flip<U>(a: U, b: U) -> (U, U) { (b, a) }
             #[blaze::parametric]
             pub fn swap_slice<'a, T>(a: &'a mut [T], b: &'a mut [T]) -> (&'a mut [T], &'a mut [T]) {
                 flip(a, b)
-            }");
-        let mut front = crate::must_ok(Front2::from_records(names, frame, &[1]), "construct front end");
+            }",
+        );
+        let mut front =
+            crate::must_ok(Front2::from_records(names, frame, &[1]), "construct front end");
         let mut store = Store::new(sized, frame);
         let prepared = blaze_scope::body_macros::Prepares::new();
         let mut checked_fn = |name: &str| {
@@ -445,15 +548,27 @@ mod tests {
                 }
             });
             let lib = crate::must_some(lib, name);
-            let body = crate::must_ok(lower_fn(names, &prepared, &mut front.keys, &mut store, lib), "lower fixture function");
+            let body = crate::must_ok(
+                lower_fn(names, &prepared, &mut front.keys, &mut store, lib),
+                "lower fixture function",
+            );
             let checked = {
-                let spell = crate::must_ok(Spelling::of_in(&body.lowered.view()), "read body spelling");
+                let spell =
+                    crate::must_ok(Spelling::of_in(&body.lowered.view()), "read body spelling");
                 let mut buckets = None;
                 let mut records = Records {
-                    names, keys: &mut front.keys, index: &front.index, store: &mut store,
-                    buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None,
+                    names,
+                    keys: &mut front.keys,
+                    index: &front.index,
+                    store: &mut store,
+                    buckets: &mut buckets,
+                    order: BuildOrder::AsAsked,
+                    consts: None,
                 };
-                crate::must_ok(check_body(&mut records, &body, &body.scope(&spell)), "check fixture body")
+                crate::must_ok(
+                    check_body(&mut records, &body, &body.scope(&spell)),
+                    "check fixture body",
+                )
             };
             (body, checked)
         };
@@ -465,32 +580,65 @@ mod tests {
         assert_eq!(head.declaration().required.to_raw(), 1);
         let digest = ContentId::default();
         assert_eq!(head.checked_record(digest), None);
-        assert_eq!(crate::must_some(store.fns.get(&key), "filed swap head").parametric_flags(&store).to_raw(), 0);
+        assert_eq!(
+            crate::must_some(store.fns.get(&key), "filed swap head")
+                .parametric_flags(&store)
+                .to_raw(),
+            0
+        );
         // U is a compound type containing T. A missing proof must block sharing.
-        let check_swap = || store.check_parametric_calls(&swap_view, &swap_checked, &NoFacts, &front, Complete(&[]));
-        assert!(matches!(check_swap(), Err(ParametricViolation::NonParametricCallee {
-            param_index: 0, callee_param_index: 0, ..
-        })));
+        let check_swap = || {
+            store.check_parametric_calls(&swap_view, &swap_checked, &NoFacts, &front, Complete(&[]))
+        };
+        assert!(matches!(
+            check_swap(),
+            Err(ParametricViolation::NonParametricCallee {
+                param_index: 0,
+                callee_param_index: 0,
+                ..
+            })
+        ));
         let flip_view = flip.typeck.view(crate::must_ok(flip.tys.view(&store.tys), "flip types"));
-        let flip_proof = crate::must_ok(store.check_parametric_calls(&flip_view, &flip_checked, &NoFacts, &front, Complete(&[])), "check flip calls");
+        let flip_proof = crate::must_ok(
+            store.check_parametric_calls(
+                &flip_view,
+                &flip_checked,
+                &NoFacts,
+                &front,
+                Complete(&[]),
+            ),
+            "check flip calls",
+        );
         assert_eq!(flip_proof.parametric.to_raw(), 1);
         let proof = crate::must_ok(check_swap(), "prove swap after flip");
-        assert_eq!(crate::must_some(store.fns.get(&key), "filed swap head").parametric_flags(&store), proof.parametric);
+        assert_eq!(
+            crate::must_some(store.fns.get(&key), "filed swap head").parametric_flags(&store),
+            proof.parametric
+        );
         let (checked, bytes) = crate::must_some(head.checked_record(digest), "checked swap record");
         assert_ne!(checked, digest);
         assert_eq!(ParametricHeadFlags::from_le_bytes(bytes), proof.parametric);
         let oracle = head.oracle(TargetAbi::AppleArm64);
         let ptr = |nominal_type_hash| AbiLayoutDesc {
-            size: 8, align: 8, abi_class: AbiClass::Pointer { nonnull: false, metadata: Metadata::Thin },
-            drop_glue_id: DropGlueId::None, nominal_type_hash,
+            size: 8,
+            align: 8,
+            abi_class: AbiClass::Pointer { nonnull: false, metadata: Metadata::Thin },
+            drop_glue_id: DropGlueId::None,
+            nominal_type_hash,
         };
-        assert!(matches!(oracle.can_collapse_from_heads(&[ptr(1)], oracle, &[ptr(2)]),
-            CollapseDecision::Collapsed(_)));
+        assert!(matches!(
+            oracle.can_collapse_from_heads(&[ptr(1)], oracle, &[ptr(2)]),
+            CollapseDecision::Collapsed(_)
+        ));
         let nominal = ParametricBodyUse::Intrinsic {
             intrinsic: ParametricIntrinsic::Nominal(NominalIntrinsicKind::TypeIdOf),
-            params: &[0], span: blaze_typeck::Range::default(),
+            params: &[0],
+            span: blaze_typeck::Range::default(),
         };
-        assert!(matches!(head.check(Complete(&[nominal])), Err(ParametricViolation::NominalIntrinsic { .. })));
+        assert!(matches!(
+            head.check(Complete(&[nominal])),
+            Err(ParametricViolation::NominalIntrinsic { .. })
+        ));
         assert_eq!(head.parametric_flags().to_raw(), 0);
         assert_eq!(head.checked_record(digest), None);
     }
@@ -505,7 +653,10 @@ mod tests {
             let head = crate::must_some(store.parametric_head(key), "map head");
             assert_eq!(head.declaration().required.to_raw(), 2);
             assert_eq!(head.declaration().nominal.to_raw(), 1);
-            assert_eq!(crate::must_ok(head.check(Complete(&[])), "check map").parametric.to_raw(), 2);
+            assert_eq!(
+                crate::must_ok(head.check(Complete(&[])), "check map").parametric.to_raw(),
+                2
+            );
         }
         let (store, key) = lower("pub fn id<T>(x: T) -> T { x }", "id");
         let head = crate::must_some(store.parametric_head(key), "id head");

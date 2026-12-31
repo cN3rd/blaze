@@ -7,7 +7,9 @@ use blaze_ids::id::ContentId;
 
 use super::head_tests::{CORE_AT, Src, cells, world_of};
 use super::recorder::Recorder;
-use super::task::{BodyFrame, BodyOut, Coverage, Make, MakeRefused, SaidWhat, check_body, check_body_in};
+use super::task::{
+    BodyFrame, BodyOut, Coverage, Make, MakeRefused, SaidWhat, check_body, check_body_in,
+};
 use super::view::{Tables, TablesOpts};
 use crate::front2::heads::{NeedsMet, Want};
 use crate::front2::project::{BodyRef, ProjectWorld};
@@ -32,16 +34,41 @@ impl<'a> Make<'a> for Unchanged {
 }
 
 fn function(records: Src, name: &str) -> Want {
-    cells(records).iter().copied().find(|w| matches!(w, Want::Fn(_)) && NamesSource::name_of(records, w.key()) == Some(name)).unwrap_or_else(|| panic!("missing fixture fn {name}"))
+    cells(records)
+        .iter()
+        .copied()
+        .find(|w| matches!(w, Want::Fn(_)) && NamesSource::name_of(records, w.key()) == Some(name))
+        .unwrap_or_else(|| panic!("missing fixture fn {name}"))
 }
 
-fn run(records: Src, frame: &'static crate::front2::locals::LocalSources, coverage: Coverage) -> BodyOut {
+fn run(
+    records: Src,
+    frame: &'static crate::front2::locals::LocalSources,
+    coverage: Coverage,
+) -> BodyOut {
     let key = function(records, "outer").key();
-    let planned = Planned { name: Name::new(Kind::BodyCheck, key.0), phase: Phase::new(Stage::Bodies, 0), source: ABSENT, file: Name::new(Kind::FileItems, ABSENT) };
+    let planned = Planned {
+        name: Name::new(Kind::BodyCheck, key.0),
+        phase: Phase::new(Stage::Bodies, 0),
+        source: ABSENT,
+        file: Name::new(Kind::FileItems, ABSENT),
+    };
     let task = Task { planned, key: Key(ABSENT) };
     let recorder = Recorder::new();
-    let tables = Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
-    let body = BodyFrame { frame, plant_drop: None, cost: None, needs: NeedsMet::All, heads: None, sources: None, goals: None, prepared: None, front: None, body_scopes: None };
+    let tables =
+        Tables::new(TablesOpts { records, impls: None, lang_crates: &[CORE_AT], reads: &recorder });
+    let body = BodyFrame {
+        frame,
+        plant_drop: None,
+        cost: None,
+        needs: NeedsMet::All,
+        heads: None,
+        sources: None,
+        goals: None,
+        prepared: None,
+        front: None,
+        body_scopes: None,
+    };
     match coverage {
         Coverage::WithLocals => check_body(tables, &task, &body, &Unchanged),
         Coverage::RootOnly => check_body_in(tables, &task, &body, &Unchanged, Coverage::RootOnly),
@@ -78,10 +105,19 @@ fn a_local_return_type_changes_the_enclosing_verdict() {
 #[test]
 fn a_root_without_local_fns_keeps_its_bytes() {
     let (records, _, frame) = world_of(PLAIN);
-    let mut world = crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT]), "outer's world");
+    let mut world =
+        crate::must_ok(ProjectWorld::from_records(records, frame, &[CORE_AT]), "outer's world");
     let (verdict, borrows) = world.check_borrows(BodyRef::Free(function(records, "outer").key()));
     // The stored single-body format and hash domain, independent of the task's encoder.
-    let old = std::format!("diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\nreads {:?}\n", verdict.diagnostics, verdict.findings, verdict.gaps, verdict.refused, borrows, verdict.reads);
+    let old = std::format!(
+        "diagnostics {:?}\nfindings {:?}\ngaps {:?}\nrefused {:?}\nborrows {:?}\nreads {:?}\n",
+        verdict.diagnostics,
+        verdict.findings,
+        verdict.gaps,
+        verdict.refused,
+        borrows,
+        verdict.reads
+    );
     let now = run(records, frame, Coverage::WithLocals);
     type_errors(&now, &[None]);
     assert_eq!(&now.bytes[..], old.as_bytes());
@@ -117,7 +153,10 @@ fn local_errors_follow_their_declaring_fn_in_either_order() {
                 "1u8"
             };
             use core::fmt::Write as _;
-            crate::must_ok(write!(app, "fn {name}() -> u16 {{ {literal} }}"), "write fixture function");
+            crate::must_ok(
+                write!(app, "fn {name}() -> u16 {{ {literal} }}"),
+                "write fixture function",
+            );
         }
         app.push('}');
         let (records, _, frame) = world_of(app.leak());

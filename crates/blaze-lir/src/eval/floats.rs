@@ -3,7 +3,6 @@
 //! the preferred quiet NaN except for bit operations. Compare NaNs by class
 //! with [`agree`] since target instructions may choose different payloads.
 
-
 use super::{
     EvalError, Run, Val,
     vector::{MOST_BITS, lane},

@@ -66,7 +66,11 @@ fn isb_and_hint_encode_and_run() {
     ] {
         let func = calling(name, imm);
         let code = must_ok_msg(emitted_for(func.view(), &[], ISA), "a target intrinsic emits");
-        assert_eq!(words(&code.bytes).filter(|&w| w == want).count(), 1, "{text}: one word {want:#010x}");
+        assert_eq!(
+            words(&code.bytes).filter(|&w| w == want).count(),
+            1,
+            "{text}: one word {want:#010x}"
+        );
         // The instruction runs here and changes no register the function returns.
         let exec = run::place(&code, |_| unreachable!());
         assert_eq!(run::call(&exec, [42, 0, 0, 0]), 42, "{text} ran");
@@ -86,7 +90,10 @@ fn refused(func: &Func) -> &'static str {
 /// name, never encoded with the bits cut.
 #[test]
 fn an_unknown_name_or_a_wide_immediate_is_refused() {
-    assert_eq!(refused(&calling("llvm.aarch64.neon.tbl1", 0)), "a target intrinsic blaze has no encoding for");
+    assert_eq!(
+        refused(&calling("llvm.aarch64.neon.tbl1", 0)),
+        "a target intrinsic blaze has no encoding for"
+    );
     let past = "a target intrinsic's immediate past its field (4 bits for `isb`, `dmb`, `dsb`; 7 for `hint`)";
     assert_eq!(refused(&calling("llvm.aarch64.isb", 16)), past);
     assert_eq!(refused(&calling("llvm.aarch64.hint", 128)), past);

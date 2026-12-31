@@ -9,9 +9,9 @@
 
 use core::fmt;
 
+use crate::{CrateFlags, CrateGraphView, CrateIndex, LangItemsView, LangName};
 use blaze_format::FormatError;
 use blaze_ids::id::{CrateItemKey, ItemKey};
-use crate::{CrateFlags, CrateGraphView, CrateIndex, LangItemsView, LangName};
 
 /// Where a lang item lookup gets each crate's `LangItems` bytes (aligned to
 /// `blaze_format::ALIGN`), and is told of each read.
@@ -41,13 +41,29 @@ pub struct LangItem {
 /// Why a lang item lookup stopped.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum LangError<'t, E> {
-    Graph { from: CrateIndex, error: FormatError },
+    Graph {
+        from: CrateIndex,
+        error: FormatError,
+    },
     /// Two crates `from` loads define `name` (E0152): the first by index order, and the other.
-    Duplicate { name: LangName<'t>, first: LangItem, second: LangItem },
-    Records { krate: CrateItemKey, error: E },
-    Format { krate: CrateItemKey, error: FormatError },
+    Duplicate {
+        name: LangName<'t>,
+        first: LangItem,
+        second: LangItem,
+    },
+    Records {
+        krate: CrateItemKey,
+        error: E,
+    },
+    Format {
+        krate: CrateItemKey,
+        error: FormatError,
+    },
     /// The record read for `krate` is of `found`.
-    WrongCrate { krate: CrateItemKey, found: CrateItemKey },
+    WrongCrate {
+        krate: CrateItemKey,
+        found: CrateItemKey,
+    },
 }
 
 impl<E: fmt::Display> fmt::Display for LangError<'_, E> {
@@ -68,7 +84,10 @@ impl<E: fmt::Display> fmt::Display for LangError<'_, E> {
                 write!(f, "the LangItems record of the crate {krate:x} is not one: {error}")
             }
             LangError::WrongCrate { krate, found } => {
-                write!(f, "the LangItems record read for the crate {krate:x} is of the crate {found:x}")
+                write!(
+                    f,
+                    "the LangItems record read for the crate {krate:x} is of the crate {found:x}"
+                )
             }
         }
     }
@@ -85,15 +104,15 @@ pub fn lang_item<'t, C: LangRecords>(
     cx: &C,
 ) -> Result<Option<LangItem>, LangError<'t, C::Error>> {
     let mut found: Option<LangItem> = None;
-    crate::impls::checked_closure(graph, from)
-        .map_err(|error| LangError::Graph { from, error })?;
+    crate::impls::checked_closure(graph, from).map_err(|error| LangError::Graph { from, error })?;
     for at in graph.closure(from) {
         if !graph.flags(at).contains(CrateFlags::LANG_ITEMS) {
             continue;
         }
         let krate = graph.key(at);
         let bytes = cx.lang_items(krate).map_err(|error| LangError::Records { krate, error })?;
-        let view = LangItemsView::read(bytes).map_err(|error| LangError::Format { krate, error })?;
+        let view =
+            LangItemsView::read(bytes).map_err(|error| LangError::Format { krate, error })?;
         if view.krate() != krate {
             return Err(LangError::WrongCrate { krate, found: view.krate() });
         }

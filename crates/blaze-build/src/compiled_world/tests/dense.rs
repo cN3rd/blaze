@@ -1,11 +1,10 @@
-
 use blaze_ids::ContentId;
 use blaze_ids::extent::{ExtentManifestMode, ManifestHeader, ManifestRole, UnifiedExtentManifest};
 
 use crate::compiled_world::{
     AirRow, AsyncShardFlusher, CheckedBodyRow, CompiledWorldBuilder, CrateIdx, DenseShardId,
-    FlushError, HeadRow, InRamShardWorld, InsertError, LocalItemIdx, SHARD_TARGET_ITEMS,
-    ShardId, ShardPersistSink, ShardPhase, WorldFnId, WorldFormatError,
+    FlushError, HeadRow, InRamShardWorld, InsertError, LocalItemIdx, SHARD_TARGET_ITEMS, ShardId,
+    ShardPersistSink, ShardPhase, WorldFnId, WorldFormatError,
 };
 use ShardPhase::{Bodies, Code, Heads, Lower};
 
@@ -21,7 +20,12 @@ struct Sim {
 impl ShardPersistSink for &mut Sim {
     type Error = &'static str;
 
-    fn write(&mut self, id: DenseShardId, digest: ContentId, bytes: &[u8]) -> Result<(), Self::Error> {
+    fn write(
+        &mut self,
+        id: DenseShardId,
+        digest: ContentId,
+        bytes: &[u8],
+    ) -> Result<(), Self::Error> {
         if self.fail_write == Some(self.writes.len()) {
             // A retry would succeed and mask the original partial-write error.
             self.fail_write = None;
@@ -91,7 +95,9 @@ fn live_world_borrows_function_phases_by_item_ordinal() {
         let Some(emit) = view.fn_emit_view(id) else {
             panic!("missing emit view for function {}", id.0);
         };
-        assert!(world.bodies_by_idx(krate, item).is_some_and(|b| core::ptr::eq(b, emit.body_bytes)));
+        assert!(
+            world.bodies_by_idx(krate, item).is_some_and(|b| core::ptr::eq(b, emit.body_bytes))
+        );
         assert!(world.lower_by_idx(krate, item).is_some_and(|b| core::ptr::eq(b, emit.air_bytes)));
         assert_eq!(world.heads_by_idx(krate, item), Some(&item.0.to_le_bytes()[..]));
         assert_eq!(world.insert(krate, item, Code, b"code"), Ok(()));
@@ -197,8 +203,14 @@ fn interleaved_phase_completion_preserves_wire_bytes_and_borrows() {
     for phase in PHASES {
         assert_eq!(driver.insert(CrateIdx(1), LocalItemIdx(0), phase, b"replacement"), Ok(()));
     }
-    assert_eq!(driver.world().heads_by_idx(CrateIdx(0), LocalItemIdx(256)), Some(&data[256][0][..]));
-    assert_eq!(driver.world().heads_by_idx(CrateIdx(1), LocalItemIdx(0)), Some(&b"replacement"[..]));
+    assert_eq!(
+        driver.world().heads_by_idx(CrateIdx(0), LocalItemIdx(256)),
+        Some(&data[256][0][..])
+    );
+    assert_eq!(
+        driver.world().heads_by_idx(CrateIdx(1), LocalItemIdx(0)),
+        Some(&b"replacement"[..])
+    );
     assert_eq!(driver.finish_and_sync().map(|summary| summary.shards), Ok(1));
     assert_eq!(changed.writes[0].0, ordered.writes[2].0);
     assert_ne!(changed.writes[0].1, ordered.writes[2].1);
@@ -230,7 +242,10 @@ fn dense_directory_is_checked_even_under_a_valid_manifest_root() {
         let mut body = contract[..len].to_vec();
         body[at] = value;
         let header = match UnifiedExtentManifest::encode(
-            ExtentManifestMode::InlineStream, ManifestRole::StoreBundle, &body, &[],
+            ExtentManifestMode::InlineStream,
+            ManifestRole::StoreBundle,
+            &body,
+            &[],
         ) {
             Ok(header) => header,
             Err(err) => panic!("encode manifest: {err:?}"),
@@ -275,7 +290,10 @@ fn queue_pressure_retries_only_the_unpublished_slot() {
     };
     let mut flush = AsyncShardFlusher::new(world, &mut sink);
     let n = LocalItemIdx(0);
-    assert_eq!(flush.insert(CrateIdx(0), LocalItemIdx(1), Heads, b""), Err(InsertError::InvalidIndex));
+    assert_eq!(
+        flush.insert(CrateIdx(0), LocalItemIdx(1), Heads, b""),
+        Err(InsertError::InvalidIndex)
+    );
     for k in [CrateIdx(0), CrateIdx(1)] {
         for phase in [Heads, Bodies, Lower] {
             assert_eq!(flush.insert(k, n, phase, b""), Ok(()));
@@ -353,7 +371,8 @@ fn interleaved_writes_wrap_the_ring_and_sync_only_after_the_last_submission() {
 #[test]
 fn finish_reports_the_exact_failed_write_even_after_a_background_step() {
     for fault in 0..=3 {
-        let mut sink = Sim { fail_write: Some(fault), fail_sync: fault == 0 || fault == 3, ..Sim::default() };
+        let mut sink =
+            Sim { fail_write: Some(fault), fail_sync: fault == 0 || fault == 3, ..Sim::default() };
         let world = match InRamShardWorld::new(&[1, 1, 1], 3) {
             Ok(world) => world,
             Err(err) => panic!("create shard world: {err:?}"),
@@ -367,7 +386,10 @@ fn finish_reports_the_exact_failed_write_even_after_a_background_step() {
         if fault == 0 {
             assert!(matches!(flush.step(), Err(FlushError::Write(_, "write"))));
             assert!(matches!(flush.step(), Err(FlushError::Write(_, "write"))));
-            assert_eq!(flush.insert(CrateIdx(0), LocalItemIdx(0), Code, b""), Err(InsertError::Failed));
+            assert_eq!(
+                flush.insert(CrateIdx(0), LocalItemIdx(0), Code, b""),
+                Err(InsertError::Failed)
+            );
         }
         let errors = match flush.finish_and_sync() {
             Err(errors) => errors,

@@ -7,7 +7,8 @@ use std::{
 };
 
 use super::{
-    Args, CrateResult, CrateSpec, Kind, Mode, SparseIndexCache, Status, classify_status, crate_ident,
+    Args, CrateResult, CrateSpec, Kind, Mode, SparseIndexCache, Status, classify_status,
+    crate_ident,
     driver::{self, RunMetrics},
     extract_first_error,
     ledger::{self, FailKind, PassLayer, ProfileMetrics, PromotionOutcome, PromotionStage},
@@ -86,7 +87,6 @@ pub(crate) fn build_hermetic_test_args(
 }
 
 fn has_library_target(project: &Path) -> Result<bool, String> {
-
     let manifest = project.join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest)
         .map_err(|e| format!("read {}: {e}", manifest.display()))?;
@@ -202,13 +202,23 @@ fn reference_rejects(
     let pkg_name = format!("CARGO_PKG_NAME={package}");
     let pkg_version = format!("CARGO_PKG_VERSION={version}");
     let mut argv = vec![
-        "/usr/bin/env", pkg_name.as_str(), pkg_version.as_str(), compiler,
-        "--edition", edition, "--crate-name", name.as_str(), "--crate-type", target,
+        "/usr/bin/env",
+        pkg_name.as_str(),
+        pkg_version.as_str(),
+        compiler,
+        "--edition",
+        edition,
+        "--crate-name",
+        name.as_str(),
+        "--crate-type",
+        target,
     ];
     if stage == PromotionStage::L3Test {
         argv.push("--test");
     }
-    let scratch = tempfile::Builder::new().prefix("corpus-reference-").tempdir()
+    let scratch = tempfile::Builder::new()
+        .prefix("corpus-reference-")
+        .tempdir()
         .map_err(|e| format!("create reference compiler output directory: {e}"))?;
     let output_dir = scratch
         .path()
@@ -262,10 +272,8 @@ pub(super) fn preparation_failure(
     wall_ms: u64,
     mut metrics: RunMetrics,
 ) -> (CrateResult, RunMetrics) {
-    let first_error = super::truncate_chars(
-        &super::collapse_whitespace(&error),
-        super::MAX_FIRST_ERROR_CHARS,
-    );
+    let first_error =
+        super::truncate_chars(&super::collapse_whitespace(&error), super::MAX_FIRST_ERROR_CHARS);
     metrics.diagnostics.push_str(&error);
     metrics.stage_diagnostics = Some(error);
     metrics.failure = Some(FailKind::FetchError { reason: first_error.clone() });
@@ -318,14 +326,23 @@ pub(crate) fn run_prepared(
             }
             let started = Instant::now();
             test_project = match super::prepare_crate_workspace(
-                &upstream, &work.join("test"), Kind::Test, args.mode, args.offline, index,
+                &upstream,
+                &work.join("test"),
+                Kind::Test,
+                args.mode,
+                args.offline,
+                index,
                 args.harness.mirror_dir(),
             ) {
                 Ok(path) => path,
                 Err(error) => {
                     let elapsed = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                     return preparation_failure(
-                        spec, args, error, wall_ms.saturating_add(elapsed), metrics,
+                        spec,
+                        args,
+                        error,
+                        wall_ms.saturating_add(elapsed),
+                        metrics,
                     );
                 }
             };
@@ -343,24 +360,25 @@ pub(crate) fn run_prepared(
                 let has_lib = if hermetic {
                     match has_library_target(project) {
                         Ok(found) => found,
-                        Err(error) => return preparation_failure(spec, args, error, wall_ms, metrics),
+                        Err(error) => {
+                            return preparation_failure(spec, args, error, wall_ms, metrics);
+                        }
                     }
                 } else {
                     false
                 };
                 build_hermetic_test_args(
-                    &args.blaze, args.blaze_workers, args.offline, has_lib, hermetic,
+                    &args.blaze,
+                    args.blaze_workers,
+                    args.offline,
+                    has_lib,
+                    hermetic,
                 )
             }
         };
         let started = Instant::now();
-        let (ended, mut diagnostics) = run_crate_watched(
-            &argv,
-            project,
-            env,
-            log,
-            args.harness.stall_secs,
-        );
+        let (ended, mut diagnostics) =
+            run_crate_watched(&argv, project, env, log, args.harness.stall_secs);
         let mut profile_note = None;
         let (ended, profile) = match (ended, driver::try_read_profile(project)) {
             (ended, Ok(profile)) => (ended, profile),
@@ -435,9 +453,7 @@ pub(crate) fn run_prepared(
             && !metrics.fuel_exhausted
         {
             let reference = match &args.harness.ref_rustc {
-                Some(compiler) if exit_code != -1 => {
-                    reference_rejects(compiler, project, stage)
-                }
+                Some(compiler) if exit_code != -1 => reference_rejects(compiler, project, stage),
                 Some(_) | None => Ok(false),
             };
             match reference {
@@ -500,7 +516,8 @@ pub(crate) fn run_prepared(
 #[cfg(test)]
 #[test]
 fn hermetic_library_target_uses_prepared_manifest() -> Result<(), String> {
-    let tmp = tempfile::Builder::new().prefix("corpus-lib-").tempdir().map_err(|e| e.to_string())?;
+    let tmp =
+        tempfile::Builder::new().prefix("corpus-lib-").tempdir().map_err(|e| e.to_string())?;
     let root = tmp.path();
     std::fs::create_dir(root.join("src")).map_err(|e| e.to_string())?;
     std::fs::write(root.join("src/lib.rs"), "").map_err(|e| e.to_string())?;

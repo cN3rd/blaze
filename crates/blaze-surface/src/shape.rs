@@ -147,7 +147,9 @@ const EXACT: u8 = 128;
 fn bit_width(bits: u8) -> Result<NonZeroU8, ShapeError> {
     match NonZeroU8::new(bits) {
         Some(width) if bits < EXACT && !matches!(bits, 8 | 16 | 32 | 64) => Ok(width),
-        Some(_) | None => Err(ShapeError::Bytes { what: "invalid or noncanonical integer bit count" }),
+        Some(_) | None => {
+            Err(ShapeError::Bytes { what: "invalid or noncanonical integer bit count" })
+        }
     }
 }
 
@@ -251,8 +253,12 @@ impl SelfShape {
             Shape::Str => SelfShape::plain(STR, 0, 0),
             Shape::Array => SelfShape::plain(ARRAY, 0, 0),
             Shape::Slice => SelfShape::plain(SLICE, 0, 0),
-            Shape::Ref(mutability) => SelfShape::plain(REF, u8::from(mutability == Mutability::Mut), 0),
-            Shape::Ptr(mutability) => SelfShape::plain(PTR, u8::from(mutability == Mutability::Mut), 0),
+            Shape::Ref(mutability) => {
+                SelfShape::plain(REF, u8::from(mutability == Mutability::Mut), 0)
+            }
+            Shape::Ptr(mutability) => {
+                SelfShape::plain(PTR, u8::from(mutability == Mutability::Mut), 0)
+            }
             Shape::Never => SelfShape::plain(NEVER, 0, 0),
             Shape::Tuple(arity) => SelfShape::plain(TUPLE, 0, arity),
             Shape::FnPtr(arity) => SelfShape::plain(FN_PTR, 0, arity),
@@ -319,11 +325,28 @@ impl fmt::Debug for SelfShape {
         let shape = self.shape();
         match shape {
             Shape::Def(key) => write!(f, "Def({key})"),
-            Shape::Bool | Shape::Char | Shape::Int(_) | Shape::Uint(_) | Shape::Float(_)
-            | Shape::Str | Shape::Array | Shape::Slice | Shape::Ref(_) | Shape::Ptr(_)
-            | Shape::Never | Shape::Tuple(_) | Shape::FnPtr(_) | Shape::DynMarker
-            | Shape::Closure | Shape::Coroutine | Shape::CoroutineWitness | Shape::UnsafeBinder
-            | Shape::Placeholder | Shape::Blanket | Shape::Pat | Shape::IntBits(_)
+            Shape::Bool
+            | Shape::Char
+            | Shape::Int(_)
+            | Shape::Uint(_)
+            | Shape::Float(_)
+            | Shape::Str
+            | Shape::Array
+            | Shape::Slice
+            | Shape::Ref(_)
+            | Shape::Ptr(_)
+            | Shape::Never
+            | Shape::Tuple(_)
+            | Shape::FnPtr(_)
+            | Shape::DynMarker
+            | Shape::Closure
+            | Shape::Coroutine
+            | Shape::CoroutineWitness
+            | Shape::UnsafeBinder
+            | Shape::Placeholder
+            | Shape::Blanket
+            | Shape::Pat
+            | Shape::IntBits(_)
             | Shape::UintBits(_) => fmt::Debug::fmt(&shape, f),
         }
     }
@@ -335,7 +358,8 @@ fn decode(bytes: &[u8; 32]) -> Result<Shape, ShapeError> {
         return Ok(Shape::Def(ItemKey(ContentId(*bytes))));
     }
     let (tag, sub) = (bytes[TAG], bytes[SUB]);
-    let arity = u32::from_le_bytes([bytes[ARITY], bytes[ARITY + 1], bytes[ARITY + 2], bytes[ARITY + 3]]);
+    let arity =
+        u32::from_le_bytes([bytes[ARITY], bytes[ARITY + 1], bytes[ARITY + 2], bytes[ARITY + 3]]);
     if bytes[SUB + 1..ARITY] != [0; 2] || bytes[ARITY + 4..] != [0; 16] {
         return Err(ShapeError::Bytes { what: "a byte past the tag, width and arity is not zero" });
     }
@@ -417,7 +441,9 @@ fn integer_shapes_have_one_encoding_per_width_and_sign() {
             bytes[9] = code;
             let decoded = SelfShape::from_bytes(bytes);
             let expected = match code {
-                0..=5 if tag == 3 => Some(Shape::Int([Isize, I8, I16, I32, I64, I128][usize::from(code)])),
+                0..=5 if tag == 3 => {
+                    Some(Shape::Int([Isize, I8, I16, I32, I64, I128][usize::from(code)]))
+                }
                 0..=5 => Some(Shape::Uint([Usize, U8, U16, U32, U64, U128][usize::from(code)])),
                 6..=128 | 136 | 144 | 160 | 192 => None,
                 _ => {

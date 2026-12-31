@@ -55,13 +55,39 @@ pub(crate) fn promotion_refusal(t: TyView) -> Option<Promote> {
         TyView::Int(IntTy::Bits(width)) if width.get() < 32 => Some(Promote::ToCInt),
         TyView::Uint(UintTy::Bits(width)) if width.get() < 32 => Some(Promote::ToCUint),
         TyView::FnDef(..) => Some(Promote::ToFnPtr),
-        TyView::Char | TyView::Int(..) | TyView::Uint(..) | TyView::Float(..) | TyView::Str | TyView::Never
-        | TyView::Tuple(..) | TyView::Record(..) | TyView::Union(..) | TyView::Ref(..) | TyView::OutRef(..)
-        | TyView::Ptr(..) | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..) | TyView::Adt(..)
-        | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. }
-        | TyView::Future(..) | TyView::Param(..) | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..)
-        | TyView::Error | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
-        | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..)
+        TyView::Char
+        | TyView::Int(..)
+        | TyView::Uint(..)
+        | TyView::Float(..)
+        | TyView::Str
+        | TyView::Never
+        | TyView::Tuple(..)
+        | TyView::Record(..)
+        | TyView::Union(..)
+        | TyView::Ref(..)
+        | TyView::OutRef(..)
+        | TyView::Ptr(..)
+        | TyView::Array(..)
+        | TyView::Slice(..)
+        | TyView::Pat(..)
+        | TyView::Adt(..)
+        | TyView::FnPtr(..)
+        | TyView::Closure(..)
+        | TyView::ClosureOf { .. }
+        | TyView::CoroutineOf { .. }
+        | TyView::Future(..)
+        | TyView::Param(..)
+        | TyView::Alias { .. }
+        | TyView::Opaque(..)
+        | TyView::Infer(..)
+        | TyView::Error
+        | TyView::ConstValue { .. }
+        | TyView::ConstParam(..)
+        | TyView::ConstInfer(..)
+        | TyView::Dynamic(..)
+        | TyView::ExTrait(..)
+        | TyView::ExProj { .. }
+        | TyView::ExAuto(..)
         | TyView::Foreign(..) => None,
     }
 }
@@ -72,7 +98,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// extra argument (each extra argument is checked with no expectation and coerced to its
     /// own type, so nothing about it is inferred from the callee); otherwise `inputs` as they
     /// are (fewer than declared stays E0061 in `start_args`).
-    pub(crate) fn c_variadic_inputs(&mut self, k: ItemKey, inputs: TyList, n: usize) -> Result<TyList, Stop> {
+    pub(crate) fn c_variadic_inputs(
+        &mut self,
+        k: ItemKey,
+        inputs: TyList,
+        n: usize,
+    ) -> Result<TyList, Stop> {
         let variadic = match self.reads.fn_sig(k)? {
             Some(sig) => sig.c_variadic,
             None => false,
@@ -85,14 +116,20 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
 
     /// Extends a C-variadic callee's declared `inputs` with one fresh variable per extra argument
     /// past `inputs.len()` up to `n` (fewer than declared stays E0061 in `start_args`).
-    pub(crate) fn c_variadic_extra_inputs(&mut self, inputs: TyList, n: usize) -> Result<TyList, Stop> {
+    pub(crate) fn c_variadic_extra_inputs(
+        &mut self,
+        inputs: TyList,
+        n: usize,
+    ) -> Result<TyList, Stop> {
         let declared = crate::u32_to_usize(self.ty.list_len(inputs));
         if n <= declared {
             return Ok(inputs);
         }
         crate::table_index(n)?;
         let mut all = alloc::vec::Vec::<Ty>::new();
-        ({  all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ all.try_reserve(n.min(super::MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         for i in 0..self.ty.list_len(inputs) {
             all.push(self.ty.list_get(inputs, i));
         }
@@ -107,7 +144,12 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// C-variadic fn pointer, each argument past the declared ones is held to C's default
     /// argument promotions ([`promotion_refusal`]); a refused one is E0617 at that argument, its
     /// type the found type. Nothing else changes: the argument keeps its type (no implicit promotion).
-    pub(crate) fn check_c_variadic_args(&mut self, e: ExprId, callee: ExprId, args: &[ExprId]) -> Result<(), Stop> {
+    pub(crate) fn check_c_variadic_args(
+        &mut self,
+        e: ExprId,
+        callee: ExprId,
+        args: &[ExprId],
+    ) -> Result<(), Stop> {
         let declared = if let Some((k, _)) = self.last_callee(e) {
             match self.reads.fn_sig(k)? {
                 Some(sig) if sig.c_variadic => sig.explicit_input_count(),
@@ -123,9 +165,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             if !h.c_variadic {
                 return Ok(());
             }
-            crate::u32_to_usize(self.ty.list_len(l).checked_sub(1).ok_or(CheckError::Malformed(Malformed::List {
-                column: "function pointer output", start: 0, len: 1,
-            }))?)
+            crate::u32_to_usize(self.ty.list_len(l).checked_sub(1).ok_or(CheckError::Malformed(
+                Malformed::List { column: "function pointer output", start: 0, len: 1 },
+            ))?)
         };
         for &arg in args.iter().skip(declared) {
             let t = self.checked_expr_ty(arg)?;

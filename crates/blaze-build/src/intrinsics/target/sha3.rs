@@ -32,7 +32,6 @@
 //! None of them has undefined behaviour: every input is a valid vector of bits. The Reference and
 //! Fast tiers take the function after blaze-lir's legalize, which makes each lane by lane.
 
-
 use blaze_lir::builder::Sink;
 use blaze_lir::{Builder, Flags, Op, Ty, Value};
 
@@ -111,8 +110,12 @@ pub enum ImmRefused {
 impl ImmRefused {
     pub fn why(self) -> &'static str {
         match self {
-            ImmRefused::NotConstant => "a rotate amount that is not a constant (`xar` encodes it in the instruction)",
-            ImmRefused::PastSixBits => "a rotate amount of 64 or more (`vxarq_u64`'s `IMM6` is 6 bits)",
+            ImmRefused::NotConstant => {
+                "a rotate amount that is not a constant (`xar` encodes it in the instruction)"
+            }
+            ImmRefused::PastSixBits => {
+                "a rotate amount of 64 or more (`vxarq_u64`'s `IMM6` is 6 bits)"
+            }
         }
     }
 }
@@ -196,7 +199,12 @@ pub fn rotate_amount<S: Sink>(b: &Builder<S>, imm: Value) -> Result<u32, ImmRefu
 /// rotate amount `imm` (from [`rotate_amount`]): the result, an LIR vector of its shape. See the
 /// module doc for each function's rule. `None` (nothing built) when `ops` is not
 /// [`Sha3Call::vectors`] long.
-pub fn build<S: Sink>(b: &mut Builder<S>, call: Sha3Call, ops: &[Value], imm: u32) -> Option<Value> {
+pub fn build<S: Sink>(
+    b: &mut Builder<S>,
+    call: Sha3Call,
+    ops: &[Value],
+    imm: u32,
+) -> Option<Value> {
     if ops.len() != call.vectors() {
         return None;
     }

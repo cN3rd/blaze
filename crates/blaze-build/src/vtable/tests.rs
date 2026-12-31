@@ -1,11 +1,13 @@
 //! The vtable's shape, bytes and key against a hand-written fixture of the facts the checker
 //! gives (codegen.md, "Trait objects: vtables and dynamic calls").
 
-
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::{ItemKey, List, Mutbl, PNode, PTy, PTys, PortableTys, UintTy};
 
-use super::{HEADER_WORDS, MethodDispatch, ObjectMethod, ObjectSuper, ObjectTrait, Shape, TraitArgs, Upcast, Vtable, VtableError, VtableRef, VtableTarget, Word, vtable_key};
+use super::{
+    HEADER_WORDS, MethodDispatch, ObjectMethod, ObjectSuper, ObjectTrait, Shape, TraitArgs, Upcast,
+    Vtable, VtableError, VtableRef, VtableTarget, Word, vtable_key,
+};
 use crate::Instance;
 use crate::test_fixtures::Fixture;
 
@@ -31,12 +33,16 @@ fn relocation_limits_count_header_bytes_before_allocation() {
 
 #[test]
 fn repeated_supers_keep_first_visit_order_across_index_growth() {
-    let supers: Vec<_> = (100u128..200).chain(100..200)
-        .map(|i| ObjectSuper::plain(ItemKey(i))).collect();
-    let facts = |t: ItemKey| Some(ObjectTrait {
-        supers: if t == C { supers.as_slice() } else { &[] },
-        tys: PTys::EMPTY, methods: &[], shape: id("empty"),
-    });
+    let supers: Vec<_> =
+        (100u128..200).chain(100..200).map(|i| ObjectSuper::plain(ItemKey(i))).collect();
+    let facts = |t: ItemKey| {
+        Some(ObjectTrait {
+            supers: if t == C { supers.as_slice() } else { &[] },
+            tys: PTys::EMPTY,
+            methods: &[],
+            shape: id("empty"),
+        })
+    };
     let shape = match Shape::of(C, facts) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
@@ -44,12 +50,18 @@ fn repeated_supers_keep_first_visit_order_across_index_growth() {
     assert_eq!(&shape.prefix[..], &[ItemKey(100), C]);
     assert_eq!(shape.words.len(), 99);
     for (i, w) in shape.words.iter().enumerate() {
-        assert_eq!(*w, Word::Super { trait_: ItemKey(101 + (i as u128)), args: TraitArgs::At(List::EMPTY) });
+        assert_eq!(
+            *w,
+            Word::Super { trait_: ItemKey(101 + (i as u128)), args: TraitArgs::At(List::EMPTY) }
+        );
     }
 }
 
 fn m(item: u128, dispatch: bool) -> ObjectMethod {
-    ObjectMethod { item: ItemKey(item), dispatch: if dispatch { MethodDispatch::Direct } else { MethodDispatch::None } }
+    ObjectMethod {
+        item: ItemKey(item),
+        dispatch: if dispatch { MethodDispatch::Direct } else { MethodDispatch::None },
+    }
 }
 
 fn id(text: &str) -> ContentId {
@@ -72,16 +84,36 @@ impl TraitGraph {
         if c2 {
             c.push(m(0x42, true));
         }
-        TraitGraph { z: [m(0x11, true)], a: [m(0x21, true), m(0x22, false)], b: [m(0x31, true), m(0x32, false)], c }
+        TraitGraph {
+            z: [m(0x11, true)],
+            a: [m(0x21, true), m(0x22, false)],
+            b: [m(0x31, true), m(0x32, false)],
+            c,
+        }
     }
     fn facts(&self, t: ItemKey) -> Option<ObjectTrait<'_>> {
         const SZ: [ObjectSuper; 1] = [ObjectSuper::plain(Z)];
         const SAB: [ObjectSuper; 2] = [ObjectSuper::plain(A), ObjectSuper::plain(B)];
         Some(match t {
             Z => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &self.z, shape: id("z1") },
-            A => ObjectTrait { supers: &SZ, tys: PTys::EMPTY, methods: &self.a, shape: id("a1 a2<U>; z1") },
-            B => ObjectTrait { supers: &SZ, tys: PTys::EMPTY, methods: &self.b, shape: id("b1 b2:Sized; z1") },
-            C => ObjectTrait { supers: &SAB, tys: PTys::EMPTY, methods: &self.c, shape: id(if self.c.len() == 2 { "c1 c2; a; b" } else { "c1; a; b" }) },
+            A => ObjectTrait {
+                supers: &SZ,
+                tys: PTys::EMPTY,
+                methods: &self.a,
+                shape: id("a1 a2<U>; z1"),
+            },
+            B => ObjectTrait {
+                supers: &SZ,
+                tys: PTys::EMPTY,
+                methods: &self.b,
+                shape: id("b1 b2:Sized; z1"),
+            },
+            C => ObjectTrait {
+                supers: &SAB,
+                tys: PTys::EMPTY,
+                methods: &self.c,
+                shape: id(if self.c.len() == 2 { "c1 c2; a; b" } else { "c1; a; b" }),
+            },
             _ => return None,
         })
     }
@@ -93,7 +125,9 @@ fn items(words: &[Word]) -> Vec<Word> {
     words
         .iter()
         .map(|w| match *w {
-            Word::Method { trait_, item, by_value, .. } => Word::Method { trait_, item, args: TraitArgs::Principal, by_value },
+            Word::Method { trait_, item, by_value, .. } => {
+                Word::Method { trait_, item, args: TraitArgs::Principal, by_value }
+            }
             Word::Super { trait_, .. } => Word::Super { trait_, args: TraitArgs::Principal },
         })
         .collect()
@@ -119,11 +153,33 @@ fn the_shape_follows_the_traits_text() {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    assert_eq!(items(&s.words), [method(Z, 0x11), method(A, 0x21), method(B, 0x31), super_word(B), method(C, 0x41)]);
-    assert_eq!(s.words[4], method(C, 0x41), "the principal's own methods are at its whole argument list");
-    assert_eq!((s.slot(ItemKey(0x11)), s.slot(ItemKey(0x21)), s.slot(ItemKey(0x31)), s.slot(ItemKey(0x41))), (Some(0), Some(1), Some(2), Some(4)));
-    assert_eq!((s.slot(ItemKey(0x22)), s.slot(ItemKey(0x32))), (None, None), "no slot without dispatch");
-    assert_eq!((s.upcast(A), s.upcast(Z), s.upcast(C)), (Some(Upcast::Prefix), Some(Upcast::Prefix), Some(Upcast::Prefix)));
+    assert_eq!(
+        items(&s.words),
+        [method(Z, 0x11), method(A, 0x21), method(B, 0x31), super_word(B), method(C, 0x41)]
+    );
+    assert_eq!(
+        s.words[4],
+        method(C, 0x41),
+        "the principal's own methods are at its whole argument list"
+    );
+    assert_eq!(
+        (
+            s.slot(ItemKey(0x11)),
+            s.slot(ItemKey(0x21)),
+            s.slot(ItemKey(0x31)),
+            s.slot(ItemKey(0x41))
+        ),
+        (Some(0), Some(1), Some(2), Some(4))
+    );
+    assert_eq!(
+        (s.slot(ItemKey(0x22)), s.slot(ItemKey(0x32))),
+        (None, None),
+        "no slot without dispatch"
+    );
+    assert_eq!(
+        (s.upcast(A), s.upcast(Z), s.upcast(C)),
+        (Some(Upcast::Prefix), Some(Upcast::Prefix), Some(Upcast::Prefix))
+    );
     assert_eq!(s.upcast(B), Some(Upcast::Load(3)), "B is off the first chain: one load");
     assert_eq!(s.upcast(ItemKey(0x99)), None);
     // `A`'s own table is a prefix of `C`'s: an upcast keeps the pointer.
@@ -132,7 +188,10 @@ fn the_shape_follows_the_traits_text() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     assert_eq!(items(&s.words[..sa.words.len()]), items(&sa.words));
-    assert!(Shape::of(ItemKey(0x99), |t| f.facts(t)).is_err(), "a trait with no facts is refused by name");
+    assert!(
+        Shape::of(ItemKey(0x99), |t| f.facts(t)).is_err(),
+        "a trait with no facts is refused by name"
+    );
 }
 
 /// The record of `(u32, C)`: size 4 and alignment 4 in words 1 and 2, every function and
@@ -149,11 +208,19 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     let mut g = PortableTys::new();
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(alone) = g.intern_list(&[u32_]) else { panic!("failed to intern alone") };
-    let build = |g: &mut PortableTys<'_>, drop: Option<Instance>| {
-        match Vtable::build(&s, u32_, &[], 4, 4, drop, None, g, &Fixture::missing(())) {
-            Ok(table) => table,
-            Err(err) => panic!("building vtable: {err:?}"),
-        }
+    let build = |g: &mut PortableTys<'_>, drop: Option<Instance>| match Vtable::build(
+        &s,
+        u32_,
+        &[],
+        4,
+        4,
+        drop,
+        None,
+        g,
+        &Fixture::missing(()),
+    ) {
+        Ok(table) => table,
+        Err(err) => panic!("building vtable: {err:?}"),
     };
     let t1 = build(&mut g, None);
     let t2 = build(&mut g, None);
@@ -165,8 +232,16 @@ fn the_record_is_bytes_and_relocations_and_its_key_covers_the_shape() {
     assert_eq!(&t1.bytes[..], &t2.bytes[..]);
     let relocs: Vec<(u32, VtableTarget)> = t1.relocs.iter().copied().collect();
     let at = |item: u128| VtableTarget::Fn(Instance { item: ItemKey(item), args: alone });
-    let sup_b = VtableTarget::Super(VtableRef { concrete: u32_, principal: B, args: List::EMPTY, slot_mask: None });
-    assert_eq!(relocs, [(24, at(0x11)), (32, at(0x21)), (40, at(0x31)), (48, sup_b), (56, at(0x41))]);
+    let sup_b = VtableTarget::Super(VtableRef {
+        concrete: u32_,
+        principal: B,
+        args: List::EMPTY,
+        slot_mask: None,
+    });
+    assert_eq!(
+        relocs,
+        [(24, at(0x11)), (32, at(0x21)), (40, at(0x31)), (48, sup_b), (56, at(0x41))]
+    );
     assert_eq!(&t1.relocs[..], &t2.relocs[..]);
     let glue = Instance { item: ItemKey(0x5), args: alone };
     let t3 = build(&mut g, Some(glue));
@@ -218,10 +293,14 @@ const PAST: ItemKey = ItemKey(0xb0);
 /// (generic supertrait off the first chain), `Twice<P, Q>: Mut<P> + Mut<Q>` (refused), and
 /// `Past`, whose facts name a supertrait argument list past its table.
 fn fn_facts(t: ItemKey) -> Option<ObjectTrait<'static>> {
-    const ONCE_M: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x51), dispatch: MethodDispatch::None }];
-    const MUT_M: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x61), dispatch: MethodDispatch::Direct }];
-    const FN_M: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x71), dispatch: MethodDispatch::Direct }];
-    const PLAIN_M: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x81), dispatch: MethodDispatch::Direct }];
+    const ONCE_M: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x51), dispatch: MethodDispatch::None }];
+    const MUT_M: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x61), dispatch: MethodDispatch::Direct }];
+    const FN_M: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x71), dispatch: MethodDispatch::Direct }];
+    const PLAIN_M: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x81), dispatch: MethodDispatch::Direct }];
     const NODES: [PNode; 2] = [PNode::Param(1), PNode::Param(2)];
     const LISTS: [PTy; 2] = [PTy(0), PTy(1)];
     const TYS: PTys<'static> = PTys::flat(&NODES, &LISTS);
@@ -229,14 +308,18 @@ fn fn_facts(t: ItemKey) -> Option<ObjectTrait<'static>> {
     const ARG2: List = List { start: 1, len: 1 };
     const S_ONCE: [ObjectSuper; 1] = [ObjectSuper { trait_: ONCE, args: ARG1 }];
     const S_MUT: [ObjectSuper; 1] = [ObjectSuper { trait_: MUT, args: ARG1 }];
-    const S_TWICE: [ObjectSuper; 2] = [ObjectSuper { trait_: MUT, args: ARG1 }, ObjectSuper { trait_: MUT, args: ARG2 }];
-    const S_OFF: [ObjectSuper; 2] = [ObjectSuper::plain(PLAIN), ObjectSuper { trait_: MUT, args: ARG1 }];
+    const S_TWICE: [ObjectSuper; 2] =
+        [ObjectSuper { trait_: MUT, args: ARG1 }, ObjectSuper { trait_: MUT, args: ARG2 }];
+    const S_OFF: [ObjectSuper; 2] =
+        [ObjectSuper::plain(PLAIN), ObjectSuper { trait_: MUT, args: ARG1 }];
     const S_PAST: [ObjectSuper; 1] = [ObjectSuper { trait_: MUT, args: List { start: 5, len: 1 } }];
     Some(match t {
         ONCE => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &ONCE_M, shape: id("once") },
         MUT => ObjectTrait { supers: &S_ONCE, tys: TYS, methods: &MUT_M, shape: id("mut; once") },
         FN => ObjectTrait { supers: &S_MUT, tys: TYS, methods: &FN_M, shape: id("fn; mut; once") },
-        PLAIN => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &PLAIN_M, shape: id("plain") },
+        PLAIN => {
+            ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &PLAIN_M, shape: id("plain") }
+        }
         TWICE => ObjectTrait { supers: &S_TWICE, tys: TYS, methods: &[], shape: id("twice") },
         OFF => ObjectTrait { supers: &S_OFF, tys: TYS, methods: &[], shape: id("off") },
         PAST => ObjectTrait { supers: &S_PAST, tys: TYS, methods: &[], shape: id("past") },
@@ -265,15 +348,18 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
-    let table = match Vtable::build(&s, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
-        Ok(value) => value,
-        Err(err) => panic!("Fn_'s table at (u32, u64): {err:?}"),
-    };
+    let table =
+        match Vtable::build(&s, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
+            Ok(value) => value,
+            Err(err) => panic!("Fn_'s table at (u32, u64): {err:?}"),
+        };
     let relocs: Vec<(u32, VtableTarget)> = table.relocs.iter().copied().collect();
     let shown: Vec<String> = relocs
         .iter()
         .map(|(_, to)| match *to {
-            VtableTarget::Fn(i) if i.args == at_args => format!("Method({:#x} at [u32, u64])", i.item.0),
+            VtableTarget::Fn(i) if i.args == at_args => {
+                format!("Method({:#x} at [u32, u64])", i.item.0)
+            }
             other => format!("{other:?}"),
         })
         .collect();
@@ -290,24 +376,45 @@ fn a_generic_supertrait_is_laid_out_at_the_principals_arguments() {
     assert_eq!(off.upcast(PLAIN), Some(Upcast::Prefix));
     assert_eq!(off.upcast(ONCE), Some(Upcast::Load(1)));
     assert_eq!(off.upcast(MUT), Some(Upcast::Load(3)));
-    let off_table = match Vtable::build(&off, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
-        Ok(value) => value,
-        Err(err) => panic!("Off's table: {err:?}"),
-    };
+    let off_table =
+        match Vtable::build(&off, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
+            Ok(value) => value,
+            Err(err) => panic!("Off's table: {err:?}"),
+        };
     let Ok(just_u64) = g.intern_list(&[u64_]) else { panic!("failed to intern just_u64") };
     let Ok(just_u32) = g.intern_list(&[u32_]) else { panic!("failed to intern just_u32") };
     assert_eq!(
         &off_table.relocs[..],
         &[
             (24, VtableTarget::Fn(Instance { item: ItemKey(0x81), args: just_u32 })),
-            (32, VtableTarget::Super(VtableRef { concrete: u32_, principal: ONCE, args: just_u64, slot_mask: None })),
+            (
+                32,
+                VtableTarget::Super(VtableRef {
+                    concrete: u32_,
+                    principal: ONCE,
+                    args: just_u64,
+                    slot_mask: None
+                })
+            ),
             (40, VtableTarget::Fn(Instance { item: ItemKey(0x61), args: at_args })),
-            (48, VtableTarget::Super(VtableRef { concrete: u32_, principal: MUT, args: just_u64, slot_mask: None })),
+            (
+                48,
+                VtableTarget::Super(VtableRef {
+                    concrete: u32_,
+                    principal: MUT,
+                    args: just_u64,
+                    slot_mask: None
+                })
+            ),
         ]
     );
     assert!(matches!(
         Shape::of(PAST, fn_facts),
-        Err(VtableError::SuperType { trait_: PAST, super_: MUT, cause: blaze_typeck::CheckError::Malformed(_) })
+        Err(VtableError::SuperType {
+            trait_: PAST,
+            super_: MUT,
+            cause: blaze_typeck::CheckError::Malformed(_)
+        })
     ));
 }
 
@@ -335,31 +442,59 @@ fn concrete_compound_and_transitive_supertrait_args() {
 
     let mut tys_buf = PortableTys::new();
     let Ok(u8_) = tys_buf.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8_") };
-    let Ok(slice_u8) = tys_buf.intern(PNode::Slice(u8_)) else { panic!("failed to intern slice_u8") };
-    let Ok(list_slice_u8) = tys_buf.intern_list(&[slice_u8]) else { panic!("failed to intern list_slice_u8") };
+    let Ok(slice_u8) = tys_buf.intern(PNode::Slice(u8_)) else {
+        panic!("failed to intern slice_u8")
+    };
+    let Ok(list_slice_u8) = tys_buf.intern_list(&[slice_u8]) else {
+        panic!("failed to intern list_slice_u8")
+    };
 
     let mut tys_sub = PortableTys::new();
     let Ok(p1_sub) = tys_sub.intern(PNode::Param(1)) else { panic!("failed to intern p1_sub") };
     let Ok(p1_list) = tys_sub.intern_list(&[p1_sub]) else { panic!("failed to intern p1_list") };
-    let Ok(opt_p1) = tys_sub.intern(PNode::Adt(OPT_ADT, p1_list)) else { panic!("failed to intern opt_p1") };
-    let Ok(list_opt_p1) = tys_sub.intern_list(&[opt_p1]) else { panic!("failed to intern list_opt_p1") };
+    let Ok(opt_p1) = tys_sub.intern(PNode::Adt(OPT_ADT, p1_list)) else {
+        panic!("failed to intern opt_p1")
+    };
+    let Ok(list_opt_p1) = tys_sub.intern_list(&[opt_p1]) else {
+        panic!("failed to intern list_opt_p1")
+    };
 
     let mut tys_mid = PortableTys::new();
     let Ok(p1_mid) = tys_mid.intern(PNode::Param(1)) else { panic!("failed to intern p1_mid") };
-    let Ok(ref_p1) = tys_mid.intern(PNode::Ref(Mutbl::Not, p1_mid)) else { panic!("failed to intern ref_p1") };
-    let Ok(list_ref_p1) = tys_mid.intern_list(&[ref_p1]) else { panic!("failed to intern list_ref_p1") };
-    let Ok(p1_mid_list) = tys_mid.intern_list(&[p1_mid]) else { panic!("failed to intern p1_mid_list") };
-    let Ok(opt_p1_mid) = tys_mid.intern(PNode::Adt(OPT_ADT, p1_mid_list)) else { panic!("failed to intern opt_p1_mid") };
-    let Ok(list_opt_p1_mid) = tys_mid.intern_list(&[opt_p1_mid]) else { panic!("failed to intern list_opt_p1_mid") };
+    let Ok(ref_p1) = tys_mid.intern(PNode::Ref(Mutbl::Not, p1_mid)) else {
+        panic!("failed to intern ref_p1")
+    };
+    let Ok(list_ref_p1) = tys_mid.intern_list(&[ref_p1]) else {
+        panic!("failed to intern list_ref_p1")
+    };
+    let Ok(p1_mid_list) = tys_mid.intern_list(&[p1_mid]) else {
+        panic!("failed to intern p1_mid_list")
+    };
+    let Ok(opt_p1_mid) = tys_mid.intern(PNode::Adt(OPT_ADT, p1_mid_list)) else {
+        panic!("failed to intern opt_p1_mid")
+    };
+    let Ok(list_opt_p1_mid) = tys_mid.intern_list(&[opt_p1_mid]) else {
+        panic!("failed to intern list_opt_p1_mid")
+    };
 
     let mut tys_diamond = PortableTys::new();
-    let Ok(du8) = tys_diamond.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern du8") };
-    let Ok(du16) = tys_diamond.intern(PNode::Uint(UintTy::U16)) else { panic!("failed to intern du16") };
+    let Ok(du8) = tys_diamond.intern(PNode::Uint(UintTy::U8)) else {
+        panic!("failed to intern du8")
+    };
+    let Ok(du16) = tys_diamond.intern(PNode::Uint(UintTy::U16)) else {
+        panic!("failed to intern du16")
+    };
     let Ok(du8_l) = tys_diamond.intern_list(&[du8]) else { panic!("failed to intern du8_l") };
-    let Ok(opt_u8) = tys_diamond.intern(PNode::Adt(OPT_ADT, du8_l)) else { panic!("failed to intern opt_u8") };
-    let Ok(list_opt_u8) = tys_diamond.intern_list(&[opt_u8]) else { panic!("failed to intern list_opt_u8") };
+    let Ok(opt_u8) = tys_diamond.intern(PNode::Adt(OPT_ADT, du8_l)) else {
+        panic!("failed to intern opt_u8")
+    };
+    let Ok(list_opt_u8) = tys_diamond.intern_list(&[opt_u8]) else {
+        panic!("failed to intern list_opt_u8")
+    };
     let Ok(list_u8) = tys_diamond.intern_list(&[du8]) else { panic!("failed to intern list_u8") };
-    let Ok(list_u16) = tys_diamond.intern_list(&[du16]) else { panic!("failed to intern list_u16") };
+    let Ok(list_u16) = tys_diamond.intern_list(&[du16]) else {
+        panic!("failed to intern list_u16")
+    };
 
     let m_as_ref = [m(0x1001, true)];
     let m_as_mut = [m(0x1002, true)];
@@ -371,9 +506,15 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let m_mid = [m(0x1203, true)];
     let m_top = [m(0x1204, true)];
 
-    let s_buf = [ObjectSuper { trait_: AS_REF, args: list_slice_u8 }, ObjectSuper { trait_: AS_MUT, args: list_slice_u8 }];
+    let s_buf = [
+        ObjectSuper { trait_: AS_REF, args: list_slice_u8 },
+        ObjectSuper { trait_: AS_MUT, args: list_slice_u8 },
+    ];
     let s_sub = [ObjectSuper { trait_: SUPER_OPT, args: list_opt_p1 }];
-    let s_mid = [ObjectSuper { trait_: LEAF_REF, args: list_ref_p1 }, ObjectSuper { trait_: LEAF_OPT, args: list_opt_p1_mid }];
+    let s_mid = [
+        ObjectSuper { trait_: LEAF_REF, args: list_ref_p1 },
+        ObjectSuper { trait_: LEAF_OPT, args: list_opt_p1_mid },
+    ];
     let s_top = [ObjectSuper { trait_: MID, args: list_slice_u8 }];
     let s_left = [ObjectSuper { trait_: SUPER_OPT, args: list_opt_u8 }];
     let s_right = [ObjectSuper { trait_: SUPER_OPT, args: list_opt_p1 }];
@@ -382,19 +523,84 @@ fn concrete_compound_and_transitive_supertrait_args() {
 
     let facts = |t: ItemKey| -> Option<ObjectTrait<'_>> {
         Some(match t {
-            AS_REF => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &m_as_ref, shape: id("as_ref") },
-            AS_MUT => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &m_as_mut, shape: id("as_mut") },
-            BUFFER => ObjectTrait { supers: &s_buf, tys: tys_buf.view(), methods: &m_buf, shape: id("buffer") },
-            SUPER_OPT => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &m_super, shape: id("super_opt") },
-            SUB_OPT => ObjectTrait { supers: &s_sub, tys: tys_sub.view(), methods: &m_sub, shape: id("sub_opt") },
-            LEAF_REF => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &m_leaf_ref, shape: id("leaf_ref") },
-            LEAF_OPT => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &m_leaf_opt, shape: id("leaf_opt") },
-            MID => ObjectTrait { supers: &s_mid, tys: tys_mid.view(), methods: &m_mid, shape: id("mid") },
-            TOP => ObjectTrait { supers: &s_top, tys: tys_buf.view(), methods: &m_top, shape: id("top") },
-            LEFT => ObjectTrait { supers: &s_left, tys: tys_diamond.view(), methods: &[], shape: id("left") },
-            RIGHT => ObjectTrait { supers: &s_right, tys: tys_sub.view(), methods: &[], shape: id("right") },
-            DIAMOND_OK => ObjectTrait { supers: &s_dia_ok, tys: tys_diamond.view(), methods: &[], shape: id("dia_ok") },
-            DIAMOND_BAD => ObjectTrait { supers: &s_dia_bad, tys: tys_diamond.view(), methods: &[], shape: id("dia_bad") },
+            AS_REF => ObjectTrait {
+                supers: &[],
+                tys: PTys::EMPTY,
+                methods: &m_as_ref,
+                shape: id("as_ref"),
+            },
+            AS_MUT => ObjectTrait {
+                supers: &[],
+                tys: PTys::EMPTY,
+                methods: &m_as_mut,
+                shape: id("as_mut"),
+            },
+            BUFFER => ObjectTrait {
+                supers: &s_buf,
+                tys: tys_buf.view(),
+                methods: &m_buf,
+                shape: id("buffer"),
+            },
+            SUPER_OPT => ObjectTrait {
+                supers: &[],
+                tys: PTys::EMPTY,
+                methods: &m_super,
+                shape: id("super_opt"),
+            },
+            SUB_OPT => ObjectTrait {
+                supers: &s_sub,
+                tys: tys_sub.view(),
+                methods: &m_sub,
+                shape: id("sub_opt"),
+            },
+            LEAF_REF => ObjectTrait {
+                supers: &[],
+                tys: PTys::EMPTY,
+                methods: &m_leaf_ref,
+                shape: id("leaf_ref"),
+            },
+            LEAF_OPT => ObjectTrait {
+                supers: &[],
+                tys: PTys::EMPTY,
+                methods: &m_leaf_opt,
+                shape: id("leaf_opt"),
+            },
+            MID => ObjectTrait {
+                supers: &s_mid,
+                tys: tys_mid.view(),
+                methods: &m_mid,
+                shape: id("mid"),
+            },
+            TOP => ObjectTrait {
+                supers: &s_top,
+                tys: tys_buf.view(),
+                methods: &m_top,
+                shape: id("top"),
+            },
+            LEFT => ObjectTrait {
+                supers: &s_left,
+                tys: tys_diamond.view(),
+                methods: &[],
+                shape: id("left"),
+            },
+            RIGHT => ObjectTrait {
+                supers: &s_right,
+                tys: tys_sub.view(),
+                methods: &[],
+                shape: id("right"),
+            },
+            DIAMOND_OK => ObjectTrait {
+                supers: &s_dia_ok,
+                tys: tys_diamond.view(),
+                methods: &[],
+                shape: id("dia_ok"),
+            },
+            DIAMOND_BAD => ObjectTrait {
+                supers: &s_dia_bad,
+                tys: tys_diamond.view(),
+                methods: &[],
+                shape: id("dia_bad"),
+            },
             _ => return None,
         })
     };
@@ -404,8 +610,12 @@ fn concrete_compound_and_transitive_supertrait_args() {
     let Ok(gu8) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern gu8") };
     let Ok(g_slice_u8) = g.intern(PNode::Slice(gu8)) else { panic!("failed to intern g_slice_u8") };
     let Ok(g_conc_only) = g.intern_list(&[conc]) else { panic!("failed to intern g_conc_only") };
-    let Ok(g_conc_slice) = g.intern_list(&[conc, g_slice_u8]) else { panic!("failed to intern g_conc_slice") };
-    let Ok(g_just_slice) = g.intern_list(&[g_slice_u8]) else { panic!("failed to intern g_just_slice") };
+    let Ok(g_conc_slice) = g.intern_list(&[conc, g_slice_u8]) else {
+        panic!("failed to intern g_conc_slice")
+    };
+    let Ok(g_just_slice) = g.intern_list(&[g_slice_u8]) else {
+        panic!("failed to intern g_just_slice")
+    };
 
     // 1. Buffer: AsRef<[u8]> + AsMut<[u8]>
     let buf_shape = match Shape::of(BUFFER, facts) {
@@ -414,16 +624,26 @@ fn concrete_compound_and_transitive_supertrait_args() {
     };
     assert_eq!(buf_shape.upcast(AS_REF), Some(Upcast::Prefix));
     assert_eq!(buf_shape.upcast(AS_MUT), Some(Upcast::Load(2)));
-    let buf_vt = match Vtable::build(&buf_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(())) {
-        Ok(value) => value,
-        Err(err) => panic!("Buffer vtable: {err:?}"),
-    };
+    let buf_vt =
+        match Vtable::build(&buf_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()))
+        {
+            Ok(value) => value,
+            Err(err) => panic!("Buffer vtable: {err:?}"),
+        };
     assert_eq!(
         &buf_vt.relocs[..],
         &[
             (24, VtableTarget::Fn(Instance { item: ItemKey(0x1001), args: g_conc_slice })),
             (32, VtableTarget::Fn(Instance { item: ItemKey(0x1002), args: g_conc_slice })),
-            (40, VtableTarget::Super(VtableRef { concrete: conc, principal: AS_MUT, args: g_just_slice, slot_mask: None })),
+            (
+                40,
+                VtableTarget::Super(VtableRef {
+                    concrete: conc,
+                    principal: AS_MUT,
+                    args: g_just_slice,
+                    slot_mask: None
+                })
+            ),
             (48, VtableTarget::Fn(Instance { item: ItemKey(0x1003), args: g_conc_only })),
         ]
     );
@@ -435,21 +655,55 @@ fn concrete_compound_and_transitive_supertrait_args() {
     };
     let Ok(gu64) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern gu64") };
     let Ok(g_u32_l) = g.intern_list(&[conc]) else { panic!("failed to intern g_u32_l") };
-    let Ok(g_opt_u32) = g.intern(PNode::Adt(OPT_ADT, g_u32_l)) else { panic!("failed to intern g_opt_u32") };
+    let Ok(g_opt_u32) = g.intern(PNode::Adt(OPT_ADT, g_u32_l)) else {
+        panic!("failed to intern g_opt_u32")
+    };
     let Ok(g_u64_l) = g.intern_list(&[gu64]) else { panic!("failed to intern g_u64_l") };
-    let Ok(g_opt_u64) = g.intern(PNode::Adt(OPT_ADT, g_u64_l)) else { panic!("failed to intern g_opt_u64") };
-    let sub_vt_32 = match Vtable::build(&sub_shape, conc, &[conc], 4, 4, None, None, &mut g, &Fixture::missing(())) {
+    let Ok(g_opt_u64) = g.intern(PNode::Adt(OPT_ADT, g_u64_l)) else {
+        panic!("failed to intern g_opt_u64")
+    };
+    let sub_vt_32 = match Vtable::build(
+        &sub_shape,
+        conc,
+        &[conc],
+        4,
+        4,
+        None,
+        None,
+        &mut g,
+        &Fixture::missing(()),
+    ) {
         Ok(value) => value,
         Err(err) => panic!("Sub<u32>: {err:?}"),
     };
-    let sub_vt_64 = match Vtable::build(&sub_shape, conc, &[gu64], 4, 4, None, None, &mut g, &Fixture::missing(())) {
+    let sub_vt_64 = match Vtable::build(
+        &sub_shape,
+        conc,
+        &[gu64],
+        4,
+        4,
+        None,
+        None,
+        &mut g,
+        &Fixture::missing(()),
+    ) {
         Ok(value) => value,
         Err(err) => panic!("Sub<u64>: {err:?}"),
     };
-    let Ok(g_opt_u32_args) = g.intern_list(&[conc, g_opt_u32]) else { panic!("failed to intern g_opt_u32 arguments") };
-    let Ok(g_opt_u64_args) = g.intern_list(&[conc, g_opt_u64]) else { panic!("failed to intern g_opt_u64 arguments") };
-    assert_eq!(sub_vt_32.relocs[0].1, VtableTarget::Fn(Instance { item: ItemKey(0x1101), args: g_opt_u32_args }));
-    assert_eq!(sub_vt_64.relocs[0].1, VtableTarget::Fn(Instance { item: ItemKey(0x1101), args: g_opt_u64_args }));
+    let Ok(g_opt_u32_args) = g.intern_list(&[conc, g_opt_u32]) else {
+        panic!("failed to intern g_opt_u32 arguments")
+    };
+    let Ok(g_opt_u64_args) = g.intern_list(&[conc, g_opt_u64]) else {
+        panic!("failed to intern g_opt_u64 arguments")
+    };
+    assert_eq!(
+        sub_vt_32.relocs[0].1,
+        VtableTarget::Fn(Instance { item: ItemKey(0x1101), args: g_opt_u32_args })
+    );
+    assert_eq!(
+        sub_vt_64.relocs[0].1,
+        VtableTarget::Fn(Instance { item: ItemKey(0x1101), args: g_opt_u64_args })
+    );
 
     // 3. Transitive: Top: Mid<[u8]>, Mid<X>: LeafRef<&X> + LeafOpt<Option<X>>
     let top_shape = match Shape::of(TOP, facts) {
@@ -459,21 +713,41 @@ fn concrete_compound_and_transitive_supertrait_args() {
     assert_eq!(top_shape.upcast(LEAF_REF), Some(Upcast::Prefix));
     assert_eq!(top_shape.upcast(MID), Some(Upcast::Prefix));
     assert_eq!(top_shape.upcast(LEAF_OPT), Some(Upcast::Load(2)));
-    let top_vt = match Vtable::build(&top_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(())) {
-        Ok(value) => value,
-        Err(err) => panic!("Top vtable: {err:?}"),
+    let top_vt =
+        match Vtable::build(&top_shape, conc, &[], 4, 4, None, None, &mut g, &Fixture::missing(()))
+        {
+            Ok(value) => value,
+            Err(err) => panic!("Top vtable: {err:?}"),
+        };
+    let Ok(g_ref_slice) = g.intern(PNode::Ref(Mutbl::Not, g_slice_u8)) else {
+        panic!("failed to intern g_ref_slice")
     };
-    let Ok(g_ref_slice) = g.intern(PNode::Ref(Mutbl::Not, g_slice_u8)) else { panic!("failed to intern g_ref_slice") };
-    let Ok(g_opt_slice) = g.intern(PNode::Adt(OPT_ADT, g_just_slice)) else { panic!("failed to intern g_opt_slice") };
-    let Ok(g_just_opt_slice) = g.intern_list(&[g_opt_slice]) else { panic!("failed to intern g_just_opt_slice") };
-    let Ok(g_ref_slice_args) = g.intern_list(&[conc, g_ref_slice]) else { panic!("failed to intern g_ref_slice arguments") };
-    let Ok(g_opt_slice_args) = g.intern_list(&[conc, g_opt_slice]) else { panic!("failed to intern g_opt_slice arguments") };
+    let Ok(g_opt_slice) = g.intern(PNode::Adt(OPT_ADT, g_just_slice)) else {
+        panic!("failed to intern g_opt_slice")
+    };
+    let Ok(g_just_opt_slice) = g.intern_list(&[g_opt_slice]) else {
+        panic!("failed to intern g_just_opt_slice")
+    };
+    let Ok(g_ref_slice_args) = g.intern_list(&[conc, g_ref_slice]) else {
+        panic!("failed to intern g_ref_slice arguments")
+    };
+    let Ok(g_opt_slice_args) = g.intern_list(&[conc, g_opt_slice]) else {
+        panic!("failed to intern g_opt_slice arguments")
+    };
     assert_eq!(
         &top_vt.relocs[..],
         &[
             (24, VtableTarget::Fn(Instance { item: ItemKey(0x1201), args: g_ref_slice_args })),
             (32, VtableTarget::Fn(Instance { item: ItemKey(0x1202), args: g_opt_slice_args })),
-            (40, VtableTarget::Super(VtableRef { concrete: conc, principal: LEAF_OPT, args: g_just_opt_slice, slot_mask: None })),
+            (
+                40,
+                VtableTarget::Super(VtableRef {
+                    concrete: conc,
+                    principal: LEAF_OPT,
+                    args: g_just_opt_slice,
+                    slot_mask: None
+                })
+            ),
             (48, VtableTarget::Fn(Instance { item: ItemKey(0x1203), args: g_conc_slice })),
             (56, VtableTarget::Fn(Instance { item: ItemKey(0x1204), args: g_conc_only })),
         ]
@@ -484,7 +758,14 @@ fn concrete_compound_and_transitive_supertrait_args() {
         Ok(value) => value,
         Err(err) => panic!("Diamond at equal Option<u8>: {err:?}"),
     };
-    assert_eq!(dia_ok.words.iter().filter(|w| matches!(w, Word::Method { item, .. } if *item == ItemKey(0x1101))).count(), 1);
+    assert_eq!(
+        dia_ok
+            .words
+            .iter()
+            .filter(|w| matches!(w, Word::Method { item, .. } if *item == ItemKey(0x1101)))
+            .count(),
+        1
+    );
     assert_eq!(Shape::of(DIAMOND_BAD, facts).err(), Some(VtableError::TwiceAtOtherArgs(SUPER_OPT)));
 }
 
@@ -492,24 +773,47 @@ fn concrete_compound_and_transitive_supertrait_args() {
 /// stand-in address (`0x1000 + item`: nothing is called), each supertrait word the address of
 /// that supertrait's own placed table. The tables live for the test (leaked).
 #[cfg(target_arch = "aarch64")]
-fn place_table(f: &TraitGraph, t: ItemKey, concrete: blaze_typeck::PTy, size: u64, align: u64, g: &mut PortableTys<'_>) -> u64 {
+fn place_table(
+    f: &TraitGraph,
+    t: ItemKey,
+    concrete: blaze_typeck::PTy,
+    size: u64,
+    align: u64,
+    g: &mut PortableTys<'_>,
+) -> u64 {
     let shape = match Shape::of(t, |x| f.facts(x)) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let table = match Vtable::build(&shape, concrete, &[], size, align, None, None, g, &Fixture::missing(()), ) {
+    let table = match Vtable::build(
+        &shape,
+        concrete,
+        &[],
+        size,
+        align,
+        None,
+        None,
+        g,
+        &Fixture::missing(()),
+    ) {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let words: Vec<u64> = table.bytes.chunks(8).map(|c| {
-        let Ok(bytes) = <[u8; 8]>::try_from(c) else { panic!("incomplete vtable word") };
-        u64::from_le_bytes(bytes)
-    }).collect();
+    let words: Vec<u64> = table
+        .bytes
+        .chunks(8)
+        .map(|c| {
+            let Ok(bytes) = <[u8; 8]>::try_from(c) else { panic!("incomplete vtable word") };
+            u64::from_le_bytes(bytes)
+        })
+        .collect();
     let words: &'static mut [u64] = Vec::leak(words);
     for &(offset, to) in table.relocs.iter() {
         words[(offset as usize) / 8] = match to {
             VtableTarget::Fn(i) | VtableTarget::ByValueShim(i) => {
-                let Ok(item) = u64::try_from(i.item.0) else { panic!("item does not fit in a vtable word") };
+                let Ok(item) = u64::try_from(i.item.0) else {
+                    panic!("item does not fit in a vtable word")
+                };
                 0x1000 + item
             }
             VtableTarget::Super(sup) => place_table(f, sup.principal, concrete, size, align, g),
@@ -536,7 +840,9 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
 
     let f = TraitGraph::new(false);
     let mut g = PortableTys::new();
-    let Ok(concrete) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern concrete") };
+    let Ok(concrete) = g.intern(PNode::Uint(UintTy::U64)) else {
+        panic!("failed to intern concrete")
+    };
     let mut b = Builder::<Full>::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[], &[Param::of(Ty::PTR)]);
     b.set_signature(sig);
@@ -549,13 +855,22 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
         Ok(value) => value,
         Err(err) => panic!("builds: {err:?}"),
     };
-    assert!(blaze_lir::print(func.view()).contains("= vtable 0"), "{}", blaze_lir::print(func.view()));
+    assert!(
+        blaze_lir::print(func.view()).contains("= vtable 0"),
+        "{}",
+        blaze_lir::print(func.view())
+    );
     let mut code = Code::new();
     let verified = match blaze_lir::verify(func.view()) {
         Ok(verified) => verified,
         Err(err) => panic!("the test's function is LIR: {err:?}"),
     };
-    if let Err(err) = emit(verified, &[], Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs }, &mut code) {
+    if let Err(err) = emit(
+        verified,
+        &[],
+        Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs },
+        &mut code,
+    ) {
         panic!("emits: {err:?}");
     }
     let named: Vec<RelocTo> = code.relocs.iter().map(|r| r.to).collect();
@@ -605,9 +920,12 @@ fn a_vtable_address_in_code_is_a_relocation_to_the_placed_table() {
 /// `VtableTarget::ByValueShim` in `Vtable::build` while `call_mut`/`call` emit `VtableTarget::Fn`.
 #[test]
 fn by_value_shim_method_gets_slot_and_by_value_target() {
-    const ONCE_BV: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x51), dispatch: MethodDispatch::ByValueShim }];
-    const MUT_M: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x61), dispatch: MethodDispatch::Direct }];
-    const FN_M: [ObjectMethod; 1] = [ObjectMethod { item: ItemKey(0x71), dispatch: MethodDispatch::Direct }];
+    const ONCE_BV: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x51), dispatch: MethodDispatch::ByValueShim }];
+    const MUT_M: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x61), dispatch: MethodDispatch::Direct }];
+    const FN_M: [ObjectMethod; 1] =
+        [ObjectMethod { item: ItemKey(0x71), dispatch: MethodDispatch::Direct }];
     const NODES: [PNode; 1] = [PNode::Param(1)];
     const LISTS: [PTy; 1] = [PTy(0)];
     const TYS: PTys<'static> = PTys::flat(&NODES, &LISTS);
@@ -616,9 +934,24 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
     const S_MUT: [ObjectSuper; 1] = [ObjectSuper { trait_: MUT, args: ARG1 }];
     let facts = |t: ItemKey| -> Option<ObjectTrait<'static>> {
         Some(match t {
-            ONCE => ObjectTrait { supers: &[], tys: PTys::EMPTY, methods: &ONCE_BV, shape: id("once_bv") },
-            MUT => ObjectTrait { supers: &S_ONCE, tys: TYS, methods: &MUT_M, shape: id("mut; once_bv") },
-            FN => ObjectTrait { supers: &S_MUT, tys: TYS, methods: &FN_M, shape: id("fn; mut; once_bv") },
+            ONCE => ObjectTrait {
+                supers: &[],
+                tys: PTys::EMPTY,
+                methods: &ONCE_BV,
+                shape: id("once_bv"),
+            },
+            MUT => ObjectTrait {
+                supers: &S_ONCE,
+                tys: TYS,
+                methods: &MUT_M,
+                shape: id("mut; once_bv"),
+            },
+            FN => ObjectTrait {
+                supers: &S_MUT,
+                tys: TYS,
+                methods: &FN_M,
+                shape: id("fn; mut; once_bv"),
+            },
             _ => return None,
         })
     };
@@ -639,7 +972,17 @@ fn by_value_shim_method_gets_slot_and_by_value_target() {
     let Ok(u32_) = g.intern(PNode::Uint(UintTy::U32)) else { panic!("failed to intern u32_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
     let Ok(at_args) = g.intern_list(&[u32_, u64_]) else { panic!("failed to intern at_args") };
-    let vt = match Vtable::build(&s_fn, u32_, &[u64_], 4, 4, None, None, &mut g, &Fixture::missing(())) {
+    let vt = match Vtable::build(
+        &s_fn,
+        u32_,
+        &[u64_],
+        4,
+        4,
+        None,
+        None,
+        &mut g,
+        &Fixture::missing(()),
+    ) {
         Ok(value) => value,
         Err(err) => panic!("Fn vtable: {err:?}"),
     };
@@ -670,7 +1013,17 @@ fn auto_only_principal_builds_header_only_vtable() {
         Err(err) => panic!("unexpected error: {err:?}"),
     };
     let drop_fn = Instance { item: ItemKey(0xdd), args: drop_args };
-    let vt = match Vtable::build(&shape, u32_, &[], 16, 8, Some(drop_fn), None, &mut g, &Fixture::missing(())) {
+    let vt = match Vtable::build(
+        &shape,
+        u32_,
+        &[],
+        16,
+        8,
+        Some(drop_fn),
+        None,
+        &mut g,
+        &Fixture::missing(()),
+    ) {
         Ok(value) => value,
         Err(err) => panic!("auto-only vtable: {err:?}"),
     };
@@ -687,7 +1040,20 @@ fn auto_only_principal_builds_header_only_vtable() {
     assert_eq!(u64::from_le_bytes(align), 8);
     assert_eq!(&vt.relocs[..], &[(0, VtableTarget::Fn(drop_fn))]);
     for (size, align) in [(0, 0), (12, 3), (12, 8)] {
-        assert!(Vtable::build(&shape, u32_, &[], size, align, None, None, &mut g, &Fixture::missing(())).is_err());
+        assert!(
+            Vtable::build(
+                &shape,
+                u32_,
+                &[],
+                size,
+                align,
+                None,
+                None,
+                &mut g,
+                &Fixture::missing(())
+            )
+            .is_err()
+        );
     }
 }
 
@@ -740,7 +1106,10 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
         Ok(value) => value,
         Err(err) => panic!("vtable ref for param 1: {err:?}"),
     };
-    assert_eq!(vref, VtableRef { concrete: u64_, principal: C, args: List::EMPTY, slot_mask: Some(0b1) });
+    assert_eq!(
+        vref,
+        VtableRef { concrete: u64_, principal: C, args: List::EMPTY, slot_mask: Some(0b1) }
+    );
     let k_witness = match poly_witness_key(u64_, C, &[], desc.shape, 1, &mut g) {
         Ok(value) => value,
         Err(err) => panic!("witness key: {err:?}"),
@@ -756,45 +1125,76 @@ fn poly_witness_descriptor_matches_header_words_and_keys_slot_mask() {
     };
     assert_ne!(k_witness, unmasked);
 
-    let full_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, None, &mut g, &Fixture::missing(())) {
-        Ok(value) => value,
-        Err(err) => panic!("full C vtable: {err:?}"),
-    };
+    let full_vt =
+        match Vtable::build(&shape, u64_, &[], 8, 8, None, None, &mut g, &Fixture::missing(())) {
+            Ok(value) => value,
+            Err(err) => panic!("full C vtable: {err:?}"),
+        };
     let mut layouts = Layouts::new();
-    let id = match layouts.of(u64_, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()) }) {
+    let id = match layouts.of(u64_, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()) })
+    {
         Ok(value) => value,
         Err(err) => panic!("unexpected error: {err:?}"),
     };
-    let masked_vt = match Vtable::build(&shape, u64_, &[], 8, 8, None, Some((1, *layouts.get(id))), &mut g, &Fixture::missing(())) {
+    let masked_vt = match Vtable::build(
+        &shape,
+        u64_,
+        &[],
+        8,
+        8,
+        None,
+        Some((1, *layouts.get(id))),
+        &mut g,
+        &Fixture::missing(()),
+    ) {
         Ok(table) => table,
         Err(err) => panic!("masked C vtable: {err:?}"),
     };
     assert_eq!(masked_vt.bytes.len(), full_vt.bytes.len() + 24);
     assert_eq!(full_vt.relocs[0].0, 24);
-    let [(32, VtableTarget::Fn(get)), (40, VtableTarget::Fn(store)), (48, _)] = &masked_vt.relocs[..] else {
+    let [(32, VtableTarget::Fn(get)), (40, VtableTarget::Fn(store)), (48, _)] =
+        &masked_vt.relocs[..]
+    else {
         panic!("unexpected witness relocations {:?}", masked_vt.relocs);
     };
     let spec = SinglePayloadTagSpec::Direct { tag_bytes: 8 };
-    assert_eq!(VwtEnumTag::of(*get, g.view()), Some(VwtEnumTag { is_store: false, ptr_bytes: 8, spec }));
-    assert_eq!(VwtEnumTag::of(*store, g.view()), Some(VwtEnumTag { is_store: true, ptr_bytes: 8, spec }));
+    assert_eq!(
+        VwtEnumTag::of(*get, g.view()),
+        Some(VwtEnumTag { is_store: false, ptr_bytes: 8, spec })
+    );
+    assert_eq!(
+        VwtEnumTag::of(*store, g.view()),
+        Some(VwtEnumTag { is_store: true, ptr_bytes: 8, spec })
+    );
 }
 
 #[test]
 fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
-    use super::{SinglePayloadTagSpec::{self, Direct, Niche}, VwtEnumTag, WITNESS_LAYOUT_PRINCIPAL};
+    use super::{
+        SinglePayloadTagSpec::{self, Direct, Niche},
+        VwtEnumTag, WITNESS_LAYOUT_PRINCIPAL,
+    };
     use crate::layout::{LayoutCx, Layouts};
 
     let mut g = PortableTys::new();
     let Ok(u8_) = g.intern(PNode::Uint(UintTy::U8)) else { panic!("failed to intern u8_") };
     let Ok(u64_) = g.intern(PNode::Uint(UintTy::U64)) else { panic!("failed to intern u64_") };
-    let Ok(align16) = g.intern(PNode::Uint(UintTy::U128)) else { panic!("failed to intern align16") };
+    let Ok(align16) = g.intern(PNode::Uint(UintTy::U128)) else {
+        panic!("failed to intern align16")
+    };
     let Ok(zst) = g.intern(PNode::Tuple(List::EMPTY)) else { panic!("failed to intern zst") };
-    let Ok(ref_u64) = g.intern(PNode::Ref(Mutbl::Not, u64_)) else { panic!("failed to intern ref_u64") };
-    let Ok(ref_u8) = g.intern(PNode::Ref(Mutbl::Not, u8_)) else { panic!("failed to intern ref_u8") };
+    let Ok(ref_u64) = g.intern(PNode::Ref(Mutbl::Not, u64_)) else {
+        panic!("failed to intern ref_u64")
+    };
+    let Ok(ref_u8) = g.intern(PNode::Ref(Mutbl::Not, u8_)) else {
+        panic!("failed to intern ref_u8")
+    };
     let Ok(bool_) = g.intern(PNode::Bool) else { panic!("failed to intern bool_") };
     let Ok(char_) = g.intern(PNode::Char) else { panic!("failed to intern char_") };
     let Ok(slice) = g.intern(PNode::Slice(u8_)) else { panic!("failed to intern [u8]") };
-    let Ok(ref_slice) = g.intern(PNode::Ref(Mutbl::Not, slice)) else { panic!("failed to intern &[u8]") };
+    let Ok(ref_slice) = g.intern(PNode::Ref(Mutbl::Not, slice)) else {
+        panic!("failed to intern &[u8]")
+    };
     let mut wasm32 = Layouts::with_ptr_bytes_in(4);
     let null = SinglePayloadTagSpec::Pointer { offset: 0, start: 0 };
     let mut layouts = Layouts::new();
@@ -814,11 +1214,13 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
         (u64_, Direct { tag_bytes: 8 }, 0),
         (align16, Direct { tag_bytes: 16 }, 0),
     ] {
-        let (layouts, ptr_bytes) = if ty == ref_slice { (&mut wasm32, 4) } else { (&mut layouts, 8) };
-        let id = match layouts.of(ty, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()) }) {
-            Ok(value) => value,
-            Err(err) => panic!("unexpected error: {err:?}"),
-        };
+        let (layouts, ptr_bytes) =
+            if ty == ref_slice { (&mut wasm32, 4) } else { (&mut layouts, 8) };
+        let id =
+            match layouts.of(ty, &mut LayoutCx { ground: &mut g, facts: &Fixture::missing(()) }) {
+                Ok(value) => value,
+                Err(err) => panic!("unexpected error: {err:?}"),
+            };
         let layout = *layouts.get(id);
         if ty == ref_slice {
             // The adjacent length makes an erroneous eight-byte pointer access fit.
@@ -837,9 +1239,32 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
             let mut short = layout;
             short.size -= 1;
             assert!(SinglePayloadTagSpec::of(&short).is_err());
-            assert!(Vtable::build(&shape, ty, &[], 8, 4, None, Some((0, layout)), &mut g, &Fixture::missing(())).is_err());
+            assert!(
+                Vtable::build(
+                    &shape,
+                    ty,
+                    &[],
+                    8,
+                    4,
+                    None,
+                    Some((0, layout)),
+                    &mut g,
+                    &Fixture::missing(())
+                )
+                .is_err()
+            );
         }
-        let table = match Vtable::build(&shape, ty, &[], layout.size, layout.align_bytes(), None, Some((0, layout)), &mut g, &Fixture::missing(())) {
+        let table = match Vtable::build(
+            &shape,
+            ty,
+            &[],
+            layout.size,
+            layout.align_bytes(),
+            None,
+            Some((0, layout)),
+            &mut g,
+            &Fixture::missing(()),
+        ) {
             Ok(value) => value,
             Err(err) => panic!("unexpected error: {err:?}"),
         };
@@ -867,19 +1292,29 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
                     assert!(matches!(changed.build(), Err(crate::BuildError::Malformed { .. })));
                     changed.spec = Niche { offset: u32::MAX - 8, prim_bytes: 16, start: 0 };
                     assert!(matches!(changed.build(), Err(crate::BuildError::Malformed { .. })));
-                    assert!(matches!(changed.instance(&mut g), Err(crate::BuildError::Malformed { .. })));
-                    let Ok(fake) = g.intern(PNode::ConstValue { ty: u64_, bits: 0 }) else { panic!("fixture word") };
+                    assert!(matches!(
+                        changed.instance(&mut g),
+                        Err(crate::BuildError::Malformed { .. })
+                    ));
+                    let Ok(fake) = g.intern(PNode::ConstValue { ty: u64_, bits: 0 }) else {
+                        panic!("fixture word")
+                    };
                     let Ok([kind, _]) = g.view().list(f.args) else { panic!("fixture tag args") };
                     let Ok(args) = g.intern_list(&[*kind, fake]) else { panic!("fixture list") };
                     assert_eq!(VwtEnumTag::of(Instance { args, ..f }, g.view()), None);
                 }
-                let integer = VwtEnumTag { is_store, ptr_bytes, spec: Niche { offset: 0, prim_bytes: ptr_bytes, start: 0 } };
+                let integer = VwtEnumTag {
+                    is_store,
+                    ptr_bytes,
+                    spec: Niche { offset: 0, prim_bytes: ptr_bytes, start: 0 },
+                };
                 assert_ne!(tag.key(), integer.key());
                 if !is_store {
                     let view = built.func.view();
                     assert!((0..view.len()).any(|i| {
                         let Ok(index) = u32::try_from(i) else { panic!("fixture index") };
-                        view.op(i) == blaze_lir::Op::Load && view.ty(blaze_lir::Value(index)) == blaze_lir::Ty::PTR
+                        view.op(i) == blaze_lir::Op::Load
+                            && view.ty(blaze_lir::Value(index)) == blaze_lir::Ty::PTR
                     }));
                 }
             }
@@ -887,7 +1322,11 @@ fn poly_witness_tag_functions_follow_layout_niche_and_tag_width() {
         if ty == ref_u64 {
             pointer_tag = Some((*get, *store));
         } else if ty == ref_u8 {
-            assert_eq!(pointer_tag, Some((*get, *store)), "references share the same tag functions");
+            assert_eq!(
+                pointer_tag,
+                Some((*get, *store)),
+                "references share the same tag functions"
+            );
         }
     }
 }

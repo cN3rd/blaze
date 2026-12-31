@@ -7,9 +7,9 @@
 
 use core::fmt;
 
-use arrayvec::ArrayVec;
 use crate::script::DEFAULT_SCRIPT_CAP;
 use crate::{CancelReason, Handler, Perform, Request, Script, Stopped};
+use arrayvec::ArrayVec;
 
 /// Duplicates a recorded request or answer value for [`RecordHandler`] without calling `.clone()`.
 ///
@@ -176,7 +176,7 @@ where
 {
     type Error = H::Error;
 
-    fn discard(&mut self,  request: Req) -> Result<(), Self::Error> {
+    fn discard(&mut self, request: Req) -> Result<(), Self::Error> {
         self.inner.discard(request)
     }
 

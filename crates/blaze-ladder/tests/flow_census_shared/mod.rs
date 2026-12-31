@@ -38,17 +38,17 @@ use super::must_ok;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
-use hashbrown::HashMap as Map;
 use blaze_ladder::front2::borrows::{BorrowRefused, BorrowVerdict};
 use blaze_ladder::front2::keys::MemberKind;
 use blaze_ladder::front2::project::{BodyRef, BodyVerdict, ProjectWorld, Refused};
 use blaze_ladder::front2::tables::cost::{Cost, Gauge, PARTS, Spent};
-use std::string::String;
-use std::vec::Vec;
-use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use blaze_scope::resolve::Names;
 use blaze_surface::ItemDetail;
+use hashbrown::HashMap as Map;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::string::String;
+use std::vec::Vec;
 
 type Text = String;
 
@@ -85,7 +85,10 @@ impl core::fmt::Display for SwitchUnread {
             SwitchUnread::Twice => "two lines declare it",
             SwitchUnread::NotABool => "its value is not `true;` or `false;`",
         };
-        write!(f, "`BORROWS_ARE_ERRORS` in crates/blaze-session/src/body_types.rs: {what} (the census reads the line `{SWITCH}<bool>;`)")
+        write!(
+            f,
+            "`BORROWS_ARE_ERRORS` in crates/blaze-session/src/body_types.rs: {what} (the census reads the line `{SWITCH}<bool>;`)"
+        )
     }
 }
 
@@ -176,7 +179,8 @@ impl Groups {
             sorted.push((name.as_str(), *n, ex.as_slice()));
         }
         sorted.sort_unstable_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(y.0)));
-        write!(out, "{title} ({}), largest first:\n", sorted.len()).expect("write to the census report");
+        write!(out, "{title} ({}), largest first:\n", sorted.len())
+            .expect("write to the census report");
         for (name, n, ex) in sorted.iter() {
             write!(out, "{n:6} {name}\n").expect("write to the census report");
             for x in ex.iter() {
@@ -189,7 +193,10 @@ impl Groups {
 /// The text of `text` at the item-relative `lo..hi`, its first [`SNIPPET`] characters on one
 /// line; `?` when the range is not in the text.
 fn snippet(text: &str, lo: u32, hi: u32, out: &mut Text) {
-    let Some(s) = text.get(must_ok(usize::try_from(lo), "source offset")..must_ok(usize::try_from(hi), "source offset").min(text.len())) else {
+    let Some(s) = text.get(
+        must_ok(usize::try_from(lo), "source offset")
+            ..must_ok(usize::try_from(hi), "source offset").min(text.len()),
+    ) else {
         out.push('?');
         return;
     };
@@ -230,9 +237,15 @@ fn form_name(r: &BorrowRefused) -> Text {
                 return class("", &x.form);
             };
             match why {
-                OneRuleWhy::Unselected { why: u, .. } => std::fmt::format(format_args!("OneRule Unselected/{u:?}")),
-                OneRuleWhy::Count { why: c, at, .. } => std::fmt::format(format_args!("OneRule Count/{at:?}/{c:?}")),
-                OneRuleWhy::Malformed { why: m, .. } => std::fmt::format(format_args!("OneRule Malformed/{m:?}")),
+                OneRuleWhy::Unselected { why: u, .. } => {
+                    std::fmt::format(format_args!("OneRule Unselected/{u:?}"))
+                }
+                OneRuleWhy::Count { why: c, at, .. } => {
+                    std::fmt::format(format_args!("OneRule Count/{at:?}/{c:?}"))
+                }
+                OneRuleWhy::Malformed { why: m, .. } => {
+                    std::fmt::format(format_args!("OneRule Malformed/{m:?}"))
+                }
                 OneRuleWhy::Shape { why: s, .. } => class("OneRule Shape/", s),
                 OneRuleWhy::HigherRanked { .. }
                 | OneRuleWhy::PositionsNotSlots { .. }
@@ -247,7 +260,9 @@ fn form_name(r: &BorrowRefused) -> Text {
         BorrowRefused::Stricter(x) => class("Stricter ", &x.form),
         BorrowRefused::CallUnrelated { lacks, .. } => class("CallUnrelated ", lacks),
         BorrowRefused::RegionsUnread { why, .. } => class("RegionsUnread ", why),
-        BorrowRefused::FactUnknown { fact, .. } => std::fmt::format(format_args!("FactUnknown {fact}")),
+        BorrowRefused::FactUnknown { fact, .. } => {
+            std::fmt::format(format_args!("FactUnknown {fact}"))
+        }
         BorrowRefused::AdtNotMade { why, .. } => class("AdtNotMade ", why),
         BorrowRefused::Untyped(_)
         | BorrowRefused::FactUnread(_)
@@ -294,7 +309,14 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize) -> Vec
             ItemDetail::Fn { .. } if members.binary_search(&k).is_err() => {
                 if !it.text.trim_end().ends_with(';') {
                     let module = names.krate(krate).path_of(it.module).unwrap_or("?");
-                    entries.push(Entry { body: BodyRef::Free(k), path: std::fmt::format(format_args!("{module}::{}", it.name.unwrap_or("?"))), text: it.text });
+                    entries.push(Entry {
+                        body: BodyRef::Free(k),
+                        path: std::fmt::format(format_args!(
+                            "{module}::{}",
+                            it.name.unwrap_or("?")
+                        )),
+                        text: it.text,
+                    });
                 }
             }
             ItemDetail::Impl | ItemDetail::Trait => {
@@ -302,12 +324,18 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize) -> Vec
                 let mut head = String::new();
                 match it.impl_header {
                     Some(h) => write!(&mut head, "{h:.60}").expect("write to the census report"),
-                    None => write!(&mut head, "trait {}", it.name.unwrap_or("?")).expect("write to the census report"),
+                    None => write!(&mut head, "trait {}", it.name.unwrap_or("?"))
+                        .expect("write to the census report"),
                 }
                 for m in names.members(k).unwrap_or(&[]) {
                     let (ItemDetail::Fn { .. }, Some(name)) = (m.detail, m.name) else { continue };
-                    let body = BodyRef::Member { container: k, is_trait, kind: MemberKind::Fn, name };
-                    entries.push(Entry { body, path: std::fmt::format(format_args!("<{head}>::{name}")), text: m.text });
+                    let body =
+                        BodyRef::Member { container: k, is_trait, kind: MemberKind::Fn, name };
+                    entries.push(Entry {
+                        body,
+                        path: std::fmt::format(format_args!("<{head}>::{name}")),
+                        text: m.text,
+                    });
                 }
             }
             ItemDetail::Fn { .. }
@@ -331,7 +359,9 @@ fn list<'n>(names: &'n Names<'n>, world: &ProjectWorld<'n>, krate: usize) -> Vec
             | ItemDetail::Unhandled { .. } => {}
         }
     }
-    entries.sort_unstable_by(|x, y| x.path.as_str().cmp(y.path.as_str()).then_with(|| x.text.cmp(y.text)));
+    entries.sort_unstable_by(|x, y| {
+        x.path.as_str().cmp(y.path.as_str()).then_with(|| x.text.cmp(y.text))
+    });
     entries
 }
 
@@ -356,7 +386,15 @@ struct Tally {
 
 impl Tally {
     /// One body's verdicts filed.
-    fn file(&mut self, e: &Entry<'_>, at: usize, types: &BodyVerdict, borrows: &BorrowVerdict, took: Duration, spent: &Spent) {
+    fn file(
+        &mut self,
+        e: &Entry<'_>,
+        at: usize,
+        types: &BodyVerdict,
+        borrows: &BorrowVerdict,
+        took: Duration,
+        spent: &Spent,
+    ) {
         if matches!(types.refused, Some(Refused::NoBody)) {
             self.no_body += 1;
             return;
@@ -372,7 +410,8 @@ impl Tally {
                         clipped(std::fmt::format(format_args!("{r:?}")).as_str(), DETAIL, &mut x);
                     }
                     (None, Some(d), _) => {
-                        write!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code).expect("write to the census report");
+                        write!(&mut x, " at {}..{}: {} `", d.start, d.end, d.code)
+                            .expect("write to the census report");
                         snippet(e.text, d.start, d.end, &mut x);
                         x.push('`');
                     }
@@ -401,7 +440,8 @@ impl Tally {
                     None => x.push_str(" at -"),
                 }
                 if let Some((s, end)) = borrows.within {
-                    write!(&mut x, " in the closure or async block at {s}..{end}").expect("write to the census report");
+                    write!(&mut x, " in the closure or async block at {s}..{end}")
+                        .expect("write to the census report");
                 }
                 x.push_str("; ");
                 clipped(std::fmt::format(format_args!("{r:?}")).as_str(), DETAIL, &mut x);
@@ -419,7 +459,8 @@ impl Tally {
         }
         for d in borrows.findings.iter() {
             *self.kinds.entry(d.code).or_insert(0) += 1;
-            let mut x = std::fmt::format(format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
+            let mut x =
+                std::fmt::format(format_args!("{}: {} {}..{} `", e.path, d.code, d.start, d.end));
             snippet(e.text, d.start, d.end, &mut x);
             write!(&mut x, "`: {}", d.text).expect("write to the census report");
             self.findings.push(x);
@@ -430,11 +471,19 @@ impl Tally {
 /// The census of crate `krate` (named `cname`) over `world`, at most `cap` bodies: each checked
 /// by `world.check_borrows`, its verdicts made in a frame reset after it. `frame` is the test's
 /// (the cost meter is placed in it), `alloc` its handle; `start` when the test began.
-pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, krate: usize, cname: &str, cap: usize, start: Instant) -> Report {
-
+pub(crate) fn census<'n>(
+    names: &'n Names<'n>,
+    world: &mut ProjectWorld<'n>,
+    krate: usize,
+    cname: &str,
+    cap: usize,
+    start: Instant,
+) -> Report {
     let entries = list(names, world, krate);
-    let clock: &'static Clock = &*std::boxed::Box::leak(std::boxed::Box::new(Clock { base: Instant::now() }));
-    let cost: &'static Cost<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(clock)));
+    let clock: &'static Clock =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Clock { base: Instant::now() }));
+    let cost: &'static Cost<'static> =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Cost::new(clock)));
     world.set_cost(Some(cost));
     let mut t = Tally {
         no_body: 0,
@@ -474,7 +523,10 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
                     t.checked += 1;
                     t.spent.add(&spent);
                     t.panics.push(at);
-                    t.refused.file(std::fmt::format(format_args!("Panic (the engine's check panicked)")), || e.path.clone());
+                    t.refused.file(
+                        std::fmt::format(format_args!("Panic (the engine's check panicked)")),
+                        || e.path.clone(),
+                    );
                 }
             }
         }
@@ -505,15 +557,26 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         start.elapsed()
     ).expect("write to the census report");
     out.push_str("path: the engine's own, `ProjectWorld::check_borrows` (front2/borrows.rs): types, facts from the heads, the body's flow and each closure's and async block's flow; no body sources set (a body's `env!`, include and proc macro calls are refused by name)\n");
-    let per = |ns: u64, n: usize| Duration::from_nanos(if n == 0 { 0 } else { ns / must_ok(u64::try_from(n), "body count") });
-    write!(&mut out, "time per body checked ({} bodies, the cost meter's parts):", t.checked).expect("write to the census report");
+    let per = |ns: u64, n: usize| {
+        Duration::from_nanos(if n == 0 { 0 } else { ns / must_ok(u64::try_from(n), "body count") })
+    };
+    write!(&mut out, "time per body checked ({} bodies, the cost meter's parts):", t.checked)
+        .expect("write to the census report");
     let mut parts_ns = 0u64;
     for (i, p) in PARTS.iter().enumerate() {
         parts_ns += t.spent.ns[i];
-        write!(&mut out, "{} {} {:?}", if i == 0 { "" } else { "," }, p.name(), per(t.spent.ns[i], t.checked)).expect("write to the census report");
+        write!(
+            &mut out,
+            "{} {} {:?}",
+            if i == 0 { "" } else { "," },
+            p.name(),
+            per(t.spent.ns[i], t.checked)
+        )
+        .expect("write to the census report");
     }
     let wall = u64::try_from(checking.as_nanos()).unwrap_or(u64::MAX);
-    write!(&mut out, "; outside every part {:?}\n", per(wall.saturating_sub(parts_ns), t.checked)).expect("write to the census report");
+    write!(&mut out, "; outside every part {:?}\n", per(wall.saturating_sub(parts_ns), t.checked))
+        .expect("write to the census report");
     write!(
         &mut out,
         "time per clean body in the borrow check (facts, every flow lowered, moves and loans checked): {:?}; not split into flow lowering, move check, tier one and tier two, and which tier accepted not said (blaze-flow `check` runs them in one call)\n",
@@ -528,7 +591,13 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
     t.slowest.sort_unstable_by(|x, y| y.0.cmp(&x.0).then_with(|| x.2.cmp(&y.2)));
     out.push_str("slowest clean bodies (types + borrows; the borrows part beside):\n");
     for &(took, borrows_ns, at) in t.slowest.iter().take(SLOWEST) {
-        write!(&mut out, "  {took:?} (borrows {:?}) {}\n", Duration::from_nanos(borrows_ns), entries[at].path).expect("write to the census report");
+        write!(
+            &mut out,
+            "  {took:?} (borrows {:?}) {}\n",
+            Duration::from_nanos(borrows_ns),
+            entries[at].path
+        )
+        .expect("write to the census report");
     }
     if !t.panics.is_empty() {
         out.push_str("panicked bodies:\n");
@@ -537,7 +606,12 @@ pub(crate) fn census<'n>(names: &'n Names<'n>, world: &mut ProjectWorld<'n>, kra
         }
     }
     let gate = Gate { bodies: clean, whole: t.whole, refused, findings: t.findings.len(), capped };
-    write!(&mut out, "gate: bodies {}, whole {}, refused {}, false findings {}\n", gate.bodies, gate.whole, gate.refused, gate.findings).expect("write to the census report");
+    write!(
+        &mut out,
+        "gate: bodies {}, whole {}, refused {}, false findings {}\n",
+        gate.bodies, gate.whole, gate.refused, gate.findings
+    )
+    .expect("write to the census report");
     Report { text: out, gate }
 }
 
@@ -551,11 +625,20 @@ pub(crate) fn finish(report: &Report, out_path: Option<&str>) {
     let on = borrows_are_errors().unwrap_or_else(|e| panic!("{e}"));
     let g = report.gate;
     let dirty = g.refused + g.findings;
-    let capped = if g.capped { " (a capped run: the bodies after the cap were not checked)" } else { "" };
+    let capped =
+        if g.capped { " (a capped run: the bodies after the cap were not checked)" } else { "" };
     if on {
-        assert!(dirty == 0, "gate: BORROWS_ARE_ERRORS is true (crates/blaze-session/src/body_types.rs) and the census is dirty: {} refused + {} false findings", g.refused, g.findings);
+        assert!(
+            dirty == 0,
+            "gate: BORROWS_ARE_ERRORS is true (crates/blaze-session/src/body_types.rs) and the census is dirty: {} refused + {} false findings",
+            g.refused,
+            g.findings
+        );
         println!("gate: BORROWS_ARE_ERRORS is true and the census is clean{capped}");
     } else {
-        println!("gate note: BORROWS_ARE_ERRORS is false (crates/blaze-session/src/body_types.rs), so the census passes; with it true this run would {} (refused + false findings = {dirty}){capped}", if dirty == 0 { "pass" } else { "fail" });
+        println!(
+            "gate note: BORROWS_ARE_ERRORS is false (crates/blaze-session/src/body_types.rs), so the census passes; with it true this run would {} (refused + false findings = {dirty}){capped}",
+            if dirty == 0 { "pass" } else { "fail" }
+        );
     }
 }

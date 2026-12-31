@@ -24,8 +24,8 @@ use blaze_typeck::fixture::{Bb, Fx};
 use blaze_typeck::regions::{Arity, Count};
 use blaze_typeck::{ExprId, ItemKey, Mutbl, Name, PTy};
 
-use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Refusal, Region};
 use super::region_fixture::{self, Decls, FnHead};
+use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Refusal, Region};
 
 /// The head records of the world's fns (D148), declared with the shared fixture and laid in
 /// the checked record's own table (region_fixture.rs `run`): the toy's one ADT, `S`, declares
@@ -36,9 +36,14 @@ impl Heads {
     /// `item`'s head: `count` lifetimes, all late-bound (none is in a bound), its column over
     /// `fn(io[..last]) -> io[last]` `slots`.
     fn add(&mut self, _fx: &mut Fx, item: ItemKey, count: u32, io: &[PTy], slots: &[Region]) {
-        let Some((&output, inputs)) = io.split_last() else { panic!("{item:?}: a head has an output") };
+        let Some((&output, inputs)) = io.split_last() else {
+            panic!("{item:?}: a head has an output")
+        };
         let late: vec::Vec<u32> = (0..count).collect();
-        self.0.func(item, FnHead { lifetimes: count, late: &late, outlives: &[], inputs, output, slots });
+        self.0.func(
+            item,
+            FnHead { lifetimes: count, late: &late, outlives: &[], inputs, output, slots },
+        );
     }
 }
 
@@ -66,7 +71,10 @@ impl Facts for World {
             Count::Known(_) | Count::NotKnown => None,
         }
     }
-    fn implied_bounds(&self) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])>
+    {
         None
     }
     fn constant_initializer(&self) -> bool {
@@ -108,10 +116,20 @@ impl Facts for World {
     fn field_param(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<u32> {
         None
     }
-    fn field_lead(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<crate::lower::FieldLead> {
+    fn field_lead(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<crate::lower::FieldLead> {
         None
     }
-    fn field_regions(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<&[crate::lower::FieldRegion]> {
+    fn field_regions(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<&[crate::lower::FieldRegion]> {
         None
     }
     fn copy_args(&self, _: blaze_typeck::ItemKey) -> Option<&[bool]> {
@@ -119,7 +137,15 @@ impl Facts for World {
     }
     fn adt(&self, item: ItemKey) -> Option<AdtFacts> {
         let Count::Known(lifetimes) = self.heads.0.adt_lifetimes(item) else { return None };
-        Some(AdtFacts { copy: self.copy, drop_impl: false, needs_drop: false, lifetimes, union: false, is_enum: false, is_box: false })
+        Some(AdtFacts {
+            copy: self.copy,
+            drop_impl: false,
+            needs_drop: false,
+            lifetimes,
+            union: false,
+            is_enum: false,
+            is_box: false,
+        })
     }
     fn callee(&self, k: ItemKey) -> Option<CalleeFacts> {
         Some(CalleeFacts { writes_lifetimes: k == self.keep, self_ref: false, c_variadic: false })
@@ -136,7 +162,14 @@ impl Facts for World {
 }
 
 /// The findings of one body, the heads laid into the checked record's own table.
-fn run(fx: &Fx, b: &Bb, owner: ItemKey, root: ExprId, facts: &World, plant: Plant) -> Result<vec::Vec<String>, Refusal> {
+fn run(
+    fx: &Fx,
+    b: &Bb,
+    owner: ItemKey,
+    root: ExprId,
+    facts: &World,
+    plant: Plant,
+) -> Result<vec::Vec<String>, Refusal> {
     region_fixture::run(fx, &b.view(owner, root), facts, &facts.heads.0, plant).map(|r| r.lines)
 }
 
@@ -296,7 +329,9 @@ fn parentheses_cannot_delay_storage_end_past_a_tail_call() {
 #[test]
 fn a_local_s_storage_end_invalidates_its_static_loan_whatever_its_type() {
     let mut missed = vec::Vec::new();
-    for (body, copy) in [(Body::Param, false), (Body::Let, false), (Body::Param, true), (Body::Let, true)] {
+    for (body, copy) in
+        [(Body::Param, false), (Body::Let, false), (Body::Param, true), (Body::Let, true)]
+    {
         let got = findings(body, copy, Plant::None);
         std::println!("storage_end {body:?} copy {copy}: {got:?}");
         if !found(&got) {
@@ -306,7 +341,11 @@ fn a_local_s_storage_end_invalidates_its_static_loan_whatever_its_type() {
     for copy in [false, true] {
         let got = findings(Body::Fine, copy, Plant::None);
         std::println!("storage_end Fine copy {copy}: {got:?}");
-        assert_eq!(got, Ok(vec::Vec::new()), "a loan no live origin holds is not invalidated by the end of `s`");
+        assert_eq!(
+            got,
+            Ok(vec::Vec::new()),
+            "a loan no live origin holds is not invalidated by the end of `s`"
+        );
     }
     assert!(missed.is_empty(), "E0597 missed: {missed:?}");
     for (body, copy) in [(Body::Param, false), (Body::Let, false), (Body::Param, true)] {

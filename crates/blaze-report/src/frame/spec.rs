@@ -5,8 +5,8 @@
 use super::tests::{at, must_ok};
 use super::words::{Area, say_into};
 use super::{
-    Background, Caps, Closing, Colour, Counts, Edit, Finding, Fixes, Input, LINK_FILE, Mark, Source, TINT_DARK,
-    TINT_LIGHT, TINT_UNKNOWN, background, closing_into, render_into, tint,
+    Background, Caps, Closing, Colour, Counts, Edit, Finding, Fixes, Input, LINK_FILE, Mark,
+    Source, TINT_DARK, TINT_LIGHT, TINT_UNKNOWN, background, closing_into, render_into, tint,
 };
 use crate::Severity;
 use std::string::String;
@@ -48,7 +48,14 @@ fn draw(shown: &str, absolute: &str, text: &str, finding: Finding<'_>, caps: Cap
     draw_fixes(shown, absolute, text, finding, caps, Fixes::ByHand)
 }
 
-fn draw_fixes(shown: &str, absolute: &str, text: &str, finding: Finding<'_>, caps: Caps, fixes: Fixes) -> String {
+fn draw_fixes(
+    shown: &str,
+    absolute: &str,
+    text: &str,
+    finding: Finding<'_>,
+    caps: Caps,
+    fixes: Fixes,
+) -> String {
     let sources = [Source { shown, absolute, text: text.as_bytes(), first_line: 0 }];
     let findings = [finding];
     let input = Input { findings: &findings, sources: &sources, link: LINK_FILE, fixes, ids: &[] };
@@ -62,7 +69,12 @@ fn span(text: &str, needle: &str, label: &'static str) -> Mark<'static> {
     Mark { start, end: start + super::frame_size(needle.len()), label }
 }
 
-fn finding<'a>(severity: Severity, rule: &'a str, message: &'a str, primary: Mark<'a>) -> Finding<'a> {
+fn finding<'a>(
+    severity: Severity,
+    rule: &'a str,
+    message: &'a str,
+    primary: Mark<'a>,
+) -> Finding<'a> {
     Finding { severity, rule, message, file: 0, item: Some(0), primary, secondary: &[], fix: &[] }
 }
 
@@ -70,7 +82,8 @@ fn finding<'a>(severity: Severity, rule: &'a str, message: &'a str, primary: Mar
 fn his(caps: Caps) -> String {
     let mut headline = String::new();
     let mut label = String::new();
-    let rule = must_ok(say_into(Area::Cli, 2, &["bstd"], &mut headline, &mut label), "rule 2 has words");
+    let rule =
+        must_ok(say_into(Area::Cli, 2, &["bstd"], &mut headline, &mut label), "rule 2 has words");
     let start = at(MANIFEST, "bstd", 0);
     let primary = Mark { start, end: start + 4, label: label.as_str() };
     let mut dependency = finding(Severity::Error, rule, headline.as_str(), primary);
@@ -79,14 +92,24 @@ fn his(caps: Caps) -> String {
 }
 
 fn same(name: &str, got: &str, want: &str) {
-    assert!(got == want, "{name}: the frame differs\n--- want\n{want}\n--- got\n{got}\n--- want, escaped\n{want:?}\n--- got, escaped\n{got:?}");
+    assert!(
+        got == want,
+        "{name}: the frame differs\n--- want\n{want}\n--- got\n{got}\n--- want, escaped\n{want:?}\n--- got, escaped\n{got:?}"
+    );
 }
 
 #[test]
 fn caller_owned_output_appends_the_same_frame() {
-    let source = Source { shown: "Cargo.toml", absolute: "", text: MANIFEST.as_bytes(), first_line: 0 };
+    let source =
+        Source { shown: "Cargo.toml", absolute: "", text: MANIFEST.as_bytes(), first_line: 0 };
     let problem = finding(Severity::Error, "test", "missing", span(MANIFEST, "bstd", "here"));
-    let input = Input { findings: &[problem], sources: &[source], link: LINK_FILE, fixes: Fixes::ByHand, ids: &[] };
+    let input = Input {
+        findings: &[problem],
+        sources: &[source],
+        link: LINK_FILE,
+        fixes: Fixes::ByHand,
+        ids: &[],
+    };
     let expected = draw("Cargo.toml", "", MANIFEST, problem, ansi(80));
     {
         let mut out = std::string::String::from("before\n");
@@ -102,26 +125,136 @@ fn caller_owned_output_appends_the_same_frame() {
 fn his_finding_at_80() {
     let link = "\x1b]8;;file:///work/hello/Cargo.toml\x1b\\";
     let want = [
-        ERROR, "error  ", R, "this build of blaze cannot read the dependency ", D, "`", B, "bstd", D, "` ", R, "yet\n",
-        "  ", D, "╭─ ", link, R, "Cargo.toml", D, ":7:1", LINK_END, R, "\n",
-        D, "6 │ [dependencies]", R, "\n",
-        D, "7 │ ", SPAN, "bstd", R, " ", D, "= { ", R, "package ", D, "= ", TINT, "\"blaze-std\"", D, ", ", R, "path ", D, "= ",
-        TINT, "\"/Volumes/Projects/blaze-macbuild-11", D, "…", R, "\n",
-        "  ", D, "│ ╰─ ", RED, "nothing this package gets from it is checked", R, "\n",
-        "  ", D, "╰─ blaze explain dependency-not-read", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "this build of blaze cannot read the dependency ",
+        D,
+        "`",
+        B,
+        "bstd",
+        D,
+        "` ",
+        R,
+        "yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        link,
+        R,
+        "Cargo.toml",
+        D,
+        ":7:1",
+        LINK_END,
+        R,
+        "\n",
+        D,
+        "6 │ [dependencies]",
+        R,
+        "\n",
+        D,
+        "7 │ ",
+        SPAN,
+        "bstd",
+        R,
+        " ",
+        D,
+        "= { ",
+        R,
+        "package ",
+        D,
+        "= ",
+        TINT,
+        "\"blaze-std\"",
+        D,
+        ", ",
+        R,
+        "path ",
+        D,
+        "= ",
+        TINT,
+        "\"/Volumes/Projects/blaze-macbuild-11",
+        D,
+        "…",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ╰─ ",
+        RED,
+        "nothing this package gets from it is checked",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain dependency-not-read",
+        R,
+        "\n",
     ]
     .concat();
     same("truecolor 80", &his(truecolor(80)), &want);
 
     let want = [
-        ERROR, "error  ", R, "this build of blaze cannot read the dependency ", D, "`", B, "bstd", D, "` ", R, "yet\n",
-        "  ", D, "╭─ ", R, "Cargo.toml", D, ":7:1", R, "\n",
-        D, "6 │ [dependencies]", R, "\n",
-        D, "7 │ ", B, "bstd ", D, "= { ", R, "package ", D, "= \"blaze-std\", ", R, "path ", D,
-        "= \"/Volumes/Projects/blaze-macbuild-11…", R, "\n",
-        "  ", D, "│ ", RED, "^^^^", R, "\n",
-        "  ", D, "│ ╰─ ", RED, "nothing this package gets from it is checked", R, "\n",
-        "  ", D, "╰─ blaze explain dependency-not-read", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "this build of blaze cannot read the dependency ",
+        D,
+        "`",
+        B,
+        "bstd",
+        D,
+        "` ",
+        R,
+        "yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        R,
+        "Cargo.toml",
+        D,
+        ":7:1",
+        R,
+        "\n",
+        D,
+        "6 │ [dependencies]",
+        R,
+        "\n",
+        D,
+        "7 │ ",
+        B,
+        "bstd ",
+        D,
+        "= { ",
+        R,
+        "package ",
+        D,
+        "= \"blaze-std\", ",
+        R,
+        "path ",
+        D,
+        "= \"/Volumes/Projects/blaze-macbuild-11…",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ",
+        RED,
+        "^^^^",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ╰─ ",
+        RED,
+        "nothing this package gets from it is checked",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain dependency-not-read",
+        R,
+        "\n",
     ]
     .concat();
     same("16 colours 80", &his(ansi(80)), &want);
@@ -143,27 +276,138 @@ error  this build of blaze cannot read the dependency `bstd` yet
 fn his_finding_at_60() {
     let link = "\x1b]8;;file:///work/hello/Cargo.toml\x1b\\";
     let want = [
-        ERROR, "error  ", R, "this build of blaze cannot read the dependency\n",
-        "       ", D, "`", B, "bstd", D, "` ", R, "yet\n",
-        "  ", D, "╭─ ", link, R, "Cargo.toml", D, ":7:1", LINK_END, R, "\n",
-        D, "6 │ [dependencies]", R, "\n",
-        D, "7 │ ", SPAN, "bstd", R, " ", D, "= { ", R, "package ", D, "= ", TINT, "\"blaze-std\"", D, ", ", R, "path ", D, "= ",
-        TINT, "\"/Volumes/Projec", D, "…", R, "\n",
-        "  ", D, "│ ╰─ ", RED, "nothing this package gets from it is checked", R, "\n",
-        "  ", D, "╰─ blaze explain dependency-not-read", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "this build of blaze cannot read the dependency\n",
+        "       ",
+        D,
+        "`",
+        B,
+        "bstd",
+        D,
+        "` ",
+        R,
+        "yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        link,
+        R,
+        "Cargo.toml",
+        D,
+        ":7:1",
+        LINK_END,
+        R,
+        "\n",
+        D,
+        "6 │ [dependencies]",
+        R,
+        "\n",
+        D,
+        "7 │ ",
+        SPAN,
+        "bstd",
+        R,
+        " ",
+        D,
+        "= { ",
+        R,
+        "package ",
+        D,
+        "= ",
+        TINT,
+        "\"blaze-std\"",
+        D,
+        ", ",
+        R,
+        "path ",
+        D,
+        "= ",
+        TINT,
+        "\"/Volumes/Projec",
+        D,
+        "…",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ╰─ ",
+        RED,
+        "nothing this package gets from it is checked",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain dependency-not-read",
+        R,
+        "\n",
     ]
     .concat();
     same("truecolor 60", &his(truecolor(60)), &want);
 
     let want = [
-        ERROR, "error  ", R, "this build of blaze cannot read the dependency\n",
-        "       ", D, "`", B, "bstd", D, "` ", R, "yet\n",
-        "  ", D, "╭─ ", R, "Cargo.toml", D, ":7:1", R, "\n",
-        D, "6 │ [dependencies]", R, "\n",
-        D, "7 │ ", B, "bstd ", D, "= { ", R, "package ", D, "= \"blaze-std\", ", R, "path ", D, "= \"/Volumes/Projec…", R, "\n",
-        "  ", D, "│ ", RED, "^^^^", R, "\n",
-        "  ", D, "│ ╰─ ", RED, "nothing this package gets from it is checked", R, "\n",
-        "  ", D, "╰─ blaze explain dependency-not-read", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "this build of blaze cannot read the dependency\n",
+        "       ",
+        D,
+        "`",
+        B,
+        "bstd",
+        D,
+        "` ",
+        R,
+        "yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        R,
+        "Cargo.toml",
+        D,
+        ":7:1",
+        R,
+        "\n",
+        D,
+        "6 │ [dependencies]",
+        R,
+        "\n",
+        D,
+        "7 │ ",
+        B,
+        "bstd ",
+        D,
+        "= { ",
+        R,
+        "package ",
+        D,
+        "= \"blaze-std\", ",
+        R,
+        "path ",
+        D,
+        "= \"/Volumes/Projec…",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ",
+        RED,
+        "^^^^",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ╰─ ",
+        RED,
+        "nothing this package gets from it is checked",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain dependency-not-read",
+        R,
+        "\n",
     ]
     .concat();
     same("16 colours 60", &his(ansi(60)), &want);
@@ -185,26 +429,136 @@ error  this build of blaze cannot read the dependency
 fn his_finding_at_120() {
     let link = "\x1b]8;;file:///work/hello/Cargo.toml\x1b\\";
     let want = [
-        ERROR, "error  ", R, "this build of blaze cannot read the dependency ", D, "`", B, "bstd", D, "` ", R, "yet\n",
-        "  ", D, "╭─ ", link, R, "Cargo.toml", D, ":7:1", LINK_END, R, "\n",
-        D, "6 │ [dependencies]", R, "\n",
-        D, "7 │ ", SPAN, "bstd", R, " ", D, "= { ", R, "package ", D, "= ", TINT, "\"blaze-std\"", D, ", ", R, "path ", D, "= ",
-        TINT, "\"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" ", D, "}", R, "\n",
-        "  ", D, "│ ╰─ ", RED, "nothing this package gets from it is checked", R, "\n",
-        "  ", D, "╰─ blaze explain dependency-not-read", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "this build of blaze cannot read the dependency ",
+        D,
+        "`",
+        B,
+        "bstd",
+        D,
+        "` ",
+        R,
+        "yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        link,
+        R,
+        "Cargo.toml",
+        D,
+        ":7:1",
+        LINK_END,
+        R,
+        "\n",
+        D,
+        "6 │ [dependencies]",
+        R,
+        "\n",
+        D,
+        "7 │ ",
+        SPAN,
+        "bstd",
+        R,
+        " ",
+        D,
+        "= { ",
+        R,
+        "package ",
+        D,
+        "= ",
+        TINT,
+        "\"blaze-std\"",
+        D,
+        ", ",
+        R,
+        "path ",
+        D,
+        "= ",
+        TINT,
+        "\"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" ",
+        D,
+        "}",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ╰─ ",
+        RED,
+        "nothing this package gets from it is checked",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain dependency-not-read",
+        R,
+        "\n",
     ]
     .concat();
     same("truecolor 120", &his(truecolor(120)), &want);
 
     let want = [
-        ERROR, "error  ", R, "this build of blaze cannot read the dependency ", D, "`", B, "bstd", D, "` ", R, "yet\n",
-        "  ", D, "╭─ ", R, "Cargo.toml", D, ":7:1", R, "\n",
-        D, "6 │ [dependencies]", R, "\n",
-        D, "7 │ ", B, "bstd ", D, "= { ", R, "package ", D, "= \"blaze-std\", ", R, "path ", D,
-        "= \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }", R, "\n",
-        "  ", D, "│ ", RED, "^^^^", R, "\n",
-        "  ", D, "│ ╰─ ", RED, "nothing this package gets from it is checked", R, "\n",
-        "  ", D, "╰─ blaze explain dependency-not-read", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "this build of blaze cannot read the dependency ",
+        D,
+        "`",
+        B,
+        "bstd",
+        D,
+        "` ",
+        R,
+        "yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        R,
+        "Cargo.toml",
+        D,
+        ":7:1",
+        R,
+        "\n",
+        D,
+        "6 │ [dependencies]",
+        R,
+        "\n",
+        D,
+        "7 │ ",
+        B,
+        "bstd ",
+        D,
+        "= { ",
+        R,
+        "package ",
+        D,
+        "= \"blaze-std\", ",
+        R,
+        "path ",
+        D,
+        "= \"/Volumes/Projects/blaze-macbuild-1112/crates/blaze-std\" }",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ",
+        RED,
+        "^^^^",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│ ╰─ ",
+        RED,
+        "nothing this package gets from it is checked",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain dependency-not-read",
+        R,
+        "\n",
     ]
     .concat();
     same("16 colours 120", &his(ansi(120)), &want);
@@ -224,7 +578,12 @@ error  this build of blaze cannot read the dependency `bstd` yet
 const LEDGER: &str = "impl Ledger {\n    /// Adds every row.\n    pub fn total(&self, rows: &[Row]) -> u64 {\n        let mut sum = 0;\n        for row in rows {\n            sum += row.value * undefined_rate;\n        }\n        sum\n    }\n}\n";
 
 fn ledger(caps: Caps) -> String {
-    let unknown = finding(Severity::Error, "resolve:unknown", "cannot find `undefined_rate` in this scope", span(LEDGER, "undefined_rate", "not a name here"));
+    let unknown = finding(
+        Severity::Error,
+        "resolve:unknown",
+        "cannot find `undefined_rate` in this scope",
+        span(LEDGER, "undefined_rate", "not a name here"),
+    );
     draw("src/ledger.rs", "/work/src/ledger.rs", LEDGER, unknown, caps)
 }
 
@@ -235,13 +594,70 @@ fn ledger(caps: Caps) -> String {
 fn a_rust_span_inside_a_function() {
     let link = "\x1b]8;;file:///work/src/ledger.rs\x1b\\";
     let want = [
-        ERROR, "error  ", R, "cannot find ", D, "`", B, "undefined_rate", D, "` ", R, "in this scope\n",
-        "  ", D, "╭─ ", link, R, "src/ledger.rs", D, ":6:32", LINK_END, R, "\n",
-        D, "3 │     pub fn total(&self, rows: &[Row]) -> u64 {", R, "\n",
-        "  ", D, "⋮", R, "\n",
-        D, "6 │             ", R, "sum ", D, "+= ", R, "row", D, ".", R, "value ", D, "* ", SPAN, "undefined_rate", D, ";", R, "\n",
-        "  ", D, "│                                ╰─ ", RED, "not a name here", R, "\n",
-        "  ", D, "╰─ blaze explain resolve:unknown", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "cannot find ",
+        D,
+        "`",
+        B,
+        "undefined_rate",
+        D,
+        "` ",
+        R,
+        "in this scope\n",
+        "  ",
+        D,
+        "╭─ ",
+        link,
+        R,
+        "src/ledger.rs",
+        D,
+        ":6:32",
+        LINK_END,
+        R,
+        "\n",
+        D,
+        "3 │     pub fn total(&self, rows: &[Row]) -> u64 {",
+        R,
+        "\n",
+        "  ",
+        D,
+        "⋮",
+        R,
+        "\n",
+        D,
+        "6 │             ",
+        R,
+        "sum ",
+        D,
+        "+= ",
+        R,
+        "row",
+        D,
+        ".",
+        R,
+        "value ",
+        D,
+        "* ",
+        SPAN,
+        "undefined_rate",
+        D,
+        ";",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│                                ╰─ ",
+        RED,
+        "not a name here",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain resolve:unknown",
+        R,
+        "\n",
     ]
     .concat();
     same("truecolor 80", &ledger(truecolor(80)), &want);
@@ -262,7 +678,12 @@ error  cannot find `undefined_rate` in this scope
 const AREA: &str = "fn area(w: u32, h: u32) -> u32 {\n    let scale = 2;\n    w * h * scaling\n}\n";
 
 fn area(severity: Severity, text: &str, caps: Caps) -> String {
-    let unknown = finding(severity, "resolve:unknown", "cannot find `scaling` in this scope", span(text, "scaling", "did you mean `scale`?"));
+    let unknown = finding(
+        severity,
+        "resolve:unknown",
+        "cannot find `scaling` in this scope",
+        span(text, "scaling", "did you mean `scale`?"),
+    );
     draw("src/area.rs", "/work/src/area.rs", text, unknown, caps)
 }
 
@@ -299,18 +720,74 @@ error  cannot find `scaling` in this scope
 /// underline where there is no curly one) and the label.
 #[test]
 fn a_warning_and_a_note_take_their_own_colour() {
-    for (severity, word, word_esc, colour) in
-        [(Severity::Error, "error  ", ERROR, RED), (Severity::Warning, "warning  ", WARNING, YELLOW), (Severity::Note, "note  ", NOTE, CYAN)]
-    {
+    for (severity, word, word_esc, colour) in [
+        (Severity::Error, "error  ", ERROR, RED),
+        (Severity::Warning, "warning  ", WARNING, YELLOW),
+        (Severity::Note, "note  ", NOTE, CYAN),
+    ] {
         let want = [
-            word_esc, word, R, "cannot find ", D, "`", B, "scaling", D, "` ", R, "in this scope\n",
-            "  ", D, "╭─ ", R, "src/area.rs", D, ":3:13", R, "\n",
-            D, "1 │ fn area(w: u32, h: u32) -> u32 {", R, "\n",
-            D, "2 │     let scale = 2;", R, "\n",
-            D, "3 │     ", R, "w ", D, "* ", R, "h ", D, "* ", B, "scaling", R, "\n",
-            "  ", D, "│             ", colour, "^^^^^^^", R, "\n",
-            "  ", D, "│             ╰─ ", colour, "did you mean `scale`?", R, "\n",
-            "  ", D, "╰─ blaze explain resolve:unknown", R, "\n",
+            word_esc,
+            word,
+            R,
+            "cannot find ",
+            D,
+            "`",
+            B,
+            "scaling",
+            D,
+            "` ",
+            R,
+            "in this scope\n",
+            "  ",
+            D,
+            "╭─ ",
+            R,
+            "src/area.rs",
+            D,
+            ":3:13",
+            R,
+            "\n",
+            D,
+            "1 │ fn area(w: u32, h: u32) -> u32 {",
+            R,
+            "\n",
+            D,
+            "2 │     let scale = 2;",
+            R,
+            "\n",
+            D,
+            "3 │     ",
+            R,
+            "w ",
+            D,
+            "* ",
+            R,
+            "h ",
+            D,
+            "* ",
+            B,
+            "scaling",
+            R,
+            "\n",
+            "  ",
+            D,
+            "│             ",
+            colour,
+            "^^^^^^^",
+            R,
+            "\n",
+            "  ",
+            D,
+            "│             ╰─ ",
+            colour,
+            "did you mean `scale`?",
+            R,
+            "\n",
+            "  ",
+            D,
+            "╰─ blaze explain resolve:unknown",
+            R,
+            "\n",
         ]
         .concat();
         same(word.trim_end(), &area(severity, AREA, ansi(80)), &want);
@@ -336,14 +813,72 @@ fn run(caps: Caps) -> String {
 fn a_span_over_several_lines() {
     let link = "\x1b]8;;file:///work/src/run.rs\x1b\\";
     let want = [
-        ERROR, "error  ", R, "an ", D, "`", B, "async", D, "` ", R, "block is not supported by this build of blaze yet\n",
-        "  ", D, "╭─ ", link, R, "src/run.rs", D, ":2:22", LINK_END, R, "\n",
-        D, "1 │ fn run() {", R, "\n",
-        D, "2 │     ", R, "let task ", D, "= ", R, "spawn", D, "(", SPAN, "async {", R, "\n",
-        "  ", D, "⋮", R, "\n",
-        D, "5 │     ", SPAN, "}", D, ");", R, "\n",
-        "  ", D, "│     ╰─ ", RED, "this block", R, "\n",
-        "  ", D, "╰─ blaze explain ladder:async", R, "\n",
+        ERROR,
+        "error  ",
+        R,
+        "an ",
+        D,
+        "`",
+        B,
+        "async",
+        D,
+        "` ",
+        R,
+        "block is not supported by this build of blaze yet\n",
+        "  ",
+        D,
+        "╭─ ",
+        link,
+        R,
+        "src/run.rs",
+        D,
+        ":2:22",
+        LINK_END,
+        R,
+        "\n",
+        D,
+        "1 │ fn run() {",
+        R,
+        "\n",
+        D,
+        "2 │     ",
+        R,
+        "let task ",
+        D,
+        "= ",
+        R,
+        "spawn",
+        D,
+        "(",
+        SPAN,
+        "async {",
+        R,
+        "\n",
+        "  ",
+        D,
+        "⋮",
+        R,
+        "\n",
+        D,
+        "5 │     ",
+        SPAN,
+        "}",
+        D,
+        ");",
+        R,
+        "\n",
+        "  ",
+        D,
+        "│     ╰─ ",
+        RED,
+        "this block",
+        R,
+        "\n",
+        "  ",
+        D,
+        "╰─ blaze explain ladder:async",
+        R,
+        "\n",
     ]
     .concat();
     same("truecolor 80", &run(truecolor(80)), &want);
@@ -364,7 +899,12 @@ error  an `async` block is not supported by this build of blaze yet
 }
 
 fn hung(text: &str, label: &'static str) -> String {
-    let unknown = finding(Severity::Error, "resolve:unknown", "cannot find `gamma_term`", span(text, "gamma_term", label));
+    let unknown = finding(
+        Severity::Error,
+        "resolve:unknown",
+        "cannot find `gamma_term`",
+        span(text, "gamma_term", label),
+    );
     draw("src/lib.rs", "/work/src/lib.rs", text, unknown, plain(40))
 }
 
@@ -403,14 +943,23 @@ error  cannot find `gamma_term`
   │   this function
   ╰─ blaze explain resolve:unknown
 ";
-    same("flush", &hung("                    gamma_term;\n", "this name is not in scope in this function"), want);
+    same(
+        "flush",
+        &hung("                    gamma_term;\n", "this name is not in scope in this function"),
+        want,
+    );
 }
 
 /// A message whose last row would hold one word: the word before it comes down too.
 #[test]
 fn a_message_never_ends_on_one_word() {
     let text = "fn f() {\n    use_after(value);\n}\n";
-    let moved = finding(Severity::Error, "borrow:moved", "the value is used here after it moves", span(text, "value", "moved before"));
+    let moved = finding(
+        Severity::Error,
+        "borrow:moved",
+        "the value is used here after it moves",
+        span(text, "value", "moved before"),
+    );
     let want = "\
 error  the value is used here after
        it moves
@@ -431,7 +980,15 @@ fn a_fix_names_a_command_only_where_one_applies_it() {
     let text = "fn names(people: &Vec<Person>) -> Vec<String> {\n    let people = people.clone();\n    people.len()\n}\n";
     let clone = span(text, ".clone()", "not needed");
     let fix = [Edit { start: clone.start, end: clone.end, insert: "" }];
-    let lint = Finding { fix: &fix, ..finding(Severity::Warning, "lint:clones", "this `.clone()` copies a vector that is only read", clone) };
+    let lint = Finding {
+        fix: &fix,
+        ..finding(
+            Severity::Warning,
+            "lint:clones",
+            "this `.clone()` copies a vector that is only read",
+            clone,
+        )
+    };
     let frame = |footer: &str| {
         [
             "warning  this `.clone()` copies a vector that is only read\n",
@@ -441,26 +998,54 @@ fn a_fix_names_a_command_only_where_one_applies_it() {
             "  │                        ^^^^^^^^\n",
             "  │                        ╰─ not needed\n",
             "+ │     let people = people[-.clone()-];\n",
-            "  ╰─ ", footer, " · blaze explain lint:clones\n",
+            "  ╰─ ",
+            footer,
+            " · blaze explain lint:clones\n",
         ]
         .concat()
     };
-    let by_hand = draw_fixes("src/names.rs", "/work/src/names.rs", text, lint, plain(80), Fixes::ByHand);
+    let by_hand =
+        draw_fixes("src/names.rs", "/work/src/names.rs", text, lint, plain(80), Fixes::ByHand);
     same("by hand", &by_hand, &frame("apply by hand"));
-    let command = draw_fixes("src/names.rs", "/work/src/names.rs", text, lint, plain(80), Fixes::Command);
+    let command =
+        draw_fixes("src/names.rs", "/work/src/names.rs", text, lint, plain(80), Fixes::Command);
     same("by command", &command, &frame("fix: blaze check --fix"));
 
     let line = |fixes| {
         let counts = Counts { warnings: 1, files: 1, fixable: 1, ..Counts::default() };
         let mut out = String::new();
-        closing_into(&mut out, &Closing { counts, checked: 1, nanos: 1_090_000, changed: None, fixes, coverage: None, fix_with: "" }, ansi(80));
+        closing_into(
+            &mut out,
+            &Closing {
+                counts,
+                checked: 1,
+                nanos: 1_090_000,
+                changed: None,
+                fixes,
+                coverage: None,
+                fix_with: "",
+            },
+            ansi(80),
+        );
         out.as_str().to_string()
     };
-    same("closing by hand", &line(Fixes::ByHand), &[WARNING, "1 warning", D, " · 1 file checked · 1.1 ms", R, "\n"].concat());
+    same(
+        "closing by hand",
+        &line(Fixes::ByHand),
+        &[WARNING, "1 warning", D, " · 1 file checked · 1.1 ms", R, "\n"].concat(),
+    );
     same(
         "closing by command",
         &line(Fixes::Command),
-        &[WARNING, "1 warning", D, " · 1 fixable: blaze check --fix · 1 file checked · 1.1 ms", R, "\n"].concat(),
+        &[
+            WARNING,
+            "1 warning",
+            D,
+            " · 1 fixable: blaze check --fix · 1 file checked · 1.1 ms",
+            R,
+            "\n",
+        ]
+        .concat(),
     );
     assert_eq!(Fixes::default(), Fixes::ByHand, "a caller that says nothing claims no command");
 }
@@ -484,7 +1069,8 @@ fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
 #[test]
 fn the_literals_tint_reads_on_every_background() {
     let (dark, white, ink, black) = ([0x1e; 3], [0xff; 3], [0xd4; 3], [0; 3]);
-    let says = |name: &str, value: f64, want: f64| assert!(value >= want, "{name}: {value:.2} < {want}");
+    let says =
+        |name: &str, value: f64, want: f64| assert!(value >= want, "{name}: {value:.2} < {want}");
     says("dark tint on #1e1e1e", contrast(TINT_DARK, dark), 4.5);
     says("ink over the dark tint", contrast(ink, TINT_DARK), 1.8);
     says("light tint on #ffffff", contrast(TINT_LIGHT, white), 4.5);
@@ -494,7 +1080,12 @@ fn the_literals_tint_reads_on_every_background() {
     // The values the report states, to two places.
     let at = |value: f64| (value * 100.0).round() / 100.0;
     assert_eq!(
-        [at(contrast(TINT_DARK, dark)), at(contrast(TINT_LIGHT, white)), at(contrast(TINT_UNKNOWN, dark)), at(contrast(TINT_UNKNOWN, white))],
+        [
+            at(contrast(TINT_DARK, dark)),
+            at(contrast(TINT_LIGHT, white)),
+            at(contrast(TINT_UNKNOWN, dark)),
+            at(contrast(TINT_UNKNOWN, white))
+        ],
         [5.82, 5.44, 4.49, 3.71]
     );
 

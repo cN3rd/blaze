@@ -46,10 +46,9 @@
 //! - `strings`: `strings_len` bytes of UTF-8 strings in row order, checked once by
 //!   [`VerifiedHeldBodies::check`].
 
-
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
-use blaze_ids::Hasher;
 use alloc::vec::Vec;
+use blaze_ids::Hasher;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::RecordBytes;
 
 use crate::names_record::{find_row, key_at, le32, record_end};
@@ -164,15 +163,25 @@ fn u32_of(n: usize, what: &'static str) -> Result<u32, HeldBodiesError> {
     u32::try_from(n).map_err(|_| HeldBodiesError::TooLarge { what })
 }
 
-fn put_str(strings: &mut RecordBytes, s: &str, what: &'static str) -> Result<(u32, u32), HeldBodiesError> {
-    record_end(strings.len(), s.len(), 1).ok_or(HeldBodiesError::TooLarge { what: "HeldBodies strings" })?;
+fn put_str(
+    strings: &mut RecordBytes,
+    s: &str,
+    what: &'static str,
+) -> Result<(u32, u32), HeldBodiesError> {
+    record_end(strings.len(), s.len(), 1)
+        .ok_or(HeldBodiesError::TooLarge { what: "HeldBodies strings" })?;
     let at = u32_of(strings.len(), "HeldBodies strings")?;
     let len = u32_of(s.len(), what)?;
     strings.extend_from_slice(s.as_bytes());
     Ok((at, len))
 }
 
-fn check_zeros(bytes: &[u8], start: usize, end: usize, what: &'static str) -> Result<(), HeldBodiesError> {
+fn check_zeros(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    what: &'static str,
+) -> Result<(), HeldBodiesError> {
     let Some(slice) = bytes.get(start..end) else {
         return Err(HeldBodiesError::Past { what, at: start });
     };
@@ -184,10 +193,14 @@ fn check_zeros(bytes: &[u8], start: usize, end: usize, what: &'static str) -> Re
 
 /// Encodes `rows` (in any order — sorted strictly by `key` before emission) into a deterministic
 /// 16-aligned `BZHB` v2 record buffer (Rule 25).
-pub fn write_rows(krate: CrateItemKey, rows: &[HeldBodyRow<'_>]) -> Result<RecordBytes, HeldBodiesError> {
+pub fn write_rows(
+    krate: CrateItemKey,
+    rows: &[HeldBodyRow<'_>],
+) -> Result<RecordBytes, HeldBodiesError> {
     let rows_off = HEADER;
     // Both the header and each row occupy whole alignment units.
-    let strings_off = record_end(rows_off, rows.len(), ROW_WIDTH).ok_or(HeldBodiesError::TooLarge { what: "rows section" })?;
+    let strings_off = record_end(rows_off, rows.len(), ROW_WIDTH)
+        .ok_or(HeldBodiesError::TooLarge { what: "rows section" })?;
     let mut order = {
         let mut order = Vec::with_capacity(rows.len());
         order.extend(0..rows.len());
@@ -219,7 +232,8 @@ pub fn write_rows(krate: CrateItemKey, rows: &[HeldBodyRow<'_>]) -> Result<Recor
             None => (false, 0u32, 0u32),
         };
         let is_exp = matches!(r.source, HeldBodySource::Expansion(_));
-        let flags = (if is_exp { FLAG_EXPANSION } else { 0 }) | (if has_dir { FLAG_INCLUDED_DIR } else { 0 });
+        let flags = (if is_exp { FLAG_EXPANSION } else { 0 })
+            | (if has_dir { FLAG_INCLUDED_DIR } else { 0 });
         if r.cut == Some(NONE) {
             return Err(HeldBodiesError::TooLarge { what: "HeldBodies textual cut" });
         }
@@ -244,7 +258,9 @@ pub fn write_rows(krate: CrateItemKey, rows: &[HeldBodyRow<'_>]) -> Result<Recor
         }
     }
 
-    let total = strings_off.checked_add(strings.len()).filter(|&n| isize::try_from(n).is_ok())
+    let total = strings_off
+        .checked_add(strings.len())
+        .filter(|&n| isize::try_from(n).is_ok())
         .ok_or(HeldBodiesError::TooLarge { what: "HeldBodies record" })?;
 
     let row_count_u32 = u32_of(rows.len(), "row count")?;
@@ -289,13 +305,19 @@ pub fn write(names: &CrateNames<'_>) -> Result<RecordBytes, HeldBodiesError> {
         let src = &body.src;
         let (source, text_start, text_len) = match body.writer {
             None => {
-                let file_idx = usize::try_from(src.loc.file).map_err(|_| HeldBodiesError::SourceMissing { key: src.key })?;
-                let file = names.files.get(file_idx).ok_or(HeldBodiesError::SourceMissing { key: src.key })?;
-                let (start, len) = subslice_span(file.text, src.text).ok_or(HeldBodiesError::TextNotInSource { key: src.key })?;
+                let file_idx = usize::try_from(src.loc.file)
+                    .map_err(|_| HeldBodiesError::SourceMissing { key: src.key })?;
+                let file = names
+                    .files
+                    .get(file_idx)
+                    .ok_or(HeldBodiesError::SourceMissing { key: src.key })?;
+                let (start, len) = subslice_span(file.text, src.text)
+                    .ok_or(HeldBodiesError::TextNotInSource { key: src.key })?;
                 (HeldBodySource::File(src.loc.file), start, len)
             }
             Some(writer) => {
-                let (start, len) = subslice_span(writer.made.text, src.text).ok_or(HeldBodiesError::TextNotInSource { key: src.key })?;
+                let (start, len) = subslice_span(writer.made.text, src.text)
+                    .ok_or(HeldBodiesError::TextNotInSource { key: src.key })?;
                 (HeldBodySource::Expansion(writer.call), start, len)
             }
         };
@@ -332,26 +354,40 @@ impl Head {
         if bytes.as_ptr().align_offset(ALIGN) != 0 {
             return Err(HeldBodiesError::Unaligned);
         }
-        if bytes.len() < HEADER || bytes.get(..4) != Some(MAGIC.as_slice()) || le32(bytes, 4) != VERSION {
+        if bytes.len() < HEADER
+            || bytes.get(..4) != Some(MAGIC.as_slice())
+            || le32(bytes, 4) != VERSION
+        {
             return Err(HeldBodiesError::NotThisRecord);
         }
         check_zeros(bytes, 56, HEADER, "header pad")?;
         let crate_key = CrateItemKey(key_at(bytes, 8).0);
-        let row_count = usize::try_from(le32(bytes, 40)).map_err(|_| HeldBodiesError::TooLarge { what: "row count" })?;
-        let rows_off = usize::try_from(le32(bytes, 44)).map_err(|_| HeldBodiesError::TooLarge { what: "rows offset" })?;
-        let strings_len = usize::try_from(le32(bytes, 48)).map_err(|_| HeldBodiesError::TooLarge { what: "strings length" })?;
-        let strings_off = usize::try_from(le32(bytes, 52)).map_err(|_| HeldBodiesError::TooLarge { what: "strings offset" })?;
+        let row_count = usize::try_from(le32(bytes, 40))
+            .map_err(|_| HeldBodiesError::TooLarge { what: "row count" })?;
+        let rows_off = usize::try_from(le32(bytes, 44))
+            .map_err(|_| HeldBodiesError::TooLarge { what: "rows offset" })?;
+        let strings_len = usize::try_from(le32(bytes, 48))
+            .map_err(|_| HeldBodiesError::TooLarge { what: "strings length" })?;
+        let strings_off = usize::try_from(le32(bytes, 52))
+            .map_err(|_| HeldBodiesError::TooLarge { what: "strings offset" })?;
 
         if rows_off != HEADER {
             return Err(HeldBodiesError::Layout { what: "rows_off", at: 44 });
         }
-        let rows_bytes = row_count.checked_mul(ROW_WIDTH).ok_or(HeldBodiesError::Past { what: "rows", at: 40 })?;
-        let rows_end = rows_off.checked_add(rows_bytes).filter(|&e| e <= bytes.len()).ok_or(HeldBodiesError::Past { what: "rows", at: 40 })?;
+        let rows_bytes = row_count
+            .checked_mul(ROW_WIDTH)
+            .ok_or(HeldBodiesError::Past { what: "rows", at: 40 })?;
+        let rows_end = rows_off
+            .checked_add(rows_bytes)
+            .filter(|&e| e <= bytes.len())
+            .ok_or(HeldBodiesError::Past { what: "rows", at: 40 })?;
         if crate::names_record::padded_end(rows_end) != Some(strings_off) {
             return Err(HeldBodiesError::Layout { what: "strings_off", at: 52 });
         }
         check_zeros(bytes, rows_end, strings_off, "rows section pad")?;
-        let end = strings_off.checked_add(strings_len).ok_or(HeldBodiesError::Past { what: "strings", at: 48 })?;
+        let end = strings_off
+            .checked_add(strings_len)
+            .ok_or(HeldBodiesError::Past { what: "strings", at: 48 })?;
         if end != bytes.len() {
             return Err(HeldBodiesError::Layout { what: "strings_len", at: 48 });
         }
@@ -372,14 +408,17 @@ impl<'a> VerifiedHeldBodies<'a> {
     /// bounds, zero pads, strictly increasing `key` order, valid flags, and UTF-8 strings.
     pub fn check(bytes: &'a [u8]) -> Result<VerifiedHeldBodies<'a>, HeldBodiesError> {
         let head = Head::read(bytes)?;
-        let strings = core::str::from_utf8(&bytes[head.strings_off..])
-            .map_err(|error| HeldBodiesError::Utf8 { what: "strings", at: head.strings_off + error.valid_up_to() })?;
+        let strings = core::str::from_utf8(&bytes[head.strings_off..]).map_err(|error| {
+            HeldBodiesError::Utf8 { what: "strings", at: head.strings_off + error.valid_up_to() }
+        })?;
         let mut strings_end = 0usize;
         for i in 0..head.row_count {
             let row = head.rows_off + i * ROW_WIDTH;
             if i > 0 {
                 let prev = head.rows_off + (i - 1) * ROW_WIDTH;
-                let (Some(prev_key), Some(cur_key)) = (bytes.get(prev..prev + 32), bytes.get(row..row + 32)) else {
+                let (Some(prev_key), Some(cur_key)) =
+                    (bytes.get(prev..prev + 32), bytes.get(row..row + 32))
+                else {
                     return Err(HeldBodiesError::Past { what: "row key", at: row });
                 };
                 if prev_key >= cur_key {
@@ -397,8 +436,10 @@ impl<'a> VerifiedHeldBodies<'a> {
                 check_zeros(bytes, row + 124, row + 152, "file source pad")?;
             }
 
-            let written_at = usize::try_from(le32(bytes, row + 160)).map_err(|_| HeldBodiesError::TooLarge { what: "written_at" })?;
-            let written_len = usize::try_from(le32(bytes, row + 164)).map_err(|_| HeldBodiesError::TooLarge { what: "written_len" })?;
+            let written_at = usize::try_from(le32(bytes, row + 160))
+                .map_err(|_| HeldBodiesError::TooLarge { what: "written_at" })?;
+            let written_len = usize::try_from(le32(bytes, row + 164))
+                .map_err(|_| HeldBodiesError::TooLarge { what: "written_len" })?;
             if written_at != strings_end {
                 return Err(HeldBodiesError::Misplaced { what: "written", at: row + 160 });
             }
@@ -411,8 +452,10 @@ impl<'a> VerifiedHeldBodies<'a> {
             }
             strings_end = w_end;
 
-            let dir_at = usize::try_from(le32(bytes, row + 168)).map_err(|_| HeldBodiesError::TooLarge { what: "dir_at" })?;
-            let dir_len = usize::try_from(le32(bytes, row + 172)).map_err(|_| HeldBodiesError::TooLarge { what: "dir_len" })?;
+            let dir_at = usize::try_from(le32(bytes, row + 168))
+                .map_err(|_| HeldBodiesError::TooLarge { what: "dir_at" })?;
+            let dir_len = usize::try_from(le32(bytes, row + 172))
+                .map_err(|_| HeldBodiesError::TooLarge { what: "dir_len" })?;
             if flags & FLAG_INCLUDED_DIR != 0 {
                 if dir_at != strings_end {
                     return Err(HeldBodiesError::Misplaced { what: "included_dir", at: row + 168 });
@@ -426,7 +469,10 @@ impl<'a> VerifiedHeldBodies<'a> {
                 }
                 strings_end = d_end;
             } else if dir_at != 0 || dir_len != 0 {
-                return Err(HeldBodiesError::BadByte { what: "unused included_dir range", at: row + 168 });
+                return Err(HeldBodiesError::BadByte {
+                    what: "unused included_dir range",
+                    at: row + 168,
+                });
             }
         }
         if strings_end != head.strings_len {
@@ -651,24 +697,36 @@ mod tests {
         split[HEADER + 168..HEADER + 172].copy_from_slice(&1u32.to_le_bytes());
         split[HEADER + 172..HEADER + 176].copy_from_slice(&2u32.to_le_bytes());
         let split = aligned_buf(&split, bump);
-        assert!(matches!(VerifiedHeldBodies::check(split), Err(HeldBodiesError::Utf8 { what: "written", .. })));
+        assert!(matches!(
+            VerifiedHeldBodies::check(split),
+            Err(HeldBodiesError::Utf8 { what: "written", .. })
+        ));
         let lazy = VerifiedHeldBodies::check_header(split).expect("valid header");
         assert_eq!(HeldBodiesRecord::open(lazy).at(0), None);
 
         // Duplicate key rejected.
-        assert_eq!(write_rows(krate, &[row_a, row_a]).err(), Some(HeldBodiesError::DuplicateKey { key: row_a.key }));
+        assert_eq!(
+            write_rows(krate, &[row_a, row_a]).err(),
+            Some(HeldBodiesError::DuplicateKey { key: row_a.key })
+        );
 
         // Corrupt flag byte rejected by full check.
         let mut bad = <[_]>::to_vec(aligned);
         bad[HEADER + 116] = 0x04;
         let bad_aligned = aligned_buf(&bad, bump);
-        assert!(matches!(VerifiedHeldBodies::check(bad_aligned), Err(HeldBodiesError::BadByte { what: "row flags", .. })));
+        assert!(matches!(
+            VerifiedHeldBodies::check(bad_aligned),
+            Err(HeldBodiesError::BadByte { what: "row flags", .. })
+        ));
 
         // Wrong version rejected.
         let mut old_ver = <[_]>::to_vec(aligned);
         old_ver[4..8].copy_from_slice(&1u32.to_le_bytes());
         let old_aligned = aligned_buf(&old_ver, bump);
-        assert_eq!(VerifiedHeldBodies::check(old_aligned).err(), Some(HeldBodiesError::NotThisRecord));
+        assert_eq!(
+            VerifiedHeldBodies::check(old_aligned).err(),
+            Some(HeldBodiesError::NotThisRecord)
+        );
     }
 
     #[test]

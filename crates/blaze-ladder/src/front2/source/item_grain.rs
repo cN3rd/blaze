@@ -12,7 +12,11 @@ impl<'n> Records<'n> {
     pub(super) fn row_now(&'n self, krate: usize, key: ItemKey) -> Option<ItemRow<'n>> {
         let row = self.read(krate, self.items_of(krate)?.item(key))??;
         let Some(span) = row.text else {
-            self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: ItemsRecordError::NoPlace { key } });
+            self.log.put(SourceError::Items {
+                krate,
+                name: self.log.name(krate),
+                error: ItemsRecordError::NoPlace { key },
+            });
             return None;
         };
         if matches!(span.at, At::Expansion(_)) {
@@ -25,7 +29,12 @@ impl<'n> Records<'n> {
         self.read(krate, self.items.text(krate, span))
     }
 
-    pub(super) fn member_now(&'n self, krate: usize, owner: ItemKey, member: &MemberRow<'n>) -> Option<(ItemIndex, &'n str)> {
+    pub(super) fn member_now(
+        &'n self,
+        krate: usize,
+        owner: ItemKey,
+        member: &MemberRow<'n>,
+    ) -> Option<(ItemIndex, &'n str)> {
         let text = self.read(krate, self.items.member_text(owner, member))?;
         Some((member.outline, text))
     }
@@ -40,7 +49,11 @@ impl<'n> Records<'n> {
     pub fn try_file_now(&'n self, krate: usize, file: u32) -> Result<&'n str, ItemsRecordError> {
         let result = self.items.file_now(krate, file);
         if let Err(error) = &result {
-            self.log.put(SourceError::Items { krate, name: self.log.name(krate), error: error.clone() });
+            self.log.put(SourceError::Items {
+                krate,
+                name: self.log.name(krate),
+                error: error.clone(),
+            });
         }
         result
     }
@@ -51,7 +64,15 @@ impl Log<'_> {
     /// file): what reading at item grain removes for an edit inside a body. Counted over the
     /// errors kept ([`super::MOST_ERRORS`]).
     pub fn stale_files(&self) -> usize {
-        self.errors().iter().filter(|e| matches!(e, SourceError::Items { error: ItemsRecordError::Stale { file: Some(_), .. }, .. })).count()
+        self.errors()
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    SourceError::Items { error: ItemsRecordError::Stale { file: Some(_), .. }, .. }
+                )
+            })
+            .count()
     }
 
     /// How many items so far were refused at item grain ([`SourceError::ItemStale`]: their chain

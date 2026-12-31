@@ -5,8 +5,10 @@ use super::{
     MinimizedMachineGraph, NONE_U16, StateEquivalenceMap, StateMappingEntry,
     UnverifiedMinimization, to_u16, verify_minimality_with_terminals,
 };
+use crate::graph::{
+    EdgeKind, GraphEdge, HandleOp, MAX_GRAPH_STATES, MachineGraph, StateId, StateNode,
+};
 use arrayvec::ArrayVec;
-use crate::graph::{EdgeKind, GraphEdge, HandleOp, MAX_GRAPH_STATES, MachineGraph, StateId, StateNode};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct TransitionSymbol {
@@ -93,7 +95,11 @@ pub fn minimize_graph_with_terminals_unverified(
             let is_cancel_cleanup = matches!(edge.kind, EdgeKind::CancelCleanup { .. });
             let sym = intern_symbol(
                 &mut symbols,
-                TransitionSymbol { is_cancel_cleanup, handle_op: edge.handle_op, label: edge.label },
+                TransitionSymbol {
+                    is_cancel_cleanup,
+                    handle_op: edge.handle_op,
+                    label: edge.label,
+                },
             )?;
             let de = DenseEdge { from: u, to: v, sym };
             let row_edges = dense_edges.as_slice().get(first_edge..).ok_or(INVALID_METADATA)?;
@@ -368,7 +374,11 @@ pub fn minimize_graph_with_terminals_unverified(
             let edge = *graph.edges.get(i).ok_or(INVALID_METADATA)?;
             let kind = match edge.kind {
                 EdgeKind::Ask { to } | EdgeKind::CancelCleanup { to } => {
-                    let v = index.target.get(i).copied().flatten()
+                    let v = index
+                        .target
+                        .get(i)
+                        .copied()
+                        .flatten()
                         .ok_or(MinimizeError::InvalidEdgeTarget { from: edge.from, to })?;
                     let rank = *index.rank.get(v).ok_or(INVALID_METADATA)?;
                     let target = StateId(*classes.get(usize::from(rank)).ok_or(INVALID_METADATA)?);
@@ -396,10 +406,5 @@ pub fn minimize_graph_with_terminals_unverified(
         edges: min_edges,
     };
 
-    Ok(UnverifiedMinimization {
-        graph: minimized_graph,
-        map,
-        refinement_splits,
-        deterministic,
-    })
+    Ok(UnverifiedMinimization { graph: minimized_graph, map, refinement_splits, deterministic })
 }

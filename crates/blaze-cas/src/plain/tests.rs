@@ -32,9 +32,9 @@ use std::{
     time::Duration,
 };
 
+use crate::instructions::{Completion, Done, Effect, Executor, Tag as EffectTag};
+use crate::storage::{FaultIo as Sim, Faults};
 use blaze_core::{FileName, IoError, wait::Deadline};
-use crate::storage::{Faults, FaultIo as Sim};
-use crate::instructions::{Completion, Done, Executor, Effect, Tag as EffectTag};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     exec::RecordRef,
@@ -51,7 +51,11 @@ use blaze_sim::{Config as SimConfig, Tape};
 
 use super::{
     Serial,
-    core::{CLEANUP_SLICES_MOST, CURSOR_BYTES, Committed, INDEX_CHUNK, INDEX_PIECE, MERGE_BUFFER, MERGE_CHUNKS_IN_FLIGHT, Plain, PlainConfig, Plant, Sliced, TAGS, TIER_FLOOR_BYTES, TIER_SEGMENTS_MOST, TierPlant, TierRow, Tiers},
+    core::{
+        CLEANUP_SLICES_MOST, CURSOR_BYTES, Committed, INDEX_CHUNK, INDEX_PIECE, MERGE_BUFFER,
+        MERGE_CHUNKS_IN_FLIGHT, Plain, PlainConfig, Plant, Sliced, TAGS, TIER_FLOOR_BYTES,
+        TIER_SEGMENTS_MOST, TierPlant, TierRow, Tiers,
+    },
     driven::{Cut, Driven, LocalDir},
     format::{self, Entry, FORMAT, SEGMENT_FORMAT, Slot, check_segment, seal_segment},
     handle::{LaneId, PlainStore},
@@ -180,7 +184,11 @@ impl Meter {
             }
         }
         let Effect::WriteAt { file, bytes, tag, .. } = effect else { return };
-        let segment = file.as_str().rsplit('/').next().is_some_and(|leaf| leaf.starts_with("stage-") || leaf.starts_with("seg-"));
+        let segment = file
+            .as_str()
+            .rsplit('/')
+            .next()
+            .is_some_and(|leaf| leaf.starts_with("stage-") || leaf.starts_with("seg-"));
         if !self.on || !segment {
             return;
         }
@@ -216,7 +224,13 @@ impl Meter {
     /// chunk, no more than the buffer of records in flight; no more than one index chunk in
     /// flight; and the core built no more than one index chunk and `inputs` cursors at once
     /// (`held`, what it said: `Plain::take_merge_held_most`).
-    fn within(&self, buffer: u64, index_chunk: u64, held: u64, inputs: usize) -> Result<(), String> {
+    fn within(
+        &self,
+        buffer: u64,
+        index_chunk: u64,
+        held: u64,
+        inputs: usize,
+    ) -> Result<(), String> {
         let chunk = buffer / u64::from(MERGE_CHUNKS_IN_FLIGHT);
         if self.write_most > chunk || self.alive_most > buffer {
             return Err(format!(
@@ -226,7 +240,8 @@ impl Meter {
         }
         // One chunk of whole entries: `index_chunk / ENTRY` of them.
         let index_most = (index_chunk / ENTRY_BYTES).max(1) * ENTRY_BYTES;
-        let held_most = index_most + must_ok(u64::try_from(inputs), "value fits u64") * CURSOR_BYTES;
+        let held_most =
+            index_most + must_ok(u64::try_from(inputs), "value fits u64") * CURSOR_BYTES;
         if self.index_alive_most > index_most || held > held_most {
             return Err(format!(
                 "the merge meter: a compaction's copy held {} bytes of its index in flight at once (largest write {}) and built {held} at once, past one INDEX_CHUNK = {index_most} and {inputs} cursors ({held_most})",
@@ -261,24 +276,82 @@ enum Kind {
 fn kind_of(effect: &Effect) -> Kind {
     match effect {
         // A flip's slot: 64 bytes in place in the head, not the blank of the other slot.
-        Effect::WriteAt { file, bytes, .. } if file.as_str().ends_with("/head") && bytes.len() == format::SLOT && bytes.iter().any(|it| *it != 0) => Kind::Slot,
+        Effect::WriteAt { file, bytes, .. }
+            if file.as_str().ends_with("/head")
+                && bytes.len() == format::SLOT
+                && bytes.iter().any(|it| *it != 0) =>
+        {
+            Kind::Slot
+        }
         Effect::Remove { .. } => Kind::At(Place::Remove),
         Effect::Map { .. } => Kind::At(Place::Map),
         Effect::Sync { file, .. } if file.as_str().ends_with("/head") => Kind::At(Place::HeadSync),
-        Effect::ReadAll { .. } | Effect::Read { .. } | Effect::ReadInto { .. } | Effect::ReadMany { .. } | Effect::WriteFrom { .. }
-        | Effect::ReadLink { .. } | Effect::Append { .. } | Effect::Sync { .. } | Effect::Barrier { .. } | Effect::WriteBack { .. }
-        | Effect::SyncDir { .. } | Effect::Truncate { .. } | Effect::Write { .. } | Effect::WriteUnsynced { .. } | Effect::List { .. }
-        | Effect::WriteAt { .. } | Effect::Rename { .. } | Effect::RenameUnsynced { .. } | Effect::Mode { .. } | Effect::Seal { .. }
-        | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. } | Effect::CopyData { .. }
-        | Effect::Link { .. } | Effect::Stat { .. } | Effect::Lstat { .. } | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
-        | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. } | Effect::Flush { .. }
-        | Effect::Timer { .. } | Effect::MapWrite { .. } | Effect::Spawn { .. } | Effect::Kill { .. } | Effect::Listen { .. }
-        | Effect::Unlisten { .. } | Effect::Connect { .. } | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-        | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
-        | Effect::Resolve { .. } | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. } | Effect::Random { .. }
-        | Effect::Roots { .. } | Effect::MakeDir { .. } | Effect::RemoveDir { .. } | Effect::Ancestors { .. } | Effect::Above { .. }
-        | Effect::Allocate { .. } | Effect::Discard { .. } | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. }
-        | Effect::TruncateExisting { .. } | Effect::SyncExisting { .. } => Kind::Other,
+        Effect::ReadAll { .. }
+        | Effect::Read { .. }
+        | Effect::ReadInto { .. }
+        | Effect::ReadMany { .. }
+        | Effect::WriteFrom { .. }
+        | Effect::ReadLink { .. }
+        | Effect::Append { .. }
+        | Effect::Sync { .. }
+        | Effect::Barrier { .. }
+        | Effect::WriteBack { .. }
+        | Effect::SyncDir { .. }
+        | Effect::Truncate { .. }
+        | Effect::Write { .. }
+        | Effect::WriteUnsynced { .. }
+        | Effect::List { .. }
+        | Effect::WriteAt { .. }
+        | Effect::Rename { .. }
+        | Effect::RenameUnsynced { .. }
+        | Effect::Mode { .. }
+        | Effect::Seal { .. }
+        | Effect::Private { .. }
+        | Effect::Times { .. }
+        | Effect::Clone { .. }
+        | Effect::CopyData { .. }
+        | Effect::Link { .. }
+        | Effect::Stat { .. }
+        | Effect::Lstat { .. }
+        | Effect::Lock { .. }
+        | Effect::Unlock { .. }
+        | Effect::Watch { .. }
+        | Effect::Journal { .. }
+        | Effect::Unwatch { .. }
+        | Effect::Stamp { .. }
+        | Effect::Entries { .. }
+        | Effect::Flush { .. }
+        | Effect::Timer { .. }
+        | Effect::MapWrite { .. }
+        | Effect::Spawn { .. }
+        | Effect::Kill { .. }
+        | Effect::Listen { .. }
+        | Effect::Unlisten { .. }
+        | Effect::Connect { .. }
+        | Effect::Recv { .. }
+        | Effect::Send { .. }
+        | Effect::Hangup { .. }
+        | Effect::Bind { .. }
+        | Effect::SendTo { .. }
+        | Effect::RecvFrom { .. }
+        | Effect::Unbind { .. }
+        | Effect::Resolve { .. }
+        | Effect::ReadStdin { .. }
+        | Effect::WriteOut { .. }
+        | Effect::Now { .. }
+        | Effect::Random { .. }
+        | Effect::Roots { .. }
+        | Effect::MakeDir { .. }
+        | Effect::RemoveDir { .. }
+        | Effect::Ancestors { .. }
+        | Effect::Above { .. }
+        | Effect::Allocate { .. }
+        | Effect::Discard { .. }
+        | Effect::ReadAdvise { .. }
+        | Effect::Swap { .. }
+        | Effect::WriteMany { .. }
+        | Effect::TruncateExisting { .. }
+        | Effect::SyncExisting { .. } => Kind::Other,
     }
 }
 
@@ -297,7 +370,16 @@ impl<'f> Actor<'f> {
         let mut store = Plain::planted(cfg, root, plant);
         let mut effects = Vec::new();
         store.open_whole(&mut effects);
-        Actor { tags, store, effects, inject, armed: false, fired: false, kinds: BTreeMap::new(), meter: Meter::default() }
+        Actor {
+            tags,
+            store,
+            effects,
+            inject,
+            armed: false,
+            fired: false,
+            kinds: BTreeMap::new(),
+            meter: Meter::default(),
+        }
     }
 
     /// Before submit: what each effect asked is, when this actor injects; the merge meter's
@@ -320,7 +402,9 @@ impl<'f> Actor<'f> {
             self.armed = true;
         } else if self.armed && !self.fired && kind == Kind::At(place) {
             self.fired = true;
-            completion.done = Done::Failed(IoError(format!("injected by the test: {place:?} after the flip's slot landed")));
+            completion.done = Done::Failed(IoError(format!(
+                "injected by the test: {place:?} after the flip's slot landed"
+            )));
         }
     }
 }
@@ -339,7 +423,13 @@ fn run(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>) -> boo
 /// [`run`], each effect asked and each completion taken written to `trace` when there is one.
 /// The trace only observes: every statement of the untraced run is the same, in the same
 /// order, and the trace reads (never takes) what the run holds.
-fn run_traced(sim: &mut Sim, actors: &mut [Actor<'_>], budget: &mut Option<u32>, taken: &mut u32, trace: &mut Option<Trace>) -> bool {
+fn run_traced(
+    sim: &mut Sim,
+    actors: &mut [Actor<'_>],
+    budget: &mut Option<u32>,
+    taken: &mut u32,
+    trace: &mut Option<Trace>,
+) -> bool {
     let mut owners = Map::with_capacity_and_hasher(actors.len(), BuildKeyHasher::default());
     for (i, actor) in actors.iter().enumerate() {
         assert_eq!(actor.tags % TAGS, 0);
@@ -445,7 +535,12 @@ fn reader_traced<'f>(
         if let Some(trace) = trace {
             trace.cast = vec![format!("reader {n} attempt {attempt}")];
         }
-        let mut it = [Actor::injecting(cfg(n, boot, durable, root), root, plant, if attempt == 0 { inject } else { None })];
+        let mut it = [Actor::injecting(
+            cfg(n, boot, durable, root),
+            root,
+            plant,
+            if attempt == 0 { inject } else { None },
+        )];
         assert!(run_traced(sim, &mut it, &mut None, taken, trace));
         let [mut it] = it;
         if let Some(trace) = trace {
@@ -456,7 +551,11 @@ fn reader_traced<'f>(
                 it.store.handed();
                 return it;
             }
-            Some(why) => assert!(injected(why), "a reader broke on its own: {why}\n\nthe run, traced (when it is):\n{}", trace.as_ref().map(Trace::render).unwrap_or_default()),
+            Some(why) => assert!(
+                injected(why),
+                "a reader broke on its own: {why}\n\nthe run, traced (when it is):\n{}",
+                trace.as_ref().map(Trace::render).unwrap_or_default()
+            ),
         }
     }
     panic!("no reader opened in 50 tries");
@@ -465,7 +564,12 @@ fn reader_traced<'f>(
 /// The flip that clears the marks of the losses `actor`'s handed report named, run (none when
 /// it named none): whether the marks are cleared (`false`: an injected failure stopped it, and
 /// the marks stay for the next open to report again).
-fn acknowledged(sim: &mut Sim, actor: &mut Actor<'_>, taken: &mut u32, trace: &mut Option<Trace>) -> bool {
+fn acknowledged(
+    sim: &mut Sim,
+    actor: &mut Actor<'_>,
+    taken: &mut u32,
+    trace: &mut Option<Trace>,
+) -> bool {
     if !actor.store.acknowledge(&mut actor.effects) {
         return true;
     }
@@ -488,7 +592,9 @@ fn reader<'f>(sim: &mut Sim, n: u64, boot: u64, root: &'f Global) -> Actor<'f> {
 }
 
 /// The segments a report names lost.
-fn named_lost<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>) ->BTreeSet<u64> {
+fn named_lost<A: Allocator + Clone + core::alloc::AllocatorClone>(
+    store: &Plain<A>,
+) -> BTreeSet<u64> {
     store.report().lost.iter().filter_map(|it| it.segment).collect()
 }
 
@@ -508,41 +614,99 @@ struct Asked {
 enum Event {
     /// A completion handed to its store; `index` counts the completions taken since the trace
     /// began, from 1 (the scenario's budget counts the same ones).
-    Done { index: u32, who: String, tag: u64, asked: String, outcome: String },
+    Done {
+        index: u32,
+        who: String,
+        tag: u64,
+        asked: String,
+        outcome: String,
+    },
     /// The completion the power cut fell on: taken from the disk, never handed to its store.
-    Cut { index: u32, who: String, tag: u64, asked: String, outcome: String },
+    Cut {
+        index: u32,
+        who: String,
+        tag: u64,
+        asked: String,
+        outcome: String,
+    },
     /// Completed on the disk in the same poll as the cut, after it: never handed to its store.
-    Unseen { who: String, tag: u64, asked: String, outcome: String },
+    Unseen {
+        who: String,
+        tag: u64,
+        asked: String,
+        outcome: String,
+    },
     /// Asked and not completed when the power went.
-    InFlight { who: String, tag: u64, asked: String },
+    InFlight {
+        who: String,
+        tag: u64,
+        asked: String,
+    },
     /// Pushed by a store and never submitted: the power went first.
-    Unsubmitted { who: String, tag: u64, asked: String },
+    Unsubmitted {
+        who: String,
+        tag: u64,
+        asked: String,
+    },
     /// A store stopped, at the completion before this event.
-    Broke { who: String, why: String },
+    Broke {
+        who: String,
+        why: String,
+    },
     /// The test's own steps: a writer's puts, what `commit` returned, what `take_committed`
     /// gave after the run.
-    Put { who: String, keys: String },
-    Commit { who: String, returned: String },
-    Committed { who: String, outcome: String },
+    Put {
+        who: String,
+        keys: String,
+    },
+    Commit {
+        who: String,
+        returned: String,
+    },
+    Committed {
+        who: String,
+        outcome: String,
+    },
     Crash,
     /// After the power cut: a file as it survived (pure reads of the simulated disk).
-    Disk { file: String, says: String },
+    Disk {
+        file: String,
+        says: String,
+    },
     /// A store's open ended: what it read and chose.
-    Opened { who: String, says: String },
+    Opened {
+        who: String,
+        says: String,
+    },
 }
 
 impl core::fmt::Display for Event {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Event::Done { index, who, tag, asked, outcome } => write!(f, "#{index:<4} {who:<18} t{tag:<6} {asked} -> {outcome}"),
-            Event::Cut { index, who, tag, asked, outcome } => write!(f, "#{index:<4} {who:<18} t{tag:<6} {asked} -> {outcome}  [POWER CUT HERE: never handed to the store]"),
-            Event::Unseen { who, tag, asked, outcome } => write!(f, "      {who:<18} t{tag:<6} {asked} -> {outcome}  [landed after the cut's completion, never handed to the store]"),
-            Event::InFlight { who, tag, asked } => write!(f, "      {who:<18} t{tag:<6} {asked}  [in flight at the cut]"),
-            Event::Unsubmitted { who, tag, asked } => write!(f, "      {who:<18} t{tag:<6} {asked}  [pushed, never submitted: the cut came first]"),
+            Event::Done { index, who, tag, asked, outcome } => {
+                write!(f, "#{index:<4} {who:<18} t{tag:<6} {asked} -> {outcome}")
+            }
+            Event::Cut { index, who, tag, asked, outcome } => write!(
+                f,
+                "#{index:<4} {who:<18} t{tag:<6} {asked} -> {outcome}  [POWER CUT HERE: never handed to the store]"
+            ),
+            Event::Unseen { who, tag, asked, outcome } => write!(
+                f,
+                "      {who:<18} t{tag:<6} {asked} -> {outcome}  [landed after the cut's completion, never handed to the store]"
+            ),
+            Event::InFlight { who, tag, asked } => {
+                write!(f, "      {who:<18} t{tag:<6} {asked}  [in flight at the cut]")
+            }
+            Event::Unsubmitted { who, tag, asked } => write!(
+                f,
+                "      {who:<18} t{tag:<6} {asked}  [pushed, never submitted: the cut came first]"
+            ),
             Event::Broke { who, why } => write!(f, "  ** {who} broke: {why}"),
             Event::Put { who, keys } => write!(f, "  >> {who} put {keys}"),
             Event::Commit { who, returned } => write!(f, "  >> {who} commit() returned {returned}"),
-            Event::Committed { who, outcome } => write!(f, "  >> {who} take_committed() = {outcome}"),
+            Event::Committed { who, outcome } => {
+                write!(f, "  >> {who} take_committed() = {outcome}")
+            }
             Event::Crash => write!(f, "  == sim.crash()"),
             Event::Disk { file, says } => write!(f, "  disk {file}: {says}"),
             Event::Opened { who, says } => write!(f, "  >> {who} opened: {says}"),
@@ -603,7 +767,11 @@ impl Trace {
         match asked {
             Some(asked) => {
                 let outcome = outcome(&asked, &completion.done);
-                (self.who(asked.who), format!("{} {}{}", asked.kind, asked.file, asked.what), outcome)
+                (
+                    self.who(asked.who),
+                    format!("{} {}{}", asked.kind, asked.file, asked.what),
+                    outcome,
+                )
             }
             None => ("?".into(), "(not seen asked)".into(), format!("{:?}", completion.done)),
         }
@@ -619,7 +787,11 @@ impl Trace {
             let tag = completion.tag.0;
             let k = seen.entry(tag).or_insert(0);
             let rendered = match self.asked.get(&tag).and_then(|queue| queue.get(*k)) {
-                Some(asked) => (self.who(asked.who), format!("{} {}{}", asked.kind, asked.file, asked.what), outcome(asked, &completion.done)),
+                Some(asked) => (
+                    self.who(asked.who),
+                    format!("{} {}{}", asked.kind, asked.file, asked.what),
+                    outcome(asked, &completion.done),
+                ),
                 None => ("?".into(), "(not seen asked)".into(), format!("{:?}", completion.done)),
             };
             *k += 1;
@@ -643,7 +815,13 @@ impl Trace {
         self.taken_in_poll += 1;
         let (who, asked, outcome) = self.answer(completion);
         self.last_who = who.clone();
-        self.push(Event::Done { index: self.completions, who, tag: completion.tag.0, asked, outcome });
+        self.push(Event::Done {
+            index: self.completions,
+            who,
+            tag: completion.tag.0,
+            asked,
+            outcome,
+        });
     }
 
     /// The completion the budget ran out on, and after it the rest of its poll, as
@@ -651,8 +829,15 @@ impl Trace {
     fn cut(&mut self, completion: &Completion) {
         self.completions += 1;
         let (who, asked, outcome) = self.answer(completion);
-        self.push(Event::Cut { index: self.completions, who, tag: completion.tag.0, asked, outcome });
-        let rest: Vec<(u64, String, String, String)> = self.poll.drain(..).skip(self.taken_in_poll + 1).collect();
+        self.push(Event::Cut {
+            index: self.completions,
+            who,
+            tag: completion.tag.0,
+            asked,
+            outcome,
+        });
+        let rest: Vec<(u64, String, String, String)> =
+            self.poll.drain(..).skip(self.taken_in_poll + 1).collect();
         for (tag, who, asked, outcome) in rest {
             let _retired = self.retire(tag);
             self.push(Event::Unseen { who, tag, asked, outcome });
@@ -664,7 +849,11 @@ impl Trace {
         for effect in effects {
             let asked = describe(i, effect);
             let who = self.who(i);
-            self.push(Event::Unsubmitted { who, tag: effect.tag().0, asked: format!("{} {}{}", asked.kind, asked.file, asked.what) });
+            self.push(Event::Unsubmitted {
+                who,
+                tag: effect.tag().0,
+                asked: format!("{} {}{}", asked.kind, asked.file, asked.what),
+            });
         }
     }
 
@@ -674,7 +863,11 @@ impl Trace {
         for (tag, queue) in left {
             for asked in queue {
                 let who = self.who(asked.who);
-                self.push(Event::InFlight { who, tag, asked: format!("{} {}{}", asked.kind, asked.file, asked.what) });
+                self.push(Event::InFlight {
+                    who,
+                    tag,
+                    asked: format!("{} {}{}", asked.kind, asked.file, asked.what),
+                });
             }
         }
         self.push(Event::Crash);
@@ -684,17 +877,28 @@ impl Trace {
     fn broke(&mut self, why: &StoreError) {
         let who = self.last_who.clone();
         // Once per store: a broken store stays broken.
-        let seen = self.events.iter().any(|it| matches!(it, Event::Broke { who: w, .. } if *w == who));
+        let seen =
+            self.events.iter().any(|it| matches!(it, Event::Broke { who: w, .. } if *w == who));
         if !seen {
             self.push(Event::Broke { who, why: why.to_string() });
         }
     }
 
-    fn opened<A: Allocator + Clone + core::alloc::AllocatorClone>(&mut self, i: usize, store: &Plain<A>) {
+    fn opened<A: Allocator + Clone + core::alloc::AllocatorClone>(
+        &mut self,
+        i: usize,
+        store: &Plain<A>,
+    ) {
         let report = store.report();
         let mut lost = String::new();
         for it in &report.lost {
-            lost.push_str(&format!("[{} segment {:x?} records {:?}: {}] ", it.file.as_str(), it.segment, it.records, it.why));
+            lost.push_str(&format!(
+                "[{} segment {:x?} records {:?}: {}] ",
+                it.file.as_str(),
+                it.segment,
+                it.records,
+                it.why
+            ));
         }
         let says = format!(
             "broken {:?}; reads generation {}; whole {:?}; segments (id, records) {:x?}; checked {}; lost {}",
@@ -724,7 +928,11 @@ impl Trace {
             if file.ends_with("/head") {
                 for (s, at) in format::SLOT_AT.iter().enumerate() {
                     let at = must_ok(usize::try_from(*at), "value fits usize");
-                    let slot = if bytes.len() >= at + format::SLOT { Some(Slot::decode(&bytes[at..at + format::SLOT])) } else { None };
+                    let slot = if bytes.len() >= at + format::SLOT {
+                        Some(Slot::decode(&bytes[at..at + format::SLOT]))
+                    } else {
+                        None
+                    };
                     says.push_str(&format!("; slot {s}: {slot:?}"));
                     if let Some(format::SlotRead::Slot(slot)) = slot {
                         says.push_str(&format!(" naming {}", named_manifest(sim, &slot)));
@@ -748,7 +956,10 @@ impl Trace {
             out.push('\n');
         }
         if self.dropped > 0 {
-            out.push_str(&format!("... and {} events more, not kept (the trace keeps {TRACE_MOST})\n", self.dropped));
+            out.push_str(&format!(
+                "... and {} events more, not kept (the trace keeps {TRACE_MOST})\n",
+                self.dropped
+            ));
         }
         out
     }
@@ -771,8 +982,13 @@ fn survived_on_disk(sim: &Sim) -> u64 {
         if bytes.len() < at + format::SLOT {
             continue;
         }
-        let format::SlotRead::Slot(slot) = Slot::decode(&bytes[at..at + format::SLOT]) else { continue };
-        let Some(log) = FileName::new(&format!("{}/manifests-{:016x}", dir().as_str(), slot.log)) else { continue };
+        let format::SlotRead::Slot(slot) = Slot::decode(&bytes[at..at + format::SLOT]) else {
+            continue;
+        };
+        let Some(log) = FileName::new(&format!("{}/manifests-{:016x}", dir().as_str(), slot.log))
+        else {
+            continue;
+        };
         if !sim.exists(&log) {
             continue;
         }
@@ -806,11 +1022,15 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
                 return None;
             }
             if !bytes.starts_with(b"BLPD") {
-                let mut manifest = format::Manifest::decode(bytes, SEGMENT_MOST).map(Some).unwrap_or_else(|e| {
-                    assert!(torn(&e), "unexpected checkpoint error: {e}");
-                    None
-                })?;
-                if manifest.generation != slot.generation || checkpoint.is_some_and(|base| base != slot) {
+                let mut manifest = format::Manifest::decode(bytes, SEGMENT_MOST)
+                    .map(Some)
+                    .unwrap_or_else(|e| {
+                        assert!(torn(&e), "unexpected checkpoint error: {e}");
+                        None
+                    })?;
+                if manifest.generation != slot.generation
+                    || checkpoint.is_some_and(|base| base != slot)
+                {
                     return None;
                 }
                 while let Some(delta) = pending.pop() {
@@ -821,12 +1041,16 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
                 }
                 return Some(manifest);
             }
-            let delta = format::ManifestDelta::decode(bytes, slot, SEGMENT_MOST).map(Some).unwrap_or_else(|e| {
-                assert!(torn(&e), "unexpected delta error: {e}");
-                None
-            })?;
+            let delta = format::ManifestDelta::decode(bytes, slot, SEGMENT_MOST)
+                .map(Some)
+                .unwrap_or_else(|e| {
+                    assert!(torn(&e), "unexpected delta error: {e}");
+                    None
+                })?;
             if pending.len() >= usize::from(format::DELTA_CHAIN_MAX)
-                || checkpoint.replace(delta.chain.checkpoint).is_some_and(|base| base != delta.chain.checkpoint)
+                || checkpoint
+                    .replace(delta.chain.checkpoint)
+                    .is_some_and(|base| base != delta.chain.checkpoint)
                 || delta.prev.manifest_at >= slot.manifest_at
             {
                 return None;
@@ -839,13 +1063,21 @@ fn disk_manifest(log: &[u8], mut slot: Slot) -> Option<format::Manifest> {
 
 /// The manifest `slot` names, read from its log as the disk holds it now.
 fn named_manifest(sim: &Sim, slot: &Slot) -> String {
-    let Some(log) = FileName::new(&format!("{}/manifests-{:016x}", dir().as_str(), slot.log)) else {
+    let Some(log) = FileName::new(&format!("{}/manifests-{:016x}", dir().as_str(), slot.log))
+    else {
         return "a log of no name".into();
     };
     let bytes = sim.contents(&log);
-    let (at, len) = (must_ok(usize::try_from(slot.manifest_at), "value fits usize"), must_ok(usize::try_from(slot.manifest_len), "value fits usize"));
+    let (at, len) = (
+        must_ok(usize::try_from(slot.manifest_at), "value fits usize"),
+        must_ok(usize::try_from(slot.manifest_len), "value fits usize"),
+    );
     if bytes.len() < at + len {
-        return format!("manifests-{:016x} at {at}+{len}, and the log holds {} bytes", slot.log, bytes.len());
+        return format!(
+            "manifests-{:016x} at {at}+{len}, and the log holds {} bytes",
+            slot.log,
+            bytes.len()
+        );
     }
     format!("manifests-{:016x} at {at}+{len}: {}", slot.log, manifest_says(&bytes[at..at + len]))
 }
@@ -858,7 +1090,10 @@ fn manifest_says(bytes: &[u8]) -> String {
         Ok(manifest) => {
             let mut out = format!("generation {} segments [", manifest.generation);
             for it in &manifest.segments {
-                out.push_str(&format!("{:016x} {:?} x{} of g{}, ", it.id, it.namespace, it.count, it.generation));
+                out.push_str(&format!(
+                    "{:016x} {:?} x{} of g{}, ",
+                    it.id, it.namespace, it.count, it.generation
+                ));
             }
             out.push_str(&format!("] retired {}", manifest.retired.len()));
             out
@@ -886,19 +1121,46 @@ fn describe(who: usize, effect: &Effect) -> Asked {
     let (kind, file, what): (&'static str, &FileName, String) = match effect {
         Effect::ReadAll { file, .. } => ("read all", file, String::new()),
         Effect::Read { file, at, len, .. } => ("read", file, format!(" {at}+{len}")),
-        Effect::WriteAt { file, at, bytes, .. } => ("write at", file, format!(" {at}+{}{}", bytes.len(), written_says(file.as_str(), *at, bytes))),
-        Effect::WriteUnsynced { file, bytes, .. } => ("write unsynced", file, format!(" {} bytes{}", bytes.len(), written_says(file.as_str(), 0, bytes))),
-        Effect::Write { file, bytes, .. } => ("write", file, format!(" {} bytes{}", bytes.len(), written_says(file.as_str(), 0, bytes))),
+        Effect::WriteAt { file, at, bytes, .. } => (
+            "write at",
+            file,
+            format!(" {at}+{}{}", bytes.len(), written_says(file.as_str(), *at, bytes)),
+        ),
+        Effect::WriteUnsynced { file, bytes, .. } => (
+            "write unsynced",
+            file,
+            format!(" {} bytes{}", bytes.len(), written_says(file.as_str(), 0, bytes)),
+        ),
+        Effect::Write { file, bytes, .. } => (
+            "write",
+            file,
+            format!(" {} bytes{}", bytes.len(), written_says(file.as_str(), 0, bytes)),
+        ),
         Effect::Append { file, bytes, .. } => ("append", file, format!(" {} bytes", bytes.len())),
         Effect::Truncate { file, len, .. } => ("truncate", file, format!(" to {len}")),
         Effect::Sync { file, .. } => ("sync", file, String::new()),
         Effect::Lock { file, mode, .. } => ("lock", file, format!(" {mode:?}")),
-        Effect::List { dir, .. } => ("list", must_some(dir.name(), "the store lists a directory beneath the root"), String::new()),
+        Effect::List { dir, .. } => (
+            "list",
+            must_some(dir.name(), "the store lists a directory beneath the root"),
+            String::new(),
+        ),
         Effect::Map { file, .. } => ("map", file, String::new()),
         Effect::Remove { file, .. } => ("remove", file, String::new()),
-        Effect::Unlock { lock, .. } => return Asked { who, kind: "unlock", file: String::new(), what: format!("of the lock asked as t{}", lock.0) },
-        Effect::Timer { after, .. } => return Asked { who, kind: "timer", file: String::new(), what: format!("{after:?}") },
-        other => return Asked { who, kind: "other", file: String::new(), what: format!("{other:?}") },
+        Effect::Unlock { lock, .. } => {
+            return Asked {
+                who,
+                kind: "unlock",
+                file: String::new(),
+                what: format!("of the lock asked as t{}", lock.0),
+            };
+        }
+        Effect::Timer { after, .. } => {
+            return Asked { who, kind: "timer", file: String::new(), what: format!("{after:?}") };
+        }
+        other => {
+            return Asked { who, kind: "other", file: String::new(), what: format!("{other:?}") };
+        }
     };
     Asked { who, kind, file: file.as_str().to_string(), what }
 }
@@ -906,8 +1168,12 @@ fn describe(who: usize, effect: &Effect) -> Asked {
 fn outcome(asked: &Asked, done: &Done) -> String {
     match done {
         Done::Failed(why) => format!("FAILED ({why})"),
-        Done::Read(bytes) if asked.file.ends_with("/head") => format!("read {} bytes = {:?}", bytes.len(), format::read_head(bytes)),
-        Done::Read(bytes) if asked.kind == "read" && asked.file.contains("/manifests-") => format!("read {} bytes = {}", bytes.len(), manifest_says(bytes)),
+        Done::Read(bytes) if asked.file.ends_with("/head") => {
+            format!("read {} bytes = {:?}", bytes.len(), format::read_head(bytes))
+        }
+        Done::Read(bytes) if asked.kind == "read" && asked.file.contains("/manifests-") => {
+            format!("read {} bytes = {}", bytes.len(), manifest_says(bytes))
+        }
         Done::Read(bytes) => format!("read {} bytes", bytes.len()),
         Done::Listed(entries) => {
             let mut out = String::from("listed [");
@@ -943,14 +1209,26 @@ struct Ledger {
 impl Ledger {
     /// The commit of `keys` (each in `maybe`) completed as `committed`: one segment for each
     /// namespace that held one of them, in the order of [`writes`].
-    fn land<A: Allocator + Clone>(&mut self, keys: &[u32], committed: &Committed<A>) ->Result<(), String> {
-        let active = writes().into_iter().filter(|space| keys.iter().any(|n| self.maybe.get(n) == Some(space)));
+    fn land<A: Allocator + Clone>(
+        &mut self,
+        keys: &[u32],
+        committed: &Committed<A>,
+    ) -> Result<(), String> {
+        let active = writes()
+            .into_iter()
+            .filter(|space| keys.iter().any(|n| self.maybe.get(n) == Some(space)));
         let slots: BTreeMap<_, _> = active.enumerate().map(|(at, space)| (space, at)).collect();
         if slots.len() != committed.segments.len() {
-            return Err(format!("a commit of records under {slots:?} wrote segments {:x?}: one a namespace, in order", committed.segments));
+            return Err(format!(
+                "a commit of records under {slots:?} wrote segments {:x?}: one a namespace, in order",
+                committed.segments
+            ));
         }
         for &n in keys {
-            let space = self.maybe.remove(&n).ok_or_else(|| format!("record {n} landed and was never put"))?;
+            let space = self
+                .maybe
+                .remove(&n)
+                .ok_or_else(|| format!("record {n} landed and was never put"))?;
             let at = *must_some(slots.get(&space), "its namespace is listed");
             let segment = committed.segments[at];
             self.committed.insert(n, Landed { segment, generation: committed.generation, space });
@@ -962,7 +1240,12 @@ impl Ledger {
 /// The oracle. `cut`: a power cut happened; `durable`: the writers synced every commit, so a
 /// cut may take only what no commit completed (an interrupted flip's traces, reported, are
 /// right to report) and every committed record must read back.
-fn oracle<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool) -> Result<(), String> {
+fn oracle<A: Allocator + Clone + core::alloc::AllocatorClone>(
+    store: &Plain<A>,
+    ledger: &Ledger,
+    cut: bool,
+    durable: bool,
+) -> Result<(), String> {
     oracle_with(store, ledger, cut, durable, &BTreeSet::new())
 }
 
@@ -970,7 +1253,13 @@ fn oracle<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, 
 /// the segments named by the reports earlier opens since the cut handed to their callers (a
 /// loss is reported at least once, by some open whose open returned; one whose report dies
 /// with its process does not count).
-fn oracle_with<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool, handed: &BTreeSet<u64>) -> Result<(), String> {
+fn oracle_with<A: Allocator + Clone + core::alloc::AllocatorClone>(
+    store: &Plain<A>,
+    ledger: &Ledger,
+    cut: bool,
+    durable: bool,
+    handed: &BTreeSet<u64>,
+) -> Result<(), String> {
     oracle_since(store, ledger, cut, durable, handed, store.report().whole.unwrap_or(0))
 }
 
@@ -980,7 +1269,14 @@ fn oracle_with<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain
 /// the openers' own flips number on from what survived (from 1 again when no slot did), so a
 /// later open's newest whole generation is not one a writer committed, and only the first
 /// open's says what survived the cut.
-fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plain<A>, ledger: &Ledger, cut: bool, durable: bool, handed: &BTreeSet<u64>, survived: u64) -> Result<(), String> {
+fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(
+    store: &Plain<A>,
+    ledger: &Ledger,
+    cut: bool,
+    durable: bool,
+    handed: &BTreeSet<u64>,
+    survived: u64,
+) -> Result<(), String> {
     let mut lost = named_lost(store);
     lost.extend(handed.iter().copied());
     // Verify once: no segment checked twice by this process, and no read checked anything.
@@ -993,14 +1289,20 @@ fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plai
     // its first flip landed), which the open finds unnamed and says so.
     let named: BTreeSet<u64> = ledger.committed.values().map(|it| it.segment).collect();
     if !cut {
-        if let Some(it) = store.report().lost.iter().find(|it| it.segment.map_or(true, |it| named.contains(&it))) {
+        if let Some(it) =
+            store.report().lost.iter().find(|it| it.segment.map_or(true, |it| named.contains(&it)))
+        {
             return Err(format!("lost without a power cut: {it:?}"));
         }
     }
     let loss = cut && !durable;
     if !loss {
-        if let Some(it) = store.report().lost.iter().find(|it| it.segment.is_some_and(|it| named.contains(&it))) {
-            return Err(format!("a committed segment lost with no power cut or in durable mode: {it:?}"));
+        if let Some(it) =
+            store.report().lost.iter().find(|it| it.segment.is_some_and(|it| named.contains(&it)))
+        {
+            return Err(format!(
+                "a committed segment lost with no power cut or in durable mode: {it:?}"
+            ));
         }
     }
     // The newest generation the first open since the cut read whole: with no power cut, the
@@ -1008,7 +1310,9 @@ fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plai
     let whole = survived;
     for (&n, &Landed { segment, generation, space }) in &ledger.committed {
         if !loss && generation > whole {
-            return Err(format!("committed record {n} of generation {generation}, and with no power cut the open read generation {whole}"));
+            return Err(format!(
+                "committed record {n} of generation {generation}, and with no power cut the open read generation {whole}"
+            ));
         }
         match store.get(&key(n)) {
             Some(got) if got.bytes == value(n) && got.tag == TAG && got.namespace == space => {}
@@ -1027,7 +1331,11 @@ fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plai
         match store.get(&key(n)) {
             None => {}
             Some(got) if got.bytes == value(n) && got.namespace == space => {}
-            other => return Err(format!("record {n}, put under {space:?} and not committed, reads {other:?}")),
+            other => {
+                return Err(format!(
+                    "record {n}, put under {space:?} and not committed, reads {other:?}"
+                ));
+            }
         }
     }
     for &n in &ledger.never {
@@ -1038,11 +1346,17 @@ fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plai
     }
     // A lookup searches only the namespaces it names: a record is never found by one that asks
     // only others, whatever survived.
-    let put = ledger.committed.iter().map(|(n, it)| (*n, it.space)).chain(ledger.maybe.iter().map(|(n, it)| (*n, *it)));
+    let put = ledger
+        .committed
+        .iter()
+        .map(|(n, it)| (*n, it.space))
+        .chain(ledger.maybe.iter().map(|(n, it)| (*n, *it)));
     for (n, space) in put {
         for other in reads().into_iter().filter(|it| *it != space) {
             if let Some(got) = store.get_in(&[other], &key(n)) {
-                return Err(format!("record {n}, put under {space:?}, is found by a lookup that asks only {other:?}: {got:?}"));
+                return Err(format!(
+                    "record {n}, put under {space:?}, is found by a lookup that asks only {other:?}: {got:?}"
+                ));
             }
         }
     }
@@ -1056,8 +1370,27 @@ fn oracle_since<A: Allocator + Clone + core::alloc::AllocatorClone>(store: &Plai
 /// interleaved; the power cut after `crash_after` completions when given; then a reader of a
 /// new boot (or of the same, with no cut) and the oracle. `plants`: the two writers' and the
 /// reader's.
-fn scenario(seed: u64, rounds: u32, per: u32, crash_after: Option<u32>, fail_one_in: u32, plants: [Plant; 3], durable: bool) -> Result<(), String> {
-    scenario_traced(seed, rounds, per, crash_after, fail_one_in, plants, durable, None, &mut 0, &mut None)
+fn scenario(
+    seed: u64,
+    rounds: u32,
+    per: u32,
+    crash_after: Option<u32>,
+    fail_one_in: u32,
+    plants: [Plant; 3],
+    durable: bool,
+) -> Result<(), String> {
+    scenario_traced(
+        seed,
+        rounds,
+        per,
+        crash_after,
+        fail_one_in,
+        plants,
+        durable,
+        None,
+        &mut 0,
+        &mut None,
+    )
 }
 
 /// [`scenario`], every step written to `trace` when there is one (the same run: the trace
@@ -1083,7 +1416,10 @@ fn scenario_traced(
         trace.cast = vec!["writer 0".into(), "writer 1".into()];
     }
     // Their opens' effects are asked, and traced, at the first run's submit.
-    let mut actors = vec![Actor::new(cfg(0, 1, durable, &root), &root, plants[0]), Actor::new(cfg(1, 1, durable, &root), &root, plants[1])];
+    let mut actors = vec![
+        Actor::new(cfg(0, 1, durable, &root), &root, plants[0]),
+        Actor::new(cfg(1, 1, durable, &root), &root, plants[1]),
+    ];
     let mut budget = crash_after;
     let mut ledger = Ledger { never: vec![500_000, 1_500_000], ..Ledger::default() };
     let mut next = [0u32, 1_000_000];
@@ -1099,7 +1435,10 @@ fn scenario_traced(
             let keys: Vec<u32> = (0..per).map(|k| next[i] + k).collect();
             next[i] += per;
             for &n in &keys {
-                actor.store.put(key(n), space(n), TAG, &value(n)).map_err(|why| super::oracle_text("a put", why))?;
+                actor
+                    .store
+                    .put(key(n), space(n), TAG, &value(n))
+                    .map_err(|why| super::oracle_text("a put", why))?;
                 ledger.maybe.insert(n, space(n));
             }
             if let Some(trace) = trace {
@@ -1110,7 +1449,7 @@ fn scenario_traced(
                 let who = trace.who(i);
                 trace.push(Event::Put { who, keys: put });
             }
-            let returned = actor.store.commit(&[],sim.wall_ns(), &mut actor.effects);
+            let returned = actor.store.commit(&[], sim.wall_ns(), &mut actor.effects);
             if let Some(trace) = trace {
                 let who = trace.who(i);
                 trace.push(Event::Commit { who, returned: format!("{returned:?}") });
@@ -1124,7 +1463,10 @@ fn scenario_traced(
             if let Some(trace) = trace {
                 if let Some(got) = &got {
                     let who = trace.who(i);
-                    trace.push(Event::Committed { who, outcome: format!("{got:x?} (keys {:?})", pending[i]) });
+                    trace.push(Event::Committed {
+                        who,
+                        outcome: format!("{got:x?} (keys {:?})", pending[i]),
+                    });
                 }
             }
             if let Some(Ok(committed)) = got {
@@ -1160,7 +1502,8 @@ fn scenario_traced(
     // wrote make the next attempt report what it found.
     let mut r = reader_traced(&mut sim, 2, boot, plants[2], inject, taken, trace, &root);
     if let Some(trace) = trace {
-        let mut ledger_says = String::from("the ledger's committed records (key: segment, generation): ");
+        let mut ledger_says =
+            String::from("the ledger's committed records (key: segment, generation): ");
         for (n, it) in &ledger.committed {
             ledger_says.push_str(&format!("{n}: {:016x} g{}, ", it.segment, it.generation));
         }
@@ -1184,15 +1527,27 @@ fn scenario_traced(
         }
     }
     if cleared && !again.store.report().lost.is_empty() {
-        return Err(format!("a second open reported again after the marks were cleared: {:?}", again.store.report().lost));
+        return Err(format!(
+            "a second open reported again after the marks were cleared: {:?}",
+            again.store.report().lost
+        ));
     }
-    if let Some(it) = again.store.report().lost.iter().find(|it| it.segment.map_or(true, |id| !reported.contains(&id))) {
+    if let Some(it) = again
+        .store
+        .report()
+        .lost
+        .iter()
+        .find(|it| it.segment.map_or(true, |id| !reported.contains(&id)))
+    {
         return Err(format!("a second open reported a loss the first did not: {it:?}"));
     }
     oracle_since(&again.store, &ledger, crashed, durable, &reported, survived)?;
     // The first open of this boot recorded its checks: none is made twice in one boot.
     if !again.store.fully_checked().is_empty() {
-        return Err(format!("segments checked in full a second time in one boot: {:x?}", again.store.fully_checked()));
+        return Err(format!(
+            "segments checked in full a second time in one boot: {:x?}",
+            again.store.fully_checked()
+        ));
     }
     Ok(())
 }
@@ -1222,7 +1577,10 @@ fn a_head_torn_by_a_power_cut_is_read_through_not_refused() {
     let root = test_root();
     let mut sim = Sim::new(0, Faults::default());
     // Two writers of boot 1 open the empty store: the first to read the head makes it.
-    let mut actors = vec![Actor::new(cfg(0, 1, false, &root), &root, Plant::None), Actor::new(cfg(1, 1, false, &root), &root, Plant::None)];
+    let mut actors = vec![
+        Actor::new(cfg(0, 1, false, &root), &root, Plant::None),
+        Actor::new(cfg(1, 1, false, &root), &root, Plant::None),
+    ];
     let mut ledger = Ledger { never: vec![500_000, 1_500_000], ..Ledger::default() };
     let mut budget = Some(21);
     let mut pending: [Option<u32>; 2] = [None, None];
@@ -1240,7 +1598,7 @@ fn a_head_torn_by_a_power_cut_is_read_through_not_refused() {
             next[i] += 1;
             must_ok(actor.store.put(key(n), space(n), TAG, &value(n)), "put record");
             ledger.maybe.insert(n, space(n));
-            must_ok(actor.store.commit(&[],sim.wall_ns(), &mut actor.effects), "commit records");
+            must_ok(actor.store.commit(&[], sim.wall_ns(), &mut actor.effects), "commit records");
             pending[i] = Some(n);
         }
         let settled = run(&mut sim, &mut actors, &mut budget);
@@ -1294,7 +1652,8 @@ fn a_store_that_fails_under_the_flip_lock_lets_it_go() {
 #[test]
 fn a_flip_writes_its_slot_last_so_no_open_retires_a_loss_it_did_not_report() {
     let mut trace = Some(Trace::default());
-    let outcome = scenario_traced(875_559, 3, 5, Some(82), 40, HONEST, false, None, &mut 0, &mut trace);
+    let outcome =
+        scenario_traced(875_559, 3, 5, Some(82), 40, HONEST, false, None, &mut 0, &mut trace);
     if let Err(why) = outcome {
         let trace = must_some(trace, "the trace").render();
         panic!("{why}\n\nthe run, traced:\n{trace}\n{why}");
@@ -1319,14 +1678,35 @@ fn a_traced_scenario_is_the_untraced_one() {
     ];
     for (seed, rounds, per, cut, fail, durable) in cases {
         let mut bare = 0;
-        let untraced = scenario_traced(seed, rounds, per, cut, fail, HONEST, durable, None, &mut bare, &mut None);
+        let untraced = scenario_traced(
+            seed, rounds, per, cut, fail, HONEST, durable, None, &mut bare, &mut None,
+        );
         let mut traced_taken = 0;
         let mut trace = Some(Trace::default());
-        let traced = scenario_traced(seed, rounds, per, cut, fail, HONEST, durable, None, &mut traced_taken, &mut trace);
-        let case = format!("seed {seed}, {rounds} rounds of {per}, cut {cut:?}, fail 1 in {fail}, durable {durable}");
+        let traced = scenario_traced(
+            seed,
+            rounds,
+            per,
+            cut,
+            fail,
+            HONEST,
+            durable,
+            None,
+            &mut traced_taken,
+            &mut trace,
+        );
+        let case = format!(
+            "seed {seed}, {rounds} rounds of {per}, cut {cut:?}, fail 1 in {fail}, durable {durable}"
+        );
         assert_eq!(untraced, traced, "{case}: the trace changed the outcome");
-        assert_eq!(bare, traced_taken, "{case}: the trace changed the completions handed to stores");
-        assert!(trace.is_some_and(|it| it.completions >= traced_taken), "{case}: the trace saw fewer completions than were handed over");
+        assert_eq!(
+            bare, traced_taken,
+            "{case}: the trace changed the completions handed to stores"
+        );
+        assert!(
+            trace.is_some_and(|it| it.completions >= traced_taken),
+            "{case}: the trace saw fewer completions than were handed over"
+        );
     }
 }
 
@@ -1351,9 +1731,24 @@ fn two_writers_and_power_cuts(tape: &Tape) {
     let fail = if tape.int_in(0..=3u32, "failing effects") == 0 { 40 } else { 0 };
     // The reader's first open fails one effect after its flip's slot lands (when it flips and
     // asks one there): the loss it found must still reach some open's report.
-    let inject = [None, Some(Place::Remove), Some(Place::Map), Some(Place::HeadSync)][tape.index(4, "inject at")];
-    let outcome = scenario_traced(seed, rounds, per, cut.then_some(after), fail, HONEST, false, inject, &mut 0, &mut None);
-    assert!(outcome.is_ok(), "seed {seed}, {rounds} rounds of {per}, cut {cut} after {after}, fail 1 in {fail}, injected at {inject:?}: {outcome:?}");
+    let inject = [None, Some(Place::Remove), Some(Place::Map), Some(Place::HeadSync)]
+        [tape.index(4, "inject at")];
+    let outcome = scenario_traced(
+        seed,
+        rounds,
+        per,
+        cut.then_some(after),
+        fail,
+        HONEST,
+        false,
+        inject,
+        &mut 0,
+        &mut None,
+    );
+    assert!(
+        outcome.is_ok(),
+        "seed {seed}, {rounds} rounds of {per}, cut {cut} after {after}, fail 1 in {fail}, injected at {inject:?}: {outcome:?}"
+    );
 }
 
 /// Durable mode: a power cut loses nothing a completed commit wrote.
@@ -1384,7 +1779,12 @@ fn caught(seeds: u64, plants: [Plant; 3], durable: bool, cut: impl Fn(u64) -> Op
 
 /// [`caught`], a planted run also counting as caught when an open breaks on its own (the
 /// harness's readers stop the run with a panic naming it: "a reader broke on its own").
-fn caught_or_broke(seeds: u64, plants: [Plant; 3], durable: bool, cut: impl Fn(u64) -> Option<u32>) {
+fn caught_or_broke(
+    seeds: u64,
+    plants: [Plant; 3],
+    durable: bool,
+    cut: impl Fn(u64) -> Option<u32>,
+) {
     let mut caught = None;
     for seed in 0..seeds {
         let honest = scenario(seed, 3, 6, cut(seed), 0, HONEST, durable);
@@ -1393,11 +1793,14 @@ fn caught_or_broke(seeds: u64, plants: [Plant; 3], durable: bool, cut: impl Fn(u
             continue;
         }
         let at = cut(seed);
-        let planted = std::panic::catch_unwind(move || scenario(seed, 3, 6, at, 0, plants, durable));
+        let planted =
+            std::panic::catch_unwind(move || scenario(seed, 3, 6, at, 0, plants, durable));
         caught = match planted {
             Ok(Ok(())) => None,
             Ok(Err(why)) => Some(why),
-            Err(panic) => Some(panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "a panic".into())),
+            Err(panic) => {
+                Some(panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "a panic".into()))
+            }
         };
     }
     assert!(caught.is_some(), "no seed of {seeds} caught {plants:?}");
@@ -1411,7 +1814,9 @@ fn caught_or_broke(seeds: u64, plants: [Plant; 3], durable: bool, cut: impl Fn(u
 /// .. failed: plain/manifests-..: no such file").
 #[test]
 fn the_oracle_catches_a_skipped_directory_sync() {
-    caught_or_broke(64, [Plant::SkipDirSync, Plant::SkipDirSync, Plant::None], true, |seed| Some(40 + ((seed as u32) * 7) % 200));
+    caught_or_broke(64, [Plant::SkipDirSync, Plant::SkipDirSync, Plant::None], true, |seed| {
+        Some(40 + ((seed as u32) * 7) % 200)
+    });
 }
 
 /// The control of the lost log: after a power cut took the log the newest slot names (no
@@ -1425,7 +1830,9 @@ fn the_oracle_catches_an_append_to_a_lost_log() {
 
 #[test]
 fn the_oracle_catches_a_skipped_segment_sync() {
-    caught(64, [Plant::SkipDataSync, Plant::SkipDataSync, Plant::None], true, |seed| Some(40 + ((seed as u32) * 7) % 200));
+    caught(64, [Plant::SkipDataSync, Plant::SkipDataSync, Plant::None], true, |seed| {
+        Some(40 + ((seed as u32) * 7) % 200)
+    });
 }
 
 /// The control of the namespace rule: a reader whose lookup searches every namespace, not only
@@ -1459,7 +1866,7 @@ fn the_oracle_catches_a_flip_before_the_sync() {
             ledger.maybe.insert(n, space(n));
         }
         let effects = &mut w[0].effects;
-        must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+        must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
         let mut told = false;
         let mut done = Vec::new();
         'run: for _ in 0..100_000 {
@@ -1492,12 +1899,16 @@ fn the_oracle_catches_a_flip_before_the_sync() {
             caught = cut_as_the_commit_is_told(seed, Plant::FlipBeforeSync).err();
         }
     }
-    assert!(caught.is_some(), "no seed of 16 caught a flip before the segment's sync in durable mode");
+    assert!(
+        caught.is_some(),
+        "no seed of 16 caught a flip before the segment's sync in durable mode"
+    );
 }
 
 #[test]
 fn the_oracle_catches_an_index_off_by_one() {
-    let outcome = scenario(1, 2, 4, None, 0, [Plant::IndexOffByOne, Plant::None, Plant::None], false);
+    let outcome =
+        scenario(1, 2, 4, None, 0, [Plant::IndexOffByOne, Plant::None, Plant::None], false);
     assert!(outcome.is_err(), "an index one unit off went unseen");
 }
 
@@ -1512,13 +1923,16 @@ fn the_oracle_catches_a_flip_on_a_stale_base() {
 fn two_writers_commit_at_once() {
     let root = test_root();
     let mut sim = Sim::new(7, Faults::default());
-    let mut actors = vec![Actor::new(cfg(0, 1, false, &root), &root, Plant::None), Actor::new(cfg(1, 1, false, &root), &root, Plant::None)];
+    let mut actors = vec![
+        Actor::new(cfg(0, 1, false, &root), &root, Plant::None),
+        Actor::new(cfg(1, 1, false, &root), &root, Plant::None),
+    ];
     settle(&mut sim, &mut actors);
     for round in 0..8u32 {
         for (i, actor) in actors.iter_mut().enumerate() {
             let n = round * 2 + must_ok(u32::try_from(i), "value fits u32");
             must_ok(actor.store.put(key(n), space(n), TAG, &value(n)), "put record");
-            must_ok(actor.store.commit(&[],sim.wall_ns(), &mut actor.effects), "commit records");
+            must_ok(actor.store.commit(&[], sim.wall_ns(), &mut actor.effects), "commit records");
         }
         settle(&mut sim, &mut actors);
         for actor in &mut actors {
@@ -1527,7 +1941,11 @@ fn two_writers_commit_at_once() {
     }
     let r = reader(&mut sim, 2, 1, &root);
     // Generation 0 is the empty store (no slot written); each commit's flip makes the next.
-    assert_eq!(r.store.generation(), 16, "16 commits by two writers, each flipped once on the one before");
+    assert_eq!(
+        r.store.generation(),
+        16,
+        "16 commits by two writers, each flipped once on the one before"
+    );
     for n in 0..16 {
         assert_eq!(r.store.get(&key(n)).map(|it| it.bytes.to_vec()), Some(value(n)));
     }
@@ -1535,7 +1953,9 @@ fn two_writers_commit_at_once() {
 
 fn newest_slot(sim: &Sim) -> Slot {
     let head = sim.contents(&must_some(FileName::new("plain/head"), "valid store path"));
-    let format::HeadRead::Committed(slot, _, _) = format::read_head(&head) else { panic!("no committed slot") };
+    let format::HeadRead::Committed(slot, _, _) = format::read_head(&head) else {
+        panic!("no committed slot")
+    };
     slot
 }
 
@@ -1570,9 +1990,19 @@ fn delta_chain_rolls_over_in_the_same_log_and_reopens_all_tables() {
     let mut sim = Sim::new(51, Faults::default());
     one_local_commit(&mut sim, 1..3, &root);
     // Seed an existing checkpoint, including rows that ordinarily require a GC history.
-    let mut seed = must_ok(format::Manifest::decode(&manifest_record(&sim, newest_slot(&sim)), SEGMENT_MOST), "decode manifest");
+    let mut seed = must_ok(
+        format::Manifest::decode(&manifest_record(&sim, newest_slot(&sim)), SEGMENT_MOST),
+        "decode manifest",
+    );
     seed.root_ghosts.push(key(9).0);
-    seed.leases.push(format::Lease { holder: 17, since: 1, opened_ns: sim.wall_ns(), expires_ns: format::NEVER, boot: 1, pid: 0 });
+    seed.leases.push(format::Lease {
+        holder: 17,
+        since: 1,
+        opened_ns: sim.wall_ns(),
+        expires_ns: format::NEVER,
+        boot: 1,
+        pid: 0,
+    });
     seed.retired.push(format::Retired { id: 32, log: true, since_ns: sim.wall_ns(), lost: None });
     let mut slot = replace_checkpoint(&mut sim, &seed);
     let mut writer = reader(&mut sim, 1, 1, &root);
@@ -1583,17 +2013,27 @@ fn delta_chain_rolls_over_in_the_same_log_and_reopens_all_tables() {
         must_ok(writer.store.root("answer", &[key(1 + u32::from(step % 2))]), "set root");
         must_ok(writer.store.commit(&[], sim.wall_ns(), &mut writer.effects), "commit records");
         settle(&mut sim, core::slice::from_mut(&mut writer));
-        let generation = must_ok(must_some(writer.store.take_committed(), "commit completed"), "commit succeeded").generation;
+        let generation = must_ok(
+            must_some(writer.store.take_committed(), "commit completed"),
+            "commit succeeded",
+        )
+        .generation;
         let current = newest_slot(&sim);
         assert_eq!(current.generation, generation);
         assert_eq!(generation, slot.generation + 1);
         assert_eq!((current.log, current.manifest_at), (slot.log, slot.log_end()));
         let record = manifest_record(&sim, current);
         if step == format::DELTA_CHAIN_MAX + 1 {
-            assert_eq!(&must_ok(format::Manifest::decode(&record, SEGMENT_MOST), "decode manifest"), writer.store.manifest_for_test());
+            assert_eq!(
+                &must_ok(format::Manifest::decode(&record, SEGMENT_MOST), "decode manifest"),
+                writer.store.manifest_for_test()
+            );
             checkpoint = current;
         } else {
-            let delta = must_ok(format::ManifestDelta::decode(&record, current, SEGMENT_MOST), "decode manifest delta");
+            let delta = must_ok(
+                format::ManifestDelta::decode(&record, current, SEGMENT_MOST),
+                "decode manifest delta",
+            );
             assert_eq!(delta.prev, slot);
             assert_eq!(delta.chain.checkpoint, checkpoint);
             assert_eq!(u64::from(delta.chain.chain_len), generation - checkpoint.generation);
@@ -1605,9 +2045,18 @@ fn delta_chain_rolls_over_in_the_same_log_and_reopens_all_tables() {
             assert_eq!(cold.store.broken(), None);
             assert_eq!(cold.store.report().whole, Some(generation));
             assert_eq!(cold.store.manifest_for_test(), writer.store.manifest_for_test());
-            let mut reads = vec![(current.manifest_at, must_ok(usize::try_from(current.manifest_len), "manifest length fits usize"))];
+            let mut reads = vec![(
+                current.manifest_at,
+                must_ok(usize::try_from(current.manifest_len), "manifest length fits usize"),
+            )];
             if checkpoint != current {
-                reads.push((checkpoint.manifest_at, must_ok(usize::try_from(current.manifest_at - checkpoint.manifest_at), "value fits usize") + record.len()));
+                reads.push((
+                    checkpoint.manifest_at,
+                    must_ok(
+                        usize::try_from(current.manifest_at - checkpoint.manifest_at),
+                        "value fits usize",
+                    ) + record.len(),
+                ));
             }
             assert_eq!(must_some(cold.meter.manifest_reads, "manifest reads recorded"), reads);
         }
@@ -1623,10 +2072,23 @@ fn delta_chain_rolls_over_in_the_same_log_and_reopens_all_tables() {
 #[test]
 fn torn_delta_and_corrupt_ancestors_use_the_other_slot() {
     #[derive(Debug, Copy, Clone)]
-    enum Damage { ShortTip, Tip, Predecessor, Checkpoint, SharedCheckpoint, BadLink, WrongGeneration }
+    enum Damage {
+        ShortTip,
+        Tip,
+        Predecessor,
+        Checkpoint,
+        SharedCheckpoint,
+        BadLink,
+        WrongGeneration,
+    }
     for damage in [
-        Damage::ShortTip, Damage::Tip, Damage::Predecessor, Damage::Checkpoint,
-        Damage::SharedCheckpoint, Damage::BadLink, Damage::WrongGeneration,
+        Damage::ShortTip,
+        Damage::Tip,
+        Damage::Predecessor,
+        Damage::Checkpoint,
+        Damage::SharedCheckpoint,
+        Damage::BadLink,
+        Damage::WrongGeneration,
     ] {
         let root = test_root();
         let mut sim = Sim::new(53, Faults::default());
@@ -1656,7 +2118,10 @@ fn torn_delta_and_corrupt_ancestors_use_the_other_slot() {
         let expected = match damage {
             Damage::ShortTip => {
                 let len = tip.manifest_at + u64::from(tip.manifest_len) - 1;
-                assert!(matches!(ask(&mut sim, Effect::Truncate { file: log.clone(), len, tag: EffectTag(OWN) }), Done::Truncated));
+                assert!(matches!(
+                    ask(&mut sim, Effect::Truncate { file: log.clone(), len, tag: EffectTag(OWN) }),
+                    Done::Truncated
+                ));
                 Some(3)
             }
             Damage::Tip => {
@@ -1670,7 +2135,12 @@ fn torn_delta_and_corrupt_ancestors_use_the_other_slot() {
                 record[offset..offset + 8].copy_from_slice(&u64::MAX.to_le_bytes());
                 let bad = Slot { manifest_crc: blaze_ids::crc32c::crc32c(&record), ..tip };
                 sim.rot(&log, tip.manifest_at, &record);
-                sim.rot(&head, format::SLOT_AT[must_ok(usize::try_from(tip.generation % 2), "value fits usize")], &bad.encode());
+                sim.rot(
+                    &head,
+                    format::SLOT_AT
+                        [must_ok(usize::try_from(tip.generation % 2), "value fits usize")],
+                    &bad.encode(),
+                );
                 Some(3)
             }
             Damage::SharedCheckpoint => {
@@ -1689,7 +2159,11 @@ fn torn_delta_and_corrupt_ancestors_use_the_other_slot() {
         assert_eq!(cold.store.report().whole, expected, "{damage:?}");
         assert!(cold.store.report().lost.iter().any(|lost| lost.file == log), "{damage:?}");
         for n in 1..=4 {
-            assert_eq!(cold.store.get(&key(n)).is_some(), u64::from(n) <= expected.unwrap_or(0), "{damage:?}, record {n}");
+            assert_eq!(
+                cold.store.get(&key(n)).is_some(),
+                u64::from(n) <= expected.unwrap_or(0),
+                "{damage:?}, record {n}"
+            );
         }
     }
 }
@@ -1708,7 +2182,14 @@ fn power_cut_at_every_delta_completion_selects_one_complete_generation() {
         must_ok(actor.store.commit(&[], sim.wall_ns(), &mut actor.effects), "commit records");
         let settled = run(&mut sim, &mut writer, &mut Some(cut));
         if settled {
-            assert_eq!(must_ok(must_some(writer[0].store.take_committed(), "commit completed"), "commit succeeded").generation, 2);
+            assert_eq!(
+                must_ok(
+                    must_some(writer[0].store.take_committed(), "commit completed"),
+                    "commit succeeded"
+                )
+                .generation,
+                2
+            );
             assert!(manifest_record(&sim, newest_slot(&sim)).starts_with(b"BLPD"));
         }
         drop(writer);
@@ -1719,7 +2200,10 @@ fn power_cut_at_every_delta_completion_selects_one_complete_generation() {
         assert_eq!(cold.store.report().whole, Some(survived), "cut {cut}");
         assert_eq!(must_some(cold.store.get(&key(1)), "record present").bytes, value(1));
         assert_eq!(cold.store.root_named("new").is_some(), survived == 2);
-        assert_eq!(cold.store.get(&key(2)).map(|row| row.bytes.to_vec()), (survived == 2).then(|| value(2)));
+        assert_eq!(
+            cold.store.get(&key(2)).map(|row| row.bytes.to_vec()),
+            (survived == 2).then(|| value(2))
+        );
         if settled {
             assert_eq!(survived, 2);
             return;
@@ -1743,15 +2227,30 @@ fn concurrent_root_commits_rebase_by_reading_only_the_winning_delta() {
         (name, expected)
     });
     settle(&mut sim, &mut writers);
-    let mut landed = writers.each_mut().map(|writer| must_ok(must_some(writer.store.take_committed(), "commit completed"), "commit succeeded").generation);
+    let mut landed = writers.each_mut().map(|writer| {
+        must_ok(must_some(writer.store.take_committed(), "commit completed"), "commit succeeded")
+            .generation
+    });
     landed.sort_unstable();
     assert_eq!(landed, [2, 3]);
     let slot = newest_slot(&sim);
-    let delta = must_ok(format::ManifestDelta::decode(&manifest_record(&sim, slot), slot, SEGMENT_MOST), "decode manifest delta");
+    let delta = must_ok(
+        format::ManifestDelta::decode(&manifest_record(&sim, slot), slot, SEGMENT_MOST),
+        "decode manifest delta",
+    );
     let winner = delta.prev;
     assert!(manifest_record(&sim, winner).starts_with(b"BLPD"));
-    let reads: Vec<_> = writers.into_iter().flat_map(|writer| must_some(writer.meter.manifest_reads, "manifest reads recorded")).collect();
-    assert_eq!(reads, [(winner.manifest_at, must_ok(usize::try_from(winner.manifest_len), "manifest length fits usize"))]);
+    let reads: Vec<_> = writers
+        .into_iter()
+        .flat_map(|writer| must_some(writer.meter.manifest_reads, "manifest reads recorded"))
+        .collect();
+    assert_eq!(
+        reads,
+        [(
+            winner.manifest_at,
+            must_ok(usize::try_from(winner.manifest_len), "manifest length fits usize")
+        )]
+    );
     let cold = reader(&mut sim, 3, 1, &root);
     for (name, expected) in edits {
         assert_eq!(cold.store.root_named(name), Some(expected));
@@ -1819,7 +2318,11 @@ fn refused_rebase_keeps_the_readable_snapshot_and_retries_the_pending_root() {
 
     must_ok(writer.store.commit(&[], sim.wall_ns(), &mut writer.effects), "commit records");
     settle(&mut sim, core::slice::from_mut(&mut writer));
-    assert_eq!(must_ok(must_some(writer.store.take_committed(), "commit completed"), "commit succeeded").generation, landed.generation + 1);
+    assert_eq!(
+        must_ok(must_some(writer.store.take_committed(), "commit completed"), "commit succeeded")
+            .generation,
+        landed.generation + 1
+    );
     assert_eq!(must_some(writer.store.get(&key(2)), "record present").bytes, value(2));
     assert_eq!(writer.store.root_named("pending"), Some(pending));
     let cold = reader(&mut sim, 3, 1, &root);
@@ -1846,7 +2349,10 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
         let mut files = Vec::new();
         for row in &writer[0].store.manifest_for_test().retired {
             if !row.log {
-                let file = must_some(FileName::new(&format!("plain/seg-{:016x}", row.id)), "valid store path");
+                let file = must_some(
+                    FileName::new(&format!("plain/seg-{:016x}", row.id)),
+                    "valid store path",
+                );
                 files.push(file);
             }
         }
@@ -1860,7 +2366,14 @@ fn delta_commits_keep_retired_snapshot_files_until_a_fresh_scan() {
             commit_local(&mut sim, &mut writer, n..n + 1, &mut ledger);
         }
         assert_ne!(newest_slot(&sim).log, old.log);
-        assert!(writer[0].store.manifest_for_test().retired.iter().any(|row| row.log && row.id == old.log));
+        assert!(
+            writer[0]
+                .store
+                .manifest_for_test()
+                .retired
+                .iter()
+                .any(|row| row.log && row.id == old.log)
+        );
         wait(&mut sim, Duration::from_nanos(super::GRACE_NS + 1_000_000_000));
         for n in 201..=203 {
             if n == 202 {
@@ -1896,16 +2409,22 @@ fn one_local_commit(sim: &mut Sim, keys: core::ops::Range<u32>, root: &Global) -
 }
 
 /// `w`'s commit of `keys` under `LOCAL`, run to its end and entered in `ledger`: its one segment.
-fn commit_local(sim: &mut Sim, w: &mut [Actor<'_>], keys: core::ops::Range<u32>, ledger: &mut Ledger) -> u64 {
+fn commit_local(
+    sim: &mut Sim,
+    w: &mut [Actor<'_>],
+    keys: core::ops::Range<u32>,
+    ledger: &mut Ledger,
+) -> u64 {
     let keys: Vec<u32> = keys.collect();
     for &n in &keys {
         must_ok(w[0].store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put record");
         ledger.maybe.insert(n, Namespace::LOCAL);
     }
     let effects = &mut w[0].effects;
-    must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+    must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
     settle(sim, w);
-    let committed = must_ok(must_some(w[0].store.take_committed(), "commit completed"), "commit succeeded");
+    let committed =
+        must_ok(must_some(w[0].store.take_committed(), "commit completed"), "commit succeeded");
     must_ok(ledger.land(&keys, &committed), "record committed keys");
     assert_eq!(committed.segments.len(), 1, "one namespace, one segment");
     committed.segments[0]
@@ -1976,7 +2495,12 @@ fn lost_after_the_slot(place: Place, plant: Plant) -> (Result<(), String>, bool)
             sim.crash();
             rot_segment(&mut sim, first);
             let earlier = reader(&mut sim, 1, 2, &root);
-            assert_eq!(named_lost(&earlier.store), BTreeSet::from([first]), "{:?}", earlier.store.report());
+            assert_eq!(
+                named_lost(&earlier.store),
+                BTreeSet::from([first]),
+                "{:?}",
+                earlier.store.report()
+            );
             handed.extend(named_lost(&earlier.store));
             drop(earlier);
             wait(&mut sim, Duration::from_nanos(super::GRACE_NS + 1_000_000_000));
@@ -2053,16 +2577,34 @@ fn a_loss_is_reported_until_a_flip_after_its_report_clears_it() {
     let file = must_some(FileName::new(&format!("plain/seg-{segment:016x}")), "valid store path");
     let first = reader_with(&mut sim, 1, 2, Plant::None, &root);
     assert_eq!(first.store.segment_set_checksum(), crate::lthash::LtHash::zero().checksum());
-    let named = |it: &Actor<'_>| it.store.report().lost.iter().map(|it| (it.file.clone(), it.segment, it.records)).collect::<Vec<_>>();
+    let named = |it: &Actor<'_>| {
+        it.store
+            .report()
+            .lost
+            .iter()
+            .map(|it| (it.file.clone(), it.segment, it.records))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(named(&first), vec![(file.clone(), Some(segment), Some(6))]);
     drop(first);
     let mut second = reader_with(&mut sim, 2, 2, Plant::None, &root);
-    assert_eq!(named(&second), vec![(file, Some(segment), Some(6))], "the mark the first open's flip wrote reports it again");
+    assert_eq!(
+        named(&second),
+        vec![(file, Some(segment), Some(6))],
+        "the mark the first open's flip wrote reports it again"
+    );
     must_ok(oracle(&second.store, &ledger, true, false), "check store after cut");
     assert!(acknowledged(&mut sim, &mut second, &mut 0, &mut None));
     let third = reader_with(&mut sim, 3, 2, Plant::None, &root);
-    assert!(third.store.report().lost.is_empty(), "reported after its mark was cleared: {:?}", third.store.report());
-    must_ok(oracle_with(&third.store, &ledger, true, false, &BTreeSet::from([segment])), "check store after cut");
+    assert!(
+        third.store.report().lost.is_empty(),
+        "reported after its mark was cleared: {:?}",
+        third.store.report()
+    );
+    must_ok(
+        oracle_with(&third.store, &ledger, true, false, &BTreeSet::from([segment])),
+        "check store after cut",
+    );
 }
 
 /// A segment of an earlier boot whose bytes did not survive (here: rotted after a durable
@@ -2075,7 +2617,8 @@ fn the_oracle_catches_a_segment_of_an_earlier_boot_read_unchecked() {
         let mut sim = Sim::new(3, Faults::default());
         let (segment, ledger) = one_local_commit(&mut sim, 0..10, &root);
         sim.crash();
-        let file = must_some(FileName::new(&format!("plain/seg-{segment:016x}")), "valid store path");
+        let file =
+            must_some(FileName::new(&format!("plain/seg-{segment:016x}")), "valid store path");
         sim.rot(&file, HEADER_BYTES + 3, &[0xff, 0x00, 0xff]);
         let mut r = [Actor::new(cfg(1, 2, false, &root), &root, plant)];
         settle(&mut sim, &mut r);
@@ -2107,11 +2650,17 @@ fn a_byte_rotted_after_its_proof_is_found_by_scrub_or_the_next_boot_not_by_a_rea
     assert_ne!(read, Some(value(9)), "the read returned the bytes as they lie, unchecked");
     assert_eq!(r.store.checks(), super::Checks { full: 0, reads: 1, per_read: 0 });
     let found = r.store.scrub();
-    assert_eq!(found.iter().map(|it| (it.key, it.pack.clone())).collect::<Vec<_>>(), vec![(key(9), file.clone())]);
+    assert_eq!(
+        found.iter().map(|it| (it.key, it.pack.clone())).collect::<Vec<_>>(),
+        vec![(key(9), file.clone())]
+    );
     // The next boot proves the segment once, from its digest, and drops it by name.
     let next = reader(&mut sim, 2, 2, &root);
     assert_eq!(next.store.checks().full, 1);
-    assert_eq!(next.store.report().lost.iter().map(|it| (it.file.clone(), it.records)).collect::<Vec<_>>(), vec![(file, Some(1))]);
+    assert_eq!(
+        next.store.report().lost.iter().map(|it| (it.file.clone(), it.records)).collect::<Vec<_>>(),
+        vec![(file, Some(1))]
+    );
     assert_eq!(next.store.get(&key(9)).map(|it| it.bytes.len()), None);
 }
 
@@ -2137,8 +2686,16 @@ fn the_oracle_catches_a_full_check_made_twice_in_one_boot() {
 
 /// The files of `dir`, by name, with their bytes.
 fn files(sim: &mut Sim) -> BTreeMap<String, Vec<u8>> {
-    let Done::Listed(listed) = ask(sim, Effect::List { dir: dir().into(), tag: EffectTag(OWN + 1) }) else { panic!("a listing") };
-    listed.into_iter().filter(|(_, meta)| !meta.dir).map(|(name, _)| (name.as_str().to_owned(), sim.contents(&name))).collect()
+    let Done::Listed(listed) =
+        ask(sim, Effect::List { dir: dir().into(), tag: EffectTag(OWN + 1) })
+    else {
+        panic!("a listing")
+    };
+    listed
+        .into_iter()
+        .filter(|(_, meta)| !meta.dir)
+        .map(|(name, _)| (name.as_str().to_owned(), sim.contents(&name)))
+        .collect()
 }
 
 fn build(seed: u64, root: &Global) -> (BTreeMap<String, Vec<u8>>, Sim) {
@@ -2150,7 +2707,7 @@ fn build(seed: u64, root: &Global) -> (BTreeMap<String, Vec<u8>>, Sim) {
             must_ok(w[0].store.put(key(n), space(n), TAG, &value(n)), "put record");
         }
         let effects = &mut w[0].effects;
-        must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+        must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
         settle(&mut sim, &mut w);
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
@@ -2169,7 +2726,11 @@ fn the_same_puts_write_the_same_bytes_and_read_back() {
     let r = reader(&mut sim, 1, 1, &root);
     for n in 0..50 {
         let got = r.store.get(&key(n));
-        assert_eq!(got.map(|it| (it.bytes.to_vec(), it.namespace)), Some((value(n), space(n))), "record {n}");
+        assert_eq!(
+            got.map(|it| (it.bytes.to_vec(), it.namespace)),
+            Some((value(n), space(n))),
+            "record {n}"
+        );
     }
     // Every segment is self-describing: its own check passes on its bytes as they lie, and it
     // holds one namespace.
@@ -2205,9 +2766,10 @@ fn a_head_cut_at_any_length_reads_the_slot_before_or_the_orphans_and_says_so() {
             ledger.maybe.insert(n, space(n));
         }
         let effects = &mut w[0].effects;
-        must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+        must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
         settle(&mut sim, &mut w);
-        let committed = must_ok(must_some(w[0].store.take_committed(), "commit completed"), "commit succeeded");
+        let committed =
+            must_ok(must_some(w[0].store.take_committed(), "commit completed"), "commit succeeded");
         assert_eq!(committed.generation, u64::from(round) + 1);
         assert_eq!(committed.segments.len(), 3, "four records over three namespaces");
         must_ok(ledger.land(&keys, &committed), "record committed keys");
@@ -2221,14 +2783,18 @@ fn a_head_cut_at_any_length_reads_the_slot_before_or_the_orphans_and_says_so() {
         for (name, bytes) in &saved {
             let bytes = if name == "plain/head" { head[..cut].to_vec() } else { bytes.clone() };
             let file = must_some(FileName::new(name), "valid store path");
-            assert!(matches!(ask(&mut sim, Effect::Write { file, bytes, tag: EffectTag(OWN) }), Done::Written));
+            assert!(matches!(
+                ask(&mut sim, Effect::Write { file, bytes, tag: EffectTag(OWN) }),
+                Done::Written
+            ));
         }
         // Each cut's two readers in a frame of that cut, given back before the next.
         let cut_root = test_root();
         let r = reader(&mut sim, 1, 2, &cut_root);
         let report = r.store.report().clone();
         let lost: BTreeSet<u64> = report.lost.iter().filter_map(|it| it.segment).collect();
-        oracle(&r.store, &ledger, true, false).unwrap_or_else(|why| panic!("head cut to {cut}: {why}"));
+        oracle(&r.store, &ledger, true, false)
+            .unwrap_or_else(|why| panic!("head cut to {cut}: {why}"));
         let (whole, gone): (Option<u64>, &[[u64; 3]]) = if cut == format::HEAD_LEN {
             (Some(3), &[])
         } else if cut >= format::SLOT {
@@ -2238,22 +2804,39 @@ fn a_head_cut_at_any_length_reads_the_slot_before_or_the_orphans_and_says_so() {
         };
         assert_eq!(report.whole, whole, "head cut to {cut}: {report:?}");
         for id in gone.iter().flatten() {
-            assert!(lost.contains(id), "head cut to {cut}: segment {id:016x} gone and not reported: {report:?}");
+            assert!(
+                lost.contains(id),
+                "head cut to {cut}: segment {id:016x} gone and not reported: {report:?}"
+            );
         }
         if cut < format::HEAD_LEN && cut > 0 {
-            assert!(report.lost.iter().any(|it| it.file.as_str() == "plain/head"), "head cut to {cut}: the torn slot not reported: {report:?}");
+            assert!(
+                report.lost.iter().any(|it| it.file.as_str() == "plain/head"),
+                "head cut to {cut}: the torn slot not reported: {report:?}"
+            );
         }
         if cut == format::HEAD_LEN {
             assert!(report.lost.is_empty(), "the whole head lost something: {report:?}");
         }
         for (&n, landed) in &ledger.committed {
             if whole.is_some_and(|it| landed.generation <= it) {
-                assert_eq!(r.store.get(&key(n)).map(|it| it.bytes.to_vec()), Some(value(n)), "head cut to {cut}: record {n}");
+                assert_eq!(
+                    r.store.get(&key(n)).map(|it| it.bytes.to_vec()),
+                    Some(value(n)),
+                    "head cut to {cut}: record {n}"
+                );
             }
         }
         let again = reader(&mut sim, 2, 2, &cut_root);
-        assert!(again.store.report().lost.is_empty(), "head cut to {cut}: reported again: {:?}", again.store.report());
-        assert!(again.store.fully_checked().is_empty(), "head cut to {cut}: checked twice in one boot");
+        assert!(
+            again.store.report().lost.is_empty(),
+            "head cut to {cut}: reported again: {:?}",
+            again.store.report()
+        );
+        assert!(
+            again.store.fully_checked().is_empty(),
+            "head cut to {cut}: checked twice in one boot"
+        );
     }
 }
 
@@ -2269,7 +2852,13 @@ fn a_previous_layout_is_refused_by_name() {
     let refused = |head: Vec<u8>| {
         let mut sim = Sim::new(1, Faults::default());
         let file = must_some(FileName::new("plain/head"), "valid store path");
-        assert!(matches!(ask(&mut sim, Effect::Write { file: file.clone(), bytes: head.clone(), tag: EffectTag(OWN) }), Done::Written));
+        assert!(matches!(
+            ask(
+                &mut sim,
+                Effect::Write { file: file.clone(), bytes: head.clone(), tag: EffectTag(OWN) }
+            ),
+            Done::Written
+        ));
         let mut r = [Actor::new(cfg(0, 1, false, &root), &root, Plant::None)];
         settle(&mut sim, &mut r);
         let why = must_some(r[0].store.broken().cloned(), "refused");
@@ -2279,49 +2868,119 @@ fn a_previous_layout_is_refused_by_name() {
     let old = refused(b"BLZHEAD\x03 a content-addressed store's head".to_vec());
     assert_eq!(old, StoreError::Head { what: format::HEAD_FOREIGN, at: format::SLOT_AT[0] });
     for (format, at) in (0..FORMAT).flat_map(|version| [(version, 0usize), (version, 1)]) {
-        let slot = Slot { generation: 2 + must_ok(u64::try_from(at), "value fits u64"), log: 7, manifest_at: 0, manifest_len: 64, manifest_crc: 0 }.encode_as(format);
+        let slot = Slot {
+            generation: 2 + must_ok(u64::try_from(at), "value fits u64"),
+            log: 7,
+            manifest_at: 0,
+            manifest_len: 64,
+            manifest_crc: 0,
+        }
+        .encode_as(format);
         let mut head = vec![0u8; format::HEAD_LEN];
         let start = must_ok(usize::try_from(format::SLOT_AT[at]), "value fits usize");
         head[start..start + format::SLOT].copy_from_slice(&slot);
-        assert_eq!(refused(head), StoreError::Format { what: format::HEAD_SLOT, found: format, wanted: FORMAT }, "slot {at} of format {format}");
+        assert_eq!(
+            refused(head),
+            StoreError::Format { what: format::HEAD_SLOT, found: format, wanted: FORMAT },
+            "slot {at} of format {format}"
+        );
     }
 
     // Older format numbers on an otherwise valid empty manifest must be refused.
     for old in 2..FORMAT {
-        let mut manifest = must_ok(format::Manifest::default().encode(SEGMENT_MOST), "an empty manifest encodes");
+        let mut manifest =
+            must_ok(format::Manifest::default().encode(SEGMENT_MOST), "an empty manifest encodes");
         manifest[4..8].copy_from_slice(&old.to_le_bytes());
-        assert_eq!(format::Manifest::decode(&manifest, SEGMENT_MOST), Err(StoreError::Format { what: "a plain store's manifest", found: old, wanted: FORMAT }));
+        assert_eq!(
+            format::Manifest::decode(&manifest, SEGMENT_MOST),
+            Err(StoreError::Format {
+                what: "a plain store's manifest",
+                found: old,
+                wanted: FORMAT
+            })
+        );
     }
     // This format's retired rows, marked and not, and lease rows (with boot + pid) decode to what
     // was encoded; non-zero reserved bits in a lease row are refused.
     let mut marked = format::Manifest::default();
     marked.generation = 4;
     marked.roots = vec![
-        format::Root { name: "kept".to_owned(), key: key(1).0, generation: 3, expires_ns: format::NEVER, fifo: format::RootFifo::default() },
-        format::Root { name: "a checkout's answer".to_owned(), key: key(2).0, generation: 4, expires_ns: 99, fifo: format::RootFifo::main(3) },
+        format::Root {
+            name: "kept".to_owned(),
+            key: key(1).0,
+            generation: 3,
+            expires_ns: format::NEVER,
+            fifo: format::RootFifo::default(),
+        },
+        format::Root {
+            name: "a checkout's answer".to_owned(),
+            key: key(2).0,
+            generation: 4,
+            expires_ns: 99,
+            fifo: format::RootFifo::main(3),
+        },
     ];
     marked.root_ghosts.push(key(3).0);
-    marked.leases = vec![format::Lease { holder: 7, since: 4, opened_ns: 5, expires_ns: 6, boot: 11, pid: 4242 }];
+    marked.leases = vec![format::Lease {
+        holder: 7,
+        since: 4,
+        opened_ns: 5,
+        expires_ns: 6,
+        boot: 11,
+        pid: 4242,
+    }];
     marked.retired = vec![
-            format::Retired { id: 1, log: false, since_ns: 10, lost: None },
-            format::Retired { id: 2, log: true, since_ns: 11, lost: None },
-            format::Retired { id: 3, log: false, since_ns: 12, lost: Some(format::LostMark { kind: format::LostKind::NotWhole, records: Some(9) }) },
-            format::Retired { id: 4, log: false, since_ns: 13, lost: Some(format::LostMark { kind: format::LostKind::Orphan, records: None }) },
-            format::Retired { id: 5, log: false, since_ns: 14, lost: Some(format::LostMark { kind: format::LostKind::Gone, records: Some(0) }) },
+        format::Retired { id: 1, log: false, since_ns: 10, lost: None },
+        format::Retired { id: 2, log: true, since_ns: 11, lost: None },
+        format::Retired {
+            id: 3,
+            log: false,
+            since_ns: 12,
+            lost: Some(format::LostMark { kind: format::LostKind::NotWhole, records: Some(9) }),
+        },
+        format::Retired {
+            id: 4,
+            log: false,
+            since_ns: 13,
+            lost: Some(format::LostMark { kind: format::LostKind::Orphan, records: None }),
+        },
+        format::Retired {
+            id: 5,
+            log: false,
+            since_ns: 14,
+            lost: Some(format::LostMark { kind: format::LostKind::Gone, records: Some(0) }),
+        },
     ];
     let encoded_marked = must_ok(marked.encode(SEGMENT_MOST), "rows of no segment encode");
     assert_eq!(format::Manifest::decode(&encoded_marked, SEGMENT_MOST), Ok(marked));
     let mut bad_lease_reserved = encoded_marked;
     // Lease row starts at header (40) + retired (5 * 24 = 120) = 160; reserved u32 is at +44 = 204.
     bad_lease_reserved[204..208].copy_from_slice(&1u32.to_le_bytes());
-    assert!(matches!(format::Manifest::decode(&bad_lease_reserved, SEGMENT_MOST), Err(StoreError::Manifest { .. })));
+    assert!(matches!(
+        format::Manifest::decode(&bad_lease_reserved, SEGMENT_MOST),
+        Err(StoreError::Manifest { .. })
+    ));
 
     // A segment of format 1: the bytes of a whole segment of this format with only its format
     // word changed (its digest then fails too; the format is named first).
     let mut bytes = Vec::new();
-    must_ok(seal_segment(Namespace::LOCAL, &[(RecordRef { tag: TAG, key: key(1).0 }, &value(1)[..])], &mut bytes), "seal segment");
+    must_ok(
+        seal_segment(
+            Namespace::LOCAL,
+            &[(RecordRef { tag: TAG, key: key(1).0 }, &value(1)[..])],
+            &mut bytes,
+        ),
+        "seal segment",
+    );
     bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
-    assert_eq!(check_segment(&bytes), Err(StoreError::Format { what: "a plain store's segment", found: 1, wanted: SEGMENT_FORMAT }));
+    assert_eq!(
+        check_segment(&bytes),
+        Err(StoreError::Format {
+            what: "a plain store's segment",
+            found: 1,
+            wanted: SEGMENT_FORMAT
+        })
+    );
 }
 
 /// D160: the store's folder is named by every form of its files. A `pub const ..FORMAT: u32` of
@@ -2338,14 +2997,29 @@ fn every_store_format_names_the_place() {
         .map(|(name, _)| name)
         .filter(|name| name.ends_with("FORMAT"))
         .collect();
-    assert_eq!(declared, ["FORMAT", "SEGMENT_FORMAT"], "a format constant of the store's files is declared: enter it in FORMS (D160)");
+    assert_eq!(
+        declared,
+        ["FORMAT", "SEGMENT_FORMAT"],
+        "a format constant of the store's files is declared: enter it in FORMS (D160)"
+    );
     assert_eq!(format::FORMS.map(|it| it.1), [FORMAT, SEGMENT_FORMAT]);
     let this = format::PlaceName::THIS;
     assert_eq!(this.as_str(), format!("f{FORMAT}s{SEGMENT_FORMAT}"));
     assert_eq!(format::PlaceName::parse(this.as_str()), Some(format::FORMS));
     assert_eq!(format::PlaceName::of([(b'f', 12), (b's', 3)]).as_str(), "f12s3");
     assert_eq!(format::PlaceName::parse("f12s3"), Some([(b'f', 12), (b's', 3)]));
-    for not in ["", "f5", "s2f5", "f05s2", "f5s2x", "f5s", "fs2", "seg-0000000000000001", "head", "f99999999999s2"] {
+    for not in [
+        "",
+        "f5",
+        "s2f5",
+        "f05s2",
+        "f5s2x",
+        "f5s",
+        "fs2",
+        "seg-0000000000000001",
+        "head",
+        "f99999999999s2",
+    ] {
         assert_eq!(format::PlaceName::parse(not), None, "{not:?} read as a store's folder");
     }
     for leaf in ["head", "flip", "ribbon", "seg-0000000000000001", "manifests-00000000000000ff"] {
@@ -2362,7 +3036,10 @@ fn every_store_format_names_the_place() {
 /// and the same records sealed twice are the same bytes. Zero records is a valid segment.
 #[test]
 fn check_segment_accepts_exactly_what_seal_segment_sealed() {
-    blaze_sim::check(SimConfig::DEFAULT, check_segment_accepts_exactly_what_seal_segment_sealed_case);
+    blaze_sim::check(
+        SimConfig::DEFAULT,
+        check_segment_accepts_exactly_what_seal_segment_sealed_case,
+    );
 }
 
 fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
@@ -2406,9 +3083,14 @@ fn check_segment_accepts_exactly_what_seal_segment_sealed_case(tape: &Tape) {
                 + (checked.count as usize) * ENTRY];
         let mut read = BTreeMap::new();
         for i in 0..(checked.count as usize) {
-            let entry = must_ok(Entry::decode(&run[i * ENTRY..(i + 1) * ENTRY]), "decode index entry");
-            let payload = &out[must_ok(usize::try_from(entry.at), "value fits usize")..must_ok(usize::try_from(entry.at + u64::from(entry.len)), "value fits usize")];
-            assert!(read.insert(entry.key, (entry.tag, payload)).is_none(), "a key twice in one index");
+            let entry =
+                must_ok(Entry::decode(&run[i * ENTRY..(i + 1) * ENTRY]), "decode index entry");
+            let payload = &out[must_ok(usize::try_from(entry.at), "value fits usize")
+                ..must_ok(usize::try_from(entry.at + u64::from(entry.len)), "value fits usize")];
+            assert!(
+                read.insert(entry.key, (entry.tag, payload)).is_none(),
+                "a key twice in one index"
+            );
         }
         assert_eq!(read, first, "the records read are the records sealed, the first of each key");
         if count == 0 {
@@ -2438,9 +3120,12 @@ fn compaction_keeps_roots_and_the_grace_period() {
             must_ok(w[0].store.root("kept", &[key(1), key(2), key(3)]), "set root");
         }
         let effects = &mut w[0].effects;
-        must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+        must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
         settle(&mut sim, &mut w);
-        named.extend(must_ok(must_some(w[0].store.take_committed(), "commit completed"), "commit succeeded").segments);
+        named.extend(
+            must_ok(must_some(w[0].store.take_committed(), "commit completed"), "commit succeeded")
+                .segments,
+        );
     }
     let before = reader(&mut sim, 1, 1, &root);
     // A merge first (no cap): fewer segments, everything kept.
@@ -2455,15 +3140,33 @@ fn compaction_keeps_roots_and_the_grace_period() {
             break;
         }
     }
-    assert!(w[0].store.segments().len() <= super::SEGMENTS_MOST, "{} segments", w[0].store.segments().len());
+    assert!(
+        w[0].store.segments().len() <= super::SEGMENTS_MOST,
+        "{} segments",
+        w[0].store.segments().len()
+    );
     let fresh = reader(&mut sim, 2, 1, &root);
     for n in 0..40 {
-        assert_eq!(fresh.store.get(&key(n)).map(|it| it.bytes.to_vec()), Some(value(n)), "merged record {n}");
-        assert_eq!(before.store.get(&key(n)).map(|it| it.bytes.to_vec()), Some(value(n)), "a reader of before, record {n}");
+        assert_eq!(
+            fresh.store.get(&key(n)).map(|it| it.bytes.to_vec()),
+            Some(value(n)),
+            "merged record {n}"
+        );
+        assert_eq!(
+            before.store.get(&key(n)).map(|it| it.bytes.to_vec()),
+            Some(value(n)),
+            "a reader of before, record {n}"
+        );
     }
     // Within the grace period every file any generation named is still there.
     for id in &named {
-        assert!(sim.exists(&must_some(FileName::new(&format!("plain/seg-{id:016x}")), "valid segment name")), "seg {id:016x} went inside the grace period");
+        assert!(
+            sim.exists(&must_some(
+                FileName::new(&format!("plain/seg-{id:016x}")),
+                "valid segment name"
+            )),
+            "seg {id:016x} went inside the grace period"
+        );
     }
     // Past it, the next slice unlinks what was retired.
     wait(&mut sim, Duration::from_nanos(super::GRACE_NS + 1_000_000_000));
@@ -2474,7 +3177,13 @@ fn compaction_keeps_roots_and_the_grace_period() {
     assert!(sliced.removed > 0, "{sliced:?}");
     let live: BTreeSet<u64> = w[0].store.segments().iter().map(|it| it.0).collect();
     for id in named.difference(&live) {
-        assert!(!sim.exists(&must_some(FileName::new(&format!("plain/seg-{id:016x}")), "valid segment name")), "retired seg {id:016x} stayed past the grace period");
+        assert!(
+            !sim.exists(&must_some(
+                FileName::new(&format!("plain/seg-{id:016x}")),
+                "valid segment name"
+            )),
+            "retired seg {id:016x} stayed past the grace period"
+        );
     }
 }
 
@@ -2495,14 +3204,14 @@ fn pruning_keeps_what_roots_name() {
         must_ok(w[0].store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put record");
     }
     let effects = &mut w[0].effects;
-    must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+    must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
     settle(&mut sim, &mut w);
     assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     // Age it past the window.
     for n in 100..100 + must_ok(u32::try_from(super::WINDOW), "value fits u32") + 1 {
         must_ok(w[0].store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put record");
         let effects = &mut w[0].effects;
-        must_ok(w[0].store.commit(&[],sim.wall_ns(), effects), "commit records");
+        must_ok(w[0].store.commit(&[], sim.wall_ns(), effects), "commit records");
         settle(&mut sim, &mut w);
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
@@ -2512,7 +3221,11 @@ fn pruning_keeps_what_roots_name() {
     assert!(sliced.dropped >= 2, "{sliced:?}");
     let r = reader(&mut sim, 1, 1, &root);
     for n in [0, 1] {
-        assert_eq!(r.store.get(&key(n)).map(|it| it.bytes.to_vec()), Some(value(n)), "rooted record {n}");
+        assert_eq!(
+            r.store.get(&key(n)).map(|it| it.bytes.to_vec()),
+            Some(value(n)),
+            "rooted record {n}"
+        );
     }
     for n in [2, 3] {
         assert_eq!(r.store.get(&key(n)).map(|it| it.bytes.len()), None, "unrooted old record {n}");
@@ -2598,7 +3311,9 @@ impl TierWorld {
         if picked.is_empty() {
             return Ok(());
         }
-        if let Some(twice) = picked.iter().map(|&i| self.rows[i].id).find(|id| self.gone.contains(id)) {
+        if let Some(twice) =
+            picked.iter().map(|&i| self.rows[i].id).find(|id| self.gone.contains(id))
+        {
             return Err(format!("row {twice} merged twice"));
         }
         let (mut len, mut dead, mut keys) = (0u64, 0u64, Vec::new());
@@ -2609,11 +3324,17 @@ impl TierWorld {
             self.gone.insert(self.rows[i].id);
         }
         let overhead = (HEADER + FOOTER) as u64;
-        let out = len.saturating_sub(dead).saturating_sub(((picked.len() as u64) - 1) * overhead).max(overhead);
+        let out = len
+            .saturating_sub(dead)
+            .saturating_sub(((picked.len() as u64) - 1) * overhead)
+            .max(overhead);
         // THE CAP, where the store checks it (`copy_live`, before a byte of the copy is
         // written): a copy past it is refused.
         if out > most {
-            return Err(format!("{CAUGHT_PAST_CAP}: a merge of {} rows is {out} bytes, past the cap of {most}", picked.len()));
+            return Err(format!(
+                "{CAUGHT_PAST_CAP}: a merge of {} rows is {out} bytes, past the cap of {most}",
+                picked.len()
+            ));
         }
         // Tiers::merge emits distinct indices in ascending order.
         let newest = *must_some(picked.last(), "not empty");
@@ -2643,21 +3364,38 @@ impl TierWorld {
             count[tiers.tier(row.len)] += 1;
         }
         if let Some(row) = self.rows.iter().find(|it| it.len > tiers.segment_most()) {
-            return Err(format!("{CAUGHT_PAST_CAP}: after cleanup {}, row {} is {} bytes, past the cap of {}", self.cleanups, row.id, row.len, tiers.segment_most()));
+            return Err(format!(
+                "{CAUGHT_PAST_CAP}: after cleanup {}, row {} is {} bytes, past the cap of {}",
+                self.cleanups,
+                row.id,
+                row.len,
+                tiers.segment_most()
+            ));
         }
         if let Some(t) = (0..64).find(|&t| count[t] > tiers.most()) {
-            return Err(format!("after cleanup {}, tier {t} names {} segments, past K = {}: {count:?}", self.cleanups, count[t], tiers.most()));
+            return Err(format!(
+                "after cleanup {}, tier {t} names {} segments, past K = {}: {count:?}",
+                self.cleanups,
+                count[t],
+                tiers.most()
+            ));
         }
         let bytes: u64 = self.rows.iter().map(|it| it.len).sum();
         if self.rows.len() > tiers.segments_most(bytes) {
-            return Err(format!("after cleanup {}, {} segments of {bytes} bytes, past the bound {}", self.cleanups, self.rows.len(), tiers.segments_most(bytes)));
+            return Err(format!(
+                "after cleanup {}, {} segments of {bytes} bytes, past the bound {}",
+                self.cleanups,
+                self.rows.len(),
+                tiers.segments_most(bytes)
+            ));
         }
         // Every committed record is readable, once, and nothing else is.
         self.held.resize(self.next_key as usize, 0);
         self.held.fill(0);
         let mut held = 0;
         for key in self.rows.iter().flat_map(|it| it.keys.iter()) {
-            let Some(seen) = self.held.get_mut(must_ok(usize::try_from(*key), "value fits usize")) else {
+            let Some(seen) = self.held.get_mut(must_ok(usize::try_from(*key), "value fits usize"))
+            else {
                 return Err(format!("uncommitted record {key} after cleanup {}", self.cleanups));
             };
             if *seen != 0 {
@@ -2667,7 +3405,10 @@ impl TierWorld {
             held += 1;
         }
         if held != self.next_key {
-            return Err(format!("after cleanup {}, the rows hold {held} records of the {} committed", self.cleanups, self.next_key));
+            return Err(format!(
+                "after cleanup {}, the rows hold {held} records of the {} committed",
+                self.cleanups, self.next_key
+            ));
         }
         if let Some(row) = self.rows.iter().find(|it| self.gone.contains(&it.id)) {
             return Err(format!("merged row {} is named again", row.id));
@@ -2708,7 +3449,12 @@ fn tier_history(seed: u64, commands: u32, tiers: Tiers) -> Result<TierWorld, Str
         let mut slices = 0u32;
         loop {
             if merge.out_len > tiers.segment_most() {
-                return Err(format!("{CAUGHT_PAST_CAP}: a merge of {} rows planned at {} bytes, past the cap of {}", merge.rows.len(), merge.out_len, tiers.segment_most()));
+                return Err(format!(
+                    "{CAUGHT_PAST_CAP}: a merge of {} rows planned at {} bytes, past the cap of {}",
+                    merge.rows.len(),
+                    merge.out_len,
+                    tiers.segment_most()
+                ));
             }
             world.apply(&merge.rows, tiers.segment_most())?;
             if !merge.more {
@@ -2716,7 +3462,10 @@ fn tier_history(seed: u64, commands: u32, tiers: Tiers) -> Result<TierWorld, Str
             }
             slices += 1;
             if slices > 64 {
-                return Err(format!("after cleanup {}, the policy planned 64 merges and still had more", world.cleanups));
+                return Err(format!(
+                    "after cleanup {}, the policy planned 64 merges and still had more",
+                    world.cleanups
+                ));
             }
             merge = world.plan(tiers);
         }
@@ -2761,7 +3510,8 @@ fn the_tier_invariant_holds_after_every_cleanup() {
 #[test]
 fn five_hundred_commands_keep_the_tier_bound() {
     for seed in 0..16 {
-        let world = tier_history(seed, 500, Tiers::STORE).unwrap_or_else(|why| panic!("seed {seed}: {why}"));
+        let world = tier_history(seed, 500, Tiers::STORE)
+            .unwrap_or_else(|why| panic!("seed {seed}: {why}"));
         assert!(world.merges > 0, "seed {seed}: no merge ran: the history did not cover one");
         println!(
             "tiers: seed {seed}: {} cleanups, {} merges, at most {} segments named, {:.2} bytes merged a byte committed",
@@ -2799,7 +3549,12 @@ fn no_merge_is_planned_past_the_segment_cap() {
             let seed = tape.next_u64("history seed");
             let commands = tape.int_in(1..=500u32, "commands");
             let got = tier_history(seed, commands, tiers);
-            assert!(got.is_ok(), "cap {}, seed {seed}, {commands} commands: {:?}", tiers.segment_most(), got.err());
+            assert!(
+                got.is_ok(),
+                "cap {}, seed {seed}, {commands} commands: {:?}",
+                tiers.segment_most(),
+                got.err()
+            );
         });
     }
 }
@@ -2812,11 +3567,21 @@ fn no_merge_is_planned_past_the_segment_cap() {
 fn a_cold_build_of_large_commits_merges_under_the_cap() {
     let tiers = Tiers::STORE;
     let rows = [TierRow { len: 256 << 20, mergeable: true }; 88];
-    let planted = Tiers::capped(TIER_FLOOR_BYTES, SEGMENT_MOST, TierPlant::PastCap).merge(&rows, Global);
-    assert!(planted.out_len > SEGMENT_MOST, "the planted policy of before plans one {} byte merge", planted.out_len);
+    let planted =
+        Tiers::capped(TIER_FLOOR_BYTES, SEGMENT_MOST, TierPlant::PastCap).merge(&rows, Global);
+    assert!(
+        planted.out_len > SEGMENT_MOST,
+        "the planted policy of before plans one {} byte merge",
+        planted.out_len
+    );
     let mut world = TierWorld::default();
     for _ in 0..88 {
-        world.rows.push(ModelRow { id: world.next_id, len: 256 << 20, dead: 0, keys: vec![world.next_key] });
+        world.rows.push(ModelRow {
+            id: world.next_id,
+            len: 256 << 20,
+            dead: 0,
+            keys: vec![world.next_key],
+        });
         world.next_id += 1;
         world.next_key += 1;
     }
@@ -2834,7 +3599,11 @@ fn a_cold_build_of_large_commits_merges_under_the_cap() {
     for row in &world.rows {
         assert!(row.len <= SEGMENT_MOST, "row {} of {} bytes", row.id, row.len);
     }
-    assert!(world.rows.len() <= tiers.segments_most(88 * (256 << 20)), "{} rows past the bound", world.rows.len());
+    assert!(
+        world.rows.len() <= tiers.segments_most(88 * (256 << 20)),
+        "{} rows past the bound",
+        world.rows.len()
+    );
     println!("tiers: 88 rows of 256 MiB: {merges} merges, {} rows named after", world.rows.len());
 }
 
@@ -2846,7 +3615,10 @@ fn the_cap_oracle_catches_a_policy_blind_to_the_cap() {
     let mut caught = None;
     for seed in 0..64 {
         if let Err(why) = tier_history(seed, 500, planted) {
-            assert!(why.starts_with(CAUGHT_PAST_CAP), "seed {seed}: caught by another oracle: {why}");
+            assert!(
+                why.starts_with(CAUGHT_PAST_CAP),
+                "seed {seed}: caught by another oracle: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -2903,7 +3675,16 @@ fn tiered_actor_in<'f>(
     let mut store = Plain::tiered(config, root, plant, tiers, TEST_MERGE_BUFFER, TEST_INDEX_CHUNK);
     let mut effects = Vec::new();
     store.open_whole(&mut effects);
-    Actor { tags, store, effects, inject: None, armed: false, fired: false, kinds: BTreeMap::new(), meter: Meter::default() }
+    Actor {
+        tags,
+        store,
+        effects,
+        inject: None,
+        armed: false,
+        fired: false,
+        kinds: BTreeMap::new(),
+        meter: Meter::default(),
+    }
 }
 
 /// `count` fresh keys of the local namespace ([`space`] of a multiple of three).
@@ -2946,8 +3727,20 @@ fn tier_ran(sim: &mut Sim, a: &mut Actor<'_>, budget: &mut Option<u32>) -> Resul
         Some(why) if injected(why) => Ok(Ran::Broke),
         // The cap's typed refusals, by variant: a copy or commit past it before a byte was
         // written, or a manifest row the open refuses.
-        Some(StoreError::Shape { namespace, why: RowRefused::TooLong { len, most } }) => Err(format!("{CAUGHT_PAST_CAP}: namespace {:x}: a segment of {len} bytes refused before its write, past {most}", namespace.0)),
-        Some(StoreError::Row { generation, segment, why: RowRefused::TooLong { len, most }, .. }) => Err(format!("{CAUGHT_PAST_CAP}: generation {generation}'s row of segment {segment:016x} is {len} bytes, past {most}")),
+        Some(StoreError::Shape { namespace, why: RowRefused::TooLong { len, most } }) => {
+            Err(format!(
+                "{CAUGHT_PAST_CAP}: namespace {:x}: a segment of {len} bytes refused before its write, past {most}",
+                namespace.0
+            ))
+        }
+        Some(StoreError::Row {
+            generation,
+            segment,
+            why: RowRefused::TooLong { len, most },
+            ..
+        }) => Err(format!(
+            "{CAUGHT_PAST_CAP}: generation {generation}'s row of segment {segment:016x} is {len} bytes, past {most}"
+        )),
         Some(why) => Err(format!("a writer broke on its own: {why}")),
     }
 }
@@ -2958,7 +3751,10 @@ fn cap_oracle(store: &Plain<&Global>, generation: u64) -> Result<(), String> {
     let most = store.tiers().segment_most();
     for seg in store.named_rows() {
         if let Err(why) = format::Row::new(format::RowFields::of(seg), generation, most) {
-            return Err(format!("{CAUGHT_PAST_CAP}: generation {generation} names segment {:016x}, a row its open refuses: {why:?}", seg.id));
+            return Err(format!(
+                "{CAUGHT_PAST_CAP}: generation {generation} names segment {:016x}, a row its open refuses: {why:?}",
+                seg.id
+            ));
         }
     }
     Ok(())
@@ -3001,13 +3797,12 @@ fn tier_landed(
     committed: &Committed<&Global>,
 ) -> Result<(), String> {
     ledger.land(keys, committed)?;
-    let mut rows = Map::with_capacity_and_hasher(
-        store.named_rows().len(),
-        BuildKeyHasher::default()
-    );
+    let mut rows =
+        Map::with_capacity_and_hasher(store.named_rows().len(), BuildKeyHasher::default());
     rows.extend(store.named_rows().iter().map(|row| (row.id, row)));
     for id in committed.segments.iter() {
-        let row = rows.get(id).ok_or_else(|| format!("committed segment {id:016x} is not named"))?;
+        let row =
+            rows.get(id).ok_or_else(|| format!("committed segment {id:016x} is not named"))?;
         log.written += row.file_len();
         log.commits += 1;
     }
@@ -3030,9 +3825,16 @@ const LITTER_FROM: u32 = 1 << 28;
 /// `keys` put in `a` and noted in the ledger as maybe; in sweep mode (`sweeping`), with three
 /// litter records a key and two more, an index of `keys` and the root `kept` naming every index
 /// so far.
-fn tier_put(a: &mut Actor<'_>, ledger: &mut Ledger, keys: &[u32], sweeping: Option<&mut Sweeping>) -> Result<(), String> {
+fn tier_put(
+    a: &mut Actor<'_>,
+    ledger: &mut Ledger,
+    keys: &[u32],
+    sweeping: Option<&mut Sweeping>,
+) -> Result<(), String> {
     for &n in keys {
-        a.store.put(key(n), space(n), TAG, &value(n)).map_err(|why| super::oracle_text("a put", why))?;
+        a.store
+            .put(key(n), space(n), TAG, &value(n))
+            .map_err(|why| super::oracle_text("a put", why))?;
         ledger.maybe.insert(n, space(n));
     }
     let Some(sweeping) = sweeping else { return Ok(()) };
@@ -3042,7 +3844,9 @@ fn tier_put(a: &mut Actor<'_>, ledger: &mut Ledger, keys: &[u32], sweeping: Opti
     for _ in 0..3 * keys.len() + 2 {
         let n = LITTER_FROM + sweeping.litter;
         sweeping.litter += 1;
-        a.store.put(key(n), Namespace::LOCAL, TAG, &value(n)).map_err(|why| super::oracle_text("a litter put", why))?;
+        a.store
+            .put(key(n), Namespace::LOCAL, TAG, &value(n))
+            .map_err(|why| super::oracle_text("a litter put", why))?;
     }
     let named: Vec<Key> = keys.iter().map(|&n| key(n)).collect();
     let index = a.store.index(&named).map_err(|it| it.to_string())?;
@@ -3052,7 +3856,17 @@ fn tier_put(a: &mut Actor<'_>, ledger: &mut Ledger, keys: &[u32], sweeping: Opti
 }
 
 /// `mids`' commits (each that many fresh records, [`fresh_keys`]) in `a`: how the run ended.
-fn tier_commits(sim: &mut Sim, a: &mut Actor<'_>, ledger: &mut Ledger, log: &mut TierLog, next: &mut u32, mids: &[u32], spread: bool, mut sweeping: Option<&mut Sweeping>, budget: &mut Option<u32>) -> Result<Ran, String> {
+fn tier_commits(
+    sim: &mut Sim,
+    a: &mut Actor<'_>,
+    ledger: &mut Ledger,
+    log: &mut TierLog,
+    next: &mut u32,
+    mids: &[u32],
+    spread: bool,
+    mut sweeping: Option<&mut Sweeping>,
+    budget: &mut Option<u32>,
+) -> Result<Ran, String> {
     for &count in mids {
         let keys = fresh_keys(next, count, spread);
         tier_put(a, ledger, &keys, sweeping.as_deref_mut())?;
@@ -3101,7 +3915,11 @@ fn tier_slice_oracles(
     let named_before: BTreeSet<u64> = before.iter().map(|it| it.id).collect();
     let named_after: BTreeSet<u64> = after.iter().map(|it| it.id).collect();
     let candidates: BTreeSet<u64> = named_before.difference(&named_after).copied().collect();
-    let made: Vec<u64> = named_after.iter().copied().filter(|id| !named_before.contains(id) && !own.contains(id)).collect();
+    let made: Vec<u64> = named_after
+        .iter()
+        .copied()
+        .filter(|id| !named_before.contains(id) && !own.contains(id))
+        .collect();
     if !candidates.is_empty() {
         if let Some(id) = candidates.iter().find(|id| log.gone.contains(id)) {
             return Err(format!("segment {id:016x} merged twice"));
@@ -3109,15 +3927,26 @@ fn tier_slice_oracles(
         let &[copy] = made.as_slice() else {
             return Err(format!("a merge of {candidates:x?} named {made:x?}: one copy"));
         };
-        for (n, landed) in ledger.committed.iter_mut().filter(|(_, it)| candidates.contains(&it.segment)) {
+        for (n, landed) in
+            ledger.committed.iter_mut().filter(|(_, it)| candidates.contains(&it.segment))
+        {
             landed.segment = copy;
             match store.get(&key(*n)) {
                 Some(got) if got.bytes == value(*n) && got.tag == TAG => {}
-                other => return Err(format!("merged record {n} reads {other:?} after cleanup {}", log.cleanups)),
+                other => {
+                    return Err(format!(
+                        "merged record {n} reads {other:?} after cleanup {}",
+                        log.cleanups
+                    ));
+                }
             }
         }
         if merged {
-            log.merged += before.iter().filter(|it| candidates.contains(&it.id)).map(|it| it.file_len()).sum::<u64>();
+            log.merged += before
+                .iter()
+                .filter(|it| candidates.contains(&it.id))
+                .map(|it| it.file_len())
+                .sum::<u64>();
             log.merges += 1;
         } else {
             log.sweeps += 1;
@@ -3151,7 +3980,11 @@ fn tier_invariant(
         for row in after.iter().filter(|it| it.namespace == namespace) {
             bytes += row.file_len();
             named += 1;
-            if row.local && !row.published && !own.contains(&row.id) && !tiers.closed(row.file_len()) {
+            if row.local
+                && !row.published
+                && !own.contains(&row.id)
+                && !tiers.closed(row.file_len())
+            {
                 count[tiers.tier(row.file_len())] += 1;
             }
         }
@@ -3176,14 +4009,22 @@ fn tier_invariant(
         log.left_over += 1;
     }
     if log.merged > tiers.merged_most(log.written, log.commits) {
-        return Err(format!("{} bytes merged after {} committed in {} commits: past the amortisation's bound", log.merged, log.written, log.commits));
+        return Err(format!(
+            "{} bytes merged after {} committed in {} commits: past the amortisation's bound",
+            log.merged, log.written, log.commits
+        ));
     }
     Ok(())
 }
 
 /// One slice folded in `a` (written with no lock) under the merge meter: THE MERGE'S MEMORY
 /// BOUND, checked whether the run settled, was cut or broke.
-fn tier_fold(sim: &mut Sim, a: &mut Actor<'_>, log: &mut TierLog, budget: &mut Option<u32>) -> Result<Ran, String> {
+fn tier_fold(
+    sim: &mut Sim,
+    a: &mut Actor<'_>,
+    log: &mut TierLog,
+    budget: &mut Option<u32>,
+) -> Result<Ran, String> {
     a.meter = Meter { on: true, ..Meter::default() };
     // A slice's inputs are rows this generation names: at most this many cursors.
     let inputs = a.store.named_rows().len();
@@ -3213,7 +4054,16 @@ fn tier_fold(sim: &mut Sim, a: &mut Actor<'_>, log: &mut TierLog, budget: &mut O
 /// stopped on its work budget or count, or after a pruning slice; in sweep mode (`sweeping`)
 /// a stop after a sweep allows none (the merge is planned first, and goes on after a sweep
 /// that left a namespace over).
-fn tier_cleanup(sim: &mut Sim, a: &mut Actor<'_>, ledger: &mut Ledger, log: &mut TierLog, next: &mut u32, spread: bool, mut sweeping: Option<&mut Sweeping>, budget: &mut Option<u32>) -> Result<Ran, String> {
+fn tier_cleanup(
+    sim: &mut Sim,
+    a: &mut Actor<'_>,
+    ledger: &mut Ledger,
+    log: &mut TierLog,
+    next: &mut u32,
+    spread: bool,
+    mut sweeping: Option<&mut Sweeping>,
+    budget: &mut Option<u32>,
+) -> Result<Ran, String> {
     let sweep_mode = sweeping.is_some();
     if sweep_mode {
         // As a command's `after_answer`: the answer's commit (the loop's first, whose roots
@@ -3251,7 +4101,10 @@ fn tier_cleanup(sim: &mut Sim, a: &mut Actor<'_>, ledger: &mut Ledger, log: &mut
             // Only merges go on: a slice past the first follows a tiered merge, or is one (in
             // sweep mode, after a sweep that left a namespace over).
             if !so_far.is_some_and(|it| it.merged) && !(sweep_mode && last.merged) {
-                return Err(format!("after cleanup {}: a slice ran past a cleanup's first after a pruning or sweeping slice, and was no merge", log.cleanups));
+                return Err(format!(
+                    "after cleanup {}: a slice ran past a cleanup's first after a pruning or sweeping slice, and was no merge",
+                    log.cleanups
+                ));
             }
             log.extra_slices += 1;
         }
@@ -3263,7 +4116,10 @@ fn tier_cleanup(sim: &mut Sim, a: &mut Actor<'_>, ledger: &mut Ledger, log: &mut
             // pruning slice, which ends a cleanup (the remainder allowed); or because the last
             // found nothing to do. In sweep mode a stop after a sweep leaves no remainder: THE
             // INVARIANT holds after it (the case `Plant::SweepBeforeMerge` breaks).
-            let remainder = last.segments > 0 && (total.bytes_in >= a.store.cleanup_budget() || slices >= CLEANUP_SLICES_MOST || (!last.merged && !sweep_mode));
+            let remainder = last.segments > 0
+                && (total.bytes_in >= a.store.cleanup_budget()
+                    || slices >= CLEANUP_SLICES_MOST
+                    || (!last.merged && !sweep_mode));
             tier_invariant(&a.store, &own, remainder, log)?;
             return Ok(ran);
         }
@@ -3284,12 +4140,31 @@ fn tier_cleanup(sim: &mut Sim, a: &mut Actor<'_>, ledger: &mut Ledger, log: &mut
 /// over the three namespaces (so several fall behind at once, and a cleanup runs more than
 /// one slice: [`tier_cleanup`]). `sweep`: in sweep mode (`Liveness::Reached`), every commit
 /// rooting its records and leaving litter beside them ([`Sweeping`]).
-fn tiered_history(seed: u64, commands: u32, cut: Option<u32>, fail_one_in: u32, durable: bool, plant: Plant, spread: bool, sweep: bool) -> Result<TierLog, String> {
+fn tiered_history(
+    seed: u64,
+    commands: u32,
+    cut: Option<u32>,
+    fail_one_in: u32,
+    durable: bool,
+    plant: Plant,
+    spread: bool,
+    sweep: bool,
+) -> Result<TierLog, String> {
     tiered_history_in(TEST_TIERS, seed, commands, cut, fail_one_in, durable, plant, spread, sweep)
 }
 
 /// [`tiered_history`] merging by `tiers`: its floor `B` and its segment cap parameters.
-fn tiered_history_in(tiers: Tiers, seed: u64, commands: u32, cut: Option<u32>, fail_one_in: u32, durable: bool, plant: Plant, spread: bool, sweep: bool) -> Result<TierLog, String> {
+fn tiered_history_in(
+    tiers: Tiers,
+    seed: u64,
+    commands: u32,
+    cut: Option<u32>,
+    fail_one_in: u32,
+    durable: bool,
+    plant: Plant,
+    spread: bool,
+    sweep: bool,
+) -> Result<TierLog, String> {
     let mut sweeping = sweep.then(Sweeping::default);
     let root = test_root();
     let mut sim = Sim::new(seed, Faults { fail_one_in, ..Faults::default() });
@@ -3303,13 +4178,33 @@ fn tiered_history_in(tiers: Tiers, seed: u64, commands: u32, cut: Option<u32>, f
     let mut crashed = false;
     for command in 0..commands {
         let mids: Vec<u32> = (0..draw.below(5)).map(|_| 1 << draw.below(6)).collect();
-        let mut a = tiered_actor_in(tiers, 10 + 2 * u64::from(command), boot, durable, plant, sweep, &root);
+        let mut a =
+            tiered_actor_in(tiers, 10 + 2 * u64::from(command), boot, durable, plant, sweep, &root);
         let mut ran = tier_ran(&mut sim, &mut a, &mut budget)?;
         if matches!(ran, Ran::Settled) {
-            ran = tier_commits(&mut sim, &mut a, &mut ledger, &mut log, &mut next, &mids, spread, sweeping.as_mut(), &mut budget)?;
+            ran = tier_commits(
+                &mut sim,
+                &mut a,
+                &mut ledger,
+                &mut log,
+                &mut next,
+                &mids,
+                spread,
+                sweeping.as_mut(),
+                &mut budget,
+            )?;
         }
         if matches!(ran, Ran::Settled) {
-            ran = tier_cleanup(&mut sim, &mut a, &mut ledger, &mut log, &mut next, spread, sweeping.as_mut(), &mut budget)?;
+            ran = tier_cleanup(
+                &mut sim,
+                &mut a,
+                &mut ledger,
+                &mut log,
+                &mut next,
+                spread,
+                sweeping.as_mut(),
+                &mut budget,
+            )?;
         }
         drop(a);
         if matches!(ran, Ran::Cut) {
@@ -3328,8 +4223,13 @@ fn tiered_history_in(tiers: Tiers, seed: u64, commands: u32, cut: Option<u32>, f
     oracle(&r.store, &ledger, crashed, durable)?;
     // And every row it opened on is one a store of this history's cap reads.
     for seg in r.store.named_rows() {
-        if let Err(why) = format::Row::new(format::RowFields::of(seg), r.store.generation(), tiers.segment_most()) {
-            return Err(format!("{CAUGHT_PAST_CAP}: the reader's generation names segment {:016x}: {why:?}", seg.id));
+        if let Err(why) =
+            format::Row::new(format::RowFields::of(seg), r.store.generation(), tiers.segment_most())
+        {
+            return Err(format!(
+                "{CAUGHT_PAST_CAP}: the reader's generation names segment {:016x}: {why:?}",
+                seg.id
+            ));
         }
     }
     Ok(log)
@@ -3351,41 +4251,80 @@ mod a_capped_store_never_names_a_segment_past_its_cap {
     use super::{capped_history_case, history_shard};
 
     #[test]
-    fn seeds_000() { history_shard(0, capped_history_case); }
+    fn seeds_000() {
+        history_shard(0, capped_history_case);
+    }
     #[test]
-    fn seeds_032() { history_shard(32, capped_history_case); }
+    fn seeds_032() {
+        history_shard(32, capped_history_case);
+    }
     #[test]
-    fn seeds_064() { history_shard(64, capped_history_case); }
+    fn seeds_064() {
+        history_shard(64, capped_history_case);
+    }
     #[test]
-    fn seeds_096() { history_shard(96, capped_history_case); }
+    fn seeds_096() {
+        history_shard(96, capped_history_case);
+    }
     #[test]
-    fn seeds_128() { history_shard(128, capped_history_case); }
+    fn seeds_128() {
+        history_shard(128, capped_history_case);
+    }
     #[test]
-    fn seeds_160() { history_shard(160, capped_history_case); }
+    fn seeds_160() {
+        history_shard(160, capped_history_case);
+    }
     #[test]
-    fn seeds_192() { history_shard(192, capped_history_case); }
+    fn seeds_192() {
+        history_shard(192, capped_history_case);
+    }
     #[test]
-    fn seeds_224() { history_shard(224, capped_history_case); }
+    fn seeds_224() {
+        history_shard(224, capped_history_case);
+    }
 }
 
 fn capped_history_case(tape: &Tape) {
     let seed = tape.next_u64("sim seed");
     let commands = tape.int_in(1..=80u32, "commands");
     let durable = tape.int_in(0..=1u32, "durable") == 1;
-    let cut = if durable && tape.int_in(0..=1u32, "power cut") == 1 { Some(tape.int_in(0..=6000u32, "cut after")) } else { None };
+    let cut = if durable && tape.int_in(0..=1u32, "power cut") == 1 {
+        Some(tape.int_in(0..=6000u32, "cut after"))
+    } else {
+        None
+    };
     let fail = if tape.int_in(0..=3u32, "failing effects") == 0 { 40 } else { 0 };
     let spread = tape.int_in(0..=1u32, "spread over namespaces") == 1;
-    let got = tiered_history_in(CAPPED_TIERS, seed, commands, cut, fail, durable, Plant::None, spread, false);
-    assert!(got.is_ok(), "seed {seed}, {commands} commands, durable {durable}, cut {cut:?}, fail 1 in {fail}, spread {spread}: {:?}", got.err());
+    let got = tiered_history_in(
+        CAPPED_TIERS,
+        seed,
+        commands,
+        cut,
+        fail,
+        durable,
+        Plant::None,
+        spread,
+        false,
+    );
+    assert!(
+        got.is_ok(),
+        "seed {seed}, {commands} commands, durable {durable}, cut {cut:?}, fail 1 in {fail}, spread {spread}: {:?}",
+        got.err()
+    );
 }
 
 /// Long capped histories: merges split and rows close; prints how many.
 #[test]
 fn a_long_capped_history_splits_merges_and_closes_rows() {
     for seed in 0..4 {
-        let log = tiered_history_in(CAPPED_TIERS, seed, 150, None, 0, true, Plant::None, false, false).unwrap_or_else(|why| panic!("seed {seed}: {why}"));
+        let log =
+            tiered_history_in(CAPPED_TIERS, seed, 150, None, 0, true, Plant::None, false, false)
+                .unwrap_or_else(|why| panic!("seed {seed}: {why}"));
         assert!(log.merges > 0, "seed {seed}: no merge ran");
-        println!("capped: seed {seed}: {} merges, {} slices past a cleanup's first, at most {} segments named", log.merges, log.extra_slices, log.most_named);
+        println!(
+            "capped: seed {seed}: {} merges, {} slices past a cleanup's first, at most {} segments named",
+            log.merges, log.extra_slices, log.most_named
+        );
     }
 }
 
@@ -3398,8 +4337,13 @@ fn the_cap_oracle_catches_a_merge_past_the_cap() {
     let planted = Tiers::capped(1 << 10, 64 << 10, TierPlant::PastCap);
     let mut caught = None;
     for seed in 0..16 {
-        if let Err(why) = tiered_history_in(planted, seed, 150, None, 0, true, Plant::None, false, false) {
-            assert!(why.starts_with(CAUGHT_PAST_CAP), "seed {seed}: caught by another oracle: {why}");
+        if let Err(why) =
+            tiered_history_in(planted, seed, 150, None, 0, true, Plant::None, false, false)
+        {
+            assert!(
+                why.starts_with(CAUGHT_PAST_CAP),
+                "seed {seed}: caught by another oracle: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -3425,13 +4369,42 @@ fn a_row_no_commit_writes_is_refused_by_name() {
         touched: 3,
     };
     assert!(format::Row::new(good, 3, SEGMENT_MOST).is_ok());
-    let at_cap = |len| format::RowFields { len, index_at: len - ENTRY_BYTES - FOOTER_BYTES, ..good };
+    let at_cap =
+        |len| format::RowFields { len, index_at: len - ENTRY_BYTES - FOOTER_BYTES, ..good };
     assert_eq!(format::Row::new(at_cap(64 << 10), 3, 64 << 10).map(|_| ()), Ok(()));
     let cases = [
-        (format::RowFields { len: (22 << 30) + 16 + ENTRY_BYTES + FOOTER_BYTES, index_at: (22 << 30) + 16, ..good }, RowRefused::TooLong { len: (22 << 30) + 16 + ENTRY_BYTES + FOOTER_BYTES, most: SEGMENT_MOST }),
-        (format::RowFields { index_at: HEADER_BYTES + 17, len: HEADER_BYTES + 17 + ENTRY_BYTES + FOOTER_BYTES, ..good }, RowRefused::Unaligned { index_at: HEADER_BYTES + 17, align: 16 }),
-        (format::RowFields { len: good.len + 16, ..good }, RowRefused::NotItsEnd { index_at: good.index_at, count: 1, end: Some(good.len), len: good.len + 16 }),
-        (format::RowFields { generation: 4, ..good }, RowRefused::NewerGeneration { row: 4, manifest: 3 }),
+        (
+            format::RowFields {
+                len: (22 << 30) + 16 + ENTRY_BYTES + FOOTER_BYTES,
+                index_at: (22 << 30) + 16,
+                ..good
+            },
+            RowRefused::TooLong {
+                len: (22 << 30) + 16 + ENTRY_BYTES + FOOTER_BYTES,
+                most: SEGMENT_MOST,
+            },
+        ),
+        (
+            format::RowFields {
+                index_at: HEADER_BYTES + 17,
+                len: HEADER_BYTES + 17 + ENTRY_BYTES + FOOTER_BYTES,
+                ..good
+            },
+            RowRefused::Unaligned { index_at: HEADER_BYTES + 17, align: 16 },
+        ),
+        (
+            format::RowFields { len: good.len + 16, ..good },
+            RowRefused::NotItsEnd {
+                index_at: good.index_at,
+                count: 1,
+                end: Some(good.len),
+                len: good.len + 16,
+            },
+        ),
+        (
+            format::RowFields { generation: 4, ..good },
+            RowRefused::NewerGeneration { row: 4, manifest: 3 },
+        ),
         (format::RowFields { touched: 9, ..good }, RowRefused::NewerTouch { row: 9, manifest: 3 }),
         (format::RowFields { flags: 8, ..good }, RowRefused::Flags { flags: 8 }),
     ];
@@ -3440,13 +4413,32 @@ fn a_row_no_commit_writes_is_refused_by_name() {
     }
     // The manifest of generation 403 naming the 22 GiB copy first: refused at encode, so never
     // written; and the bytes the old encode wrote are refused at decode, naming the segment.
-    let copy = must_ok(format::Row::new(format::RowFields { len: 64 << 10, index_at: (64 << 10) - ENTRY_BYTES - FOOTER_BYTES, generation: 1, touched: 1, ..good }, 403, 64 << 10), "a row under a 64 KiB cap").segment();
+    let copy = must_ok(
+        format::Row::new(
+            format::RowFields {
+                len: 64 << 10,
+                index_at: (64 << 10) - ENTRY_BYTES - FOOTER_BYTES,
+                generation: 1,
+                touched: 1,
+                ..good
+            },
+            403,
+            64 << 10,
+        ),
+        "a row under a 64 KiB cap",
+    )
+    .segment();
     let mut manifest = format::Manifest::default();
     manifest.generation = 403;
     manifest.push_segment(copy);
     let bytes = must_ok(manifest.encode(64 << 10), "under its cap");
     let segment = copy.id;
-    let refused = StoreError::Row { generation: 403, segment, at: 40, why: RowRefused::TooLong { len: 64 << 10, most: 32 << 10 } };
+    let refused = StoreError::Row {
+        generation: 403,
+        segment,
+        at: 40,
+        why: RowRefused::TooLong { len: 64 << 10, most: 32 << 10 },
+    };
     assert_eq!(manifest.encode(32 << 10), Err(refused.clone()));
     assert_eq!(format::Manifest::decode(&bytes, 32 << 10), Err(refused));
     assert_eq!(format::Manifest::decode(&bytes, 64 << 10).map(|it| it.segments.len()), Ok(1));
@@ -3454,35 +4446,59 @@ fn a_row_no_commit_writes_is_refused_by_name() {
 
 // THE INVARIANT on the real store, through power cuts and failed effects.
 mod tiered_cleanup_keeps_the_invariant_through_cuts_and_failures {
-    use super::{tiered_history_case, history_shard};
+    use super::{history_shard, tiered_history_case};
 
     #[test]
-    fn seeds_000() { history_shard(0, tiered_history_case); }
+    fn seeds_000() {
+        history_shard(0, tiered_history_case);
+    }
     #[test]
-    fn seeds_032() { history_shard(32, tiered_history_case); }
+    fn seeds_032() {
+        history_shard(32, tiered_history_case);
+    }
     #[test]
-    fn seeds_064() { history_shard(64, tiered_history_case); }
+    fn seeds_064() {
+        history_shard(64, tiered_history_case);
+    }
     #[test]
-    fn seeds_096() { history_shard(96, tiered_history_case); }
+    fn seeds_096() {
+        history_shard(96, tiered_history_case);
+    }
     #[test]
-    fn seeds_128() { history_shard(128, tiered_history_case); }
+    fn seeds_128() {
+        history_shard(128, tiered_history_case);
+    }
     #[test]
-    fn seeds_160() { history_shard(160, tiered_history_case); }
+    fn seeds_160() {
+        history_shard(160, tiered_history_case);
+    }
     #[test]
-    fn seeds_192() { history_shard(192, tiered_history_case); }
+    fn seeds_192() {
+        history_shard(192, tiered_history_case);
+    }
     #[test]
-    fn seeds_224() { history_shard(224, tiered_history_case); }
+    fn seeds_224() {
+        history_shard(224, tiered_history_case);
+    }
 }
 
 fn tiered_history_case(tape: &Tape) {
     let seed = tape.next_u64("sim seed");
     let commands = tape.int_in(1..=40u32, "commands");
     let durable = tape.int_in(0..=1u32, "durable") == 1;
-    let cut = if durable && tape.int_in(0..=1u32, "power cut") == 1 { Some(tape.int_in(0..=4000u32, "cut after")) } else { None };
+    let cut = if durable && tape.int_in(0..=1u32, "power cut") == 1 {
+        Some(tape.int_in(0..=4000u32, "cut after"))
+    } else {
+        None
+    };
     let fail = if tape.int_in(0..=3u32, "failing effects") == 0 { 40 } else { 0 };
     let spread = tape.int_in(0..=1u32, "spread over namespaces") == 1;
     let got = tiered_history(seed, commands, cut, fail, durable, Plant::None, spread, false);
-    assert!(got.is_ok(), "seed {seed}, {commands} commands, durable {durable}, cut {cut:?}, fail 1 in {fail}, spread {spread}: {:?}", got.err());
+    assert!(
+        got.is_ok(),
+        "seed {seed}, {commands} commands, durable {durable}, cut {cut:?}, fail 1 in {fail}, spread {spread}: {:?}",
+        got.err()
+    );
 }
 
 /// A local and a multi-namespace tiered history on the real store. Each crosses the
@@ -3492,11 +4508,20 @@ fn a_long_tiered_history_keeps_the_invariant() {
     let mut extra = 0;
     for seed in [0, 4] {
         let spread = seed >= 4;
-        let log = tiered_history(seed, 72, Some(1500), 0, true, Plant::None, spread, false).unwrap_or_else(|why| panic!("seed {seed}: {why}"));
+        let log = tiered_history(seed, 72, Some(1500), 0, true, Plant::None, spread, false)
+            .unwrap_or_else(|why| panic!("seed {seed}: {why}"));
         assert!(log.merges > 0, "seed {seed}: no merge ran: the history did not cover one");
         // The meter's pass counts only if it saw copies past the buffer (rule 61).
-        assert!(log.over_buffer > 0, "seed {seed}: no copy was larger than the merge buffer (most {} bytes, {} merges): the meter checked nothing it could catch", log.copy_most, log.merges);
-        assert!(log.over_index > 0, "seed {seed}: no copy's index was larger than one index chunk: the meter checked nothing it could catch");
+        assert!(
+            log.over_buffer > 0,
+            "seed {seed}: no copy was larger than the merge buffer (most {} bytes, {} merges): the meter checked nothing it could catch",
+            log.copy_most,
+            log.merges
+        );
+        assert!(
+            log.over_index > 0,
+            "seed {seed}: no copy's index was larger than one index chunk: the meter checked nothing it could catch"
+        );
         extra += log.extra_slices;
         println!(
             "tiers on the store: seed {seed}, spread {spread}: {} cleanups checked, {} merges, at most {} local segments named, {:.2} bytes merged a byte committed; {} copies past the {TEST_MERGE_BUFFER}-byte buffer, at most {} bytes of records in flight; {} indexes past the {TEST_INDEX_CHUNK}-byte chunk, at most {} bytes of index in flight; {} slices past a cleanup's first, {} cleanups left a remainder",
@@ -3513,7 +4538,10 @@ fn a_long_tiered_history_keeps_the_invariant() {
         );
     }
     // The multi-namespace cleanup's pass counts only if one ran past its first slice.
-    assert!(extra > 0, "no cleanup of the spread histories ran a second slice: the loop was not covered");
+    assert!(
+        extra > 0,
+        "no cleanup of the spread histories ran a second slice: the loop was not covered"
+    );
 }
 
 /// Control 3: the old copy, every record of a merge in one write held whole (the planted
@@ -3522,8 +4550,13 @@ fn a_long_tiered_history_keeps_the_invariant() {
 fn the_merge_meter_catches_a_whole_batch_copy() {
     let mut caught = None;
     for seed in 0..8 {
-        if let Err(why) = tiered_history(seed, 60, None, 0, false, Plant::MergeWholeBatch, false, false) {
-            assert!(why.contains("the merge meter"), "seed {seed}: the planted copy failed another oracle first: {why}");
+        if let Err(why) =
+            tiered_history(seed, 60, None, 0, false, Plant::MergeWholeBatch, false, false)
+        {
+            assert!(
+                why.contains("the merge meter"),
+                "seed {seed}: the planted copy failed another oracle first: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -3538,8 +4571,13 @@ fn the_merge_meter_catches_a_whole_batch_copy() {
 fn the_merge_meter_catches_a_whole_index() {
     let mut caught = None;
     for seed in 0..8 {
-        if let Err(why) = tiered_history(seed, 60, None, 0, false, Plant::MergeWholeIndex, false, false) {
-            assert!(why.contains("the merge meter") && why.contains("INDEX_CHUNK"), "seed {seed}: the planted index failed another oracle first: {why}");
+        if let Err(why) =
+            tiered_history(seed, 60, None, 0, false, Plant::MergeWholeIndex, false, false)
+        {
+            assert!(
+                why.contains("the merge meter") && why.contains("INDEX_CHUNK"),
+                "seed {seed}: the planted index failed another oracle first: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -3554,8 +4592,13 @@ fn the_merge_meter_catches_a_whole_index() {
 fn the_tier_oracle_catches_a_cleanup_of_one_namespace() {
     let mut caught = None;
     for seed in 0..8 {
-        if let Err(why) = tiered_history(seed, 150, None, 0, false, Plant::CleanupOneSlice, true, false) {
-            assert!(why.contains("past K") || why.contains("past the bound"), "seed {seed}: the planted cleanup failed another oracle first: {why}");
+        if let Err(why) =
+            tiered_history(seed, 150, None, 0, false, Plant::CleanupOneSlice, true, false)
+        {
+            assert!(
+                why.contains("past K") || why.contains("past the bound"),
+                "seed {seed}: the planted cleanup failed another oracle first: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -3570,10 +4613,20 @@ fn the_tier_oracle_catches_a_cleanup_of_one_namespace() {
 #[test]
 fn sweep_mode_with_a_sparse_row_always_keeps_the_invariant() {
     for seed in 0..4 {
-        let log = tiered_history(seed, 150, None, 0, true, Plant::None, false, true).unwrap_or_else(|why| panic!("seed {seed}: {why}"));
-        assert!(log.merges > 0, "seed {seed}: no tiered merge ran in sweep mode: the history did not cover one");
-        assert!(log.sweeps > 0, "seed {seed}: no sweep ran: no sparse row was ever there, the history did not cover the case");
-        println!("sweep mode: seed {seed}: {} cleanups checked, {} merges, {} sweeps, at most {} local segments named, {} slices past a cleanup's first", log.cleanups, log.merges, log.sweeps, log.most_named, log.extra_slices);
+        let log = tiered_history(seed, 150, None, 0, true, Plant::None, false, true)
+            .unwrap_or_else(|why| panic!("seed {seed}: {why}"));
+        assert!(
+            log.merges > 0,
+            "seed {seed}: no tiered merge ran in sweep mode: the history did not cover one"
+        );
+        assert!(
+            log.sweeps > 0,
+            "seed {seed}: no sweep ran: no sparse row was ever there, the history did not cover the case"
+        );
+        println!(
+            "sweep mode: seed {seed}: {} cleanups checked, {} merges, {} sweeps, at most {} local segments named, {} slices past a cleanup's first",
+            log.cleanups, log.merges, log.sweeps, log.most_named, log.extra_slices
+        );
     }
 }
 
@@ -3584,8 +4637,13 @@ fn sweep_mode_with_a_sparse_row_always_keeps_the_invariant() {
 fn the_tier_oracle_catches_a_sweep_that_starves_the_merge() {
     let mut caught = None;
     for seed in 0..8 {
-        if let Err(why) = tiered_history(seed, 150, None, 0, true, Plant::SweepBeforeMerge, false, true) {
-            assert!(why.contains("past K") || why.contains("past the bound"), "seed {seed}: the planted sweep failed another oracle first: {why}");
+        if let Err(why) =
+            tiered_history(seed, 150, None, 0, true, Plant::SweepBeforeMerge, false, true)
+        {
+            assert!(
+                why.contains("past K") || why.contains("past the bound"),
+                "seed {seed}: the planted sweep failed another oracle first: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -3606,14 +4664,29 @@ fn merge_cut_as_told(seed: u64, plant: Plant) -> Result<(), String> {
     let mut a = tiered_actor(10, 1, true, plant, false, &root);
     settle(&mut sim, core::slice::from_mut(&mut a));
     let mids = [1u32; TIER_SEGMENTS_MOST + 1];
-    assert!(matches!(tier_commits(&mut sim, &mut a, &mut ledger, &mut log, &mut next, &mids, false, None, &mut None)?, Ran::Settled));
+    assert!(matches!(
+        tier_commits(
+            &mut sim,
+            &mut a,
+            &mut ledger,
+            &mut log,
+            &mut next,
+            &mids,
+            false,
+            None,
+            &mut None
+        )?,
+        Ran::Settled
+    ));
     a.store.fold_slice(&mut a.effects).map_err(|it| it.to_string())?;
     settle(&mut sim, core::slice::from_mut(&mut a));
     assert!(a.store.slice_parked(), "K + 1 segments of tier 0 and no merge parked");
     let before: Vec<format::Segment> = a.store.named_rows().to_vec();
     let keys = local_keys(&mut next, 1);
     for &n in &keys {
-        a.store.put(key(n), space(n), TAG, &value(n)).map_err(|why| super::oracle_text("a put", why))?;
+        a.store
+            .put(key(n), space(n), TAG, &value(n))
+            .map_err(|why| super::oracle_text("a put", why))?;
         ledger.maybe.insert(n, space(n));
     }
     a.store.commit(&[], sim.wall_ns(), &mut a.effects).map_err(|it| it.to_string())?;
@@ -3655,10 +4728,14 @@ fn the_crash_oracle_catches_a_merge_flipped_before_its_sync() {
         if caught.is_some() {
             continue;
         }
-        caught = match std::panic::catch_unwind(move || merge_cut_as_told(seed, Plant::MergeFlipsBeforeSync)) {
+        caught = match std::panic::catch_unwind(move || {
+            merge_cut_as_told(seed, Plant::MergeFlipsBeforeSync)
+        }) {
             Ok(Ok(())) => None,
             Ok(Err(why)) => Some(why),
-            Err(panic) => Some(panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "a panic".into())),
+            Err(panic) => {
+                Some(panic.downcast_ref::<String>().cloned().unwrap_or_else(|| "a panic".into()))
+            }
         };
     }
     assert!(caught.is_some(), "no seed of 32 caught a merge flipped before its sync");
@@ -3674,13 +4751,20 @@ fn a_ranged_index_probe_finds_every_key_in_few_reads() {
     let mut most = 0;
     for n in (0..20_000u32).step_by(97).chain([20_001, 30_000]) {
         let mut reads = 0;
-        let found = must_ok(format::find_ranged(segment, count, &key(n).0, |at, out| {
-            reads += 1;
-            let start = must_ok(usize::try_from(at), "read offset fits usize");
-            out.copy_from_slice(&run[start..start + out.len()]);
-            Ok(())
-        }), "look up key in segment");
-        assert_eq!(found.map(|it| (it.1.key, it.1.tag)), (n < 20_000).then_some((key(n).0, TAG)), "key {n}");
+        let found = must_ok(
+            format::find_ranged(segment, count, &key(n).0, |at, out| {
+                reads += 1;
+                let start = must_ok(usize::try_from(at), "read offset fits usize");
+                out.copy_from_slice(&run[start..start + out.len()]);
+                Ok(())
+            }),
+            "look up key in segment",
+        );
+        assert_eq!(
+            found.map(|it| (it.1.key, it.1.tag)),
+            (n < 20_000).then_some((key(n).0, TAG)),
+            "key {n}"
+        );
         most = most.max(reads);
     }
     assert!(most <= 3, "a probe took {most} ranged reads of a 20,000-entry run");
@@ -3704,7 +4788,10 @@ fn a_hundred_thousand_row_gets_use_a_small_probe_bound() {
             let at = if guesses < 5 && most > least {
                 guesses += 1;
                 let span = u128::from(most - least) + 1;
-                lo + must_ok(usize::try_from((u128::from(want - least) * ((hi - lo) as u128)) / span), "value fits usize")
+                lo + must_ok(
+                    usize::try_from((u128::from(want - least) * ((hi - lo) as u128)) / span),
+                    "value fits usize",
+                )
             } else if guesses == 5 && hi - lo > 32 {
                 guesses += 1;
                 if moved_lo { lo + 16 } else { hi - 1 - 16 }
@@ -3731,16 +4818,22 @@ fn a_hundred_thousand_row_gets_use_a_small_probe_bound() {
     for n in 0..ROWS {
         let key = key(n).0;
         let mut probes = 0u32;
-        let at = must_some(format::find_by(count, &key, |at| {
-            probes += 1;
-            &run[at * ENTRY..at * ENTRY + 32]
-        }), "a stored key was not found");
+        let at = must_some(
+            format::find_by(count, &key, |at| {
+                probes += 1;
+                &run[at * ENTRY..at * ENTRY + 32]
+            }),
+            "a stored key was not found",
+        );
         assert_eq!(format::key_at(&run, at), key);
         most = most.max(probes);
         exact_most = exact_most.max(exact_probes(at));
         total += probes;
     }
-    assert!(most <= exact_most, "a lookup took {most} row probes, exact interpolation took at most {exact_most}");
+    assert!(
+        most <= exact_most,
+        "a lookup took {most} row probes, exact interpolation took at most {exact_most}"
+    );
     assert!(total <= 6 * ROWS, "{total} row probes for {ROWS} lookups");
 }
 
@@ -3854,13 +4947,18 @@ fn published(source: &LocalDir, builder: &Builder, root: &Global) -> (Vec<u8>, C
     }
     let committed = must_ok(ci.commit_with(&[]), "commit records");
     assert_eq!(committed.segments.len(), 1);
-    let (seg, bytes) = must_some(ci.core().segment(committed.segments[0]), "committed segment present");
+    let (seg, bytes) =
+        must_some(ci.core().segment(committed.segments[0]), "committed segment present");
     let bytes = must_some(bytes, "segment mapped").to_vec();
     let values: Vec<Vec<u8>> = (0..8).map(value).collect();
-    let records: Vec<(RecordRef, &[u8])> = (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[n as usize][..])).collect();
+    let records: Vec<(RecordRef, &[u8])> =
+        (0..8).map(|n| (RecordRef { tag: TAG, key: key(n).0 }, &values[n as usize][..])).collect();
     let mut sealed = Vec::new();
     must_ok(seal_segment(Namespace::PUBLIC, &records, &mut sealed), "seal segment");
-    assert_eq!(sealed, bytes, "seal_segment and the commit wrote different bytes for the same records");
+    assert_eq!(
+        sealed, bytes,
+        "seal_segment and the commit wrote different bytes for the same records"
+    );
     must_ok(source.put(&bytes, &builder.statement(Namespace::PUBLIC, &bytes)), "put record");
     (bytes, seg.digest)
 }
@@ -3885,11 +4983,22 @@ fn a_faulted_local_source_preserves_the_verified_fetch_boundary() {
     disk.crash_cut();
     let listed = disk.list(&at).unwrap();
     assert!(listed.contains(&seg) && listed.contains(&statement));
-    assert!(listed.iter().all(|name| name == &seg || name == &statement || name == &at.join("unpublished.seg")));
+    assert!(
+        listed
+            .iter()
+            .all(|name| name == &seg || name == &statement || name == &at.join("unpublished.seg"))
+    );
 
     disk.short_next_reads(1);
     let mut me = driven(1, &reads(), &root);
-    assert_eq!(must_ok(me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)), "short read is retried").len(), 1);
+    assert_eq!(
+        must_ok(
+            me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &refs(0..8)),
+            "short read is retried"
+        )
+        .len(),
+        1
+    );
     assert_eq!(read(&mut me, &key(0)), Some((value(0), Namespace::PUBLIC)));
 
     disk.rot_file(&seg);
@@ -3962,7 +5071,14 @@ fn storage_head_identity_reconciles_a_concurrent_publish_at_every_write_boundary
     for boundary in 0..48 {
         let root = test_root();
         let disk = FaultStorage::seeded(400 + boundary);
-        let open = |n| Driven::with(StorageExecutor::new("/sim", disk.clone()), Path::new("/sim"), cfg(n, n + 1, true, &root), &root);
+        let open = |n| {
+            Driven::with(
+                StorageExecutor::new("/sim", disk.clone()),
+                Path::new("/sim"),
+                cfg(n, n + 1, true, &root),
+                &root,
+            )
+        };
         let mut first = must_ok(open(1), "first writer");
         must_ok(first.put(key(1), Namespace::LOCAL, TAG, &value(1)), "old put");
         must_ok(first.commit_with(&[]), "old commit");
@@ -3979,7 +5095,10 @@ fn storage_head_identity_reconciles_a_concurrent_publish_at_every_write_boundary
         };
         let old_inode = disk.stat(head).unwrap().unwrap().ino;
         disk.write(head, &bytes).unwrap();
-        let got = must_some(must_ok(reader.head_identity_on_disk(), "read across publish"), "new identity");
+        let got = must_some(
+            must_ok(reader.head_identity_on_disk(), "read across publish"),
+            "new identity",
+        );
         assert_eq!(got.generation, expected, "boundary {boundary}");
         assert_ne!(got.ino, old_inode, "boundary {boundary}");
         assert!(got.generation >= old.generation);
@@ -3989,12 +5108,16 @@ fn storage_head_identity_reconciles_a_concurrent_publish_at_every_write_boundary
 #[test]
 fn standard_storage_reopens_a_committed_record() {
     use crate::storage::{StdStorage, StorageExecutor};
-    let path = std::path::PathBuf::from(format!(".work/cas-standard-storage-{}", std::process::id()));
+    let path =
+        std::path::PathBuf::from(format!(".work/cas-standard-storage-{}", std::process::id()));
     std::fs::create_dir_all(&path).unwrap();
     let result = std::panic::catch_unwind(|| {
         let open = || {
             Driven::<StorageExecutor<StdStorage>, Global>::open_on_storage(
-                &path, &super::Settings::default(), Global, &super::Serial,
+                &path,
+                &super::Settings::default(),
+                Global,
+                &super::Serial,
             )
         };
         let mut writer = must_ok(open(), "open standard storage");
@@ -4026,16 +5149,34 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
 
     let mut me = driven(1, &reads(), &root);
     assert_eq!(read(&mut me, &key(0)).map(|it| it.0.len()), None);
-    let pulled = must_ok(me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &keys), "fetch missing records");
+    let pulled = must_ok(
+        me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &keys),
+        "fetch missing records",
+    );
     assert_eq!(pulled.len(), 1);
     let mut expected = crate::lthash::LtHash::zero();
     expected.add(&digest.0);
     assert_eq!(me.core().segment_set_checksum(), expected.checksum());
     for n in 0..8 {
-        assert_eq!(read(&mut me, &key(n)), Some((value(n), Namespace::PUBLIC)), "pulled record {n}");
-        assert_eq!(me.core().get_in(&[Namespace::LOCAL, org()], &key(n)).map(|it| it.bytes.len()), None, "pulled record {n} answers for another namespace");
+        assert_eq!(
+            read(&mut me, &key(n)),
+            Some((value(n), Namespace::PUBLIC)),
+            "pulled record {n}"
+        );
+        assert_eq!(
+            me.core().get_in(&[Namespace::LOCAL, org()], &key(n)).map(|it| it.bytes.len()),
+            None,
+            "pulled record {n} answers for another namespace"
+        );
     }
-    assert!(must_ok(me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &keys), "fetch missing records").is_empty(), "held records fetched again");
+    assert!(
+        must_ok(
+            me.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &keys),
+            "fetch missing records"
+        )
+        .is_empty(),
+        "held records fetched again"
+    );
 
     // Forged: one payload byte changed, under the real name and statement.
     let mut forged = bytes.clone();
@@ -4043,15 +5184,30 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     let hex: String = digest.0.iter().map(|it| format!("{it:02x}")).collect();
     must_ok(std::fs::write(at.join(format!("{hex}.seg")), &forged), "write segment fixture");
     let mut other = driven(2, &[Namespace::LOCAL, Namespace::PUBLIC], &root);
-    let why = must_err(other.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &keys), "a forged segment is refused");
-    assert!(matches!(why, StoreError::Layout { segment, .. } if segment == SegmentId(digest)), "{why}");
+    let why = must_err(
+        other.fetch_missing(&mut source, &builder, Namespace::PUBLIC, &keys),
+        "a forged segment is refused",
+    );
+    assert!(
+        matches!(why, StoreError::Layout { segment, .. } if segment == SegmentId(digest)),
+        "{why}"
+    );
     assert_eq!(read(&mut other, &key(0)).map(|it| it.0.len()), None, "nothing of it was used");
 
     // A whole, consistent segment no trusted builder signed.
     must_ok(std::fs::write(at.join(format!("{hex}.seg")), &bytes), "segment mapped");
     let someone = Builder { secret: "someone else" };
-    let why = must_err(other.fetch_missing(&mut source, &someone, Namespace::PUBLIC, &keys), "an unsigned segment is refused");
-    assert_eq!(why, StoreError::Refused { segment: SegmentId(digest), why: Refused::Untrusted { signer: builder.public() } });
+    let why = must_err(
+        other.fetch_missing(&mut source, &someone, Namespace::PUBLIC, &keys),
+        "an unsigned segment is refused",
+    );
+    assert_eq!(
+        why,
+        StoreError::Refused {
+            segment: SegmentId(digest),
+            why: Refused::Untrusted { signer: builder.public() }
+        }
+    );
 
     // A namespace the store does not read is never asked of a source, nor answered from.
     let why = must_err(
@@ -4085,10 +5241,20 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
         rewrite: bool,
     }
     impl Source for Liar {
-        fn find(&mut self, _: Namespace, keys: &[RecordRef], found: &mut [Option<Located>]) -> Result<(), StoreError> {
+        fn find(
+            &mut self,
+            _: Namespace,
+            keys: &[RecordRef],
+            found: &mut [Option<Located>],
+        ) -> Result<(), StoreError> {
             self.inner.find(Namespace::PUBLIC, keys, found)
         }
-        fn fetch_into(&mut self, segment: &SegmentRef, range: core::ops::Range<u64>, out: &mut [u8]) -> Result<(), StoreError> {
+        fn fetch_into(
+            &mut self,
+            segment: &SegmentRef,
+            range: core::ops::Range<u64>,
+            out: &mut [u8],
+        ) -> Result<(), StoreError> {
             self.inner.fetch_into(segment, range, out)
         }
         fn statement(&mut self, segment: &SegmentRef) -> Result<Statement, StoreError> {
@@ -4102,12 +5268,30 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
     let wanted = SegmentId(digest);
     // The statement names its namespace: refused before a byte is fetched.
     let mut liar = Liar { inner: LocalDir::new(&at), rewrite: false };
-    let why = must_err(other.fetch_missing(&mut liar, &builder, Namespace::LOCAL, &keys), "a segment of another namespace than asked");
-    assert_eq!(why, StoreError::Refused { segment: wanted, why: Refused::Namespace { found: Namespace::PUBLIC, wanted: Namespace::LOCAL } });
+    let why = must_err(
+        other.fetch_missing(&mut liar, &builder, Namespace::LOCAL, &keys),
+        "a segment of another namespace than asked",
+    );
+    assert_eq!(
+        why,
+        StoreError::Refused {
+            segment: wanted,
+            why: Refused::Namespace { found: Namespace::PUBLIC, wanted: Namespace::LOCAL }
+        }
+    );
     // The signature covers the namespace: a statement changed to match is refused.
     let mut liar = Liar { inner: LocalDir::new(&at), rewrite: true };
-    let why = must_err(other.fetch_missing(&mut liar, &builder, Namespace::LOCAL, &keys), "a statement changed after it was signed");
-    assert_eq!(why, StoreError::Refused { segment: wanted, why: Refused::Signature { signer: builder.public() } });
+    let why = must_err(
+        other.fetch_missing(&mut liar, &builder, Namespace::LOCAL, &keys),
+        "a statement changed after it was signed",
+    );
+    assert_eq!(
+        why,
+        StoreError::Refused {
+            segment: wanted,
+            why: Refused::Signature { signer: builder.public() }
+        }
+    );
     // With a verifier that trusts every statement (one that is wrong or compromised), the
     // namespace written in the segment's own bytes still refuses it.
     struct TrustsAll;
@@ -4116,7 +5300,10 @@ fn a_fetched_segment_is_verified_before_it_is_used() {
             Ok(())
         }
     }
-    let why = must_err(other.fetch_missing(&mut liar, &TrustsAll, Namespace::LOCAL, &keys), "a segment whose bytes say another namespace");
+    let why = must_err(
+        other.fetch_missing(&mut liar, &TrustsAll, Namespace::LOCAL, &keys),
+        "a segment whose bytes say another namespace",
+    );
     assert_eq!(why, StoreError::Namespace { found: Namespace::PUBLIC, wanted: Namespace::LOCAL });
     assert_eq!(read(&mut other, &key(0)).map(|it| it.0.len()), None, "nothing of the lie was used");
     must_ok(std::fs::remove_dir_all(&at), "remove fetch fixture");
@@ -4135,11 +5322,21 @@ const MACHINE: &[u8] = b"/Users/someone/checkout";
 /// reader is held to the oracle and to two more promises: a segment proved by its sealed row
 /// is whole on the disk, and when the boot's last seal survived, the new boot's open checks no
 /// segment in full (it reads no segment's bytes to prove it).
-fn sealing(seed: u64, rounds: u32, per: u32, cut_after: Option<u32>, fail_one_in: u32, plant: Plant) -> Result<(), String> {
+fn sealing(
+    seed: u64,
+    rounds: u32,
+    per: u32,
+    cut_after: Option<u32>,
+    fail_one_in: u32,
+    plant: Plant,
+) -> Result<(), String> {
     // A run of its own, its stores in a frame of this run.
     let root = test_root();
     let mut sim = Sim::new(seed, Faults { fail_one_in, ..Faults::default() });
-    let mut actors = vec![Actor::new(cfg(0, 1, false, &root), &root, plant), Actor::new(cfg(1, 1, false, &root), &root, Plant::None)];
+    let mut actors = vec![
+        Actor::new(cfg(0, 1, false, &root), &root, plant),
+        Actor::new(cfg(1, 1, false, &root), &root, Plant::None),
+    ];
     let mut budget = cut_after;
     let mut ledger = Ledger { never: vec![500_000, 1_500_000], ..Ledger::default() };
     let mut next = [0u32, 1_000_000];
@@ -4152,16 +5349,26 @@ fn sealing(seed: u64, rounds: u32, per: u32, cut_after: Option<u32>, fail_one_in
                 continue;
             }
             if i == 0 && round % 2 == 1 {
-                let _asked = if round % 3 == 0 { actor.store.compact(&mut actor.effects) } else { actor.store.seal(&mut actor.effects) };
+                let _asked = if round % 3 == 0 {
+                    actor.store.compact(&mut actor.effects)
+                } else {
+                    actor.store.seal(&mut actor.effects)
+                };
                 continue;
             }
             let keys: Vec<u32> = (0..per).map(|k| next[i] + k).collect();
             next[i] += per;
             for &n in &keys {
-                actor.store.put(key(n), space(n), TAG, &value(n)).map_err(|why| super::oracle_text("a put", why))?;
+                actor
+                    .store
+                    .put(key(n), space(n), TAG, &value(n))
+                    .map_err(|why| super::oracle_text("a put", why))?;
                 ledger.maybe.insert(n, space(n));
             }
-            actor.store.commit(&[],sim.wall_ns(), &mut actor.effects).map_err(|it| it.to_string())?;
+            actor
+                .store
+                .commit(&[], sim.wall_ns(), &mut actor.effects)
+                .map_err(|it| it.to_string())?;
             pending[i] = Some(keys);
         }
         let settled = run(&mut sim, &mut actors, &mut budget);
@@ -4202,7 +5409,9 @@ fn sealing(seed: u64, rounds: u32, per: u32, cut_after: Option<u32>, fail_one_in
     if let Some((r, held)) = &early {
         for &n in held {
             if r.store.get(&key(n)).map(|it| it.bytes.to_vec()) != Some(value(n)) {
-                return Err(format!("record {n}, held by a reader of boot 1, no longer reads back under it"));
+                return Err(format!(
+                    "record {n}, held by a reader of boot 1, no longer reads back under it"
+                ));
             }
         }
     }
@@ -4219,19 +5428,32 @@ fn sealing(seed: u64, rounds: u32, per: u32, cut_after: Option<u32>, fail_one_in
             r.store.proved_by_seal(),
             r.store.sealed_segments(),
             r.store.fully_checked(),
-            r.store.report().lost.iter().map(|it| (it.segment, it.why.as_str())).collect::<Vec<_>>(),
+            r.store
+                .report()
+                .lost
+                .iter()
+                .map(|it| (it.segment, it.why.as_str()))
+                .collect::<Vec<_>>(),
         );
     }
     oracle(&r.store, &ledger, true, false)?;
     for id in r.store.proved_by_seal() {
-        let bytes = sim.contents(&must_some(FileName::new(&format!("plain/seg-{id:016x}")), "a name"));
+        let bytes =
+            sim.contents(&must_some(FileName::new(&format!("plain/seg-{id:016x}")), "a name"));
         if let Err(why) = check_segment(&bytes) {
-            return Err(format!("segment {id:016x} was proved by its sealed row and is not whole on the disk: {why}"));
+            return Err(format!(
+                "segment {id:016x} was proved by its sealed row and is not whole on the disk: {why}"
+            ));
         }
     }
     if let Some(at) = sealed_at {
-        if r.store.report().whole.is_some_and(|whole| whole >= at) && !r.store.fully_checked().is_empty() {
-            return Err(format!("the boot's last seal (generation {at}) survived, and the next boot checked {:x?} in full", r.store.fully_checked()));
+        if r.store.report().whole.is_some_and(|whole| whole >= at)
+            && !r.store.fully_checked().is_empty()
+        {
+            return Err(format!(
+                "the boot's last seal (generation {at}) survived, and the next boot checked {:x?} in full",
+                r.store.fully_checked()
+            ));
         }
     }
     Ok(())
@@ -4251,7 +5473,10 @@ fn a_sealed_tail_survives_any_power_cut_and_is_never_read_to_prove() {
         let after = tape.int_in(0..=300u32, "cut after");
         let fail = if tape.int_in(0..=3u32, "failing effects") == 0 { 40 } else { 0 };
         let outcome = sealing(seed, rounds, per, cut.then_some(after), fail, Plant::None);
-        assert!(outcome.is_ok(), "seed {seed}, {rounds} rounds of {per}, cut {cut} after {after}, fail 1 in {fail}: {outcome:?}");
+        assert!(
+            outcome.is_ok(),
+            "seed {seed}, {rounds} rounds of {per}, cut {cut} after {after}, fail 1 in {fail}: {outcome:?}"
+        );
     });
 }
 
@@ -4293,13 +5518,25 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
     }
     assert!(w[0].store.seal(&mut w[0].effects), "boot 1 has a tail to seal");
     settle(&mut sim, &mut w);
-    let rotted = *must_some(keys_of.keys().nth(must_ok(usize::try_from(seed % u64::from(segments)), "value fits usize")), "a segment");
+    let rotted = *must_some(
+        keys_of
+            .keys()
+            .nth(must_ok(usize::try_from(seed % u64::from(segments)), "value fits usize")),
+        "a segment",
+    );
     // The last record in index order with a payload: a pass that stops after its first slice
     // never reaches it.
     let (row, bytes) = must_some(w[0].store.segment(rotted), "named");
     let index = row.run(must_some(bytes, "mapped here"));
-    let target = must_some((0..(row.count as usize)).rev().map(|i| Entry::read(&index[i * ENTRY..(i + 1) * ENTRY])).find(|it| it.len > 0), "a record with a payload");
-    let bad = must_some(keys_of[&rotted].clone().find(|&n| key(n).0 == target.key), "the record's key");
+    let target = must_some(
+        (0..(row.count as usize))
+            .rev()
+            .map(|i| Entry::read(&index[i * ENTRY..(i + 1) * ENTRY]))
+            .find(|it| it.len > 0),
+        "a record with a payload",
+    );
+    let bad =
+        must_some(keys_of[&rotted].clone().find(|&n| key(n).0 == target.key), "the record's key");
     drop(w);
     sim.crash();
     let file = must_some(FileName::new(&format!("plain/seg-{rotted:016x}")), "a name");
@@ -4338,7 +5575,10 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
         loop {
             let Some(slice) = b[0].store.scrub_next(1, &mut b[0].effects) else { break 'pass b };
             if landed.contains(&slice.segment) {
-                return Err(format!("segment {:016x} walked again after its walk's flip landed", slice.segment));
+                return Err(format!(
+                    "segment {:016x} walked again after its walk's flip landed",
+                    slice.segment
+                ));
             }
             if slice.done {
                 ended.insert(slice.segment);
@@ -4358,11 +5598,16 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
             }
             if let Some(rot) = slice.rot {
                 if slice.segment != rotted || rot.key != key(bad) {
-                    return Err(format!("the pass found rot in {:016x} ({rot:?}), planted only in record {bad} of {rotted:016x}", slice.segment));
+                    return Err(format!(
+                        "the pass found rot in {:016x} ({rot:?}), planted only in record {bad} of {rotted:016x}",
+                        slice.segment
+                    ));
                 }
                 lost_by_name |= named_lost(&b[0].store).contains(&rotted);
                 if b[0].store.get(&key(bad)).is_some() {
-                    return Err(format!("record {bad} served by the process that retired its segment"));
+                    return Err(format!(
+                        "record {bad} served by the process that retired its segment"
+                    ));
                 }
             }
         }
@@ -4372,21 +5617,30 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
         return Err(format!("the pass skipped {:x?}", all.difference(&ended).collect::<Vec<_>>()));
     }
     if !lost_by_name {
-        return Err(format!("the rot in record {bad} of segment {rotted:016x} was never found and lost by name"));
+        return Err(format!(
+            "the rot in record {bad} of segment {rotted:016x} was never found and lost by name"
+        ));
     }
     if last[0].store.get(&key(bad)).is_some() {
         return Err(format!("record {bad} of the retired segment {rotted:016x} is still served"));
     }
     drop(last);
     if held != value(kept).as_slice() {
-        return Err(format!("record {kept}, held through the retire of {rotted:016x}, changed under its holder"));
+        return Err(format!(
+            "record {kept}, held through the retire of {rotted:016x}, changed under its holder"
+        ));
     }
     let after = reader_with(&mut sim, 20, 2, Plant::None, &root);
     if after.store.get(&key(bad)).is_some() {
-        return Err(format!("a later lookup of record {bad} hit the retired segment {rotted:016x}"));
+        return Err(format!(
+            "a later lookup of record {bad} hit the retired segment {rotted:016x}"
+        ));
     }
     if !after.store.unscrubbed().is_empty() {
-        return Err(format!("boot 2's pass ended and {:x?} is still left this boot", after.store.unscrubbed()));
+        return Err(format!(
+            "boot 2's pass ended and {:x?} is still left this boot",
+            after.store.unscrubbed()
+        ));
     }
     // `cut`, not durable: the rotted segment's records are lost, by name.
     oracle_with(&after.store, &ledger, true, false, &BTreeSet::from([rotted]))?;
@@ -4396,7 +5650,10 @@ fn scrubbing(seed: u64, segments: u32, cut_after: Option<u32>, plant: Plant) -> 
     let next = reader(&mut sim, 21, 3, &root);
     let survivors: BTreeSet<u64> = all.iter().copied().filter(|it| *it != rotted).collect();
     if next.store.unscrubbed().into_iter().collect::<BTreeSet<u64>>() != survivors {
-        return Err(format!("boot 3 has {:x?} left to walk, not every surviving segment {survivors:x?}", next.store.unscrubbed()));
+        return Err(format!(
+            "boot 3 has {:x?} left to walk, not every surviving segment {survivors:x?}",
+            next.store.unscrubbed()
+        ));
     }
     Ok(())
 }
@@ -4413,7 +5670,10 @@ fn the_background_pass_retires_rot_and_resumes_after_a_cut() {
         let cut = tape.int_in(0..=1u32, "power cut") == 1;
         let after = tape.int_in(0..=80u32, "cut after");
         let outcome = scrubbing(seed, segments, cut.then_some(after), Plant::None);
-        assert!(outcome.is_ok(), "seed {seed}, {segments} segments, cut {cut} after {after}: {outcome:?}");
+        assert!(
+            outcome.is_ok(),
+            "seed {seed}, {segments} segments, cut {cut} after {after}: {outcome:?}"
+        );
     });
 }
 
@@ -4429,7 +5689,10 @@ fn the_oracle_catches_a_segment_marked_scrubbed_before_its_walk_ends() {
             caught = scrubbing(seed, 3, None, Plant::ScrubMarkedEarly).err();
         }
     }
-    assert!(caught.is_some(), "no seed of 16 caught a segment marked scrubbed before its walk ended");
+    assert!(
+        caught.is_some(),
+        "no seed of 16 caught a segment marked scrubbed before its walk ended"
+    );
 }
 
 /// A key every worker puts each round, with equal bytes.
@@ -4486,8 +5749,14 @@ fn lanes(
                     // LOCAL put of a short value, no I/O): a panic naming it.
                     match store.put_in(lane, key(n), Namespace::LOCAL, TAG, &value(n)) {
                         Ok(Put::Written | Put::Same) => {}
-                        Ok(other) => return Err(format!("worker {w}'s put of record {n}: {other:?}")),
-                        Err(super::core::PutError::Mismatch(two)) => return Err(format!("worker {w}'s put of record {n}: other bytes under its key: {two:?}")),
+                        Ok(other) => {
+                            return Err(format!("worker {w}'s put of record {n}: {other:?}"));
+                        }
+                        Err(super::core::PutError::Mismatch(two)) => {
+                            return Err(format!(
+                                "worker {w}'s put of record {n}: other bytes under its key: {two:?}"
+                            ));
+                        }
                         Err(why) => panic!("worker {w}'s put of record {n} was refused: {why:?}"),
                     }
                     if !store.get(Some(lane), &key(n), &root).is_some_and(|it| it.1 == value(n)) {
@@ -4498,7 +5767,9 @@ fn lanes(
             }
             for &n in put.iter().filter(|n| !promised.contains(n)) {
                 if store.get(Some(reader), &key(n), &root).is_some() {
-                    return Err(format!("record {n} seen by another lane before its commit's flip"));
+                    return Err(format!(
+                        "record {n} seen by another lane before its commit's flip"
+                    ));
                 }
             }
             let before = store.writer().core().generation();
@@ -4506,12 +5777,19 @@ fn lanes(
                 Ok(_) => {
                     promised.extend(put.iter().copied());
                     for &n in put.iter() {
-                        if !store.get(Some(reader), &key(n), &root).is_some_and(|it| it.1 == value(n)) {
-                            return Err(format!("record {n} not seen by another lane after its commit returned"));
+                        if !store
+                            .get(Some(reader), &key(n), &root)
+                            .is_some_and(|it| it.1 == value(n))
+                        {
+                            return Err(format!(
+                                "record {n} not seen by another lane after its commit returned"
+                            ));
                         }
                     }
                 }
-                Err(StoreError::Unfinished { what: "a run the test's power cut stopped" }) if !cut && cut_at.is_some() => {
+                Err(StoreError::Unfinished { what: "a run the test's power cut stopped" })
+                    if !cut && cut_at.is_some() =>
+                {
                     if store.writer().core().generation() > before {
                         // The flip landed before the cut: what it names is promised.
                         promised.extend(put.iter().copied());
@@ -4527,7 +5805,9 @@ fn lanes(
                     reader = must_ok(store.lane(), "under the cap");
                     for &n in &promised {
                         if !store.get(None, &key(n), &root).is_some_and(|it| it.1 == value(n)) {
-                            return Err(format!("record {n}, promised by a flip that landed, does not read back after the power cut"));
+                            return Err(format!(
+                                "record {n}, promised by a flip that landed, does not read back after the power cut"
+                            ));
                         }
                     }
                 }
@@ -4574,7 +5854,10 @@ fn lanes_put_with_no_shared_lock_and_keep_every_flip_s_promise() {
             2.. => Some(Cut::After(tape.int_in(0..=200u32, "cut after"))),
         };
         let outcome = lanes(seed, workers, rounds, cut, Plant::None);
-        assert!(outcome.is_ok(), "seed {seed}, {workers} workers, {rounds} rounds, cut {cut:?}: {outcome:?}");
+        assert!(
+            outcome.is_ok(),
+            "seed {seed}, {workers} workers, {rounds} rounds, cut {cut:?}: {outcome:?}"
+        );
     });
 }
 
@@ -4600,7 +5883,8 @@ fn two_builders_on_other_lanes_write_equal_segments() {
     let root = test_root();
     let bytes_of = |seed: u64, workers: u32, reversed: bool| -> Vec<u8> {
         let store = handle(Sim::new(seed, Faults::default()), 1, 1, Plant::None, &root);
-        let ids: Vec<LaneId> = (0..workers).map(|_| must_ok(store.lane(), "under the cap")).collect();
+        let ids: Vec<LaneId> =
+            (0..workers).map(|_| must_ok(store.lane(), "under the cap")).collect();
         let mut keys: Vec<u32> = (0..40).collect();
         if reversed {
             keys.reverse();
@@ -4610,7 +5894,16 @@ fn two_builders_on_other_lanes_write_equal_segments() {
             must_ok(store.put_in(lane, key(n), Namespace::LOCAL, TAG, &value(n)), "a put");
             // A second worker puts some keys again, with equal bytes.
             if n % 7 == 0 {
-                must_ok(store.put_in(ids[(i + 1) % (workers as usize)], key(n), Namespace::LOCAL, TAG, &value(n)), "a put");
+                must_ok(
+                    store.put_in(
+                        ids[(i + 1) % (workers as usize)],
+                        key(n),
+                        Namespace::LOCAL,
+                        TAG,
+                        &value(n),
+                    ),
+                    "a put",
+                );
             }
         }
         must_ok(store.commit_lanes(), "a commit");
@@ -4619,7 +5912,11 @@ fn two_builders_on_other_lanes_write_equal_segments() {
         assert_eq!(segments.len(), 1, "one namespace, one segment");
         must_some(writer.core().segment(segments[0].0).and_then(|it| it.1), "mapped").to_vec()
     };
-    assert_eq!(bytes_of(1, 1, false), bytes_of(2, 5, true), "two builders of the same records wrote other bytes");
+    assert_eq!(
+        bytes_of(1, 1, false),
+        bytes_of(2, 5, true),
+        "two builders of the same records wrote other bytes"
+    );
 }
 
 /// A run of `n` test keys, sorted.
@@ -4635,8 +5932,13 @@ fn run_of(n: u32) -> Vec<u8> {
 
 /// The lookup before 2026-11-15, kept as the control of the test below: each guess read the
 /// range's first and last entries.
-fn endpoint_find<'a>(n: usize, key: &ContentId, mut key_of: impl FnMut(usize) -> &'a [u8]) -> Option<usize> {
-    let prefix = |k: &[u8]| u64::from_be_bytes(must_ok(k[0..8].try_into(), "eight-byte key prefix"));
+fn endpoint_find<'a>(
+    n: usize,
+    key: &ContentId,
+    mut key_of: impl FnMut(usize) -> &'a [u8],
+) -> Option<usize> {
+    let prefix =
+        |k: &[u8]| u64::from_be_bytes(must_ok(k[0..8].try_into(), "eight-byte key prefix"));
     let want = prefix(&key.0);
     let (mut lo, mut hi, mut guesses) = (0usize, n, 0);
     while lo < hi {
@@ -4648,7 +5950,14 @@ fn endpoint_find<'a>(n: usize, key: &ContentId, mut key_of: impl FnMut(usize) ->
             }
             match last - first {
                 0 => lo + (hi - lo) / 2,
-                span => lo + must_ok(usize::try_from((u128::from(want - first) * ((hi - 1 - lo) as u128)) / u128::from(span)), "value fits usize"),
+                span => {
+                    lo + must_ok(
+                        usize::try_from(
+                            (u128::from(want - first) * ((hi - 1 - lo) as u128)) / u128::from(span),
+                        ),
+                        "value fits usize",
+                    )
+                }
             }
         } else {
             lo + (hi - lo) / 2
@@ -4676,12 +5985,22 @@ fn pages_touched(run: &[u8], n: u32, endpoints: bool) -> (usize, usize, usize) {
             entries.insert(i);
             &run[i * ENTRY..i * ENTRY + 32]
         };
-        let found = if endpoints { endpoint_find(count, &key(k).0, key_of) } else { format::find_by(count, &key(k).0, key_of) };
-        assert_eq!(found.map(|i| run[i * ENTRY..i * ENTRY + 32] == key(k).0.0), (k < n).then_some(true), "key {k}");
+        let found = if endpoints {
+            endpoint_find(count, &key(k).0, key_of)
+        } else {
+            format::find_by(count, &key(k).0, key_of)
+        };
+        assert_eq!(
+            found.map(|i| run[i * ENTRY..i * ENTRY + 32] == key(k).0.0),
+            (k < n).then_some(true),
+            "key {k}"
+        );
         // The cause, measured exactly: a read of the run's first or last entry for a key that
         // is neither. (A page measure counts a probe that interpolation put on the first or
         // last page for a key on the page next to it: a probe, not an endpoint read.)
-        if (entries.contains(&0) && found != Some(0)) || (entries.contains(&(count - 1)) && found != Some(count - 1)) {
+        if (entries.contains(&0) && found != Some(0))
+            || (entries.contains(&(count - 1)) && found != Some(count - 1))
+        {
             at_ends += 1;
         }
         most = most.max(pages.len());
@@ -4702,7 +6021,10 @@ fn a_lookup_reads_only_the_pages_its_probes_land_on() {
     assert!(most <= 6, "a lookup touched {most} pages of a {n}-entry run");
     let (_, old_total, old_at_ends) = pages_touched(&run, n, true);
     assert!(old_at_ends > 0, "the control: the old lookup read the run's ends");
-    assert!(total < old_total, "the endpoint-free lookup touched {total} pages in all, the old {old_total}");
+    assert!(
+        total < old_total,
+        "the endpoint-free lookup touched {total} pages in all, the old {old_total}"
+    );
 }
 
 /// `find_many` answers what `find_by` does for every key of a batch, in the batch's order: held
@@ -4792,8 +6114,11 @@ fn a_batch_touches_the_index_pages_its_keys_live_on() {
             keys.clear();
             let batch_keys = (0..batch).map(|i| key(i.wrapping_mul(2_654_435_761) % (n + n / 3)).0);
             keys.extend(batch_keys);
-            let [(one_pages, one_probes), (many_pages, many_probes), (held, all)] = batch_pages(&run, &keys);
-            let line = format!("{batch}: one at a time {one_pages} pages {one_probes} probes; find_many {many_pages} pages {many_probes} probes; floor {all} (held keys only {held})");
+            let [(one_pages, one_probes), (many_pages, many_probes), (held, all)] =
+                batch_pages(&run, &keys);
+            let line = format!(
+                "{batch}: one at a time {one_pages} pages {one_probes} probes; find_many {many_pages} pages {many_probes} probes; floor {all} (held keys only {held})"
+            );
             assert!(many_pages <= one_pages && many_probes <= one_probes, "{line}");
             // The guess's page and the key's for one key; within 10% of the floor once a batch
             // shares pages.
@@ -4823,15 +6148,26 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
             let size = tape.int_in(1..=200u32, "cluster size");
             let width = [0u64, 1, 1 << 20, u64::MAX >> 8][tape.index(4, "cluster width")];
             for i in 0..size {
-                let mut k = ContentId::of("uneven run", &[c.to_le_bytes(), i.to_le_bytes()].concat()).0;
-                let offset = if width == 0 { 0 } else { u64::from_be_bytes(must_ok(k[0..8].try_into(), "eight-byte key prefix")) % width };
+                let mut k =
+                    ContentId::of("uneven run", &[c.to_le_bytes(), i.to_le_bytes()].concat()).0;
+                let offset = if width == 0 {
+                    0
+                } else {
+                    u64::from_be_bytes(must_ok(k[0..8].try_into(), "eight-byte key prefix")) % width
+                };
                 k[0..8].copy_from_slice(&base.wrapping_add(offset).to_be_bytes());
                 keys.insert(k);
             }
         }
         let run = {
             let mut entries = Vec::new();
-            let rows = keys.iter().map(|k| Entry { key: ContentId(*k), tag: TAG, at: HEADER_BYTES, len: 0, crc: 0 });
+            let rows = keys.iter().map(|k| Entry {
+                key: ContentId(*k),
+                tag: TAG,
+                at: HEADER_BYTES,
+                len: 0,
+                crc: 0,
+            });
             entries.extend(rows);
             must_ok(format::sorted_run(&mut entries), "sort index entries")
         };
@@ -4840,7 +6176,11 @@ fn a_lookup_finds_every_key_of_an_uneven_run() {
             let mut absent = *k;
             absent[31] ^= 1;
             if !keys.contains(&absent) {
-                assert_eq!(format::find(&run, &ContentId(absent)), None, "a key not held, next to key {i}");
+                assert_eq!(
+                    format::find(&run, &ContentId(absent)),
+                    None,
+                    "a key not held, next to key {i}"
+                );
             }
         }
     });
@@ -4860,24 +6200,29 @@ fn a_record_naming_the_machine_never_reaches_a_shared_namespace() {
     leaky.extend_from_slice(b"/src/lib.rs");
     for space in [Namespace::PUBLIC, org()] {
         match w[0].store.put(key(1), space, TAG, &leaky) {
-            Err(super::core::PutError::Machine { at: 18, needle: 0, namespace, .. }) => assert_eq!(namespace, space, "the refusal names the namespace put to"),
+            Err(super::core::PutError::Machine { at: 18, needle: 0, namespace, .. }) => {
+                assert_eq!(namespace, space, "the refusal names the namespace put to")
+            }
             other => panic!("not a refusal of the machine's path at byte 18: {other:?}"),
         }
     }
     must_ok(w[0].store.put(key(1), Namespace::LOCAL, TAG, &leaky), "the local namespace keeps it");
     let mut batch = super::core::Batch::new(org());
     must_ok(batch.put(key(2), TAG, &leaky), "put record");
-    let refused = w[0].store.commit(&[&batch],sim.wall_ns(), &mut w[0].effects);
+    let refused = w[0].store.commit(&[&batch], sim.wall_ns(), &mut w[0].effects);
     assert!(matches!(refused, Err(StoreError::Other { .. })), "{refused:?}");
     // The control: a store that lists no path of the machine takes both.
     let mut open = cfg(1, 1, false, &root);
     open.machine.clear();
     let mut c = [Actor::new(open, &root, Plant::None)];
     settle(&mut sim, &mut c);
-    must_ok(c[0].store.put(key(3), Namespace::PUBLIC, TAG, &leaky), "a store listing no path of the machine keeps it in a shared namespace");
+    must_ok(
+        c[0].store.put(key(3), Namespace::PUBLIC, TAG, &leaky),
+        "a store listing no path of the machine keeps it in a shared namespace",
+    );
     let mut batch = super::core::Batch::new(org());
     must_ok(batch.put(key(4), TAG, &leaky), "put record");
-    assert!(c[0].store.commit(&[&batch],sim.wall_ns(), &mut c[0].effects).is_ok());
+    assert!(c[0].store.commit(&[&batch], sim.wall_ns(), &mut c[0].effects).is_ok());
     settle(&mut sim, &mut c);
 }
 
@@ -4898,7 +6243,7 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         for &n in half {
             must_ok(w[0].store.put(key(n), Namespace::LOCAL, TAG, &value(n)), "put record");
         }
-        must_ok(w[0].store.commit(&[],sim.wall_ns(), &mut w[0].effects), "commit records");
+        must_ok(w[0].store.commit(&[], sim.wall_ns(), &mut w[0].effects), "commit records");
         settle(&mut sim, &mut w);
         assert!(matches!(w[0].store.take_committed(), Some(Ok(_))));
     }
@@ -4919,13 +6264,17 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         // Each refusal matched by variant: an `assert_eq!`/`matches!` on the `Result` drops the
         // must-handle `ImageError` after comparing it.
         match StartupImage::decode_in(&bytes, &other) {
-            Err(ImageError::Manifest { found, wanted }) => assert_eq!((found, wanted), (manifest, other), "the refusal names both manifests"),
+            Err(ImageError::Manifest { found, wanted }) => {
+                assert_eq!((found, wanted), (manifest, other), "the refusal names both manifests")
+            }
             got => panic!("another program's image was not refused by its manifest: {got:?}"),
         }
         let mut old = bytes.clone();
         old[4..8].copy_from_slice(&2u32.to_le_bytes());
         match StartupImage::decode_in(&old, &manifest) {
-            Err(ImageError::Format { found, wanted }) => assert_eq!((found, wanted), (2, 1), "the refusal names both formats"),
+            Err(ImageError::Format { found, wanted }) => {
+                assert_eq!((found, wanted), (2, 1), "the refusal names both formats")
+            }
             got => panic!("an image of another format was not refused by its format: {got:?}"),
         }
         match StartupImage::decode_in(&bytes[..bytes.len() - 1], &manifest) {
@@ -4951,7 +6300,10 @@ fn a_startup_image_round_trips_and_reads_in_place_order() {
         assert_eq!(reads.len(), 5, "the key the store does not hold is left out");
         for pair in reads.windows(2) {
             let (a, b) = (&pair[0].1, &pair[1].1);
-            assert!(a.segment.0 < b.segment.0 || (a.segment == b.segment && a.at < b.at), "reads out of place order: {a:?} then {b:?}");
+            assert!(
+                a.segment.0 < b.segment.0 || (a.segment == b.segment && a.at < b.at),
+                "reads out of place order: {a:?} then {b:?}"
+            );
         }
         let segments: BTreeSet<[u8; 32]> = reads.iter().map(|it| it.1.segment.0).collect();
         assert_eq!(segments.len(), 2, "two commits, two segments");
@@ -4966,7 +6318,10 @@ fn daemon_rearm_lease_reacquires_after_idle_zero_leases() {
     let root = test_root();
     let mut c = cfg(0, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let store = must_ok(super::driven::Driven::with(Sim::new(71, Faults::default()), Path::new("/sim"), c, &root), "open store");
+    let store = must_ok(
+        super::driven::Driven::with(Sim::new(71, Faults::default()), Path::new("/sim"), c, &root),
+        "open store",
+    );
     let lent = Lent::new(store, &root);
     must_ok(lent.map_all_for_maintenance(), "map segments for maintenance");
 
@@ -5047,7 +6402,10 @@ fn daemon_reclaim_between_requests_drops_kept_arenas_and_preserves_mapped_segmen
     // Uncommitted put prevents reclamation so live uncommitted data is never dropped.
     must_ok(lent.put(&key(12), Namespace::LOCAL, TAG, &value(12)), "put record");
     assert_eq!(lent.reclaim_between_requests(), 0, "must not reclaim while uncommitted puts exist");
-    assert_eq!(must_some(must_ok(lent.get(&key(12)), "read record"), "uncommitted put intact").bytes, value(12).as_slice());
+    assert_eq!(
+        must_some(must_ok(lent.get(&key(12)), "read record"), "uncommitted put intact").bytes,
+        value(12).as_slice()
+    );
     must_ok(lent.commit(), "commit records");
 
     // All borrows ended and uncommitted_bytes == 0 -> reclaim drops all 3 kept_arenas.
@@ -5061,25 +6419,40 @@ fn daemon_reclaim_between_requests_drops_kept_arenas_and_preserves_mapped_segmen
     // Mapped segments stayed open and all committed records remain readable in place.
     assert_eq!(lent.mapped_of_named(), (3, 3));
     for n in [10u32, 11, 12] {
-        let lend = must_some(must_ok(lent.get(&key(n)), "read record"), "committed record readable after reclaim");
+        let lend = must_some(
+            must_ok(lent.get(&key(n)), "read record"),
+            "committed record readable after reclaim",
+        );
         assert!(!lend.own);
         assert_eq!(lend.bytes, value(n).as_slice());
     }
 
     // 2. Visibility::AfterCommit (private lent chunks).
-    let store2 = must_ok(super::driven::Driven::with(Sim::new(73, Faults::default()), Path::new("/sim"), cfg(1, 1, false, &root), &root), "open store");
+    let store2 = must_ok(
+        super::driven::Driven::with(
+            Sim::new(73, Faults::default()),
+            Path::new("/sim"),
+            cfg(1, 1, false, &root),
+            &root,
+        ),
+        "open store",
+    );
     let mut lent2 = Lent::new(store2, &root);
     must_ok(lent2.map_all_for_maintenance(), "map segments for maintenance");
     must_ok(lent2.put(&key(20), Namespace::LOCAL, TAG, &value(20)), "put record");
     {
-        let lend = must_some(must_ok(lent2.get(&key(20)), "read record"), "own private put readable");
+        let lend =
+            must_some(must_ok(lent2.get(&key(20)), "read record"), "own private put readable");
         assert!(lend.own && !lend.shared);
         must_ok(lent2.commit(), "commit records");
     }
     assert!(lent2.counts().held_bytes > 0);
     assert_eq!(lent2.reclaim_between_requests(), 1, "expected 1 private lent chunk reclaimed");
     assert_eq!(lent2.counts().held_bytes, 0);
-    assert_eq!(must_some(must_ok(lent2.get(&key(20)), "read record"), "committed record readable").bytes, value(20).as_slice());
+    assert_eq!(
+        must_some(must_ok(lent2.get(&key(20)), "read record"), "committed record readable").bytes,
+        value(20).as_slice()
+    );
 }
 
 /// `head_generation_on_disk` reads only the head file in O(1), matching `generation()` before
@@ -5117,7 +6490,11 @@ fn daemon_head_generation_on_disk_catches_external_commits() {
     let (mapped_before, named_before) = lent.mapped_of_named();
     assert_eq!(lent.generation(), 1);
     assert_eq!(must_ok(lent.head_generation_on_disk(), "read head generation"), 2);
-    assert_eq!(lent.mapped_of_named(), (mapped_before, named_before), "head check must not map new segments");
+    assert_eq!(
+        lent.mapped_of_named(),
+        (mapped_before, named_before),
+        "head check must not map new segments"
+    );
 
     // External wipe (`blaze clean --store` deleting head) reports generation 0 != 1.
     must_ok(std::fs::remove_file(dir.join("plain/head")), "remove head file");
@@ -5143,7 +6520,7 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     use blaze_keyed::exec::RecordRef;
 
     let piece_bytes = 2048usize;
-    let window_cap = u64::from(COMMIT_PIECES_IN_FLIGHT) * ((piece_bytes as u64));
+    let window_cap = u64::from(COMMIT_PIECES_IN_FLIGHT) * (piece_bytes as u64);
     let root = test_root();
     let base = (seed as u32) * 100;
 
@@ -5195,12 +6572,18 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     settle(&mut sim, &mut actors);
     actors[0].store.set_stream_commits(true);
     actors[0].store.set_commit_piece_bytes(piece_bytes);
-    actors[0].store.map_all_for_maintenance(sim.wall_ns(), &mut actors[0].effects).map_err(|why| super::oracle_text("map_all", why))?;
+    actors[0]
+        .store
+        .map_all_for_maintenance(sim.wall_ns(), &mut actors[0].effects)
+        .map_err(|why| super::oracle_text("map_all", why))?;
     settle(&mut sim, &mut actors);
     let mut meter = Meter::default();
     let mut done = Default::default();
     for (k, v) in expected.iter().take(12) {
-        actors[0].store.put(*k, Namespace::LOCAL, TAG, v).map_err(|why| super::oracle_text("plain put", why))?;
+        actors[0]
+            .store
+            .put(*k, Namespace::LOCAL, TAG, v)
+            .map_err(|why| super::oracle_text("plain put", why))?;
     }
     meter.on = true;
     actors[0]
@@ -5233,7 +6616,11 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     if let Some(why) = actors[0].store.broken() {
         return Err(format!("plain broken: {why}"));
     }
-    let committed = actors[0].store.take_committed().ok_or("commit did not settle")?.map_err(|why| super::oracle_text("commit err", why))?;
+    let committed = actors[0]
+        .store
+        .take_committed()
+        .ok_or("commit did not settle")?
+        .map_err(|why| super::oracle_text("commit err", why))?;
     if meter.total <= window_cap {
         return Err("fixture too small".into());
     }
@@ -5257,13 +6644,20 @@ fn run_commit_meter_case(seed: u64, plant: Plant) -> Result<(), String> {
     }
 
     // Also run `Driven::commit_records` end-to-end and verify every record reads back equal!
-    let mut driven = match Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), cfg(1, 1, true, &root), &root) {
+    let mut driven = match Driven::with(
+        Sim::new(seed, Faults::default()),
+        Path::new("/sim"),
+        cfg(1, 1, true, &root),
+        &root,
+    ) {
         Ok(store) => store,
         Err(why) => return Err(super::oracle_text("driven open", why)),
     };
     driven.core_mut().set_commit_piece_bytes(piece_bytes);
     for (k, v) in expected.iter().take(12) {
-        driven.put(*k, Namespace::LOCAL, TAG, v).map_err(|why| super::oracle_text("driven put", why))?;
+        driven
+            .put(*k, Namespace::LOCAL, TAG, v)
+            .map_err(|why| super::oracle_text("driven put", why))?;
     }
     driven
         .commit_records(&[&batch], &lent_recs)
@@ -5292,7 +6686,10 @@ fn the_commit_meter_catches_an_unbounded_window() {
     let mut caught = None;
     for seed in 0..8 {
         if let Err(why) = run_commit_meter_case(seed, Plant::CommitWholeWindow) {
-            assert!(why.contains("the commit meter"), "seed {seed}: planted unbounded commit failed another check first: {why}");
+            assert!(
+                why.contains("the commit meter"),
+                "seed {seed}: planted unbounded commit failed another check first: {why}"
+            );
             caught = Some(why);
             break;
         }
@@ -5325,11 +6722,26 @@ fn reused_semi_join_tracks_dead_resurrection_without_touching_live_roots() {
             if r == 7 && j == 3 {
                 other_sample = k;
             }
-            must_ok(store.put(k, Namespace::LOCAL, TAG, &[must_ok(u8::try_from(r), "value fits u8"), must_ok(u8::try_from(j), "value fits u8"), 42]), "put other");
+            must_ok(
+                store.put(
+                    k,
+                    Namespace::LOCAL,
+                    TAG,
+                    &[
+                        must_ok(u8::try_from(r), "value fits u8"),
+                        must_ok(u8::try_from(j), "value fits u8"),
+                        42,
+                    ],
+                ),
+                "put other",
+            );
             *slot = k;
         }
         let idx = must_ok(store.index(&keys), "other index");
-        must_ok(store.root_through(&format!("other-{r}"), &[idx], super::core::ROOT_LIFE_NS), "other root");
+        must_ok(
+            store.root_through(&format!("other-{r}"), &[idx], super::core::ROOT_LIFE_NS),
+            "other root",
+        );
     }
     let ka1 = key(50_001);
     let ka2 = key(50_002);
@@ -5340,7 +6752,10 @@ fn reused_semi_join_tracks_dead_resurrection_without_touching_live_roots() {
     }
     let idx_a = must_ok(store.index(&[ka1, ka2]), "idx_a");
     let idx_b = must_ok(store.index(&[kb1, kb2]), "idx_b");
-    must_ok(store.root_through("checkout", &[idx_a, idx_b], super::core::ROOT_LIFE_NS), "checkout root");
+    must_ok(
+        store.root_through("checkout", &[idx_a, idx_b], super::core::ROOT_LIFE_NS),
+        "checkout root",
+    );
     let live_commit = must_ok(store.commit_with(&[]), "commit live");
     let live_seg_id = live_commit.segments[0];
 
@@ -5350,7 +6765,10 @@ fn reused_semi_join_tracks_dead_resurrection_without_touching_live_roots() {
     let kb3 = key(50_005);
     must_ok(store.put(kb3, Namespace::LOCAL, TAG, b"b3"), "put kb3");
     let idx_b2 = must_ok(store.index(&[kb1, other_sample, kb3]), "idx_b2");
-    must_ok(store.root_through("checkout", &[idx_a, idx_b2], super::core::ROOT_LIFE_NS), "update checkout");
+    must_ok(
+        store.root_through("checkout", &[idx_a, idx_b2], super::core::ROOT_LIFE_NS),
+        "update checkout",
+    );
     let inc = must_ok(store.commit_with(&[]), "commit incremental");
     let live_touched = must_some(store.core().segment_touched(live_seg_id), "live seg");
     assert_ne!(live_touched, inc.generation, "already-live keys must not touch their segment");
@@ -5360,7 +6778,10 @@ fn reused_semi_join_tracks_dead_resurrection_without_touching_live_roots() {
     // 4. Resurrect `dead_k` via a new index on `checkout`: `dead_seg_id` MUST be marked touched
     //    at this generation so any concurrent sweep slice on it aborts.
     let idx_resurrect = must_ok(store.index(&[dead_k, kb3]), "idx_resurrect");
-    must_ok(store.root_through("checkout", &[idx_a, idx_resurrect], super::core::ROOT_LIFE_NS), "resurrect root");
+    must_ok(
+        store.root_through("checkout", &[idx_a, idx_resurrect], super::core::ROOT_LIFE_NS),
+        "resurrect root",
+    );
     let res = must_ok(store.commit_with(&[]), "commit resurrection");
     let dead_touched = must_some(store.core().segment_touched(dead_seg_id), "dead seg after");
     assert_eq!(dead_touched, res.generation, "resurrected dead key must mark its segment touched");
@@ -5393,24 +6814,37 @@ fn reverse_reach_probes_only_pending_keys_after_reopen() {
             let name = format!("other-{n}");
             if n % 4 == 0 {
                 let index = must_ok(store.index(&[k]), "index");
-                must_ok(store.root_through(&name, &[index], super::core::ROOT_LIFE_NS), "indexed root");
+                must_ok(
+                    store.root_through(&name, &[index], super::core::ROOT_LIFE_NS),
+                    "indexed root",
+                );
             } else if n % 4 == 1 {
                 must_ok(store.root(&name, &[k]), "direct root");
             } else {
-                let singleton = if n % 4 == 2 { k } else { must_ok(store.index(&[k]), "standalone index") };
-                store.core_mut().set_foreign_root_for_test(&name, singleton, super::core::ROOT_LIFE_NS);
+                let singleton =
+                    if n % 4 == 2 { k } else { must_ok(store.index(&[k]), "standalone index") };
+                store.core_mut().set_foreign_root_for_test(
+                    &name,
+                    singleton,
+                    super::core::ROOT_LIFE_NS,
+                );
             }
         }
         let live = must_ok(store.commit_with(&[]), "commit unrelated roots").segments[0];
         let mut c = cfg(2, 1, false, &root);
         c.liveness = super::core::Liveness::Reached;
-        let mut store = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), c, &root), "reload index");
+        let mut store =
+            must_ok(Driven::with(store.into_driver(), Path::new("/sim"), c, &root), "reload index");
         store.disable_auto_merge();
         let start = store.core().reverse_work();
         must_ok(store.root("resurrect", &pending), "root dead keys");
         let before = store.core().reverse_probes();
         let after = must_ok(store.commit_with(&[]), "commit resurrection");
-        assert_eq!(store.core().reverse_probes(), (before.0 + pending.len(), before.1), "{count} unrelated roots");
+        assert_eq!(
+            store.core().reverse_probes(),
+            (before.0 + pending.len(), before.1),
+            "{count} unrelated roots"
+        );
         assert_eq!(store.core().segment_touched(dead), Some(after.generation));
         assert_ne!(must_some(store.core().segment_touched(live), "live segment"), after.generation);
         let reopened = store.core().reverse_work() - start;
@@ -5446,7 +6880,10 @@ fn reverse_reach_probes_only_pending_keys_after_reopen() {
 
         let start = store.core().reverse_work();
         assert_eq!(store.core().root_named("other-2"), Some(key(2)));
-        must_ok(store.root("after-expiry", &[key(1006), key(2)]), "dead leaf and surviving singleton");
+        must_ok(
+            store.root("after-expiry", &[key(1006), key(2)]),
+            "dead leaf and surviving singleton",
+        );
         let last = must_ok(store.commit_with(&[]), "commit after expiry");
         assert_eq!(store.core().segment_touched(dead), Some(last.generation));
         assert_eq!(store.core().reverse_probes(), (pruned.0 + 2, pruned.1));
@@ -5459,7 +6896,10 @@ fn reverse_reach_probes_only_pending_keys_after_reopen() {
         // Expiry updates the rank tree, whose height can differ between runs.
         let before_expiry = [reopened, replacement, post_replacement];
         if let Some(smaller) = baseline {
-            assert_eq!(before_expiry, smaller, "extra unrelated roots must add no query work before expiry");
+            assert_eq!(
+                before_expiry, smaller,
+                "extra unrelated roots must add no query work before expiry"
+            );
         } else {
             baseline = Some(before_expiry);
         }
@@ -5471,7 +6911,10 @@ fn root_row_work_is_independent_of_early_removal_batches() {
     let root = test_root();
     let mut c = cfg(1, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(Sim::new(788, Faults::default()), Path::new("/sim"), c, &root), "open");
+    let mut store = must_ok(
+        Driven::with(Sim::new(788, Faults::default()), Path::new("/sim"), c, &root),
+        "open",
+    );
     store.disable_auto_merge();
     for n in 0..63u32 {
         let leaf = key(n);
@@ -5523,7 +6966,10 @@ fn reverse_reach_replacing_one_shared_leaf_witness_has_bounded_work() {
         let root = test_root();
         let mut c = cfg(1, 1, false, &root);
         c.liveness = super::core::Liveness::Reached;
-        let mut store = must_ok(Driven::with(Sim::new(787, Faults::default()), Path::new("/sim"), c, &root), "open");
+        let mut store = must_ok(
+            Driven::with(Sim::new(787, Faults::default()), Path::new("/sim"), c, &root),
+            "open",
+        );
         store.disable_auto_merge();
         let shared = key(2001);
         must_ok(store.put(shared, Namespace::LOCAL, TAG, b"shared"), "shared leaf");
@@ -5549,7 +6995,10 @@ fn reverse_reach_replacing_one_shared_leaf_witness_has_bounded_work() {
         must_ok(store.root("reuse", &[shared]), "reuse shared leaf");
         let commit = must_ok(store.commit_with(&[]), "verify remaining witnesses");
         assert_eq!(store.core().reverse_probes(), (before.0 + 1, before.1));
-        assert_ne!(must_some(store.core().segment_touched(segment), "shared segment"), commit.generation);
+        assert_ne!(
+            must_some(store.core().segment_touched(segment), "shared segment"),
+            commit.generation
+        );
     }
 }
 
@@ -5558,7 +7007,10 @@ fn reverse_reach_expires_tied_leases_but_keeps_a_live_alias() {
     let root = test_root();
     let mut c = cfg(1, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(Sim::new(785, Faults::default()), Path::new("/sim"), c, &root), "open");
+    let mut store = must_ok(
+        Driven::with(Sim::new(785, Faults::default()), Path::new("/sim"), c, &root),
+        "open",
+    );
     store.disable_auto_merge();
     let shared = key(1501);
     let dead = key(1502);
@@ -5584,7 +7036,10 @@ fn reverse_reach_expires_tied_leases_but_keeps_a_live_alias() {
     assert_eq!(store.core().root_named("short"), None);
     assert_eq!(store.core().root_named("permanent"), Some(permanent));
     assert_eq!(store.core().segment_touched(dead_segment), Some(commit.generation));
-    assert_ne!(must_some(store.core().segment_touched(live_segment), "live segment"), commit.generation);
+    assert_ne!(
+        must_some(store.core().segment_touched(live_segment), "live segment"),
+        commit.generation
+    );
 }
 
 #[test]
@@ -5595,7 +7050,10 @@ fn reverse_reach_rejects_a_posting_for_an_opaque_root() {
     let root = test_root();
     let mut c = cfg(1, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(Sim::new(786, Faults::default()), Path::new("/sim"), c, &root), "open");
+    let mut store = must_ok(
+        Driven::with(Sim::new(786, Faults::default()), Path::new("/sim"), c, &root),
+        "open",
+    );
     store.disable_auto_merge();
     let dead = key(1601);
     let opaque = key(1602);
@@ -5609,7 +7067,8 @@ fn reverse_reach_rejects_a_posting_for_an_opaque_root() {
     let mut builder = SidecarBuilder::with_width(2, Width::Ten);
     builder.insert(&opaque.0.0);
     builder.insert(&dead.0.0);
-    let forged = builder.finish(&root_filter_digest(&opaque.0)).with_reach(opaque.0, &[], &dead.0.0);
+    let forged =
+        builder.finish(&root_filter_digest(&opaque.0)).with_reach(opaque.0, &[], &dead.0.0);
     let mut sim = store.into_driver();
     let file = must_some(FileName::new("plain/ribbon"), "ribbon path");
     // The first complete reverse frame wins over later duplicates.
@@ -5619,7 +7078,8 @@ fn reverse_reach_rejects_a_posting_for_an_opaque_root() {
 
     let mut c = cfg(2, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), c, &root), "reload forged posting");
+    let mut store =
+        must_ok(Driven::with(sim, Path::new("/sim"), c, &root), "reload forged posting");
     store.disable_auto_merge();
     assert_eq!(store.core().root_named("opaque"), Some(opaque));
     must_ok(store.root("recover", &[dead]), "recover dead leaf");
@@ -5633,13 +7093,16 @@ fn reverse_reach_rejects_a_posting_for_an_opaque_root() {
 
 #[test]
 fn reverse_reach_rechecks_a_crc_valid_forged_leaf() {
-    use blaze_ids::crc32c;
     use super::sidecar::{FLAG_REVERSE, MAGIC, RECORD_HEADER};
+    use blaze_ids::crc32c;
 
     let root = test_root();
     let mut c = cfg(1, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(Sim::new(784, Faults::default()), Path::new("/sim"), c, &root), "open");
+    let mut store = must_ok(
+        Driven::with(Sim::new(784, Faults::default()), Path::new("/sim"), c, &root),
+        "open",
+    );
     store.disable_auto_merge();
     let dead = key(1401);
     let live = key(1402);
@@ -5647,7 +7110,8 @@ fn reverse_reach_rechecks_a_crc_valid_forged_leaf() {
     let segment = must_ok(store.commit_with(&[]), "commit unrooted").segments[0];
     must_ok(store.put(live, Namespace::LOCAL, TAG, b"live"), "put live leaf");
     let index = must_ok(store.index(&[live]), "live index");
-    let witness = must_ok(store.root_through("live", &[index], super::core::ROOT_LIFE_NS), "live root");
+    let witness =
+        must_ok(store.root_through("live", &[index], super::core::ROOT_LIFE_NS), "live root");
     must_ok(store.commit_with(&[]), "publish witness");
 
     // The frame contains exactly the root, its sole index and its sole leaf.
@@ -5655,9 +7119,14 @@ fn reverse_reach_rechecks_a_crc_valid_forged_leaf() {
     let mut sim = store.into_driver();
     let file = must_some(FileName::new("plain/ribbon"), "ribbon path");
     let mut bytes = sim.contents(&file);
-    let at = must_some(bytes.windows(RECORD_HEADER).position(|head| {
-        head.starts_with(&MAGIC) && head[8..40] == witness.0.0 && head[56..60] == FLAG_REVERSE.to_le_bytes()
-    }), "persisted reverse frame");
+    let at = must_some(
+        bytes.windows(RECORD_HEADER).position(|head| {
+            head.starts_with(&MAGIC)
+                && head[8..40] == witness.0.0
+                && head[56..60] == FLAG_REVERSE.to_le_bytes()
+        }),
+        "persisted reverse frame",
+    );
     let body = at + RECORD_HEADER;
     let leaf = body + 64;
     let end = leaf + 32;
@@ -5669,7 +7138,8 @@ fn reverse_reach_rechecks_a_crc_valid_forged_leaf() {
 
     let mut c = cfg(2, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), c, &root), "reload forged posting");
+    let mut store =
+        must_ok(Driven::with(sim, Path::new("/sim"), c, &root), "reload forged posting");
     store.disable_auto_merge();
     must_ok(store.root("resurrect", &[dead]), "resurrect dead leaf");
     let before = store.core().reverse_probes();
@@ -5685,7 +7155,10 @@ fn reverse_reach_tracks_replacement_and_the_last_alias() {
     let root = test_root();
     let mut c = cfg(1, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(Sim::new(783, Faults::default()), Path::new("/sim"), c, &root), "open");
+    let mut store = must_ok(
+        Driven::with(Sim::new(783, Faults::default()), Path::new("/sim"), c, &root),
+        "open",
+    );
     store.disable_auto_merge();
     let old = key(1301);
     let new = key(1302);
@@ -5705,7 +7178,8 @@ fn reverse_reach_tracks_replacement_and_the_last_alias() {
 
     let mut c = cfg(2, 1, false, &root);
     c.liveness = super::core::Liveness::Reached;
-    let mut store = must_ok(Driven::with(store.into_driver(), Path::new("/sim"), c, &root), "reload");
+    let mut store =
+        must_ok(Driven::with(store.into_driver(), Path::new("/sim"), c, &root), "reload");
     must_ok(store.root("again", &[old, new]), "restore both");
     let before = store.core().reverse_probes();
     let restored = must_ok(store.commit_with(&[]), "resurrect old leaf");
@@ -5717,15 +7191,22 @@ fn reverse_reach_tracks_replacement_and_the_last_alias() {
 
 #[test]
 fn reverse_reach_ignores_expired_witnesses_and_rejects_damaged_frames() {
-    use blaze_ids::crc32c;
     use super::sidecar::{FLAG_COVERAGE, FLAG_REVERSE, MAGIC, RECORD_HEADER};
+    use blaze_ids::crc32c;
 
     // Keep the expired and shared leaves in different segments so a missed
     // shared witness cannot be hidden by a legitimate resurrection touch.
     for (damage, expire) in [
-        ("intact", false), ("intact", true),
-        ("torn", false), ("corrupt", false), ("stale generation", false), ("wrong roots", false),
-        ("torn", true), ("corrupt", true), ("stale generation", true), ("wrong roots", true),
+        ("intact", false),
+        ("intact", true),
+        ("torn", false),
+        ("corrupt", false),
+        ("stale generation", false),
+        ("wrong roots", false),
+        ("torn", true),
+        ("corrupt", true),
+        ("stale generation", true),
+        ("wrong roots", true),
     ] {
         let root = test_root();
         let mut c = cfg(1, 1, false, &root);
@@ -5741,15 +7222,21 @@ fn reverse_reach_ignores_expired_witnesses_and_rejects_damaged_frames() {
         let short = must_ok(store.commit_with(&[]), "commit short lease").segments[0];
         must_ok(store.put(shared, Namespace::LOCAL, TAG, b"shared"), "put shared leaf");
         let index = must_ok(store.index(&[shared]), "long index");
-        let long_root = must_ok(store.root_through("long", &[index], super::core::ROOT_LIFE_NS), "long lease");
+        let long_root =
+            must_ok(store.root_through("long", &[index], super::core::ROOT_LIFE_NS), "long lease");
         let long = must_ok(store.commit_with(&[]), "commit long lease").segments[0];
         let mut sim = store.into_driver();
         if damage != "intact" {
             let file = must_some(FileName::new("plain/ribbon"), "ribbon path");
             let mut bytes = sim.contents(&file);
-            let start = must_some(bytes.windows(RECORD_HEADER).position(|head| {
-                head.starts_with(&MAGIC) && head[8..40] == long_root.0.0 && head[56..60] == FLAG_REVERSE.to_le_bytes()
-            }), "persisted reverse witness");
+            let start = must_some(
+                bytes.windows(RECORD_HEADER).position(|head| {
+                    head.starts_with(&MAGIC)
+                        && head[8..40] == long_root.0.0
+                        && head[56..60] == FLAG_REVERSE.to_le_bytes()
+                }),
+                "persisted reverse witness",
+            );
             let body = start + RECORD_HEADER;
             if damage == "torn" {
                 bytes.truncate(body + 1);
@@ -5758,13 +7245,19 @@ fn reverse_reach_ignores_expired_witnesses_and_rejects_damaged_frames() {
             } else {
                 // A stale but internally valid certificate must miss even when
                 // all individual postings are intact and pass their own CRCs.
-                let at = must_some(bytes.windows(RECORD_HEADER).rposition(|head| {
-                    head.starts_with(&MAGIC) && head[56..60] == FLAG_COVERAGE.to_le_bytes()
-                }), "coverage certificate");
+                let at = must_some(
+                    bytes.windows(RECORD_HEADER).rposition(|head| {
+                        head.starts_with(&MAGIC) && head[56..60] == FLAG_COVERAGE.to_le_bytes()
+                    }),
+                    "coverage certificate",
+                );
                 let payload = at + RECORD_HEADER;
                 let changed = if damage == "wrong roots" { at + 8 } else { payload };
                 bytes[changed] ^= 1;
-                let crc = crc32c::extend(crc32c::crc32c(&bytes[at..at + 60]), &bytes[payload..payload + 16]);
+                let crc = crc32c::extend(
+                    crc32c::crc32c(&bytes[at..at + 60]),
+                    &bytes[payload..payload + 16],
+                );
                 bytes[at + 60..payload].copy_from_slice(&crc.to_le_bytes());
             }
             sim.change(&file, &bytes);
@@ -5788,7 +7281,11 @@ fn reverse_reach_ignores_expired_witnesses_and_rejects_damaged_frames() {
         if !expire && damage == "intact" {
             assert_eq!(after, (before.0 + 2, before.1), "both leaves have live witnesses");
         }
-        assert_ne!(must_some(store.core().segment_touched(long), "shared segment"), commit.generation, "{damage}");
+        assert_ne!(
+            must_some(store.core().segment_touched(long), "shared segment"),
+            commit.generation,
+            "{damage}"
+        );
     }
 }
 
@@ -5851,15 +7348,30 @@ fn root_reach_ribbon_and_replaced_index_hints_preserve_exact_touches_across_reop
     store.hint_replaced_indexes(&[shard0[11]]);
     must_ok(store.root_through("ws.reach.delta", &[delta_idx], super::core::ROOT_LIFE_NS), "delta");
     let inc = must_ok(store.commit_with(&[]), "commit delta");
-    assert_ne!(must_some(store.core().segment_touched(live_seg_id), "live seg"), inc.generation, "already-live key must not touch its segment");
-    assert_ne!(must_some(store.core().segment_touched(dead_seg_id), "dead seg"), inc.generation, "unreferenced dead segment must not be touched");
+    assert_ne!(
+        must_some(store.core().segment_touched(live_seg_id), "live seg"),
+        inc.generation,
+        "already-live key must not touch its segment"
+    );
+    assert_ne!(
+        must_some(store.core().segment_touched(dead_seg_id), "dead seg"),
+        inc.generation,
+        "unreferenced dead segment must not be touched"
+    );
 
     // 5. Soundness control: resurrect `dead_k` while passing an UNROOTED `bogus_dead_idx` as a
     //    hint — `reused` must verify hints against live unexpired roots, ignore `bogus_dead_idx`,
     //    and STILL mark `dead_seg_id` touched.
     let res_idx = must_ok(store.index(&[dead_k, fresh_k]), "resurrect idx");
     store.hint_replaced_indexes(&[bogus_dead_idx]);
-    must_ok(store.root_through("ws.reach.delta", &[res_idx], super::core::ROOT_LIFE_NS), "delta res");
+    must_ok(
+        store.root_through("ws.reach.delta", &[res_idx], super::core::ROOT_LIFE_NS),
+        "delta res",
+    );
     let res = must_ok(store.commit_with(&[]), "commit resurrection");
-    assert_eq!(must_some(store.core().segment_touched(dead_seg_id), "dead seg"), res.generation, "bogus unrooted hint must never suppress touching a dead segment");
+    assert_eq!(
+        must_some(store.core().segment_touched(dead_seg_id), "dead seg"),
+        res.generation,
+        "bogus unrooted hint must never suppress touching a dead segment"
+    );
 }

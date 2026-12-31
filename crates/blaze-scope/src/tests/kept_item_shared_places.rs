@@ -10,7 +10,9 @@
 //! Now one row a place (blaze-expand `OriginColumn::input_identity`).
 
 use blaze_expand::origin_column::{InputShape, Mapped, TextOrigin, input_places, map_range};
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{CallRole, Edition};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -53,7 +55,12 @@ impl SourceTexts<'static> for WithRunner {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let text = match (call.kind, def.proc_name()) {
             (ProcKind::Derive, Some("Show")) => "impl<'a> Shown for Named<'a> {}",
@@ -76,45 +83,89 @@ static FILES: WithRunner = WithRunner(&[&[("/user/lib.rs", USER)], &[("/macros/l
 fn a_kept_item_with_a_doc_comment_and_a_lifetime_keeps_a_column_that_reads() {
     let bump = crate::tests::retained();
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates =
+        [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..macros }];
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let user = names.krate(0);
     let decls = &user.decls.get(&user.root).expect("the root is lowered").1;
-    let keep = decls.calls.iter().find(|c| c.role == CallRole::Keep).unwrap_or_else(|| panic!("`Named` has a keep call: notes {:?}", names.notes(0)));
-    let made = user.expansions.get(&keep.call).and_then(|e| e.made).unwrap_or_else(|| panic!("the keep call made its text: notes {:?}", names.notes(0)));
+    let keep = decls
+        .calls
+        .iter()
+        .find(|c| c.role == CallRole::Keep)
+        .unwrap_or_else(|| panic!("`Named` has a keep call: notes {:?}", names.notes(0)));
+    let made = user
+        .expansions
+        .get(&keep.call)
+        .and_then(|e| e.made)
+        .unwrap_or_else(|| panic!("the keep call made its text: notes {:?}", names.notes(0)));
     let bytes = made.origins.unwrap_or_else(|e| panic!("the kept item's text keeps origins: {e}"));
     let view = OriginsView::open(bytes).unwrap_or_else(|e| panic!("the origins open: {e}"));
-    assert!(made.text.starts_with("/// The kind"), "the kept text starts at the doc comment: {:?}", made.text);
+    assert!(
+        made.text.starts_with("/// The kind"),
+        "the kept text starts at the doc comment: {:?}",
+        made.text
+    );
     // One row a distinct place, the first token's, in order.
-    let places = input_places(made.text, InputShape::Whole, Edition::E2021).expect("the kept text lexes");
+    let places =
+        input_places(made.text, InputShape::Whole, Edition::E2021).expect("the kept text lexes");
     let mut want: Vec<(u32, u32, TextOrigin)> = Vec::new();
     for (i, &(start, end)) in places.iter().enumerate() {
         if want.last().map_or(true, |w| (w.0, w.1) != (start, end)) {
             want.push((start, end, TextOrigin::Input(u32::try_from(i).expect("fixture fits u32"))));
         }
     }
-    assert!(want.len() < places.len(), "the text has tokens sharing a place: {} places", places.len());
+    assert!(
+        want.len() < places.len(),
+        "the text has tokens sharing a place: {} places",
+        places.len()
+    );
     let mut rows: Vec<(u32, u32, TextOrigin)> = Vec::with_capacity(view.column.len());
     for i in 0..view.column.len() {
         let r = view.column.row(i);
         rows.push((r.start, r.end, r.origin));
     }
     assert_eq!(rows.as_slice(), want.as_slice(), "one row a place, its first token's");
-    assert!((0..view.column.len()).all(|i| view.column.mark(i).is_none()), "a kept text's tokens keep no mark");
+    assert!(
+        (0..view.column.len()).all(|i| view.column.mark(i).is_none()),
+        "a kept text's tokens keep no mark"
+    );
     // A range maps to the user's own bytes: the doc comment, and `'a` of the field.
-    let input_at = names.outline(0, 0).expect("the root file's outline").item(view.item).range.start + view.input_start;
+    let input_at =
+        names.outline(0, 0).expect("the root file's outline").item(view.item).range.start
+            + view.input_start;
     let written = &USER[(input_at as usize)..((input_at + view.input_len) as usize)];
-    let written_places = input_places(written, InputShape::Whole, Edition::E2021).expect("the call's input lexes");
+    let written_places =
+        input_places(written, InputShape::Whole, Edition::E2021).expect("the call's input lexes");
     let user_bytes = |needle: &str, from: usize| {
-        let at = u32::try_from(from + made.text[from..].find(needle).expect("the kept text holds the needle")).expect("token offset");
+        let at = u32::try_from(
+            from + made.text[from..].find(needle).expect("the kept text holds the needle"),
+        )
+        .expect("token offset");
         let len = u32::try_from(needle.len()).expect("needle length");
-        let Mapped::Input { first, last } = map_range(view.column, at, at + len) else { panic!("`{needle}` is input") };
-        let (start, end) = (input_at + written_places[first as usize].0, input_at + written_places[last as usize].1);
+        let Mapped::Input { first, last } = map_range(view.column, at, at + len) else {
+            panic!("`{needle}` is input")
+        };
+        let (start, end) = (
+            input_at + written_places[first as usize].0,
+            input_at + written_places[last as usize].1,
+        );
         &USER[(start as usize)..(end as usize)]
     };
-    assert_eq!(user_bytes("/// The kind of a call, as a tracer names it.", 0), "/// The kind of a call, as a tracer names it.");
+    assert_eq!(
+        user_bytes("/// The kind of a call, as a tracer names it.", 0),
+        "/// The kind of a call, as a tracer names it."
+    );
     let field = made.text.find("name:").expect("the field");
     assert_eq!(user_bytes("'a", field), "'a", "the field's lifetime maps to its bytes");
-    assert_eq!(user_bytes("#[show(rename = \"s\")]", 0), "#[show(rename = \"s\")]", "the helper attribute's group maps to its bytes");
+    assert_eq!(
+        user_bytes("#[show(rename = \"s\")]", 0),
+        "#[show(rename = \"s\")]",
+        "the helper attribute's group maps to its bytes"
+    );
 }

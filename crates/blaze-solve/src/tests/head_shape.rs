@@ -20,9 +20,9 @@
 //!     self type and argument: the impl candidates assembled (each one header imported and
 //!     fresh arguments made, `Stats::impl_candidates`) are the matching impl and the ANY one.
 
-use std::collections::HashMap;
 use alloc::format;
 use alloc::string::{String, ToString};
+use std::collections::HashMap;
 use std::vec::Vec;
 
 use alloc::vec as cap;
@@ -33,7 +33,9 @@ use crate::error::SolveError;
 use crate::eval::{Answer, Solver};
 use crate::facts::{Portable, Read};
 use crate::prefilter::{self, Columns, Fingerprint, LANES};
-use crate::term::{Def, FloatTy, IntTy, List, Mutbl, Ty, TyKind, TypingMode, UintTy, ValTy, VarKind};
+use crate::term::{
+    Def, FloatTy, IntTy, List, Mutbl, Ty, TyKind, TypingMode, UintTy, ValTy, VarKind,
+};
 use crate::testing::parse::{CaseA, CheckA, DeclA, parse_file};
 use crate::testing::run::PRELUDE;
 use crate::testing::tys::TestTys;
@@ -99,7 +101,6 @@ enum Side {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Head {
     Real,
-
 }
 
 fn mutbl(t: &Tape) -> Mutbl {
@@ -226,7 +227,10 @@ impl Mk for TysMk<'_> {
         if self.rigid {
             return self.node(TyKind::Param(u32::from(i)));
         }
-        let slot = self.params.get_mut(usize::from(i)).ok_or_else(|| Broke::Harness(format!("parameter {i} past three")))?;
+        let slot = self
+            .params
+            .get_mut(usize::from(i))
+            .ok_or_else(|| Broke::Harness(format!("parameter {i} past three")))?;
         if *slot == Ty::NONE {
             *slot = self.tys.fresh(VarKind::Ty).map_err(solve_err)?;
         }
@@ -237,7 +241,10 @@ impl Mk for TysMk<'_> {
         if self.rigid {
             return self.node(TyKind::ConstParam(u32::from(i)));
         }
-        let slot = self.consts.get_mut(usize::from(i)).ok_or_else(|| Broke::Harness(format!("const parameter {i} past three")))?;
+        let slot = self
+            .consts
+            .get_mut(usize::from(i))
+            .ok_or_else(|| Broke::Harness(format!("const parameter {i} past three")))?;
         if *slot == Ty::NONE {
             *slot = self.tys.fresh(VarKind::Const).map_err(solve_err)?;
         }
@@ -290,17 +297,18 @@ fn build<M: Mk>(m: &mut M, ops: &[Op]) -> Result<Ty, Broke> {
             Op::Array(n) => {
                 let c = pop(&mut stack, ops)?;
                 let n = match n {
-                    Len::Lit(v) => m.node(TyKind::ConstValue(ValTy::Uint(UintTy::Usize), u128::from(v)))?,
+                    Len::Lit(v) => {
+                        m.node(TyKind::ConstValue(ValTy::Uint(UintTy::Usize), u128::from(v)))?
+                    }
                     Len::Param(i) => m.const_param(i)?,
                     Len::Var => m.var(VarKind::Const)?,
                 };
                 m.node(TyKind::Array(c, n))?
             }
             Op::Tuple(n) => {
-                let at = stack
-                    .len()
-                    .checked_sub(usize::from(n))
-                    .ok_or_else(|| Broke::Harness(format!("a tuple of {n} without its children in {ops:?}")))?;
+                let at = stack.len().checked_sub(usize::from(n)).ok_or_else(|| {
+                    Broke::Harness(format!("a tuple of {n} without its children in {ops:?}"))
+                })?;
                 let l = m.list(&stack[at..])?;
                 stack.truncate(at);
                 m.node(TyKind::Tuple(l))?
@@ -340,7 +348,10 @@ fn unifies(
             return Ok(false);
         }
         if !deferred.is_empty() {
-            return Err(Broke::Harness(format!("no alias is generated, yet {} pairs were deferred", deferred.len())));
+            return Err(Broke::Harness(format!(
+                "no alias is generated, yet {} pairs were deferred",
+                deferred.len()
+            )));
         }
     }
     Ok(true)
@@ -349,7 +360,6 @@ fn unifies(
 /// One case: a goal, up to forty impl headers, their columns filtered by the goal's
 /// fingerprint; every dropped impl is unified with the goal.
 fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
-
     // One to five arguments: the fingerprint reads four, the fifth is never filtered on.
     let arity = 1 + t.index(5, "trait arguments");
     let mut tys = TestTys::new();
@@ -390,7 +400,9 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
     let mut fps: Vec<Fingerprint> = Vec::new();
     for (_, &l) in impl_ops.iter().zip(lists.iter()) {
         let fp = match head {
-            Head::Real => prefilter::fingerprint_impl(Portable { nodes: &port.nodes, lists: &port.lists }, l),
+            Head::Real => {
+                prefilter::fingerprint_impl(Portable { nodes: &port.nodes, lists: &port.lists }, l)
+            }
         };
         fps.push(fp);
     }
@@ -400,9 +412,7 @@ fn head_shape_case(t: &Tape, head: Head) -> Result<(), Broke> {
         let mut cols = cap::Vec::new();
         let stride = prefilter::columns_into(&fps, &mut cols);
         let columns = Columns { bytes: &cols, stride, len: count as u32 };
-        prefilter::filter_n::<LANES, _>(&gfp, columns, |i| {
-            Ok(keep.push(i))
-        })?;
+        prefilter::filter_n::<LANES, _>(&gfp, columns, |i| Ok(keep.push(i)))?;
     }
     let mut deferred: std::vec::Vec<(Ty, Ty)> = std::vec::Vec::new();
     for (i, header) in impl_ops.iter().enumerate() {
@@ -433,7 +443,8 @@ fn head_shape_never_drops_an_impl_that_unifies() {
 /// (another self shape), one ANY at both positions (`impl<T> Plus<T> for T`) and three
 /// blankets whose argument is another struct (`impl<T> Plus<Wk<T>> for T`).
 fn forty_impls() -> String {
-    let mut s = String::from("case plus_forty = trait_goals.rs assemble_impl_candidates\ntrait Plus<R>\n");
+    let mut s =
+        String::from("case plus_forty = trait_goals.rs assemble_impl_candidates\ntrait Plus<R>\n");
     for i in 0..30 {
         s.push_str(&format!("struct S{i}(u8)\n"));
     }
@@ -458,21 +469,31 @@ fn forty_impls() -> String {
 /// The answer to `case`'s goal `goal` in `world` from a fresh solver, with the impl
 /// candidates it assembled.
 fn impl_candidates(world: &World, case: &CaseA, goal: usize) -> Result<(Answer, u64), String> {
-
     let mut tys = TestTys::new();
     let mut vars: HashMap<String, Ty> = HashMap::new();
     let mut solver = Solver::new();
     let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
     let none: Vec<Clause> = Vec::new();
-    let env = solver.env(&mut tys, world, &none, &mut reads).map_err(|s| format!("the env stopped: {s:?}"))?;
+    let env = solver
+        .env(&mut tys, world, &none, &mut reads)
+        .map_err(|s| format!("the env stopped: {s:?}"))?;
     let g = case.goals.get(goal).ok_or_else(|| format!("no goal {goal}"))?;
     let CheckA::Goal(p) = &g.check else { return Err(format!("goal {goal} is not a goal")) };
     let sc = Scope { params: &case.params, bound: &[] };
     let mut cl: Vec<Clause> = Vec::new();
-    world.names.pred(&mut Arena { tys: &mut tys, vars: &mut vars }, sc, g.line, p, &mut cl).map_err(|e| format!("{e}"))?;
+    world
+        .names
+        .pred(&mut Arena { tys: &mut tys, vars: &mut vars }, sc, g.line, p, &mut cl)
+        .map_err(|e| format!("{e}"))?;
     let [c] = cl.as_slice() else { return Err("a goal is one predicate".to_string()) };
     let a = solver
-        .evaluate(&mut tys, world, TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
+        .evaluate(
+            &mut tys,
+            world,
+            TypingMode::Analysis,
+            Goal { env, pred: c.pred, bound: c.bound },
+            &mut reads,
+        )
         .map_err(|s| format!("the solver stopped: {s:?}"))?;
     Ok((a, solver.stats().impl_candidates))
 }
@@ -490,15 +511,26 @@ fn head_shape_imports_only_matching_and_any() {
     decls.extend(prelude.decls.iter().map(|(l, d)| (*l, d)));
     decls.extend(file.decls.iter().map(|(l, d)| (*l, d)));
     decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
-    let world = World::build(&decls).unwrap_or_else(|e| panic!("the forty impls do not build: {e}"));
-    let (a, known) = impl_candidates(&world, case, 0).unwrap_or_else(|e| panic!("u32: Plus<S7>: {e}"));
+    let world =
+        World::build(&decls).unwrap_or_else(|e| panic!("the forty impls do not build: {e}"));
+    let (a, known) =
+        impl_candidates(&world, case, 0).unwrap_or_else(|e| panic!("u32: Plus<S7>: {e}"));
     assert!(a == Answer::Yes, "u32: Plus<S7> must hold by `impl Plus<S7> for u32`");
     // `impl Plus<S7> for u32` matches and `impl<T> Plus<T> for T` is ANY at both positions;
     // the other 29 u32 impls name another struct, the three `Wk<T>` blankets another head, and
     // the six i64 impls are in another self shape's bucket.
-    assert_eq!(known, 2, "u32: Plus<S7> assembled {known} impl candidates, want the matching one and the ANY one");
-    let (_, unknown) = impl_candidates(&world, case, 1).unwrap_or_else(|e| panic!("u32: Plus<?0>: {e}"));
+    assert_eq!(
+        known, 2,
+        "u32: Plus<S7> assembled {known} impl candidates, want the matching one and the ANY one"
+    );
+    let (_, unknown) =
+        impl_candidates(&world, case, 1).unwrap_or_else(|e| panic!("u32: Plus<?0>: {e}"));
     // An unknown argument filters nothing past the self shape: 30 u32 impls and 4 blankets.
-    assert_eq!(unknown, 34, "u32: Plus<?0> assembled {unknown} impl candidates, want every one of the u32 and blanket buckets");
-    std::println!("head shape: u32: Plus<S7> assembles {known} of 40 impls (34 by self shape); u32: Plus<?0> assembles {unknown}");
+    assert_eq!(
+        unknown, 34,
+        "u32: Plus<?0> assembled {unknown} impl candidates, want every one of the u32 and blanket buckets"
+    );
+    std::println!(
+        "head shape: u32: Plus<S7> assembles {known} of 40 impls (34 by self shape); u32: Plus<?0> assembles {unknown}"
+    );
 }

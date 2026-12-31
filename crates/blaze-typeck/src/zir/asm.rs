@@ -147,12 +147,6 @@ impl Conv<'_, '_, '_, '_> {
             let range = self.asm_name(NameIdx(id))?;
             self.out.asm_clobbers.push(range);
         }
-        Ok(tc::Expr::Asm {
-            pieces,
-            operands,
-            options: form.options,
-            clobber_abis,
-            arch,
-        })
+        Ok(tc::Expr::Asm { pieces, operands, options: form.options, clobber_abis, arch })
     }
 }

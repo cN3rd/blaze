@@ -81,7 +81,10 @@ fn negation_of_an_unsigned_integer_is_refused_by_the_reference() {
         let c = negate(|fx| fx.ty(node), false);
         let found: Vec<_> = c.diags.iter().map(|d| (d.code, d.because)).collect();
         assert!(
-            matches!(found.as_slice(), [(DiagCode::UnOp, Some(Because::Reference { rule: "expr.negate.results", .. }))]),
+            matches!(
+                found.as_slice(),
+                [(DiagCode::UnOp, Some(Because::Reference { rule: "expr.negate.results", .. }))]
+            ),
             "-a on {node:?}: {found:?}"
         );
     }

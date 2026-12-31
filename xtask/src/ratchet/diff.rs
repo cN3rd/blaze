@@ -26,7 +26,11 @@ pub(crate) fn since_of(diff: &str) -> Result<Since, BaseError> {
     let mut from: Option<String> = None;
     // A path git quoted (a byte it would not print bare) is refused, not read wrong.
     let bare = |path: &str| -> Result<String, BaseError> {
-        if path.starts_with('"') { Err(BaseError::Quoted { text: path.to_owned() }) } else { Ok(path.to_owned()) }
+        if path.starts_with('"') {
+            Err(BaseError::Quoted { text: path.to_owned() })
+        } else {
+            Ok(path.to_owned())
+        }
     };
     // The lines of the hunk being read, which are text, never a header (`+++ x` is a line `++ x`).
     let mut lines = diff.lines();
@@ -41,7 +45,9 @@ pub(crate) fn since_of(diff: &str) -> Result<Since, BaseError> {
             continue;
         }
         if let Some(path) = line.strip_prefix("rename to ") {
-            let Some(was) = from.take() else { return Err(BaseError::Rename { text: line.to_owned() }) };
+            let Some(was) = from.take() else {
+                return Err(BaseError::Rename { text: line.to_owned() });
+            };
             out.renamed.push((was, bare(path)?));
             continue;
         }
@@ -93,10 +99,25 @@ pub(crate) fn since_of(diff: &str) -> Result<Since, BaseError> {
 /// moved over an existing re-export is eligible for the same similarity check.
 pub(crate) fn since(root: &Path, base: &str) -> Result<Since, BaseError> {
     let id = commit_id(root, base)?;
-    let diff = git(root, &[
-        "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
-        "--break-rewrites", "--find-renames", "-l0", "--unified=0", "--inter-hunk-context=0", &id, "--", "crates",
-    ])
-        .map_err(|why| BaseError::Git { base: base.to_owned(), what: "diff the tree", why })?;
+    let diff = git(
+        root,
+        &[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--break-rewrites",
+            "--find-renames",
+            "-l0",
+            "--unified=0",
+            "--inter-hunk-context=0",
+            &id,
+            "--",
+            "crates",
+        ],
+    )
+    .map_err(|why| BaseError::Git { base: base.to_owned(), what: "diff the tree", why })?;
     since_of(&diff)
 }

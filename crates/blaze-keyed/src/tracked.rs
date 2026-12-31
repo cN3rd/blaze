@@ -142,7 +142,7 @@ impl<'s, G: Grain> KeyProof<'s, G> {
 
     /// Explicitly abandons this proof on an error or hole path without writing to a store.
     #[inline]
-    pub fn discard( self) {
+    pub fn discard(self) {
         let Self { brand: _, _grain: _, key: _, reads_digest: _, read_count: _ } = self;
     }
 }
@@ -166,10 +166,7 @@ pub struct Tracked<'s, 'a, G: Grain, S: ?Sized> {
 
 impl<G: Grain, S: ?Sized> fmt::Debug for Tracked<'_, '_, G, S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Tracked")
-            .field("domain", &G::DOMAIN)
-            .field("reads", &self.reads)
-            .finish()
+        f.debug_struct("Tracked").field("domain", &G::DOMAIN).field("reads", &self.reads).finish()
     }
 }
 
@@ -233,10 +230,7 @@ impl<'s, 'a, G: Grain, S: ?Sized> Tracked<'s, 'a, G, S> {
         assert_eq!(self.subject, subject, "tracked subject changed before sealing");
         let reads_digest = self.hasher.finish();
         let mut key_hasher = Hasher::new(G::DOMAIN);
-        key_hasher
-            .update(&subject.0)
-            .update(&reads_digest.0)
-            .update(&self.reads.to_le_bytes());
+        key_hasher.update(&subject.0).update(&reads_digest.0).update(&self.reads.to_le_bytes());
         let key = key_hasher.finish();
         KeyProof {
             brand: PhantomData,
@@ -248,11 +242,14 @@ impl<'s, 'a, G: Grain, S: ?Sized> Tracked<'s, 'a, G, S> {
     }
 
     #[inline]
-    fn record_read(&mut self, next: u32, fact_tag: u16, fact_key: ContentId, answer_digest: ContentId) {
-        self.hasher
-            .update(&fact_tag.to_le_bytes())
-            .update(&fact_key.0)
-            .update(&answer_digest.0);
+    fn record_read(
+        &mut self,
+        next: u32,
+        fact_tag: u16,
+        fact_key: ContentId,
+        answer_digest: ContentId,
+    ) {
+        self.hasher.update(&fact_tag.to_le_bytes()).update(&fact_key.0).update(&answer_digest.0);
         self.reads = next;
     }
 }
@@ -275,7 +272,7 @@ pub trait TrackedStore {
     /// Writes an item-grained artifact, consuming its linear [`KeyProof<'s, G>`].
     fn put_item<'s, G: ItemGrain>(
         &mut self,
-         proof: KeyProof<'s, G>,
+        proof: KeyProof<'s, G>,
         payload: &[u8],
     ) -> Result<Put, Self::Error> {
         let key = proof.key();
@@ -287,7 +284,7 @@ pub trait TrackedStore {
     /// Writes a bundle-grained artifact, consuming its linear [`KeyProof<'s, BundleGrain>`].
     fn put_bundle<'s>(
         &mut self,
-         proof: KeyProof<'s, BundleGrain>,
+        proof: KeyProof<'s, BundleGrain>,
         payload: &[u8],
     ) -> Result<Put, Self::Error> {
         let key = proof.key();
@@ -348,12 +345,7 @@ mod tests {
                 }
                 return Ok(Put::Other);
             }
-            self.entries.push(StoredEntry {
-                domain,
-                key,
-                reads_digest,
-                payload: payload.to_vec(),
-            });
+            self.entries.push(StoredEntry { domain, key, reads_digest, payload: payload.to_vec() });
             Ok(Put::Written)
         }
     }
@@ -400,7 +392,8 @@ mod tests {
             let mut tracked = Tracked::<BodyGrain, ()>::new(snap, &(), cid(b"subject"));
             tracked.reads = u32::MAX;
             let before = tracked.hasher.finish();
-            let result = tracked.read_fallible(1, cid(b"fact"), |_| Ok::<_, ()>(((), cid(b"answer"))));
+            let result =
+                tracked.read_fallible(1, cid(b"fact"), |_| Ok::<_, ()>(((), cid(b"answer"))));
             assert_eq!(result, Err(ReadError::CountOverflow));
             assert_eq!(tracked.hasher.finish(), before);
             assert_eq!(tracked.read_count(), u32::MAX);
@@ -451,10 +444,7 @@ mod tests {
         for (i, left) in all.iter().enumerate() {
             for right in &all[i + 1..] {
                 assert_ne!(left.0, right.0, "distinct grains must produce distinct keys");
-                assert_ne!(
-                    left.1, right.1,
-                    "distinct grains must produce distinct reads_digests"
-                );
+                assert_ne!(left.1, right.1, "distinct grains must produce distinct reads_digests");
             }
         }
     }

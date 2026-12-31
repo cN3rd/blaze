@@ -29,12 +29,16 @@
 //! ([`FlowOf::is_nested`] is `false`).
 
 use blaze_borrow::lower::{
-    ClosureFlow, Refusal, lower, lower_async, lower_async_fn, lower_closure_as_fn_once, lower_closure_external, lower_const_block,
+    ClosureFlow, Refusal, lower, lower_async, lower_async_fn, lower_closure_as_fn_once,
+    lower_closure_external, lower_const_block,
 };
 use blaze_flow::{Flow, Origin};
-use std::vec::Vec;
 use blaze_typeck as tc;
-use blaze_typeck::borrow_air::{AdtFacts, CallBounds, CalleeFacts, External, Facts, FieldRegion, Need, ParamOrigin, Requirement, Shape};
+use blaze_typeck::borrow_air::{
+    AdtFacts, CallBounds, CalleeFacts, External, Facts, FieldRegion, Need, ParamOrigin,
+    Requirement, Shape,
+};
+use std::vec::Vec;
 
 use super::borrows::{BorrowLangs, ReadBy};
 
@@ -80,7 +84,10 @@ impl<'f> NestedFacts<'f> {
     }
 
     /// With the requirements of every closure checked so far.
-    pub(crate) fn with_requirements(facts: ReadBy<'f>, requirements: &'f Requirements) -> NestedFacts<'f> {
+    pub(crate) fn with_requirements(
+        facts: ReadBy<'f>,
+        requirements: &'f Requirements,
+    ) -> NestedFacts<'f> {
         NestedFacts { facts, closures: &requirements.closures, needs: &requirements.needs }
     }
 }
@@ -100,10 +107,7 @@ pub(crate) struct Requirements {
 
 impl Requirements {
     pub(crate) fn new() -> Requirements {
-        Requirements {
-            closures: Vec::new(),
-            needs: Vec::new(),
-        }
+        Requirements { closures: Vec::new(), needs: Vec::new() }
     }
 
     /// Files closure `closure`'s requirement `r` (each once, the columns kept sorted).
@@ -114,7 +118,7 @@ impl Requirements {
             Ok(_) => return,
             Err(i) => lo + i,
         };
-        { 
+        {
             self.closures.insert(at, closure);
             self.needs.insert(at, r);
         }
@@ -284,7 +288,12 @@ impl Facts for NestedFacts<'_> {
     fn field_param(&self, adt: tc::ItemKey, variant: u32, field: u32) -> Option<u32> {
         self.facts.field_param(adt, variant, field)
     }
-    fn field_lead(&self, adt: tc::ItemKey, variant: u32, field: u32) -> Option<blaze_typeck::borrow_air::FieldLead> {
+    fn field_lead(
+        &self,
+        adt: tc::ItemKey,
+        variant: u32,
+        field: u32,
+    ) -> Option<blaze_typeck::borrow_air::FieldLead> {
         self.facts.field_lead(adt, variant, field)
     }
     fn param_copy(&self, index: u32) -> bool {
@@ -340,7 +349,10 @@ impl Facts for NestedFacts<'_> {
     fn assoc_item(&self, trait_: tc::ItemKey, name: tc::Name) -> Option<tc::ItemKey> {
         self.facts.assoc_item(trait_, name)
     }
-    fn owner_trait_impl(&self, trait_: tc::ItemKey) -> Option<blaze_typeck::borrow_air::OwnerTraitImpl> {
+    fn owner_trait_impl(
+        &self,
+        trait_: tc::ItemKey,
+    ) -> Option<blaze_typeck::borrow_air::OwnerTraitImpl> {
         self.facts.owner_trait_impl(trait_)
     }
     fn deref_impl(&self, adt: tc::ItemKey) -> Option<tc::ItemKey> {
@@ -365,7 +377,10 @@ impl Facts for NestedFacts<'_> {
     // The owner's implied bounds and kind, forwarded: the owner's own flow is lowered through
     // these facts too (borrows.rs `flow_of(.., &nested, ..)`). A closure's or async block's
     // flow does not read them (its signature is its own; its temporaries are not the item's).
-    fn implied_bounds(&self) -> Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, tc::regions::Region)], &[(tc::regions::Region, tc::regions::Region)])>
+    {
         self.facts.implied_bounds()
     }
     fn constant_initializer(&self) -> bool {
@@ -412,7 +427,9 @@ impl blaze_borrow::lower::LowerFacts for NestedFacts<'_> {
 /// flow: where a refusal of that flow is (borrows.rs `BorrowVerdict::within`).
 pub(crate) fn nested_range(view: &tc::BodyView<'_>, of: FlowOf) -> Option<(u32, u32)> {
     match of {
-        FlowOf::Closure(e) | FlowOf::AsyncBlock(e) if of.is_nested(view) => view.expr_ranges.get(e.ix()).map(|r| (r.start, r.end)),
+        FlowOf::Closure(e) | FlowOf::AsyncBlock(e) if of.is_nested(view) => {
+            view.expr_ranges.get(e.ix()).map(|r| (r.start, r.end))
+        }
         FlowOf::ConstBlock(e) => view.expr_ranges.get(e.ix()).map(|r| (r.start, r.end)),
         FlowOf::Owner | FlowOf::Closure(_) | FlowOf::AsyncBlock(_) => None,
     }
@@ -449,18 +466,18 @@ pub(crate) fn flow_of(
     view: &tc::BodyView<'_>,
     done: &tc::Checked<'_>,
     facts: &NestedFacts<'_>,
-) -> Result<(
-    Flow,
-    std::vec::Vec<ParamOrigin>,
-    Option<std::vec::Vec<(Origin, External)>>,
-    Option<Refusal>,
-), Refusal> {
+) -> Result<
+    (Flow, std::vec::Vec<ParamOrigin>, Option<std::vec::Vec<(Origin, External)>>, Option<Refusal>),
+    Refusal,
+> {
     // With each flow, its placeholders for the body's type parameters (blaze-borrow
     // param_outlives.rs): an `UnprovenOutlives` from one is E0310 or a refusal by name. And the
     // first stricter relation it used (blaze-borrow `Lowered::coarse`): the body is refused
     // by it only on a finding.
     match of {
-        FlowOf::Owner if view.coroutine.is_some() => lower_async_fn(view, done, facts).map(|l| (l.flow, l.params, None, l.coarse)),
+        FlowOf::Owner if view.coroutine.is_some() => {
+            lower_async_fn(view, done, facts).map(|l| (l.flow, l.params, None, l.coarse))
+        }
         FlowOf::Owner => lower(view, done, facts).map(|l| (l.flow, l.params, None, l.coarse)),
         FlowOf::Closure(e) => {
             let closure = if usage == Some(ClosureEnvUse::FnOnceOnly) {
@@ -475,7 +492,9 @@ pub(crate) fn flow_of(
             let l = lower_async(view, done, e, facts)?;
             Ok((l.flow, l.params, of.is_nested(view).then_some(l.externals), l.coarse))
         }
-        FlowOf::ConstBlock(e) => lower_const_block(view, done, e, facts).map(|l| (l.flow, l.params, None, l.coarse)),
+        FlowOf::ConstBlock(e) => {
+            lower_const_block(view, done, e, facts).map(|l| (l.flow, l.params, None, l.coarse))
+        }
     }
 }
 
@@ -512,7 +531,12 @@ fn adjust_range(done: &tc::Checked<'_>, e: tc::ExprId) -> (usize, usize) {
     (lo, hi)
 }
 
-fn unadjusted_to_closure(view: &tc::BodyView<'_>, done: &tc::Checked<'_>, mut cur: tc::ExprId, closure: tc::ExprId) -> bool {
+fn unadjusted_to_closure(
+    view: &tc::BodyView<'_>,
+    done: &tc::Checked<'_>,
+    mut cur: tc::ExprId,
+    closure: tc::ExprId,
+) -> bool {
     for _ in 0..16 {
         let (lo, hi) = adjust_range(done, cur);
         if lo != hi {
@@ -527,7 +551,12 @@ fn unadjusted_to_closure(view: &tc::BodyView<'_>, done: &tc::Checked<'_>, mut cu
     false
 }
 
-fn arg_contains_closure(view: &tc::BodyView<'_>, done: &tc::Checked<'_>, args: tc::List, closure: tc::ExprId) -> bool {
+fn arg_contains_closure(
+    view: &tc::BodyView<'_>,
+    done: &tc::Checked<'_>,
+    args: tc::List,
+    closure: tc::ExprId,
+) -> bool {
     let Some(es) = view.expr_lists.get(args.range()) else {
         return false;
     };
@@ -543,11 +572,36 @@ fn peel_to_dyn(tys: tc::PTys<'_>, mut ty: tc::PTy, facts: &ReadBy<'_>) -> Option
             tc::PNode::Adt(k, args) if facts.adt(k).is_some_and(|a| a.is_box) => {
                 ty = *tys.list(args).ok()?.first()?;
             }
-            N::Bool | N::Char | N::Int(_) | N::Uint(_) | N::Float(_) | N::Str | N::Never
-            | N::Tuple(_) | N::Record(..) | N::Union(_) | N::OutRef(_) | N::Array(..) | N::Slice(_)
-            | N::Pat(..) | N::Adt(..) | N::FnDef(..) | N::FnPtr(..) | N::Closure { .. } | N::Future(..)
-            | N::Coroutine { .. } | N::Param(_) | N::Alias { .. } | N::Opaque(..) | N::Infer | N::Error
-            | N::ConstValue { .. } | N::ConstParam(_) | N::ExTrait(..) | N::ExProj { .. } | N::ExAuto(_)
+            N::Bool
+            | N::Char
+            | N::Int(_)
+            | N::Uint(_)
+            | N::Float(_)
+            | N::Str
+            | N::Never
+            | N::Tuple(_)
+            | N::Record(..)
+            | N::Union(_)
+            | N::OutRef(_)
+            | N::Array(..)
+            | N::Slice(_)
+            | N::Pat(..)
+            | N::Adt(..)
+            | N::FnDef(..)
+            | N::FnPtr(..)
+            | N::Closure { .. }
+            | N::Future(..)
+            | N::Coroutine { .. }
+            | N::Param(_)
+            | N::Alias { .. }
+            | N::Opaque(..)
+            | N::Infer
+            | N::Error
+            | N::ConstValue { .. }
+            | N::ConstParam(_)
+            | N::ExTrait(..)
+            | N::ExProj { .. }
+            | N::ExAuto(_)
             | N::Foreign(_) => return None,
         }
     }
@@ -576,14 +630,19 @@ pub(crate) fn classify_closure_env_use(
     let [fn_, fn_mut, fn_once] = langs.fn_traits;
     let is_fn_or_mut = |tr: tc::ItemKey| Some(tr) == fn_ || Some(tr) == fn_mut;
     let is_fn_once = |tr: tc::ItemKey| Some(tr) == fn_once;
-    let check_call_fn_once_only = |expr: tc::ExprId, clause_nth: u32, expect_fn_once: bool| -> ClosureEnvUse {
+    let check_call_fn_once_only = |expr: tc::ExprId,
+                                   clause_nth: u32,
+                                   expect_fn_once: bool|
+     -> ClosureEnvUse {
         let direct = matches!(view.exprs.get(expr.ix()),
             Some(tc::Expr::MethodCall { args, .. } | tc::Expr::Call { args, .. })
                 if arg_contains_closure(view, done, *args, closure));
         let call_expr = direct.then_some(expr).or_else(|| {
             view.exprs.iter().enumerate().find_map(|(ix, x)| {
                 let tc::Expr::Call { callee, args } = *x else { return None };
-                if unwrap_parens(view, callee) != expr || !arg_contains_closure(view, done, args, closure) {
+                if unwrap_parens(view, callee) != expr
+                    || !arg_contains_closure(view, done, args, closure)
+                {
                     return None;
                 }
                 u32::try_from(ix).ok().map(tc::ExprId)
@@ -600,16 +659,14 @@ pub(crate) fn classify_closure_env_use(
                 .and_then(|pos| done.callees.column::<1>().get(pos).copied())
         };
         let def_fn_of = |e: tc::ExprId| {
-            done.expr_defs
-                .column::<0>()
-                .iter()
-                .position(|&x| x == e)
-                .and_then(|pos| {
-                    let tc::Def::Fn(k) = *done.expr_defs.column::<1>().get(pos)? else { return None };
-                    Some(k)
-                })
+            done.expr_defs.column::<0>().iter().position(|&x| x == e).and_then(|pos| {
+                let tc::Def::Fn(k) = *done.expr_defs.column::<1>().get(pos)? else { return None };
+                Some(k)
+            })
         };
-        let Some(callee_key) = callee_of(expr).or_else(|| callee_of(call_expr)).or_else(|| def_fn_of(expr)) else {
+        let Some(callee_key) =
+            callee_of(expr).or_else(|| callee_of(call_expr)).or_else(|| def_fn_of(expr))
+        else {
             return ClosureEnvUse::Unknown;
         };
         let Some(preds) = store.preds.get(&callee_key) else {
@@ -659,7 +716,10 @@ pub(crate) fn classify_closure_env_use(
             if is_fn_or_mut(other_trait) {
                 return ClosureEnvUse::FnOrFnMut;
             }
-            if is_fn_once(other_trait) || facts.trait_relates_nothing(other_trait) || facts.is_auto_trait(other_trait) {
+            if is_fn_once(other_trait)
+                || facts.trait_relates_nothing(other_trait)
+                || facts.is_auto_trait(other_trait)
+            {
                 continue;
             }
             visited.clear();
@@ -686,7 +746,12 @@ pub(crate) fn classify_closure_env_use(
                 };
                 for sc in def.supertraits.iter() {
                     if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
-                        if tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(tys.node(f), Ok(tc::PNode::Param(0)))) {
+                        if tys
+                            .list(sargs)
+                            .ok()
+                            .and_then(|l| l.first().copied())
+                            .is_some_and(|f| matches!(tys.node(f), Ok(tc::PNode::Param(0))))
+                        {
                             stack.push(sup);
                         }
                     }
@@ -737,7 +802,10 @@ pub(crate) fn classify_closure_env_use(
                                             saw_fn_once = true;
                                             continue;
                                         }
-                                        if facts.trait_relates_nothing(t) || facts.is_auto_trait(t) || visited.contains(&t) {
+                                        if facts.trait_relates_nothing(t)
+                                            || facts.is_auto_trait(t)
+                                            || visited.contains(&t)
+                                        {
                                             continue;
                                         }
                                         if visited.len() >= 64 {
@@ -750,8 +818,20 @@ pub(crate) fn classify_closure_env_use(
                                             return ClosureEnvUse::Unknown;
                                         };
                                         for sc in def.supertraits.iter() {
-                                            if let tc::PClause::Trait { trait_: sup, args: sargs } = *sc {
-                                                if store_tys.list(sargs).ok().and_then(|l| l.first().copied()).is_some_and(|f| matches!(store_tys.node(f), Ok(tc::PNode::Param(0)))) {
+                                            if let tc::PClause::Trait { trait_: sup, args: sargs } =
+                                                *sc
+                                            {
+                                                if store_tys
+                                                    .list(sargs)
+                                                    .ok()
+                                                    .and_then(|l| l.first().copied())
+                                                    .is_some_and(|f| {
+                                                        matches!(
+                                                            store_tys.node(f),
+                                                            Ok(tc::PNode::Param(0))
+                                                        )
+                                                    })
+                                                {
                                                     stack.push(sup);
                                                 }
                                             }
@@ -802,15 +882,26 @@ pub(crate) fn classify_closure_env_use(
                 return ClosureEnvUse::Unknown;
             };
             match preds.clauses.as_slice().get(idx) {
-                Some(&tc::PClause::Trait { trait_: st, .. }) if is_fn_or_mut(st) => ClosureEnvUse::FnOrFnMut,
+                Some(&tc::PClause::Trait { trait_: st, .. }) if is_fn_or_mut(st) => {
+                    ClosureEnvUse::FnOrFnMut
+                }
                 Some(&tc::PClause::Trait { trait_: st, .. }) if is_fn_once(st) => match origin {
-                    tc::SupertraitOrigin::Clause { expr, nth: root_nth } => check_call_fn_once_only(expr, root_nth, false),
+                    tc::SupertraitOrigin::Clause { expr, nth: root_nth } => {
+                        check_call_fn_once_only(expr, root_nth, false)
+                    }
                     tc::SupertraitOrigin::Object { .. } => check_object_use(true),
                     tc::SupertraitOrigin::Other => ClosureEnvUse::Unknown,
                 },
-                Some(tc::PClause::Trait { .. } | tc::PClause::Projection { .. } | tc::PClause::Const { .. }
-                    | tc::PClause::TypeOutlives { .. } | tc::PClause::RegionOutlives { .. }
-                    | tc::PClause::ForFields { .. } | tc::PClause::RowLacks { .. }) | None => ClosureEnvUse::Unknown,
+                Some(
+                    tc::PClause::Trait { .. }
+                    | tc::PClause::Projection { .. }
+                    | tc::PClause::Const { .. }
+                    | tc::PClause::TypeOutlives { .. }
+                    | tc::PClause::RegionOutlives { .. }
+                    | tc::PClause::ForFields { .. }
+                    | tc::PClause::RowLacks { .. },
+                )
+                | None => ClosureEnvUse::Unknown,
             }
         }
         tc::SigFrom::Object => check_object_use(false),
@@ -881,8 +972,13 @@ pub(crate) fn apply_closure_env(
                     tc::CaptureKind::ByRef => return false,
                 }
             }
-            External::Static | External::Sig | External::SigOwner(_) | External::Late
-            | External::OwnerParam(_) | External::Param(_) | External::DynPlaceholder(_) => break,
+            External::Static
+            | External::Sig
+            | External::SigOwner(_)
+            | External::Late
+            | External::OwnerParam(_)
+            | External::Param(_)
+            | External::DynPlaceholder(_) => break,
         }
     }
     if env_idx != env_caps.len() {
@@ -892,7 +988,7 @@ pub(crate) fn apply_closure_env(
         let Some(entry) = externals.get_mut(idx) else { return false };
         entry.1 = External::Capture(pos);
     }
-    { 
+    {
         forbid_env_escape.extend_from_slice(&forbidden);
     }
     true
@@ -952,7 +1048,10 @@ pub(crate) fn env_escapes_closure(
             )
         )
     };
-    if !forbid_env_escape.contains(&from) || end(from) != Some(External::Env) || !owner_names(end(into)) {
+    if !forbid_env_escape.contains(&from)
+        || end(from) != Some(External::Env)
+        || !owner_names(end(into))
+    {
         return false;
     }
     let mut reached = Vec::new();
@@ -1200,7 +1299,10 @@ pub(crate) fn propagate_nested_requirement(
 
 #[cfg(test)]
 mod env_tests {
-    use super::{BoundDirection, ClosureEnvUse, External, Need, Origin, Requirement, Vec, apply_closure_env, env_escapes_closure, non_local_bound, order_nested, propagate_nested_requirement, tc};
+    use super::{
+        BoundDirection, ClosureEnvUse, External, Need, Origin, Requirement, Vec, apply_closure_env,
+        env_escapes_closure, non_local_bound, order_nested, propagate_nested_requirement, tc,
+    };
 
     #[test]
     fn nested_order_handles_overlaps_and_equal_macro_ranges() {
@@ -1216,7 +1318,10 @@ mod env_tests {
         {
             order_nested(&mut rows);
         }
-        assert_eq!(rows.map(|row| (row.3.0, row.0)), [(6, 6), (4, 3), (3, 3), (2, 1), (1, 1), (5, 0), (0, 0)]);
+        assert_eq!(
+            rows.map(|row| (row.3.0, row.0)),
+            [(6, 6), (4, 3), (3, 3), (2, 1), (1, 1), (5, 0), (0, 0)]
+        );
     }
 
     /// Mixed captures (`ByRef`, `ByValue` with 0 and 1 inner regions, `ByMutRef` with 0 and 1
@@ -1302,20 +1407,32 @@ mod env_tests {
         ];
         {
             let cycle = [(b, late), (a, late), (a, b), (b, a), (b, late)];
-            assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Upper), Some(Need::Capture(2)));
+            assert_eq!(
+                non_local_bound(&ext, &cycle, late, BoundDirection::Upper),
+                Some(Need::Capture(2))
+            );
             assert_eq!(non_local_bound(&ext, &cycle, late, BoundDirection::Lower), None);
 
             // Same Need in another minimal SCC agrees only with the first representative.
             let agree = [(b, late), (a, b), (b, a), (same, late)];
             let disagree = [(a, late), (a, b), (b, a), (same, late)];
-            assert_eq!(non_local_bound(&ext, &agree, late, BoundDirection::Upper), Some(Need::Capture(2)));
+            assert_eq!(
+                non_local_bound(&ext, &agree, late, BoundDirection::Upper),
+                Some(Need::Capture(2))
+            );
             assert_eq!(non_local_bound(&ext, &disagree, late, BoundDirection::Upper), None);
 
             // a is found first but strictly dominated through a local vertex. An unrelated
             // incoming edge in the transpose must not introduce an unreachable candidate.
             let chain = [(a, late), (b, late), (a, local), (local, b), (b, same)];
-            assert_eq!(non_local_bound(&ext, &chain, late, BoundDirection::Upper), Some(Need::Capture(2)));
-            assert_eq!(non_local_bound(&ext, &[(local, late)], late, BoundDirection::Upper), Some(Need::Static));
+            assert_eq!(
+                non_local_bound(&ext, &chain, late, BoundDirection::Upper),
+                Some(Need::Capture(2))
+            );
+            assert_eq!(
+                non_local_bound(&ext, &[(local, late)], late, BoundDirection::Upper),
+                Some(Need::Static)
+            );
         }
     }
 
@@ -1328,13 +1445,25 @@ mod env_tests {
             ext.push((Origin(i), External::Param(i)));
             known.push((Origin(i), Origin(i - 1)));
         }
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper), Some(Need::Param(1)));
+        assert_eq!(
+            non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper),
+            Some(Need::Param(1))
+        );
         known.push((Origin(0), Origin(500)));
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper), Some(Need::Param(1)));
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower), Some(Need::Param(500)));
+        assert_eq!(
+            non_local_bound(&ext, &known, Origin(0), BoundDirection::Upper),
+            Some(Need::Param(1))
+        );
+        assert_eq!(
+            non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower),
+            Some(Need::Param(500))
+        );
         ext.push((Origin(501), External::Static));
         known.push((Origin(250), Origin(501)));
-        assert_eq!(non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower), Some(Need::Static));
+        assert_eq!(
+            non_local_bound(&ext, &known, Origin(0), BoundDirection::Lower),
+            Some(Need::Static)
+        );
     }
 
     #[test]

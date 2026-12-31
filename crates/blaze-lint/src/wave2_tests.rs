@@ -5,10 +5,10 @@ use crate::{
     ActiveLintMask, Findings, RuleSet, Scope, TestBits, Unit, Wave1Options, lint_with_wave1,
 };
 
-#[path = "wave2_correctness_tests.rs"]
-mod correctness;
 #[path = "wave2_attr_tests.rs"]
 mod attr;
+#[path = "wave2_correctness_tests.rs"]
+mod correctness;
 #[path = "wave2_expr_tests.rs"]
 mod expr;
 #[path = "wave2_rustc_tests.rs"]
@@ -35,7 +35,11 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
         syntax.clear();
         let unit = Unit { text, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
         if let Err(error) = lint_with_wave1(
-            &RuleSet::only(&[]), &unit, Wave1Options { active }, &mut findings, &mut syntax,
+            &RuleSet::only(&[]),
+            &unit,
+            Wave1Options { active },
+            &mut findings,
+            &mut syntax,
         ) {
             panic!("{name} on {text:?} failed: {error:?}");
         }
@@ -52,14 +56,23 @@ fn check(name: &str, positive: &str, negative: &[&str]) {
     };
     assert!(selected.insert(other));
     syntax.clear();
-    let unit = Unit { text: positive, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
+    let unit =
+        Unit { text: positive, holes: &[], scope: Scope::file(TestBits::NONE, false, false) };
     let active = ActiveLintMask::from_set(&selected);
     if let Err(error) = lint_with_wave1(
-        &RuleSet::only(&[]), &unit, Wave1Options { active }, &mut findings, &mut syntax,
+        &RuleSet::only(&[]),
+        &unit,
+        Wave1Options { active },
+        &mut findings,
+        &mut syntax,
     ) {
         panic!("disabled {name} on {positive:?} failed: {error:?}");
     }
-    assert!(syntax.iter().all(|finding| finding.lint != id), "disabled {name}: {:?}", syntax.as_slice());
+    assert!(
+        syntax.iter().all(|finding| finding.lint != id),
+        "disabled {name}: {:?}",
+        syntax.as_slice()
+    );
 }
 
 #[test]

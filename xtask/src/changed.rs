@@ -90,13 +90,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::util::input::{self, Fields, Input, InputError};
 use crate::util::json;
 use crate::util::json::dumps_indent;
-use crate::util::path::{fnmatch, glob, join, normpath, relpath};
 use crate::util::os_error;
-use crate::util::pyrepr::{repr_str, repr_strs};
-use crate::util::input::{self, Fields, Input, InputError};
+use crate::util::path::{fnmatch, glob, join, normpath, relpath};
 use crate::util::process::run as run_process;
+use crate::util::pyrepr::{repr_str, repr_strs};
 use toml::{Table, Value as Toml};
 
 use crate::util::{atomic, checkout};
@@ -125,8 +125,17 @@ struct Args {
 
 impl Input for Args {
     const FIELDS: &'static [&'static str] = &[
-        "base", "direct", "root", "dependents", "print", "files_stdin", "threshold_pct", "force_full",
-        "command", "run", "stage1_exe",
+        "base",
+        "direct",
+        "root",
+        "dependents",
+        "print",
+        "files_stdin",
+        "threshold_pct",
+        "force_full",
+        "command",
+        "run",
+        "stage1_exe",
     ];
 
     fn parse(f: &Fields<'_>) -> Result<Args, InputError> {
@@ -138,7 +147,11 @@ impl Input for Args {
             direct: f.bool("direct", Some(false))?,
             root: f.str("root", Some("."))?,
             dependents: f.bool("dependents", Some(true))?,
-            print: f.one_of("print", &["json", "packages", "args", "github-output"], Some("json"))?,
+            print: f.one_of(
+                "print",
+                &["json", "packages", "args", "github-output"],
+                Some("json"),
+            )?,
             files_stdin: f.bool("files_stdin", Some(false))?,
             threshold_pct: f.int("threshold_pct", Some(25))?,
             force_full: f.str("force_full", Some(""))?,
@@ -190,7 +203,12 @@ fn read_toml(path: &Path) -> Result<Table, String> {
 fn strs<'a>(ws: &'a Table, key: &str) -> Result<Vec<&'a str>, String> {
     let Some(value) = ws.get(key) else { return Ok(Vec::new()) };
     let invalid = || format!("Cargo.toml workspace.{key} must be an array of strings");
-    value.as_array().ok_or_else(invalid)?.iter().map(|item| item.as_str().ok_or_else(invalid)).collect()
+    value
+        .as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|item| item.as_str().ok_or_else(invalid))
+        .collect()
 }
 
 /// The member the dependency `key = spec` of the member in `directory` is, if it is one.
@@ -230,11 +248,16 @@ fn workspace(root: &Path) -> Result<Vec<Package>, String> {
     read_workspace(root, false).map(|(packages, _)| packages)
 }
 
-fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTreeSet<PathBuf>), String> {
+fn read_workspace(
+    root: &Path,
+    convergence: bool,
+) -> Result<(Vec<Package>, BTreeSet<PathBuf>), String> {
     let canonical_root = root.canonicalize().map_err(|e| format!("{}: {e}", root.display()))?;
     let top = read_toml(&root.join("Cargo.toml"))?;
     let root_name = top.get("package").and_then(|it| it.get("name")).and_then(Toml::as_str);
-    let ws = top.get("workspace").and_then(Toml::as_table)
+    let ws = top
+        .get("workspace")
+        .and_then(Toml::as_table)
         .filter(|ws| !ws.is_empty() || root_name.is_some())
         .ok_or_else(|| format!("{} has no [workspace]", root.join("Cargo.toml").display()))?;
     let root_s = root.to_str().ok_or_else(|| format!("workspace path is not UTF-8: {root:?}"))?;
@@ -244,33 +267,54 @@ fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTree
         found.insert(".".to_owned(), (name.to_owned(), top.clone()));
     }
     for pattern in strs(ws, "members")? {
-        if Path::new(&normpath(pattern)).components().any(|part| !matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        if Path::new(&normpath(pattern)).components().any(|part| {
+            !matches!(part, std::path::Component::Normal(_) | std::path::Component::CurDir)
+        }) {
             return Err(format!("workspace member pattern {pattern:?} must stay under {root_s}"));
         }
         let mut paths = glob(&join(&root_s, pattern));
         if paths.is_empty() {
-            return Err(format!("no visible workspace members matching {pattern:?} under {root_s}"));
+            return Err(format!(
+                "no visible workspace members matching {pattern:?} under {root_s}"
+            ));
         }
         paths.sort();
         for path in paths {
             let rel = normpath(&relpath(&path, &root_s));
             let manifest = Path::new(&path).join("Cargo.toml");
-            if excluded.contains(&rel) || (convergence && excluded.iter().any(|p| fnmatch(&rel, p))) {
+            if excluded.contains(&rel) || (convergence && excluded.iter().any(|p| fnmatch(&rel, p)))
+            {
                 continue;
             }
             if pattern.contains(['*', '?', '[']) {
                 match manifest.metadata() {
-                    Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                        ) =>
+                    {
+                        continue;
+                    }
                     Err(e) => return Err(format!("{}: {e}", manifest.display())),
                     Ok(_) => {}
                 }
             }
-            let resolved = manifest.canonicalize().map_err(|e| format!("{}: {e}", manifest.display()))?;
+            let resolved =
+                manifest.canonicalize().map_err(|e| format!("{}: {e}", manifest.display()))?;
             if !resolved.starts_with(&canonical_root) {
-                return Err(format!("{} resolves outside the workspace to {}", manifest.display(), resolved.display()));
+                return Err(format!(
+                    "{} resolves outside the workspace to {}",
+                    manifest.display(),
+                    resolved.display()
+                ));
             }
             let toml = read_toml(&resolved)?;
-            let name = toml.get("package").and_then(|it| it.get("name")).and_then(Toml::as_str).map(str::to_owned);
+            let name = toml
+                .get("package")
+                .and_then(|it| it.get("name"))
+                .and_then(Toml::as_str)
+                .map(str::to_owned);
             if let Some(name) = name {
                 found.insert(rel, (name, toml));
             }
@@ -281,7 +325,11 @@ fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTree
         let path = root.join(directory);
         let dir = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
         if !dir.starts_with(&canonical_root) {
-            return Err(format!("{} resolves outside the workspace to {}", path.display(), dir.display()));
+            return Err(format!(
+                "{} resolves outside the workspace to {}",
+                path.display(),
+                dir.display()
+            ));
         }
         canonical.insert(dir, name.as_str());
     }
@@ -289,7 +337,10 @@ fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTree
     let mut out: Vec<Package> = Vec::new();
     let mut names = BTreeSet::new();
     for (directory, (name, toml)) in &found {
-        if name.is_empty() || name.starts_with('-') || name.chars().any(|c| !c.is_alphanumeric() && c != '-' && c != '_') {
+        if name.is_empty()
+            || name.starts_with('-')
+            || name.chars().any(|c| !c.is_alphanumeric() && c != '-' && c != '_')
+        {
             return Err(format!("invalid package name {name:?} in {directory}/Cargo.toml"));
         }
         if !names.insert(name.as_str()) {
@@ -307,8 +358,11 @@ fn read_workspace(root: &Path, convergence: bool) -> Result<(Vec<Package>, BTree
         }
         let dev_needs = dev.difference(&needs).cloned().collect();
         let autolib = toml.get("package").and_then(|p| p.get("autolib")).and_then(Toml::as_bool);
-        let has_lib = toml.get("lib").is_some() || (autolib != Some(false)
-            && ["src/lib.rs", "src/lib.bl"].iter().any(|path| root.join(directory).join(path).is_file()));
+        let has_lib = toml.get("lib").is_some()
+            || (autolib != Some(false)
+                && ["src/lib.rs", "src/lib.bl"]
+                    .iter()
+                    .any(|path| root.join(directory).join(path).is_file()));
         out.push(Package { name: name.clone(), dir: directory.clone(), has_lib, needs, dev_needs });
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -323,7 +377,9 @@ fn owner<'p>(packages: &'p [Package], file: &str) -> Option<&'p str> {
 fn owning_package<'p>(packages: &'p [Package], file: &str) -> Option<&'p Package> {
     let mut best: Option<&Package> = None;
     for it in packages {
-        if (it.dir == "." || file == it.dir || file.strip_prefix(it.dir.as_str()).is_some_and(|tail| tail.starts_with('/')))
+        if (it.dir == "."
+            || file == it.dir
+            || file.strip_prefix(it.dir.as_str()).is_some_and(|tail| tail.starts_with('/')))
             && best.map_or(true, |b| b.dir == "." || (it.dir != "." && it.dir.len() > b.dir.len()))
         {
             best = Some(it);
@@ -360,8 +416,12 @@ fn ordered(packages: &[Package], chosen: &BTreeSet<String>) -> Result<Vec<String
         for name in std::mem::take(&mut free) {
             out.push(name.to_owned());
             for user in users.remove(name).unwrap_or_default() {
-                let count = remaining.get_mut(user).ok_or_else(|| format!("invalid dependency count for {user}"))?;
-                *count = count.checked_sub(1).ok_or_else(|| format!("dependency count underflow for {user}"))?;
+                let count = remaining
+                    .get_mut(user)
+                    .ok_or_else(|| format!("invalid dependency count for {user}"))?;
+                *count = count
+                    .checked_sub(1)
+                    .ok_or_else(|| format!("dependency count underflow for {user}"))?;
                 if *count == 0 {
                     remaining.remove(user);
                     free.insert(user);
@@ -415,11 +475,19 @@ fn affected(packages: &[Package], files: &[&str], dependents: bool) -> Result<Fo
     affected_with_whole(packages, files, dependents, whole)
 }
 
-fn affected_with_whole(packages: &[Package], files: &[&str], dependents: bool, whole: &str) -> Result<Found, String> {
+fn affected_with_whole(
+    packages: &[Package],
+    files: &[&str],
+    dependents: bool,
+    whole: &str,
+) -> Result<Found, String> {
     let names: BTreeSet<String> = packages.iter().map(|it| it.name.clone()).collect();
     let owners: Vec<Option<&str>> = files.iter().map(|file| owner(packages, file)).collect();
-    let changed: BTreeSet<String> =
-        if whole.is_empty() { owners.iter().flatten().map(|it| (*it).to_owned()).collect() } else { names };
+    let changed: BTreeSet<String> = if whole.is_empty() {
+        owners.iter().flatten().map(|it| (*it).to_owned()).collect()
+    } else {
+        names
+    };
     let mut reached = changed.clone();
     if dependents {
         let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -444,15 +512,23 @@ fn affected_with_whole(packages: &[Package], files: &[&str], dependents: bool, w
         order,
         all: !whole.is_empty(),
         why_all: whole.to_owned(),
-        elsewhere: owners.iter().zip(files).filter(|(it, file)| it.is_none() && !everything(file)).count(),
+        elsewhere: owners
+            .iter()
+            .zip(files)
+            .filter(|(it, file)| it.is_none() && !everything(file))
+            .count(),
     })
 }
 
 /// Compare the working tree against the same pinned commit used by Stage-1.
 fn changed_files(root: &Path, base: &str) -> Result<Vec<String>, String> {
-    let differing = git(root, &["diff", "--no-ext-diff", "--relative", "--no-renames", "--name-only", "-z", base, "--"])?;
+    let differing = git(
+        root,
+        &["diff", "--no-ext-diff", "--relative", "--no-renames", "--name-only", "-z", base, "--"],
+    )?;
     let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
-    let all: BTreeSet<&str> = differing.split('\0').chain(untracked.split('\0')).filter(|it| !it.is_empty()).collect();
+    let all: BTreeSet<&str> =
+        differing.split('\0').chain(untracked.split('\0')).filter(|it| !it.is_empty()).collect();
     Ok(all.into_iter().map(str::to_owned).collect())
 }
 
@@ -471,7 +547,9 @@ fn input_files(root: &Path, args: &Args) -> Result<Vec<String>, String> {
         Vec::new()
     } else if args.files_stdin {
         let mut text = String::new();
-        std::io::stdin().read_to_string(&mut text).map_err(|e| format!("reading changed files from stdin: {e}"))?;
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| format!("reading changed files from stdin: {e}"))?;
         if text.contains('\0') {
             text.split_terminator('\0').map(str::to_owned).collect()
         } else {
@@ -482,7 +560,8 @@ fn input_files(root: &Path, args: &Args) -> Result<Vec<String>, String> {
     };
     let files = normalized_files(files);
     for file in &files {
-        if Path::new(file).components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+        if Path::new(file).components().any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
             return Err(format!("expected a checkout-relative changed path, got {file:?}"));
         }
     }
@@ -492,10 +571,16 @@ fn input_files(root: &Path, args: &Args) -> Result<Vec<String>, String> {
 /// A CI trigger changes selection, not the measured owners or reverse-dependency closure.
 fn ci_trigger(file: &str) -> Option<String> {
     const EXACT: [&str; 7] = [
-        "Cargo.toml", "Cargo.lock", ".rustfmt.toml", "rust-toolchain", "rust-toolchain.toml",
-        ".github/blaze-cli-version", ".github/workflows/blaze.yaml",
+        "Cargo.toml",
+        "Cargo.lock",
+        ".rustfmt.toml",
+        "rust-toolchain",
+        "rust-toolchain.toml",
+        ".github/blaze-cli-version",
+        ".github/workflows/blaze.yaml",
     ];
-    const PREFIXES: [&str; 5] = ["pins/", ".cargo/", "toolchain/", "vendor/", ".github/actions/blaze/"];
+    const PREFIXES: [&str; 5] =
+        ["pins/", ".cargo/", "toolchain/", "vendor/", ".github/actions/blaze/"];
     if EXACT.contains(&file) || SELECTOR.contains(&file) {
         Some(format!("core/manifest file changed: {file}"))
     } else if PREFIXES.iter().any(|prefix| file.starts_with(prefix)) {
@@ -521,7 +606,8 @@ fn rust_mentions(dir: &Path, basename: &str) -> Result<bool, String> {
             if kind.is_dir() {
                 dirs.push(path);
             } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
-                let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let text = std::fs::read_to_string(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
                 if text.contains(basename) {
                     return Ok(true);
                 }
@@ -533,26 +619,61 @@ fn rust_mentions(dir: &Path, basename: &str) -> Result<bool, String> {
 
 fn is_root_non_code_file(rel: &str, root: &Path) -> Result<bool, String> {
     const PATTERNS: &[&str] = &[
-        "docs/*", "doc/*", ".github/ISSUE_TEMPLATE/*", ".github/PULL_REQUEST_TEMPLATE*",
-        ".github/FUNDING.yml", ".github/CODEOWNERS", ".github/dependabot.yml", ".github/SECURITY.md",
-        ".github/CONTRIBUTING.md", ".vscode/*", ".idea/*", "LICENSE", "LICENSE-*", "LICENSE.*",
-        "COPYING", "COPYING.*", "NOTICE", "AUTHORS", "CHANGELOG", "CHANGELOG.*", "CONTRIBUTING",
-        "CONTRIBUTING.*", "CODE_OF_CONDUCT", "CODE_OF_CONDUCT.*", "SECURITY", "SECURITY.*",
-        ".gitignore", ".gitattributes", ".editorconfig", ".prettierrc*", ".markdownlint*",
-        ".yamllint*", "cliff.toml", "typos.toml",
+        "docs/*",
+        "doc/*",
+        ".github/ISSUE_TEMPLATE/*",
+        ".github/PULL_REQUEST_TEMPLATE*",
+        ".github/FUNDING.yml",
+        ".github/CODEOWNERS",
+        ".github/dependabot.yml",
+        ".github/SECURITY.md",
+        ".github/CONTRIBUTING.md",
+        ".vscode/*",
+        ".idea/*",
+        "LICENSE",
+        "LICENSE-*",
+        "LICENSE.*",
+        "COPYING",
+        "COPYING.*",
+        "NOTICE",
+        "AUTHORS",
+        "CHANGELOG",
+        "CHANGELOG.*",
+        "CONTRIBUTING",
+        "CONTRIBUTING.*",
+        "CODE_OF_CONDUCT",
+        "CODE_OF_CONDUCT.*",
+        "SECURITY",
+        "SECURITY.*",
+        ".gitignore",
+        ".gitattributes",
+        ".editorconfig",
+        ".prettierrc*",
+        ".markdownlint*",
+        ".yamllint*",
+        "cliff.toml",
+        "typos.toml",
     ];
-    let documentation = [".md", ".markdown", ".rst", ".adoc"].into_iter().any(|ext| rel.ends_with(ext));
+    let documentation =
+        [".md", ".markdown", ".rst", ".adoc"].into_iter().any(|ext| rel.ends_with(ext));
     Ok((documentation || PATTERNS.iter().any(|pattern| fnmatch(rel, pattern)))
         && !rust_mentions(&root.join("src"), rel.rsplit('/').next().unwrap_or(rel))?)
 }
 
 /// The shell selector's seven CI output rows, with ordinary affected counts even when full.
-fn ci_output(root: &Path, packages: &[Package], files: &[&str], args: &Args) -> Result<String, String> {
+fn ci_output(
+    root: &Path,
+    packages: &[Package],
+    files: &[&str],
+    args: &Args,
+) -> Result<String, String> {
     let files = if args.force_full.is_empty() { files } else { &[] };
     let trigger = files.iter().find_map(|file| ci_trigger(file));
     let mut code = Vec::new();
     for file in files {
-        if owning_package(packages, file).is_some_and(|package| package.dir == ".") && is_root_non_code_file(file, root)? {
+        if owning_package(packages, file).is_some_and(|package| package.dir == ".")
+            && is_root_non_code_file(file, root)?
+        {
             continue;
         }
         code.push(*file);
@@ -560,7 +681,8 @@ fn ci_output(root: &Path, packages: &[Package], files: &[&str], args: &Args) -> 
     let found = affected_with_whole(packages, &code, args.dependents, "")?;
     let count = found.order.len();
     let total = packages.len();
-    let threshold = u128::try_from(args.threshold_pct).map_err(|e| format!("negative threshold_pct {}: {e}", args.threshold_pct))?;
+    let threshold = u128::try_from(args.threshold_pct)
+        .map_err(|e| format!("negative threshold_pct {}: {e}", args.threshold_pct))?;
     let (mode, reason) = if !args.force_full.is_empty() {
         ("full", args.force_full.clone())
     } else if let Some(reason) = trigger {
@@ -570,18 +692,28 @@ fn ci_output(root: &Path, packages: &[Package], files: &[&str], args: &Args) -> 
     } else if total <= 1 || count >= total {
         ("full", format!("{count}/{total} workspace crates affected (all members)"))
     } else if ((count) as u128) * 100 > ((total) as u128) * threshold {
-        ("full", format!("{count}/{total} workspace crates affected (>{}% threshold)", args.threshold_pct))
+        (
+            "full",
+            format!(
+                "{count}/{total} workspace crates affected (>{}% threshold)",
+                args.threshold_pct
+            ),
+        )
     } else {
-        ("scoped", format!("{count}/{total} workspace crates affected (<={}% threshold)", args.threshold_pct))
+        (
+            "scoped",
+            format!(
+                "{count}/{total} workspace crates affected (<={}% threshold)",
+                args.threshold_pct
+            ),
+        )
     };
-    let selected_args = if mode == "scoped" {
-        found.args().join(" ")
-    } else {
-        String::new()
-    };
+    let selected_args = if mode == "scoped" { found.args().join(" ") } else { String::new() };
     Ok(format!(
         "mode={mode}\nreason={}\nargs={selected_args}\npackages={}\ndirect={}\naffected_count={count}\ntotal_count={total}\n",
-        reason.replace(['\r', '\n'], " "), found.order.join(" "), found.changed.join(" ")
+        reason.replace(['\r', '\n'], " "),
+        found.order.join(" "),
+        found.changed.join(" ")
     ))
 }
 
@@ -602,8 +734,18 @@ struct RoutePlan {
 
 const CANARY_CRATES: &[&str] = &[
     "blaze-air",
-    "blaze-ladder", "blaze-typeck", "blaze-borrow", "blaze-lir", "blaze-emit", "blaze-build",
-    "blaze-zir", "blaze-scope", "blaze-ty", "blaze-solve", "blaze-consteval", "blaze-own",
+    "blaze-ladder",
+    "blaze-typeck",
+    "blaze-borrow",
+    "blaze-lir",
+    "blaze-emit",
+    "blaze-build",
+    "blaze-zir",
+    "blaze-scope",
+    "blaze-ty",
+    "blaze-solve",
+    "blaze-consteval",
+    "blaze-own",
 ];
 
 fn route(packages: &[Package], files: &[&str], args: &Args) -> Result<RoutePlan, String> {
@@ -630,13 +772,17 @@ fn route(packages: &[Package], files: &[&str], args: &Args) -> Result<RoutePlan,
         let base = if args.base.is_empty() { "HEAD" } else { &args.base };
         // Make recursively expands command-line variables even when the shell quotes them.
         if [base, args.stage1_exe.as_str()].iter().chain(dirs.iter()).any(|value| {
-            value.starts_with('-') || value.chars().any(|c| !c.is_alphanumeric() && !"/._-+@:".contains(c))
-        })
-        {
-            return Err("unsafe make assignment in base, stage1_exe or package directory".to_owned());
+            value.starts_with('-')
+                || value.chars().any(|c| !c.is_alphanumeric() && !"/._-+@:".contains(c))
+        }) {
+            return Err(
+                "unsafe make assignment in base, stage1_exe or package directory".to_owned()
+            );
         }
-        let context = if found.changed == ["blaze-bootstrap"] { "blaze-bootstrap" } else { "blaze-cli" };
-        let mut argv = Vec::from(["make", "-C", "tools/mblaze", "stage1-check-changes"].map(str::to_owned));
+        let context =
+            if found.changed == ["blaze-bootstrap"] { "blaze-bootstrap" } else { "blaze-cli" };
+        let mut argv =
+            Vec::from(["make", "-C", "tools/mblaze", "stage1-check-changes"].map(str::to_owned));
         argv.push(format!("BASE={base}"));
         argv.push(format!("ITEM_CONTEXT={context}"));
         if let Some(dir) = dirs.first().filter(|_| dirs.len() == 1) {
@@ -673,7 +819,8 @@ fn route(packages: &[Package], files: &[&str], args: &Args) -> Result<RoutePlan,
     // Whole-workspace inputs mark every member changed. Bound only that fan-out.
     // `scripts` is binary-only (no `src/lib.rs`) and runs its own `selftest` step instead.
     let limit = if found.all { 4 } else { found.changed.len() };
-    let libraries: BTreeSet<_> = packages.iter().filter(|p| p.has_lib).map(|p| p.name.as_str()).collect();
+    let libraries: BTreeSet<_> =
+        packages.iter().filter(|p| p.has_lib).map(|p| p.name.as_str()).collect();
     for name in found
         .order
         .iter()
@@ -698,7 +845,9 @@ fn route(packages: &[Package], files: &[&str], args: &Args) -> Result<RoutePlan,
             id: "canary-ladder".into(),
             kind: "canary-ladder",
             parallel_group: 2,
-            argv: ["blaze", "test", "-p", "blaze-ladder", "--test", "canary_ladder"].map(str::to_owned).into(),
+            argv: ["blaze", "test", "-p", "blaze-ladder", "--test", "canary_ladder"]
+                .map(str::to_owned)
+                .into(),
             why: "Exercise the compiler ladder across affected semantics and code generation.",
             est_secs: 10,
         });
@@ -708,7 +857,9 @@ fn route(packages: &[Package], files: &[&str], args: &Args) -> Result<RoutePlan,
             id: "script-selftest".into(),
             kind: "script-selftest",
             parallel_group: 2,
-            argv: ["blaze", "run", "-q", "-p", "scripts", "--bin", "changed", "--", "selftest"].map(str::to_owned).into(),
+            argv: ["blaze", "run", "-q", "-p", "scripts", "--bin", "changed", "--", "selftest"]
+                .map(str::to_owned)
+                .into(),
             why: "Check the changed package selector and route planner offline.",
             est_secs: 5,
         });
@@ -730,15 +881,20 @@ impl RoutePlan {
 
     fn shown(&self, base: &str) -> String {
         let found = &self.found;
-        let secs = self.groups().filter_map(|g| g.iter().map(|s| s.est_secs).max()).fold(0usize, usize::saturating_add);
-        let steps = json::list(self.steps.iter().map(|s| serde_json::json!({
-            "id": s.id,
-            "kind": s.kind,
-            "parallel_group": s.parallel_group,
-            "argv": s.argv,
-            "why": s.why,
-            "est_secs": s.est_secs,
-        })));
+        let secs = self
+            .groups()
+            .filter_map(|g| g.iter().map(|s| s.est_secs).max())
+            .fold(0usize, usize::saturating_add);
+        let steps = json::list(self.steps.iter().map(|s| {
+            serde_json::json!({
+                "id": s.id,
+                "kind": s.kind,
+                "parallel_group": s.parallel_group,
+                "argv": s.argv,
+                "why": s.why,
+                "est_secs": s.est_secs,
+            })
+        }));
         let value = serde_json::json!({
             "command": "route",
             "base": base,
@@ -764,7 +920,8 @@ impl RoutePlan {
                     eprintln!("[group {}] {} starting", step.parallel_group, step.id);
                     match std::thread::Builder::new().spawn_scoped(scope, move || {
                         let argv: Vec<_> = step.argv.iter().map(String::as_str).collect();
-                        let ran = run_process(&argv, root).map_err(|e| format!("{}: {e}", step.id))?;
+                        let ran =
+                            run_process(&argv, root).map_err(|e| format!("{}: {e}", step.id))?;
                         eprint!("{}{}", ran.out(), ran.err());
                         if ran.status != 0 {
                             return Err(format!("{} exited {}", step.id, ran.status));
@@ -781,7 +938,8 @@ impl RoutePlan {
                 }
                 // Join every job even after an error so scope cannot rethrow a later panic.
                 for (id, job) in jobs {
-                    let outcome = job.join().unwrap_or_else(|_| Err(format!("{id}: route worker panicked")));
+                    let outcome =
+                        job.join().unwrap_or_else(|_| Err(format!("{id}: route worker panicked")));
                     result = result.and(outcome);
                 }
                 result
@@ -801,7 +959,10 @@ fn main_with(mut args: Args) {
         args.base = if args.direct {
             base
         } else {
-            git(&root, &["merge-base", &base, "HEAD"]).unwrap_or_else(|e| fail(SCRIPT, &e)).trim().to_owned()
+            git(&root, &["merge-base", &base, "HEAD"])
+                .unwrap_or_else(|e| fail(SCRIPT, &e))
+                .trim()
+                .to_owned()
         };
     }
     let args = &args;
@@ -817,14 +978,17 @@ fn main_with(mut args: Args) {
         return;
     }
     if args.print == "github-output" {
-        write_stdout(&ci_output(&root, &packages, &files, args).unwrap_or_else(|e| fail(SCRIPT, &e)));
+        write_stdout(
+            &ci_output(&root, &packages, &files, args).unwrap_or_else(|e| fail(SCRIPT, &e)),
+        );
         return;
     }
     let found = if args.force_full.is_empty() {
         affected(&packages, &files, args.dependents)
     } else {
         affected_with_whole(&packages, &[], args.dependents, &args.force_full)
-    }.unwrap_or_else(|e| fail(SCRIPT, &e));
+    }
+    .unwrap_or_else(|e| fail(SCRIPT, &e));
     match args.print.as_str() {
         "packages" => {
             for name in &found.order {
@@ -865,19 +1029,24 @@ fn affected_or_fail(packages: &[Package], files: &[&str], dependents: bool) -> F
 }
 
 fn selftest_ci(packages: &[Package]) -> Result<(), String> {
-    let mut args: Args = input::read(r#"{"files_stdin": true, "print": "github-output", "threshold_pct": 50}"#)
-        .and_then(|it| input::of(&it, ""))
-        .map_err(|e| e.0)?;
+    let mut args: Args =
+        input::read(r#"{"files_stdin": true, "print": "github-output", "threshold_pct": 50}"#)
+            .and_then(|it| input::of(&it, ""))
+            .map_err(|e| e.0)?;
     let root = Path::new(".");
     let scoped = ci_output(root, packages, &["crates/lone/src/lib.rs"], &args)?;
     expect(
-        scoped == "mode=scoped\nreason=1/7 workspace crates affected (<=50% threshold)\nargs=-p lone\npackages=lone\ndirect=lone\naffected_count=1\ntotal_count=7\n",
+        scoped
+            == "mode=scoped\nreason=1/7 workspace crates affected (<=50% threshold)\nargs=-p lone\npackages=lone\ndirect=lone\naffected_count=1\ntotal_count=7\n",
         "scoped CI output has the exact seven rows",
     );
-    let files = ["crates/ids/src/keyed.rs", "crates/link/src/lib.rs", "crates/codegen/src/delta.rs"];
+    let files =
+        ["crates/ids/src/keyed.rs", "crates/link/src/lib.rs", "crates/codegen/src/delta.rs"];
     let promoted = ci_output(root, packages, &files, &args)?;
     expect(
-        promoted.starts_with("mode=full\nreason=6/7 workspace crates affected (>50% threshold)\nargs=\n"),
+        promoted.starts_with(
+            "mode=full\nreason=6/7 workspace crates affected (>50% threshold)\nargs=\n",
+        ),
         "six affected crates exceed the 50% threshold",
     );
     args.threshold_pct = 100;
@@ -888,8 +1057,12 @@ fn selftest_ci(packages: &[Package]) -> Result<(), String> {
         ),
         "CI arguments and packages follow dependency order",
     );
-    let all = ci_output(root, packages, &["crates/ids/src/keyed.rs", "crates/lone/src/lib.rs"], &args)?;
-    expect(all.starts_with("mode=full\nreason=7/7 workspace crates affected (all members)\nargs=\n"), "all members");
+    let all =
+        ci_output(root, packages, &["crates/ids/src/keyed.rs", "crates/lone/src/lib.rs"], &args)?;
+    expect(
+        all.starts_with("mode=full\nreason=7/7 workspace crates affected (all members)\nargs=\n"),
+        "all members",
+    );
     let none = ci_output(root, packages, &["docs/usage.md"], &args)?;
     expect(
         none == "mode=none\nreason=0/7 workspace crates affected\nargs=\npackages=\ndirect=\naffected_count=0\ntotal_count=7\n",
@@ -911,22 +1084,33 @@ fn selftest_ci(packages: &[Package]) -> Result<(), String> {
     }
     args.force_full = "forced\r\nsecond line".to_owned();
     expect(input_files(root, &args)?.is_empty(), "force_full skips file input");
-    let forced = ci_output(root, packages, &["toolchain/UPSTREAM", "toolchain/rust-src.sha256", "toolchain/library-overlay"], &args)?;
+    let forced = ci_output(
+        root,
+        packages,
+        &["toolchain/UPSTREAM", "toolchain/rust-src.sha256", "toolchain/library-overlay"],
+        &args,
+    )?;
     expect(
-        forced == "mode=full\nreason=forced  second line\nargs=\npackages=\ndirect=\naffected_count=0\ntotal_count=7\n",
+        forced
+            == "mode=full\nreason=forced  second line\nargs=\npackages=\ndirect=\naffected_count=0\ntotal_count=7\n",
         "force_full takes precedence and removes line breaks",
     );
     expect(
-        normalized_files(["./z", "", "./", "./b", "b", "a"].into_iter().map(str::to_owned)) == ["a", "b", "z"],
+        normalized_files(["./z", "", "./", "./b", "b", "a"].into_iter().map(str::to_owned))
+            == ["a", "b", "z"],
         "changed paths are normalized, sorted, and deduplicated",
     );
     for threshold in [-1, 101] {
         let bad = input::read(&format!(r#"{{"files_stdin":true,"threshold_pct":{threshold}}}"#))
             .and_then(|it| input::of::<Args>(&it, ""));
-        expect(bad.is_err_and(|e| e.0.contains("threshold_pct")), "reject an out-of-range threshold");
+        expect(
+            bad.is_err_and(|e| e.0.contains("threshold_pct")),
+            "reject an out-of-range threshold",
+        );
     }
 
-    let tmp = tempfile::Builder::new().prefix("bz-changed-root-").tempdir().map_err(|e| e.to_string())?;
+    let tmp =
+        tempfile::Builder::new().prefix("bz-changed-root-").tempdir().map_err(|e| e.to_string())?;
     let root = tmp.path();
     for (relative, text) in [
         ("Cargo.toml", "[package]\nname = \"root\"\n[workspace]\nmembers = [\"m\"]\n"),
@@ -941,20 +1125,35 @@ fn selftest_ci(packages: &[Package]) -> Result<(), String> {
             .map_err(|e| os_error(&e, &path.display().to_string()))?;
     }
     let packages = workspace(root)?;
-    expect(packages.len() == 2 && owner(&packages, "m/src/main.rs") == Some("member"), "deepest member wins over root");
+    expect(
+        packages.len() == 2 && owner(&packages, "m/src/main.rs") == Some("member"),
+        "deepest member wins over root",
+    );
     expect(owner(&packages, "src/lib.rs") == Some("root"), "root owns files outside members");
-    expect(packages.iter().all(|p| p.has_lib == (p.name == "root")), "only the root has an implicit library");
+    expect(
+        packages.iter().all(|p| p.has_lib == (p.name == "root")),
+        "only the root has an implicit library",
+    );
     args.force_full.clear();
     args.threshold_pct = 50;
-    let docs = ci_output(root, &packages, &["README.md", "docs/README.md", ".github/CODEOWNERS"], &args)?;
-    expect(docs.starts_with("mode=none\nreason=0/2 workspace crates affected\n"), "ignore root docs and metadata");
+    let docs =
+        ci_output(root, &packages, &["README.md", "docs/README.md", ".github/CODEOWNERS"], &args)?;
+    expect(
+        docs.starts_with("mode=none\nreason=0/2 workspace crates affected\n"),
+        "ignore root docs and metadata",
+    );
     let embedded = ci_output(root, &packages, &["embedded.md"], &args)?;
     expect(
-        embedded.starts_with("mode=scoped\nreason=1/2 workspace crates affected (<=50% threshold)\nargs=-p root\n"),
+        embedded.starts_with(
+            "mode=scoped\nreason=1/2 workspace crates affected (<=50% threshold)\nargs=-p root\n",
+        ),
         "an embedded root doc is code and the threshold is inclusive",
     );
     let member_docs = ci_output(root, &packages, &["m/README.md"], &args)?;
-    expect(member_docs.contains("\npackages=member\ndirect=member\n"), "root documentation filter respects member ownership");
+    expect(
+        member_docs.contains("\npackages=member\ndirect=member\n"),
+        "root documentation filter respects member ownership",
+    );
     Ok(())
 }
 
@@ -972,21 +1171,26 @@ fn selftest_route() -> Result<(), String> {
         ("blaze-bootstrap", "codegen.rs", false),
         ("support", "lib.rs", true),
     ];
-    let packages: Vec<_> = cases.iter().map(|&(name, _, _)| name).chain(["scripts"]).map(|name| Package {
-        name: name.to_owned(),
-        dir: if name == "scripts" { name.to_owned() } else { format!("crates/{name}") },
-        has_lib: !matches!(name, "scripts" | "blaze-cli" | "blaze-launcher"),
-        needs: match name {
-            "blaze-lir" => BTreeSet::from(["support".to_owned()]),
-            "blaze-emit" => BTreeSet::from(["blaze-lir".to_owned()]),
-            _ => BTreeSet::new(),
-        },
-        dev_needs: BTreeSet::new(),
-    }).collect();
+    let packages: Vec<_> = cases
+        .iter()
+        .map(|&(name, _, _)| name)
+        .chain(["scripts"])
+        .map(|name| Package {
+            name: name.to_owned(),
+            dir: if name == "scripts" { name.to_owned() } else { format!("crates/{name}") },
+            has_lib: !matches!(name, "scripts" | "blaze-cli" | "blaze-launcher"),
+            needs: match name {
+                "blaze-lir" => BTreeSet::from(["support".to_owned()]),
+                "blaze-emit" => BTreeSet::from(["blaze-lir".to_owned()]),
+                _ => BTreeSet::new(),
+            },
+            dev_needs: BTreeSet::new(),
+        })
+        .collect();
     let stage1 = if cfg!(windows) { "C:/pin/stage1.exe" } else { "/pin/stage1" };
     let fixture = format!(r#"{{"command":"route","base":"origin/main","stage1_exe":"{stage1}"}}"#);
-    let mut args: Args = input::read(&fixture)
-        .and_then(|it| input::of(&it, "")).map_err(|e| e.0)?;
+    let mut args: Args =
+        input::read(&fixture).and_then(|it| input::of(&it, "")).map_err(|e| e.0)?;
     expect(args.command == "route" && !args.run, "route defaults to planning only");
     for (name, source, canary) in cases {
         let file = format!("crates/{name}/src/{source}");
@@ -995,27 +1199,44 @@ fn selftest_route() -> Result<(), String> {
             return Err(format!("missing route steps for {name}"));
         };
         let context = if name == "blaze-bootstrap" { name } else { "blaze-cli" };
-        expect(plan.rust_files == [file] && plan.found.changed == [name], "only the touched owner is direct");
         expect(
-            item.argv == [
-                "make", "-C", "tools/mblaze", "stage1-check-changes", "BASE=origin/main",
-                &format!("ITEM_CONTEXT={context}"), &format!("PATH_FILTER=crates/{name}"), &format!("STAGE1_EXE={stage1}"),
-            ],
+            plan.rust_files == [file] && plan.found.changed == [name],
+            "only the touched owner is direct",
+        );
+        expect(
+            item.argv
+                == [
+                    "make",
+                    "-C",
+                    "tools/mblaze",
+                    "stage1-check-changes",
+                    "BASE=origin/main",
+                    &format!("ITEM_CONTEXT={context}"),
+                    &format!("PATH_FILTER=crates/{name}"),
+                    &format!("STAGE1_EXE={stage1}"),
+                ],
             &format!("scoped item check for {name}"),
         );
-        expect(ready.argv == ["blaze", "check", "--driver=ready", "-p", name], "ready on direct owner");
+        expect(
+            ready.argv == ["blaze", "check", "--driver=ready", "-p", name],
+            "ready on direct owner",
+        );
         let mut expected = vec!["blaze", "test", "-p", name];
         if !matches!(name, "blaze-cli" | "blaze-launcher") {
             expected.push("--lib");
         }
-        expect(unit.id == format!("unit-test:{name}") && unit.argv == expected,
-            "test only the directly touched package");
+        expect(
+            unit.id == format!("unit-test:{name}") && unit.argv == expected,
+            "test only the directly touched package",
+        );
         if canary {
             let [ladder] = extra else {
                 return Err(format!("expected one canary for {name}"));
             };
-            expect(ladder.argv == ["blaze", "test", "-p", "blaze-ladder", "--test", "canary_ladder"],
-                "direct or dependent compiler change runs the ladder");
+            expect(
+                ladder.argv == ["blaze", "test", "-p", "blaze-ladder", "--test", "canary_ladder"],
+                "direct or dependent compiler change runs the ladder",
+            );
         } else {
             expect(extra.is_empty(), &format!("unexpected canary for {name}"));
         }
@@ -1023,31 +1244,60 @@ fn selftest_route() -> Result<(), String> {
     }
     let relative = input::read(r#"{"command":"route","stage1_exe":"bin/stage1"}"#)
         .and_then(|it| input::of::<Args>(&it, ""));
-    expect(relative.is_err_and(|e| e.0.contains("stage1_exe must be an absolute path")), "reject relative Stage-1 paths");
+    expect(
+        relative.is_err_and(|e| e.0.contains("stage1_exe must be an absolute path")),
+        "reject relative Stage-1 paths",
+    );
     args.stage1_exe = format!("{stage1};echo");
-    expect(route(&packages, &["crates/blaze-lir/src/lib.rs"], &args).is_err(),
-        "shell metacharacters cannot enter the Stage-1 recipe");
+    expect(
+        route(&packages, &["crates/blaze-lir/src/lib.rs"], &args).is_err(),
+        "shell metacharacters cannot enter the Stage-1 recipe",
+    );
     args.base.clear();
     args.stage1_exe.clear();
-    let both = route(&packages, &["crates/blaze-emit/src/arm64.rs", "crates/blaze-lir/src/simplify.rs"], &args)?;
+    let both = route(
+        &packages,
+        &["crates/blaze-emit/src/arm64.rs", "crates/blaze-lir/src/simplify.rs"],
+        &args,
+    )?;
     let [item, _, lir, emit, ..] = both.steps.as_slice() else {
         return Err("missing multi-crate route steps".to_owned());
     };
-    expect(item.argv == ["make", "-C", "tools/mblaze", "stage1-check-changes", "BASE=HEAD", "ITEM_CONTEXT=blaze-cli"],
-        "multiple crates have no path filter or implicit pin");
-    expect(lir.id == "unit-test:blaze-lir" && emit.id == "unit-test:blaze-emit",
-        "unit tests follow dependencies");
+    expect(
+        item.argv
+            == [
+                "make",
+                "-C",
+                "tools/mblaze",
+                "stage1-check-changes",
+                "BASE=HEAD",
+                "ITEM_CONTEXT=blaze-cli",
+            ],
+        "multiple crates have no path filter or implicit pin",
+    );
+    expect(
+        lir.id == "unit-test:blaze-lir" && emit.id == "unit-test:blaze-emit",
+        "unit tests follow dependencies",
+    );
     let docs = route(&packages, &["docs/usage.md"], &args)?;
     expect(docs.steps.is_empty() && docs.found.elsewhere == 1, "documentation needs no oracle");
     for file in ROUTE_SELECTOR {
         let script = route(&packages, &[file], &args)?;
-        expect(script.steps.iter().map(|s| s.kind).eq(["ready-check", "script-selftest"]),
-            "selector sources skip Stage-1 and --lib, and run the router selftest");
+        expect(
+            script.steps.iter().map(|s| s.kind).eq(["ready-check", "script-selftest"]),
+            "selector sources skip Stage-1 and --lib, and run the router selftest",
+        );
     }
     args.force_full = "forced".to_owned();
     let full = route(&packages, &[], &args)?;
-    expect(full.found.all && full.steps.first().is_some_and(|step| step.argv == ["blaze", "check", "--driver=ready", "--workspace"])
-        && full.steps.iter().filter(|s| s.kind == "unit-test").count() == 4, "bounded full-workspace route");
+    expect(
+        full.found.all
+            && full.steps.first().is_some_and(|step| {
+                step.argv == ["blaze", "check", "--driver=ready", "--workspace"]
+            })
+            && full.steps.iter().filter(|s| s.kind == "unit-test").count() == 4,
+        "bounded full-workspace route",
+    );
     Ok(())
 }
 
@@ -1060,24 +1310,42 @@ fn selftest() {
              serde = \"1\"\nlinker = { path = \"crates/link\", package = \"link\" }\n",
         ),
         ("crates/README.md", "a wildcard may also match regular files"),
-        ("crates/hash/Cargo.toml", "[package]\nname = \"hash\"\n[dev-dependencies]\ncargo-front = { path = \"../cargo\" }\n"),
-        ("crates/ids/Cargo.toml", "[package]\nname = \"ids\"\n[dependencies]\nhash.workspace = true\nserde.workspace = true\n"),
-        ("crates/link/Cargo.toml", "[package]\nname = \"link\"\n[dependencies]\nids = { workspace = true }\n"),
-        ("crates/codegen/Cargo.toml", "[package]\nname = \"codegen\"\n[build-dependencies]\nids.workspace = true\n"),
+        (
+            "crates/hash/Cargo.toml",
+            "[package]\nname = \"hash\"\n[dev-dependencies]\ncargo-front = { path = \"../cargo\" }\n",
+        ),
+        (
+            "crates/ids/Cargo.toml",
+            "[package]\nname = \"ids\"\n[dependencies]\nhash.workspace = true\nserde.workspace = true\n",
+        ),
+        (
+            "crates/link/Cargo.toml",
+            "[package]\nname = \"link\"\n[dependencies]\nids = { workspace = true }\n",
+        ),
+        (
+            "crates/codegen/Cargo.toml",
+            "[package]\nname = \"codegen\"\n[build-dependencies]\nids.workspace = true\n",
+        ),
         (
             "crates/cargo/Cargo.toml",
             "[package]\nname = \"cargo-front\"\n[dependencies]\nlinker.workspace = true\n\
              [target.'cfg(unix)'.dependencies]\ncodegen = { path = \"../codegen\" }\n",
         ),
         ("crates/lone/Cargo.toml", "[package]\nname = \"lone\"\n"),
-        ("crates/app-shell/Cargo.toml", "[package]\nname = \"app-shell\"\n[dependencies]\nids = { path = \"../ids\" }\n"),
+        (
+            "crates/app-shell/Cargo.toml",
+            "[package]\nname = \"app-shell\"\n[dependencies]\nids = { path = \"../ids\" }\n",
+        ),
         (
             "tools/lint/cli/Cargo.toml",
             "[package]\nname = \"lint-cli\"\n[dependencies]\nhash = { path = \"../../../crates/hash\" }\n",
         ),
     ];
     let packages = {
-        let tmp = tempfile::Builder::new().prefix("bz-changed-").tempdir().unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
+        let tmp = tempfile::Builder::new()
+            .prefix("bz-changed-")
+            .tempdir()
+            .unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
         let root = tmp.path();
         for (relative, text) in manifests {
             let path = root.join(relative);
@@ -1089,20 +1357,28 @@ fn selftest() {
         }
         workspace(root).unwrap_or_else(|e| fail(SCRIPT, &e))
     };
-    let by_name: BTreeMap<&str, &Package> = packages.iter().map(|it| (it.name.as_str(), it)).collect();
+    let by_name: BTreeMap<&str, &Package> =
+        packages.iter().map(|it| (it.name.as_str(), it)).collect();
     let names: Vec<&str> = by_name.keys().copied().collect();
     expect(
         names == ["cargo-front", "codegen", "hash", "ids", "link", "lint-cli", "lone"],
         &format!("the members, the excluded one left out: {}", repr_strs(&names)),
     );
-    let member = |name: &str| by_name.get(name).copied()
-        .unwrap_or_else(|| fail(SCRIPT, &format!("missing workspace member {name}")));
+    let member = |name: &str| {
+        by_name
+            .get(name)
+            .copied()
+            .unwrap_or_else(|| fail(SCRIPT, &format!("missing workspace member {name}")))
+    };
     let needs = |name: &str| member(name).needs.iter().cloned().collect::<Vec<String>>();
     expect(
         needs("ids") == ["hash"] && needs("link") == ["ids"] && needs("codegen") == ["ids"],
         "a `workspace = true` dependency is the member the root names, and a registry crate is none",
     );
-    expect(needs("cargo-front") == ["codegen", "link"], "a renamed dependency and a target's are followed");
+    expect(
+        needs("cargo-front") == ["codegen", "link"],
+        "a renamed dependency and a target's are followed",
+    );
     expect(
         member("hash").dev_needs.iter().eq(["cargo-front"]) && needs("hash").is_empty(),
         "a dev-dependency is kept apart",
@@ -1114,16 +1390,28 @@ fn selftest() {
     // (`hash`, which `ids` needs, depends on a changed package only to test itself, and goes first).
     let found = affected_or_fail(
         &packages,
-        &["crates/ids/src/keyed.rs", "crates/link/src/lib.rs", "crates/codegen/src/delta.rs", "docs/usage.md"],
+        &[
+            "crates/ids/src/keyed.rs",
+            "crates/link/src/lib.rs",
+            "crates/codegen/src/delta.rs",
+            "docs/usage.md",
+        ],
         true,
     );
     expect(
-        found.changed == ["codegen", "ids", "link"] && found.dependents == ["cargo-front", "hash", "lint-cli"],
-        &format!("the changed packages and what depends on them, through a dev-dependency too: {}", found.repr()),
+        found.changed == ["codegen", "ids", "link"]
+            && found.dependents == ["cargo-front", "hash", "lint-cli"],
+        &format!(
+            "the changed packages and what depends on them, through a dev-dependency too: {}",
+            found.repr()
+        ),
     );
     expect(
         found.order == ["hash", "ids", "lint-cli", "codegen", "link", "cargo-front"],
-        &format!("each after what it needs; a dev-dependency's cycle orders nothing: {}", repr_strs(&found.order)),
+        &format!(
+            "each after what it needs; a dev-dependency's cycle orders nothing: {}",
+            repr_strs(&found.order)
+        ),
     );
     let args = found.args();
     expect(
@@ -1134,9 +1422,16 @@ fn selftest() {
         &format!("the arguments, and the doc counted elsewhere: {}", found.repr()),
     );
     let alone = affected_or_fail(&packages, &["crates/ids/src/lib.rs"], false);
-    expect(alone.order == ["ids"] && alone.dependents.is_empty(), "without dependents, the changed alone");
-    let leaf = affected_or_fail(&packages, &["crates/lone/src/lib.rs", "crates/lone/tests/it.rs"], true);
-    expect(leaf.order == ["lone"] && leaf.changed == ["lone"], "a package nothing depends on is checked alone");
+    expect(
+        alone.order == ["ids"] && alone.dependents.is_empty(),
+        "without dependents, the changed alone",
+    );
+    let leaf =
+        affected_or_fail(&packages, &["crates/lone/src/lib.rs", "crates/lone/tests/it.rs"], true);
+    expect(
+        leaf.order == ["lone"] && leaf.changed == ["lone"],
+        "a package nothing depends on is checked alone",
+    );
     let none = affected_or_fail(&packages, &["crates/app-shell/src/main.rs", "README.md"], true);
     expect(
         none.order.is_empty() && none.elsewhere == 2,
@@ -1156,7 +1451,10 @@ fn selftest() {
             &format!("{file} is read by every package's check: {}", whole.repr()),
         );
     }
-    expect(!affected_or_fail(&packages, &["crates/ids/Cargo.toml"], true).all, "a member's own manifest is its own");
+    expect(
+        !affected_or_fail(&packages, &["crates/ids/Cargo.toml"], true).all,
+        "a member's own manifest is its own",
+    );
     let package = |name: &str, need: &str| Package {
         name: name.to_owned(),
         dir: name.to_owned(),
@@ -1169,9 +1467,13 @@ fn selftest() {
         Ok(_) => expect(false, "a cycle of normal dependencies is refused"),
         Err(e) => expect(e.contains("a, b"), &format!("the cycle is named: {e}")),
     }
-    let unknown = input::read(r#"{"base": "main", "since": "x"}"#).and_then(|it| input::of::<Args>(&it, ""));
+    let unknown =
+        input::read(r#"{"base": "main", "since": "x"}"#).and_then(|it| input::of::<Args>(&it, ""));
     let said = unknown.err().map(|it| it.0);
-    expect(said.as_deref().is_some_and(|it| it.starts_with("no field since (the fields are ")), &format!("an unknown field is refused by name: {said:?}"));
+    expect(
+        said.as_deref().is_some_and(|it| it.starts_with("no field since (the fields are ")),
+        &format!("an unknown field is refused by name: {said:?}"),
+    );
     let small = Found {
         changed: vec!["a".to_owned()],
         dependents: Vec::new(),
@@ -1202,7 +1504,9 @@ pub(crate) fn run_cli(args: &[String]) {
         [one] => {
             let value = input::read(one).unwrap_or_else(|e| fail(SCRIPT, &e.0));
             if value.get("command").and_then(|v| v.as_str()) != Some("converge") {
-                return main_with(input::of::<Args>(&value, "").unwrap_or_else(|e| fail(SCRIPT, &e.0)));
+                return main_with(
+                    input::of::<Args>(&value, "").unwrap_or_else(|e| fail(SCRIPT, &e.0)),
+                );
             }
             converge::Options::json(&value, false)
         }
@@ -1210,7 +1514,8 @@ pub(crate) fn run_cli(args: &[String]) {
             eprintln!("usage: {SCRIPT} '<json>' | selftest\n\n{DOC}");
             std::process::exit(1);
         }
-    }.unwrap_or_else(|e| fail(SCRIPT, &e.0));
+    }
+    .unwrap_or_else(|e| fail(SCRIPT, &e.0));
     let report = converge::execute(&options).unwrap_or_else(|e| fail(SCRIPT, &e));
     write_stdout(&format!("{}\n", report.render(&options.format)));
     if report.halted() {
@@ -1225,16 +1530,17 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
 
 /// Both binaries use the same ownership rules for the queue and the task DAG.
 pub(crate) mod converge {
-    use crate::util::input::{self, Fields, Input, InputError};
     use super::{Package, atomic, normpath, read_workspace};
-    use serde_json::Value;
+    use crate::util::input::{self, Fields, Input, InputError};
     use crate::util::json;
     use crate::util::json::Put as _;
-    
+    use serde_json::Value;
+
     use crate::util::process::run;
     use std::{
         collections::{BTreeMap, BTreeSet},
-        fs, path::{Component, Path, PathBuf},
+        fs,
+        path::{Component, Path, PathBuf},
     };
 
     pub(crate) struct Options {
@@ -1258,13 +1564,26 @@ pub(crate) mod converge {
 
     impl Input for Options {
         const FIELDS: &'static [&'static str] = &[
-            "command", "root", "resume", "plan_only", "blaze_bin", "max_parallel", "max_layer",
-            "queue", "checkpoint", "tab_out", "print", "format", "sync_tasks", "file",
+            "command",
+            "root",
+            "resume",
+            "plan_only",
+            "blaze_bin",
+            "max_parallel",
+            "max_layer",
+            "queue",
+            "checkpoint",
+            "tab_out",
+            "print",
+            "format",
+            "sync_tasks",
+            "file",
         ];
 
         fn parse(f: &Fields<'_>) -> Result<Self, InputError> {
             f.one_of("command", &["converge"], None)?;
-            let parallel = f.get("max_parallel").map(|n| number(n, "max_parallel")).transpose()?.unwrap_or(4);
+            let parallel =
+                f.get("max_parallel").map(|n| number(n, "max_parallel")).transpose()?.unwrap_or(4);
             let max_layer = match f.get("max_layer") {
                 None | Some(Value::Null) => None,
                 Some(n) => Some(number(n, "max_layer")?),
@@ -1281,10 +1600,13 @@ pub(crate) mod converge {
                 checkpoint: f.str("checkpoint", Some(".blaze/converge-checkpoint.json"))?,
                 tab_out: f.str_or_null("tab_out")?,
                 blaze_bin: f.str("blaze_bin", Some("blaze"))?,
-                max_parallel: usize::try_from(parallel.clamp(1, 16)).map_err(|e| InputError(e.to_string()))?,
+                max_parallel: usize::try_from(parallel.clamp(1, 16))
+                    .map_err(|e| InputError(e.to_string()))?,
                 max_layer,
             };
-            if options.blaze_bin.trim().is_empty() || options.blaze_bin.contains(['\0', '\t', '\r', '\n']) {
+            if options.blaze_bin.trim().is_empty()
+                || options.blaze_bin.contains(['\0', '\t', '\r', '\n'])
+            {
                 return Err(InputError("invalid blaze_bin".into()));
             }
             Ok(options)
@@ -1293,7 +1615,8 @@ pub(crate) mod converge {
 
     impl Options {
         pub(crate) fn json(value: &Value, tasks: bool) -> Result<Self, InputError> {
-            let forbidden: &[&str] = if tasks { &["print"] } else { &["format", "file", "sync_tasks"] };
+            let forbidden: &[&str] =
+                if tasks { &["print"] } else { &["format", "file", "sync_tasks"] };
             for field in forbidden {
                 if value.get(field).is_some() {
                     return Err(InputError(format!("no field {field} for this converge command")));
@@ -1311,19 +1634,28 @@ pub(crate) mod converge {
                 let value = match flag.as_str() {
                     "--resume" | "--plan-only" | "--sync-tasks" => Value::Bool(true),
                     "--layer" | "--max-parallel" => {
-                        let raw = args.next().ok_or_else(|| InputError(format!("missing value for {flag}")))?;
-                        let n = raw.parse::<u64>().map_err(|e| InputError(format!("{flag}: {e}")))?;
+                        let raw = args
+                            .next()
+                            .ok_or_else(|| InputError(format!("missing value for {flag}")))?;
+                        let n =
+                            raw.parse::<u64>().map_err(|e| InputError(format!("{flag}: {e}")))?;
                         json::of(&n)
                     }
                     "--root" | "--queue" | "--checkpoint" | "--blaze-bin" | "--tab-out"
                     | "--file" | "--print" | "--format" => {
-                        let text = args.next().filter(|s| !s.starts_with("--"))
+                        let text = args
+                            .next()
+                            .filter(|s| !s.starts_with("--"))
                             .ok_or_else(|| InputError(format!("missing value for {flag}")))?;
                         json::text(text)
                     }
                     other => return Err(InputError(format!("unknown converge option {other}"))),
                 };
-                let name = if flag == "--layer" { "max_layer".into() } else { flag.trim_start_matches('-').replace('-', "_") };
+                let name = if flag == "--layer" {
+                    "max_layer".into()
+                } else {
+                    flag.trim_start_matches('-').replace('-', "_")
+                };
                 if fields.put(&name, value).is_some() {
                     return Err(InputError(format!("duplicate option {flag}")));
                 }
@@ -1351,14 +1683,18 @@ pub(crate) mod converge {
         let mut visited = BTreeSet::new();
         let mut loc = 0u64;
         while let Some(path) = pending.pop() {
-            if !visited.insert(path.clone()) { continue; }
+            if !visited.insert(path.clone()) {
+                continue;
+            }
             let error = |e| format!("{}: {e}", path.display());
             for entry in fs::read_dir(&path).map_err(error)? {
                 let entry = entry.map_err(error)?;
                 let kind = entry.file_type().map_err(error)?;
                 let file = entry.path();
                 if kind.is_dir() || kind.is_symlink() {
-                    if ignored(&file) { continue; }
+                    if ignored(&file) {
+                        continue;
+                    }
                     if kind.is_symlink() {
                         match fs::metadata(&file) {
                             Ok(meta) if meta.is_dir() => {}
@@ -1368,10 +1704,16 @@ pub(crate) mod converge {
                         }
                     }
                     let child = canonical_dir(&file)?;
-                    if !child.starts_with(&dir) || members.contains(&child) { continue; }
+                    if !child.starts_with(&dir) || members.contains(&child) {
+                        continue;
+                    }
                     // An alias can bypass an excluded directory or a member boundary.
-                    if kind.is_symlink() && child.ancestors().take_while(|p| *p != dir.as_path())
-                        .any(|p| members.contains(p) || ignored(p)) {
+                    if kind.is_symlink()
+                        && child
+                            .ancestors()
+                            .take_while(|p| *p != dir.as_path())
+                            .any(|p| members.contains(p) || ignored(p))
+                    {
                         continue;
                     }
                     pending.push(child);
@@ -1408,7 +1750,9 @@ pub(crate) mod converge {
         while let Some(name) = stack.pop() {
             if let Some(member) = remaining.get(name).filter(|_| seen.insert(name)) {
                 for dep in &member.package.needs {
-                    if dep == start { return true; }
+                    if dep == start {
+                        return true;
+                    }
                     stack.push(dep);
                 }
             }
@@ -1416,7 +1760,10 @@ pub(crate) mod converge {
         false
     }
 
-    fn layers(packages: Vec<Package>, mut measure: impl FnMut(&str) -> Result<u64, String>) -> Result<Vec<Layer>, String> {
+    fn layers(
+        packages: Vec<Package>,
+        mut measure: impl FnMut(&str) -> Result<u64, String>,
+    ) -> Result<Vec<Layer>, String> {
         let mut remaining = BTreeMap::new();
         let mut parents = BTreeMap::<String, Vec<String>>::new();
         let mut counts = BTreeMap::new();
@@ -1430,28 +1777,38 @@ pub(crate) mod converge {
             }
             counts.insert(package.name.clone(), package.needs.len());
             let loc = measure(&package.dir)?;
-            remaining.insert(package.name.clone(), Member { package, loc, downstream: BTreeSet::new() });
+            remaining
+                .insert(package.name.clone(), Member { package, loc, downstream: BTreeSet::new() });
         }
         let mut plan = Vec::new();
         while !ready.is_empty() {
             let mut members = Vec::new();
             for name in std::mem::take(&mut ready) {
-                members.push(remaining.remove(&name).ok_or_else(|| format!("missing member {name}"))?);
+                members
+                    .push(remaining.remove(&name).ok_or_else(|| format!("missing member {name}"))?);
                 for parent in parents.get(&name).into_iter().flatten() {
-                    let count = counts.get_mut(parent).ok_or_else(|| format!("missing parent {parent}"))?;
+                    let count =
+                        counts.get_mut(parent).ok_or_else(|| format!("missing parent {parent}"))?;
                     *count -= 1;
-                    if *count == 0 { ready.push(parent.clone()); }
+                    if *count == 0 {
+                        ready.push(parent.clone());
+                    }
                 }
             }
-            members.sort_by(|a, b| a.loc.cmp(&b.loc).then_with(|| a.package.name.cmp(&b.package.name)));
+            members.sort_by(|a, b| {
+                a.loc.cmp(&b.loc).then_with(|| a.package.name.cmp(&b.package.name))
+            });
             plan.push(Layer {
                 index: u64::try_from(plan.len()).map_err(|e| e.to_string())?,
                 loc: members.iter().map(|m| m.loc).sum(),
-                members, green: Vec::new(), failed: Vec::new(),
+                members,
+                green: Vec::new(),
+                failed: Vec::new(),
             });
         }
         if !remaining.is_empty() {
-            let cycle: Vec<_> = remaining.keys().filter(|n| cyclic(n, &remaining)).cloned().collect();
+            let cycle: Vec<_> =
+                remaining.keys().filter(|n| cyclic(n, &remaining)).cloned().collect();
             return Err(format!("workspace dependency cycle: {}", cycle.join(", ")));
         }
         // Union, rather than sum, so a diamond's common caller counts once.
@@ -1523,7 +1880,9 @@ pub(crate) mod converge {
             let (path, suffix) = text.split_at(i);
             let coordinates = suffix.strip_prefix(':')?;
             let (row, rest) = coordinates.split_once(':').unwrap_or((coordinates, ""));
-            if path.is_empty() || !decimal(row) { continue; }
+            if path.is_empty() || !decimal(row) {
+                continue;
+            }
             let (next, body) = rest.split_once(':').unwrap_or((rest, ""));
             let message = if decimal(next) { body } else { rest };
             return Some((path, message.trim_start()));
@@ -1537,7 +1896,9 @@ pub(crate) mod converge {
         let rel = if file.is_absolute() {
             let Ok(relative) = file.strip_prefix(root) else { return None };
             relative
-        } else { file };
+        } else {
+            file
+        };
         if rel.as_os_str().is_empty() || rel.starts_with("..") || rel == Path::new(".") {
             return None;
         }
@@ -1545,11 +1906,26 @@ pub(crate) mod converge {
     }
 
     fn severity(message: &str) -> DiagState {
-        if ["warning:", "warning[", "note:", "note[", "help:", "help[", "aborting due to ",
-            "error: aborting due to ", "error: could not compile", "error: build failed",
-            "error: process didn't exit successfully"].iter().any(|prefix| message.starts_with(*prefix)) {
+        if [
+            "warning:",
+            "warning[",
+            "note:",
+            "note[",
+            "help:",
+            "help[",
+            "aborting due to ",
+            "error: aborting due to ",
+            "error: could not compile",
+            "error: build failed",
+            "error: process didn't exit successfully",
+        ]
+        .iter()
+        .any(|prefix| message.starts_with(*prefix))
+        {
             DiagState::Other
-        } else if message.starts_with("error:") || message.starts_with("error[") && message.contains(']') {
+        } else if message.starts_with("error:")
+            || message.starts_with("error[") && message.contains(']')
+        {
             DiagState::Error
         } else {
             DiagState::None
@@ -1567,7 +1943,8 @@ pub(crate) mod converge {
         }
         let (first, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let bare = |token: &str| matches!(token, "error" | "warning" | "note" | "help");
-        let has_id = !bare(first) && (3..=12).contains(&first.len())
+        let has_id = !bare(first)
+            && (3..=12).contains(&first.len())
             && first.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
             && first.bytes().any(|b| b.is_ascii_alphabetic());
         let (badge, rest) = if has_id {
@@ -1582,13 +1959,18 @@ pub(crate) mod converge {
             let location = rest.trim_start();
             let path = location.match_indices(':').find_map(|(i, _)| {
                 let (path, suffix) = location.split_at(i);
-                let row = suffix.strip_prefix(':')?.split(|c: char| c == ':' || c.is_whitespace()).next()?;
+                let row = suffix
+                    .strip_prefix(':')?
+                    .split(|c: char| c == ':' || c.is_whitespace())
+                    .next()?;
                 (!path.is_empty() && !row.is_empty() && row.bytes().all(|b| b.is_ascii_digit()))
                     .then_some(path)
             });
             // A coded badge identifies a diagnostic even if the ID and message surround no span.
             // A bare severity needs a location to distinguish it from "some error occurred".
-            if coded { return (path, line, severity(badge)); }
+            if coded {
+                return (path, line, severity(badge));
+            }
             if let Some(path) = path {
                 let level = if badge == "error" { DiagState::Error } else { DiagState::Other };
                 return (Some(path), line, level);
@@ -1609,7 +1991,9 @@ pub(crate) mod converge {
             while let Some(c) = chars.next() {
                 if c == '\x1b' && chars.next_if_eq(&'[').is_some() {
                     for code in chars.by_ref() {
-                        if ('@'..='~').contains(&code) { break; }
+                        if ('@'..='~').contains(&code) {
+                            break;
+                        }
                     }
                 } else {
                     plain.push(c);
@@ -1633,8 +2017,10 @@ pub(crate) mod converge {
                 DiagState::Other => {
                     state = DiagState::Other;
                     let summary = message.strip_prefix("error: ").unwrap_or(message);
-                    if let Some((count, _)) = summary.strip_prefix("aborting due to ")
-                        .and_then(|s| s.split_once(" previous error")) {
+                    if let Some((count, _)) = summary
+                        .strip_prefix("aborting due to ")
+                        .and_then(|s| s.split_once(" previous error"))
+                    {
                         if let Ok(n) = count.parse::<u64>() {
                             reported_abort_count = reported_abort_count.max(n);
                         }
@@ -1676,8 +2062,11 @@ pub(crate) mod converge {
     fn ownership<'a>(member: &'a Member, failure: &'a Failure) -> impl Iterator<Item = &'a str> {
         let dir = member.package.dir.as_str();
         std::iter::once(if dir == "." { "*" } else { dir }).chain(
-            failure.files.iter().map(String::as_str)
-                .filter(move |file| dir != "." && !Path::new(file).starts_with(dir))
+            failure
+                .files
+                .iter()
+                .map(String::as_str)
+                .filter(move |file| dir != "." && !Path::new(file).starts_with(dir)),
         )
     }
 
@@ -1689,7 +2078,8 @@ pub(crate) mod converge {
             let mut separate = Vec::new();
             for group in groups {
                 if group.iter().any(|(other, issue)| {
-                    ownership(member, &failure).any(|a| ownership(other, issue).any(|b| paths_conflict(a, b)))
+                    ownership(member, &failure)
+                        .any(|a| ownership(other, issue).any(|b| paths_conflict(a, b)))
                 }) {
                     component.extend(group);
                 } else {
@@ -1703,11 +2093,13 @@ pub(crate) mod converge {
         let mut result = Vec::new();
         for mut group in groups {
             group.sort_by(|a, b| a.0.package.name.cmp(&b.0.package.name));
-            let mut batch = Batch { layer, batch_id: format!("converge-l{layer}"), ..Batch::default() };
+            let mut batch =
+                Batch { layer, batch_id: format!("converge-l{layer}"), ..Batch::default() };
             let mut files = BTreeSet::new();
             let mut paths = BTreeSet::new();
             let mut downstream = BTreeSet::new();
-            let program = if bin.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./+".contains(&b)) {
+            let program = if bin.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./+".contains(&b))
+            {
                 bin.to_owned()
             } else {
                 format!("'{}'", bin.replace('\'', "'\\''"))
@@ -1719,8 +2111,10 @@ pub(crate) mod converge {
                 // escape marker itself so renamed packages cannot collide.
                 let mut id = String::new();
                 for byte in name.bytes() {
-                    if (byte.is_ascii_lowercase() && byte != b'x') || byte.is_ascii_digit()
-                        || (byte == b'-' && !name.ends_with('-') && !name.contains("--")) {
+                    if (byte.is_ascii_lowercase() && byte != b'x')
+                        || byte.is_ascii_digit()
+                        || (byte == b'-' && !name.ends_with('-') && !name.contains("--"))
+                    {
                         id.push(char::from(byte));
                     } else {
                         id.push_str(&format!("x{byte:02x}"));
@@ -1738,15 +2132,20 @@ pub(crate) mod converge {
                 let slots = 5usize.saturating_sub(batch.sample_errors.len());
                 batch.sample_errors.extend(failure.samples.into_iter().take(slots));
             }
-            for name in &batch.crates { downstream.remove(name.as_str()); }
+            for name in &batch.crates {
+                downstream.remove(name.as_str());
+            }
             batch.downstream_unblocked = downstream.len();
             batch.ownership_paths = paths.into_iter().collect();
             batch.affected_files = files.into_iter().collect();
             result.push(batch);
         }
-        result.sort_by(|a, b| a.loc.cmp(&b.loc)
-            .then_with(|| b.downstream_unblocked.cmp(&a.downstream_unblocked))
-            .then_with(|| a.batch_id.cmp(&b.batch_id)));
+        result.sort_by(|a, b| {
+            a.loc
+                .cmp(&b.loc)
+                .then_with(|| b.downstream_unblocked.cmp(&a.downstream_unblocked))
+                .then_with(|| a.batch_id.cmp(&b.batch_id))
+        });
         result
     }
 
@@ -1756,7 +2155,8 @@ pub(crate) mod converge {
             let needs = json::list(p.needs.iter().map(|name| json::text(name)));
             serde_json::json!({"name": p.name, "dir": p.dir, "needs": needs})
         }));
-        const_hex::display(&*blake3::hash(json::to_string(&graph).as_bytes()).as_bytes()).to_string()
+        const_hex::display(&*blake3::hash(json::to_string(&graph).as_bytes()).as_bytes())
+            .to_string()
     }
 
     #[derive(Default)]
@@ -1768,11 +2168,16 @@ pub(crate) mod converge {
     }
 
     impl Input for Checkpoint {
-        const FIELDS: &'static [&'static str] = &["version", "graph_fingerprint", "completed_layers", "green_crates", "halted_layer"];
+        const FIELDS: &'static [&'static str] =
+            &["version", "graph_fingerprint", "completed_layers", "green_crates", "halted_layer"];
 
         fn parse(f: &Fields<'_>) -> Result<Self, InputError> {
-            if f.int("version", None)? != 1 { return Err(InputError("unsupported checkpoint version".into())); }
-            let completed = f.get("completed_layers").and_then(Value::as_array)
+            if f.int("version", None)? != 1 {
+                return Err(InputError("unsupported checkpoint version".into()));
+            }
+            let completed = f
+                .get("completed_layers")
+                .and_then(Value::as_array)
                 .ok_or_else(|| InputError("missing or invalid completed_layers".into()))?;
             let mut completed_layers = Vec::new();
             for item in completed {
@@ -1785,7 +2190,9 @@ pub(crate) mod converge {
             };
             Ok(Self {
                 graph_fingerprint: f.str("graph_fingerprint", None)?,
-                completed_layers, green_crates: f.strs_required("green_crates")?.into_iter().collect(), halted_layer,
+                completed_layers,
+                green_crates: f.strs_required("green_crates")?.into_iter().collect(),
+                halted_layer,
             })
         }
     }
@@ -1793,10 +2200,14 @@ pub(crate) mod converge {
     impl Checkpoint {
         fn validate(&self, fingerprint: &str, plan: &[Layer]) -> Result<(), String> {
             if self.graph_fingerprint != fingerprint {
-                return Err("graph_fingerprint mismatch: workspace membership or dependencies changed".into());
+                return Err(
+                    "graph_fingerprint mismatch: workspace membership or dependencies changed"
+                        .into(),
+                );
             }
             let completed = self.completed_layers.len();
-            let (prefix, unfinished) = plan.split_at_checked(completed)
+            let (prefix, unfinished) = plan
+                .split_at_checked(completed)
                 .ok_or("completed_layers exceeds workspace layer count")?;
             if !self.completed_layers.iter().copied().eq(prefix.iter().map(|layer| layer.index)) {
                 return Err("completed_layers must be a contiguous prefix".into());
@@ -1806,7 +2217,10 @@ pub(crate) mod converge {
                 for member in &layer.members {
                     let name = &member.package.name;
                     if !extra.remove(name.as_str()) {
-                        return Err(format!("completed layer {} missing {name} in green_crates", layer.index));
+                        return Err(format!(
+                            "completed layer {} missing {name} in green_crates",
+                            layer.index
+                        ));
                     }
                 }
             }
@@ -1815,7 +2229,9 @@ pub(crate) mod converge {
                     return Err(format!("halted_layer {index} after all layers completed"));
                 };
                 if index != halted.index {
-                    return Err(format!("halted_layer {index} must be the next unfinished layer {completed}"));
+                    return Err(format!(
+                        "halted_layer {index} must be the next unfinished layer {completed}"
+                    ));
                 }
                 let mut fully_green = true;
                 for member in &halted.members {
@@ -1828,8 +2244,13 @@ pub(crate) mod converge {
                 }
             }
             if let Some(&name) = extra.first() {
-                if let Some(layer) = unfinished.iter().find(|l| l.members.iter().any(|m| m.package.name == name)) {
-                    return Err(format!("green_crates member {name} belongs to unchecked layer {}", layer.index));
+                if let Some(layer) =
+                    unfinished.iter().find(|l| l.members.iter().any(|m| m.package.name == name))
+                {
+                    return Err(format!(
+                        "green_crates member {name} belongs to unchecked layer {}",
+                        layer.index
+                    ));
                 }
                 return Err(format!("unknown green_crates member {name}"));
             }
@@ -1850,8 +2271,11 @@ pub(crate) mod converge {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => return Err(InputError(format!("{}: {e}", path.display()))),
             };
-            let value = json::parse_bytes(&bytes).map_err(|e| InputError(format!("{}: {e}", path.display())))?;
-            input::of(&value, "").map(Some).map_err(|e| InputError(format!("{}: {}", path.display(), e.0)))
+            let value = json::parse_bytes(&bytes)
+                .map_err(|e| InputError(format!("{}: {e}", path.display())))?;
+            input::of(&value, "")
+                .map(Some)
+                .map_err(|e| InputError(format!("{}: {}", path.display(), e.0)))
         }
     }
 
@@ -1868,9 +2292,13 @@ pub(crate) mod converge {
         }
 
         fn status(&self) -> &'static str {
-            if !self.failed.is_empty() { "halted" }
-            else if self.green.len() == self.members.len() { "green" }
-            else { "planned" }
+            if !self.failed.is_empty() {
+                "halted"
+            } else if self.green.len() == self.members.len() {
+                "green"
+            } else {
+                "planned"
+            }
         }
     }
 
@@ -1908,16 +2336,22 @@ pub(crate) mod converge {
     }
 
     impl Report {
-        pub(crate) fn halted(&self) -> bool { self.halted_layer.is_some() }
+        pub(crate) fn halted(&self) -> bool {
+            self.halted_layer.is_some()
+        }
 
         pub(crate) fn green_crates(&self) -> impl Iterator<Item = &str> {
             self.layers.iter().flat_map(|layer| layer.green.iter().map(String::as_str))
         }
 
         pub(crate) fn status(&self) -> &'static str {
-            if self.halted() { "halted" }
-            else if self.planned || self.layers.iter().any(|l| l.status() != "green") { "planned" }
-            else { "green" }
+            if self.halted() {
+                "halted"
+            } else if self.planned || self.layers.iter().any(|l| l.status() != "green") {
+                "planned"
+            } else {
+                "green"
+            }
         }
 
         fn counts(&self) -> (usize, usize, usize) {
@@ -1958,14 +2392,24 @@ pub(crate) mod converge {
             if format == "text" {
                 let mut out = format!("{status}: {green}/{total} crates green, {failed} failed");
                 for layer in &self.layers {
-                    out.push_str(&format!("\nLayer {} ({}): {}", layer.index, layer.status(), layer.names().join(", ")));
+                    out.push_str(&format!(
+                        "\nLayer {} ({}): {}",
+                        layer.index,
+                        layer.status(),
+                        layer.names().join(", ")
+                    ));
                 }
                 for batch in &self.batches {
-                    out.push_str(&format!("\n{} ({} errors): {}", batch.batch_id, batch.error_count, batch.verify_cmd));
+                    out.push_str(&format!(
+                        "\n{} ({} errors): {}",
+                        batch.batch_id, batch.error_count, batch.verify_cmd
+                    ));
                 }
                 return out;
             }
-            if format != "tab" { return json::to_string(&self.json()); }
+            if format != "tab" {
+                return json::to_string(&self.json());
+            }
             let halted = self.halted_layer.map_or_else(|| "null".to_owned(), |n| n.to_string());
             let mut out = format!(
                 "{{status: {status} halted_layer: {halted} total_crates: {total} total_layers: {} green_count: {green} failed_count: {failed} layers: [",
@@ -1975,17 +2419,32 @@ pub(crate) mod converge {
                 out.push_str("[layer crates green failed loc status];");
             }
             for l in &self.layers {
-                out.push_str(&format!("\n  [{} {} {} {} {} {}]", l.index, blaze_tab_list(&l.names()),
-                    blaze_tab_list(&l.green), blaze_tab_list(&l.failed), l.loc, l.status()));
+                out.push_str(&format!(
+                    "\n  [{} {} {} {} {} {}]",
+                    l.index,
+                    blaze_tab_list(&l.names()),
+                    blaze_tab_list(&l.green),
+                    blaze_tab_list(&l.failed),
+                    l.loc,
+                    l.status()
+                ));
             }
             out.push_str("] batches: [");
             if !self.batches.is_empty() {
                 out.push_str("[batch_id layer crates errors loc downstream files verify_cmd];");
             }
             for b in &self.batches {
-                out.push_str(&format!("\n  [{} {} {} {} {} {} {} {}]", blaze_tab_str(&b.batch_id), b.layer,
-                    blaze_tab_list(&b.crates), b.error_count, b.loc, b.downstream_unblocked,
-                    blaze_tab_list(&b.affected_files), blaze_tab_str(&b.verify_cmd)));
+                out.push_str(&format!(
+                    "\n  [{} {} {} {} {} {} {} {}]",
+                    blaze_tab_str(&b.batch_id),
+                    b.layer,
+                    blaze_tab_list(&b.crates),
+                    b.error_count,
+                    b.loc,
+                    b.downstream_unblocked,
+                    blaze_tab_list(&b.affected_files),
+                    blaze_tab_str(&b.verify_cmd)
+                ));
             }
             out.push_str("]}");
             out
@@ -2002,11 +2461,15 @@ pub(crate) mod converge {
         mut publish: impl FnMut(&Checkpoint) -> Result<(), String>,
     ) -> Result<Report, String> {
         let mut report = Report {
-            layers: plan, halted_layer: None, planned: options.plan_only, batches: Vec::new(),
+            layers: plan,
+            halted_layer: None,
+            planned: options.plan_only,
+            batches: Vec::new(),
         };
         for (index, layer) in report.layers.iter_mut().enumerate() {
             let complete = index < state.completed_layers.len();
-            let active = !options.plan_only && report.halted_layer.is_none()
+            let active = !options.plan_only
+                && report.halted_layer.is_none()
                 && options.max_layer.is_none_or(|limit| layer.index <= limit);
             let mut pending = Vec::new();
             for member in &layer.members {
@@ -2017,7 +2480,9 @@ pub(crate) mod converge {
                     pending.push(member);
                 }
             }
-            if complete || !active { continue; }
+            if complete || !active {
+                continue;
+            }
             let outcomes = if pending.is_empty() { Vec::new() } else { check(&pending)? };
             if pending.len() != outcomes.len() {
                 return Err(format!("incomplete check results for layer {}", layer.index));
@@ -2032,8 +2497,12 @@ pub(crate) mod converge {
                     state.green_crates.insert(name.clone());
                 }
             }
-            layer.green = layer.members.iter().filter(|m| state.green_crates.contains(&m.package.name))
-                .map(|m| m.package.name.clone()).collect();
+            layer.green = layer
+                .members
+                .iter()
+                .filter(|m| state.green_crates.contains(&m.package.name))
+                .map(|m| m.package.name.clone())
+                .collect();
             if failures.is_empty() {
                 state.completed_layers.push(layer.index);
                 state.halted_layer = None;
@@ -2061,15 +2530,19 @@ pub(crate) mod converge {
             for part in path.components() {
                 match part {
                     Component::CurDir => {}
-                    Component::ParentDir => { cur.pop(); }
+                    Component::ParentDir => {
+                        cur.pop();
+                    }
                     Component::RootDir | Component::Prefix(_) => cur.push(part.as_os_str()),
                     Component::Normal(name) => {
                         cur.push(name);
                         match fs::symlink_metadata(&*cur) {
                             Ok(meta) if meta.is_symlink() => {
-                                *links = links.checked_sub(1)
-                                    .ok_or_else(|| format!("too many symlinks at {}", cur.display()))?;
-                                let target = fs::read_link(&*cur).map_err(|e| format!("{}: {e}", cur.display()))?;
+                                *links = links.checked_sub(1).ok_or_else(|| {
+                                    format!("too many symlinks at {}", cur.display())
+                                })?;
+                                let target = fs::read_link(&*cur)
+                                    .map_err(|e| format!("{}: {e}", cur.display()))?;
                                 cur.pop();
                                 resolve(cur, &target, links)?;
                             }
@@ -2082,7 +2555,9 @@ pub(crate) mod converge {
             }
             Ok(())
         }
-        let absolute = if path.is_absolute() { path.to_owned() } else {
+        let absolute = if path.is_absolute() {
+            path.to_owned()
+        } else {
             std::env::current_dir().map_err(|e| format!("current directory: {e}"))?.join(path)
         };
         let mut resolved = PathBuf::new();
@@ -2113,9 +2588,17 @@ pub(crate) mod converge {
                 '\u{0334}'..='\u{0338}' => 1,
                 '\u{0321}' | '\u{0322}' | '\u{0327}' | '\u{0328}' => 202,
                 '\u{031b}' => 216,
-                '\u{0316}'..='\u{0319}' | '\u{031c}'..='\u{0320}' | '\u{0323}'..='\u{0326}'
-                | '\u{0329}'..='\u{0333}' | '\u{0339}'..='\u{033c}' | '\u{0347}'..='\u{0349}'
-                | '\u{034d}' | '\u{034e}' | '\u{0353}'..='\u{0356}' | '\u{0359}' | '\u{035a}' => 220,
+                '\u{0316}'..='\u{0319}'
+                | '\u{031c}'..='\u{0320}'
+                | '\u{0323}'..='\u{0326}'
+                | '\u{0329}'..='\u{0333}'
+                | '\u{0339}'..='\u{033c}'
+                | '\u{0347}'..='\u{0349}'
+                | '\u{034d}'
+                | '\u{034e}'
+                | '\u{0353}'..='\u{0356}'
+                | '\u{0359}'
+                | '\u{035a}' => 220,
                 '\u{0315}' | '\u{031a}' | '\u{0358}' => 232,
                 '\u{035c}' | '\u{035f}' | '\u{0362}' => 233,
                 '\u{035d}' | '\u{035e}' | '\u{0360}' | '\u{0361}' => 234,
@@ -2135,10 +2618,16 @@ pub(crate) mod converge {
                 '\u{0344}' => chars.extend(['\u{0308}', '\u{0301}']),
                 'à'..='ž' => {
                     let pair = ACCENTS.iter().find_map(|&(letters, bases, mark)| {
-                        letters.chars().zip(bases.chars())
+                        letters
+                            .chars()
+                            .zip(bases.chars())
                             .find_map(|(letter, base)| (letter == c).then_some([base, mark]))
                     });
-                    if let Some(pair) = pair { chars.extend(pair); } else { chars.push(c); }
+                    if let Some(pair) = pair {
+                        chars.extend(pair);
+                    } else {
+                        chars.push(c);
+                    }
                 }
                 _ => chars.push(c),
             }
@@ -2153,14 +2642,18 @@ pub(crate) mod converge {
     pub(crate) fn execute(options: &Options) -> Result<Report, String> {
         execute_with(options, |root, pending| {
             let mut results = Vec::new();
-            crate::util::fan_out(options.max_parallel, pending, |member| {
-                let name = &member.package.name;
-                let ran = run(&[options.blaze_bin.as_str(), "check", "-p", name], root)
-                    .map_err(|e| format!("checking {name}: {e}"))?;
-                Ok((ran.status != 0).then(|| {
-                    diagnostics(root, &format!("{}\n{}", ran.err(), ran.out()))
-                }))
-            }, |result| results.push(result));
+            crate::util::fan_out(
+                options.max_parallel,
+                pending,
+                |member| {
+                    let name = &member.package.name;
+                    let ran = run(&[options.blaze_bin.as_str(), "check", "-p", name], root)
+                        .map_err(|e| format!("checking {name}: {e}"))?;
+                    Ok((ran.status != 0)
+                        .then(|| diagnostics(root, &format!("{}\n{}", ran.err(), ran.out()))))
+                },
+                |result| results.push(result),
+            );
             results.into_iter().collect()
         })
     }
@@ -2174,12 +2667,18 @@ pub(crate) mod converge {
         mut check: impl FnMut(&Path, &[&Member]) -> Result<Vec<Option<Failure>>, String>,
     ) -> Result<Report, String> {
         #[cfg(unix)]
-        fn record_identity(path: &Path, identities: &mut BTreeSet<(u64, u64)>) -> Result<(), String> {
+        fn record_identity(
+            path: &Path,
+            identities: &mut BTreeSet<(u64, u64)>,
+        ) -> Result<(), String> {
             use std::os::unix::fs::MetadataExt;
             match fs::metadata(path) {
                 Ok(meta) => {
                     if !identities.insert((meta.dev(), meta.ino())) {
-                        return Err(format!("converge output paths must be distinct: {}", path.display()));
+                        return Err(format!(
+                            "converge output paths must be distinct: {}",
+                            path.display()
+                        ));
                     }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -2217,9 +2716,12 @@ pub(crate) mod converge {
         let (packages, dirs) = read_workspace(&root, true)?;
         let fingerprint = graph_fingerprint(&packages);
         let plan = layers(packages, |dir| source_lines(&root.join(dir), &dirs))?;
-        let saved = if options.resume { Checkpoint::load(&checkpoint).map_err(|e| e.0)? } else { None };
+        let saved =
+            if options.resume { Checkpoint::load(&checkpoint).map_err(|e| e.0)? } else { None };
         let state = if let Some(saved) = saved {
-            saved.validate(&fingerprint, &plan).map_err(|e| format!("{}: {e}", checkpoint.display()))?;
+            saved
+                .validate(&fingerprint, &plan)
+                .map_err(|e| format!("{}: {e}", checkpoint.display()))?;
             saved
         } else {
             Checkpoint { graph_fingerprint: fingerprint, ..Checkpoint::default() }
@@ -2228,8 +2730,13 @@ pub(crate) mod converge {
         if !options.resume && !options.plan_only {
             write(&checkpoint, &state.encode())?;
         }
-        let report = drive(options, plan, state, |pending| check(&root, pending),
-            |state| write(&checkpoint, &state.encode()))?;
+        let report = drive(
+            options,
+            plan,
+            state,
+            |pending| check(&root, pending),
+            |state| write(&checkpoint, &state.encode()),
+        )?;
         #[cfg(unix)]
         check_outputs()?;
         write(&queue, &report.render("json"))?;
@@ -2249,30 +2756,60 @@ pub(crate) mod converge {
     /// Both front ends exercise the real workspace and persistence adapters,
     /// replacing only the checker. No external executable is needed.
     pub(crate) fn selftest_converge() -> Result<(), String> {
-        let tmp = tempfile::Builder::new().prefix("bz-converge-").tempdir().map_err(|e| e.to_string())?;
+        let tmp =
+            tempfile::Builder::new().prefix("bz-converge-").tempdir().map_err(|e| e.to_string())?;
         let root = tmp.path();
         let path = root.to_str().ok_or("non-UTF-8 test directory")?;
         let flags = [
-            "converge", "--resume", "--plan-only", "--root", path, "--print", "tab",
-            "--max-parallel", "99", "--layer", "2", "--tab-out", "out.tab", "--blaze-bin", "blaze",
-        ].map(str::to_owned);
+            "converge",
+            "--resume",
+            "--plan-only",
+            "--root",
+            path,
+            "--print",
+            "tab",
+            "--max-parallel",
+            "99",
+            "--layer",
+            "2",
+            "--tab-out",
+            "out.tab",
+            "--blaze-bin",
+            "blaze",
+        ]
+        .map(str::to_owned);
         let mut opts = Options::cli(&flags, false).map_err(|e| e.0)?;
-        if !opts.resume || !opts.plan_only || opts.format != "tab" || opts.max_parallel != 16
-            || opts.max_layer != Some(2) || opts.root != path {
+        if !opts.resume
+            || !opts.plan_only
+            || opts.format != "tab"
+            || opts.max_parallel != 16
+            || opts.max_layer != Some(2)
+            || opts.root != path
+        {
             return Err("converge CLI options".into());
         }
-        let valid = Options::json(&serde_json::json!({"command":"converge","max_parallel":0}), false).map_err(|e| e.0)?;
-        if valid.max_parallel != 1 || valid.resume || valid.plan_only || valid.max_layer.is_some()
+        let valid =
+            Options::json(&serde_json::json!({"command":"converge","max_parallel":0}), false)
+                .map_err(|e| e.0)?;
+        if valid.max_parallel != 1
+            || valid.resume
+            || valid.plan_only
+            || valid.max_layer.is_some()
             || Options::json(&serde_json::json!({"command":"converge","resum":true}), false).is_ok()
-            || Options::json(&serde_json::json!({"command":"converge","resume":"true"}), false).is_ok() {
+            || Options::json(&serde_json::json!({"command":"converge","resume":"true"}), false)
+                .is_ok()
+        {
             return Err("strict converge input".into());
         }
-        write(&root.join("Cargo.toml"), r#"[workspace]
+        write(
+            &root.join("Cargo.toml"),
+            r#"[workspace]
 members = ["crates/*"]
 exclude = ["crates/skip"]
 [workspace.dependencies]
 alias = { package = "a", path = "crates/a" }
-"#)?;
+"#,
+        )?;
         let dep = "[dependencies]\nalias.workspace = true\n";
         for (name, lines, extra) in [
             ("a", 1, "[dev-dependencies]\nh = { path = '../h' }\n"),
@@ -2307,8 +2844,12 @@ alias = { package = "a", path = "crates/a" }
             let collision = Options::cli(&flags, false).map_err(|e| e.0)?;
             if !execute_with(&collision, |_, _| Err("unexpected check".into()))
                 .is_err_and(|e| e.contains("output paths must be distinct"))
-                || root.join(first).exists() || root.join(second).exists() {
-                return Err(format!("output aliases {first:?} and {second:?} must be rejected before writing"));
+                || root.join(first).exists()
+                || root.join(second).exists()
+            {
+                return Err(format!(
+                    "output aliases {first:?} and {second:?} must be rejected before writing"
+                ));
             }
         }
         #[cfg(unix)]
@@ -2318,11 +2859,20 @@ alias = { package = "a", path = "crates/a" }
             // These names start absent and their decomposition is outside fold_path_key.
             let composed = "ḋ.json";
             let decomposed = "d\u{0307}.json";
-            let flags = ["converge", "--root", path, "--checkpoint", composed, "--queue", "out/../d\u{0307}.json"]
-                .map(str::to_owned);
+            let flags = [
+                "converge",
+                "--root",
+                path,
+                "--checkpoint",
+                composed,
+                "--queue",
+                "out/../d\u{0307}.json",
+            ]
+            .map(str::to_owned);
             let unicode = Options::cli(&flags, false).map_err(|e| e.0)?;
             let outcome = execute_all_green(&unicode);
-            let saved = Checkpoint::load(&root.join(composed)).map_err(|e| e.0)?
+            let saved = Checkpoint::load(&root.join(composed))
+                .map_err(|e| e.0)?
                 .ok_or("missing Unicode checkpoint")?;
             if saved.completed_layers.len() != 3 || saved.green_crates.len() != 8 {
                 return Err("Unicode checkpoint lost completed work".into());
@@ -2331,137 +2881,238 @@ alias = { package = "a", path = "crates/a" }
             let second = fs::metadata(root.join(decomposed)).map_err(|e| e.to_string())?;
             if (first.dev(), first.ino()) == (second.dev(), second.ino()) {
                 let created = root.join("out").try_exists().map_err(|e| e.to_string())?;
-                if created { return Err("Unicode queue alias created its intermediate directory".into()); }
+                if created {
+                    return Err("Unicode queue alias created its intermediate directory".into());
+                }
                 if !outcome.is_err_and(|e| e.contains("converge output paths must be distinct")) {
-                    return Err("Unicode queue alias must be refused after checkpoint publication".into());
+                    return Err(
+                        "Unicode queue alias must be refused after checkpoint publication".into()
+                    );
                 }
             } else if fs::read_to_string(root.join(decomposed)).map_err(|e| e.to_string())?
-                != outcome?.render("json") {
+                != outcome?.render("json")
+            {
                 return Err("distinct Unicode queue did not contain the report".into());
             }
             write(&root.join("original.json"), "original")?;
-            fs::hard_link(root.join("original.json"), root.join("linked.json")).map_err(|e| e.to_string())?;
-            let flags = ["converge", "--root", path, "--queue", "original.json", "--checkpoint", "linked.json"]
-                .map(str::to_owned);
+            fs::hard_link(root.join("original.json"), root.join("linked.json"))
+                .map_err(|e| e.to_string())?;
+            let flags = [
+                "converge",
+                "--root",
+                path,
+                "--queue",
+                "original.json",
+                "--checkpoint",
+                "linked.json",
+            ]
+            .map(str::to_owned);
             let collision = Options::cli(&flags, false).map_err(|e| e.0)?;
             if !execute_with(&collision, |_, _| Err("unexpected check".into()))
-                .is_err_and(|e| e.contains("output paths must be distinct")) {
+                .is_err_and(|e| e.contains("output paths must be distinct"))
+            {
                 return Err("hard-linked outputs must be rejected before writing".into());
             }
             std::os::unix::fs::symlink(root, root.join("alias")).map_err(|e| e.to_string())?;
             let tab = opts.tab_out.replace("alias/.blaze/converge-queue.json".into());
             if !execute_with(&opts, |_, _| Err("unexpected check".into()))
-                .is_err_and(|e| e.contains("output paths must be distinct")) || queue.exists() {
+                .is_err_and(|e| e.contains("output paths must be distinct"))
+                || queue.exists()
+            {
                 return Err("symlink alias of a nonexistent destination was accepted".into());
             }
             opts.tab_out = tab;
             fs::remove_file(root.join("alias")).map_err(|e| e.to_string())?;
             std::os::unix::fs::symlink("real", root.join("alias")).map_err(|e| e.to_string())?;
-            let flags = ["converge", "--root", path, "--queue", "alias/out", "--checkpoint", "real/out"]
-                .map(str::to_owned);
+            let flags =
+                ["converge", "--root", path, "--queue", "alias/out", "--checkpoint", "real/out"]
+                    .map(str::to_owned);
             let dangling = Options::cli(&flags, false).map_err(|e| e.0)?;
             if !execute_with(&dangling, |_, _| Err("unexpected check".into()))
-                .is_err_and(|e| e.contains("output paths must be distinct")) || root.join("real").exists() {
+                .is_err_and(|e| e.contains("output paths must be distinct"))
+                || root.join("real").exists()
+            {
                 return Err("dangling parent alias must be rejected before writing".into());
             }
             std::os::unix::fs::symlink("alias", root.join("real")).map_err(|e| e.to_string())?;
-            if !canonical_dest(&root.join("alias/out")).is_err_and(|e| e.contains("too many symlinks")) {
+            if !canonical_dest(&root.join("alias/out"))
+                .is_err_and(|e| e.contains("too many symlinks"))
+            {
                 return Err("destination symlink cycle must exhaust the link budget".into());
             }
             for link in ["alias", "real"] {
                 fs::remove_file(root.join(link)).map_err(|e| e.to_string())?;
             }
             let linked = root.join("linked");
-            write(&linked.join("Cargo.toml"), "[workspace]\nmembers=['alias','caller','other','sub/other']\n")?;
+            write(
+                &linked.join("Cargo.toml"),
+                "[workspace]\nmembers=['alias','caller','other','sub/other']\n",
+            )?;
             write(&linked.join("sub/real/Cargo.toml"), "[package]\nname='library'\n")?;
             write(&linked.join("other/Cargo.toml"), "[package]\nname='decoy'\n")?;
             write(&linked.join("sub/other/Cargo.toml"), "[package]\nname='other'\n")?;
-            write(&linked.join("caller/Cargo.toml"),
+            write(
+                &linked.join("caller/Cargo.toml"),
                 "[package]\nname='caller'\n[dependencies]\nlibrary={path='../sub/real'}\n\
-                 other={path='../alias/../other'}\n")?;
-            std::os::unix::fs::symlink("sub/real", linked.join("alias")).map_err(|e| e.to_string())?;
+                 other={path='../alias/../other'}\n",
+            )?;
+            std::os::unix::fs::symlink("sub/real", linked.join("alias"))
+                .map_err(|e| e.to_string())?;
             let packages = super::workspace(&linked)?;
-            if !packages.iter().any(|p| p.name == "caller" && p.needs.contains("library")
-                && p.needs.contains("other") && !p.needs.contains("decoy")) {
-                return Err("symlinked dependencies must resolve to their filesystem targets".into());
+            if !packages.iter().any(|p| {
+                p.name == "caller"
+                    && p.needs.contains("library")
+                    && p.needs.contains("other")
+                    && !p.needs.contains("decoy")
+            }) {
+                return Err(
+                    "symlinked dependencies must resolve to their filesystem targets".into()
+                );
             }
         }
         let plan = execute_with(&opts, |_, _| Err("checker called during planning".into()))?;
-        let [leaves, middle, top] = plan.layers.as_slice() else { return Err("expected three layers".into()) };
-        if leaves.names() != ["a", "b", "c"] || middle.names() != ["f", "d", "e", "g"] || top.names() != ["h"]
-            || leaves.loc != 53 || !leaves.members.first().is_some_and(|m| m.downstream.len() == 5)
-            || checkpoint.exists() || plan.status() != "planned" {
+        let [leaves, middle, top] = plan.layers.as_slice() else {
+            return Err("expected three layers".into());
+        };
+        if leaves.names() != ["a", "b", "c"]
+            || middle.names() != ["f", "d", "e", "g"]
+            || top.names() != ["h"]
+            || leaves.loc != 53
+            || !leaves.members.first().is_some_and(|m| m.downstream.len() == 5)
+            || checkpoint.exists()
+            || plan.status() != "planned"
+        {
             return Err(format!("wrong converge plan: {}", plan.render("json")));
         }
         let plan_json = plan.json();
-        let largest_leaf = plan_json.get("layers").and_then(Value::as_array).and_then(|rows| rows.first())
-            .and_then(|row| row.get("metrics")).and_then(Value::as_array).and_then(|rows| rows.last());
+        let largest_leaf = plan_json
+            .get("layers")
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.first())
+            .and_then(|row| row.get("metrics"))
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.last());
         if largest_leaf.and_then(|m| m.get("kloc_tenths")).and_then(Value::as_u64) != Some(1) {
             return Err("51 lines must round to one tenth of a KLOC".into());
         }
-        let [a, b, c] = leaves.members.as_slice() else { return Err("expected three leaves".into()) };
-        let bridge = batches(0, vec![
-            (a, diagnostics(root, "no span")),
-            (b, diagnostics(root, "other.rs:1:2: error: bad")),
-            (c, diagnostics(root, "error: bad\n--> crates/a/src/lib.rs:1:1\n--> other.rs:3:4")),
-        ], "blaze");
-        if !matches!(bridge.as_slice(), [batch] if batch.verify_cmd == "blaze check -p a -p b -p c") {
+        let [a, b, c] = leaves.members.as_slice() else {
+            return Err("expected three leaves".into());
+        };
+        let bridge = batches(
+            0,
+            vec![
+                (a, diagnostics(root, "no span")),
+                (b, diagnostics(root, "other.rs:1:2: error: bad")),
+                (c, diagnostics(root, "error: bad\n--> crates/a/src/lib.rs:1:1\n--> other.rs:3:4")),
+            ],
+            "blaze",
+        );
+        if !matches!(bridge.as_slice(), [batch] if batch.verify_cmd == "blaze check -p a -p b -p c")
+        {
             return Err("a late overlap must merge both earlier batches".into());
         }
-        let parsed = diagnostics(root, &format!(
-            "error[E0001]: bad\n --> {path}/crates/./a/src/lib.rs:1:2\nshared.rs:4:9: error: bad\nerror: aborting due to 4 previous errors"));
-        if parsed.errors != 4 || parsed.samples.len() != 2
-            || parsed.files != BTreeSet::from(["crates/a/src/lib.rs".to_owned(), "shared.rs".to_owned()])
-            || diagnostics(root, &"error: oops\n".repeat(7)).samples.len() != 5 {
+        let parsed = diagnostics(
+            root,
+            &format!(
+                "error[E0001]: bad\n --> {path}/crates/./a/src/lib.rs:1:2\nshared.rs:4:9: error: bad\nerror: aborting due to 4 previous errors"
+            ),
+        );
+        if parsed.errors != 4
+            || parsed.samples.len() != 2
+            || parsed.files
+                != BTreeSet::from(["crates/a/src/lib.rs".to_owned(), "shared.rs".to_owned()])
+            || diagnostics(root, &"error: oops\n".repeat(7)).samples.len() != 5
+        {
             return Err("diagnostic count, samples or spans".into());
         }
-        let manifest = diagnostics(root, "Cargo.toml:7:1: error[E001]: bad manifest\n\
+        let manifest = diagnostics(
+            root,
+            "Cargo.toml:7:1: error[E001]: bad manifest\n\
             --> inputs/schema.txt:2:3\nwarning: unrelated\n--> warn.rs:1:1\n\
-            error: could not compile package\nerror: build failed\nerror: process didn't exit successfully");
-        if manifest.errors != 1 || manifest.unparsed_failure
-            || manifest.files != BTreeSet::from(["Cargo.toml".to_owned(), "inputs/schema.txt".to_owned()])
+            error: could not compile package\nerror: build failed\nerror: process didn't exit successfully",
+        );
+        if manifest.errors != 1
+            || manifest.unparsed_failure
+            || manifest.files
+                != BTreeSet::from(["Cargo.toml".to_owned(), "inputs/schema.txt".to_owned()])
             || diagnostics(root, "error: aborting due to 1 previous error").errors != 1
-            || diagnostics(root, "aborting due to 3 previous errors").errors != 3 {
+            || diagnostics(root, "aborting due to 3 previous errors").errors != 3
+        {
             return Err("diagnostic severity, manifest or abort summary".into());
         }
         for secondary in [
-            "warning: secondary", "warning[unused]: secondary", "note: secondary",
-            "note[types]: secondary", "help: secondary", "help[types]: secondary",
-            "= note: secondary", "= help: secondary", "u7eys  warning[lint]  warn.rs:1:2  bad",
-            "u7eys  note[types]  note.rs:2:3  bad", "u7eys  help[types]  help.rs:3:4  bad",
-            "u7eys  note[types]: secondary", "u7eys  help[types]: secondary",
+            "warning: secondary",
+            "warning[unused]: secondary",
+            "note: secondary",
+            "note[types]: secondary",
+            "help: secondary",
+            "help[types]: secondary",
+            "= note: secondary",
+            "= help: secondary",
+            "u7eys  warning[lint]  warn.rs:1:2  bad",
+            "u7eys  note[types]  note.rs:2:3  bad",
+            "u7eys  help[types]  help.rs:3:4  bad",
+            "u7eys  note[types]: secondary",
+            "u7eys  help[types]: secondary",
             "u7eys  warning[unused]: secondary",
         ] {
-            let native = diagnostics(root, &format!(
-                "u7eys  error[types]  Cargo.toml:7:1  bad\n{secondary}\n --> secondary.rs:1:2"));
+            let native = diagnostics(
+                root,
+                &format!(
+                    "u7eys  error[types]  Cargo.toml:7:1  bad\n{secondary}\n --> secondary.rs:1:2"
+                ),
+            );
             if native.errors != 1 || native.files != BTreeSet::from(["Cargo.toml".to_owned()]) {
-                return Err(format!("native error location or secondary span leaked after {secondary}"));
+                return Err(format!(
+                    "native error location or secondary span leaked after {secondary}"
+                ));
             }
         }
-        let inline = diagnostics(root, "error[types]  a.rs:1:2  bad\nb.rs:2:3: error[types] bad\nerror  c.rs:3:4  bad");
-        if inline.errors != 3 || inline.files != BTreeSet::from(["a.rs".to_owned(), "b.rs".to_owned(), "c.rs".to_owned()]) {
+        let inline = diagnostics(
+            root,
+            "error[types]  a.rs:1:2  bad\nb.rs:2:3: error[types] bad\nerror  c.rs:3:4  bad",
+        );
+        if inline.errors != 3
+            || inline.files
+                != BTreeSet::from(["a.rs".to_owned(), "b.rs".to_owned(), "c.rs".to_owned()])
+        {
             return Err("Blaze inline locations before and after the badge".into());
         }
         for (line, file) in [
             ("error src/β.rs:7 missing item", Some("src/β.rs")),
-            ("u7eys  error[types]  crates/my crate/src/lib.rs:7:1  bad", Some("crates/my crate/src/lib.rs")),
+            (
+                "u7eys  error[types]  crates/my crate/src/lib.rs:7:1  bad",
+                Some("crates/my crate/src/lib.rs"),
+            ),
             ("error crates/my crate/src/lib.rs:7 missing item", Some("crates/my crate/src/lib.rs")),
             ("u7eys  error[types]  src/lib.rs:7  missing item", Some("src/lib.rs")),
             ("src/lib.rs:7: error: missing item", Some("src/lib.rs")),
             ("u7eys  error[types]  bad", None),
         ] {
             let parsed = diagnostics(root, line);
-            if parsed.errors != 1 || parsed.unparsed_failure || parsed.files != file.into_iter().map(str::to_owned).collect() {
+            if parsed.errors != 1
+                || parsed.unparsed_failure
+                || parsed.files != file.into_iter().map(str::to_owned).collect()
+            {
                 return Err(format!("wrong error count or location for {line}"));
             }
         }
         if diagnostics(root, "warning: unused\nerror rates\nsome error occurred").errors != 0 {
             return Err("warning or prose counted as an error".into());
         }
-        let unknown = diagnostics(root, "\nchecker crashed\n\nsome error occurred\nthird\nfourth\nfifth\nsixth");
-        if !unknown.unparsed_failure || unknown.errors != 0 || !unknown.files.is_empty()
-            || unknown.samples != ["checker crashed", "some error occurred", "third", "fourth", "fifth"] {
-            return Err("unparsed checker failure must retain samples without invented diagnostics".into());
+        let unknown = diagnostics(
+            root,
+            "\nchecker crashed\n\nsome error occurred\nthird\nfourth\nfifth\nsixth",
+        );
+        if !unknown.unparsed_failure
+            || unknown.errors != 0
+            || !unknown.files.is_empty()
+            || unknown.samples
+                != ["checker crashed", "some error occurred", "third", "fourth", "fifth"]
+        {
+            return Err(
+                "unparsed checker failure must retain samples without invented diagnostics".into(),
+            );
         }
         opts.plan_only = false;
         let mut calls = Vec::new();
@@ -2481,19 +3132,34 @@ alias = { package = "a", path = "crates/a" }
             }
             Ok(results)
         })?;
-        let [single, pair] = stopped.batches.as_slice() else { return Err("expected two batches".into()) };
-        if calls != ["a", "b", "c", "f", "d", "e", "g"] || stopped.halted_layer != Some(1)
-            || single.verify_cmd != "blaze check -p f" || !single.affected_files.is_empty()
-            || single.ownership_paths != ["crates/f"] || !single.unparsed_failure || single.error_count != 0
-            || pair.ownership_paths != ["crates/d", "crates/e", "shared.rs"] || pair.unparsed_failure
+        let [single, pair] = stopped.batches.as_slice() else {
+            return Err("expected two batches".into());
+        };
+        if calls != ["a", "b", "c", "f", "d", "e", "g"]
+            || stopped.halted_layer != Some(1)
+            || single.verify_cmd != "blaze check -p f"
+            || !single.affected_files.is_empty()
+            || single.ownership_paths != ["crates/f"]
+            || !single.unparsed_failure
+            || single.error_count != 0
+            || pair.ownership_paths != ["crates/d", "crates/e", "shared.rs"]
+            || pair.unparsed_failure
             || pair.verify_cmd != "blaze check -p d -p e"
-            || pair.error_count != 2 || pair.loc != 4 || pair.downstream_unblocked != 1
-            || single.ownership_paths.iter().any(|a| pair.ownership_paths.iter().any(|b| paths_conflict(a, b))) {
+            || pair.error_count != 2
+            || pair.loc != 4
+            || pair.downstream_unblocked != 1
+            || single
+                .ownership_paths
+                .iter()
+                .any(|a| pair.ownership_paths.iter().any(|b| paths_conflict(a, b)))
+        {
             return Err(format!("wrong convergence batches: {}", stopped.render("json")));
         }
         let tab = fs::read_to_string(root.join("out.tab")).map_err(|e| e.to_string())?;
         let data = input::read(queue.to_str().ok_or("non-UTF-8 queue")?).map_err(|e| e.0)?;
-        let Some([unknown, shared]) = data.get("batches").and_then(Value::as_array).map(Vec::as_slice) else {
+        let Some([unknown, shared]) =
+            data.get("batches").and_then(Value::as_array).map(Vec::as_slice)
+        else {
             return Err("expected two persisted fix batches".into());
         };
         if data.get("version").and_then(Value::as_u64) != Some(1)
@@ -2505,30 +3171,38 @@ alias = { package = "a", path = "crates/a" }
             || unknown.get("unparsed_failure").and_then(Value::as_bool) != Some(true)
             || unknown.get("error_count").and_then(Value::as_u64) != Some(0)
             || shared.get("unparsed_failure").and_then(Value::as_bool) != Some(false)
-            || !shared.get("ownership_paths").and_then(Value::as_array).is_some_and(|paths|
-                paths.iter().filter_map(Value::as_str).eq(["crates/d", "crates/e", "shared.rs"]))
+            || !shared.get("ownership_paths").and_then(Value::as_array).is_some_and(|paths| {
+                paths.iter().filter_map(Value::as_str).eq(["crates/d", "crates/e", "shared.rs"])
+            })
             || tab != stopped.render("tab")
-            || tab != concat!(
-                "{status: halted halted_layer: 1 total_crates: 8 total_layers: 3 green_count: 4 failed_count: 3 ",
-                "layers: [[layer crates green failed loc status];\n",
-                "  [0 [a b c] [a b c] [] 53 green]\n",
-                "  [1 [f d e g] [g] [f d e] 9 halted]\n",
-                "  [2 [h] [] [] 1 planned]] batches: [[batch_id layer crates errors loc downstream files verify_cmd];\n",
-                "  [converge-l1-1-f 1 [f] 0 1 0 [] \"blaze check -p f\"]\n",
-                "  [converge-l1-1-d-1-e 1 [d e] 2 4 1 [shared.rs] \"blaze check -p d -p e\"]]}",
-            ) {
+            || tab
+                != concat!(
+                    "{status: halted halted_layer: 1 total_crates: 8 total_layers: 3 green_count: 4 failed_count: 3 ",
+                    "layers: [[layer crates green failed loc status];\n",
+                    "  [0 [a b c] [a b c] [] 53 green]\n",
+                    "  [1 [f d e g] [g] [f d e] 9 halted]\n",
+                    "  [2 [h] [] [] 1 planned]] batches: [[batch_id layer crates errors loc downstream files verify_cmd];\n",
+                    "  [converge-l1-1-f 1 [f] 0 1 0 [] \"blaze check -p f\"]\n",
+                    "  [converge-l1-1-d-1-e 1 [d e] 2 4 1 [shared.rs] \"blaze check -p d -p e\"]]}",
+                )
+        {
             return Err("queue or tab schema".into());
         }
-        let empty = Report { layers: Vec::new(), halted_layer: None, planned: true, batches: Vec::new() };
-        if empty.render("tab") != "{status: planned halted_layer: null total_crates: 0 total_layers: 0 green_count: 0 failed_count: 0 layers: [] batches: []}"
+        let empty =
+            Report { layers: Vec::new(), halted_layer: None, planned: true, batches: Vec::new() };
+        if empty.render("tab")
+            != "{status: planned halted_layer: null total_crates: 0 total_layers: 0 green_count: 0 failed_count: 0 layers: [] batches: []}"
             || blaze_tab_list(&["a:b", "a,b", "a b", "null", "_", "", "0x[ff]", "\"\\\n\r\t\0"])
                 != r#"[a:b "a,b" "a b" "null" "_" "" "0x[ff]" "\"\\\n\r\t\0"]"#
         {
             return Err("blaze-tab empty tables or string escaping".into());
         }
         let saved = Checkpoint::load(&checkpoint).map_err(|e| e.0)?.ok_or("missing checkpoint")?;
-        if saved.completed_layers != [0] || saved.halted_layer != Some(1) || !saved.green_crates.contains("g")
-            || !stopped.green_crates().eq(["a", "b", "c", "g"]) {
+        if saved.completed_layers != [0]
+            || saved.halted_layer != Some(1)
+            || !saved.green_crates.contains("g")
+            || !stopped.green_crates().eq(["a", "b", "c", "g"])
+        {
             return Err("lost partial layer".into());
         }
         let all = stopped.layers.iter().flat_map(Layer::names).map(str::to_owned).collect();
@@ -2546,11 +3220,15 @@ alias = { package = "a", path = "crates/a" }
             (vec![0], saved.green_crates.clone(), Some(0), "halted_layer"),
         ] {
             let tampered = Checkpoint {
-                graph_fingerprint: saved.graph_fingerprint.clone(), completed_layers, green_crates, halted_layer,
+                graph_fingerprint: saved.graph_fingerprint.clone(),
+                completed_layers,
+                green_crates,
+                halted_layer,
             };
             write(&checkpoint, &tampered.encode())?;
             if !execute_with(&opts, |_, _| Err("unexpected check".into()))
-                .is_err_and(|e| e.contains(reason)) {
+                .is_err_and(|e| e.contains(reason))
+            {
                 return Err(format!("resume failed to reject {reason}"));
             }
         }
@@ -2567,7 +3245,9 @@ alias = { package = "a", path = "crates/a" }
         opts.max_layer = None;
         let green = execute_with(&opts, |_, pending| {
             let [last] = pending else { return Err("expected only final crate".into()) };
-            if last.package.name != "h" { return Err("rechecked a completed layer".into()); }
+            if last.package.name != "h" {
+                return Err("rechecked a completed layer".into());
+            }
             Ok(vec![None])
         })?;
         if green.status() != "green" || green.counts() != (8, 8, 0) {
@@ -2575,12 +3255,17 @@ alias = { package = "a", path = "crates/a" }
         }
         opts.resume = false;
         if !execute_with(&opts, |_, _| Err("checker failed to start".into()))
-            .is_err_and(|e| e == "checker failed to start") {
+            .is_err_and(|e| e == "checker failed to start")
+        {
             return Err("fresh run must propagate the layer 0 execution error".into());
         }
-        let reset = Checkpoint::load(&checkpoint).map_err(|e| e.0)?.ok_or("missing fresh checkpoint")?;
-        if reset.graph_fingerprint != saved.graph_fingerprint || !reset.completed_layers.is_empty()
-            || !reset.green_crates.is_empty() || reset.halted_layer.is_some() {
+        let reset =
+            Checkpoint::load(&checkpoint).map_err(|e| e.0)?.ok_or("missing fresh checkpoint")?;
+        if reset.graph_fingerprint != saved.graph_fingerprint
+            || !reset.completed_layers.is_empty()
+            || !reset.green_crates.is_empty()
+            || reset.halted_layer.is_some()
+        {
             return Err("fresh run must clear the previous green checkpoint".into());
         }
         opts.resume = true;
@@ -2596,50 +3281,74 @@ alias = { package = "a", path = "crates/a" }
         opts.max_layer = None;
         write(&root.join("crates/leaf/Cargo.toml"), "[package]\nname='leaf'\n")?;
         if !execute_with(&opts, |_, _| Err("unexpected check".into()))
-            .is_err_and(|e| e.contains("graph_fingerprint mismatch")) {
+            .is_err_and(|e| e.contains("graph_fingerprint mismatch"))
+        {
             return Err("resume accepted a new workspace leaf".into());
         }
         write(&checkpoint, "{")?;
         if !Checkpoint::load(&checkpoint).is_err_and(|e| e.0.contains("converge-checkpoint.json")) {
             return Err("corrupt checkpoint must be named".into());
         }
-        write(&root.join("crates/a/Cargo.toml"), "[package]\nname='a'\n[dependencies]\nd={path='../d'}\n")?;
-        if !layers(read_workspace(root, true)?.0, |_| Ok(0)).is_err_and(|e| e.ends_with("cycle: a, d")) {
+        write(
+            &root.join("crates/a/Cargo.toml"),
+            "[package]\nname='a'\n[dependencies]\nd={path='../d'}\n",
+        )?;
+        if !layers(read_workspace(root, true)?.0, |_| Ok(0))
+            .is_err_and(|e| e.ends_with("cycle: a, d"))
+        {
             return Err("normal cycle must name only cyclic crates".into());
         }
         let nested = root.join("nested");
-        write(&nested.join("Cargo.toml"), "[package]\nname='a'\n[workspace]\nmembers=['crates/*']\n")?;
+        write(
+            &nested.join("Cargo.toml"),
+            "[package]\nname='a'\n[workspace]\nmembers=['crates/*']\n",
+        )?;
         write(&nested.join("src/lib.rs"), "// root\n")?;
         write(&nested.join("crates/leaf/Cargo.toml"), "[package]\nname='b'\n")?;
         write(&nested.join("crates/leaf/src/lib.rs"), "// leaf\n// leaf\n")?;
         for (caller, dep, dir) in [("one", "a", "../.."), ("two", "b", "../leaf")] {
-            write(&nested.join(format!("crates/{caller}/Cargo.toml")),
-                &format!("[package]\nname='{caller}'\n[dependencies]\n{dep}={{path='{dir}'}}\n"))?;
+            write(
+                &nested.join(format!("crates/{caller}/Cargo.toml")),
+                &format!("[package]\nname='{caller}'\n[dependencies]\n{dep}={{path='{dir}'}}\n"),
+            )?;
         }
         opts.root = nested.to_str().ok_or("non-UTF-8 nested workspace")?.to_owned();
         opts.plan_only = true;
         let nested_plan = execute_with(&opts, |_, _| Err("unexpected check".into()))?;
-        let [first, _] = nested_plan.layers.as_slice() else { return Err("missing caller layer".into()) };
+        let [first, _] = nested_plan.layers.as_slice() else {
+            return Err("missing caller layer".into());
+        };
         let [a, b] = first.members.as_slice() else { return Err("missing root or leaf".into()) };
         if a.package.dir != "." || a.loc != 1 || b.loc != 2 {
             return Err("root LOC must exclude nested members".into());
         }
         let merged = batches(0, vec![(a, Failure::default()), (b, Failure::default())], "blaze");
         if !matches!(merged.as_slice(), [batch] if batch.downstream_unblocked == 2
-            && batch.ownership_paths == ["*", "crates/leaf"]) {
+            && batch.ownership_paths == ["*", "crates/leaf"])
+        {
             return Err("merged root and leaf must unblock both distinct callers".into());
         }
         #[cfg(unix)]
         {
-            fs::rename(nested.join("crates/leaf"), nested.join("real")).map_err(|e| e.to_string())?;
-            for (target, alias) in [("../real", "crates/leaf"), ("src", "duplicate"), ("..", "src/back")] {
-                std::os::unix::fs::symlink(target, nested.join(alias)).map_err(|e| e.to_string())?;
+            fs::rename(nested.join("crates/leaf"), nested.join("real"))
+                .map_err(|e| e.to_string())?;
+            for (target, alias) in
+                [("../real", "crates/leaf"), ("src", "duplicate"), ("..", "src/back")]
+            {
+                std::os::unix::fs::symlink(target, nested.join(alias))
+                    .map_err(|e| e.to_string())?;
             }
             let aliased = execute_with(&opts, |_, _| Err("unexpected check".into()))?;
             if !aliased.layers.first().is_some_and(|layer| {
-                layer.members.iter().map(|m| (m.package.name.as_str(), m.loc)).eq([("a", 1), ("b", 2)])
+                layer
+                    .members
+                    .iter()
+                    .map(|m| (m.package.name.as_str(), m.loc))
+                    .eq([("a", 1), ("b", 2)])
             }) {
-                return Err("symlinked member and source aliases must count each directory once".into());
+                return Err(
+                    "symlinked member and source aliases must count each directory once".into()
+                );
             }
         }
         Ok(())

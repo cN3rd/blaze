@@ -13,50 +13,48 @@
 pub(crate) mod adt_facts;
 pub mod adt_outlives;
 pub mod adt_variance;
+pub mod alloc_shim;
 pub(crate) mod anon;
 pub mod asks;
 mod async_output;
 mod back_needs;
 pub(crate) mod block_crates;
-pub mod scope_table;
-pub mod expansion_origin;
 pub mod block_traits;
 pub(crate) mod block_type_uses;
 pub mod body;
 mod body_const_gaps;
 pub mod body_host;
-pub mod body_scopes;
 #[cfg(test)]
 mod body_host_include_tests;
-#[cfg(test)]
-mod lifetime_shadow_tests;
-#[cfg(test)]
-mod method_probe_tests;
 pub mod body_left;
 pub mod body_reads;
+pub mod body_scopes;
 pub(crate) mod borrow_reads;
 pub mod borrows;
-pub mod borrows_print;
 pub(crate) mod borrows_nested;
+pub mod borrows_print;
 pub(crate) mod borrows_unmade;
 mod bound_kids;
 pub mod buckets;
+/// The soft-float routines (`__addtf3` ..) bound from the program's compiler_builtins
+/// (INTRINSICS.md 3.5, P5b).
+pub mod builtins_shim;
+pub mod by_origin;
 pub(crate) mod call_generics;
 pub mod check;
-pub mod by_origin;
 pub(crate) mod code_id;
-pub mod const_at;
 mod const_args_in_bounds;
+pub mod const_at;
+mod const_drop;
 mod const_enum;
+pub mod const_fn_fact;
+pub(crate) mod const_inherent;
 mod const_open;
 mod const_param_ty;
-mod const_words;
-pub(crate) mod const_inherent;
 pub(crate) mod const_project;
-pub mod const_fn_fact;
 pub(crate) mod const_qpath;
 pub(crate) mod const_select;
-mod const_drop;
+mod const_words;
 pub mod consts;
 pub(crate) mod coroutine_needs;
 pub(crate) mod coroutine_recipes;
@@ -64,60 +62,61 @@ pub(crate) mod coroutines;
 pub mod drop_with;
 pub(crate) mod dyn_ty;
 pub(crate) mod exact_interior;
+pub mod expansion_origin;
+pub mod export_shim;
 pub mod fill;
-pub(crate) mod fn_attrs;
 pub(crate) mod fmt_template;
+pub(crate) mod fn_attrs;
+pub mod foreign_closures;
+mod foreign_head;
+pub(crate) mod foreign_locals;
 pub(crate) mod gat;
 mod gat_bounds;
 pub mod glob_uses;
-pub mod foreign_closures;
-pub(crate) mod foreign_locals;
-mod foreign_head;
-pub(crate) mod llvm_intrinsic;
-pub(crate) mod intrinsic_rule;
 pub mod head_record;
 pub(crate) mod head_text;
 pub mod heads;
-pub(crate) mod parametric;
-pub mod rows;
+pub(crate) mod heads_regions;
 pub mod index;
 pub(crate) mod inline_for;
 pub(crate) mod inspect;
 #[cfg(test)]
 pub(crate) mod inspect_view;
+pub mod internal_symbol;
+pub(crate) mod intrinsic_rule;
 pub mod keys;
-pub mod linked;
 pub mod langs;
+#[cfg(test)]
+mod lifetime_shadow_tests;
 pub mod lifetimes;
+pub mod linked;
 pub(crate) mod links;
+pub(crate) mod llvm_intrinsic;
 pub mod locals;
-mod member_names;
 pub mod lower_made;
+mod member_names;
+#[cfg(test)]
+mod method_probe_tests;
+pub mod nested_exports;
 pub(crate) mod on_unimplemented;
 pub mod opaque_auto;
 pub(crate) mod own_trait;
-pub mod alloc_shim;
-pub mod export_shim;
-pub mod internal_symbol;
-/// The soft-float routines (`__addtf3` ..) bound from the program's compiler_builtins
-/// (INTRINSICS.md 3.5, P5b).
-pub mod builtins_shim;
 pub(crate) mod panic_entry;
+pub(crate) mod parametric;
 pub(crate) mod pattern_ty;
 pub mod poly_canon;
-pub mod nested_exports;
 pub(crate) mod preds;
-pub(crate) mod heads_regions;
 pub mod program;
 pub mod project;
 pub mod project_records;
 pub mod reach;
 pub mod reads;
 pub mod receiver;
+pub mod rows;
 pub(crate) mod rpitit;
+pub mod scope_table;
 pub mod scoped;
 // D189 point 4: the surface pass over the finished module names.
-pub mod surface_names;
 mod self_size;
 pub mod shared_keys;
 pub mod source;
@@ -125,38 +124,39 @@ pub mod spell;
 pub(crate) mod stalled_goals;
 pub mod start;
 pub(crate) mod statics;
+pub mod surface_names;
 pub mod tables;
+pub mod tait;
 pub(crate) mod test_entry;
 pub(crate) mod texts;
-pub mod tait;
 mod type_expand;
 pub(crate) mod type_name;
 pub mod types;
 pub(crate) use types::target_layout;
+/// An E0425 finding's words.
+mod path_miss_shown;
 pub mod world_items;
 /// The world's E0425 answer: the segment a body path stopped at.
 mod world_path_miss;
 /// The note an E0425 carries when the path's written `std` is bstd.
 pub(crate) mod world_paths;
-/// An E0425 finding's words.
-mod path_miss_shown;
 pub use path_miss_shown::MACRO_REFUSED;
-/// A written type that names nothing (E0412).
-pub(crate) mod type_miss;
 mod adt_paths;
-mod static_shown;
-mod written;
-mod witness_spellings;
-/// A token keeps its mark, in an item's head and types (token-mark-F1).
-pub mod item_site;
-pub(crate) mod header_written;
-pub mod item_shown;
-/// What a body's verdict says, as `check` prints it: one home for both paths.
-pub mod said;
-pub mod row_path;
 /// WHY a census row is left out: the evidence under a build census's `SPLIT` rows.
 #[cfg(test)]
 pub(crate) mod census_why;
+pub(crate) mod header_written;
+pub mod item_shown;
+/// A token keeps its mark, in an item's head and types (token-mark-F1).
+pub mod item_site;
+pub mod row_path;
+/// What a body's verdict says, as `check` prints it: one home for both paths.
+pub mod said;
+mod static_shown;
+/// A written type that names nothing (E0412).
+pub(crate) mod type_miss;
+mod witness_spellings;
+mod written;
 
 use blaze_scope::resolve::Names;
 
@@ -181,7 +181,8 @@ fn target_ptr_bits(target: blaze_ty::TargetLayout) -> blaze_air::checked_arith::
     }
 }
 
-#[cfg(test)] pub(crate) fn build_layout(target: blaze_ty::TargetLayout) -> blaze_build::layout::TargetLayout {
+#[cfg(test)]
+pub(crate) fn build_layout(target: blaze_ty::TargetLayout) -> blaze_build::layout::TargetLayout {
     use blaze_build::layout::{PtrBytes, TargetLayout};
     TargetLayout::new(match target.ptr_bytes {
         blaze_ty::PtrBytes::B4 => PtrBytes::B4,
@@ -230,7 +231,11 @@ impl<'n> Front2<'n> {
     /// the caller's, alive for the command; `alloc` holds the link closure (a bitmap for this
     /// call) and the key map's tables, which live as long as the front end (so `'static`, as
     /// the head store's tables are).
-    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>]) -> Result<Front2<'n>, FrontError> {
+    pub fn new(
+        names: &'n Names<'n>,
+        frame: &'n crate::front2::locals::LocalSources,
+        user: &[SourceFile<'_>],
+    ) -> Result<Front2<'n>, FrontError> {
         let linked = linked::Linked::of(names, &[0]).map_err(FrontError::Roots)?;
         Self::for_program_in(names, frame, user, &linked)
     }
@@ -295,7 +300,14 @@ impl<'n> Front2<'n, &'n source::Records<'n>> {
         // The same crates' records (opened just above) say which may write incoherent impls:
         // one fact for the whole graph, so no inherent question opens every crate's record.
         records.name_lang_crates(lang_crates);
-        Ok(Front2 { names: records, resolver: crate::resolve::Paths { names: records }, texts: texts::Texts::empty(), keys: keys::Keys::new_in(), index, frame })
+        Ok(Front2 {
+            names: records,
+            resolver: crate::resolve::Paths { names: records },
+            texts: texts::Texts::empty(),
+            keys: keys::Keys::new_in(),
+            index,
+            frame,
+        })
     }
 }
 
@@ -365,11 +377,19 @@ mod split_outline_tests {
             self.0.sig(self.0.fn_index(item)?)
         }
 
-        fn call_arg_binding(&self, owner: ItemKey, call: ExprId) -> Option<&blaze_typeck::ArgBindingPlan> {
+        fn call_arg_binding(
+            &self,
+            owner: ItemKey,
+            call: ExprId,
+        ) -> Option<&blaze_typeck::ArgBindingPlan> {
             self.0.call_arg_binding(owner, call)
         }
 
-        fn fn_param_default(&self, item: ItemKey, slot: usize) -> Option<blaze_build::ParamDefault> {
+        fn fn_param_default(
+            &self,
+            item: ItemKey,
+            slot: usize,
+        ) -> Option<blaze_build::ParamDefault> {
             self.0.fn_param_default(item, slot)
         }
 
@@ -397,7 +417,11 @@ mod split_outline_tests {
             self.0.int_lit(owner, expr)
         }
 
-        fn drop_impl(&self, _: PTy, _: &mut PortableTys<'_>) -> Result<Option<ItemKey>, BuildError> {
+        fn drop_impl(
+            &self,
+            _: PTy,
+            _: &mut PortableTys<'_>,
+        ) -> Result<Option<ItemKey>, BuildError> {
             Ok(None)
         }
 
@@ -440,7 +464,10 @@ mod split_outline_tests {
         let root = "/split/src/main.rs";
         let files = [(root.to_owned(), source.to_owned())];
         let user = UserCrate {
-            name: "split", dir: "/split/", root, files: &files,
+            name: "split",
+            dir: "/split/",
+            root,
+            files: &files,
             edition: crate::must_ok(edition::PackageEdition::of_manifest(EDITION), "blaze edition"),
             panic: Panic::Abort,
         };
@@ -449,13 +476,22 @@ mod split_outline_tests {
         let names = crate::must_ok(inputs.resolve(&crates), "resolve names");
         let sources = [SourceFile { path: "src/main.rs", text: source }];
         let frame = crate::front2::locals::LocalSources::default();
-        let program = crate::must_ok(Front2Program::new(&names, &frame, &sources), "front2 program");
+        let program =
+            crate::must_ok(Front2Program::new(&names, &frame, &sources), "front2 program");
         let facts = ProgramAdts::new(&program, &names);
         for (name, cold) in [("forward", Some(1)), ("plain", None), ("reverse", Some(0))] {
-            let idx = (0..program.fn_count()).find(|&i| path_matches(crate::must_some(program.function(i), "function in program").path, name))
+            let idx = (0..program.fn_count())
+                .find(|&i| {
+                    path_matches(
+                        crate::must_some(program.function(i), "function in program").path,
+                        name,
+                    )
+                })
                 .unwrap_or_else(|| panic!("missing {name}"));
             let sig = crate::must_some(program.sig(idx), "function signature");
-            let Ok(PNode::Adt(key, _)) = sig.types.node(sig.output) else { panic!("{name}: expected enum") };
+            let Ok(PNode::Adt(key, _)) = sig.types.node(sig.output) else {
+                panic!("{name}: expected enum")
+            };
             let adt = crate::must_some(program.adt(key), "enum head");
             assert_eq!(adt.variants.len(), 2);
             for (i, variant) in adt.variants.iter().enumerate() {
@@ -464,16 +500,32 @@ mod split_outline_tests {
             let mut ground = PortableTys::new();
             let result = crate::must_ok(ground.intern(PNode::Adt(key, List::EMPTY)), "ground enum");
             let function = crate::must_some(program.function(idx), "function in program");
-            let outline = crate::must_ok(mono_outline_instance(MonoOutlineTarget {
-                owner: function.key, region_index: 0, region_key: ItemKey(109), caps: UsingCapList::EMPTY,
-            }, &mut ground), "outline");
+            let outline = crate::must_ok(
+                mono_outline_instance(
+                    MonoOutlineTarget {
+                        owner: function.key,
+                        region_index: 0,
+                        region_key: ItemKey(109),
+                        caps: UsingCapList::EMPTY,
+                    },
+                    &mut ground,
+                ),
+                "outline",
+            );
             let mut layouts = Layouts::with_target_layout_in(facts.target_layout());
             let mut cx = LayoutCx { ground: &mut ground, facts: &facts };
-            let plan = crate::must_ok(SplitColdVariantPlan::new(
-                SplitColdVariantAbi::NativePair, outline, function.abi, result, &mut layouts, &mut cx,
-            ), "plan split");
+            let plan = crate::must_ok(
+                SplitColdVariantPlan::new(
+                    SplitColdVariantAbi::NativePair,
+                    outline,
+                    function.abi,
+                    result,
+                    &mut layouts,
+                    &mut cx,
+                ),
+                "plan split",
+            );
             assert_eq!(plan.is_some(), cold.is_some(), "{name}");
         }
     }
-
 }

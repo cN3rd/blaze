@@ -150,7 +150,9 @@ pub fn covering_entry(outline: &Outline, at: ItemIndex) -> Option<ItemIndex> {
     }
     let parent = item.parent?;
     let up = outline.item(parent);
-    (matches!(up.kind(), ItemKind::Trait | ItemKind::Impl | ItemKind::ExternBlock) && in_modules_only(outline, up)).then_some(parent)
+    (matches!(up.kind(), ItemKind::Trait | ItemKind::Impl | ItemKind::ExternBlock)
+        && in_modules_only(outline, up))
+    .then_some(parent)
 }
 
 /// Why no entry covers a head written at entry `at` ([`covering_entry`] is `None`).
@@ -161,7 +163,10 @@ pub fn uncovered_why(outline: &Outline, at: ItemIndex) -> &'static str {
     let mut parent = item.parent;
     while let Some(up) = parent {
         let up = outline.item(up);
-        if !matches!(up.kind(), ItemKind::Module | ItemKind::Impl | ItemKind::Trait | ItemKind::ExternBlock) {
+        if !matches!(
+            up.kind(),
+            ItemKind::Module | ItemKind::Impl | ItemKind::Trait | ItemKind::ExternBlock
+        ) {
             return "a head written inside a body is read from outside that body (an impl in a body, whose members are seen from outside it, or an item a body's macro call wrote): a body's items have no `Signature` (D114 FACTS (iii)), and its text covers them only for a body that holds them";
         }
         parent = up.parent;
@@ -221,7 +226,9 @@ pub fn signature_name(file: ContentId, outline: &Outline, item: &Item, text: &st
 /// A wider count starts a separate domain that commits to the entire prefix.
 fn hash_count(h: &mut Hasher, count: usize) {
     match u32::try_from(count) {
-        Ok(n) => { h.update(&n.to_le_bytes()); }
+        Ok(n) => {
+            h.update(&n.to_le_bytes());
+        }
         Err(_) => {
             let prefix = core::mem::replace(h, Hasher::new("blaze-cli wide signature count 1"));
             h.id(&prefix.finish()).update(&u64::try_from(count).unwrap_or(u64::MAX).to_le_bytes());
@@ -278,7 +285,16 @@ pub fn signature_name_before(file: ContentId, outline: &Outline, item: &Item, te
 /// text (its path and input) is what its expansion is made from: all of it is its head. An
 /// `extern` block's foreign items have no bodies: all of it is their heads.
 const fn whole_is_head(kind: ItemKind) -> bool {
-    matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::TypeAlias | ItemKind::TraitAlias | ItemKind::MacroCall | ItemKind::ExternBlock)
+    matches!(
+        kind,
+        ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Union
+            | ItemKind::TypeAlias
+            | ItemKind::TraitAlias
+            | ItemKind::MacroCall
+            | ItemKind::ExternBlock
+    )
 }
 
 /// The digest of an entry's head bytes: its whole text where its fields are its head, else its
@@ -296,21 +312,29 @@ fn head_bytes(item: &Item) -> ContentId {
 /// owners' `CrateScope` records whole, which every surface of the crate moves.
 pub fn signature_source(outline: &Outline, at: ItemIndex, text: &str) -> ContentId {
     let item = outline.item(at);
-    let children = outline.children(Some(at)).map(|(_, member)| (member.name.map_or("", |range| member.text(text, range)), *member));
-    let parents = core::iter::successors(item.parent, |at| outline.item(*at).parent).map(|at| *outline.item(at));
+    let children = outline
+        .children(Some(at))
+        .map(|(_, member)| (member.name.map_or("", |range| member.text(text, range)), *member));
+    let parents = core::iter::successors(item.parent, |at| outline.item(*at).parent)
+        .map(|at| *outline.item(at));
     head_source_parts(item, children, parents)
 }
 
 /// The tokens a signature lookup can observe, including whether a function is defined.
 /// A member's inherited impl header and an ADT's fields are part of its signature.
-pub fn stored_signature(file: blaze_surface::FileItemsView<'_>, at: ItemIndex, item: &Item) -> ContentId {
+pub fn stored_signature(
+    file: blaze_surface::FileItemsView<'_>,
+    at: ItemIndex,
+    item: &Item,
+) -> ContentId {
     let children = file.children(Some(at)).map(|(_, member)| (member.name, member.item));
     let mut next = item.parent;
     let parents = core::iter::from_fn(|| {
         let entry = file.item(next?)?;
         next = entry.parent;
         Some(entry.item)
-    }).take(file.len());
+    })
+    .take(file.len());
     let mut h = Hasher::new("blaze-cli outline item signature tokens 1");
     h.id(&head_source_parts(item, children, parents));
     if next.is_some() {
@@ -320,14 +344,20 @@ pub fn stored_signature(file: blaze_surface::FileItemsView<'_>, at: ItemIndex, i
         h.update(&[u8::from(item.body.is_some())]);
     }
     if item.kind() == ItemKind::Trait {
-        for (_, member) in file.children(Some(at)).filter(|(_, member)| member.kind() == ItemKind::Function) {
+        for (_, member) in
+            file.children(Some(at)).filter(|(_, member)| member.kind() == ItemKind::Function)
+        {
             h.update(&[u8::from(member.body.is_some())]);
         }
     }
     h.finish()
 }
 
-fn head_source_parts<'a>(item: &Item, children: impl Iterator<Item = (&'a str, Item)>, parents: impl Iterator<Item = Item>) -> ContentId {
+fn head_source_parts<'a>(
+    item: &Item,
+    children: impl Iterator<Item = (&'a str, Item)>,
+    parents: impl Iterator<Item = Item>,
+) -> ContentId {
     let mut h = Hasher::new(SOURCE_DOMAIN);
     h.update(&[item.kind().byte()]).update(&head_bytes(item).0);
     if matches!(item.kind(), ItemKind::Trait | ItemKind::Impl) {
@@ -467,7 +497,12 @@ pub fn entry_out(own: ContentId, expansions: &[ContentId]) -> ContentId {
 /// `edition`), each entry passing [`is_signature_entry`] by index with its [`unencoded`]
 /// tokens, for what the head records leave out. The expansion's bodies are not in it: an
 /// edit inside a body the macro wrote moves no reader of its heads.
-pub fn expansion_out(digests: &[ContentId], outline: &Outline, text: &str, edition: Edition) -> ContentId {
+pub fn expansion_out(
+    digests: &[ContentId],
+    outline: &Outline,
+    text: &str,
+    edition: Edition,
+) -> ContentId {
     let mut h = Hasher::new(EXPANSION_DOMAIN);
     hash_count(&mut h, digests.len());
     for digest in digests {

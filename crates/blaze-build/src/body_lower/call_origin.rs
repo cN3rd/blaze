@@ -1,10 +1,9 @@
-
 use blaze_typeck::typed_body::{Callee, Operand, PlaceId, Range};
 use blaze_typeck::{PNode, PTy};
 
 use super::{
-    AllocRegionId, BuildError, CallAlloc, CallCheckKind, CallRequirement, CapVec, DropAction, Lower, Mutbl, OriginRegion,
-    RefTarget, WRONG_ALLOC_DROP, malformed,
+    AllocRegionId, BuildError, CallAlloc, CallCheckKind, CallRequirement, CapVec, DropAction,
+    Lower, Mutbl, OriginRegion, RefTarget, WRONG_ALLOC_DROP, malformed,
 };
 use crate::body_layout::{implements_drop_with, is_canonical_alloc};
 
@@ -80,8 +79,14 @@ fn neutral_constructor_type(path: &str) -> Option<&'static str> {
 impl Lower<'_, '_, '_, '_, '_, '_> {
     pub(super) fn has_contextual_obligation(&mut self, place: PlaceId) -> Result<bool, BuildError> {
         let action = self.work.scheduled.get(place.index()).copied().flatten();
-        Ok(matches!(action, Some(DropAction::Fields { .. } | DropAction::Context { region: Some(_), .. }
-            | DropAction::Unresolved)) || self.ty_is_contextual(self.ground_row(self.place_row(place)?.ty)?)?)
+        Ok(matches!(
+            action,
+            Some(
+                DropAction::Fields { .. }
+                    | DropAction::Context { region: Some(_), .. }
+                    | DropAction::Unresolved
+            )
+        ) || self.ty_is_contextual(self.ground_row(self.place_row(place)?.ty)?)?)
     }
 
     // The field plan is flat. Whole-value destructors instead carry the
@@ -92,9 +97,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let ancestor = self.enclosing_contextual_ancestor(place);
         // A deferred check may run after the provider's scope has closed.
         // Reading an origin must never schedule a new drop in that scope.
-        let action = self.work.scheduled.get(place.index()).copied().flatten().unwrap_or(DropAction::None);
+        let action =
+            self.work.scheduled.get(place.index()).copied().flatten().unwrap_or(DropAction::None);
         if let DropAction::Fields { start, end } = action {
-            let fields = self.work.drop_fields.get(start..end).ok_or(malformed("AIR argument fields"))?;
+            let fields =
+                self.work.drop_fields.get(start..end).ok_or(malformed("AIR argument fields"))?;
             for &(field, _) in fields {
                 origin = origin.join(self.origin_region(field), local);
             }
@@ -117,26 +124,34 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn contextual_pointee(&mut self, place: PlaceId) -> Result<bool, BuildError> {
-        let (PNode::Ref(_, inner) | PNode::Ptr(_, inner)) = self.node(self.place_row(place)?.ty)? else {
+        let (PNode::Ref(_, inner) | PNode::Ptr(_, inner)) = self.node(self.place_row(place)?.ty)?
+        else {
             return Ok(false);
         };
         self.ty_is_contextual(inner)
     }
 
     // An unknown target has no proof of an allocator, even at function entry.
-    pub(super) fn checked_reference_origin(&mut self, place: PlaceId) -> Result<OriginRegion, BuildError> {
+    pub(super) fn checked_reference_origin(
+        &mut self,
+        place: PlaceId,
+    ) -> Result<OriginRegion, BuildError> {
         // Re-resolve both edges on a deferred check. The declaration region
         // of a reference slot says nothing about the value it points to.
         let slot = if self.contextual_pointee(place)? {
             place
         } else {
-            let (PNode::Ref(_, inner) | PNode::Ptr(_, inner)) = self.node(self.place_row(place)?.ty)? else {
+            let (PNode::Ref(_, inner) | PNode::Ptr(_, inner)) =
+                self.node(self.place_row(place)?.ty)?
+            else {
                 return Ok(OriginRegion::Unwritten);
             };
             let Some(RefTarget::Place(slot)) = self.referent(place)? else {
                 return Ok(OriginRegion::Unwritten);
             };
-            if self.ground_row(self.place_row(slot)?.ty)? != inner || !self.contextual_pointee(slot)? {
+            if self.ground_row(self.place_row(slot)?.ty)? != inner
+                || !self.contextual_pointee(slot)?
+            {
                 return Ok(OriginRegion::Unwritten);
             }
             slot
@@ -147,11 +162,14 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 if origin != OriginRegion::Unwritten {
                     return Ok(origin);
                 }
-                Ok(self.declaration_region(self.place_row(owner)?.local)?
+                Ok(self
+                    .declaration_region(self.place_row(owner)?.local)?
                     .map_or(OriginRegion::Unwritten, OriginRegion::Exact))
             }
             Some(RefTarget::External(Some(region))) => Ok(OriginRegion::Exact(region)),
-            Some(RefTarget::External(None) | RefTarget::Ambiguous) | None => Ok(OriginRegion::Unwritten),
+            Some(RefTarget::External(None) | RefTarget::Ambiguous) | None => {
+                Ok(OriginRegion::Unwritten)
+            }
         }
     }
 
@@ -170,7 +188,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     fn check_call_argument(
-        &mut self, place: PlaceId, incoming: OriginRegion, active: Option<AllocRegionId>,
+        &mut self,
+        place: PlaceId,
+        incoming: OriginRegion,
+        active: Option<AllocRegionId>,
     ) -> Result<(), BuildError> {
         let ty = self.place_row(place)?.ty;
         let ground = self.ground_row(ty)?;
@@ -213,7 +234,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     fn exchange_input(
-        &mut self, operand: Operand, origin: OriginRegion,
+        &mut self,
+        operand: Operand,
+        origin: OriginRegion,
     ) -> Result<Option<ExchangeInput>, BuildError> {
         let place = match operand {
             Operand::Copy(p) | Operand::Move(p) => Some(p),
@@ -229,7 +252,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             // Compare owners before the call can rebind any intermediate slot.
             // An external slot's region does not prove its referent's region.
             let mut arg_place = place;
-            let mut target = place.map(|p| self.referent(p)).transpose()?.flatten()
+            let mut target = place
+                .map(|p| self.referent(p))
+                .transpose()?
+                .flatten()
                 .unwrap_or(RefTarget::Ambiguous);
             let mut payload = inner;
             let mut remaining = 16u8;
@@ -240,7 +266,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                     target = RefTarget::Ambiguous;
                     break;
                 };
-                remaining = remaining.checked_sub(1)
+                remaining = remaining
+                    .checked_sub(1)
                     .ok_or(BuildError::UnsupportedSig { what: WRONG_ALLOC_DROP })?;
                 arg_place = Some(slot);
                 target = self.referent(slot)?.unwrap_or(RefTarget::Ambiguous);
@@ -250,8 +277,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 || (payload != inner && !self.ty_is_contextual(payload)?)
             {
                 return Ok(Some(ExchangeInput {
-                    arg_place, source: None, writable: Some((RefTarget::Ambiguous, payload)),
-                    nested_writable: true, origin: OriginRegion::Unwritten,
+                    arg_place,
+                    source: None,
+                    writable: Some((RefTarget::Ambiguous, payload)),
+                    nested_writable: true,
+                    origin: OriginRegion::Unwritten,
                 }));
             }
             let (source, origin) = match target {
@@ -260,7 +290,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 RefTarget::External(None) | RefTarget::Ambiguous => (None, OriginRegion::Unwritten),
             };
             return Ok(Some(ExchangeInput {
-                arg_place, source, writable: Some((target, payload)), nested_writable: false, origin,
+                arg_place,
+                source,
+                writable: Some((target, payload)),
+                nested_writable: false,
+                origin,
             }));
         }
         // A shared outer reference can still expose a writable pointer.
@@ -271,8 +305,11 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         };
         if self.ty_contains_writable_contextual_ref(payload)? {
             return Ok(Some(ExchangeInput {
-                arg_place: place, source: None, writable: Some((RefTarget::Ambiguous, payload)),
-                nested_writable: true, origin: OriginRegion::Unwritten,
+                arg_place: place,
+                source: None,
+                writable: Some((RefTarget::Ambiguous, payload)),
+                nested_writable: true,
+                origin: OriginRegion::Unwritten,
             }));
         }
         if matches!(node, PNode::Ref(..) | PNode::Ptr(..)) {
@@ -282,12 +319,18 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             return Ok(None);
         }
         Ok(Some(ExchangeInput {
-            arg_place: None, source: place, writable: None, nested_writable: false, origin,
+            arg_place: None,
+            source: place,
+            writable: None,
+            nested_writable: false,
+            origin,
         }))
     }
 
     fn provider_argument(
-        &mut self, op: Operand, mut check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
+        &mut self,
+        op: Operand,
+        mut check_leaf: impl FnMut(&mut Self, PTy) -> Result<bool, BuildError>,
     ) -> Result<ProviderArgument, BuildError> {
         let ty = self.operand_type(op)?;
         let root = self.ground_row(ty)?;
@@ -296,7 +339,8 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         // descending further. An aggregate cannot prove one provider region.
         let mut is_direct_provider = false;
         let supplies = self.ty_reaches_provider(root, |this, field| {
-            is_direct_provider = field == root || matches!(node, PNode::Ref(_, inner) if field == inner);
+            is_direct_provider =
+                field == root || matches!(node, PNode::Ref(_, inner) if field == inner);
             check_leaf(this, field)
         })?;
         Ok(if !supplies {
@@ -308,7 +352,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         })
     }
 
-    pub(super) fn operand_provider_region(&self, op: Operand) -> Result<Option<AllocRegionId>, BuildError> {
+    pub(super) fn operand_provider_region(
+        &self,
+        op: Operand,
+    ) -> Result<Option<AllocRegionId>, BuildError> {
         match op {
             Operand::Copy(p) | Operand::Move(p) => {
                 if let Some(region) = self.provider_region(p) {
@@ -329,21 +376,27 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     fn exchange_origins(
-        &mut self, inputs: &[ExchangeInput], arguments: impl Iterator<Item = usize> + Clone,
+        &mut self,
+        inputs: &[ExchangeInput],
+        arguments: impl Iterator<Item = usize> + Clone,
     ) -> Result<(), BuildError> {
         let wrong = BuildError::UnsupportedSig { what: WRONG_ALLOC_DROP };
         // A single aggregate can hide two independently writable owners.
         if inputs.iter().any(|input| input.nested_writable) {
             return Err(wrong);
         }
-        let Some((first, _)) = inputs.iter().find_map(|input| input.writable) else { return Ok(()) };
+        let Some((first, _)) = inputs.iter().find_map(|input| input.writable) else {
+            return Ok(());
+        };
         // Even a unit-returning call can replace the pointee's storage.
         for input in inputs {
             let Some((target, pointee)) = input.writable else { continue };
             let mut expected = None;
             for i in arguments.clone() {
                 let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
-                match self.provider_argument(operand, |this, ty| this.pointee_provider(pointee, ty))? {
+                match self
+                    .provider_argument(operand, |this, ty| this.pointee_provider(pointee, ty))?
+                {
                     ProviderArgument::Absent => continue,
                     ProviderArgument::Nested => return Err(wrong),
                     ProviderArgument::Direct => {}
@@ -364,7 +417,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 }
                 expected = Some(region);
             }
-            if inputs.len() == 1 && let (Some(place), Some(region)) = (input.arg_place, expected) {
+            if inputs.len() == 1
+                && let (Some(place), Some(region)) = (input.arg_place, expected)
+            {
                 self.record_checked_call(place, region, CallCheckKind::Ref)?;
             }
         }
@@ -381,7 +436,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         let exchange = match first {
             RefTarget::Place(owner) => {
                 let local = self.place_row(owner)?.local;
-                inputs.iter().fold(OriginRegion::Unwritten, |acc, input| acc.join(input.origin, local))
+                inputs
+                    .iter()
+                    .fold(OriginRegion::Unwritten, |acc, input| acc.join(input.origin, local))
             }
             RefTarget::External(Some(region)) => {
                 if inputs.iter().any(|input| input.origin != OriginRegion::Exact(region)) {
@@ -402,7 +459,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             match target {
                 RefTarget::Place(owner) => {
                     for other in inputs {
-                        if let Some(src) = other.source && src != owner {
+                        if let Some(src) = other.source
+                            && src != owner
+                        {
                             self.record_flow(src, owner)?;
                         }
                     }
@@ -412,9 +471,16 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                         self.work.scheduled.get(owner.index()).copied()
                     {
                         for i in start..end {
-                            let &(field, drop) = self.work.drop_fields.get(i)
+                            let &(field, drop) = self
+                                .work
+                                .drop_fields
+                                .get(i)
                                 .ok_or(malformed("an AIR exchange field"))?;
-                            if matches!(drop, DropAction::Context { region: Some(_), .. } | DropAction::Unresolved) {
+                            if matches!(
+                                drop,
+                                DropAction::Context { region: Some(_), .. }
+                                    | DropAction::Unresolved
+                            ) {
                                 self.record_flow(owner, field)?;
                                 self.join_origin(field, exchange)?;
                             }
@@ -439,7 +505,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
 
     // A consumed owner can be released even when the call returns unit.
     fn check_consumed_owner(
-        &mut self, owner: PlaceId, origin: OriginRegion, arguments: impl Iterator<Item = usize>,
+        &mut self,
+        owner: PlaceId,
+        origin: OriginRegion,
+        arguments: impl Iterator<Item = usize>,
     ) -> Result<(), BuildError> {
         let ty = self.ground_row(self.place_row(owner)?.ty)?;
         for j in arguments {
@@ -468,7 +537,12 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     pub(super) fn call_origin(
-        &mut self, dest: Option<PlaceId>, args: Range, using_args: Range, mut call_alloc: CallAlloc, callee: Callee,
+        &mut self,
+        dest: Option<PlaceId>,
+        args: Range,
+        using_args: Range,
+        mut call_alloc: CallAlloc,
+        callee: Callee,
         closure_dispatch: bool,
     ) -> Result<OriginRegion, BuildError> {
         let mut origin = OriginRegion::Unwritten;
@@ -476,8 +550,12 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             Some(place) => self.write_action(place)?,
             None => DropAction::None,
         };
-        let contextual = matches!(action, DropAction::Fields { .. } | DropAction::Unresolved
-            | DropAction::Context { region: Some(_), .. });
+        let contextual = matches!(
+            action,
+            DropAction::Fields { .. }
+                | DropAction::Unresolved
+                | DropAction::Context { region: Some(_), .. }
+        );
         // A closure's environment supplies its allocator independently of
         // the caller's binding. Its receiver can still consume captured owners.
         let mut explicit_args = args.range();
@@ -492,7 +570,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             let ty = self.ground_row(self.operand_type(receiver)?)?;
             if self.ty_reaches_provider(ty, |this, field| this.is_alloc_provider(field))? {
                 captured = self.operand_provider_region(receiver)?;
-                if let Some(region) = captured && let Operand::Copy(p) | Operand::Move(p) = receiver {
+                if let Some(region) = captured
+                    && let Operand::Copy(p) | Operand::Move(p) = receiver
+                {
                     self.record_checked_provider(p, region)?;
                     if self.provider_region(p) == Some(region) {
                         receiver_place = Some(p);
@@ -518,11 +598,17 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             }
             CallAlloc::Foreign | CallAlloc::None => None,
         };
-        let arguments = explicit_args.clone().chain(using_args.range().filter(|&i| Some(i) != provider));
-        if let Some(dest) = dest && contextual && call_alloc != CallAlloc::Foreign {
+        let arguments =
+            explicit_args.clone().chain(using_args.range().filter(|&i| Some(i) != provider));
+        if let Some(dest) = dest
+            && contextual
+            && call_alloc != CallAlloc::Foreign
+        {
             for i in arguments.clone() {
                 let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
-                match self.provider_argument(operand, |this, ty| this.result_provider(dest, action, ty))? {
+                match self
+                    .provider_argument(operand, |this, ty| this.result_provider(dest, action, ty))?
+                {
                     ProviderArgument::Absent => continue,
                     ProviderArgument::Nested => foreign_provider = true,
                     ProviderArgument::Direct => {
@@ -547,7 +633,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             CallAlloc::Active { region, .. } => (true, Some(region), !foreign_provider),
             CallAlloc::Foreign => (true, None, false),
             CallAlloc::None if captured.is_some() => (true, captured, !foreign_provider),
-            CallAlloc::None => (explicit_provider && !foreign_provider, self.active_alloc_region(), false),
+            CallAlloc::None => {
+                (explicit_provider && !foreign_provider, self.active_alloc_region(), false)
+            }
         };
         let mut inputs = CapVec::new();
         let explicit = args.range().map(|i| (i, Some(i) != receiver_index));
@@ -556,9 +644,13 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
             let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
             if Some(i) == receiver_index {
                 // A writable capture does not erase the closure's by-value owners.
-                if call_alloc == CallAlloc::None && let Operand::Move(place) | Operand::Copy(place) = operand {
+                if call_alloc == CallAlloc::None
+                    && let Operand::Move(place) | Operand::Copy(place) = operand
+                {
                     let owner = if self.is_reference(place)? {
-                        let Some(RefTarget::Place(target)) = self.referent(place)? else { continue };
+                        let Some(RefTarget::Place(target)) = self.referent(place)? else {
+                            continue;
+                        };
                         target
                     } else {
                         place
@@ -573,12 +665,20 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 Operand::Const(_) => OriginRegion::Unwritten,
             };
             if let Some(input) = self.exchange_input(operand, incoming)? {
-                if call_alloc == CallAlloc::None && input.writable.is_none() && !input.nested_writable
+                if call_alloc == CallAlloc::None
+                    && input.writable.is_none()
+                    && !input.nested_writable
                     && let Some(owner) = input.source
                 {
-                    self.check_consumed_owner(owner, input.origin, arguments.clone().filter(|&j| j != i))?;
+                    self.check_consumed_owner(
+                        owner,
+                        input.origin,
+                        arguments.clone().filter(|&j| j != i),
+                    )?;
                 }
-                {  inputs.push(input); }
+                {
+                    inputs.push(input);
+                }
             }
             if !validate {
                 continue;
@@ -587,7 +687,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
                 if check_inputs {
                     self.check_call_argument(place, incoming, active)?;
                 }
-                if let Some(dest) = dest && contextual {
+                if let Some(dest) = dest
+                    && contextual
+                {
                     if inherit_inputs {
                         self.record_flow(place, dest)?;
                         origin = origin.join(incoming, self.place_row(dest)?.local);
@@ -608,7 +710,10 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         self.exchange_origins(inputs.as_slice(), arguments)?;
         for i in args.range().chain(using_args.range()) {
             let operand = *self.air.operands.get(i).ok_or(malformed("an AIR call argument"))?;
-            self.invalidate_writable_argument(operand, captured.is_some() && Some(i) == receiver_index)?;
+            self.invalidate_writable_argument(
+                operand,
+                captured.is_some() && Some(i) == receiver_index,
+            )?;
         }
         // The generated call_mut borrow preserves the closure identity, but
         // no such proof applies to writable slots in the environment.
@@ -631,7 +736,9 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
         }
 
         if matches!(call_alloc, CallAlloc::Active { .. })
-            || (args.is_empty() && using_args.is_empty() && self.is_allocator_neutral_ctor(callee, dest)?)
+            || (args.is_empty()
+                && using_args.is_empty()
+                && self.is_allocator_neutral_ctor(callee, dest)?)
         {
             return Ok(origin);
         }
@@ -650,15 +757,22 @@ impl Lower<'_, '_, '_, '_, '_, '_> {
     }
 
     fn result_provider(
-        &mut self, dest: PlaceId, action: DropAction, provider: PTy,
+        &mut self,
+        dest: PlaceId,
+        action: DropAction,
+        provider: PTy,
     ) -> Result<bool, BuildError> {
         if self.is_alloc_provider(provider)? {
             return Ok(true);
         }
         if let DropAction::Fields { start, end } = action {
-            let fields = self.work.drop_fields.get(start..end).ok_or(malformed("AIR result fields"))?;
+            let fields =
+                self.work.drop_fields.get(start..end).ok_or(malformed("AIR result fields"))?;
             for &(field, drop) in fields {
-                if matches!(drop, DropAction::Context { region: Some(_), .. } | DropAction::Unresolved) {
+                if matches!(
+                    drop,
+                    DropAction::Context { region: Some(_), .. } | DropAction::Unresolved
+                ) {
                     let ty = self.ground_row(self.place_row(field)?.ty)?;
                     if implements_drop_with(self.adts, ty, provider, self.subst.ground)? {
                         return Ok(true);
@@ -686,8 +800,10 @@ mod tests {
         ] {
             assert_eq!(neutral_constructor_type(path), Some("blaze_own::cap::VecIdx"), "{path}");
         }
-        assert_eq!(neutral_constructor_type("hashbrown::HashMap::new::<u8, i32>"),
-            Some("hashbrown::HashMap"));
+        assert_eq!(
+            neutral_constructor_type("hashbrown::HashMap::new::<u8, i32>"),
+            Some("hashbrown::HashMap")
+        );
         for (path, owner) in [
             ("blaze_own::cap::RawBuf::new", "blaze_own::cap::RawBuf"),
             ("blaze_own::cap::Heap4::new", "blaze_own::cap::Heap4"),

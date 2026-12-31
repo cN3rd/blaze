@@ -33,7 +33,8 @@ fn library() -> PathBuf {
 
 /// Every `.rs` file under `dir`, sorted by path.
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("listing {}: {e}", dir.display()));
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("listing {}: {e}", dir.display()));
     for entry in entries {
         let path = entry.unwrap_or_else(|e| panic!("an entry of {}: {e}", dir.display())).path();
         if path.is_dir() {
@@ -145,7 +146,9 @@ fn decls(code: &str) -> (u32, u32) {
                 }
             }
         }
-        match words(p).find(|w| !matches!(*w, "pub" | "crate" | "super" | "in" | "self" | "safe" | "unsafe")) {
+        match words(p)
+            .find(|w| !matches!(*w, "pub" | "crate" | "super" | "in" | "self" | "safe" | "unsafe"))
+        {
             Some("fn") => fns += 1,
             Some("static") => statics += 1,
             Some(_) | None => {}
@@ -175,7 +178,11 @@ fn extern_block_abi(code: &str) -> Option<String> {
 /// What the first `{` of `code` opens, the frame around it being `around`.
 fn frame_of(code: &str, around: Option<Frame>, blocks: &[Block]) -> Frame {
     let trimmed = code.trim_start();
-    if trimmed.contains("macro_rules!") || words(trimmed).take_while(|w| matches!(*w, "pub" | "crate" | "super" | "in" | "self" | "macro")).any(|w| w == "macro") {
+    if trimmed.contains("macro_rules!")
+        || words(trimmed)
+            .take_while(|w| matches!(*w, "pub" | "crate" | "super" | "in" | "self" | "macro"))
+            .any(|w| w == "macro")
+    {
         return Frame::Macro;
     }
     if extern_block_abi(code).is_some() {
@@ -183,8 +190,15 @@ fn frame_of(code: &str, around: Option<Frame>, blocks: &[Block]) -> Frame {
     }
     let before = &code[..code.find('{').unwrap_or(code.len())];
     let first_words: Vec<&str> = words(before).collect();
-    if first_words.iter().take_while(|w| matches!(**w, "pub" | "crate" | "super" | "in" | "self" | "unsafe")).count() < first_words.len()
-        && first_words.iter().find(|w| !matches!(**w, "pub" | "crate" | "super" | "in" | "self" | "unsafe")) == Some(&"mod")
+    if first_words
+        .iter()
+        .take_while(|w| matches!(**w, "pub" | "crate" | "super" | "in" | "self" | "unsafe"))
+        .count()
+        < first_words.len()
+        && first_words
+            .iter()
+            .find(|w| !matches!(**w, "pub" | "crate" | "super" | "in" | "self" | "unsafe"))
+            == Some(&"mod")
     {
         return Frame::Module;
     }
@@ -230,7 +244,13 @@ fn scan(text: &str, shown: &str, blocks: &mut Vec<Block>) {
                     Class::ModuleLevel
                 };
                 let abi = extern_block_abi(rest).unwrap_or_default();
-                blocks.push(Block { at: format!("{shown}:{}", n + 1), abi, class, fns: 0, statics: 0 });
+                blocks.push(Block {
+                    at: format!("{shown}:{}", n + 1),
+                    abi,
+                    class,
+                    fns: 0,
+                    statics: 0,
+                });
                 // A one-line block: its declarations are on this line, after its `{`.
                 let inner = &rest[at + 1..];
                 let end = inner.find('}').unwrap_or(inner.len());
@@ -252,8 +272,11 @@ fn census(name: &str) -> Vec<Block> {
     files.sort();
     let mut blocks = Vec::new();
     for file in files.iter() {
-        let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
-        let shown = file.strip_prefix(library()).map_or_else(|_| file.display().to_string(), |p| p.display().to_string());
+        let text = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+        let shown = file
+            .strip_prefix(library())
+            .map_or_else(|_| file.display().to_string(), |p| p.display().to_string());
         scan(&text, &shown, &mut blocks);
     }
     blocks
@@ -311,7 +334,8 @@ unsafe extern \"C\" { fn i(); }
 ";
     let mut blocks = Vec::new();
     scan(text, "t.rs", &mut blocks);
-    let classes: Vec<(Class, &str, u32, u32)> = blocks.iter().map(|b| (b.class, b.abi.as_str(), b.fns, b.statics)).collect();
+    let classes: Vec<(Class, &str, u32, u32)> =
+        blocks.iter().map(|b| (b.class, b.abi.as_str(), b.fns, b.statics)).collect();
     assert_eq!(
         classes,
         [
@@ -339,15 +363,24 @@ fn the_census_of_the_pinned_library() {
         let (mb, mf, ms) = sums(&blocks, Class::ModuleLevel);
         let (bb, bf, bs) = sums(&blocks, Class::InBody);
         let (xb, xf, xs) = sums(&blocks, Class::InMacro);
-        println!("foreign census {name}: module level {mb} blocks ({mf} fns, {ms} statics); inside a body {bb} ({bf}, {bs}); inside a macro definition {xb} ({xf}, {xs})");
+        println!(
+            "foreign census {name}: module level {mb} blocks ({mf} fns, {ms} statics); inside a body {bb} ({bf}, {bs}); inside a macro definition {xb} ({xf}, {xs})"
+        );
         for b in blocks.iter().filter(|b| b.class != Class::ModuleLevel) {
-            println!("  {:?} {} extern \"{}\": {} fns, {} statics", b.class, b.at, b.abi, b.fns, b.statics);
+            println!(
+                "  {:?} {} extern \"{}\": {} fns, {} statics",
+                b.class, b.at, b.abi, b.fns, b.statics
+            );
         }
         total += blocks.len();
         if name == "std" {
             assert!(mf > 0, "std declares foreign fns at module level");
             assert!(bb > 0, "std declares foreign fns inside bodies (`guard::apple::enable`)");
-            assert!(blocks.iter().any(|b| b.at.ends_with("sys/thread_local/guard/apple.rs:13") && b.class == Class::InBody), "apple.rs's `_tlv_atexit` block is inside `enable`'s body");
+            assert!(
+                blocks.iter().any(|b| b.at.ends_with("sys/thread_local/guard/apple.rs:13")
+                    && b.class == Class::InBody),
+                "apple.rs's `_tlv_atexit` block is inside `enable`'s body"
+            );
         }
     }
     assert!(total > 0, "the library declares `extern` blocks");

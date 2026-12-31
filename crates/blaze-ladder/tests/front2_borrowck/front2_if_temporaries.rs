@@ -40,12 +40,19 @@ fn main() {}
 /// clean, `None` refused (not checked), with the verdict printed.
 fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/ift/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "ift", dir: "/ift/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest(edition), "an edition"), panic: blaze_build::Panic::Unwind,
+        name: "ift",
+        dir: "/ift/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest(edition), "an edition"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -53,7 +60,14 @@ fn verdicts(edition: &str) -> Vec<(&'static str, Option<bool>)> {
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        )
+    };
     let mut out = Vec::new();
     for name in ["if_let_else", "if_let_then", "plain_cond", "plain_cond_twin"] {
         let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
@@ -70,8 +84,21 @@ fn an_if_conditions_temporaries_die_by_edition() {
     let new = verdicts("2024");
     let old = verdicts("2021");
     println!("2024: {new:?}\n2021: {old:?}");
-    let want_new = [("if_let_else", Some(false)), ("if_let_then", Some(true)), ("plain_cond", Some(false)), ("plain_cond_twin", Some(true))];
-    let want_old = [("if_let_else", Some(true)), ("if_let_then", Some(true)), ("plain_cond", Some(false)), ("plain_cond_twin", Some(true))];
-    assert_eq!(new, want_new, "2024: the scrutinee's guard dies before `else`, a plain condition's before either arm");
+    let want_new = [
+        ("if_let_else", Some(false)),
+        ("if_let_then", Some(true)),
+        ("plain_cond", Some(false)),
+        ("plain_cond_twin", Some(true)),
+    ];
+    let want_old = [
+        ("if_let_else", Some(true)),
+        ("if_let_then", Some(true)),
+        ("plain_cond", Some(false)),
+        ("plain_cond_twin", Some(true)),
+    ];
+    assert_eq!(
+        new, want_new,
+        "2024: the scrutinee's guard dies before `else`, a plain condition's before either arm"
+    );
     assert_eq!(old, want_old, "2021: an `if let` scrutinee's guard lives to the statement's end");
 }

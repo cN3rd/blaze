@@ -1,5 +1,5 @@
-use std::alloc::Global;
 use base64::Engine as _;
+use std::alloc::Global;
 
 use super::{Roots, pem};
 

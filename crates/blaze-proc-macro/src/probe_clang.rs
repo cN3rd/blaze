@@ -21,21 +21,19 @@
 //!   clang_sha256, sdk_digest)` and the cached canonical answer without hashing any table into
 //!   every script's base key.
 
-
 use core::fmt;
 #[cfg(any(target_os = "linux", test))]
 use core::sync::atomic::{AtomicU64, Ordering};
 #[cfg(any(target_os = "linux", test))]
 use core::time::Duration;
-#[cfg(any(target_os = "linux", test))]
-use std::process;
 use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
+#[cfg(any(target_os = "linux", test))]
+use std::process;
 
 use crate::hook::AtomicList;
 #[cfg(any(target_os = "linux", test))]
-
 use blaze_build_script::c_tasks_probe::{
     self, ProbeAnswerer, ProbeKey, canonical_reply_digest, decode_answer,
 };
@@ -47,15 +45,16 @@ use blaze_build_script::facts;
 #[cfg(any(target_os = "linux", test))]
 use blaze_build_script::shelf_pins;
 use blaze_build_script::toolchain;
+#[cfg(target_os = "linux")]
+use blaze_core::linked::Exit;
 use blaze_ids::ContentId;
-use std::sync::Arc as OwnArc;
-#[cfg(any(target_os = "linux", test))]
-use std::{string::String, vec::Vec};#[cfg(target_os = "linux")]
+#[cfg(target_os = "linux")]
 use blaze_pins::CLANG_JSON;
 #[cfg(any(target_os = "linux", test))]
 use blaze_roots::{Digest, Mount, Root, RootId, RootKind, Roots};
-#[cfg(target_os = "linux")]
-use blaze_core::linked::Exit;
+use std::sync::Arc as OwnArc;
+#[cfg(any(target_os = "linux", test))]
+use std::{string::String, vec::Vec};
 
 use crate::record::{DirStore, FilesError as StoreFilesError};
 
@@ -65,7 +64,8 @@ type SharedStr = String;
 #[cfg(target_os = "linux")]
 fn feed_runtime_closure(path: &Path, feed: &mut impl FnMut(&[u8])) -> Result<(), String> {
     use std::io::Read as _;
-    let mut executable = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut executable =
+        std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut header = [0u8; 64];
     executable.read_exact(&mut header).map_err(|e| format!("ELF header: {e}"))?;
     if &header[..5] != b"\x7fELF\x02" || header[5] != 1 {
@@ -85,22 +85,36 @@ fn feed_runtime_closure(path: &Path, feed: &mut impl FnMut(&[u8])) -> Result<(),
         let mut segment = [0u8; 56];
         executable.read_exact(&mut segment).map_err(|e| e.to_string())?;
         if u32::from_le_bytes(segment[0..4].try_into().map_err(|_| "invalid ELF segment")?) == 3 {
-            let at = u64::from_le_bytes(segment[8..16].try_into().map_err(|_| "invalid PT_INTERP")?);
-            let len = u64::from_le_bytes(segment[32..40].try_into().map_err(|_| "invalid PT_INTERP")?);
-            if !(2..=4096).contains(&len) { return Err("invalid PT_INTERP length".into()); }
+            let at =
+                u64::from_le_bytes(segment[8..16].try_into().map_err(|_| "invalid PT_INTERP")?);
+            let len =
+                u64::from_le_bytes(segment[32..40].try_into().map_err(|_| "invalid PT_INTERP")?);
+            if !(2..=4096).contains(&len) {
+                return Err("invalid PT_INTERP length".into());
+            }
             let mut bytes = vec![0u8; len as usize];
             executable.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
             executable.read_exact(&mut bytes).map_err(|e| e.to_string())?;
-            if bytes.pop() != Some(0) { return Err("unterminated PT_INTERP".into()); }
+            if bytes.pop() != Some(0) {
+                return Err("unterminated PT_INTERP".into());
+            }
             let spelling = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
-            if !Path::new(spelling).is_absolute() { return Err("relative PT_INTERP".into()); }
+            if !Path::new(spelling).is_absolute() {
+                return Err("relative PT_INTERP".into());
+            }
             loader = Some(PathBuf::from(spelling));
         }
     }
     let loader = loader.ok_or("clang has no PT_INTERP")?;
     let real_loader = std::fs::canonicalize(&loader).map_err(|e| e.to_string())?;
-    if !["/lib", "/lib64", "/usr/lib", "/nix/store"].iter().any(|root| real_loader.starts_with(root)) {
-        return Err(format!("ELF interpreter is outside trusted system roots: {}", real_loader.display()));
+    if !["/lib", "/lib64", "/usr/lib", "/nix/store"]
+        .iter()
+        .any(|root| real_loader.starts_with(root))
+    {
+        return Err(format!(
+            "ELF interpreter is outside trusted system roots: {}",
+            real_loader.display()
+        ));
     }
     let mut paths = std::collections::BTreeSet::new();
     paths.insert(path.to_path_buf());
@@ -113,31 +127,66 @@ fn feed_runtime_closure(path: &Path, feed: &mut impl FnMut(&[u8])) -> Result<(),
     let executable = loader.to_str().ok_or("non-UTF-8 ELF interpreter")?;
     let source = path.to_str().ok_or("non-UTF-8 executable")?;
     let mut roots = vec![source];
-    roots.extend(["/lib", "/lib64", "/usr/lib", "/nix/store"].into_iter().filter(|root| Path::new(root).exists()));
+    roots.extend(
+        ["/lib", "/lib64", "/usr/lib", "/nix/store"]
+            .into_iter()
+            .filter(|root| Path::new(root).exists()),
+    );
     let policy = crate::confinement::Policy {
-        reads: &roots, list_roots: &[], writes: &[], executable, sealed: false,
-        helpers: &[], helper_folders: &[], channels: &[],
-        memory: 1 << 30, cpu: Duration::from_secs(10),
+        reads: &roots,
+        list_roots: &[],
+        writes: &[],
+        executable,
+        sealed: false,
+        helpers: &[],
+        helper_folders: &[],
+        channels: &[],
+        memory: 1 << 30,
+        cpu: Duration::from_secs(10),
     };
-    let listed = crate::native_script::run_confined(&mut command, Duration::from_secs(10), 1 << 20, 1 << 20, &policy)
-        .map_err(|e| format!("resolve ELF runtime closure: {e}"))?;
+    let listed = crate::native_script::run_confined(
+        &mut command,
+        Duration::from_secs(10),
+        1 << 20,
+        1 << 20,
+        &policy,
+    )
+    .map_err(|e| format!("resolve ELF runtime closure: {e}"))?;
     if listed.exit != blaze_core::linked::Exit::Exited(0) {
-        return Err(format!("dynamic loader could not resolve clang dependencies: {}", String::from_utf8_lossy(&listed.stderr)));
+        return Err(format!(
+            "dynamic loader could not resolve clang dependencies: {}",
+            String::from_utf8_lossy(&listed.stderr)
+        ));
     }
     let listing = std::str::from_utf8(&listed.stdout).map_err(|e| e.to_string())?;
     for line in listing.lines().map(str::trim) {
-        if line.is_empty() || line.starts_with("linux-vdso") { continue; }
-        if line.contains("not found") { return Err(format!("unresolved ELF dependency: {line}")); }
-        let candidate = line.split_once("=>").map_or(line, |(_, after)| after).trim().split_whitespace().next().unwrap_or("");
+        if line.is_empty() || line.starts_with("linux-vdso") {
+            continue;
+        }
+        if line.contains("not found") {
+            return Err(format!("unresolved ELF dependency: {line}"));
+        }
+        let candidate = line
+            .split_once("=>")
+            .map_or(line, |(_, after)| after)
+            .trim()
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
         let library = Path::new(candidate);
-        if !library.is_absolute() { return Err(format!("unrecognized ELF dependency: {line}")); }
+        if !library.is_absolute() {
+            return Err(format!("unrecognized ELF dependency: {line}"));
+        }
         paths.insert(library.to_path_buf());
     }
     for file in paths {
         let real = std::fs::canonicalize(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let mut opened = std::fs::File::open(&real).map_err(|e| format!("{}: {e}", real.display()))?;
+        let mut opened =
+            std::fs::File::open(&real).map_err(|e| format!("{}: {e}", real.display()))?;
         let before = opened.metadata().map_err(|e| e.to_string())?;
-        if !before.is_file() || before.len() > 1 << 30 { return Err(format!("invalid runtime file: {}", real.display())); }
+        if !before.is_file() || before.len() > 1 << 30 {
+            return Err(format!("invalid runtime file: {}", real.display()));
+        }
         feed(&(real.as_os_str().len() as u64).to_le_bytes());
         feed(real.as_os_str().as_encoded_bytes());
         feed(&before.len().to_le_bytes());
@@ -145,15 +194,22 @@ fn feed_runtime_closure(path: &Path, feed: &mut impl FnMut(&[u8])) -> Result<(),
         let mut remaining = before.len();
         while remaining > 0 {
             let take = buffer.len().min(remaining as usize);
-            let n = opened.read(&mut buffer[..take])
-                .map_err(|e| format!("{}: {e}", real.display()))?;
-            if n == 0 { return Err(format!("runtime file shortened: {}", real.display())); }
+            let n =
+                opened.read(&mut buffer[..take]).map_err(|e| format!("{}: {e}", real.display()))?;
+            if n == 0 {
+                return Err(format!("runtime file shortened: {}", real.display()));
+            }
             feed(&buffer[..n]);
             remaining -= n as u64;
         }
         if opened.read(&mut [0u8; 1]).map_err(|e| e.to_string())? != 0
-            || opened.metadata().map_err(|e| e.to_string())?.modified().map_err(|e| e.to_string())?
-                != before.modified().map_err(|e| e.to_string())? {
+            || opened
+                .metadata()
+                .map_err(|e| e.to_string())?
+                .modified()
+                .map_err(|e| e.to_string())?
+                != before.modified().map_err(|e| e.to_string())?
+        {
             return Err(format!("runtime file changed: {}", real.display()));
         }
     }
@@ -389,7 +445,6 @@ impl ProbeAnswerer for SharedHermetic {
     }
 }
 
-
 /// Command-level C probe state: either ready with a verified hermetic runner and CAS store, or
 /// a retained refusal (`Unavailable`) that fails ONLY scripts that actually issue a C compiler
 /// probe (never blocking unrelated build scripts on hosts without a clang pin or unpacked shelf).
@@ -399,7 +454,6 @@ pub enum CProbeSetting {
     Unavailable(OwnArc<str>),
 }
 
-
 impl CProbeSetting {
     pub fn ready(&self) -> Option<&CScriptProbes> {
         match self {
@@ -407,7 +461,6 @@ impl CProbeSetting {
             CProbeSetting::Unavailable(_) => None,
         }
     }
-
 }
 
 /// Default strategy id for this host OS (used when no home/runtime-closure context is available
@@ -462,28 +515,23 @@ impl HermeticClangProbe {
         h.finish()
     }
 
-    pub fn strategy_id_for_clang(
-        host: &str,
-        clang_path: &str,
-    ) -> Result<ContentId, String> {
+    pub fn strategy_id_for_clang(host: &str, clang_path: &str) -> Result<ContentId, String> {
         let base = Self::strategy_id();
         let prog = shelf_pins::shelf_program(CLANG_JSON, host, "clang-23")
             .map_err(|e| own_fmt(format_args!("{e}")))?;
         let mut h = blaze_ids::Hasher::new("blaze-build-script c-probe runtime closure 3");
-        h.id(&base)
-            .part(host.as_bytes())
-            .part(prog.shelf_path.as_bytes())
-            .part(&prog.sha256);
-        feed_runtime_closure(Path::new(clang_path), &mut |chunk| { h.update(chunk); })
-            .map_err(|fault| own_fmt(format_args!("c-probe runtime closure for `{clang_path}`: {fault}")))?;
+        h.id(&base).part(host.as_bytes()).part(prog.shelf_path.as_bytes()).part(&prog.sha256);
+        feed_runtime_closure(Path::new(clang_path), &mut |chunk| {
+            h.update(chunk);
+        })
+        .map_err(|fault| {
+            own_fmt(format_args!("c-probe runtime closure for `{clang_path}`: {fault}"))
+        })?;
         h.part(b"linux-elf-closure-ok");
         Ok(h.finish())
     }
 
-    pub fn strategy_id_for_home(
-        home: &str,
-        host: &str,
-    ) -> Result<Option<ContentId>, String> {
+    pub fn strategy_id_for_home(home: &str, host: &str) -> Result<Option<ContentId>, String> {
         let Ok(pin) = toolchain::clang_pin(CLANG_JSON, host) else {
             return Ok(None);
         };
@@ -491,7 +539,8 @@ impl HermeticClangProbe {
             return Ok(None);
         };
         let mut shelf_hex = [0; 64];
-        let shelf_hex = const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
+        let shelf_hex =
+            const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
         let clang_path = Path::new(home)
             .join(crate::native_setting::SHELF_DIR)
             .join(shelf_hex)
@@ -507,7 +556,10 @@ impl HermeticClangProbe {
     /// Performs zero synchronous `std::fs` calls and never opens a `NativeWorld` outside a context:
     /// both work-directory creation and `clang-23` inode verification run lazily under the probe
     /// deadline on the first cache miss.
-    #[expect(clippy::too_many_arguments, reason = "command-edge capability bundle passed explicitly without ambient globals")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "command-edge capability bundle passed explicitly without ambient globals"
+    )]
     pub fn open_from_shelf(
         home: &str,
         host: &str,
@@ -516,18 +568,15 @@ impl HermeticClangProbe {
         work_root: PathBuf,
     ) -> Result<(HermeticClangProbe, [u8; 32]), String> {
         let shelf_root = Path::new(home).join(crate::native_setting::SHELF_DIR);
-        Self::open_from_shelf_at_root(
-            &shelf_root,
-            host,
-            sdk,
-            shelf_mode,
-            work_root,
-        )
+        Self::open_from_shelf_at_root(&shelf_root, host, sdk, shelf_mode, work_root)
     }
 
     /// [`Self::open_from_shelf`] rooted directly at `shelf_root` (`<blaze_root>/toolchain/clang`),
     /// honoring `$BLAZE_HOME` without assuming `<home>/.blaze`.
-    #[expect(clippy::too_many_arguments, reason = "command-edge capability bundle passed explicitly without ambient globals")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "command-edge capability bundle passed explicitly without ambient globals"
+    )]
     pub fn open_from_shelf_at_root(
         shelf_root: &Path,
         host: &str,
@@ -535,11 +584,14 @@ impl HermeticClangProbe {
         shelf_mode: crate::clang_shelf::ShelfMode,
         work_root: PathBuf,
     ) -> Result<(HermeticClangProbe, [u8; 32]), String> {
-        let pin = toolchain::clang_pin(CLANG_JSON, host).map_err(|e| own_fmt(format_args!("{e}")))?;
+        let pin =
+            toolchain::clang_pin(CLANG_JSON, host).map_err(|e| own_fmt(format_args!("{e}")))?;
         let mut shelf_hex = [0; 64];
-        let shelf_hex = const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
+        let shelf_hex =
+            const_hex::encode_to_str(&pin.sha256, &mut shelf_hex).expect("exact hex output buffer");
         let shelf_path = shelf_root.join(shelf_hex);
-        let prog = shelf_pins::shelf_program(CLANG_JSON, host, "clang-23").map_err(|e| own_fmt(format_args!("{e}")))?;
+        let prog = shelf_pins::shelf_program(CLANG_JSON, host, "clang-23")
+            .map_err(|e| own_fmt(format_args!("{e}")))?;
         let clang_candidate = shelf_path.join(prog.shelf_path);
         let shelf_str = path_utf8(&shelf_path)?;
         let clang_str = path_utf8(&clang_candidate)?;
@@ -571,8 +623,10 @@ impl HermeticClangProbe {
 
     fn ensure_work_dir(&self) -> Result<&Path, String> {
         let root = Path::new(self.work_root.as_str());
-        std::fs::create_dir_all(root).map_err(|e| own_fmt(format_args!("create c-probe work dir: {e}")))?;
-        crate::include_reads::open_root(root).map_err(|e| own_fmt(format_args!("pin c-probe work dir: {e}")))?;
+        std::fs::create_dir_all(root)
+            .map_err(|e| own_fmt(format_args!("create c-probe work dir: {e}")))?;
+        crate::include_reads::open_root(root)
+            .map_err(|e| own_fmt(format_args!("pin c-probe work dir: {e}")))?;
         Ok(root)
     }
 
@@ -580,23 +634,46 @@ impl HermeticClangProbe {
         let result = self.verify_flight.get_or_init(|| {
             use std::io::{Read as _, Write as _};
             let failed = |e: &dyn std::fmt::Display| e.to_string();
-            let prog = shelf_pins::shelf_program(CLANG_JSON, self.host.as_str(), "clang-23").map_err(|e| failed(&e))?;
+            let prog = shelf_pins::shelf_program(CLANG_JSON, self.host.as_str(), "clang-23")
+                .map_err(|e| failed(&e))?;
             if !Path::new(self.shelf_dir.as_str()).exists() {
-                let root = Path::new(self.shelf_dir.as_str()).parent().and_then(Path::to_str)
+                let root = Path::new(self.shelf_dir.as_str())
+                    .parent()
+                    .and_then(Path::to_str)
                     .ok_or_else(|| "invalid clang shelf parent".to_owned())?;
-                crate::clang_shelf::ensure_clang_shelf_at_root(root, self.host.as_str(), self.shelf_mode, None)
-                    .map_err(|e| failed(&e))?;
+                crate::clang_shelf::ensure_clang_shelf_at_root(
+                    root,
+                    self.host.as_str(),
+                    self.shelf_mode,
+                    None,
+                )
+                .map_err(|e| failed(&e))?;
             }
-            let root = crate::include_reads::open_root(Path::new(self.shelf_dir.as_str())).map_err(|e| failed(&e))?;
+            let root = crate::include_reads::open_root(Path::new(self.shelf_dir.as_str()))
+                .map_err(|e| failed(&e))?;
             let mut input = crate::include_reads::open_native(&root, Path::new(prog.shelf_path))
-                .map_err(|e| failed(&e))?.ok_or_else(|| format!("missing pinned clang-23 at {}", self.clang_path.as_str()))?;
+                .map_err(|e| failed(&e))?
+                .ok_or_else(|| {
+                    format!("missing pinned clang-23 at {}", self.clang_path.as_str())
+                })?;
             let before = input.metadata().map_err(|e| failed(&e))?;
-            let flags = match rustix::fs::memfd_create(c"blaze-memfd-exec-probe", rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::EXEC) {
-                Ok(_) => rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING | rustix::fs::MemfdFlags::EXEC,
-                Err(rustix::io::Errno::INVAL) => rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING,
+            let flags = match rustix::fs::memfd_create(
+                c"blaze-memfd-exec-probe",
+                rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::EXEC,
+            ) {
+                Ok(_) => {
+                    rustix::fs::MemfdFlags::CLOEXEC
+                        | rustix::fs::MemfdFlags::ALLOW_SEALING
+                        | rustix::fs::MemfdFlags::EXEC
+                }
+                Err(rustix::io::Errno::INVAL) => {
+                    rustix::fs::MemfdFlags::CLOEXEC | rustix::fs::MemfdFlags::ALLOW_SEALING
+                }
                 Err(e) => return Err(format!("MFD_EXEC unavailable: {e}")),
             };
-            let mut exec = std::fs::File::from(rustix::fs::memfd_create(c"blaze-verified-exec", flags).map_err(|e| failed(&e))?);
+            let mut exec = std::fs::File::from(
+                rustix::fs::memfd_create(c"blaze-verified-exec", flags).map_err(|e| failed(&e))?,
+            );
             let mut hasher = crate::Sha256::new();
             let mut buffer = [0u8; 64 << 10];
             let mut length = 0u64;
@@ -605,20 +682,32 @@ impl HermeticClangProbe {
                     return Err("c-probe deadline exhausted before clang verification".to_owned());
                 }
                 let n = input.read(&mut buffer).map_err(|e| failed(&e))?;
-                if n == 0 { break; }
+                if n == 0 {
+                    break;
+                }
                 let chunk = &buffer[..n];
                 hasher.update(chunk);
                 exec.write_all(chunk).map_err(|e| failed(&e))?;
-                length = length.checked_add(n as u64).ok_or_else(|| "clang length overflow".to_owned())?;
+                length = length
+                    .checked_add(n as u64)
+                    .ok_or_else(|| "clang length overflow".to_owned())?;
             }
-            if length != before.len() || input.metadata().map_err(|e| failed(&e))?.modified().map_err(|e| failed(&e))?
-                != before.modified().map_err(|e| failed(&e))? {
+            if length != before.len()
+                || input.metadata().map_err(|e| failed(&e))?.modified().map_err(|e| failed(&e))?
+                    != before.modified().map_err(|e| failed(&e))?
+            {
                 return Err("pinned clang changed during verification".to_owned());
             }
-            rustix::fs::fcntl_add_seals(&exec,
-                rustix::fs::SealFlags::WRITE | rustix::fs::SealFlags::SHRINK | rustix::fs::SealFlags::GROW | rustix::fs::SealFlags::SEAL)
+            rustix::fs::fcntl_add_seals(
+                &exec,
+                rustix::fs::SealFlags::WRITE
+                    | rustix::fs::SealFlags::SHRINK
+                    | rustix::fs::SealFlags::GROW
+                    | rustix::fs::SealFlags::SEAL,
+            )
+            .map_err(|e| failed(&e))?;
+            shelf_pins::check_member(self.host.as_str(), prog, hasher.finish())
                 .map_err(|e| failed(&e))?;
-            shelf_pins::check_member(self.host.as_str(), prog, hasher.finish()).map_err(|e| failed(&e))?;
             Ok(VerifiedClang { exec: std::sync::Arc::new(exec) })
         });
         result.as_ref().cloned().map_err(|e| String::from(e))
@@ -634,11 +723,7 @@ impl HermeticClangProbe {
 ///   `pins/answers/clang.json` directly in `spawn_route::ScriptSandbox::spawn_probe`).
 /// - On hosts without a clang pin, returns [`CProbeSetting::Unavailable`] immediately with zero
 ///   filesystem I/O.
-pub fn open_command_c_probes(
-    home: &str,
-    host: &str,
-    sdk: Option<(&str, &str)>,
-) -> CProbeSetting {
+pub fn open_command_c_probes(home: &str, host: &str, sdk: Option<(&str, &str)>) -> CProbeSetting {
     open_command_c_probes_in(home, host, sdk)
 }
 
@@ -650,17 +735,15 @@ pub fn open_command_c_probes_in(
     host: &str,
     sdk: Option<(&str, &str)>,
 ) -> CProbeSetting {
-    open_command_c_probes_with_shelf(
-        home,
-        host,
-        sdk,
-        crate::clang_shelf::ShelfMode::Offline,
-    )
+    open_command_c_probes_with_shelf(home, host, sdk, crate::clang_shelf::ShelfMode::Offline)
 }
 
 /// [`open_command_c_probes_in`] with explicit [`crate::clang_shelf::ShelfMode`] and
 /// heap handle for on-demand SHA-256-verified clang shelf population on cache miss.
-#[expect(clippy::too_many_arguments, reason = "command-edge capability bundle passed explicitly without ambient globals")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "command-edge capability bundle passed explicitly without ambient globals"
+)]
 pub fn open_command_c_probes_with_shelf(
     home: &str,
     host: &str,
@@ -668,20 +751,16 @@ pub fn open_command_c_probes_with_shelf(
     shelf_mode: crate::clang_shelf::ShelfMode,
 ) -> CProbeSetting {
     let store_dir = Path::new(home).join(blaze_paths::home::ROOT);
-    open_command_c_probes_at_root(
-        home,
-        blaze_paths::home::ROOT,
-        &store_dir,
-        host,
-        sdk,
-        shelf_mode,
-    )
+    open_command_c_probes_at_root(home, blaze_paths::home::ROOT, &store_dir, host, sdk, shelf_mode)
 }
 
 /// [`open_command_c_probes_with_shelf`] rooted at an explicit `(home_parent, home_leaf, store_dir)`
 /// so `$BLAZE_HOME` and `<user_home>/.blaze` share one canonical probe store, shelf, and work dir
 /// (Rule 30).
-#[expect(clippy::too_many_arguments, reason = "command-edge capability bundle passed explicitly without ambient globals")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "command-edge capability bundle passed explicitly without ambient globals"
+)]
 pub fn open_command_c_probes_at_root(
     home_parent: &str,
     home_leaf: &str,
@@ -693,7 +772,9 @@ pub fn open_command_c_probes_at_root(
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (home_parent, home_leaf, store_dir, host, sdk, shelf_mode);
-        CProbeSetting::Unavailable(OwnArc::from("hermetic live C compiler probes require Linux kernel-sealed execveat (MFD_EXEC); non-Linux hosts use pins/answers/clang.json"))
+        CProbeSetting::Unavailable(OwnArc::from(
+            "hermetic live C compiler probes require Linux kernel-sealed execveat (MFD_EXEC); non-Linux hosts use pins/answers/clang.json",
+        ))
     }
     #[cfg(target_os = "linux")]
     {
@@ -714,14 +795,17 @@ pub fn open_command_c_probes_at_root(
         // Task publication and cleanup use the capability, while the compiler
         // mounts host paths. Both must designate the same store.
         if Path::new(home_parent).join(home_leaf).as_path() != store_dir {
-            return CProbeSetting::Unavailable(OwnArc::from("c-probe store path disagrees with home capability"));
+            return CProbeSetting::Unavailable(OwnArc::from(
+                "c-probe store path disagrees with home capability",
+            ));
         }
-        if let Err(e) = std::fs::create_dir_all(store_dir).and_then(|()| crate::include_reads::open_root(store_dir).map(drop)) {
+        if let Err(e) = std::fs::create_dir_all(store_dir)
+            .and_then(|()| crate::include_reads::open_root(store_dir).map(drop))
+        {
             let msg = (format_args!("c-probe home directory: {e}")).to_string();
             return CProbeSetting::Unavailable(OwnArc::from(msg.as_str()));
         }
-        let records: OwnArc<dyn CProbeStore> =
-            OwnArc::new(DirStore::build_scripts(store_dir));
+        let records: OwnArc<dyn CProbeStore> = OwnArc::new(DirStore::build_scripts(store_dir));
         let work_root = store_dir.join("native-work").join("c-probes");
         let shelf_root = store_dir.join("toolchain").join("clang");
         let (hermetic, clang_sha256) = match HermeticClangProbe::open_from_shelf_at_root(
@@ -777,16 +861,16 @@ pub fn c_probe_reply_now(
     let Some(parsed) = facts::parse_cc_probe_subject(subject) else {
         return Ok(None);
     };
-    if parsed.answerer != *active_answerer || parsed.clang != *active_clang || parsed.sdk != *active_sdk {
+    if parsed.answerer != *active_answerer
+        || parsed.clang != *active_clang
+        || parsed.sdk != *active_sdk
+    {
         return Ok(Some(None));
     }
     let Some(store) = store else {
         return Ok(None);
     };
-    let Some(bytes) = store
-        .get(&parsed.key)
-        .map_err(|e| own_fmt(format_args!("{e}")))?
-    else {
+    let Some(bytes) = store.get(&parsed.key).map_err(|e| own_fmt(format_args!("{e}")))? else {
         return Ok(Some(None));
     };
     let Ok(ans) = decode_answer(bytes.as_slice()) else {
@@ -823,7 +907,8 @@ impl Drop for TaskDirGuard {
 #[cfg(any(target_os = "linux", test))]
 fn resolve_source_date_epoch(env: &mut Vec<(&str, &str)>) -> Result<(), &'static str> {
     if let Some((_, val)) = env.iter().find(|(key, _)| *key == "SOURCE_DATE_EPOCH") {
-        if val.is_empty() || (val.len() > 1 && val.starts_with('0')) || val.parse::<u64>().is_err() {
+        if val.is_empty() || (val.len() > 1 && val.starts_with('0')) || val.parse::<u64>().is_err()
+        {
             return Err("invalid SOURCE_DATE_EPOCH");
         }
     } else {
@@ -839,7 +924,8 @@ impl HermeticClangProbe {
     }
 
     fn remaining(&self, began: std::time::Instant, stage: &str) -> Result<Duration, String> {
-        let Some(probe_rem) = self.deadline.checked_sub(began.elapsed()).filter(|d| !d.is_zero()) else {
+        let Some(probe_rem) = self.deadline.checked_sub(began.elapsed()).filter(|d| !d.is_zero())
+        else {
             return Err(own_fmt(format_args!("c-probe deadline exhausted {stage}")));
         };
         Ok(probe_rem)
@@ -856,7 +942,9 @@ impl HermeticClangProbe {
             Some(ContentId::of(SDK_ROOT_DOMAIN, probe.sdk_id.as_str().as_bytes()).0)
         };
         if probe.clang != self.shelf_digest || sdk_digest != self.sdk_digest {
-            return Err(String::from("c-probe key disagrees with configured clang or SDK identity"));
+            return Err(String::from(
+                "c-probe key disagrees with configured clang or SDK identity",
+            ));
         }
         let probe_began = std::time::Instant::now();
         self.remaining(probe_began, "before work dir setup")?;
@@ -864,7 +952,8 @@ impl HermeticClangProbe {
         let verified = self.ensure_verified(probe_began)?;
         self.remaining(probe_began, "before staging")?;
         let (dir_name, task_dir) = make_unique_task_dir(work_root)?;
-        let task_real = (format_args!("{}/{}", self.work_root.as_str(), dir_name.as_str())).to_string();
+        let task_real =
+            (format_args!("{}/{}", self.work_root.as_str(), dir_name.as_str())).to_string();
         let guard = TaskDirGuard { path: task_dir.clone(), cleaned: false };
 
         let run_res = {
@@ -913,15 +1002,18 @@ fn finish_with_cleanup<T>(
         (Ok(val), Ok(())) => Ok(val),
         (Ok(_), Err(clean_err)) => Err(clean_err),
         (Err(run_err), Ok(())) => Err(run_err),
-        (Err(run_err), Err(clean_err)) => Err(own_fmt(
-            format_args!("task-dir cleanup failed after probe error ({run_err}): {clean_err}"),
-        )),
+        (Err(run_err), Err(clean_err)) => Err(own_fmt(format_args!(
+            "task-dir cleanup failed after probe error ({run_err}): {clean_err}"
+        ))),
     }
 }
 
 #[cfg(target_os = "linux")]
 impl HermeticClangProbe {
-    #[expect(clippy::too_many_arguments, reason = "internal helper factoring result-bearing cleanup around probe execution")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal helper factoring result-bearing cleanup around probe execution"
+    )]
     fn run_in_task_dir<'b>(
         &self,
         probe: &CanonicalProbe<'_>,
@@ -936,14 +1028,19 @@ impl HermeticClangProbe {
         let mut placeholders = Vec::new();
         for (spelled, rel) in probe.input_rels.iter() {
             let Some(bytes) = input_bytes(rel.as_str()) else {
-                return Err(own_fmt(format_args!("c-probe input `{}` missing from OUT_DIR", rel.as_str())));
+                return Err(own_fmt(format_args!(
+                    "c-probe input `{}` missing from OUT_DIR",
+                    rel.as_str()
+                )));
             };
             let local_name = placeholder_filename(spelled.as_str());
-            crate::include_reads::validate(local_name.as_str())
-                .map_err(|e| own_fmt(format_args!("invalid probe input `{}`: {e}", local_name.as_str())))?;
+            crate::include_reads::validate(local_name.as_str()).map_err(|e| {
+                own_fmt(format_args!("invalid probe input `{}`: {e}", local_name.as_str()))
+            })?;
             let host_file = (format_args!("{task_real}/{}", local_name.as_str())).to_string();
-            std::fs::write(task_dir.join(local_name.as_str()), bytes)
-                .map_err(|e| own_fmt(format_args!("write probe input {}: {e}", host_file.as_str())))?;
+            std::fs::write(task_dir.join(local_name.as_str()), bytes).map_err(|e| {
+                own_fmt(format_args!("write probe input {}: {e}", host_file.as_str()))
+            })?;
             placeholders.push((spelled.as_str(), host_file));
         }
 
@@ -953,9 +1050,11 @@ impl HermeticClangProbe {
             for seg in segs.iter() {
                 let Segment::Placeholder(spelled) = seg else { continue };
                 if spelled.as_str().starts_with(c_tasks_probe::OUTPUT)
-                    && !placeholders.iter().any(|(k, _)| *k == spelled.as_str()) {
+                    && !placeholders.iter().any(|(k, _)| *k == spelled.as_str())
+                {
                     let local_name = placeholder_filename(spelled.as_str());
-                    let host_file = (format_args!("{task_real}/{}", local_name.as_str())).to_string();
+                    let host_file =
+                        (format_args!("{task_real}/{}", local_name.as_str())).to_string();
                     placeholders.push((spelled.as_str(), host_file));
                 }
             }
@@ -970,14 +1069,20 @@ impl HermeticClangProbe {
 
         let sdk_str = self.sdk_dir.as_ref().map(String::as_str);
         for segs in probe.exec_args.iter() {
-            let rendered = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice())?;
+            let rendered =
+                render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice())?;
             owned_args.push(rendered);
         }
         let mut arg_refs = Vec::with_capacity((owned_args.len() + 7).min(65_536));
         if matches!(probe.row.program.as_str(), "c++" | "clang++" | "g++") {
             arg_refs.push("--driver-mode=g++");
         }
-        arg_refs.extend_from_slice(&["-fintegrated-cc1", "--no-default-config", "-resource-dir", resource_dir.as_str()]);
+        arg_refs.extend_from_slice(&[
+            "-fintegrated-cc1",
+            "--no-default-config",
+            "-resource-dir",
+            resource_dir.as_str(),
+        ]);
         // Canonicalization refuses explicit sysroot flags. Place the implicit
         // root before guest arguments so neither "--" nor an option operand
         // such as "-D --sysroot" can consume or suppress it.
@@ -989,7 +1094,8 @@ impl HermeticClangProbe {
         // Build strictly ascending environment (`CLANG_ENV` + synchronized `SOURCE_DATE_EPOCH`).
         let mut owned_env = Vec::with_capacity((probe.exec_env.len()).min(65_536));
         for (k, segs) in probe.exec_env.iter() {
-            let value = render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice())?;
+            let value =
+                render_segments(segs.as_slice(), task_real, sdk_str, placeholders.as_slice())?;
             owned_env.push((k.as_str(), value));
         }
         // Always give Clang its own confined output directory as `TMPDIR` (ambient host `TMPDIR`
@@ -1005,17 +1111,23 @@ impl HermeticClangProbe {
         // Build hermetic roots: shelf (Tree), optional sdk (Tree), task dir (Output).
         let mut roots_vec = Vec::with_capacity((3).min(65_536));
         let mut mounts_vec = Vec::with_capacity((3).min(65_536));
-        roots_vec.push(Root { name: "clang shelf", kind: RootKind::Tree { tree: Digest(self.shelf_digest) } });
+        roots_vec.push(Root {
+            name: "clang shelf",
+            kind: RootKind::Tree { tree: Digest(self.shelf_digest) },
+        });
         mounts_vec.push(Mount { spelling: self.shelf_dir.as_bytes(), root: RootId(0) });
         if let (Some(sdk_dir), Some(sdk_digest)) = (sdk_str, self.sdk_digest) {
-            let id = RootId::from_index(roots_vec.len()).map_err(|e| own_fmt(format_args!("too many roots: {e:?}")))?;
+            let id = RootId::from_index(roots_vec.len())
+                .map_err(|e| own_fmt(format_args!("too many roots: {e:?}")))?;
             roots_vec.push(Root { name: "sdk", kind: RootKind::Tree { tree: Digest(sdk_digest) } });
             mounts_vec.push(Mount { spelling: sdk_dir.as_bytes(), root: id });
         }
-        let out_id = RootId::from_index(roots_vec.len()).map_err(|e| own_fmt(format_args!("too many roots: {e:?}")))?;
+        let out_id = RootId::from_index(roots_vec.len())
+            .map_err(|e| own_fmt(format_args!("too many roots: {e:?}")))?;
         roots_vec.push(Root { name: "c-probe output", kind: RootKind::Output });
         mounts_vec.push(Mount { spelling: task_real.as_bytes(), root: out_id });
-        let roots = Roots::new(roots_vec.as_slice()).map_err(|e| own_fmt(format_args!("c-probe roots refused: {e:?}")))?;
+        let roots = Roots::new(roots_vec.as_slice())
+            .map_err(|e| own_fmt(format_args!("c-probe roots refused: {e:?}")))?;
 
         let _ = roots;
         let run_rem = self.remaining(probe_began, "before clang execution")?;
@@ -1024,36 +1136,64 @@ impl HermeticClangProbe {
         // was computed. `verified.exec` itself is already a kernel-sealed immutable `memfd`.
         let pre_id = self.live_strategy_id()?;
         if pre_id != probe.answerer_id {
-            return Err(String::from("host runtime closure changed before probe execution (rule 21)"));
+            return Err(String::from(
+                "host runtime closure changed before probe execution (rule 21)",
+            ));
         }
         use std::os::fd::AsRawFd as _;
         use std::os::unix::process::CommandExt as _;
         let executable = format!("/proc/self/fd/{}", verified.exec.as_raw_fd());
         let mut command = std::process::Command::new(executable);
-        command.arg0(probe.row.program.as_str()).args(arg_refs.as_slice())
-            .current_dir(task_real).env_clear().envs(env_refs.iter().copied());
-        let reads: Vec<&str> = mounts_vec.iter().take(mounts_vec.len() - 1)
-            .map(|mount| std::str::from_utf8(mount.spelling).expect("UTF-8 mount")).collect();
+        command
+            .arg0(probe.row.program.as_str())
+            .args(arg_refs.as_slice())
+            .current_dir(task_real)
+            .env_clear()
+            .envs(env_refs.iter().copied());
+        let reads: Vec<&str> = mounts_vec
+            .iter()
+            .take(mounts_vec.len() - 1)
+            .map(|mount| std::str::from_utf8(mount.spelling).expect("UTF-8 mount"))
+            .collect();
         let policy = crate::confinement::Policy {
-            reads: &reads, list_roots: &[], writes: &[task_real], executable: self.clang_path.as_str(), sealed: true,
-            helpers: &[], helper_folders: &[], channels: &[],
-            memory: PROBE_MEMORY_BYTES, cpu: run_rem,
+            reads: &reads,
+            list_roots: &[],
+            writes: &[task_real],
+            executable: self.clang_path.as_str(),
+            sealed: true,
+            helpers: &[],
+            helper_folders: &[],
+            channels: &[],
+            memory: PROBE_MEMORY_BYTES,
+            cpu: run_rem,
         };
-        let ran = crate::native_script::run_confined(&mut command, run_rem, PROBE_MOST_STREAM as usize, PROBE_MOST_STREAM as usize, &policy)
-            .map_err(|e| match e {
-                crate::native_script::CaptureError::Stream { stdout, most } =>
-                    own_fmt(format_args!("{STREAM_OVERFLOW_PREFIX} {} exceeded {most} bytes", if stdout { "Stdout" } else { "Stderr" })),
-                e => own_fmt(format_args!("c-probe clang run failed: {e}")),
-            })?;
+        let ran = crate::native_script::run_confined(
+            &mut command,
+            run_rem,
+            PROBE_MOST_STREAM as usize,
+            PROBE_MOST_STREAM as usize,
+            &policy,
+        )
+        .map_err(|e| match e {
+            crate::native_script::CaptureError::Stream { stdout, most } => own_fmt(format_args!(
+                "{STREAM_OVERFLOW_PREFIX} {} exceeded {most} bytes",
+                if stdout { "Stdout" } else { "Stderr" }
+            )),
+            e => own_fmt(format_args!("c-probe clang run failed: {e}")),
+        })?;
         self.remaining(probe_began, "before post-exec runtime closure revalidation")?;
         let post_id = self.live_strategy_id()?;
         if post_id != probe.answerer_id {
-            return Err(String::from("host runtime closure changed during probe execution (rule 21)"));
+            return Err(String::from(
+                "host runtime closure changed during probe execution (rule 21)",
+            ));
         }
 
         let code = match ran.exit {
             Exit::Exited(code) => code,
-            Exit::Signaled(sig) => return Err(own_fmt(format_args!("c-probe clang-23 killed by signal {sig}"))),
+            Exit::Signaled(sig) => {
+                return Err(own_fmt(format_args!("c-probe clang-23 killed by signal {sig}")));
+            }
         };
 
         let raw_out = core::str::from_utf8(ran.stdout.as_slice())
@@ -1068,8 +1208,24 @@ impl HermeticClangProbe {
         // so user-produced preprocessor output (e.g. `clang-23: marker`) is never rewritten.
         let requested = probe.row.program.as_str();
         let placeholder_pairs = || placeholders.iter().map(|(key, path)| (*key, path.as_str()));
-        let stdout = normalize_reply(raw_out, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs());
-        let stderr = normalize_reply(raw_err, requested, self.clang_path.as_str(), self.shelf_dir.as_str(), task_real, sdk_str, placeholder_pairs());
+        let stdout = normalize_reply(
+            raw_out,
+            requested,
+            self.clang_path.as_str(),
+            self.shelf_dir.as_str(),
+            task_real,
+            sdk_str,
+            placeholder_pairs(),
+        );
+        let stderr = normalize_reply(
+            raw_err,
+            requested,
+            self.clang_path.as_str(),
+            self.shelf_dir.as_str(),
+            task_real,
+            sdk_str,
+            placeholder_pairs(),
+        );
         Ok(ProbeAnswer { code, stdout, stderr })
     }
 }
@@ -1117,15 +1273,22 @@ fn render_segments(
             Segment::SdkRoot => match sdk_dir {
                 Some(sdk) => out.push_str(sdk),
                 None => {
-                    return Err(String::from("c-probe references SDKROOT without a configured SDK root (rule 3)"));
+                    return Err(String::from(
+                        "c-probe references SDKROOT without a configured SDK root (rule 3)",
+                    ));
                 }
             },
             Segment::Mount => out.push_str("/package"),
             Segment::Placeholder(spelled) => {
-                if let Some((_, host_file)) = placeholders.iter().find(|(key, _)| *key == spelled.as_str()) {
+                if let Some((_, host_file)) =
+                    placeholders.iter().find(|(key, _)| *key == spelled.as_str())
+                {
                     out.push_str(host_file.as_str());
                 } else {
-                    return Err(own_fmt(format_args!("unbound c-probe placeholder `{}`", spelled.as_str())));
+                    return Err(own_fmt(format_args!(
+                        "unbound c-probe placeholder `{}`",
+                        spelled.as_str()
+                    )));
                 }
             }
         }
@@ -1137,12 +1300,11 @@ fn render_segments(
 /// nanoseconds with `pid` and `PROBE_SEQ` and retrying on `FsKind::Exists` so stale directories
 /// left by prior crashes never abort a valid probe.
 #[cfg(any(target_os = "linux", test))]
-fn make_unique_task_dir(
-    work_root: &Path,
-) -> Result<(String, PathBuf), String>
-{
-    let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| own_fmt(format_args!("c-probe clock: {e}")))?.as_nanos();
+fn make_unique_task_dir(work_root: &Path) -> Result<(String, PathBuf), String> {
+    let wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| own_fmt(format_args!("c-probe clock: {e}")))?
+        .as_nanos();
     let pid = process::id();
     for _ in 0..32u32 {
         let seq = PROBE_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1206,7 +1368,7 @@ fn own_fmt(args: fmt::Arguments<'_>) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn path_utf8(path: &Path, ) -> Result<SharedStr, String> {
+fn path_utf8(path: &Path) -> Result<SharedStr, String> {
     match path.to_str() {
         Some(s) => Ok(String::from(s)),
         None => Err(own_fmt(format_args!("{}: path is not UTF-8", path.display()))),
@@ -1227,11 +1389,15 @@ mod tests {
         assert!(feed_runtime_closure(&invalid, &mut |_| {}).is_err());
 
         let mut first = blake3::Hasher::new();
-        feed_runtime_closure(Path::new("/bin/true"), &mut |bytes| { first.update(bytes); })
-            .required("resolve host ELF loader");
+        feed_runtime_closure(Path::new("/bin/true"), &mut |bytes| {
+            first.update(bytes);
+        })
+        .required("resolve host ELF loader");
         let mut second = blake3::Hasher::new();
-        feed_runtime_closure(Path::new("/bin/true"), &mut |bytes| { second.update(bytes); })
-            .required("resolve host ELF loader again");
+        feed_runtime_closure(Path::new("/bin/true"), &mut |bytes| {
+            second.update(bytes);
+        })
+        .required("resolve host ELF loader again");
         assert_eq!(first.finalize(), second.finalize());
         std::fs::remove_dir_all(root).required("clean fixture");
     }

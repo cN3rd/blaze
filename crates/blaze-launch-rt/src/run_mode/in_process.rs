@@ -29,10 +29,10 @@ use std::thread;
 mod entry_thread;
 
 use blaze_code::record::Symbol as CodeSymbol;
+use blaze_launch::Slot;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::Symbol as WireSymbol;
 use blaze_launch::wire::tier_up::{TierUpRequest, TierUpUp};
-use blaze_launch::Slot;
 use blaze_run::{SlotId, Why};
 
 use crate::native_lib::RecordFiles;
@@ -42,9 +42,9 @@ use crate::table::{Event as Queued, Shared};
 
 use super::{
     Act, Bind, EagerOpenGate, EntryExit, Event, Handed, HostTableAt, JIT_ENTRY_STACK_BYTES,
-    MOST_SLOTS, Memory as _, NativeExpect, NativeMemory, NativeStart,
-    Plant, Ready, ReadyGuard, RecordSource, RunMode, RunModeError, Stop, TICK_MS, WhyText, boot_image_rt,
-    call_entry_with, load_eager_native, load_lazy_native, now, open_native_for_boot_image, personality,
+    MOST_SLOTS, Memory as _, NativeExpect, NativeMemory, NativeStart, Plant, Ready, ReadyGuard,
+    RecordSource, RunMode, RunModeError, Stop, TICK_MS, WhyText, boot_image_rt, call_entry_with,
+    load_eager_native, load_lazy_native, now, open_native_for_boot_image, personality,
 };
 
 /// Result of an in-process JIT execution run.
@@ -129,10 +129,7 @@ impl InProcessBridge {
             promote_ring,
             promote_msg_id: AtomicU64::new(1),
             slot_symbols: Mutex::new(BTreeMap::new()),
-            parent_inbox: Mutex::new(ParentInbox {
-                bytes: VecDeque::new(),
-                guest_closed: false,
-            }),
+            parent_inbox: Mutex::new(ParentInbox { bytes: VecDeque::new(), guest_closed: false }),
             parent_wake: Condvar::new(),
             guest_link: Mutex::new(GuestLink {
                 shared: None,
@@ -246,13 +243,13 @@ impl InProcessBridge {
                 continue;
             };
             let msg_id = self.promote_msg_id.fetch_add(1, Ordering::Relaxed);
-            let req_msg = TierUpUp::Request(TierUpRequest {
-                slot: Slot(slot_idx),
-                symbol: WireSymbol(sym),
-            });
+            let req_msg =
+                TierUpUp::Request(TierUpRequest { slot: Slot(slot_idx), symbol: WireSymbol(sym) });
             if let Err(why) = req_msg.encode_into(msg_id, out) {
                 out.truncate(before);
-                self.record_runtime_error(format!("encoding tier-up request for slot {slot_idx} failed: {why:?}"));
+                self.record_runtime_error(format!(
+                    "encoding tier-up request for slot {slot_idx} failed: {why:?}"
+                ));
                 self.request_stop();
                 return None;
             }
@@ -262,16 +259,18 @@ impl InProcessBridge {
 
     /// Waits up to `timeout` until guest bytes, a [`ShmPromoteRing`] hot-promotion request, or
     /// guest close is observed, then appends all available bytes into `into`.
-    pub fn recv_into(
-        &self,
-        into: &mut Vec<u8>,
-        timeout: Duration,
-    ) -> InProcessRecv {
+    pub fn recv_into(&self, into: &mut Vec<u8>, timeout: Duration) -> InProcessRecv {
         self.recv_into_sink(into, timeout)
     }
 
-    fn recv_into_sink(&self, into: &mut impl blaze_launch::sink::Bytes, timeout: Duration) -> InProcessRecv {
-        let Some(promoted_bytes) = self.drain_promote_reqs_into(into) else { return InProcessRecv::Closed };
+    fn recv_into_sink(
+        &self,
+        into: &mut impl blaze_launch::sink::Bytes,
+        timeout: Duration,
+    ) -> InProcessRecv {
+        let Some(promoted_bytes) = self.drain_promote_reqs_into(into) else {
+            return InProcessRecv::Closed;
+        };
         if promoted_bytes > 0 {
             // Also sweep any immediately queued inbox bytes so a single turn sees both.
             if let Ok(mut inbox) = self.parent_inbox.lock() {
@@ -293,7 +292,9 @@ impl InProcessBridge {
         // lost wakeup between the initial drain and entering `wait_timeout`.
         if self.promote_ring.has_ready_request() {
             drop(inbox);
-            let Some(extra) = self.drain_promote_reqs_into(into) else { return InProcessRecv::Closed };
+            let Some(extra) = self.drain_promote_reqs_into(into) else {
+                return InProcessRecv::Closed;
+            };
             if extra > 0 {
                 return InProcessRecv::Bytes(extra);
             }
@@ -315,7 +316,11 @@ impl InProcessBridge {
 
         // Drain any `ShmPromoteRing` requests that triggered the wakeup (strict lock hierarchy).
         let Some(promoted_after) = self.drain_promote_reqs_into(into) else {
-            return if from_inbox == 0 { InProcessRecv::Closed } else { InProcessRecv::Bytes(from_inbox) };
+            return if from_inbox == 0 {
+                InProcessRecv::Closed
+            } else {
+                InProcessRecv::Bytes(from_inbox)
+            };
         };
         let total = from_inbox + promoted_after;
         if total > 0 {
@@ -348,7 +353,9 @@ impl InProcessBridge {
         let wait_res = self.parent_wake.wait_timeout(inbox, timeout);
         match wait_res {
             Ok((inbox, _)) => {
-                !inbox.bytes.is_empty() || inbox.guest_closed || self.promote_ring.has_ready_request()
+                !inbox.bytes.is_empty()
+                    || inbox.guest_closed
+                    || self.promote_ring.has_ready_request()
             }
             Err(_) => true,
         }
@@ -428,7 +435,9 @@ impl Drop for GuestCloseGuard<'_> {
 
 /// Builds process-lifetime `(argc, argv)` from explicit guest arguments (avoiding host `blaze`
 /// CLI `argv` leakage into `Handed::CMain` guest programs).
-pub(super) fn build_guest_args(guest_args: &[&str]) -> Result<(c_int, *const *const c_char), RunModeError> {
+pub(super) fn build_guest_args(
+    guest_args: &[&str],
+) -> Result<(c_int, *const *const c_char), RunModeError> {
     let argc = c_int::try_from(guest_args.len())
         .map_err(|_| RunModeError::BootImage { why: "guest argument count exceeds C int" })?;
     // No process-lifetime allocation until even the last argument is valid.
@@ -441,7 +450,9 @@ pub(super) fn build_guest_args(guest_args: &[&str]) -> Result<(c_int, *const *co
             .map_err(|_| RunModeError::BootImage { why: "guest argument contains a NUL byte" })?;
         args.push(cstr.into_raw().cast_const());
     }
-    { args.push(core::ptr::null()); }
+    {
+        args.push(core::ptr::null());
+    }
     let args = args;
     let (argv, _, _) = args.into_raw_parts();
     Ok((argc, argv.cast_const()))
@@ -469,7 +480,10 @@ impl Drop for EntryAdoption {
 /// - Executes guest `entry` on a dedicated 64 MiB thread and joins it through TLS destruction
 ///   before flushing final call counts to `bridge` and stopping `control_in_process`. Returns
 ///   `Ok(status)` (or `Err(RunModeError::Unwound)` on uncaught guest panic).
-#[expect(clippy::too_many_arguments, reason = "in-process JIT runtime entry edge: each argument one handle or boot parameter")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "in-process JIT runtime entry edge: each argument one handle or boot parameter"
+)]
 pub fn run_in_process<S, B, F, O, T>(
     bridge: &InProcessBridge,
     source: &S,
@@ -598,7 +612,8 @@ where
                     // table and stable host. Both locals remain in place through
                     // call_entry_with. bstd's guest::Entered clears the thread's Run
                     // on return or unwind, before either local is dropped.
-                    let at = unsafe { HostTableAt::new(core::ptr::NonNull::from(table_ref).cast()) };
+                    let at =
+                        unsafe { HostTableAt::new(core::ptr::NonNull::from(table_ref).cast()) };
                     Handed::Hosted(at)
                 }
             };
@@ -664,7 +679,10 @@ fn fail_in_process_control(
     shared.stop();
 }
 
-#[expect(clippy::too_many_arguments, reason = "zero-socket control loop receives handoffs, bridge, optional boot image, and eager native bridge")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "zero-socket control loop receives handoffs, bridge, optional boot image, and eager native bridge"
+)]
 fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
     registry: &Arc<crate::unwind_reg::RunRegistry>,
     bridge: &InProcessBridge,
@@ -695,7 +713,9 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         Err(why) => return ready.send(Err(why)),
     };
     #[cfg(target_os = "macos")]
-    if let Err(why) = memory.install_arg_getters(darwin_args.0, core::ptr::with_exposed_provenance(darwin_args.1)) {
+    if let Err(why) =
+        memory.install_arg_getters(darwin_args.0, core::ptr::with_exposed_provenance(darwin_args.1))
+    {
         return ready.send(Err(why));
     }
     let shared = Arc::clone(&memory.shared);
@@ -712,7 +732,13 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
     if let Some((image_path, image_digest)) = boot_image {
         acts.clear();
         if let Err(why) = boot_image_rt::load_repeated_boot_image(
-            source, image_path, image_digest, entry_symbol, &mut mode, &mut memory, |memory| {
+            source,
+            image_path,
+            image_digest,
+            entry_symbol,
+            &mut mode,
+            &mut memory,
+            |memory| {
                 if let Some(start) = native {
                     open_native_for_boot_image(start, source, &mut open_gate, memory)?;
                 }
@@ -772,8 +798,9 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         let told = match event {
             Queued::Need { slot, thread, row } => {
                 waiting.push(SlotId(slot.0), thread, row);
-                mode.on(Event::Tick(now), &mut acts)
-                    .and_then(|()| mode.on(Event::Fired { thread, slot: SlotId(slot.0) }, &mut acts))
+                mode.on(Event::Tick(now), &mut acts).and_then(|()| {
+                    mode.on(Event::Fired { thread, slot: SlotId(slot.0) }, &mut acts)
+                })
             }
             Queued::Frame(bytes) if bytes.is_empty() => mode.on(Event::Tick(now), &mut acts),
             Queued::Frame(bytes) => mode.on(Event::Frame(&bytes), &mut acts),
@@ -795,7 +822,8 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         };
         if let Err(why) = told {
             let mut msg = String::new();
-            let _ = write!(&mut msg, "in-process JIT runtime stopped: its code could not come: {why}");
+            let _ =
+                write!(&mut msg, "in-process JIT runtime stopped: its code could not come: {why}");
             fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
             return;
         }
@@ -812,7 +840,9 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                 Act::Place { slot, record } => {
                     mode.place(slot, record, source, &mut memory, Plant::None, &mut acts)
                 }
-                Act::Promote { slot, record } => mode.promote(slot, record, source, &mut memory, Plant::None),
+                Act::Promote { slot, record } => {
+                    mode.promote(slot, record, source, &mut memory, Plant::None)
+                }
                 Act::InstallOsr { slot, header, record } => {
                     mode.install_osr(slot, header, record, source, &mut memory)
                 }
@@ -822,7 +852,8 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                 Act::HotPatch => mode.apply_hot_patch(source, &mut memory, Plant::None),
                 Act::UpdateBlob => mode.apply_update_blob(&mut memory),
                 Act::Wake { thread, slot } => {
-                    if !waiting.wake(slot, thread, |row| shared.waiters.answer(row, Answer::Bound)) {
+                    if !waiting.wake(slot, thread, |row| shared.waiters.answer(row, Answer::Bound))
+                    {
                         let mut msg = String::new();
                         let _ = write!(
                             &mut msg,
@@ -845,7 +876,10 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                                 mode.parent_said()
                             );
                         }
-                        Why::Refused(_) | Why::Panicked | Why::Overran { .. } | Why::Unresolved { .. } => {
+                        Why::Refused(_)
+                        | Why::Panicked
+                        | Why::Overran { .. }
+                        | Why::Unresolved { .. } => {
                             let _ = write!(
                                 &mut msg,
                                 "the program called function {symbol} (slot {}), which has no code: {}",
@@ -866,7 +900,8 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                     fail_in_process_control(bridge, &shared, &mut waiting, &mut ready, msg);
                     return;
                 }
-                Act::Native { record } => match core::mem::replace(&mut expect, NativeExpect::None) {
+                Act::Native { record } => match core::mem::replace(&mut expect, NativeExpect::None)
+                {
                     NativeExpect::Eager { record: named, .. } if named == record => {
                         match load_eager_native(record, &mut mode, &mut open_gate, &mut memory) {
                             Ok(loaded) => {
@@ -881,8 +916,9 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                         }
                     }
                     NativeExpect::Lazy { record: named } if named == record => {
-                        load_lazy_native(&mut mode, source, &mut memory)
-                            .and_then(|loaded| shared.publish_lazy_inits(loaded).map_err(RunModeError::Native))
+                        load_lazy_native(&mut mode, source, &mut memory).and_then(|loaded| {
+                            shared.publish_lazy_inits(loaded).map_err(RunModeError::Native)
+                        })
                     }
                     NativeExpect::None | NativeExpect::Eager { .. } | NativeExpect::Lazy { .. } => {
                         let mut msg = String::new();
@@ -905,7 +941,9 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
                 return;
             }
             if matches!(act, Act::Promote { .. } | Act::HotPatch) {
-                mode.drain_cleared_promote_slots(|wire| bridge.promote_ring().clear_pending(wire.0));
+                mode.drain_cleared_promote_slots(|wire| {
+                    bridge.promote_ring().clear_pending(wire.0)
+                });
             }
         }
 
@@ -918,9 +956,13 @@ fn control_in_process<S: RecordSource + RecordFiles, B: Bind>(
         }
         // Push hot-function promotion requests lock-free into `ShmPromoteRing` (zero socket I/O).
         mode.drain_cleared_promote_slots(|wire| bridge.promote_ring().clear_pending(wire.0));
-        match mode.poll_hot_counters_into_ring(&mut memory, bridge.promote_ring(), |wire_slot, sym| {
-            bridge.record_slot_symbol(wire_slot.0, sym.0);
-        }) {
+        match mode.poll_hot_counters_into_ring(
+            &mut memory,
+            bridge.promote_ring(),
+            |wire_slot, sym| {
+                bridge.record_slot_symbol(wire_slot.0, sym.0);
+            },
+        ) {
             Ok(queued) if queued > 0 => bridge.notify_parent_promote(),
             Ok(_) => {}
             Err(why) => {
@@ -956,7 +998,8 @@ mod tests {
     fn hosted_setup_error_defers_mutator_end_until_tls_cleanup() {
         use crate::table::Told;
         crate::stub_wait::tests::direct();
-        let waiters = crate::stub_wait::Waiters::reserve(core::num::NonZeroU32::MIN).expect("reserve");
+        let waiters =
+            crate::stub_wait::Waiters::reserve(core::num::NonZeroU32::MIN).expect("reserve");
         let shared = Arc::new(Shared::new(0, 0, 0, 0, 0..0, waiters));
         let thread = entry_thread::run(JIT_ENTRY_STACK_BYTES, || {
             let setup = || -> Result<(), &'static str> {
@@ -965,13 +1008,21 @@ mod tests {
                 Err("host setup failed")
             };
             assert_eq!(setup(), Err("host setup failed"));
-            let Some(Queued::Thread(Told::Began { thread, .. })) = shared.wait_timeout(Duration::from_millis(1)) else {
+            let Some(Queued::Thread(Told::Began { thread, .. })) =
+                shared.wait_timeout(Duration::from_millis(1))
+            else {
                 panic!("missing guest adoption");
             };
-            assert!(shared.wait_timeout(Duration::from_millis(1)).is_none(), "mutator ended before guest TLS teardown");
+            assert!(
+                shared.wait_timeout(Duration::from_millis(1)).is_none(),
+                "mutator ended before guest TLS teardown"
+            );
             thread
-        }).expect("joined guest");
-        assert!(matches!(shared.wait_timeout(Duration::from_millis(1)), Some(Queued::Thread(Told::Ended { thread: id })) if id == thread));
+        })
+        .expect("joined guest");
+        assert!(
+            matches!(shared.wait_timeout(Duration::from_millis(1)), Some(Queued::Thread(Told::Ended { thread: id })) if id == thread)
+        );
     }
 
     #[test]
@@ -991,7 +1042,9 @@ mod tests {
                 let clock = Monotonic::new();
                 let row = shared.waiters.claim(64, 0).expect("one free row");
                 shared.ring();
-                if shared.waiters.wait(row, Deadline::after(clock.now(), BOUND), &clock) == Ok(Answer::Bound) {
+                if shared.waiters.wait(row, Deadline::after(clock.now(), BOUND), &clock)
+                    == Ok(Answer::Bound)
+                {
                     shared.waiters.release(row);
                     self.bound.store(true, Ordering::Release);
                 }
@@ -1003,12 +1056,14 @@ mod tests {
 
         crate::stub_wait::tests::direct();
         for exit in [EntryExit::Returned(7), EntryExit::Unwound] {
-            let waiters = crate::stub_wait::Waiters::reserve(NonZeroU32::new(2).expect("two rows")).expect("reserve");
+            let waiters = crate::stub_wait::Waiters::reserve(NonZeroU32::new(2).expect("two rows"))
+                .expect("reserve");
             let shared = Arc::new(Shared::new(0, 0, 0, 0, 0..0, waiters));
             let bound = Arc::new(AtomicBool::new(false));
             thread::scope(|scope| {
                 let control = scope.spawn(|| {
-                    let Some(Queued::Need { slot: Slot(64), row, .. }) = shared.wait_timeout(BOUND) else {
+                    let Some(Queued::Need { slot: Slot(64), row, .. }) = shared.wait_timeout(BOUND)
+                    else {
                         panic!("expected a TLS first call before shutdown");
                     };
                     assert!(!shared.is_stopping());
@@ -1022,11 +1077,16 @@ mod tests {
                 // Match the CLI runner, whose stack was large enough to skip the old spawn.
                 let caller = thread::Builder::new()
                     .stack_size(JIT_ENTRY_STACK_BYTES)
-                    .spawn_scoped(scope, || run_entry_and_stop(&shared, || {
-                        let call = FirstCall { shared: Arc::clone(&shared), bound: Arc::clone(&bound) };
-                        LAST_CALL.with(|cell| assert!(cell.set(call).is_ok()));
-                        Ok(exit)
-                    }))
+                    .spawn_scoped(scope, || {
+                        run_entry_and_stop(&shared, || {
+                            let call = FirstCall {
+                                shared: Arc::clone(&shared),
+                                bound: Arc::clone(&bound),
+                            };
+                            LAST_CALL.with(|cell| assert!(cell.set(call).is_ok()));
+                            Ok(exit)
+                        })
+                    })
                     .expect("large caller");
                 let outcome = caller.join().expect("caller");
                 control.join().expect("control served the destructor");
@@ -1064,15 +1124,11 @@ mod tests {
         let mut inbox = Vec::new();
         let recv = bridge.recv_into_sink(&mut inbox, Duration::from_millis(50));
         assert!(matches!(recv, InProcessRecv::Bytes(n) if n > 0));
-        let (item, consumed) = blaze_launch::wire::split(inbox.as_slice())
-            .expect("valid frame")
-            .expect("whole frame");
+        let (item, consumed) =
+            blaze_launch::wire::split(inbox.as_slice()).expect("valid frame").expect("whole frame");
         assert_eq!(consumed, inbox.as_slice().len());
         let (_, up) = TierUpUp::decode(item).expect("decode TierUpUp");
-        assert_eq!(
-            up,
-            TierUpUp::Request(TierUpRequest { slot: Slot(7), symbol: WireSymbol(sym) })
-        );
+        assert_eq!(up, TierUpUp::Request(TierUpRequest { slot: Slot(7), symbol: WireSymbol(sym) }));
         assert_eq!(bridge.promote_ring().stats().req_popped_total, 1);
     }
 
@@ -1090,7 +1146,10 @@ mod tests {
 
         bridge.close_guest();
         assert!(!bridge.send_to_guest(b"after-close"));
-        assert_eq!(bridge.recv_into_sink(&mut inbox, Duration::from_millis(50)), InProcessRecv::Closed);
+        assert_eq!(
+            bridge.recv_into_sink(&mut inbox, Duration::from_millis(50)),
+            InProcessRecv::Closed
+        );
     }
 
     #[test]
@@ -1111,7 +1170,10 @@ mod tests {
         assert!(bridge.wait_parent_readable(Duration::from_millis(10)));
 
         let mut inbox = Vec::new();
-        assert_eq!(bridge.recv_into_sink(&mut inbox, Duration::from_millis(10)), InProcessRecv::Bytes(4));
+        assert_eq!(
+            bridge.recv_into_sink(&mut inbox, Duration::from_millis(10)),
+            InProcessRecv::Bytes(4)
+        );
         assert_eq!(inbox.as_slice(), b"ping");
         assert!(!bridge.has_parent_readable());
 

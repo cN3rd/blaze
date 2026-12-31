@@ -79,7 +79,9 @@ impl fmt::Display for SurfaceError {
             SurfaceError::NoLocal { local } => {
                 write!(f, "the local item {local} is no number of this task's table")
             }
-            SurfaceError::LocalsFull => f.write_str("a task's table of local items would pass u32::MAX"),
+            SurfaceError::LocalsFull => {
+                f.write_str("a task's table of local items would pass u32::MAX")
+            }
         }
     }
 }
@@ -120,10 +122,16 @@ impl fmt::Display for BuildError {
                 write!(f, "a byte range of item {index} runs past the item's length")
             }
             BuildError::Twice { table, key } => {
-                write!(f, "the table {table} would hold two rows for one slot, the second of {key:x}")
+                write!(
+                    f,
+                    "the table {table} would hold two rows for one slot, the second of {key:x}"
+                )
             }
             BuildError::Unknown { table, key } => {
-                write!(f, "a row of the table {table} names the crate {key:x}, which the graph does not hold")
+                write!(
+                    f,
+                    "a row of the table {table} names the crate {key:x}, which the graph does not hold"
+                )
             }
             BuildError::Disagrees { table, what } => {
                 write!(f, "the table {table} was given two values that differ: {what}")

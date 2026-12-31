@@ -54,12 +54,19 @@ fn main() {}
 /// (not checked), each printed.
 fn verdicts() -> Vec<(&'static str, Option<bool>)> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/awo/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "awo", dir: "/awo/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "awo",
+        dir: "/awo/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -67,9 +74,23 @@ fn verdicts() -> Vec<(&'static str, Option<bool>)> {
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        )
+    };
     let mut out = Vec::new();
-    for name in ["by_signature", "by_signature_twin", "by_generics", "by_generics_twin", "tempo_shape", "tempo_shape_twin"] {
+    for name in [
+        "by_signature",
+        "by_signature_twin",
+        "by_generics",
+        "by_generics_twin",
+        "tempo_shape",
+        "tempo_shape_twin",
+    ] {
         let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
         println!("{name}: types clean {}, {v:?}", types.is_clean());
         assert!(types.is_clean(), "`{name}`'s types: {types:?}");

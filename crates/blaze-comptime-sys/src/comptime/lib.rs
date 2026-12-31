@@ -20,7 +20,6 @@
 // #![deny(blaze::implicit_allocator)]
 // #![deny(blaze::process_static)]
 
-
 #[cfg(feature = "protocol")]
 mod call;
 #[cfg(feature = "protocol")]
@@ -57,15 +56,15 @@ pub use call::{Answer, Call, CallKind, ClockKind, FileKind, Stream, SysError, Wa
 pub use equal::{Difference, Outcome, first_difference};
 #[cfg(feature = "protocol")]
 pub use grant::{
-    BuildScriptOpts, CallKey, Clock, Deadline, EnvGrant, EnvValue, Fuel, Grants, GrantsError, OutputCaps, ProcMacroOpts, RunKind,
-    Seed, Spawns,
+    BuildScriptOpts, CallKey, Clock, Deadline, EnvGrant, EnvValue, Fuel, Grants, GrantsError,
+    OutputCaps, ProcMacroOpts, RunKind, Seed, Spawns,
 };
 #[cfg(feature = "protocol")]
 pub use guest::{Guest, GuestEffect, GuestError, GuestEvent, GuestOpts, GuestState, fits};
 #[cfg(feature = "protocol")]
 pub use host::{
-    Crash, Done, Effect, Ended, Event, EventKind, Fact, FactKind, Facts, Finding, Findings, Found, Grant, Host, HostError, HostOpts,
-    HostState, Nanos, OutFile, RunOutput,
+    Crash, Done, Effect, Ended, Event, EventKind, Fact, FactKind, Facts, Finding, Findings, Found,
+    Grant, Host, HostError, HostOpts, HostState, Nanos, OutFile, RunOutput,
 };
 pub use impl_for::{
     AssocItemKind, AssocItemTemplate, ExistingAssocItem, ExpandedAssocItem, ExpandedAssocList,

@@ -44,7 +44,11 @@ fn borrow_of_call(cell: bool, promotable: bool) -> (crate::Checked<'static>, cra
     fx.auto(freeze);
     fx.lang(LangItem::Freeze, freeze);
     let u64_ = fx.ty(PNode::Uint(UintTy::U64));
-    let vt = fx.strukt("RawWakerVTable", 0, &[("clone", u64_), ("wake", u64_), ("wake_by_ref", u64_), ("drop", u64_)]);
+    let vt = fx.strukt(
+        "RawWakerVTable",
+        0,
+        &[("clone", u64_), ("wake", u64_), ("wake_by_ref", u64_), ("drop", u64_)],
+    );
     let vt_ty = fx.adt(vt, &[]);
     let p0 = fx.param(0);
     let uc = fx.strukt("UnsafeCell", 1, &[("value", p0)]);
@@ -90,7 +94,11 @@ fn raw_waker_vtable_new_is_promoted() {
     let (c, r) = borrow_of_call(false, true);
     assert_eq!(&c.promoted[..], &[r][..], "`&RawWakerVTable::new(..)` is a promoted borrow");
     let (c, _) = borrow_of_call(false, false);
-    assert!(c.promoted.is_empty(), "a call of a fn not marked `#[rustc_promotable]` is not promoted: {:?}", c.promoted);
+    assert!(
+        c.promoted.is_empty(),
+        "a call of a fn not marked `#[rustc_promotable]` is not promoted: {:?}",
+        c.promoted
+    );
 }
 
 /// NOT PROMOTED: `&cell(1)` of a `#[rustc_promotable]` fn whose value holds an `UnsafeCell`
@@ -99,7 +107,11 @@ fn raw_waker_vtable_new_is_promoted() {
 #[test]
 fn a_cell_is_not_promoted() {
     let (c, _) = borrow_of_call(true, true);
-    assert!(c.promoted.is_empty(), "a value with interior mutability is never promoted: {:?}", c.promoted);
+    assert!(
+        c.promoted.is_empty(),
+        "a value with interior mutability is never promoted: {:?}",
+        c.promoted
+    );
 }
 
 /// SHARED AUTOREF PROMOTION: `Fork::B.boxed()` autorefs `Fork::B` via
@@ -129,7 +141,8 @@ fn shared_autoref_of_unit_variant_is_promoted() {
     let p0 = fx.param(0);
     let uc = fx.strukt("UnsafeCell", 1, &[("value", p0)]);
     let uc_p0 = fx.adt(uc, &[p0]);
-    let neg = fx.imp("!Freeze for UnsafeCell<T>", 1, uc_p0, Some((freeze, &[])), &[], Default::default());
+    let neg =
+        fx.imp("!Freeze for UnsafeCell<T>", 1, uc_p0, Some((freeze, &[])), &[], Default::default());
     fx.set_polarity(neg, ImplPolarity::Negative);
     let uc_u64 = fx.adt(uc, &[u64_]);
     let cell_s = fx.strukt("Cell", 0, &[("value", uc_u64)]);
@@ -201,7 +214,8 @@ fn const_field_projection_is_promoted_when_base_is_promotable_freeze() {
     let p0 = fx.param(0);
     let uc = fx.strukt("UnsafeCell", 1, &[("value", p0)]);
     let uc_p0 = fx.adt(uc, &[p0]);
-    let neg = fx.imp("!Freeze for UnsafeCell<T>", 1, uc_p0, Some((freeze, &[])), &[], Default::default());
+    let neg =
+        fx.imp("!Freeze for UnsafeCell<T>", 1, uc_p0, Some((freeze, &[])), &[], Default::default());
     fx.set_polarity(neg, ImplPolarity::Negative);
     let uc_u8 = fx.adt(uc, &[u8_]);
     let cell_pair_ty = fx.tuple(&[uc_u8, u8_]);
@@ -246,7 +260,11 @@ fn const_field_projection_is_promoted_when_base_is_promotable_freeze() {
     let root = bb.block(&[], Some(r));
     let c = check_body(&fx, &bb, f_cell, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "f_cell checks clean: {:?}", c.diags);
-    assert!(c.promoted.is_empty(), "field of `!Freeze` base must not be promoted: {:?}", c.promoted);
+    assert!(
+        c.promoted.is_empty(),
+        "field of `!Freeze` base must not be promoted: {:?}",
+        c.promoted
+    );
 
     // Case 4: `&REF_CONST.bytes` -> auto-derefs `&AlignedBytes`, NOT promoted.
     let mut bb = Bb::new();
@@ -352,7 +370,8 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
     // enum NotFreezeEnum { Unit }; impl !Freeze for NotFreezeEnum
     let (nf_enum, _) = fx.enum_("NotFreezeEnum", 0, &[("Unit", &[])]);
     let nf_enum_ty = fx.adt(nf_enum, &[]);
-    let neg_nf = fx.imp("!Freeze for NotFreezeEnum", 0, nf_enum_ty, Some((freeze, &[])), &[], [].into());
+    let neg_nf =
+        fx.imp("!Freeze for NotFreezeEnum", 0, nf_enum_ty, Some((freeze, &[])), &[], [].into());
     fx.set_polarity(neg_nf, ImplPolarity::Negative);
     let ref_nf_enum = fx.r(Mutbl::Not, nf_enum_ty);
 
@@ -441,7 +460,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_wrapper, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[r][..], "`&Wrapper {{ ct: CrateType::Bin }}` must be promoted");
+        assert_eq!(
+            &c.promoted[..],
+            &[r][..],
+            "`&Wrapper {{ ct: CrateType::Bin }}` must be promoted"
+        );
     }
 
     // Negative 1: `&CrateType::Other(mk_drop())` -> NOT promoted (active variant holds `DropStr`).
@@ -455,7 +478,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_other, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "Drop variant `&CrateType::Other(mk_drop())` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "Drop variant `&CrateType::Other(mk_drop())` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 2: `&Mixed::StructDirty { s: mk_drop() }` -> NOT promoted.
@@ -468,7 +495,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_mixed_sdirty, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "Drop struct variant must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "Drop struct variant must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 3: `&OptCell::Some(mk_uc(1))` -> NOT promoted (`!Freeze` argument).
@@ -483,7 +514,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_opt_some, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`!Freeze` variant `&OptCell::Some(..)` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`!Freeze` variant `&OptCell::Some(..)` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 4: `&DropEnum::Unit` (`impl Drop for DropEnum`) -> NOT promoted.
@@ -494,7 +529,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_drop_enum, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "enum with explicit `impl Drop` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "enum with explicit `impl Drop` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 5: `&NotFreezeEnum::Unit` (`impl !Freeze for NotFreezeEnum`) -> NOT promoted.
@@ -505,7 +544,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_nf_enum, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "enum with explicit `impl !Freeze` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "enum with explicit `impl !Freeze` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 6: `&UnsafeCell { value: 1 }` (struct literal of `!Freeze` ADT) -> NOT promoted.
@@ -517,7 +560,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_uc_lit, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "struct literal of `!Freeze` ADT must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "struct literal of `!Freeze` ADT must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 7: `&DropWrapper { ct: CrateType::Bin }` (`impl Drop for DropWrapper`) -> NOT promoted.
@@ -529,7 +576,11 @@ fn value_based_enum_variant_promotion_and_soundness_controls() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_drop_wrapper, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "struct with explicit `impl Drop` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "struct with explicit `impl Drop` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 }
 
@@ -567,7 +618,11 @@ fn nested_shared_ref_to_const_is_promoted() {
         let root = bb.block(&[], Some(outer));
         let c = check_body(&fx, &bb, f_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.contains(&outer), "outer `&[(3, &PARTS)]` must be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.contains(&outer),
+            "outer `&[(3, &PARTS)]` must be promoted: {:?}",
+            c.promoted
+        );
         assert!(c.promoted.contains(&r_parts), "inner `&PARTS` must be promoted: {:?}", c.promoted);
     }
 
@@ -625,7 +680,12 @@ fn shared_index_base_and_non_capturing_closure_are_promoted() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_idx_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[idx][..], "`&[3u8][i]` must promote the index base: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[idx][..],
+            "`&[3u8][i]` must promote the index base: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 1: `&mut [3u8][i]` must NOT promote.
@@ -716,8 +776,10 @@ fn mut_empty_array_is_promoted_and_non_empty_or_side_effect_is_not() {
     let f_autoref_empty = fx.func("f_autoref_empty", 0, &[], mut_slice_u8, Default::default());
     let f_ref_repeat_zero = fx.func("f_ref_repeat_zero", 0, &[], mut_arr0_u8, Default::default());
     let f_ref_nonempty = fx.func("f_ref_nonempty", 0, &[], mut_arr1_u8, Default::default());
-    let f_autoref_nonempty = fx.func("f_autoref_nonempty", 0, &[], mut_slice_u8, Default::default());
-    let f_repeat_side_effect = fx.func("f_repeat_side_effect", 0, &[], mut_arr0_u8, Default::default());
+    let f_autoref_nonempty =
+        fx.func("f_autoref_nonempty", 0, &[], mut_slice_u8, Default::default());
+    let f_repeat_side_effect =
+        fx.func("f_repeat_side_effect", 0, &[], mut_arr0_u8, Default::default());
     let f_repeat_local = fx.func("f_repeat_local", 0, &[u8_], mut_arr0_u8, Default::default());
     fx.finish();
 
@@ -740,7 +802,12 @@ fn mut_empty_array_is_promoted_and_non_empty_or_side_effect_is_not() {
         let root = bb.block(&[], Some(call));
         let c = check_body(&fx, &bb, f_autoref_empty, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[arr][..], "`[].as_mut_slice()` must promote receiver: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[arr][..],
+            "`[].as_mut_slice()` must promote receiver: {:?}",
+            c.promoted
+        );
     }
 
     // Positive 3: `&mut [0u8; 0]` promotes when element is promotable.
@@ -778,7 +845,11 @@ fn mut_empty_array_is_promoted_and_non_empty_or_side_effect_is_not() {
         let root = bb.block(&[], Some(call));
         let c = check_body(&fx, &bb, f_autoref_nonempty, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`[1u8].as_mut_slice()` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`[1u8].as_mut_slice()` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 3: `&mut [side_effect(); 0]` must NOT promote.
@@ -793,7 +864,11 @@ fn mut_empty_array_is_promoted_and_non_empty_or_side_effect_is_not() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_repeat_side_effect, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&mut [side_effect(); 0]` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&mut [side_effect(); 0]` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 4: `&mut [local; 0]` must NOT promote.
@@ -846,14 +921,29 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
 
     let aligned_k = fx.tuple_strukt("AlignedData", 1, &[p0]);
     let aligned_p0 = fx.adt(aligned_k, &[p0]);
-    fx.imp("impl<T> Deref for AlignedData<T>", 1, aligned_p0, Some((deref, &[])), &[("Target", p0)], Default::default());
-    fx.imp("impl<T> DerefMut for AlignedData<T>", 1, aligned_p0, Some((deref_mut, &[])), &[], Default::default());
+    fx.imp(
+        "impl<T> Deref for AlignedData<T>",
+        1,
+        aligned_p0,
+        Some((deref, &[])),
+        &[("Target", p0)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl<T> DerefMut for AlignedData<T>",
+        1,
+        aligned_p0,
+        Some((deref_mut, &[])),
+        &[],
+        Default::default(),
+    );
     let aligned_arr4 = fx.adt(aligned_k, &[arr4]);
     fx.konst("TEST_DATA", aligned_arr4);
 
     let uc = fx.strukt("UnsafeCell", 1, &[("value", p0)]);
     let uc_p0 = fx.adt(uc, &[p0]);
-    let neg = fx.imp("!Freeze for UnsafeCell<T>", 1, uc_p0, Some((freeze, &[])), &[], Default::default());
+    let neg =
+        fx.imp("!Freeze for UnsafeCell<T>", 1, uc_p0, Some((freeze, &[])), &[], Default::default());
     fx.set_polarity(neg, ImplPolarity::Negative);
     let uc_u8 = fx.adt(uc, &[u8_]);
     let aligned_cell = fx.adt(aligned_k, &[uc_u8]);
@@ -863,7 +953,14 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
     let drop_wrap_k = fx.tuple_strukt("DropWrap", 0, &[arr4]);
     let drop_wrap = fx.adt(drop_wrap_k, &[]);
     fx.imp("impl Drop for DropWrap", 0, drop_wrap, Some((drop_tr, &[])), &[], Default::default());
-    fx.imp("impl Deref for DropWrap", 0, drop_wrap, Some((deref, &[])), &[("Target", arr4)], Default::default());
+    fx.imp(
+        "impl Deref for DropWrap",
+        0,
+        drop_wrap,
+        Some((deref, &[])),
+        &[("Target", arr4)],
+        Default::default(),
+    );
     fx.konst("DROP_DATA", drop_wrap);
 
     let f_explicit = fx.func("f_explicit", 0, &[], r_arr4, Default::default());
@@ -883,7 +980,12 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_explicit, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[td][..], "`&*TEST_DATA` must promote `TEST_DATA`: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[td][..],
+            "`&*TEST_DATA` must promote `TEST_DATA`: {:?}",
+            c.promoted
+        );
     }
 
     // Positive 2: `TEST_DATA.as_slice()` (auto-deref) promotes `TEST_DATA`.
@@ -894,7 +996,12 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
         let root = bb.block(&[], Some(call));
         let c = check_body(&fx, &bb, f_autoderef, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[td][..], "`TEST_DATA.as_slice()` must promote `TEST_DATA`: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[td][..],
+            "`TEST_DATA.as_slice()` must promote `TEST_DATA`: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 1: `&*CELL_DATA` (`!Freeze`) must NOT promote.
@@ -906,7 +1013,11 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_cell, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&*CELL_DATA` (`!Freeze`) must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&*CELL_DATA` (`!Freeze`) must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 2: `&*DROP_DATA` (`impl Drop`) must NOT promote.
@@ -918,7 +1029,11 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_drop, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&*DROP_DATA` (`Drop`) must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&*DROP_DATA` (`Drop`) must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 3: `&mut *TEST_DATA` (`DerefMut`) must NOT promote.
@@ -930,7 +1045,11 @@ fn overloaded_deref_on_freeze_const_is_promoted() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_mut, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&mut *TEST_DATA` (`DerefMut`) must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&mut *TEST_DATA` (`DerefMut`) must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 4: `&*local` must NOT promote.
@@ -1113,7 +1232,11 @@ fn inline_const_block_and_offset_of_promotion() {
         let root = bb.block(&[], Some(m));
         let c = check_body(&fx, &bb, f_autoref, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[cb][..], "`(const {{ make_ops(1, 2) }}).use_ref()` must promote its const-block receiver");
+        assert_eq!(
+            &c.promoted[..],
+            &[cb][..],
+            "`(const {{ make_ops(1, 2) }}).use_ref()` must promote its const-block receiver"
+        );
     }
 
     // 3. `&(const { 1u64 }, const { 2u64 })` -> promoted.
@@ -1128,7 +1251,11 @@ fn inline_const_block_and_offset_of_promotion() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_pair, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[r][..], "`&(const {{ 1u64 }}, const {{ 2u64 }})` must be promoted");
+        assert_eq!(
+            &c.promoted[..],
+            &[r][..],
+            "`&(const {{ 1u64 }}, const {{ 2u64 }})` must be promoted"
+        );
     }
 
     // 4. `&const { &1u64 }` -> ONLY outer borrow promoted; inner `&1u64` stays consteval's.
@@ -1141,7 +1268,11 @@ fn inline_const_block_and_offset_of_promotion() {
         let root = bb.block(&[], Some(outer));
         let c = check_body(&fx, &bb, f_nested_ref, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[outer][..], "only outer `&const {{ &1u64 }}` is promoted, not inner borrow");
+        assert_eq!(
+            &c.promoted[..],
+            &[outer][..],
+            "only outer `&const {{ &1u64 }}` is promoted, not inner borrow"
+        );
     }
 
     // 5. `&mut const { [0u8; 0] }` -> promoted empty array.
@@ -1179,7 +1310,11 @@ fn inline_const_block_and_offset_of_promotion() {
         let root = bb.block(&[s], None);
         let c = check_body(&fx, &bb, f_cell, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&const {{ make_cell() }}` (`!Freeze`) must NOT promote: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&const {{ make_cell() }}` (`!Freeze`) must NOT promote: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 2: `&const { make_drop() }` (`Drop`) must NOT promote.
@@ -1193,7 +1328,11 @@ fn inline_const_block_and_offset_of_promotion() {
         let root = bb.block(&[s], None);
         let c = check_body(&fx, &bb, f_drop, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&const {{ make_drop() }}` (`Drop`) must NOT promote: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&const {{ make_drop() }}` (`Drop`) must NOT promote: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 3: `&const { make_param::<T>() }` (generic `T` not known `Freeze + !Drop`) must NOT promote.
@@ -1208,7 +1347,11 @@ fn inline_const_block_and_offset_of_promotion() {
         let root = bb.block(&[s], None);
         let c = check_body(&fx, &bb, f_param, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&const {{ make_param::<T>() }}` must NOT promote: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&const {{ make_param::<T>() }}` must NOT promote: {:?}",
+            c.promoted
+        );
     }
 }
 
@@ -1238,8 +1381,22 @@ fn mut_empty_slice_index_is_promoted_and_non_empty_is_not() {
     let u8_ = fx.u8();
     let slice_u8 = fx.ty(PNode::Slice(u8_));
     let mut_slice_u8 = fx.r(Mutbl::Mut, slice_u8);
-    fx.imp("impl Index<RangeFull> for [u8]", 0, slice_u8, Some((index_tr, &[range_full])), &[("Output", slice_u8)], Default::default());
-    fx.imp("impl IndexMut<RangeFull> for [u8]", 0, slice_u8, Some((index_mut, &[range_full])), &[], Default::default());
+    fx.imp(
+        "impl Index<RangeFull> for [u8]",
+        0,
+        slice_u8,
+        Some((index_tr, &[range_full])),
+        &[("Output", slice_u8)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl IndexMut<RangeFull> for [u8]",
+        0,
+        slice_u8,
+        Some((index_mut, &[range_full])),
+        &[],
+        Default::default(),
+    );
     let slice_imp = fx.imp("impl [u8]", 0, slice_u8, None, &[], Default::default());
     fx.impl_fn(slice_imp, "as_mut_slice", true, &[mut_slice_u8], mut_slice_u8);
     fx.func("side_effect", 0, &[], u8_, Default::default());
@@ -1258,7 +1415,12 @@ fn mut_empty_slice_index_is_promoted_and_non_empty_is_not() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[idx][..], "`&mut [][..]` must promote `Expr::Index`: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[idx][..],
+            "`&mut [][..]` must promote `Expr::Index`: {:?}",
+            c.promoted
+        );
         assert!(c.index_is_mut(idx), "`&mut [][..]` must select `IndexMut`");
     }
 
@@ -1273,7 +1435,12 @@ fn mut_empty_slice_index_is_promoted_and_non_empty_is_not() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[idx][..], "`&mut [0u8; 0][..]` must promote `Expr::Index`: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[idx][..],
+            "`&mut [0u8; 0][..]` must promote `Expr::Index`: {:?}",
+            c.promoted
+        );
     }
 
     // Positive 3: `[][..].as_mut_slice()` promotes `Expr::Index` via mutable autoref.
@@ -1286,7 +1453,12 @@ fn mut_empty_slice_index_is_promoted_and_non_empty_is_not() {
         let root = bb.block(&[], Some(call));
         let c = check_body(&fx, &bb, f_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert_eq!(&c.promoted[..], &[idx][..], "`[][..].as_mut_slice()` must promote `Expr::Index`: {:?}", c.promoted);
+        assert_eq!(
+            &c.promoted[..],
+            &[idx][..],
+            "`[][..].as_mut_slice()` must promote `Expr::Index`: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 1: `&mut [1u8][..]` MUST NOT promote.
@@ -1315,7 +1487,11 @@ fn mut_empty_slice_index_is_promoted_and_non_empty_is_not() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_local, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&mut [local; 0][..]` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&mut [local; 0][..]` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 
     // Negative 3: `&mut [side_effect(); 0][..]` MUST NOT promote.
@@ -1330,6 +1506,10 @@ fn mut_empty_slice_index_is_promoted_and_non_empty_is_not() {
         let root = bb.block(&[], Some(r));
         let c = check_body(&fx, &bb, f_ok, root, Plant::None, InferPlant::None);
         assert!(c.diags.is_empty(), "{:?}", c.diags);
-        assert!(c.promoted.is_empty(), "`&mut [side_effect(); 0][..]` must NOT be promoted: {:?}", c.promoted);
+        assert!(
+            c.promoted.is_empty(),
+            "`&mut [side_effect(); 0][..]` must NOT be promoted: {:?}",
+            c.promoted
+        );
     }
 }

@@ -436,7 +436,6 @@ impl fmt::Debug for Split {
 /// Keeps the layout paired with its allocator when verification consumes both functions.
 pub struct OwnedLayout {
     layout: StateLayout,
-
 }
 
 impl fmt::Debug for OwnedLayout {
@@ -683,19 +682,12 @@ impl core::error::Error for CoroutineError {}
 
 /// Splits the coroutine body `view` into its `poll`, its state's `drop` and the state's
 /// layout, every buffer in `alloc`.
-pub fn split(
-    view: View<'_>,
-    shape: Shape,
-) -> Result<Split, CoroutineError> {
+pub fn split(view: View<'_>, shape: Shape) -> Result<Split, CoroutineError> {
     split_with(view, shape, Panics::NONE)
 }
 
 /// [`split`] with a planted bug, which only test builds act on.
-pub fn split_planted(
-    view: View<'_>,
-    shape: Shape,
-    plant: Plant,
-) -> Result<Split, CoroutineError> {
+pub fn split_planted(view: View<'_>, shape: Shape, plant: Plant) -> Result<Split, CoroutineError> {
     split_planted_with(view, shape, Panics::NONE, plant)
 }
 
@@ -719,7 +711,6 @@ fn split_inner(
     plant: Plant,
     region: Option<(Region, &[SlotName])>,
 ) -> Result<Split, CoroutineError> {
-
     verify::verify_in(view).map_err(CoroutineError::Verify)?;
     let (poll, drop, layout) = {
         let body = read(view, shape, panics)?;
@@ -798,10 +789,7 @@ pub(crate) fn matrix_words(len: usize, width: usize) -> Result<usize, CoroutineE
         .ok_or(CoroutineError::TooLarge)
 }
 
-pub(super) fn try_scratch_vec<T>(
-    len: usize,
-) -> Result<GuardedVec<T>, CoroutineError> {
-
+pub(super) fn try_scratch_vec<T>(len: usize) -> Result<GuardedVec<T>, CoroutineError> {
     let buffer = ({
         {
             let mut out = alloc::vec::Vec::new();
@@ -813,18 +801,11 @@ pub(super) fn try_scratch_vec<T>(
     Ok(guard_vec(buffer))
 }
 
-fn zero_words(
-    len: usize,
-    width: usize,
-) -> Result<GuardedVec<u64>, CoroutineError> {
+fn zero_words(len: usize, width: usize) -> Result<GuardedVec<u64>, CoroutineError> {
     try_filled(matrix_words(len, width)?, 0)
 }
 
-pub(super) fn try_filled<T: Clone>(
-    len: usize,
-    item: T,
-) -> Result<GuardedVec<T>, CoroutineError> {
-
+pub(super) fn try_filled<T: Clone>(len: usize, item: T) -> Result<GuardedVec<T>, CoroutineError> {
     let buffer = ({
         {
             let item = item;
@@ -900,12 +881,7 @@ pub(crate) fn reach(
     Ok(seen)
 }
 
-fn read<'a>(
-    view: View<'a>,
-    shape: Shape,
-    panics: Panics,
-) -> Result<Body<'a>, CoroutineError> {
-
+fn read<'a>(view: View<'a>, shape: Shape, panics: Panics) -> Result<Body<'a>, CoroutineError> {
     let blocks = view.blocks();
     let entry_params = view.params(Block(0)).len();
     if crate::index(shape.state_param) >= entry_params
@@ -1026,10 +1002,7 @@ fn kept_slots(
 /// Per value, whether it is live into the resume or the cancel block of some suspend. Each
 /// value is walked back from the blocks that use it to the block that makes it; the blocks
 /// passed are those it is live into.
-fn crossing_values(
-    body: &Body<'_>,
-) -> Result<GuardedVec<bool>, CoroutineError> {
-
+fn crossing_values(body: &Body<'_>) -> Result<GuardedVec<bool>, CoroutineError> {
     let view = &body.view;
     let blocks = view.blocks();
     let held = |b: usize| body.in_poll.get(b) == Some(&true) || body.in_drop.get(b) == Some(&true);
@@ -1046,8 +1019,7 @@ fn crossing_values(
     // `made_in` (or the body has no suspends), `made_in` still strictly dominates the landing
     // block in `poll`, so the value does not cross a suspension.
     // Predecessors, in CSR.
-    let mut starts =
-        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
+    let mut starts = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
     for b in (0..blocks).filter(|&b| held(b)) {
         let mut overflow = false;
         successors(view, view.terminator(Block(index_word(b)?)), |to, _| {
@@ -1157,7 +1129,6 @@ fn check_poll_stack<'p>(
     crossing: &[bool],
     predecessors: impl Fn(usize) -> Result<&'p [u32], CoroutineError>,
 ) -> Result<(), CoroutineError> {
-
     let view = &body.view;
     if body.suspends.is_empty()
         || !view
@@ -1468,7 +1439,6 @@ fn plan(
     region: Option<(Region, &[u32])>,
     plant: Plant,
 ) -> Result<Plan, CoroutineError> {
-
     let view = &body.view;
     let ptr_bits = view.head.ptr_bits;
     let mut slot_offset = try_filled(kept.len(), NONE)?;
@@ -2121,13 +2091,7 @@ impl RewriteSink for Emit<'_, '_> {
 }
 
 /// Makes `which` of the two functions.
-fn emit(
-    body: &Body<'_>,
-    plan: &Plan,
-    which: Which,
-    plant: Plant,
-) -> Result<Func, CoroutineError> {
-
+fn emit(body: &Body<'_>, plan: &Plan, which: Which, plant: Plant) -> Result<Func, CoroutineError> {
     let view = body.view;
     let blocks = view.blocks();
     // The body's tables; the instructions and blocks are made below.
@@ -2358,8 +2322,7 @@ fn emit(
     }
     // As the builder does: the output is checked in debug builds.
     if cfg!(debug_assertions) {
-        verify::verify_in(func.view())
-            .map_err(|error| CoroutineError::Output(which, error))?;
+        verify::verify_in(func.view()).map_err(|error| CoroutineError::Output(which, error))?;
     }
     Ok(func)
 }
@@ -2465,8 +2428,7 @@ mod frame_tests {
     #[test]
     fn oversized_stamp_table_reports_refusal_and_clears_stale_ids() {
         let func = body(None);
-        let mut owner =
-            must_ok_msg(split(func.view(), SHAPE), "local stack use");
+        let mut owner = must_ok_msg(split(func.view(), SHAPE), "local stack use");
         owner.test_layout_mut().points = u32::MAX;
         assert_eq!(
             format!("{:?}", owner.restamp(canonical_view_digest(&func.view()))),

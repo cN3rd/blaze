@@ -1,10 +1,10 @@
 //! Putting retained top-level part outlines together.
 
+use alloc::vec::Vec;
+use blaze_ids::ContentId;
+use blaze_surface::{Attr, AttrSpan, ErrorOrigin, Item, ItemFlags, ItemIndex, SyntaxError};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_ids::ContentId;
-use alloc::vec::Vec;
-use blaze_surface::{Attr, AttrSpan, ErrorOrigin, Item, ItemFlags, ItemIndex, SyntaxError};
 
 use super::Outline;
 use crate::BpTree;
@@ -53,27 +53,25 @@ impl<'o> Assembled<'o> {
     ///
     /// Incompatible parts or unrepresentable offsets yield no entries, every flag,
     /// and a diagnostic. No partial assembly is published.
-    pub fn new(
-        parts: impl Iterator<Item = (u32, &'o Outline)>,
-    ) -> Assembled<'o> {
+    pub fn new(parts: impl Iterator<Item = (u32, &'o Outline)>) -> Assembled<'o> {
         if let Some(assembled) = Self::try_new(parts) {
             return assembled;
         }
         // A valid empty parts list has no flags.
         Self {
-            parts: alloc::vec::Vec::new(), disambiguators: alloc::vec::Vec::new(), items: 0, attrs: 0,
+            parts: alloc::vec::Vec::new(),
+            disambiguators: alloc::vec::Vec::new(),
+            items: 0,
+            attrs: 0,
             flags: ItemFlags::UNSAFE | ItemFlags::FOREIGN | ItemFlags::ASM | ItemFlags::MACRO_CALL,
         }
     }
 
-    fn try_new(
-        parts: impl Iterator<Item = (u32, &'o Outline)>,
-    ) -> Option<Self> {
+    fn try_new(parts: impl Iterator<Item = (u32, &'o Outline)>) -> Option<Self> {
         let mut placed = alloc::vec::Vec::<Placed<'o>>::new();
         let mut disambiguators = alloc::vec::Vec::<(ItemIndex, u32)>::new();
-        let mut siblings = Map::<ContentId, u32, BuildKeyHasher>::with_hasher(
-            BuildKeyHasher::default(),
-        );
+        let mut siblings =
+            Map::<ContentId, u32, BuildKeyHasher>::with_hasher(BuildKeyHasher::default());
         let (mut items, mut attrs, mut flags) = (0u32, 0u32, ItemFlags::NONE);
         let mut messages = 0u32;
         let mut occupied_end = 0u32;
@@ -204,28 +202,30 @@ impl<'o> Assembled<'o> {
     /// The syntax errors as the whole file's outline has them: the parser's in the order found,
     /// then the lexer's, each with its message.
     pub fn errors(&self) -> impl Iterator<Item = (SyntaxError, &'o str)> + '_ {
-        let rejected: Option<(SyntaxError, &'o str)> = (self.parts.is_empty() && !self.flags.is_empty()).then_some((
-            SyntaxError {
-                range: blaze_surface::Range::default(),
-                origin: ErrorOrigin::Parser,
-                message: blaze_surface::Range::default(),
-            },
-            "incompatible outline parts or offsets exceeding u32",
-        ));
-        let errors = [ErrorOrigin::Parser, ErrorOrigin::Lexer].into_iter().flat_map(move |origin| {
-            self.parts.iter().flat_map(move |part| {
-                let outline: &'o Outline = part.outline;
-                outline.errors.iter().filter(move |error| error.origin == origin).map(
-                    move |error| {
-                        let moved = SyntaxError {
-                            range: error.range.checked_shifted(part.base).unwrap_or_default(),
-                            ..*error
-                        };
-                        (moved, outline.message(error))
-                    },
-                )
-            })
-        });
+        let rejected: Option<(SyntaxError, &'o str)> =
+            (self.parts.is_empty() && !self.flags.is_empty()).then_some((
+                SyntaxError {
+                    range: blaze_surface::Range::default(),
+                    origin: ErrorOrigin::Parser,
+                    message: blaze_surface::Range::default(),
+                },
+                "incompatible outline parts or offsets exceeding u32",
+            ));
+        let errors =
+            [ErrorOrigin::Parser, ErrorOrigin::Lexer].into_iter().flat_map(move |origin| {
+                self.parts.iter().flat_map(move |part| {
+                    let outline: &'o Outline = part.outline;
+                    outline.errors.iter().filter(move |error| error.origin == origin).map(
+                        move |error| {
+                            let moved = SyntaxError {
+                                range: error.range.checked_shifted(part.base).unwrap_or_default(),
+                                ..*error
+                            };
+                            (moved, outline.message(error))
+                        },
+                    )
+                })
+            });
         rejected.into_iter().chain(errors)
     }
 
@@ -251,7 +251,9 @@ impl<'o> Assembled<'o> {
             ),
             own_flags: self.parts.first().map_or(self.flags, |part| part.outline.own_flags),
             flags: self.flags,
-            verification: self.parts.first()
+            verification: self
+                .parts
+                .first()
                 .map_or(parser::VerificationEnabled::Disabled, |part| part.outline.verification),
             extensions: self
                 .parts
@@ -265,12 +267,19 @@ impl<'o> Assembled<'o> {
             // A names digest holds no position and no parent's place: a part's are the file's.
             out.names.extend_from_slice(&part.outline.names);
             out.keys.extend(
-                part.outline.keys.iter().map(|&(at, key)| (ItemIndex(at.0.saturating_add(part.items)), key)),
+                part.outline
+                    .keys
+                    .iter()
+                    .map(|&(at, key)| (ItemIndex(at.0.saturating_add(part.items)), key)),
             );
         }
         for (error, message) in self.errors() {
             super::walk::push_error(
-                &mut out.errors, &mut out.messages, error.range, error.origin, message,
+                &mut out.errors,
+                &mut out.messages,
+                error.range,
+                error.origin,
+                message,
             );
         }
         out

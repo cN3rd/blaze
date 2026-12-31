@@ -87,13 +87,24 @@ const FIELDS: [&str; 3] = ["clang_version_text", "macos_product_version", "macos
 /// Why the pins file, probe RPC frame, or log cannot be read: each names the part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShimError {
-    Utf8 { field: &'static str, at: usize, source: core::str::Utf8Error },
-    Length { field: &'static str, source: core::num::TryFromIntError },
-    PinsLengthOverflow { field: &'static str },
+    Utf8 {
+        field: &'static str,
+        at: usize,
+        source: core::str::Utf8Error,
+    },
+    Length {
+        field: &'static str,
+        source: core::num::TryFromIntError,
+    },
+    PinsLengthOverflow {
+        field: &'static str,
+    },
     /// The pins file does not start with either head.
     PinsHead,
     /// A field of the pins file is missing, out of order, or its length is wrong.
-    PinsField { field: &'static str },
+    PinsField {
+        field: &'static str,
+    },
     /// Bytes after the last field.
     PinsTrailing,
     /// The probe table file (`probes`) is malformed.
@@ -107,24 +118,44 @@ pub enum ShimError {
     /// A probe RPC response file is malformed or exceeds bounds.
     RpcResponse,
     /// A log entry with no kind byte, no NUL end, or a subject not UTF-8.
-    LogEntry { at: usize },
+    LogEntry {
+        at: usize,
+    },
 }
 
 impl core::fmt::Display for ShimError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ShimError::Utf8 { field, at, source } => write!(f, "fact shim {field} at byte {at}: {source}"),
+            ShimError::Utf8 { field, at, source } => {
+                write!(f, "fact shim {field} at byte {at}: {source}")
+            }
             ShimError::Length { field, source } => write!(f, "fact shim {field} length: {source}"),
-            ShimError::PinsLengthOverflow { field } => write!(f, "fact shim pin `{field}` length exceeds usize"),
-            ShimError::PinsHead => write!(f, "the fact shim's {PINS_FILE} file has no `blaze fact pins` head (D112)"),
-            ShimError::PinsField { field } => write!(f, "the fact shim's {PINS_FILE} file: field `{field}` is missing or malformed (D112)"),
-            ShimError::PinsTrailing => write!(f, "the fact shim's {PINS_FILE} file has bytes after its last field (D112)"),
+            ShimError::PinsLengthOverflow { field } => {
+                write!(f, "fact shim pin `{field}` length exceeds usize")
+            }
+            ShimError::PinsHead => {
+                write!(f, "the fact shim's {PINS_FILE} file has no `blaze fact pins` head (D112)")
+            }
+            ShimError::PinsField { field } => write!(
+                f,
+                "the fact shim's {PINS_FILE} file: field `{field}` is missing or malformed (D112)"
+            ),
+            ShimError::PinsTrailing => {
+                write!(f, "the fact shim's {PINS_FILE} file has bytes after its last field (D112)")
+            }
             ShimError::Probes => f.write_str("the fact shim's probes file is malformed (D112)"),
             ShimError::RpcReady => f.write_str("the fact shim's rpc/ready file is malformed"),
             ShimError::RpcDoorbell => f.write_str("a probe RPC doorbell frame is malformed"),
-            ShimError::RpcRequest => f.write_str("a probe RPC request frame is malformed or exceeds bounds"),
-            ShimError::RpcResponse => f.write_str("a probe RPC response frame is malformed or exceeds bounds"),
-            ShimError::LogEntry { at } => write!(f, "the fact shim's {LOG_DIR}/{LOG_FILE}: entry at byte {at} is malformed (D112)"),
+            ShimError::RpcRequest => {
+                f.write_str("a probe RPC request frame is malformed or exceeds bounds")
+            }
+            ShimError::RpcResponse => {
+                f.write_str("a probe RPC response frame is malformed or exceeds bounds")
+            }
+            ShimError::LogEntry { at } => write!(
+                f,
+                "the fact shim's {LOG_DIR}/{LOG_FILE}: entry at byte {at} is malformed (D112)"
+            ),
         }
     }
 }
@@ -160,8 +191,11 @@ pub fn decode_probes<'b>(bytes: &'b [u8]) -> Result<(&'b str, Vec<Row>), ShimErr
     let rest = bytes.strip_prefix(PROBES_HEAD).ok_or(ShimError::Probes)?;
     let nl = rest.iter().position(|&b| b == b'\n').ok_or(ShimError::Probes)?;
     let host_bytes = rest.get(..nl).ok_or(ShimError::Probes)?;
-    let host = core::str::from_utf8(host_bytes)
-        .map_err(|source| ShimError::Utf8 { field: "probe host", at: PROBES_HEAD.len(), source })?;
+    let host = core::str::from_utf8(host_bytes).map_err(|source| ShimError::Utf8 {
+        field: "probe host",
+        at: PROBES_HEAD.len(),
+        source,
+    })?;
     let mut body = rest.get(nl + 1..).ok_or(ShimError::Probes)?;
     let count = read_u32(&mut body, ShimError::Probes)?;
     let expected = count.checked_mul(33).ok_or(ShimError::Probes)?;
@@ -179,7 +213,10 @@ pub fn decode_probes<'b>(bytes: &'b [u8]) -> Result<(&'b str, Vec<Row>), ShimErr
         let key = ContentId(key);
         // Table::answer binary-searches these rows. Identical repeated pins
         // are harmless, but a conflicting answer must never depend on position.
-        if rows.last().is_some_and(|prev| prev.key > key || (prev.key == key && prev.accepted != accepted)) {
+        if rows
+            .last()
+            .is_some_and(|prev| prev.key > key || (prev.key == key && prev.accepted != accepted))
+        {
             return Err(ShimError::Probes);
         }
         rows.push(Row { key, accepted });
@@ -209,15 +246,21 @@ fn compile_output_refusal(args: &[&str], compile: &probe_ask::Compile<'_>) -> Op
     if compile.crate_types.is_empty()
         || !compile.crate_types.iter().all(|ty| matches!(*ty, "lib" | "rlib"))
     {
-        return Some("only exit-status-only `--crate-type=lib|rlib` probes are answered; artifact crate types are not materialized");
+        return Some(
+            "only exit-status-only `--crate-type=lib|rlib` probes are answered; artifact crate types are not materialized",
+        );
     }
     // Allowed emit mask: `dep-info` (bit 1), `llvm-ir` (bit 4), `metadata` (bit 5).
     const ALLOWED_PROBE_EMITS: u8 = (1 << 1) | (1 << 4) | (1 << 5);
     if compile.emits.0 == 0 || (compile.emits.0 & !ALLOWED_PROBE_EMITS) != 0 {
-        return Some("only `--emit` within `{dep-info,llvm-ir,metadata}` is answered; linked/object/asm/mir artifacts are not materialized");
+        return Some(
+            "only `--emit` within `{dep-info,llvm-ir,metadata}` is answered; linked/object/asm/mir artifacts are not materialized",
+        );
     }
     if compile.out.is_some_and(|out| out != "/dev/null") {
-        return Some("`-o <path>` requests a named output artifact the fact shim does not materialize");
+        return Some(
+            "`-o <path>` requests a named output artifact the fact shim does not materialize",
+        );
     }
     let mut i = 0;
     while i < args.len() {
@@ -233,7 +276,9 @@ fn compile_output_refusal(args: &[&str], compile: &probe_ask::Compile<'_>) -> Op
         if let Some(val) = emit_val {
             for item in val.split(',') {
                 if item.split_once('=').is_some_and(|(_, path)| path != "/dev/null") {
-                    return Some("`--emit=<kind>=<path>` requests a named output artifact the fact shim does not materialize");
+                    return Some(
+                        "`--emit=<kind>=<path>` requests a named output artifact the fact shim does not materialize",
+                    );
                 }
             }
         }
@@ -264,12 +309,7 @@ fn refuse_rustc_probe(args: &[&str], why_parts: &[&str]) -> Reply {
 /// machinery ([`probe_ask::classify`] + [`probe_ask::answer`]) as the Wasm runner (Rule 1, Rule 30).
 /// Refuses artifact-producing compiles, unknown flags, `--print`, and unanswered probes loudly
 /// with [`REFUSED_CODE`] (Rule 3).
-pub fn ask_rustc_probe(
-    args: &[&str],
-    snippet: &[u8],
-    host: &str,
-    table: &Table<'_>,
-) -> Reply {
+pub fn ask_rustc_probe(args: &[&str], snippet: &[u8], host: &str, table: &Table<'_>) -> Reply {
     match probe_ask::classify(args) {
         Err(refused) => {
             let mut at = String::new();
@@ -285,22 +325,32 @@ pub fn ask_rustc_probe(
             let eff = target.unwrap_or(host);
             match { probe::target_features(eff) } {
                 Some(stdout) => {
-                    let subject = { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }) };
+                    let subject =
+                        { facts::subject(&facts::Fact::RustcPrintTargetFeatures { target }) };
                     Reply { code: 0, stdout, stderr: String::new(), answered: true, subject }
                 }
-                None => refuse_rustc_probe(args, &["`--print target-features` for `", eff, "` is not in the pinned feature table"]),
+                None => refuse_rustc_probe(
+                    args,
+                    &[
+                        "`--print target-features` for `",
+                        eff,
+                        "` is not in the pinned feature table",
+                    ],
+                ),
             }
         }
-        Ok(Ask::Print { what, .. }) => {
-            refuse_rustc_probe(args, &["`--print ", what, "` is not answered by the keyed probe table"])
-        }
+        Ok(Ask::Print { what, .. }) => refuse_rustc_probe(
+            args,
+            &["`--print ", what, "` is not answered by the keyed probe table"],
+        ),
         Ok(Ask::Compile(compile)) => {
             if let Some(why) = compile_output_refusal(args, &compile) {
                 return refuse_rustc_probe(args, &[why]);
             }
             let answered = probe_ask::answer(&compile, host, snippet, table);
             let mut hex = [0; 64];
-            let key_hex = const_hex::encode_to_str(&answered.key.0, &mut hex).expect("exact hex output buffer");
+            let key_hex = const_hex::encode_to_str(&answered.key.0, &mut hex)
+                .expect("exact hex output buffer");
             match answered.verdict {
                 Verdict::Accepted(_) => Reply {
                     code: 0,
@@ -425,7 +475,7 @@ pub fn ask(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>) -> Reply {
     let name = program_name(argv0);
     let question = if PROGRAMS.contains(&name) { facts::question(name, args) } else { None };
     let subject = match &question {
-        Some(fact) => { facts::subject(fact) },
+        Some(fact) => facts::subject(fact),
         None => {
             let mut s = String::from(name);
             for arg in args {
@@ -453,7 +503,12 @@ pub fn ask(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>) -> Reply {
     };
     let Some(fact) = question else {
         if !PROGRAMS.contains(&name) {
-            return refuse(format_args!("`{name}` is not a program the fact shim answers (fact_shim::PROGRAMS)"), subject);
+            return refuse(
+                format_args!(
+                    "`{name}` is not a program the fact shim answers (fact_shim::PROGRAMS)"
+                ),
+                subject,
+            );
         }
         if name == "cargo" && args.first().copied() == Some("metadata") {
             let mut stderr = String::from(SHIM_NAME);
@@ -462,18 +517,40 @@ pub fn ask(argv0: &str, args: &[&str], pins: Option<&Pins<'_>>) -> Reply {
                 stderr.push(' ');
                 stderr.push_str(arg);
             }
-            stderr.push_str("` refused (D112 interim, rule 3): `cargo metadata` is not supported yet by ");
+            stderr.push_str(
+                "` refused (D112 interim, rule 3): `cargo metadata` is not supported yet by ",
+            );
             stderr.push_str(SHIM_NAME);
             stderr.push('\n');
-            return Reply { code: REFUSED_CODE, stdout: String::new(), stderr, answered: false, subject };
+            return Reply {
+                code: REFUSED_CODE,
+                stdout: String::new(),
+                stderr,
+                answered: false,
+                subject,
+            };
         }
-        return refuse(format_args!("not a question the pinned facts table answers (blaze_build_script::facts)"), subject);
+        return refuse(
+            format_args!(
+                "not a question the pinned facts table answers (blaze_build_script::facts)"
+            ),
+            subject,
+        );
     };
     let Some(pins) = pins else {
-        return refuse(format_args!("no pinned fact: the command gave no fact pins (brief P)"), subject);
+        return refuse(
+            format_args!("no pinned fact: the command gave no fact pins (brief P)"),
+            subject,
+        );
     };
     match facts::answer(&fact, pins) {
-        Ok(answer) => Reply { code: answer.code, stdout: answer.stdout, stderr: answer.stderr, answered: true, subject },
+        Ok(answer) => Reply {
+            code: answer.code,
+            stdout: answer.stdout,
+            stderr: answer.stderr,
+            answered: true,
+            subject,
+        },
         Err(refused) => refuse(format_args!("{refused}"), subject),
     }
 }
@@ -497,8 +574,9 @@ pub fn log_entries<'l>(log: &'l [u8]) -> Result<Vec<(bool, &'l str)>, ShimError>
             _ => return Err(bad),
         };
         let end = body.iter().position(|b| *b == 0).ok_or(bad)?;
-        let subject = core::str::from_utf8(body.get(..end).ok_or(bad)?)
-            .map_err(|source| ShimError::Utf8 { field: "log subject", at: log.len() - body.len(), source })?;
+        let subject = core::str::from_utf8(body.get(..end).ok_or(bad)?).map_err(|source| {
+            ShimError::Utf8 { field: "log subject", at: log.len() - body.len(), source }
+        })?;
         out.push((answered, subject));
         rest = body.get(end + 1..).ok_or(bad)?;
     }
@@ -552,11 +630,16 @@ pub enum RpcDoorbell<'b> {
 }
 
 /// Encodes a probe doorbell message (`<= 67` bytes, strictly below POSIX 512-byte `PIPE_BUF`).
-pub fn encode_rpc_doorbell(token: &[u8; RPC_TOKEN_LEN], id: &str, out: &mut Vec<u8>) -> Result<(), ShimError> {
+pub fn encode_rpc_doorbell(
+    token: &[u8; RPC_TOKEN_LEN],
+    id: &str,
+    out: &mut Vec<u8>,
+) -> Result<(), ShimError> {
     if !valid_rpc_id(id) {
         return Err(ShimError::RpcDoorbell);
     }
-    let id_len = u8::try_from(id.len()).map_err(|source| ShimError::Length { field: "doorbell id", source })?;
+    let id_len = u8::try_from(id.len())
+        .map_err(|source| ShimError::Length { field: "doorbell id", source })?;
     out.push(DOORBELL_PROBE);
     out.extend_from_slice(token);
     out.push(id_len);
@@ -595,7 +678,11 @@ pub fn decode_rpc_doorbell(buf: &[u8]) -> Result<Option<(RpcDoorbell<'_>, usize)
     let mut frame = buf.get(1..).ok_or(ShimError::RpcDoorbell)?;
     let token = read_array(&mut frame, ShimError::RpcDoorbell)?;
     let id_bytes = buf.get(header_len..header_len + id_len).ok_or(ShimError::RpcDoorbell)?;
-    let id = core::str::from_utf8(id_bytes).map_err(|source| ShimError::Utf8 { field: "doorbell id", at: header_len, source })?;
+    let id = core::str::from_utf8(id_bytes).map_err(|source| ShimError::Utf8 {
+        field: "doorbell id",
+        at: header_len,
+        source,
+    })?;
     if !valid_rpc_id(id) {
         return Err(ShimError::RpcDoorbell);
     }
@@ -613,7 +700,8 @@ pub struct ProbeRpcRequest<'b> {
 }
 
 fn push_bytes_u32(bytes: &[u8], out: &mut Vec<u8>) -> Result<(), ShimError> {
-    let len = u32::try_from(bytes.len()).map_err(|source| ShimError::Length { field: "request payload", source })?;
+    let len = u32::try_from(bytes.len())
+        .map_err(|source| ShimError::Length { field: "request payload", source })?;
     out.extend_from_slice(&len.to_le_bytes());
     out.extend_from_slice(bytes);
     Ok(())
@@ -637,7 +725,11 @@ fn read_bytes_u32<'b>(cur: &mut &'b [u8], err: ShimError) -> Result<&'b [u8], Sh
     Ok(bytes)
 }
 
-fn read_str_u32<'b>(cur: &mut &'b [u8], total: usize, field: &'static str) -> Result<&'b str, ShimError> {
+fn read_str_u32<'b>(
+    cur: &mut &'b [u8],
+    total: usize,
+    field: &'static str,
+) -> Result<&'b str, ShimError> {
     let bytes = read_bytes_u32(cur, ShimError::RpcRequest)?;
     let at = total - cur.len() - bytes.len();
     core::str::from_utf8(bytes).map_err(|source| ShimError::Utf8 { field, at, source })
@@ -658,7 +750,9 @@ pub fn encode_probe_rpc_request(
     // Bound all fields before writing anything, including the two counts and
     // each length prefix. The frame cap also bounds each field to u32.
     let mut size = RPC_REQ_MAGIC.len() + RPC_TOKEN_LEN + 1 + 4 + 4;
-    for len in args.iter().map(|arg| arg.len())
+    for len in args
+        .iter()
+        .map(|arg| arg.len())
         .chain(env.iter().flat_map(|(k, v)| [k.len(), v.len()]))
         .chain(core::iter::once(snippet.len()))
     {
@@ -670,12 +764,14 @@ pub fn encode_probe_rpc_request(
     out.extend_from_slice(RPC_REQ_MAGIC);
     out.extend_from_slice(token);
     out.push(u8::from(stdout_read));
-    let argc = u32::try_from(args.len()).map_err(|source| ShimError::Length { field: "arguments", source })?;
+    let argc = u32::try_from(args.len())
+        .map_err(|source| ShimError::Length { field: "arguments", source })?;
     out.extend_from_slice(&argc.to_le_bytes());
     for arg in args {
         push_bytes_u32(arg.as_bytes(), out)?;
     }
-    let envc = u32::try_from(env.len()).map_err(|source| ShimError::Length { field: "environment", source })?;
+    let envc = u32::try_from(env.len())
+        .map_err(|source| ShimError::Length { field: "environment", source })?;
     out.extend_from_slice(&envc.to_le_bytes());
     for (k, v) in env {
         push_bytes_u32(k.as_bytes(), out)?;
@@ -685,9 +781,7 @@ pub fn encode_probe_rpc_request(
 }
 
 /// Decodes a probe RPC request written by [`encode_probe_rpc_request`].
-pub fn decode_probe_rpc_request<'b>(
-    bytes: &'b [u8],
-) -> Result<ProbeRpcRequest<'b>, ShimError> {
+pub fn decode_probe_rpc_request<'b>(bytes: &'b [u8]) -> Result<ProbeRpcRequest<'b>, ShimError> {
     if bytes.len() > MAX_RPC_REQ_BYTES {
         return Err(ShimError::RpcRequest);
     }
@@ -736,15 +830,22 @@ pub struct ProbeRpcResponse<'b> {
 }
 
 /// Encodes a [`ProbeRpcResponse`] into `out`.
-pub fn encode_probe_rpc_response(resp: &ProbeRpcResponse<'_>, out: &mut Vec<u8>) -> Result<(), ShimError> {
+pub fn encode_probe_rpc_response(
+    resp: &ProbeRpcResponse<'_>,
+    out: &mut Vec<u8>,
+) -> Result<(), ShimError> {
     let header = RPC_RES_MAGIC.len() + 1 + 4 + resp.probe_key.len() + resp.digest.len() + 4 + 4;
-    let size = header.checked_add(resp.stdout.len())
-        .and_then(|n| n.checked_add(resp.stderr.len())).ok_or(ShimError::RpcResponse)?;
+    let size = header
+        .checked_add(resp.stdout.len())
+        .and_then(|n| n.checked_add(resp.stderr.len()))
+        .ok_or(ShimError::RpcResponse)?;
     if size > MAX_RPC_RES_BYTES {
         return Err(ShimError::RpcResponse);
     }
-    let out_len = u32::try_from(resp.stdout.len()).map_err(|source| ShimError::Length { field: "stdout", source })?;
-    let err_len = u32::try_from(resp.stderr.len()).map_err(|source| ShimError::Length { field: "stderr", source })?;
+    let out_len = u32::try_from(resp.stdout.len())
+        .map_err(|source| ShimError::Length { field: "stdout", source })?;
+    let err_len = u32::try_from(resp.stderr.len())
+        .map_err(|source| ShimError::Length { field: "stderr", source })?;
     out.extend_from_slice(RPC_RES_MAGIC);
     out.push(u8::from(resp.answered));
     out.extend_from_slice(&resp.code.to_le_bytes());
@@ -784,10 +885,16 @@ pub fn decode_probe_rpc_response(bytes: &[u8]) -> Result<ProbeRpcResponse<'_>, S
 mod tests {
     use crate::tests::Required;
 
-    use super::{PROGRAMS, REFUSED_CODE, ShimError, ask, decode_pins, encode_pins, log_entries, log_entry};
+    use super::{
+        PROGRAMS, REFUSED_CODE, ShimError, ask, decode_pins, encode_pins, log_entries, log_entry,
+    };
     use crate::facts::{Pins, question};
 
-    const PINS: Pins<'static> = Pins { clang_version_text: "clang version 23.1.4\nTarget: arm64-apple-darwin\n", macos_product_version: "27.0.1", macos_build_version: "26A434" };
+    const PINS: Pins<'static> = Pins {
+        clang_version_text: "clang version 23.1.4\nTarget: arm64-apple-darwin\n",
+        macos_product_version: "27.0.1",
+        macos_build_version: "26A434",
+    };
 
     /// The pins file round-trips (the clang text holds newlines), the no-pins file reads as
     /// none, and a damaged file is refused naming its field. Prints "pins file: round trip".
@@ -814,18 +921,32 @@ mod tests {
         assert_eq!((reply.code, reply.stdout.as_str(), reply.answered), (0, "27.0.1\n", true));
         assert_eq!(reply.subject.as_str(), "sw_vers\n-productVersion");
         let refused = ask("sw_vers", &["-productVersion"], None);
-        assert_eq!((refused.code, refused.answered, refused.stdout.as_str()), (REFUSED_CODE, false, ""));
-        assert!(refused.stderr.as_str().contains("`sw_vers -productVersion` refused"), "{}", refused.stderr.as_str());
+        assert_eq!(
+            (refused.code, refused.answered, refused.stdout.as_str()),
+            (REFUSED_CODE, false, "")
+        );
+        assert!(
+            refused.stderr.as_str().contains("`sw_vers -productVersion` refused"),
+            "{}",
+            refused.stderr.as_str()
+        );
         let odd = ask("sw_vers", &["-productVersion", "-buildVersion"], Some(&PINS));
         assert_eq!(odd.code, REFUSED_CODE);
         let uname = ask("uname", &["-r"], Some(&PINS));
-        assert!(uname.stderr.as_str().contains("not a program the fact shim answers"), "{}", uname.stderr.as_str());
+        assert!(
+            uname.stderr.as_str().contains("not a program the fact shim answers"),
+            "{}",
+            uname.stderr.as_str()
+        );
 
         let mut log = Vec::new();
         log_entry(&reply, &mut log);
         log_entry(&refused, &mut log);
         let entries = log_entries(&log).required("a whole log");
-        assert_eq!(&*entries, &[(true, "sw_vers\n-productVersion"), (false, "sw_vers\n-productVersion")]);
+        assert_eq!(
+            &*entries,
+            &[(true, "sw_vers\n-productVersion"), (false, "sw_vers\n-productVersion")]
+        );
         assert_eq!(log_entries(b"xsw_vers\0").err(), Some(ShimError::LogEntry { at: 0 }));
         assert!(matches!(
             log_entries(b"aok\0rbad\xff\0").err(),
@@ -841,7 +962,8 @@ mod tests {
     fn every_shim_program_is_a_facts_row() {
         assert!(PROGRAMS.windows(2).all(|w| w[0] <= w[1]));
         for program in PROGRAMS {
-            let asked = question(program, &["--version"]).or(question(program, &["-productVersion"]));
+            let asked =
+                question(program, &["--version"]).or(question(program, &["-productVersion"]));
             assert!(asked.is_some(), "{program}: no form of it is a pinned fact");
         }
         for compiler in ["cc", "clang", "gcc"] {
@@ -865,7 +987,11 @@ mod tests {
         let expected_short = crate::probe::version(false, "");
         for args in [&["-V"][..], &["--version"][..]] {
             let reply = ask("/run/bin/rustc", args, Some(&linux_pins));
-            assert_eq!((reply.code, reply.answered, reply.stderr.as_str()), (0, true, ""), "{args:?}");
+            assert_eq!(
+                (reply.code, reply.answered, reply.stderr.as_str()),
+                (0, true, ""),
+                "{args:?}"
+            );
             assert_eq!(reply.stdout.as_str(), expected_short.as_str(), "{args:?}");
             assert_eq!(reply.subject.as_str(), "rustc\n--version");
         }
@@ -874,32 +1000,55 @@ mod tests {
         let expected_linux_v = crate::probe::version(true, "aarch64-unknown-linux-gnu");
         for args in [&["-vV"][..], &["--version", "--verbose"][..]] {
             let reply = ask("rustc", args, Some(&linux_pins));
-            assert_eq!((reply.code, reply.answered, reply.stderr.as_str()), (0, true, ""), "{args:?}");
+            assert_eq!(
+                (reply.code, reply.answered, reply.stderr.as_str()),
+                (0, true, ""),
+                "{args:?}"
+            );
             assert_eq!(reply.stdout.as_str(), expected_linux_v.as_str(), "{args:?}");
             assert_eq!(reply.subject.as_str(), "rustc\n--version\n--verbose");
         }
         let mac_v = ask("rustc", &["-vV"], Some(&PINS));
         assert_eq!(mac_v.code, 0);
-        assert!(mac_v.stdout.as_str().contains("host: aarch64-apple-darwin\n"), "{}", mac_v.stdout.as_str());
+        assert!(
+            mac_v.stdout.as_str().contains("host: aarch64-apple-darwin\n"),
+            "{}",
+            mac_v.stdout.as_str()
+        );
 
         // Verbose `rustc -vV` with pins lacking a `Target:` line is refused loudly (Rule 75, no ambient #[cfg]).
-        let no_host_pins = Pins { clang_version_text: "clang version 23.1.4\n", macos_product_version: "", macos_build_version: "" };
+        let no_host_pins = Pins {
+            clang_version_text: "clang version 23.1.4\n",
+            macos_product_version: "",
+            macos_build_version: "",
+        };
         let missing_host = ask("rustc", &["-vV"], Some(&no_host_pins));
         assert_eq!((missing_host.code, missing_host.answered), (REFUSED_CODE, false));
-        assert!(missing_host.stderr.as_str().contains("Target:"), "{}", missing_host.stderr.as_str());
+        assert!(
+            missing_host.stderr.as_str().contains("Target:"),
+            "{}",
+            missing_host.stderr.as_str()
+        );
 
         // `cargo -V`, `--version`, and `version` match `probe::cargo_version`.
         let expected_cargo = crate::probe::cargo_version();
         for args in [&["-V"][..], &["--version"][..], &["version"][..]] {
             let reply = ask("/run/bin/cargo", args, Some(&linux_pins));
-            assert_eq!((reply.code, reply.answered, reply.stderr.as_str()), (0, true, ""), "{args:?}");
+            assert_eq!(
+                (reply.code, reply.answered, reply.stderr.as_str()),
+                (0, true, ""),
+                "{args:?}"
+            );
             assert_eq!(reply.stdout.as_str(), expected_cargo.as_str(), "{args:?}");
             assert_eq!(reply.subject.as_str(), "cargo\n--version");
         }
 
         // Try-compile and unknown invocations MUST be refused with exit 127 naming them.
         let compile = ask("rustc", &["--crate-type", "lib", "foo.rs"], Some(&linux_pins));
-        assert_eq!((compile.code, compile.answered, compile.stdout.as_str()), (REFUSED_CODE, false, ""));
+        assert_eq!(
+            (compile.code, compile.answered, compile.stdout.as_str()),
+            (REFUSED_CODE, false, "")
+        );
         assert!(
             compile.stderr.as_str().contains("`rustc --crate-type lib foo.rs` refused"),
             "{}",
@@ -911,7 +1060,11 @@ mod tests {
         assert_eq!((print_cfg.code, print_cfg.answered), (REFUSED_CODE, false));
         let cargo_build = ask("cargo", &["build"], Some(&linux_pins));
         assert_eq!((cargo_build.code, cargo_build.answered), (REFUSED_CODE, false));
-        assert!(cargo_build.stderr.as_str().contains("`cargo build` refused"), "{}", cargo_build.stderr.as_str());
+        assert!(
+            cargo_build.stderr.as_str().contains("`cargo build` refused"),
+            "{}",
+            cargo_build.stderr.as_str()
+        );
     }
 
     /// `encode_probes`/`decode_probes` round-trip and `ask_rustc_probe` answers `autocfg`-style
@@ -929,10 +1082,14 @@ mod tests {
         // Round-trip probe table encoding/decoding (and reject truncated/corrupt payloads).
         let mut encoded = Vec::new();
         super::encode_probes(HOST, &table, &mut encoded);
-        let (decoded_host, decoded_rows) = ({ super::decode_probes(encoded.as_slice()) }).required("decode probes");
+        let (decoded_host, decoded_rows) =
+            ({ super::decode_probes(encoded.as_slice()) }).required("decode probes");
         assert_eq!(decoded_host, HOST);
         assert_eq!(decoded_rows.len(), table.rows.len());
-        assert_eq!(({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1]) }).err(), Some(ShimError::Probes));
+        assert_eq!(
+            ({ super::decode_probes(&encoded.as_slice()[..encoded.len() - 1]) }).err(),
+            Some(ShimError::Probes)
+        );
 
         let decoded_table = crate::probe::Table { rows: decoded_rows.as_slice() };
 
@@ -943,8 +1100,15 @@ mod tests {
             HOST,
             &decoded_table,
         );
-        assert_eq!((autocfg_empty.code, autocfg_empty.answered, autocfg_empty.stderr.as_str()), (0, true, ""));
-        assert!(autocfg_empty.subject.as_str().starts_with(super::RUSTC_PROBE_PREFIX), "{}", autocfg_empty.subject.as_str());
+        assert_eq!(
+            (autocfg_empty.code, autocfg_empty.answered, autocfg_empty.stderr.as_str()),
+            (0, true, "")
+        );
+        assert!(
+            autocfg_empty.subject.as_str().starts_with(super::RUSTC_PROBE_PREFIX),
+            "{}",
+            autocfg_empty.subject.as_str()
+        );
 
         // 2. Pinned autocfg probe (`f64::total_cmp` from `pinned::TEMPO`) -> answered from table (exit 0).
         let num_traits = super::ask_rustc_probe(
@@ -973,7 +1137,11 @@ mod tests {
             &decoded_table,
         );
         assert_eq!((unknown.code, unknown.answered), (REFUSED_CODE, false));
-        assert!(unknown.stderr.as_str().contains("not answered by the pinned probe table"), "{}", unknown.stderr.as_str());
+        assert!(
+            unknown.stderr.as_str().contains("not answered by the pinned probe table"),
+            "{}",
+            unknown.stderr.as_str()
+        );
 
         let print_cfg = super::ask_rustc_probe(&["--print", "cfg"], b"", HOST, &decoded_table);
         assert_eq!((print_cfg.code, print_cfg.answered), (REFUSED_CODE, false));
@@ -989,7 +1157,8 @@ mod tests {
             &["--crate-type=lib", "--emit=metadata=/out/foo.rmeta", "-"][..],
             &["--crate-type=bin", "--emit=metadata", "-"][..],
         ] {
-            let refused = super::ask_rustc_probe(artifact_args, b"#![no_std]\n", HOST, &decoded_table);
+            let refused =
+                super::ask_rustc_probe(artifact_args, b"#![no_std]\n", HOST, &decoded_table);
             assert_eq!(
                 (refused.code, refused.answered),
                 (REFUSED_CODE, false),
@@ -1002,11 +1171,21 @@ mod tests {
         for ok_probe_args in [
             &["--crate-type=rlib", "--emit=metadata", "-o", "/dev/null", "-"][..],
             &["--crate-type=lib", "--emit=metadata", "--out-dir", "/tmp/out", "-"][..],
-            &["--crate-type=lib", "--emit=dep-info,metadata", "--out-dir=/tmp/out", "--cfg=anyhow_build_probe", "-"][..],
+            &[
+                "--crate-type=lib",
+                "--emit=dep-info,metadata",
+                "--out-dir=/tmp/out",
+                "--cfg=anyhow_build_probe",
+                "-",
+            ][..],
             &["--crate-type=lib", "--emit=llvm-ir", "--out-dir", "/tmp/out", "-"][..],
         ] {
             let ok = super::ask_rustc_probe(ok_probe_args, b"#![no_std]\n", HOST, &decoded_table);
-            assert_eq!((ok.code, ok.answered), (0, true), "probe args should be accepted: {ok_probe_args:?}");
+            assert_eq!(
+                (ok.code, ok.answered),
+                (0, true),
+                "probe args should be accepted: {ok_probe_args:?}"
+            );
         }
     }
 
@@ -1019,7 +1198,10 @@ mod tests {
         let mut ready_buf = Vec::new();
         super::encode_rpc_ready(&ready, &mut ready_buf);
         assert_eq!(super::decode_rpc_ready(ready_buf.as_slice()), Ok(ready));
-        assert_eq!(super::decode_rpc_ready(&ready_buf.as_slice()[..ready_buf.len() - 1]), Err(ShimError::RpcReady));
+        assert_eq!(
+            super::decode_rpc_ready(&ready_buf.as_slice()[..ready_buf.len() - 1]),
+            Err(ShimError::RpcReady)
+        );
         let mut zero_timeout = Vec::new();
         super::encode_rpc_ready(&super::RpcReady { token, timeout_ms: 0 }, &mut zero_timeout);
         assert_eq!(super::decode_rpc_ready(zero_timeout.as_slice()), Err(ShimError::RpcReady));
@@ -1029,21 +1211,35 @@ mod tests {
         super::encode_rpc_doorbell(&token, "1234-0", &mut db_buf).required("encode probe doorbell");
         assert!(db_buf.len() < 512, "doorbell must stay strictly under POSIX PIPE_BUF");
         db_buf.push(super::DOORBELL_QUIT);
-        let (msg1, used1) = super::decode_rpc_doorbell(db_buf.as_slice()).required("decode probe").required("complete");
+        let (msg1, used1) = super::decode_rpc_doorbell(db_buf.as_slice())
+            .required("decode probe")
+            .required("complete");
         assert_eq!(msg1, super::RpcDoorbell::Probe { token, id: "1234-0" });
-        let (msg2, used2) = super::decode_rpc_doorbell(&db_buf.as_slice()[used1..]).required("decode quit").required("complete");
+        let (msg2, used2) = super::decode_rpc_doorbell(&db_buf.as_slice()[used1..])
+            .required("decode quit")
+            .required("complete");
         assert_eq!(msg2, super::RpcDoorbell::Quit);
         assert_eq!(used1 + used2, db_buf.len());
         assert_eq!(super::decode_rpc_doorbell(&db_buf.as_slice()[..used1 - 1]), Ok(None));
         let mut bad_db = Vec::new();
-        assert_eq!(super::encode_rpc_doorbell(&token, "../escape", &mut bad_db), Err(ShimError::RpcDoorbell));
+        assert_eq!(
+            super::encode_rpc_doorbell(&token, "../escape", &mut bad_db),
+            Err(ShimError::RpcDoorbell)
+        );
 
         // 3. ProbeRpcRequest round-trip + trailing/truncated bytes rejected.
-        let args = ["--cfg=anyhow_build_probe", "--edition=2018", "--crate-type=lib", "--emit=dep-info,metadata", "nightly.rs"];
+        let args = [
+            "--cfg=anyhow_build_probe",
+            "--edition=2018",
+            "--crate-type=lib",
+            "--emit=dep-info,metadata",
+            "nightly.rs",
+        ];
         let env = [("RUSTC_BOOTSTRAP", "-1")];
         let snippet = b"#![feature(error_generic_member_access)]\n";
         let mut req_buf = Vec::new();
-        super::encode_probe_rpc_request(&token, false, &args, &env, snippet, &mut req_buf).required("encode request");
+        super::encode_probe_rpc_request(&token, false, &args, &env, snippet, &mut req_buf)
+            .required("encode request");
         let req = super::decode_probe_rpc_request(req_buf.as_slice()).required("decode request");
         assert_eq!(req.token, token);
         assert!(!req.stdout_read);
@@ -1066,15 +1262,26 @@ mod tests {
         };
         let mut res_buf = Vec::new();
         super::encode_probe_rpc_response(&resp_in, &mut res_buf).required("encode response");
-        let resp_out = super::decode_probe_rpc_response(res_buf.as_slice()).required("decode response");
+        let resp_out =
+            super::decode_probe_rpc_response(res_buf.as_slice()).required("decode response");
         assert_eq!(resp_out, resp_in);
-        assert_eq!(super::decode_probe_rpc_response(&res_buf.as_slice()[..res_buf.len() - 1]), Err(ShimError::RpcResponse));
+        assert_eq!(
+            super::decode_probe_rpc_response(&res_buf.as_slice()[..res_buf.len() - 1]),
+            Err(ShimError::RpcResponse)
+        );
     }
 
     #[test]
     fn cargo_metadata_is_refused_honestly_with_exit_127() {
         for args in [
-            &["metadata", "--all-features", "--format-version", "1", "--manifest-path", "/work/pkg/Cargo.toml"][..],
+            &[
+                "metadata",
+                "--all-features",
+                "--format-version",
+                "1",
+                "--manifest-path",
+                "/work/pkg/Cargo.toml",
+            ][..],
             &["metadata", "--no-deps", "--format-version=1"][..],
             &["metadata"][..],
         ] {
@@ -1082,7 +1289,10 @@ mod tests {
             assert_eq!((reply.code, reply.answered), (REFUSED_CODE, false), "must refuse {args:?}");
             assert!(reply.stdout.is_empty());
             assert!(
-                reply.stderr.as_str().contains("`cargo metadata` is not supported yet by blaze-fact-shim"),
+                reply
+                    .stderr
+                    .as_str()
+                    .contains("`cargo metadata` is not supported yet by blaze-fact-shim"),
                 "{}",
                 reply.stderr.as_str()
             );

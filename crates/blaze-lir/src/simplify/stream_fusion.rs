@@ -23,7 +23,6 @@
 //! Pure sans-IO, `#![no_std]`, `#![forbid(unsafe_code)]`, deterministic (Rule 25), bounded loops
 //! (Rule 18), explicit allocator only.
 
-
 use super::{
     SimplifyError, at,
     dce::{
@@ -214,10 +213,7 @@ fn resolve_switch_target(
 }
 
 /// Pass A: Collapses `Option`-tag `Select`/`Zext` + `Icmp`/`Switch` and flips negated `Br`s.
-fn fold_option_tags_and_branches(
-    view: View<'_>,
-) -> Result<(Func, u32, u32, bool), SimplifyError> {
-
+fn fold_option_tags_and_branches(view: View<'_>) -> Result<(Func, u32, u32, bool), SimplifyError> {
     let len = view.len();
     let blocks = view.blocks();
     let mut rewrites = super::scratch_vec::<TagRewrite>(len);
@@ -538,7 +534,6 @@ pub(crate) fn known_defined(
     view: &View<'_>,
     has_pred: impl Fn(usize) -> bool,
 ) -> crate::GuardedVec<bool> {
-
     let mut defined = super::scratch_filled(view.len(), true);
     let mut work = super::scratch_vec(0);
     let mut heads = super::scratch_filled(view.len(), None::<usize>);
@@ -715,10 +710,7 @@ fn match_masked_accum(view: &View<'_>, val_inst: u32, base_val: u32) -> Option<(
 
 /// Pass B: Folds one pure filter/map diamond (`Br(pred, T, F)` converging at `J`) into branchless
 /// `Select` / masked associative reductions (`Add(acc, Select(pred, delta, 0))`).
-fn fold_one_pure_filter_diamond(
-    view: View<'_>,
-) -> Result<(Func, bool), SimplifyError> {
-
+fn fold_one_pure_filter_diamond(view: View<'_>) -> Result<(Func, bool), SimplifyError> {
     let blocks = view.blocks();
     let len = view.len();
     if blocks < 3 || len == 0 {
@@ -1068,9 +1060,7 @@ fn fold_one_pure_filter_diamond(
 
 /// Runs algebraic stream / iterator canonicalization and pure filter-diamond fusion on `view`
 /// until fixed point (bounded by `MAX_ROUNDS`), returning verified LIR and [`StreamFusionStats`].
-pub fn fuse_streams(
-    view: View<'_>,
-) -> Result<StreamFusionOutput, SimplifyError> {
+pub fn fuse_streams(view: View<'_>) -> Result<StreamFusionOutput, SimplifyError> {
     verify::verify_in(view).map_err(SimplifyError::Verify)?;
     let init_blocks = view.blocks();
     if init_blocks == 0
@@ -1131,7 +1121,6 @@ pub fn fuse_streams(
 #[cfg(test)]
 mod tests {
 
-
     use super::fuse_streams;
     use crate::simplify::sound_tests::{must_ok, must_some};
     use crate::{
@@ -1161,9 +1150,7 @@ mod tests {
             let diff = b.binary(Op::Xor, Flags::NONE, matched, matched);
             b.ret(&[diff]);
             let original = must_ok(b.finish_checked());
-            let (_, folds, _, _) = must_ok(super::fold_option_tags_and_branches(
-                original.view(),
-            ));
+            let (_, folds, _, _) = must_ok(super::fold_option_tags_and_branches(original.view()));
             assert_eq!(folds, u32::from(noundef));
         }
     }
@@ -1218,8 +1205,7 @@ mod tests {
             let sum = b.binary(Op::Add, Flags::NONE, a, c);
             b.ret(&[sum]);
             let original = must_ok(b.finish_checked());
-            let (folded, changed) =
-                must_ok(super::fold_one_pure_filter_diamond(original.view()));
+            let (folded, changed) = must_ok(super::fold_one_pure_filter_diamond(original.view()));
             assert_eq!(changed, !direct);
             if changed {
                 let v = folded.view();
@@ -1247,10 +1233,7 @@ mod tests {
         b.ret(&[]);
         let mut original = must_ok(b.finish_checked());
         *must_some(original.extra.first_mut()) = u32::MAX;
-        assert!(matches!(
-            fuse_streams(original.view()),
-            Err(super::SimplifyError::Verify(_))
-        ));
+        assert!(matches!(fuse_streams(original.view()), Err(super::SimplifyError::Verify(_))));
     }
 
     #[test]
@@ -1324,11 +1307,7 @@ mod tests {
             let fused = must_ok(fuse_streams(original.view()));
             assert_eq!(fused.stats.filter_diamonds_folded, u32::from(noundef));
             let arg = if noundef { Val::Int(7) } else { Val::Uninit };
-            let outcome = must_ok(eval::run_in(
-                fused.func.view(),
-                &[Val::Int(0), arg],
-                64,
-            ));
+            let outcome = must_ok(eval::run_in(fused.func.view(), &[Val::Int(0), arg], 64));
             assert!(matches!(outcome, Outcome::Returned(vals) if vals.as_slice() == [Val::Int(0)]));
         }
     }

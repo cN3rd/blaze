@@ -34,7 +34,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::fs::File;
@@ -228,9 +227,11 @@ const MISSING: &str = "no `nowhere` in";
 
 fn write(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
+        std::fs::create_dir_all(dir)
+            .unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
     }
-    std::fs::write(path, text).unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
+    std::fs::write(path, text)
+        .unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
 }
 
 /// The workspace under `base/ws`, `app`'s `src/main.rs` being `main`.
@@ -246,7 +247,10 @@ fn workspace(base: &Path, main: &str) -> std::path::PathBuf {
         "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
     );
     write(&ws.join("app/src/main.rs"), main);
-    write(&ws.join("dep/Cargo.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &ws.join("dep/Cargo.toml"),
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&ws.join("dep/src/lib.rs"), DEP);
     ws
 }
@@ -255,7 +259,8 @@ fn workspace(base: &Path, main: &str) -> std::path::PathBuf {
 fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
     let home = base.join("home");
     let said = base.join(format!("{what}.said"));
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -281,7 +286,10 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)", ws.display());
+                panic!(
+                    "`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)",
+                    ws.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -291,7 +299,8 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (status.code(), text)
 }
 
@@ -308,17 +317,34 @@ fn a_dollar_crate_passed_as_an_argument_names_the_crate_that_wrote_it() {
 
     let (status, said) = &found;
     support::assert_exited_ok(*status, said);
-    assert!(!said.contains(IN_APP), "found: a `$crate::m` argument was looked for in `app`, status {status:?}:\n{said}");
-    assert!(!said.contains("unresolved"), "found: a name is unresolved, status {status:?}:\n{said}");
+    assert!(
+        !said.contains(IN_APP),
+        "found: a `$crate::m` argument was looked for in `app`, status {status:?}:\n{said}"
+    );
+    assert!(
+        !said.contains("unresolved"),
+        "found: a name is unresolved, status {status:?}:\n{said}"
+    );
     assert!(said.contains("0 errors: blaze check"), "found: status {status:?}:\n{said}");
     // What the bodies' stage says is not this test's (a body holding `const _` items in a
     // block is "not checked" today: a head the store could not make); it is printed, named.
     let unchecked = said.lines().filter(|line| line.contains(NOT_CHECKED)).count();
 
     let (status, said) = &missing;
-    assert!(status.is_some() && *status != Some(0), "missing: `$crate::m::nowhere` names nothing, status {status:?}:\n{said}");
-    assert_eq!(said.lines().filter(|line| line.contains(MISSING)).count(), 2, "missing: \"no `nowhere` in\" at item level and in `h`'s body:\n{said}");
+    assert!(
+        status.is_some() && *status != Some(0),
+        "missing: `$crate::m::nowhere` names nothing, status {status:?}:\n{said}"
+    );
+    assert_eq!(
+        said.lines().filter(|line| line.contains(MISSING)).count(),
+        2,
+        "missing: \"no `nowhere` in\" at item level and in `h`'s body:\n{said}"
+    );
     assert!(!said.contains(IN_APP), "missing: `m` was looked for in `app`:\n{said}");
 
-    println!("DOLLAR CRATE THROUGH AN ARGUMENT: found {} ({unchecked} not checked), missing {}", found.0.unwrap_or(-1), missing.0.unwrap_or(-1));
+    println!(
+        "DOLLAR CRATE THROUGH AN ARGUMENT: found {} ({unchecked} not checked), missing {}",
+        found.0.unwrap_or(-1),
+        missing.0.unwrap_or(-1)
+    );
 }

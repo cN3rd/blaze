@@ -5,9 +5,9 @@
 
 use core::alloc::Allocator;
 
+use blaze_ids::ContentId;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_ids::ContentId;
 use std::vec::Vec;
 
 use super::{
@@ -84,11 +84,20 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
         self.local_row(manifest, loc.segment, loc.segment_digest)
     }
 
-    pub(super) fn local_row(&self, manifest: &Manifest, id: u64, digest: ContentId) -> Option<usize> {
+    pub(super) fn local_row(
+        &self,
+        manifest: &Manifest,
+        id: u64,
+        digest: ContentId,
+    ) -> Option<usize> {
         let &(position_digest, row) = self.positions.get(&id)?;
         let seg = manifest.segments.get(row)?;
-        (seg.local && seg.id == id && seg.digest == digest && digest == position_digest
-            && seg.generation <= manifest.generation).then_some(row)
+        (seg.local
+            && seg.id == id
+            && seg.digest == digest
+            && digest == position_digest
+            && seg.generation <= manifest.generation)
+            .then_some(row)
     }
 
     pub(super) fn lookup(&self, manifest: &Manifest, key: Key) -> Option<(usize, Location)> {
@@ -101,7 +110,9 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
         let mut keys = Vec::new_in(self.by_key.allocator().clone());
         keys.extend(self.by_key.iter().map(|(&key, _)| Key(ContentId(key))));
         keys.sort_unstable();
-        keys.into_iter().filter_map(move |key| self.by_key.get(&key.0.0).map(|(location, _)| (key, location.loc)))
+        keys.into_iter().filter_map(move |key| {
+            self.by_key.get(&key.0.0).map(|(location, _)| (key, location.loc))
+        })
     }
 
     pub(super) fn insert(&mut self, key: Key, loc: ExtentLoc, checked: bool) {
@@ -135,7 +146,9 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
                 }
             }
         }
-        let keys = self.by_segment.entry(loc.segment_digest.0)
+        let keys = self
+            .by_segment
+            .entry(loc.segment_digest.0)
             .or_insert_with(|| Vec::new_in(self.by_key.allocator().clone()));
         self.by_key.insert(key.0.0, (Location { loc, checked }, keys.len()));
         keys.push(key);
@@ -161,8 +174,11 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
     fn restore_location(&mut self, manifest: &Manifest, key: Key, loc: ExtentLoc) {
         // Retired segments and out-of-bounds hints must not displace a
         // usable location or survive into the next directory checkpoint.
-        if self.row(manifest, loc).and_then(|row| manifest.segments.get(row))
-            .and_then(|seg| loc.record_len_in(seg)).is_some()
+        if self
+            .row(manifest, loc)
+            .and_then(|row| manifest.segments.get(row))
+            .and_then(|seg| loc.record_len_in(seg))
+            .is_some()
         {
             self.insert(key, loc, false);
         }
@@ -173,9 +189,10 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
             return false;
         };
         let checksum = manifest.segment_set_checksum();
-        let ok = extent_frames::replay_delta(delta, prev, manifest.generation, checksum, |key, loc| {
-            self.restore_location(manifest, key, loc);
-        });
+        let ok =
+            extent_frames::replay_delta(delta, prev, manifest.generation, checksum, |key, loc| {
+                self.restore_location(manifest, key, loc);
+            });
         if ok {
             self.synced_head = Some((manifest.generation, checksum));
             self.repair = false;
@@ -205,15 +222,18 @@ impl<A: Allocator + Clone> ExtentDirectory<A> {
 #[cfg(test)]
 #[test]
 fn moved_keys_survive_retirement_but_a_matching_file_name_is_not_a_proof() {
-    use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
     use super::{Described, ExtentFamily, ExtentSpec, Namespace, test_root};
+    use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
 
     let root = test_root();
     let mut directory = ExtentDirectory::new(&root);
     let mut manifest = Manifest::default();
-    let segment = |digest| Segment::of(&Described {
-        namespace: Namespace::LOCAL, count: 2, index_at: 32896, digest,
-    }, 33040);
+    let segment = |digest| {
+        Segment::of(
+            &Described { namespace: Namespace::LOCAL, count: 2, index_at: 32896, digest },
+            33040,
+        )
+    };
     let old = segment(ContentId([1; 32]));
     let new = segment(ContentId([2; 32]));
     for (row, seg) in [old, new].into_iter().enumerate() {
@@ -224,19 +244,37 @@ fn moved_keys_survive_retirement_but_a_matching_file_name_is_not_a_proof() {
     for (i, key) in keys.iter_mut().enumerate() {
         let family = ExtentFamily::ApiShard;
         let spec = ExtentSpec {
-            family, schema: old.digest, logical: new.digest,
-            extent: ExtentRef::new(family.kind(), STORE_EXTENT_ALIGNMENT, &[crate::must_ok(u8::try_from(i), "row byte")]),
+            family,
+            schema: old.digest,
+            logical: new.digest,
+            extent: ExtentRef::new(
+                family.kind(),
+                STORE_EXTENT_ALIGNMENT,
+                &[crate::must_ok(u8::try_from(i), "row byte")],
+            ),
         };
         *key = crate::must_ok(spec.key(), "extent key");
         let base = crate::must_ok(u64::try_from(i), "row number") * STORE_EXTENT_ALIGNMENT;
-        directory.insert(*key, ExtentLoc {
-            segment: old.id, segment_digest: old.digest, record_at: base + 128,
-            payload_at: base + STORE_EXTENT_ALIGNMENT, payload_len: 1, spec,
-        }, true);
+        directory.insert(
+            *key,
+            ExtentLoc {
+                segment: old.id,
+                segment_digest: old.digest,
+                record_at: base + 128,
+                payload_at: base + STORE_EXTENT_ALIGNMENT,
+                payload_len: 1,
+                spec,
+            },
+            true,
+        );
     }
     for key in keys {
         let (_, hit) = crate::must_some(directory.lookup(&manifest, key), "original extent");
-        directory.insert(key, ExtentLoc { segment: new.id, segment_digest: new.digest, ..hit.loc }, true);
+        directory.insert(
+            key,
+            ExtentLoc { segment: new.id, segment_digest: new.digest, ..hit.loc },
+            true,
+        );
     }
     directory.retire(old.digest);
     assert!(keys.iter().all(|&key| directory.lookup(&manifest, key).is_some()));
@@ -254,27 +292,39 @@ fn moved_keys_survive_retirement_but_a_matching_file_name_is_not_a_proof() {
 #[cfg(test)]
 #[test]
 fn directory_replay_cannot_replace_a_live_extent_with_an_out_of_bounds_stride() {
-    use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
     use super::{Described, ExtentFamily, ExtentSpec, Namespace, test_root};
+    use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
 
     let root = test_root();
     let mut directory = ExtentDirectory::new(&root);
     let mut manifest = Manifest::default();
     manifest.generation = 1;
-    let seg = Segment::of(&Described {
-        namespace: Namespace::LOCAL, count: 2, index_at: 32896, digest: ContentId([1; 32]),
-    }, 33040);
+    let seg = Segment::of(
+        &Described {
+            namespace: Namespace::LOCAL,
+            count: 2,
+            index_at: 32896,
+            digest: ContentId([1; 32]),
+        },
+        33040,
+    );
     manifest.push_segment(seg);
     directory.position_from(&manifest, 0);
     let family = ExtentFamily::ApiShard;
     let spec = ExtentSpec {
-        family, schema: seg.digest, logical: seg.digest,
+        family,
+        schema: seg.digest,
+        logical: seg.digest,
         extent: ExtentRef::new(family.kind(), STORE_EXTENT_ALIGNMENT, b"x"),
     };
     let key = crate::must_ok(spec.key(), "extent key");
     let loc = ExtentLoc {
-        segment: seg.id, segment_digest: seg.digest, record_at: 128,
-        payload_at: STORE_EXTENT_ALIGNMENT, payload_len: 1, spec,
+        segment: seg.id,
+        segment_digest: seg.digest,
+        record_at: 128,
+        payload_at: STORE_EXTENT_ALIGNMENT,
+        payload_len: 1,
+        spec,
     };
     let checksum = manifest.segment_set_checksum();
     let mut log = extent_frames::encode(1, checksum, core::iter::once((key, loc)));
@@ -283,9 +333,15 @@ fn directory_replay_cannot_replace_a_live_extent_with_an_out_of_bounds_stride() 
 
     manifest.generation = 2;
     let bad = ExtentLoc { record_at: seg.index_at, payload_at: 3 * STORE_EXTENT_ALIGNMENT, ..loc };
-    let delta = crate::must_ok(extent_frames::try_encode_delta(
-        2, manifest.segment_set_checksum(), Some((1, checksum)), core::iter::once((key, bad)),
-    ), "encode out-of-bounds delta");
+    let delta = crate::must_ok(
+        extent_frames::try_encode_delta(
+            2,
+            manifest.segment_set_checksum(),
+            Some((1, checksum)),
+            core::iter::once((key, bad)),
+        ),
+        "encode out-of-bounds delta",
+    );
     assert!(directory.restore_delta(&manifest, &delta));
     assert_eq!(directory.lookup(&manifest, key).map(|(_, hit)| hit.loc), Some(loc));
     log.extend(delta);

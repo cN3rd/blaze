@@ -46,8 +46,15 @@ pub fn page_digest(page: &[u8]) -> [u8; HASH] {
 }
 
 /// Refresh one CodeDirectory hash in an already validated signature; return its write range.
-pub(crate) fn refresh_page(image: &mut [u8], code_limit: usize, hash_table: usize, page: usize, page_bytes: usize) -> Option<Range<usize>> {
-    if page_bytes != PAGE || u32::try_from(code_limit).is_err()
+pub(crate) fn refresh_page(
+    image: &mut [u8],
+    code_limit: usize,
+    hash_table: usize,
+    page: usize,
+    page_bytes: usize,
+) -> Option<Range<usize>> {
+    if page_bytes != PAGE
+        || u32::try_from(code_limit).is_err()
         || hash_table.checked_sub(code_limit)? < BLOB_HEADER + DIRECTORY_HEADER + 1
         || hash_table.checked_add(page_count(code_limit).checked_mul(HASH)?)? > image.len()
     {
@@ -102,7 +109,9 @@ pub(crate) fn hash_page_with_overlay(
     for patch in patches {
         let (dest, source) = patch?;
         let patch = bytes.get(source)?;
-        if dest.start < previous_end || dest.end > payload.len() || patch.is_empty()
+        if dest.start < previous_end
+            || dest.end > payload.len()
+            || patch.is_empty()
             || dest.end.checked_sub(dest.start)? != patch.len()
         {
             return None;
@@ -134,7 +143,12 @@ fn overlay_skips_earlier_pages_and_clips_crossing_patch() {
     assert_eq!(hash_page_with_overlay(&payload, mismatched, &[1, 2], PAGE), None);
 }
 
-pub(crate) fn signature_header(limit: usize, identifier_len: usize, text_len: u64, main: bool) -> Option<[u8; BLOB_HEADER + DIRECTORY_HEADER]> {
+pub(crate) fn signature_header(
+    limit: usize,
+    identifier_len: usize,
+    text_len: u64,
+    main: bool,
+) -> Option<[u8; BLOB_HEADER + DIRECTORY_HEADER]> {
     let code_limit = u32::try_from(limit).ok()?;
     if text_len > u64::from(code_limit) {
         return None;
@@ -185,14 +199,18 @@ pub(crate) fn signature_header(limit: usize, identifier_len: usize, text_len: u6
 /// redirect of the hash array cannot overwrite the identifier or another directory.
 pub(crate) fn hash_offset(blob: &[u8], limit: usize, text_len: u64, main: bool) -> Option<usize> {
     let header = blob.get(..BLOB_HEADER + DIRECTORY_HEADER)?;
-    let offset = usize::try_from(u32::from_be_bytes(header.get(BLOB_HEADER + 16..BLOB_HEADER + 20)?.try_into().ok()?)).ok()?;
+    let offset = usize::try_from(u32::from_be_bytes(
+        header.get(BLOB_HEADER + 16..BLOB_HEADER + 20)?.try_into().ok()?,
+    ))
+    .ok()?;
     let hashes = BLOB_HEADER.checked_add(offset)?;
     let identifier = blob.get(header.len()..hashes)?.strip_suffix(&[0])?;
     let end = hashes.checked_add(page_count(limit).checked_mul(HASH)?)?;
     if (end.checked_add(ALIGNMENT - 1)? & !(ALIGNMENT - 1)) != blob.len()
         || header != signature_header(limit, identifier.len(), text_len, main)?.as_slice()
         || blob.get(end..)?.iter().any(|&byte| byte != 0)
-        || identifier.contains(&0) || core::str::from_utf8(identifier).is_err()
+        || identifier.contains(&0)
+        || core::str::from_utf8(identifier).is_err()
     {
         return None;
     }

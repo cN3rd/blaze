@@ -13,11 +13,11 @@
 
 // #![deny(blaze::std_use)]
 
-use alloc::string::String;
-use alloc::vec::Vec;
 use crate as tc;
 use crate::portable::BodyMetadata;
 use crate::{CheckError, ItemKey, Name, PTy, PTys, PortableTys};
+use alloc::string::String;
+use alloc::vec::Vec;
 
 use blaze_zir::body::fmt::{Count, Presentation, fmt_spec};
 use blaze_zir::body::form::{
@@ -100,19 +100,19 @@ fn verification_mode(tokens: &mut impl Iterator<Item = blaze_zir::SyntaxKind>) -
 
 /// Return the erased mode and the remaining signature tokens after `fn`.
 pub(crate) fn verification_signature<'a>(
-    zir: blaze_zir::ZirView<'a>, item: usize,
+    zir: blaze_zir::ZirView<'a>,
+    item: usize,
 ) -> Option<(FnMode, impl Iterator<Item = blaze_zir::SyntaxKind> + 'a)> {
     if zir.extensions.is_none() || *zir.item_kind.get(item)? != blaze_zir::ItemKind::Fn.byte() {
         return None;
     }
-    let mut tokens = zir.item_sig_range.get(item)?.as_range()
-        .filter_map(move |i| {
-            if *zir.tags.get(i)? != blaze_zir::ZirTag::Token.byte() {
-                return None;
-            }
-            let Ok(kind) = u16::try_from(*zir.data.get(i)?) else { return None };
-            Some(blaze_zir::syntax_kind(kind))
-        });
+    let mut tokens = zir.item_sig_range.get(item)?.as_range().filter_map(move |i| {
+        if *zir.tags.get(i)? != blaze_zir::ZirTag::Token.byte() {
+            return None;
+        }
+        let Ok(kind) = u16::try_from(*zir.data.get(i)?) else { return None };
+        Some(blaze_zir::syntax_kind(kind))
+    });
     Some((verification_mode(&mut tokens)?, tokens))
 }
 
@@ -147,7 +147,8 @@ pub fn lower_zir_item_to_typeck_expanding(
     if zir.item_source_range(item).is_none() {
         return Err(ZirTypeckError::NoItem(item));
     }
-    let body = zir.lower_item_body_expanding(item, cfg, values, expand).map_err(ZirTypeckError::Lower)?;
+    let body =
+        zir.lower_item_body_expanding(item, cfg, values, expand).map_err(ZirTypeckError::Lower)?;
     typeck_item(zir, item, body.view(), cfg, owner, tys, types)
 }
 
@@ -164,7 +165,8 @@ fn typeck_item(
     let mut body = to_typeck(&view, owner, tys, types).map_err(ZirTypeckError::Typeck)?;
     // Body replay skips root parameter types. Read the signature's own type
     // IDs and row binders, then carry only the positional contracts across.
-    if !zir.extensions.is_none() && !body.params.is_empty()
+    if !zir.extensions.is_none()
+        && !body.params.is_empty()
         && zir.item_kind.get(item) == Some(&blaze_zir::ItemKind::Fn.byte())
     {
         let lowered = zir.lower_item_signature(item, cfg).map_err(ZirTypeckError::Lower)?;
@@ -173,7 +175,9 @@ fn typeck_item(
         record_param_callables(&signature, &mut tys.body.param_callables)
             .map_err(ZirTypeckError::Typeck)?;
         if !tys.body.param_callables.is_empty() {
-            body.retain_occurrences(&tys.body).map_err(Refused::from).map_err(ZirTypeckError::Typeck)?;
+            body.retain_occurrences(&tys.body)
+                .map_err(Refused::from)
+                .map_err(ZirTypeckError::Typeck)?;
         }
     }
     if let Some((mode, _)) = verification_signature(zir, item) {
@@ -186,7 +190,8 @@ fn record_param_callables(
     signature: &ZirBodyView<'_>,
     out: &mut alloc::vec::Vec<(usize, blaze_ty::CallableCapture)>,
 ) -> Result<(), Refused> {
-    let rows = signature.fn_param_rows().ok_or(BadRow { column: "function parameters", tag: u16::MAX })?;
+    let rows =
+        signature.fn_param_rows().ok_or(BadRow { column: "function parameters", tag: u16::MAX })?;
     for (slot, &row) in signature.rows(rows)?.iter().enumerate() {
         if let Some(ty) = Param::decode(row)?.ty
             && let Some(contract) = callable_annotation(signature, ty)?
@@ -197,18 +202,25 @@ fn record_param_callables(
     Ok(())
 }
 
-fn callable_annotation(view: &ZirBodyView<'_>, ty: TypeId) -> Result<Option<blaze_ty::CallableCapture>, Refused> {
+fn callable_annotation(
+    view: &ZirBodyView<'_>,
+    ty: TypeId,
+) -> Result<Option<blaze_ty::CallableCapture>, Refused> {
     use blaze_ty::CallableCapture;
     use blaze_zir::{CallableCapture as ZirCapture, body::TypeRef};
     let mut ty = ty;
     let mut remaining = view.types.len();
     loop {
-        if remaining == 0 { return Err(BadRow { column: "cyclic callable reference", tag: 0 }.into()); }
+        if remaining == 0 {
+            return Err(BadRow { column: "cyclic callable reference", tag: 0 }.into());
+        }
         remaining -= 1;
         match view.ty(ty)? {
             TypeRef::Ref { inner, .. } => ty = inner,
             TypeRef::FnPtr { .. } => {
-                let capture = view.fn_ptr_capture(ty).ok_or(BadRow { column: "fn pointer capture", tag: 0 })?;
+                let capture = view
+                    .fn_ptr_capture(ty)
+                    .ok_or(BadRow { column: "fn pointer capture", tag: 0 })?;
                 return Ok(Some(match capture {
                     ZirCapture::None => CallableCapture::None,
                     ZirCapture::Ref => CallableCapture::Ref,
@@ -243,7 +255,12 @@ pub(crate) fn check_lowering(view: &ZirBodyView<'_>) -> Result<(), ZirTypeckErro
 pub trait Types {
     /// The portable type of the written type `t` of `view` (its text read through
     /// [`ZirBodyView::text_at`]).
-    fn ty(&mut self, view: &ZirBodyView<'_>, t: TypeId, tys: &mut PortableTys<'_>) -> Result<PTy, Refused>;
+    fn ty(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        t: TypeId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<PTy, Refused>;
     /// The value of the repeat length `len` (an expression of `view`).
     fn repeat_len(&mut self, view: &ZirBodyView<'_>, len: ExprId) -> Result<u64, Refused>;
     /// The value of the const argument `c` of `view` that is no literal (the Reference,
@@ -252,7 +269,12 @@ pub trait Types {
     /// (an enum's variant by [`PortableTys::variant_value`]); evaluated where the caller
     /// evaluates an array length, its one home. Anything else is a typed refusal at `c`'s
     /// range ([`no_const_arg`] for a caller with no constants).
-    fn const_arg(&mut self, view: &ZirBodyView<'_>, c: ConstIdx, tys: &mut PortableTys<'_>) -> Result<PTy, Refused>;
+    fn const_arg(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: ConstIdx,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<PTy, Refused>;
 
     /// [`Types::const_arg`], or the GAP that leaves the argument a hole ([`ConstTerm::Gap`]):
     /// what [`to_typeck`] asks. One const argument the caller cannot value must not stop the
@@ -262,10 +284,17 @@ pub trait Types {
     /// default takes [`no_const_arg`]'s refusal (a caller that evaluates no constant) as
     /// [`ConstGapWhy::NoEvaluator`]; any other refusal stays one (a caller's "make this
     /// record first, then convert again" must not be turned into a hole).
-    fn const_term(&mut self, view: &ZirBodyView<'_>, c: ConstIdx, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn const_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: ConstIdx,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         match self.const_arg(view, c, tys) {
             Ok(t) => Ok(ConstTerm::Is(t)),
-            Err(Refused::Form { what, .. }) if what == NO_CONST_ARG => Ok(ConstTerm::Gap(ConstGapWhy::NoEvaluator)),
+            Err(Refused::Form { what, .. }) if what == NO_CONST_ARG => {
+                Ok(ConstTerm::Gap(ConstGapWhy::NoEvaluator))
+            }
             Err(e) => Err(e),
         }
     }
@@ -275,14 +304,26 @@ pub trait Types {
     /// generic argument is a const context, its type the declared type of the parameter it
     /// fills, so a caller that resolves the path can type an anonymous constant (`f::<{ A -
     /// 16 }>()`) and evaluate it. The default ignores `at`.
-    fn const_term_at(&mut self, view: &ZirBodyView<'_>, c: ConstIdx, at: ArgAt, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn const_term_at(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: ConstIdx,
+        at: ArgAt,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let _ = at;
         self.const_term(view, c, tys)
     }
 
     /// A method has no path row. Its scope places the expansion's tokens when the
     /// caller copies this argument into an anonymous constant.
-    fn method_const_term(&mut self, view: &ZirBodyView<'_>, c: ConstIdx, _scope: ScopeId, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn method_const_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        c: ConstIdx,
+        _scope: ScopeId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         self.const_term(view, c, tys)
     }
 
@@ -301,7 +342,12 @@ pub trait Types {
     /// used"): a `usize` `ConstValue`, the enclosing item's `ConstParam`, or a gap. The
     /// default is [`Types::repeat_len`]'s value. Never asked for `_`: `to_typeck` makes that
     /// inferred const a hole itself (`Conv::expr`, `Expr::Repeat`).
-    fn repeat_term(&mut self, view: &ZirBodyView<'_>, len: ExprId, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn repeat_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        len: ExprId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let n = self.repeat_len(view, len)?;
         Ok(ConstTerm::Is(tys.usize_value(n).map_err(Refused::Check)?))
     }
@@ -313,7 +359,13 @@ pub trait Types {
     /// resolved as a type." So: a type when the name resolves in the type namespace, else a
     /// const term (a const parameter's `ConstParam`, a constant item's `ConstValue`), or a
     /// gap. The default reads it as a type ([`Types::ty`]): a caller that resolves no name.
-    fn name_arg(&mut self, view: &ZirBodyView<'_>, t: TypeId, name: &str, tys: &mut PortableTys<'_>) -> Result<ConstTerm, Refused> {
+    fn name_arg(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        t: TypeId,
+        name: &str,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<ConstTerm, Refused> {
         let _ = name;
         self.ty(view, t, tys).map(ConstTerm::Is)
     }
@@ -330,7 +382,15 @@ pub trait Types {
     /// index: [`to_typeck`] writes them as that segment's arguments, and the caller's world
     /// answers the segment with the aliased type's definition. `None` (the default: a caller
     /// that resolves no name): the path is converted as written.
-    fn alias_args(&mut self, view: &ZirBodyView<'_>, path: PathIdx, ns: PathNs, written: &[&[PTy]], tys: &mut PortableTys<'_>, out: &mut dyn FnMut(PTy)) -> Result<Option<u32>, Refused> {
+    fn alias_args(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        path: PathIdx,
+        ns: PathNs,
+        written: &[&[PTy]],
+        tys: &mut PortableTys<'_>,
+        out: &mut dyn FnMut(PTy),
+    ) -> Result<Option<u32>, Refused> {
         let _ = (view, path, ns, written, tys, out);
         Ok(None)
     }
@@ -365,7 +425,14 @@ pub trait Types {
     /// is `f::<{ 32 - 12 }>(a)`), valued as a const argument is ([`Types::const_term_at`]):
     /// `Some(term)`. `None` when the path names no such fn or the position is not listed. The
     /// default is `None`: a caller that resolves no names leaves the checker's refusal.
-    fn legacy_term(&mut self, view: &ZirBodyView<'_>, path: PathIdx, position: u32, arg: ExprId, tys: &mut PortableTys<'_>) -> Result<Option<ConstTerm>, Refused> {
+    fn legacy_term(
+        &mut self,
+        view: &ZirBodyView<'_>,
+        path: PathIdx,
+        position: u32,
+        arg: ExprId,
+        tys: &mut PortableTys<'_>,
+    ) -> Result<Option<ConstTerm>, Refused> {
         let _ = (view, path, position, arg, tys);
         Ok(None)
     }
@@ -531,7 +598,9 @@ impl GapText {
 
     /// `text`, its first [`GapText::MOST`] bytes at most, cut at a char boundary.
     pub fn of(text: &str) -> GapText {
-        const { assert!(GapText::MOST <= u8::MAX as usize); }
+        const {
+            assert!(GapText::MOST <= u8::MAX as usize);
+        }
         let mut end = text.len().min(GapText::MOST);
         while !text.is_char_boundary(end) {
             end -= 1;
@@ -548,7 +617,8 @@ impl GapText {
     /// The text kept.
     pub fn text(&self) -> &str {
         // The bytes are a prefix of a `str` cut at a char boundary (`of`).
-        self.bytes.get(..usize::from(self.len))
+        self.bytes
+            .get(..usize::from(self.len))
             .map_or("", |bytes| core::str::from_utf8(bytes).unwrap_or(""))
     }
 
@@ -639,11 +709,16 @@ pub struct ConstGap {
 }
 
 /// [`no_const_arg`]'s words: what [`Types::const_term`]'s default takes as a gap.
-pub const NO_CONST_ARG: &str = "a const argument that is no literal (this caller evaluates no constant)";
+pub const NO_CONST_ARG: &str =
+    "a const argument that is no literal (this caller evaluates no constant)";
 
 /// [`Types::const_arg`]'s refusal for a caller that evaluates no constant, at `c`'s range.
 pub fn no_const_arg(view: &ZirBodyView<'_>, c: ConstIdx) -> Refused {
-    let range = match view.const_range(c).map_err(Refused::from).and_then(|r| view.site(r).map_err(Refused::from)) {
+    let range = match view
+        .const_range(c)
+        .map_err(Refused::from)
+        .and_then(|r| view.site(r).map_err(Refused::from))
+    {
         Ok(r) => r,
         Err(e) => return e,
     };
@@ -820,10 +895,16 @@ impl TypeckBody {
     fn retain_occurrences(&mut self, rows: &BodyMetadata) -> Result<(), CheckError> {
         if let Some(saved) = &mut self.projected {
             // Signature lowering supplies parameter contracts after body lowering.
-            saved.param_callables.try_reserve(rows.param_callables.len()).map_err(tc::error::table_alloc)?;
+            saved
+                .param_callables
+                .try_reserve(rows.param_callables.len())
+                .map_err(tc::error::table_alloc)?;
             saved.param_callables.extend_from_slice(&rows.param_callables);
-        } else if rows.fn_hazards.is_some() || !rows.block_hazards.is_empty() || !rows.is_patterns.is_empty()
-            || !rows.callables.is_empty() || !rows.param_callables.is_empty()
+        } else if rows.fn_hazards.is_some()
+            || !rows.block_hazards.is_empty()
+            || !rows.is_patterns.is_empty()
+            || !rows.callables.is_empty()
+            || !rows.param_callables.is_empty()
         {
             let saved = rows.try_clone().map_err(tc::error::table_alloc)?;
             self.projected = Some(tc::error::boxed(saved).map_err(tc::error::table_alloc)?);
@@ -831,7 +912,6 @@ impl TypeckBody {
         Ok(())
     }
 }
-
 
 impl TypeckBody {
     /// Begin an execution body or a conversion from ZIR with empty side columns.
@@ -900,9 +980,7 @@ impl TypeckBody {
             ensures_ret: None,
         }
     }
-
 }
-
 
 impl TypeckBody {
     /// The body as blaze-typeck reads it, its types in `types` (the table [`to_typeck`] filled).
@@ -991,7 +1069,12 @@ const fn range(r: blaze_surface::Range) -> tc::Range {
 /// Adds `id` of edition `ed` to the canonical runs `runs` (`BodyView::expr_editions`): a row
 /// only where the edition differs from the run `id` would otherwise fall in (the last row's,
 /// or `body` before any). Called with ascending ids, so the rows ascend.
-pub(crate) fn push_run<I>(runs: &mut Vec<(I, tc::Edition)>, id: I, ed: tc::Edition, body: tc::Edition) {
+pub(crate) fn push_run<I>(
+    runs: &mut Vec<(I, tc::Edition)>,
+    id: I,
+    ed: tc::Edition,
+    body: tc::Edition,
+) {
     let cur = runs.last().map_or(body, |&(_, e)| e);
     if ed != cur {
         runs.push((id, ed));
@@ -1058,7 +1141,11 @@ fn int_suffix_node(s: Option<IntSuffix>) -> Option<tc::PNode> {
 /// is no integer literal or its value does not fit `u128`. The one reader of an integer
 /// literal's text here ([`const_literal`], [`Conv::expr`]).
 fn int_literal(lit: &str) -> Option<(u128, Option<IntSuffix>)> {
-    let Some(Lit::Int(suffix)) = blaze_zir::body::lit::lit_of(blaze_zir::SyntaxKind::INT_NUMBER, lit) else { return None };
+    let Some(Lit::Int(suffix)) =
+        blaze_zir::body::lit::lit_of(blaze_zir::SyntaxKind::INT_NUMBER, lit)
+    else {
+        return None;
+    };
     let (digits, radix) = match lit.get(..2) {
         Some("0x" | "0X") => (lit.get(2..)?, 16),
         Some("0o" | "0O") => (lit.get(2..)?, 8),
@@ -1098,7 +1185,11 @@ fn const_literal(text: &str) -> Option<ConstLit> {
         if c == '\\' || cs.next().is_some() {
             return None;
         }
-        return Some(ConstLit { ty: ConstLitTy::Char, bits: u128::from(u32::from(c)), negative: false });
+        return Some(ConstLit {
+            ty: ConstLitTy::Char,
+            bits: u128::from(u32::from(c)),
+            negative: false,
+        });
     }
     let (negative, lit) = match text.strip_prefix('-') {
         Some(rest) => (true, rest.trim_start()),
@@ -1107,14 +1198,18 @@ fn const_literal(text: &str) -> Option<ConstLit> {
     let (value, suffix) = int_literal(lit)?;
     let width = match suffix {
         None => 128,
-        Some(IntSuffix::Int(IntTy::Isize) | IntSuffix::Uint(UintTy::Usize)) if negative => return None,
+        Some(IntSuffix::Int(IntTy::Isize) | IntSuffix::Uint(UintTy::Usize)) if negative => {
+            return None;
+        }
         Some(IntSuffix::Int(IntTy::Isize) | IntSuffix::Uint(UintTy::Usize)) => 64,
         Some(IntSuffix::Int(IntTy::I8) | IntSuffix::Uint(UintTy::U8)) => 8,
         Some(IntSuffix::Int(IntTy::I16) | IntSuffix::Uint(UintTy::U16)) => 16,
         Some(IntSuffix::Int(IntTy::I32) | IntSuffix::Uint(UintTy::U32)) => 32,
         Some(IntSuffix::Int(IntTy::I64) | IntSuffix::Uint(UintTy::U64)) => 64,
         Some(IntSuffix::Int(IntTy::I128) | IntSuffix::Uint(UintTy::U128)) => 128,
-        Some(IntSuffix::Int(IntTy::Bits(w))) | Some(IntSuffix::Uint(UintTy::Bits(w))) => u32::from(w.get()),
+        Some(IntSuffix::Int(IntTy::Bits(w))) | Some(IntSuffix::Uint(UintTy::Bits(w))) => {
+            u32::from(w.get())
+        }
     };
     if !(1..=128).contains(&width) {
         return None;
@@ -1158,9 +1253,8 @@ fn list_span(offset: usize, count: u32) -> Result<List, Refused> {
 /// anonymous `Expr::Record` carries two or more spread bases (`.{ ..a, ..b, c: 3 }`). Its `base`
 /// is `StructBase::Expr(synth_tuple)` where `exprs[synth_tuple]` is `Expr::Tuple { elems }`
 /// holding the spread base expressions in left-to-right source order.
-pub const MULTI_SPREAD_RECORD_SCHEMA: tc::RecordSchema = tc::RecordSchema(
-    crate::StableHasher::new("record-multi-spread-marker").finish(),
-);
+pub const MULTI_SPREAD_RECORD_SCHEMA: tc::RecordSchema =
+    tc::RecordSchema(crate::StableHasher::new("record-multi-spread-marker").finish());
 
 /// If `expr` is a multi-spread structural record literal (`.{ ..a, ..b, .. }`), returns its
 /// spread base expressions in left-to-right source order. Returns `None` for single-base FRU,
@@ -1228,13 +1322,22 @@ impl Conv<'_, '_, '_, '_> {
     /// never `'_`, an omitted lifetime, or a lifetime bound by an inner `for<..>` binder).
     /// Keying by structural `(path, own)` avoids depending on sibling types' lifetime slot counts
     /// (e.g. `&mut Vec<(X64Loc, X64Loc), Alloc<'a>>`).
-    fn record_closure_param_regions(&mut self, closure: ExprId, param: u32, root: TypeId) -> Result<(), Refused> {
+    fn record_closure_param_regions(
+        &mut self,
+        closure: ExprId,
+        param: u32,
+        root: TypeId,
+    ) -> Result<(), Refused> {
         #[derive(Clone, Copy)]
         enum Frame {
             Visit(TypeId, Option<u64>),
             PopBound(usize),
         }
-        let classify = |v: &ZirBodyView<'_>, nm: NameIdx, bound: &[Name; 32], bound_len: usize| -> Result<Option<tc::WrittenRegion>, Refused> {
+        let classify = |v: &ZirBodyView<'_>,
+                        nm: NameIdx,
+                        bound: &[Name; 32],
+                        bound_len: usize|
+         -> Result<Option<tc::WrittenRegion>, Refused> {
             let text = v.name_text(nm)?;
             if text == "'static" {
                 Ok(Some(tc::WrittenRegion::Static))
@@ -1251,7 +1354,9 @@ impl Conv<'_, '_, '_, '_> {
         };
         let limit = BadRow { column: "closure parameter regions", tag: u16::MAX };
         let mut walk = RegionWalk::<Frame, 64>::new(
-            Frame::Visit(root, Some(tc::ClosureParamRegion::ROOT)), 256, limit.column,
+            Frame::Visit(root, Some(tc::ClosureParamRegion::ROOT)),
+            256,
+            limit.column,
         );
         let mut bound: [Name; 32] = [Name(0); 32];
         let mut bound_len = 0usize;
@@ -1265,7 +1370,9 @@ impl Conv<'_, '_, '_, '_> {
             };
             // A wide or deep subtree can be region-free. Keep walking it and
             // require an encodable path only when emitting a region record.
-            let child = |t, index| Frame::Visit(t, path.and_then(|p| tc::ClosureParamRegion::push_step(p, index)));
+            let child = |t, index| {
+                Frame::Visit(t, path.and_then(|p| tc::ClosureParamRegion::push_step(p, index)))
+            };
             match self.v.ty(tid)? {
                 TypeRef::Ref { lifetime, inner, .. } | TypeRef::OutRef { lifetime, inner } => {
                     if let Some(nm) = lifetime {
@@ -1339,7 +1446,12 @@ impl Conv<'_, '_, '_, '_> {
                         continue;
                     }
                     let s = Segment::decode(last)?;
-                    if s.kind == SegKind::SelfTy || s.kind == SegKind::Anchor || s.parenthesized || s.return_notation || !s.has_args {
+                    if s.kind == SegKind::SelfTy
+                        || s.kind == SegKind::Anchor
+                        || s.parenthesized
+                        || s.return_notation
+                        || !s.has_args
+                    {
                         continue;
                     }
                     let rows = self.v.rows(s.args)?;
@@ -1382,8 +1494,13 @@ impl Conv<'_, '_, '_, '_> {
                     });
                 }
                 TypeRef::InRegion { ty, .. } => walk.push(Frame::Visit(ty, path))?,
-                TypeRef::Dyn(..) | TypeRef::Impl(..) | TypeRef::Never | TypeRef::Macro(..) | TypeRef::Record(..)
-                | TypeRef::Union(..) | TypeRef::Error => {}
+                TypeRef::Dyn(..)
+                | TypeRef::Impl(..)
+                | TypeRef::Never
+                | TypeRef::Macro(..)
+                | TypeRef::Record(..)
+                | TypeRef::Union(..)
+                | TypeRef::Error => {}
             }
         }
         Ok(())
@@ -1415,7 +1532,10 @@ impl Conv<'_, '_, '_, '_> {
             if own {
                 continue;
             }
-            let Some(term) = self.types.legacy_term(self.v, path, len(position)?, arg, self.tys)? else { continue };
+            let Some(term) = self.types.legacy_term(self.v, path, len(position)?, arg, self.tys)?
+            else {
+                continue;
+            };
             let r = self.v.expr_range(arg)?;
             let t = self.term(term, ConstSite::LegacyArg, r)?;
             self.out.legacy_args.push((arg, t));
@@ -1480,7 +1600,11 @@ impl Conv<'_, '_, '_, '_> {
                     ranges.push(range(self.v.site(self.v.const_range(c)?)?));
                     at.push(self.const_arg(c, on, index)?);
                 }
-                GenericArg::AssocType { .. } | GenericArg::AssocConst { .. } | GenericArg::AssocBound { .. } => return self.refuse("an associated item constraint", r),
+                GenericArg::AssocType { .. }
+                | GenericArg::AssocConst { .. }
+                | GenericArg::AssocBound { .. } => {
+                    return self.refuse("an associated item constraint", r);
+                }
             }
         }
         let args = list_span(self.out.type_lists.len(), len(at.len())?)?;
@@ -1494,7 +1618,11 @@ impl Conv<'_, '_, '_, '_> {
                     GenericArg::Lifetime(_) => continue,
                     GenericArg::Const(c) => self.types.const_arg_slot(c, slot),
                     GenericArg::Type(_) => {}
-                    GenericArg::AssocType { .. } | GenericArg::AssocConst { .. } | GenericArg::AssocBound { .. } => return self.refuse("an associated item constraint", r),
+                    GenericArg::AssocType { .. }
+                    | GenericArg::AssocConst { .. }
+                    | GenericArg::AssocBound { .. } => {
+                        return self.refuse("an associated item constraint", r);
+                    }
                 }
                 slot = slot.checked_add(1).ok_or(CheckError::Limit(tc::Limit::Table))?;
             }
@@ -1539,14 +1667,20 @@ impl Conv<'_, '_, '_, '_> {
             unbraced.and_then(const_literal).filter(|v| {
                 !matches!(
                     v.ty,
-                    ConstLitTy::Int(None | Some(IntSuffix::Int(IntTy::Isize) | IntSuffix::Uint(UintTy::Usize)))
+                    ConstLitTy::Int(
+                        None | Some(IntSuffix::Int(IntTy::Isize) | IntSuffix::Uint(UintTy::Usize))
+                    )
                 )
             })
         });
         let Some(value) = value else {
             let term = match place {
-                ArgList::Path { path, segment } => self.types.const_term_at(self.v, c, ArgAt { path, segment, index }, self.tys)?,
-                ArgList::Method(scope) => self.types.method_const_term(self.v, c, scope, self.tys)?,
+                ArgList::Path { path, segment } => {
+                    self.types.const_term_at(self.v, c, ArgAt { path, segment, index }, self.tys)?
+                }
+                ArgList::Method(scope) => {
+                    self.types.method_const_term(self.v, c, scope, self.tys)?
+                }
             };
             return self.term(term, ConstSite::Arg, r);
         };
@@ -1555,12 +1689,21 @@ impl Conv<'_, '_, '_, '_> {
             ConstLitTy::Char => tc::PNode::Char,
             ConstLitTy::Int(s) => match int_suffix_node(s) {
                 Some(n) => n,
-                None if value.negative => return self.term(ConstTerm::Gap(ConstGapWhy::NegativeNoSuffix), ConstSite::Arg, r),
+                None if value.negative => {
+                    return self.term(
+                        ConstTerm::Gap(ConstGapWhy::NegativeNoSuffix),
+                        ConstSite::Arg,
+                        r,
+                    );
+                }
                 None => tc::PNode::Infer,
             },
         };
         let ty = self.tys.intern(ty).map_err(Refused::Check)?;
-        Ok(self.tys.intern(tc::PNode::ConstValue { ty, bits: value.bits }).map_err(Refused::Check)?)
+        Ok(self
+            .tys
+            .intern(tc::PNode::ConstValue { ty, bits: value.bits })
+            .map_err(Refused::Check)?)
     }
 
     /// A body path; `anchors` admits a qualified path (`<T as Tr>::x`, `<T>::x`), which names a
@@ -1571,7 +1714,13 @@ impl Conv<'_, '_, '_, '_> {
         if let Some(l) = path.lang {
             let Some(scope) = path.scope else { return self.refuse("a path with no scope", r) };
             let at = PathIdx(len(self.out.paths.len())?);
-            self.out.paths.push(tc::BodyPath { scope, segments: List::EMPTY, lang: Some(lang(l)), anchor: None, inferred_enum: false });
+            self.out.paths.push(tc::BodyPath {
+                scope,
+                segments: List::EMPTY,
+                lang: Some(lang(l)),
+                anchor: None,
+                inferred_enum: false,
+            });
             self.out.path_marks.push(None);
             self.out.path_ns.push(ns);
             return Ok(at);
@@ -1584,7 +1733,11 @@ impl Conv<'_, '_, '_, '_> {
         // Where each of `segs` is written (BodyView::segment_ranges); `{{root}}` is no text.
         let mut seg_ranges = scratch_vec::<tc::Range>(0);
         if path.absolute {
-            segs.push(tc::Segment { name: Name::of("{{root}}"), generic_args: List::EMPTY, has_args: false });
+            segs.push(tc::Segment {
+                name: Name::of("{{root}}"),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
             seg_ranges.push(tc::Range::default());
         }
         let rows = self.v.segments(path)?;
@@ -1601,7 +1754,10 @@ impl Conv<'_, '_, '_, '_> {
             // `<T>::x`, `<T>::Assoc::x`, `<T as Tr>::x`, or `<T as Tr>::Assoc::x` through an
             // associated type (e.g. Cranelift's `<M>::I::rc_for_type`).
             if after.is_empty() || after.len() > 2 {
-                return self.refuse("a qualified path with more than two segments after `<T>` or `<T as Tr>`", r);
+                return self.refuse(
+                    "a qualified path with more than two segments after `<T>` or `<T as Tr>`",
+                    r,
+                );
             }
             let Some(t) = s.ty else { return self.refuse("a path anchor with no type", r) };
             let ty = self.ty(t)?;
@@ -1622,7 +1778,8 @@ impl Conv<'_, '_, '_, '_> {
         // A segment naming a type alias whose aliased type fixes arguments takes the aliased
         // type's arguments ([`Types::alias_args`]: the alias expanded at the path).
         if anchor.is_none() {
-            let lead = segs.len().checked_sub(rest.len()).ok_or(CheckError::Limit(tc::Limit::Table))?;
+            let lead =
+                segs.len().checked_sub(rest.len()).ok_or(CheckError::Limit(tc::Limit::Table))?;
             let mut expanded = scratch_vec::<PTy>(0);
             let named = {
                 let mut written = scratch_vec::<&[PTy]>(0);
@@ -1630,7 +1787,8 @@ impl Conv<'_, '_, '_, '_> {
                     let args = tc::body::slice("type_lists", &self.out.type_lists, s.generic_args)?;
                     written.push(args);
                 }
-                self.types.alias_args(self.v, p, ns, &written, self.tys, &mut |t| expanded.push(t))?
+                self.types
+                    .alias_args(self.v, p, ns, &written, self.tys, &mut |t| expanded.push(t))?
             };
             if let Some(i) = named {
                 let Some(seg) = lead.checked_add(i as usize).and_then(|at| segs.get_mut(at)) else {
@@ -1649,7 +1807,13 @@ impl Conv<'_, '_, '_, '_> {
         self.out.segment_ranges.extend_from_slice(&seg_ranges);
         let at = PathIdx(len(self.out.paths.len())?);
         let mark = self.v.mark_of_path(p)?;
-        self.out.paths.push(tc::BodyPath { scope, segments, lang: None, anchor, inferred_enum: false });
+        self.out.paths.push(tc::BodyPath {
+            scope,
+            segments,
+            lang: None,
+            anchor,
+            inferred_enum: false,
+        });
         self.out.path_marks.push(mark);
         self.out.path_ns.push(ns);
         Ok(at)
@@ -1665,7 +1829,11 @@ impl Conv<'_, '_, '_, '_> {
         let mut segs = scratch_vec::<tc::Segment>(0);
         let mut seg_ranges = scratch_vec::<tc::Range>(0);
         if path.absolute {
-            segs.push(tc::Segment { name: Name::of("{{root}}"), generic_args: List::EMPTY, has_args: false });
+            segs.push(tc::Segment {
+                name: Name::of("{{root}}"),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
             seg_ranges.push(tc::Range::default());
         }
         let rows = self.v.segments(path)?;
@@ -1676,7 +1844,13 @@ impl Conv<'_, '_, '_, '_> {
         self.out.segment_ranges.extend_from_slice(&seg_ranges);
         let at = PathIdx(len(self.out.paths.len())?);
         let mark = self.v.mark_of_path(p)?;
-        self.out.paths.push(tc::BodyPath { scope: path.scope.unwrap_or(scope), segments, lang: None, anchor: None, inferred_enum: false });
+        self.out.paths.push(tc::BodyPath {
+            scope: path.scope.unwrap_or(scope),
+            segments,
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         self.out.path_marks.push(mark);
         // `PathSource::Trait`: a trait is in the type namespace.
         self.out.path_ns.push(PathNs::Type);
@@ -1724,7 +1898,9 @@ impl Conv<'_, '_, '_, '_> {
         // Each row's index among ALL of `p`'s segment rows ([`ArgAt::segment`]): `rows` is a
         // suffix of them.
         let all = self.v.segments(self.v.path(p)?)?.len();
-        let Some(skip) = all.checked_sub(rows.len()) else { return self.refuse("a path's segments past its rows", r) };
+        let Some(skip) = all.checked_sub(rows.len()) else {
+            return self.refuse("a path's segments past its rows", r);
+        };
         for (k, &n) in rows.iter().enumerate() {
             let segment = len(skip + k)?;
             let s = Segment::decode(n)?;
@@ -1740,13 +1916,19 @@ impl Conv<'_, '_, '_, '_> {
                 (SegKind::Crate, _) => Name::of("crate"),
                 (SegKind::SelfTy, _) => Name::of("Self"),
                 (SegKind::DollarCrate, _) => Name::of("$crate"),
-                (SegKind::Anchor, _) => return self.refuse("a path anchor after a path's first segment", r),
+                (SegKind::Anchor, _) => {
+                    return self.refuse("a path anchor after a path's first segment", r);
+                }
                 (SegKind::Ident, None) => return self.refuse("a segment with no name", r),
             };
             if s.parenthesized || s.return_notation {
                 return self.refuse("parenthesized arguments in a body path", r);
             }
-            let (generic_args, has_args) = if s.has_args { self.type_args(s.args, r, ArgList::Path { path: p, segment })? } else { (List::EMPTY, false) };
+            let (generic_args, has_args) = if s.has_args {
+                self.type_args(s.args, r, ArgList::Path { path: p, segment })?
+            } else {
+                (List::EMPTY, false)
+            };
             segs.push(tc::Segment { name, generic_args, has_args });
             ranges.push(written);
         }
@@ -1779,7 +1961,8 @@ impl Conv<'_, '_, '_, '_> {
                 // Conversion visits ids in order. Read the magnitude once, even for
                 // literals inside parentheses or beneath unary negation.
                 if matches!(l, Lit::Int(_) | Lit::Byte) {
-                    if let Some(PatEnd::Int { neg: false, magnitude }) = pat_end(self.v.text_at(r)?) {
+                    if let Some(PatEnd::Int { neg: false, magnitude }) = pat_end(self.v.text_at(r)?)
+                    {
                         self.out.call_arg_ints.push((e, magnitude));
                     }
                 }
@@ -1795,7 +1978,8 @@ impl Conv<'_, '_, '_, '_> {
                     BlockKind::Plain | BlockKind::Try => {}
                     BlockKind::Unsafe => {
                         self.out.unsafe_blocks.push(e);
-                        let hazards = self.v.block_hazards(e).unwrap_or(blaze_zir::UnsafeHazards::Invalid);
+                        let hazards =
+                            self.v.block_hazards(e).unwrap_or(blaze_zir::UnsafeHazards::Invalid);
                         self.tys.body.block_hazards.push((e, hazards));
                     }
                     BlockKind::Ghost => self.out.ghost_blocks.push(e),
@@ -1824,7 +2008,11 @@ impl Conv<'_, '_, '_, '_> {
                     self.out.loop_marks.push((e, cost));
                 }
                 if let LoopSource::ForIndices { pat, col_root } = source {
-                    self.out.for_indices_loops.push(tc::ForIndicesLoop { loop_expr: e, pat, col_root });
+                    self.out.for_indices_loops.push(tc::ForIndicesLoop {
+                        loop_expr: e,
+                        pat,
+                        col_root,
+                    });
                 }
                 tc::Expr::Loop { body }
             }
@@ -1841,7 +2029,11 @@ impl Conv<'_, '_, '_, '_> {
             }
             Expr::MethodCall { row, scope } => {
                 let m = MethodCall::decode(self.v.row(row)?)?;
-                let generic_args = if m.has_args { self.type_args(m.generic_args, r, ArgList::Method(scope))?.0 } else { List::EMPTY };
+                let generic_args = if m.has_args {
+                    self.type_args(m.generic_args, r, ArgList::Method(scope))?.0
+                } else {
+                    List::EMPTY
+                };
                 if m.has_args {
                     let rows = self.v.rows(m.generic_args)?;
                     let mut only_ty: Option<TypeId> = None;
@@ -1863,7 +2055,9 @@ impl Conv<'_, '_, '_, '_> {
                 }
                 // Ascending: expressions are converted in id order (`to_typeck`). An entry out of
                 // order is never misread: blaze-typeck's binary search returns only `e`'s own.
-                self.out.method_name_ranges.push((e, range(self.v.site(self.v.name_range(m.name)?)?)));
+                self.out
+                    .method_name_ranges
+                    .push((e, range(self.v.site(self.v.name_range(m.name)?)?)));
                 if let Ok(raw) = self.v.name_text(m.name) {
                     let text = raw.strip_prefix("r#").unwrap_or(raw);
                     if let Some(base) = text.strip_suffix("_mut") {
@@ -1909,7 +2103,11 @@ impl Conv<'_, '_, '_, '_> {
                 } else {
                     let term = self.types.repeat_term(self.v, len, self.tys)?;
                     let lr = self.v.expr_range(len)?;
-                    tc::Expr::Repeat { elem, len: self.term(term, ConstSite::RepeatLen, lr)?, count: Some(len) }
+                    tc::Expr::Repeat {
+                        elem,
+                        len: self.term(term, ConstSite::RepeatLen, lr)?,
+                        count: Some(len),
+                    }
                 }
             }
             Expr::Struct { path, fields, base } => {
@@ -1939,17 +2137,32 @@ impl Conv<'_, '_, '_, '_> {
                     StructBase::Spreads(spreads) => {
                         let spread_ids = self.v.ids(spreads)?;
                         if spread_ids.len() < 2 {
-                            return self.refuse("a multi-spread record literal with fewer than two spreads", r);
+                            return self.refuse(
+                                "a multi-spread record literal with fewer than two spreads",
+                                r,
+                            );
                         }
                         let elems = list_span(self.out.expr_lists.len(), len(spread_ids.len())?)?;
                         for &id in spread_ids {
                             self.out.expr_lists.push(ExprId(id));
                         }
-                        let synth_index = self.v.exprs.len().checked_add(self.synth_spread_tuples.len())
+                        let synth_index = self
+                            .v
+                            .exprs
+                            .len()
+                            .checked_add(self.synth_spread_tuples.len())
                             .ok_or(CheckError::Limit(tc::Limit::Table))?;
                         let synth_id = ExprId(len(synth_index)?);
-                        let ed = self.v.mark_of_expr(e)?.map_or(self.out.edition, |m| edition(m.edition));
-                        self.synth_spread_tuples.push((synth_id, elems, range(self.v.site(r)?), ed));
+                        let ed = self
+                            .v
+                            .mark_of_expr(e)?
+                            .map_or(self.out.edition, |m| edition(m.edition));
+                        self.synth_spread_tuples.push((
+                            synth_id,
+                            elems,
+                            range(self.v.site(r)?),
+                            ed,
+                        ));
                         is_multi_spread = true;
                         tc::StructBase::Expr(synth_id)
                     }
@@ -1998,7 +2211,8 @@ impl Conv<'_, '_, '_, '_> {
                 let is_async = match (c.kind, c.source) {
                     (CoroutineKind::None, _) => false,
                     (CoroutineKind::Async, CoroutineSource::Block) => {
-                        let capture = if c.capture_by_value { tc::Capture::Move } else { tc::Capture::Ref };
+                        let capture =
+                            if c.capture_by_value { tc::Capture::Move } else { tc::Capture::Ref };
                         return Ok(tc::Expr::AsyncBlock { body: c.body, capture });
                     }
                     (CoroutineKind::Async, CoroutineSource::Closure) => true,
@@ -2010,14 +2224,23 @@ impl Conv<'_, '_, '_, '_> {
                 let param_tys = list_span(self.out.opt_types.len(), c.params.len)?;
                 for (pi, &n) in self.v.rows(c.params)?.iter().enumerate() {
                     let p = Param::decode(n)?;
-                    let Some(pat) = p.pat else { return self.refuse("a closure parameter with no pattern", r) };
+                    let Some(pat) = p.pat else {
+                        return self.refuse("a closure parameter with no pattern", r);
+                    };
                     let ty = self.opt_ty(p.ty)?;
                     if let Some(tid) = p.ty {
                         let p_idx = len(pi)?;
                         let before = self.out.closure_param_regions.len();
-                        let handled = self.types.closure_param_regions(self.v, tid, self.tys, e, p_idx, &mut |r| {
-                            self.out.closure_param_regions.push(r);
-                        });
+                        let handled = self.types.closure_param_regions(
+                            self.v,
+                            tid,
+                            self.tys,
+                            e,
+                            p_idx,
+                            &mut |r| {
+                                self.out.closure_param_regions.push(r);
+                            },
+                        );
                         if !handled {
                             self.out.closure_param_regions.truncate(before);
                             self.record_closure_param_regions(e, p_idx, tid)?;
@@ -2045,7 +2268,11 @@ impl Conv<'_, '_, '_, '_> {
                 for &n in self.v.ids(fields)? {
                     // A tuple's field is named by its digits (`Name::of_index`).
                     let name = self.name(NameIdx(n))?;
-                    self.out.segments.push(tc::Segment { name, generic_args: List::EMPTY, has_args: false });
+                    self.out.segments.push(tc::Segment {
+                        name,
+                        generic_args: List::EMPTY,
+                        has_args: false,
+                    });
                 }
                 tc::Expr::OffsetOf { ty, fields: list }
             }
@@ -2118,16 +2345,24 @@ impl Conv<'_, '_, '_, '_> {
                     // does not keep: refused by name, never guessed.
                     Count::Star => {
                         let template = self.v.text_at(f.template)?;
-                        let colon = spec_r.raw().start.saturating_sub(f.template.raw().start).saturating_sub(1) as usize;
+                        let colon = spec_r
+                            .raw()
+                            .start
+                            .saturating_sub(f.template.raw().start)
+                            .saturating_sub(1) as usize;
                         let open = template.get(..colon).and_then(|t| t.rfind('{'));
-                        let implicit = open.and_then(|o| template.get(o + 1..colon)).is_some_and(|a| a.trim().is_empty());
+                        let implicit = open
+                            .and_then(|o| template.get(o + 1..colon))
+                            .is_some_and(|a| a.trim().is_empty());
                         if !implicit {
                             return self.refuse("`.*` after a named or numbered argument", r);
                         }
                         arg.checked_sub(1)
                     }
                 };
-                let Some(index) = index else { return self.refuse("a format count naming no argument", r) };
+                let Some(index) = index else {
+                    return self.refuse("a format count naming no argument", r);
+                };
                 if index >= f.args.len {
                     return self.refuse("a format count past its arguments", r);
                 }
@@ -2168,15 +2403,19 @@ impl Conv<'_, '_, '_, '_> {
         Ok(match pat {
             Pat::Missing => tc::Pat::Missing,
             Pat::Wild => tc::Pat::Wild,
-            Pat::Bind { ann, name, sub, ty, .. } => tc::Pat::Bind { ann, name: self.name(name)?, sub, ty: self.opt_ty(ty)? },
+            Pat::Bind { ann, name, sub, ty, .. } => {
+                tc::Pat::Bind { ann, name: self.name(name)?, sub, ty: self.opt_ty(ty)? }
+            }
             Pat::Tuple { elems, rest } => tc::Pat::Tuple { elems: self.pats(elems)?, rest },
             Pat::Ref { mutbl, inner } => tc::Pat::Ref { mutbl, inner },
             Pat::Lit(l) => tc::Pat::Lit(self.lit(l, r)?),
             Pat::NegLit(l) => tc::Pat::NegLit(self.lit(l, r)?),
             Pat::Path(x) => tc::Pat::Path(self.path(x, true, PathNs::Value)?),
-            Pat::TupleStruct { path, elems, rest } => {
-                tc::Pat::TupleStruct { path: self.path(path, true, PathNs::Value)?, elems: self.pats(elems)?, rest }
-            }
+            Pat::TupleStruct { path, elems, rest } => tc::Pat::TupleStruct {
+                path: self.path(path, true, PathNs::Value)?,
+                elems: self.pats(elems)?,
+                rest,
+            },
             Pat::Struct { path, fields, rest } => {
                 let path = self.path(path, true, PathNs::Type)?;
                 let list = list_span(self.out.field_pats.len(), fields.len)?;
@@ -2248,7 +2487,11 @@ impl Conv<'_, '_, '_, '_> {
     /// layers, `match` and `if` are followed (an array's or tuple's written elements are not
     /// spelled there), and a closure under anything else records nothing, so its signature is
     /// laid by the stricter reading.
-    fn record_let_fn_ptr_regions(&mut self, root_ty: TypeId, root_expr: ExprId) -> Result<(), Refused> {
+    fn record_let_fn_ptr_regions(
+        &mut self,
+        root_ty: TypeId,
+        root_expr: ExprId,
+    ) -> Result<(), Refused> {
         type Pending = (TypeId, ExprId, LetPeel);
         let mut stack = scratch_vec::<Pending>(0);
         // A well-formed initializer is a tree. Charge on enqueue so a malformed
@@ -2262,24 +2505,39 @@ impl Conv<'_, '_, '_, '_> {
         push(&mut stack, (root_ty, root_expr, LetPeel::NONE))?;
         while let Some((tid, eid, peel)) = stack.pop() {
             match self.v.expr(eid)? {
-                Expr::Paren(inner) | Expr::Block { tail: Some(inner), kind: BlockKind::Plain | BlockKind::Unsafe, .. } => {
+                Expr::Paren(inner)
+                | Expr::Block {
+                    tail: Some(inner),
+                    kind: BlockKind::Plain | BlockKind::Unsafe,
+                    ..
+                } => {
                     push(&mut stack, (tid, inner, peel))?;
                 }
                 Expr::Closure { .. } => {
                     let before = self.out.closure_param_regions.len();
-                    let handled = self.types.let_closure_regions(self.v, tid, peel, self.tys, eid, &mut |r| {
-                        self.out.closure_param_regions.push(r);
-                    });
+                    let handled = self.types.let_closure_regions(
+                        self.v,
+                        tid,
+                        peel,
+                        self.tys,
+                        eid,
+                        &mut |r| {
+                            self.out.closure_param_regions.push(r);
+                        },
+                    );
                     if !handled {
                         self.out.closure_param_regions.truncate(before);
                     }
                 }
                 Expr::Ref { operand, raw: false, .. } | Expr::OutRef { operand } => {
-                    let next = if let (TypeRef::Ref { inner, .. } | TypeRef::OutRef { inner, .. }, true) = (self.v.ty(tid)?, peel.is_empty()) {
-                        Some((inner, LetPeel::NONE))
-                    } else {
-                        peel.then(LetLayer::Ref).map(|p| (tid, p))
-                    };
+                    let next =
+                        if let (TypeRef::Ref { inner, .. } | TypeRef::OutRef { inner, .. }, true) =
+                            (self.v.ty(tid)?, peel.is_empty())
+                        {
+                            Some((inner, LetPeel::NONE))
+                        } else {
+                            peel.then(LetLayer::Ref).map(|p| (tid, p))
+                        };
                     if let Some((t, p)) = next {
                         push(&mut stack, (t, operand, p))?;
                     }
@@ -2322,14 +2580,42 @@ impl Conv<'_, '_, '_, '_> {
                         push(&mut stack, (tid, el, peel))?;
                     }
                 }
-                Expr::Missing | Expr::Lit(..) | Expr::Local { .. } | Expr::Path(..) | Expr::Block { .. }
-                | Expr::Let { .. } | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-                | Expr::Become { .. } | Expr::Yield { .. } | Expr::Call { .. } | Expr::MethodCall { .. }
-                | Expr::Field { .. } | Expr::TupleField { .. } | Expr::Unary { .. } | Expr::Binary { .. }
-                | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. } | Expr::Cast { .. } | Expr::Repeat { .. }
-                | Expr::Struct { .. } | Expr::Index { .. } | Expr::ReflectedField { .. } | Expr::FormatArgs { .. }
-                | Expr::MacroCall { .. } | Expr::Asm { .. } | Expr::OffsetOf { .. } | Expr::Underscore | Expr::Await(..)
-                | Expr::Do(..) | Expr::Defer(..) | Expr::Record { .. } | Expr::InlineFor { .. }
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local { .. }
+                | Expr::Path(..)
+                | Expr::Block { .. }
+                | Expr::Let { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Yield { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Field { .. }
+                | Expr::TupleField { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Index { .. }
+                | Expr::ReflectedField { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::MacroCall { .. }
+                | Expr::Asm { .. }
+                | Expr::OffsetOf { .. }
+                | Expr::Underscore
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::Record { .. }
+                | Expr::InlineFor { .. }
                 | Expr::InferredVariant { .. } => {}
             }
         }
@@ -2357,7 +2643,11 @@ impl Conv<'_, '_, '_, '_> {
         for (i, &row) in segs.iter().enumerate() {
             let s = Segment::decode(row)?;
             let the_box = i + 2 == segs.len();
-            if s.kind != SegKind::Ident || s.parenthesized || s.return_notation || (s.has_args && !the_box) {
+            if s.kind != SegKind::Ident
+                || s.parenthesized
+                || s.return_notation
+                || (s.has_args && !the_box)
+            {
                 return Ok(false);
             }
             let Some(nm) = s.name else { return Ok(false) };
@@ -2365,8 +2655,10 @@ impl Conv<'_, '_, '_, '_> {
                 *slot = self.v.name_text(nm)?;
             }
         }
-        Ok(matches!((segs.len(), texts),
-            (2, ["Box", "new", ..]) | (4, ["std" | "alloc", "boxed", "Box", "new"])))
+        Ok(matches!(
+            (segs.len(), texts),
+            (2, ["Box", "new", ..]) | (4, ["std" | "alloc", "boxed", "Box", "new"])
+        ))
     }
 
     fn stmt(&mut self, s: StmtId) -> Result<tc::Stmt, Refused> {
@@ -2397,7 +2689,11 @@ impl Conv<'_, '_, '_, '_> {
 
     /// Records the whole region signature of a written callable type annotation (`Box<dyn Fn(..)>`,
     /// `&mut dyn FnMut(..)`, `fn(..)`, or alias thereof) under `(expr, WRITTEN_CALLABLE)`.
-    fn record_callable_type_regions(&mut self, expr: tc::ExprId, tid: TypeId) -> Result<(), Refused> {
+    fn record_callable_type_regions(
+        &mut self,
+        expr: tc::ExprId,
+        tid: TypeId,
+    ) -> Result<(), Refused> {
         if !matches!(
             self.v.ty(tid)?,
             TypeRef::FnPtr { .. }
@@ -2452,14 +2748,23 @@ impl Conv<'_, '_, '_, '_> {
                 }
                 Pat::Struct { fields, .. }
                 | Pat::Record { fields, .. }
-                | Pat::InferredVariant { kind: InferredVariantPat::Struct { fields, .. }, .. } => {
+                | Pat::InferredVariant {
+                    kind: InferredVariantPat::Struct { fields, .. }, ..
+                } => {
                     for &row in self.v.rows(fields)? {
                         walk.push(FieldPat::decode(row)?.pat)?;
                     }
                 }
-                Pat::Missing | Pat::Wild | Pat::Bind { sub: None, .. } | Pat::Lit(_)
-                | Pat::NegLit(_) | Pat::Path(_) | Pat::Range { .. } | Pat::Rest
-                | Pat::MacroCall { .. } | Pat::Regex { .. }
+                Pat::Missing
+                | Pat::Wild
+                | Pat::Bind { sub: None, .. }
+                | Pat::Lit(_)
+                | Pat::NegLit(_)
+                | Pat::Path(_)
+                | Pat::Range { .. }
+                | Pat::Rest
+                | Pat::MacroCall { .. }
+                | Pat::Regex { .. }
                 | Pat::InferredVariant { kind: InferredVariantPat::Unit, .. } => {}
             }
         }
@@ -2487,7 +2792,9 @@ struct RegionWalk<T, const N: usize> {
 
 impl<T: Copy, const N: usize> RegionWalk<T, N> {
     fn new(root: T, steps: usize, column: &'static str) -> Self {
-        const { assert!(N > 0); }
+        const {
+            assert!(N > 0);
+        }
         Self { stack: [root; N], len: 1, remaining: steps, limit: BadRow { column, tag: u16::MAX } }
     }
 
@@ -2510,8 +2817,14 @@ impl<T: Copy, const N: usize> RegionWalk<T, N> {
 /// Bounded iterative walk over `TypeRef` extracting all `region` names from any
 /// `TypeRef::InRegion { ty, region }` inside `root` (including generic arguments, tuples,
 /// arrays, slices, references, and unions).
-pub fn collect_type_regions<const N: usize>(v: &ZirBodyView<'_>, root: TypeId, out: &mut [Name; N]) -> Result<usize, BadRow> {
-    const { assert!(N <= 64); }
+pub fn collect_type_regions<const N: usize>(
+    v: &ZirBodyView<'_>,
+    root: TypeId,
+    out: &mut [Name; N],
+) -> Result<usize, BadRow> {
+    const {
+        assert!(N <= 64);
+    }
     #[derive(Clone, Copy)]
     enum Work {
         Ty(TypeId),
@@ -2563,7 +2876,8 @@ pub fn collect_type_regions<const N: usize>(v: &ZirBodyView<'_>, root: TypeId, o
             TypeRef::InRegion { ty, region } => {
                 let nm = Name(v.name(region)?);
                 if !out.iter().take(count).any(|&name| name == nm) {
-                    *out.get_mut(count).ok_or(BadRow { column: "type region names", tag: u16::MAX })? = nm;
+                    *out.get_mut(count)
+                        .ok_or(BadRow { column: "type region names", tag: u16::MAX })? = nm;
                     count += 1;
                 }
                 walk.push(Work::Ty(ty))?;
@@ -2640,7 +2954,9 @@ pub fn to_typeck(
     tys: &mut PortableTys<'_>,
     types: &mut dyn Types,
 ) -> Result<TypeckBody, Refused> {
-    let header = |word: usize| view.head.get(word).copied().ok_or(BadRow { column: "body header", tag: u16::MAX });
+    let header = |word: usize| {
+        view.head.get(word).copied().ok_or(BadRow { column: "body header", tag: u16::MAX })
+    };
     if header(head::MODE)? == 0 {
         return Err(Refused::NoBody);
     }
@@ -2650,14 +2966,20 @@ pub fn to_typeck(
         1 => blaze_surface::Edition::E2018,
         2 => blaze_surface::Edition::E2021,
         3 => blaze_surface::Edition::E2024,
-        tag => return Err(BadRow { column: "body edition", tag: u16::try_from(tag).unwrap_or(u16::MAX) }.into()),
+        tag => {
+            return Err(BadRow {
+                column: "body edition",
+                tag: u16::try_from(tag).unwrap_or(u16::MAX),
+            }
+            .into());
+        }
     };
     tys.body.clear();
     tys.body.fn_hazards = view.fn_hazards().or_else(|| {
         use blaze_zir::body::machine::sig;
         (view.head_opt(head::SYNTAX) == Some(u32::from(u16::from(blaze_zir::SyntaxKind::FN)))
             && view.head_opt(head::FLAGS).is_some_and(|flags| flags & sig::UNSAFE != 0))
-            .then_some(blaze_zir::UnsafeHazards::Invalid)
+        .then_some(blaze_zir::UnsafeHazards::Invalid)
     });
     let mut out = TypeckBody {
         fn_mode: view.fn_mode(),
@@ -2685,13 +3007,13 @@ pub fn to_typeck(
     for i in 0..view.pats.len() {
         let Pat::Slice { elems, rest: Some(at) } = view.pat(PatId(len(i)?))? else { continue };
         let Some(&id) = view.ids(elems)?.get(at as usize) else {
-            return Err(Refused::Form { what: "a slice pattern's `..` past its list", range: view.site(view.pat_range(PatId(len(i)?))?)? });
+            return Err(Refused::Form {
+                what: "a slice pattern's `..` past its list",
+                range: view.site(view.pat_range(PatId(len(i)?))?)?,
+            });
         };
-        let under = if let Pat::Bind { sub: Some(s), .. } = view.pat(PatId(id))? {
-            Some(s)
-        } else {
-            None
-        };
+        let under =
+            if let Pat::Bind { sub: Some(s), .. } = view.pat(PatId(id))? { Some(s) } else { None };
         for k in [Some(PatId(id)), under].into_iter().flatten() {
             *slice_rest.get_mut(k.ix()).ok_or(CheckError::Malformed(tc::Malformed::Pat(k)))? = true;
         }
@@ -2719,7 +3041,12 @@ pub fn to_typeck(
     for &p in params {
         match (p != NONE).then_some(p) {
             Some(p) => c.out.params.push(PatId(p)),
-            None => return Err(Refused::Form { what: "a parameter with no pattern", range: Default::default() }),
+            None => {
+                return Err(Refused::Form {
+                    what: "a parameter with no pattern",
+                    range: Default::default(),
+                });
+            }
         }
     }
     for &id in view.requires()? {
@@ -2765,7 +3092,10 @@ pub fn to_typeck(
     for i in 0..view.exprs.len() {
         if let Some(tc::Expr::Repeat { count: None, .. }) = c.out.exprs.get(i) {
             if let Expr::Repeat { len: at, .. } = view.expr(ExprId(len(i)?))? {
-                *c.out.exprs.get_mut(at.ix()).ok_or(CheckError::Malformed(tc::Malformed::Expr(at)))? = tc::Expr::Missing;
+                *c.out
+                    .exprs
+                    .get_mut(at.ix())
+                    .ok_or(CheckError::Malformed(tc::Malformed::Expr(at)))? = tc::Expr::Missing;
             }
         }
     }
@@ -2799,7 +3129,10 @@ pub fn to_typeck(
                 && !matches!(c.out.exprs.get(i), Some(tc::Expr::Missing))
             {
                 let r = view.expr_range(ExprId(len(i)?))?;
-                return c.refuse("a reflected field access `x.[f]` outside a `for const` / `inline for` loop", r);
+                return c.refuse(
+                    "a reflected field access `x.[f]` outside a `for const` / `inline for` loop",
+                    r,
+                );
             }
         }
     }
@@ -2844,7 +3177,11 @@ fn zip_fields_call(v: &ZirBodyView<'_>, iter: ExprId) -> Result<Option<(ExprId, 
 }
 
 /// Recognizes `<expected_name>::<T>()` as an `inline for` iterable, returning `T`.
-fn type_iter_call(v: &ZirBodyView<'_>, iter: ExprId, expected_name: &str) -> Result<Option<TypeId>, Refused> {
+fn type_iter_call(
+    v: &ZirBodyView<'_>,
+    iter: ExprId,
+    expected_name: &str,
+) -> Result<Option<TypeId>, Refused> {
     let Expr::Call { callee, args } = v.expr(iter)? else {
         return Ok(None);
     };
@@ -2929,7 +3266,11 @@ fn fields_call(v: &ZirBodyView<'_>, iter: ExprId) -> Result<Option<TypeId>, Refu
         let Some(prev_name) = prev.name else {
             return Ok(None);
         };
-        if prev.kind != SegKind::Ident || prev.has_args || prev.parenthesized || v.name_text(prev_name)? != "reflect" {
+        if prev.kind != SegKind::Ident
+            || prev.has_args
+            || prev.parenthesized
+            || v.name_text(prev_name)? != "reflect"
+        {
             return Ok(None);
         }
         for &seg_raw in prefix {
@@ -2938,7 +3279,11 @@ fn fields_call(v: &ZirBodyView<'_>, iter: ExprId) -> Result<Option<TypeId>, Refu
                 || seg.parenthesized
                 || !matches!(
                     seg.kind,
-                    SegKind::Ident | SegKind::Crate | SegKind::Super | SegKind::SelfMod | SegKind::DollarCrate
+                    SegKind::Ident
+                        | SegKind::Crate
+                        | SegKind::Super
+                        | SegKind::SelfMod
+                        | SegKind::DollarCrate
                 )
             {
                 return Ok(None);
@@ -2979,7 +3324,8 @@ fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> {
         }
         let (stmts, tail) = match site.kind {
             InlineForKind::Single { iter } => {
-                let site_range = *out.expr_ranges.get(site.expr.ix()).ok_or_else(|| malformed(site.expr))?;
+                let site_range =
+                    *out.expr_ranges.get(site.expr.ix()).ok_or_else(|| malformed(site.expr))?;
                 let loop_body_id = ExprId(len(out.exprs.len())?);
                 out.exprs.push(tc::Expr::Block {
                     stmts: List::EMPTY,
@@ -3021,7 +3367,10 @@ fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> {
     while let Some(item) = work.pop() {
         match item {
             Work::Expr(id) => {
-                let slot = out.exprs.get_mut(id.ix()).ok_or(CheckError::Malformed(tc::Malformed::Expr(id)))?;
+                let slot = out
+                    .exprs
+                    .get_mut(id.ix())
+                    .ok_or(CheckError::Malformed(tc::Malformed::Expr(id)))?;
                 let expr = core::mem::replace(slot, tc::Expr::Missing);
                 match expr {
                     tc::Expr::Missing
@@ -3050,7 +3399,8 @@ fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> {
                         }
                     }
                     tc::Expr::Become { value } => work.push(Work::Expr(value)),
-                    tc::Expr::Block { stmts, tail, .. } | tc::Expr::ConstBlock { stmts, tail, .. } => {
+                    tc::Expr::Block { stmts, tail, .. }
+                    | tc::Expr::ConstBlock { stmts, tail, .. } => {
                         for &s in tc::body::slice("stmt_lists", &out.stmt_lists, stmts)? {
                             work.push(Work::Stmt(s));
                         }
@@ -3136,7 +3486,10 @@ fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> {
                 }
             }
             Work::Pat(id) => {
-                let slot = out.pats.get_mut(id.ix()).ok_or(CheckError::Malformed(tc::Malformed::Pat(id)))?;
+                let slot = out
+                    .pats
+                    .get_mut(id.ix())
+                    .ok_or(CheckError::Malformed(tc::Malformed::Pat(id)))?;
                 let pat = core::mem::replace(slot, tc::Pat::Missing);
                 match pat {
                     tc::Pat::Missing
@@ -3175,7 +3528,8 @@ fn wire_inline_fors(out: &mut TypeckBody) -> Result<(), Refused> {
                 }
             }
             Work::Stmt(id) => {
-                let &stmt = out.stmts.get(id.ix()).ok_or(CheckError::Malformed(tc::Malformed::Stmt(id)))?;
+                let &stmt =
+                    out.stmts.get(id.ix()).ok_or(CheckError::Malformed(tc::Malformed::Stmt(id)))?;
                 match stmt {
                     tc::Stmt::Item => {}
                     tc::Stmt::Expr { expr, .. } => work.push(Work::Expr(expr)),
@@ -3234,12 +3588,18 @@ pub struct PatternTypeText<'t> {
 /// literal or path ends, ors of them, and `!null`) or Blaze's finite const value-set pattern type
 /// (`T is in CONST_SLICE`). A form outside these is `Refused::Form` naming it, at `range` (the
 /// macro call's).
-pub fn parse_pattern_type(input: &str, range: blaze_surface::Range) -> Result<PatternTypeText<'_>, Refused> {
+pub fn parse_pattern_type(
+    input: &str,
+    range: blaze_surface::Range,
+) -> Result<PatternTypeText<'_>, Refused> {
     let refuse = |what: &'static str| Refused::Form { what, range };
     let at = word_at(input, "is").ok_or(refuse("a `pattern_type!` without `is`"))?;
     let base = input.get(..at).ok_or(refuse("an invalid pattern type boundary"))?.trim();
-    let pat = input.get(at..).and_then(|s| s.strip_prefix("is"))
-        .ok_or(refuse("an invalid pattern type boundary"))?.trim();
+    let pat = input
+        .get(at..)
+        .and_then(|s| s.strip_prefix("is"))
+        .ok_or(refuse("an invalid pattern type boundary"))?
+        .trim();
     if base.is_empty() {
         return Err(refuse("a `pattern_type!` without a base type"));
     }
@@ -3260,14 +3620,17 @@ pub fn parse_pattern_type(input: &str, range: blaze_surface::Range) -> Result<Pa
         if rest.as_bytes().first().map_or(true, |&c| !(c.is_ascii_alphanumeric() || c == b'_')) {
             let expr = rest.trim();
             if expr.is_empty() {
-                return Err(refuse("a finite value-set pattern type without a const expression after `in`"));
+                return Err(refuse(
+                    "a finite value-set pattern type without a const expression after `in`",
+                ));
             }
             out.in_const = Some(expr);
             return Ok(out);
         }
     }
     for (i, alt) in pattern_alternatives(pat).enumerate() {
-        let slot = out.ranges.get_mut(i).ok_or(refuse("a pattern type with more than 16 ranges"))?;
+        let slot =
+            out.ranges.get_mut(i).ok_or(refuse("a pattern type with more than 16 ranges"))?;
         let alt = alt.trim();
         let (start, end, inclusive) = match alt.split_once("..") {
             Some((start, rest)) => {
@@ -3277,15 +3640,29 @@ pub fn parse_pattern_type(input: &str, range: blaze_surface::Range) -> Result<Pa
                 };
                 let start = start.trim();
                 let after = after.trim();
-                let start = if start.is_empty() { None } else { Some(pat_end(start).ok_or(refuse("a range end in a pattern type that is not a literal or a path"))?) };
-                let end = if after.is_empty() { None } else { Some(pat_end(after).ok_or(refuse("a range end in a pattern type that is not a literal or a path"))?) };
+                let start = if start.is_empty() {
+                    None
+                } else {
+                    Some(pat_end(start).ok_or(refuse(
+                        "a range end in a pattern type that is not a literal or a path",
+                    ))?)
+                };
+                let end = if after.is_empty() {
+                    None
+                } else {
+                    Some(pat_end(after).ok_or(refuse(
+                        "a range end in a pattern type that is not a literal or a path",
+                    ))?)
+                };
                 if end.is_none() && inclusive {
                     return Err(refuse("an inclusive range with no end in a pattern type"));
                 }
                 (start, end, inclusive)
             }
             None => {
-                let one = pat_end(alt).ok_or(refuse("a pattern in a pattern type that is not a range, a literal or `!null`"))?;
+                let one = pat_end(alt).ok_or(refuse(
+                    "a pattern in a pattern type that is not a range, a literal or `!null`",
+                ))?;
                 (Some(one), Some(one), true)
             }
         };
@@ -3388,7 +3765,9 @@ fn byte_value(body: &str) -> Option<u8> {
         b"\\\\" => Some(b'\\'),
         b"\\'" => Some(b'\''),
         b"\\\"" => Some(b'"'),
-        &[byte] if byte.is_ascii() && !matches!(byte, b'\n' | b'\r' | b'\t' | b'\'' | b'\\') => Some(byte),
+        &[byte] if byte.is_ascii() && !matches!(byte, b'\n' | b'\r' | b'\t' | b'\'' | b'\\') => {
+            Some(byte)
+        }
         _ => None,
     }
 }
@@ -3454,7 +3833,8 @@ pub fn pattern_type(
     let (bits, signed, min, max) = match base_node {
         PNode::Int(i) => {
             let w = width(Some(i), None);
-            let sign = 1u128.checked_shl(w - 1).ok_or(CheckError::Limit(tc::Limit::PatternRanges))?;
+            let sign =
+                1u128.checked_shl(w - 1).ok_or(CheckError::Limit(tc::Limit::PatternRanges))?;
             (w, true, sign, sign - 1)
         }
         PNode::Uint(u) => {
@@ -3465,27 +3845,67 @@ pub fn pattern_type(
             (w, false, 0, if w >= 128 { u128::MAX } else { (1u128 << w) - 1 })
         }
         PNode::Char => (32, false, 0, 0x10_FFFF),
-        PNode::Bool | PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..)
-        | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..)
-        | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-        | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..)
-        | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-        | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-        | PNode::ExAuto(..) | PNode::Foreign(..) => return Err(refuse("a range pattern type over a type that is not an integer or `char`")),
+        PNode::Bool
+        | PNode::Float(..)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(..)
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(..)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(..)
+        | PNode::Dynamic(..)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
+        | PNode::Foreign(..) => {
+            return Err(refuse(
+                "a range pattern type over a type that is not an integer or `char`",
+            ));
+        }
     };
     let mask = if bits >= 128 { u128::MAX } else { (1u128 << bits) - 1 };
     // Numeric order of two values' bits: a signed value's sign bit flipped.
     let key = |v: u128| if signed { v ^ (1u128 << (bits - 1)) } else { v };
     let mut value = |end: PatEnd<'_>| -> Result<u128, Refused> {
         Ok(match end {
-            PatEnd::Int { .. } if char_base => return Err(refuse("an integer bound in a character pattern")),
+            PatEnd::Int { .. } if char_base => {
+                return Err(refuse("an integer bound in a character pattern"));
+            }
             PatEnd::Int { neg: false, magnitude } if magnitude <= max => magnitude,
-            PatEnd::Int { neg: true, magnitude } if signed && magnitude <= min => magnitude.wrapping_neg(),
-            PatEnd::Int { neg: false, .. } => return Err(refuse("a pattern bound above the base type's maximum")),
-            PatEnd::Int { neg: true, .. } if signed => return Err(refuse("a pattern bound below the base type's minimum")),
-            PatEnd::Int { neg: true, .. } => return Err(refuse("a negative end in a pattern type over an unsigned base")),
+            PatEnd::Int { neg: true, magnitude } if signed && magnitude <= min => {
+                magnitude.wrapping_neg()
+            }
+            PatEnd::Int { neg: false, .. } => {
+                return Err(refuse("a pattern bound above the base type's maximum"));
+            }
+            PatEnd::Int { neg: true, .. } if signed => {
+                return Err(refuse("a pattern bound below the base type's minimum"));
+            }
+            PatEnd::Int { neg: true, .. } => {
+                return Err(refuse("a negative end in a pattern type over an unsigned base"));
+            }
             PatEnd::Char(c) if char_base && char::from_u32(c).is_some() => u128::from(c),
-            PatEnd::Char(_) => return Err(refuse("an invalid character bound for this pattern type")),
+            PatEnd::Char(_) => {
+                return Err(refuse("an invalid character bound for this pattern type"));
+            }
             PatEnd::Path(p) => {
                 let raw = eval(p)?;
                 // Constant evaluators may return a sign-extended negative value.
@@ -3497,7 +3917,8 @@ pub fn pattern_type(
                     let Ok(scalar) = u32::try_from(raw) else {
                         return Err(refuse("a character bound wider than 32 bits"));
                     };
-                    char::from_u32(scalar).ok_or(refuse("a pattern constant that is not a Unicode scalar"))?;
+                    char::from_u32(scalar)
+                        .ok_or(refuse("a pattern constant that is not a Unicode scalar"))?;
                 }
                 raw
             }
@@ -3556,7 +3977,7 @@ fn unquote_str_lit(s: &str) -> Option<&str> {
 pub fn lacks_fields_of_bound<'a>(
     view: &ZirBodyView<'a>,
     bound: Bound,
-    out: &mut Vec<&'a str>
+    out: &mut Vec<&'a str>,
 ) -> Result<bool, Refused> {
     visit_lacks_fields(view, bound, |field| out.push(field))
 }
@@ -3592,8 +4013,10 @@ fn visit_lacks_fields<'a>(
                     emit(raw);
                 }
             }
-            GenericArg::Lifetime(_) | GenericArg::AssocType { .. }
-            | GenericArg::AssocConst { .. } | GenericArg::AssocBound { .. } => {}
+            GenericArg::Lifetime(_)
+            | GenericArg::AssocType { .. }
+            | GenericArg::AssocConst { .. }
+            | GenericArg::AssocBound { .. } => {}
         }
     }
     Ok(true)
@@ -3601,9 +4024,7 @@ fn visit_lacks_fields<'a>(
 
 /// Extracts every `Lacks<field>` row-disjointness predicate declared on `view`'s generic
 /// parameters (`fn f<R: Lacks<"hp">>`) and `where` clauses (`where R: Lacks<"hp">`).
-pub fn extract_lacks_bounds<'v>(
-    view: &ZirBodyView<'v>,
-) -> Result<Vec<LoweredLacks<'v>>, Refused> {
+pub fn extract_lacks_bounds<'v>(view: &ZirBodyView<'v>) -> Result<Vec<LoweredLacks<'v>>, Refused> {
     let mut out = Vec::<LoweredLacks<'v>>::new();
     let mut append = |row_name: &'v str, bounds: List| -> Result<(), Refused> {
         for &brow in view.rows(bounds)? {
@@ -3657,9 +4078,11 @@ fn lower_record_type_in(
     use hashbrown::HashMap as Map;
 
     // Override and omit by name in expected O(1). Canonical order is set after merging.
-    let mut merged = Map::<Name, (Option<&str>, PTy), foldhash::fast::FixedState>::with_capacity_and_hasher(
-        rows.len().min(INITIAL_ROWS), foldhash::fast::FixedState::default(),
-    );
+    let mut merged =
+        Map::<Name, (Option<&str>, PTy), foldhash::fast::FixedState>::with_capacity_and_hasher(
+            rows.len().min(INITIAL_ROWS),
+            foldhash::fast::FixedState::default(),
+        );
     let mut row_tail: Option<PTy> = None;
 
     for &row in rows {
@@ -3777,8 +4200,7 @@ fn lower_record_type_in(
         }
         None => tc::RecordSchema::of_sorted_names(&sorted_names),
     };
-    tys.register_record_schema(schema, &sorted_names)
-        .map_err(Refused::Check)?;
+    tys.register_record_schema(schema, &sorted_names).map_err(Refused::Check)?;
     let list = tys.intern_list(&sorted_tys)?;
     Ok(tys.intern(tc::PNode::Record(schema, list))?)
 }
@@ -3786,10 +4208,9 @@ fn lower_record_type_in(
 #[cfg(test)]
 mod record_ops_tests {
     use super::{
-        BadRow, ConstIdx, ExprId, IntTy, Name, PTy, PatEnd, PatRange,
-        PortableTys, Refused, TypeId, TypeRef, Types, UintTy, ZirBodyView, collect_type_regions,
-        head, lower_record_type_ref, parse_pattern_type, pat_end, pattern_alternatives, scratch_vec, tc,
-        to_typeck,
+        BadRow, ConstIdx, ExprId, IntTy, Name, PTy, PatEnd, PatRange, PortableTys, Refused, TypeId,
+        TypeRef, Types, UintTy, ZirBodyView, collect_type_regions, head, lower_record_type_ref,
+        parse_pattern_type, pat_end, pattern_alternatives, scratch_vec, tc, to_typeck,
     };
     use crate::tests::{present, success};
     use alloc::{string::String, vec::Vec};
@@ -3798,7 +4219,8 @@ mod record_ops_tests {
     #[test]
     fn only_unquoted_pipes_separate_pattern_alternatives() {
         let range = blaze_surface::Range { start: 0, end: 0 };
-        let parsed = success(parse_pattern_type(r#"char is '\'' | '|' | '\\' | '\x7c' | '\"'"#, range));
+        let parsed =
+            success(parse_pattern_type(r#"char is '\'' | '|' | '\\' | '\x7c' | '\"'"#, range));
         for (slot, ch) in parsed.ranges.iter().zip(['\'', '|', '\\', '|', '"']) {
             let end = Some(PatEnd::Char(u32::from(ch)));
             assert_eq!(*slot, Some(PatRange { start: end, end, inclusive: true }));
@@ -3809,15 +4231,34 @@ mod record_ops_tests {
     #[test]
     fn byte_pattern_ends_require_one_byte_and_valid_escapes() {
         for (text, byte) in [
-            ("b'a'", b'a'), (r"b'\x00'", 0), (r"b'\xFf'", 255),
-            (r"b'\n'", b'\n'), (r"b'\r'", b'\r'), (r"b'\t'", b'\t'), (r"b'\0'", 0),
-            (r"b'\''", b'\''), (r#"b'\"'"#, b'"'), (r"b'\\'", b'\\'),
+            ("b'a'", b'a'),
+            (r"b'\x00'", 0),
+            (r"b'\xFf'", 255),
+            (r"b'\n'", b'\n'),
+            (r"b'\r'", b'\r'),
+            (r"b'\t'", b'\t'),
+            (r"b'\0'", 0),
+            (r"b'\''", b'\''),
+            (r#"b'\"'"#, b'"'),
+            (r"b'\\'", b'\\'),
         ] {
-            assert_eq!(pat_end(text), Some(PatEnd::Int { neg: false, magnitude: u128::from(byte) }));
+            assert_eq!(
+                pat_end(text),
+                Some(PatEnd::Int { neg: false, magnitude: u128::from(byte) })
+            );
         }
         for text in [
-            "b''", "b'ab'", "b'é'", "b'''", "b'\t'", r"b'\q'", r"b'\u{41}'",
-            r"b'\x0'", r"b'\x000'", r"b'\xgg'", r"'\xff'",
+            "b''",
+            "b'ab'",
+            "b'é'",
+            "b'''",
+            "b'\t'",
+            r"b'\q'",
+            r"b'\u{41}'",
+            r"b'\x0'",
+            r"b'\x000'",
+            r"b'\xgg'",
+            r"'\xff'",
         ] {
             assert_eq!(pat_end(text), None, "{text}");
         }
@@ -3835,7 +4276,10 @@ mod record_ops_tests {
         use blaze_zir::body::{NoModule, lower_body_with_extensions};
         let lowered = success(lower_body_with_extensions(
             r"fn f() { b'A' + 1u8; b'\xff' - 1u8; }",
-            blaze_surface::Edition::E2024, blaze_zir::Extensions::NONE, &mut TestCfg, &mut NoModule,
+            blaze_surface::Edition::E2024,
+            blaze_zir::Extensions::NONE,
+            &mut TestCfg,
+            &mut NoModule,
         ));
         let source = lowered.view();
         assert!(source.diags.is_empty(), "{:?}", source.diags);
@@ -3868,7 +4312,9 @@ mod record_ops_tests {
     fn region_walk_requires_space_and_fuel_for_the_last_child() {
         // Each nested tuple costs 31 steps. The last pair straddles 512
         // visited types while keeping fewer than 64 pending at every step.
-        for (nested, leaves, complete) in [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)] {
+        for (nested, leaves, complete) in
+            [(0, 64, true), (0, 65, false), (16, 15, true), (16, 16, false)]
+        {
             let mut src = String::new();
             src.push_str("type A = (");
             for _ in 0..nested {
@@ -3896,18 +4342,17 @@ mod record_ops_tests {
 
     impl RecordTestTypes {
         fn new() -> Self {
-            Self {
-                aliases: Vec::new(),
-                field_names: Vec::new(),
-                text: String::new(),
-            }
+            Self { aliases: Vec::new(), field_names: Vec::new(), text: String::new() }
         }
-
-
     }
 
     impl Types for RecordTestTypes {
-        fn ty(&mut self, view: &ZirBodyView<'_>, t: TypeId, tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+        fn ty(
+            &mut self,
+            view: &ZirBodyView<'_>,
+            t: TypeId,
+            tys: &mut PortableTys<'_>,
+        ) -> Result<PTy, Refused> {
             let range = view.site(view.type_range(t)?)?;
             match view.ty(t)? {
                 TypeRef::Record(fields) => lower_record_type_ref(view, fields, range, self, tys),
@@ -3932,33 +4377,58 @@ mod record_ops_tests {
                         "f32" => tys.intern(tc::PNode::Float(FloatTy::F32))?,
                         other => {
                             let key = Name::of(other);
-                            if let Some(&(_, ty)) = self.aliases.iter().find(|&&(nm, _)| nm == key) {
+                            if let Some(&(_, ty)) = self.aliases.iter().find(|&&(nm, _)| nm == key)
+                            {
                                 ty
                             } else {
-                                return Err(Refused::Form { what: "unknown test type path", range });
+                                return Err(Refused::Form {
+                                    what: "unknown test type path",
+                                    range,
+                                });
                             }
                         }
                     };
                     Ok(pty)
                 }
-                TypeRef::Ref { .. } | TypeRef::OutRef { .. } | TypeRef::Ptr { .. } | TypeRef::Tuple(..)
-                | TypeRef::Array { .. } | TypeRef::Slice(..) | TypeRef::FnPtr { .. } | TypeRef::Dyn(..) | TypeRef::Impl(..)
-                | TypeRef::Never | TypeRef::Infer | TypeRef::Macro(..) | TypeRef::For { .. } | TypeRef::Pat { .. }
-                | TypeRef::InRegion { .. } | TypeRef::Refined { .. } | TypeRef::Error => Err(Refused::Form { what: "unsupported test type ref", range }),
+                TypeRef::Ref { .. }
+                | TypeRef::OutRef { .. }
+                | TypeRef::Ptr { .. }
+                | TypeRef::Tuple(..)
+                | TypeRef::Array { .. }
+                | TypeRef::Slice(..)
+                | TypeRef::FnPtr { .. }
+                | TypeRef::Dyn(..)
+                | TypeRef::Impl(..)
+                | TypeRef::Never
+                | TypeRef::Infer
+                | TypeRef::Macro(..)
+                | TypeRef::For { .. }
+                | TypeRef::Pat { .. }
+                | TypeRef::InRegion { .. }
+                | TypeRef::Refined { .. }
+                | TypeRef::Error => Err(Refused::Form { what: "unsupported test type ref", range }),
             }
         }
 
         fn repeat_len(&mut self, view: &ZirBodyView<'_>, len: ExprId) -> Result<u64, Refused> {
-            Err(Refused::Form { what: "unused repeat_len", range: view.site(view.expr_range(len)?)? })
+            Err(Refused::Form {
+                what: "unused repeat_len",
+                range: view.site(view.expr_range(len)?)?,
+            })
         }
 
-        fn const_arg(&mut self, view: &ZirBodyView<'_>, c: ConstIdx, _tys: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+        fn const_arg(
+            &mut self,
+            view: &ZirBodyView<'_>,
+            c: ConstIdx,
+            _tys: &mut PortableTys<'_>,
+        ) -> Result<PTy, Refused> {
             Err(Refused::Form { what: "unused const_arg", range: view.site(view.const_range(c)?)? })
         }
 
         fn note_record_field_name(&mut self, name: Name, text: &str) {
             if !self.field_names.iter().any(|(nm, _, _)| *nm == name) {
-                { 
+                {
                     let start = self.text.len();
                     self.text.push_str(text);
                     self.field_names.push((name, start, self.text.len()));
@@ -3967,10 +4437,10 @@ mod record_ops_tests {
         }
 
         fn record_field_name(&self, name: Name) -> Option<&str> {
-            self.field_names.iter().find(|(nm, _, _)| *nm == name)
+            self.field_names
+                .iter()
+                .find(|(nm, _, _)| *nm == name)
                 .map(|&(_, start, end)| &self.text.as_str()[start..end])
         }
     }
-
-
 }

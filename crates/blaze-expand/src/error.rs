@@ -135,7 +135,11 @@ pub enum ExpandError {
     ProcMacroText { text: crate::tokens::Text, len: u32 },
     /// A `macro_rules!` definition (`call: None`, while it was compiled) or a call of it went
     /// past the engine's bound on steps or nesting.
-    RulesBound { bound: RulesLimit, def: crate::def::MacroContent, call: Option<crate::key::CallKey> },
+    RulesBound {
+        bound: RulesLimit,
+        def: crate::def::MacroContent,
+        call: Option<crate::key::CallKey>,
+    },
 }
 
 /// The bounds of the `macro_rules!` engine: each makes a runaway definition or call a refusal
@@ -173,9 +177,10 @@ impl fmt::Display for ExpandError {
                     it.name()
                 )
             }
-            ExpandError::Stream { stream: Some(stream), error: StreamError::TooLarge { table: Table::Tokens } }
-                if matches!(stream, Stream::Def | Stream::Params) =>
-            {
+            ExpandError::Stream {
+                stream: Some(stream),
+                error: StreamError::TooLarge { table: Table::Tokens },
+            } if matches!(stream, Stream::Def | Stream::Params) => {
                 write!(f, "{stream} exceeds the macro compiler's token index limit")
             }
             ExpandError::Stream { stream: Some(stream), error } => write!(f, "{stream}: {error}"),
@@ -202,7 +207,10 @@ impl fmt::Display for ExpandError {
                 "a proc macro gave {tokens} tokens and {origins} origins: one origin per token"
             ),
             ExpandError::ProcMacroOrigin { origin } => {
-                write!(f, "a proc macro gave the origin {origin:?}, which names no token it was given")
+                write!(
+                    f,
+                    "a proc macro gave the origin {origin:?}, which names no token it was given"
+                )
             }
             ExpandError::ProcMacroText { text, len } => write!(
                 f,
@@ -221,7 +229,9 @@ impl fmt::Display for ExpandError {
                         "the call {:?} of the macro {:?} went past {what} (rule 18)",
                         call.0, def.0
                     ),
-                    None => write!(f, "the macro {:?} went past {what} while compiled (rule 18)", def.0),
+                    None => {
+                        write!(f, "the macro {:?} went past {what} while compiled (rule 18)", def.0)
+                    }
                 }
             }
         }

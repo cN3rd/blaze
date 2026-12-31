@@ -2,15 +2,18 @@
 
 use std::vec::Vec;
 
-use crate::{Rule, RuleMask};
 use crate::engine::K;
 use crate::rules::{View, prefer_expect_over_allow::has_non_empty_reason};
 use crate::sequences::{W_ALLOW, W_CFG_ATTR, W_EXPECT};
+use crate::{Rule, RuleMask};
 
 /// The lexer has already paired delimiters. Index only units with allow/expect/allow_unsafe tokens,
 /// and allocate only for recognized suppressions. Attribute starts are monotone, so
 /// each rule paints each covered token at most once, even with nested duplicate masks.
-pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>) -> Result<(), crate::LintError> {
+pub(crate) fn index(
+    view: &View<'_, '_>,
+    masks: &mut Vec<RuleMask>,
+) -> Result<(), crate::LintError> {
     let mut covered = [0usize; RuleMask::BITS];
     let mut inner_end = view.len();
     let mut i = 0;
@@ -58,7 +61,8 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>) -> Result<()
                             if documented && Rule::PreferExpectOverAllow.lint() == Some(word) {
                                 bits = bits.union(selected);
                             } else {
-                                bits = bits.union(selected.without(Rule::PreferExpectOverAllow.bit()));
+                                bits =
+                                    bits.union(selected.without(Rule::PreferExpectOverAllow.bit()));
                             }
                         }
                     }
@@ -86,11 +90,8 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>) -> Result<()
             while let Some(bit) = bits.pop_first() {
                 let id = usize::from(bit);
                 // Function-like macro definitions are diagnosed on the attribute itself.
-                let from = if !inner && id == Rule::ProcMacroFnLike.index() {
-                    outer_start
-                } else {
-                    i
-                };
+                let from =
+                    if !inner && id == Rule::ProcMacroFnLike.index() { outer_start } else { i };
                 let start = from.max(covered[id]);
                 if start < end {
                     for mask in &mut masks[start..end] {
@@ -107,7 +108,11 @@ pub(crate) fn index(view: &View<'_, '_>, masks: &mut Vec<RuleMask>) -> Result<()
 /// Visit direct lint attributes and cfg_attr payloads in token order. Skip each
 /// predicate and unrelated meta item as a group. Nested cfg_attr needs no recursion.
 pub(crate) fn lint_attrs(
-    view: &View<'_, '_>, mut at: usize, end: usize, skip_test: bool, mut visit: impl FnMut(bool, usize, usize),
+    view: &View<'_, '_>,
+    mut at: usize,
+    end: usize,
+    skip_test: bool,
+    mut visit: impl FnMut(bool, usize, usize),
 ) {
     while at < end {
         let Some(tok) = view.tok(at) else { break };
@@ -151,8 +156,13 @@ pub(super) enum BlockContext {
 /// or pipe before checking infix operators. A postfix match has already
 /// entered the expression chain. Keep adjacent tuples and arrays outside
 /// the attribute unless scanning a closure's expression body.
-pub(super) fn continues_after_block(view: &View<'_, '_>, next: usize, context: BlockContext) -> bool {
-    if view.punct(next, b'?') || view.pair(next, b'|', b'>')
+pub(super) fn continues_after_block(
+    view: &View<'_, '_>,
+    next: usize,
+    context: BlockContext,
+) -> bool {
+    if view.punct(next, b'?')
+        || view.pair(next, b'|', b'>')
         || (view.punct(next, b'.') && !view.pair(next, b'.', b'.'))
     {
         return true;
@@ -166,9 +176,11 @@ pub(super) fn continues_after_block(view: &View<'_, '_>, next: usize, context: B
             }
         }
     }
-    matches!(view.kind(next), Some(K::P(
-        b'.' | b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^' | b'<' | b'>'
-    ))) || view.is_ident(next, "as") || view.pair(next, b'!', b'=')
+    matches!(
+        view.kind(next),
+        Some(K::P(b'.' | b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^' | b'<' | b'>'))
+    ) || view.is_ident(next, "as")
+        || view.pair(next, b'!', b'=')
         || (view.punct(next, b'=') && !view.pair(next, b'=', b'>'))
 }
 
@@ -196,7 +208,8 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
     if view.is_ident(at, "async") {
         let body = super::after_capture_modifiers(view, at);
         if view.punct(body, b'{') {
-            return super::closure_body_end(view, body, len, None, BlockContext::Statement).unwrap_or(body);
+            return super::closure_body_end(view, body, len, None, BlockContext::Statement)
+                .unwrap_or(body);
         }
         if let Some(end) = super::closure_end(view, body, len) {
             return end;
@@ -220,9 +233,10 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
                     }
                     continue;
                 }
-                modifier if crate::engine::is_fn_modifier(modifier)
-                    && (matches!(modifier, "default" | "const" | "async" | "unsafe")
-                        || view.ident(at + 1).is_some()) =>
+                modifier
+                    if crate::engine::is_fn_modifier(modifier)
+                        && (matches!(modifier, "default" | "const" | "async" | "unsafe")
+                            || view.ident(at + 1).is_some()) =>
                 {
                     at += 1;
                     continue;
@@ -236,7 +250,8 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
                 }
                 _ => break,
             }
-        } else if view.kind(at) == Some(K::Life) && view.punct(at + 1, b':') && !view.colons(at + 1) {
+        } else if view.kind(at) == Some(K::Life) && view.punct(at + 1, b':') && !view.colons(at + 1)
+        {
             at += 2;
             continue;
         }
@@ -272,7 +287,8 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
     let declaration = matches!(
         lead,
         Some("fn" | "impl" | "trait" | "mod" | "struct" | "enum" | "union" | "macro")
-    ) || (matches!(lead, Some("machine" | "quotient")) && view.path_ident(at + 1).is_some());
+    ) || (matches!(lead, Some("machine" | "quotient"))
+        && view.path_ident(at + 1).is_some());
     if declaration {
         // Walk this target once, skipping groups in generics and const predicates.
         // A malformed declaration must not suppress the next item's findings.
@@ -280,8 +296,10 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
         return view.closing(end).unwrap_or(end);
     }
     // Validate a type alias's parameter header before scanning the statement.
-    if lead == Some("type") && super::decl_ident(view, at + 1).is_some()
-        && view.punct(at + 2, b'<') && matching_angle_close(view, at + 2).is_none()
+    if lead == Some("type")
+        && super::decl_ident(view, at + 1).is_some()
+        && view.punct(at + 2, b'<')
+        && matching_angle_close(view, at + 2).is_none()
     {
         return at;
     }
@@ -339,15 +357,20 @@ pub(crate) fn annotated_end(view: &View<'_, '_>, mut at: usize) -> usize {
                 }
             }
             if super::discarded_error::assigns(view, p)
-                && !(p > 0 && view.touching(p - 1) && matches!(view.str_at(p - 1), "=" | "!" | "<" | ">"))
+                && !(p > 0
+                    && view.touching(p - 1)
+                    && matches!(view.str_at(p - 1), "=" | "!" | "<" | ">"))
             {
                 saw_eq = true;
             }
             if !saw_eq {
                 if view.punct(p, b'<') {
                     angles = angles.saturating_add(1);
-                } else if view.punct(p, b'>') && !view.after_pipe(p + 1)
-                    && !(p > 0 && view.pair(p - 1, b'-', b'>')) && !(p > 0 && view.pair(p - 1, b'=', b'>')) {
+                } else if view.punct(p, b'>')
+                    && !view.after_pipe(p + 1)
+                    && !(p > 0 && view.pair(p - 1, b'-', b'>'))
+                    && !(p > 0 && view.pair(p - 1, b'=', b'>'))
+                {
                     angles = angles.saturating_sub(1);
                 } else if view.punct(p, b',') && angles == 0 {
                     return p;

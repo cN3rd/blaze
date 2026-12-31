@@ -1,17 +1,23 @@
 //! Small composite draws built on the seed's labelled choices.
 
-use std::ops::RangeInclusive;
 use crate::Tape;
+use std::ops::RangeInclusive;
 
 impl Tape {
-    pub fn bool(&self, label: &'static str) -> bool { self.coin(label) }
+    pub fn bool(&self, label: &'static str) -> bool {
+        self.coin(label)
+    }
     pub fn option<T>(&self, label: &'static str, some: impl FnOnce(&Tape) -> T) -> Option<T> {
         (self.below(4, label) != 0).then(|| some(self))
     }
     pub fn one_of<'a, T>(&self, items: &'a [T], label: &'static str) -> &'a T {
         self.pick(items, label).unwrap_or_else(|| panic!("one of nothing (`{label}`)"))
     }
-    pub fn array<T, const N: usize>(&self, _label: &'static str, mut element: impl FnMut(&Tape) -> T) -> [T; N] {
+    pub fn array<T, const N: usize>(
+        &self,
+        _label: &'static str,
+        mut element: impl FnMut(&Tape) -> T,
+    ) -> [T; N] {
         std::array::from_fn(|_| element(self))
     }
     pub fn bytes(&self, sizes: RangeInclusive<usize>, label: &'static str) -> Vec<u8> {
@@ -29,7 +35,12 @@ impl Tape {
     pub fn text(&self, sizes: RangeInclusive<usize>, label: &'static str) -> String {
         self.vec(sizes, label, |tape| tape.char(label)).into_iter().collect()
     }
-    pub fn text_from(&self, alphabet: &str, sizes: RangeInclusive<usize>, label: &'static str) -> String {
+    pub fn text_from(
+        &self,
+        alphabet: &str,
+        sizes: RangeInclusive<usize>,
+        label: &'static str,
+    ) -> String {
         let letters: Vec<_> = alphabet.chars().collect();
         assert!(!letters.is_empty(), "text_from `{label}` needs an alphabet");
         self.vec(sizes, label, |tape| *tape.one_of(&letters, label)).into_iter().collect()
@@ -42,7 +53,9 @@ impl Tape {
         assert!(total > 0, "weighted `{label}` needs positive weights");
         let mut remaining = self.below_wide(Some(total), label);
         for (index, &weight) in weights.iter().enumerate() {
-            if remaining < u128::from(weight) { return index; }
+            if remaining < u128::from(weight) {
+                return index;
+            }
             remaining -= u128::from(weight);
         }
         unreachable!("a weighted draw fits its total")
@@ -57,11 +70,23 @@ impl Tape {
                 if negative { -unit } else { unit }
             }
             3 => f64::from_bits(self.next_u64(label)),
-            _ => *self.one_of(&[
-                0.0, -0.0, 1.0, -1.0, f64::MIN_POSITIVE, f64::EPSILON,
-                f64::MAX, f64::MIN, f64::INFINITY, f64::NEG_INFINITY, f64::NAN,
-                f64::from_bits(1),
-            ], label),
+            _ => *self.one_of(
+                &[
+                    0.0,
+                    -0.0,
+                    1.0,
+                    -1.0,
+                    f64::MIN_POSITIVE,
+                    f64::EPSILON,
+                    f64::MAX,
+                    f64::MIN,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NAN,
+                    f64::from_bits(1),
+                ],
+                label,
+            ),
         }
     }
     pub fn f32(&self, label: &'static str) -> f32 {
@@ -74,11 +99,23 @@ impl Tape {
                 if negative { -unit } else { unit }
             }
             3 => f32::from_bits(self.next_u32(label)),
-            _ => *self.one_of(&[
-                0.0, -0.0, 1.0, -1.0, f32::MIN_POSITIVE, f32::EPSILON,
-                f32::MAX, f32::MIN, f32::INFINITY, f32::NEG_INFINITY, f32::NAN,
-                f32::from_bits(1),
-            ], label),
+            _ => *self.one_of(
+                &[
+                    0.0,
+                    -0.0,
+                    1.0,
+                    -1.0,
+                    f32::MIN_POSITIVE,
+                    f32::EPSILON,
+                    f32::MAX,
+                    f32::MIN,
+                    f32::INFINITY,
+                    f32::NEG_INFINITY,
+                    f32::NAN,
+                    f32::from_bits(1),
+                ],
+                label,
+            ),
         }
     }
 }

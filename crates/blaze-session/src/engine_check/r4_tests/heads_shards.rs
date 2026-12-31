@@ -39,7 +39,8 @@ std::thread_local! {
 }
 
 pub(super) fn workers() -> NonZeroU32 {
-    OBSERVER.with_borrow(|observer| observer.as_ref().map_or(NonZeroU32::MIN, |(workers, _)| *workers))
+    OBSERVER
+        .with_borrow(|observer| observer.as_ref().map_or(NonZeroU32::MIN, |(workers, _)| *workers))
 }
 
 pub(in crate::engine_check) fn capture(
@@ -52,9 +53,17 @@ pub(in crate::engine_check) fn capture(
     OBSERVER.with_borrow_mut(|observer| {
         let Some((_, result)) = observer else { return };
         assert!(result.is_none(), "one publication per cold check");
-        assert!(heads.unit_counts().most_splits >= 4, "exercise at least four file shards in one unit");
+        assert!(
+            heads.unit_counts().most_splits >= 4,
+            "exercise at least four file shards in one unit"
+        );
         let mut bytes = |key| {
-            store.get(key).expect("read published key").expect("missing published bytes").bytes.to_vec()
+            store
+                .get(key)
+                .expect("read published key")
+                .expect("missing published bytes")
+                .bytes
+                .to_vec()
         };
         let mut signatures = Vec::new();
         for (&name, row) in answer.rows.iter() {
@@ -64,7 +73,11 @@ pub(in crate::engine_check) fn capture(
             let record = records.get(name).expect("signature key").map(&mut bytes);
             if record.is_none() {
                 // Whole-task refusals and signatures with no owning unit publish no record.
-                let expected = if row.failed { crate::work::failed_out() } else { crate::engine_heads::no_units_out(name) };
+                let expected = if row.failed {
+                    crate::work::failed_out()
+                } else {
+                    crate::engine_heads::no_units_out(name)
+                };
                 assert_eq!(row.out, expected, "missing signature record for {name}");
             }
             signatures.push(Signature {
@@ -90,14 +103,30 @@ pub(in crate::engine_check) fn capture(
 fn cold(workers: NonZeroU32) -> (Publication, u32, u32) {
     let io = Fixture::new();
     let toolchain = install_test_shelf(&io);
-    write_file(&io, "Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\ntest = false\n");
-    write_file(&io, "Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n");
+    write_file(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\ntest = false\n",
+    );
+    write_file(
+        &io,
+        "Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\n",
+    );
     write_file(&io, "src/lib.rs", "pub mod data; pub mod left; pub mod right; pub mod pair;\n");
     // Keep the shared diamond valid and force a real finding in the same publication.
-    write_file(&io, "src/data.rs", "pub struct Value(pub u32);\npub struct Bad { pub x: Missing }\n");
+    write_file(
+        &io,
+        "src/data.rs",
+        "pub struct Value(pub u32);\npub struct Bad { pub x: Missing }\n",
+    );
     write_file(&io, "src/left.rs", "pub struct Left(pub crate::data::Value);\n");
     write_file(&io, "src/right.rs", "pub struct Right(pub crate::data::Value);\n");
-    write_file(&io, "src/pair.rs", "pub struct Pair(pub crate::left::Left, pub crate::right::Right);\n");
+    write_file(
+        &io,
+        "src/pair.rs",
+        "pub struct Pair(pub crate::left::Left, pub crate::right::Right);\n",
+    );
 
     struct Reset;
     impl Drop for Reset {
@@ -118,9 +147,13 @@ fn push_shard_heads_publish_identical_signatures_reads_findings_and_frames() {
     assert!(serial.signatures.iter().any(|row| row.findings > 0));
     assert!(!serial.refused.is_empty());
     assert!(serial.signatures.iter().filter(|row| row.record.is_some()).count() >= 4);
-    assert!(serial.signatures.iter().any(|row| row.reads.iter().any(|(id, _)| {
-        id.of.kind == Kind::Signature && id.of != row.name
-    })), "the shared type must produce a cross-item read");
+    assert!(
+        serial.signatures.iter().any(|row| row
+            .reads
+            .iter()
+            .any(|(id, _)| { id.of.kind == Kind::Signature && id.of != row.name })),
+        "the shared type must produce a cross-item read"
+    );
     assert!(!serial.frames.is_empty());
     assert_eq!((serial, errors, failures), cold(NonZeroU32::new(4).expect("four workers")));
 }

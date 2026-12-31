@@ -27,8 +27,7 @@ pub const RAW_WORDS_LOWERING_THEOREM: &str =
     "BlazeSemantics.TransVal.validateLowering_raw_words_sound";
 
 /// End-to-end AIR pass + AArch64 lowering composition theorem.
-pub const PASS_AND_LOWERING_THEOREM: &str =
-    "BlazeSemantics.TransVal.validatePassAndLowering_sound";
+pub const PASS_AND_LOWERING_THEOREM: &str = "BlazeSemantics.TransVal.validatePassAndLowering_sound";
 
 /// Maximum AArch64 general-purpose register index writable by verified rules (`X0..=X30`).
 /// Register `31` is `XZR`/`SP` and is forbidden as a non-zero destination or base by `TransVal`.
@@ -468,11 +467,7 @@ const fn check_gpr(reg: u8) -> Result<enc::Reg, VerifiedIselError> {
 
 #[inline]
 const fn check_any_reg(reg: u8) -> Result<enc::Reg, VerifiedIselError> {
-    if reg <= 31 {
-        Ok(reg as u32)
-    } else {
-        Err(VerifiedIselError::InvalidRegister { reg })
-    }
+    if reg <= 31 { Ok(reg as u32) } else { Err(VerifiedIselError::InvalidRegister { reg }) }
 }
 
 /// Exact mapping matching `BlazeSemantics.AArch64.intCondToArm` (`cmp_cond_matches_intCond`).
@@ -544,26 +539,151 @@ pub const fn select_verified_rule_for_lir_op(
         Op::Load => Some(VerifiedIselRuleId::Load64Base),
         Op::Store => Some(VerifiedIselRuleId::Store64Base),
         Op::Freeze => Some(VerifiedIselRuleId::MovReg),
-        Op::Param | Op::Iconst | Op::IconstWide | Op::Fconst | Op::FconstWide | Op::Vconst | Op::Null | Op::Uninit
-        | Op::Neg | Op::Sdiv | Op::Urem | Op::Srem | Op::Not | Op::Rotl | Op::Rotr | Op::Umulhi | Op::Smulhi
-        | Op::UaddSat | Op::SaddSat | Op::UsubSat | Op::SsubSat | Op::Umin | Op::Umax | Op::Smin | Op::Smax
-        | Op::UaddOverflow | Op::SaddOverflow | Op::UsubOverflow | Op::SsubOverflow | Op::UmulOverflow
-        | Op::SmulOverflow | Op::Clz | Op::Ctz | Op::Popcnt | Op::Bswap | Op::Bitrev | Op::Icmp | Op::Fcmp | Op::Select
-        | Op::Zext | Op::Sext | Op::Trunc | Op::Fpext | Op::Fptrunc | Op::FptoUi | Op::FptoSi | Op::UitoFp | Op::SitoFp
-        | Op::Bitcast | Op::Fadd | Op::Fsub | Op::Fmul | Op::Fdiv | Op::Frem | Op::FminNum | Op::FmaxNum | Op::Fminimum
-        | Op::Fmaximum | Op::Fcopysign | Op::Fneg | Op::Fabs | Op::Sqrt | Op::Floor | Op::Ceil | Op::Ftrunc
-        | Op::Nearest | Op::Fround | Op::Fma | Op::Fmuladd | Op::PtrAdd | Op::PtrAddr | Op::Expose | Op::FromExposed
-        | Op::PtrWithAddr | Op::FuncAddr | Op::DataAddr | Op::TlsAddr | Op::SlotAddr | Op::SlotLive | Op::SlotDead
-        | Op::Memcpy | Op::Memmove | Op::Memset | Op::Memcmp | Op::AtomicLoad | Op::AtomicStore | Op::AtomicRmw
-        | Op::Cmpxchg | Op::Fence | Op::Splat | Op::Extract | Op::Insert | Op::Shuffle | Op::Swizzle | Op::ReduceAdd
-        | Op::ReduceMul | Op::ReduceAnd | Op::ReduceOr | Op::ReduceXor | Op::ReduceUmin | Op::ReduceUmax
-        | Op::ReduceSmin | Op::ReduceSmax | Op::ReduceFadd | Op::ReduceFmul | Op::ReduceFmin | Op::ReduceFmax
-        | Op::Bitmask | Op::MaskedLoad | Op::MaskedStore | Op::Gather | Op::Scatter | Op::Call | Op::CallIndirect
-        | Op::TargetIntrinsic | Op::Asm | Op::Project | Op::FrameAddress | Op::ReturnAddress | Op::StackPointer
-        | Op::Jump | Op::Br | Op::Switch | Op::Return | Op::Unreachable | Op::Trap | Op::Resume | Op::Invoke
-        | Op::InvokeIndirect | Op::TailCall | Op::TailCallIndirect | Op::AsmBr | Op::Suspend | Op::Cancelled
-        | Op::AddrSpaceCast | Op::GpuBarrier | Op::SubgroupOp | Op::GpuBuiltin | Op::GpuDiscard | Op::GpuDeriv
-        | Op::TexSample | Op::RayQuery | Op::DynAlloca | Op::StackSave | Op::StackRestore => None,
+        Op::Param
+        | Op::Iconst
+        | Op::IconstWide
+        | Op::Fconst
+        | Op::FconstWide
+        | Op::Vconst
+        | Op::Null
+        | Op::Uninit
+        | Op::Neg
+        | Op::Sdiv
+        | Op::Urem
+        | Op::Srem
+        | Op::Not
+        | Op::Rotl
+        | Op::Rotr
+        | Op::Umulhi
+        | Op::Smulhi
+        | Op::UaddSat
+        | Op::SaddSat
+        | Op::UsubSat
+        | Op::SsubSat
+        | Op::Umin
+        | Op::Umax
+        | Op::Smin
+        | Op::Smax
+        | Op::UaddOverflow
+        | Op::SaddOverflow
+        | Op::UsubOverflow
+        | Op::SsubOverflow
+        | Op::UmulOverflow
+        | Op::SmulOverflow
+        | Op::Clz
+        | Op::Ctz
+        | Op::Popcnt
+        | Op::Bswap
+        | Op::Bitrev
+        | Op::Icmp
+        | Op::Fcmp
+        | Op::Select
+        | Op::Zext
+        | Op::Sext
+        | Op::Trunc
+        | Op::Fpext
+        | Op::Fptrunc
+        | Op::FptoUi
+        | Op::FptoSi
+        | Op::UitoFp
+        | Op::SitoFp
+        | Op::Bitcast
+        | Op::Fadd
+        | Op::Fsub
+        | Op::Fmul
+        | Op::Fdiv
+        | Op::Frem
+        | Op::FminNum
+        | Op::FmaxNum
+        | Op::Fminimum
+        | Op::Fmaximum
+        | Op::Fcopysign
+        | Op::Fneg
+        | Op::Fabs
+        | Op::Sqrt
+        | Op::Floor
+        | Op::Ceil
+        | Op::Ftrunc
+        | Op::Nearest
+        | Op::Fround
+        | Op::Fma
+        | Op::Fmuladd
+        | Op::PtrAdd
+        | Op::PtrAddr
+        | Op::Expose
+        | Op::FromExposed
+        | Op::PtrWithAddr
+        | Op::FuncAddr
+        | Op::DataAddr
+        | Op::TlsAddr
+        | Op::SlotAddr
+        | Op::SlotLive
+        | Op::SlotDead
+        | Op::Memcpy
+        | Op::Memmove
+        | Op::Memset
+        | Op::Memcmp
+        | Op::AtomicLoad
+        | Op::AtomicStore
+        | Op::AtomicRmw
+        | Op::Cmpxchg
+        | Op::Fence
+        | Op::Splat
+        | Op::Extract
+        | Op::Insert
+        | Op::Shuffle
+        | Op::Swizzle
+        | Op::ReduceAdd
+        | Op::ReduceMul
+        | Op::ReduceAnd
+        | Op::ReduceOr
+        | Op::ReduceXor
+        | Op::ReduceUmin
+        | Op::ReduceUmax
+        | Op::ReduceSmin
+        | Op::ReduceSmax
+        | Op::ReduceFadd
+        | Op::ReduceFmul
+        | Op::ReduceFmin
+        | Op::ReduceFmax
+        | Op::Bitmask
+        | Op::MaskedLoad
+        | Op::MaskedStore
+        | Op::Gather
+        | Op::Scatter
+        | Op::Call
+        | Op::CallIndirect
+        | Op::TargetIntrinsic
+        | Op::Asm
+        | Op::Project
+        | Op::FrameAddress
+        | Op::ReturnAddress
+        | Op::StackPointer
+        | Op::Jump
+        | Op::Br
+        | Op::Switch
+        | Op::Return
+        | Op::Unreachable
+        | Op::Trap
+        | Op::Resume
+        | Op::Invoke
+        | Op::InvokeIndirect
+        | Op::TailCall
+        | Op::TailCallIndirect
+        | Op::AsmBr
+        | Op::Suspend
+        | Op::Cancelled
+        | Op::AddrSpaceCast
+        | Op::GpuBarrier
+        | Op::SubgroupOp
+        | Op::GpuBuiltin
+        | Op::GpuDiscard
+        | Op::GpuDeriv
+        | Op::TexSample
+        | Op::RayQuery
+        | Op::DynAlloca
+        | Op::StackSave
+        | Op::StackRestore => None,
     }
 }
 
@@ -576,7 +696,8 @@ pub fn count_verified_isel_ops(view: View<'_>) -> u32 {
         let op = view.op(inst);
         // Register and immediate forms both count. Only Iconst and Select
         // require a particular operand shape to have any matching rule.
-        let small = op == Op::Iconst && view.data.get(inst).is_some_and(|&v| v <= u32::from(u16::MAX));
+        let small =
+            op == Op::Iconst && view.data.get(inst).is_some_and(|&v| v <= u32::from(u16::MAX));
         let cmp = op == Op::Select && {
             let cond = view.operands(inst).value().index();
             view.op(cond) == Op::Icmp && {
@@ -587,7 +708,8 @@ pub fn count_verified_isel_ops(view: View<'_>) -> u32 {
                 lhs == rhs && lhs.is_scalar() && lhs.bits(view.head.ptr_bits) == 64
             }
         };
-        let Some(rule) = select_verified_rule_for_lir_op(op, view.flags(inst), false, small, cmp) else {
+        let Some(rule) = select_verified_rule_for_lir_op(op, view.flags(inst), false, small, cmp)
+        else {
             continue;
         };
         use VerifiedIselRuleId as Rule;
@@ -600,10 +722,24 @@ pub fn count_verified_isel_ops(view: View<'_>) -> u32 {
                 let ty = view.ty(value);
                 ty.is_scalar() && ty.bits(view.head.ptr_bits) == 64 && operands.offset() == 0
             }
-            Rule::MovReg | Rule::ConstU16 | Rule::AddReg | Rule::AddImm12 | Rule::AddNuwReg
-            | Rule::SubReg | Rule::SubImm12 | Rule::MulReg | Rule::AndReg | Rule::OrReg | Rule::XorReg
-            | Rule::ShlReg | Rule::ShlConst | Rule::LshrReg | Rule::LshrConst | Rule::AshrReg
-            | Rule::UdivReg | Rule::CmpCsel => {
+            Rule::MovReg
+            | Rule::ConstU16
+            | Rule::AddReg
+            | Rule::AddImm12
+            | Rule::AddNuwReg
+            | Rule::SubReg
+            | Rule::SubImm12
+            | Rule::MulReg
+            | Rule::AndReg
+            | Rule::OrReg
+            | Rule::XorReg
+            | Rule::ShlReg
+            | Rule::ShlConst
+            | Rule::LshrReg
+            | Rule::LshrConst
+            | Rule::AshrReg
+            | Rule::UdivReg
+            | Rule::CmpCsel => {
                 let ty = view.ty(Value(id));
                 ty.is_scalar() && ty.is_int() && ty.bits(view.head.ptr_bits) == 64
             }
@@ -623,10 +759,8 @@ pub fn count_verified_isel_ops(view: View<'_>) -> u32 {
 pub fn emit_verified_a64_words(
     shape: VerifiedIselShape,
 ) -> Result<VerifiedIselWords, VerifiedIselError> {
-    let one = |rule: VerifiedIselRuleId, w0: u32| VerifiedIselWords {
-        rule,
-        words: Encoding::One([w0]),
-    };
+    let one =
+        |rule: VerifiedIselRuleId, w0: u32| VerifiedIselWords { rule, words: Encoding::One([w0]) };
     let two = |rule: VerifiedIselRuleId, w0: u32, w1: u32| VerifiedIselWords {
         rule,
         words: Encoding::Two([w0, w1]),
@@ -636,10 +770,9 @@ pub fn emit_verified_a64_words(
         VerifiedIselShape::MovReg { rd, rm } => {
             Ok(one(VerifiedIselRuleId::MovReg, enc::mov(check_gpr(rd)?, check_any_reg(rm)?)))
         }
-        VerifiedIselShape::ConstU16 { rd, imm16 } => Ok(one(
-            VerifiedIselRuleId::ConstU16,
-            enc::movz(check_gpr(rd)?, u32::from(imm16), 0),
-        )),
+        VerifiedIselShape::ConstU16 { rd, imm16 } => {
+            Ok(one(VerifiedIselRuleId::ConstU16, enc::movz(check_gpr(rd)?, u32::from(imm16), 0)))
+        }
         VerifiedIselShape::AddReg { rd, rn, rm } => Ok(one(
             VerifiedIselRuleId::AddReg,
             enc::add(check_gpr(rd)?, check_any_reg(rn)?, check_any_reg(rm)?),
@@ -754,10 +887,9 @@ pub fn emit_verified_a64_words(
             VerifiedIselRuleId::Store64Base,
             enc::str(enc::Size::X, check_any_reg(rt)?, check_gpr(rn)?, 0),
         )),
-        VerifiedIselShape::AssumeErase => Ok(VerifiedIselWords {
-            rule: VerifiedIselRuleId::AssumeErase,
-            words: Encoding::Empty,
-        }),
+        VerifiedIselShape::AssumeErase => {
+            Ok(VerifiedIselWords { rule: VerifiedIselRuleId::AssumeErase, words: Encoding::Empty })
+        }
     }
 }
 
@@ -768,7 +900,9 @@ pub fn emit_verified_a64_words_checked(
     shape: VerifiedIselShape,
     live_regs_mask: u32,
 ) -> Result<VerifiedIselWords, VerifiedIselError> {
-    if let VerifiedIselShape::ShlConst { tmp, .. } | VerifiedIselShape::LshrConst { tmp, .. } = shape {
+    if let VerifiedIselShape::ShlConst { tmp, .. } | VerifiedIselShape::LshrConst { tmp, .. } =
+        shape
+    {
         if tmp <= MAX_VERIFIED_GPR && (live_regs_mask & (1u32 << tmp)) != 0 {
             return Err(VerifiedIselError::ScratchClobbersLive { scratch: tmp });
         }
@@ -827,9 +961,10 @@ pub fn emit_verified_sequence(
 #[cfg(test)]
 mod tests {
     use super::{
-        Flags, IntCond, MASTER_LOWERING_THEOREM, MAX_WORDS_PER_RULE, Op, VERIFIED_AARCH64_ISEL_RULES,
-        VerifiedIselError, VerifiedIselRuleId, VerifiedIselShape, emit_verified_a64_words,
-        emit_verified_a64_words_checked, emit_verified_sequence, enc, select_verified_rule_for_lir_op,
+        Flags, IntCond, MASTER_LOWERING_THEOREM, MAX_WORDS_PER_RULE, Op,
+        VERIFIED_AARCH64_ISEL_RULES, VerifiedIselError, VerifiedIselRuleId, VerifiedIselShape,
+        emit_verified_a64_words, emit_verified_a64_words_checked, emit_verified_sequence, enc,
+        select_verified_rule_for_lir_op,
     };
     use crate::test_support::must_ok_msg;
 
@@ -847,24 +982,12 @@ mod tests {
         assert!(
             VerifiedIselRuleId::AssumeErase.priority() > VerifiedIselRuleId::CmpCsel.priority()
         );
-        assert!(
-            VerifiedIselRuleId::CmpCsel.priority() > VerifiedIselRuleId::AddImm12.priority()
-        );
-        assert!(
-            VerifiedIselRuleId::AddImm12.priority() > VerifiedIselRuleId::AddNuwReg.priority()
-        );
-        assert!(
-            VerifiedIselRuleId::AddNuwReg.priority() > VerifiedIselRuleId::AddReg.priority()
-        );
-        assert!(
-            VerifiedIselRuleId::SubImm12.priority() > VerifiedIselRuleId::SubReg.priority()
-        );
-        assert!(
-            VerifiedIselRuleId::ShlConst.priority() > VerifiedIselRuleId::ShlReg.priority()
-        );
-        assert!(
-            VerifiedIselRuleId::LshrConst.priority() > VerifiedIselRuleId::LshrReg.priority()
-        );
+        assert!(VerifiedIselRuleId::CmpCsel.priority() > VerifiedIselRuleId::AddImm12.priority());
+        assert!(VerifiedIselRuleId::AddImm12.priority() > VerifiedIselRuleId::AddNuwReg.priority());
+        assert!(VerifiedIselRuleId::AddNuwReg.priority() > VerifiedIselRuleId::AddReg.priority());
+        assert!(VerifiedIselRuleId::SubImm12.priority() > VerifiedIselRuleId::SubReg.priority());
+        assert!(VerifiedIselRuleId::ShlConst.priority() > VerifiedIselRuleId::ShlReg.priority());
+        assert!(VerifiedIselRuleId::LshrConst.priority() > VerifiedIselRuleId::LshrReg.priority());
 
         // Priority-respecting selector picks NUW for NUW-flagged add, immediate over plain register form.
         assert_eq!(
@@ -902,14 +1025,7 @@ mod tests {
             VerifiedIselShape::ShlConst { rd: 2, rn: 0, tmp: 9, imm16: 3 },
             VerifiedIselShape::AddReg { rd: 3, rn: 2, rm: 1 },
             VerifiedIselShape::SubReg { rd: 4, rn: 3, rm: 0 },
-            VerifiedIselShape::CmpCsel {
-                rd: 5,
-                ra: 4,
-                rb: 1,
-                rt: 3,
-                rf: 4,
-                cond: IntCond::Ult,
-            },
+            VerifiedIselShape::CmpCsel { rd: 5, ra: 4, rb: 1, rt: 3, rf: 4, cond: IntCond::Ult },
         ];
         let mut words = [0u32; 16];
         let n = must_ok_msg(emit_verified_sequence(&shapes, &mut words), "emit verified sequence");
@@ -939,12 +1055,7 @@ mod tests {
             Err(VerifiedIselError::InvalidRegister { reg: 31 })
         );
         assert_eq!(
-            emit_verified_a64_words(VerifiedIselShape::ShlConst {
-                rd: 2,
-                rn: 0,
-                tmp: 0,
-                imm16: 3,
-            }),
+            emit_verified_a64_words(VerifiedIselShape::ShlConst { rd: 2, rn: 0, tmp: 0, imm16: 3 }),
             Err(VerifiedIselError::ScratchClobbersLive { scratch: 0 })
         );
         assert_eq!(

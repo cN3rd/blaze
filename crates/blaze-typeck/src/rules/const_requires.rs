@@ -58,7 +58,8 @@ pub fn extract_const_arg_value<'b>(
                     if let Value::Int(i) = value {
                         return Some(Value::Int(if negative { i.checked_neg()? } else { i }));
                     }
-                    return (suffix.is_none() && !negative && matches!(value, Value::Uint(_))).then_some(value);
+                    return (suffix.is_none() && !negative && matches!(value, Value::Uint(_)))
+                        .then_some(value);
                 };
                 if matches!(suffix, Some(IntSuffix::Uint(_))) {
                     return (!negative).then_some(Value::Uint(n));
@@ -72,8 +73,10 @@ pub fn extract_const_arg_value<'b>(
             Expr::Lit(Lit::Bool(b)) => return (!negative).then_some(Value::Bool(b)),
             Expr::Lit(lit @ (Lit::Char | Lit::Str | Lit::ByteStr(_))) => {
                 let value = const_lookup(expr)?;
-                let valid = matches!((lit, value), (Lit::Char, Value::Char(_)) | (Lit::Str, Value::Str(_)))
-                    || matches!((lit, value), (Lit::ByteStr(n), Value::Bytes(b)) if u64::try_from(b.len()) == Ok(n));
+                let valid = matches!(
+                    (lit, value),
+                    (Lit::Char, Value::Char(_)) | (Lit::Str, Value::Str(_))
+                ) || matches!((lit, value), (Lit::ByteStr(n), Value::Bytes(b)) if u64::try_from(b.len()) == Ok(n));
                 return (!negative && valid).then_some(value);
             }
             Expr::Tuple { elems } => {
@@ -81,19 +84,49 @@ pub fn extract_const_arg_value<'b>(
                     .then_some(Value::Unit);
             }
             Expr::Path(_) | Expr::ConstBlock { .. } => {
-                if negative { return None }
+                if negative {
+                    return None;
+                }
                 return const_lookup(expr);
             }
-            Expr::Missing | Expr::Lit(Lit::CStr | Lit::Float(_)) | Expr::Local(_)
-            | Expr::Block { .. } | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. }
-            | Expr::Loop { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-            | Expr::Become { .. } | Expr::Call { .. } | Expr::MethodCall { .. } | Expr::Field { .. }
-            | Expr::TupleField { .. } | Expr::Unary { op: UnOp::Not | UnOp::Deref, .. }
-            | Expr::Binary { .. } | Expr::Assign { .. } | Expr::AssignOp { .. } | Expr::Ref { .. }
-            | Expr::Cast { .. } | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. }
-            | Expr::Record { .. } | Expr::Index { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. }
-            | Expr::Await(_) | Expr::Do(_) | Expr::Defer(_) | Expr::AsyncBlock { .. } | Expr::Underscore
-            | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::Asm { .. } => return None,
+            Expr::Missing
+            | Expr::Lit(Lit::CStr | Lit::Float(_))
+            | Expr::Local(_)
+            | Expr::Block { .. }
+            | Expr::If { .. }
+            | Expr::Let { .. }
+            | Expr::Match { .. }
+            | Expr::Loop { .. }
+            | Expr::Break { .. }
+            | Expr::Continue { .. }
+            | Expr::Return { .. }
+            | Expr::Become { .. }
+            | Expr::Call { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Field { .. }
+            | Expr::TupleField { .. }
+            | Expr::Unary { op: UnOp::Not | UnOp::Deref, .. }
+            | Expr::Binary { .. }
+            | Expr::Assign { .. }
+            | Expr::AssignOp { .. }
+            | Expr::Ref { .. }
+            | Expr::Cast { .. }
+            | Expr::Array { .. }
+            | Expr::Repeat { .. }
+            | Expr::Struct { .. }
+            | Expr::Record { .. }
+            | Expr::Index { .. }
+            | Expr::Closure { .. }
+            | Expr::FormatArgs { .. }
+            | Expr::Await(_)
+            | Expr::Do(_)
+            | Expr::Defer(_)
+            | Expr::AsyncBlock { .. }
+            | Expr::Underscore
+            | Expr::OffsetOf { .. }
+            | Expr::RawRef { .. }
+            | Expr::OutRef { .. }
+            | Expr::Asm { .. } => return None,
         }
     }
     None
@@ -118,17 +151,27 @@ pub fn check_call_requires_const<'b>(
 ) -> ConstRequiresCheckOutcome {
     use ConstRequiresCheckOutcome::{Discharged, RuntimeFallback, Violated};
 
-    let mut scratch = [RequiresArgBinding { param_name: "", value: RequiresConstVal::Unit }; MAX_CONTRACT_VARS];
-    let Some(bindings) = scratch.get_mut(..referenced_param_indices.len()) else { return RuntimeFallback };
-    for (position, (&i, binding)) in referenced_param_indices.iter().zip(bindings.iter_mut()).enumerate() {
+    let mut scratch =
+        [RequiresArgBinding { param_name: "", value: RequiresConstVal::Unit }; MAX_CONTRACT_VARS];
+    let Some(bindings) = scratch.get_mut(..referenced_param_indices.len()) else {
+        return RuntimeFallback;
+    };
+    for (position, (&i, binding)) in
+        referenced_param_indices.iter().zip(bindings.iter_mut()).enumerate()
+    {
         if referenced_param_indices.get(..position).is_none_or(|prior| prior.contains(&i)) {
             return RuntimeFallback;
         }
-        let (Some(&param_name), Some(&arg)) = (param_names.get(i), args.get(i)) else { return RuntimeFallback };
-        let Some(value) = extract_const_arg_value(body, arg, const_lookup) else { return RuntimeFallback };
+        let (Some(&param_name), Some(&arg)) = (param_names.get(i), args.get(i)) else {
+            return RuntimeFallback;
+        };
+        let Some(value) = extract_const_arg_value(body, arg, const_lookup) else {
+            return RuntimeFallback;
+        };
         *binding = RequiresArgBinding { param_name, value };
     }
-    match evaluator.eval_requires_predicate(callee.0, pred_expr.0, pred_name, call_expr.0, bindings) {
+    match evaluator.eval_requires_predicate(callee.0, pred_expr.0, pred_name, call_expr.0, bindings)
+    {
         RequiresEvalOutcome::DischargedTrue { proof_digest } => {
             Discharged(ConstRequiresProof { callee, call_expr, pred_expr, proof_digest })
         }
@@ -234,7 +277,9 @@ impl RequiresConstEvaluator for BuiltinRequiresEvaluator<'_> {
         };
         let Some(holds) = op.evaluate(args) else { return RuntimeFallback };
         if holds {
-            DischargedTrue { proof_digest: compute_requires_proof_digest(callee_key, pred_expr, args) }
+            DischargedTrue {
+                proof_digest: compute_requires_proof_digest(callee_key, pred_expr, args),
+            }
         } else {
             FailedFalse(RequiresFailureWitness::from_parts(call_expr, pred_expr, pred_name, args))
         }
@@ -244,13 +289,17 @@ impl RequiresConstEvaluator for BuiltinRequiresEvaluator<'_> {
 // Portable RelPath rules (blaze-std/src/path.rs). The compiler cannot link the target library.
 fn valid_relative_path(path: &str) -> bool {
     path.split('/').all(|part| {
-        if part.is_empty() || part.ends_with(['.', ' '])
+        if part.is_empty()
+            || part.ends_with(['.', ' '])
             || part.chars().any(|c| c.is_control() || matches!(c, '\\' | ':'))
         {
             return false;
         }
         let stem = part.split_once('.').map_or(part, |(stem, _)| stem).trim_end_matches(' ');
-        if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].iter().any(|s| stem.eq_ignore_ascii_case(s)) {
+        if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+            .iter()
+            .any(|s| stem.eq_ignore_ascii_case(s))
+        {
             return false;
         }
         let Some((prefix, digit)) = stem.split_at_checked(3) else { return true };
@@ -262,16 +311,17 @@ fn valid_relative_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        BuiltinRequiresEvaluator, BuiltinRequiresOp, BuiltinRequiresRegistry, ConstRequiresCheckOutcome,
-        ConstRequiresProof, check_call_requires_const, extract_const_arg_value,
-    };
-    use blaze_air::const_eval_seam::{
-        RequiresArgBinding, RequiresConstEvaluator, RequiresConstVal as Value, RequiresEvalOutcome,
-        RequiresFailureWitness, compute_requires_proof_digest,
+        BuiltinRequiresEvaluator, BuiltinRequiresOp, BuiltinRequiresRegistry,
+        ConstRequiresCheckOutcome, ConstRequiresProof, check_call_requires_const,
+        extract_const_arg_value,
     };
     use crate::body::{Expr, IntSuffix, Lit, UnOp};
     use crate::fixture::Bb;
     use crate::ids::{ExprId, ItemKey, List, ScopeId, UintTy};
+    use blaze_air::const_eval_seam::{
+        RequiresArgBinding, RequiresConstEvaluator, RequiresConstVal as Value, RequiresEvalOutcome,
+        RequiresFailureWitness, compute_requires_proof_digest,
+    };
 
     #[test]
     fn relpath_constructor_proves_or_reports_the_concrete_argument() {
@@ -289,19 +339,31 @@ mod tests {
         let registry = BuiltinRequiresRegistry::new(&entries);
         let check = |arg, text: &'static str| {
             check_call_requires_const(
-                &body, callee, call, pred, name, &[0], &["path"], &[arg],
-                &|_| Some(Value::Str(text)), &mut BuiltinRequiresEvaluator::new(registry),
+                &body,
+                callee,
+                call,
+                pred,
+                name,
+                &[0],
+                &["path"],
+                &[arg],
+                &|_| Some(Value::Str(text)),
+                &mut BuiltinRequiresEvaluator::new(registry),
             )
         };
-        let binding = |s: &'static str| RequiresArgBinding { param_name: "path", value: Value::Str(s) };
+        let binding =
+            |s: &'static str| RequiresArgBinding { param_name: "path", value: Value::Str(s) };
         let proof = ConstRequiresProof {
-            callee, call_expr: call, pred_expr: pred,
+            callee,
+            call_expr: call,
+            pred_expr: pred,
             proof_digest: compute_requires_proof_digest(callee.0, pred.0, &[binding("a/b")]),
         };
         let good = check(literal, "a/b");
         assert_eq!(good, ConstRequiresCheckOutcome::Discharged(proof));
         assert_eq!(good, check(literal, "a/b"));
-        let witness = RequiresFailureWitness::from_parts(call.0, pred.0, name, &[binding("../bad")]);
+        let witness =
+            RequiresFailureWitness::from_parts(call.0, pred.0, name, &[binding("../bad")]);
         let bad = check(literal, "../bad");
         assert_eq!(bad, ConstRequiresCheckOutcome::Violated(witness));
         assert_eq!(witness.predicate_str(), name);
@@ -322,7 +384,8 @@ mod tests {
         let inner = b.e(Expr::Paren(signed));
         let neg = b.e(Expr::Unary { op: UnOp::Neg, operand: inner });
         let path = b.path(&["K"]);
-        let block = b.e(Expr::ConstBlock { stmts: List::EMPTY, tail: Some(path), scope: ScopeId(0) });
+        let block =
+            b.e(Expr::ConstBlock { stmts: List::EMPTY, tail: Some(path), scope: ScopeId(0) });
         let call = b.call(path, &[]);
         let body = b.view(ItemKey(3), call);
         let lookup = |id| {
@@ -373,16 +436,28 @@ mod tests {
         let registry = BuiltinRequiresRegistry::new(&entries);
         let check = |a, b| {
             check_call_requires_const(
-                &view, callee, call, pred, "b < a", &[1, 0], &["a", "b"], &[a, b],
-                &|_| None, &mut BuiltinRequiresEvaluator::new(registry),
+                &view,
+                callee,
+                call,
+                pred,
+                "b < a",
+                &[1, 0],
+                &["a", "b"],
+                &[a, b],
+                &|_| None,
+                &mut BuiltinRequiresEvaluator::new(registry),
             )
         };
-        let bindings = |b, a| [
-            RequiresArgBinding { param_name: "b", value: Value::Int(b) },
-            RequiresArgBinding { param_name: "a", value: Value::Int(a) },
-        ];
+        let bindings = |b, a| {
+            [
+                RequiresArgBinding { param_name: "b", value: Value::Int(b) },
+                RequiresArgBinding { param_name: "a", value: Value::Int(a) },
+            ]
+        };
         let proof = ConstRequiresProof {
-            callee, call_expr: call, pred_expr: pred,
+            callee,
+            call_expr: call,
+            pred_expr: pred,
             proof_digest: compute_requires_proof_digest(callee.0, pred.0, &bindings(3, 10)),
         };
         assert_eq!(check(ten, three), ConstRequiresCheckOutcome::Discharged(proof));
@@ -404,7 +479,14 @@ mod tests {
         let registry = BuiltinRequiresRegistry::new(&entries);
         let check = |args: &[ExprId], refs: &[usize]| {
             check_call_requires_const(
-                &body, ItemKey(12), ExprId(5), ExprId(8), "<", refs, &["x", "ignored", "y"], args,
+                &body,
+                ItemKey(12),
+                ExprId(5),
+                ExprId(8),
+                "<",
+                refs,
+                &["x", "ignored", "y"],
+                args,
                 &|id| Some(Value::Str(if id == s { "a" } else { "b" })),
                 &mut BuiltinRequiresEvaluator::new(registry),
             )

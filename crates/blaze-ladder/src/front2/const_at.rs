@@ -44,10 +44,12 @@ use blaze_build::BuildError;
 use blaze_build::data::{DataAlloc, DataRecord};
 use blaze_build::layout::LayoutFacts;
 use blaze_consteval::ConstRecord;
+use blaze_ids::Hasher;
+use blaze_typeck::{
+    BodyView, Checked, Def, Expr, ExprId, ItemKey, List, PNode, PTy, PTys, PortableTys,
+};
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use blaze_ids::Hasher;
-use blaze_typeck::{BodyView, Checked, Def, Expr, ExprId, ItemKey, List, PNode, PTy, PTys, PortableTys};
 
 use super::consts::{BodyRoot, ConstFail};
 use crate::seam::FrontEnd;
@@ -83,8 +85,12 @@ impl ConstNeed {
     pub(crate) fn in_body(self, owner_text: &str) -> Option<(ItemKey, BodyRoot, ItemKey)> {
         match self {
             ConstNeed::Item(_) => None,
-            ConstNeed::Block { owner, block } => Some((owner, BodyRoot::Block(block), block_key(owner, block, owner_text))),
-            ConstNeed::Promoted { owner, borrow } => Some((owner, BodyRoot::Promoted(borrow), promoted_key(owner, borrow, owner_text))),
+            ConstNeed::Block { owner, block } => {
+                Some((owner, BodyRoot::Block(block), block_key(owner, block, owner_text)))
+            }
+            ConstNeed::Promoted { owner, borrow } => {
+                Some((owner, BodyRoot::Promoted(borrow), promoted_key(owner, borrow, owner_text)))
+            }
         }
     }
 }
@@ -93,8 +99,12 @@ impl fmt::Display for ConstNeed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConstNeed::Item(k) => write!(f, "constant {:#x}", k.0),
-            ConstNeed::Block { owner, block } => write!(f, "the const block at expression {} of fn {:#x}", block.0, owner.0),
-            ConstNeed::Promoted { owner, borrow } => write!(f, "the promoted borrow at expression {} of fn {:#x}", borrow.0, owner.0),
+            ConstNeed::Block { owner, block } => {
+                write!(f, "the const block at expression {} of fn {:#x}", block.0, owner.0)
+            }
+            ConstNeed::Promoted { owner, borrow } => {
+                write!(f, "the promoted borrow at expression {} of fn {:#x}", borrow.0, owner.0)
+            }
         }
     }
 }
@@ -119,7 +129,11 @@ pub struct ConstAtRefusal {
 impl fmt::Display for ConstAtRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.why {
-            ConstAtWhy::NoEvaluator => write!(f, "{} at the instance's arguments: this front end evaluates no constant at arguments", self.need),
+            ConstAtWhy::NoEvaluator => write!(
+                f,
+                "{} at the instance's arguments: this front end evaluates no constant at arguments",
+                self.need
+            ),
             ConstAtWhy::Eval(e) => write!(f, "{} at the instance's arguments: {e}", self.need),
         }
     }
@@ -168,7 +182,11 @@ impl Needs {
     /// Each need and its arguments.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (ConstNeed, &[PTy])> + '_ {
         self.rows.iter().filter_map(|&(need, start, len)| {
-            let args = self.args.as_slice().get(usize::try_from(start).ok()?..)?.get(..usize::try_from(len).ok()?)?;
+            let args = self
+                .args
+                .as_slice()
+                .get(usize::try_from(start).ok()?..)?
+                .get(..usize::try_from(len).ok()?)?;
             Some((need, args))
         })
     }
@@ -197,7 +215,8 @@ impl Needs {
                 cur = self.next.as_slice().get(idx).copied().unwrap_or(u32::MAX);
             }
         }
-        let full = || BuildError::Malformed { what: "more constant needs' arguments than a u32 counts" };
+        let full =
+            || BuildError::Malformed { what: "more constant needs' arguments than a u32 counts" };
         let row_idx = u32::try_from(self.rows.len()).map_err(|_| full())?;
         if row_idx == u32::MAX {
             return Err(full());
@@ -234,13 +253,20 @@ pub(crate) fn needs_of(
     let def_exprs = done.expr_defs.column::<0>();
     let defs = done.expr_defs.column::<1>();
     let mut grounded: Vec<PTy> = Vec::new();
-    for (&e, &list) in done.const_args.column::<0>().iter().zip(done.const_args.column::<1>().iter()) {
-        let at = def_exprs.binary_search(&e).map_err(|_| malformed("a constant path's arguments with no definition for the path"))?;
+    for (&e, &list) in
+        done.const_args.column::<0>().iter().zip(done.const_args.column::<1>().iter())
+    {
+        let at = def_exprs.binary_search(&e).map_err(|_| {
+            malformed("a constant path's arguments with no definition for the path")
+        })?;
         let Some(&Def::Const(item)) = defs.get(at) else {
             return Err(malformed("a constant path's arguments whose path names no constant"));
         };
         grounded.clear();
-        for &t in types.list(list).map_err(|_| malformed("a constant path's arguments past the record's types"))? {
+        for &t in types
+            .list(list)
+            .map_err(|_| malformed("a constant path's arguments past the record's types"))?
+        {
             grounded.push(blaze_build::ground_own(types, t, args, view, ground, facts)?);
         }
         out.push(ConstNeed::Item(item), &grounded)?;
@@ -250,13 +276,20 @@ pub(crate) fn needs_of(
     // (E0158), so grounding only resolves them.
     let pat_defs = done.pat_defs.column::<0>();
     let pdefs = done.pat_defs.column::<1>();
-    for (&p, &list) in done.pat_const_args.column::<0>().iter().zip(done.pat_const_args.column::<1>().iter()) {
-        let at = pat_defs.binary_search(&p).map_err(|_| malformed("a constant pattern's arguments with no definition for the pattern"))?;
+    for (&p, &list) in
+        done.pat_const_args.column::<0>().iter().zip(done.pat_const_args.column::<1>().iter())
+    {
+        let at = pat_defs.binary_search(&p).map_err(|_| {
+            malformed("a constant pattern's arguments with no definition for the pattern")
+        })?;
         let Some(&Def::Const(item)) = pdefs.get(at) else {
             return Err(malformed("a constant pattern's arguments whose path names no constant"));
         };
         grounded.clear();
-        for &t in types.list(list).map_err(|_| malformed("a constant pattern's arguments past the record's types"))? {
+        for &t in types
+            .list(list)
+            .map_err(|_| malformed("a constant pattern's arguments past the record's types"))?
+        {
             grounded.push(blaze_build::ground_own(types, t, args, view, ground, facts)?);
         }
         out.push(ConstNeed::Item(item), &grounded)?;
@@ -266,24 +299,68 @@ pub(crate) fn needs_of(
     // arguments (its generics are the ADT's), as blaze-build walk.rs `init_defaults` reads it.
     // A non-generic ADT's default is a row at no arguments: the program makes no record of it.
     let mut last = None;
-    for (&e, &key) in done.default_fields.column::<0>().iter().zip(done.default_fields.column::<2>().iter()) {
+    for (&e, &key) in
+        done.default_fields.column::<0>().iter().zip(done.default_fields.column::<2>().iter())
+    {
         if last != Some(e) {
-            let t = *usize::try_from(e.0).ok().and_then(|index| done.expr_ty.get(index)).ok_or(malformed("a struct expression with defaults past the record's types"))?;
+            let t = *usize::try_from(e.0)
+                .ok()
+                .and_then(|index| done.expr_ty.get(index))
+                .ok_or(malformed("a struct expression with defaults past the record's types"))?;
             let g = blaze_build::ground_own(types, t, args, view, ground, facts)?;
-            match ground.view().node(g).map_err(|_| malformed("a grounded type past the ground table"))? {
+            match ground
+                .view()
+                .node(g)
+                .map_err(|_| malformed("a grounded type past the ground table"))?
+            {
                 PNode::Adt(_, list) => {
                     grounded.clear();
-                    grounded.extend_from_slice(ground.view().list(list).map_err(|_| malformed("an ADT's arguments past the ground table"))?);
+                    grounded.extend_from_slice(
+                        ground
+                            .view()
+                            .list(list)
+                            .map_err(|_| malformed("an ADT's arguments past the ground table"))?,
+                    );
                 }
                 PNode::Record(..) => {
                     grounded.clear();
                 }
-                PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..)
-                | PNode::Union(..) | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..)
-                | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..)
-                | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
-                | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..)
-                | PNode::ExProj { .. } | PNode::ExAuto(..) | PNode::Foreign(..) => return Err(malformed("a struct expression with defaults of a type that is not an ADT or record")),
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(..)
+                | PNode::Uint(..)
+                | PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Union(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::Dynamic(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..) => {
+                    return Err(malformed(
+                        "a struct expression with defaults of a type that is not an ADT or record",
+                    ));
+                }
             }
             last = Some(e);
         }
@@ -293,12 +370,16 @@ pub(crate) fn needs_of(
     // verification nodes removed from the executable body.
     for (i, x) in view.exprs.iter().enumerate() {
         if matches!(x, Expr::ConstBlock { .. }) {
-            let block = ExprId(u32::try_from(i).map_err(|_| malformed("an expression index past a u32"))?);
+            let block =
+                ExprId(u32::try_from(i).map_err(|_| malformed("an expression index past a u32"))?);
             out.push(ConstNeed::Block { owner: view.owner, block: view.source_expr(block) }, args)?;
         }
     }
     for &borrow in done.promoted.iter() {
-        out.push(ConstNeed::Promoted { owner: view.owner, borrow: view.source_expr(borrow) }, args)?;
+        out.push(
+            ConstNeed::Promoted { owner: view.owner, borrow: view.source_expr(borrow) },
+            args,
+        )?;
     }
     Ok(())
 }
@@ -335,14 +416,11 @@ pub(crate) fn plain_needs_of(done: &Checked<'_>, out: &mut Needs) -> Result<(), 
 /// read by the builder's `Adts` during it.
 pub(crate) struct ConstTable {
     rows: Map<ConstNeed, Vec<(Vec<PTy>, DataRecord)>, FixedState>,
-
 }
 
 impl ConstTable {
     pub(crate) fn new() -> ConstTable {
-        ConstTable {
-            rows: Map::with_hasher(FixedState::default()),
-        }
+        ConstTable { rows: Map::with_hasher(FixedState::default()) }
     }
 
     /// The value of `need` at `args`, if pulled.
@@ -375,7 +453,10 @@ pub struct BuildFacts<'a> {
 }
 
 impl<'a> BuildFacts<'a> {
-    pub(crate) fn new(closures: &'a crate::run::ClosureTable, coroutines: &'a super::coroutines::Coroutines) -> BuildFacts<'a> {
+    pub(crate) fn new(
+        closures: &'a crate::run::ClosureTable,
+        coroutines: &'a super::coroutines::Coroutines,
+    ) -> BuildFacts<'a> {
         BuildFacts { closures, coroutines: Some(coroutines), checked: None }
     }
 
@@ -392,12 +473,20 @@ impl<'a> BuildFacts<'a> {
 /// in `table` yet, and files each answer. The first need refused is the instance's refusal.
 /// `facts`: the build's closure and coroutine facts, which closure or coroutine types among the
 /// arguments are laid out from ([`FrontEnd::const_at`]).
-pub(crate) fn pull<P: FrontEnd>(program: &mut P, needs: &Needs, from: PTys<'_>, table: &mut ConstTable, facts: BuildFacts<'_>) -> Result<(), ConstAtRefusal> {
+pub(crate) fn pull<P: FrontEnd>(
+    program: &mut P,
+    needs: &Needs,
+    from: PTys<'_>,
+    table: &mut ConstTable,
+    facts: BuildFacts<'_>,
+) -> Result<(), ConstAtRefusal> {
     for (need, args) in needs.iter() {
         if table.get(need, args).is_some() {
             continue;
         }
-        let record = program.const_at(need, from, args, facts).map_err(|why| ConstAtRefusal { need, why })?;
+        let record = program
+            .const_at(need, from, args, facts)
+            .map_err(|why| ConstAtRefusal { need, why })?;
         table.insert(need, args, record);
     }
     Ok(())
@@ -458,7 +547,9 @@ pub(crate) enum CopyFail {
 impl fmt::Display for CopyFail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CopyFail::NotGround { what } => write!(f, "an argument holds {what}, which is not a ground type"),
+            CopyFail::NotGround { what } => {
+                write!(f, "an argument holds {what}, which is not a ground type")
+            }
             CopyFail::Malformed => write!(f, "an argument's type index is past its table"),
             CopyFail::Full => write!(f, "the evaluator's type table is full"),
         }
@@ -469,7 +560,11 @@ impl fmt::Display for CopyFail {
 /// node's children have smaller indices, so a sparse DFS collecting only reachable nodes and
 /// mapping them in ascending index order needs no recursion and runs in `O(K log K)` in the
 /// reachable subgraph size `K` rather than `O(|args| · |from|)`), as one list of `into`.
-pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'_>) -> Result<List, CopyFail> {
+pub(crate) fn copy_ground(
+    from: PTys<'_>,
+    args: &[PTy],
+    into: &mut PortableTys<'_>,
+) -> Result<List, CopyFail> {
     if args.is_empty() {
         return into.intern_list(&[]).map_err(|_| CopyFail::Full);
     }
@@ -488,7 +583,8 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
         order.push(cur);
         children.clear();
         let node = from.node(cur).map_err(|_| CopyFail::Malformed)?;
-        blaze_build::instance::each_child(from, node, &mut children).map_err(|_| CopyFail::Malformed)?;
+        blaze_build::instance::each_child(from, node, &mut children)
+            .map_err(|_| CopyFail::Malformed)?;
         for &c in children.iter() {
             if c.0 >= cur.0 {
                 return Err(CopyFail::Malformed);
@@ -507,10 +603,18 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
                 into.register_record_schema(s, names).map_err(|_| CopyFail::Full)?;
             }
         }
-        let map_list = |l: List, list: &mut Vec<PTy>, mapped: &Map<PTy, PTy, FixedState>, into: &mut PortableTys<'_>| -> Result<List, CopyFail> {
+        let map_list = |l: List,
+                        list: &mut Vec<PTy>,
+                        mapped: &Map<PTy, PTy, FixedState>,
+                        into: &mut PortableTys<'_>|
+         -> Result<List, CopyFail> {
             list.clear();
             for t in from.list(l).map_err(|_| CopyFail::Malformed)? {
-                let id = mapped.get(t).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
+                let id = mapped
+                    .get(t)
+                    .copied()
+                    .filter(|&v| v != PTy(u32::MAX))
+                    .ok_or(CopyFail::Malformed)?;
                 list.push(id);
             }
             into.intern_list(list).map_err(|_| CopyFail::Full)
@@ -522,18 +626,29 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
             let tag = from.record_defaults_tag(at_pty);
             if tag != 0 {
                 let nl = map_list(l, &mut list, &mapped, into)?;
-                let id = into.intern_record_with_defaults(s, nl, tag).map_err(|_| CopyFail::Full)?;
+                let id =
+                    into.intern_record_with_defaults(s, nl, tag).map_err(|_| CopyFail::Full)?;
                 mapped.insert(at_pty, id);
                 continue;
             }
         }
         let node = match raw_node {
-            PNode::Param(_) | PNode::ConstParam(_) => return Err(CopyFail::NotGround { what: "a generic parameter" }),
+            PNode::Param(_) | PNode::ConstParam(_) => {
+                return Err(CopyFail::NotGround { what: "a generic parameter" });
+            }
             PNode::Alias { .. } => return Err(CopyFail::NotGround { what: "a projection" }),
             PNode::Opaque(..) => return Err(CopyFail::NotGround { what: "an `impl Trait` type" }),
-            PNode::Infer | PNode::Error => return Err(CopyFail::NotGround { what: "a hole or an error type" }),
+            PNode::Infer | PNode::Error => {
+                return Err(CopyFail::NotGround { what: "a hole or an error type" });
+            }
             PNode::ConstValue { ty, bits } => PNode::ConstValue { ty: m(ty, &mapped)?, bits },
-            n @ (PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_) | PNode::Str | PNode::Never) => n,
+            n @ (PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never) => n,
             PNode::Tuple(l) => PNode::Tuple(map_list(l, &mut list, &mapped, into)?),
             PNode::Record(s, l) => PNode::Record(s, map_list(l, &mut list, &mapped, into)?),
             PNode::Union(l) => PNode::Union(map_list(l, &mut list, &mapped, into)?),
@@ -546,12 +661,21 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
             PNode::Adt(key, l) => PNode::Adt(key, map_list(l, &mut list, &mapped, into)?),
             PNode::FnDef(key, l) => PNode::FnDef(key, map_list(l, &mut list, &mapped, into)?),
             PNode::FnPtr(l, header) => PNode::FnPtr(map_list(l, &mut list, &mapped, into)?, header),
-            PNode::Closure { owner, ordinal, args } => PNode::Closure { owner, ordinal, args: map_list(args, &mut list, &mapped, into)? },
+            PNode::Closure { owner, ordinal, args } => {
+                PNode::Closure { owner, ordinal, args: map_list(args, &mut list, &mapped, into)? }
+            }
             PNode::Future(e, o, i) => PNode::Future(e, m(o, &mapped)?, m(i, &mapped)?),
-            PNode::Coroutine { owner, ordinal, args } => PNode::Coroutine { owner, ordinal, args: map_list(args, &mut list, &mapped, into)? },
+            PNode::Coroutine { owner, ordinal, args } => {
+                PNode::Coroutine { owner, ordinal, args: map_list(args, &mut list, &mapped, into)? }
+            }
             PNode::Dynamic(l) => PNode::Dynamic(map_list(l, &mut list, &mapped, into)?),
             PNode::ExTrait(key, l) => PNode::ExTrait(key, map_list(l, &mut list, &mapped, into)?),
-            PNode::ExProj { trait_, name, args, term } => PNode::ExProj { trait_, name, args: map_list(args, &mut list, &mapped, into)?, term: m(term, &mapped)? },
+            PNode::ExProj { trait_, name, args, term } => PNode::ExProj {
+                trait_,
+                name,
+                args: map_list(args, &mut list, &mapped, into)?,
+                term: m(term, &mapped)?,
+            },
             PNode::ExAuto(key) => PNode::ExAuto(key),
             PNode::Foreign(key) => PNode::Foreign(key),
         };
@@ -560,7 +684,8 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
     }
     let mut out: Vec<PTy> = Vec::with_capacity(args.len());
     for &ty in args {
-        let id = mapped.get(&ty).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
+        let id =
+            mapped.get(&ty).copied().filter(|&v| v != PTy(u32::MAX)).ok_or(CopyFail::Malformed)?;
         out.push(id);
     }
     into.intern_list(&out).map_err(|_| CopyFail::Full)
@@ -570,7 +695,9 @@ pub(crate) fn copy_ground(from: PTys<'_>, args: &[PTy], into: &mut PortableTys<'
 mod tests {
     use blaze_typeck::{Mutbl, UintTy};
 
-    use super::{ConstNeed, CopyFail, ExprId, ItemKey, Needs, PNode, PTy, PortableTys, copy_ground};
+    use super::{
+        ConstNeed, CopyFail, ExprId, ItemKey, Needs, PNode, PTy, PortableTys, copy_ground,
+    };
 
     #[test]
     fn copy_ground_sparse_copies_high_index_and_shared_subtrees() {
@@ -578,21 +705,34 @@ mod tests {
         let mut from = PortableTys::new();
         let empty = from.intern_list(&[]).ok().unwrap_or_else(|| unreachable!());
         for i in 0..2048u128 {
-            let _ = from.intern(PNode::Adt(ItemKey(i + 1), empty)).ok().unwrap_or_else(|| unreachable!());
+            let _ = from
+                .intern(PNode::Adt(ItemKey(i + 1), empty))
+                .ok()
+                .unwrap_or_else(|| unreachable!());
         }
         let u8_ty = from.intern(PNode::Uint(UintTy::U8)).ok().unwrap_or_else(|| unreachable!());
-        let ptr_u8 = from.intern(PNode::Ptr(Mutbl::Not, u8_ty)).ok().unwrap_or_else(|| unreachable!());
+        let ptr_u8 =
+            from.intern(PNode::Ptr(Mutbl::Not, u8_ty)).ok().unwrap_or_else(|| unreachable!());
         let tup_elems = from.intern_list(&[u8_ty, ptr_u8]).ok().unwrap_or_else(|| unreachable!());
         let tup = from.intern(PNode::Tuple(tup_elems)).ok().unwrap_or_else(|| unreachable!());
         let adt_args = from.intern_list(&[tup, ptr_u8]).ok().unwrap_or_else(|| unreachable!());
-        let adt = from.intern(PNode::Adt(ItemKey(99_999), adt_args)).ok().unwrap_or_else(|| unreachable!());
+        let adt = from
+            .intern(PNode::Adt(ItemKey(99_999), adt_args))
+            .ok()
+            .unwrap_or_else(|| unreachable!());
 
         let mut into = PortableTys::new();
-        let copied_list = copy_ground(from.view(), &[adt, tup, adt], &mut into).ok().unwrap_or_else(|| unreachable!());
+        let copied_list = copy_ground(from.view(), &[adt, tup, adt], &mut into)
+            .ok()
+            .unwrap_or_else(|| unreachable!());
         let copied = into.view().list(copied_list).ok().unwrap_or_else(|| unreachable!());
         assert_eq!(copied.len(), 3);
         assert_eq!(copied[0], copied[2], "duplicate args must map to identical interned PTy");
-        assert!(into.view().len() <= 5, "sparse copy must intern only reachable nodes, got {}", into.view().len());
+        assert!(
+            into.view().len() <= 5,
+            "sparse copy must intern only reachable nodes, got {}",
+            into.view().len()
+        );
         match into.view().node(copied[0]).ok() {
             Some(PNode::Adt(ItemKey(99_999), l)) => {
                 let elems = into.view().list(l).ok().unwrap_or_else(|| unreachable!());
@@ -602,11 +742,15 @@ mod tests {
             other => panic!("unexpected copied root node: {other:?}"),
         }
 
-        let empty_copied = copy_ground(from.view(), &[], &mut into).ok().unwrap_or_else(|| unreachable!());
+        let empty_copied =
+            copy_ground(from.view(), &[], &mut into).ok().unwrap_or_else(|| unreachable!());
         assert_eq!(into.view().list(empty_copied).ok(), Some(&[][..]));
 
         let param = from.intern(PNode::Param(0)).ok().unwrap_or_else(|| unreachable!());
-        assert_eq!(copy_ground(from.view(), &[param], &mut into), Err(CopyFail::NotGround { what: "a generic parameter" }));
+        assert_eq!(
+            copy_ground(from.view(), &[param], &mut into),
+            Err(CopyFail::NotGround { what: "a generic parameter" })
+        );
         assert_eq!(copy_ground(from.view(), &[PTy(999_999)], &mut into), Err(CopyFail::Malformed));
     }
 

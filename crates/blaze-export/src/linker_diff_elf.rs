@@ -1,8 +1,8 @@
 //! ELF64 section, program header, and dynamic table inspection.
 
 use super::{
-    BinaryImage, DiffError, NameBudget, RelocInfo, SectionInfo, SymbolInfo, SymbolKind,
-    disjoint, range, sort_linear_by, tail, zstr,
+    BinaryImage, DiffError, NameBudget, RelocInfo, SectionInfo, SymbolInfo, SymbolKind, disjoint,
+    range, sort_linear_by, tail, zstr,
 };
 use crate::bytes::{rd_u16, rd_u32, rd_u64};
 use crate::par::usize_to_u64;
@@ -45,9 +45,20 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn new(file: &'a [u8], at: u64, size: u64, count: u64, minimum: u64, field: &'static str) -> Result<Self, DiffError> {
+    fn new(
+        file: &'a [u8],
+        at: u64,
+        size: u64,
+        count: u64,
+        minimum: u64,
+        field: &'static str,
+    ) -> Result<Self, DiffError> {
         if count == 0 {
-            return Ok(Self { bytes: &[], entry_size: usize::try_from(minimum).map_err(|cause| DiffError::Integer { field, cause })? });
+            return Ok(Self {
+                bytes: &[],
+                entry_size: usize::try_from(minimum)
+                    .map_err(|cause| DiffError::Integer { field, cause })?,
+            });
         }
         if size < minimum {
             return Err(DiffError::Malformed(field));
@@ -55,7 +66,8 @@ impl<'a> Table<'a> {
         let len = count.checked_mul(size).ok_or(DiffError::Malformed(field))?;
         Ok(Self {
             bytes: range(file, at, len, field)?,
-            entry_size: usize::try_from(size).map_err(|cause| DiffError::Integer { field, cause })?,
+            entry_size: usize::try_from(size)
+                .map_err(|cause| DiffError::Integer { field, cause })?,
         })
     }
 
@@ -65,7 +77,8 @@ impl<'a> Table<'a> {
 
     fn row(self, index: u32) -> Result<&'a [u8], DiffError> {
         let size = usize_to_u64(self.entry_size);
-        let offset = u64::from(index).checked_mul(size).ok_or(DiffError::Malformed("ELF table index"))?;
+        let offset =
+            u64::from(index).checked_mul(size).ok_or(DiffError::Malformed("ELF table index"))?;
         range(self.bytes, offset, size, "ELF table index")
     }
 }
@@ -79,21 +92,48 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
     image.entry = rd_u64(header, 24).ok_or(HEADER_FIELD)?;
     let phoff = rd_u64(header, 32).ok_or(HEADER_FIELD)?;
     let shoff = rd_u64(header, 40).ok_or(HEADER_FIELD)?;
-    let section_zero = if shoff == 0 { None } else { Some(range(file, shoff, 64, "ELF section zero")?) };
+    let section_zero =
+        if shoff == 0 { None } else { Some(range(file, shoff, 64, "ELF section zero")?) };
     let phnum = match rd_u16(header, 56).ok_or(HEADER_FIELD)? {
-        0xffff => u64::from(rd_u32(section_zero.ok_or(DiffError::Malformed("ELF extended program count"))?, 44).ok_or(DiffError::Malformed("ELF section zero"))?),
+        0xffff => u64::from(
+            rd_u32(section_zero.ok_or(DiffError::Malformed("ELF extended program count"))?, 44)
+                .ok_or(DiffError::Malformed("ELF section zero"))?,
+        ),
         n => u64::from(n),
     };
     let shnum = match rd_u16(header, 60).ok_or(HEADER_FIELD)? {
-        0 => if let Some(row) = section_zero { rd_u64(row, 32).ok_or(ROW_FIELD)? } else { 0 },
+        0 => {
+            if let Some(row) = section_zero {
+                rd_u64(row, 32).ok_or(ROW_FIELD)?
+            } else {
+                0
+            }
+        }
         n => u64::from(n),
     };
     let shstrndx = match rd_u16(header, 62).ok_or(HEADER_FIELD)? {
-        0xffff => rd_u32(section_zero.ok_or(DiffError::Malformed("ELF extended string index"))?, 40).ok_or(DiffError::Malformed("ELF section zero"))?,
+        0xffff => {
+            rd_u32(section_zero.ok_or(DiffError::Malformed("ELF extended string index"))?, 40)
+                .ok_or(DiffError::Malformed("ELF section zero"))?
+        }
         n => u32::from(n),
     };
-    let programs = Table::new(file, phoff, u64::from(rd_u16(header, 54).ok_or(HEADER_FIELD)?), phnum, 56, "ELF program headers")?;
-    let sections = Table::new(file, shoff, u64::from(rd_u16(header, 58).ok_or(HEADER_FIELD)?), shnum, 64, "ELF section headers")?;
+    let programs = Table::new(
+        file,
+        phoff,
+        u64::from(rd_u16(header, 54).ok_or(HEADER_FIELD)?),
+        phnum,
+        56,
+        "ELF program headers",
+    )?;
+    let sections = Table::new(
+        file,
+        shoff,
+        u64::from(rd_u16(header, 58).ok_or(HEADER_FIELD)?),
+        shnum,
+        64,
+        "ELF section headers",
+    )?;
     let mut budget = NameBudget::new(file);
     let mut extents = Vec::new();
     let mut rela_ranges = Vec::new();
@@ -105,7 +145,8 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
         let addr = rd_u64(section, 16).ok_or(DiffError::Malformed("ELF section field"))?;
         let size = rd_u64(section, 32).ok_or(DiffError::Malformed("ELF section field"))?;
         let flags = rd_u64(section, 8).ok_or(DiffError::Malformed("ELF section field"))?;
-        let stored = rd_u32(section, 4).ok_or(DiffError::Malformed("ELF section field"))? != SHT_NOBITS;
+        let stored =
+            rd_u32(section, 4).ok_or(DiffError::Malformed("ELF section field"))? != SHT_NOBITS;
         if !align.is_power_of_two() || addr % align != 0 {
             return Err(DiffError::Malformed("ELF section alignment"));
         }
@@ -114,8 +155,15 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
         }
         // Relocatable files have section-relative addresses. TLS BSS belongs
         // to the TLS template and may share addresses with ordinary data.
-        if rd_u16(header, 16).ok_or(HEADER_FIELD)? != 1 && flags & SHF_ALLOC != 0 && (stored || flags & SHF_TLS == 0) {
-            extents.push((true, addr, addr.checked_add(size).ok_or(DiffError::Malformed("ELF section address"))?));
+        if rd_u16(header, 16).ok_or(HEADER_FIELD)? != 1
+            && flags & SHF_ALLOC != 0
+            && (stored || flags & SHF_TLS == 0)
+        {
+            extents.push((
+                true,
+                addr,
+                addr.checked_add(size).ok_or(DiffError::Malformed("ELF section address"))?,
+            ));
         }
         if stored {
             let offset = rd_u64(section, 24).ok_or(DiffError::Malformed("ELF section field"))?;
@@ -129,7 +177,9 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
     disjoint(extents.as_mut_slice(), "overlapping ELF sections")?;
     extents.clear();
     for row in programs.rows() {
-        if rd_u32(row, 0).ok_or(ROW_FIELD)? != PT_LOAD { continue; }
+        if rd_u32(row, 0).ok_or(ROW_FIELD)? != PT_LOAD {
+            continue;
+        }
         let offset = rd_u64(row, 8).ok_or(ROW_FIELD)?;
         let addr = rd_u64(row, 16).ok_or(ROW_FIELD)?;
         let size = rd_u64(row, 32).ok_or(ROW_FIELD)?;
@@ -139,10 +189,18 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
             return Err(DiffError::Malformed("ELF load alignment or size"));
         }
         if mem != 0 {
-            extents.push((true, addr, addr.checked_add(mem).ok_or(DiffError::Malformed("ELF load address"))?));
+            extents.push((
+                true,
+                addr,
+                addr.checked_add(mem).ok_or(DiffError::Malformed("ELF load address"))?,
+            ));
         }
         if size != 0 {
-            extents.push((false, offset, offset.checked_add(size).ok_or(DiffError::Malformed("ELF load extent"))?));
+            extents.push((
+                false,
+                offset,
+                offset.checked_add(size).ok_or(DiffError::Malformed("ELF load extent"))?,
+            ));
         }
     }
     disjoint(extents.as_mut_slice(), "overlapping ELF loads")?;
@@ -165,8 +223,11 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
                 let bytes = range(file, offset, size, "ELF load bytes")?;
                 let vaddr = rd_u64(row, 16).ok_or(ROW_FIELD)?;
                 let translation = i128::from(vaddr) - i128::from(offset);
-                let first = spans.partition_point(|&(t, start, _)| (t, start) < (translation, offset));
-                let covered = spans.get(first).map_or(false, |&(t, _, end)| t == translation && end <= offset + size);
+                let first =
+                    spans.partition_point(|&(t, start, _)| (t, start) < (translation, offset));
+                let covered = spans
+                    .get(first)
+                    .map_or(false, |&(t, _, end)| t == translation && end <= offset + size);
                 if !covered {
                     image.sections.push(SectionInfo {
                         flags: u64::from(rd_u32(row, 4).ok_or(ROW_FIELD)?),
@@ -178,7 +239,8 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
                         content_blake3: blaze_ids::b3::hash(bytes),
                     });
                 }
-                load_index = load_index.checked_add(1).ok_or(DiffError::Unsupported("ELF load count"))?;
+                load_index =
+                    load_index.checked_add(1).ok_or(DiffError::Unsupported("ELF load count"))?;
             }
             PT_NOTE => notes(range(file, offset, size, "ELF PT_NOTE")?, image)?,
             _ => {}
@@ -190,7 +252,11 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
         let offset = rd_u64(row, 24).ok_or(ROW_FIELD)?;
         let size = rd_u64(row, 32).ok_or(ROW_FIELD)?;
         let bytes = if kind == SHT_NOBITS { &[] } else { section_bytes(file, row)? };
-        let name = if names.is_empty() { "" } else { zstr(tail(names, u64::from(rd_u32(row, 0).ok_or(ROW_FIELD)?), "ELF section name")?)? };
+        let name = if names.is_empty() {
+            ""
+        } else {
+            zstr(tail(names, u64::from(rd_u32(row, 0).ok_or(ROW_FIELD)?), "ELF section name")?)?
+        };
         budget.charge(name.len())?;
         image.sections.push(SectionInfo {
             flags: rd_u64(row, 8).ok_or(ROW_FIELD)?,
@@ -214,7 +280,16 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
                 } else {
                     symbol_table(file, sections, sections.row(link)?)?
                 };
-                relocs(bytes, offset, rd_u64(row, 56).ok_or(ROW_FIELD)?, symbols, strings, &[], image, &mut budget)?;
+                relocs(
+                    bytes,
+                    offset,
+                    rd_u64(row, 56).ok_or(ROW_FIELD)?,
+                    symbols,
+                    strings,
+                    &[],
+                    image,
+                    &mut budget,
+                )?;
                 rela_ranges.push((offset, offset + size));
             }
             _ => {}
@@ -227,7 +302,12 @@ pub(super) fn parse(file: &[u8], image: &mut BinaryImage) -> Result<(), DiffErro
         }
     }
     if let Some(row) = dynamic_header {
-        let dyn_bytes = range(file, rd_u64(row, 8).ok_or(ROW_FIELD)?, rd_u64(row, 32).ok_or(ROW_FIELD)?, "ELF dynamic table")?;
+        let dyn_bytes = range(
+            file,
+            rd_u64(row, 8).ok_or(ROW_FIELD)?,
+            rd_u64(row, 32).ok_or(ROW_FIELD)?,
+            "ELF dynamic table",
+        )?;
         dynamic(file, programs, sections, dyn_bytes, &mut rela_ranges, image, &mut budget)?;
     }
     dedup_relocs(&mut image.relocs)?;
@@ -254,7 +334,12 @@ fn load_name(mut index: u32) -> String {
 }
 
 fn section_bytes<'a>(file: &'a [u8], row: &[u8]) -> Result<&'a [u8], DiffError> {
-    range(file, rd_u64(row, 24).ok_or(ROW_FIELD)?, rd_u64(row, 32).ok_or(ROW_FIELD)?, "ELF section contents")
+    range(
+        file,
+        rd_u64(row, 24).ok_or(ROW_FIELD)?,
+        rd_u64(row, 32).ok_or(ROW_FIELD)?,
+        "ELF section contents",
+    )
 }
 
 fn notes(mut bytes: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> {
@@ -265,7 +350,10 @@ fn notes(mut bytes: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> {
         let desc_at = 12 + ((name_len + 3) & !3);
         let name = range(bytes, 12, name_len, "ELF note name")?;
         let desc = range(bytes, desc_at, desc_len, "ELF note descriptor")?;
-        if rd_u32(bytes, 8).ok_or(DiffError::Malformed("ELF note header"))? == 3 && name == b"GNU\0" && !image.integrity.build_id_present {
+        if rd_u32(bytes, 8).ok_or(DiffError::Malformed("ELF note header"))? == 3
+            && name == b"GNU\0"
+            && !image.integrity.build_id_present
+        {
             image.integrity.uuid_or_build_id.extend_from_slice(desc);
             image.integrity.build_id_present = true;
         }
@@ -274,7 +362,11 @@ fn notes(mut bytes: &[u8], image: &mut BinaryImage) -> Result<(), DiffError> {
     Ok(())
 }
 
-fn symbol_table<'a>(file: &'a [u8], sections: Table<'a>, header: &[u8]) -> Result<(Table<'a>, &'a [u8]), DiffError> {
+fn symbol_table<'a>(
+    file: &'a [u8],
+    sections: Table<'a>,
+    header: &[u8],
+) -> Result<(Table<'a>, &'a [u8]), DiffError> {
     if !matches!(rd_u32(header, 4).ok_or(HEADER_FIELD)?, SHT_SYMTAB | SHT_DYNSYM) {
         return Err(DiffError::Malformed("ELF relocation symbol table link"));
     }
@@ -284,11 +376,23 @@ fn symbol_table<'a>(file: &'a [u8], sections: Table<'a>, header: &[u8]) -> Resul
         return Err(DiffError::Malformed("ELF symbol entry size"));
     }
     let strings = section_bytes(file, sections.row(rd_u32(header, 40).ok_or(HEADER_FIELD)?)?)?;
-    let table = Table::new(file, rd_u64(header, 24).ok_or(HEADER_FIELD)?, entry_size, len / entry_size, SYMBOL_SIZE, "ELF symbols")?;
+    let table = Table::new(
+        file,
+        rd_u64(header, 24).ok_or(HEADER_FIELD)?,
+        entry_size,
+        len / entry_size,
+        SYMBOL_SIZE,
+        "ELF symbols",
+    )?;
     Ok((table, strings))
 }
 
-fn read_symbols(table: Table<'_>, strings: &[u8], image: &mut BinaryImage, budget: &mut NameBudget) -> Result<(), DiffError> {
+fn read_symbols(
+    table: Table<'_>,
+    strings: &[u8],
+    image: &mut BinaryImage,
+    budget: &mut NameBudget,
+) -> Result<(), DiffError> {
     for row in table.rows().skip(1) {
         let name = sym_name(row, strings)?;
         if name.is_empty() {
@@ -298,7 +402,9 @@ fn read_symbols(table: Table<'_>, strings: &[u8], image: &mut BinaryImage, budge
         let section = rd_u16(row, 6).ok_or(ROW_FIELD)?;
         let kind = if section == 0 {
             SymbolKind::Imported
-        } else if *row.get(4).ok_or(ROW_FIELD)? >> 4 == 0 || matches!(*row.get(5).ok_or(ROW_FIELD)? & 3, 1 | 2) {
+        } else if *row.get(4).ok_or(ROW_FIELD)? >> 4 == 0
+            || matches!(*row.get(5).ok_or(ROW_FIELD)? & 3, 1 | 2)
+        {
             SymbolKind::Local
         } else {
             SymbolKind::Exported
@@ -306,7 +412,13 @@ fn read_symbols(table: Table<'_>, strings: &[u8], image: &mut BinaryImage, budge
         let addr = rd_u64(row, 8).ok_or(ROW_FIELD)?;
         let size = rd_u64(row, 16).ok_or(ROW_FIELD)?;
         let section_index = u32::from(section);
-        image.symbols.push(SymbolInfo { name: String::from(name), addr, size, kind, section_index });
+        image.symbols.push(SymbolInfo {
+            name: String::from(name),
+            addr,
+            size,
+            kind,
+            section_index,
+        });
     }
     Ok(())
 }
@@ -317,19 +429,30 @@ fn sym_name<'a>(symbol: &[u8], strings: &'a [u8]) -> Result<&'a str, DiffError> 
 }
 
 fn relocs(
-    bytes: &[u8], file_offset: u64, entry_size: u64, symbols: Table<'_>, strings: &[u8],
-    covered: &[(u64, u64)], image: &mut BinaryImage, budget: &mut NameBudget
+    bytes: &[u8],
+    file_offset: u64,
+    entry_size: u64,
+    symbols: Table<'_>,
+    strings: &[u8],
+    covered: &[(u64, u64)],
+    image: &mut BinaryImage,
+    budget: &mut NameBudget,
 ) -> Result<(), DiffError> {
-    let stride = usize::try_from(RELA_SIZE).map_err(|cause| DiffError::Integer { field: "ELF RELA size", cause })?;
+    let stride = usize::try_from(RELA_SIZE)
+        .map_err(|cause| DiffError::Integer { field: "ELF RELA size", cause })?;
     if entry_size != RELA_SIZE || bytes.len() % stride != 0 {
         return Err(DiffError::Malformed("ELF RELA entry size"));
     }
     for (index, row) in bytes.chunks_exact(stride).enumerate() {
         let start = file_offset + usize_to_u64(index) * RELA_SIZE;
         let residue = start % RELA_SIZE;
-        let prefix = covered.partition_point(|&(first, _)| (first % RELA_SIZE, first) <= (residue, start));
-        let prior = covered.get(..prefix).ok_or(DiffError::Malformed("ELF relocation prefix"))?.last();
-        if prior.map_or(false, |&(first, end)| first % RELA_SIZE == residue && start + RELA_SIZE <= end) {
+        let prefix =
+            covered.partition_point(|&(first, _)| (first % RELA_SIZE, first) <= (residue, start));
+        let prior =
+            covered.get(..prefix).ok_or(DiffError::Malformed("ELF relocation prefix"))?.last();
+        if prior
+            .map_or(false, |&(first, end)| first % RELA_SIZE == residue && start + RELA_SIZE <= end)
+        {
             continue;
         }
         let offset = rd_u64(row, 0).ok_or(ROW_FIELD)?;
@@ -339,7 +462,13 @@ fn relocs(
         let index = rd_u32(row, 12).ok_or(ROW_FIELD)?;
         let name = if index == 0 { "" } else { sym_name(symbols.row(index)?, strings)? };
         budget.charge_relocation(name.len())?;
-        image.relocs.push(RelocInfo { offset, kind, symbol: String::from(name), addend, is_bind: index != 0 });
+        image.relocs.push(RelocInfo {
+            offset,
+            kind,
+            symbol: String::from(name),
+            addend,
+            is_bind: index != 0,
+        });
     }
     Ok(())
 }
@@ -371,13 +500,22 @@ fn dedup_relocs(relocs: &mut Vec<RelocInfo>) -> Result<(), DiffError> {
     Ok(())
 }
 
-fn load_bytes<'a>(file: &'a [u8], programs: Table<'_>, addr: u64) -> Result<(&'a [u8], u64), DiffError> {
+fn load_bytes<'a>(
+    file: &'a [u8],
+    programs: Table<'_>,
+    addr: u64,
+) -> Result<(&'a [u8], u64), DiffError> {
     for row in programs.rows() {
-        if rd_u32(row, 0).ok_or(ROW_FIELD)? != PT_LOAD { continue; }
+        if rd_u32(row, 0).ok_or(ROW_FIELD)? != PT_LOAD {
+            continue;
+        }
         let Some(delta) = addr.checked_sub(rd_u64(row, 16).ok_or(ROW_FIELD)?) else { continue };
         let len = rd_u64(row, 32).ok_or(ROW_FIELD)?;
         if delta < len {
-            let offset = rd_u64(row, 8).ok_or(ROW_FIELD)?.checked_add(delta).ok_or(DiffError::Malformed("ELF load file offset"))?;
+            let offset = rd_u64(row, 8)
+                .ok_or(ROW_FIELD)?
+                .checked_add(delta)
+                .ok_or(DiffError::Malformed("ELF load file offset"))?;
             return Ok((range(file, offset, len - delta, "ELF dynamic data")?, offset));
         }
     }
@@ -385,13 +523,20 @@ fn load_bytes<'a>(file: &'a [u8], programs: Table<'_>, addr: u64) -> Result<(&'a
 }
 
 fn dynamic(
-    file: &[u8], programs: Table<'_>, sections: Table<'_>, bytes: &[u8],
-    rela_ranges: &mut Vec<(u64, u64)>, image: &mut BinaryImage, budget: &mut NameBudget
+    file: &[u8],
+    programs: Table<'_>,
+    sections: Table<'_>,
+    bytes: &[u8],
+    rela_ranges: &mut Vec<(u64, u64)>,
+    image: &mut BinaryImage,
+    budget: &mut NameBudget,
 ) -> Result<(), DiffError> {
     if bytes.len() % 16 != 0 {
         return Err(DiffError::Malformed("ELF dynamic entries"));
     }
-    let terminator = bytes.chunks_exact(16).position(|row| rd_u64(row, 0) == Some(DT_NULL))
+    let terminator = bytes
+        .chunks_exact(16)
+        .position(|row| rd_u64(row, 0) == Some(DT_NULL))
         .ok_or(DiffError::Malformed("ELF DT_NULL terminator"))?;
     let entries = || bytes.chunks_exact(16).take(terminator);
     let tag = |key| -> Result<Option<u64>, DiffError> {
@@ -404,12 +549,19 @@ fn dynamic(
     };
     let strings = if let Some(addr) = tag(DT_STRTAB)? {
         let (load, _) = load_bytes(file, programs, addr)?;
-        range(load, 0, tag(DT_STRSZ)?.ok_or(DiffError::Malformed("ELF DT_STRSZ"))?, "ELF dynamic strings")?
+        range(
+            load,
+            0,
+            tag(DT_STRSZ)?.ok_or(DiffError::Malformed("ELF DT_STRSZ"))?,
+            "ELF dynamic strings",
+        )?
     } else {
         &[]
     };
     for row in entries() {
-        if rd_u64(row, 0).ok_or(ROW_FIELD)? != DT_NEEDED { continue; }
+        if rd_u64(row, 0).ok_or(ROW_FIELD)? != DT_NEEDED {
+            continue;
+        }
         let offset = rd_u64(row, 8).ok_or(ROW_FIELD)?;
         let name = zstr(tail(strings, offset, "ELF DT_NEEDED name")?)?;
         budget.charge(name.len())?;
@@ -429,7 +581,9 @@ fn dynamic(
         let (load, offset) = load_bytes(file, programs, addr)?;
         let mut dynsym = None;
         for row in sections.rows() {
-            if rd_u32(row, 4).ok_or(ROW_FIELD)? == SHT_DYNSYM && rd_u64(row, 24).ok_or(ROW_FIELD)? == offset {
+            if rd_u32(row, 4).ok_or(ROW_FIELD)? == SHT_DYNSYM
+                && rd_u64(row, 24).ok_or(ROW_FIELD)? == offset
+            {
                 dynsym = Some(row);
                 break;
             }
@@ -444,7 +598,9 @@ fn dynamic(
                 let (hash, _) = load_bytes(file, programs, hash)?;
                 gnu_symbol_count(hash)?
             } else {
-                return Err(DiffError::Unsupported("ELF dynamic symbol count without a hash table"));
+                return Err(DiffError::Unsupported(
+                    "ELF dynamic symbol count without a hash table",
+                ));
             };
             let table = Table::new(load, 0, syment, count, SYMBOL_SIZE, "ELF dynamic symbols")?;
             read_symbols(table, strings, image, budget)?;
@@ -457,7 +613,9 @@ fn dynamic(
     for (addr_tag, size_tag) in [(DT_RELA, DT_RELASZ), (DT_JMPREL, DT_PLTRELSZ)] {
         let Some(addr) = tag(addr_tag)? else { continue };
         let size = tag(size_tag)?.ok_or(DiffError::Malformed("ELF dynamic relocation size"))?;
-        if size == 0 { continue; }
+        if size == 0 {
+            continue;
+        }
         if addr_tag == DT_JMPREL && tag(DT_PLTREL)? != Some(DT_RELA) {
             return Err(DiffError::Unsupported("ELF non-RELA PLT relocations"));
         }
@@ -465,7 +623,9 @@ fn dynamic(
         let bytes = range(load, 0, size, "ELF dynamic relocations")?;
         // At most two dynamic tables. Prefix maxima handle overlapping
         // section ranges without a full scan for each relocation.
-        rela_ranges.as_mut_slice().sort_unstable_by_key(|&(first, end)| (first % RELA_SIZE, first, end));
+        rela_ranges
+            .as_mut_slice()
+            .sort_unstable_by_key(|&(first, end)| (first % RELA_SIZE, first, end));
         let mut previous = None;
         for (first, end) in rela_ranges.as_mut_slice().iter_mut() {
             let residue = *first % RELA_SIZE;
@@ -490,14 +650,17 @@ fn gnu_symbol_count(hash: &[u8]) -> Result<u64, DiffError> {
     let buckets = range(hash, buckets_at, 4 * bucket_count, "ELF GNU hash buckets")?;
     let mut last = 0u64;
     for bucket in buckets.chunks_exact(4) {
-        last = last.max(u64::from(rd_u32(bucket, 0).ok_or(DiffError::Malformed("ELF bucket field"))?));
+        last =
+            last.max(u64::from(rd_u32(bucket, 0).ok_or(DiffError::Malformed("ELF bucket field"))?));
     }
     if last == 0 {
         return Ok(first_symbol);
     }
-    let preceding = last.checked_sub(first_symbol).ok_or(DiffError::Malformed("ELF GNU hash bucket"))?;
+    let preceding =
+        last.checked_sub(first_symbol).ok_or(DiffError::Malformed("ELF GNU hash bucket"))?;
     let chains_at = buckets_at + 4 * (bucket_count + preceding);
-    for (index, chain) in tail(hash, chains_at, "ELF GNU hash chains")?.chunks_exact(4).enumerate() {
+    for (index, chain) in tail(hash, chains_at, "ELF GNU hash chains")?.chunks_exact(4).enumerate()
+    {
         if rd_u32(chain, 0).ok_or(DiffError::Malformed("ELF chain field"))? & 1 != 0 {
             return Ok(last + usize_to_u64(index) + 1);
         }

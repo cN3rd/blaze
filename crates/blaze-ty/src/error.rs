@@ -37,12 +37,19 @@ pub enum FoldError {
 impl fmt::Display for TypeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TypeError::Mismatch { a, b } => write!(f, "node {:#x} is not node {:#x}", a.bits(), b.bits()),
+            TypeError::Mismatch { a, b } => {
+                write!(f, "node {:#x} is not node {:#x}", a.bits(), b.bits())
+            }
             TypeError::Arity { a, b } => {
                 write!(f, "lists {:#x} and {:#x} have different lengths", a.bits(), b.bits())
             }
             TypeError::Cyclic { var, term } => {
-                write!(f, "variable {:#x} would contain itself in {:#x} (occurs check)", var.bits(), term.bits())
+                write!(
+                    f,
+                    "variable {:#x} would contain itself in {:#x} (occurs check)",
+                    var.bits(),
+                    term.bits()
+                )
             }
             TypeError::Universe { var, placeholder, universe } => write!(
                 f,

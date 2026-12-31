@@ -66,12 +66,7 @@ pub(crate) struct ShrinkTarget {
 
 impl ShrinkTarget {
     pub(crate) fn new(cluster_id: String, require_valid_rust: bool) -> Self {
-        Self {
-            cluster_id,
-            require_valid_rust,
-            target_item: None,
-            extensions: Extensions::NONE,
-        }
+        Self { cluster_id, require_valid_rust, target_item: None, extensions: Extensions::NONE }
     }
 
     fn accepts<P: ShrinkPolicy, F>(
@@ -194,17 +189,10 @@ pub(crate) fn zir_is_syntactically_valid(source: &str) -> bool {
 
 /// Returns `true` iff `blaze_zir` parses `source` (including deferred function bodies) with
 /// zero syntax errors under `extensions` (`Extensions::NONE` or `Extensions::ALL_BLAZE`).
-pub(crate) fn zir_is_syntactically_valid_with(
-    source: &str,
-    extensions: Extensions,
-
-) -> bool {
-    let Ok(zir) = blaze_zir::outline_with_extensions(
-        source,
-        Edition::CURRENT,
-        Bodies::Skipped,
-        extensions,
-    ) else {
+pub(crate) fn zir_is_syntactically_valid_with(source: &str, extensions: Extensions) -> bool {
+    let Ok(zir) =
+        blaze_zir::outline_with_extensions(source, Edition::CURRENT, Bodies::Skipped, extensions)
+    else {
         return false;
     };
     let valid = {
@@ -221,14 +209,10 @@ pub(crate) fn zir_is_syntactically_valid_with(
 pub(crate) fn extract_zir_items_with(
     source: &str,
     extensions: Extensions,
-
 ) -> (Vec<ZirSpanItem>, Vec<(usize, usize)>) {
-    let Ok(zir) = blaze_zir::outline_with_extensions(
-        source,
-        Edition::CURRENT,
-        Bodies::Skipped,
-        extensions,
-    ) else {
+    let Ok(zir) =
+        blaze_zir::outline_with_extensions(source, Edition::CURRENT, Bodies::Skipped, extensions)
+    else {
         return (Vec::new(), Vec::new());
     };
     let mut items = Vec::new();
@@ -296,11 +280,7 @@ pub(crate) fn zir_top_level_item_count(source: &str) -> usize {
 }
 
 /// Counts top-level `ZIR` items in `source` under `extensions`.
-pub(crate) fn zir_top_level_item_count_with(
-    source: &str,
-    extensions: Extensions,
-
-) -> usize {
+pub(crate) fn zir_top_level_item_count_with(source: &str, extensions: Extensions) -> usize {
     let (items, _) = extract_zir_items_with(source, extensions);
     items.iter().filter(|it| it.is_top_level).count()
 }
@@ -392,7 +372,6 @@ pub(crate) fn shrink_single_file<O: ShrinkOracle>(
     source: &str,
     target: &ShrinkTarget,
     oracle: &mut O,
-
 ) -> ShrinkReport<O::FailKind> {
     shrink_single_file_with_policy::<O, ShippedShrinkPolicy>(source, target, oracle)
 }
@@ -402,7 +381,6 @@ pub(crate) fn shrink_single_file_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
     source: &str,
     target: &ShrinkTarget,
     oracle: &mut O,
-
 ) -> ShrinkReport<O::FailKind> {
     let mut files = BTreeMap::new();
     files.insert("src/lib.rs".to_owned(), source.to_owned());
@@ -417,7 +395,6 @@ pub(crate) fn shrink_crate<O: ShrinkOracle>(
     active_deps: &[String],
     target: &ShrinkTarget,
     oracle: &mut O,
-
 ) -> ShrinkReport<O::FailKind> {
     shrink_crate_with_policy::<O, ShippedShrinkPolicy>(
         files,
@@ -435,12 +412,12 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
     active_deps: &[String],
     target: &ShrinkTarget,
     oracle: &mut O,
-
 ) -> ShrinkReport<O::FailKind> {
     let extensions = target.extensions;
     let orig_source = files.get(entry_file).cloned().unwrap_or_default();
     let original_bytes = files.values().map(String::len).fold(0usize, usize::saturating_add);
-    let original_lines = files.values().map(|s| s.lines().count()).fold(0usize, usize::saturating_add);
+    let original_lines =
+        files.values().map(|s| s.lines().count()).fold(0usize, usize::saturating_add);
     let original_items = zir_top_level_item_count_with(&orig_source, extensions);
 
     let mut cur_files = files.clone();
@@ -488,9 +465,9 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
      -> bool {
         if check_entry_syntax
             && !P::ALLOW_DIFFERENT_FAILURE_FINGERPRINT
-            && !cand_files.get(entry_file).is_some_and(|src| {
-                zir_is_syntactically_valid_with(src, extensions)
-            })
+            && !cand_files
+                .get(entry_file)
+                .is_some_and(|src| zir_is_syntactically_valid_with(src, extensions))
         {
             syntax_rejected = syntax_rejected.saturating_add(1);
             return false;
@@ -549,7 +526,8 @@ pub(crate) fn shrink_crate_with_policy<O: ShrinkOracle, P: ShrinkPolicy>(
 
     let final_source = cur_files.get(entry_file).cloned().unwrap_or_default();
     let minimized_bytes = cur_files.values().map(String::len).fold(0usize, usize::saturating_add);
-    let minimized_lines = cur_files.values().map(|s| s.lines().count()).fold(0usize, usize::saturating_add);
+    let minimized_lines =
+        cur_files.values().map(|s| s.lines().count()).fold(0usize, usize::saturating_add);
     let minimized_items = zir_top_level_item_count_with(&final_source, extensions);
 
     ShrinkReport {
@@ -594,8 +572,7 @@ where
     let Some(src) = cur_files.get(entry_file).cloned() else {
         return false;
     };
-    let candidates =
-        super::slicer::extract_1hop_candidate_sources(&src, target_item, extensions);
+    let candidates = super::slicer::extract_1hop_candidate_sources(&src, target_item, extensions);
     for (_fn_name, candidate_src) in candidates {
         let mut cand_files = cur_files.clone();
         cand_files.insert(entry_file.to_owned(), candidate_src.clone());
@@ -670,7 +647,8 @@ fn pass1_prune_files_and_deps<F>(
         if !entry_src.contains(&decl) {
             continue;
         }
-        let inlined = entry_src.replacen(&decl, &format!("mod {mod_name} {{\n{mod_contents}\n}}"), 1);
+        let inlined =
+            entry_src.replacen(&decl, &format!("mod {mod_name} {{\n{mod_contents}\n}}"), 1);
         let mut cand = cur_files.clone();
         cand.insert(entry_file.to_owned(), inlined);
         cand.remove(&path);
@@ -936,11 +914,8 @@ where
             return reductions;
         };
         let (items, _) = extract_zir_items_with(&src, extensions);
-        let structs: Vec<(usize, usize)> = items
-            .iter()
-            .filter(|it| it.is_struct)
-            .filter_map(|it| it.body)
-            .collect();
+        let structs: Vec<(usize, usize)> =
+            items.iter().filter(|it| it.is_struct).filter_map(|it| it.body).collect();
         let Some(&(ss, se)) = structs.get(struct_idx) else {
             break;
         };
@@ -1121,7 +1096,9 @@ fn split_block_statements(source: &str, body_start: usize, body_end: usize) -> V
         }
         i += 1;
     }
-    if stmt_start < inner_end && source.get(stmt_start..inner_end).is_some_and(|stmt| !stmt.trim().is_empty()) {
+    if stmt_start < inner_end
+        && source.get(stmt_start..inner_end).is_some_and(|stmt| !stmt.trim().is_empty())
+    {
         spans.push((stmt_start, inner_end));
     }
     spans
@@ -1176,8 +1153,11 @@ fn pass4_cleanup<F>(
     // 4b. Re-prune `use` items that became unused after Pass 3 hollowed function bodies.
     if let Some(src) = cur_files.get(entry_file).cloned() {
         let (items, _) = extract_zir_items_with(&src, extensions);
-        let use_spans: Vec<(usize, usize)> =
-            items.iter().filter(|it| it.is_use && it.is_top_level).map(|it| (it.start, it.end)).collect();
+        let use_spans: Vec<(usize, usize)> = items
+            .iter()
+            .filter(|it| it.is_use && it.is_top_level)
+            .map(|it| (it.start, it.end))
+            .collect();
         if !use_spans.is_empty() {
             let orig_len = use_spans.len();
             let kept = ddmin_indices(orig_len, |keep_idx| {
@@ -1233,7 +1213,10 @@ fn compact_lines(source: &str) -> String {
 }
 
 /// Formats a standalone minimized `.rs` repro file with a provenance & shrink-ratio header.
-pub(crate) fn format_minimized_repro<F>(report: &ShrinkReport<F>, meta: &ReproHeaderMeta) -> String {
+pub(crate) fn format_minimized_repro<F>(
+    report: &ShrinkReport<F>,
+    meta: &ReproHeaderMeta,
+) -> String {
     let mut out = format!(
         "//! Minimized corpus regression repro\n\
          //! original_crate: {}\n\
@@ -1275,13 +1258,17 @@ pub(crate) fn format_minimized_repro<F>(report: &ShrinkReport<F>, meta: &ReproHe
 // Standalone replay synthesizes a package with a new name and version, and
 // writes only src/lib.rs or src/main.rs. Preserve other paths and manifest settings.
 fn standalone_replay<F>(report: &ShrinkReport<F>, manifest: &str, replay: ReproReplay<'_>) -> bool {
-    matches!((report.entry_file.as_str(), replay.target), ("src/lib.rs", "lib") | ("src/main.rs", "bin"))
-        && !report.source.contains("CARGO_")
+    matches!(
+        (report.entry_file.as_str(), replay.target),
+        ("src/lib.rs", "lib") | ("src/main.rs", "bin")
+    ) && !report.source.contains("CARGO_")
         && manifest.lines().all(|raw| {
             let line = raw.split('#').next().unwrap_or_default().trim();
-            line.is_empty() || line == "[package]" || line.split_once('=').is_some_and(|(key, _)| {
-                matches!(key.trim().trim_matches(['"', '\'']), "name" | "version" | "edition")
-            })
+            line.is_empty()
+                || line == "[package]"
+                || line.split_once('=').is_some_and(|(key, _)| {
+                    matches!(key.trim().trim_matches(['"', '\'']), "name" | "version" | "edition")
+                })
         })
 }
 
@@ -1320,7 +1307,8 @@ pub(crate) fn write_minimized_repro<F>(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("remove stale repro tree {}: {e}", dir.display())),
     };
-    if report.files.len() == 1 && report.active_deps.is_empty()
+    if report.files.len() == 1
+        && report.active_deps.is_empty()
         && project.is_none_or(|(manifest, replay)| standalone_replay(report, manifest, replay))
     {
         super::atomic::write(&path, entry_contents.as_bytes())
@@ -1415,7 +1403,10 @@ fn replace_repro_tree(
                     && let Err(restore) = fs::rename(&old, dir)
                 {
                     // Keep the backup for manual recovery.
-                    return Err(format!("{error}; restore from {} failed: {restore}", old.display()));
+                    return Err(format!(
+                        "{error}; restore from {} failed: {restore}",
+                        old.display()
+                    ));
                 }
                 Err(error)
             }

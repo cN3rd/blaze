@@ -22,10 +22,9 @@
 //! Every table is bounded (rule 18): past [`MAX_WHY_ROWS`] rows nothing more is kept and a walk
 //! that needs a row not kept ends at [`Leaf::NotKept`], named, never a guess.
 
+use alloc::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
-use alloc::vec::Vec;
-
 
 use crate::assembly::Cand;
 use crate::term::Def;
@@ -138,7 +137,11 @@ impl Bail {
         let first = Choice::of(cands.next()?);
         let second = Choice::of(cands.next()?);
         let rest = cands.count();
-        Some(Bail { first, second, count: u32::try_from(rest).unwrap_or(u32::MAX).saturating_add(2) })
+        Some(Bail {
+            first,
+            second,
+            count: u32::try_from(rest).unwrap_or(u32::MAX).saturating_add(2),
+        })
     }
 }
 
@@ -146,7 +149,10 @@ impl Bail {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verdict {
     Bail(Bail),
-    Cand { cand: Choice, cause: Cause },
+    Cand {
+        cand: Choice,
+        cause: Cause,
+    },
     Limit(LimitHit),
     /// Not ambiguous (yes or no), or ambiguous with no candidate's cause kept.
     None,
@@ -222,14 +228,20 @@ impl MaybeLog {
             return None;
         }
         while self.columns.notes.len() <= top {
-            {  self.columns.notes.push(Note { shallow: Shallow::Rule, rounds: false, limit: None }) };
+            {
+                self.columns.notes.push(Note { shallow: Shallow::Rule, rounds: false, limit: None })
+            };
         }
         self.columns.notes.get_mut(top)
     }
 
     /// The note of the frame at `top` as it stands (`Rule`, no rounds, if never noted).
     pub(crate) fn note_of(&self, top: usize) -> Note {
-        self.columns.notes.get(top).copied().unwrap_or(Note { shallow: Shallow::Rule, rounds: false, limit: None })
+        self.columns.notes.get(top).copied().unwrap_or(Note {
+            shallow: Shallow::Rule,
+            rounds: false,
+            limit: None,
+        })
     }
 
     /// The candidate response at `dones` index `done` is not `Yes`, for `cause`.
@@ -237,7 +249,9 @@ impl MaybeLog {
         if self.columns.cands.len() >= MAX_WHY_ROWS {
             return;
         }
-        {  self.columns.cands.push((done, cand, cause)) };
+        {
+            self.columns.cands.push((done, cand, cause))
+        };
     }
 
     /// The cause kept for the response at `dones` index `done` (the latest: an older entry at
@@ -277,13 +291,15 @@ impl MaybeLog {
         }
         if self.columns.rows.len() < MAX_WHY_ROWS {
             let Ok(idx) = u32::try_from(self.columns.rows.len()) else { return };
-            {  self.columns.rows.push(Row { input, verdict }) };
+            {
+                self.columns.rows.push(Row { input, verdict })
+            };
             self.index.insert(input, idx);
         }
     }
 
     /// The chain from `root` (see the module doc). `maybe`: the root's answer was ambiguous.
-    pub(crate) fn walk(&self, root: u32, maybe: bool, ) -> WhyMaybe {
+    pub(crate) fn walk(&self, root: u32, maybe: bool) -> WhyMaybe {
         let mut steps: Vec<WhyStep> = Vec::new();
         steps.push(WhyStep { input: root, reached: Reached::Root });
         if !maybe {
@@ -303,15 +319,27 @@ impl MaybeLog {
                 break Leaf::NotKept;
             }
             match row.verdict {
-                Verdict::Bail(b) => break Leaf::Candidates { first: b.first, second: b.second, count: b.count },
+                Verdict::Bail(b) => {
+                    break Leaf::Candidates { first: b.first, second: b.second, count: b.count };
+                }
                 Verdict::Limit(l) => break Leaf::Limit(l),
                 Verdict::None => break Leaf::NotKept,
                 Verdict::Cand { cand, cause } => match cause {
-                    Cause::Shallow(Shallow::Unresolved { term }) => break Leaf::Unresolved { cand, term },
-                    Cause::Shallow(Shallow::Hidden { opaque }) => break Leaf::Unopened(Unopened::Hidden { opaque }),
-                    Cause::Shallow(Shallow::Normalize { alias }) => break Leaf::Normalize { alias, cand },
+                    Cause::Shallow(Shallow::Unresolved { term }) => {
+                        break Leaf::Unresolved { cand, term };
+                    }
+                    Cause::Shallow(Shallow::Hidden { opaque }) => {
+                        break Leaf::Unopened(Unopened::Hidden { opaque });
+                    }
+                    Cause::Shallow(Shallow::Normalize { alias }) => {
+                        break Leaf::Normalize { alias, cand };
+                    }
                     Cause::Shallow(Shallow::Rule) => break Leaf::Rule { cand },
-                    Cause::Rounds => break Leaf::Limit(LimitHit::Rounds { rounds: crate::search::FIXPOINT_STEP_LIMIT }),
+                    Cause::Rounds => {
+                        break Leaf::Limit(LimitHit::Rounds {
+                            rounds: crate::search::FIXPOINT_STEP_LIMIT,
+                        });
+                    }
                     Cause::Limit(l) => break Leaf::Limit(l),
                     Cause::Unknown => break Leaf::NotKept,
                     Cause::Nested { child, reached } => {
@@ -324,9 +352,15 @@ impl MaybeLog {
         // A goal on a closure's captures, a future's interior or an opaque's hidden type whose
         // own `Self` is still a variable: that structure is what is not known yet, said by it.
         let leaf = match (leaf, steps.last().map(|s| s.reached)) {
-            (Leaf::Unresolved { term: 0, .. }, Some(Reached::Interior { coroutine })) => Leaf::Unopened(Unopened::Interior { coroutine }),
-            (Leaf::Unresolved { term: 0, .. }, Some(Reached::Captures { closure })) => Leaf::Unopened(Unopened::Captures { closure }),
-            (Leaf::Unresolved { term: 0, .. }, Some(Reached::Hidden { opaque })) => Leaf::Unopened(Unopened::Hidden { opaque }),
+            (Leaf::Unresolved { term: 0, .. }, Some(Reached::Interior { coroutine })) => {
+                Leaf::Unopened(Unopened::Interior { coroutine })
+            }
+            (Leaf::Unresolved { term: 0, .. }, Some(Reached::Captures { closure })) => {
+                Leaf::Unopened(Unopened::Captures { closure })
+            }
+            (Leaf::Unresolved { term: 0, .. }, Some(Reached::Hidden { opaque })) => {
+                Leaf::Unopened(Unopened::Hidden { opaque })
+            }
             (leaf, _) => leaf,
         };
         let len = fold_tuples(&mut steps);

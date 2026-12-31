@@ -63,7 +63,11 @@ fn world_nested_dyn() -> (World, Added) {
     let transmute = fx.func("transmute", 2, &[p0], p1, Vec::new());
     fx.finish();
     w.intrinsics.push((transmute, Intrinsic::Table(crate::intrinsics::Which::Transmute)));
-    w.traits.push((get_tr, StdVec::new(), alloc::vec![ObjectMethod { item: get, dispatch: MethodDispatch::Direct }]));
+    w.traits.push((
+        get_tr,
+        StdVec::new(),
+        alloc::vec![ObjectMethod { item: get, dispatch: MethodDispatch::Direct }],
+    ));
     (w, Added { nest, get_tr, get, get_u128 })
 }
 
@@ -200,11 +204,20 @@ fn a_dyn_tail_two_structs_deep_is_rounded_at_each_level() {
     let root = b.block(&stmts, Some(sum));
     let main = build(&w, &b, w.main, root, &lits, &mut ground);
 
-    let Ok(gu128) = ground.intern(PNode::Uint(UintTy::U128)) else { panic!("the ground table is full") };
+    let Ok(gu128) = ground.intern(PNode::Uint(UintTy::U128)) else {
+        panic!("the ground table is full")
+    };
     let impls = [(a.get, gu128, a.get_u128)];
     let sizes = [(gu128, 16, 16, None)];
     let facts = |t| w.object_trait(t);
-    let mut tables = Tables { facts: &facts, impls: &impls, sizes: &sizes, ground: &mut ground, placed: StdVec::new() };
-    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built); 2] = [(a.get_u128, None, &impl_built), (w.main, None, &main)];
+    let mut tables = Tables {
+        facts: &facts,
+        impls: &impls,
+        sizes: &sizes,
+        ground: &mut ground,
+        placed: StdVec::new(),
+    };
+    let fns: [(ItemKey, Option<blaze_typeck::List>, &crate::Built); 2] =
+        [(a.get_u128, None, &impl_built), (w.main, None, &main)];
     assert_eq!(run_native_vt(&[], &fns, Some(&mut tables)), 304_816);
 }

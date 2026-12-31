@@ -25,9 +25,9 @@
 //! would leave a callee unplaced and the run would stop).
 
 use super::{
-    BinOp, BodyBuf, Built, DROPPED, DROP_IN_PLACE, Expr, ExprId, G_DROP, Global, I32, ItemKey,
-    List, MAIN, Mutbl, PNode, PTy, PatId, PortableTys, Stmt, Subst, T, test_adts, TestWorld,
-    UNIT, build_instance, calls_of, fixture_ok, g_lit, g_world, host_g_drop, run_native_with,
+    BinOp, BodyBuf, Built, DROP_IN_PLACE, DROPPED, Expr, ExprId, G_DROP, Global, I32, ItemKey,
+    List, MAIN, Mutbl, PNode, PTy, PatId, PortableTys, Stmt, Subst, T, TestWorld, UNIT,
+    build_instance, calls_of, fixture_ok, g_lit, g_world, host_g_drop, run_native_with, test_adts,
 };
 
 const BOX: ItemKey = ItemKey(30);
@@ -135,9 +135,13 @@ fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let mut b = BodyBuf::new();
     let root = body(&mut b);
     let mut ground = PortableTys::new();
-    let main = build_instance(w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("the build of main: {e}"));
+    let main = build_instance(w, &b, MAIN, root, &[], &mut ground)
+        .unwrap_or_else(|e| panic!("the build of main: {e}"));
     let text = blaze_lir::print(main.func.view());
-    assert!(main.refs.iter().all(|r| r.item != BOX_DEREF), "a `Box`'s dereference called `Deref::deref`:\n{text}");
+    assert!(
+        main.refs.iter().all(|r| r.item != BOX_DEREF),
+        "a `Box`'s dereference called `Deref::deref`:\n{text}"
+    );
     let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");
     let pg = fixture_ok(ground.intern(PNode::Adt(P, List::EMPTY)), "intern");
     let lg = fixture_ok(ground.intern_list(&[gg]), "intern");
@@ -145,7 +149,12 @@ fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
     let bg = fixture_ok(ground.intern(PNode::Adt(BOX, lg)), "intern");
     let bp = fixture_ok(ground.intern(PNode::Adt(BOX, lp)), "intern");
     // Callees before their callers: G's glue, P's (calls G's), the boxes' (call theirs).
-    let glues = [glue(w, &mut ground, gg), glue(w, &mut ground, pg), glue(w, &mut ground, bg), glue(w, &mut ground, bp)];
+    let glues = [
+        glue(w, &mut ground, gg),
+        glue(w, &mut ground, pg),
+        glue(w, &mut ground, bg),
+        glue(w, &mut ground, bp),
+    ];
     let mut fns: Vec<(ItemKey, Option<List>, &Built)> = Vec::new();
     for (args, built) in glues.iter() {
         fns.push((DROP_IN_PLACE, Some(*args), built));
@@ -163,7 +172,13 @@ fn run(w: &TestWorld, body: impl FnOnce(&mut BodyBuf) -> ExprId) -> Vec<i32> {
 }
 
 /// `let <name> = <callee>(<lits>);`, its binding.
-fn let_mk(b: &mut BodyBuf, stmts: &mut Vec<Stmt>, name: &str, callee: &str, lits: &[u128]) -> PatId {
+fn let_mk(
+    b: &mut BodyBuf,
+    stmts: &mut Vec<Stmt>,
+    name: &str,
+    callee: &str,
+    lits: &[u128],
+) -> PatId {
     let mut args: Vec<ExprId> = Vec::new();
     for &v in lits {
         args.push(b.int(v, None));
@@ -287,7 +302,11 @@ fn a_box_moved_out_whole_frees_without_dropping_the_contents() {
     // The controls.
     let mut planted = box_world(false).0;
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run(&planted, moved_out).as_slice(), &[3, 3, FREED], "control: the moved box dropped whole");
+    assert_eq!(
+        run(&planted, moved_out).as_slice(),
+        &[3, 3, FREED],
+        "control: the moved box dropped whole"
+    );
     planted.planted = crate::Planted::MovedBoxNotFreed;
     assert_eq!(run(&planted, moved_out).as_slice(), &[3], "control: the moved box never freed");
 }
@@ -331,7 +350,11 @@ fn a_field_moved_out_of_a_box_drops_the_rest_then_frees() {
             stmts.push(if_sel(b, sel, &[inner]));
             b.block(&stmts, None)
         };
-        assert_eq!(run(&w, branch).as_slice(), &want, "(b) a field moved under a branch, sel={sel}");
+        assert_eq!(
+            run(&w, branch).as_slice(),
+            &want,
+            "(b) a field moved under a branch, sel={sel}"
+        );
     }
     let not_moved = |b: &mut BodyBuf| {
         let mut stmts: Vec<Stmt> = Vec::new();
@@ -341,7 +364,11 @@ fn a_field_moved_out_of_a_box_drops_the_rest_then_frees() {
     assert_eq!(run(&w, not_moved).as_slice(), &[5, 6, FREED], "(c) not moved");
     let mut planted = box_world(true).0;
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run(&planted, moved).as_slice(), &[5, 5, 6, FREED], "control: the box dropped whole");
+    assert_eq!(
+        run(&planted, moved).as_slice(),
+        &[5, 5, 6, FREED],
+        "control: the box dropped whole"
+    );
     planted.planted = crate::Planted::MovedBoxNotFreed;
     assert_eq!(run(&planted, moved).as_slice(), &[5, 6], "control: the box never freed");
 }
@@ -398,14 +425,26 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
         stmts.push(let_(b, "y", fc));
         b.block(&stmts, None)
     };
-    assert_eq!(run(&w, all_fields).as_slice(), &[6, 5, FREED], "(c) both fields moved out of local Box<P>");
+    assert_eq!(
+        run(&w, all_fields).as_slice(),
+        &[6, 5, FREED],
+        "(c) both fields moved out of local Box<P>"
+    );
 
     // Controls on temporary Box field move-out.
     let mut planted = box_world(true).0;
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run(&planted, temp_explicit).as_slice(), &[5, 6, FREED, 9, 5], "control: temp box dropped whole");
+    assert_eq!(
+        run(&planted, temp_explicit).as_slice(),
+        &[5, 6, FREED, 9, 5],
+        "control: temp box dropped whole"
+    );
     planted.planted = crate::Planted::MovedBoxNotFreed;
-    assert_eq!(run(&planted, temp_explicit).as_slice(), &[6, 9, 5], "control: temp box never freed");
+    assert_eq!(
+        run(&planted, temp_explicit).as_slice(),
+        &[6, 9, 5],
+        "control: temp box never freed"
+    );
 
     // (d) Nested `Box<Box<P>>`: both local `(**bb).a` and temporary `(**mk_bp(5, 6)).a`.
     // Cell 4 holds a pointer to cell 2 (`P { a: 5, c: 6 }`).
@@ -438,7 +477,8 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
         let mut b = BodyBuf::new();
         let root = body(&mut b);
         let mut ground = PortableTys::new();
-        let main = build_instance(&nw, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("nested box build: {e}"));
+        let main = build_instance(&nw, &b, MAIN, root, &[], &mut ground)
+            .unwrap_or_else(|e| panic!("nested box build: {e}"));
         let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");
         let pg = fixture_ok(ground.intern(PNode::Adt(P, List::EMPTY)), "intern");
         let lp = fixture_ok(ground.intern_list(&[pg]), "intern");
@@ -494,7 +534,11 @@ fn a_field_moved_out_of_a_temporary_or_nested_box_drops_the_rest_then_frees() {
         stmts.push(let_(b, "k", g9));
         b.block(&stmts, None)
     };
-    assert_eq!(run_nested(temp_nested).as_slice(), &[6, FREED, FREED, 9, 5], "(d2) temp (**mk_bp(5, 6)).a");
+    assert_eq!(
+        run_nested(temp_nested).as_slice(),
+        &[6, FREED, FREED, 9, 5],
+        "(d2) temp (**mk_bp(5, 6)).a"
+    );
 }
 
 /// The contents moved out of a TEMPORARY box (`let x = *mk(3);`, bytes' `let shared =
@@ -538,7 +582,11 @@ fn a_temporary_box_moved_out_frees_at_its_statement_end() {
     assert_eq!(run(&w, two).as_slice(), &[FREED, FREED, 4, 3], "(b) two temporary boxes moved out");
     let mut planted = box_world(false).0;
     planted.planted = crate::Planted::MovedBoxDroppedWhole;
-    assert_eq!(run(&planted, then_k).as_slice(), &[3, FREED, 9, 3], "control: the temporary box dropped whole");
+    assert_eq!(
+        run(&planted, then_k).as_slice(),
+        &[3, FREED, 9, 3],
+        "control: the temporary box dropped whole"
+    );
     planted.planted = crate::Planted::MovedBoxNotFreed;
     assert_eq!(run(&planted, then_k).as_slice(), &[9, 3], "control: the temporary box never freed");
 }
@@ -580,21 +628,38 @@ fn a_call_that_unwinds_after_a_box_move_frees_the_box_alone() {
         let gg = fixture_ok(ground.intern(PNode::Adt(ItemKey(9), List::EMPTY)), "intern");
         let lg = fixture_ok(ground.intern_list(&[gg]), "intern");
         let bg = fixture_ok(ground.intern(PNode::Adt(BOX, lg)), "intern");
-        let (lgg, lbg) = (fixture_ok(ground.intern_list(&[gg]), "intern"), fixture_ok(ground.intern_list(&[bg]), "intern"));
+        let (lgg, lbg) = (
+            fixture_ok(ground.intern_list(&[gg]), "intern"),
+            fixture_ok(ground.intern_list(&[bg]), "intern"),
+        );
         let count = |item: ItemKey, args: List| {
-            main.refs.iter().enumerate().filter(|(_, r)| r.item == item && r.args == args).map(|(i, _)| calls_of(&main, i)).sum::<usize>()
+            main.refs
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.item == item && r.args == args)
+                .map(|(i, _)| calls_of(&main, i))
+                .sum::<usize>()
         };
         let text = blaze_lir::print(main.func.view());
         (count(BOX_DROP, lbg), count(DROP_IN_PLACE, lgg), count(DROP_IN_PLACE, lbg), text)
     };
     let (frees, contents, whole, text) = build(crate::Planted::Nothing);
-    assert!(text.contains("invoke") && text.contains(" cleanup:"), "f() lands in a cleanup:\n{text}");
+    assert!(
+        text.contains("invoke") && text.contains(" cleanup:"),
+        "f() lands in a cleanup:\n{text}"
+    );
     // Plain calls only (`calls_of`): f()'s cleanup (x, b's contents, Box::drop), x's exit drop is an invoke
     // whose ladder landing drops b (contents, Box::drop), then b's exit drop (contents, Box::drop).
-    assert_eq!((frees, contents, whole), (3, 4, 0), "Box::drop, drop_in_place::<G>, drop_in_place::<Box<G>>:\n{text}");
+    assert_eq!(
+        (frees, contents, whole),
+        (3, 4, 0),
+        "Box::drop, drop_in_place::<G>, drop_in_place::<Box<G>>:\n{text}"
+    );
     let (_, _, whole, text) = build(crate::Planted::MovedBoxDroppedWhole);
     assert!(whole > 0, "control: the moved-out box dropped whole names its glue:\n{text}");
-    println!("cleanup after a box move: Box::drop {frees} calls, drop_in_place::<G> {contents}, the box's glue none");
+    println!(
+        "cleanup after a box move: Box::drop {frees} calls, drop_in_place::<G> {contents}, the box's glue none"
+    );
 }
 
 mod scrutinee;

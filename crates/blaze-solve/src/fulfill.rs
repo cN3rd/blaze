@@ -8,10 +8,10 @@
 //! and reads the arena's binding log from a cursor, so a pass costs what changed; [`Rescan`]
 //! evaluates every pending obligation on every pass, the reference's loop.
 
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
 use alloc::vec::Vec as CapVec;
 use alloc::vec::Vec;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 
 use crate::assembly::Goal;
 use crate::error::{SolveError, Stop};
@@ -103,7 +103,6 @@ impl<S: Strategy> Fulfill<S> {
         }
     }
 
-
     /// Resets the queue and wake tables while retaining buffer capacities for reuse across
     /// `select` calls inside one body's bump frame.
     pub fn clear(&mut self) {
@@ -124,7 +123,10 @@ impl<S: Strategy> Fulfill<S> {
 
     /// The goal and state columns must still match the registered IDs.
     fn validate_columns(&self) -> Result<(), SolveError> {
-        if self.goal.len() != self.stamp.len() || self.state.len() != self.stamp.len() || self.queued.len() != self.stamp.len() {
+        if self.goal.len() != self.stamp.len()
+            || self.state.len() != self.stamp.len()
+            || self.queued.len() != self.stamp.len()
+        {
             return Err(SolveError::Malformed(crate::error::bad_pred()));
         }
         Ok(())
@@ -158,19 +160,27 @@ impl<S: Strategy> Fulfill<S> {
         self.seen_terms.clear();
         let (work, seen, vars) = (&mut self.work, &mut self.seen_terms, &mut self.vars);
         let mut each = |t: Ty| {
-            crate::fold::visit_with_fuel(tys, work, t, &mut crate::fold::WalkFuel(crate::fold::MAX_WALK), |term, kind, _| {
-                if tys.flags(term).no_infer() || !seen.insert((term, term))? {
-                    return Ok(false);
-                }
-                if let TyKind::Infer(v) = kind {
-                    vars.push(v.index);
-                    return Ok(false);
-                }
-                Ok(true)
-            })
+            crate::fold::visit_with_fuel(
+                tys,
+                work,
+                t,
+                &mut crate::fold::WalkFuel(crate::fold::MAX_WALK),
+                |term, kind, _| {
+                    if tys.flags(term).no_infer() || !seen.insert((term, term))? {
+                        return Ok(false);
+                    }
+                    if let TyKind::Infer(v) = kind {
+                        vars.push(v.index);
+                        return Ok(false);
+                    }
+                    Ok(true)
+                },
+            )
         };
         match g.pred {
-            Pred::Trait { args, .. } | Pred::HostEffect { args, .. } | Pred::ConstHolds { args, .. } => {
+            Pred::Trait { args, .. }
+            | Pred::HostEffect { args, .. }
+            | Pred::ConstHolds { args, .. } => {
                 for i in 0..args.len {
                     each(tys.list_get(args, i))?;
                 }
@@ -201,7 +211,10 @@ impl<S: Strategy> Fulfill<S> {
     }
 
     fn wait(&mut self, ob: u32) -> Result<(), SolveError> {
-        let stamp = *self.stamp.get(crate::index(ob)).ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
+        let stamp = *self
+            .stamp
+            .get(crate::index(ob))
+            .ok_or_else(|| SolveError::Malformed(crate::error::bad_pred()))?;
         crate::error::row(self.wait_entries.len().saturating_add(self.vars.len()))?;
         self.wait_head.reserve(self.vars.len());
         {
@@ -210,7 +223,9 @@ impl<S: Strategy> Fulfill<S> {
         for &v in self.vars.iter() {
             let e = crate::error::row(self.wait_entries.len())?;
             let prev = self.wait_head.insert(v, e).unwrap_or(NONE);
-            {  self.wait_entries.push((ob, stamp, prev)); }
+            {
+                self.wait_entries.push((ob, stamp, prev));
+            }
         }
         Ok(())
     }
@@ -224,7 +239,9 @@ impl<S: Strategy> Fulfill<S> {
             // changed.
             for (i, (&state, queued)) in self.state.iter().zip(self.queued.iter_mut()).enumerate() {
                 if state == State::Pending && !*queued {
-                    {  self.ready.push(crate::error::row(i)?); }
+                    {
+                        self.ready.push(crate::error::row(i)?);
+                    }
                     *queued = true;
                 }
             }
@@ -297,7 +314,9 @@ impl<S: Strategy> Fulfill<S> {
                 self.next_ready = 0;
                 for (i, &state) in self.state.iter().enumerate() {
                     if state == State::Pending {
-                        {  self.ready.push(crate::error::row(i)?); }
+                        {
+                            self.ready.push(crate::error::row(i)?);
+                        }
                     }
                 }
             }
@@ -311,9 +330,8 @@ impl<S: Strategy> Fulfill<S> {
                 let g = *self.goal.get(index).ok_or_else(bad)?;
                 self.evaluations = self.evaluations.saturating_add(1);
                 let stamp = self.stamp.get_mut(index).ok_or_else(bad)?;
-                *stamp = stamp
-                    .checked_add(1)
-                    .ok_or(SolveError::Limit(crate::error::Limit::Rounds))?;
+                *stamp =
+                    stamp.checked_add(1).ok_or(SolveError::Limit(crate::error::Limit::Rounds))?;
                 self.resolved.reserve(1);
                 let a = match reads.as_deref_mut() {
                     Some(r) => solver.evaluate_from(tys, src, mode, g, r)?,
@@ -322,7 +340,9 @@ impl<S: Strategy> Fulfill<S> {
                 let next_state = match a {
                     Answer::Yes => State::Holds,
                     Answer::No => State::Fails,
-                    Answer::Maybe(Certainty::Overflow | Certainty::OverflowLimit) => State::Overflow,
+                    Answer::Maybe(Certainty::Overflow | Certainty::OverflowLimit) => {
+                        State::Overflow
+                    }
                     Answer::Maybe(Certainty::Ambiguous | Certainty::Yes) => {
                         if S::WAKE {
                             self.stalled_on(&*tys, g)?;
@@ -350,12 +370,13 @@ impl<S: Strategy> Fulfill<S> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Fulfill, Goal, Pred, SolveError, Solver, State, Stop, TyKind, TypingMode, Tys, Vec, Wake};
+    use super::{
+        Fulfill, Goal, Pred, SolveError, Solver, State, Stop, TyKind, TypingMode, Tys, Vec, Wake,
+    };
     use crate::testing::{stagger::staggered, tys::TestTys, world::World};
 
     #[test]
     fn wake_retries_stopped_obligation_and_keeps_tail() -> Result<(), Stop> {
-
         let Ok(mut s) = staggered(1, 1, |_| 0) else { panic!("invalid staggered fixture") };
         let Ok(missing) = World::build(&[]) else { panic!("invalid empty world") };
         let mut solver = Solver::new();

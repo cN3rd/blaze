@@ -42,8 +42,9 @@
 
 use core::fmt;
 
-use blaze_ids::id::{CrateItemKey, ItemKey};
+use alloc::vec::Vec;
 use blaze_ids::ContentId;
+use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_ladder::front2::program::run_entry::{EntryRefusal, root_main};
 use blaze_ladder::front2::project::every_body::Reached;
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -52,7 +53,6 @@ use blaze_ladder::front2::source::{NamesSource, Records};
 use blaze_scope::expansion_origins::CallView;
 use blaze_scope::resolve::At;
 use blaze_surface::{Item, ItemIndex, ItemKind};
-use alloc::vec::Vec;
 
 use crate::expansion_texts::ExpansionTexts;
 
@@ -90,7 +90,10 @@ impl<'n> Root<'n> {
 
 /// The label of a body a macro wrote at module level ([`Expanded`]'s words), for a check of it
 /// outside this module (engine_bodies.rs).
-pub fn written_label<'n>(records: &'n Records<'n>, written: &WrittenBy<'n>) -> impl fmt::Display + 'n {
+pub fn written_label<'n>(
+    records: &'n Records<'n>,
+    written: &WrittenBy<'n>,
+) -> impl fmt::Display + 'n {
     Expanded { records, root: Root::Expanded { listed: written.listed, by: written.by } }
 }
 
@@ -109,7 +112,9 @@ pub struct Expanded<'n> {
 
 impl fmt::Display for Expanded<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Root::Expanded { listed, by } = self.root else { return f.write_str(self.root.label("")) };
+        let Root::Expanded { listed, by } = self.root else {
+            return f.write_str(self.root.label(""));
+        };
         let by = by.trim_start_matches("::").trim_end_matches('!');
         let name = match listed.body {
             BodyRef::Free(key) => NamesSource::name_of(self.records, key).unwrap_or("_"),
@@ -150,7 +155,10 @@ fn body_text_at<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> Option<At> {
             };
             let mut written_by = None;
             records.each_member_row(container, &mut |m| {
-                if want.map_or(true, |w| m.kind == w) && m.name == Some(name) && m.written_by.is_some() {
+                if want.map_or(true, |w| m.kind == w)
+                    && m.name == Some(name)
+                    && m.written_by.is_some()
+                {
                     written_by = m.written_by;
                 }
             });
@@ -171,7 +179,11 @@ fn body_text_at<'n>(records: &'n Records<'n>, body: BodyRef<'n>) -> Option<At> {
 /// went on to the writer's file entry and listed the block's bodies a second time, as written
 /// bodies (`{the expansion of `std::main!`}::MANIFEST` beside `{a block of `main`}::MANIFEST`,
 /// 2026-11-21).
-fn block_stops<'n>(records: &'n Records<'n>, krate: CrateItemKey, listed: &[Listed<'n>]) -> Vec<(ItemKey, ItemKey)> {
+fn block_stops<'n>(
+    records: &'n Records<'n>,
+    krate: CrateItemKey,
+    listed: &[Listed<'n>],
+) -> Vec<(ItemKey, ItemKey)> {
     let mut blocks = Vec::with_capacity(listed.len());
     for l in listed.iter() {
         if let Some(key) = body_key(records, l.body) {
@@ -195,7 +207,12 @@ pub enum Up {
 /// end at the body whose block it is stops at that block's key ([`in_blocks`]) instead of
 /// reading its empty origins. `each` is given each call's key and its call part (where it stands,
 /// its macro as written), innermost first.
-pub fn walk_up<'n>(texts: &ExpansionTexts<'n>, call: ItemKey, each: &mut dyn FnMut(ItemKey, CallView<'n>), stop: &dyn Fn(ItemKey) -> bool) -> Result<Up, &'static str> {
+pub fn walk_up<'n>(
+    texts: &ExpansionTexts<'n>,
+    call: ItemKey,
+    each: &mut dyn FnMut(ItemKey, CallView<'n>),
+    stop: &dyn Fn(ItemKey) -> bool,
+) -> Result<Up, &'static str> {
     let mut at = call;
     for _ in 0..=texts.len() {
         if stop(at) {
@@ -204,15 +221,25 @@ pub fn walk_up<'n>(texts: &ExpansionTexts<'n>, call: ItemKey, each: &mut dyn FnM
         // The call part alone, from the crate's directory: the walk reads no expansion record.
         let view = match texts.call(at) {
             Ok(Some(Some(view))) => view,
-            Ok(None) => return Err("a macro call's expansion holds no text in its crate's record (names/expansion_texts.rs)"),
+            Ok(None) => {
+                return Err(
+                    "a macro call's expansion holds no text in its crate's record (names/expansion_texts.rs)",
+                );
+            }
             // The texts blaze-scope writes as `Rewritten` (resolve.rs): a call's statements read
             // as items and a block's module text, both inside a body; and a text whose column
             // could not be made. The lowering knows the call's entry (`CallSrc::place`): the
             // piece owed is blaze-scope writing the call's part for them too.
             Ok(Some(None)) => {
-                return Err("the expansion that wrote it keeps no origins: a call's statements read as items or a block's module text (blaze-scope expansion_origins.rs `Rewritten`), or a column that could not be made, and blaze-scope writes no calling entry without its column, so the entry its call is at is not known");
+                return Err(
+                    "the expansion that wrote it keeps no origins: a call's statements read as items or a block's module text (blaze-scope expansion_origins.rs `Rewritten`), or a column that could not be made, and blaze-scope writes no calling entry without its column, so the entry its call is at is not known",
+                );
             }
-            Err(_) => return Err("a macro call's origins do not read from its crate's expansions directory (names/expansion_texts.rs, blaze-scope expansion_records.rs)"),
+            Err(_) => {
+                return Err(
+                    "a macro call's origins do not read from its crate's expansions directory (names/expansion_texts.rs, blaze-scope expansion_records.rs)",
+                );
+            }
         };
         each(at, view);
         match view.text {
@@ -293,12 +320,16 @@ pub fn written_path<'n>(
             Up::File(top) => return Ok(WrittenPath { top, steps: h.finish(), by }),
             Up::Stopped(block) => {
                 let Ok(home) = blocks.binary_search_by(|b| b.0.cmp(&block)) else {
-                    return Err("a walk stopped at a block no body of the crate has (body_types/covered.rs `written_path`)");
+                    return Err(
+                        "a walk stopped at a block no body of the crate has (body_types/covered.rs `written_path`)",
+                    );
                 };
                 let (_, text, body) = blocks[home];
                 h.update(&[3]);
                 match text {
-                    At::File(file) => return Ok(WrittenPath { top: (file, body), steps: h.finish(), by }),
+                    At::File(file) => {
+                        return Ok(WrittenPath { top: (file, body), steps: h.finish(), by });
+                    }
                     At::Expansion(call) => {
                         h.update(&body.0.to_le_bytes());
                         at = call;
@@ -307,7 +338,9 @@ pub fn written_path<'n>(
             }
         }
     }
-    Err("a written item's walk names its calls and blocks in a loop (body_types/covered.rs `written_path`)")
+    Err(
+        "a written item's walk names its calls and blocks in a loop (body_types/covered.rs `written_path`)",
+    )
 }
 
 /// Every listed body of crate 0 a macro wrote at module level (or inside a module-level `impl` or
@@ -316,11 +349,15 @@ pub fn written_path<'n>(
 /// a listed body's block ([`block_stops`]) is that block's and [`in_blocks`]'s alone: not here.
 /// With no crate key there is no stop list: [`in_blocks`] is then refused (`NoCrateKey`), and
 /// every entry with it (engine_bodies.rs `groups`), so no body is checked twice.
-pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>]) -> Vec<WrittenBy<'n>> {
+pub fn written_by<'n>(
+    records: &'n Records<'n>,
+    texts: &ExpansionTexts<'n>,
+    listed: &[Listed<'n>],
+) -> Vec<WrittenBy<'n>> {
     let crate_key = NamesSource::crate_key(records, 0);
     let blocks = match crate_key {
-        Some(krate) => { block_stops(records, krate, listed) },
-        None => { Vec::new() },
+        Some(krate) => block_stops(records, krate, listed),
+        None => Vec::new(),
     };
     let harness_call = crate_key.map(blaze_scope::task::proc_macro_harness_call);
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
@@ -339,7 +376,9 @@ pub fn written_by<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, list
             if harness_call == Some(call) {
                 continue;
             }
-            { calls.push((call, *l)); }
+            {
+                calls.push((call, *l));
+            }
         }
     }
     calls.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.body.cmp(&b.1.body)));
@@ -442,14 +481,21 @@ pub enum InBlocksError {
 
 impl InBlocksError {
     /// Every cause, in [`InBlocksError::code`] order.
-    pub const ALL: [InBlocksError; 3] = [InBlocksError::NoCrateKey, InBlocksError::NoBodyKey, InBlocksError::Loop];
+    pub const ALL: [InBlocksError; 3] =
+        [InBlocksError::NoCrateKey, InBlocksError::NoBodyKey, InBlocksError::Loop];
 
     /// What the refusal of a body says (rule 19: the thing and the rule's home).
     pub const fn words(self) -> &'static str {
         match self {
-            InBlocksError::NoCrateKey => "its crate has no key in its own records (front2 source.rs `crate_key`)",
-            InBlocksError::NoBodyKey => "a body of a block's module has no key of its own in its crate's records (body_types/covered.rs `in_blocks`)",
-            InBlocksError::Loop => "bodies of blocks' modules name each other as the body whose block they are in, in a loop (body_types/covered.rs `in_blocks`)",
+            InBlocksError::NoCrateKey => {
+                "its crate has no key in its own records (front2 source.rs `crate_key`)"
+            }
+            InBlocksError::NoBodyKey => {
+                "a body of a block's module has no key of its own in its crate's records (body_types/covered.rs `in_blocks`)"
+            }
+            InBlocksError::Loop => {
+                "bodies of blocks' modules name each other as the body whose block they are in, in a loop (body_types/covered.rs `in_blocks`)"
+            }
         }
     }
 
@@ -475,7 +521,11 @@ impl InBlocksError {
 /// container's: `body_text_at`) through the calls that wrote it stops at a listed body's
 /// [`block_key`] ([`block_stops`], [`walk_up`]). A body whose walk ends in a file, or
 /// cannot be walked, is no block's and is not here ([`written_by`] says where it is).
-pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, listed: &[Listed<'n>]) -> Result<Vec<InBlock<'n>>, InBlocksError> {
+pub fn in_blocks<'n>(
+    records: &'n Records<'n>,
+    texts: &ExpansionTexts<'n>,
+    listed: &[Listed<'n>],
+) -> Result<Vec<InBlock<'n>>, InBlocksError> {
     let krate = NamesSource::crate_key(records, 0).ok_or(InBlocksError::NoCrateKey)?;
     let blocks = { block_stops(records, krate, listed) };
     let stop = |at: ItemKey| blocks.binary_search_by(|b| b.0.cmp(&at)).is_ok();
@@ -511,7 +561,10 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         let in_stmt_block = is_free_inside
             && NamesSource::home_of(records, key)
                 .and_then(|m| NamesSource::module_path(records, m))
-                .map_or(false, |path| path.split("::").any(|seg| seg.starts_with(blaze_scope::expanded_blocks::EXPANSION_BLOCK)));
+                .map_or(false, |path| {
+                    path.split("::")
+                        .any(|seg| seg.starts_with(blaze_scope::expanded_blocks::EXPANSION_BLOCK))
+                });
         let skip_self = is_free_value_or_fn && (call == block || in_stmt_block);
         links.push((key, owner_of_block, *l, skip_self, in_stmt_block, is_free_inside));
     }
@@ -543,7 +596,9 @@ pub fn in_blocks<'n>(records: &'n Records<'n>, texts: &ExpansionTexts<'n>, liste
         if skip_self || (is_free_inside && under_stmt_block) {
             continue;
         }
-        { out.push(InBlock { listed, key, within, owner }); }
+        {
+            out.push(InBlock { listed, key, within, owner });
+        }
     }
     out.sort_unstable_by(|a, b| a.owner.cmp(&b.owner).then(a.key.cmp(&b.key)));
     Ok(out)
@@ -573,9 +628,15 @@ impl NoRoot {
         match self {
             NoRoot::NoBody => "front2 lists no body for it",
             NoRoot::Ambiguous => "multiple module mounts share this item chain",
-            NoRoot::NoRootMain(_) => "the root's `fn main` was replaced by an attribute and front2 finds no root `main`",
-            NoRoot::RootMainUnplaced => "the root's `fn main` was replaced by an attribute and the root `main` has no place in the records",
-            NoRoot::RootMainElsewhere { .. } => "the root's `fn main` was replaced by an attribute and the root `main` is listed at another item",
+            NoRoot::NoRootMain(_) => {
+                "the root's `fn main` was replaced by an attribute and front2 finds no root `main`"
+            }
+            NoRoot::RootMainUnplaced => {
+                "the root's `fn main` was replaced by an attribute and the root `main` has no place in the records"
+            }
+            NoRoot::RootMainElsewhere { .. } => {
+                "the root's `fn main` was replaced by an attribute and the root `main` is listed at another item"
+            }
         }
     }
 }
@@ -583,10 +644,22 @@ impl NoRoot {
 impl fmt::Display for NoRoot {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NoRoot::NoBody => write!(f, "front2 lists no body at this item (rule: blaze-cli body_types/covered.rs)"),
-            NoRoot::Ambiguous => write!(f, "multiple module mounts share this item's `(file, chain)` (rule: blaze-cli body_types/covered.rs)"),
-            NoRoot::NoRootMain(why) => write!(f, "this is the root's `fn main`, which an attribute replaced, and the expansion's `main` is not found: {why} (rule: blaze-cli body_types/covered.rs)"),
-            NoRoot::RootMainUnplaced => write!(f, "this is the root's `fn main`, which an attribute replaced; the root `main` has no place in the records (rule: blaze-cli body_types/covered.rs)"),
+            NoRoot::NoBody => write!(
+                f,
+                "front2 lists no body at this item (rule: blaze-cli body_types/covered.rs)"
+            ),
+            NoRoot::Ambiguous => write!(
+                f,
+                "multiple module mounts share this item's `(file, chain)` (rule: blaze-cli body_types/covered.rs)"
+            ),
+            NoRoot::NoRootMain(why) => write!(
+                f,
+                "this is the root's `fn main`, which an attribute replaced, and the expansion's `main` is not found: {why} (rule: blaze-cli body_types/covered.rs)"
+            ),
+            NoRoot::RootMainUnplaced => write!(
+                f,
+                "this is the root's `fn main`, which an attribute replaced; the root `main` has no place in the records (rule: blaze-cli body_types/covered.rs)"
+            ),
             NoRoot::RootMainElsewhere { file } => write!(
                 f,
                 "this is the root's `fn main`, but the root `main` the records list is written in file {file} and not at this item (rule: blaze-cli body_types/covered.rs)"
@@ -598,7 +671,10 @@ impl fmt::Display for NoRoot {
 /// The root of the entry `item` of file `file` (the owner's file index; `chain` its
 /// `item_chain`), over `text`. `mine`: the listed bodies whose entry is in this file, which
 /// `by_chain` indexes. `root_file`: this file is the owner's crate root.
-#[expect(clippy::too_many_arguments, reason = "the entry and the owner's indexes of it, each one handle")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the entry and the owner's indexes of it, each one handle"
+)]
 pub fn root_of<'n>(
     records: &'n Records<'n>,
     by_chain: &ByChain<'n>,
@@ -620,13 +696,18 @@ pub fn root_of<'n>(
         Err(_) => return Err(NoRoot::Ambiguous),
         Ok(None) => {}
     }
-    let root_main_entry = root_file && item.parent.is_none() && matches!(item.kind(), ItemKind::Function) && blaze_cli_source::item_name::shown_name(item, text) == "main";
+    let root_main_entry = root_file
+        && item.parent.is_none()
+        && matches!(item.kind(), ItemKind::Function)
+        && blaze_cli_source::item_name::shown_name(item, text) == "main";
     if !root_main_entry {
         return Err(NoRoot::NoBody);
     }
     let key = root_main(records).map_err(NoRoot::NoRootMain)?;
     match NamesSource::place_of(records, key).map(|p| p.at) {
-        Some(At::Expansion(_)) => Ok(Root::Replaced(Listed { body: BodyRef::Free(key), at: None, entry: None })),
+        Some(At::Expansion(_)) => {
+            Ok(Root::Replaced(Listed { body: BodyRef::Free(key), at: None, entry: None }))
+        }
         Some(At::File(file)) => Err(NoRoot::RootMainElsewhere { file }),
         None => Err(NoRoot::RootMainUnplaced),
     }

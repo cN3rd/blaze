@@ -30,10 +30,19 @@ use blaze_build::intrinsics::Which;
 /// A row added to the table (or a body added in core) removes its line here; a toolchain bump
 /// that adds one adds a line, with its reason, in the same change.
 const KNOWN_UNBUILT: &[(&str, &str)] = &[
-    ("amdgpu_dispatch_ptr", "under `cfg(any(doc, target_arch = \"amdgpu\"))`: never declared for aarch64"),
-    ("autodiff", "Enzyme's automatic differentiation: only the compiler's autodiff pass supplies it"),
+    (
+        "amdgpu_dispatch_ptr",
+        "under `cfg(any(doc, target_arch = \"amdgpu\"))`: never declared for aarch64",
+    ),
+    (
+        "autodiff",
+        "Enzyme's automatic differentiation: only the compiler's autodiff pass supplies it",
+    ),
     ("breakpoint", "a target trap instruction; no row yet"),
-    ("fadd_algebraic", "float add the optimizer may reassociate; no row yet (its allowed results are not pinned here: rule 4)"),
+    (
+        "fadd_algebraic",
+        "float add the optimizer may reassociate; no row yet (its allowed results are not pinned here: rule 4)",
+    ),
     ("fadd_fast", "float add, UB on a non-finite input or result; no row yet"),
     ("fdiv_algebraic", "float div the optimizer may reassociate; no row yet"),
     ("fdiv_fast", "float div, UB on a non-finite input or result; no row yet"),
@@ -43,7 +52,10 @@ const KNOWN_UNBUILT: &[(&str, &str)] = &[
     ("frem_fast", "float rem, UB on a non-finite input or result; no row yet"),
     ("fsub_algebraic", "float sub the optimizer may reassociate; no row yet"),
     ("fsub_fast", "float sub, UB on a non-finite input or result; no row yet"),
-    ("gpu_launch_sized_workgroup_mem", "under `cfg(any(doc, target_arch = \"amdgpu\", target_arch = \"nvptx64\"))`: never declared for aarch64"),
+    (
+        "gpu_launch_sized_workgroup_mem",
+        "under `cfg(any(doc, target_arch = \"amdgpu\", target_arch = \"nvptx64\"))`: never declared for aarch64",
+    ),
     ("nontemporal_store", "a store with a non-temporal hint; no row yet"),
     ("offload", "GPU offload: only the compiler's offload backend supplies it"),
     ("offload_get_num_devices", "GPU offload: only the compiler's offload backend supplies it"),
@@ -91,7 +103,8 @@ fn library() -> PathBuf {
 /// Every `.rs` file under `dir`, sorted by path (the scan's order is the files', never the
 /// directory listing's).
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("listing {}: {e}", dir.display()));
+    let entries =
+        std::fs::read_dir(dir).unwrap_or_else(|e| panic!("listing {}: {e}", dir.display()));
     for entry in entries {
         let path = entry.unwrap_or_else(|e| panic!("an entry of {}: {e}", dir.display())).path();
         if path.is_dir() {
@@ -110,7 +123,8 @@ fn fn_name(line: &str) -> Option<&str> {
         let starts_word = at == 0 || line.as_bytes()[at - 1] == b' ';
         if starts_word {
             let rest = &line[at + 3..];
-            let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
+            let end =
+                rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
             return (end > 0).then(|| &rest[..end]);
         }
         from = at + 3;
@@ -144,7 +158,8 @@ fn is_attr_or_comment(line: &str) -> bool {
 }
 
 fn scan(root: &Path, file: &Path, out: &mut Vec<Declaration>) {
-    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
+    let text =
+        std::fs::read_to_string(file).unwrap_or_else(|e| panic!("reading {}: {e}", file.display()));
     let shown = file.strip_prefix(root).unwrap_or(file).display().to_string();
     let lines: Vec<&str> = text.lines().collect();
     // Inside an `intrinsic_dispatch_on_type! { .. }` invocation: from its line to the next `}`
@@ -177,8 +192,15 @@ fn scan(root: &Path, file: &Path, out: &mut Vec<Declaration>) {
             down += 1;
         }
         let fn_line = lines.get(down).copied().unwrap_or("");
-        let name = fn_name(fn_line).unwrap_or_else(|| panic!("{shown}:{}: `#[rustc_intrinsic]` is followed by no `fn name` but `{fn_line}`", i + 1));
-        let ends = ends_in_body(&lines, down).unwrap_or_else(|| panic!("{shown}:{}: the signature of `{name}` ends in neither `;` nor `{{`", down + 1));
+        let name = fn_name(fn_line).unwrap_or_else(|| {
+            panic!(
+                "{shown}:{}: `#[rustc_intrinsic]` is followed by no `fn name` but `{fn_line}`",
+                i + 1
+            )
+        });
+        let ends = ends_in_body(&lines, down).unwrap_or_else(|| {
+            panic!("{shown}:{}: the signature of `{name}` ends in neither `;` nor `{{`", down + 1)
+        });
         let is_attr = |a: &str| attrs.iter().any(|l| l.starts_with(a));
         out.push(Declaration {
             at: format!("{shown}:{}", down + 1),
@@ -203,7 +225,12 @@ fn every_intrinsic_of_the_pinned_library_is_named_has_a_fallback_body_or_is_know
         scan(&root, file, &mut all);
     }
     // The scan ran over the real library: core alone declares some hundreds (rule 61).
-    assert!(all.len() >= 200, "the scan found {} `#[rustc_intrinsic]` declarations under {}", all.len(), root.display());
+    assert!(
+        all.len() >= 200,
+        "the scan found {} `#[rustc_intrinsic]` declarations under {}",
+        all.len(),
+        root.display()
+    );
 
     let mut named: Vec<&Declaration> = Vec::new();
     let mut fallback: Vec<&Declaration> = Vec::new();
@@ -232,7 +259,13 @@ fn every_intrinsic_of_the_pinned_library_is_named_has_a_fallback_body_or_is_know
     let show = |title: &str, list: &[&Declaration]| {
         println!("{title} ({}):", list.len());
         for d in list {
-            let why = if d.must_be_overridden { " [must be overridden]" } else if d.has_body { "" } else { " [no body]" };
+            let why = if d.must_be_overridden {
+                " [must be overridden]"
+            } else if d.has_body {
+                ""
+            } else {
+                " [no body]"
+            };
             println!("  {} {}{why}", d.name, d.at);
         }
     };
@@ -244,14 +277,21 @@ fn every_intrinsic_of_the_pinned_library_is_named_has_a_fallback_body_or_is_know
     // The stop this file was written for: `integer_min`/`integer_max` (core/src/cmp.rs, `Ord::min`
     // of the integers) are fallback bodies, built from their bodies.
     for want in ["integer_min", "integer_max"] {
-        assert!(fallback.iter().any(|d| d.name == want), "`{want}` is not among the fallback bodies");
+        assert!(
+            fallback.iter().any(|d| d.name == want),
+            "`{want}` is not among the fallback bodies"
+        );
     }
 
     let mut got: Vec<&str> = unbuilt.iter().map(|d| d.name.as_str()).collect();
     got.sort_unstable();
     got.dedup();
     let known: Vec<&str> = KNOWN_UNBUILT.iter().map(|(n, _)| *n).collect();
-    let new: Vec<String> = unbuilt.iter().filter(|d| !known.contains(&d.name.as_str())).map(|d| format!("{} at {}", d.name, d.at)).collect();
+    let new: Vec<String> = unbuilt
+        .iter()
+        .filter(|d| !known.contains(&d.name.as_str()))
+        .map(|d| format!("{} at {}", d.name, d.at))
+        .collect();
     let gone: Vec<&str> = known.iter().copied().filter(|n| !got.contains(n)).collect();
     assert!(
         new.is_empty() && gone.is_empty(),

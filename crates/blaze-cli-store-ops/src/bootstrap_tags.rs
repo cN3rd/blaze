@@ -2,18 +2,17 @@
 
 use core::fmt;
 use std::fs;
-use std::io::{self, Read as _};
 #[cfg(unix)]
 use std::io::Write as _;
+use std::io::{self, Read as _};
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-use blaze_paths::{BLAZE_BIN, FACT_SHIM_BIN, LAUNCHER_BIN};
 use crate::bin_shelf::{self as shelf, BinShelfError, ShelfRoot};
+use blaze_paths::{BLAZE_BIN, FACT_SHIM_BIN, LAUNCHER_BIN};
+use serde::{Deserialize, Serialize};
 #[cfg(unix)]
-
 mod index;
 #[cfg(all(test, unix))]
 mod tests;
@@ -108,14 +107,22 @@ impl fmt::Display for BootstrapTagError {
             Self::Json(reason) => write!(f, "bootstrap JSON: {reason}"),
             Self::EmptyRegistry => f.write_str("empty bootstrap registry"),
             Self::TagNotFound { selector } => write!(f, "bootstrap tag not found: {selector}"),
-            Self::AmbiguousSelector { selector } => write!(f, "ambiguous bootstrap selector: {selector}"),
-            Self::MissingBinary { path } => write!(f, "missing regular bootstrap file {}", path.display()),
-            Self::InvalidPermissions { path } => write!(f, "owner cannot execute {}", path.display()),
+            Self::AmbiguousSelector { selector } => {
+                write!(f, "ambiguous bootstrap selector: {selector}")
+            }
+            Self::MissingBinary { path } => {
+                write!(f, "missing regular bootstrap file {}", path.display())
+            }
+            Self::InvalidPermissions { path } => {
+                write!(f, "owner cannot execute {}", path.display())
+            }
             Self::UnsupportedPlatform => f.write_str("durable bootstrap publication requires Unix"),
             Self::DigestMismatch { path, expected, actual } => {
                 write!(f, "{}: expected BLAKE3 {expected}, got {actual}", path.display())
             }
-            Self::BlobConflict { path } => write!(f, "conflicting immutable bootstrap blob {}", path.display()),
+            Self::BlobConflict { path } => {
+                write!(f, "conflicting immutable bootstrap blob {}", path.display())
+            }
         }
     }
 }
@@ -124,9 +131,16 @@ impl core::error::Error for BootstrapTagError {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
         match self {
             Self::Io { source, .. } => Some(source),
-            Self::InvalidIndex(_) | Self::InvalidField { .. } | Self::Json(_) | Self::EmptyRegistry
-            | Self::TagNotFound { .. } | Self::AmbiguousSelector { .. } | Self::MissingBinary { .. }
-            | Self::InvalidPermissions { .. } | Self::UnsupportedPlatform | Self::DigestMismatch { .. }
+            Self::InvalidIndex(_)
+            | Self::InvalidField { .. }
+            | Self::Json(_)
+            | Self::EmptyRegistry
+            | Self::TagNotFound { .. }
+            | Self::AmbiguousSelector { .. }
+            | Self::MissingBinary { .. }
+            | Self::InvalidPermissions { .. }
+            | Self::UnsupportedPlatform
+            | Self::DigestMismatch { .. }
             | Self::BlobConflict { .. } => None,
         }
     }
@@ -171,7 +185,9 @@ impl TaggedBootstrapBin {
         if !matches!(self.git_commit.len(), 40 | 64) || !lower_hex(&self.git_commit) {
             return Err(Error::InvalidField { field: "git_commit" });
         }
-        if !(7..=16).contains(&self.git_commit_short.len()) || !self.git_commit.starts_with(&self.git_commit_short) {
+        if !(7..=16).contains(&self.git_commit_short.len())
+            || !self.git_commit.starts_with(&self.git_commit_short)
+        {
             return Err(Error::InvalidField { field: "git_commit_short" });
         }
         let parent = match &self.provenance {
@@ -194,9 +210,12 @@ impl TaggedBootstrapBin {
 
     #[cfg(unix)]
     fn same_tag(&self, other: &Self) -> bool {
-        self.binary_digest == other.binary_digest && self.version == other.version
-            && self.git_commit == other.git_commit && self.tree_digest == other.tree_digest
-            && self.target_triple == other.target_triple && self.provenance == other.provenance
+        self.binary_digest == other.binary_digest
+            && self.version == other.version
+            && self.git_commit == other.git_commit
+            && self.tree_digest == other.tree_digest
+            && self.target_triple == other.target_triple
+            && self.provenance == other.provenance
     }
 }
 
@@ -209,21 +228,34 @@ struct Index {
 impl Index {
     fn latest_entry(&self) -> Result<Option<&TaggedBootstrapBin>, Error> {
         let Some(digest) = &self.latest else { return Ok(None) };
-        self.entries.iter().rev().find(|e| &e.binary_digest == digest).map(Some)
+        self.entries
+            .iter()
+            .rev()
+            .find(|e| &e.binary_digest == digest)
+            .map(Some)
             .ok_or_else(|| Error::InvalidIndex("latest names no indexed binary".into()))
     }
 
-    fn select(&self, selector: &BootstrapSelector, target: Option<&str>) -> Result<&TaggedBootstrapBin, Error> {
+    fn select(
+        &self,
+        selector: &BootstrapSelector,
+        target: Option<&str>,
+    ) -> Result<&TaggedBootstrapBin, Error> {
         // A target fallback is valid only if the global pin is absent or resolves.
         let latest = self.latest_entry()?;
         let missing = |s: &str| Error::TagNotFound { selector: s.to_owned() };
-        let candidates = self.entries.iter().rev().filter(|e| target.is_none_or(|t| t == e.target_triple));
+        let candidates =
+            self.entries.iter().rev().filter(|e| target.is_none_or(|t| t == e.target_triple));
         if let (BootstrapSelector::Latest, Some(_)) = (selector, target) {
-            if let Some(pinned) = candidates.clone().find(|e| Some(&e.binary_digest) == self.latest.as_ref()) {
+            if let Some(pinned) =
+                candidates.clone().find(|e| Some(&e.binary_digest) == self.latest.as_ref())
+            {
                 return Ok(pinned);
             }
             // max_by_key returns the last equal maximum in publication order.
-            return candidates.rev().max_by_key(|e| e.published_at_epoch_s)
+            return candidates
+                .rev()
+                .max_by_key(|e| e.published_at_epoch_s)
                 .ok_or_else(|| missing("latest"));
         }
         if self.entries.is_empty() {
@@ -241,7 +273,11 @@ impl Index {
             |e, s| e.binary_digest == s,
             |e, s| e.git_commit == s,
             |e, s| e.version == s,
-            |e, s| e.binary_digest.starts_with(s) || e.git_commit.starts_with(s) || e.tree_digest.starts_with(s),
+            |e, s| {
+                e.binary_digest.starts_with(s)
+                    || e.git_commit.starts_with(s)
+                    || e.tree_digest.starts_with(s)
+            },
         ];
         for predicate in predicates.into_iter().take(if prefix { 4 } else { 3 }) {
             let mut hits = candidates.clone().filter(|e| predicate(e, raw));
@@ -341,7 +377,8 @@ struct Bundle {
 impl Bundle {
     fn read(req: &PublishBootstrapRequest<'_>) -> Result<(Self, TaggedBootstrapBin), Error> {
         let git_commit = req.git_commit.to_ascii_lowercase();
-        let git_commit_short = git_commit.get(..12).ok_or(Error::InvalidField { field: "git_commit" })?.to_owned();
+        let git_commit_short =
+            git_commit.get(..12).ok_or(Error::InvalidField { field: "git_commit" })?.to_owned();
         let mut provenance = req.provenance.clone();
         if let BootstrapProvenance::FromPrior { parent_digest } = &mut provenance {
             parent_digest.make_ascii_lowercase();
@@ -371,7 +408,8 @@ impl Bundle {
         if check_path(dir, fs::Metadata::is_dir)? {
             return Ok(());
         }
-        let parent = dir.parent().ok_or_else(|| Error::InvalidIndex("missing blob parent".into()))?;
+        let parent =
+            dir.parent().ok_or_else(|| Error::InvalidIndex("missing blob parent".into()))?;
         let tmp = shelf::temp_path(parent, "bundle");
         fs::create_dir(&tmp).map_err(|e| io_error(&tmp, e))?;
         let install = || -> Result<(), Error> {
@@ -393,7 +431,8 @@ impl Bundle {
             }
             // Another publisher may have installed the same bundle. The caller
             // checks the complete directory before publishing any index entry.
-            if !matches!(&error, Error::Io { path, .. } if path == dir) || metadata(dir)?.is_none() {
+            if !matches!(&error, Error::Io { path, .. } if path == dir) || metadata(dir)?.is_none()
+            {
                 return Err(error);
             }
         }
@@ -453,8 +492,10 @@ impl BootstrapTagStore {
             return Ok(Index::default());
         }
         let limit = MAX_INDEX_BYTES;
-        let bound = u64::try_from(limit).map_err(|e| Error::InvalidIndex(e.to_string()))?
-            .checked_add(1).ok_or_else(|| Error::InvalidIndex("index read limit overflow".into()))?;
+        let bound = u64::try_from(limit)
+            .map_err(|e| Error::InvalidIndex(e.to_string()))?
+            .checked_add(1)
+            .ok_or_else(|| Error::InvalidIndex("index read limit overflow".into()))?;
         let file = fs::File::open(&path).map_err(|e| io_error(&path, e))?;
         let meta = file.metadata().map_err(|e| io_error(&path, e))?;
         if !meta.is_file() {
@@ -478,19 +519,28 @@ impl BootstrapTagStore {
         let json = index::encode(index)?;
         let limit = MAX_INDEX_BYTES;
         if json.len() > limit {
-            return Err(Error::Json(format!("index.json is {} bytes, limit is {limit}", json.len())));
+            return Err(Error::Json(format!(
+                "index.json is {} bytes, limit is {limit}",
+                json.len()
+            )));
         }
         let path = self.index_path();
         let permissions = if let Some(meta) = metadata(&path)? {
             if !meta.is_file() {
-                return Err(Error::InvalidIndex(format!("unexpected file type at {}", path.display())));
+                return Err(Error::InvalidIndex(format!(
+                    "unexpected file type at {}",
+                    path.display()
+                )));
             }
             let permissions = meta.permissions();
             if permissions.readonly() {
-                return Err(io_error(&path, io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "refusing to overwrite a read-only index.json",
-                )));
+                return Err(io_error(
+                    &path,
+                    io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "refusing to overwrite a read-only index.json",
+                    ),
+                ));
             }
             Some(permissions)
         } else {
@@ -575,10 +625,7 @@ impl BootstrapTagStore {
     }
 
     #[cfg(not(unix))]
-    pub fn publish(
-        &self,
-        _: &PublishBootstrapRequest<'_>,
-    ) -> Result<ResolvedBootstrapBin, Error> {
+    pub fn publish(&self, _: &PublishBootstrapRequest<'_>) -> Result<ResolvedBootstrapBin, Error> {
         Err(Error::UnsupportedPlatform)
     }
 
@@ -594,8 +641,13 @@ impl BootstrapTagStore {
         ensure_directory(&self.store_dir, &root)?;
         let path = root.join(".lock");
         check_path(&path, fs::Metadata::is_file)?;
-        let lock = fs::File::options().read(true).write(true).create(true).truncate(false)
-            .open(&path).map_err(|e| io_error(&path, e))?;
+        let lock = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)
+            .map_err(|e| io_error(&path, e))?;
         lock.lock().map_err(|e| io_error(&path, e))?;
         ensure_directory(&root, &blobs)?;
 
@@ -604,7 +656,8 @@ impl BootstrapTagStore {
         let dir = self.blob_dir(&entry.binary_digest);
         for prior in &index.entries {
             if prior.binary_digest == entry.binary_digest
-                && (prior.launcher_digest != entry.launcher_digest || prior.fact_shim_digest != entry.fact_shim_digest)
+                && (prior.launcher_digest != entry.launcher_digest
+                    || prior.fact_shim_digest != entry.fact_shim_digest)
             {
                 return Err(Error::BlobConflict { path: dir });
             }
@@ -614,8 +667,9 @@ impl BootstrapTagStore {
         shelf::sync_dir(&blobs).map_err(shelf_io)?;
         let stored = index.entries.iter().rfind(|prior| prior.same_tag(&entry));
         let resolved = self.verify(stored.unwrap_or(&entry)).map_err(|error| {
-            if let Error::MissingBinary { path } | Error::DigestMismatch { path, .. }
-                | Error::InvalidPermissions { path } = error
+            if let Error::MissingBinary { path }
+            | Error::DigestMismatch { path, .. }
+            | Error::InvalidPermissions { path } = error
             {
                 return Error::BlobConflict { path };
             }

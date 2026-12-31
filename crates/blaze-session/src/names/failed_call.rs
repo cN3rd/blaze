@@ -48,14 +48,19 @@ pub(super) fn findings(c: &CrateNames<'_>) -> std::vec::Vec<Unresolved> {
         let at = c.tables.calls.get(call).map(|src| src.loc);
         let mut message = std::vec::Vec::new();
         let mut range = (0u32, 0u32);
-        let file = at.and_then(|loc| c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX)).map(|file| (loc, *file)));
-        match file.and_then(|(loc, file)| Some((loc, file, crate::work::item_holding(&file.outline, loc.offset)?))) {
+        let file = at.and_then(|loc| {
+            c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX)).map(|file| (loc, *file))
+        });
+        match file.and_then(|(loc, file)| {
+            Some((loc, file, crate::work::item_holding(&file.outline, loc.offset)?))
+        }) {
             Some((loc, file, item)) => {
                 let text = file.text;
                 let entry = item.range.of(text);
                 let from = loc.offset.saturating_sub(item.range.start);
                 let (word, search_from) = (path.rsplit("::").next().unwrap_or(path), from);
-                range = find_word(entry, word, usize::try_from(search_from).unwrap_or(usize::MAX)).unwrap_or((from, from));
+                range = find_word(entry, word, usize::try_from(search_from).unwrap_or(usize::MAX))
+                    .unwrap_or((from, from));
                 message.extend_from_slice(file.path.trim_start_matches("/0/").as_bytes());
                 message.push(0x1F);
                 let chain = crate::work::item_chain(&file.outline, item, text);

@@ -158,8 +158,9 @@ fn main() {}
 #[test]
 fn coerce_many_unconstrained_expected_positive_and_negative_controls() {
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
-        .must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/coerce_many_lub/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -208,11 +209,8 @@ fn coerce_many_unconstrained_expected_positive_and_negative_controls() {
         ("neg_tuple_arity", &["E0308"][..]),
         ("neg_tuple_array_lengths", &["E0308"][..]),
     ] {
-        let matching: Vec<BodyRef<'_>> = bodies
-            .iter()
-            .map(|&(b, _)| b)
-            .filter(|&b| named(b).as_deref() == Some(name))
-            .collect();
+        let matching: Vec<BodyRef<'_>> =
+            bodies.iter().map(|&(b, _)| b).filter(|&b| named(b).as_deref() == Some(name)).collect();
         assert_eq!(matching.len(), 1, "{name}: expected 1 body");
         let v = world.check(matching[0]);
         assert!(
@@ -222,10 +220,8 @@ fn coerce_many_unconstrained_expected_positive_and_negative_controls() {
         if expected_err.is_empty() {
             assert!(v.diagnostics.is_empty(), "{name}: expected clean, got {v:?}");
         } else {
-            let found = v
-                .diagnostics
-                .iter()
-                .find(|d| expected_err.iter().any(|&code| d.code == code));
+            let found =
+                v.diagnostics.iter().find(|d| expected_err.iter().any(|&code| d.code == code));
             assert!(found.is_some(), "{name}: expected one of {expected_err:?}, got {v:?}");
         }
     }

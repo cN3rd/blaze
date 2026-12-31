@@ -22,7 +22,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::borrows::{BorrowRefused, FactUnread};
@@ -145,16 +144,25 @@ fn main() {}
 fn correct_bodies_read_every_fact() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/fu/src/main.rs".to_owned(), SOURCE.to_owned())];
     let edition = edition::PackageEdition::of_manifest("2024").must("Rust 2024");
-    let user = UserCrate { name: "fu", dir: "/fu/", root: "/fu/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "fu",
+        dir: "/fu/",
+        root: "/fu/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: SOURCE }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
 
     let bodies = world.bodies();
     let find = |name: &str| {
@@ -167,9 +175,22 @@ fn correct_bodies_read_every_fact() {
             .unwrap_or_else(|| panic!("missing fixture body {name}"))
     };
     let mut unread = Vec::new();
-    for name in ["copy_twice", "wrap_copy_twice", "moved_twice", "drop_guard", "holds_drop", "param_copy", "made_bytes", "split_words"] {
+    for name in [
+        "copy_twice",
+        "wrap_copy_twice",
+        "moved_twice",
+        "drop_guard",
+        "holds_drop",
+        "param_copy",
+        "made_bytes",
+        "split_words",
+    ] {
         let (types, verdict) = world.check_borrows(find(name));
-        println!("{name}: refused={:?} findings={:?}", verdict.refused, verdict.findings.iter().map(|d| d.code).collect::<Vec<_>>());
+        println!(
+            "{name}: refused={:?} findings={:?}",
+            verdict.refused,
+            verdict.findings.iter().map(|d| d.code).collect::<Vec<_>>()
+        );
         assert!(types.is_clean(), "{name} types: {types:?}");
         if let Some(BorrowRefused::FactUnread(why)) = verdict.refused {
             unread.push(format!("{name}: {why:?}"));
@@ -178,9 +199,14 @@ fn correct_bodies_read_every_fact() {
         let moved = verdict.findings.iter().any(|d| d.code == "E0382");
         match name {
             // CONTROL: the `Copy` answer of a non-`Copy` ADT is read as no.
-            "moved_twice" => assert!(verdict.refused.is_some() || moved, "moved_twice: a non-`Copy` value moved twice passed"),
+            "moved_twice" => assert!(
+                verdict.refused.is_some() || moved,
+                "moved_twice: a non-`Copy` value moved twice passed"
+            ),
             // The `Copy` answers of derived, bounded and supertrait `Copy` are read as yes.
-            "copy_twice" | "wrap_copy_twice" | "param_copy" => assert!(!moved, "{name}: a `Copy` value reported moved: {:?}", verdict.findings),
+            "copy_twice" | "wrap_copy_twice" | "param_copy" => {
+                assert!(!moved, "{name}: a `Copy` value reported moved: {:?}", verdict.findings)
+            }
             _ => {}
         }
     }
@@ -195,6 +221,9 @@ fn the_refusal_names_its_class() {
     assert_eq!(why.class(), "Malformed");
     let line = BorrowRefused::FactUnread(why).to_string();
     println!("{line}");
-    assert!(line.starts_with("[Malformed] a fact the borrow check reads could not be read: "), "{line}");
+    assert!(
+        line.starts_with("[Malformed] a fact the borrow check reads could not be read: "),
+        "{line}"
+    );
     assert!(line.contains("a planted row"), "{line}");
 }

@@ -38,7 +38,6 @@
 use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use core::marker::PhantomData;
 
-
 use blaze_format::Aligned;
 use blaze_ids::ContentId;
 use blaze_sim::{Broke, Config, Flight, Nanos, Tape};
@@ -845,12 +844,8 @@ fn plan_task(
     describe.extend(also.iter().flat_map(|also| also.0));
     describe.push(parity);
     let payload = record::write_plan_payload(&edges, &bytes, &describe);
-    let (address, record) = record::write_read::<PlanRecord>(
-        plan_key(c, i, args),
-        &reads,
-        &[],
-        &payload,
-    );
+    let (address, record) =
+        record::write_read::<PlanRecord>(plan_key(c, i, args), &reads, &[], &payload);
     Ok((address.id(), record))
 }
 
@@ -1933,16 +1928,9 @@ impl Sim {
     ) -> Result<Option<Outcome>, Broke> {
         let plan = Plan { certificate: certificate(), namespace: Namespace::LOCAL, units: plans };
         let walk = ModelWalk { lines: self.world.lines(), ..ModelWalk::default() };
-        let mut driver = Driver::build(
-            snap,
-            memo,
-            Local { workers: WORKERS },
-            plan,
-            programs,
-            walk,
-            None,
-        )
-        .map_err(|error| Broke::Harness(format!("{error:?}")))?;
+        let mut driver =
+            Driver::build(snap, memo, Local { workers: WORKERS }, plan, programs, walk, None)
+                .map_err(|error| Broke::Harness(format!("{error:?}")))?;
         let mut flight: Flight<Answer> = Flight::new();
         let mut performed = 0u32;
         for _ in 0..50_000 {

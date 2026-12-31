@@ -33,13 +33,15 @@
 //! printed `[v6 = param ptr, v7 = iconst i8 2, store v7, v1, 64, resume v6]` for it). This
 //! version asserts per `invoke`, by its callee, what its own cleanup path must do.
 
-use core::cell::{Cell, RefCell};
 use alloc::{alloc::Global, string::String, vec::Vec as StdVec};
+use core::cell::{Cell, RefCell};
 use std::println;
 
 use blaze_typeck::{Capture, ExprId, InferCtx, ItemKey, Needs, Outcome, PortableTys};
 
-use super::{CoroutineRows, Prog, async_body, async_fn, call_await, coroutine_fixture, let_u64, open_world};
+use super::{
+    CoroutineRows, Prog, async_body, async_fn, call_await, coroutine_fixture, let_u64, open_world,
+};
 use crate::{BuildError, Panic, Subst};
 
 /// The pinned core's lang fn for a poll of a `Returned` async state (panicking.rs:198).
@@ -116,8 +118,9 @@ fn build_under(panic: Panic) -> Result<Made, BuildError> {
         panic!("the body's root is its async block");
     };
     let mut table = PortableTys::new();
-    let (env, output) = crate::coroutine_facts(&exec, ordinal, sig.parent_count + sig.own_count, &mut table)
-        .unwrap_or_else(|e| panic!("the coroutine's facts: {e}"));
+    let (env, output) =
+        crate::coroutine_facts(&exec, ordinal, sig.parent_count + sig.own_count, &mut table)
+            .unwrap_or_else(|e| panic!("the coroutine's facts: {e}"));
     let rows = [(a, ordinal, env, output)];
     let states = RefCell::new(StdVec::new());
     let asked = Cell::new((false, false));
@@ -134,13 +137,19 @@ fn build_under(panic: Panic) -> Result<Made, BuildError> {
         None
     };
     let adts = coroutine_fixture(CoroutineRows {
-        w: &w, progs: &progs, rows: &rows, table: table.view(), states: &states,
-        panic, extra_lang_fn: &extra_lang_fn,
+        w: &w,
+        progs: &progs,
+        rows: &rows,
+        table: table.view(),
+        states: &states,
+        panic,
+        extra_lang_fn: &extra_lang_fn,
     });
     let mut ground = PortableTys::new();
     let mut subst = Subst { args: &[], ground: &mut ground };
     let co = crate::build_coroutine(&view, &checked, ordinal, &mut subst, &adts, None)?;
-    blaze_lir::verify(co.resume.func.view()).unwrap_or_else(|e| panic!("the split's poll does not verify: {e}"));
+    blaze_lir::verify(co.resume.func.view())
+        .unwrap_or_else(|e| panic!("the split's poll does not verify: {e}"));
     let refs: StdVec<ItemKey> = co.resume.refs.iter().map(|it| it.item).collect();
     Ok(Made { poll: blaze_lir::print(co.resume.func.view()), refs, keys, asked: asked.get() })
 }
@@ -206,11 +215,15 @@ fn blocks_of(text: &str) -> StdVec<Blk<'_>> {
 fn func_refs(text: &str) -> StdVec<(&str, usize)> {
     let mut rows = StdVec::new();
     for line in text.lines() {
-        let Some((name, what)) = line.strip_prefix("ref ").and_then(|rest| rest.split_once(" = ")) else {
+        let Some((name, what)) = line.strip_prefix("ref ").and_then(|rest| rest.split_once(" = "))
+        else {
             continue;
         };
         if let Some(place) = what.strip_prefix("func ") {
-            let place = place.trim().parse::<usize>().unwrap_or_else(|_| panic!("a function reference row with no place: {line}"));
+            let place = place
+                .trim()
+                .parse::<usize>()
+                .unwrap_or_else(|_| panic!("a function reference row with no place: {line}"));
             rows.push((name, place));
         }
     }
@@ -219,7 +232,10 @@ fn func_refs(text: &str) -> StdVec<(&str, usize)> {
 
 /// The block named `name`.
 fn block_named<'b, 't>(blocks: &'b [Blk<'t>], name: &str, text: &str) -> &'b Blk<'t> {
-    blocks.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no block {name} in poll\n{text}"))
+    blocks
+        .iter()
+        .find(|b| b.name == name)
+        .unwrap_or_else(|| panic!("no block {name} in poll\n{text}"))
 }
 
 /// The instruction defining `value`.
@@ -236,8 +252,14 @@ fn def_of<'t>(blocks: &[Blk<'t>], value: &str) -> Option<Inst<'t>> {
 
 /// The callee item of the function reference `name` (`refN`).
 fn callee(rows: &[(&str, usize)], refs: &[ItemKey], name: &str, text: &str) -> ItemKey {
-    let place = rows.iter().find(|r| r.0 == name).map(|r| r.1).unwrap_or_else(|| panic!("no `func` row for {name}\n{text}"));
-    *refs.get(place).unwrap_or_else(|| panic!("{name}'s place {place} is not among the built refs ({})", refs.len()))
+    let place = rows
+        .iter()
+        .find(|r| r.0 == name)
+        .map(|r| r.1)
+        .unwrap_or_else(|| panic!("no `func` row for {name}\n{text}"));
+    *refs.get(place).unwrap_or_else(|| {
+        panic!("{name}'s place {place} is not among the built refs ({})", refs.len())
+    })
 }
 
 /// The operands of `args`, split at the first `n - 1` commas (a last `(..)` list stays whole).
@@ -271,7 +293,8 @@ fn operands(args: &str, n: usize) -> StdVec<&str> {
 /// `panic_const_async_fn_resumed_panic`; none under abort" (L at least 2, P at least 1).
 #[test]
 fn an_async_fn_with_a_drop_live_across_an_await_builds_under_unwind() {
-    let made = build_under(Panic::Unwind).unwrap_or_else(|e| panic!("the coroutine of `a` under `panic = unwind` failed: {e}"));
+    let made = build_under(Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the coroutine of `a` under `panic = unwind` failed: {e}"));
     let text = made.poll.as_str();
     let keys = made.keys;
     let blocks = blocks_of(text);
@@ -280,25 +303,45 @@ fn an_async_fn_with_a_drop_live_across_an_await_builds_under_unwind() {
 
     // The head: the tag's load and the switch on it.
     let head = blocks.first().unwrap_or_else(|| panic!("poll has no blocks\n{text}"));
-    let switch = head.insts.last().filter(|i| i.op == "switch").unwrap_or_else(|| panic!("poll's head ends in a switch on the tag\n{text}"));
+    let switch = head
+        .insts
+        .last()
+        .filter(|i| i.op == "switch")
+        .unwrap_or_else(|| panic!("poll's head ends in a switch on the tag\n{text}"));
     let scrutinee = operands(switch.args, 2)[0];
-    let load = def_of(&blocks, scrutinee).filter(|i| i.op == "load").unwrap_or_else(|| panic!("the switch's scrutinee {scrutinee} is a load of the tag\n{text}"));
+    let load = def_of(&blocks, scrutinee).filter(|i| i.op == "load").unwrap_or_else(|| {
+        panic!("the switch's scrutinee {scrutinee} is a load of the tag\n{text}")
+    });
     let tag_at = operands(load.args, 2);
     let (state, tag_offset) = (tag_at[0], tag_at[1]);
 
     // A finished state: tag 1 and tag 2 each go to a block calling its lang fn.
     let cases = switch.args.split_once('[').map_or("", |it| it.1).trim_end_matches(']');
-    let mut finished = [(1u64, keys.resumed, RESUMED, false), (2u64, keys.resumed_panic, RESUMED_PANIC, false)];
+    let mut finished =
+        [(1u64, keys.resumed, RESUMED, false), (2u64, keys.resumed_panic, RESUMED_PANIC, false)];
     for case in cases.split("0x").skip(1) {
-        let (hex, to) = case.split_once(':').unwrap_or_else(|| panic!("a switch case without a target: {case}\n{text}"));
-        let tag = u64::from_str_radix(hex.trim(), 16).unwrap_or_else(|_| panic!("a switch case that is not hex: {hex}\n{text}"));
+        let (hex, to) = case
+            .split_once(':')
+            .unwrap_or_else(|| panic!("a switch case without a target: {case}\n{text}"));
+        let tag = u64::from_str_radix(hex.trim(), 16)
+            .unwrap_or_else(|_| panic!("a switch case that is not hex: {hex}\n{text}"));
         let target = to.trim().split('(').next().unwrap_or("").trim();
         for want in finished.iter_mut().filter(|it| it.0 == tag) {
             let b = block_named(&blocks, target, text);
-            let call = b.insts.iter().find(|i| i.op == "call").unwrap_or_else(|| panic!("poll at tag {tag} goes to {target}, which calls nothing\n{text}"));
+            let call = b.insts.iter().find(|i| i.op == "call").unwrap_or_else(|| {
+                panic!("poll at tag {tag} goes to {target}, which calls nothing\n{text}")
+            });
             let who = callee(&rows, refs, operands(call.args, 3)[0], text);
-            assert!(who == want.1, "poll at tag {tag} goes to {target}, which must call `{}`\n{text}", want.2);
-            assert!(b.insts.last().is_some_and(|i| i.op == "unreachable"), "{target} never returns after `{}`\n{text}", want.2);
+            assert!(
+                who == want.1,
+                "poll at tag {tag} goes to {target}, which must call `{}`\n{text}",
+                want.2
+            );
+            assert!(
+                b.insts.last().is_some_and(|i| i.op == "unreachable"),
+                "{target} never returns after `{}`\n{text}",
+                want.2
+            );
             want.3 = true;
         }
     }
@@ -312,7 +355,12 @@ fn an_async_fn_with_a_drop_live_across_an_await_builds_under_unwind() {
     for b in &blocks {
         for i in b.insts.iter().filter(|i| i.op == "invoke") {
             let o = operands(i.args, 5);
-            assert!(o.len() == 5, "an invoke with fewer than five fields: {} ({})\n{text}", i.args, b.name);
+            assert!(
+                o.len() == 5,
+                "an invoke with fewer than five fields: {} ({})\n{text}",
+                i.args,
+                b.name
+            );
             let (who, landing) = (callee(&rows, refs, o[0], text), o[3]);
             let is_drop = who == keys.drop_d || who == keys.dip;
             mk_seen |= who == keys.mk_d;
@@ -322,38 +370,84 @@ fn an_async_fn_with_a_drop_live_across_an_await_builds_under_unwind() {
             let mut chain: StdVec<&str> = StdVec::new();
             let mut next = Some(landing);
             while let Some(name) = next {
-                assert!(!chain.contains(&name), "the cleanup path of {} loops back to {name}\n{text}", b.name);
+                assert!(
+                    !chain.contains(&name),
+                    "the cleanup path of {} loops back to {name}\n{text}",
+                    b.name
+                );
                 chain.push(name);
                 let c = block_named(&blocks, name, text);
-                assert_eq!(c.kind, "cleanup", "{name}, on the cleanup path of {}'s invoke, is a cleanup block\n{text}", b.name);
+                assert_eq!(
+                    c.kind, "cleanup",
+                    "{name}, on the cleanup path of {}'s invoke, is a cleanup block\n{text}",
+                    b.name
+                );
                 let last = c.insts.last().unwrap_or_else(|| panic!("{name} is empty\n{text}"));
                 next = match last.op {
                     "jump" => Some(last.args.split('(').next().unwrap_or("").trim()),
                     "resume" => None,
-                    other => panic!("a cleanup path that ends {name} in `{other}`: this test reads straight cleanup paths, each ending in `resume`\n{text}"),
+                    other => panic!(
+                        "a cleanup path that ends {name} in `{other}`: this test reads straight cleanup paths, each ending in `resume`\n{text}"
+                    ),
                 };
             }
-            let path: StdVec<Inst<'_>> = chain.iter().flat_map(|n| block_named(&blocks, n, text).insts.iter().copied()).collect();
+            let path: StdVec<Inst<'_>> = chain
+                .iter()
+                .flat_map(|n| block_named(&blocks, n, text).insts.iter().copied())
+                .collect();
             let mut drops = 0usize;
             for (k, step) in path.iter().enumerate().filter(|it| it.1.op == "call") {
                 let co = operands(step.args, 3);
                 let target = callee(&rows, refs, co[0], text);
-                assert!(target == keys.drop_d || target == keys.dip, "a cleanup calls only the drop of `d`: step {k} of {chain:?}\n{text}");
-                let arg = co.get(2).copied().unwrap_or("").trim_start_matches('(').trim_end_matches(')').trim();
+                assert!(
+                    target == keys.drop_d || target == keys.dip,
+                    "a cleanup calls only the drop of `d`: step {k} of {chain:?}\n{text}"
+                );
+                let arg = co
+                    .get(2)
+                    .copied()
+                    .unwrap_or("")
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .trim();
                 let from_state = arg == state
-                    || def_of(&blocks, arg).is_some_and(|d| d.op == "ptr_add" && operands(d.args, 2)[0] == state);
-                assert!(from_state, "the cleanup drops `d` at the state pointer {state} or an offset of it, not {arg}: {chain:?}\n{text}");
+                    || def_of(&blocks, arg)
+                        .is_some_and(|d| d.op == "ptr_add" && operands(d.args, 2)[0] == state);
+                assert!(
+                    from_state,
+                    "the cleanup drops `d` at the state pointer {state} or an offset of it, not {arg}: {chain:?}\n{text}"
+                );
                 drops += 1;
             }
-            assert_eq!(drops, drops_wanted, "the cleanup of {}'s invoke drops `d` {drops_wanted} time(s): {chain:?}\n{text}", b.name);
+            assert_eq!(
+                drops, drops_wanted,
+                "the cleanup of {}'s invoke drops `d` {drops_wanted} time(s): {chain:?}\n{text}",
+                b.name
+            );
             let n = path.len();
-            assert!(n >= 2 && path[n - 1].op == "resume", "the cleanup path {chain:?} ends in `resume`\n{text}");
+            assert!(
+                n >= 2 && path[n - 1].op == "resume",
+                "the cleanup path {chain:?} ends in `resume`\n{text}"
+            );
             let store = path[n - 2];
-            assert_eq!(store.op, "store", "the cleanup path {chain:?} stores the tag right before `resume`\n{text}");
+            assert_eq!(
+                store.op, "store",
+                "the cleanup path {chain:?} stores the tag right before `resume`\n{text}"
+            );
             let so = operands(store.args, 3);
-            assert!(so.len() == 3 && so[1] == state && so[2] == tag_offset, "the tag is stored at {state}, offset {tag_offset}: {}\n{text}", store.args);
-            let tag = def_of(&blocks, so[0]).unwrap_or_else(|| panic!("the stored tag {} has no definition\n{text}", so[0]));
-            assert!(tag.op == "iconst" && tag.args == "2", "the tag stored before `resume` is `Panicked` (2), not `{} {}`\n{text}", tag.op, tag.args);
+            assert!(
+                so.len() == 3 && so[1] == state && so[2] == tag_offset,
+                "the tag is stored at {state}, offset {tag_offset}: {}\n{text}",
+                store.args
+            );
+            let tag = def_of(&blocks, so[0])
+                .unwrap_or_else(|| panic!("the stored tag {} has no definition\n{text}", so[0]));
+            assert!(
+                tag.op == "iconst" && tag.args == "2",
+                "the tag stored before `resume` is `Panicked` (2), not `{} {}`\n{text}",
+                tag.op,
+                tag.args
+            );
             match drops_wanted {
                 0 => poison_only += 1,
                 _ => live += 1,
@@ -362,16 +456,30 @@ fn an_async_fn_with_a_drop_live_across_an_await_builds_under_unwind() {
         }
     }
     for b in blocks.iter().filter(|b| b.kind == "cleanup") {
-        assert!(covered.contains(&b.name), "the cleanup block {} lies on no invoke's cleanup path\n{text}", b.name);
+        assert!(
+            covered.contains(&b.name),
+            "the cleanup block {} lies on no invoke's cleanup path\n{text}",
+            b.name
+        );
     }
     assert!(mk_seen, "`mk_d()` may unwind, so it is an invoke whose cleanup poisons\n{text}");
     assert!(g_seen, "`g()` (after the suspend, `d` in the state) is an invoke\n{text}");
-    assert!(live >= 2, "calls before and after the suspend with `d` live each land in a cleanup dropping it: {live}\n{text}");
-    assert_eq!(made.asked, (true, true), "the build asks for `{RESUMED}` and `{RESUMED_PANIC}` (returned, panicked)");
+    assert!(
+        live >= 2,
+        "calls before and after the suspend with `d` live each land in a cleanup dropping it: {live}\n{text}"
+    );
+    assert_eq!(
+        made.asked,
+        (true, true),
+        "the build asks for `{RESUMED}` and `{RESUMED_PANIC}` (returned, panicked)"
+    );
 
-    let abort = build_under(Panic::Abort).unwrap_or_else(|e| panic!("the coroutine of `a` under `panic = abort` failed: {e}"));
+    let abort = build_under(Panic::Abort)
+        .unwrap_or_else(|e| panic!("the coroutine of `a` under `panic = abort` failed: {e}"));
     let abort_blocks = blocks_of(abort.poll.as_str());
-    let landed = abort_blocks.iter().any(|b| b.kind == "cleanup" || b.insts.iter().any(|i| i.op == "invoke"));
+    let landed = abort_blocks
+        .iter()
+        .any(|b| b.kind == "cleanup" || b.insts.iter().any(|i| i.op == "invoke"));
     assert!(!landed, "no landing block under abort:\n{}", abort.poll);
     println!(
         "async unwind: {live} cleanups drop `d` once from the state, {poison_only} only poison (`mk_d` and the drop of `d`), each stores tag 2 at offset {tag_offset} before resume; poll at tag 2 calls `{RESUMED_PANIC}`; none under abort"

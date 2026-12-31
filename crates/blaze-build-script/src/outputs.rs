@@ -82,9 +82,6 @@
 //! [`OutputsRef::open`] checks the whole once and reads in place; [`Outputs::encode`] of what
 //! [`OutputsRef::to_owned`] gives is the same bytes (tested).
 
-
-
-
 use crate::instr::{self, Instr, Line, LinkTo, Malformed, OutputError, OutputLimits, SearchKind};
 
 /// The record's layout word: `bzbsout` and the layout's number. `bzbsout5` added the stored
@@ -274,10 +271,21 @@ impl core::fmt::Display for StoredError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "the stored file {}", const_hex::display(&self.sha256))?;
         match self.why {
-            StoredWhy::NoArea => write!(f, " was asked of a record opened with no file area ({FILE_AREA}); it is not read in place of one (rule 3)"),
-            StoredWhy::NotThere => write!(f, " is not in the file area ({FILE_AREA}): the record that names it was made by a home that kept it"),
-            StoredWhy::Length { found } => write!(f, " has {found} bytes in the file area ({FILE_AREA}), not the record's length"),
-            StoredWhy::Unreadable => write!(f, " could not be mapped from the file area ({FILE_AREA})"),
+            StoredWhy::NoArea => write!(
+                f,
+                " was asked of a record opened with no file area ({FILE_AREA}); it is not read in place of one (rule 3)"
+            ),
+            StoredWhy::NotThere => write!(
+                f,
+                " is not in the file area ({FILE_AREA}): the record that names it was made by a home that kept it"
+            ),
+            StoredWhy::Length { found } => write!(
+                f,
+                " has {found} bytes in the file area ({FILE_AREA}), not the record's length"
+            ),
+            StoredWhy::Unreadable => {
+                write!(f, " could not be mapped from the file area ({FILE_AREA})")
+            }
         }
     }
 }
@@ -321,8 +329,14 @@ impl NoteKind {
     }
 
     fn from_code(code: u8) -> Option<NoteKind> {
-        use Malformed::{Cfg, Control, Env, Flags, LinkArgBin, LinkLib, LinkSearch, Metadata, NoValue, NotUtf8, RerunPath};
-        const ALL: [Malformed; 11] = [NoValue, NotUtf8, Cfg, Env, LinkSearch, LinkLib, LinkArgBin, Metadata, Flags, Control, RerunPath];
+        use Malformed::{
+            Cfg, Control, Env, Flags, LinkArgBin, LinkLib, LinkSearch, Metadata, NoValue, NotUtf8,
+            RerunPath,
+        };
+        const ALL: [Malformed; 11] = [
+            NoValue, NotUtf8, Cfg, Env, LinkSearch, LinkLib, LinkArgBin, Metadata, Flags, Control,
+            RerunPath,
+        ];
         match code {
             0 => Some(NoteKind::Unknown),
             n => ALL.get(usize::from(n) - 1).copied().map(NoteKind::Malformed),
@@ -444,11 +458,19 @@ impl Outputs {
     }
 
     /// The instructions of a script's whole standard output, run with `OUT_DIR` at `out_dir`.
-    pub fn read(output: &[u8], out_dir: &str, limits: OutputLimits) -> Result<Outputs, OutputError> {
+    pub fn read(
+        output: &[u8],
+        out_dir: &str,
+        limits: OutputLimits,
+    ) -> Result<Outputs, OutputError> {
         Self::parse_output(output, out_dir, limits)
     }
 
-    fn parse_output(output: &[u8], out_dir: &str, limits: OutputLimits) -> Result<Self, OutputError> {
+    fn parse_output(
+        output: &[u8],
+        out_dir: &str,
+        limits: OutputLimits,
+    ) -> Result<Self, OutputError> {
         let mut out = Self::empty(out_dir);
         let mut remaining = MAX_DIRECTIVES;
         for (at, line) in instr::lines(output, limits)? {
@@ -460,7 +482,9 @@ impl Outputs {
                 return Err(OutputError::NotUtf8 { line: at });
             }
             let mut charge = || {
-                remaining = remaining.checked_sub(1).ok_or(OutputError::TooManyDirectives { line: at, limit: MAX_DIRECTIVES })?;
+                remaining = remaining
+                    .checked_sub(1)
+                    .ok_or(OutputError::TooManyDirectives { line: at, limit: MAX_DIRECTIVES })?;
                 Ok::<(), OutputError>(())
             };
             if !matches!(line, Line::Plain | Line::Flags(..)) {
@@ -478,16 +502,30 @@ impl Outputs {
                             Err(why) => {
                                 // Retain the parsed prefix for diagnostics, but never
                                 // report a successful run with only some of its flags.
-                                out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: String::from("rustc-flags") });
-                                out.errors.push(String::from("invalid rustc-flags directive: expected -l NAME or -L PATH"));
+                                out.notes.push(Note {
+                                    line: at,
+                                    kind: NoteKind::Malformed(why),
+                                    key: String::from("rustc-flags"),
+                                });
+                                out.errors.push(String::from(
+                                    "invalid rustc-flags directive: expected -l NAME or -L PATH",
+                                ));
                                 break;
                             }
                         }
                     }
                 }
-                Line::Unknown { key } => out.notes.push(Note { line: at, kind: NoteKind::Unknown, key: String::from(key) }),
+                Line::Unknown { key } => out.notes.push(Note {
+                    line: at,
+                    kind: NoteKind::Unknown,
+                    key: String::from(key),
+                }),
                 Line::Malformed { key, why } => {
-                    out.notes.push(Note { line: at, kind: NoteKind::Malformed(why), key: String::from(key) });
+                    out.notes.push(Note {
+                        line: at,
+                        kind: NoteKind::Malformed(why),
+                        key: String::from(key),
+                    });
                     if why == Malformed::LinkLib {
                         out.errors.push(String::from("invalid rustc-link-lib directive"));
                     }
@@ -499,7 +537,9 @@ impl Outputs {
 
     fn take(&mut self, instr: Instr<'_>) {
         match instr {
-            Instr::Cfg { name, value } => self.cfgs.push((String::from(name), value.map(|v| String::from(v)))),
+            Instr::Cfg { name, value } => {
+                self.cfgs.push((String::from(name), value.map(|v| String::from(v))))
+            }
             Instr::CheckCfg(spec) => self.check_cfgs.push(String::from(spec)),
             Instr::Env { name, value } => self.env.push((String::from(name), String::from(value))),
             Instr::LinkLib(lib) => self.link_libs.push(String::from(lib)),
@@ -507,11 +547,22 @@ impl Outputs {
             Instr::LinkArg { to, arg } => {
                 let bin = match to {
                     LinkTo::Bin(bin) => bin,
-                    LinkTo::All | LinkTo::Cdylib | LinkTo::Bins | LinkTo::Tests | LinkTo::Examples | LinkTo::Benches => "",
+                    LinkTo::All
+                    | LinkTo::Cdylib
+                    | LinkTo::Bins
+                    | LinkTo::Tests
+                    | LinkTo::Examples
+                    | LinkTo::Benches => "",
                 };
-                self.link_args.push(LinkArg { to: to.code(), bin: String::from(bin), arg: String::from(arg) })
+                self.link_args.push(LinkArg {
+                    to: to.code(),
+                    bin: String::from(bin),
+                    arg: String::from(arg),
+                })
             }
-            Instr::Metadata { key, value } => self.metadata.push((String::from(key), String::from(value))),
+            Instr::Metadata { key, value } => {
+                self.metadata.push((String::from(key), String::from(value)))
+            }
             Instr::RerunIfChanged(_) | Instr::RerunIfEnvChanged(_) => {}
             Instr::Warning(message) => self.warnings.push(String::from(message)),
             Instr::Error(message) => self.errors.push(String::from(message)),
@@ -519,9 +570,15 @@ impl Outputs {
     }
 
     /// Takes a file the script left in `OUT_DIR`, kept sorted by name, within `limits`.
-    pub fn add_file(&mut self, name: &str, bytes: &[u8], limits: FileLimits) -> Result<(), FileError> {
+    pub fn add_file(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        limits: FileLimits,
+    ) -> Result<(), FileError> {
         self.room_for(name, limits)?;
-        let total = self.files.iter().map(|f| crate::wire_len(f.bytes.len())).sum::<u64>() + crate::wire_len(bytes.len());
+        let total = self.files.iter().map(|f| crate::wire_len(f.bytes.len())).sum::<u64>()
+            + crate::wire_len(bytes.len());
         if total > limits.bytes {
             return Err(FileError::TooLarge { bytes: total, limit: limits.bytes });
         }
@@ -535,7 +592,14 @@ impl Outputs {
 
     /// Takes a file the script left in `OUT_DIR` whose bytes are in the [`FILE_AREA`] under
     /// `sha256`, kept sorted by name; only the count of files is limited, never its length.
-    pub fn add_stored(&mut self, name: &str, len: u64, mode: FileMode, sha256: [u8; 32], limits: FileLimits) -> Result<(), FileError> {
+    pub fn add_stored(
+        &mut self,
+        name: &str,
+        len: u64,
+        mode: FileMode,
+        sha256: [u8; 32],
+        limits: FileLimits,
+    ) -> Result<(), FileError> {
         self.room_for(name, limits)?;
         let at = match self.stored.binary_search_by(|f| f.name.as_str().cmp(name)) {
             Ok(_) => return Err(FileError::Twice),
@@ -576,7 +640,7 @@ impl Outputs {
 
     /// Append the record to a caller-provided capability buffer.
     pub fn encode(&self, out: &mut std::vec::Vec<u8>) {
-        self.write_record(&mut |bytes| { out.extend_from_slice(bytes) });
+        self.write_record(&mut |bytes| out.extend_from_slice(bytes));
     }
 
     /// Append the same record directly to guarded storage.
@@ -913,7 +977,11 @@ pub(crate) fn entry<'b>(section: usize, cur: &mut Cursor<'b>) -> Result<Entry<'b
             let path = cur.field()?;
             let valid = match kind {
                 SearchKind::Unspecified => instr::search(path) == Some((kind, path)),
-                SearchKind::Dependency | SearchKind::Crate | SearchKind::Native | SearchKind::Framework | SearchKind::All => instr::valid_guest_path(path),
+                SearchKind::Dependency
+                | SearchKind::Crate
+                | SearchKind::Native
+                | SearchKind::Framework
+                | SearchKind::All => instr::valid_guest_path(path),
             };
             if !valid || path.trim().is_empty() {
                 return Err(RecordError::Kind { at });
@@ -925,7 +993,11 @@ pub(crate) fn entry<'b>(section: usize, cur: &mut Cursor<'b>) -> Result<Entry<'b
             let to = cur.u8()?;
             let bin = cur.field()?;
             let arg = cur.field()?;
-            if to > 6 || (to == 3 && !instr::valid_key(bin)) || (to != 3 && !bin.is_empty()) || arg.trim().is_empty() {
+            if to > 6
+                || (to == 3 && !instr::valid_key(bin))
+                || (to != 3 && !bin.is_empty())
+                || arg.trim().is_empty()
+            {
                 return Err(RecordError::Kind { at });
             }
             Entry::Arg(to, bin, arg)
@@ -960,9 +1032,12 @@ impl<'b> OutputsRef<'b> {
             // A malformed directive may emit both a note and an error. Bound
             // notes separately so those diagnostics can always round-trip.
             if section <= 9 {
-                let count = usize::try_from(n).map_err(|_| RecordError::Length { at, value: u64::from(n) })?;
+                let count = usize::try_from(n)
+                    .map_err(|_| RecordError::Length { at, value: u64::from(n) })?;
                 let budget = if section == 9 { MAX_DIRECTIVES } else { remaining };
-                remaining = budget.checked_sub(count).ok_or(RecordError::Length { at, value: u64::from(n) })?;
+                remaining = budget
+                    .checked_sub(count)
+                    .ok_or(RecordError::Length { at, value: u64::from(n) })?;
             }
             let start = cur.at;
             let mut previous: Option<&str> = None;
@@ -988,7 +1063,8 @@ impl<'b> OutputsRef<'b> {
             }
             previous = Some(name);
         }
-        let stored_section = (bytes.get(stored_at..cur.at).ok_or(RecordError::Short { at: stored_at })?, n);
+        let stored_section =
+            (bytes.get(stored_at..cur.at).ok_or(RecordError::Short { at: stored_at })?, n);
         let n = cur.u32()?;
         let c_states = (cur.at, n);
         for _ in 0..n {
@@ -1022,7 +1098,8 @@ impl<'b> OutputsRef<'b> {
         for _ in 0..n {
             let at = cur.at;
             let tree = c_tree_entry(bytes, &mut cur)?;
-            if tree.request >= requests || last_request.is_some_and(|last| last >= tree.request)
+            if tree.request >= requests
+                || last_request.is_some_and(|last| last >= tree.request)
                 || !(tree.cwd == "/" || tree.cwd.strip_prefix('/').is_some_and(valid_output_name))
             {
                 return Err(RecordError::CInput { at });
@@ -1030,7 +1107,12 @@ impl<'b> OutputsRef<'b> {
             last_request = Some(tree.request);
             let mut last_name: Option<&str> = None;
             for (name, value) in tree.env() {
-                if name.is_empty() || name.contains('=') || name.contains('\0') || value.contains('\0') || last_name.is_some_and(|last| last >= name) {
+                if name.is_empty()
+                    || name.contains('=')
+                    || name.contains('\0')
+                    || value.contains('\0')
+                    || last_name.is_some_and(|last| last >= name)
+                {
                     return Err(RecordError::CInput { at });
                 }
                 last_name = Some(name);
@@ -1051,7 +1133,8 @@ impl<'b> OutputsRef<'b> {
             let from = index.u64()?;
             let len_at = index.at;
             let len = record_len(index.u64()?, len_at)?;
-            if last.is_some_and(|last| last >= digest) || from != crate::wire_len(cur.at - c_blobs) {
+            if last.is_some_and(|last| last >= digest) || from != crate::wire_len(cur.at - c_blobs)
+            {
                 return Err(RecordError::CInput { at });
             }
             if snap_digest(cur.take(len)?).as_slice() != digest {
@@ -1062,7 +1145,18 @@ impl<'b> OutputsRef<'b> {
         if cur.at != bytes.len() {
             return Err(RecordError::Trailing { at: cur.at });
         }
-        let opened = OutputsRef { bytes, out_dir, sections, stored_section, c_states, c_at, c_trees, c_bytes, c_blobs, area: None };
+        let opened = OutputsRef {
+            bytes,
+            out_dir,
+            sections,
+            stored_section,
+            c_states,
+            c_at,
+            c_trees,
+            c_bytes,
+            c_blobs,
+            area: None,
+        };
         let mut inline = opened.files().peekable();
         for file in opened.stored() {
             while inline.peek().is_some_and(|(name, _)| *name < file.name) {
@@ -1145,8 +1239,12 @@ impl<'b> OutputsRef<'b> {
                 core::cmp::Ordering::Less => lo = mid + 1,
                 core::cmp::Ordering::Greater => hi = mid,
                 core::cmp::Ordering::Equal => {
-                    let from = usize::try_from(u64::from_le_bytes(one.get(32..40)?.try_into().ok()?)).ok()?;
-                    let len = usize::try_from(u64::from_le_bytes(one.get(40..48)?.try_into().ok()?)).ok()?;
+                    let from =
+                        usize::try_from(u64::from_le_bytes(one.get(32..40)?.try_into().ok()?))
+                            .ok()?;
+                    let len =
+                        usize::try_from(u64::from_le_bytes(one.get(40..48)?.try_into().ok()?))
+                            .ok()?;
                     let start = self.c_blobs.checked_add(from)?;
                     return self.bytes.get(start..start.checked_add(len)?);
                 }
@@ -1220,11 +1318,16 @@ impl<'b> OutputsRef<'b> {
         match file {
             OutFileRef::Inline(bytes) => Ok(bytes),
             OutFileRef::Stored(stored) => {
-                let area = self.area.ok_or(StoredError { sha256: *stored.sha256, why: StoredWhy::NoArea })?;
+                let area = self
+                    .area
+                    .ok_or(StoredError { sha256: *stored.sha256, why: StoredWhy::NoArea })?;
                 let bytes = area.bytes(&stored)?;
                 let found = crate::wire_len(bytes.len());
                 if found != stored.len {
-                    return Err(StoredError { sha256: *stored.sha256, why: StoredWhy::Length { found } });
+                    return Err(StoredError {
+                        sha256: *stored.sha256,
+                        why: StoredWhy::Length { found },
+                    });
                 }
                 Ok(bytes)
             }
@@ -1261,7 +1364,8 @@ impl<'b> OutputsRef<'b> {
     }
 
     fn pairs(&self, section: usize) -> impl Iterator<Item = (&'b str, &'b str)> + 'b {
-        self.entries(section).filter_map(|e| if let Entry::Pair(a, b) = e { Some((a, b)) } else { None })
+        self.entries(section)
+            .filter_map(|e| if let Entry::Pair(a, b) = e { Some((a, b)) } else { None })
     }
 
     pub fn check_cfgs(&self) -> impl Iterator<Item = &'b str> + 'b {
@@ -1277,12 +1381,14 @@ impl<'b> OutputsRef<'b> {
     }
 
     pub fn link_search(&self) -> impl Iterator<Item = (SearchKind, &'b str)> + 'b {
-        self.entries(4).filter_map(|e| if let Entry::Search(k, p) = e { Some((k, p)) } else { None })
+        self.entries(4)
+            .filter_map(|e| if let Entry::Search(k, p) = e { Some((k, p)) } else { None })
     }
 
     /// (target code, bin, arg).
     pub fn link_args(&self) -> impl Iterator<Item = (u8, &'b str, &'b str)> + 'b {
-        self.entries(5).filter_map(|e| if let Entry::Arg(t, b, a) = e { Some((t, b, a)) } else { None })
+        self.entries(5)
+            .filter_map(|e| if let Entry::Arg(t, b, a) = e { Some((t, b, a)) } else { None })
     }
 
     pub fn metadata(&self) -> impl Iterator<Item = (&'b str, &'b str)> + 'b {
@@ -1298,7 +1404,8 @@ impl<'b> OutputsRef<'b> {
     }
 
     pub fn notes(&self) -> impl Iterator<Item = (u32, NoteKind, &'b str)> + 'b {
-        self.entries(9).filter_map(|e| if let Entry::Note(l, k, t) = e { Some((l, k, t)) } else { None })
+        self.entries(9)
+            .filter_map(|e| if let Entry::Note(l, k, t) = e { Some((l, k, t)) } else { None })
     }
 
     /// The inline files, (name, bytes), sorted by name; the stored ones are [`Self::stored`].
@@ -1327,16 +1434,24 @@ impl<'b> OutputsRef<'b> {
         self.env().for_each(|(a, b)| out.env.push((own(a), own(b))));
         self.link_libs().for_each(|it| out.link_libs.push(own(it)));
         self.link_search().for_each(|(k, p)| out.link_search.push((k, own(p))));
-        self.link_args().for_each(|(to, bin, arg)| out.link_args.push(LinkArg { to, bin: own(bin), arg: own(arg) }));
+        self.link_args().for_each(|(to, bin, arg)| {
+            out.link_args.push(LinkArg { to, bin: own(bin), arg: own(arg) })
+        });
         self.metadata().for_each(|(a, b)| out.metadata.push((own(a), own(b))));
         self.warnings().for_each(|it| out.warnings.push(own(it)));
         self.errors().for_each(|it| out.errors.push(own(it)));
-        self.notes().for_each(|(line, kind, key)| out.notes.push(Note { line, kind, key: own(key) }));
+        self.notes()
+            .for_each(|(line, kind, key)| out.notes.push(Note { line, kind, key: own(key) }));
         for (name, bytes) in self.files() {
             out.files.push(OutFile { name: own(name), bytes: <[_]>::to_vec(bytes) });
         }
         for stored in self.stored() {
-            out.stored.push(StoredFile { name: own(stored.name), len: stored.len, mode: stored.mode, sha256: *stored.sha256 });
+            out.stored.push(StoredFile {
+                name: own(stored.name),
+                len: stored.len,
+                mode: stored.mode,
+                sha256: *stored.sha256,
+            });
         }
         out
     }
@@ -1350,7 +1465,9 @@ impl<'b> OutputsRef<'b> {
         }
         for state in 0..self.c_state_count() {
             let entries = {
-                Vec::from_iter(self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)))
+                Vec::from_iter(
+                    self.c_state(state).into_iter().flatten().map(|(name, snap)| (own(name), snap)),
+                )
             };
             out.c_states.push(CState { entries });
         }

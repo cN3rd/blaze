@@ -285,7 +285,6 @@ pub fn write<P: WriterIn>(view: &View<'_>, out: &mut Writer<P>) -> u64 {
 
 /// `view` encoded into an explicit caller allocator (`alloc::vec::Vec<u8, A>`).
 pub fn to_bytes_in(view: &View<'_>) -> alloc::vec::Vec<u8> {
-
     let mut out = Writer::new(blaze_format::WriterOpts {
         schema: SCHEMA,
         alloc: blaze_format::Own,
@@ -314,17 +313,13 @@ pub fn encode_packed(view: &View<'_>) -> Result<alloc::vec::Vec<u8>, ReadError> 
 }
 
 /// Decodes only BZLP01, with no input alignment requirement.
-pub fn decode_packed(
-    buffer: &[u8],
-) -> Result<Func, ReadError> {
+pub fn decode_packed(buffer: &[u8]) -> Result<Func, ReadError> {
     pack_wire::unpack_lir_in(buffer).map_err(ReadError::Packed)
 }
 
 /// Decodes BZLP01 directly into `alloc`. Uncompressed records are read in place when
 /// 16-byte aligned (`blaze_format::ALIGN`) and copied into aligned scratch otherwise.
-pub fn read_to_func_in(
-    buffer: &[u8],
-) -> Result<Func, ReadError> {
+pub fn read_to_func_in(buffer: &[u8]) -> Result<Func, ReadError> {
     if buffer.starts_with(pack_wire::MAGIC) {
         return decode_packed(buffer);
     }
@@ -684,7 +679,6 @@ mod tests {
     use crate::tests::{must_err, must_ok, must_some};
     use crate::{BlockKind, Builder, Full, builder::Variadic, func::Conv};
 
-
     #[test]
     fn section_writer_requires_ordered_complete_sections() {
         let mut bytes = alloc::vec::Vec::new();
@@ -725,7 +719,6 @@ mod tests {
         assert_eq!(bytes.get(16..section_header_len(2)), Some(&[0u8; 32][..]));
     }
 
-
     #[test]
     fn owned_reader_detects_both_encodings_even_at_unaligned_offsets() {
         let mut builder = Builder::<Full>::new(64);
@@ -748,10 +741,7 @@ mod tests {
                 shifted.resize(offset, 0);
                 shifted.extend_from_slice(bytes);
             };
-            assert_eq!(
-                must_ok(read_to_func_in(&shifted[offset..])).view(),
-                view
-            );
+            assert_eq!(must_ok(read_to_func_in(&shifted[offset..])).view(), view);
         }
     }
 

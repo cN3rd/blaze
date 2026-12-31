@@ -86,7 +86,10 @@ fn walk(code: &[u8], end: u64, entry: u64) -> Walk {
     let (mut sp, mut x17, mut hs, mut reached) = (entry - 16, 0u64, false, 0u64);
     let mut pc = FRAME_AT;
     for _ in 0..(8 * 4096 + 64) {
-        assert!(pc + 4 <= end, "the frame's words run to {pc}, past the {end} bytes of instructions");
+        assert!(
+            pc + 4 <= end,
+            "the frame's words run to {pc}, past the {end} bytes of instructions"
+        );
         reached = reached.max(pc + 4);
         let w = word(code, pc);
         let mut next = pc + 4;
@@ -105,7 +108,10 @@ fn walk(code: &[u8], end: u64, entry: u64) -> Walk {
         } else if w == 0xf900_03ff {
             touched.push(sp);
         } else if w & 0xffc0_03ff == 0xd140_0231 {
-            x17 = must_some_msg(x17.checked_sub(u64::from((w >> 10) & 0xfff) << 12), "the tail's count never goes below zero");
+            x17 = must_some_msg(
+                x17.checked_sub(u64::from((w >> 10) & 0xfff) << 12),
+                "the tail's count never goes below zero",
+            );
         } else if w & 0xffc0_03ff == 0xf140_023f {
             hs = x17 >= u64::from((w >> 10) & 0xfff) << 12;
         } else if w & 0xff00_001f == 0x5400_0002 {
@@ -129,7 +135,10 @@ fn under_a_step(what: &str, walk: &Walk, lowest: u64) {
         let (above, below) = (pair[0], pair[1]);
         assert!(below < above, "{what}: the writes go down");
         let gap = above - (below + 8);
-        assert!(gap < u64::from(PROBE_STEP), "{what}: {gap} bytes untouched between writes at {above:#x} and {below:#x}");
+        assert!(
+            gap < u64::from(PROBE_STEP),
+            "{what}: {gap} bytes untouched between writes at {above:#x} and {below:#x}"
+        );
     }
     let last = *must_some_msg(walk.touched.last(), "the `stp` wrote");
     let rest = last - lowest;
@@ -153,23 +162,48 @@ fn the_probe_tail_is_inside_the_record_instructions() {
             let at = b.data_addr(row);
             b.load(Ty::I8, Flags::NONE, at, 1, MemAttrs::default())
         });
-        let (record, insts, _) = emit_record_up_to(must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"), &Nameless, &crate::RoutinePlaces::NONE, ISA, BULK_INLINE_MOST)
-            .unwrap_or_else(|why| panic!("a {slot}-byte slot's function emits as a record: {why}"));
+        let (record, insts, _) = emit_record_up_to(
+            must_ok_msg(blaze_lir::verify(func.view()), "the test's function is LIR"),
+            &Nameless,
+            &crate::RoutinePlaces::NONE,
+            ISA,
+            BULK_INLINE_MOST,
+        )
+        .unwrap_or_else(|why| panic!("a {slot}-byte slot's function emits as a record: {why}"));
         let code = &record.code[..];
         let insts = u64::from(insts);
         let code_len = must_ok(u64::try_from(code.len()));
-        assert!(insts % 4 == 0 && insts <= code_len, "{insts} bytes of instructions in {}", code.len());
+        assert!(
+            insts % 4 == 0 && insts <= code_len,
+            "{insts} bytes of instructions in {}",
+            code.len()
+        );
         let after = code_len - insts;
-        assert!(after <= 3 + 15, "a {slot}-byte slot: {after} bytes follow the instructions, more than the 3-byte row with padding");
+        assert!(
+            after <= 3 + 15,
+            "a {slot}-byte slot: {after} bytes follow the instructions, more than the 3-byte row with padding"
+        );
         let first = word(code, FRAME_AT);
-        assert_eq!(first & 0xfc00_0000, 0x1400_0000, "a {slot}-byte slot's prologue word is a `b`: {first:#010x}");
-        assert_eq!(word(code, FRAME_AT + 4), enc_probe::NOP, "a {slot}-byte slot's second word is a `nop`");
+        assert_eq!(
+            first & 0xfc00_0000,
+            0x1400_0000,
+            "a {slot}-byte slot's prologue word is a `b`: {first:#010x}"
+        );
+        assert_eq!(
+            word(code, FRAME_AT + 4),
+            enc_probe::NOP,
+            "a {slot}-byte slot's second word is a `nop`"
+        );
         let walk = walk(code, insts, entry);
         assert!(walk.reached <= insts, "the tail ends inside the instructions");
         let frame = walk.touched[0] - walk.sp;
-        assert!(frame > u64::from(slot), "a {slot}-byte slot's tail moves `sp` by its frame ({frame})");
+        assert!(
+            frame > u64::from(slot),
+            "a {slot}-byte slot's tail moves `sp` by its frame ({frame})"
+        );
         under_a_step(&format!("a {slot}-byte slot"), &walk, walk.sp);
-        blaze_tier::record::seal(record).unwrap_or_else(|why| panic!("a {slot}-byte slot's record does not seal: {why}"));
+        blaze_tier::record::seal(record)
+            .unwrap_or_else(|why| panic!("a {slot}-byte slot's record does not seal: {why}"));
     }
     println!("the probe tail lies inside the record's instructions");
 }
@@ -184,14 +218,26 @@ fn the_probe_tail_is_inside_the_record_instructions() {
 #[test]
 fn an_over_aligned_frame_counts_its_rounding() {
     let small = must_ok_msg(emitted(framed(1040, 10).view(), &[]), "emits");
-    assert_eq!(word(&small.bytes, FRAME_AT), enc::sub_imm(SP, SP, 0, true), "a 2048-byte frame keeps its first `sub`");
-    assert_eq!(word(&small.bytes, FRAME_AT + 4), enc::sub_imm(SP, SP, 2048, false), "a 2048-byte frame keeps its second `sub`");
+    assert_eq!(
+        word(&small.bytes, FRAME_AT),
+        enc::sub_imm(SP, SP, 0, true),
+        "a 2048-byte frame keeps its first `sub`"
+    );
+    assert_eq!(
+        word(&small.bytes, FRAME_AT + 4),
+        enc::sub_imm(SP, SP, 2048, false),
+        "a 2048-byte frame keeps its second `sub`"
+    );
 
     let entry: u64 = 1 << 40;
     let code = must_ok_msg(emitted(framed(3072, 10).view(), &[]), "emits");
     let bytes = &code.bytes;
     let first = word(bytes, FRAME_AT);
-    assert_eq!(first & 0xfc00_0000, 0x1400_0000, "a 4080-byte frame aligned to 1 KiB is probed: {first:#010x}");
+    assert_eq!(
+        first & 0xfc00_0000,
+        0x1400_0000,
+        "a 4080-byte frame aligned to 1 KiB is probed: {first:#010x}"
+    );
     let walk = walk(bytes, must_ok(u64::try_from(bytes.len())), entry);
     assert_eq!(walk.sp, entry - 16 - 4080, "the tail moves `sp` by the frame");
     // The rounding to 1 KiB drops at most 1008 bytes more, untouched.

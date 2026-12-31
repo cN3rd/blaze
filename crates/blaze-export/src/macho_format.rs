@@ -1,7 +1,7 @@
 //! Mach-O constants and export trie encoding, independent of native C images.
 
-use alloc::vec::Vec;
 use crate::bytes;
+use alloc::vec::Vec;
 
 /// `BIND_SPECIAL_DYLIB_FLAT_LOOKUP` (-2) in `dyld_chained_import_addend64`'s 16-bit
 /// `lib_ordinal` (dyld reads a value above 0xFFF0 as a negative special ordinal): every import is
@@ -58,16 +58,24 @@ pub(crate) fn encode_export_trie<'n>(
     };
     let node_count = |n: usize| {
         u32::try_from(n).map_err(|cause| TrieError::Integer {
-            what: "export trie node count", len: u64::try_from(n).unwrap_or(u64::MAX), cause,
+            what: "export trie node count",
+            len: u64::try_from(n).unwrap_or(u64::MAX),
+            cause,
         })
     };
     let mut previous: Option<&[u8]> = None;
     for &(name, _, at) in entries.iter() {
         if name.is_empty() || name.contains(&0) {
-            return Err(TrieError::Shape { what: "an export name that is empty or holds a NUL", at });
+            return Err(TrieError::Shape {
+                what: "an export name that is empty or holds a NUL",
+                at,
+            });
         }
         if previous.map_or(false, |p| p >= name) {
-            return Err(TrieError::Shape { what: "exports not sorted by name, or one name twice", at });
+            return Err(TrieError::Shape {
+                what: "exports not sorted by name, or one name twice",
+                at,
+            });
         }
         previous = Some(name);
     }
@@ -87,7 +95,8 @@ pub(crate) fn encode_export_trie<'n>(
                 let leaf = node_count(nodes.len())?;
                 nodes.try_reserve(1).map_err(TrieError::Alloc)?;
                 nodes.push(Node { terminal, edges: Vec::new() });
-                let parent = nodes.get_mut(node)
+                let parent = nodes
+                    .get_mut(node)
                     .ok_or(TrieError::Shape { what: "export trie parent missing", at })?;
                 parent.edges.push(Edge { label: rest, child: leaf });
                 break;
@@ -96,14 +105,16 @@ pub(crate) fn encode_export_trie<'n>(
             let next_child = if common < edge.label.len() {
                 // Split the edge at the common prefix: a new node takes the edge's tail.
                 let mid = node_count(nodes.len())?;
-                let bad_prefix = || TrieError::Shape { what: "export trie prefix exceeds edge", at };
+                let bad_prefix =
+                    || TrieError::Shape { what: "export trie prefix exceeds edge", at };
                 let head = edge.label.get(..common).ok_or_else(bad_prefix)?;
                 let tail = edge.label.get(common..).ok_or_else(bad_prefix)?;
                 nodes.try_reserve(1).map_err(TrieError::Alloc)?;
                 let mut edges = crate::error::reserved::<Edge<'n>>(2).map_err(TrieError::Alloc)?;
                 edges.push(Edge { label: tail, child: edge.child });
                 nodes.push(Node { terminal: None, edges });
-                let branch = nodes.get_mut(node)
+                let branch = nodes
+                    .get_mut(node)
                     .and_then(|n| n.edges.as_mut_slice().last_mut())
                     .ok_or(TrieError::Shape { what: "export trie edge index out of bounds", at })?;
                 *branch = Edge { label: head, child: mid };
@@ -111,10 +122,13 @@ pub(crate) fn encode_export_trie<'n>(
             } else {
                 edge.child
             };
-            rest = rest.get(common..).ok_or(TrieError::Shape { what: "export trie prefix exceeds name", at })?;
+            rest = rest
+                .get(common..)
+                .ok_or(TrieError::Shape { what: "export trie prefix exceeds name", at })?;
             node = node_index(next_child, "export trie node index")?;
             if rest.is_empty() {
-                let cur = nodes.get_mut(node)
+                let cur = nodes
+                    .get_mut(node)
                     .ok_or(TrieError::Shape { what: "export trie node missing", at })?;
                 if cur.terminal.is_some() {
                     return Err(TrieError::Shape { what: "one export name twice", at });
@@ -132,7 +146,9 @@ pub(crate) fn encode_export_trie<'n>(
     while let Some(n) = stack.pop() {
         order.push(n);
         let n_idx = node_index(n, "export trie node index")?;
-        let cur = nodes.get(n_idx).ok_or(TrieError::Shape { what: "export trie node missing", at: u64::from(n) })?;
+        let cur = nodes
+            .get(n_idx)
+            .ok_or(TrieError::Shape { what: "export trie node missing", at: u64::from(n) })?;
         if cur.edges.len() > usize::from(u8::MAX) {
             return Err(TrieError::TooLarge {
                 what: "an export trie node's one-byte child count",
@@ -146,7 +162,9 @@ pub(crate) fn encode_export_trie<'n>(
     }
     let leb_len = |value| {
         u64::try_from(leb128::write::unsigned_len(value)).map_err(|cause| TrieError::Integer {
-            what: "export trie ULEB width", len: u64::MAX, cause,
+            what: "export trie ULEB width",
+            len: u64::MAX,
+            cause,
         })
     };
     let info_len = |node: &Node<'_>| -> Result<u64, TrieError> {
@@ -161,7 +179,10 @@ pub(crate) fn encode_export_trie<'n>(
     let total = loop {
         passes += 1;
         if passes > TRIE_PASSES {
-            return Err(TrieError::Shape { what: "the export trie's offsets did not settle", at: 0 });
+            return Err(TrieError::Shape {
+                what: "the export trie's offsets did not settle",
+                at: 0,
+            });
         }
         let mut at = 0u64;
         let mut changed = false;
@@ -170,7 +191,9 @@ pub(crate) fn encode_export_trie<'n>(
             let Some(node) = nodes.get(n_idx) else {
                 return Err(TrieError::Shape { what: "export trie node out of bounds", at: 0 });
             };
-            let slot = offset.get_mut(n_idx).ok_or(TrieError::Shape { what: "export trie offset missing", at })?;
+            let slot = offset
+                .get_mut(n_idx)
+                .ok_or(TrieError::Shape { what: "export trie offset missing", at })?;
             if *slot != at {
                 *slot = at;
                 changed = true;
@@ -179,13 +202,20 @@ pub(crate) fn encode_export_trie<'n>(
             at += leb_len(info)? + info + 1;
             for e in node.edges.iter() {
                 let child_idx = node_index(e.child, "export trie child index")?;
-                let child_off = offset.get(child_idx).copied().ok_or(TrieError::Shape { what: "export trie child offset missing", at: u64::from(e.child) })?;
+                let child_off = offset.get(child_idx).copied().ok_or(TrieError::Shape {
+                    what: "export trie child offset missing",
+                    at: u64::from(e.child),
+                })?;
                 let label_len = u64::try_from(e.label.len()).unwrap_or(u64::MAX);
                 let child_width = leb_len(child_off)?;
-                at = at.checked_add(label_len)
+                at = at
+                    .checked_add(label_len)
                     .and_then(|n| n.checked_add(1 + child_width))
                     .filter(|&n| n <= u64::from(u32::MAX))
-                    .ok_or(TrieError::TooLarge { what: "the export trie's 32-bit size", len: u64::MAX })?;
+                    .ok_or(TrieError::TooLarge {
+                        what: "the export trie's 32-bit size",
+                        len: u64::MAX,
+                    })?;
             }
         }
         if at > u64::from(u32::MAX) {
@@ -196,7 +226,11 @@ pub(crate) fn encode_export_trie<'n>(
         }
     };
 
-    let total_usize = usize::try_from(total).map_err(|cause| TrieError::Integer { what: "export trie size", len: total, cause })?;
+    let total_usize = usize::try_from(total).map_err(|cause| TrieError::Integer {
+        what: "export trie size",
+        len: total,
+        cause,
+    })?;
     let mut trie = Vec::<u8>::new();
     trie.try_reserve(total_usize).map_err(TrieError::Alloc)?;
     for &n in order.iter() {
@@ -219,13 +253,19 @@ pub(crate) fn encode_export_trie<'n>(
             trie.extend_from_slice(e.label);
             trie.push(0);
             let child_idx = node_index(e.child, "export trie child index")?;
-            let child_off = offset.get(child_idx).copied().ok_or(TrieError::Shape { what: "export trie child offset missing", at: u64::from(e.child) })?;
+            let child_off = offset.get(child_idx).copied().ok_or(TrieError::Shape {
+                what: "export trie child offset missing",
+                at: u64::from(e.child),
+            })?;
             bytes::uleb(&mut trie, child_off);
         }
     }
     let written = u64::try_from(trie.len()).unwrap_or(u64::MAX);
     if written != total {
-        return Err(TrieError::Shape { what: "the export trie's size changed between its measure and its write", at: total });
+        return Err(TrieError::Shape {
+            what: "the export trie's size changed between its measure and its write",
+            at: total,
+        });
     }
     Ok(trie)
 }

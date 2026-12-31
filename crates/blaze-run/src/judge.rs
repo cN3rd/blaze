@@ -52,7 +52,6 @@
 //! H([`JudgeFinding::key_input`]): the kind, the base test id and both checkouts (D), computed by
 //! the driver.
 
-
 use core::fmt;
 
 use alloc::vec::Vec;

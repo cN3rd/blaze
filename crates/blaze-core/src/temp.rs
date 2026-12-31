@@ -54,7 +54,8 @@ impl TempDir {
     /// fit in its address (104 bytes on macOS, 108 on Linux), which a long `TMPDIR` (macOS's
     /// `/var/folders/...`, a Nix shell's) leaves no room for. Reserve at least nine bytes
     /// on Unix for the separator, socket filename and terminating NUL.
-    #[cfg(test)] pub(crate) fn for_socket(prefix: &str) -> io::Result<TempDir> {
+    #[cfg(test)]
+    pub(crate) fn for_socket(prefix: &str) -> io::Result<TempDir> {
         let short = Path::new("/tmp");
         match short.is_dir() {
             true => TempDir::new_in(short, prefix, true),
@@ -69,13 +70,14 @@ impl TempDir {
                 use std::sync::atomic::{AtomicU64, Ordering};
 
                 // #[expect(
-//                     blaze::process_static,
-//                     reason = "monotonic per-process temp-dir sequence counter mixed with OS CSPRNG"
-//                 )]
+                //                     blaze::process_static,
+                //                     reason = "monotonic per-process temp-dir sequence counter mixed with OS CSPRNG"
+                //                 )]
                 static MADE: AtomicU64 = AtomicU64::new(0);
                 let mut bytes = [0; 8];
-                getrandom::fill(&mut bytes)
-                    .map_err(|e| named(base, "could not obtain random bytes", io::Error::other(e)))?;
+                getrandom::fill(&mut bytes).map_err(|e| {
+                    named(base, "could not obtain random bytes", io::Error::other(e))
+                })?;
                 Ok((MADE.fetch_add(1, Ordering::Relaxed), u64::from_ne_bytes(bytes)))
             }
             #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
@@ -95,7 +97,10 @@ impl TempDir {
             || prefix.contains("..")
             || (cfg!(windows) && prefix.contains(':'))
         {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid temporary directory prefix"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid temporary directory prefix",
+            ));
         }
         if !base.is_dir() {
             std::fs::create_dir_all(base).map_err(|e| named(base, "could not be made", e))?;
@@ -110,7 +115,10 @@ impl TempDir {
             };
             #[cfg(unix)]
             if compact && path.as_os_str().len() >= 96 {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "socket directory path too long"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "socket directory path too long",
+                ));
             }
             #[cfg(unix)]
             let created = {
@@ -143,7 +151,6 @@ impl TempDir {
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
-
 }
 
 impl AsRef<Path> for TempDir {
@@ -177,7 +184,11 @@ impl Drop for TempDir {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => {
                 // Drop may already be unwinding. A failed diagnostic must not panic.
-                let _ = writeln!(io::stderr().lock(), "blaze: {} could not be removed: {e}", self.path.display());
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "blaze: {} could not be removed: {e}",
+                    self.path.display()
+                );
             }
         }
     }
@@ -210,7 +221,8 @@ mod tests {
         assert_ne!(first.path(), sibling.path());
         assert_eq!(sibling.path().parent(), Some(base.as_path()));
         drop(sibling);
-        let exhausted = TempDir::new_in_with_nonce(&base, "dir-", false, || Ok((1, 1))).unwrap_err();
+        let exhausted =
+            TempDir::new_in_with_nonce(&base, "dir-", false, || Ok((1, 1))).unwrap_err();
         assert_eq!(exhausted.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(ok(std::fs::read(marker)), b"keep");
     }
@@ -218,8 +230,9 @@ mod tests {
     #[test]
     fn a_failed_nonce_does_not_create_a_predictable_directory() {
         let root = TempDir::for_test("temp-nonce-");
-        let err = TempDir::new_in_with_nonce(root.path(), "dir-", false, || Err(io::Error::other("rng")))
-            .unwrap_err();
+        let err =
+            TempDir::new_in_with_nonce(root.path(), "dir-", false, || Err(io::Error::other("rng")))
+                .unwrap_err();
         assert_eq!(err.to_string(), "rng");
         assert_eq!(ok(std::fs::read_dir(root.path())).count(), 0);
     }
@@ -229,7 +242,10 @@ mod tests {
         let root = TempDir::for_test("temp-prefix-");
         let base = root.join("missing");
         for prefix in ["a/b", "a\\b", "a..b", "a\0b"] {
-            assert_eq!(TempDir::new_in(&base, prefix, false).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(
+                TempDir::new_in(&base, prefix, false).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
         }
         assert!(!base.exists());
     }

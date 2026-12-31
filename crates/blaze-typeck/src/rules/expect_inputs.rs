@@ -105,7 +105,9 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         // Per input: `HasType(t)` binds the formal to `t`; `RvalueLikeUnsized(t)` is the
         // argument's hint only (`rvalue_hint`: `str`, a slice, a trait object, or an unsized tail).
         let mut hints = alloc::vec::Vec::<Option<Expectation>>::new();
-        ({  hints.try_reserve(crate::u32_to_usize(n).min(super::MAX_INITIAL_CAPACITY)) }).map_err(crate::AllocationCause::from).map_err(table_alloc)?;
+        ({ hints.try_reserve(crate::u32_to_usize(n).min(super::MAX_INITIAL_CAPACITY)) })
+            .map_err(crate::AllocationCause::from)
+            .map_err(table_alloc)?;
         let outer_ev = self.active_inferred_err_var();
         let mut probe_has_error = false;
         let fits = self.probe(|m| -> Result<bool, Stop> {
@@ -122,7 +124,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                     continue;
                 }
                 let one = m.mk_list(&[resolved])?;
-                let says_nothing = m.ty.list_has_infer_since(one, mark) || matches!(m.ty.view(resolved), TyView::Error);
+                let says_nothing = m.ty.list_has_infer_since(one, mark)
+                    || matches!(m.ty.view(resolved), TyView::Error);
                 let hint = if says_nothing { None } else { Some(m.rvalue_hint(resolved)?) };
                 hints.push(hint);
             }
@@ -133,7 +136,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
             // `str: Sized` when `&Box<str>` should instead deref-coerce to `&str`).
             // `RvalueLikeUnsized` hints (e.g. `Box::new(|x| ..)` expected as `Box<dyn Fn(..)>`)
             // never bind the formal, so they are always kept.
-            if output_has_infer && hints.iter().any(|h| matches!(h, Some(Expectation::HasType(_)))) {
+            if output_has_infer && hints.iter().any(|h| matches!(h, Some(Expectation::HasType(_))))
+            {
                 let errors_before = m.errors;
                 m.select()?;
                 probe_has_error = m.errors > errors_before;
@@ -160,7 +164,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
                         None => self.unsized_arg_hints.push((arg, t)),
                     }
                 }
-                Some(Expectation::HasType(_) | Expectation::None | Expectation::Castable(_)) | None => {}
+                Some(Expectation::HasType(_) | Expectation::None | Expectation::Castable(_))
+                | None => {}
             }
         }
         Ok(())

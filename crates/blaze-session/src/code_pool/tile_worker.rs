@@ -1,16 +1,17 @@
 //! A worker owns its slab and its backlog across maker epochs. Only sealed,
 //! independently owned records leave the worker on the completion channel.
 
+use arrayvec::ArrayVec;
 use blaze_build::compiled_world::CompiledWorldView;
 use blaze_ladder::front2::program::WorldBridge;
 use blaze_ladder::front2::source::NamesSource;
-use arrayvec::ArrayVec;
 use blaze_scope::items_record::{ItemPrefix, ItemReadError};
 use blaze_scope::resolve::At;
 
 use super::{
-    CompileRequest, EntryBuffer, ItemKey, Make, Maker, NamesRecords, Order, PoolGrant, RecordsProgram,
-    RecvError, RowKind, RunError, SharedLazyFront, Typing, WalkError, WalkInbox, WorldImage,
+    CompileRequest, EntryBuffer, ItemKey, Make, Maker, NamesRecords, Order, PoolGrant,
+    RecordsProgram, RecvError, RowKind, RunError, SharedLazyFront, Typing, WalkError, WalkInbox,
+    WorldImage,
 };
 
 const CLUSTER_MAX: usize = 16;
@@ -51,7 +52,9 @@ impl core::fmt::Display for TileError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Receive(why) => write!(f, "tile receive failed: {why:?}"),
-            Self::Identity(index, why) => write!(f, "invalid tile item identity at row {index}: {why:?}"),
+            Self::Identity(index, why) => {
+                write!(f, "invalid tile item identity at row {index}: {why:?}")
+            }
             Self::Ordinal(index) => write!(f, "tile item row {index} exceeds u32"),
             Self::EmptyBatch => f.write_str("empty tile batch after receiving a job"),
             Self::BatchCapacity => f.write_str("tile batch exceeded its capacity"),
@@ -68,13 +71,18 @@ fn declaration(names: NamesRecords<'_>, item: ItemKey) -> Result<Option<Location
         return Ok(None);
     }
     let prefix = item.0.to_be_bytes();
-    let Some(krate) = blaze_ladder::front2::program::lazy::key_crate(names.records, item) else { return Ok(None) };
+    let Some(krate) = blaze_ladder::front2::program::lazy::key_crate(names.records, item) else {
+        return Ok(None);
+    };
     if !names.lang_crates.contains(&krate) {
         return Ok(None);
     }
     let Some(record) = names.records.items_record(krate) else { return Ok(None) };
     let ItemPrefix::One(index) = record.find_item_prefix(&prefix) else { return Ok(None) };
-    let Some(row) = record.identity_at(index).map_err(|why| TileError::Identity(index, why))? else { return Ok(None) };
+    let Some(row) = record.identity_at(index).map_err(|why| TileError::Identity(index, why))?
+    else {
+        return Ok(None);
+    };
     let file = match row.at {
         Some(At::File(file)) => file,
         Some(At::Expansion(_)) | None => u32::MAX,
@@ -87,7 +95,11 @@ fn declaration(names: NamesRecords<'_>, item: ItemKey) -> Result<Option<Location
     }))
 }
 
-fn locality(world: Option<&WorldImage<'_>>, names: NamesRecords<'_>, item: ItemKey) -> Result<Option<Location>, TileError> {
+fn locality(
+    world: Option<&WorldImage<'_>>,
+    names: NamesRecords<'_>,
+    item: ItemKey,
+) -> Result<Option<Location>, TileError> {
     let home = match world {
         Some(WorldImage::Framed(view)) => location(view, item),
         Some(WorldImage::Live(view)) => location(view, item),
@@ -103,7 +115,10 @@ fn locality(world: Option<&WorldImage<'_>>, names: NamesRecords<'_>, item: ItemK
 /// keys first, then permute the much larger requests in place. Pop from the
 /// end, retaining FIFO order among equal items. Unknown rows stay in
 /// dispatch order within their crate.
-fn cluster<J>(batch: &mut Batch<J>, locality: impl Fn(&J) -> Result<(ItemKey, Option<Location>), TileError>) -> Result<(), TileError> {
+fn cluster<J>(
+    batch: &mut Batch<J>,
+    locality: impl Fn(&J) -> Result<(ItemKey, Option<Location>), TileError>,
+) -> Result<(), TileError> {
     if batch.len() < 2 {
         return Ok(());
     }
@@ -148,7 +163,8 @@ impl<G, B> WalkInbox<'_, G, B> {
             let first = match wait {
                 Some(deadline) => self.jobs.recv(deadline),
                 None => self.jobs.try_recv(),
-            }.map_err(TileError::Receive)?;
+            }
+            .map_err(TileError::Receive)?;
             self.batch.try_push(first).map_err(|_| TileError::BatchCapacity)?;
             while !self.batch.is_full() {
                 let Ok(job) = self.jobs.try_recv() else { break };
@@ -165,14 +181,19 @@ impl<G, B> WalkInbox<'_, G, B> {
 
     /// Only extend a soft epoch through jobs already in this bounded batch.
     pub(super) fn continues_cluster(
-        &self, current: ItemKey, world: Option<&WorldImage<'_>>, names: NamesRecords<'_>,
+        &self,
+        current: ItemKey,
+        world: Option<&WorldImage<'_>>,
+        names: NamesRecords<'_>,
     ) -> Result<bool, TileError> {
         let Some(next) = self.batch.as_slice().last() else { return Ok(false) };
         let next = next.order.tabled;
         if current.0 >> 64 != next.0 >> 64 {
             return Ok(false);
         }
-        let Some(id) = locality(world, names, current)?.and_then(|row| row.module) else { return Ok(false) };
+        let Some(id) = locality(world, names, current)?.and_then(|row| row.module) else {
+            return Ok(false);
+        };
         Ok(locality(world, names, next)?.and_then(|row| row.module) == Some(id))
     }
 
@@ -222,7 +243,8 @@ pub(super) fn make<'n, G, T: Typing<RecordsProgram<'n>>>(
     match order.kind {
         RowKind::Instance => {
             maker.set_checked_body_digest(order.checked_body_digest);
-            maker.make_instance_in(grant, order.tabled, name, entry)
+            maker
+                .make_instance_in(grant, order.tabled, name, entry)
                 .map_err(|why| WalkError::Make { tabled: order.tabled, why })
         }
         RowKind::Static | RowKind::ThreadLocal => order.make(maker, grant, name, entry),
@@ -244,15 +266,18 @@ mod tests {
             let module = u32::try_from(ticket / 2 % 2).expect("cluster index");
             let item = ItemKey((krate << 64) | (ticket as u128));
             // Both the item key and the insertion ordinal oppose source order.
-            let id = builder.push_outline(OutlineRow {
-                item_key: item.0,
-                parent_item: u32::MAX,
-                file_id: u32::try_from(ticket / 8).expect("cluster index"),
-                span_start: u32::try_from(CLUSTER_MAX - ticket).expect("cluster index"),
-                span_len: 1,
-                ..Default::default()
-            }).expect("outline");
-            builder.push_name(NameRow { item_id: id.0, module_id: module, ..Default::default() })
+            let id = builder
+                .push_outline(OutlineRow {
+                    item_key: item.0,
+                    parent_item: u32::MAX,
+                    file_id: u32::try_from(ticket / 8).expect("cluster index"),
+                    span_start: u32::try_from(CLUSTER_MAX - ticket).expect("cluster index"),
+                    span_len: 1,
+                    ..Default::default()
+                })
+                .expect("outline");
+            builder
+                .push_name(NameRow { item_id: id.0, module_id: module, ..Default::default() })
                 .expect("module");
             jobs.try_push((item, ticket)).expect("within cap");
         }

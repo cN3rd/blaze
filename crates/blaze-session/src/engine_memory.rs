@@ -92,7 +92,11 @@ pub(crate) fn with_copying_route<R>(run: impl FnOnce() -> R) -> R {
     run()
 }
 
-pub(crate) fn profile(ledger: &Ledger, names: Option<&NamesStage<'_>>, into: &mut impl core::fmt::Write) {
+pub(crate) fn profile(
+    ledger: &Ledger,
+    names: Option<&NamesStage<'_>>,
+    into: &mut impl core::fmt::Write,
+) {
     let world = names.and_then(|stage| stage.names.as_ref());
     for stage in Stage::ALL {
         if !ledger.merged_stages[stage.index()] {
@@ -100,7 +104,11 @@ pub(crate) fn profile(ledger: &Ledger, names: Option<&NamesStage<'_>>, into: &mu
         }
         let put = ledger.lines[stage.index()];
         let read = ledger.reads[stage.index()];
-        let _ = writeln!(into, "memory ({stage:?}) (bytes): records put {} (copied {}) · records read {} (copied {})", put.bytes, put.copy_bytes, read.bytes, read.copied);
+        let _ = writeln!(
+            into,
+            "memory ({stage:?}) (bytes): records put {} (copied {}) · records read {} (copied {})",
+            put.bytes, put.copy_bytes, read.bytes, read.copied
+        );
         if let (Stage::Names, Some(world)) = (stage, world) {
             let (crates, lists, payloads) = world.held();
             let _ = writeln!(

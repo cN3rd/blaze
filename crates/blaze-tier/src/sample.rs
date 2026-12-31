@@ -2,8 +2,8 @@
 //! profile and startup records. Records are keyed by instance SYMBOLS (names that survive edits)
 //! and hold no address and no time (point 6).
 
-use blaze_code::record::Symbol;
 use alloc::vec::Vec;
+use blaze_code::record::Symbol;
 
 /// One sample, as the sampler writes it into its ring: on macOS the control thread with the
 /// program thread suspended (`thread_suspend` + `thread_get_state`); on Linux the

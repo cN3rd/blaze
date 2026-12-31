@@ -40,10 +40,22 @@ pub(crate) const RULE: Module = Module {
     version: 2,
     exempt: TestBits::ANY,
     kinds: &[
-        Kind { name: "eq", message: "a name compared to its spelling decides what it is: decide by what it resolves to (a lang item, a def id, a built-in's id), or put a language-defined spelling in a `#![blaze::spelling_table = \"..\"]` file" },
-        Kind { name: "pattern", message: "a name matched against its spelling decides what it is: match what it resolves to, or put a language-defined spelling in a `#![blaze::spelling_table = \"..\"]` file" },
-        Kind { name: "method", message: "a name's text tested for a prefix, suffix or part decides what it is by spelling: decide by what it resolves to" },
-        Kind { name: "table", message: "a table of identifier spellings decides names by spelling: it belongs in a file marked `#![blaze::spelling_table = \"<why>\"]`, or the names it holds are resolved instead" },
+        Kind {
+            name: "eq",
+            message: "a name compared to its spelling decides what it is: decide by what it resolves to (a lang item, a def id, a built-in's id), or put a language-defined spelling in a `#![blaze::spelling_table = \"..\"]` file",
+        },
+        Kind {
+            name: "pattern",
+            message: "a name matched against its spelling decides what it is: match what it resolves to, or put a language-defined spelling in a `#![blaze::spelling_table = \"..\"]` file",
+        },
+        Kind {
+            name: "method",
+            message: "a name's text tested for a prefix, suffix or part decides what it is by spelling: decide by what it resolves to",
+        },
+        Kind {
+            name: "table",
+            message: "a table of identifier spellings decides names by spelling: it belongs in a file marked `#![blaze::spelling_table = \"<why>\"]`, or the names it holds are resolved instead",
+        },
     ],
 };
 
@@ -54,23 +66,76 @@ const TABLE: u8 = 3;
 
 /// The `_`-parts of a binding or accessor name that say it holds a name.
 const NAME_PARTS: [&str; 16] = [
-    "name", "names", "ident", "idents", "seg", "segs", "segment", "segments", "path", "paths", "symbol", "symbols", "sym",
-    "syms", "krate", "crate",
+    "name", "names", "ident", "idents", "seg", "segs", "segment", "segments", "path", "paths",
+    "symbol", "symbols", "sym", "syms", "krate", "crate",
 ];
 
 /// Accessors passed over between a name and the comparison (`seg.ident.as_str()`): they give
 /// the text of what they are called on, and say nothing of it themselves.
-const ACCESSORS: [&str; 7] = ["as_str", "as_ref", "text", "to_string", "deref", "borrow", "as_bytes"];
-
+const ACCESSORS: [&str; 7] =
+    ["as_str", "as_ref", "text", "to_string", "deref", "borrow", "as_bytes"];
 
 /// Rust's keywords (strict, reserved and weak, every edition): spellings the language defines,
 /// which a comparison may decide by.
 const KEYWORDS: [&str; 58] = [
-    "_", "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn",
-    "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self",
-    "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "abstract", "become", "box",
-    "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "gen", "union", "raw",
-    "safe", "macro_rules", "uniq",
+    "_",
+    "as",
+    "async",
+    "await",
+    "break",
+    "const",
+    "continue",
+    "crate",
+    "dyn",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "fn",
+    "for",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "pub",
+    "ref",
+    "return",
+    "self",
+    "Self",
+    "static",
+    "struct",
+    "super",
+    "trait",
+    "true",
+    "type",
+    "unsafe",
+    "use",
+    "where",
+    "while",
+    "abstract",
+    "become",
+    "box",
+    "do",
+    "final",
+    "macro",
+    "override",
+    "priv",
+    "typeof",
+    "unsized",
+    "virtual",
+    "yield",
+    "try",
+    "gen",
+    "union",
+    "raw",
+    "safe",
+    "macro_rules",
+    "uniq",
 ];
 
 /// Fused single-pass entry point for `==` / `!=` comparisons.
@@ -81,12 +146,22 @@ pub(crate) fn check_eq(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
 
 /// Fused single-pass entry point for spelling keywords and string-test methods.
 #[inline]
-pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, word_id: u16, class: u64) {
+pub(crate) fn check_word(
+    view: &View<'_, '_>,
+    sink: &mut Sink<'_>,
+    i: usize,
+    word_id: u16,
+    class: u64,
+) {
     match word_id {
-        W_MATCHES if view.punct(i + 1, b'!') && view.punct(i + 2, b'(') => matches_call(view, sink, i + 2),
+        W_MATCHES if view.punct(i + 1, b'!') && view.punct(i + 2, b'(') => {
+            matches_call(view, sink, i + 2)
+        }
         W_MATCH => match_arms(view, sink, i),
         W_CONST | W_STATIC => table(view, sink, i),
-        _ if (class & WC_MOD_SPELLING_METHOD) != 0 && view.punct(i.wrapping_sub(1), b'.') => method(view, sink, i),
+        _ if (class & WC_MOD_SPELLING_METHOD) != 0 && view.punct(i.wrapping_sub(1), b'.') => {
+            method(view, sink, i)
+        }
         _ => {}
     }
 }
@@ -94,11 +169,16 @@ pub(crate) fn check_word(view: &View<'_, '_>, sink: &mut Sink<'_>, i: usize, wor
 /// `a == b` / `a != b` with the operator's first token at `op`.
 fn comparison(view: &View<'_, '_>, sink: &mut Sink<'_>, op: usize) {
     // Not the tail of a longer operator (`<==` is no Rust; a `=` before is another operator).
-    if op > 0 && view.touching(op - 1) && matches!(view.kind(op - 1), Some(crate::engine::K::P(b'=' | b'!' | b'<' | b'>'))) {
+    if op > 0
+        && view.touching(op - 1)
+        && matches!(view.kind(op - 1), Some(crate::engine::K::P(b'=' | b'!' | b'<' | b'>')))
+    {
         return;
     }
     let right = op + 2;
-    let site = |lit: usize| Span::new(view.tok(op).map_or(0, |t| t.start), view.tok(lit).map_or(0, |t| t.end));
+    let site = |lit: usize| {
+        Span::new(view.tok(op).map_or(0, |t| t.start), view.tok(lit).map_or(0, |t| t.end))
+    };
     if op > 0 && spelled(view, right) && names_a_name(view, op - 1, 0) {
         sink.report(site(right), EQ);
         return;
@@ -124,9 +204,7 @@ fn matches_call(view: &View<'_, '_>, sink: &mut Sink<'_>, open: usize) {
 fn match_arms(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) {
     let Some((j, last)) = super::string_dispatch::match_head(view, at) else { return };
     let floor = if last < at { 0 } else { at + 1 };
-    if !names_a_name(view, last, floor)
-        || (view.after_pipe(at) && !view.direct_pipe_input(last))
-    {
+    if !names_a_name(view, last, floor) || (view.after_pipe(at) && !view.direct_pipe_input(last)) {
         return;
     }
     let Some(close) = view.closing(j) else { return };
@@ -135,7 +213,10 @@ fn match_arms(view: &View<'_, '_>, sink: &mut Sink<'_>, at: usize) {
     let mut k = j + 1;
     // Bounded: each turn moves `k` forward; a bracket below the arms' depth jumps to its close.
     while k < close {
-        let arm_start = view.punct(k - 1, b'{') || view.punct(k - 1, b',') || view.punct(k - 1, b'}') || view.punct(k - 1, b'|');
+        let arm_start = view.punct(k - 1, b'{')
+            || view.punct(k - 1, b',')
+            || view.punct(k - 1, b'}')
+            || view.punct(k - 1, b'|');
         if arm_start && spelled(view, k) && pattern_end(view, k + 1) {
             sink.report(view.span(k, k), PATTERN);
         }
@@ -254,7 +335,8 @@ pub(crate) fn identifier_like(text: &str) -> bool {
     }
     body.split("::").all(|segment| {
         let mut bytes = segment.bytes();
-        matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_')) && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
+            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
     })
 }
 
@@ -348,22 +430,28 @@ mod tests {
 
     #[test]
     fn eq_by_spelling() {
-        assert_eq!(found(R, "fn f() { if name == \"format_args\" {} }", FILE), [("eq", "== \"format_args\"")]);
+        assert_eq!(
+            found(R, "fn f() { if name == \"format_args\" {} }", FILE),
+            [("eq", "== \"format_args\"")]
+        );
         assert_eq!(kinds(R, "fn f() { let b = seg.ident.as_str() != \"core\"; }"), ["eq"]);
         assert_eq!(kinds(R, "fn f() { let b = item.name() == \"serde\"; }"), ["eq"]);
         assert_eq!(kinds(R, "fn f() { let b = \"core\" == seg.ident.as_str(); }"), ["eq"]);
         assert_eq!(kinds(R, "fn f() { let b = self.krate == \"std\"; }"), ["eq"]);
         assert_eq!(kinds(R, "fn f() { let b = macro_name == \"core::panic\"; }"), ["eq"]);
         // Accepted controls: the operand names no name; the literal is no identifier; a keyword.
-        none(R, &[
-            "fn f() { let b = kind == \"format_args\"; }",
-            "fn f() { let b = name == \"a b\"; }",
-            "fn f() { let b = name == \"\"; }",
-            "fn f() { let b = seg == \"self\"; }",
-            "fn f() { let b = name.len() == 3; }",
-            "fn f() { let b = path == \"Cargo.toml\"; }",
-            "fn f() { let b = tok.text() == \"core\"; }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() { let b = kind == \"format_args\"; }",
+                "fn f() { let b = name == \"a b\"; }",
+                "fn f() { let b = name == \"\"; }",
+                "fn f() { let b = seg == \"self\"; }",
+                "fn f() { let b = name.len() == 3; }",
+                "fn f() { let b = path == \"Cargo.toml\"; }",
+                "fn f() { let b = tok.text() == \"core\"; }",
+            ],
+        );
         // Test code is not read: `exempt: TestBits::ANY` in `RULE` (set it to NONE and this
         // flips).
         let test = crate::Scope::file(crate::TestBits::ATTR, false, false);
@@ -387,38 +475,65 @@ mod tests {
         ] {
             assert!(found(R, src, scope).is_empty());
         }
-        assert_eq!(found(R, "fn f() { let b = matches!(seg, \"core\" | \"std\"); }", FILE), [("pattern", "\"core\""), ("pattern", "\"std\"")]);
-        assert_eq!(kinds(R, "fn f() { match text_of_name(x) { \"serde\" => 1, \"clap\" | \"thiserror\" => 2, _ => 0 } }"), ["pattern", "pattern", "pattern"]);
+        assert_eq!(
+            found(R, "fn f() { let b = matches!(seg, \"core\" | \"std\"); }", FILE),
+            [("pattern", "\"core\""), ("pattern", "\"std\"")]
+        );
+        assert_eq!(
+            kinds(
+                R,
+                "fn f() { match text_of_name(x) { \"serde\" => 1, \"clap\" | \"thiserror\" => 2, _ => 0 } }"
+            ),
+            ["pattern", "pattern", "pattern"]
+        );
         assert_eq!(kinds(R, "fn f() { match krate { \"core\" if x => 1, _ => 0 } }"), ["pattern"]);
-        none(R, &[
-            "fn f() { let b = matches!(kind, \"core\" | \"std\"); }",
-            "fn f() { match op { \"core\" => 1, _ => 0 } }",
-            "fn f() { match name { x => \"core\", } }",
-            "fn f() { match name { \"a b\" => 1, _ => 0 } }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() { let b = matches!(kind, \"core\" | \"std\"); }",
+                "fn f() { match op { \"core\" => 1, _ => 0 } }",
+                "fn f() { match name { x => \"core\", } }",
+                "fn f() { match name { \"a b\" => 1, _ => 0 } }",
+            ],
+        );
     }
 
     #[test]
     fn methods_by_spelling() {
-        assert_eq!(found(R, "fn f() { let b = path.ends_with(\"::fmt\"); }", FILE), [("method", "ends_with(\"::fmt\")")]);
-        assert_eq!(kinds(R, "fn f() { let b = sym.as_str().starts_with(\"blaze_\"); }"), ["method"]);
+        assert_eq!(
+            found(R, "fn f() { let b = path.ends_with(\"::fmt\"); }", FILE),
+            [("method", "ends_with(\"::fmt\")")]
+        );
+        assert_eq!(
+            kinds(R, "fn f() { let b = sym.as_str().starts_with(\"blaze_\"); }"),
+            ["method"]
+        );
         assert_eq!(kinds(R, "fn f() { let b = name.strip_prefix(\"core::\"); }"), ["method"]);
-        none(R, &[
-            "fn f() { let b = line.starts_with(\"core\"); }",
-            "fn f() { let b = path.ends_with(\".rs\"); }",
-            "fn f() { let b = name.starts_with(prefix); }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f() { let b = line.starts_with(\"core\"); }",
+                "fn f() { let b = path.ends_with(\".rs\"); }",
+                "fn f() { let b = name.starts_with(prefix); }",
+            ],
+        );
     }
 
     #[test]
     fn tables_need_the_mark() {
-        assert_eq!(found(R, "const BUILTINS: &[&str] = &[\"format_args\", \"concat\"];", FILE), [("table", "BUILTINS")]);
+        assert_eq!(
+            found(R, "const BUILTINS: &[&str] = &[\"format_args\", \"concat\"];", FILE),
+            [("table", "BUILTINS")]
+        );
         assert_eq!(kinds(R, "static ROOTS: [(&str, u8); 1] = [(\"core\", 0)];"), ["table"]);
-        none(R, &[
-            "const WORDS: &[&str] = &[\"two words\", \"a-b\"];",
-            "const ONE: &str = \"core\";",
-            "const N: [u8; 2] = [1, 2];",
-        ]);
+        none(
+            R,
+            &[
+                "const WORDS: &[&str] = &[\"two words\", \"a-b\"];",
+                "const ONE: &str = \"core\";",
+                "const N: [u8; 2] = [1, 2];",
+            ],
+        );
         // The named escape: the file mark (with its reason) turns the rule off for the file;
         // without a reason it marks nothing. Removing `SPELLING_TABLE`'s check in `check` flips
         // the first.

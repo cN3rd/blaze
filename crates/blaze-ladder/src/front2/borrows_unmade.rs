@@ -44,7 +44,10 @@ pub enum HeadClass {
     Cycle,
     NeedMade,
     KeyClash,
-    Item { why: WhyClass, at: Option<(u32, u32)> },
+    Item {
+        why: WhyClass,
+        at: Option<(u32, u32)>,
+    },
     /// A need's frozen head was not filed (heads.rs `HeadError::Seed`).
     Seed,
     /// A frozen head's record could not be filed (heads.rs `HeadError::Filed`).
@@ -91,7 +94,9 @@ impl HeadClass {
             HeadError::Item(_, why) => {
                 let (why, at) = match why.as_ref() {
                     Why::Need(_) => (WhyClass::Need, None),
-                    Why::Unsupported(what, r) | Why::UnsupportedIn(what, _, r) => (WhyClass::Unsupported(what), range_of(r)),
+                    Why::Unsupported(what, r) | Why::UnsupportedIn(what, _, r) => {
+                        (WhyClass::Unsupported(what), range_of(r))
+                    }
                     Why::Program(_, r) => (WhyClass::Program, range_of(r)),
                     Why::Resolve(_, r) => (WhyClass::Resolve, range_of(r)),
                     Why::NoCheckerType(_, r) => (WhyClass::NoCheckerType, range_of(r)),
@@ -123,7 +128,10 @@ mod tests {
     fn head_class_keeps_the_why() {
         let key = blaze_ids::id::ItemKey(blaze_ids::id::ContentId([7; 32]));
         let e = HeadError::item(key, Why::Unsupported("a field type", Range::new(3, 9)));
-        assert_eq!(HeadClass::of(&e), HeadClass::Item { why: WhyClass::Unsupported("a field type"), at: Some((3, 9)) });
+        assert_eq!(
+            HeadClass::of(&e),
+            HeadClass::Item { why: WhyClass::Unsupported("a field type"), at: Some((3, 9)) }
+        );
         assert_eq!(HeadClass::of(&HeadError::NoText(key)), HeadClass::NoText);
         assert_ne!(HeadClass::of(&HeadError::Cfg(key)), HeadClass::of(&HeadError::NoText(key)));
     }

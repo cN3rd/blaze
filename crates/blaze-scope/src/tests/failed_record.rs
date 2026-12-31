@@ -12,7 +12,6 @@
 
 use std::format;
 
-
 use super::entry::{Texts, input};
 use crate::graph::Sysroot;
 use crate::names_record::{NamesRecord, NamesRecordError, Verified, encode};
@@ -40,23 +39,33 @@ fn the_failed_calls_reason_round_trips_through_the_names_record() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates: [CrateInput<'static>; 1] = [input("maker", "/maker/lib.rs", &[])];
-    let names = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, bump).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, bump)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let c = names.crates()[0];
     let (call, path, failed) = c
         .notes
         .iter()
         .find_map(|note| match note {
-            NamesNote::Expand { call, note: ExpandNote::Failed { path, failed }, .. } => Some((*call, *path, failed)),
+            NamesNote::Expand { call, note: ExpandNote::Failed { path, failed }, .. } => {
+                Some((*call, *path, failed))
+            }
             _ => None,
         })
         .expect("`make!(struct foo)` failed, and the solve noted it");
     let written = encode(c).unwrap_or_else(|e| panic!("encode: {e:?}"));
     let bytes = aligned(&written, bump);
-    let record = NamesRecord::open(Verified::check(bytes).unwrap_or_else(|e| panic!("check: {e:?}")));
-    let row = record.failed(call).unwrap_or_else(|e| panic!("failed: {e:?}")).expect("a failed call's row is in the record");
+    let record =
+        NamesRecord::open(Verified::check(bytes).unwrap_or_else(|e| panic!("check: {e:?}")));
+    let row = record
+        .failed(call)
+        .unwrap_or_else(|e| panic!("failed: {e:?}"))
+        .expect("a failed call's row is in the record");
     assert_eq!((row.call, row.path), (call, path));
     assert_eq!(row.path, "make");
-    assert!(matches!(&row.why, crate::call_refusal::CallRefusal::Failed(kept) if kept == failed), "the reason read back is the solve's");
+    assert!(
+        matches!(&row.why, crate::call_refusal::CallRefusal::Failed(kept) if kept == failed),
+        "the reason read back is the solve's"
+    );
     assert_eq!(format!("{}", row.why), format!("{failed}"));
     assert!(format!("{}", row.why).contains("no rule of the macro's 1 matched"), "{}", row.why);
 

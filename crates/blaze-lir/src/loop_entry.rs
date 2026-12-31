@@ -57,7 +57,7 @@
 //!
 //! Work lists only, no recursion. Every list is in the caller's allocator.
 
-use core::{fmt};
+use core::fmt;
 
 use crate::{GuardedVec, guard_filled, scratch_vec};
 
@@ -210,7 +210,6 @@ pub struct OsrPlan {
     headers: alloc::vec::Vec<OsrHeaderDesc>,
     live: alloc::vec::Vec<LiveKey>,
     work: OsrPlanWork,
-
 }
 
 impl Drop for OsrPlan {
@@ -351,7 +350,6 @@ pub fn plan_osr_entries(
     inst_block: &[u32],
     max_live: usize,
 ) -> Result<OsrPlan, LoopEntryError> {
-
     let mut plan = OsrPlan {
         headers: alloc::vec::Vec::new(),
         live: alloc::vec::Vec::new(),
@@ -411,7 +409,6 @@ fn osr_cfg(
     ord_pos: &[u32],
     work: &mut OsrPlanWork,
 ) -> Result<OsrCfg, LoopEntryError> {
-
     let n = view.blocks();
     let cfg = crate::cfg::CfgAnalysis::build(view);
     if !cfg.dom_settled {
@@ -546,12 +543,7 @@ struct Buckets {
 
 impl Buckets {
     fn new(n: usize) -> Self {
-
-        Self {
-            offsets: guard_filled(n, 0),
-            pairs: scratch_vec(0),
-            data: scratch_vec(0),
-        }
+        Self { offsets: guard_filled(n, 0), pairs: scratch_vec(0), data: scratch_vec(0) }
     }
 
     fn push(&mut self, row: u32, block: u32) -> Result<(), LoopEntryError> {
@@ -601,7 +593,6 @@ fn osr_uses(
     region: &[bool],
     work: &mut OsrPlanWork,
 ) -> Result<OsrUses, LoopEntryError> {
-
     let n = number(view.len())?;
     let mut values = Buckets::new(view.len());
     let mut slots = Buckets::new(view.slots.len());
@@ -689,7 +680,6 @@ fn walk_osr_keys(
     keys: &mut HeaderKeys,
     work: &mut OsrPlanWork,
 ) -> Result<(), LoopEntryError> {
-
     #[derive(Clone, Copy)]
     enum Source {
         InvalidSlot,
@@ -853,7 +843,6 @@ pub fn entry_variant_planted(
     live: &[LiveKey],
     plant: Plant,
 ) -> Result<Func, LoopEntryError> {
-
     let plant = if cfg!(test) { plant } else { Plant::None };
     let blocks = view.blocks();
     let h = header.index();
@@ -1102,11 +1091,7 @@ enum Row {
 }
 
 /// The keys read into rows: sorted, each once, each a value of a type with a word or a slot.
-fn rows(
-    view: &View<'_>,
-    live: &[LiveKey],
-) -> Result<GuardedVec<Row>, LoopEntryError> {
-
+fn rows(view: &View<'_>, live: &[LiveKey]) -> Result<GuardedVec<Row>, LoopEntryError> {
     let values = view.len();
     let mut rows = scratch_vec(live.len());
     let mut last: Option<u32> = None;
@@ -1162,10 +1147,7 @@ fn word_form(ty: Ty, ptr_bits: u32) -> Option<WordForm> {
 }
 
 /// Per instruction, its block.
-fn block_of(
-    view: &View<'_>,
-) -> Result<GuardedVec<u32>, LoopEntryError> {
-
+fn block_of(view: &View<'_>) -> Result<GuardedVec<u32>, LoopEntryError> {
     let mut of = guard_filled(view.len(), NONE);
     for b in 0..view.blocks() {
         for at in view.block(Block(number(b)?)) {
@@ -1212,11 +1194,7 @@ fn successors(
 }
 
 /// The blocks reached from `from`, itself included.
-fn reach(
-    view: &View<'_>,
-    from: u32,
-) -> Result<GuardedVec<bool>, LoopEntryError> {
-
+fn reach(view: &View<'_>, from: u32) -> Result<GuardedVec<bool>, LoopEntryError> {
     let mut seen = guard_filled(view.blocks(), false);
     let mut work = scratch_vec(0);
     write(&mut seen, index(from)?, true)?;
@@ -1720,8 +1698,7 @@ mod plan_tests {
         let func = must_ok_msg(b.finish_checked(), "sibling branches verify");
         let view = func.view();
         let defs = block_of(&view)?;
-        let plan =
-            plan_osr_entries(&view, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5], &defs, 1)?;
+        let plan = plan_osr_entries(&view, &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5], &defs, 1)?;
         assert_eq!(
             plan.headers(),
             &[

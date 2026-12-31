@@ -1,7 +1,6 @@
 //! A borrowed view of the call. Delimiter validation indexes the groups once, and fragment
 //! parses build parser words only for the windows they read.
 
-
 use crate::atoms::wide;
 
 use alloc::vec::Vec as CapVec;
@@ -12,7 +11,10 @@ use crate::{
     call::{Call, CallKind, Checked},
     error::{ExpandError, Stream, StreamError, Table},
     expansion::TokenOrigin,
-    tokens::{Delim, Edition, Ident, LitKind, Raw, Spacing, Token, TokenKind, TokenStream, WholeText, parser_edition},
+    tokens::{
+        Delim, Edition, Ident, LitKind, Raw, Spacing, Token, TokenKind, TokenStream, WholeText,
+        parser_edition,
+    },
 };
 
 const JOINT_QUOTE: TokenKind = TokenKind::Punct { char: '\'', spacing: Spacing::Joint };
@@ -71,14 +73,14 @@ pub(crate) struct View<'c> {
 
 impl<'c> View<'c> {
     /// Derive both the layout and the streams to index from the same call.
-    pub(crate) fn new(
-        call: &Call<'c>,
-    ) -> Result<View<'c>, ExpandError> {
+    pub(crate) fn new(call: &Call<'c>) -> Result<View<'c>, ExpandError> {
         let input = call.input();
         let args = call.attr_args();
         // Each stream fits separately. A combined attribute view must fit as well.
         let total = match call.kind {
-            CallKind::Attr { .. } => input.len().checked_add(4)
+            CallKind::Attr { .. } => input
+                .len()
+                .checked_add(4)
                 .and_then(|n| n.checked_add(args.map_or(0, TokenStream::len))),
             CallKind::FnLike { .. } | CallKind::Derive { .. } => Some(input.len()),
         };
@@ -151,9 +153,7 @@ impl<'c> View<'c> {
     }
 
     pub(crate) fn remaining(&self, level: Level) -> usize {
-        let suffix = |at: u32| {
-            self.positions.get(wide(at)).map_or(0, |pos| pos.suffix)
-        };
+        let suffix = |at: u32| self.positions.get(wide(at)).map_or(0, |pos| pos.suffix);
         if level.is_empty() { 0 } else { wide(suffix(level.at).saturating_sub(suffix(level.end))) }
     }
 
@@ -206,8 +206,10 @@ impl<'c> View<'c> {
     pub(crate) fn after_tree(&self, at: u32) -> u32 {
         match self.kind(at) {
             TokenKind::Open(_) => self.close_of(at).saturating_add(1),
-            TokenKind::Ident { .. } | TokenKind::Literal { .. }
-            | TokenKind::Punct { .. } | TokenKind::Close(_) => at.saturating_add(1),
+            TokenKind::Ident { .. }
+            | TokenKind::Literal { .. }
+            | TokenKind::Punct { .. }
+            | TokenKind::Close(_) => at.saturating_add(1),
         }
     }
 
@@ -242,8 +244,10 @@ impl<'c> View<'c> {
     pub(crate) fn char(&self, at: u32) -> Option<char> {
         match self.kind(at) {
             TokenKind::Punct { char, .. } => Some(char),
-            TokenKind::Ident { .. } | TokenKind::Literal { .. }
-            | TokenKind::Open(_) | TokenKind::Close(_) => None,
+            TokenKind::Ident { .. }
+            | TokenKind::Literal { .. }
+            | TokenKind::Open(_)
+            | TokenKind::Close(_) => None,
         }
     }
 
@@ -262,17 +266,24 @@ impl<'c> View<'c> {
                 (TokenKind::Ident { .. }, TokenKind::Ident { .. }) => {
                     Ident(def.text(tok)) == Ident(self.text(0))
                 }
-                (TokenKind::Literal { suffix_len: a, .. }, TokenKind::Literal { suffix_len: b, .. }) => {
-                    Ident::literal(def.text(tok), a) == Ident::literal(self.text(0), b)
-                }
+                (
+                    TokenKind::Literal { suffix_len: a, .. },
+                    TokenKind::Literal { suffix_len: b, .. },
+                ) => Ident::literal(def.text(tok), a) == Ident::literal(self.text(0), b),
                 (TokenKind::Punct { char: a, .. }, TokenKind::Punct { char: b, .. }) => a == b,
                 // An invisible group may hold what an earlier expansion matched.
                 (_, TokenKind::Open(Delim::Invisible)) => true,
                 (TokenKind::Open(_) | TokenKind::Close(_), _)
-                | (_, TokenKind::Close(_) | TokenKind::Open(Delim::Paren | Delim::Bracket | Delim::Brace))
+                | (
+                    _,
+                    TokenKind::Close(_)
+                    | TokenKind::Open(Delim::Paren | Delim::Bracket | Delim::Brace),
+                )
                 | (TokenKind::Ident { .. }, TokenKind::Literal { .. } | TokenKind::Punct { .. })
                 | (TokenKind::Literal { .. }, TokenKind::Ident { .. } | TokenKind::Punct { .. })
-                | (TokenKind::Punct { .. }, TokenKind::Ident { .. } | TokenKind::Literal { .. }) => false,
+                | (TokenKind::Punct { .. }, TokenKind::Ident { .. } | TokenKind::Literal { .. }) => {
+                    false
+                }
             },
         }
     }
@@ -283,7 +294,8 @@ impl<'c> View<'c> {
     }
 
     pub(super) fn lifetime_at(&self, at: u32, end: u32) -> bool {
-        end.saturating_sub(at) >= 2 && self.kind(at) == JOINT_QUOTE
+        end.saturating_sub(at) >= 2
+            && self.kind(at) == JOINT_QUOTE
             && matches!(self.kind(at + 1), TokenKind::Ident { .. })
     }
 
@@ -295,8 +307,14 @@ impl<'c> View<'c> {
             let window = &mut storage;
             window.clear();
             window.reserve(wide(to - from) + Tokens::PAD);
-            words_range(from, to, self.len(), |at| (self.kind(at), self.text(at), self.edition(at)),
-                |word| window.push(word), |_| {});
+            words_range(
+                from,
+                to,
+                self.len(),
+                |at| (self.kind(at), self.text(at), self.edition(at)),
+                |word| window.push(word),
+                |_| {},
+            );
             for _ in 0..Tokens::PAD {
                 window.push(Tokens::EOF_WORD);
             }
@@ -385,7 +403,10 @@ impl<'c> View<'c> {
         // usually ends in its large group, so leaving that out would only add a parse.
         let short = matches!(
             entry,
-            PrefixEntryPoint::Vis | PrefixEntryPoint::Ty | PrefixEntryPoint::Path | PrefixEntryPoint::MetaItem
+            PrefixEntryPoint::Vis
+                | PrefixEntryPoint::Ty
+                | PrefixEntryPoint::Path
+                | PrefixEntryPoint::MetaItem
         );
         let start = level.at;
         let first_counts =
@@ -440,7 +461,10 @@ impl<'c> View<'c> {
                     if depth == 2
                         && kind == SyntaxKind::PLUS
                         && second == Some(SyntaxKind::TYPE_BOUND_LIST)
-                        && matches!(root, Some(SyntaxKind::DYN_TRAIT_TYPE | SyntaxKind::IMPL_TRAIT_TYPE))
+                        && matches!(
+                            root,
+                            Some(SyntaxKind::DYN_TRAIT_TYPE | SyntaxKind::IMPL_TRAIT_TYPE)
+                        )
                     {
                         joins = Joins::Yes;
                     }
@@ -616,7 +640,9 @@ fn words_range<'s>(
     mut push_at: impl FnMut(u32),
 ) -> u32 {
     let mut len = 0;
-    let mut lifetime = from > 0 && from < to && matches!(token(from).0, TokenKind::Ident { .. })
+    let mut lifetime = from > 0
+        && from < to
+        && matches!(token(from).0, TokenKind::Ident { .. })
         && token(from - 1).0 == JOINT_QUOTE;
     // Invisible delimiters take no space. Mark the next emitted word at the source.
     let mut fragment = 0;
@@ -630,7 +656,10 @@ fn words_range<'s>(
             TokenKind::Punct { char: '\'', .. } => {
                 // Only a name can complete a lifetime. In particular, swallowing an
                 // invisible opener here would erase its FRAGMENT bit and unpair its close.
-                if kind == JOINT_QUOTE && at + 1 < n && matches!(token(at + 1).0, TokenKind::Ident { .. }) {
+                if kind == JOINT_QUOTE
+                    && at + 1 < n
+                    && matches!(token(at + 1).0, TokenKind::Ident { .. })
+                {
                     lifetime = true;
                     continue;
                 }
@@ -656,8 +685,8 @@ fn words_range<'s>(
                 } else if text.starts_with('\'') {
                     plain(SyntaxKind::LIFETIME_IDENT)
                 } else {
-                    let contextual =
-                        SyntaxKind::from_contextual_keyword(text, edition).unwrap_or(SyntaxKind::IDENT);
+                    let contextual = SyntaxKind::from_contextual_keyword(text, edition)
+                        .unwrap_or(SyntaxKind::IDENT);
                     parser::word(SyntaxKind::IDENT, contextual, edition)
                 }
             }
@@ -665,7 +694,9 @@ fn words_range<'s>(
                 let syntax = literal_kind(kind);
                 let mut word = plain(syntax);
                 if syntax == SyntaxKind::FLOAT_NUMBER
-                    && text.len().checked_sub(wide(suffix_len))
+                    && text
+                        .len()
+                        .checked_sub(wide(suffix_len))
                         .and_then(|end| text.get(..end))
                         .map_or(false, |number| !number.ends_with('.'))
                 {
@@ -707,8 +738,16 @@ fn literal_kind(kind: LitKind) -> SyntaxKind {
 }
 
 /// Whether two glued punctuations are the same characters.
-pub(crate) fn same_puncts(view: &View<'_>, at: u32, len: u8, def: Def<'_>, tok: DefTok, def_len: u8) -> bool {
-    len == def_len && (0..u32::from(len)).all(|i| view.char(at + i) == Some(def.char(DefTok(tok.0 + i))))
+pub(crate) fn same_puncts(
+    view: &View<'_>,
+    at: u32,
+    len: u8,
+    def: Def<'_>,
+    tok: DefTok,
+    def_len: u8,
+) -> bool {
+    len == def_len
+        && (0..u32::from(len)).all(|i| view.char(at + i) == Some(def.char(DefTok(tok.0 + i))))
 }
 
 #[cfg(test)]
@@ -724,7 +763,6 @@ mod tests {
 
     #[test]
     fn attribute_segments_keep_stream_indices_and_count_each_non_close_once() {
-
         let args = crate::ok(lex("[x]", Edition::E2021));
         let item = crate::ok(lex("{y}", Edition::E2021));
         let site = CallSite::root(Edition::E2021);
@@ -742,7 +780,8 @@ mod tests {
             assert_eq!((view.text(7), view.origin(7)), ("y", TokenOrigin::Input(1)));
             for at in 0..=view.len() {
                 for end in at..=view.len() {
-                    let n = (at..end).filter(|&i| !matches!(view.kind(i), TokenKind::Close(_))).count();
+                    let n =
+                        (at..end).filter(|&i| !matches!(view.kind(i), TokenKind::Close(_))).count();
                     assert_eq!(view.remaining(Level { at, end }), n);
                 }
             }
@@ -755,7 +794,6 @@ mod tests {
 
     #[test]
     fn validation_reports_the_input_before_the_earlier_argument_segment() {
-
         let site = CallSite::root(Edition::E2021);
         let mut args = TokenStream::new();
         crate::ok(args.push(TokenKind::Close(Delim::Brace), "", site.ctx));
@@ -773,7 +811,6 @@ mod tests {
 
     #[test]
     fn answers_are_checked_but_never_indexed_into_the_input() {
-
         let site = CallSite::root(Edition::E2021);
         let input = TokenStream::new();
         let good = crate::ok(lex("([x])", site.edition));
@@ -801,7 +838,6 @@ mod tests {
     /// tokens".
     #[test]
     fn a_fragment_costs_by_its_length_not_the_inputs() {
-
         let mut text = CapVec::<u8>::new();
         text.extend_from_slice(b"pub(crate) ");
         for _ in 0..40_000 {
@@ -819,7 +855,11 @@ mod tests {
         };
         let def = MacroDefinition::rules(body, at);
         let program = crate::ok(super::super::compile(&def));
-        let site = CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) };
+        let site = CallSite {
+            edition: Edition::E2021,
+            panic_edition: Edition::E2021,
+            ctx: Ctx::root(Edition::E2021),
+        };
         let call = Call::fn_like(&input, site);
         (|| {
             let mut engine = Engine::new(&program, Def::of(&def));
@@ -828,7 +868,11 @@ mod tests {
             let (end, error, _) = view.parse_fragment(&mut engine, PrefixEntryPoint::Vis, top);
             assert_eq!((end, error.is_none()), (4, true), "`pub(crate)` is the `vis`");
             let made = view.window.len() - Tokens::PAD;
-            assert!(made <= 16, "a `vis` of 4 tokens made {made} parser words of an input of {} tokens", view.len());
+            assert!(
+                made <= 16,
+                "a `vis` of 4 tokens made {made} parser words of an input of {} tokens",
+                view.len()
+            );
         })();
     }
 
@@ -878,7 +922,11 @@ mod tests {
             let mut offsets = CapVec::<u32>::new();
             let (whole, word_at) = (&mut words, &mut offsets);
             words_of(n, token, |word| whole.push(word), |at| word_at.push(at));
-            assert_eq!(&word_at[..5], &[0, 0, 1, 2, 3], "only the joint quote shares its name's word");
+            assert_eq!(
+                &word_at[..5],
+                &[0, 0, 1, 2, 3],
+                "only the joint quote shares its name's word"
+            );
             let mut windows = 0;
             for from in 0..n {
                 for to in from..=n {
@@ -887,7 +935,9 @@ mod tests {
                     words_range(from, to, n, token, |word| window.push(word), |_| {});
                     let mut expected = CapVec::<u32>::new();
                     let expected = &mut expected;
-                    expected.extend_from_slice(&whole[wide(word_at[wide(from)])..wide(word_at[wide(to)])]);
+                    expected.extend_from_slice(
+                        &whole[wide(word_at[wide(from)])..wide(word_at[wide(to)])],
+                    );
                     if toks[wide(from)].0 != open {
                         if let Some(first) = window.first_mut() {
                             *first &= !parser::FRAGMENT;

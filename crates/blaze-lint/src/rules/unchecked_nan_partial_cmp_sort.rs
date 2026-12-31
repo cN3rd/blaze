@@ -26,7 +26,7 @@ pub(crate) const RULE: Module = Module {
 
 /// The stream dispatches on the name after a dot or pipe, outside macros and attributes.
 pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
-    let unchecked = {  comparator(v, i) };
+    let unchecked = { comparator(v, i) };
     if unchecked.is_some() && !scope_track::is_locally_allowed(v, i, RULE.lint) {
         sink.report(v.span(i, i), 0);
     }
@@ -35,7 +35,8 @@ pub(crate) fn check_at(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
 /// Strip only groups enclosing the entire expression. In particular a guard or
 /// a statement before the comparison leaves a block outside the accepted grammar.
 fn ungroup(v: &View<'_, '_>, mut r: Range<usize>) -> Range<usize> {
-    while r.start < r.end && matches!(v.kind(r.start), Some(K::P(b'(' | b'{')))
+    while r.start < r.end
+        && matches!(v.kind(r.start), Some(K::P(b'(' | b'{')))
         && v.closing(r.start) == Some(r.end - 1)
     {
         r.start += 1;
@@ -45,8 +46,26 @@ fn ungroup(v: &View<'_, '_>, mut r: Range<usize>) -> Range<usize> {
 }
 
 fn total_scalar(v: &View<'_, '_>, at: usize) -> bool {
-    matches!(v.ident(at), Some("bool" | "char" | "str" | "usize" | "isize"
-        | "u8" | "u16" | "u32" | "u64" | "u128" | "i8" | "i16" | "i32" | "i64" | "i128"))
+    matches!(
+        v.ident(at),
+        Some(
+            "bool"
+                | "char"
+                | "str"
+                | "usize"
+                | "isize"
+                | "u8"
+                | "u16"
+                | "u32"
+                | "u64"
+                | "u128"
+                | "i8"
+                | "i16"
+                | "i32"
+                | "i64"
+                | "i128"
+        )
+    )
 }
 
 fn total_collection(v: &View<'_, '_>, mut at: usize) -> bool {
@@ -58,13 +77,18 @@ fn total_collection(v: &View<'_, '_>, mut at: usize) -> bool {
     if v.punct(at, b'[') {
         return total_scalar(v, at + 1) && v.punct(at + 2, b']');
     }
-    v.is_ident(at, "Vec") && v.punct(at + 1, b'<') && total_scalar(v, at + 2) && v.punct(at + 3, b'>')
+    v.is_ident(at, "Vec")
+        && v.punct(at + 1, b'<')
+        && total_scalar(v, at + 2)
+        && v.punct(at + 3, b'>')
 }
 
 /// Walk back only for a bare receiver and a direct comparison. Completed blocks
 /// cannot supply its binding. An ambiguous rebinding invalidates an outer type.
 fn total_receiver(v: &View<'_, '_>, method: usize) -> bool {
-    let Some(receiver) = method.checked_sub(2 + usize::from(v.after_pipe(method))) else { return false };
+    let Some(receiver) = method.checked_sub(2 + usize::from(v.after_pipe(method))) else {
+        return false;
+    };
     let Some(name) = v.path_ident(receiver) else { return false };
     let mut first = receiver;
     if first >= 2 && v.is_ident(first - 1, "mut") && v.punct(first - 2, b'&') {
@@ -77,10 +101,11 @@ fn total_receiver(v: &View<'_, '_>, method: usize) -> bool {
         // A single bar can also be binary OR. Only accept a closure boundary
         // when its opening bar starts a closure containing this call.
         if first > 0 && v.punct(first - 1, b'|') {
-            let open = (0..first - 1).rev().take(super::MAX_HEADER_STEPS)
-                .find(|&j| v.punct(j, b'|'));
+            let open =
+                (0..first - 1).rev().take(super::MAX_HEADER_STEPS).find(|&j| v.punct(j, b'|'));
             let limit = method.saturating_add(super::MAX_HEADER_STEPS).min(v.len());
-            if !open.and_then(|j| super::closure_end(v, j, limit)).is_some_and(|end| method <= end) {
+            if !open.and_then(|j| super::closure_end(v, j, limit)).is_some_and(|end| method <= end)
+            {
                 return false;
             }
         }
@@ -104,7 +129,8 @@ fn total_receiver(v: &View<'_, '_>, method: usize) -> bool {
             let before = at - usize::from(at > 0 && v.is_ident(at - 1, "mut"));
             let typed = v.punct(at + 1, b':') && !v.colons(at + 1);
             if before > 0 && v.is_ident(before - 1, "let") {
-                return typed && total_collection(v, at + 2)
+                return typed
+                    && total_collection(v, at + 2)
                     && super::func_scan::find_stmt_semi(v, at + 1, receiver).is_some();
             }
             if typed {
@@ -176,7 +202,8 @@ fn root<'u>(v: &View<'u, '_>, mut r: Range<usize>) -> Option<(&'u str, bool)> {
             r.start += 1;
         } else if r.end == r.start + 1 {
             return Some((v.path_ident(r.start)?, direct));
-        } else if r.end > r.start + 2 && v.punct(r.end - 2, b'.')
+        } else if r.end > r.start + 2
+            && v.punct(r.end - 2, b'.')
             && matches!(v.kind(r.end - 1), Some(K::Ident | K::Raw | K::Int))
         {
             direct = false;
@@ -207,7 +234,11 @@ fn comparator(v: &View<'_, '_>, method: usize) -> Option<()> {
     let mut start = open + 1;
     if v.after_pipe(method) && v.is_ident(start, "_") && v.punct(start + 1, b',') {
         start += 2;
-    } else if v.after_pipe(method) && end >= start + 2 && v.is_ident(end - 1, "_") && v.punct(end - 2, b',') {
+    } else if v.after_pipe(method)
+        && end >= start + 2
+        && v.is_ident(end - 1, "_")
+        && v.punct(end - 2, b',')
+    {
         end -= 2;
     }
     let closure = ungroup(v, start..end);
@@ -274,9 +305,16 @@ fn tie_breaker(v: &View<'_, '_>, op: &str, mut args: Range<usize>) -> Option<Ran
 }
 
 fn comparison(
-    v: &View<'_, '_>, cmp: Range<usize>, extraction: &str, args: Range<usize>, a: &str, b: &str,
+    v: &View<'_, '_>,
+    cmp: Range<usize>,
+    extraction: &str,
+    args: Range<usize>,
+    a: &str,
+    b: &str,
 ) -> Option<bool> {
-    if !((extraction == "unwrap" && args.is_empty()) || (extraction == "expect" && !args.is_empty())) {
+    if !((extraction == "unwrap" && args.is_empty())
+        || (extraction == "expect" && !args.is_empty()))
+    {
         return None;
     }
     let (lhs, comparison, mut rhs) = call(v, cmp)?;
@@ -293,12 +331,12 @@ fn comparison(
 
 #[cfg(test)]
 mod tests {
-use super::RULE;
+    use super::RULE;
     use crate::rules::tests::{FILE, found, none};
 
     #[test]
     fn distant_bindings_cannot_exempt_an_unchecked_comparator() {
-        { 
+        {
             let mut src = std::string::String::new();
             src.push_str("fn f(xs: &mut [i32]) {");
             for _ in 0..super::super::MAX_HEADER_STEPS {
@@ -314,9 +352,15 @@ use super::RULE;
     fn direct_unchecked_comparators() {
         for (text, method) in [
             ("fn f() { xs.sort_by(|a, b| a.partial_cmp(b).unwrap()); }", "sort_by"),
-            ("fn f() { xs.sort_unstable_by(|a,b| b.partial_cmp(a).expect(\"finite\")); }", "sort_unstable_by"),
-            ("fn f() { xs.as_mut_slice().sort_by::<_>(move |a: &f32, b: &f32| {\n\
-                (a /* μ */ .partial_cmp(b,)).unwrap()\n},); }", "sort_by"),
+            (
+                "fn f() { xs.sort_unstable_by(|a,b| b.partial_cmp(a).expect(\"finite\")); }",
+                "sort_unstable_by",
+            ),
+            (
+                "fn f() { xs.as_mut_slice().sort_by::<_>(move |a: &f32, b: &f32| {\n\
+                (a /* μ */ .partial_cmp(b,)).unwrap()\n},); }",
+                "sort_by",
+            ),
             ("fn f() { xs.sort_by(|a,b| (*a).key().partial_cmp(&b.key()).unwrap()); }", "sort_by"),
             ("fn f() { xs.sort_by((|a,b| a.0.partial_cmp(&b.0).unwrap())); }", "sort_by"),
             ("fn f() { xs.sort_by(|a,b| -> Ordering { a.partial_cmp(b).unwrap() }); }", "sort_by"),
@@ -327,22 +371,29 @@ use super::RULE;
             ("fn f() { xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap); }", "sort_by"),
             ("fn f() { xs.sort_by(|a,b| a.partial_cmp(b) |> expect(\"finite\")); }", "sort_by"),
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("unchecked-nan-partial-cmp-sort", method)], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("unchecked-nan-partial-cmp-sort", method)],
+                "{text}"
+            );
         }
     }
 
     #[test]
     fn total_element_types_only_exempt_direct_comparisons() {
-        none(RULE.rule, &[
-            "fn f(xs: &mut [i32]) { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-            "fn f(xs: &mut [i32]) { xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap()); }",
-            "fn f(mut xs: Vec<i32>) { &mut xs |> sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-            "fn f(xs: &mut [i32]) { run(|x| xs |> sort_by(|a,b| a.partial_cmp(b).unwrap())); }",
-            "fn f(xs: &mut [i32]) { consume(&xs); xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-            "fn f(xs: &mut Vec<u64>) { xs.sort_unstable_by(|a,b| b.partial_cmp(a).unwrap()); }",
-            "fn f() { let mut xs: Vec<char> = read(); xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-            "fn f() { let xs: &mut [bool] = read(); xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f(xs: &mut [i32]) { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+                "fn f(xs: &mut [i32]) { xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap()); }",
+                "fn f(mut xs: Vec<i32>) { &mut xs |> sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+                "fn f(xs: &mut [i32]) { run(|x| xs |> sort_by(|a,b| a.partial_cmp(b).unwrap())); }",
+                "fn f(xs: &mut [i32]) { consume(&xs); xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+                "fn f(xs: &mut Vec<u64>) { xs.sort_unstable_by(|a,b| b.partial_cmp(a).unwrap()); }",
+                "fn f() { let mut xs: Vec<char> = read(); xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+                "fn f() { let xs: &mut [bool] = read(); xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+            ],
+        );
         for text in [
             "fn f(xs: &mut [f32]) { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
             "fn f<T: PartialOrd>(xs: &mut [T]) { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
@@ -354,7 +405,11 @@ use super::RULE;
             "fn f(xs: &mut [i32]) { other | xs |> sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
             "fn f() { { let xs: Vec<i32> = read(); } xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("unchecked-nan-partial-cmp-sort", "sort_by")], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("unchecked-nan-partial-cmp-sort", "sort_by")],
+                "{text}"
+            );
         }
     }
 
@@ -366,43 +421,56 @@ use super::RULE;
             "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(move || { b.cmp(a).then(a.partial_cmp(b).unwrap()) },).reverse()); }",
             "fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap().then_with(|| a.cmp(b))); }",
         ] {
-            assert_eq!(found(RULE.rule, text, FILE), [("unchecked-nan-partial-cmp-sort", "sort_by")], "{text}");
+            assert_eq!(
+                found(RULE.rule, text, FILE),
+                [("unchecked-nan-partial-cmp-sort", "sort_by")],
+                "{text}"
+            );
         }
-        none(RULE.rule, &[
-            "fn f() { xs.sort_by(|a,b| a.id.cmp(&b.id).then_with(|| a.score.total_cmp(&b.score))); }",
-            "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(|| a.partial_cmp(b).unwrap_or(Ordering::Equal))); }",
-            "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(|| c.partial_cmp(d).unwrap())); }",
-            "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(|| other(a.partial_cmp(b).unwrap()))); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { xs.sort_by(|a,b| a.id.cmp(&b.id).then_with(|| a.score.total_cmp(&b.score))); }",
+                "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(|| a.partial_cmp(b).unwrap_or(Ordering::Equal))); }",
+                "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(|| c.partial_cmp(d).unwrap())); }",
+                "fn f() { xs.sort_by(|a,b| a.cmp(b).then_with(|| other(a.partial_cmp(b).unwrap()))); }",
+            ],
+        );
     }
 
     #[test]
     fn skips_handled_comparisons_and_unrelated_expressions() {
-        none(RULE.rule, &[
-            "fn f() { xs.sort_by(f64::total_cmp); }",
-            "fn f() { xs |> sort_by(|a,b| a.partial_cmp(b).match { Some(o) => o, None => Equal }); }",
-            "fn f() { xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap_or(Equal)); }",
-            "fn f() { xs.sort_by(|a,b| a.total_cmp(b)); }",
-            "fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap_or(Ordering::Equal)); }",
-            "fn f() { xs.sort_by(|a,b| if ok { a.partial_cmp(b).unwrap() } else { a.cmp(b) }); }",
-            "fn f() { xs.sort_by(|a,b| other(a.partial_cmp(b).unwrap())); }",
-            "fn f() { xs.sort_by(|a: &i32,b: &i32| a.partial_cmp(b).unwrap()); }",
-            "fn f() { xs.sort_by_key(|a| a.partial_cmp(b).unwrap()); }",
-            "fn f() { xs.sort_by(|a,b| c.partial_cmp(d).unwrap()); }",
-            "fn f() { xs.sort_by(|a,b| a.partial_cmp().unwrap()); }",
-            "fn f() { xs.sort_by(); }",
-            "fn f() { quote!(xs.sort_by(|a,b| a.partial_cmp(b).unwrap())); }",
-            "fn f() { /* xs.sort_by(|a,b| a.partial_cmp(b).unwrap()) */ }",
-            r#"const S: &str = "xs.sort_by(|a,b| a.partial_cmp(b).unwrap())";"#,
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { xs.sort_by(f64::total_cmp); }",
+                "fn f() { xs |> sort_by(|a,b| a.partial_cmp(b).match { Some(o) => o, None => Equal }); }",
+                "fn f() { xs |> sort_by(|a,b| a |> partial_cmp(b) |> unwrap_or(Equal)); }",
+                "fn f() { xs.sort_by(|a,b| a.total_cmp(b)); }",
+                "fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap_or(Ordering::Equal)); }",
+                "fn f() { xs.sort_by(|a,b| if ok { a.partial_cmp(b).unwrap() } else { a.cmp(b) }); }",
+                "fn f() { xs.sort_by(|a,b| other(a.partial_cmp(b).unwrap())); }",
+                "fn f() { xs.sort_by(|a: &i32,b: &i32| a.partial_cmp(b).unwrap()); }",
+                "fn f() { xs.sort_by_key(|a| a.partial_cmp(b).unwrap()); }",
+                "fn f() { xs.sort_by(|a,b| c.partial_cmp(d).unwrap()); }",
+                "fn f() { xs.sort_by(|a,b| a.partial_cmp().unwrap()); }",
+                "fn f() { xs.sort_by(); }",
+                "fn f() { quote!(xs.sort_by(|a,b| a.partial_cmp(b).unwrap())); }",
+                "fn f() { /* xs.sort_by(|a,b| a.partial_cmp(b).unwrap()) */ }",
+                r#"const S: &str = "xs.sort_by(|a,b| a.partial_cmp(b).unwrap())";"#,
+            ],
+        );
     }
 
     #[test]
     fn respects_scope_and_test_exemptions() {
-        none(RULE.rule, &[
-            "#[test] fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-            "#[allow(blaze::unchecked_nan_partial_cmp_sort)] fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-            "#[expect(blaze::unchecked_nan_partial_cmp_sort, reason = \"finite\")] fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "#[test] fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+                "#[allow(blaze::unchecked_nan_partial_cmp_sort)] fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+                "#[expect(blaze::unchecked_nan_partial_cmp_sort, reason = \"finite\")] fn f() { xs.sort_by(|a,b| a.partial_cmp(b).unwrap()); }",
+            ],
+        );
     }
 }

@@ -92,8 +92,10 @@ use core::alloc::Allocator;
 use core::fmt;
 use core::time::Duration;
 
-use blaze_core::{Boot, DirName, Extent, FileName, IoError, LockMode, Meta, NoBoot, wait::Deadline};
-use crate::instructions::{Completion, Done, Executor, Effect, Tag};
+use crate::instructions::{Completion, Done, Effect, Executor, Tag};
+use blaze_core::{
+    Boot, DirName, Extent, FileName, IoError, LockMode, Meta, NoBoot, wait::Deadline,
+};
 use blaze_ids::ContentId;
 use hashbrown::HashMap as Map;
 
@@ -141,7 +143,6 @@ impl<D: Executor> Executor for OverDir<D> {
     fn boot(&self) -> Result<Boot, NoBoot> {
         self.inner.boot()
     }
-
 }
 
 impl<D: Executor> Bottom for OverDir<D> {
@@ -178,13 +179,24 @@ impl Limits {
     /// The simulation's: a device of 2 MiB, slots of 8 KiB. The drawn cases' store makes at
     /// most a head, a folder tag, a log and three segments a commit, compacted: under 64
     /// files, each under 64 KiB (values under 700 bytes).
-    pub const SIMULATED: Limits =
-        Limits { device_bytes: 2 << 20, super_bytes: 8 << 10, align: 4 << 10, extent_floor: 4 << 10, files: 64 };
+    pub const SIMULATED: Limits = Limits {
+        device_bytes: 2 << 20,
+        super_bytes: 8 << 10,
+        align: 4 << 10,
+        extent_floor: 4 << 10,
+        files: 64,
+    };
 
     /// A real store's, its device `device_bytes` long: slots of 256 KiB hold 2048 files of
     /// names up to 64 bytes (98 bytes an entry) with room.
     pub const fn store(device_bytes: u64) -> Limits {
-        Limits { device_bytes, super_bytes: 256 << 10, align: 64 << 10, extent_floor: 64 << 10, files: 2048 }
+        Limits {
+            device_bytes,
+            super_bytes: 256 << 10,
+            align: 64 << 10,
+            extent_floor: 64 << 10,
+            files: 2048,
+        }
     }
 
     fn data_start(&self) -> DeviceAt {
@@ -239,16 +251,34 @@ pub enum BottomError {
 impl fmt::Display for BottomError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            BottomError::Held { device } => write!(f, "{device}: the device's lock is held by another process (D182: one process a device)"),
-            BottomError::NoHead { device } => write!(f, "{device}: neither superblock is whole: no generation to open (D182)"),
-            BottomError::Short { device, len } => write!(f, "{device}: {len} bytes, shorter than its two superblocks and not empty"),
-            BottomError::Full { device, file, bytes } => write!(f, "{device}: no free run of {bytes} bytes for {file}"),
-            BottomError::TableFull { device, bytes, super_bytes } => {
-                write!(f, "{device}: the table's {bytes} bytes do not fit a superblock of {super_bytes} (Limits::super_bytes)")
+            BottomError::Held { device } => write!(
+                f,
+                "{device}: the device's lock is held by another process (D182: one process a device)"
+            ),
+            BottomError::NoHead { device } => {
+                write!(f, "{device}: neither superblock is whole: no generation to open (D182)")
             }
-            BottomError::Files { device, file, most } => write!(f, "{device}: {file} would be file {} of at most {most} (Limits::files)", u64::from(*most) + 1),
+            BottomError::Short { device, len } => {
+                write!(f, "{device}: {len} bytes, shorter than its two superblocks and not empty")
+            }
+            BottomError::Full { device, file, bytes } => {
+                write!(f, "{device}: no free run of {bytes} bytes for {file}")
+            }
+            BottomError::TableFull { device, bytes, super_bytes } => {
+                write!(
+                    f,
+                    "{device}: the table's {bytes} bytes do not fit a superblock of {super_bytes} (Limits::super_bytes)"
+                )
+            }
+            BottomError::Files { device, file, most } => write!(
+                f,
+                "{device}: {file} would be file {} of at most {most} (Limits::files)",
+                u64::from(*most) + 1
+            ),
             BottomError::Inner { device, what, why } => write!(f, "{device}: {what}: {why}"),
-            BottomError::Stalled { device, what } => write!(f, "{device}: {what}: no completion for {STALL:?}"),
+            BottomError::Stalled { device, what } => {
+                write!(f, "{device}: {what}: no completion for {STALL:?}")
+            }
         }
     }
 }
@@ -394,7 +424,9 @@ enum Stage {
     Queued,
     /// Waiting on the data sync; holds the superblock snapshot encoded before `Effect::Sync` was
     /// emitted so concurrent write completions cannot slip unsynced extents into this slot.
-    SyncData { slot: Vec<u8> },
+    SyncData {
+        slot: Vec<u8>,
+    },
     Slot,
     SyncSlot,
 }
@@ -519,7 +551,9 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                 .map_or(true, |at| at > limits.device_bytes)
         {
             return Err(BottomError::Inner {
-                device, what: "validating the device layout", why: IoError(format!("invalid limits {limits:?}")),
+                device,
+                what: "validating the device layout",
+                why: IoError(format!("invalid limits {limits:?}")),
             });
         }
         let mut it = OverBlock {
@@ -546,14 +580,22 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         let device = it.device.clone();
         it.lock = it.tag();
         let lock = it.lock;
-        match it.own(|file, _| Effect::Lock { file, mode: LockMode::Exclusive, tag: lock }, lock, "taking the device's lock")? {
+        match it.own(
+            |file, _| Effect::Lock { file, mode: LockMode::Exclusive, tag: lock },
+            lock,
+            "taking the device's lock",
+        )? {
             Done::Locked => {}
             Done::Contended => return Err(BottomError::Held { device }),
             other => return Err(it.inner_error("taking the device's lock", &other)),
         }
         let both = 2 * (it.limits.super_bytes as usize);
         let tag = it.tag();
-        let slots = match it.own(|file, tag| Effect::Read { file, at: 0, len: both, tag }, tag, "reading the superblocks")? {
+        let slots = match it.own(
+            |file, tag| Effect::Read { file, at: 0, len: both, tag },
+            tag,
+            "reading the superblocks",
+        )? {
             Done::Read(bytes) => bytes,
             other => return Err(it.inner_error("reading the superblocks", &other)),
         };
@@ -571,11 +613,13 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         }
         let half = it.limits.super_bytes as usize;
         let read = [
-            slots.get(..half).and_then(|s| {  it.decode(s) }),
-            slots.get(half..).and_then(|s| {  it.decode(s) }),
+            slots.get(..half).and_then(|s| it.decode(s)),
+            slots.get(half..).and_then(|s| it.decode(s)),
         ];
         let newest = match read {
-            [Some(a), Some(b)] => Some(if a.generation >= b.generation { (0u8, a) } else { (1u8, b) }),
+            [Some(a), Some(b)] => {
+                Some(if a.generation >= b.generation { (0u8, a) } else { (1u8, b) })
+            }
             [Some(a), None] => Some((0u8, a)),
             [None, Some(b)] => Some((1u8, b)),
             [None, None] => None,
@@ -619,7 +663,8 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
     pub fn close(mut self) -> Result<D, BottomError> {
         let lock = self.lock;
         let tag = self.tag();
-        let done = self.own(|_, tag| Effect::Unlock { lock, tag }, tag, "releasing the device's lock")?;
+        let done =
+            self.own(|_, tag| Effect::Unlock { lock, tag }, tag, "releasing the device's lock")?;
         match done {
             Done::Unlocked => Ok(self.inner),
             other => Err(self.inner_error("releasing the device's lock", &other)),
@@ -629,16 +674,38 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
     /// A new device: its length set, synced, and its name made durable.
     fn make(&mut self) -> Result<(), BottomError> {
         let len = self.limits.device_bytes;
-        self.require_done(|file, tag| Effect::Truncate { file, len, tag }, "making the device", |d| matches!(d, Done::Truncated))?;
-        self.require_done(|file, tag| Effect::Sync { file, tag }, "syncing the new device", |d| matches!(d, Done::Synced))?;
-        let dir = match self.device.as_str().rsplit_once('/').and_then(|(parent, _)| FileName::new(parent)) {
+        self.require_done(
+            |file, tag| Effect::Truncate { file, len, tag },
+            "making the device",
+            |d| matches!(d, Done::Truncated),
+        )?;
+        self.require_done(
+            |file, tag| Effect::Sync { file, tag },
+            "syncing the new device",
+            |d| matches!(d, Done::Synced),
+        )?;
+        let dir = match self
+            .device
+            .as_str()
+            .rsplit_once('/')
+            .and_then(|(parent, _)| FileName::new(parent))
+        {
             Some(parent) => DirName::Named(parent),
             None => DirName::Root,
         };
-        self.require_done(|_, tag| Effect::SyncDir { dir, tag }, "syncing the new device's name", |d| matches!(d, Done::Synced))
+        self.require_done(
+            |_, tag| Effect::SyncDir { dir, tag },
+            "syncing the new device's name",
+            |d| matches!(d, Done::Synced),
+        )
     }
 
-    fn require_done(&mut self, make: impl FnOnce(FileName, Tag) -> Effect, what: &'static str, ok: impl Fn(&Done) -> bool) -> Result<(), BottomError> {
+    fn require_done(
+        &mut self,
+        make: impl FnOnce(FileName, Tag) -> Effect,
+        what: &'static str,
+        ok: impl Fn(&Done) -> bool,
+    ) -> Result<(), BottomError> {
         let tag = self.tag();
         let done = self.own(make, tag, what)?;
         if ok(&done) { Ok(()) } else { Err(self.inner_error(what, &done)) }
@@ -733,14 +800,23 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         let modified_ns = self.inner.wall_ns();
         match self.find(&file) {
             Ok(at) => {
-                let slot = self.rows.files.get_mut(at).ok_or_else(|| IoError(format!("{file}: missing placement slot {at}")))?;
-                let old = core::mem::replace(slot, Placed { name: file, run, len, modified_ns, mapped: false });
+                let slot = self
+                    .rows
+                    .files
+                    .get_mut(at)
+                    .ok_or_else(|| IoError(format!("{file}: missing placement slot {at}")))?;
+                let old = core::mem::replace(
+                    slot,
+                    Placed { name: file, run, len, modified_ns, mapped: false },
+                );
                 self.drop_run(old.run, old.mapped);
             }
             Err(at) => {
                 self.add_dirs(&file);
                 {
-                    self.rows.files.insert(at, Placed { name: file, run, len, modified_ns, mapped: false });
+                    self.rows
+                        .files
+                        .insert(at, Placed { name: file, run, len, modified_ns, mapped: false });
                 }
             }
         }
@@ -798,12 +874,18 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         };
         match found {
             Some(run) => {
-                {  self.rows.reserved.push(run); }
+                {
+                    self.rows.reserved.push(run);
+                }
                 self.mark();
                 Ok(run)
             }
             // clone: names, refcounts.
-            None => Err(BottomError::Full { device: self.device.clone(), file: file.clone(), bytes: cap }),
+            None => Err(BottomError::Full {
+                device: self.device.clone(),
+                file: file.clone(),
+                bytes: cap,
+            }),
         }
     }
 
@@ -859,7 +941,8 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         };
         // Bound the complete table before any append can grow past the slot.
         // The header and each file's fixed fields are 32 bytes, each free run 16.
-        let fixed = 32usize.saturating_add(self.rows.files.len().saturating_mul(32))
+        let fixed = 32usize
+            .saturating_add(self.rows.files.len().saturating_mul(32))
             .saturating_add(free.len().saturating_mul(16));
         let bytes = self
             .rows
@@ -923,7 +1006,10 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         }
         let body = slot.len().checked_sub(DIGEST)?;
         let payload = slot.get(..body)?;
-        if body < 32 || ContentId::of(DIGEST_DOMAIN, payload).0.as_slice() != slot.get(body..)? || !payload.starts_with(&MAGIC) {
+        if body < 32
+            || ContentId::of(DIGEST_DOMAIN, payload).0.as_slice() != slot.get(body..)?
+            || !payload.starts_with(&MAGIC)
+        {
             return None;
         }
         let mut r = Reader { bytes: payload, at: 8 };
@@ -947,8 +1033,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         for _ in 0..files {
             let name = r.name()?;
             let (at, cap, len, modified_ns) = (r.u64()?, r.u64()?, r.u64()?, r.u64()?);
-            if len > cap || len > ((usize::MAX >> 1) as u64) || cap == 0 || at < self.limits.data_start().get()
-                || at % self.limits.align != 0 || cap % self.limits.align != 0
+            if len > cap
+                || len > ((usize::MAX >> 1) as u64)
+                || cap == 0
+                || at < self.limits.data_start().get()
+                || at % self.limits.align != 0
+                || cap % self.limits.align != 0
                 || at.checked_add(cap)? > self.limits.device_bytes
                 || rows.files.last().is_some_and(|prev| prev.name.as_str() >= name.as_str())
             {
@@ -972,7 +1062,9 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         for _ in 0..free {
             let (at, cap) = (r.u64()?, r.u64()?);
             // Even a stale free map must describe addressable device ranges.
-            if at < self.limits.data_start().get() || at.checked_add(cap)? > self.limits.device_bytes {
+            if at < self.limits.data_start().get()
+                || at.checked_add(cap)? > self.limits.device_bytes
+            {
                 return None;
             }
             if let Some(stored) = &mut rows.trusted_free {
@@ -1001,35 +1093,85 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             | Effect::WriteAt { file, .. }
             | Effect::Remove { file, .. }
             | Effect::Map { file, .. } => [Some(file), None],
-            Effect::Rename { from, to, .. } | Effect::RenameUnsynced { from, to, .. } => [Some(from), Some(to)],
-            Effect::ReadInto { .. } | Effect::ReadMany { .. } | Effect::WriteFrom { .. } | Effect::ReadLink { .. }
-            | Effect::WriteBack { .. } | Effect::SyncDir { .. } | Effect::List { .. } | Effect::Mode { .. }
-            | Effect::Seal { .. } | Effect::Private { .. } | Effect::Times { .. } | Effect::Clone { .. }
-            | Effect::CopyData { .. } | Effect::Link { .. } | Effect::Stat { .. }
-            | Effect::Lstat { .. } | Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Watch { .. }
-            | Effect::Journal { .. } | Effect::Unwatch { .. } | Effect::Stamp { .. } | Effect::Entries { .. }
-            | Effect::Flush { .. } | Effect::Timer { .. } | Effect::MapWrite { .. } | Effect::Spawn { .. }
-            | Effect::Kill { .. } | Effect::Listen { .. } | Effect::Unlisten { .. } | Effect::Connect { .. }
-            | Effect::Recv { .. } | Effect::Send { .. } | Effect::Hangup { .. }
-            | Effect::Bind { .. } | Effect::SendTo { .. } | Effect::RecvFrom { .. } | Effect::Unbind { .. }
-            | Effect::Resolve { .. } | Effect::ReadStdin { .. } | Effect::WriteOut { .. } | Effect::Now { .. }
-            | Effect::Random { .. } | Effect::Roots { .. } | Effect::MakeDir { .. } | Effect::RemoveDir { .. }
-            | Effect::Ancestors { .. } | Effect::Above { .. } | Effect::Allocate { .. } | Effect::Discard { .. }
-            | Effect::ReadAdvise { .. } | Effect::Swap { .. } | Effect::WriteMany { .. } | Effect::TruncateExisting { .. }
+            Effect::Rename { from, to, .. } | Effect::RenameUnsynced { from, to, .. } => {
+                [Some(from), Some(to)]
+            }
+            Effect::ReadInto { .. }
+            | Effect::ReadMany { .. }
+            | Effect::WriteFrom { .. }
+            | Effect::ReadLink { .. }
+            | Effect::WriteBack { .. }
+            | Effect::SyncDir { .. }
+            | Effect::List { .. }
+            | Effect::Mode { .. }
+            | Effect::Seal { .. }
+            | Effect::Private { .. }
+            | Effect::Times { .. }
+            | Effect::Clone { .. }
+            | Effect::CopyData { .. }
+            | Effect::Link { .. }
+            | Effect::Stat { .. }
+            | Effect::Lstat { .. }
+            | Effect::Lock { .. }
+            | Effect::Unlock { .. }
+            | Effect::Watch { .. }
+            | Effect::Journal { .. }
+            | Effect::Unwatch { .. }
+            | Effect::Stamp { .. }
+            | Effect::Entries { .. }
+            | Effect::Flush { .. }
+            | Effect::Timer { .. }
+            | Effect::MapWrite { .. }
+            | Effect::Spawn { .. }
+            | Effect::Kill { .. }
+            | Effect::Listen { .. }
+            | Effect::Unlisten { .. }
+            | Effect::Connect { .. }
+            | Effect::Recv { .. }
+            | Effect::Send { .. }
+            | Effect::Hangup { .. }
+            | Effect::Bind { .. }
+            | Effect::SendTo { .. }
+            | Effect::RecvFrom { .. }
+            | Effect::Unbind { .. }
+            | Effect::Resolve { .. }
+            | Effect::ReadStdin { .. }
+            | Effect::WriteOut { .. }
+            | Effect::Now { .. }
+            | Effect::Random { .. }
+            | Effect::Roots { .. }
+            | Effect::MakeDir { .. }
+            | Effect::RemoveDir { .. }
+            | Effect::Ancestors { .. }
+            | Effect::Above { .. }
+            | Effect::Allocate { .. }
+            | Effect::Discard { .. }
+            | Effect::ReadAdvise { .. }
+            | Effect::Swap { .. }
+            | Effect::WriteMany { .. }
+            | Effect::TruncateExisting { .. }
             | Effect::SyncExisting { .. } => [None, None],
         }
     }
 
     fn is_busy(&self, effect: &Effect) -> bool {
         // A parked rename blocks both names, including the one not busy yet.
-        Self::names(effect).into_iter().flatten().any(|name| {
-            self.busy.contains(name) || self.parked_names.contains(name)
-        })
+        Self::names(effect)
+            .into_iter()
+            .flatten()
+            .any(|name| self.busy.contains(name) || self.parked_names.contains(name))
     }
 
     fn start(&mut self, effect: Effect) {
-        if let Some(name) = Self::names(&effect).into_iter().flatten().find(|name| name.as_str().len() > usize::from(u16::MAX)) {
-            return self.answer(effect.tag(), Done::Failed(IoError(format!("{name}: name exceeds superblock length field"))));
+        if let Some(name) = Self::names(&effect)
+            .into_iter()
+            .flatten()
+            .find(|name| name.as_str().len() > usize::from(u16::MAX))
+        {
+            return self.answer(
+                effect.tag(),
+                Done::Failed(IoError(format!("{name}: name exceeds superblock length field"))),
+            );
         }
         if self.is_busy(&effect) {
             for name in Self::names(&effect).into_iter().flatten() {
@@ -1039,29 +1181,52 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             return;
         }
         match effect {
-            Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Timer { .. } => self.out.push(effect),
+            Effect::Lock { .. } | Effect::Unlock { .. } | Effect::Timer { .. } => {
+                self.out.push(effect)
+            }
             Effect::ReadAll { file, tag } => match self.placed(&file) {
                 None => self.answer(tag, Done::Read(Vec::new())),
                 Some(p) => {
                     let Ok(len) = usize::try_from(p.len) else {
-                        return self.answer(tag, Done::Failed(IoError(format!("{file}: read exceeds addressable size"))));
+                        return self.answer(
+                            tag,
+                            Done::Failed(IoError(format!("{file}: read exceeds addressable size"))),
+                        );
                     };
                     let at = p.run.within(0);
-                    self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Read { file: device, at: at.get(), len, tag: own });
+                    self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Read {
+                        file: device,
+                        at: at.get(),
+                        len,
+                        tag: own,
+                    });
                 }
             },
             Effect::Read { file, at, len, tag } => match self.placed(&file) {
                 None => self.answer(tag, Done::Read(Vec::new())),
                 Some(p) if at >= p.len => self.answer(tag, Done::Read(Vec::new())),
                 Some(p) => {
-                    let (from, len) = (p.run.within(at), len.min(usize::try_from(p.len - at).unwrap_or(usize::MAX)));
-                    self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Read { file: device, at: from.get(), len, tag: own });
+                    let (from, len) = (
+                        p.run.within(at),
+                        len.min(usize::try_from(p.len - at).unwrap_or(usize::MAX)),
+                    );
+                    self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Read {
+                        file: device,
+                        at: from.get(),
+                        len,
+                        tag: own,
+                    });
                 }
             },
             Effect::Map { file, extent, tag } => {
                 let Some(p) = self.at(&file).and_then(|n| self.rows.files.get_mut(n)) else {
                     // alloc: an error's message.
-                    return self.answer(tag, Done::Failed(IoError(format!("{file}: no such file to map (OverBlock, D182)"))));
+                    return self.answer(
+                        tag,
+                        Done::Failed(IoError(format!(
+                            "{file}: no such file to map (OverBlock, D182)"
+                        ))),
+                    );
                 };
                 let (at, len) = match extent {
                     Extent::Whole => (0, p.len),
@@ -1070,17 +1235,28 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                 if at.checked_add(len).map_or(true, |end| end > p.len) {
                     let have = p.len;
                     // alloc: an error's message.
-                    let why = format!("{file}: a mapping of {len} bytes at {at} runs past the file's end at {have}: a range is mapped only inside the file");
+                    let why = format!(
+                        "{file}: a mapping of {len} bytes at {at} runs past the file's end at {have}: a range is mapped only inside the file"
+                    );
                     return self.answer(tag, Done::Failed(IoError(why)));
                 }
                 p.mapped = true;
                 let from = p.run.within(at);
-                self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Map { file: device, extent: Extent::Range { at: from.get(), len }, tag: own });
+                self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Map {
+                    file: device,
+                    extent: Extent::Range { at: from.get(), len },
+                    tag: own,
+                });
             }
             Effect::Barrier { file, tag } => {
-                self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Barrier { file: device, tag: own });
+                self.inner_op(tag, Some(file), Then::Same, |device, own| Effect::Barrier {
+                    file: device,
+                    tag: own,
+                });
             }
-            Effect::WriteAt { file, at, bytes, tag } => self.write_at(file, at, bytes, Done::Written, tag),
+            Effect::WriteAt { file, at, bytes, tag } => {
+                self.write_at(file, at, bytes, Done::Written, tag)
+            }
             Effect::Append { file, bytes, tag } => {
                 let at = self.placed(&file).map_or(0, |p| p.len);
                 self.write_at(file, at, bytes, Done::Appended, tag);
@@ -1100,7 +1276,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                         // A folder with nothing under it goes; one with files stays, as a
                         // file system refuses to remove it (the store removes files).
                         let prefix = file.as_str();
-                        let under = self.rows.files.iter().any(|it| it.name.as_str().strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')));
+                        let under = self.rows.files.iter().any(|it| {
+                            it.name
+                                .as_str()
+                                .strip_prefix(prefix)
+                                .is_some_and(|rest| rest.starts_with('/'))
+                        });
                         if !under {
                             self.rows.dirs.remove(&file);
                         }
@@ -1114,7 +1295,10 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                 let tag = other.tag();
                 // alloc: an error's message. No fallback: an effect the table does not carry
                 // is refused by name, never handed to the folder beneath.
-                let why = format!("OverBlock carries no effect of this kind (D182): {}", other.kind().name());
+                let why = format!(
+                    "OverBlock carries no effect of this kind (D182): {}",
+                    other.kind().name()
+                );
                 self.answer(tag, Done::Failed(IoError(why)));
             }
         }
@@ -1163,19 +1347,34 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                     whole.extend_from_slice(&bytes);
                     let change = Change::Placed { run, len: need };
                     // clone: a name, a refcount.
-                    self.inner_op(tag, Some(file.clone()), Then::Landed { file, change, done, flip: false }, |device, own| {
-                        Effect::WriteAt { file: device, at: run.within(0).get(), bytes: whole, tag: own }
-                    });
+                    self.inner_op(
+                        tag,
+                        Some(file.clone()),
+                        Then::Landed { file, change, done, flip: false },
+                        |device, own| Effect::WriteAt {
+                            file: device,
+                            at: run.within(0).get(),
+                            bytes: whole,
+                            tag: own,
+                        },
+                    );
                 }
                 Err(why) => self.refuse(tag, why),
             },
-            Some((run, len)) if need <= run.cap && !self.placed(&file).is_some_and(|p| p.mapped) => {
+            Some((run, len))
+                if need <= run.cap && !self.placed(&file).is_some_and(|p| p.mapped) =>
+            {
                 // Past the end: the gap written zeros, so a reused run shows none of its last
                 // file's bytes.
                 let (from, bytes) = match at > len {
                     true => {
                         let Ok(gap) = usize::try_from(at - len) else {
-                            return self.answer(tag, Done::Failed(IoError(format!("{file}: write gap exceeds addressable size"))));
+                            return self.answer(
+                                tag,
+                                Done::Failed(IoError(format!(
+                                    "{file}: write gap exceeds addressable size"
+                                ))),
+                            );
                         };
                         let mut padded = vec![0u8; gap];
                         padded.extend_from_slice(&bytes);
@@ -1185,9 +1384,17 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                 };
                 let change = Change::Grew { len: need.max(len) };
                 // clone: a name, a refcount.
-                self.inner_op(tag, Some(file.clone()), Then::Landed { file, change, done, flip: false }, |device, own| {
-                    Effect::WriteAt { file: device, at: run.within(from).get(), bytes, tag: own }
-                });
+                self.inner_op(
+                    tag,
+                    Some(file.clone()),
+                    Then::Landed { file, change, done, flip: false },
+                    |device, own| Effect::WriteAt {
+                        file: device,
+                        at: run.within(from).get(),
+                        bytes,
+                        tag: own,
+                    },
+                );
             }
             Some(had) => self.move_file(file, had, Edit::At { at: offset, bytes }, done, tag),
         }
@@ -1204,34 +1411,58 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         match found {
             None => match self.alloc(&file, len) {
                 Ok(run) if len == 0 => {
-                    if let Err(why) = self.place(file, run, 0) { return self.answer(tag, Done::Failed(why)); }
+                    if let Err(why) = self.place(file, run, 0) {
+                        return self.answer(tag, Done::Failed(why));
+                    }
                     self.answer(tag, Done::Truncated);
                 }
                 Ok(run) => {
                     let change = Change::Placed { run, len };
                     // clone: a name, a refcount.
-                    self.inner_op(tag, Some(file.clone()), Then::Landed { file, change, done: Done::Truncated, flip: false }, |device, own| {
-                        Effect::WriteAt { file: device, at: run.within(0).get(), bytes: vec![0u8; size], tag: own }
-                    });
+                    self.inner_op(
+                        tag,
+                        Some(file.clone()),
+                        Then::Landed { file, change, done: Done::Truncated, flip: false },
+                        |device, own| Effect::WriteAt {
+                            file: device,
+                            at: run.within(0).get(),
+                            bytes: vec![0u8; size],
+                            tag: own,
+                        },
+                    );
                 }
                 Err(why) => self.refuse(tag, why),
             },
             Some((_, had)) if len <= had => {
                 let Some(p) = self.at(&file).and_then(|at| self.rows.files.get_mut(at)) else {
-                    return self.answer(tag, Done::Failed(IoError(format!("{file}: no placement to truncate"))));
+                    return self.answer(
+                        tag,
+                        Done::Failed(IoError(format!("{file}: no placement to truncate"))),
+                    );
                 };
                 p.len = len;
                 self.answer(tag, Done::Truncated);
             }
             Some((run, had)) if len <= run.cap && !self.placed(&file).is_some_and(|p| p.mapped) => {
                 let Ok(gap) = usize::try_from(len - had) else {
-                    return self.answer(tag, Done::Failed(IoError(format!("{file}: growth exceeds addressable size"))));
+                    return self.answer(
+                        tag,
+                        Done::Failed(IoError(format!("{file}: growth exceeds addressable size"))),
+                    );
                 };
                 let change = Change::Grew { len };
                 // clone: a name, a refcount.
-                self.inner_op(tag, Some(file.clone()), Then::Landed { file, change, done: Done::Truncated, flip: false }, |device, own| {
-                    Effect::WriteAt { file: device, at: run.within(had).get(), bytes: vec![0u8; gap], tag: own }
-                });
+                self.inner_op(
+                    tag,
+                    Some(file.clone()),
+                    Then::Landed { file, change, done: Done::Truncated, flip: false },
+                    |device, own| Effect::WriteAt {
+                        file: device,
+                        at: run.within(had).get(),
+                        bytes: vec![0u8; gap],
+                        tag: own,
+                    },
+                );
             }
             Some(had) => self.move_file(file, had, Edit::Len(size), Done::Truncated, tag),
         }
@@ -1243,9 +1474,17 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             Ok(run) => {
                 let change = Change::Placed { run, len };
                 // clone: a name, a refcount.
-                self.inner_op(tag, Some(file.clone()), Then::Landed { file, change, done: Done::Written, flip: durable }, |device, own| {
-                    Effect::WriteAt { file: device, at: run.within(0).get(), bytes, tag: own }
-                });
+                self.inner_op(
+                    tag,
+                    Some(file.clone()),
+                    Then::Landed { file, change, done: Done::Written, flip: durable },
+                    |device, own| Effect::WriteAt {
+                        file: device,
+                        at: run.within(0).get(),
+                        bytes,
+                        tag: own,
+                    },
+                );
             }
             Err(why) => self.refuse(tag, why),
         }
@@ -1262,7 +1501,10 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         tag: Tag,
     ) {
         let Ok(read_len) = usize::try_from(len) else {
-            return self.answer(tag, Done::Failed(IoError(format!("{file}: move exceeds addressable size"))));
+            return self.answer(
+                tag,
+                Done::Failed(IoError(format!("{file}: move exceeds addressable size"))),
+            );
         };
         // write_at checked the complete range before passing the edit here.
         let need = (match &edit {
@@ -1279,9 +1521,17 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         match allocation {
             Ok(to) => {
                 // clone: a name, a refcount.
-                self.inner_op(tag, Some(file.clone()), Then::Moving { file, to, expected: len, edit, done, flip: false }, |device, own| {
-                    Effect::Read { file: device, at: run.within(0).get(), len: read_len, tag: own }
-                });
+                self.inner_op(
+                    tag,
+                    Some(file.clone()),
+                    Then::Moving { file, to, expected: len, edit, done, flip: false },
+                    |device, own| Effect::Read {
+                        file: device,
+                        at: run.within(0).get(),
+                        len: read_len,
+                        tag: own,
+                    },
+                );
             }
             Err(why) => self.refuse(tag, why),
         }
@@ -1290,7 +1540,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
     fn rename(&mut self, from: FileName, to: FileName, durable: bool, tag: Tag) {
         let Ok(at) = self.find(&from) else {
             // alloc: an error's message.
-            return self.answer(tag, Done::Failed(IoError(format!("{from}: no such file to rename to {to} (OverBlock, D182)"))));
+            return self.answer(
+                tag,
+                Done::Failed(IoError(format!(
+                    "{from}: no such file to rename to {to} (OverBlock, D182)"
+                ))),
+            );
         };
         let mut moved = self.rows.files.remove(at);
         if let Some(over) = self.at(&to) {
@@ -1301,7 +1556,9 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         moved.name = to;
         moved.modified_ns = self.inner.wall_ns();
         if let Err(slot) = self.find(&moved.name) {
-            {  self.rows.files.insert(slot, moved); }
+            {
+                self.rows.files.insert(slot, moved);
+            }
         }
         match durable {
             true => self.flip(tag, Done::Renamed),
@@ -1318,7 +1575,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         if let Some(prefix) = dir.name() {
             if !self.rows.dirs.contains(prefix) {
                 // alloc: an error's message.
-                return self.answer(tag, Done::Failed(IoError(format!("{prefix}: no such folder to list (OverBlock, D182)"))));
+                return self.answer(
+                    tag,
+                    Done::Failed(IoError(format!(
+                        "{prefix}: no such folder to list (OverBlock, D182)"
+                    ))),
+                );
             }
         }
         // Done::Listed's vector is blaze-core's process-heap one.
@@ -1368,7 +1630,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
             let mut waiters = Vec::new();
             waiters.push((tag, done));
             // Its generation and target slot are chosen when it starts, not now.
-            self.rows.flips.push(Flip { generation: Generation::EMPTY, slot_index: 0, stage: Stage::Queued, waiters });
+            self.rows.flips.push(Flip {
+                generation: Generation::EMPTY,
+                slot_index: 0,
+                stage: Stage::Queued,
+                waiters,
+            });
         }
         if self.rows.flips.len() == 1 {
             self.start_flip();
@@ -1381,13 +1648,16 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
         }
         let generation = self.next;
         if generation.0 == u64::MAX {
-            return self.end_flip(Err(IoError(format!("{}: superblock generation exhausted", self.device))));
+            return self.end_flip(Err(IoError(format!(
+                "{}: superblock generation exhausted",
+                self.device
+            ))));
         }
         let slot_index = self.durable_slot ^ 1;
         // Snapshot and encode the live table BEFORE emitting `Effect::Sync`: any write that lands
         // while `SyncData` is in flight is not covered by this sync and must wait for the next
         // flip instead of slipping into this superblock.
-        let encoded = {  self.encode(generation) };
+        let encoded = { self.encode(generation) };
         let slot = match encoded {
             Ok(slot) => slot,
             // The refusal handed on whole (`BottomError::into_io` consumes it), not dropped
@@ -1519,8 +1789,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                         }
                         Change::Grew { len } => {
                             let modified_ns = self.inner.wall_ns();
-                            let Some(p) = self.at(&file).and_then(|at| self.rows.files.get_mut(at)) else {
-                                return self.answer(op.outer, Done::Failed(IoError(format!("{file}: no placement to grow"))));
+                            let Some(p) = self.at(&file).and_then(|at| self.rows.files.get_mut(at))
+                            else {
+                                return self.answer(
+                                    op.outer,
+                                    Done::Failed(IoError(format!("{file}: no placement to grow"))),
+                                );
                             };
                             p.len = p.len.max(len);
                             p.modified_ns = modified_ns;
@@ -1542,7 +1816,13 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                 Done::Read(mut bytes) => {
                     if (bytes.len() as u64) != expected {
                         self.rows.reserved.retain_mut(|it| *it != to);
-                        return self.answer(op.outer, Done::Failed(IoError(format!("{file}: moving {expected} bytes read {}", bytes.len()))));
+                        return self.answer(
+                            op.outer,
+                            Done::Failed(IoError(format!(
+                                "{file}: moving {expected} bytes read {}",
+                                bytes.len()
+                            ))),
+                        );
                     }
                     let len = match edit {
                         Edit::At { at, bytes: new } => {
@@ -1552,7 +1832,12 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                             }
                             let Some(dest) = bytes.get_mut(at..end) else {
                                 self.rows.reserved.retain_mut(|it| *it != to);
-                                return self.answer(op.outer, Done::Failed(IoError(format!("{file}: invalid move range {at}..{end}"))));
+                                return self.answer(
+                                    op.outer,
+                                    Done::Failed(IoError(format!(
+                                        "{file}: invalid move range {at}..{end}"
+                                    ))),
+                                );
                             };
                             dest.copy_from_slice(&new);
                             bytes.len() as u64
@@ -1564,9 +1849,17 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> OverBlock<D
                     };
                     let change = Change::Placed { run: to, len };
                     // clone: a name, a refcount.
-                    self.inner_op(op.outer, Some(file.clone()), Then::Landed { file, change, done: then, flip }, |device, own| {
-                        Effect::WriteAt { file: device, at: to.within(0).get(), bytes, tag: own }
-                    });
+                    self.inner_op(
+                        op.outer,
+                        Some(file.clone()),
+                        Then::Landed { file, change, done: then, flip },
+                        |device, own| Effect::WriteAt {
+                            file: device,
+                            at: to.within(0).get(),
+                            bytes,
+                            tag: own,
+                        },
+                    );
                 }
                 failed => {
                     self.rows.reserved.retain_mut(|it| *it != to);
@@ -1637,7 +1930,6 @@ impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> Executor fo
     fn boot(&self) -> Result<Boot, NoBoot> {
         self.inner.boot()
     }
-
 }
 
 impl<D: Executor, A: Allocator + Copy + core::alloc::AllocatorClone> Bottom for OverBlock<D, A> {

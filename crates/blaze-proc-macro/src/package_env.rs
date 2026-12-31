@@ -73,10 +73,19 @@ pub enum PackageEnvError {
 impl fmt::Display for PackageEnvError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PackageEnvError::InvalidName { name } => write!(f, "invalid guest environment variable name {name:?}"),
-            PackageEnvError::InvalidValue { name } => write!(f, "guest environment variable {name:?} contains NUL"),
-            PackageEnvError::SetTwice { name } => write!(f, "the variable `{name}` was given two values for one crate"),
-            PackageEnvError::SetAndUnknown { name } => write!(f, "the variable `{name}` was given a value and called unknown for one crate"),
+            PackageEnvError::InvalidName { name } => {
+                write!(f, "invalid guest environment variable name {name:?}")
+            }
+            PackageEnvError::InvalidValue { name } => {
+                write!(f, "guest environment variable {name:?} contains NUL")
+            }
+            PackageEnvError::SetTwice { name } => {
+                write!(f, "the variable `{name}` was given two values for one crate")
+            }
+            PackageEnvError::SetAndUnknown { name } => write!(
+                f,
+                "the variable `{name}` was given a value and called unknown for one crate"
+            ),
         }
     }
 }
@@ -86,7 +95,11 @@ impl core::error::Error for PackageEnvError {}
 impl PackageEnv {
     /// The variables `set`, the names `unknown` and the prefixes `unknown_prefixes`; every other
     /// name is unset. Sorted here; a name set twice, or set and unknown, is refused.
-    pub fn new(mut set: Vec<(String, String)>, mut unknown: Vec<String>, mut unknown_prefixes: Vec<String>) -> Result<PackageEnv, PackageEnvError> {
+    pub fn new(
+        mut set: Vec<(String, String)>,
+        mut unknown: Vec<String>,
+        mut unknown_prefixes: Vec<String>,
+    ) -> Result<PackageEnv, PackageEnvError> {
         for name in set.iter().map(|(name, _)| name).chain(&unknown).chain(&unknown_prefixes) {
             if name.is_empty() || name.contains('=') || name.chars().any(char::is_control) {
                 return Err(PackageEnvError::InvalidName { name: name.clone() });
@@ -105,7 +118,10 @@ impl PackageEnv {
         }
         unknown.sort_unstable();
         unknown.dedup();
-        if let Some(name) = unknown.iter().find(|name| set.binary_search_by(|(it, _)| it.as_str().cmp(name.as_str())).is_ok()) {
+        if let Some(name) = unknown
+            .iter()
+            .find(|name| set.binary_search_by(|(it, _)| it.as_str().cmp(name.as_str())).is_ok())
+        {
             return Err(PackageEnvError::SetAndUnknown { name: name.clone() });
         }
         unknown_prefixes.sort_unstable();
@@ -123,9 +139,14 @@ impl PackageEnv {
     /// prefix), then unknown, else unset: blaze-scope `CrateEnv::get`'s order.
     pub fn get(&self, name: &str) -> EnvAnswer<'_> {
         if let Ok(at) = self.set.binary_search_by(|(it, _)| it.as_str().cmp(name)) {
-            return self.set.get(at).map_or(EnvAnswer::Unknown, |(_, value)| EnvAnswer::Set(value.as_str()));
+            return self
+                .set
+                .get(at)
+                .map_or(EnvAnswer::Unknown, |(_, value)| EnvAnswer::Set(value.as_str()));
         }
-        if self.unknown.binary_search_by(|it| it.as_str().cmp(name)).is_ok() || self.unknown_prefixes.iter().any(|prefix| name.starts_with(prefix.as_str())) {
+        if self.unknown.binary_search_by(|it| it.as_str().cmp(name)).is_ok()
+            || self.unknown_prefixes.iter().any(|prefix| name.starts_with(prefix.as_str()))
+        {
             return EnvAnswer::Unknown;
         }
         EnvAnswer::Unset
@@ -159,9 +180,16 @@ impl fmt::Display for EnvRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.krate {
             Some(krate) => write!(f, "read the variable `{}` in crate `{krate}`", self.name)?,
-            None => write!(f, "read the variable `{}` in a crate that names itself no `CARGO_CRATE_NAME`", self.name)?,
+            None => write!(
+                f,
+                "read the variable `{}` in a crate that names itself no `CARGO_CRATE_NAME`",
+                self.name
+            )?,
         }
-        write!(f, ", which cargo sets for the crate and this build does not know: refused, never answered unset (rule 3; blaze-scope crate_env.rs)")
+        write!(
+            f,
+            ", which cargo sets for the crate and this build does not know: refused, never answered unset (rule 3; blaze-scope crate_env.rs)"
+        )
     }
 }
 
@@ -191,8 +219,16 @@ mod tests {
     use crate::sandbox::{Files, Package, Sandbox, answer_now};
 
     fn env() -> PackageEnv {
-        let set = vec![("EMPTY".to_owned(), String::new()), ("CARGO_CRATE_NAME".to_owned(), "app".to_owned())];
-        PackageEnv::new(set, vec!["CARGO_PRIMARY_PACKAGE".to_owned()], vec!["CARGO_BIN_EXE_".to_owned()]).unwrap_or_else(|e| panic!("{e}"))
+        let set = vec![
+            ("EMPTY".to_owned(), String::new()),
+            ("CARGO_CRATE_NAME".to_owned(), "app".to_owned()),
+        ];
+        PackageEnv::new(
+            set,
+            vec!["CARGO_PRIMARY_PACKAGE".to_owned()],
+            vec!["CARGO_BIN_EXE_".to_owned()],
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
     }
 
     fn package(env: PackageEnv) -> Package {
@@ -225,11 +261,28 @@ mod tests {
         assert_eq!(gone, Ok(None), "an unset name is NotPresent, not empty");
         assert_eq!(sandbox.var("CARGO_CRATE_NAME"), Ok(Some("app".to_owned())));
         let refused = sandbox.var("CARGO_PRIMARY_PACKAGE");
-        assert_eq!(refused, Err(EnvRefused { name: "CARGO_PRIMARY_PACKAGE".to_owned(), krate: Some("app".to_owned()) }));
-        assert_eq!(sandbox.env_refused.as_ref(), refused.as_ref().err(), "the sandbox keeps the refusal for the run's error");
-        assert_eq!(sandbox.var("CARGO_BIN_EXE_node").map_err(|e| e.name), Err("CARGO_BIN_EXE_node".to_owned()), "a name under an unknown prefix");
+        assert_eq!(
+            refused,
+            Err(EnvRefused {
+                name: "CARGO_PRIMARY_PACKAGE".to_owned(),
+                krate: Some("app".to_owned())
+            })
+        );
+        assert_eq!(
+            sandbox.env_refused.as_ref(),
+            refused.as_ref().err(),
+            "the sandbox keeps the refusal for the run's error"
+        );
+        assert_eq!(
+            sandbox.var("CARGO_BIN_EXE_node").map_err(|e| e.name),
+            Err("CARGO_BIN_EXE_node".to_owned()),
+            "a name under an unknown prefix"
+        );
         let shown = refused.as_ref().err().map(ToString::to_string).unwrap_or_default();
-        assert!(shown.contains("`CARGO_PRIMARY_PACKAGE`") && shown.contains("crate `app`"), "the refusal names the variable and the crate: {shown}");
+        assert!(
+            shown.contains("`CARGO_PRIMARY_PACKAGE`") && shown.contains("crate `app`"),
+            "the refusal names the variable and the crate: {shown}"
+        );
         // Only answered reads are on the run's list; the refused one never is.
         let subjects: Vec<&str> = sandbox.reads.iter().map(|read| read.subject.as_str()).collect();
         assert_eq!(subjects, ["env:EMPTY", "env:GONE", "env:CARGO_CRATE_NAME"]);
@@ -242,24 +295,49 @@ mod tests {
         assert_ne!(empty_now, gone_now);
         assert_eq!(sandbox.reads[0].digest, empty_now, "the run recorded what answer_now gives");
         assert_eq!(sandbox.reads[1].digest, None);
-        assert!(answer_now(&now, "env:CARGO_PRIMARY_PACKAGE").is_err(), "an unknown name has no answer now: no kept answer is taken");
+        assert!(
+            answer_now(&now, "env:CARGO_PRIMARY_PACKAGE").is_err(),
+            "an unknown name has no answer now: no kept answer is taken"
+        );
 
         // The control: the env as it was (set pairs only) answers the unknown name unset.
-        let old = PackageEnv::set_only(env().vars().map(|(n, v)| (n.to_owned(), v.to_owned())).collect()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(old.get("CARGO_PRIMARY_PACKAGE"), EnvAnswer::Unset, "the planted old env refused the unknown name");
+        let old =
+            PackageEnv::set_only(env().vars().map(|(n, v)| (n.to_owned(), v.to_owned())).collect())
+                .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(
+            old.get("CARGO_PRIMARY_PACKAGE"),
+            EnvAnswer::Unset,
+            "the planted old env refused the unknown name"
+        );
         assert_eq!(env().get("CARGO_PRIMARY_PACKAGE"), EnvAnswer::Unknown);
 
-        println!("EMPTY={:?} GONE={:?} CARGO_PRIMARY_PACKAGE refused in crate `app`; \"\" and unset key apart", empty.ok().flatten(), gone.ok().flatten());
+        println!(
+            "EMPTY={:?} GONE={:?} CARGO_PRIMARY_PACKAGE refused in crate `app`; \"\" and unset key apart",
+            empty.ok().flatten(),
+            gone.ok().flatten()
+        );
     }
 
     #[test]
     fn a_name_given_twice_or_set_and_unknown_is_refused() {
-        let twice = PackageEnv::set_only(vec![("A".to_owned(), "1".to_owned()), ("A".to_owned(), "2".to_owned())]);
+        let twice = PackageEnv::set_only(vec![
+            ("A".to_owned(), "1".to_owned()),
+            ("A".to_owned(), "2".to_owned()),
+        ]);
         assert_eq!(twice.err(), Some(PackageEnvError::SetTwice { name: "A".to_owned() }));
-        let both = PackageEnv::new(vec![("A".to_owned(), "1".to_owned())], vec!["A".to_owned()], Vec::new());
+        let both = PackageEnv::new(
+            vec![("A".to_owned(), "1".to_owned())],
+            vec!["A".to_owned()],
+            Vec::new(),
+        );
         assert_eq!(both.err(), Some(PackageEnvError::SetAndUnknown { name: "A".to_owned() }));
         // Set wins over an unknown prefix (a build script's `rustc-env` pair), as `CrateEnv::get`.
-        let script = PackageEnv::new(vec![("CARGO_BIN_EXE_x".to_owned(), "/bin/x".to_owned())], Vec::new(), vec!["CARGO_BIN_EXE_".to_owned()]).unwrap_or_else(|e| panic!("{e}"));
+        let script = PackageEnv::new(
+            vec![("CARGO_BIN_EXE_x".to_owned(), "/bin/x".to_owned())],
+            Vec::new(),
+            vec!["CARGO_BIN_EXE_".to_owned()],
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(script.get("CARGO_BIN_EXE_x"), EnvAnswer::Set("/bin/x"));
         assert_eq!(script.get("CARGO_BIN_EXE_y"), EnvAnswer::Unknown);
     }

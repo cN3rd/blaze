@@ -352,7 +352,6 @@ impl MappedWrite {
         self.len
     }
 
-
     pub(crate) fn bytes(&self) -> &[u8] {
         if self.len == 0 {
             return &[];
@@ -381,7 +380,6 @@ impl Drop for MappedWrite {
         }
     }
 }
-
 
 #[cfg(unix)]
 mod sys {

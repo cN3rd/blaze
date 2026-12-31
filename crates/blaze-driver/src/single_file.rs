@@ -53,7 +53,8 @@ fn sanitize_package_name(stem: &str) -> String {
 }
 
 /// Mirror the parser's `using_brace` lookahead just after the opening brace.
-#[cfg(test)] fn using_brace(tail: &str) -> bool {
+#[cfg(test)]
+fn using_brace(tail: &str) -> bool {
     use rustc_lexer::TokenKind;
 
     let mut tokens = significant_tokens(tail).peekable();
@@ -75,11 +76,7 @@ fn detect_edition() -> &'static str {
 
 /// Resolve keys in the parsed document so quoted keys, comments, nested tables and
 /// multiline values cannot change which section receives the edition.
-fn script_manifest(
-    fm: &str,
-    name: &str,
-    edition: impl Fn() -> &'static str,
-) -> String {
+fn script_manifest(fm: &str, name: &str, edition: impl Fn() -> &'static str) -> String {
     let new_package = || {
         // Append after any root keys so they cannot become package fields.
         let mut manifest = String::with_capacity(fm.len() + name.len() + 96);
@@ -106,7 +103,9 @@ fn script_manifest(
         return String::from(fm);
     }
     match package {
-        toml_edit::Item::Table(table) if table.is_dotted() => format!("package.edition = \"{}\"\n{fm}", edition()),
+        toml_edit::Item::Table(table) if table.is_dotted() => {
+            format!("package.edition = \"{}\"\n{fm}", edition())
+        }
         toml_edit::Item::Table(table) if table.is_implicit() => new_package(),
         toml_edit::Item::Table(_) => {
             let mut edit = document.into_mut();
@@ -120,7 +119,10 @@ fn script_manifest(
             if let Some(table) = edit["package"].as_inline_table_mut() {
                 let last = table.iter().last().map(|(key, _)| String::from(key));
                 if let Some(previous) = last.as_ref().and_then(|key| table.get_mut(key.as_str())) {
-                    if previous.decor().suffix().and_then(toml_edit::RawString::as_str)
+                    if previous
+                        .decor()
+                        .suffix()
+                        .and_then(toml_edit::RawString::as_str)
                         .is_some_and(|suffix| suffix.chars().all(char::is_whitespace))
                     {
                         previous.decor_mut().set_suffix("");
@@ -130,10 +132,16 @@ fn script_manifest(
             }
             format!("{edit}")
         }
-        toml_edit::Item::Value(toml_edit::Value::String(_) | toml_edit::Value::Integer(_)
-            | toml_edit::Value::Float(_) | toml_edit::Value::Boolean(_)
-            | toml_edit::Value::Datetime(_) | toml_edit::Value::Array(_))
-        | toml_edit::Item::ArrayOfTables(_) | toml_edit::Item::None => String::from(fm),
+        toml_edit::Item::Value(
+            toml_edit::Value::String(_)
+            | toml_edit::Value::Integer(_)
+            | toml_edit::Value::Float(_)
+            | toml_edit::Value::Boolean(_)
+            | toml_edit::Value::Datetime(_)
+            | toml_edit::Value::Array(_),
+        )
+        | toml_edit::Item::ArrayOfTables(_)
+        | toml_edit::Item::None => String::from(fm),
     }
 }
 
@@ -172,9 +180,7 @@ pub fn synthesize(path: &str, raw_text: &str) -> Synthesized {
         }
     }
 
-    let manifest = script_manifest(
-        frontmatter.as_str(), package_name.as_str(), detect_edition,
-    );
+    let manifest = script_manifest(frontmatter.as_str(), package_name.as_str(), detect_edition);
 
     Synthesized { extension: if is_bl { "bl" } else { "rs" }, package_name, manifest, source }
 }
@@ -213,5 +219,4 @@ mod tests {
         let dotted = script_manifest("package.name = \"app\"\n", "app", || "2024");
         assert_eq!(dotted.as_str(), "package.edition = \"2024\"\npackage.name = \"app\"\n");
     }
-
 }

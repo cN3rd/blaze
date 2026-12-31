@@ -51,7 +51,9 @@ impl Signal {
     }
 
     fn of(name: &str) -> Option<Signal> {
-        [Signal::Segv, Signal::Bus, Signal::Ill, Signal::Trap].into_iter().find(|signal| signal.name() == name)
+        [Signal::Segv, Signal::Bus, Signal::Ill, Signal::Trap]
+            .into_iter()
+            .find(|signal| signal.name() == name)
     }
 }
 
@@ -79,7 +81,9 @@ impl Placed {
     }
 
     fn of(name: &str) -> Option<Placed> {
-        [Placed::Code, Placed::Relro, Placed::ReadOnlyDatum, Placed::WritableDatum].into_iter().find(|placed| placed.name() == name)
+        [Placed::Code, Placed::Relro, Placed::ReadOnlyDatum, Placed::WritableDatum]
+            .into_iter()
+            .find(|placed| placed.name() == name)
     }
 }
 
@@ -159,10 +163,16 @@ impl Around {
 
     fn check_range(&self, at: usize) -> Result<(), WireError> {
         if usize::from(self.len) > AROUND {
-            return Err(WireError::Range { at, what: "the code around the pc is at most 32 bytes" });
+            return Err(WireError::Range {
+                at,
+                what: "the code around the pc is at most 32 bytes",
+            });
         }
         if self.start.checked_add(u64::from(self.len)).is_none() {
-            return Err(WireError::Range { at, what: "the code around the pc exceeds the address space" });
+            return Err(WireError::Range {
+                at,
+                what: "the code around the pc exceeds the address space",
+            });
         }
         Ok(())
     }
@@ -219,9 +229,17 @@ impl WalkEnd {
     }
 
     fn of(name: &str) -> Option<WalkEnd> {
-        [WalkEnd::Top, WalkEnd::Cap, WalkEnd::OutOfStack, WalkEnd::NotAbove, WalkEnd::Unaligned, WalkEnd::Unread, WalkEnd::NoBounds]
-            .into_iter()
-            .find(|end| end.name() == name)
+        [
+            WalkEnd::Top,
+            WalkEnd::Cap,
+            WalkEnd::OutOfStack,
+            WalkEnd::NotAbove,
+            WalkEnd::Unaligned,
+            WalkEnd::Unread,
+            WalkEnd::NoBounds,
+        ]
+        .into_iter()
+        .find(|end| end.name() == name)
     }
 }
 
@@ -277,7 +295,10 @@ impl Fault {
         }
         if let Some(callers) = &self.callers {
             if usize::from(callers.len) > MOST_CALLERS {
-                return Err(WireError::Range { at: 0, what: "a fault carries at most 32 return addresses" });
+                return Err(WireError::Range {
+                    at: 0,
+                    what: "a fault carries at most 32 return addresses",
+                });
             }
         }
         Ok(())
@@ -323,13 +344,18 @@ fn read_callers(from: &mut Reader<'_>) -> Result<Option<Callers>, WireError> {
     let rets_at = from.at();
     let len = match u8::try_from(from.array()?) {
         Ok(len) if usize::from(len) <= MOST_CALLERS => len,
-        Ok(_) | Err(_) => return Err(WireError::Range {
-            at: rets_at,
-            what: "a fault carries at most 32 return addresses",
-        }),
+        Ok(_) | Err(_) => {
+            return Err(WireError::Range {
+                at: rets_at,
+                what: "a fault carries at most 32 return addresses",
+            });
+        }
     };
     if spots != usize::from(len).min(NAMED_CALLERS) {
-        return Err(WireError::Range { at: spots_at, what: "one spot per return address, up to 8" });
+        return Err(WireError::Range {
+            at: spots_at,
+            what: "one spot per return address, up to 8",
+        });
     }
     let mut ret = [0u64; MOST_CALLERS];
     for word in ret.iter_mut().take(usize::from(len)) {
@@ -377,7 +403,10 @@ fn write_words<O: Bytes>(to: &mut Writer<'_, O>, words: &[u64]) {
     }
 }
 
-fn read_words<const N: usize>(from: &mut Reader<'_>, what: &'static str) -> Result<[u64; N], WireError> {
+fn read_words<const N: usize>(
+    from: &mut Reader<'_>,
+    what: &'static str,
+) -> Result<[u64; N], WireError> {
     let at = from.at();
     if from.array()? != N {
         return Err(WireError::Range { at, what });

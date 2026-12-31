@@ -27,7 +27,6 @@
 //!
 //! Nothing here reads a clock, a path of the host or the environment (rule 75).
 
-
 use blaze_ids::{ContentId, Hasher};
 
 use crate::c_tasks::{FORM, Toolchain};
@@ -45,7 +44,14 @@ pub struct Pinned {
 /// host tools by SHA-256, the OS build, the runner's form: blaze-proc-macro native_c_tasks.rs
 /// `tree_tools_digest`). `None` adds nothing, so a crate with no tree keeps its key. `deps`:
 /// each laid `links` dependency's tree (guest spelling, digest), sorted by spelling.
-pub fn built_key(script_out: ContentId, toolchain: &Toolchain<'_>, pinned: Pinned, demand: &[&str], deps: &[(&str, [u8; 32])], tree: Option<[u8; 32]>) -> ContentId {
+pub fn built_key(
+    script_out: ContentId,
+    toolchain: &Toolchain<'_>,
+    pinned: Pinned,
+    demand: &[&str],
+    deps: &[(&str, [u8; 32])],
+    tree: Option<[u8; 32]>,
+) -> ContentId {
     let mut hasher = Hasher::new(FORM);
     hasher
         .part(b"built")

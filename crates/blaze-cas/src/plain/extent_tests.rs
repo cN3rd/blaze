@@ -3,10 +3,10 @@
 use core::{cell::Cell, time::Duration};
 use std::path::Path;
 
-use blaze_core::{FileName, IoError, wait::Deadline};
-use crate::storage::{Faults};
-use crate::instructions::{Completion, Done, Executor, Effect};
+use crate::instructions::{Completion, Done, Effect, Executor};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::{FileName, IoError, wait::Deadline};
 use blaze_ids::{
     ContentId,
     extent::{
@@ -49,8 +49,11 @@ fn open(sim: Sim, process: u64, boot: u64, root: &Global) -> Driven<Sim, &Global
 
 #[test]
 fn contract_binds_family_schema_logical_and_edge() {
-    use ExtentFamily::{ApiShard, CodeRecord, LaunchDescriptor, PgoPatricia, PrivShard, VerifiedSourceTree};
-    let families = [ApiShard, PrivShard, CodeRecord, PgoPatricia, VerifiedSourceTree, LaunchDescriptor];
+    use ExtentFamily::{
+        ApiShard, CodeRecord, LaunchDescriptor, PgoPatricia, PrivShard, VerifiedSourceTree,
+    };
+    let families =
+        [ApiShard, PrivShard, CodeRecord, PgoPatricia, VerifiedSourceTree, LaunchDescriptor];
     assert_eq!(ExtentFamily::from_tag(0), None);
     assert_eq!(ExtentFamily::from_tag(7), None);
     let root = test_root();
@@ -58,7 +61,10 @@ fn contract_binds_family_schema_logical_and_edge() {
     for (tag, family) in (1u8..=6).zip(families) {
         assert_eq!(family.tag(), tag);
         assert_eq!(ExtentFamily::from_tag(tag), Some(family));
-        assert_eq!(family.kind(), if tag == 6 { ExtentKind::Metadata } else { ExtentKind::ReadOnly });
+        assert_eq!(
+            family.kind(),
+            if tag == 6 { ExtentKind::Metadata } else { ExtentKind::ReadOnly }
+        );
         let s = spec(family, b"same payload");
         let encoded = must_ok(s.encode(), "encode extent spec");
         assert_eq!(encoded.len(), 178);
@@ -74,9 +80,21 @@ fn contract_binds_family_schema_logical_and_edge() {
         assert_eq!(must_ok(ExtentSpec::decode(&encoded), "decode extent spec"), s);
         let key = Key(ContentId(view.header.root));
         assert_eq!(must_ok(s.key(), "extent key"), key);
-        assert_ne!(key, must_ok(ExtentSpec { schema: s.logical, ..s }.key(), "modified extent key"));
-        assert_ne!(key, must_ok(ExtentSpec { logical: s.schema, ..s }.key(), "modified extent key"));
-        assert_ne!(key, must_ok(spec(families[usize::from(tag % 6)], b"same payload").key(), "other family key"));
+        assert_ne!(
+            key,
+            must_ok(ExtentSpec { schema: s.logical, ..s }.key(), "modified extent key")
+        );
+        assert_ne!(
+            key,
+            must_ok(ExtentSpec { logical: s.schema, ..s }.key(), "modified extent key")
+        );
+        assert_ne!(
+            key,
+            must_ok(
+                spec(families[usize::from(tag % 6)], b"same payload").key(),
+                "other family key"
+            )
+        );
         for at in [56, 64, 96, 177] {
             let mut bad = encoded;
             bad[at] ^= 1;
@@ -84,7 +102,10 @@ fn contract_binds_family_schema_logical_and_edge() {
         }
         let admitted = must_ok(writer.admit_extent(NS, s, b"same payload"), "admit extent");
         assert_eq!(admitted.key(), key);
-        assert_eq!(must_some(must_ok(writer.get_extent(key), "read extent"), "extent present").spec, s);
+        assert_eq!(
+            must_some(must_ok(writer.get_extent(key), "read extent"), "extent present").spec,
+            s
+        );
     }
 }
 
@@ -100,17 +121,26 @@ fn canonical_single_record_and_multi_record_stride() {
         bytes[PAGE..PAGE + n].copy_from_slice(&payload);
         let (key, desc) = must_ok(seal_segment_in_place(NS, s, &mut bytes), "seal in place");
         assert_eq!(must_ok(check_segment(&bytes), "check segment"), desc);
-        assert_eq!(must_ok(check_segment_par(&bytes, &par, &root), "check segment in parallel"), desc);
+        assert_eq!(
+            must_ok(check_segment_par(&bytes, &par, &root), "check segment in parallel"),
+            desc
+        );
         let index = must_ok(usize::try_from(desc.index_at), "index offset");
         assert_eq!(index, crate::round_up(PAGE + n, 16));
         let entry = must_ok(Entry::decode(&bytes[index..]), "decode index entry");
         assert_eq!(entry.at, 128);
         assert_eq!(entry.key, key.0);
-        assert_eq!(must_ok(usize::try_from(entry.len), "entry length"), EXTENT_ENVELOPE_HEAD_LEN + n);
+        assert_eq!(
+            must_ok(usize::try_from(entry.len), "entry length"),
+            EXTENT_ENVELOPE_HEAD_LEN + n
+        );
         let row = Segment::of(&desc, must_ok(u64::try_from(bytes.len()), "segment length"));
         let mut canonical = Vec::new();
         let reference = RecordRef { key: entry.key, tag: entry.tag };
-        must_ok(seal_segment(NS, &[(reference, &bytes[HEADER..PAGE + n])], &mut canonical), "seal canonical segment");
+        must_ok(
+            seal_segment(NS, &[(reference, &bytes[HEADER..PAGE + n])], &mut canonical),
+            "seal canonical segment",
+        );
         assert_eq!(canonical.as_slice(), bytes.as_slice());
         let record = &mut bytes[HEADER..PAGE + n];
         let loc = must_ok(ExtentLoc::from_record(&row, entry, record), "locate extent");
@@ -118,7 +148,10 @@ fn canonical_single_record_and_multi_record_stride() {
         assert_eq!(loc.payload_at, STORE_EXTENT_ALIGNMENT);
         assert_eq!(&record[EXTENT_ENVELOPE_HEAD_LEN..], payload.as_slice());
         record[178] = 1;
-        assert!(matches!(ExtentLoc::from_record(&row, entry, record), Err(ExtentError::CorruptEnvelope)));
+        assert!(matches!(
+            ExtentLoc::from_record(&row, entry, record),
+            Err(ExtentError::CorruptEnvelope)
+        ));
         let stride = u64::from(must_some(record_len(s.extent.len, true), "record stride"));
         assert_eq!(stride % STORE_EXTENT_ALIGNMENT, 0);
         assert_eq!(stride, crate::round_up_u64(u64::from(entry.len), STORE_EXTENT_ALIGNMENT));
@@ -153,13 +186,17 @@ fn mixed_tier_merge_keeps_extents_together_and_aligned() {
         assert!(must_ok(w.fold_tiered_slice(), "fold tier"));
         must_ok(w.commit_with(&[]), "commit records");
         must_ok(w.map_all_for_maintenance(), "map segments");
-        let (id, _) = must_some(w.core().segments().into_iter().find(|&(_, count)| count > 1), "merged run");
+        let (id, _) =
+            must_some(w.core().segments().into_iter().find(|&(_, count)| count > 1), "merged run");
         let (_, bytes) = must_some(w.core().segment(id), "merged segment");
         let run = must_ok(check_segment(must_some(bytes, "mapped run")), "check merged run");
         assert!(run.count > 1);
         assert!(must_ok(w.scrub(), "scrub store").is_empty());
         let mut reader = open(w.into_driver(), 1, 1, &root);
-        let found = must_some(must_ok(reader.get(&ordinary), "read ordinary record"), "ordinary record present");
+        let found = must_some(
+            must_ok(reader.get(&ordinary), "read ordinary record"),
+            "ordinary record present",
+        );
         assert_eq!(reader.got(found).bytes, b"ordinary");
         let mut beyond_first = false;
         for &(key, n) in keys.iter() {
@@ -194,7 +231,10 @@ fn all_three_lends_point_into_the_same_verified_map() {
     assert_eq!(ptr, map[PAGE..].as_ptr());
     let index = must_ok(usize::try_from(row.index_at), "index offset");
     let entry = must_ok(Entry::decode(&map[index..]), "decode index entry");
-    let loc = must_ok(ExtentLoc::from_record(&row, entry, &map[HEADER..PAGE + payload.len()]), "locate extent");
+    let loc = must_ok(
+        ExtentLoc::from_record(&row, entry, &map[HEADER..PAGE + payload.len()]),
+        "locate extent",
+    );
     assert_eq!(must_some(loc.checked_lend(map, proof), "verified lend").bytes.as_ptr(), ptr);
     let short = &map[..PAGE + payload.len() - 1];
     assert!(loc.checked_lend(short, proof).is_none());
@@ -204,8 +244,10 @@ fn all_three_lends_point_into_the_same_verified_map() {
     assert!(matches!(foreign.lend(map, proof), Err(ExtentError::CorruptEnvelope)));
     let lent = Lent::new(store, &root);
     let mut snapshot = must_ok(lent.snapshot_in(&root), "open snapshot");
-    let live = must_some(must_ok(lent.get_extent(key), "read extent"), "extent present").verified_bytes();
-    let frozen = must_some(must_ok(snapshot.get_extent(key), "read extent"), "extent present").verified_bytes();
+    let live =
+        must_some(must_ok(lent.get_extent(key), "read extent"), "extent present").verified_bytes();
+    let frozen = must_some(must_ok(snapshot.get_extent(key), "read extent"), "extent present")
+        .verified_bytes();
     for verified in [live, frozen] {
         assert_eq!(verified.bytes().as_ptr(), ptr);
         assert_eq!(verified.spec(), s);
@@ -250,7 +292,10 @@ fn detached_payload_cannot_rebind_a_verified_extent() {
     assert_ne!(verified.bytes(), detached.bytes);
     assert_ne!(verified.content_id(), detached.spec.extent.id);
     assert_eq!(verified.bytes(), b"original");
-    assert!(core::ptr::eq(must_ok(verified.code_record(), "verified code record").bytes(), verified.bytes()));
+    assert!(core::ptr::eq(
+        must_ok(verified.code_record(), "verified code record").bytes(),
+        verified.bytes()
+    ));
     assert_eq!(verified.content_id(), s.extent.id);
 }
 
@@ -263,7 +308,10 @@ fn unknown_and_different_boot_check_the_unsealed_segment_once() {
         let key = must_ok(w.admit_extent(NS, s, b"tail"), "admit extent").key();
         let mut reader = open(w.into_driver(), 1, to, &root);
         for _ in 0..3 {
-            assert_eq!(must_some(must_ok(reader.get_extent(key), "read extent"), "extent present").bytes, b"tail");
+            assert_eq!(
+                must_some(must_ok(reader.get_extent(key), "read extent"), "extent present").bytes,
+                b"tail"
+            );
             assert_eq!(reader.core().checks().full, 1);
         }
     }
@@ -285,7 +333,10 @@ fn directory_hit_maps_only_the_extent_even_after_ordinary_commits() {
         assert_eq!(r.mapped_of_named(), (0, u32::from(unrelated) + 1));
         let before = r.probes().probes;
         for _ in 0..8 {
-            assert_eq!(must_some(must_ok(r.get_extent(key), "read extent"), "extent present").bytes, b"tree");
+            assert_eq!(
+                must_some(must_ok(r.get_extent(key), "read extent"), "extent present").bytes,
+                b"tree"
+            );
         }
         assert_eq!(r.mapped_of_named().0, 1);
         assert!(r.probes().probes - before <= 8);
@@ -297,12 +348,20 @@ fn missing_torn_or_foreign_directory_cannot_supply_a_value() {
     let root = test_root();
     let file = must_some(FileName::new("plain/extents"), "extent directory name");
     let mut other = open(Sim::new(16, Faults::default()), 0, 1, &root);
-    let foreign = must_ok(other.admit_extent(NS, spec(ExtentFamily::ApiShard, b"other"), b"other"), "admit extent").key();
+    let foreign = must_ok(
+        other.admit_extent(NS, spec(ExtentFamily::ApiShard, b"other"), b"other"),
+        "admit extent",
+    )
+    .key();
     let foreign_bytes = other.driver().contents(&file);
     assert!(!foreign_bytes.is_empty());
     for damage in 0..3 {
         let mut w = open(Sim::new(17, Faults::default()), 0, 1, &root);
-        let key = must_ok(w.admit_extent(NS, spec(ExtentFamily::ApiShard, b"local"), b"local"), "admit extent").key();
+        let key = must_ok(
+            w.admit_extent(NS, spec(ExtentFamily::ApiShard, b"local"), b"local"),
+            "admit extent",
+        )
+        .key();
         let mut sim = w.into_driver();
         if damage == 0 {
             sim.delete(&file);
@@ -316,7 +375,10 @@ fn missing_torn_or_foreign_directory_cannot_supply_a_value() {
         }
         let mut reader = open(sim, 1, 1, &root);
         assert!(must_ok(reader.get_extent(foreign), "read extent").is_none());
-        assert_eq!(must_some(must_ok(reader.get_extent(key), "read extent"), "extent present").bytes, b"local");
+        assert_eq!(
+            must_some(must_ok(reader.get_extent(key), "read extent"), "extent present").bytes,
+            b"local"
+        );
     }
 }
 
@@ -375,7 +437,8 @@ impl Executor for Watched<'_> {
             if let [
                 Effect::WriteAt { file, at, bytes, tag },
                 Effect::WriteAt { file: second, at: next, bytes: rest, tag: other },
-            ] = effects.as_slice() {
+            ] = effects.as_slice()
+            {
                 if Some(file) == self.private.as_ref() {
                     assert!(!stage.flip && !stage.synced);
                     assert_eq!(file, second);
@@ -384,7 +447,13 @@ impl Executor for Watched<'_> {
                     let limit = *next + must_ok(u64::try_from(rest.len()), "write length");
                     assert!(!bytes.is_empty() && !rest.is_empty());
                     if stage.pairs == 0 {
-                        assert_eq!(must_ok(u64::try_from(self.sim.contents(file).len()), "allocated length"), stage.allocated);
+                        assert_eq!(
+                            must_ok(
+                                u64::try_from(self.sim.contents(file).len()),
+                                "allocated length"
+                            ),
+                            stage.allocated
+                        );
                         assert_eq!(*at, STORE_EXTENT_ALIGNMENT);
                         assert_eq!(end, *next);
                         stage.payload_end = limit;
@@ -414,7 +483,11 @@ impl Executor for Watched<'_> {
         });
         self.sim.submit(effects);
         if pair {
-            assert_eq!(self.sim.in_flight(), 2, "both disjoint writes must be outstanding before polling");
+            assert_eq!(
+                self.sim.in_flight(),
+                2,
+                "both disjoint writes must be outstanding before polling"
+            );
         }
     }
 
@@ -462,9 +535,17 @@ fn producer_writes_the_mapping_or_abandons_without_publishing() {
     let root = test_root();
     let base = Cell::new(0);
     let driver = Watched {
-        sim: Sim::new(18, Faults::default()), write_base: &base, private: None, refused: None, refuse: false, staging: None,
+        sim: Sim::new(18, Faults::default()),
+        write_base: &base,
+        private: None,
+        refused: None,
+        refuse: false,
+        staging: None,
     };
-    let mut w = must_ok(Driven::with(driver, Path::new("/sim"), cfg(0, 1, &root), &root), "open watched store");
+    let mut w = must_ok(
+        Driven::with(driver, Path::new("/sim"), cfg(0, 1, &root), &root),
+        "open watched store",
+    );
     let s = spec(ExtentFamily::VerifiedSourceTree, b"bytes");
     let before = w.core().generation();
     let failed = w.write_extent(NS, s, |dest| {
@@ -474,10 +555,13 @@ fn producer_writes_the_mapping_or_abandons_without_publishing() {
     assert!(matches!(failed, Err(ExtentError::InvalidSpec)));
     let d = w.driver();
     assert!(!d.sim.exists(must_some(d.private.as_ref(), "private file")));
-    assert!(matches!(w.write_extent(NS, s, |dest| {
-        dest.fill(0);
-        Ok(())
-    }), Err(ExtentError::DigestMismatch)));
+    assert!(matches!(
+        w.write_extent(NS, s, |dest| {
+            dest.fill(0);
+            Ok(())
+        }),
+        Err(ExtentError::DigestMismatch)
+    ));
     let d = w.driver();
     assert!(!d.sim.exists(must_some(d.private.as_ref(), "private file")));
     d.refuse = true;
@@ -486,19 +570,31 @@ fn producer_writes_the_mapping_or_abandons_without_publishing() {
         doing: "mapping a private extent", error, ..
     })) if error.contains("MapWrite unsupported")));
     assert_eq!(w.core().generation(), before);
-    assert!(must_ok(w.get_extent(must_ok(s.key(), "extent key")), "look up failed extent").is_none());
+    assert!(
+        must_ok(w.get_extent(must_ok(s.key(), "extent key")), "look up failed extent").is_none()
+    );
     // A borrowed payload must never request MapWrite, even below one page.
     w.driver().private = None;
-    let tiny = must_ok(w.admit_extent(NS, spec(ExtentFamily::ApiShard, b"x"), b"x"), "admit extent");
+    let tiny =
+        must_ok(w.admit_extent(NS, spec(ExtentFamily::ApiShard, b"x"), b"x"), "admit extent");
     assert!(w.driver().private.is_none());
-    assert_eq!(must_some(must_ok(w.get_extent(tiny.key()), "read extent"), "extent present").bytes, b"x");
+    assert_eq!(
+        must_some(must_ok(w.get_extent(tiny.key()), "read extent"), "extent present").bytes,
+        b"x"
+    );
     w.driver().refuse = false;
-    let admitted = must_ok(w.write_extent(NS, s, |dest| {
-        assert_eq!(dest.as_ptr().addr(), base.get() + PAGE);
-        dest.copy_from_slice(b"bytes");
-        Ok(())
-    }), "write mapped extent");
-    assert_eq!(must_some(must_ok(w.get_extent(admitted.key()), "read extent"), "extent present").bytes, b"bytes");
+    let admitted = must_ok(
+        w.write_extent(NS, s, |dest| {
+            assert_eq!(dest.as_ptr().addr(), base.get() + PAGE);
+            dest.copy_from_slice(b"bytes");
+            Ok(())
+        }),
+        "write mapped extent",
+    );
+    assert_eq!(
+        must_some(must_ok(w.get_extent(admitted.key()), "read extent"), "extent present").bytes,
+        b"bytes"
+    );
 }
 
 #[test]
@@ -506,9 +602,17 @@ fn disjoint_extent_writes_overlap_before_the_flip_lock() {
     let root = test_root();
     let base = Cell::new(0);
     let driver = Watched {
-        sim: Sim::new(23, Faults::default()), write_base: &base, private: None, refused: None, refuse: false, staging: None,
+        sim: Sim::new(23, Faults::default()),
+        write_base: &base,
+        private: None,
+        refused: None,
+        refuse: false,
+        staging: None,
     };
-    let mut writer = must_ok(Driven::with(driver, Path::new("/sim"), cfg(1, 1, &root), &root), "open watched store");
+    let mut writer = must_ok(
+        Driven::with(driver, Path::new("/sim"), cfg(1, 1, &root), &root),
+        "open watched store",
+    );
     let mut previous = None;
     for n in [PAGE, PAGE + 1, 4 * PAGE + 37] {
         let data: Vec<u8> = (0..n).map(|i| i.to_le_bytes()[0]).collect();
@@ -523,8 +627,15 @@ fn disjoint_extent_writes_overlap_before_the_flip_lock() {
         previous = Some(private);
         let file = writer.core().segment_file(receipt.segment());
         let stored = writer.driver().sim.contents(&file);
-        assert_eq!(must_ok(check_segment(&stored), "check segment").digest, receipt.segment_digest());
-        assert_eq!(must_some(must_ok(writer.get_extent(receipt.key()), "read extent"), "extent present").bytes, data.as_slice());
+        assert_eq!(
+            must_ok(check_segment(&stored), "check segment").digest,
+            receipt.segment_digest()
+        );
+        assert_eq!(
+            must_some(must_ok(writer.get_extent(receipt.key()), "read extent"), "extent present")
+                .bytes,
+            data.as_slice()
+        );
     }
 }
 
@@ -533,17 +644,27 @@ fn same_process_writers_keep_private_files_disjoint() {
     let root = test_root();
     let base = Cell::new(0);
     let driver = Watched {
-        sim: Sim::new(24, Faults::default()), write_base: &base, private: None, refused: None, refuse: false, staging: None,
+        sim: Sim::new(24, Faults::default()),
+        write_base: &base,
+        private: None,
+        refused: None,
+        refuse: false,
+        staging: None,
     };
-    let mut first = must_ok(Driven::with(driver, Path::new("/sim"), cfg(1, 1, &root), &root), "open watched store");
+    let mut first = must_ok(
+        Driven::with(driver, Path::new("/sim"), cfg(1, 1, &root), &root),
+        "open watched store",
+    );
     first.set_pid(42);
     first.driver().staging = Some(Staging::default());
     // Stop after Sim synced the first private file but before the flip.
     first.cut(Some(super::driven::Cut::After(PRIVATE_SYNC)));
     let data = vec![0x41; PAGE];
     let record = spec(ExtentFamily::ApiShard, &data);
-    assert!(matches!(first.admit_extent(NS, record, &data),
-        Err(ExtentError::Store(blaze_keyed::store::StoreError::Unfinished { .. }))));
+    assert!(matches!(
+        first.admit_extent(NS, record, &data),
+        Err(ExtentError::Store(blaze_keyed::store::StoreError::Unfinished { .. }))
+    ));
     let mut driver = first.into_driver();
     let stage = must_some(driver.staging.take(), "staging observations");
     assert!(stage.synced && !stage.flip);
@@ -552,23 +673,44 @@ fn same_process_writers_keep_private_files_disjoint() {
     assert_eq!(&original[PAGE..2 * PAGE], data.as_slice());
 
     // A separate handle has the same PID, configuration nonce and first local ticket.
-    let mut second = must_ok(Driven::with(driver, Path::new("/sim"), cfg(1, 1, &root), &root), "open watched store");
+    let mut second = must_ok(
+        Driven::with(driver, Path::new("/sim"), cfg(1, 1, &root), &root),
+        "open watched store",
+    );
     second.set_pid(42);
     second.driver().staging = Some(Staging::default());
     let other = vec![0x42; PAGE + 1];
-    let receipt = must_ok(second.admit_extent(NS, spec(ExtentFamily::ApiShard, &other), &other), "admit extent");
+    let receipt = must_ok(
+        second.admit_extent(NS, spec(ExtentFamily::ApiShard, &other), &other),
+        "admit extent",
+    );
     assert_ne!(second.driver().private.as_ref(), Some(&private));
     assert_eq!(second.driver().sim.contents(&private), original);
-    assert!(must_ok(second.get_extent(must_ok(record.key(), "first extent key")), "look up unpublished extent").is_none());
-    assert_eq!(must_some(must_ok(second.get_extent(receipt.key()), "read extent"), "extent present").bytes, other.as_slice());
+    assert!(
+        must_ok(
+            second.get_extent(must_ok(record.key(), "first extent key")),
+            "look up unpublished extent"
+        )
+        .is_none()
+    );
+    assert_eq!(
+        must_some(must_ok(second.get_extent(receipt.key()), "read extent"), "extent present").bytes,
+        other.as_slice()
+    );
 }
 
 #[test]
 fn a_well_framed_wrong_location_cannot_redirect_a_read() {
     let root = test_root();
     let mut writer = open(Sim::new(20, Faults::default()), 0, 1, &root);
-    let one = must_ok(writer.admit_extent(NS, spec(ExtentFamily::ApiShard, b"one"), b"one"), "admit extent");
-    let two = must_ok(writer.admit_extent(NS, spec(ExtentFamily::ApiShard, b"two"), b"two"), "admit extent");
+    let one = must_ok(
+        writer.admit_extent(NS, spec(ExtentFamily::ApiShard, b"one"), b"one"),
+        "admit extent",
+    );
+    let two = must_ok(
+        writer.admit_extent(NS, spec(ExtentFamily::ApiShard, b"two"), b"two"),
+        "admit extent",
+    );
     let wrong = ExtentLoc {
         segment: two.segment(),
         segment_digest: two.segment_digest(),
@@ -578,12 +720,22 @@ fn a_well_framed_wrong_location_cannot_redirect_a_read() {
         spec: one.spec(),
     };
     let frame = super::extent_frames::encode(
-        writer.core().generation(), writer.core().segment_set_checksum(), core::iter::once((one.key(), wrong)),
+        writer.core().generation(),
+        writer.core().segment_set_checksum(),
+        core::iter::once((one.key(), wrong)),
     );
-    writer.driver().change(&must_some(FileName::new("plain/extents"), "extent directory name"), &frame);
+    writer
+        .driver()
+        .change(&must_some(FileName::new("plain/extents"), "extent directory name"), &frame);
     let mut reader = open(writer.into_driver(), 1, 1, &root);
-    assert_eq!(must_some(must_ok(reader.get_extent(one.key()), "read extent"), "extent present").bytes, b"one");
-    assert_eq!(must_some(must_ok(reader.get_extent(two.key()), "read extent"), "extent present").bytes, b"two");
+    assert_eq!(
+        must_some(must_ok(reader.get_extent(one.key()), "read extent"), "extent present").bytes,
+        b"one"
+    );
+    assert_eq!(
+        must_some(must_ok(reader.get_extent(two.key()), "read extent"), "extent present").bytes,
+        b"two"
+    );
 }
 
 mod recovery;

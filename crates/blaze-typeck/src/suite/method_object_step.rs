@@ -77,7 +77,14 @@ fn world(scope: Scope) -> (Fx, ItemKey) {
     fx.imp("impl Display for Report", 0, report, Some((display, &[])), &[], Vec::new());
     let ex_error = fx.ty(PNode::ExTrait(error, List::EMPTY));
     let dyn_error = fx.t.dynamic(&[ex_error]).expect("dyn Error");
-    fx.imp("impl Deref for Report", 0, report, Some((deref, &[])), &[("Target", dyn_error)], Vec::new());
+    fx.imp(
+        "impl Deref for Report",
+        0,
+        report,
+        Some((deref, &[])),
+        &[("Target", dyn_error)],
+        Vec::new(),
+    );
     let plain_k = fx.strukt("Plain", 0, &[]);
     let plain = fx.adt(plain_k, &[]);
     let r_report = fx.r(Mutbl::Not, report);
@@ -116,7 +123,14 @@ fn repeated_inherent_bucket_preserves_precedence_and_ambiguity() {
     let wrap = fx.strukt("Wrap", 1, &[]);
     let p = fx.param(0);
     let generic = fx.adt(wrap, &[p]);
-    fx.imp("impl<T> Deref for Wrap<T>", 1, generic, Some((deref, &[])), &[("Target", p)], Vec::new());
+    fx.imp(
+        "impl<T> Deref for Wrap<T>",
+        1,
+        generic,
+        Some((deref, &[])),
+        &[("Target", p)],
+        Vec::new(),
+    );
     let byte = fx.u8();
     let inner = fx.adt(wrap, &[byte]);
     let outer = fx.adt(wrap, &[inner]);
@@ -180,7 +194,10 @@ fn cyclic_bounds_normalize_the_method_projection_on_replay() {
     let root = b.block(&[stmt], None);
     let c = check_body(&fx, &b, owner, root, Plant::None, InferPlant::None);
     assert!(c.diags.is_empty(), "{:?}", c.diags);
-    assert_eq!(c.types.view().node(c.expr_ty[call.ix()]).expect("method result"), PNode::Uint(crate::ids::UintTy::U8));
+    assert_eq!(
+        c.types.view().node(c.expr_ty[call.ix()]).expect("method result"),
+        PNode::Uint(crate::ids::UintTy::U8)
+    );
 }
 
 /// `show`: `r.fmt()` with `Display` in scope is `Display::fmt::<Report>`, picked by value at the
@@ -189,13 +206,28 @@ fn cyclic_bounds_normalize_the_method_projection_on_replay() {
 fn a_trait_in_scope_beats_the_deref_objects_candidates_at_an_earlier_step() {
     let (fx, display_fmt) = world(Scope { debug: false, display: true });
     let (b, c) = call_on_x(&fx, "show", "fmt");
-    expect(&fx, &b, &c, &Want {
-        exprs: &[(ExprId(0), "&Report"), (ExprId(1), "u8"), (ExprId(2), "u8")],
-        pats: &[(PatId(0), "&Report")],
-        diags: &[],
-    });
-    let picked = c.callees.column::<0>().iter().position(|&e| e == ExprId(1)).map(|i| c.callees.column::<1>()[i]);
-    assert_eq!(picked, Some(display_fmt), "the pick is not `Display::fmt` ({})", callee(&fx, &c, ExprId(1)));
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want {
+            exprs: &[(ExprId(0), "&Report"), (ExprId(1), "u8"), (ExprId(2), "u8")],
+            pats: &[(PatId(0), "&Report")],
+            diags: &[],
+        },
+    );
+    let picked = c
+        .callees
+        .column::<0>()
+        .iter()
+        .position(|&e| e == ExprId(1))
+        .map(|i| c.callees.column::<1>()[i]);
+    assert_eq!(
+        picked,
+        Some(display_fmt),
+        "the pick is not `Display::fmt` ({})",
+        callee(&fx, &c, ExprId(1))
+    );
     assert_eq!(callee(&fx, &c, ExprId(1)), "fmt<Report>");
 }
 
@@ -205,11 +237,16 @@ fn a_trait_in_scope_beats_the_deref_objects_candidates_at_an_earlier_step() {
 fn an_objects_method_is_found_at_the_objects_step() {
     let (fx, _) = world(Scope { debug: false, display: false });
     let (b, c) = call_on_x(&fx, "cause", "source");
-    expect(&fx, &b, &c, &Want {
-        exprs: &[(ExprId(0), "&Report"), (ExprId(1), "u8"), (ExprId(2), "u8")],
-        pats: &[(PatId(0), "&Report")],
-        diags: &[],
-    });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want {
+            exprs: &[(ExprId(0), "&Report"), (ExprId(1), "u8"), (ExprId(2), "u8")],
+            pats: &[(PatId(0), "&Report")],
+            diags: &[],
+        },
+    );
     assert_eq!(callee(&fx, &c, ExprId(1)), "source<dyn Error>");
 }
 
@@ -258,9 +295,21 @@ fn box_dyn_trait_method_with_supertrait_projection() {
     fx.trait_fn(clone_tr, "clone_box", true, &[r_self], u8_);
     let box_k = fx.strukt("Box", 1, &[]);
     let box_p0 = fx.adt(box_k, &[p0]);
-    fx.imp("impl<T> Deref for Box<T>", 1, box_p0, Some((deref, &[])), &[("Target", p0)], Default::default());
+    fx.imp(
+        "impl<T> Deref for Box<T>",
+        1,
+        box_p0,
+        Some((deref, &[])),
+        &[("Target", p0)],
+        Default::default(),
+    );
     let ex_tr = fx.ty(PNode::ExTrait(clone_tr, List::EMPTY));
-    let ex_proj = fx.ty(PNode::ExProj { trait_: service, name: crate::ids::Name::of("Resp"), args: List::EMPTY, term: u8_ });
+    let ex_proj = fx.ty(PNode::ExProj {
+        trait_: service,
+        name: crate::ids::Name::of("Resp"),
+        args: List::EMPTY,
+        term: u8_,
+    });
     let dyn_tr = fx.t.dynamic(&[ex_tr, ex_proj]).expect("dyn CloneTransport");
     let box_dyn = fx.adt(box_k, &[dyn_tr]);
     fx.func("clone_boxed", 0, &[box_dyn], u8_, Default::default());
@@ -268,11 +317,16 @@ fn box_dyn_trait_method_with_supertrait_projection() {
 
     let (b, c) = call_on_x(&fx, "clone_boxed", "clone_box");
     let recv = "Box<dyn CloneTransport + Service::965d54750b7f79b1 = u8>";
-    expect(&fx, &b, &c, &Want {
-        exprs: &[(ExprId(0), recv), (ExprId(1), "u8"), (ExprId(2), "u8")],
-        pats: &[(PatId(0), recv)],
-        diags: &[],
-    });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want {
+            exprs: &[(ExprId(0), recv), (ExprId(1), "u8"), (ExprId(2), "u8")],
+            pats: &[(PatId(0), recv)],
+            diags: &[],
+        },
+    );
     assert!(callee(&fx, &c, ExprId(1)).starts_with("clone_box<dyn CloneTransport"));
 }
 
@@ -298,12 +352,45 @@ fn box_nodrop_dyn_trait_chained_deref_mut_method() {
     let nodrop_k = fx.strukt("NoDrop", 1, &[]);
     let box_p0 = fx.adt(box_k, &[p0]);
     let nodrop_p0 = fx.adt(nodrop_k, &[p0]);
-    fx.imp("impl<T> Deref for Box<T>", 1, box_p0, Some((deref, &[])), &[("Target", p0)], Default::default());
-    fx.imp("impl<T> DerefMut for Box<T>", 1, box_p0, Some((deref_mut, &[])), &[], Default::default());
-    fx.imp("impl<T> Deref for NoDrop<T>", 1, nodrop_p0, Some((deref, &[])), &[("Target", p0)], Default::default());
-    fx.imp("impl<T> DerefMut for NoDrop<T>", 1, nodrop_p0, Some((deref_mut, &[])), &[], Default::default());
+    fx.imp(
+        "impl<T> Deref for Box<T>",
+        1,
+        box_p0,
+        Some((deref, &[])),
+        &[("Target", p0)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl<T> DerefMut for Box<T>",
+        1,
+        box_p0,
+        Some((deref_mut, &[])),
+        &[],
+        Default::default(),
+    );
+    fx.imp(
+        "impl<T> Deref for NoDrop<T>",
+        1,
+        nodrop_p0,
+        Some((deref, &[])),
+        &[("Target", p0)],
+        Default::default(),
+    );
+    fx.imp(
+        "impl<T> DerefMut for NoDrop<T>",
+        1,
+        nodrop_p0,
+        Some((deref_mut, &[])),
+        &[],
+        Default::default(),
+    );
     let ex_tr = fx.ty(PNode::ExTrait(iter_tr, List::EMPTY));
-    let ex_proj = fx.ty(PNode::ExProj { trait_: iter, name: crate::ids::Name::of("Item"), args: List::EMPTY, term: u8_ });
+    let ex_proj = fx.ty(PNode::ExProj {
+        trait_: iter,
+        name: crate::ids::Name::of("Item"),
+        args: List::EMPTY,
+        term: u8_,
+    });
     let dyn_tr = fx.t.dynamic(&[ex_tr, ex_proj]).expect("dyn IterTrait");
     let nodrop_dyn = fx.adt(nodrop_k, &[dyn_tr]);
     let box_nodrop_dyn = fx.adt(box_k, &[nodrop_dyn]);
@@ -312,10 +399,15 @@ fn box_nodrop_dyn_trait_chained_deref_mut_method() {
 
     let (b, c) = call_on_x(&fx, "next_item", "next");
     let recv = "Box<NoDrop<dyn IterTrait + Iterator::1ad232bd2f10c7fc = u8>>";
-    expect(&fx, &b, &c, &Want {
-        exprs: &[(ExprId(0), recv), (ExprId(1), "u8"), (ExprId(2), "u8")],
-        pats: &[(PatId(0), recv)],
-        diags: &[],
-    });
+    expect(
+        &fx,
+        &b,
+        &c,
+        &Want {
+            exprs: &[(ExprId(0), recv), (ExprId(1), "u8"), (ExprId(2), "u8")],
+            pats: &[(PatId(0), recv)],
+            diags: &[],
+        },
+    );
     assert!(callee(&fx, &c, ExprId(1)).starts_with("next<dyn IterTrait"));
 }

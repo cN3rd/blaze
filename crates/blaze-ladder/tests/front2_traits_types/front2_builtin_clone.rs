@@ -17,14 +17,18 @@
 //! The programs are `#![no_core]` (no toolchain), built and run in this process; the statuses
 //! are the arithmetic the comments give.
 
-
 use crate::test_assert::MustErr;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
 /// Overflow wraps: a `no_core` program declares no `panic_const_add_overflow`, and no sum here
 /// overflows.
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The lang items (core's marker.rs and clone.rs, ops/function.rs), `Clone` and `Copy` of the
 /// primitives used, and `LOG`: each written `clone` below appends a digit to it.

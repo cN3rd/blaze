@@ -551,11 +551,7 @@ pub const fn ubfm(rd: Reg, rn: Reg, immr: u32, imms: u32) -> u32 {
 /// `ubfx xd/wd, xn/wn, #lsb, #width` (C6.2.417: alias of `ubfm` with `immr = lsb`, `imms = lsb + width - 1`).
 pub const fn ubfx(is64: bool, rd: Reg, rn: Reg, lsb: u32, width: u32) -> u32 {
     assert!(width > 0 && width <= 64 && lsb <= 64 - width && (is64 || lsb + width <= 32));
-    if is64 {
-        ubfm(rd, rn, lsb, lsb + width - 1)
-    } else {
-        ubfm_w(rd, rn, lsb, lsb + width - 1)
-    }
+    if is64 { ubfm(rd, rn, lsb, lsb + width - 1) } else { ubfm_w(rd, rn, lsb, lsb + width - 1) }
 }
 
 /// `bfm xd, xn, #immr, #imms` (C6.2.30: 64-bit bitfield move; `N=1`).
@@ -575,11 +571,7 @@ pub const fn bfm_w(rd: Reg, rn: Reg, immr: u32, imms: u32) -> u32 {
 /// `bfxil xd/wd, xn/wn, #lsb, #width` (C6.2.31: alias of `bfm` with `immr = lsb`, `imms = lsb + width - 1`).
 pub const fn bfxil(is64: bool, rd: Reg, rn: Reg, lsb: u32, width: u32) -> u32 {
     assert!(width > 0 && width <= 64 && lsb <= 64 - width && (is64 || lsb + width <= 32));
-    if is64 {
-        bfm(rd, rn, lsb, lsb + width - 1)
-    } else {
-        bfm_w(rd, rn, lsb, lsb + width - 1)
-    }
+    if is64 { bfm(rd, rn, lsb, lsb + width - 1) } else { bfm_w(rd, rn, lsb, lsb + width - 1) }
 }
 
 /// `sbfx xd, xn, #0, #bits`: the low `bits` (1..=63) sign-extended; `sxtb`/`sxth`/`sxtw` at
@@ -1317,7 +1309,13 @@ pub const fn lse(op: Lse, size: Size, acq: bool, rel: bool, rs: Reg, rt: Reg, rn
 /// old value either way, zero-extended from `size`.
 pub const fn cas(size: Size, acq: bool, rel: bool, rs: Reg, rt: Reg, rn: Reg) -> u32 {
     assert!((rs | rt | rn) < 32);
-    0x08a0_7c00 | (size.bits() << 30) | (bit(acq) << 22) | (rs << 16) | (bit(rel) << 15) | (rn << 5) | rt
+    0x08a0_7c00
+        | (size.bits() << 30)
+        | (bit(acq) << 22)
+        | (rs << 16)
+        | (bit(rel) << 15)
+        | (rn << 5)
+        | rt
 }
 
 // System registers.
@@ -1458,7 +1456,11 @@ impl Field {
                     return None;
                 }
                 let imm = low_u32(bytes);
-                Some((word & !((3 << 29) | (0x7_ffff << 5))) | ((imm & 3) << 29) | (((imm >> 2) & 0x7_ffff) << 5))
+                Some(
+                    (word & !((3 << 29) | (0x7_ffff << 5)))
+                        | ((imm & 3) << 29)
+                        | (((imm >> 2) & 0x7_ffff) << 5),
+                )
             }
             // Two words, not one: the pass's `settle` writes them (pass/reach.rs `far_words`).
             Field::Far32 => None,
@@ -1847,7 +1849,12 @@ pub const fn fsqrt_v(double: bool, rd: Reg, rn: Reg) -> u32 {
 
 /// `fmin`/`fmax`, with the numeric NaN preference when `numeric` is set.
 pub const fn fminmax_v(
-    double: bool, is_min: bool, numeric: bool, rd: Reg, rn: Reg, rm: Reg,
+    double: bool,
+    is_min: bool,
+    numeric: bool,
+    rd: Reg,
+    rn: Reg,
+    rm: Reg,
 ) -> u32 {
     assert!((rd | rn | rm) < 32);
     let base = if numeric { 0x4e20_c400 } else { 0x4e20_f400 };
@@ -2024,7 +2031,14 @@ pub const fn uminv_b(rd: Reg, rn: Reg) -> u32 {
 }
 
 /// `sqadd`/`uqadd`/`sqsub`/`uqsub vd.T, vn.T, vm.T` (C7.2 AdvSIMD saturating add/sub; `Q=1`, `size = 0..=3`).
-pub const fn sat_addsub_v(unsigned: bool, is_sub: bool, size: u32, rd: Reg, rn: Reg, rm: Reg) -> u32 {
+pub const fn sat_addsub_v(
+    unsigned: bool,
+    is_sub: bool,
+    size: u32,
+    rd: Reg,
+    rn: Reg,
+    rm: Reg,
+) -> u32 {
     assert!((rd | rn | rm) < 32);
     assert!(size < 4);
     let base = if is_sub { 0x4e20_2c00 } else { 0x4e20_0c00 };
@@ -2061,7 +2075,13 @@ pub const fn xtn_2s(rd: Reg, rn: Reg) -> u32 {
 /// `0 Q U 01110 size 1 Rm 1x0000 Rn Rd`. Q selects the source half,
 /// size is the source lane (B/H/S), and x is clear for accumulate.
 pub const fn mull_v(
-    size: u32, signed: bool, high: bool, accumulate: bool, rd: Reg, rn: Reg, rm: Reg,
+    size: u32,
+    signed: bool,
+    high: bool,
+    accumulate: bool,
+    rd: Reg,
+    rn: Reg,
+    rm: Reg,
 ) -> u32 {
     assert!((rd | rn | rm) < 32);
     assert!(size < 3);
@@ -2160,9 +2180,9 @@ pub const fn rev64_v(size: u32, rd: Reg, rn: Reg) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        X0, X1, X2, X10, X11, X12, X13, X15, ZR, add_uxtb, add_uxth, add_uxtw, ldp_q_post, ldp_s_off, ldp_w_off,
-        ldr_post, ldr_q_post, mvn_shifted, orn_shifted, stp_q_post, stp_s_off, stp_w_off, str_post, str_q_post,
-        sub_uxtb, sub_uxth, sub_uxtw,
+        X0, X1, X2, X10, X11, X12, X13, X15, ZR, add_uxtb, add_uxth, add_uxtw, ldp_q_post,
+        ldp_s_off, ldp_w_off, ldr_post, ldr_q_post, mvn_shifted, orn_shifted, stp_q_post,
+        stp_s_off, stp_w_off, str_post, str_q_post, sub_uxtb, sub_uxth, sub_uxtw,
     };
 
     #[test]
@@ -2178,7 +2198,10 @@ mod tests {
             (false, false, true, [0x2e27_80a3, 0x2e67_80a3, 0x2ea7_80a3]),
             (false, true, true, [0x6e27_80a3, 0x6e67_80a3, 0x6ea7_80a3]),
         ] {
-            assert_eq!([0, 1, 2].map(|sz| super::mull_v(sz, signed, high, accumulate, 3, 5, 7)), words);
+            assert_eq!(
+                [0, 1, 2].map(|sz| super::mull_v(sz, signed, high, accumulate, 3, 5, 7)),
+                words
+            );
         }
         for (signed, accumulate, words) in [
             (true, false, [0x4e20_28a3, 0x4e60_28a3, 0x4ea0_28a3]),

@@ -14,12 +14,12 @@
 //! blob fails `a_text_file_whose_blob_has_crlf_is_compared_raw`; never converting fails
 //! `a_crlf_text_file_whose_blob_is_lf_is_clean`.
 
-use crate::tests::Required;
-use crate::git_store::{Kind, Oid, oid_of};
-use std::vec::Vec;
 use crate::git::{FileKind, FileStat, GitFiles, Refused};
 use crate::git_attributes::{Attribute, AttributesFile, TextStats, sets_text_auto, text_stats};
 use crate::git_objects::status;
+use crate::git_store::{Kind, Oid, oid_of};
+use crate::tests::Required;
+use std::vec::Vec;
 
 /// The tree HEAD names; the index's cache tree records the same, so no staged change is seen.
 const TREE: Oid = Oid([0x33; 20]);
@@ -32,7 +32,10 @@ fn invalid_attribute_lines_cannot_enable_clean_conversion() {
     assert_eq!(sets_text_auto(b"\xef\xbb\xbf* text=auto\r\n", AttributesFile::Top), Ok(true));
     let oversized = std::format!("* text=auto {}", "a".repeat(2048));
     for line in [&b"* text=auto # comment"[..], &b"* text=auto\0"[..], oversized.as_bytes()] {
-        assert_eq!(sets_text_auto(line, AttributesFile::Top), Err(Refused::AttributeNotBuilt(Attribute::Malformed)));
+        assert_eq!(
+            sets_text_auto(line, AttributesFile::Top),
+            Err(Refused::AttributeNotBuilt(Attribute::Malformed))
+        );
     }
 }
 
@@ -55,7 +58,10 @@ fn repeated_ignore_near_matches_refuse_instead_of_guessing() {
     let run = "a".repeat(256);
     let path = "a".repeat(1024);
     for pattern in [std::format!("*{run}z"), std::format!("*[[:{run}")] {
-        assert_eq!(crate::git_ignore::matches(pattern.as_bytes(), "", &path), Err(Refused::IgnoreMatchLimit));
+        assert_eq!(
+            crate::git_ignore::matches(pattern.as_bytes(), "", &path),
+            Err(Refused::IgnoreMatchLimit)
+        );
     }
 }
 
@@ -80,7 +86,11 @@ struct Served {
 }
 
 /// `.gitattributes`, `a.txt`, `header.png`: sorted by bytes, as an index holds them.
-fn tree(attributes: &'static [u8], text_work: &'static [u8], text_blob: &'static [u8]) -> [Node; 3] {
+fn tree(
+    attributes: &'static [u8],
+    text_work: &'static [u8],
+    text_blob: &'static [u8],
+) -> [Node; 3] {
     [
         Node { path: ".gitattributes", work: attributes, blob: attributes },
         Node { path: "a.txt", work: text_work, blob: text_blob },
@@ -98,7 +108,9 @@ impl Served {
         let mut index = Vec::new();
         index.extend_from_slice(b"DIRC");
         index.extend_from_slice(&2u32.to_be_bytes());
-        index.extend_from_slice(&u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes());
+        index.extend_from_slice(
+            &u32::try_from(nodes.len()).required("Git fixture u32").to_be_bytes(),
+        );
         for (at, node) in nodes.iter().enumerate() {
             let start = index.len();
             let time = u32::try_from(NODE_TIME).required("index timestamp");
@@ -108,7 +120,9 @@ impl Served {
                 index.extend_from_slice(&field.to_be_bytes());
             }
             index.extend_from_slice(&oid_of(Kind::Blob, node.blob).0);
-            index.extend_from_slice(&u16::try_from(node.path.len()).required("Git fixture u16").to_be_bytes());
+            index.extend_from_slice(
+                &u16::try_from(node.path.len()).required("Git fixture u16").to_be_bytes(),
+            );
             index.extend_from_slice(node.path.as_bytes());
             let length = index.len() - start;
             for _ in 0..(length + 8) / 8 * 8 - length {
@@ -117,7 +131,11 @@ impl Served {
         }
         let root_line: &[u8] = b"\x003 0\n";
         index.extend_from_slice(b"TREE");
-        index.extend_from_slice(&u32::try_from(root_line.len() + TREE.0.len()).required("Git fixture u32").to_be_bytes());
+        index.extend_from_slice(
+            &u32::try_from(root_line.len() + TREE.0.len())
+                .required("Git fixture u32")
+                .to_be_bytes(),
+        );
         index.extend_from_slice(root_line);
         index.extend_from_slice(&TREE.0);
         let sum = <[u8; 20]>::from(<sha1::Sha1 as sha1::Digest>::digest(index.as_slice()));
@@ -172,7 +190,16 @@ impl GitFiles for Served {
     }
 
     fn stat(&mut self, rel: &str) -> Option<FileStat> {
-        let stat = |size, mtime, ino| FileStat { kind: FileKind::File, size, mtime: (mtime, 0), ctime: (NODE_TIME, 0), ino, uid: 0, gid: 0, executable: false };
+        let stat = |size, mtime, ino| FileStat {
+            kind: FileKind::File,
+            size,
+            mtime: (mtime, 0),
+            ctime: (NODE_TIME, 0),
+            ino,
+            uid: 0,
+            gid: 0,
+            executable: false,
+        };
         if rel == ".git/index" {
             return Some(stat(crate::wire_len(self.index.len()), INDEX_TIME, 0));
         }
@@ -217,8 +244,14 @@ fn a_binary_file_with_cr_is_hashed_raw() {
 /// to the blob: clean. A blob of other text is ` M`.
 #[test]
 fn a_crlf_text_file_whose_blob_is_lf_is_clean() {
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\nb\n")).required("Git status"), "");
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"x\n")).required("Git status"), " M a.txt\n");
+    assert_eq!(
+        porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\nb\n")).required("Git status"),
+        ""
+    );
+    assert_eq!(
+        porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"x\n")).required("Git status"),
+        " M a.txt\n"
+    );
 }
 
 /// A text file whose index blob itself holds CRLF ("already in Git with CRLF endings") is
@@ -226,8 +259,14 @@ fn a_crlf_text_file_whose_blob_is_lf_is_clean() {
 /// it changed), and other bytes are ` M`.
 #[test]
 fn a_text_file_whose_blob_has_crlf_is_compared_raw() {
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\r\n")).required("Git status"), "");
-    assert_eq!(porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\n")).required("Git status"), " M a.txt\n");
+    assert_eq!(
+        porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\r\n")).required("Git status"),
+        ""
+    );
+    assert_eq!(
+        porcelain(tree(TEMPO_ATTRIBUTES, b"a\r\nb\r\n", b"a\r\nb\n")).required("Git status"),
+        " M a.txt\n"
+    );
 }
 
 /// With no `text` attribute, git asks `core.autocrlf`, which blaze does not read (a global
@@ -243,7 +282,10 @@ fn a_cr_with_no_text_attribute_is_refused() {
 fn an_unbuilt_attribute_is_refused_by_name() {
     assert_eq!(sets_text_auto(TEMPO_ATTRIBUTES, AttributesFile::Top), Ok(true));
     assert_eq!(sets_text_auto(b".env.example linguist-language=Dotenv\ndocker/Dockerfile.chef linguist-language=Dockerfile\n", AttributesFile::Nested { top_sets_auto: false }), Ok(false));
-    assert_eq!(sets_text_auto(b"\"a b\" -text\n", AttributesFile::Top), Err(Refused::AttributeNotBuilt(Attribute::Text)));
+    assert_eq!(
+        sets_text_auto(b"\"a b\" -text\n", AttributesFile::Top),
+        Err(Refused::AttributeNotBuilt(Attribute::Text))
+    );
     let cases: [(&[u8], Attribute); 11] = [
         (b"*.sh text\n", Attribute::Text),
         (b"*.bin -text\n", Attribute::Text),
@@ -258,13 +300,22 @@ fn an_unbuilt_attribute_is_refused_by_name() {
         (b"[attr]lfs filter=lfs\n", Attribute::MacroDefinition),
     ];
     for (text, which) in cases {
-        assert_eq!(sets_text_auto(text, AttributesFile::Top), Err(Refused::AttributeNotBuilt(which)));
+        assert_eq!(
+            sets_text_auto(text, AttributesFile::Top),
+            Err(Refused::AttributeNotBuilt(which))
+        );
     }
     // In a folder's file with no top rule, `* text=auto` covers only that folder: refused, not
     // widened.
-    assert_eq!(sets_text_auto(b"* text=auto\n", AttributesFile::Nested { top_sets_auto: false }), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
+    assert_eq!(
+        sets_text_auto(b"* text=auto\n", AttributesFile::Nested { top_sets_auto: false }),
+        Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere))
+    );
     // Through `status`: the refusal reaches the script by name.
-    assert_eq!(porcelain(tree(b"* text=auto\n*.txt eol=lf\n", b"a\n", b"a\n")), Err(Refused::AttributeNotBuilt(Attribute::Eol)));
+    assert_eq!(
+        porcelain(tree(b"* text=auto\n*.txt eol=lf\n", b"a\n", b"a\n")),
+        Err(Refused::AttributeNotBuilt(Attribute::Eol))
+    );
 }
 
 /// tempo's shape: the top `.gitattributes` and `sub/.gitattributes` (tempo's `zones/`) both hold
@@ -282,10 +333,23 @@ fn a_nested_text_auto_under_the_top_rule_is_accepted() {
             Node { path: "sub/.gitattributes", work: sub, blob: sub },
         ]
     };
-    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"* text=auto\n.env.example linguist-language=Dotenv\n")).required("Git status"), "");
-    assert_eq!(porcelain(nodes(b"*.md diff\n", b"* text=auto\n")), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
-    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"* -text\n")), Err(Refused::AttributeNotBuilt(Attribute::Text)));
-    assert_eq!(porcelain(nodes(TEMPO_ATTRIBUTES, b"*.txt text=auto\n")), Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere)));
+    assert_eq!(
+        porcelain(nodes(TEMPO_ATTRIBUTES, b"* text=auto\n.env.example linguist-language=Dotenv\n"))
+            .required("Git status"),
+        ""
+    );
+    assert_eq!(
+        porcelain(nodes(b"*.md diff\n", b"* text=auto\n")),
+        Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere))
+    );
+    assert_eq!(
+        porcelain(nodes(TEMPO_ATTRIBUTES, b"* -text\n")),
+        Err(Refused::AttributeNotBuilt(Attribute::Text))
+    );
+    assert_eq!(
+        porcelain(nodes(TEMPO_ATTRIBUTES, b"*.txt text=auto\n")),
+        Err(Refused::AttributeNotBuilt(Attribute::TextAutoNotEverywhere))
+    );
 }
 
 /// convert.c `gather_stats` and `convert_is_binary` at their edges: one non-printable byte in
@@ -299,7 +363,10 @@ fn text_stats_follow_gather_stats() {
     assert!(!text_stats(&bytes).binary());
     assert_eq!(text_stats(b"a\x1a"), TextStats { printable: 1, ..TextStats::default() });
     assert!(!text_stats(b"a\x1a").binary());
-    assert_eq!(text_stats(b"a\r\nb\rc\n"), TextStats { crlf: 1, lone_cr: 1, printable: 3, ..TextStats::default() });
+    assert_eq!(
+        text_stats(b"a\r\nb\rc\n"),
+        TextStats { crlf: 1, lone_cr: 1, printable: 3, ..TextStats::default() }
+    );
     assert!(text_stats(b"a\rb").binary());
     assert!(text_stats(b"a\0b").binary());
     assert!(!text_stats(b"\x08\t\x1b\x0c").binary());

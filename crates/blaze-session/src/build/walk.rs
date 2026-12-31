@@ -12,22 +12,18 @@ use blaze_build::compiled_world::{
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_export::{Entry, InitStatic};
 use blaze_ladder::body_ids::{self, BodyIds as _, LIR_STUB_MAGIC, RowKind, Scratch, Stepped, Walk};
-use blaze_ladder::code_records::{
-    CodeClass, CodeKey, EntryError, EntryView, StoreError,
-};
+use blaze_ladder::code_records::{CodeClass, CodeKey, EntryError, EntryView, StoreError};
 use blaze_ladder::front2::program::lazy::SharedLazyFrontHandle;
 use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::SharedTyping;
-use blaze_ladder::run::make_one::export_lto::{
-    ExportLtoMachine, LtoProducerId,
-};
+use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
 use blaze_ladder::run::make_one::{EmitMode, MOST_WALKED, Maker, RecordsProgram, Typing};
 use blaze_ladder::run::special::{EntryForm, Roots};
-use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 use std::io::Write;
+use std::vec::Vec;
 
 use crate::code_pool::{
     BatchWalkBegin, BatchWalkConfig, BatchWalkHost, CodePool, CompileError, CompileOutcome,
@@ -98,9 +94,8 @@ where
     let mut sym_name_buf = String::new();
     let mut item_paths: Map<ItemKey, Option<&str>, FixedState> =
         Map::with_capacity_and_hasher(16, FixedState::default());
-    let mut lib_paths = {
-        hashbrown::HashMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default())
-    };
+    let mut lib_paths =
+        { hashbrown::HashMap::with_capacity_and_hasher(16, foldhash::fast::FixedState::default()) };
     for (offset, outcome) in slice.iter().enumerate() {
         let RowOutcome::UnbuiltStub(bytes) = outcome else {
             continue;
@@ -120,14 +115,10 @@ where
             &spellings,
         );
         writeln!(err, "error: unbuilt stub [row {row}] `{name}`: {reason}").map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: walk.symbol(row).0,
-                    shown: owned_fmt(
-                        format_args!("writing unbuilt stub report: {why}"),
-                    ),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: walk.symbol(row).0,
+                shown: owned_fmt(format_args!("writing unbuilt stub report: {why}")),
+            })
         })?;
     }
     Ok(())
@@ -141,9 +132,11 @@ pub(super) fn make_unbuilt_stub_record(
     message: fmt::Arguments<'_>,
 ) -> Result<Vec<u8>, ExportCliError> {
     let formatted = std::fmt::format(core::format_args!("{message}"));
-    let sealed = crate::unbuilt_stub::record(arch, formatted.as_str()).map_err(|why| ExportCliError::Materialize {
-        symbol: symbol.0,
-        shown: owned_fmt(format_args!("unbuilt stub seal: {why}")),
+    let sealed = crate::unbuilt_stub::record(arch, formatted.as_str()).map_err(|why| {
+        ExportCliError::Materialize {
+            symbol: symbol.0,
+            shown: owned_fmt(format_args!("unbuilt stub seal: {why}")),
+        }
     })?;
     let mut out = Vec::new();
     blaze_tier::record::encode(&sealed, &mut out);
@@ -338,17 +331,12 @@ fn emitted_row(row: usize, symbol: [u8; 32], result: CompileSuccess) -> WalkComp
 }
 
 impl<P> WalkWindow<P, WalkCompletion> {
-    fn finish_row(
-        &mut self,
-        done: WalkCompletion,
-    ) -> Result<(), CliError> {
+    fn finish_row(&mut self, done: WalkCompletion) -> Result<(), CliError> {
         // A suite failure stops dispatch even behind a slow head. The pool
         // joins before cancel() abandons both this row and buffered successes.
         let symbol = done.symbol;
         let failed = |msg: fmt::Arguments<'_>| {
-            box_err(
-                ExportCliError::Walk { symbol, shown: owned_fmt(msg) },
-            )
+            box_err(ExportCliError::Walk { symbol, shown: owned_fmt(msg) })
         };
         match &done.result {
             Err(CompileError::Fatal(why)) => return Err(failed(format_args!("{}", why.as_str()))),
@@ -379,14 +367,14 @@ mod window_tests {
     #[test]
     fn dense_walk_barrier_drains_tail_and_remounts_committed_shards() {
         use super::{
-            AsyncShardFlusher, CrateIdx, DenseShardId, InRamShardWorld, LocalItemIdx,
-            ShardPhase, WalkShardSink,
+            AsyncShardFlusher, CrateIdx, DenseShardId, InRamShardWorld, LocalItemIdx, ShardPhase,
+            WalkShardSink,
         };
         use crate::store::plain_place::{Facts, config, open};
         use blaze_build::compiled_world::ShardId;
         use blaze_cas::plain::{CommittedLend, Settings};
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
 
         let config_for = |boot| {
             config(
@@ -396,8 +384,8 @@ mod window_tests {
                 std::alloc::Global,
             )
         };
-        let lent = open(Sim::simulated(17), config_for(1), std::alloc::Global)
-            .expect("open shard store");
+        let lent =
+            open(Sim::simulated(17), config_for(1), std::alloc::Global).expect("open shard store");
         let mut keys = {
             let _unused = *lent.alloc();
             std::vec::Vec::new()
@@ -568,10 +556,7 @@ mod window_tests {
         assert!(dispatch.admit(3, 5).is_empty());
         assert!(dispatch.dispatch().is_none());
         window
-            .complete(
-                slow,
-                blaze_ladder::tls_index::make_ender_entry(isa).expect("slow emit"),
-            )
+            .complete(slow, blaze_ladder::tls_index::make_ender_entry(isa).expect("slow emit"))
             .expect("complete");
         for expected in [0, 2, 3] {
             let (row, bytes) = window.take_ready(4).expect("canonical row");
@@ -601,9 +586,7 @@ mod window_tests {
             let mut accepted = 0;
             for index in order {
                 let row = 7 + 2 * index;
-                window
-                    .finish_row(completed(row, entries[index]))
-                    .expect("first completion");
+                window.finish_row(completed(row, entries[index])).expect("first completion");
                 let error = window
                     .finish_row(completed(row, entries[index]))
                     .expect_err("duplicate completion");
@@ -621,9 +604,8 @@ mod window_tests {
                 }
             }
             assert_eq!(accepted, 2);
-            let error = window
-                .finish_row(completed(7, entries[0]))
-                .expect_err("retired completion");
+            let error =
+                window.finish_row(completed(7, entries[0])).expect_err("retired completion");
             let message = std::fmt::format(core::format_args!("{error}"));
             assert!(message.as_str().contains("duplicate or unknown worker completion"));
             drop(error);
@@ -702,12 +684,8 @@ struct ReadyInstance {
     taken: core::cell::Cell<bool>,
 }
 
-fn ready_instances(
-    early: &mut crate::engine_check::EarlyEntry,
-) -> std::vec::Vec<ReadyInstance> {
-    let mut rows = {
-        std::vec::Vec::new()
-    };
+fn ready_instances(early: &mut crate::engine_check::EarlyEntry) -> std::vec::Vec<ReadyInstance> {
+    let mut rows = { std::vec::Vec::new() };
     let mut collect = |key, result: &mut Option<crate::engine_check::EarlyCode>| {
         // A refusal still belongs to its exact order. Leave it there until
         // the normal walk proves that instance is actually demanded.
@@ -735,15 +713,11 @@ fn ready_instances(
     rows
 }
 
-fn index_instances(
-    rows: &mut [ReadyInstance],
-) -> Result<std::vec::Vec<u32>, CliError> {
+fn index_instances(rows: &mut [ReadyInstance]) -> Result<std::vec::Vec<u32>, CliError> {
     rows.sort_unstable_by(|a, b| {
         (a.key, a.product.name.as_slice()).cmp(&(b.key, b.product.name.as_slice()))
     });
-    let mut counts = {
-        std::vec::Vec::new()
-    };
+    let mut counts = { std::vec::Vec::new() };
     let mut previous = None;
     let mut krate = CrateIdx(0);
     for row in rows {
@@ -785,7 +759,10 @@ impl Drop for GuardedShards<'_> {
         // A walk that unwinds must still drain its accepted writes.
         if let Some(driver) = self.0.take() {
             if let Err(errors) = driver.finish_and_sync() {
-                let _ = writeln!(std::io::stderr().lock(), "blaze: shard barrier during unwind: {errors:?}");
+                let _ = writeln!(
+                    std::io::stderr().lock(),
+                    "blaze: shard barrier during unwind: {errors:?}"
+                );
             }
         }
     }
@@ -799,12 +776,10 @@ fn instance_flusher<'r>(
     // Each crate has at most one shard per row. Reserve the bounded
     // window before accepting any input, so insertion cannot block.
     let world = InRamShardWorld::new(counts, ready.len()).map_err(|why| {
-        box_err(
-            ExportCliError::Walk {
-                symbol: [0; 32],
-                shown: owned_fmt(format_args!("cold instance world: {why:?}")),
-            },
-        )
+        box_err(ExportCliError::Walk {
+            symbol: [0; 32],
+            shown: owned_fmt(format_args!("cold instance world: {why:?}")),
+        })
     })?;
     let mut guarded = GuardedShards(Some(AsyncShardFlusher::new(world, sink)));
     for row in ready {
@@ -820,19 +795,20 @@ fn instance_flusher<'r>(
             (ShardPhase::Lower, lower),
             (ShardPhase::Code, product.code.as_slice()),
         ] {
-            if let Err(why) = guarded.0.as_mut().expect("an active shard flusher").insert(row.krate, row.item, phase, bytes) {
+            if let Err(why) = guarded
+                .0
+                .as_mut()
+                .expect("an active shard flusher")
+                .insert(row.krate, row.item, phase, bytes)
+            {
                 let barrier = guarded.into_flusher().finish_and_sync();
-                return Err(box_err(
-                    ExportCliError::Walk {
-                        symbol: [0; 32],
-                        shown: owned_fmt(
-                            format_args!(
-                                "cold instance {:?} {phase:?}: {why:?}, barrier: {barrier:?}",
-                                row.key
-                            ),
-                        ),
-                    },
-                ));
+                return Err(box_err(ExportCliError::Walk {
+                    symbol: [0; 32],
+                    shown: owned_fmt(format_args!(
+                        "cold instance {:?} {phase:?}: {why:?}, barrier: {barrier:?}",
+                        row.key
+                    )),
+                }));
             }
         }
     }
@@ -840,7 +816,10 @@ fn instance_flusher<'r>(
 }
 
 struct WalkShardSink<'a> {
-    lent: &'a blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &'a blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     keys: &'a mut std::vec::Vec<blaze_cas::Key>,
 }
 
@@ -884,7 +863,10 @@ impl ShardPersistSink for WalkShardSink<'_> {
 struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
     early: Option<crate::engine_check::EmittedEntry>,
     ready: &'h [ReadyInstance],
-    lent: &'h blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &'h blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     made: std::vec::Vec<ReadyInstance>,
     made_keys: std::vec::Vec<blaze_cas::Key>,
     flushing: Option<GuardedShards<'h>>,
@@ -900,8 +882,7 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
     walk: &'h mut Walk,
     codes: &'h mut HomeCodeStore<'c>,
     row_lir_keys: &'h mut std::vec::Vec<Option<[u8; 32]>>,
-    pending_typed_batches:
-        &'h mut Vec<crate::engine_body_record::WorkerTypedBatch>,
+    pending_typed_batches: &'h mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     pending_body_ir_puts: &'h mut Vec<DepBodyIrRecord>,
     dep_typed_program: &'h mut std::vec::Vec<blaze_cas::Key>,
 
@@ -931,7 +912,6 @@ struct ExportWalkHost<'h, 'n, 'c, 'i, 'l> {
     top_stats: Option<&'h mut CompileTopStats>,
     lto_lir_capture: Option<(ExportLtoMachine, LtoProducerId, EmitMode)>,
     put_flusher: ExportPutFlusher,
-
 }
 
 impl ExportWalkHost<'_, '_, '_, '_, '_> {
@@ -971,8 +951,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
     }
 }
 
-impl
-    BatchWalkHost<crate::run_ids::Runnable, crate::engine_body_record::WorkerTypedBatch>
+impl BatchWalkHost<crate::run_ids::Runnable, crate::engine_body_record::WorkerTypedBatch>
     for ExportWalkHost<'_, '_, '_, '_, '_>
 {
     type Error = CliError;
@@ -987,7 +966,6 @@ impl
             .saturating_add(*self.unkeyed)
             .saturating_add(*self.stubs)
             .saturating_add(*self.failed)
-
     }
 
     fn run_serial_row(&mut self, row: usize) -> Result<(), CliError> {
@@ -1011,18 +989,16 @@ impl
                 }
                 FailurePolicy::FailFast => {
                     let krate = crate_of_item(self.list, tabled);
-                    return Err(box_err(
-                        ExportCliError::NotChecked {
-                            krate,
-                            function: tabled,
-                            symbol: symbol.0,
-                            row,
-                            reached: self.walk.len(),
-                            compiled: *self.compiled,
-                            cached: *self.cached,
-                            why,
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::NotChecked {
+                        krate,
+                        function: tabled,
+                        symbol: symbol.0,
+                        row,
+                        reached: self.walk.len(),
+                        compiled: *self.compiled,
+                        cached: *self.cached,
+                        why,
+                    }));
                 }
             },
         };
@@ -1041,25 +1017,23 @@ impl
         let lir_only_instance = kind == RowKind::Instance
             && matches!(self.lto_lir_capture, Some((_, _, EmitMode::LirOnly)));
         let lir_key_ctx = lir_key_ctx_for(self.walk, row, self.ids, self.lto_lir_capture);
-        let step_unwound = crate::work::unwinding_msg(
-            || {
-                step_row_serial_with_edges(
-                    self.walk,
-                    row,
-                    self.ids,
-                    self.codes,
-                    lir_only_instance,
-                    lir_key_ctx,
-                    self.builder,
-                    &mut verify_maker,
-                    &proof,
-                    &self.edge_recorder.prev,
-                    MOST_WALKED,
-                    self.scratch,
-                    &mut self.made_buf,
-                )
-            },
-        );
+        let step_unwound = crate::work::unwinding_msg(|| {
+            step_row_serial_with_edges(
+                self.walk,
+                row,
+                self.ids,
+                self.codes,
+                lir_only_instance,
+                lir_key_ctx,
+                self.builder,
+                &mut verify_maker,
+                &proof,
+                &self.edge_recorder.prev,
+                MOST_WALKED,
+                self.scratch,
+                &mut self.made_buf,
+            )
+        });
         *self.verify_ns = self.verify_ns.saturating_add(verify_maker.verify_ns);
         let verified_closed = verify_maker.last_verified_closed;
         drop(verify_maker);
@@ -1083,14 +1057,10 @@ impl
                     return Ok(());
                 }
                 FailurePolicy::FailFast => {
-                    return Err(box_err(
-                        ExportCliError::Walk {
-                            symbol: symbol.0,
-                            shown: owned_fmt(
-                                format_args!("panicked: {}", panic_msg.as_str()),
-                            ),
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::Walk {
+                        symbol: symbol.0,
+                        shown: owned_fmt(format_args!("panicked: {}", panic_msg.as_str())),
+                    }));
                 }
             },
         };
@@ -1152,14 +1122,7 @@ impl
                     self.ids,
                     self.builder,
                 );
-                self.edge_recorder.record_row(
-                    self.walk,
-                    row,
-                    key,
-                    false,
-                    is_closed,
-                    self.ids,
-                )?;
+                self.edge_recorder.record_row(self.walk, row, key, false, is_closed, self.ids)?;
                 if let Some(lk) = resolved_lir_key {
                     {
                         set_row_lir_key(self.row_lir_keys, row, lk);
@@ -1192,32 +1155,23 @@ impl
                 let made_bytes = self.made_buf.as_slice();
                 let is_stub = made_bytes.starts_with(LIR_STUB_MAGIC);
                 if lir_only_instance && !is_stub {
-                    return Err(box_err(
-                        ExportCliError::Walk {
-                            symbol: symbol.0,
-                            shown: owned_fmt(
-                                format_args!(
-                                    "LIR-only export_walk produced non-BLZLRS01 entry for row {row} (Rule 3)"
-                                ),
-                            ),
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::Walk {
+                        symbol: symbol.0,
+                        shown: owned_fmt(format_args!(
+                            "LIR-only export_walk produced non-BLZLRS01 entry for row {row} (Rule 3)"
+                        )),
+                    }));
                 }
-                let mut copied: Vec<u8> =
-                    Vec::with_capacity(made_bytes.len());
+                let mut copied: Vec<u8> = Vec::with_capacity(made_bytes.len());
                 copied.extend_from_slice(made_bytes);
                 if is_stub {
                     if lir_only_instance && captured_lir.is_none() {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!(
-                                        "LIR-only export_walk produced unkeyed BLZLRS01 stub without BLZLIR02 payload for row {row} (Rule 3)"
-                                    ),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!(
+                                "LIR-only export_walk produced unkeyed BLZLRS01 stub without BLZLIR02 payload for row {row} (Rule 3)"
+                            )),
+                        }));
                     }
                     {
                         self.outcomes.push(RowOutcome::LirStub { stub: copied, lir: captured_lir });
@@ -1246,12 +1200,10 @@ impl
             }
             Err(why) => {
                 if why.scope() == blaze_ladder::scope::Scope::Suite {
-                    return Err(box_err(
-                        ExportCliError::Walk {
-                            symbol: symbol.0,
-                            shown: owned_fmt(format_args!("{why}")),
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::Walk {
+                        symbol: symbol.0,
+                        shown: owned_fmt(format_args!("{why}")),
+                    }));
                 }
                 match self.failure_policy {
                     FailurePolicy::KeepGoing => {
@@ -1265,14 +1217,10 @@ impl
                         }
                     }
                     FailurePolicy::FailFast => {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!("{why}"),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!("{why}")),
+                        }));
                     }
                 }
             }
@@ -1290,14 +1238,10 @@ impl
         if let Some(flusher) = self.flushing.as_mut().and_then(|guard| guard.0.as_mut()) {
             if !flusher.world().queue().is_empty() {
                 flusher.step().map_err(|why| {
-                    box_err(
-                        ExportCliError::Walk {
-                            symbol: [0; 32],
-                            shown: owned_fmt(
-                                format_args!("submitting a cold JIT shard: {why:?}"),
-                            ),
-                        },
-                    )
+                    box_err(ExportCliError::Walk {
+                        symbol: [0; 32],
+                        shown: owned_fmt(format_args!("submitting a cold JIT shard: {why:?}")),
+                    })
                 })?;
             }
         }
@@ -1376,12 +1320,7 @@ impl
     }
 
     fn infra_error(&self, msg: fmt::Arguments<'_>) -> CliError {
-        box_err(
-            ExportCliError::Walk {
-                symbol: [0; 32],
-                shown: owned_fmt(msg),
-            },
-        )
+        box_err(ExportCliError::Walk { symbol: [0; 32], shown: owned_fmt(msg) })
     }
 
     fn cancelled(&self, by: blaze_core::run_signals::By) -> CliError {
@@ -1417,8 +1356,12 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
         };
         let missing =
             |part: &str| self.infra_error(format_args!("missing {part} for early order {key:?}"));
-        let world = self.flushing.as_ref().and_then(|guard| guard.0.as_ref())
-            .ok_or_else(|| missing("shard flusher"))?.world();
+        let world = self
+            .flushing
+            .as_ref()
+            .and_then(|guard| guard.0.as_ref())
+            .ok_or_else(|| missing("shard flusher"))?
+            .world();
         let head = world.heads_by_idx(row.krate, row.item).ok_or_else(|| missing("head"))?;
         if head != name || row.taken.get() {
             return Ok(None);
@@ -1440,11 +1383,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
             return Ok(None);
         }
         row.taken.set(true);
-        let mut done = emitted_row(
-            at,
-            symbol,
-            CompileSuccess::Made((code).to_vec()),
-        );
+        let mut done = emitted_row(at, symbol, CompileSuccess::Made((code).to_vec()));
         if !lower.is_empty() {
             done.lir_bytes = Some((lower).to_vec());
         }
@@ -1493,18 +1432,16 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                 }
                 FailurePolicy::FailFast => {
                     let krate = crate_of_item(self.list, tabled);
-                    return Err(box_err(
-                        ExportCliError::NotChecked {
-                            krate,
-                            function: tabled,
-                            symbol: symbol.0,
-                            row,
-                            reached: self.walk.len(),
-                            compiled: *self.compiled,
-                            cached: *self.cached,
-                            why,
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::NotChecked {
+                        krate,
+                        function: tabled,
+                        symbol: symbol.0,
+                        row,
+                        reached: self.walk.len(),
+                        compiled: *self.compiled,
+                        cached: *self.cached,
+                        why,
+                    }));
                 }
             },
         };
@@ -1589,14 +1526,8 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                             self.ids,
                             self.builder,
                         );
-                        self.edge_recorder.record_row(
-                            self.walk,
-                            row,
-                            key,
-                            false,
-                            is_closed,
-                            self.ids,
-                        )?;
+                        self.edge_recorder
+                            .record_row(self.walk, row, key, false, is_closed, self.ids)?;
                         let outcome = if is_stub {
                             RowOutcome::LirStubKeyed(key)
                         } else {
@@ -1611,8 +1542,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                         *self.unkeyed += 1;
                         let made_bytes = self.scratch.made();
                         let is_stub = made_bytes.starts_with(LIR_STUB_MAGIC);
-                        let mut copied: Vec<u8> =
-                            Vec::with_capacity(made_bytes.len());
+                        let mut copied: Vec<u8> = Vec::with_capacity(made_bytes.len());
                         copied.extend_from_slice(made_bytes);
                         let outcome = if is_stub {
                             RowOutcome::LirStub { stub: copied, lir: None }
@@ -1642,9 +1572,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                         let bytes = blaze_ladder::code_records::CodeStore::get(self.codes, under)
                             .map_err(|why| box_err(ExportCliError::KeepCode(why)))?
                             .ok_or_else(|| {
-                                box_err(
-                                    ExportCliError::MissingEntry { symbol: symbol.0 },
-                                )
+                                box_err(ExportCliError::MissingEntry { symbol: symbol.0 })
                             })?;
                         let shared = body_ids::Form::code_entry(
                             &body_ids::EntryForm,
@@ -1672,15 +1600,11 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                             ))
                         })
                         .map_err(|why| {
-                            box_err(
-                                ExportCliError::Decode {
-                                    symbol: symbol.0,
-                                    what: "deferred entry",
-                                    shown: owned_fmt(
-                                        format_args!("{why}"),
-                                    ),
-                                },
-                            )
+                            box_err(ExportCliError::Decode {
+                                symbol: symbol.0,
+                                what: "deferred entry",
+                                shown: owned_fmt(format_args!("{why}")),
+                            })
                         })?;
                         if shared {
                             true
@@ -1762,12 +1686,10 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
             }
             Err(why) => {
                 if why.scope() == blaze_ladder::scope::Scope::Suite {
-                    return Err(box_err(
-                        ExportCliError::Walk {
-                            symbol: symbol.0,
-                            shown: owned_fmt(format_args!("{why}")),
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::Walk {
+                        symbol: symbol.0,
+                        shown: owned_fmt(format_args!("{why}")),
+                    }));
                 }
                 match self.failure_policy {
                     FailurePolicy::KeepGoing => {
@@ -1781,12 +1703,10 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                         }
                         Ok(BatchWalkBegin::Done)
                     }
-                    FailurePolicy::FailFast => Err(box_err(
-                        ExportCliError::Walk {
-                            symbol: symbol.0,
-                            shown: owned_fmt(format_args!("{why}")),
-                        },
-                    )),
+                    FailurePolicy::FailFast => Err(box_err(ExportCliError::Walk {
+                        symbol: symbol.0,
+                        shown: owned_fmt(format_args!("{why}")),
+                    })),
                 }
             }
         }
@@ -1807,14 +1727,10 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
         let symbol = self.walk.symbol(row);
         let kind = self.walk.kind(row);
         let abandon_error = |why: body_ids::WalkError<RunError>| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: symbol.0,
-                    shown: owned_fmt(
-                        format_args!("abandoning row {row}: {why}"),
-                    ),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: symbol.0,
+                shown: owned_fmt(format_args!("abandoning row {row}: {why}")),
+            })
         };
         let succeeded = done.result.is_ok();
         match done.result {
@@ -1824,20 +1740,14 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                         Ok(Some(bytes)) => bytes,
                         Ok(None) => {
                             self.walk.abandon::<RunError>(pend).map_err(abandon_error)?;
-                            return Err(box_err(
-                                ExportCliError::MissingEntry { symbol: symbol.0 },
-                            ));
+                            return Err(box_err(ExportCliError::MissingEntry { symbol: symbol.0 }));
                         }
                         Err(why) => {
                             self.walk.abandon::<RunError>(pend).map_err(abandon_error)?;
-                            return Err(box_err(
-                                ExportCliError::Store {
-                                    symbol: symbol.0,
-                                    shown: owned_fmt(
-                                        format_args!("{why}"),
-                                    ),
-                                },
-                            ));
+                            return Err(box_err(ExportCliError::Store {
+                                symbol: symbol.0,
+                                shown: owned_fmt(format_args!("{why}")),
+                            }));
                         }
                     };
                 let is_stub = entry_bytes.starts_with(LIR_STUB_MAGIC);
@@ -1886,15 +1796,11 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                         )),
                         Err(why) => {
                             self.walk.abandon::<RunError>(pend).map_err(abandon_error)?;
-                            return Err(box_err(
-                                ExportCliError::Decode {
-                                    symbol: symbol.0,
-                                    what: "verified entry",
-                                    shown: owned_fmt(
-                                        format_args!("{why}"),
-                                    ),
-                                },
-                            ));
+                            return Err(box_err(ExportCliError::Decode {
+                                symbol: symbol.0,
+                                what: "verified entry",
+                                shown: owned_fmt(format_args!("{why}")),
+                            }));
                         }
                     }
                 };
@@ -1917,9 +1823,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                 let found_key = match placed {
                     body_ids::PlacedStep::Stepped(Stepped::Found(found)) if found == under => found,
                     body_ids::PlacedStep::Evicted { .. } => {
-                        return Err(box_err(
-                            ExportCliError::MissingEntry { symbol: symbol.0 },
-                        ));
+                        return Err(box_err(ExportCliError::MissingEntry { symbol: symbol.0 }));
                     }
                     body_ids::PlacedStep::Stepped(other) => {
                         return Err(self.infra_error(format_args!(
@@ -1951,17 +1855,13 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                     && matches!(self.lto_lir_capture, Some((_, _, EmitMode::LirOnly)));
                 if lir_only_instance && (!is_stub || done.lir_bytes.is_none()) {
                     self.walk.abandon::<RunError>(pend).map_err(abandon_error)?;
-                    return Err(box_err(
-                        ExportCliError::Walk {
-                            symbol: symbol.0,
-                            shown: owned_fmt(
-                                format_args!(
-                                    "LIR-only export_walk worker returned missing stub/BLZLIR02 for row {row} (is_stub={is_stub}, has_lir={}, Rule 3)",
-                                    done.lir_bytes.is_some()
-                                ),
-                            ),
-                        },
-                    ));
+                    return Err(box_err(ExportCliError::Walk {
+                        symbol: symbol.0,
+                        shown: owned_fmt(format_args!(
+                            "LIR-only export_walk worker returned missing stub/BLZLIR02 for row {row} (is_stub={is_stub}, has_lir={}, Rule 3)",
+                            done.lir_bytes.is_some()
+                        )),
+                    }));
                 }
                 let lir_key_ctx = lir_key_ctx_for(self.walk, row, self.ids, self.lto_lir_capture);
                 let (finish_res, resolved_lir_key) = {
@@ -1985,14 +1885,10 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                 let stepped = match finish_res {
                     Ok(one) => one.stepped,
                     Err(why) => {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!("{why}"),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!("{why}")),
+                        }));
                     }
                 };
                 let outcome = match stepped {
@@ -2003,14 +1899,8 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                                 set_row_lir_key(self.row_lir_keys, row, lk);
                             }
                         }
-                        self.edge_recorder.record_row(
-                            self.walk,
-                            row,
-                            key,
-                            false,
-                            None,
-                            self.ids,
-                        )?;
+                        self.edge_recorder
+                            .record_row(self.walk, row, key, false, None, self.ids)?;
                         found_outcome(self.codes, key)?
                     }
                     Stepped::Made(key) => {
@@ -2042,14 +1932,8 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                                 self.builder,
                             )
                         };
-                        self.edge_recorder.record_row(
-                            self.walk,
-                            row,
-                            key,
-                            false,
-                            is_closed,
-                            self.ids,
-                        )?;
+                        self.edge_recorder
+                            .record_row(self.walk, row, key, false, is_closed, self.ids)?;
                         if let Some(lk) = resolved_lir_key {
                             {
                                 set_row_lir_key(self.row_lir_keys, row, lk);
@@ -2088,8 +1972,7 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                     }
                     Stepped::Unkeyed(_) => {
                         *self.unkeyed += 1;
-                        let mut copied: Vec<u8> =
-                            Vec::with_capacity(entry_bytes.len());
+                        let mut copied: Vec<u8> = Vec::with_capacity(entry_bytes.len());
                         copied.extend_from_slice(entry_bytes.as_slice());
                         if is_stub {
                             RowOutcome::LirStub { stub: copied, lir: done.lir_bytes }
@@ -2137,14 +2020,10 @@ impl ExportWalkHost<'_, '_, '_, '_, '_> {
                         }
                     }
                     FailurePolicy::FailFast => {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!("{}", refusal.walk.as_str()),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!("{}", refusal.walk.as_str())),
+                        }));
                     }
                 }
             }
@@ -2197,7 +2076,10 @@ pub(super) fn walk_remaining_parallel<'n>(
     root_count: usize,
     walk: &mut Walk,
     next_row: &mut usize,
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     codes: &mut HomeCodeStore<'_>,
     row_lir_keys: &mut std::vec::Vec<Option<[u8; 32]>>,
     pending_typed_batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
@@ -2226,7 +2108,6 @@ pub(super) fn walk_remaining_parallel<'n>(
     watch: &dyn blaze_cli_core::status::Watch,
     bin_label: &str,
 ) -> Result<(), CliError> {
-
     // Cold streaming AIR has no portable LIR. Preserve the selected lowering
     // mode and populate the Lower column only when the walk captures LIR.
     let lto_lir_mode = lto_lir_capture.map(|(machine, _, mode)| (machine, mode));
@@ -2251,9 +2132,7 @@ pub(super) fn walk_remaining_parallel<'n>(
     let mut early = jit;
     let mut ready = match early.as_mut() {
         Some(entry) => ready_instances(entry),
-        None => {
-            std::vec::Vec::new()
-        }
+        None => std::vec::Vec::new(),
     };
     let counts = index_instances(&mut ready)?;
     let mut shard_keys = {
@@ -2270,9 +2149,7 @@ pub(super) fn walk_remaining_parallel<'n>(
         early,
         ready: &ready,
         lent,
-        made: {
-            std::vec::Vec::new()
-        },
+        made: { std::vec::Vec::new() },
         made_keys: {
             let _unused = *lent.alloc();
             std::vec::Vec::new()
@@ -2299,14 +2176,9 @@ pub(super) fn walk_remaining_parallel<'n>(
         scratch,
         made_buf: body_ids::EntryBuffer::new(),
         outcomes,
-        par_outcomes: {
-            std::vec::Vec::new()
-        },
+        par_outcomes: { std::vec::Vec::new() },
         window: WalkWindow::new(start_row),
-        dispatch: crate::engine_check::BodyEmitScheduler::new(
-            start_row,
-            worker_count,
-        ),
+        dispatch: crate::engine_check::BodyEmitScheduler::new(start_row, worker_count),
         worker_verify_ns: 0,
         worker_make_ns: 0,
         compiled,
@@ -2401,14 +2273,10 @@ pub(super) fn walk_remaining_parallel<'n>(
             let outcome =
                 host.par_outcomes.get_mut(rel).and_then(Option::take).ok_or_else(|| {
                     let row = start_row + rel;
-                    box_err(
-                        ExportCliError::Walk {
-                            symbol: host.walk.symbol(row).0,
-                            shown: owned_fmt(
-                                format_args!("missing outcome for walked row {row}"),
-                            ),
-                        },
-                    )
+                    box_err(ExportCliError::Walk {
+                        symbol: host.walk.symbol(row).0,
+                        shown: owned_fmt(format_args!("missing outcome for walked row {row}")),
+                    })
                 })?;
             {
                 host.outcomes.push(outcome);
@@ -2482,18 +2350,19 @@ pub(super) struct WalkInputs<'r, 'n, 's> {
     pub(super) err: &'r mut (dyn Write + Send),
     pub(super) watch: &'r dyn blaze_cli_core::status::Watch,
     pub(super) bin_label: &'r str,
-
 }
 
 /// Mutable walk tables and store handles threaded through [`run_export_walk_phase`].
 pub(super) struct WalkState<'m, 'n> {
     pub(super) walk: Walk,
     pub(super) next_row: usize,
-    pub(super) lent: &'m blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    pub(super) lent: &'m blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     pub(super) codes: HomeCodeStore<'m>,
     pub(super) row_lir_keys: std::vec::Vec<Option<[u8; 32]>>,
-    pub(super) pending_typed_batches:
-        Vec<crate::engine_body_record::WorkerTypedBatch>,
+    pub(super) pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch>,
     pub(super) pending_body_ir_puts: Vec<DepBodyIrRecord>,
     pub(super) dep_typed_program: std::vec::Vec<blaze_cas::Key>,
     pub(super) dep_typed_toolchain: std::vec::Vec<blaze_cas::Key>,
@@ -2642,18 +2511,16 @@ pub(super) fn stage_export_walk(
                     }
                     FailurePolicy::FailFast => {
                         let krate = crate_of_item(inputs.list, tabled);
-                        return Err(box_err(
-                            ExportCliError::NotChecked {
-                                krate,
-                                function: tabled,
-                                symbol: symbol.0,
-                                row,
-                                reached: state.walk.len(),
-                                compiled: state.counts.compiled,
-                                cached: state.counts.cached,
-                                why,
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::NotChecked {
+                            krate,
+                            function: tabled,
+                            symbol: symbol.0,
+                            row,
+                            reached: state.walk.len(),
+                            compiled: state.counts.compiled,
+                            cached: state.counts.cached,
+                            why,
+                        }));
                     }
                 },
             };
@@ -2673,25 +2540,23 @@ pub(super) fn stage_export_walk(
             let lir_only_instance = kind == RowKind::Instance
                 && matches!(inputs.walk_lto_capture, Some((_, _, EmitMode::LirOnly)));
             let lir_key_ctx = lir_key_ctx_for(&state.walk, row, ids, inputs.walk_lto_capture);
-            let step_unwound = crate::work::unwinding_msg(
-                || {
-                    step_row_serial_with_edges(
-                        &mut state.walk,
-                        row,
-                        ids,
-                        &mut state.codes,
-                        lir_only_instance,
-                        lir_key_ctx,
-                        inputs.builder,
-                        &mut verify_maker,
-                        &proof,
-                        &state.edge_recorder.prev,
-                        MOST_WALKED,
-                        &mut state.scratch,
-                        &mut serial_made_buf,
-                    )
-                },
-            );
+            let step_unwound = crate::work::unwinding_msg(|| {
+                step_row_serial_with_edges(
+                    &mut state.walk,
+                    row,
+                    ids,
+                    &mut state.codes,
+                    lir_only_instance,
+                    lir_key_ctx,
+                    inputs.builder,
+                    &mut verify_maker,
+                    &proof,
+                    &state.edge_recorder.prev,
+                    MOST_WALKED,
+                    &mut state.scratch,
+                    &mut serial_made_buf,
+                )
+            });
             uncached_verifies = uncached_verifies.saturating_add(verify_maker.uncached_verifies);
             state.counts.verify_ns = state.counts.verify_ns.saturating_add(verify_maker.verify_ns);
             let verified_closed = verify_maker.last_verified_closed;
@@ -2710,14 +2575,10 @@ pub(super) fn stage_export_walk(
                         continue;
                     }
                     FailurePolicy::FailFast => {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!("panicked: {}", panic_msg.as_str()),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!("panicked: {}", panic_msg.as_str())),
+                        }));
                     }
                 },
             };
@@ -2782,14 +2643,7 @@ pub(super) fn stage_export_walk(
                         ids,
                         inputs.builder,
                     );
-                    state.edge_recorder.record_row(
-                        &state.walk,
-                        row,
-                        key,
-                        false,
-                        is_closed,
-                        ids,
-                    )?;
+                    state.edge_recorder.record_row(&state.walk, row, key, false, is_closed, ids)?;
                     if let Some(lk) = resolved_lir_key {
                         {
                             set_row_lir_key(&mut state.row_lir_keys, row, lk);
@@ -2820,20 +2674,15 @@ pub(super) fn stage_export_walk(
                     let made_bytes = serial_made_buf.as_slice();
                     let is_stub = made_bytes.starts_with(LIR_STUB_MAGIC);
                     if lir_only_instance && (!is_stub || captured_lir.is_none()) {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!(
-                                        "LIR-only serial export_walk returned missing stub/BLZLIR02 for row {row} (is_stub={is_stub}, has_lir={}, Rule 3)",
-                                        captured_lir.is_some()
-                                    ),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!(
+                                "LIR-only serial export_walk returned missing stub/BLZLIR02 for row {row} (is_stub={is_stub}, has_lir={}, Rule 3)",
+                                captured_lir.is_some()
+                            )),
+                        }));
                     }
-                    let mut copied: Vec<u8> =
-                        Vec::with_capacity(made_bytes.len());
+                    let mut copied: Vec<u8> = Vec::with_capacity(made_bytes.len());
                     copied.extend_from_slice(made_bytes);
                     if is_stub {
                         {
@@ -2865,14 +2714,10 @@ pub(super) fn stage_export_walk(
                 }
                 Err(why) => {
                     if why.scope() == blaze_ladder::scope::Scope::Suite {
-                        return Err(box_err(
-                            ExportCliError::Walk {
-                                symbol: symbol.0,
-                                shown: owned_fmt(
-                                    format_args!("{why}"),
-                                ),
-                            },
-                        ));
+                        return Err(box_err(ExportCliError::Walk {
+                            symbol: symbol.0,
+                            shown: owned_fmt(format_args!("{why}")),
+                        }));
                     }
                     match inputs.failure_policy {
                         FailurePolicy::KeepGoing => {
@@ -2886,14 +2731,10 @@ pub(super) fn stage_export_walk(
                             }
                         }
                         FailurePolicy::FailFast => {
-                            return Err(box_err(
-                                ExportCliError::Walk {
-                                    symbol: symbol.0,
-                                    shown: owned_fmt(
-                                        format_args!("{why}"),
-                                    ),
-                                },
-                            ));
+                            return Err(box_err(ExportCliError::Walk {
+                                symbol: symbol.0,
+                                shown: owned_fmt(format_args!("{why}")),
+                            }));
                         }
                     }
                 }
@@ -2918,13 +2759,11 @@ pub(super) fn stage_export_walk(
         for line in report.as_str().lines() {
             writeln!(inputs.err, "{line}").map_err(CliError::Out)?;
         }
-        return Err(box_err(
-            ExportCliError::WalkFailures {
-                total,
-                unique_signatures,
-                policy: inputs.failure_policy,
-            },
-        ));
+        return Err(box_err(ExportCliError::WalkFailures {
+            total,
+            unique_signatures,
+            policy: inputs.failure_policy,
+        }));
     }
     // Both callers report the original unbuilt rows using the live maker. Leave
     // those outcomes intact and return without publishing this walk's roots.
@@ -3012,28 +2851,22 @@ pub(super) fn seed_export_walk_roots(
     });
     for &i in root_order.iter() {
         walk.root::<RunError>(roots.row(i), MOST_WALKED).map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: roots.entry.0,
-                    shown: owned_fmt(format_args!("{why}")),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: roots.entry.0,
+                shown: owned_fmt(format_args!("{why}")),
+            })
         })?;
     }
     drop(root_order);
-    let mut rust_inits = {
-        std::vec::Vec::with_capacity(inits.len())
-    };
+    let mut rust_inits = { std::vec::Vec::with_capacity(inits.len()) };
     for &(init_item, priority) in inits.iter() {
         let checker_item = blaze_ladder::front2::keys::checker_of(init_item);
         let init_sym = blaze_ladder::symbols::static_symbol(checker_item);
         walk.root_static::<RunError>(checker_item, MOST_WALKED).map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: init_sym.0,
-                    shown: owned_fmt(format_args!("{why}")),
-                },
-            )
+            box_err(ExportCliError::Walk {
+                symbol: init_sym.0,
+                shown: owned_fmt(format_args!("{why}")),
+            })
         })?;
         {
             rust_inits.push(InitStatic { symbol: init_sym, priority });

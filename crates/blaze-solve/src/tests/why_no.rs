@@ -11,7 +11,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-
 use crate::assembly::{Clause, Goal};
 use crate::eval::Solver;
 use crate::facts::{Read, Stopping};
@@ -38,7 +37,9 @@ fn chains(text: &str) -> Result<Vec<(Vec<Reached>, Leaf)>, String> {
     let mut out = Vec::new();
     for case in &f.cases {
         for g in &case.goals {
-            let CheckA::Goal(p) = &g.check else { return Err(format!("line {}: not a goal", g.line)) };
+            let CheckA::Goal(p) = &g.check else {
+                return Err(format!("line {}: not a goal", g.line));
+            };
             let mut tys = TestTys::new();
             let mut vars = std::collections::HashMap::new();
             let mut solver = Solver::new();
@@ -48,14 +49,30 @@ fn chains(text: &str) -> Result<Vec<(Vec<Reached>, Leaf)>, String> {
             {
                 let mut a = Arena { tys: &mut tys, vars: &mut vars };
                 let sized: Vec<bool> = case.params.iter().map(|_| false).collect();
-                world.names.case_sized(&mut a, case.line, &sized, &mut env_cl).map_err(|e| format!("the env: {e}"))?;
-                world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
+                world
+                    .names
+                    .case_sized(&mut a, case.line, &sized, &mut env_cl)
+                    .map_err(|e| format!("the env: {e}"))?;
+                world
+                    .names
+                    .pred(&mut a, sc, g.line, p, &mut cl)
+                    .map_err(|e| format!("line {}: {e}", g.line))?;
             }
             let mut reads: std::vec::Vec<Read> = std::vec::Vec::new();
-            let env = solver.env(&mut tys, &world, &env_cl, &mut reads).map_err(|s| format!("the env: {s:?}"))?;
-            let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
+            let env = solver
+                .env(&mut tys, &world, &env_cl, &mut reads)
+                .map_err(|s| format!("the env: {s:?}"))?;
+            let [c] = cl.as_slice() else {
+                return Err(format!("line {}: a goal is one predicate", g.line));
+            };
             let why = solver
-                .why_no(&mut tys, &mut Stopping(&world), TypingMode::Analysis, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
+                .why_no(
+                    &mut tys,
+                    &mut Stopping(&world),
+                    TypingMode::Analysis,
+                    Goal { env, pred: c.pred, bound: c.bound },
+                    &mut reads,
+                )
                 .map_err(|s| format!("line {}: why_no stopped: {s:?}", g.line))?;
             out.push((why.steps.iter().map(|s| s.reached).collect(), why.leaf));
         }
@@ -81,7 +98,10 @@ fn assert_holds(text: &str) {
 fn a_tuple_element_under_a_negative_impl() {
     let (steps, leaf) = chain("case c = why_no.rs\ngoal (u8, Rc<u8>): Send => no\n");
     assert_eq!(steps, [Reached::Root, Reached::TupleElement { index: 1 }], "the tuple's element 1");
-    assert!(matches!(leaf, Leaf::NegativeImpl { .. }), "refused by `impl<T> !Send for Rc<T>`: {leaf:?}");
+    assert!(
+        matches!(leaf, Leaf::NegativeImpl { .. }),
+        "refused by `impl<T> !Send for Rc<T>`: {leaf:?}"
+    );
     assert_holds("case c = why_no.rs\ngoal (u8, u8): Send => yes\n");
 }
 
@@ -90,18 +110,32 @@ fn a_tuple_element_under_a_negative_impl() {
 #[test]
 fn an_adt_field_chain() {
     let (steps, leaf) = chain("case c = why_no.rs\nstruct S(u8, Rc<u8>)\ngoal S: Send => no\n");
-    assert_eq!(steps, [Reached::Root, Reached::Field { adt: def_of("adt", "S"), field: 1 }], "field 1 of `S`");
-    assert!(matches!(leaf, Leaf::NegativeImpl { .. }), "refused by `impl<T> !Send for Rc<T>`: {leaf:?}");
+    assert_eq!(
+        steps,
+        [Reached::Root, Reached::Field { adt: def_of("adt", "S"), field: 1 }],
+        "field 1 of `S`"
+    );
+    assert!(
+        matches!(leaf, Leaf::NegativeImpl { .. }),
+        "refused by `impl<T> !Send for Rc<T>`: {leaf:?}"
+    );
     assert_holds("case c = why_no.rs\nstruct S(u8, u16)\ngoal S: Send => yes\n");
 }
 
 /// A local auto trait decomposes a raw pointer, unlike Send and Sync.
 #[test]
 fn a_raw_pointers_pointee() {
-    let (steps, leaf) = chain("case c = why_no.rs\nauto trait Marker\nimpl !Marker for u16\ngoal *const u16: Marker => no\n");
+    let (steps, leaf) = chain(
+        "case c = why_no.rs\nauto trait Marker\nimpl !Marker for u16\ngoal *const u16: Marker => no\n",
+    );
     assert_eq!(steps, [Reached::Root, Reached::PtrTarget], "the pointee");
-    assert!(matches!(leaf, Leaf::NegativeImpl { .. }), "refused by `impl !Marker for u16`: {leaf:?}");
-    assert_holds("case c = why_no.rs\nauto trait Marker\nimpl !Marker for u16\ngoal *const u8: Marker => yes\n");
+    assert!(
+        matches!(leaf, Leaf::NegativeImpl { .. }),
+        "refused by `impl !Marker for u16`: {leaf:?}"
+    );
+    assert_holds(
+        "case c = why_no.rs\nauto trait Marker\nimpl !Marker for u16\ngoal *const u8: Marker => yes\n",
+    );
 }
 
 /// A trait with no impl: the root is the leaf, with no candidate at all. TWIN: an impl for

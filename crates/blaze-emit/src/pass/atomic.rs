@@ -2,7 +2,6 @@
 //! and stores, the LSE atomics when the core has them ([`crate::Isa::lse`]), else (and for
 //! `nand`) an exclusive load and store retried until the store keeps its reservation.
 
-
 use blaze_lir::{AtomicRmw, Op, Ordering, Value, func::NONE};
 
 use super::{AtomicOp, EmitError, Pass, size_of_width, unsupported};
@@ -37,7 +36,11 @@ impl Pass<'_, '_> {
     pub(super) fn atomic(&mut self, inst: usize, kind: AtomicOp) -> Result<(), EmitError> {
         let op = self.view.op(inst);
         let flags = self.view.flags(inst);
-        let ordering = flags.ordering().ok_or(unsupported(inst, op, "an ordering that is none of the five"))?;
+        let ordering = flags.ordering().ok_or(unsupported(
+            inst,
+            op,
+            "an ordering that is none of the five",
+        ))?;
         let (acq, rel) = sides(ordering);
         let result = super::inst_value(inst)?;
         if self.atomic_is_wide(inst, kind, result) {
@@ -51,7 +54,10 @@ impl Pass<'_, '_> {
                 if !flags.contains(blaze_lir::Flags::SINGLE_THREAD) {
                     self.put(enc::dmb(match ordering {
                         Ordering::Acquire => Barrier::IshLd,
-                        Ordering::Relaxed | Ordering::Release | Ordering::AcqRel | Ordering::SeqCst => Barrier::Ish,
+                        Ordering::Relaxed
+                        | Ordering::Release
+                        | Ordering::AcqRel
+                        | Ordering::SeqCst => Barrier::Ish,
                     }));
                 }
             }
@@ -93,13 +99,27 @@ impl Pass<'_, '_> {
                         match rmw {
                             AtomicRmw::Sub => self.put(enc::neg(X10, X10)),
                             AtomicRmw::And => self.put(enc::mvn(X10, X10)),
-                            AtomicRmw::Xchg | AtomicRmw::Add | AtomicRmw::Or | AtomicRmw::Xor
-                            | AtomicRmw::Max | AtomicRmw::Min | AtomicRmw::Umax | AtomicRmw::Umin => {}
-                            AtomicRmw::Nand => return Err(unsupported(inst, op, "an LSE nand without an encoding")),
+                            AtomicRmw::Xchg
+                            | AtomicRmw::Add
+                            | AtomicRmw::Or
+                            | AtomicRmw::Xor
+                            | AtomicRmw::Max
+                            | AtomicRmw::Min
+                            | AtomicRmw::Umax
+                            | AtomicRmw::Umin => {}
+                            AtomicRmw::Nand => {
+                                return Err(unsupported(
+                                    inst,
+                                    op,
+                                    "an LSE nand without an encoding",
+                                ));
+                            }
                         }
                         self.put(enc::lse(form, size, acq, rel, X10, X11, X9));
                     }
-                    (false, Some(_)) | (true, None) | (false, None) => self.rmw_loop(rmw, size, width, acq, rel)?,
+                    (false, Some(_)) | (true, None) | (false, None) => {
+                        self.rmw_loop(rmw, size, width, acq, rel)?
+                    }
                 }
                 self.st(X11, inst);
             }
@@ -109,7 +129,11 @@ impl Pass<'_, '_> {
                 if !self.is_pair(self.view.ty(result)) {
                     return Err(unsupported(inst, op, "a cmpxchg whose result is not a pair"));
                 }
-                let failure = flags.failure().ok_or(unsupported(inst, op, "a failure ordering that is none of the five"))?;
+                let failure = flags.failure().ok_or(unsupported(
+                    inst,
+                    op,
+                    "a failure ordering that is none of the five",
+                ))?;
                 // The acquire part from the stronger of success and failure.
                 let acq = acq || sides(failure).0;
                 self.ld(X9, ptr);
@@ -188,7 +212,13 @@ impl Pass<'_, '_> {
     /// Registers: `x9` the pointer, `x0:x1` the operand (`value`, or `expected`), `x2:x3` the
     /// old pair, `x4:x5` the pair stored, `w13` the store's status. A body's registers hold
     /// nothing across an instruction (every value lives in its cell), so all are free here.
-    fn atomic_wide(&mut self, inst: usize, kind: AtomicOp, acq: bool, rel: bool) -> Result<(), EmitError> {
+    fn atomic_wide(
+        &mut self,
+        inst: usize,
+        kind: AtomicOp,
+        acq: bool,
+        rel: bool,
+    ) -> Result<(), EmitError> {
         let op = self.view.op(inst);
         let mut o = self.view.operands(inst);
         match kind {
@@ -227,10 +257,18 @@ impl Pass<'_, '_> {
             AtomicOp::Cmpxchg => {
                 let side = self.wide_pair_at.get(inst).copied().unwrap_or(NONE);
                 if side == NONE {
-                    return Err(unsupported(inst, op, "a 128-bit cmpxchg whose result is not `{i128, i1}`"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a 128-bit cmpxchg whose result is not `{i128, i1}`",
+                    ));
                 }
                 let flags = self.view.flags(inst);
-                let failure = flags.failure().ok_or(unsupported(inst, op, "a failure ordering that is none of the five"))?;
+                let failure = flags.failure().ok_or(unsupported(
+                    inst,
+                    op,
+                    "a failure ordering that is none of the five",
+                ))?;
                 let acq = acq || sides(failure).0;
                 let (ptr, expected, new) = (o.value(), o.value(), o.value());
                 self.ld(X9, ptr);
@@ -273,7 +311,9 @@ impl Pass<'_, '_> {
                 self.st2(X2, X3, inst);
                 self.st_sp(X13, side);
             }
-            AtomicOp::Fence => return Err(unsupported(inst, op, "an operation without a 128-bit atomic form")),
+            AtomicOp::Fence => {
+                return Err(unsupported(inst, op, "an operation without a 128-bit atomic form"));
+            }
         }
         Ok(())
     }
@@ -338,7 +378,9 @@ impl Pass<'_, '_> {
             inst,
             op,
             match width {
-                128 => "an atomic of 128 bits that is not an `i128` (`atomic_wide` takes `i128` alone)",
+                128 => {
+                    "an atomic of 128 bits that is not an `i128` (`atomic_wide` takes `i128` alone)"
+                }
                 _ => "an atomic of a width that is not 1, 8, 16, 32 or 64 bits",
             },
         ))
@@ -346,7 +388,14 @@ impl Pass<'_, '_> {
 
     /// `x11 = ` the old value of `*x9`, `*x9 = old rmw x10`, by an exclusive load and store
     /// retried until the store keeps its reservation.
-    fn rmw_loop(&mut self, rmw: AtomicRmw, size: Size, width: u32, acq: bool, rel: bool) -> Result<(), EmitError> {
+    fn rmw_loop(
+        &mut self,
+        rmw: AtomicRmw,
+        size: Size,
+        width: u32,
+        acq: bool,
+        rel: bool,
+    ) -> Result<(), EmitError> {
         let signed = matches!(rmw, AtomicRmw::Max | AtomicRmw::Min);
         if signed {
             self.widen_signed(X10, width);
@@ -413,9 +462,9 @@ impl Pass<'_, '_> {
     /// `word` (a branch with an `Imm19` field) pointed back at `to`.
     fn back(&mut self, word: u32, to: u32) -> Result<(), EmitError> {
         let at = self.here();
-        let word = enc::Field::Imm19
-            .patch(word, i64::from(to) - i64::from(at))
-            .ok_or(EmitError::TooLarge { what: "a branch inside one instruction's code (1 MiB)" })?;
+        let word = enc::Field::Imm19.patch(word, i64::from(to) - i64::from(at)).ok_or(
+            EmitError::TooLarge { what: "a branch inside one instruction's code (1 MiB)" },
+        )?;
         self.put(word);
         Ok(())
     }

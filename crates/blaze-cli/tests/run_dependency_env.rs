@@ -73,7 +73,10 @@ struct Said {
 
 impl Said {
     fn evidence(&self, why: &str) -> String {
-        format!("--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}", self.code, self.stderr, self.stdout)
+        format!(
+            "--- status {:?}; {why}\n--- stderr\n{}\n--- stdout\n{}",
+            self.code, self.stderr, self.stdout
+        )
     }
 
     fn says(&self, words: &str) -> bool {
@@ -89,7 +92,8 @@ fn fixture<T>(name: &str, files: &[(&str, &str)], check: impl FnOnce(&Path, &Pat
     let dir = base.join("project");
     for &(name, source) in files {
         let path = dir.join(name);
-        std::fs::create_dir_all(path.parent().expect("a file in the fixture")).unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
+        std::fs::create_dir_all(path.parent().expect("a file in the fixture"))
+            .unwrap_or_else(|error| panic!("making the folder for {name}: {error}"));
         std::fs::write(&path, source).unwrap_or_else(|error| panic!("writing {name}: {error}"));
     }
     let result = check(&dir, &home);
@@ -125,33 +129,60 @@ fn blaze(dir: &Path, home: &Path, command: &str, args: &[&str]) -> Said {
         if started.elapsed() > DEADLINE {
             child.kill().expect("stop the timed-out command");
             let _ = child.wait();
-            panic!("`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)", dir.display());
+            panic!(
+                "`blaze {command}` past {DEADLINE:?} in {}: the command hung (rule 18)",
+                dir.display()
+            );
         }
         std::thread::sleep(Duration::from_millis(10));
     };
     Said {
         stdout: std::fs::read_to_string(stdout).expect("read blaze's standard output"),
-        stderr: String::from_utf8_lossy(&std::fs::read(stderr).expect("read blaze's standard error")).into_owned(),
+        stderr: String::from_utf8_lossy(
+            &std::fs::read(stderr).expect("read blaze's standard error"),
+        )
+        .into_owned(),
         code: status.code(),
     }
 }
 
 /// Nothing the run path's host refused: the sweep's words.
 fn assert_no_host_refusal(said: &Said, what: &str) {
-    assert!(!said.says("HostError"), "{}", said.evidence(&format!("{what}: no host refusal (the sweep's `HostError` for `Include`/`Env`)")));
+    assert!(
+        !said.says("HostError"),
+        "{}",
+        said.evidence(&format!(
+            "{what}: no host refusal (the sweep's `HostError` for `Include`/`Env`)"
+        ))
+    );
 }
 
 /// 1. `check`, then `test`: the dependency's static and fn run; the twin reads `app`'s name.
 #[test]
 fn a_dependencys_include_and_env_run_after_a_check() {
-    let files = [("Cargo.toml", WORKSPACE), ("app/Cargo.toml", APP), ("app/src/lib.rs", APP_LIB), ("dep/Cargo.toml", DEP), ("dep/src/lib.rs", DEP_LIB), ("dep/src/data.txt", DATA)];
+    let files = [
+        ("Cargo.toml", WORKSPACE),
+        ("app/Cargo.toml", APP),
+        ("app/src/lib.rs", APP_LIB),
+        ("dep/Cargo.toml", DEP),
+        ("dep/src/lib.rs", DEP_LIB),
+        ("dep/src/data.txt", DATA),
+    ];
     fixture("run_dependency_env_test", &files, |dir, home| {
         let checked = blaze(dir, home, "check", &[]);
         assert!(checked.says("0 errors"), "{}", checked.evidence("the check finds no error"));
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
         assert_no_host_refusal(&said, "test");
-        assert!(!said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"), "{}", said.evidence("both tests run"));
-        assert!(said.stdout.contains("ran 2: 2 passed, 0 failed"), "{}", said.evidence("the dependency's texts and the twin pass"));
+        assert!(
+            !said.stdout.contains("NOT RUN") && !said.stdout.contains("FAILED"),
+            "{}",
+            said.evidence("both tests run")
+        );
+        assert!(
+            said.stdout.contains("ran 2: 2 passed, 0 failed"),
+            "{}",
+            said.evidence("the dependency's texts and the twin pass")
+        );
         assert_eq!(said.code, Some(0), "{}", said.evidence("a passing suite exits 0"));
     });
 }
@@ -159,11 +190,22 @@ fn a_dependencys_include_and_env_run_after_a_check() {
 /// 2. `run` of the bin: the run path's rows (`program_of`), the same environments.
 #[test]
 fn a_dependencys_include_and_env_print_through_run() {
-    let files = [("Cargo.toml", WORKSPACE), ("app/Cargo.toml", APP), ("app/src/main.rs", APP_MAIN), ("dep/Cargo.toml", DEP), ("dep/src/lib.rs", DEP_LIB), ("dep/src/data.txt", DATA)];
+    let files = [
+        ("Cargo.toml", WORKSPACE),
+        ("app/Cargo.toml", APP),
+        ("app/src/main.rs", APP_MAIN),
+        ("dep/Cargo.toml", DEP),
+        ("dep/src/lib.rs", DEP_LIB),
+        ("dep/src/data.txt", DATA),
+    ];
     fixture("run_dependency_env_run", &files, |dir, home| {
         let said = blaze(dir, home, "run", &["--bin", "app"]);
         assert_no_host_refusal(&said, "run");
-        assert!(said.stdout.contains("dep hello from dep"), "{}", said.evidence("the bin prints the dependency's name and file"));
+        assert!(
+            said.stdout.contains("dep hello from dep"),
+            "{}",
+            said.evidence("the bin prints the dependency's name and file")
+        );
         assert_eq!(said.code, Some(0), "{}", said.evidence("the run exits 0"));
     });
 }
@@ -172,16 +214,42 @@ fn a_dependencys_include_and_env_print_through_run() {
 /// is NOT RUN; the shell's value is never taken, and the host never refuses.
 #[test]
 fn an_env_no_crate_holds_is_an_error_never_the_shells_value() {
-    let files = [("Cargo.toml", WORKSPACE), ("app/Cargo.toml", APP), ("app/src/lib.rs", APP_LIB_MISSING), ("dep/Cargo.toml", DEP), ("dep/src/lib.rs", DEP_LIB_MISSING), ("dep/src/data.txt", DATA)];
+    let files = [
+        ("Cargo.toml", WORKSPACE),
+        ("app/Cargo.toml", APP),
+        ("app/src/lib.rs", APP_LIB_MISSING),
+        ("dep/Cargo.toml", DEP),
+        ("dep/src/lib.rs", DEP_LIB_MISSING),
+        ("dep/src/data.txt", DATA),
+    ];
     fixture("run_dependency_env_missing", &files, |dir, home| {
         let checked = blaze(dir, home, "check", &[]);
-        assert!(checked.says("NOT_SET_ANYWHERE"), "{}", checked.evidence("the check's error names the variable"));
-        assert!(!checked.says("from the shell"), "{}", checked.evidence("the shell's value is never the crate's"));
+        assert!(
+            checked.says("NOT_SET_ANYWHERE"),
+            "{}",
+            checked.evidence("the check's error names the variable")
+        );
+        assert!(
+            !checked.says("from the shell"),
+            "{}",
+            checked.evidence("the shell's value is never the crate's")
+        );
         let said = blaze(dir, home, "test", &["--", "--deadline", "20s"]);
         assert_no_host_refusal(&said, "test of the control");
         assert!(said.stdout.contains("NOT RUN"), "{}", said.evidence("`calls_missing` is NOT RUN"));
-        assert!(!said.says("from the shell"), "{}", said.evidence("the shell's value is never the crate's"));
-        assert!(said.stdout.contains("1 passed"), "{}", said.evidence("the other test still runs and passes"));
-        support::assert_exited_nonzero(said.code, &said.evidence("a suite with a test NOT RUN exits nonzero"));
+        assert!(
+            !said.says("from the shell"),
+            "{}",
+            said.evidence("the shell's value is never the crate's")
+        );
+        assert!(
+            said.stdout.contains("1 passed"),
+            "{}",
+            said.evidence("the other test still runs and passes")
+        );
+        support::assert_exited_nonzero(
+            said.code,
+            &said.evidence("a suite with a test NOT RUN exits nonzero"),
+        );
     });
 }

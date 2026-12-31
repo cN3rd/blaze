@@ -37,9 +37,20 @@ impl<N: Copy> EarlyAmbiguity<N> {
     /// segment failing as ambiguous.
     pub(crate) fn error<P>(&self, site: Site, path: P) -> ScopeError<N, P> {
         match (self.second, site) {
-            (Some(second), _) => ScopeError::Ambiguous { site, ns: self.ns, name: self.name, kind: self.kind, first: self.first, second },
-            (None, Site::Import(site)) => ScopeError::Import { site, path, segment: 0, why: Unresolved::Ambiguous(self.kind) },
-            (None, Site::Call(call)) => ScopeError::Macro { call, path, segment: 0, why: Unresolved::Ambiguous(self.kind) },
+            (Some(second), _) => ScopeError::Ambiguous {
+                site,
+                ns: self.ns,
+                name: self.name,
+                kind: self.kind,
+                first: self.first,
+                second,
+            },
+            (None, Site::Import(site)) => {
+                ScopeError::Import { site, path, segment: 0, why: Unresolved::Ambiguous(self.kind) }
+            }
+            (None, Site::Call(call)) => {
+                ScopeError::Macro { call, path, segment: 0, why: Unresolved::Ambiguous(self.kind) }
+            }
         }
     }
 }

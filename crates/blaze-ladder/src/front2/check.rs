@@ -12,23 +12,26 @@ use std::format;
 use std::string::String;
 use std::vec::Vec;
 
-use blaze_ids::id::ItemKey as LibKey;
 use super::body::Body;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::resolve::Names;
 use blaze_typeck as tc;
 use blaze_typeck::{BodyView, InferCtx, ItemKey, Name, Needs, Outcome, Question};
 
-use super::buckets::{AdmitError, Ask, Buckets, ImplQuestionError, Seen, TablesReadError, Unfilled, inherent_home, prepare_coherence, trait_home};
+pub(crate) use super::body_reads::check_body_asked;
+use super::buckets::{
+    AdmitError, Ask, Buckets, ImplQuestionError, Seen, TablesReadError, Unfilled, inherent_home,
+    prepare_coherence, trait_home,
+};
+use super::consts::{ConstFail, Consts, HeadEval};
 use super::heads::{HeadError, Store, Want};
 use super::index::Index;
 use super::keys::{Keys, Origin, checker_of};
 use super::source::NamesSource;
 use super::spell::Spelling;
-use super::consts::{ConstFail, Consts, HeadEval};
 use super::types::SelfTy;
-use blaze_scope::body_macros::Prepares;
 use super::world_items::{BodyWorld, Counted, Fill, Gap};
-pub(crate) use super::body_reads::check_body_asked;
+use blaze_scope::body_macros::Prepares;
 
 impl Body<'_> {
     /// Pair a completed check with the original lowering before executable publication.
@@ -87,47 +90,94 @@ pub struct BodyScope<'s> {
 pub enum CheckFail {
     /// The world could not answer questions yet, each by the item it is about; every distinct
     /// gap of every round, sorted by its `Debug` text (never by the round it was met in).
-    Gap { owner: ItemKey, gaps: Vec<Gap> },
+    Gap {
+        owner: ItemKey,
+        gaps: Vec<Gap>,
+    },
     /// The checker needed records and the world noted nothing to make.
-    NothingToFill { owner: ItemKey, questions: Vec<Question> },
+    NothingToFill {
+        owner: ItemKey,
+        questions: Vec<Question>,
+    },
     /// The store could not make a record.
-    Head { owner: ItemKey, error: HeadError },
-    Buckets { owner: ItemKey, error: Unfilled },
+    Head {
+        owner: ItemKey,
+        error: HeadError,
+    },
+    Buckets {
+        owner: ItemKey,
+        error: Unfilled,
+    },
     /// The impl tables ([`NamesSource::impl_tables`]) could not file a question's impls: the
     /// tables' own fault, which every question reading them meets (a run's stop).
-    Tables { owner: ItemKey, error: TablesReadError },
+    Tables {
+        owner: ItemKey,
+        error: TablesReadError,
+    },
     /// One impl question could not be asked (its trait or self type has no library key, or its
     /// shape no row shape): this body's refusal; every other question still answers.
-    ImplQuestion { owner: ItemKey, error: ImplQuestionError },
+    ImplQuestion {
+        owner: ItemKey,
+        error: ImplQuestionError,
+    },
     /// The body is malformed or a bound of the checker passed.
-    Check { owner: ItemKey, error: tc::CheckError },
+    Check {
+        owner: ItemKey,
+        error: tc::CheckError,
+    },
     /// The check finished with diagnostics: the program's errors in the body, each by its
     /// code and its range in the item's text. Never counted as checked.
     /// Each with what it is about, printed from the record's types: an unmet bound (E0277) as
     /// `Self: Trait<First>` from `Because::Bound`, else its `because`, `found` and `expected`.
     /// `filed`, one per diagnostic: where it is filed (front2 expansion_origin.rs): in expanded
     /// text, at the user's tokens or at the call; elsewhere [`Filed::Own`](super::expansion_origin::Filed::Own).
-    Diags { owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>)>, filed: Vec<super::expansion_origin::Filed> },
+    Diags {
+        owner: ItemKey,
+        diags: Vec<(tc::DiagCode, tc::Range, Box<str>)>,
+        filed: Vec<super::expansion_origin::Filed>,
+    },
     /// Still `Need` after `rounds` rounds (bounded by [`MOST_ROUNDS`] when stalled, or
     /// [`MOST_PROGRESS_ROUNDS`] while discovering new holes). `last`: the last round's HOLES (the
     /// questions it had no answer to, never every question it asked: rt-loop a1750's
     /// `tempo_main_with` printed 4,200 asked questions and no hole). `shown`: what stopped, by
     /// path (rule 19), made by [`rounds_fail`]: the loop, the records it made, the holes left and
     /// the first of them with its item's path.
-    Rounds { owner: ItemKey, rounds: u32, last: Vec<Question>, shown: Box<str> },
+    Rounds {
+        owner: ItemKey,
+        rounds: u32,
+        last: Vec<Question>,
+        shown: Box<str>,
+    },
     /// The constant `key` an array length in a head names has no value: the evaluator's
     /// refusal, or [`ConstFail::Nested`] for one met while another constant is evaluated.
     /// `shown` is what `key` names ([`key_shown`]: rule 19), beside the key tools grep.
-    Const { owner: ItemKey, key: LibKey, shown: Box<str>, error: Box<ConstFail> },
+    Const {
+        owner: ItemKey,
+        key: LibKey,
+        shown: Box<str>,
+        error: Box<ConstFail>,
+    },
     /// Instance resolution of the call of `item` in `owner` failed (no impl, overlap, not
     /// ground, or a question the world could not make a record for).
-    Resolve { owner: ItemKey, item: ItemKey, error: tc::ResolveError, args: Box<str> },
+    Resolve {
+        owner: ItemKey,
+        item: ItemKey,
+        error: tc::ResolveError,
+        args: Box<str>,
+    },
     /// `owner`'s body, checked again in this run, read other answers than its first check:
     /// two read-list digests under one owner (front2 body_reads.rs `Digests::file`; rule 21).
     /// `diff` names the rows that differ (rule 19).
-    ReadsDiffer { owner: ItemKey, diff: Box<super::body_reads::ReadsDiff> },
+    ReadsDiffer {
+        owner: ItemKey,
+        diff: Box<super::body_reads::ReadsDiff>,
+    },
     /// Comptime `inline for` unrolling failed on `owner` at `at`.
-    InlineFor { owner: ItemKey, at: tc::Range, why: &'static str },
+    InlineFor {
+        owner: ItemKey,
+        at: tc::Range,
+        why: &'static str,
+    },
 }
 
 impl core::fmt::Display for CheckFail {
@@ -143,7 +193,10 @@ impl core::fmt::Display for CheckFail {
                 }
                 Ok(())
             }
-            CheckFail::NothingToFill { owner, questions } => write!(f, "checking {owner:?}: the checker needs {questions:?} and the world noted nothing to make"),
+            CheckFail::NothingToFill { owner, questions } => write!(
+                f,
+                "checking {owner:?}: the checker needs {questions:?} and the world noted nothing to make"
+            ),
             CheckFail::Head { owner, error } => write!(f, "checking {owner:?}: {error}"),
             CheckFail::Buckets { owner, error } => write!(f, "checking {owner:?}: {error}"),
             CheckFail::Tables { owner, error } => write!(f, "checking {owner:?}: {error}"),
@@ -153,23 +206,39 @@ impl core::fmt::Display for CheckFail {
                 write!(f, "checking {owner:?}: {} diagnostics", diags.len())?;
                 for (i, (code, at, about)) in diags.iter().enumerate() {
                     write!(f, "\n  {} at {}..{}: {about}", code.code(), at.start, at.end)?;
-                    if let Some(place) = filed.get(i).filter(|p| !matches!(p, super::expansion_origin::Filed::Own)) {
+                    if let Some(place) =
+                        filed.get(i).filter(|p| !matches!(p, super::expansion_origin::Filed::Own))
+                    {
                         write!(f, "\n    {place}")?;
                     }
                 }
                 Ok(())
             }
             CheckFail::Rounds { rounds, last, shown, .. } => {
-                let need = last.first().map_or("a record", |question| match question.record_kind() {
-                    tc::RecordKind::Body => "the checked body record of a dependency item",
-                    tc::RecordKind::Item => "an item record",
-                });
-                write!(f, "checking the body in its source file: still needs {need} after {rounds} rounds: {shown}")
+                let need =
+                    last.first().map_or("a record", |question| match question.record_kind() {
+                        tc::RecordKind::Body => "the checked body record of a dependency item",
+                        tc::RecordKind::Item => "an item record",
+                    });
+                write!(
+                    f,
+                    "checking the body in its source file: still needs {need} after {rounds} rounds: {shown}"
+                )
             }
-            CheckFail::ReadsDiffer { owner, diff } => write!(f, "checking {owner:?} again read other answers than its first check: two read-list digests under one body (rule 21): {diff}"),
-            CheckFail::Resolve { owner, item, error, args } => write!(f, "in {owner:?}, the call of {item:?} at [{args}]: {error}"),
-            CheckFail::Const { owner, key, shown, error } => write!(f, "checking {owner:?}: the constant {key:?} ({shown}) an array length names: {error:?}"),
-            CheckFail::InlineFor { owner, at, why } => write!(f, "checking {owner:?} at {}..{}: inline for: {why}", at.start, at.end),
+            CheckFail::ReadsDiffer { owner, diff } => write!(
+                f,
+                "checking {owner:?} again read other answers than its first check: two read-list digests under one body (rule 21): {diff}"
+            ),
+            CheckFail::Resolve { owner, item, error, args } => {
+                write!(f, "in {owner:?}, the call of {item:?} at [{args}]: {error}")
+            }
+            CheckFail::Const { owner, key, shown, error } => write!(
+                f,
+                "checking {owner:?}: the constant {key:?} ({shown}) an array length names: {error:?}"
+            ),
+            CheckFail::InlineFor { owner, at, why } => {
+                write!(f, "checking {owner:?} at {}..{}: inline for: {why}", at.start, at.end)
+            }
         }
     }
 }
@@ -223,7 +292,11 @@ pub enum BuildOrder {
 /// Checks `body` (written at `scope`, its types in its own table, `Body::tys`), filling the
 /// records it needs. The records are answered from `r.store`'s table, which holds no body's
 /// type: a body's check reads the same records whatever was checked before it.
-pub fn check_body<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,body: &Body<'_>, scope: &BodyScope<'_>) -> Result<tc::Checked<'static>, CheckFail> {
+pub fn check_body<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    body: &Body<'_>,
+    scope: &BodyScope<'_>,
+) -> Result<tc::Checked<'static>, CheckFail> {
     check_body_counted(r, body, scope, None)
 }
 
@@ -249,21 +322,30 @@ pub fn check_body_metered<'n, S: NamesSource<'n>>(
     clock: &dyn tc::Clock,
     root_keys: &mut Vec<u64>,
 ) -> Result<tc::Checked<'static>, CheckFail> {
-    super::body_reads::check_body_keyed(r, body, scope, Some((tally, clock)), None, Some(root_keys)).map(|(done, _)| done)
+    super::body_reads::check_body_keyed(r, body, scope, Some((tally, clock)), None, Some(root_keys))
+        .map(|(done, _)| done)
 }
 
 /// The E0412s and E0405s of `owner`'s OWN signature (its head's [`super::type_miss::HeadMiss`]es, in the
 /// store the head was made in or one filed from its record), as findings of its body's check:
 /// item-relative in the fn's text, as its body's own misses are. A caller's check never asks
 /// for its callee's, so each is said once, by the fn's own body.
-fn signature_misses<'r, 'n, S: NamesSource<'n>>(r: &'r Records<'_, 'n, S>, owner: ItemKey) -> impl Iterator<Item = (tc::DiagCode, tc::Range, Box<str>)> + 'r {
-    let misses: &'r [super::type_miss::HeadMiss] = r.store.type_misses.get(&owner).map_or(&[], |m| m.as_slice());
+fn signature_misses<'r, 'n, S: NamesSource<'n>>(
+    r: &'r Records<'_, 'n, S>,
+    owner: ItemKey,
+) -> impl Iterator<Item = (tc::DiagCode, tc::Range, Box<str>)> + 'r {
+    let misses: &'r [super::type_miss::HeadMiss] =
+        r.store.type_misses.get(&owner).map_or(&[], |m| m.as_slice());
     misses.iter().map(super::type_miss::HeadMiss::finding)
 }
 
 /// The body `owner` finished with the findings `diags`: each filed where its tokens came from,
 /// before it leaves the task that made it (drive.md), in `alloc` (the store's).
-pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, diags: Vec<(tc::DiagCode, tc::Range, Box<str>)>) -> CheckFail {
+pub(super) fn said<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    owner: ItemKey,
+    diags: Vec<(tc::DiagCode, tc::Range, Box<str>)>,
+) -> CheckFail {
     let lib = r.keys.library_in(r.names, owner);
     // A member of a trait or an impl has no library key (keys.rs `library_in`): it is placed by
     // its container's, its text found in the container's (expansion_origin.rs
@@ -274,7 +356,9 @@ pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKe
     };
     let mut filed = Vec::with_capacity(diags.len());
     filed.extend(diags.iter().map(|(_, at, _)| match member {
-        Some((container, text)) => super::expansion_origin::file_member_range(r.names, container, text, *at),
+        Some((container, text)) => {
+            super::expansion_origin::file_member_range(r.names, container, text, *at)
+        }
         None => super::expansion_origin::file_range(r.names, lib, *at),
     }));
     CheckFail::Diags { owner, diags, filed }
@@ -284,10 +368,15 @@ pub(super) fn said<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKe
 /// old list behind. Projected executable bodies also have their own dense IDs.
 pub(super) fn visit_labels(
     body: &Body<'_>,
-    mut visit: impl FnMut(tc::ExprId, usize, tc::CallArgSpec, blaze_surface::Range) -> Result<(), super::types::Why>,
+    mut visit: impl FnMut(
+        tc::ExprId,
+        usize,
+        tc::CallArgSpec,
+        blaze_surface::Range,
+    ) -> Result<(), super::types::Why>,
 ) -> Result<(), CheckFail> {
-    use blaze_zir::body::{Expr, MethodCall};
     use super::types::Why;
+    use blaze_zir::body::{Expr, MethodCall};
     let zir = body.lowered.view();
     if !zir.has_call_arg_labels() {
         return Ok(());
@@ -295,7 +384,9 @@ pub(super) fn visit_labels(
     let typed = body.typeck.view(tc::PTys::EMPTY);
     let mut walk = || -> Result<(), Why> {
         for (index, expr) in (0u32..).zip(typed.exprs) {
-            let (tc::Expr::Call { args, .. } | tc::Expr::MethodCall { args, .. }) = expr else { continue };
+            let (tc::Expr::Call { args, .. } | tc::Expr::MethodCall { args, .. }) = expr else {
+                continue;
+            };
             let call = tc::ExprId(index);
             let source = typed.source_expr(call);
             if source.ix() >= zir.exprs.len() {
@@ -314,21 +405,28 @@ pub(super) fn visit_labels(
                 let at = zir.site(zir.name_range(label.name)?)?;
                 let invalid = Why::Unsupported("invalid named argument index", at);
                 let slot = label.arg_index as usize;
-                let Some(&expr) = typed.expr_lists.get(args.range()).and_then(|ids| ids.get(slot)) else {
+                let Some(&expr) = typed.expr_lists.get(args.range()).and_then(|ids| ids.get(slot))
+                else {
                     return Err(invalid);
                 };
                 let range = typed.expr_ranges.get(expr.ix()).ok_or(invalid)?;
                 let spec = tc::CallArgSpec {
-                    expr, label: Some(Name(zir.name(label.name)?)),
+                    expr,
+                    label: Some(Name(zir.name(label.name)?)),
                     span_start: (range.start < range.end).then_some(range.start),
                 };
-                let input = slot.checked_add(receiver).ok_or(Why::Unsupported("argument index overflow", at))?;
+                let input = slot
+                    .checked_add(receiver)
+                    .ok_or(Why::Unsupported("argument index overflow", at))?;
                 visit(call, input, spec, at)?;
             }
         }
         Ok(())
     };
-    walk().map_err(|why| CheckFail::Head { owner: body.owner, error: HeadError::item(body.item, why) })
+    walk().map_err(|why| CheckFail::Head {
+        owner: body.owner,
+        error: HeadError::item(body.item, why),
+    })
 }
 
 /// One round's inference context, made in this frame and boxed in `alloc`: the caller's frame
@@ -341,25 +439,17 @@ fn infer_boxed_fresh<'r>() -> std::boxed::Box<tc::InferCtxIn<'r>> {
 /// One round's inference context reusing a stretch [`tc::infer::FactCache<'static>`] while keeping
 /// all per-round scratch tables (`Terms`, `Solver`, `Fulfill`) in the round's own frame `alloc`.
 #[inline(never)]
-fn infer_boxed_reused<'r>(
-    facts: tc::infer::FactCache,
-) -> std::boxed::Box<tc::InferCtxIn<'r>> {
+fn infer_boxed_reused<'r>(facts: tc::infer::FactCache) -> std::boxed::Box<tc::InferCtxIn<'r>> {
     std::boxed::Box::new(tc::InferCtxIn::analysis_with_facts_in(facts))
 }
-
 
 /// Per-round inference context that optionally borrows `store.stretch_facts` (strictly
 /// single-threaded inside one worker's stretch, zero TLS/statics/unsafe). Recursive checks see
 /// `store.stretch_facts == None` and use a fresh cache; [`Self::restore_to`] commits or rolls back
 /// and returns the cache to `store.stretch_facts`.
 enum RoundCx<'r> {
-    Reused {
-        cx: std::boxed::Box<tc::InferCtxIn<'r>>,
-        committed: bool,
-    },
-    Fresh {
-        cx: std::boxed::Box<tc::InferCtxIn<'r>>,
-    },
+    Reused { cx: std::boxed::Box<tc::InferCtxIn<'r>>, committed: bool },
+    Fresh { cx: std::boxed::Box<tc::InferCtxIn<'r>> },
 }
 
 /// The checked columns and their plans share the work allocator.
@@ -459,12 +549,15 @@ impl<'r> RoundCx<'r> {
         count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
         stalls: super::stalled_goals::Stalls,
     ) -> Result<(Outcome<'static>, CallReport), tc::CheckError> {
-
         fn run<C: tc::TypeCtx>(
-            cx: &mut C, view: &BodyView<'_>, world: &impl tc::World, hints: &Needs,
-            specs: &[tc::CallArgSpec], count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
+            cx: &mut C,
+            view: &BodyView<'_>,
+            world: &impl tc::World,
+            hints: &Needs,
+            specs: &[tc::CallArgSpec],
+            count: &mut Option<(&mut tc::Tally, &dyn tc::Clock)>,
             target_ptr_bits: Option<blaze_air::checked_arith::TargetPtrBits>,
-            stalls: super::stalled_goals::Stalls
+            stalls: super::stalled_goals::Stalls,
         ) -> Result<(Outcome<'static>, CallReport), tc::CheckError> {
             let empty_hints = hints.questions.is_empty();
             // Keep native hash timing whenever no extras are required. An absent
@@ -472,29 +565,45 @@ impl<'r> RoundCx<'r> {
             if specs.is_empty() && target_ptr_bits.is_none() {
                 if stalls == super::stalled_goals::Stalls::Decide {
                     return match count {
-                        Some((tally, clock)) => Counted::run(world, tally, *clock, empty_hints, |counted| {
-                            tc::check_deferring(view, counted, cx, hints)
-                        }),
+                        Some((tally, clock)) => {
+                            Counted::run(world, tally, *clock, empty_hints, |counted| {
+                                tc::check_deferring(view, counted, cx, hints)
+                            })
+                        }
                         None => tc::check_deferring(view, world, cx, hints),
-                    }.map(|outcome| (outcome, None));
+                    }
+                    .map(|outcome| (outcome, None));
                 }
                 return match count {
-                    Some((tally, clock)) => tc::check_counted(view, world, cx, hints, tally, *clock),
+                    Some((tally, clock)) => {
+                        tc::check_counted(view, world, cx, hints, tally, *clock)
+                    }
                     None => tc::check(view, world, cx, hints),
-                }.map(|outcome| (outcome, None));
+                }
+                .map(|outcome| (outcome, None));
             }
-            let extras = tc::CheckExtras { named_specs: Some(specs), target_ptr_bits, ..tc::CheckExtras::default() };
+            let extras = tc::CheckExtras {
+                named_specs: Some(specs),
+                target_ptr_bits,
+                ..tc::CheckExtras::default()
+            };
             let (outcome, report) = match count {
-                Some((tally, clock)) => Counted::run(world, tally, *clock, empty_hints, |counted| {
-                    tc::check_with_extras(view, counted, cx, hints, extras)
-                }),
+                Some((tally, clock)) => {
+                    Counted::run(world, tally, *clock, empty_hints, |counted| {
+                        tc::check_with_extras(view, counted, cx, hints, extras)
+                    })
+                }
                 None => tc::check_with_extras(view, world, cx, hints, extras),
             }?;
             Ok((outcome, Some(report)))
         }
         match self {
-            RoundCx::Reused { cx, .. } => run(&mut **cx, view, world, hints, specs, count, target_ptr_bits, stalls),
-            RoundCx::Fresh { cx } => run(&mut **cx, view, world, hints, specs, count, target_ptr_bits, stalls),
+            RoundCx::Reused { cx, .. } => {
+                run(&mut **cx, view, world, hints, specs, count, target_ptr_bits, stalls)
+            }
+            RoundCx::Fresh { cx } => {
+                run(&mut **cx, view, world, hints, specs, count, target_ptr_bits, stalls)
+            }
         }
     }
 
@@ -533,49 +642,72 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
     facts.for_each_replayed_read(|q, h| replayed.push((q, h)));
     merge_read_rows(&mut done.reads, replayed, |q, first_bucket_read| {
         let seen = if first_bucket_read {
-            Some(Seen::of_checked_body(r.names, scope.module)
-                .map_err(|why| CheckFail::Buckets { owner, error: Unfilled::Sight(why) })?)
+            Some(
+                Seen::of_checked_body(r.names, scope.module)
+                    .map_err(|why| CheckFail::Buckets { owner, error: Unfilled::Sight(why) })?,
+            )
         } else {
             None
         };
         match q {
             Question::ImplsOf(trait_, shape) => {
-                let home = trait_home(r.names, r.keys, r.store, trait_, shape).map_err(|error| CheckFail::Head { owner, error })?;
+                let home = trait_home(r.names, r.keys, r.store, trait_, shape)
+                    .map_err(|error| CheckFail::Head { owner, error })?;
                 let b = r.buckets.get_or_insert_with(|| Buckets::for_source_in(r.names, r.index));
                 b.alloc();
-                b.admit_shared(r.names, r.keys, home, Ask::Trait(trait_, shape)).map_err(|e| match e {
-                    AdmitError::Tables(error) => CheckFail::Tables { owner, error },
-                    AdmitError::Question(error) => CheckFail::ImplQuestion { owner, error },
+                b.admit_shared(r.names, r.keys, home, Ask::Trait(trait_, shape)).map_err(|e| {
+                    match e {
+                        AdmitError::Tables(error) => CheckFail::Tables { owner, error },
+                        AdmitError::Question(error) => CheckFail::ImplQuestion { owner, error },
+                    }
                 })?;
                 if let Some(seen) = seen {
-                    b.sight(r.names, seen).map_err(|why| CheckFail::Buckets { owner, error: Unfilled::Sight(why) })?;
+                    b.sight(r.names, seen)
+                        .map_err(|why| CheckFail::Buckets { owner, error: Unfilled::Sight(why) })?;
                 }
             }
             Question::Inherent(shape, _) => {
-                let home = inherent_home(r.names, r.keys, r.store, shape).map_err(|error| CheckFail::Head { owner, error })?;
+                let home = inherent_home(r.names, r.keys, r.store, shape)
+                    .map_err(|error| CheckFail::Head { owner, error })?;
                 let b = r.buckets.get_or_insert_with(|| Buckets::for_source_in(r.names, r.index));
                 b.alloc();
-                b.admit_shared(r.names, r.keys, home, Ask::Inherent(shape)).map_err(|e| match e {
-                    AdmitError::Tables(error) => CheckFail::Tables { owner, error },
-                    AdmitError::Question(error) => CheckFail::ImplQuestion { owner, error },
-                })?;
+                b.admit_shared(r.names, r.keys, home, Ask::Inherent(shape)).map_err(
+                    |e| match e {
+                        AdmitError::Tables(error) => CheckFail::Tables { owner, error },
+                        AdmitError::Question(error) => CheckFail::ImplQuestion { owner, error },
+                    },
+                )?;
                 if let Some(seen) = seen {
-                    b.sight(r.names, seen).map_err(|why| CheckFail::Buckets { owner, error: Unfilled::Sight(why) })?;
+                    b.sight(r.names, seen)
+                        .map_err(|why| CheckFail::Buckets { owner, error: Unfilled::Sight(why) })?;
                 }
             }
             Question::Lang(item) => {
-                if let Ok(Some(lib)) = super::langs::find(r.index, crate::resolve::Paths { names: r.names }, item) {
+                if let Ok(Some(lib)) =
+                    super::langs::find(r.index, crate::resolve::Paths { names: r.names }, item)
+                {
                     let _ = r.keys.item(lib);
                 }
             }
             Question::TraitDef(t) => {
                 if let Some(lib) = r.keys.library_in(r.names, t) {
-                    if let (Some(head), Some(_)) = (r.store.maps.traits.get(&lib), r.store.trait_defs.probe(t).loaded()) {
+                    if let (Some(head), Some(_)) =
+                        (r.store.maps.traits.get(&lib), r.store.trait_defs.probe(t).loaded())
+                    {
                         if r.store.from_trait.get().is_none()
                             && head.generics == 2
-                            && r.index.lang_name_of(lib).and_then(super::langs::trait_lang).is_none()
+                            && r.index
+                                .lang_name_of(lib)
+                                .and_then(super::langs::trait_lang)
+                                .is_none()
                         {
-                            let found = super::langs::find(r.index, crate::resolve::Paths { names: r.names }, tc::LangItem::From).ok().flatten();
+                            let found = super::langs::find(
+                                r.index,
+                                crate::resolve::Paths { names: r.names },
+                                tc::LangItem::From,
+                            )
+                            .ok()
+                            .flatten();
                             r.store.from_trait.set(Some(found));
                         }
                     } else {
@@ -611,13 +743,18 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
             }
             Question::Predicates(item) => {
                 let item = r.store.ctors.get(&item).map_or(item, |c| c.adt);
-                if !r.store.rpitit_defaults.contains_key(&item) && !r.store.preds.contains_key(&item) {
+                if !r.store.rpitit_defaults.contains_key(&item)
+                    && !r.store.preds.contains_key(&item)
+                {
                     let _ = super::by_origin::predicates_unmade(r.names, r.keys, r.store, item);
                 }
             }
             Question::AssocItem(container, _) => {
                 if r.store.impl_or_provisional(container).is_none() {
-                    let is_trait = r.keys.library_in(r.names, container).is_some_and(|lib| r.store.maps.traits.contains_key(&lib));
+                    let is_trait = r
+                        .keys
+                        .library_in(r.names, container)
+                        .is_some_and(|lib| r.store.maps.traits.contains_key(&lib));
                     if !is_trait {
                         if let Some(lib) = r.keys.library_in(r.names, container) {
                             let _ = crate::resolve::Paths { names: r.names }.detail(lib);
@@ -649,11 +786,20 @@ fn merge_replayed_reads<'n, S: NamesSource<'n>>(
                     }
                 }
             }
-            Question::Attrs(_) | Question::TraitsInScope(_) | Question::Path(..) | Question::LangPath(_)
-            | Question::Const(_) | Question::Opaque(_) | Question::AssocParent(_)
-            | Question::ConstHolds(..) | Question::Closure(..) | Question::Coroutine(..)
-            | Question::MemberVisible(..) | Question::MemberUnstable(..)
-            | Question::ConstCall(_) | Question::SameCrate(_) => {}
+            Question::Attrs(_)
+            | Question::TraitsInScope(_)
+            | Question::Path(..)
+            | Question::LangPath(_)
+            | Question::Const(_)
+            | Question::Opaque(_)
+            | Question::AssocParent(_)
+            | Question::ConstHolds(..)
+            | Question::Closure(..)
+            | Question::Coroutine(..)
+            | Question::MemberVisible(..)
+            | Question::MemberUnstable(..)
+            | Question::ConstCall(_)
+            | Question::SameCrate(_) => {}
         }
         Ok(())
     })
@@ -694,7 +840,9 @@ fn merge_read_rows(
     let mut merged = tc::ReadList { rows: Default::default() };
     let (mut i, mut j) = (0usize, 0usize);
     while i < orig_q.len() && j < replayed.len() {
-        let (Some(&oq), Some(&oh), Some(&(rq, rh))) = (orig_q.get(i), orig_h.get(i), replayed.as_slice().get(j)) else {
+        let (Some(&oq), Some(&oh), Some(&(rq, rh))) =
+            (orig_q.get(i), orig_h.get(i), replayed.as_slice().get(j))
+        else {
             break;
         };
         match oq.cmp(&rq) {
@@ -853,27 +1001,39 @@ fn run_one_round<'r, 'n, S: NamesSource<'n>>(
     match out {
         Outcome::Done(mut done) => {
             if let Some(facts) = round_cx.reused_facts() {
-                if let Err(err) = merge_replayed_reads(r, scope, owner, &mut done, facts, ) {
+                if let Err(err) = merge_replayed_reads(r, scope, owner, &mut done, facts) {
                     round_cx.restore_to(&mut r.store.stretch_facts);
                     return Err(err);
                 }
             }
-            if !round_gaps && r.store.inferred_outputs.is_empty() && r.store.provisional_impls.is_empty() {
+            if !round_gaps
+                && r.store.inferred_outputs.is_empty()
+                && r.store.provisional_impls.is_empty()
+            {
                 round_cx.mark_commit();
             }
-            if !round_gaps && !allow_diags && (!done.diags.is_empty() || !body.type_misses.is_empty() || r.store.type_misses.contains_key(&owner)) {
+            if !round_gaps
+                && !allow_diags
+                && (!done.diags.is_empty()
+                    || !body.type_misses.is_empty()
+                    || r.store.type_misses.contains_key(&owner))
+            {
                 round_cx.restore_to(&mut r.store.stretch_facts);
                 return Ok(RoundStep::DoneDiags(done));
             }
             if !round_gaps {
                 if !allow_diags {
                     if let Some(inferred_out) = done.inferred_output {
-                        if r.store.file_inferred_output(owner, done.types.view(), inferred_out).is_none() {
+                        if r.store
+                            .file_inferred_output(owner, done.types.view(), inferred_out)
+                            .is_none()
+                        {
                             round_cx.restore_to(&mut r.store.stretch_facts);
                             return Err(CheckFail::Gap {
                                 owner,
                                 gaps: std::vec![Gap::InferredOutputFailed {
-                                    item: owner, why: "could not copy the finalized return type into the signature table",
+                                    item: owner,
+                                    why: "could not copy the finalized return type into the signature table",
                                 }],
                             });
                         }
@@ -919,10 +1079,15 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
     // check_deferring has no extras argument. Only use its target-independent
     // check for legacy async bodies without labels. Positional defaults go
     // through the common signature binder in both entry points.
-    let defer = stalls == super::stalled_goals::Stalls::Decide && specs.is_empty()
-        && (body.typeck.coroutine.is_some() || body.typeck.exprs.iter().any(|expr| {
-            matches!(expr, tc::Expr::AsyncBlock { .. } | tc::Expr::Closure { is_async: true, .. })
-        }));
+    let defer = stalls == super::stalled_goals::Stalls::Decide
+        && specs.is_empty()
+        && (body.typeck.coroutine.is_some()
+            || body.typeck.exprs.iter().any(|expr| {
+                matches!(
+                    expr,
+                    tc::Expr::AsyncBlock { .. } | tc::Expr::Closure { is_async: true, .. }
+                )
+            }));
     let stalls = if defer { stalls } else { super::stalled_goals::Stalls::Gap };
     let target_ptr_bits = if defer { None } else { target.map(super::target_ptr_bits) };
     let mut hints = Needs::new();
@@ -967,7 +1132,8 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         // transitive `opaque_auto` defining-body checks reclaim 100% of per-round solver memory
         // immediately after each round instead of accumulating it in `BODY_SCRATCH`.
         use blaze_core::wait::Clock as _;
-        let start = r.store.round_watch.as_ref().filter(|w| w.owner == owner).map(|w| w.clock.now());
+        let start =
+            r.store.round_watch.as_ref().filter(|w| w.owner == owner).map(|w| w.clock.now());
         let step = if trace_ask.is_some() {
             run_one_round(
                 r,
@@ -1029,7 +1195,15 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
                 if let Some(p) = &patched {
                     view.type_lists = &p.type_lists;
                 }
-                return Err(collect_done_diags(r, body, scope, &view, owner, done, asked.as_deref_mut()));
+                return Err(collect_done_diags(
+                    r,
+                    body,
+                    scope,
+                    &view,
+                    owner,
+                    done,
+                    asked.as_deref_mut(),
+                ));
             }
             RoundStep::Done(done, report) => return Ok((done, report)),
             RoundStep::DoneGaps(done) => {
@@ -1067,7 +1241,9 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
         }
         if let Some(asked) = asked.as_deref_mut() {
             asked.questions.clear();
-            {  asked.questions.extend_from_slice(&needs.questions); }
+            {
+                asked.questions.extend_from_slice(&needs.questions);
+            }
         }
         if fills.is_empty() && !all_gaps.is_empty() {
             if !r.store.inferring_output_stack.is_empty() {
@@ -1098,8 +1274,13 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
                 }
                 false
             }
-            Fill::Store(_) | Fill::Impls(..) | Fill::Inherent(..) | Fill::ConstHolds(..) | Fill::ConstValue(_)
-            | Fill::DefineOpaque(_) | Fill::OwnerBody(_) => true,
+            Fill::Store(_)
+            | Fill::Impls(..)
+            | Fill::Inherent(..)
+            | Fill::ConstHolds(..)
+            | Fill::ConstValue(_)
+            | Fill::DefineOpaque(_)
+            | Fill::OwnerBody(_) => true,
         });
         if !inferred_targets.is_empty() && !r.store.inferring_output_stack.is_empty() {
             r.store.inferred_output_wanted = inferred_targets.first().copied();
@@ -1150,7 +1331,6 @@ pub(crate) fn check_rounds_as<'n, S: NamesSource<'n>>(
 /// method) still owns its defaults. Check those reached by this body and by
 /// its defaults, once per declaration, without recursing into callee bodies.
 
-
 #[cold]
 #[inline(never)]
 fn merge_gaps(all_gaps: &mut Vec<Gap>, gaps: Vec<Gap>) {
@@ -1195,16 +1375,26 @@ fn handle_check_error<'n, S: NamesSource<'n>>(
         Ok(true) => return Ok(()),
         Ok(false) => {}
         Err(why) => {
-            if let (Some(asked), tc::CheckError::OpaqueHiddenUnknown { opaque, .. }) = (asked, &error) {
-                {  asked.questions.push(tc::Question::Opaque(*opaque)); }
+            if let (Some(asked), tc::CheckError::OpaqueHiddenUnknown { opaque, .. }) =
+                (asked, &error)
+            {
+                {
+                    asked.questions.push(tc::Question::Opaque(*opaque));
+                }
             }
             return Err(why);
         }
     }
-    if matches!(error, tc::CheckError::UnknownInCleanBody { .. }) && (!body.type_misses.is_empty() || r.store.type_misses.contains_key(&owner)) {
+    if matches!(error, tc::CheckError::UnknownInCleanBody { .. })
+        && (!body.type_misses.is_empty() || r.store.type_misses.contains_key(&owner))
+    {
         let mut diags = Vec::with_capacity(body.type_misses.len());
         diags.extend(signature_misses(r, owner));
-        diags.extend(body.type_misses.iter().map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())));
+        diags.extend(
+            body.type_misses
+                .iter()
+                .map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())),
+        );
         return Err(said(r, owner, diags));
     }
     Err(CheckFail::Check { owner, error })
@@ -1224,7 +1414,9 @@ fn collect_done_diags<'n, S: NamesSource<'n>>(
 ) -> CheckFail {
     let mut diags = Vec::with_capacity(body.type_misses.len() + done.diags.len());
     diags.extend(signature_misses(r, owner));
-    diags.extend(body.type_misses.iter().map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())));
+    diags.extend(
+        body.type_misses.iter().map(|m| (tc::DiagCode::UnresolvedType, m.range(), m.words.clone())),
+    );
     let tys = done.types.view();
     let mut future_goals = Vec::with_capacity(done.diags.len());
     for d in done.diags.iter() {
@@ -1290,7 +1482,9 @@ impl RoundHoles {
         let last_new = self.per_round.iter().rposition(|(_, new)| *new > 0);
         let _ = write!(s, "; {} distinct holes over {n} rounds", self.seen.len());
         match last_new {
-            Some(r) => { let _ = write!(s, ", the last new one in round {r}"); }
+            Some(r) => {
+                let _ = write!(s, ", the last new one in round {r}");
+            }
             None => s.push_str(", none new"),
         }
         s.push_str("; the last round's holes:");
@@ -1299,8 +1493,12 @@ impl RoundHoles {
             let kind = text.split('(').next().unwrap_or("");
             let at = self.seen.partition_point(|(s, _)| s < q);
             match self.seen.as_slice().get(at).filter(|(s, _)| s == q) {
-                Some((_, round)) => { let _ = write!(s, " {kind} first met in round {round}"); }
-                None => { let _ = write!(s, " {kind} met in no round counted"); }
+                Some((_, round)) => {
+                    let _ = write!(s, " {kind} first met in round {round}");
+                }
+                None => {
+                    let _ = write!(s, " {kind} met in no round counted");
+                }
             }
         }
         s
@@ -1313,10 +1511,22 @@ impl RoundHoles {
 /// kind and its item's path ([`key_shown`]). Few records over many rounds is a chain of needs
 /// each found only once the one before it is made (a round per link); many is a body that
 /// needs many records.
-pub(crate) fn rounds_fail<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, what: &str, made: u64, rounds: u32, last: Vec<Question>) -> CheckFail {
+pub(crate) fn rounds_fail<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    owner: ItemKey,
+    what: &str,
+    made: u64,
+    rounds: u32,
+    last: Vec<Question>,
+) -> CheckFail {
     use core::fmt::Write as _;
     let mut shown = String::new();
-    let _ = write!(shown, "{what} of {} made {made} records over {rounds} rounds, and its last round met {} holes", key_shown(r, owner), last.len());
+    let _ = write!(
+        shown,
+        "{what} of {} made {made} records over {rounds} rounds, and its last round met {} holes",
+        key_shown(r, owner),
+        last.len()
+    );
     for (i, q) in last.iter().take(MOST_HOLES_SHOWN).enumerate() {
         let sep = if i == 0 { ": " } else { "; " };
         let text = format!("{q:?}");
@@ -1342,12 +1552,20 @@ const MOST_HOLES_SHOWN: usize = 4;
 /// [`head_error_shown`](super::item_shown::head_error_shown), the one printer of a head error by
 /// path; issue #3043 printed `Head { owner: ItemKey(..), error: Item(ItemKey(..` cut short).
 /// Every other variant still its `Debug` (not yet said by path).
-pub(crate) fn check_fail_shown<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, e: &CheckFail) -> Box<str> {
+pub(crate) fn check_fail_shown<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    e: &CheckFail,
+) -> Box<str> {
     match e {
         CheckFail::Rounds { .. } => format!("{e}").into_boxed_str(),
-        CheckFail::Head { owner, error } => {
-            format!("checking {}: {}", key_shown_in(names, keys, store, *owner), super::item_shown::head_error_shown(names, error)).into_boxed_str()
-        }
+        CheckFail::Head { owner, error } => format!(
+            "checking {}: {}",
+            key_shown_in(names, keys, store, *owner),
+            super::item_shown::head_error_shown(names, error)
+        )
+        .into_boxed_str(),
         other => format!("{other:?}").into_boxed_str(),
     }
 }
@@ -1359,11 +1577,13 @@ fn future_goal_trait(tys: tc::PTys<'_>, d: &tc::Diag) -> Option<ItemKey> {
     if d.code != tc::DiagCode::Unsatisfied {
         return None;
     }
-    let Some(tc::Because::Unmet { goal: tc::UnmetGoal::Trait { trait_, .. }, .. }) = d.because else {
+    let Some(tc::Because::Unmet { goal: tc::UnmetGoal::Trait { trait_, .. }, .. }) = d.because
+    else {
         return None;
     };
     let Some(found) = d.found else { return None };
-    matches!(tys.node(found), Ok(tc::PNode::Opaque(..) | tc::PNode::Coroutine { .. })).then_some(trait_)
+    matches!(tys.node(found), Ok(tc::PNode::Opaque(..) | tc::PNode::Coroutine { .. }))
+        .then_some(trait_)
 }
 
 /// Makes every fill a round of the check noted; the number dropped.
@@ -1374,7 +1594,11 @@ fn future_goal_trait(tys: tc::PTys<'_>, d: &tc::Diag) -> Option<ItemKey> {
 /// the round was made: the next run asks it for real if it matters, and meets the real
 /// refusal then. A round that made nothing new is the real refusal: the least one by its
 /// `Debug` text, as `make_all` names it, so the error does not depend on the order.
-fn make_round<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fills: Vec<Fill>, owner: ItemKey) -> Result<u64, CheckFail> {
+fn make_round<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    fills: Vec<Fill>,
+    owner: ItemKey,
+) -> Result<u64, CheckFail> {
     let mut made = 0u64;
     let mut refused: Option<(String, MakeFail)> = None;
     let mut dropped = 0u64;
@@ -1421,7 +1645,10 @@ pub(crate) fn key_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, k: ItemK
 /// its trait's synthetic associated type (RFC 3425; front2 rpitit.rs): the type of `s.make()`
 /// at a generic `S: Tr` keeps the opaque, and reads as the projection it reveals does,
 /// [`synthetic_shown`]. A key no head made keeps its key, said so.
-pub(crate) fn opaque_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, mut opaque: ItemKey) -> String {
+pub(crate) fn opaque_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    mut opaque: ItemKey,
+) -> String {
     // The default of a provided trait fn's `impl Trait` (front2 rpitit.rs `Twin`).
     let mut depth: usize = 0;
     while let Some(twin) = r.store.rpitit_defaults.get(&opaque) {
@@ -1435,9 +1662,15 @@ pub(crate) fn opaque_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, mut o
         synthetic_shown(r, trait_fn)
     } else {
         match r.store.opaques.get(&opaque) {
-            Some(&(owner, 0)) if super::async_output::of(&*r.store, owner).is_some() => format!("the future of {}", key_shown(r, owner)),
-            Some(&(owner, ordinal)) if super::tait::of_alias(ordinal) => format!("an `impl Trait` of type alias {}", key_shown(r, owner)),
-            Some(&(owner, ordinal)) => format!("the `impl Trait` type #{ordinal} of {}", key_shown(r, owner)),
+            Some(&(owner, 0)) if super::async_output::of(&*r.store, owner).is_some() => {
+                format!("the future of {}", key_shown(r, owner))
+            }
+            Some(&(owner, ordinal)) if super::tait::of_alias(ordinal) => {
+                format!("an `impl Trait` of type alias {}", key_shown(r, owner))
+            }
+            Some(&(owner, ordinal)) => {
+                format!("the `impl Trait` type #{ordinal} of {}", key_shown(r, owner))
+            }
             None => format!("an `impl Trait` type no head made (key {:032x})", opaque.0),
         }
     };
@@ -1456,7 +1689,11 @@ fn rpitit_fn<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, opaque: ItemKey) ->
     if ordinal == 0 && super::async_output::of(&*r.store, owner).is_some() {
         return None;
     }
-    let Some(Origin::Member { container, kind: super::keys::MemberKind::Fn, .. }) = r.keys.origin(owner) else { return None };
+    let Some(Origin::Member { container, kind: super::keys::MemberKind::Fn, .. }) =
+        r.keys.origin(owner)
+    else {
+        return None;
+    };
     let lib = r.keys.library_in(r.names, *container)?;
     r.store.maps.traits.contains_key(&lib).then_some(owner)
 }
@@ -1470,7 +1707,12 @@ fn synthetic_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, trait_fn: Ite
 
 /// [`key_shown`] over the parts a body's world holds (`BodyWorld`: its names, key map and
 /// store), for a gap that names an item (front2 foreign_closures.rs).
-pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store: &Store<'n>, k: ItemKey) -> Box<str> {
+pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    store: &Store<'n>,
+    k: ItemKey,
+) -> Box<str> {
     let path_of = |lib: LibKey| -> Option<String> {
         let name = names.name_of(lib)?;
         Some(match names.home_of(lib).and_then(|m| names.module_path(m)) {
@@ -1479,7 +1721,8 @@ pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store:
         })
     };
     let shown = match keys.origin(k) {
-        Some(Origin::Member { kind: super::keys::MemberKind::Anon, .. }) => match store.fns.get(&k) {
+        Some(Origin::Member { kind: super::keys::MemberKind::Anon, .. }) => match store.fns.get(&k)
+        {
             Some(h) => format!("the anonymous constant `{}`", h.text),
             None => String::from("an anonymous constant not filed in the store"),
         },
@@ -1487,17 +1730,26 @@ pub(crate) fn key_shown_in<'n, S: NamesSource<'n>>(names: S, keys: &Keys, store:
         // module path and name, an impl's header as written (`core::num::<impl u32>::MAX`, a
         // constant core's `uint_impl!` writes in that impl's body). Before, an impl container
         // (no name) printed the member as "`MAX` of" the impl's `ItemShown`.
-        Some(Origin::Member { container, name, .. }) => match super::item_shown::ItemShown::of(names, keys, k).path() {
-            Some(p) => format!("`{p}`"),
-            None => format!("`{name}` of {}", super::row_path::shown_name(names, keys, store, *container)),
-        },
+        Some(Origin::Member { container, name, .. }) => {
+            match super::item_shown::ItemShown::of(names, keys, k).path() {
+                Some(p) => format!("`{p}`"),
+                None => format!(
+                    "`{name}` of {}",
+                    super::row_path::shown_name(names, keys, store, *container)
+                ),
+            }
+        }
         Some(Origin::Item(_)) | None => match store.locals.head(k) {
             // An item declared in a body (a static a macro call writes in a block, tracing's
             // `callsite2!`'s `static __CALLSITE`) has no row of the names source, so it printed
             // "an item the names source holds no path for": its declared name (the body's own
             // local rows) and the item whose body declares it, by row_path.rs's bounded walk.
             Some(local) => match super::row_path::RowPath::of(names, keys, store, k) {
-                Ok(p) => format!("`{}`, declared in the body of `{}`", p.ident(), super::row_path::shown_name(names, keys, store, local.enclosing)),
+                Ok(p) => format!(
+                    "`{}`, declared in the body of `{}`",
+                    p.ident(),
+                    super::row_path::shown_name(names, keys, store, local.enclosing)
+                ),
                 Err(no) => no.item.to_string(),
             },
             None => match keys.library_in(names, k).and_then(path_of) {
@@ -1552,7 +1804,12 @@ pub(crate) fn lib_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, lib: Lib
 /// (`struct S<T, U = T>`) is in the ADT's own parameters and is kept shown. Equal by spelling:
 /// both sides are said by [`ty_shown`], the default in the heads' table. An ADT whose head row
 /// the store does not hold shows every argument.
-fn adt_args_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, k: ItemKey, args: &[tc::PTy]) -> usize {
+fn adt_args_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    tys: tc::PTys<'_>,
+    k: ItemKey,
+    args: &[tc::PTy],
+) -> usize {
     let Some(lib) = r.keys.library_in(r.names, k) else { return args.len() };
     let Some((_, defaults)) = r.store.maps.generics.get(&lib) else { return args.len() };
     let heads = r.store.tys.view();
@@ -1587,7 +1844,15 @@ fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy) -> bool {
             steps += size;
         } else {
             let Ok(node) = tys.node(ty) else { return false };
-            if steps == 4096 || matches!(node, tc::PNode::Param(_) | tc::PNode::ConstParam(_) | tc::PNode::Infer | tc::PNode::Error) {
+            if steps == 4096
+                || matches!(
+                    node,
+                    tc::PNode::Param(_)
+                        | tc::PNode::ConstParam(_)
+                        | tc::PNode::Infer
+                        | tc::PNode::Error
+                )
+            {
                 return false;
             }
             kids.clear();
@@ -1608,7 +1873,11 @@ fn names_no_param(tys: tc::PTys<'_>, t: tc::PTy) -> bool {
 /// `t` of `tys` as Rust spells it (`Result<Out, Missing>`), by a work list: one arm per node,
 /// no `Debug` of a node (rule 19). What has no source spelling is said by what it is: a
 /// closure `{closure #0 of main}`, a fn item `fn item foo`, a hole `_`.
-pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, t: tc::PTy) -> String {
+pub(super) fn ty_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    tys: tc::PTys<'_>,
+    t: tc::PTy,
+) -> String {
     enum Step {
         Ty(tc::PTy),
         Lit(&'static str),
@@ -1701,14 +1970,18 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
             // associated type does, one text for one type (`assoc_shown`, rule 30).
             Ok(tc::PNode::Opaque(k, _)) => match rpitit_fn(r, k) {
                 Some(trait_fn) => seq.push(Step::Text(synthetic_shown(r, trait_fn))),
-                None if r.store.opaques.contains_key(&k) || r.store.rpitit_defaults.contains_key(&k) => {
+                None if r.store.opaques.contains_key(&k)
+                    || r.store.rpitit_defaults.contains_key(&k) =>
+                {
                     seq.push(Step::Text(format!("impl Trait ({})", opaque_shown(r, k))));
                 }
                 None => seq.push(Step::Lit("impl Trait")),
             },
             Ok(tc::PNode::Coroutine { owner, .. }) => seq.push(Step::Text(item_shown(r, owner))),
             Ok(tc::PNode::Future(..)) => seq.push(Step::Lit("impl Future")),
-            Ok(tc::PNode::Closure { owner, ordinal, .. }) => seq.push(Step::Text(format!("{{closure #{ordinal} of {}}}", item_shown(r, owner)))),
+            Ok(tc::PNode::Closure { owner, ordinal, .. }) => {
+                seq.push(Step::Text(format!("{{closure #{ordinal} of {}}}", item_shown(r, owner))))
+            }
             Ok(tc::PNode::FnDef(k, l)) => {
                 seq.push(Step::Text(format!("fn item {}", item_shown(r, k))));
                 if l.len != 0 {
@@ -1762,13 +2035,24 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
                 seq.push(Step::Text(format!(">::{}", assoc_shown(r, trait_, name))));
             }
             Ok(tc::PNode::Infer) => seq.push(Step::Lit("_")),
-            Ok(tc::PNode::ConstValue { ty, bits }) => seq.push(Step::Text(const_shown(r, tys, ty, bits))),
+            Ok(tc::PNode::ConstValue { ty, bits }) => {
+                seq.push(Step::Text(const_shown(r, tys, ty, bits)))
+            }
             Ok(tc::PNode::Never) => seq.push(Step::Lit("!")),
-            Ok(n @ (tc::PNode::Bool | tc::PNode::Char | tc::PNode::Str | tc::PNode::Int(_) | tc::PNode::Uint(_) | tc::PNode::Float(_))) => {
+            Ok(
+                n @ (tc::PNode::Bool
+                | tc::PNode::Char
+                | tc::PNode::Str
+                | tc::PNode::Int(_)
+                | tc::PNode::Uint(_)
+                | tc::PNode::Float(_)),
+            ) => {
                 // types.rs `PRIMS` is the one table of built-in names; it covers all 19.
                 match super::types::PRIMS.iter().find(|(_, p)| *p == n) {
                     Some(&(name, _)) => seq.push(Step::Lit(name)),
-                    None => seq.push(Step::Text(format!("{n:?} (a built-in type missing from types.rs PRIMS)"))),
+                    None => seq.push(Step::Text(format!(
+                        "{n:?} (a built-in type missing from types.rs PRIMS)"
+                    ))),
                 }
             }
             Ok(tc::PNode::Slice(e)) => {
@@ -1814,7 +2098,10 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
                         for &k in kids {
                             if let Ok(tc::PNode::ExProj { trait_, name, term, .. }) = tys.node(k) {
                                 seq.push(Step::Lit(if open { ", " } else { "<" }));
-                                seq.push(Step::Text(format!("{} = ", assoc_shown(r, trait_, name))));
+                                seq.push(Step::Text(format!(
+                                    "{} = ",
+                                    assoc_shown(r, trait_, name)
+                                )));
                                 seq.push(Step::Ty(term));
                                 open = true;
                             }
@@ -1863,23 +2150,42 @@ pub(super) fn ty_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::
 
 /// The associated item `name` of `trait_` by its declared name, from the trait's members as
 /// filed (rule 19: never its hash alone).
-fn assoc_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, trait_: ItemKey, name: Name) -> String {
-    if let Some(a) = r.store.trait_defs.probe(trait_).loaded().and_then(|t| t.assoc.iter().find(|a| a.name == name)) {
+fn assoc_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    trait_: ItemKey,
+    name: Name,
+) -> String {
+    if let Some(a) = r
+        .store
+        .trait_defs
+        .probe(trait_)
+        .loaded()
+        .and_then(|t| t.assoc.iter().find(|a| a.name == name))
+    {
         return item_shown(r, a.item);
     }
     // A synthetic associated type (rpitit.rs `name_of`): the `impl Trait` of a trait fn's
     // return type, filed with its trait's rows (`Store::rpitit_traits`), not with the written
     // members, and named by that fn (no written name exists). Without this every such type
     // printed as "not filed" though it was (tempo a0700, executed_state.rs:123; rule 19).
-    if let Some(s) = r.store.rpitit_traits.get(&trait_).and_then(|t| t.rows.iter().find(|s| s.name == name)) {
+    if let Some(s) =
+        r.store.rpitit_traits.get(&trait_).and_then(|t| t.rows.iter().find(|s| s.name == name))
+    {
         return synthetic_shown(r, s.trait_fn);
     }
-    format!("{name:?} (an associated type of a trait whose members are not filed, so its name is not known here)")
+    format!(
+        "{name:?} (an associated type of a trait whose members are not filed, so its name is not known here)"
+    )
 }
 
 /// A const generic's value as Rust writes it: `true`, `'a'`, `-3`, `255`; an enum's variant
 /// by its index (`adt_const_params`). `isize` is read as 64 bits wide (the hosts in scope).
-fn const_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, ty: tc::PTy, bits: u128) -> String {
+fn const_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    tys: tc::PTys<'_>,
+    ty: tc::PTy,
+    bits: u128,
+) -> String {
     match tys.node(ty) {
         Ok(tc::PNode::Bool) => String::from(if bits != 0 { "true" } else { "false" }),
         Ok(tc::PNode::Char) => match u32::try_from(bits).ok().and_then(char::from_u32) {
@@ -1901,15 +2207,37 @@ fn const_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
         }
         Ok(tc::PNode::Adt(k, _)) => format!("variant #{bits} of {}", item_shown(r, k)),
         Ok(
-            tc::PNode::Float(_) | tc::PNode::Str | tc::PNode::Never | tc::PNode::Tuple(_)
-            | tc::PNode::Record(..) | tc::PNode::Union(_) | tc::PNode::Ref(..) | tc::PNode::OutRef(_)
-            | tc::PNode::Ptr(..) | tc::PNode::Array(..) | tc::PNode::Slice(_) | tc::PNode::Pat(..)
-            | tc::PNode::FnDef(..) | tc::PNode::FnPtr(..) | tc::PNode::Closure { .. }
-            | tc::PNode::Future(..) | tc::PNode::Coroutine { .. } | tc::PNode::Param(_)
-            | tc::PNode::Alias { .. } | tc::PNode::Opaque(..) | tc::PNode::Infer | tc::PNode::Error
-            | tc::PNode::ConstValue { .. } | tc::PNode::ConstParam(_) | tc::PNode::Dynamic(_)
-            | tc::PNode::ExTrait(..) | tc::PNode::ExProj { .. } | tc::PNode::ExAuto(_) | tc::PNode::Foreign(_),
-        ) | Err(_) => format!("a constant of bits {bits:#x}"),
+            tc::PNode::Float(_)
+            | tc::PNode::Str
+            | tc::PNode::Never
+            | tc::PNode::Tuple(_)
+            | tc::PNode::Record(..)
+            | tc::PNode::Union(_)
+            | tc::PNode::Ref(..)
+            | tc::PNode::OutRef(_)
+            | tc::PNode::Ptr(..)
+            | tc::PNode::Array(..)
+            | tc::PNode::Slice(_)
+            | tc::PNode::Pat(..)
+            | tc::PNode::FnDef(..)
+            | tc::PNode::FnPtr(..)
+            | tc::PNode::Closure { .. }
+            | tc::PNode::Future(..)
+            | tc::PNode::Coroutine { .. }
+            | tc::PNode::Param(_)
+            | tc::PNode::Alias { .. }
+            | tc::PNode::Opaque(..)
+            | tc::PNode::Infer
+            | tc::PNode::Error
+            | tc::PNode::ConstValue { .. }
+            | tc::PNode::ConstParam(_)
+            | tc::PNode::Dynamic(_)
+            | tc::PNode::ExTrait(..)
+            | tc::PNode::ExProj { .. }
+            | tc::PNode::ExAuto(_)
+            | tc::PNode::Foreign(_),
+        )
+        | Err(_) => format!("a constant of bits {bits:#x}"),
     }
 }
 
@@ -1917,20 +2245,44 @@ fn const_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
 /// the checker names one (`Error: From<Other>` because `Result<u8, Error>: FromResidual<..>`).
 /// `v`: the body, which says whether a path that named nothing is a call's callee (a function,
 /// as rustc says it) or another value.
-pub(super) fn diag_about<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'_>, tys: tc::PTys<'_>, v: &BodyView<'_>, d: &tc::Diag, why: &[tc::WhyStep]) -> Box<str> {
+pub(super) fn diag_about<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    spell: &Spelling<'_>,
+    tys: tc::PTys<'_>,
+    v: &BodyView<'_>,
+    d: &tc::Diag,
+    why: &[tc::WhyStep],
+) -> Box<str> {
     diag_about_held(r, spell, tys, v, d, why, &[])
 }
 
 /// An unmet goal as a finding says it: "`Self: Trait<..>`", or "`<Self as Trait<..>>::Name == T`".
-fn unmet_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, g: tc::UnmetGoal) -> String {
-    let (tc::UnmetGoal::Trait { trait_, args } | tc::UnmetGoal::Projection { trait_, args, .. }) = g;
-    let all: Vec<String> = tys.list(args).map(|l| l.iter().map(|&t| ty_shown(r, tys, t)).collect()).unwrap_or_default();
-    let (self_, rest): (&str, &[String]) = all.split_first().map_or(("?", &[]), |(s, rest)| (s.as_str(), rest));
-    let tr = if rest.is_empty() { item_shown(r, trait_).to_string() } else { format!("{}<{}>", item_shown(r, trait_), rest.join(", ")) };
+fn unmet_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    tys: tc::PTys<'_>,
+    g: tc::UnmetGoal,
+) -> String {
+    let (tc::UnmetGoal::Trait { trait_, args } | tc::UnmetGoal::Projection { trait_, args, .. }) =
+        g;
+    let all: Vec<String> = tys
+        .list(args)
+        .map(|l| l.iter().map(|&t| ty_shown(r, tys, t)).collect())
+        .unwrap_or_default();
+    let (self_, rest): (&str, &[String]) =
+        all.split_first().map_or(("?", &[]), |(s, rest)| (s.as_str(), rest));
+    let tr = if rest.is_empty() {
+        item_shown(r, trait_).to_string()
+    } else {
+        format!("{}<{}>", item_shown(r, trait_), rest.join(", "))
+    };
     match g {
         tc::UnmetGoal::Trait { .. } => format!("`{self_}: {tr}`"),
         tc::UnmetGoal::Projection { trait_, name, term, .. } => {
-            format!("`<{self_} as {tr}>::{} == {}`", assoc_shown(r, trait_, name), ty_shown(r, tys, term))
+            format!(
+                "`<{self_} as {tr}>::{} == {}`",
+                assoc_shown(r, trait_, name),
+                ty_shown(r, tys, term)
+            )
         }
     }
 }
@@ -1987,7 +2339,8 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
         buf.as_str().into()
     };
     let label = || spell_name(d.name).map_or_else(String::new, |word| format!(" `{word}`"));
-    let local = || match d.because {
+    let local = || {
+        match d.because {
         None if d.code == tc::DiagCode::DuplicateArgLabel => format!("duplicate argument label{}", label()),
         None if d.code == tc::DiagCode::UnknownArgLabel => format!("unknown argument label{}", label()),
         None if d.code == tc::DiagCode::MissingArgLabel => format!("missing required argument{}", label()),
@@ -2311,8 +2664,10 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
             node_about(Some(why), ty(d.found), ty(d.expected), d.name.map(|n| name_about(r, spell, tys, d.found, n)))
         }
         None => node_about(None, ty(d.found), ty(d.expected), d.name.map(|n| name_about(r, spell, tys, d.found, n))),
+    }
     };
-    let mut s = blaze_driver::diag_witness::describe(d).map_or_else(local, |words| format!("{words}"));
+    let mut s =
+        blaze_driver::diag_witness::describe(d).map_or_else(local, |words| format!("{words}"));
     // Rule 19: the finding's kind by its code, so a finding with little else in it (`found
     // `{unknown}``) still says what was refused.
     s.push_str(&format!(" ({} {:?})", d.code.code(), d.code));
@@ -2327,7 +2682,9 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
     // The solver's chain of why the unmet goal has no solution (blaze-typeck `Diag::why`): each
     // step under the goal, then why the last one fails by itself.
     if let Some(w) = d.why {
-        let steps = usize::try_from(w.start).ok().and_then(|start| why.get(start..))
+        let steps = usize::try_from(w.start)
+            .ok()
+            .and_then(|start| why.get(start..))
             .and_then(|tail| tail.get(..usize::try_from(w.len).ok()?));
         match steps {
             Some(steps) => why_words(&mut s, r, spell, tys, v, steps, w.leaf, held),
@@ -2345,7 +2702,14 @@ pub(super) fn diag_about_held<'n, S: NamesSource<'n>>(
 /// The words [`diag_about`] adds for an E0282's undecided variable: where it was made (a
 /// generic argument by its item's path, a closure's parameter or return by the closure's text),
 /// then each pending goal that names it, and how many more there are.
-fn undecided_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spell: &Spelling<'_>, tys: tc::PTys<'_>, v: &BodyView<'_>, u: tc::UndecidedVar) {
+fn undecided_words<'n, S: NamesSource<'n>>(
+    s: &mut String,
+    r: &Records<'_, 'n, S>,
+    spell: &Spelling<'_>,
+    tys: tc::PTys<'_>,
+    v: &BodyView<'_>,
+    u: tc::UndecidedVar,
+) {
     use core::fmt::Write;
     // A `String`'s `write!` cannot fail.
     let closure = |s: &mut String, e| {
@@ -2356,7 +2720,11 @@ fn undecided_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S
     s.push_str("\n  undecided: ");
     match u.origin {
         tc::VarOrigin::GenericArg { item, index } => {
-            let _ = write!(s, "generic argument #{index} of {} (none written at this use)", item_shown(r, item));
+            let _ = write!(
+                s,
+                "generic argument #{index} of {} (none written at this use)",
+                item_shown(r, item)
+            );
         }
         tc::VarOrigin::ClosureParam { closure: e, index } => {
             let _ = write!(s, "the type of parameter #{index} of ");
@@ -2370,11 +2738,21 @@ fn undecided_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S
         }
         tc::VarOrigin::Projection { trait_, name } => {
             let _ = match spell.get(name) {
-                Ok(text) => write!(s, "the associated type `{text}` of {}, not normalized yet (its arguments hold a variable)", item_shown(r, trait_)),
-                Err(unspelled) => write!(s, "an associated type ({unspelled:?}) of {}, not normalized yet (its arguments hold a variable)", item_shown(r, trait_)),
+                Ok(text) => write!(
+                    s,
+                    "the associated type `{text}` of {}, not normalized yet (its arguments hold a variable)",
+                    item_shown(r, trait_)
+                ),
+                Err(unspelled) => write!(
+                    s,
+                    "an associated type ({unspelled:?}) of {}, not normalized yet (its arguments hold a variable)",
+                    item_shown(r, trait_)
+                ),
             };
         }
-        tc::VarOrigin::Other => s.push_str("a type the check made for a value, no written place named"),
+        tc::VarOrigin::Other => {
+            s.push_str("a type the check made for a value, no written place named")
+        }
     }
     let mut shown = 0u32;
     for g in u.pending.iter().flatten() {
@@ -2395,7 +2773,16 @@ fn undecided_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S
 /// goal it needs, then why the last fails by itself. Rule 19: each thing by what it is, never
 /// Debug.
 #[expect(clippy::too_many_arguments, reason = "diag_about's, and the chain's")]
-fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spell: &Spelling<'_>, tys: tc::PTys<'_>, v: &BodyView<'_>, steps: &[tc::WhyStep], leaf: tc::WhyLeaf, held: &[HeldSlot]) {
+fn why_words<'n, S: NamesSource<'n>>(
+    s: &mut String,
+    r: &Records<'_, 'n, S>,
+    spell: &Spelling<'_>,
+    tys: tc::PTys<'_>,
+    v: &BodyView<'_>,
+    steps: &[tc::WhyStep],
+    leaf: tc::WhyLeaf,
+    held: &[HeldSlot],
+) {
     use core::fmt::Write;
     // A `String`'s `write!` cannot fail.
     let def = |s: &mut String, what: &str, d: tc::WhyDef| match d {
@@ -2419,7 +2806,11 @@ fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spe
                 let _ = write!(s, "field #{field} of {}", item_shown(r, adt));
             }
             tc::WhyReached::AdtArg { adt, arg } => {
-                let _ = write!(s, "type argument #{arg} of {} (its fields hold it)", item_shown(r, adt));
+                let _ = write!(
+                    s,
+                    "type argument #{arg} of {} (its fields hold it)",
+                    item_shown(r, adt)
+                );
             }
             tc::WhyReached::RefTarget => s.push_str("the target of the reference"),
             tc::WhyReached::PtrTarget => s.push_str("the pointee of the raw pointer"),
@@ -2434,16 +2825,18 @@ fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spe
             // On the exact interior (front2 stalled_goals.rs) the slot is a value a person
             // wrote, said from its storage row; on the check's superset interior (blaze-typeck
             // rules/coroutine.rs) it names none, so the value is said by its type (the goal).
-            tc::WhyReached::CoroutineSlot { coroutine, slot } => match held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) {
-                Some(h) => {
-                    let _ = write!(s, "{} by ", h.words);
-                    def(s, "async block", coroutine);
+            tc::WhyReached::CoroutineSlot { coroutine, slot } => {
+                match held.iter().find(|h| h.coroutine == coroutine && h.slot == slot) {
+                    Some(h) => {
+                        let _ = write!(s, "{} by ", h.words);
+                        def(s, "async block", coroutine);
+                    }
+                    None => {
+                        s.push_str("a value held by ");
+                        def(s, "async block", coroutine);
+                    }
                 }
-                None => {
-                    s.push_str("a value held by ");
-                    def(s, "async block", coroutine);
-                }
-            },
+            }
             tc::WhyReached::Captures { closure } => {
                 s.push_str("the captures of ");
                 def(s, "closure", closure);
@@ -2456,7 +2849,9 @@ fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spe
             tc::WhyReached::Hidden { opaque } => {
                 let _ = write!(s, "the hidden type of {}", opaque_shown(r, opaque));
             }
-            tc::WhyReached::Other { nth: u32::MAX } => s.push_str("a goal a nested goal's answer added"),
+            tc::WhyReached::Other { nth: u32::MAX } => {
+                s.push_str("a goal a nested goal's answer added")
+            }
             tc::WhyReached::Other { nth } => {
                 let _ = write!(s, "requirement #{nth} of the rule that applied");
             }
@@ -2465,7 +2860,9 @@ fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spe
             Some(g) => {
                 let _ = write!(s, " needs {}", unmet_shown(r, tys, g));
             }
-            None => s.push_str(" needs a goal that is no trait bound, or names a type the walk left open"),
+            None => s.push_str(
+                " needs a goal that is no trait bound, or names a type the walk left open",
+            ),
         }
     }
     s.push_str("\n  and ");
@@ -2475,20 +2872,31 @@ fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spe
             let _ = write!(s, "{} says it does not hold (a negative impl)", item_shown(r, impl_));
         }
         tc::WhyLeaf::Refused { first_impl: Some(i), count } => {
-            let _ = write!(s, "each of its {count} candidates is for other types (the first: {})", item_shown(r, i));
+            let _ = write!(
+                s,
+                "each of its {count} candidates is for other types (the first: {})",
+                item_shown(r, i)
+            );
         }
         tc::WhyLeaf::Refused { first_impl: None, count } => {
             let _ = write!(s, "each of its {count} candidates was refused by its rule");
         }
         tc::WhyLeaf::BuiltinNo => s.push_str("the language's own rule for that type refuses it"),
         tc::WhyLeaf::Cycle => s.push_str("that needs itself (a cycle)"),
-        tc::WhyLeaf::NotKept => s.push_str("the solver's walk stops there (its bound on rows or depth)"),
+        tc::WhyLeaf::NotKept => {
+            s.push_str("the solver's walk stops there (its bound on rows or depth)")
+        }
         // An undecided goal's leaves: why the last goal cannot be decided yet.
         tc::WhyLeaf::Unresolved { term } => {
             let _ = write!(s, "its type #{term} is not known yet (annotate it)");
         }
         tc::WhyLeaf::Ambiguous { first, second, count } => {
-            let _ = write!(s, "{count} candidates may each hold and none is chosen: {} and {}", cand_shown(r, first), cand_shown(r, second));
+            let _ = write!(
+                s,
+                "{count} candidates may each hold and none is chosen: {} and {}",
+                cand_shown(r, first),
+                cand_shown(r, second)
+            );
         }
         tc::WhyLeaf::Limit { hit: tc::WhyLimit::Depth { depth, limit } } => {
             let _ = write!(s, "the goals stand {depth} deep, at the recursion limit {limit}");
@@ -2513,7 +2921,8 @@ fn why_words<'n, S: NamesSource<'n>>(s: &mut String, r: &Records<'_, 'n, S>, spe
             s.push_str(" are not decided yet");
         }
         tc::WhyLeaf::Unnormalized { alias } => {
-            let _ = write!(s, "the associated type {} does not normalize yet", item_shown(r, alias));
+            let _ =
+                write!(s, "the associated type {} does not normalize yet", item_shown(r, alias));
         }
         tc::WhyLeaf::RuleUndecided { cand } => {
             let _ = write!(s, "the rule of {} cannot decide it yet", cand_shown(r, cand));
@@ -2535,7 +2944,13 @@ fn cand_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, c: tc::WhyCand) ->
 
 /// `, at expression #i (a cast; its range is shared by n nodes): `{integer} as _``: the words
 /// [`diag_about`] adds for a node its range does not name.
-fn node_words(s: &mut String, spell: &Spelling<'_>, v: &BodyView<'_>, node: tc::Node, shared: usize) {
+fn node_words(
+    s: &mut String,
+    spell: &Spelling<'_>,
+    v: &BodyView<'_>,
+    node: tc::Node,
+    shared: usize,
+) {
     use core::fmt::Write;
     let (what, index) = match node {
         tc::Node::Expr(e) => ("expression", e.0),
@@ -2550,11 +2965,16 @@ fn node_words(s: &mut String, spell: &Spelling<'_>, v: &BodyView<'_>, node: tc::
 
 /// An operation only `unsafe` code may do, in rustc's words (E0133 and the
 /// `unsafe-op-in-unsafe-fn` lint say it alike), naming the item where there is one (rule 19).
-pub(crate) fn unsafe_op_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, op: tc::UnsafeOp) -> String {
+pub(crate) fn unsafe_op_shown<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    op: tc::UnsafeOp,
+) -> String {
     match op {
         tc::UnsafeOp::Call(Some(k)) => format!("call to unsafe function `{}`", item_shown(r, k)),
         tc::UnsafeOp::Call(None) => String::from("call to unsafe function"),
-        tc::UnsafeOp::TargetFeatureCall(k) => format!("call to function `{}` with `#[target_feature]`", item_shown(r, k)),
+        tc::UnsafeOp::TargetFeatureCall(k) => {
+            format!("call to function `{}` with `#[target_feature]`", item_shown(r, k))
+        }
         tc::UnsafeOp::RawDeref => String::from("dereference of raw pointer"),
         tc::UnsafeOp::MutStatic(k) => format!("use of mutable static `{}`", item_shown(r, k)),
         tc::UnsafeOp::ExternStatic(k) => format!("use of extern static `{}`", item_shown(r, k)),
@@ -2566,7 +2986,13 @@ pub(crate) fn unsafe_op_shown<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, op
 /// The name a finding looked up, by its spelling: the body's where the body wrote it, else the
 /// found type's own head where that is an ADT (E0063's unwritten field: the ADT declares it,
 /// the body never wrote it; rule 19). Unspelled in both, it is said so with both whys.
-fn name_about<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'_>, tys: tc::PTys<'_>, found: Option<tc::PTy>, n: tc::Name) -> String {
+fn name_about<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    spell: &Spelling<'_>,
+    tys: tc::PTys<'_>,
+    found: Option<tc::PTy>,
+    n: tc::Name,
+) -> String {
     let unspelled = match spell.get(n) {
         Ok(text) => return format!("about `{text}`"),
         Err(u) => u,
@@ -2575,11 +3001,17 @@ fn name_about<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'
         return format!("about {unspelled:?} (a name the body does not spell)");
     };
     let Some(lib) = r.keys.library_in(r.names, adt) else {
-        return format!("about {unspelled:?} (a name the body does not spell, in {} which is no library item)", item_shown(r, adt));
+        return format!(
+            "about {unspelled:?} (a name the body does not spell, in {} which is no library item)",
+            item_shown(r, adt)
+        );
     };
     match super::spell::spell_in_item(r.names, lib, n) {
         Ok(text) => format!("about `{text}`"),
-        Err(why) => format!("about {unspelled:?} (a name neither the body nor {}'s head spells: {why:?})", item_shown(r, adt)),
+        Err(why) => format!(
+            "about {unspelled:?} (a name neither the body nor {}'s head spells: {why:?})",
+            item_shown(r, adt)
+        ),
     }
 }
 
@@ -2587,14 +3019,21 @@ fn name_about<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, spell: &Spelling<'
 /// expected and the name looked up (spelled by [`name_about`]), each only where the finding
 /// holds it. A finding holding none of them is not built (blaze-typeck diag/about.rs); one met
 /// anyway is said to be empty, never printed as `None`s.
-fn node_about(why: Option<String>, found: Option<String>, expected: Option<String>, name: Option<String>) -> String {
+fn node_about(
+    why: Option<String>,
+    found: Option<String>,
+    expected: Option<String>,
+    name: Option<String>,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
     parts.extend(why);
     parts.extend(found.map(|t| format!("found `{t}`")));
     parts.extend(expected.map(|t| format!("expected `{t}`")));
     parts.extend(name);
     if parts.is_empty() {
-        return String::from("a finding with nothing in it (no reason, type or name: a checker bug)");
+        return String::from(
+            "a finding with nothing in it (no reason, type or name: a checker bug)",
+        );
     }
     parts.join(", ")
 }
@@ -2604,7 +3043,11 @@ fn node_about(why: Option<String>, found: Option<String>, expected: Option<Strin
 /// `{Self}` the self type shown and `{This}` the trait's name. `None` when `g` is a projection
 /// or the trait has no such attribute (or no text). An attribute that does not read is said in
 /// the finding, never passed over.
-fn trait_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>, g: tc::UnmetGoal) -> Option<String> {
+fn trait_words<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    tys: tc::PTys<'_>,
+    g: tc::UnmetGoal,
+) -> Option<String> {
     use super::on_unimplemented::{Lit, Words, find, write_value};
     let tc::UnmetGoal::Trait { trait_, args } = g else { return None };
     let lib = r.keys.library_in(r.names, trait_)?;
@@ -2619,15 +3062,26 @@ fn trait_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
     let mut params: Vec<(Name, u32)> = Vec::new();
     let params_read = super::heads::lower_alloc(r.names, lib, text.text)
         .map_err(|e| format!("{e:?}"))
-        .and_then(|low| super::heads::param_names(&low.view(), 1, &mut params, super::heads::Consts::Keep).map_err(|e| format!("{e:?}")));
-    let unread = |why: &dyn core::fmt::Display| Some(format!("the trait `{this}`'s `#[diagnostic::on_unimplemented]` does not read ({why})"));
+        .and_then(|low| {
+            super::heads::param_names(&low.view(), 1, &mut params, super::heads::Consts::Keep)
+                .map_err(|e| format!("{e:?}"))
+        });
+    let unread = |why: &dyn core::fmt::Display| {
+        Some(format!(
+            "the trait `{this}`'s `#[diagnostic::on_unimplemented]` does not read ({why})"
+        ))
+    };
     if let Err(e) = params_read {
         return unread(&format_args!("its generic parameters' names: {e}"));
     }
     let fill = |name: &str| match name {
         "Self" => shown.first().map(|s| s.as_str()),
         "This" => Some(this.as_str()),
-        name => params.iter().find(|(n, _)| *n == Name::of(name)).and_then(|&(_, i)| shown.get(usize::try_from(i).ok()?)).map(|s| s.as_str()),
+        name => params
+            .iter()
+            .find(|(n, _)| *n == Name::of(name))
+            .and_then(|&(_, i)| shown.get(usize::try_from(i).ok()?))
+            .map(|s| s.as_str()),
     };
     let words = match find(text.text).and_then(|found| found.map(Words::of).transpose()) {
         Ok(Some(words)) => words,
@@ -2662,7 +3116,10 @@ fn trait_words<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, tys: tc::PTys<'_>
 }
 
 /// The world a body written at `scope` is checked in, over `r`'s records as they are now.
-pub(super) fn world_at<'w, 'n, S: NamesSource<'n>>(r: &'w Records<'_, 'n, S>, scope: &'w BodyScope<'w>) -> BodyWorld<'w, 'n, S> {
+pub(super) fn world_at<'w, 'n, S: NamesSource<'n>>(
+    r: &'w Records<'_, 'n, S>,
+    scope: &'w BodyScope<'w>,
+) -> BodyWorld<'w, 'n, S> {
     BodyWorld {
         names: r.names,
         keys: &*r.keys,
@@ -2703,7 +3160,14 @@ pub(crate) enum Target {
 
 /// What the call of `item` at `args` (in `ground`, the calling body's checked types) runs, in
 /// the calling body's world `scope`; the fills the selection needs are made on the way.
-pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,scope: &BodyScope<'_>, owner: ItemKey, item: ItemKey, args: tc::List, ground: &mut tc::PortableTys<'_>) -> Result<Target, CheckFail> {
+pub(crate) fn callee_target<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    scope: &BodyScope<'_>,
+    owner: ItemKey,
+    item: ItemKey,
+    args: tc::List,
+    ground: &mut tc::PortableTys<'_>,
+) -> Result<Target, CheckFail> {
     if r.store.ctors.contains_key(&item) {
         return Ok(Target::Ctor(item));
     }
@@ -2715,20 +3179,47 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
     if !of_trait {
         return Ok(Target::Body(item));
     }
-    let self_ty = ground.view().list(args).map_err(|error| CheckFail::Check { owner, error })?.first().copied();
+    let self_ty = ground
+        .view()
+        .list(args)
+        .map_err(|error| CheckFail::Check { owner, error })?
+        .first()
+        .copied();
     if let Some(t) = self_ty {
         match ground.view().node(t).map_err(|error| CheckFail::Check { owner, error })? {
             tc::PNode::Param(_) | tc::PNode::Alias { .. } => return Ok(Target::AtInstance(item)),
             tc::PNode::Dynamic(_) => return Ok(Target::AtObject(item)),
-            tc::PNode::Bool | tc::PNode::Char | tc::PNode::Int(..) | tc::PNode::Uint(..)
-            | tc::PNode::Float(..) | tc::PNode::Str | tc::PNode::Never | tc::PNode::Tuple(..)
-            | tc::PNode::Record(..) | tc::PNode::Union(..) | tc::PNode::Ref(..) | tc::PNode::OutRef(..)
-            | tc::PNode::Ptr(..) | tc::PNode::Array(..) | tc::PNode::Slice(..) | tc::PNode::Pat(..)
-            | tc::PNode::Adt(..) | tc::PNode::FnDef(..) | tc::PNode::FnPtr(..) | tc::PNode::Closure { .. }
-            | tc::PNode::Future(..) | tc::PNode::Coroutine { .. } | tc::PNode::Opaque(..)
-            | tc::PNode::Infer | tc::PNode::Error | tc::PNode::ConstValue { .. }
-            | tc::PNode::ConstParam(..) | tc::PNode::ExTrait(..) | tc::PNode::ExProj { .. }
-            | tc::PNode::ExAuto(..) | tc::PNode::Foreign(..) => {}
+            tc::PNode::Bool
+            | tc::PNode::Char
+            | tc::PNode::Int(..)
+            | tc::PNode::Uint(..)
+            | tc::PNode::Float(..)
+            | tc::PNode::Str
+            | tc::PNode::Never
+            | tc::PNode::Tuple(..)
+            | tc::PNode::Record(..)
+            | tc::PNode::Union(..)
+            | tc::PNode::Ref(..)
+            | tc::PNode::OutRef(..)
+            | tc::PNode::Ptr(..)
+            | tc::PNode::Array(..)
+            | tc::PNode::Slice(..)
+            | tc::PNode::Pat(..)
+            | tc::PNode::Adt(..)
+            | tc::PNode::FnDef(..)
+            | tc::PNode::FnPtr(..)
+            | tc::PNode::Closure { .. }
+            | tc::PNode::Future(..)
+            | tc::PNode::Coroutine { .. }
+            | tc::PNode::Opaque(..)
+            | tc::PNode::Infer
+            | tc::PNode::Error
+            | tc::PNode::ConstValue { .. }
+            | tc::PNode::ConstParam(..)
+            | tc::PNode::ExTrait(..)
+            | tc::PNode::ExProj { .. }
+            | tc::PNode::ExAuto(..)
+            | tc::PNode::Foreign(..) => {}
         }
     }
     // A trait's fn at arguments that hold a type parameter below the top (`Clone::clone` on
@@ -2744,23 +3235,44 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
     // records its answer reads are made by this loop's fills. `Copy`'s key is filed in the key
     // map (no body need name the trait for the world to find its record).
     let builtin = match self_ty {
-        Some(t) => match ground.view().node(t).map_err(|error| CheckFail::Check { owner, error })? {
-            tc::PNode::Tuple(_)
-            | tc::PNode::Record(..)
-            | tc::PNode::Union(_)
-            | tc::PNode::Closure { .. }
-            | tc::PNode::FnDef(..)
-            | tc::PNode::FnPtr(..) => true,
-            tc::PNode::Adt(..) => false,
-            tc::PNode::Bool | tc::PNode::Char | tc::PNode::Int(..) | tc::PNode::Uint(..)
-            | tc::PNode::Float(..) | tc::PNode::Str | tc::PNode::Never | tc::PNode::Ref(..)
-            | tc::PNode::OutRef(..) | tc::PNode::Ptr(..) | tc::PNode::Array(..) | tc::PNode::Slice(..)
-            | tc::PNode::Pat(..) | tc::PNode::Future(..) | tc::PNode::Coroutine { .. }
-            | tc::PNode::Param(..) | tc::PNode::Alias { .. } | tc::PNode::Opaque(..) | tc::PNode::Infer
-            | tc::PNode::Error | tc::PNode::ConstValue { .. } | tc::PNode::ConstParam(..)
-            | tc::PNode::Dynamic(..) | tc::PNode::ExTrait(..) | tc::PNode::ExProj { .. }
-            | tc::PNode::ExAuto(..) | tc::PNode::Foreign(..) => false,
-        },
+        Some(t) => {
+            match ground.view().node(t).map_err(|error| CheckFail::Check { owner, error })? {
+                tc::PNode::Tuple(_)
+                | tc::PNode::Record(..)
+                | tc::PNode::Union(_)
+                | tc::PNode::Closure { .. }
+                | tc::PNode::FnDef(..)
+                | tc::PNode::FnPtr(..) => true,
+                tc::PNode::Adt(..) => false,
+                tc::PNode::Bool
+                | tc::PNode::Char
+                | tc::PNode::Int(..)
+                | tc::PNode::Uint(..)
+                | tc::PNode::Float(..)
+                | tc::PNode::Str
+                | tc::PNode::Never
+                | tc::PNode::Ref(..)
+                | tc::PNode::OutRef(..)
+                | tc::PNode::Ptr(..)
+                | tc::PNode::Array(..)
+                | tc::PNode::Slice(..)
+                | tc::PNode::Pat(..)
+                | tc::PNode::Future(..)
+                | tc::PNode::Coroutine { .. }
+                | tc::PNode::Param(..)
+                | tc::PNode::Alias { .. }
+                | tc::PNode::Opaque(..)
+                | tc::PNode::Infer
+                | tc::PNode::Error
+                | tc::PNode::ConstValue { .. }
+                | tc::PNode::ConstParam(..)
+                | tc::PNode::Dynamic(..)
+                | tc::PNode::ExTrait(..)
+                | tc::PNode::ExProj { .. }
+                | tc::PNode::ExAuto(..)
+                | tc::PNode::Foreign(..) => false,
+            }
+        }
         None => false,
     };
     let copy = match builtin {
@@ -2781,18 +3293,25 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
         // for a call at an instance (reach/instances.rs).
         if let Err(tc::ResolveError::NoImpl { trait_, .. }) = out {
             if builtin {
-                let args_slice = ground.view().list(args).map_err(|error| CheckFail::Check { owner, error })?;
+                let args_slice =
+                    ground.view().list(args).map_err(|error| CheckFail::Check { owner, error })?;
                 let mut asked: Vec<tc::PTy> = Vec::with_capacity(args_slice.len());
                 asked.extend_from_slice(args_slice);
-                let given = tc::holds(&world, trait_, &asked, ground).and_then(|given| match (given, copy) {
-                    (true, Some(copy)) => match asked.as_slice().get(..1) {
-                        Some(receiver) => tc::holds(&world, copy, receiver, ground).map(|_| true),
-                        None => Ok(false),
-                    },
-                    (given, _) => Ok(given),
+                let given = tc::holds(&world, trait_, &asked, ground).and_then(|given| {
+                    match (given, copy) {
+                        (true, Some(copy)) => match asked.as_slice().get(..1) {
+                            Some(receiver) => {
+                                tc::holds(&world, copy, receiver, ground).map(|_| true)
+                            }
+                            None => Ok(false),
+                        },
+                        (given, _) => Ok(given),
+                    }
                 });
                 match given {
-                    Ok(true) if world.gaps.borrow().is_empty() => return Ok(Target::AtInstance(item)),
+                    Ok(true) if world.gaps.borrow().is_empty() => {
+                        return Ok(Target::AtInstance(item));
+                    }
                     Ok(_) => {}
                     Err(e) => out = Err(e),
                 }
@@ -2812,12 +3331,26 @@ pub(crate) fn callee_target<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,s
                 make_all(r, fills, owner)?
             }
             Err(_) if !gaps.is_empty() => return Err(CheckFail::Gap { owner, gaps }),
-            Err(error) => return Err(CheckFail::Resolve { owner, item, error, args: shown_args(ground.view(), args) }),
+            Err(error) => {
+                return Err(CheckFail::Resolve {
+                    owner,
+                    item,
+                    error,
+                    args: shown_args(ground.view(), args),
+                });
+            }
         }
     }
     let mut last = Vec::new();
     last.extend(hole);
-    Err(rounds_fail(r, owner, &format!("instance resolution of the call of {}", key_shown(r, item)), made, MOST_ROUNDS, last))
+    Err(rounds_fail(
+        r,
+        owner,
+        &format!("instance resolution of the call of {}", key_shown(r, item)),
+        made,
+        MOST_ROUNDS,
+        last,
+    ))
 }
 
 /// Resolves a trait method `item` at concrete ground `args` (interned in `r.store.tys`) to its
@@ -2836,13 +3369,17 @@ pub(crate) fn resolve_instance_full<'n, S: NamesSource<'n>>(
     let Some(module) = instance_module(r, item)? else {
         return Ok(None);
     };
-    resolve_instance_in(r, item, module, args, )
+    resolve_instance_in(r, item, module, args)
 }
 
-
-fn instance_module<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, item: ItemKey) -> Result<Option<LibKey>, CheckFail> {
+fn instance_module<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    item: ItemKey,
+) -> Result<Option<LibKey>, CheckFail> {
     let container = match r.keys.origin(item) {
-        Some(Origin::Member { container, .. }) if !r.store.impls.contains_key(container) => *container,
+        Some(Origin::Member { container, .. }) if !r.store.impls.contains_key(container) => {
+            *container
+        }
         Some(Origin::Member { .. } | Origin::Item(_)) | None => return Ok(None),
     };
     let Some(module) = r.keys.library_in(r.names, container) else {
@@ -2865,12 +3402,17 @@ fn resolve_instance_in<'n, S: NamesSource<'n>>(
     let mut g_args = Vec::with_capacity(args.len());
     // `copy_ty_into` refuses a node it cannot copy (an inference hole, an error, a future) or a
     // walk past its bound: a ground call's arguments hold none, so this names the node.
-    let uncopied = |node: tc::PTy| CheckFail::Check { owner: item, error: tc::CheckError::Malformed(tc::Malformed::InstanceImportInfer { node }) };
+    let uncopied = |node: tc::PTy| CheckFail::Check {
+        owner: item,
+        error: tc::CheckError::Malformed(tc::Malformed::InstanceImportInfer { node }),
+    };
     for &t in args {
-        let copied = super::inline_for::copy_ty_into(r.store.tys.view(), t, &mut ground, None).ok_or_else(|| uncopied(t))?;
+        let copied = super::inline_for::copy_ty_into(r.store.tys.view(), t, &mut ground, None)
+            .ok_or_else(|| uncopied(t))?;
         g_args.push(copied);
     }
-    let args_list = ground.intern_list(&g_args).map_err(|error| CheckFail::Check { owner: item, error })?;
+    let args_list =
+        ground.intern_list(&g_args).map_err(|error| CheckFail::Check { owner: item, error })?;
     let spell = Spelling::fixed();
     let blocks = super::block_traits::BlockTraits::module();
     let self_ = SelfTy::None;
@@ -2899,7 +3441,13 @@ fn resolve_instance_in<'n, S: NamesSource<'n>>(
         // for` refused since; tests/d106_language_bodies.rs). A `NoImpl` the solver does not
         // hold either stays the refusal below.
         if let Err(tc::ResolveError::NoImpl { trait_, .. }) = out {
-            let trait_args = r.store.maps.traits.get(&module).and_then(|t| usize::try_from(t.generics).ok()).and_then(|n| g_args.as_slice().get(..n));
+            let trait_args = r
+                .store
+                .maps
+                .traits
+                .get(&module)
+                .and_then(|t| usize::try_from(t.generics).ok())
+                .and_then(|n| g_args.as_slice().get(..n));
             if let Some(trait_args) = trait_args {
                 match tc::holds(&world, trait_, trait_args, &mut ground) {
                     Ok(true) if world.gaps.borrow().is_empty() => return Ok(None),
@@ -2919,10 +3467,15 @@ fn resolve_instance_in<'n, S: NamesSource<'n>>(
                 if res.item == item {
                     return Ok(None);
                 }
-                let raw_list = ground.view().list(res.args).map_err(|error| CheckFail::Check { owner: item, error })?;
+                let raw_list = ground
+                    .view()
+                    .list(res.args)
+                    .map_err(|error| CheckFail::Check { owner: item, error })?;
                 let mut resolved_args = Vec::with_capacity(raw_list.len());
                 for &t in raw_list {
-                    let copied = super::inline_for::copy_ty_into(ground.view(), t, &mut r.store.tys, None).ok_or_else(|| uncopied(t))?;
+                    let copied =
+                        super::inline_for::copy_ty_into(ground.view(), t, &mut r.store.tys, None)
+                            .ok_or_else(|| uncopied(t))?;
                     resolved_args.push(copied);
                 }
                 return Ok(Some((res.item, resolved_args)));
@@ -2935,19 +3488,41 @@ fn resolve_instance_in<'n, S: NamesSource<'n>>(
                 make_all(r, fills, item)?;
             }
             Err(_) if !gaps.is_empty() => return Err(CheckFail::Gap { owner: item, gaps }),
-            Err(error) => return Err(CheckFail::Resolve { owner: item, item, error, args: shown_args(ground.view(), args_list) }),
+            Err(error) => {
+                return Err(CheckFail::Resolve {
+                    owner: item,
+                    item,
+                    error,
+                    args: shown_args(ground.view(), args_list),
+                });
+            }
         }
     }
     let mut last = Vec::new();
     last.extend(hole);
-    Err(rounds_fail(r, item, &format!("instance resolution at ground arguments of {}", key_shown(r, item)), made, MOST_ROUNDS, last))
+    Err(rounds_fail(
+        r,
+        item,
+        &format!("instance resolution at ground arguments of {}", key_shown(r, item)),
+        made,
+        MOST_ROUNDS,
+        last,
+    ))
 }
 
 /// The program's `Copy` trait, its key filed in the key map (no body need name the trait for
 /// the world to find its record); `None` in a program that declares none (`no_core`).
-fn copy_trait<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: ItemKey) -> Result<Option<ItemKey>, CheckFail> {
-    match super::langs::find(r.index, crate::resolve::Paths { names: r.names }, tc::LangItem::Copy) {
-        Ok(Some(lib)) => Ok(Some(r.keys.item(lib).map_err(|clash| CheckFail::Head { owner, error: HeadError::key(clash) })?)),
+fn copy_trait<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    owner: ItemKey,
+) -> Result<Option<ItemKey>, CheckFail> {
+    match super::langs::find(r.index, crate::resolve::Paths { names: r.names }, tc::LangItem::Copy)
+    {
+        Ok(Some(lib)) => Ok(Some(
+            r.keys
+                .item(lib)
+                .map_err(|clash| CheckFail::Head { owner, error: HeadError::key(clash) })?,
+        )),
         Ok(None) => Ok(None),
         Err(why) => {
             let mut gaps = Vec::new();
@@ -2964,14 +3539,26 @@ fn copy_trait<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, owner: ItemKey
 /// has no upvars yet). A capture by `&` is `Copy` and by `&mut` is not, with nothing to read.
 /// A closure of another body, or one whose types hold a parameter, is asked at its instance,
 /// where no record is made: the build refuses it by the record it missed.
-pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, scope: &BodyScope<'_>, owner: ItemKey, c: &mut tc::Checked<'_>, args: tc::List) -> Result<(), CheckFail> {
+pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    scope: &BodyScope<'_>,
+    owner: ItemKey,
+    c: &mut tc::Checked<'_>,
+    args: tc::List,
+) -> Result<(), CheckFail> {
     let shown = |e| CheckFail::Check { owner, error: e };
     let Some(&me) = c.types.view().list(args).map_err(shown)?.first() else { return Ok(()) };
-    let tc::PNode::Closure { owner: of, ordinal, .. } = c.types.view().node(me).map_err(shown)? else { return Ok(()) };
+    let tc::PNode::Closure { owner: of, ordinal, .. } = c.types.view().node(me).map_err(shown)?
+    else {
+        return Ok(());
+    };
     if of != owner || holds_param(c.types.view(), args).map_err(shown)? {
         return Ok(());
     }
-    let Some(&e) = usize::try_from(ordinal).ok().and_then(|i| c.closures.column::<0>().get(i)) else { return Ok(()) };
+    let Some(&e) = usize::try_from(ordinal).ok().and_then(|i| c.closures.column::<0>().get(i))
+    else {
+        return Ok(());
+    };
     let mut held: Vec<tc::PTy> = Vec::new();
     for (p, by) in blaze_build::layout::captures(c, e) {
         if matches!(by, tc::CaptureKind::ByValue) {
@@ -3009,13 +3596,27 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
                 }
                 Err(_) if !gaps.is_empty() => return Err(CheckFail::Gap { owner, gaps }),
                 // Shown at the closure's arguments: the capture is one of its environment's.
-                Err(error) => return Err(CheckFail::Resolve { owner, item: copy, error, args: shown_args(c.types.view(), args) }),
+                Err(error) => {
+                    return Err(CheckFail::Resolve {
+                        owner,
+                        item: copy,
+                        error,
+                        args: shown_args(c.types.view(), args),
+                    });
+                }
             }
         }
         if !done {
             let mut last = Vec::new();
             last.extend(hole);
-            return Err(rounds_fail(r, owner, "whether a closure's capture is `Copy`", made, MOST_ROUNDS, last));
+            return Err(rounds_fail(
+                r,
+                owner,
+                "whether a closure's capture is `Copy`",
+                made,
+                MOST_ROUNDS,
+                last,
+            ));
         }
     }
     Ok(())
@@ -3025,7 +3626,13 @@ pub(crate) fn reach_capture_copy<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n,
 /// which name one in a generic body), by a work list.
 fn holds_param(v: tc::PTys<'_>, args: tc::List) -> Result<bool, tc::CheckError> {
     any_type_node(v, v.list(args)?, |node| {
-        matches!(node, tc::PNode::Param(_) | tc::PNode::ConstParam(_) | tc::PNode::Alias { .. } | tc::PNode::Opaque(..))
+        matches!(
+            node,
+            tc::PNode::Param(_)
+                | tc::PNode::ConstParam(_)
+                | tc::PNode::Alias { .. }
+                | tc::PNode::Opaque(..)
+        )
     })
 }
 
@@ -3176,13 +3783,19 @@ impl From<AdmitError> for MakeFail {
 }
 
 impl MakeFail {
-    pub(super) fn at<'n, S: NamesSource<'n>>(self, r: &Records<'_, 'n, S>, owner: ItemKey) -> CheckFail {
+    pub(super) fn at<'n, S: NamesSource<'n>>(
+        self,
+        r: &Records<'_, 'n, S>,
+        owner: ItemKey,
+    ) -> CheckFail {
         match self {
             MakeFail::Head(error) => CheckFail::Head { owner, error },
             MakeFail::Buckets(error) => CheckFail::Buckets { owner, error },
             MakeFail::Tables(error) => CheckFail::Tables { owner, error },
             MakeFail::Question(error) => CheckFail::ImplQuestion { owner, error },
-            MakeFail::Const(key, error) => CheckFail::Const { owner, key, shown: lib_shown(r, key), error: Box::new(error) },
+            MakeFail::Const(key, error) => {
+                CheckFail::Const { owner, key, shown: lib_shown(r, key), error: Box::new(error) }
+            }
             MakeFail::Hidden(error) => super::opaque_auto::into_check_fail(r, owner, error),
         }
     }
@@ -3194,19 +3807,33 @@ impl MakeFail {
 const MOST_CONSTS: u32 = 1024;
 
 /// Builds a [`CheckFail::Const`] carrying [`ConstFail::Nested`] for `key` on `owner`.
-pub(super) fn const_nested_fail<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, key: LibKey) -> CheckFail {
-    MakeFail::Const(key, ConstFail::Nested { item: checker_of(key), shown: lib_shown(r, key) }).at(r, owner)
+pub(super) fn const_nested_fail<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    owner: ItemKey,
+    key: LibKey,
+) -> CheckFail {
+    MakeFail::Const(key, ConstFail::Nested { item: checker_of(key), shown: lib_shown(r, key) })
+        .at(r, owner)
 }
 
 /// Builds a [`CheckFail::Const`] carrying `error` for `key` on `owner`.
-pub(super) fn const_eval_fail<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, owner: ItemKey, key: LibKey, error: ConstFail) -> CheckFail {
+pub(super) fn const_eval_fail<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    owner: ItemKey,
+    key: LibKey,
+    error: ConstFail,
+) -> CheckFail {
     MakeFail::Const(key, error).at(r, owner)
 }
 
 /// [`make`] for front2/const_qpath.rs (the trait's members and the impl candidates a
 /// qualified constant leaf is selected from): the fill's refusal as the check's, naming
 /// `owner`.
-pub(super) fn make_for<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fill: Fill, owner: ItemKey) -> Result<(), CheckFail> {
+pub(super) fn make_for<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    fill: Fill,
+    owner: ItemKey,
+) -> Result<(), CheckFail> {
     match make(r, fill) {
         Ok(()) => Ok(()),
         Err(e) => Err(e.at(r, owner)),
@@ -3217,16 +3844,21 @@ pub(super) fn make_for<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fill:
 /// constant evaluated (`Records::consts`) and the fill made again. While a constant is being
 /// evaluated the evaluator is taken out of `r`, so one needed inside it is
 /// [`ConstFail::Nested`] naming it: never a nested evaluation.
-fn make<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> Result<(), MakeFail> {
+fn make<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fill: Fill) -> Result<(), MakeFail> {
     let mut asked = 0;
     loop {
         let c = match make_once(r, fill) {
-            Err(MakeFail::Head(error)) => error.need_const().ok_or_else(|| MakeFail::Head(error))?,
+            Err(MakeFail::Head(error)) => {
+                error.need_const().ok_or_else(|| MakeFail::Head(error))?
+            }
             other => return other,
         };
         asked += 1;
         if asked > MOST_CONSTS {
-            return Err(MakeFail::Const(c, ConstFail::TooManyLengths { item: checker_of(c), most: MOST_CONSTS }));
+            return Err(MakeFail::Const(
+                c,
+                ConstFail::TooManyLengths { item: checker_of(c), most: MOST_CONSTS },
+            ));
         }
         match eval_len(r, c) {
             Ok(()) => {}
@@ -3238,8 +3870,17 @@ fn make<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> Result
             // (`Maps::anon_failed`): the fill goes on, and the body that asked reports a gap
             // only if it uses that head. While an evaluation runs the `Nested` goes up
             // unfiled: its work list evaluates the constant first (consts.rs `value_at`).
-            Err(ConstFail::Nested { .. }) if r.consts.is_none() && r.store.maps.evaluating.get() == 0 && super::anon::need_key(checker_of(c)) == c => {
-                r.store.maps.anon_failed.insert(c, Box::from("this caller has no constant evaluator (`Records::consts` is `None`)"));
+            Err(ConstFail::Nested { .. })
+                if r.consts.is_none()
+                    && r.store.maps.evaluating.get() == 0
+                    && super::anon::need_key(checker_of(c)) == c =>
+            {
+                r.store.maps.anon_failed.insert(
+                    c,
+                    Box::from(
+                        "this caller has no constant evaluator (`Records::consts` is `None`)",
+                    ),
+                );
             }
             Err(e) => {
                 if let Some(head_err) = e.infra_head_error() {
@@ -3254,22 +3895,32 @@ fn make<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> Result
 /// Evaluates the `usize` constant `c` an array length names and files its value in
 /// `Maps::const_lens`. The evaluator is taken out of `r` meanwhile, so a length met inside
 /// that evaluation is [`ConstFail::Nested`]: never a nested evaluation.
-pub fn eval_len<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,c: LibKey) -> Result<(), ConstFail> {
+pub fn eval_len<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    c: LibKey,
+) -> Result<(), ConstFail> {
     let Some(start) = r.store.maps.const_proofs.as_ref().map(|p| p.filled.len()) else {
         return eval_len_inner(r, c);
     };
-    if r.consts.is_none() { return eval_len_inner(r, c) }
+    if r.consts.is_none() {
+        return eval_len_inner(r, c);
+    }
     let capture = r.store.maps.capture_const();
     let result = eval_len_inner(r, c);
-    let inputs = r.store.maps.finish_capture(capture)
-        .ok_or_else(|| ConstFail::Eval(format!("constant {c:?}: missing pooled source recorder").into_boxed_str()))?;
-    let proofs = r.store.maps.const_proofs.as_mut()
-        .ok_or_else(|| ConstFail::Eval(format!("constant {c:?}: missing pooled source proofs").into_boxed_str()))?;
+    let inputs = r.store.maps.finish_capture(capture).ok_or_else(|| {
+        ConstFail::Eval(format!("constant {c:?}: missing pooled source recorder").into_boxed_str())
+    })?;
+    let proofs = r.store.maps.const_proofs.as_mut().ok_or_else(|| {
+        ConstFail::Eval(format!("constant {c:?}: missing pooled source proofs").into_boxed_str())
+    })?;
     proofs.finish(start, c, inputs);
     result
 }
 
-fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey) -> Result<(), ConstFail> {
+fn eval_len_inner<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    c: LibKey,
+) -> Result<(), ConstFail> {
     // A qualified constant leaf of a head's expression (`<B4 as Spec>::BITS`:
     // front2/const_qpath.rs) is answered by selection, with every leaf asked beside it; its
     // refusal is filed for the head that wrote it, as an anonymous constant's is below.
@@ -3291,13 +3942,15 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
     };
     // An anonymous constant a head asked for (`1 << 0`, `u8::MAX`: front2/anon.rs) is made a
     // constant item's head first; `c` may be one's need key, whose checker key is that head's.
-    let filed = super::anon::file_asked(&mut *r.store, &mut *r.keys).map_err(|e| e.into_const_fail(c));
+    let filed =
+        super::anon::file_asked(&mut *r.store, &mut *r.keys).map_err(|e| e.into_const_fail(c));
     let (value, asked) = match filed {
         Ok(asked) => {
             let active_before = r.store.active_consts_len();
             r.store.push_active_const(c);
             let item = checker_of(c);
-            let got = consts.head_bits(r, prepared, item, None, HeadEval::Standalone)
+            let got = consts
+                .head_bits(r, prepared, item, None, HeadEval::Standalone)
                 .map(|bits| (bits, consts.body_prim_ty(item)));
             r.store.truncate_active_consts(active_before);
             (got, asked)
@@ -3327,7 +3980,10 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
     let mut failed: Vec<(LibKey, Box<str>)> = Vec::new();
     let mut infra_err: Option<ConstFail> = None;
     for &o in asked.iter() {
-        if o == c || r.store.maps.const_bits.contains_key(&o) || r.store.maps.anon_failed.contains_key(&o) {
+        if o == c
+            || r.store.maps.const_bits.contains_key(&o)
+            || r.store.maps.anon_failed.contains_key(&o)
+        {
             continue;
         }
         let active_before = r.store.active_consts_len();
@@ -3337,7 +3993,9 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
         r.store.truncate_active_consts(active_before);
         match got {
             Ok(Some(bits)) => more.push((o, bits, consts.body_prim_ty(item))),
-            Ok(None) => failed.push((o, Box::from("its value is not an integer of at most 16 bytes"))),
+            Ok(None) => {
+                failed.push((o, Box::from("its value is not an integer of at most 16 bytes")))
+            }
             Err(e) if e.infra_head_error().is_some() => {
                 infra_err = Some(e);
                 break;
@@ -3376,7 +4034,11 @@ fn eval_len_inner<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey)
 
 /// Makes every fill of a round, in the given order; a refusal named is that of the least fill
 /// (by its `Debug` text: `Shape` has no order), so the error does not depend on the order.
-pub(super) fn make_all<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fills: Vec<Fill>, owner: ItemKey) -> Result<(), CheckFail> {
+pub(super) fn make_all<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    fills: Vec<Fill>,
+    owner: ItemKey,
+) -> Result<(), CheckFail> {
     let mut refused: Option<(String, MakeFail)> = None;
     for fill in fills {
         if let Err(e) = make(r, fill) {
@@ -3395,7 +4057,11 @@ pub(super) fn make_all<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, fills
 /// Makes the answer to `ImplsOf(trait_, shape)` from the one impl index (the same buckets the
 /// checker's questions fill) and returns the impls it holds; `None` when a candidate's header
 /// refused: the question then stays a gap, so the back half's asking it refuses by name.
-pub fn answer_impls<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,trait_: ItemKey, shape: tc::Shape) -> Option<Vec<ItemKey>> {
+pub fn answer_impls<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    trait_: ItemKey,
+    shape: tc::Shape,
+) -> Option<Vec<ItemKey>> {
     // Selection reads the trait's head too (`TraitDef`): made with its answer.
     if matches!(r.store.trait_defs.probe(trait_), super::heads::CacheHit::Unknown) {
         let want = super::fill::want_of_key(r.names, r.keys, trait_).ok()?;
@@ -3415,7 +4081,10 @@ pub fn answer_impls<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,trait_: I
     Some(out)
 }
 
-fn make_once<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> Result<(), MakeFail> {
+fn make_once<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    fill: Fill,
+) -> Result<(), MakeFail> {
     match fill {
         Fill::Store(want) => r.store.ensure(r.names, r.keys, want).map_err(MakeFail::Head),
         Fill::Impls(trait_, shape, seen) => {
@@ -3454,27 +4123,43 @@ fn make_once<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>,fill: Fill) -> R
 
 /// Evaluates a queued `where const { COND }` condition at its ground arguments and caches
 /// the resulting `tc::ConstHolds` in `r.store.where_const_answers`.
-fn eval_where_const<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, cond: ItemKey, digest: u64) -> Result<(), MakeFail> {
+fn eval_where_const<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    cond: ItemKey,
+    digest: u64,
+) -> Result<(), MakeFail> {
     if r.store.where_const_answers.contains_key(&(cond, digest)) {
         return Ok(());
     }
     let req = {
         let mut pending = r.store.where_const_pending.borrow_mut();
-        pending.iter().position(|p| p.cond == cond && p.digest == digest).map(|idx| pending.remove(idx))
+        pending
+            .iter()
+            .position(|p| p.cond == cond && p.digest == digest)
+            .map(|idx| pending.remove(idx))
     };
     let Some(req) = req else {
-        r.store.where_const_answers.insert((cond, digest), tc::ConstHolds::Error).map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
+        r.store
+            .where_const_answers
+            .insert((cond, digest), tc::ConstHolds::Error)
+            .map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
         return Ok(());
     };
     if !r.store.fns.contains_key(&cond) {
         r.store.ensure_where_const_head(r.names, r.keys, cond).map_err(MakeFail::Head)?;
     }
     if !r.store.fns.contains_key(&cond) {
-        r.store.where_const_answers.insert((cond, digest), tc::ConstHolds::Error).map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
+        r.store
+            .where_const_answers
+            .insert((cond, digest), tc::ConstHolds::Error)
+            .map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
         return Ok(());
     }
     let Some((consts, prepared)) = r.consts.take() else {
-        r.store.where_const_answers.insert((cond, digest), tc::ConstHolds::Error).map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
+        r.store
+            .where_const_answers
+            .insert((cond, digest), tc::ConstHolds::Error)
+            .map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
         return Ok(());
     };
     let evaluated = consts.value_with_args(r, prepared, cond, req.tys.view(), &req.args, None);
@@ -3484,7 +4169,10 @@ fn eval_where_const<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, cond: It
         Some(_) | None => tc::ConstHolds::Error,
     };
     r.consts = Some((consts, prepared));
-    r.store.where_const_answers.insert((cond, digest), answer).map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
+    r.store
+        .where_const_answers
+        .insert((cond, digest), answer)
+        .map_err(|error| MakeFail::Buckets(Unfilled::Rows(error)))?;
     Ok(())
 }
 
@@ -3535,25 +4223,48 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
                     if let Some(error) = super::consts::body_infra_head_error(&fail) {
                         return Err(InferredErr::Fail(CheckFail::Head { owner: cur, error }));
                     }
-                    return Err(InferredErr::Gap(Gap::InferredOutputFailed { item: cur, why: "body could not be lowered" }));
+                    return Err(InferredErr::Gap(Gap::InferredOutputFailed {
+                        item: cur,
+                        why: "body could not be lowered",
+                    }));
                 }
             };
             if !lowered.typeck.inline_fors.is_empty() {
-                if let Err(fail) = super::inline_for::expand_concrete_body(r, prepared, &mut lowered) {
+                if let Err(fail) =
+                    super::inline_for::expand_concrete_body(r, prepared, &mut lowered)
+                {
                     if super::consts::check_infra_head_error(&fail).is_some() {
                         return Err(InferredErr::Fail(fail));
                     }
-                    return Err(InferredErr::Gap(Gap::InferredOutputFailed { item: cur, why: "inline for expansion failed" }));
+                    return Err(InferredErr::Gap(Gap::InferredOutputFailed {
+                        item: cur,
+                        why: "inline for expansion failed",
+                    }));
                 }
             }
             let view = lowered.lowered.view();
-            let spell = Spelling::of_in_typed(&view, lowered.item)
-                .map_err(|why| InferredErr::Fail(CheckFail::Head { owner: cur, error: HeadError::item(lowered.item, why) }))?;
+            let spell = Spelling::of_in_typed(&view, lowered.item).map_err(|why| {
+                InferredErr::Fail(CheckFail::Head {
+                    owner: cur,
+                    error: HeadError::item(lowered.item, why),
+                })
+            })?;
             let scope = lowered.scope(&spell);
-            match check_rounds_as(r, &lowered, &scope, None, None, super::stalled_goals::Stalls::Gap, None) {
+            match check_rounds_as(
+                r,
+                &lowered,
+                &scope,
+                None,
+                None,
+                super::stalled_goals::Stalls::Gap,
+                None,
+            ) {
                 Ok(_done) => {
                     if r.store.has_unresolved_inferred_output(cur) {
-                        return Err(InferredErr::Gap(Gap::InferredOutputFailed { item: cur, why: "body check did not finalize return type" }));
+                        return Err(InferredErr::Gap(Gap::InferredOutputFailed {
+                            item: cur,
+                            why: "body check did not finalize return type",
+                        }));
                     }
                     stack.pop();
                 }
@@ -3562,11 +4273,17 @@ fn resolve_inferred_outputs<'n, S: NamesSource<'n>>(
                         return Err(InferredErr::Fail(fail));
                     }
                     if let Some((a, b)) = r.store.inferred_output_cycle.take() {
-                        return Err(InferredErr::Gap(Gap::InferredOutputCycle { owner: a, callee: b }));
+                        return Err(InferredErr::Gap(Gap::InferredOutputCycle {
+                            owner: a,
+                            callee: b,
+                        }));
                     }
                     if let Some(next) = r.store.inferred_output_wanted.take() {
                         if base_caller == Some(next) || stack.contains(&next) {
-                            return Err(InferredErr::Gap(Gap::InferredOutputCycle { owner: cur, callee: next }));
+                            return Err(InferredErr::Gap(Gap::InferredOutputCycle {
+                                owner: cur,
+                                callee: next,
+                            }));
                         }
                         stack.push(next);
                         continue;
@@ -3690,14 +4407,24 @@ impl<'n> ImplHeads<'n> for Importing<'_, 'n> {
 /// filing twice is a no-op), so the fill made after it answers as one call would.
 /// `seen` says whose impls may answer ([`Seen`]): a checked body's crate's link closure, or
 /// the whole program's; the answer is filed under it.
-pub(super) fn trait_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S, heads: &mut H, b: &Buckets, trait_: ItemKey, shape: tc::Shape, seen: Seen, order: BuildOrder) -> Result<Made<H::Later>, MakeFail> {
+pub(super) fn trait_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(
+    names: S,
+    heads: &mut H,
+    b: &Buckets,
+    trait_: ItemKey,
+    shape: tc::Shape,
+    seen: Seen,
+    order: BuildOrder,
+) -> Result<Made<H::Later>, MakeFail> {
     let ask = Ask::Trait(trait_, shape);
     if let Made::Later(why) = prepare_coherence(names, heads, ask).map_err(MakeFail::Head)? {
         return Ok(Made::Later(why));
     }
-    let _cost = super::tables::cost::Cost::enter(heads.store().cost, super::tables::cost::Part::Impls);
+    let _cost =
+        super::tables::cost::Cost::enter(heads.store().cost, super::tables::cost::Part::Impls);
     // Only impls written where the orphan rules allow (`trait_home`) are candidates.
-    let home = trait_home(names, heads.keys(), heads.store(), trait_, shape).map_err(MakeFail::Head)?;
+    let home =
+        trait_home(names, heads.keys(), heads.store(), trait_, shape).map_err(MakeFail::Head)?;
     // Over a bucket index: this question's buckets of the crates `home` admits.
     b.alloc();
     b.admit_shared(names, heads.keys(), home, ask).map_err(MakeFail::from)?;
@@ -3715,17 +4442,26 @@ pub(super) fn trait_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S,
     if let Made::Later(why) = lower_heads(names, heads, b, &candidates, order)? {
         return Ok(Made::Later(why));
     }
-    b.answer_candidates(heads.store(), trait_, shape, home, sight, &candidates).map_err(MakeFail::Buckets)?;
+    b.answer_candidates(heads.store(), trait_, shape, home, sight, &candidates)
+        .map_err(MakeFail::Buckets)?;
     Ok(Made::Made)
 }
 
 /// Answers `Inherent(shape, name)` into `b`, as [`trait_question`] answers a trait's.
-pub(super) fn inherent_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S, heads: &mut H, b: &Buckets, shape: tc::Shape, name: Name, order: BuildOrder) -> Result<Made<H::Later>, MakeFail> {
+pub(super) fn inherent_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(
+    names: S,
+    heads: &mut H,
+    b: &Buckets,
+    shape: tc::Shape,
+    name: Name,
+    order: BuildOrder,
+) -> Result<Made<H::Later>, MakeFail> {
     let ask = Ask::Inherent(shape);
     if let Made::Later(why) = prepare_coherence(names, heads, ask).map_err(MakeFail::Head)? {
         return Ok(Made::Later(why));
     }
-    let _cost = super::tables::cost::Cost::enter(heads.store().cost, super::tables::cost::Part::Impls);
+    let _cost =
+        super::tables::cost::Cost::enter(heads.store().cost, super::tables::cost::Part::Impls);
     // Only impls written in the type's own crate (`inherent_home`) are candidates.
     let home = inherent_home(names, heads.keys(), heads.store(), shape).map_err(MakeFail::Head)?;
     b.admit_shared(names, heads.keys(), home, ask).map_err(MakeFail::from)?;
@@ -3747,10 +4483,17 @@ pub(super) fn inherent_question<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names:
 /// Makes the headers of `candidates` the store does not hold yet, counting them. `Later` at
 /// the first `heads` leaves (the candidates before it are made and stay; it and those after
 /// are counted by the maker that makes them).
-fn lower_heads<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S, heads: &mut H, b: &Buckets, candidates: &[LibKey], order: BuildOrder) -> Result<Made<H::Later>, MakeFail> {
+fn lower_heads<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(
+    names: S,
+    heads: &mut H,
+    b: &Buckets,
+    candidates: &[LibKey],
+    order: BuildOrder,
+) -> Result<Made<H::Later>, MakeFail> {
     let mut refused = None;
     let mut iter = candidates.iter();
-    while let Some(&k) = if order == BuildOrder::Reversed { iter.next_back() } else { iter.next() } {
+    while let Some(&k) = if order == BuildOrder::Reversed { iter.next_back() } else { iter.next() }
+    {
         let ck = checker_of(k);
         if heads.store().impls.contains_key(&ck)
             || heads.store().is_provisional_active(ck)
@@ -3762,7 +4505,9 @@ fn lower_heads<'n, S: NamesSource<'n>, H: ImplHeads<'n>>(names: S, heads: &mut H
         // header no text makes, so the question's answer is unknown, by the refusal's own
         // words, never "no impl". Only an unread candidate can be one (its row's trait is
         // unread), and the names say which calls were refused.
-        if b.is_unread(k) && let Some(row) = names.failed_call(k) {
+        if b.is_unread(k)
+            && let Some(row) = names.failed_call(k)
+        {
             b.fail(k, refused_derive_words(&row));
             continue;
         }
@@ -3861,8 +4606,12 @@ mod replay_read_tests {
         let mut actual = reads(&[(q, direct_hash)]);
         let before = actual.rows.column::<0>().as_ptr();
         let replayed = <[_]>::to_vec(&[(q, replayed_hash)]);
-        crate::must_ok(merge_read_rows(&mut actual, replayed, |_, _| panic!("overlap must not replay side effects")),
-            "overlap merge");
+        crate::must_ok(
+            merge_read_rows(&mut actual, replayed, |_, _| {
+                panic!("overlap must not replay side effects")
+            }),
+            "overlap merge",
+        );
         assert_eq!(before, actual.rows.column::<0>().as_ptr());
         assert_eq!(actual.rows.column::<1>(), &[direct_hash]);
     }
@@ -3877,14 +4626,36 @@ mod replay_read_tests {
         let direct_hash = 20;
         let replayed_hash = 99;
         let mut actual = reads(&[(trait_read, direct_hash)]);
-        let replayed = <[_]>::to_vec(&[(second_inherent, 50), (inherent, 40), (trait_read, replayed_hash), (second_trait, 30), (first, 10), (inherent, 40)]);
+        let replayed = <[_]>::to_vec(&[
+            (second_inherent, 50),
+            (inherent, 40),
+            (trait_read, replayed_hash),
+            (second_trait, 30),
+            (first, 10),
+            (inherent, 40),
+        ]);
         let mut events = Vec::new();
-        crate::must_ok(merge_read_rows(&mut actual, replayed, |q, sight| {
-            events.push((q, sight));
-            Ok(())
-        }), "partial-overlap merge");
-        assert_eq!(events.as_slice(), &[(first, false), (second_trait, true), (inherent, false), (second_inherent, false)]);
-        assert_eq!(actual, reads(&[(first, 10), (trait_read, direct_hash), (second_trait, 30), (inherent, 40), (second_inherent, 50)]));
+        crate::must_ok(
+            merge_read_rows(&mut actual, replayed, |q, sight| {
+                events.push((q, sight));
+                Ok(())
+            }),
+            "partial-overlap merge",
+        );
+        assert_eq!(
+            events.as_slice(),
+            &[(first, false), (second_trait, true), (inherent, false), (second_inherent, false)]
+        );
+        assert_eq!(
+            actual,
+            reads(&[
+                (first, 10),
+                (trait_read, direct_hash),
+                (second_trait, 30),
+                (inherent, 40),
+                (second_inherent, 50)
+            ])
+        );
 
         let mut disjoint = reads(&[(trait_read, 20)]);
         let replayed = <[_]>::to_vec(&[(inherent, 40), (first, 10)]);

@@ -28,7 +28,7 @@ use super::check_body;
 use crate::body::{Expr, IntSuffix};
 use crate::columns::Checked;
 use crate::diag::{Because, DiagCode, Node, UnmetGoal};
-use crate::fixture::{show, Bb, Fx};
+use crate::fixture::{Bb, Fx, show};
 use crate::ids::{ExprId, ItemKey, LangItem, List, PatId, UintTy};
 use crate::infer::InferPlant;
 use crate::machine::Plant;
@@ -72,7 +72,12 @@ struct Case {
     elem: ExprId,
 }
 
-fn case(w: &World, owner: ItemKey, ann: Option<fn(&mut Bb, &Fx) -> PTy>, make: fn(&mut Bb, PatId) -> (ExprId, ExprId)) -> Case {
+fn case(
+    w: &World,
+    owner: ItemKey,
+    ann: Option<fn(&mut Bb, &Fx) -> PTy>,
+    make: fn(&mut Bb, PatId) -> (ExprId, ExprId),
+) -> Case {
     let mut b = Bb::new();
     let v = b.param("v");
     let (repeat, elem) = make(&mut b, v);
@@ -80,7 +85,11 @@ fn case(w: &World, owner: ItemKey, ann: Option<fn(&mut Bb, &Fx) -> PTy>, make: f
     let a = b.bind("a");
     let s = b.let_(a, ty, repeat);
     let root = b.block(&[s], None);
-    Case { checked: check_body(&w.fx, &b, owner, root, Plant::None, InferPlant::None), repeat, elem }
+    Case {
+        checked: check_body(&w.fx, &b, owner, root, Plant::None, InferPlant::None),
+        repeat,
+        elem,
+    }
 }
 
 /// `mk()`, the stand-in for `String::new()`.
@@ -111,7 +120,9 @@ fn assert_copy_unmet_at_operand(w: &World, c: &Case) {
     assert_eq!(d.code.code(), "E0277");
     assert_eq!(d.node, Some(Node::Expr(c.elem)), "at the repeat's operand: {d:?}");
     match d.because {
-        Some(Because::Unmet { goal: UnmetGoal::Trait { trait_, .. }, .. }) => assert_eq!(trait_, w.copy, "the unmet bound is `Copy`: {d:?}"),
+        Some(Because::Unmet { goal: UnmetGoal::Trait { trait_, .. }, .. }) => {
+            assert_eq!(trait_, w.copy, "the unmet bound is `Copy`: {d:?}")
+        }
         other => panic!("not an unmet trait bound: {other:?}"),
     }
     let found = d.found.expect("the operand's type");
@@ -161,42 +172,81 @@ fn repeats_that_need_no_copy_are_accepted() {
     let w = world();
     type Make = fn(&mut Bb, PatId) -> (ExprId, ExprId);
     let cases: [(&str, ItemKey, Make, &str); 7] = [
-        ("[mk(); 1]", w.f, |b, _| {
-            let e = mk(b);
-            (rep_n(b, e, 1), e)
-        }, "[S; 1]"),
-        ("[v; 0]", w.f, |b, v| {
-            let v_e = b.local(v);
-            (rep_n(b, v_e, 0), v_e)
-        }, "[S; 0]"),
-        ("[NONCOPY; 3]", w.f, |b, _| {
-            let e = b.path(&["NONCOPY"]);
-            (rep_n(b, e, 3), e)
-        }, "[S; 3]"),
-        ("[(NONCOPY); 3]", w.f, |b, _| {
-            let e = b.path(&["NONCOPY"]);
-            let p = b.e(Expr::Paren(e));
-            (rep_n(b, p, 3), p)
-        }, "[S; 3]"),
-        ("[const { mk() }; 4]", w.f, |b, _| {
-            let e = mk(b);
-            let k = b.e_const_block(&[], Some(e));
-            (rep_n(b, k, 4), k)
-        }, "[S; 4]"),
-        ("[mk_c(); 2]", w.f, |b, _| {
-            let callee = b.path(&["mk_c"]);
-            let e = b.call(callee, &[]);
-            (rep_n(b, e, 2), e)
-        }, "[C; 2]"),
-        ("[0u8; N]", w.g, |b, _| {
-            let e = b.int(Some(IntSuffix::Uint(UintTy::U8)));
-            (rep_generic(b, e), e)
-        }, "[u8; C0]"),
+        (
+            "[mk(); 1]",
+            w.f,
+            |b, _| {
+                let e = mk(b);
+                (rep_n(b, e, 1), e)
+            },
+            "[S; 1]",
+        ),
+        (
+            "[v; 0]",
+            w.f,
+            |b, v| {
+                let v_e = b.local(v);
+                (rep_n(b, v_e, 0), v_e)
+            },
+            "[S; 0]",
+        ),
+        (
+            "[NONCOPY; 3]",
+            w.f,
+            |b, _| {
+                let e = b.path(&["NONCOPY"]);
+                (rep_n(b, e, 3), e)
+            },
+            "[S; 3]",
+        ),
+        (
+            "[(NONCOPY); 3]",
+            w.f,
+            |b, _| {
+                let e = b.path(&["NONCOPY"]);
+                let p = b.e(Expr::Paren(e));
+                (rep_n(b, p, 3), p)
+            },
+            "[S; 3]",
+        ),
+        (
+            "[const { mk() }; 4]",
+            w.f,
+            |b, _| {
+                let e = mk(b);
+                let k = b.e_const_block(&[], Some(e));
+                (rep_n(b, k, 4), k)
+            },
+            "[S; 4]",
+        ),
+        (
+            "[mk_c(); 2]",
+            w.f,
+            |b, _| {
+                let callee = b.path(&["mk_c"]);
+                let e = b.call(callee, &[]);
+                (rep_n(b, e, 2), e)
+            },
+            "[C; 2]",
+        ),
+        (
+            "[0u8; N]",
+            w.g,
+            |b, _| {
+                let e = b.int(Some(IntSuffix::Uint(UintTy::U8)));
+                (rep_generic(b, e), e)
+            },
+            "[u8; C0]",
+        ),
     ];
     for (name, owner, make, want) in cases {
         let c = case(&w, owner, None, make);
         assert!(c.checked.diags.is_empty(), "`{name}`: {:?}", c.checked.diags);
-        assert_eq!(show(&w.fx, c.checked.types.view(), c.checked.expr_ty[c.repeat.ix()]), want, "`{name}`'s type");
+        assert_eq!(
+            show(&w.fx, c.checked.types.view(), c.checked.expr_ty[c.repeat.ix()]),
+            want,
+            "`{name}`'s type"
+        );
     }
 
     let c = case(&w, w.f, Some(s_array_of_one), |b, _| {

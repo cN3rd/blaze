@@ -79,15 +79,33 @@ impl fmt::Display for TierError {
             TierError::Refused { tier, inst: None, what } => {
                 write!(f, "the {} tier refused the function: {what}", tier.as_str())
             }
-            TierError::NoName { tier, of } => write!(f, "the {} tier has no name for {of}", tier.as_str()),
-            TierError::Machine { tier, machine } => {
-                write!(f, "the {} tier does not compile for {:?} on {:?}", tier.as_str(), machine.arch, machine.os)
+            TierError::NoName { tier, of } => {
+                write!(f, "the {} tier has no name for {of}", tier.as_str())
             }
-            TierError::TooLarge { tier, what } => write!(f, "the {} tier: {what} is too large", tier.as_str()),
-            TierError::Record { tier, error } => write!(f, "the {} tier's record: {error}", tier.as_str()),
-            TierError::Pass { tier, pass, error } => write!(f, "the {} tier's pass `{pass}` failed: {error}", tier.as_str()),
+            TierError::Machine { tier, machine } => {
+                write!(
+                    f,
+                    "the {} tier does not compile for {:?} on {:?}",
+                    tier.as_str(),
+                    machine.arch,
+                    machine.os
+                )
+            }
+            TierError::TooLarge { tier, what } => {
+                write!(f, "the {} tier: {what} is too large", tier.as_str())
+            }
+            TierError::Record { tier, error } => {
+                write!(f, "the {} tier's record: {error}", tier.as_str())
+            }
+            TierError::Pass { tier, pass, error } => {
+                write!(f, "the {} tier's pass `{pass}` failed: {error}", tier.as_str())
+            }
             TierError::PassBrokeVerify { tier, pass, why } => {
-                write!(f, "the {} tier's pass `{pass}` made a function that is not LIR (a miscompile): {why}", tier.as_str())
+                write!(
+                    f,
+                    "the {} tier's pass `{pass}` made a function that is not LIR (a miscompile): {why}",
+                    tier.as_str()
+                )
             }
         }
     }

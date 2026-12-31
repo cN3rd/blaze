@@ -66,7 +66,10 @@ fn call_then_field(b: &mut Bb, callee: &str) -> ExprId {
 }
 
 fn pends_on(u: &UndecidedVar, tr: ItemKey) -> bool {
-    u.pending.iter().flatten().any(|g| matches!(g, UnmetGoal::Trait { trait_, .. } if *trait_ == tr))
+    u.pending
+        .iter()
+        .flatten()
+        .any(|g| matches!(g, UnmetGoal::Trait { trait_, .. } if *trait_ == tr))
 }
 
 /// The E0282 at `y.f` names `g`'s parameter #0 and the goal `?T: Tr` pending on it. Twin:
@@ -84,14 +87,24 @@ fn an_e0282_names_its_variable_and_the_goals_on_it() {
     let root = call_then_field(&mut b, "g");
     let bounded = undecided(&fx, &b, h, root);
     assert_eq!(bounded.origin, VarOrigin::GenericArg { item: g, index: 0 }, "{bounded:?}");
-    assert!(pends_on(&bounded, tr), "ORACLE: `?T: Tr` from `g`'s bound pends on the variable: {bounded:?}");
+    assert!(
+        pends_on(&bounded, tr),
+        "ORACLE: `?T: Tr` from `g`'s bound pends on the variable: {bounded:?}"
+    );
 
     let mut b = Bb::new();
     let root = call_then_field(&mut b, "g2");
     let free = undecided(&fx, &b, h, root);
     assert_eq!(free.origin, VarOrigin::GenericArg { item: g2, index: 0 }, "{free:?}");
-    assert!(!pends_on(&free, tr), "TWIN: `g2` has no `Tr` bound, yet a `Tr` goal was named: {free:?}");
-    assert_eq!(bounded.pending_count, free.pending_count + 1, "the bound is the one goal more: {bounded:?} / {free:?}");
+    assert!(
+        !pends_on(&free, tr),
+        "TWIN: `g2` has no `Tr` bound, yet a `Tr` goal was named: {free:?}"
+    );
+    assert_eq!(
+        bounded.pending_count,
+        free.pending_count + 1,
+        "the bound is the one goal more: {bounded:?} / {free:?}"
+    );
 }
 
 /// `|x| x.f`: the E0282 at `x.f` names the closure's parameter #0 (nothing written, nothing
@@ -127,7 +140,10 @@ fn an_unannotated_closure_parameter_is_named() {
     let root = b.block(&[s, s2], None);
     let checked = check_body(&fx, &b, h, root, Plant::None, InferPlant::None);
     assert!(
-        checked.diags.iter().all(|d| d.code != DiagCode::AnnotationsNeeded && d.undecided.is_none()),
+        checked
+            .diags
+            .iter()
+            .all(|d| d.code != DiagCode::AnnotationsNeeded && d.undecided.is_none()),
         "TWIN: an annotated type leaves nothing undecided: {:?}",
         checked.diags
     );

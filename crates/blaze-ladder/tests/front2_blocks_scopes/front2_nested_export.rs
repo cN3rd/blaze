@@ -7,11 +7,15 @@
 //! process's `fn main` body; these programs are `#![no_core]` and need no toolchain, with the
 //! C entry `main` in place of the hosted one (the same rule's second arm).
 
-
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, run};
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 const HEAD: &str = "#![feature(no_core, lang_items)]
 #![no_core]
@@ -74,7 +78,8 @@ fn second() -> i32 {
 fn an_exported_fn_declared_in_a_body_is_the_entry() {
     let text = [HEAD, DEEP].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let status = run(&files, "src/main.rs", None, NEW).unwrap_or_else(|e| panic!("NESTED ENTRY: refused: {e}"));
+    let status = run(&files, "src/main.rs", None, NEW)
+        .unwrap_or_else(|e| panic!("NESTED ENTRY: refused: {e}"));
     println!("NESTED ENTRY: status {status}");
     assert_eq!(status, 42);
 }
@@ -94,7 +99,9 @@ fn two_nested_exports_of_one_entry_are_refused_naming_both() {
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let refused = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => format!("{e}"),
-        Ok(status) => panic!("TWO NESTED: ran to status {status}; two exports of `main` must be refused"),
+        Ok(status) => {
+            panic!("TWO NESTED: ran to status {status}; two exports of `main` must be refused")
+        }
     };
     println!("TWO NESTED: {refused}");
     assert!(refused.contains("both exported as `main`"), "{refused}");

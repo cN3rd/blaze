@@ -7,13 +7,13 @@
 //! were refused as moves; both scrutinees are places, matched where they are.
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, ItemKey, List, MAIN, Mutbl, Name,
-    PNode, Pat, PatId, PortableTys, Stmt, String, TestWorld, UNIT, build_instance, g_lit, g_world,
+    Arm, BinOp, BindAnn, BodyBuf, Expr, ExprId, FieldInit, ItemKey, List, MAIN, Mutbl, Name, PNode,
+    Pat, PatId, PortableTys, Stmt, String, TestWorld, UNIT, build_instance, g_lit, g_world,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{
-    DROPPED, DROP_IN_PLACE, G_DROP, I32, Subst, test_adts, host_address, host_g_drop,
-    run_native_with,
+    DROP_IN_PLACE, DROPPED, G_DROP, I32, Subst, host_address, host_g_drop, run_native_with,
+    test_adts,
 };
 
 const MD: ItemKey = ItemKey(70);
@@ -21,12 +21,22 @@ const INTO_INNER: ItemKey = ItemKey(72);
 
 /// `ref name`.
 fn ref_bind(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: Some(Mutbl::Not), mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: Some(Mutbl::Not), mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 /// A by-value binding with no annotation.
 fn plain_bind(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 fn tuple_pat(b: &mut BodyBuf, elems: &[PatId]) -> PatId {
@@ -37,7 +47,7 @@ fn tuple_pat(b: &mut BodyBuf, elems: &[PatId]) -> PatId {
 fn match_on(b: &mut BodyBuf, scrutinee: ExprId, list: &[(PatId, ExprId)]) -> ExprId {
     let Ok(start) = u32::try_from(b.arms.len()) else { panic!("fixture index") };
     for &(pat, body) in list {
-        { 
+        {
             b.arms.push(Arm { pat, guard: None, body });
         }
     }
@@ -59,7 +69,9 @@ fn drops_of(
     let mut ground = PortableTys::new();
     let Ok(g_ty) = ground.intern(g) else { panic!("intern") };
     let extra_built = match extra {
-        Some((item, eb, eroot)) => Some((item, build_instance(w, eb, item, eroot, &[g_ty], &mut ground)?)),
+        Some((item, eb, eroot)) => {
+            Some((item, build_instance(w, eb, item, eroot, &[g_ty], &mut ground)?))
+        }
         None => None,
     };
     let main = build_instance(w, b, MAIN, root, &[], &mut ground)?;
@@ -87,8 +99,9 @@ fn drops_of(
         let glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
             .unwrap_or_else(|e| panic!("{e}"));
         let mut subst = Subst { args: &[tuple_ty], ground: &mut ground };
-        let tuple_glue = crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
-            .unwrap_or_else(|e| panic!("{e}"));
+        let tuple_glue =
+            crate::build_drop_glue(&view, &checked, &sig, &mut subst, &test_adts(w, &gb))
+                .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         match &extra_built {
             Some((item, built)) => run_native_with(
@@ -102,7 +115,11 @@ fn drops_of(
             ),
             None => run_native_with(
                 &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop))],
-                &[(DROP_IN_PLACE, Some(args), &glue), (DROP_IN_PLACE, Some(tuple_args), &tuple_glue), (MAIN, None, &main)],
+                &[
+                    (DROP_IN_PLACE, Some(args), &glue),
+                    (DROP_IN_PLACE, Some(tuple_args), &tuple_glue),
+                    (MAIN, None, &main),
+                ],
             ),
         };
         DROPPED.with(|d| d.borrow().clone())
@@ -158,7 +175,8 @@ fn a_field_moved_out_of_a_temporary_drops_the_rest_at_the_statement_end() {
         let g9 = g_lit(&mut b, 9);
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(g9), else_: None });
         let root = b.block(&stmts, None);
-        let seen = drops_of(&w, &b, root, g, None).unwrap_or_else(|e| panic!("nested={nested}: {e}"));
+        let seen =
+            drops_of(&w, &b, root, g, None).unwrap_or_else(|e| panic!("nested={nested}: {e}"));
         #[cfg(target_arch = "aarch64")]
         assert_eq!(seen.as_slice(), &[1, 3, 9, 2], "nested={nested}");
         let _ = seen;
@@ -255,10 +273,14 @@ fn place_scrutinees_through_a_reference_move_nothing() {
         let sum = b.bin(BinOp::Add, xy, ze);
         let path = b.path("G");
         let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-        { 
+        {
             b.field_inits.push(FieldInit { name: Name::of("x"), expr: sum });
         }
-        let k_init = b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
+        let k_init = b.e(Expr::Struct {
+            path,
+            fields: List { start, len: 1 },
+            base: blaze_typeck::StructBase::None,
+        });
         let k = b.bind("k");
         stmts.push(Stmt::Let { pat: k, ty: None, init: Some(k_init), else_: None });
         let root = b.block(&stmts, None);
@@ -308,7 +330,9 @@ fn a_move_out_of_a_place_behind_a_reference_is_refused_by_name() {
     let x = b.bind("x");
     stmts.push(Stmt::Let { pat: x, ty: None, init: Some(m), else_: None });
     let root = b.block(&stmts, None);
-    let Err(error) = drops_of(&w, &b, root, g, None) else { panic!("a move out of `*r` must be refused") };
+    let Err(error) = drops_of(&w, &b, root, g, None) else {
+        panic!("a move out of `*r` must be refused")
+    };
     // The checker may refuse it first (a diagnostic); the builder's refusal names the move.
     assert!(error.contains("a move out") || error.starts_with("diagnostics"), "{error}");
 }
@@ -317,7 +341,7 @@ fn a_move_out_of_a_place_behind_a_reference_is_refused_by_name() {
 fn md_lit(b: &mut BodyBuf, value: ExprId) -> ExprId {
     let path = b.path("ManuallyDrop");
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("value"), expr: value });
     }
     b.e(Expr::Struct { path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
@@ -348,7 +372,6 @@ fn md_lit(b: &mut BodyBuf, value: ExprId) -> ExprId {
 /// field of a temporary not held to its statement's end".
 #[test]
 fn manually_drop_into_inner_and_field_moves_drop_once() {
-
     let mut w = TestWorld::new();
     w.func(1, "main", &[], UNIT);
     let g = g_world(&mut w);
@@ -362,7 +385,7 @@ fn manually_drop_into_inner_and_field_moves_drop_once() {
     // fn into_inner<T>(slot: ManuallyDrop<T>) -> T { slot.value }
     let mut ib = BodyBuf::new();
     let slot = ib.bind("slot");
-    { 
+    {
         ib.params.push(slot);
     }
     let slot_e = ib.local(slot);
@@ -412,7 +435,8 @@ fn manually_drop_into_inner_and_field_moves_drop_once() {
         None,
     );
 
-    let seen = drops_of(&w, &b, root, g, Some((INTO_INNER, &ib, iroot))).unwrap_or_else(|e| panic!("{e}"));
+    let seen =
+        drops_of(&w, &b, root, g, Some((INTO_INNER, &ib, iroot))).unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
     assert_eq!(seen.as_slice(), &[9, 4, 3, 2, 1]);
     let _ = seen;
@@ -463,7 +487,8 @@ fn manually_drop_field_move_then_reassign_tracks_field_flags() {
         // { let mid = G { x: 5 }; }
         let g5 = g_lit(&mut b, 5);
         let mid = b.bind("mid");
-        let mid_blk = b.block(&[Stmt::Let { pat: mid, ty: None, init: Some(g5), else_: None }], None);
+        let mid_blk =
+            b.block(&[Stmt::Let { pat: mid, ty: None, init: Some(g5), else_: None }], None);
         // m.value = G { x: 2 };
         let m_e2 = b.local(m);
         let lhs2 = b.field(m_e2, "value");
@@ -555,10 +580,14 @@ fn manually_drop_field_scrutinee_and_ref_move_control() {
     let sum = b.bin(BinOp::Add, x10, ze);
     let g_path = b.path("G");
     let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-    { 
+    {
         b.field_inits.push(FieldInit { name: Name::of("x"), expr: sum });
     }
-    let k_init = b.e(Expr::Struct { path: g_path, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None });
+    let k_init = b.e(Expr::Struct {
+        path: g_path,
+        fields: List { start, len: 1 },
+        base: blaze_typeck::StructBase::None,
+    });
     let k = b.bind("k");
     let root = b.block(
         &[
@@ -594,7 +623,9 @@ fn manually_drop_field_scrutinee_and_ref_move_control() {
         ],
         None,
     );
-    let Err(error) = drops_of(&w, &b, root, g, None) else { panic!("a move out of `(&m).value` must be refused") };
+    let Err(error) = drops_of(&w, &b, root, g, None) else {
+        panic!("a move out of `(&m).value` must be refused")
+    };
     assert!(error.contains("a move out") || error.starts_with("diagnostics"), "{error}");
 }
 
@@ -630,10 +661,14 @@ fn loop_local_assign_then_partial_move_drops_once_both_inner_and_outer() {
         let id = b.bin(BinOp::Add, i10, kv);
         let gp = b.path("G");
         let Ok(start) = u32::try_from(b.field_inits.len()) else { panic!("fixture index") };
-        { 
+        {
             b.field_inits.push(FieldInit { name: Name::of("x"), expr: id });
         }
-        b.e(Expr::Struct { path: gp, fields: List { start, len: 1 }, base: blaze_typeck::StructBase::None })
+        b.e(Expr::Struct {
+            path: gp,
+            fields: List { start, len: 1 },
+            base: blaze_typeck::StructBase::None,
+        })
     };
     let z0 = b.int(0, None);
     let g1 = mk_g(&mut b, i, 1);
@@ -670,8 +705,15 @@ fn loop_local_assign_then_partial_move_drops_once_both_inner_and_outer() {
         None,
     );
     b.set(lp, Expr::Loop { body: loop_body });
-    let root = b.block(&[Stmt::Let { pat: i, ty: None, init: Some(zero), else_: None }, Stmt::Expr { expr: lp, semi: false }], None);
-    let seen = drops_of(&w, &b, root, g, None).unwrap_or_else(|e| panic!("loop-local assign + partial move failed: {e}"));
+    let root = b.block(
+        &[
+            Stmt::Let { pat: i, ty: None, init: Some(zero), else_: None },
+            Stmt::Expr { expr: lp, semi: false },
+        ],
+        None,
+    );
+    let seen = drops_of(&w, &b, root, g, None)
+        .unwrap_or_else(|e| panic!("loop-local assign + partial move failed: {e}"));
     #[cfg(target_arch = "aarch64")]
     assert_eq!(seen.as_slice(), &[1, 2, 3, 4, 11, 12, 13, 14]);
     let _ = seen;
@@ -735,7 +777,9 @@ fn loop_local_assign_then_partial_move_drops_once_both_inner_and_outer() {
             ],
             None,
         );
-        let seen = drops_of(&w, &b, root, g, None).unwrap_or_else(|e| panic!("outer-local assign + partial move (by_field={by_field}) failed: {e}"));
+        let seen = drops_of(&w, &b, root, g, None).unwrap_or_else(|e| {
+            panic!("outer-local assign + partial move (by_field={by_field}) failed: {e}")
+        });
         #[cfg(target_arch = "aarch64")]
         assert_eq!(seen.as_slice(), &[1, 2, 3, 4, 13, 14], "by_field={by_field}");
         let _ = seen;

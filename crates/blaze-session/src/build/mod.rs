@@ -51,11 +51,10 @@ pub(crate) use error::owned_fmt as owned_fmt_err;
 pub(crate) use walk_cache::build_program_shape;
 
 use core::fmt;
-use std::io::{IsTerminal as _};
+use std::io::IsTerminal as _;
 
 use blaze_export::{
-    ExportLinkTimes, Exported, Panic, RecordsProgramIn, RunnerError,
-    RunnerErrorKind,
+    ExportLinkTimes, Exported, Panic, RecordsProgramIn, RunnerError, RunnerErrorKind,
 };
 use blaze_ladder::body_ids::Scratch;
 use blaze_ladder::front2::program::lazy::{SharedLazyFrontHandle, SharedLazyFrontStats};
@@ -82,8 +81,8 @@ use assemble::{assemble_export_rows, emit_tls_specials_if_row_present};
 use error::{box_err, owned_fmt};
 use jit::{build_jit_program, print_jit_summary};
 use link::{
-    DeltaLinkReport, link_export_program, select_incremental_layout,
-    write_export_outputs, write_export_outputs_slices_send,
+    DeltaLinkReport, link_export_program, select_incremental_layout, write_export_outputs,
+    write_export_outputs_slices_send,
 };
 use lto::run_export_lto_phase;
 use walk::{
@@ -91,8 +90,8 @@ use walk::{
     run_export_walk_phase, seed_export_walk_roots,
 };
 use walk_cache::{
-    EXPORT_VERIFIED_DOMAIN, WalkEdgeRecorder,
-    build_program_shape_for_target, checkpoint_export_roots, export_lto_machine,
+    EXPORT_VERIFIED_DOMAIN, WalkEdgeRecorder, build_program_shape_for_target,
+    checkpoint_export_roots, export_lto_machine,
 };
 
 /// A specified executable path, or a binary name under the requested output directory.
@@ -138,9 +137,7 @@ fn check_export_flags(flags: &crate::Flags<'_>) -> Result<(), CliError> {
         ));
     }
     if flags.bundle.is_some() && flags.aot_experimental {
-        return Err(CliError::Usage(
-            "pass either --bundle=all or --aot-experimental, not both",
-        ));
+        return Err(CliError::Usage("pass either --bundle=all or --aot-experimental, not both"));
     }
     if flags.opt_all && flags.fast_dev {
         return Err(CliError::Usage("pass either --opt-all or --fast-dev, not both"));
@@ -475,7 +472,11 @@ fn build_target(
                 };
                 crate::check_cancelled()?;
                 let picked_target = if multi {
-                    std::fmt::format(core::format_args!("{} ({profile_tag}, {})", picked.bin, target.as_str()))
+                    std::fmt::format(core::format_args!(
+                        "{} ({profile_tag}, {})",
+                        picked.bin,
+                        target.as_str()
+                    ))
                 } else {
                     std::fmt::format(core::format_args!("{} ({profile_tag})", picked.bin))
                 };
@@ -520,9 +521,7 @@ fn build_target(
                             })
                         };
                         let incremental_layout = match link_mode {
-                            crate::LinkMode::Incremental => {
-                                select_incremental_layout(false, true)
-                            }
+                            crate::LinkMode::Incremental => select_incremental_layout(false, true),
                             crate::LinkMode::Full => select_incremental_layout(true, false),
                         };
                         let lto_mode = flags.lto_mode.unwrap_or(crate::LtoMode::Thin);
@@ -660,7 +659,8 @@ fn run_walk_and_completeness<'r, 'f, 'n, 'm>(
     let completeness = if drain_all_target_bodies {
         match walk_inputs.list.macros().next() {
             Some(_) => {
-                let supplied = crate::job_texts::MadeOnce::new(|| walk_inputs.maker_procs.procs().clone());
+                let supplied =
+                    crate::job_texts::MadeOnce::new(|| walk_inputs.maker_procs.procs().clone());
                 drain.run(crate::job_texts::Procs::ByNeed(&supplied))
             }
             None => drain.run(crate::job_texts::Procs::None),
@@ -672,7 +672,8 @@ fn run_walk_and_completeness<'r, 'f, 'n, 'm>(
     .and_then(|checked| {
         if checked.errors != 0 {
             return Err(completeness_error(error::ErrorText(format!(
-                "{} target bodies failed type or borrow checking", checked.errors,
+                "{} target bodies failed type or borrow checking",
+                checked.errors,
             ))));
         }
         Ok(checked)
@@ -754,12 +755,10 @@ fn export_program_core<'f>(
 ) -> Result<ExportSummary, CliError> {
     let link_platform = crate::native_image::link_platform(target);
     let Some(platform) = link_platform.export_platform() else {
-        return Err(box_err(
-            ExportCliError::UnsupportedTarget {
-                triple: target.as_str(),
-                format: link_platform.object_format().as_str(),
-            },
-        ));
+        return Err(box_err(ExportCliError::UnsupportedTarget {
+            triple: target.as_str(),
+            format: link_platform.object_format().as_str(),
+        }));
     };
     let output_path = output_flag.unwrap_or(picked.bin);
     let native_inputs = crate::engine_native::NativeInputs::default();
@@ -780,14 +779,9 @@ fn export_program_core<'f>(
         // Ensure the store is mapped before reading records: on a warm certificate hit,
         // `engine_check` skipped pool tasks and never triggered `Store::map_all`.
         let _store_mapped: StoreMapped = standing.map_all_for_maintenance()?;
-        let at = run_names::program_row(
-            root,
-            &answered,
-            &mut *standing.store,
-            &mut facts,
-            picked.root,
-        )
-        .map_err(CliError::RunNames)?;
+        let at =
+            run_names::program_row(root, &answered, &mut *standing.store, &mut facts, picked.root)
+                .map_err(CliError::RunNames)?;
         let owner = run_names::Owner::At(at);
         let found = run_names::found_answered(
             &answered,
@@ -800,31 +794,23 @@ fn export_program_core<'f>(
         let program_found =
             found.program().ok_or_else(|| CliError::Start(StartError::NoProgram))?;
         if let Some(list) = found.list() {
-            crate::engine_start::validate_crate_list_invariants(list).map_err(
-                |error| {
-                    let shown = std::fmt::format(core::format_args!("{error}"))
-                        .as_str()
-                        .into();
-                    drop(error);
-                    CliError::Start(StartError::BodyIds { shown })
-                },
-            )?;
+            crate::engine_start::validate_crate_list_invariants(list).map_err(|error| {
+                let shown = std::fmt::format(core::format_args!("{error}")).as_str().into();
+                drop(error);
+                CliError::Start(StartError::BodyIds { shown })
+            })?;
         }
         let closure = program_found.closure_in();
 
         // Native C image layout & C exports (returns `None` when the program links no C objects or
         // non-system libraries).
-        let native_export = crate::engine_native::export_native_for(
-            &mut standing,
-            &closure,
-            watch,
-            &native_inputs,
-        )
-        .map_err(|error| {
-            let shown = owned_fmt(format_args!("{error}"));
-            drop(error);
-            box_err(ExportCliError::Native { shown })
-        })?;
+        let native_export =
+            crate::engine_native::export_native_for(&mut standing, &closure, watch, &native_inputs)
+                .map_err(|error| {
+                    let shown = owned_fmt(format_args!("{error}"));
+                    drop(error);
+                    box_err(ExportCliError::Native { shown })
+                })?;
         phases.mark("export_crates");
         Ok((at, owner, found, native_export))
     })();
@@ -860,12 +846,10 @@ fn export_program_core<'f>(
         blaze_manifest::layout::panic::ProfilePanic::Abort => Panic::Abort,
     };
     let Some(isa) = target.emit_isa() else {
-        return Err(box_err(
-            ExportCliError::UnsupportedTargetCodegen {
-                triple: target.as_str(),
-                abi: target.abi().as_str(),
-            },
-        ));
+        return Err(box_err(ExportCliError::UnsupportedTargetCodegen {
+            triple: target.as_str(),
+            abi: target.abi().as_str(),
+        }));
     };
     let producer = standing.producers.get::<blaze_ids::producer::CodeBuilder>();
     let builder =
@@ -874,10 +858,7 @@ fn export_program_core<'f>(
 
     let walk_front = standing.take_walk_front(&ids)?;
     let lent = standing.lent;
-    let typed = crate::engine_body_record::TypedFrom {
-        lent,
-        records: standing.records(),
-    };
+    let typed = crate::engine_body_record::TypedFrom { lent, records: standing.records() };
     let env = &facts.fetch_env;
     let sdk = standing.sdk_for_procs();
     let probes = standing.probes_for_procs();
@@ -927,11 +908,7 @@ fn export_program_core<'f>(
         export_items,
         names.frame,
     )
-    .map_err(|why| {
-        box_err(
-            ExportCliError::Roots { shown: owned_fmt(format_args!("{why}")) },
-        )
-    })?;
+    .map_err(|why| box_err(ExportCliError::Roots { shown: owned_fmt(format_args!("{why}")) }))?;
 
     let entry = entry_of_roots(&roots);
     let personality = roots.head().personality;
@@ -943,7 +920,7 @@ fn export_program_core<'f>(
     let backing_poly_code =
         crate::engine_seeds::StandingPolyCodeBacking::from_store(standing.store)?;
     let shared_front: SharedLazyFrontHandle = std::sync::Arc::new(
-        walk_front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code)
+        walk_front.with_backing_heads(backing_heads).with_backing_poly_code(backing_poly_code),
     );
     let export_workers =
         usize::try_from(standing.workers.get().saturating_sub(1)).unwrap_or(0).min(MAX_WORKERS);
@@ -964,25 +941,14 @@ fn export_program_core<'f>(
     // Whole-program reachability closure from all roots (entry, C-called Rust exports, personality,
     // and Rust `.init_array` / `__mod_init_func` initializer statics). Seed roots in deterministic
     // LPT order so heavy roots launch at `t = 0 ms`.
-    let (walk, rust_inits) =
-        seed_export_walk_roots(&roots, native_export.inits.as_slice())?;
+    let (walk, rust_inits) = seed_export_walk_roots(&roots, native_export.inits.as_slice())?;
 
     let scratch = Scratch::new();
-    let outcomes = {
-        std::vec::Vec::new()
-    };
-    let mut dep_typed_program = {
-        std::vec::Vec::new()
-    };
-    let dep_typed_toolchain = {
-        std::vec::Vec::new()
-    };
-    let closed_crates_digest = crate::test_cache::closed_crates_digest_of_list(
-        &builder,
-        list,
-        &ids,
-        &standing.tools,
-    );
+    let outcomes = { std::vec::Vec::new() };
+    let mut dep_typed_program = { std::vec::Vec::new() };
+    let dep_typed_toolchain = { std::vec::Vec::new() };
+    let closed_crates_digest =
+        crate::test_cache::closed_crates_digest_of_list(&builder, list, &ids, &standing.tools);
     let export_verified_id = blaze_ids::ContentId::of(EXPORT_VERIFIED_DOMAIN, &today.name.id().0);
     let mut verified = crate::test_cache::VerifiedCache::new();
     verified
@@ -1011,12 +977,9 @@ fn export_program_core<'f>(
     let sync_typed_export =
         crate::engine_body_record::SyncTypedFrom { records: standing.records(), ids: ids.lookup() };
     let dep_air_pool = DepBodyIrPool::new();
-    let row_lir_keys = {
-        std::vec::Vec::new()
-    };
+    let row_lir_keys = { std::vec::Vec::new() };
     let pending_typed_batches: Vec<crate::engine_body_record::WorkerTypedBatch> = Vec::new();
-    let pending_body_ir_puts: Vec<DepBodyIrRecord> =
-        Vec::new();
+    let pending_body_ir_puts: Vec<DepBodyIrRecord> = Vec::new();
 
     let top_stats = CompileTopStats::new();
     let front_ns = phases.since(started_at);
@@ -1207,8 +1170,7 @@ fn export_program_core<'f>(
         return Err(CliError::RunNames(run_names::RunNamesError::Trees { why }));
     }
 
-    let tls_keys =
-        emit_tls_specials_if_row_present(&walk, outcomes.len(), &mut codes, &builder)?;
+    let tls_keys = emit_tls_specials_if_row_present(&walk, outcomes.len(), &mut codes, &builder)?;
 
     // Commit and root any extra LTO-discovered, local LTO cache, or TLS special records BEFORE
     // `ProgramIn` borrows `&codes` and BEFORE `blaze_export::export_par()` runs, so a linker error
@@ -1349,8 +1311,8 @@ fn export_program_core<'f>(
     {
         let phases_ref: &Phases = &*phases;
         let (ckpt_res, io_res) = std::thread::scope(|scope| {
-            let io_handle = scope
-                .spawn(move || write_export_outputs_slices_send(slot_pair, phases_ref));
+            let io_handle =
+                scope.spawn(move || write_export_outputs_slices_send(slot_pair, phases_ref));
             let ckpt_res = checkpoint_export_roots(
                 lent,
                 &today,
@@ -1583,16 +1545,19 @@ fn print_summary(
 ) -> Result<(), CliError> {
     let wall_ms = wall_ns / 1_000_000;
     let mut summary_line = std::fmt::format(format_args!(
-            "built {} ({} bytes, {} functions",
-            summary.output, summary.exported.len, summary.exported.functions
-        ));
+        "built {} ({} bytes, {} functions",
+        summary.output, summary.exported.len, summary.exported.functions
+    ));
     {
         if summary.stubs > 0 {
-            std::fmt::write(&mut summary_line, format_args!(", {} stubs", summary.stubs)).expect("formatting into a String");
+            std::fmt::write(&mut summary_line, format_args!(", {} stubs", summary.stubs))
+                .expect("formatting into a String");
         }
-        std::fmt::write(&mut summary_line, format_args!(", {} data", summary.data_count)).expect("formatting into a String");
+        std::fmt::write(&mut summary_line, format_args!(", {} data", summary.data_count))
+            .expect("formatting into a String");
         if summary.tls_count > 0 {
-            std::fmt::write(&mut summary_line, format_args!(", {} tls", summary.tls_count)).expect("formatting into a String");
+            std::fmt::write(&mut summary_line, format_args!(", {} tls", summary.tls_count))
+                .expect("formatting into a String");
         }
         if let DeltaLinkReport::Patched { patched_fns, total_fns, touched_pages, relocated_fns } =
             summary.delta_report
@@ -1601,7 +1566,8 @@ fn print_summary(
                     ", patched {patched_fns}/{total_fns} functions, {relocated_fns} relocated functions, {touched_pages} pages re-signed"
                 )).expect("formatting into a String");
         }
-        std::fmt::write(&mut summary_line, format_args!(", {wall_ms} ms)")).expect("formatting into a String");
+        std::fmt::write(&mut summary_line, format_args!(", {wall_ms} ms)"))
+            .expect("formatting into a String");
     }
     writeln!(out, "{}", summary_line.as_str())?;
     if stats {

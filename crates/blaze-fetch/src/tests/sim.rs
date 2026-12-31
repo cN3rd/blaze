@@ -217,8 +217,7 @@ fn draw_crate(tape: &Tape, at: usize, unpack: &unpack::Limits) -> Crate {
     let tampered = gzip(&tar_of(&folder, &other, None));
     let sha256 = <[u8; 32]>::from(<sha2::Sha256 as sha2::Digest>::digest(&archive));
     let truth = (hostile == Hostile::No).then(|| {
-        let (record, _) =
-            unpack::crate_record(&name, &version, sha256, &archive, unpack).unwrap();
+        let (record, _) = unpack::crate_record(&name, &version, sha256, &archive, unpack).unwrap();
         record.as_slice().to_vec()
     });
     Crate { name, version, hostile, archive, tampered, sha256, truth }

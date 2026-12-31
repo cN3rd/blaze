@@ -19,24 +19,30 @@ use crate::engine_tasks::Outlined;
 /// A physical x/mod.rs may have a literal DATA_FILE and a Rust module slot x.rs.
 /// Names and the FileItems loader must agree on which outline supplies its bytes.
 pub(crate) fn checkout_outline<'a>(
-    outlines: &'a [Outlined], real: &str, edition: Option<u8>,
+    outlines: &'a [Outlined],
+    real: &str,
+    edition: Option<u8>,
 ) -> Option<&'a Outlined> {
     use blaze_drive::Name;
-    let locate = |slot: Name| outlines.binary_search_by_key(&slot, |one| one.name).ok()
-        .and_then(|i| outlines.get(i))
-        .filter(|one| one.path.as_slice() == real.as_bytes() && !crate::data_include::is_data(one.edition));
+    let locate = |slot: Name| {
+        outlines
+            .binary_search_by_key(&slot, |one| one.name)
+            .ok()
+            .and_then(|i| outlines.get(i))
+            .filter(|one| {
+                one.path.as_slice() == real.as_bytes() && !crate::data_include::is_data(one.edition)
+            })
+    };
     let literal = locate(Name::file(real.as_bytes()));
     let matches = |one: &Outlined| edition.map_or(true, |byte| one.edition == byte);
     if literal.map_or(false, matches) {
         return literal;
     }
     let module = crate::sweep::module_slot_stem(real).and_then(|stem| {
-        {
-            let mut slot = std::vec::Vec::with_capacity(stem.len() + 3);
-            slot.extend_from_slice(stem.as_bytes());
-            slot.extend_from_slice(b".rs");
-            locate(Name::file(slot.as_slice()))
-        }
+        let mut slot = std::vec::Vec::with_capacity(stem.len() + 3);
+        slot.extend_from_slice(stem.as_bytes());
+        slot.extend_from_slice(b".rs");
+        locate(Name::file(slot.as_slice()))
     });
     module.filter(|one| matches(one)).or(literal).or(module)
 }
@@ -84,17 +90,29 @@ impl<'n> Packs<'n> {
 
     /// Reads UTF-8 text of `inner` in pack `k`. On [`Packs::SyncLazy`] and [`Packs::Shared`],
     /// serves from the shared per-entry decompressed cache.
-    pub(crate) fn read_str(&self, storage: &'n JobTextStorage<'n>, k: usize, inner: &str) -> Option<&'n str> {
+    pub(crate) fn read_str(
+        &self,
+        storage: &'n JobTextStorage<'n>,
+        k: usize,
+        inner: &str,
+    ) -> Option<&'n str> {
         match self {
             Packs::SyncLazy(lazy) => lazy.read_str(k, inner),
             Packs::Shared(shared) => shared.read_str(k, inner),
-            Packs::Open(_) | Packs::OnFirstRead(_) => core::str::from_utf8(self.read_slice(storage, k, inner)?).ok(),
+            Packs::Open(_) | Packs::OnFirstRead(_) => {
+                core::str::from_utf8(self.read_slice(storage, k, inner)?).ok()
+            }
         }
     }
 
     /// Reads raw bytes of `inner` in pack `k`. On [`Packs::SyncLazy`] and [`Packs::Shared`],
     /// serves from the shared per-entry decompressed cache.
-    pub(crate) fn read_slice(&self, storage: &'n JobTextStorage<'n>, k: usize, inner: &str) -> Option<&'n [u8]> {
+    pub(crate) fn read_slice(
+        &self,
+        storage: &'n JobTextStorage<'n>,
+        k: usize,
+        inner: &str,
+    ) -> Option<&'n [u8]> {
         match self {
             Packs::SyncLazy(lazy) => lazy.read_slice(k, inner),
             Packs::Shared(shared) => shared.read_slice(k, inner),
@@ -194,8 +212,15 @@ pub(crate) struct JobTextStorage<'n> {
 }
 
 impl<'n> JobTextStorage<'n> {
-    fn unread(&'n self, path: &str, why: impl core::fmt::Display + Send + Sync + 'static) -> Unread<'n> {
-        Unread { path: self.strings.push_get(path.to_owned()), why: self.errors.push_get(Box::new(why)) }
+    fn unread(
+        &'n self,
+        path: &str,
+        why: impl core::fmt::Display + Send + Sync + 'static,
+    ) -> Unread<'n> {
+        Unread {
+            path: self.strings.push_get(path.to_owned()),
+            why: self.errors.push_get(Box::new(why)),
+        }
     }
 }
 
@@ -247,17 +272,20 @@ pub(crate) struct JobTexts<'n> {
     /// lowers a dependency's body here (front2 opaque_auto.rs checks another crate's defining
     /// body). The crate's edition is read from its records, opened at its first call and never
     /// at setup, which keeps piece C (a)'s floor. `None`: every caller is in `callers`.
-    pub(crate) by_need: Option<(&'n [crate::front_load::Unopened], &'n dyn crate::front_load::OpenByNeed)>,
+    pub(crate) by_need:
+        Option<(&'n [crate::front_load::Unopened], &'n dyn crate::front_load::OpenByNeed)>,
     /// The words of this job's last proc-macro run that stopped (its `CallError`), held in
     /// the job: [`SourceTexts::proc_macro_unusable`] gives them for the call the solve asks
     /// about just after the run (one job, one thread: the run and the ask are in order).
     pub(crate) run_stopped: core::cell::Cell<Option<&'n str>>,
     /// Cached result of [`SourceTexts::proc_exports`] for `self.own`, populated at most once per
     /// job so repeated held-body solves (`--block-scopes=bodies`) reuse the same slice.
-    pub(crate) proc_exports_cache: core::cell::OnceCell<Result<Option<&'n [blaze_scope::resolve::ProcExport<'n>]>, &'n str>>,
+    pub(crate) proc_exports_cache:
+        core::cell::OnceCell<Result<Option<&'n [blaze_scope::resolve::ProcExport<'n>]>, &'n str>>,
     /// Live status board and clock, when running inside `engine_check`: reports active
     /// Native proc-macro expansions (`WorkKind::ProcMacro`) while they execute.
-    pub(crate) activity: Option<(&'n crate::engine_status::Board<'n>, &'n blaze_core::wait::Monotonic)>,
+    pub(crate) activity:
+        Option<(&'n crate::engine_status::Board<'n>, &'n blaze_core::wait::Monotonic)>,
 }
 
 /// The environments of a job's crates past its one owner ([`JobTexts::envs`]), each made at
@@ -303,7 +331,8 @@ pub(crate) trait ProcsByNeed {
 }
 
 /// What a maker by need answered: the runner, or why none could be made.
-pub(crate) type MadeProcs = Result<&'static crate::proc_runner::ProcRunner<'static>, std::sync::Arc<str>>;
+pub(crate) type MadeProcs =
+    Result<&'static crate::proc_runner::ProcRunner<'static>, std::sync::Arc<str>>;
 
 /// THE [`ProcsByNeed`]: `make` run at the first ask and never again; every later ask, and the
 /// command's end ([`MadeOnce::made`]: the runner's `keep`, or the refusal's one line), reads
@@ -344,9 +373,18 @@ enum NotCaller {
 impl core::fmt::Display for NotCaller {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            NotCaller::NotGiven { krate } => write!(f, "the calling crate (index {krate} of this job) is not one this job was given as a proc-macro caller"),
-            NotCaller::PastScope { krate, crates } => write!(f, "the calling crate (index {krate} of this job) is past the {crates} crates of its scope"),
-            NotCaller::DidNotOpen { krate, name, why } => write!(f, "the calling crate `{name}` (index {krate} of this job): its records did not open, so its edition is unknown: {why}"),
+            NotCaller::NotGiven { krate } => write!(
+                f,
+                "the calling crate (index {krate} of this job) is not one this job was given as a proc-macro caller"
+            ),
+            NotCaller::PastScope { krate, crates } => write!(
+                f,
+                "the calling crate (index {krate} of this job) is past the {crates} crates of its scope"
+            ),
+            NotCaller::DidNotOpen { krate, name, why } => write!(
+                f,
+                "the calling crate `{name}` (index {krate} of this job): its records did not open, so its edition is unknown: {why}"
+            ),
         }
     }
 }
@@ -362,7 +400,9 @@ impl<'n> JobTexts<'n> {
         match self.procs {
             Procs::None => Ok(None),
             Procs::Made(made) => Ok(Some(made)),
-            Procs::ByNeed(maker) => maker.procs().as_ref().map(|&made| Some(made)).map_err(AsRef::as_ref),
+            Procs::ByNeed(maker) => {
+                maker.procs().as_ref().map(|&made| Some(made)).map_err(AsRef::as_ref)
+            }
         }
     }
 
@@ -375,7 +415,9 @@ impl<'n> JobTexts<'n> {
             return Ok((world_at, edition));
         }
         let Some((rest, records)) = self.by_need else { return Err(NotCaller::NotGiven { krate }) };
-        let Some(one) = krate.checked_sub(1).and_then(|k| rest.get(k)) else { return Err(NotCaller::PastScope { krate, crates: rest.len() + 1 }) };
+        let Some(one) = krate.checked_sub(1).and_then(|k| rest.get(k)) else {
+            return Err(NotCaller::PastScope { krate, crates: rest.len() + 1 });
+        };
         match records.open(one) {
             Ok(opened) => Ok((one.world_at, opened.edition)),
             Err(why) => Err(NotCaller::DidNotOpen { krate, name: one.name, why }),
@@ -392,13 +434,24 @@ impl<'n> JobTexts<'n> {
     /// moved, the driver), which [`JobTexts::checkout_bytes`] reads as absent. The bytes and
     /// the error are retained for the job.
     fn checkout_found(&self, inner: &str) -> Result<Option<&'n [u8]>, Unread<'n>> {
-        if crate::sweep::split_above(inner).is_none() && inner.split('/').any(|part| part == ".." || part == ".") {
+        if crate::sweep::split_above(inner).is_none()
+            && inner.split('/').any(|part| part == ".." || part == ".")
+        {
             return Ok(None);
         }
         let mut bytes = std::vec::Vec::new();
         if let Err(error) = crate::sweep::read_checkout_file(self.root, inner, &mut bytes) {
             return match error {
-                crate::work::Unread::Fs(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::IsADirectory | std::io::ErrorKind::NotADirectory) => Ok(None),
+                crate::work::Unread::Fs(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound
+                            | std::io::ErrorKind::IsADirectory
+                            | std::io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    Ok(None)
+                }
                 crate::work::Unread::Fs(error) => Err(self.storage.unread(inner, error)),
                 crate::work::Unread::Text(_) | crate::work::Unread::Changed => Ok(None),
             };
@@ -407,7 +460,9 @@ impl<'n> JobTexts<'n> {
     }
 
     fn checkout_bytes(&self, inner: &str) -> Option<&'n [u8]> {
-        if crate::sweep::split_above(inner).is_none() && inner.split('/').any(|part| part == ".." || part == ".") {
+        if crate::sweep::split_above(inner).is_none()
+            && inner.split('/').any(|part| part == ".." || part == ".")
+        {
             return None;
         }
         let mut bytes = std::vec::Vec::new();
@@ -440,14 +495,19 @@ impl<'n> JobTexts<'n> {
             }
             let Ok(record) = &one.made else { continue };
             let digest = bytes.map_or_else(crate::data_include::absent_out, |read| {
-                self.snapshot(path).filter(|pin| core::ptr::eq(read, pin.text.as_bytes())).map(|pin| pin.digest)
-                    .or_else(|| self.cached_digest(path, read)).unwrap_or_else(|| crate::data_include::data_out(read))
+                self.snapshot(path)
+                    .filter(|pin| core::ptr::eq(read, pin.text.as_bytes()))
+                    .map(|pin| pin.digest)
+                    .or_else(|| self.cached_digest(path, read))
+                    .unwrap_or_else(|| crate::data_include::data_out(read))
             });
             if digest != record.out {
                 return Some(path);
             }
         }
-        let sources = reads.iter().map(|&(path, text)| (path, text.map(str::as_bytes)))
+        let sources = reads
+            .iter()
+            .map(|&(path, text)| (path, text.map(str::as_bytes)))
             .chain(unread.iter().map(|entry| (entry.path, None)))
             .chain(data.iter().map(|&(path, _, bytes)| (path, bytes)));
         for (path, bytes) in sources {
@@ -462,7 +522,9 @@ impl<'n> JobTexts<'n> {
                 continue;
             }
             let Some(bytes) = bytes else { return Some(path) };
-            let digest = self.cached_digest(path, bytes).unwrap_or_else(|| crate::data_include::data_out(bytes));
+            let digest = self
+                .cached_digest(path, bytes)
+                .unwrap_or_else(|| crate::data_include::data_out(bytes));
             if crate::engine_tasks::edition_source(digest, one.edition) != one.source {
                 return Some(path);
             }
@@ -472,7 +534,9 @@ impl<'n> JobTexts<'n> {
 
     fn cached_digest(&self, inner: &str, bytes: &[u8]) -> Option<blaze_ids::ContentId> {
         let digest = self.packs.checkout_digest(inner)?;
-        let (_, Some(cached)) = self.packs.read_checkout_bytes(self.root, inner)? else { return None };
+        let (_, Some(cached)) = self.packs.read_checkout_bytes(self.root, inner)? else {
+            return None;
+        };
         core::ptr::eq(bytes, cached).then_some(digest)
     }
 
@@ -495,14 +559,17 @@ impl<'n> JobTexts<'n> {
 
 impl<'n> SourceTexts<'n> for JobTexts<'n> {
     fn dir_modules(&self, _krate: usize, root: &str) -> Result<Option<&'n [&'n str]>, Unread<'n>> {
-        use blaze_fetch::pack::Mode;
         use crate::source_tree::{Lookup, active_source_tree};
+        use blaze_fetch::pack::Mode;
 
         let unread = |args: core::fmt::Arguments<'_>| self.storage.unread(root, args.to_string());
-        let (tree, inner) = root.strip_prefix('/').and_then(|path| path.split_once('/'))
+        let (tree, inner) = root
+            .strip_prefix('/')
+            .and_then(|path| path.split_once('/'))
             .filter(|(_, path)| blaze_expand::is_root_relative(path))
             .ok_or_else(|| unread(format_args!("invalid crate root")))?;
-        let tree = tree.parse::<usize>().map_err(|error| unread(format_args!("source tree: {error}")))?;
+        let tree =
+            tree.parse::<usize>().map_err(|error| unread(format_args!("source tree: {error}")))?;
         let (parent, entry) = inner.rsplit_once('/').unwrap_or(("", inner));
         let prefix = inner.get(..inner.len() - entry.len()).unwrap_or("");
         let mut files = Vec::new();
@@ -515,9 +582,14 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         };
         if tree != 0 {
             // A verified pack may hold many packages. Seek to the root's directory.
-            let view = self.packs.tree(tree)
+            let view = self
+                .packs
+                .tree(tree)
                 .ok_or_else(|| unread(format_args!("source pack {tree} unavailable")))?;
-            let row = |at| view.try_entry(at).map_err(|error| unread(format_args!("pack entry {at}: {error:?}")));
+            let row = |at| {
+                view.try_entry(at)
+                    .map_err(|error| unread(format_args!("pack entry {at}: {error:?}")))
+            };
             let mut low = 0;
             let mut high = view.len();
             while low < high {
@@ -543,15 +615,18 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             let mut dirs = vec![parent.to_owned()];
             while let Some(dir) = dirs.pop() {
                 let listing = source.as_ref().map_or(Lookup::Miss, |tree| tree.list_dir(&dir));
-                let tagged = dir.is_empty() && matches!(&listing, Lookup::Miss)
-                    && crate::sweep::cargo_target_tagged(self.root)
-                        .map_err(|error| {
-                            let cause = unread(format_args!("{error}"));
-                            drop(error);
-                            cause
-                        })?;
-                let relative = if dir == parent { "" } else {
-                    dir.strip_prefix(prefix).ok_or_else(|| unread(format_args!("directory outside crate: {dir}")))?
+                let tagged = dir.is_empty()
+                    && matches!(&listing, Lookup::Miss)
+                    && crate::sweep::cargo_target_tagged(self.root).map_err(|error| {
+                        let cause = unread(format_args!("{error}"));
+                        drop(error);
+                        cause
+                    })?;
+                let relative = if dir == parent {
+                    ""
+                } else {
+                    dir.strip_prefix(prefix)
+                        .ok_or_else(|| unread(format_args!("directory outside crate: {dir}")))?
                 };
                 let mut visit = |name: &str, directory: bool| {
                     if dir.is_empty() && crate::sweep::not_the_checkouts(name, tagged) {
@@ -573,12 +648,16 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
                     }
                     Lookup::Miss => {
                         let directory = self.root.join(&dir);
-                        let entries = std::fs::read_dir(&directory).map_err(|error| unread(format_args!("{dir}: {error}")))?;
+                        let entries = std::fs::read_dir(&directory)
+                            .map_err(|error| unread(format_args!("{dir}: {error}")))?;
                         for entry in entries {
-                            let entry = entry.map_err(|error| unread(format_args!("{dir}: {error}")))?;
+                            let entry =
+                                entry.map_err(|error| unread(format_args!("{dir}: {error}")))?;
                             let name = entry.file_name();
                             let Some(name) = name.to_str() else { continue };
-                            let kind = entry.file_type().map_err(|error| unread(format_args!("{dir}/{name}: {error}")))?;
+                            let kind = entry
+                                .file_type()
+                                .map_err(|error| unread(format_args!("{dir}/{name}: {error}")))?;
                             if kind.is_dir() {
                                 visit(name, true);
                             } else if kind.is_file() {
@@ -597,7 +676,11 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         let rest = path.strip_prefix('/')?;
         let (tree, inner) = rest.split_once('/')?;
         let tree: usize = tree.parse().ok()?;
-        if let Some((_, _, text)) = self.corrected.iter().find(|(t, p, _)| usize::try_from(*t).unwrap_or(usize::MAX) == tree && *p == inner) {
+        if let Some((_, _, text)) = self
+            .corrected
+            .iter()
+            .find(|(t, p, _)| usize::try_from(*t).unwrap_or(usize::MAX) == tree && *p == inner)
+        {
             return Some(text);
         }
         if tree != 0 {
@@ -627,7 +710,12 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         let Some(rest) = path.strip_prefix('/') else { return Ok(None) };
         let Some((tree, inner)) = rest.split_once('/') else { return Ok(None) };
         let Ok(tree) = tree.parse::<usize>() else { return Ok(None) };
-        if tree != 0 || self.corrected.iter().any(|(t, p, _)| usize::try_from(*t).unwrap_or(usize::MAX) == tree && *p == inner) {
+        if tree != 0
+            || self
+                .corrected
+                .iter()
+                .any(|(t, p, _)| usize::try_from(*t).unwrap_or(usize::MAX) == tree && *p == inner)
+        {
             // A pack's file or a corrected text: tables, read in memory.
             return Ok(self.read(krate, path));
         }
@@ -638,7 +726,9 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             return Err(*unread);
         }
         let unknown = |unread: Unread<'n>| {
-            {  self.unread.borrow_mut().push(unread); }
+            {
+                self.unread.borrow_mut().push(unread);
+            }
             Err(unread)
         };
         if let Some(source) = self.snapshot(inner) {
@@ -648,15 +738,15 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         }
         if let Some((cached_path, entry)) = self.packs.read_checkout(self.root, inner) {
             return match entry.as_source(cached_path) {
-                    Ok(Some(text)) => {
-                        self.read.borrow_mut().push((cached_path, Some(text)));
-                        Ok(Some(text))
-                    }
-                    Ok(None) => {
-                        self.read.borrow_mut().push((cached_path, None));
-                        Ok(None)
-                    }
-                    Err(unread) => unknown(unread),
+                Ok(Some(text)) => {
+                    self.read.borrow_mut().push((cached_path, Some(text)));
+                    Ok(Some(text))
+                }
+                Ok(None) => {
+                    self.read.borrow_mut().push((cached_path, None));
+                    Ok(None)
+                }
+                Err(unread) => unknown(unread),
             };
         }
         let text = match self.checkout_found(inner) {
@@ -695,7 +785,8 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             }
         };
         let from = from.strip_prefix("/0/").unwrap_or(from);
-        let from_held = self.packs.cached_checkout_path(from).unwrap_or_else(|| self.keep_text(from));
+        let from_held =
+            self.packs.cached_checkout_path(from).unwrap_or_else(|| self.keep_text(from));
         // What the reader was handed, the one read (rule 77: never read twice), so a body's row
         // holds the digest of what it read whichever cell defines the file.
         self.data.borrow_mut().push((path_held, from_held, bytes));
@@ -744,7 +835,10 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
     /// missing or unreadable (or the runner itself could not be made), returns `Err(words)` so
     /// `blaze-scope` stops with `NamesError::ProcExports` instead of silently falling back to
     /// parsing source text and caching an incomplete `CrateScope`.
-    fn proc_exports(&self, krate: usize) -> Result<Option<&'n [blaze_scope::resolve::ProcExport<'n>]>, &'n str> {
+    fn proc_exports(
+        &self,
+        krate: usize,
+    ) -> Result<Option<&'n [blaze_scope::resolve::ProcExport<'n>]>, &'n str> {
         if self.own != Some(krate) {
             return Ok(None);
         }
@@ -769,7 +863,10 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
         def: &blaze_expand::MacroDefinition,
         call: blaze_expand::ProcCall<'_>,
     ) -> Result<blaze_expand::Produced, blaze_expand::HostError> {
-        let refused = blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Refused };
+        let refused = blaze_expand::HostError {
+            ask: blaze_expand::HostAsk::ProcMacro,
+            why: blaze_expand::HostWhy::Refused,
+        };
         // Each run starts with no stopped run kept: what `proc_macro_unusable` names is this one's.
         self.run_stopped.set(None);
         let procs = match self.runner() {
@@ -779,7 +876,10 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
             // call failed by its runner (`Failed`), never `Refused` as by a job given none.
             Err(words) => {
                 self.run_stopped.set(Some(words));
-                return Err(blaze_expand::HostError { ask: blaze_expand::HostAsk::ProcMacro, why: blaze_expand::HostWhy::Failed });
+                return Err(blaze_expand::HostError {
+                    ask: blaze_expand::HostAsk::ProcMacro,
+                    why: blaze_expand::HostWhy::Failed,
+                });
             }
         };
         let Ok((world_at, edition)) = self.caller(krate) else { return Err(refused) };
@@ -805,10 +905,18 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
     /// to run it, the words of the run that stopped (a sandbox limit naming the path as the
     /// macro named it, a variable, a failure: blaze-proc-macro `CallError`). Kept in the job's
     /// frame: the names record's failed-call row holds these words.
-    fn proc_macro_unusable(&self, krate: usize, def: &blaze_expand::MacroDefinition) -> Option<blaze_scope::resolve::ProcUnusable<'n>> {
+    fn proc_macro_unusable(
+        &self,
+        krate: usize,
+        def: &blaze_expand::MacroDefinition,
+    ) -> Option<blaze_scope::resolve::ProcUnusable<'n>> {
         use blaze_scope::resolve::ProcUnusable;
         let words = match self.runner() {
-            Ok(None) => return Some(ProcUnusable::Module("this names job has no proc-macro runner (the command made none: proc_runner.rs `make`)")),
+            Ok(None) => {
+                return Some(ProcUnusable::Module(
+                    "this names job has no proc-macro runner (the command made none: proc_runner.rs `make`)",
+                ));
+            }
             // Held in the frame by the maker already.
             Err(words) => return Some(ProcUnusable::Module(words)),
             Ok(Some(procs)) => match self.caller(krate) {
@@ -824,18 +932,30 @@ impl<'n> SourceTexts<'n> for JobTexts<'n> {
 }
 
 impl<'n> JobTexts<'n> {
-    fn proc_exports_in(&self, exports: &'n [blaze_proc_macro::module::Exported]) -> &'n [blaze_scope::resolve::ProcExport<'n>] {
+    fn proc_exports_in(
+        &self,
+        exports: &'n [blaze_proc_macro::module::Exported],
+    ) -> &'n [blaze_scope::resolve::ProcExport<'n>] {
         if exports.is_empty() {
             return &[];
         }
-        self.storage.exports.push_get(exports.iter().map(|export| {
-            let helpers = match export.helpers.as_slice() {
-                [] => "",
-                [one] => one.as_str(),
-                many => self.keep_text(many.join(",")),
-            };
-            blaze_scope::resolve::ProcExport { kind: export.kind, name: export.name.as_str(), helpers }
-        }).collect())
+        self.storage.exports.push_get(
+            exports
+                .iter()
+                .map(|export| {
+                    let helpers = match export.helpers.as_slice() {
+                        [] => "",
+                        [one] => one.as_str(),
+                        many => self.keep_text(many.join(",")),
+                    };
+                    blaze_scope::resolve::ProcExport {
+                        kind: export.kind,
+                        name: export.name.as_str(),
+                        helpers,
+                    }
+                })
+                .collect(),
+        )
     }
 }
 
@@ -855,7 +975,9 @@ mod tests {
         for dir in ["pkg", "pkg/src", "other"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
-        for path in ["pkg/lib.rs", "pkg/helper.rs", "pkg/src/lib.rs", "pkg/data.txt", "other/lib.rs"] {
+        for path in
+            ["pkg/lib.rs", "pkg/helper.rs", "pkg/src/lib.rs", "pkg/data.txt", "other/lib.rs"]
+        {
             std::fs::write(root.join(path), b"").unwrap();
         }
         let text_storage = super::JobTextStorage::default();
@@ -865,7 +987,11 @@ mod tests {
     }
 
     /// A names job of the crate 0 (so its runner key is asked) with no files and `procs`.
-    fn texts<'n>(storage: &'n super::JobTextStorage<'n>, root: &'n Path, procs: Procs<'n>) -> JobTexts<'n> {
+    fn texts<'n>(
+        storage: &'n super::JobTextStorage<'n>,
+        root: &'n Path,
+        procs: Procs<'n>,
+    ) -> JobTexts<'n> {
         JobTexts {
             root,
             storage,
@@ -909,9 +1035,17 @@ mod tests {
         assert_eq!(asked.get(), 0, "a crate whose key is not asked makes no runner");
         assert!(job.proc_macro_key(0).is_none(), "the maker refused: no key");
         assert_eq!(asked.get(), 1, "the first ask makes the runner");
-        assert_eq!(job.runner().err(), Some(WORDS), "the maker's words are the job's refusal (rule 19)");
+        assert_eq!(
+            job.runner().err(),
+            Some(WORDS),
+            "the maker's words are the job's refusal (rule 19)"
+        );
         assert_eq!(asked.get(), 1, "made once: a later ask reads what the first made");
-        assert_eq!(maker.made().and_then(|made| made.as_ref().err().map(AsRef::as_ref)), Some(WORDS), "the command's end reads the same answer");
+        assert_eq!(
+            maker.made().and_then(|made| made.as_ref().err().map(AsRef::as_ref)),
+            Some(WORDS),
+            "the command's end reads the same answer"
+        );
 
         let text_storage = super::JobTextStorage::default();
         let none = texts(&text_storage, root, Procs::None);
@@ -922,7 +1056,10 @@ mod tests {
     }
 
     #[cfg(feature = "sandbox")]
-    fn fake_module(name: &str, macros: std::vec::Vec<blaze_proc_macro::module::Exported>) -> blaze_proc_macro::module::ModuleRecord {
+    fn fake_module(
+        name: &str,
+        macros: std::vec::Vec<blaze_proc_macro::module::Exported>,
+    ) -> blaze_proc_macro::module::ModuleRecord {
         blaze_proc_macro::module::ModuleRecord {
             key: std::string::String::from("deadbeef"),
             name: std::string::String::from(name),
@@ -965,11 +1102,36 @@ mod tests {
                 Ok(fake_module(
                     "askama_macros",
                     std::vec![
-                        Exported { index: 0, kind: ProcKind::Derive, name: "Template".into(), helpers: std::vec!["template".into()] },
-                        Exported { index: 1, kind: ProcKind::Derive, name: "Multi".into(), helpers: std::vec!["alpha".into(), "beta".into()] },
-                        Exported { index: 2, kind: ProcKind::Derive, name: "Bare".into(), helpers: std::vec::Vec::new() },
-                        Exported { index: 3, kind: ProcKind::Attr, name: "route".into(), helpers: std::vec::Vec::new() },
-                        Exported { index: 4, kind: ProcKind::FnLike, name: "sql".into(), helpers: std::vec::Vec::new() },
+                        Exported {
+                            index: 0,
+                            kind: ProcKind::Derive,
+                            name: "Template".into(),
+                            helpers: std::vec!["template".into()]
+                        },
+                        Exported {
+                            index: 1,
+                            kind: ProcKind::Derive,
+                            name: "Multi".into(),
+                            helpers: std::vec!["alpha".into(), "beta".into()]
+                        },
+                        Exported {
+                            index: 2,
+                            kind: ProcKind::Derive,
+                            name: "Bare".into(),
+                            helpers: std::vec::Vec::new()
+                        },
+                        Exported {
+                            index: 3,
+                            kind: ProcKind::Attr,
+                            name: "route".into(),
+                            helpers: std::vec::Vec::new()
+                        },
+                        Exported {
+                            index: 4,
+                            kind: ProcKind::FnLike,
+                            name: "sql".into(),
+                            helpers: std::vec::Vec::new()
+                        },
                     ],
                 )),
             ),
@@ -978,7 +1140,11 @@ mod tests {
                 2,
                 key_missing,
                 "missing_macros",
-                Err(ModuleError::Missing { name: "missing_macros".into(), version: "0.1.0".into(), key: "missing".into() }),
+                Err(ModuleError::Missing {
+                    name: "missing_macros".into(),
+                    version: "0.1.0".into(),
+                    key: "missing".into()
+                }),
             ),
         ]);
 
@@ -992,7 +1158,10 @@ mod tests {
             .proc_exports(0)
             .expect("cached proc-macro exports must not error")
             .expect("cached proc-macro exports must return Some(exports)");
-        assert!(core::ptr::eq(exports.as_ptr(), second.as_ptr()), "repeated proc_exports calls must reuse the cached slice");
+        assert!(
+            core::ptr::eq(exports.as_ptr(), second.as_ptr()),
+            "repeated proc_exports calls must reuse the cached slice"
+        );
         assert_eq!(
             exports,
             &[
@@ -1003,25 +1172,43 @@ mod tests {
                 ProcExport { kind: ProcKind::FnLike, name: "sql", helpers: "" },
             ]
         );
-        assert_eq!(loaded_job.proc_exports(1), Ok(None), "non-own crate index must return Ok(None)");
+        assert_eq!(
+            loaded_job.proc_exports(1),
+            Ok(None),
+            "non-own crate index must return Ok(None)"
+        );
 
         let text_storage = super::JobTextStorage::default();
         let mut empty_job = texts(&text_storage, root, Procs::Made(&runner));
         empty_job.own = Some(1);
-        assert_eq!(empty_job.proc_exports(1), Ok(Some(&[][..])), "loaded module with 0 exports must return Ok(Some(&[]))");
+        assert_eq!(
+            empty_job.proc_exports(1),
+            Ok(Some(&[][..])),
+            "loaded module with 0 exports must return Ok(Some(&[]))"
+        );
 
         let text_storage = super::JobTextStorage::default();
         let mut missing_job = texts(&text_storage, root, Procs::Made(&runner));
         missing_job.own = Some(2);
-        let err = missing_job.proc_exports(2).expect_err("missing registered module must return Err, never Ok(None)");
-        let err2 = missing_job.proc_exports(2).expect_err("cached missing module error must stay Err");
-        assert!(core::ptr::eq(err.as_ptr(), err2.as_ptr()), "repeated proc_exports error calls must reuse the cached message");
+        let err = missing_job
+            .proc_exports(2)
+            .expect_err("missing registered module must return Err, never Ok(None)");
+        let err2 =
+            missing_job.proc_exports(2).expect_err("cached missing module error must stay Err");
+        assert!(
+            core::ptr::eq(err.as_ptr(), err2.as_ptr()),
+            "repeated proc_exports error calls must reuse the cached message"
+        );
         assert!(err.contains("missing_macros"), "error must name the missing macro crate: {err}");
 
         let text_storage = super::JobTextStorage::default();
         let mut unregistered_job = texts(&text_storage, root, Procs::Made(&runner));
         unregistered_job.own = Some(9);
-        assert_eq!(unregistered_job.proc_exports(9), Ok(None), "unregistered crate index must return Ok(None)");
+        assert_eq!(
+            unregistered_job.proc_exports(9),
+            Ok(None),
+            "unregistered crate index must return Ok(None)"
+        );
 
         let text_storage = super::JobTextStorage::default();
         let none_job = texts(&text_storage, root, Procs::None);
@@ -1089,7 +1276,11 @@ pub use askama_macros::Template;
             0,
             runner_key,
             "askama_macros",
-            Err(ModuleError::Missing { name: "askama_macros".into(), version: "0.15.6".into(), key: "missing".into() }),
+            Err(ModuleError::Missing {
+                name: "askama_macros".into(),
+                version: "0.15.6".into(),
+                key: "missing".into()
+            }),
         )]);
 
         let pm_input = CrateInput {
@@ -1102,7 +1293,11 @@ pub use askama_macros::Template;
             cfg: &[],
             script: None,
             deps: &[],
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: true,
+            },
         };
         let consumer_input = CrateInput {
             key: consumer_key,
@@ -1114,12 +1309,14 @@ pub use askama_macros::Template;
             cfg: &[],
             script: None,
             deps: &[("askama_macros", 0)],
-            implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false },
+            implicit: Implicit {
+                std: StdIs::Rust,
+                prelude: Prelude::Rust(edition::Edition::Edition2021),
+                proc_macro: false,
+            },
         };
-        let corrected: [(u32, &str, &str); 2] = [
-            (1, "src/lib.rs", ASKAMA_MACROS_SRC),
-            (2, "src/lib.rs", ASKAMA_SRC),
-        ];
+        let corrected: [(u32, &str, &str); 2] =
+            [(1, "src/lib.rs", ASKAMA_MACROS_SRC), (2, "src/lib.rs", ASKAMA_SRC)];
         let sysroot = Sysroot { core: None, alloc: None, std: None, proc_macro: None };
 
         // 1. Positive case: loaded module provides `Template` (with helper `template`) via `ProcDecls::Module`.
@@ -1129,16 +1326,26 @@ pub use askama_macros::Template;
             let scope_pm = ScopeStorage::default();
             let mut loaded_texts = texts(&text_storage, root, Procs::Made(&runner_loaded));
             loaded_texts.corrected = &corrected;
-            let done_ok = resolve_crate(&pm_input, &[], sysroot, &loaded_texts, 0, &Serial, prepares_pm, &scope_pm).expect("resolve loaded");
-            let template_macro = done_ok
-                .names
-                .tables
-                .macros
-                .values()
-                .find(|src| src.name == "Template")
-                .expect("macro-generated `Template` derive must be declared from module exports");
+            let done_ok = resolve_crate(
+                &pm_input,
+                &[],
+                sysroot,
+                &loaded_texts,
+                0,
+                &Serial,
+                prepares_pm,
+                &scope_pm,
+            )
+            .expect("resolve loaded");
+            let template_macro =
+                done_ok.names.tables.macros.values().find(|src| src.name == "Template").expect(
+                    "macro-generated `Template` derive must be declared from module exports",
+                );
             assert!(
-                matches!(template_macro.body, MacroBody::Proc { kind: ProcKind::Derive, helpers: "template" }),
+                matches!(
+                    template_macro.body,
+                    MacroBody::Proc { kind: ProcKind::Derive, helpers: "template" }
+                ),
                 "expected derive helper `template`, got {:?}",
                 template_macro.body
             );
@@ -1155,9 +1362,19 @@ pub use askama_macros::Template;
             consumer_texts.corrected = &corrected;
             consumer_texts.own = Some(1);
             let dep_ok = blaze_scope::resolve::aligned(&done_ok.record, &scope_c);
-            let consumer_ok = resolve_crate(&consumer_input, &[dep_ok], sysroot, &consumer_texts, 1, &Serial, prepares_c, &scope_c)
-                .expect("resolve consumer against loaded proc-macro");
-            let consumer_root = consumer_ok.names.done.get(&consumer_ok.names.root).expect("consumer root");
+            let consumer_ok = resolve_crate(
+                &consumer_input,
+                &[dep_ok],
+                sysroot,
+                &consumer_texts,
+                1,
+                &Serial,
+                prepares_c,
+                &scope_c,
+            )
+            .expect("resolve consumer against loaded proc-macro");
+            let consumer_root =
+                consumer_ok.names.done.get(&consumer_ok.names.root).expect("consumer root");
             assert!(
                 consumer_root.scope.errors.is_empty(),
                 "pub use askama_macros::Template must resolve with zero errors, got {:?}",
@@ -1173,8 +1390,19 @@ pub use askama_macros::Template;
             let scope_pm = ScopeStorage::default();
             let mut missing_texts = texts(&text_storage, root, Procs::Made(&runner_missing));
             missing_texts.corrected = &corrected;
-            let err = resolve_crate(&pm_input, &[], sysroot, &missing_texts, 0, &Serial, prepares_pm, &scope_pm)
-                .expect_err("missing registered module must fail CrateScope rather than falling back to text");
+            let err = resolve_crate(
+                &pm_input,
+                &[],
+                sysroot,
+                &missing_texts,
+                0,
+                &Serial,
+                prepares_pm,
+                &scope_pm,
+            )
+            .expect_err(
+                "missing registered module must fail CrateScope rather than falling back to text",
+            );
             match err {
                 CrateScopeError::Names(NamesError::ProcExports { krate, why }) => {
                     assert_eq!(krate, "askama_macros");
@@ -1192,7 +1420,17 @@ pub use askama_macros::Template;
             let scope_pm = ScopeStorage::default();
             let mut no_runner_texts = texts(&text_storage, root, Procs::None);
             no_runner_texts.corrected = &corrected;
-            let done_text = resolve_crate(&pm_input, &[], sysroot, &no_runner_texts, 0, &Serial, prepares_pm, &scope_pm).expect("resolve without runner");
+            let done_text = resolve_crate(
+                &pm_input,
+                &[],
+                sysroot,
+                &no_runner_texts,
+                0,
+                &Serial,
+                prepares_pm,
+                &scope_pm,
+            )
+            .expect("resolve without runner");
             assert!(
                 !done_text.names.tables.macros.values().any(|src| src.name == "Template"),
                 "control: without module exports, macro-generated `Template` cannot be parsed from text"
@@ -1204,7 +1442,10 @@ pub use askama_macros::Template;
                 .values()
                 .find(|src| src.name == "only_in_text")
                 .expect("control: without a runner, literal `#[proc_macro]` is parsed from text");
-            assert!(matches!(lit_macro.body, MacroBody::Proc { kind: ProcKind::FnLike, helpers: "" }));
+            assert!(matches!(
+                lit_macro.body,
+                MacroBody::Proc { kind: ProcKind::FnLike, helpers: "" }
+            ));
         }
     }
 }

@@ -5,15 +5,15 @@
 use core::fmt;
 
 use blaze_format::{FormatError, open_as};
-use blaze_ids::id::ContentId;
 use blaze_ids::Hasher;
+use blaze_ids::id::ContentId;
 use blaze_surface::Edition;
 use parser::SyntaxKind;
 
 use crate::build::in_order;
 use crate::form::{
-    Ctx, CtxNode, Lexeme, MAX_TOKENS, Mark, MarkOf, NO_LEXEME, NodeRow, Origin, PAD,
-    TOKENS_SCHEMA, TokenRange, TokensRoot, check_word, lexeme_span, needs_lexeme, wide,
+    Ctx, CtxNode, Lexeme, MAX_TOKENS, Mark, MarkOf, NO_LEXEME, NodeRow, Origin, PAD, TOKENS_SCHEMA,
+    TokenRange, TokensRoot, check_word, lexeme_span, needs_lexeme, wide,
 };
 
 /// The domain of [`Tokens::digest`].
@@ -112,10 +112,7 @@ pub struct Tokens<'a> {
 // Dumping them for each slice makes diagnostics quadratic in the record size.
 impl fmt::Debug for Tokens<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Tokens")
-            .field("offset", &self.offset)
-            .field("len", &self.len)
-            .finish()
+        f.debug_struct("Tokens").field("offset", &self.offset).field("len", &self.len).finish()
     }
 }
 
@@ -143,16 +140,18 @@ impl<'a> Tokens<'a> {
         let groups = root.groups.follow(buffer)?;
 
         let n = lexeme_of.len();
-        let tokens = u32::try_from(n).ok().filter(|&n| n < MAX_TOKENS).ok_or(OpenError::Length {
-            column: Column::Lexemes,
-            found: wide(n),
-            wanted: u64::from(MAX_TOKENS),
-        })?;
+        let tokens =
+            u32::try_from(n).ok().filter(|&n| n < MAX_TOKENS).ok_or(OpenError::Length {
+                column: Column::Lexemes,
+                found: wide(n),
+                wanted: u64::from(MAX_TOKENS),
+            })?;
         let length = |column: Column, found: usize, wanted: usize| match found == wanted {
             true => Ok(()),
             false => Err(OpenError::Length { column, found: wide(found), wanted: wide(wanted) }),
         };
-        let (words, padding) = padded.split_at_checked(n)
+        let (words, padding) = padded
+            .split_at_checked(n)
             .filter(|(_, padding)| padding.len() == PAD)
             .ok_or(OpenError::Length {
                 column: Column::Words,
@@ -229,8 +228,11 @@ impl<'a> Tokens<'a> {
                 row,
                 what: "a context the record's table does not have",
             })?;
-            let kind = check_word(word, edition)
-                .map_err(|what| OpenError::Invalid { column: Column::Words, row, what })?;
+            let kind = check_word(word, edition).map_err(|what| OpenError::Invalid {
+                column: Column::Words,
+                row,
+                what,
+            })?;
             match (needs_lexeme(kind), index) {
                 (true, NO_LEXEME) => {
                     return Err(OpenError::Invalid {
@@ -328,11 +330,13 @@ impl<'a> Tokens<'a> {
         }
 
         // Only a sorted, in-bounds group column can identify the expected fragment bits.
-        crate::form::check_delimiters(words, groups).map_err(|(token, what)| OpenError::Invalid {
-            column: Column::Words, row: u64::from(token), what,
+        crate::form::check_delimiters(words, groups).map_err(|(token, what)| {
+            OpenError::Invalid { column: Column::Words, row: u64::from(token), what }
         })?;
         crate::form::check_groups(words, groups).map_err(|(row, what)| OpenError::Invalid {
-            column: Column::Groups, row: u64::from(row), what,
+            column: Column::Groups,
+            row: u64::from(row),
+            what,
         })?;
 
         Ok(Tokens {
@@ -419,8 +423,11 @@ impl<'a> Tokens<'a> {
 
     /// The parser's word of token `i`, or EOF past the view, even for an interior slice.
     pub fn word(self, i: usize) -> u32 {
-        self.padded.get(..self.len()).and_then(|words| words.get(i))
-            .copied().unwrap_or(parser::Tokens::EOF_WORD)
+        self.padded
+            .get(..self.len())
+            .and_then(|words| words.get(i))
+            .copied()
+            .unwrap_or(parser::Tokens::EOF_WORD)
     }
 
     /// The kind of token `i`, or EOF past the view.
@@ -524,12 +531,12 @@ impl<'a> Tokens<'a> {
         let base = self.offset();
         let end = base + self.len;
         let first = self.groups.partition_point(|group| group.start < base);
-        self.groups.iter().skip(first)
+        self.groups
+            .iter()
+            .skip(first)
             .take_while(move |group| group.start <= end)
             .filter(move |group| group.end <= end)
-            .map(move |group| {
-                TokenRange::new(group.start - base, group.end - base)
-            })
+            .map(move |group| TokenRange::new(group.start - base, group.end - base))
     }
 
     /// The digest of the tokens of `range`: the one digest of expansion-made things (D122 rule
@@ -590,8 +597,8 @@ impl<'a> Tokens<'a> {
         for i in start..end {
             if i > start {
                 let before = i - 1;
-                let integer_dot = self.kind(before) == SyntaxKind::INT_NUMBER
-                    && self.kind(i) == SyntaxKind::DOT;
+                let integer_dot =
+                    self.kind(before) == SyntaxKind::INT_NUMBER && self.kind(i) == SyntaxKind::DOT;
                 if !self.is_joined(before) || integer_dot {
                     out.write_char(' ')?;
                 }

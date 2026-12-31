@@ -4,15 +4,20 @@
 //! compared.
 
 use super::{
-    BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, IntSuffix, Mutbl, Name, PNode, Pat, PatId, Stmt,
-    TestWorld, U32, UintTy, build, variant_pat,
+    BinOp, BindAnn, BodyBuf, CtorKind, Expr, ExprId, IntSuffix, Mutbl, Name, PNode, Pat, PatId,
+    Stmt, TestWorld, U32, UintTy, build, variant_pat,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{MAIN, run_native};
 
 /// A binding with no annotation.
 fn plain(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: false }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: false },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 /// `S(name)` as a pattern, and the binding.
@@ -152,11 +157,14 @@ fn let_chains_while_let_and_let_else_take_the_right_branch() {
     let k_next = if_else(&mut b, last, none, next);
     let k_l = b.local(k);
     let set_k = b.e(Expr::Assign { lhs: k_l, rhs: k_next });
-    let wh = b.while_(wl, &[
-        Stmt::Expr { expr: add_sum, semi: true },
-        Stmt::Expr { expr: add_i, semi: true },
-        Stmt::Expr { expr: set_k, semi: true },
-    ]);
+    let wh = b.while_(
+        wl,
+        &[
+            Stmt::Expr { expr: add_sum, semi: true },
+            Stmt::Expr { expr: add_i, semi: true },
+            Stmt::Expr { expr: set_k, semi: true },
+        ],
+    );
     stmts.push(Stmt::Expr { expr: wh, semi: true });
 
     // let S(z) = q else { return 0 };
@@ -177,7 +185,10 @@ fn let_chains_while_let_and_let_else_take_the_right_branch() {
     let me = b.local(m);
     let brk_m = b.e(Expr::Break { value: Some(me), target: lp });
     let body = b.block(
-        &[Stmt::Let { pat: sm, ty: None, init: Some(n_e), else_: Some(else_m) }, Stmt::Expr { expr: brk_m, semi: true }],
+        &[
+            Stmt::Let { pat: sm, ty: None, init: Some(n_e), else_: Some(else_m) },
+            Stmt::Expr { expr: brk_m, semi: true },
+        ],
         None,
     );
     b.set(lp, Expr::Loop { body });
@@ -186,7 +197,9 @@ fn let_chains_while_let_and_let_else_take_the_right_branch() {
 
     // c1 * 1_000_000 + c2 * 100_000 + c3 * 10_000 + sum * 1_000 + i * 100 + z + r
     let mut total = b.int(0, None);
-    for (local, weight) in [(c1, 1_000_000), (c2, 100_000), (c3, 10_000), (sum, 1_000), (i, 100), (z, 1), (r, 1)] {
+    for (local, weight) in
+        [(c1, 1_000_000), (c2, 100_000), (c3, 10_000), (sum, 1_000), (i, 100), (z, 1), (r, 1)]
+    {
         let le = b.local(local);
         let kw = b.int(weight, None);
         let term = b.bin(BinOp::Mul, le, kw);
@@ -220,11 +233,16 @@ fn if_let_and_let_else_destructure_a_dereferenced_slice() {
     let mut b = BodyBuf::new();
     let Ok(u32_ty) = b.types.intern(U32) else { panic!("u32 interns") };
     let Ok(slice_u32) = b.types.intern(PNode::Slice(u32_ty)) else { panic!("[u32] interns") };
-    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice_u32)) else { panic!("&[u32] interns") };
+    let Ok(ref_slice) = b.types.intern(PNode::Ref(Mutbl::Not, slice_u32)) else {
+        panic!("&[u32] interns")
+    };
 
     // let arr2 = [3u32, 4u32]; let s2: &[u32] = &arr2;
     let arr2 = b.bind("arr2");
-    let (v3, v4) = (b.int(3, Some(IntSuffix::Uint(UintTy::U32))), b.int(4, Some(IntSuffix::Uint(UintTy::U32))));
+    let (v3, v4) = (
+        b.int(3, Some(IntSuffix::Uint(UintTy::U32))),
+        b.int(4, Some(IntSuffix::Uint(UintTy::U32))),
+    );
     let arr2_init = b.array(&[v3, v4]);
     let st0 = Stmt::Let { pat: arr2, ty: None, init: Some(arr2_init), else_: None };
     let s2 = b.bind("s2");

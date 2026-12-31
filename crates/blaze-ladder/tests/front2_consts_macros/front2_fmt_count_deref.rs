@@ -21,7 +21,8 @@ fn shelf() -> String {
 
 fn check_project(text: &str) -> Vec<(String, bool, Vec<String>, Option<String>, Vec<String>)> {
     let shelf = shelf();
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("toolchain at {shelf}: {e}"));
     let files = [("/fmt-count/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("known edition");
     let user = UserCrate {
@@ -37,7 +38,8 @@ fn check_project(text: &str) -> Vec<(String, bool, Vec<String>, Option<String>, 
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let mut out = Vec::new();
     for &(body, _) in bodies.iter() {
@@ -46,8 +48,10 @@ fn check_project(text: &str) -> Vec<(String, bool, Vec<String>, Option<String>, 
             BodyRef::Member { name, .. } => name.to_string(),
         };
         let (types, borrows) = world.check_borrows(body);
-        let type_diags: Vec<String> = types.diagnostics.iter().map(|d| d.code.to_string()).collect();
-        let borrow_findings: Vec<String> = borrows.findings.iter().map(|d| d.code.to_string()).collect();
+        let type_diags: Vec<String> =
+            types.diagnostics.iter().map(|d| d.code.to_string()).collect();
+        let borrow_findings: Vec<String> =
+            borrows.findings.iter().map(|d| d.code.to_string()).collect();
         let refused = borrows.refused.map(|r| format!("{r:?}"));
         out.push((name, types.is_clean(), type_diags, refused, borrow_findings));
     }
@@ -195,7 +199,8 @@ fn main() {}
     }
 }
 
-const NO_CORE_PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const NO_CORE_PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 #[test]
 fn format_args_count_deref_runs_with_expected_output() {
@@ -346,8 +351,8 @@ pub extern "C" fn main() -> i32 {
         shelf: None,
         overflow: blaze_build::OverflowChecks::On,
     };
-    let status = run(&files, "src/main.rs", None, new)
-        .unwrap_or_else(|e| panic!("build/run failed: {e}"));
+    let status =
+        run(&files, "src/main.rs", None, new).unwrap_or_else(|e| panic!("build/run failed: {e}"));
     // 4 + 4 + 4 + 5 + 6 + 9 (counts = 32) + (70 + 6 = 76) + (71 + 6 = 77) = 185.
     assert_eq!(status, 185);
 }

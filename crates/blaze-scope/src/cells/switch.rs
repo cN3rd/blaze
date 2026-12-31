@@ -1,8 +1,8 @@
 //! Drive macro expansion as the cells resolve each call, then write the module scopes.
 
-use hashbrown::HashMap;
-use blaze_ids::id::ItemKey;
 use crate::resolve::ScopeStorage;
+use blaze_ids::id::ItemKey;
+use hashbrown::HashMap;
 
 use blaze_surface::{ScopeBuilder, ScopeView};
 
@@ -21,12 +21,18 @@ pub(super) const MOST_ROUNDS: u32 = 64;
 /// Why the cell core wrote no scopes for a crate, naming the thing.
 #[derive(Clone, Debug)]
 pub enum Unwritten {
-    TextualLimit { module: ItemKey },
+    TextualLimit {
+        module: ItemKey,
+    },
     Load(CellError),
     Run(CellError),
     /// A module with `count` imports or calls the core holds as outside what it follows, or
     /// left undecided: its scope would not be the answer (rule 3: refused, never guessed).
-    Unknown { module: ItemKey, count: u32, why: &'static str },
+    Unknown {
+        module: ItemKey,
+        count: u32,
+        why: &'static str,
+    },
     /// Made modules kept appearing past [`MOST_ROUNDS`] rounds.
     Rounds,
     /// D116's equality check (asked by the driver's [`crate::task::Par::decide_check`]) stopped.
@@ -41,13 +47,20 @@ pub enum Unwritten {
 impl core::fmt::Display for Unwritten {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Unwritten::TextualLimit { module } => write!(f, "module {module:?}: textual cut exceeds the record limit"),
+            Unwritten::TextualLimit { module } => {
+                write!(f, "module {module:?}: textual cut exceeds the record limit")
+            }
             Unwritten::Load(e) => write!(f, "the cell core's load: {e}"),
             Unwritten::Run(e) => write!(f, "the cell core's run: {e}"),
             Unwritten::Unknown { module, count, why } => {
-                write!(f, "module {module:?}: {count} imports or macro calls the cell core does not follow or left undecided ({why})")
+                write!(
+                    f,
+                    "module {module:?}: {count} imports or macro calls the cell core does not follow or left undecided ({why})"
+                )
             }
-            Unwritten::Rounds => write!(f, "made modules kept appearing past {MOST_ROUNDS} rounds of the cell core"),
+            Unwritten::Rounds => {
+                write!(f, "made modules kept appearing past {MOST_ROUNDS} rounds of the cell core")
+            }
             Unwritten::Decide(e) => write!(f, "{e}"),
             Unwritten::Groups(e) => write!(f, "{e}"),
             Unwritten::Member(r) => write!(f, "the one-group solve is refused: {r:?}"),
@@ -113,9 +126,14 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         let read = |k: ItemKey| only.map_or(true, |o| o.holds(k));
         // Every other module of the crate from its group's record when a member first reads it,
         // its scope kept to be written as it was.
-        let records = only.map(|o| OutsideRecords { o, alloc: bump, recorded: core::cell::RefCell::new(Vec::new()) });
+        let records = only.map(|o| OutsideRecords {
+            o,
+            alloc: bump,
+            recorded: core::cell::RefCell::new(Vec::new()),
+        });
         part(NamesPart::Load);
-        let mut c = Cells::load_reading(facts, root, Some(&deps), super::CellPlant::None, &read).map_err(Unwritten::Load)?;
+        let mut c = Cells::load_reading(facts, root, Some(&deps), super::CellPlant::None, &read)
+            .map_err(Unwritten::Load)?;
         // A driver's control of its oracle (task/fill.rs `Par::decide_plant`): the plant is read by
         // the on-demand walk alone (decide.rs), so the whole solve below is unchanged by it.
         if check.is_some() && plant == crate::task::DecidePlant::CachesOpenCycle {
@@ -160,7 +178,8 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
             // A made module outside the members (a block of a body outside, a module an expansion
             // outside wrote) is answered from its group's record, as a walked one is.
             part(NamesPart::Load);
-            let (_, outside) = c.load_more_reading(facts, extra, places, &read).map_err(Unwritten::Load)?;
+            let (_, outside) =
+                c.load_more_reading(facts, extra, places, &read).map_err(Unwritten::Load)?;
             if only.is_some() {
                 part(NamesPart::Outside);
                 c.pend(outside.iter().copied());
@@ -185,12 +204,23 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         let mut at = Vec::new();
         cut_sites(&mut sites, &mut at);
         let mut cuts = Vec::new();
-        let ix = c.write_index_at(&sites, &mut at, &mut cuts).map_err(|module| Unwritten::TextualLimit { module })?;
+        let ix = c
+            .write_index_at(&sites, &mut at, &mut cuts)
+            .map_err(|module| Unwritten::TextualLimit { module })?;
         let mut keys: Vec<ItemKey> = Vec::with_capacity(c.modules.len());
-        keys.extend(c.modules.iter().filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX).map(|m| m.key));
+        keys.extend(
+            c.modules
+                .iter()
+                .filter(|m| !m.foreign && !m.unread && m.text != FragId::MAX)
+                .map(|m| m.key),
+        );
         keys.sort_unstable();
         let extra_recorded = records.as_ref().map_or(0, |r| r.recorded.borrow().len());
-        let mut done: HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState> = HashMap::with_capacity_and_hasher(keys.len() + extra_recorded, foldhash::fast::FixedState::default());
+        let mut done: HashMap<ItemKey, Resolved<&'a str>, foldhash::fast::FixedState> =
+            HashMap::with_capacity_and_hasher(
+                keys.len() + extra_recorded,
+                foldhash::fast::FixedState::default(),
+            );
         let batch_scopes = par_workers > 1 && keys.len() >= 16;
         if batch_scopes {
             let mut built_scopes: Vec<Option<(ItemKey, ScopeBuilder<&'a str>, u32)>> =
@@ -207,7 +237,11 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
             for entry in built_scopes {
                 let Some((k, scope, unknown)) = entry else { continue };
                 if unknown > 0 {
-                    return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
+                    return Err(Unwritten::Unknown {
+                        module: k,
+                        count: unknown,
+                        why: c.first_unknown(&ix, k),
+                    });
                 }
                 done.insert(k, Resolved { scope });
             }
@@ -215,7 +249,11 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
             for &k in keys.iter() {
                 let Some((scope, unknown)) = ({ c.scope(&ix, k) }) else { continue };
                 if unknown > 0 {
-                    return Err(Unwritten::Unknown { module: k, count: unknown, why: c.first_unknown(&ix, k) });
+                    return Err(Unwritten::Unknown {
+                        module: k,
+                        count: unknown,
+                        why: c.first_unknown(&ix, k),
+                    });
                 }
                 done.insert(k, Resolved { scope });
             }
@@ -248,14 +286,20 @@ pub(crate) fn solve_and_write<'a, F: ScopeFacts<Name = &'a str>, P: crate::task:
         let own = |k: ItemKey| -> Result<blaze_ids::id::ContentId, super::GroupsError> {
             let fail = |error| super::GroupsError::Own { module: k, error };
             let info = facts.module(k).map_err(|e| fail(super::OwnError::Facts(e)))?;
-            let bytes = facts.with_decls(k, |decls| decls.write(k, &info))
+            let bytes = facts
+                .with_decls(k, |decls| decls.write(k, &info))
                 .map_err(|e| fail(super::OwnError::Facts(e)))?
                 .map_err(|e| fail(super::OwnError::Write(e)))?;
             Ok(super::groups::own_digest(&bytes))
         };
         // A one-group solve writes its members' groups alone.
         part(NamesPart::Groups);
-        let groups = if groups { c.groups(&|k| read(k) && done.contains_key(&k), &own, &done).map_err(Unwritten::Groups)? } else { Vec::new() };
+        let groups = if groups {
+            c.groups(&|k| read(k) && done.contains_key(&k), &own, &done)
+                .map_err(Unwritten::Groups)?
+        } else {
+            Vec::new()
+        };
         let used_dep_prefixes = c.used_dep_prefixes();
         if let Some(r) = c.member_refusal.take() {
             return Err(Unwritten::Member(r));
@@ -310,11 +354,17 @@ struct OutsideRecords<'r, 'a> {
 }
 
 impl<'a> super::Outside<&'a str> for OutsideRecords<'_, 'a> {
-    fn fill(&self, key: ItemKey, into: &mut super::Filled<&'a str>) -> Result<Option<blaze_ids::id::ContentId>, MemberRefusal> {
+    fn fill(
+        &self,
+        key: ItemKey,
+        into: &mut super::Filled<&'a str>,
+    ) -> Result<Option<blaze_ids::id::ContentId>, MemberRefusal> {
         let Some(g) = self.o.records.group_of(key) else { return Ok(None) };
-        let scope = g.scope_of(key).map_err(|error| MemberRefusal::Record { module: key, error })?;
+        let scope =
+            g.scope_of(key).map_err(|error| MemberRefusal::Record { module: key, error })?;
         let globs = g.globs_of(key).ok_or(MemberRefusal::NoGlobsCell { module: key })?;
-        let view = ScopeView::read(crate::resolve::aligned(scope, self.alloc)).map_err(|error| MemberRefusal::Scope { module: key, error })?;
+        let view = ScopeView::read(crate::resolve::aligned(scope, self.alloc))
+            .map_err(|error| MemberRefusal::Scope { module: key, error })?;
         into.macro_exports = view.macro_exports().next().is_some();
         into.bindings.extend(view.bindings());
         into.globs.extend(view.globs());

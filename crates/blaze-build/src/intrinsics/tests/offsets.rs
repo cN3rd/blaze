@@ -24,13 +24,31 @@ fn written_at(env: &mut Env, which: Which, generics: &[GenericArg], ret: PTy, by
     let f = func(&[Ty::I32, Ty::I64], &[Ty::I32], |b, a| {
         let slot = b.slot(32, 2, SlotKind::Temp);
         let base = b.slot_addr(slot);
-        let c = Call { which, generics, args: &[Arg::Scalar(base), Arg::Scalar(a[1])], ret, site: None };
+        let c = Call {
+            which,
+            generics,
+            args: &[Arg::Scalar(base), Arg::Scalar(a[1])],
+            ret,
+            site: None,
+        };
         let at = scalar(env.built(b, &c));
-        let c = Call { which: Which::WriteViaMove, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(at), Arg::Scalar(a[0])], ret: unit, site: None };
+        let c = Call {
+            which: Which::WriteViaMove,
+            generics: &[GenericArg::Ty(u32_)],
+            args: &[Arg::Scalar(at), Arg::Scalar(a[0])],
+            ret: unit,
+            site: None,
+        };
         env.built(b, &c);
         let byte = b.iconst(Ty::I64, byte);
         let expected = b.ptr_add(Flags::NONE, base, byte);
-        let c = Call { which: Which::ReadViaCopy, generics: &[GenericArg::Ty(u32_)], args: &[Arg::Scalar(expected)], ret: u32_, site: None };
+        let c = Call {
+            which: Which::ReadViaCopy,
+            generics: &[GenericArg::Ty(u32_)],
+            args: &[Arg::Scalar(expected)],
+            ret: u32_,
+            site: None,
+        };
         vec![scalar(env.built(b, &c))]
     });
     eval(&f, &[0xdead_beef, 2])[0]
@@ -46,17 +64,41 @@ fn offset_intrinsics_step_by_the_element_their_signature_names() {
     let p_p_u32 = env.g.n(PNode::Ptr(Mutbl::Not, p_u32));
 
     // `arith_offset<T>`: T = u32, two elements of 4 bytes.
-    assert_eq!(written_at(&mut env, Which::ArithOffset, &[GenericArg::Ty(u32_)], p_u32, 8), 0xdead_beef);
+    assert_eq!(
+        written_at(&mut env, Which::ArithOffset, &[GenericArg::Ty(u32_)], p_u32, 8),
+        0xdead_beef
+    );
     // `arith_offset<T>`: T = *const u32, two elements of 8 bytes (never the pointee's 4).
-    assert_eq!(written_at(&mut env, Which::ArithOffset, &[GenericArg::Ty(p_u32)], p_p_u32, 16), 0xdead_beef);
+    assert_eq!(
+        written_at(&mut env, Which::ArithOffset, &[GenericArg::Ty(p_u32)], p_p_u32, 16),
+        0xdead_beef
+    );
     // `offset<Ptr, Delta>`: Ptr = *const u32, the pointee's 4 bytes twice.
-    assert_eq!(written_at(&mut env, Which::Offset, &[GenericArg::Ty(p_u32), GenericArg::Ty(isize_)], p_u32, 8), 0xdead_beef);
+    assert_eq!(
+        written_at(
+            &mut env,
+            Which::Offset,
+            &[GenericArg::Ty(p_u32), GenericArg::Ty(isize_)],
+            p_u32,
+            8
+        ),
+        0xdead_beef
+    );
 
     // `offset`'s generic 0 must be a pointer (`Ptr: BuiltinDeref`): a `u32` there is refused.
     let mut b = Builder::<Full>::new(64);
     let p = b.iconst(Ty::I64, 0);
     let d = b.iconst(Ty::I64, 2);
-    let c = Call { which: Which::Offset, generics: &[GenericArg::Ty(u32_), GenericArg::Ty(isize_)], args: &[Arg::Scalar(p), Arg::Scalar(d)], ret: u32_, site: None };
+    let c = Call {
+        which: Which::Offset,
+        generics: &[GenericArg::Ty(u32_), GenericArg::Ty(isize_)],
+        args: &[Arg::Scalar(p), Arg::Scalar(d)],
+        ret: u32_,
+        site: None,
+    };
     let error = rejected(env.call(&mut b, &c));
-    assert_eq!(error.to_string(), "intrinsic `offset`: a generic argument that should be a pointer is not one");
+    assert_eq!(
+        error.to_string(),
+        "intrinsic `offset`: a generic argument that should be a pointer is not one"
+    );
 }

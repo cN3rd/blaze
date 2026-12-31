@@ -46,37 +46,47 @@ pub(super) enum Message<'a> {
 impl Owned {
     fn message(&self) -> Message<'_> {
         match self {
-            Owned::Need { need, thread } => Message::Up(Up::Need { need: *need, thread: Thread(*thread) }),
+            Owned::Need { need, thread } => {
+                Message::Up(Up::Need { need: *need, thread: Thread(*thread) })
+            }
             Owned::Declare { pairs } => Message::Down(Down::Declare { pairs: List::of(pairs) }),
             Owned::Publish { slot, optimized, record } => Message::Down(Down::Publish {
                 slot: Slot(*slot),
                 tier: if *optimized { Tier::Optimized } else { Tier::Zero },
                 record: RecordId(*record),
             }),
-            Owned::Positioned { slot, optimized, record, values } => Message::Down(Down::Positioned {
-                slot: Slot(*slot),
-                tier: if *optimized { Tier::Optimized } else { Tier::Zero },
-                record: RecordId(*record),
-                values,
-            }),
-            Owned::Hooks { slot, kind } => Message::Down(Down::Hooks { slot: Slot(*slot), kind: *kind }),
+            Owned::Positioned { slot, optimized, record, values } => {
+                Message::Down(Down::Positioned {
+                    slot: Slot(*slot),
+                    tier: if *optimized { Tier::Optimized } else { Tier::Zero },
+                    record: RecordId(*record),
+                    values,
+                })
+            }
+            Owned::Hooks { slot, kind } => {
+                Message::Down(Down::Hooks { slot: Slot(*slot), kind: *kind })
+            }
             Owned::Promote { slot, record, inlined, values } => Message::Down(Down::Promote {
                 slot: Slot(*slot),
                 record: RecordId(*record),
                 inlined: List::of(inlined),
                 values,
             }),
-            Owned::Bytes { record, at, total, part } => Message::Down(Down::Bytes { record: RecordId(*record), at: *at, total: *total, part }),
+            Owned::Bytes { record, at, total, part } => Message::Down(Down::Bytes {
+                record: RecordId(*record),
+                at: *at,
+                total: *total,
+                part,
+            }),
             Owned::SlotSig { pairs } => Message::Down(Down::SlotSig { pairs: List::of(pairs) }),
             Owned::PatchSlot { txn, binds, together } => Message::Down(Down::PatchSlot {
                 txn: Txn(*txn),
                 binds: List::of(binds),
                 together: *together,
             }),
-            Owned::UpdateBlob { asset_id, bytes } => Message::Down(Down::UpdateBlob {
-                asset_id: *asset_id,
-                bytes,
-            }),
+            Owned::UpdateBlob { asset_id, bytes } => {
+                Message::Down(Down::UpdateBlob { asset_id: *asset_id, bytes })
+            }
             Owned::Failed { need, why } => {
                 let why = match why {
                     OwnedFailure::Unresolved => Failure::Unresolved,
@@ -125,20 +135,33 @@ fn owned(tape: &Tape) -> Owned {
         0 => Owned::Need { need: need(tape), thread: number(tape) },
         1 => {
             let count = usize::try_from(tape.below(5, "pairs")).expect("bounded draw");
-            let pairs = (0..count).map(|_| Declared { symbol: Symbol(bytes32(tape)), slot: Slot(small(tape)) }).collect();
+            let pairs = (0..count)
+                .map(|_| Declared { symbol: Symbol(bytes32(tape)), slot: Slot(small(tape)) })
+                .collect();
             Owned::Declare { pairs }
         }
-        2 => Owned::Publish { slot: small(tape), optimized: tape.coin("optimized"), record: bytes32(tape) },
+        2 => Owned::Publish {
+            slot: small(tape),
+            optimized: tape.coin("optimized"),
+            record: bytes32(tape),
+        },
         3 => Owned::Positioned {
             slot: small(tape),
             optimized: tape.coin("optimized"),
             record: bytes32(tape),
-            values: (0..tape.range(1..8, "position fields")).flat_map(|_| small(tape).max(1).to_le_bytes()).collect(),
+            values: (0..tape.range(1..8, "position fields"))
+                .flat_map(|_| small(tape).max(1).to_le_bytes())
+                .collect(),
         },
         4 => Owned::Hooks {
             slot: small(tape),
-            kind: [HookKind::Plain, HookKind::Count, HookKind::Mark, HookKind::Hook, HookKind::Span]
-                [tape.index(5, "hook kind")],
+            kind: [
+                HookKind::Plain,
+                HookKind::Count,
+                HookKind::Mark,
+                HookKind::Hook,
+                HookKind::Span,
+            ][tape.index(5, "hook kind")],
         },
         5 => {
             let count = usize::try_from(tape.below(5, "inlined")).expect("bounded draw");
@@ -147,13 +170,17 @@ fn owned(tape: &Tape) -> Owned {
                 slot: small(tape),
                 record: bytes32(tape),
                 inlined,
-                values: (0..tape.below(4, "values")).flat_map(|_| small(tape).to_le_bytes()).collect(),
+                values: (0..tape.below(4, "values"))
+                    .flat_map(|_| small(tape).to_le_bytes())
+                    .collect(),
             }
         }
         6 => {
             // A part of shape the decode takes: not empty, within its total, a total within
             // BYTES_RECORD_MOST (wire/bytes.rs).
-            let part: Vec<u8> = (0..tape.range(1..40, "part")).map(|_| u8::try_from(tape.below(256, "byte")).expect("bounded draw")).collect();
+            let part: Vec<u8> = (0..tape.range(1..40, "part"))
+                .map(|_| u8::try_from(tape.below(256, "byte")).expect("bounded draw"))
+                .collect();
             let at = tape.below(1 << 20, "at");
             let total = at + crate::wide(part.len()) + tape.below(1 << 20, "after");
             Owned::Bytes { record: bytes32(tape), at, total, part }
@@ -177,8 +204,9 @@ fn owned(tape: &Tape) -> Owned {
             Owned::PatchSlot { txn: number(tape), binds, together: tape.coin("together") }
         }
         9 => {
-            let bytes: Vec<u8> =
-                (0..tape.below(40, "blob")).map(|_| u8::try_from(tape.below(256, "byte")).expect("bounded draw")).collect();
+            let bytes: Vec<u8> = (0..tape.below(40, "blob"))
+                .map(|_| u8::try_from(tape.below(256, "byte")).expect("bounded draw"))
+                .collect();
             Owned::UpdateBlob { asset_id: number(tape), bytes }
         }
         _ => {
@@ -186,7 +214,9 @@ fn owned(tape: &Tape) -> Owned {
                 0 => OwnedFailure::Unresolved,
                 1 => OwnedFailure::Refused(bytes32(tape)),
                 2 => OwnedFailure::Panicked,
-                3 => OwnedFailure::NotBuilt(["", "a", "unsized locals", "ünïcode"][tape.index(4, "what")].to_owned()),
+                3 => OwnedFailure::NotBuilt(
+                    ["", "a", "unsized locals", "ünïcode"][tape.index(4, "what")].to_owned(),
+                ),
                 _ => OwnedFailure::Overran(number(tape)),
             };
             Owned::Failed { need: need(tape), why }
@@ -234,7 +264,10 @@ fn every_run_message_round_trips_and_every_cut_is_refused() {
             }
         }
         // Not a patch-protocol message either.
-        assert!(Ask::decode(item).is_err(), "a run message read as the patch protocol's: {owned:?}");
+        assert!(
+            Ask::decode(item).is_err(),
+            "a run message read as the patch protocol's: {owned:?}"
+        );
         for cut in 0..item.len() {
             assert!(
                 Up::decode(&item[..cut]).is_err() && Down::decode(&item[..cut]).is_err(),
@@ -249,12 +282,16 @@ fn every_run_message_round_trips_and_every_cut_is_refused() {
 fn partial_position_words_are_refused_at_the_byte_string() {
     for len in 1..4 {
         let values = &[0; 4][..len];
-        let down = Down::Positioned { slot: Slot(1), tier: Tier::Zero, record: RecordId([0; 32]), values };
+        let down =
+            Down::Positioned { slot: Slot(1), tier: Tier::Zero, record: RecordId([0; 32]), values };
         let frame = encoded(&Message::Down(down), 1);
         let item = &frame[4..];
         assert_eq!(
             Down::decode(item),
-            Err(WireError::Range { at: item.len() - len - 1, what: "source positions must be whole u32 values" })
+            Err(WireError::Range {
+                at: item.len() - len - 1,
+                what: "source positions must be whole u32 values"
+            })
         );
     }
 }
@@ -262,7 +299,7 @@ fn partial_position_words_are_refused_at_the_byte_string() {
 /// `Need { need: Slot(3), thread: 7 }` under id 1, byte for byte: `{id, run, body}` with its
 /// keys in the order of their encodings.
 const NEED: [u8; 46] = [
-    0, 0, 0, 42, // the frame's length
+    0, 0, 0, 42,   // the frame's length
     0xa3, // a map of 3
     0x62, b'i', b'd', 0x01, //
     0x63, b'r', b'u', b'n', 0x07, // the run schema
@@ -312,7 +349,9 @@ fn what_is_not_a_run_message_is_refused_by_name() {
 
     // A need by a symbol of 31 bytes.
     let mut short = Vec::new();
-    Up::Need { need: Needed::Symbol(Symbol([9; 32])), thread: Thread(7) }.encode(1, &mut short).expect("a frame");
+    Up::Need { need: Needed::Symbol(Symbol([9; 32])), thread: Thread(7) }
+        .encode(1, &mut short)
+        .expect("a frame");
     let item = &short[4..];
     let at = item.windows(2).position(|it| it == [0x58, 32]).expect("the symbol's head");
     let mut cut_symbol = item[..at].to_vec();
@@ -402,23 +441,28 @@ fn guest_reports_only_the_escaping_string_and_resumes_the_original_panic() {
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 
     let mut reports = Vec::new();
-    let returned = blaze_test_entry!(|| {
-        assert!(catch_unwind(|| panic!("caught")).is_err());
-        42
-    }, |text: &str| reports.push(text.to_owned()));
+    let returned = blaze_test_entry!(
+        || {
+            assert!(catch_unwind(|| panic!("caught")).is_err());
+            42
+        },
+        |text: &str| reports.push(text.to_owned())
+    );
     assert_eq!(returned, 42);
     assert!(reports.is_empty());
 
     let long = "x".repeat(PANIC_PAYLOAD_MAX + 1);
     let escaped = catch_unwind(AssertUnwindSafe(|| {
         blaze_test_entry!(|| panic_any(long.clone()), |text: &str| reports.push(text.to_owned()))
-    })).expect_err("the guest must resume the panic");
+    }))
+    .expect_err("the guest must resume the panic");
     assert_eq!(escaped.downcast_ref::<String>(), Some(&long));
     assert_eq!(reports, [long]);
 
     let opaque = catch_unwind(AssertUnwindSafe(|| {
         blaze_test_entry!(|| panic_any(17u32), |text: &str| reports.push(text.to_owned()))
-    })).expect_err("non-string panic");
+    }))
+    .expect_err("non-string panic");
     assert_eq!(opaque.downcast_ref::<u32>(), Some(&17));
     assert_eq!(reports.len(), 1);
 }

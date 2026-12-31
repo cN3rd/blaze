@@ -10,10 +10,8 @@ use std::{format, string::String};
 use blaze_ids::id::{ContentId, ItemKey};
 use blaze_sim::{Broke, Config, Tape};
 
-use crate::policy::{
-    EffectSet, LoweringMode,
-};
 use crate::infer::Plant;
+use crate::policy::{EffectSet, LoweringMode};
 use crate::{
     AllInvariant, DefaultNames, IntTy, Mutability, Node, Out, Region, Ty, TyCx, Tys, UintTy,
     VarKind, decimal, print,

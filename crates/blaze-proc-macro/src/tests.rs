@@ -24,11 +24,26 @@ use crate::{
 const EDITION: Edition = Edition::E2021;
 const CALL_FILE_SHOWN: &str = "crates/a/src/lib.rs";
 
-fn hook<'r>(runtime: &'r Runtime, records: &'r DirStore, limits: Limits, comptime_patch: crate::hook::ComptimePatch) -> crate::hook::ProcMacros<'r> {
-    crate::hook::ProcMacros::new(crate::hook::ProcMacrosOpts { runtime, store: records, limits, comptime_patch })
+fn hook<'r>(
+    runtime: &'r Runtime,
+    records: &'r DirStore,
+    limits: Limits,
+    comptime_patch: crate::hook::ComptimePatch,
+) -> crate::hook::ProcMacros<'r> {
+    crate::hook::ProcMacros::new(crate::hook::ProcMacrosOpts {
+        runtime,
+        store: records,
+        limits,
+        comptime_patch,
+    })
 }
 
-fn keep(store: &DirStore, base: blaze_ids::ContentId, package: &Package, produced: &Produced) -> Result<(), RecordError> {
+fn keep(
+    store: &DirStore,
+    base: blaze_ids::ContentId,
+    package: &Package,
+    produced: &Produced,
+) -> Result<(), RecordError> {
     let results = table::open(store, table::crate_name(package))?;
     let verdicts = table::Verdicts::of(&results);
     results.insert(base, produced)?;
@@ -36,7 +51,12 @@ fn keep(store: &DirStore, base: blaze_ids::ContentId, package: &Package, produce
     Ok(())
 }
 
-fn find(store: &DirStore, base: &blaze_ids::ContentId, package: &Package, edition: Edition) -> Result<Option<Produced>, RecordError> {
+fn find(
+    store: &DirStore,
+    base: &blaze_ids::ContentId,
+    package: &Package,
+    edition: Edition,
+) -> Result<Option<Produced>, RecordError> {
     let results = table::open(store, table::crate_name(package))?;
     let verdicts = table::Verdicts::of(&results);
     results.find(base, package, &verdicts, Some(CALL_FILE_SHOWN), edition)
@@ -49,7 +69,8 @@ fn records_at(store: &Path) -> DirStore {
 fn folder(name: &str) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("blaze-proc-macro-{name}-{}-{n}", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("blaze-proc-macro-{name}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
     std::fs::create_dir_all(&path).required("a temporary folder");
     path
@@ -57,7 +78,10 @@ fn folder(name: &str) -> PathBuf {
 
 fn package(root: &Path, env: &[(&str, &str)]) -> Arc<Package> {
     let vars = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-    Arc::new(Package::new(Files::Folder(root.to_owned()), PackageEnv::set_only(vars).required("env")).required("package"))
+    Arc::new(
+        Package::new(Files::Folder(root.to_owned()), PackageEnv::set_only(vars).required("env"))
+            .required("package"),
+    )
 }
 
 fn demo_export() -> Exported {
@@ -72,7 +96,8 @@ fn proc_def(krate: blaze_ids::id::CrateItemKey, name: &str) -> blaze_expand::Mac
         local_inner: blaze_expand::LocalInner::No,
         transparency: None,
     };
-    blaze_expand::MacroDefinition::proc_macro(krate, ProcKind::FnLike, name, &[], at).required("a definition")
+    blaze_expand::MacroDefinition::proc_macro(krate, ProcKind::FnLike, name, &[], at)
+        .required("a definition")
 }
 
 /// Mock native proc-macro: writes an empty token stream (`Ok(None)` = `[0, 1]`).
@@ -140,16 +165,21 @@ unsafe extern "C-unwind" fn mock_env_and_cwd_expand(
 ) -> u32 {
     let foo = b"FOO";
     // SAFETY: Valid host callback table and `foo` slice.
-    let need = unsafe { ((*cb).env_var)((*cb).ctx, foo.as_ptr(), foo.len(), core::ptr::null_mut(), 0) };
+    let need =
+        unsafe { ((*cb).env_var)((*cb).ctx, foo.as_ptr(), foo.len(), core::ptr::null_mut(), 0) };
     assert!(need >= 0, "FOO must be set, got {need}");
     let mut foo_buf = vec![0u8; usize::try_from(need).required("non-negative")];
     // SAFETY: `foo_buf` has exact capacity `need`.
-    let got = unsafe { ((*cb).env_var)((*cb).ctx, foo.as_ptr(), foo.len(), foo_buf.as_mut_ptr(), foo_buf.len()) };
+    let got = unsafe {
+        ((*cb).env_var)((*cb).ctx, foo.as_ptr(), foo.len(), foo_buf.as_mut_ptr(), foo_buf.len())
+    };
     assert_eq!(got, need);
 
     let unset = b"UNSET_VAR";
     // SAFETY: Valid host callback table and `unset` slice.
-    let missing = unsafe { ((*cb).env_var)((*cb).ctx, unset.as_ptr(), unset.len(), core::ptr::null_mut(), 0) };
+    let missing = unsafe {
+        ((*cb).env_var)((*cb).ctx, unset.as_ptr(), unset.len(), core::ptr::null_mut(), 0)
+    };
     assert_eq!(missing, -1, "UNSET_VAR must return -1");
 
     // SAFETY: The live host accepts a null destination for a zero-capacity query.
@@ -191,7 +221,8 @@ unsafe extern "C-unwind" fn mock_unknown_env_expand(
 ) -> u32 {
     let name = b"SECRET_HOST_VAR";
     // SAFETY: The host accepts null for a zero-capacity query and name is live.
-    let _ = unsafe { ((*cb).env_var)((*cb).ctx, name.as_ptr(), name.len(), core::ptr::null_mut(), 0) };
+    let _ =
+        unsafe { ((*cb).env_var)((*cb).ctx, name.as_ptr(), name.len(), core::ptr::null_mut(), 0) };
     0
 }
 
@@ -321,11 +352,26 @@ fn native_callbacks_empty_stream_round_trip() {
     let root = folder("native-empty");
     let pkg = package(&root, &[]);
     let input = lex("struct A;", EDITION).required("lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     // SAFETY: `mock_empty_expand` obeys `NativeExpandFn`.
     let ran = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_empty_expand, core::ptr::null(), &demo_export(), &call, EDITION, pkg, Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_empty_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                pkg,
+                Limits::STANDARD,
+            )
             .required("empty stream succeeds")
     };
     assert!(ran.produced.tokens.is_empty());
@@ -339,15 +385,31 @@ fn native_callbacks_ts_from_str_dispatch_and_reply_round_trip() {
     let root = folder("native-ts-from-str");
     let pkg = package(&root, &[]);
     let input = lex("struct A;", EDITION).required("lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     // SAFETY: `mock_ts_from_str_expand` obeys `NativeExpandFn`.
     let ran = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_ts_from_str_expand, core::ptr::null(), &demo_export(), &call, EDITION, pkg, Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_ts_from_str_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                pkg,
+                Limits::STANDARD,
+            )
             .required("TsFromStr round trip succeeds")
     };
     assert_eq!(ran.requests, 1);
-    let texts: Vec<&str> = (0..ran.produced.tokens.len()).map(|i| ran.produced.tokens.text_at(i)).collect();
+    let texts: Vec<&str> =
+        (0..ran.produced.tokens.len()).map(|i| ran.produced.tokens.text_at(i)).collect();
     assert_eq!(texts, ["pub", "const", "ANSWER", "", "u32", "", "42", ""]);
 }
 
@@ -357,16 +419,33 @@ fn native_callbacks_env_var_reads_and_refuses_unknown_env() {
     let root = folder("native-env-cwd");
     let pkg = package(&root, &[("FOO", "hello_native")]);
     let input = lex("struct A;", EDITION).required("lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     // SAFETY: `mock_env_and_cwd_expand` obeys `NativeExpandFn`.
     let ran = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_env_and_cwd_expand, core::ptr::null(), &demo_export(), &call, EDITION, pkg, Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_env_and_cwd_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                pkg,
+                Limits::STANDARD,
+            )
             .required("env + cwd round trip succeeds")
     };
-    let texts: Vec<&str> = (0..ran.produced.tokens.len()).map(|i| ran.produced.tokens.text_at(i)).collect();
+    let texts: Vec<&str> =
+        (0..ran.produced.tokens.len()).map(|i| ran.produced.tokens.text_at(i)).collect();
     assert!(texts.contains(&"hello_native"), "{texts:?}");
-    let subjects: Vec<&str> = ran.produced.reads.list().iter().map(|r| ran.produced.reads.subject(r)).collect();
+    let subjects: Vec<&str> =
+        ran.produced.reads.list().iter().map(|r| ran.produced.reads.subject(r)).collect();
     assert!(subjects.contains(&"env:FOO"), "FOO read must be tracked: {subjects:?}");
     assert!(subjects.contains(&"env:UNSET_VAR"), "UNSET_VAR absence must be tracked: {subjects:?}");
 
@@ -381,7 +460,16 @@ fn native_callbacks_env_var_reads_and_refuses_unknown_env() {
     // SAFETY: `mock_unknown_env_expand` obeys `NativeExpandFn`.
     let err = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_unknown_env_expand, core::ptr::null(), &demo_export(), &call, EDITION, strict_pkg, Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_unknown_env_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                strict_pkg,
+                Limits::STANDARD,
+            )
             .err()
             .required("unknown env must be refused")
     };
@@ -394,24 +482,51 @@ fn native_callbacks_refuse_double_output_over_limit_malformed_and_position() {
     let root = folder("native-refusals");
     let pkg = package(&root, &[]);
     let input = lex("struct A;", EDITION).required("lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
 
     // Double output -> Failed.
     // SAFETY: `mock_double_output_expand` obeys `NativeExpandFn`.
     let double = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_double_output_expand, core::ptr::null(), &demo_export(), &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_double_output_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .err()
             .required("double output refused")
     };
-    assert!(matches!(double.error, CallError::Failed(ref msg) if msg.contains("twice")), "{double:?}");
+    assert!(
+        matches!(double.error, CallError::Failed(ref msg) if msg.contains("twice")),
+        "{double:?}"
+    );
 
     // Oversized output -> Limit(Output).
     let tight = Limits { output: 8, ..Limits::STANDARD };
     // SAFETY: `mock_huge_output_expand` obeys `NativeExpandFn`.
     let huge = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_huge_output_expand, core::ptr::null(), &demo_export(), &call, EDITION, Arc::clone(&pkg), tight)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_huge_output_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                tight,
+            )
             .err()
             .required("huge output refused")
     };
@@ -421,7 +536,16 @@ fn native_callbacks_refuse_double_output_over_limit_malformed_and_position() {
     // SAFETY: `mock_malformed_output_expand` obeys `NativeExpandFn`.
     let malformed = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_malformed_output_expand, core::ptr::null(), &demo_export(), &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_malformed_output_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .err()
             .required("malformed output refused")
     };
@@ -431,7 +555,16 @@ fn native_callbacks_refuse_double_output_over_limit_malformed_and_position() {
     // SAFETY: `mock_span_line_expand` obeys `NativeExpandFn`.
     let pos = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_span_line_expand, core::ptr::null(), &demo_export(), &call, EDITION, pkg, Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_span_line_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                pkg,
+                Limits::STANDARD,
+            )
             .err()
             .required("Span::line refused")
     };
@@ -444,13 +577,28 @@ fn native_callbacks_turn_panic_frame_and_unwind_into_diagnostics_and_refuse_nonz
     let root = folder("native-panics");
     let pkg = package(&root, &[]);
     let input = lex("struct A;", EDITION).required("lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
 
     // Bridge panic frame -> Produced diagnostic.
     // SAFETY: `mock_panic_frame_expand` obeys `NativeExpandFn`.
     let frame_ran = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_panic_frame_expand, core::ptr::null(), &demo_export(), &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_panic_frame_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .required("panic frame becomes diagnostic")
     };
     assert_eq!(frame_ran.produced.diagnostics.len(), 1);
@@ -459,7 +607,16 @@ fn native_callbacks_turn_panic_frame_and_unwind_into_diagnostics_and_refuse_nonz
     // SAFETY: `mock_unwind_expand` obeys `NativeExpandFn`.
     let unwind_ran = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_unwind_expand, core::ptr::null(), &demo_export(), &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_unwind_expand,
+                core::ptr::null(),
+                &demo_export(),
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .required("unwind caught and turned into diagnostic")
     };
     assert_eq!(unwind_ran.produced.diagnostics.len(), 1);
@@ -513,7 +670,10 @@ fn native_runtime_load_refuses_missing_digest_mismatch_and_invalid_dylib() {
         wasm_sha256: sha256_hex(b"different-bytes"),
         ..missing_rec
     };
-    assert!(matches!(runtime.load(&bad_digest_rec), Err(RuntimeError::Wasm(ModuleError::Digest { .. }))));
+    assert!(matches!(
+        runtime.load(&bad_digest_rec),
+        Err(RuntimeError::Wasm(ModuleError::Digest { .. }))
+    ));
 
     // 3a. Matching digest without `SAFETY_MARKER_FILE` fails closed to `ConfinedWorker` (Rule 9)
     // instead of `dlopen`ing unverified bytes in-process.
@@ -522,8 +682,10 @@ fn native_runtime_load_refuses_missing_digest_mismatch_and_invalid_dylib() {
         wasm_sha256: sha256_hex(bogus),
         ..bad_digest_rec
     };
-    assert_eq!(confined_rec.exec_tier().required("exec_tier"),
-    crate::module::ProcMacroExecTier::ConfinedWorker);
+    assert_eq!(
+        confined_rec.exec_tier().required("exec_tier"),
+        crate::module::ProcMacroExecTier::ConfinedWorker
+    );
     assert!(
         runtime.load(&confined_rec).is_ok(),
         "missing safety marker must fail closed to lazy ConfinedWorker instead of in-process dlopen"
@@ -531,19 +693,23 @@ fn native_runtime_load_refuses_missing_digest_mismatch_and_invalid_dylib() {
 
     // 3b. Matching digest with `verified-safe` marker takes the in-process `dlopen` tier and
     // refuses invalid dylib bytes cleanly with `RuntimeError::Compile`.
-    let bad_dylib_rec = ModuleRecord {
-        key: "bad-dylib-key".to_owned(),
-        ..confined_rec
-    };
+    let bad_dylib_rec = ModuleRecord { key: "bad-dylib-key".to_owned(), ..confined_rec };
     let marker = format!("verified-safe {}\n", sha256_hex(bogus));
-    write_bytes(dir.join(crate::module::SAFETY_MARKER_FILE), marker.as_bytes()).required("write verified-safe marker");
-    assert_eq!(bad_dylib_rec.exec_tier().required("exec_tier"),
-    crate::module::ProcMacroExecTier::InProcVerifiedSafe);
+    write_bytes(dir.join(crate::module::SAFETY_MARKER_FILE), marker.as_bytes())
+        .required("write verified-safe marker");
+    assert_eq!(
+        bad_dylib_rec.exec_tier().required("exec_tier"),
+        crate::module::ProcMacroExecTier::InProcVerifiedSafe
+    );
     let err = runtime.load(&bad_dylib_rec).err().required("dlopen must refuse invalid dylib");
-    assert!(matches!(err, RuntimeError::Compile { ref module, ref why } if module == "demo 0.1.0" && why.contains("dlopen")), "{err:?}");
+    assert!(
+        matches!(err, RuntimeError::Compile { ref module, ref why } if module == "demo 0.1.0" && why.contains("dlopen")),
+        "{err:?}"
+    );
 
     // 4. Settings affect code_id & code_key deterministically.
-    let other = Runtime::with_settings(&Settings { optimize: true, ..Settings::standard() }).required("other runtime");
+    let other = Runtime::with_settings(&Settings { optimize: true, ..Settings::standard() })
+        .required("other runtime");
     assert_ne!(runtime.code_id(), other.code_id());
     assert_ne!(runtime.code_key(&bad_dylib_rec), other.code_key(&bad_dylib_rec));
 }
@@ -557,18 +723,52 @@ fn an_attribute_without_arguments_gets_an_empty_stream() {
     let empty = blaze_expand::TokenStream::new();
     let served = |kind, attr_args| {
         let mut run_input = Vec::new();
-        let call = ProcCall { kind, input: &item, attr_args, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
-        crate::server::Server::new(EDITION, crate::server::ServerLimits::STANDARD, &call, &mut run_input).required("served");
+        let call = ProcCall {
+            kind,
+            input: &item,
+            attr_args,
+            file: Ok(CALL_FILE_SHOWN),
+            call_path: CallPath::Written,
+        };
+        crate::server::Server::new(
+            EDITION,
+            crate::server::ServerLimits::STANDARD,
+            &call,
+            &mut run_input,
+        )
+        .required("served");
         run_input
     };
     let bare = served(ProcKind::Attr, None);
     assert_eq!(bare, served(ProcKind::Attr, Some(&empty)), "`#[m]` is served as `#[m()]`");
-    assert_ne!(bare, served(ProcKind::FnLike, None), "control: one stream, the planted bug, reads differently");
+    assert_ne!(
+        bare,
+        served(ProcKind::FnLike, None),
+        "control: one stream, the planted bug, reads differently"
+    );
     // Arguments on a call that takes none are refused, not dropped.
     let mut run_input = Vec::new();
-    let call = ProcCall { kind: ProcKind::Derive, input: &item, attr_args: Some(&empty), file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
-    let refused = crate::server::Server::new(EDITION, crate::server::ServerLimits::STANDARD, &call, &mut run_input).err();
-    assert!(matches!(refused, Some(crate::server::ServerError::ArgumentsOnNonAttribute { kind: ProcKind::Derive })), "{refused:?}");
+    let call = ProcCall {
+        kind: ProcKind::Derive,
+        input: &item,
+        attr_args: Some(&empty),
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
+    let refused = crate::server::Server::new(
+        EDITION,
+        crate::server::ServerLimits::STANDARD,
+        &call,
+        &mut run_input,
+    )
+    .err();
+    assert!(
+        matches!(
+            refused,
+            Some(crate::server::ServerError::ArgumentsOnNonAttribute { kind: ProcKind::Derive })
+        ),
+        "{refused:?}"
+    );
 }
 
 /// An answer kept by another host version is never read: the version is in the base key. The
@@ -579,46 +779,94 @@ fn an_answer_of_a_previous_host_version_is_not_read() {
     let root = folder("host-version");
     let pkg = package(&root, &[]);
     let input = lex("struct A;", EDITION).required("the input lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     let export = demo_export();
     let digest = sha256_hex(b"demo-module");
     // SAFETY: `mock_empty_expand` obeys `NativeExpandFn`.
     let produced = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_empty_expand, core::ptr::null(), &export, &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_empty_expand,
+                core::ptr::null(),
+                &export,
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .required("it runs")
             .produced
     };
-    let old = crate::record::base_key_under(crate::record::HOST_VERSION - 1, &digest, &export, EDITION, &call);
+    let old = crate::record::base_key_under(
+        crate::record::HOST_VERSION - 1,
+        &digest,
+        &export,
+        EDITION,
+        &call,
+    );
     let now = base_key(&digest, &export, EDITION, &call);
     assert_ne!(old, now);
     let old_store = records_at(&folder("host-version-old"));
     keep(&old_store, old, &pkg, &produced).required("kept under the old version");
-    assert!(find(&old_store, &now, &pkg, EDITION).required("read").is_none(), "the old host's answer was read");
+    assert!(
+        find(&old_store, &now, &pkg, EDITION).required("read").is_none(),
+        "the old host's answer was read"
+    );
     let store = records_at(&folder("host-version-now"));
     keep(&store, now, &pkg, &produced).required("kept under this version");
-    assert!(find(&store, &now, &pkg, EDITION).required("read").is_some(), "control: this version's answer is found");
+    assert!(
+        find(&store, &now, &pkg, EDITION).required("read").is_some(),
+        "control: this version's answer is found"
+    );
 }
 
 /// `Span::file`'s read (sandbox.rs `CALL_FILE`) is the call's, not the package's.
 #[test]
 fn a_kept_answer_that_read_the_calls_file_is_found_only_in_that_file() {
-    use blaze_expand::{ReadAnswer, ReadKind};
     use crate::sandbox::{CALL_FILE, call_file_digest};
+    use blaze_expand::{ReadAnswer, ReadKind};
 
     let runtime = Runtime::new().required("runtime");
     let pkg = package(&folder("call-file"), &[]);
     let input = lex("struct A;", EDITION).required("the input lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok("crates/a/src/lib.rs"), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok("crates/a/src/lib.rs"),
+        call_path: CallPath::Written,
+    };
     let export = demo_export();
     let digest = sha256_hex(b"demo-call-file");
     let base = base_key(&digest, &export, EDITION, &call);
     let mut reads = Reads::new();
-    reads.push(ReadKind::ProcMacro, CALL_FILE, ReadAnswer::Digest(call_file_digest("crates/a/src/lib.rs"))).required("the read fits");
+    reads
+        .push(
+            ReadKind::ProcMacro,
+            CALL_FILE,
+            ReadAnswer::Digest(call_file_digest("crates/a/src/lib.rs")),
+        )
+        .required("the read fits");
     // SAFETY: `mock_empty_expand` obeys `NativeExpandFn`.
     let base_produced = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_empty_expand, core::ptr::null(), &export, &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_empty_expand,
+                core::ptr::null(),
+                &export,
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .required("it runs")
             .produced
     };
@@ -628,27 +876,53 @@ fn a_kept_answer_that_read_the_calls_file_is_found_only_in_that_file() {
 
     let results = table::open(&store, table::crate_name(&pkg)).required("the table opens");
     let verdicts = table::Verdicts::of(&results);
-    let found = |file: Option<&str>| results.find(&base, &pkg, &verdicts, file, EDITION).required("read").is_some();
-    assert!(found(Some("crates/a/src/lib.rs")), "the real case: a call in the file the answer read");
-    assert!(!found(Some("crates/b/src/lib.rs")), "the twin: the call moved to another file runs again");
-    assert!(found(Some("crates/a/src/lib.rs")), "a's verdict again: b's was not kept as the package's");
+    let found = |file: Option<&str>| {
+        results.find(&base, &pkg, &verdicts, file, EDITION).required("read").is_some()
+    };
+    assert!(
+        found(Some("crates/a/src/lib.rs")),
+        "the real case: a call in the file the answer read"
+    );
+    assert!(
+        !found(Some("crates/b/src/lib.rs")),
+        "the twin: the call moved to another file runs again"
+    );
+    assert!(
+        found(Some("crates/a/src/lib.rs")),
+        "a's verdict again: b's was not kept as the package's"
+    );
     assert!(!found(None), "a host that answers no file finds nothing that read it");
 
     // Control: the answer read nothing of the call; found wherever the call is.
     // SAFETY: `mock_empty_expand` obeys `NativeExpandFn`.
     let plain = unsafe {
         runtime
-            .expand_with_fn("demo 0.1.0", mock_empty_expand, core::ptr::null(), &export, &call, EDITION, Arc::clone(&pkg), Limits::STANDARD)
+            .expand_with_fn(
+                "demo 0.1.0",
+                mock_empty_expand,
+                core::ptr::null(),
+                &export,
+                &call,
+                EDITION,
+                Arc::clone(&pkg),
+                Limits::STANDARD,
+            )
             .required("it runs")
             .produced
     };
-    assert!(plain.reads.list().iter().all(|read| plain.reads.subject(read) != CALL_FILE), "the module asks no file");
+    assert!(
+        plain.reads.list().iter().all(|read| plain.reads.subject(read) != CALL_FILE),
+        "the module asks no file"
+    );
     let plain_store = records_at(&folder("call-file-plain"));
     keep(&plain_store, base, &pkg, &plain).required("kept");
     let results = table::open(&plain_store, table::crate_name(&pkg)).required("the table opens");
     let verdicts = table::Verdicts::of(&results);
     for file in [Some("crates/a/src/lib.rs"), Some("crates/b/src/lib.rs")] {
-        assert!(results.find(&base, &pkg, &verdicts, file, EDITION).required("read").is_some(), "{file:?}");
+        assert!(
+            results.find(&base, &pkg, &verdicts, file, EDITION).required("read").is_some(),
+            "{file:?}"
+        );
     }
 }
 
@@ -662,9 +936,20 @@ fn a_kept_answer_that_read_the_calls_file_is_found_only_in_that_file() {
 fn where_a_call_and_its_tokens_were_written_is_in_the_base_key() {
     use blaze_expand::{Ctx, CtxNode, DefSite, Mark, MarkOf, Transparency};
 
-    let export = Exported { index: 0, kind: ProcKind::Derive, name: "Component".to_owned(), helpers: Vec::new() };
+    let export = Exported {
+        index: 0,
+        kind: ProcKind::Derive,
+        name: "Component".to_owned(),
+        helpers: Vec::new(),
+    };
     let key = |input: &blaze_expand::TokenStream, call_path| {
-        let call = ProcCall { kind: ProcKind::Derive, input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path };
+        let call = ProcCall {
+            kind: ProcKind::Derive,
+            input,
+            attr_args: None,
+            file: Ok(CALL_FILE_SHOWN),
+            call_path,
+        };
         base_key("00", &export, EDITION, &call)
     };
     // Both streams pushed alike, so their text and kinds are the same bytes and only the
@@ -673,7 +958,13 @@ fn where_a_call_and_its_tokens_were_written_is_in_the_base_key() {
         let mut stream = blaze_expand::TokenStream::new();
         let ctx = if made {
             let site = DefSite { krate: crate::hook::crate_key("m"), module: None };
-            let mark = Mark { of: MarkOf::This, transparency: Transparency::SemiOpaque, edition: EDITION, site, local_inner: false };
+            let mark = Mark {
+                of: MarkOf::This,
+                transparency: Transparency::SemiOpaque,
+                edition: EDITION,
+                site,
+                local_inner: false,
+            };
             stream.context(CtxNode { parent: Ctx::root(EDITION), mark }).required("a context")
         } else {
             Ctx::root(EDITION)
@@ -684,23 +975,45 @@ fn where_a_call_and_its_tokens_were_written_is_in_the_base_key() {
         stream
     };
     let (written, made) = (item(false), item(true));
-    assert_ne!(key(&written, CallPath::Written), key(&written, CallPath::Made), "a written and a made call of one item");
-    assert_ne!(key(&written, CallPath::Written), key(&made, CallPath::Written), "the same text written and made");
-    assert_eq!(key(&written, CallPath::Written), key(&written, CallPath::Written), "control: one call, one key");
+    assert_ne!(
+        key(&written, CallPath::Written),
+        key(&written, CallPath::Made),
+        "a written and a made call of one item"
+    );
+    assert_ne!(
+        key(&written, CallPath::Written),
+        key(&made, CallPath::Written),
+        "the same text written and made"
+    );
+    assert_eq!(
+        key(&written, CallPath::Written),
+        key(&written, CallPath::Written),
+        "control: one call, one key"
+    );
 }
 
 /// `0..=1` reaches a macro as rustc gives it: `0`, then `.` `.` joint and `=` alone, then `1`.
 #[test]
 fn a_range_in_an_attribute_lexes_as_rustc_lexes_it() {
     let stream = lex("num_args(0..=1)", EDITION).required("lexes");
-    let shown: Vec<String> = (0..stream.len()).map(|i| format!("{:?} {:?}", stream.tokens()[i].kind, stream.text_at(i))).collect();
+    let shown: Vec<String> = (0..stream.len())
+        .map(|i| format!("{:?} {:?}", stream.tokens()[i].kind, stream.text_at(i)))
+        .collect();
     let text: Vec<&str> = (0..stream.len()).map(|i| stream.text_at(i)).collect();
     assert!(text.contains(&"0") && text.contains(&"1"), "{shown:#?}");
-    let dots: Vec<_> = stream.tokens().iter().filter(|t| matches!(t.kind, blaze_expand::TokenKind::Punct { char: '.', .. })).map(|t| t.kind).collect();
+    let dots: Vec<_> = stream
+        .tokens()
+        .iter()
+        .filter(|t| matches!(t.kind, blaze_expand::TokenKind::Punct { char: '.', .. }))
+        .map(|t| t.kind)
+        .collect();
     assert!(
         matches!(
             dots[..],
-            [blaze_expand::TokenKind::Punct { spacing: blaze_expand::Spacing::Joint, .. }, blaze_expand::TokenKind::Punct { spacing: blaze_expand::Spacing::Joint, .. }]
+            [
+                blaze_expand::TokenKind::Punct { spacing: blaze_expand::Spacing::Joint, .. },
+                blaze_expand::TokenKind::Punct { spacing: blaze_expand::Spacing::Joint, .. }
+            ]
         ),
         "{shown:#?}"
     );
@@ -714,13 +1027,24 @@ fn a_missing_module_is_one_finding_per_crate() {
     let records = records_at(&store_dir);
     let key = crate::hook::crate_key("absent");
     let mut procs = hook(&runtime, &records, Limits::STANDARD, crate::hook::ComptimePatch::On);
-    let missing = ModuleError::Missing { name: "gone-macros".to_owned(), version: "1.2.3".to_owned(), key: "absent".to_owned() };
+    let missing = ModuleError::Missing {
+        name: "gone-macros".to_owned(),
+        version: "1.2.3".to_owned(),
+        key: "absent".to_owned(),
+    };
     procs.add_crate(key, "gone-macros", "1.2.3", Err(missing));
     let input = lex("x", EDITION).required("the input lexes");
-    let call = ProcCall { kind: ProcKind::FnLike, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::FnLike,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     let def = proc_def(key, "m0");
     for _ in 0..5 {
-        let host = procs.run(&def, &call, EDITION, &package(&store_dir, &[])).err().required("refused");
+        let host =
+            procs.run(&def, &call, EDITION, &package(&store_dir, &[])).err().required("refused");
         assert_eq!(host.why, blaze_expand::HostWhy::Refused);
     }
     let findings = procs.take_findings();
@@ -742,7 +1066,10 @@ fn multiversion_expands_through_synthetic_exports_without_a_module() {
     let exports = procs.exports(key).required("load exports").required("registered macro crate");
     assert_eq!(exports.len(), 1);
     let export = &exports[0];
-    assert_eq!((export.index, export.name.as_str(), export.kind), (0, "multiversion", ProcKind::Attr));
+    assert_eq!(
+        (export.index, export.name.as_str(), export.kind),
+        (0, "multiversion", ProcKind::Attr)
+    );
     assert!(export.helpers.is_empty());
     let at = blaze_expand::DefAt {
         site: blaze_expand::DefSite { krate: key, module: None },
@@ -751,12 +1078,16 @@ fn multiversion_expands_through_synthetic_exports_without_a_module() {
         local_inner: blaze_expand::LocalInner::No,
         transparency: None,
     };
-    let def = blaze_expand::MacroDefinition::proc_macro(key, export.kind, &export.name, &[], at).required("define proc macro");
+    let def = blaze_expand::MacroDefinition::proc_macro(key, export.kind, &export.name, &[], at)
+        .required("define proc macro");
     let input = lex("pub fn decode() { crate::inner::run() }", EDITION).required("lex function");
     let args = lex(r#"targets("x86_64+avx2")"#, EDITION).required("lex attribute arguments");
     let call = ProcCall {
-        kind: ProcKind::Attr, input: &input, attr_args: Some(&args),
-        file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written,
+        kind: ProcKind::Attr,
+        input: &input,
+        attr_args: Some(&args),
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
     };
     let out = procs.run(&def, &call, EDITION, &package(&dir, &[])).required("run proc macro");
     assert_eq!(out.tokens, input);
@@ -765,9 +1096,16 @@ fn multiversion_expands_through_synthetic_exports_without_a_module() {
 
     // A local crate can use the same name, version and export with different behavior.
     let mut local = hook(&runtime, &records, Limits::STANDARD, crate::hook::ComptimePatch::On);
-    local.add_crate(key, "multiversion_no_op", "1.0.0", Err(ModuleError::Missing {
-        name: "multiversion_no_op".to_owned(), version: "1.0.0".to_owned(), key: "local".to_owned(),
-    }));
+    local.add_crate(
+        key,
+        "multiversion_no_op",
+        "1.0.0",
+        Err(ModuleError::Missing {
+            name: "multiversion_no_op".to_owned(),
+            version: "1.0.0".to_owned(),
+            key: "local".to_owned(),
+        }),
+    );
     assert!(local.exports(key).is_err());
     assert!(local.run(&def, &call, EDITION, &package(&dir, &[])).is_err());
     assert_eq!(local.comptime_patch_stats().hits, 0);
@@ -784,19 +1122,27 @@ fn serde_patch_requires_elision_or_a_pinned_registry_release() {
     let pkg = package(&store, &[]);
     let lock = blaze_manifest::lock::Lock::read(
         b"version = 4\n\n[[package]]\nname = \"serde_derive\"\nversion = \"1.0.219\"\n",
-    ).required("path package lock");
+    )
+    .required("path package lock");
     let path = LockedPackages::of(&lock);
     let checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     let registry_text = format!(
         "version = 4\n\n[[package]]\nname = \"serde_derive\"\nversion = \"1.0.219\"\n\
          source = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"{checksum}\"\n"
     );
-    let registry_lock = blaze_manifest::lock::Lock::read(registry_text.as_bytes()).required("registry package lock");
+    let registry_lock = blaze_manifest::lock::Lock::read(registry_text.as_bytes())
+        .required("registry package lock");
     let registry = LockedPackages::of(&registry_lock);
     let name = "serde_derive";
     let version = "1.0.219";
     let input = lex("pub struct Config { pub retries: u32 }", EDITION).required("derive input");
-    let call = ProcCall { kind: ProcKind::Derive, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::Derive,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     let check = |procs: &ProcMacros<'_>, key, eligible: bool| {
         let at = blaze_expand::DefAt {
             site: blaze_expand::DefSite { krate: key, module: None },
@@ -805,7 +1151,14 @@ fn serde_patch_requires_elision_or_a_pinned_registry_release() {
             local_inner: blaze_expand::LocalInner::No,
             transparency: None,
         };
-        let def = blaze_expand::MacroDefinition::proc_macro(key, ProcKind::Derive, "Serialize", &["serde"], at).required("Serialize");
+        let def = blaze_expand::MacroDefinition::proc_macro(
+            key,
+            ProcKind::Derive,
+            "Serialize",
+            &["serde"],
+            at,
+        )
+        .required("Serialize");
         if eligible {
             assert!(procs.refusal_of(&def).is_none());
             assert!(procs.run(&def, &call, EDITION, &pkg).is_ok());
@@ -818,7 +1171,13 @@ fn serde_patch_requires_elision_or_a_pinned_registry_release() {
         assert_eq!(stats.declined + stats.bugs, 0);
     };
     let key = crate::hook::crate_key("local");
-    let missing = || Err(ModuleError::Missing { name: name.to_owned(), version: version.to_owned(), key: "local".to_owned() });
+    let missing = || {
+        Err(ModuleError::Missing {
+            name: name.to_owned(),
+            version: version.to_owned(),
+            key: "local".to_owned(),
+        })
+    };
     let mut local = hook(&runtime, &records, Limits::STANDARD, ComptimePatch::On);
     local.add_crate(key, name, version, missing());
     check(&local, key, false);
@@ -910,24 +1269,42 @@ fn comptime_patch_expands_serde_without_module_and_counts_declined() {
         EDITION,
     )
     .required("input lexes");
-    let call = ProcCall { kind: ProcKind::Derive, input: &input, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let call = ProcCall {
+        kind: ProcKind::Derive,
+        input: &input,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     let pkg = package(&store_dir, &[]);
 
-    let ser_out = procs.run(&ser_def, &call, EDITION, &pkg).required("Serialize expands at comptime");
+    let ser_out =
+        procs.run(&ser_def, &call, EDITION, &pkg).required("Serialize expands at comptime");
     assert!(!ser_out.tokens.is_empty());
-    let de_out = procs.run(&de_def, &call, EDITION, &pkg).required("Deserialize expands at comptime");
+    let de_out =
+        procs.run(&de_def, &call, EDITION, &pkg).required("Deserialize expands at comptime");
     assert!(!de_out.tokens.is_empty());
     assert_eq!(procs.comptime_patch_stats().hits, 2);
     assert_eq!(procs.comptime_patch_stats().declined, 0);
 
     // A call outside the proof must refuse loudly if it reaches an elided crate.
-    let exotic = lex("#[serde(remote = \"External\")] pub enum Msg { A { x: u32 } }", EDITION).required("lex enum");
-    let exotic_call = ProcCall { kind: ProcKind::Derive, input: &exotic, attr_args: None, file: Ok(CALL_FILE_SHOWN), call_path: CallPath::Written };
+    let exotic = lex("#[serde(remote = \"External\")] pub enum Msg { A { x: u32 } }", EDITION)
+        .required("lex enum");
+    let exotic_call = ProcCall {
+        kind: ProcKind::Derive,
+        input: &exotic,
+        attr_args: None,
+        file: Ok(CALL_FILE_SHOWN),
+        call_path: CallPath::Written,
+    };
     assert!(procs.run(&ser_def, &exotic_call, EDITION, &pkg).is_err());
     assert_eq!(procs.comptime_patch_stats().declined, 1);
     assert_eq!(procs.comptime_patch_stats().bugs, 0);
     assert!(
-        procs.take_findings().iter().any(|f| matches!(f, crate::hook::Finding::MissingModule { .. })),
+        procs
+            .take_findings()
+            .iter()
+            .any(|f| matches!(f, crate::hook::Finding::MissingModule { .. })),
         "the declined call went to the real macro's route"
     );
 
@@ -952,18 +1329,34 @@ impl blaze_expand::ExpandCx for Forged {
     fn cfg(&self, _: &blaze_expand::TokenStream) -> Result<bool, blaze_expand::HostError> {
         Ok(false)
     }
-    fn include(&self, _: &str, _: blaze_expand::IncludeAs) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> {
+    fn include(
+        &self,
+        _: &str,
+        _: blaze_expand::IncludeAs,
+    ) -> Result<blaze_expand::Included<'_>, blaze_expand::HostError> {
         Ok(blaze_expand::Included::Missing)
     }
-    fn place(&self, _: blaze_expand::PlaceOf) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> {
+    fn place(
+        &self,
+        _: blaze_expand::PlaceOf,
+    ) -> Result<blaze_expand::Place<'_>, blaze_expand::HostError> {
         Ok(blaze_expand::Place::Number(1))
     }
-    fn run_proc_macro(&self, _: &blaze_expand::MacroDefinition, _: ProcCall<'_>) -> Result<Produced, blaze_expand::HostError> {
+    fn run_proc_macro(
+        &self,
+        _: &blaze_expand::MacroDefinition,
+        _: ProcCall<'_>,
+    ) -> Result<Produced, blaze_expand::HostError> {
         Ok((self.0)())
     }
 }
 
-fn forged(tokens: &str, origins: &[blaze_expand::TokenOrigin], text: &[u8], diagnostics: &[blaze_expand::ProcDiagnostic]) -> Produced {
+fn forged(
+    tokens: &str,
+    origins: &[blaze_expand::TokenOrigin],
+    text: &[u8],
+    diagnostics: &[blaze_expand::ProcDiagnostic],
+) -> Produced {
     let tokens = lex(tokens, EDITION).required("lexes");
     let mut out = { crate::record::new_produced(tokens, Reads::new()) };
     for &origin in origins {
@@ -983,36 +1376,63 @@ fn forged_proc_macro_output_is_refused_by_the_expander() {
     use blaze_expand::{ProcDiagnostic as D, ProcLevel, Text, TokenOrigin as O, Transparency};
     let cases: [(&str, fn() -> Produced); 6] = [
         ("an input index past the input", || forged("x", &[O::Input(2)], b"", &[])),
-        ("attribute arguments on a function-like call", || forged("x", &[O::AttrArgs(0)], b"", &[])),
+        ("attribute arguments on a function-like call", || {
+            forged("x", &[O::AttrArgs(0)], b"", &[])
+        }),
         ("the definition's tokens", || forged("x", &[O::Def(0)], b"", &[])),
-        ("fewer origins than tokens", || forged("x y", &[O::Made(Transparency::Transparent)], b"", &[])),
+        ("fewer origins than tokens", || {
+            forged("x y", &[O::Made(Transparency::Transparent)], b"", &[])
+        }),
         ("a diagnostic's text past the text", || {
-            forged("x", &[O::Made(Transparency::Transparent)], b"ab", &[D::Panicked { message: Text { at: 1, len: 5 } }])
+            forged(
+                "x",
+                &[O::Made(Transparency::Transparent)],
+                b"ab",
+                &[D::Panicked { message: Text { at: 1, len: 5 } }],
+            )
         }),
         ("a diagnostic at an input index past the input", || {
             forged(
                 "x",
                 &[O::Made(Transparency::Transparent)],
                 b"e",
-                &[D::Emitted { level: ProcLevel::Error, message: Text { at: 0, len: 1 }, at: Some(O::Input(99)) }],
+                &[D::Emitted {
+                    level: ProcLevel::Error,
+                    message: Text { at: 0, len: 1 },
+                    at: Some(O::Input(99)),
+                }],
             )
         }),
     ];
     let key = crate::hook::crate_key("forged");
     let def = proc_def(key, "m");
     let input = lex("a b", EDITION).required("lexes");
-    let site = blaze_expand::CallSite { edition: EDITION, panic_edition: EDITION, ctx: blaze_expand::Ctx::root(EDITION) };
-    let call = blaze_expand::Call { kind: blaze_expand::CallKind::FnLike { args: &input }, site, eager: blaze_expand::Eager::plain() };
+    let site = blaze_expand::CallSite {
+        edition: EDITION,
+        panic_edition: EDITION,
+        ctx: blaze_expand::Ctx::root(EDITION),
+    };
+    let call = blaze_expand::Call {
+        kind: blaze_expand::CallKind::FnLike { args: &input },
+        site,
+        eager: blaze_expand::Eager::plain(),
+    };
     for (what, make) in cases {
         let result = blaze_expand::expand(&def, &call, &Forged(make));
         assert!(result.is_err(), "{what}: accepted");
     }
     let mut invalid = forged("x", &[O::Made(Transparency::Transparent)], b"", &[]);
-    assert!(invalid.tokens.push(
-        blaze_expand::TokenKind::Close(blaze_expand::Delim::Paren),
-        ")",
-        blaze_expand::Ctx::root(EDITION),
-    ).is_err(), "token builder rejects an unbalanced stream before expansion");
+    assert!(
+        invalid
+            .tokens
+            .push(
+                blaze_expand::TokenKind::Close(blaze_expand::Delim::Paren),
+                ")",
+                blaze_expand::Ctx::root(EDITION),
+            )
+            .is_err(),
+        "token builder rejects an unbalanced stream before expansion"
+    );
     // The control: a well-formed output of the same shapes is taken.
     let fine = blaze_expand::expand(&def, &call, &Forged(|| forged("x", &[O::Input(1)], b"", &[])));
     assert!(fine.is_ok(), "{:?}", fine.err());
@@ -1022,24 +1442,38 @@ fn forged_proc_macro_output_is_refused_by_the_expander() {
 #[test]
 fn a_fetched_package_s_macro_reads_its_own_manifest_and_nothing_above_it() {
     use crate::vfs::{Filetype, Open, ROOT_FD, System};
-    const MANIFEST: &[u8] = b"[package]\nname = \"reth-rpc-api\"\n[dependencies]\njsonrpsee = \"0.26\"\n";
+    const MANIFEST: &[u8] =
+        b"[package]\nname = \"reth-rpc-api\"\n[dependencies]\njsonrpsee = \"0.26\"\n";
     let files: Arc<[(String, crate::sandbox::ListedBytes)]> = Arc::from(vec![
         ("Cargo.toml".to_owned(), crate::sandbox::ListedBytes::Static(MANIFEST)),
         ("src/lib.rs".to_owned(), crate::sandbox::ListedBytes::Static(&b"//"[..])),
     ]);
-    let env = PackageEnv::set_only(vec![("CARGO_MANIFEST_DIR".to_owned(), PACKAGE.to_owned())]).unwrap_or_else(|e| panic!("{e}"));
-    let package = Arc::new(Package::new(Files::Listed(files), env).unwrap_or_else(|e| panic!("{e}")));
+    let env = PackageEnv::set_only(vec![("CARGO_MANIFEST_DIR".to_owned(), PACKAGE.to_owned())])
+        .unwrap_or_else(|e| panic!("{e}"));
+    let package =
+        Arc::new(Package::new(Files::Listed(files), env).unwrap_or_else(|e| panic!("{e}")));
     let mut sandbox = Sandbox::new(package);
-    let dir = sandbox.var("CARGO_MANIFEST_DIR").ok().flatten().required("CARGO_MANIFEST_DIR is given");
+    let dir =
+        sandbox.var("CARGO_MANIFEST_DIR").ok().flatten().required("CARGO_MANIFEST_DIR is given");
     let how = Open { dirflags: 0, oflags: 0, rights_base: 0, rights_inheriting: 0, fdflags: 0 };
-    let fd = sandbox.open(ROOT_FD, format!("{dir}/Cargo.toml").as_bytes(), how).required("not stopped").required("the manifest opens");
+    let fd = sandbox
+        .open(ROOT_FD, format!("{dir}/Cargo.toml").as_bytes(), how)
+        .required("not stopped")
+        .required("the manifest opens");
     let mut bytes = [0; 256];
     let n = sandbox.read(fd, &mut bytes).required("not stopped").required("it reads");
     assert_eq!(&bytes[..n], MANIFEST);
-    let src = sandbox.open(ROOT_FD, format!("{dir}/src").as_bytes(), how).required("not stopped").required("the folder opens");
+    let src = sandbox
+        .open(ROOT_FD, format!("{dir}/src").as_bytes(), how)
+        .required("not stopped")
+        .required("the folder opens");
     assert_eq!(sandbox.fd_filetype(src).required("not stopped"), Ok(Filetype::Directory));
     let above = sandbox.open(ROOT_FD, format!("{dir}/../Cargo.toml").as_bytes(), how);
     let Err(stop) = above else { panic!("a path above the package was served") };
-    assert!(stop.0.contains("/package/../Cargo.toml") && stop.0.contains("outside /package"), "{}", stop.0);
+    assert!(
+        stop.0.contains("/package/../Cargo.toml") && stop.0.contains("outside /package"),
+        "{}",
+        stop.0
+    );
     assert!(matches!(&sandbox.refused, Some((ProcLimit::Paths, _))), "{:?}", sandbox.refused);
 }

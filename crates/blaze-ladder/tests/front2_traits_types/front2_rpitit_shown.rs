@@ -23,9 +23,15 @@
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 const HEAD: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs)]
 #![no_core]
@@ -41,7 +47,10 @@ struct X;
 /// Builds and runs `HEAD` + `rest`: the status, or the refusal as printed.
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
     blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}"))
 }
 
@@ -69,11 +78,22 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("RPITIT SHOWN: {got:?}");
-    let Err(why) = got else { panic!("`<S as Tr>::{{synthetic}}` is not `u32` (E0308): never run, got {got:?}") };
+    let Err(why) = got else {
+        panic!("`<S as Tr>::{{synthetic}}` is not `u32` (E0308): never run, got {got:?}")
+    };
     assert!(why.contains("E0308"), "the mismatch: {why}");
-    assert!(!why.contains("members are not filed"), "the synthetic type IS filed (rpitit_traits): {why}");
-    assert!(why.contains("{the impl Trait returned by `ladder::Tr::make`}"), "named by its trait fn: {why}");
-    assert!(!why.contains("the `impl Trait` type #"), "a trait fn's `impl Trait` is its trait's associated type, not a free fn's opaque: {why}");
+    assert!(
+        !why.contains("members are not filed"),
+        "the synthetic type IS filed (rpitit_traits): {why}"
+    );
+    assert!(
+        why.contains("{the impl Trait returned by `ladder::Tr::make`}"),
+        "named by its trait fn: {why}"
+    );
+    assert!(
+        !why.contains("the `impl Trait` type #"),
+        "a trait fn's `impl Trait` is its trait's associated type, not a free fn's opaque: {why}"
+    );
 }
 
 #[test]
@@ -102,7 +122,14 @@ pub extern \"C\" fn main() -> i32 {
 }
 ");
     println!("WRITTEN SHOWN: {got:?}");
-    let Err(why) = got else { panic!("`<S as Tw>::Out` is not `u32` (E0308): never run, got {got:?}") };
+    let Err(why) = got else {
+        panic!("`<S as Tw>::Out` is not `u32` (E0308): never run, got {got:?}")
+    };
     assert!(why.contains("E0308"), "the mismatch: {why}");
-    assert!(why.contains("Out") && !why.contains("members are not filed") && !why.contains("the impl Trait returned by"), "by its written path: {why}");
+    assert!(
+        why.contains("Out")
+            && !why.contains("members are not filed")
+            && !why.contains("the impl Trait returned by"),
+        "by its written path: {why}"
+    );
 }

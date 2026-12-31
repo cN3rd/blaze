@@ -47,7 +47,9 @@ fn a_walk_reuses_one_scratch() {
                     if fresh == held {
                         equal += 1;
                     } else {
-                        std::println!("NAMES SCRATCH: {kind:?} {segments:?} from {module:?}: {fresh:?} != {held:?}");
+                        std::println!(
+                            "NAMES SCRATCH: {kind:?} {segments:?} from {module:?}: {fresh:?} != {held:?}"
+                        );
                     }
                 }
             }
@@ -58,7 +60,9 @@ fn a_walk_reuses_one_scratch() {
     let cold = scratch.capacities();
     let (_, warm_equal) = pass(&mut scratch);
     let grown = cold.iter().zip(scratch.capacities().iter()).filter(|(a, b)| a != b).count();
-    std::println!("NAMES SCRATCH: walks {n}, answers equal {equal}, scratches 1, growth on the warm pass {grown} (floor 0)");
+    std::println!(
+        "NAMES SCRATCH: walks {n}, answers equal {equal}, scratches 1, growth on the warm pass {grown} (floor 0)"
+    );
     assert_eq!(equal, n, "a walk in a held scratch answered otherwise");
     assert_eq!(warm_equal, n, "a warm walk in a held scratch answered otherwise");
     assert!(scratch.finds() > 0, "no walk went through a glob: the fixture tests nothing");

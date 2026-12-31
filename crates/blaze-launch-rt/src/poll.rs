@@ -171,28 +171,51 @@ impl fmt::Display for PollError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "(backend-next.md D100 points 2 and 3: the poll's fault handler)";
         match *self {
-            PollError::NotPlaced { pc } => write!(f, "a poll fault at {pc:#x}, which no placed record holds {rule}"),
-            PollError::NotAPoll { offset } => write!(f, "a fault at code offset {offset}, which is no poll's load {rule}"),
+            PollError::NotPlaced { pc } => {
+                write!(f, "a poll fault at {pc:#x}, which no placed record holds {rule}")
+            }
+            PollError::NotAPoll { offset } => {
+                write!(f, "a fault at code offset {offset}, which is no poll's load {rule}")
+            }
             PollError::NoFrame { offset } => {
-                write!(f, "the poll at code offset {offset} is in a record with no frame description {rule}")
+                write!(
+                    f,
+                    "the poll at code offset {offset} is in a record with no frame description {rule}"
+                )
             }
             PollError::NoVariant { offset, header } => {
-                write!(f, "the poll at code offset {offset} faulted, but loop {header} has no variant placed {rule}")
+                write!(
+                    f,
+                    "the poll at code offset {offset} faulted, but loop {header} has no variant placed {rule}"
+                )
             }
             PollError::TooManyValues { header, count } => {
-                write!(f, "loop {header} has {count} live values, more than the {MAX_WORDS} a variant takes {rule}")
+                write!(
+                    f,
+                    "loop {header} has {count} live values, more than the {MAX_WORDS} a variant takes {rule}"
+                )
             }
-            PollError::TooManyMoves => write!(f, "a resume needs more than {MAX_MOVES} moves {rule}"),
+            PollError::TooManyMoves => {
+                write!(f, "a resume needs more than {MAX_MOVES} moves {rule}")
+            }
             PollError::Register { header, reg } => {
                 write!(f, "loop {header}'s map names register {reg}, which holds no value {rule}")
             }
             PollError::MissingFpContext { header } => {
-                write!(f, "loop {header} needs floating-point registers unavailable in the signal context {rule}")
+                write!(
+                    f,
+                    "loop {header} needs floating-point registers unavailable in the signal context {rule}"
+                )
             }
             PollError::SavedRegister { dwarf } => {
-                write!(f, "a saved pair names DWARF register {dwarf}, which is not callee-saved {rule}")
+                write!(
+                    f,
+                    "a saved pair names DWARF register {dwarf}, which is not callee-saved {rule}"
+                )
             }
-            PollError::StackUnderflow { sp } => write!(f, "the variant's stack words do not fit below sp {sp:#x} {rule}"),
+            PollError::StackUnderflow { sp } => {
+                write!(f, "the variant's stack words do not fit below sp {sp:#x} {rule}")
+            }
             PollError::Stack { at } => write!(f, "the stack refused the word at {at:#x} {rule}"),
         }
     }
@@ -215,7 +238,11 @@ fn saved_dst(dwarf: u16) -> Result<Dst, PollError> {
 /// `x30` ([`loop_exit`]) and returns the moves [`apply`] makes (the module's documentation).
 /// Uses the same PC and frame checks as [`plan_poll_fault`] with all registers available.
 /// Nothing is changed in `regs` when it refuses.
-pub fn on_poll_fault(pc: u64, regs: &mut ThreadRegs, records: &dyn PlacedRecords) -> Result<Resume, PollError> {
+pub fn on_poll_fault(
+    pc: u64,
+    regs: &mut ThreadRegs,
+    records: &dyn PlacedRecords,
+) -> Result<Resume, PollError> {
     plan_poll_fault(pc, regs, records, RegisterSet::Full)
 }
 
@@ -274,7 +301,9 @@ fn plan_moves(
     // The seal refuses a poll naming no loop (record/form.rs `PollHeader`).
     let header = record.loop_header(poll.header as usize);
     let frame: Frame = record.unwind_frame().ok_or(PollError::NoFrame { offset })?;
-    let entry = records.variant(base, poll.header).ok_or(PollError::NoVariant { offset, header: poll.header })?;
+    let entry = records
+        .variant(base, poll.header)
+        .ok_or(PollError::NoVariant { offset, header: poll.header })?;
     if available == RegisterSet::GeneralOnly && frame.d_pairs != 0 {
         return Err(PollError::MissingFpContext { header: poll.header });
     }
@@ -317,13 +346,23 @@ fn plan_moves(
         let from = match live.place {
             Place::Reg(r) => match r.class() {
                 // The poll's ADRP overwrote x16 before the faulting load.
-                RegClass::Gpr if r.hw() < 29 && r.hw() != 16 => Src::Word(*regs.x.get(usize::from(r.hw()))
-                    .ok_or(PollError::Register { header: poll.header, reg: r.0 })?),
+                RegClass::Gpr if r.hw() < 29 && r.hw() != 16 => Src::Word(
+                    *regs
+                        .x
+                        .get(usize::from(r.hw()))
+                        .ok_or(PollError::Register { header: poll.header, reg: r.0 })?,
+                ),
                 RegClass::Gpr => return Err(PollError::Register { header: poll.header, reg: r.0 }),
                 RegClass::Fpr => match available {
-                    RegisterSet::GeneralOnly => return Err(PollError::MissingFpContext { header: poll.header }),
-                    RegisterSet::Full => Src::Word(*regs.d.get(usize::from(r.hw()))
-                        .ok_or(PollError::Register { header: poll.header, reg: r.0 })?),
+                    RegisterSet::GeneralOnly => {
+                        return Err(PollError::MissingFpContext { header: poll.header });
+                    }
+                    RegisterSet::Full => Src::Word(
+                        *regs
+                            .d
+                            .get(usize::from(r.hw()))
+                            .ok_or(PollError::Register { header: poll.header, reg: r.0 })?,
+                    ),
                 },
             },
             Place::Cell { sp_offset } => {
@@ -351,7 +390,9 @@ fn plan_moves(
     }
     // The caller's callee-saved registers, from the fast frame's save area.
     for (k, (lo, hi)) in frame.pairs().enumerate() {
-        let at = fp.checked_sub(16 * (crate::wide(k) + 1)).ok_or(PollError::StackUnderflow { sp: fp })?;
+        let at = fp
+            .checked_sub(16 * (crate::wide(k) + 1))
+            .ok_or(PollError::StackUnderflow { sp: fp })?;
         resume.push(Move { from: Src::Stack(at), to: saved_dst(lo)? })?;
         resume.push(Move { from: Src::Stack(at + 8), to: saved_dst(hi)? })?;
     }
@@ -363,7 +404,11 @@ fn plan_moves(
 
 /// Performs `resume`'s moves on the stopped thread: every source read, then every destination
 /// written. Stops at the first address `mem` refuses.
-pub fn apply<M: StackMemory>(resume: &Resume, regs: &mut ThreadRegs, mem: &mut M) -> Result<(), PollError> {
+pub fn apply<M: StackMemory>(
+    resume: &Resume,
+    regs: &mut ThreadRegs,
+    mem: &mut M,
+) -> Result<(), PollError> {
     let moves = resume.moves()?;
     let mut words = [0u64; MAX_MOVES];
     for (m, word) in moves.iter().zip(&mut words) {
@@ -374,10 +419,18 @@ pub fn apply<M: StackMemory>(resume: &Resume, regs: &mut ThreadRegs, mem: &mut M
     }
     for (m, &word) in moves.iter().zip(&words) {
         match m.to {
-            Dst::X(n) => *regs.x.get_mut(usize::from(n))
-                .ok_or(PollError::SavedRegister { dwarf: u16::from(n) })? = word,
-            Dst::D(n) => *regs.d.get_mut(usize::from(n))
-                .ok_or(PollError::SavedRegister { dwarf: 64 + u16::from(n) })? = word,
+            Dst::X(n) => {
+                *regs
+                    .x
+                    .get_mut(usize::from(n))
+                    .ok_or(PollError::SavedRegister { dwarf: u16::from(n) })? = word
+            }
+            Dst::D(n) => {
+                *regs
+                    .d
+                    .get_mut(usize::from(n))
+                    .ok_or(PollError::SavedRegister { dwarf: 64 + u16::from(n) })? = word
+            }
             Dst::Stack(at) => mem.write(at, word).ok_or(PollError::Stack { at })?,
         }
     }
@@ -429,9 +482,17 @@ const POLL_PAGE_INITIALIZING: usize = usize::MAX;
 /// Only the first publisher may change protection during setup. Once the base is
 /// visible, executable code can embed it and arm/disarm can operate on it forever.
 #[cfg(unix)]
-fn publish_poll_page<E>(len: usize, initialize: impl FnOnce() -> Result<usize, E>) -> Result<usize, E> {
+fn publish_poll_page<E>(
+    len: usize,
+    initialize: impl FnOnce() -> Result<usize, E>,
+) -> Result<usize, E> {
     loop {
-        match POLL_PAGE_BASE.compare_exchange(0, POLL_PAGE_INITIALIZING, Ordering::Acquire, Ordering::Acquire) {
+        match POLL_PAGE_BASE.compare_exchange(
+            0,
+            POLL_PAGE_INITIALIZING,
+            Ordering::Acquire,
+            Ordering::Acquire,
+        ) {
             Ok(_) => break,
             Err(POLL_PAGE_INITIALIZING) => core::hint::spin_loop(),
             Err(base) => return Ok(base),
@@ -483,12 +544,14 @@ pub(crate) fn use_reserved_poll_page(addr: usize, len: usize) -> Result<u64, cra
     let base = publish_poll_page(len, || {
         // SAFETY: run_mode dedicates this permanently mapped data page to raw
         // poll loads. No Rust reference uses it, and it is still unpublished.
-        unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::READ) }.map(|()| addr).map_err(|errno| crate::sys::SysError {
-            call: "mprotect (reserved poll page)",
-            errno: errno.raw_os_error(),
-            at: addr,
-            len,
-        })
+        unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::READ) }
+            .map(|()| addr)
+            .map_err(|errno| crate::sys::SysError {
+                call: "mprotect (reserved poll page)",
+                errno: errno.raw_os_error(),
+                at: addr,
+                len,
+            })
     })?;
     if base != addr {
         return Err(crate::sys::SysError {
@@ -512,7 +575,9 @@ pub fn ensure_poll_page_near(hint: usize) -> u64 {
     use rustix::mm;
     let Ok(page) = crate::sys::page() else { return 0 };
     let hint_ptr = if hint != 0 {
-        core::ptr::NonNull::new(core::ptr::without_provenance_mut::<u8>(hint & !page.saturating_sub(1)))
+        core::ptr::NonNull::new(core::ptr::without_provenance_mut::<u8>(
+            hint & !page.saturating_sub(1),
+        ))
     } else {
         None
     };
@@ -541,7 +606,10 @@ pub fn ensure_poll_page_near(hint: usize) -> u64 {
 pub fn is_poll_page_addr(address: usize) -> bool {
     let base = POLL_PAGE_BASE.load(Ordering::Acquire);
     let len = POLL_PAGE_LEN.load(Ordering::Acquire);
-    base != 0 && base != POLL_PAGE_INITIALIZING && address >= base && address < base.saturating_add(len)
+    base != 0
+        && base != POLL_PAGE_INITIALIZING
+        && address >= base
+        && address < base.saturating_add(len)
 }
 
 /// Arms `blaze_poll_page` (`mprotect PROT_NONE`) so the next fast-tier loop back-edge traps
@@ -551,7 +619,8 @@ pub fn arm_poll_page() -> Result<(), crate::sys::SysError> {
     use rustix::mm;
     let base = usize::from_ne_bytes(poll_page_addr().to_ne_bytes());
     let len = POLL_PAGE_LEN.load(Ordering::Acquire);
-    let Some(ptr) = core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(base)) else {
+    let Some(ptr) = core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(base))
+    else {
         return Err(crate::sys::SysError {
             call: "poll::arm_poll_page (mmap failed)",
             errno: i32::from(rustix::io::Errno::NOMEM.raw_os_error()),
@@ -561,11 +630,13 @@ pub fn arm_poll_page() -> Result<(), crate::sys::SysError> {
     };
     // SAFETY: the acquired base names a permanently mapped page reserved
     // solely for raw poll loads. The binding cannot change after publication.
-    unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::empty()) }.map_err(|errno| crate::sys::SysError {
-        call: "mprotect (arm blaze_poll_page PROT_NONE)",
-        errno: errno.raw_os_error(),
-        at: base,
-        len,
+    unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::empty()) }.map_err(|errno| {
+        crate::sys::SysError {
+            call: "mprotect (arm blaze_poll_page PROT_NONE)",
+            errno: errno.raw_os_error(),
+            at: base,
+            len,
+        }
     })
 }
 
@@ -580,16 +651,19 @@ pub fn disarm_poll_page() -> Result<(), crate::sys::SysError> {
         return Ok(());
     }
     let len = POLL_PAGE_LEN.load(Ordering::Acquire);
-    let Some(ptr) = core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(base)) else {
+    let Some(ptr) = core::ptr::NonNull::new(core::ptr::with_exposed_provenance_mut::<u8>(base))
+    else {
         return Ok(());
     };
     // SAFETY: the acquired base names a permanently mapped page reserved
     // solely for raw poll loads. The binding cannot change after publication.
-    unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::READ) }.map_err(|errno| crate::sys::SysError {
-        call: "mprotect (disarm blaze_poll_page PROT_READ)",
-        errno: errno.raw_os_error(),
-        at: base,
-        len,
+    unsafe { mm::mprotect(ptr.as_ptr().cast(), len, mm::MprotectFlags::READ) }.map_err(|errno| {
+        crate::sys::SysError {
+            call: "mprotect (disarm blaze_poll_page PROT_READ)",
+            errno: errno.raw_os_error(),
+            at: base,
+            len,
+        }
     })
 }
 
@@ -689,11 +763,17 @@ impl OsrRegistry {
             let Some(slot) = self.records.get(idx) else { return false };
             let Some(new) = self.records.get(checked..idx) else { return false };
             for prior in new {
-                if code_base < prior.code_end.load(Ordering::Relaxed) && prior.code_start.load(Ordering::Relaxed) < end {
+                if code_base < prior.code_end.load(Ordering::Relaxed)
+                    && prior.code_start.load(Ordering::Relaxed) < end
+                {
                     return false;
                 }
             }
-            if slot.state.compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            if slot
+                .state
+                .compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
                 break (idx, slot);
             }
             checked = idx;
@@ -713,7 +793,11 @@ impl OsrRegistry {
     /// `(fast_base, header)`. Returns `false` for an invalid address, missing
     /// process loop or exhausted capacity.
     pub fn register_variant(&self, fast_base: u64, header: u32, variant_entry: u64) -> bool {
-        if fast_base == 0 || fast_base % INST != 0 || variant_entry == 0 || variant_entry % INST != 0 {
+        if fast_base == 0
+            || fast_base % INST != 0
+            || variant_entry == 0
+            || variant_entry % INST != 0
+        {
             return false;
         }
         if ptr::eq(self, &GLOBAL_OSR_REGISTRY) {
@@ -729,13 +813,19 @@ impl OsrRegistry {
             // with our key, update its entry instead of creating a duplicate.
             let Some(new) = self.variants.get(checked..existing) else { return false };
             for prior in new {
-                if prior.fast_base.load(Ordering::Relaxed) == fast_base && prior.header.load(Ordering::Relaxed) == header {
+                if prior.fast_base.load(Ordering::Relaxed) == fast_base
+                    && prior.header.load(Ordering::Relaxed) == header
+                {
                     prior.entry.store(variant_entry, Ordering::Release);
                     return true;
                 }
             }
             let Some(slot) = self.variants.get(existing) else { return false };
-            if slot.state.compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            if slot
+                .state
+                .compare_exchange(SLOT_EMPTY, SLOT_WRITING, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
                 break (existing, slot);
             }
             checked = existing;
@@ -842,7 +932,9 @@ mod osr_registry_tests {
     impl StackMemory for ModelStack {
         fn read(&self, at: u64) -> Option<u64> {
             let off = at.checked_sub(STACK_LO)?;
-            if off % 8 != 0 { return None; }
+            if off % 8 != 0 {
+                return None;
+            }
             self.words.get(usize::try_from(off / 8).ok()?).copied()
         }
         fn write(&mut self, at: u64, word: u64) -> Option<()> {
@@ -881,7 +973,11 @@ mod osr_registry_tests {
             e.polls.push(Poll { at: 8, header: 0 });
             let sealed = seal(e).expect("structurally valid record");
             let bytes = encoded(&sealed);
-            assert!(registry.register_fast_record(base, 32, Box::leak(Box::<[u8]>::from(bytes.as_slice()))));
+            assert!(registry.register_fast_record(
+                base,
+                32,
+                Box::leak(Box::<[u8]>::from(bytes.as_slice()))
+            ));
             assert!(registry.register_variant(base, 0, 0x2000));
             let mut regs = ThreadRegs { sp: start, pc: base + 12, ..ThreadRegs::default() };
             regs.x[29] = start + 32;
@@ -909,9 +1005,14 @@ mod osr_registry_tests {
             e.polls.push(Poll { at: 8, header: 0 });
             let sealed = seal(e).expect("seal fast record");
             let bytes = encoded(&sealed);
-            assert!(registry.register_fast_record(base, 32, Box::leak(Box::<[u8]>::from(bytes.as_slice()))));
+            assert!(registry.register_fast_record(
+                base,
+                32,
+                Box::leak(Box::<[u8]>::from(bytes.as_slice()))
+            ));
             assert!(registry.register_variant(base, 0, 0x2000));
-            let mut regs = ThreadRegs { sp: STACK_LO + 512, pc: base + 12, ..ThreadRegs::default() };
+            let mut regs =
+                ThreadRegs { sp: STACK_LO + 512, pc: base + 12, ..ThreadRegs::default() };
             regs.x[29] = regs.sp + 32;
             regs.x[9] = 0xCAFE;
             regs.d[16] = 0xABCD;
@@ -920,10 +1021,12 @@ mod osr_registry_tests {
             if needs_fp {
                 assert_eq!(plan, Err(PollError::MissingFpContext { header: 0 }));
                 assert_eq!(regs, before);
-                on_poll_fault(regs.pc, &mut regs, &registry).expect("full context supports the same transition");
+                on_poll_fault(regs.pc, &mut regs, &registry)
+                    .expect("full context supports the same transition");
             } else {
                 let mut stack = ModelStack { words: [0; STACK_WORDS] };
-                apply(&plan.expect("integer-only transition"), &mut regs, &mut stack).expect("apply");
+                apply(&plan.expect("integer-only transition"), &mut regs, &mut stack)
+                    .expect("apply");
                 assert_eq!((regs.pc, regs.x[0]), (0x2000, 0xCAFE));
             }
         }
@@ -959,7 +1062,10 @@ mod osr_registry_tests {
         let mut regs = ThreadRegs { sp, pc: fast_base + 12, ..ThreadRegs::default() };
         assert_eq!(on_poll_fault(regs.pc, &mut regs, &reg), Err(PollError::Stack { at: 0 }));
         regs.x[29] = fp;
-        assert_eq!(on_poll_fault(fast_base + 8, &mut regs, &reg), Err(PollError::NotPlaced { pc: regs.pc }));
+        assert_eq!(
+            on_poll_fault(fast_base + 8, &mut regs, &reg),
+            Err(PollError::NotPlaced { pc: regs.pc })
+        );
         // The validated fault reports `NoVariant` until registration.
         assert_eq!(
             on_poll_fault(regs.pc, &mut regs, &reg),
@@ -1010,7 +1116,8 @@ mod osr_registry_tests {
     fn reserved_poll_page_stays_within_adrp_reach_of_code_reservation() {
         let page = crate::sys::page().expect("page size");
         let code = crate::sys::Code::map_with_data(page, page).expect("code with poll page");
-        let poll_addr = use_reserved_poll_page(code.data_base(), page).expect("protect reserved poll page");
+        let poll_addr =
+            use_reserved_poll_page(code.data_base(), page).expect("protect reserved poll page");
         assert_eq!(poll_addr, crate::wide(code.data_base()));
         assert_eq!(poll_page_addr(), poll_addr);
         assert!(is_poll_page_addr(code.data_base()));

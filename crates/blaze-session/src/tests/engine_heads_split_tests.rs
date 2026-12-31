@@ -29,7 +29,11 @@ fn eight_files(_seed: u64) -> TestWorld {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "four/Cargo.toml", MANIFEST);
-    write(&io, "four/src/lib.rs", &format!("{LIB}pub mod d;\npub mod e;\npub mod f;\npub mod g;\n"));
+    write(
+        &io,
+        "four/src/lib.rs",
+        &format!("{LIB}pub mod d;\npub mod e;\npub mod f;\npub mod g;\n"),
+    );
     write(&io, "four/src/a.rs", A);
     write(&io, "four/src/b.rs", B);
     write(&io, "four/src/c.rs", C);
@@ -45,7 +49,14 @@ fn uneven_files() -> TestWorld {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", WORKSPACE);
     write(&io, "four/Cargo.toml", MANIFEST);
-    let mut paths = ["four/src/lib.rs", "four/src/a.rs", "four/src/b.rs", "four/src/c.rs", "four/src/d.rs", "four/src/e.rs"];
+    let mut paths = [
+        "four/src/lib.rs",
+        "four/src/a.rs",
+        "four/src/b.rs",
+        "four/src/c.rs",
+        "four/src/d.rs",
+        "four/src/e.rs",
+    ];
     paths.sort_unstable_by_key(|path| blaze_drive::Name::file(path.as_bytes()));
     for (path, tasks) in paths.into_iter().zip(UNEVEN) {
         let mut source = functions(tasks);
@@ -77,27 +88,36 @@ fn request(io: &TestWorld, split: HeadSplit) -> Said {
 /// defines, read list (each read's cell and digest), findings and failure, hashed by name order.
 fn head_rows(io: &TestWorld) -> (blaze_ids::ContentId, u32) {
     let mut err = std::vec::Vec::new();
-    let judged = crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
-        let mut each = blaze_run::guarded::GuardedVec::new();
-        for (name, row) in kept.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::Signature) {
-            let mut h = blaze_ids::Hasher::new("blaze-cli test: one head row");
-            h.part(&row.out.0);
-            for (cell, digest) in row.defines.iter() {
-                h.part(&cell.0).part(&digest.0);
+    let judged =
+        crate::engine_kept_tests::with_kept(io.root(), &opts(io, 2, false), &mut err, |kept| {
+            let mut each = blaze_run::guarded::GuardedVec::new();
+            for (name, row) in kept
+                .answer
+                .rows
+                .iter()
+                .filter(|(name, _)| name.kind == blaze_drive::Kind::Signature)
+            {
+                let mut h = blaze_ids::Hasher::new("blaze-cli test: one head row");
+                h.part(&row.out.0);
+                for (cell, digest) in row.defines.iter() {
+                    h.part(&cell.0).part(&digest.0);
+                }
+                for (id, digest) in row.reads.iter() {
+                    h.part(&[id.of.kind.wire_byte()])
+                        .part(&id.of.subject.0)
+                        .part(&id.cell.0)
+                        .part(&digest.0);
+                }
+                h.part(&[u8::from(row.failed)]).part(&row.findings.to_le_bytes());
+                each.push((*name, h.finish()));
             }
-            for (id, digest) in row.reads.iter() {
-                h.part(&[id.of.kind.wire_byte()]).part(&id.of.subject.0).part(&id.cell.0).part(&digest.0);
+            each.sort_unstable_by_key(|(name, _)| *name);
+            let mut h = blaze_ids::Hasher::new("blaze-cli test: the head rows");
+            for (name, digest) in each.iter() {
+                h.part(&[name.kind.wire_byte()]).part(&name.subject.0).part(&digest.0);
             }
-            h.part(&[u8::from(row.failed)]).part(&row.findings.to_le_bytes());
-            each.push((*name, h.finish()));
-        }
-        each.sort_unstable_by_key(|(name, _)| *name);
-        let mut h = blaze_ids::Hasher::new("blaze-cli test: the head rows");
-        for (name, digest) in each.iter() {
-            h.part(&[name.kind.wire_byte()]).part(&name.subject.0).part(&digest.0);
-        }
-        (h.finish(), u32::try_from(each.len()).unwrap_or(u32::MAX))
-    });
+            (h.finish(), u32::try_from(each.len()).unwrap_or(u32::MAX))
+        });
     judged.expect("the stored answer opens").expect("an answer opens")
 }
 
@@ -107,28 +127,68 @@ fn head_rows(io: &TestWorld) -> (blaze_ids::ContentId, u32) {
 #[test]
 fn split_head_jobs_answer_as_one_job_and_fill_the_workers() {
     let one = request(&eight_files(41), HeadSplit::Jobs(core::num::NonZeroU32::MIN));
-    let eight = request(&eight_files(41), HeadSplit::Jobs(core::num::NonZeroU32::new(8).expect("eight")));
+    let eight =
+        request(&eight_files(41), HeadSplit::Jobs(core::num::NonZeroU32::new(8).expect("eight")));
     for (label, said) in [("1", &one), ("8", &eight)] {
         let u = said.checked.seeds.units;
-        println!("heads split {label}: {} rows, digest {:?}; jobs {} for {} tasks, {} busy; cells {}, frozen {}, bytes held {}", said.rows.1, said.rows.0, u.split_jobs, u.tasks, u.busy, said.checked.seeds.once.cells, said.checked.seeds.once.frozen, said.checked.seeds.once.bytes_held);
+        println!(
+            "heads split {label}: {} rows, digest {:?}; jobs {} for {} tasks, {} busy; cells {}, frozen {}, bytes held {}",
+            said.rows.1,
+            said.rows.0,
+            u.split_jobs,
+            u.tasks,
+            u.busy,
+            said.checked.seeds.once.cells,
+            said.checked.seeds.once.frozen,
+            said.checked.seeds.once.bytes_held
+        );
     }
     assert!(one.rows.1 >= 15, "the fixture's head rows were stored: {}", one.rows.1);
-    assert_eq!(one.checked.seeds.units.split_jobs, one.checked.seeds.units.crate_jobs, "one split a crate under `Jobs(1)`: {:?}", one.checked.seeds.units);
-    assert!(eight.checked.seeds.units.split_jobs > one.checked.seeds.units.split_jobs, "`Jobs(8)` cut the crate: {:?}", eight.checked.seeds.units);
-    assert_eq!(one.ids, eight.ids, "the findings are the split's to change: {:?} against {:?}", one.ids, eight.ids);
+    assert_eq!(
+        one.checked.seeds.units.split_jobs, one.checked.seeds.units.crate_jobs,
+        "one split a crate under `Jobs(1)`: {:?}",
+        one.checked.seeds.units
+    );
+    assert!(
+        eight.checked.seeds.units.split_jobs > one.checked.seeds.units.split_jobs,
+        "`Jobs(8)` cut the crate: {:?}",
+        eight.checked.seeds.units
+    );
+    assert_eq!(
+        one.ids, eight.ids,
+        "the findings are the split's to change: {:?} against {:?}",
+        one.ids, eight.ids
+    );
     assert_eq!(one.checked.status, eight.checked.status, "the status is the split's to change");
-    assert_eq!(one.rows, eight.rows, "EQUAL ROWS: every head row's out, defines and read list, one job against eight");
+    assert_eq!(
+        one.rows, eight.rows,
+        "EQUAL ROWS: every head row's out, defines and read list, one job against eight"
+    );
     let (a, b) = (one.checked.seeds.once, eight.checked.seeds.once);
     // Cells and their bytes (a race's second freeze is counted `twice`, so `frozen` may differ).
-    assert_eq!((a.cells, a.bytes_held), (b.cells, b.bytes_held), "EQUAL TABLES: the request's frozen heads, one job against eight: cells {} and {}, bytes {} and {}", a.cells, b.cells, a.bytes_held, b.bytes_held);
+    assert_eq!(
+        (a.cells, a.bytes_held),
+        (b.cells, b.bytes_held),
+        "EQUAL TABLES: the request's frozen heads, one job against eight: cells {} and {}, bytes {} and {}",
+        a.cells,
+        b.cells,
+        a.bytes_held,
+        b.bytes_held
+    );
 
     // THE FLOOR under the rule: one crate on eight workers is cut, and more than one job works.
     let rule = request(&eight_files(41), HeadSplit::Rule);
     let u = rule.checked.seeds.units;
-    println!("heads split rule: {} split jobs over {} crate jobs, {} busy, floor {}, most {} in one crate", u.split_jobs, u.crate_jobs, u.busy, u.busy_floor, u.most_splits);
+    println!(
+        "heads split rule: {} split jobs over {} crate jobs, {} busy, floor {}, most {} in one crate",
+        u.split_jobs, u.crate_jobs, u.busy, u.busy_floor, u.most_splits
+    );
     assert!(u.most_splits > 1, "a one-crate unit is cut into more than one job: {u:?}");
     assert!(u.busy > 1, "more than one split job ran a task: {u:?}");
-    assert!(u.busy * 100 >= u.busy_floor * 90, "busy jobs within 10% of the floor min(workers, tasks): {u:?}");
+    assert!(
+        u.busy * 100 >= u.busy_floor * 90,
+        "busy jobs within 10% of the floor min(workers, tasks): {u:?}"
+    );
     assert_eq!(u.split_files, 0, "the command schedules each file in one split");
     assert_eq!(rule.rows, one.rows, "EQUAL ROWS: the rule's split against one job");
 }
@@ -150,9 +210,18 @@ fn uneven_head_files_stay_whole_and_answer_as_one_job() {
     let u = whole.checked.seeds.units;
     assert_eq!(u.split_files, 0, "files in multiple dispatched splits");
     assert_eq!(u.most_splits as usize, runs.len(), "actual jobs dispatched for the crate");
-    assert_eq!(one.rows.1, u32::try_from(tasks).expect("fixture size fits u32"), "one stored Signature per function");
+    assert_eq!(
+        one.rows.1,
+        u32::try_from(tasks).expect("fixture size fits u32"),
+        "one stored Signature per function"
+    );
     assert_eq!(whole.rows, one.rows, "all Signature rows equal the one-job answer");
-    println!("uneven head files: sizes {sizes:?}, bound {}, {} files in more than one split, {} equal rows", target + largest, u.split_files, whole.rows.1);
+    println!(
+        "uneven head files: sizes {sizes:?}, bound {}, {} files in more than one split, {} equal rows",
+        target + largest,
+        u.split_files,
+        whole.rows.1
+    );
 }
 
 #[test]
@@ -162,8 +231,14 @@ fn the_file_split_count_catches_even_task_cuts() {
     let u = even.checked.seeds.units;
     assert_eq!(u.most_splits, jobs.get(), "the control dispatches all four even cuts");
     assert!(u.crate_jobs > 0, "the fixture ran head tasks");
-    assert_eq!(u.split_files, u.crate_jobs, "cuts at 12, 25 and 37 all cross the same file in each crate job");
-    println!("uneven head files control: 1 file in more than one split per crate job, {} total", u.split_files);
+    assert_eq!(
+        u.split_files, u.crate_jobs,
+        "cuts at 12, 25 and 37 all cross the same file in each crate job"
+    );
+    println!(
+        "uneven head files control: 1 file in more than one split per crate job, {} total",
+        u.split_files
+    );
 }
 
 /// The request's heap, by the helpers' own form (engine_check_tests.rs `opts`).
@@ -182,14 +257,26 @@ fn merge(tape: &Tape, plant: MergePlant) -> Result<(), Broke> {
     tape.shuffle(&mut arrived, "the order the split jobs finished in");
     let merged = match in_split_order(arrived, splits, plant) {
         Ok(merged) => merged,
-        Err(error) => return Err(Broke::Harness(std::string::String::from(if matches!(error, crate::engine_heads::MergeError::Missing { .. }) { "a split's result was lost" } else { "a split's result came twice or past the splits" }))),
+        Err(error) => {
+            return Err(Broke::Harness(std::string::String::from(
+                if matches!(error, crate::engine_heads::MergeError::Missing { .. }) {
+                    "a split's result was lost"
+                } else {
+                    "a split's result came twice or past the splits"
+                },
+            )));
+        }
     };
     if merged.len() != splits {
-        return Err(Broke::Oracle(std::string::String::from("the merge holds other than one result a split")));
+        return Err(Broke::Oracle(std::string::String::from(
+            "the merge holds other than one result a split",
+        )));
     }
     for (at, one) in (0u64..).zip(merged.iter()) {
         if *one != at * 7 + 3 {
-            return Err(Broke::Oracle(std::string::String::from("a split's result out of split order")));
+            return Err(Broke::Oracle(std::string::String::from(
+                "a split's result out of split order",
+            )));
         }
     }
     Ok(())
@@ -210,14 +297,19 @@ fn the_merge_oracle_catches_arrival_order() {
         let config = Config::cases(500);
         let run = |tape: &blaze_sim::Tape, plant| merge(tape, plant);
         let expected = "a split's result out of split order";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, MergePlant::Rule))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, MergePlant::Rule)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, MergePlant::Arrival) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }

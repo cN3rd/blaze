@@ -211,7 +211,12 @@ impl StrftimeFormat {
                     [b'a', ..] => (StrftimePiece::WeekdayShort, 1),
                     [b'b' | b'h', ..] => (StrftimePiece::MonthShort, 1),
                     [b'%', ..] => (StrftimePiece::Percent, 1),
-                    _ => return Err(Refused::DateFormat([rest.first().copied().unwrap_or(0), rest.get(1).copied().unwrap_or(0)])),
+                    _ => {
+                        return Err(Refused::DateFormat([
+                            rest.first().copied().unwrap_or(0),
+                            rest.get(1).copied().unwrap_or(0),
+                        ]));
+                    }
                 };
                 at += 1 + used;
                 spec
@@ -297,7 +302,11 @@ impl LogFormat {
     }
 
     /// `text` read with an explicit `terminated` flag and `--date=` [`DateFormat`].
-    pub fn parse_with_date(text: &str, terminated: bool, date: DateFormat) -> Result<LogFormat, Refused> {
+    pub fn parse_with_date(
+        text: &str,
+        terminated: bool,
+        date: DateFormat,
+    ) -> Result<LogFormat, Refused> {
         LogFormat::read(text, terminated, date)
     }
 
@@ -324,7 +333,12 @@ impl LogFormat {
                     [b'a', b'd', ..] => (Placeholder::AuthorDate, 2),
                     [b'H', ..] => (Placeholder::Hash, 1),
                     [b'%', ..] => (Placeholder::Percent, 1),
-                    _ => return Err(Refused::Placeholder([rest.first().copied().unwrap_or(0), rest.get(1).copied().unwrap_or(0)])),
+                    _ => {
+                        return Err(Refused::Placeholder([
+                            rest.first().copied().unwrap_or(0),
+                            rest.get(1).copied().unwrap_or(0),
+                        ]));
+                    }
                 };
                 at += 1 + used;
                 Piece::Placeholder(placeholder)
@@ -386,11 +400,16 @@ pub enum Question {
     SymbolicRef,
     /// An abbreviated `HEAD` commit (`rev-parse --short[=N] HEAD`), lengthened until unique in
     /// the object store.
-    Short { min_len: Option<usize> },
+    Short {
+        min_len: Option<usize>,
+    },
     /// `status --porcelain`, listing untracked files when `untracked` (git's default) and not
     /// with `--untracked-files=no`; `all` selects `--untracked-files=all` instead of Git's
     /// directory-collapsed default.
-    Status { untracked: bool, all: bool },
+    Status {
+        untracked: bool,
+        all: bool,
+    },
     /// Whether the tree is dirty, asked another way (`diff-index`, another `status` form, a
     /// `describe --dirty=<mark>` with a mark other than git's own `-dirty`).
     Dirty,
@@ -400,7 +419,10 @@ pub enum Question {
     /// `describe` with only `--always`, `--tags`, `--match` and `--dirty`: a walk of history to
     /// a tag; with `always`, the abbreviated commit when no tag is found; with `dirty`, `-dirty`
     /// after it when a tracked file differs ([`dirty_marked`]: the tracked status not empty).
-    Describe { always: bool, dirty: bool },
+    Describe {
+        always: bool,
+        dirty: bool,
+    },
     /// Anything else.
     Other,
 }
@@ -421,10 +443,18 @@ pub fn question(args: &[&str]) -> Question {
         | ["rev-parse", "--symbolic-full-name", "--abbrev-ref", "HEAD"] => Question::Branch,
         ["branch", "--show-current"] => Question::ShowCurrent,
         ["symbolic-ref", "HEAD"] => Question::SymbolicRef,
-        ["rev-parse", rest @ ..] if rest.iter().any(|arg| *arg == "--short" || arg.starts_with("--short=")) => rev_parse_short(rest),
+        ["rev-parse", rest @ ..]
+            if rest.iter().any(|arg| *arg == "--short" || arg.starts_with("--short=")) =>
+        {
+            rev_parse_short(rest)
+        }
         ["status", "--porcelain"] => Question::Status { untracked: true, all: false },
-        ["status", "--porcelain", "--untracked-files=no"] | ["status", "--porcelain", "-uno"] => Question::Status { untracked: false, all: false },
-        ["status", "--porcelain", "--untracked-files=all"] | ["status", "--porcelain", "-uall"] => Question::Status { untracked: true, all: true },
+        ["status", "--porcelain", "--untracked-files=no"] | ["status", "--porcelain", "-uno"] => {
+            Question::Status { untracked: false, all: false }
+        }
+        ["status", "--porcelain", "--untracked-files=all"] | ["status", "--porcelain", "-uall"] => {
+            Question::Status { untracked: true, all: true }
+        }
         ["status", ..] | ["diff-index", ..] => Question::Dirty,
         ["describe", rest @ ..] => describe(rest),
         ["log", rest @ ..] => log_args(rest, false),
@@ -453,7 +483,9 @@ fn log_args(args: &[&str], is_show: bool) -> Question {
             at += 1;
         } else if is_show && matches!(arg, "-s" | "--no-patch") {
             saw_limit_or_no_patch = true;
-        } else if let Some(text) = arg.strip_prefix("--pretty=").or_else(|| arg.strip_prefix("--format=")) {
+        } else if let Some(text) =
+            arg.strip_prefix("--pretty=").or_else(|| arg.strip_prefix("--format="))
+        {
             if format.is_some() {
                 return Question::Other;
             }
@@ -498,7 +530,8 @@ fn log_args(args: &[&str], is_show: bool) -> Question {
 /// git's own answer to a question that needs a repository, asked where there is none (setup.c
 /// `setup_git_directory_gently`: `die(_("not a git repository (or any of the parent
 /// directories): %s"), DEFAULT_GIT_DIR_ENVIRONMENT)`), exit 128.
-pub const NOT_A_REPOSITORY: &str = "fatal: not a git repository (or any of the parent directories): .git\n";
+pub const NOT_A_REPOSITORY: &str =
+    "fatal: not a git repository (or any of the parent directories): .git\n";
 
 /// `target` (from the served tree's root) as a path from `folder` (from the same root): `..`
 /// per part of `folder` below the parts they share, then the rest of `target`; `.` when they are
@@ -572,7 +605,8 @@ pub fn shell_git(command: &str) -> Option<Vec<String>> {
 
 fn shell_words(command: &str) -> Option<Vec<String>> {
     const SPECIAL: &[char] = &[
-        '\\', '$', '`', ';', '&', '|', '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '~', '#', '!', '\n',
+        '\\', '$', '`', ';', '&', '|', '<', '>', '(', ')', '{', '}', '*', '?', '[', ']', '~', '#',
+        '!', '\n',
     ];
     const IN_DOUBLE: &[char] = &['$', '`', '\\', '!'];
     if command.len() > MOST_SHELL_COMMAND || command.contains('\0') {
@@ -655,21 +689,35 @@ pub enum Refused {
     /// A file of `.git` that is not what git writes.
     Malformed(GitFile),
     /// A text field starting at `at` is invalid UTF-8.
-    FileUtf8 { file: GitFile, at: usize, why: core::str::Utf8Error },
+    FileUtf8 {
+        file: GitFile,
+        at: usize,
+        why: core::str::Utf8Error,
+    },
     /// A literal in a date or log format was split inside a character.
     FormatUtf8(core::str::Utf8Error),
     /// A `gitdir:` or `commondir` leading outside the served tree.
     Outside(GitFile),
     /// An object-store file that is not what git writes, at this byte.
-    Store { file: StoreFile, at: u64, why: StoreWhy },
+    Store {
+        file: StoreFile,
+        at: u64,
+        why: StoreWhy,
+    },
     /// A commit object that is not what git writes, at this byte of its body.
-    Commit { commit: Oid, at: u64, why: CommitWhy },
+    Commit {
+        commit: Oid,
+        at: u64,
+        why: CommitWhy,
+    },
     /// An object in no loose file and no pack.
     ObjectMissing(Oid),
     /// An object asked for as a commit is another kind.
     NotCommit(Oid),
     /// A delta chain longer than git's own `pack.depth` ceiling, in this pack.
-    DepthOver { pack: Oid },
+    DepthOver {
+        pack: Oid,
+    },
     /// A `multi-pack-index` (its object count is part of the abbreviation's length; not read).
     MultiPackIndex,
     /// An alternate with alternates of its own (git follows five deep; blaze one).
@@ -688,8 +736,13 @@ pub enum Refused {
     Placeholder([u8; 2]),
     FormatTooLong,
     /// `.git/index` is not what git writes, at this byte.
-    IndexMalformed { at: u64 },
-    IndexSize { at: usize, why: core::num::TryFromIntError },
+    IndexMalformed {
+        at: u64,
+    },
+    IndexSize {
+        at: usize,
+        why: core::num::TryFromIntError,
+    },
     /// Too many index entries or worktree names, or too many decoded index path bytes.
     TooManyEntries,
     WorktreeDepth,
@@ -722,7 +775,9 @@ pub enum Refused {
     Untracked,
     /// An index entry, starting at byte `at`, whose path is absolute or has an empty, `.`, `..`
     /// or `.git` component: git never writes one (`verify_path`).
-    IndexPath { at: u64 },
+    IndexPath {
+        at: u64,
+    },
     /// `describe` with tags present: the capped walk of history to a tag is not built.
     DescribeNotBuilt,
     /// A question no row answers yet.
@@ -826,7 +881,12 @@ pub(crate) fn flush_literal(out: &mut CapString, run: &mut Vec<u8>) -> Result<()
 
 /// `question`, asked in `folder` (from the served tree's root), answered from `vcs`: a
 /// fetched source's commit, or the served tree's `.git` through `files`.
-pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFiles) -> Result<Answer, Refused> {
+pub fn answer(
+    question: Question,
+    folder: &str,
+    vcs: Vcs,
+    files: &mut impl GitFiles,
+) -> Result<Answer, Refused> {
     let ok = |text: &str| {
         let mut stdout = String::from(text);
         if !text.is_empty() {
@@ -838,14 +898,19 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
         // The served files are exactly the commit's tree (digest-verified at fetch), and a
         // fetched source is checked out detached at the lock's commit.
         let mut digits = [0; 40];
-        let hex = const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
+        let hex =
+            const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
         return match question {
             Question::Version => Ok(ok(VERSION)),
             Question::InsideWorkTree => Ok(ok("true")),
             Question::Head => Ok(ok(hex)),
             Question::Branch => Ok(ok("HEAD")),
             Question::ShowCurrent => Ok(ok("")),
-            Question::SymbolicRef => Ok(Answer { code: 128, stdout: String::new(), stderr: "fatal: ref HEAD is not a symbolic ref\n" }),
+            Question::SymbolicRef => Ok(Answer {
+                code: 128,
+                stdout: String::new(),
+                stderr: "fatal: ref HEAD is not a symbolic ref\n",
+            }),
             // Clean: no tracked file differs from the commit, and no file is untracked.
             Question::Status { .. } => Ok(ok("")),
             Question::Short { min_len } => {
@@ -855,17 +920,27 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
             Question::Log(Err(why)) => Err(why),
             // The record keeps the commit id, not the commit object (D54): git's own failure,
             // which every unit asking tolerates with no value (smolgen: no commit-date keys).
-            Question::Log(Ok(_)) => Ok(Answer { code: 128, stdout: String::new(), stderr: FETCHED_NO_COMMIT_OBJECT }),
+            Question::Log(Ok(_)) => {
+                Ok(Answer { code: 128, stdout: String::new(), stderr: FETCHED_NO_COMMIT_OBJECT })
+            }
             // D54: a fetched source is a shallow, tagless checkout of the commit, so no tag is
             // reachable: without `--always` git's own failure; with it the abbreviated commit
             // at git's automatic length, `max(7, ceil((msb(n) + 1) / 2))` (object-name.c), which
             // is 7 while the commit's objects number under 2^14.
             // Clean, as for `status`: no `-dirty` mark.
-            Question::Describe { always: false, .. } => Ok(Answer { code: 128, stdout: String::new(), stderr: NO_NAMES }),
-            Question::Describe { always: true, .. } => Ok(ok(hex.get(..FALLBACK_DEFAULT_ABBREV).ok_or(Refused::Malformed(GitFile::Head))?)),
+            Question::Describe { always: false, .. } => {
+                Ok(Answer { code: 128, stdout: String::new(), stderr: NO_NAMES })
+            }
+            Question::Describe { always: true, .. } => {
+                Ok(ok(hex
+                    .get(..FALLBACK_DEFAULT_ABBREV)
+                    .ok_or(Refused::Malformed(GitFile::Head))?))
+            }
             // A fetched source serves no `.git` folder to name: a script would read files under
             // it that are not there.
-            Question::GitDir | Question::CommonDir | Question::Dirty | Question::Other => Err(Refused::CannotAnswerYet),
+            Question::GitDir | Question::CommonDir | Question::Dirty | Question::Other => {
+                Err(Refused::CannotAnswerYet)
+            }
         };
     }
     match question {
@@ -873,9 +948,17 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
         Question::Dirty => return Err(Refused::Dirty),
         Question::Other => return Err(Refused::CannotAnswerYet),
         Question::Log(Err(why)) => return Err(why),
-        Question::InsideWorkTree | Question::GitDir | Question::CommonDir | Question::Short { .. }
-        | Question::Log(Ok(_)) | Question::Status { .. } | Question::Describe { .. }
-        | Question::Head | Question::Branch | Question::ShowCurrent | Question::SymbolicRef => {}
+        Question::InsideWorkTree
+        | Question::GitDir
+        | Question::CommonDir
+        | Question::Short { .. }
+        | Question::Log(Ok(_))
+        | Question::Status { .. }
+        | Question::Describe { .. }
+        | Question::Head
+        | Question::Branch
+        | Question::ShowCurrent
+        | Question::SymbolicRef => {}
     }
     let repo = find(folder, files);
     let repo = match repo {
@@ -886,7 +969,9 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
         // the run's record like any other (D54): `find` read `.git` and `.git/HEAD` at each
         // folder up, a command recomputes the answer, and a repository made later changes it,
         // which reruns the script.
-        Err(Refused::NoRepository) => return Ok(Answer { code: 128, stdout: String::new(), stderr: NOT_A_REPOSITORY }),
+        Err(Refused::NoRepository) => {
+            return Ok(Answer { code: 128, stdout: String::new(), stderr: NOT_A_REPOSITORY });
+        }
         Err(why) => return Err(why),
     };
     match question {
@@ -904,7 +989,8 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
             let mut store = crate::git_objects::Store::open(&repo.common, files)?;
             let len = store.abbrev_min(&commit, min_len, files)?;
             let mut digits = [0; 40];
-            let hex = const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
+            let hex =
+                const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
             let prefix = hex.get(..len).ok_or(Refused::Malformed(GitFile::Head))?;
             return Ok(ok(prefix));
         }
@@ -919,7 +1005,14 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
                         Piece::Byte(byte) => run.push(byte),
                         Piece::Placeholder(which) => {
                             flush_literal(&mut stdout, &mut run)?;
-                            crate::git_objects::placeholder(&mut stdout, &mut run, which, format.date(), parsed, &commit)?;
+                            crate::git_objects::placeholder(
+                                &mut stdout,
+                                &mut run,
+                                which,
+                                format.date(),
+                                parsed,
+                                &commit,
+                            )?;
                         }
                     }
                 }
@@ -935,7 +1028,15 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
         }
         Question::Status { untracked, all } => {
             let tree = head_tree(&repo, files)?;
-            let text = crate::git_objects::status(&repo.gitdir, &repo.common, &repo.work, untracked, all, tree, files)?;
+            let text = crate::git_objects::status(
+                &repo.gitdir,
+                &repo.common,
+                &repo.work,
+                untracked,
+                all,
+                tree,
+                files,
+            )?;
             let stdout = text;
             return Ok(Answer { code: 0, stdout, stderr: "" });
         }
@@ -953,17 +1054,30 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
             let mut store = crate::git_objects::Store::open(&repo.common, files)?;
             let len = store.abbrev(&commit, files)?;
             let mut digits = [0; 40];
-            let hex = const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
+            let hex =
+                const_hex::encode_to_str(&commit.0, &mut digits).expect("exact hex output buffer");
             let prefix = hex.get(..len).ok_or(Refused::Malformed(GitFile::Head))?;
             let answer = ok(prefix);
             if !dirty {
                 return Ok(answer);
             }
-            let tree = crate::git_objects::read_commit(&mut store, &commit, files, |parsed| Ok(parsed.tree))?;
-            let tracked = crate::git_objects::status(&repo.gitdir, &repo.common, &repo.work, false, false, tree, files)?;
+            let tree = crate::git_objects::read_commit(&mut store, &commit, files, |parsed| {
+                Ok(parsed.tree)
+            })?;
+            let tracked = crate::git_objects::status(
+                &repo.gitdir,
+                &repo.common,
+                &repo.work,
+                false,
+                false,
+                tree,
+                files,
+            )?;
             return Ok(dirty_marked(answer, &tracked));
         }
-        Question::Version | Question::Dirty | Question::Other | Question::Log(Err(_)) => return Err(Refused::CannotAnswerYet),
+        Question::Version | Question::Dirty | Question::Other | Question::Log(Err(_)) => {
+            return Err(Refused::CannotAnswerYet);
+        }
         Question::Head => Ok(ok(resolve(&repo, files)?.commit()?)),
         Question::Branch | Question::ShowCurrent => {
             let head = resolve(&repo, files)?;
@@ -972,12 +1086,18 @@ pub fn answer(question: Question, folder: &str, vcs: Vcs, files: &mut impl GitFi
             }
             match head {
                 Head::Detached(_) => Ok(ok(if question == Question::Branch { "HEAD" } else { "" })),
-                Head::Symbolic { name, .. } => Ok(ok(name.strip_prefix("refs/heads/").ok_or(Refused::CannotAnswerYet)?)),
+                Head::Symbolic { name, .. } => {
+                    Ok(ok(name.strip_prefix("refs/heads/").ok_or(Refused::CannotAnswerYet)?))
+                }
             }
         }
         Question::SymbolicRef => match resolve(&repo, files)? {
             Head::Symbolic { name, .. } => Ok(ok(&name)),
-            Head::Detached(_) => Ok(Answer { code: 128, stdout: String::new(), stderr: "fatal: ref HEAD is not a symbolic ref\n" }),
+            Head::Detached(_) => Ok(Answer {
+                code: 128,
+                stdout: String::new(),
+                stderr: "fatal: ref HEAD is not a symbolic ref\n",
+            }),
         },
     }
 }
@@ -990,7 +1110,8 @@ pub const NO_NAMES: &str = "fatal: No names found, cannot describe anything.\n";
 pub const FALLBACK_DEFAULT_ABBREV: usize = 7;
 
 /// What a fetched source answers to `log`: git's failure, stated (D54).
-pub const FETCHED_NO_COMMIT_OBJECT: &str = "fatal: blaze: a fetched git source keeps no commit object, only its id (D54)\n";
+pub const FETCHED_NO_COMMIT_OBJECT: &str =
+    "fatal: blaze: a fetched git source keeps no commit object, only its id (D54)\n";
 
 /// `rev-parse` with `--short` or `--short=N` (optionally `--verify`) for `HEAD`.
 fn rev_parse_short(args: &[&str]) -> Question {
@@ -1015,11 +1136,7 @@ fn rev_parse_short(args: &[&str]) -> Question {
             return Question::Other;
         }
     }
-    if saw_short && saw_head {
-        Question::Short { min_len }
-    } else {
-        Question::Other
-    }
+    if saw_short && saw_head { Question::Short { min_len } } else { Question::Other }
 }
 
 /// `describe`'s arguments read: only `--always`, `--tags` and `--match <glob>` (which change
@@ -1103,9 +1220,13 @@ pub fn status_after<F: GitFiles>(
                 Some(*path)
             } else if *path == work {
                 Some("")
-            } else if let Some(rest) = path.strip_prefix(work).and_then(|rest| rest.strip_prefix('/')) {
+            } else if let Some(rest) =
+                path.strip_prefix(work).and_then(|rest| rest.strip_prefix('/'))
+            {
                 Some(rest)
-            } else if path.is_empty() || work.strip_prefix(*path).is_some_and(|rest| rest.starts_with('/')) {
+            } else if path.is_empty()
+                || work.strip_prefix(*path).is_some_and(|rest| rest.starts_with('/'))
+            {
                 // A folder holding the worktree: all of it named.
                 Some("")
             } else {
@@ -1118,8 +1239,19 @@ pub fn status_after<F: GitFiles>(
         proof = Some(covered.rebased(work, &rebased));
     }
     // HEAD's tree is read only for a whole computation (git_objects.rs `status_after`).
-    let tree = |files: &mut F| { head_tree(&repo, files) };
-    crate::git_objects::status_after(previous, proof.as_ref(), untracked, all, &repo.gitdir, &repo.common, work, tree, now, files)
+    let tree = |files: &mut F| head_tree(&repo, files);
+    crate::git_objects::status_after(
+        previous,
+        proof.as_ref(),
+        untracked,
+        all,
+        &repo.gitdir,
+        &repo.common,
+        work,
+        tree,
+        now,
+        files,
+    )
 }
 
 /// A repository: its own git folder (HEAD, index), the common one (refs, objects), and its
@@ -1134,7 +1266,9 @@ struct Repo {
 /// The repository from `folder` up: a `.git` file (`gitdir: <path>`) or a `.git` folder with a
 /// `HEAD`, the nearest first. Each place looked at is a read.
 fn find(folder: &str, files: &mut impl GitFiles) -> Result<Repo, Refused> {
-    if !folder.is_empty() && (invalid_path(folder) || folder.split('/').any(|part| matches!(part, "" | "." | ".."))) {
+    if !folder.is_empty()
+        && (invalid_path(folder) || folder.split('/').any(|part| matches!(part, "" | "." | "..")))
+    {
         return Err(Refused::Outside(GitFile::Gitdir));
     }
     let mut at = folder;
@@ -1196,7 +1330,12 @@ fn invalid_path(path: &str) -> bool {
 
 /// `path` as a `.git` file in `base` names it (absolute, or relative to `base`), from the
 /// tree's root. Resolve relative parents lexically within the served tree.
-pub(crate) fn locate(base: &str, path: &str, file: GitFile, files: &impl GitFiles) -> Result<CapString, Refused> {
+pub(crate) fn locate(
+    base: &str,
+    path: &str,
+    file: GitFile,
+    files: &impl GitFiles,
+) -> Result<CapString, Refused> {
     if path.is_empty() || invalid_path(path) {
         return Err(Refused::Malformed(file));
     }
@@ -1205,7 +1344,10 @@ pub(crate) fn locate(base: &str, path: &str, file: GitFile, files: &impl GitFile
             return Err(Refused::Outside(file));
         }
         let mapped = files.within(path).ok_or(Refused::Outside(file))?;
-        if mapped.starts_with('/') || invalid_path(mapped) || mapped.split('/').any(|part| part == "..") {
+        if mapped.starts_with('/')
+            || invalid_path(mapped)
+            || mapped.split('/').any(|part| part == "..")
+        {
             return Err(Refused::Outside(file));
         }
         ("", mapped)
@@ -1236,8 +1378,13 @@ fn valid_ref(name: &str) -> bool {
         && !name.ends_with('.')
         && !name.contains("..")
         && !name.contains("@{")
-        && !name.bytes().any(|b| b.is_ascii_control() || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\'))
-        && name.split('/').all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
+        && !name.bytes().any(|b| {
+            b.is_ascii_control()
+                || matches!(b, b' ' | b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
+        })
+        && name
+            .split('/')
+            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.ends_with(".lock"))
 }
 
 /// A symbolic name may still be unborn. Branch-name queries need its terminal
@@ -1297,9 +1444,16 @@ pub(crate) fn packed_has_tags(bytes: &[u8]) -> Result<bool, Refused> {
 }
 
 /// Validate all records before answering, even when the requested name appears first.
-fn packed_refs<'a>(bytes: &'a [u8], wanted: Option<&str>) -> Result<(Option<&'a str>, bool), Refused> {
+fn packed_refs<'a>(
+    bytes: &'a [u8],
+    wanted: Option<&str>,
+) -> Result<(Option<&'a str>, bool), Refused> {
     const MALFORMED: Refused = Refused::Malformed(GitFile::PackedRefs);
-    let text = core::str::from_utf8(bytes).map_err(|why| Refused::FileUtf8 { file: GitFile::PackedRefs, at: 0, why })?;
+    let text = core::str::from_utf8(bytes).map_err(|why| Refused::FileUtf8 {
+        file: GitFile::PackedRefs,
+        at: 0,
+        why,
+    })?;
     // A truncated refname can itself be a valid refname.
     if !text.is_empty() && !text.ends_with('\n') {
         return Err(MALFORMED);
@@ -1309,7 +1463,10 @@ fn packed_refs<'a>(bytes: &'a [u8], wanted: Option<&str>) -> Result<(Option<&'a 
     let mut width = None;
     let mut may_peel = false;
     for (at, line) in text.lines().enumerate() {
-        if at == 0 && line.starts_with("# pack-refs with:") && !line.bytes().any(|b| b.is_ascii_control()) {
+        if at == 0
+            && line.starts_with("# pack-refs with:")
+            && !line.bytes().any(|b| b.is_ascii_control())
+        {
             may_peel = false;
         } else if let Some(peeled) = line.strip_prefix('^') {
             if !may_peel || !is_commit(peeled) || width != Some(peeled.len()) {
@@ -1334,7 +1491,8 @@ fn packed_refs<'a>(bytes: &'a [u8], wanted: Option<&str>) -> Result<(Option<&'a 
 
 /// A full object name: 40 (SHA-1) or 64 (SHA-256) lowercase hex digits.
 fn is_commit(text: &str) -> bool {
-    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    matches!(text.len(), 40 | 64)
+        && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// `base/name`, or `name` when `base` is the root.

@@ -194,7 +194,14 @@ fn node_at(o: &mut impl Write, tys: PTys<'_>, t: PTy, left: &mut Budget) -> Resu
     }
 }
 
-fn keyed(o: &mut impl Write, tys: PTys<'_>, what: &str, k: blaze_typeck::ItemKey, l: List, left: &mut Budget) -> Result {
+fn keyed(
+    o: &mut impl Write,
+    tys: PTys<'_>,
+    what: &str,
+    k: blaze_typeck::ItemKey,
+    l: List,
+    left: &mut Budget,
+) -> Result {
     write!(o, "{what}({k:?})<")?;
     list(o, tys, l, left)?;
     o.write_str(">")
@@ -223,7 +230,13 @@ pub(super) fn sig(o: &mut impl Write, s: &FnSig<'_>) -> Result {
     write!(
         o,
         "parents {} own {} declared {} self {} header {:?} c_variadic {} legacy {:?} (",
-        s.parent_count, s.own_count, s.declared_count, s.self_param, s.header, s.c_variadic, s.legacy_const_generics
+        s.parent_count,
+        s.own_count,
+        s.declared_count,
+        s.self_param,
+        s.header,
+        s.c_variadic,
+        s.legacy_const_generics
     )?;
     types(o, s.types, s.inputs)?;
     o.write_str(") -> ")?;
@@ -249,7 +262,14 @@ pub(super) fn adt(o: &mut impl Write, a: Option<Adt<'_>>) -> Result {
 /// A constant's or a static's value: each allocation's bytes and what its words point to.
 pub(super) fn data(o: &mut impl Write, r: &DataRecord) -> Result {
     for (n, alloc) in r.allocs.iter().enumerate() {
-        write!(o, "alloc {n} align 2^{} mutable {} bytes {:?} relocs {:?}; ", alloc.align, alloc.mutable, alloc.bytes.as_slice(), alloc.relocs.as_slice())?;
+        write!(
+            o,
+            "alloc {n} align 2^{} mutable {} bytes {:?} relocs {:?}; ",
+            alloc.align,
+            alloc.mutable,
+            alloc.bytes.as_slice(),
+            alloc.relocs.as_slice()
+        )?;
     }
     Ok(())
 }

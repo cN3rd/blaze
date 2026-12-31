@@ -74,10 +74,9 @@ pub(super) const MASKS: [u128; crate::wave1::OTHER_CLASS + 1] = crate::wave1::sp
 
 use Check::{
     BreakWithLabelAndLoop, DefaultFnTypeParameter, DocMasked, DropBounds, DynDrop, Ellipsis,
-    ForLoopsOverFallibles, ImportBraces, InvalidMacroExport, InvalidNanComparisons,
-    IrrefutableLet, MacroUse, MissingAbi, NegativeLiteral, NoMangleConst, OverflowingLiteral,
-    RawBorrow, UnsafeAttribute, UnsafeExtern, UnstableFeatures, UnusedUnsafe,
-    VarargsWithoutPattern,
+    ForLoopsOverFallibles, ImportBraces, InvalidMacroExport, InvalidNanComparisons, IrrefutableLet,
+    MacroUse, MissingAbi, NegativeLiteral, NoMangleConst, OverflowingLiteral, RawBorrow,
+    UnsafeAttribute, UnsafeExtern, UnstableFeatures, UnusedUnsafe, VarargsWithoutPattern,
 };
 
 pub(super) fn check(
@@ -88,9 +87,7 @@ pub(super) fn check(
     _function_end: Option<usize>,
 ) -> Option<Span> {
     match check {
-        MissingAbi => {
-            matches!(v.at(i + 1), "fn" | "{").then(|| v.span(i, i))
-        }
+        MissingAbi => matches!(v.at(i + 1), "fn" | "{").then(|| v.span(i, i)),
         UnsafeExtern => {
             let first = i + 1 + usize::from(v.is_kind(i + 1, K::Lit));
             (v.prev(i) != "unsafe" && v.is(first, "{")).then(|| v.span(i, first))
@@ -118,20 +115,19 @@ pub(super) fn check(
 
 pub(super) fn nan_end(v: Tokens<'_>, i: usize) -> Option<usize> {
     let start = i.checked_sub(2)?;
-    if !v.pair(start, ":", ":") || !v.is(i, "std")
+    if !v.pair(start, ":", ":")
+        || !v.is(i, "std")
         || matches!(v.prev(start), ">" | ")" | "]")
         || v.ident(start.wrapping_sub(1)) && !matches!(v.prev(start), "return" | "if" | "while")
         || !v.pair(i + 1, ":", ":")
     {
         return None;
     }
-    let primitive = if v.is(i + 3, "primitive") && v.pair(i + 4, ":", ":") {
-        i + 6
-    } else {
-        i + 3
-    };
-    (matches!(v.at(primitive), "f32" | "f64") && v.pair(primitive + 1, ":", ":")
-        && v.is(primitive + 3, "NAN")).then_some(primitive + 3)
+    let primitive = if v.is(i + 3, "primitive") && v.pair(i + 4, ":", ":") { i + 6 } else { i + 3 };
+    (matches!(v.at(primitive), "f32" | "f64")
+        && v.pair(primitive + 1, ":", ":")
+        && v.is(primitive + 3, "NAN"))
+    .then_some(primitive + 3)
 }
 
 fn invalid_nan_comparison(v: Tokens<'_>, i: usize, in_use: bool) -> Option<Span> {
@@ -145,9 +141,7 @@ fn invalid_nan_comparison(v: Tokens<'_>, i: usize, in_use: bool) -> Option<Span>
         return Some(v.span(start, end));
     }
     let op = start.checked_sub(2)?;
-    if !equality(op)
-        || !matches!(v.at(end + 1), ")" | "}" | "]" | "," | ";" | "{" | "&" | "|")
-    {
+    if !equality(op) || !matches!(v.at(end + 1), ")" | "}" | "]" | "," | ";" | "{" | "&" | "|") {
         return None;
     }
     // The left operand already reports when both sides are NaN.
@@ -168,8 +162,12 @@ fn expression_start(previous: &str) -> bool {
 
 fn drop_trait(check: Check, v: Tokens<'_>, i: usize, in_use: bool) -> Option<Span> {
     let start = i.checked_sub(2)?;
-    if in_use || !v.pair(start, ":", ":") || !v.pair(i + 1, ":", ":")
-        || !v.is(i + 3, "ops") || !v.pair(i + 4, ":", ":") || !v.is(i + 6, "Drop")
+    if in_use
+        || !v.pair(start, ":", ":")
+        || !v.pair(i + 1, ":", ":")
+        || !v.is(i + 3, "ops")
+        || !v.pair(i + 4, ":", ":")
+        || !v.is(i + 6, "Drop")
     {
         return None;
     }
@@ -177,18 +175,23 @@ fn drop_trait(check: Check, v: Tokens<'_>, i: usize, in_use: bool) -> Option<Spa
         v.prev(start) == "dyn"
     } else {
         let parameter = start.checked_sub(2)?;
-        v.ident(parameter) && v.is(parameter + 1, ":")
-            && matches!(v.prev(parameter), "<" | "where")
+        v.ident(parameter) && v.is(parameter + 1, ":") && matches!(v.prev(parameter), "<" | "where")
     };
     hit.then(|| v.span(start, i + 6))
 }
 
 fn fallible_loop(v: Tokens<'_>, i: usize) -> Option<Span> {
-    if !v.ident(i + 1) || !v.is(i + 2, "in") || !v.pair(i + 3, ":", ":")
-        || !v.is(i + 5, "std") || !v.pair(i + 6, ":", ":")
-        || !v.pair(i + 9, ":", ":") || !v.pair(i + 12, ":", ":")
-        || !matches!((v.at(i + 8), v.at(i + 11), v.at(i + 14)),
-            ("option", "Option", "Some") | ("result", "Result", "Ok" | "Err"))
+    if !v.ident(i + 1)
+        || !v.is(i + 2, "in")
+        || !v.pair(i + 3, ":", ":")
+        || !v.is(i + 5, "std")
+        || !v.pair(i + 6, ":", ":")
+        || !v.pair(i + 9, ":", ":")
+        || !v.pair(i + 12, ":", ":")
+        || !matches!(
+            (v.at(i + 8), v.at(i + 11), v.at(i + 14)),
+            ("option", "Option", "Some") | ("result", "Result", "Ok" | "Err")
+        )
         || !v.is(i + 15, "(")
     {
         return None;
@@ -205,8 +208,11 @@ fn unused_unsafe(v: Tokens<'_>, i: usize) -> Option<Span> {
     let first = i + 2;
     // Macros, paths and expressions with operators need resolution. The
     // literal-only cases have no operation that can require an unsafe block.
-    (end == first || end == first + 1 && (matches!(v.at(first), "true" | "false")
-        || matches!(v.toks[first].k, K::Int | K::Float | K::Lit))).then(|| v.span(i, end))
+    (end == first
+        || end == first + 1
+            && (matches!(v.at(first), "true" | "false")
+                || matches!(v.toks[first].k, K::Int | K::Float | K::Lit)))
+    .then(|| v.span(i, end))
 }
 
 fn attribute(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
@@ -229,26 +235,57 @@ fn attribute(check: Check, v: Tokens<'_>, i: usize) -> Option<Span> {
             "export_name" | "link_section" => name + 3 == end && v.is(args, "="),
             _ => false,
         },
-        MacroUse => !inner && v.is(name, "macro_use") && v.is(item, "extern")
-            && v.is(item + 1, "crate"),
-        InvalidMacroExport => !inner && v.is(name, "macro_export") && v.is(args, "(")
-            && v.ident(first) && matches!(v.at(first + 1), "," | ")")
-            && (!v.is(first, "local_inner_macros")
-                || v.is(first + 1, ",") && v.ident(first + 2)),
-        NoMangleConst => !inner && (v.is(name, "no_mangle") && args == end
-            || v.is(name, "unsafe") && v.is(args, "(") && v.is(first, "no_mangle")
-                && v.is(first + 1, ")") && first + 2 == end)
-            && v.is(item, "const") && v.ident(item + 1) && v.is(item + 2, ":"),
-        UnstableFeatures => inner && v.is(name, "feature") && v.is(args, "(")
-            && v.ident(first),
-        DocMasked => !inner && v.is(name, "doc") && v.is(args, "(") && v.is(first, "masked")
-            && first + 2 == end && v.is(first + 1, ")")
-            && (matches!(v.at(item), "fn" | "type" | "struct" | "enum" | "mod" | "trait")
-                || v.is(item, "extern") && v.is(item + 1, "crate") && v.is(item + 2, "self")),
-        MissingAbi | UnsafeExtern | ImportBraces | Ellipsis | RawBorrow | NegativeLiteral
-        | OverflowingLiteral | DefaultFnTypeParameter | BreakWithLabelAndLoop | IrrefutableLet
-        | VarargsWithoutPattern | InvalidNanComparisons | DynDrop | DropBounds
-        | ForLoopsOverFallibles | UnusedUnsafe => false,
+        MacroUse => {
+            !inner && v.is(name, "macro_use") && v.is(item, "extern") && v.is(item + 1, "crate")
+        }
+        InvalidMacroExport => {
+            !inner
+                && v.is(name, "macro_export")
+                && v.is(args, "(")
+                && v.ident(first)
+                && matches!(v.at(first + 1), "," | ")")
+                && (!v.is(first, "local_inner_macros")
+                    || v.is(first + 1, ",") && v.ident(first + 2))
+        }
+        NoMangleConst => {
+            !inner
+                && (v.is(name, "no_mangle") && args == end
+                    || v.is(name, "unsafe")
+                        && v.is(args, "(")
+                        && v.is(first, "no_mangle")
+                        && v.is(first + 1, ")")
+                        && first + 2 == end)
+                && v.is(item, "const")
+                && v.ident(item + 1)
+                && v.is(item + 2, ":")
+        }
+        UnstableFeatures => inner && v.is(name, "feature") && v.is(args, "(") && v.ident(first),
+        DocMasked => {
+            !inner
+                && v.is(name, "doc")
+                && v.is(args, "(")
+                && v.is(first, "masked")
+                && first + 2 == end
+                && v.is(first + 1, ")")
+                && (matches!(v.at(item), "fn" | "type" | "struct" | "enum" | "mod" | "trait")
+                    || v.is(item, "extern") && v.is(item + 1, "crate") && v.is(item + 2, "self"))
+        }
+        MissingAbi
+        | UnsafeExtern
+        | ImportBraces
+        | Ellipsis
+        | RawBorrow
+        | NegativeLiteral
+        | OverflowingLiteral
+        | DefaultFnTypeParameter
+        | BreakWithLabelAndLoop
+        | IrrefutableLet
+        | VarargsWithoutPattern
+        | InvalidNanComparisons
+        | DynDrop
+        | DropBounds
+        | ForLoopsOverFallibles
+        | UnusedUnsafe => false,
     };
     hit.then(|| v.span(i, end))
 }
@@ -282,17 +319,19 @@ fn ellipsis(v: Tokens<'_>, i: usize) -> Option<Span> {
     }
     // On valid unexpanded Rust, three adjacent dots with an integer or character endpoint
     // form a range pattern. Variadic parameters end with the dots.
-    (v.is_kind(i + 3, K::Int)
-        || v.is_kind(i + 3, K::Lit) && v.at(i + 3).starts_with('\''))
+    (v.is_kind(i + 3, K::Int) || v.is_kind(i + 3, K::Lit) && v.at(i + 3).starts_with('\''))
         .then(|| v.span(i, i + 2))
 }
 
 fn raw_borrow(v: Tokens<'_>, i: usize) -> Option<Span> {
     let place = i.wrapping_sub(1);
     let borrow = i.wrapping_sub(if v.is(i.wrapping_sub(2), "mut") { 3 } else { 2 });
-    if !v.ident(place) || !v.is(borrow, "&") || v.prev(borrow) == "&"
+    if !v.ident(place)
+        || !v.is(borrow, "&")
+        || v.prev(borrow) == "&"
         || !matches!(v.prev(borrow), "=" | "return" | "(" | "," | "{")
-        || !v.is(i + 1, "*") || !matches!(v.at(i + 2), "const" | "mut")
+        || !v.is(i + 1, "*")
+        || !matches!(v.at(i + 2), "const" | "mut")
     {
         return None;
     }
@@ -302,7 +341,9 @@ fn raw_borrow(v: Tokens<'_>, i: usize) -> Option<Span> {
 fn negative_literal(v: Tokens<'_>, i: usize) -> Option<Span> {
     if !matches!(v.prev(i), "=" | "return" | "(" | "[" | "," | "{" | ";")
         || !(v.is_kind(i + 1, K::Int) || v.is_kind(i + 1, K::Float))
-        || !v.is(i + 2, ".") || !v.ident(i + 3) || !v.is(i + 4, "(")
+        || !v.is(i + 2, ".")
+        || !v.ident(i + 3)
+        || !v.is(i + 4, "(")
     {
         return None;
     }
@@ -330,9 +371,21 @@ fn overflowing_literal(v: Tokens<'_>, i: usize) -> Option<Span> {
         let left = i.wrapping_sub(2);
         // A closing attribute leaves the following minus unary.
         let bracket_expr = v.is(left, "]") && v.toks.get(left).is_some_and(|t| !t.in_attr());
-        let subtraction = bracket_expr || matches!(v.at(left), ")" | "?")
-            || v.atom(left) && !matches!(v.at(left), "return" | "break" | "yield" | "if"
-                | "while" | "match" | "in" | "else" | "become");
+        let subtraction = bracket_expr
+            || matches!(v.at(left), ")" | "?")
+            || v.atom(left)
+                && !matches!(
+                    v.at(left),
+                    "return"
+                        | "break"
+                        | "yield"
+                        | "if"
+                        | "while"
+                        | "match"
+                        | "in"
+                        | "else"
+                        | "become"
+                );
         let negative = v.prev(i) == "-" && !subtraction;
         (1u128 << (bits - 1)) - u128::from(!negative)
     } else {
@@ -370,6 +423,6 @@ fn varargs_without_pattern(v: Tokens<'_>, i: usize) -> Option<Span> {
     }
     let tail = close - usize::from(v.prev(close) == ",");
     let dots = tail - 3;
-    (matches!(v.prev(dots), "(" | ",") && v.pair(dots, ".", ".")
-        && v.pair(dots + 1, ".", ".")).then(|| v.span(dots, tail - 1))
+    (matches!(v.prev(dots), "(" | ",") && v.pair(dots, ".", ".") && v.pair(dots + 1, ".", "."))
+        .then(|| v.span(dots, tail - 1))
 }

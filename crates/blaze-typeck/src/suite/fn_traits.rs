@@ -135,7 +135,12 @@ fn a_bounded_parameter_is_called_through_its_trait() {
             &b,
             &c,
             &Want {
-                exprs: &[(ExprId(0), callee_ty), (ExprId(1), "u8"), (ExprId(2), "u16"), (ExprId(3), "u16")],
+                exprs: &[
+                    (ExprId(0), callee_ty),
+                    (ExprId(1), "u8"),
+                    (ExprId(2), "u16"),
+                    (ExprId(3), "u16"),
+                ],
                 pats: &[(PatId(0), callee_ty)],
                 diags: &[],
             },
@@ -182,7 +187,12 @@ fn args_that_are_no_tuple_are_e0059() {
         &b,
         &c,
         &Want {
-            exprs: &[(ExprId(0), "P0"), (ExprId(1), "i32"), (ExprId(2), "{error}"), (ExprId(3), "{error}")],
+            exprs: &[
+                (ExprId(0), "P0"),
+                (ExprId(1), "i32"),
+                (ExprId(2), "{error}"),
+                (ExprId(3), "{error}"),
+            ],
             pats: &[(PatId(0), "P0")],
             diags: &[(DiagCode::CallArgsNotTuple, ExprId(0))],
         },
@@ -206,7 +216,12 @@ fn a_dyn_fn_is_called_through_its_object() {
     let args = b.ty(PNode::Tuple(fields));
     let args_l = b.t.intern_list(&[args]).expect("list");
     let principal = b.ty(PNode::ExTrait(it.fn_, args_l));
-    let output = b.ty(PNode::ExProj { trait_: it.fn_once, name: Name::of("Output"), args: args_l, term: u16_ });
+    let output = b.ty(PNode::ExProj {
+        trait_: it.fn_once,
+        name: Name::of("Output"),
+        args: args_l,
+        term: u16_,
+    });
     let object = b.t.dynamic(&[principal, output]).expect("dyn");
     let r_object = b.ty(PNode::Ref(Mutbl::Not, object));
     let f = b.bind("f");
@@ -236,7 +251,10 @@ fn a_dyn_fn_is_called_through_its_object() {
         },
     );
     let unsize = adjusts(&fx, &c, ExprId(1));
-    assert!(unsize.ends_with("unsize -> &dyn Fn<(u8,)> + FnOnce<(u8,)>::4b0c5b46233fa2c6 = u16"), "`&k`'s adjustments: {unsize}");
+    assert!(
+        unsize.ends_with("unsize -> &dyn Fn<(u8,)> + FnOnce<(u8,)>::4b0c5b46233fa2c6 = u16"),
+        "`&k`'s adjustments: {unsize}"
+    );
 }
 
 /// ```text
@@ -258,6 +276,11 @@ fn only_safe_rust_fn_items_are_fn() {
         let unsatisfied = c.diags.iter().filter(|d| d.code == DiagCode::Unsatisfied).count();
         // The `Fn` bound and its `Output` projection each fail for a refused item (two E0277
         // rows at one range; rustc reports the bound only).
-        assert_eq!((unsatisfied > 0, c.diags.len() == unsatisfied), (refused > 0, true), "apply({name}): {:?}", c.diags);
+        assert_eq!(
+            (unsatisfied > 0, c.diags.len() == unsatisfied),
+            (refused > 0, true),
+            "apply({name}): {:?}",
+            c.diags
+        );
     }
 }

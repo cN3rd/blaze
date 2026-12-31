@@ -42,11 +42,10 @@
 //! helpers), with the allocator a frame made at the top of the test, and the records over the
 //! one crate of a `no_core` program, so no collection of the global heap holds them.
 
-
 use blaze_emit::{Isa, Os};
+use blaze_ids::Hasher;
 use blaze_ids::id::CrateItemKey;
 use blaze_ids::id::ItemKey as LibKey;
-use blaze_ids::Hasher;
 use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -333,7 +332,11 @@ impl Load<'static> for Kept {
         (krate == 0).then_some(self.items)
     }
 
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         (krate == 0 && path.as_str() == self.path).then_some(self.text)
     }
 
@@ -353,28 +356,64 @@ struct Fixture {
 fn fixture(text: &str) -> Fixture {
     // `UserCrate` takes its files as std strings.
     let files = [(String::from(ROOT), String::from(text))];
-    let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
-    let user = UserCrate { name: "ladder", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let edition =
+        crate::must_ok(edition::PackageEdition::of_manifest("2024"), "2024 is an edition");
+    let user = UserCrate {
+        name: "ladder",
+        dir: DIR,
+        root: ROOT,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
-    let [krate] = crates.as_slice() else { panic!("{} crates (a no_core program is one)", crates.len()) };
+    let [krate] = crates.as_slice() else {
+        panic!("{} crates (a no_core program is one)", crates.len())
+    };
     let keys: &'static [CrateItemKey] = &*std::vec::Vec::leak((&[krate.key]).to_vec());
-    let name: &'static str = &*std::boxed::Box::leak(std::string::String::from(krate.name).into_boxed_str());
+    let name: &'static str =
+        &*std::boxed::Box::leak(std::string::String::from(krate.name).into_boxed_str());
     let crate_names: &'static [&'static str] = &*std::vec::Vec::leak((&[name]).to_vec());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("the fixture's one solve: {e}"));
     let [c] = names.crates() else { panic!("{} solved crates (one wanted)", names.crates().len()) };
-    let names_bytes = aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("the names record: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
-    let items_bytes = aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+    let names_bytes = aligned(
+        &names_record::encode(c).unwrap_or_else(|e| panic!("the names record: {e:?}")),
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())),
+    );
+    let items_bytes = aligned(
+        &items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("the items record: {e:?}")),
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())),
+    );
     let [file] = c.files.as_slice() else { panic!("{} files (one wanted)", c.files.len()) };
-    let kept: &'static Kept = &*std::boxed::Box::leak(std::boxed::Box::new(Kept { names: names_bytes, items: items_bytes, path: &*std::boxed::Box::leak(std::string::String::from(file.package.as_str()).into_boxed_str()), text: &*std::boxed::Box::leak(std::string::String::from(file.text).into_boxed_str()) }));
+    let kept: &'static Kept = &*std::boxed::Box::leak(std::boxed::Box::new(Kept {
+        names: names_bytes,
+        items: items_bytes,
+        path: &*std::boxed::Box::leak(
+            std::string::String::from(file.package.as_str()).into_boxed_str(),
+        ),
+        text: &*std::boxed::Box::leak(std::string::String::from(file.text).into_boxed_str()),
+    }));
     Fixture { kept, keys, crate_names }
 }
 
 /// A FRESH reader of `f`'s records, as one `blaze run` process makes it, in `frame`.
-fn reader(frame: &'static blaze_ladder::front2::locals::LocalSources, f: &Fixture) -> NamesRecords<'static> {
-    let log: &'static Log<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names)));
-    let records: &'static Records<'static> = &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(f.keys, f.kept, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+fn reader(
+    frame: &'static blaze_ladder::front2::locals::LocalSources,
+    f: &Fixture,
+) -> NamesRecords<'static> {
+    let log: &'static Log<'static> =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Log::new(f.crate_names)));
+    let records: &'static Records<'static> =
+        &*std::boxed::Box::leak(std::boxed::Box::new(Records::new(
+            f.keys,
+            f.kept,
+            log,
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_ladder::front2::source::RecordsStorage::default(),
+            )),
+        )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -386,7 +425,10 @@ struct EveryItem;
 
 impl BodyIds for EveryItem {
     fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-        Some(BodyId { key: Hasher::new("block use types every item").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+        Some(BodyId {
+            key: Hasher::new("block use types every item").part(&item.0.to_le_bytes()[..]).finish(),
+            reads: &READS,
+        })
     }
 
     fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
@@ -403,10 +445,15 @@ fn fn_named(records: &'static Records<'static>, name: &str) -> ItemKey {
     let mut found = None;
     let mut count = 0usize;
     assert!(
-        records.each_item(0, &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
-            found = Some(key);
-            count += 1;
-        }),
+        records.each_item(
+            0,
+            &mut |key, _| if records.kind_of_item(key) == Some(ItemKind::Function)
+                && records.name_of(key) == Some(name)
+            {
+                found = Some(key);
+                count += 1;
+            }
+        ),
         "the program's items record lists its items"
     );
     assert_eq!(count, 1, "fns named `{name}` (one wanted)");
@@ -420,7 +467,9 @@ fn written_types_through_block_imports_check_over_records() {
     // The test's one allocator, made at its top: a frame, its memory from the OS. The record
     // walk takes `Alloc<'static>` (run/make_one.rs `walk_records`), so the frame is kept for
     // the process.
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let b = builder();
     let mut failed = 0usize;
     for row in ROWS {
@@ -433,10 +482,16 @@ fn written_types_through_block_imports_check_over_records() {
         let walked = walk_records(main, &EveryItem, &mut store, &b, &producer(), &mut maker);
         let errors = names.records.errors();
         match walked {
-            Ok((_, counts)) if errors.is_empty() => println!("block use types {}: clean ({counts})", row.name),
+            Ok((_, counts)) if errors.is_empty() => {
+                println!("block use types {}: clean ({counts})", row.name)
+            }
             Ok((_, counts)) => {
                 failed += 1;
-                println!("block use types {}: FAILED: the walk ({counts}) left {} errors in the records' log", row.name, errors.len());
+                println!(
+                    "block use types {}: FAILED: the walk ({counts}) left {} errors in the records' log",
+                    row.name,
+                    errors.len()
+                );
                 for e in errors.iter() {
                     println!("  logged: {e}");
                 }
@@ -456,8 +511,12 @@ fn written_types_through_block_imports_check_over_records() {
 /// Looking up either scalar constant must make progress while both array heads are pending.
 #[test]
 fn associated_const_array_length() {
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
-    let text = [HEAD, "
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
+    let text = [
+        HEAD,
+        "
 enum Row { First, Second }
 impl Row {
     const COUNT: usize = 2;
@@ -473,7 +532,10 @@ fn f() -> i32 {
     let _: [Row; 1] = SUBSET;
     0
 }
-", MAIN].concat();
+",
+        MAIN,
+    ]
+    .concat();
     let fixture = fixture(&text);
     let names = reader(frame, &fixture);
     let main = fn_named(names.records, "main");
@@ -492,7 +554,9 @@ fn f() -> i32 {
 /// Prints "block use types not imported: <the refusal>".
 #[test]
 fn a_local_fn_signature_naming_an_unimported_type_is_refused() {
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let b = builder();
     let text = std::fmt::format(format_args!("{HEAD}{}{MAIN}", NOT_IMPORTED));
     let f = fixture(text.as_str());
@@ -511,5 +575,8 @@ fn a_local_fn_signature_naming_an_unimported_type_is_refused() {
     }
     println!("block use types not imported: {said}");
     assert!(said.contains("Slice"), "the refusal names `Slice`: {said}");
-    assert!(!said.starts_with("walked") || !errors.is_empty(), "an unimported type walked clean: {said}");
+    assert!(
+        !said.starts_with("walked") || !errors.is_empty(),
+        "an unimported type walked clean: {said}"
+    );
 }

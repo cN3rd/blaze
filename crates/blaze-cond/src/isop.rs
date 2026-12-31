@@ -8,7 +8,6 @@
 //! explicit stack; a cube is a persistent list of literals, so prefixing every cube of a
 //! sub-cover with `x` or `!x` is one node each.
 
-
 use core::fmt;
 
 use alloc::vec::Vec;

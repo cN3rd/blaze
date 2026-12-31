@@ -38,7 +38,8 @@ fn frequencies(input: &[u8]) -> [u32; 256] {
         }
         prefix += u128::from(count);
         // prefix <= input.len(), so the quotient cannot exceed TOTAL.
-        let apportioned = u32::try_from(prefix * budget / (input.len() as u128)).unwrap_or(u32::MAX);
+        let apportioned =
+            u32::try_from(prefix * budget / (input.len() as u128)).unwrap_or(u32::MAX);
         let frequency = 1 + apportioned - previous;
         previous = apportioned;
         frequency
@@ -103,10 +104,12 @@ pub fn encode(input: &[u8]) -> Result<Vec<u8>, Error> {
                 len += 2;
                 *state >>= 16;
             }
-            let quotient = u32::try_from((u64::from(*state) * reciprocal) >> 32).map_err(Error::Narrow)?;
+            let quotient =
+                u32::try_from((u64::from(*state) * reciprocal) >> 32).map_err(Error::Narrow)?;
             let remainder = *state - quotient * frequency;
             let correction = u32::from(remainder >= frequency);
-            *state = ((quotient + correction) << SCALE) + remainder - correction * frequency + start;
+            *state =
+                ((quotient + correction) << SCALE) + remainder - correction * frequency + start;
         }
         let emitted = words.get(..len).ok_or(Error::State)?;
         out.try_reserve(emitted.len()).map_err(Error::Allocation)?;
@@ -150,12 +153,18 @@ pub fn decode(input: &[u8], output: &mut [u8]) -> Result<(), Error> {
     let entries = header_bytes.get(2..header - LANES * 4).ok_or(Error::Length)?;
     for &[symbol, lo, hi] in crate::byte_rows::<3>(entries).0 {
         let frequency = u32::from(u16::from_le_bytes([lo, hi]));
-        if frequency == 0 || total + frequency > TOTAL || previous.is_some_and(|last| last >= symbol) {
+        if frequency == 0
+            || total + frequency > TOTAL
+            || previous.is_some_and(|last| last >= symbol)
+        {
             return Err(Error::Model);
         }
         previous = Some(symbol);
         *frequencies.get_mut(usize::from(symbol)).ok_or(Error::Model)? = frequency;
-        symbols.get_mut((total as usize)..((total + frequency) as usize)).ok_or(Error::Model)?.fill(symbol);
+        symbols
+            .get_mut((total as usize)..((total + frequency) as usize))
+            .ok_or(Error::Model)?
+            .fill(symbol);
         total += frequency;
     }
     if total != TOTAL {
@@ -255,12 +264,14 @@ mod tests {
     #[test]
     fn rans_property_round_trips_varying_alphabets_and_lane_tails() {
         blaze_sim::check(Config::cases(128), |tape| {
-            let len = must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
+            let len =
+                must_ok(usize::try_from(tape.below(1025, "rANS input length")), "input length");
             let alphabet = 1 + tape.below(256, "rANS alphabet size");
             {
                 let mut input = Vec::with_capacity(len);
-                input.extend((0..len)
-                    .map(|_| must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")));
+                input.extend((0..len).map(|_| {
+                    must_ok(u8::try_from(tape.below(alphabet, "rANS symbol")), "input symbol")
+                }));
                 round_trip(&input);
             }
         });
@@ -289,7 +300,10 @@ mod tests {
             let encoded = must_ok(encode(&input), "encode rANS input");
             let mut output = Vec::from_iter(core::iter::repeat_n(0, input.len()));
             for len in 0..encoded.len() {
-                assert!(matches!(decode(&encoded[..len], &mut output), Err(Error::Length | Error::Model | Error::State)));
+                assert!(matches!(
+                    decode(&encoded[..len], &mut output),
+                    Err(Error::Length | Error::Model | Error::State)
+                ));
             }
             let mut bad = encoded.clone();
             bad[3..5].fill(0);

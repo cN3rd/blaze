@@ -71,7 +71,11 @@ fn unit(package: u32, name: &str, kind: UnitKind, for_host: bool, deps: &[(&str,
         version: t("0.1.0"),
         kind,
         for_host,
-        feature_side: if for_host { blaze_unit_graph::HostFeatureSide::Host } else { blaze_unit_graph::HostFeatureSide::Target },
+        feature_side: if for_host {
+            blaze_unit_graph::HostFeatureSide::Host
+        } else {
+            blaze_unit_graph::HostFeatureSide::Target
+        },
         edition: edition(),
         crate_name: t(name),
         root: t("src/lib.rs"),
@@ -91,7 +95,12 @@ fn graph() -> UnitGraph {
     units.push(unit(1, "pm", UnitKind::ProcMacro, true, &[]));
     units.push(unit(1, "pm", UnitKind::Test { bin: None }, false, &[]));
     units.push(unit(0, "app", UnitKind::Test { bin: None }, false, &[("pm", 1)]));
-    UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() }
+    UnitGraph {
+        units,
+        resolver: Resolver::V3,
+        meta: std::vec::Vec::new(),
+        left_out: std::vec::Vec::new(),
+    }
 }
 
 struct Texts<'c> {
@@ -132,7 +141,8 @@ fn of_unit(crates: &UnitCrates<'_>, unit: u32) -> usize {
 /// The crate the root's imported `TokenStream` is of, if the import resolved.
 fn imported(names: &Names<'_>, krate: usize) -> Option<usize> {
     let Some(root) = names.try_root(krate) else { panic!("missing fixture crate {krate}") };
-    names.try_lookup(root, Namespace::Types, "TokenStream")
+    names
+        .try_lookup(root, Namespace::Types, "TokenStream")
         .unwrap_or_else(|error| panic!("read crate root: {error:?}"))
         .and_then(|b| names.crate_of(b.def.key))
 }
@@ -147,14 +157,18 @@ fn imported(names: &Names<'_>, krate: usize) -> Option<usize> {
 #[test]
 fn a_proc_macro_test_harness_has_proc_macro_in_its_extern_prelude() {
     let lock = Lock::read(LOCK.as_bytes()).expect("the lock");
-    let members = [Member::new(LockId(0), "app").expect("a plain dir"), Member::new(LockId(1), "pm").expect("a plain dir")];
+    let members = [
+        Member::new(LockId(0), "app").expect("a plain dir"),
+        Member::new(LockId(1), "pm").expect("a plain dir"),
+    ];
     let g = graph();
     let bytes = toolchain(true);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
     let crates = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     assert!(crates.refused.is_empty(), "with the cut, nothing is refused");
 
-    let (app, pm, pm_test, app_test) = (of_unit(&crates, 0), of_unit(&crates, 1), of_unit(&crates, 2), of_unit(&crates, 3));
+    let (app, pm, pm_test, app_test) =
+        (of_unit(&crates, 0), of_unit(&crates, 1), of_unit(&crates, 2), of_unit(&crates, 3));
     let side_proc_macro = crates
         .crates
         .iter()
@@ -165,20 +179,43 @@ fn a_proc_macro_test_harness_has_proc_macro_in_its_extern_prelude() {
         .expect("the macro side's `proc_macro`");
     for (krate, what) in [(pm, "the proc macro"), (pm_test, "its test harness")] {
         assert!(crates.crates[krate].implicit.proc_macro, "{what} is a proc-macro crate's code");
-        assert!(crates.crates[krate].deps.iter().any(|&(name, to)| name == "proc_macro" && to == side_proc_macro), "{what} names the macro side's `proc_macro`");
+        assert!(
+            crates.crates[krate]
+                .deps
+                .iter()
+                .any(|&(name, to)| name == "proc_macro" && to == side_proc_macro),
+            "{what} names the macro side's `proc_macro`"
+        );
     }
     for (krate, what) in [(app, "app"), (app_test, "app's test harness")] {
         assert!(!crates.crates[krate].implicit.proc_macro, "{what} is no proc macro's code");
-        assert!(crates.crates[krate].deps.iter().all(|&(name, _)| name != "proc_macro"), "{what} has no `proc_macro`");
+        assert!(
+            crates.crates[krate].deps.iter().all(|&(name, _)| name != "proc_macro"),
+            "{what} has no `proc_macro`"
+        );
     }
 
     {
         let texts = Texts::of(&crates);
         let inputs = crates.inputs();
-        let names = resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-        assert_eq!(imported(&names, pm), Some(side_proc_macro), "`use proc_macro::TokenStream;` in the proc macro");
-        assert_eq!(imported(&names, pm_test), Some(side_proc_macro), "the same head in its test harness: pm-small's error gone");
-        assert_eq!(imported(&names, app), None, "a plain library has no `proc_macro` in its extern prelude");
+        let names =
+            resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained())
+                .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        assert_eq!(
+            imported(&names, pm),
+            Some(side_proc_macro),
+            "`use proc_macro::TokenStream;` in the proc macro"
+        );
+        assert_eq!(
+            imported(&names, pm_test),
+            Some(side_proc_macro),
+            "the same head in its test harness: pm-small's error gone"
+        );
+        assert_eq!(
+            imported(&names, app),
+            None,
+            "a plain library has no `proc_macro` in its extern prelude"
+        );
         assert_eq!(imported(&names, app_test), None, "nor has its test harness");
     }
 
@@ -190,9 +227,15 @@ fn a_proc_macro_test_harness_has_proc_macro_in_its_extern_prelude() {
     {
         let texts = Texts::of(&control);
         let inputs = control.inputs();
-        let names = resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+        let names =
+            resolve_crates(&inputs, control.sysroot, &texts, &Serial, crate::tests::retained())
+                .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
         assert_eq!(imported(&names, pm_test), None, "today's error: no `proc_macro` in this scope");
-        assert_eq!(imported(&names, pm), Some(side_proc_macro), "the proc macro itself was never the case");
+        assert_eq!(
+            imported(&names, pm),
+            Some(side_proc_macro),
+            "the proc macro itself was never the case"
+        );
     }
 }
 
@@ -218,13 +261,21 @@ pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
     let members = [Member::new(LockId(0), "app").expect("a plain dir")];
     let mut units = std::vec::Vec::new();
     units.push(unit(0, "app", UnitKind::Lib, false, &[]));
-    let g = UnitGraph { units, resolver: Resolver::V3, meta: std::vec::Vec::new(), left_out: std::vec::Vec::new() };
+    let g = UnitGraph {
+        units,
+        resolver: Resolver::V3,
+        meta: std::vec::Vec::new(),
+        left_out: std::vec::Vec::new(),
+    };
     let bytes = toolchain(false);
     let view = ToolchainView::open(&bytes, ToolchainView::id_of_bytes(&bytes)).expect("its own id");
     let crates = unit_crates(&g, &lock, &members, view, HOST).expect("the crates");
     let app = of_unit(&crates, 0);
     let target_pm = crates.sysroot.proc_macro.expect("target sysroot holds proc_macro").index();
-    assert!(!crates.crates[app].implicit.proc_macro, "app is a plain library, not a proc-macro crate");
+    assert!(
+        !crates.crates[app].implicit.proc_macro,
+        "app is a plain library, not a proc-macro crate"
+    );
 
     let run = |app_src: &'static str| {
         let mut roots = alloc::vec::Vec::with_capacity(crates.crates.len());
@@ -238,7 +289,8 @@ pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
         }
         let texts = Texts { texts: roots };
         let inputs = crates.inputs();
-        resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"))
+        resolve_crates(&inputs, crates.sysroot, &texts, &Serial, crate::tests::retained())
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}"))
     };
 
     // Positive: `extern crate proc_macro;` resolves `proc_macro::TokenStream` cleanly.
@@ -248,16 +300,35 @@ pub fn id(t: proc_macro::TokenStream) -> proc_macro::TokenStream { t }
     let Some(pos_ext) = pos.graph().try_externs(crate::graph::CrateId(id), attrs) else {
         panic!("missing fixture crate {app}");
     };
-    assert!(pos_ext.prelude.iter().all(|d| d.name != "proc_macro"), "proc_macro must NOT be in Externs::prelude");
-    assert!(pos_ext.deps.iter().any(|d| d.name == "proc_macro" && d.krate.index() == target_pm), "proc_macro must be in Externs::deps");
-    assert_eq!(imported(&pos, app), Some(target_pm), "`extern crate proc_macro;` resolves `proc_macro::TokenStream` to target `proc_macro`");
+    assert!(
+        pos_ext.prelude.iter().all(|d| d.name != "proc_macro"),
+        "proc_macro must NOT be in Externs::prelude"
+    );
+    assert!(
+        pos_ext.deps.iter().any(|d| d.name == "proc_macro" && d.krate.index() == target_pm),
+        "proc_macro must be in Externs::deps"
+    );
+    assert_eq!(
+        imported(&pos, app),
+        Some(target_pm),
+        "`extern crate proc_macro;` resolves `proc_macro::TokenStream` to target `proc_macro`"
+    );
     let Some(pos_app) = pos.try_krate(app) else { panic!("missing fixture crate {app}") };
     let pos_errors: usize = pos_app.done.values().map(|r| r.scope.errors.len()).sum();
-    assert_eq!(pos_errors, 0, "expected 0 resolution errors with `extern crate proc_macro;`, notes: {:?}", pos.notes(app));
+    assert_eq!(
+        pos_errors,
+        0,
+        "expected 0 resolution errors with `extern crate proc_macro;`, notes: {:?}",
+        pos.notes(app)
+    );
 
     // Negative control: without `extern crate proc_macro;`, `proc_macro` is NOT in scope.
     let neg = run(WITHOUT_EXTERN);
-    assert_eq!(imported(&neg, app), None, "without `extern crate proc_macro;`, `proc_macro::TokenStream` must NOT resolve");
+    assert_eq!(
+        imported(&neg, app),
+        None,
+        "without `extern crate proc_macro;`, `proc_macro::TokenStream` must NOT resolve"
+    );
     let Some(neg_app) = neg.try_krate(app) else { panic!("missing fixture crate {app}") };
     let neg_errors: usize = neg_app.done.values().map(|r| r.scope.errors.len()).sum();
     assert!(neg_errors > 0, "expected unresolved error without `extern crate proc_macro;`");

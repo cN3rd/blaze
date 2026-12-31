@@ -26,7 +26,6 @@ use core::fmt::{self, Write as _};
 use std::string::String;
 use std::vec::Vec;
 
-
 /// The most lines a block prints before `... N more`.
 pub(crate) const MOST_LINES: usize = 20;
 /// The most characters a line keeps; a longer one ends in `...`.
@@ -34,21 +33,19 @@ pub(crate) const MOST_CHARS: usize = 400;
 
 /// The markers a refusal's text joins one link of a chain to the next by, as the front end
 /// writes them (consts.rs, const_at.rs): the text before a marker needed what comes after it.
-const LINKS: [&str; 3] = [": a body it needs: ", " an array length names: ", ": its head was refused: "];
+const LINKS: [&str; 3] =
+    [": a body it needs: ", " an array length names: ", ": its head was refused: "];
 
 /// One row's evidence: at most [`MOST_LINES`] lines, and how many more were found.
 pub(crate) struct WhyBlock {
     lines: Vec<String>,
     more: usize,
-
 }
 
 impl WhyBlock {
     #[cfg(test)]
     pub(crate) fn new() -> WhyBlock {
-        let lines = {
-            Vec::with_capacity(MOST_LINES)
-        };
+        let lines = { Vec::with_capacity(MOST_LINES) };
         WhyBlock { lines, more: 0 }
     }
 
@@ -60,7 +57,8 @@ impl WhyBlock {
             self.more += 1;
             return;
         }
-        { let alloc = std::alloc::Global;
+        {
+            let alloc = std::alloc::Global;
             let mut said = String::new();
             if TextWriter(&mut said, alloc).write_fmt(args).is_err() {
                 said.clear();
@@ -100,7 +98,7 @@ struct TextWriter<'s>(&'s mut String, std::alloc::Global);
 
 impl fmt::Write for TextWriter<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { 
+        {
             self.0.push_str(text);
         }
         Ok(())
@@ -140,7 +138,9 @@ fn chain_parts(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = Some(text);
     core::iter::from_fn(move || {
         let text = rest.take()?;
-        if let Some((at, len)) = LINKS.iter().filter_map(|m| text.find(m).map(|at| (at, m.len()))).min() {
+        if let Some((at, len)) =
+            LINKS.iter().filter_map(|m| text.find(m).map(|at| (at, m.len()))).min()
+        {
             rest = text.get(at + len..);
             text.get(..at)
         } else {
@@ -166,21 +166,35 @@ pub(crate) fn marked_line(text: &str, start: usize, end: usize) -> Option<(usize
 
 #[cfg(test)]
 fn marked_parts(text: &str, start: usize, end: usize) -> Option<(usize, [&str; 5])> {
-    if start > end || end > text.len() || !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+    if start > end
+        || end > text.len()
+        || !text.is_char_boundary(start)
+        || !text.is_char_boundary(end)
+    {
         return None;
     }
     let line_start = text.get(..start)?.rfind('\n').map_or(0, |at| at + 1);
     let line_end = text.get(start..)?.find('\n').map_or(text.len(), |at| start + at);
     let end = end.min(line_end);
     let number = 1 + text.get(..start)?.matches('\n').count();
-    Some((number, [text.get(line_start..start)?.trim_start(), "[[", text.get(start..end)?, "]]", text.get(end..line_end)?]))
+    Some((
+        number,
+        [
+            text.get(line_start..start)?.trim_start(),
+            "[[",
+            text.get(start..end)?,
+            "]]",
+            text.get(end..line_end)?,
+        ],
+    ))
 }
 
 #[cfg(test)]
 /// The path written in a refused header's why: what follows "the header's path as written: `"
 /// (header_written.rs `WRITTEN`) up to its closing back-quote.
 pub(crate) fn written_path(why: &str) -> Option<&str> {
-    let at = why.find(crate::front2::header_written::WRITTEN)? + crate::front2::header_written::WRITTEN.len();
+    let at = why.find(crate::front2::header_written::WRITTEN)?
+        + crate::front2::header_written::WRITTEN.len();
     let rest = why.get(at..)?.strip_prefix('`')?;
     rest.get(..rest.rfind('`')?)
 }
@@ -276,7 +290,8 @@ fn key_parts(text: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 /// Whether an item text (a derive's or an attribute's input) declares an item named `name`.
 pub(crate) fn declares_named(input: &str, name: &str) -> bool {
-    const KEYWORDS: [&str; 9] = ["struct ", "enum ", "union ", "trait ", "type ", "fn ", "mod ", "const ", "static "];
+    const KEYWORDS: [&str; 9] =
+        ["struct ", "enum ", "union ", "trait ", "type ", "fn ", "mod ", "const ", "static "];
     KEYWORDS.iter().any(|k| {
         let mut rest = input;
         while let Some((_, tail)) = rest.split_once(*k) {
@@ -315,8 +330,9 @@ fn last_range(text: &str) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MOST_CHARS, MOST_LINES, String, TextWriter, WhyBlock, chain_links,
-        declares_named, failed_segment, flat_cut, key_tokens, last_range, marked_line, plain_segments, written_path,
+        MOST_CHARS, MOST_LINES, String, TextWriter, WhyBlock, chain_links, declares_named,
+        failed_segment, flat_cut, key_tokens, last_range, marked_line, plain_segments,
+        written_path,
     };
 
     /// A made-up chain in the front end's words: the innermost link leads, one a line.
@@ -329,7 +345,15 @@ mod tests {
         assert!(links[1].starts_with("checking ItemKey(bbbbbbbbbbbb)"), "{:?}", links[1]);
         assert!(links[2].starts_with("ConstPath(\"<P>::LIMBS"), "{:?}", links[2]);
         let keys = key_tokens(text);
-        assert_eq!(keys.as_slice(), &["ItemKey(aaaaaaaaaaaa)", "ItemKey(bbbbbbbbbbbb)", "ItemKey(cccccccccccc)", "ItemKey(dddddddddddd)"]);
+        assert_eq!(
+            keys.as_slice(),
+            &[
+                "ItemKey(aaaaaaaaaaaa)",
+                "ItemKey(bbbbbbbbbbbb)",
+                "ItemKey(cccccccccccc)",
+                "ItemKey(dddddddddddd)"
+            ]
+        );
         assert_eq!(last_range(text), Some((68, 94)));
         assert_eq!(chain_links("one refusal").as_slice(), &["one refusal"]);
     }
@@ -346,7 +370,10 @@ mod tests {
         assert_eq!(block.more(), 3);
         assert_eq!(block.lines()[0].as_str(), "link 0 second half");
         let mut out = String::new();
-        crate::must_ok(block.write_to(&mut TextWriter(&mut out, alloc), "    "), "a string takes every line");
+        crate::must_ok(
+            block.write_to(&mut TextWriter(&mut out, alloc), "    "),
+            "a string takes every line",
+        );
         assert!(out.as_str().starts_with("    WHY\n      link 0 second half\n"));
         assert!(out.as_str().ends_with("      ... 3 more\n"));
         let long = flat_cut(&"x".repeat(MOST_CHARS + 10), MOST_CHARS);
@@ -364,7 +391,8 @@ mod tests {
         assert_eq!(plain_segments("AccountHandle<'_, '_>").as_slice(), &["AccountHandle"]);
         assert!(declares_named("#[derive(Debug)] pub struct NSString { x: u8 }", "NSString"));
         assert!(!declares_named("pub struct NSStringRef;", "NSString"));
-        let (n, line) = crate::must_some(marked_line("fn eq(&self) -> bool {\n}", 16, 20), "in the text");
+        let (n, line) =
+            crate::must_some(marked_line("fn eq(&self) -> bool {\n}", 16, 20), "in the text");
         assert_eq!((n, line.as_str()), (1, "fn eq(&self) -> [[bool]] {"));
     }
 }

@@ -92,7 +92,11 @@ impl StaticWorklist {
                 continue;
             }
             if self.done.len() > MOST_STATICS {
-                return Err((k, format!("more than {MOST_STATICS} statics reached (the work list's bound)").into_boxed_str()));
+                return Err((
+                    k,
+                    format!("more than {MOST_STATICS} statics reached (the work list's bound)")
+                        .into_boxed_str(),
+                ));
             }
             return Ok(Some(k));
         }
@@ -318,12 +322,11 @@ pub(super) fn static_attrs_of<'n, S: NamesSource<'n>>(
     let edition = r.names.edition_of(krate).ok_or_else(|| {
         refuse(format!("crate {krate}'s edition was not answered by the names source"))
     })?;
-    let sig = blaze_zir::body::lower_signature(
-        f.text,
-        edition,
-        &mut CrateCfg::of(r.names, krate, atoms),
-    )
-    .map_err(|_| refuse(String::from("its signature needs a `cfg` the crate does not answer")))?;
+    let sig =
+        blaze_zir::body::lower_signature(f.text, edition, &mut CrateCfg::of(r.names, krate, atoms))
+            .map_err(|_| {
+                refuse(String::from("its signature needs a `cfg` the crate does not answer"))
+            })?;
     let v = sig.view();
     let mut thread_local = false;
     let mut extern_weak = false;

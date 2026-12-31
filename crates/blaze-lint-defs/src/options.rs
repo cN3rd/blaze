@@ -83,7 +83,11 @@ impl LintOptions {
 
     /// Reads `arg`, the argument `args` gave last, when it is a lint flag, with its value;
     /// whether it was one.
-    pub fn take<'a>(&mut self, args: &mut Args<'a>, arg: &'a str) -> Result<bool, OptionsError<'a>> {
+    pub fn take<'a>(
+        &mut self,
+        args: &mut Args<'a>,
+        arg: &'a str,
+    ) -> Result<bool, OptionsError<'a>> {
         if let Some(cap) = args.value(arg, "--cap-lints")? {
             if self.cap.is_some() {
                 return Err(OptionsError::CapTwice);
@@ -122,7 +126,11 @@ impl<'a> Args<'a> {
 
     /// The value of `flag` when `arg`, the argument [`Args::arg`] gave last, is it; the next
     /// argument when the value is not in `arg`.
-    pub fn value(&mut self, arg: &'a str, flag: &'static str) -> Result<Option<&'a str>, OptionsError<'a>> {
+    pub fn value(
+        &mut self,
+        arg: &'a str,
+        flag: &'static str,
+    ) -> Result<Option<&'a str>, OptionsError<'a>> {
         if arg == flag {
             return match self.arg() {
                 Some(next) => Ok(Some(next)),

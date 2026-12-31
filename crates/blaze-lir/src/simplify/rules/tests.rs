@@ -2,7 +2,6 @@
 
 use core::fmt;
 
-
 use blaze_sim::{Broken, Config, Tape};
 
 use super::{LutShape, RuleFuel, apply_rules_owned as apply_rules};
@@ -22,7 +21,6 @@ fn index_payload(index: usize) -> u128 {
 
 /// The inclusive loop must trap on its last iteration.
 fn build_bce_slice_loop() -> Func {
-
     let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
@@ -130,8 +128,7 @@ fn bce_preserves_out_of_bounds_trap() {
             *slot = tape.int_in(-100i64..=100, "elem");
         }
 
-        let optimized =
-            must_ok_msg(apply_rules(oob_loop.view(), RuleFuel::default()), "sound BCE");
+        let optimized = must_ok_msg(apply_rules(oob_loop.view(), RuleFuel::default()), "sound BCE");
 
         let mut ma = EvalMem::new();
         let mut mb = EvalMem::new();
@@ -204,7 +201,6 @@ fn bce_preserves_out_of_bounds_trap() {
 /// }
 /// ```
 fn build_colored_diamond_kernel() -> Func {
-
     let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
@@ -321,10 +317,8 @@ fn colored_branch_facts_diamond_and_leak_control() {
             *slot = tape.int_in(-500i64..=500, "elem");
         }
 
-        let optimized = must_ok_msg(
-            apply_rules(kernel.view(), RuleFuel::default()),
-            "sound colored egraph",
-        );
+        let optimized =
+            must_ok_msg(apply_rules(kernel.view(), RuleFuel::default()), "sound colored egraph");
 
         let mut ma = EvalMem::new();
         let mut mb = EvalMem::new();
@@ -378,9 +372,7 @@ fn colored_branch_facts_diamond_and_leak_control() {
 /// - `w = x * 6` (shares either `v << 1` or `(x << 2) + (x << 1)` for cost 2 instead of `Mul` 3)
 /// - `q = shl(x, 2)` -> `r = q ^ y`, `z = x * 5` (shares `q` via `q + x` for cost 2 instead of 3)
 /// - returns `((w + z) + r) ^ mid`
-fn build_shared_dag_shift_add_kernel(
-) -> Func {
-
+fn build_shared_dag_shift_add_kernel() -> Func {
     let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
@@ -429,9 +421,7 @@ fn build_shared_dag_shift_add_kernel(
 /// Greedy local tree extraction factors `s` into `Mul(Add(a, b), k)` (tree cost 5 < 8), wasting
 /// `+3` DAG cost because `m1` and `m2` are already effect-pinned roots! Exact Treewidth DP keeps
 /// `Add(m1, m2)` and saves `3` exact DAG cost units.
-fn build_shared_dag_distributivity_kernel(
-) -> Func {
-
+fn build_shared_dag_distributivity_kernel() -> Func {
     let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
@@ -596,10 +586,8 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
             let pow = b.target_intrinsic(intrinsic, &[base, exp]);
             b.ret(&[pow]);
             let original = must_ok_msg(b.finish_verified(), "powi fixture").into_func();
-            let optimized = must_ok_msg(
-                apply_rules(original.view(), RuleFuel::aggressive()),
-                "expand powi",
-            );
+            let optimized =
+                must_ok_msg(apply_rules(original.view(), RuleFuel::aggressive()), "expand powi");
             let view = optimized.func.view();
             let keep = matches!(k, 15 | 17 | i32::MIN);
             assert_eq!(count_op(view, Op::TargetIntrinsic), usize::from(keep));
@@ -607,8 +595,7 @@ fn powi_uses_bounded_products_and_a_final_reciprocal() {
             assert_eq!(count_op(view, Op::Fdiv), usize::from(!keep && k < 0));
             if !keep {
                 let input = if k == 0 { f32::NAN } else { -2.0 };
-                let report =
-                    eval(view, &[SimVal::Scalar(bits(input))], &mut mem, &NoCallees);
+                let report = eval(view, &[SimVal::Scalar(bits(input))], &mut mem, &NoCallees);
                 assert_eq!(report.outcome, EvalOutcome::Returned([bits(result), 0], 1));
                 if k == -4 {
                     // x^4 overflows, but (1/x)^4 would be a nonzero subnormal.
@@ -688,7 +675,6 @@ fn demanded_shift_skips_nested_low_bytes_but_preserves_needed_masks() {
 }
 
 fn build_dst_enum_tag_phi() -> Func {
-
     let mut b = Builder::new(64);
     let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I32)], &[Param::of(Ty::I32)]);
     b.set_signature(sig);
@@ -737,11 +723,7 @@ fn build_dst_enum_tag_phi() -> Func {
     must_ok_msg(b.finish_verified(), "valid enum tag phi fixture").into_func()
 }
 
-fn build_dst_pointer_bump(
-    stride: u128,
-    flags: Flags,
-) -> Func {
-
+fn build_dst_pointer_bump(stride: u128, flags: Flags) -> Func {
     let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
@@ -781,10 +763,8 @@ fn build_dst_pointer_bump(
 #[test]
 fn rebased_volatile_load_can_return_from_outside_the_allocation() {
     let original = build_dst_pointer_bump(16, Flags::INBOUNDS | Flags::VOLATILE);
-    let optimized = must_ok_msg(
-        apply_rules(original.view(), RuleFuel::aggressive()),
-        "rebase the loop load",
-    );
+    let optimized =
+        must_ok_msg(apply_rules(original.view(), RuleFuel::aggressive()), "rebase the loop load");
     assert_eq!(optimized.stats.bump_rewrites, 1);
     let mut mem = EvalMem::new();
     let buf = mem.alloc_bytes(&37u64.to_le_bytes(), true, 0).0;
@@ -798,7 +778,6 @@ fn rebased_volatile_load_can_return_from_outside_the_allocation() {
 }
 
 fn build_dst_slicecmp() -> Func {
-
     let mut b = Builder::new(64);
     let sig = b.sig(
         Conv::C,
@@ -825,12 +804,7 @@ fn build_dst_slicecmp() -> Func {
 
 const DST_SWITCH_STRINGS: [&[u8]; 5] = [b"a", b"berry", b"cat", b"drizzle", b"fallback"];
 
-fn build_dst_switch_lut(
-    ints: &[u64],
-    shape: LutShape,
-    min: u128,
-) -> Func {
-
+fn build_dst_switch_lut(ints: &[u64], shape: LutShape, min: u128) -> Func {
     let mut b = Builder::new(64);
     let inputs = [Param::of(Ty::I32)];
     let sig = match shape {
@@ -1026,8 +1000,7 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
         let tagphi = build_dst_enum_tag_phi();
         let bump = build_dst_pointer_bump(8, Flags::NONE);
         let compare = build_dst_slicecmp();
-        let switch_int =
-            build_dst_switch_lut(&ints[..=arm_count], LutShape::Int(Ty::I32), 0);
+        let switch_int = build_dst_switch_lut(&ints[..=arm_count], LutShape::Int(Ty::I32), 0);
         let switch_str = build_dst_switch_lut(&[], LutShape::Str, 0);
 
         for (kernel, baseline) in [
@@ -1037,8 +1010,7 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
             ("integer switch LUT", switch_int),
             ("string switch LUT", switch_str),
         ] {
-            let optimized =
-                must_ok_msg(apply_rules(baseline.view(), cfg), "optimize Rust idiom");
+            let optimized = must_ok_msg(apply_rules(baseline.view(), cfg), "optimize Rust idiom");
             let reached = if kernel == "tagphi" {
                 optimized.stats.tagphi_promoted
             } else if kernel == "bump" {
@@ -1072,9 +1044,8 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                     scalar(&[SimVal::Scalar(0)], 19, &mut mem)?;
                     scalar(&[SimVal::Scalar(u128::from(input))], 47, &mut mem)?;
                 } else if kernel == "bump" {
-                    let buf = mem
-                        .alloc_bytes(words.map(i64::to_le_bytes).as_flattened(), false, 3)
-                        .0;
+                    let buf =
+                        mem.alloc_bytes(words.map(i64::to_le_bytes).as_flattened(), false, 3).0;
                     let expected = i64_payload(words[..n].iter().sum::<i64>());
                     check_idiom_scalar(
                         kernel,
@@ -1121,10 +1092,8 @@ fn dst_tagphi_bump_slicecmp_switch_lut_equivalence() {
                 } else {
                     for key in (0..=4).chain(core::iter::once(max_key)) {
                         let args = [SimVal::Scalar(index_payload(key))];
-                        let before =
-                            eval(baseline.view(), &args, &mut mem, &NoCallees).outcome;
-                        let after =
-                            eval(optimized.view(), &args, &mut mem, &NoCallees).outcome;
+                        let before = eval(baseline.view(), &args, &mut mem, &NoCallees).outcome;
+                        let after = eval(optimized.view(), &args, &mut mem, &NoCallees).outcome;
                         let expected = Some(DST_SWITCH_STRINGS[key.min(4)]);
                         if dst_returned_string(&before, &mem) != expected
                             || dst_returned_string(&after, &mem) != expected
@@ -1171,8 +1140,7 @@ fn treewidth_dp_shared_dag_beats_greedy_and_preserves_semantics() {
     );
 
     let dist_dag = build_shared_dag_distributivity_kernel();
-    let dist_opt =
-        must_ok_msg(apply_rules(dist_dag.view(), cfg), "opt distributivity shared DAG");
+    let dist_opt = must_ok_msg(apply_rules(dist_dag.view(), cfg), "opt distributivity shared DAG");
     assert!(
         dist_opt.stats.treewidth_dp_extractions > 0,
         "Treewidth DP must extract distributivity shared DAG"

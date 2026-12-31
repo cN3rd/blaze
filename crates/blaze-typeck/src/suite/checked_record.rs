@@ -6,7 +6,6 @@
 //! has equal bytes (two checks of one body encode equal). The tests here are the controls:
 //! each removes what the property depends on and watches it fail.
 
-
 use super::prim_case;
 use crate::checked_record::{CheckedRecord, CheckedRecordError, Col, decode, encode};
 use crate::columns::Checked;
@@ -21,15 +20,55 @@ fn differs(a: &Checked<'_>, b: &Checked<'_>) -> Option<&'static str> {
         ("expr_ty", a.expr_ty == b.expr_ty),
         ("pat_ty", a.pat_ty == b.pat_ty),
         ("local_ty", a.local_ty == b.local_ty),
-        ("adjusts", a.adjusts.column::<0>() == b.adjusts.column::<0>() && a.adjusts.column::<1>() == b.adjusts.column::<1>() && a.adjusts.column::<2>() == b.adjusts.column::<2>()),
-        ("callees", a.callees.column::<0>() == b.callees.column::<0>() && a.callees.column::<1>() == b.callees.column::<1>() && a.callees.column::<2>() == b.callees.column::<2>()),
-        ("expr_defs", a.expr_defs.column::<0>() == b.expr_defs.column::<0>() && a.expr_defs.column::<1>() == b.expr_defs.column::<1>()),
-        ("const_args", a.const_args.column::<0>() == b.const_args.column::<0>() && a.const_args.column::<1>() == b.const_args.column::<1>()),
-        ("pat_const_args", a.pat_const_args.column::<0>() == b.pat_const_args.column::<0>() && a.pat_const_args.column::<1>() == b.pat_const_args.column::<1>()),
-        ("pat_defs", a.pat_defs.column::<0>() == b.pat_defs.column::<0>() && a.pat_defs.column::<1>() == b.pat_defs.column::<1>()),
-        ("union_pats", a.union_pats.column::<0>() == b.union_pats.column::<0>() && a.union_pats.column::<1>() == b.union_pats.column::<1>()),
-        ("fields", a.fields.column::<0>() == b.fields.column::<0>() && a.fields.column::<1>() == b.fields.column::<1>() && a.fields.column::<2>() == b.fields.column::<2>()),
-        ("captures", a.captures.column::<0>() == b.captures.column::<0>() && a.captures.column::<1>() == b.captures.column::<1>() && a.captures.column::<2>() == b.captures.column::<2>()),
+        (
+            "adjusts",
+            a.adjusts.column::<0>() == b.adjusts.column::<0>()
+                && a.adjusts.column::<1>() == b.adjusts.column::<1>()
+                && a.adjusts.column::<2>() == b.adjusts.column::<2>(),
+        ),
+        (
+            "callees",
+            a.callees.column::<0>() == b.callees.column::<0>()
+                && a.callees.column::<1>() == b.callees.column::<1>()
+                && a.callees.column::<2>() == b.callees.column::<2>(),
+        ),
+        (
+            "expr_defs",
+            a.expr_defs.column::<0>() == b.expr_defs.column::<0>()
+                && a.expr_defs.column::<1>() == b.expr_defs.column::<1>(),
+        ),
+        (
+            "const_args",
+            a.const_args.column::<0>() == b.const_args.column::<0>()
+                && a.const_args.column::<1>() == b.const_args.column::<1>(),
+        ),
+        (
+            "pat_const_args",
+            a.pat_const_args.column::<0>() == b.pat_const_args.column::<0>()
+                && a.pat_const_args.column::<1>() == b.pat_const_args.column::<1>(),
+        ),
+        (
+            "pat_defs",
+            a.pat_defs.column::<0>() == b.pat_defs.column::<0>()
+                && a.pat_defs.column::<1>() == b.pat_defs.column::<1>(),
+        ),
+        (
+            "union_pats",
+            a.union_pats.column::<0>() == b.union_pats.column::<0>()
+                && a.union_pats.column::<1>() == b.union_pats.column::<1>(),
+        ),
+        (
+            "fields",
+            a.fields.column::<0>() == b.fields.column::<0>()
+                && a.fields.column::<1>() == b.fields.column::<1>()
+                && a.fields.column::<2>() == b.fields.column::<2>(),
+        ),
+        (
+            "captures",
+            a.captures.column::<0>() == b.captures.column::<0>()
+                && a.captures.column::<1>() == b.captures.column::<1>()
+                && a.captures.column::<2>() == b.captures.column::<2>(),
+        ),
         (
             "capture_places",
             a.capture_places.column::<0>() == b.capture_places.column::<0>()
@@ -59,7 +98,12 @@ fn differs(a: &Checked<'_>, b: &Checked<'_>) -> Option<&'static str> {
         ("coroutine_witnesses", a.coroutine_witnesses == b.coroutine_witnesses),
         ("awaited", a.awaited == b.awaited),
         ("selected", a.selected == b.selected),
-        ("fru_fields", a.fru_fields.column::<0>() == b.fru_fields.column::<0>() && a.fru_fields.column::<1>() == b.fru_fields.column::<1>() && a.fru_fields.column::<2>() == b.fru_fields.column::<2>()),
+        (
+            "fru_fields",
+            a.fru_fields.column::<0>() == b.fru_fields.column::<0>()
+                && a.fru_fields.column::<1>() == b.fru_fields.column::<1>()
+                && a.fru_fields.column::<2>() == b.fru_fields.column::<2>(),
+        ),
         (
             "default_fields",
             a.default_fields.column::<0>() == b.default_fields.column::<0>()
@@ -81,17 +125,34 @@ fn differs(a: &Checked<'_>, b: &Checked<'_>) -> Option<&'static str> {
 pub(super) fn round_trips(body: &str, one: &Checked<'_>, two: &Checked<'_>) {
     let bytes = match encode(one) {
         Ok(b) => b,
-        Err(CheckedRecordError::NotClean { .. }) if !one.diags.is_empty() || !one.stalled.is_empty() || !one.undecided.is_empty() => return,
+        Err(CheckedRecordError::NotClean { .. })
+            if !one.diags.is_empty() || !one.stalled.is_empty() || !one.undecided.is_empty() =>
+        {
+            return;
+        }
         Err(e) => panic!("`{body}`: the record of a clean check was refused: {e}"),
     };
-    let decoded = decode(&bytes).unwrap_or_else(|e| panic!("`{body}`: its own record does not decode: {e}"));
+    let decoded =
+        decode(&bytes).unwrap_or_else(|e| panic!("`{body}`: its own record does not decode: {e}"));
     if let Some(col) = differs(one, &decoded) {
         panic!("`{body}`: the decoded record's `{col}` is not the check's:\n{one:?}\n{decoded:?}");
     }
-    let again = encode(&decoded).unwrap_or_else(|e| panic!("`{body}`: the decoded record does not encode: {e}"));
-    assert!(bytes[..] == again[..], "`{body}`: the decoded record re-encodes to other bytes ({} and {})", bytes.len(), again.len());
-    let second = encode(two).unwrap_or_else(|e| panic!("`{body}`: the second check's record was refused: {e}"));
-    assert!(bytes[..] == second[..], "`{body}`: two checks of one body encode to other bytes ({} and {})", bytes.len(), second.len());
+    let again = encode(&decoded)
+        .unwrap_or_else(|e| panic!("`{body}`: the decoded record does not encode: {e}"));
+    assert!(
+        bytes[..] == again[..],
+        "`{body}`: the decoded record re-encodes to other bytes ({} and {})",
+        bytes.len(),
+        again.len()
+    );
+    let second = encode(two)
+        .unwrap_or_else(|e| panic!("`{body}`: the second check's record was refused: {e}"));
+    assert!(
+        bytes[..] == second[..],
+        "`{body}`: two checks of one body encode to other bytes ({} and {})",
+        bytes.len(),
+        second.len()
+    );
 }
 
 /// `fn c_projection(a: A) -> u32 { u32::pow(2, 3) }`: a body with a callee, types and lists.
@@ -119,7 +180,10 @@ fn control_a_changed_column_is_seen_by_the_comparison_and_the_bytes() {
     let bytes = bytes_of(&c);
     let mut d = decode(&bytes).unwrap_or_else(|e| panic!("decode: {e}"));
     assert_eq!(differs(&c, &d), None, "control's baseline: the decoded record is the check's");
-    assert!(bytes[..] == bytes_of(&d)[..], "control's baseline: the decoded record re-encodes equal");
+    assert!(
+        bytes[..] == bytes_of(&d)[..],
+        "control's baseline: the decoded record re-encodes equal"
+    );
     assert!(c.callees.len() > 0, "the body has a callee row, so the callees column is written");
     let other = if d.expr_ty[0] == PTy(0) { PTy(1) } else { PTy(0) };
     d.expr_ty[0] = other;
@@ -132,7 +196,10 @@ fn control_a_changed_column_is_seen_by_the_comparison_and_the_bytes() {
 fn control_two_bodies_encode_to_other_bytes() {
     let one = bytes_of(&a_call());
     let (_fx, _b, max) = prim_case(|b| b.path(&["u32", "MAX"]));
-    assert!(one[..] != bytes_of(&max)[..], "two bodies' records are equal: the record holds nothing of the body");
+    assert!(
+        one[..] != bytes_of(&max)[..],
+        "two bodies' records are equal: the record holds nothing of the body"
+    );
 }
 
 /// The record refuses what it is not: a check with a diagnostic, bytes of another version, a
@@ -151,7 +218,10 @@ fn the_record_refuses_by_name() {
     other[7] ^= 1;
     assert_eq!(decode(&other).map(drop), Err(CheckedRecordError::Magic));
     let cut = &bytes[..bytes.len() - 1];
-    assert!(matches!(decode(cut).map(drop), Err(CheckedRecordError::Length { .. })), "a cut record decoded");
+    assert!(
+        matches!(decode(cut).map(drop), Err(CheckedRecordError::Length { .. })),
+        "a cut record decoded"
+    );
     let rec = CheckedRecord::open(&bytes).unwrap_or_else(|e| panic!("open: {e}"));
     assert!(rec.rows(Col::TyNodes) > 0, "the body has types");
     let ty_nodes_at = rec.col_bytes(Col::TyNodes).as_ptr().addr() - bytes.as_ptr().addr();
@@ -172,7 +242,10 @@ fn captured_places_round_trip_and_refuse_by_name() {
     use crate::ids::PatId;
     let bytes = bytes_of(&a_call());
     let mut d = decode(&bytes).unwrap_or_else(|e| panic!("decode: {e}"));
-    assert!(d.capture_places.len() == 0 && d.capture_projs.len() == 0, "control: a body with no closure has no place rows");
+    assert!(
+        d.capture_places.len() == 0 && d.capture_projs.len() == 0,
+        "control: a body with no closure has no place rows"
+    );
     // `|| x.1` by value, `x: (A, B)`: one place, one field projection.
     d.capture_projs.push((1, 0, 1, PTy(0)));
     d.capture_places.push((ExprId(0), PatId(0), 0, 1, CaptureKind::ByValue, PTy(0)));
@@ -193,8 +266,15 @@ fn captured_places_round_trip_and_refuse_by_name() {
     let mut past = back;
     past.capture_places.push((ExprId(1), PatId(0), 0, 2, CaptureKind::ByRef, PTy(0)));
     match decode(&bytes_of(&past)) {
-        Err(CheckedRecordError::ListOutside { column: "capture_places", row: 1, start: 0, len: 2 }) => {}
-        other => panic!("TWIN: a place whose run passes its column decoded: {:?}", other.map(|_| ())),
+        Err(CheckedRecordError::ListOutside {
+            column: "capture_places",
+            row: 1,
+            start: 0,
+            len: 2,
+        }) => {}
+        other => {
+            panic!("TWIN: a place whose run passes its column decoded: {:?}", other.map(|_| ()))
+        }
     }
 }
 
@@ -242,7 +322,9 @@ fn capture_paths_recognize_out_references_and_reject_stale_rows() {
     c.expr_ty.push(target);
     b.exprs[1] = Expr::Index { base: e, index: past };
     let indexed = b.view(ItemKey(0), ExprId(1));
-    assert!(matches!(use_path(&indexed, &c, ExprId(1), 0), Err(PathError::Malformed(x)) if x == past));
+    assert!(
+        matches!(use_path(&indexed, &c, ExprId(1), 0), Err(PathError::Malformed(x)) if x == past)
+    );
     c.local_ty.clear();
     assert!(matches!(use_path(&indexed, &c, e, 0), Err(PathError::Malformed(x)) if x == e));
 }
@@ -268,8 +350,14 @@ fn capture_lookups_are_owner_local_and_decode_refuses_descending_owners() {
     assert_eq!(places.len(), 2);
     assert_eq!(places.next().unwrap().base, PatId(2));
     assert_eq!(places.count(), 1);
-    assert!(back.env_fields_by::<crate::WholeBindings>(ExprId(2)).map(|f| f.base).eq([PatId(1), PatId(2)]));
-    assert!(back.env_fields_by::<crate::Places>(ExprId(2)).map(|f| f.base).eq([PatId(2), PatId(1)]));
+    assert!(
+        back.env_fields_by::<crate::WholeBindings>(ExprId(2))
+            .map(|f| f.base)
+            .eq([PatId(1), PatId(2)])
+    );
+    assert!(
+        back.env_fields_by::<crate::Places>(ExprId(2)).map(|f| f.base).eq([PatId(2), PatId(1)])
+    );
     assert!(back.moved_whole_beside_places(ExprId(2)).eq([PatId(1), PatId(2)]));
 
     let record = CheckedRecord::open(&bytes).expect("open");
@@ -277,7 +365,10 @@ fn capture_lookups_are_owner_local_and_decode_refuses_descending_owners() {
         let at = record.col_bytes(col).as_ptr().addr() - bytes.as_ptr().addr();
         let mut bad = bytes[..].to_vec();
         bad[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
-        assert_eq!(decode(&bad).map(drop), Err(CheckedRecordError::NotCanonical { column, row: 1 }));
+        assert_eq!(
+            decode(&bad).map(drop),
+            Err(CheckedRecordError::NotCanonical { column, row: 1 })
+        );
     }
 }
 
@@ -314,7 +405,11 @@ fn the_record_is_read_in_place() {
     for (i, &t) in c.expr_ty.iter().enumerate() {
         assert_eq!(rec.expr_ty(ExprId(crate::fixture::ordinal(i))), Some(t), "expression {i}");
     }
-    assert_eq!(rec.expr_ty(ExprId(crate::fixture::ordinal(c.expr_ty.len()))), None, "control: no row past the column");
+    assert_eq!(
+        rec.expr_ty(ExprId(crate::fixture::ordinal(c.expr_ty.len()))),
+        None,
+        "control: no row past the column"
+    );
     let e = c.callees.column::<0>()[0];
     assert_eq!(rec.callee_of(e), Some((c.callees.column::<1>()[0], c.callees.column::<2>()[0])));
     let none = ExprId(u32::MAX);

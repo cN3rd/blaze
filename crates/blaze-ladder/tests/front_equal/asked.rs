@@ -28,10 +28,15 @@ use blaze_ladder::front2::const_at::{ConstAtWhy, ConstNeed};
 use blaze_ladder::front2::program::lazy::{SharedLazyFrontHandle, shared::SharedKeyOrigin};
 use blaze_ladder::front2::start::RustStart;
 use blaze_ladder::run::RunError;
-use blaze_ladder::seam::{CheckedBodies, FnFacts, FrontEnd, LangRefusal, PositionGap, SeamData, SeamRecipe};
+use blaze_ladder::seam::{
+    CheckedBodies, FnFacts, FrontEnd, LangRefusal, PositionGap, SeamData, SeamRecipe,
+};
+use blaze_typeck::{
+    Adt, Checked, ExprId, FmtTrait, FnSig, ItemKey, LangItem, List, Name, PTy, PTys, PatId,
+    PortableTys, ResolveError,
+};
 use std::string::String;
 use std::vec::Vec;
-use blaze_typeck::{Adt, Checked, ExprId, FmtTrait, FnSig, ItemKey, LangItem, List, Name, PTy, PTys, PatId, PortableTys, ResolveError};
 
 use super::shown;
 
@@ -72,7 +77,11 @@ impl<P: FrontEnd> Asked<P> {
     }
 
     /// A question the walk's maker asks outside the seam (front_equal/over.rs: a static's value).
-    pub(super) fn note(&self, question: Arguments<'_>, answer: impl FnOnce(&mut String) -> core::fmt::Result) {
+    pub(super) fn note(
+        &self,
+        question: Arguments<'_>,
+        answer: impl FnOnce(&mut String) -> core::fmt::Result,
+    ) {
         let mut q = self.text();
         must_write(q.write_fmt(question));
         let mut o = self.text();
@@ -96,7 +105,12 @@ impl<P: FrontEnd> Asked<P> {
 }
 
 /// A ground list's answer: the item and its arguments as trees.
-fn instance(o: &mut impl core::fmt::Write, ground: &PortableTys<'_>, item: ItemKey, args: List) -> core::fmt::Result {
+fn instance(
+    o: &mut impl core::fmt::Write,
+    ground: &PortableTys<'_>,
+    item: ItemKey,
+    args: List,
+) -> core::fmt::Result {
     write!(o, "{item:?}<")?;
     shown::args(o, ground.view(), args)?;
     o.write_str(">")
@@ -115,11 +129,19 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn call_arg_binding(&self, owner: ItemKey, call: ExprId) -> Option<&blaze_typeck::ArgBindingPlan> {
+    fn call_arg_binding(
+        &self,
+        owner: ItemKey,
+        call: ExprId,
+    ) -> Option<&blaze_typeck::ArgBindingPlan> {
         let r = self.inner.call_arg_binding(owner, call);
         self.note(format_args!("call_arg_binding {owner:?} {call:?}"), |o| match r {
-            Some(plan) => write!(o, "source_order {:?} param_to_source {:?}",
-                plan.source_order.as_slice(), plan.param_to_source.as_slice()),
+            Some(plan) => write!(
+                o,
+                "source_order {:?} param_to_source {:?}",
+                plan.source_order.as_slice(),
+                plan.param_to_source.as_slice()
+            ),
             None => o.write_str("none"),
         });
         r
@@ -141,9 +163,15 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         Some(f)
     }
 
-    fn const_eval_call_decision(&self, caller: ItemKey, callee: ItemKey) -> Result<blaze_driver::world_hooks::ConstCallDecision, ItemKey> {
+    fn const_eval_call_decision(
+        &self,
+        caller: ItemKey,
+        callee: ItemKey,
+    ) -> Result<blaze_driver::world_hooks::ConstCallDecision, ItemKey> {
         let r = self.inner.const_eval_call_decision(caller, callee);
-        self.note(format_args!("const_eval_call_decision {caller:?} {callee:?}"), |o| write!(o, "{r:?}"));
+        self.note(format_args!("const_eval_call_decision {caller:?} {callee:?}"), |o| {
+            write!(o, "{r:?}")
+        });
         r
     }
 
@@ -179,7 +207,13 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.body_types(i)
     }
 
-    fn resolve(&self, i: usize, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Result<(ItemKey, List), ResolveError> {
+    fn resolve(
+        &self,
+        i: usize,
+        item: ItemKey,
+        args: List,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<(ItemKey, List), ResolveError> {
         let mut q = self.text();
         must_write(write!(q, "resolve in {:?}: ", self.key_of(i)));
         must_write(instance(&mut q, ground, item, args));
@@ -193,7 +227,13 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn holds(&self, i: usize, trait_: ItemKey, ty: PTy, ground: &mut PortableTys<'_>) -> Result<bool, ResolveError> {
+    fn holds(
+        &self,
+        i: usize,
+        trait_: ItemKey,
+        ty: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Result<bool, ResolveError> {
         let mut q = self.text();
         must_write(write!(q, "holds in {:?}: {trait_:?} for ", self.key_of(i)));
         must_write(shown::ty(&mut q, ground.view(), ty));
@@ -204,7 +244,13 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn holds_args(&self, i: usize, trait_: ItemKey, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<bool, ResolveError> {
+    fn holds_args(
+        &self,
+        i: usize,
+        trait_: ItemKey,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<bool, ResolveError> {
         let mut q = self.text();
         must_write(write!(q, "holds_args in {:?}: {trait_:?} for [", self.key_of(i)));
         for (idx, &ty) in args.iter().enumerate() {
@@ -221,9 +267,17 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn adt_drop_impl(&self, i: usize, drop_trait: ItemKey, adt: ItemKey) -> Result<Option<ItemKey>, ResolveError> {
+    fn adt_drop_impl(
+        &self,
+        i: usize,
+        drop_trait: ItemKey,
+        adt: ItemKey,
+    ) -> Result<Option<ItemKey>, ResolveError> {
         let r = self.inner.adt_drop_impl(i, drop_trait, adt);
-        self.note(format_args!("adt_drop_impl in {:?}: {drop_trait:?} {adt:?}", self.key_of(i)), |o| write!(o, "{r:?}"));
+        self.note(
+            format_args!("adt_drop_impl in {:?}: {drop_trait:?} {adt:?}", self.key_of(i)),
+            |o| write!(o, "{r:?}"),
+        );
         r
     }
 
@@ -287,7 +341,12 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.take_check_timings()
     }
 
-    fn specialize_inline_for(&mut self, i: usize, args: &[PTy], ground: PTys<'_>) -> Result<Option<(usize, Option<Checked<'static>>)>, RunError> {
+    fn specialize_inline_for(
+        &mut self,
+        i: usize,
+        args: &[PTy],
+        ground: PTys<'_>,
+    ) -> Result<Option<(usize, Option<Checked<'static>>)>, RunError> {
         self.inner.specialize_inline_for(i, args, ground)
     }
 
@@ -305,7 +364,9 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         if self.plant == Some(key) {
             r = r.map(|abi| match abi {
                 Abi::Rust => Abi::C,
-                Abi::C | Abi::RustCall | Abi::SysV64 | Abi::Win64 | Abi::Aapcs | Abi::RustCold => Abi::Rust,
+                Abi::C | Abi::RustCall | Abi::SysV64 | Abi::Win64 | Abi::Aapcs | Abi::RustCold => {
+                    Abi::Rust
+                }
             });
         }
         self.note(format_args!("fn_abi {key:?}"), |o| write!(o, "{r:?}"));
@@ -389,11 +450,7 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
     fn adt_is_linear(&self, adt: ItemKey) -> bool {
         self.inner.adt_is_linear(adt)
     }
-    fn adt_is_bump_alloc(
-        &self,
-        i: usize,
-        adt: ItemKey,
-    ) -> Result<bool, ResolveError> {
+    fn adt_is_bump_alloc(&self, i: usize, adt: ItemKey) -> Result<bool, ResolveError> {
         self.inner.adt_is_bump_alloc(i, adt)
     }
 
@@ -490,15 +547,27 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
 
     // The site only, not the gap: the two fronts give no place by different steps (the old
     // front's `NotLive`, the lazy one's own), and the log compares what was answered.
-    fn caller_site(&self, owner: ItemKey, expr: ExprId) -> Result<CallerSite<'_>, blaze_build::SiteGap> {
+    fn caller_site(
+        &self,
+        owner: ItemKey,
+        expr: ExprId,
+    ) -> Result<CallerSite<'_>, blaze_build::SiteGap> {
         let r = self.inner.caller_site(owner, expr);
-        self.note(format_args!("caller_site {owner:?} {expr:?}"), |o| write!(o, "{:?}", r.as_ref().ok()));
+        self.note(format_args!("caller_site {owner:?} {expr:?}"), |o| {
+            write!(o, "{:?}", r.as_ref().ok())
+        });
         r
     }
 
-    fn caller_site_at(&self, owner: ItemKey, offset: u32) -> Result<CallerSite<'_>, blaze_build::SiteGap> {
+    fn caller_site_at(
+        &self,
+        owner: ItemKey,
+        offset: u32,
+    ) -> Result<CallerSite<'_>, blaze_build::SiteGap> {
         let r = self.inner.caller_site_at(owner, offset);
-        self.note(format_args!("caller_site_at {owner:?} {offset}"), |o| write!(o, "{:?}", r.as_ref().ok()));
+        self.note(format_args!("caller_site_at {owner:?} {offset}"), |o| {
+            write!(o, "{:?}", r.as_ref().ok())
+        });
         r
     }
 
@@ -547,7 +616,11 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn coroutine_recipe(&self, owner: ItemKey, ordinal: u32) -> Option<Result<&SeamRecipe, blaze_borrow::lower::Refusal>> {
+    fn coroutine_recipe(
+        &self,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Option<Result<&SeamRecipe, blaze_borrow::lower::Refusal>> {
         let r = self.inner.coroutine_recipe(owner, ordinal);
         self.note(format_args!("coroutine_recipe {owner:?} #{ordinal}"), |o| match &r {
             Some(Ok(_)) => o.write_str("a recipe"),
@@ -567,7 +640,10 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.opaque_filed(opaque)
     }
 
-    fn opaque_definer(&self, opaque: ItemKey) -> Option<Result<ItemKey, blaze_ladder::front2::tait::DefinerMiss>> {
+    fn opaque_definer(
+        &self,
+        opaque: ItemKey,
+    ) -> Option<Result<ItemKey, blaze_ladder::front2::tait::DefinerMiss>> {
         let r = self.inner.opaque_definer(opaque);
         self.note(format_args!("opaque_definer {opaque:?}"), |o| write!(o, "{r:?}"));
         r
@@ -577,7 +653,10 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         self.inner.opaque_head(opaque)
     }
 
-    fn alias_definer(&self, alias: ItemKey) -> Result<ItemKey, blaze_ladder::front2::tait::DefinerMiss> {
+    fn alias_definer(
+        &self,
+        alias: ItemKey,
+    ) -> Result<ItemKey, blaze_ladder::front2::tait::DefinerMiss> {
         let r = self.inner.alias_definer(alias);
         self.note(format_args!("alias_definer {alias:?}"), |o| write!(o, "{r:?}"));
         r
@@ -596,7 +675,13 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_at(&mut self, need: ConstNeed, from: PTys<'_>, args: &[PTy], build: blaze_ladder::front2::const_at::BuildFacts<'_>) -> Result<SeamData, ConstAtWhy> {
+    fn const_at(
+        &mut self,
+        need: ConstNeed,
+        from: PTys<'_>,
+        args: &[PTy],
+        build: blaze_ladder::front2::const_at::BuildFacts<'_>,
+    ) -> Result<SeamData, ConstAtWhy> {
         let mut q = self.text();
         must_write(write!(q, "const_at {need:?} <"));
         must_write(shown::types(&mut q, from, args));
@@ -611,7 +696,11 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_fn_instance(&self, key: InstanceKey, ground: &mut PortableTys<'_>) -> Option<Instance> {
+    fn const_fn_instance(
+        &self,
+        key: InstanceKey,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<Instance> {
         let r = self.inner.const_fn_instance(key, ground);
         let mut o = self.text();
         must_write(match &r {
@@ -624,7 +713,11 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn const_vtable_ref(&self, key: blaze_build::vtable::VtableKey, ground: &mut PortableTys<'_>) -> Option<blaze_build::vtable::VtableRef> {
+    fn const_vtable_ref(
+        &self,
+        key: blaze_build::vtable::VtableKey,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<blaze_build::vtable::VtableRef> {
         let r = self.inner.const_vtable_ref(key, ground);
         let mut o = self.text();
         must_write(match &r {
@@ -701,7 +794,13 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn normalize(&self, trait_: ItemKey, name: Name, args: &[PTy], ground: &mut PortableTys<'_>) -> Result<Option<PTy>, ResolveError> {
+    fn normalize(
+        &self,
+        trait_: ItemKey,
+        name: Name,
+        args: &[PTy],
+        ground: &mut PortableTys<'_>,
+    ) -> Result<Option<PTy>, ResolveError> {
         let mut q = self.text();
         must_write(write!(q, "normalize <{trait_:?}>::{name:?} <"));
         must_write(shown::types(&mut q, ground.view(), args));
@@ -746,7 +845,11 @@ impl<P: FrontEnd> FrontEnd for Asked<P> {
         r
     }
 
-    fn discriminant(&self, adt: ItemKey, variant: u32) -> Result<Option<i128>, blaze_build::layout::Missing> {
+    fn discriminant(
+        &self,
+        adt: ItemKey,
+        variant: u32,
+    ) -> Result<Option<i128>, blaze_build::layout::Missing> {
         let r = self.inner.discriminant(adt, variant);
         self.note(format_args!("discriminant {adt:?} {variant}"), |o| write!(o, "{r:?}"));
         r

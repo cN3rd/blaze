@@ -31,20 +31,43 @@ impl ProgramTexts {
     /// read by the names library under `tc` (its cfg is the crate's, where the names read it).
     /// `panic` is the program's strategy: the record path's key's (run.rs `build_records_new`),
     /// or what the caller names; there is no default.
-    pub fn new(files: &[SourceFile<'_>], root: &str, new: NewFront<'_>, tc: &Toolchain, panic: blaze_build::Panic) -> Result<ProgramTexts, RunError> {
+    pub fn new(
+        files: &[SourceFile<'_>],
+        root: &str,
+        new: NewFront<'_>,
+        tc: &Toolchain,
+        panic: blaze_build::Panic,
+    ) -> Result<ProgramTexts, RunError> {
         let _ = tc;
         let dir = format!("/{}/", new.package);
-        let owned: Vec<(String, String)> = files.iter().map(|f| (format!("{dir}{}", f.path), f.text.into())).collect();
+        let owned: Vec<(String, String)> =
+            files.iter().map(|f| (format!("{dir}{}", f.path), f.text.into())).collect();
         let root_at = format!("{dir}{root}");
-        let edition = PackageEdition::of_manifest(new.edition).map_err(|_| RunError::Edition { written: new.edition.into() })?;
+        let edition = PackageEdition::of_manifest(new.edition)
+            .map_err(|_| RunError::Edition { written: new.edition.into() })?;
         if !files.iter().any(|f| f.path == root) {
             return Err(RunError::NoMain);
         }
-        Ok(ProgramTexts { package: new.package.into(), dir, files: owned, root: root_at, edition, overflow: new.overflow, panic })
+        Ok(ProgramTexts {
+            package: new.package.into(),
+            dir,
+            files: owned,
+            root: root_at,
+            edition,
+            overflow: new.overflow,
+            panic,
+        })
     }
 
     /// The program's crate over these texts.
     pub fn user(&self) -> UserCrate<'_> {
-        UserCrate { name: &self.package, dir: &self.dir, root: &self.root, files: &self.files, edition: self.edition, panic: self.panic }
+        UserCrate {
+            name: &self.package,
+            dir: &self.dir,
+            root: &self.root,
+            files: &self.files,
+            edition: self.edition,
+            panic: self.panic,
+        }
     }
 }

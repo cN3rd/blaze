@@ -2,7 +2,6 @@
 //! Profile decoding and ranking stay outside the bootstrap emitter. The CFG
 //! walk lives in blaze-cfg-layout. Tier mapping stays with OptTier::optimizer.
 
-
 pub use blaze_cfg_layout::layout::view_has_loops;
 pub(super) use blaze_cfg_layout::layout::{for_each_succ, has_backward_edge};
 use blaze_lir::View;
@@ -177,18 +176,11 @@ pub const fn automatic_opt_tier(is_pareto_hot: bool, has_loops: bool, fast_dev: 
     classify_pareto_tier_for_mode(is_pareto_hot, has_loops, fast_dev).opt_tier()
 }
 
-pub fn select_emit_profile_for_view(
-    view: View<'_>,
-    is_pareto_hot: bool,
-) -> EmitProfile {
+pub fn select_emit_profile_for_view(view: View<'_>, is_pareto_hot: bool) -> EmitProfile {
     select_tier_for_view(view, is_pareto_hot, false).emit_profile()
 }
 
-pub fn select_tier_for_view(
-    view: View<'_>,
-    is_pareto_hot: bool,
-    fast_dev: bool,
-) -> PgoTierClass {
+pub fn select_tier_for_view(view: View<'_>, is_pareto_hot: bool, fast_dev: bool) -> PgoTierClass {
     // Hot membership determines effort in both modes. Skip all summary work.
     let has_loops = !is_pareto_hot && view_has_loops(view);
     classify_pareto_tier_for_mode(is_pareto_hot, has_loops, fast_dev)

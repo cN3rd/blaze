@@ -7,7 +7,8 @@ use blaze_ladder::program_texts::ProgramTexts;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-clo-04-generic-fn/src/prelude.rs");
 const HEADER: &str = r#"#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures)]
 #![no_core]
 #![no_main]
@@ -70,10 +71,19 @@ impl Handler {
 /// Check exactly the named bodies. A refusal or a missing record cannot satisfy a diagnostic.
 fn check(tail: &str, cases: &[(&str, &[&str])]) {
     let source = [HEADER, tail].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &source }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
+    let files = [
+        SourceFile { path: "src/main.rs", text: &source },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
     let tc = Toolchain::none();
-    let new = NewFront { package: "applied", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).must("fixture texts");
+    let new = NewFront {
+        package: "applied",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::Off,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .must("fixture texts");
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).must("fixture crates");
     let crates = inputs.crates();
@@ -95,7 +105,13 @@ fn check(tail: &str, cases: &[(&str, &[&str])]) {
         let body = found.next().unwrap_or_else(|| panic!("missing body of {name}"));
         assert!(found.next().is_none(), "ambiguous fixture body {name}");
         let verdict = world.check(body);
-        assert!(verdict.reads.is_some() && verdict.gaps.is_empty() && verdict.refused.is_none() && verdict.undecided.is_empty(), "{name}: {verdict:?}");
+        assert!(
+            verdict.reads.is_some()
+                && verdict.gaps.is_empty()
+                && verdict.refused.is_none()
+                && verdict.undecided.is_empty(),
+            "{name}: {verdict:?}"
+        );
         let codes: Vec<_> = verdict.diagnostics.iter().map(|d| d.code).collect();
         assert_eq!(codes.as_slice(), expected, "{name}: {verdict:?}");
     }
@@ -120,7 +136,8 @@ trait Compare: Parts {
     check(&source, &[("trait::same", &[]), ("trait::different", &["E0308"])]);
     // Model the lost arguments in source so the same two bodies go through front2 again.
     // The method still takes U, but now both calls return the one associated type.
-    let erased = source.replace("Part<U>", "Part").replace("Part<u8>", "Part").replace("Part<bool>", "Part");
+    let erased =
+        source.replace("Part<U>", "Part").replace("Part<u8>", "Part").replace("Part<bool>", "Part");
     check(&erased, &[("trait::same", &[]), ("trait::different", &[])]);
     println!("Self::Part<u8> as Self::Part<bool>: E0308, with arguments erased: clean");
 }

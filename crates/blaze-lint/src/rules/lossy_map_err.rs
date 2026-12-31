@@ -8,8 +8,10 @@ use std::vec::Vec;
 use super::{
     ClosureBounds, Kind, LocalMacros, MacroSet, Module, Sink, View,
     control_patterns::{argument_end, conditional_let, control_patterns, qualified_path_close},
+    discarded_error::{assigns, not_an_error},
+    func_scan,
     patterns::{each_part, each_pattern_name, top_colon},
-    discarded_error::{assigns, not_an_error}, func_scan, thread_bound_cache::field_separator,
+    thread_bound_cache::field_separator,
 };
 use crate::engine::{Cand, K, Tok};
 use crate::{LintError, Rule, RuleSet, Span, Template, TestBits};
@@ -100,7 +102,10 @@ pub(crate) struct Bindings<'u> {
 
 // Token callbacks cannot return errors. Keep the first failure until finish
 // releases all scratch storage and returns it to the engine.
-fn record_growth<T>(refused: &mut Option<LintError>, result: Result<T, hashbrown::TryReserveError>) {
+fn record_growth<T>(
+    refused: &mut Option<LintError>,
+    result: Result<T, hashbrown::TryReserveError>,
+) {
     if let Err(error) = result {
         if refused.is_none() {
             *refused = Some(error.into());
@@ -111,13 +116,26 @@ fn record_growth<T>(refused: &mut Option<LintError>, result: Result<T, hashbrown
 impl<'u> Bindings<'u> {
     pub(crate) fn new() -> Self {
         Self {
-            checks: Vec::new(), pending: Vec::new(), stack: Vec::new(), names: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            locals: Vec::new(), skipped_names: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), format_labels: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
-            controls: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), token_macros: None, format_macros: None,
+            checks: Vec::new(),
+            pending: Vec::new(),
+            stack: Vec::new(),
+            names: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            locals: Vec::new(),
+            skipped_names: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            format_labels: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            controls: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            token_macros: None,
+            format_macros: None,
             alloc_failure_shadows: None,
-            macro_shadows: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)), macro_shadow_exits: Vec::new(),
-            closures: ClosureBounds::new(), refused: None,
-            branches: Vec::new(), writes: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)), items: Vec::new(), header_end: 0, depth: 0,
+            macro_shadows: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            macro_shadow_exits: Vec::new(),
+            closures: ClosureBounds::new(),
+            refused: None,
+            branches: Vec::new(),
+            writes: Set::with_hasher(foldhash::fast::FixedState::with_seed(0)),
+            items: Vec::new(),
+            header_end: 0,
+            depth: 0,
         }
     }
 
@@ -257,7 +275,8 @@ impl<'u> Bindings<'u> {
         }
         // A wildcard can re-tag a unit allocation failure. Require the path to
         // fill the whole body so constructors and other expressions still report.
-        if stop == param + 1 && v.is_ident(param, "_")
+        if stop == param + 1
+            && v.is_ident(param, "_")
             && v.path_ident(end - 1) == Some("AllocFailure")
             && super::path_end(v, body) == Some((end - 1, end))
         {
@@ -267,10 +286,13 @@ impl<'u> Bindings<'u> {
             let owner = if body == end - 1 {
                 None
             } else {
-                end.checked_sub(3).and_then(|sep| super::discarded_error::associated_owner(v, sep))
+                end.checked_sub(3)
+                    .and_then(|sep| super::discarded_error::associated_owner(v, sep))
                     .and_then(|(name, _)| v.path_ident(name))
             };
-            let shadowed = self.alloc_failure_shadows.as_ref()
+            let shadowed = self
+                .alloc_failure_shadows
+                .as_ref()
                 .is_some_and(|shadows| has_shadow(shadows, owner, body));
             if !shadowed && !(owner.is_none() && self.visible("AllocFailure", body).is_some()) {
                 return;
@@ -286,8 +308,14 @@ impl<'u> Bindings<'u> {
 
     /// Any component can carry the cause. Report the whole pattern once.
     pub(super) fn track(
-        &mut self, v: &View<'u, '_>, pattern: core::ops::Range<usize>, span: Span,
-        template: Template, kind: u8, body: usize, close: usize,
+        &mut self,
+        v: &View<'u, '_>,
+        pattern: core::ops::Range<usize>,
+        span: Span,
+        template: Template,
+        kind: u8,
+        body: usize,
+        close: usize,
     ) {
         if self.refused.is_some() {
             return;
@@ -368,7 +396,10 @@ impl<'u> Bindings<'u> {
                         if *last {
                             continue;
                         }
-                        record_growth(&mut self.refused, crate::try_set_insert(&mut self.writes, (*end, index)));
+                        record_growth(
+                            &mut self.refused,
+                            crate::try_set_insert(&mut self.writes, (*end, index)),
+                        );
                     }
                 }
             }
@@ -388,7 +419,10 @@ impl<'u> Bindings<'u> {
         }) {
             let Some(binding) = self.stack.pop() else { break };
             if let Some(previous) = binding.previous {
-                record_growth(&mut self.refused, crate::try_map_insert(&mut self.names, binding.name, previous));
+                record_growth(
+                    &mut self.refused,
+                    crate::try_map_insert(&mut self.names, binding.name, previous),
+                );
             } else {
                 let _expired = self.names.remove(binding.name);
             }
@@ -435,11 +469,15 @@ impl<'u> Bindings<'u> {
                 }
             }
         }
-        let skip = i < self.header_end || tok.in_attr()
+        let skip = i < self.header_end
+            || tok.in_attr()
             || self.items.last().is_some_and(|&(_, floor)| self.stack.len() == floor);
         // A cfg can remove the whole statement, including a destructuring
         // write queued at its opening delimiter. Limit writes to that target.
-        let cfg_gated = !skip && i > 0 && v.punct(i - 1, b']') && !v.punct(i, b'#')
+        let cfg_gated = !skip
+            && i > 0
+            && v.punct(i - 1, b']')
+            && !v.punct(i, b'#')
             && (super::macro_attr(v, i, "cfg") || super::macro_attr(v, i, "cfg_attr"));
         if cfg_gated {
             let end = super::scope_track::annotated_end(v, i);
@@ -450,15 +488,21 @@ impl<'u> Bindings<'u> {
         } else if matches!(tok.k, K::P(b'(' | b'[' | b'{')) {
             // Queue the places at the depth of the assignment, before entering
             // its left side. Index and dereference operands remain value reads.
-            if !skip && i > 0 && !self.controls.contains_key(&i)
+            if !skip
+                && i > 0
+                && !self.controls.contains_key(&i)
                 && !matches!(v.kind(i - 1), Some(K::P(b'*' | b'!')))
             {
                 if let Some(close) = v.closing(i).filter(|&end| assigns(v, end + 1)) {
                     let prev = v.kind(i - 1);
                     let index = tok.k == K::P(b'[')
                         && !v.tok(i - 1).is_some_and(|t| t.in_attr())
-                        && matches!(prev, Some(K::Ident | K::Raw | K::Lit | K::P(b')' | b']' | b'}' | b'?')));
-                    let block = tok.k == K::P(b'{') && !matches!(prev, Some(K::Ident | K::Raw | K::P(b'>')));
+                        && matches!(
+                            prev,
+                            Some(K::Ident | K::Raw | K::Lit | K::P(b')' | b']' | b'}' | b'?'))
+                        );
+                    let block = tok.k == K::P(b'{')
+                        && !matches!(prev, Some(K::Ident | K::Raw | K::P(b'>')));
                     if !index && !block {
                         self.destructure(v, i, close);
                     }
@@ -518,8 +562,8 @@ impl<'u> Bindings<'u> {
             return;
         }
         // Loops and labeled blocks run unconditionally up to the first split or exit.
-        let labeled_block = tok.k == K::P(b':') && i > 0
-            && v.kind(i - 1) == Some(K::Life) && v.punct(i + 1, b'{');
+        let labeled_block =
+            tok.k == K::P(b':') && i > 0 && v.kind(i - 1) == Some(K::Life) && v.punct(i + 1, b'{');
         let closure = match self.closures.at(v, i, v.len()) {
             Ok(closure) => closure,
             Err(error) => {
@@ -528,8 +572,13 @@ impl<'u> Bindings<'u> {
             }
         };
         let lazy = closure.is_none() && is_lazy_op(v, i, self.header_end);
-        if labeled_block || lazy || v.punct(i, b'?')
-            || matches!(v.ident(i), Some("if" | "match" | "break" | "return" | "continue" | "while" | "for" | "loop"))
+        if labeled_block
+            || lazy
+            || v.punct(i, b'?')
+            || matches!(
+                v.ident(i),
+                Some("if" | "match" | "break" | "return" | "continue" | "while" | "for" | "loop")
+            )
         {
             // A cfg gate limits writes but lets exits reach the surrounding
             // loop or labeled block. Stop at other scopes, including closures.
@@ -567,7 +616,10 @@ impl<'u> Bindings<'u> {
                     } else {
                         Arm::Conditional
                     };
-                    record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, open, Control::Branch(end, arm)));
+                    record_growth(
+                        &mut self.refused,
+                        crate::try_map_insert(&mut self.controls, open, Control::Branch(end, arm)),
+                    );
                 }
             }
         }
@@ -581,8 +633,17 @@ impl<'u> Bindings<'u> {
                     let body = Arm::Alternative { previous, last: v.punct(end, b'}') };
                     previous = Some(end);
                     if v.is_ident(to, "if") {
-                        if let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, to + 1, end) {
-                            record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, arrow, Control::GuardEnd(body)));
+                        if let Some(arrow) =
+                            super::string_dispatch::find_top_level_arrow(v, to + 1, end)
+                        {
+                            record_growth(
+                                &mut self.refused,
+                                crate::try_map_insert(
+                                    &mut self.controls,
+                                    arrow,
+                                    Control::GuardEnd(body),
+                                ),
+                            );
                         }
                         Some(Arm::Conditional)
                     } else {
@@ -593,7 +654,10 @@ impl<'u> Bindings<'u> {
                 };
                 {
                     let control = Control::Pattern { to, start, end, arm };
-                    record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, from, control));
+                    record_growth(
+                        &mut self.refused,
+                        crate::try_map_insert(&mut self.controls, from, control),
+                    );
                 }
             });
         } else if v.is_ident(i, "let") && !conditional_let(v, i) {
@@ -606,7 +670,8 @@ impl<'u> Bindings<'u> {
                 return;
             }
             each_pattern_name(v, i + 1, top_colon(v, i + 1, eq).unwrap_or(eq), |at| {
-                if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some()) {
+                if let Some(name) = v.path_ident(at).filter(|name| self.names.get(*name).is_some())
+                {
                     self.locals.push((self.depth, Statement::Local(name)));
                 }
             });
@@ -624,12 +689,16 @@ impl<'u> Bindings<'u> {
             // Only the branch body starts a separate control region.
             let mut end = i + 2;
             let mut type_end = 0;
-            while end < v.len() && !matches!(v.kind(end), Some(K::P(b';' | b',' | b')' | b']' | b'}')))
+            while end < v.len()
+                && !matches!(v.kind(end), Some(K::P(b';' | b',' | b')' | b']' | b'}')))
                 && !is_lazy_op(v, end, type_end)
-                && !v.pair(end, b'=', b'>') && !matches!(self.controls.get(&end), Some(Control::Branch(..)))
+                && !v.pair(end, b'=', b'>')
+                && !matches!(self.controls.get(&end), Some(Control::Branch(..)))
             {
                 if v.colons(end) && v.punct(end + 2, b'<') {
-                    let Some(last) = super::scope_track::matching_angle_close(v, end + 2) else { break };
+                    let Some(last) = super::scope_track::matching_angle_close(v, end + 2) else {
+                        break;
+                    };
                     end = last + 1;
                     type_end = end;
                 } else if v.punct(end, b'<') {
@@ -645,8 +714,12 @@ impl<'u> Bindings<'u> {
         } else if tok.k == K::P(b'!') && i > 0 {
             self.macro_args(v, i);
         } else if let Some(name) = v.path_ident(i) {
-            if !self.skipped_names.remove(&i) && !tok.after_dot() && !tok.after_colons() && !tok.is_decl_name()
-                && !v.punct(i + 1, b':') && !(v.punct(i + 1, b'!') && !v.punct(i + 2, b'='))
+            if !self.skipped_names.remove(&i)
+                && !tok.after_dot()
+                && !tok.after_colons()
+                && !tok.is_decl_name()
+                && !v.punct(i + 1, b':')
+                && !(v.punct(i + 1, b'!') && !v.punct(i + 2, b'='))
             {
                 if !assigns(v, i + 1) || i > 0 && v.punct(i - 1, b'*') {
                     self.read(name, i);
@@ -678,10 +751,15 @@ impl<'u> Bindings<'u> {
                 {
                     if at + 1 == to {
                         if let Some(name) = v.path_ident(at) {
-                            record_growth(&mut self.refused, crate::try_set_insert(&mut self.skipped_names, at));
+                            record_growth(
+                                &mut self.refused,
+                                crate::try_set_insert(&mut self.skipped_names, at),
+                            );
                             self.assign(name, at);
                         }
-                    } else if let Some(group) = assignee_group(v, at).filter(|&(_, last)| last + 1 == to) {
+                    } else if let Some(group) =
+                        assignee_group(v, at).filter(|&(_, last)| last + 1 == to)
+                    {
                         groups.push(group);
                     }
                 }
@@ -690,9 +768,7 @@ impl<'u> Bindings<'u> {
         drop(groups);
     }
 
-    fn parameters(
-        &mut self, v: &View<'u, '_>, open: usize, close: usize, body: usize, end: usize,
-    ) {
+    fn parameters(&mut self, v: &View<'u, '_>, open: usize, close: usize, body: usize, end: usize) {
         self.header_end = body;
         each_part(v, open + 1, close, |from, to| {
             self.shadow(v, from, top_colon(v, from, to).unwrap_or(to), body, end);
@@ -709,7 +785,8 @@ impl<'u> Bindings<'u> {
 
     fn diverges(&mut self, v: &View<'u, '_>, mut at: usize, mut end: usize) -> bool {
         // Peel only groups enclosing the entire result.
-        while at < end && (v.punct(at, b'{') || v.punct(at, b'(')) && v.closing(at) == Some(end - 1) {
+        while at < end && (v.punct(at, b'{') || v.punct(at, b'(')) && v.closing(at) == Some(end - 1)
+        {
             at += 1;
             end -= 1;
         }
@@ -720,10 +797,16 @@ impl<'u> Bindings<'u> {
 
     fn known_macro(&mut self, v: &View<'u, '_>, bang: usize, set: MacroSet) -> bool {
         let leaf = v.path_ident(bang - 1);
-        if !v.has_path_prefix(bang - 1) && leaf.is_some_and(|name| self.macro_shadows.contains_key(name)) {
+        if !v.has_path_prefix(bang - 1)
+            && leaf.is_some_and(|name| self.macro_shadows.contains_key(name))
+        {
             return false;
         }
-        let masks = if matches!(set, MacroSet::Tokens) { &mut self.token_macros } else { &mut self.format_macros };
+        let masks = if matches!(set, MacroSet::Tokens) {
+            &mut self.token_macros
+        } else {
+            &mut self.format_macros
+        };
         if masks.is_none() {
             match super::macro_masks(v, set) {
                 Ok(local) => *masks = Some(local),
@@ -746,12 +829,19 @@ impl<'u> Bindings<'u> {
             if let Some(name @ ("quote" | "quote_spanned")) = leaf {
                 // Walk the span expression normally before entering quoted tokens.
                 let start = if name == "quote_spanned" {
-                    let Some(arrow) = super::string_dispatch::find_top_level_arrow(v, bang + 2, close) else { return };
+                    let Some(arrow) =
+                        super::string_dispatch::find_top_level_arrow(v, bang + 2, close)
+                    else {
+                        return;
+                    };
                     arrow
                 } else {
                     bang + 1
                 };
-                record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, start, Control::Quote { close }));
+                record_growth(
+                    &mut self.refused,
+                    crate::try_map_insert(&mut self.controls, start, Control::Quote { close }),
+                );
             } else {
                 // Built-in token macros cannot read or overwrite a runtime binding.
                 self.header_end = close + 1;
@@ -767,12 +857,17 @@ impl<'u> Bindings<'u> {
             Some(name @ ("debug_assert" | "debug_assert_eq" | "debug_assert_ne")) => {
                 // Disabled debug assertions skip even the operands, with or without a message.
                 let branch = Control::Branch(close + 1, Arm::Conditional);
-                record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, bang + 1, branch));
+                record_growth(
+                    &mut self.refused,
+                    crate::try_map_insert(&mut self.controls, bang + 1, branch),
+                );
                 (1 + usize::from(name != "debug_assert"), false)
             }
             Some("write" | "writeln") => (1, false),
-            Some("format" | "format_args" | "print" | "println" | "eprint" | "eprintln"
-                | "panic" | "unreachable" | "todo" | "unimplemented") => (0, false),
+            Some(
+                "format" | "format_args" | "print" | "println" | "eprint" | "eprintln" | "panic"
+                | "unreachable" | "todo" | "unimplemented",
+            ) => (0, false),
             Some(_) | None => return,
         };
         let mut fmt = bang + 2;
@@ -788,7 +883,10 @@ impl<'u> Bindings<'u> {
         // Keep assertion branches live through the capture read at close.
         if conditional_message {
             let branch = Control::Branch(close + 1, Arm::Conditional);
-            record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, fmt - 1, branch));
+            record_growth(
+                &mut self.refused,
+                crate::try_map_insert(&mut self.controls, fmt - 1, branch),
+            );
         }
         let Some(fmt_end) = argument_end(v, fmt, close) else { return };
         // Register labels before the walk can mistake them for assignments.
@@ -797,15 +895,24 @@ impl<'u> Bindings<'u> {
             let Some(end) = argument_end(v, at, close) else { break };
             if assigns(v, at + 1) {
                 if let Some(name) = v.path_ident(at) {
-                    record_growth(&mut self.refused, crate::try_set_insert(&mut self.format_labels, (close, name)));
-                    record_growth(&mut self.refused, crate::try_set_insert(&mut self.skipped_names, at));
+                    record_growth(
+                        &mut self.refused,
+                        crate::try_set_insert(&mut self.format_labels, (close, name)),
+                    );
+                    record_growth(
+                        &mut self.refused,
+                        crate::try_set_insert(&mut self.skipped_names, at),
+                    );
                 }
             }
             at = end + 1;
         }
         // Implicit captures read the binding after every explicit argument.
         if fmt_end == fmt + 1 && v.kind(fmt) == Some(K::Lit) {
-            record_growth(&mut self.refused, crate::try_map_insert(&mut self.controls, close, Control::Format { fmt, close }));
+            record_growth(
+                &mut self.refused,
+                crate::try_map_insert(&mut self.controls, close, Control::Format { fmt, close }),
+            );
         }
     }
 
@@ -889,7 +996,8 @@ impl<'u> Bindings<'u> {
         if self.refused.is_none() {
             for check in self.checks.iter() {
                 if !check.used {
-                    Sink { cands, template: check.template, refused: &mut refused }.report(check.span, check.kind);
+                    Sink { cands, template: check.template, refused: &mut refused }
+                        .report(check.span, check.kind);
                     if refused.is_some() {
                         break;
                     }
@@ -939,7 +1047,8 @@ struct OwnerAlias<'u> {
 }
 
 fn has_shadow(shadows: &[AllocFailureShadow<'_>], owner: Option<&str>, body: usize) -> bool {
-    let at = shadows.partition_point(|s| s.owner < owner || (s.owner == owner && s.scope.end <= body));
+    let at =
+        shadows.partition_point(|s| s.owner < owner || (s.owner == owner && s.scope.end <= body));
     shadows.get(at).is_some_and(|s| s.owner == owner && s.scope.start <= body)
 }
 
@@ -962,7 +1071,8 @@ fn index_shadows(shadows: &mut [AllocFailureShadow<'_>]) {
 // Items can follow the handler. Parameters and lets can precede the first
 // tracked cause, so collect their visibility ranges once alongside the items.
 fn shadows_alloc_failure<'u>(
-    v: &View<'u, '_>, refused: &mut Option<LintError>,
+    v: &View<'u, '_>,
+    refused: &mut Option<LintError>,
 ) -> Vec<AllocFailureShadow<'u>> {
     let mut shadows = Vec::new();
     let mut owners: Vec<OwnerAlias<'u>> = Vec::new();
@@ -1001,7 +1111,8 @@ fn shadows_alloc_failure<'u>(
             let owner = owners.last().filter(|s| s.scope.start == i + 1).map(|s| s.target);
             blocks.push((i + 1, end, owner));
         } else if matches!(v.ident(i), Some("impl" | "trait"))
-            && (i == 0 || matches!(v.kind(i - 1), Some(K::P(b'{' | b'}' | b';' | b']' | b')') | K::Hole))
+            && (i == 0
+                || matches!(v.kind(i - 1), Some(K::P(b'{' | b'}' | b';' | b']' | b')') | K::Hole))
                 || matches!(v.ident(i - 1), Some("pub" | "unsafe" | "default" | "auto")))
         {
             let header = if v.is_ident(i, "impl") {
@@ -1011,21 +1122,22 @@ fn shadows_alloc_failure<'u>(
             };
             if let Some((name, end)) = header {
                 if let Some(open) = v.opening(end) {
-                    owners.push(OwnerAlias {
-                        name: "Self", target: name, scope: open + 1..end,
-                    });
+                    owners.push(OwnerAlias { name: "Self", target: name, scope: open + 1..end });
                 }
             }
         } else if v.is_ident(i, "type") && v.punct(i + 2, b'=') && v.punct(i + 4, b';') {
             let (start, end, owner) = blocks.last().copied().unwrap_or((0, v.len(), None));
-            if let (None, Some(name), Some(target)) = (owner, v.path_ident(i + 1), v.path_ident(i + 3)) {
+            if let (None, Some(name), Some(target)) =
+                (owner, v.path_ident(i + 1), v.path_ident(i + 3))
+            {
                 owners.push(OwnerAlias { name, target, scope: start..end });
             }
         }
         // Module paths bypass local values. Save the target module at the use
         // site and resolve after the walk, including constants declared later.
         if matches!(v.ident(i), Some("crate" | "self" | "super"))
-            && v.colons(i + 1) && v.path_ident(i + 3) == Some("AllocFailure")
+            && v.colons(i + 1)
+            && v.path_ident(i + 3) == Some("AllocFailure")
         {
             let target = if v.is_ident(i, "crate") {
                 0
@@ -1040,16 +1152,17 @@ fn shadows_alloc_failure<'u>(
             && v.path_ident(i + 1 + usize::from(v.is_ident(i + 1, "mut"))) == Some("AllocFailure")
         {
             let (start, end, owner) = blocks.last().copied().unwrap_or((0, v.len(), None));
-            let parent = blocks.len().checked_sub(2).and_then(|at| blocks.get(at))
+            let parent = blocks
+                .len()
+                .checked_sub(2)
+                .and_then(|at| blocks.get(at))
                 .map_or(0..v.len(), |&(left, right, _)| left..right);
             if start == modules.last().map_or(0, |&(open, _)| open) {
                 record_growth(refused, crate::try_set_insert(&mut module_constants, start));
                 // A named module is visible in its enclosing block, including
                 // before its declaration. Keep the bare value inside the module.
                 if let Some(name) = start.checked_sub(2).and_then(|at| v.path_ident(at)) {
-                    shadows.push(AllocFailureShadow {
-                        owner: Some(name), scope: parent.clone(),
-                    });
+                    shadows.push(AllocFailureShadow { owner: Some(name), scope: parent.clone() });
                 }
             }
             let scope = if owner.is_some() { parent } else { start..end };
@@ -1061,7 +1174,8 @@ fn shadows_alloc_failure<'u>(
                 binds |= v.path_ident(at) == Some("AllocFailure");
             });
             if binds {
-                let end = end.unwrap_or_else(|| blocks.last().map_or(v.len(), |&(_, close, _)| close));
+                let end =
+                    end.unwrap_or_else(|| blocks.last().map_or(v.len(), |&(_, close, _)| close));
                 shadows.push(AllocFailureShadow { owner: None, scope: start..end });
             }
         };
@@ -1072,7 +1186,9 @@ fn shadows_alloc_failure<'u>(
         } else if v.punct(i, b'|') {
             match closures.at(v, i, v.len()) {
                 Ok(Some((body, last))) => {
-                    each_part(v, i + 1, body - 1, |from, to| pattern(from, to, body, Some(last + 1)));
+                    each_part(v, i + 1, body - 1, |from, to| {
+                        pattern(from, to, body, Some(last + 1))
+                    });
                 }
                 Ok(None) => {}
                 Err(error) => {
@@ -1081,7 +1197,9 @@ fn shadows_alloc_failure<'u>(
                 }
             }
         } else if matches!(v.ident(i), Some("if" | "while" | "match" | "for")) {
-            control_patterns(v, i, v.len(), |from, to, start, end| pattern(from, to, start, Some(end)));
+            control_patterns(v, i, v.len(), |from, to, start, end| {
+                pattern(from, to, start, Some(end))
+            });
         } else if v.is_ident(i, "let") && !conditional_let(v, i) {
             if let Some(semi) = func_scan::find_stmt_semi(v, i + 1, v.len()) {
                 if let Some(eq) = field_separator(v, i + 1, semi, b'=') {
@@ -1095,9 +1213,7 @@ fn shadows_alloc_failure<'u>(
     drop(modules);
     for &(at, target) in qualified.iter() {
         if module_constants.contains(&target) {
-            shadows.push(AllocFailureShadow {
-                owner: v.ident(at), scope: at..at + 1,
-            });
+            shadows.push(AllocFailureShadow { owner: v.ident(at), scope: at..at + 1 });
         }
     }
     drop(qualified);
@@ -1114,13 +1230,17 @@ fn shadows_alloc_failure<'u>(
             let target = alias.target;
             if shadows.get(..indexed).is_some_and(|items| has_shadow(items, Some(target), at)) {
                 shadows.push(AllocFailureShadow {
-                    owner: Some(owner.name), scope: owner.scope.clone(),
+                    owner: Some(owner.name),
+                    scope: owner.scope.clone(),
                 });
                 break;
             }
             let end = owners.partition_point(|s| (s.name, s.scope.start) <= (target, at));
-            let Some(next) = owners.get(..end).and_then(|items| items.iter().rev()
-                .take_while(|s| s.name == target).find(|s| at < s.scope.end)) else { break };
+            let Some(next) = owners.get(..end).and_then(|items| {
+                items.iter().rev().take_while(|s| s.name == target).find(|s| at < s.scope.end)
+            }) else {
+                break;
+            };
             alias = next;
         }
     }
@@ -1134,9 +1254,24 @@ fn shadows_alloc_failure<'u>(
 fn is_lazy_op(v: &View<'_, '_>, i: usize, type_end: usize) -> bool {
     if v.pair(i, b'|', b'|') {
         // Operand lookahead runs ahead of the closure scanner.
-        return v.after_value(i, type_end) && !matches!(v.ident(i - 1),
-            Some("move" | "async" | "static" | "const" | "return" | "break" | "yield" | "in"
-                | "match" | "if" | "while" | "else"));
+        return v.after_value(i, type_end)
+            && !matches!(
+                v.ident(i - 1),
+                Some(
+                    "move"
+                        | "async"
+                        | "static"
+                        | "const"
+                        | "return"
+                        | "break"
+                        | "yield"
+                        | "in"
+                        | "match"
+                        | "if"
+                        | "while"
+                        | "else"
+                )
+            );
     }
     v.pair(i, b'&', b'&') && v.after_value(i, type_end)
 }
@@ -1198,8 +1333,10 @@ fn target_root(v: &View<'_, '_>, i: usize) -> Option<usize> {
         return Some(result);
     }
     let root = result.checked_sub(6)?;
-    if !matches!(v.ident(root), Some("core" | "std")) || !v.colons(root + 1)
-        || !v.is_ident(root + 3, "result") || !v.colons(root + 4)
+    if !matches!(v.ident(root), Some("core" | "std"))
+        || !v.colons(root + 1)
+        || !v.is_ident(root + 3, "result")
+        || !v.colons(root + 4)
     {
         return None;
     }
@@ -1222,7 +1359,8 @@ fn body_start(v: &View<'_, '_>, at: usize, close: usize) -> Option<usize> {
 #[cfg(test)]
 pub(crate) fn captures_literal(literal: &str) -> Result<bool, LintError> {
     let mut bindings = Bindings::new();
-    let check = Check { span: Span::new(0, 1), template: Template::LossyMapErr, kind: 0, used: false };
+    let check =
+        Check { span: Span::new(0, 1), template: Template::LossyMapErr, kind: 0, used: false };
     bindings.checks.push(check);
     bindings.bind("e", 0, End::Token(1), Some(0));
     bindings.literal_captures(literal, 0);
@@ -1233,18 +1371,21 @@ pub(crate) fn captures_literal(literal: &str) -> Result<bool, LintError> {
 
 #[cfg(test)]
 mod tests {
-use super::super::tests::{FILE, found, none};
+    use super::super::tests::{FILE, found, none};
     use crate::{Level, Rule, Step};
 
     #[test]
     fn wildcard_allocation_retag_requires_a_unit_path() {
         for rule in [Rule::LossyMapErr, Rule::SwallowedErrorCause] {
-            none(rule, &[
-                "fn f() { r.map_err(|_| VerifyError::AllocFailure) }",
-                "fn f() { r.map_err(|_| AllocFailure) }",
-                "fn f() { r.map_err(|_| crate::Error::AllocFailure) }",
-                "fn f() { r.map_err(|_| Self::AllocFailure) }",
-            ]);
+            none(
+                rule,
+                &[
+                    "fn f() { r.map_err(|_| VerifyError::AllocFailure) }",
+                    "fn f() { r.map_err(|_| AllocFailure) }",
+                    "fn f() { r.map_err(|_| crate::Error::AllocFailure) }",
+                    "fn f() { r.map_err(|_| Self::AllocFailure) }",
+                ],
+            );
         }
         let rule = Rule::LossyMapErr;
         assert_eq!(Step::Edition.levels().of(rule), Level::Error);
@@ -1289,23 +1430,26 @@ use super::super::tests::{FILE, found, none};
         ] {
             assert_eq!(found(rule, src, FILE), [("map-err", "_")], "{src}");
         }
-        none(rule, &[
-            "use Error::Other as AllocFailure; fn f() { r.map_err(|_| VerifyError::AllocFailure) }",
-            "impl Other { const AllocFailure: Self = Self::Payload(42); } fn f() { r.map_err(|_| VerifyError::AllocFailure) }",
-            "impl Other { const AllocFailure: Self = Self::Payload(42); } impl Error { fn f() { r.map_err(|_| Self::AllocFailure) } }",
-            "fn g() { const AllocFailure: Error = Error::Payload(42); } fn f() { r.map_err(|_| AllocFailure) }",
-            "const AllocFailure: Error = Error::Payload(42); fn f() { r.map_err(|_| crate::VerifyError::AllocFailure) }",
-            "fn f() { const AllocFailure: Error = Error::Payload(42); r.map_err(|_| self::AllocFailure) }",
-            "const AllocFailure: Error = Error::Payload(42); mod m { fn f() { r.map_err(|_| self::AllocFailure) } }",
-            "mod m { const AllocFailure: Error = Error::Payload(42); fn f() { r.map_err(|_| crate::AllocFailure) } }",
-            "mod m { pub const AllocFailure: u32 = 42; } fn f() { r.map_err(|_| other::AllocFailure) }",
-            "type A = B; type B = A; fn f() { r.map_err(|_| B::AllocFailure) }",
-            "impl Error { const AllocFailure: Self = Self::Payload(42); } fn g() { type Alias = Error; } fn f() { r.map_err(|_| Alias::AllocFailure) }",
-            "fn f() { let AllocFailure = Error::Payload(42); r.map_err(|_| Self::AllocFailure) }",
-            "use VerifyError::AllocFailure; fn f() { r.map_err(|_| AllocFailure) }",
-            "fn g(AllocFailure: Error) {} fn f() { r.map_err(|_| AllocFailure) }",
-            "fn f() { let _ = |AllocFailure: Error| AllocFailure; r.map_err(|_| AllocFailure) }",
-        ]);
+        none(
+            rule,
+            &[
+                "use Error::Other as AllocFailure; fn f() { r.map_err(|_| VerifyError::AllocFailure) }",
+                "impl Other { const AllocFailure: Self = Self::Payload(42); } fn f() { r.map_err(|_| VerifyError::AllocFailure) }",
+                "impl Other { const AllocFailure: Self = Self::Payload(42); } impl Error { fn f() { r.map_err(|_| Self::AllocFailure) } }",
+                "fn g() { const AllocFailure: Error = Error::Payload(42); } fn f() { r.map_err(|_| AllocFailure) }",
+                "const AllocFailure: Error = Error::Payload(42); fn f() { r.map_err(|_| crate::VerifyError::AllocFailure) }",
+                "fn f() { const AllocFailure: Error = Error::Payload(42); r.map_err(|_| self::AllocFailure) }",
+                "const AllocFailure: Error = Error::Payload(42); mod m { fn f() { r.map_err(|_| self::AllocFailure) } }",
+                "mod m { const AllocFailure: Error = Error::Payload(42); fn f() { r.map_err(|_| crate::AllocFailure) } }",
+                "mod m { pub const AllocFailure: u32 = 42; } fn f() { r.map_err(|_| other::AllocFailure) }",
+                "type A = B; type B = A; fn f() { r.map_err(|_| B::AllocFailure) }",
+                "impl Error { const AllocFailure: Self = Self::Payload(42); } fn g() { type Alias = Error; } fn f() { r.map_err(|_| Alias::AllocFailure) }",
+                "fn f() { let AllocFailure = Error::Payload(42); r.map_err(|_| Self::AllocFailure) }",
+                "use VerifyError::AllocFailure; fn f() { r.map_err(|_| AllocFailure) }",
+                "fn g(AllocFailure: Error) {} fn f() { r.map_err(|_| AllocFailure) }",
+                "fn f() { let _ = |AllocFailure: Error| AllocFailure; r.map_err(|_| AllocFailure) }",
+            ],
+        );
     }
 
     #[test]
@@ -1321,14 +1465,17 @@ use super::super::tests::{FILE, found, none};
         ] {
             assert_eq!(found(rule, src, FILE), [("map-err", "_")]);
         }
-        none(rule, &[
-            "fn f() { x.map_err::<E, _>(|_e| E::Io(_e)) }",
-            "fn f() { x |> other::Result::map_err(|_| E::Bad) }",
-            "fn f() { xs.binary_search(k) |> core::result::Result::map_err(|_| Missing) }",
-            "fn f() { (xs.binary_search(k)).map_err(|_| E::Missing) }",
-            "fn f() { x.map_err(|_| -> E { panic!() }) }",
-            "fn f() { x.map_err((|_e| -> E { E::Io(_e) })) }",
-        ]);
+        none(
+            rule,
+            &[
+                "fn f() { x.map_err::<E, _>(|_e| E::Io(_e)) }",
+                "fn f() { x |> other::Result::map_err(|_| E::Bad) }",
+                "fn f() { xs.binary_search(k) |> core::result::Result::map_err(|_| Missing) }",
+                "fn f() { (xs.binary_search(k)).map_err(|_| E::Missing) }",
+                "fn f() { x.map_err(|_| -> E { panic!() }) }",
+                "fn f() { x.map_err((|_e| -> E { E::Io(_e) })) }",
+            ],
+        );
     }
 
     #[test]
@@ -1364,22 +1511,25 @@ use super::super::tests::{FILE, found, none};
 
     #[test]
     fn conversions_and_reads_of_the_original_binding() {
-        none(Rule::LossyMapErr, &[
-            "fn f() { r.map_err(MyErr::Wrap) }",
-            "fn f() { r.map_err(Into::into) }",
-            "fn f() { r.map_err(|e| MyErr::Wrap(e)) }",
-            "fn f() { r.map_err(|e| { let msg = e.to_string(); MyErr::Other(msg) }) }",
-            "fn f() { r.map_err(|e| E { e }) }",
-            "fn f() { r.map_err(|_err| E::Wrap(_err)) }",
-            "fn f() { r.map_err(|(_, cause)| wrap(cause)) }",
-            "fn f() { r.map_err(|Fault { code: e, .. }| wrap(e)) }",
-            "fn f() { r.map_err(|e| { let e = wrap(e); e }) }",
-            "fn f() { r.map_err(|e| { { let e = other(); log(e); } wrap(e) }) }",
-            "fn f() { r.map_err(|e| if let Some(e) = e { wrap(e) } else { Bad }) }",
-            "fn f() { r.map_err(|e| match x { Some(e) => wrap(e), None => wrap(e) }) }",
-            "fn f() { r.map_err(|e| pair(xs.map(|e| wrap(e)), e)) }",
-            "fn f() { r.map_err(|e| other.map_err(|x| wrap(e, x))) }",
-        ]);
+        none(
+            Rule::LossyMapErr,
+            &[
+                "fn f() { r.map_err(MyErr::Wrap) }",
+                "fn f() { r.map_err(Into::into) }",
+                "fn f() { r.map_err(|e| MyErr::Wrap(e)) }",
+                "fn f() { r.map_err(|e| { let msg = e.to_string(); MyErr::Other(msg) }) }",
+                "fn f() { r.map_err(|e| E { e }) }",
+                "fn f() { r.map_err(|_err| E::Wrap(_err)) }",
+                "fn f() { r.map_err(|(_, cause)| wrap(cause)) }",
+                "fn f() { r.map_err(|Fault { code: e, .. }| wrap(e)) }",
+                "fn f() { r.map_err(|e| { let e = wrap(e); e }) }",
+                "fn f() { r.map_err(|e| { { let e = other(); log(e); } wrap(e) }) }",
+                "fn f() { r.map_err(|e| if let Some(e) = e { wrap(e) } else { Bad }) }",
+                "fn f() { r.map_err(|e| match x { Some(e) => wrap(e), None => wrap(e) }) }",
+                "fn f() { r.map_err(|e| pair(xs.map(|e| wrap(e)), e)) }",
+                "fn f() { r.map_err(|e| other.map_err(|x| wrap(e, x))) }",
+            ],
+        );
     }
 
     #[test]
@@ -1393,9 +1543,12 @@ use super::super::tests::{FILE, found, none};
             assert_eq!(found(deny, src, FILE), [("map-err", "cause")]);
             assert_eq!(found(Rule::LossyMapErr, src, FILE), [("map-err", "cause")]);
         }
-        none(deny, &[
-            "fn f() { read().map_err(|cause: io::Error| E::Io(cause)) }",
-            "fn f() { xs.binary_search(k).map_err(|pos: usize| E::Missing) }",
-        ]);
+        none(
+            deny,
+            &[
+                "fn f() { read().map_err(|cause: io::Error| E::Io(cause)) }",
+                "fn f() { xs.binary_search(k).map_err(|pos: usize| E::Missing) }",
+            ],
+        );
     }
 }

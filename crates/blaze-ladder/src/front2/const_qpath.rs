@@ -42,8 +42,8 @@
 //! is still `TraitConstNoSelf`: the checker's record must hold the path's arguments and the
 //! evaluator must instance the constant at them (blaze-typeck, blaze-consteval).
 
-use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_ty::TargetLayout;
 use blaze_typeck as tc;
 use blaze_typeck::{PNode, Shape};
@@ -94,7 +94,10 @@ pub(crate) struct Leaves<'t> {
 }
 
 /// Words after which an operand starts.
-const NOT_OPERANDS: [&str; 12] = ["if", "else", "match", "return", "in", "while", "let", "mut", "const", "unsafe", "move", "break"];
+const NOT_OPERANDS: [&str; 12] = [
+    "if", "else", "match", "return", "in", "while", "let", "mut", "const", "unsafe", "move",
+    "break",
+];
 
 fn word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b >= 0x80
@@ -219,7 +222,8 @@ impl<'t> Iterator for Leaves<'t> {
                 self.at = i + 1;
                 continue;
             }
-            let (was_as, was_colons, was_operand) = (self.after_as, self.after_colons, self.operand);
+            let (was_as, was_colons, was_operand) =
+                (self.after_as, self.after_colons, self.operand);
             self.after_as = false;
             self.after_colons = false;
             if word(c) {
@@ -327,7 +331,8 @@ fn segments<'t>(text: &'t str, out: &mut [&'t str; MOST_SEGS]) -> Option<(bool, 
     let mut n = 0;
     for s in rest.split("::") {
         let s = s.trim();
-        let ident = s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let ident = s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && s.chars().all(|c| c.is_alphanumeric() || c == '_');
         if !ident || n == MOST_SEGS {
             return None;
         }
@@ -355,13 +360,39 @@ pub(crate) fn ground_self(tys: tc::PTys<'_>, env: &Env<'_>) -> Option<QSelf> {
     let SelfTy::Ty(t, _) = env.self_ else { return None };
     let node = tys.get(t).copied()?;
     match node {
-        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) => prim_name(node).map(|p| QSelf::Prim(p, node)),
+        PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) => {
+            prim_name(node).map(|p| QSelf::Prim(p, node))
+        }
         PNode::Adt(k, args) if args.len == 0 => Some(QSelf::SelfAdt(k)),
-        PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-        | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..)
-        | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-        | PNode::Param(..) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-        | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(..)
+        PNode::Float(..)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(..)
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(..)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(..)
+        | PNode::Dynamic(..)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
         | PNode::Foreign(..) => None,
     }
 }
@@ -474,7 +505,11 @@ impl Table {
     }
 
     fn find(&self, need: LibKey) -> Option<(LibKey, QSelf, String)> {
-        self.asked.as_slice().iter().find(|a| a.need == need).map(|a| (a.trait_, a.self_, a.name.clone()))
+        self.asked
+            .as_slice()
+            .iter()
+            .find(|a| a.need == need)
+            .map(|a| (a.trait_, a.self_, a.name.clone()))
     }
 
     fn is_running(&self, need: LibKey) -> bool {
@@ -574,11 +609,35 @@ pub(super) fn push_literal(out: &mut String, ty: PNode, bits: u128, layout: Targ
                 out.push_str(prim);
             }
         }
-        PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-        | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..)
-        | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-        | PNode::Param(..) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-        | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(..)
+        PNode::Float(..)
+        | PNode::Str
+        | PNode::Never
+        | PNode::Tuple(..)
+        | PNode::Record(..)
+        | PNode::Union(..)
+        | PNode::Ref(..)
+        | PNode::OutRef(..)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(..)
+        | PNode::Pat(..)
+        | PNode::Adt(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(..)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(..)
+        | PNode::Dynamic(..)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
+        | PNode::ExAuto(..)
         | PNode::Foreign(..) => return false,
     }
     true
@@ -623,8 +682,17 @@ fn self_of<H: Heads + ?Sized>(heads: &H, found: Target, segs: usize) -> Option<Q
             Some((n, _)) if n != 0 => None,
             Some(_) | None => Some(QSelf::Adt(found.key)),
         },
-        Kind::Module | Kind::Fn | Kind::Const | Kind::Static | Kind::Trait | Kind::TraitAlias | Kind::TypeAlias | Kind::Variant { .. }
-        | Kind::Macro | Kind::WideInt { .. } | Kind::Other(..) => None,
+        Kind::Module
+        | Kind::Fn
+        | Kind::Const
+        | Kind::Static
+        | Kind::Trait
+        | Kind::TraitAlias
+        | Kind::TypeAlias
+        | Kind::Variant { .. }
+        | Kind::Macro
+        | Kind::WideInt { .. }
+        | Kind::Other(..) => None,
     }
 }
 
@@ -679,8 +747,13 @@ pub(crate) fn substitute_mapped<'h, H: Heads + ?Sized>(
                     u32::try_from(leaf.start),
                     u32::try_from(leaf.end),
                 ) {
-                    { 
-                        edits.push(super::anon::TextEdit { sub_start, sub_end, orig_start, orig_end });
+                    {
+                        edits.push(super::anon::TextEdit {
+                            sub_start,
+                            sub_end,
+                            orig_start,
+                            orig_end,
+                        });
                     }
                 }
             }
@@ -719,7 +792,10 @@ pub(crate) fn substitute_mapped<'h, H: Heads + ?Sized>(
 /// refused by name when it is made again ([`substitute`]'s `Stop::Failed`), and only that head.
 /// An infrastructure refusal (`HeadError::NoText`, `Cfg`, `Filed`) is returned as `Some(Err(..))`
 /// so it is never cached in `anon_failed` or persisted as an `AliasGap`.
-pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    c: LibKey,
+) -> Option<Result<(), ConstFail>> {
     if !r.store.maps.qpaths.borrow().has(c) {
         return None;
     }
@@ -728,7 +804,9 @@ pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: 
         let next = r.store.maps.qpaths.borrow().at(i);
         let Some((need, trait_, self_, name)) = next else { break };
         i += 1;
-        if r.store.maps.const_bits.contains_key(&need) || r.store.maps.anon_failed.contains_key(&need) {
+        if r.store.maps.const_bits.contains_key(&need)
+            || r.store.maps.anon_failed.contains_key(&need)
+        {
             continue;
         }
         let running = r.store.maps.qpaths.borrow().is_running(need);
@@ -782,16 +860,34 @@ pub(crate) fn eval_asked<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, c: 
 
 /// Prepares the trait head, members, and impl candidates for one qualified leaf, returning
 /// `(declared_const_key, self_node, const_prim_ty)`.
-fn prepare_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: LibKey, trait_lib: LibKey, self_: QSelf, name: &str) -> Result<(tc::ItemKey, PNode, LeafTy), ConstFail> {
+fn prepare_one<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    need_lib: LibKey,
+    trait_lib: LibKey,
+    self_: QSelf,
+    name: &str,
+) -> Result<(tc::ItemKey, PNode, LeafTy), ConstFail> {
     let need = checker_of(need_lib);
     let trait_ = r.keys.item(trait_lib).map_err(|clash| ConstFail::QPathKey { need, clash })?;
     let wrap = |error| ConstFail::Check { item: need, error };
     // The trait's head and members: its constants get their rows (heads.rs `trait_members`).
     make_for(r, Fill::Store(Want::Head(trait_lib)), need).map_err(wrap)?;
     make_for(r, Fill::Store(Want::Members(trait_lib)), need).map_err(wrap)?;
-    let declared = r.keys.member(trait_, MemberKind::Const, name).map_err(|clash| ConstFail::QPathKey { need, clash })?;
-    let Some(head) = r.store.fns.get(&declared) else { return Err(ConstFail::NoTraitConst { trait_, constant: declared }) };
-    let ty = r.store.tys.view().node(head.output).ok().filter(|n| prim_name(*n).is_some()).ok_or(ConstFail::QPathType { constant: declared })?;
+    let declared = r
+        .keys
+        .member(trait_, MemberKind::Const, name)
+        .map_err(|clash| ConstFail::QPathKey { need, clash })?;
+    let Some(head) = r.store.fns.get(&declared) else {
+        return Err(ConstFail::NoTraitConst { trait_, constant: declared });
+    };
+    let ty = r
+        .store
+        .tys
+        .view()
+        .node(head.output)
+        .ok()
+        .filter(|n| prim_name(*n).is_some())
+        .ok_or(ConstFail::QPathType { constant: declared })?;
     let (shape, self_node) = match self_ {
         QSelf::Prim(_, node) => {
             let shape = match node {
@@ -799,12 +895,36 @@ fn prepare_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: Lib
                 PNode::Char => Shape::Char,
                 PNode::Int(t) => Shape::Int(t),
                 PNode::Uint(t) => Shape::Uint(t),
-                PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-                | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..)
-                | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                | PNode::Param(..) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-                | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-                | PNode::ExAuto(..) | PNode::Foreign(..) => return Err(ConstFail::QPathType { constant: declared }),
+                PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Record(..)
+                | PNode::Union(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::Adt(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::Dynamic(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..) => return Err(ConstFail::QPathType { constant: declared }),
             };
             (shape, node)
         }
@@ -822,10 +942,18 @@ fn prepare_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: Lib
 }
 
 /// Selects and evaluates one leaf: its value's bits and its type.
-fn eval_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: LibKey, trait_lib: LibKey, self_: QSelf, name: &str) -> Result<(u128, LeafTy), ConstFail> {
+fn eval_one<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    need_lib: LibKey,
+    trait_lib: LibKey,
+    self_: QSelf,
+    name: &str,
+) -> Result<(u128, LeafTy), ConstFail> {
     let need = checker_of(need_lib);
     let (declared, self_node, ty) = prepare_one(r, need_lib, trait_lib, self_, name)?;
-    let Some((consts, prepared)) = r.consts.take() else { return Err(ConstFail::Nested { item: need, shown: super::check::key_shown(r, need) }) };
+    let Some((consts, prepared)) = r.consts.take() else {
+        return Err(ConstFail::Nested { item: need, shown: super::check::key_shown(r, need) });
+    };
     let got = consts.head_bits(r, prepared, declared, Some(self_node), HeadEval::Standalone);
     r.consts = Some((consts, prepared));
     let bits = got?.ok_or(ConstFail::QPathType { constant: declared })?;
@@ -837,7 +965,12 @@ fn eval_one<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, need_lib: LibKey
 /// asked qualified leaf. `Some(Err)`: preparing or evaluating the leaf needs another constant
 /// first (`const_open::needed_first`) or hit an infrastructure head error; the leaf stays
 /// unfiled so the work list evaluates that dependency first and retries `c`.
-pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Records<'_, 'n, S>, prepared: &Prepares, c: LibKey) -> Option<Result<(), ConstFail>> {
+pub(crate) fn first<'n, S: NamesSource<'n>>(
+    consts: &mut Consts<'n>,
+    r: &mut Records<'_, 'n, S>,
+    prepared: &Prepares,
+    c: LibKey,
+) -> Option<Result<(), ConstFail>> {
     let (trait_, self_, name) = r.store.maps.qpaths.borrow().find(c)?;
     if r.store.maps.const_bits.contains_key(&c) || r.store.maps.anon_failed.contains_key(&c) {
         return Some(Ok(()));
@@ -849,16 +982,24 @@ pub(crate) fn first<'n, S: NamesSource<'n>>(consts: &mut Consts<'n>, r: &mut Rec
     } else {
         let prepared_leaf = prepare_one(r, c, trait_, self_, name.as_str());
         let eval_res = match prepared_leaf {
-            Ok((declared, self_node, ty)) => match consts.head_bits(r, prepared, declared, Some(self_node), HeadEval::Dependency) {
-                Ok(Some(bits)) => Ok((bits, ty)),
-                Ok(None) => Err(ConstFail::QPathType { constant: declared }),
-                Err(e) => Err(e),
-            },
+            Ok((declared, self_node, ty)) => {
+                match consts.head_bits(r, prepared, declared, Some(self_node), HeadEval::Dependency)
+                {
+                    Ok(Some(bits)) => Ok((bits, ty)),
+                    Ok(None) => Err(ConstFail::QPathType { constant: declared }),
+                    Err(e) => Err(e),
+                }
+            }
             Err(e) => Err(e),
         };
         r.store.maps.qpaths.borrow_mut().leave(c);
         match eval_res {
-            Err(e) if super::const_open::needed_first(&e).is_some() || e.infra_head_error().is_some() => return Some(Err(e)),
+            Err(e)
+                if super::const_open::needed_first(&e).is_some()
+                    || e.infra_head_error().is_some() =>
+            {
+                return Some(Err(e));
+            }
             other => other,
         }
     };

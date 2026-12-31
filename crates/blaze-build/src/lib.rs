@@ -12,11 +12,9 @@ extern crate alloc;
 
 pub mod abi;
 pub mod abi_split_result;
-mod drop_lower;
-pub mod body_lower;
-mod machine_lower;
-mod body_layout;
 pub mod asm_discard;
+mod body_layout;
+pub mod body_lower;
 pub mod cabi;
 mod checked_lookup;
 mod closure;
@@ -27,8 +25,8 @@ pub mod coroutine_niche;
 pub mod coroutine_state;
 pub mod data;
 pub mod drop_facts;
+mod drop_lower;
 mod dyn_tail;
-mod reserve;
 pub mod hot_schema;
 pub mod hot_sig;
 pub mod imports;
@@ -37,6 +35,7 @@ pub mod intrinsics;
 pub mod l1_tile;
 pub mod layout;
 pub mod lower_lir;
+mod machine_lower;
 mod mono_outline;
 mod normalize;
 mod object_reads;
@@ -44,18 +43,20 @@ mod panic_const;
 pub mod parametric_mono;
 #[cfg(any(test, feature = "testing"))]
 pub mod read_back;
+mod reserve;
 pub mod schema_hash;
 pub mod shape_mono;
 mod shims;
 pub mod sink_bridge;
 pub mod start;
 pub use start::{
-    CapabilityParam, EntryReturn, HostCapability, HostEntry, ParamPassing, build as build_native_entry,
+    CapabilityParam, EntryReturn, HostCapability, HostEntry, ParamPassing,
+    build as build_native_entry,
 };
+mod call_abi;
 pub mod synthetic_item;
 pub mod tls;
 pub mod type_name;
-mod call_abi;
 pub mod vtable;
 
 #[cfg(test)]
@@ -115,25 +116,26 @@ mod lowering_counts {
     }
 }
 
-use core::fmt;
 use alloc::alloc::Global;
 use alloc::vec::Vec;
+use core::fmt;
 
 use blaze_lir::VerifyError;
-pub(crate) const fn u32_to_usize(n: u32) -> usize { n as usize }
+pub(crate) const fn u32_to_usize(n: u32) -> usize {
+    n as usize
+}
 use blaze_typeck::{
     Adt, BodyView, Checked, ExprId, FmtTrait, FnSig, ItemKey, LangItem, List, Mutbl, PTy, PTys,
     PatId, PortableTys,
 };
 
-pub use body_lower::{
-    AllocRegionId, CalleeTarget, LoweredAir, WrongAllocatorDrop, lower_checked_to_air, lower_closure_to_air,
-};
-pub use machine_lower::build_do_machine_body;
 pub use body_layout::{
     AirCoroutine, AirStageB, ColdAirStageB, PreparedAirStageB, build_air_stage_b,
-    build_checked_stage_b, prepare_air_stage_b_cold,
-    prepare_checked_stage_b_cold,
+    build_checked_stage_b, prepare_air_stage_b_cold, prepare_checked_stage_b_cold,
+};
+pub use body_lower::{
+    AllocRegionId, CalleeTarget, LoweredAir, WrongAllocatorDrop, lower_checked_to_air,
+    lower_closure_to_air,
 };
 pub use call_abi::{UsingCap, UsingCapList, UsingCapQuery};
 pub use coroutine::{
@@ -152,6 +154,7 @@ pub use instance::{
     vtable_shim_instance, vtable_shim_key_args, vtable_shim_of, witness_body_instance,
     witness_body_key_args, witness_body_of,
 };
+pub use machine_lower::build_do_machine_body;
 pub use mono_outline::{
     LiveIn, MonoOutlinePlan, MonoOutlineStats, MonoRegion, MonoRegionKind, OutlineOpts,
     plan_mono_outlines,
@@ -181,7 +184,6 @@ pub struct FnSigMeta<'a> {
 pub struct Subst<'g, 't> {
     pub args: &'g [PTy],
     pub ground: &'g mut PortableTys<'t>,
-
 }
 
 /// A checked default in the declaration's generic environment. Its result type
@@ -455,7 +457,11 @@ pub trait Adts {
 
     /// The source body's [`blaze_typeck::CheckExtrasReport::binding_plan`].
     /// Its indices exclude the method receiver and implicit capabilities.
-    fn call_arg_binding(&self, _owner: ItemKey, _call: ExprId) -> Option<&blaze_typeck::ArgBindingPlan> {
+    fn call_arg_binding(
+        &self,
+        _owner: ItemKey,
+        _call: ExprId,
+    ) -> Option<&blaze_typeck::ArgBindingPlan> {
         None
     }
 
@@ -783,7 +789,11 @@ fn default_drop_with_alloc<W: Adts + ?Sized>(
         return body_layout::library_alloc_drop(world.type_names(), ty, ground.view());
     }
     let decision = body_layout::resolve_contextual_drop(
-        world, ty, context, ground, &mut Default::default(),
+        world,
+        ty,
+        context,
+        ground,
+        &mut Default::default(),
         |canonical, ground| match canonical {
             Some(provider) => body_layout::implements_drop_with(world, ty, provider, ground),
             None => body_layout::library_alloc_drop(world.type_names(), ty, ground.view()),
@@ -1056,7 +1066,13 @@ pub enum Abi {
 
 impl Abi {
     pub const ALL: [Self; 7] = [
-        Self::Rust, Self::C, Self::RustCall, Self::SysV64, Self::Win64, Self::Aapcs, Self::RustCold,
+        Self::Rust,
+        Self::C,
+        Self::RustCall,
+        Self::SysV64,
+        Self::Win64,
+        Self::Aapcs,
+        Self::RustCold,
     ];
 
     pub const fn to_byte(self) -> u8 {
@@ -1550,15 +1566,21 @@ impl fmt::Display for BuildError {
             }
             BuildError::AirStageB(error) => write!(f, "Stage B AIR lowering: {error}"),
             BuildError::AirSink(error) => write!(f, "AIR sink emission: {error}"),
-            BuildError::Unsupported { expr, what: what @ (MISSING_DROP_ALLOC | INCOMPATIBLE_DROP_ALLOC | WRONG_ALLOC_DROP) } => {
+            BuildError::Unsupported {
+                expr,
+                what: what @ (MISSING_DROP_ALLOC | INCOMPATIBLE_DROP_ALLOC | WRONG_ALLOC_DROP),
+            } => {
                 write!(f, "{what} at expression {}", expr.0)
             }
-            BuildError::UnsupportedPat { pat, what: what @ (MISSING_DROP_ALLOC | INCOMPATIBLE_DROP_ALLOC | WRONG_ALLOC_DROP) } => {
+            BuildError::UnsupportedPat {
+                pat,
+                what: what @ (MISSING_DROP_ALLOC | INCOMPATIBLE_DROP_ALLOC | WRONG_ALLOC_DROP),
+            } => {
                 write!(f, "{what} at binding {}", pat.0)
             }
-            BuildError::UnsupportedSig { what: what @ (MISSING_DROP_ALLOC | INCOMPATIBLE_DROP_ALLOC | WRONG_ALLOC_DROP) } => {
-                f.write_str(what)
-            }
+            BuildError::UnsupportedSig {
+                what: what @ (MISSING_DROP_ALLOC | INCOMPATIBLE_DROP_ALLOC | WRONG_ALLOC_DROP),
+            } => f.write_str(what),
             BuildError::Unsupported { expr, what } => {
                 write!(f, "expression {}: {what} is not built to LIR yet", expr.0)
             }
@@ -1678,11 +1700,7 @@ impl fmt::Display for BuildError {
                 )
             }
             BuildError::MissingRecord { item } => {
-                write!(
-                    f,
-                    "the record of item {:#x} is not made yet",
-                    item.0
-                )
+                write!(f, "the record of item {:#x} is not made yet", item.0)
             }
             BuildError::OpaqueOwnerUnchecked { opaque, owner } => write!(
                 f,
@@ -1823,7 +1841,6 @@ fn exec_body<'a>(
     body: &BodyView<'a>,
     checked: &'a Checked<'a>,
 ) -> Result<blaze_typeck::CheckedExecBody<'a>, BuildError> {
-
     if !checked.diags.is_empty() {
         return Err(BuildError::Diagnostics {
             count: u32::try_from(checked.diags.len()).unwrap_or(u32::MAX),
@@ -1857,9 +1874,8 @@ pub fn build_coroutine(
 ) -> Result<BuiltCoroutine, BuildError> {
     exec_mode(adts.fn_sig_meta(body.owner).fn_mode)?;
     let exec = crate::exec_body(body, checked)?;
-    let expr = coroutine::coroutine_expr(&exec, ordinal).ok_or(BuildError::Malformed {
-        what: "a coroutine ordinal missing from its owner body",
-    })?;
+    let expr = coroutine::coroutine_expr(&exec, ordinal)
+        .ok_or(BuildError::Malformed { what: "a coroutine ordinal missing from its owner body" })?;
     coroutine::build_ready(&exec, expr, ordinal, subst, adts, plan, coroutine::Stage::Direct)
 }
 
@@ -1880,14 +1896,15 @@ fn do_suspend_error(body: &BodyView<'_>, span: blaze_typeck::typed_body::Span) -
     let Some(index) = body.exprs.iter().zip(body.expr_ranges.iter()).position(|(expr, range)| {
         matches!(expr, blaze_typeck::Expr::Do(_)) && range.start == span.lo && range.end == span.hi
     }) else {
-        return BuildError::Malformed {
-            what: "a .do suspension without its source expression",
-        };
+        return BuildError::Malformed { what: "a .do suspension without its source expression" };
     };
     let Ok(index) = u32::try_from(index) else {
         return BuildError::Malformed { what: "a .do expression index beyond u32" };
     };
-    BuildError::Unsupported { expr: ExprId(index), what: "a .do suspension outside the machine ABI" }
+    BuildError::Unsupported {
+        expr: ExprId(index),
+        what: "a .do suspension outside the machine ABI",
+    }
 }
 
 fn finish_build(lowered: AirStageB) -> Built {
@@ -1922,7 +1939,11 @@ pub fn build_witness_body(
         });
     }
     let air = body_lower::lower_checked_direct(
-        &exec, sig, subst, adts, body_lower::LowerEntry::Owned { source_entry: true },
+        &exec,
+        sig,
+        subst,
+        adts,
+        body_lower::LowerEntry::Owned { source_entry: true },
     )?;
     let mut air = air;
     machine_lower::add_witness_params(&mut air, bounds, subst, adts)?;

@@ -262,7 +262,13 @@ pub fn column(this: &Span) -> usize {
 const DTOLNAY_EMIT: &str = "--emit=dep-info,metadata";
 
 /// proc-macro2 1.0.107's probe arguments.
-const PROC_MACRO2: &[&str] = &["--cfg=procmacro2_build_probe", "--edition=2021", "--crate-type=lib", "--cap-lints=allow", DTOLNAY_EMIT];
+const PROC_MACRO2: &[&str] = &[
+    "--cfg=procmacro2_build_probe",
+    "--edition=2021",
+    "--crate-type=lib",
+    "--cap-lints=allow",
+    DTOLNAY_EMIT,
+];
 
 /// autocfg 1.5.1's arguments: `--emit=llvm-ir`, so code is generated (its `--crate-name` and
 /// `--out-dir` say where; the snippet comes on stdin).
@@ -283,7 +289,8 @@ const EYRE_0612_TRACK_CALLER_PROBE: &str = "\n    #![allow(dead_code)]\n\n    #[
 const PROC_MACRO2_094_SPAN: &str = "// This code exercises the surface area that we expect of Span's unstable API.\n// If the current toolchain is able to compile it, then proc-macro2 is able to\n// offer these APIs too.\n\n#![feature(proc_macro_span)]\n\nextern crate proc_macro;\n\nuse core::ops::{Range, RangeBounds};\nuse proc_macro::{Literal, Span};\n\npub fn byte_range(this: &Span) -> Range<usize> {\n    this.byte_range()\n}\n\npub fn start(this: &Span) -> Span {\n    this.start()\n}\n\npub fn end(this: &Span) -> Span {\n    this.end()\n}\n\npub fn line(this: &Span) -> usize {\n    this.line()\n}\n\npub fn column(this: &Span) -> usize {\n    this.column()\n}\n\npub fn join(this: &Span, other: Span) -> Option<Span> {\n    this.join(other)\n}\n\npub fn subspan<R: RangeBounds<usize>>(this: &Literal, range: R) -> Option<Span> {\n    this.subspan(range)\n}\n\n// Include in sccache cache key.\nconst _: Option<&str> = option_env!(\"RUSTC_BOOTSTRAP\");\n";
 
 /// proc-macro2 1.0.94's probe arguments (no `--cfg=procmacro2_build_probe`, unlike 1.0.107).
-const PROC_MACRO2_094: &[&str] = &["--edition=2021", "--crate-type=lib", "--cap-lints=allow", DTOLNAY_EMIT];
+const PROC_MACRO2_094: &[&str] =
+    &["--edition=2021", "--crate-type=lib", "--cap-lints=allow", DTOLNAY_EMIT];
 
 /// The crates most rows rest on.
 const STD: &[&str] = &["core", "std"];
@@ -307,7 +314,13 @@ const PROC_MACRO: &[&str] = &["alloc", "core", "proc_macro", "std"];
 pub const TEMPO: &[Known] = &[
     Known {
         probe: "anyhow 1.0.104: error_generic_member_access with std::backtrace (src/nightly.rs)",
-        args: &["--cfg=anyhow_build_probe", "--edition=2018", "--crate-type=lib", "--cap-lints=allow", DTOLNAY_EMIT],
+        args: &[
+            "--cfg=anyhow_build_probe",
+            "--edition=2018",
+            "--crate-type=lib",
+            "--cap-lints=allow",
+            DTOLNAY_EMIT,
+        ],
         snippet: ANYHOW_PROBE,
         accepted: true,
         why: "as thiserror's: core/src/error.rs `Request` (588), `Error::provide` (260), `Request::provide_ref` (687) and `request_ref` (473) under error_generic_member_access, which the probe's cfg_attr turns on; std/src/backtrace.rs is #![stable(feature = \"backtrace\", since = \"1.65.0\")] for every std target (unsupported platforms capture nothing)",

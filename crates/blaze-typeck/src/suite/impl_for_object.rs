@@ -26,9 +26,9 @@
 //! `impl_for_an_object_is_found` fails with
 //! "by_method: want [], got [(NoMethod, 1)]" and "by_bound: want [], got [(Unsatisfied, 1)]".
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::check_body;
 use crate::diag::DiagCode;
@@ -67,7 +67,11 @@ fn world(with_impl: bool) -> Fx {
 /// Each body's diagnostics, `(code, expression)` sorted, against `want`: one line per body
 /// that differs. Expression ids: by_method `t` 0, `t.o()` 1, block 2; by_bound `need` 0,
 /// `t` 1, `need(t)` 2, block 3.
-fn diag_differences(with_impl: bool, want_method: &[(DiagCode, u32)], want_bound: &[(DiagCode, u32)]) -> Vec<String> {
+fn diag_differences(
+    with_impl: bool,
+    want_method: &[(DiagCode, u32)],
+    want_bound: &[(DiagCode, u32)],
+) -> Vec<String> {
     let fx = world(with_impl);
     let mut out = Vec::new();
     let mut b = Bb::new();

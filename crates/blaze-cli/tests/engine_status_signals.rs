@@ -55,7 +55,8 @@ impl Drop for Reaped {
 
 fn create(path: &Path) -> File {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
+        std::fs::create_dir_all(dir)
+            .unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
     }
     File::create(path).unwrap_or_else(|error| panic!("making {}: {error}", path.display()))
 }
@@ -73,7 +74,10 @@ fn workspace(ws: &Path) -> std::io::Result<()> {
         let _ = core::fmt::Write::write_fmt(&mut name, format_args!("src/m{m}.rs"));
         let mut module = create(&ws.join(name.as_str()));
         for f in 0..FNS {
-            writeln!(module, "pub fn f{f}(x: u32) -> u32 {{\n    let y = x.wrapping_mul({f});\n    if y > 7 {{ y - 1 }} else {{ y + 1 }}\n}}")?;
+            writeln!(
+                module,
+                "pub fn f{f}(x: u32) -> u32 {{\n    let y = x.wrapping_mul({f});\n    if y > 7 {{ y - 1 }} else {{ y + 1 }}\n}}"
+            )?;
         }
     }
     Ok(())
@@ -83,7 +87,13 @@ fn workspace(ws: &Path) -> std::io::Result<()> {
 fn holds(file: &Path, needle: &str, head: bool) -> bool {
     let Ok(open) = File::open(file) else { return false };
     let len = open.metadata().map_or(0, |meta| meta.len());
-    let from = if head { 0 } else { len.saturating_sub(u64::try_from(TAIL).unwrap_or_else(|error| panic!("stderr tail length: {error}"))) };
+    let from = if head {
+        0
+    } else {
+        len.saturating_sub(
+            u64::try_from(TAIL).unwrap_or_else(|error| panic!("stderr tail length: {error}")),
+        )
+    };
     let mut buffer = [0u8; TAIL];
     let read = open.read_at(&mut buffer, from).unwrap_or(0);
     let hay = &buffer[..read];
@@ -97,7 +107,11 @@ fn holds(file: &Path, needle: &str, head: bool) -> bool {
 fn signal(pid: u32, which: &str) {
     let mut id = String::new();
     let _ = core::fmt::Write::write_fmt(&mut id, format_args!("{pid}"));
-    let sent = Command::new("kill").arg(which).arg(id.as_str()).status().unwrap_or_else(|error| panic!("kill {which} {pid}: {error}"));
+    let sent = Command::new("kill")
+        .arg(which)
+        .arg(id.as_str())
+        .status()
+        .unwrap_or_else(|error| panic!("kill {which} {pid}: {error}"));
     assert!(sent.success(), "kill {which} {pid}: {sent}");
 }
 
@@ -126,8 +140,10 @@ fn a_running_check_answers_its_status_and_stops_on_sigterm() -> std::io::Result<
     let err = ws.with_extension("err");
     let said = create(&err);
     // Include the diagnostic before the guard removes the file on unwind.
-    let stderr = || std::fs::read_to_string(&err)
-        .unwrap_or_else(|error| format!("reading {}: {error}", err.display()));
+    let stderr = || {
+        std::fs::read_to_string(&err)
+            .unwrap_or_else(|error| format!("reading {}: {error}", err.display()))
+    };
     let child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .args(["engine-check", "--workers", "1", "--status-every", "1"])
         .current_dir(&ws)
@@ -143,10 +159,19 @@ fn a_running_check_answers_its_status_and_stops_on_sigterm() -> std::io::Result<
     let mut child = Reaped(child);
     let pid = child.0.id();
     let began = Instant::now();
-    assert!(until(&mut child.0, DEADLINE, || holds(&err, " · Bodies ", false)), "no periodic line named the Bodies stage within {DEADLINE:?} (or the check ended first)\n{}", stderr());
+    assert!(
+        until(&mut child.0, DEADLINE, || holds(&err, " · Bodies ", false)),
+        "no periodic line named the Bodies stage within {DEADLINE:?} (or the check ended first)\n{}",
+        stderr()
+    );
     signal(pid, STATUS.0);
     let asked = Instant::now();
-    assert!(until(&mut child.0, ASKED, || holds(&err, STATUS.1, false)), "no status after {} within {ASKED:?}\n{}", STATUS.0, stderr());
+    assert!(
+        until(&mut child.0, ASKED, || holds(&err, STATUS.1, false)),
+        "no status after {} within {ASKED:?}\n{}",
+        STATUS.0,
+        stderr()
+    );
     let asked_ms = asked.elapsed().as_millis();
     assert!(child.0.try_wait()?.is_none(), "the status ended the check\n{}", stderr());
     signal(pid, "-TERM");
@@ -156,14 +181,32 @@ fn a_running_check_answers_its_status_and_stops_on_sigterm() -> std::io::Result<
         if let Some(status) = child.0.try_wait()? {
             break status;
         }
-        assert!(term.elapsed() < STOPPED, "the check did not end within {STOPPED:?} of SIGTERM (rule 18)\n{}", stderr());
+        assert!(
+            term.elapsed() < STOPPED,
+            "the check did not end within {STOPPED:?} of SIGTERM (rule 18)\n{}",
+            stderr()
+        );
         std::thread::sleep(Duration::from_millis(10));
     };
     let stopped_ms = term.elapsed().as_millis();
-    assert!(!holds(&err, "did not stop:", false), "the worker reached a scheduling point: no task named stuck\n{}", stderr());
+    assert!(
+        !holds(&err, "did not stop:", false),
+        "the worker reached a scheduling point: no task named stuck\n{}",
+        stderr()
+    );
     assert_eq!(ended.code(), Some(143), "the stop's status, 128 + SIGTERM\n{}", stderr());
-    assert!(holds(&err, "by SIGTERM in stage Bodies", false), "the stop's first line on stderr\n{}", stderr());
-    assert!(holds(&ws.join(blaze_paths::checkout::PROFILE), "stopped at ", true), "the profile is the stop's text, whole");
-    println!("STATUS SIGNALS: status after {asked_ms} ms, stopped {stopped_ms} ms after SIGTERM, exit 143 ({} s in all)", began.elapsed().as_secs());
+    assert!(
+        holds(&err, "by SIGTERM in stage Bodies", false),
+        "the stop's first line on stderr\n{}",
+        stderr()
+    );
+    assert!(
+        holds(&ws.join(blaze_paths::checkout::PROFILE), "stopped at ", true),
+        "the profile is the stop's text, whole"
+    );
+    println!(
+        "STATUS SIGNALS: status after {asked_ms} ms, stopped {stopped_ms} ms after SIGTERM, exit 143 ({} s in all)",
+        began.elapsed().as_secs()
+    );
     Ok(())
 }

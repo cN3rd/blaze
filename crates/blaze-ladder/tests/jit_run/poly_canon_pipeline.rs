@@ -15,7 +15,6 @@
 //!      invalidate the caller and expand the previously collapsed instantiations back to concrete.
 //! 4. Measured monomorphization dedup ratio on a realistic multi-type fixture.
 
-
 use crate::test_assert::Must;
 #[path = "../support/count.rs"]
 mod count;
@@ -89,23 +88,32 @@ impl Load<'static> for Kept {
     fn items(&self, krate: usize) -> Option<&'static [u8]> {
         self.items.get(krate).copied()
     }
-    fn file(&self, krate: usize, path: blaze_scope::package_path::PackagePath<'_>) -> Option<&'static str> {
+    fn file(
+        &self,
+        krate: usize,
+        path: blaze_scope::package_path::PackagePath<'_>,
+    ) -> Option<&'static str> {
         self.files.get(krate)?.get(path.as_str()).copied()
     }
     fn expansion(&self, krate: usize, call: LibKey) -> Option<LoadedExpansion<'static>> {
         let text = self.expansions.get(krate)?.get(&call).copied()?;
-        let origins = self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
-            if bytes.is_empty() {
-                (&[][..], &[][..])
-            } else {
-                blaze_scope::expansion_origins::split(bytes).unwrap_or_else(|e| panic!("origins {call:?}: {e}"))
-            }
-        });
+        let origins =
+            self.origins.get(krate).and_then(|by_call| by_call.get(&call)).copied().map(|bytes| {
+                if bytes.is_empty() {
+                    (&[][..], &[][..])
+                } else {
+                    blaze_scope::expansion_origins::split(bytes)
+                        .unwrap_or_else(|e| panic!("origins {call:?}: {e}"))
+                }
+            });
         Some(LoadedExpansion { text, origins })
     }
 }
 
-fn made_origins(call: LibKey, origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>) -> &'static [u8] {
+fn made_origins(
+    call: LibKey,
+    origins: &Result<&[u8], blaze_scope::expansion_origins::OriginsError>,
+) -> &'static [u8] {
     use blaze_scope::expansion_origins::OriginsError;
     match origins {
         Ok(bytes) => Box::leak(bytes.to_vec().into_boxed_slice()),
@@ -124,30 +132,70 @@ fn fixture(text: &str) -> Fixture {
     alloc();
     let files = [(String::from(ROOT), String::from(text))];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "poly", dir: DIR, root: ROOT, files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "poly",
+        dir: DIR,
+        root: ROOT,
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
     let keys: &'static [CrateItemKey] = Vec::leak(crates.iter().map(|c| c.key).collect());
-    let crate_names: &'static [&'static str] = Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
+    let crate_names: &'static [&'static str] =
+        Vec::leak(crates.iter().map(|c| leak(c.name)).collect());
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let mut kept = Kept::default();
     for c in names.crates().iter() {
-        kept.names.push(aligned(&names_record::encode(c).unwrap_or_else(|e| panic!("names encode: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.items.push(aligned(&items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("items encode: {e:?}")), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()))));
-        kept.files.push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
-        kept.expansions.push(c.expansions.iter().filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text)))).collect());
-        kept.origins.push(c.expansions.iter().filter_map(|(call, e)| e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))).collect());
+        kept.names.push(aligned(
+            &names_record::encode(c).unwrap_or_else(|e| panic!("names encode: {e:?}")),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.items.push(aligned(
+            &items_record::encode_with(c, &names).unwrap_or_else(|e| panic!("items encode: {e:?}")),
+            std::boxed::Box::leak(std::boxed::Box::new(
+                blaze_scope::resolve::ScopeStorage::default(),
+            )),
+        ));
+        kept.files
+            .push(c.files.iter().map(|f| (f.package.as_str().to_string(), leak(f.text))).collect());
+        kept.expansions.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| e.made.map(|m| (*call, leak(m.text))))
+                .collect(),
+        );
+        kept.origins.push(
+            c.expansions
+                .iter()
+                .filter_map(|(call, e)| {
+                    e.made.as_ref().map(|m| (*call, made_origins(*call, &m.origins)))
+                })
+                .collect(),
+        );
     }
     Fixture { kept, keys, crate_names }
 }
 
 fn reader(f: &Fixture) -> NamesRecords<'static> {
     alloc();
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let log: &'static Log<'static> = Box::leak(Box::new(Log::new(f.crate_names)));
     let load: &'static Kept = Box::leak(Box::new(f.kept.clone()));
-    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(f.keys, load, log, std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::source::RecordsStorage::default())))));
+    let records: &'static Records<'static> = Box::leak(Box::new(Records::new(
+        f.keys,
+        load,
+        log,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            blaze_ladder::front2::source::RecordsStorage::default(),
+        )),
+    )));
     NamesRecords { records, frame, lang_crates: &LANG_CRATES, body_sources: None, impl_shelf: None }
 }
 
@@ -208,7 +256,10 @@ fn fn_named(f: &Fixture, name: &str) -> ItemKey {
     let records = reader(f).records;
     let mut found = None;
     assert!(records.each_item(0, &mut |key, _| {
-        if found.is_none() && records.kind_of_item(key) == Some(ItemKind::Function) && records.name_of(key) == Some(name) {
+        if found.is_none()
+            && records.kind_of_item(key) == Some(ItemKind::Function)
+            && records.name_of(key) == Some(name)
+        {
             found = Some(checker_of(key));
         }
     }));
@@ -233,7 +284,9 @@ fn run_walk(f: &Fixture, ids: &TextIds, store: &mut dyn CodeStore) -> WalkSummar
     let mut instances_by_fn = Vec::new();
     for row in 0..walk.len() {
         let tabled = walk.tabled(row);
-        let args = maker.instance_shown(tabled, walk.name(row)).and_then(|s| s.args.map(|a| a.into_string()));
+        let args = maker
+            .instance_shown(tabled, walk.name(row))
+            .and_then(|s| s.args.map(|a| a.into_string()));
         instances_by_fn.push((tabled, args));
     }
     WalkSummary {
@@ -400,7 +453,9 @@ pub extern "C-unwind" fn main() -> u64 {
     }
     // 2. Both plain 16B structs (`A`, `B`) collapsed to `[u64; 2]` (`[[Uint(U64); ... bits: 2 ...]]`).
     assert!(
-        id_insts.iter().any(|a| a.as_deref().is_some_and(|s| s.contains("Uint(U64)") && s.contains("bits: 2"))),
+        id_insts.iter().any(|a| a
+            .as_deref()
+            .is_some_and(|s| s.contains("Uint(U64)") && s.contains("bits: 2"))),
         "expected canonical `id::<[u64; 2]>` in {id_insts:?}"
     );
     for plain in ["[poly::A]", "[poly::B]"] {
@@ -435,7 +490,9 @@ pub extern "C-unwind" fn main() -> u64 {
         "niche-optimized 8B nullable `Opt<&u32>` canonicalizes to `[*const ()]` (`AbiClass::Ptr64`, no niche): {id_insts:?}"
     );
     assert!(
-        !id_insts.iter().any(|a| a.as_deref().is_some_and(|s| s.contains("Opt") && s.contains("U32"))),
+        !id_insts
+            .iter()
+            .any(|a| a.as_deref().is_some_and(|s| s.contains("Opt") && s.contains("U32"))),
         "niche-optimized 8B nullable `Opt<&u32>` must canonicalize away from `Opt<&u32>`: {id_insts:?}"
     );
     // Total `id` instances: 15 concrete calls -> 11 compiled instances (`&()`, `*const ()`, `[u64; 2]`, `u32`, `u64`, `f64`, `i8`, `u8`, `HasDropA`, `HasDropB`, `Opt<u64>`).
@@ -447,14 +504,18 @@ pub extern "C-unwind" fn main() -> u64 {
 
     // Verify `main`'s stored `EntryView` in `MemoryStore` is readable and valid!
     let main_key = summary.walk.key(0).must("main has CodeKey");
-    let main_entry_bytes = store.get(main_key).must("store lookup").must("main stored in MemoryStore");
+    let main_entry_bytes =
+        store.get(main_key).must("store lookup").must("main stored in MemoryStore");
     let main_view = EntryView::read(main_entry_bytes).must("main EntryView valid");
     let mut declared_count = 0usize;
     main_view
-        .each_declared::<()>(|_| {
-            declared_count += 1;
-            Ok(())
-        }, |e| panic!("malformed declared row: {e}"))
+        .each_declared::<()>(
+            |_| {
+                declared_count += 1;
+                Ok(())
+            },
+            |e| panic!("malformed declared row: {e}"),
+        )
         .must("visit declarations");
     assert!(declared_count >= 10, "main declares canonical callees, got {declared_count}");
     assert!(
@@ -588,21 +649,43 @@ pub extern "C-unwind" fn main() -> u64 {
     let f1 = fixture(V1);
     let ids1 = ids_of(&f1);
     let r1 = run_walk(&f1, &ids1, &mut store);
-    assert_eq!((r1.counts.reached, r1.counts.found, r1.counts.made), (3, 0, 3), "cold run: {}", r1.counts);
+    assert_eq!(
+        (r1.counts.reached, r1.counts.found, r1.counts.made),
+        (3, 0, 3),
+        "cold run: {}",
+        r1.counts
+    );
     assert_eq!(instances_of(&r1, fn_named(&f1, "wrapper")), vec![Some("[&()]".to_string())]);
     assert_eq!(instances_of(&r1, fn_named(&f1, "leaf")), vec![Some("[&()]".to_string())]);
 
     // Run 2: warm cache hit — ZERO `check_one` body checks!
     let r2 = run_walk(&f1, &ids1, &mut store);
-    assert_eq!((r2.counts.reached, r2.counts.found, r2.counts.made), (3, 3, 0), "warm run: {}", r2.counts);
-    assert_eq!(r2.checks.check_one, 0, "warm verification via ReadKind::PolyBodyText must check 0 bodies: {:?}", r2.checks);
+    assert_eq!(
+        (r2.counts.reached, r2.counts.found, r2.counts.made),
+        (3, 3, 0),
+        "warm run: {}",
+        r2.counts
+    );
+    assert_eq!(
+        r2.checks.check_one, 0,
+        "warm verification via ReadKind::PolyBodyText must check 0 bodies: {:?}",
+        r2.checks
+    );
 
     // Run 3: comment/whitespace-only edit in `leaf` — still 100% cache hit, ZERO `check_one`!
-    let v_comment = V1.replace("fn leaf<T>(x: T) -> T {\n    x\n}", "fn leaf<T>(x: T) -> T {\n    // harmless comment\n    x\n}");
+    let v_comment = V1.replace(
+        "fn leaf<T>(x: T) -> T {\n    x\n}",
+        "fn leaf<T>(x: T) -> T {\n    // harmless comment\n    x\n}",
+    );
     let f_comment = fixture(&v_comment);
     let ids_comment = ids_of(&f_comment);
     let r3 = run_walk(&f_comment, &ids_comment, &mut store);
-    assert_eq!((r3.counts.reached, r3.counts.found, r3.counts.made), (3, 3, 0), "comment edit run: {}", r3.counts);
+    assert_eq!(
+        (r3.counts.reached, r3.counts.found, r3.counts.made),
+        (3, 3, 0),
+        "comment edit run: {}",
+        r3.counts
+    );
     assert_eq!(r3.checks.check_one, 0, "trivia-only edit must check 0 bodies: {:?}", r3.checks);
 
     // Run 4: semantic edit in `leaf` adding `const { type_name::<T>() }` — MUST invalidate `main`
@@ -614,8 +697,16 @@ pub extern "C-unwind" fn main() -> u64 {
     let f_reflect = fixture(&v_reflect);
     let ids_reflect = ids_of(&f_reflect);
     let r4 = run_walk(&f_reflect, &ids_reflect, &mut store);
-    assert_eq!(r4.counts.reached, 5, "reflection edit must expand back to 5 concrete instances: {}", r4.counts);
-    assert_eq!(r4.counts.found, 0, "main, wrapper, and leaf must all rebuild after reflection edit: {}", r4.counts);
+    assert_eq!(
+        r4.counts.reached, 5,
+        "reflection edit must expand back to 5 concrete instances: {}",
+        r4.counts
+    );
+    assert_eq!(
+        r4.counts.found, 0,
+        "main, wrapper, and leaf must all rebuild after reflection edit: {}",
+        r4.counts
+    );
     assert_eq!(instances_of(&r4, fn_named(&f_reflect, "wrapper")).len(), 2);
     assert_eq!(instances_of(&r4, fn_named(&f_reflect, "leaf")).len(), 2);
 }
@@ -728,7 +819,10 @@ pub extern "C-unwind" fn main() -> u64 {
     //   id: 4 (`[u64; 2]`, `[u64; 1]`, `D8A`, `D8B`)
     //   pick: 1 (`&()`)
     //   Total = 11 (down from 52 -> 4.73x reduction!).
-    assert_eq!(post_poly_generic_instances, 11, "expected 11 canonical generic instances (4.73x reduction)");
+    assert_eq!(
+        post_poly_generic_instances, 11,
+        "expected 11 canonical generic instances (4.73x reduction)"
+    );
     assert!(ratio >= 4.0, "expected >= 4.0x generic instance reduction, got {ratio:.2}x");
 }
 
@@ -932,12 +1026,12 @@ pub extern "C-unwind" fn main() -> i32 {
 fn jit_and_aot_deduplicate_unused_opaque_ptr_and_lir_invariant_layout_with_verified_lir() {
     use blaze_code::record::Symbol;
     use blaze_ladder::body_ids::{Fixture as GrantFixture, Make};
-    use blaze_ladder::code_records::reads::Verdict;
     use blaze_ladder::code_records::CodeKey;
+    use blaze_ladder::code_records::reads::Verdict;
     use blaze_ladder::front2::program::lazy::SharedLazyFront;
     use blaze_ladder::run::RunError;
-    use blaze_ladder::run::make_one::export_lto::decode_built_lir;
     use blaze_ladder::run::make_one::BuiltCallee;
+    use blaze_ladder::run::make_one::export_lto::decode_built_lir;
     use blaze_lir::func::{RefKind, SigId};
     use blaze_lir::{Block, Op, Ty};
     use blaze_tier::{Arch, Machine, Os as TierOs};
@@ -1049,7 +1143,9 @@ pub extern "C-unwind" fn main() -> u64 {
         type Error = RunError;
         type Grant = GrantFixture;
 
-        fn take_poly_artifact(&mut self) -> Option<blaze_ladder::code_records::PolyCanonicalArtifact> {
+        fn take_poly_artifact(
+            &mut self,
+        ) -> Option<blaze_ladder::code_records::PolyCanonicalArtifact> {
             self.inner.take_poly_artifact()
         }
 
@@ -1150,13 +1246,16 @@ pub extern "C-unwind" fn main() -> u64 {
         let mut cap = CapturingMaker { inner: maker, captured: HashMap::new() };
         let mut store = MemoryStore::new();
         let (walk, _counts) = walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut cap)
-            .unwrap_or_else(|e| panic!("AOT walk_records (lir_only={lir_only}, shared={with_shared_front}) failed: {e}"));
+            .unwrap_or_else(|e| {
+                panic!(
+                    "AOT walk_records (lir_only={lir_only}, shared={with_shared_front}) failed: {e}"
+                )
+            });
 
         let mut tag_insts = Vec::new();
         let mut ptr_insts = Vec::new();
         let mut id_insts = Vec::new();
-        let mut by_sym: HashMap<Symbol, blaze_ladder::run::make_one::BuiltLir> =
-            HashMap::new();
+        let mut by_sym: HashMap<Symbol, blaze_ladder::run::make_one::BuiltLir> = HashMap::new();
         for row in 0..walk.len() {
             let tabled = walk.tabled(row);
             let args = cap
@@ -1176,8 +1275,9 @@ pub extern "C-unwind" fn main() -> u64 {
                 .unwrap_or_else(|| panic!("missing captured BLZLIR02 for row {row}"));
             let (built, _) = decode_built_lir(lir_bytes.as_slice())
                 .unwrap_or_else(|e| panic!("decode_built_lir row {row}: {e:?}"));
-            blaze_lir::verify::verify(built.func.view())
-                .unwrap_or_else(|e| panic!("LIR verify failed on row {row} (lir_only={lir_only}): {e}"));
+            blaze_lir::verify::verify(built.func.view()).unwrap_or_else(|e| {
+                panic!("LIR verify failed on row {row} (lir_only={lir_only}): {e}")
+            });
             by_sym.insert(walk.symbol(row), built);
         }
 
@@ -1208,9 +1308,18 @@ pub extern "C-unwind" fn main() -> u64 {
         );
         if let Some(ref sf) = shared {
             let s = sf.stats();
-            assert!(s.poly_witness_puts >= 2, "SharedLazyFront must cache tag & ptr_addr witness-free summaries: {s:?}");
-            assert!(s.poly_usage_puts >= 1, "SharedLazyFront must cache id checked local summary: {s:?}");
-            assert!(s.poly_canonicalized_calls >= 6, "SharedLazyFront must count witness-free canonicalized calls: {s:?}");
+            assert!(
+                s.poly_witness_puts >= 2,
+                "SharedLazyFront must cache tag & ptr_addr witness-free summaries: {s:?}"
+            );
+            assert!(
+                s.poly_usage_puts >= 1,
+                "SharedLazyFront must cache id checked local summary: {s:?}"
+            );
+            assert!(
+                s.poly_canonicalized_calls >= 6,
+                "SharedLazyFront must count witness-free canonicalized calls: {s:?}"
+            );
         }
 
         // Cross-check EVERY direct `Op::Call` / `Op::Invoke` in `main` against its callee's LIR signature!
@@ -1232,7 +1341,9 @@ pub extern "C-unwind" fn main() -> u64 {
             if RefKind::from_word(r.kind) != Some(RefKind::Func) {
                 continue;
             }
-            let BuiltCallee::Symbol(callee_sym) = main_built.funcs[usize::try_from(r.place).must("LIR index or count")] else {
+            let BuiltCallee::Symbol(callee_sym) =
+                main_built.funcs[usize::try_from(r.place).must("LIR index or count")]
+            else {
                 continue;
             };
             let Some(callee_built) = by_sym.get(&callee_sym) else {
@@ -1266,7 +1377,10 @@ pub extern "C-unwind" fn main() -> u64 {
             }
             checked_calls += 1;
         }
-        assert!(checked_calls >= 14, "expected >= 14 verified direct LIR call sites in main, got {checked_calls}");
+        assert!(
+            checked_calls >= 14,
+            "expected >= 14 verified direct LIR call sites in main, got {checked_calls}"
+        );
 
         // Warm incremental verification with `SharedLazyFront` + AOT: 0 body checks, and semantic
         // edit in `ptr_addr` invalidates `main` via `ReadKind::PolyBodyText`!
@@ -1277,8 +1391,9 @@ pub extern "C-unwind" fn main() -> u64 {
                 maker_warm.share_front(std::sync::Arc::clone(sf));
             }
             maker_warm.enable_lto_lir_only(machine);
-            let (_w2, c2) = walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker_warm)
-                .unwrap_or_else(|e| panic!("warm AOT walk_records failed: {e}"));
+            let (_w2, c2) =
+                walk_records(ids.entry, &ids, &mut store, &b, &producer(), &mut maker_warm)
+                    .unwrap_or_else(|e| panic!("warm AOT walk_records failed: {e}"));
             assert_eq!(c2.made, 0, "warm AOT run must hit 100% cache: {c2}");
             assert_eq!(maker_warm.checks().check_one, 0, "warm AOT run must check 0 bodies");
 
@@ -1293,10 +1408,12 @@ pub extern "C-unwind" fn main() -> u64 {
             let mut maker_ref = Maker::new(names_ref, Some(ids_ref.entry), &b);
             maker_ref.share_front(sf_ref);
             maker_ref.enable_lto_lir_only(machine);
-            let (w_ref, _c_ref) = walk_records(ids_ref.entry, &ids_ref, &mut store, &b, &producer(), &mut maker_ref)
-                .unwrap_or_else(|e| panic!("post-edit AOT walk_records failed: {e}"));
+            let (w_ref, _c_ref) =
+                walk_records(ids_ref.entry, &ids_ref, &mut store, &b, &producer(), &mut maker_ref)
+                    .unwrap_or_else(|e| panic!("post-edit AOT walk_records failed: {e}"));
             let ptr_ref_key = fn_named(&f_ref, "ptr_addr");
-            let ptr_ref_count = (0..w_ref.len()).filter(|&r| w_ref.tabled(r) == ptr_ref_key).count();
+            let ptr_ref_count =
+                (0..w_ref.len()).filter(|&r| w_ref.tabled(r) == ptr_ref_key).count();
             assert_eq!(
                 ptr_ref_count, 3,
                 "semantic edit adding type_name::<T>() must invalidate main via ReadKind::PolyBodyText and expand ptr_addr back to 3 concrete instances"
@@ -1305,9 +1422,9 @@ pub extern "C-unwind" fn main() -> u64 {
     };
 
     verify_aot_run(false, false); // variant == 1 (EmitMode::Full + LIR capture), single-worker
-    verify_aot_run(true, false);  // variant == 2 (EmitMode::LirOnly), single-worker
-    verify_aot_run(false, true);  // variant == 1 (EmitMode::Full + LIR capture), SharedLazyFront
-    verify_aot_run(true, true);   // variant == 2 (EmitMode::LirOnly), SharedLazyFront + warm/invalidation check
+    verify_aot_run(true, false); // variant == 2 (EmitMode::LirOnly), single-worker
+    verify_aot_run(false, true); // variant == 1 (EmitMode::Full + LIR capture), SharedLazyFront
+    verify_aot_run(true, true); // variant == 2 (EmitMode::LirOnly), SharedLazyFront + warm/invalidation check
 }
 
 /// Regression test for the `slot 4383` / `Failure::Unresolved` bug:

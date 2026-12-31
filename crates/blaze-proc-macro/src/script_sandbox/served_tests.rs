@@ -18,7 +18,8 @@ const TAG: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55\n# This file is
 
 fn put(root: &Path, rel: &str, bytes: &[u8]) {
     let path = root.join(rel);
-    std::fs::create_dir_all(path.parent().required("a file of the fixture has a folder")).required("the fixture's folder is made");
+    std::fs::create_dir_all(path.parent().required("a file of the fixture has a folder"))
+        .required("the fixture's folder is made");
     std::fs::write(path, bytes).required("the fixture's file is written");
 }
 
@@ -65,8 +66,15 @@ fn listing_tracks_link_kind_without_trusting_the_parent_stamp() {
     assert_eq!(answer(&served, TreeRead::Listing, "src"), folder);
     assert_ne!(answer(&served, TreeRead::File, "src/.alias/.nested"), file);
     symlink("../..", dir.join("src/escape")).required("link out of the tree");
-    assert_eq!(answer(&served, TreeRead::Listing, "src"), folder, "escaping links are hidden from listings");
-    assert!(TreeRead::File.answer(&served, "src/escape").is_err(), "direct access still refuses the escaped link");
+    assert_eq!(
+        answer(&served, TreeRead::Listing, "src"),
+        folder,
+        "escaping links are hidden from listings"
+    );
+    assert!(
+        TreeRead::File.answer(&served, "src/escape").is_err(),
+        "direct access still refuses the escaped link"
+    );
     std::fs::remove_dir_all(dir).required("remove linked fixture");
 }
 
@@ -101,17 +109,42 @@ fn a_cache_tag_must_be_readable_inside_the_checkout() {
 #[test]
 fn a_script_is_never_served_blazes_folder_or_cargos_tagged_outputs() {
     use blaze_build_script::served::{RootName, root_name, served_at_root, tagged};
-    assert_eq!((root_name(b".blaze"), root_name(b"target"), root_name(b"targets"), root_name(b".blazer")), (RootName::Blaze, RootName::Target, RootName::Other, RootName::Other));
-    assert!(tagged(Some(TAG)) && tagged(Some(&TAG[..43])) && !tagged(Some(&TAG[..42])) && !tagged(Some(b"signature: 8a477f597d28d172789f06886806bc55")) && !tagged(None));
-    assert!(!served_at_root(b".blaze", None) && !served_at_root(b"target", Some(TAG)) && served_at_root(b"target", None) && served_at_root(b"src", None));
+    assert_eq!(
+        (root_name(b".blaze"), root_name(b"target"), root_name(b"targets"), root_name(b".blazer")),
+        (RootName::Blaze, RootName::Target, RootName::Other, RootName::Other)
+    );
+    assert!(
+        tagged(Some(TAG))
+            && tagged(Some(&TAG[..43]))
+            && !tagged(Some(&TAG[..42]))
+            && !tagged(Some(b"signature: 8a477f597d28d172789f06886806bc55"))
+            && !tagged(None)
+    );
+    assert!(
+        !served_at_root(b".blaze", None)
+            && !served_at_root(b"target", Some(TAG))
+            && served_at_root(b"target", None)
+            && served_at_root(b"src", None)
+    );
 
     let with = checkout("with", true);
     let twin = checkout("twin", false);
     let (ours, theirs) = (tree(&with), tree(&twin));
     let root = answer(&ours, TreeRead::Listing, "");
     assert!(root.is_some(), "the root is a folder");
-    assert_eq!(root, answer(&theirs, TreeRead::Listing, ""), "TWIN: the root's listing is the one without `.blaze` and `target`");
-    for rel in [blaze_paths::ROOT, blaze_paths::checkout::PROFILE, ".blaze/.gitignore", "target", "target/CACHEDIR.TAG", "target/debug/build/a-0/output"] {
+    assert_eq!(
+        root,
+        answer(&theirs, TreeRead::Listing, ""),
+        "TWIN: the root's listing is the one without `.blaze` and `target`"
+    );
+    for rel in [
+        blaze_paths::ROOT,
+        blaze_paths::checkout::PROFILE,
+        ".blaze/.gitignore",
+        "target",
+        "target/CACHEDIR.TAG",
+        "target/debug/build/a-0/output",
+    ] {
         for read in [TreeRead::File, TreeRead::Listing, TreeRead::Stat] {
             assert_eq!(answer(&ours, read, rel), None, "`{rel}` is absent to a script");
         }
@@ -121,24 +154,42 @@ fn a_script_is_never_served_blazes_folder_or_cargos_tagged_outputs() {
     assert_eq!(answer(&ours, TreeRead::File, &via_profile), None, "through a link too");
 
     let kept = answer(&ours, TreeRead::File, "src/.blaze/kept.txt");
-    assert!(kept.is_some() && answer(&ours, TreeRead::File, ".blazer/kept.txt").is_some(), "CONTROL: the package's own `.blaze` names are served");
+    assert!(
+        kept.is_some() && answer(&ours, TreeRead::File, ".blazer/kept.txt").is_some(),
+        "CONTROL: the package's own `.blaze` names are served"
+    );
     put(&with, blaze_paths::checkout::PROFILE, b"profile 2, written at the command's end\n");
     assert_eq!(answer(&ours, TreeRead::Listing, ""), root, "a rewritten profile moves no answer");
     assert_eq!(answer(&ours, TreeRead::File, blaze_paths::checkout::PROFILE), None);
     put(&with, "src/.blaze/kept.txt", b"edited\n");
-    assert_ne!(answer(&ours, TreeRead::File, "src/.blaze/kept.txt"), kept, "CONTROL: an edit of a served file moves its answer");
+    assert_ne!(
+        answer(&ours, TreeRead::File, "src/.blaze/kept.txt"),
+        kept,
+        "CONTROL: an edit of a served file moves its answer"
+    );
 
     // A package's own `target/`: served while untagged (or tagged with anything but the
     // signature), absent once cargo's tag is in it.
     put(&twin, "target/gen.rs", b"pub fn f() {}\n");
     let source = answer(&theirs, TreeRead::File, "target/gen.rs");
     let listed = answer(&theirs, TreeRead::Listing, "");
-    assert!(source.is_some() && answer(&theirs, TreeRead::Listing, "target").is_some(), "CONTROL: an untagged `target` is served");
+    assert!(
+        source.is_some() && answer(&theirs, TreeRead::Listing, "target").is_some(),
+        "CONTROL: an untagged `target` is served"
+    );
     put(&twin, "target/CACHEDIR.TAG", b"not a signature\n");
-    assert_eq!(answer(&theirs, TreeRead::File, "target/gen.rs"), source, "CONTROL: a tag without the signature serves it still");
+    assert_eq!(
+        answer(&theirs, TreeRead::File, "target/gen.rs"),
+        source,
+        "CONTROL: a tag without the signature serves it still"
+    );
     put(&twin, "target/CACHEDIR.TAG", TAG);
     assert_eq!(answer(&theirs, TreeRead::File, "target/gen.rs"), None, "tagged: absent");
-    assert_ne!(answer(&theirs, TreeRead::Listing, ""), listed, "tagging moves the root's listing, so a run that listed it is rerun");
+    assert_ne!(
+        answer(&theirs, TreeRead::Listing, ""),
+        listed,
+        "tagging moves the root's listing, so a run that listed it is rerun"
+    );
 
     let _ = std::fs::remove_dir_all(&with);
     let _ = std::fs::remove_dir_all(&twin);

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use blaze_launch::Thread;
 
-use super::{RegionError, Row, Snapshot, TableFull, What, Waits};
+use super::{RegionError, Row, Snapshot, TableFull, Waits, What};
 
 const ROWS: u32 = 4;
 
@@ -177,5 +177,8 @@ fn a_reader_never_keeps_a_torn_row() {
 /// passes because of the check, not because tearing never happens here.
 #[test]
 fn without_the_sequence_check_rows_tear() {
-    assert!(interleave(false, 50_000_000, true) > 0, "no torn row seen: the control proves nothing");
+    assert!(
+        interleave(false, 50_000_000, true) > 0,
+        "no torn row seen: the control proves nothing"
+    );
 }

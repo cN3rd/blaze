@@ -159,12 +159,7 @@ impl fmt::Display for DiffBug {
     }
 }
 
-fn outcomes_match(
-    ret_tys: &[Ty],
-    ptr_bits: u32,
-    want: &Outcome,
-    got: &Outcome,
-) -> bool {
+fn outcomes_match(ret_tys: &[Ty], ptr_bits: u32, want: &Outcome, got: &Outcome) -> bool {
     match (want, got) {
         (Outcome::Returned(a), Outcome::Returned(b)) => {
             a.len() == b.len()
@@ -207,13 +202,7 @@ fn run_and_check_pipeline(
     });
     let mut baseline: [Option<Outcome>; 6] = core::array::from_fn(|_| None);
     for (args, result) in arg_sets.iter().zip(baseline.iter_mut()) {
-        *result = match eval::run_calls_in(
-            before,
-            ROOT_ID,
-            args.as_slice(),
-            BEFORE_FUEL,
-            callees,
-        ) {
+        *result = match eval::run_calls_in(before, ROOT_ID, args.as_slice(), BEFORE_FUEL, callees) {
             Ok(Outcome::Undefined { .. } | Outcome::OutOfFuel) => None,
             Ok(out) => Some(out),
             Err(why) => {
@@ -237,25 +226,20 @@ fn run_and_check_pipeline(
             })?;
             for (args, want_opt) in arg_sets.iter().zip(baseline.iter()) {
                 let Some(want) = want_opt else { continue };
-                let got = match eval::run_calls_in(
-                    cur,
-                    ROOT_ID,
-                    args.as_slice(),
-                    AFTER_FUEL,
-                    callees,
-                ) {
-                    Ok(out) => out,
-                    Err(EvalError::Unsupported { .. }) => continue,
-                    Err(error) => {
-                        return Err(Broken::Oracle(DiffBug::EvalErr {
-                            stage,
-                            args: format!("{args:?}"),
-                            error,
-                            before: print(prev),
-                            after: print(cur),
-                        }));
-                    }
-                };
+                let got =
+                    match eval::run_calls_in(cur, ROOT_ID, args.as_slice(), AFTER_FUEL, callees) {
+                        Ok(out) => out,
+                        Err(EvalError::Unsupported { .. }) => continue,
+                        Err(error) => {
+                            return Err(Broken::Oracle(DiffBug::EvalErr {
+                                stage,
+                                args: format!("{args:?}"),
+                                error,
+                                before: print(prev),
+                                after: print(cur),
+                            }));
+                        }
+                    };
                 if !outcomes_match(ret_tys, cur.head.ptr_bits, want, &got) {
                     return Err(Broken::Oracle(DiffBug::Mismatch {
                         stage,
@@ -272,17 +256,15 @@ fn run_and_check_pipeline(
 
     let mut cur = before.to_func_in();
 
-    let mut stage =
-        |name: &'static str,
-         pass: fn(View<'_>) -> Result<Func, SimplifyError>| {
-            let prev = cur.view();
-            let next = pass(prev).map_err(|error| {
-                Broken::Oracle(DiffBug::PassErr { stage: name, error, before: print(prev) })
-            })?;
-            check_stage(name, prev, next.view())?;
-            cur = next;
-            Ok::<(), Broken<DiffBug>>(())
-        };
+    let mut stage = |name: &'static str, pass: fn(View<'_>) -> Result<Func, SimplifyError>| {
+        let prev = cur.view();
+        let next = pass(prev).map_err(|error| {
+            Broken::Oracle(DiffBug::PassErr { stage: name, error, before: print(prev) })
+        })?;
+        check_stage(name, prev, next.view())?;
+        cur = next;
+        Ok::<(), Broken<DiffBug>>(())
+    };
 
     stage("scalar_replace", |v| scalar_replace(v))?;
     stage("propagate", |v| propagate(v))?;
@@ -290,39 +272,27 @@ fn run_and_check_pipeline(
     stage("optimize_memssa", |v| optimize_memssa(v).map(|o| o.func))?;
     stage("thread_jumps", |v| thread_jumps(v))?;
     stage("aegraph_optimize", |v| {
-        aegraph_optimize(v, AegraphOpts::new(true))
-            .map(|o| o.func.view().to_func_in())
+        aegraph_optimize(v, AegraphOpts::new(true)).map(|o| o.func.view().to_func_in())
     })?;
-    stage("hoist_loop_invariants", |v| {
-        hoist_loop_invariants(v).map(|(f, _)| f)
-    })?;
-    stage("eliminate_redundant_checks", |v| {
-        eliminate_redundant_checks(v).map(|o| o.func)
-    })?;
+    stage("hoist_loop_invariants", |v| hoist_loop_invariants(v).map(|(f, _)| f))?;
+    stage("eliminate_redundant_checks", |v| eliminate_redundant_checks(v).map(|o| o.func))?;
     stage("hoist_loop_bounds_checks", |v| {
-        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt())
-            .map(|o| o.func)
+        hoist_loop_bounds_checks(v, BceHoistOpts::default_opt()).map(|o| o.func)
     })?;
     stage("rotate_loops", |v| rotate_loops(v).map(|o| o.func))?;
     stage("unroll_scalar_loops", |v| unroll_scalar_loops(v).map(|o| o.func))?;
     stage("if_convert", |v| if_convert(v, 4).map(|o| o.func))?;
     if enable_semproof {
         stage("apply_semantic_proofs", |v| {
-            apply_semantic_proofs(
-                v,
-                &[],
-                |r| r == PURE_DIV_REF.0 || r == PURE_LOAD_REF.0,
-            )
-            .map(|o| o.func)
+            apply_semantic_proofs(v, &[], |r| r == PURE_DIV_REF.0 || r == PURE_LOAD_REF.0)
+                .map(|o| o.func)
         })?;
     }
     stage("optimize_mach_egraph", |v| {
-        optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None)
-            .map(|o| o.func)
+        optimize_mach_egraph(v, MachEGraphOpts::apple_m5(), None).map(|o| o.func)
     })?;
     stage("superopt_a64", |v| {
-        superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true)
-            .map(|o| o.func)
+        superopt_a64(v, SuperoptOpts::apple_silicon(), |_| true).map(|o| o.func)
     })
 }
 
@@ -350,24 +320,14 @@ fn mach_egraph_must_not_miscompile_point_exception_dag() {
     let func = must_ok_msg(b.finish_checked(), "point-exception DAG");
 
     let opts = MachEGraphOpts { enable_synth: true, ..MachEGraphOpts::apple_m5() };
-    let opt = must_ok_msg(
-        optimize_mach_egraph(func.view(), opts, None),
-        "optimize_mach_egraph",
-    );
+    let opt = must_ok_msg(optimize_mach_egraph(func.view(), opts, None), "optimize_mach_egraph");
     must_ok_msg(verify(opt.func.view()), "verified");
 
     let poison = !0x1337u64;
     for x_val in [0u64, 1, 0x1337, poison, poison ^ 1, u64::MAX] {
-        let want = must_ok(eval::run_in(
-            func.view(),
-            &[Val::Int(u128::from(x_val))],
-            BEFORE_FUEL,
-        ));
-        let got = must_ok(eval::run_in(
-            opt.func.view(),
-            &[Val::Int(u128::from(x_val))],
-            AFTER_FUEL,
-        ));
+        let want = must_ok(eval::run_in(func.view(), &[Val::Int(u128::from(x_val))], BEFORE_FUEL));
+        let got =
+            must_ok(eval::run_in(opt.func.view(), &[Val::Int(u128::from(x_val))], AFTER_FUEL));
         assert_eq!(
             got,
             want,
@@ -546,10 +506,8 @@ fn memssa_must_not_speculatively_hoist_uninit_slot_load() {
     must_ok_msg(verify(opt.func.view()), "verified");
 
     // At n = 0, original returns Ok(0); hoisted load causes UB!
-    let want =
-        must_ok(eval::run_in(func.view(), &[Val::Int(0)], BEFORE_FUEL));
-    let got =
-        must_ok(eval::run_in(opt.func.view(), &[Val::Int(0)], AFTER_FUEL));
+    let want = must_ok(eval::run_in(func.view(), &[Val::Int(0)], BEFORE_FUEL));
+    let got = must_ok(eval::run_in(opt.func.view(), &[Val::Int(0)], AFTER_FUEL));
     assert_eq!(
         got,
         want,
@@ -1227,11 +1185,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
         }
     }
     let out = must_ok_msg(
-        eval::run_in(
-            v,
-            &[Val::Int(u128::from(u64::MAX)), Val::Int(1)],
-            BEFORE_FUEL,
-        ),
+        eval::run_in(v, &[Val::Int(u128::from(u64::MAX)), Val::Int(1)], BEFORE_FUEL),
         "eval",
     );
     match out {
@@ -1256,8 +1210,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let v2 = b2.binary(Op::Add, Flags::NUW, x2, y2);
     b2.ret(&[v2]);
     let f2 = must_ok_msg(b2.finish_checked(), "valid intersect test");
-    let opt2 =
-        must_ok_msg(aegraph_optimize(f2.view(), AegraphOpts::new(true)), "aegraph");
+    let opt2 = must_ok_msg(aegraph_optimize(f2.view(), AegraphOpts::new(true)), "aegraph");
     let view2 = opt2.func.view();
     for i in 0..view2.len() {
         if view2.op(i) == Op::Add {
@@ -1287,8 +1240,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let f2 = b3.binary(Op::Fadd, Flags::NONE, fx, fy);
     b3.ret(&[f2]);
     let fn3 = must_ok_msg(b3.finish_checked(), "valid fadd poison-GVN test");
-    let opt3 =
-        must_ok_msg(aegraph_optimize(fn3.view(), AegraphOpts::new(true)), "aegraph");
+    let opt3 = must_ok_msg(aegraph_optimize(fn3.view(), AegraphOpts::new(true)), "aegraph");
     let view3 = opt3.func.view();
     for i in 0..view3.len() {
         if view3.op(i) == Op::Fadd {
@@ -1318,8 +1270,7 @@ fn regression_aegraph_gvn_intersects_promise_flags_no_poison_leak() {
     let pa2 = b4.ptr_add(Flags::NONE, p4, o4);
     b4.ret(&[pa2]);
     let fn4 = must_ok_msg(b4.finish_checked(), "valid ptr_add poison-GVN test");
-    let opt4 =
-        must_ok_msg(aegraph_optimize(fn4.view(), AegraphOpts::new(true)), "aegraph");
+    let opt4 = must_ok_msg(aegraph_optimize(fn4.view(), AegraphOpts::new(true)), "aegraph");
     let view4 = opt4.func.view();
     for i in 0..view4.len() {
         if view4.op(i) == Op::PtrAdd {

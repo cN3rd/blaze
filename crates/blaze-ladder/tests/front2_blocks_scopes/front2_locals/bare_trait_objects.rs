@@ -34,7 +34,8 @@ const PRELUDE: &str = include_str!("../../../../blaze-cli/tests/ladder/front2/tw
 /// binding (`&Iter<Item = u8>`), trait lifetime (`&Borrowed<'a>` and elided `&Borrowed`),
 /// parenthesized sugar (`&Callable(&u8) -> &u8`), HRTB (`&for<'a> Borrowed<'a>`), auto trait
 /// (`&Sync`), and body type annotation (`let e: &Error = ...`).
-const GLOB_RUN_PROGRAM: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, auto_traits)]
+const GLOB_RUN_PROGRAM: &str =
+    "#![feature(no_core, lang_items, intrinsics, rustc_attrs, auto_traits)]
 #![no_core]
 #![no_main]
 #![allow(internal_features)]
@@ -246,21 +247,39 @@ fn main() {
 ";
 
 fn run_for_edition(edition: &'static str) -> Result<u8, String> {
-    let new = NewFront { package: "glob_bare", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
+    let new = NewFront {
+        package: "glob_bare",
+        edition,
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
     let files = [
         SourceFile { path: "src/main.rs", text: GLOB_RUN_PROGRAM },
         SourceFile { path: "src/prelude.rs", text: PRELUDE },
     ];
-    run(&files, "src/main.rs", None, new)
-        .map_err(|e| format!("{e}"))
+    run(&files, "src/main.rs", None, new).map_err(|e| format!("{e}"))
 }
 
-fn with_minimal(edition: &'static str, f: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[SourceFile<'_>])) {
+fn with_minimal(
+    edition: &'static str,
+    f: impl FnOnce(&blaze_scope::resolve::Names<'_>, &[SourceFile<'_>]),
+) {
     let files = [SourceFile { path: "src/main.rs", text: MINIMAL_PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_min", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts({edition}): {e}"));
+    let new = NewFront {
+        package: "bare_min",
+        edition,
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts({edition}): {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs({edition}): {e}"));
     let crates = inputs.crates();
@@ -268,19 +287,29 @@ fn with_minimal(edition: &'static str, f: impl FnOnce(&blaze_scope::resolve::Nam
     f(&names, &files);
 }
 
-fn key_of(names: &blaze_scope::resolve::Names<'_>, ns: Namespace, name: &'static str) -> blaze_typeck::ItemKey {
+fn key_of(
+    names: &blaze_scope::resolve::Names<'_>,
+    ns: Namespace,
+    name: &'static str,
+) -> blaze_typeck::ItemKey {
     let segments: &[&str] = &[name];
     let written = Written { kind: PathKind::Plain, segments };
-    let found = names::path(names, names.root(0), ns, written).unwrap_or_else(|e| panic!("`{name}`: {e:?}"));
+    let found = names::path(names, names.root(0), ns, written)
+        .unwrap_or_else(|e| panic!("`{name}`: {e:?}"));
     checker_of(found.whole(1).unwrap_or_else(|| panic!("`{name}` resolves whole")).key)
 }
 
 /// Finds `<impl Error for GlobError>::cause` in crate 0's solved names.
-fn glob_cause_key(names: &blaze_scope::resolve::Names<'_>) -> (blaze_ids::id::ItemKey, blaze_typeck::ItemKey) {
+fn glob_cause_key(
+    names: &blaze_scope::resolve::Names<'_>,
+) -> (blaze_ids::id::ItemKey, blaze_typeck::ItemKey) {
     let mut found = None;
     names.each_item(0, &mut |lib, _module| {
         if names.kind_of_item(lib) == Some(ItemKind::Impl) {
-            if names.item_text(lib).is_some_and(|text| text.text.contains("impl Error for GlobError")) {
+            if names
+                .item_text(lib)
+                .is_some_and(|text| text.text.contains("impl Error for GlobError"))
+            {
                 let ck = checker_of(lib);
                 found = Some((lib, member_key_of(ck, MemberKind::Fn, "cause")));
             }
@@ -296,7 +325,8 @@ fn glob_cause_key(names: &blaze_scope::resolve::Names<'_>) -> (blaze_ids::id::It
 #[test]
 fn glob_error_cause_bare_trait_object_runs_in_2015_and_2018() {
     for edition in ["2015", "2018"] {
-        let got = run_for_edition(edition).unwrap_or_else(|e| panic!("edition {edition} failed: {e}"));
+        let got =
+            run_for_edition(edition).unwrap_or_else(|e| panic!("edition {edition} failed: {e}"));
         assert_eq!(got, 77, "edition {edition}: dynamic dispatch over bare trait objects");
     }
 }
@@ -320,35 +350,64 @@ fn bare_trait_object_heads_regions_and_lazy_program_succeed_in_2015_and_2018() {
             let error_trait = key_of(names, Namespace::Types, "Error");
             let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
                 .unwrap_or_else(|e| panic!("LazyProgram ({edition}): {e}"));
-            crate::must_some(lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main) ({edition}): {e}")), "main has a body");
+            crate::must_some(
+                lazy.check_one(main).unwrap_or_else(|e| panic!("check_one(main) ({edition}): {e}")),
+                "main has a body",
+            );
             let (impl_lib, cause_key) = glob_cause_key(names);
             crate::must_some(
-                lazy.check_one(cause_key).unwrap_or_else(|e| panic!("check_one(<impl Error for GlobError>::cause) ({edition}): {e}")),
+                lazy.check_one(cause_key).unwrap_or_else(|e| {
+                    panic!("check_one(<impl Error for GlobError>::cause) ({edition}): {e}")
+                }),
                 "cause has a body",
             );
-            assert!(whole.object_trait(error_trait).is_some(), "whole built object table for Error ({edition})");
-            assert!(lazy.object_trait(error_trait).is_some(), "lazy built object table for Error ({edition})");
+            assert!(
+                whole.object_trait(error_trait).is_some(),
+                "whole built object table for Error ({edition})"
+            );
+            assert!(
+                lazy.object_trait(error_trait).is_some(),
+                "lazy built object table for Error ({edition})"
+            );
 
             // Head regions of `<impl Error for GlobError>::cause` are laid cleanly (no refusal).
-            let mut front = Front2::new(names, &hf, files).unwrap_or_else(|e| panic!("front2 ({edition}): {e}"));
+            let mut front = Front2::new(names, &hf, files)
+                .unwrap_or_else(|e| panic!("front2 ({edition}): {e}"));
             let mut store = Store::new(front.index.lang("sized"), front.frame);
-            store.ensure(names, &mut front.keys, Want::Impl(impl_lib)).unwrap_or_else(|e| panic!("Want::Impl ({edition}): {e:?}"));
+            store
+                .ensure(names, &mut front.keys, Want::Impl(impl_lib))
+                .unwrap_or_else(|e| panic!("Want::Impl ({edition}): {e:?}"));
             store
                 .ensure(names, &mut front.keys, Want::MemberFn(impl_lib, cause_key))
                 .unwrap_or_else(|e| panic!("Want::MemberFn(cause) ({edition}): {e:?}"));
             assert!(store.fns.contains_key(&cause_key), "`cause` head filed in store ({edition})");
-            assert!(store.fn_gaps.get(&cause_key).is_none(), "`cause` has no fn_gaps entry ({edition}): {:?}", store.fn_gaps.get(&cause_key));
-            assert!(store.regions.made(cause_key).is_some(), "`cause` regions laid cleanly ({edition})");
+            assert!(
+                store.fn_gaps.get(&cause_key).is_none(),
+                "`cause` has no fn_gaps entry ({edition}): {:?}",
+                store.fn_gaps.get(&cause_key)
+            );
+            assert!(
+                store.regions.made(cause_key).is_some(),
+                "`cause` regions laid cleanly ({edition})"
+            );
             // Also verify head & region laying for every bare trait object form (one-name generic
             // arg, associated type binding, parenthesized Fn sugar, HRTB, auto trait).
-            for fn_name in ["takes_holder", "takes_iter", "takes_callable", "takes_hrtb", "takes_sync"] {
+            for fn_name in
+                ["takes_holder", "takes_iter", "takes_callable", "takes_hrtb", "takes_sync"]
+            {
                 let fk = key_of(names, Namespace::Values, fn_name);
-                let lib = front.keys.library_in(names, fk).unwrap_or_else(|| panic!("lib key of `{fn_name}`"));
+                let lib = front
+                    .keys
+                    .library_in(names, fk)
+                    .unwrap_or_else(|| panic!("lib key of `{fn_name}`"));
                 store
                     .ensure(names, &mut front.keys, Want::Fn(lib))
                     .unwrap_or_else(|e| panic!("Want::Fn({fn_name}) ({edition}): {e:?}"));
                 assert!(store.fns.contains_key(&fk), "`{fn_name}` head filed ({edition})");
-                assert!(store.regions.made(fk).is_some(), "`{fn_name}` regions laid cleanly ({edition})");
+                assert!(
+                    store.regions.made(fk).is_some(),
+                    "`{fn_name}` regions laid cleanly ({edition})"
+                );
             }
         });
     }
@@ -360,7 +419,10 @@ fn bare_trait_object_heads_regions_and_lazy_program_succeed_in_2015_and_2018() {
 #[test]
 fn bare_trait_object_refused_in_2021_and_2024_with_head_reason() {
     for edition in ["2021", "2024"] {
-        let err = crate::must_err(run_for_edition(edition), "bare trait object must be refused in 2021/2024");
+        let err = crate::must_err(
+            run_for_edition(edition),
+            "bare trait object must be refused in 2021/2024",
+        );
         assert!(err.contains("E0782"), "edition {edition} refusal should name E0782, got: {err}");
         assert!(
             !err.contains("has no head in the store"),
@@ -373,10 +435,17 @@ fn bare_trait_object_refused_in_2021_and_2024_with_head_reason() {
             let mut lazy = LazyProgram::new(names, &lf, files, Some(main))
                 .unwrap_or_else(|e| panic!("LazyProgram ({edition}): {e}"));
             let (_, cause_key) = glob_cause_key(names);
-            let err = crate::must_err(lazy.head_row(cause_key), "head_row(cause) must fail in 2021/2024");
+            let err =
+                crate::must_err(lazy.head_row(cause_key), "head_row(cause) must fail in 2021/2024");
             let msg = format!("{err}");
-            assert!(msg.contains("E0782"), "head_row({edition}) should surface E0782 from fn_gaps, got: {msg}");
-            assert!(!msg.contains("has no head in the store"), "head_row({edition}) must not hide fn_gaps behind NoHead, got: {msg}");
+            assert!(
+                msg.contains("E0782"),
+                "head_row({edition}) should surface E0782 from fn_gaps, got: {msg}"
+            );
+            assert!(
+                !msg.contains("has no head in the store"),
+                "head_row({edition}) must not hide fn_gaps behind NoHead, got: {msg}"
+            );
         });
     }
 }
@@ -396,7 +465,11 @@ impl<'t> SourceTexts<'t> for CrossFiles<'t> {
     }
 }
 
-fn cross_edition_check(dep_edition: edition::Edition, root_edition: edition::Edition, fn_name: &'static str) -> Result<(), String> {
+fn cross_edition_check(
+    dep_edition: edition::Edition,
+    root_edition: edition::Edition,
+    fn_name: &'static str,
+) -> Result<(), String> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let dep = "#![feature(no_core, lang_items)]
 #![no_core]
@@ -429,7 +502,10 @@ dep::make_bare_fn!({fn_name});
     let crates = [
         CrateInput {
             name: "root",
-            key: CrateItemKey(ContentId::of("front2_bare_trait_objects cross root", fn_name.as_bytes())),
+            key: CrateItemKey(ContentId::of(
+                "front2_bare_trait_objects cross root",
+                fn_name.as_bytes(),
+            )),
             edition: syntax_of(root_pkg),
             implicit: implicit(root_pkg, &blaze_unit_graph::UnitKind::Lib),
             root: "/root/src/main.rs",
@@ -441,7 +517,10 @@ dep::make_bare_fn!({fn_name});
         },
         CrateInput {
             name: "dep",
-            key: CrateItemKey(ContentId::of("front2_bare_trait_objects cross dep", fn_name.as_bytes())),
+            key: CrateItemKey(ContentId::of(
+                "front2_bare_trait_objects cross dep",
+                fn_name.as_bytes(),
+            )),
             edition: syntax_of(dep_pkg),
             implicit: implicit(dep_pkg, &blaze_unit_graph::UnitKind::Lib),
             root: "/dep/src/lib.rs",
@@ -471,10 +550,20 @@ dep::make_bare_fn!({fn_name});
 /// - a Rust 2021 macro emitting `&dep::Err` into a Rust 2015 crate is rejected with E0782.
 #[test]
 fn cross_edition_macro_bare_trait_object_follows_token_edition() {
-    cross_edition_check(edition::Edition::Edition2015, edition::Edition::Edition2021, "from_2015_in_2021")
-        .unwrap_or_else(|e| panic!("2015 macro emitting bare trait object into 2021 crate must succeed: {e}"));
+    cross_edition_check(
+        edition::Edition::Edition2015,
+        edition::Edition::Edition2021,
+        "from_2015_in_2021",
+    )
+    .unwrap_or_else(|e| {
+        panic!("2015 macro emitting bare trait object into 2021 crate must succeed: {e}")
+    });
     let err = crate::must_err(
-        cross_edition_check(edition::Edition::Edition2021, edition::Edition::Edition2015, "from_2021_in_2015"),
+        cross_edition_check(
+            edition::Edition::Edition2021,
+            edition::Edition::Edition2015,
+            "from_2021_in_2015",
+        ),
         "2021 macro emitting bare trait object into 2015 crate must fail with E0782",
     );
     assert!(err.contains("E0782"), "expected E0782 for 2021 macro in 2015 crate, got: {err}");
@@ -535,9 +624,20 @@ fn takes_defaulted_lt<'x>(_d: &DefaultedLt<'x>) {}
 ";
     let files = [SourceFile { path: "src/main.rs", text: EDGE_PROGRAM }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_edges", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_edges",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -549,7 +649,9 @@ fn takes_defaulted_lt<'x>(_d: &DefaultedLt<'x>) {}
     // Finding 2: ordinary type alias `type Obj<'b> = dyn Tr + 'b` must not enter bare-object arm.
     let alias_fn = key_of(&names, Namespace::Values, "alias_ref");
     let alias_lib = crate::must_some(front.keys.library_in(&names, alias_fn), "alias_ref lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(alias_lib)).unwrap_or_else(|e| panic!("alias_ref: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(alias_lib))
+        .unwrap_or_else(|e| panic!("alias_ref: {e:?}"));
     assert!(store.regions.made(alias_fn).is_some(), "alias_ref regions laid cleanly");
     let alias_life = store.fn_life(&names, &front.keys, alias_fn);
     assert!(
@@ -560,33 +662,59 @@ fn takes_defaulted_lt<'x>(_d: &DefaultedLt<'x>) {}
     // Finding 3: `&for<'a> Borrowed<'a>` and `*const for<'a> Borrowed<'a>` align cleanly.
     let hrtb_fn = key_of(&names, Namespace::Values, "hrtb_elide");
     let hrtb_lib = crate::must_some(front.keys.library_in(&names, hrtb_fn), "hrtb_elide lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(hrtb_lib)).unwrap_or_else(|e| panic!("hrtb_elide: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(hrtb_lib))
+        .unwrap_or_else(|e| panic!("hrtb_elide: {e:?}"));
     assert!(store.regions.made(hrtb_fn).is_some(), "hrtb_elide regions laid cleanly");
-    let hrtb_life = store.fn_life(&names, &front.keys, hrtb_fn).unwrap_or_else(|e| panic!("hrtb_elide fn_life: {e:?}"));
+    let hrtb_life = store
+        .fn_life(&names, &front.keys, hrtb_fn)
+        .unwrap_or_else(|e| panic!("hrtb_elide fn_life: {e:?}"));
     assert_eq!(
         hrtb_life.regions.as_slice(),
         &[Region::Anon(0), Region::Anon(0), Region::Anon(0)],
         "hrtb_elide: input & + object + elided return all share Anon(0)"
     );
     let hrtb_adt = key_of(&names, Namespace::Types, "HrtbHolder");
-    let hrtb_adt_lib = crate::must_some(front.keys.library_in(&names, hrtb_adt), "HrtbHolder lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(hrtb_adt_lib)).unwrap_or_else(|e| panic!("HrtbHolder: {e:?}"));
-    let hrtb_adt_life = store.adt_life(&names, &front.keys, hrtb_adt_lib).unwrap_or_else(|e| panic!("HrtbHolder adt_life: {e:?}"));
-    assert_eq!(hrtb_adt_life.fields.as_slice(), &[Region::Static], "HrtbHolder `*const for<'a> Borrowed<'a>` defaults to 'static");
+    let hrtb_adt_lib =
+        crate::must_some(front.keys.library_in(&names, hrtb_adt), "HrtbHolder lib key");
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(hrtb_adt_lib))
+        .unwrap_or_else(|e| panic!("HrtbHolder: {e:?}"));
+    let hrtb_adt_life = store
+        .adt_life(&names, &front.keys, hrtb_adt_lib)
+        .unwrap_or_else(|e| panic!("HrtbHolder adt_life: {e:?}"));
+    assert_eq!(
+        hrtb_adt_life.fields.as_slice(),
+        &[Region::Static],
+        "HrtbHolder `*const for<'a> Borrowed<'a>` defaults to 'static"
+    );
 
     // Finding 4: plain bare trait object behind `*const Error` defaults to 'static (`Ctx::Other`).
     let raw_adt = key_of(&names, Namespace::Types, "RawHolder");
     let raw_adt_lib = crate::must_some(front.keys.library_in(&names, raw_adt), "RawHolder lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(raw_adt_lib)).unwrap_or_else(|e| panic!("RawHolder: {e:?}"));
-    let raw_adt_life = store.adt_life(&names, &front.keys, raw_adt_lib).unwrap_or_else(|e| panic!("RawHolder adt_life: {e:?}"));
-    assert_eq!(raw_adt_life.fields.as_slice(), &[Region::Static], "RawHolder `*const Error` defaults to 'static");
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(raw_adt_lib))
+        .unwrap_or_else(|e| panic!("RawHolder: {e:?}"));
+    let raw_adt_life = store
+        .adt_life(&names, &front.keys, raw_adt_lib)
+        .unwrap_or_else(|e| panic!("RawHolder adt_life: {e:?}"));
+    assert_eq!(
+        raw_adt_life.fields.as_slice(),
+        &[Region::Static],
+        "RawHolder `*const Error` defaults to 'static"
+    );
 
     // Finding 5: `fn fn_sugar_elide(f: &Callable0()) -> &u8` preserves unambiguous output elision.
     let sugar_fn = key_of(&names, Namespace::Values, "fn_sugar_elide");
-    let sugar_lib = crate::must_some(front.keys.library_in(&names, sugar_fn), "fn_sugar_elide lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(sugar_lib)).unwrap_or_else(|e| panic!("fn_sugar_elide: {e:?}"));
+    let sugar_lib =
+        crate::must_some(front.keys.library_in(&names, sugar_fn), "fn_sugar_elide lib key");
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(sugar_lib))
+        .unwrap_or_else(|e| panic!("fn_sugar_elide: {e:?}"));
     assert!(store.regions.made(sugar_fn).is_some(), "fn_sugar_elide regions laid cleanly");
-    let sugar_life = store.fn_life(&names, &front.keys, sugar_fn).unwrap_or_else(|e| panic!("fn_sugar_elide fn_life: {e:?}"));
+    let sugar_life = store
+        .fn_life(&names, &front.keys, sugar_fn)
+        .unwrap_or_else(|e| panic!("fn_sugar_elide fn_life: {e:?}"));
     assert_eq!(
         sugar_life.regions.as_slice(),
         &[Region::Anon(0), Region::Anon(0), Region::Anon(0)],
@@ -596,14 +724,18 @@ fn takes_defaulted_lt<'x>(_d: &DefaultedLt<'x>) {}
     // Finding 6: bare trait alias `trait Alias<'a> = Borrowed<'a>; fn takes_alias<'a>(_: &Alias<'a>)`
     let ta_fn = key_of(&names, Namespace::Values, "takes_alias");
     let ta_lib = crate::must_some(front.keys.library_in(&names, ta_fn), "takes_alias lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(ta_lib)).unwrap_or_else(|e| panic!("takes_alias: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(ta_lib))
+        .unwrap_or_else(|e| panic!("takes_alias: {e:?}"));
     assert!(store.regions.made(ta_fn).is_some(), "takes_alias regions laid cleanly");
 
     // Finding 7: omitted defaulted trait arguments with lifetimes (`Defaulted` and `DefaultedLt<'x>`)
     for fn_name in ["takes_defaulted", "takes_defaulted_lt"] {
         let fk = key_of(&names, Namespace::Values, fn_name);
         let flib = front.keys.library_in(&names, fk).unwrap_or_else(|| panic!("{fn_name} lib key"));
-        store.ensure(&names, &mut front.keys, Want::Fn(flib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(flib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
         assert!(store.regions.made(fk).is_some(), "`{fn_name}` regions laid cleanly");
     }
 }
@@ -684,9 +816,13 @@ dep::make_dollar_crate_items!();
 
     let fn_key = key_of(&names, Namespace::Values, "via_macro");
     let fn_lib = crate::must_some(front.keys.library_in(&names, fn_key), "via_macro lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(fn_lib)).unwrap_or_else(|e| panic!("via_macro: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(fn_lib))
+        .unwrap_or_else(|e| panic!("via_macro: {e:?}"));
     assert!(store.regions.made(fn_key).is_some(), "via_macro regions laid cleanly");
-    let fn_life = store.fn_life(&names, &front.keys, fn_key).unwrap_or_else(|e| panic!("via_macro fn_life: {e:?}"));
+    let fn_life = store
+        .fn_life(&names, &front.keys, fn_key)
+        .unwrap_or_else(|e| panic!("via_macro fn_life: {e:?}"));
     assert_eq!(
         fn_life.regions.as_slice(),
         &[Region::Anon(0), Region::Anon(0), Region::Anon(0)],
@@ -695,9 +831,17 @@ dep::make_dollar_crate_items!();
 
     let adt_key = key_of(&names, Namespace::Types, "ViaMacroPtr");
     let adt_lib = crate::must_some(front.keys.library_in(&names, adt_key), "ViaMacroPtr lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(adt_lib)).unwrap_or_else(|e| panic!("ViaMacroPtr: {e:?}"));
-    let adt_life = store.adt_life(&names, &front.keys, adt_lib).unwrap_or_else(|e| panic!("ViaMacroPtr adt_life: {e:?}"));
-    assert_eq!(adt_life.fields.as_slice(), &[Region::Static], "`*const $crate::Tr` resolves to `dep::Tr` and defaults to 'static");
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(adt_lib))
+        .unwrap_or_else(|e| panic!("ViaMacroPtr: {e:?}"));
+    let adt_life = store
+        .adt_life(&names, &front.keys, adt_lib)
+        .unwrap_or_else(|e| panic!("ViaMacroPtr adt_life: {e:?}"));
+    assert_eq!(
+        adt_life.fields.as_slice(),
+        &[Region::Static],
+        "`*const $crate::Tr` resolves to `dep::Tr` and defaults to 'static"
+    );
 }
 
 /// Round 2 Findings 2 & 3:
@@ -729,9 +873,20 @@ fn hrtb_free_arg<'x>(_x: &for<'a> GenTr<&'x u8>) -> &u8 { loop {} }
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r2_elide", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r2_elide",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -742,14 +897,22 @@ fn hrtb_free_arg<'x>(_x: &for<'a> GenTr<&'x u8>) -> &u8 { loop {} }
 
     // Lifetime-free trait alias preserves elision.
     let alias_fn = key_of(&names, Namespace::Values, "alias_elide");
-    let alias_lib = crate::must_some(front.keys.library_in(&names, alias_fn), "alias_elide lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(alias_lib)).unwrap_or_else(|e| panic!("alias_elide: {e:?}"));
-    let alias_life = store.fn_life(&names, &front.keys, alias_fn).unwrap_or_else(|e| panic!("alias_elide fn_life: {e:?}"));
+    let alias_lib =
+        crate::must_some(front.keys.library_in(&names, alias_fn), "alias_elide lib key");
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(alias_lib))
+        .unwrap_or_else(|e| panic!("alias_elide: {e:?}"));
+    let alias_life = store
+        .fn_life(&names, &front.keys, alias_fn)
+        .unwrap_or_else(|e| panic!("alias_elide fn_life: {e:?}"));
     assert_eq!(alias_life.regions.as_slice(), &[Region::Anon(0), Region::Anon(0), Region::Anon(0)]);
 
     // Trait alias naming `'static` is not quiet (negative control: E0106).
     let static_alias_fn = key_of(&names, Namespace::Values, "static_alias_elide");
-    let static_alias_lib = crate::must_some(front.keys.library_in(&names, static_alias_fn), "static_alias_elide lib key");
+    let static_alias_lib = crate::must_some(
+        front.keys.library_in(&names, static_alias_fn),
+        "static_alias_elide lib key",
+    );
     let static_alias_err = crate::must_err(
         store.ensure(&names, &mut front.keys, Want::Fn(static_alias_lib)),
         "`trait StaticArgAlias = Borrowed<'static>` must not be treated as quiet",
@@ -762,14 +925,23 @@ fn hrtb_free_arg<'x>(_x: &for<'a> GenTr<&'x u8>) -> &u8 { loop {} }
 
     // HRTB binder carried into nested type argument `&'a u8` preserves elision.
     let nested_fn = key_of(&names, Namespace::Values, "hrtb_nested_elide");
-    let nested_lib = crate::must_some(front.keys.library_in(&names, nested_fn), "hrtb_nested_elide lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(nested_lib)).unwrap_or_else(|e| panic!("hrtb_nested_elide: {e:?}"));
-    let nested_life = store.fn_life(&names, &front.keys, nested_fn).unwrap_or_else(|e| panic!("hrtb_nested_elide fn_life: {e:?}"));
-    assert_eq!(nested_life.regions.as_slice(), &[Region::Anon(0), Region::Anon(0), Region::Anon(0)]);
+    let nested_lib =
+        crate::must_some(front.keys.library_in(&names, nested_fn), "hrtb_nested_elide lib key");
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(nested_lib))
+        .unwrap_or_else(|e| panic!("hrtb_nested_elide: {e:?}"));
+    let nested_life = store
+        .fn_life(&names, &front.keys, nested_fn)
+        .unwrap_or_else(|e| panic!("hrtb_nested_elide fn_life: {e:?}"));
+    assert_eq!(
+        nested_life.regions.as_slice(),
+        &[Region::Anon(0), Region::Anon(0), Region::Anon(0)]
+    );
 
     // Negative control: free lifetime `'x` inside `for<'a> GenTr<&'x u8>` still blocks elision (E0106).
     let free_fn = key_of(&names, Namespace::Values, "hrtb_free_arg");
-    let free_lib = crate::must_some(front.keys.library_in(&names, free_fn), "hrtb_free_arg lib key");
+    let free_lib =
+        crate::must_some(front.keys.library_in(&names, free_fn), "hrtb_free_arg lib key");
     let free_err = crate::must_err(
         store.ensure(&names, &mut front.keys, Want::Fn(free_lib)),
         "free `'x` inside `for<'a> GenTr<&'x u8>` must block elision",
@@ -789,7 +961,9 @@ fn hrtb_free_arg<'x>(_x: &for<'a> GenTr<&'x u8>) -> &u8 { loop {} }
 fn supertrait_self_static_walk_inspects_all_64_queued_and_refuses_overflow() {
     use core::fmt::Write as _;
     let mut src = std::string::String::new();
-    src.push_str("#![feature(no_core, lang_items)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {}\n");
+    src.push_str(
+        "#![feature(no_core, lang_items)]\n#![no_core]\n#[lang = \"sized\"] trait Sized {}\n",
+    );
     for i in 0..64 {
         crate::must_ok(writeln!(src, "trait S{i} {{}}"), "writing source to a string");
     }
@@ -815,9 +989,20 @@ fn supertrait_self_static_walk_inspects_all_64_queued_and_refuses_overflow() {
 
     let files = [SourceFile { path: "src/main.rs", text: src.as_str() }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r2_static", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r2_static",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -829,7 +1014,9 @@ fn supertrait_self_static_walk_inspects_all_64_queued_and_refuses_overflow() {
     // Wide64: 64th trait (`StaticTail: 'static`) is found -> object lifetime is `'static`, NOT `'a`.
     let k64 = key_of(&names, Namespace::Values, "takes_wide64");
     let lib64 = crate::must_some(front.keys.library_in(&names, k64), "takes_wide64 lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib64)).unwrap_or_else(|e| panic!("takes_wide64: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib64))
+        .unwrap_or_else(|e| panic!("takes_wide64: {e:?}"));
     let r64 = crate::must_some(store.regions.made(k64), "takes_wide64 regions laid cleanly");
     let sig64 = crate::must_some(r64.regions().sig_view(), "takes_wide64 sig_view");
     let input0 = crate::must_some(sig64.col.child(0), "takes_wide64 input 0");
@@ -844,7 +1031,9 @@ fn supertrait_self_static_walk_inspects_all_64_queued_and_refuses_overflow() {
     // without arbitrary truncation, resolving `&'a Wide65` to `[Param(0), Param(0)]`.
     let k65 = key_of(&names, Namespace::Values, "takes_wide65");
     let lib65 = crate::must_some(front.keys.library_in(&names, k65), "takes_wide65 lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib65)).unwrap_or_else(|e| panic!("takes_wide65: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib65))
+        .unwrap_or_else(|e| panic!("takes_wide65: {e:?}"));
     let r65 = crate::must_some(store.regions.made(k65), "takes_wide65 regions laid cleanly");
     assert_eq!(
         crate::must_some(crate::must_some(r65.regions().sig_view(), "sig").col.child(0), "input 0"),
@@ -874,15 +1063,29 @@ fn uses_bad_alias(_x: BadAlias) {}
 ";
         let files = [SourceFile { path: "src/main.rs", text: PROG }];
         let tc = Toolchain::none();
-        let new = NewFront { package: "bare_r3_assoc_nominal", edition, shelf: None, overflow: blaze_build::OverflowChecks::On };
-        let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-            .unwrap_or_else(|e| panic!("edition {edition} ProgramTexts: {e}"));
+        let new = NewFront {
+            package: "bare_r3_assoc_nominal",
+            edition,
+            shelf: None,
+            overflow: blaze_build::OverflowChecks::On,
+        };
+        let texts = blaze_ladder::program_texts::ProgramTexts::new(
+            &files,
+            "src/main.rs",
+            new,
+            &tc,
+            blaze_build::Panic::Unwind,
+        )
+        .unwrap_or_else(|e| panic!("edition {edition} ProgramTexts: {e}"));
         let user = texts.user();
-        let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("edition {edition} Inputs: {e}"));
+        let inputs =
+            Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("edition {edition} Inputs: {e}"));
         let crates = inputs.crates();
-        let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("edition {edition} resolve: {e}"));
+        let names =
+            inputs.resolve(&crates).unwrap_or_else(|e| panic!("edition {edition} resolve: {e}"));
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &files).unwrap_or_else(|e| panic!("edition {edition} front2: {e}"));
+        let mut front = Front2::new(&names, &frame, &files)
+            .unwrap_or_else(|e| panic!("edition {edition} front2: {e}"));
         let mut store = Store::new(front.index.lang("sized"), front.frame);
 
         for name in ["uses_direct", "uses_bad", "uses_bad_alias"] {
@@ -890,7 +1093,9 @@ fn uses_bad_alias(_x: BadAlias) {}
             let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
             let err = crate::must_err(
                 store.ensure(&names, &mut front.keys, Want::Fn(lib)),
-                &format!("edition {edition}: `{name}` with `Item = u8` on nominal/alias must be rejected"),
+                &format!(
+                    "edition {edition}: `{name}` with `Item = u8` on nominal/alias must be rejected"
+                ),
             );
             let msg = format!("{err:?}");
             assert!(
@@ -937,9 +1142,20 @@ fn diff_lt<'a, 'b>(_x: &'a Tr<'b>) -> &u8 { loop {} }
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r3_life", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r3_life",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -951,21 +1167,31 @@ fn diff_lt<'a, 'b>(_x: &'a Tr<'b>) -> &u8 { loop {} }
     // Unique bound `'a` on `Tr<'a>: 'a` resolves `*const Tr<'a>` to `'a` (`Region::Named(0)`).
     let uniq_k = key_of(&names, Namespace::Types, "PtrUnique");
     let uniq_lib = crate::must_some(front.keys.library_in(&names, uniq_k), "PtrUnique lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(uniq_lib)).unwrap_or_else(|e| panic!("PtrUnique: {e:?}"));
-    let uniq_life = store.adt_life(&names, &front.keys, uniq_lib).unwrap_or_else(|e| panic!("PtrUnique adt_life: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(uniq_lib))
+        .unwrap_or_else(|e| panic!("PtrUnique: {e:?}"));
+    let uniq_life = store
+        .adt_life(&names, &front.keys, uniq_lib)
+        .unwrap_or_else(|e| panic!("PtrUnique adt_life: {e:?}"));
     assert_eq!(uniq_life.fields.as_slice(), &[Region::Named(0)]);
 
     // Unbounded `trait Plain<'a> {}` resolves `*const Plain<'a>` to `'static`.
     let unb_k = key_of(&names, Namespace::Types, "PtrUnbounded");
     let unb_lib = crate::must_some(front.keys.library_in(&names, unb_k), "PtrUnbounded lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(unb_lib)).unwrap_or_else(|e| panic!("PtrUnbounded: {e:?}"));
-    let unb_life = store.adt_life(&names, &front.keys, unb_lib).unwrap_or_else(|e| panic!("PtrUnbounded adt_life: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(unb_lib))
+        .unwrap_or_else(|e| panic!("PtrUnbounded: {e:?}"));
+    let unb_life = store
+        .adt_life(&names, &front.keys, unb_lib)
+        .unwrap_or_else(|e| panic!("PtrUnbounded adt_life: {e:?}"));
     assert_eq!(unb_life.fields.as_slice(), &[Region::Static]);
 
     // Ambiguous `trait Two<'a, 'b>: 'a + 'b {}` refuses with `ObjectDefault`.
     let amb_k = key_of(&names, Namespace::Types, "PtrAmbig");
     let amb_lib = crate::must_some(front.keys.library_in(&names, amb_k), "PtrAmbig lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(amb_lib)).unwrap_or_else(|e| panic!("PtrAmbig: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(amb_lib))
+        .unwrap_or_else(|e| panic!("PtrAmbig: {e:?}"));
     let amb_life = store.adt_life(&names, &front.keys, amb_lib);
     assert!(
         matches!(amb_life, Err(LifeRefusal::ObjectDefault { .. })),
@@ -975,9 +1201,16 @@ fn diff_lt<'a, 'b>(_x: &'a Tr<'b>) -> &u8 { loop {} }
     // Matching outer & object lifetime (`&'a Tr<'a> -> &u8`) elides cleanly to `'a`.
     let same_k = key_of(&names, Namespace::Values, "same_lt");
     let same_lib = crate::must_some(front.keys.library_in(&names, same_k), "same_lt lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(same_lib)).unwrap_or_else(|e| panic!("same_lt: {e:?}"));
-    let same_life = store.fn_life(&names, &front.keys, same_k).unwrap_or_else(|e| panic!("same_lt fn_life: {e:?}"));
-    assert_eq!(same_life.regions.as_slice(), &[Region::Named(0), Region::Named(0), Region::Named(0)]);
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(same_lib))
+        .unwrap_or_else(|e| panic!("same_lt: {e:?}"));
+    let same_life = store
+        .fn_life(&names, &front.keys, same_k)
+        .unwrap_or_else(|e| panic!("same_lt fn_life: {e:?}"));
+    assert_eq!(
+        same_life.regions.as_slice(),
+        &[Region::Named(0), Region::Named(0), Region::Named(0)]
+    );
 
     // Negative control: distinct lifetimes (`&'a Tr<'b> -> &u8`) must fail elision (E0106).
     let diff_k = key_of(&names, Namespace::Values, "diff_lt");
@@ -1029,9 +1262,20 @@ fn takes_super_proj<'a>(_x: &'a Sub<'a, A = &'a u8>) {}
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r3_regions", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r3_regions",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -1045,7 +1289,9 @@ fn takes_super_proj<'a>(_x: &'a Sub<'a, A = &'a u8>) {}
     // `Alias<'a> = Gen<&'a u8>`: &[Param(0) (&'a), Param(0) (dyn obj), Param(0) (&'a u8)].
     let k1 = key_of(&names, Namespace::Values, "takes_nested_alias");
     let lib1 = crate::must_some(front.keys.library_in(&names, k1), "takes_nested_alias lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib1)).unwrap_or_else(|e| panic!("takes_nested_alias: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib1))
+        .unwrap_or_else(|e| panic!("takes_nested_alias: {e:?}"));
     let r1 = crate::must_some(store.regions.made(k1), "takes_nested_alias regions laid cleanly");
     assert_eq!(
         crate::must_some(crate::must_some(r1.regions().sig_view(), "sig").col.child(0), "input 0"),
@@ -1055,7 +1301,9 @@ fn takes_super_proj<'a>(_x: &'a Sub<'a, A = &'a u8>) {}
     // `AliasParam<'a, &'b u8> = Gen<(&'a u8, &'b u8)>`: &[Param(0), Param(0), Param(0), Param(1)].
     let k2 = key_of(&names, Namespace::Values, "takes_param_alias");
     let lib2 = crate::must_some(front.keys.library_in(&names, k2), "takes_param_alias lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib2)).unwrap_or_else(|e| panic!("takes_param_alias: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib2))
+        .unwrap_or_else(|e| panic!("takes_param_alias: {e:?}"));
     let r2 = crate::must_some(store.regions.made(k2), "takes_param_alias regions laid cleanly");
     assert_eq!(
         crate::must_some(crate::must_some(r2.regions().sig_view(), "sig").col.child(0), "input 0"),
@@ -1065,7 +1313,9 @@ fn takes_super_proj<'a>(_x: &'a Sub<'a, A = &'a u8>) {}
     // `IterAlias<'a> = Iter<Item = &'a u8>`: &[Param(0), Param(0), Param(0)].
     let k3 = key_of(&names, Namespace::Values, "takes_iter_alias");
     let lib3 = crate::must_some(front.keys.library_in(&names, k3), "takes_iter_alias lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib3)).unwrap_or_else(|e| panic!("takes_iter_alias: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib3))
+        .unwrap_or_else(|e| panic!("takes_iter_alias: {e:?}"));
     let r3 = crate::must_some(store.regions.made(k3), "takes_iter_alias regions laid cleanly");
     assert_eq!(
         crate::must_some(crate::must_some(r3.regions().sig_view(), "sig").col.child(0), "input 0"),
@@ -1075,7 +1325,9 @@ fn takes_super_proj<'a>(_x: &'a Sub<'a, A = &'a u8>) {}
     // `&'a Sub<'a, A = &'a u8>`: &[Param(0) (&'a), Param(0) (dyn obj), Param(0) (Sub<'a>), Param(0) (Super<'a> ExProj), Param(0) (&'a u8)].
     let k4 = key_of(&names, Namespace::Values, "takes_super_proj");
     let lib4 = crate::must_some(front.keys.library_in(&names, k4), "takes_super_proj lib key");
-    store.ensure(&names, &mut front.keys, Want::Fn(lib4)).unwrap_or_else(|e| panic!("takes_super_proj: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(lib4))
+        .unwrap_or_else(|e| panic!("takes_super_proj: {e:?}"));
     let r4 = crate::must_some(store.regions.made(k4), "takes_super_proj regions laid cleanly");
     assert_eq!(
         crate::must_some(crate::must_some(r4.regions().sig_view(), "sig").col.child(0), "input 0"),
@@ -1150,9 +1402,20 @@ fn takes_combo_nested<'a>(_x: &'a ComboNested<'a>) {}
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r4", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r4",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -1167,7 +1430,9 @@ fn takes_combo_nested<'a>(_x: &'a ComboNested<'a>) {}
     for fn_name in ["def_elide", "alias_def_elide"] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
         let life = store.fn_life(&names, &front.keys, k);
         assert!(
             matches!(life, Err(LifeRefusal::ElisionUndecided { .. })),
@@ -1178,8 +1443,12 @@ fn takes_combo_nested<'a>(_x: &'a ComboNested<'a>) {}
     for fn_name in ["def_explicit_elide", "plain_def_elide"] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("{fn_name} fn_life: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("{fn_name} fn_life: {e:?}"));
         assert_eq!(life.regions.as_slice(), &[Region::Anon(0), Region::Anon(0), Region::Anon(0)]);
     }
 
@@ -1188,7 +1457,9 @@ fn takes_combo_nested<'a>(_x: &'a ComboNested<'a>) {}
     for adt_name in ["PtrSubAB", "PtrSubBA"] {
         let k = key_of(&names, Namespace::Types, adt_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Adt(lib)).unwrap_or_else(|e| panic!("{adt_name}: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Adt(lib))
+            .unwrap_or_else(|e| panic!("{adt_name}: {e:?}"));
         let life = store.adt_life(&names, &front.keys, lib);
         assert!(
             matches!(life, Err(LifeRefusal::ObjectDefault { .. })),
@@ -1204,11 +1475,16 @@ fn takes_combo_nested<'a>(_x: &'a ComboNested<'a>) {}
     // for the trait object lifetime in the region column (NOT `'static`), agreeing with `adt_life`.
     let uk = key_of(&names, Namespace::Types, "PtrUniqueCol");
     let ulib = crate::must_some(front.keys.library_in(&names, uk), "PtrUniqueCol lib key");
-    store.ensure(&names, &mut front.keys, Want::Adt(ulib)).unwrap_or_else(|e| panic!("PtrUniqueCol: {e:?}"));
-    let ulife = store.adt_life(&names, &front.keys, ulib).unwrap_or_else(|e| panic!("PtrUniqueCol adt_life: {e:?}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Adt(ulib))
+        .unwrap_or_else(|e| panic!("PtrUniqueCol: {e:?}"));
+    let ulife = store
+        .adt_life(&names, &front.keys, ulib)
+        .unwrap_or_else(|e| panic!("PtrUniqueCol adt_life: {e:?}"));
     assert_eq!(ulife.fields.as_slice(), &[Region::Named(0)]);
     let ureg = crate::must_some(store.regions.made(uk), "PtrUniqueCol regions laid cleanly");
-    let field_slots = crate::must_some(ureg.regions().fields.first(), "PtrUniqueCol field 0").2.as_slice();
+    let field_slots =
+        crate::must_some(ureg.regions().fields.first(), "PtrUniqueCol field 0").2.as_slice();
     assert_eq!(
         field_slots,
         &[R::Param(0), R::Param(0)],
@@ -1224,10 +1500,18 @@ fn takes_combo_nested<'a>(_x: &'a ComboNested<'a>) {}
     ] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let reg = store.regions.made(k).unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let reg = store
+            .regions
+            .made(k)
+            .unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             expected,
             "{fn_name} input 0 regions"
         );
@@ -1277,9 +1561,20 @@ struct PtrAliasLt<'a> {
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r5", edition: "2015", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r5",
+        edition: "2015",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -1294,17 +1589,29 @@ struct PtrAliasLt<'a> {
     for fn_name in ["takes_holder", "takes_holder_where"] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("{fn_name} fn_life: {e:?}"));
-        assert_eq!(life.regions.as_slice(), &[Region::Named(0), Region::Named(0)], "{fn_name} fn_life");
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("{fn_name} fn_life: {e:?}"));
+        assert_eq!(
+            life.regions.as_slice(),
+            &[Region::Named(0), Region::Named(0)],
+            "{fn_name} fn_life"
+        );
     }
 
     // Finding 1b: `Unbounded<'a, Tr>` (no `T: 'a` bound) resolves `Tr` to `'static`.
     {
         let k = key_of(&names, Namespace::Values, "takes_unbounded");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("takes_unbounded: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("takes_unbounded fn_life: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("takes_unbounded: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("takes_unbounded fn_life: {e:?}"));
         assert_eq!(life.regions.as_slice(), &[Region::Named(0), Region::Static]);
     }
 
@@ -1312,10 +1619,15 @@ struct PtrAliasLt<'a> {
     {
         let k = key_of(&names, Namespace::Values, "takes_ambig");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("takes_ambig: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("takes_ambig: {e:?}"));
         let life = store.fn_life(&names, &front.keys, k);
         assert!(
-            matches!(life, Err(LifeRefusal::ObjectDefault { .. } | LifeRefusal::TwoLifetimesOneOrigin { .. })),
+            matches!(
+                life,
+                Err(LifeRefusal::ObjectDefault { .. } | LifeRefusal::TwoLifetimesOneOrigin { .. })
+            ),
             "Ambig<'a, 'b, Tr> must be refused, got: {life:?}"
         );
         assert!(store.regions.made(k).is_none(), "Ambig<'a, 'b, Tr> regions must be refused");
@@ -1328,10 +1640,18 @@ struct PtrAliasLt<'a> {
     ] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let reg = store.regions.made(k).unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let reg = store
+            .regions
+            .made(k)
+            .unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             expected,
             "{fn_name} input 0 regions"
         );
@@ -1339,7 +1659,9 @@ struct PtrAliasLt<'a> {
     {
         let k = key_of(&names, Namespace::Values, "alias_ref_elide");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("alias_ref_elide: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("alias_ref_elide: {e:?}"));
         let life = store.fn_life(&names, &front.keys, k);
         assert!(
             matches!(life, Err(LifeRefusal::ElisionUndecided { .. })),
@@ -1351,23 +1673,35 @@ struct PtrAliasLt<'a> {
     {
         let k = key_of(&names, Namespace::Values, "takes_alias_lt");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("takes_alias_lt: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("takes_alias_lt: {e:?}"));
         let reg = crate::must_some(store.regions.made(k), "takes_alias_lt regions laid cleanly");
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             &[R::Param(0), R::Param(0)]
         );
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("takes_alias_lt fn_life: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("takes_alias_lt fn_life: {e:?}"));
         assert_eq!(life.regions.as_slice(), &[Region::Named(0), Region::Named(0)]);
     }
     {
         let k = key_of(&names, Namespace::Types, "PtrAliasLt");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Adt(lib)).unwrap_or_else(|e| panic!("PtrAliasLt: {e:?}"));
-        let life = store.adt_life(&names, &front.keys, lib).unwrap_or_else(|e| panic!("PtrAliasLt adt_life: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Adt(lib))
+            .unwrap_or_else(|e| panic!("PtrAliasLt: {e:?}"));
+        let life = store
+            .adt_life(&names, &front.keys, lib)
+            .unwrap_or_else(|e| panic!("PtrAliasLt adt_life: {e:?}"));
         assert_eq!(life.fields.as_slice(), &[Region::Named(0)]);
         let reg = crate::must_some(store.regions.made(k), "PtrAliasLt regions laid cleanly");
-        let field_slots = crate::must_some(reg.regions().fields.first(), "PtrAliasLt field 0").2.as_slice();
+        let field_slots =
+            crate::must_some(reg.regions().fields.first(), "PtrAliasLt field 0").2.as_slice();
         assert_eq!(field_slots, &[R::Param(0)]);
     }
 }
@@ -1421,9 +1755,20 @@ fn takes_sub_alias_proj<'a>(_x: &'a SubAlias<'a, A = &'a u8>) {}
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r6", edition: "2018", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r6",
+        edition: "2018",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -1438,10 +1783,15 @@ fn takes_sub_alias_proj<'a>(_x: &'a SubAlias<'a, A = &'a u8>) {}
     {
         let k = key_of(&names, Namespace::Values, "takes_alias_const");
         let lib = crate::must_some(front.keys.library_in(&names, k), "takes_alias_const lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("takes_alias_const: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("takes_alias_const: {e:?}"));
         let reg = crate::must_some(store.regions.made(k), "takes_alias_const regions laid cleanly");
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             &[R::Param(0), R::Param(0)]
         );
     }
@@ -1451,7 +1801,9 @@ fn takes_sub_alias_proj<'a>(_x: &'a SubAlias<'a, A = &'a u8>) {}
     {
         let k = key_of(&names, Namespace::Values, "takes_ambig_static");
         let lib = crate::must_some(front.keys.library_in(&names, k), "takes_ambig_static lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("takes_ambig_static: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("takes_ambig_static: {e:?}"));
         let life = store.fn_life(&names, &front.keys, k);
         assert!(
             matches!(life, Err(LifeRefusal::ObjectDefault { .. })),
@@ -1461,8 +1813,12 @@ fn takes_sub_alias_proj<'a>(_x: &'a SubAlias<'a, A = &'a u8>) {}
     {
         let k = key_of(&names, Namespace::Values, "takes_static_only");
         let lib = crate::must_some(front.keys.library_in(&names, k), "takes_static_only lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("takes_static_only: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("takes_static_only fn_life: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("takes_static_only: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("takes_static_only fn_life: {e:?}"));
         assert_eq!(life.regions.as_slice(), &[Region::Static]);
     }
 
@@ -1473,14 +1829,25 @@ fn takes_sub_alias_proj<'a>(_x: &'a SubAlias<'a, A = &'a u8>) {}
         ("takes_iter_alias_u8", &[R::Param(0), R::Param(0)][..]),
         ("takes_iter_alias_ref", &[R::Param(0), R::Param(0), R::Param(0)][..]),
         ("takes_iter_alias2_ref", &[R::Param(0), R::Param(0), R::Param(0)][..]),
-        ("takes_sub_alias_proj", &[R::Param(0), R::Param(0), R::Param(0), R::Param(0), R::Param(0)][..]),
+        (
+            "takes_sub_alias_proj",
+            &[R::Param(0), R::Param(0), R::Param(0), R::Param(0), R::Param(0)][..],
+        ),
     ] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let reg = store.regions.made(k).unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let reg = store
+            .regions
+            .made(k)
+            .unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             expected,
             "{fn_name} input 0 regions"
         );
@@ -1541,9 +1908,20 @@ fn takes_outer_hrtb_ref(_x: &OuterHrtbRef) {}
 ";
     let files = [SourceFile { path: "src/main.rs", text: PROG }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "bare_r7", edition: "2018", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = blaze_ladder::program_texts::ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
-        .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
+    let new = NewFront {
+        package: "bare_r7",
+        edition: "2018",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = blaze_ladder::program_texts::ProgramTexts::new(
+        &files,
+        "src/main.rs",
+        new,
+        &tc,
+        blaze_build::Panic::Unwind,
+    )
+    .unwrap_or_else(|e| panic!("ProgramTexts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("Inputs: {e}"));
     let crates = inputs.crates();
@@ -1557,18 +1935,36 @@ fn takes_outer_hrtb_ref(_x: &OuterHrtbRef) {}
     // Finding 1: omitted / `'_` trait lifetimes on bare trait objects resolve via materialized input region.
     for (fn_name, expected_life, expected_reg) in [
         ("takes_ptr_omitted", &[Region::Anon(0)][..], &[R::Param(0), R::Param(0)][..]),
-        ("ptr_omitted_elide", &[Region::Anon(0), Region::Anon(0)][..], &[R::Param(0), R::Param(0)][..]),
-        ("ptr_anon_elide", &[Region::Anon(0), Region::Anon(0)][..], &[R::Param(0), R::Param(0)][..]),
+        (
+            "ptr_omitted_elide",
+            &[Region::Anon(0), Region::Anon(0)][..],
+            &[R::Param(0), R::Param(0)][..],
+        ),
+        (
+            "ptr_anon_elide",
+            &[Region::Anon(0), Region::Anon(0)][..],
+            &[R::Param(0), R::Param(0)][..],
+        ),
         ("takes_ptr_alias_omitted", &[Region::Anon(0)][..], &[R::Param(0), R::Param(0)][..]),
     ] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("{fn_name} fn_life: {e:?}"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("{fn_name} fn_life: {e:?}"));
         assert_eq!(life.regions.as_slice(), expected_life, "{fn_name} fn_life");
-        let reg = store.regions.made(k).unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
+        let reg = store
+            .regions
+            .made(k)
+            .unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             expected_reg,
             "{fn_name} input 0 regions"
         );
@@ -1576,32 +1972,62 @@ fn takes_outer_hrtb_ref(_x: &OuterHrtbRef) {}
     {
         let k = key_of(&names, Namespace::Values, "ret_ptr_omitted");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("ret_ptr_omitted: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("ret_ptr_omitted fn_life: {e:?}"));
-        assert_eq!(life.regions.as_slice(), &[Region::Anon(0), Region::Anon(0)], "ret_ptr_omitted fn_life");
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("ret_ptr_omitted: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("ret_ptr_omitted fn_life: {e:?}"));
+        assert_eq!(
+            life.regions.as_slice(),
+            &[Region::Anon(0), Region::Anon(0)],
+            "ret_ptr_omitted fn_life"
+        );
     }
 
     // Finding 2: nested trait aliases with const arguments (`InnerConst<3>` and `InnerConst<M>`).
     for fn_name in ["takes_outer_const", "takes_outer_const_param"] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let reg = store.regions.made(k).unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let reg = store
+            .regions
+            .made(k)
+            .unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             &[R::Param(0), R::Param(0)],
             "{fn_name} input 0 regions"
         );
     }
 
     // Finding 3: HRTB binders (`for<'a>`) on direct and nested trait aliases match explicit `dyn for<'a>`.
-    for fn_name in ["takes_dyn_hrtb", "takes_alias_hrtb", "takes_outer_hrtb", "takes_alias_hrtb_ref", "takes_outer_hrtb_ref"] {
+    for fn_name in [
+        "takes_dyn_hrtb",
+        "takes_alias_hrtb",
+        "takes_outer_hrtb",
+        "takes_alias_hrtb_ref",
+        "takes_outer_hrtb_ref",
+    ] {
         let k = key_of(&names, Namespace::Values, fn_name);
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
-        let reg = store.regions.made(k).unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("{fn_name}: {e:?}"));
+        let reg = store
+            .regions
+            .made(k)
+            .unwrap_or_else(|| panic!("{fn_name} regions unread: {:?}", store.regions.unread(k)));
         assert_eq!(
-            crate::must_some(crate::must_some(reg.regions().sig_view(), "sig").col.child(0), "input 0"),
+            crate::must_some(
+                crate::must_some(reg.regions().sig_view(), "sig").col.child(0),
+                "input 0"
+            ),
             &[R::Param(0), R::Param(0), R::Late { binder: 1, var: 0 }],
             "{fn_name} input 0 regions"
         );
@@ -1609,9 +2035,17 @@ fn takes_outer_hrtb_ref(_x: &OuterHrtbRef) {}
     {
         let k = key_of(&names, Namespace::Values, "alias_hrtb_elide");
         let lib = crate::must_some(front.keys.library_in(&names, k), "lib key");
-        store.ensure(&names, &mut front.keys, Want::Fn(lib)).unwrap_or_else(|e| panic!("alias_hrtb_elide: {e:?}"));
-        let life = store.fn_life(&names, &front.keys, k).unwrap_or_else(|e| panic!("alias_hrtb_elide fn_life: {e:?}"));
-        assert_eq!(life.regions.as_slice(), &[Region::Anon(0), Region::Anon(0), Region::Anon(0)], "alias_hrtb_elide fn_life");
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(lib))
+            .unwrap_or_else(|e| panic!("alias_hrtb_elide: {e:?}"));
+        let life = store
+            .fn_life(&names, &front.keys, k)
+            .unwrap_or_else(|e| panic!("alias_hrtb_elide fn_life: {e:?}"));
+        assert_eq!(
+            life.regions.as_slice(),
+            &[Region::Anon(0), Region::Anon(0), Region::Anon(0)],
+            "alias_hrtb_elide fn_life"
+        );
     }
 }
 

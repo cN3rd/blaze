@@ -1,10 +1,10 @@
 //! Optimized code and lowered IR cache.
 
 use super::{
-    BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, ExportLtoMachine,
-    Front, Hasher, Isa, Lazy, Lent, LentError, LtoProducerId, Namespace, Needs, OptOverride, Os,
-    ParentError, ReservedTag, StoreAlloc, TierName, TierUpFront, VerifiedRecordBytes, export_machine,
-    read_preverified, read_record, resolve_opt_values_in, run_parent, start_list,
+    BUILT_LIR_CACHE_MAGIC, ByHash, CapVec, CasKey, Chosen, ContentId, ExportLtoMachine, Front,
+    Hasher, Isa, Lazy, Lent, LentError, LtoProducerId, Namespace, Needs, OptOverride, Os,
+    ParentError, ReservedTag, StoreAlloc, TierName, TierUpFront, VerifiedRecordBytes,
+    export_machine, read_preverified, read_record, resolve_opt_values_in, run_parent, start_list,
 };
 use blaze_cas::plain::{ExtentError, ExtentFamily, ExtentSpec, SnapshotError};
 use blaze_ids::extent::{ExtentRef, STORE_EXTENT_ALIGNMENT};
@@ -69,7 +69,12 @@ pub(super) fn cached_lir_bytes(
     let Some(held) = lent.get(&record)? else { return Ok(None) };
     let tag = ReservedTag::Code.tag();
     if held.tag != tag {
-        return Err(LentError::TargetTag { name: record, target: record, want: tag, found: held.tag });
+        return Err(LentError::TargetTag {
+            name: record,
+            target: record,
+            want: tag,
+            found: held.tag,
+        });
     }
     Ok(Some(held.bytes))
 }
@@ -124,7 +129,9 @@ impl<'m> CachedLir<'m> {
             if matches!(source, LirProbe::Callee) {
                 return Ok(None);
             }
-            let Some(record) = lazy.cached_blzlir_key(symbol, base, producer, machine) else { return Ok(None) };
+            let Some(record) = lazy.cached_blzlir_key(symbol, base, producer, machine) else {
+                return Ok(None);
+            };
             Ok(cached_lir_bytes(lent, record)?.map(|bytes| Self { bytes, record, pointer: None }))
         };
         match lookup() {
@@ -142,9 +149,13 @@ impl<'m> CachedLir<'m> {
 
     pub(super) fn retain(self, roots: &mut CapVec<CasKey>) -> &'m [u8] {
         if let Some(pointer) = self.pointer {
-            {  roots.push(pointer); }
+            {
+                roots.push(pointer);
+            }
         }
-        {  roots.push(self.record); }
+        {
+            roots.push(self.record);
+        }
         self.bytes
     }
 }
@@ -193,7 +204,10 @@ pub(super) fn opt_machine(isa: Isa) -> ExportLtoMachine {
 }
 
 /// A collected local target is a miss. A tag mismatch or storage failure is an error.
-fn opt_target(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, ptr: CasKey) -> Result<Option<CasKey>, LentError> {
+fn opt_target(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    ptr: CasKey,
+) -> Result<Option<CasKey>, LentError> {
     match lent.pointed(ReservedTag::Code.tag(), &ptr) {
         Err(LentError::TargetGone { .. }) => Ok(None),
         result => result,
@@ -207,7 +221,14 @@ enum OptPointer {
 }
 
 impl OptPointer {
-    fn hasher(self, symbol: [u8; 32], base_code_key: [u8; 32], isa: Isa, features: u64, producer: LtoProducerId) -> Hasher {
+    fn hasher(
+        self,
+        symbol: [u8; 32],
+        base_code_key: [u8; 32],
+        isa: Isa,
+        features: u64,
+        producer: LtoProducerId,
+    ) -> Hasher {
         let (domain, tag) = match self {
             Self::Code => (OPT_CODE_KEY_DOMAIN, OPT_CODE_TAG),
             Self::InlinedCode => (OPT_CODE_KEY_DOMAIN, OPT_INLINED_CODE_TAG),
@@ -314,7 +335,8 @@ pub(super) fn decode_opt_inlined_deps_in(bytes: &[u8]) -> Option<std::vec::Vec<O
     if bytes.len() < 8 || bytes[0..4] != OPT_INLINED_DEPS_MAGIC {
         return None;
     }
-    let count = usize::try_from(u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]])).ok()?;
+    let count =
+        usize::try_from(u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]])).ok()?;
     if count == 0 || count > MAX_OPT_INLINED_DEPS {
         return None;
     }
@@ -338,7 +360,10 @@ pub(super) fn decode_opt_inlined_deps_in(bytes: &[u8]) -> Option<std::vec::Vec<O
 /// Persists an opt `CodeRecord` into CAS, incorporating `inlined_callees` into the Rule 21 key
 /// and writing a verified `BZSI` dep-manifest whenever cross-function callees were spliced.
 /// Roots all pairs and reports whether the code or its dependency manifest changed.
-#[expect(clippy::too_many_arguments, reason = "Rule 21 opt CAS save over lent, key inputs, inlined callees, base-key lookup, and root accumulator")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Rule 21 opt CAS save over lent, key inputs, inlined callees, base-key lookup, and root accumulator"
+)]
 pub(crate) fn save_opt_cas_with_inlined(
     lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     symbol: [u8; 32],
@@ -366,11 +391,16 @@ pub(crate) fn save_opt_cas_with_inlined(
     }
     let ptr = opt_ptr_key_with_inlined(symbol, base_key, isa, features, producer, inlined_callees);
     let (rec, code_changed) = save_opt_cas(lent, ptr, code_bytes)?;
-    {  opt_cas_keys.push((ptr, rec)); }
+    {
+        opt_cas_keys.push((ptr, rec));
+    }
     let Some(manifest) = manifest else { return Ok(code_changed) };
     let ptr = opt_deps_ptr_key(symbol, base_key, isa, features, producer);
-    let (rec, manifest_changed) = save_local_opt_record(lent, ptr, OptPointer::Dependencies, &manifest)?;
-    {  opt_cas_keys.push((ptr, rec)); }
+    let (rec, manifest_changed) =
+        save_local_opt_record(lent, ptr, OptPointer::Dependencies, &manifest)?;
+    {
+        opt_cas_keys.push((ptr, rec));
+    }
     Ok(code_changed || manifest_changed)
 }
 
@@ -387,7 +417,10 @@ pub(super) enum OptLookup<'m> {
 /// Probe exact and portable records using the same manifest verification on
 /// every path. A plain record binds no callees, so it remains usable even if
 /// an older inline manifest has gone stale.
-#[expect(clippy::too_many_arguments, reason = "opt lookup takes the store, target identity, callee lookup, roots and scratch allocator")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "opt lookup takes the store, target identity, callee lookup, roots and scratch allocator"
+)]
 pub(super) fn load_opt_cas_for_machine_with_deps<'m>(
     lent: &'m Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
     symbol: [u8; 32],
@@ -401,7 +434,8 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m>(
 ) -> Result<OptLookup<'m>, LentError> {
     let portable = portable_opt_machine(isa).features;
     let mut miss = OptLookup::Miss;
-    let fallback = (portable != host_features && portable & !host_features == 0).then_some(portable);
+    let fallback =
+        (portable != host_features && portable & !host_features == 0).then_some(portable);
     for features in [Some(host_features), fallback].into_iter().flatten() {
         let deps_ptr = opt_deps_ptr_key(symbol, base_code_key, isa, features, producer);
         let manifest = match opt_target(lent, deps_ptr)? {
@@ -409,7 +443,9 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m>(
             None => None,
         };
         if let Some((deps_rec, held)) = manifest {
-            if held.tag != ReservedTag::Code.tag() || ContentId::of(OPT_DEPS_REC_DOMAIN, held.bytes) != deps_rec.0 {
+            if held.tag != ReservedTag::Code.tag()
+                || ContentId::of(OPT_DEPS_REC_DOMAIN, held.bytes) != deps_rec.0
+            {
                 return Ok(OptLookup::Malformed);
             }
             let Some(deps) = decode_opt_inlined_deps_in(held.bytes) else {
@@ -420,19 +456,31 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m>(
                 for d in deps.iter() {
                     pairs.push((d.callee_sym, d.callee_lir_digest));
                 }
-                let ptr = opt_ptr_key_with_inlined(symbol, base_code_key, isa, features, producer, pairs.as_slice());
+                let ptr = opt_ptr_key_with_inlined(
+                    symbol,
+                    base_code_key,
+                    isa,
+                    features,
+                    producer,
+                    pairs.as_slice(),
+                );
                 match load_opt_cas(lent, ptr, isa)? {
                     hit @ OptLookup::Hit(_) => {
                         if let Some(selected) = selected_deps {
-                            { 
-                                selected.extend(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)));
+                            {
+                                selected
+                                    .extend(deps.iter().map(|d| (d.callee_sym, d.callee_base_key)));
                             }
                         }
-                        {  opt_cas_keys.push((deps_ptr, deps_rec)); }
+                        {
+                            opt_cas_keys.push((deps_ptr, deps_rec));
+                        }
                         return Ok(hit);
                     }
                     OptLookup::Miss => {}
-                    rejected @ (OptLookup::Malformed | OptLookup::RejectedDependency) => return Ok(rejected),
+                    rejected @ (OptLookup::Malformed | OptLookup::RejectedDependency) => {
+                        return Ok(rejected);
+                    }
                 }
             } else {
                 miss = OptLookup::RejectedDependency;
@@ -441,7 +489,9 @@ pub(super) fn load_opt_cas_for_machine_with_deps<'m>(
         let ptr = opt_ptr_key(symbol, base_code_key, isa, features, producer);
         match load_opt_cas(lent, ptr, isa)? {
             OptLookup::Miss => {}
-            result @ (OptLookup::Hit(_) | OptLookup::Malformed | OptLookup::RejectedDependency) => return Ok(result),
+            result @ (OptLookup::Hit(_) | OptLookup::Malformed | OptLookup::RejectedDependency) => {
+                return Ok(result);
+            }
         }
     }
     Ok(miss)
@@ -462,7 +512,9 @@ fn code_schema() -> ContentId {
 /// Only a committed local mapping can substitute its admission proof for
 /// the inner digest. Public and fleet records use the raw wire reader.
 fn local_code_extent(
-    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, ptr: CasKey, target: CasKey,
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    ptr: CasKey,
+    target: CasKey,
 ) -> Result<Option<blaze_cas::plain::extent::CodeExtent<'_>>, LentError> {
     let blaze_cas::plain::CommittedLend::Found(record) = lent.get_committed(&target)? else {
         return Ok(None);
@@ -473,7 +525,9 @@ fn local_code_extent(
     let Some(extent) = lent.get_extent(target).map_err(extent_failure)? else { return Ok(None) };
     let verified = extent.verified_bytes();
     let spec = verified.spec();
-    if spec.family != ExtentFamily::CodeRecord || spec.logical != ptr.0 || spec.schema != code_schema()
+    if spec.family != ExtentFamily::CodeRecord
+        || spec.logical != ptr.0
+        || spec.schema != code_schema()
         || spec.key().map_err(extent_failure)? != target
     {
         return Ok(None);
@@ -493,8 +547,12 @@ fn extent_failure(error: ExtentError) -> LentError {
                 SnapshotError::LazyMap { why, .. } => return LentError::Store { doing, why },
                 SnapshotError::PointerTag { key } => return LentError::PointerTag { key },
                 SnapshotError::NotWhole { .. } => "incomplete snapshot of optimized code",
-                SnapshotError::TooManySegments { .. } => "too many snapshot segments for optimized code",
-                SnapshotError::Alloc { .. } => "snapshot segment allocation failed for optimized code",
+                SnapshotError::TooManySegments { .. } => {
+                    "too many snapshot segments for optimized code"
+                }
+                SnapshotError::Alloc { .. } => {
+                    "snapshot segment allocation failed for optimized code"
+                }
                 SnapshotError::Unpublished { .. } => "unpublished optimized code in snapshot",
             }
         }
@@ -529,7 +587,9 @@ pub(super) fn load_opt_cas<'m>(
                     let Some(code) = local_code_extent(lent, ptr, target)? else {
                         return Ok(OptLookup::Malformed);
                     };
-                    let Ok(proof) = blaze_cas::admit_code_extent!(code) else { return Ok(OptLookup::Malformed) };
+                    let Ok(proof) = blaze_cas::admit_code_extent!(code) else {
+                        return Ok(OptLookup::Malformed);
+                    };
                     let Ok(view) = read_preverified(proof) else { return Ok(OptLookup::Malformed) };
                     if !opt_target_matches(isa, view.is_x86_64()) {
                         return Ok(OptLookup::Malformed);
@@ -563,14 +623,19 @@ pub(crate) fn save_opt_cas_public(
     use blaze_keyed::store::Put;
 
     // A tag alone cannot distinguish an equal save from conflicting code under the same key.
-    let code_changed = match lent.put(&ptr, Namespace::PUBLIC, ReservedTag::Code.tag(), code_bytes)? {
-        Put::Written => true,
-        Put::Same => false,
-        Put::Other => return Err(LentError::Store {
-            doing: "saving a code record",
-            why: blaze_keyed::store::StoreError::Unfinished { what: "record put reported a conflict without its details" },
-        }),
-    };
+    let code_changed =
+        match lent.put(&ptr, Namespace::PUBLIC, ReservedTag::Code.tag(), code_bytes)? {
+            Put::Written => true,
+            Put::Same => false,
+            Put::Other => {
+                return Err(LentError::Store {
+                    doing: "saving a code record",
+                    why: blaze_keyed::store::StoreError::Unfinished {
+                        what: "record put reported a conflict without its details",
+                    },
+                });
+            }
+        };
     Ok((ptr, code_changed))
 }
 
@@ -609,11 +674,18 @@ fn save_local_opt_record(
             let held = local_code_extent(lent, ptr, target)?.ok_or_else(mismatch)?.bytes();
             if held != bytes {
                 return Err(LentError::TwoValues {
-                    namespace: Namespace::LOCAL, held_namespace: Namespace::LOCAL,
+                    namespace: Namespace::LOCAL,
+                    held_namespace: Namespace::LOCAL,
                     two: blaze_keyed::store::TwoValues {
-                        key: ptr.0, tag, held_tag: tag, held: blaze_keyed::store::Holder::Committed,
-                        len: Some(bytes.len() as u64), held_len: (held.len() as u64),
-                        differs_at: Some(held.iter().zip(bytes).take_while(|(a, b)| a == b).count() as u64),
+                        key: ptr.0,
+                        tag,
+                        held_tag: tag,
+                        held: blaze_keyed::store::Holder::Committed,
+                        len: Some(bytes.len() as u64),
+                        held_len: (held.len() as u64),
+                        differs_at: Some(
+                            held.iter().zip(bytes).take_while(|(a, b)| a == b).count() as u64,
+                        ),
                     },
                 });
             }
@@ -623,7 +695,8 @@ fn save_local_opt_record(
     };
     // Keep small records packed. A dedicated mapping costs at least one
     // alignment unit. Never convert an existing binding behind a reader.
-    if previous.is_none() && !matches!(kind, OptPointer::Dependencies)
+    if previous.is_none()
+        && !matches!(kind, OptPointer::Dependencies)
         && (bytes.len() as u64) >= STORE_EXTENT_ALIGNMENT
     {
         read_record(bytes).map_err(|_| LentError::Store {
@@ -632,14 +705,19 @@ fn save_local_opt_record(
         })?;
         let family = ExtentFamily::CodeRecord;
         let spec = ExtentSpec {
-            family, logical: ptr.0, schema: code_schema(),
+            family,
+            logical: ptr.0,
+            schema: code_schema(),
             extent: ExtentRef::new(family.kind(), STORE_EXTENT_ALIGNMENT, bytes),
         };
         if lent.staged_segments_len() != 0 {
             lent.flush_payloads_par(&blaze_cas::plain::Serial)?;
         }
-        let target = lent.admit_extent(Namespace::LOCAL, spec, bytes).map_err(extent_failure)?.key();
-        let extent_tag = lent.tag_of(&target)?.ok_or_else(|| LentError::PointsAtNothing { name: ptr, target })?;
+        let target =
+            lent.admit_extent(Namespace::LOCAL, spec, bytes).map_err(extent_failure)?.key();
+        let extent_tag = lent
+            .tag_of(&target)?
+            .ok_or_else(|| LentError::PointsAtNothing { name: ptr, target })?;
         lent.point(extent_tag, &ptr, &target)?;
         return Ok((target, true));
     }
@@ -689,7 +767,10 @@ pub(crate) fn scan_exit_image<'f, 'r, 'm: 'f, F: Front>(
         rows.insert(group.code.symbol.0, group.code);
     }
     resolve_image_opt_override(
-        lazy, probes.iter().copied(), &mut rows, Some(needs),
+        lazy,
+        probes.iter().copied(),
+        &mut rows,
+        Some(needs),
         ImageOptScan { storage, scratch: &mut CapVec::new(), roots, overrides },
     )
 }
@@ -713,18 +794,34 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'm: 'f, F: Front>(
     while next < pending.len() {
         let symbol = pending[next];
         next += 1;
-        let row = *rows.get(&symbol).ok_or_else(|| ParentError::BootGroups { what: "opt probe without baseline" })?;
+        let row = *rows
+            .get(&symbol)
+            .ok_or_else(|| ParentError::BootGroups { what: "opt probe without baseline" })?;
         selected.clear();
         let front = lazy.image_sources().0;
         let (ptr, rec, code_bytes) = match load_opt_cas_for_machine_with_deps(
-            front.lent, symbol, row.key.0.0, front.isa, front.machine.features, front.producer(),
-            |s| rows.get(s).map(|r| r.key.0.0).or_else(|| live.as_ref()?.symbol_slot_key(s).map(|(_, k)| k.0.0)),
-            Some(&mut selected), roots
-        ).map_err(ParentError::OptStore)? {
+            front.lent,
+            symbol,
+            row.key.0.0,
+            front.isa,
+            front.machine.features,
+            front.producer(),
+            |s| {
+                rows.get(s)
+                    .map(|r| r.key.0.0)
+                    .or_else(|| live.as_ref()?.symbol_slot_key(s).map(|(_, k)| k.0.0))
+            },
+            Some(&mut selected),
+            roots,
+        )
+        .map_err(ParentError::OptStore)?
+        {
             OptLookup::Hit(hit) => hit,
             OptLookup::Miss => continue,
             OptLookup::RejectedDependency => {
-                front.opt_rejected_dependency.set(front.opt_rejected_dependency.get().saturating_add(1));
+                front
+                    .opt_rejected_dependency
+                    .set(front.opt_rejected_dependency.get().saturating_add(1));
                 continue;
             }
             OptLookup::Malformed => {
@@ -733,8 +830,10 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'm: 'f, F: Front>(
                 continue;
             }
         };
-        let view = read_preverified(code_bytes).map_err(|why| ParentError::Decode { symbol, why })?;
-        let cold = if run_parent::opt_functions_known(&view, |target| rows.contains_key(&target.0)) {
+        let view =
+            read_preverified(code_bytes).map_err(|why| ParentError::Decode { symbol, why })?;
+        let cold = if run_parent::opt_functions_known(&view, |target| rows.contains_key(&target.0))
+        {
             None
         } else {
             crate::run_bytes::admitted_functions(row, lazy.image_sources())?
@@ -771,24 +870,22 @@ pub(super) fn resolve_image_opt_override<'f, 'r, 'm: 'f, F: Front>(
             }
             // A full list cannot certify a dependency beyond its row cap.
             if !selected.iter().all(|(s, key)| rows.get(s).map_or(false, |r| r.key.0.0 == *key)) {
-                front.opt_rejected_dependency.set(front.opt_rejected_dependency.get().saturating_add(1));
+                front
+                    .opt_rejected_dependency
+                    .set(front.opt_rejected_dependency.get().saturating_add(1));
                 continue;
             }
         }
         if run_parent::opt_functions_known(&view, |target| {
-            rows.contains_key(&target.0) || cold.as_ref().map_or(false, |set| set.contains(&target.0))
-        }) && resolve_opt_values_in(lazy, symbol, code_bytes, scratch)? {
-            let values: &'f [u8] = if scratch.is_empty() {
-                &[]
-            } else {
-                storage.values.push_get(scratch.to_vec())
-            };
+            rows.contains_key(&target.0)
+                || cold.as_ref().map_or(false, |set| set.contains(&target.0))
+        }) && resolve_opt_values_in(lazy, symbol, code_bytes, scratch)?
+        {
+            let values: &'f [u8] =
+                if scratch.is_empty() { &[] } else { storage.values.push_get(scratch.to_vec()) };
             roots.push((ptr, rec));
-            let inlined: &'f [([u8; 32], [u8; 32])] = if selected.is_empty() {
-                &[]
-            } else {
-                storage.inlined.push_get(selected.to_vec())
-            };
+            let inlined: &'f [([u8; 32], [u8; 32])] =
+                if selected.is_empty() { &[] } else { storage.inlined.push_get(selected.to_vec()) };
             overrides.insert(symbol, OptOverride::new(row, inlined, code_bytes, values));
         } else {
             lazy.image_sources().0.opt_rejected_target();

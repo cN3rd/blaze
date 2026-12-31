@@ -81,13 +81,13 @@ use blaze_cas::plain::{Lent, LentError, Namespace};
 pub(crate) use blaze_cli_core::list_name::ListName;
 use blaze_keyed::kind::ReservedTag;
 
-use hashbrown::HashSet as ByHashSet;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_ladder::run::special::{EntryForm, EntryLine, StartHead};
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::data::Datum;
 use blaze_launch::wire::run::Symbol;
+use hashbrown::HashSet as ByHashSet;
 use std::vec::Vec;
 
 /// The list's magic: the form's name; its version follows it ([`VERSION`]).
@@ -203,7 +203,6 @@ pub(crate) struct Values {
 }
 
 impl Values {
-
     /// `values` cut into rows of at most [`VALUES_ROW`] bytes, in order; none for none.
     pub(crate) fn rows(values: &[u8]) -> impl ExactSizeIterator<Item = Values> + '_ {
         values.chunks(VALUES_ROW).map(|chunk| {
@@ -376,8 +375,16 @@ impl From<Row> for Line {
 
 /// One group's rows as [`Line`]s, in its order (data, names, values, its code row): a test's view.
 #[cfg(test)]
-fn lines_of(data: impl Iterator<Item = Datum>, named: impl Iterator<Item = Symbol>, values: impl Iterator<Item = Values>, code: Row) -> impl Iterator<Item = Line> {
-    data.map(Line::Datum).chain(named.map(Line::Named)).chain(values.map(Line::Values)).chain(core::iter::once(Line::Code(code)))
+fn lines_of(
+    data: impl Iterator<Item = Datum>,
+    named: impl Iterator<Item = Symbol>,
+    values: impl Iterator<Item = Values>,
+    code: Row,
+) -> impl Iterator<Item = Line> {
+    data.map(Line::Datum)
+        .chain(named.map(Line::Named))
+        .chain(values.map(Line::Values))
+        .chain(core::iter::once(Line::Code(code)))
 }
 
 /// A list over its cap: the group that did not fit, by its code row's symbol. Every group ends
@@ -392,7 +399,11 @@ impl fmt::Display for CapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CapError::Full { symbol } => {
-                write!(f, "the start list holds at most {MOST_ROWS} rows, and the group of symbol {} does not fit (run.md stage 7)", const_hex::display(&symbol.0))
+                write!(
+                    f,
+                    "the start list holds at most {MOST_ROWS} rows, and the group of symbol {} does not fit (run.md stage 7)",
+                    const_hex::display(&symbol.0)
+                )
             }
         }
     }
@@ -456,7 +467,13 @@ impl Rows {
     /// sent), `named` (ascending, each once), `values` (its record's position values, none for
     /// a record with no position rows, as [`Values`] rows), then `row`. All or nothing: a group
     /// that does not fit under [`MOST_ROWS`] is refused whole, naming `row`.
-    pub(crate) fn push_answer(&mut self, data: &[Datum], named: &[Symbol], values: &[u8], row: Row) -> Result<(), CapError> {
+    pub(crate) fn push_answer(
+        &mut self,
+        data: &[Datum],
+        named: &[Symbol],
+        values: &[u8],
+        row: Row,
+    ) -> Result<(), CapError> {
         if !self.fits(Rows::group_rows(data.len(), named.len(), values.len())) {
             return Err(CapError::Full { symbol: row.symbol });
         }
@@ -499,18 +516,35 @@ impl Rows {
     /// The groups, in the order pushed.
     pub(crate) fn groups(&self) -> impl ExactSizeIterator<Item = Group<'_>> + Clone + '_ {
         let range = |(from, to): (u32, u32)| (from as usize)..(to as usize);
-        self.groups.iter().map(move |at| Group { data: &self.data[range(at.data)], named: &self.named[range(at.named)], values: &self.values[range(at.values)], code: at.code })
+        self.groups.iter().map(move |at| Group {
+            data: &self.data[range(at.data)],
+            named: &self.named[range(at.named)],
+            values: &self.values[range(at.values)],
+            code: at.code,
+        })
     }
 
     /// Every row as a [`Line`], in list order: a test's view.
     #[cfg(test)]
     pub(crate) fn lines(&self) -> impl Iterator<Item = Line> + '_ {
-        self.groups().flat_map(|group| lines_of(group.data.iter().copied(), group.named.iter().copied(), Values::rows(group.values), group.code))
+        self.groups().flat_map(|group| {
+            lines_of(
+                group.data.iter().copied(),
+                group.named.iter().copied(),
+                Values::rows(group.values),
+                group.code,
+            )
+        })
     }
 
     /// The groups as a list under `certificate` with the run's `head`, onto the end of `out`
     /// ([`encode`], with nothing gathered first).
-    pub(crate) fn encode(&self, certificate: &Certificate, head: StartHead, out: &mut Vec<u8>) -> Result<(), CapError> {
+    pub(crate) fn encode(
+        &self,
+        certificate: &Certificate,
+        head: StartHead,
+        out: &mut Vec<u8>,
+    ) -> Result<(), CapError> {
         encode_groups(certificate, head, self.groups(), out)
     }
 }
@@ -520,11 +554,21 @@ impl Rows {
 /// `out` (the module's tables). Equal inputs, equal bytes; the bytes are [`VERSION`]'s, row for
 /// row (a group's data rows, its named rows, its values rows, its code row). Groups past
 /// [`MOST_ROWS`] rows are refused, naming the first that does not fit, and nothing is written.
-pub(crate) fn encode(certificate: &Certificate, head: StartHead, groups: &[Group<'_>], out: &mut Vec<u8>) -> Result<(), CapError> {
+pub(crate) fn encode(
+    certificate: &Certificate,
+    head: StartHead,
+    groups: &[Group<'_>],
+    out: &mut Vec<u8>,
+) -> Result<(), CapError> {
     encode_groups(certificate, head, groups.iter().copied(), out)
 }
 
-fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl Iterator<Item = Group<'g>> + Clone, buffer: &mut Vec<u8>) -> Result<(), CapError> {
+fn encode_groups<'g>(
+    certificate: &Certificate,
+    head: StartHead,
+    groups: impl Iterator<Item = Group<'g>> + Clone,
+    buffer: &mut Vec<u8>,
+) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
         buffer.extend_from_slice(bytes);
     };
@@ -546,7 +590,13 @@ fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl It
         for chunk in Values::rows(group.values) {
             put_values_row(chunk, &mut out);
         }
-        put_symbol_row(RowKind::Code, group.code.symbol, group.code.key.0.0, group.code.record.0, &mut out);
+        put_symbol_row(
+            RowKind::Code,
+            group.code.symbol,
+            group.code.key.0.0,
+            group.code.record.0,
+            &mut out,
+        );
     }
     Ok(())
 }
@@ -556,7 +606,12 @@ fn encode_groups<'g>(certificate: &Certificate, head: StartHead, groups: impl It
 /// groups ([`encode`]), which cannot be malformed. Past [`MOST_ROWS`] rows it is refused by the
 /// first row past the cap with a symbol, as [`encode`] does.
 #[cfg(test)]
-pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head: StartHead, rows: &[L], buffer: &mut Vec<u8>) -> Result<(), CapError> {
+pub(crate) fn encode_lines<L: Copy + Into<Line>>(
+    certificate: &Certificate,
+    head: StartHead,
+    rows: &[L],
+    buffer: &mut Vec<u8>,
+) -> Result<(), CapError> {
     let mut out = |bytes: &[u8]| {
         buffer.extend_from_slice(bytes);
     };
@@ -570,9 +625,15 @@ pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head
     put_head(certificate.bytes(), head, rows.len(), &mut out);
     for row in rows {
         match Into::<Line>::into(*row) {
-            Line::Code(row) => put_symbol_row(RowKind::Code, row.symbol, row.key.0.0, row.record.0, &mut out),
-            Line::Datum(datum) => put_symbol_row(RowKind::Datum, datum.symbol, datum.record.0, [0u8; 32], &mut out),
-            Line::Named(symbol) => put_symbol_row(RowKind::Named, symbol, [0u8; 32], [0u8; 32], &mut out),
+            Line::Code(row) => {
+                put_symbol_row(RowKind::Code, row.symbol, row.key.0.0, row.record.0, &mut out)
+            }
+            Line::Datum(datum) => {
+                put_symbol_row(RowKind::Datum, datum.symbol, datum.record.0, [0u8; 32], &mut out)
+            }
+            Line::Named(symbol) => {
+                put_symbol_row(RowKind::Named, symbol, [0u8; 32], [0u8; 32], &mut out)
+            }
             Line::Values(values) => put_values_row(values, &mut out),
         }
     }
@@ -580,7 +641,13 @@ pub(crate) fn encode_lines<L: Copy + Into<Line>>(certificate: &Certificate, head
 }
 
 /// A row of kind `kind`: its symbol, then two words.
-fn put_symbol_row(kind: RowKind, symbol: Symbol, first: [u8; 32], second: [u8; 32], out: &mut impl FnMut(&[u8])) {
+fn put_symbol_row(
+    kind: RowKind,
+    symbol: Symbol,
+    first: [u8; 32],
+    second: [u8; 32],
+    out: &mut impl FnMut(&[u8]),
+) {
     out(&[kind.tag()]);
     out(&symbol.0);
     out(&first);
@@ -659,28 +726,70 @@ impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let what = "the start list (run.md stage 7)";
         match self {
-            ReadError::Oversized { len } => write!(f, "{what} is {len} bytes, past the longest list of {LONGEST}"),
-            ReadError::Short { len } => write!(f, "{what} is {len} bytes, shorter than its {HEAD}-byte head"),
-            ReadError::Magic { found } => write!(f, "{what} begins {found:?}, not its magic {MAGIC:?}"),
-            ReadError::Old { found } => write!(f, "{what} is of version {found}, an older form: none of it is read, and this run writes version {VERSION} at exit (rule 26)"),
-            ReadError::Version { found } => write!(f, "{what} is of version {found}; this blaze reads version {VERSION}"),
-            ReadError::TooMany { rows } => write!(f, "{what} says {rows} rows, past its cap of {MOST_ROWS}"),
-            ReadError::Length { len, want } => write!(f, "{what} is {len} bytes where its head says {want}: truncated or overlong"),
-            ReadError::Form { found } => write!(f, "{what}'s entry form is {found}, which names no launcher form (0 `unit`, 1 `c-main`, 2 `hosted`)"),
+            ReadError::Oversized { len } => {
+                write!(f, "{what} is {len} bytes, past the longest list of {LONGEST}")
+            }
+            ReadError::Short { len } => {
+                write!(f, "{what} is {len} bytes, shorter than its {HEAD}-byte head")
+            }
+            ReadError::Magic { found } => {
+                write!(f, "{what} begins {found:?}, not its magic {MAGIC:?}")
+            }
+            ReadError::Old { found } => write!(
+                f,
+                "{what} is of version {found}, an older form: none of it is read, and this run writes version {VERSION} at exit (rule 26)"
+            ),
+            ReadError::Version { found } => {
+                write!(f, "{what} is of version {found}; this blaze reads version {VERSION}")
+            }
+            ReadError::TooMany { rows } => {
+                write!(f, "{what} says {rows} rows, past its cap of {MOST_ROWS}")
+            }
+            ReadError::Length { len, want } => {
+                write!(f, "{what} is {len} bytes where its head says {want}: truncated or overlong")
+            }
+            ReadError::Form { found } => write!(
+                f,
+                "{what}'s entry form is {found}, which names no launcher form (0 `unit`, 1 `c-main`, 2 `hosted`)"
+            ),
             ReadError::Personality { found } => {
-                write!(f, "{what}'s personality word is {found}: 0 (none, its symbol all zero) or 1 (one) is read, nothing else")
+                write!(
+                    f,
+                    "{what}'s personality word is {found}: 0 (none, its symbol all zero) or 1 (one) is read, nothing else"
+                )
             }
             ReadError::Twice { symbol } => {
-                write!(f, "{what} holds the symbol {} in two code rows", const_hex::display(&symbol.0))
+                write!(
+                    f,
+                    "{what} holds the symbol {} in two code rows",
+                    const_hex::display(&symbol.0)
+                )
             }
-            ReadError::Kind { row, found } => write!(f, "{what}'s row {row} is of kind {found}: 0 (a code row), 1 (a datum row), 2 (a named row) or 3 (a values row) is read, nothing else"),
-            ReadError::Padding { row } => write!(f, "{what}'s row {row} has bytes past its kind's words that are not zero"),
-            ReadError::Order { row } => write!(f, "{what}'s row {row} is out of its group's order: data, then the statics named ascending, then the values, then the code row"),
-            ReadError::ValuesLength { row, len } => write!(f, "{what}'s values row {row} says {len} bytes: 1 to {VALUES_ROW} is read, nothing else"),
+            ReadError::Kind { row, found } => write!(
+                f,
+                "{what}'s row {row} is of kind {found}: 0 (a code row), 1 (a datum row), 2 (a named row) or 3 (a values row) is read, nothing else"
+            ),
+            ReadError::Padding { row } => {
+                write!(f, "{what}'s row {row} has bytes past its kind's words that are not zero")
+            }
+            ReadError::Order { row } => write!(
+                f,
+                "{what}'s row {row} is out of its group's order: data, then the statics named ascending, then the values, then the code row"
+            ),
+            ReadError::ValuesLength { row, len } => write!(
+                f,
+                "{what}'s values row {row} says {len} bytes: 1 to {VALUES_ROW} is read, nothing else"
+            ),
             ReadError::DatumTwice { symbol } => {
-                write!(f, "{what} holds the datum of static {} in two rows: each datum is sent once a run", const_hex::display(&symbol.0))
+                write!(
+                    f,
+                    "{what} holds the datum of static {} in two rows: each datum is sent once a run",
+                    const_hex::display(&symbol.0)
+                )
             }
-            ReadError::Dangling { rows } => write!(f, "{what} ends with {rows} data or named rows and no code row after them"),
+            ReadError::Dangling { rows } => {
+                write!(f, "{what} ends with {rows} data or named rows and no code row after them")
+            }
         }
     }
 }
@@ -740,7 +849,11 @@ pub(crate) fn read<'b>(bytes: &'b [u8]) -> Result<ListView<'b>, ReadError> {
         found => return Err(ReadError::Personality { found }),
     };
     let line = EntryLine { form, symbol: blaze_code::record::Symbol(entry) };
-    let view = ListView { written: certificate, head: StartHead { line, personality }, rows: &bytes[HEAD..] };
+    let view = ListView {
+        written: certificate,
+        head: StartHead { line, personality },
+        rows: &bytes[HEAD..],
+    };
     // Each row's kind and padding, each group's order, before any row is decoded.
     let mut in_names = false;
     let mut in_values = false;
@@ -797,8 +910,10 @@ pub(crate) fn read<'b>(bytes: &'b [u8]) -> Result<ListView<'b>, ReadError> {
     if open > 0 {
         return Err(ReadError::Dangling { rows: open });
     }
-    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState> = ByHashSet::with_capacity_and_hasher(count as usize, foldhash::fast::FixedState::default());
-    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState> = ByHashSet::with_capacity_and_hasher(count as usize, foldhash::fast::FixedState::default());
+    let mut seen: ByHashSet<[u8; 32], foldhash::fast::FixedState> =
+        ByHashSet::with_capacity_and_hasher(count as usize, foldhash::fast::FixedState::default());
+    let mut data: ByHashSet<[u8; 32], foldhash::fast::FixedState> =
+        ByHashSet::with_capacity_and_hasher(count as usize, foldhash::fast::FixedState::default());
     for group in view.groups() {
         if !seen.insert(group.code().symbol.0) {
             return Err(ReadError::Twice { symbol: group.code().symbol });
@@ -833,7 +948,9 @@ pub(crate) struct GroupView<'b> {
 impl<'b> GroupView<'b> {
     /// What its answer sent the child, in order.
     pub(crate) fn data(&self) -> impl ExactSizeIterator<Item = Datum> + Clone + 'b {
-        self.data.chunks_exact(ROW).map(|row| Datum { symbol: Symbol(word(row, 1)), record: RecordId(word(row, 33)) })
+        self.data
+            .chunks_exact(ROW)
+            .map(|row| Datum { symbol: Symbol(word(row, 1)), record: RecordId(word(row, 33)) })
     }
 
     /// The statics its record and data name, ascending.
@@ -849,7 +966,11 @@ impl<'b> GroupView<'b> {
     /// Its code row.
     pub(crate) fn code(&self) -> Row {
         let row = self.code;
-        Row { symbol: Symbol(word(row, 1)), key: CodeKey(ContentId(word(row, 33))), record: RecordId(word(row, 65)) }
+        Row {
+            symbol: Symbol(word(row, 1)),
+            key: CodeKey(ContentId(word(row, 33))),
+            record: RecordId(word(row, 65)),
+        }
     }
 
     /// Its rows as [`Line`]s, in order: a test's view.
@@ -894,7 +1015,12 @@ impl<'b> ListView<'b> {
             let named = run_of(&rest[data..], RowKind::Named) * ROW;
             let values = run_of(&rest[data + named..], RowKind::Values) * ROW;
             let end = data + named + values;
-            let group = GroupView { data: &rest[..data], named: &rest[data..data + named], values: &rest[data + named..end], code: &rest[end..end + ROW] };
+            let group = GroupView {
+                data: &rest[..data],
+                named: &rest[data..data + named],
+                values: &rest[data + named..end],
+                code: &rest[end..end + ROW],
+            };
             rest = &rest[end + ROW..];
             Some(group)
         })
@@ -1021,7 +1147,10 @@ impl<'b> Symbols<'b> {
     where
         'b: 's,
     {
-        self.view.groups().filter(move |view| closed.contains(&view.code().key.0.0)).map(|view| TodayGroup { view })
+        self.view
+            .groups()
+            .filter(move |view| closed.contains(&view.code().key.0.0))
+            .map(|view| TodayGroup { view })
     }
 }
 
@@ -1049,8 +1178,11 @@ impl core::error::Error for ListError {}
 /// was ever written, or the store let its record go (compaction over the cap keeps a pointer's
 /// newest value, not its target): a hint lost costs a start, and the list is written again at
 /// exit.
-pub(crate) fn held<'m>(lent: &'m Lent<blaze_cas::storage::StoreIo, ::std::alloc::Global>, name: &ListName) -> Result<Option<&'m [u8]>, ListError> {
-    let target = match lent.pointed(ReservedTag::StartList.tag(),&CasKey(name.0)) {
+pub(crate) fn held<'m>(
+    lent: &'m Lent<blaze_cas::storage::StoreIo, ::std::alloc::Global>,
+    name: &ListName,
+) -> Result<Option<&'m [u8]>, ListError> {
+    let target = match lent.pointed(ReservedTag::StartList.tag(), &CasKey(name.0)) {
         Ok(Some(target)) => target,
         Ok(None) | Err(LentError::TargetGone { .. }) => return Ok(None),
         Err(why) => return Err(ListError::Store(why)),
@@ -1070,13 +1202,20 @@ pub(crate) enum Wrote {
 
 /// `bytes` (an [`encode`]d list) as the list `name` points at, unless `held` (what [`held`]
 /// read at the start) is these bytes already: then nothing is written.
-pub(crate) fn write(lent: &Lent<blaze_cas::storage::StoreIo, ::std::alloc::Global>, name: &ListName, held: Option<&[u8]>, bytes: &[u8]) -> Result<Wrote, ListError> {
+pub(crate) fn write(
+    lent: &Lent<blaze_cas::storage::StoreIo, ::std::alloc::Global>,
+    name: &ListName,
+    held: Option<&[u8]>,
+    bytes: &[u8],
+) -> Result<Wrote, ListError> {
     if held == Some(bytes) {
         return Ok(Wrote::Nothing);
     }
     let content = CasKey(ContentId::of(RECORD_DOMAIN, bytes));
-    lent.put(&content, Namespace::LOCAL, ReservedTag::StartList.tag(), bytes).map_err(ListError::Store)?;
-    lent.point(ReservedTag::StartList.tag(),&CasKey(name.0), &content).map_err(ListError::Store)?;
+    lent.put(&content, Namespace::LOCAL, ReservedTag::StartList.tag(), bytes)
+        .map_err(ListError::Store)?;
+    lent.point(ReservedTag::StartList.tag(), &CasKey(name.0), &content)
+        .map_err(ListError::Store)?;
     Ok(Wrote::Written)
 }
 
@@ -1087,7 +1226,12 @@ pub(crate) fn write(lent: &Lent<blaze_cas::storage::StoreIo, ::std::alloc::Globa
 /// whose key has no target the store holds: named by key alone and counted, never dropped
 /// quietly (rule 3); the next run builds them again. A row's record id is a file in the records
 /// folder, not a store record: it is not the store's to keep.
-pub(crate) fn rooted_keys(lent: &Lent<blaze_cas::storage::StoreIo, ::std::alloc::Global>, name: &ListName, bytes: &[u8], out: &mut std::vec::Vec<CasKey>) -> Result<u32, ListError> {
+pub(crate) fn rooted_keys(
+    lent: &Lent<blaze_cas::storage::StoreIo, ::std::alloc::Global>,
+    name: &ListName,
+    bytes: &[u8],
+    out: &mut std::vec::Vec<CasKey>,
+) -> Result<u32, ListError> {
     out.push(CasKey(name.0));
     out.push(CasKey(ContentId::of(RECORD_DOMAIN, bytes)));
     let mut stale = 0u32;
@@ -1109,7 +1253,6 @@ pub(crate) fn rooted_keys(lent: &Lent<blaze_cas::storage::StoreIo, ::std::alloc:
     }
     Ok(stale)
 }
-
 
 /// Round trips, the cap, the certificate's two readings, typed refusals of bad bytes, and the
 /// store's write-nothing-when-equal.

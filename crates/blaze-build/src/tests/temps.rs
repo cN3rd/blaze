@@ -2,10 +2,10 @@
 //! Those needing drop are destroyed in reverse order, with a drop flag under a branch.
 
 use super::{
-    Arm, BinOp, BodyBuf, DROPPED, DROP_IN_PLACE, Edition, Expr, ExprId, G_DROP, Global, I32,
-    ItemKey, List, MAIN, Mutbl, PNode, Pat, PatId, PortableTys, Scrut, Stmt, Subst, test_adts,
-    TestWorld, UNIT, Val, build, build_instance, g_drops, g_lit, g_world, host_address, host_g_drop, match_world,
-    one, run_native_with, scrut_value, variant_pat,
+    Arm, BinOp, BodyBuf, DROP_IN_PLACE, DROPPED, Edition, Expr, ExprId, G_DROP, Global, I32,
+    ItemKey, List, MAIN, Mutbl, PNode, Pat, PatId, PortableTys, Scrut, Stmt, Subst, TestWorld,
+    UNIT, Val, build, build_instance, g_drops, g_lit, g_world, host_address, host_g_drop,
+    match_world, one, run_native_with, scrut_value, test_adts, variant_pat,
 };
 
 /// The shape of `holding_owning`'s buckets in blaze-typeck. Every array includes a parameter
@@ -57,7 +57,10 @@ fn borrowed_array_survives_the_initializer_branch() {
     let base = b.local(buckets);
     let index = b.int(0, None);
     let read = b.index(base, index);
-    let root = b.block(&[Stmt::Let { pat: buckets, ty: Some(ty), init: Some(init), else_: None }], Some(read));
+    let root = b.block(
+        &[Stmt::Let { pat: buckets, ty: Some(ty), init: Some(init), else_: None }],
+        Some(read),
+    );
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(one(&built, &[Val::Int(0)]), 11);
     assert_eq!(one(&built, &[Val::Int(1)]), 22);
@@ -146,7 +149,8 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
         None,
     );
     let mut ground = PortableTys::new();
-    let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let main =
+        build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     // An extended temporary (`let r = &G { x: 6 };`) is built now: see the next test.
 
@@ -168,7 +172,10 @@ fn borrowed_temporaries_drop_at_their_statements_end_in_reverse() {
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(
-            &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop)), (PEEK, host_address::<extern "C" fn(_) -> _>(host_peek))],
+            &[
+                (G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop)),
+                (PEEK, host_address::<extern "C" fn(_) -> _>(host_peek)),
+            ],
             &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)],
         );
         let seen = DROPPED.with(|d| d.borrow().clone());
@@ -270,7 +277,8 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
     // let n = { let a = G { x: 11 }; peek(&G { x: 12 }) };
     let a_init = g_lit(&mut b, 11);
     let p12 = peek_of(&mut b, 12);
-    let n_init = b.block(&[Stmt::Let { pat: a, ty: None, init: Some(a_init), else_: None }], Some(p12));
+    let n_init =
+        b.block(&[Stmt::Let { pat: a, ty: None, init: Some(a_init), else_: None }], Some(p12));
     // let i = 0; while peek(&G { x: 13 }) + i < 15 { peek(&G { x: 14 }); i += 1; }
     let i_init = b.int(0, None);
     let p13 = peek_of(&mut b, 13);
@@ -282,8 +290,12 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
     let i_e = b.local(i);
     let one = b.int(1, None);
     let inc = b.e(Expr::AssignOp { op: BinOp::Add, lhs: i_e, rhs: one });
-    let lp = b.while_(cond, &[Stmt::Expr { expr: p14, semi: true }, Stmt::Expr { expr: inc, semi: true }]);
-    let let_ = |pat: PatId, init: ExprId| Stmt::Let { pat, ty: None, init: Some(init), else_: None };
+    let lp = b.while_(
+        cond,
+        &[Stmt::Expr { expr: p14, semi: true }, Stmt::Expr { expr: inc, semi: true }],
+    );
+    let let_ =
+        |pat: PatId, init: ExprId| Stmt::Let { pat, ty: None, init: Some(init), else_: None };
     let root = b.block(
         &[
             let_(r, r_init),
@@ -298,7 +310,8 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
         None,
     );
     let mut ground = PortableTys::new();
-    let main = build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
+    let main =
+        build_instance(&w, &b, MAIN, root, &[], &mut ground).unwrap_or_else(|e| panic!("{e}"));
 
     #[cfg(target_arch = "aarch64")]
     {
@@ -318,7 +331,10 @@ fn temporaries_drop_where_their_scope_ends_extended_ones_at_the_block_end_flagge
             .unwrap_or_else(|e| panic!("{e}"));
         DROPPED.with(|d| d.borrow_mut().clear());
         run_native_with(
-            &[(G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop)), (PEEK, host_address::<extern "C" fn(_) -> _>(host_peek))],
+            &[
+                (G_DROP, host_address::<extern "C" fn(_) -> _>(host_g_drop)),
+                (PEEK, host_address::<extern "C" fn(_) -> _>(host_peek)),
+            ],
             &[(DROP_IN_PLACE, Some(args), &glue), (MAIN, None, &main)],
         );
         let seen = DROPPED.with(|d| d.borrow().clone());

@@ -72,8 +72,12 @@ fn world() -> (Fx, Items) {
 
     let io = fx.list(&[u8_, u16_]);
     let rust_ptr = fx.ty(PNode::FnPtr(io, FnPtrHeader::RUST));
-    let c_ptr = fx.ty(PNode::FnPtr(io, FnPtrHeader { abi: Abi::C, safety: Safety::Safe, c_variadic: false }));
-    let sysv_ptr = fx.ty(PNode::FnPtr(io, FnPtrHeader { abi: Abi::SysV64, safety: Safety::Safe, c_variadic: false }));
+    let c_ptr = fx
+        .ty(PNode::FnPtr(io, FnPtrHeader { abi: Abi::C, safety: Safety::Safe, c_variadic: false }));
+    let sysv_ptr = fx.ty(PNode::FnPtr(
+        io,
+        FnPtrHeader { abi: Abi::SysV64, safety: Safety::Safe, c_variadic: false },
+    ));
     let with_rust = fx.func("with_rust", 0, &[rust_ptr], unit, Vec::new());
     let with_c = fx.func("with_c", 0, &[c_ptr], unit, Vec::new());
     let with_sysv = fx.func("with_sysv", 0, &[sysv_ptr], unit, Vec::new());
@@ -108,7 +112,12 @@ fn only_rust_abi_fn_pointers_are_fn() {
         let unsatisfied = c.diags.iter().filter(|d| d.code == DiagCode::Unsatisfied).count();
         // A refused pointer fails the `Fn` bound and its `Output` projection (E0277 rows at one
         // range, as for a refused fn item in fn_traits.rs); nothing but E0277 is reported.
-        assert_eq!((unsatisfied > 0, c.diags.len() == unsatisfied), (refused, true), "apply(f) in {owner:?}: {:?}", c.diags);
+        assert_eq!(
+            (unsatisfied > 0, c.diags.len() == unsatisfied),
+            (refused, true),
+            "apply(f) in {owner:?}: {:?}",
+            c.diags
+        );
     }
 }
 
@@ -131,7 +140,12 @@ fn only_rust_abi_fn_items_are_fn() {
         let root = b.block(&[s], None);
         let c = check_body(&fx, &b, it.main, root, Plant::None, InferPlant::None);
         let unsatisfied = c.diags.iter().filter(|d| d.code == DiagCode::Unsatisfied).count();
-        assert_eq!((unsatisfied > 0, c.diags.len() == unsatisfied), (refused, true), "apply({name}): {:?}", c.diags);
+        assert_eq!(
+            (unsatisfied > 0, c.diags.len() == unsatisfied),
+            (refused, true),
+            "apply({name}): {:?}",
+            c.diags
+        );
     }
 }
 
@@ -145,7 +159,8 @@ fn deref_target_controls_pointer_call_safety() {
         fx.lang(LangItem::Deref, deref);
         let unit = fx.unit();
         let io = fx.list(&[unit]);
-        let ptr = fx.ty(PNode::FnPtr(io, FnPtrHeader { abi: Abi::Rust, safety, c_variadic: false }));
+        let ptr =
+            fx.ty(PNode::FnPtr(io, FnPtrHeader { abi: Abi::Rust, safety, c_variadic: false }));
         let wrapper = fx.strukt("Wrapper", 0, &[]);
         let ty = fx.adt(wrapper, &[]);
         fx.imp("impl Deref for Wrapper", 0, ty, Some((deref, &[])), &[("Target", ptr)], Vec::new());

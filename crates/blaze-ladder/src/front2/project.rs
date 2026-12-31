@@ -8,28 +8,30 @@
 //!
 //! "Own" is the program's crate, index 0 of `names` ([`super::Front2::new`]'s convention).
 
-use blaze_ids::id::ItemKey as LibKey;
 use blaze_ids::ContentId;
+use blaze_ids::id::ItemKey as LibKey;
 use blaze_scope::body_macros::Prepares;
+use blaze_scope::resolve::Names;
 use std::boxed::Box as CapBox;
 use std::string::String;
 use std::vec::Vec;
-use blaze_scope::resolve::Names;
 
 use super::Front2;
 use super::FrontError;
-use super::tables::cost::{Cost, Part};
 use super::body::{Body, BodyError};
-use super::lower_made::{LowerTarget, lower_made};
 use super::buckets::Buckets;
-use super::check::{CheckFail, Records, BuildOrder, eval_len};
+use super::check::{BuildOrder, CheckFail, Records, eval_len};
 use super::consts::{ConstFail, Consts};
 use super::heads::{HeadError, Store, Want};
 use super::keys::{MemberKind, checker_of};
-use super::project_records::{BodySource, ByChain, ChainError, ChainOf, Listed, index_by_chain, list_bodies};
+use super::lower_made::{LowerTarget, lower_made};
+use super::project_records::{
+    BodySource, ByChain, ChainError, ChainOf, Listed, index_by_chain, list_bodies,
+};
 use super::reads::{Asked, BodyReads, Reach, ReadsError};
 use super::source::{self, NamesSource};
 use super::spell::Spelling;
+use super::tables::cost::{Cost, Part};
 use super::types::Why;
 use super::world_items::Gap;
 use crate::refusal::SourceFile;
@@ -157,7 +159,9 @@ impl Refused {
             Refused::Container(_) => "container head refused",
             Refused::MemberNotFiled => "member not filed",
             Refused::MemberHead(_) => "member head refused",
-            Refused::Length(ConstFail::RequiredBody { .. }) => "a constant required by this body was refused",
+            Refused::Length(ConstFail::RequiredBody { .. }) => {
+                "a constant required by this body was refused"
+            }
             Refused::Length(_) => "array length constant refused",
             Refused::Lengths => "too many array length constants",
             Refused::Check(_) => "check stopped",
@@ -231,14 +235,24 @@ impl<'n> ProjectWorld<'n> {
     /// The world over `names` (the program's crate at index 0, its files `user`), its frame
     /// the caller's, alive for the command; `alloc` is `'static` because the head store's
     /// tables are (`Store::new`).
-    pub fn new(names: &'n Names<'n>, frame: &'n crate::front2::locals::LocalSources, user: &[SourceFile<'_>]) -> Result<ProjectWorld<'n>, FrontError> {
-
+    pub fn new(
+        names: &'n Names<'n>,
+        frame: &'n crate::front2::locals::LocalSources,
+        user: &[SourceFile<'_>],
+    ) -> Result<ProjectWorld<'n>, FrontError> {
         let front = Front2::new(names, frame, user)?;
         let mut store = Store::new(front.index.lang("sized"), frame);
         store.pointers = super::receiver::Pointers::find(&front.index, front.resolver);
         let prepared = front.frame.prepares();
         store.prepared = Some(prepared);
-        Ok(ProjectWorld { front, store, buckets: None, consts: Consts::new(), prepared, by_chain: None })
+        Ok(ProjectWorld {
+            front,
+            store,
+            buckets: None,
+            consts: Consts::new(),
+            prepared,
+            by_chain: None,
+        })
     }
 }
 
@@ -247,14 +261,24 @@ impl<'n> ProjectWorld<'n, &'n source::Records<'n>> {
     /// crate at index 0): `Front2::from_records`, which reads only the lang rows of
     /// `lang_crates`. What a record could not answer is in `records.errors()`: read it after
     /// each body, a verdict over a log that is not empty is void.
-    pub fn from_records(records: &'n source::Records<'n>, frame: &'n crate::front2::locals::LocalSources, lang_crates: &[usize]) -> Result<ProjectWorld<'n, &'n source::Records<'n>>, FrontError> {
-
+    pub fn from_records(
+        records: &'n source::Records<'n>,
+        frame: &'n crate::front2::locals::LocalSources,
+        lang_crates: &[usize],
+    ) -> Result<ProjectWorld<'n, &'n source::Records<'n>>, FrontError> {
         let front = Front2::from_records(records, frame, lang_crates)?;
         let mut store = Store::new(front.index.lang("sized"), frame);
         store.pointers = super::receiver::Pointers::find(&front.index, front.resolver);
         let prepared = front.frame.prepares();
         store.prepared = Some(prepared);
-        Ok(ProjectWorld { front, store, buckets: None, consts: Consts::new(), prepared, by_chain: None })
+        Ok(ProjectWorld {
+            front,
+            store,
+            buckets: None,
+            consts: Consts::new(),
+            prepared,
+            by_chain: None,
+        })
     }
 }
 
@@ -285,7 +309,10 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// of bodies so each body leaves 0 bytes in `front.frame` for `Prepares` and macro definitions
     /// are compiled once per stretch instead of leaked per body. When `prepared` is `None`,
     /// allocates a fresh `Prepares` in `front.frame`.
-    pub(crate) fn over_with(front: Front2<'n, S>, prepared: Option<&'n Prepares>) -> ProjectWorld<'n, S> {
+    pub(crate) fn over_with(
+        front: Front2<'n, S>,
+        prepared: Option<&'n Prepares>,
+    ) -> ProjectWorld<'n, S> {
         Self::over_with_pointers(front, prepared, None)
     }
 
@@ -296,15 +323,22 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         prepared: Option<&'n Prepares>,
         pointers: Option<super::receiver::Pointers>,
     ) -> ProjectWorld<'n, S> {
-
         let mut store = Store::new(front.index.lang("sized"), front.frame);
-        store.pointers = pointers.unwrap_or_else(|| super::receiver::Pointers::find(&front.index, front.resolver));
+        store.pointers = pointers
+            .unwrap_or_else(|| super::receiver::Pointers::find(&front.index, front.resolver));
         let prepared = match prepared.or(store.prepared) {
             Some(prepared) => prepared,
             None => front.frame.prepares(),
         };
         store.prepared = Some(prepared);
-        ProjectWorld { front, store, buckets: None, consts: Consts::new(), prepared, by_chain: None }
+        ProjectWorld {
+            front,
+            store,
+            buckets: None,
+            consts: Consts::new(),
+            prepared,
+            by_chain: None,
+        }
     }
 
     /// As [`ProjectWorld::over_with_pointers`], reusing an already-populated stretch [`Store`]
@@ -317,7 +351,6 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         buckets: Option<Buckets>,
         prepared: Option<&'n Prepares>,
     ) -> ProjectWorld<'n, S> {
-
         let prepared = match prepared.or(store.prepared) {
             Some(prepared) => prepared,
             None => front.frame.prepares(),
@@ -329,7 +362,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Consumes this per-body world, dropping its per-body `Buckets` answer tables and `Consts`,
     /// and returning its reusable [`Store`], [`super::keys::Keys`], and underlying
     /// [`super::buckets::BucketIndex`] (when buckets were initialized).
-    pub(super) fn into_store_and_keys(self) -> (Store<'n>, super::keys::Keys, Option<super::buckets::BucketIndex>) {
+    pub(super) fn into_store_and_keys(
+        self,
+    ) -> (Store<'n>, super::keys::Keys, Option<super::buckets::BucketIndex>) {
         let bucket_index = self.buckets.map(Buckets::into_index);
         (self.store, self.front.keys, bucket_index)
     }
@@ -357,7 +392,10 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 
     /// How the store's world meets a head it lacks (front2 asks.rs, D161 step 3's seam): under
     /// `Once` the store's board is made now, from the store's per-body work allocator.
-    pub(crate) fn set_asks(&mut self, met: super::asks::AsksMet) -> Result<(), blaze_core::claim_table::ClaimError> {
+    pub(crate) fn set_asks(
+        &mut self,
+        met: super::asks::AsksMet,
+    ) -> Result<(), blaze_core::claim_table::ClaimError> {
         self.store.asks = super::asks::Asks::of(met)?;
         Ok(())
     }
@@ -374,9 +412,15 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     }
 
     /// The text reads for this body task. The engine places these on the defining files.
-    pub(crate) fn take_const_texts(&mut self) -> Result<Vec<super::tables::recorder::TableRead>, super::tables::recorder::ReadsFull> {
+    pub(crate) fn take_const_texts(
+        &mut self,
+    ) -> Result<Vec<super::tables::recorder::TableRead>, super::tables::recorder::ReadsFull> {
         // Without a recorder no reads can be certified. Report zero capacity to refuse the task.
-        let reads = self.store.maps.const_text_reads.take()
+        let reads = self
+            .store
+            .maps
+            .const_text_reads
+            .take()
             .ok_or(super::tables::recorder::ReadsFull { most: 0 })?;
         reads.distinct().map(|(keys, _)| keys)
     }
@@ -385,7 +429,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// checker key, in the store's order (callers sort): what a body's own store made for it.
     pub(crate) fn each_held_head(&self, f: &mut dyn FnMut(u128)) {
         let s = &self.store;
-        s.fns.keys().chain(s.adts.keys()).chain(s.impls.keys()).chain(s.trait_defs.loaded_keys()).chain(s.ctors.keys()).for_each(|k| f(k.0));
+        s.fns
+            .keys()
+            .chain(s.adts.keys())
+            .chain(s.impls.keys())
+            .chain(s.trait_defs.loaded_keys())
+            .chain(s.ctors.keys())
+            .for_each(|k| f(k.0));
     }
 
     /// Each library item directly referenced by the own-crate items in `own` (their supertraits,
@@ -393,11 +443,7 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// or trait alias expanded while building those heads. Unlike [`Self::each_held_head`], this
     /// excludes compiler-synthesized lang-item supertraits (e.g. `MetaSized`/`PointeeSized`
     /// implied by `Sized`) unless an item in `own` names them directly.
-    pub fn each_own_referenced_lib_item(
-        &self,
-        own: &[LibKey],
-        f: &mut dyn FnMut(LibKey),
-    ) {
+    pub fn each_own_referenced_lib_item(&self, own: &[LibKey], f: &mut dyn FnMut(LibKey)) {
         let s = &self.store;
         let view = s.tys.view();
         let mut work = Vec::new();
@@ -418,7 +464,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 for &t in sig.inputs.iter() {
                     work.push(t);
                 }
-                { work.push(sig.output); }
+                {
+                    work.push(sig.output);
+                }
             }
         };
 
@@ -442,7 +490,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 if let Some(tr) = imp.trait_ {
                     emit_ck(tr, f);
                 }
-                { work.push(imp.self_ty); }
+                {
+                    work.push(imp.self_ty);
+                }
                 push_list(imp.trait_args.list(), &mut work);
                 for &(_, mk) in imp.fns.iter() {
                     push_fn(mk, &mut work);
@@ -491,7 +541,11 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 | PNode::Dynamic(l)
                 | PNode::Closure { args: l, .. }
                 | PNode::Coroutine { args: l, .. } => push_list(l, &mut work),
-                PNode::Ref(_, t) | PNode::OutRef(t) | PNode::Ptr(_, t) | PNode::Slice(t) | PNode::ConstValue { ty: t, .. } => {
+                PNode::Ref(_, t)
+                | PNode::OutRef(t)
+                | PNode::Ptr(_, t)
+                | PNode::Slice(t)
+                | PNode::ConstValue { ty: t, .. } => {
                     work.push(t);
                 }
                 PNode::Array(a, b) | PNode::Future(_, a, b) => {
@@ -559,7 +613,11 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// (`blaze_zir::item_chain(&outline, item, text)`): one binary search in
     /// [`ProjectWorld::chains`]. `Ok(None)`: no body of that file has that chain.
     /// `Err(ChainError::Ambiguous { .. })`: multiple module mounts share that `(file, chain)`.
-    pub fn body_by_chain(&mut self, file: u32, chain: ContentId) -> Result<Option<BodyRef<'n>>, ChainError<'n>> {
+    pub fn body_by_chain(
+        &mut self,
+        file: u32,
+        chain: ContentId,
+    ) -> Result<Option<BodyRef<'n>>, ChainError<'n>> {
         self.chains()?.get(file, chain)
     }
 
@@ -568,7 +626,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     pub fn body_key(&self, body: BodyRef<'n>) -> Option<blaze_typeck::ItemKey> {
         match body {
             BodyRef::Free(lib) => Some(checker_of(lib)),
-            BodyRef::Member { container, kind, name, .. } => self.front.keys.filed_member(checker_of(container), kind, name),
+            BodyRef::Member { container, kind, name, .. } => {
+                self.front.keys.filed_member(checker_of(container), kind, name)
+            }
         }
     }
 
@@ -591,7 +651,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Path-independent questions can be replayed in the recorded owner's
     /// module without lowering its body. A queried trait need not own a body.
     pub(super) fn replay_head_reads(
-        &self, item: blaze_typeck::ItemKey, kept: &blaze_typeck::ReadList
+        &self,
+        item: blaze_typeck::ItemKey,
+        kept: &blaze_typeck::ReadList,
     ) -> Result<blaze_typeck::Replay, blaze_typeck::ResolveError> {
         let empty_tys = blaze_typeck::PortableTys::new();
         let view = blaze_typeck::BodyView {
@@ -665,7 +727,8 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             &asked,
             &asked_gaps,
             |world| blaze_typeck::replay(world, &view, kept),
-        )?.map_err(blaze_typeck::ResolveError::Check)
+        )?
+        .map_err(blaze_typeck::ResolveError::Check)
     }
 
     /// Checks one body: lowered, its heads made (an array length's constant evaluated as met),
@@ -680,9 +743,10 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     pub fn check(&mut self, body: BodyRef<'n>) -> BodyVerdict {
         let mut reads = Vec::new();
         let mut decision: Option<super::stalled_goals::Decision> = None;
-        let mut verdict = self.check_then(body, super::stalled_goals::Stalls::Decide, |r, lowered, done| {
-            decision = Some(super::borrows::witness_and_decide(r, lowered, done, &mut reads));
-        });
+        let mut verdict =
+            self.check_then(body, super::stalled_goals::Stalls::Decide, |r, lowered, done| {
+                decision = Some(super::borrows::witness_and_decide(r, lowered, done, &mut reads));
+            });
         // What the witness lowering and the decision read, in the body's read list (rule 21).
         super::borrow_reads::file_borrow_reads(&mut verdict, &reads);
         if let Some(decision) = decision {
@@ -698,7 +762,12 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// `stalls`: what the check does with an auto-trait goal of an async block's future that
     /// fails only on its superset interior (front2 stalled_goals.rs): `Decide` only for a `then`
     /// that decides every stalled row (`check_borrows`).
-    pub(super) fn check_then<F>(&mut self, body: BodyRef<'n>, stalls: super::stalled_goals::Stalls, then: F) -> BodyVerdict
+    pub(super) fn check_then<F>(
+        &mut self,
+        body: BodyRef<'n>,
+        stalls: super::stalled_goals::Stalls,
+        then: F,
+    ) -> BodyVerdict
     where
         F: FnOnce(&mut Records<'_, 'n, S>, &Body<'n>, &blaze_typeck::Checked<'static>),
     {
@@ -755,7 +824,13 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                         text.push_str(&e.path);
                         text.push_str("!`: ");
                         text.push_str(&e.why);
-                        verdict.diagnostics.push(BodyDiagnostic { code: "", text, start: e.at.start, end: e.at.end, notes: Vec::new() });
+                        verdict.diagnostics.push(BodyDiagnostic {
+                            code: "",
+                            text,
+                            start: e.at.start,
+                            end: e.at.end,
+                            notes: Vec::new(),
+                        });
                     }
                 }
                 verdict.diagnostics.sort_by_key(|d| (d.start, d.end, d.code));
@@ -766,9 +841,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
             // there, never a refusal ([`lowering_errors`]). A lowering with any other finding
             // (a construct not lowered yet, a macro call not taken, the fn cfg'd out) stays a
             // refusal. As above, `reads` stays `None`.
-            Err(Refused::Lower(BodyError::Lowered { findings, .. })) if findings.iter().all(|f| matches!(
-                f, super::body::BodyFinding::Diag { .. }
-            )) => {
+            Err(Refused::Lower(BodyError::Lowered { findings, .. }))
+                if findings.iter().all(|f| matches!(f, super::body::BodyFinding::Diag { .. })) =>
+            {
                 lowering_errors(&findings, &mut verdict);
                 return verdict;
             }
@@ -779,7 +854,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         };
         drop(lowering);
         if !lowered.typeck.inline_fors.is_empty() {
-            if let Err(err) = super::inline_for::expand_concrete_body(&mut r, prepared, &mut lowered) {
+            if let Err(err) =
+                super::inline_for::expand_concrete_body(&mut r, prepared, &mut lowered)
+            {
                 match err {
                     CheckFail::Diags { owner, diags, filed } => {
                         check_diagnostics(&r, &lowered, owner, &diags, &filed, &mut verdict);
@@ -821,40 +898,79 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         let rounds = Cost::enter(cost, Part::Rounds);
         let checked = {
             let scope = lowered.scope(&spell);
-            super::body_reads::check_body_filed_with_report(&mut r, &*lowered, &scope, None, Some(&mut asked), stalls)
+            super::body_reads::check_body_filed_with_report(
+                &mut r,
+                &*lowered,
+                &scope,
+                None,
+                Some(&mut asked),
+                stalls,
+            )
         };
         drop(rounds);
         let _reads = Cost::enter(cost, Part::Reads);
         // The buckets as the check left them: what each impl question read, per crate, kept to
         // the crates the body sees (its check world's, `Reveal::InBody`: buckets.rs `Seen`).
-        let seen = super::buckets::Seen::of_checked_body(r.names, lowered.module).map_err(ReadsError::Unseen);
+        let seen = super::buckets::Seen::of_checked_body(r.names, lowered.module)
+            .map_err(ReadsError::Unseen);
         let buckets = r.buckets.as_ref();
         let whole = |list: &blaze_typeck::ReadList| -> Result<BodyReads, ReadsError> {
             let buckets = match buckets {
                 Some(b) => Some((b, seen?)),
                 None => None,
             };
-            let rows = super::reads::facts_with_buckets(list.questions(), Some(list.rows.column::<1>()), module, written.paths, written.segments, buckets)?;
+            let rows = super::reads::facts_with_buckets(
+                list.questions(),
+                Some(list.rows.column::<1>()),
+                module,
+                written.paths,
+                written.segments,
+                buckets,
+            )?;
             Ok(BodyReads { rows, reach: Reach::Whole })
         };
         verdict.facts = match (&checked, &asked.finished) {
             (Ok((_, filed, _)), _) => whole(&filed.reads),
             (Err(_), Some(list)) => whole(list),
             (Err(_), None) => match buckets {
-                Some(b) => seen.and_then(|seen| super::reads::facts_with_buckets(&asked.questions, None, module, written.paths, written.segments, Some((b, seen)))),
-                None => super::reads::facts_with_buckets(&asked.questions, None, module, written.paths, written.segments, None),
+                Some(b) => seen.and_then(|seen| {
+                    super::reads::facts_with_buckets(
+                        &asked.questions,
+                        None,
+                        module,
+                        written.paths,
+                        written.segments,
+                        Some((b, seen)),
+                    )
+                }),
+                None => super::reads::facts_with_buckets(
+                    &asked.questions,
+                    None,
+                    module,
+                    written.paths,
+                    written.segments,
+                    None,
+                ),
             }
             .map(|rows| BodyReads { rows, reach: Reach::Asked }),
         };
         if let Ok(list) = &verdict.facts {
-            if list.reach == Reach::Whole && matches!(checked, Ok(_) | Err(CheckFail::Diags { .. })) {
+            if list.reach == Reach::Whole && matches!(checked, Ok(_) | Err(CheckFail::Diags { .. }))
+            {
                 verdict.reads = Some(list.digest());
             }
         }
         match checked {
             Ok((mut done, _, report)) => {
                 for d in done.diags.iter() {
-                    let about = super::check::diag_about(&r, &spell, done.types.view(), &written, d, &done.why);
+                    let about = super::check::diag_about(
+                        &r,
+                        &spell,
+                        done.types.view(),
+                        &written,
+                        d,
+                        &done.why,
+                    );
                     verdict.diagnostics.push(BodyDiagnostic {
                         code: d.code.code(),
                         text: str::to_owned(&about),
@@ -872,10 +988,18 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                     let at = u.at();
                     let text = match *u {
                         blaze_typeck::Undecided::TargetFeatureCall { callee, .. } => {
-                            std::fmt::format(format_args!("the call of `{}` is not checked for `unsafe`", super::check::item_shown(&r, callee)))
+                            std::fmt::format(format_args!(
+                                "the call of `{}` is not checked for `unsafe`",
+                                super::check::item_shown(&r, callee)
+                            ))
                         }
                     };
-                    verdict.undecided.push(BodyUndecided { cause: u.says(), text, start: at.start, end: at.end });
+                    verdict.undecided.push(BodyUndecided {
+                        cause: u.says(),
+                        text,
+                        start: at.start,
+                        end: at.end,
+                    });
                 }
                 if done.diags.is_empty() {
                     // Keep the full type verdict and reads above. Runtime effects,
@@ -915,7 +1039,12 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
     /// Rebuilds the lowering and the store facts a clean checked record's consumers need,
     /// without running the root body's type check. The caller has verified the record's
     /// identity and type-read certificate against this world's inputs.
-    pub(super) fn check_from_checked_then<F>(&mut self, body: BodyRef<'n>, checked: &blaze_typeck::Checked<'_>, then: F) -> Option<BodyVerdict>
+    pub(super) fn check_from_checked_then<F>(
+        &mut self,
+        body: BodyRef<'n>,
+        checked: &blaze_typeck::Checked<'_>,
+        then: F,
+    ) -> Option<BodyVerdict>
     where
         F: FnOnce(&mut Records<'_, 'n, S>, &Body<'n>, &blaze_typeck::Checked<'_>),
     {
@@ -969,7 +1098,9 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
         // back to a full check whenever any such item head cannot be ensured.
         let mut ensure_or_bail = |key: blaze_typeck::ItemKey| -> bool {
             if !r.store.fns.contains_key(&key) && !r.store.ctors.contains_key(&key) {
-                if r.keys.library_in(r.names, key).is_none_or(|lib| r.store.ensure(r.names, r.keys, super::heads::Want::Head(lib)).is_err()) {
+                if r.keys.library_in(r.names, key).is_none_or(|lib| {
+                    r.store.ensure(r.names, r.keys, super::heads::Want::Head(lib)).is_err()
+                }) {
                     return false;
                 }
                 if !r.store.fns.contains_key(&key) && !r.store.ctors.contains_key(&key) {
@@ -989,7 +1120,10 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
                 if !ensure_or_bail(key) {
                     return None;
                 }
-            } else if matches!(*node, blaze_typeck::PNode::FnPtr(..) | blaze_typeck::PNode::Dynamic(_)) {
+            } else if matches!(
+                *node,
+                blaze_typeck::PNode::FnPtr(..) | blaze_typeck::PNode::Dynamic(_)
+            ) {
                 has_value_callable = true;
             }
         }
@@ -1030,15 +1164,20 @@ impl<'n, S: BodySource<'n>> ProjectWorld<'n, S> {
 /// ranges belong to the declaration. Anchor the verdict at the caller's
 /// start and keep the declaration and expansion location in the message.
 fn check_diagnostics<'n, S: NamesSource<'n>>(
-    r: &Records<'_, 'n, S>, body: &Body<'_>, owner: Ck,
+    r: &Records<'_, 'n, S>,
+    body: &Body<'_>,
+    owner: Ck,
     diags: &[(blaze_typeck::DiagCode, blaze_typeck::Range, std::boxed::Box<str>)],
-    filed: &[super::expansion_origin::Filed], verdict: &mut BodyVerdict,
+    filed: &[super::expansion_origin::Filed],
+    verdict: &mut BodyVerdict,
 ) {
     let declaration = (owner != body.owner).then(|| super::check::item_shown(r, owner));
     let file_start = declaration.as_ref().and_then(|_| {
         let head = r.store.fns.get(&owner)?;
         let place = r.names.place_of(head.lib)?;
-        let (blaze_scope::resolve::At::File(file), start) = r.names.item_start(head.lib)? else { return None };
+        let (blaze_scope::resolve::At::File(file), start) = r.names.item_start(head.lib)? else {
+            return None;
+        };
         let offset = if head.container.is_some() {
             every_body::offset_in(r.names.text_of(head.lib)?.text, head.text)?
         } else {
@@ -1053,26 +1192,38 @@ fn check_diagnostics<'n, S: NamesSource<'n>>(
                 let text = match file_start {
                     Some((path, base)) => std::fmt::format(format_args!(
                         "{about}\n  declared in `{name}` at {path} bytes {}..{}",
-                        u64::from(base) + u64::from(at.start), u64::from(base) + u64::from(at.end),
+                        u64::from(base) + u64::from(at.start),
+                        u64::from(base) + u64::from(at.end),
                     )),
                     None => std::fmt::format(format_args!(
-                        "{about}\n  declared in `{name}` at item bytes {}..{}", at.start, at.end,
+                        "{about}\n  declared in `{name}` at item bytes {}..{}",
+                        at.start, at.end,
                     )),
                 };
                 (0, 0, text)
             }
         };
-        if let Some(place) = filed.get(i).filter(|p| !matches!(p, super::expansion_origin::Filed::Own)) {
-            std::fmt::write(&mut text, format_args!("\n  {place}")).expect("formatting into a String");
+        if let Some(place) =
+            filed.get(i).filter(|p| !matches!(p, super::expansion_origin::Filed::Own))
+        {
+            std::fmt::write(&mut text, format_args!("\n  {place}"))
+                .expect("formatting into a String");
         }
         verdict.diagnostics.push(BodyDiagnostic {
-            code: code.code(), text, start, end, notes: Vec::new(),
+            code: code.code(),
+            text,
+            start,
+            end,
+            notes: Vec::new(),
         });
     }
 }
 
 /// A typed lint's finding with its words, each item named by its path (rule 19).
-fn lint_finding<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck::TypedFinding) -> BodyLintFinding {
+fn lint_finding<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    f: &blaze_typeck::TypedFinding,
+) -> BodyLintFinding {
     let at = f.at();
     let mut text = String::new();
     let show_item = |text: &mut String, k: blaze_typeck::ItemKey| {
@@ -1100,7 +1251,13 @@ fn lint_finding<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck
             text.push_str(&super::check::unsafe_op_shown(r, op));
             text.push_str(" is unsafe and requires unsafe block (the body of an `unsafe fn` is no unsafe block in edition 2024)");
         }
-        blaze_typeck::TypedFinding::CapabilityInSansIo { adt, capability, via_adt, borrowed, .. } => {
+        blaze_typeck::TypedFinding::CapabilityInSansIo {
+            adt,
+            capability,
+            via_adt,
+            borrowed,
+            ..
+        } => {
             show_item(&mut text, adt);
             text.push_str(" is defined in `#![blaze::sans_io]` and ");
             if borrowed {
@@ -1114,7 +1271,9 @@ fn lint_finding<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck
                 text.push_str(" transitively through ");
                 show_item(&mut text, via);
             }
-            text.push_str(": pass capabilities as method arguments instead of storing them in sans-IO data");
+            text.push_str(
+                ": pass capabilities as method arguments instead of storing them in sans-IO data",
+            );
         }
         blaze_typeck::TypedFinding::LocalBorrowAcrossDo { .. } => {
             text.push_str(
@@ -1129,7 +1288,14 @@ fn lint_finding<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck
                  sans-IO cores must return requests synchronously for a `#![blaze::driver]` to execute",
             );
         }
-        blaze_typeck::TypedFinding::CoarseKeyInItemQuery { func, param_index, coarse_adt, via_adt, borrowed, .. } => {
+        blaze_typeck::TypedFinding::CoarseKeyInItemQuery {
+            func,
+            param_index,
+            coarse_adt,
+            via_adt,
+            borrowed,
+            ..
+        } => {
             use core::fmt::Write as _;
             show_item(&mut text, func);
             let _ = write!(text, " is marked `#[blaze::item_query]` and parameter #{param_index} ");
@@ -1152,8 +1318,8 @@ fn lint_finding<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, f: &blaze_typeck
 
 #[test]
 fn local_non_exhaustive_enum_requires_named_variants() {
-    use crate::crates::{Inputs, Toolchain, UserCrate};
     use super::reads::FactKind;
+    use crate::crates::{Inputs, Toolchain, UserCrate};
 
     let source = r#"#![feature(no_core, lang_items)]
         #![no_core]
@@ -1171,7 +1337,10 @@ fn local_non_exhaustive_enum_requires_named_variants() {
     let root = "/states/src/lib.rs";
     let files = [(root.to_owned(), source.to_owned())];
     let user = UserCrate {
-        name: "states", dir: "/states/", root, files: &files,
+        name: "states",
+        dir: "/states/",
+        root,
+        files: &files,
         edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "edition"),
         panic: blaze_build::Panic::Abort,
     };
@@ -1183,7 +1352,9 @@ fn local_non_exhaustive_enum_requires_named_variants() {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "project world");
     let named = |name: &str| {
         crate::must_some(
-            names.items(0).find_map(|(k, _, _)| (names.item_text(k)?.name == Some(name)).then_some(k)),
+            names
+                .items(0)
+                .find_map(|(k, _, _)| (names.item_text(k)?.name == Some(name)).then_some(k)),
             name,
         )
     };
@@ -1213,12 +1384,20 @@ fn local_non_exhaustive_enum_requires_named_variants() {
 /// [`lower`], boxed in `alloc` in a frame of its own ([`ProjectWorld::check_then`]'s frame
 /// holds the box's two words, not the body).
 #[inline(never)]
-fn lower_boxed<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares, body: BodyRef<'n>) -> Result<CapBox<Body<'n>>, Refused> {
+fn lower_boxed<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    prepared: &Prepares,
+    body: BodyRef<'n>,
+) -> Result<CapBox<Body<'n>>, Refused> {
     let body = lower(r, prepared, body)?;
     Ok({ CapBox::new(body) })
 }
 
-fn lower<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares, body: BodyRef<'n>) -> Result<Body<'n>, Refused> {
+fn lower<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    prepared: &Prepares,
+    body: BodyRef<'n>,
+) -> Result<Body<'n>, Refused> {
     let target = match body {
         BodyRef::Free(lib) => LowerTarget::Free(lib),
         BodyRef::Member { container, is_trait, kind, name } => {
@@ -1230,7 +1409,9 @@ fn lower<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares
                     match r.store.ensure(r.names, r.keys, w) {
                         Ok(()) => return Ok(()),
                         Err(error) => {
-                            let Some(c) = error.need_const() else { return Err(Refused::Container(error)) };
+                            let Some(c) = error.need_const() else {
+                                return Err(Refused::Container(error));
+                            };
                             if lens >= MOST_LENS {
                                 return Err(Refused::Lengths);
                             }
@@ -1240,11 +1421,18 @@ fn lower<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, prepared: &Prepares
                     }
                 }
             };
-            let wants: &[Want] = if is_trait { &[Want::Head(container), Want::Members(container)] } else { &[Want::Impl(container)] };
+            let wants: &[Want] = if is_trait {
+                &[Want::Head(container), Want::Members(container)]
+            } else {
+                &[Want::Impl(container)]
+            };
             for &w in wants {
                 made(&mut *r, w)?;
             }
-            let k = r.keys.filed_member(checker_of(container), kind, name).ok_or(Refused::MemberNotFiled)?;
+            let k = r
+                .keys
+                .filed_member(checker_of(container), kind, name)
+                .ok_or(Refused::MemberNotFiled)?;
             // An impl's fn's signature is its own want (heads.rs `Want::MemberFn`), never made
             // with its impl's head; its own refusal is its `fn_gaps` row, read just below. An
             // impl's `const` is made with its impl's head (heads/member_fn.rs `member_head_want`).
@@ -1280,16 +1468,30 @@ pub const SYNTAX_CODE: &str = "syntax";
 /// diagnostic is its own error, with rustc's code where rustc has one and its words. Every
 /// kind is named here (no `_`), so a new kind of the lowering is decided, never swept in.
 fn lowering_errors(findings: &[super::body::BodyFinding], verdict: &mut BodyVerdict) {
-    use blaze_zir::body::form::DiagKind as K;
     use super::body::BodyFinding;
-    let diags = || findings.iter().filter_map(|f| match f {
-        BodyFinding::Diag { kind, range } => Some((*kind, *range)),
-        BodyFinding::Macro { .. } | BodyFinding::Unhandled { .. } | BodyFinding::CfgOut => None,
-    });
-    let push = |verdict: &mut BodyVerdict, code: &'static str, text: String, range: blaze_surface::Range| {
-        verdict.diagnostics.push(BodyDiagnostic { code, text, start: range.start, end: range.end, notes: Vec::new() });
+    use blaze_zir::body::form::DiagKind as K;
+    let diags = || {
+        findings.iter().filter_map(|f| match f {
+            BodyFinding::Diag { kind, range } => Some((*kind, *range)),
+            BodyFinding::Macro { .. } | BodyFinding::Unhandled { .. } | BodyFinding::CfgOut => None,
+        })
     };
-    if let Some((_, range)) = diags().filter(|(kind, _)| *kind == K::Syntax).min_by_key(|(_, range)| (range.start, range.end)) {
+    let push = |verdict: &mut BodyVerdict,
+                code: &'static str,
+                text: String,
+                range: blaze_surface::Range| {
+        verdict.diagnostics.push(BodyDiagnostic {
+            code,
+            text,
+            start: range.start,
+            end: range.end,
+            notes: Vec::new(),
+        });
+    };
+    if let Some((_, range)) = diags()
+        .filter(|(kind, _)| *kind == K::Syntax)
+        .min_by_key(|(_, range)| (range.start, range.end))
+    {
         push(verdict, SYNTAX_CODE, String::from("this body's text does not parse here"), range);
         return;
     }
@@ -1331,7 +1533,9 @@ fn lowering_errors(findings: &[super::body::BodyFinding], verdict: &mut BodyVerd
                 ""
             }
             K::FruInDestructuringAssignment => {
-                text.push_str("functional record updates are not allowed in destructuring assignments");
+                text.push_str(
+                    "functional record updates are not allowed in destructuring assignments",
+                );
                 ""
             }
             K::PatternShadows => {
@@ -1339,7 +1543,9 @@ fn lowering_errors(findings: &[super::body::BodyFinding], verdict: &mut BodyVerd
                 "E0530"
             }
             K::Asm(rule) => {
-                text = std::fmt::format(format_args!("this `asm!` breaks the Reference's inline-assembly rule {rule:?}"));
+                text = std::fmt::format(format_args!(
+                    "this `asm!` breaks the Reference's inline-assembly rule {rule:?}"
+                ));
                 ""
             }
             K::UnstableCfgVersion => {

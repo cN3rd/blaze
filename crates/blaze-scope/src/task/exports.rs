@@ -8,10 +8,13 @@
 //! scope gains them only after its own modules are resolved: other crates read them there, and
 //! `#[macro_use] extern crate` reads the crate root's `macro_exports`.
 
-use hashbrown::HashMap;
-use blaze_ids::id::ItemKey;
 use alloc::vec::Vec;
-use blaze_surface::{Binding, BindingState, CrateRootBuilder, Def, DefKind, MacroShapes, Namespace, Origin, ScopeEntry, Visibility};
+use blaze_ids::id::ItemKey;
+use blaze_surface::{
+    Binding, BindingState, CrateRootBuilder, Def, DefKind, MacroShapes, Namespace, Origin,
+    ScopeEntry, Visibility,
+};
+use hashbrown::HashMap;
 
 use crate::Resolved;
 
@@ -30,7 +33,8 @@ pub fn publish_expanded_exports<'a>(
     let mut storage = Vec::<(&'a str, ItemKey, MacroShapes, u16)>::new();
     let written = &mut storage;
     for r in done.values() {
-        written.extend(r.scope.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
+        written
+            .extend(r.scope.macro_exports.iter().map(|d| (d.name, d.def, d.shapes, d.expansion)));
     }
     // A made module's own text is inside the expansion that wrote its `mod` item: expansion 1,
     // macro-expanded as far as shadowing goes.
@@ -45,7 +49,7 @@ pub fn publish_expanded_exports<'a>(
     let scope = &mut resolved.scope;
     // Merge both sorted lists in one pass. An existing binding wins over every expansion,
     // otherwise only the first expansion for the name wins.
-    let mut bindings = {  Vec::with_capacity(scope.bindings.len() + written.len()) };
+    let mut bindings = { Vec::with_capacity(scope.bindings.len() + written.len()) };
     let mut exports = Vec::with_capacity(crate_root.macro_exports.len() + written.len());
     let mut pending = scope.bindings.as_slice();
     let mut pending_exports = crate_root.macro_exports.as_slice();
@@ -56,10 +60,13 @@ pub fn publish_expanded_exports<'a>(
             if (entry.ns, entry.name) >= key {
                 break;
             }
-            {  bindings.push(*entry); }
+            {
+                bindings.push(*entry);
+            }
             pending = rest;
         }
-        let again = last == Some(name) || pending.first().map_or(false, |entry| (entry.ns, entry.name) == key);
+        let again = last == Some(name)
+            || pending.first().map_or(false, |entry| (entry.ns, entry.name) == key);
         last = Some(name);
         if again {
             twice.push(name);
@@ -72,7 +79,9 @@ pub fn publish_expanded_exports<'a>(
             expansion,
             state: BindingState::Determined,
         };
-        {  bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding }); }
+        {
+            bindings.push(ScopeEntry { ns: Namespace::Macros, name, binding });
+        }
         // Preserve lower-bound insertion even if an export has no matching root binding.
         while let Some((entry, rest)) = pending_exports.split_first() {
             if entry.0 >= name {
@@ -83,7 +92,9 @@ pub fn publish_expanded_exports<'a>(
         }
         exports.push((name, def, shapes));
     }
-    {  bindings.extend_from_slice(pending); }
+    {
+        bindings.extend_from_slice(pending);
+    }
     exports.extend_from_slice(pending_exports);
     drop(core::mem::replace(&mut scope.bindings, bindings));
     drop(core::mem::replace(&mut crate_root.macro_exports, exports));

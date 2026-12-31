@@ -9,8 +9,8 @@
 //! a world that names no `call_once` answered with a guess instead of the named refusal.
 
 use super::{refusal, world};
-use crate::{FnTraitMethod, Refusal};
 use crate::record::DataTarget;
+use crate::{FnTraitMethod, Refusal};
 
 fn fn_target(w: &mut crate::fixture::World, name: &str) -> blaze_build::InstanceKey {
     let r = w.eval(name).unwrap_or_else(|e| panic!("`{name}`: {:?}", e.refusal));
@@ -52,7 +52,9 @@ fn no_call_once_is_refused_by_name() {
         refusal(&mut w, "A"),
         alloc::format!(
             "{:?}",
-            Refusal::Unsupported { what: "a closure as a fn pointer in a world that names no `FnOnce::call_once` (ConstWorld::fn_trait_method)" }
+            Refusal::Unsupported {
+                what: "a closure as a fn pointer in a world that names no `FnOnce::call_once` (ConstWorld::fn_trait_method)"
+            }
         )
     );
 }

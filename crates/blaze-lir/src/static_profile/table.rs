@@ -540,16 +540,12 @@ pub trait StaticProfile: Sized {
 pub trait ParallelStaticProfile<R>: Sized {
     type Error;
 
-    fn estimate_parallel(
-        module: &[Self],
-        runner: &R,
-    ) -> Result<PgoSiteTable, Self::Error>;
+    fn estimate_parallel(module: &[Self], runner: &R) -> Result<PgoSiteTable, Self::Error>;
 }
 
 /// Sorted, deterministic weights for inlining, tiering and indirect call promotion.
 pub struct PgoSiteTable {
     // The table owns the grant for all four columns so callers can drop it normally.
-
     sites: Vec<SiteEntry>,
     bodies: Vec<BodyWeight>,
     indirect_sites: Vec<IndirectSiteEntry>,
@@ -598,7 +594,6 @@ fn unique_remaps<K: Copy + Ord>(rows: &mut Vec<(K, MatchConfidence, Option<BodyI
 
 impl PgoSiteTable {
     fn empty(default_weight: u64) -> Self {
-
         Self {
             sites: Vec::new(),
             bodies: Vec::new(),
@@ -631,13 +626,7 @@ impl PgoSiteTable {
         raw_indirect: &[IndirectSiteEntry],
         default_weight: u64,
     ) -> PgoSiteTable {
-        Self::new_with_identities_in(
-            raw_sites,
-            raw_bodies,
-            raw_indirect,
-            &[],
-            default_weight,
-        )
+        Self::new_with_identities_in(raw_sites, raw_bodies, raw_indirect, &[], default_weight)
     }
 
     /// Builds a sorted, deduplicated PGO table including indirect / vtable call-site observations
@@ -682,9 +671,7 @@ impl PgoSiteTable {
         }
     }
 
-    fn try_finish(
-        self,
-    ) -> Result<Self, alloc::collections::TryReserveError> {
+    fn try_finish(self) -> Result<Self, alloc::collections::TryReserveError> {
         self.canonicalize(|candidates, targets| {
             candidates.try_reserve(targets.len())?;
             candidates.extend_from_slice(targets);
@@ -994,7 +981,6 @@ impl PgoSiteTable {
         current: &[BodyIdentity],
         policy: StaleMatchPolicy,
     ) -> (PgoSiteTable, StaleMatchStats) {
-
         let mut stats = StaleMatchStats::ZERO;
         let mut current_bodies = scratch::<BodyId>(current.len());
         let mut old_to_new =
@@ -1252,7 +1238,6 @@ impl PgoSiteTable {
     /// entry caps (Rule 18), exact length, BLAKE3 integrity digest, strictly increasing
     /// column keys, and `IndirectSiteEntry` and `BodyIdentity` invariants (Rule 3).
     pub fn decode(bytes: &[u8]) -> Result<PgoSiteTable, PgoRecordError> {
-
         const HEADER: usize = 32;
         const SITE_BYTES: usize = 44;
         const BODY_BYTES: usize = 40;
@@ -1433,7 +1418,6 @@ impl ProjectedPortableWeights<'_> {
         resolve_body: impl Fn(PortableBodyKey) -> Option<BodyId>,
         default_weight: u64,
     ) -> Result<PgoSiteTable, alloc::collections::TryReserveError> {
-
         let mut table = PgoSiteTable::empty(default_weight);
         table.bodies.try_reserve_exact(self.bodies.len())?;
         for b in self.bodies() {
@@ -1474,11 +1458,9 @@ impl ProjectedPortableWeights<'_> {
         policy: StaleMatchPolicy,
         default_weight: u64,
     ) -> Result<(PgoSiteTable, StaleMatchStats), alloc::collections::TryReserveError> {
-
         let mut table = PgoSiteTable::empty(default_weight);
         let mut stats = StaleMatchStats::ZERO;
-        let mut old_to_new =
-            scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0);
+        let mut old_to_new = scratch::<(PortableBodyKey, MatchConfidence, Option<BodyId>, u64)>(0);
         table.bodies.try_reserve_exact(targets.len())?;
         table.identities.try_reserve_exact(targets.len())?;
         old_to_new.try_reserve_exact(targets.len())?;
@@ -1572,8 +1554,7 @@ mod tests {
             1,
         );
         let bytes = table.encode();
-        let decoded =
-            PgoSiteTable::decode(&bytes).expect("canonical profile");
+        let decoded = PgoSiteTable::decode(&bytes).expect("canonical profile");
         assert_eq!(decoded.total_site_weight(), u64::MAX);
         assert_eq!(decoded.total_body_weight(), u64::MAX);
         let mut start = 32usize;
@@ -1634,10 +1615,7 @@ mod tests {
             0,
         );
         for current in [[identity(a), identity(b)], [identity(a), identity(old)]] {
-            let (out, _) = table.resolve_for_identities_in(
-                &current,
-                StaleMatchPolicy::DEFAULT,
-            );
+            let (out, _) = table.resolve_for_identities_in(&current, StaleMatchPolicy::DEFAULT);
             assert_eq!(out.site_entries(), table.site_entries());
             assert_eq!(out.indirect_site_entries(), table.indirect_site_entries());
             assert_eq!(out.body_weight(a), 0);
@@ -1665,9 +1643,7 @@ mod tests {
                 let digest = hasher.update(&bytes[..32]).finish().0;
                 bytes[32..].copy_from_slice(&digest);
                 assert_eq!(
-                    PgoSiteTable::decode(&bytes)
-                        .err()
-                        .map(|e| format!("{e:?}")),
+                    PgoSiteTable::decode(&bytes).err().map(|e| format!("{e:?}")),
                     Some(format!("{error:?}"))
                 );
             }
@@ -1719,10 +1695,7 @@ mod tests {
         let last = bad_digest.len() - 1;
         bad_digest[last] ^= 0xFF;
         assert_eq!(
-            format!(
-                "{:?}",
-                PgoSiteTable::decode(bad_digest.as_slice()).err()
-            ),
+            format!("{:?}", PgoSiteTable::decode(bad_digest.as_slice()).err()),
             format!("{:?}", Some(PgoRecordError::BadDigest))
         );
 

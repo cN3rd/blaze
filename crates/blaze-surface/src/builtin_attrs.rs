@@ -17,20 +17,90 @@
 
 /// The built-in attributes: inert, answered by the built-in attribute scope. Sorted.
 pub const BUILTIN_ATTRS: &[&str] = &[
-    "align", "allow", "allow_internal_unsafe", "allow_internal_unstable", "automatically_derived",
-    "cfg", "cfg_attr", "clippy", "cold", "collapse_debuginfo", "const_continue", "const_trait",
-    "coroutine", "coverage", "crate_name", "crate_type", "custom_mir", "debugger_visualizer", "deny",
-    "deprecated", "diagnostic", "do_not_recommend", "doc", "expect", "export_name", "feature",
-    "ffi_const", "ffi_pure", "forbid", "fundamental", "ignore", "inline", "instruction_set", "lang",
-    "link", "link_name", "link_ordinal", "link_section", "linkage", "loop_match", "macro_escape",
-    "macro_export", "macro_use", "marker", "may_dangle", "must_not_suspend", "must_use", "naked",
-    "no_builtins", "no_core", "no_implicit_prelude", "no_link", "no_main", "no_mangle", "no_std",
-    "non_exhaustive", "omit_gdb_pretty_printer_section", "on_unimplemented", "optimize",
-    "panic_handler", "patchable_function_entry", "path", "prelude_import", "proc_macro",
-    "proc_macro_attribute", "proc_macro_derive", "recursion_limit", "register_tool", "repr",
-    "rustfmt", "sanitize", "should_panic", "stable", "target_feature", "thread_local",
-    "track_caller", "type_const", "type_length_limit", "unsafe", "unstable",
-    "unstable_feature_bound", "used", "warn", "windows_subsystem",
+    "align",
+    "allow",
+    "allow_internal_unsafe",
+    "allow_internal_unstable",
+    "automatically_derived",
+    "cfg",
+    "cfg_attr",
+    "clippy",
+    "cold",
+    "collapse_debuginfo",
+    "const_continue",
+    "const_trait",
+    "coroutine",
+    "coverage",
+    "crate_name",
+    "crate_type",
+    "custom_mir",
+    "debugger_visualizer",
+    "deny",
+    "deprecated",
+    "diagnostic",
+    "do_not_recommend",
+    "doc",
+    "expect",
+    "export_name",
+    "feature",
+    "ffi_const",
+    "ffi_pure",
+    "forbid",
+    "fundamental",
+    "ignore",
+    "inline",
+    "instruction_set",
+    "lang",
+    "link",
+    "link_name",
+    "link_ordinal",
+    "link_section",
+    "linkage",
+    "loop_match",
+    "macro_escape",
+    "macro_export",
+    "macro_use",
+    "marker",
+    "may_dangle",
+    "must_not_suspend",
+    "must_use",
+    "naked",
+    "no_builtins",
+    "no_core",
+    "no_implicit_prelude",
+    "no_link",
+    "no_main",
+    "no_mangle",
+    "no_std",
+    "non_exhaustive",
+    "omit_gdb_pretty_printer_section",
+    "on_unimplemented",
+    "optimize",
+    "panic_handler",
+    "patchable_function_entry",
+    "path",
+    "prelude_import",
+    "proc_macro",
+    "proc_macro_attribute",
+    "proc_macro_derive",
+    "recursion_limit",
+    "register_tool",
+    "repr",
+    "rustfmt",
+    "sanitize",
+    "should_panic",
+    "stable",
+    "target_feature",
+    "thread_local",
+    "track_caller",
+    "type_const",
+    "type_length_limit",
+    "unsafe",
+    "unstable",
+    "unstable_feature_bound",
+    "used",
+    "warn",
+    "windows_subsystem",
 ];
 
 /// The prelude's attribute macros (the pinned library's `#[rustc_builtin_macro] pub macro`s that
@@ -39,13 +109,22 @@ pub const BUILTIN_ATTRS: &[&str] = &[
 /// (`bench` is one: core/src/prelude/v1.rs re-exports `bench` beside `test`, the pinned
 /// library's `#[rustc_builtin_macro] pub macro bench($item:item)` under `feature(test)`.)
 pub const PRELUDE_ATTR_MACROS: &[&str] = &[
-    "alloc_error_handler", "bench", "cfg_eval", "define_opaque", "derive", "derive_const", "global_allocator", "test",
+    "alloc_error_handler",
+    "bench",
+    "cfg_eval",
+    "define_opaque",
+    "derive",
+    "derive_const",
+    "global_allocator",
+    "test",
 ];
 
 /// A one-segment attribute name the toolchain reads itself: a built-in attribute, a prelude
 /// attribute macro, or a `rustc_` name (reserved to the toolchain's crates; no table lists them).
 pub fn read_by_toolchain(name: &str) -> bool {
-    name.starts_with("rustc_") || BUILTIN_ATTRS.binary_search(&name).is_ok() || PRELUDE_ATTR_MACROS.binary_search(&name).is_ok()
+    name.starts_with("rustc_")
+        || BUILTIN_ATTRS.binary_search(&name).is_ok()
+        || PRELUDE_ATTR_MACROS.binary_search(&name).is_ok()
 }
 
 #[cfg(test)]
@@ -57,12 +136,28 @@ mod tests {
     /// exit 0; 1 passed, 0 failed".
     #[test]
     fn builtin_attribute_lists_are_sorted_and_apart() {
-        assert!(BUILTIN_ATTRS.windows(2).all(|w| w[0] < w[1]), "BUILTIN_ATTRS is sorted, no repeat");
-        assert!(PRELUDE_ATTR_MACROS.windows(2).all(|w| w[0] < w[1]), "PRELUDE_ATTR_MACROS is sorted, no repeat");
-        assert!(PRELUDE_ATTR_MACROS.iter().all(|m| BUILTIN_ATTRS.binary_search(m).is_err()), "a prelude macro is no built-in attribute");
+        assert!(
+            BUILTIN_ATTRS.windows(2).all(|w| w[0] < w[1]),
+            "BUILTIN_ATTRS is sorted, no repeat"
+        );
+        assert!(
+            PRELUDE_ATTR_MACROS.windows(2).all(|w| w[0] < w[1]),
+            "PRELUDE_ATTR_MACROS is sorted, no repeat"
+        );
+        assert!(
+            PRELUDE_ATTR_MACROS.iter().all(|m| BUILTIN_ATTRS.binary_search(m).is_err()),
+            "a prelude macro is no built-in attribute"
+        );
         for helper in ["default", "pointee", "coerce_shared"] {
-            assert!(!read_by_toolchain(helper), "`{helper}` is a built-in derive's helper, not the toolchain's");
+            assert!(
+                !read_by_toolchain(helper),
+                "`{helper}` is a built-in derive's helper, not the toolchain's"
+            );
         }
-        assert!(read_by_toolchain("inline") && read_by_toolchain("test") && read_by_toolchain("rustc_nounwind"));
+        assert!(
+            read_by_toolchain("inline")
+                && read_by_toolchain("test")
+                && read_by_toolchain("rustc_nounwind")
+        );
     }
 }

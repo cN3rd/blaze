@@ -27,12 +27,12 @@ fn run_f64(t: Target, operands: usize, arg: f64) -> f64 {
     w.func(1, "main", &[F64], F64);
     let inputs = [F64; 3];
     w.func(6, "g", &inputs[..operands], F64);
-    { 
+    {
         w.intrinsics.push((ItemKey(6), Intrinsic::Target(t)));
     }
     let mut b = BodyBuf::new();
     let x = b.bind("x");
-    { 
+    {
         b.params.push(x);
     }
     let mut args = Vec::new();
@@ -41,7 +41,8 @@ fn run_f64(t: Target, operands: usize, arg: f64) -> f64 {
     }
     let root = b.call("g", &args);
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
-    let vals = run(&built, &[Val::Int(u128::from(arg.to_bits()))]).unwrap_or_else(|e| panic!("{e}"));
+    let vals =
+        run(&built, &[Val::Int(u128::from(arg.to_bits()))]).unwrap_or_else(|e| panic!("{e}"));
     match vals.as_slice() {
         [Val::Int(bits)] => {
             let Ok(bits) = u64::try_from(*bits) else { panic!("an f64's bits") };
@@ -66,7 +67,7 @@ fn roundeven_and_fma_through_the_walk() {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], U32);
     w.func(6, "isb", &[I32], UNIT);
-    { 
+    {
         w.intrinsics.push((ItemKey(6), Intrinsic::Target(Target::Aarch64Isb)));
     }
     let mut body = BodyBuf::new();
@@ -76,7 +77,8 @@ fn roundeven_and_fma_through_the_walk() {
     let root = body.block(&[Stmt::Expr { expr: call, semi: true }], Some(seven));
     let built = build(&w, &body, root).unwrap_or_else(|e| panic!("{e}"));
     let view = built.func.view();
-    let calls: Vec<usize> = (0..view.ops.len()).filter(|&i| view.op(i) == blaze_lir::Op::TargetIntrinsic).collect();
+    let calls: Vec<usize> =
+        (0..view.ops.len()).filter(|&i| view.op(i) == blaze_lir::Op::TargetIntrinsic).collect();
     assert_eq!(calls.len(), 1, "{}", blaze_lir::print(view));
     assert_eq!(view.intrinsic_name(view.operands(calls[0]).intrinsic()), b"llvm.aarch64.isb");
     assert_eq!(one(&built, &[]), 7);

@@ -27,9 +27,9 @@
 use core::{fmt, time::Duration};
 use std::alloc::Global;
 
+use crate::instructions::{Completion, Effect, Executor};
+use crate::storage::{FaultIo as Sim, Faults};
 use blaze_core::{FileName, wait::Deadline};
-use crate::storage::{Faults, FaultIo as Sim};
-use crate::instructions::{Completion, Executor, Effect};
 use blaze_ids::ContentId;
 use blaze_keyed::{
     kind::{Namespace, Tag, TagReach, reach_of},
@@ -73,7 +73,10 @@ fn payload_of(id: u32) -> std::vec::Vec<u8> {
     let len = 48 + ((id as usize).wrapping_mul(29) % 256);
     let mut out = std::vec::Vec::with_capacity(len);
     for i in 0..len {
-        out.push(((id as usize).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) & 0xff).to_le_bytes()[0]);
+        out.push(
+            ((id as usize).wrapping_mul(37).wrapping_add(i).wrapping_mul(13) & 0xff).to_le_bytes()
+                [0],
+        );
     }
     out
 }
@@ -111,7 +114,10 @@ enum CasPlant {
 }
 
 impl CasPlant {
-    const CASES: (Self, &'static [Self]) = (Self::None, &[Self::CompactSkipsRootsCheck, Self::StalePriorRootsInReused, Self::ReachedIgnoresYoung]);
+    const CASES: (Self, &'static [Self]) = (
+        Self::None,
+        &[Self::CompactSkipsRootsCheck, Self::StalePriorRootsInReused, Self::ReachedIgnoresYoung],
+    );
 
     fn catches(self, error: &CasBroken) -> bool {
         match self {
@@ -185,7 +191,11 @@ impl fmt::Display for CasBroken {
                 write!(f, "{step}: dangling indexed root `{root}` -> missing index {index:?}")
             }
             CasBroken::BadIndexTag { step, root, index, tag } => {
-                write!(f, "{step}: indexed root `{root}` -> index {index:?} has wrong tag {}", tag.0)
+                write!(
+                    f,
+                    "{step}: indexed root `{root}` -> index {index:?} has wrong tag {}",
+                    tag.0
+                )
             }
             CasBroken::DanglingRecord { step, root, key } => {
                 write!(f, "{step}: dangling root `{root}` -> missing record {key:?}")
@@ -194,10 +204,16 @@ impl fmt::Display for CasBroken {
                 write!(f, "{step}: root `{root}` record {id} returned corrupt payload bytes")
             }
             CasBroken::YoungRecordPruned { step, id, seg_gen, merge_gen } => {
-                write!(f, "{step}: under-budget tier merge at gen {merge_gen} pruned young record {id} from gen {seg_gen} (WINDOW={WINDOW})")
+                write!(
+                    f,
+                    "{step}: under-budget tier merge at gen {merge_gen} pruned young record {id} from gen {seg_gen} (WINDOW={WINDOW})"
+                )
             }
             CasBroken::UnionDroppedIndex { step, root, missing } => {
-                write!(f, "{step}: concurrent root_through_union on `{root}` dropped index {missing:?}")
+                write!(
+                    f,
+                    "{step}: concurrent root_through_union on `{root}` dropped index {missing:?}"
+                )
             }
             CasBroken::Store { doing, why } => write!(f, "{doing}: {why}"),
             CasBroken::Stalled { doing, phase } => write!(f, "{doing}: stalled in phase {phase}"),
@@ -349,20 +365,37 @@ fn verify_manifest_oracle(
                     let Some(&raw) = crate::prefix::<32>(idx_chunk) else { continue };
                     let idx_key = Key(ContentId(raw));
                     let Some(got_idx) = reader.get(&idx_key) else {
-                        return Err(broke(CasBroken::DanglingIndex { step, root: name, index: idx_key.0 }));
+                        return Err(broke(CasBroken::DanglingIndex {
+                            step,
+                            root: name,
+                            index: idx_key.0,
+                        }));
                     };
                     if reach_of(got_idx.tag) != TagReach::IndexKeys {
-                        return Err(broke(CasBroken::BadIndexTag { step, root: name, index: idx_key.0, tag: got_idx.tag }));
+                        return Err(broke(CasBroken::BadIndexTag {
+                            step,
+                            root: name,
+                            index: idx_key.0,
+                            tag: got_idx.tag,
+                        }));
                     }
                     for rec_chunk in got_idx.bytes.chunks_exact(32) {
                         let Some(&rec_raw) = crate::prefix::<32>(rec_chunk) else { continue };
                         let rec_key = Key(ContentId(rec_raw));
                         let Some(got_rec) = reader.get(&rec_key) else {
-                            return Err(broke(CasBroken::DanglingRecord { step, root: name, key: rec_key.0 }));
+                            return Err(broke(CasBroken::DanglingRecord {
+                                step,
+                                root: name,
+                                key: rec_key.0,
+                            }));
                         };
                         if let Some(&id) = model.get(&rec_raw) {
                             if got_rec.bytes != payload_of(id).as_slice() {
-                                return Err(broke(CasBroken::CorruptPayload { step, root: name, id }));
+                                return Err(broke(CasBroken::CorruptPayload {
+                                    step,
+                                    root: name,
+                                    id,
+                                }));
                             }
                         }
                     }
@@ -373,7 +406,11 @@ fn verify_manifest_oracle(
                     let Some(&rec_raw) = crate::prefix::<32>(rec_chunk) else { continue };
                     let rec_key = Key(ContentId(rec_raw));
                     let Some(got_rec) = reader.get(&rec_key) else {
-                        return Err(broke(CasBroken::DanglingRecord { step, root: name, key: rec_key.0 }));
+                        return Err(broke(CasBroken::DanglingRecord {
+                            step,
+                            root: name,
+                            key: rec_key.0,
+                        }));
                     };
                     if let Some(&id) = model.get(&rec_raw) {
                         if got_rec.bytes != payload_of(id).as_slice() {
@@ -477,7 +514,9 @@ fn run_f929ac3c_forensic(
         Ok(it) => it,
         Err(why) => return Err(broke(CasBroken::Store { doing: "index 1876", why })),
     };
-    if let Err(why) = writer_1876.root_through("tool.tc", &[idx_base, idx_8a, idx_ca, idx_new], ROOT_LIFE_NS) {
+    if let Err(why) =
+        writer_1876.root_through("tool.tc", &[idx_base, idx_8a, idx_ca, idx_new], ROOT_LIFE_NS)
+    {
         return Err(broke(CasBroken::Store { doing: "root 1876", why }));
     }
     writer_1876.release_lease();
@@ -497,7 +536,8 @@ fn run_f929ac3c_forensic(
     let mut gc_1877 = open_proc(&mut sim, &mut next_id, 1, false, gc_plant, root)?;
     let mut gc_effects = Vec::new();
     let _started = gc_1877.compact(&mut gc_effects);
-    let _paused_at_lock = step_until_before_lock(&mut sim, &mut gc_1877, &mut gc_effects, "gc 0x1877 pre-lock")?;
+    let _paused_at_lock =
+        step_until_before_lock(&mut sim, &mut gc_1877, &mut gc_effects, "gc 0x1877 pre-lock")?;
 
     // gen=0x1876: while GC is paused right before the flip lock, Writer P commits `tool.tc`
     // re-attaching `idx_8a` & `idx_ca`!
@@ -566,7 +606,9 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                     let k = put_record(&mut s, rec_id, &mut model)?;
                     let idx = match s.index(&[k]) {
                         Ok(it) => it,
-                        Err(why) => return Err(broke(CasBroken::Store { doing: "op0 index", why })),
+                        Err(why) => {
+                            return Err(broke(CasBroken::Store { doing: "op0 index", why }));
+                        }
                     };
                     let mut all = current_tool_indexes.clone();
                     all.push(idx);
@@ -595,8 +637,11 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
 
                 // Concurrent writer drops `idx_a` from `tool.0`.
                 {
-                    let mut drop_q = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
-                    if let Err(why) = drop_q.root_through("tool.0", &current_tool_indexes, ROOT_LIFE_NS) {
+                    let mut drop_q =
+                        open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
+                    if let Err(why) =
+                        drop_q.root_through("tool.0", &current_tool_indexes, ROOT_LIFE_NS)
+                    {
                         return Err(broke(CasBroken::Store { doing: "op0 drop", why }));
                     }
                     drop_q.release_lease();
@@ -630,7 +675,9 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                     let k = put_record(&mut s, rec_id, &mut model)?;
                     let idx = match s.index(&[k]) {
                         Ok(it) => it,
-                        Err(why) => return Err(broke(CasBroken::Store { doing: "op1 index", why })),
+                        Err(why) => {
+                            return Err(broke(CasBroken::Store { doing: "op1 index", why }));
+                        }
                     };
                     let mut all = current_tool_indexes.clone();
                     all.push(idx);
@@ -660,8 +707,11 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
 
                 // Q updates SAME root name `tool.0` dropping `idx_a`.
                 {
-                    let mut drop_q = open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
-                    if let Err(why) = drop_q.root_through("tool.0", &current_tool_indexes, ROOT_LIFE_NS) {
+                    let mut drop_q =
+                        open_proc(&mut sim, &mut next_id, boot, durable, plant, &root)?;
+                    if let Err(why) =
+                        drop_q.root_through("tool.0", &current_tool_indexes, ROOT_LIFE_NS)
+                    {
                         return Err(broke(CasBroken::Store { doing: "op1 drop", why }));
                     }
                     drop_q.release_lease();
@@ -739,7 +789,14 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                 let _ = gc.take_sliced();
 
                 tape.reached("fate_rescue_during_compact");
-                verify_manifest_oracle(&mut sim, &mut next_id, boot, &model, "op2 fate rescue", &root)?;
+                verify_manifest_oracle(
+                    &mut sim,
+                    &mut next_id,
+                    boot,
+                    &model,
+                    "op2 fate rescue",
+                    &root,
+                )?;
             }
 
             // Op 3: Under-budget tier-0 merge of `K + 1` brand-new `< WINDOW` segments!
@@ -762,7 +819,8 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                     settle_one(&mut sim, &mut gc, &mut gc_fx, "op3 young tier merge")?;
                     if gc.take_sliced().is_some_and(|sliced| sliced.merged && !sliced.aborted) {
                         tape.reached("young_tier_merge");
-                        let reader = open_proc(&mut sim, &mut next_id, boot, false, Plant::None, &root)?;
+                        let reader =
+                            open_proc(&mut sim, &mut next_id, boot, false, Plant::None, &root)?;
                         for &(id, seg_gen) in &young_recs {
                             if seg_gen.saturating_add(WINDOW) > merge_gen {
                                 if reader.get(&key_of(id)).is_none() {
@@ -777,7 +835,14 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                         }
                     }
                 }
-                verify_manifest_oracle(&mut sim, &mut next_id, boot, &model, "op3 after young merge", &root)?;
+                verify_manifest_oracle(
+                    &mut sim,
+                    &mut next_id,
+                    boot,
+                    &model,
+                    "op3 after young merge",
+                    &root,
+                )?;
             }
 
             // Op 4: Concurrent `root_through_union` from two stale openers on `tool.0`:
@@ -830,10 +895,18 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                 // Verify BOTH `idx1` AND `idx2` are listed by `tool.0` on disk!
                 let reader = open_proc(&mut sim, &mut next_id, boot, false, Plant::None, &root)?;
                 let Some(root_key) = reader.root_named("tool.0") else {
-                    return Err(broke(CasBroken::DanglingRoot { step: "op4 verify", root: "tool.0".to_owned(), key: ContentId([0; 32]) }));
+                    return Err(broke(CasBroken::DanglingRoot {
+                        step: "op4 verify",
+                        root: "tool.0".to_owned(),
+                        key: ContentId([0; 32]),
+                    }));
                 };
                 let Some(got) = reader.get(&root_key) else {
-                    return Err(broke(CasBroken::DanglingRoot { step: "op4 verify", root: "tool.0".to_owned(), key: root_key.0 }));
+                    return Err(broke(CasBroken::DanglingRoot {
+                        step: "op4 verify",
+                        root: "tool.0".to_owned(),
+                        key: root_key.0,
+                    }));
                 };
                 let mut on_disk: std::vec::Vec<Key> = std::vec::Vec::new();
                 for chunk in got.bytes.chunks_exact(32) {
@@ -843,7 +916,11 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                 }
                 for want in [idx1, idx2] {
                     if !on_disk.contains(&want) {
-                        return Err(broke(CasBroken::UnionDroppedIndex { step: "op4 verify", root: "tool.0".to_owned(), missing: want.0 }));
+                        return Err(broke(CasBroken::UnionDroppedIndex {
+                            step: "op4 verify",
+                            root: "tool.0".to_owned(),
+                            missing: want.0,
+                        }));
                     }
                 }
                 current_tool_indexes = on_disk;
@@ -871,7 +948,14 @@ fn history(tape: &Tape, cas_plant: CasPlant) -> SimResult<()> {
                         }
                     }
                 }
-                verify_manifest_oracle(&mut sim, &mut next_id, boot, &model, "op5 crash recovery", &root)?;
+                verify_manifest_oracle(
+                    &mut sim,
+                    &mut next_id,
+                    boot,
+                    &model,
+                    "op5 crash recovery",
+                    &root,
+                )?;
             }
         }
     }
@@ -894,7 +978,12 @@ fn f929ac3c_forensic_interleaving_never_dangles() {
     }
     // The independent publication guard still protects aged segments when both earlier
     // stale-root and compactor checks are disabled.
-    let control = run_f929ac3c_forensic(Plant::StalePriorRootsInReused, Plant::CompactSkipsRootsCheck, true, &root);
+    let control = run_f929ac3c_forensic(
+        Plant::StalePriorRootsInReused,
+        Plant::CompactSkipsRootsCheck,
+        true,
+        &root,
+    );
     assert!(control.is_ok(), "independent publication guard failed: {control:?}");
 }
 

@@ -17,11 +17,11 @@ const MH_MAGIC_64: u32 = 0xfeed_facf;
 const LC_REQ_DYLD: u32 = 0x8000_0000;
 /// Every load command that names a library dyld loads with the binary.
 const LOADS: &[u32] = &[
-    0x0c,                // LC_LOAD_DYLIB
-    0x18 | LC_REQ_DYLD,  // LC_LOAD_WEAK_DYLIB
-    0x1f | LC_REQ_DYLD,  // LC_REEXPORT_DYLIB
-    0x20,                // LC_LAZY_LOAD_DYLIB
-    0x23 | LC_REQ_DYLD,  // LC_LOAD_UPWARD_DYLIB
+    0x0c,               // LC_LOAD_DYLIB
+    0x18 | LC_REQ_DYLD, // LC_LOAD_WEAK_DYLIB
+    0x1f | LC_REQ_DYLD, // LC_REEXPORT_DYLIB
+    0x20,               // LC_LAZY_LOAD_DYLIB
+    0x23 | LC_REQ_DYLD, // LC_LOAD_UPWARD_DYLIB
 ];
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {
@@ -42,7 +42,8 @@ fn libraries(bytes: &[u8]) -> Vec<String> {
             // `dylib_command`: cmd, cmdsize, then `dylib.name`, an offset from the command's
             // start to a NUL-terminated path inside it.
             let name = at + u32_at(bytes, at + 8) as usize;
-            let end = bytes[name..at + size].iter().position(|b| *b == 0).expect("a NUL-terminated path");
+            let end =
+                bytes[name..at + size].iter().position(|b| *b == 0).expect("a NUL-terminated path");
             found.push(String::from_utf8_lossy(&bytes[name..name + end]).into_owned());
         }
         at += size;

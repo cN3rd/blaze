@@ -94,7 +94,11 @@ pub(super) struct LocalIndex<'n> {
 /// (`MemberWant::NameOnly`), directly testable with a counting spy.
 trait MemberCatalog<'n>: Copy {
     fn catalog_each_lang(self, krate: usize, each: &mut dyn FnMut(&'n str, LibKey));
-    fn catalog_each_item_kind(self, krate: usize, each: &mut dyn FnMut(LibKey, ItemKind, bool)) -> bool;
+    fn catalog_each_item_kind(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(LibKey, ItemKind, bool),
+    ) -> bool;
     fn catalog_kind_of_item(self, key: LibKey) -> Option<ItemKind>;
     fn catalog_is_ctor(self, key: LibKey) -> bool;
     fn catalog_each_member_matching(
@@ -109,7 +113,11 @@ impl<'n, S: NamesSource<'n>> MemberCatalog<'n> for S {
     fn catalog_each_lang(self, krate: usize, each: &mut dyn FnMut(&'n str, LibKey)) {
         self.each_lang(krate, each);
     }
-    fn catalog_each_item_kind(self, krate: usize, each: &mut dyn FnMut(LibKey, ItemKind, bool)) -> bool {
+    fn catalog_each_item_kind(
+        self,
+        krate: usize,
+        each: &mut dyn FnMut(LibKey, ItemKind, bool),
+    ) -> bool {
         self.each_item_kind(krate, each)
     }
     fn catalog_kind_of_item(self, key: LibKey) -> Option<ItemKind> {
@@ -172,14 +180,32 @@ type Containers<'n> = CapVec<(LibKey, ItemKind)>;
 fn lang_containers<'n, C: MemberCatalog<'n>>(catalog: C, krate: usize) -> Containers<'n> {
     let mut containers = CapVec::new();
     catalog.catalog_each_lang(krate, &mut |_, lib| match catalog.catalog_kind_of_item(lib) {
-        Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => { containers.push((lib, kind)) },
-        Some(ItemKind::Struct) if catalog.catalog_is_ctor(lib) => { containers.push((lib, ItemKind::Struct)) },
-        Some(ItemKind::Function | ItemKind::Const | ItemKind::Static
-        | ItemKind::Struct | ItemKind::Enum | ItemKind::Union
-        | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
-        | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2
-        | ItemKind::TraitAlias | ItemKind::ExternBlock | ItemKind::MacroCall
-        | ItemKind::Error | ItemKind::Unhandled) | None => {}
+        Some(kind @ (ItemKind::Trait | ItemKind::Impl)) => containers.push((lib, kind)),
+        Some(ItemKind::Struct) if catalog.catalog_is_ctor(lib) => {
+            containers.push((lib, ItemKind::Struct))
+        }
+        Some(
+            ItemKind::Function
+            | ItemKind::Const
+            | ItemKind::Static
+            | ItemKind::Struct
+            | ItemKind::Enum
+            | ItemKind::Union
+            | ItemKind::TypeAlias
+            | ItemKind::Module
+            | ItemKind::MacroRules
+            | ItemKind::Use
+            | ItemKind::ExternCrate
+            | ItemKind::Variant
+            | ItemKind::Field
+            | ItemKind::Macro2
+            | ItemKind::TraitAlias
+            | ItemKind::ExternBlock
+            | ItemKind::MacroCall
+            | ItemKind::Error
+            | ItemKind::Unhandled,
+        )
+        | None => {}
     });
     containers
 }
@@ -216,9 +242,13 @@ fn member_index<'n, C: MemberCatalog<'n>>(
     let count = u32::try_from(containers.len()).unwrap_or(u32::MAX);
     let mut rows = Map::with_hasher(foldhash::fast::FixedState::default());
     index_members(catalog, containers, |key, row| match rows.get(&key) {
-        Some(Some(first)) if *first != row => { rows.insert(key, None); }
+        Some(Some(first)) if *first != row => {
+            rows.insert(key, None);
+        }
         Some(_) => {}
-        None => { rows.insert(key, Some(row)); }
+        None => {
+            rows.insert(key, Some(row));
+        }
     });
     MemberIndex { rows, containers: count }
 }
@@ -245,7 +275,10 @@ enum ChainEdge {
     Member(usize, ItemKey),
 }
 
-fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState>, chain: &[LowerTarget]) -> Option<bool> {
+fn first_chain(
+    seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedState>,
+    chain: &[LowerTarget],
+) -> Option<bool> {
     let mut parent = 0;
     for (i, &target) in chain.iter().enumerate() {
         let edge = match target {
@@ -263,7 +296,9 @@ fn first_chain(seen: &mut Map<ChainEdge, (usize, bool), foldhash::fast::FixedSta
 }
 
 fn local_member_text(
-    sorted: &[(ItemKind, &str)], kind: ItemKind, name: Option<&str>,
+    sorted: &[(ItemKind, &str)],
+    kind: ItemKind,
+    name: Option<&str>,
 ) -> crate::front2::source::MemberWant {
     use crate::front2::source::MemberWant;
     if matches!(kind, ItemKind::Function | ItemKind::Const)
@@ -297,9 +332,9 @@ impl SharedSearch<'_> {
     fn get(&self, key: ItemKey) -> Option<Option<MemberRow<'_>>> {
         match self {
             Self::Loaded(row) => Some(Some(*row)),
-            Self::Indexed(ix) => ix.get(key).map(|hit| {
-                hit.map(|(container, kind, name)| MemberRow { container, kind, name })
-            }),
+            Self::Indexed(ix) => ix
+                .get(key)
+                .map(|hit| hit.map(|(container, kind, name)| MemberRow { container, kind, name })),
         }
     }
 }
@@ -313,7 +348,8 @@ pub fn key_crate<'n, S: NamesSource<'n>>(names: S, key: ItemKey) -> Option<usize
 
 impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     fn known_key(&self, key: ItemKey) -> bool {
-        self.front.keys.origin(key).is_some() || self.front.keys.library_in(self.front.names, key).is_some()
+        self.front.keys.origin(key).is_some()
+            || self.front.keys.library_in(self.front.names, key).is_some()
     }
 
     /// Hints the cold lookup of a body-local item `key` (`LibKey::INNER` set) by lowering each
@@ -341,7 +377,13 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             }
             let target = if let Some(lib) = self.front.keys.library_in(self.front.names, encloser) {
                 LowerTarget::Free(lib)
-            } else if matches!(self.front.keys.origin(encloser), Some(crate::front2::keys::Origin::Member { kind: MemberKind::Fn | MemberKind::Const, .. })) {
+            } else if matches!(
+                self.front.keys.origin(encloser),
+                Some(crate::front2::keys::Origin::Member {
+                    kind: MemberKind::Fn | MemberKind::Const,
+                    ..
+                })
+            ) {
                 LowerTarget::Member(encloser)
             } else {
                 continue;
@@ -390,9 +432,16 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         Ok(())
     }
 
-    fn file_indexed_member(&self, key: ItemKey, krate: usize, found: Option<MemberRow<'_>>) -> Result<(), LazyRefusal> {
+    fn file_indexed_member(
+        &self,
+        key: ItemKey,
+        krate: usize,
+        found: Option<MemberRow<'_>>,
+    ) -> Result<(), LazyRefusal> {
         let row = found.ok_or_else(|| LazyRefusal::NotFound {
-            key, krate: self.crate_shown(krate), searched: Box::from("two members of its crate are keyed alike (rule 21)"),
+            key,
+            krate: self.crate_shown(krate),
+            searched: Box::from("two members of its crate are keyed alike (rule 21)"),
         })?;
         row.file(&self.front.keys, key)
     }
@@ -405,7 +454,11 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         }
         let names = self.front.names;
         let Some(krate) = key_crate(names, key) else {
-            return Err(LazyRefusal::NotFound { key, krate: Box::from("no crate of the program"), searched: Box::from("its key's crate prefix is no crate's of the program") });
+            return Err(LazyRefusal::NotFound {
+                key,
+                krate: Box::from("no crate of the program"),
+                searched: Box::from("its key's crate prefix is no crate's of the program"),
+            });
         };
         let (members, containers) = if let Some(search) = self.shared_search(key, krate) {
             let search = search?;
@@ -433,9 +486,18 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             (ix.rows.len(), containers)
         };
         // A member's eighth byte is a hash byte. Only check the inner bit after ruling it out.
-        let rows = format!("its item, module and variant rows; the {members} members' keys of its {containers} traits, impls and tuple or unit structs");
+        let rows = format!(
+            "its item, module and variant rows; the {members} members' keys of its {containers} traits, impls and tuple or unit structs"
+        );
         if !super::shared::is_body_local(key) {
-            return Err(LazyRefusal::NotFound { key, krate: self.crate_shown(krate), searched: format!("{rows}; not an item declared in a body (its key's inner bit is clear)").into_boxed_str() });
+            return Err(LazyRefusal::NotFound {
+                key,
+                krate: self.crate_shown(krate),
+                searched: format!(
+                    "{rows}; not an item declared in a body (its key's inner bit is clear)"
+                )
+                .into_boxed_str(),
+            });
         }
         self.locate_local(key, krate, &rows)
     }
@@ -446,7 +508,11 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 
     /// An existing complete index is decisive. Otherwise try lang and loaded containers
     /// before asking a single worker to enumerate the crate.
-    fn shared_search(&self, key: ItemKey, krate: usize) -> Option<Result<SharedSearch<'n>, LazyRefusal>> {
+    fn shared_search(
+        &self,
+        key: ItemKey,
+        krate: usize,
+    ) -> Option<Result<SharedSearch<'n>, LazyRefusal>> {
         if let Some(ix) = self.shared_members.borrow().get(&krate) {
             return Some(Ok(SharedSearch::Indexed(ix.clone())));
         }
@@ -482,22 +548,34 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         self.front.names.obligation_records().is_some_and(|records| !records.log().is_empty())
     }
 
-    fn full_index(&self, shared: &SharedLazyFront, krate: usize, crate_key: blaze_ids::id::CrateItemKey) -> Result<SharedIndex, LazyRefusal> {
+    fn full_index(
+        &self,
+        shared: &SharedLazyFront,
+        krate: usize,
+        crate_key: blaze_ids::id::CrateItemKey,
+    ) -> Result<SharedIndex, LazyRefusal> {
         let names = self.front.names;
         if let Some(ix) = self.shared_members.borrow().get(&krate) {
             return Ok(ix.clone());
         }
-        let ix = shared.get_or_build_crate_members(crate_key, || {
-            let containers = crate_containers(names, krate).ok_or(())?;
-            let index = shared_member_index(names, containers);
-            if self.names_failed() { return Err(()); }
-            Ok(index)
-        }).map_err(|()| self.unlisted_crate(krate))?;
+        let ix = shared
+            .get_or_build_crate_members(crate_key, || {
+                let containers = crate_containers(names, krate).ok_or(())?;
+                let index = shared_member_index(names, containers);
+                if self.names_failed() {
+                    return Err(());
+                }
+                Ok(index)
+            })
+            .map_err(|()| self.unlisted_crate(krate))?;
         self.shared_members.borrow_mut().insert(krate, ix.clone());
         Ok(ix)
     }
 
-    pub(super) fn shared_crate_member_index(&self, krate: usize) -> Result<Option<SharedIndex>, LazyRefusal> {
+    pub(super) fn shared_crate_member_index(
+        &self,
+        krate: usize,
+    ) -> Result<Option<SharedIndex>, LazyRefusal> {
         let Some(shared) = self.shared() else { return Ok(None) };
         let Some(crate_key) = self.front.names.crate_key(krate) else { return Ok(None) };
         self.full_index(&shared, krate, crate_key).map(Some)
@@ -547,7 +625,9 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             let ix = member_index(names, lang_containers(names, krate));
             self.lang_member_rows.borrow_mut().insert(krate, ix);
         }
-        if let Some(found) = self.lang_member_rows.borrow().get(&krate).and_then(|ix| ix.rows.get(&key).copied()) {
+        if let Some(found) =
+            self.lang_member_rows.borrow().get(&krate).and_then(|ix| ix.rows.get(&key).copied())
+        {
             return Some(found);
         }
         self.probe_loaded_containers(key).map(Some)
@@ -587,13 +667,23 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     /// every fn in `krate` with `body_holds_items == true`, derives every text-keyable local item's
     /// lowering chain into `by_key`, and records any `Unkeyed::AfterCall` chains for one-time
     /// demand lowering.
-    fn ensure_local_index(&mut self, key: ItemKey, krate: usize, rows: &str) -> Result<(), LazyRefusal> {
+    fn ensure_local_index(
+        &mut self,
+        key: ItemKey,
+        krate: usize,
+        rows: &str,
+    ) -> Result<(), LazyRefusal> {
         if self.local_rows.contains_key(&krate) {
             return Ok(());
         }
         let names = self.front.names;
-        let (Some(crate_key), Some(edition), Some(atoms)) = (names.crate_key(krate), names.edition_of(krate), names.cfg_atoms(krate)) else {
-            return Err(LazyRefusal::Unanswered { question: "crate_key, edition_of, cfg_atoms", item: self.crate_shown(krate) });
+        let (Some(crate_key), Some(edition), Some(atoms)) =
+            (names.crate_key(krate), names.edition_of(krate), names.cfg_atoms(krate))
+        else {
+            return Err(LazyRefusal::Unanswered {
+                question: "crate_key, edition_of, cfg_atoms",
+                item: self.crate_shown(krate),
+            });
         };
         // The crate's fns, consts and statics whose body holds items, free and members, in key order.
         let mut tops = CapVec::new();
@@ -610,17 +700,36 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     )
                 ) {
                     match names.text_of(lib) {
-                        Some(it) => { tops.push(Searched { lib, member: None, text: it.text, name: it.name.unwrap_or("_") }) },
+                        Some(it) => tops.push(Searched {
+                            lib,
+                            member: None,
+                            text: it.text,
+                            name: it.name.unwrap_or("_"),
+                        }),
                         None => unread += 1,
                     }
                 }
             }
-            Some(ItemKind::Trait | ItemKind::Impl) => { containers.push(lib) },
-            Some(ItemKind::Struct | ItemKind::Enum | ItemKind::Union
-            | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules | ItemKind::Use
-            | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2
-            | ItemKind::TraitAlias | ItemKind::ExternBlock | ItemKind::MacroCall
-            | ItemKind::Error | ItemKind::Unhandled) | None => {}
+            Some(ItemKind::Trait | ItemKind::Impl) => containers.push(lib),
+            Some(
+                ItemKind::Struct
+                | ItemKind::Enum
+                | ItemKind::Union
+                | ItemKind::TypeAlias
+                | ItemKind::Module
+                | ItemKind::MacroRules
+                | ItemKind::Use
+                | ItemKind::ExternCrate
+                | ItemKind::Variant
+                | ItemKind::Field
+                | ItemKind::Macro2
+                | ItemKind::TraitAlias
+                | ItemKind::ExternBlock
+                | ItemKind::MacroCall
+                | ItemKind::Error
+                | ItemKind::Unhandled,
+            )
+            | None => {}
         });
         if !listed {
             return Err(self.unlisted_crate(krate));
@@ -657,25 +766,47 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     if !m.body_holds_items {
                         return;
                     }
-                    if let (Some(mkind @ (MemberKind::Fn | MemberKind::Const)), Some(name)) = (member_kind(m.kind), m.name) {
+                    if let (Some(mkind @ (MemberKind::Fn | MemberKind::Const)), Some(name)) =
+                        (member_kind(m.kind), m.name)
+                    {
                         let mk = member_key_of(checker_of(container), mkind, name);
                         names.read_member_body(m.key, m.written_by);
-                        tops.push(Searched { lib: m.key, member: Some((container, mk, mkind)), text: m.text, name });
+                        tops.push(Searched {
+                            lib: m.key,
+                            member: Some((container, mk, mkind)),
+                            text: m.text,
+                            name,
+                        });
                     }
                 },
             );
         }
         if unread > 0 {
-            return Err(LazyRefusal::Unanswered { question: "text_of", item: format!("{unread} fns of {} whose bodies hold items", self.crate_shown(krate)).into_boxed_str() });
+            return Err(LazyRefusal::Unanswered {
+                question: "text_of",
+                item: format!(
+                    "{unread} fns of {} whose bodies hold items",
+                    self.crate_shown(krate)
+                )
+                .into_boxed_str(),
+            });
         }
         let verification = names.verification_enabled(krate);
-        let reading = Reading { edition, atoms, cfg_version: names.has_feature(krate, "cfg_version").unwrap_or(false) };
+        let reading = Reading {
+            edition,
+            atoms,
+            cfg_version: names.has_feature(krate, "cfg_version").unwrap_or(false),
+        };
         // A member iterator can finish after logging a row or text read failure.
         // Do not cache a partial walk as a definitive miss.
         if self.names_failed() {
-            return Err(LazyRefusal::Unanswered { question: "local item records", item: self.crate_shown(krate) });
+            return Err(LazyRefusal::Unanswered {
+                question: "local item records",
+                item: self.crate_shown(krate),
+            });
         }
-        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState> = Map::with_hasher(foldhash::fast::FixedState::default());
+        let mut by_key: Map<ItemKey, LocalEntry<'n>, foldhash::fast::FixedState> =
+            Map::with_hasher(foldhash::fast::FixedState::default());
         let mut after_call: Vec<LocalEntry<'n>> = Vec::new();
         let mut seen_chains = Map::with_hasher(foldhash::fast::FixedState::default());
         let mut read = 0usize;
@@ -686,12 +817,18 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             }
             let top = Top { text, name, library: Some((crate_key, lib)) };
             let top_body = member.map(|(container, mk, _)| (container, mk));
-            let walked = walk_every_with_verification(top, top_body, reading, verification).map_err(|r| LazyRefusal::Head { item: self.refused_shown(checker_of(lib)), why: format!("the items declared in its body did not read: {r}").into_boxed_str() })?;
+            let walked = walk_every_with_verification(top, top_body, reading, verification)
+                .map_err(|r| LazyRefusal::Head {
+                    item: self.refused_shown(checker_of(lib)),
+                    why: format!("the items declared in its body did not read: {r}")
+                        .into_boxed_str(),
+                })?;
             let first: LowerTarget = match member {
                 Some((_, mk, _)) => LowerTarget::Member(mk),
                 None => LowerTarget::Free(lib),
             };
-            let member_row = member.map(|(container, mk, mkind)| (mk, MemberRow { container, kind: mkind, name }));
+            let member_row = member
+                .map(|(container, mk, mkind)| (mk, MemberRow { container, kind: mkind, name }));
             // The chain of bodies down to the encloser `within`: `Ok(None)` when an encloser on
             // it has no key of its own (`Unkeyed`: a block module's container, or one after a
             // statement macro call, whose locals are reached by their own route below); a
@@ -701,7 +838,13 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     Ok(Ok(keys)) => keys,
                     Ok(Err(_unkeyed)) => return Ok(None),
                     Err(r) => {
-                        return Err(LazyRefusal::Head { item: self.refused_shown(checker_of(lib)), why: format!("the chain to an item declared in its body did not read: {r}").into_boxed_str() });
+                        return Err(LazyRefusal::Head {
+                            item: self.refused_shown(checker_of(lib)),
+                            why: format!(
+                                "the chain to an item declared in its body did not read: {r}"
+                            )
+                            .into_boxed_str(),
+                        });
                     }
                 };
                 let mut c: Chain<'n> = Vec::new();
@@ -721,9 +864,11 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     }
                     Err(Unkeyed::AfterCall) => {
                         if let Some(chain) = chain_of(l.within)? {
-                            let fresh = first_chain(&mut seen_chains, &chain).ok_or_else(|| LazyRefusal::Head {
-                                item: self.refused_shown(checker_of(lib)),
-                                why: "an after-call chain lacks its outermost body".into(),
+                            let fresh = first_chain(&mut seen_chains, &chain).ok_or_else(|| {
+                                LazyRefusal::Head {
+                                    item: self.refused_shown(checker_of(lib)),
+                                    why: "an after-call chain lacks its outermost body".into(),
+                                }
                             })?;
                             if fresh {
                                 after_call.push(LocalEntry { member: member_row, chain });
@@ -737,12 +882,20 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     // The walk was given this top's library key (`Top::library` above), so no
                     // local of it is unkeyed for want of one.
                     Err(Unkeyed::NoLibrary) => {
-                        return Err(LazyRefusal::Head { item: self.refused_shown(checker_of(lib)), why: Box::from("an item declared in its body was walked without its library key, which the walk was given") });
+                        return Err(LazyRefusal::Head {
+                            item: self.refused_shown(checker_of(lib)),
+                            why: Box::from(
+                                "an item declared in its body was walked without its library key, which the walk was given",
+                            ),
+                        });
                     }
                 }
             }
         }
-        self.local_rows.insert(krate, LocalIndex { by_key, after_call, after_call_next: 0, nested_queue: Vec::new(), read });
+        self.local_rows.insert(
+            krate,
+            LocalIndex { by_key, after_call, after_call_next: 0, nested_queue: Vec::new(), read },
+        );
         Ok(())
     }
 
@@ -753,18 +906,30 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
         // The process's start, declared in a body: its chain by the start rule.
         if let Some(Entry2::Hosted(lib) | Entry2::CMain(lib)) = self.start {
             if checker_of(lib) == key {
-                let chain = crate::front2::nested_exports::enclosing_bodies(names, lib).map_err(|r| LazyRefusal::Row { function: self.refused_shown(key), refusal: Box::new(r) })?;
+                let chain =
+                    crate::front2::nested_exports::enclosing_bodies(names, lib).map_err(|r| {
+                        LazyRefusal::Row { function: self.refused_shown(key), refusal: Box::new(r) }
+                    })?;
                 let mut targets: Chain<'n> = Vec::new();
                 targets.extend(chain.iter().map(|&k| LowerTarget::Free(k)));
-                return self.lower_chain(key, &targets).and_then(|()| self.filed_local(key, krate, "the start rule's chain of the bodies around the process's exported start"));
+                return self.lower_chain(key, &targets).and_then(|()| {
+                    self.filed_local(
+                        key,
+                        krate,
+                        "the start rule's chain of the bodies around the process's exported start",
+                    )
+                });
             }
         }
         self.ensure_local_index(key, krate, rows)?;
-        if let Some(entry) = self.local_rows.get(&krate).and_then(|ix| ix.by_key.get(&key)).cloned() {
+        if let Some(entry) = self.local_rows.get(&krate).and_then(|ix| ix.by_key.get(&key)).cloned()
+        {
             if let Some((mk, mrow)) = entry.member {
                 mrow.file(&self.front.keys, mk)?;
             }
-            return self.lower_chain(key, &entry.chain).and_then(|()| self.filed_local(key, krate, "the chain its body's text derives"));
+            return self
+                .lower_chain(key, &entry.chain)
+                .and_then(|()| self.filed_local(key, krate, "the chain its body's text derives"));
         }
         if self.front.keys.local_kind(key).is_some() {
             return Ok(());
@@ -788,7 +953,14 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
             let Some((member_row, chain)) = next_work else { break };
             lowered += chain.len();
             if lowered > MOST_SEARCHED {
-                return Err(LazyRefusal::NotFound { key, krate: self.crate_shown(krate), searched: format!("{rows}; more bodies than the most one search lowers ({MOST_SEARCHED})").into_boxed_str() });
+                return Err(LazyRefusal::NotFound {
+                    key,
+                    krate: self.crate_shown(krate),
+                    searched: format!(
+                        "{rows}; more bodies than the most one search lowers ({MOST_SEARCHED})"
+                    )
+                    .into_boxed_str(),
+                });
             }
             if let Some((mk, mrow)) = member_row {
                 mrow.file(&self.front.keys, mk)?;
@@ -802,7 +974,9 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                     LowerTarget::Free(k) => checker_of(k),
                     LowerTarget::Member(k) => k,
                 };
-                if let (Some(body), Some(ix)) = (self.store.locals.body(owner), self.local_rows.get_mut(&krate)) {
+                if let (Some(body), Some(ix)) =
+                    (self.store.locals.body(owner), self.local_rows.get_mut(&krate))
+                {
                     for row in body.rows.iter().filter(|r| {
                         matches!(
                             r.kind,
@@ -844,7 +1018,15 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
                 let mut r = self.records(true);
                 lower_made(&mut r, prepared, target).map(drop)
             };
-            lowered.map_err(|error| LazyRefusal::Lower { function: format!("{} (lowered to find the item {:032x} declared in it)", self.shown(owner), key.0).into_boxed_str(), error })?;
+            lowered.map_err(|error| LazyRefusal::Lower {
+                function: format!(
+                    "{} (lowered to find the item {:032x} declared in it)",
+                    self.shown(owner),
+                    key.0
+                )
+                .into_boxed_str(),
+                error,
+            })?;
         }
         Ok(())
     }
@@ -854,7 +1036,12 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
     fn filed_local(&self, key: ItemKey, krate: usize, how: &str) -> Result<(), LazyRefusal> {
         match self.front.keys.local_kind(key) {
             Some(_) => Ok(()),
-            None => Err(LazyRefusal::NotFound { key, krate: self.crate_shown(krate), searched: format!("{how} was lowered and filed no local item under its key").into_boxed_str() }),
+            None => Err(LazyRefusal::NotFound {
+                key,
+                krate: self.crate_shown(krate),
+                searched: format!("{how} was lowered and filed no local item under its key")
+                    .into_boxed_str(),
+            }),
         }
     }
 }
@@ -862,9 +1049,9 @@ impl<'n, S: PositionSource<'n>> LazyProgram<'n, S> {
 #[cfg(test)]
 mod locate_tests {
     use super::{
-        Box, ItemKind, Keys, LazyRefusal, LibKey, LowerTarget, Map, MemberCatalog, MemberKind, MemberRow,
-        checker_of, crate_containers, first_chain, lang_containers, local_member_text, member_index,
-        member_key_of, probe_container_member,
+        Box, ItemKind, Keys, LazyRefusal, LibKey, LowerTarget, Map, MemberCatalog, MemberKind,
+        MemberRow, checker_of, crate_containers, first_chain, lang_containers, local_member_text,
+        member_index, member_key_of, probe_container_member,
     };
     use core::cell::Cell;
 
@@ -876,9 +1063,8 @@ mod locate_tests {
         let a = LowerTarget::Free(free);
         let b = LowerTarget::Free(same_prefix);
         let member = LowerTarget::Member(checker_of(free));
-        let paths: &[&[LowerTarget]] = &[
-            &[a, b], &[a], &[member, b], &[b], &[a, b], &[b, b], &[a], &[a, b, b], &[member, b],
-        ];
+        let paths: &[&[LowerTarget]] =
+            &[&[a, b], &[a], &[member, b], &[b], &[a, b], &[b, b], &[a], &[a, b, b], &[member, b]];
         let mut seen = Map::with_hasher(foldhash::fast::FixedState::default());
         for (at, &path) in paths.iter().enumerate() {
             assert_eq!(first_chain(&mut seen, path), Some(!paths[..at].contains(&path)));
@@ -889,7 +1075,8 @@ mod locate_tests {
     #[test]
     fn local_member_text_matches_both_kind_and_name() {
         use crate::front2::source::MemberWant;
-        let mut names = [(ItemKind::Const, "z"), (ItemKind::Function, "b"), (ItemKind::Function, "b")];
+        let mut names =
+            [(ItemKind::Const, "z"), (ItemKind::Function, "b"), (ItemKind::Function, "b")];
         names.sort_unstable();
         assert_eq!(local_member_text(&names, ItemKind::Function, Some("b")), MemberWant::WithText);
         assert_eq!(local_member_text(&names, ItemKind::Const, Some("z")), MemberWant::WithText);
@@ -905,10 +1092,18 @@ mod locate_tests {
         let key = member_key_of(checker_of(container), row.kind, row.name);
         crate::must_ok(row.file(&keys, key), "file derived member");
         assert_eq!(keys.filed_member(checker_of(container), row.kind, row.name), Some(key));
-        assert_eq!(keys.origin(key), Some(&crate::front2::keys::Origin::Member {
-            container: checker_of(container), kind: row.kind, name: Box::from(row.name),
-        }));
-        assert_eq!(keys.origin(checker_of(container)), Some(&crate::front2::keys::Origin::Item(container)));
+        assert_eq!(
+            keys.origin(key),
+            Some(&crate::front2::keys::Origin::Member {
+                container: checker_of(container),
+                kind: row.kind,
+                name: Box::from(row.name),
+            })
+        );
+        assert_eq!(
+            keys.origin(checker_of(container)),
+            Some(&crate::front2::keys::Origin::Item(container))
+        );
 
         let conflict = Keys::new_in();
         let mut other = container;
@@ -960,7 +1155,11 @@ mod locate_tests {
             }
         }
 
-        fn catalog_each_item_kind(self, _krate: usize, each: &mut dyn FnMut(LibKey, ItemKind, bool)) -> bool {
+        fn catalog_each_item_kind(
+            self,
+            _krate: usize,
+            each: &mut dyn FnMut(LibKey, ItemKind, bool),
+        ) -> bool {
             self.each_item_calls.set(self.each_item_calls.get() + 1);
             for c in self.containers {
                 each(c.lib, c.kind, c.ctor);
@@ -979,7 +1178,10 @@ mod locate_tests {
         fn catalog_each_member_matching(
             self,
             owner: LibKey,
-            want: &mut dyn FnMut(ItemKind, Option<&'static str>) -> crate::front2::source::MemberWant,
+            want: &mut dyn FnMut(
+                ItemKind,
+                Option<&'static str>,
+            ) -> crate::front2::source::MemberWant,
             each: &mut dyn FnMut(crate::front2::source::MemberOf<'static>),
         ) -> bool {
             let Some(c) = self.containers.iter().find(|c| c.lib == owner) else {
@@ -1023,21 +1225,50 @@ mod locate_tests {
     }
 
     #[test]
-    fn member_lookup_uses_name_only_and_lang_fast_path_skips_each_item() -> Result<(), &'static str> {
+    fn member_lookup_uses_name_only_and_lang_fast_path_skips_each_item() -> Result<(), &'static str>
+    {
         const EQ_MEMBERS: [SpyMember; 2] = [
-            SpyMember { key: LibKey(blaze_ids::ContentId([0x41; 32])), kind: ItemKind::Function, name: Some("eq") },
-            SpyMember { key: LibKey(blaze_ids::ContentId([0x42; 32])), kind: ItemKind::MacroCall, name: None },
+            SpyMember {
+                key: LibKey(blaze_ids::ContentId([0x41; 32])),
+                kind: ItemKind::Function,
+                name: Some("eq"),
+            },
+            SpyMember {
+                key: LibKey(blaze_ids::ContentId([0x42; 32])),
+                kind: ItemKind::MacroCall,
+                name: None,
+            },
         ];
-        const IMPL_MEMBERS: [SpyMember; 1] = [
-            SpyMember { key: LibKey(blaze_ids::ContentId([0x43; 32])), kind: ItemKind::Function, name: Some("push") },
-        ];
+        const IMPL_MEMBERS: [SpyMember; 1] = [SpyMember {
+            key: LibKey(blaze_ids::ContentId([0x43; 32])),
+            kind: ItemKind::Function,
+            name: Some("push"),
+        }];
         let partial_eq = LibKey(blaze_ids::ContentId([0x11; 32]));
         let other_impl = LibKey(blaze_ids::ContentId([0x22; 32]));
         let tuple_struct = LibKey(blaze_ids::ContentId([0x33; 32]));
         let containers = [
-            SpyContainer { lib: partial_eq, kind: ItemKind::Trait, lang: Some("eq"), ctor: false, members: &EQ_MEMBERS },
-            SpyContainer { lib: other_impl, kind: ItemKind::Impl, lang: None, ctor: false, members: &IMPL_MEMBERS },
-            SpyContainer { lib: tuple_struct, kind: ItemKind::Struct, lang: None, ctor: true, members: &[] },
+            SpyContainer {
+                lib: partial_eq,
+                kind: ItemKind::Trait,
+                lang: Some("eq"),
+                ctor: false,
+                members: &EQ_MEMBERS,
+            },
+            SpyContainer {
+                lib: other_impl,
+                kind: ItemKind::Impl,
+                lang: None,
+                ctor: false,
+                members: &IMPL_MEMBERS,
+            },
+            SpyContainer {
+                lib: tuple_struct,
+                kind: ItemKind::Struct,
+                lang: None,
+                ctor: true,
+                members: &[],
+            },
         ];
         let spy = SpyCatalog::new(&containers);
 
@@ -1063,9 +1294,14 @@ mod locate_tests {
         assert_eq!(spy.with_text_calls.get(), 0);
 
         // 3. Full crate fallback also uses NameOnly (0 WithText) and indexes tuple struct ctors.
-        let full_ix = member_index(&spy, crate_containers(&spy, 0).ok_or("missing crate containers")?);
+        let full_ix =
+            member_index(&spy, crate_containers(&spy, 0).ok_or("missing crate containers")?);
         assert_eq!(spy.each_item_calls.get(), 1);
-        assert_eq!(spy.with_text_calls.get(), 0, "full crate member_index must never read source text");
+        assert_eq!(
+            spy.with_text_calls.get(),
+            0,
+            "full crate member_index must never read source text"
+        );
         let ctor_key = member_key_of(checker_of(tuple_struct), MemberKind::Ctor, "");
         assert_eq!(
             full_ix.rows.get(&ctor_key).copied().flatten(),

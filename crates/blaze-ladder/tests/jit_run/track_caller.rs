@@ -12,7 +12,6 @@
 //! It passes once `FrontAdts::track_caller` (run.rs) answers from the front end; while that is
 //! held at `None` the build refuses `here()`'s own `caller_location` ("not said").
 
-
 use crate::test_assert::Must;
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, build_new, run};
@@ -53,7 +52,12 @@ pub extern \"C\" fn main() -> i32 {
 }
 ";
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::Off };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::Off,
+};
 
 /// The line (from 1) of `here()`'s call in `text`.
 fn call_line(text: &str) -> u8 {
@@ -87,7 +91,10 @@ fn a_tracked_callers_line_is_placed_and_its_record_does_not_move() {
     assert_eq!(status, n, "the status is the call's line");
     let (status2, id2, bytes2) = run_and_record(&after);
     assert_eq!(status2, n + 2, "two lines above `main` move the line by two");
-    assert!(id == id2 && bytes == bytes2, "`main`'s code record moved with a line inserted above it");
+    assert!(
+        id == id2 && bytes == bytes2,
+        "`main`'s code record moved with a line inserted above it"
+    );
     println!("TRACK CALLER: line {n} then {}; main's record equal across the edit", n + 2);
 }
 
@@ -114,8 +121,8 @@ fn run_status(text: &str) -> u8 {
 fn walk_lazy_twice(text: &str) {
     let _scope_storage = blaze_scope::resolve::ScopeStorage::default();
     use blaze_emit::{Isa, Os};
-    use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
     use blaze_ids::Hasher;
+    use blaze_ids::id::{CrateItemKey, ItemKey as LibKey};
     use blaze_ids::producer::{CodeBuilder, ProducerId, Producers};
     use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
     use blaze_ladder::code_records::{Builder, MemoryStore, Settings, TierName};
@@ -155,7 +162,12 @@ fn walk_lazy_twice(text: &str) {
     struct StrictBodyIds;
     impl BodyIds for StrictBodyIds {
         fn body_check(&self, item: ItemKey) -> Option<BodyId<'_>> {
-            Some(BodyId { key: Hasher::new("track caller reify body").part(&item.0.to_le_bytes()[..]).finish(), reads: &READS })
+            Some(BodyId {
+                key: Hasher::new("track caller reify body")
+                    .part(&item.0.to_le_bytes()[..])
+                    .finish(),
+                reads: &READS,
+            })
         }
         fn today(&self, fact: &[u8; 32]) -> Option<[u8; 32]> {
             (*fact == READS[0].fact).then_some(READS[0].digest)
@@ -171,18 +183,32 @@ fn walk_lazy_twice(text: &str) {
 
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 edition");
     let files = [("/ladder/src/main.rs".into(), text.into())];
-    let user = UserCrate { name: "ladder", dir: "/ladder/", root: "/ladder/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "ladder",
+        dir: "/ladder/",
+        root: "/ladder/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let tc = Toolchain::none();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("inputs: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve: {e}"));
     let c = &names.crates()[0];
-    let names_bytes = aligned(&names_record::encode(c).must("names record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
-    let items_bytes = aligned(&items_record::encode_with(c, &names).must("items record"), std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())));
+    let names_bytes = aligned(
+        &names_record::encode(c).must("names record"),
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())),
+    );
+    let items_bytes = aligned(
+        &items_record::encode_with(c, &names).must("items record"),
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default())),
+    );
     let keys_slice: [CrateItemKey; 1] = [c.key];
     let crate_names: [&str; 1] = ["ladder"];
     let lang_crates: [usize; 1] = [0];
-    let producer: ProducerId<CodeBuilder> = Producers::for_tests(b"track caller reify").get::<CodeBuilder>();
+    let producer: ProducerId<CodeBuilder> =
+        Producers::for_tests(b"track caller reify").get::<CodeBuilder>();
     let builder = Builder {
         isa: Isa { arch: blaze_emit::Arch::Arm64, lse: true, os: Os::MacOs },
         tier: TierName::Reference,
@@ -200,14 +226,24 @@ fn walk_lazy_twice(text: &str) {
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
     let rec1 = &(Records::new(&keys_slice, load1, log1, &reader_storage));
     let mut main_key = None;
-    assert!(rec1.each_item(0, &mut |key, _| if main_key.is_none() && rec1.kind_of_item(key) == Some(ItemKind::Function) && rec1.name_of(key) == Some("main") {
+    assert!(rec1.each_item(0, &mut |key, _| if main_key.is_none()
+        && rec1.kind_of_item(key) == Some(ItemKind::Function)
+        && rec1.name_of(key) == Some("main")
+    {
         main_key = Some(checker_of(key));
     }));
     let main = main_key.must("main fn");
-    let nr1 = NamesRecords { records: rec1, frame: &frame1, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
+    let nr1 = NamesRecords {
+        records: rec1,
+        frame: &frame1,
+        lang_crates: &lang_crates,
+        body_sources: None,
+        impl_shelf: None,
+    };
     let mut maker1 = Maker::new(nr1, Some(main), &builder);
-    let (_, counts1) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker1)
-        .unwrap_or_else(|e| panic!("first lazy walk refused: {e}"));
+    let (_, counts1) =
+        walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker1)
+            .unwrap_or_else(|e| panic!("first lazy walk refused: {e}"));
     assert!(counts1.made > 0, "first walk must build entries");
 
     // Second walk over the same store: every entry (including ReifyShims) is found and verified.
@@ -216,14 +252,25 @@ fn walk_lazy_twice(text: &str) {
     let load2 = &(SingleCrate { names: names_bytes, items: items_bytes, text });
     let reader_storage = blaze_ladder::front2::source::RecordsStorage::default();
     let rec2 = &(Records::new(&keys_slice, load2, log2, &reader_storage));
-    let nr2 = NamesRecords { records: rec2, frame: &frame2, lang_crates: &lang_crates, body_sources: None, impl_shelf: None };
+    let nr2 = NamesRecords {
+        records: rec2,
+        frame: &frame2,
+        lang_crates: &lang_crates,
+        body_sources: None,
+        impl_shelf: None,
+    };
     let mut maker2 = Maker::new(nr2, Some(main), &builder);
-    let (_, counts2) = walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2)
-        .unwrap_or_else(|e| panic!("second lazy walk refused: {e}"));
-    assert_eq!(counts2.made, 0, "second walk should reuse all cached entries including ReifyShims: {counts2}");
+    let (_, counts2) =
+        walk_records(main, &StrictBodyIds, &mut store, &builder, &producer, &mut maker2)
+            .unwrap_or_else(|e| panic!("second lazy walk refused: {e}"));
+    assert_eq!(
+        counts2.made, 0,
+        "second walk should reuse all cached entries including ReifyShims: {counts2}"
+    );
 }
 
-const REIFY_PRELUDE: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, fn_traits)]
+const REIFY_PRELUDE: &str =
+    "#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures, fn_traits)]
 #![no_core]
 #![no_main]
 #![allow(internal_features)]
@@ -497,7 +544,9 @@ pub extern \"C-unwind\" fn main() -> i32 {{
     walk_lazy_twice(&program);
     let status = run_status(&program);
     assert_eq!(status, 0, "expected all 9 ReifyShim checks to pass, got failure code {status}");
-    println!("TRACK CALLER REIFY: all 9 cases (free, generic agg, inherent, trait, HOF, Option::map, Result::map_err, const, static) passed whole + lazy");
+    println!(
+        "TRACK CALLER REIFY: all 9 cases (free, generic agg, inherent, trait, HOF, Option::map, Result::map_err, const, static) passed whole + lazy"
+    );
 }
 
 const TRACKED_DROP_PRELUDE: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs)]
@@ -744,6 +793,11 @@ pub extern \"C-unwind\" fn main() -> i32 {{
 
     walk_lazy_twice(&program);
     let status = run_status(&program);
-    assert_eq!(status, 0, "expected all 7 tracked Drop::drop glue checks to pass, got failure code {status}");
-    println!("TRACK CALLER DROP GLUE: all 7 cases (direct, tracked caller, Option, struct, array, Box, dyn Trait) passed whole + lazy");
+    assert_eq!(
+        status, 0,
+        "expected all 7 tracked Drop::drop glue checks to pass, got failure code {status}"
+    );
+    println!(
+        "TRACK CALLER DROP GLUE: all 7 cases (direct, tracked caller, Option, struct, array, Box, dyn Trait) passed whole + lazy"
+    );
 }

@@ -32,7 +32,8 @@ fn a_recipe_rejects_missing_suspensions_and_reserved_saved_keys() {
     let k = case(borrow_across);
     let view = k.b.view(k.it.owner, k.block);
     let mut l = lowered(&k);
-    let malformed = Some(crate::lower::Refusal { form: crate::lower::Form::Malformed, range: l.range });
+    let malformed =
+        Some(crate::lower::Refusal { form: crate::lower::Form::Malformed, range: l.range });
     let point = crate::must_some(l.point_of.pop(), "one suspension");
     assert_eq!(state_recipe(&view, &l).err(), malformed);
     l.point_of.push(point);
@@ -43,7 +44,9 @@ fn a_recipe_rejects_missing_suspensions_and_reserved_saved_keys() {
 
 /// The record's type whose node is `Uint(U8)`.
 fn u8_ty(c: &blaze_typeck::Checked<'_>) -> Option<PTy> {
-    c.types.view().nodes()
+    c.types
+        .view()
+        .nodes()
         .position(|n| matches!(*n, PNode::Uint(UintTy::U8)))
         .map(|i| PTy(crate::must_ok(u32::try_from(i), "type index fits u32")))
 }
@@ -71,7 +74,10 @@ fn a_local_borrowed_across_an_await_is_saved() {
     let recipe = recipe_of(&k);
     let u8_ = crate::must_some(u8_ty(&k.c), "the fixture has u8");
     assert!(
-        recipe.saved.iter().any(|s| s.ty == u8_ && s.wrap.is_none() && matches!(s.identity, Identity::Binding(_))),
+        recipe
+            .saved
+            .iter()
+            .any(|s| s.ty == u8_ && s.wrap.is_none() && matches!(s.identity, Identity::Binding(_))),
         "x: u8 is borrowed across the await, so it is saved: {:?}",
         recipe.saved
     );
@@ -114,11 +120,20 @@ fn raw_addresses_save_storage_only_until_scope_exit() {
         assert_eq!(recipe.points, 1);
         let types = k.c.types.view();
         let byte = |t| matches!(types.node(t), Ok(PNode::Uint(UintTy::U8)));
-        let bindings = || recipe.saved.iter().filter(|s| s.wrap.is_none() && matches!(s.identity, Identity::Binding(_)));
+        let bindings = || {
+            recipe
+                .saved
+                .iter()
+                .filter(|s| s.wrap.is_none() && matches!(s.identity, Identity::Binding(_)))
+        };
         assert_eq!(bindings().any(|s| byte(s.ty)), !inner_block, "x: {:?}", recipe.saved);
-        assert!(bindings().any(|s| {
-            matches!(types.node(s.ty), Ok(PNode::Ptr(m, t)) if m == mutbl && byte(t))
-        }), "p: {:?}", recipe.saved);
+        assert!(
+            bindings().any(|s| {
+                matches!(types.node(s.ty), Ok(PNode::Ptr(m, t)) if m == mutbl && byte(t))
+            }),
+            "p: {:?}",
+            recipe.saved
+        );
     };
     assert_case(Mutbl::Not, false, |b| raw_across(b, Mutbl::Not, false));
     assert_case(Mutbl::Mut, false, |b| raw_across(b, Mutbl::Mut, false));
@@ -139,7 +154,10 @@ fn a_temporary_across_an_await_is_saved() {
     let recipe = recipe_of(&k);
     let rc = crate::must_some(adt_ty(&k.c, k.it.rc), "the fixture has Rc<i32>");
     assert!(
-        recipe.saved.iter().any(|s| s.ty == rc && matches!(s.identity, Identity::Temp(_, Role::Value))),
+        recipe
+            .saved
+            .iter()
+            .any(|s| s.ty == rc && matches!(s.identity, Identity::Temp(_, Role::Value))),
         "the Rc<i32> temporary is held across the await: {:?}",
         recipe.saved
     );
@@ -163,8 +181,20 @@ fn the_awaitee_is_saved_and_the_pin_is_not() {
             Identity::Return | Identity::Arg(_) | Identity::Binding(_) => None,
         })
         .collect();
-    assert!(roles.contains(&Role::Awaitee), "the future is held across its own suspension: {:?}", recipe.saved);
-    assert!(!roles.contains(&Role::Pin), "the pin is remade at the head each poll: {:?}", recipe.saved);
-    assert!(!roles.contains(&Role::Result), "the await's value is written after the resume: {:?}", recipe.saved);
+    assert!(
+        roles.contains(&Role::Awaitee),
+        "the future is held across its own suspension: {:?}",
+        recipe.saved
+    );
+    assert!(
+        !roles.contains(&Role::Pin),
+        "the pin is remade at the head each poll: {:?}",
+        recipe.saved
+    );
+    assert!(
+        !roles.contains(&Role::Result),
+        "the await's value is written after the resume: {:?}",
+        recipe.saved
+    );
     std::println!("the awaitee is saved by its key; no pin, no result");
 }

@@ -12,9 +12,9 @@ use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::SharedTyping;
 use blaze_ladder::run::make_one::EmitMode;
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
-use std::vec::Vec;
 use blaze_typeck::ItemKey;
 use hashbrown::HashSet as Set;
+use std::vec::Vec;
 
 pub(super) use crate::code_pool::LirKeyCtx;
 use crate::code_pool::{DepBodyIrRecord, PoolGrant, SerialMaker, VerifyCandidate};
@@ -110,7 +110,10 @@ pub(super) struct ExportRootsKept {
 /// Roots the program's reached non-toolchain code + `RunIds` table (`keep_program`) and any newly
 /// emitted toolchain code (`keep_toolchain`) before the command's closing store commit.
 pub(super) fn keep_export_roots(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     today: &crate::start_list::Today,
     toolchain: blaze_toolchain::ToolchainId,
     walked: &[blaze_cas::Key],
@@ -137,7 +140,10 @@ pub(super) fn export_lto_machine(isa: blaze_emit::Isa) -> ExportLtoMachine {
 /// deduplicating repeated dependency/toolchain `Typed` keys across workers so the walk coordinator
 /// performs zero synchronous CAS writes during parallel codegen (Rule 16).
 pub(super) fn flush_worker_typed_batches(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     batches: &mut Vec<crate::engine_body_record::WorkerTypedBatch>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -147,9 +153,9 @@ pub(super) fn flush_worker_typed_batches(
     }
     let mut seen_puts = {
         Set::with_capacity_and_hasher(
-                batches.len().saturating_mul(8),
-                foldhash::fast::FixedState::default(),
-            )
+            batches.len().saturating_mul(8),
+            foldhash::fast::FixedState::default(),
+        )
     };
     for batch in batches.drain(..) {
         {
@@ -199,7 +205,10 @@ pub(super) fn flush_worker_typed_batches(
 /// in deterministic ascending key order (Rule 25), deduplicating keys and registering exact program /
 /// toolchain GC roots without blocking the walk coordinator during parallel codegen (Rule 16).
 pub(super) fn flush_dep_body_ir_puts(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     puts: &mut Vec<DepBodyIrRecord>,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
     dep_typed_toolchain: &mut std::vec::Vec<blaze_cas::Key>,
@@ -216,9 +225,7 @@ pub(super) fn flush_dep_body_ir_puts(
         prev = Some(put.key.0.0);
         if lent.uncommitted_bytes() > crate::store::plain_place::COMMIT_BYTES {
             lent.commit().map_err(|why| {
-                box_err(
-                    ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why },
-                )
+                box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why })
             })?;
         }
         let existing_tag = lent.tag_of(&put.key).map_err(|why| {
@@ -227,21 +234,17 @@ pub(super) fn flush_dep_body_ir_puts(
         let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
         let wrote = if let Some(found) = existing_tag {
             if found != tag {
-                return Err(box_err(
-                    ExportCliError::Decode {
-                        symbol: put.key.0.0,
-                        what: "dep/toolchain BZAIR01 body",
-                        shown: owned_str("unexpected store tag on body IR record"),
-                    },
-                ));
+                return Err(box_err(ExportCliError::Decode {
+                    symbol: put.key.0.0,
+                    what: "dep/toolchain BZAIR01 body",
+                    shown: owned_str("unexpected store tag on body IR record"),
+                }));
             }
             false
         } else {
             let ns = crate::engine_body_record::namespace_for_class(put.class);
             lent.put(&put.key, ns, tag, put.bytes.as_slice()).map_err(|why| {
-                box_err(
-                    ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why },
-                )
+                box_err(ExportCliError::KeepStore { class: "dep/toolchain BZAIR01 body", why })
             })?;
             true
         };
@@ -272,7 +275,10 @@ pub(super) fn flush_dep_body_ir_puts(
     reason = "export root checkpoint joins code store, dep/toolchain typed keys, and local LTO cache keys"
 )]
 pub(super) fn checkpoint_export_roots(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     today: &crate::start_list::Today,
     toolchain: blaze_toolchain::ToolchainId,
     codes: &mut HomeCodeStore<'_>,
@@ -282,9 +288,10 @@ pub(super) fn checkpoint_export_roots(
     extra_program_roots: &[blaze_cas::Key],
 ) -> Result<(), CliError> {
     if let Some(why) = typed.persist_error() {
-        return Err(box_err(
-            ExportCliError::KeepStore { class: "dep/toolchain typed body", why: why.clone() },
-        ));
+        return Err(box_err(ExportCliError::KeepStore {
+            class: "dep/toolchain typed body",
+            why: why.clone(),
+        }));
     }
     codes.ensure_persisted().map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
     let mut walked = codes.reached();
@@ -316,17 +323,14 @@ pub(super) fn checkpoint_export_roots(
             1,
             "checkpoint_export_roots",
         );
-        codes
-            .commit_and_pin(sentinel)
-            .map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
+        codes.commit_and_pin(sentinel).map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
         // If `commit_and_pin` adopted an external manifest flip (e.g. concurrent `blaze gc`
         // swept an unrooted pre-existing `BLZLIR03` or `BLZLRS01` segment between the initial
         // `ensure_persisted` and the closing root commit), restore any swept pinned entries and
         // commit them before `run_export_lto_phase` reads them (Rules 3, 51).
         if lent.generation() > gen_before_commit.saturating_add(1) {
-            let restored = codes
-                .ensure_persisted()
-                .map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
+            let restored =
+                codes.ensure_persisted().map_err(|why| box_err(ExportCliError::KeepCode(why)))?;
             if restored > 0 && lent.needs_commit() {
                 codes
                     .commit_and_pin(sentinel)
@@ -480,9 +484,7 @@ impl<'s, 'm, 'k, 'l> LirOnlyCodeStore<'s, 'm, 'k, 'l> {
     }
 }
 
-impl blaze_ladder::code_records::CodeStore
-    for LirOnlyCodeStore<'_, '_, '_, '_>
-{
+impl blaze_ladder::code_records::CodeStore for LirOnlyCodeStore<'_, '_, '_, '_> {
     fn read_entry<'a>(
         &'a self,
         under: CodeKey,
@@ -594,12 +596,10 @@ pub(super) fn found_outcome(
     let bytes = entry_of(codes, under)
         .map_err(|why| box_err(ExportCliError::KeepCode(why)))?
         .ok_or_else(|| {
-            box_err(
-                ExportCliError::KeepCode(blaze_ladder::code_records::StoreError::Failed {
-                    key: under,
-                    what: "walk cache hit has no entry",
-                }),
-            )
+            box_err(ExportCliError::KeepCode(blaze_ladder::code_records::StoreError::Failed {
+                key: under,
+                what: "walk cache hit has no entry",
+            }))
         })?;
     Ok(if bytes.starts_with(LIR_STUB_MAGIC) {
         RowOutcome::LirStubKeyed(under)
@@ -749,15 +749,8 @@ pub(super) fn record_verified_made(
     ids: &crate::run_ids::RunIds<'_>,
     builder: &blaze_ladder::code_records::Builder,
 ) -> Option<bool> {
-    body_ids::instance_key(
-        symbol,
-        tabled,
-        name,
-        ids,
-        builder,
-        &builder.producer,
-    )
-    .map(|ik| record_verified_any(verified, ik, under, tabled, name, entry, None, ids))
+    body_ids::instance_key(symbol, tabled, name, ids, builder, &builder.producer)
+        .map(|ik| record_verified_any(verified, ik, under, tabled, name, entry, None, ids))
 }
 
 /// Computes the checkout-path-free CAS pointer key for a persisted `BLZCEG01` [`WalkEdgeCache`]
@@ -832,7 +825,10 @@ pub(super) fn is_zero_read_row_closed(
 /// Returns `Ok(None)` ONLY on a genuine cache miss or GC-expired target; corrupt payloads or
 /// store I/O errors are refused with a typed [`CliError`] (Rule 3).
 fn load_one_walk_edge_cache(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     ptr_key: blaze_cas::Key,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
 ) -> Result<Option<WalkEdgeCache>, CliError> {
@@ -841,45 +837,36 @@ fn load_one_walk_edge_cache(
         Ok(Some(key)) => key,
         Ok(None) | Err(blaze_cas::plain::LentError::TargetGone { .. }) => return Ok(None),
         Err(why) => {
-            return Err(box_err(
-                ExportCliError::KeepStore { class: "walk edge cache pointer", why },
-            ));
+            return Err(box_err(ExportCliError::KeepStore {
+                class: "walk edge cache pointer",
+                why,
+            }));
         }
     };
     let held = lent
         .get(&rec_key)
-        .map_err(|why| {
-            box_err(ExportCliError::KeepStore { class: "walk edge cache record", why })
-        })?
+        .map_err(|why| box_err(ExportCliError::KeepStore { class: "walk edge cache record", why }))?
         .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: rec_key.0.0 }))?;
     if held.tag != tag {
-        return Err(box_err(
-            ExportCliError::Decode {
-                symbol: rec_key.0.0,
-                what: "BLZCEG01 walk edge cache",
-                shown: owned_str("unexpected store tag on walk edge cache record"),
-            },
-        ));
+        return Err(box_err(ExportCliError::Decode {
+            symbol: rec_key.0.0,
+            what: "BLZCEG01 walk edge cache",
+            shown: owned_str("unexpected store tag on walk edge cache record"),
+        }));
     }
     if walk_edge_cache_rec_key(held.bytes) != rec_key {
-        return Err(box_err(
-            ExportCliError::Decode {
-                symbol: rec_key.0.0,
-                what: "BLZCEG01 walk edge cache",
-                shown: owned_str(
-                    "walk edge cache bytes do not match the pointed record key",
-                ),
-            },
-        ));
+        return Err(box_err(ExportCliError::Decode {
+            symbol: rec_key.0.0,
+            what: "BLZCEG01 walk edge cache",
+            shown: owned_str("walk edge cache bytes do not match the pointed record key"),
+        }));
     }
     let decoded = WalkEdgeCache::decode(held.bytes).map_err(|why| {
-        box_err(
-            ExportCliError::Decode {
-                symbol: rec_key.0.0,
-                what: "BLZCEG01 walk edge cache",
-                shown: owned_fmt(format_args!("{why}")),
-            },
-        )
+        box_err(ExportCliError::Decode {
+            symbol: rec_key.0.0,
+            what: "BLZCEG01 walk edge cache",
+            shown: owned_fmt(format_args!("{why}")),
+        })
     })?;
     {
         dep_typed_program.push(ptr_key);
@@ -893,7 +880,10 @@ fn load_one_walk_edge_cache(
 /// Persists a non-empty canonical `BLZCEG01` [`WalkEdgeCache`] into `Namespace::LOCAL` under
 /// `ptr_key` and registers both pointer and record keys for closing GC rooting (Rules 3, 21, 51).
 fn save_one_walk_edge_cache(
-    lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+    lent: &blaze_cas::plain::Lent<
+        blaze_cas::storage::StoreIo,
+        crate::store::plain_place::StoreAlloc,
+    >,
     ptr_key: blaze_cas::Key,
     cache: &WalkEdgeCache,
     dep_typed_program: &mut std::vec::Vec<blaze_cas::Key>,
@@ -902,13 +892,11 @@ fn save_one_walk_edge_cache(
         return Ok(());
     }
     let encoded = cache.encode().map_err(|why| {
-        box_err(
-            ExportCliError::Decode {
-                symbol: ptr_key.0.0,
-                what: "BLZCEG01 walk edge cache encode",
-                shown: owned_fmt(format_args!("{why}")),
-            },
-        )
+        box_err(ExportCliError::Decode {
+            symbol: ptr_key.0.0,
+            what: "BLZCEG01 walk edge cache encode",
+            shown: owned_fmt(format_args!("{why}")),
+        })
     })?;
     let rec_key = walk_edge_cache_rec_key(encoded.as_slice());
     let tag = blaze_keyed::kind::ReservedTag::Drive.tag();
@@ -916,9 +904,7 @@ fn save_one_walk_edge_cache(
         Ok(Some(cur)) => cur == rec_key,
         Ok(None) | Err(blaze_cas::plain::LentError::TargetGone { .. }) => false,
         Err(why) => {
-            return Err(box_err(
-                ExportCliError::KeepStore { class: "walk edge cache point", why },
-            ));
+            return Err(box_err(ExportCliError::KeepStore { class: "walk edge cache point", why }));
         }
     };
     if !already_current {
@@ -974,7 +960,10 @@ impl WalkEdgeRecorder {
         reason = "loads prior BLZCEG01 edge cache scoped by exact cert or closed crates digest"
     )]
     pub(super) fn load_in(
-        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<
+            blaze_cas::storage::StoreIo,
+            crate::store::plain_place::StoreAlloc,
+        >,
         build_shape: blaze_ids::ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -984,23 +973,22 @@ impl WalkEdgeRecorder {
     ) -> Result<WalkEdgeRecorder, CliError> {
         let full_ptr = walk_edge_cache_ptr_key(build_shape, cert, producer_digest, false);
         let (prev, prev_closed_only) = if let Some(full) =
-            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program, )?
+            load_one_walk_edge_cache(lent, full_ptr, dep_typed_program)?
         {
             (full, false)
         } else {
             let closed_ptr =
                 walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
-            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program, )?
-            {
+            match load_one_walk_edge_cache(lent, closed_ptr, dep_typed_program)? {
                 Some(closed) => (closed, true),
                 None => (WalkEdgeCache::new(), false),
             }
         };
         let closed_unders = {
             let mut closed_unders = Set::with_capacity_and_hasher(
-                    verified.closed.len(),
-                    foldhash::fast::FixedState::default(),
-                );
+                verified.closed.len(),
+                foldhash::fast::FixedState::default(),
+            );
             for &(_, under) in verified.closed.iter() {
                 closed_unders.insert(under);
             }
@@ -1034,18 +1022,11 @@ impl WalkEdgeRecorder {
         } else {
             &[]
         };
-        {
-            walk.record_edges(row, vtables, &mut self.next_full)
-        }
-        .map_err(|why| {
-            box_err(
-                ExportCliError::Walk {
-                    symbol: symbol.0,
-                    shown: owned_fmt(
-                        format_args!("walk edge cache record: {why}"),
-                    ),
-                },
-            )
+        { walk.record_edges(row, vtables, &mut self.next_full) }.map_err(|why| {
+            box_err(ExportCliError::Walk {
+                symbol: symbol.0,
+                shown: owned_fmt(format_args!("walk edge cache record: {why}")),
+            })
         })?;
         let is_closed = match newly_closed {
             Some(true) => {
@@ -1073,18 +1054,11 @@ impl WalkEdgeRecorder {
             }
         };
         if is_closed {
-            {
-                walk.record_edges(row, vtables, &mut self.next_closed)
-            }
-            .map_err(|why| {
-                box_err(
-                    ExportCliError::Walk {
-                        symbol: symbol.0,
-                        shown: owned_fmt(
-                            format_args!("walk edge cache closed record: {why}"),
-                        ),
-                    },
-                )
+            { walk.record_edges(row, vtables, &mut self.next_closed) }.map_err(|why| {
+                box_err(ExportCliError::Walk {
+                    symbol: symbol.0,
+                    shown: owned_fmt(format_args!("walk edge cache closed record: {why}")),
+                })
             })?;
         }
         Ok(())
@@ -1096,7 +1070,10 @@ impl WalkEdgeRecorder {
     )]
     pub(super) fn save_into(
         &self,
-        lent: &blaze_cas::plain::Lent<blaze_cas::storage::StoreIo, crate::store::plain_place::StoreAlloc>,
+        lent: &blaze_cas::plain::Lent<
+            blaze_cas::storage::StoreIo,
+            crate::store::plain_place::StoreAlloc,
+        >,
         build_shape: blaze_ids::ContentId,
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
@@ -1107,12 +1084,7 @@ impl WalkEdgeRecorder {
         save_one_walk_edge_cache(lent, full_ptr, &self.next_full, dep_typed_program)?;
         let closed_ptr =
             walk_edge_cache_ptr_key(build_shape, closed_crates_digest, producer_digest, true);
-        save_one_walk_edge_cache(
-            lent,
-            closed_ptr,
-            &self.next_closed,
-            dep_typed_program,
-        )?;
+        save_one_walk_edge_cache(lent, closed_ptr, &self.next_closed, dep_typed_program)?;
         Ok(())
     }
 }

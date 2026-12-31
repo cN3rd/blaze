@@ -39,7 +39,10 @@ pub(crate) fn bump() -> Func {
 fn the_indexed_access_names_the_descriptor_the_getter_and_the_index() {
     let func = bump();
     for os in [Os::MacOs, Os::Linux] {
-        let code = must_ok_msg(emitted_for(func.view(), &[], Isa { arch: crate::Arch::Arm64, lse: true, os }), "emits");
+        let code = must_ok_msg(
+            emitted_for(func.view(), &[], Isa { arch: crate::Arch::Arm64, lse: true, os }),
+            "emits",
+        );
         let mut named: Vec<RelocTo> = code.relocs.iter().map(|r| r.to).collect();
         named.sort_by_key(|it| format!("{it:?}"));
         assert_eq!(named, [RelocTo::TlsDesc, RelocTo::TlsGetter, RelocTo::TlsIndex(0)], "{os:?}");
@@ -49,8 +52,8 @@ fn the_indexed_access_names_the_descriptor_the_getter_and_the_index() {
 /// The test getter, shared with tier_tests/thread_locals.rs.
 #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
 pub(crate) mod run {
-    use std::cell::Cell;
     use crate::test_support::{must_ok, must_ok_msg};
+    use std::cell::Cell;
 
     use super::{Isa, Os, RelocTo, bump, emitted_for};
     use crate::tests::run::place_all;
@@ -91,7 +94,11 @@ pub(crate) mod run {
     /// # Safety
     /// The emitted slow path passes a live descriptor for this thread's only test key.
     /// The returned copy and table stay on the calling thread until it exits.
-    pub(crate) unsafe extern "C" fn getter(desc: *const Desc, index: u64, root_at: *mut *mut u8) -> *mut u8 {
+    pub(crate) unsafe extern "C" fn getter(
+        desc: *const Desc,
+        index: u64,
+        root_at: *mut *mut u8,
+    ) -> *mut u8 {
         GETTER_CALLS.with(|n| n.set(n.get() + 1));
         assert_eq!(index, 0, "only place zero is declared");
         // SAFETY: both placements bind the descriptor by shared address through the join.
@@ -118,14 +125,30 @@ pub(crate) mod run {
     fn the_indexed_access_gives_each_thread_its_own_copy() {
         let func = bump();
         let desc = Desc::new();
-        let code = must_ok_msg(emitted_for(func.view(), &[], Isa { arch: crate::Arch::Arm64, lse: true, os: Os::MacOs }), "emits");
-        let exec = place_all(&code, |_| unreachable!(), |to| match to {
-            RelocTo::TlsDesc => crate::tests::addr_u64(&desc),
-            RelocTo::TlsGetter => crate::tests::addr_u64(getter as *const ()),
-            RelocTo::TlsIndex(0) => 0,
-            RelocTo::Static(_) | RelocTo::Vtable(_) | RelocTo::Code(_) | RelocTo::Func(_)
-            | RelocTo::SlotStub(_) | RelocTo::Routine(_) | RelocTo::TlsIndex(_) => panic!("{to:?}"),
-        });
+        let code = must_ok_msg(
+            emitted_for(
+                func.view(),
+                &[],
+                Isa { arch: crate::Arch::Arm64, lse: true, os: Os::MacOs },
+            ),
+            "emits",
+        );
+        let exec = place_all(
+            &code,
+            |_| unreachable!(),
+            |to| match to {
+                RelocTo::TlsDesc => crate::tests::addr_u64(&desc),
+                RelocTo::TlsGetter => crate::tests::addr_u64(getter as *const ()),
+                RelocTo::TlsIndex(0) => 0,
+                RelocTo::Static(_)
+                | RelocTo::Vtable(_)
+                | RelocTo::Code(_)
+                | RelocTo::Func(_)
+                | RelocTo::SlotStub(_)
+                | RelocTo::Routine(_)
+                | RelocTo::TlsIndex(_) => panic!("{to:?}"),
+            },
+        );
         // SAFETY: bump() -> i64 uses the C ABI. Its code, key and descriptor live
         // through both joins. Each worker accesses only its own thread-local table.
         let f: extern "C" fn() -> u64 = unsafe { exec.as_fn() };

@@ -3,11 +3,10 @@
 //! from the prompt's rules: the program replaced by the pinned tool, the arguments kept in order,
 //! the environment `fixed_env` and nothing else, host paths refused by name.
 
-
+use crate::spawn::{Input, SpawnRequest, Tool, fixed_env};
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::ContentId;
 use std::string::String;
-use crate::spawn::{Input, SpawnRequest, Tool, fixed_env};
 
 use crate::c_request::{CContext, CRequestError, to_spawn};
 
@@ -99,13 +98,18 @@ fn a_zstd_request_pins_clang_and_keeps_its_arguments() {
     assert_eq!(req.program.guest_path.as_str(), "/toolchain/bin/clang");
     let args: std::vec::Vec<&str> = req.args.iter().map(|arg| arg.as_str()).collect();
     assert_eq!(args.as_slice(), &ZSTD[1..]);
-    let env: std::vec::Vec<(&str, &str)> = req.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let env: std::vec::Vec<(&str, &str)> =
+        req.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(env.as_slice(), fixed_env().as_slice());
     let writes: std::vec::Vec<&str> = req.writes.iter().map(|path| path.as_str()).collect();
     assert_eq!(writes, ["/out"]);
     assert_eq!(req.reads.len(), 2);
     assert!(req.reads.iter().any(|read| matches!(read, Input::Tree { path, digest } if path.as_str() == "/package" && *digest == at.package_tree)));
-    assert!(req.reads.iter().any(|read| matches!(read, Input::Tree { path, .. } if path.as_str() == "/sdk")));
+    assert!(
+        req.reads
+            .iter()
+            .any(|read| matches!(read, Input::Tree { path, .. } if path.as_str() == "/sdk"))
+    );
     assert_eq!(req.present.len(), 1);
     assert_eq!(req.cwd.as_str(), "/package");
     assert!(req.stdin.is_empty());
@@ -148,7 +152,10 @@ fn gcc_is_renamed_and_python_is_refused() {
         other => panic!("python3: wrong refusal: {}", other.show(python)),
     }
     let bare = context(&[], &[]);
-    assert!(matches!(refused("g++\0-c\0/package/a.cc", &bare), CRequestError::ToolNotPinned { .. }));
+    assert!(matches!(
+        refused("g++\0-c\0/package/a.cc", &bare),
+        CRequestError::ToolNotPinned { .. }
+    ));
 }
 
 /// An argument naming a host path is refused naming that argument: `-I/Users/x` joined, a path
@@ -169,7 +176,10 @@ fn a_host_include_is_refused() {
         ("cc\0-Wl,-rpath,/Users/x", "-Wl,-rpath,/Users/x"),
         ("cc\0-iframework/Users/x", "-iframework/Users/x"),
         ("cc\0-c\0/package/../Users/x/a.c", "/package/../Users/x/a.c"),
-        ("cc\0-ffile-prefix-map=/Users/x/out=/out\0-c\0/package/a.c", "-ffile-prefix-map=/Users/x/out=/out"),
+        (
+            "cc\0-ffile-prefix-map=/Users/x/out=/out\0-c\0/package/a.c",
+            "-ffile-prefix-map=/Users/x/out=/out",
+        ),
         ("cc\0-c\0/packagex/a.c", "/packagex/a.c"),
         ("cc\0-c\0/workspace/a.c", "/workspace/a.c"),
     ] {
@@ -182,6 +192,8 @@ fn a_host_include_is_refused() {
     drop(request("cc\0-DTEXT=hello,@world\0-Wp,-I/package/inc", &at));
     for arg in ["@opts", "-Wa,@/package/opts", "-Wp,-DNAME,@more"] {
         let argv = joined(&["cc", arg]);
-        assert!(matches!(refused(&argv, &at), CRequestError::ResponseFile { arg: at } if at.text(&argv) == Some(arg)));
+        assert!(
+            matches!(refused(&argv, &at), CRequestError::ResponseFile { arg: at } if at.text(&argv) == Some(arg))
+        );
     }
 }

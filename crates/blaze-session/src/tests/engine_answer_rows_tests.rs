@@ -19,11 +19,24 @@ pub(super) type List<T> = std::vec::Vec<T>;
 
 /// The command's store on the checkout `ws`, opened as `blaze why` opens it (engine_why.rs
 /// `explain`), handed to `f`, then committed: what `f` put and pinned is visible to the next.
-pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s mut crate::store::CommandStore<'m, 'r>, &engine_check::Opts<'_>, &'m crate::store::CommandLent) -> R) -> R {
+pub(super) fn with_store<R>(
+    io: &TestWorld,
+    f: impl for<'m, 'r, 's> FnOnce(
+        &'s mut crate::store::CommandStore<'m, 'r>,
+        &engine_check::Opts<'_>,
+        &'m crate::store::CommandLent,
+    ) -> R,
+) -> R {
     let opts = super::engine_check_tests::opts(io, 2, false);
     opts.frame;
     let mut err = std::vec::Vec::new();
-    let opened = match crate::store::open_for_command(opts.place.home_root(), opts.place.max_store_bytes, io.root(), opts.place.checkout, &mut err) {
+    let opened = match crate::store::open_for_command(
+        opts.place.home_root(),
+        opts.place.max_store_bytes,
+        io.root(),
+        opts.place.checkout,
+        &mut err,
+    ) {
         Ok(v) => v,
         Err(e) => panic!("the store opens: {e:?}"),
     };
@@ -32,7 +45,9 @@ pub(super) fn with_store<R>(io: &TestWorld, f: impl for<'m, 'r, 's> FnOnce(&'s m
         Err(e) => panic!("the command's store: {e:?}"),
     };
     let out = f(&mut store, &opts, &opened.lent);
-    if let Err(e) = crate::store::Store::after_answer(&mut store, &mut blaze_drive::profile::Profile::default()) {
+    if let Err(e) =
+        crate::store::Store::after_answer(&mut store, &mut blaze_drive::profile::Profile::default())
+    {
         panic!("the store commits: {e:?}");
     }
     drop(store);
@@ -62,13 +77,22 @@ pub(super) struct Asked {
 }
 
 /// Every question of the seam, asked of `form` for each of `names`, `cells` and `files`.
-pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], files: &[Name], tree: &TreeDigest, other: &TreeDigest) -> Asked {
+pub(super) fn ask<L: LastAnswer>(
+    form: &L,
+    names: &[Name],
+    cells: &[CellId],
+    files: &[Name],
+    tree: &TreeDigest,
+    other: &TreeDigest,
+) -> Asked {
     let named = |task: L::Task| form.name(task).expect("every task a form lists has a name");
     let id_of = |cell: L::Cell| form.cell_id(cell).expect("every cell a form lists has an id");
     let mut asked = Asked::default();
     for name in names {
         let task = form.task(name);
-        let row = task.and_then(|t| form.row(t).expect("a row reads")).map(|row| LastRow { serial: Serial(0), ..row });
+        let row = task
+            .and_then(|t| form.row(t).expect("a row reads"))
+            .map(|row| LastRow { serial: Serial(0), ..row });
         asked.rows.push((*name, row));
         let reads = task.and_then(|t| form.reads(t)).map(|reads| {
             let mut ids: List<CellId> = reads.map(|cell| id_of(cell)).collect();
@@ -77,7 +101,8 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
         });
         asked.reads.push((*name, reads));
         let defines = task.and_then(|t| form.defines(t)).map(|defines| {
-            let mut ids: List<(CellId, CellDigest)> = defines.map(|(cell, digest)| (id_of(cell), digest)).collect();
+            let mut ids: List<(CellId, CellDigest)> =
+                defines.map(|(cell, digest)| (id_of(cell), digest)).collect();
             ids.sort();
             ids
         });
@@ -95,7 +120,10 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
         let found = form.cell(cell);
         asked.digests.push((*cell, found.map_or(CellDigest::ABSENT, |c| form.digest(c))));
         let mut readers: List<Name> = match found {
-            Some(c) => { form.readers(c).expect("the readers read") }.iter().map(|task| named(*task)).collect(),
+            Some(c) => { form.readers(c).expect("the readers read") }
+                .iter()
+                .map(|task| named(*task))
+                .collect(),
             None => List::new(),
         };
         readers.sort();
@@ -103,7 +131,10 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
     }
     for file in files {
         let mut tasks: List<Name> = match form.task(file) {
-            Some(t) => { form.file_tasks(t).expect("a file's tasks read") }.iter().map(|task| named(*task)).collect(),
+            Some(t) => { form.file_tasks(t).expect("a file's tasks read") }
+                .iter()
+                .map(|task| named(*task))
+                .collect(),
             None => List::new(),
         };
         tasks.sort();
@@ -111,9 +142,15 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
     }
     asked.owed = { form.owed().expect("the owed tasks read") }.iter().copied().collect();
     asked.owed.sort_by_key(|planned| planned.name);
-    asked.owed_cells = { form.owed_cells().expect("the owed cells read") }.iter().map(|(cell, _)| id_of(*cell)).collect();
+    asked.owed_cells = { form.owed_cells().expect("the owed cells read") }
+        .iter()
+        .map(|(cell, _)| id_of(*cell))
+        .collect();
     asked.owed_cells.sort();
-    asked.with_findings = { form.with_findings().expect("the rows with findings read") }.iter().map(|(task, n)| (named(*task), *n)).collect();
+    asked.with_findings = { form.with_findings().expect("the rows with findings read") }
+        .iter()
+        .map(|(task, n)| (named(*task), *n))
+        .collect();
     asked.with_findings.sort();
     asked.certificate = (form.certificate(tree), form.certificate(other));
     asked
@@ -122,8 +159,12 @@ pub(super) fn ask<L: LastAnswer>(form: &L, names: &[Name], cells: &[CellId], fil
 /// What the questions are asked of: every name with a row or owed (and one with neither),
 /// every cell read, defined or digested, every file with a plan.
 pub(super) fn universe(answer: &Answer<'_>) -> (List<Name>, List<CellId>, List<Name>) {
-    let mut names: List<Name> = answer.rows.keys().copied().chain(answer.owed_tasks.keys().copied()).collect();
-    names.push(Name::new(Kind::BodyCheck, ContentId::of("engine_answer_rows_tests absent", b"none")));
+    let mut names: List<Name> =
+        answer.rows.keys().copied().chain(answer.owed_tasks.keys().copied()).collect();
+    names.push(Name::new(
+        Kind::BodyCheck,
+        ContentId::of("engine_answer_rows_tests absent", b"none"),
+    ));
     names.sort();
     names.dedup();
     let mut cells: List<CellId> = answer.cells.keys().copied().collect();
@@ -139,30 +180,42 @@ pub(super) fn universe(answer: &Answer<'_>) -> (List<Name>, List<CellId>, List<N
 /// The scope owns exactly the extras filed by put_all. BSD1 is a page dependency
 /// after that prefix, and the inline links digest is never a store key.
 #[test]
-fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Result<(), blaze_drive::record::EncodeError> {
+fn scope_page_record_separates_d189_and_expansions_from_semantic_deps()
+-> Result<(), blaze_drive::record::EncodeError> {
     use blaze_cas::plain::Namespace;
     use blaze_drive::{Locate, Part, record};
     use blaze_keyed::kind::ReservedTag;
-    use std::vec::Vec;
     use blaze_scope::expansion_records::{DIRECTORY_FORM, DIRECTORY_ROW};
+    use std::vec::Vec;
 
     use crate::engine_answer_rows::{PublishError, verify_page_record};
-    use crate::engine_names::{effect_items_part_name, held_bodies_part_name, tree_record_part_name};
+    use crate::engine_names::{
+        effect_items_part_name, held_bodies_part_name, tree_record_part_name,
+    };
     use crate::unused_deps::{encode_semantic_deps, semantic_deps_key, semantic_deps_part_name};
 
     let io = TestWorld::new();
-    let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
+    let home =
+        Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let alloc = std::alloc::Global;
-    let lent = home.open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, alloc).expect("store");
+    let lent = home
+        .open_store(&Settings::default(), crate::store::Facts { boot: Some(1), nonce: 91 }, alloc)
+        .expect("store");
     let cas = |key: Key| blaze_cas::Key(key.0);
     let put = |key: Key, bytes: &[u8]| {
-        lent.put(&cas(key), Namespace::LOCAL, ReservedTag::Drive.tag(), bytes).expect("put scope fixture");
+        lent.put(&cas(key), Namespace::LOCAL, ReservedTag::Drive.tag(), bytes)
+            .expect("put scope fixture");
     };
     let deps = encode_semantic_deps(&[]);
     let deps_key = semantic_deps_key(&deps);
     put(deps_key, &deps);
 
-    let put_scope = |krate: Name, expansions: &[Key], hb: Key, tree: Option<Key>, fx: Key| -> Result<Key, record::EncodeError> {
+    let put_scope = |krate: Name,
+                     expansions: &[Key],
+                     hb: Key,
+                     tree: Option<Key>,
+                     fx: Key|
+     -> Result<Key, record::EncodeError> {
         let count = u32::try_from(expansions.len()).expect("small expansion count");
         let mut directory = Vec::new();
         for word in [count, DIRECTORY_FORM, count, 0] {
@@ -178,17 +231,47 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
             directory.extend_from_slice(&row);
         }
         let empty: &[u8] = &[];
-        let payload = crate::names::sections::write(0, [empty, empty, empty, empty, empty, directory.as_slice(), empty, empty]);
+        let payload = crate::names::sections::write(
+            0,
+            [empty, empty, empty, empty, empty, directory.as_slice(), empty, empty],
+        );
         let mut parts = Vec::new();
-        parts.push(Part { name: Name::links_of(krate), locate: Locate::Source(ContentId([99; 32])), place: 0 });
-        parts.push(Part { name: semantic_deps_part_name(krate), locate: Locate::Source(deps_key.0), place: 0 });
-        parts.push(Part { name: held_bodies_part_name(krate), locate: Locate::Source(hb.0), place: 1 });
+        parts.push(Part {
+            name: Name::links_of(krate),
+            locate: Locate::Source(ContentId([99; 32])),
+            place: 0,
+        });
+        parts.push(Part {
+            name: semantic_deps_part_name(krate),
+            locate: Locate::Source(deps_key.0),
+            place: 0,
+        });
+        parts.push(Part {
+            name: held_bodies_part_name(krate),
+            locate: Locate::Source(hb.0),
+            place: 1,
+        });
         if let Some(tree) = tree {
-            parts.push(Part { name: tree_record_part_name(krate), locate: Locate::Source(tree.0), place: 0 });
+            parts.push(Part {
+                name: tree_record_part_name(krate),
+                locate: Locate::Source(tree.0),
+                place: 0,
+            });
         }
-        parts.push(Part { name: effect_items_part_name(krate), locate: Locate::Source(fx.0), place: 0 });
+        parts.push(Part {
+            name: effect_items_part_name(krate),
+            locate: Locate::Source(fx.0),
+            place: 0,
+        });
         let listed = record::Listed { parts: parts.as_slice(), paths: &[], findings: &[] };
-        let encoded = record::write_listed_head(krate, krate.subject, ContentId::default(), &[], &listed, payload.len());
+        let encoded = record::write_listed_head(
+            krate,
+            krate.subject,
+            ContentId::default(),
+            &[],
+            &listed,
+            payload.len(),
+        );
         let head = encoded.try_as_slice()?;
         let mut bytes = Vec::with_capacity(head.len() + payload.len());
         bytes.extend_from_slice(head);
@@ -212,17 +295,26 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
     lent.commit().expect("commit scopes and children");
 
     let mut out = Vec::new();
-    assert_eq!(verify_page_record(&lent, a, scope_a, &mut out).expect("scope with expansions"), (5, false));
+    assert_eq!(
+        verify_page_record(&lent, a, scope_a, &mut out).expect("scope with expansions"),
+        (5, false)
+    );
     assert_eq!(&out[..5], &[exp_1, exp_2, hb_a, tree_a, fx_a].map(cas));
     assert_eq!(&out[5..], &[cas(deps_key)]);
 
     out.clear();
-    assert_eq!(verify_page_record(&lent, b, scope_b, &mut out).expect("scope without expansions"), (3, false));
+    assert_eq!(
+        verify_page_record(&lent, b, scope_b, &mut out).expect("scope without expansions"),
+        (3, false)
+    );
     assert_eq!(&out[..3], &[hb_b, tree_b, fx_b].map(cas));
     assert_eq!(&out[3..], &[cas(deps_key)]);
 
     out.clear();
-    assert!(matches!(verify_page_record(&lent, a, partial, &mut out), Err(PublishError::InvalidPayload { .. })));
+    assert!(matches!(
+        verify_page_record(&lent, a, partial, &mut out),
+        Err(PublishError::InvalidPayload { .. })
+    ));
     Ok(())
 }
 
@@ -230,12 +322,19 @@ fn scope_page_record_separates_d189_and_expansions_from_semantic_deps() -> Resul
 /// facts. Only a committed manifest advances the independently tracked answer.
 fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let io = TestWorld::new();
-    let home = Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
+    let home =
+        Home::of(Some(HomeRoot::UserHome(io.home().to_str().expect("UTF-8 home")))).expect("home");
     let alloc = std::alloc::Global;
     let settings = Settings { durable: true, ..Settings::default() };
     let open = |nonce| {
-        let lent = home.open_store_with_liveness(&settings, crate::store::Facts { boot: Some(1), nonce },
-            Liveness::Reached, std::alloc::Global).expect("open CAS");
+        let lent = home
+            .open_store_with_liveness(
+                &settings,
+                crate::store::Facts { boot: Some(1), nonce },
+                Liveness::Reached,
+                std::alloc::Global,
+            )
+            .expect("open CAS");
         lent.set_commit_durability(CommitDurability::Full);
         lent.release_lease();
         lent
@@ -247,16 +346,32 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     let reach_name = format!("cut.{REACH_ROOT}");
     let page_index = |root: &pages::Root, name: Name| {
         let slot = usize::try_from(pages::content_page_of(name, root.bits)).unwrap_or(usize::MAX);
-        root.pages.get(slot).map(|page| beside_key(blaze_cas::Key(page.0)))
+        root.pages
+            .get(slot)
+            .map(|page| beside_key(blaze_cas::Key(page.0)))
             .ok_or_else(|| Broke::Oracle(format!("missing page for {name:?}")))
     };
-    let save = |lent: &CommandLent, kept: &Kept<'_>, last: Option<&Stored<'_>>, root, replayable| {
-        let mut store = CommandStore::new(lent, false, 0).expect("writer");
-        engine_answer::save_edit(&mut store, lent, "cut", blaze_toolchain::ToolchainId([1; 32]),
-            target, &tools, kept, Printed { names: true, bodies_whole: true, replayable, lints_skipped: false },
-            (lines.0, &lines.1), last, &rows, &[],
-            (root, core::num::NonZeroU32::MIN), SaveBase::Skip).expect("stage answer")
-    };
+    let save =
+        |lent: &CommandLent, kept: &Kept<'_>, last: Option<&Stored<'_>>, root, replayable| {
+            let mut store = CommandStore::new(lent, false, 0).expect("writer");
+            engine_answer::save_edit(
+                &mut store,
+                lent,
+                "cut",
+                blaze_toolchain::ToolchainId([1; 32]),
+                target,
+                &tools,
+                kept,
+                Printed { names: true, bodies_whole: true, replayable, lints_skipped: false },
+                (lines.0, &lines.1),
+                last,
+                &rows,
+                &[],
+                (root, core::num::NonZeroU32::MIN),
+                SaveBase::Skip,
+            )
+            .expect("stage answer")
+        };
     let append = |lent: &CommandLent, kept: &mut Kept<'_>, revision: u8| {
         let mut store = CommandStore::new(lent, false, 0).expect("payload writer");
         let source = ContentId::of("page cut file", &[revision]);
@@ -265,12 +380,23 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         store.put(record, &source.0).expect("put file payload");
         let serial = Gen(u64::from(revision));
         kept.answer.serial = serial;
-        kept.answer.rows.insert(name, Row {
-            key: tools.key(name, &source), phase: Phase::new(Stage::Outlines, 0), file: name,
-            source, out: record.0, serial, defines: std::vec::Vec::new(),
-            reads: std::vec::Vec::new(), by_cell: std::vec::Vec::new(),
-            findings: 0, inline: false, failed: false,
-        });
+        kept.answer.rows.insert(
+            name,
+            Row {
+                key: tools.key(name, &source),
+                phase: Phase::new(Stage::Outlines, 0),
+                file: name,
+                source,
+                out: record.0,
+                serial,
+                defines: std::vec::Vec::new(),
+                reads: std::vec::Vec::new(),
+                by_cell: std::vec::Vec::new(),
+                findings: 0,
+                inline: false,
+                failed: false,
+            },
+        );
         kept.answer.by_file.entry(name).or_insert_with(|| std::vec::Vec::new()).push(name);
         kept.records.insert(name, record);
         kept.causes.insert(name, (serial, Cause::New));
@@ -292,8 +418,13 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
         let added = append(&writer, &mut kept, 2);
         writer.commit().expect("commit new payload");
         for carry in [false, true].into_iter().take(cut) {
-            let pointer = engine_answer::load_pointer_from_lent(&writer, "cut").expect("read").expect("base").expect("pointer");
-            let root = engine_answer::open_root_from_lent(&writer, pointer.root).expect("read").expect("directory");
+            let pointer = engine_answer::load_pointer_from_lent(&writer, "cut")
+                .expect("read")
+                .expect("base")
+                .expect("pointer");
+            let root = engine_answer::open_root_from_lent(&writer, pointer.root)
+                .expect("read")
+                .expect("directory");
             let snapshot = writer.snapshot_in(alloc).expect("base snapshot");
             let last = Stored::new(&root, &snapshot, &pointer.headers, pages::Check::Store);
             let saved = save(&writer, &kept, Some(&last), Some(pointer.root), !carry);
@@ -302,11 +433,19 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
                 if omit_carried {
                     // Remove the carried page's index from the actual pending reach root.
                     let missing = page_index(&root, added.0)?;
-                    let reach = writer.get_root(&reach_name).expect("read reach").expect("reach root");
-                    let indexes: List<_> = reach.bytes.chunks_exact(32)
-                        .map(|bytes| blaze_cas::Key(ContentId(bytes.try_into().expect("index key"))))
-                        .filter(|key| *key != missing).collect();
-                    writer.root_through(&reach_name, &indexes, blaze_cas::plain::ROOT_LIFE_NS).expect("plant missing edge");
+                    let reach =
+                        writer.get_root(&reach_name).expect("read reach").expect("reach root");
+                    let indexes: List<_> = reach
+                        .bytes
+                        .chunks_exact(32)
+                        .map(|bytes| {
+                            blaze_cas::Key(ContentId(bytes.try_into().expect("index key")))
+                        })
+                        .filter(|key| *key != missing)
+                        .collect();
+                    writer
+                        .root_through(&reach_name, &indexes, blaze_cas::plain::ROOT_LIFE_NS)
+                        .expect("plant missing edge");
                 }
             }
             if cut == 1 || (carry && cut == 2) {
@@ -321,27 +460,40 @@ fn payload_history(tape: &Tape, omit_carried: bool) -> Result<(), Broke> {
     }
 
     let reader = open(3);
-    let pointer = engine_answer::load_pointer_from_lent(&reader, "cut").expect("read")
+    let pointer = engine_answer::load_pointer_from_lent(&reader, "cut")
+        .expect("read")
         .ok_or_else(|| Broke::Oracle("lost acknowledged answer".into()))?
         .map_err(|why| Broke::Oracle(format!("unreadable pointer: {why:?}")))?;
     if pointer.key != acknowledged {
         return Err(Broke::Oracle("cut changed the acknowledged pointer".into()));
     }
     let mut store = CommandStore::new(&reader, false, 0).expect("reader");
-    let (decoded, root) = engine_answer::load_answer(&mut store, pointer.root).expect("read")
+    let (decoded, root) = engine_answer::load_answer(&mut store, pointer.root)
+        .expect("read")
         .map_err(|why| Broke::Oracle(format!("unreadable pages: {why:?}")))?;
-    let reach = reader.get_root(&reach_name).expect("read reach")
+    let reach = reader
+        .get_root(&reach_name)
+        .expect("read reach")
         .ok_or_else(|| Broke::Oracle("lost reach root".into()))?;
-    let lists = |bytes: &[u8], key: blaze_cas::Key| bytes.chunks_exact(32).any(|chunk| chunk == &key.0.0);
+    let lists =
+        |bytes: &[u8], key: blaze_cas::Key| bytes.chunks_exact(32).any(|chunk| chunk == &key.0.0);
     for (name, record) in expected {
         let index = page_index(&root, name)?;
         let payload = blaze_cas::Key(record.0);
         if decoded.records.get(&name) != Some(&record)
             || !lists(reach.bytes, index)
-            || !reader.get(&index).expect("read index").is_some_and(|held| lists(held.bytes, payload))
-            || !reader.get(&payload).expect("read payload").is_some_and(|held| held.bytes == &name.subject.0)
+            || !reader
+                .get(&index)
+                .expect("read index")
+                .is_some_and(|held| lists(held.bytes, payload))
+            || !reader
+                .get(&payload)
+                .expect("read payload")
+                .is_some_and(|held| held.bytes == &name.subject.0)
         {
-            return Err(Broke::Oracle(format!("lost a carried payload: {name:?}, record {record:?}")));
+            return Err(Broke::Oracle(format!(
+                "lost a carried payload: {name:?}, record {record:?}"
+            )));
         }
     }
     Ok(())
@@ -364,8 +516,11 @@ fn the_oracle_catches_an_unpinned_carried_payload() {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }

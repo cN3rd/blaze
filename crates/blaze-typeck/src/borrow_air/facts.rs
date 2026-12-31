@@ -2,14 +2,16 @@
 
 #![forbid(unsafe_code)]
 
-use blaze_flow::flow::Origin;
 use alloc::vec::Vec;
+use blaze_flow::flow::Origin;
 
 use crate::region_facts::{
     ClauseView, ColView, Outlives, ParamsView, RegionFacts, RegionsUnread, SigRegions, UnreadWhy,
 };
 use crate::regions::{Arity, MOST_REGION_STEPS, NotKnown, Region, Unknown, region_arity};
-use crate::{Checked, ExprId, FloatTy, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, UintTy};
+use crate::{
+    Checked, ExprId, FloatTy, IntTy, ItemKey, List, Mutbl, Name, PNode, PTy, PTys, UintTy,
+};
 
 /// What the lowering needs to know about an ADT (flow.md section 7, question (e)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -809,12 +811,7 @@ pub struct ShapeBuf {
 
 impl ShapeBuf {
     pub fn new() -> ShapeBuf {
-        ShapeBuf {
-            marks: Vec::new(),
-            ends: Vec::new(),
-            joins: Vec::new(),
-            skel: Vec::new(),
-        }
+        ShapeBuf { marks: Vec::new(), ends: Vec::new(), joins: Vec::new(), skel: Vec::new() }
     }
 
     pub fn shape(&self) -> Shape<'_> {
@@ -967,7 +964,9 @@ fn under(
             return Err(ShapeRefusal::Bound { part, index: None });
         }
         let node = tys.node(x).map_err(unread(part))?;
-        n = n.checked_add(own_slots(x, node, arity, part)?).ok_or(ShapeRefusal::Bound { part, index: None })?;
+        n = n
+            .checked_add(own_slots(x, node, arity, part)?)
+            .ok_or(ShapeRefusal::Bound { part, index: None })?;
         match node {
             PNode::Param(i) => joins.push(i),
             PNode::Tuple(l)
@@ -990,12 +989,24 @@ fn under(
             | PNode::Slice(c)
             | PNode::Array(c, _)
             | PNode::Pat(c, _) => stack.push(c),
-            PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Infer | PNode::Error => {
+            PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Infer
+            | PNode::Error => {
                 return Err(ShapeRefusal::Unnameable { part });
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Str | PNode::Never | PNode::ConstValue { .. } | PNode::ConstParam(_)
-            | PNode::ExAuto(_) | PNode::Foreign(_) => {}
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => {}
         }
     }
     Ok(n)
@@ -1089,32 +1100,49 @@ pub fn read_shape(
                     PNode::Ptr(..) | PNode::Slice(_) | PNode::Pat(..) | PNode::Array(..) => {
                         Skel::Under
                     }
-                    PNode::Tuple(l) => Skel::Tuple(
-                        shape_index(tys.list(l).map_err(unread(part))?.len(), part)?,
-                    ),
+                    PNode::Tuple(l) => {
+                        Skel::Tuple(shape_index(tys.list(l).map_err(unread(part))?.len(), part)?)
+                    }
                     PNode::Record(s, l) => Skel::Record(
                         s,
                         shape_index(tys.list(l).map_err(unread(part))?.len(), part)?,
                     ),
-                    PNode::Union(l) => Skel::Union(
-                        shape_index(tys.list(l).map_err(unread(part))?.len(), part)?,
-                    ),
+                    PNode::Union(l) => {
+                        Skel::Union(shape_index(tys.list(l).map_err(unread(part))?.len(), part)?)
+                    }
                     PNode::FnPtr(l, _) => {
                         Skel::FnPtr(shape_index(tys.list(l).map_err(unread(part))?.len(), part)?)
                     }
                     PNode::Adt(k, _) => Skel::Adt(k),
                     PNode::Alias { .. } | PNode::Opaque(..) => Skel::Proj,
-                    PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                    | PNode::Str | PNode::Never | PNode::Param(_) | PNode::ConstValue { .. }
-                    | PNode::ConstParam(_) | PNode::Foreign(_) | PNode::Dynamic(_) => Skel::Skip,
-                    PNode::FnDef(..) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
-                    | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                    | PNode::Infer | PNode::Error => return Err(ShapeRefusal::Unnameable { part }),
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(_)
+                    | PNode::Uint(_)
+                    | PNode::Float(_)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Param(_)
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(_)
+                    | PNode::Foreign(_)
+                    | PNode::Dynamic(_) => Skel::Skip,
+                    PNode::FnDef(..)
+                    | PNode::ExTrait(..)
+                    | PNode::ExProj { .. }
+                    | PNode::ExAuto(_)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Infer
+                    | PNode::Error => return Err(ShapeRefusal::Unnameable { part }),
                 });
             }
             match node {
                 PNode::Ref(_, i) | PNode::OutRef(i) => {
-                    remaining_slots = remaining_slots.checked_sub(1).ok_or(ShapeRefusal::Bound { part, index: None })?;
+                    remaining_slots = remaining_slots
+                        .checked_sub(1)
+                        .ok_or(ShapeRefusal::Bound { part, index: None })?;
                     out.marks.push(Mark::Own);
                     stack.push(i);
                 }
@@ -1128,7 +1156,9 @@ pub fn read_shape(
                 }
                 PNode::Adt(_, l) => {
                     let slots = own_slots(t, node, arity, part)?;
-                    remaining_slots = remaining_slots.checked_sub(slots).ok_or(ShapeRefusal::Bound { part, index: None })?;
+                    remaining_slots = remaining_slots
+                        .checked_sub(slots)
+                        .ok_or(ShapeRefusal::Bound { part, index: None })?;
                     for _ in 0..slots {
                         out.marks.push(Mark::Own);
                     }
@@ -1141,8 +1171,11 @@ pub fn read_shape(
                     let written =
                         under(tys, l, arity, &mut out.joins, &mut scratch, &mut steps, part)?;
                     let hi = dedup_from(&mut out.joins, lo, part)?;
-                    let regions = written.checked_add(1).ok_or(ShapeRefusal::Bound { part, index: None })?;
-                    remaining_slots = remaining_slots.checked_sub(regions).ok_or(ShapeRefusal::Bound { part, index: None })?;
+                    let regions =
+                        written.checked_add(1).ok_or(ShapeRefusal::Bound { part, index: None })?;
+                    remaining_slots = remaining_slots
+                        .checked_sub(regions)
+                        .ok_or(ShapeRefusal::Bound { part, index: None })?;
                     out.marks.push(Mark::Object { lo, hi, regions });
                 }
                 PNode::Param(i) => out.marks.push(Mark::Param(i)),
@@ -1153,21 +1186,38 @@ pub fn read_shape(
                     let written =
                         under(tys, args, arity, &mut out.joins, &mut scratch, &mut steps, part)?;
                     let hi = dedup_from(&mut out.joins, lo, part)?;
-                    let regions = own.checked_add(written).ok_or(ShapeRefusal::Bound { part, index: None })?;
-                    remaining_slots = remaining_slots.checked_sub(regions).ok_or(ShapeRefusal::Bound { part, index: None })?;
+                    let regions = own
+                        .checked_add(written)
+                        .ok_or(ShapeRefusal::Bound { part, index: None })?;
+                    remaining_slots = remaining_slots
+                        .checked_sub(regions)
+                        .ok_or(ShapeRefusal::Bound { part, index: None })?;
                     let opaque = if let PNode::Opaque(k, _) = node { Some(k) } else { None };
                     out.marks.push(Mark::Proj { lo, hi, regions, opaque });
                 }
                 // Bare existential predicates have no object slot. A fn item has
                 // no body positions for any regions inside its generic arguments.
-                PNode::FnDef(..) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(_)
-                | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                | PNode::Infer | PNode::Error => {
+                PNode::FnDef(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(_)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Infer
+                | PNode::Error => {
                     return Err(ShapeRefusal::Unnameable { part });
                 }
-                PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-                | PNode::Str | PNode::Never | PNode::ConstValue { .. }
-                | PNode::ConstParam(_) | PNode::Foreign(_) => {}
+                PNode::Bool
+                | PNode::Char
+                | PNode::Int(_)
+                | PNode::Uint(_)
+                | PNode::Float(_)
+                | PNode::Str
+                | PNode::Never
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(_)
+                | PNode::Foreign(_) => {}
             }
         }
         if j < inputs.len() {
@@ -1297,7 +1347,9 @@ pub struct TyStack {
 
 impl TyStack {
     fn fits(&self, steps: u32, count: usize) -> bool {
-        count <= crate::u32_to_usize(MOST_REGION_STEPS - steps).saturating_sub(self.len + self.spill.len())
+        count
+            <= crate::u32_to_usize(MOST_REGION_STEPS - steps)
+                .saturating_sub(self.len + self.spill.len())
     }
 
     #[inline]
@@ -1320,7 +1372,9 @@ impl TyStack {
     #[inline]
     pub fn extend_from_slice(&mut self, slice: &[PTy]) {
         if self.spill.is_empty() {
-            if let Some(dst) = self.inline.get_mut(self.len..).and_then(|tail| tail.get_mut(..slice.len())) {
+            if let Some(dst) =
+                self.inline.get_mut(self.len..).and_then(|tail| tail.get_mut(..slice.len()))
+            {
                 dst.copy_from_slice(slice);
                 self.len += slice.len();
                 return;
@@ -1345,12 +1399,11 @@ impl TyStack {
 /// Builds a dense O(1) first-match index table (`u32::MAX` sentinel) from a column of row ids.
 /// An empty table signals no index, including when a dense index would exceed 64 MiB
 /// or a row number cannot be distinguished from the sentinel.
-pub fn index_rows<T: Copy>(
-    col: &[T],
-    len: usize,
-    ix: impl Fn(T) -> usize,
-) -> Vec<u32> {
-    if col.is_empty() || len > crate::machine::MAX_BODY_NODES || col.len() > crate::u32_to_usize(u32::MAX) {
+pub fn index_rows<T: Copy>(col: &[T], len: usize, ix: impl Fn(T) -> usize) -> Vec<u32> {
+    if col.is_empty()
+        || len > crate::machine::MAX_BODY_NODES
+        || col.len() > crate::u32_to_usize(u32::MAX)
+    {
         return Vec::new();
     }
     let mut table = alloc::vec![u32::MAX; len];
@@ -1476,9 +1529,16 @@ pub fn pty_is_copy_ans<'a, 'c, F: Facts, E>(
             ClosureCopy::ByValueCaptures { owner: body_owner, .. } if owner == body_owner => None,
             ClosureCopy::Never | ClosureCopy::ByValueCaptures { .. } => Some(false),
         },
-        PNode::Str | PNode::Slice(_) | PNode::Dynamic(_) | PNode::Future(..)
-        | PNode::Coroutine { .. } | PNode::Foreign(_) => Some(false),
-        PNode::Infer | PNode::Error | PNode::ExTrait(..) | PNode::ExProj { .. }
+        PNode::Str
+        | PNode::Slice(_)
+        | PNode::Dynamic(_)
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Foreign(_) => Some(false),
+        PNode::Infer
+        | PNode::Error
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
         | PNode::ExAuto(_) => return Err(on_err(CopyWalkError::Malformed)),
     };
     if let Some(ans) = quick {
@@ -1616,9 +1676,16 @@ pub fn pty_is_copy_ans<'a, 'c, F: Facts, E>(
                 }
                 ClosureCopy::Never | ClosureCopy::ByValueCaptures { .. } => return set_false(),
             },
-            PNode::Str | PNode::Slice(_) | PNode::Dynamic(_) | PNode::Future(..)
-            | PNode::Coroutine { .. } | PNode::Foreign(_) => return set_false(),
-            PNode::Infer | PNode::Error | PNode::ExTrait(..) | PNode::ExProj { .. }
+            PNode::Str
+            | PNode::Slice(_)
+            | PNode::Dynamic(_)
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Foreign(_) => return set_false(),
+            PNode::Infer
+            | PNode::Error
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
             | PNode::ExAuto(_) => return Err(on_err(CopyWalkError::Malformed)),
         }
     }
@@ -1726,11 +1793,25 @@ pub fn pty_needs_drop_noting<'a, 'c, F: Facts, E>(
                     }
                 }
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Str | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-            | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::ConstValue { .. }
-            | PNode::ConstParam(_) | PNode::Foreign(_) => Some(false),
-            PNode::Infer | PNode::Error | PNode::ExTrait(..) | PNode::ExProj { .. }
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Foreign(_) => Some(false),
+            PNode::Infer
+            | PNode::Error
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
             | PNode::ExAuto(_) => return Err(on_err(DropWalkError::Malformed)),
         };
     if let Some(ans) = quick {
@@ -1832,7 +1913,8 @@ pub fn pty_needs_drop_noting<'a, 'c, F: Facts, E>(
                         }
                         return Ok(true);
                     }
-                    let Some(&c) = ck.closures.column::<0>().get(crate::u32_to_usize(ordinal)) else {
+                    let Some(&c) = ck.closures.column::<0>().get(crate::u32_to_usize(ordinal))
+                    else {
                         return Err(on_err(DropWalkError::Malformed));
                     };
                     // Its by-value environment fields (blaze-typeck env_fields.rs): a whole
@@ -1848,11 +1930,25 @@ pub fn pty_needs_drop_noting<'a, 'c, F: Facts, E>(
                     }
                 }
             }
-            PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) | PNode::Float(_)
-            | PNode::Str | PNode::Never | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..)
-            | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::ConstValue { .. }
-            | PNode::ConstParam(_) | PNode::Foreign(_) => {}
-            PNode::Infer | PNode::Error | PNode::ExTrait(..) | PNode::ExProj { .. }
+            PNode::Bool
+            | PNode::Char
+            | PNode::Int(_)
+            | PNode::Uint(_)
+            | PNode::Float(_)
+            | PNode::Str
+            | PNode::Never
+            | PNode::Ref(..)
+            | PNode::OutRef(_)
+            | PNode::Ptr(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Foreign(_) => {}
+            PNode::Infer
+            | PNode::Error
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
             | PNode::ExAuto(_) => return Err(on_err(DropWalkError::Malformed)),
         }
     }

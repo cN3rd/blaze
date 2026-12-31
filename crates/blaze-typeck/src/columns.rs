@@ -130,7 +130,9 @@ checked_table!(ReadRows { 0 question: crate::world::Question, 1 digest: u64 });
 
 impl ReadRows {
     pub(crate) fn live_bytes(&self) -> usize {
-        self.question.capacity().saturating_mul(core::mem::size_of::<crate::world::Question>())
+        self.question
+            .capacity()
+            .saturating_mul(core::mem::size_of::<crate::world::Question>())
             .saturating_add(self.digest.capacity().saturating_mul(core::mem::size_of::<u64>()))
     }
 }
@@ -279,7 +281,12 @@ pub enum SigFrom {
     /// clause at index `nth` in `Predicates(trait_)` / `HeadRegions::clauses(trait_)`, and
     /// `output` names the trait and clause index of the matching `<Self as FnOnce<..>>::Output`
     /// projection when it came from a supertrait.
-    Supertrait { origin: SupertraitOrigin, trait_: ItemKey, nth: u32, output: Option<(ItemKey, u32)> },
+    Supertrait {
+        origin: SupertraitOrigin,
+        trait_: ItemKey,
+        nth: u32,
+        output: Option<(ItemKey, u32)>,
+    },
     /// Every parameter's type and the return type written on the closure, no expectation used.
     Written,
     /// No expectation (or one the body itself made, not a declared clause): every region is the
@@ -500,7 +507,8 @@ impl<'a> Checked<'a> {
             hidden: crate::error::copy_vec(&self.hidden).map_err(table_alloc)?,
             promoted: crate::error::copy_vec(&self.promoted).map_err(table_alloc)?,
             stalled: crate::error::copy_vec(&self.stalled).map_err(table_alloc)?,
-            coroutine_witnesses: crate::error::copy_vec(&self.coroutine_witnesses).map_err(table_alloc)?,
+            coroutine_witnesses: crate::error::copy_vec(&self.coroutine_witnesses)
+                .map_err(table_alloc)?,
             awaited: crate::error::copy_vec(&self.awaited).map_err(table_alloc)?,
             selected: crate::error::copy_vec(&self.selected).map_err(table_alloc)?,
             fru_fields: self.fru_fields.try_clone().map_err(table_alloc)?,
@@ -508,7 +516,8 @@ impl<'a> Checked<'a> {
             index_mut: crate::error::copy_vec(&self.index_mut).map_err(table_alloc)?,
             bounds_elided: crate::error::copy_vec(&self.bounds_elided).map_err(table_alloc)?,
             call_using_args: crate::error::copy_vec(&self.call_using_args).map_err(table_alloc)?,
-            local_region_owners: crate::error::copy_vec(&self.local_region_owners).map_err(table_alloc)?,
+            local_region_owners: crate::error::copy_vec(&self.local_region_owners)
+                .map_err(table_alloc)?,
             findings: crate::error::copy_vec(&self.findings).map_err(table_alloc)?,
             undecided: crate::error::copy_vec(&self.undecided).map_err(table_alloc)?,
             inferred_output: self.inferred_output,

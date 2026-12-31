@@ -12,7 +12,9 @@ use std::{
     sync::Arc,
 };
 
-use blaze_comptime_sys::comptime::{Call as ComptimeCall, Want as ComptimeWant, WireLimits, wire::write_call};
+use blaze_comptime_sys::comptime::{
+    Call as ComptimeCall, Want as ComptimeWant, WireLimits, wire::write_call,
+};
 use blaze_expand::{CallPath, Edition, ProcCall, ProcKind, ReadKind, lex};
 use blaze_proc_macro::{
     host::{CallError, Limits, ProcMacroExecTier, Runtime, RuntimeError, SandboxError},
@@ -527,7 +529,9 @@ fn compile_worker_bin(work_dir: &Path) -> PathBuf {
     cmd.arg(&c_path).arg("-o").arg(&bin_path);
     #[cfg(target_os = "linux")]
     cmd.arg("-ldl");
-    let out = cmd.output().unwrap_or_else(|e| panic!("spawn system cc to compile C worker binary: {e:?}"));
+    let out = cmd
+        .output()
+        .unwrap_or_else(|e| panic!("spawn system cc to compile C worker binary: {e:?}"));
     assert!(
         out.status.success(),
         "cc failed compiling worker binary: status={:?}\nstderr={}",
@@ -539,7 +543,12 @@ fn compile_worker_bin(work_dir: &Path) -> PathBuf {
     bin_path
 }
 
-fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: Option<&str>) -> ModuleRecord {
+fn make_module_record(
+    base: &Path,
+    key: &str,
+    dylib_src: &Path,
+    safety_marker: Option<&str>,
+) -> ModuleRecord {
     let dir = base.join("modules").join(key);
     fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create module dir: {e:?}"));
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755))
@@ -547,7 +556,8 @@ fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: O
 
     let dst = dir.join(NATIVE_MODULE_FILE);
     fs::copy(dylib_src, &dst).unwrap_or_else(|e| panic!("copy fixture dylib: {e:?}"));
-    fs::set_permissions(&dst, fs::Permissions::from_mode(0o644)).unwrap_or_else(|e| panic!("chmod dylib: {e:?}"));
+    fs::set_permissions(&dst, fs::Permissions::from_mode(0o644))
+        .unwrap_or_else(|e| panic!("chmod dylib: {e:?}"));
     let bytes = fs::read(&dst).unwrap_or_else(|e| panic!("read dylib bytes: {e:?}"));
     let digest = sha256_hex(&bytes);
 
@@ -564,10 +574,30 @@ fn make_module_record(base: &Path, key: &str, dylib_src: &Path, safety_marker: O
         version: "0.1.0".to_owned(),
         wasm_sha256: digest,
         macros: vec![
-            Exported { index: 0, kind: ProcKind::FnLike, name: "echo_and_read".to_owned(), helpers: Vec::new() },
-            Exported { index: 1, kind: ProcKind::FnLike, name: "escape_write".to_owned(), helpers: Vec::new() },
-            Exported { index: 2, kind: ProcKind::FnLike, name: "crash_abort".to_owned(), helpers: Vec::new() },
-            Exported { index: 3, kind: ProcKind::FnLike, name: "crash_segv".to_owned(), helpers: Vec::new() },
+            Exported {
+                index: 0,
+                kind: ProcKind::FnLike,
+                name: "echo_and_read".to_owned(),
+                helpers: Vec::new(),
+            },
+            Exported {
+                index: 1,
+                kind: ProcKind::FnLike,
+                name: "escape_write".to_owned(),
+                helpers: Vec::new(),
+            },
+            Exported {
+                index: 2,
+                kind: ProcKind::FnLike,
+                name: "crash_abort".to_owned(),
+                helpers: Vec::new(),
+            },
+            Exported {
+                index: 3,
+                kind: ProcKind::FnLike,
+                name: "crash_segv".to_owned(),
+                helpers: Vec::new(),
+            },
         ],
         decls: "test_pm_decls".to_owned(),
         dir,
@@ -587,12 +617,17 @@ fn make_package(escape_path: &Path) -> Arc<Package> {
         const_hex::display(framed.as_slice()).to_string()
     };
 
-    let files = Files::Listed(Arc::from(vec![("hello.txt".to_owned(), ListedBytes::Static(b"from-sandbox"))]));
+    let files = Files::Listed(Arc::from(vec![(
+        "hello.txt".to_owned(),
+        ListedBytes::Static(b"from-sandbox"),
+    )]));
     let env = PackageEnv::set_only(vec![
         ("CARGO_PKG_NAME".to_owned(), "demo_caller".to_owned()),
         ("BLAZE_TEST_COMPTIME_REQ_HEX".to_owned(), req_hex),
-        ("BLAZE_TEST_ESCAPE_PATH".to_owned(), escape_path.to_str()
-            .unwrap_or_else(|| panic!("utf8 escape path")).to_owned()),
+        (
+            "BLAZE_TEST_ESCAPE_PATH".to_owned(),
+            escape_path.to_str().unwrap_or_else(|| panic!("utf8 escape path")).to_owned(),
+        ),
     ])
     .unwrap_or_else(|e| panic!("package env: {e:?}"));
     Arc::new(Package::new(files, env).unwrap_or_else(|e| panic!("package: {e:?}")))
@@ -614,7 +649,9 @@ fn render_tokens(stream: &blaze_expand::TokenStream) -> String {
             TokenKind::Close(Delim::Bracket) => out.push(']'),
             TokenKind::Open(Delim::Invisible) | TokenKind::Close(Delim::Invisible) => {}
             TokenKind::Punct { char, .. } => out.push(char),
-            TokenKind::Ident { .. } | TokenKind::Literal { .. } => out.push_str(stream.text_of(tok)),
+            TokenKind::Ident { .. } | TokenKind::Literal { .. } => {
+                out.push_str(stream.text_of(tok))
+            }
         }
     }
     out

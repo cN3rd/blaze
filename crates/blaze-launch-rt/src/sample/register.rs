@@ -94,7 +94,9 @@ const LOW_24: u32 = (1 << 24) - 1;
 impl Refusal {
     fn of(error: SampleError) -> Refusal {
         match error {
-            SampleError::Kernel { code, thread, .. } => Refusal::Kernel { code, thread: thread & LOW_24 },
+            SampleError::Kernel { code, thread, .. } => {
+                Refusal::Kernel { code, thread: thread & LOW_24 }
+            }
             SampleError::Full { capacity } => Refusal::Full { capacity: capacity & LOW_24 },
             SampleError::NotStarted => Refusal::NotStarted,
             SampleError::Zero { .. }
@@ -108,7 +110,11 @@ impl Refusal {
     /// Kind in bits 56..64, a 24-bit number in 32..56, a 32-bit code in 0..32; never 0.
     fn word(self) -> u64 {
         match self {
-            Refusal::Kernel { code, thread } => KIND_KERNEL << 56 | u64::from(thread & LOW_24) << 32 | u64::from(code.cast_unsigned()),
+            Refusal::Kernel { code, thread } => {
+                KIND_KERNEL << 56
+                    | u64::from(thread & LOW_24) << 32
+                    | u64::from(code.cast_unsigned())
+            }
             Refusal::Full { capacity } => KIND_FULL << 56 | u64::from(capacity & LOW_24) << 32,
             Refusal::NotStarted => KIND_NOT_STARTED << 56,
             Refusal::Other => KIND_OTHER << 56,
@@ -119,7 +125,9 @@ impl Refusal {
         let [a, b, c, d, e, f, g, _] = word.to_le_bytes();
         let number = u32::from_le_bytes([e, f, g, 0]);
         match word >> 56 {
-            KIND_KERNEL => Some(Refusal::Kernel { code: i32::from_le_bytes([a, b, c, d]), thread: number }),
+            KIND_KERNEL => {
+                Some(Refusal::Kernel { code: i32::from_le_bytes([a, b, c, d]), thread: number })
+            }
             KIND_FULL => Some(Refusal::Full { capacity: number }),
             KIND_NOT_STARTED => Some(Refusal::NotStarted),
             KIND_OTHER => Some(Refusal::Other),
@@ -130,7 +138,8 @@ impl Refusal {
 
 fn refused(error: SampleError) {
     // Only the first is kept: a later refusal finds the word set and leaves it.
-    let _ = FIRST.compare_exchange(0, Refusal::of(error).word(), Ordering::Relaxed, Ordering::Relaxed);
+    let _ =
+        FIRST.compare_exchange(0, Refusal::of(error).word(), Ordering::Relaxed, Ordering::Relaxed);
 }
 
 /// Why [`install`] refused.
@@ -139,7 +148,9 @@ pub struct AlreadyInstalled;
 
 impl core::fmt::Display for AlreadyInstalled {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.write_str("the sampler (D100 point 4): a thread table is already installed in this process")
+        f.write_str(
+            "the sampler (D100 point 4): a thread table is already installed in this process",
+        )
     }
 }
 

@@ -92,10 +92,7 @@ pub fn saved_plan(flow: &Flow) -> Result<SavedPlan, Bound> {
 }
 
 #[cfg(test)]
-pub(crate) fn saved_planted(
-    flow: &Flow,
-    plant: SavedPlant,
-) -> Result<Saved, Bound> {
+pub(crate) fn saved_planted(flow: &Flow, plant: SavedPlant) -> Result<Saved, Bound> {
     saved_with(flow, plant != SavedPlant::NoBorrows, false).map(|p| p.saved)
 }
 
@@ -104,8 +101,10 @@ fn saved_with(flow: &Flow, borrows: bool, want_conflicts: bool) -> Result<SavedP
     let locals = usize::try_from(flow.locals).unwrap_or(usize::MAX);
     let words = crate::bits::words_for(locals);
     let mut out = vec![0u64; words];
-    let suspends =
-        u32::try_from(flow.stmts.iter().filter(|row| matches!(row.kind, StmtKind::Suspend { .. })).count()).unwrap_or(u32::MAX);
+    let suspends = u32::try_from(
+        flow.stmts.iter().filter(|row| matches!(row.kind, StmtKind::Suspend { .. })).count(),
+    )
+    .unwrap_or(u32::MAX);
     if suspends == 0 {
         return Ok(SavedPlan {
             saved: Saved { bits: out, suspends },
@@ -278,11 +277,20 @@ fn compute_conflicts(
                         }
                     }
                 }
-                StmtKind::Drop(p) => mark_live(flow.place(p).local, &ordinal, &mut cur, &mut matrix),
-                StmtKind::Activate(l) => mark_live(flow.place(flow.loan(l).place).local, &ordinal, &mut cur, &mut matrix),
-                StmtKind::Switch { on, .. } => mark_live(flow.place(on).local, &ordinal, &mut cur, &mut matrix),
-                StmtKind::Mention(_) | StmtKind::Goto(_) | StmtKind::Return
-                | StmtKind::Unreachable | StmtKind::Suspend { .. } => {}
+                StmtKind::Drop(p) => {
+                    mark_live(flow.place(p).local, &ordinal, &mut cur, &mut matrix)
+                }
+                StmtKind::Activate(l) => {
+                    mark_live(flow.place(flow.loan(l).place).local, &ordinal, &mut cur, &mut matrix)
+                }
+                StmtKind::Switch { on, .. } => {
+                    mark_live(flow.place(on).local, &ordinal, &mut cur, &mut matrix)
+                }
+                StmtKind::Mention(_)
+                | StmtKind::Goto(_)
+                | StmtKind::Return
+                | StmtKind::Unreachable
+                | StmtKind::Suspend { .. } => {}
             }
         }
     }
@@ -293,9 +301,15 @@ fn storage_step(flow: &Flow, s: Stmt, row: &mut [u64]) {
     match flow.stmt(s).kind {
         StmtKind::StorageLive(l) => bits::put(row, l.index(), true),
         StmtKind::StorageDead(l) => bits::put(row, l.index(), false),
-        StmtKind::Assign { .. } | StmtKind::Call { .. } | StmtKind::Drop(_)
-        | StmtKind::Activate(_) | StmtKind::Mention(_) | StmtKind::Goto(_)
-        | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable
+        StmtKind::Assign { .. }
+        | StmtKind::Call { .. }
+        | StmtKind::Drop(_)
+        | StmtKind::Activate(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Switch { .. }
+        | StmtKind::Return
+        | StmtKind::Unreachable
         | StmtKind::Suspend { .. } => {}
     }
 }
@@ -310,8 +324,14 @@ fn borrow_step(flow: &Flow, s: Stmt, row: &mut [u64]) {
             }
         }
         StmtKind::StorageLive(l) | StmtKind::StorageDead(l) => bits::put(row, l.index(), false),
-        StmtKind::Call { .. } | StmtKind::Drop(_) | StmtKind::Activate(_) | StmtKind::Mention(_)
-        | StmtKind::Goto(_) | StmtKind::Switch { .. } | StmtKind::Return | StmtKind::Unreachable
+        StmtKind::Call { .. }
+        | StmtKind::Drop(_)
+        | StmtKind::Activate(_)
+        | StmtKind::Mention(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Switch { .. }
+        | StmtKind::Return
+        | StmtKind::Unreachable
         | StmtKind::Suspend { .. } => {}
     }
 }
@@ -404,7 +424,8 @@ fn forward(
         }
     }
 
-    let pop_limit = limit.saturating_mul(crate::count64(blocks)).saturating_add(crate::count64(blocks) + 1);
+    let pop_limit =
+        limit.saturating_mul(crate::count64(blocks)).saturating_add(crate::count64(blocks) + 1);
     let mut pops = 0u64;
     while let Some(rpo_rank) = worklist.pop_min() {
         if pops >= pop_limit {
@@ -489,12 +510,7 @@ fn live_step(flow: &Flow, init: &Inits, s: Stmt, row: &mut [u64]) {
 /// Live by use on entry to each block, backward. Precomputes per-block 64-bit word `(gen, keep)`
 /// bitsets once in `O(stmts)` and solves via a postorder `BitWorklist` using 64-local word-parallel
 /// `union_and_from` (`in = (out & keep) | gen`).
-fn live_by_use(
-    flow: &Flow,
-    cfg: &Reachable,
-    init: &Inits,
-    limit: u64,
-) -> Result<BlockBits, Bound> {
+fn live_by_use(flow: &Flow, cfg: &Reachable, init: &Inits, limit: u64) -> Result<BlockBits, Bound> {
     let blocks = flow.blocks.len();
     let cols = usize::try_from(flow.locals).unwrap_or(usize::MAX);
     let mut rows = BlockBits::new(flow, cols);
@@ -522,10 +538,11 @@ fn live_by_use(
     let mut total_preds = 0usize;
     for c in pred_off[..blocks].iter_mut() {
         let max_edges = (usize::MAX / 2) / core::mem::size_of::<u32>();
-        total_preds = total_preds.checked_add(*c).filter(|&n| n <= max_edges).ok_or(Bound::Passes {
-            what: "suspend predecessor edges",
-            limit: crate::count64(max_edges),
-        })?;
+        total_preds =
+            total_preds.checked_add(*c).filter(|&n| n <= max_edges).ok_or(Bound::Passes {
+                what: "suspend predecessor edges",
+                limit: crate::count64(max_edges),
+            })?;
         *c = total_preds;
     }
     pred_off[blocks] = total_preds;
@@ -572,7 +589,8 @@ fn live_by_use(
         }
     }
 
-    let pop_limit = limit.saturating_mul(crate::count64(blocks)).saturating_add(crate::count64(blocks) + 1);
+    let pop_limit =
+        limit.saturating_mul(crate::count64(blocks)).saturating_add(crate::count64(blocks) + 1);
     let mut pops = 0u64;
     while let Some(rank) = worklist.pop_min() {
         if pops >= pop_limit {

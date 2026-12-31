@@ -11,7 +11,6 @@
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as
 //! tests/front2_tables_core.rs.
 
-
 use crate::test_assert::Must;
 use std::time::Instant;
 
@@ -45,10 +44,18 @@ const MAIN: &str = "fn main() {
 fn the_shelf_s_crates_are_written_per_group() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "hello", dir: "/hello/", root: "/hello/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello",
+        dir: "/hello/",
+        root: "/hello/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
 
@@ -57,9 +64,13 @@ fn the_shelf_s_crates_are_written_per_group() {
     let plain_s = t0.elapsed().as_secs_f64();
     drop(plain);
     let t1 = Instant::now();
-    let first = inputs.resolve_with(&crates, &Grouped).unwrap_or_else(|e| panic!("resolve_crates with groups: {e}"));
+    let first = inputs
+        .resolve_with(&crates, &Grouped)
+        .unwrap_or_else(|e| panic!("resolve_crates with groups: {e}"));
     let grouped_s = t1.elapsed().as_secs_f64();
-    let second = inputs.resolve_with(&crates, &Grouped).unwrap_or_else(|e| panic!("resolve_crates with groups, again: {e}"));
+    let second = inputs
+        .resolve_with(&crates, &Grouped)
+        .unwrap_or_else(|e| panic!("resolve_crates with groups, again: {e}"));
 
     // Each line printed is kept too, and written to `names_groups_shelf.out` in the temp
     // directory: the build queue shows a passing test's output to no one.
@@ -76,14 +87,34 @@ fn the_shelf_s_crates_are_written_per_group() {
         let reads: usize = a.groups.iter().map(|grp| grp.reads.len()).sum();
         let members: usize = a.groups.iter().map(|grp| grp.members.len()).sum();
         let largest = a.groups.iter().max_by_key(|grp| grp.members.len());
-        let (n, path) = largest.map_or((0, String::new()), |grp| (grp.members.len(), a.path_of(grp.members[0]).map_or_else(|| format!("{:?}", grp.members[0]), ToString::to_string)));
+        let (n, path) = largest.map_or((0, String::new()), |grp| {
+            (
+                grp.members.len(),
+                a.path_of(grp.members[0])
+                    .map_or_else(|| format!("{:?}", grp.members[0]), ToString::to_string),
+            )
+        });
         let per = if a.groups.is_empty() { 0 } else { bytes / a.groups.len() };
-        say(&format!("GROUPS {}: {} modules, {} groups ({members} members), largest {n} members ({path}), {bytes} bytes ({per} per group), {reads} reads", a.name, a.done.len(), a.groups.len()));
+        say(&format!(
+            "GROUPS {}: {} modules, {} groups ({members} members), largest {n} members ({path}), {bytes} bytes ({per} per group), {reads} reads",
+            a.name,
+            a.done.len(),
+            a.groups.len()
+        ));
         assert_eq!(a.groups.len(), b.groups.len(), "`{}`: two solves cut two ways", a.name);
         for (x, y) in a.groups.iter().zip(b.groups.iter()) {
-            assert!(x.members == y.members && x.bytes == y.bytes, "`{}`: two solves of one text wrote other group records (rule 25)", a.name);
+            assert!(
+                x.members == y.members && x.bytes == y.bytes,
+                "`{}`: two solves of one text wrote other group records (rule 25)",
+                a.name
+            );
         }
-        assert_eq!(members, a.done.len(), "`{}`: the groups do not cover its written modules", a.name);
+        assert_eq!(
+            members,
+            a.done.len(),
+            "`{}`: the groups do not cover its written modules",
+            a.name
+        );
         seen.push(a.name);
     }
     for name in ["core", "libc"] {

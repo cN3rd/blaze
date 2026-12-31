@@ -41,13 +41,7 @@ pub(crate) const RULE: Module = Module {
 const LINKED_LIST: u8 = 0;
 const VEC_BOX_DYN: u8 = 1;
 
-const VEC_CONTAINERS: [&str; 5] = [
-    "Vec",
-    "StdVec",
-    "SVec",
-    "VecDeque",
-    "ADeque",
-];
+const VEC_CONTAINERS: [&str; 5] = ["Vec", "StdVec", "SVec", "VecDeque", "ADeque"];
 
 /// Fused single-pass entry point called from `Pass::on_word` on `W_LINKED_LIST | W_BOX` when `!t.in_attr()`.
 #[inline]
@@ -96,8 +90,8 @@ fn vec_box_dyn_span(view: &View<'_, '_>, i: usize) -> Option<crate::Span> {
         return None;
     }
     let inner = i + 2;
-    let is_dyn = view.is_ident(inner, "dyn")
-        || (view.punct(inner, b'(') && view.is_ident(inner + 1, "dyn"));
+    let is_dyn =
+        view.is_ident(inner, "dyn") || (view.punct(inner, b'(') && view.is_ident(inner + 1, "dyn"));
     if !is_dyn {
         return None;
     }
@@ -134,7 +128,9 @@ fn vec_box_dyn_span(view: &View<'_, '_>, i: usize) -> Option<crate::Span> {
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::PointerChasingCollection;
 
@@ -176,8 +172,11 @@ mod tests {
                 == [("vec-box-dyn", "Vec<Box<dyn Handler>>")]
         );
         assert!(
-            found(R, "fn f(xs: std::vec::Vec<std::boxed::Box<dyn Send + Sync + 'static>>) {}", FILE)
-                == [("vec-box-dyn", "std::vec::Vec<std::boxed::Box<dyn Send + Sync + 'static>>")]
+            found(
+                R,
+                "fn f(xs: std::vec::Vec<std::boxed::Box<dyn Send + Sync + 'static>>) {}",
+                FILE
+            ) == [("vec-box-dyn", "std::vec::Vec<std::boxed::Box<dyn Send + Sync + 'static>>")]
         );
         assert!(
             found(R, "struct S<'a> { h: SVec<'a, Box<dyn Pass>> }", FILE)
@@ -195,7 +194,11 @@ mod tests {
         let msg = message(&only, src, &out, &out.list[0]);
         assert!(msg.as_str().contains("NEON"), "msg: {}", msg.as_str());
         assert!(msg.as_str().contains("Soa<T>"), "msg: {}", msg.as_str());
-        assert!(msg.as_str().contains("#[allow(blaze::pointer_chasing_collection)]"), "msg: {}", msg.as_str());
+        assert!(
+            msg.as_str().contains("#[allow(blaze::pointer_chasing_collection)]"),
+            "msg: {}",
+            msg.as_str()
+        );
     }
 
     #[test]
@@ -220,6 +223,9 @@ mod tests {
 
         let partial = "struct S { #[allow(blaze::pointer_chasing_collection)] a: Vec<Box<dyn A>>, b: LinkedList<u32> }";
         assert!(found(R, partial, FILE) == [("linked-list", "LinkedList<u32>")]);
-        assert!(found(R, "struct S { l: LinkedList<u32> }", Scope::file(TestBits::CFG, false, false)).is_empty());
+        assert!(
+            found(R, "struct S { l: LinkedList<u32> }", Scope::file(TestBits::CFG, false, false))
+                .is_empty()
+        );
     }
 }

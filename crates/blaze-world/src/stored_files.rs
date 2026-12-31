@@ -16,17 +16,25 @@ pub struct StoredFiles {
     /// `files`): each ask is refused [`StoredWhy::NoArea`].
     folder: Option<PathBuf>,
     /// One slot per stored file the readers may ask, by digest, sorted and each once.
-    #[expect(clippy::disallowed_types, reason = "a slot of one file, read on its first ask and reused by every reader after: per value, not global state")]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a slot of one file, read on its first ask and reused by every reader after: per value, not global state"
+    )]
     files: alloc::vec::Vec<([u8; 32], std::sync::OnceLock<Result<alloc::vec::Vec<u8>, StoredWhy>>)>,
 }
 
 impl StoredFiles {
     /// The files of these digests (any order, repeats allowed) in `folder`: nothing mapped yet.
     /// A digest not given here is answered [`StoredWhy::NotThere`].
-    pub fn new(folder: Option<PathBuf>, digests: impl IntoIterator<Item = [u8; 32]>) -> StoredFiles {
+    pub fn new(
+        folder: Option<PathBuf>,
+        digests: impl IntoIterator<Item = [u8; 32]>,
+    ) -> StoredFiles {
         #[expect(clippy::disallowed_types, reason = "see the field")]
-        let mut files: alloc::vec::Vec<([u8; 32], std::sync::OnceLock<Result<alloc::vec::Vec<u8>, StoredWhy>>)> =
-            digests.into_iter().map(|digest| (digest, std::sync::OnceLock::new())).collect();
+        let mut files: alloc::vec::Vec<(
+            [u8; 32],
+            std::sync::OnceLock<Result<alloc::vec::Vec<u8>, StoredWhy>>,
+        )> = digests.into_iter().map(|digest| (digest, std::sync::OnceLock::new())).collect();
         files.sort_by(|a, b| a.0.cmp(&b.0));
         files.dedup_by(|a, b| a.0 == b.0);
         StoredFiles { folder, files }
@@ -37,14 +45,21 @@ impl StoredBytes for StoredFiles {
     fn bytes(&self, file: &StoredRef<'_>) -> Result<&[u8], StoredError> {
         let refused = |why: StoredWhy| StoredError { sha256: *file.sha256, why };
         let folder = self.folder.as_ref().ok_or(refused(StoredWhy::NoArea))?;
-        let at = self.files.binary_search_by(|(digest, _)| digest.cmp(file.sha256)).map_err(|_| refused(StoredWhy::NotThere))?;
+        let at = self
+            .files
+            .binary_search_by(|(digest, _)| digest.cmp(file.sha256))
+            .map_err(|_| refused(StoredWhy::NotThere))?;
         let (_, slot) = self.files.get(at).ok_or_else(|| refused(StoredWhy::NotThere))?;
         let stored = slot.get_or_init(|| {
             let mut name = [0u8; 64];
-            match std::fs::read(folder.join(const_hex::encode_to_str(file.sha256, &mut name).expect("exact hex output buffer"))) {
+            match std::fs::read(folder.join(
+                const_hex::encode_to_str(file.sha256, &mut name).expect("exact hex output buffer"),
+            )) {
                 Ok(bytes) if blaze_fetch::peer::sha256(&bytes) == *file.sha256 => Ok(bytes),
                 Ok(_) => Err(StoredWhy::Unreadable),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(StoredWhy::NotThere),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Err(StoredWhy::NotThere)
+                }
                 Err(_) => Err(StoredWhy::Unreadable),
             }
         });
@@ -61,7 +76,9 @@ impl StoredBytes for StoredFiles {
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
-    use blaze_build_script::outputs::{FileLimits, FileMode, OutFileRef, Outputs, StoredBytes, StoredRef, StoredWhy};
+    use blaze_build_script::outputs::{
+        FileLimits, FileMode, OutFileRef, Outputs, StoredBytes, StoredRef, StoredWhy,
+    };
     use blaze_unit_graph::UnitId;
 
     use super::StoredFiles;
@@ -72,7 +89,8 @@ mod tests {
     /// `NotThere`, each a typed error naming the digest, never an empty file.
     #[test]
     fn exported_records_read_their_stored_files_from_the_folder() {
-        let dir = std::env::current_dir().expect("test working directory")
+        let dir = std::env::current_dir()
+            .expect("test working directory")
             .join(".work")
             .join(std::format!("blaze-world-stored-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -86,14 +104,23 @@ mod tests {
         };
         let digest = blaze_fetch::peer::sha256(bytes);
         let mut hex = [0u8; 64];
-        if let Err(err) = std::fs::write(dir.join("files").join(const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer")), bytes) {
+        if let Err(err) = std::fs::write(
+            dir.join("files").join(
+                const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer"),
+            ),
+            bytes,
+        ) {
             panic!("the stored file: {err:?}");
         }
         let mut outputs = Outputs::new_in("/target/debug/build/x-0/out");
-        if let Err(err) = outputs.add_stored("bindings.rs", len, FileMode::Plain, digest, FileLimits::DEFAULT) {
+        if let Err(err) =
+            outputs.add_stored("bindings.rs", len, FileMode::Plain, digest, FileLimits::DEFAULT)
+        {
             panic!("a stored file: {err:?}");
         }
-        if let Err(err) = outputs.add_stored("gone.rs", 3, FileMode::Plain, [7; 32], FileLimits::DEFAULT) {
+        if let Err(err) =
+            outputs.add_stored("gone.rs", 3, FileMode::Plain, [7; 32], FileLimits::DEFAULT)
+        {
             panic!("a stored file: {err:?}");
         }
         let mut record = Vec::new();
@@ -105,9 +132,14 @@ mod tests {
                 Err(err) => panic!("a record: {err:?}"),
             };
             let area = StoredFiles::new(folder, records.stored_digests());
-            let Some(opened) = records.with_area(&area).outputs(UnitId(3)) else { panic!("unit 3's record") };
+            let Some(opened) = records.with_area(&area).outputs(UnitId(3)) else {
+                panic!("unit 3's record")
+            };
             let file = |name: &str| match opened.file(name) {
-                Some(OutFileRef::Stored(stored)) => opened.bytes_of(OutFileRef::Stored(stored)).map(<[u8]>::to_vec).map_err(|e| e.why),
+                Some(OutFileRef::Stored(stored)) => opened
+                    .bytes_of(OutFileRef::Stored(stored))
+                    .map(<[u8]>::to_vec)
+                    .map_err(|e| e.why),
                 other => panic!("{name}: {other:?}"),
             };
             (file("bindings.rs"), file("gone.rs"))
@@ -116,13 +148,16 @@ mod tests {
         let (without, _) = read(None);
         {
             let area = StoredFiles::new(Some(dir.join("files")), [digest, digest]);
-            let mut file = StoredRef { name: "bindings.rs", len: 1, mode: FileMode::Plain, sha256: &digest };
+            let mut file =
+                StoredRef { name: "bindings.rs", len: 1, mode: FileMode::Plain, sha256: &digest };
             let Err(err) = area.bytes(&file) else { panic!("expected a length error") };
             assert_eq!(err.why, StoredWhy::Length { found: len });
             file.len = len;
             assert_eq!(area.bytes(&file), Ok(bytes.as_slice()));
         }
-        let path = dir.join("files").join(const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer"));
+        let path = dir
+            .join("files")
+            .join(const_hex::encode_to_str(&digest, &mut hex).expect("exact hex output buffer"));
         if let Err(err) = std::fs::write(path, b"pub const X: u32 = 2;\n") {
             panic!("same-length corruption: {err:?}");
         }

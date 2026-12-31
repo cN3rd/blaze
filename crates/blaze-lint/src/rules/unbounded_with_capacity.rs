@@ -38,12 +38,14 @@ fn place<'u>(v: &View<'u, '_>, start: usize, end: usize) -> Option<Place<'u>> {
     if start + 1 == end {
         return Some(("", name));
     }
-    if start + 3 == end && v.punct(start + 1, b'.')
+    if start + 3 == end
+        && v.punct(start + 1, b'.')
         && matches!(name, "wire" | "reader" | "header" | "hdr" | "untrusted")
     {
         let field = v.path_ident(start + 2)?;
         if matches!(field, "count" | "length" | "len" | "size" | "n")
-            || field.ends_with("_count") || field.ends_with("_len")
+            || field.ends_with("_count")
+            || field.ends_with("_len")
         {
             return Some((name, field));
         }
@@ -52,10 +54,22 @@ fn place<'u>(v: &View<'u, '_>, start: usize, end: usize) -> Option<Place<'u>> {
 }
 
 fn unbounded<'u>(counts: &Counts<'u>, key: Place<'u>) -> bool {
-    counts.get(&key).copied().unwrap_or(!key.0.is_empty() || matches!(key.1,
-        "wire_count" | "wire_len" | "header_count" | "header_len" | "untrusted_count" | "untrusted_len"
-        | "reader_count" | "reader_len" | "decoded_count" | "decoded_len"
-    ))
+    counts.get(&key).copied().unwrap_or(
+        !key.0.is_empty()
+            || matches!(
+                key.1,
+                "wire_count"
+                    | "wire_len"
+                    | "header_count"
+                    | "header_len"
+                    | "untrusted_count"
+                    | "untrusted_len"
+                    | "reader_count"
+                    | "reader_len"
+                    | "decoded_count"
+                    | "decoded_len"
+            ),
+    )
 }
 
 // Recover the complete count operand, never just the last term of a sum.
@@ -89,9 +103,12 @@ fn peel(v: &View<'_, '_>, mut start: usize, mut end: usize) -> (usize, usize) {
         if v.punct(start, b'(') && v.closing(start) == Some(end - 1) {
             start += 1;
             end -= 1;
-        } else if end >= start + 6 && v.is_ident(start, "usize") && v.colons(start + 1)
+        } else if end >= start + 6
+            && v.is_ident(start, "usize")
+            && v.colons(start + 1)
             && matches!(v.ident(start + 3), Some("from" | "try_from"))
-            && v.punct(start + 4, b'(') && v.closing(start + 4) == Some(end - 1)
+            && v.punct(start + 4, b'(')
+            && v.closing(start + 4) == Some(end - 1)
         {
             start += 5;
             end -= 1;
@@ -108,12 +125,19 @@ fn peel(v: &View<'_, '_>, mut start: usize, mut end: usize) -> (usize, usize) {
                 // A bare pipe stage invokes the target without parentheses.
                 end
             };
-            if open >= start + 7 && v.after_pipe(open - 4) && v.is_ident(open - 4, "usize")
-                && v.colons(open - 3) && matches!(v.path_ident(open - 1), Some("from" | "try_from"))
+            if open >= start + 7
+                && v.after_pipe(open - 4)
+                && v.is_ident(open - 4, "usize")
+                && v.colons(open - 3)
+                && matches!(v.path_ident(open - 1), Some("from" | "try_from"))
             {
                 end = open - 6;
-            } else if open >= start + 3 && ((called && v.punct(open - 2, b'.')) || v.after_pipe(open - 1))
-                && matches!(v.path_ident(open - 1), Some("unwrap" | "expect" | "into" | "try_into" | "map_err"))
+            } else if open >= start + 3
+                && ((called && v.punct(open - 2, b'.')) || v.after_pipe(open - 1))
+                && matches!(
+                    v.path_ident(open - 1),
+                    Some("unwrap" | "expect" | "into" | "try_into" | "map_err")
+                )
             {
                 end = open - 2 - usize::from(v.after_pipe(open - 1));
             } else {
@@ -147,10 +171,25 @@ fn decoded<'u>(v: &View<'u, '_>, start: usize, end: usize, counts: &Counts<'u>) 
     let reader_call = matches!(v.path_ident(start), Some("wire" | "reader" | "decoder" | "r"))
         && (v.punct(start + 1, b'.') || v.pair(start + 1, b'|', b'>'))
         && matches!(name, "u16" | "u32" | "u64" | "usize" | "varint");
-    if !matches!(name, "read_u32" | "read_u64" | "read_usize" | "read_varint" | "read_count"
-        | "read_u32_le" | "read_u32_be" | "read_u64_le" | "read_u64_be"
-        | "read_u16" | "read_u16_le" | "read_u16_be" | "read_len" | "from_le_bytes" | "from_be_bytes")
-        && !reader_call && !name.starts_with("decode_")
+    if !matches!(
+        name,
+        "read_u32"
+            | "read_u64"
+            | "read_usize"
+            | "read_varint"
+            | "read_count"
+            | "read_u32_le"
+            | "read_u32_be"
+            | "read_u64_le"
+            | "read_u64_be"
+            | "read_u16"
+            | "read_u16_le"
+            | "read_u16_be"
+            | "read_len"
+            | "from_le_bytes"
+            | "from_be_bytes"
+    ) && !reader_call
+        && !name.starts_with("decode_")
     {
         return false;
     }
@@ -217,7 +256,12 @@ fn count_arg(v: &View<'_, '_>, first: usize, site: usize) -> Option<(usize, usiz
 
 // An upper-bound comparison grants the then branch. Its inverse grants the
 // continuation only if the out-of-range branch leaves the current block.
-fn guard<'u>(v: &View<'u, '_>, i: usize, scope: usize, counts: &Counts<'u>) -> Option<(usize, usize, Place<'u>)> {
+fn guard<'u>(
+    v: &View<'u, '_>,
+    i: usize,
+    scope: usize,
+    counts: &Counts<'u>,
+) -> Option<(usize, usize, Place<'u>)> {
     let (start, end) = match v.ident(i)? {
         "if" => (i + 1, find_loop_body_open(v, i + 1)?),
         "assert" if v.punct(i + 1, b'!') => (i + 3, v.closing(i + 2)?),
@@ -290,8 +334,11 @@ fn guard<'u>(v: &View<'u, '_>, i: usize, scope: usize, counts: &Counts<'u>) -> O
     // Comparing a truncated copy or a limit derived from the count itself
     // cannot establish an upper bound on the original count.
     if operand.any(|j| v.is_ident(j, "as") && !v.is_ident(j + 1, "usize"))
-        || bound.any(|j| v.path_ident(j) == Some(key.1)
-            && (key.0.is_empty() || (j >= 2 && v.punct(j - 1, b'.') && v.path_ident(j - 2) == Some(key.0))))
+        || bound.any(|j| {
+            v.path_ident(j) == Some(key.1)
+                && (key.0.is_empty()
+                    || (j >= 2 && v.punct(j - 1, b'.') && v.path_ident(j - 2) == Some(key.0)))
+        })
     {
         return None;
     }
@@ -369,7 +416,8 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize) {
                 counts.insert(key, raw);
             }
         }
-        if let Some(last) = nested_item_end(v, i).or_else(|| macro_input_end(v, i))
+        if let Some(last) = nested_item_end(v, i)
+            .or_else(|| macro_input_end(v, i))
             .or_else(|| closure_end(v, i, scope))
         {
             i = last + 1;
@@ -399,9 +447,12 @@ fn scan<'u>(v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize) {
                     sink.report(v.span(site, site), 0);
                 }
             } else if matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}')))
-                && v.punct(i + 1, b'=') && !v.punct(i + 2, b'=') && !v.punct(i + 2, b'>')
+                && v.punct(i + 1, b'=')
+                && !v.punct(i + 2, b'=')
+                && !v.punct(i + 2, b'>')
             {
-                if let (Some(name), Some(semi)) = (v.path_ident(i), find_stmt_semi(v, i + 2, scope)) {
+                if let (Some(name), Some(semi)) = (v.path_ident(i), find_stmt_semi(v, i + 2, scope))
+                {
                     let raw = decoded(v, i + 2, semi, &counts);
                     pending.push((semi, None, ("", name), raw));
                 }
@@ -425,7 +476,10 @@ mod tests {
         for (text, site) in [
             ("comptime fn f() { wire_count |> Vec::<u8>::with_capacity(); }", "with_capacity"),
             ("fn f() { header.count |> with_capacity(_); }", "with_capacity"),
-            ("fn f() { r.read_u32()? |> usize::try_from()? |> String::with_capacity(); }", "with_capacity"),
+            (
+                "fn f() { r.read_u32()? |> usize::try_from()? |> String::with_capacity(); }",
+                "with_capacity",
+            ),
             ("fn f() { let n = r |> read_len(); n |> buf.reserve(); }", "reserve"),
             ("fn f() { r |> read_len()? |> Vec::with_capacity; }", "with_capacity"),
             ("fn f() { r |> read_len |> usize::from |> Vec::with_capacity; }", "with_capacity"),
@@ -438,12 +492,15 @@ mod tests {
         ] {
             assert_eq!(found(RULE.rule, text, FILE), [("unbounded-with-capacity", site)], "{text}");
         }
-        none(RULE.rule, &[
-            "fn f() { wire_count |> min(MAX) |> Vec::with_capacity(); }",
-            "fn f() { wire_count |> checked_reserve_count(MAX)?; wire_count |> Vec::with_capacity(); }",
-            "fn f() { if wire_count <= MAX { wire_count |> buf.reserve(); } }",
-            "fn f() { if wire_count <= (config |> limit()) { v.reserve(wire_count); } }",
-            "fn f() { 64 |> String::with_capacity(); }",
-        ]);
+        none(
+            RULE.rule,
+            &[
+                "fn f() { wire_count |> min(MAX) |> Vec::with_capacity(); }",
+                "fn f() { wire_count |> checked_reserve_count(MAX)?; wire_count |> Vec::with_capacity(); }",
+                "fn f() { if wire_count <= MAX { wire_count |> buf.reserve(); } }",
+                "fn f() { if wire_count <= (config |> limit()) { v.reserve(wire_count); } }",
+                "fn f() { 64 |> String::with_capacity(); }",
+            ],
+        );
     }
 }

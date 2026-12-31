@@ -8,13 +8,6 @@ pub(crate) enum ValueHint {
     Any,
     FilePath,
     DirPath,
-
-
-
-
-
-
-
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -127,8 +120,16 @@ const BLOCK_SCOPES_VALUES: &[PossibleValue<'static>] = &[
 
 const EMIT_VALUES: &[PossibleValue<'static>] = &[
     PossibleValue { name: "jit", help: "Lazy JIT CodeRecords in store (default)", .. },
-    PossibleValue { name: "precompiled", help: "Eager parallel CodeRecords in store, zero AOT linking", .. },
-    PossibleValue { name: "bundle", help: "Self-contained portable CodeRecord bundle + PGO hot tier", .. },
+    PossibleValue {
+        name: "precompiled",
+        help: "Eager parallel CodeRecords in store, zero AOT linking",
+        ..
+    },
+    PossibleValue {
+        name: "bundle",
+        help: "Self-contained portable CodeRecord bundle + PGO hot tier",
+        ..
+    },
     PossibleValue {
         name: "standalone",
         help: "Standalone native Mach-O/ELF executable (full link on --release, incremental on dev)",
@@ -194,8 +195,6 @@ const ON_FAILURE_OPT: OptSpec<'static> = OptSpec {
     possible_values: ON_FAILURE_VALUES,
     ..
 };
-
-
 
 const TARGET_TRIPLES: OptSpec<'static> = OptSpec {
     long: "target",
@@ -299,12 +298,7 @@ const CHECK_OPTS: &[OptSpec<'static>] = &[
         possible_values: POWER_VALUES,
         ..
     },
-    OptSpec {
-        long: "status-every",
-        value_name: "SECS",
-        help: "Emit periodic progress lines",
-        ..
-    },
+    OptSpec { long: "status-every", value_name: "SECS", help: "Emit periodic progress lines", .. },
     OptSpec {
         long: "driver",
         value_name: "DRIVER",
@@ -444,12 +438,7 @@ const BUILD_OPTS: &[OptSpec<'static>] = &[
         help: "Package or query selector to build (e.g. `blaze-*`, `deps(foo)`, `changed()`)",
         ..
     },
-    OptSpec {
-        long: "bin",
-        value_name: "NAME",
-        help: "Binary target to build",
-        ..
-    },
+    OptSpec { long: "bin", value_name: "NAME", help: "Binary target to build", .. },
     OptSpec {
         long: "grants",
         value_name: "SPEC",
@@ -489,7 +478,12 @@ const BUILD_OPTS: &[OptSpec<'static>] = &[
         possible_values: POWER_VALUES,
         ..
     },
-    OptSpec { long: "status-every", value_name: "SECS", help: "Emit periodic non-TTY build progress lines", .. },
+    OptSpec {
+        long: "status-every",
+        value_name: "SECS",
+        help: "Emit periodic non-TTY build progress lines",
+        ..
+    },
     OptSpec {
         long: "color",
         value_name: "WHEN",
@@ -542,12 +536,7 @@ const BUILD_CMD: CommandSpec<'static> = CommandSpec {
 const RUN_FLAGS: &[FlagSpec<'static>] = &[
     NO_REFLECT_PATCHES,
     NO_PATCHES,
-    FlagSpec {
-        long: "quiet",
-        short: Some('q'),
-        help: "Do not print status lines",
-        ..
-    },
+    FlagSpec { long: "quiet", short: Some('q'), help: "Do not print status lines", .. },
     FlagSpec { long: "allow-unsafe", help: "Allow `unsafe` code in the run program", .. },
     FlagSpec {
         long: "live",
@@ -595,12 +584,7 @@ const RUN_OPTS: &[OptSpec<'static>] = &[
         help: "Package or query selector to run (e.g. `blaze-*`, `deps(foo)`, `changed()`)",
         ..
     },
-    OptSpec {
-        long: "bin",
-        value_name: "NAME",
-        help: "Binary target to run",
-        ..
-    },
+    OptSpec { long: "bin", value_name: "NAME", help: "Binary target to run", .. },
     OptSpec {
         long: "grants",
         value_name: "SPEC",
@@ -681,11 +665,8 @@ const NO_REFLECT_PATCHES: FlagSpec<'static> = FlagSpec {
     ..
 };
 
-const NO_PATCHES: FlagSpec<'static> = FlagSpec {
-    long: "no-patches",
-    help: "Alias for --no-reflect-patches",
-    ..
-};
+const NO_PATCHES: FlagSpec<'static> =
+    FlagSpec { long: "no-patches", help: "Alias for --no-reflect-patches", .. };
 
 const TEST_FLAGS: &[FlagSpec<'static>] = &[
     NO_REFLECT_PATCHES,
@@ -693,7 +674,11 @@ const TEST_FLAGS: &[FlagSpec<'static>] = &[
     FlagSpec { long: "lib", help: "Test only this package's library unit tests", .. },
     FlagSpec { long: "doc", help: "Test only this package's library documentation", .. },
     FlagSpec { long: "fail-fast", help: "Stop starting new tests after the first failure", .. },
-    FlagSpec { long: "no-fail-fast", help: "Run all selected tests regardless of failures (default)", .. },
+    FlagSpec {
+        long: "no-fail-fast",
+        help: "Run all selected tests regardless of failures (default)",
+        ..
+    },
     FlagSpec { long: "allow-unsafe", help: "Allow `unsafe` code in tests", .. },
     FlagSpec { long: "stats", help: "Print telemetry summary at exit", .. },
     FlagSpec { long: "offline", help: "Run without accessing the network", .. },
@@ -871,11 +856,7 @@ const GC_FLAGS: &[FlagSpec<'static>] = &[
         help: "Remove all other-format store directories immediately",
         ..
     },
-    FlagSpec {
-        long: "background",
-        help: "Run at background priority with non-blocking lock",
-        ..
-    },
+    FlagSpec { long: "background", help: "Run at background priority with non-blocking lock", .. },
 ];
 
 const GC_OPTS: &[OptSpec<'static>] = &[
@@ -917,7 +898,12 @@ const WARM_TOOLCHAIN_FLAGS: &[FlagSpec<'static>] = &[
 ];
 
 const WARM_TOOLCHAIN_OPTS: &[OptSpec<'static>] = &[
-    OptSpec { long: "target", value_name: "TRIPLE", help: "Target triple to pre-warm (defaults to host)", .. },
+    OptSpec {
+        long: "target",
+        value_name: "TRIPLE",
+        help: "Target triple to pre-warm (defaults to host)",
+        ..
+    },
     OptSpec { long: "workers", value_name: "N", help: "Maximum concurrent workers", .. },
     OptSpec {
         long: "power",
@@ -985,12 +971,8 @@ const JOURNAL_HELPER_CMD: CommandSpec<'static> = CommandSpec {
     ..
 };
 
-const JIT_EXEC_FLAGS: &[FlagSpec<'static>] = &[FlagSpec {
-    long: "stats",
-    help: "Print telemetry summary at exit",
-    hidden: true,
-    ..
-}];
+const JIT_EXEC_FLAGS: &[FlagSpec<'static>] =
+    &[FlagSpec { long: "stats", help: "Print telemetry summary at exit", hidden: true, .. }];
 
 const JIT_EXEC_OPTS: &[OptSpec<'static>] = &[
     OptSpec {
@@ -1050,12 +1032,7 @@ const ROOT_OPTS: &[OptSpec<'static>] = &[
         help: "Select package in workspace",
         ..
     },
-    OptSpec {
-        long: "bin",
-        value_name: "NAME",
-        help: "Select binary target",
-        ..
-    },
+    OptSpec { long: "bin", value_name: "NAME", help: "Select binary target", .. },
     OptSpec {
         long: "output",
         short: Some('o'),
@@ -1087,10 +1064,6 @@ const ROOT_OPTS: &[OptSpec<'static>] = &[
     },
     OptSpec { long: "workers", value_name: "N", help: "Limit concurrent worker threads", .. },
 ];
-
-
-
-
 
 const SUBCOMMANDS: &[SubcommandSpec<'static>] = &[
     SubcommandSpec {

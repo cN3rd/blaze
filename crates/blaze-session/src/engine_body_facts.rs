@@ -1,6 +1,5 @@
 //! Apply CLI finding policy and adapt typed store and CAS keys to the BRF2 wire format.
 
-
 use blaze_driver::body_facts::{self, BodyFactsRecord};
 pub(crate) use blaze_driver::body_facts::{BodyFactsError, Class};
 use std::vec::Vec;
@@ -75,7 +74,12 @@ pub(crate) fn is_untyped(rule: u16) -> bool {
 /// the borrow check refused or not run) gives `Typed`; none is `Clean`. Whether a `Typed` body
 /// runs is the reader's (borrows are notes until `BORROWS_ARE_ERRORS`), never this record's.
 pub(crate) fn class_of(rules: impl IntoIterator<Item = u16>) -> Class {
-    body_facts::class_of(rules, is_untyped, crate::body_types::BORROWS_NOT_CHECKED, crate::every_rule)
+    body_facts::class_of(
+        rules,
+        is_untyped,
+        crate::body_types::BORROWS_NOT_CHECKED,
+        crate::every_rule,
+    )
 }
 
 /// The facts record's payload for (`class`, `covers`, `typed`) onto `into` with `body_ir: None`

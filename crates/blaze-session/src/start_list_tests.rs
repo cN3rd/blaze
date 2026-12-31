@@ -5,8 +5,8 @@
 //! the model rows `row(n)` (rule 8), never another reader's answer.
 
 use blaze_cas::plain::{Lent, Settings as StoreSettings};
-use blaze_core::FileName;
 use blaze_cas::storage::StoreIo as Sim;
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_ladder::code_records::CodeKey;
 use blaze_launch::wire::RecordId;
@@ -209,10 +209,7 @@ fn truncated_or_oversized_input_is_a_typed_error() {
     let mut twice = Vec::new();
     ({ encode_lines(&TODAY, ENTRY, &[row(1), row(2), row(1)], &mut twice) })
         .expect("the encoder does not dedup");
-    assert_eq!(
-        read(twice.as_slice()).map(|_| ()),
-        Err(ReadError::Twice { symbol: row(1).symbol })
-    );
+    assert_eq!(read(twice.as_slice()).map(|_| ()), Err(ReadError::Twice { symbol: row(1).symbol }));
     std::println!("start list: every truncation and overlong input refused by kind");
 }
 

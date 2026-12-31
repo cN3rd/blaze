@@ -15,9 +15,9 @@
 //! THE CONTROL (rule 23): the planted [`Owning::Outermost`] (every read to the outermost owner,
 //! as one recorder a head task kept) breaks (a) on the same fixture.
 
+use crate::sorted::dedup_sorted;
 use blaze_ids::id::ItemKey as LibKey;
 use std::vec::Vec;
-use crate::sorted::dedup_sorted;
 
 use super::head::{ConstValues, SeededHeads, SeededHeadsOpts, StoreConsts, head_task, want_bytes};
 use super::head_tests::{CORE_AT, Src, a, cells, own_wants, world_of};
@@ -90,10 +90,18 @@ struct Counted<'r, S> {
 }
 
 impl<S: crate::front2::source::NamesSource<'static>> ConstValues<'static> for Counted<'_, S> {
-    fn eval(&mut self, store: &mut Store<'static>, keys: &mut Keys, c: LibKey) -> Result<(), ConstFail> {
-        {  self.asked.push(c); }
+    fn eval(
+        &mut self,
+        store: &mut Store<'static>,
+        keys: &mut Keys,
+        c: LibKey,
+    ) -> Result<(), ConstFail> {
+        {
+            self.asked.push(c);
+        }
         let prepared = blaze_scope::prepares::Prepares::new();
-        StoreConsts { names: self.names, index: self.index, prepared: &prepared }.eval(store, keys, c)
+        StoreConsts { names: self.names, index: self.index, prepared: &prepared }
+            .eval(store, keys, c)
     }
 }
 
@@ -116,7 +124,10 @@ struct Run {
 
 impl Run {
     fn reads_of(&self, w: Want) -> Option<(&[TableRead], &[TableRead])> {
-        let i = self.reads.binary_search_by_key(&want_bytes(w), |(cell, _, _)| want_bytes(*cell)).ok()?;
+        let i = self
+            .reads
+            .binary_search_by_key(&want_bytes(w), |(cell, _, _)| want_bytes(*cell))
+            .ok()?;
         let (_, names, evals) = &self.reads[i];
         Some((names.as_slice(), evals.as_slice()))
     }
@@ -124,20 +135,37 @@ impl Run {
 
 /// `order`'s cells frozen through ONE source and one owned recorder pair (each task entering
 /// its own cell for its lookups, as blaze-cli engine_heads_once.rs `one_head` does).
-fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, order: &[Want], owning: Owning) -> Run {
+fn shared(
+    names: Src,
+    sized: Option<LibKey>,
+    frame: &'static crate::front2::locals::LocalSources,
+    order: &[Want],
+    owning: Owning,
+) -> Run {
     let freeze = OwnedRecorder::new(OwnedRecorderOpts { owning });
     let evals = OwnedRecorder::new(OwnedRecorderOpts { owning });
     let both = BothOwners { names: &freeze, evals: &evals };
-    let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &freeze });
-    let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
+    let view =
+        Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &freeze });
+    let eval_view =
+        Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
     // The lang index is read before any cell is entered (once a job, as the engine's): through
     // a plain recorder of its own, or its reads would be no one's.
     let lang = Recorder::new();
-    let index = Index::from_source_in(eval_view.reading_into(&lang), LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
+    let index = Index::from_source_in(eval_view.reading_into(&lang), LANG)
+        .unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
     // No receiver pointers looked up (as `plain`'s): the lookup's names reads are a job's, not a
     // cell's, and these runs compare cells' reads alone.
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: Some(&mut consts), known: None, owners: Some(&both) });
+    let mut source = SeededHeads::new(SeededHeadsOpts {
+        names: view,
+        sized,
+        pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP,
+        frame,
+        consts: Some(&mut consts),
+        known: None,
+        owners: Some(&both),
+    });
     for w in order.iter().copied() {
         both.enter(w);
         let made = head_task(view, &mut source, w, tool());
@@ -147,10 +175,16 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
         }
     }
     let own: u32 = source.cells().map(own_wants).sum();
-    let (lowered, reentered, eval_lowered) = (source.lowered, source.reentered, source.eval_lowered);
+    let (lowered, reentered, eval_lowered) =
+        (source.lowered, source.reentered, source.eval_lowered);
     let (past_own, made) = {
         let mut past_own = Vec::new();
-        past_own.extend(source.lowered_each().filter(|(w, n)| *n > own_wants(*w)).map(|(w, n)| (w, n, own_wants(w))));
+        past_own.extend(
+            source
+                .lowered_each()
+                .filter(|(w, n)| *n > own_wants(*w))
+                .map(|(w, n)| (w, n, own_wants(w))),
+        );
         let mut made = Vec::new();
         made.extend(source.cells());
         (past_own, made)
@@ -164,13 +198,18 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
     bytes.sort_unstable_by_key(|(w, _)| want_bytes(*w));
     drop(source);
     let mut reads = Vec::new();
-    { 
+    {
         for w in made.iter().copied() {
             reads.push((w, owned(&freeze, w), owned(&evals, w)));
         }
     }
     reads.sort_unstable_by_key(|(w, _, _)| want_bytes(*w));
-    assert!(freeze.broken().is_none() && evals.broken().is_none(), "the recorders refused: {:?} {:?}", freeze.broken(), evals.broken());
+    assert!(
+        freeze.broken().is_none() && evals.broken().is_none(),
+        "the recorders refused: {:?} {:?}",
+        freeze.broken(),
+        evals.broken()
+    );
     let asked = consts.asked;
     Run { reads, bytes, lowered, own, reentered, eval_lowered, past_own, asked }
 }
@@ -179,21 +218,39 @@ fn shared(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::loca
 fn owned(recorder: &OwnedRecorder, w: Want) -> Reads {
     let _alloc = a();
     let mut out = Vec::new();
-    recorder.reads_of(w, &mut |one| { out.push(one) }).unwrap_or_else(|e| panic!("the reads of {w:?}: {e}"));
+    recorder
+        .reads_of(w, &mut |one| out.push(one))
+        .unwrap_or_else(|e| panic!("the reads of {w:?}: {e}"));
     out
 }
 
 /// The names reads a PLAIN recorder took from freezing `w` alone: the set every owner's list
 /// of that run must add up to.
-fn plain(names: Src, sized: Option<LibKey>, frame: &'static crate::front2::locals::LocalSources, w: Want) -> Reads {
+fn plain(
+    names: Src,
+    sized: Option<LibKey>,
+    frame: &'static crate::front2::locals::LocalSources,
+    w: Want,
+) -> Reads {
     a();
     let rec = Recorder::new();
     let evals = Recorder::new();
-    let view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
-    let eval_view = Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
-    let index = Index::from_source_in(eval_view, LANG).unwrap_or_else(|_| panic!("the fixture's lang index"));
+    let view =
+        Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &rec });
+    let eval_view =
+        Tables::new(TablesOpts { records: names, impls: None, lang_crates: LANG, reads: &evals });
+    let index = Index::from_source_in(eval_view, LANG)
+        .unwrap_or_else(|_| panic!("the fixture's lang index"));
     let mut consts = Counted { names: eval_view, index: &index, asked: Vec::new() };
-    let mut source = SeededHeads::new(SeededHeadsOpts { names: view, sized, pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP, frame, consts: Some(&mut consts), known: None, owners: None });
+    let mut source = SeededHeads::new(SeededHeadsOpts {
+        names: view,
+        sized,
+        pointers: crate::front2::receiver::Pointers::NOT_LOOKED_UP,
+        frame,
+        consts: Some(&mut consts),
+        known: None,
+        owners: None,
+    });
     let made = head_task(view, &mut source, w, tool());
     assert!(made.failed.is_none(), "{w:?} alone failed");
     drop(source);
@@ -208,7 +265,8 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
     let (names, sized, frame) = world_of(SHARED);
     let app = cells(names);
     assert!(app.len() >= 10, "the fixture's cells: {}", app.len());
-    let mut reversed = { let _alloc = a();
+    let mut reversed = {
+        let _alloc = a();
         <[_]>::to_vec(&app)
     };
     reversed.reverse();
@@ -218,10 +276,17 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
     for w in app.iter().copied() {
         let alone = shared(names, sized, frame, &[w], Owning::Each);
         let (n, e) = alone.reads_of(w).unwrap_or_else(|| panic!("{w:?} not frozen"));
-        assert!(forward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in key order differ from its reads alone");
-        assert!(backward.reads_of(w) == Some((n, e)), "ORACLE: {w:?}'s reads from the source shared in reversed order differ from its reads alone");
+        assert!(
+            forward.reads_of(w) == Some((n, e)),
+            "ORACLE: {w:?}'s reads from the source shared in key order differ from its reads alone"
+        );
+        assert!(
+            backward.reads_of(w) == Some((n, e)),
+            "ORACLE: {w:?}'s reads from the source shared in reversed order differ from its reads alone"
+        );
         // No read dropped or invented: alone, every owner's list adds up to the plain set.
-        let mut union = { let _alloc = a();
+        let mut union = {
+            let _alloc = a();
             let mut union = Vec::new();
             for (_, n, _) in alone.reads.iter() {
                 union.extend_from_slice(n);
@@ -230,13 +295,19 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
         };
         union.sort_unstable();
         dedup_sorted(&mut union);
-        assert!(union[..] == plain(names, sized, frame, w)[..], "ORACLE: {w:?} alone: the owners' lists do not add up to the plain recorder's reads");
+        assert!(
+            union[..] == plain(names, sized, frame, w)[..],
+            "ORACLE: {w:?} alone: the owners' lists do not add up to the plain recorder's reads"
+        );
         names_reads += n.len();
         eval_reads += e.len();
     }
     // The nested read: `Third`'s alias chain is frozen inside `aliased`'s freeze, and keeps its
     // own reads there, not `aliased`'s.
-    assert!(app.iter().all(|&w| forward.reads_of(w).is_some_and(|(n, _)| !n.is_empty())), "ORACLE: an app cell owns no read in the shared run");
+    assert!(
+        app.iter().all(|&w| forward.reads_of(w).is_some_and(|(n, _)| !n.is_empty())),
+        "ORACLE: an app cell owns no read in the shared run"
+    );
     // The control: every read to the outermost owner (one recorder a head task, as before).
     let planted = shared(names, sized, frame, &app, Owning::Outermost);
     let mut differ = 0usize;
@@ -246,7 +317,10 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
             differ += 1;
         }
     }
-    assert!(differ > 0, "CONTROL: with every read to the outermost owner, each cell's reads were still equal: the oracle sees nothing");
+    assert!(
+        differ > 0,
+        "CONTROL: with every read to the outermost owner, each cell's reads were still equal: the oracle sees nothing"
+    );
     std::println!(
         "owned reads: {} app cells, alone = forward = reversed ({names_reads} names reads, {eval_reads} evaluation reads), union = plain for each; outermost: {differ} cells differ",
         app.len()
@@ -258,15 +332,21 @@ fn a_cells_reads_are_its_own_from_a_shared_source() {
 #[test]
 fn recursive_head_bytes_and_reads_are_independent_of_the_first_root() {
     use crate::front2::source::NamesSource;
-    let (names, sized, frame) = world_of("#![no_std]
+    let (names, sized, frame) = world_of(
+        "#![no_std]
         pub struct World<'a> { pub rule: &'a TemplateBindingRule<'a> }
         pub struct TemplateBindingRule<'a> { pub applier: &'a dyn AnyTemplateApply<'a> }
         pub trait AnyTemplateApply<'a> {
             fn apply(&self, world: &mut World<'a>);
-        }");
+        }",
+    );
     let app = cells(names);
-    let root = |name: &str| app.iter().copied().find(|w| NamesSource::name_of(names, w.key()) == Some(name))
-        .unwrap_or_else(|| panic!("missing {name}"));
+    let root = |name: &str| {
+        app.iter()
+            .copied()
+            .find(|w| NamesSource::name_of(names, w.key()) == Some(name))
+            .unwrap_or_else(|| panic!("missing {name}"))
+    };
     let mut order = [root("World"), root("AnyTemplateApply"), root("TemplateBindingRule")];
     let forward = shared(names, sized, frame, &order, Owning::Each);
     order.reverse();
@@ -274,7 +354,9 @@ fn recursive_head_bytes_and_reads_are_independent_of_the_first_root() {
     for run in [&forward, &reversed] {
         assert!(run.reentered > 0, "the recursive fixture never reached an open head");
         assert!(order.iter().all(|&w| run.reads_of(w).is_some()));
-        assert!(order.iter().all(|&w| run.bytes.binary_search_by_key(&want_bytes(w), |(cell, _)| want_bytes(*cell)).is_ok()));
+        assert!(order.iter().all(|&w| {
+            run.bytes.binary_search_by_key(&want_bytes(w), |(cell, _)| want_bytes(*cell)).is_ok()
+        }));
     }
     assert_eq!(forward.bytes.len(), reversed.bytes.len());
     for ((w, left), (v, right)) in forward.bytes.iter().zip(reversed.bytes.iter()) {
@@ -313,7 +395,8 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     let (names, sized, frame) = world_of(SHARED);
     let app = cells(names);
     let run = shared(names, sized, frame, &app, Owning::Each);
-    let mut kept = { let _alloc = a();
+    let mut kept = {
+        let _alloc = a();
         let mut kept = Vec::new();
         kept.extend(run.reads.iter().map(|(w, _, _)| want_bytes(*w)));
         kept
@@ -321,14 +404,30 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
     let all = kept.len();
     kept.sort_unstable();
     dedup_sorted(&mut kept);
-    assert_eq!(kept.len(), all, "ORACLE: the shared source kept a cell twice (frozen twice); cells lowered past their own wants (cell, lowered, own): {:?}", &run.past_own[..]);
-    assert!(run.lowered >= run.own, "ORACLE: the shared source lowered fewer wants than its cells' own ({} against {})", run.lowered, run.own);
-    let mut distinct = { let _alloc = a();
+    assert_eq!(
+        kept.len(),
+        all,
+        "ORACLE: the shared source kept a cell twice (frozen twice); cells lowered past their own wants (cell, lowered, own): {:?}",
+        &run.past_own[..]
+    );
+    assert!(
+        run.lowered >= run.own,
+        "ORACLE: the shared source lowered fewer wants than its cells' own ({} against {})",
+        run.lowered,
+        run.own
+    );
+    let mut distinct = {
+        let _alloc = a();
         <[_]>::to_vec(&run.asked)
     };
     distinct.sort_unstable();
     dedup_sorted(&mut distinct);
-    assert_eq!(run.asked.len(), distinct.len(), "ORACLE: the shared source evaluated a constant twice: {:?}", run.asked.as_slice());
+    assert_eq!(
+        run.asked.len(),
+        distinct.len(),
+        "ORACLE: the shared source evaluated a constant twice: {:?}",
+        run.asked.as_slice()
+    );
     assert!(!distinct.is_empty(), "the fixture's `[u8; N]` asked no constant");
     // Today's: a source each.
     let (mut each_lowered, mut each_asked) = (0u32, 0usize);
@@ -337,7 +436,11 @@ fn one_source_lowers_each_head_and_evaluates_each_constant_once() {
         each_lowered += one.lowered;
         each_asked += one.asked.len();
     }
-    assert!(each_lowered > run.lowered, "CONTROL: a source each lowered no more than one shared ({each_lowered} against {})", run.lowered);
+    assert!(
+        each_lowered > run.lowered,
+        "CONTROL: a source each lowered no more than one shared ({each_lowered} against {})",
+        run.lowered
+    );
     assert!(each_asked >= run.asked.len(), "a source each asked fewer constants than one shared");
     std::println!(
         "work once: {} cells, lowered {} (own {}, re-entered {}) shared, the evaluator's {}, against {each_lowered} a source each; constants asked {} shared (distinct {}) against {each_asked} a source each",

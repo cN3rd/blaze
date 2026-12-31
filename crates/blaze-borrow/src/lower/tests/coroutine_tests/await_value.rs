@@ -27,11 +27,13 @@ use std::vec;
 
 use blaze_flow::record::check;
 use blaze_typeck::fixture::{Bb, Fx};
-use blaze_typeck::{Capture, Checked, Def, ExprId, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode};
+use blaze_typeck::{
+    Capture, Checked, Def, ExprId, InferCtx, ItemKey, LangItem, Mutbl, Name, Needs, Outcome, PNode,
+};
 
-use super::declare;
 use super::super::region_fixture::{Decls, WithRegions};
 use super::super::test_support::lower_async_checked;
+use super::declare;
 use crate::lower::{AdtFacts, CalleeFacts, Facts, Region};
 
 /// The fixture's lang items, identified by key just as in the ladder.
@@ -60,7 +62,10 @@ impl Facts for ValueFacts {
     fn adt_variances(&self, _: blaze_typeck::ItemKey) -> Option<&[crate::lower::Variance]> {
         None
     }
-    fn implied_bounds(&self) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])> {
+    fn implied_bounds(
+        &self,
+    ) -> Option<(&[(u32, crate::lower::Region)], &[(crate::lower::Region, crate::lower::Region)])>
+    {
         None
     }
     fn constant_initializer(&self) -> bool {
@@ -102,17 +107,35 @@ impl Facts for ValueFacts {
     fn field_param(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<u32> {
         None
     }
-    fn field_lead(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<crate::lower::FieldLead> {
+    fn field_lead(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<crate::lower::FieldLead> {
         None
     }
-    fn field_regions(&self, _: blaze_typeck::ItemKey, _: u32, _: u32) -> Option<&[crate::lower::FieldRegion]> {
+    fn field_regions(
+        &self,
+        _: blaze_typeck::ItemKey,
+        _: u32,
+        _: u32,
+    ) -> Option<&[crate::lower::FieldRegion]> {
         None
     }
     fn copy_args(&self, _: blaze_typeck::ItemKey) -> Option<&[bool]> {
         None
     }
     fn adt(&self, adt: ItemKey) -> Option<AdtFacts> {
-        Some(AdtFacts { copy: false, drop_impl: false, needs_drop: true, lifetimes: 0, union: false, is_enum: false, is_box: Some(adt) == self.owned_box })
+        Some(AdtFacts {
+            copy: false,
+            drop_impl: false,
+            needs_drop: true,
+            lifetimes: 0,
+            union: false,
+            is_enum: false,
+            is_box: Some(adt) == self.owned_box,
+        })
     }
     fn inst_needs_drop(&self, _: blaze_typeck::PTy) -> Option<bool> {
         Some(true)
@@ -191,7 +214,12 @@ fn world(written: Option<Region>, opaque_out: Option<Region>) -> (Fx, World, Dec
     fx.set_opaque_bounds(opaque_k, vec![opaque_future, out_ref, opaque_sized]);
     // The clause `Output = &u8` as a head record lays it: `ExProj { args: [Self], term }`.
     let self_list = fx.list(&[opaque]);
-    let out_clause = fx.ty(PNode::ExProj { trait_: future, name: Name::of("Output"), args: self_list, term: ref_u8 });
+    let out_clause = fx.ty(PNode::ExProj {
+        trait_: future,
+        name: Name::of("Output"),
+        args: self_list,
+        term: ref_u8,
+    });
     let open = fx.func("open", 0, &[mut_s], opaque, vec::Vec::new());
     let spawn = fx.func("spawn", 1, &[p0], unit, vec::Vec::new());
     let owner = fx.func("owner", 0, &[], unit, vec::Vec::new());
@@ -264,7 +292,11 @@ fn findings(written: Region) -> vec::Vec<String> {
 /// written return type `written` (`None`: no column) and its opaque's `Output` clause region
 /// `opaque_out` ([`world`]); and `open`'s key. A borrow finding of a flow that used a stricter
 /// relation (`LoweredAsync::coarse`) is that relation's refusal, as blaze-ladder applies it.
-fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> (Result<vec::Vec<String>, crate::lower::Refusal>, ItemKey) {
+fn lowered(
+    written: Option<Region>,
+    opaque_out: Option<Region>,
+    touch: bool,
+) -> (Result<vec::Vec<String>, crate::lower::Refusal>, ItemKey) {
     let (fx, w, decls) = world(written, opaque_out);
     let mut b = Bb::new();
     let e0 = b.path(&["spawn"]);
@@ -295,7 +327,9 @@ fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> 
     let rec = crate::must_ok(check(&lowered.flow), "bounded");
     if let Some(coarse) = lowered.coarse {
         if !rec.borrows.is_empty() {
-            std::println!("written {written:?}: a finding under a stricter relation: refused {coarse:?}");
+            std::println!(
+                "written {written:?}: a finding under a stricter relation: refused {coarse:?}"
+            );
             return (Err(coarse), w.open);
         }
     }
@@ -318,7 +352,10 @@ fn lowered(written: Option<Region>, opaque_out: Option<Region>, touch: bool) -> 
 #[test]
 fn an_awaited_value_does_not_hold_the_futures_borrow() {
     let found = findings(Region::Static);
-    assert!(found.is_empty(), "the value of `open(&mut s).await` holds no borrow of `s`: {found:?}");
+    assert!(
+        found.is_empty(),
+        "the value of `open(&mut s).await` holds no borrow of `s`: {found:?}"
+    );
     std::println!("await value by its written type: {} findings", found.len());
 }
 
@@ -328,7 +365,10 @@ fn an_awaited_value_does_not_hold_the_futures_borrow() {
 #[test]
 fn an_awaited_value_that_borrows_its_argument_conflicts() {
     let found = findings(Region::Param(0));
-    assert!(found.iter().any(|l| l.starts_with("borrow")), "`v` holds the borrow of `s` across `touch(&mut s)`: {found:?}");
+    assert!(
+        found.iter().any(|l| l.starts_with("borrow")),
+        "`v` holds the borrow of `s` across `touch(&mut s)`: {found:?}"
+    );
     std::println!("await value borrowing its argument: {} findings", found.len());
 }
 

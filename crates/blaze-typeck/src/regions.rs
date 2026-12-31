@@ -14,7 +14,6 @@
 //! through [`Arity`]. Where a fact is not known, the count is a typed [`NotKnown`] naming the
 //! node, never a guessed number (rule 3).
 
-
 use alloc::vec::Vec;
 
 use crate::error::{CheckError, Malformed};
@@ -86,11 +85,15 @@ impl<'a> HeaderRegions<'a> {
         let rest = h.trait_args.list().len;
         let valid = match trait_col {
             None => rest == 0,
-            Some(col) => rest.checked_add(1) == Some(col.children()) && col.child(0) == Some(self_col.as_slice()),
+            Some(col) => {
+                rest.checked_add(1) == Some(col.children())
+                    && col.child(0) == Some(self_col.as_slice())
+            }
         };
         if self_col.ty() != h.self_ty || !valid {
             return Err(CheckError::Malformed(Malformed::RegionColumn {
-                root: h.self_ty, why: crate::error::RegionColumnWhy::Unbalanced,
+                root: h.self_ty,
+                why: crate::error::RegionColumnWhy::Unbalanced,
             }));
         }
         if self_col.is_empty() && !trait_col.is_some_and(|col| !col.is_empty()) {
@@ -102,7 +105,9 @@ impl<'a> HeaderRegions<'a> {
     /// A default argument equal to Self copies Self's slots verbatim.
     /// A second written binder would have fresh absolute binder numbers.
     pub(crate) fn repeats_self(&self, i: u32, p: PTy) -> Result<bool, CheckError> {
-        Ok(i != 0 && p == self.self_col.ty() && self.slots(i)? == self.self_col.as_slice()
+        Ok(i != 0
+            && p == self.self_col.ty()
+            && self.slots(i)? == self.self_col.as_slice()
             && self.self_col.as_slice().iter().any(|r| matches!(r, Region::Late { .. })))
     }
 
@@ -110,9 +115,12 @@ impl<'a> HeaderRegions<'a> {
         if i == 0 {
             return Ok(self.self_col.as_slice());
         }
-        self.trait_col.and_then(|c| c.child(i)).ok_or(CheckError::Malformed(Malformed::RegionColumn {
-            root: self.self_col.ty(), why: crate::error::RegionColumnWhy::Unbalanced,
-        }))
+        self.trait_col.and_then(|c| c.child(i)).ok_or(CheckError::Malformed(
+            Malformed::RegionColumn {
+                root: self.self_col.ty(),
+                why: crate::error::RegionColumnWhy::Unbalanced,
+            },
+        ))
     }
 }
 
@@ -134,10 +142,13 @@ pub(crate) fn clause_shape(
             (trait_, args, Some((name, term)), PNode::ExProj { trait_, args, name, term })
         }
         PClause::TypeOutlives { .. } => return Ok(None),
-        PClause::RegionOutlives { .. } | PClause::RowLacks { .. }
-        | PClause::Const { .. } | PClause::ForFields { .. } => return Err(unbalanced()),
+        PClause::RegionOutlives { .. }
+        | PClause::RowLacks { .. }
+        | PClause::Const { .. }
+        | PClause::ForFields { .. } => return Err(unbalanced()),
     };
-    let own = region_arity(col.ty(), root, arity).map_err(|n| malformed(RegionColumnWhy::NotKnown(n)))?;
+    let own =
+        region_arity(col.ty(), root, arity).map_err(|n| malformed(RegionColumnWhy::NotKnown(n)))?;
     let children = args.len.checked_add(u32::from(projection.is_some()));
     if types.get(col.ty()) != Some(&root)
         || usize::try_from(own) != Ok(col.own().len())
@@ -254,21 +265,51 @@ impl From<NotKnown> for RegionError {
 impl core::fmt::Display for RegionError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            RegionError::NotKnown(n) => write!(f, "regions: the region count of type node {} is not known: {:?}", n.node.0, n.what),
+            RegionError::NotKnown(n) => write!(
+                f,
+                "regions: the region count of type node {} is not known: {:?}",
+                n.node.0, n.what
+            ),
             RegionError::Length { ty, want, got } => {
-                write!(f, "regions: a column of {got} slots for type node {} which has {want} (RT1, rule 76)", ty.0)
+                write!(
+                    f,
+                    "regions: a column of {got} slots for type node {} which has {want} (RT1, rule 76)",
+                    ty.0
+                )
             }
-            RegionError::Bound { ty, limit } => write!(f, "regions: the walk of type node {} passed {limit} nodes (rule 18)", ty.0),
-            RegionError::Overflow { ty } => write!(f, "regions: the slot count of type node {} passed u32::MAX", ty.0),
+            RegionError::Bound { ty, limit } => {
+                write!(f, "regions: the walk of type node {} passed {limit} nodes (rule 18)", ty.0)
+            }
+            RegionError::Overflow { ty } => {
+                write!(f, "regions: the slot count of type node {} passed u32::MAX", ty.0)
+            }
             RegionError::BodyType { node } => {
-                write!(f, "regions: type node {} is a body's type; a column is laid over declared types only", node.0)
+                write!(
+                    f,
+                    "regions: type node {} is a body's type; a column is laid over declared types only",
+                    node.0
+                )
             }
-            RegionError::TableNode(t) => write!(f, "regions: {}", CheckError::Malformed(Malformed::TypeOrder { node: t.0, child: t.0 })),
-            RegionError::TableList(l) => write!(f, "regions: {}", CheckError::Malformed(Malformed::List { column: "types.lists", start: l.start, len: l.len })),
+            RegionError::TableNode(t) => write!(
+                f,
+                "regions: {}",
+                CheckError::Malformed(Malformed::TypeOrder { node: t.0, child: t.0 })
+            ),
+            RegionError::TableList(l) => write!(
+                f,
+                "regions: {}",
+                CheckError::Malformed(Malformed::List {
+                    column: "types.lists",
+                    start: l.start,
+                    len: l.len
+                })
+            ),
             RegionError::ParamPast { group, index, count } => {
                 write!(f, "regions: lifetime {index} of the {group:?} group, which has {count}")
             }
-            RegionError::LifetimePast { index, count } => write!(f, "regions: lifetime parameter {index} of an item with {count}"),
+            RegionError::LifetimePast { index, count } => {
+                write!(f, "regions: lifetime parameter {index} of an item with {count}")
+            }
         }
     }
 }
@@ -289,11 +330,15 @@ pub fn region_arity<F: Arity + ?Sized>(t: PTy, node: PNode, facts: &F) -> Result
         PNode::Ref(..) | PNode::OutRef(_) | PNode::Dynamic(_) => Ok(1),
         PNode::Adt(k, _) => known(facts.adt_lifetimes(k), Unknown::AdtLifetimes(k)),
         PNode::Opaque(k, _) => known(facts.opaque_captures(k), Unknown::OpaqueCaptures(k)),
-        PNode::Alias { trait_, name, .. } => known(facts.alias_lifetimes(trait_, name), Unknown::AliasLifetimes { trait_, name }),
+        PNode::Alias { trait_, name, .. } => {
+            known(facts.alias_lifetimes(trait_, name), Unknown::AliasLifetimes { trait_, name })
+        }
         // A principal or a clause's trait: the trait's lifetime arguments. A projection bound
         // (`Item = T` in `dyn` or a clause): the trait's and the associated type's, as `Alias`.
         PNode::ExTrait(k, _) => known(facts.trait_lifetimes(k), Unknown::TraitLifetimes(k)),
-        PNode::ExProj { trait_, name, .. } => known(facts.alias_lifetimes(trait_, name), Unknown::AliasLifetimes { trait_, name }),
+        PNode::ExProj { trait_, name, .. } => {
+            known(facts.alias_lifetimes(trait_, name), Unknown::AliasLifetimes { trait_, name })
+        }
         // `FnPtr`: none of its own; its binder binds regions of its children's slots (`Late`).
         // A closure's, an async block's and a coroutine's positions are a body's (captures),
         // never a declared type's: none of their own here.
@@ -360,7 +405,12 @@ fn kids<'a>(tys: &PTys<'a>, t: PTy, node: &PNode) -> Result<Kids<'a>, RegionErro
         | PNode::Alias { args: l, .. }
         | PNode::Dynamic(l)
         | PNode::ExTrait(_, l) => Kids::Many(tys.region_list(l)?),
-        PNode::Ref(_, c) | PNode::OutRef(c) | PNode::Ptr(_, c) | PNode::Slice(c) | PNode::Array(c, _) | PNode::Pat(c, _) => Kids::One(c),
+        PNode::Ref(_, c)
+        | PNode::OutRef(c)
+        | PNode::Ptr(_, c)
+        | PNode::Slice(c)
+        | PNode::Array(c, _)
+        | PNode::Pat(c, _) => Kids::One(c),
         PNode::ExProj { args, term, .. } => Kids::ManyThen(tys.region_list(args)?, term),
         PNode::Infer | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. } => {
             return Err(RegionError::BodyType { node: t });
@@ -383,7 +433,13 @@ fn kids<'a>(tys: &PTys<'a>, t: PTy, node: &PNode) -> Result<Kids<'a>, RegionErro
 
 /// The pre-order walk of `ty`'s slots, `visit(node, its node, its own count)` called in slot
 /// order; the total. `budget` counts the nodes left to visit, shared by the walks of one lay.
-fn walk<F, V>(tys: &PTys<'_>, ty: PTy, facts: &F, budget: &mut u32, visit: &mut V) -> Result<u32, RegionError>
+fn walk<F, V>(
+    tys: &PTys<'_>,
+    ty: PTy,
+    facts: &F,
+    budget: &mut u32,
+    visit: &mut V,
+) -> Result<u32, RegionError>
 where
     F: Arity + ?Sized,
     V: FnMut(PTy, PNode, u32) -> Result<(), RegionError>,
@@ -392,7 +448,10 @@ where
     let mut inline = [ty; INLINE];
     let mut inline_len = 1usize;
     let mut overflow: Option<Vec<PTy>> = None;
-    let push = |t: PTy, inline: &mut [PTy; INLINE], inline_len: &mut usize, overflow: &mut Option<Vec<PTy>>| {
+    let push = |t: PTy,
+                inline: &mut [PTy; INLINE],
+                inline_len: &mut usize,
+                overflow: &mut Option<Vec<PTy>>| {
         if let Some(v) = overflow.as_mut() {
             v.push(t);
         } else if let Some(slot) = inline.get_mut(*inline_len) {
@@ -464,7 +523,12 @@ pub fn slots<F: Arity + ?Sized>(tys: PTys<'_>, ty: PTy, facts: &F) -> Result<u32
 /// the order a producer pushes slots in, so a column it lays is in the order [`RegionCol::lay`]
 /// checks.
 #[inline(always)]
-pub fn each_slot_node<F, V>(tys: PTys<'_>, ty: PTy, facts: &F, visit: &mut V) -> Result<u32, RegionError>
+pub fn each_slot_node<F, V>(
+    tys: PTys<'_>,
+    ty: PTy,
+    facts: &F,
+    visit: &mut V,
+) -> Result<u32, RegionError>
 where
     F: Arity + ?Sized,
     V: FnMut(PTy, PNode, u32) -> Result<(), RegionError>,
@@ -488,7 +552,12 @@ impl RegionCol {
     /// The column `slots` of `ty`, refused by [`RegionError::Length`] unless it has exactly
     /// [`slots`] of `ty` entries. The slots are in pre-order, list children in order.
     #[inline]
-    pub fn lay<F: Arity + ?Sized>(tys: &PTys<'_>, ty: PTy, facts: &F, slots: &[Region]) -> Result<RegionCol, RegionError> {
+    pub fn lay<F: Arity + ?Sized>(
+        tys: &PTys<'_>,
+        ty: PTy,
+        facts: &F,
+        slots: &[Region],
+    ) -> Result<RegionCol, RegionError> {
         let root = tys.region_node(ty)?;
         let mut budget = MOST_REGION_STEPS - 1;
         let own = region_arity(ty, *root, facts)?;
@@ -588,10 +657,9 @@ pub struct Numbering {
 impl Numbering {
     /// The item's lifetime parameter count: all three groups.
     pub fn count(&self) -> Result<u32, RegionError> {
-        self.container
-            .checked_add(self.own)
-            .and_then(|n| n.checked_add(self.elided))
-            .ok_or(RegionError::ParamPast { group: Group::Elided, index: u32::MAX, count: u32::MAX })
+        self.container.checked_add(self.own).and_then(|n| n.checked_add(self.elided)).ok_or(
+            RegionError::ParamPast { group: Group::Elided, index: u32::MAX, count: u32::MAX },
+        )
     }
 
     /// The container's `i`-th lifetime.
@@ -606,7 +674,11 @@ impl Numbering {
 
     /// The `i`-th anonymous parameter of elision, in input slot order.
     pub fn elided(&self, i: u32) -> Result<Region, RegionError> {
-        let before = self.container.checked_add(self.own).ok_or(RegionError::ParamPast { group: Group::Own, index: u32::MAX, count: u32::MAX })?;
+        let before = self.container.checked_add(self.own).ok_or(RegionError::ParamPast {
+            group: Group::Own,
+            index: u32::MAX,
+            count: u32::MAX,
+        })?;
         self.at(Group::Elided, i, self.elided, before)
     }
 
@@ -614,7 +686,11 @@ impl Numbering {
         if i >= count {
             return Err(RegionError::ParamPast { group, index: i, count });
         }
-        before.checked_add(i).map(Region::Param).ok_or(RegionError::ParamPast { group, index: i, count })
+        before.checked_add(i).map(Region::Param).ok_or(RegionError::ParamPast {
+            group,
+            index: i,
+            count,
+        })
     }
 }
 
@@ -839,7 +915,10 @@ mod tests {
         let tup = success(t.intern(PNode::Tuple(l)));
         let a = Region::Param(0);
         assert_eq!(failure(lay(&t, tup, &[a])), RegionError::Length { ty: tup, want: 2, got: 1 });
-        assert_eq!(failure(lay(&t, tup, &[a, a, a])), RegionError::Length { ty: tup, want: 2, got: 3 });
+        assert_eq!(
+            failure(lay(&t, tup, &[a, a, a])),
+            RegionError::Length { ty: tup, want: 2, got: 3 }
+        );
         assert!(lay(&t, tup, &[a, a]).is_ok());
     }
 
@@ -849,7 +928,8 @@ mod tests {
         let mut t = table();
         let o = success(t.intern(PNode::Opaque(OPAQUE, List::EMPTY)));
         let r = reference(&mut t, o);
-        let want = RegionError::NotKnown(NotKnown { node: o, what: Unknown::OpaqueCaptures(OPAQUE) });
+        let want =
+            RegionError::NotKnown(NotKnown { node: o, what: Unknown::OpaqueCaptures(OPAQUE) });
         assert_eq!(slots(t.view(), r, &Toy), Err(want));
         assert_eq!(failure(lay(&t, r, &[Region::Static])), want);
     }
@@ -866,7 +946,10 @@ mod tests {
         let a = success(n.own(0));
         let b = success(n.own(1));
         let anon = success(n.elided(0));
-        assert_eq!([x, a, b, anon], [Region::Param(0), Region::Param(1), Region::Param(2), Region::Param(3)]);
+        assert_eq!(
+            [x, a, b, anon],
+            [Region::Param(0), Region::Param(1), Region::Param(2), Region::Param(3)]
+        );
         assert_eq!(n.own(2), Err(RegionError::ParamPast { group: Group::Own, index: 2, count: 2 }));
 
         let mut t = table();
@@ -887,7 +970,10 @@ mod tests {
         let mut lp = LifetimeParams::new_in(success(n.count()));
         success(lp.set_late(1));
         assert_eq!(lp.add_outlives(a, b), Ok(()));
-        assert_eq!(lp.add_outlives(Region::Param(4), x), Err(RegionError::LifetimePast { index: 4, count: 4 }));
+        assert_eq!(
+            lp.add_outlives(Region::Param(4), x),
+            Err(RegionError::LifetimePast { index: 4, count: 4 })
+        );
         assert_eq!(lp.outlives(), [(a, b)]);
         assert_eq!(lp.is_late(1), Ok(true));
         assert_eq!(lp.is_late(0), Ok(false));

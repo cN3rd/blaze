@@ -91,20 +91,48 @@ impl core::hash::Hash for Hashed {
 /// Each member by the last word of its impl's header and its name; `true`: must check clean,
 /// `false`: must be refused with the no-method error.
 const MEMBERS: [(&str, &str, bool, &str); 4] = [
-    ("Outer", "mix", true, "`self.a.mix(into)` in `impl m::Mix for Outer`: the impl's own trait, never imported"),
-    ("Hashed", "hash", true, "tempo's form: `self.n.hash(state)` in `impl core::hash::Hash for Hashed`, no `use`"),
-    ("Outer", "bare", false, "the same call in the inherent `impl Outer`: `Mix` is not in scope: E0599"),
-    ("Wrong", "other", false, "the same call in `impl Other for Wrong`: the body's own trait is `Other`, not `Mix`: E0599"),
+    (
+        "Outer",
+        "mix",
+        true,
+        "`self.a.mix(into)` in `impl m::Mix for Outer`: the impl's own trait, never imported",
+    ),
+    (
+        "Hashed",
+        "hash",
+        true,
+        "tempo's form: `self.n.hash(state)` in `impl core::hash::Hash for Hashed`, no `use`",
+    ),
+    (
+        "Outer",
+        "bare",
+        false,
+        "the same call in the inherent `impl Outer`: `Mix` is not in scope: E0599",
+    ),
+    (
+        "Wrong",
+        "other",
+        false,
+        "the same call in `impl Other for Wrong`: the body's own trait is `Other`, not `Mix`: E0599",
+    ),
 ];
 
 #[test]
 fn own_trait_is_in_scope_in_its_impl() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/own/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "own", dir: "/own/", root: "/own/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "own",
+        dir: "/own/",
+        root: "/own/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -129,7 +157,9 @@ fn own_trait_is_in_scope_in_its_impl() {
             if !header.trim_end().ends_with(ty) {
                 continue;
             }
-            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else { continue };
+            let Some(mk) = front.keys.filed_member(checker_of(k), MemberKind::Fn, member) else {
+                continue;
+            };
             members += 1;
             match lower_member(&names, prepared, &mut front.keys, &mut store, mk) {
                 Ok(b) => bodies.push((format!("<{header}>::{member}"), b, want, proves)),
@@ -144,7 +174,15 @@ fn own_trait_is_in_scope_in_its_impl() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
@@ -155,10 +193,17 @@ fn own_trait_is_in_scope_in_its_impl() {
         let brief: String = said.chars().take(200).collect();
         notes.push(format!("{name}: {brief}"));
         if !ok {
-            notes.push(format!("  wanted {}: {proves}", if *want { "clean" } else { "NoMethod (E0599)" }));
+            notes.push(format!(
+                "  wanted {}: {proves}",
+                if *want { "clean" } else { "NoMethod (E0599)" }
+            ));
             failed.push(name.clone());
         }
     }
     assert_eq!(members, MEMBERS.len(), "every impl member was found\n{}", notes.join("\n"));
-    assert!(failed.is_empty(), "bodies that did not say what they must: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "bodies that did not say what they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

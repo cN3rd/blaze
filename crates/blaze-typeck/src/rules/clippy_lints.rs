@@ -24,8 +24,12 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                 }
             }
             Expr::AssignOp { op, lhs, rhs } => {
-                if !integer(self.view(lhs)) { return Ok(()); }
-                let Expr::Binary { op: inner, lhs: repeated, rhs: other } = body.expr(rhs)? else { return Ok(()) };
+                if !integer(self.view(lhs)) {
+                    return Ok(());
+                }
+                let Expr::Binary { op: inner, lhs: repeated, rhs: other } = body.expr(rhs)? else {
+                    return Ok(());
+                };
                 if inner == op
                     && same_local(body.expr(lhs)?, body.expr(repeated)?)
                     && matches!(body.expr(other)?, Expr::Lit(_) | Expr::Local(_))
@@ -42,15 +46,27 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                     self.report_expr(Rule::UnnecessaryCast, e);
                 }
                 if !enabled(mask, Rule::CastAbsToUnsigned)
-                    || !matches!(self.view(e), TyView::Uint(_)) { return Ok(()); }
-                let Expr::MethodCall { receiver, name, args, .. } = body.expr(operand)? else { return Ok(()) };
-                if args.len != 0
-                    || method_tag(name) != Some(MethodTag::Abs) { return Ok(()); }
+                    || !matches!(self.view(e), TyView::Uint(_))
+                {
+                    return Ok(());
+                }
+                let Expr::MethodCall { receiver, name, args, .. } = body.expr(operand)? else {
+                    return Ok(());
+                };
+                if args.len != 0 || method_tag(name) != Some(MethodTag::Abs) {
+                    return Ok(());
+                }
                 let TyView::Int(int) = self.view(receiver) else { return Ok(()) };
-                if !matches!(self.view(operand), TyView::Int(result) if result == int) { return Ok(()); }
+                if !matches!(self.view(operand), TyView::Int(result) if result == int) {
+                    return Ok(());
+                }
                 let Some(callee) = self.callee(operand) else { return Ok(()) };
-                if self.machine.reads.inherent(Shape::Int(int), name)?
-                        .iter().any(|item| item.item == callee)
+                if self
+                    .machine
+                    .reads
+                    .inherent(Shape::Int(int), name)?
+                    .iter()
+                    .any(|item| item.item == callee)
                 {
                     self.report_expr(Rule::CastAbsToUnsigned, e);
                 }
@@ -62,7 +78,9 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                         ty = self.machine.view(inner);
                     }
                     let TyView::Array(_, len) = ty else { return Ok(()) };
-                    let TyView::ConstValue { bits, .. } = self.machine.view(len) else { return Ok(()) };
+                    let TyView::ConstValue { bits, .. } = self.machine.view(len) else {
+                        return Ok(());
+                    };
                     if idx >= bits {
                         self.report_expr(Rule::OutOfBoundsIndexing, e);
                     }
@@ -92,14 +110,23 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
             Expr::Match { scrutinee, arms } => self.lint_match(e, scrutinee, arms, mask)?,
             Expr::Struct { path, fields, base: StructBase::None } => {
                 if !enabled(mask, Rule::AlmostCompleteRange)
-                    || body.path(path)?.lang != Some(LangItem::Range) { return Ok(()); }
+                    || body.path(path)?.lang != Some(LangItem::Range)
+                {
+                    return Ok(());
+                }
                 let [start, end] = body.field_init_list(fields)? else { return Ok(()) };
-                if start.name == Name::of("start") && end.name == Name::of("end")
+                if start.name == Name::of("start")
+                    && end.name == Name::of("end")
                     && matches!(self.view(start.expr), TyView::Char)
                     && matches!(self.view(end.expr), TyView::Char)
                     && matches!(
-                        (self.text(body.expr_range(start.expr)), self.text(body.expr_range(end.expr))),
-                        (Some("'a'"), Some("'z'")) | (Some("'A'"), Some("'Z'")) | (Some("'0'"), Some("'9'"))
+                        (
+                            self.text(body.expr_range(start.expr)),
+                            self.text(body.expr_range(end.expr))
+                        ),
+                        (Some("'a'"), Some("'z'"))
+                            | (Some("'A'"), Some("'Z'"))
+                            | (Some("'0'"), Some("'9'"))
                     )
                 {
                     self.report_expr(Rule::AlmostCompleteRange, e);
@@ -111,7 +138,10 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                 }
             }
             Expr::Ref { operand, .. } => {
-                if self.adjusted_to_slice(e) && !self.adjusted_to_slice(operand) && self.vec_macro(operand)? {
+                if self.adjusted_to_slice(e)
+                    && !self.adjusted_to_slice(operand)
+                    && self.vec_macro(operand)?
+                {
                     self.report_expr(Rule::UselessVec, operand);
                 }
             }
@@ -121,13 +151,15 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                 }
                 if let Expr::Let { pat, init } = body.expr(cond)? {
                     match body.pat(pat)? {
-                        Pat::Lit(Lit::Bool(_)) if matches!(self.view(init), TyView::Bool)
-                            && enabled(mask, Rule::RedundantPatternMatching) =>
+                        Pat::Lit(Lit::Bool(_))
+                            if matches!(self.view(init), TyView::Bool)
+                                && enabled(mask, Rule::RedundantPatternMatching) =>
                         {
                             self.report_expr(Rule::RedundantPatternMatching, cond);
                         }
-                        Pat::Lit(Lit::Char) if matches!(self.view(init), TyView::Char)
-                            && enabled(mask, Rule::EquatableIfLet) =>
+                        Pat::Lit(Lit::Char)
+                            if matches!(self.view(init), TyView::Char)
+                                && enabled(mask, Rule::EquatableIfLet) =>
                         {
                             self.report_expr(Rule::EquatableIfLet, cond);
                         }
@@ -138,33 +170,79 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                         {
                             let TyView::Adt(adt, _) = self.view(init) else { return Ok(()) };
                             let Some(Def::Ctor { adt: option, .. }) =
-                                    self.machine.reads.lang_path(LangItem::OptionSome)? else { return Ok(()) };
-                            if adt != option || !self.is_some_pattern(path)? { return Ok(()); }
+                                self.machine.reads.lang_path(LangItem::OptionSome)?
+                            else {
+                                return Ok(());
+                            };
+                            if adt != option || !self.is_some_pattern(path)? {
+                                return Ok(());
+                            }
                             let [binding] = body.pat_list(elems)? else { return Ok(()) };
                             if matches!(body.pat(*binding)?, Pat::Bind { sub: None, .. }) {
                                 self.report_expr(Rule::OptionIfLetElse, e);
                             }
                         }
-                        Pat::Missing | Pat::Wild | Pat::Bind { .. } | Pat::Tuple { .. } | Pat::Ref { .. }
-                        | Pat::Lit(..) | Pat::NegLit(..) | Pat::Path(..) | Pat::TupleStruct { .. }
-                        | Pat::Struct { .. } | Pat::Record { .. } | Pat::Or { .. } | Pat::Slice { .. }
-                        | Pat::Range { .. } | Pat::Regex { .. } => {}
+                        Pat::Missing
+                        | Pat::Wild
+                        | Pat::Bind { .. }
+                        | Pat::Tuple { .. }
+                        | Pat::Ref { .. }
+                        | Pat::Lit(..)
+                        | Pat::NegLit(..)
+                        | Pat::Path(..)
+                        | Pat::TupleStruct { .. }
+                        | Pat::Struct { .. }
+                        | Pat::Record { .. }
+                        | Pat::Or { .. }
+                        | Pat::Slice { .. }
+                        | Pat::Range { .. }
+                        | Pat::Regex { .. } => {}
                     }
                 }
             }
-            Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Paren(..) | Expr::Block { .. }
-            | Expr::Let { .. } | Expr::Break { .. } | Expr::Continue { .. } | Expr::Return { .. }
-            | Expr::Become { .. } | Expr::MethodCall { .. } | Expr::Field { .. } | Expr::TupleField { .. }
-            | Expr::Unary { .. } | Expr::Tuple { .. } | Expr::Array { .. } | Expr::Repeat { .. }
-            | Expr::Struct { .. } | Expr::Record { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. }
-            | Expr::Await(..) | Expr::Do(..) | Expr::Defer(..) | Expr::AsyncBlock { .. } | Expr::Underscore
-            | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
+            Expr::Missing
+            | Expr::Lit(..)
+            | Expr::Local(..)
+            | Expr::Path(..)
+            | Expr::Paren(..)
+            | Expr::Block { .. }
+            | Expr::Let { .. }
+            | Expr::Break { .. }
+            | Expr::Continue { .. }
+            | Expr::Return { .. }
+            | Expr::Become { .. }
+            | Expr::MethodCall { .. }
+            | Expr::Field { .. }
+            | Expr::TupleField { .. }
+            | Expr::Unary { .. }
+            | Expr::Tuple { .. }
+            | Expr::Array { .. }
+            | Expr::Repeat { .. }
+            | Expr::Struct { .. }
+            | Expr::Record { .. }
+            | Expr::Closure { .. }
+            | Expr::FormatArgs { .. }
+            | Expr::Await(..)
+            | Expr::Do(..)
+            | Expr::Defer(..)
+            | Expr::AsyncBlock { .. }
+            | Expr::Underscore
+            | Expr::OffsetOf { .. }
+            | Expr::RawRef { .. }
+            | Expr::OutRef { .. }
+            | Expr::ConstBlock { .. }
             | Expr::Asm { .. } => {}
         }
         Ok(())
     }
 
-    fn lint_match(&mut self, e: ExprId, scrutinee: ExprId, arms: List, mask: u128) -> Result<(), Stop> {
+    fn lint_match(
+        &mut self,
+        e: ExprId,
+        scrutinee: ExprId,
+        arms: List,
+        mask: u128,
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
         if enabled(mask, Rule::ManualMemcpy) && self.manual_memcpy(scrutinee, arms)? {
             self.report_expr(Rule::ManualMemcpy, e);
@@ -178,14 +256,18 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         }
         let first_pat = body.pat(first.pat)?;
         let second_pat = body.pat(second.pat)?;
-        if enabled(mask, Rule::MatchBool) && matches!(self.view(scrutinee), TyView::Bool)
-            && matches!((first_pat, second_pat),
+        if enabled(mask, Rule::MatchBool)
+            && matches!(self.view(scrutinee), TyView::Bool)
+            && matches!(
+                (first_pat, second_pat),
                 (Pat::Lit(Lit::Bool(true)), Pat::Lit(Lit::Bool(false)))
-                | (Pat::Lit(Lit::Bool(false)), Pat::Lit(Lit::Bool(true))))
+                    | (Pat::Lit(Lit::Bool(false)), Pat::Lit(Lit::Bool(true)))
+            )
         {
             self.report_expr(Rule::MatchBool, e);
         }
-        if enabled(mask, Rule::SingleMatch) && matches!(first_pat, Pat::Lit(_))
+        if enabled(mask, Rule::SingleMatch)
+            && matches!(first_pat, Pat::Lit(_))
             && matches!(second_pat, Pat::Wild)
             && matches!(body.expr(second.body)?, Expr::Block { stmts, tail: None, .. } if stmts.len == 0)
         {
@@ -194,7 +276,14 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         Ok(())
     }
 
-    fn lint_binary(&mut self, e: ExprId, op: BinOp, lhs: ExprId, rhs: ExprId, mask: u128) -> Result<(), Stop> {
+    fn lint_binary(
+        &mut self,
+        e: ExprId,
+        op: BinOp,
+        lhs: ExprId,
+        rhs: ExprId,
+        mask: u128,
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
         let (left, right) = (body.expr(lhs)?, body.expr(rhs)?);
         let (left_ty, right_ty) = (self.view(lhs), self.view(rhs));
@@ -210,13 +299,27 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         {
             self.report_expr(Rule::LenZero, e);
         }
-        if enabled(mask, Rule::EqOp) && same_local(left, right) && reflexive(left_ty)
-            && matches!(op, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
-                | BinOp::Sub | BinOp::BitXor | BinOp::And | BinOp::Or)
+        if enabled(mask, Rule::EqOp)
+            && same_local(left, right)
+            && reflexive(left_ty)
+            && matches!(
+                op,
+                BinOp::Eq
+                    | BinOp::Ne
+                    | BinOp::Lt
+                    | BinOp::Le
+                    | BinOp::Gt
+                    | BinOp::Ge
+                    | BinOp::Sub
+                    | BinOp::BitXor
+                    | BinOp::And
+                    | BinOp::Or
+            )
         {
             self.report_expr(Rule::EqOp, e);
         }
-        if enabled(mask, Rule::BoolComparison) && matches!(op, BinOp::Eq | BinOp::Ne)
+        if enabled(mask, Rule::BoolComparison)
+            && matches!(op, BinOp::Eq | BinOp::Ne)
             && matches!((left_ty, right_ty), (TyView::Bool, TyView::Bool))
             && (matches!(left, Expr::Lit(Lit::Bool(_))) ^ matches!(right, Expr::Lit(Lit::Bool(_))))
         {
@@ -226,27 +329,46 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
             return Ok(());
         }
         let (left_num, right_num) = (self.uint_literal(lhs), self.uint_literal(rhs));
-        if enabled(mask, Rule::ErasingOp) && matches!(op, BinOp::Mul | BinOp::BitAnd)
+        if enabled(mask, Rule::ErasingOp)
+            && matches!(op, BinOp::Mul | BinOp::BitAnd)
             && (left_num == Some(0) || right_num == Some(0))
         {
             self.report_expr(Rule::ErasingOp, e);
         }
-        if enabled(mask, Rule::AbsurdExtremeComparisons) && (
-            extreme(op, left_ty, right_num) || extreme(reverse(op), right_ty, left_num)
-        ) {
+        if enabled(mask, Rule::AbsurdExtremeComparisons)
+            && (extreme(op, left_ty, right_num) || extreme(reverse(op), right_ty, left_num))
+        {
             self.report_expr(Rule::AbsurdExtremeComparisons, e);
         }
-        if !enabled(mask, Rule::IneffectiveBitMask) || !matches!(left_ty, TyView::Uint(_)) { return Ok(()); }
+        if !enabled(mask, Rule::IneffectiveBitMask) || !matches!(left_ty, TyView::Uint(_)) {
+            return Ok(());
+        }
         let Some(bound) = right_num else { return Ok(()) };
         let Expr::Binary { op: BinOp::BitOr, rhs: bits, .. } = left else { return Ok(()) };
         let Some(bits) = self.uint_literal(bits) else { return Ok(()) };
-        if bits == 0 { return Ok(()); }
+        if bits == 0 {
+            return Ok(());
+        }
         let Some(boundary) = (match op {
             BinOp::Gt | BinOp::Le => bound.checked_add(1),
             BinOp::Ge | BinOp::Lt => Some(bound),
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::BitAnd | BinOp::BitOr
-            | BinOp::BitXor | BinOp::Shl | BinOp::Shr | BinOp::Eq | BinOp::Ne | BinOp::And | BinOp::Or => None,
-        }) else { return Ok(()) };
+            BinOp::Add
+            | BinOp::Sub
+            | BinOp::Mul
+            | BinOp::Div
+            | BinOp::Rem
+            | BinOp::BitAnd
+            | BinOp::BitOr
+            | BinOp::BitXor
+            | BinOp::Shl
+            | BinOp::Shr
+            | BinOp::Eq
+            | BinOp::Ne
+            | BinOp::And
+            | BinOp::Or => None,
+        }) else {
+            return Ok(());
+        };
         if bits.leading_zeros() + boundary.trailing_zeros() >= u128::BITS {
             self.report_expr(Rule::IneffectiveBitMask, e);
         }
@@ -254,7 +376,12 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     }
 
     pub(super) fn dispatch_method(
-        &mut self, e: ExprId, receiver: ExprId, callee: ItemKey, tag: MethodTag, mask: u128,
+        &mut self,
+        e: ExprId,
+        receiver: ExprId,
+        callee: ItemKey,
+        tag: MethodTag,
+        mask: u128,
     ) -> Result<(), Stop> {
         let wave2 = mask & super::dispatch::WAVE2_BODY_RULES;
         if wave2 != 0 {
@@ -276,20 +403,30 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         if mask & (Rule::IterNth.bit() | Rule::IterCount.bit()) != 0 {
             self.lint_iter_method(e, receiver, callee, tag)?;
         }
-        if mask & (Rule::OrThenUnwrap.bit() | Rule::OrFunCall.bit() | Rule::ExpectFunCall.bit()) != 0 {
+        if mask & (Rule::OrThenUnwrap.bit() | Rule::OrFunCall.bit() | Rule::ExpectFunCall.bit())
+            != 0
+        {
             self.lint_option_method(e, receiver, callee, mask)?;
         }
         if tag != MethodTag::Clone || self.expr_ty(e)? != self.expr_ty(receiver)? {
             return Ok(());
         }
         let view = self.view(receiver);
-        let rule = if matches!(view, TyView::Ref(Mutbl::Not, _)) && enabled(mask, Rule::NoopMethodCall) {
-            Rule::NoopMethodCall
-        } else if scalar(view) && enabled(mask, Rule::CloneOnCopy) {
-            Rule::CloneOnCopy
-        } else { return Ok(()); };
+        let rule =
+            if matches!(view, TyView::Ref(Mutbl::Not, _)) && enabled(mask, Rule::NoopMethodCall) {
+                Rule::NoopMethodCall
+            } else if scalar(view) && enabled(mask, Rule::CloneOnCopy) {
+                Rule::CloneOnCopy
+            } else {
+                return Ok(());
+            };
         let Some(trait_) = self.machine.reads.lang_item(LangItem::Clone)? else { return Ok(()) };
-        if self.machine.reads.assoc_item(trait_, Name::of("clone"))?.is_some_and(|item| item.item == callee) {
+        if self
+            .machine
+            .reads
+            .assoc_item(trait_, Name::of("clone"))?
+            .is_some_and(|item| item.item == callee)
+        {
             self.report_expr(rule, e);
         }
         Ok(())
@@ -301,14 +438,25 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
             Some(1) => matches!(op, BinOp::Lt | BinOp::Ge),
             None | Some(2..) => false,
         };
-        if !equivalent { return Ok(false); }
-        let Expr::MethodCall { receiver, name, args, .. } = self.machine.body.expr(len)? else { return Ok(false) };
-        if args.len != 0 || method_tag(name) != Some(MethodTag::Len) { return Ok(false); }
+        if !equivalent {
+            return Ok(false);
+        }
+        let Expr::MethodCall { receiver, name, args, .. } = self.machine.body.expr(len)? else {
+            return Ok(false);
+        };
+        if args.len != 0 || method_tag(name) != Some(MethodTag::Len) {
+            return Ok(false);
+        }
         let Some(callee) = self.callee(len) else { return Ok(false) };
         self.primitive_method(receiver, name, callee, false)
     }
 
-    pub(super) fn lint_local_block(&mut self, stmts: List, tail: Option<ExprId>, mask: u128) -> Result<(), Stop> {
+    pub(super) fn lint_local_block(
+        &mut self,
+        stmts: List,
+        tail: Option<ExprId>,
+        mask: u128,
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
         let stmts = body.stmt_list(stmts)?;
         if enabled(mask, Rule::RedundantClone) {
@@ -325,8 +473,11 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
                 let mut writes = 0u32;
                 for &stmt in stmts.iter().skip(i + 1) {
                     let Stmt::Expr { expr, semi: true } = body.stmt(stmt)? else { break };
-                    let Expr::MethodCall { receiver, name, args, .. } = body.expr(expr)? else { break };
-                    if name != Name::of("push") || args.len != 1
+                    let Expr::MethodCall { receiver, name, args, .. } = body.expr(expr)? else {
+                        break;
+                    };
+                    if name != Name::of("push")
+                        || args.len != 1
                         || body.expr(receiver)? != Expr::Local(pat)
                         || !self.inherent_on_adt(receiver, name, expr)?
                         || !matches!(self.view(expr), TyView::Tuple(items) if self.machine.ty.list_len(items) == 0)
@@ -371,8 +522,14 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         Ok(ty)
     }
 
-    fn inherent_on_adt(&mut self, receiver: ExprId, name: Name, call: ExprId) -> Result<bool, Stop> {
-        let (TyView::Adt(item, _), Some(callee)) = (self.peel_refs(receiver)?, self.callee(call)) else {
+    fn inherent_on_adt(
+        &mut self,
+        receiver: ExprId,
+        name: Name,
+        call: ExprId,
+    ) -> Result<bool, Stop> {
+        let (TyView::Adt(item, _), Some(callee)) = (self.peel_refs(receiver)?, self.callee(call))
+        else {
             return Ok(false);
         };
         self.inherent_method(Shape::Adt(item), name, callee)
@@ -381,9 +538,11 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     fn owned_string_conversion(&mut self, e: ExprId) -> Result<bool, Stop> {
         let body = self.machine.body;
         let Expr::MethodCall { receiver, name, args, .. } = body.expr(e)? else { return Ok(false) };
-        Ok(args.len == 0 && self.callee(e).is_some()
+        Ok(args.len == 0
+            && self.callee(e).is_some()
             && matches!(method_tag(name), Some(MethodTag::ToString | MethodTag::ToOwned))
-            && self.is_str(receiver)? && self.named_adt(e, "String")?)
+            && self.is_str(receiver)?
+            && self.named_adt(e, "String")?)
     }
 
     fn adjusted_to_slice(&mut self, e: ExprId) -> bool {
@@ -409,9 +568,12 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
             s.name == Name::of("from_elem") || s.name == Name::of("box_assume_init_into_vec_unsafe")
         });
         let macro_spelling = self.text(body.expr_range(e)).is_some_and(|text| {
-            text.split_once('!').is_some_and(|(path, _)| path.trim_end().rsplit("::").next() == Some("vec"))
+            text.split_once('!')
+                .is_some_and(|(path, _)| path.trim_end().rsplit("::").next() == Some("vec"))
         });
-        Ok((expanded_vec || macro_spelling) && self.callee(e).is_some() && self.named_adt(e, "Vec")?)
+        Ok((expanded_vec || macro_spelling)
+            && self.callee(e).is_some()
+            && self.named_adt(e, "Vec")?)
     }
 
     fn lock_temporary(&mut self, scrutinee: ExprId) -> Result<bool, Stop> {
@@ -419,26 +581,60 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         let mut e = scrutinee;
         for _ in 0..body.exprs.len() {
             match body.expr(e)? {
-                Expr::Paren(inner) | Expr::Unary { op: UnOp::Deref, operand: inner }
-                | Expr::Field { base: inner, .. } | Expr::TupleField { base: inner, .. } => e = inner,
+                Expr::Paren(inner)
+                | Expr::Unary { op: UnOp::Deref, operand: inner }
+                | Expr::Field { base: inner, .. }
+                | Expr::TupleField { base: inner, .. } => e = inner,
                 Expr::MethodCall { receiver, name, args, .. } if args.len == 0 => {
-                    if matches!(method_tag(name), Some(MethodTag::Lock | MethodTag::Read | MethodTag::Write))
-                        && (self.named_adt(receiver, "Mutex")? || self.named_adt(receiver, "RwLock")?)
+                    if matches!(
+                        method_tag(name),
+                        Some(MethodTag::Lock | MethodTag::Read | MethodTag::Write)
+                    ) && (self.named_adt(receiver, "Mutex")?
+                        || self.named_adt(receiver, "RwLock")?)
                         && self.inherent_on_adt(receiver, name, e)?
                     {
                         return Ok(true);
                     }
                     e = receiver;
                 }
-                Expr::Missing | Expr::Lit(..) | Expr::Local(..) | Expr::Path(..) | Expr::Block { .. }
-                | Expr::If { .. } | Expr::Let { .. } | Expr::Match { .. } | Expr::Loop { .. } | Expr::Break { .. }
-                | Expr::Continue { .. } | Expr::Return { .. } | Expr::Become { .. } | Expr::Call { .. }
-                | Expr::MethodCall { .. } | Expr::Unary { .. } | Expr::Binary { .. } | Expr::Assign { .. }
-                | Expr::AssignOp { .. } | Expr::Ref { .. } | Expr::Cast { .. } | Expr::Tuple { .. }
-                | Expr::Array { .. } | Expr::Repeat { .. } | Expr::Struct { .. } | Expr::Record { .. }
-                | Expr::Index { .. } | Expr::Closure { .. } | Expr::FormatArgs { .. } | Expr::Await(..)
-                | Expr::Do(..) | Expr::Defer(..) | Expr::AsyncBlock { .. } | Expr::Underscore
-                | Expr::OffsetOf { .. } | Expr::RawRef { .. } | Expr::OutRef { .. } | Expr::ConstBlock { .. }
+                Expr::Missing
+                | Expr::Lit(..)
+                | Expr::Local(..)
+                | Expr::Path(..)
+                | Expr::Block { .. }
+                | Expr::If { .. }
+                | Expr::Let { .. }
+                | Expr::Match { .. }
+                | Expr::Loop { .. }
+                | Expr::Break { .. }
+                | Expr::Continue { .. }
+                | Expr::Return { .. }
+                | Expr::Become { .. }
+                | Expr::Call { .. }
+                | Expr::MethodCall { .. }
+                | Expr::Unary { .. }
+                | Expr::Binary { .. }
+                | Expr::Assign { .. }
+                | Expr::AssignOp { .. }
+                | Expr::Ref { .. }
+                | Expr::Cast { .. }
+                | Expr::Tuple { .. }
+                | Expr::Array { .. }
+                | Expr::Repeat { .. }
+                | Expr::Struct { .. }
+                | Expr::Record { .. }
+                | Expr::Index { .. }
+                | Expr::Closure { .. }
+                | Expr::FormatArgs { .. }
+                | Expr::Await(..)
+                | Expr::Do(..)
+                | Expr::Defer(..)
+                | Expr::AsyncBlock { .. }
+                | Expr::Underscore
+                | Expr::OffsetOf { .. }
+                | Expr::RawRef { .. }
+                | Expr::OutRef { .. }
+                | Expr::ConstBlock { .. }
                 | Expr::Asm { .. } => return Ok(false),
             }
         }
@@ -447,7 +643,9 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
 
     fn manual_strip(&mut self, cond: ExprId, then: ExprId) -> Result<bool, Stop> {
         let body = self.machine.body;
-        let Expr::MethodCall { receiver, name, args, .. } = body.expr(cond)? else { return Ok(false) };
+        let Expr::MethodCall { receiver, name, args, .. } = body.expr(cond)? else {
+            return Ok(false);
+        };
         let [affix] = body.expr_list(args)? else { return Ok(false) };
         let Some(callee) = self.callee(cond) else { return Ok(false) };
         let tag = method_tag(name);
@@ -476,15 +674,20 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
             slice = operand;
         }
         let Expr::Index { base, index } = body.expr(slice)? else { return Ok(false) };
-        let Expr::Struct { path, fields, base: StructBase::None } = body.expr(index)? else { return Ok(false) };
+        let Expr::Struct { path, fields, base: StructBase::None } = body.expr(index)? else {
+            return Ok(false);
+        };
         let [bound] = body.field_init_list(fields)? else { return Ok(false) };
-        if body.path(path)?.lang != Some(range) || bound.name != bound_name
+        if body.path(path)?.lang != Some(range)
+            || bound.name != bound_name
             || !same_local(body.expr(receiver)?, body.expr(base)?)
         {
             return Ok(false);
         }
         let length = if range == LangItem::RangeTo {
-            let Expr::Binary { op: BinOp::Sub, lhs, rhs } = body.expr(bound.expr)? else { return Ok(false) };
+            let Expr::Binary { op: BinOp::Sub, lhs, rhs } = body.expr(bound.expr)? else {
+                return Ok(false);
+            };
             let Some(string) = self.str_len_receiver(lhs)? else { return Ok(false) };
             if !same_local(body.expr(receiver)?, body.expr(string)?) {
                 return Ok(false);
@@ -495,13 +698,21 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         };
         let Some(pattern) = self.str_len_receiver(length)? else { return Ok(false) };
         Ok(same_local(body.expr(*affix)?, body.expr(pattern)?)
-            || (matches!((body.expr(*affix)?, body.expr(pattern)?), (Expr::Lit(Lit::Str), Expr::Lit(Lit::Str)))
-                && self.text(body.expr_range(*affix)).is_some_and(|text| self.text(body.expr_range(pattern)) == Some(text))))
+            || (matches!(
+                (body.expr(*affix)?, body.expr(pattern)?),
+                (Expr::Lit(Lit::Str), Expr::Lit(Lit::Str))
+            ) && self
+                .text(body.expr_range(*affix))
+                .is_some_and(|text| self.text(body.expr_range(pattern)) == Some(text))))
     }
 
     fn str_len_receiver(&mut self, e: ExprId) -> Result<Option<ExprId>, Stop> {
-        let Expr::MethodCall { receiver, name, args, .. } = self.machine.body.expr(e)? else { return Ok(None) };
-        if method_tag(name) != Some(MethodTag::Len) || args.len != 0 { return Ok(None); }
+        let Expr::MethodCall { receiver, name, args, .. } = self.machine.body.expr(e)? else {
+            return Ok(None);
+        };
+        if method_tag(name) != Some(MethodTag::Len) || args.len != 0 {
+            return Ok(None);
+        }
         let Some(callee) = self.callee(e) else { return Ok(None) };
         if self.primitive_method(receiver, name, callee, true)? {
             return Ok(Some(receiver));
@@ -523,12 +734,18 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     // Restrict the copy check to one assignment over distinct, fixed-size primitive arrays.
     fn manual_memcpy(&mut self, scrutinee: ExprId, arms: List) -> Result<bool, Stop> {
         let body = self.machine.body;
-        let Some(args) = self.is_lang_call(scrutinee, LangItem::IntoIterIntoIter)? else { return Ok(false) };
+        let Some(args) = self.is_lang_call(scrutinee, LangItem::IntoIterIntoIter)? else {
+            return Ok(false);
+        };
         let [range] = body.expr_list(args)? else { return Ok(false) };
-        let Expr::Struct { path, fields, base: StructBase::None } = body.expr(*range)? else { return Ok(false) };
+        let Expr::Struct { path, fields, base: StructBase::None } = body.expr(*range)? else {
+            return Ok(false);
+        };
         let [start, end] = body.field_init_list(fields)? else { return Ok(false) };
-        if body.path(path)?.lang != Some(LangItem::Range) || start.name != Name::of("start")
-            || end.name != Name::of("end") || self.uint_literal(start.expr) != Some(0)
+        if body.path(path)?.lang != Some(LangItem::Range)
+            || start.name != Name::of("start")
+            || end.name != Name::of("end")
+            || self.uint_literal(start.expr) != Some(0)
         {
             return Ok(false);
         }
@@ -540,7 +757,9 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         let Expr::Loop { body: loop_body } = body.expr(outer.body)? else { return Ok(false) };
         let Some(inner) = self.only_block_expr(loop_body)? else { return Ok(false) };
         let Expr::Match { scrutinee: next, arms } = body.expr(inner)? else { return Ok(false) };
-        let Some(next_args) = self.is_lang_call(next, LangItem::IteratorNext)? else { return Ok(false) };
+        let Some(next_args) = self.is_lang_call(next, LangItem::IteratorNext)? else {
+            return Ok(false);
+        };
         let [iter_ref] = body.expr_list(next_args)? else { return Ok(false) };
         if !matches!(body.expr(*iter_ref)?,
             Expr::Ref { mutbl: Mutbl::Mut, operand } if body.expr(operand)? == Expr::Local(outer.pat))
@@ -549,13 +768,16 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         }
         let [none, some] = body.arm_list(arms)? else { return Ok(false) };
         let Pat::Path(path) = body.pat(none.pat)? else { return Ok(false) };
-        if none.guard.is_some() || some.guard.is_some()
+        if none.guard.is_some()
+            || some.guard.is_some()
             || body.path(path)?.lang != Some(LangItem::OptionNone)
             || !matches!(body.expr(none.body)?, Expr::Break { value: None, target } if target == outer.body)
         {
             return Ok(false);
         }
-        let Pat::TupleStruct { path, elems, rest: None } = body.pat(some.pat)? else { return Ok(false) };
+        let Pat::TupleStruct { path, elems, rest: None } = body.pat(some.pat)? else {
+            return Ok(false);
+        };
         if body.path(path)?.lang != Some(LangItem::OptionSome) {
             return Ok(false);
         }
@@ -563,7 +785,9 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         let Some(assign) = self.only_block_expr(some.body)? else { return Ok(false) };
         let Expr::Assign { lhs, rhs } = body.expr(assign)? else { return Ok(false) };
         if end > 0 && scalar(self.view(lhs)) && self.expr_ty(lhs)? == self.expr_ty(rhs)? {
-            if let (Some(a), Some(b)) = (self.array_copy_base(lhs, *index, end)?, self.array_copy_base(rhs, *index, end)?) {
+            if let (Some(a), Some(b)) =
+                (self.array_copy_base(lhs, *index, end)?, self.array_copy_base(rhs, *index, end)?)
+            {
                 return Ok(a != b);
             }
         }
@@ -583,10 +807,17 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         }
     }
 
-    fn array_copy_base(&mut self, indexed: ExprId, binding: PatId, end: u128) -> Result<Option<PatId>, Stop> {
+    fn array_copy_base(
+        &mut self,
+        indexed: ExprId,
+        binding: PatId,
+        end: u128,
+    ) -> Result<Option<PatId>, Stop> {
         let body = self.machine.body;
         let Expr::Index { base, index } = body.expr(indexed)? else { return Ok(None) };
-        if body.expr(index)? != Expr::Local(binding) { return Ok(None); }
+        if body.expr(index)? != Expr::Local(binding) {
+            return Ok(None);
+        }
         let Expr::Local(array) = body.expr(base)? else { return Ok(None) };
         let TyView::Array(_, len) = self.view(base) else { return Ok(None) };
         if matches!(self.machine.view(len), TyView::ConstValue { bits, .. } if bits >= end) {
@@ -596,7 +827,11 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
     }
 
     pub(super) fn primitive_method(
-        &mut self, receiver: ExprId, name: Name, callee: ItemKey, str_only: bool,
+        &mut self,
+        receiver: ExprId,
+        name: Name,
+        callee: ItemKey,
+        str_only: bool,
     ) -> Result<bool, Stop> {
         let receiver_ty = self.peel_refs(receiver)?;
         let shape = if matches!(receiver_ty, TyView::Str) {
@@ -609,40 +844,74 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         self.inherent_method(shape, name, callee)
     }
 
-    pub(super) fn inherent_method(&mut self, shape: Shape, name: Name, callee: ItemKey) -> Result<bool, Stop> {
+    pub(super) fn inherent_method(
+        &mut self,
+        shape: Shape,
+        name: Name,
+        callee: ItemKey,
+    ) -> Result<bool, Stop> {
         Ok(self.machine.reads.inherent(shape, name)?.iter().any(|item| item.item == callee))
     }
 
-    fn lint_iter_method(&mut self, e: ExprId, receiver: ExprId, callee: ItemKey, tag: MethodTag) -> Result<(), Stop> {
+    fn lint_iter_method(
+        &mut self,
+        e: ExprId,
+        receiver: ExprId,
+        callee: ItemKey,
+        tag: MethodTag,
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
-        let Expr::MethodCall { receiver: sequence, name, args, .. } = body.expr(receiver)? else { return Ok(()) };
-        if args.len != 0
-            || method_tag(name) != Some(MethodTag::Iter) { return Ok(()); }
+        let Expr::MethodCall { receiver: sequence, name, args, .. } = body.expr(receiver)? else {
+            return Ok(());
+        };
+        if args.len != 0 || method_tag(name) != Some(MethodTag::Iter) {
+            return Ok(());
+        }
         let Some(iter) = self.callee(receiver) else { return Ok(()) };
-        if !self.primitive_method(sequence, name, iter, false)? { return Ok(()); }
-        let Some(Def::Fn(next)) = self.machine.reads.lang_path(LangItem::IteratorNext)? else { return Ok(()) };
+        if !self.primitive_method(sequence, name, iter, false)? {
+            return Ok(());
+        }
+        let Some(Def::Fn(next)) = self.machine.reads.lang_path(LangItem::IteratorNext)? else {
+            return Ok(());
+        };
         let Some(parent) = self.machine.reads.assoc_parent(next)? else { return Ok(()) };
         let Expr::MethodCall { name, .. } = body.expr(e)? else { return Ok(()) };
-        if self.machine.reads.assoc_item(parent.container, name)?
-                .is_some_and(|item| item.item == callee)
+        if self
+            .machine
+            .reads
+            .assoc_item(parent.container, name)?
+            .is_some_and(|item| item.item == callee)
         {
-            self.report_expr(if tag == MethodTag::Nth { Rule::IterNth } else { Rule::IterCount }, e);
+            self.report_expr(
+                if tag == MethodTag::Nth { Rule::IterNth } else { Rule::IterCount },
+                e,
+            );
         }
         Ok(())
     }
 
-    fn lint_option_method(&mut self, e: ExprId, receiver: ExprId, callee: ItemKey, mask: u128) -> Result<(), Stop> {
+    fn lint_option_method(
+        &mut self,
+        e: ExprId,
+        receiver: ExprId,
+        callee: ItemKey,
+        mask: u128,
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
         let TyView::Adt(adt, _) = self.view(receiver) else { return Ok(()) };
-        let Some(Def::Ctor { adt: option, .. }) = self.machine.reads.lang_path(LangItem::OptionSome)? else { return Ok(()) };
-        if adt != option { return Ok(()); }
+        let Some(Def::Ctor { adt: option, .. }) =
+            self.machine.reads.lang_path(LangItem::OptionSome)?
+        else {
+            return Ok(());
+        };
+        if adt != option {
+            return Ok(());
+        }
         let Expr::MethodCall { name, args, .. } = body.expr(e)? else { return Ok(()) };
         if self.inherent_method(Shape::Adt(adt), name, callee)? {
             if enabled(mask, Rule::OrThenUnwrap) {
                 if let Expr::MethodCall { name, args, .. } = body.expr(receiver)? {
-                    if args.len == 1
-                        && method_tag(name) == Some(MethodTag::Or)
-                    {
+                    if args.len == 1 && method_tag(name) == Some(MethodTag::Or) {
                         if let Some(or) = self.callee(receiver) {
                             if self.inherent_method(Shape::Adt(adt), name, or)? {
                                 self.report_expr(Rule::OrThenUnwrap, e);
@@ -670,17 +939,31 @@ impl<W: World, C: TypeCtx> Pass<'_, '_, '_, '_, W, C> {
         Ok(())
     }
 
-    fn lint_redundant_clone(&mut self, tail: Option<ExprId>, stmts: &[crate::ids::StmtId]) -> Result<(), Stop> {
+    fn lint_redundant_clone(
+        &mut self,
+        tail: Option<ExprId>,
+        stmts: &[crate::ids::StmtId],
+    ) -> Result<(), Stop> {
         let body = self.machine.body;
         let Some(tail) = tail else { return Ok(()) };
         let Expr::MethodCall { receiver, name, args, .. } = body.expr(tail)? else { return Ok(()) };
-        if method_tag(name) != Some(MethodTag::Clone) || args.len != 0 { return Ok(()); }
+        if method_tag(name) != Some(MethodTag::Clone) || args.len != 0 {
+            return Ok(());
+        }
         let Expr::Local(local) = body.expr(receiver)? else { return Ok(()) };
         if self.used.get(local.ix()) != Some(&1)
             || !matches!(self.view(receiver), TyView::Adt(..))
-            || self.expr_ty(tail)? != self.expr_ty(receiver)? { return Ok(()); }
+            || self.expr_ty(tail)? != self.expr_ty(receiver)?
+        {
+            return Ok(());
+        }
         let Some(clone) = self.machine.reads.lang_item(LangItem::Clone)? else { return Ok(()) };
-        if self.machine.reads.assoc_item(clone, name)?.is_some_and(|item| Some(item.item) == self.callee(tail)) {
+        if self
+            .machine
+            .reads
+            .assoc_item(clone, name)?
+            .is_some_and(|item| Some(item.item) == self.callee(tail))
+        {
             for &stmt in stmts {
                 if matches!(body.stmt(stmt)?, Stmt::Let { pat, init: Some(_), .. } if pat == local)
                     && matches!(body.pat(local)?, Pat::Bind { sub: None, .. })
@@ -724,18 +1007,53 @@ fn extreme(op: BinOp, ty: TyView, rhs: Option<u128>) -> bool {
         return true;
     }
     let max = match ty {
-        TyView::Int(kind @ (IntTy::I8 | IntTy::I16 | IntTy::I32 | IntTy::I64 | IntTy::I128 | IntTy::Bits(_))) =>
-            kind.max_value_u128(64),
-        TyView::Uint(kind @ (UintTy::U8 | UintTy::U16 | UintTy::U32 | UintTy::U64 | UintTy::U128 | UintTy::Bits(_))) =>
-            kind.max_value_u128(64),
-        TyView::Int(IntTy::Isize) | TyView::Uint(UintTy::Usize)
-        | TyView::Bool | TyView::Char | TyView::Float(..) | TyView::Str | TyView::Never | TyView::Tuple(..)
-        | TyView::Record(..) | TyView::Union(..) | TyView::Ref(..) | TyView::OutRef(..) | TyView::Ptr(..)
-        | TyView::Array(..) | TyView::Slice(..) | TyView::Pat(..) | TyView::Adt(..) | TyView::FnDef(..)
-        | TyView::FnPtr(..) | TyView::Closure(..) | TyView::ClosureOf { .. } | TyView::CoroutineOf { .. }
-        | TyView::Future(..) | TyView::Param(..) | TyView::Alias { .. } | TyView::Opaque(..) | TyView::Infer(..)
-        | TyView::Error | TyView::ConstValue { .. } | TyView::ConstParam(..) | TyView::ConstInfer(..)
-        | TyView::Dynamic(..) | TyView::ExTrait(..) | TyView::ExProj { .. } | TyView::ExAuto(..)
+        TyView::Int(
+            kind
+            @ (IntTy::I8 | IntTy::I16 | IntTy::I32 | IntTy::I64 | IntTy::I128 | IntTy::Bits(_)),
+        ) => kind.max_value_u128(64),
+        TyView::Uint(
+            kind @ (UintTy::U8
+            | UintTy::U16
+            | UintTy::U32
+            | UintTy::U64
+            | UintTy::U128
+            | UintTy::Bits(_)),
+        ) => kind.max_value_u128(64),
+        TyView::Int(IntTy::Isize)
+        | TyView::Uint(UintTy::Usize)
+        | TyView::Bool
+        | TyView::Char
+        | TyView::Float(..)
+        | TyView::Str
+        | TyView::Never
+        | TyView::Tuple(..)
+        | TyView::Record(..)
+        | TyView::Union(..)
+        | TyView::Ref(..)
+        | TyView::OutRef(..)
+        | TyView::Ptr(..)
+        | TyView::Array(..)
+        | TyView::Slice(..)
+        | TyView::Pat(..)
+        | TyView::Adt(..)
+        | TyView::FnDef(..)
+        | TyView::FnPtr(..)
+        | TyView::Closure(..)
+        | TyView::ClosureOf { .. }
+        | TyView::CoroutineOf { .. }
+        | TyView::Future(..)
+        | TyView::Param(..)
+        | TyView::Alias { .. }
+        | TyView::Opaque(..)
+        | TyView::Infer(..)
+        | TyView::Error
+        | TyView::ConstValue { .. }
+        | TyView::ConstParam(..)
+        | TyView::ConstInfer(..)
+        | TyView::Dynamic(..)
+        | TyView::ExTrait(..)
+        | TyView::ExProj { .. }
+        | TyView::ExAuto(..)
         | TyView::Foreign(..) => return false,
     };
     rhs == max && matches!(op, BinOp::Gt | BinOp::Le)
@@ -747,7 +1065,19 @@ fn reverse(op: BinOp) -> BinOp {
         BinOp::Ge => BinOp::Le,
         BinOp::Lt => BinOp::Gt,
         BinOp::Le => BinOp::Ge,
-        BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::BitAnd | BinOp::BitOr
-        | BinOp::BitXor | BinOp::Shl | BinOp::Shr | BinOp::Eq | BinOp::Ne | BinOp::And | BinOp::Or => op,
+        BinOp::Add
+        | BinOp::Sub
+        | BinOp::Mul
+        | BinOp::Div
+        | BinOp::Rem
+        | BinOp::BitAnd
+        | BinOp::BitOr
+        | BinOp::BitXor
+        | BinOp::Shl
+        | BinOp::Shr
+        | BinOp::Eq
+        | BinOp::Ne
+        | BinOp::And
+        | BinOp::Or => op,
     }
 }

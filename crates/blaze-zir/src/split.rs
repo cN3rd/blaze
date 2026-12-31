@@ -12,11 +12,11 @@
 //! makes after `b`, when the cut at `b` is decided by tokens of the text after `b` that it
 //! reads too: [`resplit`] and [`join`] rest on these two facts.
 
-use blaze_ids::{ContentId, Domain};
-use rustc_lexer::{DocStyle, FrontmatterAllowed, TokenKind, tokenize};
 use crate::SkipOptions;
 use alloc::vec::Vec;
+use blaze_ids::{ContentId, Domain};
 use blaze_surface::Range;
+use rustc_lexer::{DocStyle, FrontmatterAllowed, TokenKind, tokenize};
 
 use crate::nested::HeaderTail;
 use crate::parallel::OutlinePar;
@@ -58,7 +58,10 @@ impl Compress for SideBySide {
 
 impl Compress for OneByOne {
     fn derive_many(key: &[u8; 32], inputs: &[&[u8]], out: &mut [[u8; 32]]) {
-        if inputs.len() != out.len() { out.fill([0; 32]); return; }
+        if inputs.len() != out.len() {
+            out.fill([0; 32]);
+            return;
+        }
         for (input, out) in inputs.iter().zip(out) {
             *out = blaze_ids::b3::derive_key_with(key, input);
         }
@@ -70,7 +73,10 @@ impl Compress for OneByOne {
 /// each. Unequal column lengths invalidate all outputs. An out-of-bounds
 /// range invalidates its batch. Invalid outputs use the zero digest.
 pub fn part_digests<C: Compress>(text: &[u8], ranges: &[Range], out: &mut [ContentId]) {
-    if ranges.len() != out.len() { out.fill(ContentId([0; 32])); return; }
+    if ranges.len() != out.len() {
+        out.fill(ContentId([0; 32]));
+        return;
+    }
     for (ranges, out) in ranges.chunks(BATCH).zip(out.chunks_mut(BATCH)) {
         let digests = digest_batch::<C>(text, ranges.iter().copied());
         for (out, digest) in out.iter_mut().zip(digests) {
@@ -126,17 +132,16 @@ pub fn split_top_level(text: &str) -> Vec<Range> {
 }
 
 /// Split with the same literal rules inside and outside brace groups.
-pub fn split_top_level_with(
-    text: &str,
-    options: SkipOptions,
-) -> Vec<Range> {
+pub fn split_top_level_with(text: &str, options: SkipOptions) -> Vec<Range> {
     let mut parts = alloc::vec::Vec::<Range>::new();
-    serial_ranges(text, options, |range| { parts.push(range) });
+    serial_ranges(text, options, |range| parts.push(range));
     parts
 }
 
 fn serial_ranges(text: &str, options: SkipOptions, mut emit: impl FnMut(Range)) {
-    if u32::try_from(text.len()).is_err() { return; }
+    if u32::try_from(text.len()).is_err() {
+        return;
+    }
     let mut start = 0;
     scan(text, 0, options, |cut| {
         emit(Range::new(start, cut));
@@ -148,11 +153,7 @@ fn serial_ranges(text: &str, options: SkipOptions, mut emit: impl FnMut(Range)) 
 
 /// [`split_top_level`] with speculative scans scheduled by the caller. The
 /// calling thread verifies and reconciles the results in source order.
-pub fn split_top_level_par(
-    text: &str,
-    chunks: usize,
-    par: &impl OutlinePar,
-) -> Vec<Range> {
+pub fn split_top_level_par(text: &str, chunks: usize, par: &impl OutlinePar) -> Vec<Range> {
     split_top_level_par_with(text, chunks, SkipOptions::CURRENT, par)
 }
 
@@ -189,7 +190,7 @@ fn parallel_cuts(
         return None;
     }
     let mut jobs = Vec::<Job>::with_capacity(starts.len());
-    { 
+    {
         jobs.extend(starts.iter().enumerate().map(|(i, &start)| Job {
             start,
             until: starts.get(i + 1).copied().unwrap_or(end),
@@ -221,7 +222,9 @@ fn ranges(cuts: &[u32], len: usize) -> impl Iterator<Item = Range> + '_ {
 
 fn collect_ranges(cuts: &[u32], len: usize) -> Vec<Range> {
     let mut parts = alloc::vec::Vec::<Range>::new();
-    if u32::try_from(len).is_err() { return parts; }
+    if u32::try_from(len).is_err() {
+        return parts;
+    }
     parts.reserve_exact(cuts.len().saturating_add(1));
     parts.extend(ranges(cuts, len));
     parts
@@ -246,8 +249,15 @@ pub(super) enum End {
 
 /// The scan from `from`, 0 or a cut (module docs), giving each cut to `cut` in order until it
 /// returns false.
-pub(super) fn scan(text: &str, from: usize, options: SkipOptions, mut cut: impl FnMut(u32) -> bool) -> End {
-    if u32::try_from(text.len()).is_err() || !text.is_char_boundary(from) { return End::Unclosed; }
+pub(super) fn scan(
+    text: &str,
+    from: usize,
+    options: SkipOptions,
+    mut cut: impl FnMut(u32) -> bool,
+) -> End {
+    if u32::try_from(text.len()).is_err() || !text.is_char_boundary(from) {
+        return End::Unclosed;
+    }
     let bytes = text.as_bytes();
     let (mut pos, mut frontmatter) = match from {
         0 => (bytes.len() - crate::syntax::after_shebang(text).len(), FrontmatterAllowed::Yes),
@@ -271,20 +281,23 @@ pub(super) fn scan(text: &str, from: usize, options: SkipOptions, mut cut: impl 
             let Some(rest) = text.get(start..) else { return End::Unclosed };
             // Decide before advancing the lexer. An unterminated legacy cr#
             // would otherwise search to EOF at each such prefix.
-            let (kind, len, restart) = if let Some(len) = crate::opaque::legacy_c_prefix(rest, options) {
-                (TokenKind::Ident, len, true)
-            } else if let Some(literal) = crate::opaque::scan(rest, options) {
-                // Opaque literals have no structural role, even on errors.
-                (TokenKind::Unknown, literal.len, true)
-            } else {
-                let Some(token) = tokens.next() else { return End::Unclosed };
-                if let Some(prefix) = crate::opaque::token_prefix(token.kind, options) {
-                    (prefix.kind, wide(prefix.len), true)
+            let (kind, len, restart) =
+                if let Some(len) = crate::opaque::legacy_c_prefix(rest, options) {
+                    (TokenKind::Ident, len, true)
+                } else if let Some(literal) = crate::opaque::scan(rest, options) {
+                    // Opaque literals have no structural role, even on errors.
+                    (TokenKind::Unknown, literal.len, true)
                 } else {
-                    (token.kind, wide(token.len), false)
-                }
+                    let Some(token) = tokens.next() else { return End::Unclosed };
+                    if let Some(prefix) = crate::opaque::token_prefix(token.kind, options) {
+                        (prefix.kind, wide(prefix.len), true)
+                    } else {
+                        (token.kind, wide(token.len), false)
+                    }
+                };
+            let Some(word) = rest.get(..len).filter(|word| !word.is_empty()) else {
+                return End::Unclosed;
             };
-            let Some(word) = rest.get(..len).filter(|word| !word.is_empty()) else { return End::Unclosed };
             at = start.saturating_add(len);
             if body_depth != 0 {
                 match kind {
@@ -320,10 +333,14 @@ pub(super) fn scan(text: &str, from: usize, options: SkipOptions, mut cut: impl 
                 Pending::Semi(cut) => {
                     ((!is_doc(kind, DocStyle::Inner)).then_some(cut), Pending::None)
                 }
-                Pending::Brace(cut) if ident && (word == "using" || HeaderTail::is_contract(word)) => {
+                Pending::Brace(cut)
+                    if ident && (word == "using" || HeaderTail::is_contract(word)) =>
+                {
                     (None, Pending::Contextual(cut))
                 }
-                Pending::Contextual(cut) => ((kind == TokenKind::Bang).then_some(cut), Pending::None),
+                Pending::Contextual(cut) => {
+                    ((kind == TokenKind::Bang).then_some(cut), Pending::None)
+                }
                 Pending::Brace(cut) => {
                     let item = ident && !matches!(word, "as" | "else" | "where");
                     ((item || is_doc(kind, DocStyle::Outer)).then_some(cut), Pending::None)
@@ -344,7 +361,8 @@ pub(super) fn scan(text: &str, from: usize, options: SkipOptions, mut cut: impl 
             // A standalone invocation has only a path before `!`. A type
             // invocation in `fn f() -> ty!{} where ...` continues the item.
             // A bare `!` in `fn f() -> ! {}` denotes the never type.
-            let header_group = depth == 0 && kind == TokenKind::OpenBrace
+            let header_group = depth == 0
+                && kind == TokenKind::OpenBrace
                 && header.header_brace(function, text, start);
             // Both doc styles and attribute prefixes leave the item path intact.
             // Only the bang after '#' belongs to an inner attribute. Bracket
@@ -354,7 +372,10 @@ pub(super) fn scan(text: &str, from: usize, options: SkipOptions, mut cut: impl 
                 if kind == TokenKind::Bang && prev_ident {
                     // Edition-dependent keywords can still be macro names.
                     header = if path_only { HeaderTail::START } else { header.macro_bang() };
-                } else if !matches!(kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
+                } else if !matches!(
+                    kind,
+                    TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace
+                ) {
                     // As in the nested scan, feed a group once, at its closer.
                     header = header.advance(kind, word);
                 }
@@ -376,9 +397,15 @@ pub(super) fn scan(text: &str, from: usize, options: SkipOptions, mut cut: impl 
                 body_in_header = header_group;
             } else if kind == TokenKind::Semi && depth == 0 {
                 pending = Pending::Semi(offset(at));
-            } else if matches!(kind, TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace) {
+            } else if matches!(
+                kind,
+                TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace
+            ) {
                 depth = depth.saturating_add(1);
-            } else if matches!(kind, TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace) {
+            } else if matches!(
+                kind,
+                TokenKind::CloseParen | TokenKind::CloseBracket | TokenKind::CloseBrace
+            ) {
                 // An unbalanced closer is an error the parser reports; the scan stays at the top.
                 depth = depth.saturating_sub(1);
                 if depth == 0 {
@@ -470,12 +497,7 @@ pub fn resplit(prev_text: &str, prev: &[Part], text: &str) -> Resplit {
 
 /// Rescan an edit using the same literal rules used to produce `prev`.
 /// A change of edition requires a fresh [`split_top_level_with`].
-pub fn resplit_with(
-    prev_text: &str,
-    prev: &[Part],
-    text: &str,
-    options: SkipOptions,
-) -> Resplit {
+pub fn resplit_with(prev_text: &str, prev: &[Part], text: &str, options: SkipOptions) -> Resplit {
     resplit_in(prev_text, prev, text, options, Plant::Clean)
 }
 
@@ -488,25 +510,38 @@ fn resplit_in(
 ) -> Resplit {
     let mut parts = alloc::vec::Vec::<Part>::new();
     let mut cursor = 0;
-    let valid = !prev.is_empty() && (!prev_text.is_empty() || prev.len() == 1) && prev.iter().all(|part| {
-        let range = part.range;
-        if range.start != cursor || (range.start == range.end && !prev_text.is_empty())
-            || prev_text.get(range.to_usize()).is_none() { return false; }
-        cursor = range.end;
-        true
-    }) && wide(cursor) == prev_text.len();
+    let valid = !prev.is_empty()
+        && (!prev_text.is_empty() || prev.len() == 1)
+        && prev.iter().all(|part| {
+            let range = part.range;
+            if range.start != cursor
+                || (range.start == range.end && !prev_text.is_empty())
+                || prev_text.get(range.to_usize()).is_none()
+            {
+                return false;
+            }
+            cursor = range.end;
+            true
+        })
+        && wide(cursor) == prev_text.len();
     if !valid || u32::try_from(text.len()).is_err() {
         serial_ranges(text, options, |range| {
             if let Some(bytes) = text.as_bytes().get(range.to_usize()) {
                 parts.push(Part { range, digest: part_digest(bytes) });
             }
         });
-        return Resplit { parts: parts, rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)), synced: false };
+        return Resplit {
+            parts: parts,
+            rescanned: Range::new(0, u32::try_from(text.len()).unwrap_or(0)),
+            synced: false,
+        };
     }
     let (old, new) = (prev_text.as_bytes(), text.as_bytes());
     let prefix = common_prefix(old, new);
-    let suffix = common_suffix(old.get(prefix..).unwrap_or_default(), new.get(prefix..).unwrap_or_default());
-    let (old_end, new_end) = (offset(old.len().saturating_sub(suffix)), offset(new.len().saturating_sub(suffix)));
+    let suffix =
+        common_suffix(old.get(prefix..).unwrap_or_default(), new.get(prefix..).unwrap_or_default());
+    let (old_end, new_end) =
+        (offset(old.len().saturating_sub(suffix)), offset(new.len().saturating_sub(suffix)));
     let prefix = offset(prefix);
     // An edit can extend a part's only token and invalidate the cut before it.
     // Rescan its predecessor too, even when the edit is an append.
@@ -542,10 +577,15 @@ fn resplit_in(
         .filter(|&at| at < prev.len());
     let kept = synced.or(planted);
     let shift = |at: u32| new_end.saturating_add(at.saturating_sub(old_end));
-    let rescanned_end = kept.and_then(|at| prev.get(at)).map_or(offset(new.len()), |part| shift(part.range.start));
+    let rescanned_end =
+        kept.and_then(|at| prev.get(at)).map_or(offset(new.len()), |part| shift(part.range.start));
     if planted.is_some() {
-        let end =
-            retained.saturating_add(parts.get(retained..).unwrap_or_default().partition_point(|part| part.range.end < rescanned_end));
+        let end = retained.saturating_add(
+            parts
+                .get(retained..)
+                .unwrap_or_default()
+                .partition_point(|part| part.range.end < rescanned_end),
+        );
         parts.truncate(end);
         start = parts.last().map_or(from, |part| part.range.end);
     }
@@ -576,7 +616,9 @@ pub fn chunk_starts(text: &str, chunks: usize) -> Vec<u32> {
     let bytes = text.as_bytes();
     let chunks = chunks.clamp(1, bytes.len().clamp(1, 256));
     let mut starts = alloc::vec::Vec::<u32>::new();
-    if u32::try_from(text.len()).is_err() { return starts; }
+    if u32::try_from(text.len()).is_err() {
+        return starts;
+    }
     starts.push(0);
     for share in 1..chunks {
         let from = bytes.len() / chunks * share;
@@ -584,11 +626,15 @@ pub fn chunk_starts(text: &str, chunks: usize) -> Vec<u32> {
             continue;
         }
         let Some(tail) = bytes.get(from..) else { break };
-        let Some(at) = memchr::memchr_iter(b'\n', tail)
-            .map(|newline| from + newline + 1)
-            .find(|&at| bytes.get(at).is_some_and(|byte|
-                !byte.is_ascii_whitespace() && !matches!(byte, b'}' | b')' | b']')))
-        else { break };
+        let Some(at) =
+            memchr::memchr_iter(b'\n', tail).map(|newline| from + newline + 1).find(|&at| {
+                bytes.get(at).is_some_and(|byte| {
+                    !byte.is_ascii_whitespace() && !matches!(byte, b'}' | b')' | b']')
+                })
+            })
+        else {
+            break;
+        };
         starts.push(offset(at));
     }
     starts
@@ -611,21 +657,18 @@ pub fn speculate(text: &str, start: u32, until: u32) -> Speculated {
 }
 
 /// Scan one speculative chunk with the literal rules for [`join_with`].
-pub fn speculate_with(
-    text: &str,
-    start: u32,
-    until: u32,
-    options: SkipOptions,
-) -> Speculated {
+pub fn speculate_with(text: &str, start: u32, until: u32, options: SkipOptions) -> Speculated {
     let mut cuts = alloc::vec::Vec::<u32>::new();
-    let end = scan_chunk(text, start, until, options, |cut| {
-        cuts.push(cut)
-    });
+    let end = scan_chunk(text, start, until, options, |cut| cuts.push(cut));
     Speculated { start, cuts, end, options }
 }
 
 fn scan_chunk(
-    text: &str, start: u32, until: u32, options: SkipOptions, mut push: impl FnMut(u32),
+    text: &str,
+    start: u32,
+    until: u32,
+    options: SkipOptions,
+    mut push: impl FnMut(u32),
 ) -> End {
     scan(text, wide(start), options, |cut| {
         push(cut);
@@ -639,34 +682,26 @@ fn scan_chunk(
 /// later chunk's scan made too, whose cuts after it are then taken (module docs); a chunk whose
 /// guess was wrong is scanned again by the true scan. The second number is how many bytes the
 /// true scan went over again.
-pub fn join(
-    text: &str,
-    chunks: &[Speculated],
-) -> (Vec<Range>, usize) {
+pub fn join(text: &str, chunks: &[Speculated]) -> (Vec<Range>, usize) {
     join_with(text, chunks, SkipOptions::CURRENT)
 }
 
 /// Reconcile scans from [`speculate_with`]. Invalid seams or incompatible options trigger a serial scan.
-pub fn join_with(
-    text: &str,
-    chunks: &[Speculated],
-    options: SkipOptions,
-) -> (Vec<Range>, usize) {
+pub fn join_with(text: &str, chunks: &[Speculated], options: SkipOptions) -> (Vec<Range>, usize) {
     let (cuts, again) = join_cuts(text, chunks, options);
     (collect_ranges(&cuts, text.len()), again)
 }
 
-fn join_cuts(
-    text: &str,
-    chunks: &[Speculated],
-    options: SkipOptions,
-) -> (Vec<u32>, usize) {
+fn join_cuts(text: &str, chunks: &[Speculated], options: SkipOptions) -> (Vec<u32>, usize) {
     let mut cuts = alloc::vec::Vec::<u32>::new();
     let mut again = 0usize;
-    if u32::try_from(text.len()).is_err() { return (cuts, 0); }
+    if u32::try_from(text.len()).is_err() {
+        return (cuts, 0);
+    }
     let valid = chunks.iter().all(|chunk| {
         let mut prev = chunk.start;
-        chunk.options == options && text.is_char_boundary(wide(prev))
+        chunk.options == options
+            && text.is_char_boundary(wide(prev))
             && chunk.cuts.iter().all(|&cut| {
                 let good = cut > prev && text.is_char_boundary(wide(cut));
                 prev = cut;
@@ -702,9 +737,9 @@ fn join_cuts(
             end = scan(text, resumed, options, |cut| {
                 cuts.push(cut);
                 again = before.saturating_add(wide(cut).saturating_sub(resumed));
-                while chunks.get(look).is_some_and(|chunk| chunk.end == End::Stopped
-                    && chunk.cuts.last().is_some_and(|last| *last < cut))
-                {
+                while chunks.get(look).is_some_and(|chunk| {
+                    chunk.end == End::Stopped && chunk.cuts.last().is_some_and(|last| *last < cut)
+                }) {
                     look += 1;
                 }
                 match chunks.get(look).map(|chunk| chunk.cuts.binary_search(&cut)) {

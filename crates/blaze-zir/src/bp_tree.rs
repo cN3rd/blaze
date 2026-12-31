@@ -14,7 +14,6 @@ use alloc::vec::Vec;
 use blaze_surface::Item;
 use core::{fmt, ops::RangeInclusive};
 
-
 const MAGIC: [u8; 4] = *b"BPT1";
 const HEADER: usize = 8;
 const EMPTY_FOREST: &[u8; HEADER] = b"BPT1\0\0\0\0";
@@ -262,9 +261,12 @@ impl BpTreeBuilder {
         }
         let layout = Layout::new(self.nodes)?;
         // Both constructors seed the magic from EMPTY_FOREST.
-        self.bytes.get_mut(4..HEADER).ok_or(BpTreeError::InvalidEncoding)?
+        self.bytes
+            .get_mut(4..HEADER)
+            .ok_or(BpTreeError::InvalidEncoding)?
             .copy_from_slice(&self.nodes.to_le_bytes());
-        self.bytes.try_reserve(layout.len.saturating_sub(self.bytes.len()))
+        self.bytes
+            .try_reserve(layout.len.saturating_sub(self.bytes.len()))
             .map_err(|_| BpTreeError::TooManyNodes)?;
         self.bytes.resize(layout.len, 0);
         if self.nodes != 0 {
@@ -288,9 +290,9 @@ impl BpTree {
     pub fn from_items(items: &[Item]) -> Self {
         match Self::try_from_items(items) {
             Ok(tree) => tree,
-            Err(BpTreeError::Unbalanced | BpTreeError::TooManyNodes | BpTreeError::InvalidEncoding) => {
-                Self { bytes: <[_]>::to_vec(EMPTY_FOREST), layout: Layout::EMPTY }
-            }
+            Err(
+                BpTreeError::Unbalanced | BpTreeError::TooManyNodes | BpTreeError::InvalidEncoding,
+            ) => Self { bytes: <[_]>::to_vec(EMPTY_FOREST), layout: Layout::EMPTY },
         }
     }
 
@@ -316,7 +318,10 @@ impl BpTree {
                 current = item.parent.map(|parent| parent.at());
             }
             if let Some(item) = items.get(at) {
-                if item.parent.map(|parent| parent.at()) != current || item.end.at() <= at || item.end.at() > items.len() {
+                if item.parent.map(|parent| parent.at()) != current
+                    || item.end.at() <= at
+                    || item.end.at() > items.len()
+                {
                     return Err(BpTreeError::Unbalanced);
                 }
                 builder.open()?;
@@ -368,7 +373,9 @@ impl<'a> BpTreeView<'a> {
         // Only the private builder-owned column takes this O(1) path.
         // Persisted columns must pass from_bytes, including all summaries.
         match Layout::new(nodes) {
-            Ok(layout) if bytes.len() == layout.len && bytes.starts_with(&MAGIC) => Self { bytes, layout },
+            Ok(layout) if bytes.len() == layout.len && bytes.starts_with(&MAGIC) => {
+                Self { bytes, layout }
+            }
             Ok(_) | Err(_) => Self::empty(),
         }
     }
@@ -385,7 +392,9 @@ impl<'a> BpTreeView<'a> {
         }
         if nodes != 0 {
             let tail = layout.bits % 64;
-            if tail != 0 && word(bytes, layout.bits / 64).ok_or(BpTreeError::InvalidEncoding)? >> tail != 0 {
+            if tail != 0
+                && word(bytes, layout.bits / 64).ok_or(BpTreeError::InvalidEncoding)? >> tail != 0
+            {
                 return Err(BpTreeError::InvalidEncoding);
             }
             let summary = layout.root().validate(layout, bytes)?;
@@ -535,7 +544,15 @@ impl<'a> BpTreeView<'a> {
         None
     }
 
-    fn search_block(self, start: usize, lo: usize, hi: usize, base: i32, target: i32, backward: bool) -> Option<usize> {
+    fn search_block(
+        self,
+        start: usize,
+        lo: usize,
+        hi: usize,
+        base: i32,
+        target: i32,
+        backward: bool,
+    ) -> Option<usize> {
         if backward {
             let mut excess = base.checked_add(self.block_excess(start, hi)?)?;
             for at in (lo..=hi).rev() {
@@ -674,8 +691,7 @@ fn word(bytes: &[u8], index: usize) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ BpTree, BpTreeBuilder, BpTreeError, BpTreeView, HEADER, Layout, MAGIC, Vec,
-    };
+    use super::{BpTree, BpTreeBuilder, BpTreeError, BpTreeView, HEADER, Layout, MAGIC, Vec};
     use crate::syntax::wide;
 
     #[derive(Clone, Copy, Debug)]
@@ -739,7 +755,8 @@ mod tests {
         }
         let mut builder = BpTreeBuilder::new();
         let mut rows = alloc::vec::Vec::<Reference>::new();
-        let mut last_child = Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, wide(nodes) + 1));
+        let mut last_child =
+            Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, wide(nodes) + 1));
         let mut stack = alloc::vec::Vec::<(u32, Option<u32>, core::slice::Iter<'_, u32>)>::new();
         stack.push((nodes, None, children[wide(nodes)].iter()));
         while let Some((old_parent, parent, siblings)) = stack.last_mut() {
@@ -756,7 +773,8 @@ mod tests {
                 assert_eq!(builder.open(), Ok(id));
                 stack.push((child, Some(id), children[wide(child)].iter()));
             } else if let Some((_, Some(id), _)) = stack.pop() {
-                rows[wide(id)].size = u32::try_from(rows.len()).map_err(|_| BpTreeError::TooManyNodes)? - id;
+                rows[wide(id)].size =
+                    u32::try_from(rows.len()).map_err(|_| BpTreeError::TooManyNodes)? - id;
                 builder.close()?;
             }
         }
@@ -816,7 +834,7 @@ mod tests {
     #[test]
     fn bp_tree_metrics_and_range_pruning() -> Result<(), BpTreeError> {
         const NODES: u32 = 50_000;
-        let mut builder = {  BpTreeBuilder::new() };
+        let mut builder = { BpTreeBuilder::new() };
         for _ in 0..NODES {
             builder.open()?;
         }

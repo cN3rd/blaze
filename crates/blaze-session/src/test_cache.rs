@@ -20,29 +20,32 @@
 //!   changed functions trigger forward postings lookup (`Postings`), and undone edits hit
 //!   previously filed `BZTR` passes via `Effect::Look`.
 
-
 use blaze_cas::Key as CasKey;
 use blaze_cas::plain::{INDEX_KEYS_MOST, Lent, LentError, Namespace, ROOT_LIFE_NS};
 use blaze_code::datum::DatumView;
 use blaze_code::record::{Space, Symbol as CodeSymbol};
 use blaze_tier::record::{RecordView, RelocKind, read as read_record};
 
-use foldhash::fast::FixedState as BuildKeyHasher;
-use foldhash::fast::FixedState;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
 use blaze_ids::{ContentId, Hasher};
 use blaze_keyed::kind::{Kind as _, TestIndex, TestPostings, TestRun};
 use blaze_ladder::body_ids::{BodyIds as _, each_item, instance_key};
-use blaze_ladder::code_records::{Builder, CodeKey, EntryView, PanicStrategy, TierName, statics::{STATIC_ENTRY_MAGIC, StaticEntryView}, triple};
+use blaze_ladder::code_records::{
+    Builder, CodeKey, EntryView, PanicStrategy, TierName,
+    statics::{STATIC_ENTRY_MAGIC, StaticEntryView},
+    triple,
+};
+use blaze_run::TestId;
 use blaze_run::head::{Head, ReadDigest};
 use blaze_run::oscall::{ReadKind, is_valid_checkout_rel_path};
 use blaze_run::plan::{Address, Last, NotKept};
 use blaze_run::postings::{Ask, FnName, Postings, ReadName};
 use blaze_run::result::{self, AtAddress, Slot, Verdict};
-use blaze_run::TestId;
 use blaze_scope::tests_record::{ShouldPanic, TestRow};
 use blaze_typeck::ItemKey;
+use foldhash::fast::FixedState as BuildKeyHasher;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
 
 use crate::engine_listing_record::dedup_sorted_by_key;
 use crate::guarded::dedup_sorted;
@@ -149,7 +152,10 @@ impl SuiteDigestContext {
 }
 
 /// Computes deterministic per-suite [`SuiteDigests`] reusing a precomputed [`SuiteDigestContext`].
-#[expect(clippy::too_many_arguments, reason = "computes closed and full suite closure digests from engine standing state")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "computes closed and full suite closure digests from engine standing state"
+)]
 pub(crate) fn compute_suite_digests_with_ctx(
     unit: TestUnit<'_>,
     builder: &Builder,
@@ -160,13 +166,26 @@ pub(crate) fn compute_suite_digests_with_ctx(
     engine_root: Option<&blaze_engine::pages::Root>,
     ctx: &SuiteDigestContext,
 ) -> SuiteDigests {
-    compute_unit_closure_digest(unit.at, unit.key, builder, list, ids, tools_digest, standing_root, engine_root, ctx)
+    compute_unit_closure_digest(
+        unit.at,
+        unit.key,
+        builder,
+        list,
+        ids,
+        tools_digest,
+        standing_root,
+        engine_root,
+        ctx,
+    )
 }
 
 /// Computes deterministic [`SuiteDigests`] over any unit (`unit_at`, `unit_key`) and its
 /// transitive crate dependency closure in `list` (rules 21, 25, 30). Shared by test suites
 /// ([`compute_suite_digests_with_ctx`]) and workspace `[[bin]]` targets (`ReadKind::WorkspaceBin`).
-#[expect(clippy::too_many_arguments, reason = "computes closed and full unit closure digests from engine standing state")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "computes closed and full unit closure digests from engine standing state"
+)]
 pub(crate) fn compute_unit_closure_digest(
     unit_at: usize,
     unit_key: blaze_ids::id::CrateItemKey,
@@ -202,7 +221,8 @@ pub(crate) fn compute_unit_closure_digest(
 
     // 1. `closed_crates_digest`: covers toolchain, producers, tools, builder, and every non-member
     // crate in `closure` (Toolchain, Fetched, CheckoutDep). Independent of workspace edits.
-    let closed_crates_digest = compute_closed_crates_digest(builder, list, closure.as_slice(), ids, tools_digest);
+    let closed_crates_digest =
+        compute_closed_crates_digest(builder, list, closure.as_slice(), ids, tools_digest);
 
     // 2. `suite_cert`: covers `closed_crates_digest`, `unit_key`, all Stage::Units rows (UnitGraph,
     // manifests, Given env!/include_str! data files), and every workspace crate in `closure`
@@ -285,7 +305,9 @@ pub(crate) fn compute_unit_closure_digest(
                 files.push(file);
                 if let Some(children) = ids.children(file) {
                     for child in children {
-                        if child.kind == blaze_drive::Kind::FileItems && seen_files.insert(child.subject.0) {
+                        if child.kind == blaze_drive::Kind::FileItems
+                            && seen_files.insert(child.subject.0)
+                        {
                             fstack.push(child);
                         }
                     }
@@ -369,13 +391,22 @@ pub(crate) fn tools_digest(tools: &[blaze_drive::Tool; blaze_drive::key::KINDS])
 /// Returns `true` iff crate `at` is treated as closed (`Toolchain` or `Dependency`) under `ids`
 /// (including non-target workspace dependencies deferred via `Standing::lazy_dep_bodies`, Rule 21).
 #[inline]
-fn crate_is_closed_in_ids(list: &blaze_world::crate_list::CrateList<'_>, at: usize, ids: &RunIds<'_>) -> bool {
+fn crate_is_closed_in_ids(
+    list: &blaze_world::crate_list::CrateList<'_>,
+    at: usize,
+    ids: &RunIds<'_>,
+) -> bool {
     if !list.member(at) {
         return true;
     }
     let p = list.key(at).prefix();
-    let probe = ItemKey(u128::from_be_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 0, 0, 0, 0, 0, 0, 0, 0]));
-    matches!(ids.grain(probe), Some(crate::run_ids::Grain::Toolchain | crate::run_ids::Grain::Dependency))
+    let probe = ItemKey(u128::from_be_bytes([
+        p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], 0, 0, 0, 0, 0, 0, 0, 0,
+    ]));
+    matches!(
+        ids.grain(probe),
+        Some(crate::run_ids::Grain::Toolchain | crate::run_ids::Grain::Dependency)
+    )
 }
 
 /// Computes the deterministic `closed_crates_digest` over a sorted crate-index closure `closure`
@@ -437,7 +468,10 @@ pub(crate) fn closed_crates_digest_of_list(
 
 /// Returns `true` iff `item` belongs to a settled non-workspace (`Toolchain` or `Dependency`) crate.
 pub(crate) fn is_closed_item(item: ItemKey, ids: &RunIds<'_>) -> bool {
-    matches!(ids.grain(item), Some(crate::run_ids::Grain::Toolchain | crate::run_ids::Grain::Dependency))
+    matches!(
+        ids.grain(item),
+        Some(crate::run_ids::Grain::Toolchain | crate::run_ids::Grain::Dependency)
+    )
 }
 
 use blaze_ladder::body_ids::is_synthetic_item_key;
@@ -448,7 +482,10 @@ use blaze_ladder::body_ids::is_synthetic_item_key;
 /// emitted code/data, and resolved source positions remain 100% invariant across workspace edits
 /// whenever `closed_crates_digest` stands (rules 21, 30, 74).
 pub(crate) fn is_closed_verified_entry(
-    tabled: ItemKey, name: &[u8], entry: &[u8], ids: &RunIds<'_>,
+    tabled: ItemKey,
+    name: &[u8],
+    entry: &[u8],
+    ids: &RunIds<'_>,
     proof: Option<blaze_tier::record::VerifiedRecordBytes<'_>>,
 ) -> bool {
     if !is_synthetic_item_key(tabled) && !is_closed_item(tabled, ids) {
@@ -484,12 +521,13 @@ pub(crate) fn is_closed_verified_entry(
                     if !is_synthetic_item_key(d.tabled) && !is_closed_item(d.tabled, ids) {
                         ok = false;
                     }
-                    if ok && each_item(d.name, |item| {
-                        if ok && !is_closed_item(item, ids) {
-                            ok = false;
-                        }
-                    })
-                    .is_err()
+                    if ok
+                        && each_item(d.name, |item| {
+                            if ok && !is_closed_item(item, ids) {
+                                ok = false;
+                            }
+                        })
+                        .is_err()
                     {
                         ok = false;
                     }
@@ -541,12 +579,13 @@ pub(crate) fn is_closed_verified_entry(
                 if !is_synthetic_item_key(d.tabled) && !is_closed_item(d.tabled, ids) {
                     ok = false;
                 }
-                if ok && each_item(d.name, |item| {
-                    if ok && !is_closed_item(item, ids) {
-                        ok = false;
-                    }
-                })
-                .is_err()
+                if ok
+                    && each_item(d.name, |item| {
+                        if ok && !is_closed_item(item, ids) {
+                            ok = false;
+                        }
+                    })
+                    .is_err()
                 {
                     ok = false;
                 }
@@ -566,7 +605,8 @@ pub(crate) fn is_closed_verified_entry(
         // Read-list question layout (`code_reads.rs::question_head`): 1-byte kind + 8-byte extra + instance name.
         // `ReadKind::DropImpl` encodes sentinel head `ItemKey(0)` with the queried type in its
         // argument list (`code_reads.rs`); skip only that sentinel while checking every real item.
-        let is_drop_impl = question.first().copied().and_then(ReadKind::of) == Some(ReadKind::DropImpl);
+        let is_drop_impl =
+            question.first().copied().and_then(ReadKind::of) == Some(ReadKind::DropImpl);
         let Some(q_name) = question.get(9..) else {
             return false;
         };
@@ -633,7 +673,10 @@ impl VerifiedCache {
         }
     }
 
-    #[expect(clippy::too_many_arguments, reason = "records a newly compiled keyed entry into VerifiedCache")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "records a newly compiled keyed entry into VerifiedCache"
+    )]
     pub(crate) fn record_made(
         &mut self,
         symbol: CodeSymbol,
@@ -669,7 +712,14 @@ impl VerifiedCache {
         cert: [u8; 32],
         closed_crates_digest: [u8; 32],
     ) -> Result<(usize, usize), CacheError> {
-        let read = read_verified(lent, id, cert, closed_crates_digest, &mut self.closed, &mut self.workspace)?;
+        let read = read_verified(
+            lent,
+            id,
+            cert,
+            closed_crates_digest,
+            &mut self.closed,
+            &mut self.workspace,
+        )?;
         Ok(read.map_or((0, 0), |r| r.loaded))
     }
 
@@ -690,24 +740,35 @@ impl VerifiedCache {
             if closed_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            { closed_list.push(pair); }
+            {
+                closed_list.push(pair);
+            }
         }
         let mut ws_list: Vec<([u8; 32], [u8; 32])> = Vec::new();
         for &pair in self.workspace.iter() {
             if ws_list.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            { ws_list.push(pair); }
+            {
+                ws_list.push(pair);
+            }
         }
         closed_list.sort_unstable();
         dedup_sorted(&mut closed_list);
         ws_list.sort_unstable();
         dedup_sorted(&mut ws_list);
         let mut vbytes: Vec<u8> = Vec::new();
-        encode_verified(cert, closed_crates_digest, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
+        encode_verified(
+            cert,
+            closed_crates_digest,
+            closed_list.as_slice(),
+            ws_list.as_slice(),
+            &mut vbytes,
+        );
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
-        lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(CacheError::Store)?;
+        lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice())
+            .map_err(CacheError::Store)?;
         lent.point(TestIndex::TAG, &vptr_key, &vstate_key).map_err(CacheError::Store)?;
         roots::keep_test_suite(lent, &id, &[vptr_key, vstate_key]).map_err(CacheError::Root)?;
         Ok(())
@@ -787,12 +848,17 @@ pub(crate) fn grants_digest(wire: Option<&str>) -> [u8; 32] {
 /// Both allowed `sysconf` queries are observable even when no read is traced. Bind their
 /// answers to the suite head and every result address, including across host changes.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(crate) fn execution_digest(grants: [u8; 32], page_size: core::ffi::c_long, online_cpus: core::ffi::c_long) -> [u8; 32] {
+pub(crate) fn execution_digest(
+    grants: [u8; 32],
+    page_size: core::ffi::c_long,
+    online_cpus: core::ffi::c_long,
+) -> [u8; 32] {
     Hasher::new("blaze test execution inputs 1")
         .part(&grants)
         .part(&page_size.to_le_bytes())
         .part(&online_cpus.to_le_bytes())
-        .finish().0
+        .finish()
+        .0
 }
 
 /// Pure sans-IO diff between the previous checked [`RunIds`] and the current checked [`RunIds`],
@@ -843,15 +909,20 @@ pub(crate) fn compute_changed_items(
                 } else {
                     curr_ids.body_check(c.item).map_or(false, |curr| {
                         if let Some(reads) = previous_reads {
-                            reads.proof(p.check, crate::run_ids::Most::USUAL.reads)
+                            reads
+                                .proof(p.check, crate::run_ids::Most::USUAL.reads)
                                 .is_ok_and(|prior| curr.reads == core::slice::from_ref(&prior.read))
                         } else {
-                            prev_ids.body_check(p.item).map_or(false, |prior| prior.reads == curr.reads)
+                            prev_ids
+                                .body_check(p.item)
+                                .map_or(false, |prior| prior.reads == curr.reads)
                         }
                     })
                 };
                 if !unchanged {
-                    { changed.push(c.item); }
+                    {
+                        changed.push(c.item);
+                    }
                 }
                 i += 1;
                 j += 1;
@@ -872,7 +943,11 @@ pub(crate) fn compute_changed_items(
 }
 
 /// Computes the stable suite identity covering unit settings, package, target, grants, and code builder.
-pub(crate) fn suite_id(unit: TestUnit<'_>, builder: &Builder, grants_digest: [u8; 32]) -> ContentId {
+pub(crate) fn suite_id(
+    unit: TestUnit<'_>,
+    builder: &Builder,
+    grants_digest: [u8; 32],
+) -> ContentId {
     let mut h = Hasher::new(SUITE_ID_DOMAIN);
     h.part(unit.package.as_bytes())
         .part(unit.target.as_bytes())
@@ -885,13 +960,14 @@ pub(crate) fn suite_id(unit: TestUnit<'_>, builder: &Builder, grants_digest: [u8
 
 /// Computes the stable suite identity for a workspace `[[bin]]` stub served via `CARGO_BIN_EXE_*`
 /// so its `SuiteCache::verified` (`BZTV`) set persists across runs under today's `Certificate`.
-pub(crate) fn bin_cache_id(package: &str, bin_name: &str, key: blaze_ids::id::CrateItemKey, builder: &Builder) -> ContentId {
+pub(crate) fn bin_cache_id(
+    package: &str,
+    bin_name: &str,
+    key: blaze_ids::id::CrateItemKey,
+    builder: &Builder,
+) -> ContentId {
     let mut h = Hasher::new(SUITE_ID_DOMAIN);
-    h.part(package.as_bytes())
-        .part(b"bin-exe:")
-        .part(bin_name.as_bytes())
-        .id(&key.0)
-        .part(&[2]);
+    h.part(package.as_bytes()).part(b"bin-exe:").part(bin_name.as_bytes()).id(&key.0).part(&[2]);
     hash_builder(&mut h, builder);
     h.finish()
 }
@@ -909,8 +985,9 @@ pub(crate) fn load_verified_by_id(
     into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState>,
 ) -> Result<(usize, usize), DriveError> {
     let cert = *certificate.bytes();
-    let read = read_verified(lent, id, cert, cert, into_closed, into_workspace)
-        .map_err(|why| DriveError::CacheStore { what: "reading binary stub verified cache", why })?;
+    let read = read_verified(lent, id, cert, cert, into_closed, into_workspace).map_err(|why| {
+        DriveError::CacheStore { what: "reading binary stub verified cache", why }
+    })?;
     Ok(read.map_or((0, 0), |r| r.loaded))
 }
 
@@ -945,10 +1022,20 @@ fn read_verified(
     if lend.tag != TestIndex::TAG {
         return Err(CacheError::Corrupt("verified cache record has unexpected store tag"));
     }
-    match decode_verified_status(lend.bytes, cert, closed_crates_digest, into_closed, into_workspace) {
-        VerifiedDecode::Loaded(closed, ws) => Ok(Some(VerifiedRead { ptr_key, state_key, loaded: (closed, ws) })),
+    match decode_verified_status(
+        lend.bytes,
+        cert,
+        closed_crates_digest,
+        into_closed,
+        into_workspace,
+    ) {
+        VerifiedDecode::Loaded(closed, ws) => {
+            Ok(Some(VerifiedRead { ptr_key, state_key, loaded: (closed, ws) }))
+        }
         VerifiedDecode::StaleCertificate => Ok(None),
-        VerifiedDecode::Corrupt => Err(CacheError::Corrupt("malformed BZTV verified cache payload")),
+        VerifiedDecode::Corrupt => {
+            Err(CacheError::Corrupt("malformed BZTV verified cache payload"))
+        }
     }
 }
 
@@ -957,7 +1044,10 @@ fn read_verified(
 /// record), without copying or lending its bytes. Prevents pinning absent/pre-swept keys in a root
 /// index (`Driven::root_names_held`).
 /// Any other refusal of the probe is returned, never read as "not held" (rule 3).
-fn cas_key_held(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, key: &CasKey) -> Result<bool, LentError> {
+fn cas_key_held(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    key: &CasKey,
+) -> Result<bool, LentError> {
     match lent.tag_of(key) {
         Ok(Some(_)) => Ok(true),
         Ok(None) => Ok(false),
@@ -968,11 +1058,16 @@ fn cas_key_held(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, key: &CasK
 
 /// Keeps in `pairs` (in order) the pairs whose both keys [`cas_key_held`] says are held; the
 /// first refused probe is returned with `pairs` partly kept.
-fn keep_held_pairs(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, pairs: &mut Vec<([u8; 32], [u8; 32])>) -> Result<(), LentError> {
+fn keep_held_pairs(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    pairs: &mut Vec<([u8; 32], [u8; 32])>,
+) -> Result<(), LentError> {
     let mut kept = 0;
     for at in 0..pairs.len() {
         let (ik, ck) = pairs[at];
-        if cas_key_held(lent, &CasKey(ContentId(ik)))? && cas_key_held(lent, &CasKey(ContentId(ck)))? {
+        if cas_key_held(lent, &CasKey(ContentId(ik)))?
+            && cas_key_held(lent, &CasKey(ContentId(ck)))?
+        {
             pairs[kept] = (ik, ck);
             kept += 1;
         }
@@ -992,14 +1087,22 @@ pub(crate) fn save_verified_by_id(
     workspace_pairs: impl Iterator<Item = ([u8; 32], [u8; 32])>,
     extra_code_keys: impl Iterator<Item = CasKey>,
 ) -> Result<(), DriveError> {
-    let store_err = |e: LentError| DriveError::CacheStore { what: "writing binary stub verified cache", why: CacheError::Store(e) };
-    let root_err = |e: RootError| DriveError::CacheStore { what: "pinning binary stub verified cache", why: CacheError::Root(e) };
+    let store_err = |e: LentError| DriveError::CacheStore {
+        what: "writing binary stub verified cache",
+        why: CacheError::Store(e),
+    };
+    let root_err = |e: RootError| DriveError::CacheStore {
+        what: "pinning binary stub verified cache",
+        why: CacheError::Root(e),
+    };
     let mut closed_list: Vec<([u8; 32], [u8; 32])> = Vec::new();
     for pair in closed_pairs {
         if closed_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
         }
-        if cas_key_held(lent, &CasKey(ContentId(pair.0))).map_err(store_err)? && cas_key_held(lent, &CasKey(ContentId(pair.1))).map_err(store_err)? {
+        if cas_key_held(lent, &CasKey(ContentId(pair.0))).map_err(store_err)?
+            && cas_key_held(lent, &CasKey(ContentId(pair.1))).map_err(store_err)?
+        {
             closed_list.push(pair);
         }
     }
@@ -1008,7 +1111,9 @@ pub(crate) fn save_verified_by_id(
         if ws_list.len() >= MOST_VERIFIED_PERSISTED {
             break;
         }
-        if cas_key_held(lent, &CasKey(ContentId(pair.0))).map_err(store_err)? && cas_key_held(lent, &CasKey(ContentId(pair.1))).map_err(store_err)? {
+        if cas_key_held(lent, &CasKey(ContentId(pair.0))).map_err(store_err)?
+            && cas_key_held(lent, &CasKey(ContentId(pair.1))).map_err(store_err)?
+        {
             ws_list.push(pair);
         }
     }
@@ -1033,7 +1138,8 @@ pub(crate) fn save_verified_by_id(
         encode_verified(cert, cert, closed_list.as_slice(), ws_list.as_slice(), &mut vbytes);
         let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
         let vptr_key = verified_ptr_key(id);
-        lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(store_err)?;
+        lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice())
+            .map_err(store_err)?;
         lent.point(TestIndex::TAG, &vptr_key, &vstate_key).map_err(store_err)?;
         pinned.push(vptr_key);
         pinned.push(vstate_key);
@@ -1045,14 +1151,18 @@ pub(crate) fn save_verified_by_id(
         code_pins.push(CasKey(ContentId(ik)));
         code_pins.push(CasKey(ContentId(ck)));
     }
-    { code_pins.extend_from_slice(extra_held.as_slice()); }
+    {
+        code_pins.extend_from_slice(extra_held.as_slice());
+    }
     code_pins.sort_unstable();
     dedup_sorted(&mut code_pins);
     let cap = INDEX_KEYS_MOST.saturating_sub(base_len);
     if code_pins.len() > cap {
         code_pins.truncate(cap);
     }
-    { pinned.extend_from_slice(code_pins.as_slice()); }
+    {
+        pinned.extend_from_slice(code_pins.as_slice());
+    }
     roots::keep_test_suite(lent, &id, pinned.as_slice()).map_err(root_err)?;
     Ok(())
 }
@@ -1112,7 +1222,13 @@ fn hash_builder(h: &mut Hasher, builder: &Builder) {
         TierName::Optimizer => 2,
     };
     h.part(triple(builder.isa).as_bytes())
-        .part(&[u8::from(builder.isa.lse), tier, u8::from(builder.settings.overflow_checks.on()), u8::from(builder.settings.debug_assertions), panic])
+        .part(&[
+            u8::from(builder.isa.lse),
+            tier,
+            u8::from(builder.settings.overflow_checks.on()),
+            u8::from(builder.settings.debug_assertions),
+            panic,
+        ])
         .part(&builder.toolchain.0)
         .id(builder.producer.id());
 }
@@ -1128,7 +1244,10 @@ impl CheckoutHash {
     pub(crate) const DEFAULT: CheckoutHash = CheckoutHash(ContentId([0u8; 32]));
 
     /// Deterministic hash of a canonical checkout/worktree root path.
-    #[cfg_attr(not(test), allow(dead_code, reason = "used by worktree-scoped callers and unit/DST tests"))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "used by worktree-scoped callers and unit/DST tests")
+    )]
     pub(crate) fn of_path(checkout_root: &str) -> CheckoutHash {
         CheckoutHash(ContentId::of(CHECKOUT_HASH_DOMAIN, checkout_root.as_bytes()))
     }
@@ -1186,10 +1305,16 @@ pub(crate) fn result_slot_key(address: Address, slot: Slot) -> CasKey {
 
 /// Both the pre-run lookup and the post-run filing decision require a reusable pass.
 /// Only an absent slot is a miss. A pass rejected by `result::file` cannot attest a hit.
-fn read_pass(lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>, test: TestId, address: Address) -> Result<Option<result::Passed>, RunError> {
+fn read_pass(
+    lent: &Lent<blaze_cas::storage::StoreIo, StoreAlloc>,
+    test: TestId,
+    address: Address,
+) -> Result<Option<result::Passed>, RunError> {
     let slot = Slot::Pass;
-    let Some(record) = lent.get(&result_slot_key(address, slot))
-        .map_err(|why| RunError::ResultStore { test, slot, why })? else {
+    let Some(record) = lent
+        .get(&result_slot_key(address, slot))
+        .map_err(|why| RunError::ResultStore { test, slot, why })?
+    else {
         return Ok(None);
     };
     if record.tag != TestRun::TAG {
@@ -1228,12 +1353,18 @@ fn decode_pass_output(bytes: &[u8]) -> Option<result::Captured<'_>> {
     let total = u64::from_le_bytes(header[4..12].try_into().ok()?);
     let digest = header[12..].try_into().ok()?;
     let tail = &bytes[PASS_OUTPUT_HEADER..];
-    (total != 0 && u64::try_from(tail.len()).unwrap_or(u64::MAX) == total.min(u64::try_from(result::OUTPUT_CAP).unwrap_or(u64::MAX)))
-        .then_some(result::Captured { digest, total, tail })
+    (total != 0
+        && u64::try_from(tail.len()).unwrap_or(u64::MAX)
+            == total.min(u64::try_from(result::OUTPUT_CAP).unwrap_or(u64::MAX)))
+    .then_some(result::Captured { digest, total, tail })
 }
 
 /// Computes `H("blaze test address v2", test, sorted fns, sorted reads)` deterministically (rules 21, 25).
-fn compute_address(test: TestId, asks: &[(FnName, [u8; 32])], reads: &[(ReadName, ReadDigest)]) -> Address {
+fn compute_address(
+    test: TestId,
+    asks: &[(FnName, [u8; 32])],
+    reads: &[(ReadName, ReadDigest)],
+) -> Address {
     let mut h = Hasher::new(ADDRESS_DOMAIN);
     h.update(&test.0);
     let fn_len = u64::try_from(asks.len()).unwrap_or(u64::MAX);
@@ -1324,7 +1455,10 @@ pub(crate) fn digest_dir_listing(entries: Option<&[&str]>) -> ReadDigest {
 /// Deterministic, per-install keyed digest for [`ReadKind::EnvVar`] (`None` = unset), using
 /// BLAKE3 `KEYED_HASH` under `<BLAZE_HOME>/env-secret` so local store digests resist offline
 /// rainbow-table recovery of secret environment variable values (issue #1623).
-pub(crate) fn digest_env_var(secret: &crate::store::env_secret::EnvSecret, value: Option<&str>) -> ReadDigest {
+pub(crate) fn digest_env_var(
+    secret: &crate::store::env_secret::EnvSecret,
+    value: Option<&str>,
+) -> ReadDigest {
     ReadDigest(secret.hash_env_opt(READ_ENV_VAR_DOMAIN, value.map(str::as_bytes)))
 }
 
@@ -1366,7 +1500,6 @@ pub(crate) struct FsEnvReadSource<'a> {
     pub(crate) checkout: Option<&'a std::path::Path>,
     pub(crate) env_secret: &'a crate::store::env_secret::EnvSecret,
     pub(crate) bins: &'a [(&'a str, [u8; 32])],
-
 }
 
 impl ReadSource for FsEnvReadSource<'_> {
@@ -1393,9 +1526,12 @@ impl ReadSource for FsEnvReadSource<'_> {
                     Ok(file) => {
                         let mut bytes = std::vec::Vec::new();
                         file.take(MAX_READ_BYTES + 1).read_to_end(&mut bytes).ok()?;
-                        (bytes.len() as u64 <= MAX_READ_BYTES).then(|| digest_file_bytes(Some(&bytes)))
+                        (bytes.len() as u64 <= MAX_READ_BYTES)
+                            .then(|| digest_file_bytes(Some(&bytes)))
                     }
-                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(digest_file_bytes(None)),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                        Some(digest_file_bytes(None))
+                    }
                     Err(_) => None,
                 }
             }
@@ -1409,9 +1545,15 @@ impl ReadSource for FsEnvReadSource<'_> {
                 }
                 let stat = match std::fs::symlink_metadata(path) {
                     Ok(meta) => {
-                        let kind = if meta.is_file() { StatKind::File } else if meta.is_dir() {
+                        let kind = if meta.is_file() {
+                            StatKind::File
+                        } else if meta.is_dir() {
                             StatKind::Dir
-                        } else if meta.file_type().is_symlink() { StatKind::Symlink } else { StatKind::Other };
+                        } else if meta.file_type().is_symlink() {
+                            StatKind::Symlink
+                        } else {
+                            StatKind::Other
+                        };
                         #[cfg(unix)]
                         let executable = {
                             use std::os::unix::fs::PermissionsExt;
@@ -1438,9 +1580,11 @@ impl ReadSource for FsEnvReadSource<'_> {
                 };
                 match entries {
                     Some(entries) => {
-                        let names = entries.map(|entry| entry.ok()?.file_name().into_string().ok())
+                        let names = entries
+                            .map(|entry| entry.ok()?.file_name().into_string().ok())
                             .collect::<Option<std::vec::Vec<_>>>()?;
-                        let names = names.iter().map(|name| name.as_str()).collect::<std::vec::Vec<_>>();
+                        let names =
+                            names.iter().map(|name| name.as_str()).collect::<std::vec::Vec<_>>();
                         Some(digest_dir_listing(Some(&names)))
                     }
                     None => Some(digest_dir_listing(None)),
@@ -1453,7 +1597,9 @@ impl ReadSource for FsEnvReadSource<'_> {
                 let value = std::env::var(target);
                 match value {
                     Ok(ref value) => Some(digest_env_var(self.env_secret, Some(value))),
-                    Err(std::env::VarError::NotPresent) => Some(digest_env_var(self.env_secret, None)),
+                    Err(std::env::VarError::NotPresent) => {
+                        Some(digest_env_var(self.env_secret, None))
+                    }
                     Err(std::env::VarError::NotUnicode(_)) => None,
                 }
             }
@@ -1485,12 +1631,14 @@ pub(crate) fn format_purity_detail(detail: PurityDetail<'_>) -> String {
         match detail {
             PurityDetail::Symbol(name) => out.push_str(name),
             PurityDetail::WeakOutside(name) => {
-                std::fmt::write(&mut out, format_args!("weak extern `{name}`")).expect("formatting into a String");
+                std::fmt::write(&mut out, format_args!("weak extern `{name}`"))
+                    .expect("formatting into a String");
             }
             PurityDetail::UnnamedOutside => out.push_str("unnamed foreign symbol"),
             PurityDetail::Svc => out.push_str("aarch64 svc"),
             PurityDetail::Mrs(sysreg) => {
-                std::fmt::write(&mut out, format_args!("aarch64 mrs(0x{sysreg:08x})")).expect("formatting into a String");
+                std::fmt::write(&mut out, format_args!("aarch64 mrs(0x{sysreg:08x})"))
+                    .expect("formatting into a String");
             }
             PurityDetail::Malformed => out.push_str("malformed record"),
         }
@@ -1543,8 +1691,11 @@ impl StdPurityGrant {
         };
         let why = match name {
             "__blaze_x86_64_rdtsc" | "__blaze_x86_64_rdtscp" => NotKept::Clock,
-            "__blaze_x86_64_rdrand" | "__blaze_x86_64_rdseed" | "__blaze_x86_64_syscall"
-            | "__blaze_x86_64_xgetbv" | "__blaze_x86_64_impure_asm" => NotKept::Foreign,
+            "__blaze_x86_64_rdrand"
+            | "__blaze_x86_64_rdseed"
+            | "__blaze_x86_64_syscall"
+            | "__blaze_x86_64_xgetbv"
+            | "__blaze_x86_64_impure_asm" => NotKept::Foreign,
             "__cxa_thread_atexit_impl" if self == Self::StdLinuxTlsDtor => return Ok(()),
             // The launcher and ELF/Mach-O linkers always synthesize a non-null
             // image identity, including for std's weak TLS destructor reference.
@@ -1566,7 +1717,10 @@ fn is_pure_sysconf_record(view: &RecordView<'_>, target: usize) -> bool {
     {
         use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
         proves_calls(view, target, |[selector, ..]| {
-            matches!(selector.and_then(|n| i32::try_from(n).ok()), Some(_SC_PAGESIZE | _SC_NPROCESSORS_ONLN))
+            matches!(
+                selector.and_then(|n| i32::try_from(n).ok()),
+                Some(_SC_PAGESIZE | _SC_NPROCESSORS_ONLN)
+            )
         })
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1587,7 +1741,11 @@ fn is_pure_anon_mmap_record(view: &RecordView<'_>, target: usize) -> bool {
 /// Prove *every* use is a call with the required arguments. Record validation already
 /// checks relocation ordering, field bounds, non-overlap and outside-symbol addends.
 /// Reject address-taken local labels and mutable text slots before decoding instructions.
-fn proves_calls(view: &RecordView<'_>, target: usize, check: impl Fn([Option<u64>; 3]) -> bool) -> bool {
+fn proves_calls(
+    view: &RecordView<'_>,
+    target: usize,
+    check: impl Fn([Option<u64>; 3]) -> bool,
+) -> bool {
     use blaze_code::record::{OWN_CODE, PositionPart};
     let Ok(target) = u32::try_from(target) else { return false };
     if (0..view.words()).any(|i| {
@@ -1631,8 +1789,14 @@ fn proves_calls(view: &RecordView<'_>, target: usize, check: impl Fn([Option<u64
                 };
                 next = last + 1;
             }
-            RelocKind::Page21 | RelocKind::PageOff12 { .. } | RelocKind::Abs64 | RelocKind::GotPageOff12
-            | RelocKind::Pc32 | RelocKind::GotPc32 | RelocKind::Branch26 | RelocKind::GotPage21 => return false,
+            RelocKind::Page21
+            | RelocKind::PageOff12 { .. }
+            | RelocKind::Abs64
+            | RelocKind::GotPageOff12
+            | RelocKind::Pc32
+            | RelocKind::GotPc32
+            | RelocKind::Branch26
+            | RelocKind::GotPage21 => return false,
         };
     }
     proofs != 0
@@ -1661,7 +1825,8 @@ pub(crate) fn check_record_purity_with_grant<'a>(
                     && !(name == "sysconf" && is_pure_sysconf_record(&view, i))
                     && !(name == "mmap" && is_pure_anon_mmap_record(&view, i))
                 {
-                    classify_outside_symbol(name).map_err(|why| (why, PurityDetail::Symbol(name)))?;
+                    classify_outside_symbol(name)
+                        .map_err(|why| (why, PurityDetail::Symbol(name)))?;
                 }
             }
             Space::Func | Space::Static | Space::Vtable | Space::Tls => {}
@@ -1697,7 +1862,9 @@ pub(crate) fn check_record_purity_with_grant<'a>(
 
 /// Checks whether a compiled `CodeRecord`'s machine code and external C targets are provably pure
 /// without any pinned-toolchain `std` grant.
-pub(crate) fn check_record_purity_detail<'a>(bytes: &'a [u8]) -> Result<(), (NotKept, PurityDetail<'a>)> {
+pub(crate) fn check_record_purity_detail<'a>(
+    bytes: &'a [u8],
+) -> Result<(), (NotKept, PurityDetail<'a>)> {
     check_record_purity_with_grant(bytes, StdPurityGrant::None)
 }
 
@@ -1710,7 +1877,9 @@ pub(crate) fn check_record_purity(bytes: &[u8]) -> Result<(), NotKept> {
 /// Checks whether a static, thread-local, or vtable [`DatumView`] references only provably pure
 /// external C symbols (no function pointers to foreign C code or addresses of foreign C globals),
 /// returning the exact [`PurityDetail`] on rejection.
-pub(crate) fn check_datum_purity_detail<'a>(bytes: &'a [u8]) -> Result<(), (NotKept, PurityDetail<'a>)> {
+pub(crate) fn check_datum_purity_detail<'a>(
+    bytes: &'a [u8],
+) -> Result<(), (NotKept, PurityDetail<'a>)> {
     let Ok(view) = DatumView::read(bytes) else {
         return Err((NotKept::Untraced, PurityDetail::Malformed));
     };
@@ -2079,20 +2248,10 @@ pub(crate) fn classify_outside_symbol(raw: &str) -> Result<(), NotKept> {
         "pthread_create" | "pthread_spawn" => Err(NotKept::Threads),
 
         // Networking.
-        "socket"
-        | "socketpair"
-        | "connect"
-        | "bind"
-        | "listen"
-        | "accept"
-        | "accept4"
-        | "sendto"
-        | "recvfrom"
-        | "send"
-        | "recv"
-        | "sendmsg"
-        | "recvmsg"
-        | "getaddrinfo" => Err(NotKept::Network),
+        "socket" | "socketpair" | "connect" | "bind" | "listen" | "accept" | "accept4"
+        | "sendto" | "recvfrom" | "send" | "recv" | "sendmsg" | "recvmsg" | "getaddrinfo" => {
+            Err(NotKept::Network)
+        }
 
         _ => Err(NotKept::Foreign),
     }
@@ -2238,8 +2397,11 @@ struct SuiteSlot<'m> {
 impl SuiteSlot<'_> {
     /// No cache read or write may be issued for an omitted suite.
     fn active(slots: &mut [Option<Self>], suite: SuiteId) -> Result<&mut Self, DriveError> {
-        usize::try_from(suite.0).ok().and_then(|idx| slots.get_mut(idx))
-            .and_then(Option::as_mut).ok_or_else(|| DriveError::NoSuite { suite })
+        usize::try_from(suite.0)
+            .ok()
+            .and_then(|idx| slots.get_mut(idx))
+            .and_then(Option::as_mut)
+            .ok_or_else(|| DriveError::NoSuite { suite })
     }
 }
 
@@ -2261,11 +2423,9 @@ pub(crate) struct TestCache<'a, 'm> {
     rehashed_fns: usize,
     #[cfg(test)]
     plant: TestCachePlant,
-
 }
 
 impl<'a, 'm> TestCache<'a, 'm> {
-
     /// Opens previously persisted heads, postings, read catalogs, and `item_to_fns` CSR maps for
     /// each suite under `opts.checkout`, evaluates `Head::moved_reads` against `opts.reads`, and
     /// computes moved functions in `O(edited_items)` whenever `opts.changed_items` is supplied.
@@ -2277,8 +2437,10 @@ impl<'a, 'm> TestCache<'a, 'm> {
         tools_digest: [u8; 32],
         opts: OpenOpts<'a, '_>,
     ) -> Result<(TestCache<'a, 'm>, Vec<Head<'m>>, Vec<Postings<'m>>, Vec<Ask>), DriveError> {
-
-        let store_err = |e: LentError| DriveError::CacheStore { what: "reading test suite cache", why: CacheError::Store(e) };
+        let store_err = |e: LentError| DriveError::CacheStore {
+            what: "reading test suite cache",
+            why: CacheError::Store(e),
+        };
         let cert = *certificate.bytes();
         let mut suites = { Vec::with_capacity(suite_specs.len()) };
         let mut heads = { Vec::with_capacity(suite_specs.len()) };
@@ -2374,7 +2536,9 @@ impl<'a, 'm> TestCache<'a, 'm> {
                 let ws_crates_ok = closed_ok
                     && workspace_crates_unchanged(loaded.workspace_crates.as_slice(), ids);
                 let mut csr_touched: Option<Vec<bool>> = None;
-                if let Some(changed) = opts.changed_items.filter(|_| ws_crates_ok).and_then(|items| items(loaded.cert)) {
+                if let Some(changed) =
+                    opts.changed_items.filter(|_| ws_crates_ok).and_then(|items| items(loaded.cert))
+                {
                     let mut touched: Vec<bool> = { Vec::with_capacity(loaded.fns.len()) };
                     touched.resize(loaded.fns.len(), false);
                     #[cfg(test)]
@@ -2439,7 +2603,8 @@ impl<'a, 'm> TestCache<'a, 'm> {
 
         moved.sort_unstable();
         dedup_sorted(&mut moved);
-        let toolchain = suite_specs.iter().find(|s| s.digests.is_some()).map(|s| s.builder.toolchain);
+        let toolchain =
+            suite_specs.iter().find(|s| s.digests.is_some()).map(|s| s.builder.toolchain);
         Ok((
             TestCache {
                 lent,
@@ -2475,7 +2640,9 @@ impl<'a, 'm> TestCache<'a, 'm> {
     pub(crate) fn set_owners(&mut self, asked: &[blaze_run::plan::Asked<'_>], owners: &[SuiteId]) {
         self.owners.clear();
         for (one, &suite) in asked.iter().zip(owners.iter()) {
-            {  self.owners.push((one.test, suite)); }
+            {
+                self.owners.push((one.test, suite));
+            }
         }
         self.owners.sort_unstable_by_key(|&(id, _)| id);
     }
@@ -2503,12 +2670,19 @@ impl<'a, 'm> TestCache<'a, 'm> {
         into_workspace: &mut Set<([u8; 32], [u8; 32]), FixedState>,
     ) -> Result<(usize, usize), DriveError> {
         let slot = SuiteSlot::active(&mut self.suites, suite)?;
-        let read = read_verified(self.lent, slot.id, slot.suite_cert, slot.closed_crates_digest, into_closed, into_workspace)
-            .map_err(|why| DriveError::CacheStore { what: "reading a suite's verified cache", why })?;
+        let read = read_verified(
+            self.lent,
+            slot.id,
+            slot.suite_cert,
+            slot.closed_crates_digest,
+            into_closed,
+            into_workspace,
+        )
+        .map_err(|why| DriveError::CacheStore { what: "reading a suite's verified cache", why })?;
         let Some(VerifiedRead { ptr_key, state_key, loaded }) = read else { return Ok((0, 0)) };
         slot.loaded_verified_keys = Some((ptr_key, state_key));
         slot.loaded_verified_code_keys.clear();
-        { 
+        {
             slot.loaded_verified_code_keys.reserve((into_closed.len() + into_workspace.len()) * 2);
             for &(ik, ck) in into_closed.iter().chain(into_workspace.iter()) {
                 slot.loaded_verified_code_keys.push(CasKey(ContentId(ik)));
@@ -2529,10 +2703,14 @@ impl<'a, 'm> TestCache<'a, 'm> {
         let Ok(idx) = usize::try_from(suite.0) else { return };
         let Some(Some(slot)) = self.suites.get_mut(idx) else { return };
         for key in reached {
-            {  slot.extra_code_keys.push(key); }
+            {
+                slot.extra_code_keys.push(key);
+            }
         }
         for key in toolchain_made {
-            {  self.toolchain_code_keys.push(key); }
+            {
+                self.toolchain_code_keys.push(key);
+            }
         }
     }
 
@@ -2552,14 +2730,18 @@ impl<'a, 'm> TestCache<'a, 'm> {
             if closed.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            {  closed.push(pair); }
+            {
+                closed.push(pair);
+            }
         }
         let mut workspace = Vec::new();
         for pair in workspace_pairs {
             if workspace.len() >= MOST_VERIFIED_PERSISTED {
                 break;
             }
-            {  workspace.push(pair); }
+            {
+                workspace.push(pair);
+            }
         }
         if !closed.is_empty() || !workspace.is_empty() {
             slot.verified_to_save = Some((closed, workspace));
@@ -2578,14 +2760,18 @@ impl<'a, 'm> TestCache<'a, 'm> {
                     entry.old_key = e.code_key;
                     entry.tabled = e.tabled;
                     entry.name.clear();
-                    {  entry.name.extend_from_slice(e.name.as_slice()); }
+                    {
+                        entry.name.extend_from_slice(e.name.as_slice());
+                    }
                 }
             } else {
-                let mut name = {  Vec::with_capacity(e.name.len()) };
-                {  name.extend_from_slice(e.name.as_slice()); }
+                let mut name = { Vec::with_capacity(e.name.len()) };
+                {
+                    name.extend_from_slice(e.name.as_slice());
+                }
                 let at = slot.fns.len();
                 slot.fn_index.insert(e.symbol.0, at);
-                { 
+                {
                     slot.fns.push(FnEntry {
                         symbol: e.symbol,
                         old_key: e.code_key,
@@ -2618,16 +2804,11 @@ impl<'a, 'm> TestCache<'a, 'm> {
                     entry.now_digest = now_digest;
                 }
             } else {
-                let target = {  str::to_owned(r.target.as_str()) };
+                let target = { str::to_owned(r.target.as_str()) };
                 let at = slot.reads.len();
                 slot.read_index.insert(name.0, at);
-                { 
-                    slot.reads.push(ReadEntry {
-                        name,
-                        kind: r.kind,
-                        target,
-                        now_digest,
-                    });
+                {
+                    slot.reads.push(ReadEntry { name, kind: r.kind, target, now_digest });
                 }
             }
         }
@@ -2659,7 +2840,9 @@ impl<'a, 'm> TestCache<'a, 'm> {
                     let Some(now) = slot.fns.get(at).and_then(|f| f.now_key) else {
                         return Ok(None);
                     };
-                    {  fn_pairs.push((name, now)); }
+                    {
+                        fn_pairs.push((name, now));
+                    }
                 }
                 Ask::Read(name) => {
                     let Some(&at) = slot.read_index.get(&name.0) else {
@@ -2668,7 +2851,9 @@ impl<'a, 'm> TestCache<'a, 'm> {
                     let Some(digest) = slot.reads.get(at).and_then(|r| r.now_digest) else {
                         return Ok(None);
                     };
-                    {  read_pairs.push((name, digest)); }
+                    {
+                        read_pairs.push((name, digest));
+                    }
                 }
             }
         }
@@ -2688,35 +2873,56 @@ impl<'a, 'm> TestCache<'a, 'm> {
     }
 
     pub(crate) fn put_pass_output(&self, bytes: &[u8]) -> Result<(), DriveError> {
-        self.lent.put(&pass_output_key(bytes), Namespace::LOCAL, TestRun::TAG, bytes)
-            .map_err(|why| DriveError::CacheStore { what: "writing a test's output blob", why: CacheError::Store(why) })?;
+        self.lent.put(&pass_output_key(bytes), Namespace::LOCAL, TestRun::TAG, bytes).map_err(
+            |why| DriveError::CacheStore {
+                what: "writing a test's output blob",
+                why: CacheError::Store(why),
+            },
+        )?;
         Ok(())
     }
 
     pub(crate) fn pass_output(&self, digest: [u8; 32]) -> Result<result::Captured<'m>, DriveError> {
         let key = CasKey(ContentId(digest));
-        let corrupt = |what| DriveError::CacheStore { what: "reading a test's output blob", why: CacheError::Corrupt(what) };
-        let record = self.lent.get(&key)
-            .map_err(|why| DriveError::CacheStore { what: "reading a test's output blob", why: CacheError::Store(why) })?
+        let corrupt = |what| DriveError::CacheStore {
+            what: "reading a test's output blob",
+            why: CacheError::Corrupt(what),
+        };
+        let record = self
+            .lent
+            .get(&key)
+            .map_err(|why| DriveError::CacheStore {
+                what: "reading a test's output blob",
+                why: CacheError::Store(why),
+            })?
             .ok_or_else(|| corrupt("the pass names a missing output blob"))?;
         if record.tag != TestRun::TAG || pass_output_key(record.bytes) != key {
             return Err(corrupt("the output blob has the wrong tag or digest"));
         }
-        decode_pass_output(record.bytes).ok_or_else(|| corrupt("the output blob has an invalid header or length"))
+        decode_pass_output(record.bytes)
+            .ok_or_else(|| corrupt("the output blob has an invalid header or length"))
     }
 
     /// Commits every dirty suite's `SuiteState` (`BZTS` v4), verified-entry cache (`BZTV`),
     /// per-checkout head pointer (`test.head.<checkout>.<suite_id>`), and per-checkout root into
     /// `Lent`, while keeping result records shared across worktrees.
     pub(crate) fn commit(mut self, ids: &RunIds<'_>) -> Result<(), DriveError> {
-        let store_err = |e: LentError| DriveError::CacheStore { what: "writing test suite cache", why: CacheError::Store(e) };
-        let root_err = |e: RootError| DriveError::CacheStore { what: "pinning test suite root", why: CacheError::Root(e) };
+        let store_err = |e: LentError| DriveError::CacheStore {
+            what: "writing test suite cache",
+            why: CacheError::Store(e),
+        };
+        let root_err = |e: RootError| DriveError::CacheStore {
+            what: "pinning test suite root",
+            why: CacheError::Root(e),
+        };
         for slot in self.suites.iter_mut().flatten() {
             let root_id = checkout_suite_root_id(self.checkout, slot.id);
             let mut verified_keys = slot.loaded_verified_keys;
             let mut verified_changed = false;
             let mut code_pins: Vec<CasKey> = Vec::new();
-            if let Some((mut closed_pairs, mut ws_pairs)) = slot.verified_to_save.take()
+            if let Some((mut closed_pairs, mut ws_pairs)) = slot
+                .verified_to_save
+                .take()
                 .filter(|(closed, ws)| !closed.is_empty() || !ws.is_empty())
             {
                 keep_held_pairs(self.lent, &mut closed_pairs).map_err(store_err)?;
@@ -2727,7 +2933,7 @@ impl<'a, 'm> TestCache<'a, 'm> {
                     ws_pairs.sort_unstable();
                     dedup_sorted(&mut ws_pairs);
                     let mut vbytes: Vec<u8> = Vec::new();
-                    { 
+                    {
                         encode_verified(
                             slot.suite_cert,
                             slot.closed_crates_digest,
@@ -2736,13 +2942,16 @@ impl<'a, 'm> TestCache<'a, 'm> {
                             &mut vbytes,
                         );
                     }
-                    let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
+                    let vstate_key =
+                        CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                     let vptr_key = verified_ptr_key(slot.id);
-                    self.lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).map_err(store_err)?;
+                    self.lent
+                        .put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice())
+                        .map_err(store_err)?;
                     self.lent.point(TestIndex::TAG, &vptr_key, &vstate_key).map_err(store_err)?;
                     verified_keys = Some((vptr_key, vstate_key));
                     verified_changed = true;
-                    { 
+                    {
                         code_pins.reserve((closed_pairs.len() + ws_pairs.len()) * 2);
                         for &(ik, ck) in closed_pairs.iter().chain(ws_pairs.iter()) {
                             code_pins.push(CasKey(ContentId(ik)));
@@ -2751,19 +2960,27 @@ impl<'a, 'm> TestCache<'a, 'm> {
                     }
                 }
             } else if verified_keys.is_some() {
-                {  code_pins.reserve(slot.loaded_verified_code_keys.len()); }
+                {
+                    code_pins.reserve(slot.loaded_verified_code_keys.len());
+                }
                 for key in slot.loaded_verified_code_keys.iter() {
                     if cas_key_held(self.lent, key).map_err(store_err)? {
-                        {  code_pins.push(*key); }
+                        {
+                            code_pins.push(*key);
+                        }
                     }
                 }
             }
             let has_extra_code = !slot.extra_code_keys.is_empty();
             if has_extra_code {
-                {  code_pins.reserve(slot.extra_code_keys.len()); }
+                {
+                    code_pins.reserve(slot.extra_code_keys.len());
+                }
                 for key in slot.extra_code_keys.iter() {
                     if cas_key_held(self.lent, key).map_err(store_err)? {
-                        {  code_pins.push(*key); }
+                        {
+                            code_pins.push(*key);
+                        }
                     }
                 }
             }
@@ -2773,21 +2990,30 @@ impl<'a, 'm> TestCache<'a, 'm> {
             let append_code_pins = |pinned: &mut Vec<CasKey>, code_pins: &[CasKey]| {
                 let cap = INDEX_KEYS_MOST.saturating_sub(pinned.len());
                 let take = code_pins.len().min(cap);
-                {  pinned.extend_from_slice(&code_pins[..take]); }
+                {
+                    pinned.extend_from_slice(&code_pins[..take]);
+                }
             };
 
             if !slot.dirty {
                 if verified_changed || has_extra_code {
                     let mut pinned: Vec<CasKey> =
-                        {  Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
-                    {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
+                        { Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
+                    {
+                        pinned.extend_from_slice(slot.loaded_root_keys.as_slice());
+                    }
                     if let Some((vptr_key, vstate_key)) = verified_keys {
-                        {  pinned.push(vptr_key); }
-                        {  pinned.push(vstate_key); }
+                        {
+                            pinned.push(vptr_key);
+                        }
+                        {
+                            pinned.push(vstate_key);
+                        }
                     }
                     append_code_pins(&mut pinned, code_pins.as_slice());
                     if !pinned.is_empty() {
-                        roots::keep_test_suite(self.lent, &root_id, pinned.as_slice()).map_err(root_err)?;
+                        roots::keep_test_suite(self.lent, &root_id, pinned.as_slice())
+                            .map_err(root_err)?;
                     }
                 } else if verified_keys.is_some() {
                     let root = roots::RootName::test_suite(&root_id);
@@ -2799,22 +3025,32 @@ impl<'a, 'm> TestCache<'a, 'm> {
                 Some((key, bytes)) => (*key, bytes.as_slice()),
                 None => {
                     if verified_changed || has_extra_code {
-                        let mut pinned: Vec<CasKey> =
-                            {  Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len()) };
-                        {  pinned.extend_from_slice(slot.loaded_root_keys.as_slice()); }
+                        let mut pinned: Vec<CasKey> = {
+                            Vec::with_capacity(slot.loaded_root_keys.len() + 2 + code_pins.len())
+                        };
+                        {
+                            pinned.extend_from_slice(slot.loaded_root_keys.as_slice());
+                        }
                         if let Some((vptr_key, vstate_key)) = verified_keys {
-                            {  pinned.push(vptr_key); }
-                            {  pinned.push(vstate_key); }
+                            {
+                                pinned.push(vptr_key);
+                            }
+                            {
+                                pinned.push(vstate_key);
+                            }
                         }
                         append_code_pins(&mut pinned, code_pins.as_slice());
                         if !pinned.is_empty() {
-                            roots::keep_test_suite(self.lent, &root_id, pinned.as_slice()).map_err(root_err)?;
+                            roots::keep_test_suite(self.lent, &root_id, pinned.as_slice())
+                                .map_err(root_err)?;
                         }
                     }
                     continue;
                 }
             };
-            let Some(postings_key) = slot.new_postings.or(slot.loaded_postings_key) else { continue };
+            let Some(postings_key) = slot.new_postings.or(slot.loaded_postings_key) else {
+                continue;
+            };
             // Keep only `FnEntry` and `ReadEntry` rows still referenced by the new head, and
             // collect live head result keys (`Last::Passed` and `Last::Unsettled` stay pinned for
             // undo lookups).
@@ -2824,12 +3060,14 @@ impl<'a, 'm> TestCache<'a, 'm> {
             if let Ok(head) = Head::open(head_bytes_slice) {
                 for row in head.rows() {
                     if let Last::Passed { address } | Last::Unsettled { address } = row.kept.last {
-                        {  head_results.push(result_slot_key(address, Slot::Pass)); }
+                        {
+                            head_results.push(result_slot_key(address, Slot::Pass));
+                        }
                     }
                     for ask in head.asks(row) {
                         match ask {
-                            Ask::Fn(name) => {  live_fns.push(name) },
-                            Ask::Read(name) => {  live_reads.push(name) },
+                            Ask::Fn(name) => live_fns.push(name),
+                            Ask::Read(name) => live_reads.push(name),
                         }
                     }
                 }
@@ -2850,26 +3088,38 @@ impl<'a, 'm> TestCache<'a, 'm> {
             let mut kept_fns: Vec<usize> = Vec::new();
             for (i, f) in slot.fns.iter().enumerate() {
                 if live_fns.binary_search(&f.symbol).is_ok() && f.now_key.is_some() {
-                    {  kept_fns.push(i); }
+                    {
+                        kept_fns.push(i);
+                    }
                 }
             }
             kept_fns.sort_unstable_by_key(|&i| slot.fns.get(i).map(|f| f.symbol));
 
             let mut closed_crates: Vec<CrateFactRow> = Vec::new();
             let mut workspace_crates: Vec<CrateFactRow> = Vec::new();
-            let mut kept_flags: Vec<(usize, u8)> = {  Vec::with_capacity(kept_fns.len()) };
+            let mut kept_flags: Vec<(usize, u8)> = { Vec::with_capacity(kept_fns.len()) };
             let mut raw_csr_edges: Vec<(ItemKey, u32)> = Vec::new();
             for (out_idx, &i) in kept_fns.iter().enumerate() {
                 let Some(f) = slot.fns.get(i) else { continue };
-                let closed = {  classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
+                let closed =
+                    { classify_closed_entry(f.tabled, f.name.as_slice(), ids, &mut closed_crates) };
                 let mut flags = u8::from(closed);
                 if !closed {
-                    {  collect_workspace_crate_facts(f.tabled, f.name.as_slice(), ids, &mut workspace_crates); }
+                    {
+                        collect_workspace_crate_facts(
+                            f.tabled,
+                            f.name.as_slice(),
+                            ids,
+                            &mut workspace_crates,
+                        );
+                    }
                     if let Ok(fn_idx) = u32::try_from(out_idx) {
                         let edge_start = raw_csr_edges.len();
-                        {  raw_csr_edges.push((f.tabled, fn_idx)); }
+                        {
+                            raw_csr_edges.push((f.tabled, fn_idx));
+                        }
                         let parsed = each_item(f.name.as_slice(), |item| {
-                            {  raw_csr_edges.push((item, fn_idx)); }
+                            raw_csr_edges.push((item, fn_idx));
                         });
                         if parsed.is_ok() {
                             flags |= FN_FLAG_INDEXED_IN_CSR;
@@ -2878,7 +3128,9 @@ impl<'a, 'm> TestCache<'a, 'm> {
                         }
                     }
                 }
-                {  kept_flags.push((i, flags)); }
+                {
+                    kept_flags.push((i, flags));
+                }
             }
             closed_crates.sort_unstable();
             dedup_sorted(&mut closed_crates);
@@ -2889,14 +3141,16 @@ impl<'a, 'm> TestCache<'a, 'm> {
             let mut kept_reads: Vec<usize> = Vec::new();
             for (i, r) in slot.reads.iter().enumerate() {
                 if live_reads.binary_search(&r.name).is_ok() {
-                    {  kept_reads.push(i); }
+                    {
+                        kept_reads.push(i);
+                    }
                 }
             }
             kept_reads.sort_unstable_by_key(|&i| slot.reads.get(i).map(|r| r.name));
 
             // Encode SuiteState v4 deterministically (sorted by `symbol`, `ReadName`, `ItemKey`, rule 25).
             let mut state_bytes: Vec<u8> = Vec::new();
-            { 
+            {
                 encode_suite_state(
                     self.cert,
                     slot.suite_cert,
@@ -2917,12 +3171,14 @@ impl<'a, 'm> TestCache<'a, 'm> {
 
             let state_key = CasKey(ContentId::of(SUITE_STATE_DOMAIN, state_bytes.as_slice()));
             let ptr_key = suite_head_ptr_key(self.checkout, slot.id);
-            self.lent.put(&state_key, Namespace::LOCAL, TestIndex::TAG, state_bytes.as_slice()).map_err(store_err)?;
+            self.lent
+                .put(&state_key, Namespace::LOCAL, TestIndex::TAG, state_bytes.as_slice())
+                .map_err(store_err)?;
             self.lent.point(TestIndex::TAG, &ptr_key, &state_key).map_err(store_err)?;
 
             let mut pinned: Vec<CasKey> =
-                {  Vec::with_capacity(6 + live_results.len() + code_pins.len()) };
-            { 
+                { Vec::with_capacity(6 + live_results.len() + code_pins.len()) };
+            {
                 pinned.push(ptr_key);
                 pinned.push(state_key);
                 pinned.push(head_key);
@@ -2934,14 +3190,20 @@ impl<'a, 'm> TestCache<'a, 'm> {
                 if let Some(record) = record.filter(|r| r.tag == TestRun::TAG) {
                     if let Ok(Verdict::Pass(pass)) = result::open(record.bytes) {
                         if let Some(digest) = pass.output {
-                            {  pinned.push(CasKey(ContentId(digest))); }
+                            {
+                                pinned.push(CasKey(ContentId(digest)));
+                            }
                         }
                     }
                 }
             }
             if let Some((vptr_key, vstate_key)) = verified_keys {
-                {  pinned.push(vptr_key); }
-                {  pinned.push(vstate_key); }
+                {
+                    pinned.push(vptr_key);
+                }
+                {
+                    pinned.push(vstate_key);
+                }
             }
             append_code_pins(&mut pinned, code_pins.as_slice());
             roots::keep_test_suite(self.lent, &root_id, pinned.as_slice()).map_err(root_err)?;
@@ -2962,8 +3224,16 @@ impl<'a, 'm> TestCache<'a, 'm> {
                 self.toolchain_code_keys.truncate(INDEX_KEYS_MOST);
             }
             if !self.toolchain_code_keys.is_empty() {
-                roots::keep_toolchain(self.lent, toolchain, self.toolchain_code_keys.as_slice(), &[])
-                    .map_err(|e| DriveError::CacheStore { what: "pinning test toolchain code root", why: CacheError::Root(e) })?;
+                roots::keep_toolchain(
+                    self.lent,
+                    toolchain,
+                    self.toolchain_code_keys.as_slice(),
+                    &[],
+                )
+                .map_err(|e| DriveError::CacheStore {
+                    what: "pinning test toolchain code root",
+                    why: CacheError::Root(e),
+                })?;
             }
         }
         Ok(())
@@ -2980,25 +3250,38 @@ impl Answers for TestCache<'_, '_> {
         digests: &mut Vec<(ReadName, ReadDigest)>,
     ) -> Result<(Address, AtAddress<'s>), RunError> {
         let suite = self.resolve_suite(suite, test);
-        let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i)) else {
+        let Some(Some(slot)) = usize::try_from(suite.0).ok().and_then(|i| self.suites.get_mut(i))
+        else {
             return Ok((Address(ContentId::of(ADDRESS_DOMAIN, &test.0).0), AtAddress::EMPTY));
         };
-        let mut fn_pairs: Vec<(FnName, [u8; 32])> = {  Vec::with_capacity(entered.len()) };
+        let mut fn_pairs: Vec<(FnName, [u8; 32])> = { Vec::with_capacity(entered.len()) };
         for &name in entered {
-            if let Some(key) = slot.fn_index.get(&name.0).and_then(|&at| slot.fns.get(at)).and_then(|f| f.now_key) {
-                {  fn_pairs.push((name, key)); }
+            if let Some(key) =
+                slot.fn_index.get(&name.0).and_then(|&at| slot.fns.get(at)).and_then(|f| f.now_key)
+            {
+                {
+                    fn_pairs.push((name, key));
+                }
             }
         }
         fn_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut fn_pairs, |pair| pair.0);
 
-        let mut read_pairs: Vec<(ReadName, ReadDigest)> = {  Vec::with_capacity(reads.len()) };
+        let mut read_pairs: Vec<(ReadName, ReadDigest)> = { Vec::with_capacity(reads.len()) };
         for &rname in reads {
             let Some(&at) = slot.read_index.get(&rname.0) else {
-                return Err(RunError::Seam { call: "missing catalog entry for outside read", errno: 0, suite: Some(suite) });
+                return Err(RunError::Seam {
+                    call: "missing catalog entry for outside read",
+                    errno: 0,
+                    suite: Some(suite),
+                });
             };
             let Some(entry) = slot.reads.get_mut(at) else {
-                return Err(RunError::Seam { call: "missing catalog entry for outside read", errno: 0, suite: Some(suite) });
+                return Err(RunError::Seam {
+                    call: "missing catalog entry for outside read",
+                    errno: 0,
+                    suite: Some(suite),
+                });
             };
             let digest = match entry.now_digest {
                 Some(d) => d,
@@ -3008,11 +3291,17 @@ impl Answers for TestCache<'_, '_> {
                         d
                     }
                     None => {
-                        return Err(RunError::Seam { call: "evaluating outside read digest", errno: 0, suite: Some(suite) });
+                        return Err(RunError::Seam {
+                            call: "evaluating outside read digest",
+                            errno: 0,
+                            suite: Some(suite),
+                        });
                     }
                 },
             };
-            {  read_pairs.push((rname, digest)); }
+            {
+                read_pairs.push((rname, digest));
+            }
         }
         read_pairs.sort_unstable_by_key(|(name, _)| *name);
         dedup_sorted_by_key(&mut read_pairs, |pair| pair.0);
@@ -3035,7 +3324,9 @@ impl Answers for TestCache<'_, '_> {
             Ok(None) => None,
             Ok(Some(lend)) if lend.tag == TestRun::TAG => match result::open(lend.bytes) {
                 Ok(Verdict::Fail(failed)) => Some(failed),
-                Ok(Verdict::Pass(_)) => return Err(RunError::ResultMisfiled { test, slot: Slot::Failure }),
+                Ok(Verdict::Pass(_)) => {
+                    return Err(RunError::ResultMisfiled { test, slot: Slot::Failure });
+                }
                 Err(why) => return Err(RunError::ResultRecord { test, slot: Slot::Failure, why }),
             },
             Ok(Some(_)) => return Err(RunError::ResultMisfiled { test, slot: Slot::Failure }),
@@ -3046,13 +3337,25 @@ impl Answers for TestCache<'_, '_> {
 }
 
 impl Filed for TestCache<'_, '_> {
-    fn file(&mut self, suite: SuiteId, test: TestId, address: Address, slot: Slot, bytes: &[u8]) -> Result<(), DriveError> {
+    fn file(
+        &mut self,
+        suite: SuiteId,
+        test: TestId,
+        address: Address,
+        slot: Slot,
+        bytes: &[u8],
+    ) -> Result<(), DriveError> {
         let suite = self.resolve_suite(suite, test);
         let s = SuiteSlot::active(&mut self.suites, suite)?;
         let key = result_slot_key(address, slot);
-        let store_err = |e: LentError| DriveError::CacheStore { what: "writing test result record", why: CacheError::Store(e) };
+        let store_err = |e: LentError| DriveError::CacheStore {
+            what: "writing test result record",
+            why: CacheError::Store(e),
+        };
         self.lent.put(&key, Namespace::LOCAL, TestRun::TAG, bytes).map_err(store_err)?;
-        {  s.new_result_keys.push(key); }
+        {
+            s.new_result_keys.push(key);
+        }
         s.dirty = true;
         Ok(())
     }
@@ -3064,10 +3367,15 @@ impl Filed for TestCache<'_, '_> {
     fn head(&mut self, suite: SuiteId, bytes: &[u8]) -> Result<(), DriveError> {
         let s = SuiteSlot::active(&mut self.suites, suite)?;
         let key = CasKey(ContentId::of(HEAD_KEY_DOMAIN, bytes));
-        let store_err = |e: LentError| DriveError::CacheStore { what: "writing test head record", why: CacheError::Store(e) };
+        let store_err = |e: LentError| DriveError::CacheStore {
+            what: "writing test head record",
+            why: CacheError::Store(e),
+        };
         self.lent.put(&key, Namespace::LOCAL, TestIndex::TAG, bytes).map_err(store_err)?;
-        let mut copy = {  Vec::with_capacity(bytes.len()) };
-        {  copy.extend_from_slice(bytes); }
+        let mut copy = { Vec::with_capacity(bytes.len()) };
+        {
+            copy.extend_from_slice(bytes);
+        }
         s.new_head = Some((key, copy));
         s.dirty = true;
         Ok(())
@@ -3076,7 +3384,10 @@ impl Filed for TestCache<'_, '_> {
     fn postings(&mut self, suite: SuiteId, bytes: &[u8]) -> Result<(), DriveError> {
         let s = SuiteSlot::active(&mut self.suites, suite)?;
         let key = CasKey(ContentId::of(POSTINGS_KEY_DOMAIN, bytes));
-        let store_err = |e: LentError| DriveError::CacheStore { what: "writing test postings record", why: CacheError::Store(e) };
+        let store_err = |e: LentError| DriveError::CacheStore {
+            what: "writing test postings record",
+            why: CacheError::Store(e),
+        };
         self.lent.put(&key, Namespace::LOCAL, TestPostings::TAG, bytes).map_err(store_err)?;
         s.new_postings = Some(key);
         s.dirty = true;
@@ -3124,7 +3435,7 @@ fn classify_closed_entry(
     tabled: ItemKey,
     name: &[u8],
     ids: &RunIds<'_>,
-    crates_out: &mut Vec<CrateFactRow>
+    crates_out: &mut Vec<CrateFactRow>,
 ) -> bool {
     let check_item = |item: ItemKey| -> Option<CrateFactRow> {
         match ids.grain(item)? {
@@ -3146,7 +3457,7 @@ fn classify_closed_entry(
     let parsed = each_item(name, |item| {
         if all_closed {
             match check_item(item) {
-                Some(entry) => { crates_out.push(entry) },
+                Some(entry) => crates_out.push(entry),
                 None => all_closed = false,
             }
         }
@@ -3164,7 +3475,7 @@ fn collect_workspace_crate_facts(
     tabled: ItemKey,
     name: &[u8],
     ids: &RunIds<'_>,
-    crates_out: &mut Vec<CrateFactRow>
+    crates_out: &mut Vec<CrateFactRow>,
 ) {
     let mut record = |item: ItemKey| {
         if matches!(ids.grain(item), Some(crate::run_ids::Grain::Workspace)) {
@@ -3185,8 +3496,7 @@ fn collect_workspace_crate_facts(
 fn closed_crates_unchanged(closed_crates: &[CrateFactRow], ids: &RunIds<'_>) -> bool {
     for &(prefix, fact, digest) in closed_crates {
         let probe = ItemKey(u128::from_be_bytes([
-            prefix[0], prefix[1], prefix[2], prefix[3],
-            prefix[4], prefix[5], prefix[6], prefix[7],
+            prefix[0], prefix[1], prefix[2], prefix[3], prefix[4], prefix[5], prefix[6], prefix[7],
             0, 0, 0, 0, 0, 0, 0, 0,
         ]));
         let is_non_workspace = matches!(
@@ -3209,8 +3519,7 @@ fn closed_crates_unchanged(closed_crates: &[CrateFactRow], ids: &RunIds<'_>) -> 
 fn workspace_crates_unchanged(workspace_crates: &[CrateFactRow], ids: &RunIds<'_>) -> bool {
     for &(prefix, fact, digest) in workspace_crates {
         let probe = ItemKey(u128::from_be_bytes([
-            prefix[0], prefix[1], prefix[2], prefix[3],
-            prefix[4], prefix[5], prefix[6], prefix[7],
+            prefix[0], prefix[1], prefix[2], prefix[3], prefix[4], prefix[5], prefix[6], prefix[7],
             0, 0, 0, 0, 0, 0, 0, 0,
         ]));
         if !matches!(ids.grain(probe), Some(crate::run_ids::Grain::Workspace)) {
@@ -3276,7 +3585,10 @@ fn prune_result_keys(
     dedup_sorted(&mut new_sorted);
 
     let mut history: Vec<CasKey> = Vec::new();
-    let mut seen: Set<[u8; 32], BuildKeyHasher> = Set::with_capacity_and_hasher(prior.len().saturating_add(new_sorted.len()), BuildKeyHasher::default());
+    let mut seen: Set<[u8; 32], BuildKeyHasher> = Set::with_capacity_and_hasher(
+        prior.len().saturating_add(new_sorted.len()),
+        BuildKeyHasher::default(),
+    );
     for &k in prior {
         if head_sorted.binary_search(&k).is_err()
             && new_sorted.binary_search(&k).is_err()
@@ -3316,7 +3628,7 @@ fn encode_suite_state(
     reads: &[ReadEntry],
     kept_reads: &[usize],
     csr: &ItemToFnsCsr,
-    out: &mut Vec<u8>
+    out: &mut Vec<u8>,
 ) {
     out.extend_from_slice(&STATE_MAGIC);
     out.extend_from_slice(&STATE_VERSION.to_le_bytes());
@@ -3591,7 +3903,7 @@ pub(crate) fn encode_verified(
     closed_crates_digest: [u8; 32],
     closed_pairs: &[([u8; 32], [u8; 32])],
     workspace_pairs: &[([u8; 32], [u8; 32])],
-    out: &mut Vec<u8>
+    out: &mut Vec<u8>,
 ) {
     let closed_count = closed_pairs.len().min(MOST_VERIFIED_PERSISTED);
     let workspace_count = workspace_pairs.len().min(MOST_VERIFIED_PERSISTED);
@@ -3643,7 +3955,8 @@ pub(crate) fn decode_verified_status(
     let Some(stored_closed_digest) = bytes.get(40..72) else {
         return VerifiedDecode::Corrupt;
     };
-    let Some(closed_count_bytes) = bytes.get(72..76).and_then(|s| <[u8; 4]>::try_from(s).ok()) else {
+    let Some(closed_count_bytes) = bytes.get(72..76).and_then(|s| <[u8; 4]>::try_from(s).ok())
+    else {
         return VerifiedDecode::Corrupt;
     };
     let Some(ws_count_bytes) = bytes.get(76..80).and_then(|s| <[u8; 4]>::try_from(s).ok()) else {
@@ -3673,7 +3986,8 @@ pub(crate) fn decode_verified_status(
         let Some(key) = bytes.get(at..at + 32).and_then(|s| <[u8; 32]>::try_from(s).ok()) else {
             return VerifiedDecode::Corrupt;
         };
-        let Some(under) = bytes.get(at + 32..at + 64).and_then(|s| <[u8; 32]>::try_from(s).ok()) else {
+        let Some(under) = bytes.get(at + 32..at + 64).and_then(|s| <[u8; 32]>::try_from(s).ok())
+        else {
             return VerifiedDecode::Corrupt;
         };
         at += 64;
@@ -3684,10 +3998,13 @@ pub(crate) fn decode_verified_status(
     let mut loaded_workspace = 0usize;
     if stored_suite_cert == suite_cert.as_slice() {
         for _ in 0..workspace_count {
-            let Some(key) = bytes.get(at..at + 32).and_then(|s| <[u8; 32]>::try_from(s).ok()) else {
+            let Some(key) = bytes.get(at..at + 32).and_then(|s| <[u8; 32]>::try_from(s).ok())
+            else {
                 return VerifiedDecode::Corrupt;
             };
-            let Some(under) = bytes.get(at + 32..at + 64).and_then(|s| <[u8; 32]>::try_from(s).ok()) else {
+            let Some(under) =
+                bytes.get(at + 32..at + 64).and_then(|s| <[u8; 32]>::try_from(s).ok())
+            else {
                 return VerifiedDecode::Corrupt;
             };
             at += 64;
@@ -3725,7 +4042,9 @@ pub(crate) fn prior_suite_certificate(
 ) -> Result<Option<[u8; 32]>, LentError> {
     let Some(digests) = spec.digests else { return Ok(None) };
     let suite = suite_id(spec.unit, &spec.builder, spec.grants_digest);
-    let Some((_, bytes)) = suite_state_bytes(lent, &suite_head_ptr_key(checkout, suite))? else { return Ok(None) };
+    let Some((_, bytes)) = suite_state_bytes(lent, &suite_head_ptr_key(checkout, suite))? else {
+        return Ok(None);
+    };
     if bytes.get(..4) != Some(&STATE_MAGIC)
         || bytes.get(4..8) != Some(STATE_VERSION.to_le_bytes().as_slice())
         || bytes.get(72..104) != Some(tools.as_slice())
@@ -3777,22 +4096,24 @@ fn load_suite_state<'m>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Address, Answers, Ask, AtAddress, BuildKeyHasher, Builder, CacheError, CasKey, CheckoutHash,
-        CodeKey, CodeSymbol, ContentId, EMPTY_READ_SOURCE, EnteredFn, FN_FLAG_CLOSED,
+        Address, Answers, Ask, AtAddress, BuildKeyHasher, Builder, CacheError, CasKey,
+        CheckoutHash, CodeKey, CodeSymbol, ContentId, EMPTY_READ_SOURCE, EnteredFn, FN_FLAG_CLOSED,
         FN_FLAG_INDEXED_IN_CSR, Filed, FixedState, FnEntry, FnName, Head, ItemKey, Last,
         MOST_EXTRA_RESULT_KEYS, Map, Namespace, NotKept, OpenOpts, PURE_OUTSIDE_SYMBOLS,
-        PurityDetail, ReadDigest, ReadEntry, ReadKind, ReadSource, RecordedRead, RelocKind, RunError, RunIds,
-        STATE_MAGIC, Set, ShouldPanic, Slot, StatKind, StdPurityGrant, SuiteDigests, SuiteId,
-        SuiteSlot, TestCache, TestCachePlant, TestId, TestIndex, TestRow, TestRun, TestUnit, VERIFIED_MAGIC,
-        VERIFIED_STATE_DOMAIN, Verdict, VerifiedCache, VerifiedDecode, VerifiedRead, build_item_to_fns_csr,
-        check_datum_purity, check_datum_purity_detail, check_record_purity, check_record_purity_detail,
-        check_record_purity_with_grant, checkout_suite_root_id, classify_outside_symbol, compute_address,
-        compute_changed_items, decode_suite_state, decode_verified_status, digest_dir_listing, digest_env_var,
-        digest_file_bytes, digest_file_stat, digest_workspace_bin, encode_pass_output, encode_suite_state,
-        encode_verified, execution_digest, format_purity_detail, grants_digest, instance_key,
-        load_suite_state, pass_output_key, prior_suite_certificate, prune_result_keys, read_pass, read_record,
-        read_verified, result, result_slot_key, roots, suite_head_name, suite_head_ptr_key, suite_id, test_id,
-        test_suite_digests, tools_digest, verified_ptr_key,
+        PurityDetail, ReadDigest, ReadEntry, ReadKind, ReadSource, RecordedRead, RelocKind,
+        RunError, RunIds, STATE_MAGIC, Set, ShouldPanic, Slot, StatKind, StdPurityGrant,
+        SuiteDigests, SuiteId, SuiteSlot, TestCache, TestCachePlant, TestId, TestIndex, TestRow,
+        TestRun, TestUnit, VERIFIED_MAGIC, VERIFIED_STATE_DOMAIN, Verdict, VerifiedCache,
+        VerifiedDecode, VerifiedRead, build_item_to_fns_csr, check_datum_purity,
+        check_datum_purity_detail, check_record_purity, check_record_purity_detail,
+        check_record_purity_with_grant, checkout_suite_root_id, classify_outside_symbol,
+        compute_address, compute_changed_items, decode_suite_state, decode_verified_status,
+        digest_dir_listing, digest_env_var, digest_file_bytes, digest_file_stat,
+        digest_workspace_bin, encode_pass_output, encode_suite_state, encode_verified,
+        execution_digest, format_purity_detail, grants_digest, instance_key, load_suite_state,
+        pass_output_key, prior_suite_certificate, prune_result_keys, read_pass, read_record,
+        read_verified, result, result_slot_key, roots, suite_head_name, suite_head_ptr_key,
+        suite_id, test_id, test_suite_digests, tools_digest, verified_ptr_key,
     };
     use blaze_keyed::kind::Kind as _;
 
@@ -3801,20 +4122,27 @@ mod tests {
         let root = tempfile::Builder::new().tempdir_in(".").unwrap();
         std::fs::write(root.path().join("data.txt"), b"hello").unwrap();
         let secret = crate::store::env_secret::EnvSecret::from_bytes([4; 32]);
-        let source = super::FsEnvReadSource {
-            checkout: Some(root.path()),
-            env_secret: &secret,
-            bins: &[],
-        };
-        assert_eq!(source.eval(ReadKind::FileBytes, "data.txt"), Some(digest_file_bytes(Some(b"hello"))));
+        let source =
+            super::FsEnvReadSource { checkout: Some(root.path()), env_secret: &secret, bins: &[] };
+        assert_eq!(
+            source.eval(ReadKind::FileBytes, "data.txt"),
+            Some(digest_file_bytes(Some(b"hello")))
+        );
         assert_eq!(source.eval(ReadKind::FileBytes, "missing.txt"), Some(digest_file_bytes(None)));
         assert_eq!(source.eval(ReadKind::FileBytes, "../data.txt"), None);
-        assert_eq!(source.eval(ReadKind::DirListing, ""), Some(digest_dir_listing(Some(&["data.txt"]))));
+        assert_eq!(
+            source.eval(ReadKind::DirListing, ""),
+            Some(digest_dir_listing(Some(&["data.txt"])))
+        );
         #[cfg(unix)]
         {
             let outside = tempfile::Builder::new().tempdir_in(".").unwrap();
             std::fs::write(outside.path().join("secret"), b"outside").unwrap();
-            std::os::unix::fs::symlink(outside.path().canonicalize().unwrap(), root.path().join("escape")).unwrap();
+            std::os::unix::fs::symlink(
+                outside.path().canonicalize().unwrap(),
+                root.path().join("escape"),
+            )
+            .unwrap();
             assert_eq!(source.eval(ReadKind::FileBytes, "escape/secret"), None);
         }
     }
@@ -3845,11 +4173,26 @@ mod tests {
         ] {
             assert_eq!(classify_outside_symbol(pure), Ok(()), "{pure} should be pure");
         }
-        for clock in ["clock_gettime", "clock_gettime_nsec_np", "gettimeofday", "time", "nanosleep", "dispatch_time"] {
-            assert_eq!(classify_outside_symbol(clock), Err(NotKept::Clock), "{clock} should be Clock");
+        for clock in [
+            "clock_gettime",
+            "clock_gettime_nsec_np",
+            "gettimeofday",
+            "time",
+            "nanosleep",
+            "dispatch_time",
+        ] {
+            assert_eq!(
+                classify_outside_symbol(clock),
+                Err(NotKept::Clock),
+                "{clock} should be Clock"
+            );
         }
         for net in ["socket", "connect", "getaddrinfo", "sendto"] {
-            assert_eq!(classify_outside_symbol(net), Err(NotKept::Network), "{net} should be Network");
+            assert_eq!(
+                classify_outside_symbol(net),
+                Err(NotKept::Network),
+                "{net} should be Network"
+            );
         }
         assert_eq!(classify_outside_symbol("pthread_create"), Err(NotKept::Threads));
         for foreign in [
@@ -3868,7 +4211,11 @@ mod tests {
             "sysconf",
             "custom_ffi_fn",
         ] {
-            assert_eq!(classify_outside_symbol(foreign), Err(NotKept::Foreign), "{foreign} should be Foreign");
+            assert_eq!(
+                classify_outside_symbol(foreign),
+                Err(NotKept::Foreign),
+                "{foreign} should be Foreign"
+            );
         }
     }
 
@@ -3897,8 +4244,10 @@ mod tests {
         }
         let head = [mk_key(202), mk_key(200), mk_key(201)];
 
-        let pruned_a = prune_result_keys(prior.as_slice(), newly_a.as_slice(), &head, MOST_EXTRA_RESULT_KEYS);
-        let pruned_b = prune_result_keys(prior.as_slice(), newly_b.as_slice(), &head, MOST_EXTRA_RESULT_KEYS);
+        let pruned_a =
+            prune_result_keys(prior.as_slice(), newly_a.as_slice(), &head, MOST_EXTRA_RESULT_KEYS);
+        let pruned_b =
+            prune_result_keys(prior.as_slice(), newly_b.as_slice(), &head, MOST_EXTRA_RESULT_KEYS);
         // Rule 25: parallel completion order of `newly_filed` must produce identical output.
         assert_eq!(pruned_a.as_slice(), pruned_b.as_slice());
         assert_eq!(pruned_a.len(), MOST_EXTRA_RESULT_KEYS + head.len());
@@ -3915,7 +4264,8 @@ mod tests {
         for i in 500u16..600 {
             big_head.push(mk_key(i));
         }
-        let pruned_big = prune_result_keys(prior.as_slice(), &[], big_head.as_slice(), MOST_EXTRA_RESULT_KEYS);
+        let pruned_big =
+            prune_result_keys(prior.as_slice(), &[], big_head.as_slice(), MOST_EXTRA_RESULT_KEYS);
         assert_eq!(pruned_big.len(), MOST_EXTRA_RESULT_KEYS + big_head.len());
         for h in big_head.iter() {
             assert!(pruned_big.as_slice().contains(h));
@@ -4034,30 +4384,36 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn libc_purity_requires_literal_arguments_at_every_call() {
+        use RelocKind::{Abs64, Branch26, GotPage21, GotPageOff12};
         use blaze_code::a64::{self as arm, Reg};
         use blaze_code::record::Word;
-        use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
         use blaze_tier::record::{Emitted, Reloc, encoded, seal};
-        use RelocKind::{Abs64, Branch26, GotPage21, GotPageOff12};
+        use libc::{_SC_NPROCESSORS_ONLN, _SC_PAGESIZE};
 
-        let verify = |name: &str, code: &[u32], sites: &[(u32, RelocKind)], taken: bool, pure: bool| {
-            let mut rec = Emitted::new();
-            let target = rec.outside(name);
-            for inst in code {
-                rec.code.extend_from_slice(&inst.to_le_bytes());
-            }
-            rec.relro.extend_from_slice(&[0; 8]);
-            for &(at, kind) in sites {
-                rec.relocs.push(Reloc { at, kind, target, in_relro: kind == Abs64, addend: 0 });
-            }
-            if taken {
-                rec.words.push(Word { at: 0, target, addend: 0 });
-            }
-            let sealed = seal(rec).expect("valid synthetic libc call");
-            let bytes = encoded(&sealed);
-            let expected = if pure { Ok(()) } else { Err((NotKept::Foreign, PurityDetail::Symbol(name))) };
-            assert_eq!(check_record_purity_with_grant(bytes.as_slice(), StdPurityGrant::None), expected, "{name} {code:x?}");
-        };
+        let verify =
+            |name: &str, code: &[u32], sites: &[(u32, RelocKind)], taken: bool, pure: bool| {
+                let mut rec = Emitted::new();
+                let target = rec.outside(name);
+                for inst in code {
+                    rec.code.extend_from_slice(&inst.to_le_bytes());
+                }
+                rec.relro.extend_from_slice(&[0; 8]);
+                for &(at, kind) in sites {
+                    rec.relocs.push(Reloc { at, kind, target, in_relro: kind == Abs64, addend: 0 });
+                }
+                if taken {
+                    rec.words.push(Word { at: 0, target, addend: 0 });
+                }
+                let sealed = seal(rec).expect("valid synthetic libc call");
+                let bytes = encoded(&sealed);
+                let expected =
+                    if pure { Ok(()) } else { Err((NotKept::Foreign, PurityDetail::Symbol(name))) };
+                assert_eq!(
+                    check_record_purity_with_grant(bytes.as_slice(), StdPurityGrant::None),
+                    expected,
+                    "{name} {code:x?}"
+                );
+            };
         let x0 = Reg::new(0);
         let x9 = Reg::new(9);
         let bl = arm::BL.1;
@@ -4067,13 +4423,20 @@ mod tests {
             let n = u16::try_from(selector).expect("small host selector");
             verify("sysconf", &[arm::movz_w(x0, n, 0), bl], &direct, false, true);
             // Via a register copy and the emitter's pinned ADRP/LDR/BLR sequence.
-            let mut code = [arm::movz(x9, n, 0), arm::mov(x0, x9), 0x9000_0010, 0xf940_0210, arm::BLR_X16];
+            let mut code =
+                [arm::movz(x9, n, 0), arm::mov(x0, x9), 0x9000_0010, 0xf940_0210, arm::BLR_X16];
             verify("sysconf", &code, &got, false, true);
             verify("sysconf", &code, &got[..1], false, false);
             code[4] = arm::BR_X16;
             verify("sysconf", &code, &got, false, false);
             // Baseline pass.rs::constant and ld use the same SP-relative cell.
-            verify("sysconf", &[arm::movz(x9, n, 0), 0xf900_07e9, 0xf940_07e0, bl], &[(12, Branch26)], false, true);
+            verify(
+                "sysconf",
+                &[arm::movz(x9, n, 0), 0xf900_07e9, 0xf940_07e0, bl],
+                &[(12, Branch26)],
+                false,
+                true,
+            );
         }
         let page = arm::movz(x0, u16::try_from(_SC_PAGESIZE).expect("page selector"), 0);
         for setup in [arm::movz(x0, 0, 0), arm::movz_w(x0, 99, 0), arm::mov(x0, x9)] {
@@ -4096,14 +4459,25 @@ mod tests {
             }
             let query = rec.outside("sysconf");
             let other = rec.outside("malloc");
-            for (at, kind, target) in [(8, Branch26, query), (12, GotPage21, other), (16, GotPageOff12, other)] {
+            for (at, kind, target) in
+                [(8, Branch26, query), (12, GotPage21, other), (16, GotPageOff12, other)]
+            {
                 rec.relocs.push(Reloc { at, kind, target, in_relro: false, addend: 0 });
             }
             let bytes = encoded(&seal(rec).expect("valid mixed import record"));
-            assert_eq!(check_record_purity_detail(bytes.as_slice()), Err((NotKept::Foreign, PurityDetail::Symbol("sysconf"))));
+            assert_eq!(
+                check_record_purity_detail(bytes.as_slice()),
+                Err((NotKept::Foreign, PurityDetail::Symbol("sysconf")))
+            );
         }
         // ORR SP, XZR, #0xffffffff changes the base of the apparent reload.
-        verify("sysconf", &[page, 0xf900_07e0, 0xb240_7fff, 0xf940_07e0, bl], &[(16, Branch26)], false, false);
+        verify(
+            "sysconf",
+            &[page, 0xf900_07e0, 0xb240_7fff, 0xf940_07e0, bl],
+            &[(16, Branch26)],
+            false,
+            false,
+        );
 
         let fd = Reg::new(4);
         let offset = Reg::new(5);
@@ -4144,9 +4518,20 @@ mod tests {
         // Pure `ret` (0xd65f03c0) + 3 trailing rodata bytes (non-4-aligned total length).
         let pure_with_rodata = [0xc0, 0x03, 0x5f, 0xd6, b'a', b'b', b'c'];
         assert_eq!(check_record_purity(build_record(&pure_with_rodata, None).as_slice()), Ok(()));
-        assert_eq!(check_record_purity(build_record(&pure_with_rodata, Some("blaze_poll_page")).as_slice()), Ok(()));
-        assert_eq!(check_record_purity(build_record(&pure_with_rodata, Some("clock_gettime")).as_slice()), Err(NotKept::Clock));
-        assert_eq!(check_record_purity(build_record(&pure_with_rodata, Some("open")).as_slice()), Err(NotKept::Foreign));
+        assert_eq!(
+            check_record_purity(
+                build_record(&pure_with_rodata, Some("blaze_poll_page")).as_slice()
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check_record_purity(build_record(&pure_with_rodata, Some("clock_gettime")).as_slice()),
+            Err(NotKept::Clock)
+        );
+        assert_eq!(
+            check_record_purity(build_record(&pure_with_rodata, Some("open")).as_slice()),
+            Err(NotKept::Foreign)
+        );
 
         // `mrs x11, tpidrro_el0` (macOS TLS) + `mrs x11, tpidr_el0` (Linux TLS) + `ret`
         let mut tls_code = Vec::new();
@@ -4156,11 +4541,20 @@ mod tests {
         assert_eq!(check_record_purity(build_record(tls_code.as_slice(), None).as_slice()), Ok(()));
 
         // `mrs x0, cntvct_el0` -> Clock
-        assert_eq!(check_record_purity(build_record(&0xD53B_E040u32.to_le_bytes(), None).as_slice()), Err(NotKept::Clock));
+        assert_eq!(
+            check_record_purity(build_record(&0xD53B_E040u32.to_le_bytes(), None).as_slice()),
+            Err(NotKept::Clock)
+        );
         // `mrs x0, rndr` -> Foreign
-        assert_eq!(check_record_purity(build_record(&0xD53B_2400u32.to_le_bytes(), None).as_slice()), Err(NotKept::Foreign));
+        assert_eq!(
+            check_record_purity(build_record(&0xD53B_2400u32.to_le_bytes(), None).as_slice()),
+            Err(NotKept::Foreign)
+        );
         // `svc #0x80` -> Foreign
-        assert_eq!(check_record_purity(build_record(&0xD400_1001u32.to_le_bytes(), None).as_slice()), Err(NotKept::Foreign));
+        assert_eq!(
+            check_record_purity(build_record(&0xD400_1001u32.to_le_bytes(), None).as_slice()),
+            Err(NotKept::Foreign)
+        );
     }
 
     #[test]
@@ -4172,10 +4566,15 @@ mod tests {
             // Pure x86-64 code containing an aligned 4-byte immediate equal to AArch64 `svc #0x80`
             // (`0xd400_1001`) must never trigger AArch64 instruction scanning.
             let mut pure_x86 = Emitted::new();
-            pure_x86.code.extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0x01, 0x10, 0x00, 0xd4, 0xc3]);
+            pure_x86
+                .code
+                .extend_from_slice(&[0x90, 0x90, 0x90, 0xb8, 0x01, 0x10, 0x00, 0xd4, 0xc3]);
             let pure_bytes = encoded(&seal_x86_64(pure_x86).expect("seal pure x86 leaf"));
             assert!(read_record(pure_bytes.as_slice()).expect("read pure x86 leaf").is_x86_64());
-            assert_eq!(check_record_purity_with_grant(pure_bytes.as_slice(), StdPurityGrant::None), Ok(()));
+            assert_eq!(
+                check_record_purity_with_grant(pure_bytes.as_slice(), StdPurityGrant::None),
+                Ok(())
+            );
 
             for (name, why) in [
                 ("__blaze_x86_64_rdtsc", NotKept::Clock),
@@ -4201,9 +4600,13 @@ mod tests {
                     StdPurityGrant::StdFdWrite,
                     StdPurityGrant::StdLinuxTlsDtor,
                 ] {
-                    let error = check_record_purity_with_grant(bytes.as_slice(), grant).expect_err("impure x86 leaf");
+                    let error = check_record_purity_with_grant(bytes.as_slice(), grant)
+                        .expect_err("impure x86 leaf");
                     assert_eq!(error, expected, "{name} under {grant:?}");
-                    assert_eq!(format_purity_detail(error.1).as_str(), std::format!("weak extern `{name}`").as_str());
+                    assert_eq!(
+                        format_purity_detail(error.1).as_str(),
+                        std::format!("weak extern `{name}`").as_str()
+                    );
                 }
 
                 let mut datum = Datum::new(Place::ReadOnly, 8);
@@ -4304,8 +4707,20 @@ mod tests {
         );
 
         // 3. `StdPurityGrant::StdEnvEnviron` permits ONLY `_NSGetEnviron`/`environ`, never `getenv`/`open`/`pcre2_compile_8`/`write`.
-        assert_eq!(check_record_purity_with_grant(build_record("_NSGetEnviron").as_slice(), StdPurityGrant::StdEnvEnviron), Ok(()));
-        assert_eq!(check_record_purity_with_grant(build_record("environ").as_slice(), StdPurityGrant::StdEnvEnviron), Ok(()));
+        assert_eq!(
+            check_record_purity_with_grant(
+                build_record("_NSGetEnviron").as_slice(),
+                StdPurityGrant::StdEnvEnviron
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check_record_purity_with_grant(
+                build_record("environ").as_slice(),
+                StdPurityGrant::StdEnvEnviron
+            ),
+            Ok(())
+        );
         for refused in ["getenv", "CCRandomGenerateBytes", "write", "open", "pcre2_compile_8"] {
             let rec = build_record(refused);
             assert_eq!(
@@ -4316,8 +4731,20 @@ mod tests {
         }
 
         // 4. `StdPurityGrant::StdFdWrite` permits ONLY `write`/`writev`, never `open`/`read`/`_NSGetEnviron`/`pcre2_compile_8`.
-        assert_eq!(check_record_purity_with_grant(build_record("write").as_slice(), StdPurityGrant::StdFdWrite), Ok(()));
-        assert_eq!(check_record_purity_with_grant(build_record("writev").as_slice(), StdPurityGrant::StdFdWrite), Ok(()));
+        assert_eq!(
+            check_record_purity_with_grant(
+                build_record("write").as_slice(),
+                StdPurityGrant::StdFdWrite
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check_record_purity_with_grant(
+                build_record("writev").as_slice(),
+                StdPurityGrant::StdFdWrite
+            ),
+            Ok(())
+        );
         for refused in ["open", "openat", "read", "_NSGetEnviron", "pcre2_compile_8"] {
             let rec = build_record(refused);
             assert_eq!(
@@ -4332,11 +4759,16 @@ mod tests {
         //    reject weak extern `__cxa_thread_atexit_impl`.
         let weak_tls_dtor = build_weak_record("__cxa_thread_atexit_impl");
         assert_eq!(
-            check_record_purity_with_grant(weak_tls_dtor.as_slice(), StdPurityGrant::StdLinuxTlsDtor),
+            check_record_purity_with_grant(
+                weak_tls_dtor.as_slice(),
+                StdPurityGrant::StdLinuxTlsDtor
+            ),
             Ok(()),
             "StdLinuxTlsDtor must permit weak extern `__cxa_thread_atexit_impl`"
         );
-        for other_grant in [StdPurityGrant::None, StdPurityGrant::StdEnvEnviron, StdPurityGrant::StdFdWrite] {
+        for other_grant in
+            [StdPurityGrant::None, StdPurityGrant::StdEnvEnviron, StdPurityGrant::StdFdWrite]
+        {
             assert_eq!(
                 check_record_purity_with_grant(weak_tls_dtor.as_slice(), other_grant),
                 Err((NotKept::Untraced, PurityDetail::WeakOutside("__cxa_thread_atexit_impl"))),
@@ -4375,7 +4807,16 @@ mod tests {
         // 1. Exact match: both closed and workspace verified pairs load.
         let mut loaded_closed = Set::with_hasher(FixedState::default());
         let mut loaded_ws = Set::with_hasher(FixedState::default());
-        assert_eq!(decode_verified_status(bytes.as_slice(), suite_a, closed_a, &mut loaded_closed, &mut loaded_ws), VerifiedDecode::Loaded(2, 1));
+        assert_eq!(
+            decode_verified_status(
+                bytes.as_slice(),
+                suite_a,
+                closed_a,
+                &mut loaded_closed,
+                &mut loaded_ws
+            ),
+            VerifiedDecode::Loaded(2, 1)
+        );
         assert!(loaded_closed.contains(&([1u8; 32], [2u8; 32])));
         assert!(loaded_closed.contains(&([3u8; 32], [4u8; 32])));
         assert!(loaded_ws.contains(&([5u8; 32], [6u8; 32])));
@@ -4385,18 +4826,33 @@ mod tests {
         let mut after_ws_closed = Set::with_hasher(FixedState::default());
         let mut after_ws_ws = Set::with_hasher(FixedState::default());
         assert_eq!(
-            decode_verified_status(bytes.as_slice(), suite_edited, closed_a, &mut after_ws_closed, &mut after_ws_ws),
+            decode_verified_status(
+                bytes.as_slice(),
+                suite_edited,
+                closed_a,
+                &mut after_ws_closed,
+                &mut after_ws_ws
+            ),
             VerifiedDecode::Loaded(2, 0),
         );
         assert!(after_ws_closed.contains(&([1u8; 32], [2u8; 32])));
         assert!(after_ws_closed.contains(&([3u8; 32], [4u8; 32])));
-        assert!(after_ws_ws.is_empty(), "workspace edit must invalidate workspace verified entries");
+        assert!(
+            after_ws_ws.is_empty(),
+            "workspace edit must invalidate workspace verified entries"
+        );
 
         // 3. Planted control: changing `closed_crates_digest` invalidates BOTH closed and workspace entries.
         let mut stale_closed = Set::with_hasher(FixedState::default());
         let mut stale_ws = Set::with_hasher(FixedState::default());
         assert_eq!(
-            decode_verified_status(bytes.as_slice(), suite_a, closed_moved, &mut stale_closed, &mut stale_ws),
+            decode_verified_status(
+                bytes.as_slice(),
+                suite_a,
+                closed_moved,
+                &mut stale_closed,
+                &mut stale_ws
+            ),
             VerifiedDecode::StaleCertificate,
         );
         assert!(stale_closed.is_empty());
@@ -4421,14 +4877,19 @@ mod tests {
 
     #[test]
     fn only_an_absent_pass_slot_is_a_miss() {
-        use blaze_cas::plain::Settings;
-        use blaze_core::FileName;
-        use blaze_cas::storage::StoreIo as Sim;
-        use blaze_run::result::Passed;
         use crate::store::plain_place::{Facts, config, open};
+        use blaze_cas::plain::Settings;
+        use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
+        use blaze_run::result::Passed;
 
         let alloc = std::alloc::Global;
-        let cfg = config(FileName::new("store").expect("a store name"), &Settings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
+        let cfg = config(
+            FileName::new("store").expect("a store name"),
+            &Settings::default(),
+            Facts { boot: Some(1), nonce: 1 },
+            alloc,
+        );
         let lent = open(Sim::simulated(42), cfg, alloc).unwrap();
         let test = TestId([7; 32]);
         let address = Address([1; 32]);
@@ -4442,7 +4903,11 @@ mod tests {
         let key = result_slot_key(broken, Slot::Pass);
         let _put = lent.put(&key, Namespace::LOCAL, TestRun::TAG, b"bad").unwrap();
         match read_pass(&lent, test, broken) {
-            Err(RunError::ResultRecord { test: id, slot: Slot::Pass, why: result::ResultError::Short { len: 3, .. } }) => assert_eq!(id, test),
+            Err(RunError::ResultRecord {
+                test: id,
+                slot: Slot::Pass,
+                why: result::ResultError::Short { len: 3, .. },
+            }) => assert_eq!(id, test),
             other => panic!("expected a truncated pass record, got {other:?}"),
         }
 
@@ -4455,7 +4920,9 @@ mod tests {
             let key = result_slot_key(at, Slot::Pass);
             let _put = lent.put(&key, Namespace::LOCAL, tag, payload).unwrap();
             match read_pass(&lent, test, at) {
-                Err(RunError::ResultMisfiled { test: id, slot: Slot::Pass }) => assert_eq!(id, test),
+                Err(RunError::ResultMisfiled { test: id, slot: Slot::Pass }) => {
+                    assert_eq!(id, test)
+                }
                 other => panic!("expected a misfiled pass, got {other:?}"),
             }
         }
@@ -4469,13 +4936,18 @@ mod tests {
     /// (what `TestCache::load_verified` did before) fails the second assertion.
     #[test]
     fn a_verified_record_that_does_not_decode_is_refused_not_a_miss() {
-        use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
-        use blaze_cas::storage::StoreIo as Sim;
         use crate::store::plain_place::{Facts, config, open};
+        use blaze_cas::plain::Settings as StoreSettings;
+        use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
 
         let alloc = std::alloc::Global;
-        let cfg = config(FileName::new("store").expect("a store name"), &StoreSettings::default(), Facts { boot: Some(1), nonce: 1 }, alloc);
+        let cfg = config(
+            FileName::new("store").expect("a store name"),
+            &StoreSettings::default(),
+            Facts { boot: Some(1), nonce: 1 },
+            alloc,
+        );
         let lent = open(Sim::simulated(41), cfg, alloc).unwrap();
         let id = ContentId([0x5a; 32]);
         let cert = [0xa1; 32];
@@ -4495,7 +4967,10 @@ mod tests {
         let _pointed = lent.point(TestIndex::TAG, &verified_ptr_key(id), &junk_key).unwrap();
         match read_verified(&lent, id, cert, cert, &mut closed, &mut ws) {
             Err(CacheError::Corrupt(_)) => {}
-            other => panic!("a record that does not decode must be refused, not read as nothing verified: {:?}", other.map(|read| read.is_some())),
+            other => panic!(
+                "a record that does not decode must be refused, not read as nothing verified: {:?}",
+                other.map(|read| read.is_some())
+            ),
         }
 
         let mut good = Vec::new();
@@ -4505,7 +4980,9 @@ mod tests {
         let _pointed = lent.point(TestIndex::TAG, &verified_ptr_key(id), &good_key).unwrap();
         match read_verified(&lent, id, cert, cert, &mut closed, &mut ws) {
             Ok(Some(VerifiedRead { loaded: (1, 0), .. })) => {}
-            Ok(Some(VerifiedRead { loaded, .. })) => panic!("a well-formed record loaded {loaded:?}, not its one closed pair"),
+            Ok(Some(VerifiedRead { loaded, .. })) => {
+                panic!("a well-formed record loaded {loaded:?}, not its one closed pair")
+            }
             Ok(None) => panic!("a well-formed record under today's certificate read as a miss"),
             Err(why) => panic!("a well-formed record refused: {why}"),
         }
@@ -4531,7 +5008,10 @@ mod tests {
         assert_eq!(check_datum_purity(&build_datum(None)), Ok(()));
         assert_eq!(check_datum_purity(&build_datum(Some("memcpy"))), Ok(()));
         assert_eq!(check_datum_purity(&build_datum(Some("clock_gettime"))), Err(NotKept::Clock));
-        assert_eq!(check_datum_purity(&build_datum(Some("secp256k1_ecdsa_verify"))), Err(NotKept::Foreign));
+        assert_eq!(
+            check_datum_purity(&build_datum(Some("secp256k1_ecdsa_verify"))),
+            Err(NotKept::Foreign)
+        );
     }
 
     #[test]
@@ -4616,7 +5096,10 @@ mod tests {
         raw.extend_from_slice(&STATE_MAGIC);
         raw.extend_from_slice(&1u32.to_le_bytes());
         raw.extend_from_slice(&0u32.to_le_bytes());
-        assert!(decode_suite_state(&raw).is_none(), "v1 SuiteState must be rejected so v3 rebuilds cleanly");
+        assert!(
+            decode_suite_state(&raw).is_none(),
+            "v1 SuiteState must be rejected so v3 rebuilds cleanly"
+        );
     }
 
     #[test]
@@ -4626,11 +5109,15 @@ mod tests {
         raw.extend_from_slice(&2u32.to_le_bytes());
         // Full 152-byte v2 header with 0 fns, 0 results, 0 closed crates.
         raw.extend_from_slice(&[0u8; 32 * 4 + 4 * 4]);
-        assert!(decode_suite_state(&raw).is_none(), "v2 SuiteState must be rejected so v3 rebuilds cleanly");
+        assert!(
+            decode_suite_state(&raw).is_none(),
+            "v2 SuiteState must be rejected so v3 rebuilds cleanly"
+        );
     }
 
     #[test]
-    fn verified_cache_split_preserves_closed_across_cert_edits_and_invalidates_on_closed_digest_change() {
+    fn verified_cache_split_preserves_closed_across_cert_edits_and_invalidates_on_closed_digest_change()
+     {
         let closed_pair = ([0x11; 32], [0x22; 32]);
         let ws_pair = ([0x33; 32], [0x44; 32]);
         let cert1 = [0xa1; 32];
@@ -4644,21 +5131,41 @@ mod tests {
         // 1. Exact cert + closed_digest: loads BOTH closed and workspace pairs.
         let mut cache_same = VerifiedCache::new();
         assert_eq!(
-            decode_verified_status(&encoded, cert1, closed_digest1, &mut cache_same.closed, &mut cache_same.workspace),
+            decode_verified_status(
+                &encoded,
+                cert1,
+                closed_digest1,
+                &mut cache_same.closed,
+                &mut cache_same.workspace
+            ),
             VerifiedDecode::Loaded(1, 1),
         );
-        assert!(cache_same.contains(CodeKey(ContentId(closed_pair.0)), CodeKey(ContentId(closed_pair.1))));
+        assert!(
+            cache_same
+                .contains(CodeKey(ContentId(closed_pair.0)), CodeKey(ContentId(closed_pair.1)))
+        );
         assert!(cache_same.contains(CodeKey(ContentId(ws_pair.0)), CodeKey(ContentId(ws_pair.1))));
 
         // 2. Workspace edit (cert changed, closed_digest unchanged): closed pair SURVIVES,
         // workspace pair is DISCARDED, and closed_contents contains ONLY closed_pair.1.
         let mut cache_ws_edit = VerifiedCache::new();
         assert_eq!(
-            decode_verified_status(&encoded, cert2, closed_digest1, &mut cache_ws_edit.closed, &mut cache_ws_edit.workspace),
+            decode_verified_status(
+                &encoded,
+                cert2,
+                closed_digest1,
+                &mut cache_ws_edit.closed,
+                &mut cache_ws_edit.workspace
+            ),
             VerifiedDecode::Loaded(1, 0),
         );
-        assert!(cache_ws_edit.contains(CodeKey(ContentId(closed_pair.0)), CodeKey(ContentId(closed_pair.1))));
-        assert!(!cache_ws_edit.contains(CodeKey(ContentId(ws_pair.0)), CodeKey(ContentId(ws_pair.1))));
+        assert!(
+            cache_ws_edit
+                .contains(CodeKey(ContentId(closed_pair.0)), CodeKey(ContentId(closed_pair.1)))
+        );
+        assert!(
+            !cache_ws_edit.contains(CodeKey(ContentId(ws_pair.0)), CodeKey(ContentId(ws_pair.1)))
+        );
         let contents = cache_ws_edit.closed_contents();
         assert!(contents.contains(&closed_pair.1));
         assert!(!contents.contains(&ws_pair.1));
@@ -4666,7 +5173,13 @@ mod tests {
         // 3. Invalidation control (closed_digest changed): BOTH closed and workspace are rejected.
         let mut cache_stale = VerifiedCache::new();
         assert_eq!(
-            decode_verified_status(&encoded, cert1, closed_digest2, &mut cache_stale.closed, &mut cache_stale.workspace),
+            decode_verified_status(
+                &encoded,
+                cert1,
+                closed_digest2,
+                &mut cache_stale.closed,
+                &mut cache_stale.workspace
+            ),
             VerifiedDecode::StaleCertificate,
         );
         assert!(cache_stale.closed.is_empty());
@@ -4675,13 +5188,13 @@ mod tests {
 
     #[test]
     fn test_cache_commit_and_save_verified_keep_code_records_across_gc() {
-        use core::time::Duration;
-        use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
-        use blaze_core::FileName;
-        use blaze_cas::storage::StoreIo as Sim;
-        use blaze_ladder::code_records::{CodeClass, CodeStore, entry_of};
-        use blaze_cli_store_ops::code_store::HomeCodeStore;
         use crate::store::plain_place::{Facts, after_answer, config, open};
+        use blaze_cas::plain::{GRACE_NS, LEASE_NS, Liveness, Settings as StoreSettings};
+        use blaze_cas::storage::StoreIo as Sim;
+        use blaze_cli_store_ops::code_store::HomeCodeStore;
+        use blaze_core::FileName;
+        use blaze_ladder::code_records::{CodeClass, CodeStore, entry_of};
+        use core::time::Duration;
 
         let run_case = |pin_code: bool| -> (usize, usize, usize) {
             let alloc = std::alloc::Global;
@@ -4695,7 +5208,8 @@ mod tests {
                 cfg.liveness = Liveness::Reached;
                 open(sim, cfg, alloc).expect("open store")
             };
-            let code_key = |tag: &'static str, n: u32| CodeKey(ContentId::of(tag, &n.to_le_bytes()));
+            let code_key =
+                |tag: &'static str, n: u32| CodeKey(ContentId::of(tag, &n.to_le_bytes()));
             let payload = |n: u32| -> std::vec::Vec<u8> {
                 (0..1024).map(|i| n.wrapping_mul(131).wrapping_add(i).to_le_bytes()[0]).collect()
             };
@@ -4786,12 +5300,20 @@ mod tests {
                 // Control (rule 23): pre-fix behavior that pinned ONLY `[vptr_key, vstate_key]`
                 // without pinning any code records.
                 let mut vbytes: Vec<u8> = Vec::new();
-                encode_verified([0x55; 32], [0x66; 32], closed_pairs.as_slice(), ws_pairs.as_slice(), &mut vbytes);
+                encode_verified(
+                    [0x55; 32],
+                    [0x66; 32],
+                    closed_pairs.as_slice(),
+                    ws_pairs.as_slice(),
+                    &mut vbytes,
+                );
                 let vstate_key = CasKey(ContentId::of(VERIFIED_STATE_DOMAIN, vbytes.as_slice()));
                 let vptr_key = verified_ptr_key(suite_id);
-                lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice()).expect("put vstate");
+                lent.put(&vstate_key, Namespace::LOCAL, TestIndex::TAG, vbytes.as_slice())
+                    .expect("put vstate");
                 lent.point(TestIndex::TAG, &vptr_key, &vstate_key).expect("point vptr");
-                roots::keep_test_suite(&lent, &suite_id, &[vptr_key, vstate_key]).expect("pre-fix root");
+                roots::keep_test_suite(&lent, &suite_id, &[vptr_key, vstate_key])
+                    .expect("pre-fix root");
             }
 
             after_answer(&lent, 0).expect("commit lent");
@@ -4812,18 +5334,23 @@ mod tests {
             let codes = HomeCodeStore::new(&verify);
             let mut ws_hits = 0usize;
             for i in 0..6u32 {
-                if entry_of(&codes, code_key("test ws prog key", i)).expect("read ws") == Some(payload(i).as_slice()) {
+                if entry_of(&codes, code_key("test ws prog key", i)).expect("read ws")
+                    == Some(payload(i).as_slice())
+                {
                     ws_hits += 1;
                 }
             }
             let mut tc_hits = 0usize;
             for i in 100..104u32 {
-                if entry_of(&codes, code_key("test tc key", i)).expect("read tc") == Some(payload(i).as_slice()) {
+                if entry_of(&codes, code_key("test tc key", i)).expect("read tc")
+                    == Some(payload(i).as_slice())
+                {
                     tc_hits += 1;
                 }
             }
             let special_hit = usize::from(
-                entry_of(&codes, special_key).expect("read special") == Some(special_bytes.as_slice()),
+                entry_of(&codes, special_key).expect("read special")
+                    == Some(special_bytes.as_slice()),
             );
             (ws_hits, tc_hits, special_hit)
         };
@@ -4846,7 +5373,6 @@ mod tests {
         dirs: &'a [(&'a str, &'a [&'a str])],
         envs: &'a [(&'a str, &'a str)],
         bins: &'a [(&'a str, [u8; 32])],
-
     }
 
     impl ReadSource for MemReadSource<'_> {
@@ -4861,7 +5387,8 @@ mod tests {
                     Some(digest_file_stat(found))
                 }
                 ReadKind::DirListing => {
-                    let found = self.dirs.iter().find(|(p, _)| *p == target).map(|(_, entries)| *entries);
+                    let found =
+                        self.dirs.iter().find(|(p, _)| *p == target).map(|(_, entries)| *entries);
                     Some(digest_dir_listing(found))
                 }
                 ReadKind::EnvVar => {
@@ -4881,11 +5408,8 @@ mod tests {
     fn test_builder_for_cache() -> Builder {
         let producer = blaze_ids::producer::Producers::for_tests(b"test_cache v2")
             .get::<blaze_ids::producer::CodeBuilder>();
-        let isa = blaze_emit::Isa {
-            arch: blaze_emit::Arch::Arm64,
-            os: blaze_emit::Os::MacOs,
-            lse: true,
-        };
+        let isa =
+            blaze_emit::Isa { arch: blaze_emit::Arch::Arm64, os: blaze_emit::Os::MacOs, lse: true };
         let Ok(builder) = crate::run_parent::builder_for(
             "2024",
             blaze_ladder::run::OverflowChecks::On,
@@ -4907,19 +5431,20 @@ mod tests {
     ///     share the global pass record.
     #[test]
     fn two_worktrees_share_empty_capture_pass_without_two_values_or_head_clobber() {
+        use crate::store::plain_place::{Facts, after_answer, config, open};
         use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
         use blaze_run::CheckoutKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
-        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = std::alloc::Global;
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store name") };
-            let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
+            let cfg =
+                config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open store") };
             lent
         };
@@ -4939,11 +5464,23 @@ mod tests {
         let slot_key = result_slot_key(address, Slot::Pass);
 
         // Worktree A encodes & puts pass with CheckoutKey(0xAA), micros=123.
-        let Ok(bytes_a) = Verdict::Pass(Passed { run: CheckoutKey([0xAA; 32]), micros: 123, kept: Ok(()), output: None }).encode() else {
+        let Ok(bytes_a) = Verdict::Pass(Passed {
+            run: CheckoutKey([0xAA; 32]),
+            micros: 123,
+            kept: Ok(()),
+            output: None,
+        })
+        .encode() else {
             panic!("encode wt_a pass");
         };
         // Worktree B encodes & puts pass with CheckoutKey(0xBB), micros=999_999.
-        let Ok(bytes_b) = Verdict::Pass(Passed { run: CheckoutKey([0xBB; 32]), micros: 999_999, kept: Ok(()), output: None }).encode() else {
+        let Ok(bytes_b) = Verdict::Pass(Passed {
+            run: CheckoutKey([0xBB; 32]),
+            micros: 999_999,
+            kept: Ok(()),
+            output: None,
+        })
+        .encode() else {
             panic!("encode wt_b pass");
         };
         assert_eq!(bytes_a.len(), result::PASS_LEN);
@@ -4955,13 +5492,26 @@ mod tests {
 
         // Commit distinct per-checkout heads (`wt_a` has micros=123, `wt_b` has micros=999_999).
         let asks = [Ask::Fn(fn_sym)];
-        let Ok(head_a) = encode_head(&[HeadRow { test: test_id, last: Last::Passed { address }, micros: 123, asks: &asks }], &[]) else {
+        let Ok(head_a) = encode_head(
+            &[HeadRow { test: test_id, last: Last::Passed { address }, micros: 123, asks: &asks }],
+            &[],
+        ) else {
             panic!("head_a");
         };
-        let Ok(head_b) = encode_head(&[HeadRow { test: test_id, last: Last::Passed { address }, micros: 999_999, asks: &asks }], &[]) else {
+        let Ok(head_b) = encode_head(
+            &[HeadRow {
+                test: test_id,
+                last: Last::Passed { address },
+                micros: 999_999,
+                asks: &asks,
+            }],
+            &[],
+        ) else {
             panic!("head_b");
         };
-        let Ok(postings) = encode_postings(&[(Ask::Fn(fn_sym), test_id)]) else { panic!("postings") };
+        let Ok(postings) = encode_postings(&[(Ask::Fn(fn_sym), test_id)]) else {
+            panic!("postings")
+        };
 
         let commit_head = |checkout: CheckoutHash, head_bytes: &[u8]| {
             let mut slot = SuiteSlot {
@@ -5022,8 +5572,12 @@ mod tests {
         // Reopen and prove BOTH worktrees kept their own independent heads (`micros` preserved!)
         // while reading the exact same shared pass record.
         let lent2 = open_store(lent.into_store().into_driver(), 2);
-        let Ok(Some(loaded_a)) = load_suite_state(&lent2, wt_a, suite) else { panic!("wt_a head missing") };
-        let Ok(Some(loaded_b)) = load_suite_state(&lent2, wt_b, suite) else { panic!("wt_b head missing") };
+        let Ok(Some(loaded_a)) = load_suite_state(&lent2, wt_a, suite) else {
+            panic!("wt_a head missing")
+        };
+        let Ok(Some(loaded_b)) = load_suite_state(&lent2, wt_b, suite) else {
+            panic!("wt_b head missing")
+        };
         assert_eq!(loaded_a.head.row(test_id).map(|r| r.kept.micros), Some(123));
         assert_eq!(loaded_b.head.row(test_id).map(|r| r.kept.micros), Some(999_999));
         let Ok(Some(pass_lend)) = lent2.get(&slot_key) else { panic!("shared pass missing") };
@@ -5041,19 +5595,20 @@ mod tests {
     /// (d) Impure `NotKept::Clock` (`CLOCK_REALTIME`) refuses filing and always reruns.
     #[test]
     fn read_catalog_invalidates_only_reading_test_catches_planted_bug_and_clock_is_not_kept() {
+        use crate::run_names::TestRows;
+        use crate::store::plain_place::{Facts, after_answer, config, open};
         use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::{FileError, Passed};
-        use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = std::alloc::Global;
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store name") };
-            let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
+            let cfg =
+                config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open store") };
             lent
         };
@@ -5086,7 +5641,12 @@ mod tests {
             expose_bins: false,
         };
         let digests = SuiteDigests { suite_cert: [0x11; 32], closed_crates_digest: [0x22; 32] };
-        let specs = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(digests), grants_digest: grants_digest(None) }];
+        let specs = [crate::test_drive::SuiteSpec {
+            unit,
+            builder,
+            digests: Some(digests),
+            grants_digest: grants_digest(None),
+        }];
         let cert = crate::start_list::Certificate::for_tests([0x11; 32]);
         let tools_digest = [0x33; 32];
         let checkout = CheckoutHash::of_path("/work/wt-reads");
@@ -5135,26 +5695,46 @@ mod tests {
         cache1.record_reads(
             SuiteId(0),
             &[
-                RecordedRead { kind: ReadKind::FileBytes, target: { str::to_owned("tests/data.json") } },
+                RecordedRead {
+                    kind: ReadKind::FileBytes,
+                    target: { str::to_owned("tests/data.json") },
+                },
                 RecordedRead { kind: ReadKind::EnvVar, target: { str::to_owned("FIXTURE_MODE") } },
             ],
         );
         let mut reader_digests = Vec::new();
         let (addr_reader_v1, _) = {
-            cache1.answer(SuiteId(0), test_reader, &[fn_reader], &[r_file, r_env], &mut reader_digests).expect("answer test_reader")
+            cache1
+                .answer(
+                    SuiteId(0),
+                    test_reader,
+                    &[fn_reader],
+                    &[r_file, r_env],
+                    &mut reader_digests,
+                )
+                .expect("answer test_reader")
         };
         assert_eq!(reader_digests.len(), 2, "both read digests must be answered");
         let mut pure_digests = Vec::new();
         let (addr_pure, _) = {
-            cache1.answer(SuiteId(0), test_pure, &[fn_pure], &[], &mut pure_digests).expect("answer test_pure")
+            cache1
+                .answer(SuiteId(0), test_pure, &[fn_pure], &[], &mut pure_digests)
+                .expect("answer test_pure")
         };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("encode pass") };
-        cache1.file(SuiteId(0), test_reader, addr_reader_v1, Slot::Pass, pass_bytes.as_slice()).unwrap();
+        cache1
+            .file(SuiteId(0), test_reader, addr_reader_v1, Slot::Pass, pass_bytes.as_slice())
+            .unwrap();
         cache1.file(SuiteId(0), test_pure, addr_pure, Slot::Pass, pass_bytes.as_slice()).unwrap();
 
         // Impure CLOCK_REALTIME test is refused by `result::file` and stored as `Last::NotKept(NotKept::Clock)`.
         assert_eq!(
-            result::file(test_clock, Address([0x99; 32]), &AtAddress::EMPTY, &Verdict::Pass(Passed::canonical(Err(NotKept::Clock)))),
+            result::file(
+                test_clock,
+                Address([0x99; 32]),
+                &AtAddress::EMPTY,
+                &Verdict::Pass(Passed::canonical(Err(NotKept::Clock)))
+            ),
             Err(FileError::NotKept { test: test_clock, why: NotKept::Clock }),
         );
 
@@ -5163,23 +5743,36 @@ mod tests {
         let clock_asks = [Ask::Fn(fn_clock)];
         let Ok(head_bytes) = encode_head(
             &[
-                HeadRow { test: test_reader, last: Last::Passed { address: addr_reader_v1 }, micros: 10, asks: &reader_asks },
-                HeadRow { test: test_pure, last: Last::Passed { address: addr_pure }, micros: 5, asks: &pure_asks },
-                HeadRow { test: test_clock, last: Last::NotKept(NotKept::Clock), micros: 7, asks: &clock_asks },
+                HeadRow {
+                    test: test_reader,
+                    last: Last::Passed { address: addr_reader_v1 },
+                    micros: 10,
+                    asks: &reader_asks,
+                },
+                HeadRow {
+                    test: test_pure,
+                    last: Last::Passed { address: addr_pure },
+                    micros: 5,
+                    asks: &pure_asks,
+                },
+                HeadRow {
+                    test: test_clock,
+                    last: Last::NotKept(NotKept::Clock),
+                    micros: 7,
+                    asks: &clock_asks,
+                },
             ],
             reader_digests.as_slice(),
         ) else {
             panic!("encode head");
         };
-        let Ok(post_bytes) = encode_postings(
-            &[
-                (Ask::Fn(fn_reader), test_reader),
-                (Ask::Read(r_file), test_reader),
-                (Ask::Read(r_env), test_reader),
-                (Ask::Fn(fn_pure), test_pure),
-                (Ask::Fn(fn_clock), test_clock),
-            ],
-        ) else {
+        let Ok(post_bytes) = encode_postings(&[
+            (Ask::Fn(fn_reader), test_reader),
+            (Ask::Read(r_file), test_reader),
+            (Ask::Read(r_env), test_reader),
+            (Ask::Fn(fn_pure), test_pure),
+            (Ask::Fn(fn_clock), test_clock),
+        ]) else {
             panic!("encode postings");
         };
         cache1.head(SuiteId(0), head_bytes.as_slice()).unwrap();
@@ -5206,13 +5799,24 @@ mod tests {
             OpenOpts { checkout, changed_items: None, reads: &src_v2, plant: TestCachePlant::None },
         )
         .expect("open_with v2");
-        assert_eq!(moved2.as_slice(), &[Ask::Read(r_file)], "only edited fixture file ask must move");
+        assert_eq!(
+            moved2.as_slice(),
+            &[Ask::Read(r_file)],
+            "only edited fixture file ask must move"
+        );
         let mut affected = blaze_run::guarded::GuardedVec::new();
         postings2[0].tests_of(Ask::Read(r_file), &mut affected);
-        assert_eq!(affected.as_slice(), &[test_reader], "only reading test is affected by fixture edit");
+        assert_eq!(
+            affected.as_slice(),
+            &[test_reader],
+            "only reading test is affected by fixture edit"
+        );
         assert!(!cache2.look(SuiteId(0), test_reader).unwrap(), "edited fixture misses BZTR cache");
         assert!(cache2.look(SuiteId(0), test_pure).unwrap(), "pure sibling stays cached");
-        assert_eq!(heads2[0].row(test_clock).map(|r| r.kept.last), Some(Last::NotKept(NotKept::Clock)));
+        assert_eq!(
+            heads2[0].row(test_clock).map(|r| r.kept.last),
+            Some(Last::NotKept(NotKept::Clock))
+        );
 
         // 3. Edit `FIXTURE_MODE` env var -> ONLY `r_env` moves -> `test_reader` misses.
         let src_env_v2 = MemReadSource {
@@ -5228,7 +5832,12 @@ mod tests {
             &empty_ids,
             &cert,
             tools_digest,
-            OpenOpts { checkout, changed_items: None, reads: &src_env_v2, plant: TestCachePlant::None },
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &src_env_v2,
+                plant: TestCachePlant::None,
+            },
         )
         .expect("open_with env_v2");
         assert_eq!(moved_env.as_slice(), &[Ask::Read(r_env)]);
@@ -5253,7 +5862,14 @@ mod tests {
         let addr_planted_v1 = compute_address(test_reader, &[(fn_reader, [0xC1; 32])], &[]);
         let ok_pass = Verdict::Pass(Passed::KEPT).encode();
         if let Ok(bytes) = ok_pass {
-            lent2.put(&result_slot_key(addr_planted_v1, Slot::Pass), Namespace::LOCAL, TestRun::TAG, bytes.as_slice()).unwrap();
+            lent2
+                .put(
+                    &result_slot_key(addr_planted_v1, Slot::Pass),
+                    Namespace::LOCAL,
+                    TestRun::TAG,
+                    bytes.as_slice(),
+                )
+                .unwrap();
         }
         let (cache_planted, _, _, _) = TestCache::open_with(
             &lent2,
@@ -5261,7 +5877,12 @@ mod tests {
             &empty_ids,
             &cert,
             tools_digest,
-            OpenOpts { checkout, changed_items: None, reads: &src_v2, plant: TestCachePlant::IgnoreReadDigest },
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &src_v2,
+                plant: TestCachePlant::IgnoreReadDigest,
+            },
         )
         .expect("open_with planted");
         assert!(
@@ -5275,22 +5896,22 @@ mod tests {
     /// ONLY 1 function (instead of all 64!), and catches `TestCachePlant::SkipChangedItemIndex`.
     #[test]
     fn suite_certificate_delta_rehashes_only_touched_fns() {
+        use crate::run_ids::{
+            Answer as IdsAnswer, Asked as IdsAsked, BodyFacts, BodyReads, BodyScratch, ByNeed,
+            Checked, CrateTable, Most, Place, Proof, ProofFold, ReadableRunIds, ReadsFrom,
+            RunIdsError, Seen, Today, Unread, WorkspaceBody,
+        };
+        use crate::run_names::TestRows;
+        use crate::store::plain_place::{Facts, after_answer, config, open};
         use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
         use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
         use blaze_toolchain::ToolchainId;
-        use crate::run_ids::{
-            Answer as IdsAnswer, Asked as IdsAsked, BodyFacts, BodyReads, BodyScratch, ByNeed, Checked,
-            CrateTable, Most, Place, Proof, ProofFold, ReadableRunIds, ReadsFrom, RunIdsError, Seen, Today, Unread,
-            WorkspaceBody,
-        };
-        use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         const S0: u8 = 0x51;
         const N_FNS: usize = 64;
@@ -5309,10 +5930,18 @@ mod tests {
 
         struct OneCrate;
         impl CrateTable<'static> for OneCrate {
-            fn len(&self) -> usize { 1 }
-            fn key(&self, _at: usize) -> CrateItemKey { CrateItemKey(ContentId([S0; 32])) }
-            fn name(&self, _at: usize) -> &'static str { "big_suite" }
-            fn place(&self, _at: usize) -> Place { Place::Checkout }
+            fn len(&self) -> usize {
+                1
+            }
+            fn key(&self, _at: usize) -> CrateItemKey {
+                CrateItemKey(ContentId([S0; 32]))
+            }
+            fn name(&self, _at: usize) -> &'static str {
+                "big_suite"
+            }
+            fn place(&self, _at: usize) -> Place {
+                Place::Checkout
+            }
             fn each_dep(&self, _at: usize, _each: &mut dyn FnMut(usize)) {}
         }
         struct StandingProofs;
@@ -5358,7 +5987,8 @@ mod tests {
         }
 
         let alloc = std::alloc::Global;
-        let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
+        let tools: [Tool; blaze_drive::key::KINDS] =
+            core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
         let td = tools_digest(&tools);
         let builder = test_builder_for_cache();
         let proofs = StandingProofs;
@@ -5392,10 +6022,22 @@ mod tests {
                 }
             }
             let mut ans = CleanAns;
-            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, storage) else {
+            let Ok(raw) = RunIds::new(
+                ToolchainId(blaze_toolchain::PINNED.0),
+                &OneCrate,
+                tools,
+                bodies.as_slice(),
+                &[],
+                &mut ans,
+                None,
+                Most::USUAL,
+                storage,
+            ) else {
                 panic!("RunIds::new");
             };
-            let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else { panic!("reading") };
+            let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else {
+                panic!("reading")
+            };
             ids
         }
 
@@ -5405,7 +6047,8 @@ mod tests {
 
         let open_store = |sim: Sim, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
-            let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
+            let cfg =
+                config(name, &StoreSettings::default(), Facts { boot: Some(1), nonce }, alloc);
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
@@ -5443,7 +6086,12 @@ mod tests {
             &ids1,
             &cert1,
             td,
-            OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
         )
         .expect("open_with csr1");
         let mut asks_storage: Vec<[Ask; 1]> = { Vec::with_capacity(N_FNS) };
@@ -5457,12 +6105,18 @@ mod tests {
             sym_b[1] = u8::try_from(i).unwrap_or(0);
             let sym = FnName(sym_b);
             let iname = inst_name(item);
-            let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer).map(|k| k.0.0) else {
+            let Some(ck) =
+                instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer)
+                    .map(|k| k.0.0)
+            else {
                 panic!("instance_key {i}");
             };
             let mut name_vec = { Vec::with_capacity(iname.len()) };
             name_vec.extend_from_slice(&iname);
-            cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }]);
+            cache1.record_entered(
+                SuiteId(0),
+                &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }],
+            );
             let mut tid_b = [0u8; 32];
             tid_b[0] = 0xE0;
             tid_b[1] = u8::try_from(i).unwrap_or(0);
@@ -5483,11 +6137,19 @@ mod tests {
             let sym = FnName(sym_b);
             let item = item_of(i);
             let iname = inst_name(item);
-            let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer).map(|k| k.0.0) else {
+            let Some(ck) =
+                instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer)
+                    .map(|k| k.0.0)
+            else {
                 panic!("ck2");
             };
             let addr = compute_address(tid, &[(sym, ck)], &[]);
-            head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &asks_storage[i] });
+            head_rows.push(HeadRow {
+                test: tid,
+                last: Last::Passed { address: addr },
+                micros: 1,
+                asks: &asks_storage[i],
+            });
         }
         let Ok(hbytes) = encode_head(head_rows.as_slice(), &[]) else { panic!("head") };
         let Ok(pbytes) = encode_postings(post_pairs.as_slice()) else { panic!("postings") };
@@ -5500,7 +6162,8 @@ mod tests {
         // suite and apply its delta, so only fn 17 is re-hashed and reported as moved.
         let lent2 = open_store(lent1.into_store().into_driver(), 2);
         assert_eq!(
-            prior_suite_certificate(&lent2, checkout, &specs2[0], *cert2.bytes(), td).expect("suite certificate"),
+            prior_suite_certificate(&lent2, checkout, &specs2[0], *cert2.bytes(), td)
+                .expect("suite certificate"),
             Some(*cert1.bytes()),
         );
         let changed = [item_of(17)];
@@ -5510,13 +6173,24 @@ mod tests {
             &ids2,
             &cert2,
             td,
-            OpenOpts { checkout, changed_items: Some(&|prior| (prior == *cert1.bytes()).then_some(changed.as_slice())), reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
+            OpenOpts {
+                checkout,
+                changed_items: Some(&|prior| {
+                    (prior == *cert1.bytes()).then_some(changed.as_slice())
+                }),
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
         )
         .expect("open_with csr2");
         let mut expected_sym = [0u8; 32];
         expected_sym[0] = 0xD0;
         expected_sym[1] = 17;
-        assert_eq!(cache2.rehashed_fns(), 1, "O(edited_items): must re-hash ONLY the 1 touched function, not all {N_FNS}");
+        assert_eq!(
+            cache2.rehashed_fns(),
+            1,
+            "O(edited_items): must re-hash ONLY the 1 touched function, not all {N_FNS}"
+        );
         assert_eq!(moved2.as_slice(), &[Ask::Fn(FnName(expected_sym))]);
 
         let (stale, _, _, stale_moved) = TestCache::open_with(
@@ -5525,10 +6199,19 @@ mod tests {
             &ids2,
             &cert2,
             td,
-            OpenOpts { checkout, changed_items: Some(&|prior| (prior == *cert2.bytes()).then_some(&[][..])), reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
+            OpenOpts {
+                checkout,
+                changed_items: Some(&|prior| (prior == *cert2.bytes()).then_some(&[][..])),
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
         )
         .expect("open_with unrelated delta");
-        assert_eq!(stale.rehashed_fns(), N_FNS, "an unrelated delta cannot certify any workspace function");
+        assert_eq!(
+            stale.rehashed_fns(),
+            N_FNS,
+            "an unrelated delta cannot certify any workspace function"
+        );
         assert_eq!(stale_moved.as_slice(), moved2.as_slice());
 
         // 3. Planted-bug control (`SkipChangedItemIndex`): skipping the CSR misses the edited fn!
@@ -5538,33 +6221,43 @@ mod tests {
             &ids2,
             &cert2,
             td,
-            OpenOpts { checkout, changed_items: Some(&|prior| (prior == *cert1.bytes()).then_some(changed.as_slice())), reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::SkipChangedItemIndex },
+            OpenOpts {
+                checkout,
+                changed_items: Some(&|prior| {
+                    (prior == *cert1.bytes()).then_some(changed.as_slice())
+                }),
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::SkipChangedItemIndex,
+            },
         )
         .expect("open_with csr planted");
         assert_eq!(cache_planted.rehashed_fns(), 0);
-        assert!(moved_planted.is_empty(), "planted bug control: skipping CSR misses edited function 17");
+        assert!(
+            moved_planted.is_empty(),
+            "planted bug control: skipping CSR misses edited function 17"
+        );
     }
 
     /// Reboot-proof `Sim` DST for `compute_changed_items` + `O(edited_items)` `TestCache::open_with`
     /// + edit-and-revert `BZTR` hit across store close/reopen boundaries.
     #[test]
     fn reboot_proof_changed_items_edit_and_revert_hits_bztr() {
+        use crate::run_ids::{
+            Answer as IdsAnswer, Asked as IdsAsked, BodyFacts, BodyReads, BodyScratch, ByNeed,
+            Checked, CrateTable, Most, Place, Proof, ProofFold, ReadableRunIds, ReadsFrom,
+            ReuseOracle, RunIdsError, Seen, Today, Unread, WorkspaceBody,
+        };
+        use crate::run_names::TestRows;
+        use crate::store::plain_place::{Facts, after_answer, config, open};
         use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
         use blaze_drive::{Cell as DriveCell, Kind, Name, Tool};
         use blaze_ids::id::CrateItemKey;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
         use blaze_toolchain::ToolchainId;
-        use crate::run_ids::{
-            Answer as IdsAnswer, Asked as IdsAsked, BodyFacts, BodyReads, BodyScratch, ByNeed, Checked,
-            CrateTable, Most, Place, Proof, ProofFold, ReadableRunIds, ReadsFrom, ReuseOracle, RunIdsError, Seen,
-            Today, Unread, WorkspaceBody,
-        };
-        use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         const S0: u8 = 0x62;
         const N_FNS: usize = 32;
@@ -5583,10 +6276,18 @@ mod tests {
 
         struct OneCrate;
         impl CrateTable<'static> for OneCrate {
-            fn len(&self) -> usize { 1 }
-            fn key(&self, _at: usize) -> CrateItemKey { CrateItemKey(ContentId([S0; 32])) }
-            fn name(&self, _at: usize) -> &'static str { "revert_suite" }
-            fn place(&self, _at: usize) -> Place { Place::Checkout }
+            fn len(&self) -> usize {
+                1
+            }
+            fn key(&self, _at: usize) -> CrateItemKey {
+                CrateItemKey(ContentId([S0; 32]))
+            }
+            fn name(&self, _at: usize) -> &'static str {
+                "revert_suite"
+            }
+            fn place(&self, _at: usize) -> Place {
+                Place::Checkout
+            }
             fn each_dep(&self, _at: usize, _each: &mut dyn FnMut(usize)) {}
         }
         struct StandingProofs;
@@ -5603,14 +6304,28 @@ mod tests {
             fn out(&self, _name: Name) -> Result<Option<ContentId>, blaze_engine::last::LastError> {
                 Ok(Some(ContentId([0x77; 32])))
             }
-            fn cell(&self, _name: Name, _cell: DriveCell) -> Option<ContentId> { None }
+            fn cell(&self, _name: Name, _cell: DriveCell) -> Option<ContentId> {
+                None
+            }
         }
         impl IdsAnswer for CleanAns {
-            fn open(&mut self, _name: Name, _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+            fn open(
+                &mut self,
+                _name: Name,
+                _seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+            ) -> Result<bool, RunIdsError<'static>> {
                 Ok(false)
             }
-            fn skipped(&self, _file: Name) -> bool { false }
-            fn body(&mut self, _check: Name, _tool: Tool, known: Option<(ContentId, Name)>, out: &mut BodyScratch) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
+            fn skipped(&self, _file: Name) -> bool {
+                false
+            }
+            fn body(
+                &mut self,
+                _check: Name,
+                _tool: Tool,
+                known: Option<(ContentId, Name)>,
+                out: &mut BodyScratch,
+            ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
                 out.clear();
                 let Some((text, file)) = known else { return Ok(None) };
                 Ok(Some(BodyFacts { key: text, checked: Checked::Clean, text, file }))
@@ -5626,7 +6341,8 @@ mod tests {
         }
 
         let alloc = std::alloc::Global;
-        let tools: [Tool; blaze_drive::key::KINDS] = core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
+        let tools: [Tool; blaze_drive::key::KINDS] =
+            core::array::from_fn(|i| Tool(ContentId([u8::try_from(i).unwrap_or(0); 32])));
         let td = tools_digest(&tools);
         let builder = test_builder_for_cache();
         let proofs = StandingProofs;
@@ -5661,10 +6377,22 @@ mod tests {
                 }
             }
             let mut ans = CleanAns;
-            let Ok(raw) = RunIds::new(ToolchainId(blaze_toolchain::PINNED.0), &OneCrate, tools, bodies.as_slice(), &[], &mut ans, None, Most::USUAL, storage) else {
+            let Ok(raw) = RunIds::new(
+                ToolchainId(blaze_toolchain::PINNED.0),
+                &OneCrate,
+                tools,
+                bodies.as_slice(),
+                &[],
+                &mut ans,
+                None,
+                Most::USUAL,
+                storage,
+            ) else {
                 panic!("RunIds::new");
             };
-            let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else { panic!("reading") };
+            let Ok(ids) = raw.reading::<ByNeed>(ReadsFrom::new(proofs, asked, Most::USUAL)) else {
+                panic!("reading")
+            };
             ids
         }
 
@@ -5677,13 +6405,22 @@ mod tests {
         chk9[0] = 9;
         let oracle = ExactOracle { dirty_check: Some(Name::new(Kind::BodyCheck, ContentId(chk9))) };
         let changed12 = compute_changed_items(&ids1, &ids2, &oracle, None).expect("delta from v1");
-        assert_eq!(changed12.as_slice(), &[item_of(9)], "compute_changed_items must identify only edited item 9");
+        assert_eq!(
+            changed12.as_slice(),
+            &[item_of(9)],
+            "compute_changed_items must identify only edited item 9"
+        );
         let changed23 = compute_changed_items(&ids2, &ids3, &oracle, None).expect("delta from v2");
-        assert_eq!(changed23.as_slice(), &[item_of(9)], "revert must identify only reverted item 9");
+        assert_eq!(
+            changed23.as_slice(),
+            &[item_of(9)],
+            "revert must identify only reverted item 9"
+        );
 
         let open_store = |sim: Sim, boot: u64, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
-            let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
+            let cfg =
+                config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
@@ -5699,8 +6436,18 @@ mod tests {
             expose_bins: false,
         };
         let gd = grants_digest(None);
-        let specs1 = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(test_suite_digests(unit.key, &builder, &ids1, td)), grants_digest: gd }];
-        let specs2 = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(test_suite_digests(unit.key, &builder, &ids2, td)), grants_digest: gd }];
+        let specs1 = [crate::test_drive::SuiteSpec {
+            unit,
+            builder,
+            digests: Some(test_suite_digests(unit.key, &builder, &ids1, td)),
+            grants_digest: gd,
+        }];
+        let specs2 = [crate::test_drive::SuiteSpec {
+            unit,
+            builder,
+            digests: Some(test_suite_digests(unit.key, &builder, &ids2, td)),
+            grants_digest: gd,
+        }];
         let cert1 = crate::start_list::Certificate::for_tests([0xB1; 32]);
         let cert2 = crate::start_list::Certificate::for_tests([0xB2; 32]);
         let cert3 = crate::start_list::Certificate::for_tests([0xB3; 32]);
@@ -5708,14 +6455,26 @@ mod tests {
 
         // 1. Cold commit v1 across all 32 functions.
         let (mut cache1, _, _, _) = TestCache::open_with(
-            &lent1, &specs1, &ids1, &cert1, td,
-            OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
-        ).expect("open v1");
+            &lent1,
+            &specs1,
+            &ids1,
+            &cert1,
+            td,
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
+        )
+        .expect("open v1");
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         let output = result::Captured::of([0x61; 32], b"stdout\nstderr\n");
         let blob = encode_pass_output(output);
         let output_digest = pass_output_key(blob.as_slice()).0.0;
-        let Ok(pass_with_output) = Verdict::Pass(Passed { output: Some(output_digest), ..Passed::KEPT }).encode() else {
+        let Ok(pass_with_output) =
+            Verdict::Pass(Passed { output: Some(output_digest), ..Passed::KEPT }).encode()
+        else {
             panic!("pass with output");
         };
         cache1.put_pass_output(blob.as_slice()).unwrap();
@@ -5732,10 +6491,18 @@ mod tests {
             sym_b[1] = u8::try_from(i).unwrap_or(0);
             let sym = FnName(sym_b);
             let iname = inst_name(item);
-            let Some(ck) = instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer).map(|k| k.0.0) else { panic!("ck") };
+            let Some(ck) =
+                instance_key(CodeSymbol(sym.0), item, &iname, &ids1, &builder, &builder.producer)
+                    .map(|k| k.0.0)
+            else {
+                panic!("ck")
+            };
             let mut name_vec = { Vec::with_capacity(iname.len()) };
             name_vec.extend_from_slice(&iname);
-            cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }]);
+            cache1.record_entered(
+                SuiteId(0),
+                &[EnteredFn { symbol: sym, code_key: ck, tabled: item, name: name_vec }],
+            );
             let mut tid_b = [0u8; 32];
             tid_b[0] = 0xE1;
             tid_b[1] = u8::try_from(i).unwrap_or(0);
@@ -5748,9 +6515,20 @@ mod tests {
                 sym9 = sym;
                 tid9 = tid;
             }
-            { asks_storage.push([Ask::Fn(sym)]); }
-            { post_pairs.push((Ask::Fn(sym), tid)); }
-            { head_rows.push(HeadRow { test: tid, last: Last::Passed { address: addr }, micros: 1, asks: &[] }); }
+            {
+                asks_storage.push([Ask::Fn(sym)]);
+            }
+            {
+                post_pairs.push((Ask::Fn(sym), tid));
+            }
+            {
+                head_rows.push(HeadRow {
+                    test: tid,
+                    last: Last::Passed { address: addr },
+                    micros: 1,
+                    asks: &[],
+                });
+            }
         }
         for i in 0..N_FNS {
             head_rows[i].asks = &asks_storage[i];
@@ -5765,15 +6543,24 @@ mod tests {
         // 2. Simulated reboot + 1-item edit -> rehashed_fns == 1, file v2 pass & commit.
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
         let (mut cache2, _, _, moved2) = TestCache::open_with(
-            &lent2, &specs2, &ids2, &cert2, td,
-            OpenOpts { checkout, changed_items: Some(&|_| Some(changed12.as_slice())), reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
-        ).expect("open v2");
+            &lent2,
+            &specs2,
+            &ids2,
+            &cert2,
+            td,
+            OpenOpts {
+                checkout,
+                changed_items: Some(&|_| Some(changed12.as_slice())),
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
+        )
+        .expect("open v2");
         assert_eq!(cache2.rehashed_fns(), 1);
         assert_eq!(moved2.as_slice(), &[Ask::Fn(sym9)]);
         let mut digs2 = Vec::new();
-        let (addr9_v2, at_v2) = {
-            cache2.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs2).expect("answer v2")
-        };
+        let (addr9_v2, at_v2) =
+            { cache2.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs2).expect("answer v2") };
         assert_ne!(addr9_v2, addr9_v1, "edited item 9 must hash to a new Address");
         assert!(at_v2.pass.is_none(), "edited item 9 must miss v1 BZTR");
         cache2.file(SuiteId(0), tid9, addr9_v2, Slot::Pass, pass_bytes.as_slice()).unwrap();
@@ -5786,19 +6573,31 @@ mod tests {
         // 3. Simulated second reboot + revert item 9 back to v1 -> rehashed_fns == 1 AND BZTR hits v1 pass!
         let lent3 = open_store(lent2.into_store().into_driver(), 3, 3);
         let (mut cache3, _, _, moved3) = TestCache::open_with(
-            &lent3, &specs1, &ids3, &cert3, td,
-            OpenOpts { checkout, changed_items: Some(&|_| Some(changed23.as_slice())), reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
-        ).expect("open v3");
+            &lent3,
+            &specs1,
+            &ids3,
+            &cert3,
+            td,
+            OpenOpts {
+                checkout,
+                changed_items: Some(&|_| Some(changed23.as_slice())),
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
+        )
+        .expect("open v3");
         assert_eq!(cache3.rehashed_fns(), 1);
         assert_eq!(moved3.as_slice(), &[Ask::Fn(sym9)]);
         let mut digs3 = Vec::new();
-        let (addr9_reverted, at_reverted) = {
-            cache3.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs3).expect("answer revert")
-        };
+        let (addr9_reverted, at_reverted) =
+            { cache3.answer(SuiteId(0), tid9, &[sym9], &[], &mut digs3).expect("answer revert") };
         assert_eq!(addr9_reverted, addr9_v1, "reverted item 9 must compute identical v1 Address");
-        let Some(pass) = at_reverted.pass else { panic!("reverted item 9 must hit preserved v1 BZTR pass across reboot") };
+        let Some(pass) = at_reverted.pass else {
+            panic!("reverted item 9 must hit preserved v1 BZTR pass across reboot")
+        };
         assert_eq!(pass.output, Some(output_digest));
-        let cached = cache3.pass_output(output_digest).expect("undo pass can replay its pinned output");
+        let cached =
+            cache3.pass_output(output_digest).expect("undo pass can replay its pinned output");
         assert_eq!(cached, output);
     }
 
@@ -5806,19 +6605,20 @@ mod tests {
     /// when a workspace binary's closure digest changes, and `BZTR` hit when reverted.
     #[test]
     fn workspace_bin_read_invalidation_and_revert_hit() {
+        use crate::run_names::TestRows;
+        use crate::store::plain_place::{Facts, after_answer, config, open};
         use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
-        use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = std::alloc::Global;
         let open_store = |sim: Sim, boot: u64, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
-            let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
+            let cfg =
+                config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
@@ -5835,7 +6635,12 @@ mod tests {
             expose_bins: true,
         };
         let digests = SuiteDigests { suite_cert: [0x41; 32], closed_crates_digest: [0x42; 32] };
-        let specs = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(digests), grants_digest: grants_digest(None) }];
+        let specs = [crate::test_drive::SuiteSpec {
+            unit,
+            builder,
+            digests: Some(digests),
+            grants_digest: grants_digest(None),
+        }];
         let cert = crate::start_list::Certificate::for_tests([0x41; 32]);
         let td = [0x43; 32];
         let checkout = CheckoutHash::of_path("/work/wt-bin");
@@ -5845,25 +6650,64 @@ mod tests {
         let fn_sym = FnName([0xB8; 32]);
         let r_bin = ReadKind::WorkspaceBin.read_name("my_tool");
 
-        let bin_v1 = MemReadSource { files: &[], stats: &[], dirs: &[], envs: &[], bins: &[("my_tool", [0x11; 32])] };
-        let bin_v2 = MemReadSource { files: &[], stats: &[], dirs: &[], envs: &[], bins: &[("my_tool", [0x22; 32])] };
+        let bin_v1 = MemReadSource {
+            files: &[],
+            stats: &[],
+            dirs: &[],
+            envs: &[],
+            bins: &[("my_tool", [0x11; 32])],
+        };
+        let bin_v2 = MemReadSource {
+            files: &[],
+            stats: &[],
+            dirs: &[],
+            envs: &[],
+            bins: &[("my_tool", [0x22; 32])],
+        };
 
         // 1. Cold run with `my_tool` digest v1.
         let (mut cache1, _, _, _) = TestCache::open_with(
-            &lent1, &specs, &empty_ids, &cert, td,
+            &lent1,
+            &specs,
+            &empty_ids,
+            &cert,
+            td,
             OpenOpts { checkout, changed_items: None, reads: &bin_v1, plant: TestCachePlant::None },
-        ).expect("open bin v1");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC8; 32], tabled: ItemKey(1), name: Vec::new() }]);
-        cache1.record_reads(SuiteId(0), &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { str::to_owned("my_tool") } }]);
+        )
+        .expect("open bin v1");
+        cache1.record_entered(
+            SuiteId(0),
+            &[EnteredFn {
+                symbol: fn_sym,
+                code_key: [0xC8; 32],
+                tabled: ItemKey(1),
+                name: Vec::new(),
+            }],
+        );
+        cache1.record_reads(
+            SuiteId(0),
+            &[RecordedRead { kind: ReadKind::WorkspaceBin, target: { str::to_owned("my_tool") } }],
+        );
         let mut digs1 = Vec::new();
-        let (addr_v1, _) = {
-            cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1).expect("answer v1")
-        };
+        let (addr_v1, _) =
+            { cache1.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs1).expect("answer v1") };
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         cache1.file(SuiteId(0), tid, addr_v1, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let asks = [Ask::Fn(fn_sym), Ask::Read(r_bin)];
-        let Ok(h1) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v1 }, micros: 1, asks: &asks }], digs1.as_slice()) else { panic!("h1") };
-        let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid), (Ask::Read(r_bin), tid)]) else { panic!("p1") };
+        let Ok(h1) = encode_head(
+            &[HeadRow {
+                test: tid,
+                last: Last::Passed { address: addr_v1 },
+                micros: 1,
+                asks: &asks,
+            }],
+            digs1.as_slice(),
+        ) else {
+            panic!("h1")
+        };
+        let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid), (Ask::Read(r_bin), tid)]) else {
+            panic!("p1")
+        };
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
         cache1.commit(&empty_ids).unwrap();
@@ -5872,18 +6716,35 @@ mod tests {
         // 2. Reboot + binary closure digest changes to v2 -> `r_bin` moves and misses v1 BZTR.
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
         let (mut cache2, _, _, moved2) = TestCache::open_with(
-            &lent2, &specs, &empty_ids, &cert, td,
+            &lent2,
+            &specs,
+            &empty_ids,
+            &cert,
+            td,
             OpenOpts { checkout, changed_items: None, reads: &bin_v2, plant: TestCachePlant::None },
-        ).expect("open bin v2");
-        assert!(moved2.contains(&Ask::Read(r_bin)), "changed WorkspaceBin digest must appear in moved");
+        )
+        .expect("open bin v2");
+        assert!(
+            moved2.contains(&Ask::Read(r_bin)),
+            "changed WorkspaceBin digest must appear in moved"
+        );
         let mut digs2 = Vec::new();
-        let (addr_v2, at_v2) = {
-            cache2.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs2).expect("answer v2")
-        };
+        let (addr_v2, at_v2) =
+            { cache2.answer(SuiteId(0), tid, &[fn_sym], &[r_bin], &mut digs2).expect("answer v2") };
         assert_ne!(addr_v2, addr_v1, "WorkspaceBin edit must change Address");
         assert!(at_v2.pass.is_none(), "WorkspaceBin edit must miss v1 BZTR");
         cache2.file(SuiteId(0), tid, addr_v2, Slot::Pass, pass_bytes.as_slice()).unwrap();
-        let Ok(h2) = encode_head(&[HeadRow { test: tid, last: Last::Passed { address: addr_v2 }, micros: 1, asks: &asks }], digs2.as_slice()) else { panic!("h2") };
+        let Ok(h2) = encode_head(
+            &[HeadRow {
+                test: tid,
+                last: Last::Passed { address: addr_v2 },
+                micros: 1,
+                asks: &asks,
+            }],
+            digs2.as_slice(),
+        ) else {
+            panic!("h2")
+        };
         cache2.head(SuiteId(0), h2.as_slice()).unwrap();
         cache2.commit(&empty_ids).unwrap();
         after_answer(&lent2, 0).unwrap();
@@ -5891,9 +6752,14 @@ mod tests {
         // 3. Reboot + revert binary back to v1 -> `BZTR` hits v1 pass!
         let lent3 = open_store(lent2.into_store().into_driver(), 3, 3);
         let (mut cache3, _, _, moved3) = TestCache::open_with(
-            &lent3, &specs, &empty_ids, &cert, td,
+            &lent3,
+            &specs,
+            &empty_ids,
+            &cert,
+            td,
             OpenOpts { checkout, changed_items: None, reads: &bin_v1, plant: TestCachePlant::None },
-        ).expect("open bin v1 revert");
+        )
+        .expect("open bin v1 revert");
         assert!(moved3.contains(&Ask::Read(r_bin)));
         let mut digs3 = Vec::new();
         let (addr_rev, at_rev) = {
@@ -5922,7 +6788,9 @@ mod tests {
         bytes.0[..4].copy_from_slice(&blaze_scope::tests_record::MAGIC);
         bytes.0[4..8].copy_from_slice(&1u32.to_le_bytes());
         bytes.0[12..16].copy_from_slice(&64u32.to_le_bytes());
-        let Ok(record) = blaze_scope::tests_record::TestsRecord::open(&bytes.0) else { panic!("harness test record") };
+        let Ok(record) = blaze_scope::tests_record::TestsRecord::open(&bytes.0) else {
+            panic!("harness test record")
+        };
         let unit = TestUnit {
             at: 0,
             key: blaze_ids::id::CrateItemKey(ContentId([0x75; 32])),
@@ -5958,14 +6826,14 @@ mod tests {
     /// across reboots, with `TestCachePlant::IgnoreGrantsDigest` planted-bug control.
     #[test]
     fn grants_digest_invalidates_suite_and_test_with_planted_control() {
+        use crate::run_names::TestRows;
+        use crate::store::plain_place::{Facts, after_answer, config, open};
         use blaze_cas::plain::Settings as StoreSettings;
-        use blaze_core::FileName;
         use blaze_cas::storage::StoreIo as Sim;
+        use blaze_core::FileName;
         use blaze_run::head::{HeadRow, encode as encode_head};
         use blaze_run::postings::encode as encode_postings;
         use blaze_run::result::Passed;
-        use crate::run_names::TestRows;
-        use crate::store::plain_place::{Facts, after_answer, config, open};
 
         let alloc = std::alloc::Global;
         let builder = test_builder_for_cache();
@@ -5988,22 +6856,37 @@ mod tests {
         let g_none = grants_digest(None);
         let g_net = grants_digest(Some("net:tcp"));
         assert_ne!(g_none, g_net, "grants_digest must distinguish None vs Some");
-        assert_ne!(suite_id(unit, &builder, g_none), suite_id(unit, &builder, g_net), "suite_id must cover grants_digest");
+        assert_ne!(
+            suite_id(unit, &builder, g_none),
+            suite_id(unit, &builder, g_net),
+            "suite_id must cover grants_digest"
+        );
         use crate::test_args::OutputMode;
         let id = |grants| test_id(unit, row, &builder, grants, &[], OutputMode::Quiet);
         assert_ne!(id(g_none), id(g_net), "test_id must cover grants_digest");
 
         let open_store = |sim: Sim, boot: u64, nonce: u64| {
             let Some(name) = FileName::new("store") else { panic!("store") };
-            let cfg = config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
+            let cfg =
+                config(name, &StoreSettings::default(), Facts { boot: Some(boot), nonce }, alloc);
             let Ok(lent) = open(sim, cfg, alloc) else { panic!("open") };
             lent
         };
         let lent1 = open_store(Sim::simulated(303), 1, 1);
 
         let digests = SuiteDigests { suite_cert: [0x51; 32], closed_crates_digest: [0x52; 32] };
-        let specs_none = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(digests), grants_digest: g_none }];
-        let specs_net = [crate::test_drive::SuiteSpec { unit, builder, digests: Some(digests), grants_digest: g_net }];
+        let specs_none = [crate::test_drive::SuiteSpec {
+            unit,
+            builder,
+            digests: Some(digests),
+            grants_digest: g_none,
+        }];
+        let specs_net = [crate::test_drive::SuiteSpec {
+            unit,
+            builder,
+            digests: Some(digests),
+            grants_digest: g_net,
+        }];
         let cert = crate::start_list::Certificate::for_tests([0x51; 32]);
         let td = [0x53; 32];
         let checkout = CheckoutHash::of_path("/work/wt-grants");
@@ -6012,15 +6895,43 @@ mod tests {
         let tid_none = id(g_none);
         let fn_sym = FnName([0xB9; 32]);
         let (mut cache1, _, _, _) = TestCache::open_with(
-            &lent1, &specs_none, &empty_ids, &cert, td,
-            OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
-        ).expect("open grants none");
-        cache1.record_entered(SuiteId(0), &[EnteredFn { symbol: fn_sym, code_key: [0xC9; 32], tabled: ItemKey(1), name: Vec::new() }]);
+            &lent1,
+            &specs_none,
+            &empty_ids,
+            &cert,
+            td,
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
+        )
+        .expect("open grants none");
+        cache1.record_entered(
+            SuiteId(0),
+            &[EnteredFn {
+                symbol: fn_sym,
+                code_key: [0xC9; 32],
+                tabled: ItemKey(1),
+                name: Vec::new(),
+            }],
+        );
         let addr_none = compute_address(tid_none, &[(fn_sym, [0xC9; 32])], &[]);
         let Ok(pass_bytes) = Verdict::Pass(Passed::KEPT).encode() else { panic!("pass") };
         cache1.file(SuiteId(0), tid_none, addr_none, Slot::Pass, pass_bytes.as_slice()).unwrap();
         let asks = [Ask::Fn(fn_sym)];
-        let Ok(h1) = encode_head(&[HeadRow { test: tid_none, last: Last::Passed { address: addr_none }, micros: 1, asks: &asks }], &[]) else { panic!("h1") };
+        let Ok(h1) = encode_head(
+            &[HeadRow {
+                test: tid_none,
+                last: Last::Passed { address: addr_none },
+                micros: 1,
+                asks: &asks,
+            }],
+            &[],
+        ) else {
+            panic!("h1")
+        };
         let Ok(p1) = encode_postings(&[(Ask::Fn(fn_sym), tid_none)]) else { panic!("p1") };
         cache1.head(SuiteId(0), h1.as_slice()).unwrap();
         cache1.postings(SuiteId(0), p1.as_slice()).unwrap();
@@ -6030,26 +6941,61 @@ mod tests {
         // Reopen with `--grant net:tcp`: MUST NOT reuse the `grants=None` head!
         let lent2 = open_store(lent1.into_store().into_driver(), 2, 2);
         let (_, heads_net, _, _) = TestCache::open_with(
-            &lent2, &specs_net, &empty_ids, &cert, td,
-            OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::None },
-        ).expect("open grants net");
-        assert!(heads_net[0].rows().next().is_none(), "different --grant must isolate suite head completely");
+            &lent2,
+            &specs_net,
+            &empty_ids,
+            &cert,
+            td,
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::None,
+            },
+        )
+        .expect("open grants net");
+        assert!(
+            heads_net[0].rows().next().is_none(),
+            "different --grant must isolate suite head completely"
+        );
 
         // Planted-bug control (`IgnoreGrantsDigest`): ignoring grants_digest falsely loads the stale head!
         let (_, heads_planted, _, _) = TestCache::open_with(
-            &lent2, &specs_net, &empty_ids, &cert, td,
-            OpenOpts { checkout, changed_items: None, reads: &EMPTY_READ_SOURCE, plant: TestCachePlant::IgnoreGrantsDigest },
-        ).expect("open grants planted");
-        assert!(heads_planted[0].rows().next().is_some(), "planted bug control: ignoring grants_digest falsely reuses grants=None head");
+            &lent2,
+            &specs_net,
+            &empty_ids,
+            &cert,
+            td,
+            OpenOpts {
+                checkout,
+                changed_items: None,
+                reads: &EMPTY_READ_SOURCE,
+                plant: TestCachePlant::IgnoreGrantsDigest,
+            },
+        )
+        .expect("open grants planted");
+        assert!(
+            heads_planted[0].rows().next().is_some(),
+            "planted bug control: ignoring grants_digest falsely reuses grants=None head"
+        );
     }
 
     #[test]
     fn digest_env_var_is_keyed_by_per_install_secret() {
         let secret_a = crate::store::env_secret::EnvSecret::from_bytes([0x11; 32]);
         let secret_b = crate::store::env_secret::EnvSecret::from_bytes([0x22; 32]);
-        assert_eq!(digest_env_var(&secret_a, Some("token-xyz")), digest_env_var(&secret_a, Some("token-xyz")));
-        assert_ne!(digest_env_var(&secret_a, Some("token-xyz")), digest_env_var(&secret_b, Some("token-xyz")));
-        assert_ne!(digest_env_var(&secret_a, Some("token-xyz")), digest_env_var(&secret_a, Some("token-abc")));
+        assert_eq!(
+            digest_env_var(&secret_a, Some("token-xyz")),
+            digest_env_var(&secret_a, Some("token-xyz"))
+        );
+        assert_ne!(
+            digest_env_var(&secret_a, Some("token-xyz")),
+            digest_env_var(&secret_b, Some("token-xyz"))
+        );
+        assert_ne!(
+            digest_env_var(&secret_a, Some("token-xyz")),
+            digest_env_var(&secret_a, Some("token-abc"))
+        );
         assert_ne!(digest_env_var(&secret_a, None), digest_env_var(&secret_a, Some("")));
     }
 }

@@ -78,7 +78,11 @@ fn codes(implied: bool) -> Vec<DiagCode> {
 /// Prints: `test suite::env_supertrait_assoc_bound::a_header_constraint_bound_is_in_the_env ... ok`
 #[test]
 fn a_header_constraint_bound_is_in_the_env() {
-    assert_eq!(codes(true), Vec::<DiagCode>::new(), "`C: Pcp` implies `<C as Curve>::Fbs: Modulus`");
+    assert_eq!(
+        codes(true),
+        Vec::<DiagCode>::new(),
+        "`C: Pcp` implies `<C as Curve>::Fbs: Modulus`"
+    );
 }
 
 /// The control: `Self: Curve` alone (the old front end's set, and the where-clause form's):
@@ -87,5 +91,9 @@ fn a_header_constraint_bound_is_in_the_env() {
 /// Prints: `test suite::env_supertrait_assoc_bound::control_without_the_implied_clause_is_e0277 ... ok`
 #[test]
 fn control_without_the_implied_clause_is_e0277() {
-    assert_eq!(codes(false), std::vec![DiagCode::Unsatisfied], "nothing says `<C as Curve>::Fbs: Modulus`");
+    assert_eq!(
+        codes(false),
+        std::vec![DiagCode::Unsatisfied],
+        "nothing says `<C as Curve>::Fbs: Modulus`"
+    );
 }

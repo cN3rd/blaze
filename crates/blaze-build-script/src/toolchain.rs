@@ -12,7 +12,6 @@
 use blaze_expand::seen::SeenRoot;
 use blaze_ids::{ContentId, Hasher};
 
-
 use crate::native::Runner;
 
 #[cfg(test)]
@@ -88,8 +87,13 @@ pub enum PinError<'t> {
 impl core::fmt::Display for PinError<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            PinError::NoRow { target } => write!(f, "{CLANG_PATH}: no pinned C toolchain for {target} (D69): its native build scripts cannot run"),
-            PinError::Malformed { target, field, why } => write!(f, "{CLANG_PATH}: {target} field {field}: {why} (D69)"),
+            PinError::NoRow { target } => write!(
+                f,
+                "{CLANG_PATH}: no pinned C toolchain for {target} (D69): its native build scripts cannot run"
+            ),
+            PinError::Malformed { target, field, why } => {
+                write!(f, "{CLANG_PATH}: {target} field {field}: {why} (D69)")
+            }
             PinError::NoSysroot { target } => write!(
                 f,
                 "{CLANG_PATH}: no sysroot pinned for {target}: its C library headers (a glibc sysroot by digest, D69) are not fetched yet, so no native build script runs there"
@@ -105,7 +109,11 @@ impl core::fmt::Display for PinError<'_> {
 /// One direct field of a pin table. Scan through EOF so a duplicate or a
 /// malformed suffix cannot turn an incomplete lookup into a grant. Key and
 /// scalar strings must be borrowable verbatim (no JSON escapes).
-fn pin_field<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t str, usize)>, PinWhy> {
+fn pin_field<'t>(
+    text: &'t str,
+    key: &str,
+    from: usize,
+) -> Result<Option<(&'t str, usize)>, PinWhy> {
     if text.len() > 256 << 20 {
         return Err(PinWhy::Json("pin JSON exceeds 256 MiB".to_owned()));
     }
@@ -127,8 +135,10 @@ fn pin_field<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t st
     let admissible = match value.as_bytes() {
         [b'{', ..] | b"null" => true,
         [b'\"', rest @ .., b'\"'] => !rest.contains(&b'\\'),
-        [b'0'..=b'9', ..] => value.bytes().all(|byte| byte.is_ascii_digit())
-            && serde_json::from_str::<u64>(value).is_ok(),
+        [b'0'..=b'9', ..] => {
+            value.bytes().all(|byte| byte.is_ascii_digit())
+                && serde_json::from_str::<u64>(value).is_ok()
+        }
         _ => false,
     };
     if !admissible {
@@ -137,11 +147,19 @@ fn pin_field<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t st
     Ok(Some((value, at)))
 }
 
-pub(crate) fn object<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t str, usize)>, PinWhy> {
+pub(crate) fn object<'t>(
+    text: &'t str,
+    key: &str,
+    from: usize,
+) -> Result<Option<(&'t str, usize)>, PinWhy> {
     pin_object(text, key, from)
 }
 
-fn pin_object<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t str, usize)>, PinWhy> {
+fn pin_object<'t>(
+    text: &'t str,
+    key: &str,
+    from: usize,
+) -> Result<Option<(&'t str, usize)>, PinWhy> {
     match pin_field(text, key, from)? {
         Some((body, at)) if body.starts_with('{') => Ok(Some((body, at))),
         Some(_) => Err(PinWhy::Shape),
@@ -151,7 +169,11 @@ fn pin_object<'t>(text: &'t str, key: &str, from: usize) -> Result<Option<(&'t s
 
 /// Optional grants must distinguish an absent field from a malformed field.
 pub(crate) fn optional_string<'t>(body: &'t str, key: &str) -> Result<Option<&'t str>, PinWhy> {
-    pin_field(body, key, 0)?.map(|(raw, _)| raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or(PinWhy::Shape)).transpose()
+    pin_field(body, key, 0)?
+        .map(|(raw, _)| {
+            raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).ok_or(PinWhy::Shape)
+        })
+        .transpose()
 }
 
 /// Required plain string. Callers report the missing or malformed field.
@@ -166,19 +188,33 @@ pub(crate) fn scalar<'t>(body: &'t str, key: &str) -> Option<&'t str> {
 pub fn clang_pin<'t>(text: &'t str, target: &'t str) -> Result<ClangPin<'t>, PinError<'t>> {
     let invalid = |field, why| PinError::Malformed { target, field, why };
     let malformed = |field| invalid(field, PinWhy::Shape);
-    let release = optional_string(text, "release").map_err(|why| invalid("release", why))?.ok_or(malformed("release"))?;
-    let (targets, _) = pin_object(text, "targets", 0).map_err(|why| invalid("targets", why))?.ok_or(PinError::NoRow { target })?;
-    let (row, _) = pin_object(targets, target, 0).map_err(|why| invalid("targets", why))?.ok_or(PinError::NoRow { target })?;
-    let name = optional_string(row, "name").map_err(|why| invalid("name", why))?.ok_or(malformed("name"))?;
-    if matches!(name, "" | "." | "..") || name.contains(['/', '\\', ':']) || name.chars().any(char::is_control) {
+    let release = optional_string(text, "release")
+        .map_err(|why| invalid("release", why))?
+        .ok_or(malformed("release"))?;
+    let (targets, _) = pin_object(text, "targets", 0)
+        .map_err(|why| invalid("targets", why))?
+        .ok_or(PinError::NoRow { target })?;
+    let (row, _) = pin_object(targets, target, 0)
+        .map_err(|why| invalid("targets", why))?
+        .ok_or(PinError::NoRow { target })?;
+    let name = optional_string(row, "name")
+        .map_err(|why| invalid("name", why))?
+        .ok_or(malformed("name"))?;
+    if matches!(name, "" | "." | "..")
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control)
+    {
         return Err(malformed("name"));
     }
-    let (size, _) = pin_field(row, "size", 0).map_err(|why| invalid("size", why))?.ok_or(malformed("size"))?;
+    let (size, _) =
+        pin_field(row, "size", 0).map_err(|why| invalid("size", why))?.ok_or(malformed("size"))?;
     let size = size.parse::<u64>().map_err(|error| invalid("size", PinWhy::size(error)))?;
     if size == 0 {
         return Err(malformed("size"));
     }
-    let hex = optional_string(row, "sha256").map_err(|why| invalid("sha256", why))?.ok_or(malformed("sha256"))?;
+    let hex = optional_string(row, "sha256")
+        .map_err(|why| invalid("sha256", why))?
+        .ok_or(malformed("sha256"))?;
     let sha256 = decode_sha256(hex).map_err(|error| invalid("sha256", PinWhy::Digest(error)))?;
     if !release.starts_with("https://") {
         return Err(malformed("release"));
@@ -245,7 +281,8 @@ fn for_each_flag_dir<'a>(flags: &'a str, names: [&str; 2], mut each: impl FnMut(
 }
 
 fn unquote(word: &str) -> &str {
-    word.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+    word.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
         .or_else(|| word.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
         .unwrap_or(word)
 }
@@ -313,7 +350,10 @@ pub fn nix_dynamic_linker_in_flags(flags: &str) -> Option<&str> {
             expect_path = true;
             return;
         }
-        if let Some(path) = token.strip_prefix("--dynamic-linker=").or_else(|| token.strip_prefix("-dynamic-linker=")) {
+        if let Some(path) = token
+            .strip_prefix("--dynamic-linker=")
+            .or_else(|| token.strip_prefix("-dynamic-linker="))
+        {
             take_abs(&mut found, path);
             return;
         }
@@ -326,7 +366,10 @@ pub fn nix_dynamic_linker_in_flags(flags: &str) -> Option<&str> {
                 }
                 if matches!(part, "-dynamic-linker" | "--dynamic-linker") {
                     wl_expect = true;
-                } else if let Some(path) = part.strip_prefix("--dynamic-linker=").or_else(|| part.strip_prefix("-dynamic-linker=")) {
+                } else if let Some(path) = part
+                    .strip_prefix("--dynamic-linker=")
+                    .or_else(|| part.strip_prefix("-dynamic-linker="))
+                {
                     take_abs(&mut found, path);
                     break;
                 }
@@ -411,7 +454,8 @@ pub enum Sysroot {
 /// ([`PinError::NoSysroot`]).
 pub fn sysroot<'t>(text: &'t str, target: &'t str) -> Result<Sysroot, PinError<'t>> {
     let invalid = |why| PinError::Malformed { target, field: "sysroots", why };
-    let (rows, _) = pin_object(text, "sysroots", 0).map_err(invalid)?.ok_or(PinError::NoSysroot { target })?;
+    let (rows, _) =
+        pin_object(text, "sysroots", 0).map_err(invalid)?.ok_or(PinError::NoSysroot { target })?;
     let malformed = invalid(PinWhy::Shape);
     match pin_field(rows, target, 0).map_err(invalid)? {
         None | Some(("null", _)) => Err(PinError::NoSysroot { target }),
@@ -449,28 +493,57 @@ pub struct CrossSysrootPin<'t> {
 }
 
 /// Reads `target`'s `"cross_sysroots"` row from `text` ([`blaze_pins::CLANG_JSON`]).
-pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysrootPin<'t>, PinError<'t>> {
+pub fn cross_sysroot_pin<'t>(
+    text: &'t str,
+    target: &'t str,
+) -> Result<CrossSysrootPin<'t>, PinError<'t>> {
     let invalid = |field, why| PinError::Malformed { target, field, why };
     let malformed = |field| invalid(field, PinWhy::Shape);
-    let (rows, _) = pin_object(text, "cross_sysroots", 0).map_err(|why| invalid("cross_sysroots", why))?.ok_or(PinError::NoSysroot { target })?;
-    let (row, _) = pin_object(rows, target, 0).map_err(|why| invalid("cross_sysroots", why))?.ok_or(PinError::NoSysroot { target })?;
-    let env_var = optional_string(row, "env_var").map_err(|why| invalid("env_var", why))?.ok_or(malformed("env_var"))?;
-    let rel_dir = optional_string(row, "rel_dir").map_err(|why| invalid("rel_dir", why))?.ok_or(malformed("rel_dir"))?;
-    let format = optional_string(row, "format").map_err(|why| invalid("format", why))?.ok_or(malformed("format"))?;
-    let marker = optional_string(row, "marker").map_err(|why| invalid("marker", why))?.ok_or(malformed("marker"))?;
+    let (rows, _) = pin_object(text, "cross_sysroots", 0)
+        .map_err(|why| invalid("cross_sysroots", why))?
+        .ok_or(PinError::NoSysroot { target })?;
+    let (row, _) = pin_object(rows, target, 0)
+        .map_err(|why| invalid("cross_sysroots", why))?
+        .ok_or(PinError::NoSysroot { target })?;
+    let env_var = optional_string(row, "env_var")
+        .map_err(|why| invalid("env_var", why))?
+        .ok_or(malformed("env_var"))?;
+    let rel_dir = optional_string(row, "rel_dir")
+        .map_err(|why| invalid("rel_dir", why))?
+        .ok_or(malformed("rel_dir"))?;
+    let format = optional_string(row, "format")
+        .map_err(|why| invalid("format", why))?
+        .ok_or(malformed("format"))?;
+    let marker = optional_string(row, "marker")
+        .map_err(|why| invalid("marker", why))?
+        .ok_or(malformed("marker"))?;
     if !env_var.chars().eq(pinned_sysroot_env_chars(target)) {
         return Err(malformed("env_var"));
     }
-    if !crate::outputs::valid_output_name(rel_dir) || target.contains(['/', ':']) || rel_dir.strip_prefix(".blaze/sysroots/") != Some(target) {
+    if !crate::outputs::valid_output_name(rel_dir)
+        || target.contains(['/', ':'])
+        || rel_dir.strip_prefix(".blaze/sysroots/") != Some(target)
+    {
         return Err(malformed("rel_dir"));
     }
-    if !crate::outputs::valid_output_name(marker) || marker.contains(':') || marker.chars().any(char::is_control) {
+    if !crate::outputs::valid_output_name(marker)
+        || marker.contains(':')
+        || marker.chars().any(char::is_control)
+    {
         return Err(malformed("marker"));
     }
-    let raw = |field| pin_field(row, field, 0).map(|value| value.map(|(text, _)| text)).map_err(|why| invalid(field, why));
+    let raw = |field| {
+        pin_field(row, field, 0)
+            .map(|value| value.map(|(text, _)| text))
+            .map_err(|why| invalid(field, why))
+    };
     let string = |field| match raw(field)? {
         None | Some("null") => Ok(None),
-        Some(value) => value.strip_prefix('"').and_then(|s| s.strip_suffix('"')).map(Some).ok_or(malformed(field)),
+        Some(value) => value
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix('"'))
+            .map(Some)
+            .ok_or(malformed(field)),
     };
     let url = match string("url")? {
         None => None,
@@ -483,10 +556,9 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
     };
     let sha256 = match string("sha256")? {
         None => None,
-        Some(hex) => Some(
-            decode_sha256(hex)
-                .map_err(|error| invalid("sha256", PinWhy::Digest(error)))?,
-        ),
+        Some(hex) => {
+            Some(decode_sha256(hex).map_err(|error| invalid("sha256", PinWhy::Digest(error)))?)
+        }
     };
     if url.is_some() != size.is_some() || size == Some(0) {
         return Err(malformed("size"));
@@ -500,15 +572,15 @@ pub fn cross_sysroot_pin<'t>(text: &'t str, target: &'t str) -> Result<CrossSysr
 /// Computes the canonical environment variable name `BLAZE_SYSROOT_<TRIPLE>` for `target`
 /// (ASCII upper-cased with `-` mapped to `_`). Sans-IO.
 pub fn pinned_sysroot_env_var(target: &str) -> String {
-    let mut out = crate::initial_text(
-        PINNED_SYSROOT_ENV_PREFIX.len().saturating_add(target.len()),
-    );
+    let mut out = crate::initial_text(PINNED_SYSROOT_ENV_PREFIX.len().saturating_add(target.len()));
     out.extend(pinned_sysroot_env_chars(target));
     out
 }
 
 fn pinned_sysroot_env_chars(target: &str) -> impl Iterator<Item = char> + '_ {
-    PINNED_SYSROOT_ENV_PREFIX.chars().chain(target.chars().map(|ch| if ch == '-' { '_' } else { ch.to_ascii_uppercase() }))
+    PINNED_SYSROOT_ENV_PREFIX
+        .chars()
+        .chain(target.chars().map(|ch| if ch == '-' { '_' } else { ch.to_ascii_uppercase() }))
 }
 
 /// Computes the default pinned sysroot path `<home>/.blaze/sysroots/<target>`. Sans-IO.
@@ -629,8 +701,10 @@ impl PinnedSysrootError<'_> {
             PinnedSysrootError::DigestMismatch { target, path, want, got } => {
                 let mut got_buf = [0u8; 64];
                 let mut want_buf = [0u8; 64];
-                let got_hex = const_hex::encode_to_str(&got, &mut got_buf).expect("exact hex output buffer");
-                let want_hex = const_hex::encode_to_str(&want, &mut want_buf).expect("exact hex output buffer");
+                let got_hex =
+                    const_hex::encode_to_str(&got, &mut got_buf).expect("exact hex output buffer");
+                let want_hex = const_hex::encode_to_str(&want, &mut want_buf)
+                    .expect("exact hex output buffer");
                 out.push_str("pinned sysroot SHA-256 mismatch for `");
                 out.push_str(target);
                 out.push_str("` at `");
@@ -668,7 +742,10 @@ pub fn resolve_pinned_sysroot_path<'t>(
     env_override: Option<&str>,
     home: Option<&str>,
 ) -> Result<(String, PinnedSysrootSource), PinnedSysrootError<'t>> {
-    if !crate::outputs::valid_output_name(target) || target.contains(['/', ':']) || target.chars().any(char::is_control) {
+    if !crate::outputs::valid_output_name(target)
+        || target.contains(['/', ':'])
+        || target.chars().any(char::is_control)
+    {
         return Err(PinnedSysrootError::NoLocation { target });
     }
     if let Some(dir) = env_override {
@@ -703,7 +780,9 @@ pub fn verify_pinned_sysroot<'a>(
     mut probe_sha256: impl FnMut(&str) -> Option<[u8; 32]>,
 ) -> Result<VerifiedPinnedSysroot<'a>, PinnedSysrootError<'a>> {
     if !path.trim_end_matches('/').strip_prefix('/').is_some_and(crate::outputs::valid_output_name)
-        || !crate::outputs::valid_output_name(target) || target.contains(['/', ':']) || target.chars().any(char::is_control)
+        || !crate::outputs::valid_output_name(target)
+        || target.contains(['/', ':'])
+        || target.chars().any(char::is_control)
     {
         return Err(PinnedSysrootError::NoLocation { target });
     }
@@ -711,7 +790,12 @@ pub fn verify_pinned_sysroot<'a>(
         return Err(PinnedSysrootError::Missing { target, path, source });
     };
     if got != expected_sha256 {
-        return Err(PinnedSysrootError::DigestMismatch { target, path, want: expected_sha256, got });
+        return Err(PinnedSysrootError::DigestMismatch {
+            target,
+            path,
+            want: expected_sha256,
+            got,
+        });
     }
     Ok(VerifiedPinnedSysroot { target, path, source, sha256: expected_sha256 })
 }
@@ -785,7 +869,8 @@ pub struct Shelf<'s> {
 impl<'s> Shelf<'s> {
     /// The programs a native script may start: `clang` (also as `clang++`) and `llvm-ar`.
     pub fn programs(&self) -> [String; 3] {
-        ["bin/clang", "bin/clang++", "bin/llvm-ar"].map(|program| { join_output(&[self.dir, "/", program]) })
+        ["bin/clang", "bin/clang++", "bin/llvm-ar"]
+            .map(|program| join_output(&[self.dir, "/", program]))
     }
     /// clang's resource dir (builtin headers such as `stdarg.h`): `<dir>/lib/clang/<major>`,
     /// what the shelf's `clang -print-resource-dir` prints. The shelf's clang binary finds it
@@ -800,15 +885,32 @@ impl<'s> Shelf<'s> {
 /// (`ld64.lld`, a link to `lld`), `llvm-ar` (`AR`), `llvm-nm` (nm-row: `NM`, the host-tool row
 /// `nm` in the pin table: tikv-jemalloc-sys's configure dumps symbols with it), libclang and its
 /// resource folder. `bin/clang.cfg` and `bin/clang++.cfg` are written on the shelf, not unpacked.
-pub const SHELF_MEMBERS: [&str; 9] =
-    ["bin/clang", "bin/clang++", "bin/clang-23", "bin/ld64.lld", "bin/lld", "bin/llvm-ar", "bin/llvm-nm", "lib/clang", "lib/libclang.dylib"];
+pub const SHELF_MEMBERS: [&str; 9] = [
+    "bin/clang",
+    "bin/clang++",
+    "bin/clang-23",
+    "bin/ld64.lld",
+    "bin/lld",
+    "bin/llvm-ar",
+    "bin/llvm-nm",
+    "lib/clang",
+    "lib/libclang.dylib",
+];
 
 /// What a Linux shelf holds of the pinned archive (`LLVM-23.1.4-Linux-ARM64/`), sorted: the
 /// compilers, `lld`, `llvm-ar`, `llvm-nm`, clang's builtin headers (`lib/clang`), and
 /// `lib/libclang.so` (required by `bindgen` / `clang-sys` via `LIBCLANG_PATH`). Linux shelves
 /// carry no macOS-only `bin/ld64.lld` or `lib/libclang.dylib`.
-pub const SHELF_MEMBERS_LINUX: [&str; 8] =
-    ["bin/clang", "bin/clang++", "bin/clang-23", "bin/lld", "bin/llvm-ar", "bin/llvm-nm", "lib/clang", "lib/libclang.so"];
+pub const SHELF_MEMBERS_LINUX: [&str; 8] = [
+    "bin/clang",
+    "bin/clang++",
+    "bin/clang-23",
+    "bin/lld",
+    "bin/llvm-ar",
+    "bin/llvm-nm",
+    "lib/clang",
+    "lib/libclang.so",
+];
 
 /// The shelf members required for `sysroot`.
 pub const fn shelf_members_for(sysroot: Sysroot) -> &'static [&'static str] {
@@ -826,7 +928,10 @@ pub fn shelf_missing(mut present: impl FnMut(&str) -> bool) -> Option<&'static s
 }
 
 /// The first shelf member required for `sysroot` that `present` says the shelf lacks. Sans-IO.
-pub fn shelf_missing_for(sysroot: Sysroot, mut present: impl FnMut(&str) -> bool) -> Option<&'static str> {
+pub fn shelf_missing_for(
+    sysroot: Sysroot,
+    mut present: impl FnMut(&str) -> bool,
+) -> Option<&'static str> {
     shelf_members_for(sysroot).iter().copied().find(|member| !present(*member))
 }
 
@@ -1018,12 +1123,14 @@ pub const DETERMINISTIC_SCRIPT_ENV: [(&str, &str); 5] = [
 /// package are mapped, the debug folder is `.`; `-MD` leaves each object's header list beside
 /// it ([`depfile_reads`]), which the runner reads into the read list and removes. Sorted by name.
 pub fn c_env(c: &CInputs<'_>) -> Vec<(String, String)> {
-    let text = |parts: &[&str]| { join_output(parts) };
+    let text = |parts: &[&str]| join_output(parts);
     // bindgen reads shlex words. cc reads them only with CC_SHELL_ESCAPED_FLAGS.
     // Leave ordinary paths verbatim, including for consumers of the raw env.
     let word = |path: &str| {
         let mut out = String::new();
-        if !path.is_empty() && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+:".contains(&b)) {
+        if !path.is_empty()
+            && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./-+:".contains(&b))
+        {
             out.push_str(path);
         } else {
             out.push('\'');
@@ -1049,7 +1156,11 @@ pub fn c_env(c: &CInputs<'_>) -> Vec<(String, String)> {
                 let out_dir = word(c.out_dir);
                 let package = word(c.package);
                 let mount = word(c.seen.mount());
-                if sdk.as_str() != c.sysroot || out_dir.as_str() != c.out_dir || package.as_str() != c.package || mount.as_str() != c.seen.mount() {
+                if sdk.as_str() != c.sysroot
+                    || out_dir.as_str() != c.out_dir
+                    || package.as_str() != c.package
+                    || mount.as_str() != c.seen.mount()
+                {
                     put("CC_SHELL_ESCAPED_FLAGS", text(&["1"]));
                 }
                 let flags = text(&[
@@ -1065,7 +1176,10 @@ pub fn c_env(c: &CInputs<'_>) -> Vec<(String, String)> {
                 ]);
                 put("AR", ar);
                 // D112 N5: libclang in the script's process finds no builtin headers by itself.
-                put("BINDGEN_EXTRA_CLANG_ARGS", text(&["-isysroot ", sdk.as_str(), " -resource-dir ", resource.as_str()]));
+                put(
+                    "BINDGEN_EXTRA_CLANG_ARGS",
+                    text(&["-isysroot ", sdk.as_str(), " -resource-dir ", resource.as_str()]),
+                );
                 put("CC", clang);
                 put("CFLAGS", flags.clone());
                 put("CXX", clangxx);
@@ -1078,10 +1192,19 @@ pub fn c_env(c: &CInputs<'_>) -> Vec<(String, String)> {
                 // Keep `CFLAGS`/`CXXFLAGS` 100% host-path-free on Linux: sysroot, `-resource-dir`,
                 // `-ffile-prefix-map`, and split NixOS link flags live in `c.linux_clang_cfg` applied
                 // via `CCC_OVERRIDE_OPTIONS` (Rule 25, Rule 30).
-                let flags = text(&["-fdebug-compilation-dir=. -MD -Wno-unused-command-line-argument"]);
+                let flags =
+                    text(&["-fdebug-compilation-dir=. -MD -Wno-unused-command-line-argument"]);
                 let sysroot_prefix = word(linux_sysroot_prefix(c.sysroot));
                 put("AR", ar);
-                put("BINDGEN_EXTRA_CLANG_ARGS", text(&["--sysroot=", sysroot_prefix.as_str(), " -resource-dir ", resource.as_str()]));
+                put(
+                    "BINDGEN_EXTRA_CLANG_ARGS",
+                    text(&[
+                        "--sysroot=",
+                        sysroot_prefix.as_str(),
+                        " -resource-dir ",
+                        resource.as_str(),
+                    ]),
+                );
                 put("CC", clang);
                 if let Some(cfg_path) = c.linux_clang_cfg {
                     put("CCC_OVERRIDE_OPTIONS", linux_clang_override_options(cfg_path));
@@ -1123,8 +1246,11 @@ fn join_output(parts: &[&str]) -> String {
 /// Skip invalid guest paths individually and leave prior reads intact.
 pub fn depfile_reads(text: &str, out: &mut Vec<String>) {
     let Some(deps) = text.match_indices(':').find_map(|(at, _)| {
-        text.get(at + 1..).filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
-    }) else { return };
+        text.get(at + 1..)
+            .filter(|rest| rest.as_bytes().first().is_some_and(u8::is_ascii_whitespace))
+    }) else {
+        return;
+    };
     let mut word = String::new();
     {
         let mut chars = deps.chars().peekable();

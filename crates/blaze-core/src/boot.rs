@@ -35,7 +35,8 @@ impl core::error::Error for NoBoot {}
 /// A UUID's text (`8-4-4-4-12` hex digits, either case, a trailing newline or NUL allowed) as
 /// its 16 bytes.
 pub(crate) fn parse_uuid(source: &'static str, text: &[u8]) -> Result<Boot, NoBoot> {
-    let refuse = |why: &str| NoBoot { source, why: format!("{why}: {:?}", String::from_utf8_lossy(text)) };
+    let refuse =
+        |why: &str| NoBoot { source, why: format!("{why}: {:?}", String::from_utf8_lossy(text)) };
     let mut text = text;
     while let [rest @ .., b'\n' | b'\0'] = text {
         text = rest;
@@ -67,17 +68,22 @@ pub(crate) fn parse_uuid(source: &'static str, text: &[u8]) -> Result<Boot, NoBo
 #[expect(unsafe_code, reason = "sysctlbyname writes into a bounded stack buffer")]
 pub(crate) fn system() -> Result<Boot, NoBoot> {
     const SOURCE: &str = "sysctl kern.bootsessionuuid";
-    let refused = |error: std::io::Error| NoBoot {
-        source: SOURCE,
-        why: error.to_string(),
-    };
+    let refused = |error: std::io::Error| NoBoot { source: SOURCE, why: error.to_string() };
     let mut buf = [0u8; 64];
     let mut len = buf.len();
     // SAFETY: the name is NUL-terminated, and len bounds the writable stack buffer.
     let result = unsafe {
-        libc::sysctlbyname(c"kern.bootsessionuuid".as_ptr(), buf.as_mut_ptr().cast(), &raw mut len, core::ptr::null_mut(), 0)
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &raw mut len,
+            core::ptr::null_mut(),
+            0,
+        )
     };
-    if result != 0 { return Err(refused(std::io::Error::last_os_error())) }
+    if result != 0 {
+        return Err(refused(std::io::Error::last_os_error()));
+    }
     let text = buf.get(..len).ok_or_else(|| NoBoot {
         source: SOURCE,
         why: format!("sysctl returned {len} bytes for a {}-byte buffer", buf.len()),

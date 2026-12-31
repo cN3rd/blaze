@@ -92,43 +92,40 @@
 use core::fmt;
 use core::num::NonZeroU32;
 
+use crate::CliError;
+use crate::guarded::dedup_sorted;
+use crate::store::Store;
 use blaze_drive::key::ABSENT;
 use blaze_drive::record::{Stored, open};
 use blaze_drive::view::{UnitView, ViewKey, at_view};
 use blaze_drive::{Cell, Key, Kind, Name, Tool, WireError};
-use blaze_engine::last::LastError;
 pub(crate) use blaze_driver::run_shards::body_bucket;
 use blaze_driver::run_shards::{
-    self, CrateDigestRow, RowError, bucket_bit_set, page_masks_intersect,
-    prefix_of, set_bucket_bit,
+    self, CrateDigestRow, RowError, bucket_bit_set, page_masks_intersect, prefix_of, set_bucket_bit,
 };
+use blaze_engine::last::LastError;
 use blaze_ids::id::CrateItemKey;
 use blaze_ids::{ContentId, Hasher};
+use blaze_ladder::body_ids::is_synthetic_item_key;
 use blaze_ladder::body_ids::{BodyId, BodyIds, Read};
 use blaze_ladder::code_records::CodeClass;
+use blaze_toolchain::ToolchainId;
+use blaze_typeck::ItemKey;
+use blaze_world::PackOrigin;
+use blaze_world::crate_list::{CrateGraph, CrateList};
+use elsa::FrozenVec;
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
 use hashbrown::HashSet as Set;
 use std::vec::Vec as CapVec;
-use elsa::FrozenVec;
 use std::vec::Vec;
-use blaze_toolchain::ToolchainId;
-use blaze_typeck::ItemKey;
-use blaze_ladder::body_ids::is_synthetic_item_key;
-use blaze_world::PackOrigin;
-use blaze_world::crate_list::{CrateGraph, CrateList};
-use crate::CliError;
-use crate::guarded::dedup_sorted;
-use crate::store::Store;
 
 /// The optional lookup interfaces have no error channel. Never supply a
 /// fabricated key, edge, or verdict when a record cannot be read.
 fn lookup_row<T>(result: Result<T, TableError>) -> Option<T> {
     match result {
         Ok(value) => Some(value),
-        Err(_) => {
-            None
-        }
+        Err(_) => None,
     }
 }
 
@@ -155,7 +152,8 @@ const DEP_BODY_IR_DOMAIN: &str = "blaze-cli dep body air key 1";
 /// resolves through, the macros it expands and the proc-macro modules it calls. A toolchain or
 /// locked body's key holds each one's tool, so a changed checker is another key (rule 21), as
 /// it is for a workspace body through its `BodyCheck` task key.
-const CHECK_KINDS: [Kind; 5] = [Kind::BodyCheck, Kind::Signature, Kind::CrateScope, Kind::Expansion, Kind::MacroModule];
+const CHECK_KINDS: [Kind; 5] =
+    [Kind::BodyCheck, Kind::Signature, Kind::CrateScope, Kind::Expansion, Kind::MacroModule];
 
 /// The producer kinds that affect a `RunIds` table (`BZRM`/`BZRC`), its delta anchors, and
 /// `closed_crates_digest`: `CHECK_KINDS` plus unit/outline/surface/impl-bucket producers,
@@ -249,13 +247,25 @@ impl<'n> CrateTable<'n> for CrateList<'n> {
         if self.root(at).starts_with("/0/") {
             return Place::CheckoutDep;
         }
-        let Some(k) = tree_of(self.root(at)) else { return Place::Unplaced { why: "its root names no tree (`/<k>/...`)" } };
-        let Some(tree) = self.tree(k) else { return Place::Unplaced { why: "its root's tree is not in the crate list's tree table" } };
+        let Some(k) = tree_of(self.root(at)) else {
+            return Place::Unplaced { why: "its root names no tree (`/<k>/...`)" };
+        };
+        let Some(tree) = self.tree(k) else {
+            return Place::Unplaced {
+                why: "its root's tree is not in the crate list's tree table",
+            };
+        };
         match (CrateGraph::toolchain(self, at), tree.origin) {
             (true, PackOrigin::Shelf { .. }) => Place::Toolchain,
-            (false, PackOrigin::Source { key }) => Place::Fetched { source: key, files: tree.files },
-            (true, PackOrigin::Source { .. }) => Place::Unplaced { why: "a toolchain crate whose pack is a fetched record, not the shelf's" },
-            (false, PackOrigin::Shelf { .. }) => Place::Unplaced { why: "a crate not of the toolchain whose pack is on the toolchain's shelf" },
+            (false, PackOrigin::Source { key }) => {
+                Place::Fetched { source: key, files: tree.files }
+            }
+            (true, PackOrigin::Source { .. }) => Place::Unplaced {
+                why: "a toolchain crate whose pack is a fetched record, not the shelf's",
+            },
+            (false, PackOrigin::Shelf { .. }) => Place::Unplaced {
+                why: "a crate not of the toolchain whose pack is on the toolchain's shelf",
+            },
         }
     }
     fn each_dep(&self, at: usize, each: &mut dyn FnMut(usize)) {
@@ -296,7 +306,9 @@ impl<'t> SortedToday<'t> {
     pub(crate) const EMPTY: SortedToday<'static> = SortedToday(&[]);
 
     #[cfg(test)]
-    pub(crate) fn new<'n>(outs: &'t [(Name, ContentId)]) -> Result<SortedToday<'t>, RunIdsError<'n>> {
+    pub(crate) fn new<'n>(
+        outs: &'t [(Name, ContentId)],
+    ) -> Result<SortedToday<'t>, RunIdsError<'n>> {
         match outs.windows(2).position(|pair| pair[0].0 >= pair[1].0) {
             Some(at) => Err(RunIdsError::TodayUnsorted { at: at + 1 }),
             None => Ok(SortedToday(outs)),
@@ -352,7 +364,9 @@ impl BodyScratch {
     }
 
     pub(crate) fn extend_covers(&mut self, keys: impl IntoIterator<Item = ItemKey>) {
-        {  self.covers.extend(keys); }
+        {
+            self.covers.extend(keys);
+        }
     }
 
     pub(crate) fn clear(&mut self) {
@@ -414,7 +428,11 @@ impl ProofFold {
         let count = u64::from(self.reads).to_le_bytes();
         self.saw.update(&count);
         self.now.update(&count);
-        Proof { read: Read { fact: body_fact(self.check), digest: self.saw.finish().0 }, today: self.now.finish().0, reads: self.reads }
+        Proof {
+            read: Read { fact: body_fact(self.check), digest: self.saw.finish().0 },
+            today: self.now.finish().0,
+            reads: self.reads,
+        }
     }
 }
 
@@ -436,10 +454,21 @@ impl fmt::Display for Unread {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "(blaze-cli run_ids.rs `BodyReads`, read by need at the call)";
         match self {
-            Unread::NoRow { check } => write!(f, "the stored answer holds no row of {check} today, so its reads cannot be checked {rule}"),
-            Unread::Refused { check } => write!(f, "the stored answer refused a page holding {check}'s row or reads {rule}"),
-            Unread::TooManyReads { check, count, most } => write!(f, "{check}'s row lists {count} reads, more than the {most} a proof folds {rule}"),
-            Unread::NoSource { check } => write!(f, "the body id table was handed no stored answer to read {check}'s reads from {rule}"),
+            Unread::NoRow { check } => write!(
+                f,
+                "the stored answer holds no row of {check} today, so its reads cannot be checked {rule}"
+            ),
+            Unread::Refused { check } => {
+                write!(f, "the stored answer refused a page holding {check}'s row or reads {rule}")
+            }
+            Unread::TooManyReads { check, count, most } => write!(
+                f,
+                "{check}'s row lists {count} reads, more than the {most} a proof folds {rule}"
+            ),
+            Unread::NoSource { check } => write!(
+                f,
+                "the body id table was handed no stored answer to read {check}'s reads from {rule}"
+            ),
         }
     }
 }
@@ -593,7 +622,9 @@ impl<'a> ProofSlots<'a> {
         storage.proofs.push_get(Box::new(ProofSlots {
             slots: &storage.slots,
             by_check: core::cell::RefCell::new(Map::with_hasher(BuildKeyHasher::default())),
-            by_fact: core::cell::RefCell::new(Map::with_hasher(foldhash::fast::FixedState::with_seed(0))),
+            by_fact: core::cell::RefCell::new(Map::with_hasher(
+                foldhash::fast::FixedState::with_seed(0),
+            )),
             all: core::cell::OnceCell::new(),
         }))
     }
@@ -610,7 +641,8 @@ impl<'a> ProofSlots<'a> {
                 }
             }
         }
-        let slot = self.slots.push_get(Box::new(Slot { fact, check, proof: core::cell::OnceCell::new() }));
+        let slot =
+            self.slots.push_get(Box::new(Slot { fact, check, proof: core::cell::OnceCell::new() }));
         self.by_check.borrow_mut().insert(check, slot);
         self.by_fact.borrow_mut().insert(fact, slot);
         slot
@@ -680,7 +712,11 @@ fn slots_of_reusing<'a>(
         if let Some(&slot) = existing.get(&check) {
             slots.push(slot);
         } else {
-            let slot = storage.push_get(Box::new(Slot { fact: body_fact(check), check, proof: core::cell::OnceCell::new() }));
+            let slot = storage.push_get(Box::new(Slot {
+                fact: body_fact(check),
+                check,
+                proof: core::cell::OnceCell::new(),
+            }));
             slots.push(slot);
         }
     }
@@ -696,7 +732,11 @@ pub(crate) trait Answer: Today {
     /// Hands `seen` each part, then the payload, of the record `name` stands at today;
     /// `Ok(false)`: the command does not know `name`'s record today (a forward walk did not
     /// reach it).
-    fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>>;
+    fn open(
+        &mut self,
+        name: Name,
+        seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+    ) -> Result<bool, RunIdsError<'static>>;
 
     /// Whether the check planned NO body task of the file `file` (a `FileItems` name), by the
     /// answer's own word: the file is reached only from a target its features skip (a bin whose
@@ -947,14 +987,19 @@ impl PartialOrd for UnitRoot {
 /// list's order, in `alloc`. When `scoped` is `Some`, only active member units in that closure
 /// are returned. A member whose root is not a checkout path (`/0/...`) is refused by name
 /// ([`RunIdsError::UnitRootOutside`]), never given another file.
-pub(crate) fn unit_roots_scoped<'n>(list: &CrateList<'n>, scoped: Option<&crate::engine_check::ScopedUnits>) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
+pub(crate) fn unit_roots_scoped<'n>(
+    list: &CrateList<'n>,
+    scoped: Option<&crate::engine_check::ScopedUnits>,
+) -> Result<Vec<UnitRoot>, RunIdsError<'n>> {
     let mut units: Vec<UnitRoot> = Vec::new();
     for at in 0..CrateGraph::len(list) {
         if !list.member(at) || scoped.map_or(false, |s| !s.allows(at)) {
             continue;
         }
         let root = list.root(at);
-        let Some(path) = root.strip_prefix("/0/") else { return Err(RunIdsError::UnitRootOutside { krate: CrateGraph::name(list, at), root }) };
+        let Some(path) = root.strip_prefix("/0/") else {
+            return Err(RunIdsError::UnitRootOutside { krate: CrateGraph::name(list, at), root });
+        };
         let key = list.key(at);
         units.push(UnitRoot {
             root: Name::file(path.as_bytes()),
@@ -979,7 +1024,8 @@ fn scoped_prefixes(from: WalkFrom, units: &[UnitRoot]) -> Set<[u8; 8], foldhash:
         return Set::with_hasher(foldhash::fast::FixedState::with_seed(0));
     }
     {
-        let mut prefixes = Set::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default());
+        let mut prefixes =
+            Set::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default());
         for unit in units {
             prefixes.insert(unit.prefix);
         }
@@ -1044,7 +1090,13 @@ fn views_of_for(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name
         }
         let mut by_root = Vec::with_capacity(units.len());
         for (idx, unit) in units.iter().enumerate() {
-            by_root.push((unit.root, unit.test_atom == blaze_expand::Tri::Yes, idx, unit.view, unit.prefix));
+            by_root.push((
+                unit.root,
+                unit.test_atom == blaze_expand::Tri::Yes,
+                idx,
+                unit.view,
+                unit.prefix,
+            ));
         }
         by_root.sort_unstable();
 
@@ -1058,7 +1110,9 @@ fn views_of_for(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name
             stack.clear();
             stack.push(root);
             while let Some(file) = stack.pop() {
-                if reached.insert(file, at) == Some(at) { continue; }
+                if reached.insert(file, at) == Some(at) {
+                    continue;
+                }
                 for &(_, is_test, idx, view, prefix) in holders {
                     file_holders.push((file, is_test, idx, view, prefix));
                 }
@@ -1082,7 +1136,9 @@ fn views_of_for(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name
             if !active.is_empty() {
                 for child in parts_of(edges, file) {
                     if child.kind == Kind::BodyCheck {
-                        asks.extend(active.iter().map(|&(_, _, _, view, prefix)| (at_view(child, UnitView::At(view)), prefix)));
+                        asks.extend(active.iter().map(|&(_, _, _, view, prefix)| {
+                            (at_view(child, UnitView::At(view)), prefix)
+                        }));
                     }
                 }
             }
@@ -1101,7 +1157,6 @@ fn views_of_for(edges: &[Edge], units: &[UnitRoot], from: WalkFrom) -> Vec<(Name
 /// inside any reached file). Fails closed (`Ok(false)` -> `RunIdsError::NotWalked`) if no unit
 /// reaches the file, any reaching unit does not cut the body, or any outline payload is missing.
 struct CutCache {
-
     /// Sorted `(child, parent)` for `Edge::Part` where `parent` is `FileItems` and `child` is
     /// `BodyCheck` or `FileItems`.
     parents: Vec<(Name, Name)>,
@@ -1119,11 +1174,12 @@ struct FileCutInfo {
 
 impl CutCache {
     fn new(edges: &[Edge]) -> Self {
-
         let mut parents: Vec<(Name, Name)> = Vec::new();
         for edge in edges.iter().copied() {
             if let Edge::Part { parent, child } = edge {
-                if parent.kind == Kind::FileItems && matches!(child.kind, Kind::BodyCheck | Kind::FileItems) {
+                if parent.kind == Kind::FileItems
+                    && matches!(child.kind, Kind::BodyCheck | Kind::FileItems)
+                {
                     parents.push((child, parent));
                 }
             }
@@ -1139,11 +1195,7 @@ impl CutCache {
         self.parents.get(from..to).unwrap_or(&[]).iter().map(|&(_, parent)| parent)
     }
 
-    fn load_with<O: CutFileOpener>(
-        &mut self,
-        file: Name,
-        opener: &mut O,
-    ) -> Result<(), O::Error> {
+    fn load_with<O: CutFileOpener>(&mut self, file: Name, opener: &mut O) -> Result<(), O::Error> {
         if self.files.contains_key(&file) {
             return Ok(());
         }
@@ -1153,18 +1205,44 @@ impl CutCache {
         let known = opener.open_file(file, &mut |seen| {
             match seen {
                 Seen::Part(part) => match part.name.kind {
-                    Kind::BodyCheck => { body_places.push((part.name, part.place)); },
-                    Kind::FileItems if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) => {
+                    Kind::BodyCheck => {
+                        body_places.push((part.name, part.place));
+                    }
+                    Kind::FileItems
+                        if !matches!(
+                            part.locate,
+                            blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }
+                        ) =>
+                    {
                         file_parts.push((part.name, part.place));
                     }
-                    Kind::Units | Kind::FileItems | Kind::Signature
-                    | Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
-                    | Kind::ImplBucket | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
-                    | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
+                    Kind::Units
+                    | Kind::FileItems
+                    | Kind::Signature
+                    | Kind::UnitGraph
+                    | Kind::Fetch
+                    | Kind::ModuleScope
+                    | Kind::Group
+                    | Kind::Expansion
+                    | Kind::ImplBucket
+                    | Kind::Code
+                    | Kind::Test
+                    | Kind::CrateScope
+                    | Kind::MacroModule
+                    | Kind::Surface
+                    | Kind::Owners
+                    | Kind::Script
+                    | Kind::Links
+                    | Kind::Native
+                    | Kind::Given
+                    | Kind::Lint => {}
                 },
                 Seen::Payload(bytes) => {
                     if let Ok(view) = blaze_surface::FileItemsView::read(bytes) {
-                        cuts = Some(crate::engine_plan_cfg::cuts_of_view(&view, blaze_expand::Edition::E2024));
+                        cuts = Some(crate::engine_plan_cfg::cuts_of_view(
+                            &view,
+                            blaze_expand::Edition::E2024,
+                        ));
                     }
                 }
             }
@@ -1191,10 +1269,14 @@ impl CutCache {
     ) -> Result<bool, O::Error> {
         let mut seen = Set::with_hasher(BuildKeyHasher::default());
         let mut stack: Vec<Name> = Vec::new();
-        {  stack.push(root); }
+        {
+            stack.push(root);
+        }
         while let Some(cur) = stack.pop() {
             let fresh = { seen.insert(cur) };
-            if !fresh { continue; }
+            if !fresh {
+                continue;
+            }
             self.load_with(cur, opener)?;
             let Some(info) = self.files.get(&cur) else { continue };
             if info.cuts.as_ref().map_or(false, |c| c.own.cuts(test_atom)) {
@@ -1207,7 +1289,9 @@ impl CutCache {
                 if ancestors.contains(&child)
                     && !info.cuts.as_ref().map_or(false, |c| c.of(place).cuts(test_atom))
                 {
-                    {  stack.push(child); }
+                    {
+                        stack.push(child);
+                    }
                 }
             }
         }
@@ -1224,7 +1308,9 @@ impl CutCache {
             return Ok(false);
         }
         let mut check_parents: Vec<Name> = Vec::new();
-        {  check_parents.extend(self.parents_of(check)); }
+        {
+            check_parents.extend(self.parents_of(check));
+        }
         if check_parents.is_empty() {
             return Ok(false);
         }
@@ -1240,25 +1326,37 @@ impl CutCache {
                 let from = info.body_places.partition_point(|&(n, _)| n < check);
                 let to = info.body_places.partition_point(|&(n, _)| n <= check);
                 for &(_, place) in info.body_places.get(from..to).unwrap_or(&[]) {
-                    {  body_cuts.push(cuts.of(place)); }
+                    {
+                        body_cuts.push(cuts.of(place));
+                    }
                 }
             }
             if body_cuts.is_empty() {
                 return Ok(false);
             }
             // Fast reject: an entry whose cut holds under all `Tri` values is never plan-time cut.
-            if body_cuts.iter().any(|c| !c.cuts(blaze_expand::Tri::No) && !c.cuts(blaze_expand::Tri::Yes) && !c.cuts(blaze_expand::Tri::Unknown)) {
+            if body_cuts.iter().any(|c| {
+                !c.cuts(blaze_expand::Tri::No)
+                    && !c.cuts(blaze_expand::Tri::Yes)
+                    && !c.cuts(blaze_expand::Tri::Unknown)
+            }) {
                 return Ok(false);
             }
             ancestors.clear();
             queue.clear();
-            {  queue.push(file); }
+            {
+                queue.push(file);
+            }
             while let Some(cur) = queue.pop() {
                 let fresh = { ancestors.insert(cur) };
-                if !fresh { continue; }
+                if !fresh {
+                    continue;
+                }
                 for parent in self.parents_of(cur) {
                     if parent.kind == Kind::FileItems {
-                        {  queue.push(parent); }
+                        {
+                            queue.push(parent);
+                        }
                     }
                 }
             }
@@ -1405,11 +1503,22 @@ pub(crate) enum WalkFrom {
 }
 
 #[cfg(test)]
-pub(crate) fn workspace_of(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
+pub(crate) fn workspace_of(
+    answer: &mut dyn Answer,
+    tool: Tool,
+    units: &[UnitRoot],
+    previous: Option<&RunIds<'_>>,
+) -> Result<Walked, RunIdsError<'static>> {
     workspace_of_scoped(answer, tool, units, WalkFrom::Workspace, previous)
 }
 
-pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[UnitRoot], from: WalkFrom, previous: Option<&RunIds<'_>>) -> Result<Walked, RunIdsError<'static>> {
+pub(crate) fn workspace_of_scoped(
+    answer: &mut dyn Answer,
+    tool: Tool,
+    units: &[UnitRoot],
+    from: WalkFrom,
+    previous: Option<&RunIds<'_>>,
+) -> Result<Walked, RunIdsError<'static>> {
     let mut edges: Vec<Edge> = Vec::new();
     let mut visited = Set::with_hasher(BuildKeyHasher::default());
     let mut frontier: Vec<Name> = Vec::new();
@@ -1438,21 +1547,40 @@ pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[
                     edges.push(Edge::of_pair((parent, name)));
                     checks.push(name);
                 }
-                Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
-                | Kind::ImplBucket | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
-                | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
+                Kind::UnitGraph
+                | Kind::Fetch
+                | Kind::ModuleScope
+                | Kind::Group
+                | Kind::Expansion
+                | Kind::ImplBucket
+                | Kind::Code
+                | Kind::Test
+                | Kind::CrateScope
+                | Kind::MacroModule
+                | Kind::Surface
+                | Kind::Owners
+                | Kind::Script
+                | Kind::Links
+                | Kind::Native
+                | Kind::Given
+                | Kind::Lint => {}
             };
             let known = answer.open(parent, &mut |seen| {
                 if let Seen::Part(part) = seen {
                     // A data file (`include_str!`) is bytes, not Rust: no body is in it.
-                    if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
+                    if !matches!(
+                        part.locate,
+                        blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }
+                    ) {
                         child(part.name, &mut edges);
                     }
                 }
                 Ok(())
             })?;
             if !known {
-                let Some(children) = previous.and_then(|p| p.children(parent)) else { return Err(RunIdsError::NotWalked { name: parent }) };
+                let Some(children) = previous.and_then(|p| p.children(parent)) else {
+                    return Err(RunIdsError::NotWalked { name: parent });
+                };
                 for name in children {
                     child(name, &mut edges);
                 }
@@ -1497,7 +1625,9 @@ pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[
             continue;
         }
         if check.kind == Kind::BodyCheck
-            && cut_cache.get_or_insert_with(|| CutCache::new(&edges)).is_body_cut_by_all_reachers(answer, units, check)?
+            && cut_cache
+                .get_or_insert_with(|| CutCache::new(&edges))
+                .is_body_cut_by_all_reachers(answer, units, check)?
         {
             // Whole-workspace cfg-aware planning (D191 `plan_views`) also plans zero rows for a
             // body cut at plan time by every unit reaching its file (e.g. `#[cfg(test)]` inside an
@@ -1517,7 +1647,12 @@ pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[
         let hi = by_check.partition_point(|row| row.check <= check);
         if let Some(slice) = by_check.get(lo..hi) {
             for row in slice {
-                bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
+                bodies.push(WorkspaceBody {
+                    item: row.item,
+                    check: row.check,
+                    text: row.text,
+                    file: row.file,
+                });
                 facts.push((row.key, row.checked));
             }
         }
@@ -1529,10 +1664,19 @@ pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[
             for item in scratch.covers.iter().copied() {
                 let covered = prefix_of(item);
                 if covered != prefix {
-                    return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
+                    return Err(RunIdsError::ViewOfAnotherUnit {
+                        check: view,
+                        unit: prefix,
+                        covered,
+                    });
                 }
                 {
-                    bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
+                    bodies.push(WorkspaceBody {
+                        item,
+                        check: view,
+                        text: held.text,
+                        file: held.file,
+                    });
                     facts.push((held.key, held.checked));
                 }
             }
@@ -1549,7 +1693,12 @@ pub(crate) fn workspace_of_scoped(answer: &mut dyn Answer, tool: Tool, units: &[
         let hi = by_check.partition_point(|row| row.check <= view);
         if let Some(slice) = by_check.get(lo..hi) {
             for row in slice {
-                bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
+                bodies.push(WorkspaceBody {
+                    item: row.item,
+                    check: row.check,
+                    text: row.text,
+                    file: row.file,
+                });
                 facts.push((row.key, row.checked));
             }
         }
@@ -1580,32 +1729,49 @@ pub(crate) fn workspace_of_scoped_sync(
             return Err(RunIdsError::TooManyWalked { most: MOST_WALKED });
         }
         for parent in frontier.iter().copied() {
-                edges.push(Edge::Walked(parent));
-                let known = answer
-                    .open(parent, &mut |seen| {
-                        if let Seen::Part(part) = seen {
-                            if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
-                                match part.name.kind {
-                                    Kind::Units | Kind::FileItems => {
-                                        edges.push(Edge::of_pair((parent, part.name)));
-                                        next.push(part.name);
-                                    }
-                                    Kind::BodyCheck | Kind::Signature => {
-                                        edges.push(Edge::of_pair((parent, part.name)));
-                                        checks.push(part.name);
-                                    }
-                                    Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
-                                    | Kind::ImplBucket | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
-                                    | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
+            edges.push(Edge::Walked(parent));
+            let known = answer
+                .open(parent, &mut |seen| {
+                    if let Seen::Part(part) = seen {
+                        if !matches!(
+                            part.locate,
+                            blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }
+                        ) {
+                            match part.name.kind {
+                                Kind::Units | Kind::FileItems => {
+                                    edges.push(Edge::of_pair((parent, part.name)));
+                                    next.push(part.name);
                                 }
+                                Kind::BodyCheck | Kind::Signature => {
+                                    edges.push(Edge::of_pair((parent, part.name)));
+                                    checks.push(part.name);
+                                }
+                                Kind::UnitGraph
+                                | Kind::Fetch
+                                | Kind::ModuleScope
+                                | Kind::Group
+                                | Kind::Expansion
+                                | Kind::ImplBucket
+                                | Kind::Code
+                                | Kind::Test
+                                | Kind::CrateScope
+                                | Kind::MacroModule
+                                | Kind::Surface
+                                | Kind::Owners
+                                | Kind::Script
+                                | Kind::Links
+                                | Kind::Native
+                                | Kind::Given
+                                | Kind::Lint => {}
                             }
                         }
-                        Ok(())
-                    })
-                    .map_err(SyncWalkError::into_run_ids)?;
-                if !known {
-                    return Err(RunIdsError::NotWalked { name: parent });
-                }
+                    }
+                    Ok(())
+                })
+                .map_err(SyncWalkError::into_run_ids)?;
+            if !known {
+                return Err(RunIdsError::NotWalked { name: parent });
+            }
         }
         core::mem::swap(&mut frontier, &mut next);
         next.clear();
@@ -1623,49 +1789,58 @@ pub(crate) fn workspace_of_scoped_sync(
 
     let mut covers: Vec<ItemKey> = Vec::new();
     for check in checks.iter().copied() {
-            covers.clear();
-            if let Some(held) = answer
-                .body(check, tool, &mut |item| { covers.push(item) })
-                .map_err(SyncWalkError::into_run_ids)?
-            {
-                for item in covers.iter().copied() {
-                    if from == WalkFrom::UnitRoots && !active.contains(&prefix_of(item)) {
-                        continue;
-                    }
-                    {
-                        bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
-                        facts.push((held.key, held.checked));
-                    }
+        covers.clear();
+        if let Some(held) = answer
+            .body(check, tool, &mut |item| covers.push(item))
+            .map_err(SyncWalkError::into_run_ids)?
+        {
+            for item in covers.iter().copied() {
+                if from == WalkFrom::UnitRoots && !active.contains(&prefix_of(item)) {
+                    continue;
                 }
-                continue;
+                {
+                    bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
+                    facts.push((held.key, held.checked));
+                }
             }
-            if from == WalkFrom::UnitRoots && check.kind == Kind::BodyCheck {
-                continue;
-            }
-            if check.kind == Kind::BodyCheck
-                && cut_cache
-                    .get_or_insert_with(|| CutCache::new(&edges))
-                    .is_body_cut_by_all_reachers_sync(answer, units, check)?
-            {
-                continue;
-            }
-            return Err(RunIdsError::NotWalked { name: check });
+            continue;
+        }
+        if from == WalkFrom::UnitRoots && check.kind == Kind::BodyCheck {
+            continue;
+        }
+        if check.kind == Kind::BodyCheck
+            && cut_cache
+                .get_or_insert_with(|| CutCache::new(&edges))
+                .is_body_cut_by_all_reachers_sync(answer, units, check)?
+        {
+            continue;
+        }
+        return Err(RunIdsError::NotWalked { name: check });
     }
     let views = views_of_for(&edges, units, from);
     for (view, prefix) in views.iter().copied() {
-            covers.clear();
-            if let Some(held) = answer
-                .body(view, tool, &mut |item| { covers.push(item) })
-                .map_err(SyncWalkError::into_run_ids)?
-            {
-                for item in covers.iter().copied() {
-                    let covered = prefix_of(item);
-                    if covered != prefix {
-                        return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
-                    }
-                    {
-                        bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
-                        facts.push((held.key, held.checked));
+        covers.clear();
+        if let Some(held) = answer
+            .body(view, tool, &mut |item| covers.push(item))
+            .map_err(SyncWalkError::into_run_ids)?
+        {
+            for item in covers.iter().copied() {
+                let covered = prefix_of(item);
+                if covered != prefix {
+                    return Err(RunIdsError::ViewOfAnotherUnit {
+                        check: view,
+                        unit: prefix,
+                        covered,
+                    });
+                }
+                {
+                    bodies.push(WorkspaceBody {
+                        item,
+                        check: view,
+                        text: held.text,
+                        file: held.file,
+                    });
+                    facts.push((held.key, held.checked));
                 }
             }
         }
@@ -1686,7 +1861,10 @@ pub(crate) fn workspace_of_scoped_sync(
 /// - Every changed or newly-reached record/check is queried fresh from `answer` with the exact
 ///   same rules as [`workspace_of_scoped`] with `previous = None`, guaranteeing byte-identical
 ///   `RunIds` output (rules 21, 25, 26).
-#[expect(clippy::too_many_arguments, reason = "incremental delta walk takes the standing answer, prior table, and reuse oracle")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "incremental delta walk takes the standing answer, prior table, and reuse oracle"
+)]
 pub(crate) fn workspace_of_delta(
     answer: &mut dyn Answer,
     tool: Tool,
@@ -1720,9 +1898,23 @@ pub(crate) fn workspace_of_delta(
                     edges.push(Edge::of_pair((parent, name)));
                     checks.push(name);
                 }
-                Kind::UnitGraph | Kind::Fetch | Kind::ModuleScope | Kind::Group | Kind::Expansion
-                | Kind::ImplBucket | Kind::Code | Kind::Test | Kind::CrateScope | Kind::MacroModule
-                | Kind::Surface | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint => {}
+                Kind::UnitGraph
+                | Kind::Fetch
+                | Kind::ModuleScope
+                | Kind::Group
+                | Kind::Expansion
+                | Kind::ImplBucket
+                | Kind::Code
+                | Kind::Test
+                | Kind::CrateScope
+                | Kind::MacroModule
+                | Kind::Surface
+                | Kind::Owners
+                | Kind::Script
+                | Kind::Links
+                | Kind::Native
+                | Kind::Given
+                | Kind::Lint => {}
             };
             if reuse.unchanged(parent) {
                 if let Some(children) = previous.children(parent) {
@@ -1734,7 +1926,10 @@ pub(crate) fn workspace_of_delta(
             }
             let known = answer.open(parent, &mut |seen| {
                 if let Seen::Part(part) = seen {
-                    if !matches!(part.locate, blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }) {
+                    if !matches!(
+                        part.locate,
+                        blaze_drive::Locate::File { edition: blaze_drive::record::DATA_FILE }
+                    ) {
                         child(part.name, &mut edges);
                     }
                 }
@@ -1755,8 +1950,10 @@ pub(crate) fn workspace_of_delta(
     let views = views_of_for(&edges, units, from);
     let same_edges = previous.edges_equal(edges.as_slice());
     let prefixes = scoped_prefixes(from, units);
-    let mut bodies: Vec<WorkspaceBody> = { Vec::with_capacity((previous.rows() as usize).min(4096)) };
-    let mut facts: Vec<(ContentId, Checked)> = { Vec::with_capacity((previous.rows() as usize).min(4096)) };
+    let mut bodies: Vec<WorkspaceBody> =
+        { Vec::with_capacity((previous.rows() as usize).min(4096)) };
+    let mut facts: Vec<(ContentId, Checked)> =
+        { Vec::with_capacity((previous.rows() as usize).min(4096)) };
     let mut cut_cache: Option<CutCache> = None;
     let mut scratch = BodyScratch::new();
 
@@ -1774,7 +1971,12 @@ pub(crate) fn workspace_of_delta(
                         continue;
                     }
                     {
-                        bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
+                        bodies.push(WorkspaceBody {
+                            item,
+                            check,
+                            text: held.text,
+                            file: held.file,
+                        });
                         facts.push((held.key, held.checked));
                     }
                 }
@@ -1784,7 +1986,9 @@ pub(crate) fn workspace_of_delta(
                 continue;
             }
             if check.kind == Kind::BodyCheck
-                && cut_cache.get_or_insert_with(|| CutCache::new(&edges)).is_body_cut_by_all_reachers(answer, units, check)?
+                && cut_cache
+                    .get_or_insert_with(|| CutCache::new(&edges))
+                    .is_body_cut_by_all_reachers(answer, units, check)?
             {
                 continue;
             }
@@ -1798,10 +2002,19 @@ pub(crate) fn workspace_of_delta(
                 for item in scratch.covers.iter().copied() {
                     let covered = prefix_of(item);
                     if covered != prefix {
-                        return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
+                        return Err(RunIdsError::ViewOfAnotherUnit {
+                            check: view,
+                            unit: prefix,
+                            covered,
+                        });
                     }
                     {
-                        bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
+                        bodies.push(WorkspaceBody {
+                            item,
+                            check: view,
+                            text: held.text,
+                            file: held.file,
+                        });
                         facts.push((held.key, held.checked));
                     }
                 }
@@ -1811,7 +2024,12 @@ pub(crate) fn workspace_of_delta(
             if reuse.unchanged(row.check)
                 && (from != WalkFrom::UnitRoots || prefixes.contains(&prefix_of(row.item)))
             {
-                bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
+                bodies.push(WorkspaceBody {
+                    item: row.item,
+                    check: row.check,
+                    text: row.text,
+                    file: row.file,
+                });
                 facts.push((row.key, row.checked));
             }
         });
@@ -1844,7 +2062,12 @@ pub(crate) fn workspace_of_delta(
                         continue;
                     }
                     {
-                        bodies.push(WorkspaceBody { item, check, text: held.text, file: held.file });
+                        bodies.push(WorkspaceBody {
+                            item,
+                            check,
+                            text: held.text,
+                            file: held.file,
+                        });
                         facts.push((held.key, held.checked));
                     }
                 }
@@ -1854,7 +2077,9 @@ pub(crate) fn workspace_of_delta(
                 continue;
             }
             if check.kind == Kind::BodyCheck
-                && cut_cache.get_or_insert_with(|| CutCache::new(&edges)).is_body_cut_by_all_reachers(answer, units, check)?
+                && cut_cache
+                    .get_or_insert_with(|| CutCache::new(&edges))
+                    .is_body_cut_by_all_reachers(answer, units, check)?
             {
                 continue;
             }
@@ -1869,10 +2094,19 @@ pub(crate) fn workspace_of_delta(
                 for item in scratch.covers.iter().copied() {
                     let covered = prefix_of(item);
                     if covered != prefix {
-                        return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: prefix, covered });
+                        return Err(RunIdsError::ViewOfAnotherUnit {
+                            check: view,
+                            unit: prefix,
+                            covered,
+                        });
                     }
                     {
-                        bodies.push(WorkspaceBody { item, check: view, text: held.text, file: held.file });
+                        bodies.push(WorkspaceBody {
+                            item,
+                            check: view,
+                            text: held.text,
+                            file: held.file,
+                        });
                         facts.push((held.key, held.checked));
                     }
                 }
@@ -1885,7 +2119,12 @@ pub(crate) fn workspace_of_delta(
                 if reused_checks.binary_search(&row.check).is_ok()
                     && (from != WalkFrom::UnitRoots || prefixes.contains(&prefix_of(row.item)))
                 {
-                    bodies.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
+                    bodies.push(WorkspaceBody {
+                        item: row.item,
+                        check: row.check,
+                        text: row.text,
+                        file: row.file,
+                    });
                     facts.push((row.key, row.checked));
                 }
             });
@@ -1960,8 +2199,13 @@ impl Checked {
     pub(crate) fn runs(self, body: ItemKey) -> Result<Runnable, NotRunnable> {
         let basis = match self {
             Checked::Clean => Basis::Clean,
-            Checked::Typed { rule } if !crate::body_types::BORROWS_ARE_ERRORS => Basis::Typed { rule },
-            Checked::Typed { .. } | Checked::Absent(_) | Checked::Errors { .. } | Checked::Incomplete { .. } => return Err(NotRunnable::Checked(self)),
+            Checked::Typed { rule } if !crate::body_types::BORROWS_ARE_ERRORS => {
+                Basis::Typed { rule }
+            }
+            Checked::Typed { .. }
+            | Checked::Absent(_)
+            | Checked::Errors { .. }
+            | Checked::Incomplete { .. } => return Err(NotRunnable::Checked(self)),
         };
         Ok(Runnable { body: RunsFor::Fn(body), basis })
     }
@@ -2078,13 +2322,27 @@ impl fmt::Display for NotRunnable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             NotRunnable::Checked(Checked::Clean) => f.write_str("its check is clean"),
-            NotRunnable::Checked(Checked::Typed { rule }) => write!(f, "its borrows were not checked (rule {rule}), and borrows are errors"),
-            NotRunnable::Checked(Checked::Absent(missing)) => write!(f, "no check of it is valid today: {missing:?}"),
-            NotRunnable::Checked(Checked::Errors { errors, first }) => write!(f, "its check found {errors} error(s), the first of rule {first}"),
-            NotRunnable::Checked(Checked::Incomplete { rule }) => write!(f, "its types were not checked whole (rule {rule})"),
+            NotRunnable::Checked(Checked::Typed { rule }) => {
+                write!(f, "its borrows were not checked (rule {rule}), and borrows are errors")
+            }
+            NotRunnable::Checked(Checked::Absent(missing)) => {
+                write!(f, "no check of it is valid today: {missing:?}")
+            }
+            NotRunnable::Checked(Checked::Errors { errors, first }) => {
+                write!(f, "its check found {errors} error(s), the first of rule {first}")
+            }
+            NotRunnable::Checked(Checked::Incomplete { rule }) => {
+                write!(f, "its types were not checked whole (rule {rule})")
+            }
             NotRunnable::NoRow(held) => write!(f, "no body row of it: {held}"),
-            NotRunnable::NoGrain { function } => write!(f, "the fn {:#034x} is of no crate of the program's list (blaze-cli run_ids.rs `RunIds::runnable`)", function.0),
-            NotRunnable::Unread(why) => write!(f, "its check runs, and its reads could not be read: {why}"),
+            NotRunnable::NoGrain { function } => write!(
+                f,
+                "the fn {:#034x} is of no crate of the program's list (blaze-cli run_ids.rs `RunIds::runnable`)",
+                function.0
+            ),
+            NotRunnable::Unread(why) => {
+                write!(f, "its check runs, and its reads could not be read: {why}")
+            }
         }
     }
 }
@@ -2183,8 +2441,12 @@ impl fmt::Display for NoRow {
         }
         write!(f, "); the called prefix {}", const_hex::display(&self.called))?;
         match self.reason() {
-            NoRowReason::CrateAbsent => f.write_str(" is none of them (crate absent from the workspace table)"),
-            NoRowReason::CrateEmpty => f.write_str(" belongs to a crate with no body rows (no row at this unit's view)"),
+            NoRowReason::CrateAbsent => {
+                f.write_str(" is none of them (crate absent from the workspace table)")
+            }
+            NoRowReason::CrateEmpty => {
+                f.write_str(" belongs to a crate with no body rows (no row at this unit's view)")
+            }
             NoRowReason::BodyAbsentInHeldCrate => write!(
                 f,
                 " belongs to a held crate with {} body row(s), none this fn's (no row at this unit's view)",
@@ -2264,49 +2526,108 @@ impl fmt::Display for RunIdsError<'_> {
         let rule = "(blaze-cli run_ids.rs `RunIds::new`)";
         match self {
             RunIdsError::PrefixClash { first, second, prefix } => {
-                write!(f, "crates `{first}` and `{second}` begin with one key prefix {}", const_hex::display(prefix))?;
+                write!(
+                    f,
+                    "crates `{first}` and `{second}` begin with one key prefix {}",
+                    const_hex::display(prefix)
+                )?;
                 write!(f, ", so a checker key cannot say which crate it is of (rule 21) {rule}")
             }
-            RunIdsError::Unplaced { krate, why } => write!(f, "crate `{krate}` has no grain for `blaze run`'s keys: {why} {rule}"),
-            RunIdsError::LockedReadsWorkspace { krate, dep } => {
-                write!(f, "the locked crate `{krate}` depends on `{dep}`, a crate of the checkout: no coarse fact covers its bodies' checks {rule}")
+            RunIdsError::Unplaced { krate, why } => {
+                write!(f, "crate `{krate}` has no grain for `blaze run`'s keys: {why} {rule}")
             }
-            RunIdsError::Cycle { krate } => write!(f, "the locked crates' dependencies loop through `{krate}` {rule}"),
-            RunIdsError::NoRow { krate, dep } => write!(f, "crate `{krate}` depends on row {dep}, which the crate list does not have {rule}"),
-            RunIdsError::NotWorkspace { item } => write!(f, "the workspace body {:#034x} is of no crate of the checkout {rule}", item.0),
-            RunIdsError::TwoRows { item } => write!(f, "two workspace rows for the body {:#034x} {rule}", item.0),
-            RunIdsError::NotABodyCheck { item, name } => write!(f, "the body {:#034x} is named by {name}, which is no `BodyCheck` and no head task's `Signature` {rule}", item.0),
-            RunIdsError::TodayUnsorted { at } => write!(f, "today's facts are not sorted by name, one each, at row {at} {rule}"),
-            RunIdsError::EngineBody { check, what } => write!(f, "the engine's answer, for the body check {check}: {what} (blaze-cli engine_run_answer.rs `EngineAnswer::body`)"),
-            RunIdsError::EngineAnswer { name, why } => write!(f, "the engine's stored answer, reading {name}: {why} (blaze-cli engine_run_answer.rs)"),
+            RunIdsError::LockedReadsWorkspace { krate, dep } => {
+                write!(
+                    f,
+                    "the locked crate `{krate}` depends on `{dep}`, a crate of the checkout: no coarse fact covers its bodies' checks {rule}"
+                )
+            }
+            RunIdsError::Cycle { krate } => {
+                write!(f, "the locked crates' dependencies loop through `{krate}` {rule}")
+            }
+            RunIdsError::NoRow { krate, dep } => write!(
+                f,
+                "crate `{krate}` depends on row {dep}, which the crate list does not have {rule}"
+            ),
+            RunIdsError::NotWorkspace { item } => write!(
+                f,
+                "the workspace body {:#034x} is of no crate of the checkout {rule}",
+                item.0
+            ),
+            RunIdsError::TwoRows { item } => {
+                write!(f, "two workspace rows for the body {:#034x} {rule}", item.0)
+            }
+            RunIdsError::NotABodyCheck { item, name } => write!(
+                f,
+                "the body {:#034x} is named by {name}, which is no `BodyCheck` and no head task's `Signature` {rule}",
+                item.0
+            ),
+            RunIdsError::TodayUnsorted { at } => {
+                write!(f, "today's facts are not sorted by name, one each, at row {at} {rule}")
+            }
+            RunIdsError::EngineBody { check, what } => write!(
+                f,
+                "the engine's answer, for the body check {check}: {what} (blaze-cli engine_run_answer.rs `EngineAnswer::body`)"
+            ),
+            RunIdsError::EngineAnswer { name, why } => write!(
+                f,
+                "the engine's stored answer, reading {name}: {why} (blaze-cli engine_run_answer.rs)"
+            ),
             RunIdsError::Table(error) => write!(f, "the body id table: {error}"),
             RunIdsError::TwoDigests { fact } => write!(
                 f,
                 "two digests of the fact {:?} today: a body carried from the last answer's table read a fact this walk moved {rule}",
                 ContentId(*fact)
             ),
-            RunIdsError::TableStore { cert, why } => write!(f, "the store, at the body id table of certificate {:?}: {why} {rule}", cert.0),
-            RunIdsError::AnswerStore { name, why } => write!(f, "the store, reading the answer's record of {name}: {why} (blaze-cli run_ids.rs `workspace_of`)"),
+            RunIdsError::TableStore { cert, why } => write!(
+                f,
+                "the store, at the body id table of certificate {:?}: {why} {rule}",
+                cert.0
+            ),
+            RunIdsError::AnswerStore { name, why } => write!(
+                f,
+                "the store, reading the answer's record of {name}: {why} (blaze-cli run_ids.rs `workspace_of`)"
+            ),
             RunIdsError::AnswerGone { name } => write!(
                 f,
                 "the answer has a row for {name} whose record the store does not hold (blaze-cli run_ids.rs `workspace_of`); run `blaze clean` to discard and rebuild this checkout's cached answer"
             ),
-            RunIdsError::AnswerRecord { name, why } => write!(f, "the answer's record of {name}: {why} (blaze-cli run_ids.rs `workspace_of`)"),
-            RunIdsError::AnswerShape { name } => write!(f, "the answer's row of {name} stands at a shape, not a record (blaze-cli run_ids.rs `workspace_of`)"),
+            RunIdsError::AnswerRecord { name, why } => write!(
+                f,
+                "the answer's record of {name}: {why} (blaze-cli run_ids.rs `workspace_of`)"
+            ),
+            RunIdsError::AnswerShape { name } => write!(
+                f,
+                "the answer's row of {name} stands at a shape, not a record (blaze-cli run_ids.rs `workspace_of`)"
+            ),
             RunIdsError::NotWalked { name } => write!(
                 f,
                 "the walk reached {name}, which this request did not settle and the last answer's body id table did not walk (blaze-cli run_ids.rs `workspace_of`)"
             ),
-            RunIdsError::TooManyWalked { most } => write!(f, "the walk crossed more than {most} records (blaze-cli run_ids.rs `workspace_of`)"),
+            RunIdsError::TooManyWalked { most } => write!(
+                f,
+                "the walk crossed more than {most} records (blaze-cli run_ids.rs `workspace_of`)"
+            ),
             RunIdsError::ViewOfAnotherUnit { check, unit, covered } => {
-                write!(f, "the row of {check}, a body at the view of the unit {}, covers a key of the crate {}", const_hex::display(unit), const_hex::display(covered))?;
+                write!(
+                    f,
+                    "the row of {check}, a body at the view of the unit {}, covers a key of the crate {}",
+                    const_hex::display(unit),
+                    const_hex::display(covered)
+                )?;
                 f.write_str(": it was checked under another unit, whose keys this unit's calls never name (D191; blaze-cli run_ids.rs `workspace_of`)")
             }
             RunIdsError::UnitRootOutside { krate, root } => {
-                write!(f, "the member unit `{krate}` has its root at `{root}`, not a checkout path (`/0/...`): no file starts its module tree (blaze-cli run_ids.rs `unit_roots`)")
+                write!(
+                    f,
+                    "the member unit `{krate}` has its root at `{root}`, not a checkout path (`/0/...`): no file starts its module tree (blaze-cli run_ids.rs `unit_roots`)"
+                )
             }
             RunIdsError::TooManyBodies { krate, rows, count, most } => {
-                write!(f, "{count} workspace body rows, more than the {most} a body id table holds; crate `{krate}` has the most ({rows}) {rule}")
+                write!(
+                    f,
+                    "{count} workspace body rows, more than the {most} a body id table holds; crate `{krate}` has the most ({rows}) {rule}"
+                )
             }
             RunIdsError::Unread(why) => write!(f, "the body id table's reads: {why}"),
         }
@@ -2434,8 +2755,14 @@ impl ShardDirRow {
         let byte_len = u32::from_le_bytes(field(b, 12)?);
         let key = Key(ContentId(field(b, 16)?));
         let page_mask = [
-            u64::from_le_bytes(field(b, 48)?), u64::from_le_bytes(field(b, 56)?), u64::from_le_bytes(field(b, 64)?), u64::from_le_bytes(field(b, 72)?),
-            u64::from_le_bytes(field(b, 80)?), u64::from_le_bytes(field(b, 88)?), u64::from_le_bytes(field(b, 96)?), u64::from_le_bytes(field(b, 104)?),
+            u64::from_le_bytes(field(b, 48)?),
+            u64::from_le_bytes(field(b, 56)?),
+            u64::from_le_bytes(field(b, 64)?),
+            u64::from_le_bytes(field(b, 72)?),
+            u64::from_le_bytes(field(b, 80)?),
+            u64::from_le_bytes(field(b, 88)?),
+            u64::from_le_bytes(field(b, 96)?),
+            u64::from_le_bytes(field(b, 104)?),
         ];
         Ok(ShardDirRow { bucket, body_count, edge_count, byte_len, key, page_mask })
     }
@@ -2531,73 +2858,161 @@ impl TryFrom<u8> for VerdictTag {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum TableError {
     /// Fewer bytes than the header.
-    Short { len: usize },
+    Short {
+        len: usize,
+    },
     /// Not `BZRM` (manifest) or `BZRC` (shard).
     Magic,
     /// Another form's table or shard: made again by the next walk, never read.
-    Version { found: u32 },
+    Version {
+        found: u32,
+    },
     /// A count above [`MOST_ROWS`] or [`SHARD_COUNT`].
-    TooMany { what: &'static str, count: u64 },
+    TooMany {
+        what: &'static str,
+        count: u64,
+    },
     /// The bytes are not exactly the header and the rows its counts say (truncated or padded).
-    Size { expected: u64, found: usize },
+    Size {
+        expected: u64,
+        found: usize,
+    },
     /// Header or directory bytes that must be zero are not.
     Padding,
     /// Rows of `what` not sorted and unique at row `at`.
-    Unsorted { what: &'static str, at: usize },
+    Unsorted {
+        what: &'static str,
+        at: usize,
+    },
     /// A crate row's grain tag or a body row's verdict tag no form writes.
-    Tag { what: &'static str, at: usize, tag: u8 },
+    Tag {
+        what: &'static str,
+        at: usize,
+        tag: u8,
+    },
     /// A body row's `NotToday` name has a kind byte no kind is.
-    NameKind { at: usize, byte: u8 },
+    NameKind {
+        at: usize,
+        byte: u8,
+    },
     /// A body row's zero bytes (49..56) are not zero.
-    BodyPadding { at: usize },
+    BodyPadding {
+        at: usize,
+    },
     /// A body row's check kind byte (48) is neither `BodyCheck` nor `Signature`.
-    CheckKind { at: usize, byte: u8 },
+    CheckKind {
+        at: usize,
+        byte: u8,
+    },
     /// A body row's verdict is `Errors` with a count of none (finding 13: no form writes it).
-    NoErrors { at: usize },
+    NoErrors {
+        at: usize,
+    },
     /// An edge row's kind bytes name no kind, or its zero bytes are not zero.
-    EdgeKind { at: usize },
+    EdgeKind {
+        at: usize,
+    },
     /// The table found under a toolchain's key was made under another toolchain.
     OtherToolchain,
     /// A `BZRM` manifest with external `BZRC` shards was passed to `RunIds::read` without a snapshot.
     ExternalShardsNeedSnapshot,
     /// A `BZRC` shard named by the manifest is absent from the store/snapshot.
-    MissingShard { bucket: u8, key: Key },
+    MissingShard {
+        bucket: u8,
+        key: Key,
+    },
     /// A `BZRC` shard's bytes failed BLAKE3 digest verification against its manifest `ShardDirRow::key`.
-    ShardDigest { bucket: u8 },
+    ShardDigest {
+        bucket: u8,
+    },
     /// A `BZRC` shard's header does not match its manifest `ShardDirRow` (magic, version, bucket, counts).
-    ShardHeader { bucket: u8, what: &'static str },
+    ShardHeader {
+        bucket: u8,
+        what: &'static str,
+    },
     /// A body or edge row inside shard `bucket` does not hash to `bucket`.
-    ShardBucketMismatch { bucket: u8, at: usize },
+    ShardBucketMismatch {
+        bucket: u8,
+        at: usize,
+    },
     /// Reading a `BZRC` shard from the snapshot returned a store error.
-    ShardSnapshotRead { bucket: u8 },
-    ShardAlreadyPublished { bucket: u8 },
+    ShardSnapshotRead {
+        bucket: u8,
+    },
+    ShardAlreadyPublished {
+        bucket: u8,
+    },
 }
 
 impl fmt::Display for TableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "(blaze-cli run_ids.rs, BZRM v6 / BZRC v1)";
         match self {
-            TableError::Short { len } => write!(f, "{len} bytes, fewer than the {HEADER}-byte header {rule}"),
+            TableError::Short { len } => {
+                write!(f, "{len} bytes, fewer than the {HEADER}-byte header {rule}")
+            }
             TableError::Magic => write!(f, "the bytes do not begin with `BZRM` {rule}"),
-            TableError::Version { found } => write!(f, "a table of form {found}, not {TABLE_VERSION} {rule}"),
-            TableError::TooMany { what, count } => write!(f, "{count} {what}, more than the limit a table may hold {rule}"),
-            TableError::Size { expected, found } => write!(f, "{found} bytes where the header's counts say {expected} {rule}"),
-            TableError::Padding => write!(f, "the header or directory zero bytes are not zero {rule}"),
-            TableError::Unsorted { what, at } => write!(f, "the {what} are not sorted and unique at row {at} {rule}"),
-            TableError::Tag { what, at, tag } => write!(f, "{what} {at} holds tag {tag}, which no form writes {rule}"),
-            TableError::NameKind { at, byte } => write!(f, "body row {at} names a kind {byte}, which no kind is {rule}"),
-            TableError::BodyPadding { at } => write!(f, "body row {at}'s zero bytes are not zero {rule}"),
-            TableError::CheckKind { at, byte } => write!(f, "body row {at}'s check is of kind {byte}, neither a `BodyCheck` nor a head task's `Signature` {rule}"),
-            TableError::NoErrors { at } => write!(f, "body row {at} is an errors verdict with no error {rule}"),
-            TableError::EdgeKind { at } => write!(f, "edge {at} names a kind no kind is, or its zero bytes are not zero {rule}"),
-            TableError::OtherToolchain => write!(f, "the table under this toolchain's key was made under another toolchain {rule}"),
-            TableError::ExternalShardsNeedSnapshot => write!(f, "external BZRM manifest has shards that require a StoreSnapshot (`read_with_snapshot`) {rule}"),
-            TableError::MissingShard { bucket, key } => write!(f, "radix shard {bucket} (key {key}) is missing from the store {rule}"),
-            TableError::ShardDigest { bucket } => write!(f, "radix shard {bucket} failed BLAKE3 digest verification {rule}"),
-            TableError::ShardHeader { bucket, what } => write!(f, "radix shard {bucket} header mismatch: {what} {rule}"),
-            TableError::ShardBucketMismatch { bucket, at } => write!(f, "radix shard {bucket} row {at} does not hash to bucket {bucket} {rule}"),
-            TableError::ShardSnapshotRead { bucket } => write!(f, "radix shard {bucket} could not be read from the store snapshot {rule}"),
-            TableError::ShardAlreadyPublished { bucket } => write!(f, "fresh slot for radix shard {bucket} was already occupied {rule}"),
+            TableError::Version { found } => {
+                write!(f, "a table of form {found}, not {TABLE_VERSION} {rule}")
+            }
+            TableError::TooMany { what, count } => {
+                write!(f, "{count} {what}, more than the limit a table may hold {rule}")
+            }
+            TableError::Size { expected, found } => {
+                write!(f, "{found} bytes where the header's counts say {expected} {rule}")
+            }
+            TableError::Padding => {
+                write!(f, "the header or directory zero bytes are not zero {rule}")
+            }
+            TableError::Unsorted { what, at } => {
+                write!(f, "the {what} are not sorted and unique at row {at} {rule}")
+            }
+            TableError::Tag { what, at, tag } => {
+                write!(f, "{what} {at} holds tag {tag}, which no form writes {rule}")
+            }
+            TableError::NameKind { at, byte } => {
+                write!(f, "body row {at} names a kind {byte}, which no kind is {rule}")
+            }
+            TableError::BodyPadding { at } => {
+                write!(f, "body row {at}'s zero bytes are not zero {rule}")
+            }
+            TableError::CheckKind { at, byte } => write!(
+                f,
+                "body row {at}'s check is of kind {byte}, neither a `BodyCheck` nor a head task's `Signature` {rule}"
+            ),
+            TableError::NoErrors { at } => {
+                write!(f, "body row {at} is an errors verdict with no error {rule}")
+            }
+            TableError::EdgeKind { at } => write!(
+                f,
+                "edge {at} names a kind no kind is, or its zero bytes are not zero {rule}"
+            ),
+            TableError::OtherToolchain => write!(
+                f,
+                "the table under this toolchain's key was made under another toolchain {rule}"
+            ),
+            TableError::ExternalShardsNeedSnapshot => write!(
+                f,
+                "external BZRM manifest has shards that require a StoreSnapshot (`read_with_snapshot`) {rule}"
+            ),
+            TableError::MissingShard { bucket, key } => {
+                write!(f, "radix shard {bucket} (key {key}) is missing from the store {rule}")
+            }
+            TableError::ShardDigest { bucket } => {
+                write!(f, "radix shard {bucket} failed BLAKE3 digest verification {rule}")
+            }
+            TableError::ShardHeader { bucket, what } => {
+                write!(f, "radix shard {bucket} header mismatch: {what} {rule}")
+            }
+            TableError::ShardBucketMismatch { bucket, at } => {
+                write!(f, "radix shard {bucket} row {at} does not hash to bucket {bucket} {rule}")
+            }
+            TableError::ShardSnapshotRead { bucket } => {
+                write!(f, "radix shard {bucket} could not be read from the store snapshot {rule}")
+            }
+            TableError::ShardAlreadyPublished { bucket } => {
+                write!(f, "fresh slot for radix shard {bucket} was already occupied {rule}")
+            }
         }
     }
 }
@@ -2605,7 +3020,11 @@ impl fmt::Display for TableError {
 /// The store key of the `BZRM` v6 manifest of the request whose certificate is `cert`: the
 /// certificate covers the tool, the command and every input's digest, and the toolchain and
 /// [`TABLE_KINDS`]' tools are folded in (excluding `Lint`/`Native`/`Code`/`Test`; rule 21).
-pub(crate) fn table_key(cert: Key, toolchain: ToolchainId, tools: &[Tool; blaze_drive::key::KINDS]) -> Key {
+pub(crate) fn table_key(
+    cert: Key,
+    toolchain: ToolchainId,
+    tools: &[Tool; blaze_drive::key::KINDS],
+) -> Key {
     let mut h = Hasher::new(TABLE_KEY_DOMAIN);
     h.id(&cert.0).update(&toolchain.0);
     for kind in TABLE_KINDS {
@@ -2700,7 +3119,10 @@ fn edge(b: &[u8], at: usize) -> Result<Edge, TableError> {
     let [parent, child] = field::<2>(b, 0)?;
     let parent = Kind::from_u8(parent).ok_or(TableError::EdgeKind { at })?;
     let child = Kind::from_u8(child).ok_or(TableError::EdgeKind { at })?;
-    Ok(Edge::of_pair((Name::new(parent, ContentId(field(b, 8)?)), Name::new(child, ContentId(field(b, 40)?)))))
+    Ok(Edge::of_pair((
+        Name::new(parent, ContentId(field(b, 8)?)),
+        Name::new(child, ContentId(field(b, 40)?)),
+    )))
 }
 
 fn body_item(b: &[u8]) -> Result<ItemKey, TableError> {
@@ -2711,10 +3133,14 @@ fn verdict(b: &[u8], at: usize) -> Result<Checked, TableError> {
     let [tag, kind] = field::<2>(b, 56)?;
     let rule = u16::from_le_bytes(field(b, 58)?);
     let errors = u32::from_le_bytes(field(b, 60)?);
-    let tag = VerdictTag::try_from(tag).map_err(|tag| TableError::Tag { what: "body row", at, tag })?;
+    let tag =
+        VerdictTag::try_from(tag).map_err(|tag| TableError::Tag { what: "body row", at, tag })?;
     Ok(match tag {
         VerdictTag::Clean => Checked::Clean,
-        VerdictTag::Errors => Checked::Errors { errors: NonZeroU32::new(errors).ok_or(TableError::NoErrors { at })?, first: rule },
+        VerdictTag::Errors => Checked::Errors {
+            errors: NonZeroU32::new(errors).ok_or(TableError::NoErrors { at })?,
+            first: rule,
+        },
         VerdictTag::Incomplete => Checked::Incomplete { rule },
         VerdictTag::Typed => Checked::Typed { rule },
         VerdictTag::NoRecord => Checked::Absent(Missing::NoRecord),
@@ -2788,7 +3214,10 @@ fn verify_shard<'a>(raw: &'a [u8], dir: &ShardDirRow) -> Result<VerifiedShard<'a
         return Err(TableError::Version { found: version });
     }
     if raw[8] != bucket {
-        return Err(TableError::ShardHeader { bucket, what: "bucket byte does not match directory" });
+        return Err(TableError::ShardHeader {
+            bucket,
+            what: "bucket byte does not match directory",
+        });
     }
     if raw[9..12] != [0u8; 3] || u32::from_le_bytes(field(raw, 20)?) != 0 {
         return Err(TableError::Padding);
@@ -2862,11 +3291,18 @@ fn encode_shard_bytes(
 ) -> Result<(ShardDirRow, Vec<u8>), TableError> {
     let body_count = table_count(bodies.len() as u64, "body rows")?;
     let edge_count = table_count(edges.len() as u64, "edges")?;
-    let total = SHARD_HEADER as u64 + u64::from(body_count) * BODY_ROW as u64 + u64::from(edge_count) * EDGE as u64;
-    let byte_len = u32::try_from(total).map_err(|_| TableError::ShardHeader { bucket, what: "byte length exceeds u32" })?;
-    let total = usize::try_from(byte_len).map_err(|_| TableError::ShardHeader { bucket, what: "byte length exceeds usize" })?;
+    let total = SHARD_HEADER as u64
+        + u64::from(body_count) * BODY_ROW as u64
+        + u64::from(edge_count) * EDGE as u64;
+    let byte_len = u32::try_from(total)
+        .map_err(|_| TableError::ShardHeader { bucket, what: "byte length exceeds u32" })?;
+    let total = usize::try_from(byte_len)
+        .map_err(|_| TableError::ShardHeader { bucket, what: "byte length exceeds usize" })?;
     if isize::try_from(total).is_err() {
-        return Err(TableError::ShardHeader { bucket, what: "byte length exceeds allocation limit" });
+        return Err(TableError::ShardHeader {
+            bucket,
+            what: "byte length exceeds allocation limit",
+        });
     }
     let mut buf: Vec<u8> = Vec::with_capacity(total);
     buf.extend_from_slice(&SHARD_MAGIC);
@@ -2883,14 +3319,7 @@ fn encode_shard_bytes(
         put_edge(&mut buf, e);
     }
     let key = Key(ContentId::of(SHARD_KEY_DOMAIN, buf.as_slice()));
-    let dir = ShardDirRow {
-        bucket,
-        body_count,
-        edge_count,
-        byte_len,
-        key,
-        page_mask,
-    };
+    let dir = ShardDirRow { bucket, body_count, edge_count, byte_len, key, page_mask };
     Ok((dir, buf))
 }
 
@@ -2966,11 +3395,17 @@ impl<'a> ShardTable<'a> {
         let Some(slot_idx) = self.slot_index(bucket) else {
             return Ok(None);
         };
-        let slot = self.slots.get(slot_idx).ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.slots.len() })?;
+        let slot = self
+            .slots
+            .get(slot_idx)
+            .ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.slots.len() })?;
         if let Some(&res) = slot.get() {
             return res.map(Some);
         }
-        let dir = self.dir.get(slot_idx).ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.dir.len() })?;
+        let dir = self
+            .dir
+            .get(slot_idx)
+            .ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.dir.len() })?;
         let mounted: Result<VerifiedShard<'a>, TableError> = match &self.source {
             ShardSource::InMemory(slices) => match slices.get(slot_idx).copied() {
                 Some(raw) => verify_shard(raw, dir),
@@ -2995,13 +3430,15 @@ impl<'a> ShardTable<'a> {
     }
 
     fn mount_slot(&self, slot_idx: usize) -> Result<VerifiedShard<'a>, TableError> {
-        let dir = self.dir.get(slot_idx).ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.dir.len() })?;
+        let dir = self
+            .dir
+            .get(slot_idx)
+            .ok_or(TableError::Size { expected: slot_idx as u64 + 1, found: self.dir.len() })?;
         match self.mount_bucket(dir.bucket)? {
             Some(v) => Ok(v),
             None => Err(TableError::MissingShard { bucket: dir.bucket, key: dir.key }),
         }
     }
-
 
     fn body_bytes_of(&self, item: ItemKey) -> Option<&'a [u8]> {
         let shard = lookup_row(self.mount_bucket(body_bucket(item)))??;
@@ -3129,7 +3566,9 @@ impl IdsLookup<'_> {
         }
         let prefix = prefix_of(item);
         let n = self.crates.len() / CRATE_ROW;
-        let at = search(n, |i| Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..])))?;
+        let at = search(n, |i| {
+            Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..]))
+        })?;
         let slice = self.crates.get(at * CRATE_ROW..(at + 1) * CRATE_ROW)?;
         lookup_row(crate_row(slice, *self.grains.get(at)?))
     }
@@ -3380,7 +3819,10 @@ fn compute_shard_page_mask(bodies: &[BodyRow], edges: &[Edge], page_bits: u8) ->
 }
 
 /// Encodes and retains the canonical 48-byte-per-row crate digests.
-fn encode_crate_digests_in<'a>(rows: &[CrateDigestRow], storage: &'a RunIdsStorage<'a>) -> &'a [u8] {
+fn encode_crate_digests_in<'a>(
+    rows: &[CrateDigestRow],
+    storage: &'a RunIdsStorage<'a>,
+) -> &'a [u8] {
     let mut out: Vec<u8> = Vec::with_capacity(rows.len() * CRATE_DIGEST_ROW);
     for row in rows {
         row.put_into(|bytes| out.extend_from_slice(bytes));
@@ -3448,7 +3890,8 @@ fn partition_into_shards<'a>(
             es.sort_unstable();
             dedup_sorted(es);
             let mask = compute_shard_page_mask(bs.as_slice(), es.as_slice(), page_bits);
-            let (d, v) = encode_shard_in(bucket, bs.as_slice(), es.as_slice(), mask, storage).map_err(SyncWalkError::Table)?;
+            let (d, v) = encode_shard_in(bucket, bs.as_slice(), es.as_slice(), mask, storage)
+                .map_err(SyncWalkError::Table)?;
             // Fold canonical BODY_ROW bytes into per-crate additive multiset digest.
             for row_bytes in v.bodies.chunks_exact(BODY_ROW) {
                 let mut prefix = [0u8; 8];
@@ -3469,7 +3912,8 @@ fn partition_into_shards<'a>(
     }
 
     let dir_slice = storage.directories.push_get(dir);
-    let table = build_in_memory_shard_table(dir_slice, verified.as_slice(), storage).map_err(SyncWalkError::Table)?;
+    let table = build_in_memory_shard_table(dir_slice, verified.as_slice(), storage)
+        .map_err(SyncWalkError::Table)?;
     let digest_slice = storage.digests.push_get(crate_digests);
     let digest_bytes = encode_crate_digests_in(digest_slice, storage);
     Ok((digest_slice, digest_bytes, table, dirty_mask))
@@ -3492,7 +3936,10 @@ struct ParsedManifest<'a> {
     trailing: &'a [u8],
 }
 
-fn parse_manifest<'a>(bytes: &'a [u8], storage: &'a RunIdsStorage<'a>) -> Result<ParsedManifest<'a>, TableError> {
+fn parse_manifest<'a>(
+    bytes: &'a [u8],
+    storage: &'a RunIdsStorage<'a>,
+) -> Result<ParsedManifest<'a>, TableError> {
     if bytes.len() < HEADER {
         return Err(TableError::Short { len: bytes.len() });
     }
@@ -3536,7 +3983,8 @@ fn parse_manifest<'a>(bytes: &'a [u8], storage: &'a RunIdsStorage<'a>) -> Result
     let digests_len = (n_crate_digests as usize).saturating_mul(CRATE_DIGEST_ROW);
     let dir_len = (n_shards as usize).saturating_mul(SHARD_DIR_ROW);
     let today_len = (n_today as usize).saturating_mul(READ);
-    let manifest_len = HEADER as u64 + crates_len as u64 + digests_len as u64 + dir_len as u64 + today_len as u64;
+    let manifest_len =
+        HEADER as u64 + crates_len as u64 + digests_len as u64 + dir_len as u64 + today_len as u64;
     if (bytes.len() as u64) < manifest_len {
         return Err(TableError::Size { expected: manifest_len, found: bytes.len() });
     }
@@ -3554,7 +4002,11 @@ fn parse_manifest<'a>(bytes: &'a [u8], storage: &'a RunIdsStorage<'a>) -> Result
 
     let mut grains: Vec<GrainTag> = Vec::with_capacity(n_crates as usize);
     for (i, row) in crates.chunks_exact(CRATE_ROW).enumerate() {
-        let grain = GrainTag::try_from(row[40]).map_err(|tag| TableError::Tag { what: "crate row", at: i, tag })?;
+        let grain = GrainTag::try_from(row[40]).map_err(|tag| TableError::Tag {
+            what: "crate row",
+            at: i,
+            tag,
+        })?;
         if row[41..48] != [0; 7] {
             return Err(TableError::Tag { what: "crate row", at: i, tag: row[40] });
         }
@@ -3583,13 +4035,19 @@ fn parse_manifest<'a>(bytes: &'a [u8], storage: &'a RunIdsStorage<'a>) -> Result
             return Err(TableError::Unsorted { what: "shard directory", at: i });
         }
         if decoded.body_count == 0 && decoded.edge_count == 0 {
-            return Err(TableError::ShardHeader { bucket: decoded.bucket, what: "empty shard listed in directory" });
+            return Err(TableError::ShardHeader {
+                bucket: decoded.bucket,
+                what: "empty shard listed in directory",
+            });
         }
         let expected_shard_len = (SHARD_HEADER as u64)
             .saturating_add(u64::from(decoded.body_count).saturating_mul(BODY_ROW as u64))
             .saturating_add(u64::from(decoded.edge_count).saturating_mul(EDGE as u64));
         if u64::from(decoded.byte_len) != expected_shard_len {
-            return Err(TableError::ShardHeader { bucket: decoded.bucket, what: "directory byte_len disagrees with counts" });
+            return Err(TableError::ShardHeader {
+                bucket: decoded.bucket,
+                what: "directory byte_len disagrees with counts",
+            });
         }
         sum_bodies = sum_bodies.saturating_add(u64::from(decoded.body_count));
         sum_edges = sum_edges.saturating_add(u64::from(decoded.edge_count));
@@ -3640,10 +4098,18 @@ impl<'a> RunIds<'a> {
         struct EmptySlots;
         static EMPTY_SLOTS: EmptySlots = EmptySlots;
         impl ProofSlotLookup for EmptySlots {
-            fn slot_for_check(&self, _check: Name) -> &Slot { unreachable!("empty_for_tests has no checks") }
-            fn slot_for_fact(&self, _shards: &dyn ShardLookup, _fact: &[u8; 32]) -> Option<&Slot> { None }
-            fn checked_count(&self) -> usize { 0 }
-            fn all_materialized(&self) -> bool { true }
+            fn slot_for_check(&self, _check: Name) -> &Slot {
+                unreachable!("empty_for_tests has no checks")
+            }
+            fn slot_for_fact(&self, _shards: &dyn ShardLookup, _fact: &[u8; 32]) -> Option<&Slot> {
+                None
+            }
+            fn checked_count(&self) -> usize {
+                0
+            }
+            fn all_materialized(&self) -> bool {
+                true
+            }
         }
         RunIds {
             toolchain: blaze_toolchain::PINNED,
@@ -3666,7 +4132,10 @@ impl<'a> RunIds<'a> {
     }
 
     /// The body ids of a command (see module doc).
-    #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the seam's edge: each argument one input the command already holds"
+    )]
     pub(crate) fn new<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -3678,11 +4147,16 @@ impl<'a> RunIds<'a> {
         most: Most,
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        RunIds::new_scoped(toolchain, crates, None, tools, workspace, edges, answer, previous, most, storage)
+        RunIds::new_scoped(
+            toolchain, crates, None, tools, workspace, edges, answer, previous, most, storage,
+        )
     }
 
     /// [`RunIds::new`], optionally restricted to the transitive unit closure `scoped`.
-    #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the seam's edge: each argument one input the command already holds"
+    )]
     pub(crate) fn new_scoped<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -3695,12 +4169,18 @@ impl<'a> RunIds<'a> {
         most: Most,
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        RunIds::build_scoped(toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, 0, most, storage)
+        RunIds::build_scoped(
+            toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, 0,
+            most, storage,
+        )
     }
 
     /// [`RunIds::new_scoped`] with explicit `page_bits` so each `ShardDirRow::page_mask` records
     /// the 512-bit Bloom of `content_page_of(name, page_bits) % 512` for subsequent O(1) shard skips.
-    #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the seam's edge: each argument one input the command already holds"
+    )]
     pub(crate) fn new_with_page_bits<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -3714,12 +4194,19 @@ impl<'a> RunIds<'a> {
         most: Most,
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
-        RunIds::build_scoped(toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None, page_bits, most, storage)
+        RunIds::build_scoped(
+            toolchain, crates, scoped, tools, workspace, edges, None, answer, previous, None,
+            page_bits, most, storage,
+        )
     }
 
     /// Builds [`RunIds`] directly from a [`Walked`] result whose `facts` already hold each
     /// workspace body's `(key, checked)`, eliminating duplicate `Answer::body` store reads.
-    #[cfg(test)] #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
+    #[cfg(test)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the seam's edge: each argument one input the command already holds"
+    )]
     pub(crate) fn from_walked<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -3732,11 +4219,16 @@ impl<'a> RunIds<'a> {
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<RunIds<'a>, RunIdsError<'n>> {
         let page_bits = delta.and_then(|(_, o)| o.changed_page_mask()).map_or(0, |(bits, _)| bits);
-        RunIds::from_walked_with_page_bits(toolchain, crates, scoped, tools, walk, answer, delta, page_bits, most, storage)
+        RunIds::from_walked_with_page_bits(
+            toolchain, crates, scoped, tools, walk, answer, delta, page_bits, most, storage,
+        )
     }
 
     /// [`RunIds::from_walked`] with explicit `page_bits` for `ShardDirRow::page_mask`.
-    #[expect(clippy::too_many_arguments, reason = "the seam's edge: each argument one input the command already holds")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the seam's edge: each argument one input the command already holds"
+    )]
     pub(crate) fn from_walked_with_page_bits<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -3754,12 +4246,30 @@ impl<'a> RunIds<'a> {
             None => (None, None),
         };
         let resolved = (walk.facts.len() == walk.bodies.len()).then_some(walk.facts.as_slice());
-        RunIds::build_scoped(toolchain, crates, scoped, tools, &walk.bodies, &walk.edges, resolved, answer, previous, reuse, page_bits, most, storage)
+        RunIds::build_scoped(
+            toolchain,
+            crates,
+            scoped,
+            tools,
+            &walk.bodies,
+            &walk.edges,
+            resolved,
+            answer,
+            previous,
+            reuse,
+            page_bits,
+            most,
+            storage,
+        )
     }
 
     /// Whether this table was built under the exact same `toolchain` and `CHECK_KINDS` producers
     /// as `tools` (the precondition for reusing its rows in an incremental delta build).
-    pub(crate) fn matches_build(&self, toolchain: ToolchainId, tools: &[Tool; blaze_drive::key::KINDS]) -> bool {
+    pub(crate) fn matches_build(
+        &self,
+        toolchain: ToolchainId,
+        tools: &[Tool; blaze_drive::key::KINDS],
+    ) -> bool {
         self.toolchain == toolchain && self.producers == producers_of(tools)
     }
 
@@ -3772,7 +4282,10 @@ impl<'a> RunIds<'a> {
     /// When `snapshot` is `Some`, unchanged buckets stay unmounted over `ShardSource::Snapshot`
     /// with zero bytes copied; only dirty buckets are encoded and marked in `dirty_mask`
     /// so [`RunIds::put`] writes ONLY the dirty `BZRC` shards + thin `BZRM` manifest.
-    #[expect(clippy::too_many_arguments, reason = "sharded incremental delta builder over previous manifest + oracle")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "sharded incremental delta builder over previous manifest + oracle"
+    )]
     pub(crate) fn build_sharded_delta<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -3791,8 +4304,15 @@ impl<'a> RunIds<'a> {
         let target_page_bits = mask_info.map_or(previous.page_bits, |(bits, _)| bits);
 
         // Build crate rows + today's crate facts (handles both UnitGraph-unchanged and UnitGraph-changed).
-        let (rows, facts, producers, toolchain_read, locked_reads_checkout) =
-            build_crate_rows(crates, toolchain, scoped, tools, answer, Some(previous), Some(reuse))?;
+        let (rows, facts, producers, toolchain_read, locked_reads_checkout) = build_crate_rows(
+            crates,
+            toolchain,
+            scoped,
+            tools,
+            answer,
+            Some(previous),
+            Some(reuse),
+        )?;
 
         // Check whether the set of workspace crate prefixes matches `previous`.
         let same_workspace_crates = {
@@ -3800,7 +4320,11 @@ impl<'a> RunIds<'a> {
             let mut all_match = true;
             for row in rows.iter() {
                 if matches!(row.grain, CrateGrain::Workspace(_)) {
-                    if previous.crate_digests.binary_search_by_key(&row.prefix, |d| d.prefix).is_err() {
+                    if previous
+                        .crate_digests
+                        .binary_search_by_key(&row.prefix, |d| d.prefix)
+                        .is_err()
+                    {
                         all_match = false;
                         break;
                     }
@@ -3812,9 +4336,8 @@ impl<'a> RunIds<'a> {
 
         // Bloom-pruned O(dirty shards) fast path: requires matching non-zero `page_bits` and
         // unchanged workspace crate set.
-        if let Some((page_bits, changed_mask)) = mask_info.filter(|&(bits, _)| {
-            same_workspace_crates && bits > 0 && previous.page_bits == bits
-        })
+        if let Some((page_bits, changed_mask)) = mask_info
+            .filter(|&(bits, _)| same_workspace_crates && bits > 0 && previous.page_bits == bits)
         {
             let roots_unchanged = match from {
                 WalkFrom::Workspace => reuse.unchanged(Name::units()),
@@ -3846,13 +4369,17 @@ impl<'a> RunIds<'a> {
                         let e = edge(e_bytes, at).map_err(RunIdsError::Table)?;
                         match e {
                             Edge::Walked(parent) => {
-                                if !reuse.unchanged(parent) || (parent.kind == Kind::FileItems && answer.skipped(parent)) {
+                                if !reuse.unchanged(parent)
+                                    || (parent.kind == Kind::FileItems && answer.skipped(parent))
+                                {
                                     tree_changed = true;
                                     break;
                                 }
                             }
                             Edge::Part { child, .. } => {
-                                if matches!(child.kind, Kind::BodyCheck | Kind::Signature) && !reuse.unchanged(child) {
+                                if matches!(child.kind, Kind::BodyCheck | Kind::Signature)
+                                    && !reuse.unchanged(child)
+                                {
                                     changed_plain.push(child);
                                 }
                                 // A formerly empty view has no body row in the old shard.
@@ -3881,11 +4408,16 @@ impl<'a> RunIds<'a> {
                             let index = views_by_prefix.get_or_insert_with(index_views);
                             let start = index.partition_point(|&(prefix, _)| prefix < pref);
                             let end = index.partition_point(|&(prefix, _)| prefix <= pref);
-                            if index[start..end].iter().any(|&(_, view)| at_view(chk, UnitView::At(view)) != chk) {
+                            if index[start..end]
+                                .iter()
+                                .any(|&(_, view)| at_view(chk, UnitView::At(view)) != chk)
+                            {
                                 // `chk` may be a plain check or view check; deduplicate cleanly below.
                                 changed_views.push((chk, pref));
                             }
-                            { changed_plain.push(chk); }
+                            {
+                                changed_plain.push(chk);
+                            }
                         }
                     }
                 }
@@ -3908,11 +4440,16 @@ impl<'a> RunIds<'a> {
                         if !intersecting[usize::from(dir.bucket)] {
                             continue;
                         }
-                        let shard = previous.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
+                        let shard =
+                            previous.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
                         for (at, e_bytes) in shard.edges.chunks_exact(EDGE).enumerate() {
-                            if let Edge::Part { child, .. } = edge(e_bytes, at).map_err(RunIdsError::Table)? {
+                            if let Edge::Part { child, .. } =
+                                edge(e_bytes, at).map_err(RunIdsError::Table)?
+                            {
                                 if matches!(child.kind, Kind::BodyCheck | Kind::Signature) {
-                                    { plain_edge_checks.push(child); }
+                                    {
+                                        plain_edge_checks.push(child);
+                                    }
                                 }
                             }
                         }
@@ -3924,12 +4461,16 @@ impl<'a> RunIds<'a> {
                     let mut pure_views: Vec<(Name, [u8; 8])> = Vec::new();
                     for &chk in changed_plain.iter() {
                         if plain_edge_checks.binary_search(&chk).is_ok() {
-                            { pure_plain.push(chk); }
+                            {
+                                pure_plain.push(chk);
+                            }
                         }
                     }
                     for &(chk, pref) in changed_views.iter() {
                         if plain_edge_checks.binary_search(&chk).is_err() {
-                            { pure_views.push((chk, pref)); }
+                            {
+                                pure_views.push((chk, pref));
+                            }
                         }
                     }
                     pure_views.sort_unstable();
@@ -3938,9 +4479,12 @@ impl<'a> RunIds<'a> {
                     let body_tool = tools[Kind::BodyCheck.index()];
                     let mut scratch = BodyScratch::new();
                     let mut cut_cache: Option<CutCache> = None;
-                    let mut new_rows_by_bucket = { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) };
+                    let mut new_rows_by_bucket =
+                        { CapVec::<CapVec<BodyRow>>::with_capacity(SHARD_COUNT) };
                     for _ in 0..SHARD_COUNT {
-                        { new_rows_by_bucket.push(CapVec::new()); }
+                        {
+                            new_rows_by_bucket.push(CapVec::new());
+                        }
                     }
                     let mut affected_buckets = [false; SHARD_COUNT];
 
@@ -3949,18 +4493,37 @@ impl<'a> RunIds<'a> {
                         if let Some(held) = answer.body(chk, body_tool, None, &mut scratch)? {
                             for &item in scratch.covers.iter() {
                                 if from == WalkFrom::UnitRoots
-                                    && views_by_prefix.get_or_insert_with(index_views)
-                                        .binary_search_by_key(&prefix_of(item), |&(prefix, _)| prefix).is_err()
+                                    && views_by_prefix
+                                        .get_or_insert_with(index_views)
+                                        .binary_search_by_key(&prefix_of(item), |&(prefix, _)| {
+                                            prefix
+                                        })
+                                        .is_err()
                                 {
                                     continue;
                                 }
-                                let crate_row = rows.binary_search_by_key(&prefix_of(item), |r| r.prefix).ok().and_then(|at| rows.get(at).copied());
-                                if !matches!(crate_row, Some(CrateRow { grain: CrateGrain::Workspace(_), .. })) {
+                                let crate_row = rows
+                                    .binary_search_by_key(&prefix_of(item), |r| r.prefix)
+                                    .ok()
+                                    .and_then(|at| rows.get(at).copied());
+                                if !matches!(
+                                    crate_row,
+                                    Some(CrateRow { grain: CrateGrain::Workspace(_), .. })
+                                ) {
                                     return Err(RunIdsError::NotWorkspace { item });
                                 }
                                 let b = usize::from(body_bucket(item));
                                 affected_buckets[b] = true;
-                                { new_rows_by_bucket[b].push(BodyRow { item, key: held.key, checked: held.checked, check: chk, text: held.text, file: held.file }); }
+                                {
+                                    new_rows_by_bucket[b].push(BodyRow {
+                                        item,
+                                        key: held.key,
+                                        checked: held.checked,
+                                        check: chk,
+                                        text: held.text,
+                                        file: held.file,
+                                    });
+                                }
                             }
                             continue;
                         }
@@ -3984,15 +4547,34 @@ impl<'a> RunIds<'a> {
                             for &item in scratch.covers.iter() {
                                 let covered = prefix_of(item);
                                 if covered != pref {
-                                    return Err(RunIdsError::ViewOfAnotherUnit { check: view, unit: pref, covered });
+                                    return Err(RunIdsError::ViewOfAnotherUnit {
+                                        check: view,
+                                        unit: pref,
+                                        covered,
+                                    });
                                 }
-                                let crate_row = rows.binary_search_by_key(&covered, |r| r.prefix).ok().and_then(|at| rows.get(at).copied());
-                                if !matches!(crate_row, Some(CrateRow { grain: CrateGrain::Workspace(_), .. })) {
+                                let crate_row = rows
+                                    .binary_search_by_key(&covered, |r| r.prefix)
+                                    .ok()
+                                    .and_then(|at| rows.get(at).copied());
+                                if !matches!(
+                                    crate_row,
+                                    Some(CrateRow { grain: CrateGrain::Workspace(_), .. })
+                                ) {
                                     return Err(RunIdsError::NotWorkspace { item });
                                 }
                                 let b = usize::from(body_bucket(item));
                                 affected_buckets[b] = true;
-                                { new_rows_by_bucket[b].push(BodyRow { item, key: held.key, checked: held.checked, check: view, text: held.text, file: held.file }); }
+                                {
+                                    new_rows_by_bucket[b].push(BodyRow {
+                                        item,
+                                        key: held.key,
+                                        checked: held.checked,
+                                        check: view,
+                                        text: held.text,
+                                        file: held.file,
+                                    });
+                                }
                             }
                         }
                     }
@@ -4003,7 +4585,8 @@ impl<'a> RunIds<'a> {
                         if !intersecting[b] || affected_buckets[b] {
                             continue;
                         }
-                        let shard = previous.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
+                        let shard =
+                            previous.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
                         for (at, row) in shard.bodies.chunks_exact(BODY_ROW).enumerate() {
                             if !reuse.unchanged(row_check(row, at).map_err(RunIdsError::Table)?) {
                                 affected_buckets[b] = true;
@@ -4013,7 +4596,8 @@ impl<'a> RunIds<'a> {
                     }
 
                     // Incrementally update `crate_digests` ONLY across affected buckets (0 mounts on clean buckets!).
-                    let mut crate_digests: Vec<CrateDigestRow> = Vec::with_capacity(previous.crate_digests.len());
+                    let mut crate_digests: Vec<CrateDigestRow> =
+                        Vec::with_capacity(previous.crate_digests.len());
                     crate_digests.extend_from_slice(previous.crate_digests);
 
                     let mut new_dir: Vec<ShardDirRow> = Vec::new();
@@ -4032,13 +4616,24 @@ impl<'a> RunIds<'a> {
                                 total_edges = total_edges.saturating_add(u64::from(d.edge_count));
                                 new_dir.push(d);
                                 if snapshot.is_some() {
-                                    { pre_verified.push(None); }
+                                    {
+                                        pre_verified.push(None);
+                                    }
                                 } else {
                                     // No external snapshot: retain a copy of the raw bytes, without re-encoding.
-                                    let prev_slot = previous.shards.slot_index(d.bucket)
-                                        .ok_or_else(|| RunIdsError::Table(TableError::MissingShard { bucket: d.bucket, key: d.key }))?;
-                                    let shard = previous.shards.mount_slot(prev_slot).map_err(RunIdsError::Table)?;
-                                    let copied: &'a [u8] = storage.bytes.push_get(shard.raw.to_vec());
+                                    let prev_slot =
+                                        previous.shards.slot_index(d.bucket).ok_or_else(|| {
+                                            RunIdsError::Table(TableError::MissingShard {
+                                                bucket: d.bucket,
+                                                key: d.key,
+                                            })
+                                        })?;
+                                    let shard = previous
+                                        .shards
+                                        .mount_slot(prev_slot)
+                                        .map_err(RunIdsError::Table)?;
+                                    let copied: &'a [u8] =
+                                        storage.bytes.push_get(shard.raw.to_vec());
                                     let v = verify_shard(copied, &d).map_err(RunIdsError::Table)?;
                                     {
                                         pre_verified.push(Some(v));
@@ -4053,40 +4648,68 @@ impl<'a> RunIds<'a> {
                         let mut merged_bodies: Vec<BodyRow> = Vec::new();
                         let mut kept_edges: Vec<Edge> = Vec::new();
                         if let Some(prev_slot) = previous.shards.slot_index(bucket) {
-                            let shard = previous.shards.mount_slot(prev_slot).map_err(RunIdsError::Table)?;
+                            let shard = previous
+                                .shards
+                                .mount_slot(prev_slot)
+                                .map_err(RunIdsError::Table)?;
                             for (at, row_bytes) in shard.bodies.chunks_exact(BODY_ROW).enumerate() {
                                 let row = decode_body(row_bytes, at).map_err(RunIdsError::Table)?;
                                 if reuse.unchanged(row.check) {
-                                    { merged_bodies.push(row); }
+                                    {
+                                        merged_bodies.push(row);
+                                    }
                                 } else {
                                     let pref = prefix_of(row.item);
-                                    if let Ok(at) = crate_digests.binary_search_by_key(&pref, |r| r.prefix) {
+                                    if let Ok(at) =
+                                        crate_digests.binary_search_by_key(&pref, |r| r.prefix)
+                                    {
                                         crate_digests[at].sub_row(row_bytes);
                                     }
                                 }
                             }
                             for (at, e_bytes) in shard.edges.chunks_exact(EDGE).enumerate() {
-                                { kept_edges.push(edge(e_bytes, at).map_err(RunIdsError::Table)?); }
+                                {
+                                    kept_edges.push(edge(e_bytes, at).map_err(RunIdsError::Table)?);
+                                }
                             }
                         }
                         for &row in new_rows_by_bucket[b].iter() {
-                            { merged_bodies.push(row); }
+                            {
+                                merged_bodies.push(row);
+                            }
                         }
                         merged_bodies.sort_unstable_by_key(|r| r.item);
-                        if let Some(pair) = merged_bodies.windows(2).find(|p| p[0].item == p[1].item) {
+                        if let Some(pair) =
+                            merged_bodies.windows(2).find(|p| p[0].item == p[1].item)
+                        {
                             return Err(RunIdsError::TwoRows { item: pair[0].item });
                         }
                         if merged_bodies.is_empty() && kept_edges.is_empty() {
                             continue;
                         }
-                        let mask = compute_shard_page_mask(merged_bodies.as_slice(), kept_edges.as_slice(), page_bits);
-                        let (d, v) = encode_shard_in(bucket, merged_bodies.as_slice(), kept_edges.as_slice(), mask, storage).map_err(RunIdsError::Table)?;
+                        let mask = compute_shard_page_mask(
+                            merged_bodies.as_slice(),
+                            kept_edges.as_slice(),
+                            page_bits,
+                        );
+                        let (d, v) = encode_shard_in(
+                            bucket,
+                            merged_bodies.as_slice(),
+                            kept_edges.as_slice(),
+                            mask,
+                            storage,
+                        )
+                        .map_err(RunIdsError::Table)?;
                         // Add newly inserted rows to `crate_digests`.
                         for (at, row_bytes) in v.bodies.chunks_exact(BODY_ROW).enumerate() {
-                            if !reuse.unchanged(row_check(row_bytes, at).map_err(RunIdsError::Table)?) {
+                            if !reuse
+                                .unchanged(row_check(row_bytes, at).map_err(RunIdsError::Table)?)
+                            {
                                 let mut pref = [0u8; 8];
                                 pref.copy_from_slice(&row_bytes[..8]);
-                                if let Ok(at) = crate_digests.binary_search_by_key(&pref, |r| r.prefix) {
+                                if let Ok(at) =
+                                    crate_digests.binary_search_by_key(&pref, |r| r.prefix)
+                                {
                                     crate_digests[at].add_row(row_bytes);
                                 }
                             }
@@ -4097,14 +4720,20 @@ impl<'a> RunIds<'a> {
                         total_bodies = total_bodies.saturating_add(u64::from(d.body_count));
                         total_edges = total_edges.saturating_add(u64::from(d.edge_count));
                         new_dir.push(d);
-                        { pre_verified.push(Some(v)); }
+                        {
+                            pre_verified.push(Some(v));
+                        }
                         if snapshot.is_none() {
-                            { mem_slices.push(v.raw); }
+                            {
+                                mem_slices.push(v.raw);
+                            }
                         }
                     }
 
-                    let total_bodies = table_count(total_bodies, "body rows").map_err(RunIdsError::Table)?;
-                    let total_edges = table_count(total_edges, "edges").map_err(RunIdsError::Table)?;
+                    let total_bodies =
+                        table_count(total_bodies, "body rows").map_err(RunIdsError::Table)?;
+                    let total_edges =
+                        table_count(total_edges, "edges").map_err(RunIdsError::Table)?;
                     table_count(rows.len() as u64, "crate rows").map_err(RunIdsError::Table)?;
                     table_count(facts.len() as u64, "today rows").map_err(RunIdsError::Table)?;
                     if total_bodies > most.bodies {
@@ -4128,14 +4757,19 @@ impl<'a> RunIds<'a> {
                         storage.tables.push_get(Box::new(ShardTable::empty()))
                     } else {
                         let mut bucket_to_slot = [u16::MAX; SHARD_COUNT];
-                        let mut slots: Vec<std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>> =
-                            Vec::with_capacity(dir_slice.len());
-                        for (slot_idx, (d, pre)) in (0u16..).zip(dir_slice.iter().zip(pre_verified.iter())) {
+                        let mut slots: Vec<
+                            std::sync::OnceLock<Result<VerifiedShard<'a>, TableError>>,
+                        > = Vec::with_capacity(dir_slice.len());
+                        for (slot_idx, (d, pre)) in
+                            (0u16..).zip(dir_slice.iter().zip(pre_verified.iter()))
+                        {
                             bucket_to_slot[usize::from(d.bucket)] = slot_idx;
                             let cell = std::sync::OnceLock::new();
                             if let Some(v) = *pre {
                                 if cell.set(Ok(v)).is_err() {
-                                    return Err(RunIdsError::Table(TableError::ShardAlreadyPublished { bucket: d.bucket }));
+                                    return Err(RunIdsError::Table(
+                                        TableError::ShardAlreadyPublished { bucket: d.bucket },
+                                    ));
                                 }
                             }
                             slots.push(cell);
@@ -4179,10 +4813,24 @@ impl<'a> RunIds<'a> {
         // `workspace_of_delta` and still diff shard keys so ONLY changed shards are marked dirty!
         let body_tool = tools[Kind::BodyCheck.index()];
         let walk = workspace_of_delta(answer, body_tool, units, from, previous, reuse)?;
-        RunIds::from_walked_with_page_bits(toolchain, crates, scoped, tools, &walk, answer, Some((previous, reuse)), target_page_bits, most, storage)
+        RunIds::from_walked_with_page_bits(
+            toolchain,
+            crates,
+            scoped,
+            tools,
+            &walk,
+            answer,
+            Some((previous, reuse)),
+            target_page_bits,
+            most,
+            storage,
+        )
     }
 
-    #[expect(clippy::too_many_arguments, reason = "shared builder for fresh and incremental RunIds construction")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared builder for fresh and incremental RunIds construction"
+    )]
     fn build_scoped<'n, C: CrateTable<'n> + ?Sized>(
         toolchain: ToolchainId,
         crates: &C,
@@ -4214,9 +4862,18 @@ impl<'a> RunIds<'a> {
                     }
                 }
             }
-            let (at, most_rows) = per.iter().copied().enumerate().max_by_key(|(_, count)| *count).unwrap_or((0, 0));
-            let krate = rows.get(at).and_then(|row| (0..n).find(|k| crates.key(*k) == row.key)).map_or("<no crate>", |k| crates.name(k));
-            return Err(RunIdsError::TooManyBodies { krate, rows: most_rows, count: workspace.len(), most: most.bodies });
+            let (at, most_rows) =
+                per.iter().copied().enumerate().max_by_key(|(_, count)| *count).unwrap_or((0, 0));
+            let krate = rows
+                .get(at)
+                .and_then(|row| (0..n).find(|k| crates.key(*k) == row.key))
+                .map_or("<no crate>", |k| crates.name(k));
+            return Err(RunIdsError::TooManyBodies {
+                krate,
+                rows: most_rows,
+                count: workspace.len(),
+                most: most.bodies,
+            });
         }
 
         let tool = tools[Kind::BodyCheck.index()];
@@ -4224,41 +4881,77 @@ impl<'a> RunIds<'a> {
         if let Some(pre) = resolved {
             for (body, &(key, checked)) in workspace.iter().zip(pre.iter()) {
                 let item = body.item;
-                let crate_row = rows.binary_search_by_key(&prefix_of(item), |row| row.prefix).ok().and_then(|at| rows.get(at).copied());
+                let crate_row = rows
+                    .binary_search_by_key(&prefix_of(item), |row| row.prefix)
+                    .ok()
+                    .and_then(|at| rows.get(at).copied());
                 if !matches!(crate_row, Some(CrateRow { grain: CrateGrain::Workspace(_), .. })) {
                     return Err(RunIdsError::NotWorkspace { item });
                 }
                 if !matches!(body.check.kind, Kind::BodyCheck | Kind::Signature) {
                     return Err(RunIdsError::NotABodyCheck { item, name: body.check });
                 }
-                { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
+                {
+                    bodies.push(BodyRow {
+                        item,
+                        key,
+                        checked,
+                        check: body.check,
+                        text: body.text,
+                        file: body.file,
+                    });
+                }
             }
         } else {
             let mut scratch = BodyScratch::new();
             for body in workspace {
                 let item = body.item;
-                let crate_row = rows.binary_search_by_key(&prefix_of(item), |row| row.prefix).ok().and_then(|at| rows.get(at).copied());
+                let crate_row = rows
+                    .binary_search_by_key(&prefix_of(item), |row| row.prefix)
+                    .ok()
+                    .and_then(|at| rows.get(at).copied());
                 if !matches!(crate_row, Some(CrateRow { grain: CrateGrain::Workspace(_), .. })) {
                     return Err(RunIdsError::NotWorkspace { item });
                 }
                 if !matches!(body.check.kind, Kind::BodyCheck | Kind::Signature) {
                     return Err(RunIdsError::NotABodyCheck { item, name: body.check });
                 }
-                let held = answer.body(body.check, tool, Some((body.text, body.file)), &mut scratch)?;
+                let held =
+                    answer.body(body.check, tool, Some((body.text, body.file)), &mut scratch)?;
                 let (key, checked) = match held {
                     Some(held) => (held.key, held.checked),
                     None => match previous.and_then(|previous| previous.body(item)) {
-                        Some(_) => (ABSENT, Checked::Absent(Missing::NotToday { name: body.check })),
+                        Some(_) => {
+                            (ABSENT, Checked::Absent(Missing::NotToday { name: body.check }))
+                        }
                         None => return Err(RunIdsError::NotWalked { name: body.check }),
                     },
                 };
-                if let (Checked::Absent(Missing::NotToday { .. }), Some(previous)) = (checked, previous) {
+                if let (Checked::Absent(Missing::NotToday { .. }), Some(previous)) =
+                    (checked, previous)
+                {
                     if let Some(row) = previous.body(item) {
-                        bodies.push(BodyRow { item, key: row.key, checked: row.checked, check: body.check, text: body.text, file: body.file });
+                        bodies.push(BodyRow {
+                            item,
+                            key: row.key,
+                            checked: row.checked,
+                            check: body.check,
+                            text: body.text,
+                            file: body.file,
+                        });
                         continue;
                     }
                 }
-                { bodies.push(BodyRow { item, key, checked, check: body.check, text: body.text, file: body.file }); }
+                {
+                    bodies.push(BodyRow {
+                        item,
+                        key,
+                        checked,
+                        check: body.check,
+                        text: body.text,
+                        file: body.file,
+                    });
+                }
             }
         }
         bodies.sort_unstable_by_key(|row| row.item);
@@ -4271,7 +4964,8 @@ impl<'a> RunIds<'a> {
         tree.sort_unstable();
         dedup_sorted(&mut tree);
 
-        let total_bodies = table_count(bodies.len() as u64, "body rows").map_err(RunIdsError::Table)?;
+        let total_bodies =
+            table_count(bodies.len() as u64, "body rows").map_err(RunIdsError::Table)?;
         let total_edges = table_count(tree.len() as u64, "edges").map_err(RunIdsError::Table)?;
         table_count(rows.len() as u64, "crate rows").map_err(RunIdsError::Table)?;
         table_count(facts.len() as u64, "today rows").map_err(RunIdsError::Table)?;
@@ -4282,9 +4976,15 @@ impl<'a> RunIds<'a> {
             grains.push(GrainTag::of(row.grain));
         }
 
-        let (crate_digests, crate_digest_bytes, shards, dirty_mask) =
-            partition_into_shards(rows.as_slice(), bodies.as_slice(), tree.as_slice(), page_bits, previous, storage)
-                .map_err(SyncWalkError::into_run_ids)?;
+        let (crate_digests, crate_digest_bytes, shards, dirty_mask) = partition_into_shards(
+            rows.as_slice(),
+            bodies.as_slice(),
+            tree.as_slice(),
+            page_bits,
+            previous,
+            storage,
+        )
+        .map_err(SyncWalkError::into_run_ids)?;
 
         Ok(RunIds {
             toolchain,
@@ -4308,7 +5008,10 @@ impl<'a> RunIds<'a> {
 
     /// The table with its source of proofs: `from` is where each workspace body's [`Proof`] is
     /// read, by its check, and `R` when ([`Reading`]).
-    pub(crate) fn reading<R: Reading>(self, from: ReadsFrom<'a>) -> Result<ReadableRunIds<'a>, Unread> {
+    pub(crate) fn reading<R: Reading>(
+        self,
+        from: ReadsFrom<'a>,
+    ) -> Result<ReadableRunIds<'a>, Unread> {
         let ids = RunIds { from: Some(from), ..self };
         R::settle(&ids)?;
         Ok(ReadableRunIds(ids))
@@ -4353,7 +5056,9 @@ impl<'a> RunIds<'a> {
     /// Raw `CRATE_ROW` slice for the crate whose 8-byte prefix is `prefix`, or `None`.
     pub(crate) fn crate_row_bytes(&self, prefix: [u8; 8]) -> Option<&'a [u8]> {
         let n = self.crates.len() / CRATE_ROW;
-        let at = search(n, |i| Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..])))?;
+        let at = search(n, |i| {
+            Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..]))
+        })?;
         self.crates.get(at * CRATE_ROW..(at + 1) * CRATE_ROW)
     }
 
@@ -4364,7 +5069,9 @@ impl<'a> RunIds<'a> {
         let Ok(at) = self.crate_digests.binary_search_by_key(&prefix, |r| r.prefix) else {
             return &[];
         };
-        self.crate_digest_bytes.get(at * CRATE_DIGEST_ROW..(at + 1) * CRATE_DIGEST_ROW).unwrap_or(&[])
+        self.crate_digest_bytes
+            .get(at * CRATE_DIGEST_ROW..(at + 1) * CRATE_DIGEST_ROW)
+            .unwrap_or(&[])
     }
 
     /// Exact byte length of the thin `BZRM` v6 manifest (`flags = 0`, external `BZRC` shards).
@@ -4384,7 +5091,13 @@ impl<'a> RunIds<'a> {
 
     /// The profile's line ([`IdsLine`]) of this table, what `asked` counted, and `ns` to make it.
     pub(crate) fn line(&self, asked: &Asked, ns: u64) -> IdsLine {
-        IdsLine { rows: self.rows(), read: asked.bodies(), folded: asked.reads(), bytes: self.table_bytes(), ns }
+        IdsLine {
+            rows: self.rows(),
+            read: asked.bodies(),
+            folded: asked.reads(),
+            bytes: self.table_bytes(),
+            ns,
+        }
     }
 
     /// The proof of the check `check`, read at its first ask and kept ([`Slot`]).
@@ -4445,7 +5158,8 @@ impl<'a> RunIds<'a> {
         } else {
             self.manifest_bytes()
         };
-        let mut out: Vec<u8> = { Vec::with_capacity(usize::try_from(cap.min(1 << 20)).unwrap_or(0)) };
+        let mut out: Vec<u8> =
+            { Vec::with_capacity(usize::try_from(cap.min(1 << 20)).unwrap_or(0)) };
         {
             out.extend_from_slice(&TABLE_MAGIC);
             out.extend_from_slice(&TABLE_VERSION.to_le_bytes());
@@ -4506,7 +5220,10 @@ impl<'a> RunIds<'a> {
     ///
     /// External manifests (`flags = 0` with `n_shards > 0`) are refused with
     /// [`TableError::ExternalShardsNeedSnapshot`] (use [`RunIds::read_with_snapshot`]).
-    pub(crate) fn read(bytes: &'a [u8], storage: &'a RunIdsStorage<'a>) -> Result<RunIds<'a>, TableError> {
+    pub(crate) fn read(
+        bytes: &'a [u8],
+        storage: &'a RunIdsStorage<'a>,
+    ) -> Result<RunIds<'a>, TableError> {
         let parsed = parse_manifest(bytes, storage)?;
         if (parsed.flags & MANIFEST_FLAG_BUNDLED) == 0 && !parsed.dir.is_empty() {
             return Err(TableError::ExternalShardsNeedSnapshot);
@@ -4514,12 +5231,18 @@ impl<'a> RunIds<'a> {
         Self::read_bundled(parsed, storage)
     }
 
-    fn read_bundled(parsed: ParsedManifest<'a>, storage: &'a RunIdsStorage<'a>) -> Result<RunIds<'a>, TableError> {
+    fn read_bundled(
+        parsed: ParsedManifest<'a>,
+        storage: &'a RunIdsStorage<'a>,
+    ) -> Result<RunIds<'a>, TableError> {
         let mut verified = Vec::with_capacity(parsed.dir.len());
         let mut offset = 0usize;
         for dir in parsed.dir {
             let end = offset.saturating_add(dir.byte_len as usize);
-            let raw = parsed.trailing.get(offset..end).ok_or(TableError::Size { expected: end as u64, found: parsed.trailing.len() })?;
+            let raw = parsed
+                .trailing
+                .get(offset..end)
+                .ok_or(TableError::Size { expected: end as u64, found: parsed.trailing.len() })?;
             verified.push(verify_shard(raw, dir)?);
             offset = end;
         }
@@ -4657,7 +5380,7 @@ impl<'a> RunIds<'a> {
     /// Materializes every walked-tree edge across all shards, sorted ascending.
     fn all_edges(&self) -> Vec<Edge> {
         let mut out: Vec<Edge> = { Vec::with_capacity((self.total_edges as usize).min(4096)) };
-        self.shards.for_each_edge(&mut |e| { out.push(e) });
+        self.shards.for_each_edge(&mut |e| out.push(e));
         out.sort_unstable();
         out
     }
@@ -4676,7 +5399,12 @@ impl<'a> RunIds<'a> {
     pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceBody> {
         let mut rows: Vec<WorkspaceBody> = { Vec::with_capacity(self.total_bodies as usize) };
         self.for_each_body_row(|row| {
-            rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
+            rows.push(WorkspaceBody {
+                item: row.item,
+                check: row.check,
+                text: row.text,
+                file: row.file,
+            });
         });
         rows.sort_unstable_by_key(|r| r.item);
         rows
@@ -4688,18 +5416,27 @@ impl<'a> RunIds<'a> {
         other: &RunIds<'_>,
         oracle: &dyn ReuseOracle,
     ) -> Result<Vec<WorkspaceBody>, TableError> {
-        let changed = oracle.changed_page_mask().filter(|(bits, _)| self.page_bits == *bits && other.page_bits == *bits);
+        let changed = oracle
+            .changed_page_mask()
+            .filter(|(bits, _)| self.page_bits == *bits && other.page_bits == *bits);
         let mut rows = Vec::new();
         for (slot, dir) in self.shards.dir().iter().enumerate() {
             if let Some((_, changed)) = changed {
-                if other.shards.dir_row(dir.bucket).map_or(false, |prior| prior.key == dir.key) && dir.page_mask.iter().zip(changed).all(|(&pages, edited)| pages & edited == 0) {
+                if other.shards.dir_row(dir.bucket).map_or(false, |prior| prior.key == dir.key)
+                    && dir.page_mask.iter().zip(changed).all(|(&pages, edited)| pages & edited == 0)
+                {
                     continue;
                 }
             }
             let shard = self.shards.mount_slot(slot)?;
             for (at, bytes) in shard.bodies.chunks_exact(BODY_ROW).enumerate() {
                 let row = decode_body(bytes, at)?;
-                rows.push(WorkspaceBody { item: row.item, check: row.check, text: row.text, file: row.file });
+                rows.push(WorkspaceBody {
+                    item: row.item,
+                    check: row.check,
+                    text: row.text,
+                    file: row.file,
+                });
             }
         }
         rows.sort_unstable_by_key(|row| row.item.0);
@@ -4713,7 +5450,7 @@ impl<'a> RunIds<'a> {
     /// Every workspace body row with its key and verdict, sorted by `item`, in `alloc`.
     fn body_rows(&self) -> Vec<BodyRow> {
         let mut rows: Vec<BodyRow> = { Vec::with_capacity((self.total_bodies as usize).min(4096)) };
-        self.for_each_body_row(|row| { rows.push(row) });
+        self.for_each_body_row(|row| rows.push(row));
         rows.sort_unstable_by_key(|r| r.item);
         rows
     }
@@ -4721,22 +5458,32 @@ impl<'a> RunIds<'a> {
     /// Writes ONLY dirty `BZRC` v1 radix shards, then the thin external `BZRM` v6 manifest at
     /// `table_key(cert, self.toolchain, tools)`, then `store.index_beside(manifest_key, &all_shard_keys)`
     /// so every shard (both freshly written and reused!) survives `Liveness::Reached` GC.
-    pub(crate) fn put(&self, store: &mut dyn Store<'_>, cert: Key, tools: &[Tool; blaze_drive::key::KINDS]) -> Result<(), RunIdsError<'static>> {
-
+    pub(crate) fn put(
+        &self,
+        store: &mut dyn Store<'_>,
+        cert: Key,
+        tools: &[Tool; blaze_drive::key::KINDS],
+    ) -> Result<(), RunIdsError<'static>> {
         let dir_rows = self.shards.dir();
-        let mut shard_keys: Vec<Key> = {  Vec::with_capacity(dir_rows.len()) };
+        let mut shard_keys: Vec<Key> = { Vec::with_capacity(dir_rows.len()) };
         for (slot_idx, dir) in dir_rows.iter().enumerate() {
-            {  shard_keys.push(dir.key); }
+            {
+                shard_keys.push(dir.key);
+            }
             if bucket_bit_set(self.dirty_mask, dir.bucket) {
                 let shard = self.shards.mount_slot(slot_idx).map_err(RunIdsError::Table)?;
-                store.put(dir.key, shard.raw).map_err(|why| RunIdsError::TableStore { cert, why })?;
+                store
+                    .put(dir.key, shard.raw)
+                    .map_err(|why| RunIdsError::TableStore { cert, why })?;
             }
         }
         let manifest_key = table_key(cert, self.toolchain, tools);
         let manifest = self.write_manifest();
         store.put(manifest_key, &manifest).map_err(|why| RunIdsError::TableStore { cert, why })?;
         if !shard_keys.is_empty() {
-            store.index_beside(manifest_key, shard_keys.as_slice()).map_err(|why| RunIdsError::TableStore { cert, why })?;
+            store
+                .index_beside(manifest_key, shard_keys.as_slice())
+                .map_err(|why| RunIdsError::TableStore { cert, why })?;
         }
         Ok(())
     }
@@ -4751,9 +5498,12 @@ impl<'a> RunIds<'a> {
         tools: &[Tool; blaze_drive::key::KINDS],
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<Option<RunIds<'a>>, RunIdsError<'static>> {
-        let held = store.get(table_key(cert, toolchain, tools)).map_err(|why| RunIdsError::TableStore { cert, why })?;
+        let held = store
+            .get(table_key(cert, toolchain, tools))
+            .map_err(|why| RunIdsError::TableStore { cert, why })?;
         let Some(held) = held else { return Ok(None) };
-        let ids = RunIds::read_with_snapshot(held.bytes, snapshot, storage).map_err(RunIdsError::Table)?;
+        let ids = RunIds::read_with_snapshot(held.bytes, snapshot, storage)
+            .map_err(RunIdsError::Table)?;
         if ids.toolchain != toolchain {
             return Err(RunIdsError::Table(TableError::OtherToolchain));
         }
@@ -4771,7 +5521,9 @@ impl<'a> RunIds<'a> {
         tools: &[Tool; blaze_drive::key::KINDS],
         storage: &'a RunIdsStorage<'a>,
     ) -> Result<Option<RunIds<'a>>, RunIdsError<'static>> {
-        let held = store.get(table_key(cert, toolchain, tools)).map_err(|why| RunIdsError::TableStore { cert, why })?;
+        let held = store
+            .get(table_key(cert, toolchain, tools))
+            .map_err(|why| RunIdsError::TableStore { cert, why })?;
         let Some(held) = held else { return Ok(None) };
         let parsed = parse_manifest(held.bytes, storage).map_err(RunIdsError::Table)?;
         if parsed.toolchain != toolchain {
@@ -4793,7 +5545,12 @@ impl<'a> RunIds<'a> {
                 let shard_held = store
                     .get(d.key)
                     .map_err(|why| RunIdsError::TableStore { cert, why })?
-                    .ok_or_else(|| RunIdsError::Table(TableError::MissingShard { bucket: d.bucket, key: d.key }))?;
+                    .ok_or_else(|| {
+                        RunIdsError::Table(TableError::MissingShard {
+                            bucket: d.bucket,
+                            key: d.key,
+                        })
+                    })?;
                 raw_slices.push(shard_held.bytes);
                 slots.push(std::sync::OnceLock::new());
             }
@@ -4829,7 +5586,10 @@ impl<'a> RunIds<'a> {
     pub(crate) fn missing(&self, item: ItemKey) -> Option<Missing> {
         match self.body(item)?.checked {
             Checked::Absent(missing) => Some(missing),
-            Checked::Clean | Checked::Typed { .. } | Checked::Errors { .. } | Checked::Incomplete { .. } => None,
+            Checked::Clean
+            | Checked::Typed { .. }
+            | Checked::Errors { .. }
+            | Checked::Incomplete { .. } => None,
         }
     }
 
@@ -4870,7 +5630,9 @@ impl<'a> RunIds<'a> {
         if is_synthetic_item_key(item) {
             return Ok(Runnable::synthetic(item));
         }
-        let Some(row) = self.crate_of(item) else { return Err(NotRunnable::NoGrain { function: item }) };
+        let Some(row) = self.crate_of(item) else {
+            return Err(NotRunnable::NoGrain { function: item });
+        };
         match row.grain {
             CrateGrain::Toolchain => Ok(Runnable::toolchain(item)),
             CrateGrain::Locked(_) => Ok(Runnable::locked(item)),
@@ -4889,7 +5651,14 @@ impl<'a> RunIds<'a> {
     /// Reads `under_called` straight from the manifest's `crate_digests` (ZERO shard mount!).
     pub(crate) fn no_row(&self, item: ItemKey) -> NoRow {
         let called = prefix_of(item);
-        let mut held = NoRow { called, crates: [[0; 8]; NO_ROW_CRATES], named: 0, workspace: 0, called_held: false, under_called: 0 };
+        let mut held = NoRow {
+            called,
+            crates: [[0; 8]; NO_ROW_CRATES],
+            named: 0,
+            workspace: 0,
+            called_held: false,
+            under_called: 0,
+        };
         for (b, tag) in self.crates.chunks_exact(CRATE_ROW).zip(self.grains.iter().copied()) {
             let Some(row) = lookup_row(crate_row(b, tag)) else { return held };
             if !matches!(row.grain, CrateGrain::Workspace(_)) {
@@ -4917,8 +5686,13 @@ impl<'a> RunIds<'a> {
         }
         let prefix = prefix_of(item);
         let n = self.crates.len() / CRATE_ROW;
-        let at = search(n, |i| Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..])))?;
-        lookup_row(crate_row(self.crates.get(at * CRATE_ROW..(at + 1) * CRATE_ROW)?, *self.grains.get(at)?))
+        let at = search(n, |i| {
+            Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..]))
+        })?;
+        lookup_row(crate_row(
+            self.crates.get(at * CRATE_ROW..(at + 1) * CRATE_ROW)?,
+            *self.grains.get(at)?,
+        ))
     }
 
     /// The body row of `item`: lazily mounts ONLY bucket `body_bucket(item)` via `PublishOnce`.
@@ -4931,8 +5705,13 @@ impl<'a> RunIds<'a> {
     fn crate_by_key(&self, key: CrateItemKey) -> Option<CrateRow> {
         let prefix = key.prefix();
         let n = self.crates.len() / CRATE_ROW;
-        let at = search(n, |i| Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..])))?;
-        let row = lookup_row(crate_row(self.crates.get(at * CRATE_ROW..(at + 1) * CRATE_ROW)?, *self.grains.get(at)?))?;
+        let at = search(n, |i| {
+            Some(self.crates.get(i * CRATE_ROW..i * CRATE_ROW + 8)?.cmp(&prefix[..]))
+        })?;
+        let row = lookup_row(crate_row(
+            self.crates.get(at * CRATE_ROW..(at + 1) * CRATE_ROW)?,
+            *self.grains.get(at)?,
+        ))?;
         (row.key == key).then_some(row)
     }
 
@@ -4993,7 +5772,11 @@ fn build_crate_rows<'n, C: CrateTable<'n> + ?Sized>(
             Place::Fetched { .. } if reuse_locked => {
                 let read = match previous.and_then(|prev| prev.crate_by_key(key)) {
                     Some(CrateRow { grain: CrateGrain::Locked(read), .. }) => read,
-                    Some(CrateRow { grain: CrateGrain::Toolchain | CrateGrain::Workspace(_), .. }) | None => {
+                    Some(CrateRow {
+                        grain: CrateGrain::Toolchain | CrateGrain::Workspace(_),
+                        ..
+                    })
+                    | None => {
                         return Err(RunIdsError::Unplaced {
                             krate: crates.name(at),
                             why: "the previous locked digest disappeared during reuse",
@@ -5015,10 +5798,15 @@ fn build_crate_rows<'n, C: CrateTable<'n> + ?Sized>(
                     CrateGrain::Workspace(read) => Some(read),
                     CrateGrain::Toolchain | CrateGrain::Locked(_) => None,
                 };
-                let today = || answer.out(scope)
-                    .map(|out| out.map(|id| Read { fact: fact_of(scope), digest: id.0 }))
-                    .map_err(|why| RunIdsError::EngineAnswer { name: scope, why });
-                let read = if previous.is_some() && reuse.map_or(false, |oracle| oracle.unchanged(scope)) {
+                let today = || {
+                    answer
+                        .out(scope)
+                        .map(|out| out.map(|id| Read { fact: fact_of(scope), digest: id.0 }))
+                        .map_err(|why| RunIdsError::EngineAnswer { name: scope, why })
+                };
+                let read = if previous.is_some()
+                    && reuse.map_or(false, |oracle| oracle.unchanged(scope))
+                {
                     match prior() {
                         Some(read) => read,
                         None => today()?,
@@ -5029,14 +5817,22 @@ fn build_crate_rows<'n, C: CrateTable<'n> + ?Sized>(
                 facts.extend(read);
                 CrateGrain::Workspace(read)
             }
-            Place::Unplaced { why } => return Err(RunIdsError::Unplaced { krate: crates.name(at), why }),
+            Place::Unplaced { why } => {
+                return Err(RunIdsError::Unplaced { krate: crates.name(at), why });
+            }
         };
         rows.push(CrateRow { prefix: key.prefix(), key, grain });
     }
     rows.sort_unstable_by_key(|row| row.prefix);
     if let Some(pair) = rows.windows(2).find(|pair| pair[0].prefix == pair[1].prefix) {
-        let name = |key: CrateItemKey| (0..n).find(|at| crates.key(*at) == key).map_or("<unnamed>", |at| crates.name(at));
-        return Err(RunIdsError::PrefixClash { first: name(pair[0].key), second: name(pair[1].key), prefix: pair[0].prefix });
+        let name = |key: CrateItemKey| {
+            (0..n).find(|at| crates.key(*at) == key).map_or("<unnamed>", |at| crates.name(at))
+        };
+        return Err(RunIdsError::PrefixClash {
+            first: name(pair[0].key),
+            second: name(pair[1].key),
+            prefix: pair[0].prefix,
+        });
     }
 
     facts.sort_unstable();
@@ -5108,7 +5904,9 @@ fn locked_digests<'n, C: CrateTable<'n> + ?Sized>(
         {
             continue;
         }
-        { stack.push((root, root, false)); }
+        {
+            stack.push((root, root, false));
+        }
         while let Some((at, requester, expanded)) = stack.pop() {
             let Some(&at_state) = state.get(at) else {
                 continue;
@@ -5125,7 +5923,7 @@ fn locked_digests<'n, C: CrateTable<'n> + ?Sized>(
                 continue;
             }
             deps.clear();
-            crates.each_dep(at, &mut |dep| { deps.push(dep) });
+            crates.each_dep(at, &mut |dep| deps.push(dep));
             if !expanded {
                 if at_state == OPEN {
                     return Err(RunIdsError::Cycle { krate: crates.name(at) });
@@ -5155,7 +5953,9 @@ fn locked_digests<'n, C: CrateTable<'n> + ?Sized>(
                 if let Some(slot) = state.get_mut(at) {
                     *slot = OPEN;
                 }
-                { stack.push((at, requester, true)); }
+                {
+                    stack.push((at, requester, true));
+                }
                 let dep_requester = if matches!(place, Place::Fetched { .. } | Place::CheckoutDep) {
                     at
                 } else {
@@ -5174,12 +5974,18 @@ fn locked_digests<'n, C: CrateTable<'n> + ?Sized>(
                                 *slot = DONE;
                             }
                         }
-                        Place::Unplaced { why } => return Err(RunIdsError::Unplaced { krate: crates.name(dep), why }),
-                        Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout if dep_state == OPEN => {
+                        Place::Unplaced { why } => {
+                            return Err(RunIdsError::Unplaced { krate: crates.name(dep), why });
+                        }
+                        Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout
+                            if dep_state == OPEN =>
+                        {
                             return Err(RunIdsError::Cycle { krate: crates.name(dep) });
                         }
-                        Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout if dep_state == UNSEEN => {
-                            { stack.push((dep, dep_requester, false)); }
+                        Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout
+                            if dep_state == UNSEEN =>
+                        {
+                            stack.push((dep, dep_requester, false));
                         }
                         Place::Fetched { .. } | Place::CheckoutDep | Place::Checkout => {}
                     }
@@ -5212,7 +6018,9 @@ fn locked_digests<'n, C: CrateTable<'n> + ?Sized>(
                     h.finish().0
                 }
                 Place::Toolchain => toolchain.0,
-                Place::Unplaced { why } => return Err(RunIdsError::Unplaced { krate: crates.name(at), why }),
+                Place::Unplaced { why } => {
+                    return Err(RunIdsError::Unplaced { krate: crates.name(at), why });
+                }
             };
             if let Some(slot) = digests.get_mut(at) {
                 *slot = digest;
@@ -5230,13 +6038,19 @@ impl BodyIds for RunIds<'_> {
         if is_synthetic_item_key(item) {
             let mut h = Hasher::new(SYNTHETIC_BODY_DOMAIN);
             h.id(&self.producers).update(&self.toolchain.0).update(&item.0.to_be_bytes());
-            return Some(BodyId { key: h.finish(), reads: core::slice::from_ref(&self.toolchain_read) });
+            return Some(BodyId {
+                key: h.finish(),
+                reads: core::slice::from_ref(&self.toolchain_read),
+            });
         }
         let row = self.crate_of(item)?;
         match row.grain {
             CrateGrain::Toolchain => {
                 let mut h = Hasher::new(TOOLCHAIN_BODY_DOMAIN);
-                h.id(&self.producers).update(&self.toolchain.0).id(&row.key.0).update(&item.0.to_be_bytes());
+                h.id(&self.producers)
+                    .update(&self.toolchain.0)
+                    .id(&row.key.0)
+                    .update(&item.0.to_be_bytes());
                 Some(BodyId { key: h.finish(), reads: core::slice::from_ref(&self.toolchain_read) })
             }
             CrateGrain::Locked(read) => {
@@ -5292,11 +6106,11 @@ impl BodyIds for RunIds<'_> {
 #[cfg(test)]
 mod delta_tests {
 
-use super::{
+    use super::{
         Answer, Asked, BodyFacts, BodyIds, BodyReads, BodyScratch, CapVec, Cell, Checked,
-        CodeClass, ContentId, CrateItemKey, CrateTable, Edge, Grain, ItemKey, Kind,
-        LastError, Most, Name, NonZeroU32, Place, Production, Proof, ProofFold, ReadsFrom,
-        ReuseOracle, RunIds, RunIdsError, RunIdsStorage, Seen, SyncAnswer, SyncWalkError, Today, Tool,
+        CodeClass, ContentId, CrateItemKey, CrateTable, Edge, Grain, ItemKey, Kind, LastError,
+        Most, Name, NonZeroU32, Place, Production, Proof, ProofFold, ReadsFrom, ReuseOracle,
+        RunIds, RunIdsError, RunIdsStorage, Seen, SyncAnswer, SyncWalkError, Today, Tool,
         ToolchainId, UnitRoot, UnitView, Unread, Vec, ViewKey, WalkFrom, Walked, at_view,
         body_fact, views_of_for, workspace_of_delta, workspace_of_scoped, workspace_of_scoped_sync,
     };
@@ -5342,9 +6156,19 @@ use super::{
 
     const CRATES: [CrateDef; 5] = [
         CrateDef { byte: CORE_B, name: "core", place: Place::Toolchain, deps: &[] },
-        CrateDef { byte: DEP_B, name: "dep", place: Place::Fetched { source: ContentId([DEP_B; 32]), files: [0xee; 32] }, deps: &[0] },
+        CrateDef {
+            byte: DEP_B,
+            name: "dep",
+            place: Place::Fetched { source: ContentId([DEP_B; 32]), files: [0xee; 32] },
+            deps: &[0],
+        },
         CrateDef { byte: CRATE_A, name: "crate_a", place: Place::Checkout, deps: &[1, 0] },
-        CrateDef { byte: CRATE_A_TEST, name: "crate_a_test", place: Place::Checkout, deps: &[1, 0] },
+        CrateDef {
+            byte: CRATE_A_TEST,
+            name: "crate_a_test",
+            place: Place::Checkout,
+            deps: &[1, 0],
+        },
         CrateDef { byte: CRATE_B, name: "crate_b", place: Place::Checkout, deps: &[2, 0] },
     ];
 
@@ -5410,7 +6234,9 @@ use super::{
             if let Some(entry) = self.trees.iter_mut().find(|entry| entry.name == name) {
                 entry.parts = list;
             } else {
-                {  self.trees.push(TreeEntry { name, parts: list }); }
+                {
+                    self.trees.push(TreeEntry { name, parts: list });
+                }
             }
         }
 
@@ -5421,7 +6247,9 @@ use super::{
                 entry.facts = facts;
                 entry.covers = list;
             } else {
-                {  self.checks.push(CheckEntry { name, facts, covers: list }); }
+                {
+                    self.checks.push(CheckEntry { name, facts, covers: list });
+                }
             }
         }
 
@@ -5435,7 +6263,9 @@ use super::{
             if let Some((_, slot)) = self.outs.iter_mut().find(|(n, _)| *n == name) {
                 *slot = out;
             } else {
-                {  self.outs.push((name, out)); }
+                {
+                    self.outs.push((name, out));
+                }
             }
         }
     }
@@ -5451,9 +6281,15 @@ use super::{
     }
 
     impl Answer for SpyAnswer {
-        fn open(&mut self, name: Name, seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>) -> Result<bool, RunIdsError<'static>> {
+        fn open(
+            &mut self,
+            name: Name,
+            seen: &mut dyn FnMut(Seen<'_>) -> Result<(), RunIdsError<'static>>,
+        ) -> Result<bool, RunIdsError<'static>> {
             self.opens.set(self.opens.get().saturating_add(1));
-            let Some(entry) = self.trees.iter().find(|entry| entry.name == name) else { return Ok(false) };
+            let Some(entry) = self.trees.iter().find(|entry| entry.name == name) else {
+                return Ok(false);
+            };
             for p in entry.parts.iter().copied() {
                 seen(Seen::Part(p))?;
             }
@@ -5472,7 +6308,9 @@ use super::{
         ) -> Result<Option<BodyFacts>, RunIdsError<'static>> {
             self.body_reads.set(self.body_reads.get().saturating_add(1));
             out.clear();
-            let Some(entry) = self.checks.iter().find(|entry| entry.name == check) else { return Ok(None) };
+            let Some(entry) = self.checks.iter().find(|entry| entry.name == check) else {
+                return Ok(None);
+            };
             out.extend_covers(entry.covers.iter().copied());
             Ok(Some(entry.facts))
         }
@@ -5489,7 +6327,11 @@ use super::{
     fn unit_root(byte: u8, root: Name, is_test: bool) -> UnitRoot {
         UnitRoot {
             root,
-            view: ViewKey::of_member(blaze_drive::view::MemberView::simple(&[byte], b"pkg", is_test)),
+            view: ViewKey::of_member(blaze_drive::view::MemberView::simple(
+                &[byte],
+                b"pkg",
+                is_test,
+            )),
             prefix: CrateItemKey(ContentId([byte; 32])).prefix(),
             test_atom: blaze_expand::Tri::of(is_test),
         }
@@ -5528,7 +6370,8 @@ use super::{
         let units = [unit_a, unit_a_test, unit_b];
         let chk_a1_test = at_view(chk_a1, UnitView::At(unit_a_test.view));
         let scope_a = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32])));
-        let scope_a_test = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32])));
+        let scope_a_test =
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32])));
         let scope_b = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32])));
 
         let mut ans = SpyAnswer::new();
@@ -5540,28 +6383,113 @@ use super::{
         // `b_extra` exists in store already, NOT linked by `b_lib` yet.
         ans.set_tree(b_extra, &[part(chk_extra, src)]);
 
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1), item_key(CRATE_A, 2)]);
-        ans.set_check(chk_a1_test, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A_TEST, 1)]);
-        ans.set_check(sig_a_fn, BodyFacts { key: ContentId([0xa3; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: a_lib }, &[]);
-        ans.set_check(sig_a_ctor, BodyFacts { key: ContentId([0xa4; 32]), checked: Checked::Clean, text: ContentId([0xb3; 32]), file: a_lib }, &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)]);
-        ans.set_check(chk_b1, BodyFacts { key: ContentId([0xa5; 32]), checked: Checked::Clean, text: ContentId([0xb4; 32]), file: b_lib }, &[item_key(CRATE_B, 1)]);
-        ans.set_check(chk_b_fail, BodyFacts { key: ContentId([0xa6; 32]), checked: Checked::Errors { errors: NonZeroU32::MIN, first: 12 }, text: ContentId([0xb5; 32]), file: b_lib }, &[]);
-        ans.set_check(chk_extra, BodyFacts { key: ContentId([0xa7; 32]), checked: Checked::Clean, text: ContentId([0xb6; 32]), file: b_extra }, &[item_key(CRATE_B, 2)]);
+        ans.set_check(
+            chk_a1,
+            BodyFacts {
+                key: ContentId([0xa1; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb1; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 1), item_key(CRATE_A, 2)],
+        );
+        ans.set_check(
+            chk_a1_test,
+            BodyFacts {
+                key: ContentId([0xa2; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb1; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A_TEST, 1)],
+        );
+        ans.set_check(
+            sig_a_fn,
+            BodyFacts {
+                key: ContentId([0xa3; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb2; 32]),
+                file: a_lib,
+            },
+            &[],
+        );
+        ans.set_check(
+            sig_a_ctor,
+            BodyFacts {
+                key: ContentId([0xa4; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb3; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)],
+        );
+        ans.set_check(
+            chk_b1,
+            BodyFacts {
+                key: ContentId([0xa5; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb4; 32]),
+                file: b_lib,
+            },
+            &[item_key(CRATE_B, 1)],
+        );
+        ans.set_check(
+            chk_b_fail,
+            BodyFacts {
+                key: ContentId([0xa6; 32]),
+                checked: Checked::Errors { errors: NonZeroU32::MIN, first: 12 },
+                text: ContentId([0xb5; 32]),
+                file: b_lib,
+            },
+            &[],
+        );
+        ans.set_check(
+            chk_extra,
+            BodyFacts {
+                key: ContentId([0xa7; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb6; 32]),
+                file: b_extra,
+            },
+            &[item_key(CRATE_B, 2)],
+        );
 
         ans.set_out(scope_a, ContentId([0xc1; 32]));
         ans.set_out(scope_a_test, ContentId([0xc2; 32]));
         ans.set_out(scope_b, ContentId([0xc3; 32]));
 
         // Initial baseline build.
-        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("base walk") };
-        let Ok(prev_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("base RunIds") };
+        let Ok(base_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("base walk")
+        };
+        let Ok(prev_ids) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &base_walk.bodies,
+            &base_walk.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("base RunIds")
+        };
         assert!(prev_ids.matches_build(toolchain, &tools));
 
         // 1. 1-line body edit in `crate_a`: `chk_a1` and `scope_a` moved; `crate_b`, `sig_a_fn`,
         // `sig_a_ctor`, and `chk_a1_test` are unchanged (same edges).
         ans.set_check(
             chk_a1,
-            BodyFacts { key: ContentId([0xd1; 32]), checked: Checked::Incomplete { rule: 99 }, text: ContentId([0xe1; 32]), file: a_lib },
+            BodyFacts {
+                key: ContentId([0xd1; 32]),
+                checked: Checked::Incomplete { rule: 99 },
+                text: ContentId([0xe1; 32]),
+                file: a_lib,
+            },
             &[item_key(CRATE_A, 1)],
         );
         ans.set_out(scope_a, ContentId([0xf1; 32]));
@@ -5569,15 +6497,65 @@ use super::{
         let changed = [chk_a1, scope_a];
         let oracle = ChangedList(&changed);
         ans.reset_counts();
-        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle) else { panic!("delta walk 1") };
-        let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, &storage) else { panic!("delta RunIds 1") };
-        assert_eq!(ans.opens.get(), 0, "1-line body edit with unchanged files must open 0 tree records");
-        assert_eq!(ans.body_reads.get(), 1, "only the 1 changed check is read, once (no duplicate read in from_walked)");
+        let Ok(delta_walk) = workspace_of_delta(
+            &mut ans,
+            body_tool,
+            &units,
+            WalkFrom::Workspace,
+            &prev_ids,
+            &oracle,
+        ) else {
+            panic!("delta walk 1")
+        };
+        let Ok(delta_ids) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &delta_walk,
+            &mut ans,
+            Some((&prev_ids, &oracle)),
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("delta RunIds 1")
+        };
+        assert_eq!(
+            ans.opens.get(),
+            0,
+            "1-line body edit with unchanged files must open 0 tree records"
+        );
+        assert_eq!(
+            ans.body_reads.get(),
+            1,
+            "only the 1 changed check is read, once (no duplicate read in from_walked)"
+        );
         assert_eq!(ans.out_reads.get(), 1, "only the 1 changed CrateScope out is read");
 
-        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk 1") };
-        let Ok(fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds 1") };
-        assert_eq!(delta_ids.write().as_slice(), fresh_ids.write().as_slice(), "1-line body edit delta must be 100% byte-identical to fresh RunIds");
+        let Ok(fresh_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("fresh walk 1")
+        };
+        let Ok(fresh_ids) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &fresh_walk.bodies,
+            &fresh_walk.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("fresh RunIds 1")
+        };
+        assert_eq!(
+            delta_ids.write().as_slice(),
+            fresh_ids.write().as_slice(),
+            "1-line body edit delta must be 100% byte-identical to fresh RunIds"
+        );
 
         // 2. Structural edit (`same_edges == false`):
         // - `a_lib` adds `chk_a_added` and removes `sig_a_fn`.
@@ -5585,48 +6563,206 @@ use super::{
         //   that newly reached unchanged files/checks are still opened and queried fresh!).
         ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_a_ctor, src), part(chk_a_added, src)]);
         ans.set_tree(b_lib, &[part(chk_b1, src), part(chk_b_fail, src), part(b_extra, rust)]);
-        ans.set_check(chk_a_added, BodyFacts { key: ContentId([0xd2; 32]), checked: Checked::Clean, text: ContentId([0xe2; 32]), file: a_lib }, &[item_key(CRATE_A, 42)]);
+        ans.set_check(
+            chk_a_added,
+            BodyFacts {
+                key: ContentId([0xd2; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xe2; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 42)],
+        );
 
         let changed2 = [a_lib, b_lib, chk_a_added];
         let oracle2 = ChangedList(&changed2);
         ans.reset_counts();
-        let Ok(delta_walk2) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids, &oracle2) else { panic!("delta walk 2") };
-        let Ok(delta_ids2) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk2, &mut ans, Some((&delta_ids, &oracle2)), Most::USUAL, &storage) else { panic!("delta RunIds 2") };
+        let Ok(delta_walk2) = workspace_of_delta(
+            &mut ans,
+            body_tool,
+            &units,
+            WalkFrom::Workspace,
+            &delta_ids,
+            &oracle2,
+        ) else {
+            panic!("delta walk 2")
+        };
+        let Ok(delta_ids2) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &delta_walk2,
+            &mut ans,
+            Some((&delta_ids, &oracle2)),
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("delta RunIds 2")
+        };
         // Opened: `a_lib`, `b_lib`, and newly reached `b_extra` (3); `Units`, `pkg_a`, `pkg_b` skipped!
         assert_eq!(ans.opens.get(), 3, "only changed files + newly reached file opened");
         // Body reads: 2 new plain (`chk_a_added`, `chk_extra`) + 1 new view (`chk_a_added` for
         // `unit_a_test`; rank-0 base holder `unit_a` and single-unit file `b_extra` are pruned by
         // `views_of_for` under `WalkFrom::Workspace`) = 3; all unchanged checks are skipped!
-        assert_eq!(ans.body_reads.get(), 3, "unchanged checks and redundant base/single-unit views skipped");
+        assert_eq!(
+            ans.body_reads.get(),
+            3,
+            "unchanged checks and redundant base/single-unit views skipped"
+        );
         assert_eq!(ans.out_reads.get(), 0, "all CrateScopes unchanged");
 
-        let Ok(fresh_walk2) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk 2") };
-        let Ok(fresh_ids2) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk2.bodies, &fresh_walk2.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds 2") };
-        assert_eq!(delta_ids2.write().as_slice(), fresh_ids2.write().as_slice(), "structural edit delta must be 100% byte-identical to fresh RunIds");
+        let Ok(fresh_walk2) =
+            workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("fresh walk 2")
+        };
+        let Ok(fresh_ids2) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &fresh_walk2.bodies,
+            &fresh_walk2.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("fresh RunIds 2")
+        };
+        assert_eq!(
+            delta_ids2.write().as_slice(),
+            fresh_ids2.write().as_slice(),
+            "structural edit delta must be 100% byte-identical to fresh RunIds"
+        );
 
         // 3. `PLACE_SKIPPED` toggle on `b_extra`: `b_extra`'s body must disappear from delta too.
-        {  ans.skipped.push(b_extra); }
+        {
+            ans.skipped.push(b_extra);
+        }
         let changed3 = [b_extra];
         let oracle3 = ChangedList(&changed3);
-        let Ok(delta_walk3) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &delta_ids2, &oracle3) else { panic!("delta walk 3") };
-        let Ok(delta_ids3) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk3, &mut ans, Some((&delta_ids2, &oracle3)), Most::USUAL, &storage) else { panic!("delta RunIds 3") };
-        let Ok(fresh_walk3) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk 3") };
-        let Ok(fresh_ids3) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk3.bodies, &fresh_walk3.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds 3") };
-        assert_eq!(delta_ids3.write().as_slice(), fresh_ids3.write().as_slice(), "PLACE_SKIPPED toggle delta must be 100% byte-identical to fresh RunIds");
+        let Ok(delta_walk3) = workspace_of_delta(
+            &mut ans,
+            body_tool,
+            &units,
+            WalkFrom::Workspace,
+            &delta_ids2,
+            &oracle3,
+        ) else {
+            panic!("delta walk 3")
+        };
+        let Ok(delta_ids3) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &delta_walk3,
+            &mut ans,
+            Some((&delta_ids2, &oracle3)),
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("delta RunIds 3")
+        };
+        let Ok(fresh_walk3) =
+            workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("fresh walk 3")
+        };
+        let Ok(fresh_ids3) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &fresh_walk3.bodies,
+            &fresh_walk3.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("fresh RunIds 3")
+        };
+        assert_eq!(
+            delta_ids3.write().as_slice(),
+            fresh_ids3.write().as_slice(),
+            "PLACE_SKIPPED toggle delta must be 100% byte-identical to fresh RunIds"
+        );
 
         // 4. Scoped `WalkFrom::UnitRoots`: a changed `BodyCheck` that becomes `#[cfg(false)]`-cut
         // (`Answer::body` returns `Ok(None)`) drops its old row instead of carrying stale bytes.
         let scoped_units = [unit_a];
-        let Ok(sc_base_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped base walk") };
-        let Ok(sc_prev_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &sc_base_walk.bodies, &sc_base_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("scoped base RunIds") };
+        let Ok(sc_base_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None)
+        else {
+            panic!("scoped base walk")
+        };
+        let Ok(sc_prev_ids) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &sc_base_walk.bodies,
+            &sc_base_walk.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("scoped base RunIds")
+        };
         ans.remove_check(chk_a_added);
         let changed4 = [chk_a_added];
         let oracle4 = ChangedList(&changed4);
-        let Ok(sc_delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &sc_prev_ids, &oracle4) else { panic!("scoped delta walk") };
-        let Ok(sc_delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &sc_delta_walk, &mut ans, Some((&sc_prev_ids, &oracle4)), Most::USUAL, &storage) else { panic!("scoped delta RunIds") };
-        let Ok(sc_fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped fresh walk") };
-        let Ok(sc_fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &sc_fresh_walk.bodies, &sc_fresh_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("scoped fresh RunIds") };
-        assert_eq!(sc_delta_ids.write().as_slice(), sc_fresh_ids.write().as_slice(), "scoped cfg-cut delta must drop stale row and match fresh RunIds");
+        let Ok(sc_delta_walk) = workspace_of_delta(
+            &mut ans,
+            body_tool,
+            &scoped_units,
+            WalkFrom::UnitRoots,
+            &sc_prev_ids,
+            &oracle4,
+        ) else {
+            panic!("scoped delta walk")
+        };
+        let Ok(sc_delta_ids) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &sc_delta_walk,
+            &mut ans,
+            Some((&sc_prev_ids, &oracle4)),
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("scoped delta RunIds")
+        };
+        let Ok(sc_fresh_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None)
+        else {
+            panic!("scoped fresh walk")
+        };
+        let Ok(sc_fresh_ids) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &sc_fresh_walk.bodies,
+            &sc_fresh_walk.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("scoped fresh RunIds")
+        };
+        assert_eq!(
+            sc_delta_ids.write().as_slice(),
+            sc_fresh_ids.write().as_slice(),
+            "scoped cfg-cut delta must drop stale row and match fresh RunIds"
+        );
     }
 
     #[test]
@@ -5684,55 +6820,164 @@ use super::{
         ans.set_tree(pkg_b, &[part(b_lib, rust)]);
         ans.set_tree(a_lib, &[part(chk_a1, src)]);
         ans.set_tree(b_lib, &[part(chk_b1, src)]);
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)]);
-        ans.set_check(chk_b1, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: b_lib }, &[item_key(CRATE_B, 1)]);
-        ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))), ContentId([0xc1; 32]));
-        ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))), ContentId([0xc2; 32]));
+        ans.set_check(
+            chk_a1,
+            BodyFacts {
+                key: ContentId([0xa1; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb1; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 1)],
+        );
+        ans.set_check(
+            chk_b1,
+            BodyFacts {
+                key: ContentId([0xa2; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb2; 32]),
+                file: b_lib,
+            },
+            &[item_key(CRATE_B, 1)],
+        );
+        ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))),
+            ContentId([0xc1; 32]),
+        );
+        ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))),
+            ContentId([0xc2; 32]),
+        );
 
-        let Ok(base_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("base walk") };
-        let Ok(base_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &base_walk.bodies, &base_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("base RunIds") };
+        let Ok(base_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("base walk")
+        };
+        let Ok(base_ids) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &base_walk.bodies,
+            &base_walk.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("base RunIds")
+        };
         assert!(crates.dep_calls.get() > 0, "cold build computes locked dep closure");
-        assert_eq!(base_ids.slots.checked_count(), 0, "new_scoped must not eagerly hash body_fact slots");
+        assert_eq!(
+            base_ids.slots.checked_count(),
+            0,
+            "new_scoped must not eagerly hash body_fact slots"
+        );
         assert!(!base_ids.slots.all_materialized(), "new_scoped must not eagerly build all slots");
 
         // Round-trip `RunIds::read` (delta anchor load) builds 0 proof slots.
         let base_bytes = base_ids.write();
         let read_storage = RunIdsStorage::default();
-        let Ok(prev_ids) = RunIds::read(base_bytes.as_slice(), &read_storage) else { panic!("read prev") };
-        assert_eq!(prev_ids.slots.checked_count(), 0, "RunIds::read must not eagerly build proof slots");
+        let Ok(prev_ids) = RunIds::read(base_bytes.as_slice(), &read_storage) else {
+            panic!("read prev")
+        };
+        assert_eq!(
+            prev_ids.slots.checked_count(),
+            0,
+            "RunIds::read must not eagerly build proof slots"
+        );
         assert!(!prev_ids.slots.all_materialized());
 
         // Delta build on 1-body edit reuses fetched locked dep closure (0 `each_dep` calls) and builds 0 slots.
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xd1; 32]), checked: Checked::Clean, text: ContentId([0xe1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)]);
+        ans.set_check(
+            chk_a1,
+            BodyFacts {
+                key: ContentId([0xd1; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xe1; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 1)],
+        );
         let changed = [chk_a1];
         let oracle = ChangedList(&changed);
         crates.dep_calls.set(0);
         ans.reset_counts();
-        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &units, WalkFrom::Workspace, &prev_ids, &oracle) else { panic!("delta walk") };
-        let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&prev_ids, &oracle)), Most::USUAL, &storage) else { panic!("delta RunIds") };
-        assert_eq!(crates.dep_calls.get(), 0, "delta build must reuse locked dependency digests without re-walking deps");
+        let Ok(delta_walk) = workspace_of_delta(
+            &mut ans,
+            body_tool,
+            &units,
+            WalkFrom::Workspace,
+            &prev_ids,
+            &oracle,
+        ) else {
+            panic!("delta walk")
+        };
+        let Ok(delta_ids) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &delta_walk,
+            &mut ans,
+            Some((&prev_ids, &oracle)),
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("delta RunIds")
+        };
+        assert_eq!(
+            crates.dep_calls.get(),
+            0,
+            "delta build must reuse locked dependency digests without re-walking deps"
+        );
         assert_eq!(ans.opens.get(), 0);
         assert_eq!(ans.body_reads.get(), 1);
         assert_eq!(delta_ids.slots.checked_count(), 0);
         assert!(!delta_ids.slots.all_materialized());
 
         // Byte-identical to fresh build.
-        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("fresh walk") };
-        let Ok(fresh_ids) = RunIds::new_scoped(toolchain, &crates, None, &tools, &fresh_walk.bodies, &fresh_walk.edges, &mut ans, None, Most::USUAL, &storage) else { panic!("fresh RunIds") };
+        let Ok(fresh_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("fresh walk")
+        };
+        let Ok(fresh_ids) = RunIds::new_scoped(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &fresh_walk.bodies,
+            &fresh_walk.edges,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("fresh RunIds")
+        };
         assert_eq!(delta_ids.write().as_slice(), fresh_ids.write().as_slice());
 
         // Stepping 1 body settles only 1 slot without materializing `all`, and cold `today`
         // for the untouched check lazily builds `all` without double-counting the first check.
         let asked = Asked::default();
         let reads = StaticReads;
-        let Ok(armed) = delta_ids.reading::<Production>(ReadsFrom::new(&reads, &asked, Most::USUAL)) else { panic!("arm reading") };
+        let Ok(armed) =
+            delta_ids.reading::<Production>(ReadsFrom::new(&reads, &asked, Most::USUAL))
+        else {
+            panic!("arm reading")
+        };
         assert!(armed.runnable(item_key(CRATE_A, 1)).is_ok());
         let Some(body_id) = armed.body_check(item_key(CRATE_A, 1)) else { panic!("body_check") };
         let Some(first_read) = body_id.reads.first() else { panic!("one proof read") };
         assert_eq!(armed.today(&first_read.fact), Some(first_read.digest));
         assert_eq!(asked.bodies(), 1, "only the 1 stepped body read its proof");
         assert_eq!(armed.slots.checked_count(), 1);
-        assert!(!armed.slots.all_materialized(), "warm proof_of -> today path must never build all slots");
+        assert!(
+            !armed.slots.all_materialized(),
+            "warm proof_of -> today path must never build all slots"
+        );
 
         // Cold `today` for untouched `chk_b1` lazily builds `all`, while `chk_a1` is not re-read.
         let b_fact = body_fact(chk_b1);
@@ -5740,7 +6985,11 @@ use super::{
         assert!(armed.slots.all_materialized());
         assert_eq!(asked.bodies(), 2);
         assert_eq!(armed.today(&first_read.fact), Some(first_read.digest));
-        assert_eq!(asked.bodies(), 2, "already-settled slot must not be double-counted after `all` builds");
+        assert_eq!(
+            asked.bodies(),
+            2,
+            "already-settled slot must not be double-counted after `all` builds"
+        );
     }
 
     #[test]
@@ -5750,16 +6999,44 @@ use super::{
         let make_crates = |dep_files: [u8; 32], dep2_files: [u8; 32]| {
             [
                 CrateDef { byte: CORE_B, name: "core", place: Place::Toolchain, deps: &[] },
-                CrateDef { byte: DEP_B, name: "dep", place: Place::Fetched { source: ContentId([DEP_B; 32]), files: dep_files }, deps: &[0] },
-                CrateDef { byte: dep2_byte, name: "dep2", place: Place::Fetched { source: ContentId([dep2_byte; 32]), files: dep2_files }, deps: &[1, 0] },
-                CrateDef { byte: CRATE_A, name: "crate_a", place: Place::Checkout, deps: &[2, 1, 0] },
+                CrateDef {
+                    byte: DEP_B,
+                    name: "dep",
+                    place: Place::Fetched { source: ContentId([DEP_B; 32]), files: dep_files },
+                    deps: &[0],
+                },
+                CrateDef {
+                    byte: dep2_byte,
+                    name: "dep2",
+                    place: Place::Fetched { source: ContentId([dep2_byte; 32]), files: dep2_files },
+                    deps: &[1, 0],
+                },
+                CrateDef {
+                    byte: CRATE_A,
+                    name: "crate_a",
+                    place: Place::Checkout,
+                    deps: &[2, 1, 0],
+                },
             ]
         };
-        let build_ids = |toolchain: ToolchainId, tools: &[Tool; blaze_drive::key::KINDS], crates: &[CrateDef]| {
+        let build_ids = |toolchain: ToolchainId,
+                         tools: &[Tool; blaze_drive::key::KINDS],
+                         crates: &[CrateDef]| {
             let mut ans = SpyAnswer::new();
             let table = MemCrates(crates);
-            RunIds::new_scoped(toolchain, &table, None, tools, &[], &[], &mut ans, None, Most::USUAL, &storage)
-                .unwrap_or_else(|e| panic!("RunIds::new_scoped failed: {e}"))
+            RunIds::new_scoped(
+                toolchain,
+                &table,
+                None,
+                tools,
+                &[],
+                &[],
+                &mut ans,
+                None,
+                Most::USUAL,
+                &storage,
+            )
+            .unwrap_or_else(|e| panic!("RunIds::new_scoped failed: {e}"))
         };
 
         let tc1 = ToolchainId([0xaa; 32]);
@@ -5797,9 +7074,17 @@ use super::{
 
         // Excluded kinds return None.
         assert_eq!(lookup1.dep_typed_key(ws_item), None, "workspace item must return None");
-        assert_eq!(lookup1.dep_typed_key(unknown_item), None, "unknown crate item must return None");
+        assert_eq!(
+            lookup1.dep_typed_key(unknown_item),
+            None,
+            "unknown crate item must return None"
+        );
         assert_eq!(lookup1.dep_typed_key(tc_local), None, "toolchain local item must return None");
-        assert_eq!(lookup1.dep_typed_key(dep_local), None, "dependency local item must return None");
+        assert_eq!(
+            lookup1.dep_typed_key(dep_local),
+            None,
+            "dependency local item must return None"
+        );
 
         // Determinism and exact CodeClass assignment.
         let (k_tc_1, c_tc_1) = lookup1.dep_typed_key(tc_item_1).expect("toolchain key");
@@ -5831,17 +7116,25 @@ use super::{
         // while leaving `core` (toolchain) unchanged!
         assert_eq!(k_tc_1, lookup_dep_moved.dep_typed_key(tc_item_1).expect("tc unchanged").0);
         assert_ne!(k_dep_1, lookup_dep_moved.dep_typed_key(dep_item_1).expect("dep moved").0);
-        assert_ne!(k_dep2_1, lookup_dep_moved.dep_typed_key(dep2_item_1).expect("transitive dep2 moved").0);
+        assert_ne!(
+            k_dep2_1,
+            lookup_dep_moved.dep_typed_key(dep2_item_1).expect("transitive dep2 moved").0
+        );
 
         // AIR and checked bodies use distinct key domains and the same dependency inputs.
         assert_eq!(lookup1.dep_body_ir_key(ws_item), None);
         assert_eq!(lookup1.dep_body_ir_key(tc_local), None);
-        let (ir_tc_1, ir_tc_class) = lookup1.dep_body_ir_key(tc_item_1).expect("tc dep_body_ir_key");
-        let (ir_dep_1, ir_dep_class) = lookup1.dep_body_ir_key(dep_item_1).expect("dep dep_body_ir_key");
+        let (ir_tc_1, ir_tc_class) =
+            lookup1.dep_body_ir_key(tc_item_1).expect("tc dep_body_ir_key");
+        let (ir_dep_1, ir_dep_class) =
+            lookup1.dep_body_ir_key(dep_item_1).expect("dep dep_body_ir_key");
         assert_eq!(ir_tc_class, CodeClass::Toolchain);
         assert_eq!(ir_dep_class, CodeClass::Program);
         assert_ne!(ir_tc_1.0, k_tc_1.0, "AIR and checked-body key domains");
-        assert_eq!(lookup1_repeat.dep_body_ir_key(tc_item_1), Some((ir_tc_1, CodeClass::Toolchain)));
+        assert_eq!(
+            lookup1_repeat.dep_body_ir_key(tc_item_1),
+            Some((ir_tc_1, CodeClass::Toolchain))
+        );
         assert_ne!(ir_tc_1, lookup_tc2.dep_body_ir_key(tc_item_1).expect("tc2 ir").0);
         assert_ne!(ir_dep_1, lookup_dep_moved.dep_body_ir_key(dep_item_1).expect("dep moved ir").0);
 
@@ -5880,9 +7173,18 @@ use super::{
         // Whole-workspace: `b_lib` (1 holder `u_b`) produces 0 views; `a_lib` skips rank-0 `u_a`
         // (keeps `u_a_test`); `shared` skips rank-0 `u_a` (keeps `u_b` and `u_a_test`).
         let whole_views = views_of_for(edges.as_slice(), &units, WalkFrom::Workspace);
-        assert_eq!(whole_views.len(), 3, "expected 3 non-base views, got {:?}", whole_views.as_slice());
-        assert!(whole_views.contains(&(at_view(chk_a, UnitView::At(u_a_test.view)), u_a_test.prefix)));
-        assert!(whole_views.contains(&(at_view(chk_s, UnitView::At(u_a_test.view)), u_a_test.prefix)));
+        assert_eq!(
+            whole_views.len(),
+            3,
+            "expected 3 non-base views, got {:?}",
+            whole_views.as_slice()
+        );
+        assert!(
+            whole_views.contains(&(at_view(chk_a, UnitView::At(u_a_test.view)), u_a_test.prefix))
+        );
+        assert!(
+            whole_views.contains(&(at_view(chk_s, UnitView::At(u_a_test.view)), u_a_test.prefix))
+        );
         assert!(whole_views.contains(&(at_view(chk_s, UnitView::At(u_b.view)), u_b.prefix)));
 
         // Colliding ViewKey on rank-0 must NOT prune rank-0 so `ViewOfAnotherUnit` still fires.
@@ -5896,7 +7198,12 @@ use super::{
         // Scoped `WalkFrom::UnitRoots`: never prunes even 1-unit files (another out-of-scope unit
         // may hold rank 0 in the standing answer).
         let scoped_views = views_of_for(edges.as_slice(), &[u_a_test], WalkFrom::UnitRoots);
-        assert_eq!(scoped_views.len(), 2, "scoped walk must retain all unit views: {:?}", scoped_views.as_slice());
+        assert_eq!(
+            scoped_views.len(),
+            2,
+            "scoped walk must retain all unit views: {:?}",
+            scoped_views.as_slice()
+        );
     }
 
     #[test]
@@ -5923,7 +7230,9 @@ use super::{
                 name: Name,
                 seen: &mut dyn FnMut(Seen<'_>) -> Result<(), SyncWalkError>,
             ) -> Result<bool, SyncWalkError> {
-                let Some(entry) = self.trees.iter().find(|e| e.name == name) else { return Ok(false) };
+                let Some(entry) = self.trees.iter().find(|e| e.name == name) else {
+                    return Ok(false);
+                };
                 for &p in entry.parts.iter() {
                     seen(Seen::Part(p))?;
                 }
@@ -5939,7 +7248,9 @@ use super::{
                 _tool: Tool,
                 on_cover: &mut dyn FnMut(ItemKey),
             ) -> Result<Option<BodyFacts>, SyncWalkError> {
-                let Some(entry) = self.checks.iter().find(|e| e.name == check) else { return Ok(None) };
+                let Some(entry) = self.checks.iter().find(|e| e.name == check) else {
+                    return Ok(None);
+                };
                 for &item in entry.covers.iter() {
                     on_cover(item);
                 }
@@ -5964,25 +7275,33 @@ use super::{
         let units = [unit_a, unit_a_test, unit_b];
 
         let mut serial_ans = SpyAnswer::new();
-        let mut sync_ans = SyncSpy {
-            trees: Vec::new(),
-            checks: Vec::new(),
-            skipped: Vec::new(),
-        };
-        let add_tree = |serial: &mut SpyAnswer, sync: &mut SyncSpy, name: Name, parts: &[blaze_drive::Part]| {
+        let mut sync_ans = SyncSpy { trees: Vec::new(), checks: Vec::new(), skipped: Vec::new() };
+        let add_tree = |serial: &mut SpyAnswer,
+                        sync: &mut SyncSpy,
+                        name: Name,
+                        parts: &[blaze_drive::Part]| {
             serial.set_tree(name, parts);
             let mut v = Vec::with_capacity(parts.len());
             v.extend_from_slice(parts);
             sync.trees.push(SyncTreeEntry { name, parts: v });
         };
-        let add_check = |serial: &mut SpyAnswer, sync: &mut SyncSpy, name: Name, facts: BodyFacts, covers: &[ItemKey]| {
+        let add_check = |serial: &mut SpyAnswer,
+                         sync: &mut SyncSpy,
+                         name: Name,
+                         facts: BodyFacts,
+                         covers: &[ItemKey]| {
             serial.set_check(name, facts, covers);
             let mut v = Vec::with_capacity(covers.len());
             v.extend_from_slice(covers);
             sync.checks.push(SyncCheckEntry { name, facts, covers: v });
         };
 
-        add_tree(&mut serial_ans, &mut sync_ans, Name::units(), &[part(pkg_a, src), part(pkg_b, src)]);
+        add_tree(
+            &mut serial_ans,
+            &mut sync_ans,
+            Name::units(),
+            &[part(pkg_a, src), part(pkg_b, src)],
+        );
         add_tree(&mut serial_ans, &mut sync_ans, pkg_a, &[part(a_lib, rust)]);
         add_tree(&mut serial_ans, &mut sync_ans, pkg_b, &[part(b_lib, rust)]);
 
@@ -5997,7 +7316,12 @@ use super::{
                 &mut serial_ans,
                 &mut sync_ans,
                 chk_a,
-                BodyFacts { key: ContentId([i.wrapping_add(1); 32]), checked: Checked::Clean, text: ContentId([i; 32]), file: a_lib },
+                BodyFacts {
+                    key: ContentId([i.wrapping_add(1); 32]),
+                    checked: Checked::Clean,
+                    text: ContentId([i; 32]),
+                    file: a_lib,
+                },
                 &[item_key(CRATE_A, u64::from(i) + 1)],
             );
             let chk_a_view = at_view(chk_a, UnitView::At(unit_a_test.view));
@@ -6005,7 +7329,12 @@ use super::{
                 &mut serial_ans,
                 &mut sync_ans,
                 chk_a_view,
-                BodyFacts { key: ContentId([i.wrapping_add(0x80); 32]), checked: Checked::Clean, text: ContentId([i; 32]), file: a_lib },
+                BodyFacts {
+                    key: ContentId([i.wrapping_add(0x80); 32]),
+                    checked: Checked::Clean,
+                    text: ContentId([i; 32]),
+                    file: a_lib,
+                },
                 &[item_key(CRATE_A_TEST, u64::from(i) + 1)],
             );
 
@@ -6017,20 +7346,68 @@ use super::{
                 &mut serial_ans,
                 &mut sync_ans,
                 chk_b,
-                BodyFacts { key: ContentId([i.wrapping_add(0x40); 32]), checked: Checked::Clean, text: ContentId([i; 32]), file: b_lib },
+                BodyFacts {
+                    key: ContentId([i.wrapping_add(0x40); 32]),
+                    checked: Checked::Clean,
+                    text: ContentId([i; 32]),
+                    file: b_lib,
+                },
                 &[item_key(CRATE_B, u64::from(i) + 1)],
             );
         }
         add_tree(&mut serial_ans, &mut sync_ans, a_lib, a_parts.as_slice());
         add_tree(&mut serial_ans, &mut sync_ans, b_lib, b_parts.as_slice());
-        serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))), ContentId([0xc1; 32]));
-        serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))), ContentId([0xc2; 32]));
-        serial_ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))), ContentId([0xc3; 32]));
+        serial_ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))),
+            ContentId([0xc1; 32]),
+        );
+        serial_ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))),
+            ContentId([0xc2; 32]),
+        );
+        serial_ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_B; 32]))),
+            ContentId([0xc3; 32]),
+        );
 
-        let Ok(serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &units, WalkFrom::Workspace, None) else { panic!("serial walk") };
-        let Ok(sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &units, WalkFrom::Workspace) else { panic!("sync walk") };
-        let Ok(serial_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &serial_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("serial ids") };
-        let Ok(sync_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sync_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("sync ids") };
+        let Ok(serial_walk) =
+            workspace_of_scoped(&mut serial_ans, body_tool, &units, WalkFrom::Workspace, None)
+        else {
+            panic!("serial walk")
+        };
+        let Ok(sync_walk) =
+            workspace_of_scoped_sync(&sync_ans, body_tool, &units, WalkFrom::Workspace)
+        else {
+            panic!("sync walk")
+        };
+        let Ok(serial_ids) = RunIds::from_walked_with_page_bits(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &serial_walk,
+            &mut serial_ans,
+            None,
+            8,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("serial ids")
+        };
+        let Ok(sync_ids) = RunIds::from_walked_with_page_bits(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &sync_walk,
+            &mut serial_ans,
+            None,
+            8,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("sync ids")
+        };
         assert_eq!(
             sync_ids.write().as_slice(),
             serial_ids.write().as_slice(),
@@ -6039,10 +7416,48 @@ use super::{
 
         // Scoped `WalkFrom::UnitRoots` parity too.
         let scoped_units = [unit_a_test];
-        let Ok(sc_serial_walk) = workspace_of_scoped(&mut serial_ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped serial") };
-        let Ok(sc_sync_walk) = workspace_of_scoped_sync(&sync_ans, body_tool, &scoped_units, WalkFrom::UnitRoots) else { panic!("scoped sync") };
-        let Ok(sc_serial_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sc_serial_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("sc serial ids") };
-        let Ok(sc_sync_ids) = RunIds::from_walked_with_page_bits(toolchain, &crates, None, &tools, &sc_sync_walk, &mut serial_ans, None, 8, Most::USUAL, &storage) else { panic!("sc sync ids") };
+        let Ok(sc_serial_walk) = workspace_of_scoped(
+            &mut serial_ans,
+            body_tool,
+            &scoped_units,
+            WalkFrom::UnitRoots,
+            None,
+        ) else {
+            panic!("scoped serial")
+        };
+        let Ok(sc_sync_walk) =
+            workspace_of_scoped_sync(&sync_ans, body_tool, &scoped_units, WalkFrom::UnitRoots)
+        else {
+            panic!("scoped sync")
+        };
+        let Ok(sc_serial_ids) = RunIds::from_walked_with_page_bits(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &sc_serial_walk,
+            &mut serial_ans,
+            None,
+            8,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("sc serial ids")
+        };
+        let Ok(sc_sync_ids) = RunIds::from_walked_with_page_bits(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &sc_sync_walk,
+            &mut serial_ans,
+            None,
+            8,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("sc sync ids")
+        };
         assert_eq!(
             sc_sync_ids.write().as_slice(),
             sc_serial_ids.write().as_slice(),
@@ -6073,25 +7488,111 @@ use super::{
         ans.set_tree(Name::units(), &[part(pkg_a, src)]);
         ans.set_tree(pkg_a, &[part(a_lib, rust)]);
         ans.set_tree(a_lib, &[part(chk_a1, src), part(sig_ctor, src)]);
-        ans.set_check(chk_a1, BodyFacts { key: ContentId([0xa1; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A, 1)]);
-        ans.set_check(chk_a1_test, BodyFacts { key: ContentId([0xa2; 32]), checked: Checked::Clean, text: ContentId([0xb1; 32]), file: a_lib }, &[item_key(CRATE_A_TEST, 1)]);
-        ans.set_check(sig_ctor, BodyFacts { key: ContentId([0xa3; 32]), checked: Checked::Clean, text: ContentId([0xb2; 32]), file: a_lib }, &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)]);
-        ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))), ContentId([0xc1; 32]));
-        ans.set_out(blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))), ContentId([0xc2; 32]));
+        ans.set_check(
+            chk_a1,
+            BodyFacts {
+                key: ContentId([0xa1; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb1; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 1)],
+        );
+        ans.set_check(
+            chk_a1_test,
+            BodyFacts {
+                key: ContentId([0xa2; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb1; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A_TEST, 1)],
+        );
+        ans.set_check(
+            sig_ctor,
+            BodyFacts {
+                key: ContentId([0xa3; 32]),
+                checked: Checked::Clean,
+                text: ContentId([0xb2; 32]),
+                file: a_lib,
+            },
+            &[item_key(CRATE_A, 9), item_key(CRATE_A_TEST, 9)],
+        );
+        ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A; 32]))),
+            ContentId([0xc1; 32]),
+        );
+        ans.set_out(
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([CRATE_A_TEST; 32]))),
+            ContentId([0xc2; 32]),
+        );
 
         // Whole-workspace baseline `previous`.
-        let Ok(whole_walk) = workspace_of_scoped(&mut ans, body_tool, &all_units, WalkFrom::Workspace, None) else { panic!("whole walk") };
-        let Ok(whole_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &whole_walk, &mut ans, None, Most::USUAL, &storage) else { panic!("whole ids") };
+        let Ok(whole_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &all_units, WalkFrom::Workspace, None)
+        else {
+            panic!("whole walk")
+        };
+        let Ok(whole_ids) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &whole_walk,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("whole ids")
+        };
 
         // Scoped delta for `[unit_a_test]` alone reusing `whole_ids` (Phase 1A whole-workspace delta anchor):
         // must drop `CRATE_A`'s items from reused `sig_ctor` & `chk_a1` and match fresh scoped build!
         let changed: [Name; 0] = [];
         let oracle = ChangedList(&changed);
         let scoped_units = [unit_a_test];
-        let Ok(delta_walk) = workspace_of_delta(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, &whole_ids, &oracle) else { panic!("scoped delta walk") };
-        let Ok(fresh_walk) = workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None) else { panic!("scoped fresh walk") };
-        let Ok(delta_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &delta_walk, &mut ans, Some((&whole_ids, &oracle)), Most::USUAL, &storage) else { panic!("scoped delta ids") };
-        let Ok(fresh_ids) = RunIds::from_walked(toolchain, &crates, None, &tools, &fresh_walk, &mut ans, None, Most::USUAL, &storage) else { panic!("scoped fresh ids") };
+        let Ok(delta_walk) = workspace_of_delta(
+            &mut ans,
+            body_tool,
+            &scoped_units,
+            WalkFrom::UnitRoots,
+            &whole_ids,
+            &oracle,
+        ) else {
+            panic!("scoped delta walk")
+        };
+        let Ok(fresh_walk) =
+            workspace_of_scoped(&mut ans, body_tool, &scoped_units, WalkFrom::UnitRoots, None)
+        else {
+            panic!("scoped fresh walk")
+        };
+        let Ok(delta_ids) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &delta_walk,
+            &mut ans,
+            Some((&whole_ids, &oracle)),
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("scoped delta ids")
+        };
+        let Ok(fresh_ids) = RunIds::from_walked(
+            toolchain,
+            &crates,
+            None,
+            &tools,
+            &fresh_walk,
+            &mut ans,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!("scoped fresh ids")
+        };
         assert_eq!(
             delta_ids.write().as_slice(),
             fresh_ids.write().as_slice(),
@@ -6186,7 +7687,8 @@ use super::{
         let tools = test_tools();
         let toolchain = ToolchainId([0x77; 32]);
         let ed_scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([ED25519; 32])));
-        let rustls_scope = blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([RUSTLS; 32])));
+        let rustls_scope =
+            blaze_drive::key::crate_scope_name(&CrateItemKey(ContentId([RUSTLS; 32])));
 
         let d_before = [(rustls_scope, [0x10; 32]), (ed_scope, [0x21; 32])];
         let d_after = [(rustls_scope, [0x10; 32]), (ed_scope, [0x22; 32])];
@@ -6194,21 +7696,65 @@ use super::{
         let mut ans_after = CoarseAnswer { digests: &d_after };
         let crates = MemCrates(&GRAPH);
 
-        let Ok(before) = RunIds::new(toolchain, &crates, &tools, &[], &[], &mut ans_before, None, Most::USUAL, &storage) else {
-            panic!("RunIds::new must accept CheckoutDep/Fetched depending on workspace member with coarse digest");
+        let Ok(before) = RunIds::new(
+            toolchain,
+            &crates,
+            &tools,
+            &[],
+            &[],
+            &mut ans_before,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
+            panic!(
+                "RunIds::new must accept CheckoutDep/Fetched depending on workspace member with coarse digest"
+            );
         };
-        let Ok(after) = RunIds::new(toolchain, &crates, &tools, &[], &[], &mut ans_after, None, Most::USUAL, &storage) else {
+        let Ok(after) = RunIds::new(
+            toolchain,
+            &crates,
+            &tools,
+            &[],
+            &[],
+            &mut ans_after,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
             panic!("RunIds::new after edit must succeed");
         };
 
-        assert_eq!(before.grain(item_key(ED25519, 1)), Some(Grain::Workspace), "workspace member stays Grain::Workspace");
-        assert_eq!(before.grain(item_key(RUSTLS, 1)), Some(Grain::Dependency), "CheckoutDep is Grain::Dependency");
-        assert_eq!(before.grain(item_key(QUINN, 1)), Some(Grain::Dependency), "Fetched over CheckoutDep is Grain::Dependency");
-        assert_eq!(before.grain(item_key(DIRECT, 1)), Some(Grain::Dependency), "Fetched over Checkout is Grain::Dependency");
+        assert_eq!(
+            before.grain(item_key(ED25519, 1)),
+            Some(Grain::Workspace),
+            "workspace member stays Grain::Workspace"
+        );
+        assert_eq!(
+            before.grain(item_key(RUSTLS, 1)),
+            Some(Grain::Dependency),
+            "CheckoutDep is Grain::Dependency"
+        );
+        assert_eq!(
+            before.grain(item_key(QUINN, 1)),
+            Some(Grain::Dependency),
+            "Fetched over CheckoutDep is Grain::Dependency"
+        );
+        assert_eq!(
+            before.grain(item_key(DIRECT, 1)),
+            Some(Grain::Dependency),
+            "Fetched over Checkout is Grain::Dependency"
+        );
 
-        for (label, byte) in [("rustls", RUSTLS), ("quinn_proto", QUINN), ("direct_fetched", DIRECT)] {
-            let Some(b0) = before.body_check(item_key(byte, 7)) else { panic!("{label} before body_check") };
-            let Some(b1) = after.body_check(item_key(byte, 7)) else { panic!("{label} after body_check") };
+        for (label, byte) in
+            [("rustls", RUSTLS), ("quinn_proto", QUINN), ("direct_fetched", DIRECT)]
+        {
+            let Some(b0) = before.body_check(item_key(byte, 7)) else {
+                panic!("{label} before body_check")
+            };
+            let Some(b1) = after.body_check(item_key(byte, 7)) else {
+                panic!("{label} after body_check")
+            };
             assert_eq!(b0.key, b1.key, "{label}: body identity key stays stable");
             assert_ne!(
                 b0.reads[0].digest, b1.reads[0].digest,
@@ -6223,12 +7769,18 @@ use super::{
         let d_only_after = [(ed_scope, [0x22; 32])];
         let mut ans_d0 = CoarseAnswer { digests: &d_only_before };
         let mut ans_d1 = CoarseAnswer { digests: &d_only_after };
-        let empty_walk = Walked {
-            bodies: Vec::new(),
-            edges: Vec::new(),
-            facts: Vec::new(),
-        };
-        let Ok(prev_ids) = RunIds::from_walked(toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d0, None, Most::USUAL, &storage) else {
+        let empty_walk = Walked { bodies: Vec::new(), edges: Vec::new(), facts: Vec::new() };
+        let Ok(prev_ids) = RunIds::from_walked(
+            toolchain,
+            &direct_crates,
+            None,
+            &tools,
+            &empty_walk,
+            &mut ans_d0,
+            None,
+            Most::USUAL,
+            &storage,
+        ) else {
             panic!("direct baseline");
         };
         let prev_bytes = prev_ids.write();
@@ -6238,20 +7790,47 @@ use super::{
         };
         let unchanged: [Name; 0] = [];
         let oracle = ChangedList(&unchanged);
-        let Ok(next_ids) = RunIds::from_walked(toolchain, &direct_crates, None, &tools, &empty_walk, &mut ans_d1, Some((&prev_reloaded, &oracle)), Most::USUAL, &storage) else {
+        let Ok(next_ids) = RunIds::from_walked(
+            toolchain,
+            &direct_crates,
+            None,
+            &tools,
+            &empty_walk,
+            &mut ans_d1,
+            Some((&prev_reloaded, &oracle)),
+            Most::USUAL,
+            &storage,
+        ) else {
             panic!("direct delta");
         };
         let Some(p0) = prev_ids.body_check(item_key(DIRECT, 7)) else { panic!("direct prev") };
         let Some(p1) = next_ids.body_check(item_key(DIRECT, 7)) else { panic!("direct next") };
-        assert_ne!(p0.reads[0].digest, p1.reads[0].digest, "reuse_locked must not reuse stale digest across workspace dep edit");
+        assert_ne!(
+            p0.reads[0].digest, p1.reads[0].digest,
+            "reuse_locked must not reuse stale digest across workspace dep edit"
+        );
 
         // Negative control: missing coarse digest for workspace member is refused by name, never guessed.
         let missing_ed = [(rustls_scope, [0x10; 32])];
         let mut ans_missing = CoarseAnswer { digests: &missing_ed };
-        match RunIds::new(toolchain, &crates, &tools, &[], &[], &mut ans_missing, None, Most::USUAL, &storage) {
+        match RunIds::new(
+            toolchain,
+            &crates,
+            &tools,
+            &[],
+            &[],
+            &mut ans_missing,
+            None,
+            Most::USUAL,
+            &storage,
+        ) {
             Err(RunIdsError::LockedReadsWorkspace { krate: "rustls", dep: "blaze_ed25519" }) => {}
-            Err(other) => panic!("expected LockedReadsWorkspace(rustls -> blaze_ed25519), got {other}"),
-            Ok(_) => panic!("missing workspace member coarse digest must be refused, never guessed"),
+            Err(other) => {
+                panic!("expected LockedReadsWorkspace(rustls -> blaze_ed25519), got {other}")
+            }
+            Ok(_) => {
+                panic!("missing workspace member coarse digest must be refused, never guessed")
+            }
         }
     }
 }

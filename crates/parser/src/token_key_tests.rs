@@ -12,7 +12,10 @@ use std::{
 
 use blaze_ids::ContentId;
 
-use super::{FileTokens, PlaceError, TokenPlace, adjacency_digest, file_tokens, key_tokens, line_map_digest, token_digest};
+use super::{
+    FileTokens, PlaceError, TokenPlace, adjacency_digest, file_tokens, key_tokens, line_map_digest,
+    token_digest,
+};
 use crate::{Edition, LexedStr, SyntaxKind};
 
 const EDITION: Edition = Edition::CURRENT;
@@ -68,7 +71,10 @@ fn reformat(text: &str, with: &str) -> String {
 /// so `COMMENT` alone missed `///` and `//!` lines (the property's first failure: cook.rs's
 /// `//!` header glued into one doc comment by a space).
 fn is_comment(kind: SyntaxKind) -> bool {
-    matches!(kind, SyntaxKind::COMMENT | SyntaxKind::INNER_DOC_COMMENT | SyntaxKind::OUTER_DOC_COMMENT)
+    matches!(
+        kind,
+        SyntaxKind::COMMENT | SyntaxKind::INNER_DOC_COMMENT | SyntaxKind::OUTER_DOC_COMMENT
+    )
 }
 
 /// Where the tokens of `before` and `after` first differ, for a failing assertion: the index,
@@ -76,7 +82,9 @@ fn is_comment(kind: SyntaxKind) -> bool {
 fn first_difference(before: &str, after: &str) -> String {
     fn tokens(text: &str) -> Vec<(usize, SyntaxKind, String, bool)> {
         let mut out = Vec::new();
-        key_tokens(text, EDITION, |token| out.push((token.start, token.kind, String::from(token.lexeme), token.joined)));
+        key_tokens(text, EDITION, |token| {
+            out.push((token.start, token.kind, String::from(token.lexeme), token.joined))
+        });
         out
     }
     fn around(text: &str, at: usize) -> &str {
@@ -91,8 +99,12 @@ fn first_difference(before: &str, after: &str) -> String {
         &text[lo..hi]
     }
     let (a, b) = (tokens(before), tokens(after));
-    let Some(i) = (0..a.len().max(b.len())).find(|&i| a.get(i).map(|t| (t.1, &t.2, t.3)) != b.get(i).map(|t| (t.1, &t.2, t.3))) else {
-        return String::from("no token differs (the digests differ by the edition or the encoding)");
+    let Some(i) = (0..a.len().max(b.len()))
+        .find(|&i| a.get(i).map(|t| (t.1, &t.2, t.3)) != b.get(i).map(|t| (t.1, &t.2, t.3)))
+    else {
+        return String::from(
+            "no token differs (the digests differ by the edition or the encoding)",
+        );
     };
     let side = |tokens: &[(usize, SyntaxKind, String, bool)], text: &str| match tokens.get(i) {
         Some((start, kind, lexeme, joined)) => {
@@ -100,7 +112,11 @@ fn first_difference(before: &str, after: &str) -> String {
         }
         None => String::from("no such token"),
     };
-    std::format!("first differing token {i}: before {}; after {}", side(&a, before), side(&b, after))
+    std::format!(
+        "first differing token {i}: before {}; after {}",
+        side(&a, before),
+        side(&b, after)
+    )
 }
 
 /// The three re-formattings of the property: one space, one newline, a comment between spaces
@@ -148,7 +164,10 @@ fn crate_sources() -> Vec<String> {
             if path.is_dir() {
                 dirs.push(path);
             } else if path.extension().is_some_and(|it| it == "rs") {
-                out.push(fs::read_to_string(&path).unwrap_or_else(|error| panic!("reading {}: {error}", path.display())));
+                out.push(
+                    fs::read_to_string(&path)
+                        .unwrap_or_else(|error| panic!("reading {}: {error}", path.display())),
+                );
             }
         }
     }
@@ -201,7 +220,10 @@ fn the_twelve_edits_move_as_the_table_says() {
     // 11. Tabs to spaces.
     assert!(!moved("fn f() {\n\tx\n}", "fn f() {\n    x\n}"), "tabs to spaces");
     // 12. A block comment inside an expression.
-    assert!(!moved("fn f() { a + b }", "fn f() { a /* why */ + b }"), "a `/* */` comment in an expression");
+    assert!(
+        !moved("fn f() { a + b }", "fn f() { a /* why */ + b }"),
+        "a `/* */` comment in an expression"
+    );
 }
 
 /// Joined punctuation and lexemes the language tells apart move the digest; the edition is in it.
@@ -218,7 +240,10 @@ fn joints_lexemes_and_the_edition_count() {
     assert!(!moved("fn f() {}", "////\nfn f() {}"), "`////` is a plain comment");
     assert!(moved("fn f() {}", "/*! a */fn f() {}"), "`/*!` is a doc comment");
     // Only punctuation against punctuation (or a lifetime) is joined: spacing elsewhere is layout.
-    assert!(!moved("fn f() { a + b }", "fn f() { a+b }"), "`+` against an identifier is not joined");
+    assert!(
+        !moved("fn f() { a + b }", "fn f() { a+b }"),
+        "`+` against an identifier is not joined"
+    );
     assert!(!moved("fn f() { g(x)(y) }", "fn f() { g (x) (y) }"), "call delimiters");
     assert!(moved("fn g() -> m!{}", "fn g() -> m! {}"), "macro versus effect row");
     let text = "async fn f() {}";
@@ -240,10 +265,17 @@ fn reformatting_three_ways_moves_no_digest() {
         for with in FORMATS {
             let after = reformat(text, with);
             if digest(&after) != before {
-                panic!("text {at} re-formatted with {with:?} moved its token digest: {}", first_difference(text, &after));
+                panic!(
+                    "text {at} re-formatted with {with:?} moved its token digest: {}",
+                    first_difference(text, &after)
+                );
             }
             // Every whitespace run is still trivia between the same two tokens.
-            assert_eq!(adjacency(&after), spacing, "text {at} re-formatted with {with:?}: adjacency");
+            assert_eq!(
+                adjacency(&after),
+                spacing,
+                "text {at} re-formatted with {with:?}: adjacency"
+            );
         }
     }
 }
@@ -256,22 +288,50 @@ fn a_doc_line_comment_keeps_its_line_break() {
     let text = "//! a\n//! b\nfn f() {}";
     for with in FORMATS {
         let after = reformat(text, with);
-        assert_eq!(token_ranges(&after).len(), 8, "two doc comments and six tokens of `fn f() {{}}` in {after:?}");
-        assert_eq!(digest(&after), digest(text), "re-formatted with {with:?}: {}", first_difference(text, &after));
+        assert_eq!(
+            token_ranges(&after).len(),
+            8,
+            "two doc comments and six tokens of `fn f() {{}}` in {after:?}"
+        );
+        assert_eq!(
+            digest(&after),
+            digest(text),
+            "re-formatted with {with:?}: {}",
+            first_difference(text, &after)
+        );
     }
     assert!(moved(text, "//! a //! b\nfn f() {}"), "one glued doc comment is another program");
-    assert!(moved("/// a\n/// b\nfn f() {}", "/// a /// b\nfn f() {}"), "an outer doc comment glued");
+    assert!(
+        moved("/// a\n/// b\nfn f() {}", "/// a /// b\nfn f() {}"),
+        "an outer doc comment glued"
+    );
 }
 
 /// The adjacency moves when spacing between two tokens appears or goes, and not when trivia
 /// that already separated them changes; the line map is the other way round.
 #[test]
 fn adjacency_is_spacing_and_the_line_map_is_lines() {
-    assert_ne!(adjacency("fn f() { g(x) }"), adjacency("fn f() { g (x) }"), "`f(x)` to `f (x)`: adjacency");
+    assert_ne!(
+        adjacency("fn f() { g(x) }"),
+        adjacency("fn f() { g (x) }"),
+        "`f(x)` to `f (x)`: adjacency"
+    );
     assert_eq!(digest("fn f() { g(x) }"), digest("fn f() { g (x) }"), "`f(x)` to `f (x)`: tokens");
-    assert_eq!(adjacency("fn f() { a + b }"), adjacency("fn f() {\n    a + b\n}"), "breaks where spaces were: adjacency");
-    assert_ne!(lines("fn f() { a + b }"), lines("fn f() {\n    a + b\n}"), "breaks where spaces were: lines");
-    assert_eq!(adjacency("fn f() { a + b }"), adjacency("fn f() { a /* c */ + b }"), "a comment where a space was");
+    assert_eq!(
+        adjacency("fn f() { a + b }"),
+        adjacency("fn f() {\n    a + b\n}"),
+        "breaks where spaces were: adjacency"
+    );
+    assert_ne!(
+        lines("fn f() { a + b }"),
+        lines("fn f() {\n    a + b\n}"),
+        "breaks where spaces were: lines"
+    );
+    assert_eq!(
+        adjacency("fn f() { a + b }"),
+        adjacency("fn f() { a /* c */ + b }"),
+        "a comment where a space was"
+    );
     assert_eq!(adjacency("fn f() {}"), adjacency("fn f() {}\n\n"), "trivia after the last token");
     assert_ne!(adjacency("fn f() { a+b }"), adjacency("fn f() { a + b }"), "`a+b` and `a + b`");
 }
@@ -290,8 +350,16 @@ fn token_places_round_trip_and_survive_reformatting() {
             let Ok(place) = TokenPlace::from_bytes(text, EDITION, range.clone()) else {
                 panic!("sample {sample} token {i} has no place");
             };
-            assert_eq!(place, TokenPlace { first: index, last: index, inside: None }, "sample {sample} token {i}");
-            assert_eq!(place.to_bytes(text, EDITION), Ok(range.clone()), "sample {sample} token {i}");
+            assert_eq!(
+                place,
+                TokenPlace { first: index, last: index, inside: None },
+                "sample {sample} token {i}"
+            );
+            assert_eq!(
+                place.to_bytes(text, EDITION),
+                Ok(range.clone()),
+                "sample {sample} token {i}"
+            );
             if range.len() >= 2 {
                 let inner = range.start + 1..range.end;
                 let Ok(place) = TokenPlace::from_bytes(text, EDITION, inner.clone()) else {
@@ -316,13 +384,25 @@ fn token_places_round_trip_and_survive_reformatting() {
         for with in FORMATS {
             let after = reformat(text, with);
             let moved_ranges = token_ranges(&after);
-            assert_eq!(moved_ranges.len(), ranges.len(), "sample {sample} re-formatted with {with:?}");
+            assert_eq!(
+                moved_ranges.len(),
+                ranges.len(),
+                "sample {sample} re-formatted with {with:?}"
+            );
             for (i, (range, moved_range)) in ranges.iter().zip(&moved_ranges).enumerate() {
                 let Ok(place) = TokenPlace::from_bytes(text, EDITION, range.clone()) else {
                     panic!("sample {sample} token {i} has no place");
                 };
-                assert_eq!(place.to_bytes(&after, EDITION), Ok(moved_range.clone()), "sample {sample} token {i} with {with:?}");
-                assert_eq!(&after[moved_range.clone()], &text[range.clone()], "sample {sample} token {i} with {with:?}");
+                assert_eq!(
+                    place.to_bytes(&after, EDITION),
+                    Ok(moved_range.clone()),
+                    "sample {sample} token {i} with {with:?}"
+                );
+                assert_eq!(
+                    &after[moved_range.clone()],
+                    &text[range.clone()],
+                    "sample {sample} token {i} with {with:?}"
+                );
             }
         }
     }
@@ -345,7 +425,10 @@ fn file_places_stop_at_the_last_complete_item_token() {
         assert_eq!(next.to_bytes_in(item, text), Err(PlaceError::PastEnd { last: 6, tokens: 6 }));
         assert_eq!(next.to_bytes_in(item, text), next.to_bytes(text, EDITION));
         // Even a subrange that fits cannot name part of a straddling token.
-        assert_eq!(next.to_bytes_in(item, "fn a(){} f"), Err(PlaceError::PastEnd { last: 6, tokens: 6 }));
+        assert_eq!(
+            next.to_bytes_in(item, "fn a(){} f"),
+            Err(PlaceError::PastEnd { last: 6, tokens: 6 })
+        );
     }
     let whole = TokenPlace { first: 0, last: 5, inside: None };
     assert_eq!(whole.to_bytes_in(item, text), Ok(0..text.len()));
@@ -361,7 +444,12 @@ fn item_ranges_require_two_file_token_boundaries() {
     let mut keys = Vec::new();
     let mut comments = Vec::new();
     assert_eq!(
-        file_tokens(text, EDITION, |at, len| keys.push((at, len)), |at, len| comments.push((at, len))),
+        file_tokens(
+            text,
+            EDITION,
+            |at, len| keys.push((at, len)),
+            |at, len| comments.push((at, len))
+        ),
         Ok(())
     );
     let file = FileTokens { keys: &keys, comments: &comments };
@@ -435,7 +523,10 @@ fn places_out_of_reach_are_refused() {
         Err(PlaceError::InsidePastLexeme { token: 0, inside: (0, 3), lexeme: 2 })
     );
     assert_eq!(TokenPlace::from_bytes(text, EDITION, 2..3), Err(PlaceError::InTrivia { at: 2 }));
-    assert_eq!(TokenPlace::from_bytes(text, EDITION, 1..5), Err(PlaceError::NotTokenAligned { at: 1 }));
+    assert_eq!(
+        TokenPlace::from_bytes(text, EDITION, 1..5),
+        Err(PlaceError::NotTokenAligned { at: 1 })
+    );
     assert_eq!(
         TokenPlace::from_bytes(text, EDITION, 3..11),
         Err(PlaceError::RangeOutside { start: 3, end: 11, text: text.len() })

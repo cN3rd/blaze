@@ -25,7 +25,16 @@ fn a_crate_without_a_check_scope_is_planned_no_impl_tables() {
         println!("{line}");
     }
     println!("impl tables (entered, failed, standing): {:?}", checked.heads);
-    assert!(lines.iter().any(|line| line.contains("crate `p`")), "CONTROL: `p`'s names failed, naming it (else the fixture fails nothing)");
-    assert!(!lines.iter().any(|line| line.contains("check scope could not be made")), "no crate's check scope is asked and refused");
-    assert!(!lines.iter().any(|line| line.contains("its crate's check scope was not read: crate `p`")), "no impl tables task is planned for the refused `p`");
+    assert!(
+        lines.iter().any(|line| line.contains("crate `p`")),
+        "CONTROL: `p`'s names failed, naming it (else the fixture fails nothing)"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("check scope could not be made")),
+        "no crate's check scope is asked and refused"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains("its crate's check scope was not read: crate `p`")),
+        "no impl tables task is planned for the refused `p`"
+    );
 }

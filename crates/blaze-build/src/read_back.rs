@@ -21,19 +21,22 @@
 //! Which variant and how many elements are read from the placed bytes on the host side, by
 //! the same layout; the loads that give the leaves are the emitted code's.
 
-
 use alloc::vec::Vec;
 
-use blaze_emit::{Arch, Isa, Named, Names, Os, Outside, RecordEmitError, RoutinePlaces, emit_opt_record_measured};
+use alloc::vec::Vec as CapVec;
+use blaze_emit::{
+    Arch, Isa, Named, Names, Os, Outside, RecordEmitError, RoutinePlaces, emit_opt_record_measured,
+};
 use blaze_launch_rt::exec::Executable;
 use blaze_lir::builder::{MemAttrs, Param, Variadic};
 use blaze_lir::func::{BlockKind, Conv};
 use blaze_lir::{Builder, Flags, Full, Op, Ty, Value};
-use alloc::vec::Vec as CapVec;
 use blaze_typeck::{PNode, PTy, UintTy};
 
 use crate::data::{DataRecord, DataTarget};
-use crate::layout::{Fields, LayoutCx, LayoutError, Layouts, Prim, TBI_ADDR_MASK, TBI_TAG_SHIFT, Tail, Variants};
+use crate::layout::{
+    Fields, LayoutCx, LayoutError, Layouts, Prim, TBI_ADDR_MASK, TBI_TAG_SHIFT, Tail, Variants,
+};
 
 /// Why a value was not read back.
 #[derive(Debug)]
@@ -41,12 +44,20 @@ pub enum ReadBackError {
     Layout(LayoutError),
     Data(crate::data::DataError),
     Allocation(alloc::collections::TryReserveError),
-    Ground { ty: PTy, cause: blaze_typeck::CheckError },
+    Ground {
+        ty: PTy,
+        cause: blaze_typeck::CheckError,
+    },
     Map(blaze_launch_rt::sys::SysError),
     /// A part of the value the harness does not read, named.
-    Refused { ty: PTy, why: &'static str },
+    Refused {
+        ty: PTy,
+        why: &'static str,
+    },
     /// The record breaks its form (a relocation past its allocation, a bad local).
-    Record { why: &'static str },
+    Record {
+        why: &'static str,
+    },
     Build(blaze_lir::BuildError),
     Emit(RecordEmitError),
     /// The harness emits arm64 code and runs it here: this host is not arm64.
@@ -59,13 +70,19 @@ impl core::fmt::Display for ReadBackError {
             ReadBackError::Layout(e) => write!(f, "{e}"),
             ReadBackError::Data(e) => write!(f, "the record: {e}"),
             ReadBackError::Allocation(e) => write!(f, "allocating read-back storage: {e}"),
-            ReadBackError::Ground { ty, cause } => write!(f, "reading ground type {}: {cause}", ty.0),
+            ReadBackError::Ground { ty, cause } => {
+                write!(f, "reading ground type {}: {cause}", ty.0)
+            }
             ReadBackError::Map(e) => write!(f, "mapping the read-back function: {e}"),
-            ReadBackError::Refused { ty, why } => write!(f, "type {}: the read-back harness does not read {why}", ty.0),
+            ReadBackError::Refused { ty, why } => {
+                write!(f, "type {}: the read-back harness does not read {why}", ty.0)
+            }
             ReadBackError::Record { why } => write!(f, "the record: {why}"),
             ReadBackError::Build(e) => write!(f, "the read-back function: {e}"),
             ReadBackError::Emit(e) => write!(f, "emitting the read-back function: {e}"),
-            ReadBackError::NotArm64Host => f.write_str("the read-back harness runs arm64 code, and this host is not arm64"),
+            ReadBackError::NotArm64Host => {
+                f.write_str("the read-back harness runs arm64 code, and this host is not arm64")
+            }
         }
     }
 }
@@ -157,7 +174,7 @@ pub fn read_back(
     let mut at = CapVec::new();
     let mut end = 0u64;
     let too_large = || ReadBackError::Record { why: "an image too large for host storage" };
-    ({  at.try_reserve_exact(record.allocs.len()) }).map_err(ReadBackError::Allocation)?;
+    ({ at.try_reserve_exact(record.allocs.len()) }).map_err(ReadBackError::Allocation)?;
     let host_size = |n: u64| usize::try_from(n).map_err(|_| too_large());
     let limit = u64::try_from(isize::MAX).map_err(|_| too_large())? - 32;
     for a in record.allocs.iter() {
@@ -166,30 +183,41 @@ pub fn read_back(
         }
         let mask = 1u64.checked_shl(u32::from(a.align)).ok_or_else(too_large)? - 1;
         let start = end.checked_add(mask).ok_or_else(too_large)? & !mask;
-        {  at.push(start); }
+        {
+            at.push(start);
+        }
         let len = u64::try_from(a.bytes.len()).map_err(|_| too_large())?;
         end = start.checked_add(len).filter(|&n| n <= limit).ok_or_else(too_large)?;
     }
     let mut words = CapVec::new();
     let end = host_size(end)?;
     let word_count = end / 16 + usize::from(end % 16 != 0) + 1;
-    { 
+    {
         words.try_reserve_exact(word_count).map_err(ReadBackError::Allocation)?;
         words.resize(word_count, 0u128);
     }
     let buf = bytemuck::cast_slice_mut::<_, u8>(&mut words).get_mut(..end).ok_or_else(too_large)?;
     let base = buf.as_ptr().expose_provenance() as u64;
     for (a, &start) in record.allocs.iter().zip(at.iter()) {
-        let placed = buf.get_mut(host_size(start)?..).and_then(|rest| rest.get_mut(..a.bytes.len())).ok_or_else(too_large)?;
+        let placed = buf
+            .get_mut(host_size(start)?..)
+            .and_then(|rest| rest.get_mut(..a.bytes.len()))
+            .ok_or_else(too_large)?;
         placed.copy_from_slice(&a.bytes);
         for r in a.relocs.iter() {
             let word = host_size(u64::from(r.offset))?;
-            let slot = placed.get_mut(word..).and_then(|rest| rest.get_mut(..8))
+            let slot = placed
+                .get_mut(word..)
+                .and_then(|rest| rest.get_mut(..8))
                 .ok_or(ReadBackError::Record { why: "a relocation past its allocation's end" })?;
             let DataTarget::Local(k) = r.target else {
-                return Err(ReadBackError::Record { why: "a relocation to a static or a fn (only a record's own allocations are placed here)" });
+                return Err(ReadBackError::Record {
+                    why: "a relocation to a static or a fn (only a record's own allocations are placed here)",
+                });
             };
-            let to = *at.get(host_size(u64::from(k))?).ok_or(ReadBackError::Record { why: "a relocation to an allocation the record lacks" })?;
+            let to = *at.get(host_size(u64::from(k))?).ok_or(ReadBackError::Record {
+                why: "a relocation to an allocation the record lacks",
+            })?;
             let mut addend = [0u8; 8];
             addend.copy_from_slice(slot);
             let value = (base + to).wrapping_add_signed(i64::from_le_bytes(addend));
@@ -237,24 +265,45 @@ pub fn read_back(
         let outside = || ReadBackError::Record { why: "a value past its allocation" };
         let allocation = record.allocs.get(p.allocation).ok_or_else(outside)?;
         let start = *at.get(p.allocation).ok_or_else(outside)?;
-        let placed = buf.get(host_size(start)?..).and_then(|rest| rest.get(..allocation.bytes.len())).ok_or_else(outside)?;
+        let placed = buf
+            .get(host_size(start)?..)
+            .and_then(|rest| rest.get(..allocation.bytes.len()))
+            .ok_or_else(outside)?;
         let size = host_size(l.size)?;
-        let value = placed.get(host_size(p.offset)?..).and_then(|rest| rest.get(..size)).ok_or_else(outside)?;
-        let off = i32::try_from(p.off).map_err(|_| refused("a part past 2 GiB from its pointer"))?;
-        let node = cx.ground.view().node(p.ty).map_err(|cause| ReadBackError::Ground { ty: p.ty, cause })?;
+        let value = placed
+            .get(host_size(p.offset)?..)
+            .and_then(|rest| rest.get(..size))
+            .ok_or_else(outside)?;
+        let off =
+            i32::try_from(p.off).map_err(|_| refused("a part past 2 GiB from its pointer"))?;
+        let node = cx
+            .ground
+            .view()
+            .node(p.ty)
+            .map_err(|cause| ReadBackError::Ground { ty: p.ty, cause })?;
         match node {
             PNode::Ref(_, inner) | PNode::OutRef(inner) => {
                 let (addr, host) = if p.tbi {
                     let bits = b.load(Ty::I64, Flags::NONE, p.ptr, off, MemAttrs::aligned(0));
-                    (crate::intrinsics::strip_tbi_ptr(&mut b, bits), host_read(value, 0, 8)? & TBI_ADDR_MASK)
+                    (
+                        crate::intrinsics::strip_tbi_ptr(&mut b, bits),
+                        host_read(value, 0, 8)? & TBI_ADDR_MASK,
+                    )
                 } else {
-                    (b.load(Ty::PTR, Flags::NONE, p.ptr, off, MemAttrs::aligned(0)), host_read(value, 0, 8)?)
+                    (
+                        b.load(Ty::PTR, Flags::NONE, p.ptr, off, MemAttrs::aligned(0)),
+                        host_read(value, 0, 8)?,
+                    )
                 };
                 // A nonempty referent must stay within the allocation named by
                 // the relocation, even when a second allocation follows directly.
                 let target = |size: u64| -> Result<(usize, u64), ReadBackError> {
-                    let bad = || ReadBackError::Record { why: "a reference outside its local allocation" };
-                    let Ok(i) = allocation.relocs.binary_search_by_key(&p.offset, |r| u64::from(r.offset)) else {
+                    let bad = || ReadBackError::Record {
+                        why: "a reference outside its local allocation",
+                    };
+                    let Ok(i) =
+                        allocation.relocs.binary_search_by_key(&p.offset, |r| u64::from(r.offset))
+                    else {
                         return Err(bad());
                     };
                     let reloc = allocation.relocs.get(i).ok_or_else(bad)?;
@@ -269,11 +318,19 @@ pub fn read_back(
                     }
                     Ok((k, offset))
                 };
-                let inner_node = cx.ground.view().node(inner).map_err(|cause| ReadBackError::Ground { ty: inner, cause })?;
+                let inner_node = cx
+                    .ground
+                    .view()
+                    .node(inner)
+                    .map_err(|cause| ReadBackError::Ground { ty: inner, cause })?;
                 let elem = if let PNode::Slice(e) = inner_node {
                     Some(e)
                 } else if inner_node == PNode::Str {
-                    Some(cx.ground.intern(PNode::Uint(UintTy::U8)).map_err(|cause| ReadBackError::Ground { ty: inner, cause })?)
+                    Some(
+                        cx.ground
+                            .intern(PNode::Uint(UintTy::U8))
+                            .map_err(|cause| ReadBackError::Ground { ty: inner, cause })?,
+                    )
                 } else {
                     None
                 };
@@ -290,12 +347,25 @@ pub fn read_back(
                         if !referent.is_zst() {
                             let (allocation, offset) = target(referent.size)?;
                             charge_parts(&mut remaining, 1, p.ty)?;
-                            enqueue(&mut stack, Part { ty: inner, ptr: addr, off: 0, allocation, offset, tbi: false });
+                            enqueue(
+                                &mut stack,
+                                Part {
+                                    ty: inner,
+                                    ptr: addr,
+                                    off: 0,
+                                    allocation,
+                                    offset,
+                                    tbi: false,
+                                },
+                            );
                         }
                     }
                     Some(e) => {
-                        let len_off = off.checked_add(8).ok_or_else(|| refused("slice metadata past 2 GiB"))?;
-                        let len = b.load(Ty::I64, Flags::NONE, p.ptr, len_off, MemAttrs::aligned(0));
+                        let len_off = off
+                            .checked_add(8)
+                            .ok_or_else(|| refused("slice metadata past 2 GiB"))?;
+                        let len =
+                            b.load(Ty::I64, Flags::NONE, p.ptr, len_off, MemAttrs::aligned(0));
                         leaf(&mut b, len, &mut leaves)?;
                         let n = host_read(value, 8, 8)?;
                         let eid = layouts.of(e, cx)?;
@@ -310,37 +380,59 @@ pub fn read_back(
                             continue;
                         }
                         let stride = element.size;
-                        let size = n.checked_mul(stride).ok_or_else(|| refused("an overflowing slice length"))?;
+                        let size = n
+                            .checked_mul(stride)
+                            .ok_or_else(|| refused("an overflowing slice length"))?;
                         let (allocation, offset) = target(size)?;
                         charge_parts(&mut remaining, n, p.ty)?;
                         for i in (0..n).rev() {
                             let delta = i * stride;
-                            let off = i64::try_from(delta).map_err(|_| refused("an overflowing slice offset"))?;
-                            enqueue(&mut stack, Part { ty: e, ptr: addr, off, allocation, offset: offset + delta, tbi: false });
+                            let off = i64::try_from(delta)
+                                .map_err(|_| refused("an overflowing slice offset"))?;
+                            enqueue(
+                                &mut stack,
+                                Part {
+                                    ty: e,
+                                    ptr: addr,
+                                    off,
+                                    allocation,
+                                    offset: offset + delta,
+                                    tbi: false,
+                                },
+                            );
                         }
                     }
                 }
             }
             PNode::Ptr(..) => return Err(refused("a raw pointer (it may dangle)")),
             PNode::Bool | PNode::Char | PNode::Int(_) | PNode::Uint(_) => {
-                let Some(s) = l.scalar else { return Err(refused("a primitive with no scalar layout")) };
+                let Some(s) = l.scalar else {
+                    return Err(refused("a primitive with no scalar layout"));
+                };
                 let Prim::Int { bytes, .. } = s.prim else { return Err(refused("a float")) };
                 let t = int_ty(u64::from(bytes)).ok_or(refused("an integer of 128 bits"))?;
                 let v = b.load(t, Flags::NONE, p.ptr, off, MemAttrs::aligned(0));
                 leaf(&mut b, v, &mut leaves)?;
             }
             PNode::Float(_) => return Err(refused("a float")),
-            PNode::Array(..) | PNode::Tuple(_) | PNode::Record(..) | PNode::Union(_) | PNode::Adt(..) => {
+            PNode::Array(..)
+            | PNode::Tuple(_)
+            | PNode::Record(..)
+            | PNode::Union(_)
+            | PNode::Adt(..) => {
                 parts.clear();
-                ({  layouts.field_types(p.ty, cx, &mut parts) })?;
+                ({ layouts.field_types(p.ty, cx, &mut parts) })?;
                 // The fields of the variant the record holds, and that variant's layout.
                 let (first, vid, tbi) = match l.variants {
                     Variants::Single { index: 0 } => (0, id, p.tbi),
                     Variants::Single { .. } => {
-                        return Err(refused("an enum laid out as its one present variant when that is not its first"));
+                        return Err(refused(
+                            "an enum laid out as its one present variant when that is not its first",
+                        ));
                     }
                     Variants::Multiple { .. } => {
-                        let (tag_off, tag) = layouts.read_tag(id).ok_or(refused("an enum with no tag to read"))?;
+                        let (tag_off, tag) =
+                            layouts.read_tag(id).ok_or(refused("an enum with no tag to read"))?;
                         let wide = tag.prim.size() == 16;
                         let width = if wide { 8 } else { tag.prim.size() };
                         let t = if tag.prim == Prim::Ptr {
@@ -348,8 +440,10 @@ pub fn read_back(
                         } else {
                             int_ty(width).ok_or(refused("a tag of no integer width"))?
                         };
-                        let delta = i32::try_from(tag_off).map_err(|_| refused("a tag past 2 GiB"))?;
-                        let tag_at = off.checked_add(delta).ok_or_else(|| refused("a tag past 2 GiB"))?;
+                        let delta =
+                            i32::try_from(tag_off).map_err(|_| refused("a tag past 2 GiB"))?;
+                        let tag_at =
+                            off.checked_add(delta).ok_or_else(|| refused("a tag past 2 GiB"))?;
                         let v = b.load(t, Flags::NONE, p.ptr, tag_at, MemAttrs::aligned(0));
                         let v = if t == Ty::PTR {
                             // Only the native harness's raw tag leaf needs the address.
@@ -364,29 +458,56 @@ pub fn read_back(
                         let start = host_size(tag_off)?;
                         let mut bits = u128::from(host_read(value, start, host_size(width)?)?);
                         if wide {
-                            let high_at = tag_at.checked_add(8).ok_or_else(|| refused("a tag past 2 GiB"))?;
-                            let high = b.load(Ty::I64, Flags::NONE, p.ptr, high_at, MemAttrs::aligned(0));
+                            let high_at =
+                                tag_at.checked_add(8).ok_or_else(|| refused("a tag past 2 GiB"))?;
+                            let high =
+                                b.load(Ty::I64, Flags::NONE, p.ptr, high_at, MemAttrs::aligned(0));
                             leaf(&mut b, high, &mut leaves)?;
                             // Reading the low word above proved start + 8 is in bounds.
                             bits |= u128::from(host_read(value, start + 8, 8)?) << 64;
                         }
-                        let index = layouts.variant_of_tag(id, bits).ok_or(refused("a tag no variant has"))?;
-                        let vid = layouts.variant(id, index).ok_or(refused("a missing variant layout"))?;
+                        let index = layouts
+                            .variant_of_tag(id, bits)
+                            .ok_or(refused("a tag no variant has"))?;
+                        let vid = layouts
+                            .variant(id, index)
+                            .ok_or(refused("a missing variant layout"))?;
                         if layouts.get(vid).uninhabited {
                             return Err(refused("a tag for an uninhabited variant"));
                         }
-                        (variant_first(layouts, id, index), vid, layouts.is_tbi_ptr_variant(id, index))
+                        (
+                            variant_first(layouts, id, index),
+                            vid,
+                            layouts.is_tbi_ptr_variant(id, index),
+                        )
                     }
                 };
                 match l.fields {
                     Fields::Array { elem: _, stride, count } => {
-                        let e = *parts.first().ok_or_else(|| refused("an array with no element type"))?;
+                        let e = *parts
+                            .first()
+                            .ok_or_else(|| refused("an array with no element type"))?;
                         charge_parts(&mut remaining, count, p.ty)?;
                         for i in (0..count).rev() {
-                            let delta = i.checked_mul(stride).ok_or_else(|| refused("an overflowing array offset"))?;
-                            let off = p.off.checked_add_unsigned(delta).ok_or_else(|| refused("an overflowing array offset"))?;
+                            let delta = i
+                                .checked_mul(stride)
+                                .ok_or_else(|| refused("an overflowing array offset"))?;
+                            let off = p
+                                .off
+                                .checked_add_unsigned(delta)
+                                .ok_or_else(|| refused("an overflowing array offset"))?;
                             let offset = p.offset.checked_add(delta).ok_or_else(outside)?;
-                            enqueue(&mut stack, Part { ty: e, ptr: p.ptr, off, allocation: p.allocation, offset, tbi: false });
+                            enqueue(
+                                &mut stack,
+                                Part {
+                                    ty: e,
+                                    ptr: p.ptr,
+                                    off,
+                                    allocation: p.allocation,
+                                    offset,
+                                    tbi: false,
+                                },
+                            );
                         }
                     }
                     Fields::Struct { .. } | Fields::Primitive => {
@@ -395,26 +516,65 @@ pub fn read_back(
                         for i in (0..len).rev() {
                             // A byte load at the rounded offset would include neighbouring bits.
                             if let Some(span) = layouts.field_bit_layout(vid, i) {
-                                if span.bit_offset % 8 != 0 || !matches!(span.bit_width, 8 | 16 | 32 | 64) {
-                                    return Err(refused("a bit-packed field requiring bit extraction"));
+                                if span.bit_offset % 8 != 0
+                                    || !matches!(span.bit_width, 8 | 16 | 32 | 64)
+                                {
+                                    return Err(refused(
+                                        "a bit-packed field requiring bit extraction",
+                                    ));
                                 }
                             }
-                            let fo = layouts.field_offset(vid, i).ok_or(refused("a field the layout lacks"))?;
+                            let fo = layouts
+                                .field_offset(vid, i)
+                                .ok_or(refused("a field the layout lacks"))?;
                             let index = host_size(first + u64::from(i))?;
-                            let ft = *parts.get(index).ok_or(refused("a field type the layout lacks"))?;
-                            let off = p.off.checked_add_unsigned(fo).ok_or_else(|| refused("an overflowing field offset"))?;
+                            let ft = *parts
+                                .get(index)
+                                .ok_or(refused("a field type the layout lacks"))?;
+                            let off = p
+                                .off
+                                .checked_add_unsigned(fo)
+                                .ok_or_else(|| refused("an overflowing field offset"))?;
                             let offset = p.offset.checked_add(fo).ok_or_else(outside)?;
-                            enqueue(&mut stack, Part { ty: ft, ptr: p.ptr, off, allocation: p.allocation, offset, tbi });
+                            enqueue(
+                                &mut stack,
+                                Part {
+                                    ty: ft,
+                                    ptr: p.ptr,
+                                    off,
+                                    allocation: p.allocation,
+                                    offset,
+                                    tbi,
+                                },
+                            );
                         }
                     }
-                    Fields::Union { .. } => return Err(refused("a union (which field is live is not in the layout)")),
+                    Fields::Union { .. } => {
+                        return Err(refused("a union (which field is live is not in the layout)"));
+                    }
                 }
             }
-            PNode::Str | PNode::Never | PNode::Slice(_) | PNode::Pat(..) | PNode::FnDef(..)
-            | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-            | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer | PNode::Error
-            | PNode::ConstValue { .. } | PNode::ConstParam(_) | PNode::Dynamic(_) | PNode::ExTrait(..)
-            | PNode::ExProj { .. } | PNode::ExAuto(_) | PNode::Foreign(_) => return Err(refused("this kind of type")),
+            PNode::Str
+            | PNode::Never
+            | PNode::Slice(_)
+            | PNode::Pat(..)
+            | PNode::FnDef(..)
+            | PNode::FnPtr(..)
+            | PNode::Closure { .. }
+            | PNode::Future(..)
+            | PNode::Coroutine { .. }
+            | PNode::Param(_)
+            | PNode::Alias { .. }
+            | PNode::Opaque(..)
+            | PNode::Infer
+            | PNode::Error
+            | PNode::ConstValue { .. }
+            | PNode::ConstParam(_)
+            | PNode::Dynamic(_)
+            | PNode::ExTrait(..)
+            | PNode::ExProj { .. }
+            | PNode::ExAuto(_)
+            | PNode::Foreign(_) => return Err(refused("this kind of type")),
         }
     }
     b.ret(&[]);
@@ -431,7 +591,9 @@ pub fn read_back(
         emit_opt_record_measured(func.verified(), &ReadBackNames, &RoutinePlaces::NONE, isa, &[])
             .map_err(ReadBackError::Emit)?;
     if !emitted.relocs.is_empty() || !emitted.words.is_empty() || !emitted.relro.is_empty() {
-        return Err(ReadBackError::Record { why: "a read-back function with parts to place (it calls nothing)" });
+        return Err(ReadBackError::Record {
+            why: "a read-back function with parts to place (it calls nothing)",
+        });
     }
     let exec = Executable::written(emitted.code.len(), 0, |o, _| o.copy_from_slice(&emitted.code))
         .map_err(ReadBackError::Map)?;
@@ -473,9 +635,11 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn a_tag_cannot_select_an_uninhabited_zst_payload() {
-
+    use crate::layout::{
+        IntRepr, ReprAttrs,
+        tests::{F, G, World},
+    };
     use blaze_typeck::AdtKind;
-    use crate::layout::{IntRepr, ReprAttrs, tests::{F, G, World}};
 
     let mut world = World::default();
     let mut ground = G::new();
@@ -485,8 +649,10 @@ fn a_tag_cannot_select_an_uninhabited_zst_payload() {
     let mut layouts = Layouts::new();
     let mut cx = LayoutCx { ground: &mut ground.t, facts: &world };
     let record = DataRecord::literal(&[1]);
-    assert!(matches!(read_back(ty, &record, &mut layouts, &mut cx),
-        Err(ReadBackError::Refused { why: "a tag for an uninhabited variant", .. })));
+    assert!(matches!(
+        read_back(ty, &record, &mut layouts, &mut cx),
+        Err(ReadBackError::Refused { why: "a tag for an uninhabited variant", .. })
+    ));
 }
 
 #[cfg(test)]
@@ -495,8 +661,10 @@ fn queued_parts_share_one_nonrefundable_budget_on_every_host() -> Result<(), Rea
     let mut remaining = MAX_READ_PARTS;
     charge_parts(&mut remaining, 1, PTy(0))?;
     charge_parts(&mut remaining, MAX_READ_PARTS - 2, PTy(1))?;
-    assert!(matches!(charge_parts(&mut remaining, 2, PTy(2)),
-        Err(ReadBackError::Refused { ty: PTy(2), .. })));
+    assert!(matches!(
+        charge_parts(&mut remaining, 2, PTy(2)),
+        Err(ReadBackError::Refused { ty: PTy(2), .. })
+    ));
     charge_parts(&mut remaining, 1, PTy(2))?;
     assert!(charge_parts(&mut remaining, 1, PTy(2)).is_err());
     assert!(charge_parts(&mut remaining, u64::MAX, PTy(2)).is_err());

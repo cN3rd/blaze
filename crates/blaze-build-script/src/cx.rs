@@ -9,8 +9,8 @@
 
 use crate::outputs::{OutputsRef, StoredWhy};
 use blaze_expand::{
-    ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included,
-    MacroDefinition, Place, PlaceOf, ProcCall, Produced, TokenStream,
+    ExpandCx, HostAsk, HostError, HostWhy, IncludeAs, Included, MacroDefinition, Place, PlaceOf,
+    ProcCall, Produced, TokenStream,
 };
 
 /// `inner` with the outputs of the crate's build script `out` laid over it, read in place from
@@ -51,7 +51,10 @@ impl<C: ExpandCx> ExpandCx for ScriptCx<'_, C> {
                 // ExpandCx has one category for unreadable includes. Keep the
                 // storage reasons exhaustive so a new refusal needs a decision.
                 let why = match error.why {
-                    StoredWhy::NoArea | StoredWhy::NotThere | StoredWhy::Length { .. } | StoredWhy::Unreadable => HostWhy::Unreadable,
+                    StoredWhy::NoArea
+                    | StoredWhy::NotThere
+                    | StoredWhy::Length { .. }
+                    | StoredWhy::Unreadable => HostWhy::Unreadable,
                 };
                 HostError { ask: HostAsk::Include, why }
             })?),
@@ -69,7 +72,11 @@ impl<C: ExpandCx> ExpandCx for ScriptCx<'_, C> {
         self.inner.place_of_call(what, call)
     }
 
-    fn run_proc_macro(&self, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         self.inner.run_proc_macro(def, call)
     }
 }

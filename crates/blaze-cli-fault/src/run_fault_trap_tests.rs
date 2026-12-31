@@ -5,12 +5,12 @@
 
 use alloc::boxed::Box;
 
+use alloc::vec::Vec;
 use blaze_code::record::{Held, TrapKind, TrapRow};
 use blaze_code::trap;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::fault::{Fault, Placed, Signal, Spot};
 use blaze_launch::wire::run::Symbol;
-use alloc::vec::Vec;
 use blaze_tier::record::{Emitted, Sealed, encode, seal};
 use blaze_typeck::ItemKey;
 
@@ -33,7 +33,11 @@ impl Places<Box<str>> for World {
     }
 
     fn site(&mut self, item: ItemKey, at: u32) -> Option<SiteShown<Box<str>>> {
-        (self.placing && item == ItemKey(OWNER) && at == 7).then(|| SiteShown { file: Box::from("core/src/fmt/mod.rs"), line: 1234, column: 9 })
+        (self.placing && item == ItemKey(OWNER) && at == 7).then(|| SiteShown {
+            file: Box::from("core/src/fmt/mod.rs"),
+            line: 1234,
+            column: 9,
+        })
     }
 
     fn item(&mut self, item: ItemKey) -> Named<Box<str>> {
@@ -49,15 +53,49 @@ fn trap_record() -> Sealed {
     for word in [0xd503_201fu32, brk, brk, brk] {
         record.code.extend_from_slice(&word.to_le_bytes());
     }
-    record.traps.push(TrapRow { at: 8, kind: TrapKind::LetElse, site: None, held: Held::Unknown, subject: None });
-    record.traps.push(TrapRow { at: 4, kind: TrapKind::MatchNoArm, site: Some((OWNER, 7)), held: Held::Unknown, subject: None });
+    record.traps.push(TrapRow {
+        at: 8,
+        kind: TrapKind::LetElse,
+        site: None,
+        held: Held::Unknown,
+        subject: None,
+    });
+    record.traps.push(TrapRow {
+        at: 4,
+        kind: TrapKind::MatchNoArm,
+        site: Some((OWNER, 7)),
+        held: Held::Unknown,
+        subject: None,
+    });
     seal(record).unwrap_or_else(|e| panic!("the record seals: {e:?}"))
 }
 
 fn said(offset: u64, placing: bool, bytes: &[u8]) -> alloc::string::String {
-    let at = Spot { placed: Placed::Code, symbol: Symbol(FUNCTION), record: RecordId([0x2d; 32]), offset };
-    let fault = Fault { signal: Signal::Trap, pc: Some(0x1000 + offset), at: Some(at), address: 0x1000 + offset, touched: Some(at), write: None, code: None, regs: None, callers: None };
-    std::format!("{}", report::<core::convert::Infallible, Box<str>>(fault, &mut World { placing }, Some(Ok(bytes))))
+    let at = Spot {
+        placed: Placed::Code,
+        symbol: Symbol(FUNCTION),
+        record: RecordId([0x2d; 32]),
+        offset,
+    };
+    let fault = Fault {
+        signal: Signal::Trap,
+        pc: Some(0x1000 + offset),
+        at: Some(at),
+        address: 0x1000 + offset,
+        touched: Some(at),
+        write: None,
+        code: None,
+        regs: None,
+        callers: None,
+    };
+    std::format!(
+        "{}",
+        report::<core::convert::Infallible, Box<str>>(
+            fault,
+            &mut World { placing },
+            Some(Ok(bytes))
+        )
+    )
 }
 
 #[test]
@@ -79,6 +117,9 @@ fn an_unreachable_is_said_by_the_construct_it_ends() {
     assert!(no_site.ends_with(": the `let`-`else` (the build kept no site: it was made outside any of the body's expressions, or that expression has no range in its item's text) ran its `else` to the end (it must diverge)"), "{no_site}");
 
     let no_row = said(12, true, &bytes);
-    assert!(no_row.ends_with("an `unreachable` reached (code the compiler holds is never run)"), "{no_row}");
+    assert!(
+        no_row.ends_with("an `unreachable` reached (code the compiler holds is never run)"),
+        "{no_row}"
+    );
     std::println!("{placed}");
 }

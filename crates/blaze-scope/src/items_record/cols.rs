@@ -38,9 +38,7 @@ pub(super) fn id_col_bound(rows: usize) -> usize {
     if rows == 0 {
         return 0;
     }
-    6usize
-        .saturating_add(rows.saturating_mul(32))
-        .saturating_add(int_col_bound(rows))
+    6usize.saturating_add(rows.saturating_mul(32)).saturating_add(int_col_bound(rows))
 }
 
 macro_rules! columns {
@@ -96,7 +94,8 @@ pub(super) fn encode_opt_u64(
         return Ok(0);
     }
     scratch.clear();
-    let choice = encode_ints(values, IntPolicy::CONSTANT, scratch).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
+    let choice = encode_ints(values, IntPolicy::CONSTANT, scratch)
+        .map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
     out.extend_from_slice(scratch.as_slice());
     u32_of(choice.bytes, what)
 }
@@ -113,14 +112,24 @@ pub(super) fn encode_opt_id(
         return Ok(0);
     }
     scratch.clear();
-    let written = encode_ids::<32>(rows, scratch).map_err(|why| ItemsRecordError::Column { what, at: out.len(), why })?;
+    let written = encode_ids::<32>(rows, scratch).map_err(|why| ItemsRecordError::Column {
+        what,
+        at: out.len(),
+        why,
+    })?;
     out.extend_from_slice(scratch.as_slice());
     u32_of(written, what)
 }
 
 /// Fill the reserved header or column directory only if every word fits.
-pub(super) fn patch_dir<const K: usize>(out: &mut RecordBytes, dir_at: usize, words: [u32; K]) -> Result<(), ItemsRecordError> {
-    let dir = K.checked_mul(4).and_then(|len| dir_at.checked_add(len))
+pub(super) fn patch_dir<const K: usize>(
+    out: &mut RecordBytes,
+    dir_at: usize,
+    words: [u32; K],
+) -> Result<(), ItemsRecordError> {
+    let dir = K
+        .checked_mul(4)
+        .and_then(|len| dir_at.checked_add(len))
         .and_then(|end| out.get_mut(dir_at..end))
         .ok_or(ItemsRecordError::Short { what: "items directory", at: dir_at })?;
     for (dst, word) in dir.chunks_exact_mut(4).zip(words) {
@@ -185,11 +194,18 @@ impl<'a> OptInt<'a> {
         OptInt { view: None, default }
     }
 
-    pub(super) fn open(bytes: &'a [u8], min_len: usize, default: u64, what: &'static str, at: usize) -> Result<Self, ItemsRecordError> {
+    pub(super) fn open(
+        bytes: &'a [u8],
+        min_len: usize,
+        default: u64,
+        what: &'static str,
+        at: usize,
+    ) -> Result<Self, ItemsRecordError> {
         if bytes.is_empty() {
             return Ok(OptInt { view: None, default });
         }
-        let view = IntView::open(bytes).map_err(|why| ItemsRecordError::Column { what, at, why })?;
+        let view =
+            IntView::open(bytes).map_err(|why| ItemsRecordError::Column { what, at, why })?;
         if view.len() < min_len {
             return Err(ItemsRecordError::Short { what, at });
         }
@@ -221,11 +237,17 @@ impl<'a> OptId<'a> {
         OptId { view: None }
     }
 
-    pub(super) fn open(bytes: &'a [u8], min_len: usize, what: &'static str, at: usize) -> Result<Self, ItemsRecordError> {
+    pub(super) fn open(
+        bytes: &'a [u8],
+        min_len: usize,
+        what: &'static str,
+        at: usize,
+    ) -> Result<Self, ItemsRecordError> {
         if bytes.is_empty() {
             return Ok(OptId { view: None });
         }
-        let view = IdView::<32>::open(bytes).map_err(|why| ItemsRecordError::Column { what, at, why })?;
+        let view =
+            IdView::<32>::open(bytes).map_err(|why| ItemsRecordError::Column { what, at, why })?;
         if view.len() < min_len {
             return Err(ItemsRecordError::Short { what, at });
         }

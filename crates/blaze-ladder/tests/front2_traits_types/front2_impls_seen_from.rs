@@ -72,7 +72,12 @@ enum Outcome {
 
 /// `target` lowered and checked the walk's way (front2/reach.rs `reach_all`), its findings
 /// printed under `what`.
-fn check<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarget, what: &str) -> Outcome {
+fn check<'n>(
+    r: &mut Records<'_, 'n>,
+    prepared: &Prepares,
+    target: LowerTarget,
+    what: &str,
+) -> Outcome {
     let body = match lower_made(r, prepared, target) {
         Ok(b) => b,
         Err(e) => {
@@ -110,13 +115,23 @@ fn check<'n>(r: &mut Records<'_, 'n>, prepared: &Prepares, target: LowerTarget, 
 
 #[test]
 fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/probe/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "probe",
+        dir: "/probe/",
+        root: "/probe/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -126,15 +141,31 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
     let imp = names
         .items(core)
         .map(|(k, _, _)| k)
-        .find(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for ")) && t.text.contains("fn from_prim")))
+        .find(|&k| {
+            names.item_text(k).is_some_and(|t| {
+                t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for "))
+                    && t.text.contains("fn from_prim")
+            })
+        })
         .must("core's `impl ErrorKind` with `from_prim`");
-    let g = names.items(program).map(|(k, _, _)| k).find(|&k| names.item_text(k).is_some_and(|t| t.text.starts_with("fn g()"))).must("the program's `fn g`");
+    let g = names
+        .items(program)
+        .map(|(k, _, _)| k)
+        .find(|&k| names.item_text(k).is_some_and(|t| t.text.starts_with("fn g()")))
+        .must("the program's `fn g`");
     let prepared = &Prepares::new();
 
     // (planted, core's body first)
     for (planted, core_first) in [(false, true), (false, false), (true, false)] {
-        let mut front = Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
-        let mine_impl = front.index.impls.iter().find(|at| at.krate == program && at.header.contains("Mine")).map(|at| checker_of(at.key)).must("the program's `impl PartialEq<Mine> for u32`");
+        let mut front =
+            Front2::new(&names, frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mine_impl = front
+            .index
+            .impls
+            .iter()
+            .find(|at| at.krate == program && at.header.contains("Mine"))
+            .map(|at| checker_of(at.key))
+            .must("the program's `impl PartialEq<Mine> for u32`");
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         store.pointers = Pointers::find(&front.index, front.resolver);
         let mut buckets = Some(Buckets::for_source_in(&names, &front.index));
@@ -144,10 +175,23 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
             }
         }
         let mut consts = Consts::new();
-        store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
-        let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
+        store
+            .ensure(&names, &mut front.keys, Want::Impl(imp))
+            .unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
+        let k = front
+            .keys
+            .filed_member(checker_of(imp), MemberKind::Fn, "from_prim")
+            .must("`from_prim` filed as a member of `impl ErrorKind`");
         let eq = checker_of(front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)"));
-        let mut r = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut r = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let (from_prim, g_got) = match core_first {
             true => {
                 let f = check(&mut r, prepared, LowerTarget::Member(k), "from_prim");
@@ -160,22 +204,46 @@ fn a_body_sees_its_crates_impls_whichever_is_checked_first() {
         };
         let order = if core_first { "core first" } else { "program first" };
         if planted {
-            println!("seen from: planted, {order}: from_prim {from_prim:?} (the control wants E0282), g {g_got:?}");
-            assert_eq!(from_prim, Outcome::E0282, "the control: with every crate's impls seen, core's `from_prim` is E0282 after the program's `g` (else the program's impl is not what refused it)");
+            println!(
+                "seen from: planted, {order}: from_prim {from_prim:?} (the control wants E0282), g {g_got:?}"
+            );
+            assert_eq!(
+                from_prim,
+                Outcome::E0282,
+                "the control: with every crate's impls seen, core's `from_prim` is E0282 after the program's `g` (else the program's impl is not what refused it)"
+            );
             continue;
         }
         println!("seen from: {order}: from_prim {from_prim:?}, g {g_got:?}");
-        assert_eq!(from_prim, Outcome::Clean, "core's `from_prim`, {order}: sees core's impls alone");
-        assert_eq!(g_got, Outcome::Clean, "the program's `g` ({order}): `1u32 == Mine` is its own impl's");
+        assert_eq!(
+            from_prim,
+            Outcome::Clean,
+            "core's `from_prim`, {order}: sees core's impls alone"
+        );
+        assert_eq!(
+            g_got,
+            Outcome::Clean,
+            "the program's `g` ({order}): `1u32 == Mine` is its own impl's"
+        );
         let u32_ = Shape::Uint(UintTy::U32);
         let Some(b) = r.buckets.as_ref() else { panic!("the checks made the buckets") };
         match b.impls_seen(eq, u32_, Seen::From(core)) {
-            Some(got) => assert!(!got.contains(&mine_impl), "core's answer of `u32: PartialEq<_>` holds the program's impl ({order}): {got:?}"),
-            None => panic!("core's body asked `u32: PartialEq<_>` ({order}) and its answer is not filed under `Seen::From(core)`"),
+            Some(got) => assert!(
+                !got.contains(&mine_impl),
+                "core's answer of `u32: PartialEq<_>` holds the program's impl ({order}): {got:?}"
+            ),
+            None => panic!(
+                "core's body asked `u32: PartialEq<_>` ({order}) and its answer is not filed under `Seen::From(core)`"
+            ),
         }
         match b.impls_seen(eq, u32_, Seen::From(program)) {
-            Some(got) => assert!(got.contains(&mine_impl), "the program's answer of `u32: PartialEq<_>` misses its own impl ({order}): {got:?}"),
-            None => panic!("`g` asked `u32: PartialEq<_>` ({order}) and its answer is not filed under `Seen::From(program)`"),
+            Some(got) => assert!(
+                got.contains(&mine_impl),
+                "the program's answer of `u32: PartialEq<_>` misses its own impl ({order}): {got:?}"
+            ),
+            None => panic!(
+                "`g` asked `u32: PartialEq<_>` ({order}) and its answer is not filed under `Seen::From(program)`"
+            ),
         }
     }
 }

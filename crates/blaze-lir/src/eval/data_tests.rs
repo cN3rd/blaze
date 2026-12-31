@@ -4,7 +4,6 @@
 //! mismatch, and function pointer equality. Each expectation is from LIR's own semantics
 //! (docs/plan/design/lir.md), quoted at the test.
 
-
 use super::{Bodies, BodyId, EvalError, Outcome, Val, run_calls_in, run_in};
 use crate::tests::must_ok_msg;
 use crate::{
@@ -129,14 +128,8 @@ fn a_string_datums_third_byte_loads() {
     let third = b.load(Ty::I8, Flags::NONE, p, 2, MemAttrs::aligned(0));
     b.ret(&[third]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
-    assert_eq!(
-        outcome,
-        Outcome::Returned(
-            [Val::Int(u128::from(b'l'))].to_vec()
-        )
-    );
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(u128::from(b'l'))].to_vec()));
 }
 
 /// A static whose word is the address of a second datum plus 1, read through. lir.md: "the
@@ -154,16 +147,8 @@ fn a_statics_relocation_reaches_a_second_datum() {
     b.ret(&[y]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let prog = Prog::new(vec![(s, Target::Datum(S))]);
-    let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &prog),
-        "the evaluator runs it",
-    );
-    assert_eq!(
-        outcome,
-        Outcome::Returned(
-            [Val::Int(u128::from(b'y'))].to_vec()
-        )
-    );
+    let outcome = must_ok_msg(run_calls_in(f.view(), F, &[], FUEL, &prog), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(u128::from(b'y'))].to_vec()));
 }
 
 /// A write to the function's own data is undefined; a mutable static keeps a write, and a
@@ -180,8 +165,7 @@ fn read_only_data_refuses_a_write_and_a_mutable_static_keeps_one() {
     b.store(Flags::NONE, seven, p, 0, MemAttrs::aligned(0));
     b.ret(&[]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
-    let outcome =
-        must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
+    let outcome = must_ok_msg(run_in(f.view(), &[], FUEL), "the evaluator runs it");
     let store = Value(seven.0 + 1);
     assert_eq!(outcome, undefined(store, "a write to read-only data"));
 
@@ -195,14 +179,8 @@ fn read_only_data_refuses_a_write_and_a_mutable_static_keeps_one() {
     b.ret(&[x]);
     let g = must_ok_msg(b.finish_checked(), "g builds");
     let prog = Prog::new(vec![(m, Target::Datum(M))]);
-    let outcome = must_ok_msg(
-        run_calls_in(g.view(), F, &[], FUEL, &prog),
-        "the evaluator runs it",
-    );
-    assert_eq!(
-        outcome,
-        Outcome::Returned([Val::Int(41)].to_vec())
-    );
+    let outcome = must_ok_msg(run_calls_in(g.view(), F, &[], FUEL, &prog), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(41)].to_vec()));
 }
 
 /// The vtable shape: a read-only table of two function pointers, each loaded (`invariant`,
@@ -224,16 +202,8 @@ fn a_table_of_function_pointers_calls_each_callee() {
     b.ret(&[x, y]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let prog = Prog::new(vec![(v, Target::Datum(V))]);
-    let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &prog),
-        "the evaluator runs it",
-    );
-    assert_eq!(
-        outcome,
-        Outcome::Returned(
-            [Val::Int(10), Val::Int(20)].to_vec()
-        )
-    );
+    let outcome = must_ok_msg(run_calls_in(f.view(), F, &[], FUEL, &prog), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(10), Val::Int(20)].to_vec()));
 }
 
 /// A call through `G1`'s pointer as if it returned `i64`. lir.md: "`call`, `call_indirect`";
@@ -250,10 +220,7 @@ fn a_call_through_a_pointer_of_another_signature_is_undefined() {
     b.ret(&[x]);
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let prog = Prog::new(vec![(g, Target::Func(G1))]);
-    let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &prog),
-        "the evaluator runs it",
-    );
+    let outcome = must_ok_msg(run_calls_in(f.view(), F, &[], FUEL, &prog), "the evaluator runs it");
     assert_eq!(outcome, undefined(x, "a call through a function pointer of another signature"));
 }
 
@@ -278,16 +245,8 @@ fn function_pointers_are_equal_by_function() {
     let f = must_ok_msg(b.finish_checked(), "f builds");
     let prog =
         Prog::new(vec![(r0, Target::Func(G1)), (r1, Target::Func(G1)), (r2, Target::Func(G2))]);
-    let outcome = must_ok_msg(
-        run_calls_in(f.view(), F, &[], FUEL, &prog),
-        "the evaluator runs it",
-    );
-    assert_eq!(
-        outcome,
-        Outcome::Returned(
-            [Val::Int(1), Val::Int(0), Val::Int(1)].to_vec()
-        )
-    );
+    let outcome = must_ok_msg(run_calls_in(f.view(), F, &[], FUEL, &prog), "the evaluator runs it");
+    assert_eq!(outcome, Outcome::Returned([Val::Int(1), Val::Int(0), Val::Int(1)].to_vec()));
 }
 
 #[test]

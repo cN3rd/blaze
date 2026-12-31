@@ -98,9 +98,17 @@ pub enum EhError {
 impl fmt::Display for EhError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EhError::NoFrame => write!(f, "a code record with no frame description has no unwind entry (blaze-code unwind.rs, \"The frame word\")"),
-            EhError::NoPersonality => write!(f, "a code record's pads land, and the run named no personality routine (the program's `eh_personality` lang item)"),
-            EhError::TooLarge { what } => write!(f, "an unwind entry's {what} is past what its field holds"),
+            EhError::NoFrame => write!(
+                f,
+                "a code record with no frame description has no unwind entry (blaze-code unwind.rs, \"The frame word\")"
+            ),
+            EhError::NoPersonality => write!(
+                f,
+                "a code record's pads land, and the run named no personality routine (the program's `eh_personality` lang item)"
+            ),
+            EhError::TooLarge { what } => {
+                write!(f, "an unwind entry's {what} is past what its field holds")
+            }
         }
     }
 }
@@ -109,7 +117,8 @@ impl core::error::Error for EhError {}
 
 fn uleb(out: &mut impl ByteSink, value: u64) {
     let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    let len =
+        leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     out.extend_from_slice(&bytes[..len]);
 }
 
@@ -126,7 +135,8 @@ fn finish(out: &mut impl ByteSink, start: usize) -> Result<(), EhError> {
     while (out.bytes_mut().len() - start) % 8 != 0 {
         out.push(CFA_NOP);
     }
-    let len = u32::try_from(out.bytes_mut().len() - start - 4).map_err(|_| EhError::TooLarge { what: "CIE or FDE" })?;
+    let len = u32::try_from(out.bytes_mut().len() - start - 4)
+        .map_err(|_| EhError::TooLarge { what: "CIE or FDE" })?;
     out.bytes_mut()[start..start + 4].copy_from_slice(&len.to_le_bytes());
     Ok(())
 }
@@ -204,7 +214,9 @@ pub fn x64_frame_program(frame: Frame, out: &mut impl ByteSink) {
 pub fn entry(unwind: &Unwind<'_>, at: Placed, out: &mut impl ByteSink) -> Result<Entry, EhError> {
     let frame = unwind.frame().ok_or(EhError::NoFrame)?;
     // The unwinder computes the exclusive PC limit from the two FDE fields.
-    at.code_at.checked_add(u64::from(unwind.code_len())).ok_or(EhError::TooLarge { what: "code end" })?;
+    at.code_at
+        .checked_add(u64::from(unwind.code_len()))
+        .ok_or(EhError::TooLarge { what: "code end" })?;
     let personality = match unwind.lands() {
         true => Some(at.personality.ok_or(EhError::NoPersonality)?),
         false => None,
@@ -273,7 +285,10 @@ pub fn entry(unwind: &Unwind<'_>, at: Placed, out: &mut impl ByteSink) -> Result
         Some(word) => {
             let lsda = out.bytes_mut().len();
             let offset = lsda as u64;
-            let address = at.entry_at.checked_add(offset).ok_or(EhError::TooLarge { what: "LSDA address" })?;
+            let address = at
+                .entry_at
+                .checked_add(offset)
+                .ok_or(EhError::TooLarge { what: "LSDA address" })?;
             out.bytes_mut()[word..word + 8].copy_from_slice(&address.to_le_bytes());
             lsda_table(unwind, out)?;
             Some(lsda)
@@ -281,7 +296,8 @@ pub fn entry(unwind: &Unwind<'_>, at: Placed, out: &mut impl ByteSink) -> Result
         None => None,
     };
     // The LSDA address alone does not bound its contents, or entries without an LSDA.
-    let size = u64::try_from(out.bytes_mut().len()).map_err(|_| EhError::TooLarge { what: "entry length" })?;
+    let size = u64::try_from(out.bytes_mut().len())
+        .map_err(|_| EhError::TooLarge { what: "entry length" })?;
     at.entry_at.checked_add(size).ok_or(EhError::TooLarge { what: "entry end" })?;
     Ok(Entry { fde, lsda })
 }
@@ -318,7 +334,8 @@ pub fn lsda_table(unwind: &Unwind<'_>, out: &mut impl ByteSink) -> Result<(), Eh
     match typed {
         true => {
             out.push(UDATA4);
-            let type_offset = 1 + leb128::write::unsigned_len(table_bytes) + table + actions + types;
+            let type_offset =
+                1 + leb128::write::unsigned_len(table_bytes) + table + actions + types;
             uleb(out, type_offset as u64);
         }
         false => out.push(OMIT),

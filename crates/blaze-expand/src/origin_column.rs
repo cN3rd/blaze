@@ -34,9 +34,9 @@
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
-use alloc::vec::Vec;
 use crate::atoms::wide;
 use crate::guarded::GuardedVec;
+use alloc::vec::Vec;
 
 use crate::error::LexError;
 use crate::{DefSite, Edition, TokenOrigin, TokenStream, Transparency};
@@ -151,8 +151,14 @@ impl TextMark {
             Some(key) => (1u32, key.0.0),
             None => (0u32, [0u8; 32]),
         };
-        let flags = u32::from(self.transparency.byte()) | if self.local_inner { LOCAL_INNER_BIT } else { 0 };
-        let bytes = self.site.krate.0.0.into_iter()
+        let flags = u32::from(self.transparency.byte())
+            | if self.local_inner { LOCAL_INNER_BIT } else { 0 };
+        let bytes = self
+            .site
+            .krate
+            .0
+            .0
+            .into_iter()
             .chain(present.to_le_bytes())
             .chain(module)
             .chain(flags.to_le_bytes())
@@ -194,7 +200,13 @@ impl TextMark {
         if hygiene != 0 && (hygiene & 1) == 0 {
             return None;
         }
-        Some(TextMark { site: DefSite { krate, module }, transparency, edition, local_inner, hygiene })
+        Some(TextMark {
+            site: DefSite { krate, module },
+            transparency,
+            edition,
+            local_inner,
+            hygiene,
+        })
     }
 }
 
@@ -279,9 +291,8 @@ pub fn text_origin(origin: TokenOrigin, input: InputIndex<'_>) -> TextOrigin {
 /// `j`; `None`: rewritten. A loop, no recursion.
 pub fn align_suffix(item: &TokenStream, written: &TokenStream) -> GuardedVec<Option<u32>> {
     let (a, b) = (item.tokens(), written.tokens());
-    let mut out = {
-        GuardedVec::new(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len())))
-    };
+    let mut out =
+        { GuardedVec::new(Vec::<Option<u32>>::from_iter(core::iter::repeat_n(None, a.len()))) };
     for ((slot, x), (j, y)) in out.iter_mut().zip(a).rev().zip(b.iter().enumerate().rev()) {
         if x.kind != y.kind || item.text_of(x) != written.text_of(y) {
             break;
@@ -334,14 +345,31 @@ impl core::fmt::Display for ColumnError {
                 "an expansion's origin row {row} ({start}..{end}) is out of order after row {} ({previous_start}..{previous_end}): rows are sorted, apart and each place once (rule: blaze-expand origin_column.rs)",
                 row.saturating_sub(1)
             ),
-            ColumnError::TooLarge { at } => write!(f, "an expansion's text place {at} does not fit a u32 (rule: blaze-expand origin_column.rs)"),
+            ColumnError::TooLarge { at } => write!(
+                f,
+                "an expansion's text place {at} does not fit a u32 (rule: blaze-expand origin_column.rs)"
+            ),
             ColumnError::Short { len, want } => {
-                write!(f, "an expansion's origin column of {len} bytes is shorter than the {want} its count says (rule: blaze-expand origin_column.rs)")
+                write!(
+                    f,
+                    "an expansion's origin column of {len} bytes is shorter than the {want} its count says (rule: blaze-expand origin_column.rs)"
+                )
             }
-            ColumnError::Tag { row, tag } => write!(f, "an expansion's origin row {row} has tag {tag}, no origin (rule: blaze-expand origin_column.rs)"),
-            ColumnError::Mark { mark } => write!(f, "an expansion's mark {mark} does not read, or the marks are not sorted each once (rule: blaze-expand origin_column.rs)"),
-            ColumnError::MarkIndex { row, index } => write!(f, "an expansion's origin row {row} names mark {index}, past the table (rule: blaze-expand origin_column.rs)"),
-            ColumnError::MissingMark { row, insertion } => write!(f, "origin row {row}'s mark is missing at sorted position {insertion}"),
+            ColumnError::Tag { row, tag } => write!(
+                f,
+                "an expansion's origin row {row} has tag {tag}, no origin (rule: blaze-expand origin_column.rs)"
+            ),
+            ColumnError::Mark { mark } => write!(
+                f,
+                "an expansion's mark {mark} does not read, or the marks are not sorted each once (rule: blaze-expand origin_column.rs)"
+            ),
+            ColumnError::MarkIndex { row, index } => write!(
+                f,
+                "an expansion's origin row {row} names mark {index}, past the table (rule: blaze-expand origin_column.rs)"
+            ),
+            ColumnError::MissingMark { row, insertion } => {
+                write!(f, "origin row {row}'s mark is missing at sorted position {insertion}")
+            }
         }
     }
 }
@@ -374,14 +402,27 @@ impl OriginColumn {
 
     /// Adds the next token's row: `start..end` in the text, at or after the last row's end (so
     /// a nonempty place is never kept twice).
-    pub fn push(&mut self, start: usize, end: usize, origin: TextOrigin, mark: Option<TextMark>) -> Result<(), ColumnError> {
+    pub fn push(
+        &mut self,
+        start: usize,
+        end: usize,
+        origin: TextOrigin,
+        mark: Option<TextMark>,
+    ) -> Result<(), ColumnError> {
         place32(self.rows().len() + 1)?;
         let (start, end) = (place32(start)?, place32(end)?);
-        let (previous_start, previous_end) = self.rows().last().map_or((0, 0), |r| (r.start, r.end));
+        let (previous_start, previous_end) =
+            self.rows().last().map_or((0, 0), |r| (r.start, r.end));
         if start < previous_end || end < start {
-            return Err(ColumnError::Unsorted { row: place32(self.rows().len())?, start, end, previous_start, previous_end });
+            return Err(ColumnError::Unsorted {
+                row: place32(self.rows().len())?,
+                start,
+                end,
+                previous_start,
+                previous_end,
+            });
         }
-        { 
+        {
             self.rows.push(OriginRow { start, end, origin, mark });
         }
         Ok(())
@@ -437,7 +478,7 @@ impl OriginColumn {
         }
         let mut pending = Restore { bytes: out, start, committed: false };
         {
-            self.write_in(|bytes| { pending.bytes.extend_from_slice(bytes) })?;
+            self.write_in(|bytes| pending.bytes.extend_from_slice(bytes))?;
         }
         pending.committed = true;
         Ok(())
@@ -469,8 +510,9 @@ impl OriginColumn {
                 Some(mark) => match cached {
                     Some((last, index)) if last == mark => index,
                     Some(_) | None => {
-                        let index = place32(marks.binary_search(&mark.to_bytes())
-                            .map_err(|insertion| ColumnError::MissingMark { row: position, insertion })?)?;
+                        let index = place32(marks.binary_search(&mark.to_bytes()).map_err(
+                            |insertion| ColumnError::MissingMark { row: position, insertion },
+                        )?)?;
                         cached = Some((mark, index));
                         index
                     }
@@ -503,7 +545,8 @@ impl<'s> OriginsRef<'s> {
         let count = wide(u32_at(bytes, 0).ok_or(header)?);
         let mark_count = wide(u32_at(bytes, 4).ok_or(header)?);
         let short = ColumnError::Short { len: bytes.len(), want: usize::MAX };
-        let marks_end = mark_count.checked_mul(MARK).and_then(|n| n.checked_add(HEAD)).ok_or(short)?;
+        let marks_end =
+            mark_count.checked_mul(MARK).and_then(|n| n.checked_add(HEAD)).ok_or(short)?;
         let want = count.checked_mul(ROW).and_then(|n| n.checked_add(marks_end)).ok_or(short)?;
         let short = ColumnError::Short { len: bytes.len(), want };
         let column = OriginsRef {
@@ -513,7 +556,9 @@ impl<'s> OriginsRef<'s> {
         // Every mark read once here, and the table sorted, each once (rule 25).
         let mut previous = None;
         for (m, mark) in column.marks.chunks_exact(MARK).enumerate() {
-            if matches!(previous, Some(prev) if prev >= mark) || TextMark::from_bytes(mark).is_none() {
+            if matches!(previous, Some(prev) if prev >= mark)
+                || TextMark::from_bytes(mark).is_none()
+            {
                 return Err(ColumnError::Mark { mark: place32(m)? });
             }
             previous = Some(mark);
@@ -525,7 +570,13 @@ impl<'s> OriginsRef<'s> {
         for (i, row) in column.rows.chunks_exact(ROW).enumerate() {
             let (start, end) = (u32_at(row, 0).ok_or(short)?, u32_at(row, 4).ok_or(short)?);
             if start < previous_end || end < start {
-                return Err(ColumnError::Unsorted { row: place32(i)?, start, end, previous_start, previous_end });
+                return Err(ColumnError::Unsorted {
+                    row: place32(i)?,
+                    start,
+                    end,
+                    previous_start,
+                    previous_end,
+                });
             }
             (previous_start, previous_end) = (start, end);
             let tag = u32_at(row, 8).ok_or(short)?;
@@ -557,7 +608,12 @@ impl<'s> OriginsRef<'s> {
         let read = || {
             let row = self.rows.get(i.checked_mul(ROW)?..)?;
             let origin = TextOrigin::of_tag(u32_at(row, 8)?, u32_at(row, 12)?)?;
-            Some(OriginRow { start: u32_at(row, 0)?, end: u32_at(row, 4)?, origin, mark: self.mark(i) })
+            Some(OriginRow {
+                start: u32_at(row, 0)?,
+                end: u32_at(row, 4)?,
+                origin,
+                mark: self.mark(i),
+            })
         };
         read().unwrap_or(OriginRow { start: 0, end: 0, origin: TextOrigin::Made, mark: None })
     }
@@ -617,7 +673,8 @@ pub fn map_range(column: OriginsRef<'_>, start: u32, end: u32) -> Mapped {
     let mut i = low;
     while i < n {
         let row = column.row(i);
-        let inside = if start == end { row.start <= start && start < row.end } else { row.start < end };
+        let inside =
+            if start == end { row.start <= start && start < row.end } else { row.start < end };
         if !inside {
             break;
         }
@@ -673,7 +730,11 @@ impl InputShape {
 /// Each token's bytes in `input` (the call's input as it is today), in the index space the
 /// column's [`TextOrigin::Input`] counts in: lexed exactly as the expander lexed it, so the n-th
 /// place is the n-th token's.
-pub fn input_places(input: &str, shape: InputShape, edition: Edition) -> Result<GuardedVec<(u32, u32)>, LexError> {
+pub fn input_places(
+    input: &str,
+    shape: InputShape,
+    edition: Edition,
+) -> Result<GuardedVec<(u32, u32)>, LexError> {
     {
         let mut places = Vec::<(u32, u32)>::new();
         crate::tokens::lex_placed(input, shape, edition, Some(|n, place| places.resize(n, place)))?;

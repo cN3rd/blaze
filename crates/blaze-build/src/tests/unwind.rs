@@ -10,8 +10,8 @@
 //! a scope's variables drop "in reverse order of declaration".
 
 use super::{
-    BodyBuf, MAIN, PortableTys, SU32, Stmt, String, Subst, test_adts,
-    TestWorld, U32, UNIT, USIZE, format, g_lit, g_world,
+    BodyBuf, MAIN, PortableTys, SU32, Stmt, String, Subst, TestWorld, U32, UNIT, USIZE, format,
+    g_lit, g_world, test_adts,
 };
 
 /// `fn main() { let a = G { x: 1 }; let b = G { x: 2 }; f(); }` built under `panic`; checked
@@ -47,15 +47,23 @@ fn two_locals_and_a_call(panic: crate::Panic) -> String {
 
 /// The numbers of the `ssN` slot words in `line` (the printer's slot form), in order.
 fn slots_in(line: &str) -> impl Iterator<Item = u32> + '_ {
-    line.split(|c: char| !c.is_alphanumeric()).filter_map(|w| w.strip_prefix("ss")).filter_map(|n| n.parse().ok())
+    line.split(|c: char| !c.is_alphanumeric())
+        .filter_map(|w| w.strip_prefix("ss"))
+        .filter_map(|n| n.parse().ok())
 }
 
 /// Follow the first invoked call's cleanup through cold pads and the normal
 /// successors of invoked cleanup drops (whose second unwind edge terminates).
 fn first_cleanup_chain(text: &str) -> Vec<&str> {
-    let call = text.lines().find(|l| l.trim_start().starts_with("invoke "))
+    let call = text
+        .lines()
+        .find(|l| l.trim_start().starts_with("invoke "))
         .unwrap_or_else(|| panic!("no invoked call:\n{text}"));
-    let pad = call.split(',').nth(3).map(str::trim).unwrap_or_else(|| panic!("no unwind target:\n{text}"));
+    let pad = call
+        .split(',')
+        .nth(3)
+        .map(str::trim)
+        .unwrap_or_else(|| panic!("no unwind target:\n{text}"));
     let header = format!("{pad} cleanup:");
     let mut lines = text.lines().skip_while(|l| *l != header);
     assert!(lines.next().is_some(), "no invoked cleanup block `{header}`:\n{text}");
@@ -64,7 +72,11 @@ fn first_cleanup_chain(text: &str) -> Vec<&str> {
     let mut hops = 0usize;
     while let Some(last) = out.last().copied() {
         let jump = last.trim().strip_prefix("jump ").and_then(|rest| rest.split('(').next());
-        let invoke = last.trim().strip_prefix("invoke ").and_then(|rest| rest.split(',').nth(2)).map(str::trim);
+        let invoke = last
+            .trim()
+            .strip_prefix("invoke ")
+            .and_then(|rest| rest.split(',').nth(2))
+            .map(str::trim);
         let Some(target) = jump.or(invoke) else { break };
         hops += 1;
         assert!(hops <= 64, "cleanup jump chain cycled:\n{text}");
@@ -89,10 +101,21 @@ fn first_cleanup_chain(text: &str) -> Vec<&str> {
 fn a_call_that_may_unwind_drops_both_locals_in_reverse_order() {
     let text = two_locals_and_a_call(crate::Panic::Unwind);
     // f()'s, and b's drop at the block's end (its ladder lands dropping a: tests/unwind_ladder.rs).
-    assert_eq!(text.lines().filter(|l| l.contains("invoke")).count(), 4, "f(), b's normal drop, and two cleanup drops may unwind:\n{text}");
+    assert_eq!(
+        text.lines().filter(|l| l.contains("invoke")).count(),
+        4,
+        "f(), b's normal drop, and two cleanup drops may unwind:\n{text}"
+    );
     let body = first_cleanup_chain(&text);
-    assert_eq!(body.iter().filter(|l| l.contains("call") || l.contains("invoke")).count(), 2, "two drops in the cleanup:\n{text}");
-    assert!(body.last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
+    assert_eq!(
+        body.iter().filter(|l| l.contains("call") || l.contains("invoke")).count(),
+        2,
+        "two drops in the cleanup:\n{text}"
+    );
+    assert!(
+        body.last().is_some_and(|l| l.contains("resume")),
+        "the cleanup ends in resume:\n{text}"
+    );
     // Each drop's argument (`call refN, sN, (vK)`) traced to its `vK = slot_addr ssM` line,
     // wherever it is (the cleanup reuses addresses computed before the invoke).
     let mut dropped: Vec<u32> = Vec::new();
@@ -104,14 +127,21 @@ fn a_call_that_may_unwind_drops_both_locals_in_reverse_order() {
             .map(str::trim)
             .find(|l| l.starts_with(def.as_str()) && l.contains("slot_addr"))
             .and_then(|l| slots_in(l).next())
-            .unwrap_or_else(|| panic!("the drop's argument {arg} is no slot_addr: {body:?}\n{text}"));
+            .unwrap_or_else(|| {
+                panic!("the drop's argument {arg} is no slot_addr: {body:?}\n{text}")
+            });
         dropped.push(slot);
     }
     assert_eq!(dropped.len(), 2, "the cleanup addresses two slots: {body:?}\n{text}");
     assert!(dropped[0] > dropped[1], "b (the later slot) drops first:\n{text}");
     let abort = two_locals_and_a_call(crate::Panic::Abort);
-    assert!(!abort.contains("invoke") && !abort.contains(" cleanup:"), "no landing block under abort:\n{abort}");
-    println!("cleanup: f() lands in a cleanup dropping slots {dropped:?}, then resumes; none under abort");
+    assert!(
+        !abort.contains("invoke") && !abort.contains(" cleanup:"),
+        "no landing block under abort:\n{abort}"
+    );
+    println!(
+        "cleanup: f() lands in a cleanup dropping slots {dropped:?}, then resumes; none under abort"
+    );
 }
 
 /// `fn main(i: usize) -> u32 { let g = G { x: 1 }; let a = [7u32, 8, 9]; a[i] }` under
@@ -129,7 +159,7 @@ fn an_index_out_of_range_drops_the_live_values_when_it_unwinds() {
     w.bounds_fn();
     let mut b = BodyBuf::new();
     let i = b.bind("i");
-    { 
+    {
         b.params.push(i);
     }
     let g = b.bind("g");
@@ -142,7 +172,10 @@ fn an_index_out_of_range_drops_the_live_values_when_it_unwinds() {
     let a_e = b.local(a);
     let i_e = b.local(i);
     let ai = b.index(a_e, i_e);
-    let stmts = [Stmt::Let { pat: g, ty: None, init: Some(g1), else_: None }, Stmt::Let { pat: a, ty: None, init: Some(arr), else_: None }];
+    let stmts = [
+        Stmt::Let { pat: g, ty: None, init: Some(g1), else_: None },
+        Stmt::Let { pat: a, ty: None, init: Some(arr), else_: None },
+    ];
     let root = b.block(&stmts, Some(ai));
     let view = b.view(MAIN, root);
     let checked = crate::tests::checked_fixture(&view, &w);
@@ -154,10 +187,17 @@ fn an_index_out_of_range_drops_the_live_values_when_it_unwinds() {
         .unwrap_or_else(|e| panic!("the build failed: {e}"));
     blaze_lir::verify(built.func.view()).unwrap_or_else(|e| panic!("does not verify: {e}"));
     let text = blaze_lir::print(built.func.view());
-    assert_eq!(text.lines().filter(|l| l.contains("invoke")).count(), 2, "bounds check and its cleanup drop may unwind:\n{text}");
+    assert_eq!(
+        text.lines().filter(|l| l.contains("invoke")).count(),
+        2,
+        "bounds check and its cleanup drop may unwind:\n{text}"
+    );
     let body = first_cleanup_chain(&text);
     let drops = body.iter().filter(|l| l.contains("call") || l.contains("invoke")).count();
     assert_eq!(drops, 1, "the cleanup drops `g`:\n{text}");
-    assert!(body.last().is_some_and(|l| l.contains("resume")), "the cleanup ends in resume:\n{text}");
+    assert!(
+        body.last().is_some_and(|l| l.contains("resume")),
+        "the cleanup ends in resume:\n{text}"
+    );
     println!("bounds: the out-of-range call lands in a cleanup with {drops} drop, then resumes");
 }

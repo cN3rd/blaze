@@ -73,8 +73,14 @@ fn good() -> i32 {
 fn with_names<R>(text: &str, f: impl for<'n> FnOnce(&'n Names<'n>, &[SourceFile<'_>]) -> R) -> R {
     let files = [SourceFile { path: "src/main.rs", text }];
     let tc = Toolchain::none();
-    let new = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "ladder",
+        edition: "2024",
+        shelf: None,
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -88,11 +94,19 @@ fn free_fns(names: &Names<'_>) -> Vec<(String, blaze_ids::id::ItemKey)> {
     for (key, _, place) in names.items(0) {
         let Some((text, outline)) = names.outline_at(0, place.at) else { continue };
         let item = outline.item(place.item);
-        let free = item.parent.map_or(true, |p| !matches!(outline.item(p).detail, ItemDetail::Impl | ItemDetail::Trait | ItemDetail::ExternBlock { .. }));
+        let free = item.parent.map_or(true, |p| {
+            !matches!(
+                outline.item(p).detail,
+                ItemDetail::Impl | ItemDetail::Trait | ItemDetail::ExternBlock { .. }
+            )
+        });
         if matches!(item.detail, ItemDetail::Fn { .. }) && free {
             // The name's range is relative to the item's own start (rule 71).
             let at = usize::try_from(item.range.start).must("source offset");
-            let name = item.name.map_or("", |r| &text[at + usize::try_from(r.start).must("source offset")..at + usize::try_from(r.end).must("source offset")]);
+            let name = item.name.map_or("", |r| {
+                &text[at + usize::try_from(r.start).must("source offset")
+                    ..at + usize::try_from(r.end).must("source offset")]
+            });
             out.push((String::from(name), key));
         }
     }
@@ -110,28 +124,43 @@ fn free_fns(names: &Names<'_>) -> Vec<(String, blaze_ids::id::ItemKey)> {
 #[test]
 fn a_walk_over_a_low_cap_stops_and_says_what_it_met() {
     with_names(CHAIN, |names, files| {
-        let roots: Vec<blaze_ids::id::ItemKey> = free_fns(names).into_iter().filter(|(n, _)| n == "main").map(|(_, k)| k).collect();
+        let roots: Vec<blaze_ids::id::ItemKey> =
+            free_fns(names).into_iter().filter(|(n, _)| n == "main").map(|(_, k)| k).collect();
         assert_eq!(roots.len(), 1, "the program has one `main`");
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Vec::new();
         let low = Within { crates: None, most_fns: Some(2) };
-        let stopped = Front2Program::survey_within(names, &frame, files, &roots, low, &mut left_out, None);
+        let stopped =
+            Front2Program::survey_within(names, &frame, files, &roots, low, &mut left_out, None);
         let Err(e) = stopped else { panic!("a walk of five fns stops at a cap of 2") };
         let said = e.to_string();
         println!("CAPPED: {said}");
-        let Front2Refusal::Capped { cap, items, forced, queued, .. } = &e else { panic!("the cap's refusal: {said}") };
+        let Front2Refusal::Capped { cap, items, forced, queued, .. } = &e else {
+            panic!("the cap's refusal: {said}")
+        };
         assert_eq!((*cap, *forced), (2, true), "the caller's cap");
         assert!(*queued >= 1, "fns were still queued: {said}");
         assert!(*items > 0, "the names hold items: {said}");
-        assert!(said.contains("reaches more than 2 fns, the cap its caller set"), "the message names the cap met: {said}");
+        assert!(
+            said.contains("reaches more than 2 fns, the cap its caller set"),
+            "the message names the cap met: {said}"
+        );
         assert!(said.contains("REACHED BY CRATE ("), "the by-crate block: {said}");
         assert!(said.contains("TABLED MORE THAN ONCE: "), "the repeats block: {said}");
         assert!(said.contains("STILL QUEUED ("), "the queued block: {said}");
         assert!(said.lines().count() <= 3 + 15 + 1 + 10 + 1 + 20, "the message is bounded: {said}");
         // CONTROL: the cap by need lets the same walk end.
         let mut left_out = Vec::new();
-        let program = Front2Program::survey_within(names, &frame, files, &roots, Within::ALL, &mut left_out, None)
-            .unwrap_or_else(|e| panic!("control: the walk under the cap by need ends: {e}"));
+        let program = Front2Program::survey_within(
+            names,
+            &frame,
+            files,
+            &roots,
+            Within::ALL,
+            &mut left_out,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("control: the walk under the cap by need ends: {e}"));
         let tabled: usize = program.reached_by_crate().iter().map(|(_, n)| n).sum();
         let need = reach::cap_of(reach::items_held(names));
         println!("CONTROL: {tabled} fns tabled; the cap by need {need}");
@@ -151,21 +180,35 @@ fn a_root_that_does_not_lower_is_left_out_under_within() {
     with_names(ONE_BAD_ROOT, |names, files| {
         let fns = free_fns(names);
         let roots: Vec<blaze_ids::id::ItemKey> = fns.iter().map(|(_, k)| *k).collect();
-        assert_eq!(fns.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["bad", "good"], "the fixture's two roots");
+        assert_eq!(
+            fns.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+            ["bad", "good"],
+            "the fixture's two roots"
+        );
         let frame = blaze_ladder::front2::locals::LocalSources::default();
         let mut left_out = Vec::new();
         let crates = [0usize];
         let within = Within { crates: Some(&crates), most_fns: None };
-        let program = Front2Program::survey_within(names, &frame, files, &roots, within, &mut left_out, None)
-            .unwrap_or_else(|e| panic!("a root that does not lower does not stop the survey: {e}"));
+        let program =
+            Front2Program::survey_within(names, &frame, files, &roots, within, &mut left_out, None)
+                .unwrap_or_else(|e| {
+                    panic!("a root that does not lower does not stop the survey: {e}")
+                });
         for (f, row) in left_out.iter() {
             println!("ROOT LEFT OUT: {f}: {}", row.class);
         }
         let bad: Vec<_> = left_out.iter().filter(|(f, _)| f.ends_with("bad")).collect();
-        let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {} | {:?}", row.class, row.refusal)).collect();
+        let rows: Vec<String> = left_out
+            .iter()
+            .map(|(f, row)| format!("{f}: {} | {:?}", row.class, row.refusal))
+            .collect();
         assert_eq!(bad.len(), 1, "`bad` is one left-out row; the rows: {rows:?}");
         assert_eq!(&*bad[0].1.class, "lower: root", "its class");
-        assert!(matches!(bad[0].1.refusal, Front2Refusal::Lower(_)), "it keeps the lowering's typed refusal: {:?}", bad[0].1.refusal);
+        assert!(
+            matches!(bad[0].1.refusal, Front2Refusal::Lower(_)),
+            "it keeps the lowering's typed refusal: {:?}",
+            bad[0].1.refusal
+        );
         // `good` is a start of the walk, so a row of the program's table (no census row: it
         // calls nothing); `bad` is none.
         let fns = blaze_ladder::seam::FrontEnd::fn_count(&program);

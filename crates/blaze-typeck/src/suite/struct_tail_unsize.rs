@@ -55,7 +55,8 @@ fn world() -> Fx {
     let poly_arr = fx.adt(poly_k, &[arr]);
     let poly_slice = fx.adt(poly_k, &[slice_u8]);
     let poly_slice16 = fx.adt(poly_k, &[slice_u16]);
-    let (from, to, to16) = (fx.r(Mutbl::Mut, poly_arr), fx.r(Mutbl::Mut, poly_slice), fx.r(Mutbl::Mut, poly_slice16));
+    let (from, to, to16) =
+        (fx.r(Mutbl::Mut, poly_arr), fx.r(Mutbl::Mut, poly_slice), fx.r(Mutbl::Mut, poly_slice16));
     fx.func("a_tail", 0, &[from], to, Vec::new());
     fx.func("b_other_elem", 0, &[from], to16, Vec::new());
 
@@ -138,7 +139,10 @@ fn a_struct_with_an_array_tail_unsizes_behind_mut() {
     let (e, c) = param_case(&fx, "a_tail");
     assert!(c.diags.is_empty(), "{:?}", c.diags);
     let got = adjusts(&fx, &c, e);
-    assert!(got.ends_with("unsize -> &mut Poly<[u8]>") && got.matches("unsize").count() == 1, "adjustments `{got}`");
+    assert!(
+        got.ends_with("unsize -> &mut Poly<[u8]>") && got.matches("unsize").count() == 1,
+        "adjustments `{got}`"
+    );
 }
 
 /// (b) `&mut Poly<[u8; 3]>` to `&mut Poly<[u16]>`: the tail's element differs, so `[u8; 3]:

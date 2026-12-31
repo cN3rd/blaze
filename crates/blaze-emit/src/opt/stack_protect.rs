@@ -50,7 +50,9 @@ impl CanarySource {
     pub const fn for_target(arch: Arch, is_macos: bool) -> Option<Self> {
         match (arch, is_macos) {
             (Arch::Arm64, _) => Some(Self::GotSymbol { name: STACK_CHK_GUARD }),
-            (Arch::X86_64, false) => Some(Self::X86_64FsSegment { offset: LINUX_X86_64_CANARY_OFFSET }),
+            (Arch::X86_64, false) => {
+                Some(Self::X86_64FsSegment { offset: LINUX_X86_64_CANARY_OFFSET })
+            }
             (Arch::X86_64, true) | (Arch::Nvptx64 | Arch::Amdgpu, _) => None,
         }
     }
@@ -84,11 +86,18 @@ impl StackProtectPlan {
 }
 
 /// Analyze verified LIR and place the guard relative to the padded local frame.
-pub fn analyze_stack_protector(view: &View<'_>, mode: StackProtectorMode, frame_bytes: u32) -> Option<StackProtectPlan> {
+pub fn analyze_stack_protector(
+    view: &View<'_>,
+    mode: StackProtectorMode,
+    frame_bytes: u32,
+) -> Option<StackProtectPlan> {
     stack_protector_policy(view, mode).place(frame_bytes)
 }
 
-pub(super) fn stack_protector_policy(view: &View<'_>, mode: StackProtectorMode) -> StackProtectPlan {
+pub(super) fn stack_protector_policy(
+    view: &View<'_>,
+    mode: StackProtectorMode,
+) -> StackProtectPlan {
     let (needs_guard, strong_reason) = match mode {
         StackProtectorMode::None => (false, None),
         StackProtectorMode::All => (true, None),
@@ -109,9 +118,12 @@ pub(super) fn stack_protector_policy(view: &View<'_>, mode: StackProtectorMode) 
                     let producer = value as usize;
                     if view.op(producer) == Op::SlotAddr {
                         let slot = view.slots.get(view.operands(producer).slot().index());
-                        if let Some(slot) = slot.filter(|s| SlotKind::from_byte(s.kind) != Some(SlotKind::WorkgroupShared)) {
+                        if let Some(slot) = slot.filter(|s| {
+                            SlotKind::from_byte(s.kind) != Some(SlotKind::WorkgroupShared)
+                        }) {
                             max_slot_bytes = max_slot_bytes.max(slot.size);
-                            let direct_access = (operand == 0 && matches!(op, Op::Load | Op::AtomicLoad))
+                            let direct_access = (operand == 0
+                                && matches!(op, Op::Load | Op::AtomicLoad))
                                 || (operand == 1 && matches!(op, Op::Store | Op::AtomicStore));
                             address_taken |= !direct_access;
                         }
@@ -149,16 +161,28 @@ pub struct CanaryReloc {
 const X17: enc::Reg = 17;
 const X16: enc::Reg = enc::X16;
 
-fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource) -> Option<()> {
+fn a64_load_guard(
+    code: &mut Vec<u32>,
+    relocs: &mut Vec<CanaryReloc>,
+    source: CanarySource,
+) -> Option<()> {
     match source {
         CanarySource::Aarch64TpidrEl0 { offset } => {
             code.push(0xd53b_d050); // mrs x16, tpidr_el0
             a64_access(code, true, X16, X16, X17, offset);
         }
         CanarySource::GotSymbol { name } => {
-            relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPage, symbol: name });
+            relocs.push(CanaryReloc {
+                byte_offset: code.len() * 4,
+                kind: CanaryRelocKind::GotPage,
+                symbol: name,
+            });
             code.push(enc::adrp(X16, 0));
-            relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::GotPageOffset, symbol: name });
+            relocs.push(CanaryReloc {
+                byte_offset: code.len() * 4,
+                kind: CanaryRelocKind::GotPageOffset,
+                symbol: name,
+            });
             code.push(enc::ldr(enc::Size::X, X16, X16, 0));
             code.push(enc::ldr(enc::Size::X, X16, X16, 0));
         }
@@ -167,7 +191,14 @@ fn a64_load_guard(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: Ca
     Some(())
 }
 
-fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, scratch: enc::Reg, offset: u32) {
+fn a64_access(
+    code: &mut Vec<u32>,
+    load: bool,
+    reg: enc::Reg,
+    base: enc::Reg,
+    scratch: enc::Reg,
+    offset: u32,
+) {
     if offset % 8 == 0 && offset / 8 < 4096 {
         code.push(if load {
             enc::ldr(enc::Size::X, reg, base, offset / 8)
@@ -194,7 +225,10 @@ fn a64_access(code: &mut Vec<u32>, load: bool, reg: enc::Reg, base: enc::Reg, sc
 }
 
 pub fn emit_aarch64_prologue_canary(
-    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32
+    code: &mut Vec<u32>,
+    relocs: &mut Vec<CanaryReloc>,
+    source: CanarySource,
+    guard_offset: u32,
 ) -> Option<()> {
     a64_load_guard(code, relocs, source)?;
     a64_access(code, false, X16, enc::SP, X17, guard_offset);
@@ -204,7 +238,10 @@ pub fn emit_aarch64_prologue_canary(
 /// Returns the index of the unconditional branch to patch once the cold block
 /// is placed. The short conditional branch skips that branch on a matching guard.
 pub fn emit_aarch64_epilogue_check(
-    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, source: CanarySource, guard_offset: u32
+    code: &mut Vec<u32>,
+    relocs: &mut Vec<CanaryReloc>,
+    source: CanarySource,
+    guard_offset: u32,
 ) -> Option<usize> {
     a64_load_guard(code, relocs, source)?;
     a64_access(code, true, X17, enc::SP, X17, guard_offset);
@@ -216,7 +253,11 @@ pub fn emit_aarch64_epilogue_check(
 }
 
 pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>) {
-    relocs.push(CanaryReloc { byte_offset: code.len() * 4, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL });
+    relocs.push(CanaryReloc {
+        byte_offset: code.len() * 4,
+        kind: CanaryRelocKind::Call,
+        symbol: STACK_CHK_FAIL,
+    });
     code.push(enc::bl(0));
     code.push(enc::brk(0xfffe));
 }
@@ -224,7 +265,9 @@ pub fn emit_aarch64_fail_block(code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc
 /// Close the cold block for a machine-code stream whose caller owns the
 /// prologue, stack layout, exits, and relocation translation.
 pub fn finish_aarch64_canary_branches(
-    code: &mut Vec<u32>, relocs: &mut Vec<CanaryReloc>, branches: &[usize]
+    code: &mut Vec<u32>,
+    relocs: &mut Vec<CanaryReloc>,
+    branches: &[usize],
 ) -> Option<()> {
     if branches.is_empty() {
         return Some(());
@@ -244,13 +287,21 @@ pub fn finish_aarch64_canary_branches(
     Some(())
 }
 
-pub fn emit_x86_64_prologue_canary(code: &mut impl blaze_code::ByteSink, rbp_disp: i32, tls_offset: i32) {
+pub fn emit_x86_64_prologue_canary(
+    code: &mut impl blaze_code::ByteSink,
+    rbp_disp: i32,
+    tls_offset: i32,
+) {
     code.extend_from_slice(&[0x64, 0x4c, 0x8b, 0x1c, 0x25]);
     code.extend_from_slice(&tls_offset.to_le_bytes());
     x64::store_disp(code, 8, x64::R11, x64::RBP, rbp_disp);
 }
 
-pub fn emit_x86_64_epilogue_check(code: &mut impl blaze_code::ByteSink, rbp_disp: i32, tls_offset: i32) -> usize {
+pub fn emit_x86_64_epilogue_check(
+    code: &mut impl blaze_code::ByteSink,
+    rbp_disp: i32,
+    tls_offset: i32,
+) -> usize {
     x64::load_disp(code, 8, x64::R11, x64::RBP, rbp_disp);
     code.extend_from_slice(&[0x64, 0x4c, 0x33, 0x1c, 0x25]);
     code.extend_from_slice(&tls_offset.to_le_bytes());
@@ -265,12 +316,13 @@ pub fn emit_x86_64_fail_block(code: &mut impl blaze_code::ByteSink, got: bool) -
 
 #[cfg(test)]
 mod tests {
-    use crate::test_support::{must_ok, must_ok_msg, must_some};
     use super::{
         Arch, CanaryReloc, CanaryRelocKind, CanarySource, STACK_CHK_FAIL, STACK_CHK_GUARD,
         SlotKind, StackProtectorMode, StrongReason, Vec, analyze_stack_protector,
-        emit_aarch64_epilogue_check, emit_aarch64_prologue_canary, enc, finish_aarch64_canary_branches,
+        emit_aarch64_epilogue_check, emit_aarch64_prologue_canary, enc,
+        finish_aarch64_canary_branches,
     };
+    use crate::test_support::{must_ok, must_ok_msg, must_some};
     use blaze_lir::{
         Flags, Ty,
         builder::{Builder, Full, MemAttrs, Param, Variadic},
@@ -310,7 +362,10 @@ mod tests {
             let plan = must_some(analyze_stack_protector(&func.view(), Strong, bytes));
             assert_eq!(plan.needs_guard, bytes == 32);
             if bytes == 32 {
-                assert_eq!(plan.strong_reason, Some(StrongReason::StackBuffer { max_slot_bytes: 32 }));
+                assert_eq!(
+                    plan.strong_reason,
+                    Some(StrongReason::StackBuffer { max_slot_bytes: 32 })
+                );
                 assert_eq!((plan.guard_slot_offset, plan.frame_delta), (40, 16));
             }
             assert!(must_some(analyze_stack_protector(&func.view(), All, bytes)).needs_guard);
@@ -345,7 +400,10 @@ mod tests {
 
     #[test]
     fn aarch64_tls_and_got_encodings() {
-        { alloc(); check_aarch64_encodings() }
+        {
+            alloc();
+            check_aarch64_encodings()
+        }
     }
 
     fn check_aarch64_encodings() {
@@ -358,11 +416,24 @@ mod tests {
         let at = must_some(emit_aarch64_epilogue_check(&mut words, &mut relocs, tls, 40));
         words.push(enc::ret());
         must_some(finish_aarch64_canary_branches(&mut words, &mut relocs, &[at]));
-        assert_eq!(&words.as_slice()[3..], &[
-            0xd53b_d050, 0xf940_1610, 0xf940_17f1, 0xca11_0210, 0xb400_0050,
-            0x1400_0002, 0xd65f_03c0, 0x9400_0000, 0xd43f_ffc0,
-        ]);
-        assert_eq!(relocs.as_slice(), &[CanaryReloc { byte_offset: 40, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL }]);
+        assert_eq!(
+            &words.as_slice()[3..],
+            &[
+                0xd53b_d050,
+                0xf940_1610,
+                0xf940_17f1,
+                0xca11_0210,
+                0xb400_0050,
+                0x1400_0002,
+                0xd65f_03c0,
+                0x9400_0000,
+                0xd43f_ffc0,
+            ]
+        );
+        assert_eq!(
+            relocs.as_slice(),
+            &[CanaryReloc { byte_offset: 40, kind: CanaryRelocKind::Call, symbol: STACK_CHK_FAIL }]
+        );
 
         words.clear();
         relocs.clear();
@@ -375,25 +446,47 @@ mod tests {
         let mac = must_some(CanarySource::for_target(Arch::Arm64, true));
         assert_eq!(CanarySource::for_target(Arch::Arm64, false), Some(mac));
         must_some(emit_aarch64_prologue_canary(&mut words, &mut relocs, mac, 0x1_0008));
-        assert_eq!(words.as_slice(), &[0x9000_0010, 0xf940_0210, 0xf940_0210, 0xd280_0111, 0xf2a0_0031, 0xf831_6bf0]);
-        assert_eq!(relocs.as_slice(), &[
-            CanaryReloc { byte_offset: 0, kind: CanaryRelocKind::GotPage, symbol: STACK_CHK_GUARD },
-            CanaryReloc { byte_offset: 4, kind: CanaryRelocKind::GotPageOffset, symbol: STACK_CHK_GUARD },
-        ]);
+        assert_eq!(
+            words.as_slice(),
+            &[0x9000_0010, 0xf940_0210, 0xf940_0210, 0xd280_0111, 0xf2a0_0031, 0xf831_6bf0]
+        );
+        assert_eq!(
+            relocs.as_slice(),
+            &[
+                CanaryReloc {
+                    byte_offset: 0,
+                    kind: CanaryRelocKind::GotPage,
+                    symbol: STACK_CHK_GUARD
+                },
+                CanaryReloc {
+                    byte_offset: 4,
+                    kind: CanaryRelocKind::GotPageOffset,
+                    symbol: STACK_CHK_GUARD
+                },
+            ]
+        );
     }
 
     struct NoNames;
     impl Names for NoNames {
-        fn name(&self, _: Outside) -> Option<Named<'_>> { None }
-        fn routines(&self) -> RoutinePlaces { RoutinePlaces::NONE }
+        fn name(&self, _: Outside) -> Option<Named<'_>> {
+            None
+        }
+        fn routines(&self) -> RoutinePlaces {
+            RoutinePlaces::NONE
+        }
     }
 
     fn checked_return(code: &[u8], disp: u8, cold: usize) -> bool {
-        let check = [0x4c, 0x8b, 0x5d, disp, 0x64, 0x4c, 0x33, 0x1c, 0x25, 0x28, 0, 0, 0, 0x0f, 0x85];
+        let check =
+            [0x4c, 0x8b, 0x5d, disp, 0x64, 0x4c, 0x33, 0x1c, 0x25, 0x28, 0, 0, 0, 0x0f, 0x85];
         code.windows(check.len() + 4).enumerate().any(|(at, bytes)| {
             let (prefix, delta) = bytes.split_at(check.len());
             let delta = i32::from_le_bytes(must_ok(delta.try_into()));
-            prefix == check && (at + bytes.len()).checked_add_signed(must_ok_msg(isize::try_from(delta), "branch delta")) == Some(cold)
+            prefix == check
+                && (at + bytes.len())
+                    .checked_add_signed(must_ok_msg(isize::try_from(delta), "branch delta"))
+                    == Some(cold)
         })
     }
 
@@ -404,20 +497,40 @@ mod tests {
         let func = leaf(32);
         alloc();
         let verified = must_ok(blaze_lir::VerifiedFunc::new(func));
-        let opts = OptRecordAbiOpts::for_machine_fast(Machine { arch: Arch::X86_64, os: Os::Linux, features: 0 });
-        assert_eq!(CanarySource::for_target(Arch::X86_64, false), Some(CanarySource::X86_64FsSegment { offset: 0x28 }));
+        let opts = OptRecordAbiOpts::for_machine_fast(Machine {
+            arch: Arch::X86_64,
+            os: Os::Linux,
+            features: 0,
+        });
+        assert_eq!(
+            CanarySource::for_target(Arch::X86_64, false),
+            Some(CanarySource::X86_64FsSegment { offset: 0x28 })
+        );
         let mut emitted = must_ok(emit_opt_record_with_stack_protector(
-            verified.verified(), &NoNames, &RoutinePlaces::NONE, opts, &[], StackProtectorMode::Strong,
-        )).record;
-        assert!(emitted.code.windows(13).any(|bytes| bytes == [0x64, 0x4c, 0x8b, 0x1c, 0x25, 0x28, 0, 0, 0, 0x4c, 0x89, 0x5d, 0xf8]));
+            verified.verified(),
+            &NoNames,
+            &RoutinePlaces::NONE,
+            opts,
+            &[],
+            StackProtectorMode::Strong,
+        ))
+        .record;
+        assert!(
+            emitted.code.windows(13).any(|bytes| bytes
+                == [0x64, 0x4c, 0x8b, 0x1c, 0x25, 0x28, 0, 0, 0, 0x4c, 0x89, 0x5d, 0xf8])
+        );
         assert_eq!(emitted.relocs.len(), 1);
         let reloc = emitted.relocs[0];
         assert_eq!(reloc.kind, RelocKind::GotPc32);
-        assert_eq!(emitted.targets[crate::scalar::to_idx(reloc.target)].symbol, blaze_code::record::Symbol::of_name(STACK_CHK_FAIL));
+        assert_eq!(
+            emitted.targets[crate::scalar::to_idx(reloc.target)].symbol,
+            blaze_code::record::Symbol::of_name(STACK_CHK_FAIL)
+        );
         let cold = crate::scalar::to_idx(reloc.at) - 2;
         assert_eq!(&emitted.code[cold..], &[0xff, 0x15, 0, 0, 0, 0, 0x0f, 0x0b]);
         assert!(checked_return(&emitted.code, 0xf8, cold));
-        let at = must_some(emitted.code.windows(4).position(|bytes| bytes == [0x4c, 0x8b, 0x5d, 0xf8]));
+        let at =
+            must_some(emitted.code.windows(4).position(|bytes| bytes == [0x4c, 0x8b, 0x5d, 0xf8]));
         emitted.code[at + 3] = 0xf0;
         assert!(!checked_return(&emitted.code, 0xf8, cold));
     }

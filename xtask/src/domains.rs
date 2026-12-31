@@ -51,14 +51,11 @@
 #![forbid(unsafe_code)]
 
 use crate::util::fail;
-use std::{
-    collections::BTreeMap,
-    path::Path,
-};
+use std::{collections::BTreeMap, path::Path};
 
-use crate::util::{universal_newlines};
+use crate::util::pyrepr::repr_str;
+use crate::util::universal_newlines;
 use crate::util::{is_word, lstrip, strip};
-use crate::util::pyrepr::{repr_str};
 use regex::Regex;
 
 const SCRIPT: &str = "domains";
@@ -71,7 +68,9 @@ const ALLOWED: [(&str, &str, &str); 0] = [];
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Args { root: String }
+struct Args {
+    root: String,
+}
 
 #[derive(Debug, Clone)]
 struct Site {
@@ -91,7 +90,8 @@ struct Patterns {
 
 impl Patterns {
     fn new() -> Patterns {
-        let re = |pattern: &str| Regex::new(pattern).unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
+        let re =
+            |pattern: &str| Regex::new(pattern).unwrap_or_else(|e| fail(SCRIPT, &e.to_string()));
         Patterns {
             // A `str` literal (not `b"..."`, not `r"..."`) of the domain form: no escapes or
             // format braces but a trailing `\0`, ending in a version number.
@@ -129,8 +129,9 @@ impl Patterns {
 fn test_path(parts: &[String]) -> bool {
     let Some((name, dirs)) = parts.split_last() else { return false };
     let name = name.as_str();
-    dirs.iter().any(|part| TEST_DIRS.contains(&part.as_str()) || part.ends_with("_tests") || part.ends_with("_test"))
-        || TEST_FILES.contains(&name)
+    dirs.iter().any(|part| {
+        TEST_DIRS.contains(&part.as_str()) || part.ends_with("_tests") || part.ends_with("_test")
+    }) || TEST_FILES.contains(&name)
         || name.ends_with("_tests.rs")
         || name.ends_with("_test.rs")
 }
@@ -153,8 +154,10 @@ fn scan(p: &Patterns, root: &Path) -> Found {
     for parts in walk::rust_files(root, |_| false, SCRIPT) {
         let in_test_file = test_path(&parts);
         let full = parts.iter().fold(root.to_path_buf(), |path, part| path.join(part));
-        let text = universal_newlines(std::fs::read_to_string(&full)
-            .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", full.display()))));
+        let text = universal_newlines(
+            std::fs::read_to_string(&full)
+                .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", full.display()))),
+        );
         let lines: Vec<&str> = text.split('\n').collect();
         // From a `#[cfg(test)]` module on, the rest of the file is its tests (they come last);
         // a `#[cfg(test)]` on another item covers the item's first line.
@@ -162,7 +165,12 @@ fn scan(p: &Patterns, root: &Path) -> Found {
         let mut test_line: Option<usize> = None;
         for (at, line) in lines.iter().enumerate() {
             if line.contains("cfg(") && p.cfg_test.is_match(line) {
-                let following = lines.iter().skip(at + 1).find(|it| !strip(it).starts_with("#[")).copied().unwrap_or("");
+                let following = lines
+                    .iter()
+                    .skip(at + 1)
+                    .find(|it| !strip(it).starts_with("#["))
+                    .copied()
+                    .unwrap_or("");
                 if p.module.is_match(following) {
                     tests_from = tests_from.or(Some(at));
                 } else {
@@ -173,10 +181,15 @@ fn scan(p: &Patterns, root: &Path) -> Found {
             if lstrip(line).starts_with("//") {
                 continue;
             }
-            let test = in_test_file || tests_from.is_some_and(|from| at >= from) || test_line == Some(at);
+            let test =
+                in_test_file || tests_from.is_some_and(|from| at >= from) || test_line == Some(at);
             if line.contains("\"blaze") {
                 for domain in p.domains_in(line) {
-                    found.entry(domain.to_owned()).or_default().push(Site { path: parts.join("/"), line: at + 1, test });
+                    found.entry(domain.to_owned()).or_default().push(Site {
+                        path: parts.join("/"),
+                        line: at + 1,
+                        test,
+                    });
                 }
             }
             if !test {
@@ -186,7 +199,8 @@ fn scan(p: &Patterns, root: &Path) -> Found {
             }
             if !test && line.contains("\"BLAZE_") {
                 for name in envs_in(line) {
-                    envs.entry(name.to_owned()).or_insert_with(|| format!("{}:{}", parts.join("/"), at + 1));
+                    envs.entry(name.to_owned())
+                        .or_insert_with(|| format!("{}:{}", parts.join("/"), at + 1));
                 }
             }
         }
@@ -200,7 +214,9 @@ const SWITCHES: &str = "Switches that select a caching path";
 /// `text` when it is a variable's name, `BLAZE_` and then capitals, digits and `_`, at least one.
 fn env_name(text: &str) -> Option<&str> {
     let rest = text.strip_prefix("BLAZE_")?;
-    (!rest.is_empty() && rest.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')).then_some(text)
+    (!rest.is_empty()
+        && rest.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'))
+    .then_some(text)
 }
 
 /// Each `"BLAZE_..."` literal of `line` that is a variable's name whole.
@@ -226,7 +242,10 @@ fn env_problems(envs: &BTreeMap<String, String>, doc: &str) -> Vec<String> {
     for line in &lines {
         // A name is written alone or with the value that selects (`BLAZE_PURE=verify`).
         fn names(text: &str) -> Vec<&str> {
-            ticked(text).into_iter().filter_map(|it| env_name(it.split('=').next().unwrap_or(it))).collect()
+            ticked(text)
+                .into_iter()
+                .filter_map(|it| env_name(it.split('=').next().unwrap_or(it)))
+                .collect()
         }
         match cells(line) {
             Some(row) => {
@@ -261,10 +280,12 @@ fn env_problems(envs: &BTreeMap<String, String>, doc: &str) -> Vec<String> {
 /// Where the inventory is, from the root.
 const LEDGER: &str = "docs/plan/design/caches.md";
 /// The grains a cache's key may have, and those that have to be argued.
-const GRAINS: [&str; 8] = ["item", "file", "unit", "crate", "program", "checkout", "process", "none"];
+const GRAINS: [&str; 8] =
+    ["item", "file", "unit", "crate", "program", "checkout", "process", "none"];
 const COARSE: [&str; 4] = ["crate", "program", "checkout", "process"];
 /// The classes a use of a hasher that is not BLAKE3 may have.
-const CLASSES: [&str; 7] = ["identity", "probe", "required", "integrity", "random", "names", "unaudited"];
+const CLASSES: [&str; 7] =
+    ["identity", "probe", "required", "integrity", "random", "names", "unaudited"];
 /// The hashers that are not BLAKE3, as a line names them; FNV by its offset basis, as it is
 /// written by hand wherever it is used.
 const HASHERS: [&str; 5] = ["SipHasher", "DefaultHasher", "RandomState", "FxHasher", "AHasher"];
@@ -308,7 +329,8 @@ fn cells(line: &str) -> Option<Vec<&str>> {
 
 /// The lines of `doc` under the heading `## <head>`, up to the next `## `.
 fn section<'d>(doc: &'d str, head: &str) -> Option<Vec<&'d str>> {
-    let mut lines = doc.split('\n').skip_while(|it| strip(it).strip_prefix("## ").map(strip) != Some(head));
+    let mut lines =
+        doc.split('\n').skip_while(|it| strip(it).strip_prefix("## ").map(strip) != Some(head));
     lines.next()?;
     Some(lines.take_while(|it| !it.starts_with("## ")).collect())
 }
@@ -324,12 +346,15 @@ fn ledger_problems(
     let (Some(table), Some(listed), Some(hashes)) =
         (section(doc, "The caches"), section(doc, "Domains"), section(doc, "Hash functions"))
     else {
-        return vec![format!("{LEDGER} has no `## The caches`, `## Domains` or `## Hash functions` section")];
+        return vec![format!(
+            "{LEDGER} has no `## The caches`, `## Domains` or `## Hash functions` section"
+        )];
     };
     // The caches: a row's first cell is its name in backticks, its second its grain.
     let mut caches: BTreeMap<&str, ()> = BTreeMap::new();
     for row in table.iter().filter_map(|it| cells(it)) {
-        let (Some(name), Some(grain), Some(last)) = (row.first().and_then(|it| ticked(it).first().copied()), row.get(1), row.last())
+        let (Some(name), Some(grain), Some(last)) =
+            (row.first().and_then(|it| ticked(it).first().copied()), row.get(1), row.last())
         else {
             continue;
         };
@@ -355,7 +380,9 @@ fn ledger_problems(
         let names = ticked(line);
         let Some((cache, names)) = names.split_first() else { continue };
         if !caches.contains_key(cache) {
-            out.push(format!("{LEDGER}: \"Domains\" lists `{cache}`, which is no row of \"The caches\""));
+            out.push(format!(
+                "{LEDGER}: \"Domains\" lists `{cache}`, which is no row of \"The caches\""
+            ));
         }
         for name in names {
             let whole = match name.strip_prefix('=') {
@@ -363,7 +390,10 @@ fn ledger_problems(
                 None => format!("blaze v2 {name}"),
             };
             if let Some(other) = placed.insert(whole.clone(), *cache) {
-                out.push(format!("{LEDGER}: the domain {} is listed under `{other}` and under `{cache}`", repr_str(&whole)));
+                out.push(format!(
+                    "{LEDGER}: the domain {} is listed under `{other}` and under `{cache}`",
+                    repr_str(&whole)
+                ));
             }
         }
     }
@@ -393,7 +423,11 @@ fn ledger_problems(
     // The hashers: a row's first cell is a path in backticks, its third the class.
     let mut paths: Vec<(&str, bool, bool)> = Vec::new();
     for row in hashes.iter().filter_map(|it| cells(it)) {
-        let Some(path) = row.first().and_then(|it| ticked(it).first().copied()).filter(|it| it.starts_with("crates/")) else {
+        let Some(path) = row
+            .first()
+            .and_then(|it| ticked(it).first().copied())
+            .filter(|it| it.starts_with("crates/"))
+        else {
             continue;
         };
         let class = row.get(2).copied().unwrap_or("");
@@ -442,13 +476,16 @@ fn problems(p: &Patterns, root: &Path) -> (Vec<String>, usize) {
             out.extend(ledger_problems(&found, &hashers, &doc));
             out.extend(env_problems(&envs, &doc));
         }
-        Err(error) => out.push(format!("{LEDGER} could not be read ({error}): every hash domain is held to its row there")),
+        Err(error) => out.push(format!(
+            "{LEDGER} could not be read ({error}): every hash domain is held to its row there"
+        )),
     }
     // A BTreeMap is in the order Python's `sorted(found.items())` gives.
     for (domain, where_) in &found {
         let mut written: Vec<&Site> = where_.iter().filter(|it| !it.test).collect();
         if let Some((_, path, _)) = ALLOWED.iter().find(|(it, _, _)| *it == domain.as_str()) {
-            let others: Vec<&Site> = written.iter().copied().filter(|it| it.path != *path).collect();
+            let others: Vec<&Site> =
+                written.iter().copied().filter(|it| it.path != *path).collect();
             if others.len() == written.len() || others.is_empty() {
                 let shown = if written.is_empty() { "none".to_owned() } else { places(&written) };
                 out.push(format!(
@@ -472,7 +509,10 @@ fn problems(p: &Patterns, root: &Path) -> (Vec<String>, usize) {
     allowed.sort_unstable();
     for (domain, path, _) in allowed {
         if !found.contains_key(domain) {
-            out.push(format!("ALLOWED[{}] ({path}): no such literal is left; remove the entry", repr_str(domain)));
+            out.push(format!(
+                "ALLOWED[{}] ({path}): no such literal is left; remove the entry",
+                repr_str(domain)
+            ));
         }
     }
     (out, domain_count)
@@ -483,7 +523,8 @@ pub(crate) fn run_cli(args: &[String]) {
     let args = crate::util::json_input::<Args>(first, SCRIPT);
     let p = Patterns::new();
     // `Path(root).resolve()`.
-    let root = std::fs::canonicalize(&args.root).unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", args.root)));
+    let root = std::fs::canonicalize(&args.root)
+        .unwrap_or_else(|e| fail(SCRIPT, &format!("{}: {e}", args.root)));
     if !root.join("crates").is_dir() {
         fail(SCRIPT, &format!("{} has no crates/ directory", root.display()));
     }
@@ -495,7 +536,9 @@ pub(crate) fn run_cli(args: &[String]) {
         std::process::exit(1);
     }
     println!("{SCRIPT}: {count} hash domains, each written once outside tests");
-    println!("{SCRIPT}: each is under a cache of {LEDGER} with its grain, and each hasher that is not BLAKE3 has its class there");
+    println!(
+        "{SCRIPT}: each is under a cache of {LEDGER} with its grain, and each hasher that is not BLAKE3 has its class there"
+    );
 }
 
 pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
@@ -509,13 +552,20 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{BTreeMap, Patterns, Site, env_problems, envs_in, hasher_in, ledger_problems, stem};
+    use super::{
+        BTreeMap, Patterns, Site, env_problems, envs_in, hasher_in, ledger_problems, stem,
+    };
 
     /// A tree's domains for [`ledger_problems`]: each written once, outside tests.
     fn written(domains: &[&str]) -> BTreeMap<String, Vec<Site>> {
         domains
             .iter()
-            .map(|it| ((*it).to_owned(), vec![Site { path: "crates/a/src/lib.rs".to_owned(), line: 1, test: false }]))
+            .map(|it| {
+                (
+                    (*it).to_owned(),
+                    vec![Site { path: "crates/a/src/lib.rs".to_owned(), line: 1, test: false }],
+                )
+            })
             .collect()
     }
 
@@ -551,22 +601,53 @@ mod tests {
     fn each_planted_gap_is_one_problem_naming_it() {
         let table = hashers(&["crates/a/src/table.rs"]);
         let all = ["blaze v2 body key 1", "blaze frozen body 3", "blaze v2 image key 7"];
-        let one = |found: &BTreeMap<String, Vec<Site>>, table: &BTreeMap<String, (usize, &'static str)>, doc: &str, names: &str| {
+        let one = |found: &BTreeMap<String, Vec<Site>>,
+                   table: &BTreeMap<String, (usize, &'static str)>,
+                   doc: &str,
+                   names: &str| {
             let said = ledger_problems(found, table, doc);
             assert!(said.len() == 1 && said[0].contains(names), "{names}: {said:?}");
         };
         let mut new_key = all.to_vec();
         new_key.push("blaze v2 crate bodies key 1");
-        one(&written(&new_key), &table, DOC, "\'blaze v2 crate bodies key 1\' (crates/a/src/lib.rs:1) is in no row");
-        one(&written(&all), &table, &DOC.replace("| lane records |", "| |"), "`images` is keyed a crate and its last cell is empty");
-        one(&written(&all), &table, &DOC.replace("| item |", "| body |"), "`bodies` has the grain \'body\'");
+        one(
+            &written(&new_key),
+            &table,
+            DOC,
+            "\'blaze v2 crate bodies key 1\' (crates/a/src/lib.rs:1) is in no row",
+        );
+        one(
+            &written(&all),
+            &table,
+            &DOC.replace("| lane records |", "| |"),
+            "`images` is keyed a crate and its last cell is empty",
+        );
+        one(
+            &written(&all),
+            &table,
+            &DOC.replace("| item |", "| body |"),
+            "`bodies` has the grain \'body\'",
+        );
         one(&written(&all[..2]), &table, DOC, "`images` lists the domain \'blaze v2 image key\'");
-        one(&written(&all), &table, &DOC.replace("- `images`: `image key`", "- `images`: `image key`, `body key`"), "is listed under `bodies` and under `images`");
-        one(&written(&all), &hashers(&["crates/a/src/table.rs", "crates/b/src/key.rs"]), DOC, "crates/b/src/key.rs:3 names FNV-1a");
+        one(
+            &written(&all),
+            &table,
+            &DOC.replace("- `images`: `image key`", "- `images`: `image key`, `body key`"),
+            "is listed under `bodies` and under `images`",
+        );
+        one(
+            &written(&all),
+            &hashers(&["crates/a/src/table.rs", "crates/b/src/key.rs"]),
+            DOC,
+            "crates/b/src/key.rs:3 names FNV-1a",
+        );
         one(&written(&all), &hashers(&[]), DOC, "`crates/a/src/table.rs` covers no file");
         // A domain only tests write is held to no row.
         let mut tested = written(&all);
-        tested.insert("blaze v2 test only 1".to_owned(), vec![Site { path: "crates/a/src/tests.rs".to_owned(), line: 2, test: true }]);
+        tested.insert(
+            "blaze v2 test only 1".to_owned(),
+            vec![Site { path: "crates/a/src/tests.rs".to_owned(), line: 2, test: true }],
+        );
         assert_eq!(ledger_problems(&tested, &table, DOC), Vec::<String>::new());
     }
 
@@ -586,10 +667,21 @@ mod tests {
             let said = env_problems(envs, doc);
             assert!(said.len() == 1 && said[0].contains(names), "{names}: {said:?}");
         };
-        one(&tree(&["BLAZE_PAGES", "BLAZE_ITEMS", "BLAZE_HOME", "BLAZE_OLD_KEY"]), doc, "the variable `BLAZE_OLD_KEY` (crates/a/src/lib.rs:4) is not in");
-        one(&tree(&all), &doc.replace("| lane a, when measured |", "| |"), "the switch `BLAZE_PAGES` has no last cell");
+        one(
+            &tree(&["BLAZE_PAGES", "BLAZE_ITEMS", "BLAZE_HOME", "BLAZE_OLD_KEY"]),
+            doc,
+            "the variable `BLAZE_OLD_KEY` (crates/a/src/lib.rs:4) is not in",
+        );
+        one(
+            &tree(&all),
+            &doc.replace("| lane a, when measured |", "| |"),
+            "the switch `BLAZE_PAGES` has no last cell",
+        );
         one(&tree(&all[..2]), doc, "names `BLAZE_HOME`, which no file");
-        assert_eq!(envs_in(r#"var("BLAZE_HOME") == "BLAZE_home" || x == "BLAZE_" || y("BLAZE_A1_B")"#), ["BLAZE_HOME", "BLAZE_A1_B"]);
+        assert_eq!(
+            envs_in(r#"var("BLAZE_HOME") == "BLAZE_home" || x == "BLAZE_" || y("BLAZE_A1_B")"#),
+            ["BLAZE_HOME", "BLAZE_A1_B"]
+        );
     }
 
     /// What a line names: the std and third-party hashers by their type, FNV by its basis
@@ -608,9 +700,15 @@ mod tests {
     #[test]
     fn a_v2_domain_with_no_version_is_found() {
         let p = Patterns::new();
-        assert_eq!(p.domains_in(r#"Hasher::new("blaze v2 def map pages")"#), ["blaze v2 def map pages"]);
+        assert_eq!(
+            p.domains_in(r#"Hasher::new("blaze v2 def map pages")"#),
+            ["blaze v2 def map pages"]
+        );
         assert_eq!(p.domains_in(r#""blaze v2 goal 3 solver""#), ["blaze v2 goal 3 solver"]);
-        assert_eq!(p.domains_in(r#""blaze v2 <what> <n>" "blaze v2 {name}" "blaze other""#), Vec::<&str>::new());
+        assert_eq!(
+            p.domains_in(r#""blaze v2 <what> <n>" "blaze v2 {name}" "blaze other""#),
+            Vec::<&str>::new()
+        );
     }
 
     /// The refinement: `domains_in` finds what Python's `DOMAIN.finditer` finds, the lookbehind
@@ -618,10 +716,22 @@ mod tests {
     #[test]
     fn domains_are_found_as_python_finds_them() {
         let p = Patterns::new();
-        assert_eq!(p.domains_in(r#"Hasher::new("blaze v2 body code 1")"#), ["blaze v2 body code 1"]);
-        assert_eq!(p.domains_in(r#"b"blaze magic 1" r"blaze raw 2" x"blaze x 3""#), Vec::<&str>::new());
-        assert_eq!(p.domains_in(r#""blaze a 1\0", "blaze-b-2" "blaze {} 3""#), [r"blaze a 1\0", "blaze-b-2"]);
+        assert_eq!(
+            p.domains_in(r#"Hasher::new("blaze v2 body code 1")"#),
+            ["blaze v2 body code 1"]
+        );
+        assert_eq!(
+            p.domains_in(r#"b"blaze magic 1" r"blaze raw 2" x"blaze x 3""#),
+            Vec::<&str>::new()
+        );
+        assert_eq!(
+            p.domains_in(r#""blaze a 1\0", "blaze-b-2" "blaze {} 3""#),
+            [r"blaze a 1\0", "blaze-b-2"]
+        );
         assert_eq!(p.domains_in(r#""" "blaze q 1""#), ["blaze q 1"]);
-        assert_eq!(p.domains_in(r#"("blaze plane history 1" , "blaze plane history 1")"#), ["blaze plane history 1", "blaze plane history 1"]);
+        assert_eq!(
+            p.domains_in(r#"("blaze plane history 1" , "blaze plane history 1")"#),
+            ["blaze plane history 1", "blaze plane history 1"]
+        );
     }
 }

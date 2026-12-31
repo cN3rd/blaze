@@ -23,18 +23,24 @@
 use core::convert::Infallible;
 use core::fmt;
 
+use alloc::vec::Vec;
 use blaze_build_script::probe::Row;
 use blaze_build_script::probe_ask::{feature_rows, ships_rows};
 use blaze_ids::id::ContentId;
-use alloc::vec::Vec;
 use blaze_scope::lib_features::{LibFeatures, ScanError};
 use blaze_scope::resolve::{SourceTexts, Unread};
 
-use crate::lib_features_record::{self, FeatureKeyError, FeatureRecordError, FeatureRecordWhy, FeatureRecords, Phase, PhaseListing, ShelfTexts, features_key};
+use crate::lib_features_record::{
+    self, FeatureKeyError, FeatureRecordError, FeatureRecordWhy, FeatureRecords, Phase,
+    PhaseListing, ShelfTexts, features_key,
+};
 use crate::{Crate, Origin, Side, World};
 
 /// The toolchain crates the world holds for `side` (its sysroot's), by library name.
-pub fn shipped<'r, 'w: 'r>(world: &'r World<'w>, side: Side) -> impl Iterator<Item = &'w str> + Clone + 'r {
+pub fn shipped<'r, 'w: 'r>(
+    world: &'r World<'w>,
+    side: Side,
+) -> impl Iterator<Item = &'w str> + Clone + 'r {
     world.crates.iter().filter(move |krate| toolchain_of(krate, side)).map(|krate| krate.input.name)
 }
 
@@ -98,7 +104,9 @@ impl<E: fmt::Display> fmt::Display for FeatureTableError<'_, E> {
             FeatureTableError::Key(error) => write!(f, "{error}"),
             FeatureTableError::Unread(error) => write!(f, "library features: {error}"),
             FeatureTableError::Scan(error) => write!(f, "{error}"),
-            FeatureTableError::Store { key, why } => write!(f, "the library-features record {key:x}: the store: {why}"),
+            FeatureTableError::Store { key, why } => {
+                write!(f, "the library-features record {key:x}: the store: {why}")
+            }
             FeatureTableError::Record(error) => write!(f, "{error}"),
         }
     }
@@ -123,9 +131,10 @@ pub fn feature_table<'w, S: FeatureRecords>(
     triple: &'w str,
     tool: ContentId,
     records: &mut S,
-
 ) -> Result<Vec<Row>, FeatureTableError<'w, S::Error>> {
-    feature_table_by(world, side, triple, tool, records, |phases| scan_phases(world, phases, triple))
+    feature_table_by(world, side, triple, tool, records, |phases| {
+        scan_phases(world, phases, triple)
+    })
 }
 
 /// [`feature_table`] walking by `scan`: the seam by which a test shows a hit never walks.
@@ -144,7 +153,8 @@ pub(crate) fn feature_table_by<'w, S: FeatureRecords>(
     // listing actually has all and only the phases named by this key.
     let validate = |listed: &[PhaseListing<'_>]| -> Result<(), FeatureRecordError> {
         if listed.len() != phases.len() {
-            let count = u32::try_from(listed.len()).map_err(|_| FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
+            let count = u32::try_from(listed.len())
+                .map_err(|_| FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
             return Err(FeatureRecordError { key, why: FeatureRecordWhy::Phases { count } });
         }
         for (index, (row, phase)) in listed.iter().zip(phases.iter()).enumerate() {
@@ -183,7 +193,6 @@ pub(crate) fn scan_phases<'w>(
     world: &World<'w>,
     phases: &[Phase],
     triple: &'w str,
-
 ) -> Result<Vec<PhaseListing<'w>>, FeatureTableError<'w, Infallible>> {
     let texts = ShelfTexts::new(&world.texts);
     let mut features = LibFeatures::new();
@@ -208,7 +217,11 @@ pub(crate) fn scan_phases<'w>(
             // An unreadable probe takes precedence over a derived Missing or even success.
             texts.check_reads().map_err(FeatureTableError::Unread)?;
             if let Err(why) = scan {
-                return Err(FeatureTableError::Scan(ProbeTableError { triple, krate: krate.input.name, why }));
+                return Err(FeatureTableError::Scan(ProbeTableError {
+                    triple,
+                    krate: krate.input.name,
+                    why,
+                }));
             }
         }
         let listed = features.listed();
@@ -223,14 +236,27 @@ pub(crate) fn scan_phases<'w>(
 }
 
 /// Each phase's rows (`probe_ask::feature_rows`), in phase order.
-fn rows_of(key: ContentId, triple: &str, listed: &[PhaseListing<'_>]) -> Result<Vec<Row>, FeatureRecordError> {
-    let count = listed.iter().try_fold(listed.len(), |count, phase| {
-        count.checked_add(phase.declared.len())?.checked_add(phase.mentioned.len())
-    }).ok_or(FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
-    core::alloc::Layout::array::<Row>(count).map_err(|_| FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
+fn rows_of(
+    key: ContentId,
+    triple: &str,
+    listed: &[PhaseListing<'_>],
+) -> Result<Vec<Row>, FeatureRecordError> {
+    let count = listed
+        .iter()
+        .try_fold(listed.len(), |count, phase| {
+            count.checked_add(phase.declared.len())?.checked_add(phase.mentioned.len())
+        })
+        .ok_or(FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
+    core::alloc::Layout::array::<Row>(count)
+        .map_err(|_| FeatureRecordError { key, why: FeatureRecordWhy::TooLarge })?;
     let mut rows = crate::initial_vec(count);
     for phase in listed {
-        rows.extend_from_slice(&feature_rows(triple, phase.needs, &phase.declared, &phase.mentioned));
+        rows.extend_from_slice(&feature_rows(
+            triple,
+            phase.needs,
+            &phase.declared,
+            &phase.mentioned,
+        ));
     }
     Ok(rows)
 }
@@ -243,7 +269,6 @@ pub fn probe_table<'w, S: FeatureRecords>(
     triple: &'w str,
     tool: ContentId,
     records: &mut S,
-
 ) -> Result<Vec<Row>, FeatureTableError<'w, S::Error>> {
     let mut rows = pinned_table(triple, shipped(world, side));
     rows.extend_from_slice(&feature_table(world, side, triple, tool, records)?);
@@ -284,7 +309,6 @@ mod setup {
         /// Pre-opened command spawn setting (derived-fact pins) to share with native dependency
         /// build-script keying and execution; when `None`, opened here via `command_spawn_setting`.
         pub spawn: Option<SpawnSetting>,
-
     }
 
     /// Why the command's native runner is not open: the caller's own refusal, or the opening's.
@@ -326,7 +350,9 @@ mod setup {
         fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
             match self {
                 ScriptSetupError::Table(error) => write!(f, "the probe table: {error}"),
-                ScriptSetupError::Spawn(error) => write!(f, "the command's spawn setting (the derived facts' pins): {error}"),
+                ScriptSetupError::Spawn(error) => {
+                    write!(f, "the command's spawn setting (the derived facts' pins): {error}")
+                }
             }
         }
     }
@@ -346,8 +372,10 @@ mod setup {
             records: &mut S,
         ) -> Result<ScriptSetup<R>, ScriptSetupError<'w, S::Error>> {
             let ScriptSetupOpts { world, target, macro_target, native, spawn } = opts;
-            let table = probe_table(world, Side::Target, target, tool, records).map_err(ScriptSetupError::Table)?;
-            let macro_table = probe_table(world, Side::Macro, macro_target, tool, records).map_err(ScriptSetupError::Table)?;
+            let table = probe_table(world, Side::Target, target, tool, records)
+                .map_err(ScriptSetupError::Table)?;
+            let macro_table = probe_table(world, Side::Macro, macro_target, tool, records)
+                .map_err(ScriptSetupError::Table)?;
             let spawn = match spawn {
                 Some(existing) => existing,
                 None => command_spawn_setting(target).map_err(ScriptSetupError::Spawn)?,
@@ -356,7 +384,12 @@ mod setup {
                 Ok(opts) => NativeRun::new(opts).map_err(NativeRefused::Open),
                 Err(why) => Err(NativeRefused::Caller(why)),
             };
-            Ok(ScriptSetup { table: Arc::new(table), macro_table: Arc::new(macro_table), spawn: Arc::new(spawn), native })
+            Ok(ScriptSetup {
+                table: Arc::new(table),
+                macro_table: Arc::new(macro_table),
+                spawn: Arc::new(spawn),
+                native,
+            })
         }
     }
 }

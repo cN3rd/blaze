@@ -38,18 +38,8 @@ const AOS_HOT_TRAVERSAL: u8 = 0;
 // retaining full coverage of the outer traversals on pathological nesting.
 const MAX_ACTIVE_TRAVERSALS: usize = 64;
 
-const DEBUG_PRINT_MACROS: [&str; 10] = [
-    "println",
-    "print",
-    "eprintln",
-    "eprint",
-    "dbg",
-    "trace",
-    "debug",
-    "info",
-    "warn",
-    "error",
-];
+const DEBUG_PRINT_MACROS: [&str; 10] =
+    ["println", "print", "eprintln", "eprint", "dbg", "trace", "debug", "info", "warn", "error"];
 
 struct Traversal<'u> {
     at: usize,
@@ -80,7 +70,8 @@ impl<'u> Stream<'u> {
     pub(crate) fn token(&mut self, view: &View<'u, '_>, sink: &mut Sink<'_>, i: usize) {
         while self.loops.last().is_some_and(|entry| i >= entry.close) {
             let Some(entry) = self.loops.pop() else { break };
-            if !entry.invalid && entry.field.is_some()
+            if !entry.invalid
+                && entry.field.is_some()
                 && !(entry.saw_debug_print && entry.top_semis <= 1)
             {
                 sink.report(view.span(entry.at, entry.open - 1), AOS_HOT_TRAVERSAL);
@@ -99,16 +90,25 @@ impl<'u> Stream<'u> {
                 }
                 entry.observe(view, i);
             }
-            if self.loops.len() < MAX_ACTIVE_TRAVERSALS && super::func_scan::is_for_loop_start(view, i) {
+            if self.loops.len() < MAX_ACTIVE_TRAVERSALS
+                && super::func_scan::is_for_loop_start(view, i)
+            {
                 let Some((name, open, close)) = match_slice_for_loop(view, i) else { return };
                 if is_locally_allowed(view, i, "aos_hot_traversal") {
                     return;
                 }
-                { 
+                {
                     let traversal = Traversal {
-                        at: i, open, close, next: open + 1, name,
-                        field: None, invalid: false, saw_debug_print: false,
-                        top_semis: 0, brace_depth: 0,
+                        at: i,
+                        open,
+                        close,
+                        next: open + 1,
+                        name,
+                        field: None,
+                        invalid: false,
+                        saw_debug_print: false,
+                        top_semis: 0,
+                        brace_depth: 0,
                     };
                     self.loops.push(traversal);
                 }
@@ -127,16 +127,24 @@ impl<'u> Traversal<'u> {
         } else if self.brace_depth == 0 && view.punct(i, b';') {
             self.top_semis += 1;
         }
-        if !tok.after_dot() && i + 1 < self.close && view.punct(i + 1, b'!')
+        if !tok.after_dot()
+            && i + 1 < self.close
+            && view.punct(i + 1, b'!')
             && view.ident(i).is_some_and(|mac| DEBUG_PRINT_MACROS.contains(&mac))
         {
             self.saw_debug_print = true;
         }
-        if tok.after_dot() || tok.after_colons() || tok.is_decl_name() || !view.is_ident(i, self.name) {
+        if tok.after_dot()
+            || tok.after_colons()
+            || tok.is_decl_name()
+            || !view.is_ident(i, self.name)
+        {
             return;
         }
         if (i > self.open + 1 && matches!(view.ident(i - 1), Some("let" | "mut")))
-            || i + 2 >= self.close || !view.punct(i + 1, b'.') || view.pair(i + 1, b'.', b'.')
+            || i + 2 >= self.close
+            || !view.punct(i + 1, b'.')
+            || view.pair(i + 1, b'.', b'.')
             || matches!(view.ident(i + 2), Some("match" | "await"))
             || (i + 3 < self.close && (view.punct(i + 3, b'(') || view.colons(i + 3)))
         {
@@ -217,11 +225,12 @@ fn is_slice_iter_expr(view: &View<'_, '_>, from: usize, to: usize) -> bool {
     false
 }
 
-
 #[cfg(test)]
 mod tests {
     use crate::rules::tests::{FILE, found, message, none};
-    use crate::{Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint};
+    use crate::{
+        Findings, Level, RootMarks, Rule, RuleSet, Scope, Step, Template, TestBits, Unit, lint,
+    };
 
     const R: Rule = Rule::AosHotTraversal;
 
@@ -245,16 +254,25 @@ mod tests {
     #[test]
     fn flags_single_field_aos_traversals() {
         assert!(
-            found(R, "fn total_mass(ps: &[Particle]) -> f32 { let mut m = 0.0; for p in ps.iter() { m += p.mass; } m }", FILE)
-                == [("aos-hot-traversal", "for p in ps.iter()")]
+            found(
+                R,
+                "fn total_mass(ps: &[Particle]) -> f32 { let mut m = 0.0; for p in ps.iter() { m += p.mass; } m }",
+                FILE
+            ) == [("aos-hot-traversal", "for p in ps.iter()")]
         );
         assert!(
-            found(R, "fn sum_x(ps: &[Particle]) -> f32 { let mut s = 0.0; for p in &ps { s += p.pos.x + p.pos.y; } s }", FILE)
-                == [("aos-hot-traversal", "for p in &ps")]
+            found(
+                R,
+                "fn sum_x(ps: &[Particle]) -> f32 { let mut s = 0.0; for p in &ps { s += p.pos.x + p.pos.y; } s }",
+                FILE
+            ) == [("aos-hot-traversal", "for p in &ps")]
         );
         assert!(
-            found(R, "fn scale(ps: &mut [Particle]) { for p in ps.iter_mut() { p.weight *= 2.0; } }", FILE)
-                == [("aos-hot-traversal", "for p in ps.iter_mut()")]
+            found(
+                R,
+                "fn scale(ps: &mut [Particle]) { for p in ps.iter_mut() { p.weight *= 2.0; } }",
+                FILE
+            ) == [("aos-hot-traversal", "for p in ps.iter_mut()")]
         );
 
         let src = "fn f(ps: &[Particle]) { for p in ps.iter() { use_val(p.weight); } }";

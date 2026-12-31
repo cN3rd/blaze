@@ -28,16 +28,23 @@ fn malformed_edges_and_noncanonical_dyn_predicates_are_rejected() {
         Err(TypeNameError::NotGround { .. })
     ));
     let mut g = PortableTys::new();
-    let Ok(principal) = g.intern(PNode::ExTrait(ITERATOR, List::EMPTY)) else { panic!("intern principal") };
+    let Ok(principal) = g.intern(PNode::ExTrait(ITERATOR, List::EMPTY)) else {
+        panic!("intern principal")
+    };
     let Ok(auto) = g.intern(PNode::ExAuto(SEND)) else { panic!("intern auto") };
     let Ok(term) = g.intern(PNode::Bool) else { panic!("intern term") };
-    let Ok(binding) = g.intern(PNode::ExProj { trait_: ITERATOR, name: ITEM, args: List::EMPTY, term }) else {
+    let Ok(binding) =
+        g.intern(PNode::ExProj { trait_: ITERATOR, name: ITEM, args: List::EMPTY, term })
+    else {
         panic!("intern binding");
     };
     for pair in [[principal, principal], [auto, binding], [auto, principal]] {
         let Ok(args) = g.intern_list(&pair) else { panic!("intern args") };
         let Ok(ty) = g.intern(PNode::Dynamic(args)) else { panic!("intern ty") };
-        assert!(matches!(type_name_text(g.view(), ty, &Paths), Err(TypeNameError::NotGround { .. })));
+        assert!(matches!(
+            type_name_text(g.view(), ty, &Paths),
+            Err(TypeNameError::NotGround { .. })
+        ));
     }
 }
 
@@ -103,7 +110,9 @@ fn type_names_print_full_paths_and_arguments() {
     let Ok(one_l) = g.intern_list(&[u8_]) else { panic!("intern one_l") };
     let Ok(one) = g.intern(PNode::Tuple(one_l)) else { panic!("intern one") };
     let Ok(f_l) = g.intern_list(&[u8_, u8_]) else { panic!("intern f_l") };
-    let Ok(fn_ptr) = g.intern(PNode::FnPtr(f_l, FnPtrHeader::RUST)) else { panic!("intern fn_ptr") };
+    let Ok(fn_ptr) = g.intern(PNode::FnPtr(f_l, FnPtrHeader::RUST)) else {
+        panic!("intern fn_ptr")
+    };
     let Ok(unit_l) = g.intern_list(&[unit]) else { panic!("intern unit_l") };
     let Some(c_unsafe) = FnPtrHeader::from_bits(0x81) else { panic!("invalid unsafe C header") };
     let Ok(c_fn) = g.intern(PNode::FnPtr(unit_l, c_unsafe)) else { panic!("intern c_fn") };
@@ -111,11 +120,14 @@ fn type_names_print_full_paths_and_arguments() {
     let Ok(send) = g.intern(PNode::ExAuto(SEND)) else { panic!("intern send") };
     let Ok(dyn_debug) = g.dynamic(&[debug, send]) else { panic!("intern dyn_debug") };
     let Ok(iter) = g.intern(PNode::ExTrait(ITERATOR, List::EMPTY)) else { panic!("intern iter") };
-    let Ok(item) = g.intern(PNode::ExProj { trait_: ITERATOR, name: ITEM, args: List::EMPTY, term: u8_ }) else {
+    let Ok(item) =
+        g.intern(PNode::ExProj { trait_: ITERATOR, name: ITEM, args: List::EMPTY, term: u8_ })
+    else {
         panic!("intern item");
     };
     let Ok(dyn_iter) = g.dynamic(&[iter, item]) else { panic!("intern dyn_iter") };
-    let Ok(closure) = g.intern(PNode::Closure { owner: MAIN, ordinal: 0, args: List::EMPTY }) else {
+    let Ok(closure) = g.intern(PNode::Closure { owner: MAIN, ordinal: 0, args: List::EMPTY })
+    else {
         panic!("intern closure");
     };
     let Ok(arr3) = g.intern(PNode::Array(i8_, three)) else { panic!("intern arr3") };
@@ -159,7 +171,9 @@ fn supertrait_projection_passes_declaring_trait_to_assoc_type_name() {
     let Ok(one_u8) = g.intern(PNode::Tuple(one_u8_l)) else { panic!("intern one_u8") };
     let Ok(fn_args) = g.intern_list(&[one_u8]) else { panic!("intern fn_args") };
     let Ok(fn_tr) = g.intern(PNode::ExTrait(FN, fn_args)) else { panic!("intern fn_tr") };
-    let Ok(out_proj) = g.intern(PNode::ExProj { trait_: FN_ONCE, name: OUTPUT, args: List::EMPTY, term: u16_ }) else {
+    let Ok(out_proj) =
+        g.intern(PNode::ExProj { trait_: FN_ONCE, name: OUTPUT, args: List::EMPTY, term: u16_ })
+    else {
         panic!("intern out_proj");
     };
     let Ok(send) = g.intern(PNode::ExAuto(SEND)) else { panic!("intern send") };
@@ -167,7 +181,9 @@ fn supertrait_projection_passes_declaring_trait_to_assoc_type_name() {
     let Ok(dyn_fn) = g.dynamic(&[fn_tr, out_proj, send, sync]) else { panic!("intern dyn_fn") };
 
     // Missing assoc name on wrong declaring trait (FN instead of FN_ONCE) must refuse naming both.
-    let Ok(bad_proj) = g.intern(PNode::ExProj { trait_: FN, name: OUTPUT, args: List::EMPTY, term: u16_ }) else {
+    let Ok(bad_proj) =
+        g.intern(PNode::ExProj { trait_: FN, name: OUTPUT, args: List::EMPTY, term: u16_ })
+    else {
         panic!("intern bad_proj");
     };
     let Ok(dyn_bad) = g.dynamic(&[fn_tr, bad_proj, send, sync]) else { panic!("intern dyn_bad") };
@@ -192,7 +208,10 @@ fn supertrait_projection_passes_declaring_trait_to_assoc_type_name() {
         Err(err) => panic!("print type name: {err:?}"),
     };
     assert_eq!(saw.get(), Some((FN_ONCE, OUTPUT)));
-    assert_eq!(got.as_str(), "dyn core::ops::function::Fn<(u8,), Output = u16> + core::marker::Send + core::marker::Sync");
+    assert_eq!(
+        got.as_str(),
+        "dyn core::ops::function::Fn<(u8,), Output = u16> + core::marker::Send + core::marker::Sync"
+    );
     assert!(matches!(
         type_name_text(view, dyn_bad, &Paths),
         Err(TypeNameError::NoName { trait_: FN, name: OUTPUT })

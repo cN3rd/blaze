@@ -6,10 +6,13 @@
 
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{
-    AmbiguityKind, Binding, BindingState, CallShape, Def, DefKind, Edition, MacroShapes, Origin, ProcKind, Visibility,
+    AmbiguityKind, Binding, BindingState, CallShape, Def, DefKind, Edition, MacroShapes, Origin,
+    ProcKind, Visibility,
 };
 
-use crate::asked::{CrateFacts, facts_digest, lookup_digest, macro_digest, name_digest, shadow_digest};
+use crate::asked::{
+    CrateFacts, facts_digest, lookup_digest, macro_digest, name_digest, shadow_digest,
+};
 use crate::read::NameAnswer;
 use crate::resolve::DepFailure;
 use crate::scope_record::Reaches;
@@ -41,25 +44,46 @@ fn attr_shapes() -> MacroShapes {
 
 /// A `Found` answer with one field replaced by `f`.
 fn found(f: impl FnOnce(&mut Def, &mut Visibility, &mut BindingState, &mut Origin)) -> NameAnswer {
-    let (mut def, mut vis, mut state, mut origin) = (Def::module(k(1)), Visibility::Public, BindingState::Determined, Origin::Declared);
+    let (mut def, mut vis, mut state, mut origin) =
+        (Def::module(k(1)), Visibility::Public, BindingState::Determined, Origin::Declared);
     f(&mut def, &mut vis, &mut state, &mut origin);
     NameAnswer::Found { def, vis, state, origin }
 }
 
 fn binding(f: impl FnOnce(&mut Binding)) -> Result<Option<Binding>, DepFailure> {
-    let mut b = Binding { def: Def::module(k(1)), vis: Visibility::Public, origin: Origin::Declared, expansion: 0, state: BindingState::Determined };
+    let mut b = Binding {
+        def: Def::module(k(1)),
+        vis: Visibility::Public,
+        origin: Origin::Declared,
+        expansion: 0,
+        state: BindingState::Determined,
+    };
     f(&mut b);
     Ok(Some(b))
 }
 
 fn mac(f: impl FnOnce(&mut MacroSrc<'static>)) -> Option<MacroSrc<'static>> {
-    let mut m = MacroSrc { name: "m", body: MacroBody::Rules("a"), module: k(1), export: false, local_inner: false, dollar_crate: None };
+    let mut m = MacroSrc {
+        name: "m",
+        body: MacroBody::Rules("a"),
+        module: k(1),
+        export: false,
+        local_inner: false,
+        dollar_crate: None,
+    };
     f(&mut m);
     Some(m)
 }
 
 fn facts(f: impl FnOnce(&mut CrateFacts<'static>)) -> CrateFacts<'static> {
-    let mut c = CrateFacts { key: ck(1), root: k(1), name: "c", edition: Edition::E2021, proc_key: None, reaches: Reaches::Keys(&[]) };
+    let mut c = CrateFacts {
+        key: ck(1),
+        root: k(1),
+        name: "c",
+        edition: Edition::E2021,
+        proc_key: None,
+        reaches: Reaches::Keys(&[]),
+    };
     f(&mut c);
     c
 }
@@ -67,7 +91,8 @@ fn facts(f: impl FnOnce(&mut CrateFacts<'static>)) -> CrateFacts<'static> {
 /// Every answer below must produce a distinct digest.
 #[test]
 fn answer_digests_differ_in_every_field_and_every_variant() {
-    let base_reaches: &'static [CrateItemKey] = &[CrateItemKey(ContentId([2; 32])), CrateItemKey(ContentId([3; 32]))];
+    let base_reaches: &'static [CrateItemKey] =
+        &[CrateItemKey(ContentId([2; 32])), CrateItemKey(ContentId([3; 32]))];
     let digests = [
         // NameAnswer: both variants, and each field of `Found` (each choice of each enum field).
         name_digest(&NameAnswer::Absent),
@@ -82,7 +107,9 @@ fn answer_digests_differ_in_every_field_and_every_variant() {
         name_digest(&found(|_, v, _, _| *v = Visibility::Crate(ck(2)))),
         name_digest(&found(|_, v, _, _| *v = Visibility::Restricted(k(1)))),
         name_digest(&found(|_, _, s, _| *s = BindingState::Ambiguous(AmbiguityKind::GlobVsGlob))),
-        name_digest(&found(|_, _, s, _| *s = BindingState::Ambiguous(AmbiguityKind::GlobVsExpanded))),
+        name_digest(&found(|_, _, s, _| {
+            *s = BindingState::Ambiguous(AmbiguityKind::GlobVsExpanded)
+        })),
         name_digest(&found(|_, _, _, o| *o = Origin::Import)),
         // A lookup's `Option<Binding>`: none, and each field of the binding.
         lookup_digest(Ok(None)),
@@ -133,11 +160,31 @@ fn answer_digests_differ_in_every_field_and_every_variant() {
         lookup_digest(Err(DepFailure::NotRead(k(1)))),
         lookup_digest(Err(DepFailure::NotRead(k(2)))),
         lookup_digest(Err(DepFailure::Unbounded)),
-        lookup_digest(Err(DepFailure::Refused { module: k(1), call: k(2), why: blaze_surface::RefusedWhy::Expansion })),
-        lookup_digest(Err(DepFailure::Refused { module: k(3), call: k(2), why: blaze_surface::RefusedWhy::Expansion })),
-        lookup_digest(Err(DepFailure::Refused { module: k(1), call: k(3), why: blaze_surface::RefusedWhy::Expansion })),
-        lookup_digest(Err(DepFailure::Refused { module: k(1), call: k(2), why: blaze_surface::RefusedWhy::UnknownEnv })),
-        lookup_digest(Err(DepFailure::Refused { module: k(1), call: k(2), why: blaze_surface::RefusedWhy::BuildScriptOutputs })),
+        lookup_digest(Err(DepFailure::Refused {
+            module: k(1),
+            call: k(2),
+            why: blaze_surface::RefusedWhy::Expansion,
+        })),
+        lookup_digest(Err(DepFailure::Refused {
+            module: k(3),
+            call: k(2),
+            why: blaze_surface::RefusedWhy::Expansion,
+        })),
+        lookup_digest(Err(DepFailure::Refused {
+            module: k(1),
+            call: k(3),
+            why: blaze_surface::RefusedWhy::Expansion,
+        })),
+        lookup_digest(Err(DepFailure::Refused {
+            module: k(1),
+            call: k(2),
+            why: blaze_surface::RefusedWhy::UnknownEnv,
+        })),
+        lookup_digest(Err(DepFailure::Refused {
+            module: k(1),
+            call: k(2),
+            why: blaze_surface::RefusedWhy::BuildScriptOutputs,
+        })),
     ];
     for (i, a) in digests.iter().enumerate() {
         for (j, b) in digests.iter().enumerate().skip(i + 1) {
@@ -146,16 +193,35 @@ fn answer_digests_differ_in_every_field_and_every_variant() {
     }
 
     // A set held in another order, or with a repeat, digests as the sorted set.
-    let shuffled: &'static [CrateItemKey] = &[CrateItemKey(ContentId([3; 32])), CrateItemKey(ContentId([2; 32]))];
-    let repeated: &'static [CrateItemKey] =
-        &[CrateItemKey(ContentId([3; 32])), CrateItemKey(ContentId([2; 32])), CrateItemKey(ContentId([3; 32]))];
+    let shuffled: &'static [CrateItemKey] =
+        &[CrateItemKey(ContentId([3; 32])), CrateItemKey(ContentId([2; 32]))];
+    let repeated: &'static [CrateItemKey] = &[
+        CrateItemKey(ContentId([3; 32])),
+        CrateItemKey(ContentId([2; 32])),
+        CrateItemKey(ContentId([3; 32])),
+    ];
     let sorted = facts_digest(facts(|c| c.reaches = Reaches::Keys(base_reaches)));
-    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Keys(shuffled))), sorted, "reaches in another order digests otherwise");
-    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Keys(repeated))), sorted, "reaches with a repeat digests otherwise");
+    assert_eq!(
+        facts_digest(facts(|c| c.reaches = Reaches::Keys(shuffled))),
+        sorted,
+        "reaches in another order digests otherwise"
+    );
+    assert_eq!(
+        facts_digest(facts(|c| c.reaches = Reaches::Keys(repeated))),
+        sorted,
+        "reaches with a repeat digests otherwise"
+    );
     // The record's form (32-byte words read in place) digests as the working form's keys.
     let words: &'static [[u8; 32]] = &[[3; 32], [2; 32]];
-    assert_eq!(facts_digest(facts(|c| c.reaches = Reaches::Words(words))), sorted, "reaches read in place digest otherwise");
+    assert_eq!(
+        facts_digest(facts(|c| c.reaches = Reaches::Words(words))),
+        sorted,
+        "reaches read in place digest otherwise"
+    );
     // Equal answers built apart digest equal (no address or arena enters the digest).
     assert_eq!(name_digest(&found(|_, _, _, o| *o = Origin::Import)), digests[13]);
-    assert_eq!(macro_digest(mac(|m| m.body = MacroBody::Rules(core::str::from_utf8(b"b").unwrap_or("")))), digests[27]);
+    assert_eq!(
+        macro_digest(mac(|m| m.body = MacroBody::Rules(core::str::from_utf8(b"b").unwrap_or("")))),
+        digests[27]
+    );
 }

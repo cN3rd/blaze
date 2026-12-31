@@ -1,32 +1,32 @@
 use crate::grammar::types::type_;
 
 use super::{
-    EXPR_FIRST, Restrictions, at_record_value, expr, expr_block_contents, expr_bp,
-    expr_let, expr_no_struct, match_arm_expr, path_expr, record_expr_field_list,
-};
-use crate::grammar::{
-    BlockLike, CompletedMarker, Marker, PATH_NAME_REF_KINDS, Parser, Sink, SyntaxKind, TokenSet,
-    attributes, error_block, lifetime, name_any_identifier, name_ref_mod_path,
-    name_ref_mod_path_or_index, opt_ret_type, params, paths, patterns, types,
+    EXPR_FIRST, Restrictions, at_record_value, expr, expr_block_contents, expr_bp, expr_let,
+    expr_no_struct, match_arm_expr, path_expr, record_expr_field_list,
 };
 use crate::SyntaxKind::{
     AMP, ARRAY_EXPR, ASM_CLOBBER_ABI, ASM_CONST, ASM_DIR_SPEC, ASM_EXPR, ASM_KW, ASM_LABEL,
     ASM_OPERAND_EXPR, ASM_OPERAND_NAMED, ASM_OPTION, ASM_OPTIONS, ASM_REG_OPERAND, ASM_REG_SPEC,
     ASM_SYM, ASYNC_KW, ATT_SYNTAX_KW, BANG, BECOME_EXPR, BECOME_KW, BIKESHED_KW, BLOCK_EXPR,
-    BREAK_EXPR, BREAK_KW, BUILTIN_KW, BYTE, BYTE_STRING, CFG_KW, CFG_PRED_EXPR, CHAR,
+    BREAK_EXPR, BREAK_KW, BUILTIN_KW, BYTE, BYTE_STRING, C_STRING, CFG_KW, CFG_PRED_EXPR, CHAR,
     CLOBBER_ABI_KW, CLOSURE_EXPR, COLON, COLON2, COMMA, CONST_KW, CONTINUE_EXPR, CONTINUE_KW,
-    C_STRING, DOT, DOT2, DOT2EQ, DO_KW, ELSE_KW, EOF, EQ, ERRDEFER_EXPR,
-    ERRDEFER_KW, ERROR, FALSE_KW, FAT_ARROW, FLOAT_NUMBER, FORMAT_ARGS_ARG, FORMAT_ARGS_EXPR,
-    FORMAT_ARGS_KW, FOR_EXPR, FOR_KW, GEN_KW, GLOBAL_ASM_KW, IDENT, IF_EXPR, IF_KW,
-    INCLUDE_BYTES_EXPR, INCLUDE_BYTES_KW, INLATEOUT_KW, INLINE_KW, INOUT_KW, INT_NUMBER,
-    IN_KW, LABEL, LABEL_KW, LATEOUT_KW, LET_EXPR, LET_KW, LIFETIME_IDENT, LITERAL, LOOP_EXPR,
-    LOOP_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, MATCH_ARM, MATCH_ARM_LIST, MATCH_EXPR, MATCH_GUARD,
-    MATCH_KW, MAY_UNWIND_KW, MINUS, MOVE_KW, NAKED_ASM_KW, NAME_REF, NOMEM_KW, NORETURN_KW,
-    NOSTACK_KW, OFFSET_OF_EXPR, OFFSET_OF_KW, OPTIONS_KW, OUT_KW, PAREN_EXPR, PIPE,
-    POUND, PRESERVES_FLAGS_KW, PURE_KW, RAW_KW, READONLY_KW, RECORD_EXPR, REGEX_STRING,
-    RETURN_EXPR, RETURN_KW, R_ANGLE, R_BRACK, R_CURLY, R_PAREN, SEMICOLON, STAR, STATIC_KW,
-    STMT_LIST, STRING, SYM_KW, TRUE_KW, TRY_BLOCK_MODIFIER, TRY_KW, TUPLE_EXPR, UNDERSCORE,
-    UNDERSCORE_EXPR, UNSAFE_BINDER_CAST_EXPR, UNSAFE_KW, UNWRAP_BINDER_KW, WHILE_EXPR, WHILE_KW, WRAP_BINDER_KW, YEET_EXPR, YEET_KW, YIELD_EXPR, YIELD_KW,
+    DO_KW, DOT, DOT2, DOT2EQ, ELSE_KW, EOF, EQ, ERRDEFER_EXPR, ERRDEFER_KW, ERROR, FALSE_KW,
+    FAT_ARROW, FLOAT_NUMBER, FOR_EXPR, FOR_KW, FORMAT_ARGS_ARG, FORMAT_ARGS_EXPR, FORMAT_ARGS_KW,
+    GEN_KW, GLOBAL_ASM_KW, IDENT, IF_EXPR, IF_KW, IN_KW, INCLUDE_BYTES_EXPR, INCLUDE_BYTES_KW,
+    INLATEOUT_KW, INLINE_KW, INOUT_KW, INT_NUMBER, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, LABEL,
+    LABEL_KW, LATEOUT_KW, LET_EXPR, LET_KW, LIFETIME_IDENT, LITERAL, LOOP_EXPR, LOOP_KW, MATCH_ARM,
+    MATCH_ARM_LIST, MATCH_EXPR, MATCH_GUARD, MATCH_KW, MAY_UNWIND_KW, MINUS, MOVE_KW, NAKED_ASM_KW,
+    NAME_REF, NOMEM_KW, NORETURN_KW, NOSTACK_KW, OFFSET_OF_EXPR, OFFSET_OF_KW, OPTIONS_KW, OUT_KW,
+    PAREN_EXPR, PIPE, POUND, PRESERVES_FLAGS_KW, PURE_KW, R_ANGLE, R_BRACK, R_CURLY, R_PAREN,
+    RAW_KW, READONLY_KW, RECORD_EXPR, REGEX_STRING, RETURN_EXPR, RETURN_KW, SEMICOLON, STAR,
+    STATIC_KW, STMT_LIST, STRING, SYM_KW, TRUE_KW, TRY_BLOCK_MODIFIER, TRY_KW, TUPLE_EXPR,
+    UNDERSCORE, UNDERSCORE_EXPR, UNSAFE_BINDER_CAST_EXPR, UNSAFE_KW, UNWRAP_BINDER_KW, WHILE_EXPR,
+    WHILE_KW, WRAP_BINDER_KW, YEET_EXPR, YEET_KW, YIELD_EXPR, YIELD_KW,
+};
+use crate::grammar::{
+    BlockLike, CompletedMarker, Marker, PATH_NAME_REF_KINDS, Parser, Sink, SyntaxKind, TokenSet,
+    attributes, error_block, lifetime, name_any_identifier, name_ref_mod_path,
+    name_ref_mod_path_or_index, opt_ret_type, params, paths, patterns, types,
 };
 
 // test expr_literals
@@ -872,17 +872,11 @@ fn errdefer_expr<S: Sink>(p: &mut Parser<'_, S>) -> (CompletedMarker, BlockLike)
     (m.complete(p, ERRDEFER_EXPR), blocklike)
 }
 
-
-
 /// Lexical numeric contract block under `#![blaze::numeric]`:
 /// - `with numeric(acc = f32, reassociate, fast_exp = ulp(2)) { ... }`
 
-
 /// Comma-separated `[i: M, j: N]` index-binder list for pure parallel comprehensions
 /// (`for [i: M, j: N] { ... }`) and algebraic reductions (`sum[k: K](...)`).
-
-
-
 
 /// Structured compute binder expression under `#![blaze::compute]`:
 /// - Algebraic reductions: `sum[k: K](a[i, k] * b[k, j])`, `max[j: N](scores[j])`,
@@ -892,10 +886,8 @@ fn errdefer_expr<S: Sink>(p: &mut Parser<'_, S>) -> (CompletedMarker, BlockLike)
 /// - Structured stencil / spectral field comprehensions:
 ///   `stencil [x: W, z: H] { ... }`
 
-
 /// Multi-index tensor access under `#![blaze::compute]` (`a[i, k]`, `q[h, i, d]`); single-index
 /// accesses (`a[i]`) produce the exact same `INDEX_EXPR` tree as plain Rust.
-
 
 // test for_expr
 // fn foo() {

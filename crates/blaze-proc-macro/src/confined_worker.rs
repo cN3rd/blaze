@@ -24,18 +24,20 @@ use std::{
 };
 use std::{path::PathBuf, time::Duration};
 
-#[cfg(unix)]
-use parking_lot::Mutex;
 #[cfg(any(unix, test))]
 #[cfg(any(unix, test))]
 #[cfg(unix)]
-
 use crate::host::CallContext;
 #[cfg(unix)]
 use crate::{
-    host::{BlazePmHostCallbacks, NativeExpandFn, dispatch_from_host, handle_comptime_frame, output_from_host},
+    host::{
+        BlazePmHostCallbacks, NativeExpandFn, dispatch_from_host, handle_comptime_frame,
+        output_from_host,
+    },
     vfs::Stop,
 };
+#[cfg(unix)]
+use parking_lot::Mutex;
 
 /// Inherited Unix stream socket FD shared with `comptime_script::COMPTIME_FD` (4).
 pub const PM_WORKER_FD: u32 = 4;
@@ -98,18 +100,23 @@ pub enum SandboxError {
 impl fmt::Display for SandboxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SandboxError::UnsupportedPlatform { os } => write!(
-                f,
-                "proc-macro worker FD protocol is unsupported on `{os}`"
-            ),
+            SandboxError::UnsupportedPlatform { os } => {
+                write!(f, "proc-macro worker FD protocol is unsupported on `{os}`")
+            }
             SandboxError::WorkerExe { module, why } => {
-                write!(f, "proc-macro worker executable for `{module}` could not be resolved: {why}")
+                write!(
+                    f,
+                    "proc-macro worker executable for `{module}` could not be resolved: {why}"
+                )
             }
             SandboxError::ModulePath { module, why } => {
                 write!(f, "proc-macro module path for `{module}` could not be canonicalized: {why}")
             }
             SandboxError::Socket { module, op, errno } => {
-                write!(f, "proc-macro worker socketpair `{op}` for `{module}` failed (errno {errno})")
+                write!(
+                    f,
+                    "proc-macro worker socketpair `{op}` for `{module}` failed (errno {errno})"
+                )
             }
             SandboxError::Spawn { module, why } => {
                 write!(f, "failed to spawn proc-macro worker for `{module}`: {why}")
@@ -221,12 +228,12 @@ impl WorkerTag {
 /// Encodes one framed message `[body_len: u32 LE][tag: u8][payload...]` where `body_len = 1 + payload.len()`.
 #[cfg(any(unix, test))]
 fn encode_frame(tag: u8, payload: &[u8]) -> Result<Vec<u8>, String> {
-    let body_len = payload
-        .len()
-        .checked_add(1)
-        .filter(|&n| n <= MAX_FRAME_BYTES)
-        .ok_or_else(|| format!("IPC frame payload of {} bytes exceeds limit {MAX_FRAME_BYTES}", payload.len()))?;
-    let body_len_u32 = u32::try_from(body_len).map_err(|e| format!("IPC frame length {body_len} exceeds u32: {e}"))?;
+    let body_len =
+        payload.len().checked_add(1).filter(|&n| n <= MAX_FRAME_BYTES).ok_or_else(|| {
+            format!("IPC frame payload of {} bytes exceeds limit {MAX_FRAME_BYTES}", payload.len())
+        })?;
+    let body_len_u32 = u32::try_from(body_len)
+        .map_err(|e| format!("IPC frame length {body_len} exceeds u32: {e}"))?;
     let mut out = crate::initial_vec(4 + body_len);
     out.extend_from_slice(&body_len_u32.to_le_bytes());
     out.push(tag);
@@ -243,9 +250,12 @@ pub(crate) fn try_split_frame(buf: &[u8]) -> Result<Option<(u8, &[u8], usize)>, 
     let [a, b, c, d, body @ ..] = buf else { return Ok(None) };
     let body_len = crate::wide(u32::from_le_bytes([*a, *b, *c, *d]));
     if body_len == 0 || body_len > MAX_FRAME_BYTES {
-        return Err(format!("invalid IPC frame length {body_len} (must be in 1..={MAX_FRAME_BYTES})"));
+        return Err(format!(
+            "invalid IPC frame length {body_len} (must be in 1..={MAX_FRAME_BYTES})"
+        ));
     }
-    let total = 4usize.checked_add(body_len).ok_or_else(|| "IPC frame length overflow".to_owned())?;
+    let total =
+        4usize.checked_add(body_len).ok_or_else(|| "IPC frame length overflow".to_owned())?;
     let Some((&tag, payload)) = body.get(..body_len).and_then(|frame| frame.split_first()) else {
         return Ok(None);
     };
@@ -254,7 +264,11 @@ pub(crate) fn try_split_frame(buf: &[u8]) -> Result<Option<(u8, &[u8], usize)>, 
 
 #[cfg(unix)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WorkerEnd { Failed, AbortSent, Completed }
+enum WorkerEnd {
+    Failed,
+    AbortSent,
+    Completed,
+}
 
 /// One live OS-confined worker process serving expansions for a single compiled proc-macro module.
 #[cfg(unix)]
@@ -276,14 +290,14 @@ impl ConfinedWorker {
         dylib_path: &str,
         decls_sym: &str,
     ) -> Result<Self, SandboxError> {
-
         let [host_fd, child_fd] = ipc_pair().map_err(|(op, errno)| SandboxError::Socket {
             module: module.to_owned(),
             op,
             errno: errno.raw_os_error(),
         })?;
 
-        let started = spawn_confined_worker_process(module, worker_exe, dylib_path, decls_sym, &child_fd)?;
+        let started =
+            spawn_confined_worker_process(module, worker_exe, dylib_path, decls_sym, &child_fd)?;
         // Close the child's end in the parent so abrupt child exit delivers EOF immediately.
         drop(child_fd);
 
@@ -291,7 +305,10 @@ impl ConfinedWorker {
         let raw_stderr = started.stderr;
         for (op, pipe) in [("nonblock(stdout)", &raw_stdout), ("nonblock(stderr)", &raw_stderr)] {
             if let Some(fd) = pipe {
-                rustix::fs::fcntl_getfl(fd).and_then(|flags| rustix::fs::fcntl_setfl(fd, flags | rustix::fs::OFlags::NONBLOCK))
+                rustix::fs::fcntl_getfl(fd)
+                    .and_then(|flags| {
+                        rustix::fs::fcntl_setfl(fd, flags | rustix::fs::OFlags::NONBLOCK)
+                    })
                     .map_err(|errno| SandboxError::Socket {
                         module: module.to_owned(),
                         op,
@@ -312,24 +329,39 @@ impl ConfinedWorker {
         let started_at = Instant::now();
         match worker.read_frame(started_at, WORKER_INIT_DEADLINE, &mut stderr_tail) {
             Ok((tag, payload)) => match WorkerTag::from_byte(tag) {
-                Some(WorkerTag::ReadyOk) if payload.is_empty() && worker.incoming.is_empty() => Ok(worker),
+                Some(WorkerTag::ReadyOk) if payload.is_empty() && worker.incoming.is_empty() => {
+                    Ok(worker)
+                }
                 Some(WorkerTag::ReadyErr) => {
-                    let msg = core::str::from_utf8(&payload).map(str::to_owned).unwrap_or_else(|error| {
-                        format!("invalid UTF-8 in worker ReadyErr: {}", error)
-                    });
+                    let msg =
+                        core::str::from_utf8(&payload).map(str::to_owned).unwrap_or_else(|error| {
+                            format!("invalid UTF-8 in worker ReadyErr: {}", error)
+                        });
                     let status = worker.reap_after_failure(&mut stderr_tail, WorkerEnd::Failed);
                     Err(SandboxError::Init {
                         module: module.to_owned(),
                         why: format_failure(&msg, status.as_deref(), &stderr_tail),
                     })
                 }
-                None | Some(WorkerTag::ReadyOk | WorkerTag::Dispatch | WorkerTag::Output
-                    | WorkerTag::EnvVar | WorkerTag::CurrentDir | WorkerTag::ComptimeFrame
-                    | WorkerTag::ExpandDoneOk | WorkerTag::ExpandDonePanic) => {
+                None
+                | Some(
+                    WorkerTag::ReadyOk
+                    | WorkerTag::Dispatch
+                    | WorkerTag::Output
+                    | WorkerTag::EnvVar
+                    | WorkerTag::CurrentDir
+                    | WorkerTag::ComptimeFrame
+                    | WorkerTag::ExpandDoneOk
+                    | WorkerTag::ExpandDonePanic,
+                ) => {
                     let status = worker.reap_after_failure(&mut stderr_tail, WorkerEnd::Failed);
                     Err(SandboxError::Init {
                         module: module.to_owned(),
-                        why: format_failure(&format!("unexpected handshake tag 0x{tag:02x}"), status.as_deref(), &stderr_tail),
+                        why: format_failure(
+                            &format!("unexpected handshake tag 0x{tag:02x}"),
+                            status.as_deref(),
+                            &stderr_tail,
+                        ),
                     })
                 }
             },
@@ -349,7 +381,13 @@ impl ConfinedWorker {
             return false;
         }
         let mut pfd = [rustix::event::PollFd::new(&self.host_fd, rustix::event::PollFlags::IN)];
-        match rustix::event::poll(&mut pfd, Some(&rustix::time::Timespec::try_from(Duration::ZERO).expect("poll timeout fits timespec"))) {
+        match rustix::event::poll(
+            &mut pfd,
+            Some(
+                &rustix::time::Timespec::try_from(Duration::ZERO)
+                    .expect("poll timeout fits timespec"),
+            ),
+        ) {
             Ok(0) => true,
             Ok(_) => {
                 let [descriptor] = pfd;
@@ -372,7 +410,13 @@ impl ConfinedWorker {
         }
     }
 
-    fn send_frame(&self, tag: HostTag, payload: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
+    fn send_frame(
+        &self,
+        tag: HostTag,
+        payload: &[u8],
+        started_at: Instant,
+        deadline: Duration,
+    ) -> Result<(), String> {
         let frame = encode_frame(tag.byte(), payload)?;
         let fd = self.host_fd.as_fd();
         write_all_nonblocking(fd, &frame, started_at, deadline)
@@ -398,8 +442,15 @@ impl ConfinedWorker {
             if started_at.elapsed() >= deadline {
                 return Err(format!("timed out after {:?}", deadline));
             }
-            let mut fds = [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN)];
-            match rustix::event::poll(&mut fds, Some(&rustix::time::Timespec::try_from(POLL_SLICE).expect("poll timeout fits timespec"))) {
+            let mut fds =
+                [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::IN)];
+            match rustix::event::poll(
+                &mut fds,
+                Some(
+                    &rustix::time::Timespec::try_from(POLL_SLICE)
+                        .expect("poll timeout fits timespec"),
+                ),
+            ) {
                 Ok(0) => continue,
                 Ok(_) => {}
                 Err(rustix::io::Errno::INTR) => continue,
@@ -409,10 +460,16 @@ impl ConfinedWorker {
             // include bytes of a following frame, outside this frame's limit.
             match rustix::io::read(fd, &mut read_buf) {
                 Ok(0) => return Err("worker closed IPC socket unexpectedly (EOF)".to_owned()),
-                Ok(n) => { 
+                Ok(n) => {
                     let chunk = read_buf.get(..n).ok_or("invalid IPC read count")?;
-                    { let append = chunk; self.incoming.try_reserve(append.len()).map(|()| self.incoming.extend_from_slice(append)) }.map_err(|error| format!("buffering IPC frame: {error}"))?;
-                },
+                    {
+                        let append = chunk;
+                        self.incoming
+                            .try_reserve(append.len())
+                            .map(|()| self.incoming.extend_from_slice(append))
+                    }
+                    .map_err(|error| format!("buffering IPC frame: {error}"))?;
+                }
                 Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => continue,
                 Err(errno) => return Err(format!("read failed (errno {})", errno.raw_os_error())),
             }
@@ -440,10 +497,14 @@ impl ConfinedWorker {
     /// Cleanly terminates a pooled worker on pool drop or overflow.
     fn shutdown_and_reap(&mut self) {
         if let Some(mut child) = self.child.take() {
-            if let Err(error) = self.send_frame(HostTag::Shutdown, &[], Instant::now(), SHUTDOWN_GRACE) {
+            if let Err(error) =
+                self.send_frame(HostTag::Shutdown, &[], Instant::now(), SHUTDOWN_GRACE)
+            {
                 worker_diagnostic(format_args!("sending shutdown: {error}"));
                 if let Err(error) = kill_worker_group(&mut child) {
-                    worker_diagnostic(format_args!("worker termination after shutdown send failed: {error:?}"));
+                    worker_diagnostic(format_args!(
+                        "worker termination after shutdown send failed: {error:?}"
+                    ));
                 }
                 return;
             }
@@ -496,10 +557,11 @@ impl ConfinedWorkerPool {
         }
         #[cfg(unix)]
         {
-            let real_exe = std::fs::canonicalize(&worker_exe).map_err(|e| SandboxError::WorkerExe {
-                module: crate_name.clone(),
-                why: format!("{}: {e}", worker_exe.display()),
-            })?;
+            let real_exe =
+                std::fs::canonicalize(&worker_exe).map_err(|e| SandboxError::WorkerExe {
+                    module: crate_name.clone(),
+                    why: format!("{}: {e}", worker_exe.display()),
+                })?;
             let exe_str = real_exe
                 .to_str()
                 .ok_or_else(|| SandboxError::WorkerExe {
@@ -507,10 +569,11 @@ impl ConfinedWorkerPool {
                     why: format!("{}: path is not valid UTF-8", real_exe.display()),
                 })?
                 .to_owned();
-            let real_dylib = std::fs::canonicalize(&dylib_path).map_err(|e| SandboxError::ModulePath {
-                module: crate_name.clone(),
-                why: format!("{}: {e}", dylib_path.display()),
-            })?;
+            let real_dylib =
+                std::fs::canonicalize(&dylib_path).map_err(|e| SandboxError::ModulePath {
+                    module: crate_name.clone(),
+                    why: format!("{}: {e}", dylib_path.display()),
+                })?;
             let dylib_str = real_dylib
                 .to_str()
                 .ok_or_else(|| SandboxError::ModulePath {
@@ -580,245 +643,294 @@ impl ConfinedWorkerPool {
         }
         #[cfg(unix)]
         {
-        // One tag byte and the four-byte macro index precede the bridge input.
-        if run_input.len() > MAX_PAYLOAD_BYTES - 4 {
-            call_ctx.stop = Some(Stop(format!("confined worker input of {} bytes exceeds frame limit", run_input.len())));
-            return Ok(Ok(0));
-        }
-        let mut worker = self.checkout()?;
-        let started_at = Instant::now();
-        let mut stderr_tail = Vec::new();
-
-        let mut payload = crate::initial_vec(4 + run_input.len());
-        payload.extend_from_slice(&index.to_le_bytes());
-        payload.extend_from_slice(run_input);
-
-        if let Err(why) = worker.send_frame(HostTag::Expand, &payload, started_at, deadline) {
-            let status = worker.reap_after_failure(&mut stderr_tail, WorkerEnd::Failed);
-            call_ctx.stop.get_or_insert_with(|| {
-                Stop(format!("confined proc-macro worker send failed: {}", format_failure(&why, status.as_deref(), &stderr_tail)))
-            });
-            return Ok(Ok(0));
-        }
-
-        let reply_failed = |stop: &mut Option<Stop>, what: &str, why: String| {
-            let message = format!("confined worker {what} failed: {why}");
-            if let Some(primary) = stop {
-                primary.0.push_str("; ");
-                primary.0.push_str(&message);
-            } else {
-                *stop = Some(Stop(message));
+            // One tag byte and the four-byte macro index precede the bridge input.
+            if run_input.len() > MAX_PAYLOAD_BYTES - 4 {
+                call_ctx.stop = Some(Stop(format!(
+                    "confined worker input of {} bytes exceeds frame limit",
+                    run_input.len()
+                )));
+                return Ok(Ok(0));
             }
-        };
-        let mut end = WorkerEnd::Failed;
-        let mut call_result: Result<u32, Box<dyn std::any::Any + Send>> = Ok(0);
+            let mut worker = self.checkout()?;
+            let started_at = Instant::now();
+            let mut stderr_tail = Vec::new();
 
-        loop {
-            let (tag_byte, req) = match worker.read_frame(started_at, deadline, &mut stderr_tail) {
-                Ok(frame) => frame,
-                Err(why) => {
-                    call_ctx.stop.get_or_insert_with(|| Stop(format!("confined proc-macro worker {why}")));
-                    break;
-                }
-            };
-            let Some(tag) = WorkerTag::from_byte(tag_byte) else {
+            let mut payload = crate::initial_vec(4 + run_input.len());
+            payload.extend_from_slice(&index.to_le_bytes());
+            payload.extend_from_slice(run_input);
+
+            if let Err(why) = worker.send_frame(HostTag::Expand, &payload, started_at, deadline) {
+                let status = worker.reap_after_failure(&mut stderr_tail, WorkerEnd::Failed);
                 call_ctx.stop.get_or_insert_with(|| {
-                    Stop(format!("confined proc-macro worker sent unknown frame tag 0x{tag_byte:02x}"))
+                    Stop(format!(
+                        "confined proc-macro worker send failed: {}",
+                        format_failure(&why, status.as_deref(), &stderr_tail)
+                    ))
                 });
-                break;
-            };
+                return Ok(Ok(0));
+            }
 
-            match tag {
-                WorkerTag::Dispatch => {
-                    dispatch_from_host(call_ctx, &req);
-                    let send_res = if call_ctx.stop.is_some() {
-                        worker.send_frame(HostTag::Abort, &[], started_at, deadline)
-                    } else {
-                        worker.send_frame(HostTag::DispatchReply, &call_ctx.reply, started_at, deadline)
-                    };
-                    call_ctx.reply.clear();
-                    if let Err(why) = send_res {
-                        reply_failed(&mut call_ctx.stop, "dispatch reply", why);
-                        break;
-                    }
-                    if call_ctx.stop.is_some() {
-                        end = WorkerEnd::AbortSent;
-                        break;
-                    }
+            let reply_failed = |stop: &mut Option<Stop>, what: &str, why: String| {
+                let message = format!("confined worker {what} failed: {why}");
+                if let Some(primary) = stop {
+                    primary.0.push_str("; ");
+                    primary.0.push_str(&message);
+                } else {
+                    *stop = Some(Stop(message));
                 }
-                WorkerTag::Output => {
-                    output_from_host(call_ctx, &req);
-                    let send_res = if call_ctx.stop.is_some() {
-                        worker.send_frame(HostTag::Abort, &[], started_at, deadline)
-                    } else {
-                        worker.send_frame(HostTag::OutputAck, &[], started_at, deadline)
-                    };
-                    if let Err(why) = send_res {
-                        reply_failed(&mut call_ctx.stop, "output ack", why);
-                        break;
-                    }
-                    if call_ctx.stop.is_some() {
-                        end = WorkerEnd::AbortSent;
-                        break;
-                    }
-                }
-                WorkerTag::EnvVar => {
-                    let mut reply = Vec::new();
-                    if req.len() > crate::wide(blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name) {
-                        call_ctx.stop = Some(Stop(format!("environment variable name of {} bytes exceeds wire limit", req.len())));
-                    }
-                    if call_ctx.stop.is_none() {
-                        match core::str::from_utf8(&req) {
-                            Ok(name_str) => match call_ctx.sandbox.var(name_str) {
-                                Ok(Some(val)) if val.len() > MAX_FRAME_BYTES - 2 => {
-                                    call_ctx.stop = Some(Stop("environment variable value exceeds IPC frame limit".to_owned()));
-                                }
-                                Ok(Some(val)) => {
-                                    reply.push(1u8);
-                                    reply.extend_from_slice(val.as_bytes());
-                                }
-                                Ok(None) => reply.push(0u8),
-                                Err(refused) => {
-                                    call_ctx.stop = Some(Stop(refused.to_string()));
-                                }
-                            },
-                            Err(error) => {
-                                call_ctx.stop = Some(Stop(format!(
-                                    "read the variable {:?}, whose name is not UTF-8: {error}",
-                                    String::from_utf8_lossy(&req)
-                                )));
-                            }
-                        }
-                    }
-                    let send_res = if call_ctx.stop.is_some() {
-                        worker.send_frame(HostTag::Abort, &[], started_at, deadline)
-                    } else {
-                        worker.send_frame(HostTag::EnvVarReply, &reply, started_at, deadline)
-                    };
-                    if let Err(why) = send_res {
-                        reply_failed(&mut call_ctx.stop, "env reply", why);
-                        break;
-                    }
-                    if call_ctx.stop.is_some() {
-                        end = WorkerEnd::AbortSent;
-                        break;
-                    }
-                }
-                WorkerTag::CurrentDir => {
-                    if !req.is_empty() {
-                        call_ctx.stop = Some(Stop("unexpected payload in CurrentDir request".to_owned()));
-                        break;
-                    }
-                    let dir = call_ctx.sandbox.track_cwd();
-                    if dir.len() > MAX_FRAME_BYTES - 2 {
-                        call_ctx.stop = Some(Stop("current directory exceeds IPC frame limit".to_owned()));
-                        break;
-                    }
-                    let mut reply = crate::initial_vec(1 + dir.len());
-                    reply.push(1u8);
-                    reply.extend_from_slice(dir.as_bytes());
-                    let send_res = if call_ctx.stop.is_some() {
-                        worker.send_frame(HostTag::Abort, &[], started_at, deadline)
-                    } else {
-                        worker.send_frame(HostTag::CurrentDirReply, &reply, started_at, deadline)
-                    };
-                    if let Err(why) = send_res {
-                        reply_failed(&mut call_ctx.stop, "cwd reply", why);
-                        break;
-                    }
-                    if call_ctx.stop.is_some() {
-                        end = WorkerEnd::AbortSent;
-                        break;
-                    }
-                }
-                WorkerTag::ComptimeFrame => {
-                    let rc = handle_comptime_frame(call_ctx, &req);
-                    let mut reply = Vec::new();
-                    if rc == 0 && call_ctx.comptime_reply.len() > MAX_FRAME_BYTES - 2 {
-                        call_ctx.stop = Some(Stop("comptime reply exceeds IPC frame limit".to_owned()));
-                    } else if rc == 0 {
-                        reply.push(1u8);
-                        reply.extend_from_slice(call_ctx.comptime_reply.as_slice());
-                    } else {
-                        reply.push(0u8);
-                    }
-                    let fatal = call_ctx.stop.is_some()
-                        || call_ctx.sandbox.env_refused.is_some()
-                        || call_ctx.sandbox.refused.is_some();
-                    let send_res = if fatal {
-                        worker.send_frame(HostTag::Abort, &[], started_at, deadline)
-                    } else {
-                        worker.send_frame(HostTag::ComptimeFrameReply, &reply, started_at, deadline)
-                    };
-                    if let Err(why) = send_res {
-                        reply_failed(&mut call_ctx.stop, "comptime reply", why);
-                        break;
-                    }
-                    if fatal {
-                        end = WorkerEnd::AbortSent;
-                        break;
-                    }
-                }
-                WorkerTag::ExpandDoneOk => {
-                    let Ok(status) = <[u8; 4]>::try_from(req.as_slice()) else {
-                        call_ctx.stop.get_or_insert_with(|| {
-                            Stop(format!("confined worker sent malformed ExpandDoneOk ({} bytes)", req.len()))
-                        });
-                        break;
-                    };
-                    call_result = Ok(u32::from_le_bytes(status));
-                    end = WorkerEnd::Completed;
-                    break;
-                }
-                WorkerTag::ExpandDonePanic => {
-                    let msg = match core::str::from_utf8(&req) {
-                        Ok(msg) => msg.to_owned(),
-                        Err(error) => {
+            };
+            let mut end = WorkerEnd::Failed;
+            let mut call_result: Result<u32, Box<dyn std::any::Any + Send>> = Ok(0);
+
+            loop {
+                let (tag_byte, req) =
+                    match worker.read_frame(started_at, deadline, &mut stderr_tail) {
+                        Ok(frame) => frame,
+                        Err(why) => {
                             call_ctx.stop.get_or_insert_with(|| {
-                                Stop(format!("invalid UTF-8 in worker ExpandDonePanic: {}", error))
+                                Stop(format!("confined proc-macro worker {why}"))
                             });
                             break;
                         }
                     };
-                    call_result = Err(Box::new(msg));
-                    end = WorkerEnd::Completed;
-                    break;
-                }
-                WorkerTag::ReadyOk | WorkerTag::ReadyErr => {
+                let Some(tag) = WorkerTag::from_byte(tag_byte) else {
                     call_ctx.stop.get_or_insert_with(|| {
-                        Stop("confined proc-macro worker sent duplicate Ready frame".to_owned())
+                        Stop(format!(
+                            "confined proc-macro worker sent unknown frame tag 0x{tag_byte:02x}"
+                        ))
                     });
                     break;
+                };
+
+                match tag {
+                    WorkerTag::Dispatch => {
+                        dispatch_from_host(call_ctx, &req);
+                        let send_res = if call_ctx.stop.is_some() {
+                            worker.send_frame(HostTag::Abort, &[], started_at, deadline)
+                        } else {
+                            worker.send_frame(
+                                HostTag::DispatchReply,
+                                &call_ctx.reply,
+                                started_at,
+                                deadline,
+                            )
+                        };
+                        call_ctx.reply.clear();
+                        if let Err(why) = send_res {
+                            reply_failed(&mut call_ctx.stop, "dispatch reply", why);
+                            break;
+                        }
+                        if call_ctx.stop.is_some() {
+                            end = WorkerEnd::AbortSent;
+                            break;
+                        }
+                    }
+                    WorkerTag::Output => {
+                        output_from_host(call_ctx, &req);
+                        let send_res = if call_ctx.stop.is_some() {
+                            worker.send_frame(HostTag::Abort, &[], started_at, deadline)
+                        } else {
+                            worker.send_frame(HostTag::OutputAck, &[], started_at, deadline)
+                        };
+                        if let Err(why) = send_res {
+                            reply_failed(&mut call_ctx.stop, "output ack", why);
+                            break;
+                        }
+                        if call_ctx.stop.is_some() {
+                            end = WorkerEnd::AbortSent;
+                            break;
+                        }
+                    }
+                    WorkerTag::EnvVar => {
+                        let mut reply = Vec::new();
+                        if req.len()
+                            > crate::wide(
+                                blaze_comptime_sys::comptime::WireLimits::SHIPPED.most_name,
+                            )
+                        {
+                            call_ctx.stop = Some(Stop(format!(
+                                "environment variable name of {} bytes exceeds wire limit",
+                                req.len()
+                            )));
+                        }
+                        if call_ctx.stop.is_none() {
+                            match core::str::from_utf8(&req) {
+                                Ok(name_str) => {
+                                    match call_ctx.sandbox.var(name_str) {
+                                        Ok(Some(val)) if val.len() > MAX_FRAME_BYTES - 2 => {
+                                            call_ctx.stop = Some(Stop("environment variable value exceeds IPC frame limit".to_owned()));
+                                        }
+                                        Ok(Some(val)) => {
+                                            reply.push(1u8);
+                                            reply.extend_from_slice(val.as_bytes());
+                                        }
+                                        Ok(None) => reply.push(0u8),
+                                        Err(refused) => {
+                                            call_ctx.stop = Some(Stop(refused.to_string()));
+                                        }
+                                    }
+                                }
+                                Err(error) => {
+                                    call_ctx.stop = Some(Stop(format!(
+                                        "read the variable {:?}, whose name is not UTF-8: {error}",
+                                        String::from_utf8_lossy(&req)
+                                    )));
+                                }
+                            }
+                        }
+                        let send_res = if call_ctx.stop.is_some() {
+                            worker.send_frame(HostTag::Abort, &[], started_at, deadline)
+                        } else {
+                            worker.send_frame(HostTag::EnvVarReply, &reply, started_at, deadline)
+                        };
+                        if let Err(why) = send_res {
+                            reply_failed(&mut call_ctx.stop, "env reply", why);
+                            break;
+                        }
+                        if call_ctx.stop.is_some() {
+                            end = WorkerEnd::AbortSent;
+                            break;
+                        }
+                    }
+                    WorkerTag::CurrentDir => {
+                        if !req.is_empty() {
+                            call_ctx.stop =
+                                Some(Stop("unexpected payload in CurrentDir request".to_owned()));
+                            break;
+                        }
+                        let dir = call_ctx.sandbox.track_cwd();
+                        if dir.len() > MAX_FRAME_BYTES - 2 {
+                            call_ctx.stop =
+                                Some(Stop("current directory exceeds IPC frame limit".to_owned()));
+                            break;
+                        }
+                        let mut reply = crate::initial_vec(1 + dir.len());
+                        reply.push(1u8);
+                        reply.extend_from_slice(dir.as_bytes());
+                        let send_res = if call_ctx.stop.is_some() {
+                            worker.send_frame(HostTag::Abort, &[], started_at, deadline)
+                        } else {
+                            worker.send_frame(
+                                HostTag::CurrentDirReply,
+                                &reply,
+                                started_at,
+                                deadline,
+                            )
+                        };
+                        if let Err(why) = send_res {
+                            reply_failed(&mut call_ctx.stop, "cwd reply", why);
+                            break;
+                        }
+                        if call_ctx.stop.is_some() {
+                            end = WorkerEnd::AbortSent;
+                            break;
+                        }
+                    }
+                    WorkerTag::ComptimeFrame => {
+                        let rc = handle_comptime_frame(call_ctx, &req);
+                        let mut reply = Vec::new();
+                        if rc == 0 && call_ctx.comptime_reply.len() > MAX_FRAME_BYTES - 2 {
+                            call_ctx.stop =
+                                Some(Stop("comptime reply exceeds IPC frame limit".to_owned()));
+                        } else if rc == 0 {
+                            reply.push(1u8);
+                            reply.extend_from_slice(call_ctx.comptime_reply.as_slice());
+                        } else {
+                            reply.push(0u8);
+                        }
+                        let fatal = call_ctx.stop.is_some()
+                            || call_ctx.sandbox.env_refused.is_some()
+                            || call_ctx.sandbox.refused.is_some();
+                        let send_res = if fatal {
+                            worker.send_frame(HostTag::Abort, &[], started_at, deadline)
+                        } else {
+                            worker.send_frame(
+                                HostTag::ComptimeFrameReply,
+                                &reply,
+                                started_at,
+                                deadline,
+                            )
+                        };
+                        if let Err(why) = send_res {
+                            reply_failed(&mut call_ctx.stop, "comptime reply", why);
+                            break;
+                        }
+                        if fatal {
+                            end = WorkerEnd::AbortSent;
+                            break;
+                        }
+                    }
+                    WorkerTag::ExpandDoneOk => {
+                        let Ok(status) = <[u8; 4]>::try_from(req.as_slice()) else {
+                            call_ctx.stop.get_or_insert_with(|| {
+                                Stop(format!(
+                                    "confined worker sent malformed ExpandDoneOk ({} bytes)",
+                                    req.len()
+                                ))
+                            });
+                            break;
+                        };
+                        call_result = Ok(u32::from_le_bytes(status));
+                        end = WorkerEnd::Completed;
+                        break;
+                    }
+                    WorkerTag::ExpandDonePanic => {
+                        let msg = match core::str::from_utf8(&req) {
+                            Ok(msg) => msg.to_owned(),
+                            Err(error) => {
+                                call_ctx.stop.get_or_insert_with(|| {
+                                    Stop(format!(
+                                        "invalid UTF-8 in worker ExpandDonePanic: {}",
+                                        error
+                                    ))
+                                });
+                                break;
+                            }
+                        };
+                        call_result = Err(Box::new(msg));
+                        end = WorkerEnd::Completed;
+                        break;
+                    }
+                    WorkerTag::ReadyOk | WorkerTag::ReadyErr => {
+                        call_ctx.stop.get_or_insert_with(|| {
+                            Stop("confined proc-macro worker sent duplicate Ready frame".to_owned())
+                        });
+                        break;
+                    }
                 }
             }
-        }
 
-        if end == WorkerEnd::Completed && !worker.incoming.is_empty() {
-            call_ctx.stop.get_or_insert_with(|| Stop("unexpected bytes after expansion result".to_owned()));
-            end = WorkerEnd::Failed;
-        }
-        if end != WorkerEnd::Completed {
-            let status = worker.reap_after_failure(&mut stderr_tail, end);
-            if let Some(stop) = &mut call_ctx.stop {
-                stop.0 = format_failure(&stop.0, status.as_deref(), &stderr_tail);
-            } else if !stderr_tail.is_empty() || status.is_some() {
-                // The sandbox owns the typed refusal. Keep the worker diagnostic secondary.
-                worker_diagnostic(format_args!("{}", format_failure("after refusal", status.as_deref(), &stderr_tail)));
+            if end == WorkerEnd::Completed && !worker.incoming.is_empty() {
+                call_ctx.stop.get_or_insert_with(|| {
+                    Stop("unexpected bytes after expansion result".to_owned())
+                });
+                end = WorkerEnd::Failed;
             }
-        }
-        // A complete panic or nonzero status frame still leaves guest state uncertain.
-        if end == WorkerEnd::Completed
-            && matches!(&call_result, Ok(0))
-            && call_ctx.stop.is_none()
-            && call_ctx.sandbox.env_refused.is_none()
-            && call_ctx.sandbox.refused.is_none()
-            && call_ctx.server_error.is_none()
-        {
-            self.checkin(worker);
-        } else {
-            drop(worker);
-        }
-        Ok(call_result)
+            if end != WorkerEnd::Completed {
+                let status = worker.reap_after_failure(&mut stderr_tail, end);
+                if let Some(stop) = &mut call_ctx.stop {
+                    stop.0 = format_failure(&stop.0, status.as_deref(), &stderr_tail);
+                } else if !stderr_tail.is_empty() || status.is_some() {
+                    // The sandbox owns the typed refusal. Keep the worker diagnostic secondary.
+                    worker_diagnostic(format_args!(
+                        "{}",
+                        format_failure("after refusal", status.as_deref(), &stderr_tail)
+                    ));
+                }
+            }
+            // A complete panic or nonzero status frame still leaves guest state uncertain.
+            if end == WorkerEnd::Completed
+                && matches!(&call_result, Ok(0))
+                && call_ctx.stop.is_none()
+                && call_ctx.sandbox.env_refused.is_none()
+                && call_ctx.sandbox.refused.is_none()
+                && call_ctx.server_error.is_none()
+            {
+                self.checkin(worker);
+            } else {
+                drop(worker);
+            }
+            Ok(call_result)
         }
     }
 }
@@ -851,7 +963,10 @@ fn describe_exit(exit: &std::process::ExitStatus) -> String {
 }
 
 #[cfg(unix)]
-fn wait_worker(child: &mut std::process::Child, grace: Duration) -> std::io::Result<Option<std::process::ExitStatus>> {
+fn wait_worker(
+    child: &mut std::process::Child,
+    grace: Duration,
+) -> std::io::Result<Option<std::process::ExitStatus>> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -866,7 +981,8 @@ fn wait_worker(child: &mut std::process::Child, grace: Duration) -> std::io::Res
 
 #[cfg(unix)]
 fn kill_worker_group(child: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
-    let group = i32::try_from(child.id()).map_err(|_| std::io::Error::other("worker PID exceeds i32"))?;
+    let group =
+        i32::try_from(child.id()).map_err(|_| std::io::Error::other("worker PID exceeds i32"))?;
     // SAFETY: the child leads its own process group; the still-owned Child prevents PID reuse.
     if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
         let error = std::io::Error::last_os_error();
@@ -894,7 +1010,12 @@ fn format_failure(why: &str, exit: Option<&str>, stderr_tail: &[u8]) -> String {
 }
 
 #[cfg(unix)]
-fn write_all_nonblocking(fd: std::os::fd::BorrowedFd<'_>, mut bytes: &[u8], started_at: Instant, deadline: Duration) -> Result<(), String> {
+fn write_all_nonblocking(
+    fd: std::os::fd::BorrowedFd<'_>,
+    mut bytes: &[u8],
+    started_at: Instant,
+    deadline: Duration,
+) -> Result<(), String> {
     while !bytes.is_empty() {
         if started_at.elapsed() >= deadline {
             return Err(format!("timed out after {:?} writing IPC frame", deadline));
@@ -904,10 +1025,22 @@ fn write_all_nonblocking(fd: std::os::fd::BorrowedFd<'_>, mut bytes: &[u8], star
             Ok(n) => bytes = bytes.get(n..).ok_or("invalid IPC write count")?,
             Err(rustix::io::Errno::INTR) => continue,
             Err(rustix::io::Errno::AGAIN) => {
-                let mut fds = [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::OUT)];
-                match rustix::event::poll(&mut fds, Some(&rustix::time::Timespec::try_from(POLL_SLICE).expect("poll timeout fits timespec"))) {
+                let mut fds =
+                    [rustix::event::PollFd::from_borrowed_fd(fd, rustix::event::PollFlags::OUT)];
+                match rustix::event::poll(
+                    &mut fds,
+                    Some(
+                        &rustix::time::Timespec::try_from(POLL_SLICE)
+                            .expect("poll timeout fits timespec"),
+                    ),
+                ) {
                     Ok(_) | Err(rustix::io::Errno::INTR) => {}
-                    Err(errno) => return Err(format!("IPC write poll failed (errno {})", errno.raw_os_error())),
+                    Err(errno) => {
+                        return Err(format!(
+                            "IPC write poll failed (errno {})",
+                            errno.raw_os_error()
+                        ));
+                    }
                 }
             }
             Err(errno) => return Err(format!("IPC write failed (errno {})", errno.raw_os_error())),
@@ -928,11 +1061,17 @@ pub(crate) fn ipc_pair() -> Result<[OwnedFd; 2], (&'static str, rustix::io::Errn
         .map_err(|e| ("create", e))?;
     #[cfg(not(target_os = "linux"))]
     {
-        rustix::io::fcntl_setfd(&host, rustix::io::FdFlags::CLOEXEC).map_err(|e| ("cloexec(host)", e))?;
-        rustix::io::fcntl_setfd(&child, rustix::io::FdFlags::CLOEXEC).map_err(|e| ("cloexec(child)", e))?;
+        rustix::io::fcntl_setfd(&host, rustix::io::FdFlags::CLOEXEC)
+            .map_err(|e| ("cloexec(host)", e))?;
+        rustix::io::fcntl_setfd(&child, rustix::io::FdFlags::CLOEXEC)
+            .map_err(|e| ("cloexec(child)", e))?;
     }
-    rustix::fs::fcntl_setfl(&host, rustix::fs::fcntl_getfl(&host).map_err(|e| ("nonblock(host)", e))? | rustix::fs::OFlags::NONBLOCK)
-        .map_err(|e| ("nonblock(host)", e))?;
+    rustix::fs::fcntl_setfl(
+        &host,
+        rustix::fs::fcntl_getfl(&host).map_err(|e| ("nonblock(host)", e))?
+            | rustix::fs::OFlags::NONBLOCK,
+    )
+    .map_err(|e| ("nonblock(host)", e))?;
     Ok([host, child])
 }
 
@@ -984,7 +1123,8 @@ fn spawn_confined_worker_process(
     use std::process::{Command, Stdio};
 
     let mut command = Command::new(worker_exe);
-    command.args([PM_WORKER_FLAG, dylib_path, decls_sym])
+    command
+        .args([PM_WORKER_FLAG, dylib_path, decls_sym])
         .current_dir("/")
         .env_clear()
         .stdin(Stdio::null())
@@ -1052,18 +1192,26 @@ fn worker_write_all(fd: std::os::fd::BorrowedFd<'_>, mut bytes: &[u8]) -> Result
             Ok(0) => return Err("worker IPC write made no progress".to_owned()),
             Ok(n) => bytes = bytes.get(n..).ok_or("invalid worker IPC write length")?,
             Err(rustix::io::Errno::INTR) => continue,
-            Err(errno) => return Err(format!("worker IPC write failed (errno {})", errno.raw_os_error())),
+            Err(errno) => {
+                return Err(format!("worker IPC write failed (errno {})", errno.raw_os_error()));
+            }
         }
     }
     Ok(())
 }
 
 #[cfg(unix)]
-fn worker_send_frame(fd: std::os::fd::BorrowedFd<'_>, tag: WorkerTag, payload: &[u8]) -> Result<(), String> {
-    encode_frame(tag.byte(), payload).and_then(|frame| worker_write_all(fd, &frame)).map_err(|error| {
-        worker_diagnostic(format_args!("sending frame 0x{:02x}: {error}", tag.byte()));
-        error
-    })
+fn worker_send_frame(
+    fd: std::os::fd::BorrowedFd<'_>,
+    tag: WorkerTag,
+    payload: &[u8],
+) -> Result<(), String> {
+    encode_frame(tag.byte(), payload).and_then(|frame| worker_write_all(fd, &frame)).map_err(
+        |error| {
+            worker_diagnostic(format_args!("sending frame 0x{:02x}: {error}", tag.byte()));
+            error
+        },
+    )
 }
 
 #[cfg(unix)]
@@ -1104,7 +1252,9 @@ fn worker_read_frame(fd: std::os::fd::BorrowedFd<'_>) -> Result<Option<(HostTag,
         // Export index, three global spans and one or two stream handles, all u32.
         HostTag::Expand => matches!(len, 20 | 24),
         HostTag::Shutdown | HostTag::Abort | HostTag::OutputAck => len == 0,
-        HostTag::DispatchReply | HostTag::EnvVarReply | HostTag::CurrentDirReply
+        HostTag::DispatchReply
+        | HostTag::EnvVarReply
+        | HostTag::CurrentDirReply
         | HostTag::ComptimeFrameReply => len != 0,
     };
     if !valid {
@@ -1198,7 +1348,9 @@ unsafe extern "C" fn worker_cb_reply(ctx_ptr: *mut u8, into: *mut u8) {
         } else {
             // SAFETY: The guest provides disjoint storage of the size returned by dispatch.
             // Its bytes may be uninitialized until this copy.
-            unsafe { core::ptr::copy_nonoverlapping(ctx.reply_buf.as_ptr(), into, ctx.reply_buf.len()) };
+            unsafe {
+                core::ptr::copy_nonoverlapping(ctx.reply_buf.as_ptr(), into, ctx.reply_buf.len())
+            };
         }
     }
     ctx.reply_buf.clear();
@@ -1271,7 +1423,11 @@ unsafe extern "C" fn worker_cb_env_var(
 }
 
 #[cfg(unix)]
-unsafe extern "C" fn worker_cb_current_dir(ctx_ptr: *mut u8, into: *mut u8, capacity: usize) -> isize {
+unsafe extern "C" fn worker_cb_current_dir(
+    ctx_ptr: *mut u8,
+    into: *mut u8,
+    capacity: usize,
+) -> isize {
     if ctx_ptr.is_null() {
         return -1;
     }
@@ -1280,7 +1436,11 @@ unsafe extern "C" fn worker_cb_current_dir(ctx_ptr: *mut u8, into: *mut u8, capa
     if ctx.aborted {
         return -1;
     }
-    let Some(val) = ctx.cached_cwd.take().or_else(|| ctx.value(WorkerTag::CurrentDir, &[], HostTag::CurrentDirReply)) else {
+    let Some(val) = ctx
+        .cached_cwd
+        .take()
+        .or_else(|| ctx.value(WorkerTag::CurrentDir, &[], HostTag::CurrentDirReply))
+    else {
         ctx.aborted = true;
         return -1;
     };
@@ -1380,7 +1540,9 @@ pub fn run_worker_main() -> i32 {
     let dylib_path = Path::new(&dylib_os);
     let decls_name = decls_os.to_string_lossy();
     // RunLink made this descriptor inheritable for the worker exec only.
-    if let Err(errno) = rustix::io::fcntl_getfd(fd).and_then(|flags| rustix::io::fcntl_setfd(fd, flags | rustix::io::FdFlags::CLOEXEC)) {
+    if let Err(errno) = rustix::io::fcntl_getfd(fd)
+        .and_then(|flags| rustix::io::fcntl_setfd(fd, flags | rustix::io::FdFlags::CLOEXEC))
+    {
         send_err(&format!("cloexec(worker IPC) failed (errno {})", errno.raw_os_error()));
         return 1;
     }
@@ -1393,7 +1555,8 @@ pub fn run_worker_main() -> i32 {
         send_err("invalid proc-macro expansion symbol");
         return 1;
     };
-    let Ok(expand_sym) = _lib.require(dylib_path, "blaze_proc_macro_expand", expand_name, send_err) else {
+    let Ok(expand_sym) = _lib.require(dylib_path, "blaze_proc_macro_expand", expand_name, send_err)
+    else {
         return 1;
     };
     let Ok(decls_sym) = _lib.require(dylib_path, &decls_name, &c_decls, send_err) else {
@@ -1401,7 +1564,8 @@ pub fn run_worker_main() -> i32 {
     };
 
     // SAFETY: Symbol resolved from the verified proc-macro shared library compiled to `NativeExpandFn`.
-    let expand_fn: NativeExpandFn = unsafe { core::mem::transmute::<*mut c_void, NativeExpandFn>(expand_sym) };
+    let expand_fn: NativeExpandFn =
+        unsafe { core::mem::transmute::<*mut c_void, NativeExpandFn>(expand_sym) };
     let decls_ptr: *const c_void = decls_sym.cast_const();
 
     if worker_send_frame(fd, WorkerTag::ReadyOk, &[]).is_err() {
@@ -1453,20 +1617,30 @@ pub fn run_worker_main() -> i32 {
                 }
                 match result {
                     Ok(status) => {
-                        if worker_send_frame(fd, WorkerTag::ExpandDoneOk, &status.to_le_bytes()).is_err() {
+                        if worker_send_frame(fd, WorkerTag::ExpandDoneOk, &status.to_le_bytes())
+                            .is_err()
+                        {
                             return 1;
                         }
                     }
                     Err(payload) => {
                         let msg = crate::host::panic_payload_message(&*payload);
-                        if worker_send_frame(fd, WorkerTag::ExpandDonePanic, msg.as_bytes()).is_err() {
+                        if worker_send_frame(fd, WorkerTag::ExpandDonePanic, msg.as_bytes())
+                            .is_err()
+                        {
                             return 1;
                         }
                     }
                 }
             }
-            (HostTag::DispatchReply | HostTag::OutputAck | HostTag::EnvVarReply
-                | HostTag::CurrentDirReply | HostTag::ComptimeFrameReply, _) => return 1,
+            (
+                HostTag::DispatchReply
+                | HostTag::OutputAck
+                | HostTag::EnvVarReply
+                | HostTag::CurrentDirReply
+                | HostTag::ComptimeFrameReply,
+                _,
+            ) => return 1,
         }
     }
 }
@@ -1480,13 +1654,14 @@ pub fn run_worker_main() -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{HostTag, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES, encode_frame, try_split_frame};
-    #[cfg(unix)]
-use super::{
-        ConfinedWorker, Instant, PM_WORKER_FD, WORKER_INIT_DEADLINE, WorkerCallCtx,
-        WorkerTag, worker_cb_dispatch, worker_cb_reply, worker_read_frame,
-    };    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     use super::run_worker_main;
+    #[cfg(unix)]
+    use super::{
+        ConfinedWorker, Instant, PM_WORKER_FD, WORKER_INIT_DEADLINE, WorkerCallCtx, WorkerTag,
+        worker_cb_dispatch, worker_cb_reply, worker_read_frame,
+    };
+    use super::{HostTag, MAX_FRAME_BYTES, MAX_PAYLOAD_BYTES, encode_frame, try_split_frame};
     use crate::TestValue as _;
 
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -1543,7 +1718,9 @@ use super::{
         use std::{io::Write as _, os::fd::AsFd as _, os::unix::net::UnixStream};
         let accepts = |tag: HostTag, payload: &[u8]| {
             let (reader, mut writer) = UnixStream::pair().required("socket pair");
-            writer.write_all(&encode_frame(tag.byte(), payload).required("encode frame")).required("write frame");
+            writer
+                .write_all(&encode_frame(tag.byte(), payload).required("encode frame"))
+                .required("write frame");
             drop(writer);
             matches!(worker_read_frame(reader.as_fd()), Ok(Some(_)))
         };
@@ -1573,12 +1750,18 @@ use super::{
             incoming: std::vec::Vec::new(),
         };
         let tag = WorkerTag::ReadyErr.byte();
-        writer.write_all(&encode_frame(tag, b"first").required("encode frame")).required("write frame");
-        writer.write_all(&encode_frame(tag, b"last").required("encode frame")).required("write frame");
+        writer
+            .write_all(&encode_frame(tag, b"first").required("encode frame"))
+            .required("write frame");
+        writer
+            .write_all(&encode_frame(tag, b"last").required("encode frame"))
+            .required("write frame");
         drop(writer);
         let mut tail = Vec::new();
         for expected in [b"first".as_slice(), b"last".as_slice()] {
-            let (actual, bytes) = worker.read_frame(Instant::now(), WORKER_INIT_DEADLINE, &mut tail).required("read frame");
+            let (actual, bytes) = worker
+                .read_frame(Instant::now(), WORKER_INIT_DEADLINE, &mut tail)
+                .required("read frame");
             assert_eq!((actual, bytes.as_slice()), (tag, expected));
         }
         assert!(worker.read_frame(Instant::now(), WORKER_INIT_DEADLINE, &mut tail).is_err());
@@ -1587,9 +1770,15 @@ use super::{
     #[test]
     fn frame_tags_cover_only_the_assigned_ranges() {
         for byte in u8::MIN..=u8::MAX {
-            assert_eq!(HostTag::from_byte(byte).map(HostTag::byte), (0x01..=0x08).contains(&byte).then_some(byte));
+            assert_eq!(
+                HostTag::from_byte(byte).map(HostTag::byte),
+                (0x01..=0x08).contains(&byte).then_some(byte)
+            );
             #[cfg(unix)]
-            assert_eq!(WorkerTag::from_byte(byte).map(WorkerTag::byte), (0x81..=0x89).contains(&byte).then_some(byte));
+            assert_eq!(
+                WorkerTag::from_byte(byte).map(WorkerTag::byte),
+                (0x81..=0x89).contains(&byte).then_some(byte)
+            );
         }
     }
 
@@ -1598,7 +1787,8 @@ use super::{
         let encoded = encode_frame(HostTag::Expand.byte(), b"hello").required("encodes");
         assert_eq!(try_split_frame(&encoded[..3]).required("partial hdr"), None);
         assert_eq!(try_split_frame(&encoded[..6]).required("partial body"), None);
-        let (tag, payload, consumed) = try_split_frame(&encoded).required("valid").required("complete");
+        let (tag, payload, consumed) =
+            try_split_frame(&encoded).required("valid").required("complete");
         assert_eq!(tag, HostTag::Expand.byte());
         assert_eq!(payload, b"hello");
         assert_eq!(consumed, encoded.len());
@@ -1610,7 +1800,8 @@ use super::{
         let full = u32::try_from(MAX_FRAME_BYTES).required("frame length fits u32").to_le_bytes();
         assert_eq!(try_split_frame(&full).required("valid header, missing body"), None);
         // Oversized body (> MAX_FRAME_BYTES) must be rejected.
-        let huge = u32::try_from(MAX_FRAME_BYTES + 1).required("frame length fits u32").to_le_bytes();
+        let huge =
+            u32::try_from(MAX_FRAME_BYTES + 1).required("frame length fits u32").to_le_bytes();
         assert!(try_split_frame(&huge).is_err());
     }
 
@@ -1630,22 +1821,13 @@ use super::{
             classify_safety_marker(&format!("sfi-verified {hex}\n")),
             ProcMacroExecTier::InProcSfiVerified
         );
-        assert_eq!(
-            classify_safety_marker("mem-unsafe-only\n"),
-            ProcMacroExecTier::ConfinedWorker
-        );
-        assert_eq!(
-            classify_safety_marker("native-ffi\n"),
-            ProcMacroExecTier::ConfinedWorker
-        );
+        assert_eq!(classify_safety_marker("mem-unsafe-only\n"), ProcMacroExecTier::ConfinedWorker);
+        assert_eq!(classify_safety_marker("native-ffi\n"), ProcMacroExecTier::ConfinedWorker);
         assert_eq!(
             classify_safety_marker("allowlisted-unsafe\n"),
             ProcMacroExecTier::ConfinedWorker
         );
-        assert_eq!(
-            classify_safety_marker(""),
-            ProcMacroExecTier::ConfinedWorker
-        );
+        assert_eq!(classify_safety_marker(""), ProcMacroExecTier::ConfinedWorker);
         assert_eq!(
             classify_safety_marker("verified-safe not-64-hex\n"),
             ProcMacroExecTier::ConfinedWorker

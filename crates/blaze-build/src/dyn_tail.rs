@@ -21,7 +21,6 @@
 //! rustc's `size_and_align_of_dst` recurses. A packed one is refused by name in `ls` (layout.rs
 //! `univariant`).
 
-
 use blaze_lir::builder::MemAttrs;
 use blaze_lir::{Builder, Flags, Op, Sink, Ty, Value};
 
@@ -32,7 +31,11 @@ use crate::vtable::{WITNESS_ALIGN_OFFSET, WITNESS_SIZE_OFFSET};
 // Valid objects fit the target's isize limit.
 fn header_word<S: Sink>(b: &mut Builder<S>, vtable: Value, offset: i32) -> Value {
     let word = b.load(Ty::I64, Flags::NONE, vtable, offset, MemAttrs::aligned(3));
-    if b.usize_ty() == Ty::I64 { word } else { b.convert(Op::Trunc, Flags::NONE, b.usize_ty(), word) }
+    if b.usize_ty() == Ty::I64 {
+        word
+    } else {
+        b.convert(Op::Trunc, Flags::NONE, b.usize_ty(), word)
+    }
 }
 
 /// `x` rounded up to a multiple of the power of two `align` (both `usize`): `(x + align - 1) &
@@ -70,7 +73,11 @@ pub(crate) fn tail_offset<S: Sink>(b: &mut Builder<S>, chain: DynChain, vtable: 
 /// `size_and_align_of_dst` level by level from the innermost, each `size = round_up(tail_at +
 /// tail_size, align)` (the tail's size a multiple of its alignment, so rounding its offset
 /// first gives the same) and `align = max(static, tail_align)`.
-pub(crate) fn size_and_align<S: Sink>(b: &mut Builder<S>, chain: DynChain, vtable: Value) -> (Value, Value) {
+pub(crate) fn size_and_align<S: Sink>(
+    b: &mut Builder<S>,
+    chain: DynChain,
+    vtable: Value,
+) -> (Value, Value) {
     let mut size = header_word(b, vtable, WITNESS_SIZE_OFFSET);
     let mut align = header_word(b, vtable, WITNESS_ALIGN_OFFSET);
     for &level in chain.levels().iter().rev() {
@@ -95,7 +102,13 @@ pub(crate) fn size_and_align<S: Sink>(b: &mut Builder<S>, chain: DynChain, vtabl
 /// `size_and_align_of_dst`, `round_up(tail_at + len * stride, align)`, the run-time form of
 /// `Layouts::size_of_val`. Here only `len` is a run-time value, so the rounding is the same one
 /// the `dyn` tail takes with the vtable's alignment.
-pub(crate) fn slice_size<S: Sink>(b: &mut Builder<S>, tail_at: u64, stride: u64, align: u8, len: Value) -> Value {
+pub(crate) fn slice_size<S: Sink>(
+    b: &mut Builder<S>,
+    tail_at: u64,
+    stride: u64,
+    align: u8,
+    len: Value,
+) -> Value {
     let stride = b.iconst(b.usize_ty(), u128::from(stride));
     let tail = b.binary(Op::Mul, Flags::NONE, len, stride);
     let at = b.iconst(b.usize_ty(), u128::from(tail_at));

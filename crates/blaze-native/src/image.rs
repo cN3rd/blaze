@@ -38,9 +38,27 @@ use crate::libraries::Linked;
 use crate::unwind::Row;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Region { Text, Const, EhFrame, UnwindInfo, Got, Data, Words, Inits, ThreadVars, ThreadData, ThreadZero, Zero }
+pub enum Region {
+    Text,
+    Const,
+    EhFrame,
+    UnwindInfo,
+    Got,
+    Data,
+    Words,
+    Inits,
+    ThreadVars,
+    ThreadData,
+    ThreadZero,
+    Zero,
+}
 
-pub struct Placed { pub region: Region, pub at: u64, pub len: u64, pub align_log2: u8 }
+pub struct Placed {
+    pub region: Region,
+    pub at: u64,
+    pub len: u64,
+    pub align_log2: u8,
+}
 
 /// What a 64-bit pointer at a fixup's address becomes at load: `Rebase` the image's base plus
 /// `address`, with `high8` in its top byte (a tag the program keeps in the pointer, 0 for nearly
@@ -52,7 +70,12 @@ pub struct Placed { pub region: Region, pub at: u64, pub len: u64, pub align_log
 /// no dynamic fixup for it; an executable writer (W9) makes it a direct reference to the Rust
 /// function.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FixTo { Rebase { address: Addr56, high8: u8 }, DsoHandle, Import { index: u32, addend: i64 }, Word { index: u32 } }
+pub enum FixTo {
+    Rebase { address: Addr56, high8: u8 },
+    DsoHandle,
+    Import { index: u32, addend: i64 },
+    Word { index: u32 },
+}
 
 /// An image address a rebase names: below 2^56 by construction, so the pointer's top byte is
 /// never part of it ([`Addr56::new`] refuses where the value is made; [`FixTo::rebase`] splits a
@@ -91,21 +114,27 @@ impl FixTo {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Fixup { pub at: u64, pub to: FixTo } // a 64-bit pointer at image address `at`
+pub struct Fixup {
+    pub at: u64,
+    pub to: FixTo,
+} // a 64-bit pointer at image address `at`
 
 /// ELF only: `Desc` a TLS descriptor pair at `got_at` (`R_AARCH64_TLSDESC`), `TpRel` a cell at
 /// `got_at` holding the thread-pointer offset (`R_AARCH64_TLS_TPREL64`, `DF_STATIC_TLS`); both
 /// of the variable at `offset` in the image's TLS template.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TlsReloc { Desc { got_at: u64, offset: u64 }, TpRel { got_at: u64, offset: u64 } } // ELF only
+pub enum TlsReloc {
+    Desc { got_at: u64, offset: u64 },
+    TpRel { got_at: u64, offset: u64 },
+} // ELF only
 
 pub struct Image<'a> {
     pub platform: Platform,
-    pub regions: Vec<Placed>,        // in address order, page-aligned where a segment changes
-    pub bytes: Vec<u8>,              // file bytes from address `file_start` to the end of initialized data
-    pub file_start: u64,                  // = Layout::header_reserve
-    pub end: u64,                         // end of zero-fill
-    pub fixups: Vec<Fixup>,          // sorted by `at`
+    pub regions: Vec<Placed>, // in address order, page-aligned where a segment changes
+    pub bytes: Vec<u8>,       // file bytes from address `file_start` to the end of initialized data
+    pub file_start: u64,      // = Layout::header_reserve
+    pub end: u64,             // end of zero-fill
+    pub fixups: Vec<Fixup>,   // sorted by `at`
     pub tls: Vec<TlsReloc>,
     pub imports: Vec<Import<'a>>,
     pub exports: Vec<(&'a [u8], u64)>, // roots it defines, plus `__blaze_native_v1`; sorted by name
@@ -124,13 +153,21 @@ pub struct Image<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Import<'a> { pub name: &'a [u8], pub weak: bool }
+pub struct Import<'a> {
+    pub name: &'a [u8],
+    pub weak: bool,
+}
 
 /// One FDE of the merged eh_frame, at image addresses: the record `[at, at + len)` in the
 /// `EhFrame` region (its length field included), and the code `[start, start + range)` it
 /// describes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Frame { pub at: u64, pub len: u32, pub start: u64, pub range: u32 }
+pub struct Frame {
+    pub at: u64,
+    pub len: u32,
+    pub start: u64,
+    pub range: u32,
+}
 
 /// A pc-relative field of the merged eh_frame (an FDE's `pc_begin`, an LSDA or personality
 /// pointer): `width` bytes (4 or 8, signed) at `at`, holding `to - minus`, both image
@@ -138,7 +175,12 @@ pub struct Frame { pub at: u64, pub len: u32, pub start: u64, pub range: u32 }
 /// Mach-O subtractor pair). A writer that moves the eh_frame's bytes away from what they point
 /// at re-encodes each from these two addresses.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct EhPointer { pub at: u64, pub width: u8, pub to: u64, pub minus: u64 }
+pub struct EhPointer {
+    pub at: u64,
+    pub width: u8,
+    pub to: u64,
+    pub minus: u64,
+}
 
 impl Image<'_> {
     /// The placed region `region` (every region is listed, so this always answers).

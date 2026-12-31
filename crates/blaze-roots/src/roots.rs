@@ -1,6 +1,5 @@
 //! [`Roots`]: what a run may see. Each root is read-only except the one output directory.
 
-
 use crate::glob::Glob;
 use crate::path::RelPath;
 
@@ -85,11 +84,18 @@ impl Root<'_> {
 /// Why a set of roots was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RootsError {
-    TooMany { most: usize },
+    TooMany {
+        most: usize,
+    },
     /// Two output roots: a run writes one place.
-    TwoOutputs { first: RootId, second: RootId },
+    TwoOutputs {
+        first: RootId,
+        second: RootId,
+    },
     /// A package root with no globs admits nothing: leave it out.
-    NoGlobs { root: RootId },
+    NoGlobs {
+        root: RootId,
+    },
 }
 
 /// A run's roots: checked at construction (at most [`MOST_ROOTS`], at most one output).
@@ -112,7 +118,9 @@ impl<'g> Roots<'g> {
                     Some(first) => return Err(RootsError::TwoOutputs { first, second: id }),
                     None => output = Some(id),
                 },
-                RootKind::Package { globs } if globs.is_empty() => return Err(RootsError::NoGlobs { root: id }),
+                RootKind::Package { globs } if globs.is_empty() => {
+                    return Err(RootsError::NoGlobs { root: id });
+                }
                 RootKind::Package { .. } | RootKind::Tree { .. } => {}
             }
         }

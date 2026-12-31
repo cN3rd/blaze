@@ -16,18 +16,18 @@
 //! crate's `reaches` as a sorted set. Never the answer's `Debug` text (version 1): how a type
 //! prints is no stable form, and the text cost a buffer per question.
 
-use hashbrown::HashMap;
+use alloc::vec::Vec;
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_ids::{Domain, Hasher};
-use alloc::vec::Vec;
 use blaze_surface::{Binding, BindingState, Def, DefKind, Edition, Namespace, Visibility};
+use hashbrown::HashMap;
 
 use crate::crate_scope::Dep;
-use crate::scope_record::Reaches;
 use crate::read::{NameAnswer, Read};
 use crate::resolve::{Built, DepFailure};
-use parking_lot::{Mutex, RwLock};
+use crate::scope_record::Reaches;
 use crate::task::{Held, Lack, MacroBody, MacroSrc, Own, Records, answer};
+use parking_lot::{Mutex, RwLock};
 
 const MAGIC: [u8; 4] = *b"BZRL";
 /// 3: an incomplete walk cannot replay as a miss, even on the unchanged-exports fast path.
@@ -72,7 +72,16 @@ impl Kind {
         }
     }
 
-    const ALL: [Kind; 8] = [Kind::Name, Kind::Globs, Kind::TextualEntry, Kind::TextualOut, Kind::Macro, Kind::Lookup, Kind::Shadow, Kind::Crate];
+    const ALL: [Kind; 8] = [
+        Kind::Name,
+        Kind::Globs,
+        Kind::TextualEntry,
+        Kind::TextualOut,
+        Kind::Macro,
+        Kind::Lookup,
+        Kind::Shadow,
+        Kind::Crate,
+    ];
 }
 
 /// One question and its answer's digest.
@@ -88,7 +97,10 @@ pub(crate) struct Question<'a> {
 impl<'a> Question<'a> {
     /// A macro's body can stay fixed while a helper it calls changes effect.
     /// Macro questions have no namespace, so that byte selects the field read.
-    pub(crate) fn macro_effect(def: ItemKey, effect: Option<blaze_zir::nested::MacroEffect>) -> Question<'a> {
+    pub(crate) fn macro_effect(
+        def: ItemKey,
+        effect: Option<blaze_zir::nested::MacroEffect>,
+    ) -> Question<'a> {
         let mut h = answer_hasher(Kind::Macro);
         // The first byte of a source digest is 0 or 1. Effects occupy 0..=3.
         h.update(&[2, effect.map_or(4, crate::macro_effect::encode_effect)]);
@@ -98,11 +110,27 @@ impl<'a> Question<'a> {
     /// Direct own-binding hit in `module`'s binding table (no glob edge walked): recorded as
     /// [`Kind::Name`] so both `BZRL` replay and per-symbol dependency summaries depend ONLY on
     /// `(module, ns, name)` and never widen to a module-wide/glob read.
-    pub(crate) fn direct_name(module: ItemKey, ns: Namespace, name: &'a str, binding: Binding) -> Question<'a> {
-        Question { kind: Kind::Name, module, ns: ns.byte(), name, answer: name_digest(&NameAnswer::from(Some(binding))) }
+    pub(crate) fn direct_name(
+        module: ItemKey,
+        ns: Namespace,
+        name: &'a str,
+        binding: Binding,
+    ) -> Question<'a> {
+        Question {
+            kind: Kind::Name,
+            module,
+            ns: ns.byte(),
+            name,
+            answer: name_digest(&NameAnswer::from(Some(binding))),
+        }
     }
 
-    pub(crate) fn lookup(module: ItemKey, ns: Namespace, name: &'a str, found: Result<Option<Binding>, DepFailure>) -> Question<'a> {
+    pub(crate) fn lookup(
+        module: ItemKey,
+        ns: Namespace,
+        name: &'a str,
+        found: Result<Option<Binding>, DepFailure>,
+    ) -> Question<'a> {
         Question { kind: Kind::Lookup, module, ns: ns.byte(), name, answer: lookup_digest(found) }
     }
 
@@ -111,7 +139,13 @@ impl<'a> Question<'a> {
     }
 
     pub(crate) fn krate(dep: Dep<'_>) -> Question<'a> {
-        Question { kind: Kind::Crate, module: dep.root(), ns: 0, name: "", answer: crate_digest(dep) }
+        Question {
+            kind: Kind::Crate,
+            module: dep.root(),
+            ns: 0,
+            name: "",
+            answer: crate_digest(dep),
+        }
     }
 }
 
@@ -279,10 +313,14 @@ pub(crate) fn macro_digest(src: Option<MacroSrc<'_>>) -> ContentId {
             h.update(&[1]).part(name.as_bytes());
             match body {
                 MacroBody::Rules(text) => h.update(&[0]).part(text.as_bytes()),
-                MacroBody::Macro2 { params, body } => h.update(&[1]).opt_part(params).part(body.as_bytes()),
+                MacroBody::Macro2 { params, body } => {
+                    h.update(&[1]).opt_part(params).part(body.as_bytes())
+                }
                 MacroBody::BuiltinFn(name) => h.update(&[2]).part(name.as_bytes()),
                 MacroBody::BuiltinOther(shape) => h.update(&[3, shape.byte()]),
-                MacroBody::Proc { kind, helpers } => h.update(&[4, kind.byte()]).part(helpers.as_bytes()),
+                MacroBody::Proc { kind, helpers } => {
+                    h.update(&[4, kind.byte()]).part(helpers.as_bytes())
+                }
                 MacroBody::BuiltinDerive { helpers } => h.update(&[5]).part(helpers.as_bytes()),
             };
             h.id(&module.0).update(&[u8::from(export), u8::from(local_inner)]);
@@ -362,7 +400,14 @@ fn own_digest(own: Own) -> ContentId {
 }
 
 fn crate_digest(dep: Dep<'_>) -> ContentId {
-    let facts = CrateFacts { key: dep.key(), root: dep.root(), name: dep.name(), edition: dep.edition(), proc_key: dep.proc_key(), reaches: dep.reaches() };
+    let facts = CrateFacts {
+        key: dep.key(),
+        root: dep.root(),
+        name: dep.name(),
+        edition: dep.edition(),
+        proc_key: dep.proc_key(),
+        reaches: dep.reaches(),
+    };
     facts_digest(facts)
 }
 
@@ -375,11 +420,19 @@ pub fn encode_handed(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)]) -
 
 /// The read list record of a solve of `here`: `handed`, each crate whose exports record it was
 /// given with that record's digest, and the questions it asked.
-pub(crate) fn encode(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
+pub(crate) fn encode(
+    here: CrateItemKey,
+    handed: &[(CrateItemKey, ContentId)],
+    asked: &[Question<'_>],
+) -> Vec<u8> {
     encode_in(here, handed, asked)
 }
 
-fn encode_in(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[Question<'_>]) -> Vec<u8> {
+fn encode_in(
+    here: CrateItemKey,
+    handed: &[(CrateItemKey, ContentId)],
+    asked: &[Question<'_>],
+) -> Vec<u8> {
     let mut handed = <[_]>::to_vec(handed);
     handed.sort_unstable();
     handed.dedup();
@@ -390,7 +443,9 @@ fn encode_in(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[
     let asked = asked.as_slice();
     // Refuse the whole record before writing a header. A truncated question list
     // could otherwise be accepted by the unchanged-exports fast path.
-    let Some((n_handed, n_asked, size)) = record_size(handed.len(), asked.len(), asked.iter().map(|q| q.name.len())) else {
+    let Some((n_handed, n_asked, size)) =
+        record_size(handed.len(), asked.len(), asked.iter().map(|q| q.name.len()))
+    else {
         return Vec::new();
     };
     let mut out = Vec::with_capacity(size);
@@ -414,9 +469,17 @@ fn encode_in(here: CrateItemKey, handed: &[(CrateItemKey, ContentId)], asked: &[
     out
 }
 
-fn record_size(handed: usize, asked: usize, names: impl Iterator<Item = usize>) -> Option<(u32, u32, usize)> {
-    let (Ok(n_handed), Ok(n_asked)) = (u32::try_from(handed), u32::try_from(asked)) else { return None };
-    let mut size = 48usize.checked_add(handed.checked_mul(64)?)?.checked_add(asked.checked_mul(QUESTION_BYTES)?)?;
+fn record_size(
+    handed: usize,
+    asked: usize,
+    names: impl Iterator<Item = usize>,
+) -> Option<(u32, u32, usize)> {
+    let (Ok(n_handed), Ok(n_asked)) = (u32::try_from(handed), u32::try_from(asked)) else {
+        return None;
+    };
+    let mut size = 48usize
+        .checked_add(handed.checked_mul(64)?)?
+        .checked_add(asked.checked_mul(QUESTION_BYTES)?)?;
     for len in names {
         if u32::try_from(len).is_err() {
             return None;
@@ -486,7 +549,10 @@ impl<'s> Bytes<'s> {
 /// Whether the read list `bytes` holds against this call's records (`now`, by crate key):
 /// `None` when it holds. A crate whose exports digest is the one it was handed costs nothing
 /// more; each question of a crate whose digest moved is answered again from its record.
-pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Option<Now<'a>>>) -> Result<Option<Stale<'a>>, ReadListError> {
+pub(crate) fn check<'a>(
+    bytes: &'a [u8],
+    now: &dyn Fn(CrateItemKey) -> Option<Option<Now<'a>>>,
+) -> Result<Option<Stale<'a>>, ReadListError> {
     let mut r = Bytes { bytes, at: 0 };
     if r.take(4, "the magic")? != MAGIC {
         return Err(ReadListError::NotThisRecord);
@@ -532,32 +598,65 @@ pub(crate) fn check<'a>(bytes: &'a [u8], now: &dyn Fn(CrateItemKey) -> Option<Op
     for _ in 0..n {
         let at = r.at;
         let head = r.take(4, "a question's kind")?;
-        let kind = *Kind::ALL.get(usize::from(head[0])).ok_or(ReadListError::BadByte { at, what: "a byte that is no question kind" })?;
+        let kind = *Kind::ALL
+            .get(usize::from(head[0]))
+            .ok_or(ReadListError::BadByte { at, what: "a byte that is no question kind" })?;
         let ns_at = at + 1;
         let ns_byte = head[1];
         let len = r.u32("a question's name length")?;
         let module = ItemKey(r.id("a question's module")?);
         let was = r.id("a question's answer")?;
         let at = r.at;
-        let name = core::str::from_utf8(r.take(len, "a question's name")?).map_err(|error| ReadListError::NotUtf8 { at: at + error.valid_up_to() })?;
+        let name = core::str::from_utf8(r.take(len, "a question's name")?)
+            .map_err(|error| ReadListError::NotUtf8 { at: at + error.valid_up_to() })?;
         let prefix = module.crate_prefix();
         // Only a crate whose exports moved can answer otherwise; a lookup walks globs into any.
         if kind != Kind::Lookup && !moved.contains(&prefix) {
             continue;
         }
-        let ns = || Namespace::from_byte(ns_byte).ok_or(ReadListError::BadByte { at: ns_at, what: "a byte that is no namespace" });
+        let ns = || {
+            Namespace::from_byte(ns_byte)
+                .ok_or(ReadListError::BadByte { at: ns_at, what: "a byte that is no namespace" })
+        };
         let answer = match kind {
-            Kind::Name => Some(own_digest(check.answer(kind, Read::Name { module, ns: ns()?, name }, here)?)),
+            Kind::Name => Some(own_digest(check.answer(
+                kind,
+                Read::Name { module, ns: ns()?, name },
+                here,
+            )?)),
             Kind::Globs => Some(own_digest(check.answer(kind, Read::Globs { module }, here)?)),
-            Kind::TextualEntry => Some(own_digest(check.answer(kind, Read::TextualEntry { module }, here)?)),
-            Kind::TextualOut => Some(own_digest(check.answer(kind, Read::TextualOut { module }, here)?)),
+            Kind::TextualEntry => {
+                Some(own_digest(check.answer(kind, Read::TextualEntry { module }, here)?))
+            }
+            Kind::TextualOut => {
+                Some(own_digest(check.answer(kind, Read::TextualOut { module }, here)?))
+            }
             Kind::Macro => match ns_byte {
                 0 => Some(macro_digest(built.of(module).and_then(|d| d.macro_of(module)))),
-                1 => Some(Question::macro_effect(module, built.of(module).and_then(|d| d.macro_effect(module))).answer),
-                _ => return Err(ReadListError::BadByte { at: ns_at, what: "unknown macro question" }),
+                1 => Some(
+                    Question::macro_effect(
+                        module,
+                        built.of(module).and_then(|d| d.macro_effect(module)),
+                    )
+                    .answer,
+                ),
+                _ => {
+                    return Err(ReadListError::BadByte {
+                        at: ns_at,
+                        what: "unknown macro question",
+                    });
+                }
             },
             Kind::Lookup => Some(lookup_digest(built.lookup(module, ns()?, name))),
-            Kind::Shadow => Some(Question::shadow(module, ns()?, name, crate::crate_scope::dep_may_shadow(&built, module, ns()?, name)).answer),
+            Kind::Shadow => Some(
+                Question::shadow(
+                    module,
+                    ns()?,
+                    name,
+                    crate::crate_scope::dep_may_shadow(&built, module, ns()?, name),
+                )
+                .answer,
+            ),
             Kind::Crate => built.of(module).map(|d| crate_digest(d)),
         };
         if answer != Some(was) {
@@ -576,7 +675,12 @@ struct Check<'q, 'r, 'a> {
 impl<'a> Check<'_, '_, 'a> {
     /// What today's records answer `read` (a question of `kind`); a read with no answer is
     /// [`ReadListError::Unanswered`], never an answer that moved.
-    fn answer(&self, kind: Kind, read: Read<&'a str>, here: CrateItemKey) -> Result<Own, ReadListError> {
+    fn answer(
+        &self,
+        kind: Kind,
+        read: Read<&'a str>,
+        here: CrateItemKey,
+    ) -> Result<Own, ReadListError> {
         match answer(read, self, here) {
             Ok(own) => Ok(own),
             Err(lack) => Err(ReadListError::Unanswered { kind, module: read.module(), lack }),
@@ -644,12 +748,9 @@ pub(crate) fn summarize_dep_reads(questions: &[Question<'_>]) -> Vec<DepModuleRe
                 structural: true,
                 bloom: u128::MAX,
             },
-            Kind::Macro | Kind::Crate => DepModuleRead {
-                crate_prefix,
-                module: None,
-                structural: true,
-                bloom: u128::MAX,
-            },
+            Kind::Macro | Kind::Crate => {
+                DepModuleRead { crate_prefix, module: None, structural: true, bloom: u128::MAX }
+            }
         };
         raw.push(entry);
     }
@@ -794,7 +895,11 @@ mod dep_read_tests {
         let owner = CrateItemKey(root.0);
         let def = key(1, 1);
         let src = MacroSrc {
-            name: "outer", module: root, export: true, local_inner: false, dollar_crate: None,
+            name: "outer",
+            module: root,
+            export: true,
+            local_inner: false,
+            dollar_crate: None,
             body: MacroBody::Rules("() => { $crate::helper!() }"),
         };
         let asked = Asked::new();
@@ -804,13 +909,23 @@ mod dep_read_tests {
         for effect in [MacroEffect::NONE, MacroEffect::ANY] {
             let effects = [(def, effect)];
             let parts = Parts {
-                key: owner, root, edition: Edition::E2021, proc_key: None, errored: false, name: "dep",
-                reaches: &[], modules: &[], enums: &[], macros: &[(def, src)], macro_effects: Some(&effects),
+                key: owner,
+                root,
+                edition: Edition::E2021,
+                proc_key: None,
+                errored: false,
+                name: "dep",
+                reaches: &[],
+                modules: &[],
+                enums: &[],
+                macros: &[(def, src)],
+                macro_effects: Some(&effects),
             };
             let bytes = crate::resolve::aligned(&write(&parts).expect("scope"), bump);
             for form in [Form::InPlace, Form::Heap] {
                 let dep = hand(form, bytes, bump).expect("dependency");
-                let stale = check(&read, &|_| Some(Some((0, ContentId([1; 32]), dep)))).expect("replay");
+                let stale =
+                    check(&read, &|_| Some(Some((0, ContentId([1; 32]), dep)))).expect("replay");
                 assert_eq!(stale.is_some(), effect != MacroEffect::NONE, "{form:?}");
             }
         }
@@ -822,11 +937,35 @@ mod dep_read_tests {
         let m2 = key(1, 20);
         let mac = key(2, 30);
         let qs = [
-            Question { kind: Kind::Name, module: m1, ns: Namespace::Types.byte(), name: "Foo", answer: ContentId([0; 32]) },
-            Question { kind: Kind::Shadow, module: m1, ns: Namespace::Values.byte(), name: "bar", answer: ContentId([0; 32]) },
-            Question { kind: Kind::Name, module: m2, ns: Namespace::Types.byte(), name: "Baz", answer: ContentId([0; 32]) },
+            Question {
+                kind: Kind::Name,
+                module: m1,
+                ns: Namespace::Types.byte(),
+                name: "Foo",
+                answer: ContentId([0; 32]),
+            },
+            Question {
+                kind: Kind::Shadow,
+                module: m1,
+                ns: Namespace::Values.byte(),
+                name: "bar",
+                answer: ContentId([0; 32]),
+            },
+            Question {
+                kind: Kind::Name,
+                module: m2,
+                ns: Namespace::Types.byte(),
+                name: "Baz",
+                answer: ContentId([0; 32]),
+            },
             Question { kind: Kind::Globs, module: m2, ns: 0, name: "", answer: ContentId([0; 32]) },
-            Question { kind: Kind::Macro, module: mac, ns: 0, name: "", answer: ContentId([0; 32]) },
+            Question {
+                kind: Kind::Macro,
+                module: mac,
+                ns: 0,
+                name: "",
+                answer: ContentId([0; 32]),
+            },
         ];
         let summary = summarize_dep_reads(&qs);
         assert_eq!(summary.len(), 3);
@@ -856,16 +995,16 @@ mod dep_read_tests {
             module: m1,
             name: crate::cell_key::cell_key(Namespace::Values, "bar"),
         }));
-        assert!(exports.contains(&DepExportRead::Module {
-            crate_prefix: m2.crate_prefix(),
-            module: m2,
-        }));
-        assert!(exports.contains(&DepExportRead::Macro {
-            crate_prefix: mac.crate_prefix(),
-            def: mac,
-        }));
         assert!(
-            !exports.contains(&DepExportRead::Module { crate_prefix: m1.crate_prefix(), module: m1 }),
+            exports
+                .contains(&DepExportRead::Module { crate_prefix: m2.crate_prefix(), module: m2 })
+        );
+        assert!(
+            exports.contains(&DepExportRead::Macro { crate_prefix: mac.crate_prefix(), def: mac })
+        );
+        assert!(
+            !exports
+                .contains(&DepExportRead::Module { crate_prefix: m1.crate_prefix(), module: m1 }),
             "explicit per-symbol reads on m1 must not emit a coarse Module read"
         );
     }
@@ -889,7 +1028,10 @@ mod dep_read_tests {
         assert_eq!(mod_reads.len(), 1);
         assert_eq!(mod_reads[0].module, Some(m1));
         assert!(!mod_reads[0].structural, "direct binding hit must not be marked structural");
-        assert_eq!(mod_reads[0].bloom, crate::scope_record::name_bloom_bits(Namespace::Types, "mem"));
+        assert_eq!(
+            mod_reads[0].bloom,
+            crate::scope_record::name_bloom_bits(Namespace::Types, "mem")
+        );
 
         let exp_reads = summarize_export_reads(&[q]);
         assert_eq!(

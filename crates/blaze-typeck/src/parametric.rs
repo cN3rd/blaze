@@ -3,8 +3,8 @@
 //! Slot numbers follow the head's type substitutions, excluding const positions.
 // #![deny(blaze::sans_io_core)]
 
-use hashbrown::HashSet;
 use alloc::vec::Vec;
+use hashbrown::HashSet;
 
 use crate::{CheckError, Name, PNode, PTy, PTys, Range};
 
@@ -19,9 +19,15 @@ const fn bit(index: usize) -> u64 {
 pub struct ParametricBitMask(u64);
 
 impl ParametricBitMask {
-    pub const fn from_raw(bits: u64) -> Self { Self(bits) }
-    pub const fn to_raw(self) -> u64 { self.0 }
-    pub const fn contains(self, index: usize) -> bool { self.0 & bit(index) != 0 }
+    pub const fn from_raw(bits: u64) -> Self {
+        Self(bits)
+    }
+    pub const fn to_raw(self) -> u64 {
+        self.0
+    }
+    pub const fn contains(self, index: usize) -> bool {
+        self.0 & bit(index) != 0
+    }
 }
 
 /// Parameters whose ABI layout can affect the result, including via calls.
@@ -31,9 +37,15 @@ impl ParametricBitMask {
 pub struct LayoutDependenceMask(u64);
 
 impl LayoutDependenceMask {
-    pub const fn from_raw(bits: u64) -> Self { Self(bits) }
-    pub const fn to_raw(self) -> u64 { self.0 }
-    pub const fn contains(self, index: usize) -> bool { self.0 & bit(index) != 0 }
+    pub const fn from_raw(bits: u64) -> Self {
+        Self(bits)
+    }
+    pub const fn to_raw(self) -> u64 {
+        self.0
+    }
+    pub const fn contains(self, index: usize) -> bool {
+        self.0 & bit(index) != 0
+    }
 }
 
 /// Parameters explicitly bounded by Nominal. These always retain identity.
@@ -43,9 +55,15 @@ impl LayoutDependenceMask {
 pub struct NominalOptOutMask(u64);
 
 impl NominalOptOutMask {
-    pub const fn from_raw(bits: u64) -> Self { Self(bits) }
-    pub const fn to_raw(self) -> u64 { self.0 }
-    pub const fn contains(self, index: usize) -> bool { self.0 & bit(index) != 0 }
+    pub const fn from_raw(bits: u64) -> Self {
+        Self(bits)
+    }
+    pub const fn to_raw(self) -> u64 {
+        self.0
+    }
+    pub const fn contains(self, index: usize) -> bool {
+        self.0 & bit(index) != 0
+    }
 }
 
 impl ParametricBitMask {
@@ -184,13 +202,28 @@ impl ParametricProof {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParametricViolation {
-    NominalIntrinsic { param_index: usize, intrinsic: NominalIntrinsicKind, span: Range },
-    NonParametricCallee { param_index: usize, callee_param_index: usize, callee_name: Name, span: Range },
-    ParamIndexOutOfRange { param_index: usize },
-    UnknownParamName { name: Name },
+    NominalIntrinsic {
+        param_index: usize,
+        intrinsic: NominalIntrinsicKind,
+        span: Range,
+    },
+    NonParametricCallee {
+        param_index: usize,
+        callee_param_index: usize,
+        callee_name: Name,
+        span: Range,
+    },
+    ParamIndexOutOfRange {
+        param_index: usize,
+    },
+    UnknownParamName {
+        name: Name,
+    },
     IncompleteEvidence,
     InvalidArgument(CheckError),
-    UnresolvedArgument { ty: PTy },
+    UnresolvedArgument {
+        ty: PTy,
+    },
 }
 
 /// Translate a portable slot into the type-only numbering used by proofs and
@@ -212,7 +245,8 @@ pub fn argument_params(
     consts: &[(u32, PTy)],
 ) -> Result<Vec<usize>, ParametricViolation> {
     let mut params = Vec::new();
-    let mut stack = crate::selected::TypeStack::new(&[root]).map_err(ParametricViolation::InvalidArgument)?;
+    let mut stack =
+        crate::selected::TypeStack::new(&[root]).map_err(ParametricViolation::InvalidArgument)?;
     let mut seen = HashSet::with_hasher(foldhash::fast::FixedState::default());
     while let Some(ty) = stack.pop() {
         if !seen.insert(ty) {
@@ -223,7 +257,8 @@ pub fn argument_params(
             return Err(ParametricViolation::UnresolvedArgument { ty });
         }
         if let PNode::Param(index) = node {
-            let param = type_index(index, consts).ok_or(ParametricViolation::UnresolvedArgument { ty })?;
+            let param =
+                type_index(index, consts).ok_or(ParametricViolation::UnresolvedArgument { ty })?;
             params.push(param);
         }
         stack.children(tys, ty, node).map_err(ParametricViolation::InvalidArgument)?;
@@ -253,20 +288,25 @@ pub fn check_parametric_body(
     };
     for &usage in uses {
         let params = match usage {
-            ParametricBodyUse::Intrinsic { params, .. } | ParametricBodyUse::Call { params, .. } => params,
+            ParametricBodyUse::Intrinsic { params, .. }
+            | ParametricBodyUse::Call { params, .. } => params,
         };
         for &param_index in params {
             if param_index >= decl.arity {
                 return Err(ParametricViolation::ParamIndexOutOfRange { param_index });
             }
             let violation = match usage {
-                ParametricBodyUse::Intrinsic { intrinsic: ParametricIntrinsic::Layout(_), .. } => {
+                ParametricBodyUse::Intrinsic {
+                    intrinsic: ParametricIntrinsic::Layout(_), ..
+                } => {
                     proof.layout.0 |= bit(param_index);
                     continue;
                 }
-                ParametricBodyUse::Intrinsic { intrinsic: ParametricIntrinsic::Nominal(intrinsic), span, .. } => {
-                    ParametricViolation::NominalIntrinsic { param_index, intrinsic, span }
-                }
+                ParametricBodyUse::Intrinsic {
+                    intrinsic: ParametricIntrinsic::Nominal(intrinsic),
+                    span,
+                    ..
+                } => ParametricViolation::NominalIntrinsic { param_index, intrinsic, span },
                 ParametricBodyUse::Call { callee, callee_param_index, span, .. } => {
                     if callee.layout.contains(callee_param_index) {
                         proof.layout.0 |= bit(param_index);
@@ -275,7 +315,10 @@ pub fn check_parametric_body(
                         continue;
                     }
                     ParametricViolation::NonParametricCallee {
-                        param_index, callee_param_index, callee_name: callee.name, span,
+                        param_index,
+                        callee_param_index,
+                        callee_name: callee.name,
+                        span,
                     }
                 }
             };
@@ -306,8 +349,10 @@ pub fn infer_parametric_summary(
 mod tests {
     use super::{
         LayoutIntrinsicKind, NominalIntrinsicKind, NominalOptOutMask, ParametricBitMask,
-        ParametricBodyEvidence::{Complete, Incomplete}, ParametricBodyUse::{Call, Intrinsic},
-        ParametricCalleeSummary, ParametricDecl, ParametricIntrinsic::{Layout, Nominal},
+        ParametricBodyEvidence::{Complete, Incomplete},
+        ParametricBodyUse::{Call, Intrinsic},
+        ParametricCalleeSummary, ParametricDecl,
+        ParametricIntrinsic::{Layout, Nominal},
         ParametricProof, ParametricVerdict, ParametricViolation, argument_params,
         check_parametric_body, infer_parametric_summary, type_index,
     };
@@ -328,7 +373,11 @@ mod tests {
             let uses = [Intrinsic { intrinsic: Nominal(intrinsic), params: &[0], span: SPAN }];
             assert_eq!(
                 check_parametric_body(ALL, Complete(&uses)),
-                Err(ParametricViolation::NominalIntrinsic { param_index: 0, intrinsic, span: SPAN }),
+                Err(ParametricViolation::NominalIntrinsic {
+                    param_index: 0,
+                    intrinsic,
+                    span: SPAN
+                }),
             );
             let inferred = infer_parametric_summary(2, ALL.nominal, Complete(&uses));
             assert_eq!(inferred.parametric.to_raw(), 2);
@@ -375,10 +424,19 @@ mod tests {
             params: &[0],
             span: SPAN,
         }];
-        assert_eq!(check_parametric_body(ALL, Complete(&uses)), Err(ParametricViolation::NonParametricCallee {
-            param_index: 0, callee_param_index: 1, callee_name: name, span: SPAN,
-        }));
-        assert_eq!(infer_parametric_summary(2, ALL.nominal, Complete(&uses)).parametric.to_raw(), 2);
+        assert_eq!(
+            check_parametric_body(ALL, Complete(&uses)),
+            Err(ParametricViolation::NonParametricCallee {
+                param_index: 0,
+                callee_param_index: 1,
+                callee_name: name,
+                span: SPAN,
+            })
+        );
+        assert_eq!(
+            infer_parametric_summary(2, ALL.nominal, Complete(&uses)).parametric.to_raw(),
+            2
+        );
     }
 
     #[test]
@@ -396,7 +454,8 @@ mod tests {
         assert_eq!(params.len(), 2);
         let name = Name::of("observe");
         let callee = ParametricCalleeSummary::from_head(name, ParametricBitMask(4));
-        let call = |callee_param_index| Call { callee, callee_param_index, params: &params, span: SPAN };
+        let call =
+            |callee_param_index| Call { callee, callee_param_index, params: &params, span: SPAN };
         let proof = success(check_parametric_body(ALL, Complete(&[call(2)])));
         assert_eq!(proof.layout.to_raw(), 3);
         assert_eq!(proof.parametric.to_raw(), 3);
@@ -406,23 +465,42 @@ mod tests {
             assert_eq!(
                 check_parametric_body(subset, Complete(&uses)),
                 Err(ParametricViolation::NonParametricCallee {
-                    param_index: 0, callee_param_index: index, callee_name: name, span: SPAN,
+                    param_index: 0,
+                    callee_param_index: index,
+                    callee_name: name,
+                    span: SPAN,
                 }),
             );
-            assert_eq!(infer_parametric_summary(2, ALL.nominal, Complete(&uses)).parametric.to_raw(), 0);
+            assert_eq!(
+                infer_parametric_summary(2, ALL.nominal, Complete(&uses)).parametric.to_raw(),
+                0
+            );
         }
     }
 
     #[test]
     fn only_complete_well_formed_evidence_can_prove_a_slot() {
-        assert_eq!(check_parametric_body(ALL, Incomplete), Err(ParametricViolation::IncompleteEvidence));
-        assert_eq!(infer_parametric_summary(2, ALL.nominal, Incomplete), ParametricProof::default());
-        let uses = [Intrinsic { intrinsic: Layout(LayoutIntrinsicKind::SizeOf), params: &[2], span: SPAN }];
+        assert_eq!(
+            check_parametric_body(ALL, Incomplete),
+            Err(ParametricViolation::IncompleteEvidence)
+        );
+        assert_eq!(
+            infer_parametric_summary(2, ALL.nominal, Incomplete),
+            ParametricProof::default()
+        );
+        let uses = [Intrinsic {
+            intrinsic: Layout(LayoutIntrinsicKind::SizeOf),
+            params: &[2],
+            span: SPAN,
+        }];
         let invalid = ParametricDecl { required: ParametricBitMask(4), ..ALL };
         let error = Err(ParametricViolation::ParamIndexOutOfRange { param_index: 2 });
         assert_eq!(check_parametric_body(invalid, Complete(&[])), error);
         assert_eq!(check_parametric_body(ALL, Complete(&uses)), error);
-        assert_eq!(infer_parametric_summary(2, ALL.nominal, Complete(&uses)), ParametricProof::default());
+        assert_eq!(
+            infer_parametric_summary(2, ALL.nominal, Complete(&uses)),
+            ParametricProof::default()
+        );
     }
 
     #[test]

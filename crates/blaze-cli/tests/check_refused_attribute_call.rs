@@ -16,7 +16,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::path::Path;
@@ -36,16 +35,32 @@ const CALL: &str = "the attribute call of `mac::rpc` failed:";
 fn workspace(dir: &Path, lib: &str) {
     let files: [(&str, &str); 6] = [
         ("Cargo.toml", "[workspace]\nmembers = [\"mac\", \"app\"]\nresolver = \"2\"\n"),
-        ("Cargo.lock", "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"mac\",\n]\n\n[[package]]\nname = \"mac\"\nversion = \"0.1.0\"\n"),
-        ("mac/Cargo.toml", "[package]\nname = \"mac\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n"),
-        ("mac/src/lib.rs", "use proc_macro::TokenStream;\n\n#[proc_macro_attribute]\npub fn rpc(_args: TokenStream, item: TokenStream) -> TokenStream {\n    let _: u32 = \"broken_proc_macro\";\n    item\n}\n"),
-        ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmac = { path = \"../mac\" }\n"),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\n \"mac\",\n]\n\n[[package]]\nname = \"mac\"\nversion = \"0.1.0\"\n",
+        ),
+        (
+            "mac/Cargo.toml",
+            "[package]\nname = \"mac\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n",
+        ),
+        (
+            "mac/src/lib.rs",
+            "use proc_macro::TokenStream;\n\n#[proc_macro_attribute]\npub fn rpc(_args: TokenStream, item: TokenStream) -> TokenStream {\n    let _: u32 = \"broken_proc_macro\";\n    item\n}\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nmac = { path = \"../mac\" }\n",
+        ),
         ("app/src/lib.rs", lib),
     ];
     for (path, text) in files {
         let at = dir.join(path);
-        std::fs::create_dir_all(at.parent().unwrap_or_else(|| panic!("no parent for {}", at.display()))).unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
-        std::fs::write(&at, text).unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
+        std::fs::create_dir_all(
+            at.parent().unwrap_or_else(|| panic!("no parent for {}", at.display())),
+        )
+        .unwrap_or_else(|error| panic!("making the folder of {}: {error}", at.display()));
+        std::fs::write(&at, text)
+            .unwrap_or_else(|error| panic!("writing {}: {error}", at.display()));
     }
 }
 
@@ -60,7 +75,11 @@ fn check(dir: &Path, home: &Path) -> String {
         .env("CARGO_HOME", home.join(".cargo"))
         .env("PWD", dir);
     let output = support::run_with_deadline(command, "check refused attribute", DEADLINE);
-    let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let text = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     support::assert_exited_code(output.status.code(), 1, &text);
     text
 }
@@ -72,7 +91,8 @@ fn a_refused_attribute_call_is_printed_at_the_call() {
     let at = home.join("rpc");
     workspace(&at, "#[mac::rpc]\npub trait XApi {}\n");
     let said = check(&at, &home.join("home"));
-    let lines: Vec<&str> = said.lines().filter(|line| line.contains(RULE) && line.contains(CALL)).collect();
+    let lines: Vec<&str> =
+        said.lines().filter(|line| line.contains(RULE) && line.contains(CALL)).collect();
     assert_eq!(lines.len(), 1, "one line naming the refused call and why:\n{said}");
     assert!(lines[0].contains("src/lib.rs:1:"), "the line is at the call:\n{said}");
 

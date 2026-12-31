@@ -63,8 +63,12 @@ impl<'r> Sight<'r> {
         match (*self, mount) {
             (Sight::Wasm, DepMount::Out { at, .. }) => [at.trim_end_matches('/'), "", "", ""],
             (Sight::Wasm, DepMount::Tree { links }) => [DEPS_ROOT, "/", links, ""],
-            (Sight::Native { root }, DepMount::Out { links, .. }) => [root.trim_end_matches('/'), "/", links, "/out"],
-            (Sight::Native { root }, DepMount::Tree { links }) => [root.trim_end_matches('/'), "/", links, "/package"],
+            (Sight::Native { root }, DepMount::Out { links, .. }) => {
+                [root.trim_end_matches('/'), "/", links, "/out"]
+            }
+            (Sight::Native { root }, DepMount::Tree { links }) => {
+                [root.trim_end_matches('/'), "/", links, "/package"]
+            }
         }
     }
 }
@@ -108,10 +112,16 @@ impl fmt::Display for DepPathError<'_> {
                 "DEP_{links}_{key} names `{path}`, outside the `links = \"{links}\"` package's OUT_DIR and its tree: a path of the machine is never given to a build script (decision D96 (5))"
             ),
             DepPathError::NoProducer { links, key } => {
-                write!(f, "DEP_{links}_{key}: no package with `links = \"{links}\"` was given to plan its mounts (decision D96 (5))")
+                write!(
+                    f,
+                    "DEP_{links}_{key}: no package with `links = \"{links}\"` was given to plan its mounts (decision D96 (5))"
+                )
             }
             DepPathError::Climbs { links, key, path } => {
-                write!(f, "DEP_{links}_{key} names `{path}`, which climbs (`..`) out of the tree it is under (decision D96 (5))")
+                write!(
+                    f,
+                    "DEP_{links}_{key} names `{path}`, which climbs (`..`) out of the tree it is under (decision D96 (5))"
+                )
             }
         }
     }
@@ -129,18 +139,29 @@ pub struct DepPlan<'s> {
 
 /// Plans `deps` (the reading script's metadata pairs) against `producers` for a wasm run: see
 /// the module's doc.
-pub fn plan<'s>(producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s>, DepPathError<'s>> {
+pub fn plan<'s>(
+    producers: &[Producer<'s>],
+    deps: &[DepMetadata<'s>],
+) -> Result<DepPlan<'s>, DepPathError<'s>> {
     plan_seen(Sight::Wasm, producers, deps)
 }
 
 /// Plans `deps` against `producers` for a run that sees the producers' trees by `sight`: THE
 /// one resolution of a `links` metadata value (D112, brief N8); [`plan`] is its wasm form. The
 /// mounts are the same for every sight; only the values' text differs.
-pub fn plan_seen<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s>, DepPathError<'s>> {
+pub fn plan_seen<'s>(
+    sight: Sight<'_>,
+    producers: &[Producer<'s>],
+    deps: &[DepMetadata<'s>],
+) -> Result<DepPlan<'s>, DepPathError<'s>> {
     plan_with_alloc(sight, producers, deps)
 }
 
-fn plan_with_alloc<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[DepMetadata<'s>]) -> Result<DepPlan<'s>, DepPathError<'s>> {
+fn plan_with_alloc<'s>(
+    sight: Sight<'_>,
+    producers: &[Producer<'s>],
+    deps: &[DepMetadata<'s>],
+) -> Result<DepPlan<'s>, DepPathError<'s>> {
     let mut values = crate::initial_vec(deps.len());
     let mut mounts = Vec::new();
     for dep in deps {
@@ -153,7 +174,11 @@ fn plan_with_alloc<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[Dep
         }
         if !dep.value.starts_with('/') {
             if dep.value.split(['/', '\\']).any(|part| part == "..") {
-                return Err(DepPathError::Climbs { links: dep.links, key: dep.key, path: dep.value });
+                return Err(DepPathError::Climbs {
+                    links: dep.links,
+                    key: dep.key,
+                    path: dep.value,
+                });
             }
             values.push(String::from(dep.value));
             continue;
@@ -163,7 +188,11 @@ fn plan_with_alloc<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[Dep
         // name, and an empty or root OUT_DIR would match every absolute path.
         if !crate::outputs::valid_output_name(producer.links)
             || producer.links.contains(['/', ':', '\0'])
-            || !producer.out_dir.trim_end_matches('/').strip_prefix('/').is_some_and(crate::outputs::valid_output_name)
+            || !producer
+                .out_dir
+                .trim_end_matches('/')
+                .strip_prefix('/')
+                .is_some_and(crate::outputs::valid_output_name)
             || producer.out_dir.contains([':', '\0'])
             || dep.value.contains('\\')
         {
@@ -191,7 +220,13 @@ fn plan_with_alloc<'s>(sight: Sight<'_>, producers: &[Producer<'s>], deps: &[Dep
 
 /// Writes the one absolute `path` of `dep` as a run of `sight` sees it and says what serves
 /// it: its tree, and its place in that tree kept as written.
-fn one_path<'s>(sight: Sight<'_>, producer: &Producer<'s>, dep: &DepMetadata<'s>, path: &'s str, out: &mut String) -> Result<DepMount<'s>, DepPathError<'s>> {
+fn one_path<'s>(
+    sight: Sight<'_>,
+    producer: &Producer<'s>,
+    dep: &DepMetadata<'s>,
+    path: &'s str,
+    out: &mut String,
+) -> Result<DepMount<'s>, DepPathError<'s>> {
     let climbs = |rest: &str| rest.split('/').any(|part| part == "..");
     let (mount, rest) = if let Some(rest) = under(path, producer.out_dir) {
         (DepMount::Out { links: producer.links, at: producer.out_dir }, rest)
@@ -225,7 +260,7 @@ fn under<'w>(path: &'w str, root: &str) -> Option<&'w str> {
 
 #[cfg(test)]
 mod tests {
-use super::{DepMetadata, DepMount, DepPathError, Producer, SeenRoot, plan};
+    use super::{DepMetadata, DepMount, DepPathError, Producer, SeenRoot, plan};
     const ZSTD_OUT: &str = "/target/debug/build/zstd-sys-0123456789abcdef/out";
 
     /// The cargo book, "The links Manifest Key": "the values [of `cargo::metadata`] are passed
@@ -250,8 +285,15 @@ use super::{DepMetadata, DepMount, DepPathError, Producer, SeenRoot, plan};
             DepMetadata { links: "zstd", key: "conf", value: "fips" },
         ];
         let plan = plan(&producers, &deps).unwrap_or_else(|e| panic!("{e}"));
-        assert!(plan.values.iter().map(|v| v.as_str()).eq([include, "/deps/zstd/zstd/lib", "fips"]));
-        assert_eq!(plan.mounts[..], [DepMount::Out { links: "zstd", at: ZSTD_OUT }, DepMount::Tree { links: "zstd" }]);
+        assert!(plan.values.iter().map(|v| v.as_str()).eq([
+            include,
+            "/deps/zstd/zstd/lib",
+            "fips"
+        ]));
+        assert_eq!(
+            plan.mounts[..],
+            [DepMount::Out { links: "zstd", at: ZSTD_OUT }, DepMount::Tree { links: "zstd" }]
+        );
 
         let system = [DepMetadata { links: "zstd", key: "include", value: "/usr/include" }];
         assert_eq!(
@@ -270,10 +312,20 @@ use super::{DepMetadata, DepMount, DepPathError, Producer, SeenRoot, plan};
     #[test]
     fn a_member_producer_s_tree_and_joined_paths() {
         let seen = SeenRoot::member("crates/sys").unwrap_or_else(|e| panic!("{e}"));
-        let producers = [Producer { links: "sys", seen, out_dir: "/target/debug/build/sys-00/out" }];
-        let deps = [DepMetadata { links: "sys", key: "include", value: "/workspace/crates/sys/a:/workspace/crates/sys/b" }];
+        let producers =
+            [Producer { links: "sys", seen, out_dir: "/target/debug/build/sys-00/out" }];
+        let deps = [DepMetadata {
+            links: "sys",
+            key: "include",
+            value: "/workspace/crates/sys/a:/workspace/crates/sys/b",
+        }];
         let plan = plan(&producers, &deps).unwrap_or_else(|e| panic!("{e}"));
-        assert!(plan.values.iter().map(|v| v.as_str()).eq(["/deps/sys/crates/sys/a:/deps/sys/crates/sys/b"]));
+        assert!(
+            plan.values
+                .iter()
+                .map(|v| v.as_str())
+                .eq(["/deps/sys/crates/sys/a:/deps/sys/crates/sys/b"])
+        );
         assert_eq!(plan.mounts[..], [DepMount::Tree { links: "sys" }]);
         // A dependency's `/package` is not a member's tree.
         let wrong = [DepMetadata { links: "sys", key: "root", value: "/package/x" }];

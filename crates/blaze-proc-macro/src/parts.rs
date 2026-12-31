@@ -67,8 +67,24 @@ impl Part {
     ];
 
     fn counter(self, counters: &[AtomicU64; 16]) -> &AtomicU64 {
-        let [key, find, load, serve, setup, instantiate, initialize, exports,
-            input, guest, bridge, free, outcome, reads, produce, keep] = counters;
+        let [
+            key,
+            find,
+            load,
+            serve,
+            setup,
+            instantiate,
+            initialize,
+            exports,
+            input,
+            guest,
+            bridge,
+            free,
+            outcome,
+            reads,
+            produce,
+            keep,
+        ] = counters;
         match self {
             Self::Key => key,
             Self::Find => find,
@@ -135,7 +151,11 @@ pub struct Parts {
 impl Parts {
     /// Counts entries only.
     pub const fn counted() -> Parts {
-        Parts { clock: None, nanos: [const { AtomicU64::new(0) }; 16], entered: [const { AtomicU64::new(0) }; 16] }
+        Parts {
+            clock: None,
+            nanos: [const { AtomicU64::new(0) }; 16],
+            entered: [const { AtomicU64::new(0) }; 16],
+        }
     }
 
     /// Counts entries and sums the time `clock` gives.

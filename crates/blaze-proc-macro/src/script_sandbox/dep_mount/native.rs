@@ -38,10 +38,7 @@ use blaze_build_script::{
 };
 
 use super::{DepProducer, DepViewError, resolve};
-use crate::{
-    native_script::remove,
-    script_sandbox::Tree,
-};
+use crate::{native_script::remove, script_sandbox::Tree};
 /// What a native run is given of its `links` dependencies.
 #[derive(Debug)]
 pub struct Laid {
@@ -84,9 +81,15 @@ impl fmt::Display for LayError {
                 "the `links = \"{links}\"` package is a workspace member whose metadata names its workspace: a native build script is given fetched packages' trees only (D112, brief N8; not built)"
             ),
             LayError::LinksName { links } => {
-                write!(f, "`links = \"{links}\"` is not one plain path part, so its files cannot be laid for a native build script (D112, brief N8)")
+                write!(
+                    f,
+                    "`links = \"{links}\"` is not one plain path part, so its files cannot be laid for a native build script (D112, brief N8)"
+                )
             }
-            LayError::Files { folder, why } => write!(f, "{folder}: laying a `links` dependency's files for a native build script: {why}"),
+            LayError::Files { folder, why } => write!(
+                f,
+                "{folder}: laying a `links` dependency's files for a native build script: {why}"
+            ),
         }
     }
 }
@@ -119,7 +122,8 @@ pub fn lay_with_area(
     deps: &[DepMetadata<'_>],
 ) -> Result<Laid, LayError> {
     let work = work.trim_end_matches('/');
-    crate::include_reads::validate(rel).map_err(|error| LayError::Files { folder: rel.to_owned(), why: error.to_string() })?;
+    crate::include_reads::validate(rel)
+        .map_err(|error| LayError::Files { folder: rel.to_owned(), why: error.to_string() })?;
     let root = format!("{work}/{rel}");
     let resolved = { resolve(Sight::Native { root: &root }, producers, deps) }?;
 
@@ -135,8 +139,16 @@ pub fn lay_with_area(
         }
         let (files, stored): (&[(String, Vec<u8>)], &[(String, [u8; 32])]) = match mount {
             DepMount::Out { .. } => {
-                if let Some(file) = producer.stored.first().or_else(|| producer.stored_files.first().map(|(name, _)| name)).filter(|_| file_area.is_none()) {
-                    return Err(LayError::View(DepViewError::StoredOut { links: links.to_owned(), file: file.clone() }));
+                if let Some(file) = producer
+                    .stored
+                    .first()
+                    .or_else(|| producer.stored_files.first().map(|(name, _)| name))
+                    .filter(|_| file_area.is_none())
+                {
+                    return Err(LayError::View(DepViewError::StoredOut {
+                        links: links.to_owned(),
+                        file: file.clone(),
+                    }));
                 }
                 (producer.out.as_slice(), producer.stored_files.as_slice())
             }
@@ -146,7 +158,9 @@ pub fn lay_with_area(
                         let hex = const_hex::display(commit);
                         return Err(LayError::Files {
                             folder: sub.as_str().to_owned(),
-                            why: format!("dependency `links = \"{links}\"` contains unpopulated git submodule `{sub}` at commit {hex}"),
+                            why: format!(
+                                "dependency `links = \"{links}\"` contains unpopulated git submodule `{sub}` at commit {hex}"
+                            ),
                         });
                     }
                     (files.as_slice(), &[])
@@ -157,7 +171,10 @@ pub fn lay_with_area(
             },
         };
         for name in files.iter().map(|(name, _)| name).chain(stored.iter().map(|(name, _)| name)) {
-            crate::include_reads::validate(name).map_err(|error| LayError::Files { folder: root.clone(), why: error.to_string() })?;
+            crate::include_reads::validate(name).map_err(|error| LayError::Files {
+                folder: root.clone(),
+                why: error.to_string(),
+            })?;
         }
         let mut native = String::new();
         Sight::Native { root: &root }.seen_at(mount, &mut native);
@@ -173,7 +190,8 @@ pub fn lay_with_area(
 
     empty(work_dir, rel, &root)?;
     use crate::include_reads::{ensure_child, open_root, stage_file};
-    let work_root = open_root(work_dir).map_err(|e| LayError::Files { folder: work.to_owned(), why: e.to_string() })?;
+    let work_root = open_root(work_dir)
+        .map_err(|e| LayError::Files { folder: work.to_owned(), why: e.to_string() })?;
     let mut folders: Vec<String> = crate::initial_vec(places.len().min(4096));
     let mut shown: Vec<(String, String)> = crate::initial_vec(places.len().min(4096));
     while let Some((native, wasm, files, stored)) = places.pop() {
@@ -183,7 +201,10 @@ pub fn lay_with_area(
         let folder = native.as_str();
         let failed = |why: String| LayError::Files { folder: folder.to_owned(), why };
         // Under `work` by construction (`root` is `<work>/<rel>`).
-        let under = folder.strip_prefix(work).map(|r| r.trim_start_matches('/')).ok_or_else(|| failed("not under the work folder".to_owned()))?;
+        let under = folder
+            .strip_prefix(work)
+            .map(|r| r.trim_start_matches('/'))
+            .ok_or_else(|| failed("not under the work folder".to_owned()))?;
         let empty_tree = files.is_empty() && stored.is_empty();
         // An empty tree is laid as an empty folder (a marker written, then removed).
         let marker: [(String, Vec<u8>); 1] = [(".blaze-made".to_owned(), Vec::new())];
@@ -193,14 +214,20 @@ pub fn lay_with_area(
             let leaf = parts.next().ok_or_else(|| failed("missing file name".to_owned()))?;
             let mut parent = None;
             for part in under.split('/').chain(parts.rev()) {
-                parent = Some(ensure_child(parent.as_ref().unwrap_or(&work_root), part)
-                    .map_err(|e| failed(format!("{name}: {e}")))?);
+                parent = Some(
+                    ensure_child(parent.as_ref().unwrap_or(&work_root), part)
+                        .map_err(|e| failed(format!("{name}: {e}")))?,
+                );
             }
-            stage_file(parent.as_ref().unwrap_or(&work_root), |e| failed(format!("{name}: {e}")), |stage| {
-                use std::io::Write as _;
-                stage.write_all(bytes).map_err(|e| failed(format!("{name}: {e}")))?;
-                Ok((Some(leaf.to_owned()), ()))
-            })?;
+            stage_file(
+                parent.as_ref().unwrap_or(&work_root),
+                |e| failed(format!("{name}: {e}")),
+                |stage| {
+                    use std::io::Write as _;
+                    stage.write_all(bytes).map_err(|e| failed(format!("{name}: {e}")))?;
+                    Ok((Some(leaf.to_owned()), ()))
+                },
+            )?;
         }
         if let Some(area) = file_area.filter(|_| !stored.is_empty()) {
             use crate::include_reads::{digest_file, open_relative};
@@ -208,14 +235,20 @@ pub fn lay_with_area(
             for (name, digest) in stored {
                 let mut digits = [0u8; 64];
                 let io_error = |e: std::io::Error| failed(format!("{name}: {e}"));
-                let hex = const_hex::encode_to_str(digest, &mut digits).map_err(|e| failed(format!("{name}: {e}")))?;
-                let input = open_relative(&source, hex).map_err(io_error)?
+                let hex = const_hex::encode_to_str(digest, &mut digits)
+                    .map_err(|e| failed(format!("{name}: {e}")))?;
+                let input = open_relative(&source, hex)
+                    .map_err(io_error)?
                     .ok_or_else(|| failed(format!("{name}: missing stored OUT_DIR file")))?;
                 let mut parts = name.rsplit('/');
-                let leaf = parts.next().ok_or_else(|| failed("missing stored file name".to_owned()))?;
+                let leaf =
+                    parts.next().ok_or_else(|| failed("missing stored file name".to_owned()))?;
                 let mut parent = None;
                 for part in under.split('/').chain(parts.rev()) {
-                    parent = Some(ensure_child(parent.as_ref().unwrap_or(&work_root), part).map_err(io_error)?);
+                    parent = Some(
+                        ensure_child(parent.as_ref().unwrap_or(&work_root), part)
+                            .map_err(io_error)?,
+                    );
                 }
                 stage_file(parent.as_ref().unwrap_or(&work_root), io_error, |stage| {
                     if digest_file(input, stage).map_err(io_error)? != *digest {
@@ -226,7 +259,8 @@ pub fn lay_with_area(
             }
         }
         if empty_tree {
-            remove(&Path::new(work).join(under), folder, ".blaze-made").map_err(|e| failed(e.to_string()))?;
+            remove(&Path::new(work).join(under), folder, ".blaze-made")
+                .map_err(|e| failed(e.to_string()))?;
         }
         folders.push(String::from(native.as_str()));
         shown.push((native, wasm));
@@ -239,11 +273,11 @@ mod tests {
     use crate::TestValue;
     use std::sync::Arc;
 
+    use crate::native_unit::tests::{unit as host_unit, unit_graph, unit_text};
     use blaze_build_script::outputs::{FileLimits, OutputsRef};
     use blaze_build_script::{Outputs, instr::OutputLimits};
     use blaze_manifest::lock::LockId;
     use blaze_unit_graph::{Resolver, Unit, UnitGraph, UnitId, UnitKind};
-    use crate::native_unit::tests::{unit as host_unit, unit_graph, unit_text};
 
     use super::lay;
     use crate::script_sandbox::{ScriptRoot, Tree};
@@ -252,7 +286,14 @@ mod tests {
     const LZ4_OUT: &str = "/target/debug/build/lz4-sys-0123456789abcdef/out";
     const HEADER: &[u8] = b"#define LZ4_VERSION_MAJOR 1\n";
 
-    fn unit(package: u32, name: &str, kind: UnitKind, deps: &[u32], build_script: Option<u32>, links: Option<&str>) -> Unit {
+    fn unit(
+        package: u32,
+        name: &str,
+        kind: UnitKind,
+        deps: &[u32],
+        build_script: Option<u32>,
+        links: Option<&str>,
+    ) -> Unit {
         Unit {
             package: LockId(package),
             for_host: false,
@@ -265,12 +306,15 @@ mod tests {
     /// librocksdb-sys (script 0, its library 1) depends on lz4-sys (`links = "lz4"`, script 2,
     /// its library 3), as in tempo's graph.
     fn graph() -> UnitGraph {
-        unit_graph(Resolver::V2, [
-            unit(0, "librocksdb-sys", UnitKind::BuildScript, &[], None, None),
-            unit(0, "librocksdb-sys", UnitKind::Lib, &[3], Some(0), Some("rocksdb")),
-            unit(1, "lz4-sys", UnitKind::BuildScript, &[], None, None),
-            unit(1, "lz4-sys", UnitKind::Lib, &[], Some(2), Some("lz4")),
-        ])
+        unit_graph(
+            Resolver::V2,
+            [
+                unit(0, "librocksdb-sys", UnitKind::BuildScript, &[], None, None),
+                unit(0, "librocksdb-sys", UnitKind::Lib, &[3], Some(0), Some("rocksdb")),
+                unit(1, "lz4-sys", UnitKind::BuildScript, &[], None, None),
+                unit(1, "lz4-sys", UnitKind::Lib, &[], Some(2), Some("lz4")),
+            ],
+        )
     }
 
     /// Export-9's librocksdb-sys stop ("DEP_lz4_root: the `links = \"lz4\"` package's run was
@@ -286,19 +330,39 @@ mod tests {
     fn a_native_reader_is_given_its_links_dependency_s_record_and_reads_its_files() {
         let graph = graph();
         let printed = format!("cargo:include={LZ4_OUT}/include\ncargo:root=/package/inc\n");
-        let mut outputs = Outputs::read(printed.as_bytes(), LZ4_OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
-        outputs.add_file("include/lz4.h", HEADER, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut outputs = Outputs::read(printed.as_bytes(), LZ4_OUT, OutputLimits::DEFAULT)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+        outputs
+            .add_file("include/lz4.h", HEADER, FileLimits::DEFAULT)
+            .unwrap_or_else(|e| panic!("{e:?}"));
         let mut record = Vec::new();
         outputs.encode_into(&mut record);
         let opened = OutputsRef::open(&record).unwrap_or_else(|e| panic!("{e:?}"));
-        let tree = Tree::Mem { files: Arc::new(vec![("inc/b.h".to_owned(), b"int b;\n".to_vec())]), submodules: Arc::from([]), git: None };
-        let given = [GivenRun { script: UnitId(2), links: "lz4", outputs: opened, tree, root: ScriptRoot::package(), direct: true }];
+        let tree = Tree::Mem {
+            files: Arc::new(vec![("inc/b.h".to_owned(), b"int b;\n".to_vec())]),
+            submodules: Arc::from([]),
+            git: None,
+        };
+        let given = [GivenRun {
+            script: UnitId(2),
+            links: "lz4",
+            outputs: opened,
+            tree,
+            root: ScriptRoot::package(),
+            direct: true,
+        }];
 
         let served = served_links(&graph, UnitId(0), &given).unwrap_or_else(|e| panic!("{e}"));
-        let pairs: Vec<(&str, &str, &str)> = served.deps.iter().map(|dep| (dep.links, dep.key, dep.value)).collect();
+        let pairs: Vec<(&str, &str, &str)> =
+            served.deps.iter().map(|dep| (dep.links, dep.key, dep.value)).collect();
         let include = format!("{LZ4_OUT}/include");
-        assert_eq!(pairs, [("lz4", "include", include.as_str()), ("lz4", "root", "/package/inc")], "DEP_LZ4_* from the record");
-        let producers: Vec<(&str, &super::DepProducer)> = served.producers.iter().map(|(links, producer)| (*links, producer)).collect();
+        assert_eq!(
+            pairs,
+            [("lz4", "include", include.as_str()), ("lz4", "root", "/package/inc")],
+            "DEP_LZ4_* from the record"
+        );
+        let producers: Vec<(&str, &super::DepProducer)> =
+            served.producers.iter().map(|(links, producer)| (*links, producer)).collect();
         assert_eq!(producers.iter().map(|(links, _)| *links).collect::<Vec<_>>(), ["lz4"]);
 
         let root = std::env::temp_dir().join(format!("blaze-xp-lay-{}", std::process::id()));
@@ -308,7 +372,10 @@ mod tests {
         let work_dir = work.clone();
         let work = work.to_str().required("a UTF-8 temp path").to_owned();
         for invalid in ["", "../deps", "/deps", "deps/../key", "a\nb", "C:dir"] {
-            assert!(matches!(lay(&work_dir, &work, invalid, &producers, &served.deps), Err(super::LayError::Files { .. })));
+            assert!(matches!(
+                lay(&work_dir, &work, invalid, &producers, &served.deps),
+                Err(super::LayError::Files { .. })
+            ));
         }
         #[cfg(unix)]
         {
@@ -319,12 +386,24 @@ mod tests {
             let source = area.join(const_hex::display(&digest).to_string());
             producer.stored = Arc::new(vec!["lib/nested/file".to_owned()]);
             producer.stored_files = Arc::new(vec![("lib/nested/file".to_owned(), digest)]);
-            let mount = |rel: &str| super::lay_with_area(&work_dir, &work, rel, Some(&area), &[("lz4", &producer)], &served.deps);
+            let mount = |rel: &str| {
+                super::lay_with_area(
+                    &work_dir,
+                    &work,
+                    rel,
+                    Some(&area),
+                    &[("lz4", &producer)],
+                    &served.deps,
+                )
+            };
             std::fs::write(&source, HEADER).required("stored bytes");
             mount("deps/good").required("verified stored file");
             let laid_file = |key: &str| format!("{work}/deps/{key}/lz4/out/lib/nested/file");
             std::fs::write(&source, b"changed").required("change store");
-            assert_eq!(std::fs::read(laid_file("good")).required("private copy").as_slice(), HEADER);
+            assert_eq!(
+                std::fs::read(laid_file("good")).required("private copy").as_slice(),
+                HEADER
+            );
             assert!(mount("deps/bad").is_err());
             assert!(!std::path::Path::new(&laid_file("bad")).exists());
             std::fs::remove_file(&source).required("remove stored file");
@@ -335,7 +414,10 @@ mod tests {
         let laid = lay(&work_dir, &work, "deps/k", &producers, &served.deps);
         let read = |path: String| std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
         let (header, b) = match &laid {
-            Ok(laid) => (read(format!("{}/lz4.h", laid.values[0].as_str())), read(format!("{}/b.h", laid.values[1].as_str()))),
+            Ok(laid) => (
+                read(format!("{}/lz4.h", laid.values[0].as_str())),
+                read(format!("{}/b.h", laid.values[1].as_str())),
+            ),
             Err(_) => (Vec::new(), Vec::new()),
         };
         _ = std::fs::remove_dir_all(&root);
@@ -345,7 +427,9 @@ mod tests {
         assert_eq!(b, b"int b;\n", "lz4's package file, laid from its served tree");
 
         match served_links(&graph, UnitId(0), &[]) {
-            Err(UnitScriptError::Dependency { dependency, links, .. }) => assert_eq!((dependency.as_str(), links.as_str()), ("lz4-sys 1.0.0", "lz4")),
+            Err(UnitScriptError::Dependency { dependency, links, .. }) => {
+                assert_eq!((dependency.as_str(), links.as_str()), ("lz4-sys 1.0.0", "lz4"))
+            }
             Err(other) => panic!("refused otherwise: {other}"),
             Ok(_) => panic!("a reader was served without its `links` dependency's run"),
         }

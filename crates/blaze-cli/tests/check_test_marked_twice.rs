@@ -20,7 +20,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::fs::File;
@@ -65,16 +64,24 @@ const REFUSED: &str = "is not a test";
 
 fn write(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
+        std::fs::create_dir_all(dir)
+            .unwrap_or_else(|error| panic!("making {}: {error}", dir.display()));
     }
-    std::fs::write(path, text).unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
+    std::fs::write(path, text)
+        .unwrap_or_else(|error| panic!("writing {}: {error}", path.display()));
 }
 
 /// The package under `base/ws`, its `src/lib.rs` being `lib`.
 fn package(base: &Path, lib: &str) -> std::path::PathBuf {
     let ws = base.join("ws");
-    write(&ws.join("Cargo.toml"), "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
-    write(&ws.join("Cargo.lock"), "version = 4\n\n[[package]]\nname = \"lib\"\nversion = \"0.1.0\"\n");
+    write(
+        &ws.join("Cargo.toml"),
+        "[package]\nname = \"lib\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    write(
+        &ws.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"lib\"\nversion = \"0.1.0\"\n",
+    );
     write(&ws.join("src/lib.rs"), lib);
     ws
 }
@@ -83,7 +90,8 @@ fn package(base: &Path, lib: &str) -> std::path::PathBuf {
 fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
     let home = base.join("home");
     let said = base.join(format!("{what}.said"));
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -109,7 +117,10 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)", ws.display());
+                panic!(
+                    "`blaze check` ({what}) in {} did not end within {DEADLINE:?} (rule 18)",
+                    ws.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -119,7 +130,8 @@ fn check(base: &Path, ws: &Path, what: &str) -> (Option<i32>, String) {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (status.code(), text)
 }
 
@@ -140,17 +152,34 @@ fn a_function_marked_twice_is_one_test_and_a_refused_one_fails_only_itself() {
 
     let (status, said) = &twice;
     support::assert_exited_ok(*status, said);
-    assert!(!said.contains(UNWRITTEN), "twice: the crate's tests record failed, status {status:?}:\n{said}");
+    assert!(
+        !said.contains(UNWRITTEN),
+        "twice: the crate's tests record failed, status {status:?}:\n{said}"
+    );
     assert!(said.contains("0 errors, 1 warning: blaze check"), "twice: status {status:?}:\n{said}");
     assert_eq!(count(said, WARNED), 1, "twice: one warning, at `bare_after_prelude`:\n{said}");
-    assert!(said.lines().any(|line| line.contains(WARNED) && line.contains("bare_after_prelude")), "twice: the warning names `bare_after_prelude`:\n{said}");
+    assert!(
+        said.lines().any(|line| line.contains(WARNED) && line.contains("bare_after_prelude")),
+        "twice: the warning names `bare_after_prelude`:\n{said}"
+    );
     assert_eq!(count(said, REFUSED), 0, "twice: nothing refused:\n{said}");
 
     let (status, said) = &both;
-    assert!(status.is_some() && *status != Some(0), "both: `#[test] #[bench]` is an error, status {status:?}:\n{said}");
+    assert!(
+        status.is_some() && *status != Some(0),
+        "both: `#[test] #[bench]` is an error, status {status:?}:\n{said}"
+    );
     assert!(!said.contains(UNWRITTEN), "both: one function failed its crate:\n{said}");
     assert_eq!(count(said, REFUSED), 1, "both: one error:\n{said}");
-    assert!(said.lines().any(|line| line.contains(REFUSED) && line.contains("`both`")), "both: the error names `both`:\n{said}");
+    assert!(
+        said.lines().any(|line| line.contains(REFUSED) && line.contains("`both`")),
+        "both: the error names `both`:\n{said}"
+    );
 
-    println!("TEST MARKED TWICE: twice {} ({} warning), both {}", twice.0.unwrap_or(-1), count(&twice.1, WARNED), both.0.unwrap_or(-1));
+    println!(
+        "TEST MARKED TWICE: twice {} ({} warning), both {}",
+        twice.0.unwrap_or(-1),
+        count(&twice.1, WARNED),
+        both.0.unwrap_or(-1)
+    );
 }

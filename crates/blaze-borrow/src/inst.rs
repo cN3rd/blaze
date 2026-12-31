@@ -23,11 +23,10 @@
 //! unselected alias keeps its argument slots; it is refused only where normalization is needed
 //! (the other side is not the same alias).
 
-
-use alloc::vec::Vec;
-use blaze_flow::flow::Origin;
-use arrayvec::ArrayVec;
 use crate::query::Answer;
+use alloc::vec::Vec;
+use arrayvec::ArrayVec;
+use blaze_flow::flow::Origin;
 use blaze_typeck::region_facts::{ClauseView, ColView, Outlives, ParamsView, RegionsUnread};
 use blaze_typeck::regions::Region;
 use blaze_typeck::{ItemKey, Name, PTy};
@@ -106,10 +105,22 @@ pub enum Callee<'c> {
     Ctor { adt: ItemKey, variant: u32, lifetimes: u32, fields: &'c [Typed<'c>], output: Typed<'c> },
     /// A closure of `owner`: its signature's column (`SigFrom::Clause`), whose `Param` slots
     /// are the owner's and whose `Late { binder, .. }` slots are its own binder's.
-    Closure { owner: ItemKey, ordinal: u32, binder: u32, inputs: &'c [Typed<'c>], output: Typed<'c> },
+    Closure {
+        owner: ItemKey,
+        ordinal: u32,
+        binder: u32,
+        inputs: &'c [Typed<'c>],
+        output: Typed<'c>,
+    },
     /// A fn pointer, `dyn Fn*` or `F: Fn*` value of `owner`'s body: from the type's or the
     /// clause's column, in the owner's numbering, `binder` the one its signature is under.
-    Value { kind: ValueKind, owner: ItemKey, binder: u32, inputs: &'c [Typed<'c>], output: Typed<'c> },
+    Value {
+        kind: ValueKind,
+        owner: ItemKey,
+        binder: u32,
+        inputs: &'c [Typed<'c>],
+        output: Typed<'c>,
+    },
 }
 
 impl Callee<'_> {
@@ -202,7 +213,10 @@ impl<'c> Slots<'c> {
                 start.checked_add(len.get())?;
                 let mid = start.checked_add(n.get())?;
                 let rem = len.checked_sub(n)?;
-                Some((Slots::CallerFresh { env, start, len: n }, Slots::CallerFresh { env, start: mid, len: rem }))
+                Some((
+                    Slots::CallerFresh { env, start, len: n },
+                    Slots::CallerFresh { env, start: mid, len: rem },
+                ))
             }
         }
     }
@@ -315,7 +329,10 @@ struct EnvMeta {
 pub(crate) enum RegAt {
     Known(Reg),
     /// An impl's lifetime parameter its header walk has not bound yet.
-    Unbound { env: EnvId, param: u32 },
+    Unbound {
+        env: EnvId,
+        param: u32,
+    },
 }
 
 /// A type parameter read through its environment.
@@ -325,7 +342,10 @@ pub(crate) enum TypeAt<'c> {
     /// The caller's own type parameter, or a closure owner's: a leaf.
     Rigid,
     /// An impl's type parameter its header walk has not bound yet.
-    Unbound { env: EnvId, param: u32 },
+    Unbound {
+        env: EnvId,
+        param: u32,
+    },
 }
 
 /// Contiguous inline-first buffer: zero heap allocation up to `N` items, spilling to a single
@@ -566,7 +586,6 @@ impl<'c> Envs<'c> {
         self.owner = None;
     }
 
-
     pub(crate) fn len(&self) -> usize {
         self.envs.len()
     }
@@ -602,7 +621,8 @@ impl<'c> Envs<'c> {
             return true;
         }
         // GAT lifetimes may still be unbound beyond the requested impl prefix.
-        lifetimes < meta.regs_len && (0..lifetimes).all(|i| matches!(self.region_binding(meta, i), Ok(Some(_))))
+        lifetimes < meta.regs_len
+            && (0..lifetimes).all(|i| matches!(self.region_binding(meta, i), Ok(Some(_))))
     }
 
     pub(crate) fn truncate(&mut self, len: usize) {
@@ -639,7 +659,12 @@ impl<'c> Envs<'c> {
 
     /// A fresh environment for an impl of `impl_lifetimes` + `gat_lifetimes` lifetime parameters
     /// and `types` type parameters: `Region::Late { binder: u32::MAX, var }` reads `regs[impl_lifetimes + var]`.
-    pub(crate) fn impl_env_gat(&mut self, impl_lifetimes: u32, gat_lifetimes: u32, types: u32) -> Option<EnvId> {
+    pub(crate) fn impl_env_gat(
+        &mut self,
+        impl_lifetimes: u32,
+        gat_lifetimes: u32,
+        types: u32,
+    ) -> Option<EnvId> {
         if self.envs.len() >= MOST_ENVS {
             return None;
         }
@@ -705,7 +730,12 @@ impl<'c> Envs<'c> {
     /// Forks a snapshot of `base` and instantiates the clause's `for<..>` binder
     /// (`binder: 0`, variables `0..binders`) with fresh origins produced by `make`.
     /// Higher binders retain the original environment's interpretation.
-    pub(crate) fn skolemize_clause(&mut self, base: EnvId, binders: u32, mut make: impl FnMut() -> Origin) -> Option<EnvId> {
+    pub(crate) fn skolemize_clause(
+        &mut self,
+        base: EnvId,
+        binders: u32,
+        mut make: impl FnMut() -> Origin,
+    ) -> Option<EnvId> {
         if binders == 0 {
             return Some(base);
         }
@@ -803,7 +833,12 @@ impl<'c> Envs<'c> {
 
     fn region_binding(&self, env: &EnvMeta, i: u32) -> Result<Option<Reg>, Bad> {
         let slot = pool_end(env.regs_start, i).ok_or(Bad::StepBound)?;
-        let dense = self.regs.get(slot).copied().ok_or(Bad::LifetimePast { index: i })?.map(|r| Binding::Region(i, r));
+        let dense = self
+            .regs
+            .get(slot)
+            .copied()
+            .ok_or(Bad::LifetimePast { index: i })?
+            .map(|r| Binding::Region(i, r));
         match self.lookup(env, u64::from(i) << 1, dense) {
             Some(Binding::Region(_, r)) => Ok(Some(r)),
             Some(Binding::Type(..)) => Err(Bad::NotOfKind),
@@ -813,7 +848,12 @@ impl<'c> Envs<'c> {
 
     fn type_binding(&self, env: &EnvMeta, i: u32) -> Result<Option<Side<'c>>, Bad> {
         let slot = pool_end(env.types_start, i).ok_or(Bad::StepBound)?;
-        let dense = self.types.get(slot).copied().ok_or(Bad::TypeArg { index: i })?.map(|t| Binding::Type(i, t));
+        let dense = self
+            .types
+            .get(slot)
+            .copied()
+            .ok_or(Bad::TypeArg { index: i })?
+            .map(|t| Binding::Type(i, t));
         match self.lookup(env, (u64::from(i) << 1) | 1, dense) {
             Some(Binding::Type(_, t)) => Ok(Some(t)),
             Some(Binding::Region(..)) => Err(Bad::NotOfKind),
@@ -836,12 +876,14 @@ impl<'c> Envs<'c> {
             Binding::Type(i, t) => {
                 env.open_types -= 1;
                 if dense {
-                    self.types.as_mut_slice()[crate::index32(env.types_start) + crate::index32(i)] = Some(t);
+                    self.types.as_mut_slice()
+                        [crate::index32(env.types_start) + crate::index32(i)] = Some(t);
                 }
             }
         }
         let Some(delta) = &mut env.delta else { return };
-        let change = Change { binding, epoch: self.epoch, child: [END_CHANGE; 2], previous: delta.last };
+        let change =
+            Change { binding, epoch: self.epoch, child: [END_CHANGE; 2], previous: delta.last };
         let index = self.free_change;
         if index == END_CHANGE {
             delta.last = self.changes.len();
@@ -925,7 +967,9 @@ impl<'c> Envs<'c> {
         }
         match self.type_binding(&env, t)? {
             Some(side) => Ok(TypeAt::Bound(side)),
-            None if matches!(env.mode, Mode::Item { bindable: true, .. }) => Ok(TypeAt::Unbound { env: e, param: t }),
+            None if matches!(env.mode, Mode::Item { bindable: true, .. }) => {
+                Ok(TypeAt::Unbound { env: e, param: t })
+            }
             None => Err(Bad::TypeArg { index: t }),
         }
     }
@@ -1033,16 +1077,27 @@ pub(crate) fn instantiate_into_buf<'c>(
     envs.clear();
     inputs_out.clear_buf();
     clauses_out.clear_buf();
-    let (inputs, output, clauses_in, lifetimes): (&'c [Typed<'c>], Typed<'c>, &'c [ClauseIn<'c>], Option<Lifetimes<'c>>) = match callee {
+    let (inputs, output, clauses_in, lifetimes): (
+        &'c [Typed<'c>],
+        Typed<'c>,
+        &'c [ClauseIn<'c>],
+        Option<Lifetimes<'c>>,
+    ) = match callee {
         Callee::Fn(sig) | Callee::Method { sig, .. } | Callee::Operator { sig, .. } => {
             (sig.inputs, sig.output, sig.clauses, Some(Lifetimes::Params(sig.params)))
         }
-        Callee::Ctor { lifetimes, fields, output, .. } => (fields, output, &[], Some(Lifetimes::Early(lifetimes))),
-        Callee::Closure { inputs, output, .. } | Callee::Value { inputs, output, .. } => (inputs, output, &[], None),
+        Callee::Ctor { lifetimes, fields, output, .. } => {
+            (fields, output, &[], Some(Lifetimes::Early(lifetimes)))
+        }
+        Callee::Closure { inputs, output, .. } | Callee::Value { inputs, output, .. } => {
+            (inputs, output, &[], None)
+        }
     };
     let malformed = |node: PTy, what: Bad| Refused::Malformed { item, node, what };
     let step_bound = || malformed(output.ty, Bad::StepBound);
-    let types_len = u32::try_from(generics.types.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: generics.types.len(), cause }))?;
+    let types_len = u32::try_from(generics.types.len()).map_err(|cause| {
+        malformed(output.ty, Bad::Narrowed { value: generics.types.len(), cause })
+    })?;
     pool_end(0, types_len).ok_or_else(step_bound)?;
     // This is the first environment after clear. No pool has a prefix.
     let (regs_start, late_start, types_start) = (0, 0, 0);
@@ -1062,26 +1117,36 @@ pub(crate) fn instantiate_into_buf<'c>(
             let mut early = 0u32;
             for i in 0..count {
                 let late = match l {
-                    Lifetimes::Params(p) => p.is_late(i).map_err(|cause| malformed(output.ty, Bad::LifetimeRead { index: i, cause }))?,
+                    Lifetimes::Params(p) => p.is_late(i).map_err(|cause| {
+                        malformed(output.ty, Bad::LifetimeRead { index: i, cause })
+                    })?,
                     Lifetimes::Early(_) => false,
                 };
                 if late {
                     envs.regs.push(Some(Reg::Origin(fresh(Late::Param(i)))));
                 } else {
                     let next = early.checked_add(1).ok_or_else(step_bound)?;
-                    let slot = generics.lifetimes.nth(early).ok_or(malformed(output.ty, Bad::LifetimeArgs { want: next, got: generics.lifetimes.count().get() }))?;
+                    let slot = generics.lifetimes.nth(early).ok_or(malformed(
+                        output.ty,
+                        Bad::LifetimeArgs { want: next, got: generics.lifetimes.count().get() },
+                    ))?;
                     envs.regs.push(Some(Reg::Slot(slot)));
                     early = next;
                 }
             }
             if early != generics.lifetimes.count().get() {
-                return Err(malformed(output.ty, Bad::LifetimeArgs { want: early, got: generics.lifetimes.count().get() }));
+                return Err(malformed(
+                    output.ty,
+                    Bad::LifetimeArgs { want: early, got: generics.lifetimes.count().get() },
+                ));
             }
             envs.types.reserve(generics.types.len());
             for a in generics.types {
                 envs.types.push(Some(Side::caller(*a)));
             }
-            let id = EnvId(u32::try_from(envs.envs.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.envs.len(), cause }))?);
+            let id = EnvId(u32::try_from(envs.envs.len()).map_err(|cause| {
+                malformed(output.ty, Bad::Narrowed { value: envs.envs.len(), cause })
+            })?);
             envs.envs.push(EnvMeta {
                 mode: Mode::Item { bindable: false, gat_base: count },
                 delta: None,
@@ -1102,7 +1167,10 @@ pub(crate) fn instantiate_into_buf<'c>(
         None => {
             let binder = match callee {
                 Callee::Closure { binder, .. } | Callee::Value { binder, .. } => binder,
-                Callee::Fn(_) | Callee::Method { .. } | Callee::Operator { .. } | Callee::Ctor { .. } => {
+                Callee::Fn(_)
+                | Callee::Method { .. }
+                | Callee::Operator { .. }
+                | Callee::Ctor { .. } => {
                     return Err(malformed(output.ty, Bad::NotOfKind));
                 }
             };
@@ -1117,11 +1185,15 @@ pub(crate) fn instantiate_into_buf<'c>(
             for t in inputs.iter().chain(core::iter::once(&output)) {
                 for r in t.col {
                     if let Region::Late { binder: b, var } = *r {
-                        let dense = u32::try_from(envs.late.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.late.len(), cause }))?;
+                        let dense = u32::try_from(envs.late.len()).map_err(|cause| {
+                            malformed(output.ty, Bad::Narrowed { value: envs.late.len(), cause })
+                        })?;
                         if b != binder || var < dense {
                             continue;
                         }
-                        let suffix = u32::try_from(sparse.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: sparse.len(), cause }))?;
+                        let suffix = u32::try_from(sparse.len()).map_err(|cause| {
+                            malformed(output.ty, Bad::Narrowed { value: sparse.len(), cause })
+                        })?;
                         if dense.saturating_add(suffix) >= MOST_WALK_STEPS {
                             if sparse.contains_key(&var) {
                                 continue;
@@ -1139,8 +1211,12 @@ pub(crate) fn instantiate_into_buf<'c>(
             for (var, origin) in sparse {
                 envs.late.push((binder, var, origin));
             }
-            let late_len = u32::try_from(envs.late.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.late.len(), cause }))?;
-            let id = EnvId(u32::try_from(envs.envs.len()).map_err(|cause| malformed(output.ty, Bad::Narrowed { value: envs.envs.len(), cause }))?);
+            let late_len = u32::try_from(envs.late.len()).map_err(|cause| {
+                malformed(output.ty, Bad::Narrowed { value: envs.late.len(), cause })
+            })?;
+            let id = EnvId(u32::try_from(envs.envs.len()).map_err(|cause| {
+                malformed(output.ty, Bad::Narrowed { value: envs.envs.len(), cause })
+            })?);
             envs.envs.push(EnvMeta {
                 mode: Mode::Owner { binder: Some(binder) },
                 delta: None,
@@ -1167,20 +1243,36 @@ pub(crate) fn instantiate_into_buf<'c>(
     let known = |envs: &Envs<'c>, r: Region| -> Result<Reg, Refused> {
         match envs.reg(e0, r).map_err(|w| malformed(output.ty, w))? {
             RegAt::Known(reg) => Ok(reg),
-            RegAt::Unbound { param, .. } => Err(malformed(output.ty, Bad::Unconstrained { index: param })),
+            RegAt::Unbound { param, .. } => {
+                Err(malformed(output.ty, Bad::Unconstrained { index: param }))
+            }
         }
     };
     if let Some(Lifetimes::Params(p)) = lifetimes {
         for &(long, short) in p.outlives() {
-            clauses_out.push_buf(Clause::Outlives { long: known(envs, long)?, short: known(envs, short)?, at: output.ty });
+            clauses_out.push_buf(Clause::Outlives {
+                long: known(envs, long)?,
+                short: known(envs, short)?,
+                at: output.ty,
+            });
         }
     }
     for c in clauses_in {
         clauses_out.push_buf(match *c {
-            ClauseIn::TypeOutlives { subject, region } => Clause::TypeOutlives { subject: sig_side(subject), region: known(envs, region)? },
-            ClauseIn::RegionOutlives { long, short } => Clause::Outlives { long: known(envs, long)?, short: known(envs, short)?, at: output.ty },
-            ClauseIn::Trait { subject, trait_ref } => Clause::Trait { subject: sig_side(subject), trait_ref: sig_side(trait_ref) },
-            ClauseIn::TraitOf { trait_ref, binders } => Clause::TraitOf { trait_ref: sig_side(trait_ref), binders },
+            ClauseIn::TypeOutlives { subject, region } => {
+                Clause::TypeOutlives { subject: sig_side(subject), region: known(envs, region)? }
+            }
+            ClauseIn::RegionOutlives { long, short } => Clause::Outlives {
+                long: known(envs, long)?,
+                short: known(envs, short)?,
+                at: output.ty,
+            },
+            ClauseIn::Trait { subject, trait_ref } => {
+                Clause::Trait { subject: sig_side(subject), trait_ref: sig_side(trait_ref) }
+            }
+            ClauseIn::TraitOf { trait_ref, binders } => {
+                Clause::TraitOf { trait_ref: sig_side(trait_ref), binders }
+            }
             ClauseIn::ProjOf { proj, binders } => Clause::ProjOf { proj: sig_side(proj), binders },
         });
     }
@@ -1221,12 +1313,15 @@ pub fn split_fn_col_into<'c>(
         return Err(Refused::Malformed { item, node: root, what: Bad::ColumnLength { want, got } });
     }
     let typed = |k: u32| -> Result<Typed<'c>, Refused> {
-        let ty = kids.get(k).ok_or(Refused::Malformed { item, node: root, what: Bad::NotOfKind })?;
-        let slots = col.child(k).ok_or(Refused::Malformed { item, node: root, what: Bad::NotOfKind })?;
+        let ty =
+            kids.get(k).ok_or(Refused::Malformed { item, node: root, what: Bad::NotOfKind })?;
+        let slots =
+            col.child(k).ok_or(Refused::Malformed { item, node: root, what: Bad::NotOfKind })?;
         Ok(Typed { ty, col: slots })
     };
     let output = n - 1;
-    let capacity = pool_end(0, output).ok_or(Refused::Malformed { item, node: root, what: Bad::StepBound })?;
+    let capacity =
+        pool_end(0, output).ok_or(Refused::Malformed { item, node: root, what: Bad::StepBound })?;
     inputs_out.reserve(capacity);
     for k in 0..output {
         inputs_out.push(typed(k)?);
@@ -1458,7 +1553,9 @@ pub type Rpitit<'s> = Result<Answer<RpititTarget<'s>, HeadNeed>, FactRefused>;
 pub fn head_read<T>(read: Result<T, RegionsUnread>) -> Result<Answer<T, HeadNeed>, FactRefused> {
     match read {
         Ok(t) => Ok(Answer::have(t)),
-        Err(RegionsUnread { item, why: blaze_typeck::region_facts::UnreadWhy::NoHead }) => Ok(Answer::need(HeadNeed { item })),
+        Err(RegionsUnread { item, why: blaze_typeck::region_facts::UnreadWhy::NoHead }) => {
+            Ok(Answer::need(HeadNeed { item }))
+        }
         Err(unread) => Err(FactRefused::Regions(unread)),
     }
 }
@@ -1555,7 +1652,10 @@ pub trait Selected {
     }
     /// The signature column and where-clauses of a `FnDef` item (a fn, method, or tuple
     /// constructor), for proving builtin `Fn` / `FnMut` / `FnOnce` bounds and `Output`.
-    fn fn_def_sig(&self, item: ItemKey) -> Result<(ParamsView<'_>, ColView<'_>, ImplWhere<'_>), NotSelected> {
+    fn fn_def_sig(
+        &self,
+        item: ItemKey,
+    ) -> Result<(ParamsView<'_>, ColView<'_>, ImplWhere<'_>), NotSelected> {
         let _ = item;
         Err(NotSelected::Builtin)
     }

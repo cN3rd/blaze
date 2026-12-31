@@ -39,18 +39,18 @@
 //! read at a body whose module is `#![no_implicit_prelude]` brings the glob module's prelude.
 
 use blaze_ids::id::ItemKey as LibKey;
-use std::vec::Vec;
 use blaze_scope::names::{Why as PathWhy, Written};
 use blaze_scope::task::to_path_head;
 use blaze_surface::{DefKind, Namespace, PathKind};
 use blaze_typeck::ItemKey;
+use std::vec::Vec;
 
 use super::glob_uses::GLOB;
 use super::keys::checker_of;
 use super::locals::{BodyLocals, LocalGap, LocalKind, LocalNs, Locals, Row};
 use super::source::NamesSource;
-use crate::sorted::dedup_sorted;
 use crate::resolve::{Kind, Paths};
+use crate::sorted::dedup_sorted;
 
 /// The name a `use path as _;` row of a block is kept under: no identifier is it (it holds a
 /// space), so [`Locals::find`] never answers it for a written name.
@@ -64,20 +64,31 @@ pub(crate) const MOST_NESTING: u32 = 64;
 pub(crate) const MOST_CHAIN: u32 = 64;
 
 pub const UNRESOLVED: &str = "a use declaration in a block whose path the names library does not resolve (the traits it brings into scope are not known)";
-pub(crate) const PARTIAL: &str = "a use declaration in a block whose path the names library resolves only in part";
-pub(crate) const TRAIT_ALIAS: &str = "a trait alias imported in a block (its traits' methods would be in scope there)";
-pub(crate) const LOCAL_TRAIT: &str = "a trait declared in a block whose block's module does not read its name as a trait";
-pub(crate) const LOCAL_TRAIT_ALIAS: &str = "a trait alias declared in a block (its traits' methods would be in scope there)";
-pub(crate) const GLOB_NOT_MODULE: &str = "a glob use in a block of an item that is no module or enum";
-pub(crate) const THROUGH_LOCAL: &str = "a use declaration in a block whose path starts at a block's item that is no type or import";
-pub(crate) const CHAIN: &str = "a use declaration in a block whose path goes through more block imports than the bound";
-pub(crate) const NESTING: &str = "a body nested in more items than the bound, whose outer blocks' imports are not read";
+pub(crate) const PARTIAL: &str =
+    "a use declaration in a block whose path the names library resolves only in part";
+pub(crate) const TRAIT_ALIAS: &str =
+    "a trait alias imported in a block (its traits' methods would be in scope there)";
+pub(crate) const LOCAL_TRAIT: &str =
+    "a trait declared in a block whose block's module does not read its name as a trait";
+pub(crate) const LOCAL_TRAIT_ALIAS: &str =
+    "a trait alias declared in a block (its traits' methods would be in scope there)";
+pub(crate) const GLOB_NOT_MODULE: &str =
+    "a glob use in a block of an item that is no module or enum";
+pub(crate) const THROUGH_LOCAL: &str =
+    "a use declaration in a block whose path starts at a block's item that is no type or import";
+pub(crate) const CHAIN: &str =
+    "a use declaration in a block whose path goes through more block imports than the bound";
+pub(crate) const NESTING: &str =
+    "a body nested in more items than the bound, whose outer blocks' imports are not read";
 
 /// One block's answer, as kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum At {
     /// `keys[start..end]`, sorted.
-    Traits { start: usize, end: usize },
+    Traits {
+        start: usize,
+        end: usize,
+    },
     Refused(LocalGap),
 }
 
@@ -104,11 +115,7 @@ pub(crate) struct BlockTraits {
 impl BlockTraits {
     /// Every block answers the module's traits.
     pub(crate) fn module() -> BlockTraits {
-        BlockTraits {
-            default: None,
-            scopes: Vec::new(),
-            keys: Vec::new(),
-        }
+        BlockTraits { default: None, scopes: Vec::new(), keys: Vec::new() }
     }
 
     /// The traits in scope at block `scope` of the body.
@@ -119,7 +126,9 @@ impl BlockTraits {
         };
         match at {
             None => InScope::Module,
-            Some(At::Traits { start, end }) => InScope::Traits(self.keys.as_slice().get(start..end).unwrap_or_default()),
+            Some(At::Traits { start, end }) => {
+                InScope::Traits(self.keys.as_slice().get(start..end).unwrap_or_default())
+            }
             Some(At::Refused(gap)) => InScope::Refused(gap),
         }
     }
@@ -184,9 +193,20 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         match row.kind {
             LocalKind::Trait => return self.declared(row, out),
             LocalKind::Use => {}
-            LocalKind::Fn | LocalKind::Const | LocalKind::Static | LocalKind::Struct | LocalKind::Enum | LocalKind::Union
-            | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Mod | LocalKind::ExternBlock | LocalKind::ExternCrate
-            | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other => return Ok(()),
+            LocalKind::Fn
+            | LocalKind::Const
+            | LocalKind::Static
+            | LocalKind::Struct
+            | LocalKind::Enum
+            | LocalKind::Union
+            | LocalKind::TypeAlias
+            | LocalKind::Impl
+            | LocalKind::Mod
+            | LocalKind::ExternBlock
+            | LocalKind::ExternCrate
+            | LocalKind::MacroRules
+            | LocalKind::MacroDef
+            | LocalKind::Other => return Ok(()),
         }
         // The path, its first segment taken through the block imports around the row.
         let mut abs = row.abs;
@@ -204,9 +224,12 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                 Some(&f) if !abs && !is_head(f) => f,
                 Some(_) | None => break,
             };
-            let Some(local) = self.locals.find(owner, Some(row.scope), first, LocalNs::Type) else { break };
+            let Some(local) = self.locals.find(owner, Some(row.scope), first, LocalNs::Type) else {
+                break;
+            };
             // The row's own statement binds the name (`use log::log;`): read at the module.
-            if local.kind == LocalKind::Use && local.scope == row.scope && local.range == row.range {
+            if local.kind == LocalKind::Use && local.scope == row.scope && local.range == row.range
+            {
                 break;
             }
             match local.kind {
@@ -217,7 +240,9 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                     }
                     let mut through = Vec::new();
                     through.extend_from_slice(&local.path);
-                    through.extend_from_slice(path.as_slice().get(1..).ok_or(Self::gap(row, UNRESOLVED))?);
+                    through.extend_from_slice(
+                        path.as_slice().get(1..).ok_or(Self::gap(row, UNRESOLVED))?,
+                    );
                     path = through;
                     abs = local.abs;
                     first_mark = local.first_mark;
@@ -233,12 +258,35 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                         at = m;
                         break;
                     }
-                    None => return Err(LocalGap { item: local.key, form: local.kind.unplaced(), range: row.range }),
+                    None => {
+                        return Err(LocalGap {
+                            item: local.key,
+                            form: local.kind.unplaced(),
+                            range: row.range,
+                        });
+                    }
                 },
                 k if k.in_block_module() => return Ok(()),
-                LocalKind::Fn | LocalKind::Const | LocalKind::Static | LocalKind::Struct | LocalKind::Enum | LocalKind::Union
-                | LocalKind::Trait | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Use | LocalKind::ExternBlock | LocalKind::MacroRules
-                | LocalKind::MacroDef | LocalKind::Other => return Err(LocalGap { item: local.key, form: THROUGH_LOCAL, range: row.range }),
+                LocalKind::Fn
+                | LocalKind::Const
+                | LocalKind::Static
+                | LocalKind::Struct
+                | LocalKind::Enum
+                | LocalKind::Union
+                | LocalKind::Trait
+                | LocalKind::TypeAlias
+                | LocalKind::Impl
+                | LocalKind::Use
+                | LocalKind::ExternBlock
+                | LocalKind::MacroRules
+                | LocalKind::MacroDef
+                | LocalKind::Other => {
+                    return Err(LocalGap {
+                        item: local.key,
+                        form: THROUGH_LOCAL,
+                        range: row.range,
+                    });
+                }
             }
         }
         let krate = self.names.crate_of(self.module).ok_or(Self::gap(row, UNRESOLVED))?;
@@ -246,7 +294,10 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // A `$crate` (or an opaque `crate`) a macro wrote names the macro's crate, by its mark
         // (`Row::first_mark`): read as the names library reads a module's `use`.
         let (kind, skip) = to_path_head(abs, path.as_slice(), first_mark, krate_key);
-        let w = Written { kind, segments: path.as_slice().get(skip..).ok_or(Self::gap(row, UNRESOLVED))? };
+        let w = Written {
+            kind,
+            segments: path.as_slice().get(skip..).ok_or(Self::gap(row, UNRESOLVED))?,
+        };
         if row.name == GLOB {
             return self.glob(row, w, krate, at, out);
         }
@@ -272,8 +323,11 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
             // the fn alone. The walk answers `Private` for that module at the last segment; when
             // no namespace resolves it either, the `use` is refused below as before.
             Err(e) if matches!(e.why, PathWhy::NotFound | PathWhy::Private) && e.at + 1 == len => {
-                let value = self.names.walk(at, Namespace::Values, w).is_ok_and(|r| r.consumed == len);
-                if !value && !self.names.walk(at, Namespace::Macros, w).is_ok_and(|r| r.consumed == len) {
+                let value =
+                    self.names.walk(at, Namespace::Values, w).is_ok_and(|r| r.consumed == len);
+                if !value
+                    && !self.names.walk(at, Namespace::Macros, w).is_ok_and(|r| r.consumed == len)
+                {
                     return Err(Self::gap(row, UNRESOLVED));
                 }
             }
@@ -303,24 +357,50 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                     out.push(checker_of(r.def.key));
                     Ok(())
                 }
-                DefKind::Other if matches!((Paths { names: self.names }).kind_of(r.def), Ok(Kind::TraitAlias)) => Err(Self::gap(row, LOCAL_TRAIT_ALIAS)),
-                DefKind::Module | DefKind::Enum | DefKind::Macro(_) | DefKind::Other => Err(Self::gap(row, LOCAL_TRAIT)),
+                DefKind::Other
+                    if matches!(
+                        (Paths { names: self.names }).kind_of(r.def),
+                        Ok(Kind::TraitAlias)
+                    ) =>
+                {
+                    Err(Self::gap(row, LOCAL_TRAIT_ALIAS))
+                }
+                DefKind::Module | DefKind::Enum | DefKind::Macro(_) | DefKind::Other => {
+                    Err(Self::gap(row, LOCAL_TRAIT))
+                }
             },
             Ok(_) | Err(_) => Err(Self::gap(row, LOCAL_TRAIT)),
         }
     }
 
     /// The traits a glob row `use <w>::*;` brings into scope.
-    fn glob(&self, row: &Row<'n>, w: Written<'_, &str>, krate: usize, at: LibKey, out: &mut Vec<ItemKey>) -> Result<(), LocalGap> {
+    fn glob(
+        &self,
+        row: &Row<'n>,
+        w: Written<'_, &str>,
+        krate: usize,
+        at: LibKey,
+        out: &mut Vec<ItemKey>,
+    ) -> Result<(), LocalGap> {
         let target = if w.segments.is_empty() {
             // `self::*`, `super::*`, `crate::*`: the module the head names. `self` and `super`
             // as the names library reads a path's head: a block's module is passed over (the
             // Reference, `paths.qualifiers.mod-self`, `paths.qualifiers.super`).
             match w.kind {
-                PathKind::SelfMod => self.names.written_module(self.module, 0).map_err(|_| Self::gap(row, UNRESOLVED))?,
-                PathKind::Crate => self.names.root_module(krate).ok_or(Self::gap(row, UNRESOLVED))?,
-                PathKind::Super(n) => self.names.written_module(self.module, n).map_err(|_| Self::gap(row, UNRESOLVED))?,
-                PathKind::Plain | PathKind::Abs | PathKind::DollarCrate(_) => return Err(Self::gap(row, UNRESOLVED)),
+                PathKind::SelfMod => self
+                    .names
+                    .written_module(self.module, 0)
+                    .map_err(|_| Self::gap(row, UNRESOLVED))?,
+                PathKind::Crate => {
+                    self.names.root_module(krate).ok_or(Self::gap(row, UNRESOLVED))?
+                }
+                PathKind::Super(n) => self
+                    .names
+                    .written_module(self.module, n)
+                    .map_err(|_| Self::gap(row, UNRESOLVED))?,
+                PathKind::Plain | PathKind::Abs | PathKind::DollarCrate(_) => {
+                    return Err(Self::gap(row, UNRESOLVED));
+                }
             }
         } else {
             let len = w.segments.len();
@@ -328,7 +408,9 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
                 Ok(r) if r.consumed == len => match r.def.kind {
                     DefKind::Module => r.def.key,
                     DefKind::Enum => return Ok(()),
-                    DefKind::Other | DefKind::Macro(_) | DefKind::Trait => return Err(Self::gap(row, GLOB_NOT_MODULE)),
+                    DefKind::Other | DefKind::Macro(_) | DefKind::Trait => {
+                        return Err(Self::gap(row, GLOB_NOT_MODULE));
+                    }
                 },
                 Ok(_) => return Err(Self::gap(row, PARTIAL)),
                 Err(_) => return Err(Self::gap(row, UNRESOLVED)),
@@ -341,7 +423,8 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
         // edition prelude into the body's scope.
         // Keep the importing side of the path walk. A local module is seen from
         // its declaring block. A `$crate` head changes the target alone.
-        let traits = self.names.traits_exported_for(target, at).map_err(|_| Self::gap(row, UNRESOLVED))?;
+        let traits =
+            self.names.traits_exported_for(target, at).map_err(|_| Self::gap(row, UNRESOLVED))?;
         for &k in traits.iter() {
             out.push(checker_of(k));
         }
@@ -350,7 +433,13 @@ impl<'l, 'n, S: NamesSource<'n>> Reader<'l, 'n, S> {
 
     /// The traits the rows of block `scope` of `body` and of every block around it bring in,
     /// appended to `out`; the innermost refusal, if any.
-    fn chain(&self, owner: ItemKey, body: &BodyLocals<'n>, scope: u32, out: &mut Vec<ItemKey>) -> Option<LocalGap> {
+    fn chain(
+        &self,
+        owner: ItemKey,
+        body: &BodyLocals<'n>,
+        scope: u32,
+        out: &mut Vec<ItemKey>,
+    ) -> Option<LocalGap> {
         let mut refused = None;
         let mut here = Some(scope);
         // A chain is at most as long as the body's blocks.
@@ -384,11 +473,24 @@ fn keep_list(keys: &mut Vec<ItemKey>, last: &mut Option<(usize, usize)>, list: &
 /// The traits in scope at each block of the body `owner` (whose module is `module`, of crate
 /// `krate`) whose list is not `module_traits` (sorted checker keys, the body's `traits`).
 /// Every kept list is in `alloc`; the scratch too.
-pub(crate) fn of<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, _krate: usize, module_traits: &[ItemKey]) -> BlockTraits {
+pub(crate) fn of<'n, S: NamesSource<'n>>(
+    names: S,
+    locals: &Locals<'n>,
+    owner: ItemKey,
+    module: LibKey,
+    _krate: usize,
+    module_traits: &[ItemKey],
+) -> BlockTraits {
     collect(names, locals, owner, module, module_traits)
 }
 
-fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey, module: LibKey, module_traits: &[ItemKey]) -> BlockTraits {
+fn collect<'n, S: NamesSource<'n>>(
+    names: S,
+    locals: &Locals<'n>,
+    owner: ItemKey,
+    module: LibKey,
+    module_traits: &[ItemKey],
+) -> BlockTraits {
     let mut out = BlockTraits::module();
     let body = locals.body(owner);
     if body.is_none() && locals.head(owner).is_none() {
@@ -405,7 +507,8 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     while let Some(h) = locals.head(cur) {
         nested += 1;
         if nested > MOST_NESTING {
-            base_refused = base_refused.or(Some(LocalGap { item: h.lib, form: NESTING, range: h.range }));
+            base_refused =
+                base_refused.or(Some(LocalGap { item: h.lib, form: NESTING, range: h.range }));
             break;
         }
         if let Some(b) = locals.body(h.enclosing) {
@@ -442,7 +545,9 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
     // parent does.
     let mut answer = Vec::with_capacity(blocks);
     let mut list = Vec::new();
-    for (s, (&(start, end, refused), &parent)) in (0..=u32::MAX).zip(own.iter().zip(b.parents.iter())) {
+    for (s, (&(start, end, refused), &parent)) in
+        (0..=u32::MAX).zip(own.iter().zip(b.parents.iter()))
+    {
         if start == end && refused.is_none() {
             match parent {
                 None => {
@@ -450,7 +555,8 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
                     continue;
                 }
                 Some(p) if p < s => {
-                    if let Some(&a) = usize::try_from(p).ok().and_then(|i| answer.as_slice().get(i)) {
+                    if let Some(&a) = usize::try_from(p).ok().and_then(|i| answer.as_slice().get(i))
+                    {
                         answer.push(a);
                         continue;
                     }
@@ -464,7 +570,10 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
         let mut here = Some(s);
         for _ in 0..=blocks {
             let Some(h) = here else { break };
-            let Some(&(a, e, r)) = usize::try_from(h).ok().and_then(|i| own.as_slice().get(i)) else { break };
+            let Some(&(a, e, r)) = usize::try_from(h).ok().and_then(|i| own.as_slice().get(i))
+            else {
+                break;
+            };
             let Some(keys) = own_keys.as_slice().get(a..e) else { break };
             list.extend_from_slice(keys);
             if refused.is_none() {
@@ -477,7 +586,11 @@ fn collect<'n, S: NamesSource<'n>>(names: S, locals: &Locals<'n>, owner: ItemKey
             None => {
                 list.sort_unstable();
                 dedup_sorted(&mut list);
-                if list.as_slice() == base.as_slice() { None } else { Some(keep_list(&mut out.keys, &mut last, list.as_slice())) }
+                if list.as_slice() == base.as_slice() {
+                    None
+                } else {
+                    Some(keep_list(&mut out.keys, &mut last, list.as_slice()))
+                }
             }
         };
         answer.push(a);

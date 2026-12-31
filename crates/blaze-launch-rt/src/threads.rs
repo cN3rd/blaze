@@ -40,7 +40,8 @@ static KEY: AtomicUsize = AtomicUsize::new(0);
 /// its parent.
 #[cfg(unix)]
 #[thread_local]
-static RUN: core::cell::RefCell<Option<Arc<crate::unwind_reg::RunRegistry>>> = core::cell::RefCell::new(None);
+static RUN: core::cell::RefCell<Option<Arc<crate::unwind_reg::RunRegistry>>> =
+    core::cell::RefCell::new(None);
 
 /// The same mutator's launcher. A concurrent adoption must never redirect
 /// this thread's children to another epoch.
@@ -114,7 +115,8 @@ impl AdoptedMain {
         let Some(me) = self.mutator.take() else { return };
         let sampled = self.sampled.take();
         // alloc: kept through the last destructor round.
-        let ending = Box::into_raw(Box::new(Ending { run: self.run.take(), me, rounds: 0, sampled }));
+        let ending =
+            Box::into_raw(Box::new(Ending { run: self.run.take(), me, rounds: 0, sampled }));
         // SAFETY: this thread owns the new Ending until its destructor runs.
         unsafe { arm_ending(ending) };
     }
@@ -165,10 +167,14 @@ pub(crate) fn ensure_key(
         key
     };
     let Ok(raw) = usize::try_from(key) else {
-        crate::stub_wait::Line::new().text("blaze: pthread key exceeds launcher key range\n").stop();
+        crate::stub_wait::Line::new()
+            .text("blaze: pthread key exceeds launcher key range\n")
+            .stop();
     };
     let Some(encoded) = raw.checked_add(1) else {
-        crate::stub_wait::Line::new().text("blaze: pthread key exceeds launcher key range\n").stop();
+        crate::stub_wait::Line::new()
+            .text("blaze: pthread key exceeds launcher key range\n")
+            .stop();
     };
     match slot.compare_exchange(0, encoded, Ordering::AcqRel, Ordering::Acquire) {
         Ok(_) => Ok(key),
@@ -186,7 +192,9 @@ pub(crate) fn ensure_key(
 }
 
 #[cfg(unix)]
-fn adopt_parts(shared: &Arc<Shared>) -> Result<(Mutator, Option<crate::sample::register::Entered>), i32> {
+fn adopt_parts(
+    shared: &Arc<Shared>,
+) -> Result<(Mutator, Option<crate::sample::register::Entered>), i32> {
     if LAUNCHER.borrow().is_some() {
         return Err(i32::from(rustix::io::Errno::BUSY.raw_os_error()));
     }
@@ -306,7 +314,8 @@ struct Born {
 #[cfg(unix)]
 extern "C" fn run(born: *mut c_void) -> *mut c_void {
     // SAFETY: `born` is the `Born` `create` boxed for exactly this thread.
-    let Born { registry, birth, start, arg, parent_tid, spawn_frames } = *unsafe { Box::from_raw(born.cast::<Born>()) };
+    let Born { registry, birth, start, arg, parent_tid, spawn_frames } =
+        *unsafe { Box::from_raw(born.cast::<Born>()) };
     let me = birth.begin();
     *LAUNCHER.borrow_mut() = Some(Arc::clone(me.shared()));
     // Registered with the sampler (its port or CPU timer, its stack bounds) before a byte of the
@@ -319,7 +328,12 @@ extern "C" fn run(born: *mut c_void) -> *mut c_void {
         spawn_frames,
     ));
     // alloc: one `Ending` a thread, freed by the key's destructor as the thread ends.
-    let ending = Box::into_raw(Box::new(Ending { run: registry.map(RunScope::enter), me, rounds: 0, sampled }));
+    let ending = Box::into_raw(Box::new(Ending {
+        run: registry.map(RunScope::enter),
+        me,
+        rounds: 0,
+        sampled,
+    }));
     // SAFETY: this thread owns the new Ending until its destructor runs.
     unsafe { arm_ending(ending) };
     start(arg)
@@ -344,13 +358,22 @@ pub unsafe extern "C" fn create(
     arg: *mut c_void,
 ) -> core::ffi::c_int {
     let Some(shared) = LAUNCHER.borrow().clone() else {
-        crate::stub_wait::Line::new().text("blaze: pthread_create outside an adopted guest thread\n").stop();
+        crate::stub_wait::Line::new()
+            .text("blaze: pthread_create outside an adopted guest thread\n")
+            .stop();
     };
     // alloc: what the new thread begins with, freed by it.
     let parent_tid = crate::telemetry::current_thread_id();
     let spawn_frames = crate::telemetry::capture_caller_frames(1);
     let registry = RunScope::inherit();
-    let born = Box::into_raw(Box::new(Born { registry, birth: shared.birth(), start, arg, parent_tid, spawn_frames }));
+    let born = Box::into_raw(Box::new(Born {
+        registry,
+        birth: shared.birth(),
+        start,
+        arg,
+        parent_tid,
+        spawn_frames,
+    }));
     // SAFETY: `thread` is writable and `attr` is null or initialized per the caller's contract;
     // `run` takes ownership of `born`.
     let refused = unsafe { thread::pthread_create(thread, attr, run, born.cast()) };
@@ -373,12 +396,15 @@ fn inherited_run_outlives_parent_until_child_teardown() {
     drop(parent);
     assert!(RunScope::inherit().is_none());
     std::thread::scope(|scope| {
-        scope.spawn(move || {
-            let child = RunScope::enter(pending);
-            assert!(RunScope::inherit().is_some());
-            drop(child);
-            assert!(RunScope::inherit().is_none());
-        }).join().expect("child");
+        scope
+            .spawn(move || {
+                let child = RunScope::enter(pending);
+                assert!(RunScope::inherit().is_some());
+                drop(child);
+                assert!(RunScope::inherit().is_none());
+            })
+            .join()
+            .expect("child");
     });
     assert!(weak.upgrade().is_none());
 }

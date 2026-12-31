@@ -42,8 +42,12 @@ static TEXTS: Texts = Texts(&[&[("/user/lib.rs", USER)], &[("/dep/lib.rs", DEP)]
 fn a_builtin_derive_writes_its_impl() {
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
     let names = resolved(&crates, &TEXTS);
-    let headers: std::vec::Vec<&str> = names.krate(0).tables.impls.iter().map(|i| i.header).collect();
-    assert!(headers.iter().any(|h| h.contains("Clone") && h.contains("Placement")), "a Clone impl of Placement: {headers:?}");
+    let headers: std::vec::Vec<&str> =
+        names.krate(0).tables.impls.iter().map(|i| i.header).collect();
+    assert!(
+        headers.iter().any(|h| h.contains("Clone") && h.contains("Placement")),
+        "a Clone impl of Placement: {headers:?}"
+    );
 }
 
 /// A `macro_rules!` with function-like arms only, used as an attribute.
@@ -69,7 +73,9 @@ fn a_function_like_macro_used_as_an_attribute_is_a_finding() {
     let root = names.root(0);
     let errors = &user.done.get(&root).expect("the root is done").scope.errors;
     let found = errors.iter().find_map(|e| match e {
-        crate::ScopeError::Macro { call, path, why: crate::Unresolved::WrongMacroKind, .. } => Some((*call, path.segments.join("::"))),
+        crate::ScopeError::Macro { call, path, why: crate::Unresolved::WrongMacroKind, .. } => {
+            Some((*call, path.segments.join("::")))
+        }
         _ => None,
     });
     let (call, path) = found.unwrap_or_else(|| panic!("a wrong-kind finding: {errors:?}"));
@@ -77,7 +83,8 @@ fn a_function_like_macro_used_as_an_attribute_is_a_finding() {
     let decls = &user.decls.get(&root).expect("the root is lowered").1;
     let shape = decls.calls.iter().find(|c| c.call == call).map(|c| c.kind);
     assert_eq!(shape, Some(crate::CallShape::Attr), "the finding's call is the attribute");
-    let value = names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] });
+    let value =
+        names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments: &["f"] });
     assert!(value.is_err(), "the item an unresolved attribute takes is not declared");
 }
 
@@ -89,9 +96,18 @@ fn rule_shapes_are_read_from_the_arms() {
     assert_eq!(rules_shapes("() => {}; ($x:expr) => { $x }", e), MacroShapes::FN_LIKE);
     assert_eq!(rules_shapes("attr() ($i:item) => { $i };", e), MacroShapes::ATTR);
     let all = MacroShapes::ATTR.with(crate::CallShape::Derive).with(crate::CallShape::FnLike);
-    assert_eq!(rules_shapes("unsafe attr($a:tt) ($i:item) => {}; derive() ($i:item) => {}; (attr) => {}", e), all);
+    assert_eq!(
+        rules_shapes(
+            "unsafe attr($a:tt) ($i:item) => {}; derive() ($i:item) => {}; (attr) => {}",
+            e
+        ),
+        all
+    );
     // `attr` inside a pattern or a template is no arm's head.
-    assert_eq!(rules_shapes("($x:ident) => { attr(1) }; (derive ()) => {}", e), MacroShapes::FN_LIKE);
+    assert_eq!(
+        rules_shapes("($x:ident) => { attr(1) }; (derive ()) => {}", e),
+        MacroShapes::FN_LIKE
+    );
     assert_eq!(rules_shapes("", e), MacroShapes::FN_LIKE);
     let attr = "attr() ($i:item) => { $i };";
     let mixed = "attr() ($i:item) => { $i }; () => {}";
@@ -108,16 +124,31 @@ fn attribute_macros_take_their_item() {
     let user = names.krate(0);
     let headers: std::vec::Vec<&str> = user.tables.impls.iter().map(|i| i.header).collect();
     let root = names.root(0);
-    let value = |segments: &'static [&'static str]| names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments });
-    value(&["main"]).unwrap_or_else(|e| panic!("`main`, kept by `#[dep::wrap]`: {e}; notes {:?}; errors {:?}", names.notes(0), user.done.get(&root).map(|d| &d.scope.errors)));
+    let value = |segments: &'static [&'static str]| {
+        names.item_at(root, Namespace::Values, Written { kind: PathKind::Plain, segments })
+    };
+    value(&["main"]).unwrap_or_else(|e| {
+        panic!(
+            "`main`, kept by `#[dep::wrap]`: {e}; notes {:?}; errors {:?}",
+            names.notes(0),
+            user.done.get(&root).map(|d| &d.scope.errors)
+        )
+    });
     value(&["wrapped"]).unwrap_or_else(|e| panic!("`wrapped`, written by `#[dep::wrap]`: {e}"));
     value(&["kept"]).unwrap_or_else(|e| panic!("`kept`, under a built-in attribute: {e}"));
-    let mut texts: std::vec::Vec<Option<&str>> = user.tables.texts.values().map(|(t, _)| t.name).collect();
+    let mut texts: std::vec::Vec<Option<&str>> =
+        user.tables.texts.values().map(|(t, _)| t.name).collect();
     texts.sort_unstable();
-    assert!(texts.contains(&Some("main")) && texts.contains(&Some("wrapped")), "the expansion's items have texts: {texts:?}");
+    assert!(
+        texts.contains(&Some("main")) && texts.contains(&Some("wrapped")),
+        "the expansion's items have texts: {texts:?}"
+    );
     // `#[dep::wrap]` on a struct matches no arm: the struct is gone, as rustc leaves it, and
     // its derive never runs.
-    assert!(!headers.iter().any(|h| h.contains("NotAFn")), "no impl of an item an attribute macro refused: {headers:?}");
+    assert!(
+        !headers.iter().any(|h| h.contains("NotAFn")),
+        "no impl of an item an attribute macro refused: {headers:?}"
+    );
     let notes = names.notes(0).len();
     assert!(notes > 0, "the refused attribute call is noted");
 }

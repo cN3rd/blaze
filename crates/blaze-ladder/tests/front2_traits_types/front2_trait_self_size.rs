@@ -67,20 +67,43 @@ pub trait Loose: core::marker::PointeeSized {
 /// Each member by its trait and name; `None`: must check clean; `Some(code)`: must be refused
 /// with that diagnostic.
 const MEMBERS: [(&str, &str, Option<&str>, &str); 4] = [
-    ("Out", "put_spec", None, "core's `write_fmt` shape: a block impl for `&mut W` with `W: Out + ?Sized` applies to `&mut Self`"),
-    ("Out", "meta_self", None, "`Self: MetaSized` holds in a provided method of a trait that states no sizedness"),
+    (
+        "Out",
+        "put_spec",
+        None,
+        "core's `write_fmt` shape: a block impl for `&mut W` with `W: Out + ?Sized` applies to `&mut Self`",
+    ),
+    (
+        "Out",
+        "meta_self",
+        None,
+        "`Self: MetaSized` holds in a provided method of a trait that states no sizedness",
+    ),
     ("Sized2", "sized_meta", None, "`trait Sized2: Sized`: `Self: Sized` holds `Self: MetaSized`"),
-    ("Loose", "loose_meta", Some("Unsatisfied"), "`trait Loose: PointeeSized` states no size: `Self: MetaSized` is E0277"),
+    (
+        "Loose",
+        "loose_meta",
+        Some("Unsatisfied"),
+        "`trait Loose: PointeeSized` states no size: `Self: MetaSized` is E0277",
+    ),
 ];
 
 #[test]
 fn a_traits_self_is_meta_sized_unless_stated() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/selfsize/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "selfsize", dir: "/selfsize/", root: "/selfsize/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "selfsize",
+        dir: "/selfsize/",
+        root: "/selfsize/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -94,11 +117,16 @@ fn a_traits_self_is_meta_sized_unless_stated() {
     let mut notes: Vec<String> = Vec::new();
     for (tr, member, want, proves) in MEMBERS {
         let name = format!("{tr}::{member}");
-        let key = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[tr] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("the trait `{tr}` at the crate's root"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &[tr] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("the trait `{tr}` at the crate's root"));
         if let Err(e) = store.ensure(&names, &mut front.keys, Want::Members(key)) {
             notes.push(format!("{name}: no members: {e:?}"));
             failed.push(name);
@@ -120,7 +148,15 @@ fn a_traits_self_is_meta_sized_unless_stated() {
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let said = match check_body(&mut records, &body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => format!("Ok with {} diagnostics", done.diags.len()),
@@ -128,9 +164,16 @@ fn a_traits_self_is_meta_sized_unless_stated() {
             Err(other) => format!("{other:?}"),
         };
         let (ok, line) = match want {
-            None => (said == "clean", format!("{name}: {}", said.chars().take(200).collect::<String>())),
-            Some(code) if said.contains(&format!("({code},")) => (true, format!("{name}: clean (refused with {code})")),
-            Some(code) => (false, format!("{name}: {} (wanted {code})", said.chars().take(200).collect::<String>())),
+            None => {
+                (said == "clean", format!("{name}: {}", said.chars().take(200).collect::<String>()))
+            }
+            Some(code) if said.contains(&format!("({code},")) => {
+                (true, format!("{name}: clean (refused with {code})"))
+            }
+            Some(code) => (
+                false,
+                format!("{name}: {} (wanted {code})", said.chars().take(200).collect::<String>()),
+            ),
         };
         if ok {
             notes.push(line);
@@ -143,5 +186,9 @@ fn a_traits_self_is_meta_sized_unless_stated() {
     for line in &notes {
         println!("{line}");
     }
-    assert!(failed.is_empty(), "members that did not check as they must: {failed:?}\n{}", notes.join("\n"));
+    assert!(
+        failed.is_empty(),
+        "members that did not check as they must: {failed:?}\n{}",
+        notes.join("\n")
+    );
 }

@@ -20,7 +20,9 @@
 use crate::test_assert::Must;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Transparency, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::front2::body_host::{BodySources, Sourced};
 use blaze_ladder::front2::program::Front2Program;
@@ -61,16 +63,27 @@ struct WithRunner {
 
 impl SourceTexts<'static> for WithRunner {
     fn read(&self, krate: usize, path: &str) -> Option<&'static str> {
-        [("/user/lib.rs", USER), ("/macros/lib.rs", MACROS)].get(krate).filter(|(p, _)| *p == path).map(|(_, t)| *t)
+        [("/user/lib.rs", USER), ("/macros/lib.rs", MACROS)]
+            .get(krate)
+            .filter(|(p, _)| *p == path)
+            .map(|(_, t)| *t)
     }
 
     fn proc_macro_key(&self, krate: usize) -> Option<CrateItemKey> {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, call: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        call: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
-        if def.site().krate != RUNNER || !matches!(call.kind, ProcKind::FnLike) || def.proc_name() != Some("make") {
+        if def.site().krate != RUNNER
+            || !matches!(call.kind, ProcKind::FnLike)
+            || def.proc_name() != Some("make")
+        {
             return Err(refused);
         }
         self.runs.fetch_add(1, Ordering::Relaxed);
@@ -81,12 +94,21 @@ impl SourceTexts<'static> for WithRunner {
 
 static FILES: WithRunner = WithRunner { runs: AtomicUsize::new(0) };
 
-fn input(name: &'static str, root: &'static str, deps: &'static [(&'static str, usize)], proc_macro: bool) -> CrateInput<'static> {
+fn input(
+    name: &'static str,
+    root: &'static str,
+    deps: &'static [(&'static str, usize)],
+    proc_macro: bool,
+) -> CrateInput<'static> {
     CrateInput {
         name,
         key: CrateItemKey(ContentId::of("front2 body proc macro test crate", name.as_bytes())),
         edition: Edition::E2021,
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro,
+        },
         root,
         shown_from: "/",
         features: &[],
@@ -105,7 +127,11 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
             continue;
         }
         let at = usize::try_from(item.range.start).must("source offset");
-        if item.name.is_some_and(|r| &text[at + usize::try_from(r.start).must("source offset")..at + usize::try_from(r.end).must("source offset")] == name) {
+        if item.name.is_some_and(|r| {
+            &text[at + usize::try_from(r.start).must("source offset")
+                ..at + usize::try_from(r.end).must("source offset")]
+                == name
+        }) {
             return key;
         }
     }
@@ -114,17 +140,23 @@ fn fn_named(names: &Names<'_>, name: &str) -> blaze_ids::id::ItemKey {
 
 #[test]
 fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
-    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> = std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)], false), input("macros", "/macros/lib.rs", &[], true)];
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let scope_storage: &'static blaze_scope::resolve::ScopeStorage<'static> =
+        std::boxed::Box::leak(std::boxed::Box::new(blaze_scope::resolve::ScopeStorage::default()));
+    let crates = [
+        input("user", "/user/lib.rs", &[("macros", 1)], false),
+        input("macros", "/macros/lib.rs", &[], true),
+    ];
+    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let roots = [fn_named(&names, "main")];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let sources: &'static dyn BodySources = Box::leak(Box::new(Sourced::new(&FILES)));
 
     // With the body sources: `two` lowers through the runner.
     let mut left_out = Vec::new();
-    let program = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources))
-        .unwrap_or_else(|e| panic!("the survey with body sources: {e}"));
+    let program =
+        Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, Some(sources))
+            .unwrap_or_else(|e| panic!("the survey with body sources: {e}"));
     let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}", row.class)).collect();
     assert!(rows.is_empty(), "nothing is left out with body sources: {rows:?}");
     let fns = blaze_ladder::seam::FrontEnd::fn_count(&program);
@@ -138,6 +170,12 @@ fn a_proc_macro_call_in_a_body_is_run_by_its_crate_s_runner() {
     let control = Front2Program::survey_from(&names, &frame, &[], &roots, &mut left_out, None);
     let rows: Vec<String> = left_out.iter().map(|(f, row)| format!("{f}: {}", row.class)).collect();
     println!("CONTROL: {:?}; left out {rows:?}", control.as_ref().err().map(|e| e.to_string()));
-    let two = rows.iter().find(|r| r.contains("two")).unwrap_or_else(|| panic!("control: `two` is left out: {rows:?}"));
-    assert!(two.contains("lower: Lowered: Macro") && two.contains("ProcMacro"), "control: its class names the host's ask: {two}");
+    let two = rows
+        .iter()
+        .find(|r| r.contains("two"))
+        .unwrap_or_else(|| panic!("control: `two` is left out: {rows:?}"));
+    assert!(
+        two.contains("lower: Lowered: Macro") && two.contains("ProcMacro"),
+        "control: its class names the host's ask: {two}"
+    );
 }

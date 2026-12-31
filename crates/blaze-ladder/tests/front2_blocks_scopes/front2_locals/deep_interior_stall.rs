@@ -199,7 +199,10 @@ fn main() {}
 
 fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/deep_interior/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
@@ -218,7 +221,9 @@ fn check_each(bodies: &[&str], see: &mut dyn FnMut(&str, &BodyVerdict)) {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     for &name in bodies {
         let key = crate::must_some(
-            names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
             name,
         );
         let (v, borrows) = world.check_borrows(BodyRef::Free(key));

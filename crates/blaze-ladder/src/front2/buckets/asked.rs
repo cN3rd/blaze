@@ -31,7 +31,12 @@
 use blaze_ids::id::ContentId;
 use blaze_scope::items_record::buckets::{BucketKey, Head, NOT_FILED, NotFiled};
 
-use super::{AdmitError, BucketIndex, CapVec, Filed, HashMap, Home, Homes, ImplQuestionError, ImplRow, IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, PathSelf, PrimShape, Shape, ShapeHead, TableOnlyShape, TablesReadError, UintTy, Vec, arbitrary_widths, classify_shape_head, prim_shape};
+use super::{
+    AdmitError, BucketIndex, CapVec, Filed, HashMap, Home, Homes, ImplQuestionError, ImplRow,
+    IntTy, ItemKey, Keys, LibKey, Map, Mutbl, NamesSource, PathSelf, PrimShape, Shape, ShapeHead,
+    TableOnlyShape, TablesReadError, UintTy, Vec, arbitrary_widths, classify_shape_head,
+    prim_shape,
+};
 
 /// The domain of a bucket key's 64-bit name in a [`BucketRead`].
 const KEY_DOMAIN: &str = "blaze-ladder front2 bucket key 1";
@@ -111,7 +116,6 @@ pub(super) struct InherentReads {
 
 /// What [`Buckets::admit_asked`] keeps: which buckets are filed, and what each question read.
 pub(super) struct Indexed {
-
     /// Each (crate, bucket) filed, with its digest.
     filed: Map<(usize, BucketKey), u64, foldhash::fast::FixedState>,
     /// Each crate whose unfiled list is filed, with the list's digest.
@@ -132,7 +136,6 @@ pub(super) struct Indexed {
 
 impl Indexed {
     pub(super) fn new() -> Indexed {
-
         Indexed {
             filed: Map::with_hasher(foldhash::fast::FixedState::with_seed(0)),
             unfiled: HashMap::with_hasher(foldhash::fast::FixedState::default()),
@@ -164,18 +167,20 @@ fn first16(id: ContentId) -> u128 {
     id.fingerprint().0.swap_bytes()
 }
 
-fn push_prim_head(
-    out: &mut CapVec<(Head, Shape)>,
-    prim: PrimShape
-) {
+fn push_prim_head(out: &mut CapVec<(Head, Shape)>, prim: PrimShape) {
     if let Some(def) = blaze_scope::builtin_type(prim.builtin_name()) {
         out.push((Head::Named(def.key), prim.checker_shape()));
     }
 }
 
-fn int_bits_head(signed: bool, width: core::num::NonZeroU8) -> Result<(Head, Shape), ImplQuestionError> {
-    let shape = if signed { Shape::Int(IntTy::Bits(width)) } else { Shape::Uint(UintTy::Bits(width)) };
-    let def = blaze_scope::arbitrary_int_type(signed, width.get()).ok_or(ImplQuestionError::AskedShape { shape })?;
+fn int_bits_head(
+    signed: bool,
+    width: core::num::NonZeroU8,
+) -> Result<(Head, Shape), ImplQuestionError> {
+    let shape =
+        if signed { Shape::Int(IntTy::Bits(width)) } else { Shape::Uint(UintTy::Bits(width)) };
+    let def = blaze_scope::arbitrary_int_type(signed, width.get())
+        .ok_or(ImplQuestionError::AskedShape { shape })?;
     Ok((Head::Named(def.key), shape))
 }
 
@@ -207,18 +212,32 @@ pub(super) fn heads_of_with_lib(
                 push_prim_head(&mut out, prim);
             }
         }
-        ShapeHead::Never => { out.push((Head::Never, shape)); },
+        ShapeHead::Never => {
+            out.push((Head::Never, shape));
+        }
         ShapeHead::Tuple(n) => {
             if let Ok(n) = u16::try_from(n) {
                 out.push((Head::Tuple(n), shape));
             }
         }
-        ShapeHead::Ref(Mutbl::Not) => { out.push((Head::Ref, shape)); },
-        ShapeHead::Ref(Mutbl::Mut) => { out.push((Head::RefMut, shape)); },
-        ShapeHead::Ptr(Mutbl::Not) => { out.push((Head::PtrConst, shape)); },
-        ShapeHead::Ptr(Mutbl::Mut) => { out.push((Head::PtrMut, shape)); },
-        ShapeHead::Array => { out.push((Head::Array, shape)); },
-        ShapeHead::Slice => { out.push((Head::Slice, shape)); },
+        ShapeHead::Ref(Mutbl::Not) => {
+            out.push((Head::Ref, shape));
+        }
+        ShapeHead::Ref(Mutbl::Mut) => {
+            out.push((Head::RefMut, shape));
+        }
+        ShapeHead::Ptr(Mutbl::Not) => {
+            out.push((Head::PtrConst, shape));
+        }
+        ShapeHead::Ptr(Mutbl::Mut) => {
+            out.push((Head::PtrMut, shape));
+        }
+        ShapeHead::Array => {
+            out.push((Head::Array, shape));
+        }
+        ShapeHead::Slice => {
+            out.push((Head::Slice, shape));
+        }
         ShapeHead::Def(k) => {
             let lib = lib(k).ok_or(ImplQuestionError::NoLibraryKey {
                 of: "the nominal type an impl question is about",
@@ -226,15 +245,28 @@ pub(super) fn heads_of_with_lib(
             })?;
             out.push((Head::Named(lib), shape));
         }
-        ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => { out.push(int_bits_head(true, w)?); },
-        ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => { out.push(int_bits_head(false, w)?); },
-        ShapeHead::TableOnly(TableOnlyShape::Pat | TableOnlyShape::FnPtr(_) | TableOnlyShape::Closure | TableOnlyShape::DynMarker)
+        ShapeHead::TableOnly(TableOnlyShape::IntBits(w)) => {
+            out.push(int_bits_head(true, w)?);
+        }
+        ShapeHead::TableOnly(TableOnlyShape::UintBits(w)) => {
+            out.push(int_bits_head(false, w)?);
+        }
+        ShapeHead::TableOnly(
+            TableOnlyShape::Pat
+            | TableOnlyShape::FnPtr(_)
+            | TableOnlyShape::Closure
+            | TableOnlyShape::DynMarker,
+        )
         | ShapeHead::Placeholder => {}
     }
     Ok(out)
 }
 
-fn heads_of<'n, S: NamesSource<'n>>(names: S, keys: &Keys, shape: Shape) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
+fn heads_of<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    shape: Shape,
+) -> Result<CapVec<(Head, Shape)>, ImplQuestionError> {
     heads_of_with_lib(shape, &|k| keys.library_in(names, k))
 }
 
@@ -246,7 +278,13 @@ impl BucketIndex {
     /// impls this call filed; refused by name where a bucket the question reads cannot be
     /// asked (no library key for its trait or self type, a crate with no key), never an empty
     /// filing that would answer "no impl" (D193 point 5).
-    pub(crate) fn admit_asked<'n, S: NamesSource<'n>>(&mut self, names: S, keys: &Keys, home: Homes, ask: Ask) -> Result<usize, AdmitError> {
+    pub(crate) fn admit_asked<'n, S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        keys: &Keys,
+        home: Homes,
+        ask: Ask,
+    ) -> Result<usize, AdmitError> {
         if !self.is_lazy() || self.no_rows || !names.has_buckets() {
             return Ok(0);
         }
@@ -285,23 +323,46 @@ impl BucketIndex {
         };
         let heads = heads_of(names, keys, shape)?;
         // A builtin the checker has no shape for is filed with no constructor (`file_row`).
-        let shapeless = blaze_scope::BUILTIN_TYPES.iter().filter(|name| prim_shape(name).is_none()).filter_map(|name| blaze_scope::builtin_type(name)).map(|def| (Head::Named(def.key), None));
-        let all_heads = heads.iter().map(|(head, of)| (*head, Some(*of))).chain(core::iter::once((Head::Any, None))).chain(shapeless);
+        let shapeless = blaze_scope::BUILTIN_TYPES
+            .iter()
+            .filter(|name| prim_shape(name).is_none())
+            .filter_map(|name| blaze_scope::builtin_type(name))
+            .map(|def| (Head::Named(def.key), None));
+        let all_heads = heads
+            .iter()
+            .map(|(head, of)| (*head, Some(*of)))
+            .chain(core::iter::once((Head::Any, None)))
+            .chain(shapeless);
         match trait_ {
             Some(t) => {
-                let lib = keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey { of: "the trait an impl question is about", key: t })?;
+                let lib = keys.library_in(names, t).ok_or(ImplQuestionError::NoLibraryKey {
+                    of: "the trait an impl question is about",
+                    key: t,
+                })?;
                 trait_krate = names.crate_of(lib);
-                wanted.extend(all_heads.map(|(head, of)| (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)));
+                wanted.extend(all_heads.map(|(head, of)| {
+                    (BucketKey::of_trait(lib, head), Under::Trait(of), head == Head::Any)
+                }));
                 wanted.push((BucketKey::negatives(lib), Under::Negative, false));
             }
             None => {
-                wanted.extend(all_heads.map(|(head, of)| (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)));
-            },
+                wanted.extend(all_heads.map(|(head, of)| {
+                    (BucketKey::inherent(head), Under::Inherent(of), head == Head::Any)
+                }));
+            }
         }
         let mut filed = 0usize;
         for krate in 0..self.lazy_filed.len() {
             // A crate filed whole (`Buckets::admit`, before this was called) holds every impl.
-            if *self.lazy_filed.as_slice().get(krate).ok_or(TablesReadError::NoCrateKey { krate })? || !(self.admits(all, krate) || self.admits(bare, krate) || self.admits(blanket, krate)) {
+            if *self
+                .lazy_filed
+                .as_slice()
+                .get(krate)
+                .ok_or(TablesReadError::NoCrateKey { krate })?
+                || !(self.admits(all, krate)
+                    || self.admits(bare, krate)
+                    || self.admits(blanket, krate))
+            {
                 continue;
             }
             // A proc-macro unit the program reaches answers none of its questions; the
@@ -318,7 +379,10 @@ impl BucketIndex {
                 None => {
                     let mut rows = CapVec::new();
                     // No record, or one that did not read: the source filed why.
-                    let Some(digest) = names.unfiled(krate, &mut |row, why| { rows.push((row, why)) }) else { continue };
+                    let Some(digest) = names.unfiled(krate, &mut |row, why| rows.push((row, why)))
+                    else {
+                        continue;
+                    };
                     filed += rows.len();
                     self.file_unfiled(names, krate, &rows);
                     self.indexed.unfiled.insert(krate, first8(digest));
@@ -332,16 +396,27 @@ impl BucketIndex {
                     None => {
                         let mut got = CapVec::new();
                         self.indexed.lookups += 1;
-                        let Some(digest) = names.bucket(krate, key, &mut |it| { got.push(it) }) else { continue };
+                        let Some(digest) = names.bucket(krate, key, &mut |it| got.push(it)) else {
+                            continue;
+                        };
                         for it in got.iter() {
-                            { self.krates.insert(it.key, krate); }
+                            {
+                                self.krates.insert(it.key, krate);
+                            }
                             if it.blanket {
-                                { self.blanket.insert(it.key); }
+                                {
+                                    self.blanket.insert(it.key);
+                                }
                             }
                             let (how, path_self) = match (*under, trait_) {
-                                (Under::Trait(of), Some(t)) => (Filed::Trait(t, of, it.bare), Some(PathSelf::Trait { of: trait_krate, bare: it.bare })),
+                                (Under::Trait(of), Some(t)) => (
+                                    Filed::Trait(t, of, it.bare),
+                                    Some(PathSelf::Trait { of: trait_krate, bare: it.bare }),
+                                ),
                                 (Under::Negative, Some(t)) => (Filed::Negative(t, None), None),
-                                (Under::Inherent(of), _) | (Under::Trait(of), None) => (Filed::Inherent(of), Some(PathSelf::Inherent)),
+                                (Under::Inherent(of), _) | (Under::Trait(of), None) => {
+                                    (Filed::Inherent(of), Some(PathSelf::Inherent))
+                                }
                                 (Under::Negative, None) => continue,
                             };
                             self.put(it.key, how, false);
@@ -356,7 +431,11 @@ impl BucketIndex {
                         first8(digest)
                     }
                 };
-                reads.push(BucketRead { krate: krate_id, bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())), answer: digest });
+                reads.push(BucketRead {
+                    krate: krate_id,
+                    bucket: first8(ContentId::of(KEY_DOMAIN, key.bytes())),
+                    answer: digest,
+                });
             }
         }
         // Nothing filed is sorted here: each set above is a hash set (`Buckets`'s docs). The
@@ -369,7 +448,11 @@ impl BucketIndex {
             Ask::Trait(t, shape) => {
                 self.indexed.trait_reads.insert(
                     (t, shape),
-                    TraitReads { own: reads, uses_any_filter: false, replay: ImplsCellReplay::empty_in() },
+                    TraitReads {
+                        own: reads,
+                        uses_any_filter: false,
+                        replay: ImplsCellReplay::empty_in(),
+                    },
                 );
             }
             Ask::Inherent(shape) => {
@@ -385,10 +468,13 @@ impl BucketIndex {
     /// Files the impls of crate `krate` its record's writer filed under no bucket, as
     /// [`Buckets::admit`] files a crate's rows: by the row (`file_row`: the reader's names
     /// resolve what the writer's did not), else by the header's text.
-    fn file_unfiled<'n, S: NamesSource<'n>>(&mut self, names: S, krate: usize, rows: &[(ImplRow<'n>, NotFiled)]) {
-        let mut plain = {
-            CapVec::with_capacity(rows.len())
-        };
+    fn file_unfiled<'n, S: NamesSource<'n>>(
+        &mut self,
+        names: S,
+        krate: usize,
+        rows: &[(ImplRow<'n>, NotFiled)],
+    ) {
+        let mut plain = { CapVec::with_capacity(rows.len()) };
         for (row, why) in rows.iter() {
             // Match the order of blaze_scope's NOT_FILED labels.
             let index = match why {
@@ -407,10 +493,15 @@ impl BucketIndex {
             if let Some(count) = self.indexed.not_filed.get_mut(index) {
                 *count = count.saturating_add(1);
             }
-            {  plain.push(*row); }
+            {
+                plain.push(*row);
+            }
         }
         let mut aliases = self.alias_shapes.take();
-        let counts = super::file_rows_with_aliases(names, krate, &plain, aliases.as_mut(), &mut |f| self.take(names, krate, f));
+        let counts =
+            super::file_rows_with_aliases(names, krate, &plain, aliases.as_mut(), &mut |f| {
+                self.take(names, krate, f)
+            });
         self.alias_shapes = aliases;
         self.count(counts);
     }
@@ -418,14 +509,22 @@ impl BucketIndex {
     /// Visits the parts of an answered trait question's reads without allocating: its own reads
     /// and, when answered via the per-body `Home::Any` filter cache, the shared `UnreadTrait`
     /// and per-trait `NoImplsOf` read slices.
-    pub(super) fn with_trait_reads<R>(&self, trait_: ItemKey, shape: Shape, f: impl FnOnce(&[BucketRead], Option<(&[BucketRead], &[BucketRead])>) -> R) -> R {
+    pub(super) fn with_trait_reads<R>(
+        &self,
+        trait_: ItemKey,
+        shape: Shape,
+        f: impl FnOnce(&[BucketRead], Option<(&[BucketRead], &[BucketRead])>) -> R,
+    ) -> R {
         let Some(entry) = self.indexed.trait_reads.get(&(trait_, shape)) else {
             return f(&[], None);
         };
         if !entry.uses_any_filter {
             return f(&entry.own, None);
         }
-        let shared = self.tables_cache.as_ref().map(|cache| (cache.all_unread_reads(), cache.trait_reads_for(trait_)));
+        let shared = self
+            .tables_cache
+            .as_ref()
+            .map(|cache| (cache.all_unread_reads(), cache.trait_reads_for(trait_)));
         f(&entry.own, shared)
     }
 
@@ -455,7 +554,8 @@ impl BucketIndex {
     /// Every question answered by bucket, sorted: what a real check asked, to be asked again
     /// of another source (tests/front2_tables_core.rs).
     pub(crate) fn asked(&self) -> Vec<Ask> {
-        let mut out: Vec<Ask> = Vec::with_capacity(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len());
+        let mut out: Vec<Ask> =
+            Vec::with_capacity(self.indexed.trait_reads.len() + self.indexed.inherent_reads.len());
         out.extend(self.indexed.trait_reads.keys().map(|(t, s)| Ask::Trait(*t, *s)));
         out.extend(self.indexed.inherent_reads.keys().map(|s| Ask::Inherent(*s)));
         out.sort_unstable();

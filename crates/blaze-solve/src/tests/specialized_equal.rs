@@ -24,7 +24,9 @@
 
 use std::vec::Vec;
 
-use crate::assembly::{Cand, Done, InferenceConstraints, Merger, Rule, Source, Via, filter_specialized_impls};
+use crate::assembly::{
+    Cand, Done, InferenceConstraints, Merger, Rule, Source, Via, filter_specialized_impls,
+};
 use crate::canon::{RespId, Responses};
 use crate::error::Stop;
 use crate::term::{Certainty, Def, TypingMode};
@@ -43,21 +45,37 @@ fn binding(resps: &mut Responses, to: u32) -> Result<RespId, crate::SolveError> 
 /// The impls left of `[TRUSTED_LEN_IMPL with resp_a, ITERATOR_IMPL with resp_b]` after the
 /// filter, with `spec` answering whether TRUSTED_LEN_IMPL specializes ITERATOR_IMPL.
 fn left(a_to: u32, b_to: u32, spec: bool) -> Result<std::vec::Vec<Def>, Stop> {
-
     let mut resps = Responses::new();
     let ra = binding(&mut resps, a_to)?;
     let rb = binding(&mut resps, b_to)?;
     let m = Merger { resps: &mut resps, vars: 1, bail: None };
     let mut cands = Vec::new();
-    cands.push(Done { cand: Cand::new(Source::Impl(TRUSTED_LEN_IMPL), Rule::Certain(Certainty::Yes)), resp: ra });
-    cands.push(Done { cand: Cand::new(Source::Impl(ITERATOR_IMPL), Rule::Certain(Certainty::Yes)), resp: rb });
-    let mut specializes = |a: Def, b: Def| -> Result<bool, Stop> { Ok(spec && a == TRUSTED_LEN_IMPL && b == ITERATOR_IMPL) };
-    filter_specialized_impls(&m, TypingMode::Analysis, InferenceConstraints::NotAllowed, &mut cands, &mut specializes)?;
+    cands.push(Done {
+        cand: Cand::new(Source::Impl(TRUSTED_LEN_IMPL), Rule::Certain(Certainty::Yes)),
+        resp: ra,
+    });
+    cands.push(Done {
+        cand: Cand::new(Source::Impl(ITERATOR_IMPL), Rule::Certain(Certainty::Yes)),
+        resp: rb,
+    });
+    let mut specializes = |a: Def, b: Def| -> Result<bool, Stop> {
+        Ok(spec && a == TRUSTED_LEN_IMPL && b == ITERATOR_IMPL)
+    };
+    filter_specialized_impls(
+        &m,
+        TypingMode::Analysis,
+        InferenceConstraints::NotAllowed,
+        &mut cands,
+        &mut specializes,
+    )?;
     Ok(cands
         .iter()
         .map(|d| match d.cand.source {
             Source::Impl(i) => i,
-            Source::Builtin(_) | Source::ParamEnv { .. } | Source::AliasBound { .. } | Source::CoherenceUnknowable => {
+            Source::Builtin(_)
+            | Source::ParamEnv { .. }
+            | Source::AliasBound { .. }
+            | Source::CoherenceUnknowable => {
                 panic!("only impl candidates were given, got {:?}", d.cand.source)
             }
         })
@@ -69,7 +87,11 @@ fn left(a_to: u32, b_to: u32, spec: bool) -> Result<std::vec::Vec<Def>, Stop> {
 /// and the trait goal bails (the tempo E0283).
 #[test]
 fn an_equal_response_lets_the_specializing_impl_drop_the_general() -> Result<(), Stop> {
-    assert_eq!(left(7, 7, true)?, alloc::vec![TRUSTED_LEN_IMPL], "equal responses: the specialized impl is dropped");
+    assert_eq!(
+        left(7, 7, true)?,
+        alloc::vec![TRUSTED_LEN_IMPL],
+        "equal responses: the specialized impl is dropped"
+    );
     Ok(())
 }
 
@@ -78,7 +100,11 @@ fn an_equal_response_lets_the_specializing_impl_drop_the_general() -> Result<(),
 /// the guess "the specializing impl applies"): both stay, and the merge bails.
 #[test]
 fn a_different_binding_response_keeps_both() -> Result<(), Stop> {
-    assert_eq!(left(7, 9, true)?, alloc::vec![TRUSTED_LEN_IMPL, ITERATOR_IMPL], "different responses: nothing dropped under NotAllowed");
+    assert_eq!(
+        left(7, 9, true)?,
+        alloc::vec![TRUSTED_LEN_IMPL, ITERATOR_IMPL],
+        "different responses: nothing dropped under NotAllowed"
+    );
     Ok(())
 }
 
@@ -86,6 +112,10 @@ fn a_different_binding_response_keeps_both() -> Result<(), Stop> {
 /// relation, not the equality, is what drops one).
 #[test]
 fn control_equal_responses_without_the_relation_keep_both() -> Result<(), Stop> {
-    assert_eq!(left(7, 7, false)?, alloc::vec![TRUSTED_LEN_IMPL, ITERATOR_IMPL], "no specialization: nothing dropped");
+    assert_eq!(
+        left(7, 7, false)?,
+        alloc::vec![TRUSTED_LEN_IMPL, ITERATOR_IMPL],
+        "no specialization: nothing dropped"
+    );
     Ok(())
 }

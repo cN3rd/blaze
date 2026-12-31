@@ -36,14 +36,19 @@ type Params<'u> = Map<&'u str, Bounds, foldhash::fast::FixedState>;
 const PARAM_NAMES: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 fn after_group(v: &View<'_, '_>, i: usize) -> Option<usize> {
-    let last = if v.punct(i, b'<') { matching_angle_close(v, i)? } else { v.closing(i).unwrap_or(i) };
+    let last =
+        if v.punct(i, b'<') { matching_angle_close(v, i)? } else { v.closing(i).unwrap_or(i) };
     Some(last + 1)
 }
 
 /// Merge predicates by subject, skipping nested arguments: neither U: Pod
 /// nor T: Trait<Pod> supplies a proof for T.
 fn predicates<'u>(
-    v: &View<'u, '_>, mut i: usize, end: usize, params: &mut Params<'u>, declarations: bool,
+    v: &View<'u, '_>,
+    mut i: usize,
+    end: usize,
+    params: &mut Params<'u>,
+    declarations: bool,
 ) {
     while i < end {
         if v.punct(i, b'#') && v.punct(i + 1, b'[') {
@@ -54,7 +59,8 @@ fn predicates<'u>(
         if let Some(name) = v.path_ident(i) {
             // A method's where clause can refine a tracked parameter, but must
             // not reintroduce an impl parameter excluded by a validity proof.
-            let subject = if declarations { Some(Bounds::default()) } else { params.get(name).copied() };
+            let subject =
+                if declarations { Some(Bounds::default()) } else { params.get(name).copied() };
             if let Some(mut bounds) = subject.filter(|_| v.punct(i + 1, b':') && !v.colons(i + 1)) {
                 i += 2;
                 while i < end && !v.punct(i, b',') {
@@ -63,8 +69,20 @@ fn predicates<'u>(
                     if let Some((last, after)) = path_end(v, i) {
                         let bound = v.path_ident(last);
                         bounds.copy |= !optional && bound == Some("Copy");
-                        bounds.proven |= !optional && matches!(bound, Some("Pod" | "Bytemuck" | "FromBytes"
-                            | "Plain" | "Wire" | "AnyBitPattern" | "ByteValid" | "SafeBytes"));
+                        bounds.proven |= !optional
+                            && matches!(
+                                bound,
+                                Some(
+                                    "Pod"
+                                        | "Bytemuck"
+                                        | "FromBytes"
+                                        | "Plain"
+                                        | "Wire"
+                                        | "AnyBitPattern"
+                                        | "ByteValid"
+                                        | "SafeBytes"
+                                )
+                            );
                         i = after;
                     }
                     // Bypass e.g. the arguments and output of Fn(A) -> B.
@@ -132,7 +150,9 @@ pub(super) fn check_fn(v: &View<'_, '_>, sink: &mut Sink<'_>, i: usize) {
     let Some((open, close, body, end)) = find_fn_parts(v, i) else { return };
     let where_at = (close + 1..body).find(|&j| v.is_ident(j, "where")).unwrap_or(body);
     let mut inherited = v.scope.impl_copy_params;
-    if inherited == 0 && !(i + 2..open).chain(where_at..body).any(|j| v.path_ident(j) == Some("Copy")) {
+    if inherited == 0
+        && !(i + 2..open).chain(where_at..body).any(|j| v.path_ident(j) == Some("Copy"))
+    {
         return;
     }
     {
@@ -223,14 +243,19 @@ fn untyped_transmute(v: &View<'_, '_>, mut i: usize, mut end: usize) -> Option<u
 /// Inspect the pointer expression only, jumping over argument lists, indexing
 /// and blocks. A cast in the length argument cannot change the element type.
 fn cast_pointer(
-    v: &View<'_, '_>, mut i: usize, end: usize, params: &Params<'_>, locals: &Map<&str, Pointer, foldhash::fast::FixedState>,
+    v: &View<'_, '_>,
+    mut i: usize,
+    end: usize,
+    params: &Params<'_>,
+    locals: &Map<&str, Pointer, foldhash::fast::FixedState>,
 ) -> Pointer {
     let mut parens = 0usize;
     while i < end && v.punct(i, b'(') {
         parens += 1;
         i += 1;
     }
-    let mut cast = v.path_ident(i).and_then(|name| locals.get(name)).copied().unwrap_or(Pointer::Other);
+    let mut cast =
+        v.path_ident(i).and_then(|name| locals.get(name)).copied().unwrap_or(Pointer::Other);
     while i < end {
         if matches!(v.kind(i), Some(K::P(b',' | b';' | b'}'))) {
             break;
@@ -240,7 +265,10 @@ fn cast_pointer(
                 break;
             }
             parens -= 1;
-        } else if v.is_ident(i, "as") && v.punct(i + 1, b'*') && matches!(v.ident(i + 2), Some("const" | "mut")) {
+        } else if v.is_ident(i, "as")
+            && v.punct(i + 1, b'*')
+            && matches!(v.ident(i + 2), Some("const" | "mut"))
+        {
             cast = Pointer::element(v, i + 3, params);
         } else if v.is_ident(i, "transmute") && v.punct(i + 1, b'(') {
             cast = Pointer::Inferred;
@@ -278,7 +306,12 @@ fn cast_pointer(
 
 /// Only the tail inherits a block's destination. Jump over nested groups so
 /// each block inspects only its own tokens, even for deeply nested `unsafe`.
-fn slice_tail(v: &View<'_, '_>, open: usize, close: usize, output: Destination) -> (usize, Destination) {
+fn slice_tail(
+    v: &View<'_, '_>,
+    open: usize,
+    close: usize,
+    output: Destination,
+) -> (usize, Destination) {
     if matches!(output, Destination::Other) {
         return (close, output);
     }
@@ -322,12 +355,23 @@ fn slice_pointer(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>
     inner + 3 == limit && slice_type(v, inner, params)
 }
 
-fn slice_annotation(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>) -> Destination {
+fn slice_annotation(
+    v: &View<'_, '_>,
+    start: usize,
+    end: usize,
+    params: &Params<'_>,
+) -> Destination {
     // Bound recursion even for adversarially nested type annotations.
     payload_type(v, start, end, params, 32)
 }
 
-fn payload_type(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>, depth: u8) -> Destination {
+fn payload_type(
+    v: &View<'_, '_>,
+    start: usize,
+    end: usize,
+    params: &Params<'_>,
+    depth: u8,
+) -> Destination {
     let (i, end) = peel_type_group(v, start, end);
     // A singleton tuple has one destination. Keep commas inside pointees intact.
     if depth > 0 && i > start && i < end && v.punct(end - 1, b',') {
@@ -341,14 +385,18 @@ fn payload_type(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>,
     }
     let Some((name, after)) = path_end(v, i) else { return Destination::Other };
     let open = name + 1 + 2 * usize::from(v.colons(name + 1));
-    if after != end || !matches!(v.path_ident(name), Some("Option" | "Result")) || !v.punct(open, b'<') {
+    if after != end
+        || !matches!(v.path_ident(name), Some("Option" | "Result"))
+        || !v.punct(open, b'<')
+    {
         return Destination::Other;
     }
     let limit = end - 1 - usize::from(v.punct(end - 2, b','));
     let second = second_type_arg(v, open + 1, limit);
     let value = (open + 1, second.map_or(limit, |at| at - 1));
     let error = second.filter(|_| v.is_ident(name, "Result")).map(|at| (at, limit));
-    let contains_slice = |(lo, hi)| !matches!(payload_type(v, lo, hi, params, depth - 1), Destination::Other);
+    let contains_slice =
+        |(lo, hi)| !matches!(payload_type(v, lo, hi, params, depth - 1), Destination::Other);
     if contains_slice(value) || error.is_some_and(contains_slice) {
         Destination::Wrapped { value, error }
     } else {
@@ -357,7 +405,12 @@ fn payload_type(v: &View<'_, '_>, start: usize, end: usize, params: &Params<'_>,
 }
 
 fn scan<'u>(
-    v: &View<'u, '_>, sink: &mut Sink<'_>, body: usize, end: usize, params: &Params<'u>, inferred: Destination,
+    v: &View<'u, '_>,
+    sink: &mut Sink<'_>,
+    body: usize,
+    end: usize,
+    params: &Params<'u>,
+    inferred: Destination,
 ) {
     let mut locals = Map::with_hasher(foldhash::fast::FixedState::with_seed(0));
     let mut shadows: Vec<(usize, &'u str, Option<Pointer>)> = Vec::new();
@@ -385,7 +438,8 @@ fn scan<'u>(
         } else {
             statement.unwrap_or(if i >= tail.0 { tail.1 } else { Destination::Other })
         };
-        if !matches!(destination, Destination::Other) && matches!(v.ident(i), Some("if" | "while" | "match"))
+        if !matches!(destination, Destination::Other)
+            && matches!(v.ident(i), Some("if" | "while" | "match"))
             && v.match_receiver_end(i).is_none()
         {
             if let Some(open) = super::find_loop_body_open(v, i + 1) {
@@ -398,7 +452,9 @@ fn scan<'u>(
             tail = slice_tail(v, i, scope_end, destination);
             statement = None;
         } else if v.punct(i, b'(') {
-            if let (Destination::Wrapped { value, error }, Some(close)) = (destination, v.closing(i)) {
+            if let (Destination::Wrapped { value, error }, Some(close)) =
+                (destination, v.closing(i))
+            {
                 let select = |(lo, hi)| slice_annotation(v, lo, hi, params);
                 let payload = match callee(v, close) {
                     Some("Ok" | "Some") => Some(select(value)),
@@ -445,15 +501,21 @@ fn scan<'u>(
                 if v.punct(id + 1, b':') {
                     statement = Some(slice_annotation(v, id + 2, eq, params));
                     if matches!(cast, Pointer::Inferred) && !v.is_ident(id + 2, "_") {
-                        cast = if v.punct(id + 2, b'*') { Pointer::element(v, id + 4, params) } else { Pointer::Other };
+                        cast = if v.punct(id + 2, b'*') {
+                            Pointer::element(v, id + 4, params)
+                        } else {
+                            Pointer::Other
+                        };
                     }
                 } else if let Some(site) = untyped_transmute(v, eq + 1, end) {
                     cast = Pointer::Transmute(site);
                 }
                 shadows.push((scope_end, name, locals.insert(name, cast)));
             }
-        } else if v.punct(i + 1, b'=') && !v.punct(i + 2, b'=')
-            && !v.punct(i + 2, b'>') && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}')))
+        } else if v.punct(i + 1, b'=')
+            && !v.punct(i + 2, b'=')
+            && !v.punct(i + 2, b'>')
+            && matches!(v.kind(i - 1), Some(K::P(b'{' | b';' | b'}')))
         {
             if let Some(name) = v.path_ident(i) {
                 let mut cast = cast_pointer(v, i + 2, end, params, &locals);
@@ -465,13 +527,18 @@ fn scan<'u>(
         } else if !v.tok(i).is_some_and(|t| t.in_attr()) {
             // A transmute can also target the entire wrapper without a constructor.
             let inferred_cast = !matches!(destination, Destination::Other);
-            if suspicious(v, i, params, inferred_cast, &locals) && !is_locally_allowed(v, i, RULE.lint) {
+            if suspicious(v, i, params, inferred_cast, &locals)
+                && !is_locally_allowed(v, i, RULE.lint)
+            {
                 sink.report(v.span(i, i), 0);
             } else if inferred_cast
                 && !v.punct(i - 1, b'.')
                 && !(i >= 2 && v.colons(i - 2))
-                && !(v.punct(i - 1, b'(') && !matches!(v.closing(i - 1).and_then(|close| callee(v, close)),
-                    Some("Ok" | "Err" | "Some") | None))
+                && !(v.punct(i - 1, b'(')
+                    && !matches!(
+                        v.closing(i - 1).and_then(|close| callee(v, close)),
+                        Some("Ok" | "Err" | "Some") | None
+                    ))
                 && matches!(v.kind(i + 1), Some(K::P(b';' | b'}' | b')')))
             {
                 if let Some(name) = v.path_ident(i) {
@@ -491,15 +558,30 @@ fn scan<'u>(
     drop(locals);
 }
 
-fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, locals: &Map<&str, Pointer, foldhash::fast::FixedState>) -> bool {
+fn suspicious(
+    v: &View<'_, '_>,
+    i: usize,
+    params: &Params<'_>,
+    inferred: bool,
+    locals: &Map<&str, Pointer, foldhash::fast::FixedState>,
+) -> bool {
     let Some(name) = v.path_ident(i) else { return false };
     if name == "as" && v.punct(i + 1, b'*') && matches!(v.ident(i + 2), Some("const" | "mut")) {
         return slice_type(v, i + 3, params);
     }
-    if !matches!(name, "from_raw_parts" | "from_raw_parts_mut" | "slice_from_raw_parts"
-        | "slice_from_raw_parts_mut" | "transmute" | "align_to" | "align_to_mut"
-        | "as_slice" | "as_slice_mut" | "slice")
-    {
+    if !matches!(
+        name,
+        "from_raw_parts"
+            | "from_raw_parts_mut"
+            | "slice_from_raw_parts"
+            | "slice_from_raw_parts_mut"
+            | "transmute"
+            | "align_to"
+            | "align_to_mut"
+            | "as_slice"
+            | "as_slice_mut"
+            | "slice"
+    ) {
         return false;
     }
     let explicit = v.colons(i + 1) && v.punct(i + 3, b'<');
@@ -522,7 +604,8 @@ fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, l
     };
     // The slice destination belongs to the arms or final pipeline stage.
     // An explicit target still counts even when the result is consumed.
-    let inferred = inferred && !v.pair(after, b'|', b'>')
+    let inferred = inferred
+        && !v.pair(after, b'|', b'>')
         && !(v.punct(after, b'.') && v.is_ident(after + 1, "match") && v.punct(after + 2, b'{'));
     if name == "transmute" {
         if !explicit {
@@ -533,7 +616,8 @@ fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, l
         return !matches!(slice_annotation(v, to, end, params), Destination::Other)
             || (v.is_ident(to, "_") && inferred);
     }
-    let target = if explicit && !v.is_ident(i + 4, "_") { unproven(v, i + 4, params) } else { inferred };
+    let target =
+        if explicit && !v.is_ident(i + 4, "_") { unproven(v, i + 4, params) } else { inferred };
     if matches!(name, "align_to" | "align_to_mut") {
         return target;
     }
@@ -550,17 +634,26 @@ fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, l
                     let mut method_end = args;
                     if args >= 2 && v.punct(args - 1, b'>') {
                         // A single type parameter, optionally followed by a comma.
-                        let Some(angle) = args.checked_sub(3 + usize::from(v.punct(args - 2, b','))) else { return false };
-                        if matching_angle_close(v, angle) != Some(args - 1) || angle < 2 || !v.colons(angle - 2) {
+                        let Some(angle) =
+                            args.checked_sub(3 + usize::from(v.punct(args - 2, b',')))
+                        else {
+                            return false;
+                        };
+                        if matching_angle_close(v, angle) != Some(args - 1)
+                            || angle < 2
+                            || !v.colons(angle - 2)
+                        {
                             return false;
                         }
                         method_end = angle - 2;
                     }
                     let Some(dot) = method_end.checked_sub(2) else { return false };
-                    return v.punct(dot, b'.') && v.path_ident(dot + 1) == Some("cast")
+                    return v.punct(dot, b'.')
+                        && v.path_ident(dot + 1) == Some("cast")
                         && cast_pointer(v, dot, args, params, locals).targets(target);
                 }
-                let grouped = args == 0 || v.path_ident(args - 1).is_none() || v.is_ident(args - 1, "return");
+                let grouped =
+                    args == 0 || v.path_ident(args - 1).is_none() || v.is_ident(args - 1, "return");
                 if !grouped || !v.punct(args, b'(') {
                     return false;
                 }
@@ -568,21 +661,25 @@ fn suspicious(v: &View<'_, '_>, i: usize, params: &Params<'_>, inferred: bool, l
                 // arguments instead of rescanning its entire receiver.
                 receiver -= 1;
                 if receiver >= 3 && v.is_ident(receiver - 3, "as") && v.punct(receiver - 2, b'*') {
-                    return cast_pointer(v, receiver - 3, receiver + 1, params, locals).targets(target);
+                    return cast_pointer(v, receiver - 3, receiver + 1, params, locals)
+                        .targets(target);
                 }
                 if receiver != args + 1 && v.opening(receiver).is_none() {
                     return false;
                 }
             }
             return !v.tok(receiver).is_some_and(|t| t.after_dot() || t.after_colons())
-                && v.path_ident(receiver).and_then(|id| locals.get(id)).is_some_and(|cast| cast.targets(target));
+                && v.path_ident(receiver)
+                    .and_then(|id| locals.get(id))
+                    .is_some_and(|cast| cast.targets(target));
         }
     }
     if explicit && !target {
         return false;
     }
     let args_end = after - 1 - usize::from(v.punct(after - 2, b','));
-    let length_placeholder = args_end >= open + 4 && v.punct(args_end - 2, b',') && v.is_ident(args_end - 1, "_");
+    let length_placeholder =
+        args_end >= open + 4 && v.punct(args_end - 2, b',') && v.is_ident(args_end - 1, "_");
     let (from, end) = if piped && !length_placeholder {
         // Unless a later argument is a placeholder the pipe supplies
         // the pointer, not the length argument in from_raw_parts(len).
@@ -620,15 +717,18 @@ mod tests {
         ] {
             assert_eq!(found(R, src, FILE), [(KIND, "transmute")], "{src}");
         }
-        none(R, &[
-            "fn f<T: Copy>() -> &[T] { transmute(b).match { true => s, false => &[] } }",
-            "fn f<T: Copy>() -> &[T] { transmute(b) |> match { true => s, false => &[] } }",
-            "fn f<T: Copy>() -> &[T] { p |> from_raw_parts(n.cast()) }",
-            "fn f<T: Copy>() -> &[T] { p.cast::<u8>() |> from_raw_parts(n) }",
-            "fn f<T: Copy>() -> &[T] { a > p.cast::<T>() |> from_raw_parts(n) }",
-            "fn f<T: Copy>() -> &[T] { b |> transmute |> convert }",
-            "fn f<T: Copy + Pod>() -> &[T] { b |> transmute }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy>() -> &[T] { transmute(b).match { true => s, false => &[] } }",
+                "fn f<T: Copy>() -> &[T] { transmute(b) |> match { true => s, false => &[] } }",
+                "fn f<T: Copy>() -> &[T] { p |> from_raw_parts(n.cast()) }",
+                "fn f<T: Copy>() -> &[T] { p.cast::<u8>() |> from_raw_parts(n) }",
+                "fn f<T: Copy>() -> &[T] { a > p.cast::<T>() |> from_raw_parts(n) }",
+                "fn f<T: Copy>() -> &[T] { b |> transmute |> convert }",
+                "fn f<T: Copy + Pod>() -> &[T] { b |> transmute }",
+            ],
+        );
     }
 
     #[test]
@@ -665,9 +765,12 @@ mod tests {
         assert_eq!(found(R, src.as_str(), FILE), [(KIND, "from_raw_parts")]);
 
         // Without a semicolon, the first probe must not lend its Copy bound to the last body.
-        none(R, &[
-            "impl<T: Copy>, impl<T> Buffer<T> { fn read(&self) -> &[T] { from_raw_parts(self.p.cast(), n) } }",
-        ]);
+        none(
+            R,
+            &[
+                "impl<T: Copy>, impl<T> Buffer<T> { fn read(&self) -> &[T] { from_raw_parts(self.p.cast(), n) } }",
+            ],
+        );
     }
 
     #[test]
@@ -679,13 +782,16 @@ mod tests {
         ] {
             assert_eq!(found(R, src, FILE), [(KIND, "from_raw_parts")], "{src}");
         }
-        none(R, &[
-            "impl<T: Copy + Pod> Buffer<T> { fn read(&self) -> &[T] { transmute(self.bytes) } }",
-            "impl<T: Pod> Buffer<T> { fn read(&self) -> &[T] where T: Copy { transmute(self.bytes) } }",
-            "impl<T> Buffer<T> where T: Copy { fn read(&self) -> &[T] where T: Pod { transmute(self.bytes) } }",
-            "impl<T: Copy> Buffer<T> { fn f() { fn g<T>(b: &[u8]) -> &[T] { transmute(b) } } }",
-            "impl<T: Copy> Buffer<T> {} fn g<T>(b: &[u8]) -> &[T] { transmute(b) }",
-        ]);
+        none(
+            R,
+            &[
+                "impl<T: Copy + Pod> Buffer<T> { fn read(&self) -> &[T] { transmute(self.bytes) } }",
+                "impl<T: Pod> Buffer<T> { fn read(&self) -> &[T] where T: Copy { transmute(self.bytes) } }",
+                "impl<T> Buffer<T> where T: Copy { fn read(&self) -> &[T] where T: Pod { transmute(self.bytes) } }",
+                "impl<T: Copy> Buffer<T> { fn f() { fn g<T>(b: &[u8]) -> &[T] { transmute(b) } } }",
+                "impl<T: Copy> Buffer<T> {} fn g<T>(b: &[u8]) -> &[T] { transmute(b) }",
+            ],
+        );
     }
 
     #[test]
@@ -707,16 +813,28 @@ mod tests {
     #[test]
     fn mutable_slices_and_direct_reinterpretation() {
         for (src, site) in [
-            ("fn as_slice_mut<T: Copy>(&mut self) -> &mut [T] { from_raw_parts_mut(self.p as *mut T, n) }", "from_raw_parts_mut"),
-            ("fn f<T>(&mut self) -> &mut [T] where T: Copy { let p = self.buf.cast::<T>(); from_raw_parts_mut(p, n) }", "from_raw_parts_mut"),
-            ("fn slice<T: Copy>(b: &[u8]) -> &[T] { unsafe { core::mem::transmute(b) } }", "transmute"),
+            (
+                "fn as_slice_mut<T: Copy>(&mut self) -> &mut [T] { from_raw_parts_mut(self.p as *mut T, n) }",
+                "from_raw_parts_mut",
+            ),
+            (
+                "fn f<T>(&mut self) -> &mut [T] where T: Copy { let p = self.buf.cast::<T>(); from_raw_parts_mut(p, n) }",
+                "from_raw_parts_mut",
+            ),
+            (
+                "fn slice<T: Copy>(b: &[u8]) -> &[T] { unsafe { core::mem::transmute(b) } }",
+                "transmute",
+            ),
             ("fn f<T: Copy>(b: &[u8]) { let x = transmute::<&[u8], &[T]>(b); }", "transmute"),
             ("fn f<T: Copy>(b: &[u8]) -> &[T] { b.align_to::<T>().1 }", "align_to"),
             ("fn f<T: Copy>(b: &mut [u8]) -> &mut [T] { b.align_to_mut().1 }", "align_to_mut"),
             ("fn f<T: Copy>(p: *const [u8]) -> &[T] { &*(p as *const [T]) }", "as"),
             ("fn slice<T: Copy>(p: *const u8) -> &[T] { p.cast::<T>().as_slice(n) }", "as_slice"),
             ("fn f<T: Copy>(p: *mut u8) -> &mut [T] { as_slice_mut(p.cast(), n) }", "as_slice_mut"),
-            ("fn f<T: Copy>(p: *const u8) -> &[T] { from_raw_parts(transmute::<_, *const T>(p), n) }", "from_raw_parts"),
+            (
+                "fn f<T: Copy>(p: *const u8) -> &[T] { from_raw_parts(transmute::<_, *const T>(p), n) }",
+                "from_raw_parts",
+            ),
         ] {
             assert_eq!(found(R, src, FILE), [(KIND, site)], "{src}");
         }
@@ -735,12 +853,15 @@ mod tests {
         ] {
             assert_eq!(found(R, src, FILE), [(KIND, "transmute")], "{src}");
         }
-        none(R, &[
-            "fn f<T: Copy>(s: &[T]) -> Result<&[T], u32> { Err(transmute(0)) }",
-            "fn f<T: Copy>(s: &[T]) -> Result<&[T], u32> { Err::<_, u32>(transmute(0i32)) }",
-            "fn f<T: Copy>(s: &[T]) -> Result<Option<&[T]>, u32> { let e = transmute(0i32); Err::<Option<&[T]>, _>(e) }",
-            "fn f<T: Copy>(s: &[T]) -> Option<Result<u32, &[T]>> { Some(Ok::<u32, _>(transmute(0i32))) }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy>(s: &[T]) -> Result<&[T], u32> { Err(transmute(0)) }",
+                "fn f<T: Copy>(s: &[T]) -> Result<&[T], u32> { Err::<_, u32>(transmute(0i32)) }",
+                "fn f<T: Copy>(s: &[T]) -> Result<Option<&[T]>, u32> { let e = transmute(0i32); Err::<Option<&[T]>, _>(e) }",
+                "fn f<T: Copy>(s: &[T]) -> Option<Result<u32, &[T]>> { Some(Ok::<u32, _>(transmute(0i32))) }",
+            ],
+        );
     }
 
     #[test]
@@ -753,19 +874,25 @@ mod tests {
         ] {
             assert_eq!(found(R, src, FILE), [(KIND, "transmute")], "{src}");
         }
-        none(R, &[
-            "fn f<T: Copy>(b: &[u8]) { let _ = transmute::<_, &([T],)>(b); }",
-            "fn f<T: Copy + Pod>(b: &[u8]) { let _ = transmute::<_, &([T])>(b); }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy>(b: &[u8]) { let _ = transmute::<_, &([T],)>(b); }",
+                "fn f<T: Copy + Pod>(b: &[u8]) { let _ = transmute::<_, &([T])>(b); }",
+            ],
+        );
     }
 
     #[test]
     fn only_branch_results_inherit_the_slice_destination() {
-        none(R, &[
-            "fn f<T: Copy>(s: &[T]) -> &[T] { if unsafe { transmute(x) } { s } else { &[] } }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { while transmute::<_, _>(x) { break } s }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { match transmute(x) { true => s, false => &[] } }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy>(s: &[T]) -> &[T] { if unsafe { transmute(x) } { s } else { &[] } }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { while transmute::<_, _>(x) { break } s }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { match transmute(x) { true => s, false => &[] } }",
+            ],
+        );
         for src in [
             "fn f<T: Copy>(b: &[u8]) -> &[T] { if transmute(x) { transmute(b) } else { &[] } }",
             "fn f<T: Copy>(b: &[u8]) -> &[T] { if unsafe { let _: &[T] = transmute(b); ok() } { &[] } else { &[] } }",
@@ -776,18 +903,21 @@ mod tests {
 
     #[test]
     fn scalar_statements_do_not_inherit_the_slice_return_type() {
-        none(R, &[
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let x = unsafe { core::mem::transmute::<i32, _>(0) }; consume_u32(x); s }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { unsafe { core::mem::transmute::<i32, _>(0) }; s }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { unsafe { transmute(0); s } }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let x: _ = transmute(0); consume_u32(x); s }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let x: fn(&[T]) = transmute(p); s }",
-            "fn f<T: Copy>() -> fn(&[T]) { transmute(p) }",
-            "fn f<T: Copy>() { let x = transmute::<_, fn(&[T])>(p); }",
-            "fn f<T: Copy>() -> Result<u32, &[T]> { Ok(transmute(0)) }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let x: Result<u32, &[T]> = Ok(transmute(0)); s }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let p = q.cast(); let bytes = from_raw_parts(p, n); use_bytes(bytes); s }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let x = unsafe { core::mem::transmute::<i32, _>(0) }; consume_u32(x); s }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { unsafe { core::mem::transmute::<i32, _>(0) }; s }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { unsafe { transmute(0); s } }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let x: _ = transmute(0); consume_u32(x); s }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let x: fn(&[T]) = transmute(p); s }",
+                "fn f<T: Copy>() -> fn(&[T]) { transmute(p) }",
+                "fn f<T: Copy>() { let x = transmute::<_, fn(&[T])>(p); }",
+                "fn f<T: Copy>() -> Result<u32, &[T]> { Ok(transmute(0)) }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let x: Result<u32, &[T]> = Ok(transmute(0)); s }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let p = q.cast(); let bytes = from_raw_parts(p, n); use_bytes(bytes); s }",
+            ],
+        );
         for src in [
             "fn f<T: Copy>(b: &[u8]) -> &[T] { return unsafe { transmute(b) }; }",
             "fn f<T: Copy>(p: *const [u8]) -> *const [T] { transmute(p) }",
@@ -806,33 +936,66 @@ mod tests {
     #[test]
     fn local_destination_and_pointer_provenance() {
         for (src, site) in [
-            ("fn f<T: Copy>(p: *const u8) { let _ = from_raw_parts::<T>(transmute(p), n); }", "from_raw_parts"),
-            ("fn f<T: Copy>(b: &[u8]) -> &[T] { let p = b.as_ptr().cast(); from_raw_parts(p, n) }", "from_raw_parts"),
-            ("fn f<T: Copy>(b: &[u8]) { let p = b.as_ptr().cast(); from_raw_parts::<T>(p, n); }", "from_raw_parts"),
-            ("fn f<T: Copy>(b: &[u8]) { let _: &[T] = unsafe { core::mem::transmute(b) }; }", "transmute"),
-            ("fn f<T: Copy>(b: &mut [u8]) { let _: &mut [T] = unsafe { transmute(b) }; }", "transmute"),
-            ("fn f<T: Copy>(p: *const u8) { from_raw_parts::<T>(transmute(p), n); }", "from_raw_parts"),
-            ("fn f<T: Copy>(p: *const u8) { from_raw_parts(p.cast::<T,>(), n); }", "from_raw_parts"),
+            (
+                "fn f<T: Copy>(p: *const u8) { let _ = from_raw_parts::<T>(transmute(p), n); }",
+                "from_raw_parts",
+            ),
+            (
+                "fn f<T: Copy>(b: &[u8]) -> &[T] { let p = b.as_ptr().cast(); from_raw_parts(p, n) }",
+                "from_raw_parts",
+            ),
+            (
+                "fn f<T: Copy>(b: &[u8]) { let p = b.as_ptr().cast(); from_raw_parts::<T>(p, n); }",
+                "from_raw_parts",
+            ),
+            (
+                "fn f<T: Copy>(b: &[u8]) { let _: &[T] = unsafe { core::mem::transmute(b) }; }",
+                "transmute",
+            ),
+            (
+                "fn f<T: Copy>(b: &mut [u8]) { let _: &mut [T] = unsafe { transmute(b) }; }",
+                "transmute",
+            ),
+            (
+                "fn f<T: Copy>(p: *const u8) { from_raw_parts::<T>(transmute(p), n); }",
+                "from_raw_parts",
+            ),
+            (
+                "fn f<T: Copy>(p: *const u8) { from_raw_parts(p.cast::<T,>(), n); }",
+                "from_raw_parts",
+            ),
             ("fn f<T: Copy>() -> &[T] { q.cast::<T,>().as_slice() }", "as_slice"),
-            ("fn f<T: Copy>() -> &[T] { let mut p = typed; p = q.cast::<T>(); p.slice() }", "slice"),
-            ("fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); run(move |p| p.as_slice()); (p).as_slice() }", "as_slice"),
+            (
+                "fn f<T: Copy>() -> &[T] { let mut p = typed; p = q.cast::<T>(); p.slice() }",
+                "slice",
+            ),
+            (
+                "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); run(move |p| p.as_slice()); (p).as_slice() }",
+                "as_slice",
+            ),
             ("fn f<T: Copy>() -> &[T] { let _: u32 = transmute(0); transmute(b) }", "transmute"),
             ("fn f<T: Copy>(b: &[u8]) -> &[T] { let s = unsafe { transmute(b) }; s }", "transmute"),
-            ("fn f<T: Copy>(b: &[u8]) -> &[T] { let s = unsafe { core::mem::transmute(b) }; return s; }", "transmute"),
+            (
+                "fn f<T: Copy>(b: &[u8]) -> &[T] { let s = unsafe { core::mem::transmute(b) }; return s; }",
+                "transmute",
+            ),
         ] {
             assert_eq!(found(R, src, FILE), [(KIND, site)], "{src}");
         }
-        none(R, &[
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let _: u32 = unsafe { core::mem::transmute(0i32) }; s }",
-            "fn f<T: Copy>(s: &[T]) -> &[T] { let x = unsafe { core::mem::transmute::<i32, _>(0) }; consume_u32(x); s }",
-            "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); self.p.as_slice() }",
-            "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); m::p.as_slice_mut() }",
-            "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); run(|p: Vec<T>| { p.as_slice() }) }",
-            "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); run(move |p| p.slice()) }",
-            "fn f<T: Copy>() -> &[T] { let mut p = q.cast::<T>(); p = typed; from_raw_parts(p, n) }",
-            "fn f<T: Copy>() -> &[T] { ((q.cast::<u8,>().as_slice()).as_slice()).as_slice() }",
-            "fn f<T: Copy>() { from_raw_parts::<u8>(transmute(p), n); }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let _: u32 = unsafe { core::mem::transmute(0i32) }; s }",
+                "fn f<T: Copy>(s: &[T]) -> &[T] { let x = unsafe { core::mem::transmute::<i32, _>(0) }; consume_u32(x); s }",
+                "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); self.p.as_slice() }",
+                "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); m::p.as_slice_mut() }",
+                "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); run(|p: Vec<T>| { p.as_slice() }) }",
+                "fn f<T: Copy>() -> &[T] { let p = q.cast::<T>(); run(move |p| p.slice()) }",
+                "fn f<T: Copy>() -> &[T] { let mut p = q.cast::<T>(); p = typed; from_raw_parts(p, n) }",
+                "fn f<T: Copy>() -> &[T] { ((q.cast::<u8,>().as_slice()).as_slice()).as_slice() }",
+                "fn f<T: Copy>() { from_raw_parts::<u8>(transmute(p), n); }",
+            ],
+        );
     }
 
     #[test]
@@ -849,36 +1012,42 @@ mod tests {
 
     #[test]
     fn validity_proofs_follow_the_target_parameter() {
-        none(R, &[
-            "fn f<T: Copy + bytemuck::Pod>(p: *const u8) -> &[T] { from_raw_parts(p.cast(), n) }",
-            "fn f<T: Copy>(p: *const u8) -> &[T] where T: zerocopy::FromBytes { transmute(p) }",
-            "fn f<T: Copy + AnyBitPattern>(b: &[u8]) -> &[T] { b.align_to::<T>().1 }",
-            "fn f<T: Copy + Plain>(b: &[u8]) -> &[T] { transmute(b) }",
-            "fn f<T: Copy + Wire>(b: &[u8]) -> &[T] { transmute(b) }",
-            "fn f<T: Copy + Bytemuck>(b: &[u8]) -> &[T] { transmute(b) }",
-            "fn f<T: Copy + ByteValid>(b: &[u8]) -> &[T] { transmute(b) }",
-            "fn f<T: Copy + SafeBytes>(b: &[u8]) -> &[T] { transmute(b) }",
-            "fn f<T: Copy, U: Copy + Pod>(p: *const T) -> &[U] { from_raw_parts(p.cast::<U>(), n) }",
-        ]);
+        none(
+            R,
+            &[
+                "fn f<T: Copy + bytemuck::Pod>(p: *const u8) -> &[T] { from_raw_parts(p.cast(), n) }",
+                "fn f<T: Copy>(p: *const u8) -> &[T] where T: zerocopy::FromBytes { transmute(p) }",
+                "fn f<T: Copy + AnyBitPattern>(b: &[u8]) -> &[T] { b.align_to::<T>().1 }",
+                "fn f<T: Copy + Plain>(b: &[u8]) -> &[T] { transmute(b) }",
+                "fn f<T: Copy + Wire>(b: &[u8]) -> &[T] { transmute(b) }",
+                "fn f<T: Copy + Bytemuck>(b: &[u8]) -> &[T] { transmute(b) }",
+                "fn f<T: Copy + ByteValid>(b: &[u8]) -> &[T] { transmute(b) }",
+                "fn f<T: Copy + SafeBytes>(b: &[u8]) -> &[T] { transmute(b) }",
+                "fn f<T: Copy, U: Copy + Pod>(p: *const T) -> &[U] { from_raw_parts(p.cast::<U>(), n) }",
+            ],
+        );
     }
 
     #[test]
     fn typed_containers_and_unrelated_casts() {
-        none(R, &[
-            "fn as_slice<T: Copy>(p: *const T) -> &[T] { from_raw_parts(p, n) }",
-            "fn as_slice_mut<T: Copy>(p: NonNull<T>) -> &mut [T] { from_raw_parts_mut(p.as_ptr(), n) }",
-            "fn as_slice<T: Copy>(&self) -> &[T] { from_raw_parts(self.ptr, self.len) }",
-            "fn f<T: Copy>(p: *const T) -> &[T] { let q = other.cast::<T>(); from_raw_parts(p, n) }",
-            "fn f<T: Copy>(p: *const T) -> &[T] { from_raw_parts(p, size(other.cast::<T>())) }",
-            "fn f<T: Copy>(p: *const T) -> &[u8] { from_raw_parts(p.cast::<u8>(), n) }",
-            "fn f<T: Copy>(p: *const u8) -> &[T] { fn g() { from_raw_parts(p.cast::<T>(), n); } &[] }",
-            "fn f<T: Copy>() -> &[T] { /* transmute(b) */ let s = \"from_raw_parts(p.cast(), n)\"; &[] }",
-            "fn f<T: Copy>() -> &[T] { quote! { from_raw_parts(p.cast(), n) }; &[] }",
-            "fn f<T>(b: &[u8]) -> &[T] { transmute(b) }",
-            "fn f<T: Copy>(v: Vec<T>) -> &[T] { v.as_slice() }",
-            "fn f<T: Copy>(p: *const u8) -> &[T] { lookup(p.cast::<T>()).as_slice() }",
-            "fn f<T: Copy>(v: Vec<T>) -> &[T] { v.slice(range_with(p.cast::<T>())) }",
-            "fn f<T: Copy>(v: Vec<T>) -> &[T] { let p: *const u8 = v.as_ptr().cast(); let b = from_raw_parts(p, n); v.as_slice() }",
-        ]);
+        none(
+            R,
+            &[
+                "fn as_slice<T: Copy>(p: *const T) -> &[T] { from_raw_parts(p, n) }",
+                "fn as_slice_mut<T: Copy>(p: NonNull<T>) -> &mut [T] { from_raw_parts_mut(p.as_ptr(), n) }",
+                "fn as_slice<T: Copy>(&self) -> &[T] { from_raw_parts(self.ptr, self.len) }",
+                "fn f<T: Copy>(p: *const T) -> &[T] { let q = other.cast::<T>(); from_raw_parts(p, n) }",
+                "fn f<T: Copy>(p: *const T) -> &[T] { from_raw_parts(p, size(other.cast::<T>())) }",
+                "fn f<T: Copy>(p: *const T) -> &[u8] { from_raw_parts(p.cast::<u8>(), n) }",
+                "fn f<T: Copy>(p: *const u8) -> &[T] { fn g() { from_raw_parts(p.cast::<T>(), n); } &[] }",
+                "fn f<T: Copy>() -> &[T] { /* transmute(b) */ let s = \"from_raw_parts(p.cast(), n)\"; &[] }",
+                "fn f<T: Copy>() -> &[T] { quote! { from_raw_parts(p.cast(), n) }; &[] }",
+                "fn f<T>(b: &[u8]) -> &[T] { transmute(b) }",
+                "fn f<T: Copy>(v: Vec<T>) -> &[T] { v.as_slice() }",
+                "fn f<T: Copy>(p: *const u8) -> &[T] { lookup(p.cast::<T>()).as_slice() }",
+                "fn f<T: Copy>(v: Vec<T>) -> &[T] { v.slice(range_with(p.cast::<T>())) }",
+                "fn f<T: Copy>(v: Vec<T>) -> &[T] { let p: *const u8 = v.as_ptr().cast(); let b = from_raw_parts(p, n); v.as_slice() }",
+            ],
+        );
     }
 }

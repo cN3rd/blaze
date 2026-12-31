@@ -15,7 +15,6 @@
 //!
 //! Pure sans-IO, `#![forbid(unsafe_code)]`, deterministic (Rule 25), explicit allocator only.
 
-
 use foldhash::fast::FixedState;
 use hashbrown::HashMap as Map;
 
@@ -189,8 +188,6 @@ struct EGraph {
 
 impl EGraph {
     fn new(max_nodes: u32) -> Self {
-
-
         Self {
             uf: UnionFind::new(64),
             classes: scratch_vec(64),
@@ -968,13 +965,7 @@ fn pure_op(op: Op, ty: Ty, flags: Flags, ptr_bits: u32) -> Option<(PureOp, u32)>
     Some((kind, bits))
 }
 
-fn push_const(
-    func: &mut Func,
-    ty: Ty,
-    ptr_bits: u32,
-    value: u64,
-    loc: u32,
-) -> u32 {
+fn push_const(func: &mut Func, ty: Ty, ptr_bits: u32, value: u64, loc: u32) -> u32 {
     let bits = ty.bits(ptr_bits);
     let masked = super::dce::mask_for_ty(ty, ptr_bits, u128::from(value));
     let value = u64::try_from(masked).unwrap_or(value);
@@ -1029,7 +1020,6 @@ fn materialize_class(
     ptr_bits: u32,
     loc: u32,
 ) -> Option<u32> {
-
     let mut frames = { alloc::vec::Vec::with_capacity(32) };
     let mut results = { alloc::vec::Vec::with_capacity(32) };
     let mut active = { alloc::vec::Vec::with_capacity(32) };
@@ -1180,16 +1170,12 @@ pub fn superopt_a64(
     opts: SuperoptOpts,
     mut is_hot: impl FnMut(u32) -> bool,
 ) -> Result<SuperoptOutput, SimplifyError> {
-
     let len = view.len();
     let ptr_bits = view.head.ptr_bits;
     // A derived value may be saved across suspension while its equivalent
     // entry argument is rebound on resume (e.g. replacing x + 0 with x).
     if view.blocks() == 0 || view.has_suspend() {
-        return Ok(SuperoptOutput {
-            func: view.to_func_in(),
-            stats: SuperoptStats::default(),
-        });
+        return Ok(SuperoptOutput { func: view.to_func_in(), stats: SuperoptStats::default() });
     }
 
     let mut hot_blocks = { alloc::vec::Vec::new() };
@@ -1208,10 +1194,7 @@ pub fn superopt_a64(
             };
         }
         if !any_hot {
-            return Ok(SuperoptOutput {
-                func: view.to_func_in(),
-                stats: SuperoptStats::default(),
-            });
+            return Ok(SuperoptOutput { func: view.to_func_in(), stats: SuperoptStats::default() });
         }
     }
 
@@ -1521,8 +1504,7 @@ mod tests {
         b.ret(&[sum]);
 
         let func = must_ok(b.finish_checked());
-        let out =
-            must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true));
+        let out = must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true));
 
         assert!(
             out.stats.cost_after < out.stats.cost_before,
@@ -1585,8 +1567,7 @@ mod tests {
         b.ret(&[res]);
 
         let func = must_ok(b.finish_checked());
-        let out =
-            must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true));
+        let out = must_ok(superopt_a64(func.view(), SuperoptOpts::apple_silicon(), |_| true));
         assert!(
             out.stats.cost_after < out.stats.cost_before,
             "expected cost drop: {:?}",

@@ -18,13 +18,16 @@ use core::fmt;
 
 use blaze_ids::id::{CrateItemKey, ItemKey};
 use blaze_surface::{
-    BindingState, Globs, ImportsView, LinksView, Node, Passed, ScopeBuilder, Sources, Table, TableRefused, TargetView, Through,
-    ThroughScratch, through_in,
+    BindingState, Globs, ImportsView, LinksView, Node, Passed, ScopeBuilder, Sources, Table,
+    TableRefused, TargetView, Through, ThroughScratch, through_in,
 };
 
 use super::{CellError, Cells, FragId, TablesError};
 use crate::cell_key::{CellKey, cell_key};
-use crate::links::{CellRead, Hop, LinkTables, LookupError, ModuleRecords, TextualHop, Unfollowed, lookup, lookup_textual, write_tables};
+use crate::links::{
+    CellRead, Hop, LinkTables, LookupError, ModuleRecords, TextualHop, Unfollowed, lookup,
+    lookup_textual, write_tables,
+};
 use crate::{Def, DefKind, Namespace, Visibility};
 use alloc::collections::BTreeMap;
 use alloc::collections::BTreeSet;
@@ -102,7 +105,11 @@ impl fmt::Display for Agreed {
 /// One side's answer for a name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Answer {
-    Found { def: Def, vis: Visibility, ambiguous: bool },
+    Found {
+        def: Def,
+        vis: Visibility,
+        ambiguous: bool,
+    },
     Absent,
     /// The old reader reached what the written scopes do not hold (another crate's module, an
     /// enum's variants): outside.
@@ -144,18 +151,31 @@ pub struct AnswersDiffer<N> {
 pub enum Disagreement<N> {
     Answers(AnswersDiffer<N>),
     /// A definition row of a table no name of the old scope has.
-    ExtraRow { module: ItemKey, table: Table, cell: CellKey },
+    ExtraRow {
+        module: ItemKey,
+        table: Table,
+        cell: CellKey,
+    },
     /// The crate's names were not solved.
     Unsolved(CellError),
     /// The run left `count` imports or calls of `module` unknown (a dependency whose names
     /// were not given, say): its written scope is no answer to compare with, as the command
     /// refuses it (`Unwritten::Unknown`).
-    Unknown { module: ItemKey, count: u32 },
+    Unknown {
+        module: ItemKey,
+        count: u32,
+    },
     /// A module's records (or its written scope) were not written.
     Unwritten(TablesError),
     /// A record written here did not open.
-    Unread { module: ItemKey, why: TableRefused },
-    Lookup { module: ItemKey, error: LookupError },
+    Unread {
+        module: ItemKey,
+        why: TableRefused,
+    },
+    Lookup {
+        module: ItemKey,
+        error: LookupError,
+    },
 }
 
 impl<N: crate::Name> fmt::Display for Disagreement<N> {
@@ -166,20 +186,37 @@ impl<N: crate::Name> fmt::Display for Disagreement<N> {
                 for seg in d.path.iter() {
                     write!(f, "::{}", seg.as_ref())?;
                 }
-                write!(f, "` {:?} `{}`: old {:?}, new {:?}; reads:", d.asked, d.name.as_ref(), d.old, d.new)?;
+                write!(
+                    f,
+                    "` {:?} `{}`: old {:?}, new {:?}; reads:",
+                    d.asked,
+                    d.name.as_ref(),
+                    d.old,
+                    d.new
+                )?;
                 for r in d.log.iter() {
                     write!(f, " ({:x} {:?} {:?})", r.module, r.record, r.seen)?;
                 }
                 Ok(())
             }
             Disagreement::ExtraRow { module, table, cell } => {
-                write!(f, "module {module:x}: a definition row of its {table:?} table, cell {:02x?}, that its written scope does not bind", cell.0)
+                write!(
+                    f,
+                    "module {module:x}: a definition row of its {table:?} table, cell {:02x?}, that its written scope does not bind",
+                    cell.0
+                )
             }
             Disagreement::Unsolved(e) => write!(f, "the crate's names were not solved: {e}"),
-            Disagreement::Unknown { module, count } => write!(f, "module {module:x}: the run left {count} imports or calls unknown"),
-            Disagreement::Unwritten(e) => write!(f, "module {:x}: its names records were not written: {}", e.module, e.error),
+            Disagreement::Unknown { module, count } => {
+                write!(f, "module {module:x}: the run left {count} imports or calls unknown")
+            }
+            Disagreement::Unwritten(e) => {
+                write!(f, "module {:x}: its names records were not written: {}", e.module, e.error)
+            }
             Disagreement::Unread { module, why } => write!(f, "module {module:x}: {why}"),
-            Disagreement::Lookup { module, error } => write!(f, "module {module:x}: the lookup over the tables stopped: {error:?}"),
+            Disagreement::Lookup { module, error } => {
+                write!(f, "module {module:x}: the lookup over the tables stopped: {error:?}")
+            }
         }
     }
 }
@@ -232,7 +269,10 @@ fn open<'h>(module: ItemKey, bytes: &'h [u8]) -> Result<LinksView<'h>, TableRefu
     Ok(v)
 }
 
-fn open_opt<'h>(module: ItemKey, bytes: &'h Option<blaze_surface::RecordBytes>) -> Result<Option<LinksView<'h>>, TableRefused> {
+fn open_opt<'h>(
+    module: ItemKey,
+    bytes: &'h Option<blaze_surface::RecordBytes>,
+) -> Result<Option<LinksView<'h>>, TableRefused> {
     bytes.as_deref().map(|b| open(module, b)).transpose()
 }
 
@@ -263,7 +303,9 @@ impl<'h, 'a, N: crate::Name> Sources<'h> for OldScopes<'h, 'a, N> {
             let held = cells.enums.filter(|e| e.holds(source.key)).ok_or(())?;
             return match held.variant(source.key, self.ns, self.name) {
                 super::DepAnswer::NotFound => Ok(Node::Value(None)),
-                super::DepAnswer::Found(def, vis) => Ok(Node::Value(Some(Passed { def, vis, state: BindingState::Determined }))),
+                super::DepAnswer::Found(def, vis) => {
+                    Ok(Node::Value(Some(Passed { def, vis, state: BindingState::Determined })))
+                }
                 super::DepAnswer::Ambiguous(..) | super::DepAnswer::Unknown => Err(()),
             };
         }
@@ -285,11 +327,14 @@ impl<'a, N: crate::Name> Cells<'a, N> {
     /// D116's equality check of this crate after the run (see the module docs). The check's
     /// work is in `alloc`; a disagreement is made in `report`, which may outlive the core (a
     /// solve's `Cells` borrow its locals, as `decide::check`'s report does).
-    pub(crate) fn links_agree(&self, ) -> Result<Agreed, Disagreement<N>> {
+    pub(crate) fn links_agree(&self) -> Result<Agreed, Disagreement<N>> {
         let mut totals = Agreed::default();
-        let ix = self.write_index().map_err(|module| Disagreement::Unwritten(TablesError {
-            module, error: blaze_surface::BuildError::TooLarge { table: "textual cut" },
-        }))?;
+        let ix = self.write_index().map_err(|module| {
+            Disagreement::Unwritten(TablesError {
+                module,
+                error: blaze_surface::BuildError::TooLarge { table: "textual cut" },
+            })
+        })?;
         let mut old = BTreeMap::new();
         for (&key, &m) in crate::resolve::by_item_key(&self.by_key) {
             let md = &self.modules[m as usize];
@@ -300,7 +345,9 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             if unknown > 0 {
                 return Err(Disagreement::Unknown { module: key, count: unknown });
             }
-            let bytes = scope.write().map_err(|error| Disagreement::Unwritten(TablesError { module: key, error }))?;
+            let bytes = scope
+                .write()
+                .map_err(|error| Disagreement::Unwritten(TablesError { module: key, error }))?;
             totals.old_bytes += bytes.len() as u64;
             old.insert(key, scope);
         }
@@ -344,14 +391,19 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 at = self.modules[i].parent.map(|i| i as usize);
             }
         }
-        let chains = Vec::from_iter(starts.iter().zip(self.modules.iter()).map(|(&i, md)| &keys[i..i + md.depth]));
+        let chains = Vec::from_iter(
+            starts.iter().zip(self.modules.iter()).map(|(&i, md)| &keys[i..i + md.depth]),
+        );
         let mut held = Held { krate: self.krate, opened: BTreeMap::new() };
         for (&key, r) in new.iter() {
             totals.new_bytes += r.bytes() as u64;
             let unread = |why| Disagreement::Unread { module: key, why };
             let imports = ImportsView::open(&r.imports).map_err(unread)?;
             imports.check().map_err(unread)?;
-            let &m = self.by_key.get(&key).ok_or(Disagreement::Unread { module: key, why: TableRefused { what: "a record of no module of the crate" } })?;
+            let &m = self.by_key.get(&key).ok_or(Disagreement::Unread {
+                module: key,
+                why: TableRefused { what: "a record of no module of the crate" },
+            })?;
             let opened = Opened {
                 outline: open(key, &r.outline).map_err(unread)?,
                 made: open_opt(key, &r.made).map_err(unread)?,
@@ -431,13 +483,22 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 cells.insert(cell_key(ns, name.as_ref()).0);
             }
             let o = &held.opened[&key];
-            for (table, view) in [(Table::Outline, Some(o.outline)), (Table::Made, o.made), (Table::Exported, o.exported)] {
+            for (table, view) in [
+                (Table::Outline, Some(o.outline)),
+                (Table::Made, o.made),
+                (Table::Exported, o.exported),
+            ] {
                 let Some(view) = view else { continue };
                 for i in 0..view.names() {
-                    let row = view.row(i).map_err(|why| Disagreement::Unread { module: key, why })?;
+                    let row =
+                        view.row(i).map_err(|why| Disagreement::Unread { module: key, why })?;
                     let cell = cell_key(row.ns, row.name).0;
                     if matches!(row.to, TargetView::Def(_)) && !cells.contains(&cell) {
-                        return Err(Disagreement::ExtraRow { module: key, table, cell: CellKey(cell) });
+                        return Err(Disagreement::ExtraRow {
+                            module: key,
+                            table,
+                            cell: CellKey(cell),
+                        });
                     }
                 }
             }
@@ -445,9 +506,12 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 let old_answer = match s.get(ns, name) {
                     Some(b) => Answer::of_passed(Passed { def: b.def, vis: b.vis, state: b.state }),
                     None => match published.get(&name) {
-                        Some(&def) if key == root_key && ns == Namespace::Macros => Answer::Found { def, vis: Visibility::Public, ambiguous: false },
+                        Some(&def) if key == root_key && ns == Namespace::Macros => {
+                            Answer::Found { def, vis: Visibility::Public, ambiguous: false }
+                        }
                         Some(_) | None => {
-                            let mut sources = OldScopes { cells: self, chains: &chains, old: &old, ns, name };
+                            let mut sources =
+                                OldScopes { cells: self, chains: &chains, old: &old, ns, name };
                             match through_in(&mut sources, Def::module(key), &mut scratch) {
                                 Ok(Some(p)) => Answer::of_passed(p),
                                 Ok(None) => Answer::Absent,
@@ -459,7 +523,8 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 };
                 log.clear();
                 stack.clear();
-                let hop = lookup(&held, key, ns, name.as_ref(), &mut log, &mut stack).map_err(|error| Disagreement::Lookup { module: key, error })?;
+                let hop = lookup(&held, key, ns, name.as_ref(), &mut log, &mut stack)
+                    .map_err(|error| Disagreement::Lookup { module: key, error })?;
                 let new_answer = match hop {
                     Hop::Found(p) => Answer::of_passed(p),
                     Hop::NotInTables => Answer::Absent,
@@ -479,14 +544,21 @@ impl<'a, N: crate::Name> Cells<'a, N> {
             for &name in textual.iter() {
                 let old_answer = old_textual(&old, o.chain, name);
                 log.clear();
-                let hop = lookup_textual(&held, key, name.as_ref(), &mut log).map_err(|error| Disagreement::Lookup { module: key, error })?;
+                let hop = lookup_textual(&held, key, name.as_ref(), &mut log)
+                    .map_err(|error| Disagreement::Lookup { module: key, error })?;
                 let new_answer = match hop {
-                    TextualHop::Found(def, _) => Answer::Found { def, vis: Visibility::Public, ambiguous: false },
+                    TextualHop::Found(def, _) => {
+                        Answer::Found { def, vis: Visibility::Public, ambiguous: false }
+                    }
                     TextualHop::NotInTables => Answer::Absent,
                     // The ancestor `at` has no mark for the child the walk came up from because
                     // that child is a block's module (no `mod` line): core-only on both sides
                     // ([`Unfollowed::BlockTextualCut`]). Any other child's missing mark stays a gap.
-                    TextualHop::Unfollowed(at, Unfollowed::TextualCut) if self.block_below(o.chain, at) => Answer::Unfollowed(Unfollowed::BlockTextualCut),
+                    TextualHop::Unfollowed(at, Unfollowed::TextualCut)
+                        if self.block_below(o.chain, at) =>
+                    {
+                        Answer::Unfollowed(Unfollowed::BlockTextualCut)
+                    }
                     TextualHop::Unfollowed(_, why) => Answer::Unfollowed(why),
                 };
                 self.judge(&mut totals, key, Asked::Textual, name, old_answer, new_answer, &log)?;
@@ -521,7 +593,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
                 totals.unfollowed[why.index()] += 1;
                 return Ok(());
             }
-            Answer::Found { .. } | Answer::Absent | Answer::Outside | Answer::Unbounded | Answer::Unfollowed(_) => {}
+            Answer::Found { .. }
+            | Answer::Absent
+            | Answer::Outside
+            | Answer::Unbounded
+            | Answer::Unfollowed(_) => {}
         }
         if new == old {
             totals.agreed += 1;
@@ -586,7 +662,11 @@ impl<'a, N: crate::Name> Cells<'a, N> {
 
 /// The old textual answer: the last `macro_rules!` of `name` in the module's own sequence,
 /// else in each ancestor's sequence cut at the child's mark (write.rs's `textual` and `marks`).
-fn old_textual<N: crate::Name>(old: &BTreeMap<ItemKey, ScopeBuilder<N>>, chain: &[ItemKey], name: N) -> Answer {
+fn old_textual<N: crate::Name>(
+    old: &BTreeMap<ItemKey, ScopeBuilder<N>>,
+    chain: &[ItemKey],
+    name: N,
+) -> Answer {
     for (i, &m) in chain.iter().enumerate() {
         let Some(s) = old.get(&m) else { continue };
         let s = &s;
@@ -598,8 +678,13 @@ fn old_textual<N: crate::Name>(old: &BTreeMap<ItemKey, ScopeBuilder<N>>, chain: 
                 None => return Answer::Outside,
             },
         };
-        if let Some(t) = s.textual[..len.min(s.textual.len())].iter().rev().find(|t| t.name == name) {
-            return Answer::Found { def: Def { key: t.def, kind: DefKind::Macro(t.shapes) }, vis: Visibility::Public, ambiguous: false };
+        if let Some(t) = s.textual[..len.min(s.textual.len())].iter().rev().find(|t| t.name == name)
+        {
+            return Answer::Found {
+                def: Def { key: t.def, kind: DefKind::Macro(t.shapes) },
+                vis: Visibility::Public,
+                ambiguous: false,
+            };
         }
     }
     Answer::Absent

@@ -3,7 +3,6 @@
 //! the branch it takes today. The numbers are the systems' own (macOS `sys/errno.h`; Linux
 //! `asm-generic/errno-base.h` and `errno.h`, which arm64 uses unchanged).
 
-
 use crate::comptime::SysError;
 
 /// The system the child's code was built for: a value, never read from the host (rule 75).

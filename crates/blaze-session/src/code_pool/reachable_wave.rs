@@ -5,15 +5,17 @@
 use core::hash::BuildHasher;
 
 use blaze_build::compiled_world::CompiledWorldView;
-use hashbrown::HashMap as Map;
-use foldhash::fast::FixedState;
 use blaze_ladder::front2::program::{WorldImage, lazy::SharedLazyFrontHandle};
+use blaze_run::Nanos;
+use blaze_run::first_call::Symbol;
+use blaze_run::jit_sched::{
+    JitConfig, JitEffect, JitEvent, JitSchedError, JitScheduler, JitWorkerId, RunId,
+};
+use blaze_typeck::ItemKey;
+use foldhash::fast::FixedState;
+use hashbrown::HashMap as Map;
 use std::collections::VecDeque;
 use std::vec::Vec;
-use blaze_run::first_call::Symbol;
-use blaze_run::jit_sched::{JitConfig, JitEffect, JitEvent, JitSchedError, JitScheduler, JitWorkerId, RunId};
-use blaze_run::Nanos;
-use blaze_typeck::ItemKey;
 
 use crate::run_parent::{COLD_SPEC_MAX_DEPTH, PooledJob, Start, WaveTail};
 
@@ -44,21 +46,47 @@ fn cold_path(path: &str) -> bool {
     let (module, leaf) = path.rsplit_once("::").unwrap_or(("", path));
     matches!(leaf, "drop" | "drop_in_place" | "drop_glue" | "panic" | "panic_fmt" | "abort")
         || path.starts_with("core::panicking::")
-        || matches!(path, "blaze_panic" | "rust_begin_unwind" | "__rust_alloc_error_handler" | "__rdl_alloc_error_handler")
-        || matches!((module, leaf),
-            ("std::panicking" | "", "begin_panic" | "begin_panic_handler" | "rust_panic_with_hook" | "rust_panic")
-            | ("core::fmt", "write")
-            | ("alloc::raw_vec" | "", "capacity_overflow")
-            | ("alloc::raw_vec", "handle_error")
-            | ("alloc::alloc" | "", "handle_alloc_error")
-            | ("core::option" | "core::result" | "", "unwrap_failed" | "expect_failed")
-            | ("", "const_panic_fmt" | "panic_impl" | "panic_display"
-                | "panic_str_2015" | "panic_nounwind" | "panic_nounwind_fmt" | "panic_explicit"
-                | "panic_bounds_check" | "panic_misaligned_pointer_dereference" | "panic_cannot_unwind"
-                | "panic_in_cleanup" | "panic_null_pointer_dereference" | "panic_invalid_enum_construction"
-                | "assert_failed" | "assert_failed_inner"))
-        || (path.starts_with("panic_const_") && blaze_build::PanicConst::ALL.iter().any(|check| check.lang() == path))
-        || (matches!(module, "core::slice::index" | "") && leaf.starts_with("slice_") && leaf.ends_with("_fail"))
+        || matches!(
+            path,
+            "blaze_panic"
+                | "rust_begin_unwind"
+                | "__rust_alloc_error_handler"
+                | "__rdl_alloc_error_handler"
+        )
+        || matches!(
+            (module, leaf),
+            (
+                "std::panicking" | "",
+                "begin_panic" | "begin_panic_handler" | "rust_panic_with_hook" | "rust_panic"
+            ) | ("core::fmt", "write")
+                | ("alloc::raw_vec" | "", "capacity_overflow")
+                | ("alloc::raw_vec", "handle_error")
+                | ("alloc::alloc" | "", "handle_alloc_error")
+                | ("core::option" | "core::result" | "", "unwrap_failed" | "expect_failed")
+                | (
+                    "",
+                    "const_panic_fmt"
+                        | "panic_impl"
+                        | "panic_display"
+                        | "panic_str_2015"
+                        | "panic_nounwind"
+                        | "panic_nounwind_fmt"
+                        | "panic_explicit"
+                        | "panic_bounds_check"
+                        | "panic_misaligned_pointer_dereference"
+                        | "panic_cannot_unwind"
+                        | "panic_in_cleanup"
+                        | "panic_null_pointer_dereference"
+                        | "panic_invalid_enum_construction"
+                        | "assert_failed"
+                        | "assert_failed_inner"
+                )
+        )
+        || (path.starts_with("panic_const_")
+            && blaze_build::PanicConst::ALL.iter().any(|check| check.lang() == path))
+        || (matches!(module, "core::slice::index" | "")
+            && leaf.starts_with("slice_")
+            && leaf.ends_with("_fail"))
         || (matches!(module, "core::str" | "") && leaf.starts_with("slice_error_fail"))
 }
 
@@ -70,8 +98,11 @@ impl Locality {
     ) -> bool {
         use crate::run_fault::Named;
         let mut bare = false;
-        if let Some(row) = front.and_then(|f| f.get_fn_row_facts(item, false).or_else(|| f.get_fn_row_facts(item, true))) {
-            if row.fn_attrs.0 & blaze_lir::func::FnAttrs::COLD != 0 || cold_path(row.symbol.as_str())
+        if let Some(row) = front.and_then(|f| {
+            f.get_fn_row_facts(item, false).or_else(|| f.get_fn_row_facts(item, true))
+        }) {
+            if row.fn_attrs.0 & blaze_lir::func::FnAttrs::COLD != 0
+                || cold_path(row.symbol.as_str())
                 || row.export.as_ref().map_or(false, |export| cold_path(export.as_str()))
             {
                 return true;
@@ -113,13 +144,19 @@ impl Locality {
     fn source(item: ItemKey, path: &str, file: u32, place: u32) -> Self {
         Self {
             krate: ((item.0 >> 64) as u64),
-            module: path.rsplit_once("::").map_or(Module::File(file), |(m, _)| Module::Path(FixedState::default().hash_one(m))),
+            module: path.rsplit_once("::").map_or(Module::File(file), |(m, _)| {
+                Module::Path(FixedState::default().hash_one(m))
+            }),
             source: Some((file, place)),
             item: item.0,
         }
     }
 
-    pub(crate) fn of(job: &PooledJob, world: Option<&WorldImage<'_>>, front: Option<&SharedLazyFrontHandle>) -> Self {
+    pub(crate) fn of(
+        job: &PooledJob,
+        world: Option<&WorldImage<'_>>,
+        front: Option<&SharedLazyFrontHandle>,
+    ) -> Self {
         let item = job.order.tabled;
         let lookup = |key| {
             let location = match world {
@@ -127,11 +164,14 @@ impl Locality {
                 Some(WorldImage::Live(view)) => Self::world(view, key),
                 None => None,
             };
-            if location.map_or(false, |row| row.source.is_some() && matches!(row.module, Module::World(_))) {
+            if location
+                .map_or(false, |row| row.source.is_some() && matches!(row.module, Module::World(_)))
+            {
                 return location;
             }
             let facts = front.and_then(|f| {
-                let row = f.get_fn_row_facts(key, false).or_else(|| f.get_fn_row_facts(key, true))?;
+                let row =
+                    f.get_fn_row_facts(key, false).or_else(|| f.get_fn_row_facts(key, true))?;
                 Some(Self::source(key, row.path.as_str(), row.at.file, row.at.place))
             });
             match (location, facts) {
@@ -265,7 +305,9 @@ impl<Tail> ReachableWave<Tail> {
 
     pub(crate) fn record_calls(&mut self, parent: Key, calls: Vec<Key>) {
         if !self.cancelled {
-            { self.calls.insert(parent, calls); }
+            {
+                self.calls.insert(parent, calls);
+            }
         }
     }
 
@@ -298,7 +340,7 @@ impl<Tail> ReachableWave<Tail> {
     // exactly once. Cluster slots are hints invalidated lazily by promotion.
     fn replace(&mut self, symbol: Key, next: Option<Item>) {
         let old = match next {
-            Some(item) => { self.items.insert(symbol, item) },
+            Some(item) => self.items.insert(symbol, item),
             None => self.items.remove(&symbol),
         };
         let queued = |item: Item| item.phase == Phase::Queued;
@@ -309,7 +351,9 @@ impl<Tail> ReachableWave<Tail> {
     }
 
     fn admits(&self, symbol: Key, spec_depth: u8) -> bool {
-        !self.cancelled && spec_depth <= COLD_SPEC_MAX_DEPTH && !self.items.contains_key(&symbol)
+        !self.cancelled
+            && spec_depth <= COLD_SPEC_MAX_DEPTH
+            && !self.items.contains_key(&symbol)
             && (spec_depth == 0 || self.spec_inflight < self.max_spec_inflight)
     }
 
@@ -328,7 +372,9 @@ impl<Tail> ReachableWave<Tail> {
         if !self.admits(symbol, spec_depth) {
             return false;
         }
-        {  self.staged.push((spec_depth, locality, symbol)); }
+        {
+            self.staged.push((spec_depth, locality, symbol));
+        }
         self.replace(symbol, Some(Item { phase: Phase::Queued, spec_depth }));
         true
     }
@@ -367,7 +413,11 @@ impl<Tail> ReachableWave<Tail> {
 
     pub(crate) fn started(&mut self, worker: JitWorkerId) {
         if !self.cancelled {
-            let Some(slot) = self.workers.as_mut_slice().get_mut(usize::try_from(worker.0).unwrap_or(usize::MAX)) else {
+            let Some(slot) = self
+                .workers
+                .as_mut_slice()
+                .get_mut(usize::try_from(worker.0).unwrap_or(usize::MAX))
+            else {
                 return self.cancel();
             };
             slot.busy = true;
@@ -378,7 +428,9 @@ impl<Tail> ReachableWave<Tail> {
         if self.cancelled {
             return;
         }
-        let Some(slot) = self.workers.as_mut_slice().get_mut(usize::try_from(worker.0).unwrap_or(usize::MAX)) else {
+        let Some(slot) =
+            self.workers.as_mut_slice().get_mut(usize::try_from(worker.0).unwrap_or(usize::MAX))
+        else {
             return self.cancel();
         };
         slot.busy = false;
@@ -398,26 +450,38 @@ impl<Tail> ReachableWave<Tail> {
     // Lazy retains declarations for stepped rows. A promoted ready row can
     // therefore be walked once when execution is confirmed.
     pub(crate) fn ready(&mut self, symbol: Key, spec_depth: u8) {
-        if self.cancelled || self.items.get(&symbol).map_or(false, |item| {
-            item.phase == Phase::Ready && item.spec_depth <= spec_depth
-        }) {
+        if self.cancelled
+            || self
+                .items
+                .get(&symbol)
+                .map_or(false, |item| item.phase == Phase::Ready && item.spec_depth <= spec_depth)
+        {
             return;
         }
         self.replace(symbol, Some(Item { phase: Phase::Ready, spec_depth }));
         if spec_depth < COLD_SPEC_MAX_DEPTH {
-            {  self.parents.push_back((symbol, spec_depth)); }
+            {
+                self.parents.push_back((symbol, spec_depth));
+            }
         }
     }
 
-    pub(crate) fn can_refill(&self, config: JitConfig, sched: &JitScheduler, can_prefetch: bool) -> bool {
+    pub(crate) fn can_refill(
+        &self,
+        config: JitConfig,
+        sched: &JitScheduler,
+        can_prefetch: bool,
+    ) -> bool {
         // Every queued key is reachable, including the tail of a busy owner.
         (can_prefetch && self.can_expand(self.limit(config)))
-            || (config.max_speculative_queued != 0 && self.queued != 0
+            || (config.max_speculative_queued != 0
+                && self.queued != 0
                 && sched.compile_idle_count() > super::sched::demand_reserve(config))
     }
 
     fn can_expand(&self, limit: usize) -> bool {
-        !self.cancelled && (self.tail.is_some() || !self.parents.is_empty())
+        !self.cancelled
+            && (self.tail.is_some() || !self.parents.is_empty())
             && self.spec_inflight < limit.min(self.max_spec_inflight)
     }
 
@@ -479,7 +543,9 @@ impl<Tail> ReachableWave<Tail> {
         while let Some(&(depth, first, _)) = rows.first() {
             let owner = self.home(first, workers);
             let mut cluster = Cluster::default();
-            for (slot, &(level, location, key)) in cluster.keys.iter_mut().zip(rows.iter().take(width)) {
+            for (slot, &(level, location, key)) in
+                cluster.keys.iter_mut().zip(rows.iter().take(width))
+            {
                 if (level, location.krate, location.module) != (depth, first.krate, first.module) {
                     break;
                 }
@@ -488,7 +554,9 @@ impl<Tail> ReachableWave<Tail> {
             }
             let Some(rest) = rows.get(cluster.len..) else { return self.cancel() };
             rows = rest;
-            let Some(slot) = self.workers.as_mut_slice().get_mut(usize::try_from(owner.0).unwrap_or(usize::MAX)) else {
+            let Some(slot) =
+                self.workers.as_mut_slice().get_mut(usize::try_from(owner.0).unwrap_or(usize::MAX))
+            else {
                 return self.cancel();
             };
             slot.local.push_back(cluster);
@@ -501,9 +569,11 @@ impl<Tail> ReachableWave<Tail> {
         loop {
             let local = self.workers.as_mut_slice().get_mut(index)?;
             if !local.has_tail() {
-                let Some(cluster) = local.local.pop_back().or_else(|| {
-                    self.workers.iter_mut().find_map(|peer| peer.local.pop_front())
-                }) else {
+                let Some(cluster) = local
+                    .local
+                    .pop_back()
+                    .or_else(|| self.workers.iter_mut().find_map(|peer| peer.local.pop_front()))
+                else {
                     // No whole clusters left. A long compile can strand its
                     // siblings, so steal one from the far end and preserve
                     // the owner's next source neighbour. Demand may have
@@ -552,11 +622,16 @@ impl<Tail> ReachableWave<Tail> {
                 if self.queued == 0 || sched.compile_idle_count() <= reserve {
                     return Ok(());
                 }
-                let Some(slot) = self.workers.as_slice().get(usize::try_from(id).unwrap_or(usize::MAX)) else {
+                let Some(slot) =
+                    self.workers.as_slice().get(usize::try_from(id).unwrap_or(usize::MAX))
+                else {
                     self.cancel();
                     return Ok(());
                 };
-                if slot.busy || (pass == 0 && !slot.has_tail()) || (pass == 1 && slot.local.is_empty()) {
+                if slot.busy
+                    || (pass == 0 && !slot.has_tail())
+                    || (pass == 1 && slot.local.is_empty())
+                {
                     continue;
                 }
                 let worker = JitWorkerId(id);
@@ -640,16 +715,21 @@ mod tests {
         use blaze_build::compiled_world::{CompiledWorldBuilder, NameRow, OutlineRow};
         let mut world = CompiledWorldBuilder::new();
         let item = ItemKey((9u128 << 64) | 42);
-        let id = world.push_outline(OutlineRow {
-            item_key: item.0, file_id: 5, span_start: 4096, span_len: 27,
-            parent_item: u32::MAX, ..OutlineRow::default()
-        }).expect("outline");
-        world.push_name(NameRow {
-            item_id: id.0, module_id: 17, ..NameRow::default()
-        }).expect("name");
-        let expected = Locality {
-            krate: 9, module: Module::World(17), source: Some((5, 4096)), item: item.0,
-        };
+        let id = world
+            .push_outline(OutlineRow {
+                item_key: item.0,
+                file_id: 5,
+                span_start: 4096,
+                span_len: 27,
+                parent_item: u32::MAX,
+                ..OutlineRow::default()
+            })
+            .expect("outline");
+        world
+            .push_name(NameRow { item_id: id.0, module_id: 17, ..NameRow::default() })
+            .expect("name");
+        let expected =
+            Locality { krate: 9, module: Module::World(17), source: Some((5, 4096)), item: item.0 };
         assert_eq!(Locality::world(&world.view().expect("live"), item), Some(expected));
         let framed = world.finish_in().expect("frame");
         assert_eq!(Locality::world(&framed.view(), item), Some(expected));
@@ -745,35 +825,83 @@ mod tests {
 
     #[test]
     fn cold_names_are_speculation_only() {
-        use blaze_ladder::front2::program::lazy::SharedLazyFront;
         use blaze_ladder::front_words::{At, FnKind};
+        use blaze_ladder::front2::program::lazy::SharedLazyFront;
         use blaze_lir::func::FnAttrs;
 
-        for path in ["core::panicking::panic_fmt", "std::panicking::begin_panic", "core::fmt::write",
-            "alloc::raw_vec::handle_error", "blaze_panic", "unwrap_failed", "expect_failed",
-            "slice_index_order_fail", "capacity_overflow", "::core::str::slice_error_fail_rt",
-            "panic_bounds_check", "const_panic_fmt", "panic_const_add_overflow", "__rust_alloc_error_handler",
-            "core::result::unwrap_failed", "core::ptr::drop_in_place", "<impl Drop>::drop"]
-        {
-            assert!(Locality::cold(ItemKey(1), None, || crate::run_fault::Named::Path(path.into())));
+        for path in [
+            "core::panicking::panic_fmt",
+            "std::panicking::begin_panic",
+            "core::fmt::write",
+            "alloc::raw_vec::handle_error",
+            "blaze_panic",
+            "unwrap_failed",
+            "expect_failed",
+            "slice_index_order_fail",
+            "capacity_overflow",
+            "::core::str::slice_error_fail_rt",
+            "panic_bounds_check",
+            "const_panic_fmt",
+            "panic_const_add_overflow",
+            "__rust_alloc_error_handler",
+            "core::result::unwrap_failed",
+            "core::ptr::drop_in_place",
+            "<impl Drop>::drop",
+        ] {
+            assert!(Locality::cold(ItemKey(1), None, || crate::run_fault::Named::Path(
+                path.into()
+            )));
         }
-        for path in ["lib::decode", "app::handle_error", "app::panic_counter", "app::unwrap_failed",
-            "blaze_panic_count", "app::blaze_panic", "fmt", "<impl Display for Widget>::fmt", "std::panicking::panicking",
-            "alloc::raw_vec::grow_amortized", "core::fmt::<impl Arguments>::from_str"]
-        {
+        for path in [
+            "lib::decode",
+            "app::handle_error",
+            "app::panic_counter",
+            "app::unwrap_failed",
+            "blaze_panic_count",
+            "app::blaze_panic",
+            "fmt",
+            "<impl Display for Widget>::fmt",
+            "std::panicking::panicking",
+            "alloc::raw_vec::grow_amortized",
+            "core::fmt::<impl Arguments>::from_str",
+        ] {
             assert!(!cold_path(path));
         }
         let shared = std::sync::Arc::new(SharedLazyFront::new());
         assert!(shared.put_fn_row_facts(
-            ItemKey(1), false, FnKind::Free, blaze_build::Abi::Rust, false, false,
-            FnAttrs(FnAttrs::COLD), At { file: 1, place: 1 }, "rare", "", None, None,
+            ItemKey(1),
+            false,
+            FnKind::Free,
+            blaze_build::Abi::Rust,
+            false,
+            false,
+            FnAttrs(FnAttrs::COLD),
+            At { file: 1, place: 1 },
+            "rare",
+            "",
+            None,
+            None,
         ));
         assert!(shared.put_fn_row_facts(
-            ItemKey(2), false, FnKind::Free, blaze_build::Abi::Rust, false, false,
-            FnAttrs::default(), At { file: 1, place: 2 }, "write", "", None, None,
+            ItemKey(2),
+            false,
+            FnKind::Free,
+            blaze_build::Abi::Rust,
+            false,
+            false,
+            FnAttrs::default(),
+            At { file: 1, place: 2 },
+            "write",
+            "",
+            None,
+            None,
         ));
-        assert!(Locality::cold(ItemKey(2), Some(&shared), || crate::run_fault::Named::Path("core::fmt::write".into())));
-        assert!(!Locality::cold(ItemKey(2), Some(&shared), || crate::run_fault::Named::Path("app::write".into())));
+        assert!(Locality::cold(ItemKey(2), Some(&shared), || crate::run_fault::Named::Path(
+            "core::fmt::write".into()
+        )));
+        assert!(!Locality::cold(ItemKey(2), Some(&shared), || crate::run_fault::Named::Path(
+            "app::write".into()
+        )));
         let mut wave = cold();
         if !Locality::cold(ItemKey(1), Some(&shared), || panic!("expected shared facts")) {
             wave.enqueue([1; 32], 1, location(1));
@@ -786,7 +914,9 @@ mod tests {
         let waiter = Waiter { run, thread: ThreadId(1), slot: None, asked_at: Nanos(1) };
         wave.partition(1, 1);
         wave.promote([1; 32]);
-        sched.step(JitEvent::DemandTrap { run, symbol: Symbol([1; 32]), waiter }, &mut effects).expect("trap");
+        sched
+            .step(JitEvent::DemandTrap { run, symbol: Symbol([1; 32]), waiter }, &mut effects)
+            .expect("trap");
         assert_eq!(effects.last, Some(JobClass::Demand));
         wave.finished(JitWorkerId(0), [1; 32], true);
         assert_eq!(wave.next_parent(1), Some(([1; 32], 1)));
@@ -828,7 +958,8 @@ mod tests {
     fn local_lifo_and_fifo_steals_preserve_idle_owners_tails() {
         let mut wave = cold();
         let width = u8::try_from(CLUSTER_ITEMS).expect("small cluster");
-        let source = |id: u8| Locality::source(ItemKey(u128::from(id)), "lib::parse::fn", 7, u32::from(id));
+        let source =
+            |id: u8| Locality::source(ItemKey(u128::from(id)), "lib::parse::fn", 7, u32::from(id));
         for id in (1..=3 * width).rev() {
             assert!(wave.enqueue([id; 32], 1, source(id)));
         }
@@ -880,9 +1011,18 @@ mod tests {
         assert!(!wave.can_refill(config, &sched, true));
         let thief = JitWorkerId(effects.workers[1]);
         wave.finished(thief, [5; 32], true);
-        sched.step(JitEvent::CompileFinished {
-            worker: thief, run, symbol: Symbol([5; 32]), ok: true, now: Nanos(2),
-        }, &mut effects).expect("thief complete");
+        sched
+            .step(
+                JitEvent::CompileFinished {
+                    worker: thief,
+                    run,
+                    symbol: Symbol([5; 32]),
+                    ok: true,
+                    now: Nanos(2),
+                },
+                &mut effects,
+            )
+            .expect("thief complete");
         wave.abandon_queued([4; 32]);
         assert!(wave.can_refill(config, &sched, false));
         wave.dispatch(config, &mut sched, run, Nanos(3), &mut effects).expect("refill");
@@ -890,9 +1030,18 @@ mod tests {
         assert_eq!(wave.queued, 1);
         let owner = JitWorkerId(effects.workers[0]);
         wave.finished(owner, [1; 32], true);
-        sched.step(JitEvent::CompileFinished {
-            worker: owner, run, symbol: Symbol([1; 32]), ok: true, now: Nanos(4),
-        }, &mut effects).expect("owner complete");
+        sched
+            .step(
+                JitEvent::CompileFinished {
+                    worker: owner,
+                    run,
+                    symbol: Symbol([1; 32]),
+                    ok: true,
+                    now: Nanos(4),
+                },
+                &mut effects,
+            )
+            .expect("owner complete");
         wave.dispatch(config, &mut sched, run, Nanos(5), &mut effects).expect("resume");
         assert_eq!(effects.order, [1, 5, 3, 2]);
         assert_eq!(effects.workers[3], owner.0);
@@ -930,9 +1079,12 @@ mod tests {
         assert_eq!(effects.count, 1);
         let owner = JitWorkerId(effects.workers[0]);
         for id in [3u8, 1] {
-            let waiter = Waiter { run, thread: ThreadId(u64::from(id)), slot: None, asked_at: Nanos(2) };
+            let waiter =
+                Waiter { run, thread: ThreadId(u64::from(id)), slot: None, asked_at: Nanos(2) };
             wave.promote([id; 32]);
-            sched.step(JitEvent::DemandTrap { run, symbol: Symbol([id; 32]), waiter }, &mut effects).expect("trap");
+            sched
+                .step(JitEvent::DemandTrap { run, symbol: Symbol([id; 32]), waiter }, &mut effects)
+                .expect("trap");
         }
         assert_eq!(effects.order, [1, 3, 0, 0]);
         assert_eq!(effects.last, Some(JobClass::Demand));
@@ -944,9 +1096,18 @@ mod tests {
         wave.started(demand);
         for (worker, id) in [(demand, 3), (owner, 1)] {
             wave.finished(worker, [id; 32], true);
-            sched.step(JitEvent::CompileFinished {
-                worker, run, symbol: Symbol([id; 32]), ok: true, now: Nanos(3),
-            }, &mut effects).expect("complete");
+            sched
+                .step(
+                    JitEvent::CompileFinished {
+                        worker,
+                        run,
+                        symbol: Symbol([id; 32]),
+                        ok: true,
+                        now: Nanos(3),
+                    },
+                    &mut effects,
+                )
+                .expect("complete");
         }
         assert_eq!(wave.next_parent(2), Some(([3; 32], 1)));
         assert_eq!(wave.next_parent(2), Some(([1; 32], 1)));
@@ -970,14 +1131,25 @@ mod tests {
         wave.dispatch(config, &mut sched, run, Nanos(1), &mut effects).expect("dispatch");
         let waiter = Waiter { run, thread: ThreadId(1), slot: None, asked_at: Nanos(2) };
         wave.promote([3; 32]);
-        sched.step(JitEvent::DemandTrap { run, symbol: Symbol([3; 32]), waiter }, &mut effects).expect("trap");
+        sched
+            .step(JitEvent::DemandTrap { run, symbol: Symbol([3; 32]), waiter }, &mut effects)
+            .expect("trap");
         assert_eq!(effects.count, 1);
         assert_eq!(wave.items.get(&[3; 32]).expect("promoted").phase, Phase::Demand);
         let worker = JitWorkerId(0);
         wave.finished(worker, [1; 32], true);
-        sched.step(JitEvent::CompileFinished {
-            worker, run, symbol: Symbol([1; 32]), ok: true, now: Nanos(3),
-        }, &mut effects).expect("complete");
+        sched
+            .step(
+                JitEvent::CompileFinished {
+                    worker,
+                    run,
+                    symbol: Symbol([1; 32]),
+                    ok: true,
+                    now: Nanos(3),
+                },
+                &mut effects,
+            )
+            .expect("complete");
         assert_eq!(effects.order, [1, 3, 0, 0]);
         assert_eq!(effects.last, Some(JobClass::Demand));
     }
@@ -989,7 +1161,11 @@ mod tests {
         let mut sched = JitScheduler::new(config).expect("scheduler");
         let mut effects = Dispatches::default();
         for id in 1..=u8::try_from(3 * CLUSTER_ITEMS).expect("small fixture") {
-            assert!(wave.enqueue([id; 32], 1, Locality::source(ItemKey(u128::from(id)), "lib::a", 7, u32::from(id))));
+            assert!(wave.enqueue(
+                [id; 32],
+                1,
+                Locality::source(ItemKey(u128::from(id)), "lib::a", 7, u32::from(id))
+            ));
         }
         wave.dispatch(config, &mut sched, RunId(0), Nanos(1), &mut effects).expect("dispatch");
         assert_eq!(effects.count, 2);

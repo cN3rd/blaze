@@ -20,8 +20,8 @@
 //! - in an ADT (`Mode::Adt`) `'static` is no target (RFC 2093: `T: 'static` is never
 //!   inferred; it stays an ADT's own declared bound); in a signature (`Mode::Fn`) it is.
 
-use std::vec::Vec;
 use blaze_typeck::regions::Region;
+use std::vec::Vec;
 
 use super::adt_variance::{LaidNode, child_of, is_late};
 
@@ -79,7 +79,7 @@ impl OutlivesBuf {
     /// `T_p: r`.
     pub(crate) fn param(&mut self, p: u32, r: Region) {
         if let Err(at) = self.params.binary_search(&(p, r)) {
-            { 
+            {
                 self.params.insert(at, (p, r));
             }
         }
@@ -91,7 +91,7 @@ impl OutlivesBuf {
             return;
         }
         if let Err(at) = self.regions.binary_search(&(long, short)) {
-            { 
+            {
                 self.regions.insert(at, (long, short));
             }
         }
@@ -100,7 +100,13 @@ impl OutlivesBuf {
 
 /// Every requirement of one type laid out as `laid` over `col` (a field's type, a signature's,
 /// an impl header's): each reference's and each ADT's, anywhere in it, into `out`.
-pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn Required, out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
+pub fn requirements_of(
+    laid: &[LaidNode],
+    col: &[Region],
+    mode: Mode,
+    req: &dyn Required,
+    out: &mut OutlivesBuf,
+) -> Result<(), OutlivesRefusal> {
     use blaze_typeck::PNode as N;
     for (i, n) in laid.iter().enumerate() {
         match n.node {
@@ -111,11 +117,38 @@ pub fn requirements_of(laid: &[LaidNode], col: &[Region], mode: Mode, req: &dyn 
                 }
             }
             N::Adt(k, _) => apply(laid, col, i, k.0, mode, req, out)?,
-            N::Tuple(..) | N::Record(..) | N::Union(..) | N::FnDef(..) | N::FnPtr(..) | N::Opaque(..) | N::Alias { .. }
-            | N::Dynamic(..) | N::ExTrait(..) | N::OutRef(..) | N::Ptr(..) | N::Slice(..) | N::Array(..) | N::Pat(..)
-            | N::ExProj { .. } | N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } | N::Bool | N::Char
-            | N::Int(..) | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Param(..) | N::Error | N::ConstValue { .. }
-            | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => {}
+            N::Tuple(..)
+            | N::Record(..)
+            | N::Union(..)
+            | N::FnDef(..)
+            | N::FnPtr(..)
+            | N::Opaque(..)
+            | N::Alias { .. }
+            | N::Dynamic(..)
+            | N::ExTrait(..)
+            | N::OutRef(..)
+            | N::Ptr(..)
+            | N::Slice(..)
+            | N::Array(..)
+            | N::Pat(..)
+            | N::ExProj { .. }
+            | N::Infer
+            | N::Closure { .. }
+            | N::Future(..)
+            | N::Coroutine { .. }
+            | N::Bool
+            | N::Char
+            | N::Int(..)
+            | N::Uint(..)
+            | N::Float(..)
+            | N::Str
+            | N::Never
+            | N::Param(..)
+            | N::Error
+            | N::ConstValue { .. }
+            | N::ConstParam(..)
+            | N::ExAuto(..)
+            | N::Foreign(..) => {}
         }
     }
     Ok(())
@@ -130,7 +163,15 @@ pub(crate) fn declared(laid: &[LaidNode], col: &[Region], region: Region, out: &
 }
 
 /// ADT `adt`'s requirements at node `at`, instantiated with its slots and arguments there.
-fn apply(laid: &[LaidNode], col: &[Region], at: usize, adt: u128, mode: Mode, req: &dyn Required, out: &mut OutlivesBuf) -> Result<(), OutlivesRefusal> {
+fn apply(
+    laid: &[LaidNode],
+    col: &[Region],
+    at: usize,
+    adt: u128,
+    mode: Mode,
+    req: &dyn Required,
+    out: &mut OutlivesBuf,
+) -> Result<(), OutlivesRefusal> {
     let Some(n) = laid.get(at) else { return Ok(()) };
     // A 0-parameter ADT takes no lifetime or type arguments, so it can induce no outlives
     // requirement on any caller parameter.
@@ -144,7 +185,11 @@ fn apply(laid: &[LaidNode], col: &[Region], at: usize, adt: u128, mode: Mode, re
     let own = col.get(n.start as usize..(n.start + n.own) as usize).unwrap_or(&[]);
     let inst = |x: Region| -> Result<Region, OutlivesRefusal> {
         match x {
-            Region::Param(i) => own.get(i as usize).copied().ok_or(OutlivesRefusal::ParamPast { adt, index: i, count: n.own }),
+            Region::Param(i) => own.get(i as usize).copied().ok_or(OutlivesRefusal::ParamPast {
+                adt,
+                index: i,
+                count: n.own,
+            }),
             other => Ok(other),
         }
     };
@@ -175,7 +220,14 @@ const fn target_taken(target: Region, mode: Mode) -> bool {
 }
 
 /// The subtree at `at` outlives `target`: each of its components does.
-fn outlives(laid: &[LaidNode], col: &[Region], at: usize, target: Region, mode: Mode, out: &mut OutlivesBuf) {
+fn outlives(
+    laid: &[LaidNode],
+    col: &[Region],
+    at: usize,
+    target: Region,
+    mode: Mode,
+    out: &mut OutlivesBuf,
+) {
     use blaze_typeck::PNode as N;
     if !target_taken(target, mode) {
         return;
@@ -195,11 +247,37 @@ fn outlives(laid: &[LaidNode], col: &[Region], at: usize, target: Region, mode: 
                 continue;
             }
             N::Param(p) => out.param(p, target),
-            N::Tuple(..) | N::Record(..) | N::Union(..) | N::Adt(..) | N::FnDef(..) | N::FnPtr(..) | N::Dynamic(..)
-            | N::ExTrait(..) | N::Ref(..) | N::OutRef(..) | N::Ptr(..) | N::Slice(..) | N::Array(..) | N::Pat(..)
-            | N::ExProj { .. } | N::Infer | N::Closure { .. } | N::Future(..) | N::Coroutine { .. } | N::Bool | N::Char
-            | N::Int(..) | N::Uint(..) | N::Float(..) | N::Str | N::Never | N::Error | N::ConstValue { .. }
-            | N::ConstParam(..) | N::ExAuto(..) | N::Foreign(..) => {}
+            N::Tuple(..)
+            | N::Record(..)
+            | N::Union(..)
+            | N::Adt(..)
+            | N::FnDef(..)
+            | N::FnPtr(..)
+            | N::Dynamic(..)
+            | N::ExTrait(..)
+            | N::Ref(..)
+            | N::OutRef(..)
+            | N::Ptr(..)
+            | N::Slice(..)
+            | N::Array(..)
+            | N::Pat(..)
+            | N::ExProj { .. }
+            | N::Infer
+            | N::Closure { .. }
+            | N::Future(..)
+            | N::Coroutine { .. }
+            | N::Bool
+            | N::Char
+            | N::Int(..)
+            | N::Uint(..)
+            | N::Float(..)
+            | N::Str
+            | N::Never
+            | N::Error
+            | N::ConstValue { .. }
+            | N::ConstParam(..)
+            | N::ExAuto(..)
+            | N::Foreign(..) => {}
         }
         for &r in col.get(m.start as usize..(m.start + m.own) as usize).unwrap_or(&[]).iter() {
             if let Region::Param(_) = r {

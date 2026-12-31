@@ -14,9 +14,9 @@
 //! other it meets) run with it in `a_split_body_runs_as_its_body_on_every_schedule`.
 
 use super::{
-    Block, BlockKind, Broke, BuildError, Builder, Config, Conv, Flags, Full, Func,
-    MemAttrs, PENDING, PREFIX, Param, Plant, READY, RefKind, STATE, Saved, Shape, SlotId, SlotKind,
-    Split, Tape, Ty, Variadic, agree, check, own_sig, split, split_error, split_planted,
+    Block, BlockKind, Broke, BuildError, Builder, Config, Conv, Flags, Full, Func, MemAttrs,
+    PENDING, PREFIX, Param, Plant, READY, RefKind, STATE, Saved, Shape, SlotId, SlotKind, Split,
+    Tape, Ty, Variadic, agree, check, own_sig, split, split_error, split_planted,
 };
 use crate::tests::must_ok_msg;
 
@@ -146,8 +146,7 @@ fn awaits_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
         awaits_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = func.view();
     let upvars = [t.below(50, "an upvar"), t.below(50, "an upvar")];
-    let split = split_planted(view, shape, plant)
-        .map_err(|e| split_error(e, view))?;
+    let split = split_planted(view, shape, plant).map_err(|e| split_error(e, view))?;
     agree(view, shape, &split, upvars)
 }
 
@@ -278,10 +277,8 @@ fn two_awaits_in_sequence_share_bytes() {
         panic!("{broke}");
     }
     // The control: overlap off, the same body's state is the sum.
-    let planted = must_ok_msg(
-        split_planted(func.view(), shape, Plant::NoOverlap),
-        "the body splits",
-    );
+    let planted =
+        must_ok_msg(split_planted(func.view(), shape, Plant::NoOverlap), "the body splits");
     assert_eq!(
         planted.layout().size,
         136,

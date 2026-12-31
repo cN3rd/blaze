@@ -27,7 +27,6 @@
 //! how it stands, or failed, with how the failure stands; its fields are private, so a row's
 //! FAILED and OWED bits come from one place.
 
-
 use core::cell::RefCell;
 use core::fmt;
 
@@ -128,18 +127,37 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Allocation { name, error } => write!(f, "{name:?} could not allocate task records: {error}"),
+            Refusal::Allocation { name, error } => {
+                write!(f, "{name:?} could not allocate task records: {error}")
+            }
             Refusal::Unknown { name } => write!(f, "the kind has no task {name:?}"),
-            Refusal::CannotPlan { kind, ask } => write!(f, "kind {} cannot plan {ask:?}", kind.name()),
-            Refusal::DefinedTwice { name, cell } => write!(f, "K3: {name:?} defines {cell:?} twice"),
-            Refusal::ReadTwoDigests { name, read } => write!(f, "K1: {name:?} was given {read:?} with two digests"),
+            Refusal::CannotPlan { kind, ask } => {
+                write!(f, "kind {} cannot plan {ask:?}", kind.name())
+            }
+            Refusal::DefinedTwice { name, cell } => {
+                write!(f, "K3: {name:?} defines {cell:?} twice")
+            }
+            Refusal::ReadTwoDigests { name, read } => {
+                write!(f, "K1: {name:?} was given {read:?} with two digests")
+            }
             Refusal::ReadsTaken { name } => write!(f, "K1: {name:?} already took its read list"),
             Refusal::ResultAfterRefusal { name, read } => {
-                write!(f, "K2: {name:?} gave a result after its read of {read:?} was refused; it must return Need")
+                write!(
+                    f,
+                    "K2: {name:?} gave a result after its read of {read:?} was refused; it must return Need"
+                )
             }
-            Refusal::NeedsTooMany { name } => write!(f, "{name:?} needs more than {NEEDS_CAP} cells at once"),
-            Refusal::MadeOwed { name, by } => write!(f, "the record {name:?} made by {by:?} is said to be owed; a made record never is"),
-            Refusal::Host { name } => write!(f, "{name:?}'s host stopped outside the engine; its kind holds the typed error"),
+            Refusal::NeedsTooMany { name } => {
+                write!(f, "{name:?} needs more than {NEEDS_CAP} cells at once")
+            }
+            Refusal::MadeOwed { name, by } => write!(
+                f,
+                "the record {name:?} made by {by:?} is said to be owed; a made record never is"
+            ),
+            Refusal::Host { name } => write!(
+                f,
+                "{name:?}'s host stopped outside the engine; its kind holds the typed error"
+            ),
         }
     }
 }
@@ -301,8 +319,14 @@ impl Outcome {
     pub(crate) fn into_done(self, name: Name, key: Key, findings: u32) -> (Done, Stands) {
         let reads = self.reads.reads;
         match self.of {
-            Of::Made { out, defines, stands } => (Done { name, key, out, defines: defines.cells, reads, findings, failed: false }, stands),
-            Of::Failed { out, failure } => (Done { name, key, out, defines: Vec::new(), reads, findings, failed: true }, failure.stands()),
+            Of::Made { out, defines, stands } => (
+                Done { name, key, out, defines: defines.cells, reads, findings, failed: false },
+                stands,
+            ),
+            Of::Failed { out, failure } => (
+                Done { name, key, out, defines: Vec::new(), reads, findings, failed: true },
+                failure.stands(),
+            ),
         }
     }
 }
@@ -422,7 +446,8 @@ impl Out {
         findings: u32,
     ) -> Result<(), Refusal> {
         let name = planned.name;
-        self.made.try_reserve(1)
+        self.made
+            .try_reserve(1)
             .map_err(|error| Refusal::Allocation { name, error: error.into() })?;
         self.made.push(MadeRecord { planned, key, outcome, findings });
         Ok(())
@@ -601,12 +626,17 @@ impl<'r> Recorded<'r> {
                 Err(NeedError::Full) => {
                     log.refusal.get_or_insert(Refusal::NeedsTooMany { name: self.reader });
                 }
-                Err(NeedError::Allocation(error)) => log.refusal = Some(Refusal::Allocation { name: self.reader, error }),
+                Err(NeedError::Allocation(error)) => {
+                    log.refusal = Some(Refusal::Allocation { name: self.reader, error })
+                }
             }
         } else {
             match Needs::new(*id) {
                 Ok(needs) => log.refused = Some(needs),
-                Err(error) => log.refusal = Some(Refusal::Allocation { name: self.reader, error: error.into() }),
+                Err(error) => {
+                    log.refusal =
+                        Some(Refusal::Allocation { name: self.reader, error: error.into() })
+                }
             }
         }
         NotYet { read: *id }
@@ -630,7 +660,10 @@ impl<'r> Recorded<'r> {
         }
         if matches!(ran, Ran::Done(_)) {
             if let Some(needs) = log.refused.as_ref() {
-                return Ran::Failed(Refusal::ResultAfterRefusal { name: self.reader, read: needs.first() });
+                return Ran::Failed(Refusal::ResultAfterRefusal {
+                    name: self.reader,
+                    read: needs.first(),
+                });
             }
             match log.refusal.as_ref() {
                 Some(Refusal::ReadsTaken { .. }) | None if log.reads.is_empty() => {}
@@ -645,7 +678,8 @@ impl<'r> Recorded<'r> {
     pub fn need(&self) -> Option<Needs> {
         let mut log = self.log.borrow_mut();
         let needs = log.refused.take()?;
-        log.refusal.get_or_insert(Refusal::ResultAfterRefusal { name: self.reader, read: needs.first() });
+        log.refusal
+            .get_or_insert(Refusal::ResultAfterRefusal { name: self.reader, read: needs.first() });
         Some(needs)
     }
 
@@ -704,7 +738,9 @@ pub enum KindsError {
 impl fmt::Display for KindsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KindsError::OutOfRange { kind } => write!(f, "K4: kind {} has no registry slot", kind.name()),
+            KindsError::OutOfRange { kind } => {
+                write!(f, "K4: kind {} has no registry slot", kind.name())
+            }
             KindsError::Twice { kind } => write!(f, "K4: kind {} is registered twice", kind.name()),
         }
     }
@@ -726,7 +762,10 @@ impl KindTable {
     pub fn new(facts: &[KindFacts]) -> Result<KindTable, KindsError> {
         let mut table = KindTable { facts: [None; key::KINDS], stood: [false; key::KINDS] };
         for one in facts.iter() {
-            let slot = table.facts.get_mut(one.kind.index()).ok_or(KindsError::OutOfRange { kind: one.kind })?;
+            let slot = table
+                .facts
+                .get_mut(one.kind.index())
+                .ok_or(KindsError::OutOfRange { kind: one.kind })?;
             if slot.is_some() {
                 return Err(KindsError::Twice { kind: one.kind });
             }
@@ -776,7 +815,9 @@ impl KindTable {
         self.facts
             .iter()
             .flatten()
-            .filter(|facts| facts.grows_into.is_some_and(|into| into == stage || stage_precedes(into, stage)))
+            .filter(|facts| {
+                facts.grows_into.is_some_and(|into| into == stage || stage_precedes(into, stage))
+            })
             .map(|facts| facts.stage)
             .max()
     }
@@ -789,7 +830,12 @@ impl KindTable {
 pub const fn stage_precedes(earlier: Stage, target: Stage) -> bool {
     match target {
         Stage::Lints => matches!(earlier, Stage::Units | Stage::Outlines),
-        Stage::Units | Stage::Scripts | Stage::Outlines | Stage::Names | Stage::Heads | Stage::Bodies => earlier.index() < target.index(),
+        Stage::Units
+        | Stage::Scripts
+        | Stage::Outlines
+        | Stage::Names
+        | Stage::Heads
+        | Stage::Bodies => earlier.index() < target.index(),
     }
 }
 
@@ -798,7 +844,12 @@ pub const fn stage_precedes(earlier: Stage, target: Stage) -> bool {
 pub const fn preceding_stages_mask(target: Stage) -> u8 {
     match target {
         Stage::Lints => (1u8 << Stage::Units.index()) | (1u8 << Stage::Outlines.index()),
-        Stage::Units | Stage::Scripts | Stage::Outlines | Stage::Names | Stage::Heads | Stage::Bodies => (1u8 << target.index()) - 1,
+        Stage::Units
+        | Stage::Scripts
+        | Stage::Outlines
+        | Stage::Names
+        | Stage::Heads
+        | Stage::Bodies => (1u8 << target.index()) - 1,
     }
 }
 
@@ -832,7 +883,10 @@ impl<'k, 'a, C: ?Sized> Kinds<'k, 'a, C> {
         let mut table = KindTable { facts: [None; key::KINDS], stood: [false; key::KINDS] };
         for one in self.by.iter().flatten() {
             let facts = one.facts();
-            let slot = table.facts.get_mut(facts.kind.index()).ok_or(KindsError::OutOfRange { kind: facts.kind })?;
+            let slot = table
+                .facts
+                .get_mut(facts.kind.index())
+                .ok_or(KindsError::OutOfRange { kind: facts.kind })?;
             if slot.is_some() {
                 return Err(KindsError::Twice { kind: facts.kind });
             }
@@ -854,10 +908,18 @@ mod stage_order_tests {
     fn finished_result_cannot_omit_a_late_read_or_refusal() {
         struct Late(bool);
         impl Source for Late {
-            fn digest(&self, _: &CellId) -> ContentId { ContentId([1; 32]) }
-            fn is_final(&self, _: Name, _: Name) -> bool { self.0 }
-            fn hit(&self, _: Name, _: Key) -> Option<RowFacts> { None }
-            fn row(&self, _: Name) -> Option<RowFacts> { None }
+            fn digest(&self, _: &CellId) -> ContentId {
+                ContentId([1; 32])
+            }
+            fn is_final(&self, _: Name, _: Name) -> bool {
+                self.0
+            }
+            fn hit(&self, _: Name, _: Key) -> Option<RowFacts> {
+                None
+            }
+            fn row(&self, _: Name) -> Option<RowFacts> {
+                None
+            }
         }
         let name = Name::units();
         let read = CellId { of: Name::new(Kind::Signature, ContentId([3; 32])), cell: ROW_CELL };
@@ -880,10 +942,18 @@ mod stage_order_tests {
     fn placed_conflicts_and_consumed_logs_cannot_certify_empty_reads() {
         struct Final;
         impl Source for Final {
-            fn digest(&self, _: &CellId) -> ContentId { ContentId([1; 32]) }
-            fn is_final(&self, _: Name, _: Name) -> bool { true }
-            fn hit(&self, _: Name, _: Key) -> Option<RowFacts> { None }
-            fn row(&self, _: Name) -> Option<RowFacts> { None }
+            fn digest(&self, _: &CellId) -> ContentId {
+                ContentId([1; 32])
+            }
+            fn is_final(&self, _: Name, _: Name) -> bool {
+                true
+            }
+            fn hit(&self, _: Name, _: Key) -> Option<RowFacts> {
+                None
+            }
+            fn row(&self, _: Name) -> Option<RowFacts> {
+                None
+            }
         }
         let name = Name::new(Kind::BodyCheck, ContentId([2; 32]));
         let read = CellId { of: Name::new(Kind::Signature, ContentId([3; 32])), cell: ROW_CELL };
@@ -903,7 +973,11 @@ mod stage_order_tests {
             let mask = preceding_stages_mask(target);
             for earlier in Stage::ALL {
                 let bit_set = (mask & (1u8 << earlier.index())) != 0;
-                assert_eq!(bit_set, stage_precedes(earlier, target), "mask agrees with stage_precedes for ({earlier:?}, {target:?})");
+                assert_eq!(
+                    bit_set,
+                    stage_precedes(earlier, target),
+                    "mask agrees with stage_precedes for ({earlier:?}, {target:?})"
+                );
             }
         }
         assert!(stage_precedes(Stage::Units, Stage::Lints));
@@ -916,7 +990,11 @@ mod stage_order_tests {
 
         // A grower growing into Stage::Bodies must gate Stage::Bodies, never Stage::Lints.
         let table = KindTable::new(&[
-            KindFacts { kind: Kind::CrateScope, stage: Stage::Names, grows_into: Some(Stage::Bodies) },
+            KindFacts {
+                kind: Kind::CrateScope,
+                stage: Stage::Names,
+                grows_into: Some(Stage::Bodies),
+            },
             KindFacts { kind: Kind::BodyCheck, stage: Stage::Bodies, grows_into: None },
             KindFacts { kind: Kind::Lint, stage: Stage::Lints, grows_into: None },
         ])

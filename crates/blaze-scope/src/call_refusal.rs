@@ -120,16 +120,28 @@ impl RefusalKind {
             RefusalKind::ProcModule => "the proc macro cannot run",
             RefusalKind::HostRead => "a read the expansion asked was refused",
             RefusalKind::ItemAttrs => "the item's attributes leave no input for it",
-            RefusalKind::AttrNotFound => "it is not among the item's attributes as the expander walks them",
+            RefusalKind::AttrNotFound => {
+                "it is not among the item's attributes as the expander walks them"
+            }
             RefusalKind::Lex => "a text did not lex",
             RefusalKind::Builtin => "a builtin macro blaze-expand does not expand so",
-            RefusalKind::Eager => "a call nested in an eager builtin's input was not expanded first",
+            RefusalKind::Eager => {
+                "a call nested in an eager builtin's input was not expanded first"
+            }
             RefusalKind::Expander => "the expander refused it",
             RefusalKind::NotItems => "its expansion does not read as items",
-            RefusalKind::ForeignDollarCrate => "its expansion writes a macro definition mixing `$crate` from different crates",
-            RefusalKind::RootsLost => "its expansion writes another crate's root and keeps no marks to tell it by",
-            RefusalKind::NestedInput => "its input is no range of the tokens of the expansion it is written in",
-            RefusalKind::Unnoted => "the solve noted no reason (a bug of blaze-scope resolve.rs `expand_decls`)",
+            RefusalKind::ForeignDollarCrate => {
+                "its expansion writes a macro definition mixing `$crate` from different crates"
+            }
+            RefusalKind::RootsLost => {
+                "its expansion writes another crate's root and keeps no marks to tell it by"
+            }
+            RefusalKind::NestedInput => {
+                "its input is no range of the tokens of the expansion it is written in"
+            }
+            RefusalKind::Unnoted => {
+                "the solve noted no reason (a bug of blaze-scope resolve.rs `expand_decls`)"
+            }
         }
     }
 }
@@ -171,7 +183,11 @@ pub fn words_of(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, Strin
         ExpandNote::Failed { .. } => RefusalKind::Failed,
         ExpandNote::UnknownCall => RefusalKind::UnknownCall,
         ExpandNote::NoDefinition { shape, name } => {
-            let _ = write!(out, "the {} macro `{name}` has no definition this crate's solve reads", shape.name());
+            let _ = write!(
+                out,
+                "the {} macro `{name}` has no definition this crate's solve reads",
+                shape.name()
+            );
             RefusalKind::NoDefinition
         }
         ExpandNote::ProcModule { macro_name, why } => match why {
@@ -210,7 +226,11 @@ pub fn words_of(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, Strin
             RefusalKind::Builtin
         }
         ExpandNote::BuiltinOtherCalled { shape, macro_name } => {
-            let _ = write!(out, "the builtin {} macro `{macro_name}` called function-like", shape.name());
+            let _ = write!(
+                out,
+                "the builtin {} macro `{macro_name}` called function-like",
+                shape.name()
+            );
             RefusalKind::Builtin
         }
         ExpandNote::Eager { macro_name, nested, why } => {
@@ -219,8 +239,12 @@ pub fn words_of(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, Strin
         }
         ExpandNote::Expand { macro_name, error: ExpandError::Host(HostError { ask, why }) } => {
             let _ = match (ask, env) {
-                (HostAsk::Env, Some(name)) => write!(out, "`{macro_name}`: the variable `{name}` this build could not answer ({why:?})"),
-                (HostAsk::Env, None) | (HostAsk::Cfg | HostAsk::Include | HostAsk::Place | HostAsk::ProcMacro, _) => {
+                (HostAsk::Env, Some(name)) => write!(
+                    out,
+                    "`{macro_name}`: the variable `{name}` this build could not answer ({why:?})"
+                ),
+                (HostAsk::Env, None)
+                | (HostAsk::Cfg | HostAsk::Include | HostAsk::Place | HostAsk::ProcMacro, _) => {
                     write!(out, "`{macro_name}`: its {ask:?} read ({why:?})")
                 }
             };
@@ -233,7 +257,10 @@ pub fn words_of(note: &ExpandNote<'_>, env: Option<&str>) -> (RefusalKind, Strin
         // A diagnostic that is no error refuses nothing; were it the last note of a refused
         // call, the call's reason would be lost: named as the driver's bug.
         ExpandNote::Diagnostic { macro_name, diagnostic } => {
-            let _ = write!(out, "the last note of `{macro_name}`'s call is a diagnostic that is no error: {diagnostic:?}");
+            let _ = write!(
+                out,
+                "the last note of `{macro_name}`'s call is a diagnostic that is no error: {diagnostic:?}"
+            );
             RefusalKind::Unnoted
         }
         ExpandNote::NotItems { macro_name, message } => {

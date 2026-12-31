@@ -129,7 +129,11 @@ impl ConstTryFailure {
 
 impl fmt::Display for ConstTryFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "compile-time `?` failed in const context at {}..{}: ", self.span_start, self.span_end)?;
+        write!(
+            f,
+            "compile-time `?` failed in const context at {}..{}: ",
+            self.span_start, self.span_end
+        )?;
         match self.kind {
             ConstTryKind::ResultErr => write!(f, "Err({})", self.payload),
             ConstTryKind::OptionNone => f.write_str("Option::None"),
@@ -422,8 +426,9 @@ pub const fn evaluate_const_call_purity(
 mod tests {
     use super::{
         ConstPurityVerdict, ConstTryDischarge, ConstTryFailure, ConstTryKind, ConstTryPayload,
-        ConstUsingCaps, RequiresArgBinding, RequiresConstEvaluator, RequiresConstVal, RequiresEvalOutcome,
-        RequiresFailureWitness, TextHead, compute_requires_proof_digest, evaluate_const_call_purity,
+        ConstUsingCaps, RequiresArgBinding, RequiresConstEvaluator, RequiresConstVal,
+        RequiresEvalOutcome, RequiresFailureWitness, TextHead, compute_requires_proof_digest,
+        evaluate_const_call_purity,
     };
     use alloc::string::String;
     use core::fmt::{Display, Write};
@@ -436,9 +441,11 @@ mod tests {
 
     #[test]
     fn try_failures_preserve_site_and_payload() {
-        let site = ConstTryDischarge { expr_index: 7, is_option: false, span_start: 10, span_end: 24 };
+        let site =
+            ConstTryDischarge { expr_index: 7, is_option: false, span_start: 10, span_end: 24 };
         let payload = ConstTryPayload::from_variant("InvalidPath", 42, None);
-        let err = ConstTryFailure::result_err(site.expr_index, site.span_start, site.span_end, payload);
+        let err =
+            ConstTryFailure::result_err(site.expr_index, site.span_start, site.span_end, payload);
         assert_eq!(err.kind, ConstTryKind::ResultErr);
         assert_eq!(err.expr_index, 7);
         assert_eq!(err.payload.variant_name(), Some("InvalidPath"));
@@ -488,7 +495,9 @@ mod tests {
             call_expr: u32,
             args: &[RequiresArgBinding<'_>],
         ) -> RequiresEvalOutcome {
-            let [RequiresArgBinding { param_name: "path", value: RequiresConstVal::Str(path) }] = args else {
+            let [RequiresArgBinding { param_name: "path", value: RequiresConstVal::Str(path) }] =
+                args
+            else {
                 return RequiresEvalOutcome::RuntimeFallback;
             };
             if path.is_empty() {
@@ -505,18 +514,23 @@ mod tests {
 
     #[test]
     fn evaluator_distinguishes_unknown_false_and_true() {
-        let evaluate =
-            |args: &[RequiresArgBinding<'_>]| NonEmpty.eval_requires_predicate(1, 2, "nonempty", 3, args);
+        let evaluate = |args: &[RequiresArgBinding<'_>]| {
+            NonEmpty.eval_requires_predicate(1, 2, "nonempty", 3, args)
+        };
         assert_eq!(evaluate(&[]), RequiresEvalOutcome::RuntimeFallback);
         let empty = [RequiresArgBinding { param_name: "path", value: RequiresConstVal::Str("") }];
         assert_eq!(
             evaluate(&empty),
-            RequiresEvalOutcome::FailedFalse(RequiresFailureWitness::from_parts(3, 2, "nonempty", &empty))
+            RequiresEvalOutcome::FailedFalse(RequiresFailureWitness::from_parts(
+                3, 2, "nonempty", &empty
+            ))
         );
         let known = [RequiresArgBinding { param_name: "path", value: RequiresConstVal::Str("a") }];
         assert_eq!(
             evaluate(&known),
-            RequiresEvalOutcome::DischargedTrue { proof_digest: compute_requires_proof_digest(1, 2, &known) }
+            RequiresEvalOutcome::DischargedTrue {
+                proof_digest: compute_requires_proof_digest(1, 2, &known)
+            }
         );
     }
 
@@ -541,7 +555,8 @@ mod tests {
         check_display(RequiresConstVal::Unit, "()");
         let mut long = String::new();
         write!(long, "{:x<127}é{:x<60}é", "", "")?;
-        let args = [RequiresArgBinding { param_name: long.as_str(), value: RequiresConstVal::Unit }];
+        let args =
+            [RequiresArgBinding { param_name: long.as_str(), value: RequiresConstVal::Unit }];
         let cut = RequiresFailureWitness::from_parts(1, 2, long.as_str(), &args);
         assert_eq!(cut.predicate_str().len(), 127);
         assert_eq!(cut.args_str().len(), 192);
@@ -562,7 +577,8 @@ mod tests {
             digest,
             compute_requires_proof_digest(11, 2, &[RequiresArgBinding { param_name: "c", ..a }, b])
         );
-        let one = |value| compute_requires_proof_digest(11, 2, &[RequiresArgBinding { value, ..a }]);
+        let one =
+            |value| compute_requires_proof_digest(11, 2, &[RequiresArgBinding { value, ..a }]);
         assert_ne!(one(a.value), one(RequiresConstVal::Uint(1)));
         assert_ne!(one(RequiresConstVal::Str("x")), one(RequiresConstVal::Bytes(b"x")));
         assert_ne!(one(RequiresConstVal::Char('x')), one(RequiresConstVal::Str("x")));
@@ -588,8 +604,9 @@ mod tests {
     fn capabilities_round_trip_and_unknown_authority_fails_closed() {
         let mut caps = ConstUsingCaps::EMPTY;
         check_display(caps, "()");
-        for (bit, name) in
-            ["alloc", "fs", "net", "clock", "env", "rand", "out", "cx", "custom"].into_iter().enumerate()
+        for (bit, name) in ["alloc", "fs", "net", "clock", "env", "rand", "out", "cx", "custom"]
+            .into_iter()
+            .enumerate()
         {
             let cap = ConstUsingCaps::from_cap_name(name);
             assert_eq!(cap.bits(), 1u16 << bit);
@@ -607,7 +624,8 @@ mod tests {
 
     #[test]
     fn explicit_effects_gate_even_declared_const_functions() {
-        const PURE: ConstPurityVerdict = evaluate_const_call_purity(true, false, 0, ConstUsingCaps::ALLOC);
+        const PURE: ConstPurityVerdict =
+            evaluate_const_call_purity(true, false, 0, ConstUsingCaps::ALLOC);
         assert!(PURE.is_allowed());
         for declared in [false, true] {
             for caps in [ConstUsingCaps::EMPTY, ConstUsingCaps::ALLOC] {
@@ -619,11 +637,18 @@ mod tests {
             for (bits, host) in
                 [(0, ConstUsingCaps::FS), (4, ConstUsingCaps::EMPTY), (7, ConstUsingCaps::NET)]
             {
-                let verdict =
-                    evaluate_const_call_purity(true, declared, bits, host.union(ConstUsingCaps::ALLOC));
+                let verdict = evaluate_const_call_purity(
+                    true,
+                    declared,
+                    bits,
+                    host.union(ConstUsingCaps::ALLOC),
+                );
                 assert_eq!(
                     verdict,
-                    ConstPurityVerdict::RejectedImpure { intrinsic_effect_bits: bits, host_caps: host }
+                    ConstPurityVerdict::RejectedImpure {
+                        intrinsic_effect_bits: bits,
+                        host_caps: host
+                    }
                 );
                 assert!(!verdict.is_allowed());
             }

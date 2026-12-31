@@ -38,7 +38,9 @@ pub mod marker {
 
 /// `a.rs`: a fn, then the kept struct `S` (a derive, then its helper on the item).
 fn kept_s(other_body: &str, field: &str) -> std::string::String {
-    std::format!("pub fn other() -> u8 {other_body}\n#[derive(crate::marker::Copy)]\n#[show(rename = \"s\")]\npub struct S {{\n    pub a: {field},\n}}\n")
+    std::format!(
+        "pub fn other() -> u8 {other_body}\n#[derive(crate::marker::Copy)]\n#[show(rename = \"s\")]\npub struct S {{\n    pub a: {field},\n}}\n"
+    )
 }
 
 /// `b.rs`: the reader of `S`'s head, a struct expression with a `u8` by its suffix.
@@ -66,10 +68,20 @@ fn checks_of(states: &[&str]) -> std::vec::Vec<Seen> {
         write(root, "src/a.rs", a);
         let got = check(root);
         let made_counts = made_pair(&got);
-        std::println!("check {i}: failures {}; errors {}; made (Heads, Bodies) {made_counts:?}; words {:?}", got.failures, got.errors, got.words);
+        std::println!(
+            "check {i}: failures {}; errors {}; made (Heads, Bodies) {made_counts:?}; words {:?}",
+            got.failures,
+            got.errors,
+            got.words
+        );
         assert_eq!(got.failures, 0, "check {i}: {}", got.profile);
         let all = std::format!("{:?}\n{:?}\n{}", got.ids, got.words, got.profile);
-        seen.push(Seen { errors: got.errors, words: std::format!("{:?}", got.words), made: made_counts, all });
+        seen.push(Seen {
+            errors: got.errors,
+            words: std::format!("{:?}", got.words),
+            made: made_counts,
+            all,
+        });
     }
     seen
 }
@@ -84,12 +96,31 @@ fn checks_of(states: &[&str]) -> std::vec::Vec<Seen> {
 /// BodyCheck) made (S, B)`.
 #[test]
 fn a_kept_item_s_head_is_read_by_its_entry() {
-    let seen = checks_of(&[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    1\n}", "u16"), &kept_s("{\n    1\n}", "u8")]);
+    let seen = checks_of(&[
+        &kept_s("{\n    1\n}", "u8"),
+        &kept_s("{\n    1\n}", "u16"),
+        &kept_s("{\n    1\n}", "u8"),
+    ]);
     assert!(!unnamed(&seen[0].words), "a kept item's head was read at no entry: {}", seen[0].all);
-    assert_eq!((seen[0].errors, seen[1].errors, seen[2].errors), (0, 1, 0), "g in b.rs must see S's new field type:\n{}", seen[1].all);
-    assert!(seen[1].all.contains("\"types\""), "the error is the reader's type error:\n{}", seen[1].all);
+    assert_eq!(
+        (seen[0].errors, seen[1].errors, seen[2].errors),
+        (0, 1, 0),
+        "g in b.rs must see S's new field type:\n{}",
+        seen[1].all
+    );
+    assert!(
+        seen[1].all.contains("\"types\""),
+        "the error is the reader's type error:\n{}",
+        seen[1].all
+    );
     assert!(seen[1].made.1 >= 1, "the field edit checks its reader again:\n{}", seen[1].all);
-    std::println!("kept item head: errors ({}, {}, {}); field edit (Signature, BodyCheck) made {:?}", seen[0].errors, seen[1].errors, seen[2].errors, seen[1].made);
+    std::println!(
+        "kept item head: errors ({}, {}, {}); field edit (Signature, BodyCheck) made {:?}",
+        seen[0].errors,
+        seen[1].errors,
+        seen[2].errors,
+        seen[1].made
+    );
 }
 
 /// A BODY EDIT ELSEWHERE IN THE KEPT ITEM'S FILE does not check its reader again: `other`'s body
@@ -98,11 +129,17 @@ fn a_kept_item_s_head_is_read_by_its_entry() {
 /// rule 71): `(0, 1)`, and `g` stands. Prints `body edit beside a kept item: made (0, 1)`.
 #[test]
 fn a_body_edit_beside_a_kept_item_leaves_its_reader() {
-    let seen = checks_of(&[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    let _y = 2u8;\n    1\n}", "u8")]);
+    let seen =
+        checks_of(&[&kept_s("{\n    1\n}", "u8"), &kept_s("{\n    let _y = 2u8;\n    1\n}", "u8")]);
     assert!(!unnamed(&seen[0].words), "a kept item's head was read at no entry: {}", seen[0].all);
     assert_eq!((seen[0].errors, seen[1].errors), (0, 0), "{}", seen[1].all);
     assert!(!stale_words(&seen[1].words), "a body edit refused its file: {}", seen[1].all);
-    assert_eq!(seen[1].made, (0, 2), "a body edit beside a kept item makes no head and that one body, in its 2 units' rows (D191: the library's and its test build's):\n{}", seen[1].all);
+    assert_eq!(
+        seen[1].made,
+        (0, 2),
+        "a body edit beside a kept item makes no head and that one body, in its 2 units' rows (D191: the library's and its test build's):\n{}",
+        seen[1].all
+    );
     std::println!("body edit beside a kept item: made {:?}", seen[1].made);
 }
 

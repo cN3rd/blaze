@@ -9,11 +9,10 @@
 //! an item's fields are evaluated before a derive sees it). So a call whose definition, input
 //! text and asked cfg atoms are unchanged has the expansion it had.
 
-use std::sync::Mutex;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::vec;
 use std::vec::Vec;
-
 
 use super::entry::{Texts, input};
 use crate::crate_scope::{Kept, Ready, Solved, resolve_by_records, resolve_kept};
@@ -97,7 +96,8 @@ impl Sets {
     }
 
     fn set(&self, krate: usize) -> &'static [u8] {
-        self.sets.lock().unwrap_or_else(|p| panic!("sets: {p}"))[krate].unwrap_or_else(|| panic!("crate {krate} told no expansions set"))
+        self.sets.lock().unwrap_or_else(|p| panic!("sets: {p}"))[krate]
+            .unwrap_or_else(|| panic!("crate {krate} told no expansions set"))
     }
 }
 
@@ -117,7 +117,8 @@ impl Kept for Sets {
     }
 
     fn expansions_made(&self, krate: usize, set: &[u8]) {
-        self.sets.lock().unwrap_or_else(|p| panic!("sets: {p}"))[krate] = Some(aligned(set, crate::tests::retained()));
+        self.sets.lock().unwrap_or_else(|p| panic!("sets: {p}"))[krate] =
+            Some(aligned(set, crate::tests::retained()));
     }
 
     fn expansions_planted(&self) -> Planted {
@@ -136,7 +137,11 @@ struct Counting {
 
 impl Counting {
     fn run(&self) -> (usize, usize, usize) {
-        (self.derives.load(Ordering::Relaxed), self.rules.load(Ordering::Relaxed), self.keyed.load(Ordering::Relaxed))
+        (
+            self.derives.load(Ordering::Relaxed),
+            self.rules.load(Ordering::Relaxed),
+            self.keyed.load(Ordering::Relaxed),
+        )
     }
 }
 
@@ -160,10 +165,23 @@ impl Par for Counting {
 
 /// One call of [`resolve_kept`] on `texts` with `sets`: what it ran, and each crate's two
 /// records.
-fn solve(crates: &[CrateInput<'static>], texts: &'static Texts, sets: &Sets) -> ((usize, usize, usize), Vec<(Vec<u8>, Vec<u8>)>) {
+fn solve(
+    crates: &[CrateInput<'static>],
+    texts: &'static Texts,
+    sets: &Sets,
+) -> ((usize, usize, usize), Vec<(Vec<u8>, Vec<u8>)>) {
     let erased = crate::resolve::ScopeStorage::default();
     let counting = Counting::default();
-    let (solved, _) = resolve_kept(crates, Sysroot::default(), texts, &counting, &Ready::serial(WAIT), sets, &erased).unwrap_or_else(|e| panic!("resolve_kept: {e:?}"));
+    let (solved, _) = resolve_kept(
+        crates,
+        Sysroot::default(),
+        texts,
+        &counting,
+        &Ready::serial(WAIT),
+        sets,
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("resolve_kept: {e:?}"));
     let records = solved
         .iter()
         .map(|s| match s {
@@ -176,7 +194,15 @@ fn solve(crates: &[CrateInput<'static>], texts: &'static Texts, sets: &Sets) -> 
 
 fn cold(crates: &[CrateInput<'static>], texts: &'static Texts) -> Vec<(Vec<u8>, Vec<u8>)> {
     let erased = crate::resolve::ScopeStorage::default();
-    let (solved, _) = resolve_by_records(crates, Sysroot::default(), texts, &Counting::default(), &Ready::serial(WAIT), &erased).unwrap_or_else(|e| panic!("cold: {e:?}"));
+    let (solved, _) = resolve_by_records(
+        crates,
+        Sysroot::default(),
+        texts,
+        &Counting::default(),
+        &Ready::serial(WAIT),
+        &erased,
+    )
+    .unwrap_or_else(|e| panic!("cold: {e:?}"));
     solved.iter().map(|c| (c.record.to_vec(), c.inner.to_vec())).collect()
 }
 
@@ -192,13 +218,24 @@ fn a_re_solve_after_a_name_edit_expands_no_unchanged_derive_again() {
     let crates = crates(&[]);
     let sets = Sets::new(true, Planted::None);
     let (first, _) = solve(&crates, &TEXTS, &sets);
-    assert_eq!(first, (5, 1, 6), "the first solve runs its five derives and its one rules call, each keyed");
+    assert_eq!(
+        first,
+        (5, 1, 6),
+        "the first solve runs its five derives and its one rules call, each keyed"
+    );
     let (again, records) = solve(&crates, &TEXTS_RENAMED, &sets);
-    assert_eq!(again, (1, 0, 6), "after the rename only `After`'s derive runs: (derives, rules, keyed)");
+    assert_eq!(
+        again,
+        (1, 0, 6),
+        "after the rename only `After`'s derive runs: (derives, rules, keyed)"
+    );
     assert_eq!(records, cold(&crates, &TEXTS_RENAMED), "the re-solve's records are a cold solve's");
     let fresh = Sets::new(true, Planted::None);
     solve(&crates, &TEXTS_RENAMED, &fresh);
-    assert!(sets.set(0) == fresh.set(0), "a set of kept and made expansions equals the set a first solve writes");
+    assert!(
+        sets.set(0) == fresh.set(0),
+        "a set of kept and made expansions equals the set a first solve writes"
+    );
     // Unchanged text: nothing runs at all.
     let (third, _) = solve(&crates, &TEXTS_RENAMED, &sets);
     assert_eq!(third, (0, 0, 6), "an unchanged crate solved again runs no call");
@@ -206,7 +243,11 @@ fn a_re_solve_after_a_name_edit_expands_no_unchanged_derive_again() {
     let none = Sets::new(false, Planted::None);
     solve(&crates, &TEXTS, &none);
     let (without, _) = solve(&crates, &TEXTS_RENAMED, &none);
-    assert_eq!(without, (5, 1, 0), "without kept expansions every call runs again and none is keyed");
+    assert_eq!(
+        without,
+        (5, 1, 0),
+        "without kept expansions every call runs again and none is keyed"
+    );
 }
 
 /// D105's causal test (rule 23): a set kept by one expander is found by the same expander id
@@ -226,7 +267,11 @@ fn a_set_kept_by_another_expander_is_never_found() {
     assert_eq!(names_moved, (0, 0, 6), "another producer moved: every kept expansion is found");
     sets.made_by(today.planted_for_tests(Row::Expander, b"older").get::<Expander>());
     let (expander_moved, _) = solve(&crates, &TEXTS, &sets);
-    assert_eq!(expander_moved, (5, 1, 6), "the expander moved: no expansion of the older one is found");
+    assert_eq!(
+        expander_moved,
+        (5, 1, 6),
+        "the expander moved: no expansion of the older one is found"
+    );
     let (again, _) = solve(&crates, &TEXTS, &sets);
     assert_eq!(again, (0, 0, 6), "the same expander again finds its own");
 }
@@ -241,11 +286,18 @@ fn a_kept_derive_whose_asked_cfg_atom_moved_is_expanded_again() {
     let sets = Sets::new(true, Planted::None);
     solve(&off, &TEXTS, &sets);
     let (again, records) = solve(&on, &TEXTS, &sets);
-    assert_eq!(again, (1, 0, 6), "only the derive that asked `on` runs again: (derives, rules, keyed)");
+    assert_eq!(
+        again,
+        (1, 0, 6),
+        "only the derive that asked `on` runs again: (derives, rules, keyed)"
+    );
     assert_eq!(records, cold(&on, &TEXTS));
     let fresh = Sets::new(true, Planted::None);
     solve(&on, &TEXTS, &fresh);
-    assert!(sets.set(0) == fresh.set(0), "the set under the new cfg equals a first solve's under it");
+    assert!(
+        sets.set(0) == fresh.set(0),
+        "the set under the new cfg equals a first solve's under it"
+    );
 }
 
 /// The planted bug: a key that leaves out the definition (the derive's content). `Both`'s

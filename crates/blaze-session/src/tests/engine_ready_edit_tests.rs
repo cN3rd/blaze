@@ -31,7 +31,9 @@
 
 use super::{CliError, Phases, SHELF_CFG, View, engine_check, graph, install_shelf, print};
 
-use super::engine_check_tests::{TestWorld, engine_opts, opts, profile, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, engine_opts, opts, profile, stdout_world as stdout, write_world as write,
+};
 use crate::engine_answer::StoredKeys;
 use crate::engine_ready_edit::{CommitPlant, Driver};
 
@@ -48,9 +50,15 @@ fn chain(io: &TestWorld, crates: usize) {
     for at in 0..crates {
         members.push_str(&std::format!("\"c{at}\", "));
     }
-    write(io, "Cargo.toml", &std::format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"));
+    write(
+        io,
+        "Cargo.toml",
+        &std::format!("[workspace]\nmembers = [{members}]\nresolver = \"2\"\n"),
+    );
     for at in 0..crates {
-        let mut manifest = std::format!("[package]\nname = \"c{at}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n");
+        let mut manifest = std::format!(
+            "[package]\nname = \"c{at}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n"
+        );
         for dep in at.saturating_sub(3)..at {
             manifest.push_str(&std::format!("c{dep} = {{ path = \"../c{dep}\" }}\n"));
         }
@@ -70,8 +78,12 @@ fn lib(at: usize, edit: Option<u32>) -> std::string::String {
         calls.push_str(&std::format!("    let _ = c{dep}::g{dep}();\n"));
     }
     let dep = at.saturating_sub(1);
-    let statement = edit.map_or_else(std::string::String::new, |n| std::format!("    let _ = c{dep}::g{dep}() + {n}u8;\n"));
-    std::format!("pub fn f{at}() -> u8 {{\n{calls}    g{at}()\n}}\n\npub fn g{at}() -> u8 {{\n{statement}    2\n}}\n")
+    let statement = edit.map_or_else(std::string::String::new, |n| {
+        std::format!("    let _ = c{dep}::g{dep}() + {n}u8;\n")
+    });
+    std::format!(
+        "pub fn f{at}() -> u8 {{\n{calls}    g{at}()\n}}\n\npub fn g{at}() -> u8 {{\n{statement}    2\n}}\n"
+    )
 }
 
 /// The crate whose `g` gets one more statement: past the first three, so it has three deps.
@@ -117,24 +129,47 @@ fn at_size(crates: usize) -> (crate::engine_answer::AskedByKind, u32, (u32, u32)
     let ready = edited(&cold(crates), 1, Some(Driver::Ready), CommitPlant::None);
     let counts = std::format!(
         "phases read {} task pages and {} header shards; ready read {} task pages and {} header shards",
-        phases.stored.pages_read, phases.stored.header_shards_read, ready.stored.pages_read, ready.stored.header_shards_read,
+        phases.stored.pages_read,
+        phases.stored.header_shards_read,
+        ready.stored.pages_read,
+        ready.stored.header_shards_read,
     );
     // THE ORACLE: one answer, byte for byte, and one print.
-    assert_eq!(ready.stored.root, phases.stored.root, "{crates} crates: the ready edit's root is the phase path's ({counts})");
-    assert_eq!(ready.stored.pages, phases.stored.pages, "{crates} crates: every page key equal ({counts})");
+    assert_eq!(
+        ready.stored.root, phases.stored.root,
+        "{crates} crates: the ready edit's root is the phase path's ({counts})"
+    );
+    assert_eq!(
+        ready.stored.pages, phases.stored.pages,
+        "{crates} crates: every page key equal ({counts})"
+    );
     assert_eq!(ready.lines, phases.lines, "{crates} crates: one print");
     // THE BAR: the entered tasks are the edit's, no shard is read.
     let entered = |stage: blaze_engine::Stage| ready.checked.stages[stage.index()].entered;
     assert_eq!(entered(blaze_engine::Stage::Outlines), 1, "{crates} crates: one outline entered");
-    assert_eq!(entered(blaze_engine::Stage::Bodies), 2, "{crates} crates: one body entered, in its 2 units' rows (D191: the library's and its test build's)");
+    assert_eq!(
+        entered(blaze_engine::Stage::Bodies),
+        2,
+        "{crates} crates: one body entered, in its 2 units' rows (D191: the library's and its test build's)"
+    );
     assert_eq!(entered(blaze_engine::Stage::Names), 0, "{crates} crates: no crate's names entered");
-    assert_eq!(ready.stored.header_shards_read, 0, "{crates} crates: no header shard read ({counts})");
+    assert_eq!(
+        ready.stored.header_shards_read, 0,
+        "{crates} crates: no header shard read ({counts})"
+    );
     // THE SETUP'S SEAM (rule 78, engine_members_record.rs): the ready setup takes every member
     // none of whose files moved from the members record the cold request wrote, unvisited; the
     // oracle above is then the two strategies' equality.
     let (stood, visited) = ready.checked.members_stood;
-    assert!(stood > 0, "{crates} crates: the ready setup took no member from the members record (visited {visited})");
-    assert_eq!(phases.checked.members_stood, (stood, visited), "{crates} crates: the phase path stands the same unchanged members as ready");
+    assert!(
+        stood > 0,
+        "{crates} crates: the ready setup took no member from the members record (visited {visited})"
+    );
+    assert_eq!(
+        phases.checked.members_stood,
+        (stood, visited),
+        "{crates} crates: the phase path stands the same unchanged members as ready"
+    );
     (ready.stored.asked, visited, ready.stored.changed)
 }
 
@@ -144,7 +179,11 @@ fn a_ready_edit_is_the_phase_path_s_answer_at_a_cost_the_world_does_not_grow() {
     let (large, large_visited, large_changed) = at_size(64);
     // The forward wake asks the rows of what the edit reaches, not of the world's: by kind,
     // repeats and distinct names apart, so a failure names the kind that grew.
-    assert_eq!(small.untold + large.untold, 0, "the asks past the cap are not told by kind: {small} then {large}");
+    assert_eq!(
+        small.untold + large.untold,
+        0,
+        "the asks past the cap are not told by kind: {small} then {large}"
+    );
     // THE COMMIT'S WITNESS READS (blaze-engine pages/changes.rs `encode_changes`, `Ask::Witness`):
     // one read of each page the commit's delta falls on, the page merged and put. The pages are
     // `2^bits`, and the directory's bits grow with the world (pages.rs `bits_kept`), so the SAME
@@ -153,15 +192,31 @@ fn a_ready_edit_is_the_phase_path_s_answer_at_a_cost_the_world_does_not_grow() {
     // rule is therefore the bound, not equality: each touched page read once, at most one page
     // an entry, and the entries the edit's (equal at both sizes).
     let witness = blaze_engine::Ask::Witness.purpose();
-    for (crates, by, (entries, pages)) in [(8, &small, small_changed), (64, &large, large_changed)] {
-        assert_eq!(by.purpose_distinct[witness], pages, "{crates} crates: a witness read per page the commit's delta fell on, no other: {by}");
-        assert_eq!(by.by_purpose[witness], pages, "{crates} crates: each touched page's witness read once: {by}");
-        assert!(pages <= entries && entries > 0, "{crates} crates: the delta's {entries} entries fell on {pages} pages: at most one page an entry");
+    for (crates, by, (entries, pages)) in [(8, &small, small_changed), (64, &large, large_changed)]
+    {
+        assert_eq!(
+            by.purpose_distinct[witness], pages,
+            "{crates} crates: a witness read per page the commit's delta fell on, no other: {by}"
+        );
+        assert_eq!(
+            by.by_purpose[witness], pages,
+            "{crates} crates: each touched page's witness read once: {by}"
+        );
+        assert!(
+            pages <= entries && entries > 0,
+            "{crates} crates: the delta's {entries} entries fell on {pages} pages: at most one page an entry"
+        );
     }
-    assert_eq!(large_changed.0, small_changed.0, "the ready edit's commit writes more entries from 8 to 64 crates: {small_changed:?} then {large_changed:?}");
+    assert_eq!(
+        large_changed.0, small_changed.0,
+        "the ready edit's commit writes more entries from 8 to 64 crates: {small_changed:?} then {large_changed:?}"
+    );
     // Distinct names by kind stay equal: a page's witness is the first changed key placed on it
     // (a written row's name, or a cell's readers slot), a name the edit read for its own purpose.
-    assert_eq!(large.distinct, small.distinct, "the ready edit's distinct rows asked of the stored answer do not grow from 8 to 64 crates: {small} then {large}");
+    assert_eq!(
+        large.distinct, small.distinct,
+        "the ready edit's distinct rows asked of the stored answer do not grow from 8 to 64 crates: {small} then {large}"
+    );
     // By purpose (blaze_engine::Ask): the distinct reads first (a name and purpose, a cell ask's
     // cell too), then the asks, each failure naming the purposes that moved; the witness reads
     // are bounded above, and the asks by kind hold them (so they are compared by purpose alone).
@@ -170,12 +225,29 @@ fn a_ready_edit_is_the_phase_path_s_answer_at_a_cost_the_world_does_not_grow() {
         flat[witness] = 0;
         flat
     };
-    let distinct_moved: std::vec::Vec<&str> = (0..blaze_engine::Ask::PURPOSES).filter(|&at| at != witness && large.purpose_distinct[at] != small.purpose_distinct[at]).map(|at| blaze_engine::Ask::WORDS[at]).collect();
-    assert_eq!(flat(&large.purpose_distinct), flat(&small.purpose_distinct), "the ready edit's distinct reads grow from 8 to 64 crates in {distinct_moved:?}: {small} then {large}");
-    let asks_moved: std::vec::Vec<&str> = (0..blaze_engine::Ask::PURPOSES).filter(|&at| at != witness && large.by_purpose[at] != small.by_purpose[at]).map(|at| blaze_engine::Ask::WORDS[at]).collect();
-    assert_eq!(flat(&large.by_purpose), flat(&small.by_purpose), "the ready edit asks the same reads more often from 8 to 64 crates in {asks_moved:?}: {small} then {large}");
+    let distinct_moved: std::vec::Vec<&str> = (0..blaze_engine::Ask::PURPOSES)
+        .filter(|&at| at != witness && large.purpose_distinct[at] != small.purpose_distinct[at])
+        .map(|at| blaze_engine::Ask::WORDS[at])
+        .collect();
+    assert_eq!(
+        flat(&large.purpose_distinct),
+        flat(&small.purpose_distinct),
+        "the ready edit's distinct reads grow from 8 to 64 crates in {distinct_moved:?}: {small} then {large}"
+    );
+    let asks_moved: std::vec::Vec<&str> = (0..blaze_engine::Ask::PURPOSES)
+        .filter(|&at| at != witness && large.by_purpose[at] != small.by_purpose[at])
+        .map(|at| blaze_engine::Ask::WORDS[at])
+        .collect();
+    assert_eq!(
+        flat(&large.by_purpose),
+        flat(&small.by_purpose),
+        "the ready edit asks the same reads more often from 8 to 64 crates in {asks_moved:?}: {small} then {large}"
+    );
     // The setup visits the members the edit's files are in, not the world's.
-    assert_eq!(large_visited, small_visited, "the ready setup's members visited do not grow from 8 to 64 crates: {small_visited} then {large_visited}");
+    assert_eq!(
+        large_visited, small_visited,
+        "the ready setup's members visited do not grow from 8 to 64 crates: {small_visited} then {large_visited}"
+    );
 }
 
 /// THE KIND'S CONTROL (engine.rs `stands_unrun`, engine_ready_edit.rs `admit`): a body edit's
@@ -187,7 +259,11 @@ fn a_ready_edit_is_the_phase_path_s_answer_at_a_cost_the_world_does_not_grow() {
 fn a_signature_edit_under_ready_is_refused_by_kind() {
     const CRATES: usize = 8;
     let io = cold(CRATES);
-    let moved = lib(EDITED, None).replacen(&std::format!("pub fn g{EDITED}() -> u8"), &std::format!("pub fn g{EDITED}() -> u16"), 1);
+    let moved = lib(EDITED, None).replacen(
+        &std::format!("pub fn g{EDITED}() -> u8"),
+        &std::format!("pub fn g{EDITED}() -> u16"),
+        1,
+    );
     assert_ne!(moved, lib(EDITED, None), "the signature edit changes the text");
     write(&io, &std::format!("c{EDITED}/src/lib.rs"), &moved);
     let mut options = opts(&io, 4, false);
@@ -195,13 +271,23 @@ fn a_signature_edit_under_ready_is_refused_by_kind() {
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     match engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err) {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(crate::engine_ready_edit::ReadyRefused::Kind { name }))) => {
-            assert!(!crate::engine_ready_edit::READY_KINDS.contains(&name.kind), "the refusal names a kind the ready path does not run: {name:?}");
+        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(
+            crate::engine_ready_edit::ReadyRefused::Kind { name },
+        ))) => {
+            assert!(
+                !crate::engine_ready_edit::READY_KINDS.contains(&name.kind),
+                "the refusal names a kind the ready path does not run: {name:?}"
+            );
         }
-        Err(other) => panic!("a signature edit under ready: expected the typed refusal by kind, got {other:?}"),
-        Ok(_) => panic!("a signature edit under ready ran: the wake did not enter the moved head, or a head kind is served without its task"),
+        Err(other) => panic!(
+            "a signature edit under ready: expected the typed refusal by kind, got {other:?}"
+        ),
+        Ok(_) => panic!(
+            "a signature edit under ready ran: the wake did not enter the moved head, or a head kind is served without its task"
+        ),
     }
 }
 
@@ -219,18 +305,25 @@ fn checked_on(io: &TestWorld, driver: Option<Driver>) -> Result<engine_check::Ch
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
     engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
 }
 
-fn checked_with_lines(io: &TestWorld, driver: Option<Driver>, fresh: bool) -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
+fn checked_with_lines(
+    io: &TestWorld,
+    driver: Option<Driver>,
+    fresh: bool,
+) -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
     let mut options = opts(io, 2, fresh);
     options.driver = driver;
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    let checked =
+        engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
     let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines = text.lines().map(str::to_owned).collect::<std::vec::Vec<_>>();
     lines.pop();
@@ -245,15 +338,24 @@ fn body_edit_stands_graph_and_item_addition_enters_names() {
     for driver in [Some(Driver::Phases), Some(Driver::Ready)] {
         let io = cold(CRATES);
         let body = edited(&io, 1, driver, CommitPlant::None);
-        assert!(body.checked.plan.stood, "{driver:?}: a body edit moves no layout row, so the graph stands");
+        assert!(
+            body.checked.plan.stood,
+            "{driver:?}: a body edit moves no layout row, so the graph stands"
+        );
     }
 
     let io = cold(CRATES);
     add_item(&io);
     let added = checked_on(&io, Some(Driver::Phases)).expect("an item added on the phase path");
     assert!(added.plan.stood, "an item added moves no layout row, so the graph stands");
-    assert!(added.stages[blaze_engine::Stage::Names.index()].entered >= 1, "an item added enters its crate's names task");
-    assert_eq!(added.plan.records_mapped, 0, "lazy names world maps zero fetched source records up front");
+    assert!(
+        added.stages[blaze_engine::Stage::Names.index()].entered >= 1,
+        "an item added enters its crate's names task"
+    );
+    assert_eq!(
+        added.plan.records_mapped, 0,
+        "lazy names world maps zero fetched source records up front"
+    );
 }
 
 #[test]
@@ -278,9 +380,16 @@ fn a_ready_edit_reads_no_layout_runs_no_units_stage_and_walks_no_file() {
         let phases = edited(&cold(crates), 1, Some(Driver::Phases), CommitPlant::None);
         let ready = edited(&cold(crates), 1, Some(Driver::Ready), CommitPlant::None);
         assert!(ready.checked.plan.stood, "{crates} crates: body edit keeps the graph");
-        assert_eq!(ready.checked.stages[blaze_engine::Stage::Units.index()].entered, 0, "ready edit skips the units stage");
+        assert_eq!(
+            ready.checked.stages[blaze_engine::Stage::Units.index()].entered,
+            0,
+            "ready edit skips the units stage"
+        );
         assert_eq!(ready.checked.files.outlined, 1, "ready edit outlines only the edited file");
-        assert_eq!(ready.stored.root, phases.stored.root, "ready and phase paths publish one answer");
+        assert_eq!(
+            ready.stored.root, phases.stored.root,
+            "ready and phase paths publish one answer"
+        );
         assert_eq!(ready.lines, phases.lines, "ready and phase paths print one answer");
     }
 }
@@ -289,10 +398,14 @@ fn a_ready_edit_reads_no_layout_runs_no_units_stage_and_walks_no_file() {
 fn a_graph_made_twice_under_one_key_is_one_record() {
     let io = closure_world();
     edit_dep(&io);
-    crate::engine_units::PLAN_PLANT.with(|plant| plant.set(crate::engine_units::PlanPlant::Discover));
-    let rebuilt = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&io, Some(Driver::Phases)));
+    crate::engine_units::PLAN_PLANT
+        .with(|plant| plant.set(crate::engine_units::PlanPlant::Discover));
+    let rebuilt = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || {
+        checked_on(&io, Some(Driver::Phases))
+    });
     crate::engine_units::PLAN_PLANT.with(|plant| plant.set(crate::engine_units::PlanPlant::Built));
-    let checked = rebuilt.expect("rediscovering the same graph must not seal two values under one key");
+    let checked =
+        rebuilt.expect("rediscovering the same graph must not seal two values under one key");
     assert!(!checked.plan.stood, "the graph was rediscovered");
     assert_eq!(checked.status, 0, "the rediscovery keeps the answer clean");
 }
@@ -304,16 +417,34 @@ fn a_graph_made_twice_under_one_key_is_one_record() {
 /// lock closure, which its module's lookup is compiled from.
 fn closure_world() -> TestWorld {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"dep\", \"pkg\", \"app\"]\nresolver = \"2\"\n");
-    write(&io, "dep/Cargo.toml", "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"dep\", \"pkg\", \"app\"]\nresolver = \"2\"\n",
+    );
+    write(
+        &io,
+        "dep/Cargo.toml",
+        "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "dep/src/lib.rs", "pub fn d() -> u8 {\n    1\n}\n");
-    write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n");
+    write(
+        &io,
+        "pkg/Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n\n[dependencies]\ndep = { path = \"../dep\" }\n",
+    );
     write(&io, "pkg/build.rs", "fn main() {}\n");
     write(&io, "pkg/src/lib.rs", "pub fn f() -> u8 {\n    dep::d()\n}\n");
     write(&io, "pkg/data/in.txt", "one\n");
-    write(&io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n");
+    write(
+        &io,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n",
+    );
     write(&io, "app/src/lib.rs", "pub fn g() -> u8 {\n    pkg::f()\n}\n");
-    let (_, cold) = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || engine_opts(&io, opts(&io, 2, true)));
+    let (_, cold) = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || {
+        engine_opts(&io, opts(&io, 2, true))
+    });
     assert!(cold.stored.is_some(), "the cold request stored an answer");
     io
 }
@@ -334,13 +465,24 @@ fn edit_dep(io: &TestWorld) {
 fn a_build_dependency_edit_under_a_standing_graph_is_served_not_refused() {
     let io = closure_world();
     edit_dep(&io);
-    let served = match crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&io, Some(Driver::Phases))) {
+    let served = match crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || {
+        checked_on(&io, Some(Driver::Phases))
+    }) {
         Ok(value) => value,
         Err(error) => panic!("an edit under a build script's dependency must be served: {error}"),
     };
-    assert!(served.plan.stood, "no layout row moved: the graph stands, so the world is made by need from its list");
-    assert!(served.stages[blaze_engine::Stage::Names.index()].entered >= 1, "`dep`'s names task ran, so the world was made by need");
-    assert!(served.stages[blaze_engine::Stage::Scripts.index()].entered >= 1, "the closure's files moved the module lookup's source: the scripts stage entered again");
+    assert!(
+        served.plan.stood,
+        "no layout row moved: the graph stands, so the world is made by need from its list"
+    );
+    assert!(
+        served.stages[blaze_engine::Stage::Names.index()].entered >= 1,
+        "`dep`'s names task ran, so the world was made by need"
+    );
+    assert!(
+        served.stages[blaze_engine::Stage::Scripts.index()].entered >= 1,
+        "the closure's files moved the module lookup's source: the scripts stage entered again"
+    );
 }
 
 /// The words of a skipped target's note (engine_check.rs `lines_of`).
@@ -351,7 +493,11 @@ const SKIPPED_NOTE: &str = "is not built: its required feature is off";
 fn cold_skipping(crates: usize) -> TestWorld {
     let io = TestWorld::new();
     chain(&io, crates);
-    write(&io, "c0/Cargo.toml", "[package]\nname = \"c0\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nextra = []\n\n[[bin]]\nname = \"extra\"\npath = \"src/bin/extra.rs\"\nrequired-features = [\"extra\"]\n");
+    write(
+        &io,
+        "c0/Cargo.toml",
+        "[package]\nname = \"c0\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nextra = []\n\n[[bin]]\nname = \"extra\"\npath = \"src/bin/extra.rs\"\nrequired-features = [\"extra\"]\n",
+    );
     write(&io, "c0/src/bin/extra.rs", "fn main() {\n    let _ = c0::g0();\n}\n");
     let (_, cold) = engine_opts(&io, opts(&io, 4, true));
     assert!(cold.stored.is_some(), "{crates} crates: the cold request stored an answer");
@@ -370,15 +516,35 @@ fn cold_skipping(crates: usize) -> TestWorld {
 fn a_ready_edit_carries_a_skipped_target_s_note() {
     const CRATES: usize = 8;
     let (turns, reference) = (cold_skipping(CRATES), cold_skipping(CRATES));
-    for (n, driver) in [(1, Some(Driver::Ready)), (2, Some(Driver::Ready)), (3, Some(Driver::Phases))] {
+    for (n, driver) in
+        [(1, Some(Driver::Ready)), (2, Some(Driver::Ready)), (3, Some(Driver::Phases))]
+    {
         let turn = edited(&turns, n, driver, CommitPlant::None);
         let phases = edited(&reference, n, Some(Driver::Phases), CommitPlant::None);
-        let notes = |lines: &[std::string::String]| lines.iter().filter(|line| line.contains(SKIPPED_NOTE)).count();
-        assert_eq!(notes(&phases.lines[..]), 1, "edit {n}: the phase path prints the skipped target's note once: {:?}", phases.lines);
-        assert_eq!(notes(&turn.lines[..]), 1,"edit {n} on {driver:?}: the skipped target's note printed once: {:?}", turn.lines);
+        let notes = |lines: &[std::string::String]| {
+            lines.iter().filter(|line| line.contains(SKIPPED_NOTE)).count()
+        };
+        assert_eq!(
+            notes(&phases.lines[..]),
+            1,
+            "edit {n}: the phase path prints the skipped target's note once: {:?}",
+            phases.lines
+        );
+        assert_eq!(
+            notes(&turn.lines[..]),
+            1,
+            "edit {n} on {driver:?}: the skipped target's note printed once: {:?}",
+            turn.lines
+        );
         assert_eq!(turn.lines, phases.lines, "edit {n} on {driver:?}: one print");
-        assert_eq!(turn.stored.root, phases.stored.root, "edit {n} on {driver:?}: the root is the phase path's with the same history");
-        assert_eq!(turn.stored.pages, phases.stored.pages, "edit {n} on {driver:?}: every page key equal");
+        assert_eq!(
+            turn.stored.root, phases.stored.root,
+            "edit {n} on {driver:?}: the root is the phase path's with the same history"
+        );
+        assert_eq!(
+            turn.stored.pages, phases.stored.pages,
+            "edit {n} on {driver:?}: every page key equal"
+        );
     }
 }
 
@@ -402,7 +568,12 @@ fn cold_moduled(crates: usize) -> TestWorld {
 /// The `n`th edit of `g{EDITED}`'s body in a [`cold_moduled`] world (its `mod m;` kept, so the
 /// module tree does not move), checked on `driver` with `plant`: the result as `check` gives it,
 /// and what it printed (its closing line dropped).
-fn moduled_on(io: &TestWorld, n: u32, driver: Option<Driver>, plant: CommitPlant) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
+fn moduled_on(
+    io: &TestWorld,
+    n: u32,
+    driver: Option<Driver>,
+    plant: CommitPlant,
+) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
     write(io, &std::format!("c{EDITED}/src/lib.rs"), &lib_moduled(Some(n)));
     let mut options = opts(io, 4, false);
     options.driver = driver;
@@ -410,8 +581,10 @@ fn moduled_on(io: &TestWorld, n: u32, driver: Option<Driver>, plant: CommitPlant
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    let checked =
+        engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
     let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
     lines.pop();
@@ -435,47 +608,92 @@ fn moduled_on(io: &TestWorld, n: u32, driver: Option<Driver>, plant: CommitPlant
 fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
     let mut bars = std::vec::Vec::new();
     for crates in [8, 64] {
-        let (phases, phases_lines) = moduled_on(&cold_moduled(crates), 1, Some(Driver::Phases), CommitPlant::None);
+        let (phases, phases_lines) =
+            moduled_on(&cold_moduled(crates), 1, Some(Driver::Phases), CommitPlant::None);
         let phases = match phases {
             Ok(value) => value,
             Err(error) => panic!("{crates} crates: the phase path's edit: {error:?}"),
         };
-        let (ready, ready_lines) = moduled_on(&cold_moduled(crates), 1, Some(Driver::Ready), CommitPlant::None);
+        let (ready, ready_lines) =
+            moduled_on(&cold_moduled(crates), 1, Some(Driver::Ready), CommitPlant::None);
         let ready = match ready {
             Ok(value) => value,
             Err(error) => panic!("{crates} crates: the ready edit: {error:?}"),
         };
-        let (phases_keys, ready_keys) = (phases.stored.expect("the phase path's edit stored an answer"), ready.stored.expect("the ready edit stored an answer"));
-        assert_eq!(ready_keys.root, phases_keys.root, "{crates} crates: the ready edit's root is the phase path's");
+        let (phases_keys, ready_keys) = (
+            phases.stored.expect("the phase path's edit stored an answer"),
+            ready.stored.expect("the ready edit stored an answer"),
+        );
+        assert_eq!(
+            ready_keys.root, phases_keys.root,
+            "{crates} crates: the ready edit's root is the phase path's"
+        );
         assert_eq!(ready_keys.pages, phases_keys.pages, "{crates} crates: every page key equal");
         assert_eq!(ready_lines, phases_lines, "{crates} crates: one print");
         // Body-only edit stands below heads (`stands_below`): 0 unchanged submodules read back
         // from CAS (only the edited file is outlined).
-        assert_eq!(ready.files.read_back, 0, "{crates} crates: body-only edit standing below heads reads back 0 unchanged submodules (outlined {}, rows read {})", ready.files.outlined, ready.plan.files_read);
-        assert_eq!(ready.files.outlined, 1, "{crates} crates: the ready setup outlines the edited file alone");
-        assert!(phases.files.read_back >= u32::try_from(crates).unwrap_or(u32::MAX), "{crates} crates: the phase path's setup reads back every unedited file ({})", phases.files.read_back);
+        assert_eq!(
+            ready.files.read_back, 0,
+            "{crates} crates: body-only edit standing below heads reads back 0 unchanged submodules (outlined {}, rows read {})",
+            ready.files.outlined, ready.plan.files_read
+        );
+        assert_eq!(
+            ready.files.outlined, 1,
+            "{crates} crates: the ready setup outlines the edited file alone"
+        );
+        assert!(
+            phases.files.read_back >= u32::try_from(crates).unwrap_or(u32::MAX),
+            "{crates} crates: the phase path's setup reads back every unedited file ({})",
+            phases.files.read_back
+        );
         bars.push((ready.files.read_back, ready.plan.files_read));
     }
-    assert_eq!(bars[0], bars[1], "the ready setup's outlines read back and rows read do not grow from 8 to 64 crates (read back, rows): {:?} then {:?}", bars[0], bars[1]);
+    assert_eq!(
+        bars[0], bars[1],
+        "the ready setup's outlines read back and rows read do not grow from 8 to 64 crates (read back, rows): {:?} then {:?}",
+        bars[0], bars[1]
+    );
 
     // Member whose tree MUST be walked (`CutScope`, where `stands_below` is `None`): `ready_reads`
     // reads back its untouched submodule `b/src/m.rs` (`read_back == 1`), and THE CONTROL
     // (`CommitPlant::ReadsNoVisitedTree`) is refused with `Unoutlined` naming `b/src/m.rs`.
     let cold_cut_moduled = || -> TestWorld {
         let io = TestWorld::new();
-        write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n");
-        write(&io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n");
+        write(
+            &io,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n",
+        );
+        write(
+            &io,
+            "p/Cargo.toml",
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n",
+        );
         write(&io, "p/src/lib.rs", "pub fn nothing() {}\n");
-        write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n");
+        write(
+            &io,
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n",
+        );
         write(&io, "b/src/lib.rs", "mod m;\npub fn dep_fn() -> u8 {\n    1\n}\n");
         write(&io, "b/src/m.rs", "pub fn sub() -> u8 {\n    1\n}\n");
-        write(&io, "w/Cargo.toml", "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "w/Cargo.toml",
+            "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(&io, "w/src/lib.rs", "pub fn work() -> u8 {\n    1\n}\n");
         let (_, cold) = engine_opts(&io, opts(&io, 2, true));
         assert!(cold.stored.is_some(), "cold cut-moduled stored");
         io
     };
-    let run_cut_edit = |io: &TestWorld, driver: Option<Driver>, plant: CommitPlant| -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
+    let run_cut_edit = |io: &TestWorld,
+                        driver: Option<Driver>,
+                        plant: CommitPlant|
+     -> (
+        Result<engine_check::Checked, CliError>,
+        std::vec::Vec<std::string::String>,
+    ) {
         write(io, "b/src/lib.rs", "mod m;\npub fn dep_fn() -> u8 {\n    2\n}\n");
         let mut options = opts(io, 2, false);
         options.driver = driver;
@@ -483,28 +701,43 @@ fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = super::engine_check_tests::boxed(Phases::new);
         let render_storage = crate::print::RenderStorage::default();
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-        let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+        let mut shown = print::Shown::new(
+            blaze_report::frame::Caps::LINES,
+            View::Person,
+            "/ws",
+            &render_storage,
+        );
+        let checked =
+            engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
         let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
+        let mut lines: std::vec::Vec<std::string::String> =
+            text.lines().map(str::to_owned).collect();
         lines.pop();
         (checked, lines)
     };
-    let (cut_phases, cut_phases_lines) = run_cut_edit(&cold_cut_moduled(), Some(Driver::Phases), CommitPlant::None);
+    let (cut_phases, cut_phases_lines) =
+        run_cut_edit(&cold_cut_moduled(), Some(Driver::Phases), CommitPlant::None);
     let cut_phases = match cut_phases {
         Ok(value) => value,
         Err(error) => panic!("cut-moduled phases edit: {error:?}"),
     };
-    let (cut_ready, cut_ready_lines) = run_cut_edit(&cold_cut_moduled(), Some(Driver::Ready), CommitPlant::None);
+    let (cut_ready, cut_ready_lines) =
+        run_cut_edit(&cold_cut_moduled(), Some(Driver::Ready), CommitPlant::None);
     let cut_ready = match cut_ready {
         Ok(value) => value,
         Err(error) => panic!("cut-moduled ready edit: {error:?}"),
     };
-    let (cp_keys, cr_keys) = (cut_phases.stored.expect("cut phases stored"), cut_ready.stored.expect("cut ready stored"));
+    let (cp_keys, cr_keys) = (
+        cut_phases.stored.expect("cut phases stored"),
+        cut_ready.stored.expect("cut ready stored"),
+    );
     assert_eq!(cr_keys.root, cp_keys.root, "cut-moduled ready root equals phases");
     assert_eq!(cr_keys.pages, cp_keys.pages, "cut-moduled ready pages equal phases");
     assert_eq!(cut_ready_lines, cut_phases_lines, "cut-moduled ready lines equal phases");
-    assert_eq!(cut_ready.files.read_back, 1, "visited CutScope member reads back its untouched submodule m.rs alone");
+    assert_eq!(
+        cut_ready.files.read_back, 1,
+        "visited CutScope member reads back its untouched submodule m.rs alone"
+    );
 }
 
 /// What one driver commits the other reads: ready, then phases, then ready, each root the phase
@@ -513,11 +746,19 @@ fn the_ready_setup_reads_back_only_the_visited_members_outlines() {
 fn the_drivers_in_turn_keep_the_phase_path_s_answer() {
     const CRATES: usize = 8;
     let (turns, reference) = (cold(CRATES), cold(CRATES));
-    for (n, driver) in [(1, Some(Driver::Ready)), (2, Some(Driver::Phases)), (3, Some(Driver::Ready))] {
+    for (n, driver) in
+        [(1, Some(Driver::Ready)), (2, Some(Driver::Phases)), (3, Some(Driver::Ready))]
+    {
         let turn = edited(&turns, n, driver, CommitPlant::None);
         let phases = edited(&reference, n, Some(Driver::Phases), CommitPlant::None);
-        assert_eq!(turn.stored.root, phases.stored.root, "edit {n} on {driver:?}: the root is the phase path's with the same history");
-        assert_eq!(turn.stored.pages, phases.stored.pages, "edit {n} on {driver:?}: every page key equal");
+        assert_eq!(
+            turn.stored.root, phases.stored.root,
+            "edit {n} on {driver:?}: the root is the phase path's with the same history"
+        );
+        assert_eq!(
+            turn.stored.pages, phases.stored.pages,
+            "edit {n} on {driver:?}: every page key equal"
+        );
         assert_eq!(turn.lines, phases.lines, "edit {n} on {driver:?}: one print");
     }
 }
@@ -526,12 +767,20 @@ fn the_drivers_in_turn_keep_the_phase_path_s_answer() {
 /// returns `n`: a body only the crate's test harness unit holds (its lib unit's cfg leaves the
 /// module out).
 fn lib_tested(n: u32) -> std::string::String {
-    std::format!("{}\n#[cfg(test)]\nmod tests {{\n    pub fn t() -> u8 {{\n        {n}\n    }}\n}}\n", lib(EDITED, None))
+    std::format!(
+        "{}\n#[cfg(test)]\nmod tests {{\n    pub fn t() -> u8 {{\n        {n}\n    }}\n}}\n",
+        lib(EDITED, None)
+    )
 }
 
 /// One request in `io` after `text` is written to `c{EDITED}/src/lib.rs`, on `driver` with
 /// `plant`: the result as `check` gives it (a typed refusal kept), and what it printed.
-fn written_on(io: &TestWorld, text: &str, driver: Option<Driver>, plant: CommitPlant) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
+fn written_on(
+    io: &TestWorld,
+    text: &str,
+    driver: Option<Driver>,
+    plant: CommitPlant,
+) -> (Result<engine_check::Checked, CliError>, std::vec::Vec<std::string::String>) {
     write(io, &std::format!("c{EDITED}/src/lib.rs"), text);
     let mut options = opts(io, 4, false);
     options.driver = driver;
@@ -539,8 +788,10 @@ fn written_on(io: &TestWorld, text: &str, driver: Option<Driver>, plant: CommitP
     let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
     let mut phases = super::engine_check_tests::boxed(Phases::new);
     let render_storage = crate::print::RenderStorage::default();
-    let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-    let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
+    let mut shown =
+        print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
+    let checked =
+        engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err);
     let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
     let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
     lines.pop();
@@ -580,34 +831,53 @@ fn a_file_two_units_hold_is_listed_under_the_unit_that_checks_its_body() {
     // 1. A body both units hold.
     let phases = edited(&cold(CRATES), 1, Some(Driver::Phases), CommitPlant::None);
     let ready = edited(&cold(CRATES), 1, Some(Driver::Ready), CommitPlant::None);
-    assert_eq!(ready.stored.root, phases.stored.root, "a body two units hold: the ready edit's root is the phase path's");
-    assert_eq!(ready.stored.pages, phases.stored.pages, "a body two units hold: every page key equal");
+    assert_eq!(
+        ready.stored.root, phases.stored.root,
+        "a body two units hold: the ready edit's root is the phase path's"
+    );
+    assert_eq!(
+        ready.stored.pages, phases.stored.pages,
+        "a body two units hold: every page key equal"
+    );
     assert_eq!(ready.lines, phases.lines, "a body two units hold: one print");
     // D191: every unit that holds a body checks it, so both units that hold `g{EDITED}` are
     // visited (each checks its row), no longer the first in rank alone.
-    assert_eq!(ready.checked.members_stood.1, 2, "a body two units hold: both members visited, each checks its row (D191) ({:?})", ready.checked.members_stood);
+    assert_eq!(
+        ready.checked.members_stood.1, 2,
+        "a body two units hold: both members visited, each checks its row (D191) ({:?})",
+        ready.checked.members_stood
+    );
     // The text-keyed stand visits both units too: under D191 the visit count no longer tells
     // the two apart for a body both hold (the test-only body below keeps its control).
     // 2. A body only the test unit holds.
-    let (phases, phases_lines) = written_on(&cold_tested(CRATES), &lib_tested(2), Some(Driver::Phases), CommitPlant::None);
+    let (phases, phases_lines) =
+        written_on(&cold_tested(CRATES), &lib_tested(2), Some(Driver::Phases), CommitPlant::None);
     let phases = match phases {
         Ok(value) => value,
         Err(error) => panic!("the phase path's edit of the test-only body: {error:?}"),
     };
-    let (ready, ready_lines) = written_on(&cold_tested(CRATES), &lib_tested(2), Some(Driver::Ready), CommitPlant::None);
+    let (ready, ready_lines) =
+        written_on(&cold_tested(CRATES), &lib_tested(2), Some(Driver::Ready), CommitPlant::None);
     let ready = match ready {
         Ok(value) => value,
         Err(error) => panic!("the ready edit of the test-only body: {error:?}"),
     };
     let phases_keys = phases.stored.expect("the phase path's edit stored an answer");
     let ready_keys = ready.stored.expect("the ready edit stored an answer");
-    assert_eq!(ready_keys.root, phases_keys.root, "a test-only body: the ready edit's root is the phase path's");
+    assert_eq!(
+        ready_keys.root, phases_keys.root,
+        "a test-only body: the ready edit's root is the phase path's"
+    );
     assert_eq!(ready_keys.pages, phases_keys.pages, "a test-only body: every page key equal");
     assert_eq!(ready_lines, phases_lines, "a test-only body: one print");
     // D191's cfg-aware holders (engine_plan_cfg.rs): "A unit gets no row of a body whose cut is
     // `No` under its `test`": the lib unit plans no row of `tests::t` (its `#[cfg(test)]` is `No`
     // there), so the test unit, its one holder, is the one visited.
-    assert_eq!(ready.members_stood.1, 1, "a test-only body: the test unit alone visited, the lib unit holding no row of it (D191 cfg-aware holders, engine_plan_cfg.rs) ({:?})", ready.members_stood);
+    assert_eq!(
+        ready.members_stood.1, 1,
+        "a test-only body: the test unit alone visited, the lib unit holding no row of it (D191 cfg-aware holders, engine_plan_cfg.rs) ({:?})",
+        ready.members_stood
+    );
 }
 
 /// `g{EDITED}`'s body given a block that writes a module (a struct and its `impl`: blaze-scope
@@ -639,10 +909,16 @@ fn a_body_edit_reads_its_members_row() {
     let ready = edited(&cold(CRATES), 1, Some(Driver::Ready), CommitPlant::None);
     let rows = ready.checked.member_rows;
     assert!(rows.read > 0, "a body-only edit reads the edited member's row by key: {rows:?}");
-    assert_eq!(rows.made, 0, "a body-only edit makes no member's row from its whole listing: {rows:?}");
+    assert_eq!(
+        rows.made, 0,
+        "a body-only edit makes no member's row from its whole listing: {rows:?}"
+    );
     assert_eq!(rows.unequal, 0, "every row read is the row today's listing makes: {rows:?}");
     let blocked = block_edited(&cold(CRATES), CommitPlant::None);
-    assert!(blocked.made > 0, "an edit that writes a block module moves its file's head, so its member's row is made again: {blocked:?}");
+    assert!(
+        blocked.made > 0,
+        "an edit that writes a block module moves its file's head, so its member's row is made again: {blocked:?}"
+    );
     assert_eq!(blocked.unequal, 0, "no row read after a block edit is stale: {blocked:?}");
 }
 
@@ -676,36 +952,71 @@ fn the_driver_is_chosen_up_front_and_a_forced_ready_refuses() {
         "cold check with no override equals --driver=phases",
     );
     let cold_prof = profile(&auto_io);
-    assert!(cold_prof.contains("driver: phases (no stored answer)"), "the cold check's profile names the chosen driver and why:\n{cold_prof}");
+    assert!(
+        cold_prof.contains("driver: phases (no stored answer)"),
+        "the cold check's profile names the chosen driver and why:\n{cold_prof}"
+    );
 
     // 2. Body-only edit with no override: `ready` is chosen (0 header shards read), equal to the phases.
     let body_auto = edited(&auto_io, 1, None, CommitPlant::None);
     let body_ref = edited(&ref_io, 1, Some(Driver::Phases), CommitPlant::None);
-    assert_eq!(body_auto.stored.header_shards_read, 0, "the ready driver was chosen for a body-only edit");
-    assert!(profile(&auto_io).contains("driver: ready"), "the body edit's profile names the ready driver");
-    assert_eq!(body_auto.stored.root, body_ref.stored.root, "body edit root equals --driver=phases");
-    assert_eq!(body_auto.stored.pages, body_ref.stored.pages, "body edit pages equal --driver=phases");
+    assert_eq!(
+        body_auto.stored.header_shards_read, 0,
+        "the ready driver was chosen for a body-only edit"
+    );
+    assert!(
+        profile(&auto_io).contains("driver: ready"),
+        "the body edit's profile names the ready driver"
+    );
+    assert_eq!(
+        body_auto.stored.root, body_ref.stored.root,
+        "body edit root equals --driver=phases"
+    );
+    assert_eq!(
+        body_auto.stored.pages, body_ref.stored.pages,
+        "body edit pages equal --driver=phases"
+    );
     assert_eq!(body_auto.lines, body_ref.lines, "body edit output equals --driver=phases");
 
     // 3. Signature edit. FORCED `--driver=ready`: the typed refusal by kind, and the phases did
     // not run in its place (nothing printed, the stored answer untouched: step 3's request on the
     // chosen driver below equals the reference, which saw no refused request).
-    let sig_moved = lib(EDITED, Some(1)).replacen(&std::format!("pub fn g{EDITED}() -> u8"), &std::format!("pub fn g{EDITED}() -> u16"), 1);
+    let sig_moved = lib(EDITED, Some(1)).replacen(
+        &std::format!("pub fn g{EDITED}() -> u8"),
+        &std::format!("pub fn g{EDITED}() -> u16"),
+        1,
+    );
     write(&auto_io, &std::format!("c{EDITED}/src/lib.rs"), &sig_moved);
     write(&ref_io, &std::format!("c{EDITED}/src/lib.rs"), &sig_moved);
     let printed_before = stdout(&auto_io).len();
     match checked_on(&auto_io, Some(Driver::Ready)) {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(crate::engine_ready_edit::ReadyRefused::Kind { name }))) => {
-            assert!(!crate::engine_ready_edit::READY_KINDS.contains(&name.kind), "the refusal names a kind the ready path does not run: {name:?}");
+        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(
+            crate::engine_ready_edit::ReadyRefused::Kind { name },
+        ))) => {
+            assert!(
+                !crate::engine_ready_edit::READY_KINDS.contains(&name.kind),
+                "the refusal names a kind the ready path does not run: {name:?}"
+            );
         }
-        Err(other) => panic!("a signature edit under a forced --driver=ready: expected the typed refusal by kind, got {other:?}"),
-        Ok(_) => panic!("a signature edit under a forced --driver=ready ran (the phases ran in its place, or a head kind was served without its task)"),
+        Err(other) => panic!(
+            "a signature edit under a forced --driver=ready: expected the typed refusal by kind, got {other:?}"
+        ),
+        Ok(_) => panic!(
+            "a signature edit under a forced --driver=ready ran (the phases ran in its place, or a head kind was served without its task)"
+        ),
     }
-    assert_eq!(stdout(&auto_io).len(), printed_before, "the refused forced request printed nothing: no driver ran the check");
+    assert_eq!(
+        stdout(&auto_io).len(),
+        printed_before,
+        "the refused forced request printed nothing: no driver ran the check"
+    );
     // With no override: the preflight decides the phase path, by kind, named on the profile.
     let sig_auto = checked_on(&auto_io, None).expect("the signature edit on the chosen driver");
     let sig_prof = profile(&auto_io);
-    assert!(sig_prof.contains("driver: phases (the edit enters a "), "the profile names why the phase path was chosen:\n{sig_prof}");
+    assert!(
+        sig_prof.contains("driver: phases (the edit enters a "),
+        "the profile names why the phase path was chosen:\n{sig_prof}"
+    );
     let sig_ref = checked_on(&ref_io, Some(Driver::Phases)).expect("Phases signature edit");
     assert_eq!(
         sig_auto.stored.expect("sig auto stored").root,
@@ -717,7 +1028,10 @@ fn the_driver_is_chosen_up_front_and_a_forced_ready_refuses() {
     add_item(&auto_io);
     add_item(&ref_io);
     let item_auto = checked_on(&auto_io, None).expect("the added item on the chosen driver");
-    assert!(profile(&auto_io).contains("driver: phases ("), "the added item's profile names the phase path and why");
+    assert!(
+        profile(&auto_io).contains("driver: phases ("),
+        "the added item's profile names the phase path and why"
+    );
     let item_ref = checked_on(&ref_io, Some(Driver::Phases)).expect("Phases added item");
     assert_eq!(
         item_auto.stored.expect("item auto stored").root,
@@ -733,7 +1047,8 @@ fn the_driver_is_chosen_up_front_and_a_forced_ready_refuses() {
     assert!(mod_auto.stored.is_some(), "the module-tree edit stored an answer");
     let mod_prof = profile(&auto_io);
     assert!(
-        mod_prof.contains("driver: phases (a source file came or went)") || mod_prof.contains("driver: phases (an edited file's module tree moved)"),
+        mod_prof.contains("driver: phases (a source file came or went)")
+            || mod_prof.contains("driver: phases (an edited file's module tree moved)"),
         "the profile names why the phase path was chosen:\n{mod_prof}"
     );
 
@@ -741,7 +1056,11 @@ fn the_driver_is_chosen_up_front_and_a_forced_ready_refuses() {
     let with_mod_body = std::format!("mod extra;\n{}", lib(EDITED, Some(2)));
     write(&auto_io, &std::format!("c{EDITED}/src/lib.rs"), &with_mod_body);
     let again_auto = checked_on(&auto_io, None).expect("a body edit after the module-tree edit");
-    assert_eq!(again_auto.stored.expect("again stored").header_shards_read, 0, "the ready driver is chosen again");
+    assert_eq!(
+        again_auto.stored.expect("again stored").header_shards_read,
+        0,
+        "the ready driver is chosen again"
+    );
 }
 
 /// Static `ScriptRunner` that records a `file:pkg/data/in.txt` checkout read without leaking memory.
@@ -772,22 +1091,45 @@ impl crate::engine_scripts::ScriptRunner for StaticScriptReadRunner {
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         use crate::engine_script_reads::{self as reads, ReadKind};
-        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "pkg/data/in.txt", None)
-            .expect("script read answered");
-        let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript { did: Ok(did),  checkout, unkept: None };
+        let (_, _, answer) = reads::now(
+            root,
+            &ReadyTestNoStamps,
+            crate::sweep::Plant::None,
+            ReadKind::File,
+            "pkg/data/in.txt",
+            None,
+        )
+        .expect("script read answered");
+        let pooled = |did: crate::scripts::Ran, checkout| crate::scripts::PooledScript {
+            did: Ok(did),
+            checkout,
+            unkept: None,
+        };
         let (stage_plant, _) = kept.expect("script runner has kept reads");
         let subject = "file:pkg/data/in.txt";
         let digest = (answer != reads::NONE).then_some(answer);
-        let cells = reads::cells_of(core::iter::once((subject, digest)), stage_plant).expect("cell made");
-        let read_rows: std::vec::Vec<_> = cells.iter().map(|read| (read.name(), read.answer)).collect();
+        let cells =
+            reads::cells_of(core::iter::once((subject, digest)), stage_plant).expect("cell made");
+        let read_rows: std::vec::Vec<_> =
+            cells.iter().map(|read| (read.name(), read.answer)).collect();
         let printed = if answer == blaze_proc_macro::script_sandbox::file_answer(b"one\n") {
             &b"cargo::rustc-cfg=pkg_flag\n"[..]
         } else {
             &b""[..]
         };
-        let outputs = blaze_build_script::outputs::Outputs::read(printed, "/out", blaze_build_script::instr::OutputLimits::DEFAULT)
-            .expect("script output reads");
-        match crate::scripts::outputs_record(name, &read_rows[..], crate::scripts::RanAs::Native, &outputs, "pkg") {
+        let outputs = blaze_build_script::outputs::Outputs::read(
+            printed,
+            "/out",
+            blaze_build_script::instr::OutputLimits::DEFAULT,
+        )
+        .expect("script output reads");
+        match crate::scripts::outputs_record(
+            name,
+            &read_rows[..],
+            crate::scripts::RanAs::Native,
+            &outputs,
+            "pkg",
+        ) {
             made @ crate::scripts::Ran::Made(_) => pooled(made, cells),
             failed => pooled(failed, reads::ReadList::new_in(std::alloc::Global)),
         }
@@ -810,7 +1152,11 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
     let setup_body_given = || -> TestWorld {
         let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-        write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(&io, "a/assets/g.json", "{\"v\":1}\n");
         write(&io, "a/src/spec.rs", "pub fn spec_val() -> u32 {\n    1\n}\n");
         write(
@@ -838,13 +1184,20 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
     assert_eq!(r1_stored.pages, p1_stored.pages, "pure Given edit pages equal Phases");
     let r1_prof = profile(&ready_io);
     assert!(r1_prof.contains("driver: ready"), "profile names ready:\n{r1_prof}");
-    assert!(r1_prof.contains("1 Given"), "profile counts the discovered Given task on first edit after cold (dual-included spec.rs binds via FileItems::DATA):\n{r1_prof}");
-    assert!(r1_prof.contains("bodies memory: 2 bodies"), "each woken body ran once (Tick-1 Given peek):\n{r1_prof}");
+    assert!(
+        r1_prof.contains("1 Given"),
+        "profile counts the discovered Given task on first edit after cold (dual-included spec.rs binds via FileItems::DATA):\n{r1_prof}"
+    );
+    assert!(
+        r1_prof.contains("bodies memory: 2 bodies"),
+        "each woken body ran once (Tick-1 Given peek):\n{r1_prof}"
+    );
 
     // 2. `.rs` body edit in `a/src/spec.rs` (both `Slot` AND `Given` move): stays on `ready`!
     write(&ready_io, "a/src/spec.rs", "pub fn spec_val() -> u32 {\n    2\n}\n");
     write(&phases_io, "a/src/spec.rs", "pub fn spec_val() -> u32 {\n    2\n}\n");
-    let r2 = checked_on(&ready_io, Some(Driver::Ready)).expect("Slot+Given body edit stays on ready");
+    let r2 =
+        checked_on(&ready_io, Some(Driver::Ready)).expect("Slot+Given body edit stays on ready");
     let p2 = checked_on(&phases_io, Some(Driver::Phases)).expect("Slot+Given body edit on phases");
     let r2_stored = r2.stored.expect("r2 stored");
     let p2_stored = p2.stored.expect("p2 stored");
@@ -853,20 +1206,37 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
     assert_eq!(r2_stored.pages, p2_stored.pages, "Slot+Given body edit pages equal Phases");
     let r2_prof = profile(&ready_io);
     assert!(r2_prof.contains("driver: ready"), "Slot+Given profile names ready:\n{r2_prof}");
-    assert!(r2_prof.contains("1 FileItems") && r2_prof.contains("4 BodyCheck"), "dual-included spec.rs wakes via FileItems::DATA without a redundant Given:\n{r2_prof}");
+    assert!(
+        r2_prof.contains("1 FileItems") && r2_prof.contains("4 BodyCheck"),
+        "dual-included spec.rs wakes via FileItems::DATA without a redundant Given:\n{r2_prof}"
+    );
 
     // Part B: `Given` read by a `Script` (build.rs) refuses `ready` with `PhasesWhy::ScriptRead`
     // when forced, and with no override the phase path is chosen before any task is planned.
     let setup_script_given = || -> TestWorld {
         let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"pkg\", \"app\"]\nresolver = \"2\"\n");
-        write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
+        write(
+            &io,
+            "pkg/Cargo.toml",
+            "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n",
+        );
         write(&io, "pkg/build.rs", "fn main() {}\n");
-        write(&io, "pkg/src/lib.rs", "#[cfg(pkg_flag)]\npub fn f() -> u8 { 1 }\n#[cfg(not(pkg_flag))]\npub fn f() -> u8 { 2 }\n");
+        write(
+            &io,
+            "pkg/src/lib.rs",
+            "#[cfg(pkg_flag)]\npub fn f() -> u8 { 1 }\n#[cfg(not(pkg_flag))]\npub fn f() -> u8 { 2 }\n",
+        );
         write(&io, "pkg/data/in.txt", "one\n");
-        write(&io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n");
+        write(
+            &io,
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n",
+        );
         write(&io, "app/src/lib.rs", "pub fn g() -> u8 { pkg::f() }\n");
-        let (_, cold) = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || engine_opts(&io, opts(&io, 2, true)));
+        let (_, cold) = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || {
+            engine_opts(&io, opts(&io, 2, true))
+        });
         assert!(cold.stored.is_some(), "script cold stored");
         io
     };
@@ -878,24 +1248,38 @@ fn given_edit_with_body_readers_stays_on_ready_and_script_reader_refuses_to_phas
     write(&auto_io, "pkg/data/in.txt", "two\n");
     write(&ref_io, "pkg/data/in.txt", "two\n");
 
-    let refused = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&strict_io, Some(Driver::Ready)));
+    let refused = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || {
+        checked_on(&strict_io, Some(Driver::Ready))
+    });
     match refused {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(ReadyRefused::Root(PhasesWhy::ScriptRead)))) => {}
-        Ok(_) => panic!("expected ReadyRefused::Root(PhasesWhy::ScriptRead) when Script reads Given, got Ok"),
-        Err(other) => panic!("expected ReadyRefused::Root(PhasesWhy::ScriptRead) when Script reads Given, got Err: {other}"),
+        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(
+            ReadyRefused::Root(PhasesWhy::ScriptRead),
+        ))) => {}
+        Ok(_) => panic!(
+            "expected ReadyRefused::Root(PhasesWhy::ScriptRead) when Script reads Given, got Ok"
+        ),
+        Err(other) => panic!(
+            "expected ReadyRefused::Root(PhasesWhy::ScriptRead) when Script reads Given, got Err: {other}"
+        ),
     }
 
-    let auto = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&auto_io, None))
-        .expect("the phase path chosen when a Script reads the moved Given");
-    let phases = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&ref_io, Some(Driver::Phases)))
-        .expect("Driver::Phases on Script-read Given");
+    let auto =
+        crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || checked_on(&auto_io, None))
+            .expect("the phase path chosen when a Script reads the moved Given");
+    let phases = crate::engine_scripts::with_runner(&SCRIPT_READ_RUNNER, || {
+        checked_on(&ref_io, Some(Driver::Phases))
+    })
+    .expect("Driver::Phases on Script-read Given");
     assert_eq!(
         auto.stored.expect("auto stored").root,
         phases.stored.expect("phases stored").root,
         "the ScriptRead choice's answer equals --driver=phases",
     );
     let auto_prof = profile(&auto_io);
-    assert!(auto_prof.contains("driver: phases (a build script's read of the checkout moved"), "the profile names why the phase path was chosen:\n{auto_prof}");
+    assert!(
+        auto_prof.contains("driver: phases (a build script's read of the checkout moved"),
+        "the profile names why the phase path was chosen:\n{auto_prof}"
+    );
 }
 
 /// Monsters #1 & #2: multiple ready `BodyCheck` tasks execute cleanly with `workers > 1`, use
@@ -931,13 +1315,18 @@ fn multiple_ready_bodies_execute_cleanly_in_parallel_and_match_phases() {
     write(&ready_io, "c5/src/lib.rs", edited_src);
     write(&phases_io, "c5/src/lib.rs", edited_src);
 
-    let ready = checked_on(&ready_io, Some(Driver::Ready)).expect("parallel ready bodies check cleanly");
+    let ready =
+        checked_on(&ready_io, Some(Driver::Ready)).expect("parallel ready bodies check cleanly");
     let phases = checked_on(&phases_io, Some(Driver::Phases)).expect("phases reference");
     let ready_stored = ready.stored.expect("ready stored");
     let phases_stored = phases.stored.expect("phases stored");
     assert_eq!(ready_stored.header_shards_read, 0, "took ready path");
     assert_eq!(ready.files.read_back, 0, "no transitive member dep outlines read back upfront");
-    assert_eq!(ready.stages[blaze_engine::Stage::Bodies.index()].entered, 8, "4 edited functions x 2 units = 8 BodyCheck tasks");
+    assert_eq!(
+        ready.stages[blaze_engine::Stage::Bodies.index()].entered,
+        8,
+        "4 edited functions x 2 units = 8 BodyCheck tasks"
+    );
     assert_eq!(ready_stored.root, phases_stored.root, "parallel ready bodies root equals Phases");
     assert_eq!(ready_stored.pages, phases_stored.pages, "parallel ready bodies pages equal Phases");
     let prof = profile(&ready_io);
@@ -954,7 +1343,11 @@ fn repeated_ready_body_edits_with_given_and_absent_view_row_leave_no_owed_tasks(
     let setup = |_seed: u64| -> TestWorld {
         let io = TestWorld::new();
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-        write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(
             &io,
             "a/src/spec.rs",
@@ -998,7 +1391,10 @@ fn repeated_ready_body_edits_with_given_and_absent_view_row_leave_no_owed_tasks(
     let r2_stored = r2.stored.expect("r2 stored");
     let p2_stored = p2.stored.expect("p2 stored");
     let r2_prof = profile(&ready_io);
-    assert!(r2_prof.contains("driver: ready"), "edit #2 must stay on ready (no owed tasks/cells from edit #1):\n{r2_prof}");
+    assert!(
+        r2_prof.contains("driver: ready"),
+        "edit #2 must stay on ready (no owed tasks/cells from edit #1):\n{r2_prof}"
+    );
     assert_eq!(r2_stored.header_shards_read, 0, "edit #2 read 0 header shards");
     assert_eq!(r2_stored.root, p2_stored.root, "edit #2 root matches Phases");
     assert_eq!(r2_stored.pages, p2_stored.pages, "edit #2 pages match Phases");
@@ -1015,15 +1411,31 @@ fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases(
     let setup = |_seed: u64, with_cut_dep: bool| -> TestWorld {
         let io = TestWorld::new();
         if with_cut_dep {
-            write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n");
-            write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n");
+            write(
+                &io,
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n",
+            );
+            write(
+                &io,
+                "b/Cargo.toml",
+                "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n",
+            );
             write(&io, "b/src/lib.rs", "pub fn dep_fn() -> u8 {\n    1\n}\n");
         } else {
             write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"w\"]\nresolver = \"2\"\n");
         }
-        write(&io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n");
+        write(
+            &io,
+            "p/Cargo.toml",
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n",
+        );
         write(&io, "p/src/lib.rs", "pub fn nothing() {}\n");
-        write(&io, "w/Cargo.toml", "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "w/Cargo.toml",
+            "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(&io, "w/src/lib.rs", "pub fn work() -> u8 {\n    1\n}\n");
         let (_, cold) = engine_opts(&io, opts(&io, 2, true));
         assert!(cold.stored.is_some(), "cold stored");
@@ -1036,16 +1448,24 @@ fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases(
 
     // Case 1: 2-crate workspace (`p` ScopeFailed + `w` Held) — `p` stands with 0 outlines read back.
     let (ready2, phases2) = (setup(95, false), setup(95, false));
-    for (n, body) in [(1, "pub fn work() -> u8 {\n    2\n}\n"), (2, "pub fn work() -> u8 {\n    3\n}\n")] {
+    for (n, body) in
+        [(1, "pub fn work() -> u8 {\n    2\n}\n"), (2, "pub fn work() -> u8 {\n    3\n}\n")]
+    {
         write(&ready2, "w/src/lib.rs", body);
         write(&phases2, "w/src/lib.rs", body);
         let (r, r_lines) = run_checked(&ready2, Some(Driver::Ready));
         let (p, p_lines) = run_checked(&phases2, Some(Driver::Phases));
         let (rs, ps) = (r.stored.expect("r stored"), p.stored.expect("p stored"));
         let prof = profile(&ready2);
-        assert!(prof.contains("driver: ready"), "2-crate edit {n}: expected driver: ready:\n{prof}");
+        assert!(
+            prof.contains("driver: ready"),
+            "2-crate edit {n}: expected driver: ready:\n{prof}"
+        );
         assert_eq!(rs.header_shards_read, 0, "2-crate edit {n}: 0 header shards");
-        assert_eq!(r.files.read_back, 0, "2-crate edit {n}: standing ScopeFailed member reads 0 outlines back");
+        assert_eq!(
+            r.files.read_back, 0,
+            "2-crate edit {n}: standing ScopeFailed member reads 0 outlines back"
+        );
         assert_eq!(rs.root, ps.root, "2-crate edit {n}: root equals Phases");
         assert_eq!(rs.pages, ps.pages, "2-crate edit {n}: pages equal Phases");
         assert_eq!(r_lines, p_lines, "2-crate edit {n}: stdout lines equal Phases");
@@ -1064,8 +1484,15 @@ fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases(
     let prof3 = profile(&ready3);
     assert!(prof3.contains("driver: ready"), "3-crate edit: expected driver: ready:\n{prof3}");
     assert_eq!(rs3.header_shards_read, 0, "3-crate edit: 0 header shards");
-    assert_eq!(r3.files.read_back, 0, "3-crate edit: standing ScopeFailed + CutScope members read 0 outlines back");
-    assert_eq!(r3.members_stood, (4, 2), "3-crate edit: p (2 units) and b (2 units) stood unvisited; only w (lib + test) visited");
+    assert_eq!(
+        r3.files.read_back, 0,
+        "3-crate edit: standing ScopeFailed + CutScope members read 0 outlines back"
+    );
+    assert_eq!(
+        r3.members_stood,
+        (4, 2),
+        "3-crate edit: p (2 units) and b (2 units) stood unvisited; only w (lib + test) visited"
+    );
     assert_eq!(rs3.root, ps3.root, "3-crate edit: root equals Phases");
     assert_eq!(rs3.pages, ps3.pages, "3-crate edit: pages equal Phases");
     assert_eq!(r3_lines, p3_lines, "3-crate edit: stdout lines equal Phases");
@@ -1083,12 +1510,28 @@ fn ready_edit_succeeds_with_failed_and_cut_workspace_members_and_matches_phases(
 fn cut_scope_member_stands_on_ready_edit_and_invalidates_when_dep_fixed() {
     let setup = |_seed: u64| -> TestWorld {
         let io = TestWorld::new();
-        write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n");
-        write(&io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n");
+        write(
+            &io,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"p\", \"b\", \"w\"]\nresolver = \"2\"\n",
+        );
+        write(
+            &io,
+            "p/Cargo.toml",
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\nproc-macro = true\n",
+        );
         write(&io, "p/src/lib.rs", "pub fn nothing() {}\n");
-        write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n");
+        write(
+            &io,
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n",
+        );
         write(&io, "b/src/lib.rs", "pub fn dep_fn() -> u8 {\n    1\n}\n");
-        write(&io, "w/Cargo.toml", "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "w/Cargo.toml",
+            "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(&io, "w/src/lib.rs", "pub fn work() -> u8 {\n    1\n}\n");
         let (_, cold) = engine_opts(&io, opts(&io, 2, true));
         assert!(cold.stored.is_some(), "cold stored");
@@ -1110,8 +1553,14 @@ fn cut_scope_member_stands_on_ready_edit_and_invalidates_when_dep_fixed() {
     let (rs1, ps1) = (r1.stored.expect("r1 stored"), p1.stored.expect("p1 stored"));
     let prof1 = profile(&ready);
     assert!(prof1.contains("driver: ready"), "step 1 must run driver: ready:\n{prof1}");
-    assert!(prof1.contains("scopes opened 2 of 6 members"), "step 1 must open ONLY w's lib+test scopes (never b's):\n{prof1}");
-    assert!(prof1.contains("names records opened 2 ("), "step 1 must open ONLY w's lib+test names records (never b's):\n{prof1}");
+    assert!(
+        prof1.contains("scopes opened 2 of 6 members"),
+        "step 1 must open ONLY w's lib+test scopes (never b's):\n{prof1}"
+    );
+    assert!(
+        prof1.contains("names records opened 2 ("),
+        "step 1 must open ONLY w's lib+test names records (never b's):\n{prof1}"
+    );
     assert_eq!(r1.files.read_back, 0, "step 1: 0 outlines read back for standing p and b");
     assert_eq!(r1.members_stood, (4, 2), "step 1: 4 units stood (p + b), 2 visited (w lib + test)");
     assert_eq!(rs1.root, ps1.root, "step 1: root equals Phases");
@@ -1176,12 +1625,20 @@ impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
         _: &[(blaze_drive::Input, &[u8])],
     ) -> crate::scripts::PooledScript {
         use crate::engine_script_reads::{self as reads, ReadKind};
-        let (_, _, answer) = reads::now(root, &ReadyTestNoStamps, crate::sweep::Plant::None, ReadKind::File, "p/data/ok.txt", None)
-            .expect("script read answered");
+        let (_, _, answer) = reads::now(
+            root,
+            &ReadyTestNoStamps,
+            crate::sweep::Plant::None,
+            ReadKind::File,
+            "p/data/ok.txt",
+            None,
+        )
+        .expect("script read answered");
         let (stage_plant, _) = kept.expect("script runner has kept reads");
         let subject = "file:p/data/ok.txt";
         let digest = (answer != reads::NONE).then_some(answer);
-        let cells = reads::cells_of(core::iter::once((subject, digest)), stage_plant).expect("cell made");
+        let cells =
+            reads::cells_of(core::iter::once((subject, digest)), stage_plant).expect("cell made");
         if answer != blaze_proc_macro::script_sandbox::file_answer(b"ok\n") {
             return crate::scripts::PooledScript {
                 did: Ok(crate::scripts::Ran::Failed {
@@ -1194,12 +1651,29 @@ impl crate::engine_scripts::ScriptRunner for ToggleFailScriptRunner {
                 unkept: None,
             };
         }
-        let read_rows: std::vec::Vec<_> = cells.iter().map(|read| (read.name(), read.answer)).collect();
-        let outputs = blaze_build_script::outputs::Outputs::read(b"", "/out", blaze_build_script::instr::OutputLimits::DEFAULT)
-            .expect("script output reads");
-        match crate::scripts::outputs_record(name, &read_rows[..], crate::scripts::RanAs::Native, &outputs, "p") {
-            made @ crate::scripts::Ran::Made(_) => crate::scripts::PooledScript { did: Ok(made),  checkout: cells, unkept: None },
-            failed => crate::scripts::PooledScript { did: Ok(failed),  checkout: reads::ReadList::new_in(std::alloc::Global), unkept: None },
+        let read_rows: std::vec::Vec<_> =
+            cells.iter().map(|read| (read.name(), read.answer)).collect();
+        let outputs = blaze_build_script::outputs::Outputs::read(
+            b"",
+            "/out",
+            blaze_build_script::instr::OutputLimits::DEFAULT,
+        )
+        .expect("script output reads");
+        match crate::scripts::outputs_record(
+            name,
+            &read_rows[..],
+            crate::scripts::RanAs::Native,
+            &outputs,
+            "p",
+        ) {
+            made @ crate::scripts::Ran::Made(_) => {
+                crate::scripts::PooledScript { did: Ok(made), checkout: cells, unkept: None }
+            }
+            failed => crate::scripts::PooledScript {
+                did: Ok(failed),
+                checkout: reads::ReadList::new_in(std::alloc::Global),
+                unkept: None,
+            },
         }
     }
 }
@@ -1224,34 +1698,58 @@ static TOGGLE_FAIL_SCRIPT_RUNNER: ToggleFailScriptRunner = ToggleFailScriptRunne
 #[test]
 fn held_member_does_not_stand_when_dep_scope_or_script_fails() {
     let write_workspace = |io: &TestWorld, ok: &str| {
-        write(io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"b_idle\", \"w\"]\nresolver = \"2\"\n");
-        write(io, "p/Cargo.toml", "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
+        write(
+            io,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"p\", \"b\", \"b_idle\", \"w\"]\nresolver = \"2\"\n",
+        );
+        write(
+            io,
+            "p/Cargo.toml",
+            "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n",
+        );
         write(io, "p/build.rs", "fn main() {}\n");
         write(io, "p/data/ok.txt", ok);
         write(io, "p/src/lib.rs", "pub fn from_p() -> u8 {\n    1\n}\n");
         // `b` depends on `p` and calls `p::from_p()` in a body: when `p` fails, `b/src/lib.rs`
         // enters `owed`/`moved` with unchanged `entries_of` (the `stands_below` / Piece A path).
-        write(io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n");
+        write(
+            io,
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n",
+        );
         write(io, "b/src/lib.rs", "pub fn dep_fn() -> u8 {\n    p::from_p()\n}\n");
         // `b_idle` depends on `p` without referencing it in any body: when `p` fails, none of
         // `b_idle`'s files are in `moved` (the whole-stand `stands` path).
-        write(io, "b_idle/Cargo.toml", "[package]\nname = \"b_idle\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n");
+        write(
+            io,
+            "b_idle/Cargo.toml",
+            "[package]\nname = \"b_idle\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\np = { path = \"../p\" }\n",
+        );
         write(io, "b_idle/src/lib.rs", "pub fn idle_fn() -> u8 {\n    1\n}\n");
-        write(io, "w/Cargo.toml", "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            io,
+            "w/Cargo.toml",
+            "[package]\nname = \"w\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(io, "w/src/lib.rs", "pub fn work() -> u8 {\n    1\n}\n");
     };
 
     let setup = || -> TestWorld {
         let io = TestWorld::new();
         write_workspace(&io, "ok\n");
-        let (_, cold) = crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || engine_opts(&io, opts(&io, 2, true)));
+        let (_, cold) = crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || {
+            engine_opts(&io, opts(&io, 2, true))
+        });
         assert!(cold.stored.is_some(), "cold stored");
         io
     };
 
     let run_checked = |io: &TestWorld, driver: Option<Driver>, fresh: bool| {
-        crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || checked_with_lines(io, driver, fresh))
-            .unwrap_or_else(|e| panic!("{driver:?} (fresh={fresh}) failed: {e}"))
+        crate::engine_scripts::with_runner(&TOGGLE_FAIL_SCRIPT_RUNNER, || {
+            checked_with_lines(io, driver, fresh)
+        })
+        .unwrap_or_else(|e| panic!("{driver:?} (fresh={fresh}) failed: {e}"))
     };
 
     let auto = setup();
@@ -1268,8 +1766,16 @@ fn held_member_does_not_stand_when_dep_scope_or_script_fails() {
     let (p1, p1_lines) = run_checked(&phases, Some(Driver::Phases), false);
     let (f1, f1_lines) = run_checked(&fresh_ref, Some(Driver::Phases), true);
     let (rs1, ps1) = (r1.stored.expect("r1 stored"), p1.stored.expect("p1 stored"));
-    assert_eq!(r1.members_stood, (2, 6), "step 1: w (lib+test) stood while p, b, b_idle (6 units) were visited");
-    assert_eq!(p1.members_stood, (2, 6), "step 1 (Phases): w (lib+test) stood while p, b, b_idle were visited");
+    assert_eq!(
+        r1.members_stood,
+        (2, 6),
+        "step 1: w (lib+test) stood while p, b, b_idle (6 units) were visited"
+    );
+    assert_eq!(
+        p1.members_stood,
+        (2, 6),
+        "step 1 (Phases): w (lib+test) stood while p, b, b_idle were visited"
+    );
     assert_eq!(r1.status, f1.status, "step 1: incremental status matches fresh check");
     assert_eq!(p1.status, f1.status, "step 1: Phases status matches fresh check");
     assert_eq!(rs1.root, ps1.root, "step 1: incremental root matches Phases");
@@ -1298,7 +1804,11 @@ fn held_member_does_not_stand_when_dep_scope_or_script_fails() {
     let prof2 = profile(&auto);
     assert!(prof2.contains("driver: ready"), "step 2 must run driver: ready:\n{prof2}");
     assert_eq!(r2.files.read_back, 0, "step 2: 0 outlines read back for standing p, b, b_idle");
-    assert_eq!(r2.members_stood, (6, 2), "step 2: p, b, b_idle (6 units) stand, w (2 units) visited");
+    assert_eq!(
+        r2.members_stood,
+        (6, 2),
+        "step 2: p, b, b_idle (6 units) stand, w (2 units) visited"
+    );
     assert_eq!(r2.status, p2.status, "step 2: status equals Phases");
     assert_eq!(rs2.pages.1, ps2.pages.1, "step 2: page count equals Phases");
     assert_eq!(r2_lines, p2_lines, "step 2: stdout lines equal Phases");
@@ -1312,7 +1822,11 @@ fn held_member_does_not_stand_when_dep_scope_or_script_fails() {
     write(&phases, "b_idle/src/lib.rs", edit_idle);
     let (r3, r3_lines) = run_checked(&auto, None, false);
     let (p3, p3_lines) = run_checked(&phases, Some(Driver::Phases), false);
-    assert_eq!(r3.members_stood, (6, 2), "step 3: p, b, w (6 units) stand, b_idle (2 units) visited");
+    assert_eq!(
+        r3.members_stood,
+        (6, 2),
+        "step 3: p, b, w (6 units) stand, b_idle (2 units) visited"
+    );
     assert_eq!(r3.status, p3.status, "step 3: status equals Phases");
     assert_eq!(r3_lines, p3_lines, "step 3: stdout lines equal Phases");
     assert!(
@@ -1368,7 +1882,11 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
             blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG),
         );
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-        write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(
             &io,
             "a/src/lib.rs",
@@ -1381,18 +1899,28 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
         (io, tc)
     };
 
-    let run_checked = |io: &TestWorld, tc: blaze_toolchain::ToolchainId, driver: Option<Driver>| -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
+    let run_checked = |io: &TestWorld,
+                       tc: blaze_toolchain::ToolchainId,
+                       driver: Option<Driver>|
+     -> (engine_check::Checked, std::vec::Vec<std::string::String>) {
         let mut options = opts(io, 2, false);
         options.toolchain = tc;
         options.driver = driver;
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = super::engine_check_tests::boxed(Phases::new);
         let render_storage = crate::print::RenderStorage::default();
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-        let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
-            .unwrap_or_else(|e| panic!("{driver:?} failed: {e}"));
+        let mut shown = print::Shown::new(
+            blaze_report::frame::Caps::LINES,
+            View::Person,
+            "/ws",
+            &render_storage,
+        );
+        let checked =
+            engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)
+                .unwrap_or_else(|e| panic!("{driver:?} failed: {e}"));
         let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
+        let mut lines: std::vec::Vec<std::string::String> =
+            text.lines().map(str::to_owned).collect();
         lines.pop();
         (checked, lines)
     };
@@ -1409,11 +1937,30 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
     let prof1 = profile(&ready_io);
     assert!(prof1.contains("driver: ready"), "edit 1 must stay on driver: ready:\n{prof1}");
     assert_eq!(rs1.header_shards_read, 0, "edit 1: 0 header shards read");
-    assert_eq!(r1.stages[blaze_engine::Stage::Names.index()].entered, 0, "edit 1: 0 CrateScope tasks entered");
-    assert_eq!(r1.stages[blaze_engine::Stage::Heads.index()].entered, 0, "edit 1: 0 Head tasks entered");
-    assert_eq!(r1.stages[blaze_engine::Stage::Outlines.index()].entered, 1, "edit 1: 1 FileItems task entered");
-    assert_eq!(r1.stages[blaze_engine::Stage::Lints.index()].entered, 1, "edit 1: 1 Lint task entered inside Ready");
-    assert!(r1.stages[blaze_engine::Stage::Bodies.index()].entered >= 1, "edit 1: test body checked");
+    assert_eq!(
+        r1.stages[blaze_engine::Stage::Names.index()].entered,
+        0,
+        "edit 1: 0 CrateScope tasks entered"
+    );
+    assert_eq!(
+        r1.stages[blaze_engine::Stage::Heads.index()].entered,
+        0,
+        "edit 1: 0 Head tasks entered"
+    );
+    assert_eq!(
+        r1.stages[blaze_engine::Stage::Outlines.index()].entered,
+        1,
+        "edit 1: 1 FileItems task entered"
+    );
+    assert_eq!(
+        r1.stages[blaze_engine::Stage::Lints.index()].entered,
+        1,
+        "edit 1: 1 Lint task entered inside Ready"
+    );
+    assert!(
+        r1.stages[blaze_engine::Stage::Bodies.index()].entered >= 1,
+        "edit 1: test body checked"
+    );
     assert_eq!(rs1.root, ps1.root, "edit 1: root equals Phases");
     assert_eq!(rs1.pages, ps1.pages, "edit 1: pages equal Phases");
     assert_eq!(r1_lines, p1_lines, "edit 1: stdout lines equal Phases");
@@ -1428,9 +1975,20 @@ fn test_fn_with_std_expr_macros_body_edit_stays_on_ready_and_matches_phases() {
     let prof2 = profile(&ready_io);
     assert!(prof2.contains("driver: ready"), "edit 2 must stay on driver: ready:\n{prof2}");
     assert_eq!(rs2.header_shards_read, 0, "edit 2: 0 header shards read");
-    assert_eq!(r2.stages[blaze_engine::Stage::Names.index()].entered, 0, "edit 2: 0 CrateScope tasks entered");
-    assert_eq!(r2.stages[blaze_engine::Stage::Lints.index()].entered, 1, "edit 2: 1 Lint task entered inside Ready");
-    assert!(r2.stages[blaze_engine::Stage::Bodies.index()].entered >= 1, "edit 2: helper body checked");
+    assert_eq!(
+        r2.stages[blaze_engine::Stage::Names.index()].entered,
+        0,
+        "edit 2: 0 CrateScope tasks entered"
+    );
+    assert_eq!(
+        r2.stages[blaze_engine::Stage::Lints.index()].entered,
+        1,
+        "edit 2: 1 Lint task entered inside Ready"
+    );
+    assert!(
+        r2.stages[blaze_engine::Stage::Bodies.index()].entered >= 1,
+        "edit 2: helper body checked"
+    );
     assert_eq!(rs2.root, ps2.root, "edit 2: root equals Phases");
     assert_eq!(rs2.pages, ps2.pages, "edit 2: pages equal Phases");
     assert_eq!(r2_lines, p2_lines, "edit 2: stdout lines equal Phases");
@@ -1451,7 +2009,11 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
             blaze_world::fixture::shelf(graph::TRIPLE, STD_WITH_EXPR_MACROS, SHELF_CFG),
         );
         write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"2\"\n");
-        write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(
             &io,
             "a/src/lib.rs",
@@ -1464,22 +2026,36 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
         (io, tc)
     };
 
-    let run_checked_res = |io: &TestWorld, tc: blaze_toolchain::ToolchainId, driver: Option<Driver>| -> Result<(engine_check::Checked, std::vec::Vec<std::string::String>), CliError> {
+    let run_checked_res = |io: &TestWorld,
+                           tc: blaze_toolchain::ToolchainId,
+                           driver: Option<Driver>|
+     -> Result<
+        (engine_check::Checked, std::vec::Vec<std::string::String>),
+        CliError,
+    > {
         let mut options = opts(io, 2, false);
         options.toolchain = tc;
         options.driver = driver;
         let (mut out, mut err) = (std::vec::Vec::new(), std::vec::Vec::new());
         let mut phases = super::engine_check_tests::boxed(Phases::new);
         let render_storage = crate::print::RenderStorage::default();
-        let mut shown = print::Shown::new(blaze_report::frame::Caps::LINES, View::Person, "/ws", &render_storage);
-        let checked = engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
+        let mut shown = print::Shown::new(
+            blaze_report::frame::Caps::LINES,
+            View::Person,
+            "/ws",
+            &render_storage,
+        );
+        let checked =
+            engine_check::check(io.root(), options, &mut shown, &mut phases, &mut out, &mut err)?;
         let text = std::string::String::from_utf8(out).expect("UTF-8 diagnostics");
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
+        let mut lines: std::vec::Vec<std::string::String> =
+            text.lines().map(str::to_owned).collect();
         lines.pop();
         Ok((checked, lines))
     };
 
-    let ((strict_io, strict_tc), (auto_io, auto_tc), (phases_io, phases_tc)) = (setup(103), setup(103), setup(103));
+    let ((strict_io, strict_tc), (auto_io, auto_tc), (phases_io, phases_tc)) =
+        (setup(103), setup(103), setup(103));
     let edited = "macro_rules! assert_eq {\n    ($left:expr, $right:expr) => {{\n        struct LocalMarker;\n        let _ = ($left, $right);\n    }};\n}\n\npub fn uses_shadowed() -> u32 {\n    assert_eq!(1u32, 2u32);\n    1\n}\n";
     write(&strict_io, "a/src/lib.rs", edited);
     write(&auto_io, "a/src/lib.rs", edited);
@@ -1487,17 +2063,33 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
 
     let refused = run_checked_res(&strict_io, strict_tc, Some(Driver::Ready));
     match refused {
-        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(ReadyRefused::Kind { name })))
-            if name.kind == blaze_drive::Kind::CrateScope => {}
-        Ok(_) => panic!("expected ReadyRefused::Kind(CrateScope) when editing body calling shadowed assert_eq!, got Ok"),
+        Err(CliError::EngineCheck(engine_check::EngineCheckError::ReadyRefused(
+            ReadyRefused::Kind { name },
+        ))) if name.kind == blaze_drive::Kind::CrateScope => {}
+        Ok(_) => panic!(
+            "expected ReadyRefused::Kind(CrateScope) when editing body calling shadowed assert_eq!, got Ok"
+        ),
         Err(other) => panic!("expected ReadyRefused::Kind(CrateScope), got Err: {other}"),
     }
 
-    let (auto, auto_lines) = run_checked_res(&auto_io, auto_tc, None).expect("the phase path decided by the preflight");
-    let (phases, phases_lines) = run_checked_res(&phases_io, phases_tc, Some(Driver::Phases)).expect("Driver::Phases succeeds");
-    assert!(auto.stages[blaze_engine::Stage::Names.index()].entered >= 1, "shadowed assert_eq! edit must re-enter Stage::Names");
-    assert_eq!(auto.stored.expect("auto stored").root, phases.stored.expect("phases stored").root, "Auto root equals Phases");
-    assert_eq!(auto.stored.expect("auto stored").pages, phases.stored.expect("phases stored").pages, "Auto pages equal Phases");
+    let (auto, auto_lines) =
+        run_checked_res(&auto_io, auto_tc, None).expect("the phase path decided by the preflight");
+    let (phases, phases_lines) = run_checked_res(&phases_io, phases_tc, Some(Driver::Phases))
+        .expect("Driver::Phases succeeds");
+    assert!(
+        auto.stages[blaze_engine::Stage::Names.index()].entered >= 1,
+        "shadowed assert_eq! edit must re-enter Stage::Names"
+    );
+    assert_eq!(
+        auto.stored.expect("auto stored").root,
+        phases.stored.expect("phases stored").root,
+        "Auto root equals Phases"
+    );
+    assert_eq!(
+        auto.stored.expect("auto stored").pages,
+        phases.stored.expect("phases stored").pages,
+        "Auto pages equal Phases"
+    );
     assert_eq!(auto_lines, phases_lines, "Auto stdout lines equal Phases");
 }
 
@@ -1508,9 +2100,18 @@ fn shadowed_assert_eq_macro_invalidates_crate_scope_soundly() {
 fn an_unreadable_members_record_is_a_failure_not_a_missing_one() {
     use crate::engine_members_record::MembersRefused;
     use crate::engine_ready_edit::ReadyRefused;
-    assert_eq!(ReadyRefused::Members { unit: None }.not_ready_edit(), Some(crate::engine_ready_edit::PhasesWhy::Members));
-    assert_eq!(ReadyRefused::MembersRecord(MembersRefused::Trailing { at: 9 }).not_ready_edit(), None);
+    assert_eq!(
+        ReadyRefused::Members { unit: None }.not_ready_edit(),
+        Some(crate::engine_ready_edit::PhasesWhy::Members)
+    );
+    assert_eq!(
+        ReadyRefused::MembersRecord(MembersRefused::Trailing { at: 9 }).not_ready_edit(),
+        None
+    );
     assert_eq!(ReadyRefused::MembersRecord(MembersRefused::Order { at: 3 }).not_ready_edit(), None);
     let said = ReadyRefused::MembersRecord(MembersRefused::Trailing { at: 9 }).to_string();
-    assert!(said.contains("members record") && said.contains("plan_reach"), "the refusal names the record and the place: {said}");
+    assert!(
+        said.contains("members record") && said.contains("plan_reach"),
+        "the refusal names the record and the place: {said}"
+    );
 }

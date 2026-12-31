@@ -43,15 +43,15 @@ extern crate alloc;
 use core::cmp::Ordering;
 use core::fmt;
 
+use alloc::collections::{BTreeSet, TryReserveError};
+use alloc::rc::Rc;
+use alloc::vec::Vec;
 #[cfg(test)]
 use blaze_drive::Kind;
 use blaze_drive::key::Name;
 use blaze_engine::{Planned, Stage, Task};
-use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
-use alloc::collections::{BTreeSet, TryReserveError};
-use alloc::rc::Rc;
-use alloc::vec::Vec;
 use blaze_surface::{AttrKind, FileItemsView, ItemDetail, ItemKind, Rename, WrittenVis};
+use rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 
 fn try_reserved<T>(capacity: usize) -> Result<Vec<T>, TryReserveError> {
     let mut values = Vec::new();
@@ -127,8 +127,13 @@ impl FailClosedScope {
     #[inline]
     const fn widen(self, other: FailClosedScope) -> FailClosedScope {
         match (self, other) {
-            (FailClosedScope::Crate, FailClosedScope::None | FailClosedScope::Module | FailClosedScope::Crate)
-            | (FailClosedScope::None | FailClosedScope::Module, FailClosedScope::Crate) => FailClosedScope::Crate,
+            (
+                FailClosedScope::Crate,
+                FailClosedScope::None | FailClosedScope::Module | FailClosedScope::Crate,
+            )
+            | (FailClosedScope::None | FailClosedScope::Module, FailClosedScope::Crate) => {
+                FailClosedScope::Crate
+            }
             (FailClosedScope::Module, FailClosedScope::None | FailClosedScope::Module)
             | (FailClosedScope::None, FailClosedScope::Module) => FailClosedScope::Module,
             (FailClosedScope::None, FailClosedScope::None) => FailClosedScope::None,
@@ -238,7 +243,6 @@ pub struct LazyModuleGraph {
     mod_items: Adjacency<usize>,
 }
 
-
 /// Output of [`LazyModuleGraph::solve`].
 pub struct DemandPlan {
     /// Indexed by `module_id.0`: `true` iff module is in the pulled demand frontier.
@@ -286,7 +290,7 @@ impl LazyModuleGraph {
         mod_edges_in: &[ModuleEdge],
         item_edges_in: &[ItemEdge],
     ) -> Result<LazyModuleGraph, TryReserveError> {
-        { 
+        {
             let mod_count = modules_in.len();
             let item_count = items_in.len();
 
@@ -319,21 +323,19 @@ impl LazyModuleGraph {
                 let &(key, slot) = item_id_map.get(pos)?;
                 (key == id).then_some(slot)
             };
-            let dependencies = item_edges_in.iter().filter_map(|edge| {
-                Some((lookup_item(edge.from)?, lookup_item(edge.to)?))
-            });
+            let dependencies = item_edges_in
+                .iter()
+                .filter_map(|edge| Some((lookup_item(edge.from)?, lookup_item(edge.to)?)));
             #[cfg(test)]
-            let item_rev = Adjacency::new(
-                item_count,
-                dependencies.clone().map(|(from, to)| (to, from)),
-                0,
-            )?;
+            let item_rev =
+                Adjacency::new(item_count, dependencies.clone().map(|(from, to)| (to, from)), 0)?;
             let item_fwd = Adjacency::new(item_count, dependencies, 0)?;
             let mod_items = Adjacency::new(
                 mod_count,
-                items.iter().enumerate().filter_map(|(idx, item)| {
-                    Some((usize::try_from(item.module_id.0).ok()?, idx))
-                }),
+                items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, item)| Some((usize::try_from(item.module_id.0).ok()?, idx))),
                 0,
             )?;
 
@@ -361,26 +363,26 @@ impl LazyModuleGraph {
     /// is incomplete, keep all modules. Allocation failures are returned to the caller.
     pub fn solve(&self, demand: DemandMode) -> Result<DemandPlan, TryReserveError> {
         match demand {
-            DemandMode::AllWorkspace => {
-                Ok(DemandPlan {
-                    #[cfg(test)]
-                    pulled_modules: try_filled(true, self.modules.len())?,
-                    #[cfg(test)]
-                    pulled_items: try_filled(true, self.items.len())?,
-                    #[cfg(test)]
-                    pulled_module_files: sorted_names(self.modules.iter().map(|m| m.file_name)),
-                    skipped_module_files: Vec::new(),
-                    #[cfg(test)]
-                    pulled_head_names: sorted_names(self.items.iter().filter_map(|item| item.head_name)),
-                    counts: LazyDemandCounts {
-                        lazy_modules_pulled: u32::try_from(self.modules.len()).unwrap_or(u32::MAX),
-                        lazy_modules_skipped: 0,
-                        lazy_heads_skipped: 0,
-                        fail_closed_globs: 0,
-                        fail_closed_macros: 0,
-                    },
-                })
-            }
+            DemandMode::AllWorkspace => Ok(DemandPlan {
+                #[cfg(test)]
+                pulled_modules: try_filled(true, self.modules.len())?,
+                #[cfg(test)]
+                pulled_items: try_filled(true, self.items.len())?,
+                #[cfg(test)]
+                pulled_module_files: sorted_names(self.modules.iter().map(|m| m.file_name)),
+                skipped_module_files: Vec::new(),
+                #[cfg(test)]
+                pulled_head_names: sorted_names(
+                    self.items.iter().filter_map(|item| item.head_name),
+                ),
+                counts: LazyDemandCounts {
+                    lazy_modules_pulled: u32::try_from(self.modules.len()).unwrap_or(u32::MAX),
+                    lazy_modules_skipped: 0,
+                    lazy_heads_skipped: 0,
+                    fail_closed_globs: 0,
+                    fail_closed_macros: 0,
+                },
+            }),
             DemandMode::ReachableFromEntry => match self.solve_reachable() {
                 Ok(plan) => Ok(plan),
                 Err(ReachabilityError::Incomplete) => self.solve(DemandMode::AllWorkspace),
@@ -417,7 +419,9 @@ impl LazyModuleGraph {
             for (idx, item) in self.items.iter().enumerate() {
                 if item.is_entry_root || item.is_soundness_root {
                     enqueue_once(idx, &mut pulled_items, &mut item_queue)?;
-                    let Ok(m) = usize::try_from(item.module_id.0) else { return Err(ReachabilityError::Incomplete) };
+                    let Ok(m) = usize::try_from(item.module_id.0) else {
+                        return Err(ReachabilityError::Incomplete);
+                    };
                     enqueue_once(m, &mut pulled_modules, &mut mod_queue)?;
                 }
             }
@@ -430,13 +434,19 @@ impl LazyModuleGraph {
             let mut mod_head = 0usize;
             let mut glob_head = 0usize;
             let mut item_head = 0usize;
-            while item_head < item_queue.len() || mod_head < mod_queue.len() || glob_head < glob_queue.len() {
+            while item_head < item_queue.len()
+                || mod_head < mod_queue.len()
+                || glob_head < glob_queue.len()
+            {
                 while let Some(&u) = item_queue.get(item_head) {
                     item_head = item_head.saturating_add(1);
                     let item = self.items.get(u).ok_or(ReachabilityError::Incomplete)?;
-                    let Ok(m) = usize::try_from(item.module_id.0) else { return Err(ReachabilityError::Incomplete) };
+                    let Ok(m) = usize::try_from(item.module_id.0) else {
+                        return Err(ReachabilityError::Incomplete);
+                    };
                     enqueue_once(m, &mut pulled_modules, &mut mod_queue)?;
-                    if item.fail_closed_mod && enqueue_once(m, &mut glob_expanded, &mut glob_queue)? {
+                    if item.fail_closed_mod && enqueue_once(m, &mut glob_expanded, &mut glob_queue)?
+                    {
                         fail_closed_macros = fail_closed_macros.saturating_add(1);
                     }
                     for &v in self.item_fwd.row(u) {
@@ -457,7 +467,8 @@ impl LazyModuleGraph {
                         FailClosedScope::Crate => {
                             fail_closed_macros = fail_closed_macros.saturating_add(1);
                             let lo = self.crate_mods.partition_point(|&(id, _)| id < spec.crate_id);
-                            let expanded = crate_expanded.get_mut(lo).ok_or(ReachabilityError::Incomplete)?;
+                            let expanded =
+                                crate_expanded.get_mut(lo).ok_or(ReachabilityError::Incomplete)?;
                             if !*expanded {
                                 *expanded = true;
                                 for &(id, cm) in self.crate_mods.iter().skip(lo) {
@@ -517,13 +528,19 @@ impl LazyModuleGraph {
             skipped_module_files.dedup();
 
             #[cfg(test)]
-            let pulled_module_files = sorted_names(self.modules.iter()
-                .zip(pulled_modules.iter())
-                .filter_map(|(m, &pulled)| pulled.then_some(m.file_name)));
+            let pulled_module_files = sorted_names(
+                self.modules
+                    .iter()
+                    .zip(pulled_modules.iter())
+                    .filter_map(|(m, &pulled)| pulled.then_some(m.file_name)),
+            );
             #[cfg(test)]
-            let pulled_head_names = sorted_names(self.items.iter()
-                .zip(pulled_items.iter())
-                .filter_map(|(item, &pulled)| pulled.then_some(item.head_name).flatten()));
+            let pulled_head_names = sorted_names(
+                self.items
+                    .iter()
+                    .zip(pulled_items.iter())
+                    .filter_map(|(item, &pulled)| pulled.then_some(item.head_name).flatten()),
+            );
 
             Ok(DemandPlan {
                 #[cfg(test)]
@@ -549,11 +566,8 @@ impl LazyModuleGraph {
     /// Computes the exact reverse dependency cone `Cone_G(Δ)` for edited items in
     /// `O(|Cone_G(Δ)|)` time — strictly independent of `|C|` and `|F|`.
     #[cfg(test)]
-    pub fn incremental_cone(
-        &self,
-        edited: &[ItemId],
-    ) -> Result<Vec<ItemId>, TryReserveError> {
-        { 
+    pub fn incremental_cone(&self, edited: &[ItemId]) -> Result<Vec<ItemId>, TryReserveError> {
+        {
             let item_count = self.items.len();
             if !self.complete {
                 // Even a conservative cone is a sorted set of item IDs.
@@ -612,7 +626,7 @@ pub fn filter_planned_by_demand(
     plan: &DemandPlan,
     planned: &[Planned],
 ) -> Result<(Vec<Planned>, u32), TryReserveError> {
-    let buffer = {  try_reserved::<_>(planned.len())? };
+    let buffer = { try_reserved::<_>(planned.len())? };
     let mut kept = buffer;
     let mut skipped_heads = 0u32;
     for &task in planned.iter() {
@@ -622,7 +636,9 @@ pub fn filter_planned_by_demand(
             skipped_heads = skipped_heads.saturating_add(1);
             continue;
         }
-        {  kept.push(task); }
+        {
+            kept.push(task);
+        }
     }
     Ok((kept, skipped_heads))
 }
@@ -689,7 +705,9 @@ where
                 head_count: f.sig_count,
             });
         }
-        let Ok(graph) = LazyModuleGraph::build(specs.as_slice(), &[], &[], &[]) else { return None };
+        let Ok(graph) = LazyModuleGraph::build(specs.as_slice(), &[], &[], &[]) else {
+            return None;
+        };
         let Ok(plan) = graph.solve(DemandMode::AllWorkspace) else { return None };
         return Some(plan);
     }
@@ -781,7 +799,12 @@ where
                 // An absent child makes even a fully traversed CSR incomplete.
                 return None;
             };
-            push_module_edge(idx, by_file_name.get(pos)?.1, EdgeKind::SubmoduleDecl, &mut mod_edges)?;
+            push_module_edge(
+                idx,
+                by_file_name.get(pos)?.1,
+                EdgeKind::SubmoduleDecl,
+                &mut mod_edges,
+            )?;
         }
 
         let mut needs_attr_check = false;
@@ -819,15 +842,23 @@ where
                 ItemDetail::Const { body_holds_items: false } if item.name.is_none() => {
                     has_soundness_root = true;
                 }
-                ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union
-                | ItemDetail::Trait | ItemDetail::TraitAlias | ItemDetail::TypeAlias
+                ItemDetail::Struct
+                | ItemDetail::Enum
+                | ItemDetail::Union
+                | ItemDetail::Trait
+                | ItemDetail::TraitAlias
+                | ItemDetail::TypeAlias
                 | ItemDetail::Fn { body_holds_items: false }
                 | ItemDetail::Const { body_holds_items: false }
                 | ItemDetail::Static { body_holds_items: false }
                 | ItemDetail::MacroRules { exported: false }
-                | ItemDetail::Mod { .. } | ItemDetail::Use { .. }
-                | ItemDetail::ExternCrate { .. } | ItemDetail::ExternBlock { .. }
-                | ItemDetail::MacroDef | ItemDetail::Variant { .. } | ItemDetail::Field { .. } => {}
+                | ItemDetail::Mod { .. }
+                | ItemDetail::Use { .. }
+                | ItemDetail::ExternCrate { .. }
+                | ItemDetail::ExternBlock { .. }
+                | ItemDetail::MacroDef
+                | ItemDetail::Variant { .. }
+                | ItemDetail::Field { .. } => {}
             }
             if !has_soundness_root {
                 for attr in f.view.attrs(&item) {
@@ -855,15 +886,20 @@ where
                 let item = entry.item;
                 if needs_attr_check {
                     for attr in f.view.attrs(&item) {
-                        if !attr.inner && !matches!(attr.kind, AttrKind::Doc | AttrKind::Cfg)
-                            && try_attr_requires_eager_pull(item.checked_in_file(attr.range)?.get(text)?)?
+                        if !attr.inner
+                            && !matches!(attr.kind, AttrKind::Doc | AttrKind::Cfg)
+                            && try_attr_requires_eager_pull(
+                                item.checked_in_file(attr.range)?.get(text)?,
+                            )?
                         {
                             has_soundness_root = true;
                             break;
                         }
                     }
                 }
-                if !has_soundness_root && !has_foreign_implicit_impl && item.kind() == ItemKind::Impl
+                if !has_soundness_root
+                    && !has_foreign_implicit_impl
+                    && item.kind() == ItemKind::Impl
                 {
                     let sig = item.checked_in_file(item.signature)?.get(text)?;
                     if impl_header_needs_eager_pull(sig, &local_types)? {
@@ -947,7 +983,8 @@ where
                         };
                         let mut is_macro_use = false;
                         for attr in f.view.attrs(&item) {
-                            if !attr.inner && !matches!(attr.kind, AttrKind::Doc | AttrKind::Cfg)
+                            if !attr.inner
+                                && !matches!(attr.kind, AttrKind::Doc | AttrKind::Cfg)
                                 && attr_is_macro_use(item.checked_in_file(attr.range)?.get(text)?)?
                             {
                                 is_macro_use = true;
@@ -956,7 +993,8 @@ where
                         }
                         let mut matched_any = false;
                         for (ci, &child_name) in f.child_files.iter().enumerate() {
-                            let Ok(pos) = by_file_name.binary_search_by_key(&child_name, |&(nm, _)| nm)
+                            let Ok(pos) =
+                                by_file_name.binary_search_by_key(&child_name, |&(nm, _)| nm)
                             else {
                                 continue;
                             };
@@ -974,19 +1012,30 @@ where
                                     local_mod_map.push((mod_name, child_idx));
                                 }
                                 if is_macro_use {
-                                    push_module_edge(idx, child_idx, EdgeKind::MacroCall, &mut mod_edges)?;
+                                    push_module_edge(
+                                        idx,
+                                        child_idx,
+                                        EdgeKind::MacroCall,
+                                        &mut mod_edges,
+                                    )?;
                                     enqueue_module(child_idx, &mut pulled, &mut queue)?;
                                     enqueue_module(child_idx, &mut glob_expanded, &mut glob_queue)?;
                                 }
                             }
                         }
                         if !matched_any && !mod_name.is_empty() {
-                            let candidates = range_in_sorted_by_key(mod_by_stem.as_slice(), mod_name);
+                            let candidates =
+                                range_in_sorted_by_key(mod_by_stem.as_slice(), mod_name);
                             for &(_, cand) in candidates {
                                 if files.get(cand)?.crate_id == f.crate_id {
                                     local_mod_map.push((mod_name, cand));
                                     if is_macro_use {
-                                        push_module_edge(idx, cand, EdgeKind::MacroCall, &mut mod_edges)?;
+                                        push_module_edge(
+                                            idx,
+                                            cand,
+                                            EdgeKind::MacroCall,
+                                            &mut mod_edges,
+                                        )?;
                                         enqueue_module(cand, &mut pulled, &mut queue)?;
                                         enqueue_module(cand, &mut glob_expanded, &mut glob_queue)?;
                                     }
@@ -997,15 +1046,19 @@ where
                     ItemDetail::ExternCrate { rename } => {
                         let ext_name = strip_raw_prefix(entry.name);
                         let alias_name = match rename {
-                            Rename::To(r) => Some(strip_raw_prefix(item.checked_in_file(r)?.get(text)?)),
+                            Rename::To(r) => {
+                                Some(strip_raw_prefix(item.checked_in_file(r)?.get(text)?))
+                            }
                             Rename::Same | Rename::Underscore => None,
                         };
-                        let roots = range_in_sorted_by_key(crate_roots_by_name.as_slice(), ext_name);
+                        let roots =
+                            range_in_sorted_by_key(crate_roots_by_name.as_slice(), ext_name);
                         if let Some(alias) = alias_name.filter(|name| !name.is_empty()) {
                             if local_crate_aliases.try_reserve(roots.len()).is_err() {
                                 return None;
                             }
-                            local_crate_aliases.extend(roots.iter().map(|&(_, root_idx)| (alias, root_idx)));
+                            local_crate_aliases
+                                .extend(roots.iter().map(|&(_, root_idx)| (alias, root_idx)));
                         }
                         for &(_, root_idx) in roots {
                             push_module_edge(idx, root_idx, EdgeKind::ExternCrate, &mut mod_edges)?;
@@ -1013,13 +1066,25 @@ where
                         }
                     }
                     ItemDetail::Mod { inline: true, .. }
-                    | ItemDetail::Fn { .. } | ItemDetail::Struct | ItemDetail::Enum
-                    | ItemDetail::Union | ItemDetail::Trait | ItemDetail::TraitAlias
-                    | ItemDetail::Impl | ItemDetail::Const { .. } | ItemDetail::Static { .. }
-                    | ItemDetail::TypeAlias | ItemDetail::Use { .. } | ItemDetail::ExternBlock { .. }
-                    | ItemDetail::MacroRules { .. } | ItemDetail::MacroDef | ItemDetail::MacroCall { .. }
-                    | ItemDetail::Variant { .. } | ItemDetail::Field { .. }
-                    | ItemDetail::Error | ItemDetail::Unhandled { .. } => {}
+                    | ItemDetail::Fn { .. }
+                    | ItemDetail::Struct
+                    | ItemDetail::Enum
+                    | ItemDetail::Union
+                    | ItemDetail::Trait
+                    | ItemDetail::TraitAlias
+                    | ItemDetail::Impl
+                    | ItemDetail::Const { .. }
+                    | ItemDetail::Static { .. }
+                    | ItemDetail::TypeAlias
+                    | ItemDetail::Use { .. }
+                    | ItemDetail::ExternBlock { .. }
+                    | ItemDetail::MacroRules { .. }
+                    | ItemDetail::MacroDef
+                    | ItemDetail::MacroCall { .. }
+                    | ItemDetail::Variant { .. }
+                    | ItemDetail::Field { .. }
+                    | ItemDetail::Error
+                    | ItemDetail::Unhandled { .. } => {}
                 }
             }
 
@@ -1037,10 +1102,8 @@ where
                 let item = entry.item;
                 if matches!(item.detail, ItemDetail::Use { .. }) {
                     let use_slice = item.range.get(text)?;
-                    let is_reexport = !matches!(
-                        item.visibility,
-                        WrittenVis::Private | WrittenVis::SelfOnly
-                    );
+                    let is_reexport =
+                        !matches!(item.visibility, WrittenVis::Private | WrittenVis::SelfOnly);
                     let mut use_paths = scratch::<UsePathRef<'a>>(0)?;
                     parse_use_paths(use_slice, &mut use_paths)?;
                     for path_ref in use_paths {
@@ -1076,10 +1139,16 @@ where
                                 let spec = specs.get_mut(idx)?;
                                 spec.fail_closed = spec.fail_closed.widen(FailClosedScope::Crate);
                                 enqueue_module(idx, &mut glob_expanded, &mut glob_queue)?;
-                                for &(_, root_idx) in
-                                    range_in_sorted_by_u32(crate_root_by_id.as_slice(), f.crate_id.0)
-                                {
-                                    push_module_edge(idx, root_idx, EdgeKind::GlobImport, &mut mod_edges)?;
+                                for &(_, root_idx) in range_in_sorted_by_u32(
+                                    crate_root_by_id.as_slice(),
+                                    f.crate_id.0,
+                                ) {
+                                    push_module_edge(
+                                        idx,
+                                        root_idx,
+                                        EdgeKind::GlobImport,
+                                        &mut mod_edges,
+                                    )?;
                                     enqueue_module(root_idx, &mut pulled, &mut queue)?;
                                     enqueue_module(root_idx, &mut glob_expanded, &mut glob_queue)?;
                                 }
@@ -1092,24 +1161,51 @@ where
                                 let segments: Rc<[&str]> = path_ref.segments.into();
                                 let before = reexports.len();
                                 if let Some(target_mod) = path_ref.first_non_kw_mod {
-                                    let children = range_in_sorted_by_key(local_mod_map.as_slice(), target_mod);
-                                    let roots = range_in_sorted_by_key(crate_roots_by_name.as_slice(), target_mod);
-                                    let aliases = range_in_sorted_by_key(local_crate_aliases.as_slice(), target_mod);
-                                    let count = children.len().checked_add(aliases.len())?.checked_add(roots.len())?;
+                                    let children = range_in_sorted_by_key(
+                                        local_mod_map.as_slice(),
+                                        target_mod,
+                                    );
+                                    let roots = range_in_sorted_by_key(
+                                        crate_roots_by_name.as_slice(),
+                                        target_mod,
+                                    );
+                                    let aliases = range_in_sorted_by_key(
+                                        local_crate_aliases.as_slice(),
+                                        target_mod,
+                                    );
+                                    let count = children
+                                        .len()
+                                        .checked_add(aliases.len())?
+                                        .checked_add(roots.len())?;
                                     if reexports.try_reserve(count).is_err() {
                                         return None;
                                     }
-                                    for &(_, target) in children.iter().chain(aliases.iter()).chain(roots.iter()) {
-                                        reexports.push((idx, exported, Some(target), Rc::clone(&segments)));
+                                    for &(_, target) in
+                                        children.iter().chain(aliases.iter()).chain(roots.iter())
+                                    {
+                                        reexports.push((
+                                            idx,
+                                            exported,
+                                            Some(target),
+                                            Rc::clone(&segments),
+                                        ));
                                     }
                                 }
                                 if reexports.len() == before {
-                                    let children = range_in_sorted_by_key(local_mod_map.as_slice(), path_ref.leaf);
+                                    let children = range_in_sorted_by_key(
+                                        local_mod_map.as_slice(),
+                                        path_ref.leaf,
+                                    );
                                     if reexports.try_reserve(children.len().max(1)).is_err() {
                                         return None;
                                     }
                                     for &(_, child_idx) in children {
-                                        reexports.push((idx, exported, Some(child_idx), Rc::clone(&segments)));
+                                        reexports.push((
+                                            idx,
+                                            exported,
+                                            Some(child_idx),
+                                            Rc::clone(&segments),
+                                        ));
                                     }
                                 }
                                 if reexports.len() == before {
@@ -1124,18 +1220,37 @@ where
                             for &seg in path_ref.segments.iter() {
                                 let inserted = mentioned_idents.insert(seg);
                                 mentions_dirty |= inserted;
-                                for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), seg) {
-                                    push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
+                                for &(_, root_idx) in
+                                    range_in_sorted_by_key(local_crate_aliases.as_slice(), seg)
+                                {
+                                    push_module_edge(
+                                        idx,
+                                        root_idx,
+                                        EdgeKind::ExplicitUse,
+                                        &mut mod_edges,
+                                    )?;
                                     enqueue_module(root_idx, &mut pulled, &mut queue)?;
                                 }
                                 for &(_, root_idx) in
                                     range_in_sorted_by_key(crate_roots_by_name.as_slice(), seg)
                                 {
-                                    push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
+                                    push_module_edge(
+                                        idx,
+                                        root_idx,
+                                        EdgeKind::ExplicitUse,
+                                        &mut mod_edges,
+                                    )?;
                                     enqueue_module(root_idx, &mut pulled, &mut queue)?;
                                 }
-                                for &(_, child_idx) in range_in_sorted_by_key(local_mod_map.as_slice(), seg) {
-                                    push_module_edge(idx, child_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
+                                for &(_, child_idx) in
+                                    range_in_sorted_by_key(local_mod_map.as_slice(), seg)
+                                {
+                                    push_module_edge(
+                                        idx,
+                                        child_idx,
+                                        EdgeKind::ExplicitUse,
+                                        &mut mod_edges,
+                                    )?;
                                     enqueue_module(child_idx, &mut pulled, &mut queue)?;
                                 }
                             }
@@ -1172,7 +1287,9 @@ where
                     for &ident in ident_scratch.iter() {
                         let inserted = mentioned_idents.insert(ident);
                         mentions_dirty |= inserted;
-                        for &(_, root_idx) in range_in_sorted_by_key(local_crate_aliases.as_slice(), ident) {
+                        for &(_, root_idx) in
+                            range_in_sorted_by_key(local_crate_aliases.as_slice(), ident)
+                        {
                             push_module_edge(idx, root_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
                             enqueue_module(root_idx, &mut pulled, &mut queue)?;
                         }
@@ -1196,10 +1313,16 @@ where
                             spec.fail_closed = spec.fail_closed.widen(scope);
                             enqueue_module(idx, &mut glob_expanded, &mut glob_queue)?;
                             if scope == FailClosedScope::Crate {
-                                for &(_, root_idx) in
-                                    range_in_sorted_by_u32(crate_root_by_id.as_slice(), f.crate_id.0)
-                                {
-                                    push_module_edge(idx, root_idx, EdgeKind::MacroCall, &mut mod_edges)?;
+                                for &(_, root_idx) in range_in_sorted_by_u32(
+                                    crate_root_by_id.as_slice(),
+                                    f.crate_id.0,
+                                ) {
+                                    push_module_edge(
+                                        idx,
+                                        root_idx,
+                                        EdgeKind::MacroCall,
+                                        &mut mod_edges,
+                                    )?;
                                     enqueue_module(root_idx, &mut pulled, &mut queue)?;
                                     enqueue_module(root_idx, &mut glob_expanded, &mut glob_queue)?;
                                 }
@@ -1269,7 +1392,12 @@ where
             for &(owner_idx, exported_ident, target_idx, ref segs) in reexports.iter() {
                 if mentioned_idents.contains(exported_ident) {
                     if let Some(target_idx) = target_idx {
-                        push_module_edge(owner_idx, target_idx, EdgeKind::ExplicitUse, &mut mod_edges)?;
+                        push_module_edge(
+                            owner_idx,
+                            target_idx,
+                            EdgeKind::ExplicitUse,
+                            &mut mod_edges,
+                        )?;
                         enqueue_module(target_idx, &mut pulled, &mut queue)?;
                     }
                     for &seg in segs.iter() {
@@ -1282,7 +1410,9 @@ where
     }
 
     // Solve the unified CSR `LazyModuleGraph` to produce the canonical `DemandPlan`!
-    let Ok(graph) = LazyModuleGraph::build(specs.as_slice(), &[], mod_edges.as_slice(), &[]) else { return None };
+    let Ok(graph) = LazyModuleGraph::build(specs.as_slice(), &[], mod_edges.as_slice(), &[]) else {
+        return None;
+    };
     let Ok(plan) = graph.solve(DemandMode::ReachableFromEntry) else { return None };
     Some(plan)
 }
@@ -1299,7 +1429,7 @@ fn push_module_edge(
     from: usize,
     to: usize,
     kind: EdgeKind,
-    edges: &mut Vec<ModuleEdge>
+    edges: &mut Vec<ModuleEdge>,
 ) -> Option<()> {
     if u32::try_from(edges.len().checked_add(1)?).is_err() {
         return None;
@@ -1328,7 +1458,7 @@ fn pull_glob_targets<'a>(
     glob_expanded: &mut [bool],
     queue: &mut Vec<usize>,
     glob_queue: &mut Vec<usize>,
-    mod_edges: &mut Vec<ModuleEdge>
+    mod_edges: &mut Vec<ModuleEdge>,
 ) -> Option<bool> {
     let mut hit = false;
     let leaf = path_ref.leaf;
@@ -1490,7 +1620,6 @@ pub struct StreamingCoordinator {
     metrics: StreamingMetrics,
 }
 
-
 impl StreamingCoordinator {
     /// Constructs a barrierless [`StreamingCoordinator`] in `O((V + E) log(V + 1))`, mapping arbitrary
     /// [`WorkUnitId`]s cleanly and computing bottom-up critical-path heights for LPT dispatch.
@@ -1505,7 +1634,7 @@ impl StreamingCoordinator {
                 return Err(CycleError::InvalidGraph);
             }
         }
-        { 
+        {
             let units = units_in.to_vec();
 
             let mut id_to_slot = try_reserved::<_>(n)?;
@@ -1554,7 +1683,9 @@ impl StreamingCoordinator {
             while let Some(&u) = topo.get(head) {
                 head = head.saturating_add(1);
                 for &v_u32 in forward.row(u) {
-                    let Ok(v) = usize::try_from(v_u32) else { return Err(CycleError::InvalidGraph) };
+                    let Ok(v) = usize::try_from(v_u32) else {
+                        return Err(CycleError::InvalidGraph);
+                    };
                     let degree = deg_copy.get_mut(v).ok_or(CycleError::InvalidGraph)?;
                     *degree = degree.checked_sub(1).ok_or(CycleError::InvalidGraph)?;
                     if *degree == 0 {
@@ -1570,8 +1701,11 @@ impl StreamingCoordinator {
             for &u in topo.iter().rev() {
                 let mut max_child = 0u64;
                 for &child in forward.row(u) {
-                    let Ok(v) = usize::try_from(child) else { return Err(CycleError::InvalidGraph) };
-                    max_child = max_child.max(*critical_height.get(v).ok_or(CycleError::InvalidGraph)?);
+                    let Ok(v) = usize::try_from(child) else {
+                        return Err(CycleError::InvalidGraph);
+                    };
+                    max_child =
+                        max_child.max(*critical_height.get(v).ok_or(CycleError::InvalidGraph)?);
                 }
                 let weight = units.get(u).ok_or(CycleError::InvalidGraph)?.weight;
                 *critical_height.get_mut(u).ok_or(CycleError::InvalidGraph)? =
@@ -1603,7 +1737,8 @@ impl StreamingCoordinator {
 
             for idx in 0..n {
                 if coord.remaining_deps.get(idx) == Some(&0) {
-                    *coord.statuses.get_mut(idx).ok_or(CycleError::InvalidGraph)? = UnitStatus::Ready;
+                    *coord.statuses.get_mut(idx).ok_or(CycleError::InvalidGraph)? =
+                        UnitStatus::Ready;
                     let Ok(slot) = u32::try_from(idx) else { return Err(CycleError::InvalidGraph) };
                     coord.heap_push(slot);
                 }
@@ -1674,7 +1809,8 @@ impl StreamingCoordinator {
         if first.is_none() {
             *first = Some(now_ns);
         }
-        let has_earlier_unfinished = self.unfinished_by_stage.iter().take(si).any(|&count| count > 0);
+        let has_earlier_unfinished =
+            self.unfinished_by_stage.iter().take(si).any(|&count| count > 0);
         if has_earlier_unfinished {
             self.metrics.overlap_events = self.metrics.overlap_events.saturating_add(1);
         }
@@ -1683,7 +1819,13 @@ impl StreamingCoordinator {
     /// Marks `id` complete with `cpu_ns` work at wall timestamp `now_ns`, immediately waking all
     /// newly ready downstream consumers (`Names -> Heads`, `Heads -> Bodies`) into the shared LPT
     /// ready heap. Calls `wake` once per newly ready consumer.
-    pub fn complete(&mut self, id: WorkUnitId, cpu_ns: u64, now_ns: u64, mut wake: impl FnMut(WorkUnitId)) {
+    pub fn complete(
+        &mut self,
+        id: WorkUnitId,
+        cpu_ns: u64,
+        now_ns: u64,
+        mut wake: impl FnMut(WorkUnitId),
+    ) {
         let Some(u) = self.slot_of(id) else {
             return;
         };
@@ -1742,7 +1884,8 @@ impl StreamingCoordinator {
         let (Some(ua), Some(ub)) = (self.units.get(ai), self.units.get(bi)) else {
             return a.cmp(&b);
         };
-        self.critical_height.get(ai)
+        self.critical_height
+            .get(ai)
             .cmp(&self.critical_height.get(bi))
             .then_with(|| ua.weight.cmp(&ub.weight))
             .then_with(|| ua.stage.priority_rank().cmp(&ub.stage.priority_rank()))
@@ -1752,7 +1895,9 @@ impl StreamingCoordinator {
     }
 
     fn heap_push(&mut self, slot: u32) {
-        {  self.ready_heap.push(slot); }
+        {
+            self.ready_heap.push(slot);
+        }
         let mut idx = self.ready_heap.len().saturating_sub(1);
         while idx > 0 {
             let parent = idx.saturating_sub(1) / 2;
@@ -1827,11 +1972,10 @@ pub struct LiveStreamingSession {
     bodies_while_upstream_pending: u32,
 }
 
-
 impl LiveStreamingSession {
     /// Builds a live item-granular [`StreamingCoordinator`] over `planned` tasks.
     pub fn from_planned(planned: &[Planned]) -> Result<Self, LivePlanError> {
-        { 
+        {
             let mut units = Vec::<WorkUnit>::new();
             let mut name_to_unit = Vec::<(Name, WorkUnitId)>::new();
             let mut file_heads = Vec::<(Name, WorkUnitId)>::new();
@@ -1872,7 +2016,9 @@ impl LiveStreamingSession {
             for &(file, body_uid) in file_bodies.iter() {
                 let lo = file_heads.partition_point(|&(f, _)| f < file);
                 let hi = file_heads.partition_point(|&(f, _)| f <= file);
-                if let Some(&(_, first_head)) = file_heads.get(lo..hi).and_then(|heads| heads.first()) {
+                if let Some(&(_, first_head)) =
+                    file_heads.get(lo..hi).and_then(|heads| heads.first())
+                {
                     edges.push(WorkEdge { from: first_head, to: body_uid });
                 }
             }
@@ -1944,9 +2090,8 @@ impl LiveStreamingSession {
     /// pending), combined with coordinator-observed item-level cross-stage overlap events.
     #[inline]
     pub fn total_overlap_waves(&self) -> u32 {
-        let waves = self
-            .heads_while_names_pending
-            .saturating_add(self.bodies_while_upstream_pending);
+        let waves =
+            self.heads_while_names_pending.saturating_add(self.bodies_while_upstream_pending);
         let item_overlaps = self.coord.metrics().overlap_events;
         waves.max(u32::from(item_overlaps > 0))
     }
@@ -2008,7 +2153,7 @@ pub fn format_profile_line(
 fn enqueue_once(
     slot: usize,
     seen: &mut [bool],
-    queue: &mut Vec<usize>
+    queue: &mut Vec<usize>,
 ) -> Result<bool, ReachabilityError> {
     let flag = seen.get_mut(slot).ok_or(ReachabilityError::Incomplete)?;
     if *flag {
@@ -2025,14 +2170,13 @@ struct Adjacency<T> {
     values: Vec<T>,
 }
 
-
 impl<T: Copy> Adjacency<T> {
     fn new(
         rows: usize,
         edges: impl Iterator<Item = (usize, T)> + Clone,
         empty: T,
     ) -> Result<Self, TryReserveError> {
-        { 
+        {
             let mut cursor = try_filled(0usize, rows)?;
             for (from, _) in edges.clone() {
                 if let Some(count) = cursor.get_mut(from) {
@@ -2057,10 +2201,7 @@ impl<T: Copy> Adjacency<T> {
                     }
                 }
             }
-            Ok(Self {
-                offsets: offsets,
-                values: values,
-            })
+            Ok(Self { offsets: offsets, values: values })
         }
     }
 
@@ -2133,11 +2274,39 @@ fn path_matches_mod_ident(child_path: &str, mod_ident: &str) -> bool {
 fn is_rust_keyword(ident: &str) -> bool {
     matches!(
         ident,
-        "fn" | "let" | "mut" | "if" | "else" | "match" | "for" | "while" | "loop"
-            | "return" | "pub" | "crate" | "self" | "super" | "in" | "as" | "where"
-            | "struct" | "enum" | "impl" | "trait" | "const" | "static"
-            | "type" | "mod" | "use" | "move" | "ref" | "true" | "false" | "unsafe"
-            | "break" | "continue" | "extern"
+        "fn" | "let"
+            | "mut"
+            | "if"
+            | "else"
+            | "match"
+            | "for"
+            | "while"
+            | "loop"
+            | "return"
+            | "pub"
+            | "crate"
+            | "self"
+            | "super"
+            | "in"
+            | "as"
+            | "where"
+            | "struct"
+            | "enum"
+            | "impl"
+            | "trait"
+            | "const"
+            | "static"
+            | "type"
+            | "mod"
+            | "use"
+            | "move"
+            | "ref"
+            | "true"
+            | "false"
+            | "unsafe"
+            | "break"
+            | "continue"
+            | "extern"
     )
 }
 
@@ -2150,10 +2319,30 @@ fn is_passive_builtin_attr(name: &str, multi_seg: bool) -> bool {
     }
     matches!(
         name,
-        "allow" | "warn" | "deny" | "forbid" | "expect" | "doc" | "cfg" | "repr" | "inline"
-            | "cold" | "must_use" | "track_caller" | "deprecated" | "non_exhaustive"
-            | "automatically_derived" | "target_feature" | "path" | "ignore" | "should_panic"
-            | "test" | "bench" | "feature" | "recursion_limit" | "type_length_limit"
+        "allow"
+            | "warn"
+            | "deny"
+            | "forbid"
+            | "expect"
+            | "doc"
+            | "cfg"
+            | "repr"
+            | "inline"
+            | "cold"
+            | "must_use"
+            | "track_caller"
+            | "deprecated"
+            | "non_exhaustive"
+            | "automatically_derived"
+            | "target_feature"
+            | "path"
+            | "ignore"
+            | "should_panic"
+            | "test"
+            | "bench"
+            | "feature"
+            | "recursion_limit"
+            | "type_length_limit"
     )
 }
 
@@ -2162,8 +2351,7 @@ fn is_passive_builtin_attr(name: &str, multi_seg: bool) -> bool {
 fn is_builtin_derive(name: &str) -> bool {
     matches!(
         name,
-        "Clone" | "Copy" | "Debug" | "Default" | "Eq" | "Hash" | "Ord" | "PartialEq"
-            | "PartialOrd"
+        "Clone" | "Copy" | "Debug" | "Default" | "Eq" | "Hash" | "Ord" | "PartialEq" | "PartialOrd"
     )
 }
 
@@ -2172,19 +2360,43 @@ fn is_builtin_derive(name: &str) -> bool {
 fn is_builtin_safe_macro(name: &str) -> bool {
     matches!(
         name,
-        "assert" | "assert_eq" | "assert_ne" | "debug_assert" | "debug_assert_eq"
-            | "debug_assert_ne" | "cfg" | "column" | "compile_error" | "concat" | "dbg"
-            | "env" | "eprint" | "eprintln" | "file" | "format" | "format_args"
-            | "include_bytes" | "include_str" | "line" | "matches" | "module_path"
-            | "option_env" | "panic" | "print" | "println" | "stringify" | "todo"
-            | "unimplemented" | "unreachable" | "vec" | "write" | "writeln"
+        "assert"
+            | "assert_eq"
+            | "assert_ne"
+            | "debug_assert"
+            | "debug_assert_eq"
+            | "debug_assert_ne"
+            | "cfg"
+            | "column"
+            | "compile_error"
+            | "concat"
+            | "dbg"
+            | "env"
+            | "eprint"
+            | "eprintln"
+            | "file"
+            | "format"
+            | "format_args"
+            | "include_bytes"
+            | "include_str"
+            | "line"
+            | "matches"
+            | "module_path"
+            | "option_env"
+            | "panic"
+            | "print"
+            | "println"
+            | "stringify"
+            | "todo"
+            | "unimplemented"
+            | "unreachable"
+            | "vec"
+            | "write"
+            | "writeln"
     )
 }
 
-fn tokenize_non_ws<'a>(
-    slice: &'a str,
-    tokens: &mut Vec<(TokenKind, &'a str)>
-) -> Option<()> {
+fn tokenize_non_ws<'a>(slice: &'a str, tokens: &mut Vec<(TokenKind, &'a str)>) -> Option<()> {
     // The lexer represents each token's byte length in u32.
     if u32::try_from(slice.len()).is_err() {
         return None;
@@ -2209,14 +2421,16 @@ fn attr_inner_tokens<'a>(slice: &'a [(TokenKind, &'a str)]) -> &'a [(TokenKind, 
     let Some(open) = slice.iter().position(|&(k, _)| k == TokenKind::OpenBracket) else {
         return slice;
     };
-    let close = slice.iter().rposition(|&(k, _)| k == TokenKind::CloseBracket)
-        .unwrap_or(slice.len());
+    let close =
+        slice.iter().rposition(|&(k, _)| k == TokenKind::CloseBracket).unwrap_or(slice.len());
     slice.get(open.saturating_add(1)..close).unwrap_or(&[])
 }
 
 fn attr_is_macro_use(attr_text: &str) -> Option<bool> {
     let mut tokens = scratch(0)?;
-    {  tokenize_non_ws(attr_text, &mut tokens)?; }
+    {
+        tokenize_non_ws(attr_text, &mut tokens)?;
+    }
     let inner = attr_inner_tokens(tokens.as_slice());
     Some(matches!(inner.first(), Some(&(TokenKind::Ident, "macro_use"))))
 }
@@ -2226,26 +2440,61 @@ fn meta_list_requires_eager_pull(tokens: &[(TokenKind, &str)], remaining: u8) ->
     // Deeply nested attribute wrappers cannot establish that a file is safe to skip.
     let Some(next) = remaining.checked_sub(1) else { return true };
     let mut depth = 0usize;
-    tokens.split(|&(kind, _)| match kind {
-        OpenParen | OpenBracket | OpenBrace => {
-            depth = depth.saturating_add(1);
-            false
-        }
-        CloseParen | CloseBracket | CloseBrace => {
-            depth = depth.saturating_sub(1);
-            false
-        }
-        Comma => depth == 0,
-        LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | Ident
-            | InvalidIdent | RawIdent | ForcedKeywordIdent | UnknownPrefix
-            | UnknownPrefixLifetime | RawLifetime | GuardedStrPrefix | Literal { .. }
-            | Lifetime { .. } | Semi | Dot | At | Pound | Tilde | Question | Colon
-            | Dollar | Eq | Bang | Lt | Gt | Minus | And | Or | Plus | Star | Slash | Caret
-            | Percent | Unknown | Eof => false,
-    }).any(|item| meta_item_requires_eager_pull(item, next))
+    tokens
+        .split(|&(kind, _)| match kind {
+            OpenParen | OpenBracket | OpenBrace => {
+                depth = depth.saturating_add(1);
+                false
+            }
+            CloseParen | CloseBracket | CloseBrace => {
+                depth = depth.saturating_sub(1);
+                false
+            }
+            Comma => depth == 0,
+            LineComment { .. }
+            | BlockComment { .. }
+            | Whitespace
+            | Frontmatter { .. }
+            | Ident
+            | InvalidIdent
+            | RawIdent
+            | ForcedKeywordIdent
+            | UnknownPrefix
+            | UnknownPrefixLifetime
+            | RawLifetime
+            | GuardedStrPrefix
+            | Literal { .. }
+            | Lifetime { .. }
+            | Semi
+            | Dot
+            | At
+            | Pound
+            | Tilde
+            | Question
+            | Colon
+            | Dollar
+            | Eq
+            | Bang
+            | Lt
+            | Gt
+            | Minus
+            | And
+            | Or
+            | Plus
+            | Star
+            | Slash
+            | Caret
+            | Percent
+            | Unknown
+            | Eof => false,
+        })
+        .any(|item| meta_item_requires_eager_pull(item, next))
 }
 
-fn paren_body<'a>(item: &'a [(TokenKind, &'a str)], open_pos: usize) -> Option<&'a [(TokenKind, &'a str)]> {
+fn paren_body<'a>(
+    item: &'a [(TokenKind, &'a str)],
+    open_pos: usize,
+) -> Option<&'a [(TokenKind, &'a str)]> {
     use TokenKind::*;
     if !matches!(item.get(open_pos), Some((TokenKind::OpenParen, _))) {
         return None;
@@ -2263,11 +2512,43 @@ fn paren_body<'a>(item: &'a [(TokenKind, &'a str)], open_pos: usize) -> Option<&
                     return tail.get(..scan);
                 }
             }
-            LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | Ident
-                | InvalidIdent | RawIdent | ForcedKeywordIdent | UnknownPrefix | UnknownPrefixLifetime
-                | RawLifetime | GuardedStrPrefix | Literal { .. } | Lifetime { .. } | Semi | Comma
-                | Dot | At | Pound | Tilde | Question | Colon | Dollar | Eq | Bang | Lt | Gt | Minus
-                | And | Or | Plus | Star | Slash | Caret | Percent | Unknown | Eof => {}
+            LineComment { .. }
+            | BlockComment { .. }
+            | Whitespace
+            | Frontmatter { .. }
+            | Ident
+            | InvalidIdent
+            | RawIdent
+            | ForcedKeywordIdent
+            | UnknownPrefix
+            | UnknownPrefixLifetime
+            | RawLifetime
+            | GuardedStrPrefix
+            | Literal { .. }
+            | Lifetime { .. }
+            | Semi
+            | Comma
+            | Dot
+            | At
+            | Pound
+            | Tilde
+            | Question
+            | Colon
+            | Dollar
+            | Eq
+            | Bang
+            | Lt
+            | Gt
+            | Minus
+            | And
+            | Or
+            | Plus
+            | Star
+            | Slash
+            | Caret
+            | Percent
+            | Unknown
+            | Eof => {}
         }
     }
     None
@@ -2298,12 +2579,49 @@ fn meta_item_requires_eager_pull(item: &[(TokenKind, &str)], remaining: u8) -> b
                 }
                 pos = pos.saturating_add(1);
             }
-            (LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | InvalidIdent
-                | ForcedKeywordIdent | UnknownPrefix | UnknownPrefixLifetime | RawLifetime
-                | GuardedStrPrefix | Literal { .. } | Lifetime { .. } | Semi | Comma | Dot | OpenParen
-                | CloseParen | OpenBrace | CloseBrace | OpenBracket | CloseBracket | At | Pound
-                | Tilde | Question | Dollar | Eq | Bang | Lt | Gt | Minus | And | Or | Plus | Star
-                | Slash | Caret | Percent | Unknown | Eof, _) => break,
+            (
+                LineComment { .. }
+                | BlockComment { .. }
+                | Whitespace
+                | Frontmatter { .. }
+                | InvalidIdent
+                | ForcedKeywordIdent
+                | UnknownPrefix
+                | UnknownPrefixLifetime
+                | RawLifetime
+                | GuardedStrPrefix
+                | Literal { .. }
+                | Lifetime { .. }
+                | Semi
+                | Comma
+                | Dot
+                | OpenParen
+                | CloseParen
+                | OpenBrace
+                | CloseBrace
+                | OpenBracket
+                | CloseBracket
+                | At
+                | Pound
+                | Tilde
+                | Question
+                | Dollar
+                | Eq
+                | Bang
+                | Lt
+                | Gt
+                | Minus
+                | And
+                | Or
+                | Plus
+                | Star
+                | Slash
+                | Caret
+                | Percent
+                | Unknown
+                | Eof,
+                _,
+            ) => break,
         }
     }
     let Some(seg) = last_seg else {
@@ -2354,12 +2672,43 @@ fn meta_item_requires_eager_pull(item: &[(TokenKind, &str)], remaining: u8) -> b
                     let Some(attrs) = inner.get(at.saturating_add(1)..) else { return true };
                     return meta_list_requires_eager_pull(attrs, remaining);
                 }
-                LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | Ident
-                    | InvalidIdent | RawIdent | ForcedKeywordIdent | UnknownPrefix
-                    | UnknownPrefixLifetime | RawLifetime | GuardedStrPrefix | Literal { .. }
-                    | Lifetime { .. } | Semi | Comma | Dot | At | Pound | Tilde | Question | Colon
-                    | Dollar | Eq | Bang | Lt | Gt | Minus | And | Or | Plus | Star | Slash | Caret
-                    | Percent | Unknown | Eof => {}
+                LineComment { .. }
+                | BlockComment { .. }
+                | Whitespace
+                | Frontmatter { .. }
+                | Ident
+                | InvalidIdent
+                | RawIdent
+                | ForcedKeywordIdent
+                | UnknownPrefix
+                | UnknownPrefixLifetime
+                | RawLifetime
+                | GuardedStrPrefix
+                | Literal { .. }
+                | Lifetime { .. }
+                | Semi
+                | Comma
+                | Dot
+                | At
+                | Pound
+                | Tilde
+                | Question
+                | Colon
+                | Dollar
+                | Eq
+                | Bang
+                | Lt
+                | Gt
+                | Minus
+                | And
+                | Or
+                | Plus
+                | Star
+                | Slash
+                | Caret
+                | Percent
+                | Unknown
+                | Eof => {}
             }
         }
         return true;
@@ -2375,20 +2724,21 @@ pub fn attr_requires_eager_pull(attr_text: &str) -> bool {
 
 fn try_attr_requires_eager_pull(attr_text: &str) -> Option<bool> {
     let mut tokens = scratch(0)?;
-    {  tokenize_non_ws(attr_text, &mut tokens)?; }
+    {
+        tokenize_non_ws(attr_text, &mut tokens)?;
+    }
     let inner = attr_inner_tokens(tokens.as_slice());
     Some(meta_list_requires_eager_pull(inner, 64))
 }
 
 /// Returns `true` when an `impl` header is NOT unambiguously an impl whose head `SelfTy`
 /// constructor is an unqualified, non-generic-param top-level local nominal type in `local_types`.
-fn impl_header_needs_eager_pull<'a>(
-    sig: &'a str,
-    local_types: &BTreeSet<&'a str>
-) -> Option<bool> {
+fn impl_header_needs_eager_pull<'a>(sig: &'a str, local_types: &BTreeSet<&'a str>) -> Option<bool> {
     use TokenKind::*;
     let mut tokens = scratch(0)?;
-    {  tokenize_non_ws(sig, &mut tokens)?; }
+    {
+        tokenize_non_ws(sig, &mut tokens)?;
+    }
     let slice = tokens.as_slice();
     let mut idx = 0usize;
     let mut bracket_depth = 0usize;
@@ -2402,12 +2752,50 @@ fn impl_header_needs_eager_pull<'a>(
                 idx = idx.saturating_add(1);
                 break;
             }
-            (LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | Ident
-                | InvalidIdent | RawIdent | ForcedKeywordIdent | UnknownPrefix | UnknownPrefixLifetime
-                | RawLifetime | GuardedStrPrefix | Literal { .. } | Lifetime { .. } | Semi | Comma
-                | Dot | OpenParen | CloseParen | OpenBrace | CloseBrace | At | Pound | Tilde
-                | Question | Colon | Dollar | Eq | Bang | Lt | Gt | Minus | And | Or | Plus | Star
-                | Slash | Caret | Percent | Unknown | Eof, _) => {}
+            (
+                LineComment { .. }
+                | BlockComment { .. }
+                | Whitespace
+                | Frontmatter { .. }
+                | Ident
+                | InvalidIdent
+                | RawIdent
+                | ForcedKeywordIdent
+                | UnknownPrefix
+                | UnknownPrefixLifetime
+                | RawLifetime
+                | GuardedStrPrefix
+                | Literal { .. }
+                | Lifetime { .. }
+                | Semi
+                | Comma
+                | Dot
+                | OpenParen
+                | CloseParen
+                | OpenBrace
+                | CloseBrace
+                | At
+                | Pound
+                | Tilde
+                | Question
+                | Colon
+                | Dollar
+                | Eq
+                | Bang
+                | Lt
+                | Gt
+                | Minus
+                | And
+                | Or
+                | Plus
+                | Star
+                | Slash
+                | Caret
+                | Percent
+                | Unknown
+                | Eof,
+                _,
+            ) => {}
         }
         idx = idx.saturating_add(1);
     }
@@ -2460,12 +2848,46 @@ fn impl_header_needs_eager_pull<'a>(
                         expect_param = false;
                     }
                 }
-                (LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | Ident
-                    | InvalidIdent | RawIdent | ForcedKeywordIdent | UnknownPrefix
-                    | UnknownPrefixLifetime | RawLifetime | GuardedStrPrefix | Literal { .. }
-                    | Lifetime { .. } | Semi | Comma | Dot | At | Pound | Tilde | Question | Colon
-                    | Dollar | Eq | Bang | Lt | Gt | Minus | And | Or | Plus | Star | Slash | Caret
-                    | Percent | Unknown | Eof, _) => {}
+                (
+                    LineComment { .. }
+                    | BlockComment { .. }
+                    | Whitespace
+                    | Frontmatter { .. }
+                    | Ident
+                    | InvalidIdent
+                    | RawIdent
+                    | ForcedKeywordIdent
+                    | UnknownPrefix
+                    | UnknownPrefixLifetime
+                    | RawLifetime
+                    | GuardedStrPrefix
+                    | Literal { .. }
+                    | Lifetime { .. }
+                    | Semi
+                    | Comma
+                    | Dot
+                    | At
+                    | Pound
+                    | Tilde
+                    | Question
+                    | Colon
+                    | Dollar
+                    | Eq
+                    | Bang
+                    | Lt
+                    | Gt
+                    | Minus
+                    | And
+                    | Or
+                    | Plus
+                    | Star
+                    | Slash
+                    | Caret
+                    | Percent
+                    | Unknown
+                    | Eof,
+                    _,
+                ) => {}
             }
             idx = idx.saturating_add(1);
         }
@@ -2480,7 +2902,10 @@ fn impl_header_needs_eager_pull<'a>(
     for (at, &(kind, word)) in slice.iter().enumerate().skip(idx) {
         match (kind, word) {
             (
-                TokenKind::Lt | TokenKind::OpenParen | TokenKind::OpenBracket | TokenKind::OpenBrace,
+                TokenKind::Lt
+                | TokenKind::OpenParen
+                | TokenKind::OpenBracket
+                | TokenKind::OpenBrace,
                 _,
             ) => depth = depth.saturating_add(1),
             (TokenKind::Gt, _) if !ends_arrow(at) => {
@@ -2496,11 +2921,45 @@ fn impl_header_needs_eager_pull<'a>(
             (TokenKind::Ident, "for") if depth == 0 && for_at.is_none() => {
                 for_at = Some(at);
             }
-            (LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | Ident
-                | InvalidIdent | RawIdent | ForcedKeywordIdent | UnknownPrefix | UnknownPrefixLifetime
-                | RawLifetime | GuardedStrPrefix | Literal { .. } | Lifetime { .. } | Semi | Comma
-                | Dot | At | Pound | Tilde | Question | Colon | Dollar | Eq | Bang | Gt | Minus | And
-                | Or | Plus | Star | Slash | Caret | Percent | Unknown | Eof, _) => {}
+            (
+                LineComment { .. }
+                | BlockComment { .. }
+                | Whitespace
+                | Frontmatter { .. }
+                | Ident
+                | InvalidIdent
+                | RawIdent
+                | ForcedKeywordIdent
+                | UnknownPrefix
+                | UnknownPrefixLifetime
+                | RawLifetime
+                | GuardedStrPrefix
+                | Literal { .. }
+                | Lifetime { .. }
+                | Semi
+                | Comma
+                | Dot
+                | At
+                | Pound
+                | Tilde
+                | Question
+                | Colon
+                | Dollar
+                | Eq
+                | Bang
+                | Gt
+                | Minus
+                | And
+                | Or
+                | Plus
+                | Star
+                | Slash
+                | Caret
+                | Percent
+                | Unknown
+                | Eof,
+                _,
+            ) => {}
         }
     }
     if depth != 0 {
@@ -2536,13 +2995,12 @@ struct UsePathRef<'a> {
     has_crate_or_super_root: bool,
 }
 
-fn parse_use_paths<'a>(
-    use_slice: &'a str,
-    out: &mut Vec<UsePathRef<'a>>,
-) -> Option<()> {
+fn parse_use_paths<'a>(use_slice: &'a str, out: &mut Vec<UsePathRef<'a>>) -> Option<()> {
     use TokenKind::*;
     let mut tokens = scratch(0)?;
-    {  tokenize_non_ws(use_slice, &mut tokens)?; }
+    {
+        tokenize_non_ws(use_slice, &mut tokens)?;
+    }
     let slice = tokens.as_slice();
     let use_pos = slice.iter().position(|&(k, w)| k == TokenKind::Ident && w == "use")?;
     let mut prefix = scratch::<&'a str>(0)?;
@@ -2558,7 +3016,8 @@ fn parse_use_paths<'a>(
     let mut flush_path = |prefix: &[&'a str],
                           alias: Option<&'a str>,
                           is_glob: bool,
-                          out: &mut Vec<UsePathRef<'a>>| -> Option<()> {
+                          out: &mut Vec<UsePathRef<'a>>|
+     -> Option<()> {
         if prefix.is_empty() && !is_glob {
             return Some(());
         }
@@ -2611,7 +3070,12 @@ fn parse_use_paths<'a>(
                 seg_pushed_since_split = true;
             }
             TokenKind::OpenBrace => {
-                if group_stack.len() >= 128 || ({ group_stack.push(prefix.len()); false }) {
+                if group_stack.len() >= 128
+                    || ({
+                        group_stack.push(prefix.len());
+                        false
+                    })
+                {
                     return None;
                 }
                 seg_pushed_since_split = false;
@@ -2650,11 +3114,42 @@ fn parse_use_paths<'a>(
                 }
                 return Some(());
             }
-            LineComment { .. } | BlockComment { .. } | Whitespace | Frontmatter { .. } | InvalidIdent
-                | ForcedKeywordIdent | UnknownPrefix | UnknownPrefixLifetime | RawLifetime
-                | GuardedStrPrefix | Literal { .. } | Lifetime { .. } | Dot | OpenParen | CloseParen
-                | OpenBracket | CloseBracket | At | Pound | Tilde | Question | Colon | Dollar | Eq
-                | Bang | Lt | Gt | Minus | And | Or | Plus | Slash | Caret | Percent | Unknown | Eof => {}
+            LineComment { .. }
+            | BlockComment { .. }
+            | Whitespace
+            | Frontmatter { .. }
+            | InvalidIdent
+            | ForcedKeywordIdent
+            | UnknownPrefix
+            | UnknownPrefixLifetime
+            | RawLifetime
+            | GuardedStrPrefix
+            | Literal { .. }
+            | Lifetime { .. }
+            | Dot
+            | OpenParen
+            | CloseParen
+            | OpenBracket
+            | CloseBracket
+            | At
+            | Pound
+            | Tilde
+            | Question
+            | Colon
+            | Dollar
+            | Eq
+            | Bang
+            | Lt
+            | Gt
+            | Minus
+            | And
+            | Or
+            | Plus
+            | Slash
+            | Caret
+            | Percent
+            | Unknown
+            | Eof => {}
         }
     }
     // A truncated import cannot establish that its dependencies are unused.
@@ -2664,7 +3159,7 @@ fn parse_use_paths<'a>(
 fn scan_idents_and_macros_in_slice<'a>(
     slice: &'a str,
     idents_out: &mut Vec<&'a str>,
-    macros_out: &mut Vec<&'a str>
+    macros_out: &mut Vec<&'a str>,
 ) -> Option<()> {
     use TokenKind::*;
     if u32::try_from(slice.len()).is_err() {
@@ -2677,7 +3172,9 @@ fn scan_idents_and_macros_in_slice<'a>(
         let Ok(len) = usize::try_from(tok.len) else { return None };
         pos = pos.checked_add(len)?;
         match tok.kind {
-            TokenKind::Whitespace | TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => {
+            TokenKind::Whitespace
+            | TokenKind::LineComment { .. }
+            | TokenKind::BlockComment { .. } => {
                 continue;
             }
             TokenKind::Ident => {
@@ -2703,12 +3200,43 @@ fn scan_idents_and_macros_in_slice<'a>(
                     macros_out.push(mac);
                 }
             }
-            Frontmatter { .. } | InvalidIdent | ForcedKeywordIdent | UnknownPrefix
-                | UnknownPrefixLifetime | RawLifetime | GuardedStrPrefix | Literal { .. }
-                | Lifetime { .. } | Semi | Comma | Dot | OpenParen | CloseParen | OpenBrace
-                | CloseBrace | OpenBracket | CloseBracket | At | Pound | Tilde | Question | Colon
-                | Dollar | Eq | Lt | Gt | Minus | And | Or | Plus | Star | Slash | Caret | Percent
-                | Unknown | Eof => {
+            Frontmatter { .. }
+            | InvalidIdent
+            | ForcedKeywordIdent
+            | UnknownPrefix
+            | UnknownPrefixLifetime
+            | RawLifetime
+            | GuardedStrPrefix
+            | Literal { .. }
+            | Lifetime { .. }
+            | Semi
+            | Comma
+            | Dot
+            | OpenParen
+            | CloseParen
+            | OpenBrace
+            | CloseBrace
+            | OpenBracket
+            | CloseBracket
+            | At
+            | Pound
+            | Tilde
+            | Question
+            | Colon
+            | Dollar
+            | Eq
+            | Lt
+            | Gt
+            | Minus
+            | And
+            | Or
+            | Plus
+            | Star
+            | Slash
+            | Caret
+            | Percent
+            | Unknown
+            | Eof => {
                 last_ident = None;
             }
         }
@@ -2733,9 +3261,7 @@ mod tests {
 
     #[test]
     fn nested_and_truncated_attribute_lists() {
-        assert!(!attr_requires_eager_pull(
-            "#[cfg_attr(any(a,b), derive(Clone, Copy), inline)]",
-        ));
+        assert!(!attr_requires_eager_pull("#[cfg_attr(any(a,b), derive(Clone, Copy), inline)]",));
         assert!(attr_requires_eager_pull("#[cfg_attr(any(a,b), derive(名称))]"));
         assert!(attr_requires_eager_pull("#[derive(Clone, 名称"));
     }
@@ -2744,7 +3270,7 @@ mod tests {
     fn contextual_names_survive_lazy_head_scans_and_imports() -> Result<(), &'static str> {
         let mut idents = scratch(0).ok_or("frame scratch")?;
         let mut macros = scratch(0).ok_or("frame scratch")?;
-        let scanned = { 
+        let scanned = {
             scan_idents_and_macros_in_slice("union(async, await, dyn);", &mut idents, &mut macros)
         };
         scanned.ok_or("scan contextual names")?;
@@ -2788,7 +3314,8 @@ mod tests {
         };
         let child = ModuleSpec { file_name: file_name("child.rs"), is_entry_file: false, ..entry };
         let other = ModuleSpec { crate_id: CrateId(0), file_name: file_name("other.rs"), ..child };
-        let graph = LazyModuleGraph::build(&[entry, other, child], &[], &[], &[]).map_err(|_| "graph allocation")?;
+        let graph = LazyModuleGraph::build(&[entry, other, child], &[], &[], &[])
+            .map_err(|_| "graph allocation")?;
         let plan = graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
         assert_eq!(plan.pulled_modules, &[true, false, true]);
         Ok(())
@@ -2805,13 +3332,18 @@ mod tests {
         let other = WorkUnit { item_id: ItemId(1), ..unit };
         let cycle = WorkEdge { from: unit.id, to: unit.id };
         assert!(matches!(StreamingCoordinator::new(&[unit], &[cycle]), Err(CycleError::Cycle)));
-        assert!(matches!(StreamingCoordinator::new(&[unit, other], &[]), Err(CycleError::InvalidGraph)));
+        assert!(matches!(
+            StreamingCoordinator::new(&[unit, other], &[]),
+            Err(CycleError::InvalidGraph)
+        ));
         let missing = WorkUnitId(0);
-        for edge in [
-            WorkEdge { from: missing, to: unit.id },
-            WorkEdge { from: unit.id, to: missing },
-        ] {
-            assert!(matches!(StreamingCoordinator::new(&[unit], &[edge]), Err(CycleError::InvalidGraph)));
+        for edge in
+            [WorkEdge { from: missing, to: unit.id }, WorkEdge { from: unit.id, to: missing }]
+        {
+            assert!(matches!(
+                StreamingCoordinator::new(&[unit], &[edge]),
+                Err(CycleError::InvalidGraph)
+            ));
         }
     }
 
@@ -2826,7 +3358,8 @@ mod tests {
             fail_closed: FailClosedScope::None,
             head_count: 1,
         };
-        let modules = [root, ModuleSpec { file_name: file_name("cold.rs"), is_entry_file: false, ..root }];
+        let modules =
+            [root, ModuleSpec { file_name: file_name("cold.rs"), is_entry_file: false, ..root }];
         let item = ItemSpec {
             item_id: ItemId(0),
             module_id: ModuleId(0),
@@ -2835,7 +3368,10 @@ mod tests {
             is_soundness_root: false,
             fail_closed_mod: false,
         };
-        let verify = |items: &[ItemSpec], mod_edges: &[ModuleEdge], edges: &[ItemEdge]| -> Result<(), TryReserveError> {
+        let verify = |items: &[ItemSpec],
+                      mod_edges: &[ModuleEdge],
+                      edges: &[ItemEdge]|
+         -> Result<(), TryReserveError> {
             let graph = LazyModuleGraph::build(&modules, items, mod_edges, edges)?;
             let plan = graph.solve(DemandMode::ReachableFromEntry)?;
             assert_eq!(plan.pulled_modules, &[true, true]);
@@ -2848,11 +3384,15 @@ mod tests {
         assert_eq!(graph.incremental_cone(&[ItemId(0)])?, &[ItemId(0), ItemId(2)]);
         verify(&[ItemSpec { module_id: ModuleId(u32::MAX), ..item }], &[], &[])?;
         for (from, to) in [(0, u32::MAX), (u32::MAX, 0)] {
-            verify(&[item], &[ModuleEdge {
-                from: ModuleId(from),
-                to: ModuleId(to),
-                kind: EdgeKind::ExternCrate,
-            }], &[])?;
+            verify(
+                &[item],
+                &[ModuleEdge {
+                    from: ModuleId(from),
+                    to: ModuleId(to),
+                    kind: EdgeKind::ExternCrate,
+                }],
+                &[],
+            )?;
             verify(&[item], &[], &[ItemEdge { from: ItemId(from), to: ItemId(to) }])?;
         }
         Ok(())
@@ -2897,8 +3437,14 @@ mod tests {
         let cycle = WorkEdge { from: WorkUnitId(1), to: WorkUnitId(2) };
         let back = WorkEdge { from: cycle.to, to: cycle.from };
         let root = WorkEdge { from: WorkUnitId(0), to: cycle.from };
-        assert!(matches!(StreamingCoordinator::new(&units, &[cycle, back]), Err(CycleError::Cycle)));
-        assert!(matches!(StreamingCoordinator::new(&units, &[root, cycle, back]), Err(CycleError::Cycle)));
+        assert!(matches!(
+            StreamingCoordinator::new(&units, &[cycle, back]),
+            Err(CycleError::Cycle)
+        ));
+        assert!(matches!(
+            StreamingCoordinator::new(&units, &[root, cycle, back]),
+            Err(CycleError::Cycle)
+        ));
     }
 
     #[test]
@@ -2908,7 +3454,12 @@ mod tests {
         assert_eq!(empty.pop_next(0), None);
         assert_eq!(empty.critical_path_span(), 0);
 
-        let a = WorkUnit { id: WorkUnitId(0), stage: StreamStage::Heads, item_id: ItemId(0), weight: u32::MAX };
+        let a = WorkUnit {
+            id: WorkUnitId(0),
+            stage: StreamStage::Heads,
+            item_id: ItemId(0),
+            weight: u32::MAX,
+        };
         let b = WorkUnit { id: WorkUnitId(1), ..a };
         let edge = WorkEdge { from: a.id, to: b.id };
         let mut coord = StreamingCoordinator::new(&[a, b], &[edge, edge])?;
@@ -2943,7 +3494,7 @@ mod tests {
     /// - Verifies `AllWorkspace` skips 0 modules and 0 heads!
     #[test]
     fn lazy_demand_100_modules_skips_98_and_glob_fails_closed() -> Result<(), &'static str> {
-        { 
+        {
             let mut modules = scratch(0).ok_or("frame scratch")?;
             let mut items = scratch(0).ok_or("frame scratch")?;
             let mut mod_edges = scratch(0).ok_or("frame scratch")?;
@@ -3034,7 +3585,8 @@ mod tests {
                 items.as_slice(),
                 mod_edges.as_slice(),
                 item_edges.as_slice(),
-            ).map_err(|_| "graph allocation")?;
+            )
+            .map_err(|_| "graph allocation")?;
             let plan = graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
             assert!(plan.counts.lazy_modules_skipped >= 95);
             assert_eq!(plan.counts.lazy_modules_pulled, 4);
@@ -3053,14 +3605,17 @@ mod tests {
                 items.as_slice(),
                 mod_edges.as_slice(),
                 item_edges.as_slice(),
-            ).map_err(|_| "graph allocation")?;
-            let glob_plan = glob_graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
+            )
+            .map_err(|_| "graph allocation")?;
+            let glob_plan =
+                glob_graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
             assert!(glob_plan.pulled_modules[usize::try_from(big_mod.0).map_err(|_| "idx")?]);
             assert!(glob_plan.pulled_modules[usize::try_from(big_mod_child.0).map_err(|_| "idx")?]);
             assert!(glob_plan.counts.fail_closed_globs >= 1);
             assert_eq!(glob_plan.counts.lazy_modules_skipped, 97);
 
-            let all_plan = glob_graph.solve(DemandMode::AllWorkspace).map_err(|_| "demand scratch")?;
+            let all_plan =
+                glob_graph.solve(DemandMode::AllWorkspace).map_err(|_| "demand scratch")?;
             assert_eq!(all_plan.counts.lazy_modules_skipped, 0);
             assert_eq!(all_plan.counts.lazy_heads_skipped, 0);
         }
@@ -3074,15 +3629,16 @@ mod tests {
     /// - `use dep_lib::m50::*;` glob import fails closed and pulls `m50.rs`!
     /// - unreferenced modules with plain items are never read from disk!
     #[test]
-    fn source_analyzer_100_modules_skips_unreferenced_and_pulls_glob_and_reexports() -> Result<(), &'static str> {
-
+    fn source_analyzer_100_modules_skips_unreferenced_and_pulls_glob_and_reexports()
+    -> Result<(), &'static str> {
         let mut lib_src = String::new();
         // Intentionally write `pub use m03::f03 as reexported_f03;` BEFORE `pub mod m03;`!
-        writeln!(lib_src, "pub use m03::f03 as reexported_f03;").map_err(|_| "write test source")?;
+        writeln!(lib_src, "pub use m03::f03 as reexported_f03;")
+            .map_err(|_| "write test source")?;
         let mut child_names = scratch(100).ok_or("frame scratch")?;
         let mut mod_paths = scratch(100).ok_or("frame scratch")?;
         let mut mod_srcs = scratch(100).ok_or("frame scratch")?;
-        { 
+        {
             for i in 0u32..100u32 {
                 writeln!(lib_src, "pub mod m{i:02};").map_err(|_| "write test source")?;
                 let p = alloc::format!("dep_lib/src/m{i:02}.rs");
@@ -3092,11 +3648,11 @@ mod tests {
                 mod_srcs.push(s);
             }
         }
-        let main_two = "use dep_lib::m00::f00;\nfn main() { let _ = f00() + dep_lib::m01::f01(); }\n";
+        let main_two =
+            "use dep_lib::m00::f00;\nfn main() { let _ = f00() + dep_lib::m01::f01(); }\n";
         let main_reexport =
             "use dep_lib::m00::f00;\nfn main() { let _ = f00() + dep_lib::reexported_f03(); }\n";
-        let main_glob =
-            "use dep_lib::m00::f00;\nuse dep_lib::m50::*;\nfn main() { let _ = f00() + dep_lib::m01::f01(); }\n";
+        let main_glob = "use dep_lib::m00::f00;\nuse dep_lib::m50::*;\nfn main() { let _ = f00() + dep_lib::m01::f01(); }\n";
 
         fn run_case(
             main_src: &str,
@@ -3119,10 +3675,8 @@ mod tests {
 
                 let mut encoded_views = scratch(102).ok_or("frame scratch")?;
                 for i in 0..102 {
-                    let outline = blaze_zir::file_items::outline(
-                        all_texts[i],
-                        blaze_surface::Edition::E2024,
-                    );
+                    let outline =
+                        blaze_zir::file_items::outline(all_texts[i], blaze_surface::Edition::E2024);
                     let bytes = outline
                         .to_file_items(
                             all_texts[i],
@@ -3165,7 +3719,10 @@ mod tests {
                     },
                 )
                 .ok_or("analyze succeeds")?;
-                assert!(reads <= 6, "lazy analyzer must not read unreferenced module texts (reads={reads})");
+                assert!(
+                    reads <= 6,
+                    "lazy analyzer must not read unreferenced module texts (reads={reads})"
+                );
                 Ok(plan)
             }
         }
@@ -3180,7 +3737,9 @@ mod tests {
         assert!(plan_two.counts.lazy_modules_skipped >= 95);
         assert_eq!(plan_two.counts.lazy_modules_skipped, 98);
         assert!(plan_two.counts.lazy_heads_skipped >= 98);
-        assert!(plan_two.skipped_module_files.binary_search(&file_name("dep_lib/src/m50.rs")).is_ok());
+        assert!(
+            plan_two.skipped_module_files.binary_search(&file_name("dep_lib/src/m50.rs")).is_ok()
+        );
 
         let plan_reexport = run_case(
             main_reexport,
@@ -3190,7 +3749,10 @@ mod tests {
             child_names.as_slice(),
         )?;
         assert!(
-            plan_reexport.pulled_module_files.binary_search(&file_name("dep_lib/src/m03.rs")).is_ok(),
+            plan_reexport
+                .pulled_module_files
+                .binary_search(&file_name("dep_lib/src/m03.rs"))
+                .is_ok(),
             "`pub use m03::f03 as reexported_f03;` preceding `pub mod m03;` MUST pull m03.rs"
         );
         assert_eq!(plan_reexport.counts.lazy_modules_skipped, 98);
@@ -3218,19 +3780,17 @@ mod tests {
     /// `Names`, `overlap_events >= 14`, `stage_overlap_ratio_milli > 1000`, and `wall_ns == 540ms`
     /// (`Max(critical_path)`, never `Sum(phases)`!).
     #[test]
-    fn streaming_8_crate_dag_fast_crates_finish_bodies_before_slow_leaf_finishes_names() -> Result<(), &'static str> {
+    fn streaming_8_crate_dag_fast_crates_finish_bodies_before_slow_leaf_finishes_names()
+    -> Result<(), &'static str> {
         let mut units = scratch(24).ok_or("frame scratch")?;
         let mut edges = scratch(16).ok_or("frame scratch")?;
         let mut durations_ns = scratch(24).ok_or("frame scratch")?;
 
-        { 
+        {
             for c in 0u32..8u32 {
                 let base = c * 3;
-                let (names_ms, heads_ms, bodies_ms) = if c == 0 {
-                    (500u32, 20u32, 20u32)
-                } else {
-                    (5u32, 5u32, 5u32)
-                };
+                let (names_ms, heads_ms, bodies_ms) =
+                    if c == 0 { (500u32, 20u32, 20u32) } else { (5u32, 5u32, 5u32) };
                 units.push(WorkUnit {
                     id: WorkUnitId(base),
                     stage: StreamStage::Names,
@@ -3321,14 +3881,15 @@ mod tests {
     /// Proves every task kept under `ReachableFromEntry` has byte-for-byte identical
     /// `(Name, source, task.key)` to `AllWorkspace`.
     #[test]
-    fn store_keys_under_reachable_from_entry_match_all_workspace_byte_for_byte() -> Result<(), &'static str> {
+    fn store_keys_under_reachable_from_entry_match_all_workspace_byte_for_byte()
+    -> Result<(), &'static str> {
         let tools = Tools([Tool(ContentId([0xA5; 32])); blaze_drive::key::KINDS]);
 
         let mut modules = scratch(0).ok_or("frame scratch")?;
         let mut items = scratch(0).ok_or("frame scratch")?;
         let mut planned_all = scratch(0).ok_or("frame scratch")?;
 
-        { 
+        {
             for m in 0u32..10u32 {
                 let p = alloc::format!("lib/src/m{m:02}.rs");
                 let fname = file_name(p.as_str());
@@ -3373,19 +3934,17 @@ mod tests {
             });
         }
         let item_edges = [ItemEdge { from: ItemId(0), to: ItemId(1) }];
-        let graph = LazyModuleGraph::build(
-            modules.as_slice(),
-            items.as_slice(),
-            &[],
-            &item_edges,
-        ).map_err(|_| "graph allocation")?;
-        let reach_plan = graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
+        let graph = LazyModuleGraph::build(modules.as_slice(), items.as_slice(), &[], &item_edges)
+            .map_err(|_| "graph allocation")?;
+        let reach_plan =
+            graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
         let all_plan = graph.solve(DemandMode::AllWorkspace).map_err(|_| "demand scratch")?;
 
         let (kept_reach, skipped_reach) =
-            filter_planned_by_demand(&reach_plan, planned_all.as_slice()).map_err(|_| "demand scratch")?;
-        let (kept_all, skipped_all) =
-            filter_planned_by_demand(&all_plan, planned_all.as_slice()).map_err(|_| "demand scratch")?;
+            filter_planned_by_demand(&reach_plan, planned_all.as_slice())
+                .map_err(|_| "demand scratch")?;
+        let (kept_all, skipped_all) = filter_planned_by_demand(&all_plan, planned_all.as_slice())
+            .map_err(|_| "demand scratch")?;
 
         assert_eq!(skipped_reach, 8);
         assert_eq!(skipped_all, 0);
@@ -3416,7 +3975,6 @@ mod tests {
     ///    dispatch order, critical-path span `T_∞(G_item)`, and 4-worker wall time `T_p`!
     #[test]
     fn partition_invariance_1_mega_module_matches_20_split_modules() -> Result<(), &'static str> {
-
         let item_edges = [
             ItemEdge { from: ItemId(0), to: ItemId(1) },
             ItemEdge { from: ItemId(0), to: ItemId(2) },
@@ -3430,8 +3988,11 @@ mod tests {
             ItemEdge { from: ItemId(10), to: ItemId(11) },
         ];
 
-        fn build_graph(split: bool, item_edges: &[ItemEdge]) -> Result<LazyModuleGraph, &'static str> {
-            { 
+        fn build_graph(
+            split: bool,
+            item_edges: &[ItemEdge],
+        ) -> Result<LazyModuleGraph, &'static str> {
+            {
                 let mut modules = scratch(0).ok_or("frame scratch")?;
                 let mut items = scratch(0).ok_or("frame scratch")?;
                 if split {
@@ -3472,12 +4033,8 @@ mod tests {
                     });
                 }
 
-                LazyModuleGraph::build(
-                    modules.as_slice(),
-                    items.as_slice(),
-                    &[],
-                    item_edges,
-                ).map_err(|_| "graph allocation")
+                LazyModuleGraph::build(modules.as_slice(), items.as_slice(), &[], item_edges)
+                    .map_err(|_| "graph allocation")
             }
         }
 
@@ -3485,7 +4042,7 @@ mod tests {
             plan: &DemandPlan,
             item_edges: &[ItemEdge],
         ) -> Result<StreamingCoordinator, &'static str> {
-            { 
+            {
                 let mut units = scratch(0).ok_or("frame scratch")?;
                 let mut edges = scratch(0).ok_or("frame scratch")?;
                 for (idx, &pulled) in plan.pulled_items.iter().enumerate() {
@@ -3495,9 +4052,24 @@ mod tests {
                     let i = u32::try_from(idx).map_err(|_| "small")?;
                     let w = 10 + (i % 5) * 3;
                     let base = i * 3;
-                    units.push(WorkUnit { id: WorkUnitId(base), stage: StreamStage::Names, item_id: ItemId(i), weight: w });
-                    units.push(WorkUnit { id: WorkUnitId(base + 1), stage: StreamStage::Heads, item_id: ItemId(i), weight: w });
-                    units.push(WorkUnit { id: WorkUnitId(base + 2), stage: StreamStage::Bodies, item_id: ItemId(i), weight: w * 2 });
+                    units.push(WorkUnit {
+                        id: WorkUnitId(base),
+                        stage: StreamStage::Names,
+                        item_id: ItemId(i),
+                        weight: w,
+                    });
+                    units.push(WorkUnit {
+                        id: WorkUnitId(base + 1),
+                        stage: StreamStage::Heads,
+                        item_id: ItemId(i),
+                        weight: w,
+                    });
+                    units.push(WorkUnit {
+                        id: WorkUnitId(base + 2),
+                        stage: StreamStage::Bodies,
+                        item_id: ItemId(i),
+                        weight: w * 2,
+                    });
                     edges.push(WorkEdge { from: WorkUnitId(base), to: WorkUnitId(base + 1) });
                     edges.push(WorkEdge { from: WorkUnitId(base + 1), to: WorkUnitId(base + 2) });
                 }
@@ -3518,18 +4090,20 @@ mod tests {
         let mega_graph = build_graph(false, &item_edges)?;
         let split_graph = build_graph(true, &item_edges)?;
 
-        let mega_plan = mega_graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
-        let split_plan = split_graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
+        let mega_plan =
+            mega_graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
+        let split_plan =
+            split_graph.solve(DemandMode::ReachableFromEntry).map_err(|_| "demand scratch")?;
         assert_eq!(mega_plan.pulled_items, split_plan.pulled_items);
         assert_eq!(
-            mega_plan.pulled_head_names,
-            split_plan.pulled_head_names,
+            mega_plan.pulled_head_names, split_plan.pulled_head_names,
             "pulled_head_names MUST be partition-invariant (9 heads in both 1 mega-file and 20 split files)"
         );
         assert_eq!(mega_plan.pulled_head_names.len(), 9);
 
         let mega_cone = mega_graph.incremental_cone(&[ItemId(7)]).map_err(|_| "demand scratch")?;
-        let split_cone = split_graph.incremental_cone(&[ItemId(7)]).map_err(|_| "demand scratch")?;
+        let split_cone =
+            split_graph.incremental_cone(&[ItemId(7)]).map_err(|_| "demand scratch")?;
         assert_eq!(mega_cone, &[ItemId(0), ItemId(3), ItemId(7)]);
         assert_eq!(mega_cone, split_cone);
 
@@ -3550,12 +4124,15 @@ mod tests {
                     }
                     if let Some(uid) = coord.pop_next(now) {
                         let u = *coord.unit(uid).ok_or("unit")?;
-                        {  order.push((u.item_id, u.stage)); }
+                        {
+                            order.push((u.item_id, u.stage));
+                        }
                         let dur = u64::from(u.weight) * 1_000_000;
                         *slot = Some((uid, dur, now + dur));
                     }
                 }
-                let next_t = slots.iter().filter_map(|s| s.map(|(_, _, end)| end)).min().ok_or("active")?;
+                let next_t =
+                    slots.iter().filter_map(|s| s.map(|(_, _, end)| end)).min().ok_or("active")?;
                 now = next_t;
                 for slot in slots.iter_mut() {
                     if let Some((uid, dur, _)) = (*slot).filter(|&(_, _, end)| end <= now) {

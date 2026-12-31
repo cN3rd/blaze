@@ -7,9 +7,8 @@
 //! [`in_chunk_order`], with the workers' time a model (a worker free at the earliest time claims
 //! next) in place of real threads.
 
-
-use std::vec::Vec;
 use blaze_sim::{Broke, Config, Tape, check};
+use std::vec::Vec;
 
 use super::{Claims, Guided, Piece, PoolPlant, Schedule, Static, in_chunk_order};
 
@@ -24,7 +23,11 @@ fn covers<S: Schedule>(len: usize, workers: usize) {
     let starts = plan_of::<S>(len, workers);
     assert_eq!(starts.first(), Some(&0), "{} {len} {workers}", S::NAME);
     assert_eq!(starts.last(), Some(&len), "{} {len} {workers}", S::NAME);
-    assert!(starts.windows(2).all(|it| it[0] < it[1]), "{}: an empty or descending chunk, {len} tasks", S::NAME);
+    assert!(
+        starts.windows(2).all(|it| it[0] < it[1]),
+        "{}: an empty or descending chunk, {len} tasks",
+        S::NAME
+    );
     let chunks = starts.len() - 1;
     assert!(S::claimers(workers, workers * 4, chunks) <= workers * 4);
 }
@@ -35,7 +38,10 @@ fn every_plan_covers_its_tasks_once() {
         for workers in [1, 2, 8, 128] {
             covers::<Static>(len, workers);
             covers::<Guided>(len, workers);
-            assert!(plan_of::<Static>(len, workers).len() - 1 <= workers * 4, "static's chunks fit its buffers");
+            assert!(
+                plan_of::<Static>(len, workers).len() - 1 <= workers * 4,
+                "static's chunks fit its buffers"
+            );
         }
     }
     // Guided shrinks and ends in single tasks: a chunk is `ceil(left / (4 * workers))`, so each
@@ -46,8 +52,14 @@ fn every_plan_covers_its_tasks_once() {
         for workers in [1, 2, 8, 128] {
             let parts = 4 * workers;
             let starts = plan_of::<Guided>(len, workers);
-            assert!(starts.windows(2).filter(|it| len - it[0] <= parts).all(|it| it[1] - it[0] == 1), "guided's tail, {len} tasks on {workers}");
-            assert!(starts.windows(3).all(|it| it[2] - it[1] <= it[1] - it[0]), "guided's chunks shrink, {len} tasks on {workers}");
+            assert!(
+                starts.windows(2).filter(|it| len - it[0] <= parts).all(|it| it[1] - it[0] == 1),
+                "guided's tail, {len} tasks on {workers}"
+            );
+            assert!(
+                starts.windows(3).all(|it| it[2] - it[1] <= it[1] - it[0]),
+                "guided's chunks shrink, {len} tasks on {workers}"
+            );
         }
     }
     let starts = plan_of::<Guided>(1024, 8);
@@ -62,7 +74,8 @@ fn simulate<S: Schedule>(costs: &[u64], workers: usize) -> (u64, u64) {
     let claims = Claims::new(&starts);
     let mut free = std::vec![0u64; workers];
     loop {
-        let (worker, at) = free.iter().copied().enumerate().min_by_key(|&(_, at)| at).expect("a worker");
+        let (worker, at) =
+            free.iter().copied().enumerate().min_by_key(|&(_, at)| at).expect("a worker");
         let Some((_, range)) = claims.claim() else { break };
         free[worker] = at + costs[range].iter().sum::<u64>();
     }
@@ -89,7 +102,10 @@ fn a_skewed_phase_keeps_every_worker_busy_under_guided() {
     costs[512] = 100;
     let (guided_wall, guided_idle) = simulate::<Guided>(&costs, 8);
     let (static_wall, static_idle) = simulate::<Static>(&costs, 8);
-    assert!(guided_wall < static_wall && guided_idle < static_idle, "guided {guided_wall}/{guided_idle}, static {static_wall}/{static_idle}");
+    assert!(
+        guided_wall < static_wall && guided_idle < static_idle,
+        "guided {guided_wall}/{guided_idle}, static {static_wall}/{static_idle}"
+    );
     let uniform = std::vec![1u64; 1024];
     assert_eq!(simulate::<Guided>(&uniform, 8), (128, 0));
     assert_eq!(simulate::<Static>(&uniform, 8), (128, 0));
@@ -123,7 +139,13 @@ fn in_task_order<S: Schedule>(tape: &Tape, plant: PoolPlant) -> Result<(), Broke
         for task in range.clone() {
             lists[claimer].extend(items(task));
         }
-        pieces[chunk] = Piece { claimer, ran: range.len(), done: lists[claimer].len() - before, made: 0, owed: 0 };
+        pieces[chunk] = Piece {
+            claimer,
+            ran: range.len(),
+            done: lists[claimer].len() - before,
+            made: 0,
+            owed: 0,
+        };
     }
     if claimers > 1 && pieces.windows(2).any(|it| it[1].claimer < it[0].claimer) {
         tape.reached("a later chunk was claimed by an earlier claimer");
@@ -137,7 +159,10 @@ fn in_task_order<S: Schedule>(tape: &Tape, plant: PoolPlant) -> Result<(), Broke
     let want: std::vec::Vec<(usize, usize)> = (0..len).flat_map(items).collect();
     match got == want {
         true => Ok(()),
-        false => Err(Broke::Oracle(format!("{}: the results are not in task order: {len} tasks on {workers} workers", S::NAME))),
+        false => Err(Broke::Oracle(format!(
+            "{}: the results are not in task order: {len} tasks on {workers} workers",
+            S::NAME
+        ))),
     }
 }
 
@@ -146,9 +171,15 @@ fn in_task_order<S: Schedule>(tape: &Tape, plant: PoolPlant) -> Result<(), Broke
 /// static split made (rule 25).
 #[test]
 fn the_results_come_back_in_task_order_under_both_schedules() {
-    let config = Config { must_reach: &["a later chunk was claimed by an earlier claimer"], ..Config::cases(2_000) };
+    let config = Config {
+        must_reach: &["a later chunk was claimed by an earlier claimer"],
+        ..Config::cases(2_000)
+    };
     check(config, |tape| in_task_order::<Guided>(tape, PoolPlant::None));
-    let config = Config { must_reach: &["a later chunk was claimed by an earlier claimer"], ..Config::cases(2_000) };
+    let config = Config {
+        must_reach: &["a later chunk was claimed by an earlier claimer"],
+        ..Config::cases(2_000)
+    };
     check(config, |tape| in_task_order::<Static>(tape, PoolPlant::None));
 }
 
@@ -159,14 +190,19 @@ fn the_oracle_catches_results_left_in_claimer_order() {
         let config = Config::cases(2_000);
         let run = in_task_order::<Guided>;
         let expected = "not in task order";
-        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, PoolPlant::None))
-            .expect("the clean run must pass");
+        blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+            run(tape, PoolPlant::None)
+        })
+        .expect("the clean run must pass");
         let verdict = blaze_sim::search(config, |tape| match run(tape, PoolPlant::Concatenated) {
             Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
             result => result,
         });
-        assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+        assert!(
+            matches!(&verdict, blaze_sim::Verdict::Failed(failed)
             if failed.failure.origin == blaze_sim::Origin::Oracle
-                && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                && failed.failure.text.contains(expected)),
+            "expected {expected:?}: {verdict:?}"
+        );
     };
 }

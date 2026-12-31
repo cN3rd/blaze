@@ -28,19 +28,21 @@ use blaze_build_script::{
     outputs::{FileError, FileLimits},
     probe::{self, Table},
 };
-use blaze_ids::ContentId;
 use blaze_core::linked::Exit;
-use std::vec::Vec as CapVec;
+use blaze_ids::ContentId;
 use blaze_roots::Digest;
+use std::vec::Vec as CapVec;
 
-
-use crate::{
-    module::sha256_hex,
-    patches::{build_scripts, inproc_eval::{BailReason, InprocOutcome}},
-    script_sandbox::{Read, Refusal, Script, Tree},
-};
 #[cfg(test)]
 use crate::script_sandbox::ScriptSandbox;
+use crate::{
+    module::sha256_hex,
+    patches::{
+        build_scripts,
+        inproc_eval::{BailReason, InprocOutcome},
+    },
+    script_sandbox::{Read, Refusal, Script, Tree},
+};
 
 /// Which limit stopped a script.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,16 +89,32 @@ impl core::fmt::Display for ScriptError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let package = &self.package;
         match &self.why {
-            ScriptWhy::Limit(limit, why) => write!(f, "the build script of {package} ran past its {limit:?} limit: {why}"),
-            ScriptWhy::Refused(refusal) => write!(f, "the build script of {package} was stopped: {refusal}"),
-            ScriptWhy::Exit { code, stderr } => write!(f, "the build script of {package} exited with code {code}; its standard error ends:\n{stderr}"),
-            ScriptWhy::Trapped { why, stderr } => write!(f, "the build script of {package} failed: {why}; its standard error ends:\n{stderr}"),
+            ScriptWhy::Limit(limit, why) => {
+                write!(f, "the build script of {package} ran past its {limit:?} limit: {why}")
+            }
+            ScriptWhy::Refused(refusal) => {
+                write!(f, "the build script of {package} was stopped: {refusal}")
+            }
+            ScriptWhy::Exit { code, stderr } => write!(
+                f,
+                "the build script of {package} exited with code {code}; its standard error ends:\n{stderr}"
+            ),
+            ScriptWhy::Trapped { why, stderr } => write!(
+                f,
+                "the build script of {package} failed: {why}; its standard error ends:\n{stderr}"
+            ),
             ScriptWhy::NeedsDeferred { request, failure, stderr } => write!(
                 f,
                 "the build script of {package} cannot produce outputs in check mode: after `{request}`, a native tool check defers (D53) whose answer or files it may need, it {failure}; its standard error ends:\n{stderr}"
             ),
-            ScriptWhy::Output(error) => write!(f, "the build script of {package} printed what blaze does not take: {error:?}"),
-            ScriptWhy::File { name, error } => write!(f, "the build script of {package} left OUT_DIR/{name}, which the record does not take: {error:?}"),
+            ScriptWhy::Output(error) => write!(
+                f,
+                "the build script of {package} printed what blaze does not take: {error:?}"
+            ),
+            ScriptWhy::File { name, error } => write!(
+                f,
+                "the build script of {package} left OUT_DIR/{name}, which the record does not take: {error:?}"
+            ),
             ScriptWhy::Load(why) => write!(f, "the build script of {package} does not load: {why}"),
             ScriptWhy::OpenStore { dir, mode } => write!(
                 f,
@@ -121,8 +139,12 @@ pub enum RuntimeError {
 impl core::fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            RuntimeError::Engine(error) => write!(f, "the build-script runtime could not initialize: {error}"),
-            RuntimeError::Link(error) => write!(f, "the build-script runtime could not be prepared: {error}"),
+            RuntimeError::Engine(error) => {
+                write!(f, "the build-script runtime could not initialize: {error}")
+            }
+            RuntimeError::Link(error) => {
+                write!(f, "the build-script runtime could not be prepared: {error}")
+            }
         }
     }
 }
@@ -172,7 +194,9 @@ pub(crate) fn source_run(
     if has_deps || !script.deps.is_empty() || !unit.deps.is_empty() || unit.links.is_some() {
         return InprocOutcome::Bail(BailReason::BuildDependencies);
     }
-    if script.env.get("HOST") != Some(script.host) || script.env.get("TARGET") != Some(script.target) {
+    if script.env.get("HOST") != Some(script.host)
+        || script.env.get("TARGET") != Some(script.target)
+    {
         return InprocOutcome::Bail(BailReason::Host);
     }
     if unit.kind != blaze_unit_graph::UnitKind::BuildScript
@@ -205,24 +229,37 @@ pub(crate) fn source_run(
     let tree = script.tree;
     let snapshot_file = |path: &str| {
         let Tree::Mem { files, .. } = tree else { return None };
-        let Ok(at) = files.binary_search_by(|(name, _)| name.as_str().cmp(path)) else { return None };
+        let Ok(at) = files.binary_search_by(|(name, _)| name.as_str().cmp(path)) else {
+            return None;
+        };
         files.get(at).map(|(_, data)| data.as_slice())
     };
     let disk_bytes;
     let bytes: &[u8] = match tree {
         Tree::Dir(root) => {
-            let Ok(Some((real, _))) = crate::script_sandbox::disk_node(root, &path, crate::script_sandbox::TreePlant::None)
-                else { return InprocOutcome::Bail(BailReason::Host) };
-            let Ok((file, meta)) = crate::include_reads::open_resolved(&real)
-                else { return InprocOutcome::Bail(BailReason::Host) };
-            if meta.len() > SOURCE_LIMIT { return InprocOutcome::Bail(BailReason::Limit); }
-            let Ok(data) = crate::include_reads::read_bytes(file, &meta)
-                else { return InprocOutcome::Bail(BailReason::Host) };
+            let Ok(Some((real, _))) = crate::script_sandbox::disk_node(
+                root,
+                &path,
+                crate::script_sandbox::TreePlant::None,
+            ) else {
+                return InprocOutcome::Bail(BailReason::Host);
+            };
+            let Ok((file, meta)) = crate::include_reads::open_resolved(&real) else {
+                return InprocOutcome::Bail(BailReason::Host);
+            };
+            if meta.len() > SOURCE_LIMIT {
+                return InprocOutcome::Bail(BailReason::Limit);
+            }
+            let Ok(data) = crate::include_reads::read_bytes(file, &meta) else {
+                return InprocOutcome::Bail(BailReason::Host);
+            };
             disk_bytes = data;
             &disk_bytes
         }
         Tree::Mem { .. } => {
-            let Some(data) = snapshot_file(&path) else { return InprocOutcome::Bail(BailReason::Host) };
+            let Some(data) = snapshot_file(&path) else {
+                return InprocOutcome::Bail(BailReason::Host);
+            };
             if !matches!(u64::try_from(data.len()), Ok(len) if len <= SOURCE_LIMIT) {
                 return InprocOutcome::Bail(BailReason::Limit);
             }
@@ -253,10 +290,17 @@ pub(crate) fn source_run(
     // Only the immutable package case has the archive lane's guarantees
     // about sibling inputs. A workspace script still gets the pure interpreter.
     let recipe = matches!(script.tree, Tree::Mem { git: None, .. })
-        && crate::patches::registry_entry(crate::patches::PatchKind::BuildScript, unit.name.as_str()).is_some();
-    if let Some((defaults, (rustc_minor, is_nightly))) = recipe.then(|| {
-        build_scripts::default_target_cfg(script.target).zip(build_scripts::pinned_rustc_info())
-    }).flatten() {
+        && crate::patches::registry_entry(
+            crate::patches::PatchKind::BuildScript,
+            unit.name.as_str(),
+        )
+        .is_some();
+    if let Some((defaults, (rustc_minor, is_nightly))) = recipe
+        .then(|| {
+            build_scripts::default_target_cfg(script.target).zip(build_scripts::pinned_rustc_info())
+        })
+        .flatten()
+    {
         // Check the actual spelling served to env::var. Distinct cfg atoms can
         // map to the same variable, and an omitted atom is significant too
         // (serde_json unwraps both arch and pointer width).
@@ -270,32 +314,56 @@ pub(crate) fn source_run(
                 let name = key.as_str();
                 name.starts_with("RUST_LIBC_UNSTABLE_")
                     || name.starts_with("CARGO_CFG_LIBC_UNSTABLE_")
-                    || matches!(name,
-                        "LIBC_CI" | "LIBC_BUILD_VERBOSE" | "WIND_RELEASE_ID"
-                        | "CARGO_FEATURE_RUSTC_DEP_OF_STD" | "CARGO_CFG_SANITIZE"
-                        | "RUSTC_STAGE" | "RUSTC_BOOTSTRAP" | "RUSTC_WRAPPER"
-                        | "RUSTC_WORKSPACE_WRAPPER" | "RUSTFLAGS")
+                    || matches!(
+                        name,
+                        "LIBC_CI"
+                            | "LIBC_BUILD_VERBOSE"
+                            | "WIND_RELEASE_ID"
+                            | "CARGO_FEATURE_RUSTC_DEP_OF_STD"
+                            | "CARGO_CFG_SANITIZE"
+                            | "RUSTC_STAGE"
+                            | "RUSTC_BOOTSTRAP"
+                            | "RUSTC_WRAPPER"
+                            | "RUSTC_WORKSPACE_WRAPPER"
+                            | "RUSTFLAGS"
+                    )
             });
-        let custom = target_override || env_override || unit.cfg.iter().chain(target_cfg.iter()).any(|atom| {
-            let name = atom.name.as_str();
-            matches!(name, "sanitize" | "procmacro2_semver_exempt") || name.starts_with("libc_unstable_")
-                || (name == "feature" && !atom.value.as_ref().map_or(false, |v| features.contains(&v.as_str())))
-        });
+        let custom = target_override
+            || env_override
+            || unit.cfg.iter().chain(target_cfg.iter()).any(|atom| {
+                let name = atom.name.as_str();
+                matches!(name, "sanitize" | "procmacro2_semver_exempt")
+                    || name.starts_with("libc_unstable_")
+                    || (name == "feature"
+                        && !atom.value.as_ref().map_or(false, |v| features.contains(&v.as_str())))
+            });
         let input = build_scripts::BuildScriptPatchInput {
-            crate_name: unit.name.as_str(), version: unit.version.as_str(), rustc_minor, is_nightly,
-            target: script.target, features, has_custom_env_override: custom,
+            crate_name: unit.name.as_str(),
+            version: unit.version.as_str(),
+            rustc_minor,
+            is_nightly,
+            target: script.target,
+            features,
+            has_custom_env_override: custom,
         };
         let file = |name: &str| snapshot_file(&relative(name));
         if let Some(patch) = build_scripts::try_patch_digest(&input, &digest, file) {
-            let Some(out) = script.env.get("OUT_DIR") else { return InprocOutcome::Bail(BailReason::Host) };
+            let Some(out) = script.env.get("OUT_DIR") else {
+                return InprocOutcome::Bail(BailReason::Host);
+            };
             let (Ok(line), Ok(output), Ok(files)) = (
                 usize::try_from(script.limits.line),
                 usize::try_from(script.limits.output),
                 usize::try_from(script.limits.out_dir_files),
-            ) else { return InprocOutcome::Bail(BailReason::Limit) };
+            ) else {
+                return InprocOutcome::Bail(BailReason::Limit);
+            };
             let limits = OutputLimits { line, output };
-            let Ok(mut outputs) = Outputs::read(patch.to_cargo_instructions().as_bytes(), out, limits)
-                else { return InprocOutcome::Bail(BailReason::Output) };
+            let Ok(mut outputs) =
+                Outputs::read(patch.to_cargo_instructions().as_bytes(), out, limits)
+            else {
+                return InprocOutcome::Bail(BailReason::Output);
+            };
             let limits = FileLimits { bytes: script.limits.out_dir_bytes, files };
             for (name, source) in patch.files {
                 if outputs.add_file(name, source.as_bytes(), limits).is_err() {
@@ -303,7 +371,12 @@ pub(crate) fn source_run(
                 }
             }
             return InprocOutcome::Done(ScriptRun {
-                outputs, base: script.key, reads: Vec::new(), spawns: 0, fuel: 0, peak_memory: 0,
+                outputs,
+                base: script.key,
+                reads: Vec::new(),
+                spawns: 0,
+                fuel: 0,
+                peak_memory: 0,
             });
         }
     }
@@ -317,10 +390,8 @@ pub(crate) fn source_run(
     if let (InprocOutcome::Done(run), Tree::Dir(..)) = (&mut outcome, script.tree) {
         let subject = format!("file:{path}");
         let at = run.reads.partition_point(|read| read.subject < subject);
-        run.reads.insert(at, Read {
-            subject,
-            digest: Some(crate::script_sandbox::file_answer(bytes)),
-        });
+        run.reads
+            .insert(at, Read { subject, digest: Some(crate::script_sandbox::file_answer(bytes)) });
     }
     outcome
 }
@@ -358,10 +429,16 @@ fn private_dir(package: &str, dir: &Path) -> Result<u32, ScriptError> {
         }
         #[cfg(target_os = "macos")]
         {
-            let cpath = std::ffi::CString::new(crate::sandbox::os_bytes(dir.as_os_str())).map_err(|error| ScriptError {
-                package: package.to_owned(),
-                why: ScriptWhy::Load(format!("{}: path contains NUL at {}", dir.display(), error.nul_position())),
-            })?;
+            let cpath = std::ffi::CString::new(crate::sandbox::os_bytes(dir.as_os_str())).map_err(
+                |error| ScriptError {
+                    package: package.to_owned(),
+                    why: ScriptWhy::Load(format!(
+                        "{}: path contains NUL at {}",
+                        dir.display(),
+                        error.nul_position()
+                    )),
+                },
+            )?;
             match crate::macos_host::has_extended_acl(&cpath) {
                 Ok(false) => {}
                 Ok(true) => {
@@ -409,7 +486,8 @@ impl ScriptRuntime {
     pub fn new(store: &Path, fs_root: PathBuf) -> Result<ScriptRuntime, RuntimeError> {
         // Resolve once, before keying any guest-visible staging path. A fresh
         // store may not exist yet when the caller supplies its directory.
-        let store = fs::create_dir_all(store).and_then(|()| fs::canonicalize(store))
+        let store = fs::create_dir_all(store)
+            .and_then(|()| fs::canonicalize(store))
             .map_err(|e| RuntimeError::Link(format!("{}: {e}", store.display())))?;
         let code_id = sha256_hex(
             format!(
@@ -419,11 +497,7 @@ impl ScriptRuntime {
             )
             .as_bytes(),
         );
-        Ok(ScriptRuntime {
-            code_id,
-            store,
-            fs_root,
-        })
+        Ok(ScriptRuntime { code_id, store, fs_root })
     }
 
     /// Host architecture/OS identity hashed into staged binary keys.
@@ -446,7 +520,10 @@ impl ScriptRuntime {
         if let Some(dir) = program.parent() {
             crate::include_reads::verify_sidecar(dir).map_err(|error| ScriptError {
                 package: package.to_owned(),
-                why: ScriptWhy::Load(format!("{}: {error}", dir.join(crate::include_reads::SIDECAR).display())),
+                why: ScriptWhy::Load(format!(
+                    "{}: {error}",
+                    dir.join(crate::include_reads::SIDECAR).display()
+                )),
             })?;
         }
         Ok(())
@@ -465,24 +542,22 @@ impl ScriptRuntime {
         })?;
         reject_wasm_magic(package, &bytes)?;
         let sha256 = <[u8; 32]>::from(crate::sha256(&bytes));
-        Ok(LoadedScript {
-            program,
-            sha256,
-            compiled: false,
-        })
+        Ok(LoadedScript { program, sha256, compiled: false })
     }
 
     /// Stages native host binary `bytes` under `<store>/build-script/native/<key>/script.bin`
     /// (verifying directory permissions and refusing stale `\0asm` bytecode).
     pub fn load(&self, package: &str, bytes: &[u8]) -> Result<LoadedScript, ScriptError> {
-        let failed = |why: String| ScriptError { package: package.to_owned(), why: ScriptWhy::Load(why) };
+        let failed =
+            |why: String| ScriptError { package: package.to_owned(), why: ScriptWhy::Load(why) };
         reject_wasm_magic(package, bytes)?;
         let sha256 = <[u8; 32]>::from(crate::sha256(bytes));
         let hex_digest = const_hex::display(&sha256);
         let key = sha256_hex(format!("{hex_digest}\n{}\n", self.code_id).as_bytes());
         let root = self.store.join("build-script/native");
         let dir = root.join(&key);
-        let io = |path: &Path, error: std::io::Error| failed(format!("{}: {error}", path.display()));
+        let io =
+            |path: &Path, error: std::io::Error| failed(format!("{}: {error}", path.display()));
         fs::create_dir_all(&root).map_err(|e| io(&root, e))?;
         let root_owner = private_dir(package, &root)?;
         fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
@@ -534,7 +609,9 @@ impl ScriptRuntime {
             run.part(name.as_bytes()).part(value.as_bytes());
         }
         match &script.tree {
-            Tree::Dir(root) => { run.part(b"workspace").part(crate::sandbox::os_bytes(root.path().as_os_str())); }
+            Tree::Dir(root) => {
+                run.part(b"workspace").part(crate::sandbox::os_bytes(root.path().as_os_str()));
+            }
             Tree::Mem { files, .. } => {
                 let mut tree = blaze_ids::Hasher::new("blaze direct materialized package 1");
                 for (path, bytes) in files.iter() {
@@ -559,7 +636,11 @@ impl ScriptRuntime {
     /// `<store>/build-script/` (mode `0o755`, content-addressed by the pinned toolchain answers)
     /// so confined native build scripts can invoke `$RUSTC` without ever touching host `rustc`
     /// (Rule 1 + Rule 9).
-    pub(crate) fn stage_pinned_rustc_shim(&self, package: &str, script: &Script) -> Result<PathBuf, ScriptError> {
+    pub(crate) fn stage_pinned_rustc_shim(
+        &self,
+        package: &str,
+        script: &Script,
+    ) -> Result<PathBuf, ScriptError> {
         let dir = self.store.join("build-script");
         stage_pinned_rustc_shim_in(
             &dir,
@@ -568,10 +649,9 @@ impl ScriptRuntime {
             script.env.iter().map(|(k, v)| (k.as_str(), v.as_str())),
         )
         .map_err(|err| match err {
-            PinnedRustcStageError::OpenStore { dir, mode } => ScriptError {
-                package: package.to_owned(),
-                why: ScriptWhy::OpenStore { dir, mode },
-            },
+            PinnedRustcStageError::OpenStore { dir, mode } => {
+                ScriptError { package: package.to_owned(), why: ScriptWhy::OpenStore { dir, mode } }
+            }
             PinnedRustcStageError::Io { path, why } => ScriptError {
                 package: package.to_owned(),
                 why: ScriptWhy::Load(format!("{}: {why}", path.display())),
@@ -582,28 +662,47 @@ impl ScriptRuntime {
     /// Runs native build script `loaded` confined under `bstd::procs::hermetic` via
     /// `run_native_build_script`, parsing its `cargo:` directives and `OUT_DIR` files into
     /// [`ScriptRun`].
-    pub fn run(&self, loaded: &LoadedScript, script: Arc<Script>, env: &Env) -> Result<ScriptRun, ScriptError> {
+    pub fn run(
+        &self,
+        loaded: &LoadedScript,
+        script: Arc<Script>,
+        env: &Env,
+    ) -> Result<ScriptRun, ScriptError> {
         let base = self.base(loaded, &script, env);
         self.fresh(loaded, script, base)
     }
 
     /// Runs `loaded` under pre-computed `base`.
-    pub(crate) fn fresh(&self, loaded: &LoadedScript, script: Arc<Script>, base: ContentId) -> Result<ScriptRun, ScriptError> {
+    pub(crate) fn fresh(
+        &self,
+        loaded: &LoadedScript,
+        script: Arc<Script>,
+        base: ContentId,
+    ) -> Result<ScriptRun, ScriptError> {
         // Serialize identical runs across processes. Guest-visible directories
         // must not depend on the host PID or the order jobs reached this worker.
-        let failed = |why| ScriptError { package: script.package.clone(), why: ScriptWhy::Load(why) };
+        let failed =
+            |why| ScriptError { package: script.package.clone(), why: ScriptWhy::Load(why) };
         let records = crate::record::DirStore::build_scripts(&self.store);
         let key = ContentId::of("blaze direct work directory", &base.0);
-        let (result, unlocked) = records.with_spawn_lock(&key, || self.run_locked(loaded, &script, base))
+        let (result, unlocked) = records
+            .with_spawn_lock(&key, || self.run_locked(loaded, &script, base))
             .map_err(|e| failed(format!("locking direct build-script directory: {e}")))?;
         match (result, unlocked) {
             (result, Ok(())) => result,
             (Ok(_), Err(e)) => Err(failed(format!("unlocking direct build-script directory: {e}"))),
-            (Err(run), Err(e)) => Err(failed(format!("{run}, unlocking direct build-script directory also failed: {e}"))),
+            (Err(run), Err(e)) => Err(failed(format!(
+                "{run}, unlocking direct build-script directory also failed: {e}"
+            ))),
         }
     }
 
-    fn run_locked(&self, loaded: &LoadedScript, script: &Script, base: ContentId) -> Result<ScriptRun, ScriptError> {
+    fn run_locked(
+        &self,
+        loaded: &LoadedScript,
+        script: &Script,
+        base: ContentId,
+    ) -> Result<ScriptRun, ScriptError> {
         Self::verify_includes(&script.package, &loaded.program)?;
         let package = script.package.clone();
         let named = |why: ScriptWhy| ScriptError { package: package.clone(), why };
@@ -614,10 +713,15 @@ impl ScriptRuntime {
         if seen_out_dir.is_empty() || script.host.is_empty() || script.target.is_empty() {
             return Err(named(ScriptWhy::Load("missing OUT_DIR, HOST or TARGET".to_owned())));
         }
-        let io = |path: &Path, e: std::io::Error| named(ScriptWhy::Load(format!("{}: {e}", path.display())));
+        let io = |path: &Path, e: std::io::Error| {
+            named(ScriptWhy::Load(format!("{}: {e}", path.display())))
+        };
         let canonical = |path: &Path| fs::canonicalize(path).map_err(|e| io(path, e));
-        let utf8 = |path: &Path| path.to_str().map(str::to_owned)
-            .ok_or_else(|| named(ScriptWhy::Load(format!("non-UTF-8 path: {}", path.display()))));
+        let utf8 = |path: &Path| {
+            path.to_str().map(str::to_owned).ok_or_else(|| {
+                named(ScriptWhy::Load(format!("non-UTF-8 path: {}", path.display())))
+            })
+        };
         let work = self.store.join("build-script/work");
         fs::create_dir_all(&work).map_err(|e| io(&work, e))?;
         private_dir(&package, &work)?;
@@ -634,11 +738,15 @@ impl ScriptRuntime {
                 let tree_root = work_dir.join("pkg");
                 fs::create_dir(&tree_root).map_err(|e| io(&tree_root, e))?;
                 if !submodules.is_empty() {
-                    return Err(named(ScriptWhy::Load("unpopulated package submodules".to_owned())));
+                    return Err(named(ScriptWhy::Load(
+                        "unpopulated package submodules".to_owned(),
+                    )));
                 }
                 for (rel, content) in files.iter() {
                     if !blaze_expand::is_root_relative(rel)
-                        || !Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+                        || !Path::new(rel)
+                            .components()
+                            .all(|c| matches!(c, std::path::Component::Normal(_)))
                     {
                         return Err(named(ScriptWhy::Refused(Refusal::Path(rel.clone()))));
                     }
@@ -646,8 +754,12 @@ impl ScriptRuntime {
                     if let Some(parent) = target.parent() {
                         fs::create_dir_all(parent).map_err(|e| io(parent, e))?;
                     }
-                    fs::OpenOptions::new().write(true).create_new(true).open(&target)
-                        .and_then(|mut file| file.write_all(content)).map_err(|e| io(&target, e))?;
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&target)
+                        .and_then(|mut file| file.write_all(content))
+                        .map_err(|e| io(&target, e))?;
                 }
                 canonical(&tree_root)?
             }
@@ -666,8 +778,9 @@ impl ScriptRuntime {
 
         let mut saw_rustc = false;
         let mut env_pairs = CapVec::new();
-        ({ env_pairs.try_reserve_exact(script.env.len().saturating_add(3)) })
-            .map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Memory, format!("script environment: {e}"))))?;
+        ({ env_pairs.try_reserve_exact(script.env.len().saturating_add(3)) }).map_err(|e| {
+            named(ScriptWhy::Limit(ScriptLimit::Memory, format!("script environment: {e}")))
+        })?;
         for (k, v) in &script.env {
             let mapped = if k == "CARGO_MANIFEST_DIR" {
                 manifest_str.as_str()
@@ -684,7 +797,9 @@ impl ScriptRuntime {
             env_pairs.push((k.as_str(), mapped));
         }
         if !saw_rustc {
-            { env_pairs.push(("RUSTC", pinned_rustc_str.as_str())); }
+            {
+                env_pairs.push(("RUSTC", pinned_rustc_str.as_str()));
+            }
         }
         for (name, value) in [("HOST", &script.host), ("TARGET", &script.target)] {
             if !script.env.iter().any(|(key, _)| key == name) {
@@ -693,7 +808,9 @@ impl ScriptRuntime {
         }
 
         let snapshot = || match &script.tree {
-            Tree::Dir(root) => direct_reads_in(root, crate::script_sandbox::READS_CAP).map_err(named),
+            Tree::Dir(root) => {
+                direct_reads_in(root, crate::script_sandbox::READS_CAP).map_err(named)
+            }
             Tree::Mem { .. } => Ok(Vec::new()),
         };
         let before = snapshot()?;
@@ -714,19 +831,25 @@ impl ScriptRuntime {
         if ran.exit_code != 0 {
             let Ok(code) = u32::try_from(ran.exit_code) else {
                 return Err(named(ScriptWhy::Trapped {
-                    why: format!("terminated by signal {}", ran.exit_code.unsigned_abs()), stderr: ran.stderr,
+                    why: format!("terminated by signal {}", ran.exit_code.unsigned_abs()),
+                    stderr: ran.stderr,
                 }));
             };
             return Err(named(ScriptWhy::Exit { code, stderr: ran.stderr }));
         }
 
         if before != snapshot()? {
-            return Err(named(ScriptWhy::Load("workspace changed during direct build script execution".to_owned())));
+            return Err(named(ScriptWhy::Load(
+                "workspace changed during direct build script execution".to_owned(),
+            )));
         }
         let reads = before.into_iter().map(|(read, _)| read).collect();
         let output_limits = OutputLimits {
-            line: usize::try_from(limits.line).map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Output, format!("line: {e}"))))?,
-            output: usize::try_from(limits.output).map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Output, format!("output: {e}"))))?,
+            line: usize::try_from(limits.line)
+                .map_err(|e| named(ScriptWhy::Limit(ScriptLimit::Output, format!("line: {e}"))))?,
+            output: usize::try_from(limits.output).map_err(|e| {
+                named(ScriptWhy::Limit(ScriptLimit::Output, format!("output: {e}")))
+            })?,
         };
         // Bound expansion before allocating. The capture already bounds the
         // input, and a shorter virtual path can bring it under the script's
@@ -734,9 +857,17 @@ impl ScriptRuntime {
         let remap = |text: &str, from: &str, to: &str, limit: usize| {
             let growth = to.len().saturating_sub(from.len());
             if growth != 0 {
-                let len = text.matches(from).count().checked_mul(growth)
+                let len = text
+                    .matches(from)
+                    .count()
+                    .checked_mul(growth)
                     .and_then(|extra| text.len().checked_add(extra))
-                    .ok_or_else(|| named(ScriptWhy::Limit(ScriptLimit::Output, "remapped stdout length overflow".to_owned())))?;
+                    .ok_or_else(|| {
+                        named(ScriptWhy::Limit(
+                            ScriptLimit::Output,
+                            "remapped stdout length overflow".to_owned(),
+                        ))
+                    })?;
                 if len > limit {
                     return Err(named(ScriptWhy::Output(OutputError::TooLarge { len, limit })));
                 }
@@ -745,7 +876,8 @@ impl ScriptRuntime {
         };
         let intermediate = output_limits.output.max(OutputLimits::DEFAULT.output);
         let remapped_stdout = remap(&ran.stdout, &out_str, &seen_out_dir, intermediate)?;
-        let remapped_stdout = remap(&remapped_stdout, &manifest_str, &seen_root, output_limits.output)?;
+        let remapped_stdout =
+            remap(&remapped_stdout, &manifest_str, &seen_root, output_limits.output)?;
         let mut outputs = Outputs::read(remapped_stdout.as_bytes(), &seen_out_dir, output_limits)
             .map_err(|e| named(ScriptWhy::Output(e)))?;
         let file_limits = FileLimits {
@@ -755,35 +887,58 @@ impl ScriptRuntime {
         };
         if let Some((name, _, _)) = ran.output_files.get(file_limits.files) {
             return Err(named(ScriptWhy::File {
-                name: name.clone(), error: FileError::TooMany { limit: file_limits.files },
+                name: name.clone(),
+                error: FileError::TooMany { limit: file_limits.files },
             }));
         }
-        let out_root = crate::include_reads::open_root(&canon_out).map_err(|e| io(&canon_out, e))?;
+        let out_root =
+            crate::include_reads::open_root(&canon_out).map_err(|e| io(&canon_out, e))?;
         let mut total = 0u64;
         for (rel, digest, len) in ran.output_files.iter() {
-            total = total.checked_add(*len).ok_or_else(|| named(ScriptWhy::Limit(
-                ScriptLimit::OutDir, "combined output length overflow".to_owned(),
-            )))?;
+            total = total.checked_add(*len).ok_or_else(|| {
+                named(ScriptWhy::Limit(
+                    ScriptLimit::OutDir,
+                    "combined output length overflow".to_owned(),
+                ))
+            })?;
             if total > file_limits.bytes {
                 return Err(named(ScriptWhy::File {
-                    name: rel.clone(), error: FileError::TooLarge { bytes: total, limit: file_limits.bytes },
+                    name: rel.clone(),
+                    error: FileError::TooLarge { bytes: total, limit: file_limits.bytes },
                 }));
             }
             if !blaze_expand::is_root_relative(rel)
-                || !Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)))
+                || !Path::new(rel)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)))
             {
-                return Err(named(ScriptWhy::File { name: rel.clone(), error: FileError::BadName }));
+                return Err(named(ScriptWhy::File {
+                    name: rel.clone(),
+                    error: FileError::BadName,
+                }));
             }
             let full = canon_out.join(rel);
-            let file = crate::include_reads::open_relative(&out_root, rel).map_err(|e| io(&full, e))?
-                .ok_or_else(|| named(ScriptWhy::Load(format!("{} disappeared after output listing", full.display()))))?;
+            let file = crate::include_reads::open_relative(&out_root, rel)
+                .map_err(|e| io(&full, e))?
+                .ok_or_else(|| {
+                    named(ScriptWhy::Load(format!(
+                        "{} disappeared after output listing",
+                        full.display()
+                    )))
+                })?;
             let meta = file.metadata().map_err(|e| io(&full, e))?;
             if meta.len() != *len {
-                return Err(named(ScriptWhy::Load(format!("{} changed after output listing", full.display()))));
+                return Err(named(ScriptWhy::Load(format!(
+                    "{} changed after output listing",
+                    full.display()
+                ))));
             }
             let bytes = crate::include_reads::read_bytes(file, &meta).map_err(|e| io(&full, e))?;
             if Digest(*blake3::hash(&bytes).as_bytes()) != *digest {
-                return Err(named(ScriptWhy::Load(format!("{} changed after output listing", full.display()))));
+                return Err(named(ScriptWhy::Load(format!(
+                    "{} changed after output listing",
+                    full.display()
+                ))));
             }
             outputs
                 .add_file(rel, &bytes, file_limits)
@@ -814,9 +969,17 @@ fn direct_reads_in(
     pending.push(String::new());
     let mut answers = Vec::new();
     while let Some(rel) = pending.pop() {
-        let remaining = cap.checked_sub(answers.len()).and_then(|n| n.checked_sub(pending.len())).and_then(|n| n.checked_sub(1))
-            .ok_or_else(|| ScriptWhy::Load(format!("workspace exceeds READS_CAP ({cap} entries including the root)")))?;
-        let (digest, sha) = direct_answer(root, &source, &rel, remaining, |child| pending.push(child))?;
+        let remaining = cap
+            .checked_sub(answers.len())
+            .and_then(|n| n.checked_sub(pending.len()))
+            .and_then(|n| n.checked_sub(1))
+            .ok_or_else(|| {
+                ScriptWhy::Load(format!(
+                    "workspace exceeds READS_CAP ({cap} entries including the root)"
+                ))
+            })?;
+        let (digest, sha) =
+            direct_answer(root, &source, &rel, remaining, |child| pending.push(child))?;
         answers.push((Read { subject: format!("direct:{rel}"), digest: Some(digest) }, sha));
     }
     answers.sort_unstable_by(|a, b| a.0.subject.cmp(&b.0.subject));
@@ -849,11 +1012,18 @@ pub(crate) fn direct_answer(
         match fs::canonicalize(&path) {
             Ok(target) if !target.starts_with(root.path()) => return Err(refused()),
             Ok(_) => {}
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
             Err(e) => return Err(io(e)),
         }
         let target = fs::read_link(&path).map_err(io)?;
-        return Ok((ContentId::of("blaze direct link", crate::sandbox::os_bytes(target.as_os_str())), None));
+        return Ok((
+            ContentId::of("blaze direct link", crate::sandbox::os_bytes(target.as_os_str())),
+            None,
+        ));
     }
     if kind.is_dir() {
         if fs::canonicalize(&path).map_err(io)? != path {
@@ -862,7 +1032,10 @@ pub(crate) fn direct_answer(
         let mut listing = Vec::new();
         for entry in fs::read_dir(&path).map_err(io)? {
             if listing.len() == remaining {
-                return Err(ScriptWhy::Load(format!("workspace exceeds READS_CAP under {}", path.display())));
+                return Err(ScriptWhy::Load(format!(
+                    "workspace exceeds READS_CAP under {}",
+                    path.display()
+                )));
             }
             listing.push(entry.map_err(io)?.file_name());
         }
@@ -871,8 +1044,9 @@ pub(crate) fn direct_answer(
         let mut names = blaze_ids::Hasher::new("blaze direct directory");
         for name in listing {
             // Discovery order also determines which invalid path is reported first.
-            let name = name.into_string()
-                .map_err(|name| ScriptWhy::Load(format!("non-UTF-8 entry {name:?} in {}", path.display())))?;
+            let name = name.into_string().map_err(|name| {
+                ScriptWhy::Load(format!("non-UTF-8 entry {name:?} in {}", path.display()))
+            })?;
             names.update(name.as_bytes()).update(&[0]);
             enqueue(if rel.is_empty() { name } else { format!("{rel}/{name}") });
         }
@@ -881,7 +1055,8 @@ pub(crate) fn direct_answer(
     if !kind.is_file() {
         return Err(refused());
     }
-    let file = crate::include_reads::open_relative(source, rel).map_err(io)?
+    let file = crate::include_reads::open_relative(source, rel)
+        .map_err(io)?
         .ok_or_else(|| ScriptWhy::Load(format!("{} disappeared during scan", path.display())))?;
     let before = file.metadata().map_err(io)?;
     #[cfg(unix)]
@@ -900,7 +1075,9 @@ pub(crate) fn direct_answer(
         if n == 0 {
             break;
         }
-        let read = chunk.get(..n).ok_or_else(|| ScriptWhy::Load(format!("{}: invalid read length {n}", path.display())))?;
+        let read = chunk.get(..n).ok_or_else(|| {
+            ScriptWhy::Load(format!("{}: invalid read length {n}", path.display()))
+        })?;
         cell.update(read);
         sha.update(read);
     }
@@ -933,15 +1110,27 @@ fn run_native_build_script(
     deadline_dur: Duration,
 ) -> Result<NativeScriptOutput, String> {
     {
-        run_native_build_script_in(fs_root, binary, expected, manifest_dir, out_dir, extra_read_dirs, env_vars, deadline_dur)
+        run_native_build_script_in(
+            fs_root,
+            binary,
+            expected,
+            manifest_dir,
+            out_dir,
+            extra_read_dirs,
+            env_vars,
+            deadline_dur,
+        )
     }
 }
 
 // Preserve the final name for no-follow verification and execution.
 fn executable_path(path: &Path) -> Result<PathBuf, String> {
-    let name = path.file_name().ok_or_else(|| format!("invalid executable path: {}", path.display()))?;
+    let name =
+        path.file_name().ok_or_else(|| format!("invalid executable path: {}", path.display()))?;
     let parent = path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    fs::canonicalize(parent).map(|dir| dir.join(name)).map_err(|e| format!("{}: {e}", path.display()))
+    fs::canonicalize(parent)
+        .map(|dir| dir.join(name))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn run_native_build_script_in(
@@ -956,10 +1145,12 @@ fn run_native_build_script_in(
 ) -> Result<NativeScriptOutput, String> {
     fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let canon_bin = executable_path(binary)?;
-    let canon_manifest = fs::canonicalize(manifest_dir).map_err(|e| format!("{}: {e}", manifest_dir.display()))?;
+    let canon_manifest =
+        fs::canonicalize(manifest_dir).map_err(|e| format!("{}: {e}", manifest_dir.display()))?;
     let canon_out = fs::canonicalize(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let bin_str = canon_bin.to_str().ok_or_else(|| "non-UTF-8 binary path".to_owned())?;
-    let manifest_str = canon_manifest.to_str().ok_or_else(|| "non-UTF-8 manifest_dir path".to_owned())?;
+    let manifest_str =
+        canon_manifest.to_str().ok_or_else(|| "non-UTF-8 manifest_dir path".to_owned())?;
     let out_str = canon_out.to_str().ok_or_else(|| "non-UTF-8 out_dir path".to_owned())?;
 
     let mut canon_extra = crate::initial_vec(extra_read_dirs.len());
@@ -969,7 +1160,8 @@ fn run_native_build_script_in(
         canon_extra.push(s);
     }
 
-    let bin_bytes = crate::include_reads::read_artifact(&canon_bin).map_err(|e| format!("{}: {e}", canon_bin.display()))?;
+    let bin_bytes = crate::include_reads::read_artifact(&canon_bin)
+        .map_err(|e| format!("{}: {e}", canon_bin.display()))?;
     if expected.map_or(false, |digest| *digest != <[u8; 32]>::from(crate::sha256(&bin_bytes))) {
         return Err(format!("{bin_str}: build script changed after load"));
     }
@@ -995,12 +1187,17 @@ fn run_native_build_script_in(
     }
     env.sort_by(|a, b| a.0.cmp(b.0));
     let mut dedup_env: Vec<(&str, &str)> = Vec::new();
-    dedup_env.try_reserve_exact(env.len()).map_err(|e| format!("deduplicated script environment: {e}"))?;
+    dedup_env
+        .try_reserve_exact(env.len())
+        .map_err(|e| format!("deduplicated script environment: {e}"))?;
     for &pair in env.iter() {
         match dedup_env.last_mut() {
             Some(last) if last.0 == pair.0 => {
                 if last.1 != pair.1 {
-                    return Err(format!("conflicting direct build-script environment values for {:?}", pair.0));
+                    return Err(format!(
+                        "conflicting direct build-script environment values for {:?}",
+                        pair.0
+                    ));
                 }
             }
             Some(_) | None => dedup_env.push(pair),
@@ -1014,7 +1211,8 @@ fn run_native_build_script_in(
         // Access::Exec already grants read access to this file. Granting
         // the whole staging directory exposes other runs' files and outputs.
         let helper = path.to_str().ok_or_else(|| "non-UTF-8 RUSTC path".to_owned())?;
-        let bytes = crate::include_reads::read_artifact(&path).map_err(|e| format!("RUSTC {helper}: {e}"))?;
+        let bytes = crate::include_reads::read_artifact(&path)
+            .map_err(|e| format!("RUSTC {helper}: {e}"))?;
         let expected = format!("pinned-rustc-{}.sh", sha256_hex(&bytes));
         if path.file_name().and_then(|name| name.to_str()) != Some(expected.as_str()) {
             return Err(format!("RUSTC {helper}: shim content differs from its staged digest"));
@@ -1028,8 +1226,11 @@ fn run_native_build_script_in(
     let mut helper_refs = Vec::with_capacity((helper_paths.len()).min(65_536));
     helper_refs.extend(helper_paths.iter().map(String::as_str));
 
-    let epoch = dedup_env.iter().find(|(name, _)| *name == "SOURCE_DATE_EPOCH")
-        .ok_or("missing SOURCE_DATE_EPOCH in direct build-script environment")?.1;
+    let epoch = dedup_env
+        .iter()
+        .find(|(name, _)| *name == "SOURCE_DATE_EPOCH")
+        .ok_or("missing SOURCE_DATE_EPOCH in direct build-script environment")?
+        .1;
     epoch.parse::<u64>().map_err(|e| format!("invalid SOURCE_DATE_EPOCH {epoch:?}: {e}"))?;
     for &(name, value) in dedup_env.iter() {
         if name.is_empty() || name.bytes().any(|b| b == b'=' || b == 0) || value.contains('\0') {
@@ -1041,19 +1242,29 @@ fn run_native_build_script_in(
     let mut reads = vec![manifest_str];
     reads.extend(canon_extra.iter().map(String::as_str));
     let policy = crate::confinement::Policy {
-        reads: &reads, list_roots: &[], writes: &[out_str], executable: bin_str, sealed: false,
-        helpers: &helper_refs, helper_folders: &[], channels: &[],
-        memory: 16 << 30, cpu: deadline_dur.saturating_mul(16),
+        reads: &reads,
+        list_roots: &[],
+        writes: &[out_str],
+        executable: bin_str,
+        sealed: false,
+        helpers: &helper_refs,
+        helper_folders: &[],
+        channels: &[],
+        memory: 16 << 30,
+        cpu: deadline_dur.saturating_mul(16),
     };
-    let ran = crate::native_script::run_confined(&mut command, deadline_dur, 16 << 20, 4 << 20, &policy)
-        .map_err(|e| format!("native run failed: {e}"))?;
+    let ran =
+        crate::native_script::run_confined(&mut command, deadline_dur, 16 << 20, 4 << 20, &policy)
+            .map_err(|e| format!("native run failed: {e}"))?;
 
     match fs::remove_dir_all(&blaze_tmp) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("removing {}: {e}", blaze_tmp.display())),
     }
-    let stdout = core::str::from_utf8(&ran.stdout).map_err(|e| format!("invalid build-script stdout: {e}"))?.to_owned();
+    let stdout = core::str::from_utf8(&ran.stdout)
+        .map_err(|e| format!("invalid build-script stdout: {e}"))?
+        .to_owned();
     let stderr = String::from_utf8_lossy(&ran.stderr).into_owned();
     let exit_code = match ran.exit {
         Exit::Exited(code) => code,
@@ -1066,16 +1277,20 @@ fn run_native_build_script_in(
     for file in listed.iter().filter(|f| f.kind.is_file() && !f.name.starts_with(&tmp_prefix)) {
         use std::io::Read as _;
         let path = canon_out.join(&file.name);
-        let (opened, before) = crate::include_reads::open_artifact(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (opened, before) = crate::include_reads::open_artifact(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let mut reader = opened.take(before.len().saturating_add(1));
         let mut hasher = blake3::Hasher::new();
         let mut chunk = [0u8; 64 << 10];
         loop {
             let n = reader.read(&mut chunk).map_err(|e| format!("{}: {e}", path.display()))?;
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             hasher.update(&chunk[..n]);
         }
-        crate::include_reads::verify_unchanged(&reader, &before).map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::include_reads::verify_unchanged(&reader, &before)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         output_files.push((file.name.clone(), Digest(*hasher.finalize().as_bytes()), before.len()));
     }
 
@@ -1088,7 +1303,9 @@ fn run_native_build_script_in(
             let Some(directive) = rest else { continue };
             if let Some(v) = directive.strip_prefix("rustc-cfg=") {
                 cfgs.push(v.to_owned());
-            } else if let Some((k, val)) = directive.strip_prefix("rustc-env=").and_then(|v| v.split_once('=')) {
+            } else if let Some((k, val)) =
+                directive.strip_prefix("rustc-env=").and_then(|v| v.split_once('='))
+            {
                 rustc_envs.push((k.to_owned(), val.to_owned()));
             }
         }
@@ -1109,7 +1326,10 @@ fn run_native_build_script_in(
 
 /// Quotes `text` as a single-quoted POSIX shell literal (every character literal; `'` becomes `'\''`).
 fn sh_single_quote(text: &str) -> Result<String, String> {
-    let len = text.matches('\'').count().checked_mul(3)
+    let len = text
+        .matches('\'')
+        .count()
+        .checked_mul(3)
         .and_then(|extra| text.len().checked_add(extra))
         .and_then(|quoted| quoted.checked_add(2))
         .ok_or_else(|| "quoted shell literal length overflow".to_owned())?;
@@ -1138,47 +1358,66 @@ type PrintTargets = std::collections::BTreeMap<String, PrintTarget>;
 
 fn print_targets() -> Result<&'static PrintTargets, String> {
     static TARGETS: std::sync::OnceLock<Result<PrintTargets, String>> = std::sync::OnceLock::new();
-    TARGETS.get_or_init(|| {
-        let mut targets = PrintTargets::new();
-        for (path, bytes) in [
-            (blaze_pins::ANSWERS_PATH, key::RUSTC_ANSWERS.as_bytes()),
-            ("pins/answers/own_targets.json", key::OWN_TARGET_ANSWERS.as_bytes()),
-        ] {
-            if bytes.len() > 256 << 20 {
-                return Err(format!("{path}: JSON exceeds 256 MiB"));
-            }
-            serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)
-                .map_err(|e| format!("{path}: {e}"))?;
-            let data: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| format!("{path}: {e}"))?;
-            let rows = data.get("targets").and_then(serde_json::Value::as_object)
-                .ok_or_else(|| format!("{path}: missing targets"))?;
-            for (triple, row) in rows.iter() {
-                let invalid = |field: &str| format!("{path}: invalid {triple}.{field}");
-                let panic = row.get("panic").and_then(|v| v.as_str()).ok_or_else(|| invalid("panic"))?;
-                let mut cfg = vec![format!("panic=\"{panic}\"")];
-                for field in ["cfg", "nightly_cfg"] {
-                    let lines = row.get(field).and_then(serde_json::Value::as_array).ok_or_else(|| invalid(field))?;
-                    for line in lines {
-                        cfg.push(line.as_str().ok_or_else(|| invalid(field))?.to_owned());
+    TARGETS
+        .get_or_init(|| {
+            let mut targets = PrintTargets::new();
+            for (path, bytes) in [
+                (blaze_pins::ANSWERS_PATH, key::RUSTC_ANSWERS.as_bytes()),
+                ("pins/answers/own_targets.json", key::OWN_TARGET_ANSWERS.as_bytes()),
+            ] {
+                if bytes.len() > 256 << 20 {
+                    return Err(format!("{path}: JSON exceeds 256 MiB"));
+                }
+                serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes)
+                    .map_err(|e| format!("{path}: {e}"))?;
+                let data: serde_json::Value =
+                    serde_json::from_slice(bytes).map_err(|e| format!("{path}: {e}"))?;
+                let rows = data
+                    .get("targets")
+                    .and_then(serde_json::Value::as_object)
+                    .ok_or_else(|| format!("{path}: missing targets"))?;
+                for (triple, row) in rows.iter() {
+                    let invalid = |field: &str| format!("{path}: invalid {triple}.{field}");
+                    let panic = row
+                        .get("panic")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| invalid("panic"))?;
+                    let mut cfg = vec![format!("panic=\"{panic}\"")];
+                    for field in ["cfg", "nightly_cfg"] {
+                        let lines = row
+                            .get(field)
+                            .and_then(serde_json::Value::as_array)
+                            .ok_or_else(|| invalid(field))?;
+                        for line in lines {
+                            cfg.push(line.as_str().ok_or_else(|| invalid(field))?.to_owned());
+                        }
+                    }
+                    cfg.sort_unstable();
+                    cfg.dedup();
+                    let mut file_names = std::collections::BTreeMap::new();
+                    let names = row
+                        .get("file_names")
+                        .and_then(serde_json::Value::as_object)
+                        .ok_or_else(|| invalid("file_names"))?;
+                    for (kind, value) in names.iter() {
+                        if !value.is_null() {
+                            let name = value
+                                .as_str()
+                                .filter(|s| s.contains("___"))
+                                .ok_or_else(|| invalid(kind))?;
+                            file_names.insert(kind.to_owned(), name.to_owned());
+                        }
+                    }
+                    if targets.insert(triple.to_owned(), PrintTarget { cfg, file_names }).is_some()
+                    {
+                        return Err(invalid("duplicate target"));
                     }
                 }
-                cfg.sort_unstable();
-                cfg.dedup();
-                let mut file_names = std::collections::BTreeMap::new();
-                let names = row.get("file_names").and_then(serde_json::Value::as_object).ok_or_else(|| invalid("file_names"))?;
-                for (kind, value) in names.iter() {
-                    if !value.is_null() {
-                        let name = value.as_str().filter(|s| s.contains("___")).ok_or_else(|| invalid(kind))?;
-                        file_names.insert(kind.to_owned(), name.to_owned());
-                    }
-                }
-                if targets.insert(triple.to_owned(), PrintTarget { cfg, file_names }).is_some() {
-                    return Err(invalid("duplicate target"));
-                }
             }
-        }
-        Ok(targets)
-    }).as_ref().map_err(Clone::clone)
+            Ok(targets)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
 /// Cargo's cfg belongs to the served unit only. Validate fixed identity
@@ -1193,9 +1432,19 @@ fn pinned_cfg_text(env: &[(&str, &str)], target: &str) -> Result<String, String>
             return Err(format!("invalid cfg name {key:?}"));
         }
         let name = raw.to_ascii_lowercase();
-        if matches!(name.as_str(), "target_arch" | "target_os" | "target_env" | "target_abi"
-            | "target_pointer_width" | "target_endian" | "target_vendor" | "target_family" | "unix" | "windows")
-        {
+        if matches!(
+            name.as_str(),
+            "target_arch"
+                | "target_os"
+                | "target_env"
+                | "target_abi"
+                | "target_pointer_width"
+                | "target_endian"
+                | "target_vendor"
+                | "target_family"
+                | "unix"
+                | "windows"
+        ) {
             let expected = if matches!(name.as_str(), "unix" | "windows") && value.is_empty() {
                 name
             } else {
@@ -1215,7 +1464,8 @@ fn pinned_cfg_text(env: &[(&str, &str)], target: &str) -> Result<String, String>
     });
     // A comma-separated override repeats its name on every generated line.
     let charge_line = |room: usize, line: &str| {
-        room.checked_sub(line.len()).and_then(|left| left.checked_sub(1))
+        room.checked_sub(line.len())
+            .and_then(|left| left.checked_sub(1))
             .ok_or_else(|| "cfg probe exceeds output limit".to_owned())
     };
     let mut room = OutputLimits::DEFAULT.output;
@@ -1232,10 +1482,15 @@ fn pinned_cfg_text(env: &[(&str, &str)], target: &str) -> Result<String, String>
             // Charge each distinct line once, before expanding its name.
             let mut seen = std::collections::BTreeSet::new();
             for value in values.split(',').filter(|value| seen.insert(*value)) {
-                room = room.checked_sub(name.len()).and_then(|left| left.checked_sub(2))
-                    .filter(|left| *left >= value.len()).ok_or_else(|| "cfg probe exceeds output limit".to_owned())?;
+                room = room
+                    .checked_sub(name.len())
+                    .and_then(|left| left.checked_sub(2))
+                    .filter(|left| *left >= value.len())
+                    .ok_or_else(|| "cfg probe exceeds output limit".to_owned())?;
                 let quoted = format!("{value:?}");
-                room = room.checked_sub(quoted.len()).ok_or_else(|| "cfg probe exceeds output limit".to_owned())?;
+                room = room
+                    .checked_sub(quoted.len())
+                    .ok_or_else(|| "cfg probe exceeds output limit".to_owned())?;
                 lines.push(format!("{name}={quoted}"));
             }
         }
@@ -1309,13 +1564,21 @@ pub(crate) fn answer_rustc_print<'e>(
     if args.iter().filter(|arg| **arg == "--print" || arg.starts_with("--print=")).count() > 1 {
         return Err("multiple --print requests".to_owned());
     }
-    if what == "cfg" && args.iter().any(|a| {
-        a.starts_with("-C") || a.starts_with("-Z") || a.starts_with("--codegen")
-            || matches!(*a, "--test" | "--cfg") || a.starts_with("--cfg=")
-            || a.strip_prefix('-').map_or(false, |flags| {
-                flags.bytes().take_while(|b| matches!(*b, b'V' | b'v' | b'O' | b'g')).any(|b| b == b'O')
-            })
-    }) {
+    if what == "cfg"
+        && args.iter().any(|a| {
+            a.starts_with("-C")
+                || a.starts_with("-Z")
+                || a.starts_with("--codegen")
+                || matches!(*a, "--test" | "--cfg")
+                || a.starts_with("--cfg=")
+                || a.strip_prefix('-').map_or(false, |flags| {
+                    flags
+                        .bytes()
+                        .take_while(|b| matches!(*b, b'V' | b'v' | b'O' | b'g'))
+                        .any(|b| b == b'O')
+                })
+        })
+    {
         return Err("unsupported cfg-changing rustc flags".to_owned());
     }
 
@@ -1339,13 +1602,19 @@ pub(crate) fn answer_rustc_print<'e>(
                 }
             }
             "--crate-name" => {
-                if value.is_empty() || !value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') || crate_name.replace(value).is_some() {
+                if value.is_empty()
+                    || !value.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                    || crate_name.replace(value).is_some()
+                {
                     return Err(format!("invalid or repeated --crate-name {value:?}"));
                 }
             }
             "--crate-type" => {
                 for kind in value.split(',') {
-                    if !matches!(kind, "bin" | "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro") {
+                    if !matches!(
+                        kind,
+                        "bin" | "lib" | "rlib" | "dylib" | "cdylib" | "staticlib" | "proc-macro"
+                    ) {
                         return Err(format!("invalid --crate-type {kind:?}"));
                     }
                     crate_types.push(kind);
@@ -1373,8 +1642,9 @@ pub(crate) fn answer_rustc_print<'e>(
                 return Err(format!("no pinned target features for {eff_target}"));
             }
             let features = { probe::target_features(eff_target) };
-            features.map(|text| text.as_str().to_owned())
-                .ok_or_else(|| format!("unsupported target for --print=target-features: {eff_target}"))
+            features.map(|text| text.as_str().to_owned()).ok_or_else(|| {
+                format!("unsupported target for --print=target-features: {eff_target}")
+            })
         }
         "crate-name" => Ok(format!("{cn}\n")),
         "sysroot" => Ok("/blaze-pinned-sysroot\n".to_owned()),
@@ -1385,17 +1655,23 @@ pub(crate) fn answer_rustc_print<'e>(
             Ok(format!("/blaze-pinned-sysroot/lib/rustlib/{eff_target}/lib\n"))
         }
         "file-names" => {
-            let pins = print_targets()?.get(eff_target)
+            let pins = print_targets()?
+                .get(eff_target)
                 .ok_or_else(|| format!("no pinned file names for {eff_target}"))?;
             if crate_types.is_empty() {
                 crate_types.push("bin");
             }
             let mut out = String::new();
             for ct in crate_types {
-                let name = pins.file_names.get(ct)
+                let name = pins
+                    .file_names
+                    .get(ct)
                     .ok_or_else(|| format!("unsupported crate type {ct} for {eff_target}"))?;
-                let (prefix, suffix) = name.split_once("___").ok_or_else(|| format!("invalid name {name}"))?;
-                let len = out.len().checked_add(prefix.len())
+                let (prefix, suffix) =
+                    name.split_once("___").ok_or_else(|| format!("invalid name {name}"))?;
+                let len = out
+                    .len()
+                    .checked_add(prefix.len())
                     .and_then(|n| n.checked_add(cn.len()))
                     .and_then(|n| n.checked_add(suffix.len()))
                     .and_then(|n| n.checked_add(1))
@@ -1724,7 +2000,10 @@ pub(crate) fn stage_pinned_rustc_shim_in<'e>(
     fs::create_dir_all(dir).map_err(|e| io(dir, e))?;
     let dir_meta = fs::symlink_metadata(dir).map_err(|e| io(dir, e))?;
     if !dir_meta.is_dir() {
-        return Err(PinnedRustcStageError::Io { path: dir.to_owned(), why: "expected a real directory".to_owned() });
+        return Err(PinnedRustcStageError::Io {
+            path: dir.to_owned(),
+            why: "expected a real directory".to_owned(),
+        });
     }
     #[cfg(unix)]
     if dir_meta.mode() & 0o022 != 0 {
@@ -1737,7 +2016,8 @@ pub(crate) fn stage_pinned_rustc_shim_in<'e>(
     let dir_owner = dir_meta.uid();
     #[cfg(not(unix))]
     let dir_owner = 0;
-    let dest = fs::canonicalize(dir).map_err(|e| io(dir, e))?.join(format!("pinned-rustc-{hash}.sh"));
+    let dest =
+        fs::canonicalize(dir).map_err(|e| io(dir, e))?.join(format!("pinned-rustc-{hash}.sh"));
 
     stage_executable(&dest, shim_bytes, dir_owner).map_err(|e| io(&dest, e))?;
     Ok(dest)
@@ -1750,13 +2030,17 @@ fn stage_executable(dest: &Path, bytes: &[u8], owner: u32) -> std::io::Result<bo
         #[cfg(unix)]
         let executable = meta.uid() == owner && meta.mode() & 0o7777 == 0o755;
         #[cfg(not(unix))]
-        let executable = { let _ = owner; true };
+        let executable = {
+            let _ = owner;
+            true
+        };
         meta.is_file() && executable && u64::try_from(bytes.len()) == Ok(meta.len())
     };
     match fs::symlink_metadata(dest) {
         Ok(entry) if trusted(&entry) => {
             let (file, meta) = crate::include_reads::open_artifact(dest)?;
-            if trusted(&meta) && crate::include_reads::read_bytes(file, &meta)?.as_slice() == bytes {
+            if trusted(&meta) && crate::include_reads::read_bytes(file, &meta)?.as_slice() == bytes
+            {
                 return Ok(false);
             }
         }
@@ -1776,7 +2060,9 @@ fn stage_executable(dest: &Path, bytes: &[u8], owner: u32) -> std::io::Result<bo
         let tmp = dest.with_file_name(format!(".stage-{}-{seq}.tmp", std::process::id()));
         match opts.open(&tmp) {
             Ok(file) => break (tmp, file),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempts < TEMP_NAME_ATTEMPTS => {}
+            Err(e)
+                if e.kind() == std::io::ErrorKind::AlreadyExists
+                    && attempts < TEMP_NAME_ATTEMPTS => {}
             Err(e) => return Err(e),
         }
     };
@@ -1789,7 +2075,10 @@ fn stage_executable(dest: &Path, bytes: &[u8], owner: u32) -> std::io::Result<bo
     })();
     if let Err(error) = staged {
         if let Err(cleanup) = fs::remove_file(&tmp) {
-            return Err(std::io::Error::new(error.kind(), format!("{error}; removing {}: {cleanup}", tmp.display())));
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("{error}; removing {}: {cleanup}", tmp.display()),
+            ));
         }
         return Err(error);
     }
@@ -1832,7 +2121,9 @@ pub(crate) fn append_posix_sh_confinement(helpers: &mut Vec<String>, read_dirs: 
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("cannot resolve /private/var/select/sh for build-script confinement: {e}"),
+            Err(e) => {
+                eprintln!("cannot resolve /private/var/select/sh for build-script confinement: {e}")
+            }
         }
         if Path::new("/private/var/select").is_dir() {
             push_unique(read_dirs, "/private/var/select");
@@ -1872,17 +2163,29 @@ fn render_pinned_rustc_shim_from<'e>(
     for (triple, pins) in print_targets()? {
         let triple = triple.as_str();
         let cfg = answer_rustc_print("cfg", Some(triple), host, target, &env_pairs, &[])?;
-        out.push_str(&format!("        {}) printf '%s' {} ;;\n",
-            sh_single_quote(&format!("cfg:{triple}"))?, sh_single_quote(&cfg)?));
+        out.push_str(&format!(
+            "        {}) printf '%s' {} ;;\n",
+            sh_single_quote(&format!("cfg:{triple}"))?,
+            sh_single_quote(&cfg)?
+        ));
         if probe::target_features_list(triple).is_some() {
-            let features = answer_rustc_print("target-features", Some(triple), host, target, &env_pairs, &[])?;
-            out.push_str(&format!("        {}) printf '%s' {} ;;\n",
-                sh_single_quote(&format!("target-features:{triple}"))?, sh_single_quote(&features)?));
+            let features =
+                answer_rustc_print("target-features", Some(triple), host, target, &env_pairs, &[])?;
+            out.push_str(&format!(
+                "        {}) printf '%s' {} ;;\n",
+                sh_single_quote(&format!("target-features:{triple}"))?,
+                sh_single_quote(&features)?
+            ));
         }
         for (kind, name) in &pins.file_names {
-            let (prefix, suffix) = name.split_once("___").ok_or_else(|| format!("invalid name {name}"))?;
-            out.push_str(&format!("        {}) printf '%s%s%s\\n' {} \"$3\" {} ;;\n",
-                sh_single_quote(&format!("file-{kind}:{triple}"))?, sh_single_quote(prefix)?, sh_single_quote(suffix)?));
+            let (prefix, suffix) =
+                name.split_once("___").ok_or_else(|| format!("invalid name {name}"))?;
+            out.push_str(&format!(
+                "        {}) printf '%s%s%s\\n' {} \"$3\" {} ;;\n",
+                sh_single_quote(&format!("file-{kind}:{triple}"))?,
+                sh_single_quote(prefix)?,
+                sh_single_quote(suffix)?
+            ));
         }
     }
     out.push_str("        *) fail \"no pinned $1 for $2\" ;;\n    esac\n}\n");
@@ -1897,7 +2200,11 @@ impl Drop for TempDirGuard {
     fn drop(&mut self) {
         if let Err(error) = fs::remove_dir_all(&self.0) {
             if error.kind() != std::io::ErrorKind::NotFound {
-                if let Err(report) = writeln!(std::io::stderr(), "cannot remove build-script work directory {}: {error}", self.0.display()) {
+                if let Err(report) = writeln!(
+                    std::io::stderr(),
+                    "cannot remove build-script work directory {}: {error}",
+                    self.0.display()
+                ) {
                     drop(report);
                 }
             }
@@ -1908,7 +2215,8 @@ impl Drop for TempDirGuard {
 /// The sandbox's deferred requests and the `OUT_DIR` states they saw, into `outputs`, after
 /// its files (blaze-build-script outputs.rs, THE C INPUTS): a state's file whose bytes are the
 /// record's own file of that name is [`Snap::Final`], any other held once by digest.
-#[cfg(test)] pub(crate) fn c_inputs(sandbox: &ScriptSandbox, outputs: &mut Outputs) {
+#[cfg(test)]
+pub(crate) fn c_inputs(sandbox: &ScriptSandbox, outputs: &mut Outputs) {
     use blaze_build_script::outputs::{CRequest, CState, CTree, Snap, snap_digest};
     for (argv, state) in &sandbox.c_requests {
         outputs.c_requests.push(CRequest { argv: String::from(argv), state: *state });
@@ -1922,14 +2230,17 @@ impl Drop for TempDirGuard {
         outputs.c_trees.push(CTree { request: *request, cwd: String::from(cwd), env: owned });
     }
     // Each final file's digest, taken once and only for a name a state holds.
-    let mut finals: std::collections::BTreeMap<&str, Option<[u8; 32]>> = std::collections::BTreeMap::new();
+    let mut finals: std::collections::BTreeMap<&str, Option<[u8; 32]>> =
+        std::collections::BTreeMap::new();
     for state in sandbox.c_states.iter() {
         let mut entries = crate::initial_vec(state.len());
         for (name, digest) in state {
             let snap = match digest {
                 None => Snap::Folder,
                 Some(digest) => {
-                    let last = *finals.entry(name.as_str()).or_insert_with(|| outputs.file(name).map(snap_digest));
+                    let last = *finals
+                        .entry(name.as_str())
+                        .or_insert_with(|| outputs.file(name).map(snap_digest));
                     if last == Some(*digest) {
                         Snap::Final
                     } else if let Some(bytes) = sandbox.c_held.get(digest) {
@@ -1980,7 +2291,8 @@ mod pinned_rustc_tests {
     fn fresh_dir(tag: &str) -> TempDirGuard {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("blaze-pinned-rustc-{tag}-{}-{n}", std::process::id()));
+        let path = std::env::temp_dir()
+            .join(format!("blaze-pinned-rustc-{tag}-{}-{n}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).required("create test dir");
         TempDirGuard(fs::canonicalize(&path).required("resolve test dir"))
@@ -1990,7 +2302,10 @@ mod pinned_rustc_tests {
         Arc::new(Script {
             package: "demo 0.1.0".to_owned(),
             tree: Tree::Mem {
-                files: Arc::new(vec![("Cargo.toml".to_owned(), b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\n".to_vec())]),
+                files: Arc::new(vec![(
+                    "Cargo.toml".to_owned(),
+                    b"[package]\nname = \"demo\"\nversion = \"0.1.0\"\n".to_vec(),
+                )]),
                 submodules: Arc::from([]),
                 git: None,
             },
@@ -2015,22 +2330,50 @@ mod pinned_rustc_tests {
         let host = "aarch64-apple-darwin";
         let target = "wasm32-wasip1";
         let env = [
-            ("HOST", host), ("TARGET", target),
-            ("CARGO_CFG_TARGET_ARCH", "wasm32"), ("CARGO_CFG_TARGET_FEATURE", "simd128,bulk-memory"),
+            ("HOST", host),
+            ("TARGET", target),
+            ("CARGO_CFG_TARGET_ARCH", "wasm32"),
+            ("CARGO_CFG_TARGET_FEATURE", "simd128,bulk-memory"),
         ];
-        let cfg = |requested: Option<&str>| super::answer_rustc_print("cfg", requested, host, target, &env, &[]);
+        let cfg = |requested: Option<&str>| {
+            super::answer_rustc_print("cfg", requested, host, target, &env, &[])
+        };
         let native = cfg(None).required("native default");
         assert_eq!(native, cfg(Some(host)).required("explicit host"));
         assert!(native.contains("target_arch=\"aarch64\"\n"));
         assert!(!native.contains("simd128"));
         let served = cfg(Some(target)).required("served cfg");
-        assert_eq!(served, super::answer_rustc_print("cfg", None, host, target, &env,
-            &["--target", target, "--print=cfg"]).required("raw --target"));
-        assert!(super::answer_rustc_print("cfg", Some(host), host, target, &env,
-            &["--target=wasm32-wasip1"]).is_err());
-        for line in ["target_arch=\"wasm32\"", "target_os=\"wasi\"", "target_env=\"p1\"",
-            "target_pointer_width=\"32\"", "target_feature=\"simd128\"", "target_feature=\"bulk-memory\""]
-        {
+        assert_eq!(
+            served,
+            super::answer_rustc_print(
+                "cfg",
+                None,
+                host,
+                target,
+                &env,
+                &["--target", target, "--print=cfg"]
+            )
+            .required("raw --target")
+        );
+        assert!(
+            super::answer_rustc_print(
+                "cfg",
+                Some(host),
+                host,
+                target,
+                &env,
+                &["--target=wasm32-wasip1"]
+            )
+            .is_err()
+        );
+        for line in [
+            "target_arch=\"wasm32\"",
+            "target_os=\"wasi\"",
+            "target_env=\"p1\"",
+            "target_pointer_width=\"32\"",
+            "target_feature=\"simd128\"",
+            "target_feature=\"bulk-memory\"",
+        ] {
             assert!(served.lines().any(|s| s == line), "{line} absent from {served}");
         }
         assert!(!served.contains("crt-static"));
@@ -2039,12 +2382,31 @@ mod pinned_rustc_tests {
         assert!(!other.contains("simd128"));
         assert!(cfg(Some("")).is_err());
         assert!(cfg(Some("wasm32-invalid")).is_err());
-        assert!(super::answer_rustc_print("cfg", Some(target), host, target,
-            &[("CARGO_CFG_TARGET_OS", "macos")], &[]).is_err());
-        assert!(super::answer_rustc_print("cfg", Some(target), host, target,
-            &env, &["-Ctarget-feature=+atomics"]).is_err());
-        assert!(super::answer_rustc_print("cfg", Some(target), host, target,
-            &env, &["-gO"]).is_err());
+        assert!(
+            super::answer_rustc_print(
+                "cfg",
+                Some(target),
+                host,
+                target,
+                &[("CARGO_CFG_TARGET_OS", "macos")],
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            super::answer_rustc_print(
+                "cfg",
+                Some(target),
+                host,
+                target,
+                &env,
+                &["-Ctarget-feature=+atomics"]
+            )
+            .is_err()
+        );
+        assert!(
+            super::answer_rustc_print("cfg", Some(target), host, target, &env, &["-gO"]).is_err()
+        );
     }
 
     #[test]
@@ -2057,7 +2419,8 @@ mod pinned_rustc_tests {
         fs::create_dir_all(&manifest).required("create manifest");
         fs::create_dir_all(&out_dir).required("create out_dir");
 
-        let (_world, fs_root) = crate::record::native_fs_root_for_test(&out_dir).required("native fs root");
+        let (_world, fs_root) =
+            crate::record::native_fs_root_for_test(&out_dir).required("native fs root");
         let rt = ScriptRuntime::new(&store, fs_root.clone()).required("ScriptRuntime::new");
         let script = test_script(vec![
             ("CARGO_CFG_TARGET_ARCH".to_owned(), "aarch64".to_owned()),
@@ -2068,9 +2431,13 @@ mod pinned_rustc_tests {
             ("RUSTC".to_owned(), "rustc".to_owned()),
         ]);
 
-        let shim = rt.stage_pinned_rustc_shim("demo 0.1.0", &script).required("stage pinned-rustc shim");
+        let shim =
+            rt.stage_pinned_rustc_shim("demo 0.1.0", &script).required("stage pinned-rustc shim");
         let shim_name = shim.file_name().and_then(|n| n.to_str()).required("shim filename");
-        assert!(shim_name.starts_with("pinned-rustc-") && shim_name.ends_with(".sh"), "unexpected shim name: {shim_name}");
+        assert!(
+            shim_name.starts_with("pinned-rustc-") && shim_name.ends_with(".sh"),
+            "unexpected shim name: {shim_name}"
+        );
         assert_eq!(fs::metadata(&shim).required("shim meta").mode() & 0o777, 0o755);
         assert_eq!(
             rt.stage_pinned_rustc_shim("demo 0.1.0", &script).required("second stage hits cache"),
@@ -2129,7 +2496,8 @@ if [ -f "$OUT_DIR/probe.rmeta" ]; then
 fi
 "#;
         fs::write(&build_script, probe_body).required("write test build script");
-        fs::set_permissions(&build_script, fs::Permissions::from_mode(0o755)).required("chmod build script");
+        fs::set_permissions(&build_script, fs::Permissions::from_mode(0o755))
+            .required("chmod build script");
 
         let shim_str = shim.to_string_lossy().into_owned();
         let res = run_native_build_script(
@@ -2162,7 +2530,14 @@ fi
             "expected PINNED_FN=libdemo.rlib, got {:?}",
             res.rustc_envs
         );
-        for expected_cfg in ["has_commit_hash", "has_llvm_version", "has_cfg_eq", "has_cfg_sp", "has_target_list", "has_probe_out"] {
+        for expected_cfg in [
+            "has_commit_hash",
+            "has_llvm_version",
+            "has_cfg_eq",
+            "has_cfg_sp",
+            "has_target_list",
+            "has_probe_out",
+        ] {
             assert!(
                 res.cfgs.iter().any(|c| c == expected_cfg),
                 "missing cfg `{expected_cfg}` in {:?}",
@@ -2182,7 +2557,11 @@ fi
         let base = rt.base(&loaded, &script_no_rustc, &env);
         let other = ScriptRuntime::new(&manifest, fs_root.clone()).required("other store");
         assert_ne!(base, other.base(&loaded, &script_no_rustc, &env));
-        let alias = super::LoadedScript { program: manifest.join("other"), sha256: loaded.sha256, compiled: false };
+        let alias = super::LoadedScript {
+            program: manifest.join("other"),
+            sha256: loaded.sha256,
+            compiled: false,
+        };
         assert_ne!(base, rt.base(&alias, &script_no_rustc, &env));
         let mut changed = Script::clone(&script_no_rustc);
         changed.target = "wasm32-wasip1".to_owned();
@@ -2191,20 +2570,30 @@ fi
         changed.env.push(("CARGO_CFG_TARGET_FEATURE".to_owned(), "neon".to_owned()));
         assert_ne!(base, rt.base(&loaded, &changed, &env));
         changed.tree = Tree::Mem {
-            files: Arc::new(vec![("../escaped".to_owned(), vec![0])]), submodules: Arc::from([]), git: None,
+            files: Arc::new(vec![("../escaped".to_owned(), vec![0])]),
+            submodules: Arc::from([]),
+            git: None,
         };
-        assert!(matches!(rt.fresh(&loaded, Arc::new(changed), base),
-            Err(super::ScriptError { why: super::ScriptWhy::Refused(super::Refusal::Path(_)), .. })));
-        let occupied = store.join("build-script/work").join(format!("direct-{}", const_hex::display(&base.0)));
+        assert!(matches!(
+            rt.fresh(&loaded, Arc::new(changed), base),
+            Err(super::ScriptError { why: super::ScriptWhy::Refused(super::Refusal::Path(_)), .. })
+        ));
+        let occupied =
+            store.join("build-script/work").join(format!("direct-{}", const_hex::display(&base.0)));
         fs::create_dir(&occupied).required("simulate interrupted run");
-        assert!(matches!(rt.fresh(&loaded, Arc::clone(&script_no_rustc), base),
-            Err(super::ScriptError { why: super::ScriptWhy::Load(_), .. })));
+        assert!(matches!(
+            rt.fresh(&loaded, Arc::clone(&script_no_rustc), base),
+            Err(super::ScriptError { why: super::ScriptWhy::Load(_), .. })
+        ));
         fs::remove_dir(&occupied).required("a failed claim leaves the previous directory intact");
         let ran = rt
             .fresh(&loaded, script_no_rustc, base)
             .required("ScriptRuntime::fresh must inject pinned RUSTC shim even when omitted");
         assert!(
-            ran.outputs.env.iter().any(|(k, v)| k.as_str() == "PINNED_V" && v.as_str() == blaze_pins::RUSTC_V),
+            ran.outputs
+                .env
+                .iter()
+                .any(|(k, v)| k.as_str() == "PINNED_V" && v.as_str() == blaze_pins::RUSTC_V),
             "expected PINNED_V={} from ScriptRuntime::fresh, got {:?}",
             blaze_pins::RUSTC_V,
             ran.outputs.env
@@ -2231,7 +2620,9 @@ fi
         for dir in [&files_dir, &pkg_dir, &out_dir, &shelf_dir, &sdk_dir, &sdk_include] {
             fs::create_dir_all(dir).required("create test dir");
         }
-        let canon = |p: &std::path::Path| fs::canonicalize(p).required("canonicalize").to_str().required("UTF-8").to_owned();
+        let canon = |p: &std::path::Path| {
+            fs::canonicalize(p).required("canonicalize").to_str().required("UTF-8").to_owned()
+        };
         let files = canon(&files_dir);
         let package = canon(&pkg_dir);
         let out = canon(&out_dir);
@@ -2257,7 +2648,8 @@ case "$cfg" in
 esac
 "#;
         fs::write(&script_bin, body).required("write script.bin");
-        fs::set_permissions(&script_bin, fs::Permissions::from_mode(0o755)).required("chmod script.bin");
+        fs::set_permissions(&script_bin, fs::Permissions::from_mode(0o755))
+            .required("chmod script.bin");
         let program = canon(&script_bin);
 
         let mut vars = Vec::new();
@@ -2289,7 +2681,8 @@ esac
             seen: blaze_expand::seen::SeenRoot::Package,
             macos_min: "11.0",
         };
-        let (_fs_io, fs_root) = crate::record::native_fs_root_for_test(super::Path::new(&out)).required("native fs root");
+        let (_fs_io, fs_root) = crate::record::native_fs_root_for_test(super::Path::new(&out))
+            .required("native fs root");
         let native = NativeScript {
             key: ContentId([9; 32]),
             program: &program,
@@ -2306,9 +2699,13 @@ esac
             files: &files,
             fs_root: &fs_root,
         };
-        let ran = run_script(&native).required("confined native_script::run_script must answer $RUSTC --version");
+        let ran = run_script(&native)
+            .required("confined native_script::run_script must answer $RUSTC --version");
         assert!(
-            ran.outputs.env.iter().any(|(k, v)| k.as_str() == "LIBC_RUSTC_V" && v.as_str() == blaze_pins::RUSTC_V),
+            ran.outputs
+                .env
+                .iter()
+                .any(|(k, v)| k.as_str() == "LIBC_RUSTC_V" && v.as_str() == blaze_pins::RUSTC_V),
             "expected LIBC_RUSTC_V={}, got {:?}",
             blaze_pins::RUSTC_V,
             ran.outputs.env
@@ -2340,10 +2737,8 @@ esac
     fn run_native_build_script_sets_step_a_deterministic_env() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let root = std::env::temp_dir().join(format!(
-            "blaze-step-a-det-env-test-{}",
-            std::process::id(),
-        ));
+        let root =
+            std::env::temp_dir().join(format!("blaze-step-a-det-env-test-{}", std::process::id(),));
         let _guard = TempDirGuard(root.clone());
         let manifest = root.join("pkg");
         let out = root.join("out");
@@ -2357,15 +2752,34 @@ esac
         .required("write script");
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).required("chmod script");
 
-        let (_world, fs_root) = crate::record::native_fs_root_for_test(&out).required("native fs root");
+        let (_world, fs_root) =
+            crate::record::native_fs_root_for_test(&out).required("native fs root");
         for name in ["TZ", "SOURCE_DATE_EPOCH", "OUT_DIR", "TMPDIR"] {
             let result = run_native_build_script(
-                &fs_root, &bin, None, &manifest, &out, &[], &[(name, "conflict")], Duration::from_secs(30),
+                &fs_root,
+                &bin,
+                None,
+                &manifest,
+                &out,
+                &[],
+                &[(name, "conflict")],
+                Duration::from_secs(30),
             );
-            assert!(matches!(result, Err(why) if why.contains("conflicting") && why.contains(name)));
+            assert!(
+                matches!(result, Err(why) if why.contains("conflicting") && why.contains(name))
+            );
         }
-        let res = run_native_build_script(&fs_root, &bin, None, &manifest, &out, &[], &[], Duration::from_secs(30))
-            .required("run_native_build_script");
+        let res = run_native_build_script(
+            &fs_root,
+            &bin,
+            None,
+            &manifest,
+            &out,
+            &[],
+            &[],
+            Duration::from_secs(30),
+        )
+        .required("run_native_build_script");
         assert_eq!(res.exit_code, 0, "stderr: {}", res.stderr);
         assert!(
             res.rustc_envs.iter().any(|(k, v)| k == "DET" && v == "C:C:0:UTC0:1"),

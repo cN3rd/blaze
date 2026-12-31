@@ -24,9 +24,6 @@
 //!   that deserializes with serde stops on a missing field it does not default, so a field
 //!   cbindgen reads is never left out of any package.
 
-
-
-
 /// The `--format-version` `cargo metadata` has (cargo's `metadata.rs`: "only version 1 is
 /// supported").
 pub const FORMAT_VERSION: &str = "1";
@@ -114,7 +111,11 @@ pub struct Refused {
 
 impl core::fmt::Display for Refused {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "`cargo metadata`, argument {}: {} (blaze-build-script metadata_ask.rs)", self.at, self.why)
+        write!(
+            f,
+            "`cargo metadata`, argument {}: {} (blaze-build-script metadata_ask.rs)",
+            self.at, self.why
+        )
     }
 }
 
@@ -152,14 +153,19 @@ const LONG: &[(&str, Flag, bool)] = &[
 ];
 
 /// The short flags: letter, meaning, whether a value follows (`-F v` or `-Fv`).
-const SHORT: &[(u8, Flag, bool)] = &[(b'F', Flag::Features, true), (b'q', Flag::Quiet, false), (b'v', Flag::Quiet, false)];
+const SHORT: &[(u8, Flag, bool)] =
+    &[(b'F', Flag::Features, true), (b'q', Flag::Quiet, false), (b'v', Flag::Quiet, false)];
 
 /// The argument at `at`: its flag, its value (`""` for none) and how many words it took.
 fn read<'s>(args: &[&'s str], at: usize) -> Result<(Flag, &'s str, usize), Refused> {
     let arg = args.get(at).copied().ok_or(Refused { at, why: Why::NoValue })?;
     let valued = |flag: Flag, joined: Option<&'s str>| match joined {
         Some(value) => Ok((flag, value, 1)),
-        None => args.get(at + 1).filter(|value| !value.starts_with('-')).map(|value| (flag, *value, 2)).ok_or(Refused { at, why: Why::NoValue }),
+        None => args
+            .get(at + 1)
+            .filter(|value| !value.starts_with('-'))
+            .map(|value| (flag, *value, 2))
+            .ok_or(Refused { at, why: Why::NoValue }),
     };
     if !arg.starts_with('-') || arg == "-" {
         return Err(Refused { at, why: Why::Positional });
@@ -179,7 +185,9 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Flag, &'s str, usize), Refus
         };
     }
     let bytes = arg.as_bytes();
-    let Some((_, flag, takes)) = bytes.get(1).and_then(|letter| SHORT.iter().find(|(short, _, _)| short == letter)) else {
+    let Some((_, flag, takes)) =
+        bytes.get(1).and_then(|letter| SHORT.iter().find(|(short, _, _)| short == letter))
+    else {
         return Err(Refused { at, why: Why::UnknownFlag });
     };
     match *takes {
@@ -188,7 +196,14 @@ fn read<'s>(args: &[&'s str], at: usize) -> Result<(Flag, &'s str, usize), Refus
             valued(*flag, (!tail.is_empty()).then(|| tail.strip_prefix('=').unwrap_or(tail)))
         }
         // `-qv` and `-vv`: letters without values, each one of them.
-        false if bytes.iter().skip(1).all(|letter| SHORT.iter().any(|(short, _, takes)| short == letter && !takes)) => Ok((*flag, "", 1)),
+        false
+            if bytes
+                .iter()
+                .skip(1)
+                .all(|letter| SHORT.iter().any(|(short, _, takes)| short == letter && !takes)) =>
+        {
+            Ok((*flag, "", 1))
+        }
         false => Err(Refused { at, why: Why::UnknownFlag }),
     }
 }
@@ -216,24 +231,38 @@ fn classify_args<'s>(program: &str, args: &[&'s str]) -> Result<MetadataAsk<'s>,
             Flag::AllFeatures => all = true,
             Flag::NoDefault => no_default = true,
             // Cargo's `--features`: "space or comma separated list of features".
-            Flag::Features => listed.extend(value.split(|c: char| c == ',' || c.is_whitespace()).filter(|one| !one.is_empty())),
+            Flag::Features => listed.extend(
+                value.split(|c: char| c == ',' || c.is_whitespace()).filter(|one| !one.is_empty()),
+            ),
             Flag::NoDeps => no_deps = true,
-            Flag::Platform | Flag::ManifestPath | Flag::Color if value.is_empty() => return Err(Refused { at, why: Why::NoValue }),
+            Flag::Platform | Flag::ManifestPath | Flag::Color if value.is_empty() => {
+                return Err(Refused { at, why: Why::NoValue });
+            }
             Flag::Platform => platforms.push(value),
-            Flag::ManifestPath if manifest_path.is_some() => return Err(Refused { at, why: Why::Repeated }),
+            Flag::ManifestPath if manifest_path.is_some() => {
+                return Err(Refused { at, why: Why::Repeated });
+            }
             Flag::ManifestPath => {
                 use blaze_expand::seen::{PACKAGE_ROOT, REPO_ROOT, WORKSPACE_ROOT};
-                let relative = [PACKAGE_ROOT, REPO_ROOT, WORKSPACE_ROOT].iter()
-                    .find_map(|root| value.strip_prefix(*root)?.strip_prefix('/')).unwrap_or(value);
-                if !crate::outputs::valid_output_name(relative.strip_prefix("./").unwrap_or(relative)) {
+                let relative = [PACKAGE_ROOT, REPO_ROOT, WORKSPACE_ROOT]
+                    .iter()
+                    .find_map(|root| value.strip_prefix(*root)?.strip_prefix('/'))
+                    .unwrap_or(value);
+                if !crate::outputs::valid_output_name(
+                    relative.strip_prefix("./").unwrap_or(relative),
+                ) {
                     return Err(Refused { at, why: Why::ManifestPath });
                 }
                 manifest_path = Some(value);
             }
             Flag::Format if format_given => return Err(Refused { at, why: Why::Repeated }),
-            Flag::Format if value != FORMAT_VERSION => return Err(Refused { at, why: Why::FormatVersion }),
+            Flag::Format if value != FORMAT_VERSION => {
+                return Err(Refused { at, why: Why::FormatVersion });
+            }
             Flag::Format => format_given = true,
-            Flag::Color if !matches!(value, "auto" | "always" | "never") => return Err(Refused { at, why: Why::UnknownFlag }),
+            Flag::Color if !matches!(value, "auto" | "always" | "never") => {
+                return Err(Refused { at, why: Why::UnknownFlag });
+            }
             Flag::Color | Flag::Quiet => {}
         }
         at += took;
@@ -277,40 +306,220 @@ pub struct Field {
 /// path of the machine).
 pub const FIELDS: &[Field] = &[
     Field { path: "version", reader: Reader::Cbindgen, required: true, from: "1" },
-    Field { path: "workspace_root", reader: Reader::Cbindgen, required: true, from: "the workspace root's mount; cbindgen joins `Cargo.lock` to it when `parse_deps` is on" },
-    Field { path: "packages[]", reader: Reader::Cbindgen, required: true, from: "the unit graph's packages under the asked features and platforms (all of them; `--no-deps`: the members)" },
-    Field { path: "packages[].name", reader: Reader::Cbindgen, required: true, from: "the lock's package name" },
-    Field { path: "packages[].version", reader: Reader::Cbindgen, required: false, from: "the lock's package version" },
-    Field { path: "packages[].id", reader: Reader::Cbindgen, required: true, from: "the package id spec (`registry+https://..#name@version`, `path+file:///..#version`) of the lock row" },
-    Field { path: "packages[].source", reader: Reader::Cbindgen, required: false, from: "the lock's `source` (null for a path package)" },
-    Field { path: "packages[].manifest_path", reader: Reader::Cbindgen, required: true, from: "the package's Cargo.toml at its mount; cbindgen compares it to `<crate_dir>/Cargo.toml` to find the binding crate" },
-    Field { path: "packages[].features", reader: Reader::Cbindgen, required: true, from: "the manifest's `[features]` table, with the implicit features of optional dependencies" },
-    Field { path: "packages[].dependencies[]", reader: Reader::Cbindgen, required: true, from: "the manifest's dependency tables (normal, dev, build; each `[target.'cfg'.*]`)" },
-    Field { path: "packages[].dependencies[].name", reader: Reader::Cbindgen, required: true, from: "the dependency's package name (`package = ..`, else its key)" },
-    Field { path: "packages[].dependencies[].source", reader: Reader::Cbindgen, required: false, from: "the dependency's source" },
-    Field { path: "packages[].dependencies[].req", reader: Reader::Cbindgen, required: true, from: "the version requirement as cargo normalizes it (`^1.0`; `*` when none)" },
-    Field { path: "packages[].dependencies[].kind", reader: Reader::Cbindgen, required: false, from: "null, `dev` or `build`" },
-    Field { path: "packages[].dependencies[].optional", reader: Reader::Cbindgen, required: true, from: "`optional = true`" },
-    Field { path: "packages[].dependencies[].uses_default_features", reader: Reader::Cbindgen, required: true, from: "`default-features`" },
-    Field { path: "packages[].dependencies[].features", reader: Reader::Cbindgen, required: true, from: "`features = [..]`" },
-    Field { path: "packages[].dependencies[].target", reader: Reader::Cbindgen, required: false, from: "the `[target.X]` key (cbindgen reads it as a cfg, `Cfg::load_metadata`)" },
-    Field { path: "packages[].dependencies[].rename", reader: Reader::Format, required: false, from: "the dependency's key when `package = ..` renames it" },
-    Field { path: "packages[].dependencies[].registry", reader: Reader::Format, required: false, from: "null (crates.io)" },
-    Field { path: "packages[].dependencies[].path", reader: Reader::Format, required: false, from: "a path dependency's directory at its mount" },
-    Field { path: "packages[].targets[]", reader: Reader::Cbindgen, required: true, from: "the manifest's targets, inferred ones too (the unit graph's targets)" },
-    Field { path: "packages[].targets[].name", reader: Reader::Cbindgen, required: true, from: "the target's name" },
-    Field { path: "packages[].targets[].kind", reader: Reader::Cbindgen, required: true, from: "`lib` (or its crate types), `bin`, `example`, `test`, `bench`, `custom-build`; cbindgen takes the first lib-like one's `src_path` as the crate to parse" },
-    Field { path: "packages[].targets[].crate_types", reader: Reader::Cbindgen, required: false, from: "the target's crate types" },
-    Field { path: "packages[].targets[].src_path", reader: Reader::Cbindgen, required: true, from: "the target's root at its mount" },
-    Field { path: "packages[].targets[].edition", reader: Reader::Format, required: false, from: "the target's edition" },
-    Field { path: "packages[].targets[].required-features", reader: Reader::Format, required: false, from: "the target's `required-features`, when it has any" },
-    Field { path: "packages[].targets[].doctest", reader: Reader::Format, required: false, from: "whether its doc tests run" },
-    Field { path: "packages[].targets[].test", reader: Reader::Format, required: false, from: "whether `cargo test` builds it" },
-    Field { path: "packages[].edition", reader: Reader::Format, required: false, from: "the manifest's edition" },
-    Field { path: "packages[].links", reader: Reader::Format, required: false, from: "the manifest's `links`" },
-    Field { path: "packages[].metadata", reader: Reader::Format, required: false, from: "the manifest's `[package.metadata]`, as JSON" },
-    Field { path: "workspace_members", reader: Reader::Format, required: false, from: "the members' package ids" },
-    Field { path: "workspace_default_members", reader: Reader::Format, required: false, from: "the default members' package ids" },
-    Field { path: "resolve", reader: Reader::Format, required: false, from: "the unit graph's edges (null under `--no-deps`); cbindgen's fork removed it (\"was causing parse failures\")" },
-    Field { path: "target_directory", reader: Reader::Format, required: false, from: "a stated path in the sandbox with nothing in it (no target directory exists: rule 1)" },
+    Field {
+        path: "workspace_root",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the workspace root's mount; cbindgen joins `Cargo.lock` to it when `parse_deps` is on",
+    },
+    Field {
+        path: "packages[]",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the unit graph's packages under the asked features and platforms (all of them; `--no-deps`: the members)",
+    },
+    Field {
+        path: "packages[].name",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the lock's package name",
+    },
+    Field {
+        path: "packages[].version",
+        reader: Reader::Cbindgen,
+        required: false,
+        from: "the lock's package version",
+    },
+    Field {
+        path: "packages[].id",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the package id spec (`registry+https://..#name@version`, `path+file:///..#version`) of the lock row",
+    },
+    Field {
+        path: "packages[].source",
+        reader: Reader::Cbindgen,
+        required: false,
+        from: "the lock's `source` (null for a path package)",
+    },
+    Field {
+        path: "packages[].manifest_path",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the package's Cargo.toml at its mount; cbindgen compares it to `<crate_dir>/Cargo.toml` to find the binding crate",
+    },
+    Field {
+        path: "packages[].features",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the manifest's `[features]` table, with the implicit features of optional dependencies",
+    },
+    Field {
+        path: "packages[].dependencies[]",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the manifest's dependency tables (normal, dev, build; each `[target.'cfg'.*]`)",
+    },
+    Field {
+        path: "packages[].dependencies[].name",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the dependency's package name (`package = ..`, else its key)",
+    },
+    Field {
+        path: "packages[].dependencies[].source",
+        reader: Reader::Cbindgen,
+        required: false,
+        from: "the dependency's source",
+    },
+    Field {
+        path: "packages[].dependencies[].req",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the version requirement as cargo normalizes it (`^1.0`; `*` when none)",
+    },
+    Field {
+        path: "packages[].dependencies[].kind",
+        reader: Reader::Cbindgen,
+        required: false,
+        from: "null, `dev` or `build`",
+    },
+    Field {
+        path: "packages[].dependencies[].optional",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "`optional = true`",
+    },
+    Field {
+        path: "packages[].dependencies[].uses_default_features",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "`default-features`",
+    },
+    Field {
+        path: "packages[].dependencies[].features",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "`features = [..]`",
+    },
+    Field {
+        path: "packages[].dependencies[].target",
+        reader: Reader::Cbindgen,
+        required: false,
+        from: "the `[target.X]` key (cbindgen reads it as a cfg, `Cfg::load_metadata`)",
+    },
+    Field {
+        path: "packages[].dependencies[].rename",
+        reader: Reader::Format,
+        required: false,
+        from: "the dependency's key when `package = ..` renames it",
+    },
+    Field {
+        path: "packages[].dependencies[].registry",
+        reader: Reader::Format,
+        required: false,
+        from: "null (crates.io)",
+    },
+    Field {
+        path: "packages[].dependencies[].path",
+        reader: Reader::Format,
+        required: false,
+        from: "a path dependency's directory at its mount",
+    },
+    Field {
+        path: "packages[].targets[]",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the manifest's targets, inferred ones too (the unit graph's targets)",
+    },
+    Field {
+        path: "packages[].targets[].name",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the target's name",
+    },
+    Field {
+        path: "packages[].targets[].kind",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "`lib` (or its crate types), `bin`, `example`, `test`, `bench`, `custom-build`; cbindgen takes the first lib-like one's `src_path` as the crate to parse",
+    },
+    Field {
+        path: "packages[].targets[].crate_types",
+        reader: Reader::Cbindgen,
+        required: false,
+        from: "the target's crate types",
+    },
+    Field {
+        path: "packages[].targets[].src_path",
+        reader: Reader::Cbindgen,
+        required: true,
+        from: "the target's root at its mount",
+    },
+    Field {
+        path: "packages[].targets[].edition",
+        reader: Reader::Format,
+        required: false,
+        from: "the target's edition",
+    },
+    Field {
+        path: "packages[].targets[].required-features",
+        reader: Reader::Format,
+        required: false,
+        from: "the target's `required-features`, when it has any",
+    },
+    Field {
+        path: "packages[].targets[].doctest",
+        reader: Reader::Format,
+        required: false,
+        from: "whether its doc tests run",
+    },
+    Field {
+        path: "packages[].targets[].test",
+        reader: Reader::Format,
+        required: false,
+        from: "whether `cargo test` builds it",
+    },
+    Field {
+        path: "packages[].edition",
+        reader: Reader::Format,
+        required: false,
+        from: "the manifest's edition",
+    },
+    Field {
+        path: "packages[].links",
+        reader: Reader::Format,
+        required: false,
+        from: "the manifest's `links`",
+    },
+    Field {
+        path: "packages[].metadata",
+        reader: Reader::Format,
+        required: false,
+        from: "the manifest's `[package.metadata]`, as JSON",
+    },
+    Field {
+        path: "workspace_members",
+        reader: Reader::Format,
+        required: false,
+        from: "the members' package ids",
+    },
+    Field {
+        path: "workspace_default_members",
+        reader: Reader::Format,
+        required: false,
+        from: "the default members' package ids",
+    },
+    Field {
+        path: "resolve",
+        reader: Reader::Format,
+        required: false,
+        from: "the unit graph's edges (null under `--no-deps`); cbindgen's fork removed it (\"was causing parse failures\")",
+    },
+    Field {
+        path: "target_directory",
+        reader: Reader::Format,
+        required: false,
+        from: "a stated path in the sandbox with nothing in it (no target directory exists: rule 1)",
+    },
 ];

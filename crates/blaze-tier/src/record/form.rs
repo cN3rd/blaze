@@ -72,14 +72,17 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use blaze_code::record::{
-    Held, InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, MOST_PART_ALIGN, OWN_CODE, OWN_RELRO, Pad, PositionField,
-    PositionPart, PositionRow, Read, SUBJECT_SHOWN, Space, Subject, Symbol, Target, TrapKind, TrapRow, Word,
+    Held, InstanceKey, LEAST_CODE_ALIGN, LEAST_RELRO_ALIGN, MOST_PART_ALIGN, OWN_CODE, OWN_RELRO,
+    Pad, PositionField, PositionPart, PositionRow, Read, SUBJECT_SHOWN, Space, Subject, Symbol,
+    Target, TrapKind, TrapRow, Word,
 };
 use blaze_code::unwind::{Action, Frame, INST, Row, Unwind, UnwindError, from_raw_rows};
 use blaze_ids::Hasher;
 
 use super::declared::{self, Declared, DeclaredKind, DeclaredRow};
-use super::{Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind};
+use super::{
+    Emitted, InlineFrame, Live, LoopHeader, OUTERMOST, Place, Poll, Position, Reloc, RelocKind,
+};
 use crate::Reg;
 
 /// The first eight bytes of every encoded record of this form: the ONE place its number is
@@ -138,8 +141,27 @@ const NO_SITE: u32 = u32::MAX;
 const MOST_HELD_REG: u8 = 30;
 
 /// Each section's row in bytes (1 for the byte sections).
-const ROW: [usize; SECTIONS] =
-    [1, 1, 40, 24, 16, 16, 16, 12, 12, 8, 48, 16, 64, 40, declared::ROW_BYTES, TRAP_ROW, SUBJECT_ROW, SLOT_ROW, 1];
+const ROW: [usize; SECTIONS] = [
+    1,
+    1,
+    40,
+    24,
+    16,
+    16,
+    16,
+    12,
+    12,
+    8,
+    48,
+    16,
+    64,
+    40,
+    declared::ROW_BYTES,
+    TRAP_ROW,
+    SUBJECT_ROW,
+    SLOT_ROW,
+    1,
+];
 
 /// Each section's name, for [`FormError::Tag`] and [`FormError::TooLarge`].
 const SECTION_NAME: [&str; SECTIONS] = [
@@ -309,74 +331,194 @@ impl fmt::Display for FormError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let rule = "(blaze-tier record/form.rs, D100 point 11)";
         match *self {
-            FormError::TooLarge { what } => write!(f, "a code record's {what} is longer than a u32 counts {rule}"),
-            FormError::Magic => write!(f, "the bytes are not a code record: no `bzcode` head {rule}"),
-            FormError::Length { need, have } => write!(f, "a code record's head counts {need} bytes; it has {have} {rule}"),
-            FormError::Flags { flags } => write!(f, "a code record's flags {flags:#x} contain unknown bits {rule}"),
-            FormError::Tag { section, row, byte } => write!(f, "a code record's {section} row {row} has invalid tag or reserved byte {byte} {rule}"),
-            FormError::TargetsUnsorted { row } => write!(f, "a code record's target {row} is not after the one before it {rule}"),
-            FormError::NoSuchTarget { at, target } => {
-                write!(f, "a code record's reference at {at} names target {target}, which the record does not list {rule}")
+            FormError::TooLarge { what } => {
+                write!(f, "a code record's {what} is longer than a u32 counts {rule}")
             }
-            FormError::RelocsUnsorted { at } => write!(f, "a code record's relocation at {at} is not after the one before it {rule}"),
-            FormError::RelocsOverlap { at } => write!(f, "a code record's relocation at {at} overlaps the one before it {rule}"),
-            FormError::RelocPart { at, kind } => write!(f, "a code record's {kind:?} relocation at {at} is invalid for its architecture or part {rule}"),
-            FormError::RelocMisaligned { at, kind } => write!(f, "a code record's {kind:?} relocation at {at} is misaligned {rule}"),
-            FormError::RelocOutside { at, kind } => write!(f, "a code record's {kind:?} relocation at {at} runs past its part {rule}"),
-            FormError::RelocScale { at, scale } => write!(f, "a code record's page offset at {at} scales by 2^{scale}, past 16 bytes {rule}"),
+            FormError::Magic => {
+                write!(f, "the bytes are not a code record: no `bzcode` head {rule}")
+            }
+            FormError::Length { need, have } => {
+                write!(f, "a code record's head counts {need} bytes; it has {have} {rule}")
+            }
+            FormError::Flags { flags } => {
+                write!(f, "a code record's flags {flags:#x} contain unknown bits {rule}")
+            }
+            FormError::Tag { section, row, byte } => write!(
+                f,
+                "a code record's {section} row {row} has invalid tag or reserved byte {byte} {rule}"
+            ),
+            FormError::TargetsUnsorted { row } => {
+                write!(f, "a code record's target {row} is not after the one before it {rule}")
+            }
+            FormError::NoSuchTarget { at, target } => {
+                write!(
+                    f,
+                    "a code record's reference at {at} names target {target}, which the record does not list {rule}"
+                )
+            }
+            FormError::RelocsUnsorted { at } => write!(
+                f,
+                "a code record's relocation at {at} is not after the one before it {rule}"
+            ),
+            FormError::RelocsOverlap { at } => {
+                write!(f, "a code record's relocation at {at} overlaps the one before it {rule}")
+            }
+            FormError::RelocPart { at, kind } => write!(
+                f,
+                "a code record's {kind:?} relocation at {at} is invalid for its architecture or part {rule}"
+            ),
+            FormError::RelocMisaligned { at, kind } => {
+                write!(f, "a code record's {kind:?} relocation at {at} is misaligned {rule}")
+            }
+            FormError::RelocOutside { at, kind } => {
+                write!(f, "a code record's {kind:?} relocation at {at} runs past its part {rule}")
+            }
+            FormError::RelocScale { at, scale } => write!(
+                f,
+                "a code record's page offset at {at} scales by 2^{scale}, past 16 bytes {rule}"
+            ),
             FormError::RelocImport { at } => {
-                write!(f, "a code record's import-word relocation at {at} names its own code or relro, or has an addend {rule}")
+                write!(
+                    f,
+                    "a code record's import-word relocation at {at} names its own code or relro, or has an addend {rule}"
+                )
             }
             FormError::RelocTlsAddress { at } => {
-                write!(f, "a code record's relocation at {at} takes the address of a thread-local, whose word is an offset {rule}")
+                write!(
+                    f,
+                    "a code record's relocation at {at} takes the address of a thread-local, whose word is an offset {rule}"
+                )
             }
             FormError::OutsideAddend { at } => {
-                write!(f, "a code record's reference at {at} names an outside symbol with an addend; a name is bound by `dlsym` alone {rule}")
+                write!(
+                    f,
+                    "a code record's reference at {at} names an outside symbol with an addend; a name is bound by `dlsym` alone {rule}"
+                )
             }
-            FormError::WordMisaligned { at } => write!(f, "a code record's relro word at {at} is not 8-aligned {rule}"),
-            FormError::WordOutside { at, relro } => write!(f, "a code record's relro word at {at} is past its {relro} relro bytes {rule}"),
-            FormError::WordsOverlap { at } => write!(f, "a code record has two relro words at {at} {rule}"),
-            FormError::WordRelocOverlap { at } => write!(f, "a code record's relro word and Abs64 relocation overlap at {at} {rule}"),
-            FormError::PadOutside { start } => write!(f, "a code record's landing pad from {start} is not inside its code {rule}"),
+            FormError::WordMisaligned { at } => {
+                write!(f, "a code record's relro word at {at} is not 8-aligned {rule}")
+            }
+            FormError::WordOutside { at, relro } => write!(
+                f,
+                "a code record's relro word at {at} is past its {relro} relro bytes {rule}"
+            ),
+            FormError::WordsOverlap { at } => {
+                write!(f, "a code record has two relro words at {at} {rule}")
+            }
+            FormError::WordRelocOverlap { at } => {
+                write!(f, "a code record's relro word and Abs64 relocation overlap at {at} {rule}")
+            }
+            FormError::PadOutside { start } => {
+                write!(f, "a code record's landing pad from {start} is not inside its code {rule}")
+            }
             FormError::Unwind(error) => write!(f, "{error}"),
-            FormError::LoopsUnsorted { at } => write!(f, "a code record's loop header at {at} is not after the one before it {rule}"),
-            FormError::LoopOutside { at } => write!(f, "a code record's loop header at {at} is not inside its code {rule}"),
-            FormError::LiveRange { header } => write!(f, "a code record's loop header {header} has an out-of-bounds or out-of-order live range {rule}"),
+            FormError::LoopsUnsorted { at } => write!(
+                f,
+                "a code record's loop header at {at} is not after the one before it {rule}"
+            ),
+            FormError::LoopOutside { at } => {
+                write!(f, "a code record's loop header at {at} is not inside its code {rule}")
+            }
+            FormError::LiveRange { header } => write!(
+                f,
+                "a code record's loop header {header} has an out-of-bounds or out-of-order live range {rule}"
+            ),
             FormError::LiveUnsorted { header } => {
-                write!(f, "a code record's loop header {header} has live values not sorted by value, each once {rule}")
+                write!(
+                    f,
+                    "a code record's loop header {header} has live values not sorted by value, each once {rule}"
+                )
             }
-            FormError::PollsUnsorted { at } => write!(f, "a code record's poll at {at} is not after the one before it {rule}"),
-            FormError::PollOutside { at } => write!(f, "a code record's poll at {at} is not two instructions of its code {rule}"),
-            FormError::PollHeader { at, header } => write!(f, "a code record's poll at {at} names loop {header}, which it does not have {rule}"),
+            FormError::PollsUnsorted { at } => {
+                write!(f, "a code record's poll at {at} is not after the one before it {rule}")
+            }
+            FormError::PollOutside { at } => {
+                write!(f, "a code record's poll at {at} is not two instructions of its code {rule}")
+            }
+            FormError::PollHeader { at, header } => write!(
+                f,
+                "a code record's poll at {at} names loop {header}, which it does not have {rule}"
+            ),
             FormError::FrameParent { frame, parent } => {
-                write!(f, "a code record's inline frame {frame} names parent {parent}, which is not before it {rule}")
+                write!(
+                    f,
+                    "a code record's inline frame {frame} names parent {parent}, which is not before it {rule}"
+                )
             }
-            FormError::FrameSpan { frame } => write!(f, "a code record's inline frame {frame} has a call span that ends before it starts {rule}"),
-            FormError::PositionsUnsorted { at } => write!(f, "a code record's position at {at} is not after the one before it {rule}"),
-            FormError::PositionOutside { at } => write!(f, "a code record's position at {at} is not inside its code {rule}"),
+            FormError::FrameSpan { frame } => write!(
+                f,
+                "a code record's inline frame {frame} has a call span that ends before it starts {rule}"
+            ),
+            FormError::PositionsUnsorted { at } => {
+                write!(f, "a code record's position at {at} is not after the one before it {rule}")
+            }
+            FormError::PositionOutside { at } => {
+                write!(f, "a code record's position at {at} is not inside its code {rule}")
+            }
             FormError::PositionFrame { at, frame } => {
-                write!(f, "a code record's position at {at} names inline frame {frame}, which it does not have {rule}")
+                write!(
+                    f,
+                    "a code record's position at {at} names inline frame {frame}, which it does not have {rule}"
+                )
             }
-            FormError::PositionSpan { at } => write!(f, "a code record's position at {at} has a span that ends before it starts {rule}"),
-            FormError::ReadsUnsorted { row } => write!(f, "a code record's read {row} is not after the one before it by fact {rule}"),
-            FormError::NamesUnsorted { row } => write!(f, "a code record's name {row} is not after the one before it by symbol {rule}"),
-            FormError::NameText { symbol } => write!(f, "a code record's name of {symbol} is out of bounds, invalid as a UTF-8 C name, or conflicts with a duplicate {rule}"),
-            FormError::NameUnused { symbol } => write!(f, "a code record keeps a name for {symbol}, which no outside target is {rule}"),
-            FormError::NameMissing { symbol } => write!(f, "a code record names the outside symbol {symbol} but keeps no name for it {rule}"),
+            FormError::PositionSpan { at } => write!(
+                f,
+                "a code record's position at {at} has a span that ends before it starts {rule}"
+            ),
+            FormError::ReadsUnsorted { row } => write!(
+                f,
+                "a code record's read {row} is not after the one before it by fact {rule}"
+            ),
+            FormError::NamesUnsorted { row } => write!(
+                f,
+                "a code record's name {row} is not after the one before it by symbol {rule}"
+            ),
+            FormError::NameText { symbol } => write!(
+                f,
+                "a code record's name of {symbol} is out of bounds, invalid as a UTF-8 C name, or conflicts with a duplicate {rule}"
+            ),
+            FormError::NameUnused { symbol } => write!(
+                f,
+                "a code record keeps a name for {symbol}, which no outside target is {rule}"
+            ),
+            FormError::NameMissing { symbol } => write!(
+                f,
+                "a code record names the outside symbol {symbol} but keeps no name for it {rule}"
+            ),
             FormError::OtherForm { found, reads } => write!(
                 f,
                 "a `bzcode{found:02}` code record: this blaze reads only `bzcode{reads:02}`; an old record is reported and rebuilt, never migrated (rule 26) {rule}"
             ),
-            FormError::Digest => write!(f, "a code record's closing digest does not match its bytes: a byte changed in the store or on the way {rule}"),
-            FormError::Reserved { word } => write!(f, "a code record's reserved head word is {word:#x}, not 0 {rule}"),
-            FormError::TextLayout { section, row } => {
-                write!(f, "a code record's {section} row {row} does not start where the one before it ends in the names' text {rule}")
+            FormError::Digest => write!(
+                f,
+                "a code record's closing digest does not match its bytes: a byte changed in the store or on the way {rule}"
+            ),
+            FormError::Reserved { word } => {
+                write!(f, "a code record's reserved head word is {word:#x}, not 0 {rule}")
             }
-            FormError::DeclaredText { symbol } => write!(f, "the declared name of {symbol} is past the text it was given (blaze-tier record/declared.rs, D106)"),
-            FormError::DeclaredTwice { symbol } => write!(f, "a code record declares {symbol} twice, differently (blaze-tier record/declared.rs, D106)"),
-            FormError::DeclaredUnsorted { row } => write!(f, "a code record's declared row {row} is not after the one before it by symbol (blaze-tier record/declared.rs, D106)"),
+            FormError::TextLayout { section, row } => {
+                write!(
+                    f,
+                    "a code record's {section} row {row} does not start where the one before it ends in the names' text {rule}"
+                )
+            }
+            FormError::DeclaredText { symbol } => write!(
+                f,
+                "the declared name of {symbol} is past the text it was given (blaze-tier record/declared.rs, D106)"
+            ),
+            FormError::DeclaredTwice { symbol } => write!(
+                f,
+                "a code record declares {symbol} twice, differently (blaze-tier record/declared.rs, D106)"
+            ),
+            FormError::DeclaredUnsorted { row } => write!(
+                f,
+                "a code record's declared row {row} is not after the one before it by symbol (blaze-tier record/declared.rs, D106)"
+            ),
             FormError::DeclaredShape { symbol, kind } => {
-                write!(f, "a code record declares {symbol} as a {kind} with an item or a name a {kind} does not take (blaze-tier record/declared.rs, D106)")
+                write!(
+                    f,
+                    "a code record declares {symbol} as a {kind} with an item or a name a {kind} does not take (blaze-tier record/declared.rs, D106)"
+                )
             }
             FormError::DeclaredUnused { symbol, kind } => write!(
                 f,
@@ -387,34 +529,69 @@ impl fmt::Display for FormError {
                 "a code record's code names {symbol} ({space:?}) and its section does not declare it: a walk could not make its key (blaze-tier record/declared.rs, D106)"
             ),
             FormError::DeclaredSpace { symbol, space, kind } => {
-                write!(f, "a code record's target {symbol} is in {space:?} and is declared as a {kind} (blaze-tier record/declared.rs, D106)")
+                write!(
+                    f,
+                    "a code record's target {symbol} is in {space:?} and is declared as a {kind} (blaze-tier record/declared.rs, D106)"
+                )
             }
             FormError::Align { part, align } => write!(
                 f,
                 "a code record's {part} asks an alignment of 2^{align}: below its least (code 2^{LEAST_CODE_ALIGN}, relro 2^{LEAST_RELRO_ALIGN}) or past a page (2^{MOST_PART_ALIGN}) {rule}"
             ),
-            FormError::TrapsUnsorted { at } => write!(f, "a code record's trap row at {at} is not after the one before it {rule}"),
-            FormError::TrapOutside { at } => write!(f, "a code record's trap row at {at} is not an instruction of its code {rule}"),
-            FormError::TrapSite { at } => write!(f, "a code record's trap row at {at} names site {NO_SITE}, the form's word for no site {rule}"),
+            FormError::TrapsUnsorted { at } => {
+                write!(f, "a code record's trap row at {at} is not after the one before it {rule}")
+            }
+            FormError::TrapOutside { at } => write!(
+                f,
+                "a code record's trap row at {at} is not an instruction of its code {rule}"
+            ),
+            FormError::TrapSite { at } => write!(
+                f,
+                "a code record's trap row at {at} names site {NO_SITE}, the form's word for no site {rule}"
+            ),
             FormError::HeldReg { at, reg } => {
-                write!(f, "a code record's trap row at {at} names invalid general register {reg} for its architecture {rule}")
+                write!(
+                    f,
+                    "a code record's trap row at {at} names invalid general register {reg} for its architecture {rule}"
+                )
             }
             FormError::SubjectRest { at } => {
-                write!(f, "a code record's trap row at {at} keeps a nonzero discriminant past its subject's count {rule}")
+                write!(
+                    f,
+                    "a code record's trap row at {at} keeps a nonzero discriminant past its subject's count {rule}"
+                )
             }
             FormError::SubjectRow { row } => {
-                write!(f, "a code record's subject row {row} is not after the one before it or is no trap row's {rule}")
+                write!(
+                    f,
+                    "a code record's subject row {row} is not after the one before it or is no trap row's {rule}"
+                )
             }
-            FormError::SlotMisaligned { part, at } => write!(f, "a code record's {part:?} source-position slot at {at} is not 4-aligned {rule}"),
-            FormError::SlotOutside { part, at } => write!(f, "a code record's {part:?} source-position slot at {at} runs past its part {rule}"),
+            FormError::SlotMisaligned { part, at } => write!(
+                f,
+                "a code record's {part:?} source-position slot at {at} is not 4-aligned {rule}"
+            ),
+            FormError::SlotOutside { part, at } => write!(
+                f,
+                "a code record's {part:?} source-position slot at {at} runs past its part {rule}"
+            ),
             FormError::SlotNonzero { part, at } => {
-                write!(f, "a code record's {part:?} source-position slot at {at} is not four zero bytes {rule}")
+                write!(
+                    f,
+                    "a code record's {part:?} source-position slot at {at} is not four zero bytes {rule}"
+                )
             }
             FormError::SlotsUnsorted { part, at } => {
-                write!(f, "a code record's {part:?} source-position slot at {at} is not after the one before it {rule}")
+                write!(
+                    f,
+                    "a code record's {part:?} source-position slot at {at} is not after the one before it {rule}"
+                )
             }
             FormError::SlotOverlapsReference { part, at } => {
-                write!(f, "a code record's {part:?} source-position slot at {at} shares a byte with a relocation or relro word {rule}")
+                write!(
+                    f,
+                    "a code record's {part:?} source-position slot at {at} shares a byte with a relocation or relro word {rule}"
+                )
             }
         }
     }
@@ -453,7 +630,8 @@ impl Sealed {
 /// [`FLAG_X86_64`] so variable-length instruction offsets are accepted for loops, polls, unwind
 /// rows, and traps; ARM64 records keep strict 4-byte alignment verification.
 pub fn seal(e: Emitted) -> Result<Sealed, FormError> {
-    let is_x64 = e.is_x86_64 || e.relocs.iter().any(|r| matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32));
+    let is_x64 = e.is_x86_64
+        || e.relocs.iter().any(|r| matches!(r.kind, RelocKind::Pc32 | RelocKind::GotPc32));
     seal_for_arch(e, is_x64)
 }
 
@@ -578,7 +756,9 @@ fn seal_for_arch(mut e: Emitted, is_x64: bool) -> Result<Sealed, FormError> {
         if !used {
             continue;
         }
-        let name = |at: u32, len: u32| super::text_bytes(&text, at, len).ok_or(FormError::NameText { symbol });
+        let name = |at: u32, len: u32| {
+            super::text_bytes(&text, at, len).ok_or(FormError::NameText { symbol })
+        };
         let bytes = name(start, len)?;
         for &(_, other, size) in others {
             if (other, size) != (start, len) && name(other, size)? != bytes {
@@ -877,7 +1057,13 @@ fn slot_of_bytes(b: &[u8]) -> PositionRow {
         0 => PositionField::Line,
         _ => PositionField::Col,
     };
-    PositionRow { part, at: get32(b, 20), item: u128::from_le_bytes(bytes16(b, 0)), site: get32(b, 16), field }
+    PositionRow {
+        part,
+        at: get32(b, 20),
+        item: u128::from_le_bytes(bytes16(b, 0)),
+        site: get32(b, 16),
+        field,
+    }
 }
 
 /// The closing digest of a record's bytes before it.
@@ -891,7 +1077,9 @@ fn digest(bytes: &[u8]) -> [u8; DIGEST] {
 fn form_number(head: &[u8]) -> Option<u8> {
     let digit = |b: u8| b.is_ascii_digit().then(|| b - b'0');
     match head {
-        [b'b', b'z', b'c', b'o', b'd', b'e', tens, ones] => Some(digit(*tens)? * 10 + digit(*ones)?),
+        [b'b', b'z', b'c', b'o', b'd', b'e', tens, ones] => {
+            Some(digit(*tens)? * 10 + digit(*ones)?)
+        }
         _ => None,
     }
 }
@@ -911,7 +1099,10 @@ fn up8(n: u64) -> Option<u64> {
 }
 
 fn try_field<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], FormError> {
-    b.get(at..).and_then(|tail| tail.first_chunk::<N>()).copied().ok_or_else(|| short_field(b, at, N))
+    b.get(at..)
+        .and_then(|tail| tail.first_chunk::<N>())
+        .copied()
+        .ok_or_else(|| short_field(b, at, N))
 }
 
 fn short_field(b: &[u8], at: usize, width: usize) -> FormError {
@@ -1001,8 +1192,13 @@ const fn position_field_byte(field: PositionField) -> u8 {
 pub(super) fn field_len(kind: RelocKind) -> u32 {
     match kind {
         RelocKind::Abs64 => 8,
-        RelocKind::Page21 | RelocKind::PageOff12 { .. } | RelocKind::Branch26
-        | RelocKind::GotPage21 | RelocKind::GotPageOff12 | RelocKind::Pc32 | RelocKind::GotPc32 => 4,
+        RelocKind::Page21
+        | RelocKind::PageOff12 { .. }
+        | RelocKind::Branch26
+        | RelocKind::GotPage21
+        | RelocKind::GotPageOff12
+        | RelocKind::Pc32
+        | RelocKind::GotPc32 => 4,
     }
 }
 
@@ -1053,30 +1249,31 @@ impl<'a> VerifiedRecordBytes<'a> {
 
 #[cfg(test)]
 mod verified_tests {
-    use crate::tests::must_ok;
     use super::super::form_tests::every;
     use super::{
-        ALIGNS_AT, AuthenticatedCode, CODE, DIGEST, FLAGS_AT, FORM_NUMBER, FRAMES, FormError, HEAD, LIVE,
-        MAGIC, RELOCS, RELRO, RESERVED_AT, RecordBytes, SECTIONS, TARGETS, VerifiedRecordBytes, admit_record, digest,
-        encoded, get32, read, read_preverified, seal, up8,
+        ALIGNS_AT, AuthenticatedCode, CODE, DIGEST, FLAGS_AT, FORM_NUMBER, FRAMES, FormError, HEAD,
+        LIVE, MAGIC, RELOCS, RELRO, RESERVED_AT, RecordBytes, SECTIONS, TARGETS,
+        VerifiedRecordBytes, admit_record, digest, encoded, get32, read, read_preverified, seal,
+        up8,
     };
+    use crate::tests::must_ok;
 
     struct Admitted<'a>(&'a [u8]);
 
     // SAFETY: the simulated store only lends the exact fixture covered by its
     // independent extent digest. The inner trailer may deliberately be stale.
     unsafe impl<'a> AuthenticatedCode<'a> for Admitted<'a> {
-        fn into_bytes(self) -> &'a [u8] { self.0 }
+        fn into_bytes(self) -> &'a [u8] {
+            self.0
+        }
     }
 
     fn fixture() -> RecordBytes {
-
         encoded(&must_ok(seal(every())))
     }
 
     #[test]
     fn target_and_trap_rows_use_canonical_wire_tags() {
-
         let sealed = must_ok(seal(every()));
         let bytes = encoded(&sealed);
         let view = must_ok(read(bytes.as_slice()));
@@ -1148,7 +1345,10 @@ mod verified_tests {
         bytes.as_mut_slice()[targets_at] = 255;
         let extent = ExtentRef::new(ExtentKind::ReadOnly, STORE_EXTENT_ALIGNMENT, bytes.as_slice());
         assert!(extent.matches_bytes(bytes.as_slice()));
-        assert!(matches!(admit_record(Admitted(bytes.as_slice())), Err(FormError::Tag { row: 0, byte: 255, .. })));
+        assert!(matches!(
+            admit_record(Admitted(bytes.as_slice())),
+            Err(FormError::Tag { row: 0, byte: 255, .. })
+        ));
 
         // A correct inner digest must not bypass validation on the untrusted path either.
         let body = bytes.as_slice().len() - DIGEST;
@@ -1171,7 +1371,14 @@ mod verified_tests {
         assert!(padding < start[RELRO], "fixture must have padding after code");
         let raw = bytes.as_mut_slice();
         let body = raw.len() - DIGEST;
-        for offset in [padding, start[TARGETS] + 1, start[RELOCS] + 7, start[RELOCS] + 12, start[LIVE] + 6, start[FRAMES] + 12] {
+        for offset in [
+            padding,
+            start[TARGETS] + 1,
+            start[RELOCS] + 7,
+            start[RELOCS] + 12,
+            start[LIVE] + 6,
+            start[FRAMES] + 12,
+        ] {
             assert_eq!(raw[offset], 0);
             raw[offset] = 1;
             let sum = digest(&raw[..body]);
@@ -1185,7 +1392,9 @@ mod verified_tests {
     fn warm_reader_checks_unwind_flags_alignments_and_reserved_bytes() {
         let mut bytes = fixture();
         let raw = bytes.as_mut_slice();
-        for at in [15, FLAGS_AT, ALIGNS_AT, ALIGNS_AT + 1, ALIGNS_AT + 2, ALIGNS_AT + 3, RESERVED_AT] {
+        for at in
+            [15, FLAGS_AT, ALIGNS_AT, ALIGNS_AT + 1, ALIGNS_AT + 2, ALIGNS_AT + 3, RESERVED_AT]
+        {
             let saved = raw[at];
             raw[at] = 255;
             assert!(read_preverified(VerifiedRecordBytes(raw)).is_err());
@@ -1204,14 +1413,19 @@ mod verified_tests {
         raw[0] = 0;
         assert_eq!(read_preverified(VerifiedRecordBytes(raw)).err(), Some(FormError::Magic));
         raw[..8].copy_from_slice(b"bzcode09");
-        assert_eq!(read_preverified(VerifiedRecordBytes(raw)).err(),
-            Some(FormError::OtherForm { found: 9, reads: FORM_NUMBER }));
+        assert_eq!(
+            read_preverified(VerifiedRecordBytes(raw)).err(),
+            Some(FormError::OtherForm { found: 9, reads: FORM_NUMBER })
+        );
         raw[..8].copy_from_slice(&MAGIC);
         for section in 0..SECTIONS {
             let at = 16 + 4 * section;
             let count = get32(raw, at);
             raw[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-            assert!(matches!(read_preverified(VerifiedRecordBytes(raw)), Err(FormError::Length { .. })));
+            assert!(matches!(
+                read_preverified(VerifiedRecordBytes(raw)),
+                Err(FormError::Length { .. })
+            ));
             raw[at..at + 4].copy_from_slice(&count.to_le_bytes());
         }
     }
@@ -1219,7 +1433,9 @@ mod verified_tests {
 
 /// Validate the record format once on admission from authenticated storage.
 /// The enclosing extent covers the whole record, including its trailing digest.
-pub fn admit_record<'a>(proof: impl AuthenticatedCode<'a>) -> Result<VerifiedRecordBytes<'a>, FormError> {
+pub fn admit_record<'a>(
+    proof: impl AuthenticatedCode<'a>,
+) -> Result<VerifiedRecordBytes<'a>, FormError> {
     let view = layout(prefix(proof.into_bytes())?)?;
     validate_rows(&view)?;
     Ok(view.verified_bytes())
@@ -1453,8 +1669,11 @@ impl<'b> RecordView<'b> {
 
     fn try_row_of(&self, section: usize, i: usize) -> Result<&'b [u8], FormError> {
         let (part, width) = self.section(section)?;
-        let start = i.checked_mul(width).ok_or(FormError::TooLarge { what: section_name(section) })?;
-        part.get(start..).and_then(|tail| tail.get(..width)).ok_or_else(|| short_field(part, start, width))
+        let start =
+            i.checked_mul(width).ok_or(FormError::TooLarge { what: section_name(section) })?;
+        part.get(start..)
+            .and_then(|tail| tail.get(..width))
+            .ok_or_else(|| short_field(part, start, width))
     }
 
     fn row_of(&self, section: usize, i: usize) -> &'b [u8] {
@@ -1487,7 +1706,13 @@ impl<'b> RecordView<'b> {
         let Some(kind) = kind_of(kind, scale) else {
             unreachable!("read checked every relocation's kind and scale bytes");
         };
-        Reloc { at: get32(b, 0), in_relro: part == 1, kind, target: get32(b, 8), addend: i64::from_le_bytes(field(b, 16)) }
+        Reloc {
+            at: get32(b, 0),
+            in_relro: part == 1,
+            kind,
+            target: get32(b, 8),
+            addend: i64::from_le_bytes(field(b, 16)),
+        }
     }
 
     pub fn words(&self) -> usize {
@@ -1964,14 +2189,24 @@ impl Rows for RecordView<'_> {
     }
     fn inline_frame(&self, i: usize) -> InlineFrame {
         let b = self.row_of(FRAMES, i);
-        InlineFrame { parent: get32(b, 0), call_lo: get32(b, 4), call_hi: get32(b, 8), instance: InstanceKey(bytes32(b, 16)) }
+        InlineFrame {
+            parent: get32(b, 0),
+            call_lo: get32(b, 4),
+            call_hi: get32(b, 8),
+            instance: InstanceKey(bytes32(b, 16)),
+        }
     }
     fn positions(&self) -> usize {
         RecordView::positions(self)
     }
     fn position_row(&self, i: usize) -> Position {
         let b = self.row_of(POSITIONS, i);
-        Position { at: get32(b, 0), frame: get32(b, 4), span_lo: get32(b, 8), span_hi: get32(b, 12) }
+        Position {
+            at: get32(b, 0),
+            frame: get32(b, 4),
+            span_lo: get32(b, 8),
+            span_hi: get32(b, 12),
+        }
     }
     fn reads(&self) -> usize {
         RecordView::reads(self)
@@ -2038,7 +2273,9 @@ enum Arch {
 const fn reloc_valid_for_arch(arch: Arch, kind: RelocKind) -> bool {
     use RelocKind::{Abs64, Branch26, GotPage21, GotPageOff12, GotPc32, Page21, PageOff12, Pc32};
     match (arch, kind) {
-        (Arch::Arm64, Page21 | PageOff12 { .. } | Branch26 | GotPage21 | GotPageOff12 | Abs64) => true,
+        (Arch::Arm64, Page21 | PageOff12 { .. } | Branch26 | GotPage21 | GotPageOff12 | Abs64) => {
+            true
+        }
         (Arch::Arm64, Pc32 | GotPc32) => false,
         (Arch::X86_64, Pc32 | GotPc32 | Abs64) => true,
         (Arch::X86_64, Page21 | PageOff12 { .. } | Branch26 | GotPage21 | GotPageOff12) => false,
@@ -2047,11 +2284,11 @@ const fn reloc_valid_for_arch(arch: Arch, kind: RelocKind) -> bool {
 
 #[cfg(test)]
 mod arch_reloc_tests {
-    use crate::tests::must_ok;
     use super::{
-        Arch, DIGEST, Emitted, FLAGS_AT, FLAG_X86_64, FormError, Reloc, RelocKind, Space, Symbol, Target,
-        digest, encoded, read, reloc_valid_for_arch, seal,
+        Arch, DIGEST, Emitted, FLAG_X86_64, FLAGS_AT, FormError, Reloc, RelocKind, Space, Symbol,
+        Target, digest, encoded, read, reloc_valid_for_arch, seal,
     };
+    use crate::tests::must_ok;
 
     const ARM_ONLY: [RelocKind; 5] = [
         RelocKind::Page21,
@@ -2077,7 +2314,6 @@ mod arch_reloc_tests {
     }
 
     fn reject_retagged(kind: RelocKind, addend: i64, flags: u32) {
-
         {
             let mut e = Emitted::new();
             e.code.extend_from_slice(&[0; 4]);
@@ -2147,12 +2383,21 @@ mod arch_reloc_tests {
                 let mut e = Emitted::new();
                 e.is_x86_64 = x64;
                 e.live.push(Live { value: 0, place: Place::Reg(Reg(reg)) });
-                assert_eq!(seal(e).err(), Some(FormError::Tag { section: "live values", row: 0, byte: reg }));
+                assert_eq!(
+                    seal(e).err(),
+                    Some(FormError::Tag { section: "live values", row: 0, byte: reg })
+                );
             }
             let mut e = Emitted::new();
             e.is_x86_64 = true;
             e.code.extend_from_slice(&[0x0f, 0x0b]);
-            e.traps.push(TrapRow { at: 0, kind: TrapKind::Intrinsic, site: None, held: Held::Reg(16), subject: None });
+            e.traps.push(TrapRow {
+                at: 0,
+                kind: TrapKind::Intrinsic,
+                site: None,
+                held: Held::Reg(16),
+                subject: None,
+            });
             assert_eq!(seal(e).err(), Some(FormError::HeldReg { at: 0, reg: 16 }));
         }
     }
@@ -2167,7 +2412,10 @@ mod arch_reloc_tests {
                 e.is_x86_64 = x64;
                 e.code.resize(len, 0);
                 e.unwind_frame = Some(Frame::PLAIN);
-                assert!(matches!(seal(e).err(), Some(FormError::Unwind(UnwindError::CodeShape { .. }))));
+                assert!(matches!(
+                    seal(e).err(),
+                    Some(FormError::Unwind(UnwindError::CodeShape { .. }))
+                ));
             }
             let mut e = Emitted::new();
             e.is_x86_64 = false;
@@ -2213,17 +2461,30 @@ mod arch_reloc_tests {
             let row = Row { start: 8, len: 4, landing: 16, action: Action::Cleanup };
             for raw in [true, false] {
                 let mut e = make();
-                if raw { e.pads.push(row.pad()); } else { e.unwind.push(row); }
-                assert!(matches!(seal(e), Err(FormError::Unwind(UnwindError::PadLanding { landing: 16, .. }))));
+                if raw {
+                    e.pads.push(row.pad());
+                } else {
+                    e.unwind.push(row);
+                }
+                assert!(matches!(
+                    seal(e),
+                    Err(FormError::Unwind(UnwindError::PadLanding { landing: 16, .. }))
+                ));
             }
             let mut e = make();
             let pad = Row { landing: 12, ..row }.pad();
             e.pads.push(pad);
             e.pads.push(pad);
-            assert_eq!(seal(e).err(), Some(FormError::Unwind(UnwindError::PadsOverlap { start: 8 })));
+            assert_eq!(
+                seal(e).err(),
+                Some(FormError::Unwind(UnwindError::PadsOverlap { start: 8 }))
+            );
             let mut e = make();
             e.pads.push(super::Pad { action: 99, ..pad });
-            assert_eq!(seal(e).err(), Some(FormError::Unwind(UnwindError::PadAction { start: 8, action: 99 })));
+            assert_eq!(
+                seal(e).err(),
+                Some(FormError::Unwind(UnwindError::PadAction { start: 8, action: 99 }))
+            );
         }
     }
 
@@ -2234,7 +2495,10 @@ mod arch_reloc_tests {
         {
             let mut e = Emitted::new();
             e.outside("puts\0alias");
-            assert_eq!(seal(e).err(), Some(FormError::NameText { symbol: Symbol::of_name("puts\0alias") }));
+            assert_eq!(
+                seal(e).err(),
+                Some(FormError::NameText { symbol: Symbol::of_name("puts\0alias") })
+            );
 
             let mut e = Emitted::new();
             e.outside("puts");
@@ -2294,8 +2558,11 @@ fn check(r: &impl Rows) -> Result<(), FormError> {
         let align = match x.kind {
             RelocKind::Abs64 => 8,
             RelocKind::Pc32 | RelocKind::GotPc32 => 1,
-            RelocKind::Page21 | RelocKind::PageOff12 { .. } | RelocKind::Branch26
-            | RelocKind::GotPage21 | RelocKind::GotPageOff12 => INST,
+            RelocKind::Page21
+            | RelocKind::PageOff12 { .. }
+            | RelocKind::Branch26
+            | RelocKind::GotPage21
+            | RelocKind::GotPageOff12 => INST,
         };
         if x.at % align != 0 {
             return Err(FormError::RelocMisaligned { at: x.at, kind: x.kind });
@@ -2316,8 +2583,12 @@ fn check(r: &impl Rows) -> Result<(), FormError> {
         // symbol offset is encoded as `addend == -4` (as emitted by `blaze-emit/src/opt/x86_64.rs`).
         let zero_addend: i64 = match x.kind {
             RelocKind::Pc32 | RelocKind::GotPc32 => -4,
-            RelocKind::Page21 | RelocKind::PageOff12 { .. } | RelocKind::Branch26
-            | RelocKind::GotPage21 | RelocKind::GotPageOff12 | RelocKind::Abs64 => 0,
+            RelocKind::Page21
+            | RelocKind::PageOff12 { .. }
+            | RelocKind::Branch26
+            | RelocKind::GotPage21
+            | RelocKind::GotPageOff12
+            | RelocKind::Abs64 => 0,
         };
         match x.target {
             OWN_CODE | OWN_RELRO => {
@@ -2464,7 +2735,9 @@ fn check(r: &impl Rows) -> Result<(), FormError> {
         if p.at >= code {
             return Err(FormError::PositionOutside { at: p.at });
         }
-        if p.frame != OUTERMOST && !matches!(usize::try_from(p.frame), Ok(frame) if frame < r.inline_frames()) {
+        if p.frame != OUTERMOST
+            && !matches!(usize::try_from(p.frame), Ok(frame) if frame < r.inline_frames())
+        {
             return Err(FormError::PositionFrame { at: p.at, frame: p.frame });
         }
         if p.span_lo > p.span_hi {
@@ -2510,24 +2783,42 @@ fn check_alignments(code_align: u8, relro_align: u8) -> Result<(), FormError> {
 fn check_unwind(r: &impl Rows, code: u32, is_x64: bool) -> Result<(), FormError> {
     let rows = r.unwind_rows();
     let prologue = match r.frame_of_unwind() {
-        Some(frame) => if is_x64 { frame.x64_prologue() } else { frame.prologue() },
+        Some(frame) => {
+            if is_x64 {
+                frame.x64_prologue()
+            } else {
+                frame.prologue()
+            }
+        }
         None if rows == 0 => 0,
-        None => return Err(FormError::Unwind(UnwindError::PadsWithoutFrame {
-            pads: section_count(ROWS, rows)?,
-        })),
+        None => {
+            return Err(FormError::Unwind(UnwindError::PadsWithoutFrame {
+                pads: section_count(ROWS, rows)?,
+            }));
+        }
     };
     // Consumers may use either table. Validate each independently, including
     // records with raw landing pads but no unwind description.
     let check_row = |row: Row, end: u64| -> Result<u64, FormError> {
         if row.len == 0 || (!is_x64 && (row.start % INST != 0 || row.len % INST != 0)) {
-            return Err(FormError::Unwind(UnwindError::PadShape { start: row.start, len: row.len }));
+            return Err(FormError::Unwind(UnwindError::PadShape {
+                start: row.start,
+                len: row.len,
+            }));
         }
         if row.start < prologue {
-            return Err(FormError::Unwind(UnwindError::PadInPrologue { start: row.start, prologue }));
+            return Err(FormError::Unwind(UnwindError::PadInPrologue {
+                start: row.start,
+                prologue,
+            }));
         }
         let past = u64::from(row.start) + u64::from(row.len);
         if past > u64::from(code) {
-            return Err(FormError::Unwind(UnwindError::PadOutside { start: row.start, len: row.len, code }));
+            return Err(FormError::Unwind(UnwindError::PadOutside {
+                start: row.start,
+                len: row.len,
+                code,
+            }));
         }
         if u64::from(row.start) < end {
             return Err(FormError::Unwind(UnwindError::PadsOverlap { start: row.start }));
@@ -2535,12 +2826,18 @@ fn check_unwind(r: &impl Rows, code: u32, is_x64: bool) -> Result<(), FormError>
         let landing_ok = match row.action {
             Action::Continue => row.landing == 0,
             Action::Cleanup | Action::Catch | Action::Terminate => {
-                row.landing != 0 && row.landing >= prologue && row.landing < code
+                row.landing != 0
+                    && row.landing >= prologue
+                    && row.landing < code
                     && (is_x64 || (row.landing % INST == 0 && code - row.landing >= INST))
             }
         };
         if !landing_ok {
-            return Err(FormError::Unwind(UnwindError::PadLanding { start: row.start, landing: row.landing, action: row.action }));
+            return Err(FormError::Unwind(UnwindError::PadLanding {
+                start: row.start,
+                landing: row.landing,
+                action: row.action,
+            }));
         }
         Ok(past)
     };
@@ -2550,7 +2847,8 @@ fn check_unwind(r: &impl Rows, code: u32, is_x64: bool) -> Result<(), FormError>
         if u64::from(start) + u64::from(len) > u64::from(code) || landing >= code {
             return Err(FormError::PadOutside { start });
         }
-        let action = Action::of_code(action).ok_or(FormError::Unwind(UnwindError::PadAction { start, action }))?;
+        let action = Action::of_code(action)
+            .ok_or(FormError::Unwind(UnwindError::PadAction { start, action }))?;
         end = check_row(Row { start, len, landing, action }, end)?;
     }
     end = 0;
@@ -2638,20 +2936,21 @@ fn check_slots(r: &impl Rows) -> Result<(), FormError> {
     // one it can share a byte with (the slots are sorted, 4 bytes, 4-aligned, apart).
     // References are monotone within each part. Words start a separate
     // relro walk so relocation errors still take precedence.
-    let overlap = |cursor: &mut usize, part: PositionPart, at: u32, len: u32| -> Result<(), FormError> {
-        let key = (part, at & !3);
-        while *cursor < slots {
-            let s = r.slot(*cursor);
-            if (s.part, s.at) >= key {
-                if s.part == part && u64::from(s.at) < u64::from(at) + u64::from(len) {
-                    return Err(FormError::SlotOverlapsReference { part, at: s.at });
+    let overlap =
+        |cursor: &mut usize, part: PositionPart, at: u32, len: u32| -> Result<(), FormError> {
+            let key = (part, at & !3);
+            while *cursor < slots {
+                let s = r.slot(*cursor);
+                if (s.part, s.at) >= key {
+                    if s.part == part && u64::from(s.at) < u64::from(at) + u64::from(len) {
+                        return Err(FormError::SlotOverlapsReference { part, at: s.at });
+                    }
+                    break;
                 }
-                break;
+                *cursor += 1;
             }
-            *cursor += 1;
-        }
-        Ok(())
-    };
+            Ok(())
+        };
     let mut code = 0;
     let mut relro = 0;
     for i in 0..r.relocs() {
@@ -2682,15 +2981,19 @@ fn check_names(r: &impl Rows) -> Result<(), FormError> {
         if bytes.contains(&0) || core::str::from_utf8(bytes).is_err() {
             return Err(FormError::NameText { symbol });
         }
-        let used = search(r.targets(), |t| r.target(t), &Target { space: Space::Outside, symbol }).is_some()
-            || search(r.targets(), |t| r.target(t), &Target { space: Space::WeakOutside, symbol }).is_some();
+        let used = search(r.targets(), |t| r.target(t), &Target { space: Space::Outside, symbol })
+            .is_some()
+            || search(r.targets(), |t| r.target(t), &Target { space: Space::WeakOutside, symbol })
+                .is_some();
         if !used {
             return Err(FormError::NameUnused { symbol });
         }
     }
     for t in 0..r.targets() {
         let target = r.target(t);
-        if target.space.is_outside() && search(r.names(), |n| r.name_row(n).0, &target.symbol).is_none() {
+        if target.space.is_outside()
+            && search(r.names(), |n| r.name_row(n).0, &target.symbol).is_none()
+        {
             return Err(FormError::NameMissing { symbol: target.symbol });
         }
     }

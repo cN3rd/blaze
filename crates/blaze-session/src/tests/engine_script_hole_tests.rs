@@ -70,22 +70,48 @@ impl crate::engine_scripts::ScriptRunner for Double {
     fn checkout_tree(&self) -> Option<blaze_proc_macro::script_sandbox::Tree> {
         let Route::Status(state) = self.route else { return None };
         let mut files = super::engine_script_reads_tests::status_files(false);
-        let bytes: &[u8] = match state.load(Ordering::SeqCst) { 0 => b"a\n", 1 => b"b\n", _ => b"c\n" };
+        let bytes: &[u8] = match state.load(Ordering::SeqCst) {
+            0 => b"a\n",
+            1 => b"b\n",
+            _ => b"c\n",
+        };
         files.iter_mut().find(|(name, _)| name == "f").unwrap().1 = bytes.to_vec();
-        Some(blaze_proc_macro::script_sandbox::mem_tree(files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())), "", None))
+        Some(blaze_proc_macro::script_sandbox::mem_tree(
+            files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())),
+            "",
+            None,
+        ))
     }
 
-    fn run(&self, root: &std::path::Path, name: blaze_drive::Name, kept: Option<crate::engine_scripts::KeptReads>, _: &[(blaze_drive::Input, &[u8])]) -> crate::scripts::PooledScript {
+    fn run(
+        &self,
+        root: &std::path::Path,
+        name: blaze_drive::Name,
+        kept: Option<crate::engine_scripts::KeptReads>,
+        _: &[(blaze_drive::Input, &[u8])],
+    ) -> crate::scripts::PooledScript {
         self.runs.fetch_add(1, Ordering::SeqCst);
-        let (plant, view) = kept.expect("the request plans the reads' cells, so a member's reads are kept");
-        let done = |did: crate::scripts::Ran, checkout, unkept| crate::scripts::PooledScript { did: Ok(did),  checkout, unkept };
+        let (plant, view) =
+            kept.expect("the request plans the reads' cells, so a member's reads are kept");
+        let done = |did: crate::scripts::Ran, checkout, unkept| crate::scripts::PooledScript {
+            did: Ok(did),
+            checkout,
+            unkept,
+        };
         let recorded = match self.checkout_tree() {
-            Some(tree) => ["git-scope:pkg", "git:\nstatus --porcelain --untracked-files=no"].into_iter()
-                .map(|subject| (subject, blaze_proc_macro::script_sandbox::answer_now(&tree, subject).unwrap())).collect(),
+            Some(tree) => ["git-scope:pkg", "git:\nstatus --porcelain --untracked-files=no"]
+                .into_iter()
+                .map(|subject| {
+                    (subject, blaze_proc_macro::script_sandbox::answer_now(&tree, subject).unwrap())
+                })
+                .collect(),
             None => {
                 // The broken recorder omits the argument vector from a real HEAD read.
-                let (_, _, answer) = reads::now(root, &NoStamps, Plant::None, ReadKind::Git, HEAD_ASKED, None).unwrap();
-                let subject = if matches!(self.route, Route::Cell) { HEAD_SUBJECT } else { UNNAMED_SUBJECT };
+                let (_, _, answer) =
+                    reads::now(root, &NoStamps, Plant::None, ReadKind::Git, HEAD_ASKED, None)
+                        .unwrap();
+                let subject =
+                    if matches!(self.route, Route::Cell) { HEAD_SUBJECT } else { UNNAMED_SUBJECT };
                 vec![(subject, Some(answer))]
             }
         };
@@ -98,8 +124,19 @@ impl crate::engine_scripts::ScriptRunner for Double {
         for read in checkout.iter() {
             cells.push((read.name(), read.answer));
         }
-        let outputs = blaze_build_script::outputs::Outputs::read(b"cargo::rustc-cfg=pkg_flag\n", "/out", blaze_build_script::instr::OutputLimits::DEFAULT).expect("the double's output reads");
-        match crate::scripts::outputs_record(name, &cells[..], crate::scripts::RanAs::Native, &outputs, "pkg 0.1.0") {
+        let outputs = blaze_build_script::outputs::Outputs::read(
+            b"cargo::rustc-cfg=pkg_flag\n",
+            "/out",
+            blaze_build_script::instr::OutputLimits::DEFAULT,
+        )
+        .expect("the double's output reads");
+        match crate::scripts::outputs_record(
+            name,
+            &cells[..],
+            crate::scripts::RanAs::Native,
+            &outputs,
+            "pkg 0.1.0",
+        ) {
             made @ crate::scripts::Ran::Made(_) => done(made, checkout, unkept),
             failed => done(failed, no_reads(plant), None),
         }
@@ -109,10 +146,18 @@ impl crate::engine_scripts::ScriptRunner for Double {
 fn world(_seed: u64) -> TestWorld {
     let io = TestWorld::new();
     write(&io, "Cargo.toml", "[workspace]\nmembers = [\"pkg\", \"app\"]\nresolver = \"2\"\n");
-    write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n");
+    write(
+        &io,
+        "pkg/Cargo.toml",
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n",
+    );
     write(&io, "pkg/build.rs", "fn main() {\n    println!(\"cargo::rustc-cfg=pkg_flag\");\n}\n");
     write(&io, "pkg/src/lib.rs", "#[cfg(pkg_flag)]\npub fn f() -> u8 {\n    1\n}\n");
-    write(&io, "app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n");
+    write(
+        &io,
+        "app/Cargo.toml",
+        "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\npkg = { path = \"../pkg\" }\n",
+    );
     write(&io, "app/src/lib.rs", "pub fn g() -> u8 {\n    pkg::f()\n}\n");
     write(&io, ".git/HEAD", "ref: refs/heads/main\n");
     write(&io, ".git/refs/heads/main", COMMIT_ONE);
@@ -122,7 +167,10 @@ fn world(_seed: u64) -> TestWorld {
 type Ids = std::vec::Vec<(std::string::String, std::string::String)>;
 
 /// One `engine-check` request from the stored answer, with `runner` for the scripts.
-fn request(io: &TestWorld, runner: &'static Double) -> (Ids, engine_check::Checked, std::string::String) {
+fn request(
+    io: &TestWorld,
+    runner: &'static Double,
+) -> (Ids, engine_check::Checked, std::string::String) {
     let before = stdout(io).len();
     let (ids, checked) = crate::engine_scripts::with_runner(runner, || engine_from(io, 1, false));
     (ids, checked, stdout(io).split_off(before))
@@ -137,7 +185,9 @@ fn a_status_script_certifies_until_its_porcelain_bytes_change() {
     static STATE: AtomicU32 = AtomicU32::new(0);
     static RUNNER: Double = Double { runs: AtomicU32::new(0), route: Route::Status(&STATE) };
     let io = world(45);
-    for (state, certified, expected_runs) in [(0, false, 1), (0, true, 1), (1, false, 2), (2, true, 2), (0, false, 3)] {
+    for (state, certified, expected_runs) in
+        [(0, false, 1), (0, true, 1), (1, false, 2), (2, true, 2), (0, false, 3)]
+    {
         STATE.store(state, Ordering::SeqCst);
         let (ids, checked, said) = request(&io, &RUNNER);
         assert!(ids.is_empty(), "{said}");
@@ -150,8 +200,16 @@ fn a_status_script_certifies_until_its_porcelain_bytes_change() {
 
 /// Whether a group of the scripts stage was entered for `cause` (engine.rs `Cause::text`), and
 /// for a read moved, because the cell `of` moved.
-fn entered_for(checked: &engine_check::Checked, cause: &str, of: Option<blaze_drive::Name>) -> bool {
-    checked.because.iter().any(|(group, _)| group.stage == blaze_engine::Stage::Scripts && group.cause == cause && (of.is_none() || group.definer == of))
+fn entered_for(
+    checked: &engine_check::Checked,
+    cause: &str,
+    of: Option<blaze_drive::Name>,
+) -> bool {
+    checked.because.iter().any(|(group, _)| {
+        group.stage == blaze_engine::Stage::Scripts
+            && group.cause == cause
+            && (of.is_none() || group.definer == of)
+    })
 }
 
 /// What the note of an unkept run says (engine_scripts.rs `UnkeptWords`).
@@ -171,16 +229,35 @@ fn a_script_with_a_read_no_cell_names_is_used_this_command_and_runs_again_next()
     assert!(!said.contains("task(s) not run"), "no task waits on the script: {said}");
     assert_eq!(said.matches(UNKEPT).count(), 1, "the note is said once: {said}");
     let profile = super::engine_check_tests::profile(&io);
-    let rejected = profile.lines().find(|line| line.contains("Scripts: unkept package=pkg 0.1.0 unit=")).expect("the rejected package and unit have a profile row");
+    let rejected = profile
+        .lines()
+        .find(|line| line.contains("Scripts: unkept package=pkg 0.1.0 unit="))
+        .expect("the rejected package and unit have a profile row");
     assert!(rejected.contains("subject=\"git:pkg\" NoCell=Git"), "{rejected}");
     assert!(ids.is_empty(), "`app`'s call resolves under the script's cfg: {ids:?}\n{said}");
     assert!(checked.bodies.1 >= 1, "`app`'s body is checked: {:?}", checked.bodies.0);
     let (ids, again, said) = request(&io, &RUNNER);
-    assert_eq!(runs(&RUNNER), 2, "nothing moved, and the script runs again: its row is owed\n{said}");
-    assert!(entered_for(&again, "owed", None), "entered because owed: {:?}", again.because.iter().map(|(group, count)| (group.stage, group.cause, *count)).collect::<std::vec::Vec<_>>());
+    assert_eq!(
+        runs(&RUNNER),
+        2,
+        "nothing moved, and the script runs again: its row is owed\n{said}"
+    );
+    assert!(
+        entered_for(&again, "owed", None),
+        "entered because owed: {:?}",
+        again
+            .because
+            .iter()
+            .map(|(group, count)| (group.stage, group.cause, *count))
+            .collect::<std::vec::Vec<_>>()
+    );
     assert!(!again.certified, "no certificate stands on a record kept for one command\n{said}");
     assert!(ids.is_empty(), "the answer is the same: {ids:?}\n{said}");
-    assert_eq!(said.matches(UNKEPT).count(), 1, "said once again, for the run of this command: {said}");
+    assert_eq!(
+        said.matches(UNKEPT).count(),
+        1,
+        "said once again, for the run of this command: {said}"
+    );
 }
 
 /// (c) a script that asks `rev-parse HEAD`: the git cell keeps its record; the next command is
@@ -207,7 +284,11 @@ fn a_git_cell_keeps_the_run_until_the_answer_moves() {
     assert!(
         entered_for(&checked, "read moved", Some(reads::cell_name(ReadKind::Git, HEAD_ASKED))),
         "the cause names the git cell: {:?}",
-        checked.because.iter().map(|(group, count)| (group.stage, group.cause, group.definer, *count)).collect::<std::vec::Vec<_>>()
+        checked
+            .because
+            .iter()
+            .map(|(group, count)| (group.stage, group.cause, group.definer, *count))
+            .collect::<std::vec::Vec<_>>()
     );
 }
 
@@ -218,19 +299,37 @@ fn a_git_cell_keeps_the_run_until_the_answer_moves() {
 fn a_git_cell_s_answer_is_the_sandbox_s() {
     let packed = "# pack-refs with: peeled fully-peeled sorted \n1111111111111111111111111111111111111111 refs/heads/main\n";
     let cases: [(&str, [(&str, &str); 2]); 3] = [
-        ("a loose ref", [(".git/HEAD", "ref: refs/heads/main\n"), (".git/refs/heads/main", COMMIT_ONE)]),
+        (
+            "a loose ref",
+            [(".git/HEAD", "ref: refs/heads/main\n"), (".git/refs/heads/main", COMMIT_ONE)],
+        ),
         ("a packed ref", [(".git/HEAD", "ref: refs/heads/main\n"), (".git/packed-refs", packed)]),
         ("a detached head", [(".git/HEAD", COMMIT_TWO), (".git/description", "x\n")]),
     ];
-    let questions = ["--version", "rev-parse --is-inside-work-tree", "rev-parse HEAD", "rev-parse --abbrev-ref HEAD", "branch --show-current", "symbolic-ref HEAD"];
+    let questions = [
+        "--version",
+        "rev-parse --is-inside-work-tree",
+        "rev-parse HEAD",
+        "rev-parse --abbrev-ref HEAD",
+        "branch --show-current",
+        "symbolic-ref HEAD",
+    ];
     for (case, files) in cases.iter() {
         let io = TestWorld::new();
         write(&io, "pkg/Cargo.toml", "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
         for (path, text) in files.iter() {
             write(&io, path, text);
         }
-        let manifest: (&str, &[u8]) = ("pkg/Cargo.toml", b"[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
-        let tree = blaze_proc_macro::script_sandbox::mem_tree(files.iter().map(|(path, text)| (*path, text.as_bytes())).chain(core::iter::once(manifest)), "", None);
+        let manifest: (&str, &[u8]) =
+            ("pkg/Cargo.toml", b"[package]\nname = \"pkg\"\nversion = \"0.1.0\"\n");
+        let tree = blaze_proc_macro::script_sandbox::mem_tree(
+            files
+                .iter()
+                .map(|(path, text)| (*path, text.as_bytes()))
+                .chain(core::iter::once(manifest)),
+            "",
+            None,
+        );
         for words in questions.iter() {
             let mut asked = String::new();
             asked.push_str("pkg\n");
@@ -238,8 +337,12 @@ fn a_git_cell_s_answer_is_the_sandbox_s() {
             let mut subject = String::new();
             subject.push_str("git:");
             subject.push_str(asked.as_str());
-            let (_, _, ours) = reads::now(io.root(), &NoStamps, Plant::None, ReadKind::Git, asked.as_str(), None).expect("answered");
-            let theirs = blaze_proc_macro::script_sandbox::answer_now(&tree, subject.as_str()).expect("a known subject").unwrap_or(reads::NONE);
+            let (_, _, ours) =
+                reads::now(io.root(), &NoStamps, Plant::None, ReadKind::Git, asked.as_str(), None)
+                    .expect("answered");
+            let theirs = blaze_proc_macro::script_sandbox::answer_now(&tree, subject.as_str())
+                .expect("a known subject")
+                .unwrap_or(reads::NONE);
             assert_eq!(ours, theirs, "{case}: `git {words}`");
             assert_ne!(ours, reads::NONE, "{case}: `git {words}` is answered, not refused");
         }

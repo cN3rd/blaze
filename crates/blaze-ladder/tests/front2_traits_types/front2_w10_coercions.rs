@@ -62,12 +62,18 @@ fn main() {}
 #[test]
 fn closure_output_from_object_and_impl_trait_in_scope() {
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("installed toolchain");
     let root = "/w10/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "w10", dir: "/w10/", root, files: &files,
-        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "w10",
+        dir: "/w10/",
+        root,
+        files: &files,
+        edition: edition::PackageEdition::of_manifest("2024").must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&user, &tc).must("fixture and standard library");
     let crates = inputs.crates();
@@ -95,11 +101,18 @@ fn closure_output_from_object_and_impl_trait_in_scope() {
         ("fmt", 3, none),
         ("free_fmt", 1, &["E0599"][..]),
     ] {
-        let matching: Vec<BodyRef<'_>> = bodies.iter().map(|&(b, _)| b).filter(|&b| named(b).as_deref() == Some(name)).collect();
+        let matching: Vec<BodyRef<'_>> =
+            bodies.iter().map(|&(b, _)| b).filter(|&b| named(b).as_deref() == Some(name)).collect();
         assert_eq!(matching.len(), count, "{name}: bodies of that name");
         for body in matching {
             let v = world.check(body);
-            assert!(v.reads.is_some() && v.gaps.is_empty() && v.refused.is_none() && v.undecided.is_empty(), "{name}: {v:?}");
+            assert!(
+                v.reads.is_some()
+                    && v.gaps.is_empty()
+                    && v.refused.is_none()
+                    && v.undecided.is_empty(),
+                "{name}: {v:?}"
+            );
             if error.is_empty() {
                 assert!(v.diagnostics.is_empty(), "{name}: {v:?}");
                 println!("{name}: clean");

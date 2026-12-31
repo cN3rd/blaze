@@ -15,9 +15,9 @@
 //! finds no `mk` (E0599 on the clean test); one that never asked the alias's definition stops
 //! with the world's `Missing`.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::{Want, check_body, differences};
 use crate::diag::DiagCode;
@@ -56,10 +56,11 @@ fn a_path_through_a_projection_alias_is_the_normalized_type() {
     let s = b.semi(v);
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
-    let d: Vec<String> = differences(&fx, &b, &c, &Want { exprs: &[(v, "u16")], pats: &[], diags: &[] })
-        .into_iter()
-        .filter(|l| !l.contains("no expectation written"))
-        .collect();
+    let d: Vec<String> =
+        differences(&fx, &b, &c, &Want { exprs: &[(v, "u16")], pats: &[], diags: &[] })
+            .into_iter()
+            .filter(|l| !l.contains("no expectation written"))
+            .collect();
     assert!(d.is_empty(), "`W::mk()`:\n{}", d.join("\n"));
 }
 
@@ -74,7 +75,9 @@ fn a_missing_item_through_a_projection_alias_is_named() {
     let s = b.semi(v);
     let root = b.block(&[s], None);
     let c = check_body(&fx, &b, f, root, Plant::None, InferPlant::None);
-    let named = c.diags.iter().any(|x| x.code == DiagCode::NoMethod && x.name == Some(Name::of("nope")));
-    let got: Vec<String> = c.diags.iter().map(|x| format!("{:?} naming {:?}", x.code, x.name)).collect();
+    let named =
+        c.diags.iter().any(|x| x.code == DiagCode::NoMethod && x.name == Some(Name::of("nope")));
+    let got: Vec<String> =
+        c.diags.iter().map(|x| format!("{:?} naming {:?}", x.code, x.name)).collect();
     assert!(named, "`W::nope()`: want E0599 naming `nope`, got [{}]", got.join(", "));
 }

@@ -133,7 +133,9 @@ fn xmm(token: &[u8]) -> Option<XReg> {
     let digits = token.get(3..)?;
     let n = match digits {
         [d] if d.is_ascii_digit() => d - b'0',
-        [a, b] if a.is_ascii_digit() && b.is_ascii_digit() && *a != b'0' => (a - b'0') * 10 + (b - b'0'),
+        [a, b] if a.is_ascii_digit() && b.is_ascii_digit() && *a != b'0' => {
+            (a - b'0') * 10 + (b - b'0')
+        }
         _ => return None,
     };
     (n < 16).then_some(n)
@@ -151,10 +153,16 @@ impl NumberError {
     fn why(self) -> &'static str {
         use core::num::IntErrorKind;
         match self {
-            Self::Utf8(error) if error.error_len().is_none() => "truncated UTF-8 in an x86-64 asm number",
+            Self::Utf8(error) if error.error_len().is_none() => {
+                "truncated UTF-8 in an x86-64 asm number"
+            }
             Self::Utf8(_) => "invalid UTF-8 in an x86-64 asm number",
-            Self::Digits(error) if *error.kind() == IntErrorKind::Empty => "missing x86-64 asm digits",
-            Self::Digits(error) if *error.kind() == IntErrorKind::PosOverflow => "x86-64 asm number overflow",
+            Self::Digits(error) if *error.kind() == IntErrorKind::Empty => {
+                "missing x86-64 asm digits"
+            }
+            Self::Digits(error) if *error.kind() == IntErrorKind::PosOverflow => {
+                "x86-64 asm number overflow"
+            }
             Self::Digits(_) => "invalid digit in an x86-64 asm number",
             Self::SignedRange(_error) => "x86-64 asm integer outside i128 range",
         }
@@ -174,11 +182,8 @@ fn parse_int(token: &[u8]) -> Result<Option<i128>, NumberError> {
         [first, ..] if first.is_ascii_digit() => (false, token),
         [] | [_, ..] => return Ok(None),
     };
-    let (radix, digits) = if let [b'0', b'x' | b'X', digits @ ..] = rest {
-        (16u32, digits)
-    } else {
-        (10u32, rest)
-    };
+    let (radix, digits) =
+        if let [b'0', b'x' | b'X', digits @ ..] = rest { (16u32, digits) } else { (10u32, rest) };
     let s = core::str::from_utf8(digits).map_err(NumberError::Utf8)?;
     let mag = u128::from_str_radix(s, radix).map_err(NumberError::Digits)?;
     if neg && mag == i128::MIN.unsigned_abs() {
@@ -238,7 +243,9 @@ fn parse_mem(token: &[u8]) -> Result<MemOp, &'static str> {
     let (size, rest) = strip_size_ptr(token)?;
     if rest.get(..3).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"fs:")) {
         if size.is_some() && size != Some(MemSize::Qword) {
-            return Err("an `fs:[0]` operand of other than `qword ptr` width in an x86-64 `asm!` template");
+            return Err(
+                "an `fs:[0]` operand of other than `qword ptr` width in an x86-64 `asm!` template",
+            );
         }
         let inner = rest
             .get(3..)
@@ -249,7 +256,9 @@ fn parse_mem(token: &[u8]) -> Result<MemOp, &'static str> {
         if parse_int(inner).map_err(NumberError::why)? == Some(0) {
             return Ok(MemOp::FsZero);
         }
-        return Err("an unsupported `fs:` offset in an x86-64 `asm!` template (only `fs:[0]` is supported)");
+        return Err(
+            "an unsupported `fs:` offset in an x86-64 `asm!` template (only `fs:[0]` is supported)",
+        );
     }
     let inner = rest
         .strip_prefix(b"[")
@@ -266,14 +275,18 @@ fn parse_mem(token: &[u8]) -> Result<MemOp, &'static str> {
         };
         let base_tok = base_tok.trim_ascii();
         let disp_tok = disp_tok.trim_ascii();
-        let base = gpr(base_tok).ok_or("a memory base that is not a 64-bit general register in an x86-64 `asm!` template")?;
+        let base = gpr(base_tok).ok_or(
+            "a memory base that is not a 64-bit general register in an x86-64 `asm!` template",
+        )?;
         if base.bits != 64 {
             return Err("a non-64-bit base register in an x86-64 `asm!` memory operand");
         }
-        let raw = parse_int(disp_tok).map_err(NumberError::why)?
+        let raw = parse_int(disp_tok)
+            .map_err(NumberError::why)?
             .ok_or("a non-integer memory displacement in an x86-64 `asm!` template")?;
         let signed = if *sign == b'-' {
-            raw.checked_neg().ok_or("a memory displacement overflow in an x86-64 `asm!` template")?
+            raw.checked_neg()
+                .ok_or("a memory displacement overflow in an x86-64 `asm!` template")?
         } else {
             raw
         };
@@ -282,7 +295,9 @@ fn parse_mem(token: &[u8]) -> Result<MemOp, &'static str> {
         };
         Ok(MemOp::BaseDisp { base: base.reg, disp, size })
     } else {
-        let base = gpr(inner).ok_or("a memory base that is not a 64-bit general register in an x86-64 `asm!` template")?;
+        let base = gpr(inner).ok_or(
+            "a memory base that is not a 64-bit general register in an x86-64 `asm!` template",
+        )?;
         if base.bits != 64 {
             return Err("a non-64-bit base register in an x86-64 `asm!` memory operand");
         }
@@ -341,20 +356,33 @@ impl<S: ByteSink> State<'_, S> {
 
     fn define_label(&mut self, num: u32) -> Result<(), &'static str> {
         let here = self.code.bytes_mut().len();
-        let last = here.checked_add(1).and_then(NonZeroUsize::new).ok_or("x86-64 label offset overflow")?;
+        let last = here
+            .checked_add(1)
+            .and_then(NonZeroUsize::new)
+            .ok_or("x86-64 label offset overflow")?;
         let old = self.labels.insert(num, LocalLabel { last: Some(last), pending: None });
         let mut pending = old.and_then(|label| label.pending);
         while let Some(i) = pending {
-            let &(disp_at, previous) = self.forward.get(i.get() - 1).ok_or("invalid x86-64 forward label index")?;
+            let &(disp_at, previous) =
+                self.forward.get(i.get() - 1).ok_or("invalid x86-64 forward label index")?;
             self.patch_rel32(disp_at, here)?;
             pending = previous;
         }
         Ok(())
     }
 
-    fn branch_local(&mut self, disp_at: usize, num: u32, forward: bool) -> Result<(), &'static str> {
+    fn branch_local(
+        &mut self,
+        disp_at: usize,
+        num: u32,
+        forward: bool,
+    ) -> Result<(), &'static str> {
         if forward {
-            let index = self.forward.len().checked_add(1).and_then(NonZeroUsize::new)
+            let index = self
+                .forward
+                .len()
+                .checked_add(1)
+                .and_then(NonZeroUsize::new)
                 .ok_or("x86-64 forward label index overflow")?;
             let previous = if let Some(label) = self.labels.get_mut(&num) {
                 label.pending.replace(index)
@@ -408,8 +436,10 @@ pub(super) fn assemble<'b, S: ByteSink>(
         let next = text.get(i + 1).copied();
         match (byte, next) {
             (b'/', Some(b'*')) => {
-                let close = text.get(i + 2..).and_then(|rest| rest.windows(2).position(|w| w == b"*/"));
-                let close = close.ok_or("an unterminated `/*` comment in an x86-64 `asm!` template")?;
+                let close =
+                    text.get(i + 2..).and_then(|rest| rest.windows(2).position(|w| w == b"*/"));
+                let close =
+                    close.ok_or("an unterminated `/*` comment in an x86-64 `asm!` template")?;
                 i += 2 + close + 2;
                 // A comment separates tokens as a space does.
                 push(&mut stmt, &mut len, b' ')?;
@@ -516,7 +546,9 @@ fn two_ops(rest: &[u8]) -> Result<(&[u8], &[u8]), &'static str> {
 fn gpr_32_64(token: &[u8]) -> Result<Gpr, &'static str> {
     match gpr(token) {
         Some(g) if g.bits == 64 || g.bits == 32 => Ok(g),
-        Some(_) => Err("a 16- or 8-bit register in an x86-64 `asm!` template (the assembler takes 64- and 32-bit ones)"),
+        Some(_) => Err(
+            "a 16- or 8-bit register in an x86-64 `asm!` template (the assembler takes 64- and 32-bit ones)",
+        ),
         None => Err("an x86-64 `asm!` operand that is no general register"),
     }
 }
@@ -529,7 +561,8 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
         if stmt.is_empty() {
             return Ok(());
         }
-        let end = stmt.iter().position(|&b| b == b':' || b.is_ascii_whitespace()).unwrap_or(stmt.len());
+        let end =
+            stmt.iter().position(|&b| b == b':' || b.is_ascii_whitespace()).unwrap_or(stmt.len());
         let (label, rest) = stmt.split_at_checked(end).ok_or("invalid x86-64 token boundary")?;
         let rest = rest.trim_ascii_start();
         let Some(tail) = rest.strip_prefix(b":") else {
@@ -549,7 +582,15 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
     let is = |name: &str| mnemonic.eq_ignore_ascii_case(name.as_bytes());
 
     // Zero-operand instructions.
-    if is("cpuid") || is("syscall") || is("rdtsc") || is("rdtscp") || is("ret") || is("ud2") || is("nop") || is("pause") {
+    if is("cpuid")
+        || is("syscall")
+        || is("rdtsc")
+        || is("rdtscp")
+        || is("ret")
+        || is("ud2")
+        || is("nop")
+        || is("pause")
+    {
         if !rest.is_empty() {
             return Err("a zero-operand x86-64 `asm!` instruction given an operand");
         }
@@ -637,8 +678,14 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
                     }
                     return Ok(());
                 }
-                MemOp::FsZero | MemOp::BaseDisp { size: Some(MemSize::Word | MemSize::Dword | MemSize::Xmmword), .. } => {
-                    return Err("an indirect `call`/`jmp` memory operand other than `qword ptr [base + disp]`");
+                MemOp::FsZero
+                | MemOp::BaseDisp {
+                    size: Some(MemSize::Word | MemSize::Dword | MemSize::Xmmword),
+                    ..
+                } => {
+                    return Err(
+                        "an indirect `call`/`jmp` memory operand other than `qword ptr [base + disp]`",
+                    );
                 }
             }
         }
@@ -663,8 +710,9 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
             let src = gpr_32_64(b)?;
             match parse_mem(a)? {
                 MemOp::BaseDisp { base, disp, size } => {
-                    let bytes = mov_bytes(src.bits, size)
-                        .ok_or("a `mov` store whose memory size does not match its source register")?;
+                    let bytes = mov_bytes(src.bits, size).ok_or(
+                        "a `mov` store whose memory size does not match its source register",
+                    )?;
                     x64::store_disp(st.code, bytes, src.reg, base, disp);
                     return Ok(());
                 }
@@ -676,14 +724,17 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
             match parse_mem(b)? {
                 MemOp::FsZero => {
                     if dst.bits != 64 {
-                        return Err("`mov` from `fs:[0]` into a non-64-bit register in an x86-64 `asm!` template");
+                        return Err(
+                            "`mov` from `fs:[0]` into a non-64-bit register in an x86-64 `asm!` template",
+                        );
                     }
                     x64::mov_fs_zero(st.code, dst.reg);
                     return Ok(());
                 }
                 MemOp::BaseDisp { base, disp, size } => {
-                    let bytes = mov_bytes(dst.bits, size)
-                        .ok_or("a `mov` load whose memory size does not match its destination register")?;
+                    let bytes = mov_bytes(dst.bits, size).ok_or(
+                        "a `mov` load whose memory size does not match its destination register",
+                    )?;
                     x64::load_disp(st.code, bytes, dst.reg, base, disp);
                     return Ok(());
                 }
@@ -733,7 +784,9 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
                 return Ok(());
             }
             MemOp::FsZero | MemOp::BaseDisp { size: Some(_), .. } => {
-                return Err("a `lea` source operand other than `[base (+|-) disp]` in an x86-64 `asm!` template");
+                return Err(
+                    "a `lea` source operand other than `[base (+|-) disp]` in an x86-64 `asm!` template",
+                );
             }
         }
     }
@@ -748,7 +801,9 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
                 value
             } else if dst.bits == 32 {
                 let Ok(value) = u32::try_from(imm) else {
-                    return Err("an x86-64 `asm!` ALU immediate outside signed or unsigned 32-bit range");
+                    return Err(
+                        "an x86-64 `asm!` ALU immediate outside signed or unsigned 32-bit range",
+                    );
                 };
                 value.cast_signed()
             } else {
@@ -796,7 +851,9 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
         let is_ups = is("movups");
         let (a, b) = two_ops(rest)?;
         if a.contains(&b'[') {
-            let src = xmm(b).ok_or("a `movups`/`movdqu` store source that is not an `xmm0`..`xmm15` register")?;
+            let src = xmm(b).ok_or(
+                "a `movups`/`movdqu` store source that is not an `xmm0`..`xmm15` register",
+            )?;
             match parse_mem(a)? {
                 MemOp::BaseDisp { base, disp, size: None | Some(MemSize::Xmmword) } => {
                     if is_ups {
@@ -806,12 +863,20 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
                     }
                     return Ok(());
                 }
-                MemOp::FsZero | MemOp::BaseDisp { size: Some(MemSize::Word | MemSize::Dword | MemSize::Qword), .. } => {
-                    return Err("a `movups`/`movdqu` store memory operand other than `[xmmword ptr] [base + disp]`");
+                MemOp::FsZero
+                | MemOp::BaseDisp {
+                    size: Some(MemSize::Word | MemSize::Dword | MemSize::Qword),
+                    ..
+                } => {
+                    return Err(
+                        "a `movups`/`movdqu` store memory operand other than `[xmmword ptr] [base + disp]`",
+                    );
                 }
             }
         }
-        let dst = xmm(a).ok_or("a `movups`/`movdqu` load destination that is not an `xmm0`..`xmm15` register")?;
+        let dst = xmm(a).ok_or(
+            "a `movups`/`movdqu` load destination that is not an `xmm0`..`xmm15` register",
+        )?;
         match parse_mem(b)? {
             MemOp::BaseDisp { base, disp, size: None | Some(MemSize::Xmmword) } => {
                 if is_ups {
@@ -821,8 +886,13 @@ fn statement(stmt: &[u8], st: &mut State<'_, impl ByteSink>) -> Result<(), &'sta
                 }
                 return Ok(());
             }
-            MemOp::FsZero | MemOp::BaseDisp { size: Some(MemSize::Word | MemSize::Dword | MemSize::Qword), .. } => {
-                return Err("a `movups`/`movdqu` load memory operand other than `[xmmword ptr] [base + disp]`");
+            MemOp::FsZero
+            | MemOp::BaseDisp {
+                size: Some(MemSize::Word | MemSize::Dword | MemSize::Qword), ..
+            } => {
+                return Err(
+                    "a `movups`/`movdqu` load memory operand other than `[xmmword ptr] [base + disp]`",
+                );
             }
         }
     }
@@ -842,7 +912,8 @@ mod tests {
     }
 
     fn bytes_with_syms(
-        text: &str, got_mode: bool,
+        text: &str,
+        got_mode: bool,
     ) -> Result<(alloc::vec::Vec<u8>, alloc::vec::Vec<SymSite>), &'static str> {
         let mut code = alloc::vec::Vec::new();
         let mut syms = { alloc::vec::Vec::new() };
@@ -857,20 +928,35 @@ mod tests {
         assert!(must_err(bytes("jmp 4294967296f")).contains("overflow"));
         assert!(must_err(bytes("call $sym4294967296")).contains("overflow"));
         assert!(must_err(bytes("mov rax, 0x80000000000000000000000000000000")).contains("i128"));
-        assert_eq!(must_ok(super::parse_int(b"-0x80000000000000000000000000000000")), Some(i128::MIN));
+        assert_eq!(
+            must_ok(super::parse_int(b"-0x80000000000000000000000000000000")),
+            Some(i128::MIN)
+        );
     }
 
     /// The bytes LLVM's assembler gives (`llvm-mc -x86-asm-syntax=intel`).
     #[test]
     fn assembles_the_cpuid_template_and_its_forms() {
-        assert_eq!(must_ok(bytes("mov rsi, rbx\ncpuid\nxchg rsi, rbx")).as_slice(), &[0x48, 0x89, 0xde, 0x0f, 0xa2, 0x48, 0x87, 0xde]);
-        assert_eq!(must_ok(bytes("mov r9, r12 ; MOV EAX, R10D")).as_slice(), &[0x4d, 0x89, 0xe1, 0x44, 0x89, 0xd0]);
+        assert_eq!(
+            must_ok(bytes("mov rsi, rbx\ncpuid\nxchg rsi, rbx")).as_slice(),
+            &[0x48, 0x89, 0xde, 0x0f, 0xa2, 0x48, 0x87, 0xde]
+        );
+        assert_eq!(
+            must_ok(bytes("mov r9, r12 ; MOV EAX, R10D")).as_slice(),
+            &[0x4d, 0x89, 0xe1, 0x44, 0x89, 0xd0]
+        );
         assert_eq!(must_ok(bytes("xchg ecx, edx")).as_slice(), &[0x87, 0xd1]);
         assert!(must_ok(bytes("  # only a comment\n/* a\nblock */ // and a line\n")).is_empty());
         assert_eq!(must_ok(bytes("cpuid /* x */ # y")).as_slice(), &[0x0f, 0xa2]);
-        assert_eq!(must_ok(bytes("syscall\nmov rdx, rbp\nmov r8, rsp")).as_slice(), &[0x0f, 0x05, 0x48, 0x89, 0xea, 0x49, 0x89, 0xe0]);
+        assert_eq!(
+            must_ok(bytes("syscall\nmov rdx, rbp\nmov r8, rsp")).as_slice(),
+            &[0x0f, 0x05, 0x48, 0x89, 0xea, 0x49, 0x89, 0xe0]
+        );
         assert_eq!(must_ok(bytes("rdtsc")).as_slice(), &[0x0f, 0x31]);
-        assert_eq!(must_ok(bytes("mov rax, qword ptr fs:[0]")).as_slice(), &[0x64, 0x48, 0x8b, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00]);
+        assert_eq!(
+            must_ok(bytes("mov rax, qword ptr fs:[0]")).as_slice(),
+            &[0x64, 0x48, 0x8b, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00]
+        );
     }
 
     #[test]
@@ -881,7 +967,10 @@ mod tests {
         assert_eq!(must_ok(bytes("and eax, 0xffffffff")).as_slice(), &[0x83, 0xe0, 0xff]);
         assert!(bytes("and eax, 0x100000000").is_err());
         assert!(bytes("and eax, -2147483649").is_err());
-        assert_eq!(bytes("and rax, 0x80000000").err(), Some("an x86-64 `asm!` ALU immediate outside i32 range"));
+        assert_eq!(
+            bytes("and rax, 0x80000000").err(),
+            Some("an x86-64 `asm!` ALU immediate outside i32 range")
+        );
     }
 
     #[test]
@@ -1030,15 +1119,19 @@ mod tests {
                 &[0x90, 0x0f, opcode, 0xf9, 0xff, 0xff, 0xff],
             );
         }
-        assert_eq!(must_ok(bytes("  2 :\t3: 4 :nop  ; jmp 2b")).as_slice(),
-            must_ok(bytes("2: nop; jmp 2b")).as_slice());
+        assert_eq!(
+            must_ok(bytes("  2 :\t3: 4 :nop  ; jmp 2b")).as_slice(),
+            must_ok(bytes("2: nop; jmp 2b")).as_slice()
+        );
         let code = must_ok(bytes("jmp 2f; jmp 3f; jmp 2f; 2: jmp 2b; jmp 2f; 3: 2: jmp 2b"));
         assert_eq!(code.len(), 30);
         for (jump, delta) in code.as_slice().chunks_exact(5).zip([10i32, 15, 0, -5, 0, -5]) {
             assert_eq!(jump[0], 0xe9);
             assert_eq!(&jump[1..], &delta.to_le_bytes());
         }
-        assert!(must_err(bytes("jmp 2f; jmp 3f; 2: ret")).contains("undefined forward local label"));
+        assert!(
+            must_err(bytes("jmp 2f; jmp 3f; 2: ret")).contains("undefined forward local label")
+        );
     }
 
     #[test]

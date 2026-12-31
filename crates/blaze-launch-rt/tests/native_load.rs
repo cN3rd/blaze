@@ -26,7 +26,9 @@ use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::{Declared, Down, Symbol as WireSymbol};
 use blaze_launch_rt::code_unwind::Step;
 use blaze_launch_rt::native_lib::{self, DlNatives, NativeError, PATH_MOST};
-use blaze_launch_rt::run_mode::{Act, CName, Event, Memory, Outside, Placing, Room, RunMode, RunModeError, ThreadKey};
+use blaze_launch_rt::run_mode::{
+    Act, CName, Event, Memory, Outside, Placing, Room, RunMode, RunModeError, ThreadKey,
+};
 use blaze_native::Platform;
 use blaze_native::image::{FixTo, Fixup, Image, Import, Placed, Region};
 use blaze_native::libraries::{Library, LibraryKind, Linked, Source, source};
@@ -54,7 +56,6 @@ const ZERO_AT: u64 = DATA_AT + 0x40;
 const MOV_W0_7: u32 = 0x5280_00E0;
 const RET: u32 = 0xd65f_03c0;
 
-
 fn thunk_of(slot: SlotId) -> u64 {
     0x7000_0000 + 16 * u64::from(slot.0)
 }
@@ -75,7 +76,13 @@ impl Memory for SlotsOnly {
     fn thunk(&self, slot: SlotId) -> u64 {
         thunk_of(slot)
     }
-    fn outside(&mut self, _record: RecordId, symbol: CodeSymbol, _name: &str, _weak: bool) -> Result<Outside, RunModeError> {
+    fn outside(
+        &mut self,
+        _record: RecordId,
+        symbol: CodeSymbol,
+        _name: &str,
+        _weak: bool,
+    ) -> Result<Outside, RunModeError> {
         Err(RunModeError::NoNativeLibrary { symbol })
     }
     fn reserve(&mut self, _len: usize, _align: usize) -> Result<u64, RunModeError> {
@@ -93,7 +100,13 @@ impl Memory for SlotsOnly {
     fn reserve_data(&mut self, _len: usize, _align: usize) -> Result<u64, RunModeError> {
         Err(RunModeError::NotBuilt { what: "these tests place no static" })
     }
-    fn publish_static(&mut self, _index: u32, _at: u64, _bytes: &[u8], _room: Room) -> Result<(), RunModeError> {
+    fn publish_static(
+        &mut self,
+        _index: u32,
+        _at: u64,
+        _bytes: &[u8],
+        _room: Room,
+    ) -> Result<(), RunModeError> {
         Err(RunModeError::NotBuilt { what: "these tests place no static" })
     }
     fn thread_key(&mut self, _ender: u64) -> Result<ThreadKey, RunModeError> {
@@ -119,7 +132,9 @@ fn put64(bytes: &mut [u8], at: u64, value: u64) {
 fn lib_system() -> Linked<'static> {
     #[cfg(target_os = "macos")]
     {
-        let Ok(Source::Stub(at)) = source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name: "c" }) else {
+        let Ok(Source::Stub(at)) =
+            source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name: "c" })
+        else {
             panic!("`c` is named by its stub")
         };
         let stub = b"--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64e-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n...\n";
@@ -155,7 +170,12 @@ fn image() -> Image<'static> {
         (Region::Zero, ZERO_AT, 16, 3),
     ];
     let mut regions = Vec::new();
-    regions.extend(rows.map(|(region, at, len, align_log2)| Placed { region, at, len, align_log2 }));
+    regions.extend(rows.map(|(region, at, len, align_log2)| Placed {
+        region,
+        at,
+        len,
+        align_log2,
+    }));
     let mut bytes = Vec::from_iter(core::iter::repeat_n(0u8, (ZERO_AT - START) as usize));
     put32(&mut bytes, START, MOV_W0_7);
     put32(&mut bytes, START + 4, RET);
@@ -175,9 +195,11 @@ fn image() -> Image<'static> {
         Fixup { at: INITS_AT, to: FixTo::rebase(START + 8) },
     ];
     #[cfg(target_os = "macos")]
-    let [puts, descriptor, ret, seven, word]: [&[u8]; 5] = [b"_puts", b"___blaze_native_v1", b"_c_ret", b"_c_seven", b"_rust_word"];
+    let [puts, descriptor, ret, seven, word]: [&[u8]; 5] =
+        [b"_puts", b"___blaze_native_v1", b"_c_ret", b"_c_seven", b"_rust_word"];
     #[cfg(target_os = "linux")]
-    let [puts, descriptor, ret, seven, word]: [&[u8]; 5] = [b"puts", b"__blaze_native_v1", b"c_ret", b"c_seven", b"rust_word"];
+    let [puts, descriptor, ret, seven, word]: [&[u8]; 5] =
+        [b"puts", b"__blaze_native_v1", b"c_ret", b"c_seven", b"rust_word"];
     Image {
         #[cfg(target_os = "macos")]
         platform: Platform::MacosArm64,
@@ -207,10 +229,12 @@ fn filed(test: &str) -> std::path::PathBuf {
     let img = image();
     let mut file = Vec::new();
     write(&img, IDENT, &mut file).expect("the writer accepts the image");
-    let folder = std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
+    let folder =
+        std::env::temp_dir().join(format!("blaze-native-load-{}-{test}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
     let mut path = [0u8; PATH_MOST];
-    let len = native_lib::record_path(folder.as_os_str().as_encoded_bytes(), LIBRARY, &mut path).expect("a record path");
+    let len = native_lib::record_path(folder.as_os_str().as_encoded_bytes(), LIBRARY, &mut path)
+        .expect("a record path");
     let at = std::path::PathBuf::from(std::str::from_utf8(&path[..len]).expect("a UTF-8 path"));
     std::fs::write(&at, file.as_slice()).unwrap_or_else(|e| panic!("{}: {e}", at.display()));
     folder
@@ -223,10 +247,16 @@ fn told(mode: &mut RunMode) {
     mode.start(ENTRY, &mut acts).expect("the entry is numbered");
     let mut frame = Vec::<u8>::new();
     let pairs = [Declared { symbol: RUST_WORD, slot: Slot(1) }];
-    Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(1, &mut frame).expect("Native encodes");
+    Down::Native { library: LIBRARY, words: List::of(&pairs) }
+        .encode(1, &mut frame)
+        .expect("Native encodes");
     acts.clear();
     mode.on(Event::Frame(&frame), &mut acts).expect("Native is read");
-    assert!(acts.iter().any(|act| matches!(act, Act::Native { record } if *record == LIBRARY)), "the driver is asked to load it: {:?}", acts.as_slice());
+    assert!(
+        acts.iter().any(|act| matches!(act, Act::Native { record } if *record == LIBRARY)),
+        "the driver is asked to load it: {:?}",
+        acts.as_slice()
+    );
 }
 
 /// Prints "native_load: `c_seven` through the library's handle returned 7; word 0 holds its
@@ -236,10 +266,13 @@ fn a_c_function_of_the_loaded_library_returns_its_value() {
     let folder = filed("value");
     let mut mode = RunMode::new();
     told(&mut mode);
-    let mut natives = DlNatives::new(folder.as_os_str().as_encoded_bytes()).expect("the folder fits");
+    let mut natives =
+        DlNatives::new(folder.as_os_str().as_encoded_bytes()).expect("the folder fits");
     let loaded = match mode.load_native(&mut natives, &mut SlotsOnly) {
         Ok(loaded) => loaded,
-        Err(RunModeError::Native(NativeError::Open { record })) => panic!("{}", native_lib::open_refused(record, natives.said())),
+        Err(RunModeError::Native(NativeError::Open { record })) => {
+            panic!("{}", native_lib::open_refused(record, natives.said()))
+        }
         Err(why) => panic!("the load: {why}"),
     };
     assert_eq!((loaded.record, loaded.inits), (LIBRARY, 1));
@@ -248,14 +281,22 @@ fn a_c_function_of_the_loaded_library_returns_its_value() {
     // segment for the handle's life (never closed); the load wrote it on this thread.
     let word = unsafe { ((loaded.base + WORDS_AT) as *const u64).read() };
     let slot = SlotId(1);
-    assert_eq!(word, thunk_of(slot), "the Rust word holds the thunk of the slot the parent paired with it");
-    let address = native_lib::bind(Some(&mut natives), LIBRARY, CodeSymbol([0x77; 32]), "c_seven", false).expect("`c_seven` binds through the handle");
+    assert_eq!(
+        word,
+        thunk_of(slot),
+        "the Rust word holds the thunk of the slot the parent paired with it"
+    );
+    let address =
+        native_lib::bind(Some(&mut natives), LIBRARY, CodeSymbol([0x77; 32]), "c_seven", false)
+            .expect("`c_seven` binds through the handle");
     // SAFETY: `address` is `_c_seven` in the loaded image (`mov w0, #7; ret`), an
     // `extern "C" fn() -> i32` by its hand-laid code; the image stays mapped (never closed).
     let c_seven: extern "C" fn() -> i32 = unsafe { core::mem::transmute(address as usize) };
     assert_eq!(c_seven(), 7);
     let _ = std::fs::remove_dir_all(&folder);
-    println!("native_load: `c_seven` through the library's handle returned 7; word 0 holds its slot's thunk; 1 init ran cleanly");
+    println!(
+        "native_load: `c_seven` through the library's handle returned 7; word 0 holds its slot's thunk; 1 init ran cleanly"
+    );
 }
 
 #[test]
@@ -285,7 +326,11 @@ fn run_inits_invokes_initializers_and_refuses_null_cell() {
     native_lib::run_inits_with(loaded, 1, argv_arr.as_ptr()).expect("valid init cell runs");
     assert!(RAN.load(Ordering::SeqCst), "initializer function must be invoked");
     assert_eq!(GOT_ARGC.load(Ordering::SeqCst), 1, "initializer must receive pre-captured argc");
-    assert_eq!(GOT_ARGV.load(Ordering::SeqCst), argv_arr.as_ptr() as usize, "initializer must receive exact argv pointer");
+    assert_eq!(
+        GOT_ARGV.load(Ordering::SeqCst),
+        argv_arr.as_ptr() as usize,
+        "initializer must receive exact argv pointer"
+    );
 
     // Control: a null init cell is refused by name rather than called.
     let null_cells = [core::ptr::null::<()>()];
@@ -305,7 +350,9 @@ fn run_inits_invokes_initializers_and_refuses_null_cell() {
     told(&mut mode);
     let mut preopened = DlNatives::open_record(folder.as_os_str().as_encoded_bytes(), LIBRARY)
         .unwrap_or_else(|e| panic!("preopen failed: {e}"));
-    let pre_loaded = mode.load_native(&mut preopened, &mut SlotsOnly).unwrap_or_else(|e| panic!("load_native on preopened handle failed: {e}"));
+    let pre_loaded = mode
+        .load_native(&mut preopened, &mut SlotsOnly)
+        .unwrap_or_else(|e| panic!("load_native on preopened handle failed: {e}"));
     assert_eq!(pre_loaded.record, LIBRARY);
     let _ = std::fs::remove_dir_all(&folder);
 }
@@ -326,31 +373,49 @@ fn without_the_library_the_c_name_is_refused_by_name() {
 fn a_dlopen_refusal_names_the_unbound_symbol() {
     let unresolved = |said: &str| native_lib::open_refused(LIBRARY, said);
     let want = NativeError::Unresolved { record: LIBRARY, symbol: CName::new("_missing_fn") };
-    let msg = format!("dlopen(/h/{}/5c5c, 0x0006): symbol not found in flat namespace '_missing_fn'", blaze_paths::home::RUN_RECORDS);
+    let msg = format!(
+        "dlopen(/h/{}/5c5c, 0x0006): symbol not found in flat namespace '_missing_fn'",
+        blaze_paths::home::RUN_RECORDS
+    );
     assert_eq!(unresolved(&msg), want);
-    assert_eq!(unresolved("dlopen(/h/r/5c5c, 0x0006): Symbol not found: _missing_fn\n  Referenced from: /h/r/5c5c"), want);
+    assert_eq!(
+        unresolved(
+            "dlopen(/h/r/5c5c, 0x0006): Symbol not found: _missing_fn\n  Referenced from: /h/r/5c5c"
+        ),
+        want
+    );
     let linux = NativeError::Unresolved { record: LIBRARY, symbol: CName::new("missing_fn") };
     assert_eq!(unresolved("/h/r/5c5c: undefined symbol: missing_fn"), linux);
     assert_eq!(
         unresolved("dlopen(/h/r/5c5c, 0x0006): tried: '/h/r/5c5c' (not a mach-o file)"),
-        NativeError::Refused { record: LIBRARY, said: native_lib::Said::new("tried: '/h/r/5c5c' (not a mach-o file)") }
+        NativeError::Refused {
+            record: LIBRARY,
+            said: native_lib::Said::new("tried: '/h/r/5c5c' (not a mach-o file)")
+        }
     );
     // dyld's real refusal is longer than a C name's 96 bytes: its cause is printed whole.
-    let path = format!("/Users/someone/{}/80b46309f3e6d1c2a4b5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b", blaze_paths::home::RUN_RECORDS);
-    let long = format!("dlopen({path}, 0x0006): tried: '{path}' (missing code signature in <454250A3-0000-0000-0000-000000000000> '{path}')");
+    let path = format!(
+        "/Users/someone/{}/80b46309f3e6d1c2a4b5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b",
+        blaze_paths::home::RUN_RECORDS
+    );
+    let long = format!(
+        "dlopen({path}, 0x0006): tried: '{path}' (missing code signature in <454250A3-0000-0000-0000-000000000000> '{path}')"
+    );
     let shown = format!("{}", native_lib::open_refused(LIBRARY, &long));
     assert!(shown.contains("missing code signature"), "the refusal's cause is cut: {shown}");
-    println!("native_load: dlopen's words typed: Unresolved `_missing_fn` (dyld, both forms, and ld.so); other words Refused");
+    println!(
+        "native_load: dlopen's words typed: Unresolved `_missing_fn` (dyld, both forms, and ld.so); other words Refused"
+    );
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[test]
 fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_fallback() {
-    use core::ffi::c_void;
-    use core::sync::atomic::{AtomicUsize, Ordering};
     use blaze_native::layout::{Layout, lay};
     use blaze_native::resolve::{Plan, Resolution};
     use blaze_native::synthetic::NonsharedStub;
+    use core::ffi::c_void;
+    use core::sync::atomic::{AtomicUsize, Ordering};
 
     // SAFETY: glibc's C declarations use an opaque DSO pointer and void callbacks.
     unsafe extern "C" {
@@ -368,7 +433,8 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     let plain_folder = filed("nonshared-control");
     let mut plain_mode = RunMode::new();
     told(&mut plain_mode);
-    let mut plain_natives = DlNatives::new(plain_folder.as_os_str().as_encoded_bytes()).expect("folder fits");
+    let mut plain_natives =
+        DlNatives::new(plain_folder.as_os_str().as_encoded_bytes()).expect("folder fits");
     plain_mode
         .load_native(&mut plain_natives, &mut SlotsOnly)
         .unwrap_or_else(|why| panic!("control load: {why}"));
@@ -386,19 +452,24 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     //    containing the synthesized glibc `libc_nonshared.a` stubs bound to this guest `.so`'s own `__dso_handle`.
     const GUEST_LIB: RecordId = RecordId([0x6d; 32]);
     const GUEST_IDENT: &str = "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d";
-    let imports: [&[u8]; 4] = [b"__cxa_at_quick_exit", b"__cxa_atexit", b"__register_atfork", b"__stack_chk_fail"];
+    let imports: [&[u8]; 4] =
+        [b"__cxa_at_quick_exit", b"__cxa_atexit", b"__register_atfork", b"__stack_chk_fail"];
     let names: [(&[u8], Resolution); 9] = [
         (imports[0], Resolution::Import { index: 0, weak: false }),
         (imports[1], Resolution::Import { index: 1, weak: false }),
         (b"__pthread_atfork", Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }),
         (imports[2], Resolution::Import { index: 2, weak: false }),
         (imports[3], Resolution::Import { index: 3, weak: false }),
-        (b"__stack_chk_fail_local", Resolution::Nonshared { stub: NonsharedStub::StackChkFailLocal }),
+        (
+            b"__stack_chk_fail_local",
+            Resolution::Nonshared { stub: NonsharedStub::StackChkFailLocal },
+        ),
         (b"at_quick_exit", Resolution::Nonshared { stub: NonsharedStub::AtQuickExit }),
         (b"atexit", Resolution::Nonshared { stub: NonsharedStub::Atexit }),
         (b"pthread_atfork", Resolution::Nonshared { stub: NonsharedStub::PthreadAtfork }),
     ];
-    let plan = { let alloc = a;
+    let plan = {
+        let alloc = a;
         Plan {
             objects: Vec::new(),
             names: (&names).to_vec(),
@@ -408,28 +479,42 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
             libraries: (&[lib_system()]).to_vec(),
         }
     };
-    let laid = lay(&plan, &[], Layout::LINUX_ARM64).expect("blaze-native layout::lay with nonshared stubs");
+    let laid = lay(&plan, &[], Layout::LINUX_ARM64)
+        .expect("blaze-native layout::lay with nonshared stubs");
     let laid = laid;
     let mut file = Vec::new();
-    ({ let alloc = a; write(&laid, GUEST_IDENT, &mut file) }).expect("native_so::write");
+    ({
+        let alloc = a;
+        write(&laid, GUEST_IDENT, &mut file)
+    })
+    .expect("native_so::write");
 
-    let guest_folder = std::env::temp_dir().join(format!("blaze-native-load-{}-guest-nonshared", std::process::id()));
+    let guest_folder = std::env::temp_dir()
+        .join(format!("blaze-native-load-{}-guest-nonshared", std::process::id()));
     std::fs::create_dir_all(&guest_folder).expect("create guest folder");
     let mut path = [0u8; PATH_MOST];
-    let len = native_lib::record_path(guest_folder.as_os_str().as_encoded_bytes(), GUEST_LIB, &mut path).expect("record path");
+    let len =
+        native_lib::record_path(guest_folder.as_os_str().as_encoded_bytes(), GUEST_LIB, &mut path)
+            .expect("record path");
     let at = std::path::PathBuf::from(std::str::from_utf8(&path[..len]).expect("UTF-8 path"));
     std::fs::write(&at, file.as_slice()).expect("write guest .so");
 
-    let mut guest_natives = DlNatives::open_record(guest_folder.as_os_str().as_encoded_bytes(), GUEST_LIB)
-        .unwrap_or_else(|e| panic!("open guest .so failed: {e}"));
-    let guest_base = native_lib::NativeLoad::start(GUEST_LIB, &[], &mut guest_natives, &mut SlotsOnly)
-        .unwrap_or_else(|e| panic!("NativeLoad::start failed: {e}"))
-        .base;
+    let mut guest_natives =
+        DlNatives::open_record(guest_folder.as_os_str().as_encoded_bytes(), GUEST_LIB)
+            .unwrap_or_else(|e| panic!("open guest .so failed: {e}"));
+    let guest_base =
+        native_lib::NativeLoad::start(GUEST_LIB, &[], &mut guest_natives, &mut SlotsOnly)
+            .unwrap_or_else(|e| panic!("NativeLoad::start failed: {e}"))
+            .base;
 
     // `dlsym(self.handle, ...)` resolves all 5 names directly inside the guest `.so` (NOT the launcher!).
-    let atfork_addr = native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "pthread_atfork", false)
-        .expect("guest `.so` exports `pthread_atfork`");
-    assert_ne!(atfork_addr, pthread_atfork as *const () as usize as u64, "must bind guest `.so` stub, not launcher's");
+    let atfork_addr =
+        native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "pthread_atfork", false)
+            .expect("guest `.so` exports `pthread_atfork`");
+    assert_ne!(
+        atfork_addr, pthread_atfork as *const () as usize as u64,
+        "must bind guest `.so` stub, not launcher's"
+    );
     assert_eq!(
         native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "__pthread_atfork", false),
         Ok(atfork_addr),
@@ -447,7 +532,11 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
         Option<unsafe extern "C" fn()>,
     ) -> core::ffi::c_int = unsafe { core::mem::transmute(atfork_addr as usize) };
     // SAFETY: the guest stays mapped and pthread_atfork permits all three callbacks to be null.
-    assert_eq!(unsafe { atfork_fn(None, None, None) }, 0, "calling guest `.so` `pthread_atfork(NULL, NULL, NULL)` succeeds");
+    assert_eq!(
+        unsafe { atfork_fn(None, None, None) },
+        0,
+        "calling guest `.so` `pthread_atfork(NULL, NULL, NULL)` succeeds"
+    );
 
     // Live `__dso_handle` proof: register an `atexit` handler through the guest `.so`'s stub, then
     // invoke glibc's `__cxa_finalize(guest_base)` to prove the registration used the guest `.so`'s
@@ -458,7 +547,10 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     }
     let atexit_addr = native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "atexit", false)
         .expect("guest `.so` exports `atexit`");
-    assert_ne!(atexit_addr, atexit as *const () as usize as u64, "must bind guest `.so` `atexit`, not launcher's");
+    assert_ne!(
+        atexit_addr, atexit as *const () as usize as u64,
+        "must bind guest `.so` `atexit`, not launcher's"
+    );
     // SAFETY: `atexit_addr` is our AArch64 `atexit` stub in the loaded guest `.so`.
     let atexit_fn: unsafe extern "C" fn(unsafe extern "C" fn()) -> core::ffi::c_int =
         unsafe { core::mem::transmute(atexit_addr as usize) };
@@ -469,35 +561,63 @@ fn glibc_nonshared_stubs_in_guest_so_bind_to_guest_dso_handle_without_launcher_f
     let mut unrelated_dso: u8 = 0;
     // SAFETY: `__cxa_finalize` with an unrelated non-null DSO handle leaves guest registrations intact.
     unsafe { __cxa_finalize((&raw mut unrelated_dso).cast()) };
-    assert_eq!(GUEST_ATEXIT_CALLS.load(Ordering::SeqCst), 0, "unrelated DSO handle must not run guest handler");
+    assert_eq!(
+        GUEST_ATEXIT_CALLS.load(Ordering::SeqCst),
+        0,
+        "unrelated DSO handle must not run guest handler"
+    );
 
     // SAFETY: `guest_base` is the guest `.so`'s own ELF header (`__dso_handle`); calling
     // `__cxa_finalize` on it runs and unregisters the callback registered via the guest stub.
     unsafe { __cxa_finalize(guest_base as usize as *mut c_void) };
-    assert_eq!(GUEST_ATEXIT_CALLS.load(Ordering::SeqCst), 1, "guest `.so` `__dso_handle` must run guest `atexit` handler");
+    assert_eq!(
+        GUEST_ATEXIT_CALLS.load(Ordering::SeqCst),
+        1,
+        "guest `.so` `__dso_handle` must run guest `atexit` handler"
+    );
     // SAFETY: finalization removes callbacks without unmapping the guest, so the handle remains valid.
     unsafe { __cxa_finalize(guest_base as usize as *mut c_void) };
-    assert_eq!(GUEST_ATEXIT_CALLS.load(Ordering::SeqCst), 1, "handler was cleanly removed on first finalize");
+    assert_eq!(
+        GUEST_ATEXIT_CALLS.load(Ordering::SeqCst),
+        1,
+        "handler was cleanly removed on first finalize"
+    );
 
     // `at_quick_exit` and `__stack_chk_fail_local` also resolve inside the guest `.so`.
     extern "C" fn noop_quick_exit() {}
-    let quick_addr = native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "at_quick_exit", false)
-        .expect("guest `.so` exports `at_quick_exit`");
+    let quick_addr =
+        native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "at_quick_exit", false)
+            .expect("guest `.so` exports `at_quick_exit`");
     // SAFETY: `quick_addr` is our AArch64 `at_quick_exit` stub in the loaded guest `.so`.
     let quick_fn: unsafe extern "C" fn(unsafe extern "C" fn()) -> core::ffi::c_int =
         unsafe { core::mem::transmute(quick_addr as usize) };
     // SAFETY: the mapped stub receives a non-unwinding C callback valid until process exit.
     assert_eq!(unsafe { quick_fn(noop_quick_exit) }, 0);
-    assert!(native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "__stack_chk_fail_local", false).is_ok());
+    assert!(
+        native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "__stack_chk_fail_local", false)
+            .is_ok()
+    );
 
     // Real libc symbols still resolve through `dlsym`, and unknown symbols still fail strongly / bind 0 weakly.
     assert!(native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "puts", false).is_ok());
     assert!(matches!(
-        native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "blaze_no_such_nonshared_symbol", false),
+        native_lib::bind(
+            Some(&mut guest_natives),
+            GUEST_LIB,
+            sym,
+            "blaze_no_such_nonshared_symbol",
+            false
+        ),
         Err(RunModeError::Outside { .. })
     ));
     assert_eq!(
-        native_lib::bind(Some(&mut guest_natives), GUEST_LIB, sym, "blaze_no_such_nonshared_symbol", true),
+        native_lib::bind(
+            Some(&mut guest_natives),
+            GUEST_LIB,
+            sym,
+            "blaze_no_such_nonshared_symbol",
+            true
+        ),
         Ok(0)
     );
     let _ = std::fs::remove_dir_all(&guest_folder);

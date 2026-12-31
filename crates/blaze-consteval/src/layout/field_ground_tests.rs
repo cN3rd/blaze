@@ -20,12 +20,30 @@ use crate::error::{ConstError, Refusal};
 fn a_field_with_no_ground_form_is_named() {
     let e = LayoutError {
         ty: PTy(3),
-        why: L::FieldGround { adt: ItemKey(0x1000), field: 1, name: Name(1), error: BuildError::Projection { trait_: ItemKey(0x77), name: Name(5) } },
+        why: L::FieldGround {
+            adt: ItemKey(0x1000),
+            field: 1,
+            name: Name(1),
+            error: BuildError::Projection { trait_: ItemKey(0x77), name: Name(5) },
+        },
     };
-    let Stop::Refused(refusal) = stop(&e) else { panic!("a field's grounding is a refusal, not a need") };
-    assert_eq!(refusal, Refusal::FieldGround { adt: ItemKey(0x1000), field: 1, name: Name(1), projection: Some((ItemKey(0x77), Name(5))) });
+    let Stop::Refused(refusal) = stop(&e) else {
+        panic!("a field's grounding is a refusal, not a need")
+    };
+    assert_eq!(
+        refusal,
+        Refusal::FieldGround {
+            adt: ItemKey(0x1000),
+            field: 1,
+            name: Name(1),
+            projection: Some((ItemKey(0x77), Name(5)))
+        }
+    );
     let shown = alloc::format!("{}", ConstError { constant: ItemKey(9), at: None, refusal });
-    assert_eq!(shown, "constant 0x9: field 1 (name 0x1) of ADT 0x1000 has no ground form: the projection `<_ as 0x77>::0x5` is not normalized");
+    assert_eq!(
+        shown,
+        "constant 0x9: field 1 (name 0x1) of ADT 0x1000 has no ground form: the projection `<_ as 0x77>::0x5` is not normalized"
+    );
 }
 
 #[test]
@@ -36,7 +54,10 @@ fn an_unchecked_opaque_defining_body_is_pending_missing() {
             adt: ItemKey(0x1000),
             field: 0,
             name: Name(1),
-            error: BuildError::OpaqueOwnerUnchecked { opaque: ItemKey(0x2000), owner: ItemKey(0x3000) },
+            error: BuildError::OpaqueOwnerUnchecked {
+                opaque: ItemKey(0x2000),
+                owner: ItemKey(0x3000),
+            },
         },
     };
     let Stop::Refused(refusal) = stop(&e) else { panic!("expected pending Missing refusal") };

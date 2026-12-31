@@ -25,11 +25,11 @@
 //! layout of, and for every entry under the planted [`ByBytes`].
 
 use crate::{Compress, RangeU32};
+use alloc::vec::Vec;
+use blaze_ids::{ContentId, Domain, Hasher};
+use blaze_surface::{Item, ItemFlags, ItemIndex, Range};
 use foldhash::fast::FixedState as BuildKeyHasher;
 use hashbrown::HashMap as Map;
-use blaze_ids::{ContentId, Domain, Hasher};
-use alloc::vec::Vec;
-use blaze_surface::{Item, ItemFlags, ItemIndex, Range};
 
 use super::Outline;
 
@@ -140,9 +140,8 @@ impl Keyed {
         let [a, b, c, d] = range.start.to_le_bytes();
         let [e, f, g, h] = range.end.to_le_bytes();
         ContentId([
-            self.tag, which, a, b, c, d, e, f, g, h,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            self.tag, which, a, b, c, d, e, f, g, h, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0,
         ])
     }
 
@@ -182,13 +181,15 @@ pub(crate) fn digest<C: Compress, F: Feed>(
         sibling_keys::<C>(own, out, bytes, siblings);
         // Editions use only bits 0..=1. The signature prefixes the item digest,
         // so a gate change invalidates both without changing sibling identities.
-        let syntax = [edition | (u8::from(out.verification.is_enabled()) << 2), out.extensions.bits()];
+        let syntax =
+            [edition | (u8::from(out.verification.is_enabled()) << 2), out.extensions.bits()];
         // Rows reserve each parent before its children, so one forward pass
         // propagates layout sensitivity even through deeply nested entries.
         by_bytes.clear();
         by_bytes.reserve(out.items.len());
         for item in out.items.iter() {
-            let raw = F::by_bytes(item) || item.parent.is_some_and(|p| by_bytes.get(p.at()).copied().unwrap_or(true));
+            let raw = F::by_bytes(item)
+                || item.parent.is_some_and(|p| by_bytes.get(p.at()).copied().unwrap_or(true));
             by_bytes.push(raw);
         }
         entry_digests::<C>(own, syntax, &mut out.items, bytes, held, by_bytes);
@@ -202,8 +203,10 @@ pub(crate) fn digest<C: Compress, F: Feed>(
             bytes,
         );
     }
-    out.file_names =
-        crate::names_digest::file_names_digest(text, out.attrs.get(out.file_attrs.to_usize()).unwrap_or(&out.attrs));
+    out.file_names = crate::names_digest::file_names_digest(
+        text,
+        out.attrs.get(out.file_attrs.to_usize()).unwrap_or(&out.attrs),
+    );
 }
 
 /// What [`digest`] works in and no outline keeps: the counts of the sibling keys seen, the
@@ -290,7 +293,8 @@ fn key_batch<C: Compress>(
         let mut count = 0;
         for (keyed, item) in keyed.iter().zip(rows) {
             if let By::Head(head) = keyed.by {
-                let head = item.checked_in_file(head)
+                let head = item
+                    .checked_in_file(head)
                     .filter(|r| r.start <= r.end && r.end <= item.range.end)
                     .unwrap_or(item.range);
                 tokens(scratch, own, head.start, head.end, head.end);
@@ -315,7 +319,9 @@ fn key_batch<C: Compress>(
                 scratch.push(1);
                 let source = bytes.get(item.range.to_usize()).unwrap_or_default();
                 let name = source.get(name.to_usize()).unwrap_or(source);
-                scratch.extend_from_slice(&u64::try_from(name.len()).unwrap_or(u64::MAX).to_le_bytes());
+                scratch.extend_from_slice(
+                    &u64::try_from(name.len()).unwrap_or(u64::MAX).to_le_bytes(),
+                );
                 scratch.extend_from_slice(name);
             }
             By::Head(_) => {
@@ -332,7 +338,7 @@ fn key_batch<C: Compress>(
         let key = ContentId(key);
         let Some(item) = out.items.get_mut(at) else { return };
         if item.parent.is_none() {
-            { 
+            {
                 let Ok(index) = u32::try_from(at) else { return };
                 out.keys.push((ItemIndex(index), key));
             }
@@ -356,7 +362,7 @@ fn entry_digests<C: Compress>(
     items: &mut [Item],
     scratch: &mut Vec<u8>,
     held: &mut Vec<u8>,
-    by_bytes: &[bool]
+    by_bytes: &[bool],
 ) {
     scratch.clear();
     let mut batch = Batch {
@@ -370,7 +376,12 @@ fn entry_digests<C: Compress>(
         let end = item.end.at();
         let long = item.range.end.saturating_sub(item.range.start) > SHORT;
         let raw = by_bytes.get(at).copied().unwrap_or(true);
-        if batch.entries.get(..batch.count).and_then(|entries| entries.last()).is_some_and(|&last| last < end) {
+        if batch
+            .entries
+            .get(..batch.count)
+            .and_then(|entries| entries.last())
+            .is_some_and(|&last| last < end)
+        {
             batch.hash::<C>(own, items, scratch);
         }
         if long {
@@ -421,19 +432,14 @@ impl Batch {
     /// The waiting entries' signature digests, from their messages in `scratch`, side by side;
     /// then their digests, each message the signature digest and the rest of the entry's, side
     /// by side; and both emptied.
-    fn hash<C: Compress>(
-        &mut self,
-        own: Own<'_>,
-        items: &mut [Item],
-        scratch: &mut Vec<u8>,
-    ) {
+    fn hash<C: Compress>(&mut self, own: Own<'_>, items: &mut [Item], scratch: &mut Vec<u8>) {
         let count = self.count;
         let mut out = [[0u8; 32]; BATCH];
         let Some(entries) = self.entries.get(..count) else { return };
         derive_batch::<C>(&SIGNATURE, scratch, &self.ends, count, &mut out);
         scratch.clear();
-        for (((&entry, &digest), &cut), end) in entries.iter().zip(out.iter())
-            .zip(self.cuts.iter()).zip(self.ends.iter_mut().skip(1))
+        for (((&entry, &digest), &cut), end) in
+            entries.iter().zip(out.iter()).zip(self.cuts.iter()).zip(self.ends.iter_mut().skip(1))
         {
             let signature = ContentId(digest);
             let Some(item) = items.get_mut(entry) else { return };
@@ -560,7 +566,9 @@ fn feed_signature(
     let mut child = at + 1;
     while child < item.end.at() {
         let Some(inner) = items.get(child) else { break };
-        if inner.range.start >= signature_end { break }
+        if inner.range.start >= signature_end {
+            break;
+        }
         run(sink, own, by_bytes, fed, inner.range.start, item.range.end);
         sink.put(&[CHILD]);
         sink.put(&inner.hash.0);
@@ -603,7 +611,8 @@ fn feed_rest(
 fn run(sink: &mut impl Sink, own: Own<'_>, by_bytes: bool, from: u32, to: u32, limit: u32) {
     if by_bytes {
         sink.put(&[BYTES]);
-        let Some(bytes) = own.bytes.get(Range::new(from, to).to_usize()).filter(|_| to <= limit) else {
+        let Some(bytes) = own.bytes.get(Range::new(from, to).to_usize()).filter(|_| to <= limit)
+        else {
             // No valid run can have this length. Never pull unrelated file
             // bytes into an item's digest during parser recovery.
             sink.put(&u64::MAX.to_le_bytes());
@@ -650,7 +659,8 @@ fn tokens(sink: &mut impl Sink, own: Own<'_>, from: u32, to: u32, limit: u32) {
             return run(sink, own, true, from, to, limit);
         }
         let joined = ranges.get(at + 1).is_some_and(|next| {
-            next.start == end && next.end <= limit
+            next.start == end
+                && next.end <= limit
                 && kind_at(at + 1).is_some_and(|other| parser::token_key::joined(kind, other))
         });
         sink.put(&(u16::from(kind) | u16::from(joined) << 15).to_le_bytes());
@@ -664,13 +674,14 @@ fn tokens(sink: &mut impl Sink, own: Own<'_>, from: u32, to: u32, limit: u32) {
 /// `value` as LEB128 into the sink.
 fn leb128(sink: &mut impl Sink, value: u64) {
     let mut bytes = [0u8; 10];
-    let len = leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
+    let len =
+        leb128::write::unsigned(&mut &mut bytes[..], value).expect("ten bytes hold u64 LEB128");
     sink.put(&bytes[..len]);
 }
 
 #[cfg(test)]
 mod tests {
-use blaze_sim::{Broke, Config};
+    use blaze_sim::{Broke, Config};
 
     use super::{Buffered, ContentId, HELD, Hasher, ITEM, Sink};
 
@@ -692,7 +703,9 @@ use blaze_sim::{Broke, Config};
             while at < data.len() && tape.more(16, "another put") {
                 let len = match tape.below(3, "put kind") {
                     0 => tape.index(9, "a token's"),
-                    1 => *tape.pick(&EDGES, "edge").ok_or_else(|| Broke::oracle("EDGES is empty"))?,
+                    1 => {
+                        *tape.pick(&EDGES, "edge").ok_or_else(|| Broke::oracle("EDGES is empty"))?
+                    }
                     _ => tape.index(3 * HELD, "any"),
                 }
                 .min(data.len() - at);
@@ -716,9 +729,7 @@ use blaze_sim::{Broke, Config};
     fn buffered_across_chunk_edges_is_one_shot() {
         let chunk = blaze_ids::b3::CHUNK_LEN;
         let mut data = alloc::vec::Vec::<u8>::new();
-        data.extend(
-            (0..32 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]),
-        );
+        data.extend((0..32 * chunk + 1).map(|n: usize| n.wrapping_mul(131).to_le_bytes()[0]));
         let mut held = [0u8; HELD];
         for chunks in [1, 2, 4, 8, 16, 32] {
             for total in [chunks * chunk - 1, chunks * chunk, chunks * chunk + 1] {

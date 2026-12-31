@@ -429,7 +429,8 @@ impl<S: Sink> Sink for EventMirror<S> {
             return done;
         }
         let event = self.events.extend_to(done, mark);
-        let start = self.sink.extend_to(self.starts[crate::wide(done)], self.starts[crate::wide(mark)]);
+        let start =
+            self.sink.extend_to(self.starts[crate::wide(done)], self.starts[crate::wide(mark)]);
         self.remember(event, start)
     }
 

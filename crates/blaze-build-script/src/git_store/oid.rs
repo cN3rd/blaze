@@ -1,11 +1,10 @@
 //! Git's object id: the SHA-1 of an object's kind, length and bytes. A name, never a proof
 //! (computed with the `sha1` crate).
 
-
 pub use blaze_ids::git_oid::Oid;
 
-use sha1::Sha1;
 use sha1::Digest as _;
+use sha1::Sha1;
 
 /// An object's kind.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

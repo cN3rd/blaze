@@ -25,7 +25,6 @@
 
 use crate::tests::must_ok_msg;
 
-
 use blaze_sim::{Broke, Config, Tape, check};
 
 use crate::{
@@ -723,12 +722,7 @@ fn machine(
 }
 
 /// Whether the body and its split agree on every schedule.
-fn agree(
-    view: View<'_>,
-    shape: Shape,
-    split: &Split,
-    upvars: [u64; 2],
-) -> Result<(), Broke> {
+fn agree(view: View<'_>, shape: Shape, split: &Split, upvars: [u64; 2]) -> Result<(), Broke> {
     let texts = || {
         format!(
             "{}\npoll:\n{}\ndrop:\n{}",
@@ -1175,8 +1169,7 @@ fn case(t: &Tape, plant: Plant) -> Result<(), Broke> {
     let made = random_body(t).map_err(|e| Broke::Harness(format!("the generator: {e}")))?;
     let view = made.func.view();
     let upvars = [t.below(50, "an upvar"), t.below(50, "an upvar")];
-    let split = split_planted(view, made.shape, plant)
-        .map_err(|e| split_error(e, view))?;
+    let split = split_planted(view, made.shape, plant).map_err(|e| split_error(e, view))?;
     for field in split.layout().fields.iter() {
         if let Saved::Slot(slot) = field.what {
             if made.temps.contains(&slot) {
@@ -1296,10 +1289,7 @@ fn a_suspend_reads_back_and_its_blocks_take_no_parameters() {
     let func = must_ok_msg(body(false), "a suspend to plain blocks is LIR");
     let text = print(func.view());
     assert!(text.contains("suspend 0") && text.contains("cancelled"), "{text}");
-    assert_eq!(
-        must_ok_msg(parse_in(&text), "the text parses").view(),
-        func.view()
-    );
+    assert_eq!(must_ok_msg(parse_in(&text), "the text parses").view(), func.view());
     let invalid = body(true);
     let Err(BuildError::Verify(error)) = invalid else {
         panic!("{invalid:?}");
@@ -1352,11 +1342,7 @@ fn paths_that_end_the_wrong_way_are_refused() {
 /// Drives a split coroutine (`poll` + `drop`) end-to-end inside `crate::eval::run_calls_in` over
 /// a stack-allocated state slot of exact `(layout.size, layout.align)`, polling once for each
 /// `cx` in `contexts`, then calling `drop(state)`, and returning every poll's `(tag, val)` pair.
-fn eval_split_polls(
-    split: &Split,
-    upvars: [u64; 2],
-    contexts: &[u64],
-) -> Vec<(u64, u64)> {
+fn eval_split_polls(split: &Split, upvars: [u64; 2], contexts: &[u64]) -> Vec<(u64, u64)> {
     use crate::eval::{Bodies, BodyId, Outcome, Val as EvalVal, run_calls_in};
 
     const DRIVER_ID: BodyId = BodyId([0xd1; 32]);
@@ -1515,12 +1501,9 @@ fn disjoint_cross_suspend_values_share_frame_slot_and_eval_bit_exact() {
         unresumed: unresumed_blk,
     };
 
-    let colored =
-        must_ok_msg(split(func.view(), shape), "colored split succeeds");
-    let naive = must_ok_msg(
-        split_planted(func.view(), shape, Plant::NoOverlap),
-        "naive split succeeds",
-    );
+    let colored = must_ok_msg(split(func.view(), shape), "colored split succeeds");
+    let naive =
+        must_ok_msg(split_planted(func.view(), shape, Plant::NoOverlap), "naive split succeeds");
 
     // Causal assertion: graph coloring packs all 3 disjoint `i64` values into offset 16
     // (16 prefix + 8 shared + 1 tag -> 32 bytes), strictly smaller than naive (16 + 24 + 1 -> 48).
@@ -1607,12 +1590,9 @@ fn interfering_cross_suspend_values_never_alias_same_offset() {
         unresumed: unresumed_blk,
     };
 
-    let colored =
-        must_ok_msg(split(func.view(), shape), "colored split succeeds");
-    let naive = must_ok_msg(
-        split_planted(func.view(), shape, Plant::NoOverlap),
-        "naive split succeeds",
-    );
+    let colored = must_ok_msg(split(func.view(), shape), "colored split succeeds");
+    let naive =
+        must_ok_msg(split_planted(func.view(), shape, Plant::NoOverlap), "naive split succeeds");
 
     let r_v0 = value_range_of(&colored, v0);
     let r_v1 = value_range_of(&colored, v1);
@@ -1698,8 +1678,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
             must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1,
         ),
     };
-    let split_branch =
-        must_ok_msg(split(func.view(), shape), "branch-split splits");
+    let split_branch = must_ok_msg(split(func.view(), shape), "branch-split splits");
     let r_v0 = value_range_of(&split_branch, v0);
     let r_v1 = value_range_of(&split_branch, v1);
     assert!(
@@ -1759,8 +1738,7 @@ fn same_block_and_def_before_use_values_never_clobber_each_other() {
             must_ok_msg(u32::try_from(func2.block_starts.len()), "LIR block count") - 1,
         ),
     };
-    let split2 =
-        must_ok_msg(split(func2.view(), shape2), "def-before-use splits");
+    let split2 = must_ok_msg(split(func2.view(), shape2), "def-before-use splits");
     let r_w0 = value_range_of(&split2, w0);
     let r_w1 = value_range_of(&split2, w1);
     assert!(
@@ -1833,10 +1811,7 @@ fn mixed_type_disjoint_values_preserve_alignment_and_eval_bit_exact() {
             must_ok_msg(u32::try_from(func.block_starts.len()), "LIR block count") - 1,
         ),
     };
-    let colored = must_ok_msg(
-        split(func.view(), shape),
-        "mixed-type colored split succeeds",
-    );
+    let colored = must_ok_msg(split(func.view(), shape), "mixed-type colored split succeeds");
     let naive = must_ok_msg(
         split_planted(func.view(), shape, Plant::NoOverlap),
         "mixed-type naive split succeeds",

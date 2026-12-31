@@ -251,7 +251,10 @@ impl WaitRing {
                 // alloc: the error of a setup that failed.
                 format!(
                     "a thread's wait ring: {step}: {error} (blaze's wait ring needs Linux 6.7 or later, and this is Linux {})",
-                    crate::raw::uname().map_or_else(|_| "of an unknown release".to_owned(), |name| name.release().to_string_lossy().into_owned())
+                    crate::raw::uname().map_or_else(
+                        |_| "of an unknown release".to_owned(),
+                        |name| name.release().to_string_lossy().into_owned()
+                    )
                 ),
             )
         };
@@ -864,8 +867,8 @@ pub(crate) fn sleep_until(
 #[cfg(test)]
 mod tests {
     use super::{
-        AtomicU64, Clock, Deadline, Duration, Errno, FUTEX2_U32_PRIVATE, Futex, Futexes,
-        Monotonic, Ordering, RING, Timespec, WAITING_MASK, WaitArg, WaitArgKind, WaitRing, Waited,
+        AtomicU64, Clock, Deadline, Duration, Errno, FUTEX2_U32_PRIVATE, Futex, Futexes, Monotonic,
+        Ordering, RING, Timespec, WAITING_MASK, WaitArg, WaitArgKind, WaitRing, Waited,
         inline_wait, linux, sleep_until, wait_arg_of, wait_shared,
     };
     use crate::atomic::AtomicU32;

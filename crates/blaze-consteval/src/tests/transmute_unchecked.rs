@@ -38,7 +38,11 @@ fn transmute_unchecked_reads_by_layout() {
     w.konst("BITS", "u32", "bits(1.0)");
     w.assert_build();
     assert_eq!(eval_int(&mut w, "ARR"), Ok(0x0403_0201), "the bytes read back as the target type");
-    assert_eq!(eval_int(&mut w, "ARR_CONTROL"), Ok(0x0403_0201), "the control: `transmute` gives the same");
+    assert_eq!(
+        eval_int(&mut w, "ARR_CONTROL"),
+        Ok(0x0403_0201),
+        "the control: `transmute` gives the same"
+    );
     assert_eq!(eval_int(&mut w, "BITS"), Ok(u128::from(1f32.to_bits())), "through a `const fn`");
 }
 
@@ -66,7 +70,10 @@ fn transmute_unchecked_checks_as_transmute() {
     w.konst("TS", "u16", "transmute_unchecked::<u8, u16>(1)");
     w.konst("IB", "bool", "transmute_unchecked::<u8, bool>(2)");
     w.assert_build();
-    assert_eq!(refusal(&mut w, "TS"), alloc::format!("{:?}", Refusal::TransmuteSize { from: 1, to: 2 }));
+    assert_eq!(
+        refusal(&mut w, "TS"),
+        alloc::format!("{:?}", Refusal::TransmuteSize { from: 1, to: 2 })
+    );
     assert_eq!(refusal(&mut w, "IB"), alloc::format!("{:?}", Refusal::InvalidBool { value: 2 }));
 }
 
@@ -75,14 +82,22 @@ fn transmute_unchecked_checks_as_transmute() {
 fn transmute_checks_aggregate_fields_before_returning() -> Result<(), crate::ConstError> {
     let mut w = world_unchecked();
     w.konst("BAD_ARRAY", "u8", "{ let _a = transmute::<[u8; 1], [bool; 1]>([2]); 7 }");
-    w.konst("BAD_PAIR", "u8", "{ let _p = transmute_unchecked::<(u8, u8), (bool, u8)>((2, 1)); 7 }");
+    w.konst(
+        "BAD_PAIR",
+        "u8",
+        "{ let _p = transmute_unchecked::<(u8, u8), (bool, u8)>((2, 1)); 7 }",
+    );
     w.konst("FALSE", "[bool; 1]", "transmute::<[u8; 1], [bool; 1]>([0])");
     w.konst("TRUE", "[bool; 1]", "transmute::<[u8; 1], [bool; 1]>([1])");
     w.konst("PAIR", "(bool, u8)", "transmute_unchecked::<(u8, u8), (bool, u8)>((1, 42))");
     w.assert_build();
 
     for name in ["BAD_ARRAY", "BAD_PAIR"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::InvalidBool { value: 2 }),
+            "{name}"
+        );
     }
     assert_eq!(eval_int(&mut w, "FALSE"), Ok(0));
     assert_eq!(eval_int(&mut w, "TRUE"), Ok(1));
@@ -104,7 +119,10 @@ fn transmute_skips_padding_but_checks_struct_fields() -> Result<(), crate::Const
 
     assert_eq!(&w.eval("PAD")?.data.allocs[0].bytes[..3], &[42, 0, 1]);
     assert_eq!(w.eval("BAD").err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }));
-    assert_eq!(w.eval("SURROGATE").err().map(|e| e.refusal), Some(Refusal::InvalidChar { value: 0xd800 }));
+    assert_eq!(
+        w.eval("SURROGATE").err().map(|e| e.refusal),
+        Some(Refusal::InvalidChar { value: 0xd800 })
+    );
     assert_eq!(w.eval("BYTES").err().map(|e| e.refusal), Some(Refusal::Uninit { offset: 3 }));
     Ok(())
 }
@@ -119,7 +137,10 @@ fn transmute_checks_explicit_tags_and_only_the_active_payload() -> Result<(), cr
     w.assert_build();
 
     assert_eq!(w.eval("BAD_TAG").err().map(|e| e.refusal), Some(Refusal::InvalidTag { bits: 0 }));
-    assert_eq!(w.eval("BAD_PAYLOAD").err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }));
+    assert_eq!(
+        w.eval("BAD_PAYLOAD").err().map(|e| e.refusal),
+        Some(Refusal::InvalidBool { value: 2 })
+    );
     let disc = w.eval("E_A_DISC")?.key;
     let good = w.eval("GOOD")?;
     assert_eq!(good.data.allocs[0].bytes.as_slice(), &[6, 2]);
@@ -158,7 +179,13 @@ fn transmute_checks_pointer_data_and_metadata_separately() -> Result<(), crate::
     w.assert_build();
 
     for name in ["NULL", "NULL_FN", "NULL_WIDE"] {
-        assert!(matches!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::InvalidRange { value: 0, .. })), "{name}");
+        assert!(
+            matches!(
+                w.eval(name).err().map(|e| e.refusal),
+                Some(Refusal::InvalidRange { value: 0, .. })
+            ),
+            "{name}"
+        );
     }
     for name in ["BAD_LEN", "BAD_RAW_LEN"] {
         assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::PointerAsInt), "{name}");
@@ -175,24 +202,35 @@ fn function_pointers_require_function_provenance() -> Result<(), crate::ConstErr
     w.konst("INTEGER", "fn()", "transmute::<usize, fn()>(1)");
     w.konst("DATA", "fn()", "transmute::<&u8, fn()>(&1u8)");
     w.konst("FUNCTION", "fn()", "f");
-    w.konst("LOAD_INTEGER", "u8", "{
+    w.konst(
+        "LOAD_INTEGER",
+        "u8",
+        "{
         let bits = 1usize;
         let _f = unsafe { *(&raw const bits as *const fn()) };
         7
-    }");
-    w.konst("LOAD_DATA", "u8", "{
+    }",
+    );
+    w.konst(
+        "LOAD_DATA",
+        "u8",
+        "{
         let ptr = &1u8;
         let _f = unsafe { *(&raw const ptr as *const fn()) };
         7
-    }");
+    }",
+    );
     w.assert_build();
 
     for name in ["INTEGER", "LOAD_INTEGER"] {
         assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::IntAsPointer), "{name}");
     }
     for name in ["DATA", "LOAD_DATA"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal),
-            Some(Refusal::Malformed { what: "a function pointer outside a function allocation" }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::Malformed { what: "a function pointer outside a function allocation" }),
+            "{name}"
+        );
     }
     let record = w.eval("FUNCTION")?;
     assert!(matches!(&record.fns[..], [entry] if entry.instance.item == f));
@@ -219,7 +257,8 @@ fn mutual_static_field_addresses_need_no_initializer_reads() -> Result<(), crate
 }
 
 #[test]
-fn reading_an_immutable_static_does_not_force_revalidation_on_reborrow() -> Result<(), crate::ConstError> {
+fn reading_an_immutable_static_does_not_force_revalidation_on_reborrow()
+-> Result<(), crate::ConstError> {
     let mut w = world();
     let big = w.stat("BIG", "[u8; 4096]", "[1u8; 4096]");
     w.konst("BORROW", "&[u8; 4096]", "{ let _x = BIG[0]; &BIG }");
@@ -236,8 +275,7 @@ fn reading_an_immutable_static_does_not_force_revalidation_on_reborrow() -> Resu
     let record = w.eval("BORROW")?;
     assert!(record.reads.contains(&key.0));
     assert_eq!(record.data.allocs[0].relocs[0].target, DataTarget::Static(big));
-    assert_eq!(w.eval("RECHECK").err().map(|e| e.refusal),
-        Some(Refusal::StepLimit { limit: 256 }));
+    assert_eq!(w.eval("RECHECK").err().map(|e| e.refusal), Some(Refusal::StepLimit { limit: 256 }));
     Ok(())
 }
 
@@ -253,9 +291,16 @@ fn safe_references_validate_the_referent_even_when_discarded() {
     w.assert_build();
 
     for name in ["BAD", "FIELD"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::InvalidBool { value: 2 }),
+            "{name}"
+        );
     }
-    assert_eq!(w.eval("CHAR").err().map(|e| e.refusal), Some(Refusal::InvalidChar { value: 0xd800 }));
+    assert_eq!(
+        w.eval("CHAR").err().map(|e| e.refusal),
+        Some(Refusal::InvalidChar { value: 0xd800 })
+    );
     assert_eq!(eval_int(&mut w, "GOOD"), Ok(7));
     assert_eq!(eval_int(&mut w, "RAW"), Ok(7));
 }
@@ -263,11 +308,15 @@ fn safe_references_validate_the_referent_even_when_discarded() {
 #[test]
 fn aliases_of_one_address_are_checked_at_each_type_and_length() {
     let mut w = world();
-    w.konst("TYPES", "u8", "{
+    w.konst(
+        "TYPES",
+        "u8",
+        "{
         let b = 2u8;
         let _pair = transmute::<(&u8, &u8), (&u8, &bool)>((&b, &b));
         7
-    }");
+    }",
+    );
     w.konst("LENGTHS", "u8", "{
         let a = [1u8, 2];
         let _pair = transmute::<((&[u8; 2], usize), (&[u8; 2], usize)), (&[bool], &[bool])>(((&a, 1), (&a, 2)));
@@ -276,7 +325,11 @@ fn aliases_of_one_address_are_checked_at_each_type_and_length() {
     w.assert_build();
 
     for name in ["TYPES", "LENGTHS"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::InvalidBool { value: 2 }),
+            "{name}"
+        );
     }
 }
 
@@ -288,18 +341,30 @@ fn shared_borrows_stop_at_unsafe_cell_but_mutable_borrows_and_values_do_not() {
     w.strukt("Outer", &[("cell", "UnsafeCell"), ("flag", "bool")]);
     w.konst("SHARED", "u8", "{ let _r = transmute::<&u8, &UnsafeCell>(&2u8); 7 }");
     w.konst("SIBLING", "u8", "{ let _r = transmute::<&[u8; 2], &Outer>(&[2u8, 2]); 7 }");
-    w.konst("MUT", "u8", "{ let mut b = 2u8; let _r = transmute::<&mut u8, &mut UnsafeCell>(&mut b); 7 }");
-    w.konst("BOTH", "u8", "{
+    w.konst(
+        "MUT",
+        "u8",
+        "{ let mut b = 2u8; let _r = transmute::<&mut u8, &mut UnsafeCell>(&mut b); 7 }",
+    );
+    w.konst(
+        "BOTH",
+        "u8",
+        "{
         let b = 2u8;
         let _pair = transmute::<(&u8, &u8), (&UnsafeCell, &mut UnsafeCell)>((&b, &b));
         7
-    }");
+    }",
+    );
     w.konst("DIRECT", "UnsafeCell", "transmute::<u8, UnsafeCell>(2)");
     w.assert_build();
 
     assert_eq!(eval_int(&mut w, "SHARED"), Ok(7));
     for name in ["SIBLING", "MUT", "BOTH", "DIRECT"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::InvalidBool { value: 2 }),
+            "{name}"
+        );
     }
 }
 
@@ -310,19 +375,35 @@ fn wide_references_validate_elements_and_utf8_through_dst_tails() -> Result<(), 
     w.strukt("Text", &[("head", "u8"), ("tail", "str")]);
     w.konst("SLICE", "&[bool]", "transmute::<(&[u8; 2], usize), &[bool]>((&[1u8, 2], 2))");
     w.konst("FLAGS", "&Flags", "transmute::<(&[u8; 2], usize), &Flags>((&[1u8, 2], 1))");
-    w.konst("TUPLE", "&(u8, [bool])", "transmute::<(&[u8; 2], usize), &(u8, [bool])>((&[1u8, 2], 1))");
+    w.konst(
+        "TUPLE",
+        "&(u8, [bool])",
+        "transmute::<(&[u8; 2], usize), &(u8, [bool])>((&[1u8, 2], 1))",
+    );
     w.konst("TEXT", "&Text", "transmute::<(&[u8; 2], usize), &Text>((&[0u8, 255], 1))");
     w.konst("UTF8", "&str", "transmute::<(&u8, usize), &str>((&255u8, 1))");
     w.konst("PTR", "&str", "transmute::<(& &u8, usize), &str>((& &1u8, 8))");
-    w.konst("UNINIT", "u8", "{ let mut b: u8; let _s = transmute::<(*mut u8, usize), &str>((&raw mut b, 1)); 7 }");
+    w.konst(
+        "UNINIT",
+        "u8",
+        "{ let mut b: u8; let _s = transmute::<(*mut u8, usize), &str>((&raw mut b, 1)); 7 }",
+    );
     w.konst("VALID", "&str", "transmute::<(&[u8; 2], usize), &str>((&[195u8, 169], 2))");
     w.assert_build();
 
     for name in ["SLICE", "FLAGS", "TUPLE"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::InvalidBool { value: 2 }),
+            "{name}"
+        );
     }
     for name in ["TEXT", "UTF8"] {
-        assert_eq!(w.eval(name).err().map(|e| e.refusal), Some(Refusal::Malformed { what: "invalid UTF-8 in a str" }), "{name}");
+        assert_eq!(
+            w.eval(name).err().map(|e| e.refusal),
+            Some(Refusal::Malformed { what: "invalid UTF-8 in a str" }),
+            "{name}"
+        );
     }
     assert_eq!(w.eval("PTR").err().map(|e| e.refusal), Some(Refusal::PartialPointer { offset: 0 }));
     assert_eq!(w.eval("UNINIT").err().map(|e| e.refusal), Some(Refusal::Uninit { offset: 0 }));
@@ -331,7 +412,8 @@ fn wide_references_validate_elements_and_utf8_through_dst_tails() -> Result<(), 
 }
 
 #[test]
-fn integer_addresses_do_not_make_uninhabited_zero_sized_referents_valid() -> Result<(), crate::ConstError> {
+fn integer_addresses_do_not_make_uninhabited_zero_sized_referents_valid()
+-> Result<(), crate::ConstError> {
     let mut w = world();
     w.konst("NEVER", "&!", "transmute::<usize, &!>(1)");
     w.konst("ONE", "&[!; 1]", "transmute::<usize, &[!; 1]>(1)");
@@ -368,8 +450,16 @@ fn zero_sized_arrays_need_a_valid_element_only_when_nonempty() -> Result<(), cra
 #[test]
 fn publishing_an_aggregate_checks_the_copied_bytes() -> Result<(), crate::ConstError> {
     let mut w = world();
-    w.konst("BAD", "[bool; 2]", "{ let a = [1u8, 2]; unsafe { *(&raw const a as *const [bool; 2]) } }");
-    w.konst("GOOD", "[bool; 2]", "{ let a = [1u8, 0]; unsafe { *(&raw const a as *const [bool; 2]) } }");
+    w.konst(
+        "BAD",
+        "[bool; 2]",
+        "{ let a = [1u8, 2]; unsafe { *(&raw const a as *const [bool; 2]) } }",
+    );
+    w.konst(
+        "GOOD",
+        "[bool; 2]",
+        "{ let a = [1u8, 0]; unsafe { *(&raw const a as *const [bool; 2]) } }",
+    );
     w.assert_build();
 
     assert_eq!(w.eval("BAD").err().map(|e| e.refusal), Some(Refusal::InvalidBool { value: 2 }));
@@ -415,7 +505,12 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
             self.world.discriminant(key, variant)
         }
 
-        fn discriminant_for_target(&self, key: ItemKey, variant: u32, ptr_bytes: u64) -> Result<Option<i128>, Missing> {
+        fn discriminant_for_target(
+            &self,
+            key: ItemKey,
+            variant: u32,
+            ptr_bytes: u64,
+        ) -> Result<Option<i128>, Missing> {
             self.world.discriminant_for_target(key, variant, ptr_bytes)
         }
 
@@ -431,11 +526,21 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
     }
 
     impl ConstWorld for Facts {
-        fn body(&self, item: ItemKey) -> Fetch<Option<Typed<'_>>> { self.world.body(item) }
-        fn fn_kind(&self, item: ItemKey) -> FnKind { self.world.fn_kind(item) }
-        fn code_id(&self, item: ItemKey) -> ContentId { self.world.code_id(item) }
-        fn code_signature(&self, item: ItemKey) -> Option<blaze_typeck::FnSig<'_>> { self.world.code_signature(item) }
-        fn is_static(&self, item: ItemKey) -> bool { self.world.is_static(item) }
+        fn body(&self, item: ItemKey) -> Fetch<Option<Typed<'_>>> {
+            self.world.body(item)
+        }
+        fn fn_kind(&self, item: ItemKey) -> FnKind {
+            self.world.fn_kind(item)
+        }
+        fn code_id(&self, item: ItemKey) -> ContentId {
+            self.world.code_id(item)
+        }
+        fn code_signature(&self, item: ItemKey) -> Option<blaze_typeck::FnSig<'_>> {
+            self.world.code_signature(item)
+        }
+        fn is_static(&self, item: ItemKey) -> bool {
+            self.world.is_static(item)
+        }
         fn record(&self, key: RecordKey) -> Fetch<&ConstRecord> {
             if key == self.shifted.key { Ok(&self.shifted) } else { self.world.record(key) }
         }
@@ -460,12 +565,16 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
     let left = w.stat("LEFT", "Link", "Link { next: &RIGHT }");
     let right = w.stat("RIGHT", "Link", "Link { next: &LEFT }");
     // A local cycle cannot terminate at a separately validated static declaration.
-    let local_cycle = w.konst("LOCAL_CYCLE", "u8", "{
+    let local_cycle = w.konst(
+        "LOCAL_CYCLE",
+        "u8",
+        "{
         let mut p = 0usize as *const u8;
         p = &raw const p as *const u8;
         let _link = transmute::<&*const u8, &Link>(&p);
         7
-    }");
+    }",
+    );
     let arbitrary = w.konst("ARBITRARY", "U", "transmute::<u8, U>(2)");
     let union_ref = w.konst("UNION_REF", "u8", "{ let _r = transmute::<&u8, &U>(&2u8); 7 }");
     let zero_ref = w.konst("ZERO_REF", "u8", "{ let _r = transmute::<&u8, &NonZero>(&0u8); 7 }");
@@ -483,16 +592,25 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
     // offset before the load. Supply the bad relocation addend at the record seam.
     let Answer::Done(mut shifted) =
         value_of(&w, &mut layouts, &mut codes, function, List::EMPTY, &mut ground, Limits::DEFAULT)
-            .map_err(|e| e.refusal)? else { panic!("unexpected dependency") };
+            .map_err(|e| e.refusal)?
+    else {
+        panic!("unexpected dependency")
+    };
     assert!(matches!(shifted.data.allocs[0].relocs[0].target, DataTarget::Fn(_)));
     shifted.data.allocs[0].bytes[0] = 1;
     let facts = Facts { world: w, shifted, raw, nonzero, nonnull, bounded };
-    let mut record = |item| {
-        match value_of(&facts, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT) {
-            Ok(Answer::Done(record)) => Ok(record),
-            Ok(Answer::Need(need)) => panic!("unexpected need {need:?}"),
-            Err(e) => Err(e.refusal),
-        }
+    let mut record = |item| match value_of(
+        &facts,
+        &mut layouts,
+        &mut codes,
+        item,
+        List::EMPTY,
+        &mut ground,
+        Limits::DEFAULT,
+    ) {
+        Ok(Answer::Done(record)) => Ok(record),
+        Ok(Answer::Need(need)) => panic!("unexpected need {need:?}"),
+        Err(e) => Err(e.refusal),
     };
     for (item, target) in [(cycle, cycle), (left, right), (right, left)] {
         let result = record(item)?;
@@ -502,7 +620,10 @@ fn raw_union_bytes_are_unrestricted_but_scalar_wrappers_are_checked() -> Result<
         assert_eq!(root.bytes.as_slice(), &0u64.to_le_bytes());
     }
     let mut eval = |item| record(item).and_then(|r| crate::fixture::int_of(&r));
-    assert_eq!(eval(load_shifted), Err(Refusal::Malformed { what: "a function pointer with a nonzero offset" }));
+    assert_eq!(
+        eval(load_shifted),
+        Err(Refusal::Malformed { what: "a function pointer with a nonzero offset" })
+    );
     assert_eq!(eval(arbitrary), Ok(2));
     assert_eq!(eval(union_ref), Ok(7), "a MaybeUninit-like union need not hold a bool");
     assert!(matches!(eval(zero_ref), Err(Refusal::InvalidRange { value: 0, .. })));

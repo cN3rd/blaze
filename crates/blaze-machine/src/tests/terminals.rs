@@ -1,8 +1,8 @@
 //! Absorbing terminal states in graph verification, minimization and liveness.
 
 use crate::{
-    EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MachineGraph, StateId,
-    StateNode, must_ok,
+    EdgeKind, GraphEdge, GraphError, HandleOp, HandleSlot, MachineGraph, StateId, StateNode,
+    must_ok,
 };
 
 #[test]
@@ -25,9 +25,24 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
         StateNode { id: CLOSED_B, name: "ClosedB", loop_state: false, initial_handles: 0 },
     ];
     const VALID_EDGES: [GraphEdge; 3] = [
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: OPEN }, handle_op: HandleOp::Open(HandleSlot(0)), label: "connect" },
-        GraphEdge { from: OPEN, kind: EdgeKind::Ask { to: CLOSED_A }, handle_op: HandleOp::Close(HandleSlot(0)), label: "close_ok" },
-        GraphEdge { from: OPEN, kind: EdgeKind::Ask { to: CLOSED_B }, handle_op: HandleOp::Close(HandleSlot(0)), label: "close_err" },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: OPEN },
+            handle_op: HandleOp::Open(HandleSlot(0)),
+            label: "connect",
+        },
+        GraphEdge {
+            from: OPEN,
+            kind: EdgeKind::Ask { to: CLOSED_A },
+            handle_op: HandleOp::Close(HandleSlot(0)),
+            label: "close_ok",
+        },
+        GraphEdge {
+            from: OPEN,
+            kind: EdgeKind::Ask { to: CLOSED_B },
+            handle_op: HandleOp::Close(HandleSlot(0)),
+            label: "close_err",
+        },
     ];
     let valid_graph = MachineGraph {
         name: "TerminalConn",
@@ -58,10 +73,30 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
 
     // Negative control 1: transition leaving a declared `terminal state` is refused by all 3 verifiers.
     const ESCAPE_EDGES: [GraphEdge; 4] = [
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: OPEN }, handle_op: HandleOp::None, label: "connect" },
-        GraphEdge { from: OPEN, kind: EdgeKind::Ask { to: CLOSED_A }, handle_op: HandleOp::None, label: "close_ok" },
-        GraphEdge { from: OPEN, kind: EdgeKind::Ask { to: CLOSED_B }, handle_op: HandleOp::None, label: "close_err" },
-        GraphEdge { from: CLOSED_A, kind: EdgeKind::Ask { to: INIT }, handle_op: HandleOp::None, label: "reopen" },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: OPEN },
+            handle_op: HandleOp::None,
+            label: "connect",
+        },
+        GraphEdge {
+            from: OPEN,
+            kind: EdgeKind::Ask { to: CLOSED_A },
+            handle_op: HandleOp::None,
+            label: "close_ok",
+        },
+        GraphEdge {
+            from: OPEN,
+            kind: EdgeKind::Ask { to: CLOSED_B },
+            handle_op: HandleOp::None,
+            label: "close_err",
+        },
+        GraphEdge {
+            from: CLOSED_A,
+            kind: EdgeKind::Ask { to: INIT },
+            handle_op: HandleOp::None,
+            label: "reopen",
+        },
     ];
     let escape_graph = MachineGraph {
         name: "EscapingTerminal",
@@ -91,8 +126,18 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
         StateNode { id: CLOSED_A, name: "Closed", loop_state: false, initial_handles: 0 },
     ];
     const DEAD_EDGES: [GraphEdge; 2] = [
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: DEAD }, handle_op: HandleOp::None, label: "stall" },
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: CLOSED_A }, handle_op: HandleOp::None, label: "finish" },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: DEAD },
+            handle_op: HandleOp::None,
+            label: "stall",
+        },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: CLOSED_A },
+            handle_op: HandleOp::None,
+            label: "finish",
+        },
     ];
     let dead_graph = MachineGraph {
         name: "DeadState",
@@ -106,7 +151,11 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
         Err(GraphError::DeadEnd(DEAD))
     );
     assert_eq!(
-        verify_buchi_liveness_with_terminals(&dead_graph, &LivenessSpec::new(&[INIT], &[]), &[CLOSED_A]),
+        verify_buchi_liveness_with_terminals(
+            &dead_graph,
+            &LivenessSpec::new(&[INIT], &[]),
+            &[CLOSED_A]
+        ),
         Err(BuchiError::DeadNonTerminalState(DEAD))
     );
     let mut marked = DEAD_STATES;
@@ -114,14 +163,28 @@ fn terminal_state_absorbing_enforced_in_graph_myhill_nerode_and_buchi() {
     dead.loop_state = true;
     let marked_dead = MachineGraph { states: &marked, ..dead_graph };
     assert_eq!(
-        verify_buchi_liveness_with_terminals(&marked_dead, &LivenessSpec::new(&[INIT], &[DEAD]), &[CLOSED_A]),
+        verify_buchi_liveness_with_terminals(
+            &marked_dead,
+            &LivenessSpec::new(&[INIT], &[DEAD]),
+            &[CLOSED_A]
+        ),
         Err(BuchiError::DeadNonTerminalState(DEAD))
     );
 
     // Negative control 3: leaking a linear handle into a `terminal state` is refused.
     const LEAK_EDGES: [GraphEdge; 2] = [
-        GraphEdge { from: INIT, kind: EdgeKind::Ask { to: OPEN }, handle_op: HandleOp::Open(HandleSlot(0)), label: "open" },
-        GraphEdge { from: OPEN, kind: EdgeKind::Ask { to: CLOSED_A }, handle_op: HandleOp::None, label: "leak_close" },
+        GraphEdge {
+            from: INIT,
+            kind: EdgeKind::Ask { to: OPEN },
+            handle_op: HandleOp::Open(HandleSlot(0)),
+            label: "open",
+        },
+        GraphEdge {
+            from: OPEN,
+            kind: EdgeKind::Ask { to: CLOSED_A },
+            handle_op: HandleOp::None,
+            label: "leak_close",
+        },
     ];
     const LEAK_STATES: [StateNode; 3] = [
         StateNode { id: INIT, name: "Init", loop_state: false, initial_handles: 0 },

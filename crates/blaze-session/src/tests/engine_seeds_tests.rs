@@ -4,22 +4,38 @@
 //! bodies lowering their own heads. A child of main.rs's tests: its helpers are theirs, and
 //! engine_check_tests.rs's are named from there.
 
-use super::{engine_check, write};
 use super::engine_check_tests::TestWorld;
+use super::{engine_check, write};
 
-use super::engine_check_tests::{engine_from, engine_opts, entries, error_lines, opts, placed_ids, three_crates};
+use super::engine_check_tests::{
+    engine_from, engine_opts, entries, error_lines, opts, placed_ids, three_crates,
+};
 use crate::engine_seeds::HeadsFrom;
 
 /// What `engine-check` listed and its counts, the bodies taking their heads `from` (rule 78's
 /// seam, engine_seeds.rs `HeadsFrom`).
-fn engine_heads_from(world: &TestWorld, workers: u32, fresh: bool, from: HeadsFrom) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
+fn engine_heads_from(
+    world: &TestWorld,
+    workers: u32,
+    fresh: bool,
+    from: HeadsFrom,
+) -> (std::vec::Vec<(std::string::String, std::string::String)>, engine_check::Checked) {
     let mut opts = opts(world, workers, fresh);
     opts.heads_from = from;
     engine_opts(world, opts)
 }
 
 /// [`engine_heads_from`] with what it printed.
-fn printed_heads_from(world: &TestWorld, workers: u32, fresh: bool, from: HeadsFrom) -> (std::vec::Vec<(std::string::String, std::string::String)>, std::string::String, engine_check::Checked) {
+fn printed_heads_from(
+    world: &TestWorld,
+    workers: u32,
+    fresh: bool,
+    from: HeadsFrom,
+) -> (
+    std::vec::Vec<(std::string::String, std::string::String)>,
+    std::string::String,
+    engine_check::Checked,
+) {
     let before = world.stdout().len();
     let (ids, checked) = engine_heads_from(world, workers, fresh, from);
     (ids, world.stdout().split_off(before), checked)
@@ -37,7 +53,11 @@ pub(super) fn seeds_line(checked: &engine_check::Checked) -> std::string::String
 /// dependency heads, which no head task of the request freezes.
 fn three_crates_reading_core(world: &TestWorld) {
     three_crates(world);
-    write(world.root(), "b/src/lib.rs", "pub fn g() -> u8 {\n    ::core::FixtureCell(a::f() + a::m::k()).get()\n}\n");
+    write(
+        world.root(),
+        "b/src/lib.rs",
+        "pub fn g() -> u8 {\n    ::core::FixtureCell(a::f() + a::m::k()).get()\n}\n",
+    );
     write(world.root(), "c/src/lib.rs", C_READING_CORE);
 }
 
@@ -62,23 +82,70 @@ fn engine_check_checks_bodies_from_frozen_heads() {
     let bodies = frozen.stages[blaze_engine::Stage::Bodies.index()].entered;
     assert!(bodies > 0, "bodies were entered: {}", entries(&frozen));
     let seeds = frozen.seeds;
-    assert_eq!(seeds.bodies.refused, 0, "no body refused at a seed: {:?}\n{}", frozen.bodies.0, seeds_line(&frozen));
-    assert_eq!(seeds.bodies.refused_const, 0, "no body refused at a seed for a constant:\n{}", seeds_line(&frozen));
-    assert_eq!(seeds.bodies.seeded, bodies, "every body entered was checked from frozen heads: {:?}\n{}", frozen.bodies.0, seeds_line(&frozen));
-    assert_eq!(seeds.bodies.rounds, u64::from(seeds.bodies.seeded), "one round a seeded body:\n{}", seeds_line(&frozen));
+    assert_eq!(
+        seeds.bodies.refused,
+        0,
+        "no body refused at a seed: {:?}\n{}",
+        frozen.bodies.0,
+        seeds_line(&frozen)
+    );
+    assert_eq!(
+        seeds.bodies.refused_const,
+        0,
+        "no body refused at a seed for a constant:\n{}",
+        seeds_line(&frozen)
+    );
+    assert_eq!(
+        seeds.bodies.seeded,
+        bodies,
+        "every body entered was checked from frozen heads: {:?}\n{}",
+        frozen.bodies.0,
+        seeds_line(&frozen)
+    );
+    assert_eq!(
+        seeds.bodies.rounds,
+        u64::from(seeds.bodies.seeded),
+        "one round a seeded body:\n{}",
+        seeds_line(&frozen)
+    );
     assert!(seeds.table > 0, "the head tasks' cells make the table:\n{}", seeds_line(&frozen));
     // Every member head a body reads is its head task's cell, whichever unit's names the body
     // reads it through (engine_seeds.rs `StretchHeads`): none frozen at a seed, and at least the
     // three a body calls across crates (`a::f`, `a::m::k`, `b::g`) taken from the table.
-    assert_eq!(seeds.not_put.member, 0, "no member head frozen at a seed:\n{}", seeds_line(&frozen));
-    assert!(seeds.taken >= 3, "the member heads the bodies call taken from the table:\n{}", seeds_line(&frozen));
-    let (lowered_ids, lowered_text, lowered) = printed_heads_from(&world, 2, true, HeadsFrom::Lowered);
+    assert_eq!(
+        seeds.not_put.member,
+        0,
+        "no member head frozen at a seed:\n{}",
+        seeds_line(&frozen)
+    );
+    assert!(
+        seeds.taken >= 3,
+        "the member heads the bodies call taken from the table:\n{}",
+        seeds_line(&frozen)
+    );
+    let (lowered_ids, lowered_text, lowered) =
+        printed_heads_from(&world, 2, true, HeadsFrom::Lowered);
     println!("lowered: {}\n{}", entries(&lowered), seeds_line(&lowered));
     assert_eq!(lowered.seeds.bodies.seeded, 0, "CONTROL: the lowered run seeds no body");
-    assert_eq!(lowered.stages[blaze_engine::Stage::Bodies.index()].entered, bodies, "both runs entered the same bodies");
-    assert_eq!(placed_ids(&ids), placed_ids(&lowered_ids), "the findings, frozen against lowered heads");
-    assert_eq!(error_lines(&text), error_lines(&lowered_text), "the error lines, frozen against lowered heads");
-    assert_eq!(frozen.bodies, lowered.bodies, "each body's note and the clean count, frozen against lowered heads");
+    assert_eq!(
+        lowered.stages[blaze_engine::Stage::Bodies.index()].entered,
+        bodies,
+        "both runs entered the same bodies"
+    );
+    assert_eq!(
+        placed_ids(&ids),
+        placed_ids(&lowered_ids),
+        "the findings, frozen against lowered heads"
+    );
+    assert_eq!(
+        error_lines(&text),
+        error_lines(&lowered_text),
+        "the error lines, frozen against lowered heads"
+    );
+    assert_eq!(
+        frozen.bodies, lowered.bodies,
+        "each body's note and the clean count, frozen against lowered heads"
+    );
 }
 
 /// ONCE A MACHINE (plan row A3): the first request freezes each dependency head a body reads
@@ -92,18 +159,45 @@ fn a_dependency_head_is_frozen_once_a_machine() {
     let (_, first) = engine_from(&world, 2, false);
     println!("first: {}\n{}", entries(&first), seeds_line(&first));
     assert_eq!(first.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", first.bodies.0);
-    assert_eq!(first.seeds.found, 0, "CONTROL: an empty store holds no dependency head:\n{}", seeds_line(&first));
-    assert_eq!(first.seeds.not_put.member, 0, "no member head frozen at a seed:\n{}", seeds_line(&first));
+    assert_eq!(
+        first.seeds.found,
+        0,
+        "CONTROL: an empty store holds no dependency head:\n{}",
+        seeds_line(&first)
+    );
+    assert_eq!(
+        first.seeds.not_put.member,
+        0,
+        "no member head frozen at a seed:\n{}",
+        seeds_line(&first)
+    );
     assert!(first.seeds.read > 0, "the bodies read toolchain heads:\n{}", seeds_line(&first));
-    assert!(first.seeds.frozen > 0 && first.seeds.put == first.seeds.frozen, "each dependency head was frozen and put:\n{}", seeds_line(&first));
+    assert!(
+        first.seeds.frozen > 0 && first.seeds.put == first.seeds.frozen,
+        "each dependency head was frozen and put:\n{}",
+        seeds_line(&first)
+    );
     write(world.root(), "c/src/lib.rs", C_EDITED);
     let (_, second) = engine_from(&world, 2, false);
     println!("second: {}\n{}", entries(&second), seeds_line(&second));
-    assert!(second.stages[blaze_engine::Stage::Bodies.index()].entered >= 1, "the edited body entered: {}", entries(&second));
+    assert!(
+        second.stages[blaze_engine::Stage::Bodies.index()].entered >= 1,
+        "the edited body entered: {}",
+        entries(&second)
+    );
     assert_eq!(second.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", second.bodies.0);
     assert_eq!(second.seeds.frozen, 0, "no dependency head frozen again:\n{}", seeds_line(&second));
-    assert!(second.seeds.found > 0, "the dependency heads were found in the store:\n{}", seeds_line(&second));
-    assert_eq!(second.seeds.found, second.seeds.read, "every head read outside the table was found:\n{}", seeds_line(&second));
+    assert!(
+        second.seeds.found > 0,
+        "the dependency heads were found in the store:\n{}",
+        seeds_line(&second)
+    );
+    assert_eq!(
+        second.seeds.found,
+        second.seeds.read,
+        "every head read outside the table was found:\n{}",
+        seeds_line(&second)
+    );
 }
 
 /// READ ON FIRST ASK (runtime.md end state 5): the request's table reads no head record when it
@@ -119,17 +213,41 @@ fn a_request_reads_only_the_dependency_heads_its_bodies_ask() {
     let (_, first) = engine_from(&world, 2, false);
     println!("first: {}\n{}", entries(&first), seeds_line(&first));
     assert_eq!(first.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", first.bodies.0);
-    assert!(first.seeds.put > 1, "CONTROL: the first request put more than one dependency head:\n{}", seeds_line(&first));
+    assert!(
+        first.seeds.put > 1,
+        "CONTROL: the first request put more than one dependency head:\n{}",
+        seeds_line(&first)
+    );
     write(world.root(), "c/src/lib.rs", C_EDITED);
     let (_, second) = engine_from(&world, 2, false);
     println!("second: {}\n{}", entries(&second), seeds_line(&second));
     // D191: `c::h` is held by `c`'s library and its test build, a row each; the head record
     // both rows ask is still read once (the request's table, rule 77).
-    assert_eq!(second.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "one body entered, `c::h`'s, in its 2 units' rows (D191): {}", entries(&second));
+    assert_eq!(
+        second.stages[blaze_engine::Stage::Bodies.index()].entered,
+        2,
+        "one body entered, `c::h`'s, in its 2 units' rows (D191): {}",
+        entries(&second)
+    );
     assert_eq!(second.seeds.bodies.refused, 0, "no body refused at a seed: {:?}", second.bodies.0);
-    assert_eq!(second.seeds.listed, first.seeds.put, "the root lists each head the first request put:\n{}", seeds_line(&second));
-    assert_eq!(second.seeds.looked, 1, "one dependency head record read, the one `c::h` asks:\n{}", seeds_line(&second));
-    assert_eq!((second.seeds.found, second.seeds.frozen), (1, 0), "found in the store, frozen again none:\n{}", seeds_line(&second));
+    assert_eq!(
+        second.seeds.listed,
+        first.seeds.put,
+        "the root lists each head the first request put:\n{}",
+        seeds_line(&second)
+    );
+    assert_eq!(
+        second.seeds.looked,
+        1,
+        "one dependency head record read, the one `c::h` asks:\n{}",
+        seeds_line(&second)
+    );
+    assert_eq!(
+        (second.seeds.found, second.seeds.frozen),
+        (1, 0),
+        "found in the store, frozen again none:\n{}",
+        seeds_line(&second)
+    );
 }
 
 /// EQUAL BYTES WHOEVER FREEZES (rule 25; plan point 5): with 1 and with 8 workers, on two
@@ -146,9 +264,22 @@ fn frozen_heads_are_equal_bytes_on_any_worker_count() {
         let (_, checked) = engine_from(&world, workers, true);
         let seeds = checked.seeds;
         println!("{workers} worker(s): {}\n{}", entries(&checked), seeds_line(&checked));
-        assert_eq!(seeds.bodies.refused, 0, "{workers} worker(s): no body refused at a seed: {:?}", checked.bodies.0);
-        assert!(seeds.frozen > 0, "{workers} worker(s): a dependency head was frozen now:\n{}", seeds_line(&checked));
-        assert_eq!(seeds.frozen + seeds.found, seeds.read, "{workers} worker(s): every dependency head read was found or frozen, once:\n{}", seeds_line(&checked));
+        assert_eq!(
+            seeds.bodies.refused, 0,
+            "{workers} worker(s): no body refused at a seed: {:?}",
+            checked.bodies.0
+        );
+        assert!(
+            seeds.frozen > 0,
+            "{workers} worker(s): a dependency head was frozen now:\n{}",
+            seeds_line(&checked)
+        );
+        assert_eq!(
+            seeds.frozen + seeds.found,
+            seeds.read,
+            "{workers} worker(s): every dependency head read was found or frozen, once:\n{}",
+            seeds_line(&checked)
+        );
         got.push((seeds.frozen, seeds.fresh));
     }
     assert_eq!(got[0], got[1], "1 and 8 workers froze the same heads to the same bytes");

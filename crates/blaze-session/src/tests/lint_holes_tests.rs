@@ -31,7 +31,9 @@ fn file_of(fns: usize, f07: &str, extra: bool) -> std::string::String {
             30 => "if n == 0 { 0 } else { self.f30(n - 1) }",
             _ => "n",
         };
-        text.push_str(&format!("    pub fn f{i:02}(&self, n: u8) -> u8 {{\n        {body}\n    }}\n"));
+        text.push_str(&format!(
+            "    pub fn f{i:02}(&self, n: u8) -> u8 {{\n        {body}\n    }}\n"
+        ));
     }
     if extra {
         text.push_str("    pub fn f50(&self, n: u8) -> u8 {\n        n\n    }\n");
@@ -53,10 +55,14 @@ fn line_col(text: &str, needle: &str) -> std::string::String {
 
 /// The two warnings `text` must print, each at its place in `text` as it is.
 fn expected(text: &str) -> [std::string::String; 2] {
-    let recursion = text.find("pub fn f30(").map(|at| at + "pub fn ".len()).expect("`f30` is in the file");
+    let recursion =
+        text.find("pub fn f30(").map(|at| at + "pub fn ".len()).expect("`f30` is in the file");
     let line = text[..recursion].matches('\n').count() + 1;
     let column = recursion - text[..recursion].rfind('\n').map_or(0, |nl| nl + 1) + 1;
-    [format!("{PATH}:{line}:{column}: warning[recursion]: `f30` calls itself"), format!("{PATH}:{}: warning[allocs]", line_col(text, HATCH))]
+    [
+        format!("{PATH}:{line}:{column}: warning[recursion]: `f30` calls itself"),
+        format!("{PATH}:{}: warning[allocs]", line_col(text, HATCH)),
+    ]
 }
 
 fn workspace(io: &TestWorld, text: &str) {
@@ -75,7 +81,10 @@ fn warnings(said: &[std::string::String]) -> std::vec::Vec<std::string::String> 
 fn assert_placed(said: &[std::string::String], text: &str, when: &str) {
     let printed = warnings(said);
     for want in expected(text) {
-        assert!(printed.iter().any(|line| line.starts_with(&want)), "{when}: `{want}` is printed:\n{printed:?}");
+        assert!(
+            printed.iter().any(|line| line.starts_with(&want)),
+            "{when}: `{want}` is printed:\n{printed:?}"
+        );
     }
     assert_eq!(printed.len(), 2, "{when}: two warnings, `recursion` and `allocs`: {printed:?}");
 }
@@ -107,38 +116,82 @@ fn an_edit_inside_one_method_relints_that_method_alone() {
     workspace(&io, &cold);
     let (_, said_cold, checked) = engine_check_tests::said(&io, false);
     assert_placed(&said_cold, &cold, "cold");
-    assert!(checked.lints.entered.contains(&entered("f07")) && checked.lints.entered.contains(&entered("impl S")), "every unit linted first: {:?}", checked.lints);
+    assert!(
+        checked.lints.entered.contains(&entered("f07"))
+            && checked.lints.entered.contains(&entered("impl S")),
+        "every unit linted first: {:?}",
+        checked.lints
+    );
 
     // (b) One byte more in `f07`.
     let grown = file_of(50, "77", false);
     write(&io, PATH, &grown);
     let (_, said_grown, byte) = engine_check_tests::said(&io, false);
-    assert_eq!(byte.lints.entered, [entered("f07")], "a byte more in `f07`: its unit alone: {:?}\n{}", byte.lints, engine_check_tests::entries(&byte));
-    assert_eq!(byte.stages[blaze_engine::Stage::Lints.index()].entered, 1, "one lint task entered: {}", engine_check_tests::entries(&byte));
+    assert_eq!(
+        byte.lints.entered,
+        [entered("f07")],
+        "a byte more in `f07`: its unit alone: {:?}\n{}",
+        byte.lints,
+        engine_check_tests::entries(&byte)
+    );
+    assert_eq!(
+        byte.stages[blaze_engine::Stage::Lints.index()].entered,
+        1,
+        "one lint task entered: {}",
+        engine_check_tests::entries(&byte)
+    );
     let counts = byte.lints.counts;
     assert_eq!(
-        (counts.files_read, counts.files_outlined, counts.units_walked, counts.units_linted, counts.batches),
+        (
+            counts.files_read,
+            counts.files_outlined,
+            counts.units_walked,
+            counts.units_linted,
+            counts.batches
+        ),
         (1, 0, 2, 1, 0),
         "the floor: 1 file read, not outlined again (the planner's outline handed over), `f07`'s two ancestors walked for scopes, 1 unit linted, in the file's task: {counts:?}"
     );
-    assert!(counts.bytes_lexed < u64::try_from(grown.len()).expect("fixture length fits u64"), "less than the file lexed by the passes (each unit's own text once): {counts:?}");
+    assert!(
+        counts.bytes_lexed < u64::try_from(grown.len()).expect("fixture length fits u64"),
+        "less than the file lexed by the passes (each unit's own text once): {counts:?}"
+    );
     assert_placed(&said_grown, &grown, "a byte more in `f07`");
 
     // (c) A line more in `f07`: both findings one line lower.
     let longer = file_of(50, "let _ = n;\n        77", false);
     write(&io, PATH, &longer);
     let (_, said_longer, line) = engine_check_tests::said(&io, false);
-    assert_eq!(line.lints.entered, [entered("f07")], "a line more in `f07`: its unit alone: {:?}", line.lints);
-    assert_ne!(expected(&longer), expected(&grown), "the oracle moved: both findings are one line lower");
+    assert_eq!(
+        line.lints.entered,
+        [entered("f07")],
+        "a line more in `f07`: its unit alone: {:?}",
+        line.lints
+    );
+    assert_ne!(
+        expected(&longer),
+        expected(&grown),
+        "the oracle moved: both findings are one line lower"
+    );
     assert_placed(&said_longer, &longer, "a line more in `f07`");
 
     // (d) THE TWIN: a method added re-enters its parent's unit and its own, no sibling's.
     let added = file_of(50, "let _ = n;\n        77", true);
     write(&io, PATH, &added);
     let (_, said_added, twin) = engine_check_tests::said(&io, false);
-    assert_eq!(twin.lints.entered, [entered("f50"), entered("impl S")], "a method added: its own unit and the impl's, nothing else: {:?}", twin.lints);
+    assert_eq!(
+        twin.lints.entered,
+        [entered("f50"), entered("impl S")],
+        "a method added: its own unit and the impl's, nothing else: {:?}",
+        twin.lints
+    );
     assert_placed(&said_added, &added, "`f50` added");
-    std::println!("lint holes: b entered {:?}, counts {counts:?}; c entered {:?}; d entered {:?}", byte.lints.entered, line.lints.entered, twin.lints.entered);
+    std::println!(
+        "lint holes: b entered {:?}, counts {counts:?}; c entered {:?}; d entered {:?}",
+        byte.lints.entered,
+        line.lints.entered,
+        twin.lints.entered
+    );
 }
 
 /// Each unit of `text` by its shown name ("file" for the file's unit) and its key under `K`.
@@ -147,7 +200,16 @@ fn keys<K: UnitKey>(text: &str) -> std::vec::Vec<(std::string::String, ContentId
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let mut parts = std::vec::Vec::new();
     let rules = Step::Suggest.rules().with(Rule::Allocs);
-    crate::lints::parts_with::<K>(&outline, text, PATH, file, crate::lints::marks_of(text, text), &rules, &mut parts).expect("the file's lint parts");
+    crate::lints::parts_with::<K>(
+        &outline,
+        text,
+        PATH,
+        file,
+        crate::lints::marks_of(text, text),
+        &rules,
+        &mut parts,
+    )
+    .expect("the file's lint parts");
     let items = outline.items();
     assert_eq!(parts.len(), items.len() + 1, "one part a unit, in unit order");
     parts
@@ -156,7 +218,9 @@ fn keys<K: UnitKey>(text: &str) -> std::vec::Vec<(std::string::String, ContentId
         .map(|(at, part)| {
             let shown = match at.checked_sub(1) {
                 None => std::string::String::from("file"),
-                Some(entry) => std::string::String::from(crate::item_name::shown_name(&items[entry], text)),
+                Some(entry) => {
+                    std::string::String::from(crate::item_name::shown_name(&items[entry], text))
+                }
             };
             match part.locate {
                 Locate::Source(source) => (shown, source),
@@ -169,7 +233,11 @@ fn keys<K: UnitKey>(text: &str) -> std::vec::Vec<(std::string::String, ContentId
 /// The units whose key `after` gives differently from `before` (or that `before` has not).
 fn moved<K: UnitKey>(before: &str, after: &str) -> std::vec::Vec<std::string::String> {
     let old = keys::<K>(before);
-    let mut out: std::vec::Vec<std::string::String> = keys::<K>(after).into_iter().filter(|one| !old.contains(one)).map(|(name, _)| name).collect();
+    let mut out: std::vec::Vec<std::string::String> = keys::<K>(after)
+        .into_iter()
+        .filter(|one| !old.contains(one))
+        .map(|(name, _)| name)
+        .collect();
     out.sort();
     out
 }
@@ -185,18 +253,37 @@ fn the_key_before_re_enters_the_impl() {
     let grown = file_of(50, "77", false);
     let offsets = moved::<ByOffsets>(&before, &grown);
     let structural = moved::<Structural>(&before, &grown);
-    assert_eq!(offsets, ["f07", "file", "impl S"], "the key before: every ancestor of the grown method moves");
+    assert_eq!(
+        offsets,
+        ["f07", "file", "impl S"],
+        "the key before: every ancestor of the grown method moves"
+    );
     assert_eq!(structural, ["f07"], "the own-text key: the grown method's alone");
     // An edit that keeps every length moves the same one key under both.
-    assert_eq!(moved::<ByOffsets>(&before, &file_of(50, "8", false)), ["f07"], "a length kept: one key under the key before too");
+    assert_eq!(
+        moved::<ByOffsets>(&before, &file_of(50, "8", false)),
+        ["f07"],
+        "a length kept: one key under the key before too"
+    );
     // THE TWIN at the key: a method added moves its parent's, and is new itself.
-    assert_eq!(moved::<Structural>(&before, &file_of(50, "7", true)), ["f50", "impl S"], "a method added: its own key and its parent's");
+    assert_eq!(
+        moved::<Structural>(&before, &file_of(50, "7", true)),
+        ["f50", "impl S"],
+        "a method added: its own key and its parent's"
+    );
     std::println!("lint holes control: by offsets {offsets:?}, structural {structural:?}");
 }
 
 /// What one run of a file's lint units answered, as bytes to compare: each unit's number, its
 /// record's name, out, findings, messages and payload, in the order asked.
-type Answered = std::vec::Vec<(usize, blaze_drive::Name, ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::vec::Vec<u8>, std::vec::Vec<u8>)>;
+type Answered = std::vec::Vec<(
+    usize,
+    blaze_drive::Name,
+    ContentId,
+    std::vec::Vec<(u16, u32, u32, usize, usize)>,
+    std::vec::Vec<u8>,
+    std::vec::Vec<u8>,
+)>;
 
 /// Every unit of `text` asked, as the Lints stage asks them (each part's name and place), and
 /// linted under `S`.
@@ -205,15 +292,32 @@ fn lint_every_unit<S: Split>(text: &str, rules: &RuleSet) -> (LintCounts, Answer
     let file = ContentId::of("lint holes tests", PATH.as_bytes());
     let marks = crate::lints::marks_of(text, text);
     let mut parts = std::vec::Vec::new();
-    crate::lints::parts_in(&outline, text, PATH, file, marks, rules, &mut parts).expect("the file's lint parts");
+    crate::lints::parts_in(&outline, text, PATH, file, marks, rules, &mut parts)
+        .expect("the file's lint parts");
     // The file's own part (the one task) is no unit: every other part is.
     let whole = crate::lints::file_lints_name(file);
-    let asked: std::vec::Vec<AskedUnit> = parts.iter().filter(|part| part.name != whole).map(|part| (part.name, part.place)).collect();
+    let asked: std::vec::Vec<AskedUnit> = parts
+        .iter()
+        .filter(|part| part.name != whole)
+        .map(|part| (part.name, part.place))
+        .collect();
     let mut counts = LintCounts::default();
     let mut did = std::vec::Vec::new();
     let items = outline.items();
     let chain_of = |at: usize| crate::work::item_chain(&outline, &items[at], text);
-    crate::lints::lint_units_in::<S>(items, &chain_of, text, PATH, file, &asked, rules, marks, &mut counts, &mut did).expect("the file's units linted");
+    crate::lints::lint_units_in::<S>(
+        items,
+        &chain_of,
+        text,
+        PATH,
+        file,
+        &asked,
+        rules,
+        marks,
+        &mut counts,
+        &mut did,
+    )
+    .expect("the file's units linted");
     assert_eq!(did.len(), asked.len(), "an answer for each asked unit");
     let answered = did
         .iter()
@@ -244,17 +348,35 @@ fn batches_answer_what_one_task_answers() {
     let rules = Step::Suggest.rules().with(Rule::Allocs);
     let (serial_counts, serial) = lint_every_unit::<Serial>(&text, &rules);
     let (batched_counts, batched) = lint_every_unit::<Batched>(&text, &rules);
-    assert_eq!(serial.len(), 303, "every unit asked: the file's, the struct's, the impl's and 300 methods'");
-    assert!(serial == batched, "the batches answer the file's own task's records, in the order asked");
+    assert_eq!(
+        serial.len(),
+        303,
+        "every unit asked: the file's, the struct's, the impl's and 300 methods'"
+    );
+    assert!(
+        serial == batched,
+        "the batches answer the file's own task's records, in the order asked"
+    );
     let findings: usize = serial.iter().map(|one| one.3.len()).sum();
-    assert_eq!(findings, 2, "the two findings, `f30`'s recursion and the hatch: the oracle has something to compare");
-    assert_eq!((serial_counts.batches, batched_counts.batches), (0, 5), "the control lints in the file's task; the build's in 303 / 64 batches");
+    assert_eq!(
+        findings, 2,
+        "the two findings, `f30`'s recursion and the hatch: the oracle has something to compare"
+    );
+    assert_eq!(
+        (serial_counts.batches, batched_counts.batches),
+        (0, 5),
+        "the control lints in the file's task; the build's in 303 / 64 batches"
+    );
     assert_eq!(
         (serial_counts.units_linted, serial_counts.bytes_lexed, serial_counts.units_walked),
         (batched_counts.units_linted, batched_counts.bytes_lexed, batched_counts.units_walked),
         "the same units linted, walked and lexed"
     );
-    std::println!("lint holes batches: {} units, {findings} findings, {} batches", batched.len(), batched_counts.batches);
+    std::println!(
+        "lint holes batches: {} units, {findings} findings, {} batches",
+        batched.len(),
+        batched_counts.batches
+    );
 }
 
 /// `pub struct S;` and an `impl S` of `fns` methods `f000`.., each clean but `recursive`, which
@@ -266,7 +388,9 @@ fn methods_file(fns: usize, recursive: Option<usize>) -> std::string::String {
             true => format!("if n == 0 {{ 0 }} else {{ self.f{i:03}(n - 1) }}"),
             false => std::string::String::from("n"),
         };
-        text.push_str(&format!("    pub fn f{i:03}(&self, n: u8) -> u8 {{\n        {body}\n    }}\n"));
+        text.push_str(&format!(
+            "    pub fn f{i:03}(&self, n: u8) -> u8 {{\n        {body}\n    }}\n"
+        ));
     }
     text.push_str("}\n");
     text
@@ -290,64 +414,163 @@ fn a_clean_file_of_a_thousand_items_is_one_row() {
     let clean = methods_file(1000, None);
     workspace(&io, &clean);
     let (_, said_cold, cold) = engine_check_tests::said(&io, false);
-    assert_eq!(warnings(&said_cold), std::vec::Vec::<std::string::String>::new(), "a clean file prints no warning");
-    assert_eq!(cold.stages[blaze_engine::Stage::Lints.index()].entered, 2, "one lint task a file, lib.rs's and a.rs's: {}", engine_check_tests::entries(&cold));
-    assert!(cold.lints.entered.len() >= 1003, "every unit linted first (a.rs's 1,003 and lib.rs's): {}", cold.lints.entered.len());
-    assert_eq!(cold.lint_rows, 2, "the answer holds a lint row a FILE, not one a unit: {}", engine_check_tests::entries(&cold));
-    assert_eq!(cold.lints.findings, 0, "a clean file's records hold no finding: {:?}", cold.lints.counts);
+    assert_eq!(
+        warnings(&said_cold),
+        std::vec::Vec::<std::string::String>::new(),
+        "a clean file prints no warning"
+    );
+    assert_eq!(
+        cold.stages[blaze_engine::Stage::Lints.index()].entered,
+        2,
+        "one lint task a file, lib.rs's and a.rs's: {}",
+        engine_check_tests::entries(&cold)
+    );
+    assert!(
+        cold.lints.entered.len() >= 1003,
+        "every unit linted first (a.rs's 1,003 and lib.rs's): {}",
+        cold.lints.entered.len()
+    );
+    assert_eq!(
+        cold.lint_rows,
+        2,
+        "the answer holds a lint row a FILE, not one a unit: {}",
+        engine_check_tests::entries(&cold)
+    );
+    assert_eq!(
+        cold.lints.findings, 0,
+        "a clean file's records hold no finding: {:?}",
+        cold.lints.counts
+    );
 
     // (b) A replay enters no lint task.
     let (_, _, replay) = engine_check_tests::said(&io, false);
-    assert_eq!(replay.stages[blaze_engine::Stage::Lints.index()].entered, 0, "a replay enters no lint task: {}", engine_check_tests::entries(&replay));
+    assert_eq!(
+        replay.stages[blaze_engine::Stage::Lints.index()].entered,
+        0,
+        "a replay enters no lint task: {}",
+        engine_check_tests::entries(&replay)
+    );
 
     // (c) One finding added in one item.
     let found = methods_file(1000, Some(500));
     write(&io, PATH, &found);
     let (_, said_found, one) = engine_check_tests::said(&io, false);
-    assert_eq!(one.stages[blaze_engine::Stage::Lints.index()].entered, 1, "one lint task, a.rs's: {}", engine_check_tests::entries(&one));
-    assert_eq!(one.lints.entered, [entered("f500")], "`f500`'s unit alone relinted, every other kept by its key: {:?}", one.lints);
+    assert_eq!(
+        one.stages[blaze_engine::Stage::Lints.index()].entered,
+        1,
+        "one lint task, a.rs's: {}",
+        engine_check_tests::entries(&one)
+    );
+    assert_eq!(
+        one.lints.entered,
+        [entered("f500")],
+        "`f500`'s unit alone relinted, every other kept by its key: {:?}",
+        one.lints
+    );
     assert_eq!(one.lints.findings, 1, "the one finding added: {:?}", one.lints);
     let counts = one.lints.counts;
-    assert_eq!((counts.files_read, counts.files_outlined, counts.units_linted), (1, 0, 1), "1 read, no outline again (the planner's handed over), 1 unit linted: {counts:?}");
+    assert_eq!(
+        (counts.files_read, counts.files_outlined, counts.units_linted),
+        (1, 0, 1),
+        "1 read, no outline again (the planner's handed over), 1 unit linted: {counts:?}"
+    );
     assert_eq!(one.lint_rows, 2, "still a lint row a file: {}", engine_check_tests::entries(&one));
     let printed = warnings(&said_found);
-    assert!(printed.len() == 1 && printed[0].contains("warning[recursion]: `f500` calls itself"), "one warning, `f500`'s: {printed:?}");
+    assert!(
+        printed.len() == 1 && printed[0].contains("warning[recursion]: `f500` calls itself"),
+        "one warning, `f500`'s: {printed:?}"
+    );
 
     // (d) A replay after: nothing entered, the warning again.
     let (_, said_again, again) = engine_check_tests::said(&io, false);
-    assert_eq!(again.stages[blaze_engine::Stage::Lints.index()].entered, 0, "a replay enters no lint task: {}", engine_check_tests::entries(&again));
+    assert_eq!(
+        again.stages[blaze_engine::Stage::Lints.index()].entered,
+        0,
+        "a replay enters no lint task: {}",
+        engine_check_tests::entries(&again)
+    );
     assert_eq!(warnings(&said_again), printed, "the warning prints again from the answer");
-    std::println!("lint holes sparse: cold rows {} (units {}); c entered {:?}, counts {counts:?}", cold.lint_rows, cold.lints.entered.len(), one.lints.entered);
+    std::println!(
+        "lint holes sparse: cold rows {} (units {}); c entered {:?}, counts {counts:?}",
+        cold.lint_rows,
+        cold.lints.entered.len(),
+        one.lints.entered
+    );
 }
 
 /// File `text`'s planner's outline record's payload, its units as that outline lists them
 /// (each `Lint` part but the file's, name order, keyed as the outline job keys them under
 /// `rules`) and its file task's name.
-fn outline_of(text: &str, rules: &RuleSet) -> (std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name) {
+fn outline_of(
+    text: &str,
+    rules: &RuleSet,
+) -> (std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name) {
     let outline = blaze_zir::file_items::outline(text, blaze_surface::Edition::E2024);
     let file = crate::signature::file_subject(PATH);
     let mut parts = std::vec::Vec::new();
-    crate::lints::parts_in(&outline, text, PATH, file, crate::lints::marks_of(text, text), rules, &mut parts).expect("the file's lint parts");
+    crate::lints::parts_in(
+        &outline,
+        text,
+        PATH,
+        file,
+        crate::lints::marks_of(text, text),
+        rules,
+        &mut parts,
+    )
+    .expect("the file's lint parts");
     parts.sort_unstable_by_key(|part| part.name);
     let whole = crate::lints::file_lints_name(file);
-    let record = outline.to_file_items(text, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes())).ok().expect("the outline's record");
+    let record = outline
+        .to_file_items(text, ContentId::of(crate::sweep::FILE_DOMAIN, text.as_bytes()))
+        .ok()
+        .expect("the outline's record");
     let bytes: &[u8] = &record;
     (bytes.to_vec(), crate::engine_lints::units_of(&parts, whole), whole)
 }
 
 /// A file record's bytes to compare: its out, findings, messages and payload.
-type FileBytes = (ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::vec::Vec<u8>, std::vec::Vec<u8>);
+type FileBytes =
+    (ContentId, std::vec::Vec<(u16, u32, u32, usize, usize)>, std::vec::Vec<u8>, std::vec::Vec<u8>);
 
 /// File `text` linted as its task lints it over `items` and `units` (engine_lints.rs
 /// `lint_text`), with `prior` as its last record: its record's bytes, the units it relinted and
 /// what it did.
-fn lint_with(text: &str, (items, units, whole): &(std::vec::Vec<u8>, std::vec::Vec<crate::engine_lints::UnitPart>, blaze_drive::Name), prior: Option<&crate::engine_lints::Prior>, rules: &RuleSet) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
-    let under = crate::engine_lints::Under { tool: ContentId([7; 32]), rules: rules.id(), edition: blaze_surface::Edition::E2024.byte() };
+fn lint_with(
+    text: &str,
+    (items, units, whole): &(
+        std::vec::Vec<u8>,
+        std::vec::Vec<crate::engine_lints::UnitPart>,
+        blaze_drive::Name,
+    ),
+    prior: Option<&crate::engine_lints::Prior>,
+    rules: &RuleSet,
+) -> (FileBytes, usize, LintCounts, crate::engine_lints::FileLinted) {
+    let under = crate::engine_lints::Under {
+        tool: ContentId([7; 32]),
+        rules: rules.id(),
+        edition: blaze_surface::Edition::E2024.byte(),
+    };
     let mut counts = LintCounts::default();
-    let made = crate::engine_lints::lint_text(text, PATH, items, *whole, units, prior, &under, rules, &mut counts).unwrap();
+    let made = crate::engine_lints::lint_text(
+        text,
+        PATH,
+        items,
+        *whole,
+        units,
+        prior,
+        &under,
+        rules,
+        &mut counts,
+    )
+    .unwrap();
     let record = &made.record;
     let payload = record.payload_bytes().expect("a lint record's payload is its own").to_vec();
-    let bytes = (record.out, record.findings.iter().copied().collect(), record.messages.iter().copied().collect(), payload);
+    let bytes = (
+        record.out,
+        record.findings.iter().copied().collect(),
+        record.messages.iter().copied().collect(),
+        payload,
+    );
     let relinted = made.relinted.len();
     (bytes, relinted, counts, made)
 }
@@ -371,17 +594,41 @@ fn a_unit_kept_by_its_key_is_the_bytes_a_relint_makes() {
     let (before_outline, after_outline) = (outline_of(&before, &rules), outline_of(&after, &rules));
     let (_, all_before, _, last) = lint_with(&before, &before_outline, None, &rules);
     assert_eq!(all_before, 303, "the first lint lints every unit");
-    let prior = crate::engine_lints::Prior::of(&last.record).ok().expect("the last record reads back");
+    let prior =
+        crate::engine_lints::Prior::of(&last.record).ok().expect("the last record reads back");
     let (kept, relinted, kept_counts, _) = lint_with(&after, &after_outline, Some(&prior), &rules);
     let (fresh, all, _, _) = lint_with(&after, &after_outline, None, &rules);
-    assert_eq!(relinted, 1, "`f07` alone relinted, every other unit kept by its key: {kept_counts:?}");
+    assert_eq!(
+        relinted, 1,
+        "`f07` alone relinted, every other unit kept by its key: {kept_counts:?}"
+    );
     assert_eq!(all, 303, "a lint with no memo lints every unit");
     assert!(kept == fresh, "kept by key equals a fresh lint in bytes (rule 26)");
-    assert_eq!(kept.1.len(), 2, "the two findings, `f30`'s and the hatch's, copied from the memo: the oracle has something to compare");
+    assert_eq!(
+        kept.1.len(),
+        2,
+        "the two findings, `f30`'s and the hatch's, copied from the memo: the oracle has something to compare"
+    );
     // The cause removed: under another tool the memo keeps nothing.
-    let other = crate::engine_lints::Under { tool: ContentId([8; 32]), rules: rules.id(), edition: blaze_surface::Edition::E2024.byte() };
+    let other = crate::engine_lints::Under {
+        tool: ContentId([8; 32]),
+        rules: rules.id(),
+        edition: blaze_surface::Edition::E2024.byte(),
+    };
     let mut counts = LintCounts::default();
-    let moved = crate::engine_lints::lint_text(&after, PATH, &after_outline.0, after_outline.2, &after_outline.1, Some(&prior), &other, &rules, &mut counts).ok().expect("the file linted");
+    let moved = crate::engine_lints::lint_text(
+        &after,
+        PATH,
+        &after_outline.0,
+        after_outline.2,
+        &after_outline.1,
+        Some(&prior),
+        &other,
+        &rules,
+        &mut counts,
+    )
+    .ok()
+    .expect("the file linted");
     assert_eq!(moved.relinted.len(), 303, "another tool: the memo keeps no unit");
     std::println!("lint holes memo: relinted {relinted} of {all}");
 }

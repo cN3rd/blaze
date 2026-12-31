@@ -16,7 +16,9 @@ use blaze_drive::key::{ABSENT, Key, Name};
 use blaze_ids::id::ContentId;
 
 use crate::engine::{Answer, CellId, Gen, Planned, Row, SMap};
-use crate::last::{BatchReads, Found, LastAnswer, LastError, LastRow, ReadOf, Touched, collect_column};
+use crate::last::{
+    BatchReads, Found, LastAnswer, LastError, LastRow, ReadOf, Touched, collect_column,
+};
 use crate::overlay::{RowFacts, Work};
 use crate::pages::bep7::sat_u32;
 use crate::pages::{
@@ -42,7 +44,10 @@ pub(crate) fn compact_digest(
 ) -> Result<ContentId, PagesError> {
     let full = checked_definition(page, id, Some(tasks), base)?.unwrap_or(ABSENT);
     if crate::pages::digest_prefix16(&full) != prefix {
-        return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "cell definition digest" });
+        return Err(PagesError::Total {
+            page: crate::pages::ROOT_PAGE,
+            field: "cell definition digest",
+        });
     }
     Ok(full)
 }
@@ -57,7 +62,10 @@ fn checked_definition(
         return Ok(None);
     };
     if serial > base {
-        return Err(PagesError::Total { page: crate::pages::ROOT_PAGE, field: "future definition generation" });
+        return Err(PagesError::Total {
+            page: crate::pages::ROOT_PAGE,
+            field: "future definition generation",
+        });
     }
     Ok(Some(digest))
 }
@@ -100,7 +108,10 @@ pub trait StoredPages: Sync {
     /// The root's findings column, including failed rows which have zero findings.
     fn finding(&self, name: Name) -> Option<u32>;
     /// Exhaustive inspection, used only when the caller explicitly requests a full audit.
-    fn visit_rows(&self, visit: &mut dyn FnMut(Name) -> Result<(), LastError>) -> Result<(), LastError>;
+    fn visit_rows(
+        &self,
+        visit: &mut dyn FnMut(Name) -> Result<(), LastError>,
+    ) -> Result<(), LastError>;
     /// The first failed page lookup, including one made by a worker's infallible query.
     fn refusal(&self) -> Option<PagesError>;
 }
@@ -131,7 +142,8 @@ pub enum Ask {
 impl Ask {
     /// How many purposes there are, and their words, by [`Ask::purpose`].
     pub const PURPOSES: usize = 8;
-    pub const WORDS: [&'static str; Ask::PURPOSES] = ["row", "cell", "header", "file", "planned key", "readers", "witness", "unsaid"];
+    pub const WORDS: [&'static str; Ask::PURPOSES] =
+        ["row", "cell", "header", "file", "planned key", "readers", "witness", "unsaid"];
 
     /// The purpose's index, the cell set aside.
     pub fn purpose(self) -> usize {
@@ -218,7 +230,8 @@ impl<'a> Answer<'a> {
     fn check_stored_generation(&self, serial: Gen) -> Result<(), LastError> {
         if serial > self.stored_serial() {
             return Err(self.page_refusal(PagesError::Total {
-                page: crate::pages::ROOT_PAGE, field: "generation newer than stored answer",
+                page: crate::pages::ROOT_PAGE,
+                field: "generation newer than stored answer",
             }));
         }
         Ok(())
@@ -274,7 +287,9 @@ impl<'a> Answer<'a> {
     pub fn observations(&self, name: Name) -> Result<Option<MemSeen<'_>>, LastError> {
         Ok(match self.entry(name)? {
             Some(Entry::Owned(row)) => Some(MemSeen::Owned(row.reads.iter())),
-            Some(Entry::Stored(row, _)) if !row.is_gen_reads() => Some(MemSeen::Stored(row.reads())),
+            Some(Entry::Stored(row, _)) if !row.is_gen_reads() => {
+                Some(MemSeen::Stored(row.reads()))
+            }
             Some(Entry::Stored(..)) | None => None,
         })
     }
@@ -283,7 +298,9 @@ impl<'a> Answer<'a> {
     /// rows).
     pub fn read_cells(&self, name: Name) -> Result<Option<MemReads<'_>>, LastError> {
         Ok(match self.entry(name)? {
-            Some(Entry::Owned(row)) => Some(MemReads { inner: ReadsInner::Seen(MemSeen::Owned(row.reads.iter())) }),
+            Some(Entry::Owned(row)) => {
+                Some(MemReads { inner: ReadsInner::Seen(MemSeen::Owned(row.reads.iter())) })
+            }
             Some(Entry::Stored(row, tasks)) => Some(MemReads::stored(&row, tasks)),
             None => None,
         })
@@ -291,8 +308,12 @@ impl<'a> Answer<'a> {
 
     /// Visit the current rows once, including inserted rows and excluding retired ones.
     /// This operation explicitly requests the whole answer.
-    pub fn visit_rows(&self, mut visit: impl FnMut(Name) -> Result<(), LastError>) -> Result<(), LastError> {
-        let shadowed = |name: &Name| self.work.as_ref().is_some_and(|work| work.rows.contains_key(name));
+    pub fn visit_rows(
+        &self,
+        mut visit: impl FnMut(Name) -> Result<(), LastError>,
+    ) -> Result<(), LastError> {
+        let shadowed =
+            |name: &Name| self.work.as_ref().is_some_and(|work| work.rows.contains_key(name));
         if let Some(stored) = self.stored {
             stored.visit_rows(&mut |name| {
                 if !shadowed(&name) && !self.rows.contains_key(&name) {
@@ -347,7 +368,8 @@ impl<'a> Answer<'a> {
             };
             if observed {
                 return Err(self.page_refusal(PagesError::Total {
-                    page: crate::pages::ROOT_PAGE, field: "missing cell generation",
+                    page: crate::pages::ROOT_PAGE,
+                    field: "missing cell generation",
                 }));
             }
         }
@@ -372,21 +394,28 @@ impl<'a> Answer<'a> {
             self.check_stored_generation(moved_at)?;
             // Compact `BEP9` stores a 16-byte BLAKE3 prefix in `CELLS`; recover the full 32-byte
             // digest from the definer's sorted `ROWS.defines` after checking its generation.
-            let full = compact_digest(page, tasks, id, prefix, self.stored_serial()).map_err(|error| self.page_refusal(error))?;
+            let full = compact_digest(page, tasks, id, prefix, self.stored_serial())
+                .map_err(|error| self.page_refusal(error))?;
             return Ok(Some((full, moved_at)));
         }
         self.full_cell(page, id)
     }
 
-    fn full_cell(&self, page: &VerifiedPage<'_>, id: &CellId) -> Result<Option<(ContentId, Gen)>, LastError> {
+    fn full_cell(
+        &self,
+        page: &VerifiedPage<'_>,
+        id: &CellId,
+    ) -> Result<Option<(ContentId, Gen)>, LastError> {
         let Some((digest, at)) = page.cell(id) else {
             return self.sparse_cell(page, id, None);
         };
         self.check_stored_generation(at)?;
-        let definition = checked_definition(page, id, None, self.stored_serial()).map_err(|error| self.page_refusal(error))?;
+        let definition = checked_definition(page, id, None, self.stored_serial())
+            .map_err(|error| self.page_refusal(error))?;
         if definition.is_some_and(|defined| defined != digest) {
             return Err(self.page_refusal(PagesError::Total {
-                page: crate::pages::ROOT_PAGE, field: "cell definition digest",
+                page: crate::pages::ROOT_PAGE,
+                field: "cell definition digest",
             }));
         }
         Ok(Some((digest, at)))
@@ -488,10 +517,16 @@ impl Iterator for MemSeen<'_> {
     type Item = (CellId, ContentId);
 
     fn next(&mut self) -> Option<(CellId, ContentId)> {
-        match self { Self::Owned(items) => items.next().copied(), Self::Stored(items) => items.next() }
+        match self {
+            Self::Owned(items) => items.next().copied(),
+            Self::Stored(items) => items.next(),
+        }
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
-        match self { Self::Owned(items) => items.size_hint(), Self::Stored(items) => items.size_hint() }
+        match self {
+            Self::Owned(items) => items.size_hint(),
+            Self::Stored(items) => items.size_hint(),
+        }
     }
 }
 
@@ -519,10 +554,12 @@ impl<'a> LastAnswer for Answer<'a> {
             return Some(error.clone());
         }
         self.stored.and_then(StoredPages::refusal).map(LastError::Pages).or_else(|| {
-            self.invalid_page.load(Ordering::Acquire).then_some(LastError::Pages(PagesError::Total {
-                page: crate::pages::ROOT_PAGE,
-                field: "stored page or compact task table",
-            }))
+            self.invalid_page.load(Ordering::Acquire).then_some(LastError::Pages(
+                PagesError::Total {
+                    page: crate::pages::ROOT_PAGE,
+                    field: "stored page or compact task table",
+                },
+            ))
         })
     }
 
@@ -578,7 +615,10 @@ impl<'a> LastAnswer for Answer<'a> {
         if owed.is_some() {
             flags |= Flags::OWED;
         }
-        let (phase, file, source) = owed.map_or((row.phase, row.file, row.source), |planned: &Planned| (planned.phase, planned.file, planned.source));
+        let (phase, file, source) = owed
+            .map_or((row.phase, row.file, row.source), |planned: &Planned| {
+                (planned.phase, planned.file, planned.source)
+            });
         Ok(Some(LastRow {
             key: row.key,
             out: row.out,
@@ -611,7 +651,8 @@ impl<'a> LastAnswer for Answer<'a> {
         } else {
             None
         };
-        let Some(stored) = page.try_row(task, tasks).map_err(|error| self.page_refusal(error))? else {
+        let Some(stored) = page.try_row(task, tasks).map_err(|error| self.page_refusal(error))?
+        else {
             return Ok(Some(None));
         };
         let mut facts = stored.facts;
@@ -633,22 +674,30 @@ impl<'a> LastAnswer for Answer<'a> {
 
     fn reads(&self, task: Name) -> Option<MemReads<'_>> {
         self.read_cells(task).ok()?.or_else(|| {
-            self.current_owed_tasks().contains_key(&task).then_some(MemReads { inner: ReadsInner::Seen(MemSeen::Owned([].iter())) })
+            self.current_owed_tasks()
+                .contains_key(&task)
+                .then_some(MemReads { inner: ReadsInner::Seen(MemSeen::Owned([].iter())) })
         })
     }
 
-    fn batch_reads(&self, task: Name) -> Result<BatchReads<Self::Seen<'_>, Self::Reads<'_>>, LastError> {
+    fn batch_reads(
+        &self,
+        task: Name,
+    ) -> Result<BatchReads<Self::Seen<'_>, Self::Reads<'_>>, LastError> {
         let Some(entry) = self.entry(task)? else { return Ok(BatchReads::Missing) };
         let facts = match entry {
             Entry::Owned(row) => RowFacts::of(row),
             Entry::Stored(row, _) => row.facts,
         };
-        let plan = self.current_owed_tasks().get(&task).copied().unwrap_or_else(|| facts.planned(task));
+        let plan =
+            self.current_owed_tasks().get(&task).copied().unwrap_or_else(|| facts.planned(task));
         Ok(match entry {
             Entry::Owned(row) => BatchReads::Seen(plan, MemSeen::Owned(row.reads.iter())),
             Entry::Stored(row, tasks) if row.is_gen_reads() => {
                 let reads = match tasks {
-                    Some(table) => MemReads { inner: ReadsInner::Gen(row.gen_reads_with_tasks(table).live_only()) },
+                    Some(table) => MemReads {
+                        inner: ReadsInner::Gen(row.gen_reads_with_tasks(table).live_only()),
+                    },
                     None => MemReads::stored(&row, None),
                 };
                 BatchReads::Generation(plan, Serial(facts.serial.0), reads)
@@ -670,9 +719,13 @@ impl<'a> LastAnswer for Answer<'a> {
     fn seen(&self, task: Name) -> Option<MemSeen<'_>> {
         match self.entry(task).ok()? {
             Some(Entry::Owned(row)) => Some(MemSeen::Owned(row.reads.iter())),
-            Some(Entry::Stored(row, _)) if !row.is_gen_reads() => Some(MemSeen::Stored(row.reads())),
+            Some(Entry::Stored(row, _)) if !row.is_gen_reads() => {
+                Some(MemSeen::Stored(row.reads()))
+            }
             Some(Entry::Stored(..)) => None,
-            None if self.current_owed_tasks().contains_key(&task) => Some(MemSeen::Owned([].iter())),
+            None if self.current_owed_tasks().contains_key(&task) => {
+                Some(MemSeen::Owned([].iter()))
+            }
             None => None,
         }
     }
@@ -700,7 +753,8 @@ impl<'a> LastAnswer for Answer<'a> {
             }
             Some(Entry::Stored(row, Some(tasks))) if row.is_gen_reads() => {
                 let (position, compared) = row.read_of_gen(&cell, tasks);
-                let found = position.map_or(Found::NotRead, |_| Found::ReadAt(Serial(row.facts.serial.0)));
+                let found =
+                    position.map_or(Found::NotRead, |_| Found::ReadAt(Serial(row.facts.serial.0)));
                 ReadOf { found, compared }
             }
             Some(Entry::Stored(row, _)) => {
@@ -712,7 +766,9 @@ impl<'a> LastAnswer for Answer<'a> {
     }
 
     fn row_exists_if_gen_reads(&self, task: Name) -> Result<Option<bool>, LastError> {
-        if self.work.as_ref().is_some_and(|work| work.rows.contains_key(&task)) || self.rows.contains_key(&task) {
+        if self.work.as_ref().is_some_and(|work| work.rows.contains_key(&task))
+            || self.rows.contains_key(&task)
+        {
             return Ok(None);
         }
         let Some(page) = self.page(task, Ask::Row)? else {
@@ -721,11 +777,7 @@ impl<'a> LastAnswer for Answer<'a> {
         if !page.is_gen_reads() {
             return Ok(None);
         }
-        let tasks = if page.is_compact() {
-            Some(self.task_table()?)
-        } else {
-            None
-        };
+        let tasks = if page.is_compact() { Some(self.task_table()?) } else { None };
         Ok(Some(page.has_row_with_tasks(task, tasks)))
     }
 
@@ -751,7 +803,9 @@ impl<'a> LastAnswer for Answer<'a> {
                     Err(_) => false,
                 };
             };
-            if self.check_stored_generation(at).is_err() || prefix != crate::pages::digest_prefix16(want) {
+            if self.check_stored_generation(at).is_err()
+                || prefix != crate::pages::digest_prefix16(want)
+            {
                 return false;
             }
             return match compact_digest(page, tasks, &cell, prefix, self.stored_serial()) {
@@ -794,7 +848,10 @@ impl<'a> LastAnswer for Answer<'a> {
         }
         if let Some(stored) = self.stored {
             // On its cell's own page (pages.rs `readers_slot`), not its task's.
-            if let Some(page) = stored.page_for(crate::pages::readers_slot(&cell), Ask::Readers).map_err(|error| self.page_refusal(error))? {
+            if let Some(page) = stored
+                .page_for(crate::pages::readers_slot(&cell), Ask::Readers)
+                .map_err(|error| self.page_refusal(error))?
+            {
                 if page.is_compact() {
                     let tasks = self.task_table()?;
                     for raw_id in page.readers_ids(&cell, Some(tasks)) {
@@ -849,7 +906,10 @@ impl<'a> LastAnswer for Answer<'a> {
         tasks: &[Name],
         mut visit: impl FnMut(usize, crate::overlay::ModBloom),
     ) {
-        if self.stored.is_none() || tasks.len() <= 8 || !tasks.windows(2).all(|w| matches!(w, [a, b] if a < b)) {
+        if self.stored.is_none()
+            || tasks.len() <= 8
+            || !tasks.windows(2).all(|w| matches!(w, [a, b] if a < b))
+        {
             for (index, &task) in tasks.iter().enumerate() {
                 if let Some(bloom) = self.reader_bloom(cell, task) {
                     visit(index, bloom);
@@ -861,7 +921,9 @@ impl<'a> LastAnswer for Answer<'a> {
         let has_mem_blooms = !self.reader_blooms.is_empty();
         if work_blooms.is_some() || has_mem_blooms {
             for (index, &task) in tasks.iter().enumerate() {
-                if let Some(slot) = work_blooms.and_then(|work| work.reader_blooms.get(&(cell, task))) {
+                if let Some(slot) =
+                    work_blooms.and_then(|work| work.reader_blooms.get(&(cell, task)))
+                {
                     if let Some(bloom) = *slot {
                         visit(index, bloom);
                     }
@@ -885,8 +947,9 @@ impl<'a> LastAnswer for Answer<'a> {
         };
         page.for_each_reader_bloom_with_tasks(&cell, table, |name, bloom| {
             if let Ok(index) = tasks.binary_search(&name) {
-                if work_blooms.is_some_and(|work| work.rows.contains_key(&name) || work.reader_blooms.contains_key(&(cell, name)))
-                    || (has_mem_blooms && self.reader_blooms.contains_key(&(cell, name)))
+                if work_blooms.is_some_and(|work| {
+                    work.rows.contains_key(&name) || work.reader_blooms.contains_key(&(cell, name))
+                }) || (has_mem_blooms && self.reader_blooms.contains_key(&(cell, name)))
                 {
                     return;
                 }
@@ -909,7 +972,9 @@ impl<'a> LastAnswer for Answer<'a> {
         if let Some(page) = self.page(file, Ask::File)? {
             if page.is_compact() {
                 let tasks = self.task_table()?;
-                let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
+                let _ = page
+                    .try_file_members(file, Some(tasks))
+                    .map_err(|error| self.page_refusal(error))?;
                 out.extend(page.file_tasks_with_tasks(file, tasks));
                 crate::readers::canonicalize(&mut out);
             } else {
@@ -938,7 +1003,9 @@ impl<'a> LastAnswer for Answer<'a> {
         if let Some(page) = self.page(file, Ask::File)? {
             if page.is_compact() {
                 let tasks = self.task_table()?;
-                let _ = page.try_file_members(file, Some(tasks)).map_err(|error| self.page_refusal(error))?;
+                let _ = page
+                    .try_file_members(file, Some(tasks))
+                    .map_err(|error| self.page_refusal(error))?;
                 let (cap, members) = page.file_member_keys_with_tasks_counted(file, tasks);
                 out.try_reserve(cap).map_err(alloc::collections::TryReserveError::from)?;
                 for (name, page_key) in members {

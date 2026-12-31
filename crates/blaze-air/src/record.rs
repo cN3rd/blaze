@@ -3,11 +3,13 @@
 
 use core::mem::{align_of, size_of};
 
-use blaze_format::{FormatError, Placed, Record, Rel, Slice, SpanRef, Verified, Writer, WriterIn, field};
+use blaze_format::{
+    FormatError, Placed, Record, Rel, Slice, SpanRef, Verified, Writer, WriterIn, field,
+};
 use blaze_lir::func::{
-    AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, DataPositionRec, DataRec, DataRelocRec,
-    Head, InlinedRec, IntrinsicRec, LirTablesView, MemAttrsRec, ParamFactsRec, ParamRec,
-    RangeRec, RefRec, SigRec, SlotRec, VarRec,
+    AsmOperandRec, AsmPieceRec, AsmRec, CompoundRec, DataPositionRec, DataRec, DataRelocRec, Head,
+    InlinedRec, IntrinsicRec, LirTablesView, MemAttrsRec, ParamFactsRec, ParamRec, RangeRec,
+    RefRec, SigRec, SlotRec, VarRec,
 };
 use blaze_zir::{ItemMetadata, blaze_flags, repr_flags};
 
@@ -76,7 +78,9 @@ impl<'a> Layout<'a> {
 
     pub(super) fn column<T>(&mut self, count: usize, field: usize) -> Option<()> {
         if count != 0 {
-            if u32::try_from(count).is_err() { return None; }
+            if u32::try_from(count).is_err() {
+                return None;
+            }
             let start = self.place::<T>(count)?;
             self.constrain(start, field)?;
         }
@@ -188,7 +192,8 @@ impl LirMetaRecord {
             datas: datas.slice(at + (fields.next::<Slice<DataRec>>() as u64)),
             data_bytes: data_bytes.slice(at + (fields.next::<Slice<u8>>() as u64)),
             data_relocs: data_relocs.slice(at + (fields.next::<Slice<DataRelocRec>>() as u64)),
-            data_positions: data_positions.slice(at + (fields.next::<Slice<DataPositionRec>>() as u64)),
+            data_positions: data_positions
+                .slice(at + (fields.next::<Slice<DataPositionRec>>() as u64)),
             intrinsics: intrinsics.slice(at + (fields.next::<Slice<IntrinsicRec>>() as u64)),
             slots: slots.slice(at + (fields.next::<Slice<SlotRec>>() as u64)),
             asms: asms.slice(at + (fields.next::<Slice<AsmRec>>() as u64)),
@@ -248,19 +253,31 @@ impl Layout<'_> {
         self.column::<u16>(tables.compound_tys.len(), fields.next::<Slice<u16>>())?;
         self.column::<SigRec>(tables.sigs.len(), fields.next::<Slice<SigRec>>())?;
         self.column::<ParamRec>(tables.sig_params.len(), fields.next::<Slice<ParamRec>>())?;
-        self.column::<ParamFactsRec>(tables.param_facts.len(), fields.next::<Slice<ParamFactsRec>>())?;
+        self.column::<ParamFactsRec>(
+            tables.param_facts.len(),
+            fields.next::<Slice<ParamFactsRec>>(),
+        )?;
         self.column::<MemAttrsRec>(tables.mem_attrs.len(), fields.next::<Slice<MemAttrsRec>>())?;
         self.column::<RangeRec>(tables.ranges.len(), fields.next::<Slice<RangeRec>>())?;
         self.column::<RefRec>(tables.refs.len(), fields.next::<Slice<RefRec>>())?;
         self.column::<DataRec>(tables.datas.len(), fields.next::<Slice<DataRec>>())?;
         self.column::<u8>(tables.data_bytes.len(), fields.next::<Slice<u8>>())?;
-        self.column::<DataRelocRec>(tables.data_relocs.len(), fields.next::<Slice<DataRelocRec>>())?;
-        self.column::<DataPositionRec>(tables.data_positions.len(), fields.next::<Slice<DataPositionRec>>())?;
+        self.column::<DataRelocRec>(
+            tables.data_relocs.len(),
+            fields.next::<Slice<DataRelocRec>>(),
+        )?;
+        self.column::<DataPositionRec>(
+            tables.data_positions.len(),
+            fields.next::<Slice<DataPositionRec>>(),
+        )?;
         self.column::<IntrinsicRec>(tables.intrinsics.len(), fields.next::<Slice<IntrinsicRec>>())?;
         self.column::<SlotRec>(tables.slots.len(), fields.next::<Slice<SlotRec>>())?;
         self.column::<AsmRec>(tables.asms.len(), fields.next::<Slice<AsmRec>>())?;
         self.column::<AsmPieceRec>(tables.asm_pieces.len(), fields.next::<Slice<AsmPieceRec>>())?;
-        self.column::<AsmOperandRec>(tables.asm_operands.len(), fields.next::<Slice<AsmOperandRec>>())?;
+        self.column::<AsmOperandRec>(
+            tables.asm_operands.len(),
+            fields.next::<Slice<AsmOperandRec>>(),
+        )?;
         self.column::<u8>(tables.names.len(), fields.next::<Slice<u8>>())?;
         self.column::<u8>(tables.asm_text.len(), fields.next::<Slice<u8>>())?;
         self.column::<SpanRef>(tables.spans.len(), fields.next::<Slice<SpanRef>>())?;
@@ -271,7 +288,9 @@ impl Layout<'_> {
         self.column::<InlinedRec>(tables.inlined.len(), fields.next::<Slice<InlinedRec>>())?;
         self.column::<u8>(tables.features.len(), fields.next::<Slice<u8>>())?;
         let start = self.place::<LirMetaRecord>(1)?;
-        if start > self.latest_root { return None; }
+        if start > self.latest_root {
+            return None;
+        }
         self.latest_root = outer;
         self.constrain(start, field)
     }
@@ -450,13 +469,59 @@ impl Op {
     fn from_byte(byte: u8) -> Option<Self> {
         // Persisted Stage B opcode order.
         const OPS: &[Op] = &[
-            Op::Nop, Op::Const, Op::Param, Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem, Op::Eq, Op::Ne,
-            Op::Lt, Op::Le, Op::Gt, Op::Ge, Op::BitAnd, Op::BitOr, Op::BitXor, Op::Shl, Op::Shr, Op::Neg,
-            Op::Not, Op::Load, Op::Store, Op::Address, Op::Read, Op::Write, Op::Jump, Op::Branch,
-            Op::Return, Op::Drop, Op::Live, Op::Dead, Op::Take, Op::ArrayEmpty, Op::ArrayAppend,
-            Op::ArrayRepeat, Op::Index, Op::SetIndex, Op::Slice, Op::Len, Op::RawAddress, Op::RefToRaw,
-            Op::RawRead, Op::RawWrite, Op::UnsafeEnter, Op::UnsafeExit, Op::EnumStart, Op::EnumAppend,
-            Op::Discriminant, Op::Payload, Op::CallArg, Op::CapabilityValue, Op::NewtypePack,
+            Op::Nop,
+            Op::Const,
+            Op::Param,
+            Op::Add,
+            Op::Sub,
+            Op::Mul,
+            Op::Div,
+            Op::Rem,
+            Op::Eq,
+            Op::Ne,
+            Op::Lt,
+            Op::Le,
+            Op::Gt,
+            Op::Ge,
+            Op::BitAnd,
+            Op::BitOr,
+            Op::BitXor,
+            Op::Shl,
+            Op::Shr,
+            Op::Neg,
+            Op::Not,
+            Op::Load,
+            Op::Store,
+            Op::Address,
+            Op::Read,
+            Op::Write,
+            Op::Jump,
+            Op::Branch,
+            Op::Return,
+            Op::Drop,
+            Op::Live,
+            Op::Dead,
+            Op::Take,
+            Op::ArrayEmpty,
+            Op::ArrayAppend,
+            Op::ArrayRepeat,
+            Op::Index,
+            Op::SetIndex,
+            Op::Slice,
+            Op::Len,
+            Op::RawAddress,
+            Op::RefToRaw,
+            Op::RawRead,
+            Op::RawWrite,
+            Op::UnsafeEnter,
+            Op::UnsafeExit,
+            Op::EnumStart,
+            Op::EnumAppend,
+            Op::Discriminant,
+            Op::Payload,
+            Op::CallArg,
+            Op::CapabilityValue,
+            Op::NewtypePack,
             Op::NewtypeField,
         ];
         OPS.get(usize::from(byte)).copied()
@@ -507,9 +572,18 @@ impl Op {
             Self::Branch => &[Value, Arg::Target, Arg::Target],
             Self::Param => &[Arg::Param],
             Self::EnumStart => &[Immediate],
-            Self::Load | Self::Address | Self::Drop | Self::Live | Self::Dead
-            | Self::Take | Self::Len | Self::RawAddress => &[Arg::Place],
-            Self::Neg | Self::Not | Self::Read | Self::Return
+            Self::Load
+            | Self::Address
+            | Self::Drop
+            | Self::Live
+            | Self::Dead
+            | Self::Take
+            | Self::Len
+            | Self::RawAddress => &[Arg::Place],
+            Self::Neg
+            | Self::Not
+            | Self::Read
+            | Self::Return
             | Self::RefToRaw
             | Self::RawRead
             | Self::Discriminant
@@ -520,9 +594,20 @@ impl Op {
     }
 
     fn produces_value(self) -> bool {
-        !self.terminator() && !matches!(self,
-            Self::Nop | Self::Store | Self::Write | Self::Drop | Self::Live | Self::Dead
-            | Self::SetIndex | Self::RawWrite | Self::UnsafeEnter | Self::UnsafeExit)
+        !self.terminator()
+            && !matches!(
+                self,
+                Self::Nop
+                    | Self::Store
+                    | Self::Write
+                    | Self::Drop
+                    | Self::Live
+                    | Self::Dead
+                    | Self::SetIndex
+                    | Self::RawWrite
+                    | Self::UnsafeEnter
+                    | Self::UnsafeExit
+            )
     }
 
     fn terminator(self) -> bool {
@@ -596,7 +681,11 @@ pub struct OpenAirRecord<'a> {
     places: &'a [PlaceRecord],
 }
 
-fn stage_b_layout(bytes: &[u8], root: &Verified<AirRecord>, lir: &Verified<LirMetaRecord>) -> Option<()> {
+fn stage_b_layout(
+    bytes: &[u8],
+    root: &Verified<AirRecord>,
+    lir: &Verified<LirMetaRecord>,
+) -> Option<()> {
     let mut layout = Layout::new(Some(bytes));
     layout.slice(field!(root, AirRecord, ops))?;
     layout.slice(field!(root, AirRecord, flags))?;
@@ -619,7 +708,8 @@ pub(super) fn open_stage_b_record(bytes: &[u8]) -> Result<OpenAirRecord<'_>, Air
     }
     let root = blaze_format::open::<AirRecord>(bytes).map_err(AirRecordError::Format)?;
     let required = record_flags::STAGE_B | record_flags::DROP_ELABORATED;
-    if root.magic != BZAIR_MAGIC || root.version != BZAIR_VERSION
+    if root.magic != BZAIR_MAGIC
+        || root.version != BZAIR_VERSION
         || root.record_flags != required
         || root.reserved != 0
     {
@@ -632,7 +722,8 @@ pub(super) fn open_stage_b_record(bytes: &[u8]) -> Result<OpenAirRecord<'_>, Air
     {
         return Err(AirRecordError::Invalid("item metadata"));
     }
-    let lir = field!(root, AirRecord, lir).target()
+    let lir = field!(root, AirRecord, lir)
+        .target()
         .ok_or_else(|| AirRecordError::Invalid("LIR metadata"))?;
     stage_b_layout(bytes, root, lir).ok_or(AirRecordError::Invalid("layout"))?;
     let tables = LirMetaRecord::view(lir);
@@ -666,9 +757,15 @@ impl OpenAirRecord<'_> {
     fn check_wire(&self, return_ty: u64) -> Result<(), AirRecordError> {
         let count = self.ops.len();
         if count == 0
-            || [self.flags.len(), self.tys.len(), self.data.len(), self.attrs.len(), self.locs.len()]
-                .iter()
-                .any(|&len| len != count)
+            || [
+                self.flags.len(),
+                self.tys.len(),
+                self.data.len(),
+                self.attrs.len(),
+                self.locs.len(),
+            ]
+            .iter()
+            .any(|&len| len != count)
             || self.block_starts.len() > count
             || self.block_starts.len() != self.block_kinds.len()
             || self.block_starts.first() != Some(&0)
@@ -695,7 +792,8 @@ impl OpenAirRecord<'_> {
             let end = self.block_starts.get(block + 1).copied().map_or(count, |id| id as usize);
             for inst in start..end {
                 let &byte = self.ops.get(inst).ok_or(AirRecordError::Invalid("column lengths"))?;
-                let op = Op::from_byte(byte).filter(|_| byte < 0x80)
+                let op = Op::from_byte(byte)
+                    .filter(|_| byte < 0x80)
                     .ok_or_else(|| AirRecordError::Invalid("opcode"))?;
                 if op.terminator() != (inst + 1 == end) {
                     return Err(AirRecordError::Invalid("block terminator"));
@@ -707,10 +805,16 @@ impl OpenAirRecord<'_> {
                     return Err(AirRecordError::Invalid("instruction operands"));
                 }
                 let schema = op.operands();
-                let next = offset.checked_add(schema.len()).ok_or(AirRecordError::Invalid("operand extent"))?;
-                let args = self.extra.get(offset..next).ok_or(AirRecordError::Invalid("operand extent"))?;
+                let next = offset
+                    .checked_add(schema.len())
+                    .ok_or(AirRecordError::Invalid("operand extent"))?;
+                let args = self
+                    .extra
+                    .get(offset..next)
+                    .ok_or(AirRecordError::Invalid("operand extent"))?;
                 offset = next;
-                let &ty_word = self.tys.get(inst).ok_or(AirRecordError::Invalid("column lengths"))?;
+                let &ty_word =
+                    self.tys.get(inst).ok_or(AirRecordError::Invalid("column lengths"))?;
                 let ty = decode_ty(ty_word)?;
                 if !op.produces_value() && ty != Ty::Unit {
                     return Err(AirRecordError::Invalid("instruction type"));
@@ -725,10 +829,17 @@ impl OpenAirRecord<'_> {
                         // Block order need not be dominance order. Only within
                         // this block must the defining instruction precede use.
                         Arg::Value => {
-                            let &source = self.tys.get(index)
+                            let &source = self
+                                .tys
+                                .get(index)
                                 .ok_or(AirRecordError::Invalid("instruction reference"))?;
                             !(inst..end).contains(&index)
-                                && self.ops.get(index).copied().and_then(Op::from_byte).is_some_and(Op::produces_value)
+                                && self
+                                    .ops
+                                    .get(index)
+                                    .copied()
+                                    .and_then(Op::from_byte)
+                                    .is_some_and(Op::produces_value)
                                 && (op != Op::Return || source == return_ty)
                                 && (op != Op::Branch || decode_ty(source)? == Ty::Bool)
                         }
@@ -754,7 +865,8 @@ mod tests {
     use super::super::{AirBodyRecordError, AirLirMeta, AirRecordView, open_air_record};
     use super::{
         AirRecord, AirRecordError, FormatError, Head, ItemMetadata, Layout, LirMetaRecord,
-        OpenAirRecord, PlaceRecord, Placed, Rel, STAGE_B_SCHEMA, Writer, offset_of, open_stage_b_record,
+        OpenAirRecord, PlaceRecord, Placed, Rel, STAGE_B_SCHEMA, Writer, offset_of,
+        open_stage_b_record,
     };
     use blaze_format::{Header, Own, WriterOpts};
 
@@ -796,10 +908,12 @@ mod tests {
     }
 
     #[test]
-    fn previous_stage_b_layout_requires_valid_wire_columns() -> Result<(), core::num::TryFromIntError> {
+    fn previous_stage_b_layout_requires_valid_wire_columns()
+    -> Result<(), core::num::TryFromIntError> {
         // The v2 identity function: Param(0), Return(0). Keep the persisted tags
         // literal so moving or renumbering an opcode cannot update this fixture.
-        let mut out = Writer::new(WriterOpts { schema: STAGE_B_SCHEMA, alloc: Own, capacity: None });
+        let mut out =
+            Writer::new(WriterOpts { schema: STAGE_B_SCHEMA, alloc: Own, capacity: None });
         let ops = Placed::push(&mut out, &[2u8, 28]);
         let flags = Placed::push(&mut out, &[0u8, 0]);
         let tys = Placed::push(&mut out, &[1u64, 0]);
@@ -809,7 +923,10 @@ mod tests {
         let locs = Placed::push(&mut out, &[0u32, 0]);
         let starts = Placed::push(&mut out, &[0u32]);
         let kinds = Placed::push(&mut out, &[0u8]);
-        let places = Placed::push(&mut out, &[PlaceRecord { ty: 1, drop_id: 0, flags: 0, reserved: [0; 3] }]);
+        let places = Placed::push(
+            &mut out,
+            &[PlaceRecord { ty: 1, drop_id: 0, flags: 0, reserved: [0; 3] }],
+        );
         let params = Placed::push(&mut out, &[1u64]);
         let tables = AirLirMeta::new(Head::default());
         let lir = LirMetaRecord::write(&mut out, tables.view());
@@ -863,14 +980,20 @@ mod tests {
             let byte = usize::try_from(offset)?;
             let saved = bytes[byte];
             bytes[byte] = value;
-            assert!(matches!(
-                open_air_record(&bytes),
-                Err(AirBodyRecordError::StageB(AirRecordError::Invalid(found))) if found == reason
-            ), "corrupt byte {byte} should fail validation of {reason}");
+            assert!(
+                matches!(
+                    open_air_record(&bytes),
+                    Err(AirBodyRecordError::StageB(AirRecordError::Invalid(found))) if found == reason
+                ),
+                "corrupt byte {byte} should fail validation of {reason}"
+            );
             bytes[byte] = saved;
         }
         bytes[offset_of!(Header, schema)] ^= 1;
-        assert!(matches!(open_air_record(&bytes), Err(AirBodyRecordError::Format(FormatError::Schema { .. }))));
+        assert!(matches!(
+            open_air_record(&bytes),
+            Err(AirBodyRecordError::Format(FormatError::Schema { .. }))
+        ));
         bytes[offset_of!(Header, schema)] ^= 1;
         // Even when the outer length is self-consistent, extra blocks are not padding.
         bytes.extend_from_slice(&[0; blaze_format::ALIGN]);

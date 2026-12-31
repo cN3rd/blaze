@@ -43,14 +43,24 @@ static TEXTS: Texts = Texts(&[&[("/plain/lib.rs", PLAIN)], &[("/macros/lib.rs", 
 
 fn resolved(proc_macro: bool) -> (Names<'static>, [CrateInput<'static>; 2]) {
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro,
+    };
     let crates = [input("plain", "/plain/lib.rs", &[]), CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, crate::tests::retained()).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names =
+        resolve_crates(&crates, Sysroot::default(), &TEXTS, &Serial, crate::tests::retained())
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     (names, crates)
 }
 
 /// The text of the item keyed `key` in crate `krate`, if it has one.
-fn text_of(names: &Names<'static>, krate: usize, key: blaze_ids::id::ItemKey) -> Option<(Option<&'static str>, &'static str)> {
+fn text_of(
+    names: &Names<'static>,
+    krate: usize,
+    key: blaze_ids::id::ItemKey,
+) -> Option<(Option<&'static str>, &'static str)> {
     names.krate(krate).tables.texts.get(&key).map(|(t, _)| (t.name, t.text))
 }
 
@@ -68,26 +78,47 @@ fn a_proc_macro_crate_lists_its_macros_in_one_unnamed_static() {
     let (names, crates) = resolved(true);
     let notes = || format!("notes {:?}", names.notes(1));
     let key = proc_macro_decls_key(crates[1].key);
-    let (name, text) = text_of(&names, 1, key).unwrap_or_else(|| panic!("the macro crate has no `_DECLS` under its key: {}", notes()));
+    let (name, text) = text_of(&names, 1, key)
+        .unwrap_or_else(|| panic!("the macro crate has no `_DECLS` under its key: {}", notes()));
     assert_eq!(name, Some(PROC_MACRO_DECLS));
-    assert!(text.starts_with("#[rustc_proc_macro_decls]"), "the static keeps rustc's attribute: {text}");
+    assert!(
+        text.starts_with("#[rustc_proc_macro_decls]"),
+        "the static keeps rustc's attribute: {text}"
+    );
     assert!(text.contains("static _DECLS: &[::proc_macro::bridge::client::Client] = &["), "{text}");
     let client = "::proc_macro::bridge::client::Client::";
-    let wanted = [format!("{client}expand1(crate::derive_hello)"), format!("{client}expand2(crate::r#trace)"), format!("{client}expand1(crate::make)")];
-    let at: Vec<usize> = wanted.iter().map(|w| text.find(w.as_str()).unwrap_or_else(|| panic!("`{w}` in {text}"))).collect();
+    let wanted = [
+        format!("{client}expand1(crate::derive_hello)"),
+        format!("{client}expand2(crate::r#trace)"),
+        format!("{client}expand1(crate::make)"),
+    ];
+    let at: Vec<usize> = wanted
+        .iter()
+        .map(|w| text.find(w.as_str()).unwrap_or_else(|| panic!("`{w}` in {text}")))
+        .collect();
     assert!(at.windows(2).all(|w| w[0] < w[1]), "declaration order: {at:?} in {text}");
     assert_eq!(text.matches(client).count(), 3, "three macros, the plain fn in no list: {text}");
     // Bound to no name, as rustc's def-site `_DECLS`.
-    let bound = names.item_at(names.root(1), Namespace::Values, Written { kind: PathKind::Plain, segments: &["_DECLS"] });
+    let bound = names.item_at(
+        names.root(1),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["_DECLS"] },
+    );
     assert!(bound.is_err(), "`_DECLS` must not be nameable from the crate");
     // An ordinary crate has none.
-    assert!(text_of(&names, 0, proc_macro_decls_key(crates[0].key)).is_none(), "an ordinary crate made a harness");
+    assert!(
+        text_of(&names, 0, proc_macro_decls_key(crates[0].key)).is_none(),
+        "an ordinary crate made a harness"
+    );
     assert!(names.krate(0).tables.texts.values().all(|(t, _)| t.name != Some(PROC_MACRO_DECLS)));
     std::println!("harness of macros: {text}");
 
     // CONTROL: the cause removed, the item goes.
     let (plain, crates) = resolved(false);
-    assert!(text_of(&plain, 1, proc_macro_decls_key(crates[1].key)).is_none(), "a crate that is no proc-macro crate made a harness");
+    assert!(
+        text_of(&plain, 1, proc_macro_decls_key(crates[1].key)).is_none(),
+        "a crate that is no proc-macro crate made a harness"
+    );
 }
 
 /// Macro-generated `#[proc_macro*]` exports (like `derive_more-impl`'s `create_derive!`)
@@ -108,12 +139,18 @@ create_derive!(DerefMut, deref_mut_derive, deref_mut);
 "#;
     static EXP_TEXTS: Texts = Texts(&[&[("/macros/lib.rs", EXPANDED_MACROS)]]);
     let macros = input("macros", "/macros/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     let crates = [CrateInput { implicit, ..macros }];
-    let names = resolve_crates(&crates, Sysroot::default(), &EXP_TEXTS, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names =
+        resolve_crates(&crates, Sysroot::default(), &EXP_TEXTS, &Serial, crate::tests::retained())
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let key = proc_macro_decls_key(crates[0].key);
-    let (_, text) = text_of(&names, 0, key).expect("_DECLS must exist for macro-expanded proc-macro crate");
+    let (_, text) =
+        text_of(&names, 0, key).expect("_DECLS must exist for macro-expanded proc-macro crate");
     let exports = &names.krate(0).proc_exports;
     assert_eq!(exports.len(), 3, "expected 1 direct + 2 macro-expanded exports, got {exports:?}");
     assert_eq!(exports[0].macro_name, "direct_fn");
@@ -127,7 +164,9 @@ create_derive!(DerefMut, deref_mut_derive, deref_mut);
     let mut prev = 0usize;
     for entry in exports.iter() {
         let needle = format!("{client}expand1(crate::{})", entry.fn_name);
-        let pos = text.find(&needle).unwrap_or_else(|| panic!("`{needle}` missing from `_DECLS`: {text}"));
+        let pos = text
+            .find(&needle)
+            .unwrap_or_else(|| panic!("`{needle}` missing from `_DECLS`: {text}"));
         assert!(pos >= prev, "`_DECLS` order must match `proc_exports` order: {text}");
         prev = pos;
     }
@@ -180,10 +219,15 @@ pub fn __test_hygienically_mixed_into_bytes() {}
 #[proc_macro_derive(most_traits, attributes(zerocopy))]
 pub fn most_traits() {}
 "#;
-    static ZC_TEXTS: Texts = Texts(&[&[("/core/lib.rs", CORE)], &[("/zerocopy_derive/lib.rs", ZEROCOPY_DERIVE)]]);
+    static ZC_TEXTS: Texts =
+        Texts(&[&[("/core/lib.rs", CORE)], &[("/zerocopy_derive/lib.rs", ZEROCOPY_DERIVE)]]);
     let core_in = input("core", "/core/lib.rs", &[]);
     let zc_base = input("zerocopy_derive", "/zerocopy_derive/lib.rs", &[("core", 0)]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     let crates = [core_in, CrateInput { implicit, ..zc_base }];
     let sysroot = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
     let names = resolve_crates(&crates, sysroot, &ZC_TEXTS, &Serial, crate::tests::retained())
@@ -192,10 +236,18 @@ pub fn most_traits() {}
     let key = proc_macro_decls_key(crates[1].key);
     let (_, text) = text_of(&names, 1, key).expect("_DECLS must exist for zerocopy-derive pattern");
     let exports = &names.krate(1).proc_exports;
-    assert_eq!(exports.len(), 4, "expected 1 direct + 3 macro-expanded derives (no cfg-disabled export), got {exports:?}; notes {:?}", names.notes(1));
+    assert_eq!(
+        exports.len(),
+        4,
+        "expected 1 direct + 3 macro-expanded derives (no cfg-disabled export), got {exports:?}; notes {:?}",
+        names.notes(1)
+    );
     assert_eq!(exports[0].macro_name, "most_traits");
     assert_eq!(exports[0].fn_name, "most_traits");
-    assert_eq!(ProcAttr::helper_names(exports[0].helpers).collect::<Vec<_>>(), std::vec!["zerocopy"]);
+    assert_eq!(
+        ProcAttr::helper_names(exports[0].helpers).collect::<Vec<_>>(),
+        std::vec!["zerocopy"]
+    );
 
     let mut expanded: Vec<(&str, &str, Vec<&str>)> = exports[1..]
         .iter()
@@ -215,7 +267,9 @@ pub fn most_traits() {}
     let mut prev = 0usize;
     for entry in exports.iter() {
         let needle = format!("{client}expand1(crate::{})", entry.fn_name);
-        let pos = text.find(&needle).unwrap_or_else(|| panic!("`{needle}` missing from `_DECLS`: {text}"));
+        let pos = text
+            .find(&needle)
+            .unwrap_or_else(|| panic!("`{needle}` missing from `_DECLS`: {text}"));
         assert!(pos >= prev, "`_DECLS` order must match `proc_exports` order: {text}");
         prev = pos;
     }
@@ -244,20 +298,29 @@ create_derive!("display", fmt::display, Display, display_derive, display);
 "#;
     static DM_TEXTS: Texts = Texts(&[&[("/derive_more_impl/lib.rs", DERIVE_MORE_IMPL)]]);
     let base = input("derive_more_impl", "/derive_more_impl/lib.rs", &[]);
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let cfg: &[(&str, Option<&str>)] = &[
-        ("feature", Some("debug")),
-        ("feature", Some("constructor")),
-        ("feature", Some("deref")),
-    ];
-    let crates = [CrateInput { implicit, features: &["debug", "constructor", "deref"], cfg, ..base }];
-    let names = resolve_crates(&crates, Sysroot::default(), &DM_TEXTS, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let cfg: &[(&str, Option<&str>)] =
+        &[("feature", Some("debug")), ("feature", Some("constructor")), ("feature", Some("deref"))];
+    let crates =
+        [CrateInput { implicit, features: &["debug", "constructor", "deref"], cfg, ..base }];
+    let names =
+        resolve_crates(&crates, Sysroot::default(), &DM_TEXTS, &Serial, crate::tests::retained())
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let key = proc_macro_decls_key(crates[0].key);
-    let (_, text) = text_of(&names, 0, key).expect("_DECLS must exist for derive_more-impl pattern");
+    let (_, text) =
+        text_of(&names, 0, key).expect("_DECLS must exist for derive_more-impl pattern");
     let exports = &names.krate(0).proc_exports;
-    assert_eq!(exports.len(), 3, "expected only enabled features (Constructor, Debug, Deref), got {exports:?}; notes {:?}", names.notes(0));
+    assert_eq!(
+        exports.len(),
+        3,
+        "expected only enabled features (Constructor, Debug, Deref), got {exports:?}; notes {:?}",
+        names.notes(0)
+    );
     let mut got: Vec<(&str, &str, Vec<&str>)> = exports
         .iter()
         .map(|e| (e.macro_name, e.fn_name, ProcAttr::helper_names(e.helpers).collect()))
@@ -272,11 +335,17 @@ create_derive!("display", fmt::display, Display, display_derive, display);
         ]
     );
     let client = "::proc_macro::bridge::client::Client::";
-    assert_eq!(text.matches(client).count(), 3, "_DECLS must contain all 3 enabled entries: {text}");
+    assert_eq!(
+        text.matches(client).count(),
+        3,
+        "_DECLS must contain all 3 enabled entries: {text}"
+    );
     let mut prev = 0usize;
     for entry in exports.iter() {
         let needle = format!("{client}expand1(crate::{})", entry.fn_name);
-        let pos = text.find(&needle).unwrap_or_else(|| panic!("`{needle}` missing from `_DECLS`: {text}"));
+        let pos = text
+            .find(&needle)
+            .unwrap_or_else(|| panic!("`{needle}` missing from `_DECLS`: {text}"));
         assert!(pos >= prev, "`_DECLS` order must match `proc_exports` order: {text}");
         prev = pos;
     }
@@ -300,11 +369,8 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
         ("target_family", Some("unix")),
         ("unix", None),
     ];
-    let macros_native = CrateInput {
-        implicit,
-        cfg: native_cfg,
-        ..input("macros", "/macros/lib.rs", &[])
-    };
+    let macros_native =
+        CrateInput { implicit, cfg: native_cfg, ..input("macros", "/macros/lib.rs", &[]) };
     let native_crates = [input("plain", "/plain/lib.rs", &[]), macros_native];
     let native_names = resolve_crates(
         &native_crates,
@@ -323,7 +389,9 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
     assert_eq!(fn_name, Some(PROC_MACRO_DECLS_FN));
     assert!(fn_text.contains("#[unsafe(export_name = \"__blaze_pm_decls\")]"), "{fn_text}");
     assert!(
-        fn_text.contains("pub extern \"C\" fn __blaze_pm_decls() -> *const ::proc_macro::bridge::client::Client"),
+        fn_text.contains(
+            "pub extern \"C\" fn __blaze_pm_decls() -> *const ::proc_macro::bridge::client::Client"
+        ),
         "{fn_text}"
     );
     let client = "::proc_macro::bridge::client::Client::";
@@ -367,11 +435,8 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
         ("target_family", Some("wasm")),
     ];
     for (arch, wasm_cfg) in [("wasm64", WASM64_CFG), ("wasm32", WASM32_CFG)] {
-        let macros_wasm = CrateInput {
-            implicit,
-            cfg: wasm_cfg,
-            ..input("macros", "/macros/lib.rs", &[])
-        };
+        let macros_wasm =
+            CrateInput { implicit, cfg: wasm_cfg, ..input("macros", "/macros/lib.rs", &[]) };
         let wasm_crates = [input("plain", "/plain/lib.rs", &[]), macros_wasm];
         let wasm_names = resolve_crates(
             &wasm_crates,
@@ -382,7 +447,10 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
         )
         .unwrap_or_else(|e| panic!("resolve_crates {arch}: {e}"));
         let k = wasm_crates[1].key;
-        assert!(text_of(&wasm_names, 1, proc_macro_decls_key(k)).is_some(), "{arch} keeps `_DECLS`");
+        assert!(
+            text_of(&wasm_names, 1, proc_macro_decls_key(k)).is_some(),
+            "{arch} keeps `_DECLS`"
+        );
         assert!(
             text_of(&wasm_names, 1, proc_macro_decls_fn_key(k)).is_none(),
             "{arch} must NOT emit `__blaze_pm_decls`"
@@ -396,11 +464,8 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
     // 3. Empty proc-macro crate (0 macros): valid empty slice and `0usize`.
     const EMPTY_PM: &str = "#![no_core]\npub fn helper() {}\n";
     static EMPTY_TEXTS: Texts = Texts(&[&[("/empty/lib.rs", EMPTY_PM)]]);
-    let empty_crates = [CrateInput {
-        implicit,
-        cfg: native_cfg,
-        ..input("empty_pm", "/empty/lib.rs", &[])
-    }];
+    let empty_crates =
+        [CrateInput { implicit, cfg: native_cfg, ..input("empty_pm", "/empty/lib.rs", &[]) }];
     let empty_names = resolve_crates(
         &empty_crates,
         Sysroot::default(),
@@ -410,8 +475,13 @@ fn link_time_decls_accessors_emit_on_native_and_stay_gated_off_on_wasm() {
     )
     .unwrap_or_else(|e| panic!("resolve_crates empty: {e}"));
     let ek = empty_crates[0].key;
-    let (_, empty_fn) = text_of(&empty_names, 0, proc_macro_decls_fn_key(ek)).expect("empty decls fn");
-    let (_, empty_len) = text_of(&empty_names, 0, proc_macro_decls_len_fn_key(ek)).expect("empty decls len fn");
-    assert!(empty_fn.contains("static DECLS: &[::proc_macro::bridge::client::Client] = &[];"), "{empty_fn}");
+    let (_, empty_fn) =
+        text_of(&empty_names, 0, proc_macro_decls_fn_key(ek)).expect("empty decls fn");
+    let (_, empty_len) =
+        text_of(&empty_names, 0, proc_macro_decls_len_fn_key(ek)).expect("empty decls len fn");
+    assert!(
+        empty_fn.contains("static DECLS: &[::proc_macro::bridge::client::Client] = &[];"),
+        "{empty_fn}"
+    );
     assert!(empty_len.contains("0usize"), "{empty_len}");
 }

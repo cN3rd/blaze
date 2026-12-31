@@ -5,7 +5,9 @@
 use blaze_run::InstanceKey;
 use blaze_tier::{Arch, InlineFrame, OUTERMOST, Position};
 
-use super::{Code, Jit, JitError, JitError::Taken, Line, Lines, Located, chain, descriptor_now, object};
+use super::{
+    Code, Jit, JitError, JitError::Taken, Line, Lines, Located, chain, descriptor_now, object,
+};
 
 fn read_u64(bytes: &[u8], at: &mut usize) -> u64 {
     let mut input = &bytes[*at..];
@@ -81,7 +83,10 @@ fn section<'o>(obj: &'o [u8], name: &[u8]) -> (&'o [u8], u64, u32) {
     for i in 0..count {
         let header = shoff + 64 * i;
         if cstr(obj, names_at + (u32_at(obj, header) as usize)) == name {
-            let (offset, size) = (usize::from_ne_bytes(u64_at(obj, header + 24).to_ne_bytes()), usize::from_ne_bytes(u64_at(obj, header + 32).to_ne_bytes()));
+            let (offset, size) = (
+                usize::from_ne_bytes(u64_at(obj, header + 24).to_ne_bytes()),
+                usize::from_ne_bytes(u64_at(obj, header + 32).to_ne_bytes()),
+            );
             let kind = u32_at(obj, header + 4);
             let bytes = if kind == 8 { &obj[0..0] } else { &obj[offset..offset + size] };
             return (bytes, u64_at(obj, header + 16), kind);
@@ -127,7 +132,12 @@ fn run_unit<'o>(line: &'o [u8], unit: usize, out: &mut Vec<Read<'o>>) -> usize {
                 }
                 at += len;
             }
-            1 => out.push((address, files.as_slice()[usize::from_ne_bytes(file.to_ne_bytes()) - 1], row, column)),
+            1 => out.push((
+                address,
+                files.as_slice()[usize::from_ne_bytes(file.to_ne_bytes()) - 1],
+                row,
+                column,
+            )),
             2 => address += read_u64(line, &mut at),
             3 => row += read_i64(line, &mut at),
             4 => file = read_u64(line, &mut at),
@@ -151,23 +161,50 @@ fn the_object_names_symbols_and_lines() {
         let first = [pos(0, OUTERMOST, 0), pos(8, 0, 20), pos(16, OUTERMOST, 33)];
         let second = [pos(0, OUTERMOST, 0)];
         let batch = [
-            Code { at: 0x1000, len: 32, instance: A, name: b"alpha", positions: &first, frames: &frames },
-            Code { at: 0x1100, len: 8, instance: A, name: b"beta", positions: &second, frames: &[] },
+            Code {
+                at: 0x1000,
+                len: 32,
+                instance: A,
+                name: b"alpha",
+                positions: &first,
+                frames: &frames,
+            },
+            Code {
+                at: 0x1100,
+                len: 8,
+                instance: A,
+                name: b"beta",
+                positions: &second,
+                frames: &[],
+            },
         ];
         let obj = object(&batch, Arch::Arm64, &Texts).expect("the object");
         let obj = obj.as_slice();
         assert_eq!(&obj[..4], b"\x7fELF");
-        assert_eq!((obj[4], obj[5], u16_at(obj, 16), u16_at(obj, 18)), (2, 1, 2, 183), "ELF64 little-endian ET_EXEC for AArch64");
+        assert_eq!(
+            (obj[4], obj[5], u16_at(obj, 16), u16_at(obj, 18)),
+            (2, 1, 2, 183),
+            "ELF64 little-endian ET_EXEC for AArch64"
+        );
 
         let (_, text_at, text_kind) = section(obj, b".text");
-        assert_eq!((text_at, text_kind), (0x1000, 8), "a NOBITS .text at the batch's first address");
+        assert_eq!(
+            (text_at, text_kind),
+            (0x1000, 8),
+            "a NOBITS .text at the batch's first address"
+        );
         let (symtab, _, _) = section(obj, b".symtab");
         let (strtab, _, _) = section(obj, b".strtab");
         assert_eq!(symtab.len(), 3 * 24, "the null symbol and one a function");
-        for (i, (name, at, len)) in [(&b"alpha"[..], 0x1000u64, 32u64), (&b"beta"[..], 0x1100, 8)].into_iter().enumerate() {
+        for (i, (name, at, len)) in
+            [(&b"alpha"[..], 0x1000u64, 32u64), (&b"beta"[..], 0x1100, 8)].into_iter().enumerate()
+        {
             let sym = &symtab[24 * (i + 1)..];
             assert_eq!(cstr(strtab, u32_at(sym, 0) as usize), name);
-            assert_eq!((sym[4], u16_at(sym, 6), u64_at(sym, 8), u64_at(sym, 16)), (0x12, 1, at, len));
+            assert_eq!(
+                (sym[4], u16_at(sym, 6), u64_at(sym, 8), u64_at(sym, 16)),
+                (0x12, 1, at, len)
+            );
         }
 
         let (line, _, _) = section(obj, b".debug_line");
@@ -189,7 +226,14 @@ fn the_object_names_symbols_and_lines() {
         let again = object(&batch, Arch::Arm64, &Texts).expect("again");
         assert_eq!(obj, again.as_slice(), "deterministic");
 
-        let unknown = [Code { at: 0x1000, len: 4, instance: UNKNOWN, name: b"gamma", positions: &second, frames: &[] }];
+        let unknown = [Code {
+            at: 0x1000,
+            len: 4,
+            instance: UNKNOWN,
+            name: b"gamma",
+            positions: &second,
+            frames: &[],
+        }];
         assert_eq!(
             object(&unknown, Arch::Arm64, &Texts).err(),
             Some(JitError::NoLine { instance: UNKNOWN, offset: 0 }),
@@ -213,8 +257,18 @@ fn an_inline_chain_names_spliced_bodies() {
         InlineFrame { parent: OUTERMOST, instance: B, call_lo: 12, call_hi: 15 },
         InlineFrame { parent: 0, instance: C, call_lo: 40, call_hi: 44 },
     ];
-    let positions = [Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi: 5 }, Position { at: 8, frame: 1, span_lo: 50, span_hi: 60 }];
-    let code = Code { at: 0x4000, len: 16, instance: A, name: b"alpha", positions: &positions, frames: &frames };
+    let positions = [
+        Position { at: 0, frame: OUTERMOST, span_lo: 0, span_hi: 5 },
+        Position { at: 8, frame: 1, span_lo: 50, span_hi: 60 },
+    ];
+    let code = Code {
+        at: 0x4000,
+        len: 16,
+        instance: A,
+        name: b"alpha",
+        positions: &positions,
+        frames: &frames,
+    };
     {
         let mut out = Vec::new();
         chain(&code, 9, &mut out).expect("the chain");
@@ -226,13 +280,26 @@ fn an_inline_chain_names_spliced_bodies() {
         assert_eq!(out.as_slice(), &want[..]);
         out.clear();
         chain(&code, 3, &mut out).expect("the outer body");
-        assert_eq!(out.as_slice(), &[Located { instance: A, span_lo: 0, span_hi: 5, inlined: false }][..]);
+        assert_eq!(
+            out.as_slice(),
+            &[Located { instance: A, span_lo: 0, span_hi: 5, inlined: false }][..]
+        );
 
         let cycle = [InlineFrame { parent: 0, instance: B, call_lo: 1, call_hi: 2 }];
-        let looped = Code { frames: &cycle, positions: &[Position { at: 0, frame: 0, span_lo: 0, span_hi: 1 }], ..code };
+        let looped = Code {
+            frames: &cycle,
+            positions: &[Position { at: 0, frame: 0, span_lo: 0, span_hi: 1 }],
+            ..code
+        };
         out.clear();
-        assert_eq!(chain(&looped, 0, &mut out), Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 }));
-        let late = Code { positions: &[Position { at: 4, frame: OUTERMOST, span_lo: 0, span_hi: 1 }], ..code };
+        assert_eq!(
+            chain(&looped, 0, &mut out),
+            Err(JitError::ParentAfterChild { at: 0x4000, frame: 0, parent: 0 })
+        );
+        let late = Code {
+            positions: &[Position { at: 4, frame: OUTERMOST, span_lo: 0, span_hi: 1 }],
+            ..code
+        };
         assert_eq!(chain(&late, 2, &mut out), Err(JitError::NoPosition { at: 0x4000, offset: 2 }));
     }
     println!("jit_debug: an inline chain names spliced bodies");
@@ -253,9 +320,7 @@ fn the_descriptor_lists_what_is_registered() {
         let one_at = one.as_ptr();
         let first = jit.register(one).expect("register one");
         assert_eq!(descriptor_now(), (one_at, 10, super::JIT_REGISTER_FN));
-        let second = {
-            jit.register(<[_]>::to_vec(b"two")).expect("register two")
-        };
+        let second = { jit.register(<[_]>::to_vec(b"two")).expect("register two") };
         assert_eq!(second._object.as_slice(), b"two");
         let two_at = second._object.as_slice().as_ptr();
         assert_eq!(descriptor_now(), (two_at, 3, super::JIT_REGISTER_FN));

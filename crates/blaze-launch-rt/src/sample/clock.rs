@@ -29,14 +29,20 @@ impl Clock for Monotonic {
     fn sleep_until_ns(&self, until_ns: u64) -> Result<(), SampleError> {
         let now = self.now_ns()?;
         let Some(wait) = until_ns.checked_sub(now) else { return Ok(()) };
-        let span = Timespec::try_from(core::time::Duration::from_nanos(wait))
-            .map_err(|_| SampleError::Kernel { call: "nanosleep", code: rustix::io::Errno::INVAL.raw_os_error(), thread: u32::MAX })?;
+        let span = Timespec::try_from(core::time::Duration::from_nanos(wait)).map_err(|_| {
+            SampleError::Kernel {
+                call: "nanosleep",
+                code: rustix::io::Errno::INVAL.raw_os_error(),
+                thread: u32::MAX,
+            }
+        })?;
         match nanosleep(&span) {
             NanosleepRelativeResult::Ok | NanosleepRelativeResult::Interrupted(_) => Ok(()),
             NanosleepRelativeResult::Err(error) => Err(SampleError::Kernel {
-                call: "nanosleep", code: error.raw_os_error(), thread: u32::MAX,
+                call: "nanosleep",
+                code: error.raw_os_error(),
+                thread: u32::MAX,
             }),
         }
     }
 }
-

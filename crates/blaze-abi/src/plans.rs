@@ -1,6 +1,10 @@
 //! AArch64 argument placement shared by both instruction selectors.
 
-use blaze_lir::{Ty, func::{ParamFactsRec, ParamKind, ParamRec}, ty::Form};
+use blaze_lir::{
+    Ty,
+    func::{ParamFactsRec, ParamKind, ParamRec},
+    ty::Form,
+};
 use blaze_tier::Os;
 
 use super::abi::{INTERNAL_FAST_FP_ARGS, INTERNAL_FAST_GPR_ARGS, take_arg_gpr};
@@ -79,11 +83,8 @@ impl StackArgCursor {
         let slot = FpAbiTarget::Aapcs64 { apple }.stack_slot(natural(ty)?);
         let off = align_up_u32(self.next, slot)?;
         self.next = off.checked_add(slot)?;
-        let access = if ty == Ty::PTR || (!apple && is_scalar_int_or_ptr(ty)) {
-            Ty::I64
-        } else {
-            ty
-        };
+        let access =
+            if ty == Ty::PTR || (!apple && is_scalar_int_or_ptr(ty)) { Ty::I64 } else { ty };
         Some((off, access))
     }
 
@@ -129,7 +130,9 @@ impl ArgumentPlan {
         for ret in rets {
             match ParamKind::from_byte(ret.kind) {
                 Some(ParamKind::Value) => {}
-                Some(ParamKind::Byval | ParamKind::Sret) | None => return Err(ArgumentReject::InvalidReturn),
+                Some(ParamKind::Byval | ParamKind::Sret) | None => {
+                    return Err(ArgumentReject::InvalidReturn);
+                }
             }
         }
         Ok(())
@@ -232,7 +235,9 @@ impl AbiWalk {
     }
 
     pub fn next_param(
-        &mut self, p: &ParamRec, facts: &[ParamFactsRec],
+        &mut self,
+        p: &ParamRec,
+        facts: &[ParamFactsRec],
     ) -> Result<ArgumentPlan, ArgumentReject> {
         let ty = Ty(p.ty);
         match ParamKind::from_byte(p.kind).ok_or(ArgumentReject::InvalidKind)? {
@@ -258,7 +263,8 @@ impl AbiWalk {
                     return Err(ArgumentReject::Overaligned);
                 }
                 let spec = ByvalSpec { size: row.size, align: 1u32 << row.align };
-                let offset = align_up_u32(self.byval_bytes.unwrap_or(0), spec.align).ok_or(ArgumentReject::CopyOverflow)?;
+                let offset = align_up_u32(self.byval_bytes.unwrap_or(0), spec.align)
+                    .ok_or(ArgumentReject::CopyOverflow)?;
                 let end = offset.checked_add(spec.size).ok_or(ArgumentReject::CopyOverflow)?;
                 let loc = self.next_arg(ty).ok_or(ArgumentReject::Placement)?;
                 self.byval_bytes = Some(end);
@@ -274,11 +280,8 @@ impl AbiWalk {
     fn next_arg(&mut self, ty: Ty) -> Option<AbiLoc> {
         let internal_fast = self.flags & Self::INTERNAL_FAST != 0;
         if ty == Ty::I128 || is_scalar_int_or_ptr(ty) {
-            let cap = if internal_fast {
-                u8::try_from(INTERNAL_FAST_GPR_ARGS.len()).ok()?
-            } else {
-                8
-            };
+            let cap =
+                if internal_fast { u8::try_from(INTERNAL_FAST_GPR_ARGS.len()).ok()? } else { 8 };
             let even_pair = !internal_fast && self.os != Os::MacOs;
             let mut next = self.next_gpr;
             let loc = match take_arg_gpr(&mut next, cap, ty, even_pair) {
@@ -286,12 +289,18 @@ impl AbiWalk {
                 Some((reg, None)) => AbiLoc::Gpr(reg),
                 None => {
                     let (off, access) = self.stack.place(ty, self.os)?;
-                    if ty == Ty::I128 { AbiLoc::Stack128 { off } } else { AbiLoc::Stack { off, access } }
+                    if ty == Ty::I128 {
+                        AbiLoc::Stack128 { off }
+                    } else {
+                        AbiLoc::Stack { off, access }
+                    }
                 }
             };
             self.next_gpr = next;
             Some(loc)
-        } else if is_scalar_fp(ty) || (ty.form() == Form::Vector && ty.bits(64) <= 128 && ty.lanes() <= 16) {
+        } else if is_scalar_fp(ty)
+            || (ty.form() == Form::Vector && ty.bits(64) <= 128 && ty.lanes() <= 16)
+        {
             // Direct selection also admits short vectors. They share the FP bank.
             let cap = if internal_fast { INTERNAL_FAST_FP_ARGS.len() } else { 8 };
             let idx = usize::from(self.next_fp);
@@ -303,11 +312,11 @@ impl AbiWalk {
                 let (off, access) = self.stack.place(Ty::I128, self.os)?;
                 return Some(AbiLoc::Stack { off, access });
             }
-            let (off, access) = self.stack.place(if ty.is_vector() { Ty::F64 } else { ty }, self.os)?;
+            let (off, access) =
+                self.stack.place(if ty.is_vector() { Ty::F64 } else { ty }, self.os)?;
             Some(AbiLoc::Stack { off, access })
         } else {
             None
         }
     }
 }
-

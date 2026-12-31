@@ -66,10 +66,18 @@ fn main() {}
 fn a_body_local_fn_checks_as_a_root() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/localroot/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "localroot", dir: "/localroot/", root: "/localroot/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "localroot",
+        dir: "/localroot/",
+        root: "/localroot/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -82,15 +90,32 @@ fn a_body_local_fn_checks_as_a_root() {
 
     // The enclosing body, lowered first as program.rs lowers an entry's enclosing bodies: its
     // local items are kept (locals.rs `Locals::keep`), each key filed with its kind.
-    let holder = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &["holder"] })
-        .ok()
-        .and_then(|f| f.whole(1))
-        .map(|d| d.key)
-        .unwrap_or_else(|| panic!("`holder` (written by `write_pair!`) from the crate root"));
-    store.ensure(&names, &mut front.keys, Want::Fn(holder)).unwrap_or_else(|e| panic!("holder's head: {e:?}"));
-    lower_fn(&names, prepared, &mut front.keys, &mut store, holder).unwrap_or_else(|e| panic!("holder's body: {e}"));
-    let rows = store.locals.body(checker_of(holder)).map(|b| b.rows.as_slice()).unwrap_or_else(|| panic!("holder's body keeps its local items"));
-    let local = |name: &str| rows.iter().find(|r| r.name == name && r.kind == LocalKind::Fn).map(|r| r.key).unwrap_or_else(|| panic!("`{name}` among holder's local fns"));
+    let holder = names::path(
+        &names,
+        names.root(0),
+        Namespace::Values,
+        Written { kind: PathKind::Plain, segments: &["holder"] },
+    )
+    .ok()
+    .and_then(|f| f.whole(1))
+    .map(|d| d.key)
+    .unwrap_or_else(|| panic!("`holder` (written by `write_pair!`) from the crate root"));
+    store
+        .ensure(&names, &mut front.keys, Want::Fn(holder))
+        .unwrap_or_else(|e| panic!("holder's head: {e:?}"));
+    lower_fn(&names, prepared, &mut front.keys, &mut store, holder)
+        .unwrap_or_else(|e| panic!("holder's body: {e}"));
+    let rows = store
+        .locals
+        .body(checker_of(holder))
+        .map(|b| b.rows.as_slice())
+        .unwrap_or_else(|| panic!("holder's body keeps its local items"));
+    let local = |name: &str| {
+        rows.iter()
+            .find(|r| r.name == name && r.kind == LocalKind::Fn)
+            .map(|r| r.key)
+            .unwrap_or_else(|| panic!("`{name}` among holder's local fns"))
+    };
     let (caller, answer) = (local("caller"), local("answer"));
 
     // What each key is, by the one classifier: a fn, never "no detail" or a variant.
@@ -103,15 +128,33 @@ fn a_body_local_fn_checks_as_a_root() {
     let answer_kind = format!("{answer_kind:?}");
 
     // `caller` checked as a root: its own head is NOT made first (the program's entry is not).
-    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, caller).unwrap_or_else(|e| panic!("caller's body: {e}"));
+    let body = lower_fn(&names, prepared, &mut front.keys, &mut store, caller)
+        .unwrap_or_else(|e| panic!("caller's body: {e}"));
     let view = body.lowered.view();
     let spell = crate::must_ok(Spelling::of(&view), "spelling");
     let scope = body.scope(&spell);
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let checked = check_body(&mut records, &body, &scope).map(|_| ()).map_err(|e| format!("{e:?}"));
 
-    assert!(caller_is_fn, "a body-local fn's key is a fn by the kind its body's lowering filed, not {caller_kind} (checked: {checked:?})");
+    assert!(
+        caller_is_fn,
+        "a body-local fn's key is a fn by the kind its body's lowering filed, not {caller_kind} (checked: {checked:?})"
+    );
     assert!(answer_is_fn, "the sibling body-local fn's key is a fn, not {answer_kind}");
-    assert_eq!(checked, Ok(()), "a body-local fn written by an expansion checks as a root, its sibling call typed");
-    println!("LOCAL ROOT: caller is a fn by its key (Fn), checked clean; answer is a fn by its key (Fn)");
+    assert_eq!(
+        checked,
+        Ok(()),
+        "a body-local fn written by an expansion checks as a root, its sibling call typed"
+    );
+    println!(
+        "LOCAL ROOT: caller is a fn by its key (Fn), checked clean; answer is a fn by its key (Fn)"
+    );
 }

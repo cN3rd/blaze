@@ -6,7 +6,6 @@
 //! resolution, and their items' extents a parse, so the caller's parse of the expansion (the
 //! same one a file's items come from) finds them.
 
-
 use crate::GuardedVec;
 
 use crate::{
@@ -16,9 +15,7 @@ use crate::{
 };
 
 /// The macro calls and definitions of `stream`, in order.
-pub fn find_calls(
-    stream: &TokenStream,
-) -> Result<GuardedVec<NestedCall>, StreamError> {
+pub fn find_calls(stream: &TokenStream) -> Result<GuardedVec<NestedCall>, StreamError> {
     {
         let mut found = GuardedVec::empty();
         visit_calls(stream, |call| {
@@ -224,7 +221,6 @@ mod tests {
 
     #[test]
     fn long_paths_keep_the_first_viable_start() {
-
         let mut source = Buf::new();
         for _ in 0..16_384 {
             source.push_str("a::");
@@ -245,7 +241,6 @@ mod tests {
 
     #[test]
     fn keywords_restart_paths_and_definitions_skip_their_bodies() {
-
         let stream = crate::ok(lex(
             "a::if::self::r#type!{} super!() a:::b![] c::macro_rules! m { hidden!() }",
             Edition::E2024,

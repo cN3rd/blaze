@@ -40,19 +40,44 @@ fn request(io: &TestWorld, jobs: HeadJobs) -> UnitCounts {
 fn a_crate_is_listed_once_a_request() {
     let rule = request(&one_crate(), HeadJobs::RULE);
     let l = rule.listings;
-    println!("listings {} for {} tasks (rule: {} crates, {} twice, {} asks)", l.made, rule.tasks, l.crates, l.twice, l.asks);
-    assert!(rule.tasks >= 10, "the fixture's head tasks ran: {} (expected at least its ten heads)", rule.tasks);
+    println!(
+        "listings {} for {} tasks (rule: {} crates, {} twice, {} asks)",
+        l.made, rule.tasks, l.crates, l.twice, l.asks
+    );
+    assert!(
+        rule.tasks >= 10,
+        "the fixture's head tasks ran: {} (expected at least its ten heads)",
+        rule.tasks
+    );
     assert!(l.crates >= 1, "the crate was listed into the table: {l:?}");
     assert_eq!(l.twice, 0, "one worker: no two jobs make a listing at once: {l:?}");
     assert_eq!(l.made, l.crates, "THE FLOOR: each listing made once a request: {l:?}");
-    assert!(l.made < rule.tasks, "a listing is not made a task: {} made for {} tasks", l.made, rule.tasks);
+    assert!(
+        l.made < rule.tasks,
+        "a listing is not made a task: {} made for {} tasks",
+        l.made,
+        rule.tasks
+    );
     assert_eq!(l.unequal + l.full, 0, "no listing refused: {l:?}");
 
     // CONTROL: the table taken away, each head task lists its crate itself.
-    let planted = request(&one_crate(), HeadJobs { listings: ListingsPlant::PerAsk, ..HeadJobs::RULE });
+    let planted =
+        request(&one_crate(), HeadJobs { listings: ListingsPlant::PerAsk, ..HeadJobs::RULE });
     let p = planted.listings;
-    println!("listings {} for {} tasks (control: {} crates, {} asks)", p.made, planted.tasks, p.crates, p.asks);
-    assert_eq!(planted.tasks, rule.tasks, "the plant changes no task: {} against {}", planted.tasks, rule.tasks);
+    println!(
+        "listings {} for {} tasks (control: {} crates, {} asks)",
+        p.made, planted.tasks, p.crates, p.asks
+    );
+    assert_eq!(
+        planted.tasks, rule.tasks,
+        "the plant changes no task: {} against {}",
+        planted.tasks, rule.tasks
+    );
     assert_eq!(p.crates, 0, "under the plant the table holds nothing: {p:?}");
-    assert!(p.made >= planted.tasks, "CONTROL: a listing a task, {} made for {} tasks", p.made, planted.tasks);
+    assert!(
+        p.made >= planted.tasks,
+        "CONTROL: a listing a task, {} made for {} tasks",
+        p.made,
+        planted.tasks
+    );
 }

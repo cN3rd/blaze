@@ -1,21 +1,21 @@
 //! Rebuild sparse rows from their runtime owners. A placeholder has a type, but none
 //! of the operations, adjustments or place information of the erased block.
 
-use hashbrown::HashMap;
 use alloc::vec::Vec;
+use hashbrown::HashMap;
 
 use super::Remap;
-use crate::error::table_alloc;
-use alloc::vec::Vec as Column;
 use crate::body::{BodyView, Expr};
 use crate::columns::{Checked, SigFrom, SupertraitOrigin, UsingPassMode};
 use crate::coroutine_id::CLOSURE_BASE;
 use crate::diag::{Because, Node, UnmetGoal};
+use crate::error::table_alloc;
 use crate::error::{CheckError, Limit, Malformed};
 use crate::ids::{ExprId, ItemKey, List, PatId};
 use crate::portable::{PNode, PTy, PTys, PortableTys};
 use crate::selected::Selected;
 use crate::world::{Needs, ReadList};
+use alloc::vec::Vec as Column;
 
 fn signature(map: &Remap, mut from: SigFrom) -> Result<SigFrom, CheckError> {
     match &mut from {
@@ -25,7 +25,10 @@ fn signature(map: &Remap, mut from: SigFrom) -> Result<SigFrom, CheckError> {
             *expr = map.operation(*expr)?.ok_or(CheckError::Malformed(Malformed::Expr(*expr)))?;
         }
         SigFrom::Supertrait { origin: SupertraitOrigin::Other, .. }
-        | SigFrom::Written | SigFrom::Inferred | SigFrom::Object | SigFrom::FnPtr => {}
+        | SigFrom::Written
+        | SigFrom::Inferred
+        | SigFrom::Object
+        | SigFrom::FnPtr => {}
     }
     Ok(from)
 }
@@ -59,7 +62,10 @@ impl Types<'_, '_> {
                     self.stack.push((at, true));
                     for &child in self.children.iter().rev() {
                         if child.0 >= at.0 {
-                            return Err(CheckError::Malformed(Malformed::TypeOrder { node: at.0, child: child.0 }));
+                            return Err(CheckError::Malformed(Malformed::TypeOrder {
+                                node: at.0,
+                                child: child.0,
+                            }));
                         }
                         self.stack.push((child, false));
                     }
@@ -75,24 +81,36 @@ impl Types<'_, '_> {
                         }
                     }
                     if let PNode::Future(ref mut block, ..) = node {
-                        *block = self.exprs.get(block.ix()).copied().flatten()
+                        *block = self
+                            .exprs
+                            .get(block.ix())
+                            .copied()
+                            .flatten()
                             .ok_or(CheckError::Malformed(Malformed::Expr(*block)))?;
                     }
                     if let PNode::Closure { owner, ref mut ordinal, .. } = node {
                         if owner == self.owner {
-                            *ordinal = self.closures.get((*ordinal) as usize).copied().flatten()
-                                .ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: at.0 }))?;
+                            *ordinal =
+                                self.closures.get((*ordinal) as usize).copied().flatten().ok_or(
+                                    CheckError::Malformed(Malformed::UnseenBodyType { node: at.0 }),
+                                )?;
                         }
                     }
                     if let PNode::Coroutine { owner, ref mut ordinal, .. } = node {
                         if owner == self.owner {
                             let new = if *ordinal >= CLOSURE_BASE {
-                                self.closures.get((*ordinal - CLOSURE_BASE) as usize).copied().flatten()
+                                self.closures
+                                    .get((*ordinal - CLOSURE_BASE) as usize)
+                                    .copied()
+                                    .flatten()
                                     .and_then(|n: u32| CLOSURE_BASE.checked_add(n))
                             } else {
                                 self.blocks.get((*ordinal) as usize).copied().flatten()
                             };
-                            *ordinal = new.ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: at.0 }))?;
+                            *ordinal =
+                                new.ok_or(CheckError::Malformed(Malformed::UnseenBodyType {
+                                    node: at.0,
+                                }))?;
                         }
                     }
                     let tag = self.src.record_defaults_tag(at);
@@ -104,7 +122,9 @@ impl Types<'_, '_> {
                 }
             }
         }
-        self.mapped.get(&root).copied()
+        self.mapped
+            .get(&root)
+            .copied()
             .ok_or(CheckError::Malformed(Malformed::UnseenBodyType { node: root.0 }))
     }
 
@@ -224,7 +244,10 @@ pub(super) fn compact<'a>(
                     let target = types.ty(target)?;
                     types.dst.try_adjusts.try_push((e, kind, target)).map_err(table_alloc)?;
                 }
-                types.ty(*checked.expr_ty.get(i).ok_or(CheckError::Malformed(Malformed::Expr(old)))?)?
+                types.ty(*checked
+                    .expr_ty
+                    .get(i)
+                    .ok_or(CheckError::Malformed(Malformed::Expr(old)))?)?
             };
             out.expr_ty.push(ty);
         }
@@ -232,8 +255,18 @@ pub(super) fn compact<'a>(
     for (i, pat) in map.pats.iter().enumerate() {
         if pat.is_some() {
             let old = PatId(crate::table_index(i)?);
-            out.pat_ty.push(types.ty(*checked.pat_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?);
-            out.local_ty.push(types.ty(*checked.local_ty.get(i).ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?);
+            out.pat_ty.push(
+                types.ty(*checked
+                    .pat_ty
+                    .get(i)
+                    .ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?,
+            );
+            out.local_ty.push(
+                types.ty(*checked
+                    .local_ty
+                    .get(i)
+                    .ok_or(CheckError::Malformed(Malformed::Pat(old)))?)?,
+            );
         }
     }
     for (&old, &kind, &ty) in checked.adjusts.iter() {
@@ -285,19 +318,27 @@ pub(super) fn compact<'a>(
         if let (Some(e), Some(p)) = (map.operation(old)?, map.pat(binding)?) {
             let new_start = crate::table_index(out.capture_projs.len())?;
             new_start.checked_add(len).ok_or(CheckError::Limit(Limit::Table))?;
-            let bad = CheckError::Malformed(Malformed::List { column: "capture_projs", start, len });
+            let bad =
+                CheckError::Malformed(Malformed::List { column: "capture_projs", start, len });
             let end = start.checked_add(len).ok_or(bad)?;
             for i in start..end {
-                let (&proj, &variant, &field, &after) = checked.capture_projs.get(i as usize).ok_or(bad)?;
-                out.capture_projs.try_push((proj, variant, field, types.ty(after)?)).map_err(table_alloc)?;
+                let (&proj, &variant, &field, &after) =
+                    checked.capture_projs.get(i as usize).ok_or(bad)?;
+                out.capture_projs
+                    .try_push((proj, variant, field, types.ty(after)?))
+                    .map_err(table_alloc)?;
             }
-            out.capture_places.try_push((e, p, new_start, len, kind, types.ty(ty)?)).map_err(table_alloc)?;
+            out.capture_places
+                .try_push((e, p, new_start, len, kind, types.ty(ty)?))
+                .map_err(table_alloc)?;
         }
     }
     for (&old, &kind, &sig, &env, &from) in checked.closures.iter() {
         if let Some(e) = map.operation(old)? {
             let env = env.map(|t: PTy| types.ty(t)).transpose()?;
-            out.closures.try_push((e, kind, types.ty(sig)?, env, signature(map, from)?)).map_err(table_alloc)?;
+            out.closures
+                .try_push((e, kind, types.ty(sig)?, env, signature(map, from)?))
+                .map_err(table_alloc)?;
         }
     }
     for &(key, ty) in checked.hidden.iter() {
@@ -377,7 +418,9 @@ pub(super) fn compact<'a>(
         if let Some(e) = map.operation(arg.call)? {
             arg.call = e;
             if !matches!(arg.pass, UsingPassMode::CanonicalDefault { .. }) {
-                arg.binding = map.pat(arg.binding)?.ok_or(CheckError::Malformed(Malformed::Pat(arg.binding)))?;
+                arg.binding = map
+                    .pat(arg.binding)?
+                    .ok_or(CheckError::Malformed(Malformed::Pat(arg.binding)))?;
             }
             arg.target_ty = types.ty(arg.target_ty)?;
             out.call_using_args.push(arg);
@@ -444,7 +487,10 @@ fn erased_closure_does_not_occupy_a_runtime_ordinal_or_capture_slot() {
     assert_eq!(rows.capture_projs.column::<2>(), &[1]);
     assert_eq!(rows.local_ty.len(), 1);
     let types = rows.types.view();
-    assert_eq!(types.node(rows.expr_ty[runtime.ix()]), Ok(PNode::Closure { owner, ordinal: 0, args: List::EMPTY }));
+    assert_eq!(
+        types.node(rows.expr_ty[runtime.ix()]),
+        Ok(PNode::Closure { owner, ordinal: 0, args: List::EMPTY })
+    );
     assert!(!types.nodes().any(|n: &PNode| matches!(n, PNode::Closure { ordinal: 1, .. })));
     assert_eq!(exec.verification().checked.closures.column::<0>(), &[erased, live]);
     for fn_mode in [FnMode::Spec, FnMode::Proof] {

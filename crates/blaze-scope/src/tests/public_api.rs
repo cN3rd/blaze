@@ -45,8 +45,17 @@ fn solve<'a>(text: &str, deps: &[Verified<'a>], bump: &'a ScopeStorage<'a>) -> C
     let opts = ResolveOpts { write_inner: false, ..ResolveOpts::default() };
     let source = File(bump.texts.push_get(alloc::string::String::from(text)));
     let scope = resolve_crate_verified_with(
-        &krate, deps, Sysroot::default(), &source, 0, &Serial, &Prepares::new(), opts, bump,
-    ).expect("resolve from exports alone");
+        &krate,
+        deps,
+        Sysroot::default(),
+        &source,
+        0,
+        &Serial,
+        &Prepares::new(),
+        opts,
+        bump,
+    )
+    .expect("resolve from exports alone");
     assert!(scope.inner.is_empty());
     scope
 }
@@ -88,12 +97,20 @@ fn a_private_type_inside_an_impl_target_keeps_the_impl_private() {
     ";
     let base = export(source, bump);
     for target in [
-        "(Local,)", "[Local; 2]", "*const Local", "Wrapper<Local>",
-        "fn(Local) -> u32", "fn(u32) -> Local", "unsafe extern \"C\" fn(arg: &Local)",
-        "Wrapper<fn(u32) -> (&'static [Local],)>", "fn() -> fn() -> crate::Local",
-        "Local::Output", "<Local as Marker>::Output",
+        "(Local,)",
+        "[Local; 2]",
+        "*const Local",
+        "Wrapper<Local>",
+        "fn(Local) -> u32",
+        "fn(u32) -> Local",
+        "unsafe extern \"C\" fn(arg: &Local)",
+        "Wrapper<fn(u32) -> (&'static [Local],)>",
+        "fn() -> fn() -> crate::Local",
+        "Local::Output",
+        "<Local as Marker>::Output",
     ] {
-        let edited = source.replace("struct Local;", &std::format!("struct Local; impl Marker for {target} {{}}"));
+        let edited = source
+            .replace("struct Local;", &std::format!("struct Local; impl Marker for {target} {{}}"));
         assert_eq!(base.bytes(), export(&edited, bump).bytes(), "{target}");
     }
     assert_ne!(base.bytes(), export(&source.replace("Wrapper<u32>", "Wrapper<u64>"), bump).bytes());
@@ -123,7 +140,9 @@ fn impl_bounds_and_projections_are_checked_in_their_own_namespace() {
         let edited = std::format!("{source}{header} {{}}");
         assert_eq!(base.bytes(), export(&edited, bump).bytes(), "{header}");
     }
-    let inherent = std::format!("{source}impl<T> Wrapper<T> where T: Marker<fn() -> Local> {{ pub fn visible() {{}} }}");
+    let inherent = std::format!(
+        "{source}impl<T> Wrapper<T> where T: Marker<fn() -> Local> {{ pub fn visible() {{}} }}"
+    );
     assert_eq!(base.bytes(), export(&inherent, bump).bytes());
     // A declaration with the same spelling as a binding label, a qualified
     // associated item, an argument label or a parameter cannot hide the impl.
@@ -176,7 +195,8 @@ fn private_declarations_across_item_boundaries_keep_identical_exports() {
     for i in 1..=513 {
         writeln!(&mut private, "struct Local{i};").expect("write fixture");
         if matches!(i, 255..=257 | 511..=513) {
-            let edited = SOURCE.replace("impl PublicTrait", &std::format!("{private}impl PublicTrait"));
+            let edited =
+                SOURCE.replace("impl PublicTrait", &std::format!("{private}impl PublicTrait"));
             let changed = export(&edited, bump);
             assert_eq!(base.bytes(), changed.bytes(), "{i} private declarations");
         }
@@ -190,7 +210,10 @@ fn edits_to_the_exported_surface_change_the_digest() {
     let base = solve(SOURCE, &[], bump);
     let api = base.public_api();
     for edit in [
-        SOURCE.replace("pub use private_mod::PubType;", "pub use private_mod::PubType as PublicAlias; use private_mod::PubType;"),
+        SOURCE.replace(
+            "pub use private_mod::PubType;",
+            "pub use private_mod::PubType as PublicAlias; use private_mod::PubType;",
+        ),
         SOURCE.replace("pub use", "use"),
         SOURCE.replace("impl PublicTrait for PubType { fn value(&self) -> u32 { 4 } }", ""),
         SOURCE.replace("impl PublicTrait for PubType", "impl PublicTrait for &PubType"),
@@ -230,7 +253,8 @@ fn ordinary_exports_include_public_signatures_and_exclude_private_details() {
         fn helper() -> u32 { 1 }
     ";
     let base = export(source, bump);
-    let digest = |proof: Verified<'_>| PublicApiSlice::read(proof.bytes()).expect("exports").api_digest();
+    let digest =
+        |proof: Verified<'_>| PublicApiSlice::read(proof.bytes()).expect("exports").api_digest();
     for edit in [
         source.replace("field: u32", "field: u64"),
         source.replace("-> u32 { 7 }", "-> u64 { 7 }"),
@@ -266,7 +290,8 @@ fn downstream_sees_the_target_and_both_impls_without_the_defining_module() {
     let frame = crate::resolve::ScopeStorage::default();
     let bump = &frame;
     let proof = export(SOURCE, bump);
-    let user = solve("#![no_core]
+    let user = solve(
+        "#![no_core]
         use upstream::PubType;
         use upstream::PublicTrait;
         use upstream::make_type;
@@ -275,20 +300,38 @@ fn downstream_sees_the_target_and_both_impls_without_the_defining_module() {
         use upstream::private_mod::PubType as Leaked;
         use upstream::hidden;
         use upstream::helper;
-    ", &[proof], bump);
+    ",
+        &[proof],
+        bump,
+    );
     let root = &user.names.done[&user.names.root].scope;
     let ty = root.get(Namespace::Types, "PubType").expect("type").def.key;
     let tr = root.get(Namespace::Types, "PublicTrait").expect("trait").def.key;
     let mac = root.get(Namespace::Macros, "make_type").expect("macro").def.key;
     let source = DepRecord::open(proof).macro_of(mac).expect("macro definition");
-    assert!(source.export && matches!(source.body, MacroBody::Rules(body) if body.contains("$crate::PubType")));
-    for path in ["upstream::private_mod", "upstream::private_mod::PubType", "upstream::hidden", "upstream::helper"] {
-        assert!(root.errors.iter().any(|e| matches!(e, ScopeError::Import { path: p, .. } if p.segments.join("::") == path)), "{path}");
+    assert!(
+        source.export
+            && matches!(source.body, MacroBody::Rules(body) if body.contains("$crate::PubType"))
+    );
+    for path in [
+        "upstream::private_mod",
+        "upstream::private_mod::PubType",
+        "upstream::hidden",
+        "upstream::helper",
+    ] {
+        assert!(
+            root.errors.iter().any(
+                |e| matches!(e, ScopeError::Import { path: p, .. } if p.segments.join("::") == path)
+            ),
+            "{path}"
+        );
     }
     assert_eq!(root.errors.len(), 4);
     let api = PublicApiSlice::read(proof.bytes()).expect("public API");
     let members = |kind, self_key, trait_key, name| {
-        let row = api.declarations().find(|d| d.kind == kind && d.self_key == self_key && d.trait_key == trait_key)
+        let row = api
+            .declarations()
+            .find(|d| d.kind == kind && d.self_key == self_key && d.trait_key == trait_key)
             .expect("reachable declaration");
         assert!(row.members().map(|m| (m.kind, m.name)).eq([(ItemKind::Function, name)]));
     };
@@ -315,7 +358,8 @@ fn a_corrupt_member_name_is_rejected_before_iteration() {
 fn renamed_transitive_and_anonymous_exports_follow_resolved_keys() {
     let frame = crate::resolve::ScopeStorage::default();
     let bump = &frame;
-    let proof = export("#![no_core]
+    let proof = export(
+        "#![no_core]
         mod private_mod {
             pub struct PubType;
             impl PubType { pub fn visible() {} }
@@ -325,7 +369,9 @@ fn renamed_transitive_and_anonymous_exports_follow_resolved_keys() {
         mod bridge { pub use crate::private_mod::PubType as First; }
         pub use bridge::First as PublicAlias;
         pub use private_mod::PublicTrait as _;
-    ", bump);
+    ",
+        bump,
+    );
     let dep = DepRecord::open(proof);
     let root = dep.scope(dep.root()).expect("exports").view();
     let tr = root.traits().next().expect("anonymous trait");
@@ -337,12 +383,17 @@ fn renamed_transitive_and_anonymous_exports_follow_resolved_keys() {
     let imported = &user.names.done[&user.names.root].scope;
     let ty = imported.get(Namespace::Types, "PublicAlias").expect("transitive alias").def.key;
     let api = PublicApiSlice::read(proof.bytes()).expect("public API");
-    assert!(api.declarations().any(|d| d.kind == ItemKind::Impl && d.self_key == Some(ty)
-        && d.trait_key.is_none() && d.members().any(|m| m.name == "visible")));
-    assert!(api.declarations().any(|d| d.kind == ItemKind::Trait && d.trait_key == Some(tr.def.key)
+    assert!(api.declarations().any(|d| d.kind == ItemKind::Impl
+        && d.self_key == Some(ty)
+        && d.trait_key.is_none()
+        && d.members().any(|m| m.name == "visible")));
+    assert!(api.declarations().any(|d| d.kind == ItemKind::Trait
+        && d.trait_key == Some(tr.def.key)
         && d.members().any(|m| m.name == "method")));
-    assert!(api.declarations().any(|d| d.kind == ItemKind::Impl && d.self_key == Some(ty)
-        && d.trait_key == Some(tr.def.key) && d.members().any(|m| m.name == "method")));
+    assert!(api.declarations().any(|d| d.kind == ItemKind::Impl
+        && d.self_key == Some(ty)
+        && d.trait_key == Some(tr.def.key)
+        && d.members().any(|m| m.name == "method")));
 }
 
 #[test]
@@ -383,10 +434,12 @@ fn a_private_function_cannot_shadow_a_record_variant_in_the_value_namespace() {
     let bump = &frame;
     // Exercise the linear and indexed variant lookups.
     for extra in ["", "A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P,"] {
-        let source = std::format!("#![no_core]
+        let source = std::format!(
+            "#![no_core]
             pub enum Kind {{ Record {{ x: u32 }}, Unit, {extra} }}
             pub use Kind::*;
-        ");
+        "
+        );
         let base = export(&source, bump);
         let edited = export(&std::format!("{source}fn Record() {{}}"), bump);
         assert_eq!(base.bytes(), edited.bytes());
@@ -404,7 +457,8 @@ fn a_private_function_cannot_shadow_a_record_variant_in_the_value_namespace() {
 fn inherent_impls_follow_private_aliases_and_trait_objects_to_public_owners() {
     let frame = crate::resolve::ScopeStorage::default();
     let bump = &frame;
-    let proof = export("#![no_core]
+    let proof = export(
+        "#![no_core]
         pub struct PubType;
         type PrivateAlias = PubType;
         impl PrivateAlias { pub fn via_alias() {} }
@@ -413,16 +467,25 @@ fn inherent_impls_follow_private_aliases_and_trait_objects_to_public_owners() {
         impl Alias<u32> { pub fn via_generic() {} }
         pub trait PublicTrait {}
         impl dyn PublicTrait { pub fn via_dyn() {} }
-    ", bump);
+    ",
+        bump,
+    );
     let dep = DepRecord::open(proof);
     let root = dep.scope(dep.root()).expect("root").view();
     assert!(root.get(Namespace::Types, "PrivateAlias").is_none());
     assert!(root.get(Namespace::Types, "Alias").is_none());
     let api = PublicApiSlice::read(proof.bytes()).expect("declarations");
-    for (owner, method) in [("PubType", "via_alias"), ("Public", "via_generic"), ("PublicTrait", "via_dyn")] {
+    for (owner, method) in
+        [("PubType", "via_alias"), ("Public", "via_generic"), ("PublicTrait", "via_dyn")]
+    {
         let key = root.get(Namespace::Types, owner).expect("public owner").def.key;
-        assert!(api.declarations().any(|d| d.kind == ItemKind::Impl && d.self_key == Some(key)
-            && d.trait_key.is_none() && d.members().any(|m| m.name == method)), "{method}");
+        assert!(
+            api.declarations().any(|d| d.kind == ItemKind::Impl
+                && d.self_key == Some(key)
+                && d.trait_key.is_none()
+                && d.members().any(|m| m.name == method)),
+            "{method}"
+        );
     }
 }
 
@@ -443,12 +506,18 @@ fn impl_flags_and_targets_survive_without_owner_ordinals() {
     let ty = root.get(Namespace::Types, "Alias").expect("type alias").def.key;
     let tr = root.traits().next().expect("anonymous trait").def.key;
     let api = PublicApiSlice::read(proof.bytes()).expect("declarations");
-    let negative = api.declarations().find(|d| d.kind == ItemKind::Impl && d.self_key == Some(ty)).expect("negative impl");
+    let negative = api
+        .declarations()
+        .find(|d| d.kind == ItemKind::Impl && d.self_key == Some(ty))
+        .expect("negative impl");
     assert_eq!(negative.trait_key, Some(tr));
     assert!(negative.flags.contains(ImplFlags::NEGATIVE));
     let blanket = api.declarations().find(|d| d.blanket).expect("blanket impl");
     assert_eq!(blanket.self_key, None);
-    assert_eq!(blanket.trait_key, Some(root.get(Namespace::Types, "Blanket").expect("blanket trait").def.key));
+    assert_eq!(
+        blanket.trait_key,
+        Some(root.get(Namespace::Types, "Blanket").expect("blanket trait").def.key)
+    );
     for edit in [
         source.replace("pub use inner", "use inner::T; pub use inner"),
         source.replace("pub use inner", "impl Alias { fn private() {} } pub use inner"),
@@ -477,9 +546,17 @@ fn only_reachable_macro_definitions_open_their_definition_site() {
     let root = dep.scope(dep.root()).expect("root").view();
     let def = root.get(Namespace::Macros, "expose").expect("macro").def;
     let site = dep.macro_of(def.key).expect("definition").module;
-    let helper = dep.scope(site).expect("definition site").view().get(Namespace::Values, "helper").expect("helper");
+    let helper = dep
+        .scope(site)
+        .expect("definition site")
+        .view()
+        .get(Namespace::Values, "helper")
+        .expect("helper");
     assert_ne!(helper.vis, Visibility::Public);
-    assert_ne!(root.get(Namespace::Types, "inner").expect("private module").vis, Visibility::Public);
+    assert_ne!(
+        root.get(Namespace::Types, "inner").expect("private module").vis,
+        Visibility::Public
+    );
 }
 
 #[test]

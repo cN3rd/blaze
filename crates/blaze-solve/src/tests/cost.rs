@@ -17,7 +17,6 @@ use alloc::format;
 use std::string::String;
 use std::vec::Vec;
 
-
 use crate::assembly::{Clause, Goal};
 use crate::eval::{Answer, Off, Solver, Stats};
 use crate::facts::Read;
@@ -80,36 +79,70 @@ impl Shy<'_> {
 }
 
 impl crate::facts::Facts for Shy<'_> {
-    fn trait_def(&self, seal: crate::facts::Seal, t: crate::term::Def) -> crate::facts::Fetch<crate::facts::TraitDef<'_>> {
+    fn trait_def(
+        &self,
+        seal: crate::facts::Seal,
+        t: crate::term::Def,
+    ) -> crate::facts::Fetch<crate::facts::TraitDef<'_>> {
         self.gate(crate::facts::Question::TraitDef(t))?;
         self.world.trait_def(seal, t)
     }
-    fn impls(&self, seal: crate::facts::Seal, t: crate::term::Def, shape: crate::term::Shape) -> crate::facts::Fetch<crate::facts::ImplSet<'_>> {
+    fn impls(
+        &self,
+        seal: crate::facts::Seal,
+        t: crate::term::Def,
+        shape: crate::term::Shape,
+    ) -> crate::facts::Fetch<crate::facts::ImplSet<'_>> {
         self.gate(crate::facts::Question::Impls(t, shape))?;
         self.world.impls(seal, t, shape)
     }
-    fn impl_header(&self, seal: crate::facts::Seal, i: crate::term::Def) -> crate::facts::Fetch<crate::facts::ImplHeader<'_>> {
+    fn impl_header(
+        &self,
+        seal: crate::facts::Seal,
+        i: crate::term::Def,
+    ) -> crate::facts::Fetch<crate::facts::ImplHeader<'_>> {
         self.gate(crate::facts::Question::ImplHeader(i))?;
         self.world.impl_header(seal, i)
     }
-    fn adt(&self, seal: crate::facts::Seal, d: crate::term::Def) -> crate::facts::Fetch<crate::facts::AdtDef<'_>> {
+    fn adt(
+        &self,
+        seal: crate::facts::Seal,
+        d: crate::term::Def,
+    ) -> crate::facts::Fetch<crate::facts::AdtDef<'_>> {
         self.gate(crate::facts::Question::Adt(d))?;
         self.world.adt(seal, d)
     }
-    fn fn_sig(&self, seal: crate::facts::Seal, d: crate::term::Def) -> crate::facts::Fetch<crate::facts::FnSigDef<'_>> {
+    fn fn_sig(
+        &self,
+        seal: crate::facts::Seal,
+        d: crate::term::Def,
+    ) -> crate::facts::Fetch<crate::facts::FnSigDef<'_>> {
         self.gate(crate::facts::Question::FnSig(d))?;
         self.world.fn_sig(seal, d)
     }
-    fn assoc(&self, seal: crate::facts::Seal, d: crate::term::Def) -> crate::facts::Fetch<crate::facts::AssocDef> {
+    fn assoc(
+        &self,
+        seal: crate::facts::Seal,
+        d: crate::term::Def,
+    ) -> crate::facts::Fetch<crate::facts::AssocDef> {
         self.gate(crate::facts::Question::Assoc(d))?;
         self.world.assoc(seal, d)
     }
-    fn opaque(&self, seal: crate::facts::Seal, d: crate::term::Def) -> crate::facts::Fetch<crate::facts::OpaqueDef<'_>> {
+    fn opaque(
+        &self,
+        seal: crate::facts::Seal,
+        d: crate::term::Def,
+    ) -> crate::facts::Fetch<crate::facts::OpaqueDef<'_>> {
         // One fact, two kinds of question (`Question::OpaqueHidden`): either fill gives it.
-        self.gate(crate::facts::Question::Opaque(d)).or_else(|_| self.gate(crate::facts::Question::OpaqueHidden(d)))?;
+        self.gate(crate::facts::Question::Opaque(d))
+            .or_else(|_| self.gate(crate::facts::Question::OpaqueHidden(d)))?;
         self.world.opaque(seal, d)
     }
-    fn lang(&self, seal: crate::facts::Seal, l: crate::term::Lang) -> crate::facts::Fetch<Option<crate::term::Def>> {
+    fn lang(
+        &self,
+        seal: crate::facts::Seal,
+        l: crate::term::Lang,
+    ) -> crate::facts::Fetch<Option<crate::term::Def>> {
         self.gate(crate::facts::Question::Lang(l))?;
         self.world.lang(seal, l)
     }
@@ -118,10 +151,20 @@ impl crate::facts::Facts for Shy<'_> {
         self.world.is_local(seal, d)
     }
     /// Its question names the caller's terms, not the arguments: answered at once.
-    fn const_holds(&self, seal: crate::facts::Seal, cond: crate::term::Def, args: &[crate::term::Ty]) -> crate::facts::Fetch<crate::facts::ConstHolds> {
+    fn const_holds(
+        &self,
+        seal: crate::facts::Seal,
+        cond: crate::term::Def,
+        args: &[crate::term::Ty],
+    ) -> crate::facts::Fetch<crate::facts::ConstHolds> {
         self.world.const_holds(seal, cond, args)
     }
-    fn specializes(&self, seal: crate::facts::Seal, a: crate::term::Def, b: crate::term::Def) -> crate::facts::Fetch<bool> {
+    fn specializes(
+        &self,
+        seal: crate::facts::Seal,
+        a: crate::term::Def,
+        b: crate::term::Def,
+    ) -> crate::facts::Fetch<bool> {
         self.gate(crate::facts::Question::Specializes(a, b))?;
         self.world.specializes(seal, a, b)
     }
@@ -167,7 +210,9 @@ fn eval_fed(
                     Err(stop) => return Err(stop),
                 }
             }
-            Err(crate::error::Stop::Error(crate::error::SolveError::Limit(crate::error::Limit::Rounds)))
+            Err(crate::error::Stop::Error(crate::error::SolveError::Limit(
+                crate::error::Limit::Rounds,
+            )))
         }
     }
 }
@@ -193,7 +238,9 @@ fn env_fed(
                     Err(stop) => return Err(stop),
                 }
             }
-            Err(crate::error::Stop::Error(crate::error::SolveError::Limit(crate::error::Limit::Rounds)))
+            Err(crate::error::Stop::Error(crate::error::SolveError::Limit(
+                crate::error::Limit::Rounds,
+            )))
         }
     }
 }
@@ -207,7 +254,9 @@ const PLAIN: Off = Off { summaries: true, prematch: true, memo: true };
 fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String> {
     let prelude = parse_file(PRELUDE).map_err(|e| format!("the prelude: {e}"))?;
     let f = parse_file(text).map_err(|e| format!("the fixture: {e}"))?;
-    let [case] = f.cases.as_slice() else { return Err(format!("{} cases, want one", f.cases.len())) };
+    let [case] = f.cases.as_slice() else {
+        return Err(format!("{} cases, want one", f.cases.len()));
+    };
     let mut decls: Vec<(u32, &DeclA)> = Vec::new();
     decls.extend(prelude.decls.iter().map(|(l, d)| (*l, d)));
     decls.extend(f.decls.iter().map(|(l, d)| (*l, d)));
@@ -223,18 +272,27 @@ fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String
     let sc = Scope { params: &case.params, bound: &[] };
     // The case's `env` clauses and its parameters' implicit `Sized`, as run.rs builds them
     // (no `?Sized` here).
-    let clauses = |tys: &mut TestTys, vars: &mut std::collections::HashMap<String, crate::term::Ty>| -> Result<Vec<Clause>, String> {
+    let clauses = |tys: &mut TestTys,
+                   vars: &mut std::collections::HashMap<String, crate::term::Ty>|
+     -> Result<Vec<Clause>, String> {
         let mut out: Vec<Clause> = Vec::new();
         let mut a = Arena { tys, vars };
         for p in &case.env {
-            world.names.pred(&mut a, sc, case.line, p, &mut out).map_err(|e| format!("the env: {e}"))?;
+            world
+                .names
+                .pred(&mut a, sc, case.line, p, &mut out)
+                .map_err(|e| format!("the env: {e}"))?;
         }
         let sized: Vec<bool> = case.params.iter().map(|_| false).collect();
-        world.names.case_sized(&mut a, case.line, &sized, &mut out).map_err(|e| format!("the env: {e}"))?;
+        world
+            .names
+            .case_sized(&mut a, case.line, &sized, &mut out)
+            .map_err(|e| format!("the env: {e}"))?;
         Ok(out)
     };
     let cl0 = clauses(&mut tys, &mut vars)?;
-    let mut env = env_fed(feed, &mut solver, &mut tys, &mut shy, &cl0, &mut reads).map_err(|s| format!("the env: {s:?}"))?;
+    let mut env = env_fed(feed, &mut solver, &mut tys, &mut shy, &cl0, &mut reads)
+        .map_err(|s| format!("the env: {s:?}"))?;
     reads.clear();
     let mut answers = Vec::new();
     let mut starts = Vec::new();
@@ -247,18 +305,31 @@ fn run_with(text: &str, fresh: bool, off: Off, feed: Feed) -> Result<Run, String
             solver.turn_off(off);
             let mut scratch: std::vec::Vec<Read> = std::vec::Vec::new();
             let cl = clauses(&mut tys, &mut vars)?;
-            env = env_fed(feed, &mut solver, &mut tys, &mut shy, &cl, &mut scratch).map_err(|s| format!("the env: {s:?}"))?;
+            env = env_fed(feed, &mut solver, &mut tys, &mut shy, &cl, &mut scratch)
+                .map_err(|s| format!("the env: {s:?}"))?;
         }
         starts.push(reads.len());
         let mut cl: Vec<Clause> = Vec::new();
         {
             let mut a = Arena { tys: &mut tys, vars: &mut vars };
-            world.names.pred(&mut a, sc, g.line, p, &mut cl).map_err(|e| format!("line {}: {e}", g.line))?;
+            world
+                .names
+                .pred(&mut a, sc, g.line, p, &mut cl)
+                .map_err(|e| format!("line {}: {e}", g.line))?;
         }
-        let [c] = cl.as_slice() else { return Err(format!("line {}: a goal is one predicate", g.line)) };
+        let [c] = cl.as_slice() else {
+            return Err(format!("line {}: a goal is one predicate", g.line));
+        };
         let snap = tys.snapshot();
-        let a = eval_fed(feed, &mut solver, &mut tys, &mut shy, Goal { env, pred: c.pred, bound: c.bound }, &mut reads)
-            .map_err(|s| format!("line {}: the solver stopped: {s:?}", g.line))?;
+        let a = eval_fed(
+            feed,
+            &mut solver,
+            &mut tys,
+            &mut shy,
+            Goal { env, pred: c.pred, bound: c.bound },
+            &mut reads,
+        )
+        .map_err(|s| format!("line {}: the solver stopped: {s:?}", g.line))?;
         tys.rollback_to(snap);
         answers.push(a);
     }
@@ -286,12 +357,26 @@ fn same_reads(name: &str, text: &str) {
     assert_eq!(fresh.answers, plain.answers, "{name}: answers differ with the summaries");
     for i in 0..shared.answers.len() {
         let (a, b, c) = (shared.set(i), fresh.set(i), plain.set(i));
-        assert!(a == b, "{name}: goal {i} reads {} with the cache and {} without: {a:?} vs {b:?}", a.len(), b.len());
+        assert!(
+            a == b,
+            "{name}: goal {i} reads {} with the cache and {} without: {a:?} vs {b:?}",
+            a.len(),
+            b.len()
+        );
         if fresh.answers[i] == Answer::Yes {
-            assert!(b == c, "{name}: goal {i} reads {} with the summaries and {} without: {b:?} vs {c:?}", b.len(), c.len());
+            assert!(
+                b == c,
+                "{name}: goal {i} reads {} with the summaries and {} without: {b:?} vs {c:?}",
+                b.len(),
+                c.len()
+            );
         } else {
             let missing: Vec<&Read> = c.iter().filter(|r| b.binary_search(r).is_err()).collect();
-            assert!(missing.is_empty(), "{name}: goal {i} ({:?}) misses reads with the summaries: {missing:?}", fresh.answers[i]);
+            assert!(
+                missing.is_empty(),
+                "{name}: goal {i} ({:?}) misses reads with the summaries: {missing:?}",
+                fresh.answers[i]
+            );
         }
     }
 }
@@ -358,7 +443,9 @@ fn deep_text(controls: bool) -> String {
     for j in 0..40 {
         s.push_str(&format!("struct D{j}(u8)\nimpl Tr for Box<Box<Box<D{j}>>>\n"));
     }
-    s.push_str("trait Tw<A>\nimpl<T> Tw<T> for Box<Box<Box<T>>>\nimpl<T> Tw<u8> for (Box<T>, Box<T>)\n");
+    s.push_str(
+        "trait Tw<A>\nimpl<T> Tw<T> for Box<Box<Box<T>>>\nimpl<T> Tw<u8> for (Box<T>, Box<T>)\n",
+    );
     s.push_str("case deep = fixture (cost.rs)\n");
     for j in 0..40 {
         s.push_str(&format!("goal Box<Box<Box<D{j}>>>: Tr => yes\n"));
@@ -476,7 +563,9 @@ pub(crate) fn chain_text() -> String {
     s.push_str("impl<I: Iterator, P: FnMut<(<I as Iterator>::Item,)>> Iterator for Filter<I, P> { type Item = <I as Iterator>::Item; }\n");
     s.push_str("trait FromIterator<A>\nimpl<T> FromIterator<T> for Vec<T>\n");
     for j in 0..30 {
-        s.push_str(&format!("struct F{j}<T>(T)\nimpl<T> Iterator for F{j}<T> {{ type Item = T; }}\n"));
+        s.push_str(&format!(
+            "struct F{j}<T>(T)\nimpl<T> Iterator for F{j}<T> {{ type Item = T; }}\n"
+        ));
     }
     s.push_str("case chain = fixture (cost.rs)\n");
     let elems = ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64", "String", "char"];
@@ -543,7 +632,12 @@ fn cost_fixture_counters() {
         Ok(r) => r,
         Err(e) => panic!("deep: {e}"),
     };
-    let d0 = match run_with(&deep_text(false), false, Off { summaries: false, prematch: true, memo: false }, Feed::Whole) {
+    let d0 = match run_with(
+        &deep_text(false),
+        false,
+        Off { summaries: false, prematch: true, memo: false },
+        Feed::Whole,
+    ) {
         Ok(r) => r,
         Err(e) => panic!("deep without the pre-match: {e}"),
     };
@@ -563,7 +657,9 @@ fn cost_fixture_counters() {
     // 361 holding 12493. The read log (step 1): no sort, 82579 and 4453 ids folded. The
     // auto-trait summaries (step 3): nested frames 703, terms_imported 700, adt_fields 0,
     // 110 summaries (one per ADT and trait: N0..N5, K0..K99 and the prelude's).
-    let ceil = |name: &str, got: u64, max: u64| assert!(got <= max, "{name}: {got} over its ceiling {max}\n{line}");
+    let ceil = |name: &str, got: u64, max: u64| {
+        assert!(got <= max, "{name}: {got} over its ceiling {max}\n{line}")
+    };
     ceil("nested frames", n.stats.frames, 703);
     ceil("nested terms_imported", n.stats.terms_imported, 700);
     ceil("nested adt_fields", n.stats.adt_fields, 0);
@@ -584,7 +680,10 @@ fn cost_fixture_counters() {
     ceil("deep terms_imported", d.stats.terms_imported, 160);
     ceil("deep impl_header_mismatch", d.stats.impl_header_mismatch, 0);
     ceil("deep impl candidates", d.stats.impl_candidates, 40);
-    assert_eq!(d.stats.impl_prematch_rejected, 0, "deep: indexed lookup should leave no mismatching headers\n{line}");
+    assert_eq!(
+        d.stats.impl_prematch_rejected, 0,
+        "deep: indexed lookup should leave no mismatching headers\n{line}"
+    );
 }
 
 /// The pull against the stop (rule 78), over the world that lacks every fact at its first ask
@@ -613,13 +712,27 @@ fn pull_equals_stop(name: &str, text: &str) {
     assert_eq!(whole.answers, pull.answers, "{line}: answers differ with the pull");
     for i in 0..whole.answers.len() {
         let (a, b, c) = (whole.set(i), stop.set(i), pull.set(i));
-        assert!(a == b, "{line}: goal {i} reads {a:?} with the whole world and {b:?} with the stop");
-        assert!(a == c, "{line}: goal {i} reads {a:?} with the whole world and {c:?} with the pull");
+        assert!(
+            a == b,
+            "{line}: goal {i} reads {a:?} with the whole world and {b:?} with the stop"
+        );
+        assert!(
+            a == c,
+            "{line}: goal {i} reads {a:?} with the whole world and {c:?} with the pull"
+        );
     }
-    assert_eq!((whole.stats.need_stops, whole.stats.pulls), (0, 0), "{line}: the whole world stopped or pulled");
+    assert_eq!(
+        (whole.stats.need_stops, whole.stats.pulls),
+        (0, 0),
+        "{line}: the whole world stopped or pulled"
+    );
     assert!(stop.stats.need_stops > 0, "{line}: the shy world never stopped the stop path");
     assert!(pull.stats.pulls > 0, "{line}: the shy world never pulled");
-    assert_eq!((pull.stats.need_stops, pull.stats.frames_abandoned), (0, 0), "{line}: the pull stopped");
+    assert_eq!(
+        (pull.stats.need_stops, pull.stats.frames_abandoned),
+        (0, 0),
+        "{line}: the pull stopped"
+    );
     assert_eq!(pull.stats.frames, whole.stats.frames, "{line}: the pull ran a frame twice");
 }
 
@@ -645,7 +758,11 @@ fn memo_equals_walk(name: &str, text: &str) {
             assert!(a == b, "{line}: goal {i} reads {a:?} with the memo and {b:?} without");
         }
         assert_eq!(walk.stats.canon_skipped, 0, "{line}: the memo ran while off");
-        assert_eq!(memo.stats.canonicalized + memo.stats.canon_skipped, walk.stats.canonicalized, "{line}: goals asked differ");
+        assert_eq!(
+            memo.stats.canonicalized + memo.stats.canon_skipped,
+            walk.stats.canonicalized,
+            "{line}: goals asked differ"
+        );
         assert!(memo.stats.canon_skipped > 0, "{line}: no goal was found by its plain key");
         assert_eq!(memo.stats.frames, walk.stats.frames, "{line}: frames differ with the memo");
     }
@@ -741,10 +858,17 @@ fn cost_shared_wide_subtree_is_solved_once() {
     };
     let line = show("wide", &r);
     std::println!("WIDE {line}");
-    assert_eq!(r.answers, [Answer::Yes, Answer::Yes, Answer::No], "wide: `A0` and `R` are Send, `Rn` (an `Rc<u8>` field) is not\n{line}");
+    assert_eq!(
+        r.answers,
+        [Answer::Yes, Answer::Yes, Answer::No],
+        "wide: `A0` and `R` are Send, `Rn` (an `Rc<u8>` field) is not\n{line}"
+    );
     // Each distinct goal is solved once, but `Rn`'s cycle reruns once (its first answer `no`
     // differs from the coinductive start `yes`): its members are solved again, a handful.
-    assert!(r.stats.frames <= r.stats.distinct_goals + 8, "wide: a goal was solved more than once\n{line}");
+    assert!(
+        r.stats.frames <= r.stats.distinct_goals + 8,
+        "wide: a goal was solved more than once\n{line}"
+    );
     // The same answers and read sets with a fresh solver per goal and with every shortcut off.
     same_reads("wide", &text);
 }
@@ -779,7 +903,11 @@ fn cost_cyclic_user_trait_env_rebases_provisional() {
     };
     let steps = r.stats.frames + r.stats.candidates + r.stats.reruns;
     let line = show("cyclic_env", &r);
-    assert_eq!(r.answers, [Answer::Yes, Answer::No], "cyclic_env: Target holds, Missing does not\n{line}");
+    assert_eq!(
+        r.answers,
+        [Answer::Yes, Answer::No],
+        "cyclic_env: Target holds, Missing does not\n{line}"
+    );
     assert!(steps < 10_000, "cyclic_env: expected < 10,000 steps, got {steps}\n{line}");
     same_reads("cyclic_env", &s);
 }
@@ -791,7 +919,8 @@ fn cost_cyclic_user_trait_env_rebases_provisional() {
 /// `MAX_STEPS` (`4,194,304`).
 #[test]
 fn cost_simd_blanket_env_chain_settles_bounded() {
-    let ints = ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"];
+    let ints =
+        ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize"];
     let mut s = String::new();
     for ty in ints {
         s.push_str(&format!("impl Copy for {ty}\n"));
@@ -809,8 +938,12 @@ fn cost_simd_blanket_env_chain_settles_bounded() {
     for ty in ints {
         s.push_str(&format!("env <<V as SimdBase>::Element as Conv<{ty}>>::Err: Copy\n"));
         s.push_str(&format!("env <<V as SimdBase>::Element as Conv<{ty}>>::Err: Sized\n"));
-        s.push_str(&format!("env <<<V as SimdBase>::Mask as SimdMask>::Element as Conv<{ty}>>::Err: Copy\n"));
-        s.push_str(&format!("env <<<V as SimdBase>::Mask as SimdMask>::Element as Conv<{ty}>>::Err: Sized\n"));
+        s.push_str(&format!(
+            "env <<<V as SimdBase>::Mask as SimdMask>::Element as Conv<{ty}>>::Err: Copy\n"
+        ));
+        s.push_str(&format!(
+            "env <<<V as SimdBase>::Mask as SimdMask>::Element as Conv<{ty}>>::Err: Sized\n"
+        ));
     }
     s.push_str("goal <V as SimdBase>::Mask: Sized => yes\n");
     s.push_str("goal <V as SimdBase>::Mask: Copy => yes\n");
@@ -823,7 +956,11 @@ fn cost_simd_blanket_env_chain_settles_bounded() {
     };
     let steps = r.stats.frames + r.stats.candidates + r.stats.reruns;
     let line = show("simd_env", &r);
-    assert_eq!(r.answers, [Answer::Yes, Answer::Yes, Answer::Yes, Answer::Yes], "simd_env answers\n{line}");
+    assert_eq!(
+        r.answers,
+        [Answer::Yes, Answer::Yes, Answer::Yes, Answer::Yes],
+        "simd_env answers\n{line}"
+    );
     assert!(steps < 10_000, "simd_env: expected < 10,000 steps, got {steps}\n{line}");
     same_reads("simd_env", &s);
 }
@@ -861,7 +998,9 @@ fn bevy_query_data_text(n_fields: usize) -> String {
     s.push_str("impl<T: Component> ReleaseStateQueryData for &T\n");
 
     s.push_str("impl<T: Component> WorldQuery for &mut T { type Fetch = WriteFetch<T>; type State = ComponentId; }\n");
-    s.push_str("impl<T: Component> QueryData for &mut T { type ReadOnly = &T; type Item = Mut<T>; }\n");
+    s.push_str(
+        "impl<T: Component> QueryData for &mut T { type ReadOnly = &T; type Item = Mut<T>; }\n",
+    );
     s.push_str("impl<T: Component> ReleaseStateQueryData for &mut T\n");
 
     s.push_str("impl<T: WorldQuery> WorldQuery for Option<T> { type Fetch = OptionFetch<<T as WorldQuery>::Fetch>; type State = <T as WorldQuery>::State; }\n");
@@ -874,12 +1013,17 @@ fn bevy_query_data_text(n_fields: usize) -> String {
         let params: Vec<String> = (0..arity).map(|i| format!("F{i}")).collect();
         let wq_params: Vec<String> = (0..arity).map(|i| format!("F{i}: WorldQuery")).collect();
         let qd_params: Vec<String> = (0..arity).map(|i| format!("F{i}: QueryData")).collect();
-        let ro_params: Vec<String> = (0..arity).map(|i| format!("F{i}: ReadOnlyQueryData")).collect();
-        let rs_params: Vec<String> = (0..arity).map(|i| format!("F{i}: ReleaseStateQueryData")).collect();
+        let ro_params: Vec<String> =
+            (0..arity).map(|i| format!("F{i}: ReadOnlyQueryData")).collect();
+        let rs_params: Vec<String> =
+            (0..arity).map(|i| format!("F{i}: ReleaseStateQueryData")).collect();
         let tup = format!("({})", params.join(", "));
-        let fetches: Vec<String> = (0..arity).map(|i| format!("<F{i} as WorldQuery>::Fetch")).collect();
-        let states: Vec<String> = (0..arity).map(|i| format!("<F{i} as WorldQuery>::State")).collect();
-        let ros: Vec<String> = (0..arity).map(|i| format!("<F{i} as QueryData>::ReadOnly")).collect();
+        let fetches: Vec<String> =
+            (0..arity).map(|i| format!("<F{i} as WorldQuery>::Fetch")).collect();
+        let states: Vec<String> =
+            (0..arity).map(|i| format!("<F{i} as WorldQuery>::State")).collect();
+        let ros: Vec<String> =
+            (0..arity).map(|i| format!("<F{i} as QueryData>::ReadOnly")).collect();
         let items: Vec<String> = (0..arity).map(|i| format!("<F{i} as QueryData>::Item")).collect();
         s.push_str(&format!(
             "impl<{}> WorldQuery for {tup} {{ type Fetch = ({}); type State = ({}); }}\n",
@@ -926,7 +1070,9 @@ fn bevy_query_data_text(n_fields: usize) -> String {
     s.push_str(&format!("goal <{tup10} as QueryData>::Item == ?I => yes\n"));
     s.push_str(&format!("goal <{tup10} as WorldQuery>::Fetch == ?F => yes\n"));
     s.push_str(&format!("goal <{tup10} as WorldQuery>::State == ?S => yes\n"));
-    s.push_str(&format!("goal <<{tup10} as QueryData>::ReadOnly as QueryData>::Item == ?RI => yes\n"));
+    s.push_str(&format!(
+        "goal <<{tup10} as QueryData>::ReadOnly as QueryData>::Item == ?RI => yes\n"
+    ));
     s.push_str(&format!("goal {chain}: Iterator => yes\n"));
     s.push_str(&format!("goal <{chain} as Iterator>::Item == ?CI => yes\n"));
     s
@@ -943,7 +1089,11 @@ fn cost_bevy_query_data_10_and_29_fields() {
         let line = show(&format!("bevy_qd(N={n})"), &r);
         all_yes(&format!("bevy_qd(N={n})"), &r);
         assert_eq!(r.stats.reruns, 0, "bevy_qd(N={n}) must not rerun cycles\n{line}");
-        assert!(r.stats.frames <= 500, "bevy_qd(N={n}): expected <= 500 frames, got {}\n{line}", r.stats.frames);
+        assert!(
+            r.stats.frames <= 500,
+            "bevy_qd(N={n}): expected <= 500 frames, got {}\n{line}",
+            r.stats.frames
+        );
         assert!(r.stats.cache_hits > 0, "bevy_qd(N={n}): expected cache hits > 0\n{line}");
         same_reads(&format!("bevy_qd(N={n})"), &text);
     }
@@ -960,7 +1110,9 @@ fn cost_bevy_query_data_clique_scaling() {
     for k in [2usize, 5, 10, 15, 29] {
         let mut s = String::new();
         s.push_str("trait WorldQuery { type Fetch: Clone; type State: Send + Sync; }\n");
-        s.push_str("trait QueryData: WorldQuery { type ReadOnly: ReadOnlyQueryData; type Item; }\n");
+        s.push_str(
+            "trait QueryData: WorldQuery { type ReadOnly: ReadOnlyQueryData; type Item; }\n",
+        );
         s.push_str("trait ReadOnlyQueryData: QueryData\n");
         s.push_str("impl<T: WorldQuery> WorldQuery for Option<T> { type Fetch = Option<<T as WorldQuery>::Fetch>; type State = <T as WorldQuery>::State; }\n");
         s.push_str("impl<T: QueryData> QueryData for Option<T> { type ReadOnly = Option<<T as QueryData>::ReadOnly>; type Item = Option<<T as QueryData>::Item>; }\n");
@@ -1016,7 +1168,9 @@ fn cost_bevy_query_data_stress_env_and_auto_traits() {
     s.push_str("impl<T: Component> ReadOnlyQueryData for &T\n");
     s.push_str("impl<T: Component> ReleaseStateQueryData for &T\n");
     s.push_str("impl<T: Component> WorldQuery for &mut T { type Fetch = WriteFetch<T>; type State = ComponentId; }\n");
-    s.push_str("impl<T: Component> QueryData for &mut T { type ReadOnly = &T; type Item = Mut<T>; }\n");
+    s.push_str(
+        "impl<T: Component> QueryData for &mut T { type ReadOnly = &T; type Item = Mut<T>; }\n",
+    );
     s.push_str("impl<T: Component> ReleaseStateQueryData for &mut T\n");
     s.push_str("impl<T: WorldQuery> WorldQuery for Option<T> { type Fetch = OptionFetch<<T as WorldQuery>::Fetch>; type State = <T as WorldQuery>::State; }\n");
     s.push_str("impl<T: QueryData> QueryData for Option<T> { type ReadOnly = Option<<T as QueryData>::ReadOnly>; type Item = Option<<T as QueryData>::Item>; }\n");
@@ -1027,14 +1181,28 @@ fn cost_bevy_query_data_stress_env_and_auto_traits() {
         let params: Vec<String> = (0..arity).map(|i| format!("F{i}")).collect();
         let wq_params: Vec<String> = (0..arity).map(|i| format!("F{i}: WorldQuery")).collect();
         let qd_params: Vec<String> = (0..arity).map(|i| format!("F{i}: QueryData")).collect();
-        let ro_params: Vec<String> = (0..arity).map(|i| format!("F{i}: ReadOnlyQueryData")).collect();
+        let ro_params: Vec<String> =
+            (0..arity).map(|i| format!("F{i}: ReadOnlyQueryData")).collect();
         let tup = format!("({})", params.join(", "));
-        let fetches: Vec<String> = (0..arity).map(|i| format!("<F{i} as WorldQuery>::Fetch")).collect();
-        let states: Vec<String> = (0..arity).map(|i| format!("<F{i} as WorldQuery>::State")).collect();
-        let ros: Vec<String> = (0..arity).map(|i| format!("<F{i} as QueryData>::ReadOnly")).collect();
+        let fetches: Vec<String> =
+            (0..arity).map(|i| format!("<F{i} as WorldQuery>::Fetch")).collect();
+        let states: Vec<String> =
+            (0..arity).map(|i| format!("<F{i} as WorldQuery>::State")).collect();
+        let ros: Vec<String> =
+            (0..arity).map(|i| format!("<F{i} as QueryData>::ReadOnly")).collect();
         let items: Vec<String> = (0..arity).map(|i| format!("<F{i} as QueryData>::Item")).collect();
-        s.push_str(&format!("impl<{}> WorldQuery for {tup} {{ type Fetch = ({}); type State = ({}); }}\n", wq_params.join(", "), fetches.join(", "), states.join(", ")));
-        s.push_str(&format!("impl<{}> QueryData for {tup} {{ type ReadOnly = ({}); type Item = ({}); }}\n", qd_params.join(", "), ros.join(", "), items.join(", ")));
+        s.push_str(&format!(
+            "impl<{}> WorldQuery for {tup} {{ type Fetch = ({}); type State = ({}); }}\n",
+            wq_params.join(", "),
+            fetches.join(", "),
+            states.join(", ")
+        ));
+        s.push_str(&format!(
+            "impl<{}> QueryData for {tup} {{ type ReadOnly = ({}); type Item = ({}); }}\n",
+            qd_params.join(", "),
+            ros.join(", "),
+            items.join(", ")
+        ));
         s.push_str(&format!("impl<{}> ReadOnlyQueryData for {tup}\n", ro_params.join(", ")));
     }
 
@@ -1048,9 +1216,13 @@ fn cost_bevy_query_data_stress_env_and_auto_traits() {
             _ => format!("&mut C{i}"),
         }
     };
-    let state_fields: Vec<String> = (1..=29).map(|i| format!("<{} as WorldQuery>::State", field_ty(i))).collect();
-    let ro_state_fields: Vec<String> = (1..=29).map(|i| format!("<<{} as QueryData>::ReadOnly as WorldQuery>::State", field_ty(i))).collect();
-    let fetch_fields: Vec<String> = (1..=29).map(|i| format!("<{} as WorldQuery>::Fetch", field_ty(i))).collect();
+    let state_fields: Vec<String> =
+        (1..=29).map(|i| format!("<{} as WorldQuery>::State", field_ty(i))).collect();
+    let ro_state_fields: Vec<String> = (1..=29)
+        .map(|i| format!("<<{} as QueryData>::ReadOnly as WorldQuery>::State", field_ty(i)))
+        .collect();
+    let fetch_fields: Vec<String> =
+        (1..=29).map(|i| format!("<{} as WorldQuery>::Fetch", field_ty(i))).collect();
     s.push_str("struct Missing(u32)\n");
     s.push_str(&format!("struct BigState({})\n", state_fields.join(", ")));
     s.push_str(&format!("struct BigRoState({})\n", ro_state_fields.join(", ")));
@@ -1079,8 +1251,18 @@ fn cost_bevy_query_data_stress_env_and_auto_traits() {
         (format!("goal {ptup}: QueryData => yes\n"), Answer::Yes, 100),
         (format!("goal <{ptup} as WorldQuery>::State: Send => yes\n"), Answer::Yes, 500),
         (format!("goal <{ptup} as WorldQuery>::State: Sync => yes\n"), Answer::Yes, 500),
-        (format!("goal <{ptup} as QueryData>::ReadOnly: ReadOnlyQueryData => yes\n"), Answer::Yes, 250),
-        (format!("goal <<{ptup} as QueryData>::ReadOnly as WorldQuery>::State == <{ptup} as WorldQuery>::State => yes\n"), Answer::Yes, 900),
+        (
+            format!("goal <{ptup} as QueryData>::ReadOnly: ReadOnlyQueryData => yes\n"),
+            Answer::Yes,
+            250,
+        ),
+        (
+            format!(
+                "goal <<{ptup} as QueryData>::ReadOnly as WorldQuery>::State == <{ptup} as WorldQuery>::State => yes\n"
+            ),
+            Answer::Yes,
+            900,
+        ),
         ("goal Missing: QueryData => no\n".into(), Answer::No, 100),
         ("goal P0: Clone => no\n".into(), Answer::No, 100),
     ];
@@ -1128,8 +1310,12 @@ fn hmac_sha2_text(goal_line: &str) -> String {
     s.push_str("impl NonZero for True\n");
     s.push_str("trait PrivateCmp<Rhs, SoFar> { type Output; }\n");
     s.push_str("impl<SoFar> PrivateCmp<UTerm, SoFar> for UTerm { type Output = SoFar; }\n");
-    s.push_str("impl<U, B, SoFar> PrivateCmp<UInt<U, B>, SoFar> for UTerm { type Output = Less; }\n");
-    s.push_str("impl<U, B, SoFar> PrivateCmp<UTerm, SoFar> for UInt<U, B> { type Output = Greater; }\n");
+    s.push_str(
+        "impl<U, B, SoFar> PrivateCmp<UInt<U, B>, SoFar> for UTerm { type Output = Less; }\n",
+    );
+    s.push_str(
+        "impl<U, B, SoFar> PrivateCmp<UTerm, SoFar> for UInt<U, B> { type Output = Greater; }\n",
+    );
     s.push_str("impl<Ul, Ur, SoFar> PrivateCmp<UInt<Ur, B0>, SoFar> for UInt<Ul, B0> where Ul: PrivateCmp<Ur, SoFar> { type Output = <Ul as PrivateCmp<Ur, SoFar>>::Output; }\n");
     s.push_str("impl<Ul, Ur, SoFar> PrivateCmp<UInt<Ur, B1>, SoFar> for UInt<Ul, B1> where Ul: PrivateCmp<Ur, SoFar> { type Output = <Ul as PrivateCmp<Ur, SoFar>>::Output; }\n");
     s.push_str("impl<Ul, Ur, SoFar> PrivateCmp<UInt<Ur, B1>, SoFar> for UInt<Ul, B0> where Ul: PrivateCmp<Ur, Less> { type Output = <Ul as PrivateCmp<Ur, Less>>::Output; }\n");
@@ -1176,7 +1362,9 @@ fn hmac_sha2_text(goal_line: &str) -> String {
     s.push_str("impl Clone for Sha256VarCore\n");
     s.push_str("impl Default for Sha256VarCore\n");
     s.push_str(&format!("impl BlockSizeUser for Sha256VarCore {{ type BlockSize = {u64_ty}; }}\n"));
-    s.push_str(&format!("impl OutputSizeUser for Sha256VarCore {{ type OutputSize = {u32_ty}; }}\n"));
+    s.push_str(&format!(
+        "impl OutputSizeUser for Sha256VarCore {{ type OutputSize = {u32_ty}; }}\n"
+    ));
     s.push_str("impl BufferKindUser for Sha256VarCore { type BufferKind = Eager; }\n");
     s.push_str("impl UpdateCore for Sha256VarCore\n");
     s.push_str("impl VariableOutputCore for Sha256VarCore\n");
@@ -1186,19 +1374,29 @@ fn hmac_sha2_text(goal_line: &str) -> String {
         "T: VariableOutputCore; OutSize: IsLessOrEqual<<T as OutputSizeUser>::OutputSize>; <OutSize as IsLessOrEqual<<T as OutputSizeUser>::OutputSize>>::Output: NonZero; <T as BlockSizeUser>::BlockSize: IsLess<{u256_ty}>; <<T as BlockSizeUser>::BlockSize as IsLess<{u256_ty}>>::Output: NonZero"
     );
     s.push_str(&format!("impl<T, OutSize> HashMarker for CtVariableCoreWrapper<T, OutSize> where T: HashMarker; {ct_where}\n"));
-    s.push_str(&format!("impl<T, OutSize> Clone for CtVariableCoreWrapper<T, OutSize> where T: Clone; {ct_where}\n"));
-    s.push_str(&format!("impl<T, OutSize> Default for CtVariableCoreWrapper<T, OutSize> where {ct_where}\n"));
+    s.push_str(&format!(
+        "impl<T, OutSize> Clone for CtVariableCoreWrapper<T, OutSize> where T: Clone; {ct_where}\n"
+    ));
+    s.push_str(&format!(
+        "impl<T, OutSize> Default for CtVariableCoreWrapper<T, OutSize> where {ct_where}\n"
+    ));
     s.push_str(&format!("impl<T, OutSize> BlockSizeUser for CtVariableCoreWrapper<T, OutSize> where {ct_where} {{ type BlockSize = <T as BlockSizeUser>::BlockSize; }}\n"));
     s.push_str(&format!("impl<T, OutSize> OutputSizeUser for CtVariableCoreWrapper<T, OutSize> where {ct_where} {{ type OutputSize = OutSize; }}\n"));
     s.push_str(&format!("impl<T, OutSize> BufferKindUser for CtVariableCoreWrapper<T, OutSize> where {ct_where} {{ type BufferKind = <T as BufferKindUser>::BufferKind; }}\n"));
-    s.push_str(&format!("impl<T, OutSize> UpdateCore for CtVariableCoreWrapper<T, OutSize> where {ct_where}\n"));
-    s.push_str(&format!("impl<T, OutSize> FixedOutputCore for CtVariableCoreWrapper<T, OutSize> where {ct_where}\n"));
+    s.push_str(&format!(
+        "impl<T, OutSize> UpdateCore for CtVariableCoreWrapper<T, OutSize> where {ct_where}\n"
+    ));
+    s.push_str(&format!(
+        "impl<T, OutSize> FixedOutputCore for CtVariableCoreWrapper<T, OutSize> where {ct_where}\n"
+    ));
 
     // CoreWrapper impls
     let cw_where = format!(
         "T: BufferKindUser; <T as BlockSizeUser>::BlockSize: IsLess<{u256_ty}>; <<T as BlockSizeUser>::BlockSize as IsLess<{u256_ty}>>::Output: NonZero"
     );
-    s.push_str(&format!("impl<T> CoreProxy for CoreWrapper<T> where {cw_where} {{ type Core = T; }}\n"));
+    s.push_str(&format!(
+        "impl<T> CoreProxy for CoreWrapper<T> where {cw_where} {{ type Core = T; }}\n"
+    ));
     s.push_str(&format!("impl<T> HashMarker for CoreWrapper<T> where T: HashMarker; {cw_where}\n"));
     s.push_str(&format!("impl<T> MacMarker for CoreWrapper<T> where T: MacMarker; {cw_where}\n"));
     s.push_str(&format!("impl<T> Default for CoreWrapper<T> where T: Default; {cw_where}\n"));
@@ -1212,7 +1410,9 @@ fn hmac_sha2_text(goal_line: &str) -> String {
         "D: CoreProxy; <D as CoreProxy>::Core: HashMarker; <D as CoreProxy>::Core: UpdateCore; <D as CoreProxy>::Core: FixedOutputCore; <D as CoreProxy>::Core: BufferKindUser; <<D as CoreProxy>::Core as BufferKindUser>::BufferKind == Eager; <D as CoreProxy>::Core: Default; <D as CoreProxy>::Core: Clone; <<D as CoreProxy>::Core as BlockSizeUser>::BlockSize: IsLess<{u256_ty}>; <<<D as CoreProxy>::Core as BlockSizeUser>::BlockSize as IsLess<{u256_ty}>>::Output: NonZero"
     );
     s.push_str(&format!("impl<D> MacMarker for HmacCore<D> where {hmac_where}\n"));
-    s.push_str(&format!("impl<D> BufferKindUser for HmacCore<D> where {hmac_where} {{ type BufferKind = Eager; }}\n"));
+    s.push_str(&format!(
+        "impl<D> BufferKindUser for HmacCore<D> where {hmac_where} {{ type BufferKind = Eager; }}\n"
+    ));
     s.push_str(&format!("impl<D> BlockSizeUser for HmacCore<D> where {hmac_where} {{ type BlockSize = <<D as CoreProxy>::Core as BlockSizeUser>::BlockSize; }}\n"));
     s.push_str(&format!("impl<D> OutputSizeUser for HmacCore<D> where {hmac_where} {{ type OutputSize = <<D as CoreProxy>::Core as OutputSizeUser>::OutputSize; }}\n"));
     s.push_str(&format!("impl<D> UpdateCore for HmacCore<D> where {hmac_where}\n"));
@@ -1237,8 +1437,11 @@ fn hmac_sha2_text(goal_line: &str) -> String {
 #[test]
 fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     let u32_ty = "UInt<UInt<UInt<UInt<UInt<UInt<UTerm, B1>, B0>, B0>, B0>, B0>, B0>";
-    let hmac_sha2 = format!("CoreWrapper<HmacCore<CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, {u32_ty}>>>>");
-    let text = hmac_sha2_text(&format!("goal {hmac_sha2}: Mac => yes\ngoal {hmac_sha2}: Digest => no\n"));
+    let hmac_sha2 = format!(
+        "CoreWrapper<HmacCore<CoreWrapper<CtVariableCoreWrapper<Sha256VarCore, {u32_ty}>>>>"
+    );
+    let text =
+        hmac_sha2_text(&format!("goal {hmac_sha2}: Mac => yes\ngoal {hmac_sha2}: Digest => no\n"));
 
     let prelude = parse_file(PRELUDE).map_err(|e| format!("prelude: {e:?}"))?;
     let f = parse_file(&text).map_err(|e| format!("fixture: {e:?}"))?;
@@ -1249,13 +1452,16 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
     let world = World::build(&decls).map_err(|e| format!("world: {e:?}"))?;
 
-
-    let parse_goal = |tys: &mut TestTys, vars: &mut std::collections::HashMap<String, crate::term::Ty>, idx: usize|
-        -> Result<Clause, String> {
+    let parse_goal = |tys: &mut TestTys,
+                      vars: &mut std::collections::HashMap<String, crate::term::Ty>,
+                      idx: usize|
+     -> Result<Clause, String> {
         let CheckA::Goal(p) = &case.goals[idx].check else { panic!("goal") };
         let mut out = Vec::new();
         let mut a = Arena { tys, vars };
-        world.names.pred(&mut a, Scope { params: &[], bound: &[] }, case.goals[idx].line, p, &mut out)
+        world
+            .names
+            .pred(&mut a, Scope { params: &[], bound: &[] }, case.goals[idx].line, p, &mut out)
             .map_err(|e| format!("pred: {e:?}"))?;
         out.into_iter().next().ok_or_else(|| format!("goal {idx} produced no clause"))
     };
@@ -1270,19 +1476,34 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     let digest_cl = parse_goal(&mut tys, &mut vars, 1)?;
 
     let mac_ans = solver
-        .evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred: mac_cl.pred, bound: mac_cl.bound }, &mut reads)
+        .evaluate(
+            &mut tys,
+            &world,
+            TypingMode::Analysis,
+            Goal { env, pred: mac_cl.pred, bound: mac_cl.bound },
+            &mut reads,
+        )
         .map_err(|e| format!("Mac: {e:?}"))?;
     assert_eq!(mac_ans, Answer::Yes, "Hmac<Sha256>: Mac must hold");
     let digest_ans = solver
-        .evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred: digest_cl.pred, bound: digest_cl.bound }, &mut reads)
+        .evaluate(
+            &mut tys,
+            &world,
+            TypingMode::Analysis,
+            Goal { env, pred: digest_cl.pred, bound: digest_cl.bound },
+            &mut reads,
+        )
         .map_err(|e| format!("Digest: {e:?}"))?;
     assert_eq!(digest_ans, Answer::No, "Hmac<Sha256>: Digest must not hold");
 
     let before_warm = solver.stats();
     let warm_why = solver
         .why_no(
-            &mut tys, &mut crate::facts::Stopping(&world), TypingMode::Analysis,
-            Goal { env, pred: digest_cl.pred, bound: digest_cl.bound }, &mut reads,
+            &mut tys,
+            &mut crate::facts::Stopping(&world),
+            TypingMode::Analysis,
+            Goal { env, pred: digest_cl.pred, bound: digest_cl.bound },
+            &mut reads,
         )
         .map_err(|e| format!("warm why_no must not exhaust MAX_STEPS: {e:?}"))?;
     let after_warm = solver.stats();
@@ -1291,7 +1512,11 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
         + (after_warm.reruns - before_warm.reruns);
     let warm_hits = after_warm.cache_hits - before_warm.cache_hits;
     assert_eq!(warm_why.leaf, crate::why_no::Leaf::NoImpl, "warm why_no leaf: {:?}", warm_why.leaf);
-    assert!(warm_why.steps.len() >= 2, "warm why_no chain should descend into failing clause: {:?}", warm_why.steps);
+    assert!(
+        warm_why.steps.len() >= 2,
+        "warm why_no chain should descend into failing clause: {:?}",
+        warm_why.steps
+    );
     assert!(warm_hits > 0, "warm why_no must reuse cached Yes subgoals (Rule 23), got 0 hits");
     assert!(warm_steps < 1_000, "warm why_no expected < 1,000 steps, got {warm_steps}");
 
@@ -1300,19 +1525,31 @@ fn cost_hmac_sha2_why_no_uses_global_cache() -> Result<(), String> {
     let mut cold_vars = std::collections::HashMap::new();
     let mut cold_solver = Solver::new();
     let mut cold_reads: std::vec::Vec<Read> = std::vec::Vec::new();
-    let cold_env = cold_solver.env(&mut cold_tys, &world, &[], &mut cold_reads).map_err(|e| format!("cold env: {e:?}"))?;
+    let cold_env = cold_solver
+        .env(&mut cold_tys, &world, &[], &mut cold_reads)
+        .map_err(|e| format!("cold env: {e:?}"))?;
     let cold_digest = parse_goal(&mut cold_tys, &mut cold_vars, 1)?;
     let cold_why = cold_solver
         .why_no(
-            &mut cold_tys, &mut crate::facts::Stopping(&world), TypingMode::Analysis,
-            Goal { env: cold_env, pred: cold_digest.pred, bound: cold_digest.bound }, &mut cold_reads,
+            &mut cold_tys,
+            &mut crate::facts::Stopping(&world),
+            TypingMode::Analysis,
+            Goal { env: cold_env, pred: cold_digest.pred, bound: cold_digest.bound },
+            &mut cold_reads,
         )
         .map_err(|e| format!("cold why_no must not exhaust MAX_STEPS: {e:?}"))?;
     let cold_st = cold_solver.stats();
     let cold_steps = cold_st.frames + cold_st.candidates + cold_st.reruns;
     assert_eq!(cold_why.leaf, crate::why_no::Leaf::NoImpl, "cold why_no leaf: {:?}", cold_why.leaf);
-    assert_eq!(cold_why.steps.len(), warm_why.steps.len(), "cold and warm why_no chains must agree");
-    assert!(cold_st.cache_hits > 0, "cold why_no must hit global cache on repeated Yes subgoals (Rule 23)");
+    assert_eq!(
+        cold_why.steps.len(),
+        warm_why.steps.len(),
+        "cold and warm why_no chains must agree"
+    );
+    assert!(
+        cold_st.cache_hits > 0,
+        "cold why_no must hit global cache on repeated Yes subgoals (Rule 23)"
+    );
     assert!(cold_steps < 5_000, "cold why_no expected < 5,000 steps, got {cold_steps}");
     Ok(())
 }
@@ -1334,7 +1571,6 @@ fn cost_hmac_sha2_why_maybe_uses_global_cache() -> Result<(), String> {
     decls.extend(case.decls.iter().map(|(l, d)| (*l, d)));
     let world = World::build(&decls).map_err(|e| format!("world: {e:?}"))?;
 
-
     let mut tys = TestTys::new();
     let mut vars = std::collections::HashMap::new();
     let mut solver = Solver::new();
@@ -1344,27 +1580,44 @@ fn cost_hmac_sha2_why_maybe_uses_global_cache() -> Result<(), String> {
     let mut out = Vec::new();
     {
         let mut a = Arena { tys: &mut tys, vars: &mut vars };
-        world.names.pred(&mut a, Scope { params: &[], bound: &[] }, case.goals[0].line, p, &mut out)
+        world
+            .names
+            .pred(&mut a, Scope { params: &[], bound: &[] }, case.goals[0].line, p, &mut out)
             .map_err(|e| format!("pred: {e:?}"))?;
     }
     let cl = out.into_iter().next().ok_or_else(|| String::from("goal produced no clause"))?;
 
     let ans = solver
-        .evaluate(&mut tys, &world, TypingMode::Analysis, Goal { env, pred: cl.pred, bound: cl.bound }, &mut reads)
+        .evaluate(
+            &mut tys,
+            &world,
+            TypingMode::Analysis,
+            Goal { env, pred: cl.pred, bound: cl.bound },
+            &mut reads,
+        )
         .map_err(|e| format!("eval: {e:?}"))?;
     assert!(matches!(ans, Answer::Maybe(_)), "expected Maybe, got {ans:?}");
 
     let before = solver.stats();
     let why = solver
         .why_maybe(
-            &mut tys, &mut crate::facts::Stopping(&world), TypingMode::Analysis,
-            Goal { env, pred: cl.pred, bound: cl.bound }, &mut reads,
+            &mut tys,
+            &mut crate::facts::Stopping(&world),
+            TypingMode::Analysis,
+            Goal { env, pred: cl.pred, bound: cl.bound },
+            &mut reads,
         )
         .map_err(|e| format!("why_maybe must not exhaust MAX_STEPS: {e:?}"))?;
     let after = solver.stats();
-    let steps = (after.frames - before.frames) + (after.candidates - before.candidates) + (after.reruns - before.reruns);
+    let steps = (after.frames - before.frames)
+        + (after.candidates - before.candidates)
+        + (after.reruns - before.reruns);
     let hits = after.cache_hits - before.cache_hits;
-    assert!(!matches!(why.leaf, crate::why_maybe::Leaf::NotMaybe), "expected ambiguous leaf, got {:?}", why.leaf);
+    assert!(
+        !matches!(why.leaf, crate::why_maybe::Leaf::NotMaybe),
+        "expected ambiguous leaf, got {:?}",
+        why.leaf
+    );
     assert!(hits > 0, "why_maybe must reuse cached decided subgoals (Rule 23), got 0 hits");
     assert!(steps < 2_000, "why_maybe expected < 2,000 steps, got {steps}");
     Ok(())

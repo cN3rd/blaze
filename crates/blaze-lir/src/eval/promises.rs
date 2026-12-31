@@ -29,7 +29,6 @@
 //! optimization hints. It refuses all other flags, including `ptr_add nuw` (its promise
 //! is about the absolute address, which the evaluator does not hold).
 
-
 use super::{EvalError, Outcome};
 use crate::{
     Flags, Op,
@@ -43,7 +42,12 @@ pub(super) const FLOAT_RANGE: &str = "a float-to-integer conversion outside its 
 /// A scalar operation or one vector lane. Strict overflow traps are a simulator
 /// option, never part of the reference semantics.
 pub(super) fn integer(
-    inst: usize, op: Op, flags: Flags, a: u128, b: Option<u128>, width: u32,
+    inst: usize,
+    op: Op,
+    flags: Flags,
+    a: u128,
+    b: Option<u128>,
+    width: u32,
 ) -> Result<Result<u128, Outcome>, EvalError> {
     let value = match b {
         Some(b) => int_bin(op, flags, a, b, width, false),
@@ -56,7 +60,9 @@ pub(super) fn integer(
     let unsupported = |what| EvalError::Unsupported { inst, op, what };
     Ok(Err(match error {
         IntError::Trap(trap) => Outcome::Trapped(trap),
-        IntError::InvalidOperation => return Err(unsupported("an invalid integer operation or width")),
+        IntError::InvalidOperation => {
+            return Err(unsupported("an invalid integer operation or width"));
+        }
         IntError::StrictOverflow => return Err(unsupported("strict overflow traps")),
         IntError::Promise(kind) => {
             let why = match kind {
@@ -66,10 +72,17 @@ pub(super) fn integer(
                 UbKind::ZeroViolation => "zero operand with `nonzero`",
                 UbKind::ShiftOutOfRange => "shift outside its promised range",
                 UbKind::DisjointViolation => "overlapping bits with `disjoint`",
-                UbKind::DanglingPointer | UbKind::Uninitialized | UbKind::PoisonedByte
-                | UbKind::OutOfBoundsPtrAdd | UbKind::FloatToIntOutOfRange | UbKind::OverlappingMemcpy
-                | UbKind::OverlappingSliceAlias | UbKind::AssumedFalse | UbKind::MisalignedAccess
-                | UbKind::ReadonlyWrite | UbKind::Unreachable => return Err(unsupported("a noninteger promise")),
+                UbKind::DanglingPointer
+                | UbKind::Uninitialized
+                | UbKind::PoisonedByte
+                | UbKind::OutOfBoundsPtrAdd
+                | UbKind::FloatToIntOutOfRange
+                | UbKind::OverlappingMemcpy
+                | UbKind::OverlappingSliceAlias
+                | UbKind::AssumedFalse
+                | UbKind::MisalignedAccess
+                | UbKind::ReadonlyWrite
+                | UbKind::Unreachable => return Err(unsupported("a noninteger promise")),
             };
             Outcome::Undefined { inst, why }
         }
@@ -86,19 +99,35 @@ pub(super) fn unmodelled(op: Op, flags: Flags) -> Option<&'static str> {
         return None;
     }
     if op == Op::PtrAdd && flags.contains(Flags::NUW) {
-        return Some("`nuw` on a `ptr_add` (its promise is about the absolute address, which a run does not hold)");
+        return Some(
+            "`nuw` on a `ptr_add` (its promise is about the absolute address, which a run does not hold)",
+        );
     }
     let modelled = match op.call_kind() {
         // Div and Rem share their tables across signed and unsigned ops.
         // The MIN / -1 overflow promise is vacuous for unsigned operations.
-        CallKind::None if matches!(
-            op.info().flags,
-            FlagClass::Wrap | FlagClass::Neg | FlagClass::Div | FlagClass::Rem | FlagClass::Or
-            | FlagClass::Shl | FlagClass::Shr | FlagClass::Count | FlagClass::Cvt
-        ) => op.info().flags.of_kind(FlagKind::Promise),
+        CallKind::None
+            if matches!(
+                op.info().flags,
+                FlagClass::Wrap
+                    | FlagClass::Neg
+                    | FlagClass::Div
+                    | FlagClass::Rem
+                    | FlagClass::Or
+                    | FlagClass::Shl
+                    | FlagClass::Shr
+                    | FlagClass::Count
+                    | FlagClass::Cvt
+            ) =>
+        {
+            op.info().flags.of_kind(FlagKind::Promise)
+        }
         CallKind::None if matches!(op, Op::PtrAdd | Op::Load | Op::Store) => Flags::INBOUNDS,
-        CallKind::DirectCall | CallKind::IndirectCall | CallKind::DirectInvoke
-        | CallKind::DirectTailCall | CallKind::IndirectTailCall => Flags::PURE,
+        CallKind::DirectCall
+        | CallKind::IndirectCall
+        | CallKind::DirectInvoke
+        | CallKind::DirectTailCall
+        | CallKind::IndirectTailCall => Flags::PURE,
         CallKind::None | CallKind::IndirectInvoke => Flags::NONE,
     };
     (flags.without(modelled) != Flags::NONE).then_some("an instruction with flags")
@@ -106,7 +135,12 @@ pub(super) fn unmodelled(op: Op, flags: Flags) -> Option<&'static str> {
 
 /// The offset `ptr_add inbounds` of a pointer `offset` bytes into a slot of `size` bytes, live
 /// or not, steps to by `by` bytes; or the promise it breaks, as undefined behaviour.
-pub(super) fn inbounds_step(offset: i128, by: i128, size: i128, live: bool) -> Result<i128, &'static str> {
+pub(super) fn inbounds_step(
+    offset: i128,
+    by: i128,
+    size: i128,
+    live: bool,
+) -> Result<i128, &'static str> {
     if by == 0 {
         return Ok(offset);
     }

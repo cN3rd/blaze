@@ -42,9 +42,9 @@
 use std::vec::Vec;
 
 use blaze_scope::body_macros::Prepares;
-use std::vec::Vec as CapVec;
 use blaze_typeck as tc;
 use blaze_typeck::{Checked, ItemKey};
+use std::vec::Vec as CapVec;
 
 use super::{AMBIENT, Reached, note_edges, queue_targets};
 use crate::front2::back_needs::BackNeeds;
@@ -66,7 +66,12 @@ pub(super) struct Initializers {
 
 impl Initializers {
     pub(super) fn new() -> Initializers {
-        Initializers { seen: CapVec::new(), bodies_read: 0, firsts_read: false, coerced: super::instances::Coerced::default() }
+        Initializers {
+            seen: CapVec::new(),
+            bodies_read: 0,
+            firsts_read: false,
+            coerced: super::instances::Coerced::default(),
+        }
     }
 
     /// Notes each static and constant `c` names that is not noted yet, with the body that
@@ -75,8 +80,14 @@ impl Initializers {
         for d in c.expr_defs.column::<1>().iter() {
             let k = match *d {
                 tc::Def::Static(k, _) | tc::Def::Const(k) => k,
-                tc::Def::Fn(_) | tc::Def::Ctor { .. } | tc::Def::Adt(_) | tc::Def::Trait(_)
-                | tc::Def::TyParam(_) | tc::Def::Prim(_) | tc::Def::SelfTy | tc::Def::Alias(_) => continue,
+                tc::Def::Fn(_)
+                | tc::Def::Ctor { .. }
+                | tc::Def::Adt(_)
+                | tc::Def::Trait(_)
+                | tc::Def::TyParam(_)
+                | tc::Def::Prim(_)
+                | tc::Def::SelfTy
+                | tc::Def::Alias(_) => continue,
             };
             if let Err(at) = self.seen.binary_search(&k) {
                 self.seen.insert(at, k);
@@ -102,7 +113,8 @@ impl Initializers {
         edges: &mut Vec<(ItemKey, ItemKey)>,
     ) -> bool
     where
-        B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]> + Extend<(Body<'n>, Checked<'static>)>,
+        B: core::ops::Deref<Target = [(Body<'n>, Checked<'static>)]>
+            + Extend<(Body<'n>, Checked<'static>)>,
     {
         let mut todo = CapVec::new();
         let todo = &mut todo;

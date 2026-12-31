@@ -71,8 +71,8 @@ The quote:
     verdict ok                     (or: verdict FAILED hello cold: stalled after 180.0s)
 "#;
 
-use std::process::exit;
 use crate::util::fail;
+use std::process::exit;
 use std::{
     ffi::{OsStr, OsString},
     fmt,
@@ -82,12 +82,12 @@ use std::{
     time::Duration,
 };
 
-use arrayvec::ArrayVec;
-use crate::util::{read_text_lossy};
 use crate::util::json;
 use crate::util::process::run_within;
-use sha2::{Digest as _, Sha256};
+use crate::util::read_text_lossy;
+use arrayvec::ArrayVec;
 use blaze_toolchain::{Shelf, ToolchainId, ToolchainView, shelf};
+use sha2::{Digest as _, Sha256};
 
 use crate::util::{atomic, file_chunks};
 
@@ -129,7 +129,8 @@ const CHECK_STATUS: i32 = 0;
 /// The closing line `blaze check` prints when every stage ran cleanly.
 const CHECK_SAYS: &str = "0 errors: blaze check";
 
-const STEPS: [Step; 6] = [Step::Cold, Step::NoOp, Step::BodyEdit, Step::Comment, Step::Check, Step::Test];
+const STEPS: [Step; 6] =
+    [Step::Cold, Step::NoOp, Step::BodyEdit, Step::Comment, Step::Check, Step::Test];
 
 impl Step {
     /// The step's name in the quote.
@@ -193,7 +194,9 @@ impl Word {
     }
 
     fn of(word: &str) -> Option<Word> {
-        [Word::Ok, Word::Failed, Word::TimedOut, Word::Skipped].into_iter().find(|it| it.word() == word)
+        [Word::Ok, Word::Failed, Word::TimedOut, Word::Skipped]
+            .into_iter()
+            .find(|it| it.word() == word)
     }
 }
 
@@ -272,7 +275,8 @@ impl fmt::Display for Quote {
 
 /// Whether `text` is lowercase hex of one of the lengths `lens`.
 fn is_hex(text: &str, lens: &[usize]) -> bool {
-    lens.contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    lens.contains(&text.len())
+        && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// A git object id: SHA-1 (40 digits) or SHA-256 (64).
@@ -292,7 +296,9 @@ fn parse_quote(text: &str) -> Result<Quote, String> {
         return Err(format!("no `{HEADER}` line: the text holds no smoke quote"));
     }
     if lines.clone().any(|line| line == HEADER) {
-        return Err(format!("more than one `{HEADER}` block: keep only the quote of the tree being merged"));
+        return Err(format!(
+            "more than one `{HEADER}` block: keep only the quote of the tree being merged"
+        ));
     }
     let tree_field = field(lines.next(), 0, "tree")?;
     let (tree, dirty) = match tree_field.split_once(" +dirty ") {
@@ -300,7 +306,9 @@ fn parse_quote(text: &str) -> Result<Quote, String> {
         None => (tree_field, None),
     };
     if !is_hex(tree, &TREE_LENS) || dirty.is_some_and(|it| !is_hex(it, &SHA256_LENS)) {
-        return Err(format!("the quote's `tree {tree_field}` is not a git tree hash, with `+dirty <sha256>` or not"));
+        return Err(format!(
+            "the quote's `tree {tree_field}` is not a git tree hash, with `+dirty <sha256>` or not"
+        ));
     }
     let binary = field(lines.next(), 1, "binary")?;
     if !is_hex(binary, &SHA256_LENS) {
@@ -315,18 +323,30 @@ fn parse_quote(text: &str) -> Result<Quote, String> {
     let mut steps = StepLines::new();
     // Bounded: one line of the body a turn.
     let verdict = loop {
-        let Some(line) = lines.next() else { return Err("the quote ends before its `verdict` line".to_owned()) };
+        let Some(line) = lines.next() else {
+            return Err("the quote ends before its `verdict` line".to_owned());
+        };
         if let Some(verdict) = line.strip_prefix("verdict ") {
             break match verdict.strip_prefix("FAILED ") {
                 None if verdict == "ok" => Verdict::Ok,
                 Some(why) if !why.trim().is_empty() => Verdict::Failed(why.to_owned()),
-                None | Some(_) => return Err(format!("the quote's `verdict {verdict}` is neither `ok` nor `FAILED <why>`")),
+                None | Some(_) => {
+                    return Err(format!(
+                        "the quote's `verdict {verdict}` is neither `ok` nor `FAILED <why>`"
+                    ));
+                }
             };
         }
-        steps.try_push(parse_line(line)?).map_err(|_| format!("the quote exceeds {MAX_STEPS} steps"))?;
+        steps
+            .try_push(parse_line(line)?)
+            .map_err(|_| format!("the quote exceeds {MAX_STEPS} steps"))?;
     };
     if steps.is_empty() || steps.len() % STEPS.len() != 0 {
-        return Err(format!("the quote lists {} steps, not the {} of each project", steps.len(), STEPS.len()));
+        return Err(format!(
+            "the quote lists {} steps, not the {} of each project",
+            steps.len(),
+            STEPS.len()
+        ));
     }
     let mut projects = ArrayVec::<&str, { PROJECTS.len() }>::new();
     for chunk in steps.chunks(STEPS.len()) {
@@ -334,9 +354,18 @@ fn parse_quote(text: &str) -> Result<Quote, String> {
         if projects.contains(&project.as_str()) {
             return Err(format!("the quote lists project {project} twice"));
         }
-        projects.try_push(project.as_str()).map_err(|_| format!("the quote exceeds {} projects", PROJECTS.len()))?;
-        if chunk.iter().map(|line| (line.project == *project, line.step)).ne(STEPS.into_iter().map(|step| (true, step))) {
-            return Err(format!("the quote's steps of {project} are not {}, in that order", STEPS.map(Step::word).join(", ")));
+        projects
+            .try_push(project.as_str())
+            .map_err(|_| format!("the quote exceeds {} projects", PROJECTS.len()))?;
+        if chunk
+            .iter()
+            .map(|line| (line.project == *project, line.step))
+            .ne(STEPS.into_iter().map(|step| (true, step)))
+        {
+            return Err(format!(
+                "the quote's steps of {project} are not {}, in that order",
+                STEPS.map(Step::word).join(", ")
+            ));
         }
     }
     drop(projects);
@@ -358,20 +387,26 @@ fn parse_quote(text: &str) -> Result<Quote, String> {
 /// What follows `<name> ` on the quote's line `at` after its header.
 fn field<'a>(line: Option<&'a str>, at: usize, name: &str) -> Result<&'a str, String> {
     let line = line.ok_or_else(|| format!("the quote ends before its `{name}` line"))?;
-    line.strip_prefix(name)
-        .and_then(|rest| rest.strip_prefix(' '))
-        .ok_or_else(|| format!("the quote's line {} is `{line}`, not its `{name} ...` line", at + 2))
+    line.strip_prefix(name).and_then(|rest| rest.strip_prefix(' ')).ok_or_else(|| {
+        format!("the quote's line {} is `{line}`, not its `{name} ...` line", at + 2)
+    })
 }
 
 /// One step's line: `<project> <step> <word> <time>`, the time `12.3s` or `-`.
 fn parse_line(line: &str) -> Result<Line, String> {
     let mut words = line.split_whitespace();
-    let (Some(project), Some(step), Some(word), Some(time), None) = (words.next(), words.next(), words.next(), words.next(), words.next()) else {
-        return Err(format!("the quote's line `{line}` is not `<project> <step> <outcome> <time>`"));
+    let (Some(project), Some(step), Some(word), Some(time), None) =
+        (words.next(), words.next(), words.next(), words.next(), words.next())
+    else {
+        return Err(format!(
+            "the quote's line `{line}` is not `<project> <step> <outcome> <time>`"
+        ));
     };
     let named = PROJECTS.contains(&project);
     let (Some(step), Some(word), true) = (Step::of(step), Word::of(word), named) else {
-        return Err(format!("the quote's line `{line}` names no project, step and outcome this script knows"));
+        return Err(format!(
+            "the quote's line `{line}` names no project, step and outcome this script knows"
+        ));
     };
     let result = parse_result(line, word, time)?;
     Ok(Line { project: project.to_owned(), step, word, tenths: result.tenths })
@@ -381,18 +416,26 @@ fn parse_result(line: &str, word: Word, time: &str) -> Result<StepResult, String
     let tenths = match time {
         "-" => None,
         time => {
-            let parsed = time.strip_suffix('s').and_then(|it| it.split_once('.')).and_then(|(whole, tenth)| {
-                if !whole.bytes().all(|b| b.is_ascii_digit()) || tenth.len() != 1 {
-                    return None;
-                }
-                let tenth = tenth.parse::<u64>().ok()?;
-                whole.parse::<u64>().ok()?.checked_mul(10)?.checked_add(tenth)
-            });
-            Some(parsed.ok_or_else(|| format!("the quote's line `{line}` has a time that is not `<seconds>.<tenth>s` or `-`"))?)
+            let parsed = time.strip_suffix('s').and_then(|it| it.split_once('.')).and_then(
+                |(whole, tenth)| {
+                    if !whole.bytes().all(|b| b.is_ascii_digit()) || tenth.len() != 1 {
+                        return None;
+                    }
+                    let tenth = tenth.parse::<u64>().ok()?;
+                    whole.parse::<u64>().ok()?.checked_mul(10)?.checked_add(tenth)
+                },
+            );
+            Some(parsed.ok_or_else(|| {
+                format!(
+                    "the quote's line `{line}` has a time that is not `<seconds>.<tenth>s` or `-`"
+                )
+            })?)
         }
     };
     if (word == Word::Skipped) != tenths.is_none() && word != Word::Failed {
-        return Err(format!("the quote's line `{line}`: a skipped step has no time, and an ok or timed-out one has one"));
+        return Err(format!(
+            "the quote's line `{line}`: a skipped step has no time, and an ok or timed-out one has one"
+        ));
     }
     Ok(StepResult { word, tenths })
 }
@@ -412,7 +455,9 @@ fn verify(text: &str, tree: &str) -> Result<(), String> {
         ));
     }
     if let Verdict::Failed(why) = &quote.verdict {
-        return Err(format!("the quote's verdict is FAILED {why}: fix that; never run it again hoping it passes"));
+        return Err(format!(
+            "the quote's verdict is FAILED {why}: fix that; never run it again hoping it passes"
+        ));
     }
     if !quote.lines.iter().any(|line| line.project == "hello") {
         return Err("the quote has no hello steps: the smoke is hello-world at least".to_owned());
@@ -446,7 +491,10 @@ const RUN_FIELDS: [&str; 5] = ["blaze", "work", "projects", "tree", "jit_regress
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawVerify { quote: String, tree: String }
+struct RawVerify {
+    quote: String,
+    tree: String,
+}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -462,9 +510,12 @@ struct RawAsked {
 fn parse_asked(raw: RawAsked) -> Result<Asked, String> {
     if let Some(verify) = raw.verify {
         if let Some(given) = RUN_FIELDS.into_iter().find(|name| match *name {
-            "blaze" => raw.blaze.is_some(), "work" => raw.work.is_some(),
-            "projects" => raw.projects.is_some(), "tree" => raw.tree.is_some(),
-            "jit_regress" => raw.jit_regress.is_some(), _ => false,
+            "blaze" => raw.blaze.is_some(),
+            "work" => raw.work.is_some(),
+            "projects" => raw.projects.is_some(),
+            "tree" => raw.tree.is_some(),
+            "jit_regress" => raw.jit_regress.is_some(),
+            _ => false,
         }) {
             return Err(format!("{given} is a run's field, and verify reads only its quote"));
         }
@@ -474,9 +525,11 @@ fn parse_asked(raw: RawAsked) -> Result<Asked, String> {
         return Ok(Asked::Verify(Verify { quote: verify.quote, tree: verify.tree }));
     }
     let projects = raw.projects.unwrap_or_else(|| vec!["hello".to_owned()]);
-    if projects.is_empty() || projects.iter().enumerate().any(|(index, name)| {
-        !PROJECTS.contains(&name.as_str()) || projects[..index].contains(name)
-    }) {
+    if projects.is_empty()
+        || projects.iter().enumerate().any(|(index, name)| {
+            !PROJECTS.contains(&name.as_str()) || projects[..index].contains(name)
+        })
+    {
         return Err("projects names each project at most once, and one at least".to_owned());
     }
     Ok(Asked::Run(Run {
@@ -503,11 +556,14 @@ impl Outcome {
             Outcome::Ok => return Word::Ok,
             Outcome::Skipped => return Word::Skipped,
             Outcome::Failed(why) | Outcome::MonitoringUnavailable(why) => (Word::Failed, why),
-            Outcome::TimedOut(after) => (Word::TimedOut, format!("stalled after {}s", tenths_text(after))),
+            Outcome::TimedOut(after) => {
+                (Word::TimedOut, format!("stalled after {}s", tenths_text(after)))
+            }
         };
         let why = why.replace(['\n', '\r'], " ");
         eprintln!("{SCRIPT}: {label} FAILED: {why}");
-        failures.try_push(format!("{label}: {why}"))
+        failures
+            .try_push(format!("{label}: {why}"))
             .unwrap_or_else(|e| fail(SCRIPT, &format!("recording smoke failure {label}: {e}")));
         word
     }
@@ -565,7 +621,8 @@ fn jit_manifest(root: &Path) -> Result<String, String> {
     let path = path.to_str().ok_or_else(|| format!("non-UTF-8 bstd path: {path:?}"))?;
     // TOML basic strings also forbid a literal DEL.
     let quoted = json::to_string(&json::text(path)).replace('\u{7f}', "\\u007f");
-    Ok(format!(r#"[package]
+    Ok(format!(
+        r#"[package]
 name = "jit-regress"
 version = "0.0.0"
 edition = "2024"
@@ -574,7 +631,8 @@ edition = "2024"
 
 [dependencies]
 bstd = {{ package = "blaze-std", path = {quoted}, default-features = false }}
-"#))
+"#
+    ))
 }
 
 /// hello-world: the fixture `hello` prints `hello: <55 + body>`; `@BODY@` is the body edit's
@@ -648,7 +706,9 @@ fn expected(project: &str, body: u32) -> String {
 
 /// A zero-test or reused-only run cannot prove that the edited function executed.
 fn one_test_passed(output: &str) -> bool {
-    output.lines().any(|line| line.starts_with("test result: ok. ran 1: 1 passed, 0 failed; 0 reused from kept results;"))
+    output.lines().any(|line| {
+        line.starts_with("test result: ok. ran 1: 1 passed, 0 failed; 0 reused from kept results;")
+    })
 }
 
 /// The checkout `.blaze/` trace files archived beside each step's `.out`/`.err` logs so later
@@ -674,7 +734,9 @@ fn archive_step_traces(dir: &Path, log: &Path) -> Result<(), String> {
         let src = dir.join(rel);
         if src.is_file() {
             let dst = archived_trace_path(log, name);
-            std::fs::copy(&src, &dst).map_err(|e| format!("could not archive {} to {}: {e}", src.display(), dst.display()))?;
+            std::fs::copy(&src, &dst).map_err(|e| {
+                format!("could not archive {} to {}: {e}", src.display(), dst.display())
+            })?;
         }
     }
     Ok(())
@@ -707,7 +769,11 @@ mod watch {
     }
 
     impl Sample {
-        fn record_live(&mut self, leader: u32, live_workers: &mut BTreeMap<u32, WorkerStart>) -> Result<(), String> {
+        fn record_live(
+            &mut self,
+            leader: u32,
+            live_workers: &mut BTreeMap<u32, WorkerStart>,
+        ) -> Result<(), String> {
             if !self.cpu.keys().any(|(pid, _)| *pid == leader) {
                 // The leader may have exited mid-poll. Keep both sets for survivor checks.
                 live_workers.append(&mut self.workers);
@@ -758,7 +824,8 @@ mod watch {
         for line in text.lines() {
             let mut fields = line.split_whitespace();
             let malformed = || format!("invalid ps row {line:?}");
-            let mut id = || fields.next().ok_or_else(malformed)?.parse::<u32>().map_err(|_| malformed());
+            let mut id =
+                || fields.next().ok_or_else(malformed)?.parse::<u32>().map_err(|_| malformed());
             let (pid, parent, group) = (id()?, id()?, id()?);
             if fields.next().ok_or_else(malformed)?.starts_with('Z') {
                 continue;
@@ -788,7 +855,10 @@ mod watch {
         } else if rows.remove(&leader).is_some() {
             rows.retain(|_, (_, group, _)| *group != leader);
         }
-        pending.extend(rows.iter().filter_map(|(&pid, (_, group, _))| (*group == leader).then_some((pid, None))));
+        pending.extend(
+            rows.iter()
+                .filter_map(|(&pid, (_, group, _))| (*group == leader).then_some((pid, None))),
+        );
         let mut sample = Sample::default();
         while let Some((pid, expected)) = pending.pop() {
             let Some((time, _, _)) = rows.get(&pid) else { continue };
@@ -821,13 +891,37 @@ mod watch {
         let mut parts = stat.rsplitn(2, |b| *b == b')');
         let tail = parts.next().ok_or("missing stat fields")?;
         parts.next().ok_or("missing command delimiter")?;
-        let mut fields = std::str::from_utf8(tail).map_err(|e| e.to_string())?.split_ascii_whitespace();
-        let user = fields.nth(11).ok_or("missing utime")?.parse::<u64>().map_err(|e| format!("utime: {e}"))?;
-        let system = fields.next().ok_or("missing stime")?.parse::<u64>().map_err(|e| format!("stime: {e}"))?;
-        let child_user = fields.next().ok_or("missing cutime")?.parse::<u64>().map_err(|e| format!("cutime: {e}"))?;
-        let child_system = fields.next().ok_or("missing cstime")?.parse::<u64>().map_err(|e| format!("cstime: {e}"))?;
-        let start = fields.nth(4).ok_or("missing starttime")?.parse::<u64>().map_err(|e| format!("starttime: {e}"))?;
-        Ok((user.saturating_add(system).saturating_add(child_user).saturating_add(child_system), start))
+        let mut fields =
+            std::str::from_utf8(tail).map_err(|e| e.to_string())?.split_ascii_whitespace();
+        let user = fields
+            .nth(11)
+            .ok_or("missing utime")?
+            .parse::<u64>()
+            .map_err(|e| format!("utime: {e}"))?;
+        let system = fields
+            .next()
+            .ok_or("missing stime")?
+            .parse::<u64>()
+            .map_err(|e| format!("stime: {e}"))?;
+        let child_user = fields
+            .next()
+            .ok_or("missing cutime")?
+            .parse::<u64>()
+            .map_err(|e| format!("cutime: {e}"))?;
+        let child_system = fields
+            .next()
+            .ok_or("missing cstime")?
+            .parse::<u64>()
+            .map_err(|e| format!("cstime: {e}"))?;
+        let start = fields
+            .nth(4)
+            .ok_or("missing starttime")?
+            .parse::<u64>()
+            .map_err(|e| format!("starttime: {e}"))?;
+        Ok((
+            user.saturating_add(system).saturating_add(child_user).saturating_add(child_system),
+            start,
+        ))
     }
 
     fn sample(pid: u32, workers: Workers<'_>, limit: Duration) -> Result<Sample, String> {
@@ -835,9 +929,14 @@ mod watch {
             &["/bin/ps", "-A", "-o", "pid=,ppid=,pgid=,state=,time=,lstart="],
             Path::new("."),
             limit,
-        )?.ok_or_else(|| format!("ps timed out after {limit:?}"))?;
+        )?
+        .ok_or_else(|| format!("ps timed out after {limit:?}"))?;
         if output.status != 0 {
-            return Err(format!("ps {}: {}", output.status, String::from_utf8_lossy(&output.stderr)));
+            return Err(format!(
+                "ps {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            ));
         }
         #[cfg(not(target_os = "linux"))]
         let observe = |_: u32, time| Ok(Some((time, None)));
@@ -848,7 +947,8 @@ mod watch {
             let path = format!("/proc/{worker}/stat");
             match std::fs::read(&path) {
                 Ok(stat) => {
-                    let (ticks, born) = ticks_and_start(&stat).map_err(|e| format!("{path}: {e}"))?;
+                    let (ticks, born) =
+                        ticks_and_start(&stat).map_err(|e| format!("{path}: {e}"))?;
                     Ok(Some((ticks, Some(born))))
                 }
                 Err(e) if worker != pid && e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -909,7 +1009,8 @@ mod watch {
         let target = format!("-{pid}");
         match Command::new("/bin/kill").args(["-KILL", "--", &target]).output() {
             Ok(out) if out.status.success() => {}
-            Ok(out) => errors.push_str(&format!("; kill {target}: {}", String::from_utf8_lossy(&out.stderr))),
+            Ok(out) => errors
+                .push_str(&format!("; kill {target}: {}", String::from_utf8_lossy(&out.stderr))),
             Err(e) => errors.push_str(&format!("; kill {target}: {e}")),
         }
         if let Err(e) = child.kill() {
@@ -919,7 +1020,9 @@ mod watch {
         loop {
             match child.try_wait() {
                 Ok(Some(_)) => break,
-                Ok(None) if sent.elapsed() < Duration::from_secs(5) => std::thread::sleep(Duration::from_millis(10)),
+                Ok(None) if sent.elapsed() < Duration::from_secs(5) => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
                 Ok(None) => {
                     errors.push_str("; leader still alive five seconds after kill");
                     break;
@@ -949,10 +1052,18 @@ mod watch {
         }
     }
 
-    pub(super) fn run(command: &mut Command, log: &Path, threshold: Duration) -> Result<(End, Duration), WatchError> {
+    pub(super) fn run(
+        command: &mut Command,
+        log: &Path,
+        threshold: Duration,
+    ) -> Result<(End, Duration), WatchError> {
         let file = |ext: &str| {
             let path = log.with_extension(ext);
-            OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
                 .map_err(|e| format!("{}: {e}", path.display()))
         };
         // Follow the original descriptors even if the log paths change.
@@ -963,7 +1074,9 @@ mod watch {
             let err = stderr.metadata().map_err(|e| format!("stderr metadata: {e}"))?;
             Ok([out.len(), err.len()])
         };
-        command.process_group(0).stdin(Stdio::null())
+        command
+            .process_group(0)
+            .stdin(Stdio::null())
             .stdout(stdout.try_clone().map_err(|e| format!("stdout: {e}"))?)
             .stderr(stderr.try_clone().map_err(|e| format!("stderr: {e}"))?);
         let mut monitor = Monitor::default();
@@ -975,9 +1088,11 @@ mod watch {
         log_bytes()?;
         let start = Instant::now();
         let mut child = command.spawn().map_err(|e| format!("spawn: {e}"))?;
-        let unavailable = |reason| WatchError::MonitoringUnavailable { reason, wall: start.elapsed() };
+        let unavailable =
+            |reason| WatchError::MonitoringUnavailable { reason, wall: start.elapsed() };
         let pid = child.id();
-        let verify_exit = |end: Result<End, String>, mut live_workers: BTreeMap<u32, WorkerStart>| {
+        let verify_exit = |end: Result<End, String>,
+                           mut live_workers: BTreeMap<u32, WorkerStart>| {
             let wall = start.elapsed();
             let deadline = Instant::now() + Duration::from_secs(2);
             let verification_error = |why: String| match &end {
@@ -999,7 +1114,10 @@ mod watch {
                     return end.map(|outcome| (outcome, wall)).map_err(unavailable);
                 }
                 live_workers = survivors.workers;
-                std::thread::sleep(Duration::from_millis(20).min(deadline.saturating_duration_since(Instant::now())));
+                std::thread::sleep(
+                    Duration::from_millis(20)
+                        .min(deadline.saturating_duration_since(Instant::now())),
+                );
             }
         };
         let mut confirming = false;
@@ -1013,11 +1131,12 @@ mod watch {
                 std::thread::sleep(Duration::from_millis(5));
                 continue;
             }
-            let reading = sample(pid, Workers::Live(&live_workers), sample_limit).and_then(|mut next| {
-                next.record_live(pid, &mut live_workers)?;
-                next.logs = log_bytes()?;
-                Ok(next)
-            });
+            let reading =
+                sample(pid, Workers::Live(&live_workers), sample_limit).and_then(|mut next| {
+                    next.record_live(pid, &mut live_workers)?;
+                    next.logs = log_bytes()?;
+                    Ok(next)
+                });
             if let Some(status) = child.try_wait().map_err(|e| unavailable(format!("wait: {e}")))? {
                 // A live sample can miss a leader reaped here. Always confirm with a fresh table.
                 if let Err(why) = &reading {
@@ -1036,7 +1155,8 @@ mod watch {
                 }
             };
             if confirming && stalled {
-                let reason = format!("stalled for {threshold:?} without CPU, worker or log activity");
+                let reason =
+                    format!("stalled for {threshold:?} without CPU, worker or log activity");
                 let end = stop(&mut child, &reason).map(|()| End::Stalled(reason));
                 return verify_exit(end, live_workers);
             }
@@ -1049,8 +1169,11 @@ mod watch {
 
     #[cfg(test)]
     mod tests {
-        use super::{BTreeMap, MAX_SAMPLE_FAILURES, Monitor, Sample, WorkerStart, Workers, parse_with, ticks_and_start};
         use super::super::PROBE_STALL;
+        use super::{
+            BTreeMap, MAX_SAMPLE_FAILURES, Monitor, Sample, WorkerStart, Workers, parse_with,
+            ticks_and_start,
+        };
         use std::time::Duration;
 
         fn parse(text: &str, leader: u32, workers: Workers<'_>) -> Result<Sample, String> {
@@ -1072,9 +1195,17 @@ mod watch {
             let moved = parse(detached, 2, Workers::Live(&sample.workers))?;
             let day_one = WorkerStart { ps_lstart: "day one".into(), proc_start: None };
             assert_eq!(moved.workers, BTreeMap::from([(3, day_one.clone())]));
-            assert!(parse(table, 9, Workers::Live(&BTreeMap::new()))?.record_live(9, &mut BTreeMap::new()).is_err());
+            assert!(
+                parse(table, 9, Workers::Live(&BTreeMap::new()))?
+                    .record_live(9, &mut BTreeMap::new())
+                    .is_err()
+            );
             let mut live_workers = sample.workers.clone();
-            let mut live = parse("2 1 2 S 0:00.00 day one\n4 1 4 S 0:00.02 day one", 2, Workers::Live(&live_workers))?;
+            let mut live = parse(
+                "2 1 2 S 0:00.00 day one\n4 1 4 S 0:00.02 day one",
+                2,
+                Workers::Live(&live_workers),
+            )?;
             live.record_live(2, &mut live_workers)?;
             assert_eq!(live_workers, BTreeMap::from([(4, day_one.clone())]));
             let mut tracked = live_workers.clone();
@@ -1091,18 +1222,26 @@ mod watch {
             assert!(parse(replacement_group, 2, Workers::AfterExit(&live_workers))?.cpu.is_empty());
             assert!(parse("2 1 2 S 0:00.00", 2, Workers::Live(&BTreeMap::new())).is_err());
             // PID 5 disappeared and was reused outside the group within the same ps second.
-            let reused = "2 1 2 S 0:00.00 day one\n4 1 4 S 0:00.03 day one\n5 1 5 S 0:00.00 day one";
+            let reused =
+                "2 1 2 S 0:00.00 day one\n4 1 4 S 0:00.03 day one\n5 1 5 S 0:00.00 day one";
             assert!(parse(reused, 2, Workers::Live(&sample.workers))?.workers.contains_key(&5));
             let new_start = reused.replace("5 1 5 S 0:00.00 day one", "5 1 5 S 0:00.00 day two");
-            assert!(!parse(&new_start, 2, Workers::Live(&sample.workers))?.workers.contains_key(&5));
+            assert!(
+                !parse(&new_start, 2, Workers::Live(&sample.workers))?.workers.contains_key(&5)
+            );
             let next = parse(reused, 2, Workers::Live(&live_workers))?;
             assert_eq!(next.cpu.into_keys().map(|key| key.0).collect::<Vec<_>>(), [2, 4]);
             let after = "3 1 2 S 0:00.00 day one\n4 1 4 S 0:00.00 day one\n5 1 5 S 0:00.00 day one";
             let remaining = parse(after, 2, Workers::AfterExit(&next.workers))?;
             assert_eq!(remaining.cpu.into_keys().map(|key| key.0).collect::<Vec<_>>(), [3, 4]);
-            let moved = parse("3 1 3 S 0:00.01 day one", 2, Workers::AfterExit(&remaining.workers))?;
+            let moved =
+                parse("3 1 3 S 0:00.01 day one", 2, Workers::AfterExit(&remaining.workers))?;
             assert_eq!(moved.workers, BTreeMap::from([(3, day_one)]));
-            assert!(parse("6 1 6 S 0:00.00 day one", 2, Workers::AfterExit(&remaining.workers))?.cpu.is_empty());
+            assert!(
+                parse("6 1 6 S 0:00.00 day one", 2, Workers::AfterExit(&remaining.workers))?
+                    .cpu
+                    .is_empty()
+            );
             assert!(parse("2 1 2 S NaN 0:00", 2, Workers::Live(&BTreeMap::new())).is_err());
             Ok(())
         }
@@ -1110,8 +1249,12 @@ mod watch {
         #[test]
         fn zombies_are_neither_workers_nor_survivors() -> Result<(), String> {
             let zombies = "3 1 2 Z+ 0:00.00 day one\n4 1 4 Z 0:00.01 day one";
-            let known = BTreeMap::from([(4, WorkerStart { ps_lstart: "day one".into(), proc_start: None })]);
-            let live = parse(&format!("2 1 2 S 0:00.00 day one\n{zombies}"), 2, Workers::Live(&known))?;
+            let known = BTreeMap::from([(
+                4,
+                WorkerStart { ps_lstart: "day one".into(), proc_start: None },
+            )]);
+            let live =
+                parse(&format!("2 1 2 S 0:00.00 day one\n{zombies}"), 2, Workers::Live(&known))?;
             assert!(live.workers.is_empty());
             assert!(parse(zombies, 2, Workers::AfterExit(&known))?.cpu.is_empty());
             Ok(())
@@ -1119,7 +1262,10 @@ mod watch {
 
         #[test]
         fn detached_pid_must_match_before_visiting_children() -> Result<(), String> {
-            let known = BTreeMap::from([(4, WorkerStart { ps_lstart: "day one".into(), proc_start: Some(41) })]);
+            let known = BTreeMap::from([(
+                4,
+                WorkerStart { ps_lstart: "day one".into(), proc_start: Some(41) },
+            )]);
             for (start, born) in [("day two", Some(41)), ("day one", None), ("day one", Some(42))] {
                 let table = format!("4 1 4 S 0:00 {start}\n5 4 5 S 0:00 child");
                 let sample = parse_with(&table, 2, Workers::AfterExit(&known), |pid, time| {
@@ -1136,24 +1282,42 @@ mod watch {
 
         #[test]
         fn linux_cpu_includes_waited_children_after_the_command() {
-            assert_eq!(ticks_and_start(b"2 (a ) b) S 1 2 3 4 5 6 7 8 9 10 31 11 100 200 0 0 0 0 731"), Ok((342, 731)));
+            assert_eq!(
+                ticks_and_start(b"2 (a ) b) S 1 2 3 4 5 6 7 8 9 10 31 11 100 200 0 0 0 0 731"),
+                Ok((342, 731))
+            );
             assert!(ticks_and_start(b"2 (a) S 1").is_err());
         }
 
         #[test]
-        fn failed_sampling_invalidates_stall_evidence_and_recovery_resets_errors() -> Result<(), String> {
+        fn failed_sampling_invalidates_stall_evidence_and_recovery_resets_errors()
+        -> Result<(), String> {
             let idle = "2 1 2 S 0:00.00 day one";
             let mut monitor = Monitor::default();
-            assert!(!monitor.stalled(Duration::ZERO, parse(idle, 2, Workers::Live(&BTreeMap::new()))?, PROBE_STALL));
-            assert!(monitor.stalled(PROBE_STALL, parse(idle, 2, Workers::Live(&BTreeMap::new()))?, PROBE_STALL));
+            assert!(!monitor.stalled(
+                Duration::ZERO,
+                parse(idle, 2, Workers::Live(&BTreeMap::new()))?,
+                PROBE_STALL
+            ));
+            assert!(monitor.stalled(
+                PROBE_STALL,
+                parse(idle, 2, Workers::Live(&BTreeMap::new()))?,
+                PROBE_STALL
+            ));
             monitor.sampling_failed(2, "ps")?;
             assert_eq!(monitor.progress, Duration::ZERO);
-            assert!(!monitor.stalled(PROBE_STALL, parse(idle, 2, Workers::Live(&BTreeMap::new()))?, PROBE_STALL));
+            assert!(!monitor.stalled(
+                PROBE_STALL,
+                parse(idle, 2, Workers::Live(&BTreeMap::new()))?,
+                PROBE_STALL
+            ));
             for _ in 1..MAX_SAMPLE_FAILURES {
                 monitor.sampling_failed(2, "stdout metadata")?;
             }
             let result = monitor.sampling_failed(2, "stderr metadata");
-            assert!(result.is_err_and(|why| why.contains("pid 2") && why.contains("stderr metadata")));
+            assert!(
+                result.is_err_and(|why| why.contains("pid 2") && why.contains("stderr metadata"))
+            );
             assert_eq!(monitor.progress, PROBE_STALL);
             Ok(())
         }
@@ -1161,7 +1325,9 @@ mod watch {
         #[test]
         fn cpu_must_exceed_the_previous_peak() -> Result<(), String> {
             let mut monitor = Monitor::default();
-            let reading = |time| parse(&format!("2 1 2 S {time} day one"), 2, Workers::Live(&BTreeMap::new()));
+            let reading = |time| {
+                parse(&format!("2 1 2 S {time} day one"), 2, Workers::Live(&BTreeMap::new()))
+            };
             assert!(!monitor.stalled(Duration::ZERO, reading("9:59.99")?, PROBE_STALL));
             assert!(monitor.stalled(PROBE_STALL, reading("0:00.01")?, PROBE_STALL));
             assert!(monitor.stalled(PROBE_STALL, reading("9:59.99")?, PROBE_STALL));
@@ -1172,7 +1338,13 @@ mod watch {
         #[test]
         fn reused_worker_pid_starts_a_new_cpu_history() -> Result<(), String> {
             let mut monitor = Monitor::default();
-            let reading = |row| parse(&format!("2 1 2 S 0:00.00 day one\n3 2 3 S {row}"), 2, Workers::Live(&BTreeMap::new()));
+            let reading = |row| {
+                parse(
+                    &format!("2 1 2 S 0:00.00 day one\n3 2 3 S {row}"),
+                    2,
+                    Workers::Live(&BTreeMap::new()),
+                )
+            };
             assert!(!monitor.stalled(Duration::ZERO, reading("9:59.99 day one")?, PROBE_STALL));
             assert!(!monitor.stalled(PROBE_STALL, reading("0:00.00 day two")?, PROBE_STALL));
             assert!(!monitor.stalled(PROBE_STALL * 2, reading("0:00.01 day two")?, PROBE_STALL));
@@ -1189,8 +1361,16 @@ mod watch {
                 (idle, [0, 1]),
             ] {
                 let mut monitor = Monitor::default();
-                assert!(!monitor.stalled(Duration::ZERO, parse(idle, 2, Workers::Live(&BTreeMap::new()))?, PROBE_STALL));
-                assert!(monitor.stalled(PROBE_STALL, parse(idle, 2, Workers::Live(&BTreeMap::new()))?, PROBE_STALL));
+                assert!(!monitor.stalled(
+                    Duration::ZERO,
+                    parse(idle, 2, Workers::Live(&BTreeMap::new()))?,
+                    PROBE_STALL
+                ));
+                assert!(monitor.stalled(
+                    PROBE_STALL,
+                    parse(idle, 2, Workers::Live(&BTreeMap::new()))?,
+                    PROBE_STALL
+                ));
                 let mut fresh = parse(rows, 2, Workers::Live(&BTreeMap::new()))?;
                 fresh.logs = logs;
                 assert!(!monitor.stalled(PROBE_STALL, fresh, PROBE_STALL));
@@ -1298,7 +1478,11 @@ impl Shelf for AmbientShelf<'_> {
 /// Keep the verified bytes until every claim passes so a missing pack leaves no partial shelf.
 /// Returns `Ok(true)` when the full pinned shelf was seeded, `Ok(false)` when `PINNED` or any
 /// referenced pack is absent in `src_toolchain` (leaving `blaze` to cut/fetch as usual).
-fn seed_pinned_toolchain_shelf(root: &Path, src_toolchain: &Path, dst_toolchain: &Path) -> Result<bool, String> {
+fn seed_pinned_toolchain_shelf(
+    root: &Path,
+    src_toolchain: &Path,
+    dst_toolchain: &Path,
+) -> Result<bool, String> {
     let pinned_path = root.join("crates/blaze-toolchain/PINNED");
     let raw_pin = match std::fs::read_to_string(&pinned_path) {
         Ok(s) => s,
@@ -1319,10 +1503,16 @@ fn seed_pinned_toolchain_shelf(root: &Path, src_toolchain: &Path, dst_toolchain:
     let manifest_bytes = match shelf::open_manifest(&mut source, expected_id) {
         Ok(bytes) => bytes,
         Err(e) if e.why == shelf::Why::Absent => return Ok(false),
-        Err(e) => return Err(format!("{}: invalid pinned toolchain manifest: {e}", src_manifest.display())),
+        Err(e) => {
+            return Err(format!(
+                "{}: invalid pinned toolchain manifest: {e}",
+                src_manifest.display()
+            ));
+        }
     };
-    let view = ToolchainView::open(&manifest_bytes, expected_id)
-        .map_err(|e| format!("{}: invalid pinned toolchain manifest: {e:?}", src_manifest.display()))?;
+    let view = ToolchainView::open(&manifest_bytes, expected_id).map_err(|e| {
+        format!("{}: invalid pinned toolchain manifest: {e:?}", src_manifest.display())
+    })?;
     let mut packs = std::collections::BTreeMap::new();
     for krate in view.crates() {
         // Multiple crates can share a source pack, but must agree on its kind and size.
@@ -1330,18 +1520,27 @@ fn seed_pinned_toolchain_shelf(root: &Path, src_toolchain: &Path, dst_toolchain:
         let claim = (krate.pack_kind, krate.pack_len);
         if let Some((prior, _)) = packs.get(&name) {
             if *prior != claim {
-                return Err(format!("{}: conflicting claims for pack {name}", src_manifest.display()));
+                return Err(format!(
+                    "{}: conflicting claims for pack {name}",
+                    src_manifest.display()
+                ));
             }
         } else {
             let bytes = match shelf::open_pack(&mut source, expected_id, &krate) {
                 Ok(bytes) => bytes,
                 Err(e) if e.why == shelf::Why::Absent => return Ok(false),
-                Err(e) => return Err(format!("{}: invalid pinned toolchain pack: {e}", src_toolchain.display())),
+                Err(e) => {
+                    return Err(format!(
+                        "{}: invalid pinned toolchain pack: {e}",
+                        src_toolchain.display()
+                    ));
+                }
             };
             packs.insert(name, (claim, bytes));
         }
     }
-    std::fs::create_dir_all(dst_toolchain).map_err(|e| format!("{}: {e}", dst_toolchain.display()))?;
+    std::fs::create_dir_all(dst_toolchain)
+        .map_err(|e| format!("{}: {e}", dst_toolchain.display()))?;
     let publish = |name: &str, bytes: &[u8]| {
         use std::io::Write;
         let dst = dst_toolchain.join(name);
@@ -1388,8 +1587,11 @@ impl Smoke {
         std::fs::create_dir(dir.join("src")).map_err(|e| format!("{}/src: {e}", dir.display()))?;
         for name in FIXTURE_FILES {
             let from = fixture.join(name);
-            if name == "Cargo.toml" || from.try_exists().map_err(|e| format!("{}: {e}", from.display()))? {
-                std::fs::copy(&from, dir.join(name)).map_err(|e| format!("{} could not be copied: {e}", from.display()))?;
+            if name == "Cargo.toml"
+                || from.try_exists().map_err(|e| format!("{}: {e}", from.display()))?
+            {
+                std::fs::copy(&from, dir.join(name))
+                    .map_err(|e| format!("{} could not be copied: {e}", from.display()))?;
             }
         }
         let (body, comment) = Step::Cold.source_state();
@@ -1408,7 +1610,9 @@ impl Smoke {
         cmd.current_dir(dir).env_clear().envs(self.env(home)).arg(command);
         let (end, wall) = watch::run(&mut cmd, log, threshold).map_err(|error| match error {
             watch::WatchError::Operation(reason) => (Outcome::Failed(reason), None),
-            watch::WatchError::MonitoringUnavailable { reason, wall } => (Outcome::MonitoringUnavailable(reason), Some(wall)),
+            watch::WatchError::MonitoringUnavailable { reason, wall } => {
+                (Outcome::MonitoringUnavailable(reason), Some(wall))
+            }
         })?;
         if let Err(why) = archive_step_traces(dir, log) {
             eprintln!("{SCRIPT}: {}: {why}", log.display());
@@ -1430,7 +1634,13 @@ impl Smoke {
     }
 
     /// Run one monitored step and check what it printed.
-    fn step(&self, project: &str, step: Step, dir: &Path, home: &Path) -> (Outcome, Option<Duration>) {
+    fn step(
+        &self,
+        project: &str,
+        step: Step,
+        dir: &Path,
+        home: &Path,
+    ) -> (Outcome, Option<Duration>) {
         let command = match step {
             Step::Check => "check",
             Step::Test => "test",
@@ -1458,7 +1668,9 @@ impl Smoke {
             let outcome = match read_text_lossy(&out) {
                 Err(e) => Outcome::Failed(format!("its output {}: {e}", out.display())),
                 Ok(text) if one_test_passed(&text) => Outcome::Ok,
-                Ok(_) => Outcome::Failed("exited 0 without reporting one executed and passing test".to_owned()),
+                Ok(_) => Outcome::Failed(
+                    "exited 0 without reporting one executed and passing test".to_owned(),
+                ),
             };
             return (outcome, Some(wall));
         }
@@ -1478,7 +1690,12 @@ impl Smoke {
         }
     }
 
-    fn probe(&self, probe: Probe, available: &mut Option<&Path>, failures: &mut Failures) -> StepResult {
+    fn probe(
+        &self,
+        probe: Probe,
+        available: &mut Option<&Path>,
+        failures: &mut Failures,
+    ) -> StepResult {
         let name = probe.name();
         let Some(home) = *available else {
             eprintln!("{SCRIPT}: {name} skipped: a child may still be using the home");
@@ -1489,13 +1706,14 @@ impl Smoke {
         let result = probe.prepare(&self.work, &self.root).and_then(|(dir, source)| {
             let mut cmd = std::process::Command::new(&self.blaze);
             cmd.current_dir(&dir).env_clear().envs(self.env(home)).arg("run").args(source);
-            let (end, _) = watch::run(&mut cmd, &log, PROBE_STALL).map_err(|error| match error {
-                watch::WatchError::Operation(reason) => reason,
-                watch::WatchError::MonitoringUnavailable { reason, .. } => {
-                    *available = None;
-                    reason
-                }
-            })?;
+            let (end, _) =
+                watch::run(&mut cmd, &log, PROBE_STALL).map_err(|error| match error {
+                    watch::WatchError::Operation(reason) => reason,
+                    watch::WatchError::MonitoringUnavailable { reason, .. } => {
+                        *available = None;
+                        reason
+                    }
+                })?;
             if let Err(why) = archive_step_traces(&dir, &log) {
                 eprintln!("{SCRIPT}: {}: {why}", log.display());
             }
@@ -1534,14 +1752,20 @@ impl Smoke {
     /// The six steps of `project`, each one's line pushed to `lines` and each failure's
     /// one-line reason to `failures`. A failure of this script's own setup ends it.
     /// Only return a reusable home when no unmonitored child may still own it.
-    fn project(&self, project: &str, lines: &mut StepLines, failures: &mut Failures) -> Option<PathBuf> {
+    fn project(
+        &self,
+        project: &str,
+        lines: &mut StepLines,
+        failures: &mut Failures,
+    ) -> Option<PathBuf> {
         let dir = self.work.join(project);
         let home = self.work.join(format!("{project}-home"));
         if let Err(why) = std::fs::create_dir(&home)
             .map_err(|e| format!("{}: {e}", home.display()))
             .and_then(|()| {
                 let dst_toolchain = home.join(blaze_paths::home::names::TOOLCHAIN);
-                seed_pinned_toolchain_shelf(&self.root, &self.ambient_toolchain_dir, &dst_toolchain).map(|_| ())
+                seed_pinned_toolchain_shelf(&self.root, &self.ambient_toolchain_dir, &dst_toolchain)
+                    .map(|_| ())
             })
             .and_then(|()| self.make(project, &dir))
         {
@@ -1553,7 +1777,11 @@ impl Smoke {
         for step in STEPS {
             let (outcome, wall) = match (monitoring_lost, broken) {
                 (Some(by), _) => {
-                    eprintln!("{SCRIPT}: {project} {} skipped: {} may still be running", step.word(), by.word());
+                    eprintln!(
+                        "{SCRIPT}: {project} {} skipped: {} may still be running",
+                        step.word(),
+                        by.word()
+                    );
                     (Outcome::Skipped, None)
                 }
                 (None, Some(by)) if step.blocked_by(by) => {
@@ -1584,7 +1812,13 @@ impl Smoke {
                     broken = Some(step);
                 }
             }
-            lines.try_push(Line { project: project.to_owned(), step, word, tenths: wall.map(tenths) })
+            lines
+                .try_push(Line {
+                    project: project.to_owned(),
+                    step,
+                    word,
+                    tenths: wall.map(tenths),
+                })
                 .unwrap_or_else(|e| fail(SCRIPT, &format!("too many smoke steps: {e}")));
         }
         monitoring_lost.is_none().then_some(home)
@@ -1605,7 +1839,8 @@ fn tenths_text(d: Duration) -> String {
 /// The project's source written in place, as an editor that truncates and writes saves.
 fn write_source(dir: &Path, project: &str, body: u32, comment: bool) -> Result<(), String> {
     let path = dir.join("src").join("main.rs");
-    std::fs::write(&path, source(project, body, comment)).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(&path, source(project, body, comment))
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The last [`TAIL`] lines of the file at `path`, indented, on standard error.
@@ -1624,9 +1859,20 @@ fn print_tail(path: &Path) {
 /// Standard output of a Git command in `root` under the [`GIT`] deadline.
 fn git_bytes(root: &Path, argv: &[&str]) -> Result<Vec<u8>, String> {
     match run_within(argv, root, GIT)? {
-        None => Err(format!("{} did not end within {} s in {}", argv.join(" "), GIT.as_secs(), root.display())),
+        None => Err(format!(
+            "{} did not end within {} s in {}",
+            argv.join(" "),
+            GIT.as_secs(),
+            root.display()
+        )),
         Some(ran) if ran.status == 0 => Ok(ran.stdout),
-        Some(ran) => Err(format!("{} exited {} in {}: {}", argv.join(" "), ran.status, root.display(), ran.err().trim())),
+        Some(ran) => Err(format!(
+            "{} exited {} in {}: {}",
+            argv.join(" "),
+            ran.status,
+            root.display(),
+            ran.err().trim()
+        )),
     }
 }
 
@@ -1646,11 +1892,19 @@ fn named_tree(root: &Path) -> Result<(String, Option<String>), String> {
     if git_bytes(root, &["git", "rev-parse", "--show-prefix"])?.as_slice() != b"\n" {
         return Err(format!("{} must be the checkout root", root.display()));
     }
-    let tree = String::from_utf8_lossy(&git_bytes(root, &["git", "rev-parse", "--verify", "HEAD^{tree}"])?).trim().to_owned();
+    let tree = String::from_utf8_lossy(&git_bytes(
+        root,
+        &["git", "rev-parse", "--verify", "HEAD^{tree}"],
+    )?)
+    .trim()
+    .to_owned();
     if !is_hex(&tree, &TREE_LENS) {
         return Err(format!("invalid git tree id {tree:?}"));
     }
-    let diff = git_bytes(root, &["git", "diff", "--no-ext-diff", "--no-textconv", "--binary", &tree, "--"])?;
+    let diff = git_bytes(
+        root,
+        &["git", "diff", "--no-ext-diff", "--no-textconv", "--binary", &tree, "--"],
+    )?;
     let untracked = git_bytes(root, &["git", "ls-files", "--others", "--exclude-standard", "-z"])?;
     if diff.is_empty() && untracked.is_empty() {
         return Ok((tree, None));
@@ -1659,7 +1913,8 @@ fn named_tree(root: &Path) -> Result<(String, Option<String>), String> {
     hasher.update(&diff);
     for path in untracked.split(|byte| *byte == 0).filter(|path| !path.is_empty()) {
         let full = root.join(OsStr::from_bytes(path));
-        let kind = full.symlink_metadata().map_err(|e| format!("{}: {e}", full.display()))?.file_type();
+        let kind =
+            full.symlink_metadata().map_err(|e| format!("{}: {e}", full.display()))?.file_type();
         hasher.update(path);
         hasher.update(&[0]);
         if kind.is_symlink() {
@@ -1677,7 +1932,10 @@ fn named_tree(root: &Path) -> Result<(String, Option<String>), String> {
 
 /// The run: every project's steps, then the quote on standard output and in `<work>/quote.txt`.
 fn smoke(it: &Run) -> ! {
-    let canon = |what: &str, path: &str| std::fs::canonicalize(path).unwrap_or_else(|e| fail(SCRIPT, &format!("the {what} {path}: {e}")));
+    let canon = |what: &str, path: &str| {
+        std::fs::canonicalize(path)
+            .unwrap_or_else(|e| fail(SCRIPT, &format!("the {what} {path}: {e}")))
+    };
     let (blaze, root) = (canon("blaze", &it.blaze), canon("tree", &it.tree));
     if !blaze.is_file() {
         fail(SCRIPT, &format!("the blaze {} is not a file", blaze.display()));
@@ -1687,17 +1945,21 @@ fn smoke(it: &Run) -> ! {
     }
     let work = PathBuf::from(&it.work);
     match std::fs::read_dir(&work) {
-        Ok(mut listed) => {
-            match listed.next() {
-                Some(Ok(_)) => fail(SCRIPT, &format!("the work directory {} is not empty", work.display())),
-                Some(Err(e)) => fail(SCRIPT, &format!("reading the work directory {}: {e}", work.display())),
-                None => {}
+        Ok(mut listed) => match listed.next() {
+            Some(Ok(_)) => {
+                fail(SCRIPT, &format!("the work directory {} is not empty", work.display()))
             }
-        }
+            Some(Err(e)) => {
+                fail(SCRIPT, &format!("reading the work directory {}: {e}", work.display()))
+            }
+            None => {}
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => fail(SCRIPT, &format!("the work directory {}: {e}", work.display())),
     }
-    if let Err(e) = std::fs::create_dir_all(&work).and_then(|()| std::fs::create_dir(work.join("logs"))) {
+    if let Err(e) =
+        std::fs::create_dir_all(&work).and_then(|()| std::fs::create_dir(work.join("logs")))
+    {
         fail(SCRIPT, &format!("the work directory {}: {e}", work.display()));
     }
     let work = canon("work", &it.work);
@@ -1706,7 +1968,9 @@ fn smoke(it: &Run) -> ! {
         std::env::var_os(blaze_paths::env_vars::BLAZE_HOME),
         std::env::var_os("PATH"),
     );
-    let (Some(home_dir), Some(path)) = (home_dir, path) else { fail(SCRIPT, "HOME and PATH are set: the blaze under test gets both and nothing else") };
+    let (Some(home_dir), Some(path)) = (home_dir, path) else {
+        fail(SCRIPT, "HOME and PATH are set: the blaze under test gets both and nothing else")
+    };
     let ambient_toolchain_dir = match ambient_blaze_home.filter(|v| !v.is_empty()) {
         Some(bh) => PathBuf::from(bh).join(blaze_paths::home::names::TOOLCHAIN),
         None => PathBuf::from(&home_dir).join(blaze_paths::home::TOOLCHAIN),
@@ -1715,7 +1979,8 @@ fn smoke(it: &Run) -> ! {
     let binary = hex(&sha256_file(&blaze).unwrap_or_else(|why| fail(SCRIPT, &why)));
     let cores = std::thread::available_parallelism()
         .unwrap_or_else(|e| fail(SCRIPT, &format!("reading available parallelism: {e}")));
-    let cores = u32::try_from(cores.get()).unwrap_or_else(|e| fail(SCRIPT, &format!("core count: {e}")));
+    let cores =
+        u32::try_from(cores.get()).unwrap_or_else(|e| fail(SCRIPT, &format!("core count: {e}")));
     let run = Smoke { blaze, work: work.clone(), root, home_dir, ambient_toolchain_dir, path };
     let mut lines = StepLines::new();
     let mut failures = ArrayVec::new();
@@ -1737,7 +2002,8 @@ fn smoke(it: &Run) -> ! {
     eprint!("{summary}");
     let report = work.join("jit-regress.txt");
     if let Err(e) = atomic::write(&report, summary.as_bytes()) {
-        Outcome::Failed(format!("{}: {e}", report.display())).record("probe summary", &mut failures);
+        Outcome::Failed(format!("{}: {e}", report.display()))
+            .record("probe summary", &mut failures);
     }
     let (final_tree, final_dirty) = named_tree(&run.root).unwrap_or_else(|why| fail(SCRIPT, &why));
     if tree != final_tree || dirty != final_dirty {
@@ -1768,7 +2034,11 @@ fn smoke(it: &Run) -> ! {
     if let Err(e) = atomic::write(&at, text.as_bytes()) {
         fail(SCRIPT, &format!("{} could not be written: {e}", at.display()));
     }
-    eprintln!("{SCRIPT}: the quote is in {} (land's `smoke`); the logs are in {}", at.display(), work.join("logs").display());
+    eprintln!(
+        "{SCRIPT}: the quote is in {} (land's `smoke`); the logs are in {}",
+        at.display(),
+        work.join("logs").display()
+    );
     exit(if ok { 0 } else { 1 })
 }
 
@@ -1776,11 +2046,14 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
     let default = serde_json::json!({
         "blaze": "target/release/blaze",
         "work": format!("target/xtask-smoke-{}", std::process::id()),
-    }).to_string();
-    let mut args = if args.is_empty() { vec![default].into_iter() } else { args.to_vec().into_iter() };
+    })
+    .to_string();
+    let mut args =
+        if args.is_empty() { vec![default].into_iter() } else { args.to_vec().into_iter() };
     match (args.next(), args.next()) {
         (Some(one), None) => match parse_asked(crate::util::json_input::<RawAsked>(&one, SCRIPT))
-            .unwrap_or_else(|error| fail(SCRIPT, &error)) {
+            .unwrap_or_else(|error| fail(SCRIPT, &error))
+        {
             Asked::Run(run) => smoke(&run),
             Asked::Verify(asked) => match verify(&asked.quote, &asked.tree) {
                 Ok(()) => {
@@ -1803,10 +2076,9 @@ pub(crate) fn run(args: &[String]) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::{
-        Asked, COMMENT_LINE, HEADER, JIT_EXPECTED, JIT_SOURCE, Line, Probe, Quote,
-        STEPS, Step, StepLines, Verdict, Word,
-        archive_step_traces, expected, jit_manifest, one_test_passed, parse_quote, seed_pinned_toolchain_shelf,
-        source, tenths, tenths_text, verify,
+        Asked, COMMENT_LINE, HEADER, JIT_EXPECTED, JIT_SOURCE, Line, Probe, Quote, STEPS, Step,
+        StepLines, Verdict, Word, archive_step_traces, expected, jit_manifest, one_test_passed,
+        parse_quote, seed_pinned_toolchain_shelf, source, tenths, tenths_text, verify,
     };
     use blaze_toolchain::ToolchainView;
     use std::time::Duration;
@@ -1830,13 +2102,25 @@ mod tests {
 
     fn quote(words: [Word; 6], verdict: Verdict) -> Quote {
         let mut lines = StepLines::new();
-        for (step, (word, tenths)) in STEPS.into_iter().zip(words.into_iter().zip([312, 4, 11, 3, 9, 1])) {
-            let line = Line { project: "hello".to_owned(), step, word, tenths: (word != Word::Skipped).then_some(tenths) };
+        for (step, (word, tenths)) in
+            STEPS.into_iter().zip(words.into_iter().zip([312, 4, 11, 3, 9, 1]))
+        {
+            let line = Line {
+                project: "hello".to_owned(),
+                step,
+                word,
+                tenths: (word != Word::Skipped).then_some(tenths),
+            };
             assert!(lines.try_push(line).is_ok());
         }
         Quote {
-            tree: TREE.to_owned(), dirty: None, binary: BINARY.to_owned(),
-            platform: "linux-aarch64".to_owned(), cores: 128, lines, verdict,
+            tree: TREE.to_owned(),
+            dirty: None,
+            binary: BINARY.to_owned(),
+            platform: "linux-aarch64".to_owned(),
+            cores: 128,
+            lines,
+            verdict,
         }
     }
 
@@ -1846,12 +2130,20 @@ mod tests {
 
     #[test]
     fn the_input_is_typed() {
-        let Ok(Asked::Run(run)) = asked(r#"{"blaze": "/b/blaze", "work": "/w"}"#) else { panic!("a run's input is refused") };
-        assert_eq!((run.projects.as_slice(), run.tree.as_str()), (["hello".to_owned()].as_slice(), "."));
+        let Ok(Asked::Run(run)) = asked(r#"{"blaze": "/b/blaze", "work": "/w"}"#) else {
+            panic!("a run's input is refused")
+        };
+        assert_eq!(
+            (run.projects.as_slice(), run.tree.as_str()),
+            (["hello".to_owned()].as_slice(), ".")
+        );
         assert!(run.jit_regress);
         let disabled = asked(r#"{"blaze":"/b/blaze","work":"/w","jit_regress":false}"#);
         assert!(matches!(disabled, Ok(Asked::Run(run)) if !run.jit_regress));
-        assert!(matches!(asked(&format!(r#"{{"verify": {{"quote": "q", "tree": "{TREE}"}}}}"#)), Ok(Asked::Verify(_))));
+        assert!(matches!(
+            asked(&format!(r#"{{"verify": {{"quote": "q", "tree": "{TREE}"}}}}"#)),
+            Ok(Asked::Verify(_))
+        ));
         for refused in [
             r#"{"blaze":"/b/blaze","work":"/w","jit_regress":"false"}"#,
             r#"{"verify":{"quote":"q","tree":"4b825dc642cb6eb9a060e54bf8d69288fbee4904"},"jit_regress":true}"#,
@@ -1874,7 +2166,9 @@ mod tests {
         let text = quote.to_string();
         assert!(!text.contains("jit-regress"));
         assert!(text.lines().skip(4).take(6).all(|row| row.split_whitespace().count() == 4));
-        assert!(parse_quote(&text.replace("verdict ok", "jit-regress ok 0.9s\nverdict ok")).is_err());
+        assert!(
+            parse_quote(&text.replace("verdict ok", "jit-regress ok 0.9s\nverdict ok")).is_err()
+        );
         for name in ["hello-rs", "jit-regress"] {
             quote.verdict = Verdict::Failed(format!("{name}: exited 1"));
             assert_eq!(parse_quote(&quote.to_string()), Ok(quote.clone()));
@@ -1887,12 +2181,15 @@ mod tests {
         use std::os::unix::process::ExitStatusExt as _;
         use std::process::ExitStatus;
 
-        let work = must_ok(tempfile::Builder::new().prefix("smoke-standalone-").tempdir(), "temp dir");
+        let work =
+            must_ok(tempfile::Builder::new().prefix("smoke-standalone-").tempdir(), "temp dir");
         let (dir, source) = Probe::Standalone.prepare(work.path(), work.path())?;
         assert_eq!(dir, work.path().join("standalone"));
         assert_eq!(source, Some(dir.join("hello.rs")));
-        assert_eq!(must_ok(std::fs::read_to_string(dir.join("hello.rs")), "read source"),
-            "fn main() { println!(\"hello.rs: ok\"); }\n");
+        assert_eq!(
+            must_ok(std::fs::read_to_string(dir.join("hello.rs")), "read source"),
+            "fn main() { println!(\"hello.rs: ok\"); }\n"
+        );
         let log = work.path().join(Probe::Standalone.name());
         assert_eq!(log, work.path().join("hello-rs"));
         must_ok(std::fs::write(log.with_extension("out"), "hello.rs: ok\n"), "write log");
@@ -1909,16 +2206,29 @@ mod tests {
         assert!(manifest.parse::<toml_edit::DocumentMut>().is_ok());
         assert!(manifest.contains("edition = \"2024\""));
         assert!(manifest.contains("[workspace]"));
-        assert!(manifest.contains(r#"bstd = { package = "blaze-std", path = "/a\"b\\c\n/crates/blaze-std""#));
+        assert!(
+            manifest.contains(
+                r#"bstd = { package = "blaze-std", path = "/a\"b\\c\n/crates/blaze-std""#
+            )
+        );
         for probe in [
-            "0x8000_0001u32", "f64::from(hi_u32).to_bits() == 2_147_483_649.0_f64.to_bits()",
-            "#![feature(portable_simd)]", "use core::simd::{Simd, num::SimdInt as _};",
-            "Simd::<i32, 4>::from_array([-7, -3, 0, 5])", "signed.cast::<f64>().to_array()",
-            "let [a, b, c, d] = lanes;", "a.to_bits() == (-7.0_f64).to_bits()",
-            "b.to_bits() == (-3.0_f64).to_bits()", "c.to_bits() == 0.0_f64.to_bits()",
-            "d.to_bits() == 5.0_f64.to_bits()", "\nfn double_nonzero(",
+            "0x8000_0001u32",
+            "f64::from(hi_u32).to_bits() == 2_147_483_649.0_f64.to_bits()",
+            "#![feature(portable_simd)]",
+            "use core::simd::{Simd, num::SimdInt as _};",
+            "Simd::<i32, 4>::from_array([-7, -3, 0, 5])",
+            "signed.cast::<f64>().to_array()",
+            "let [a, b, c, d] = lanes;",
+            "a.to_bits() == (-7.0_f64).to_bits()",
+            "b.to_bits() == (-3.0_f64).to_bits()",
+            "c.to_bits() == 0.0_f64.to_bits()",
+            "d.to_bits() == 5.0_f64.to_bits()",
+            "\nfn double_nonzero(",
             "n.checked_add(n).ok_or(\"overflow\")",
-            "const CTFE_VAL: u32", "double_nonzero(19)?", "double_nonzero(2)?", "CTFE_VAL != 42",
+            "const CTFE_VAL: u32",
+            "double_nonzero(19)?",
+            "double_nonzero(2)?",
+            "CTFE_VAL != 42",
             "size_of::<bstd::cap::Soa<(u32, f64)>>() == 16",
             "size_of::<Option<bstd::cap::Soa<(u32, f64)>>>() == 16",
             JIT_EXPECTED,
@@ -1976,12 +2286,19 @@ mod tests {
     fn a_malformed_quote_is_refused() {
         let text = all_ok().to_string();
         let twice = format!("{text}{text}");
-        let ok_over_a_failure = text.replace("hello check     ok      0.9s", "hello check     FAILED  0.9s");
+        let ok_over_a_failure =
+            text.replace("hello check     ok      0.9s", "hello check     FAILED  0.9s");
         let missing_step = text.replace("hello test      ok      0.1s\n", "");
         assert!(parse_quote(&text.replace("hello test", "hello stop")).is_err());
         assert!(parse_quote(&text.replace(HEADER, "blaze-smoke 1")).is_err());
         let no_verdict = text.replace("verdict ok\n", "");
-        for bad in ["no quote here", twice.as_str(), ok_over_a_failure.as_str(), missing_step.as_str(), no_verdict.as_str()] {
+        for bad in [
+            "no quote here",
+            twice.as_str(),
+            ok_over_a_failure.as_str(),
+            missing_step.as_str(),
+            no_verdict.as_str(),
+        ] {
             assert!(parse_quote(bad).is_err(), "parsed: {bad}");
         }
     }
@@ -2008,7 +2325,8 @@ mod tests {
         assert!(!Step::Test.blocked_by(Step::BodyEdit));
         assert!(!Step::Test.blocked_by(Step::Comment));
         assert!(!Step::Check.blocked_by(Step::Cold));
-        let summary = "test result: ok. ran 1: 1 passed, 0 failed; 0 reused from kept results; 0 ignored";
+        let summary =
+            "test result: ok. ran 1: 1 passed, 0 failed; 0 reused from kept results; 0 ignored";
         assert!(one_test_passed(summary));
         assert!(!one_test_passed(&summary.replace("ran 1: 1 passed", "ran 0: 0 passed")));
         assert!(!one_test_passed(&summary.replace("0 reused", "1 reused")));
@@ -2020,7 +2338,10 @@ mod tests {
         assert_eq!(expected("hello", Step::Cold.source_state().0), "hello: 55");
         assert_eq!(expected("hello", Step::BodyEdit.source_state().0), "hello: 56");
         assert_eq!(expected("six", Step::Comment.source_state().0), "six: 56 8");
-        assert!(source("hello", 1, true).starts_with(COMMENT_LINE) && source("hello", 1, true).contains("+ 1\n"));
+        assert!(
+            source("hello", 1, true).starts_with(COMMENT_LINE)
+                && source("hello", 1, true).contains("+ 1\n")
+        );
         assert_eq!(tenths(Duration::from_millis(31_249)), 312);
         assert_eq!(tenths_text(Duration::from_secs(180)), "180.0");
     }
@@ -2045,9 +2366,24 @@ mod tests {
         must_ok(std::fs::remove_file(&start), "remove start");
         assert_eq!(archive_step_traces(&project, &logs.join("hello-no-op")), Ok(()));
 
-        assert_eq!(must_ok(std::fs::read_to_string(logs.join("hello-cold.profile.txt")), "read cold profile"), "cold profile\n");
-        assert_eq!(must_ok(std::fs::read_to_string(logs.join("hello-cold.start.txt")), "read cold start"), "cold start\n");
-        assert_eq!(must_ok(std::fs::read_to_string(logs.join("hello-no-op.profile.txt")), "read no-op profile"), "no-op profile\n");
+        assert_eq!(
+            must_ok(
+                std::fs::read_to_string(logs.join("hello-cold.profile.txt")),
+                "read cold profile"
+            ),
+            "cold profile\n"
+        );
+        assert_eq!(
+            must_ok(std::fs::read_to_string(logs.join("hello-cold.start.txt")), "read cold start"),
+            "cold start\n"
+        );
+        assert_eq!(
+            must_ok(
+                std::fs::read_to_string(logs.join("hello-no-op.profile.txt")),
+                "read no-op profile"
+            ),
+            "no-op profile\n"
+        );
         assert!(!logs.join("hello-no-op.start.txt").exists());
 
         // A step that produced neither file is not an error.
@@ -2098,7 +2434,10 @@ mod tests {
 
         let root_file = "src/lib.rs";
         let pack = toolchain_tree_pack(root_file, b"pub fn f() {}");
-        let pack_digest = must_ok(blaze_toolchain::shelf::pack_digest(&pack).ok_or("invalid footer"), "pack digest");
+        let pack_digest = must_ok(
+            blaze_toolchain::shelf::pack_digest(&pack).ok_or("invalid footer"),
+            "pack digest",
+        );
         let pack_hex = const_hex::display(&pack_digest).to_string();
         let entry = blaze_toolchain::record::CrateIn {
             name: "core",
@@ -2116,7 +2455,10 @@ mod tests {
         let id = ToolchainView::id_of_bytes(&manifest);
         let id_hex = id.hex().as_str().to_owned();
 
-        must_ok(std::fs::write(root.join("crates/blaze-toolchain/PINNED"), format!("{id_hex}\n")), "write PINNED");
+        must_ok(
+            std::fs::write(root.join("crates/blaze-toolchain/PINNED"), format!("{id_hex}\n")),
+            "write PINNED",
+        );
         must_ok(std::fs::write(src_tc.join(&id_hex), &manifest[..]), "write manifest");
         must_ok(std::fs::write(src_tc.join("unrelated-stale-pack"), b"stale"), "write stale");
 
@@ -2129,8 +2471,9 @@ mod tests {
         *must_ok(corrupt.last_mut().ok_or("empty pack"), "pack footer") ^= 1;
         must_ok(std::fs::write(src_tc.join(&pack_hex), &corrupt), "write corrupt pack");
         let corrupt_dst = tmp.path().join("corrupt-pack");
-        assert!(seed_pinned_toolchain_shelf(&root, &src_tc, &corrupt_dst)
-            .is_err_and(|why| why.contains("invalid pinned toolchain pack") && why.contains(&pack_hex)));
+        assert!(seed_pinned_toolchain_shelf(&root, &src_tc, &corrupt_dst).is_err_and(|why| {
+            why.contains("invalid pinned toolchain pack") && why.contains(&pack_hex)
+        }));
         assert!(!corrupt_dst.exists());
 
         // Present referenced pack -> seeds ONLY manifest + referenced pack, never unrelated files.
@@ -2147,13 +2490,21 @@ mod tests {
         // In-place changes to either ambient file must not affect the private shelf.
         must_ok(std::fs::write(src_tc.join(&pack_hex), &corrupt), "damage fixture pack");
         must_ok(std::fs::write(src_tc.join(&id_hex), b"bad"), "damage fixture manifest");
-        assert_eq!(must_ok(std::fs::read(dst_tc.join(&id_hex)), "read dst manifest"), &manifest[..]);
-        assert_eq!(must_ok(std::fs::read(dst_tc.join(&pack_hex)), "read dst pack"), pack.as_slice());
+        assert_eq!(
+            must_ok(std::fs::read(dst_tc.join(&id_hex)), "read dst manifest"),
+            &manifest[..]
+        );
+        assert_eq!(
+            must_ok(std::fs::read(dst_tc.join(&pack_hex)), "read dst pack"),
+            pack.as_slice()
+        );
         assert!(!dst_tc.join("unrelated-stale-pack").exists());
 
         let bad_manifest_dst = tmp.path().join("corrupt-manifest");
-        assert!(seed_pinned_toolchain_shelf(&root, &src_tc, &bad_manifest_dst)
-            .is_err_and(|why| why.contains("invalid pinned toolchain manifest")));
+        assert!(
+            seed_pinned_toolchain_shelf(&root, &src_tc, &bad_manifest_dst)
+                .is_err_and(|why| why.contains("invalid pinned toolchain manifest"))
+        );
         assert!(!bad_manifest_dst.exists());
     }
 }

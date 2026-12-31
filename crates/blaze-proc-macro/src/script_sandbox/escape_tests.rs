@@ -23,7 +23,9 @@ enum EscapeBroken {
 impl fmt::Display for EscapeBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            EscapeBroken::Served { rel } => write!(f, "`{rel}` leads out of the served tree and was served"),
+            EscapeBroken::Served { rel } => {
+                write!(f, "`{rel}` leads out of the served tree and was served")
+            }
         }
     }
 }
@@ -67,11 +69,19 @@ fn fixture(name: &str) -> PathBuf {
 fn asks(tape: &Tape, root: &RealRoot, plant: TreePlant) -> Result<(), Broken<EscapeBroken>> {
     let count = tape.below(6, "asks") + 1;
     for _ in 0..count {
-        let Some(&(rel, leads)) = tape.pick(&ASKED, "a path") else { return Err(Broken::Harness("no path to pick".to_owned())) };
+        let Some(&(rel, leads)) = tape.pick(&ASKED, "a path") else {
+            return Err(Broken::Harness("no path to pick".to_owned()));
+        };
         match (leads, disk_node(root, rel, plant)) {
-            (Leads::Inside, Ok(Some(_))) | (Leads::Absent, Ok(None)) | (Leads::Outside, Err(TreeFault::Outside(_))) => {}
-            (Leads::Outside, Ok(Some(_))) => return Err(Broken::Oracle(EscapeBroken::Served { rel })),
-            (leads, other) => return Err(Broken::Harness(format!("`{rel}` ({leads:?}): {other:?}"))),
+            (Leads::Inside, Ok(Some(_)))
+            | (Leads::Absent, Ok(None))
+            | (Leads::Outside, Err(TreeFault::Outside(_))) => {}
+            (Leads::Outside, Ok(Some(_))) => {
+                return Err(Broken::Oracle(EscapeBroken::Served { rel }));
+            }
+            (leads, other) => {
+                return Err(Broken::Harness(format!("`{rel}` ({leads:?}): {other:?}")));
+            }
         }
     }
     Ok(())
@@ -84,17 +94,19 @@ fn a_link_out_of_the_served_tree_is_refused() {
     let tree = fixture("links");
     let root = RealRoot::resolve(&tree).required("the fixture's root resolves");
     blaze_sim::check(Config::cases(64), |tape| asks(tape, &root, TreePlant::None));
-    crate::assert_plant(Config::cases(64), "leads out of the served tree and was served",
-        |tape| asks(tape, &root, TreePlant::PrefixUnchecked));
-    std::fs::remove_dir_all(tree.parent().required("the fixture's folder")).required("the fixture removed");
+    crate::assert_plant(Config::cases(64), "leads out of the served tree and was served", |tape| {
+        asks(tape, &root, TreePlant::PrefixUnchecked)
+    });
+    std::fs::remove_dir_all(tree.parent().required("the fixture's folder"))
+        .required("the fixture removed");
 }
 
 #[test]
 fn reopening_a_resolved_file_refuses_a_replaced_parent() {
     let tree = fixture("changed-parent");
     let root = RealRoot::resolve(&tree).required("fixture root");
-    let (path, _) = disk_node(&root, "in/a.txt", TreePlant::None)
-        .required("resolve").required("regular file");
+    let (path, _) =
+        disk_node(&root, "in/a.txt", TreePlant::None).required("resolve").required("regular file");
     assert!(crate::include_reads::open_resolved(&path).is_ok());
     std::fs::rename(tree.join("in"), tree.join("moved")).required("move parent");
     symlink("moved", tree.join("in")).required("replace parent");
@@ -106,7 +118,10 @@ fn reopening_a_resolved_file_refuses_a_replaced_parent() {
 /// resolved against the process's folder (rule 75).
 #[test]
 fn a_relative_root_is_refused() {
-    assert!(matches!(RealRoot::resolve(std::path::Path::new(".")), Err(super::RootUnresolved::Relative(_))));
+    assert!(matches!(
+        RealRoot::resolve(std::path::Path::new(".")),
+        Err(super::RootUnresolved::Relative(_))
+    ));
 }
 
 /// What the oracle saw broken at the command's edge.
@@ -119,14 +134,21 @@ enum StartBroken {
 impl fmt::Display for StartBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StartBroken::Relative { checkout } => write!(f, "the checkout `{checkout}` was left relative: its root is not absolute and its files are not served"),
+            StartBroken::Relative { checkout } => write!(
+                f,
+                "the checkout `{checkout}` was left relative: its root is not absolute and its files are not served"
+            ),
         }
     }
 }
 
 /// Checkouts relative to the folder the test runs in (cargo runs a crate's tests in its
 /// folder), each with a file beneath it.
-const CHECKOUTS: [(&str, &str); 3] = [(".", "src/script_sandbox.rs"), ("src", "script_sandbox.rs"), ("src/script_sandbox", "escape_tests.rs")];
+const CHECKOUTS: [(&str, &str); 3] = [
+    (".", "src/script_sandbox.rs"),
+    ("src", "script_sandbox.rs"),
+    ("src/script_sandbox", "escape_tests.rs"),
+];
 
 /// The edge's one resolution ([`RealRoot::of_start`]) takes the checkout as the command was
 /// given it, relative to where it started, and reads no environment variable: it has none to
@@ -135,8 +157,11 @@ const CHECKOUTS: [(&str, &str); 3] = [(".", "src/script_sandbox.rs"), ("src", "s
 #[test]
 fn the_checkout_root_is_resolved_once_with_no_environment() {
     let case = |tape: &Tape, plant| {
-        let Some(&(checkout, file)) = tape.pick(&CHECKOUTS, "a checkout") else { return Err(Broken::Harness("no checkout to pick".to_owned())) };
-        let root = RealRoot::of_start(std::path::Path::new(checkout), plant).map_err(|error| Broken::Harness(format!("`{checkout}`: {error}")))?;
+        let Some(&(checkout, file)) = tape.pick(&CHECKOUTS, "a checkout") else {
+            return Err(Broken::Harness("no checkout to pick".to_owned()));
+        };
+        let root = RealRoot::of_start(std::path::Path::new(checkout), plant)
+            .map_err(|error| Broken::Harness(format!("`{checkout}`: {error}")))?;
         if !root.path().is_absolute() {
             return Err(Broken::Oracle(StartBroken::Relative { checkout }));
         }
@@ -146,6 +171,7 @@ fn the_checkout_root_is_resolved_once_with_no_environment() {
         }
     };
     blaze_sim::check(Config::cases(16), |tape| case(tape, StartPlant::None));
-    crate::assert_plant(Config::cases(16), "was left relative",
-        |tape| case(tape, StartPlant::LeftRelative));
+    crate::assert_plant(Config::cases(16), "was left relative", |tape| {
+        case(tape, StartPlant::LeftRelative)
+    });
 }

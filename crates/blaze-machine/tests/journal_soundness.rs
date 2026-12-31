@@ -162,7 +162,11 @@ impl Handler<Byte> for Service {
         Ok(())
     }
 
-    fn perform<Out>(&mut self, req: Byte, deliver: impl FnOnce(Perform<Byte>) -> Out) -> Result<Out, ()> {
+    fn perform<Out>(
+        &mut self,
+        req: Byte,
+        deliver: impl FnOnce(Perform<Byte>) -> Out,
+    ) -> Result<Out, ()> {
         self.calls += 1;
         Ok(deliver(match req.0 {
             0 if self.calls == 1 => Perform::Stopped(STOP),
@@ -206,7 +210,10 @@ fn unreadable_or_noncanonical_answer_blocks_delivery_and_resubmission() {
         let mut rec = DurableRecorder::new(&mut svc, &mut journal);
         let mut delivered = false;
         let result = rec.perform(Byte(invalid), |_| delivered = true);
-        assert!(matches!(result, Err(DurableHandlerError::Durable(DurableError::CodecDecode { .. }))));
+        assert!(matches!(
+            result,
+            Err(DurableHandlerError::Durable(DurableError::CodecDecode { .. }))
+        ));
         assert!(!delivered);
         for limit in [0, 1] {
             let mut replay = DurableReplayHandler::new(&mut svc, &mut journal);
@@ -270,9 +277,9 @@ fn fuel_and_journal_capacity_discard_without_a_live_submission() {
     );
     assert_eq!(
         drive(&mut rec, &mut (), Cleanup, DriveOpts { max_steps: 1 }),
-        Err(DriveError::Handler(DurableHandlerError::Durable(
-            DurableError::JournalFull { cap: 1 }
-        )))
+        Err(DriveError::Handler(DurableHandlerError::Durable(DurableError::JournalFull {
+            cap: 1
+        })))
     );
     assert_eq!((live.calls, live.discarded, journal.len()), (0, 2, 0));
 }

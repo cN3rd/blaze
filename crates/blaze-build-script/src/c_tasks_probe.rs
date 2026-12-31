@@ -27,7 +27,6 @@
 //! The table is in every script's base key ([`table_id`], `key::base`), so a changed answer
 //! re-runs the scripts and no read is recorded per probe.
 
-
 use core::fmt;
 
 use blaze_ids::{ContentId, Hasher};
@@ -148,7 +147,10 @@ fn is_flag_check_companion(out_path: &str, src: &str) -> bool {
 /// Implementation identity of compiler-probe classification, canonicalization, and input
 /// filtering (AGENTS.md rule 69: derived from source bytes, never a hand-bumped version).
 pub fn implementation_id() -> ContentId {
-    ContentId::of("blaze-build-script c_tasks_probe implementation", include_bytes!("c_tasks_probe.rs"))
+    ContentId::of(
+        "blaze-build-script c_tasks_probe implementation",
+        include_bytes!("c_tasks_probe.rs"),
+    )
 }
 
 pub(crate) fn is_header_search_flag(arg: &str) -> bool {
@@ -383,7 +385,8 @@ fn is_family_probe(args: &[&str]) -> bool {
         if arg == "-E" {
             preprocess = true;
         }
-        if arg == "--" || arg == "-o"
+        if arg == "--"
+            || arg == "-o"
             || (arg.starts_with("-o") && arg.len() > 2)
             || is_header_search_flag(arg)
             || is_extra_output_flag(arg)
@@ -418,7 +421,10 @@ pub fn is_probe(program: &str, args: &[&str]) -> bool {
     // Path-qualified compiler paths (e.g. `/opt/gcc/bin/gcc`, `/missing/cc`) may refer to a
     // distinct or absent binary and must stay on the normal compiler route instead of being
     // redirected by basename to the pinned clang-23 probe answerer.
-    if program.contains('/') || !COMPILERS.contains(&program) || args.iter().any(|arg| arg.starts_with('@')) {
+    if program.contains('/')
+        || !COMPILERS.contains(&program)
+        || args.iter().any(|arg| arg.starts_with('@'))
+    {
         return false;
     }
     args == ["-?"] || is_flag_check_probe(args) || is_family_probe(args)
@@ -436,7 +442,11 @@ pub fn table_id(bytes: &[u8]) -> ContentId {
 pub enum Answer {
     /// Not yet run by clang_answers.rs.
     Pending,
-    Known { code: i32, stdout: String, stderr: String },
+    Known {
+        code: i32,
+        stdout: String,
+        stderr: String,
+    },
 }
 
 /// One row: a probe's whole input and its answer.
@@ -482,7 +492,9 @@ pub enum TableWhy {
     /// A key a map already had.
     TwoKeys,
     /// A row whose key an earlier row has (rule 21): its index.
-    TwoRows { row: usize },
+    TwoRows {
+        row: usize,
+    },
 }
 
 impl fmt::Display for TableError {
@@ -494,7 +506,10 @@ impl fmt::Display for TableError {
             TableWhy::Shape(wanted) => write!(f, "{wanted} was wanted"),
             TableWhy::ExitStatus(status) => write!(f, "exit status {status} is outside i32"),
             TableWhy::TwoKeys => f.write_str("a key the object already has"),
-            TableWhy::TwoRows { row } => write!(f, "rows[{row}] has the key of an earlier row: two answers to one probe (rule 21)"),
+            TableWhy::TwoRows { row } => write!(
+                f,
+                "rows[{row}] has the key of an earlier row: two answers to one probe (rule 21)"
+            ),
         }
     }
 }
@@ -524,19 +539,40 @@ pub enum ProbeWhy {
 impl fmt::Display for ProbeRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.why {
-            ProbeWhy::NoRow => write!(f, "a compiler probe {PATH} has no row for (rule 3: a probe is answered only from the pinned table)")?,
-            ProbeWhy::Pending => write!(f, "a compiler probe whose row in {PATH} is still PENDING")?,
+            ProbeWhy::NoRow => write!(
+                f,
+                "a compiler probe {PATH} has no row for (rule 3: a probe is answered only from the pinned table)"
+            )?,
+            ProbeWhy::Pending => {
+                write!(f, "a compiler probe whose row in {PATH} is still PENDING")?
+            }
             ProbeWhy::Stdin => {
-                return write!(f, "a compiler probe given standard input: {PATH} keys no input but the arguments, the environment and the files (rule 21): {}", self.row.as_str());
+                return write!(
+                    f,
+                    "a compiler probe given standard input: {PATH} keys no input but the arguments, the environment and the files (rule 21): {}",
+                    self.row.as_str()
+                );
             }
             ProbeWhy::PackageInput => {
-                return write!(f, "a compiler probe references headers or package paths outside OUT_DIR, which a zero-header probe does not key or mount (rule 21): {}", self.row.as_str());
+                return write!(
+                    f,
+                    "a compiler probe references headers or package paths outside OUT_DIR, which a zero-header probe does not key or mount (rule 21): {}",
+                    self.row.as_str()
+                );
             }
             ProbeWhy::HostDependent => {
-                return write!(f, "a compiler probe uses host-CPU or host-timestamp observations not determined at Level::Inputs (rule 21): {}", self.row.as_str());
+                return write!(
+                    f,
+                    "a compiler probe uses host-CPU or host-timestamp observations not determined at Level::Inputs (rule 21): {}",
+                    self.row.as_str()
+                );
             }
         }
-        write!(f, "; add or keep the row and run scripts/src/bin/clang_answers.rs: {}", self.row.as_str())
+        write!(
+            f,
+            "; add or keep the row and run scripts/src/bin/clang_answers.rs: {}",
+            self.row.as_str()
+        )
     }
 }
 
@@ -591,8 +627,12 @@ impl fmt::Display for ProbeDecodeError {
             ProbeDecodeError::Truncated => f.write_str("truncated c-probe record"),
             ProbeDecodeError::BadMagic => f.write_str("c-probe record magic mismatch"),
             ProbeDecodeError::BadVersion(v) => write!(f, "unsupported c-probe record version {v}"),
-            ProbeDecodeError::StreamLength { stream, len } => write!(f, "c-probe {stream} length {len} exceeds the address space"),
-            ProbeDecodeError::BadUtf8 { stream, error } => write!(f, "c-probe {stream} is not UTF-8: {error}"),
+            ProbeDecodeError::StreamLength { stream, len } => {
+                write!(f, "c-probe {stream} length {len} exceeds the address space")
+            }
+            ProbeDecodeError::BadUtf8 { stream, error } => {
+                write!(f, "c-probe {stream} is not UTF-8: {error}")
+            }
             ProbeDecodeError::Trailing => f.write_str("trailing bytes in c-probe record"),
         }
     }
@@ -625,8 +665,11 @@ pub fn decode_answer(bytes: &[u8]) -> Result<ProbeAnswer, ProbeDecodeError> {
     };
     let stream_text = |at: &mut usize, stream: &'static str| -> Result<&str, ProbeDecodeError> {
         let len = u32::from_le_bytes(word(at)?);
-        let Ok(size) = usize::try_from(len) else { return Err(ProbeDecodeError::StreamLength { stream, len }) };
-        core::str::from_utf8(take(at, size)?).map_err(|error| ProbeDecodeError::BadUtf8 { stream, error })
+        let Ok(size) = usize::try_from(len) else {
+            return Err(ProbeDecodeError::StreamLength { stream, len });
+        };
+        core::str::from_utf8(take(at, size)?)
+            .map_err(|error| ProbeDecodeError::BadUtf8 { stream, error })
     };
     let mut at = 0usize;
     let magic = take(&mut at, 4)?;
@@ -643,11 +686,7 @@ pub fn decode_answer(bytes: &[u8]) -> Result<ProbeAnswer, ProbeDecodeError> {
     if at != bytes.len() {
         return Err(ProbeDecodeError::Trailing);
     }
-    Ok(ProbeAnswer {
-        code,
-        stdout: String::from(out_str),
-        stderr: String::from(err_str),
-    })
+    Ok(ProbeAnswer { code, stdout: String::from(out_str), stderr: String::from(err_str) })
 }
 
 /// Digest of a canonical [`ProbeAnswer`] (computed BEFORE [`CanonicalProbe::unspell`]), recorded
@@ -815,7 +854,8 @@ fn is_unmodeled_clang_control_env(name: &str) -> bool {
 pub(crate) fn is_host_dependent_flag(arg: &str, next: Option<&str>) -> bool {
     // Clang also accepts CPU feature suffixes such as native+crypto.
     let native = |value: &str| value == "native" || value.starts_with("native+");
-    let cpu_option = |flag: &str| matches!(flag, "-march" | "-mcpu" | "-mtune" | "-target" | "--target");
+    let cpu_option =
+        |flag: &str| matches!(flag, "-march" | "-mcpu" | "-mtune" | "-target" | "--target");
     if let Some((flag, value)) = arg.split_once('=') {
         if cpu_option(flag) && native(value) {
             return true;
@@ -823,8 +863,7 @@ pub(crate) fn is_host_dependent_flag(arg: &str, next: Option<&str>) -> bool {
     }
     if matches!(
         arg,
-        "-v"
-            | "-###"
+        "-v" | "-###"
             | "--verbose"
             | "-dumpmachine"
             | "-dumpversion"
@@ -880,7 +919,10 @@ fn is_assembler_input_or_lang(arg: &str, prev: Option<&str>) -> bool {
         return true;
     }
     if !arg.starts_with('-')
-        && (arg.ends_with(".s") || arg.ends_with(".S") || arg.ends_with(".asm") || arg.ends_with(".ASM"))
+        && (arg.ends_with(".s")
+            || arg.ends_with(".S")
+            || arg.ends_with(".asm")
+            || arg.ends_with(".ASM"))
     {
         return true;
     }
@@ -1065,7 +1107,10 @@ fn disallowed_probe_source(bytes: &[u8]) -> Option<ProbeWhy> {
             if let Some(after_dot) = s.strip_prefix('.') {
                 for kw in ["include", "incbin"] {
                     if let Some(rest) = after_dot.strip_prefix(kw) {
-                        let boundary = rest.bytes().next().map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_');
+                        let boundary = rest
+                            .bytes()
+                            .next()
+                            .map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_');
                         if boundary {
                             return Some(ProbeWhy::PackageInput);
                         }
@@ -1078,7 +1123,10 @@ fn disallowed_probe_source(bytes: &[u8]) -> Option<ProbeWhy> {
             let dir = after_hash.trim_start_matches([' ', '\t', '\r', '\x0b', '\x0c']);
             for kw in ["include_next", "include", "import", "embed"] {
                 if let Some(rest) = dir.strip_prefix(kw) {
-                    let boundary = rest.bytes().next().map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_');
+                    let boundary = rest
+                        .bytes()
+                        .next()
+                        .map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_');
                     if boundary {
                         return Some(ProbeWhy::PackageInput);
                     }
@@ -1086,13 +1134,13 @@ fn disallowed_probe_source(bytes: &[u8]) -> Option<ProbeWhy> {
             }
             // Allow only `#pragma message` (used by `cc`'s `detect_compiler_family.c`); refuse
             // every other `#pragma` (such as `#pragma GCC dependency` or `#pragma include_alias`).
-            if let Some(rest) = dir.strip_prefix("pragma")
-                .filter(|rest| rest.bytes().next().map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_'))
-            {
+            if let Some(rest) = dir.strip_prefix("pragma").filter(|rest| {
+                rest.bytes().next().map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_')
+            }) {
                 let after = rest.trim_start_matches([' ', '\t', '\r', '\x0b', '\x0c']);
-                let is_message = after
-                    .strip_prefix("message")
-                    .is_some_and(|tail| tail.bytes().next().map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_'));
+                let is_message = after.strip_prefix("message").is_some_and(|tail| {
+                    tail.bytes().next().map_or(true, |b| !b.is_ascii_alphanumeric() && b != b'_')
+                });
                 if !is_message {
                     return Some(ProbeWhy::PackageInput);
                 }
@@ -1123,7 +1171,13 @@ pub fn canonicalize<'s>(
     spawn: &Spawn<'s>,
     mut file: impl FnMut(&str) -> Option<[u8; 32]>,
 ) -> Result<CanonicalProbe<'s>, ProbeRefused> {
-    let asked = { asked(const_hex::encode_to_str(clang, &mut [0; 64]).expect("exact hex output buffer"), spawn, &mut file) };
+    let asked = {
+        asked(
+            const_hex::encode_to_str(clang, &mut [0; 64]).expect("exact hex output buffer"),
+            spawn,
+            &mut file,
+        )
+    };
     if !spawn.stdin.is_empty() {
         return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row) } });
     }
@@ -1133,10 +1187,8 @@ pub fn canonicalize<'s>(
         .iter()
         .any(|(k, v)| is_path_steering_env(k.as_str()) && !v.as_str().is_empty());
     let mut has_arg_package_input = !COMPILERS.contains(&spawn.program);
-    let mut has_host_dep_arg = spawn
-        .env
-        .iter()
-        .any(|(k, v)| is_unmodeled_clang_control_env(k) && !v.is_empty());
+    let mut has_host_dep_arg =
+        spawn.env.iter().any(|(k, v)| is_unmodeled_clang_control_env(k) && !v.is_empty());
     let mut prev_flag: Option<&str> = None;
     let mut saw_output = false;
     for (idx, &arg) in spawn.args.iter().enumerate() {
@@ -1175,7 +1227,9 @@ pub fn canonicalize<'s>(
             }
             if prev == "-o" {
                 let segments = asked.exec_args.get(idx).map(|arg| arg.as_slice());
-                if saw_output || (arg != "/dev/null" && !matches!(segments, Some([Segment::Placeholder(_)]))) {
+                if saw_output
+                    || (arg != "/dev/null" && !matches!(segments, Some([Segment::Placeholder(_)])))
+                {
                     has_arg_package_input = true;
                     break;
                 }
@@ -1215,7 +1269,8 @@ pub fn canonicalize<'s>(
             // An absent positional input must not be reclassified as a writable output.
             // Only the value consumed by -o above may denote an absent OUT_DIR path.
             let segments = asked.exec_args.get(idx).map(|arg| arg.as_slice());
-            if !matches!(segments, Some([Segment::Placeholder(name)]) if name.as_str().starts_with(INPUT)) {
+            if !matches!(segments, Some([Segment::Placeholder(name)]) if name.as_str().starts_with(INPUT))
+            {
                 has_arg_package_input = true;
                 break;
             }
@@ -1230,7 +1285,8 @@ pub fn canonicalize<'s>(
     if has_env_package_input || has_arg_package_input || uses_unbound_sdk || prev_flag.is_some() {
         return Err(ProbeRefused { why: ProbeWhy::PackageInput, row: { row_json(&asked.row) } });
     }
-    let key = probe_key(answerer_id, clang, spawn.sdk_id, &asked.row, &asked.exec_args, &asked.exec_env);
+    let key =
+        probe_key(answerer_id, clang, spawn.sdk_id, &asked.row, &asked.exec_args, &asked.exec_env);
     Ok(CanonicalProbe {
         key,
         answerer_id,
@@ -1362,9 +1418,12 @@ pub fn resolve<'a, 'b>(
             sources.push((String::from(rel), bytes));
         }
         digest
-    }).map_err(|r| message(format_args!("{r}")))?;
+    })
+    .map_err(|r| message(format_args!("{r}")))?;
     if let Some(rel) = inconsistent {
-        return Err(message(format_args!("c-probe digest and bytes disagree on presence of OUT_DIR/{rel}")));
+        return Err(message(format_args!(
+            "c-probe digest and bytes disagree on presence of OUT_DIR/{rel}"
+        )));
     }
     let mut snapshot = Hasher::new("blaze-build-script c probe snapshot 1");
     snapshot.id(&probe.key.0);
@@ -1379,7 +1438,10 @@ pub fn resolve<'a, 'b>(
     probe.key = ProbeKey(snapshot.finish());
     sources.sort_unstable_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
     if let Some((first, _)) = sources.iter().zip(sources.iter().skip(1)).find(|(a, b)| a.0 == b.0) {
-        return Err(message(format_args!("c-probe input has multiple spellings: OUT_DIR/{}", first.0)));
+        return Err(message(format_args!(
+            "c-probe input has multiple spellings: OUT_DIR/{}",
+            first.0
+        )));
     }
     let canonical = match cache.get(&probe.key)? {
         Some(bytes) => {
@@ -1391,20 +1453,23 @@ pub fn resolve<'a, 'b>(
                     "c-probe answerer runtime closure changed during cache lookup (rule 21)",
                 ));
             }
-            decode_answer(&bytes).map_err(|e| message(format_args!("cached c-probe record: {e}")))?
+            decode_answer(&bytes)
+                .map_err(|e| message(format_args!("cached c-probe record: {e}")))?
         }
         None => {
-            let mut frozen = |rel: &str| match sources.binary_search_by(|entry| entry.0.as_str().cmp(rel)) {
-                Ok(i) => sources.get(i).map(|entry| entry.1),
-                Err(_) => None,
-            };
+            let mut frozen =
+                |rel: &str| match sources.binary_search_by(|entry| entry.0.as_str().cmp(rel)) {
+                    Ok(i) => sources.get(i).map(|entry| entry.1),
+                    Err(_) => None,
+                };
             let ans = answerer.answer(&probe, &mut frozen)?;
             if answerer.id()? != answerer_id {
                 return Err(String::from(
                     "c-probe answerer runtime closure changed during execution (rule 21)",
                 ));
             }
-            if u32::try_from(ans.stdout.len()).is_err() || u32::try_from(ans.stderr.len()).is_err() {
+            if u32::try_from(ans.stdout.len()).is_err() || u32::try_from(ans.stderr.len()).is_err()
+            {
                 return Err(String::from("c-probe output exceeds the record stream length limit"));
             }
             let encoded = {
@@ -1440,7 +1505,10 @@ impl Table {
         if bytes.len() > 256 << 20 {
             return Err(shape("a table of at most 256 MiB"));
         }
-        let syntax = |error: serde_json::Error| TableError { at: error.column(), why: TableWhy::Json(error) };
+        let syntax = |error: serde_json::Error| TableError {
+            at: error.column(),
+            why: TableWhy::Json(error),
+        };
         serde_json::from_slice::<blaze_json_check::UniqueObjectKeys>(bytes).map_err(syntax)?;
         let parsed: serde_json::Value = serde_json::from_slice(bytes).map_err(syntax)?;
         let root = parsed.as_object().ok_or_else(|| shape("an object"))?;
@@ -1465,16 +1533,22 @@ impl Table {
                 return Err(shape("a string"));
             }
         }
-        let items = root.get("rows").and_then(serde_json::Value::as_array).ok_or_else(|| shape("a list of rows"))?;
+        let items = root
+            .get("rows")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| shape("a list of rows"))?;
         let mut rows = Vec::new();
         for item in items {
             rows.push(parse_probe_row(item)?);
         }
         let mut order = Vec::from_iter(rows.iter().enumerate());
         order.sort_unstable_by(|a, b| compare_keys(a.1, b.1).then(a.0.cmp(&b.0)));
-        if let Some(row) = order.iter().zip(order.iter().skip(1))
+        if let Some(row) = order
+            .iter()
+            .zip(order.iter().skip(1))
             .filter(|(a, b)| compare_keys(a.1, b.1).is_eq())
-            .map(|(_, b)| b.0).min()
+            .map(|(_, b)| b.0)
+            .min()
         {
             return Err(TableError { at: 0, why: TableWhy::TwoRows { row } });
         }
@@ -1500,7 +1574,13 @@ impl Table {
         spawn: &Spawn<'_>,
         mut file: impl FnMut(&str) -> Option<[u8; 32]>,
     ) -> Result<Answered, ProbeRefused> {
-        let mut asked = { asked(const_hex::encode_to_str(clang, &mut [0; 64]).expect("exact hex output buffer"), spawn, &mut file) };
+        let mut asked = {
+            asked(
+                const_hex::encode_to_str(clang, &mut [0; 64]).expect("exact hex output buffer"),
+                spawn,
+                &mut file,
+            )
+        };
         if !spawn.stdin.is_empty() {
             return Err(ProbeRefused { why: ProbeWhy::Stdin, row: { row_json(&asked.row) } });
         }
@@ -1555,8 +1635,7 @@ impl Asked<'_> {
     }
 }
 
-fn spellings<'p>(paths: &'p [(String, &'p str)], spawn: &Spawn<'p>) -> Vec<(&'p str, &'p str)>
-{
+fn spellings<'p>(paths: &'p [(String, &'p str)], spawn: &Spawn<'p>) -> Vec<(&'p str, &'p str)> {
     let mut pairs = crate::initial_vec(paths.len().saturating_add(3));
     for (spelled, actual) in paths {
         pairs.push((spelled.as_str(), *actual));
@@ -1572,7 +1651,11 @@ fn spellings<'p>(paths: &'p [(String, &'p str)], spawn: &Spawn<'p>) -> Vec<(&'p 
     pairs
 }
 
-fn asked<'s>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> Option<[u8; 32]>) -> Asked<'s> {
+fn asked<'s>(
+    clang: &str,
+    spawn: &Spawn<'s>,
+    file: &mut impl FnMut(&str) -> Option<[u8; 32]>,
+) -> Asked<'s> {
     let own = |text: &str| String::from(text);
     let mut roots = [(spawn.out_dir, OUT_DIR), (spawn.sdk, SDKROOT), (spawn.mount, MOUNT)];
     roots.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()));
@@ -1621,7 +1704,11 @@ fn asked<'s>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> Opti
         *count += 1;
         spelled.push_str(extension(rel));
         if let Some(digest) = digest {
-            files.push((own(spelled.as_str()), own(const_hex::encode_to_str(&digest, &mut [0; 64]).expect("exact hex output buffer"))));
+            files.push((
+                own(spelled.as_str()),
+                own(const_hex::encode_to_str(&digest, &mut [0; 64])
+                    .expect("exact hex output buffer")),
+            ));
             input_rels.push((own(spelled.as_str()), own(rel)));
         }
         let mut segs = Vec::new();
@@ -1640,7 +1727,14 @@ fn asked<'s>(clang: &str, spawn: &Spawn<'s>, file: &mut impl FnMut(&str) -> Opti
             exec_env.push((own(name), spelled_segments(value, &roots)));
         }
     }
-    let row = Row { clang: own(clang), program: own(spawn.program), args, env, files, answer: Answer::Pending };
+    let row = Row {
+        clang: own(clang),
+        program: own(spawn.program),
+        args,
+        env,
+        files,
+        answer: Answer::Pending,
+    };
     Asked { row, exec_args, exec_env, paths, input_rels }
 }
 
@@ -1651,7 +1745,13 @@ fn extension(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap_or(path);
     let Some(dot) = name.rfind('.') else { return "" };
     let Some(extension) = name.get(dot..) else { return "" };
-    if dot > 0 && extension.len() > 1 && extension.bytes().skip(1).all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'_' | b'-')) {
+    if dot > 0
+        && extension.len() > 1
+        && extension
+            .bytes()
+            .skip(1)
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'_' | b'-'))
+    {
         extension
     } else {
         ""
@@ -1676,11 +1776,23 @@ fn push_decimal(out: &mut String, value: u32) {
 
 /// Compare all inputs except the answer. The parser and `asked` emit both maps in key order.
 fn compare_keys(a: &Row, b: &Row) -> core::cmp::Ordering {
-    a.clang.as_str().cmp(b.clang.as_str())
+    a.clang
+        .as_str()
+        .cmp(b.clang.as_str())
         .then_with(|| a.program.as_str().cmp(b.program.as_str()))
         .then_with(|| a.args.iter().map(|s| s.as_str()).cmp(b.args.iter().map(|s| s.as_str())))
-        .then_with(|| a.env.iter().map(|(k, v)| (k.as_str(), v.as_str())).cmp(b.env.iter().map(|(k, v)| (k.as_str(), v.as_str()))))
-        .then_with(|| a.files.iter().map(|(k, v)| (k.as_str(), v.as_str())).cmp(b.files.iter().map(|(k, v)| (k.as_str(), v.as_str()))))
+        .then_with(|| {
+            a.env
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .cmp(b.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        })
+        .then_with(|| {
+            a.files
+                .iter()
+                .map(|(k, v)| (k.as_str(), v.as_str()))
+                .cmp(b.files.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        })
 }
 
 /// Whether `prev` is a genuine path start boundary immediately before a substituted root directory
@@ -1762,7 +1874,9 @@ fn spelled_roots(text: &str, roots: &[(&str, &str)]) -> String {
         if is_root_start_boundary(prev) {
             for (root, spelling) in roots.iter().copied() {
                 let Some(after) = rest.strip_prefix(root) else { continue };
-                if !root.is_empty() && is_root_end_boundary(after.as_bytes().first().copied(), allow_eq) {
+                if !root.is_empty()
+                    && is_root_end_boundary(after.as_bytes().first().copied(), allow_eq)
+                {
                     out.push_str(spelling);
                     rest = after;
                     continue 'scan;
@@ -1809,7 +1923,8 @@ fn push_json(out: &mut String, text: &str) {
             c if u32::from(c) < 0x20 => {
                 let [control, ..] = u32::from(c).to_le_bytes();
                 let mut digits = [0u8; 2];
-                const_hex::encode_to_slice([control], &mut digits).expect("one byte takes two hex digits");
+                const_hex::encode_to_slice([control], &mut digits)
+                    .expect("one byte takes two hex digits");
                 let [high, low] = digits;
                 out.push_str("\\u00");
                 out.push(char::from(high));
@@ -1859,20 +1974,26 @@ fn parse_probe_row(value: &serde_json::Value) -> Result<Row, TableError> {
         }
     }
     let text = |name, wanted| -> Result<String, TableError> {
-        fields.get(name).and_then(serde_json::Value::as_str)
+        fields
+            .get(name)
+            .and_then(serde_json::Value::as_str)
             .map(|text| String::from(text))
             .ok_or_else(|| shape(wanted))
     };
     let clang = text("clang", "a string")?;
     let program = text("program", "a string")?;
-    let args_value = fields.get("args").and_then(serde_json::Value::as_array).ok_or_else(|| shape("a list of arguments"))?;
+    let args_value = fields
+        .get("args")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| shape("a list of arguments"))?;
     let mut args = Vec::new();
     for value in args_value {
         let item = value.as_str().ok_or_else(|| shape("an argument string"))?;
         args.push(String::from(item));
     }
     fn pairs(value: &serde_json::Value) -> Result<Vec<(String, String)>, TableError> {
-        let shape = || TableError { at: 0, why: TableWhy::Shape("an object of strings to strings") };
+        let shape =
+            || TableError { at: 0, why: TableWhy::Shape("an object of strings to strings") };
         let map = value.as_object().ok_or_else(shape)?;
         let mut pairs = Vec::new();
         for (key, value) in map {
@@ -1884,29 +2005,36 @@ fn parse_probe_row(value: &serde_json::Value) -> Result<Row, TableError> {
     }
     let env = pairs(fields.get("env").ok_or_else(|| shape("an object"))?)?;
     let files = pairs(fields.get("files").ok_or_else(|| shape("an object"))?)?;
-    let answer = match fields.get("answer").ok_or_else(|| shape("\"PENDING\" or {code, stdout, stderr}"))? {
-        serde_json::Value::String(pending) if pending == "PENDING" => Answer::Pending,
-        serde_json::Value::Object(value) => {
-            if value.keys().any(|key| !matches!(key.as_str(), "code" | "stdout" | "stderr")) {
-                return Err(shape("an answer key of code, stdout, stderr"));
+    let answer =
+        match fields.get("answer").ok_or_else(|| shape("\"PENDING\" or {code, stdout, stderr}"))? {
+            serde_json::Value::String(pending) if pending == "PENDING" => Answer::Pending,
+            serde_json::Value::Object(value) => {
+                if value.keys().any(|key| !matches!(key.as_str(), "code" | "stdout" | "stderr")) {
+                    return Err(shape("an answer key of code, stdout, stderr"));
+                }
+                let status = value
+                    .get("code")
+                    .and_then(serde_json::Value::as_i64)
+                    .ok_or_else(|| shape("an exit status in i32"))?;
+                let code = i32::try_from(status)
+                    .map_err(|_| TableError { at: 0, why: TableWhy::ExitStatus(status) })?;
+                let stdout = value
+                    .get("stdout")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| shape("an answer with code, stdout and stderr"))?;
+                let stderr = value
+                    .get("stderr")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| shape("an answer with code, stdout and stderr"))?;
+                Answer::Known { code, stdout: String::from(stdout), stderr: String::from(stderr) }
             }
-            let status = value.get("code").and_then(serde_json::Value::as_i64)
-                .ok_or_else(|| shape("an exit status in i32"))?;
-            let code = i32::try_from(status).map_err(|_| TableError { at: 0, why: TableWhy::ExitStatus(status) })?;
-            let stdout = value.get("stdout").and_then(serde_json::Value::as_str)
-                .ok_or_else(|| shape("an answer with code, stdout and stderr"))?;
-            let stderr = value.get("stderr").and_then(serde_json::Value::as_str)
-                .ok_or_else(|| shape("an answer with code, stdout and stderr"))?;
-            Answer::Known {
-                code,
-                stdout: String::from(stdout),
-                stderr: String::from(stderr),
+            serde_json::Value::Null
+            | serde_json::Value::Bool(_)
+            | serde_json::Value::Number(_)
+            | serde_json::Value::String(_)
+            | serde_json::Value::Array(_) => {
+                return Err(shape("\"PENDING\" or {code, stdout, stderr}"));
             }
-        }
-        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_)
-        | serde_json::Value::String(_) | serde_json::Value::Array(_) => {
-            return Err(shape("\"PENDING\" or {code, stdout, stderr}"));
-        }
-    };
+        };
     Ok(Row { clang, program, args, env, files, answer })
 }

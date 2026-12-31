@@ -4,7 +4,6 @@
 //! answer's status means, the registry's `config.json`, and where the cache record of a file
 //! lives under the directory grant.
 
-
 use alloc::string::String;
 use alloc::string::ToString;
 use core::fmt::Write as _;
@@ -272,7 +271,6 @@ const CONFIG_MAX_BYTES: usize = 1 << 20;
 
 /// `bytes`, a registry's `config.json`, read; its strings in `alloc`.
 pub fn config_in(bytes: &[u8]) -> Result<RegistryConfig, ConfigRefused> {
-
     if bytes.len() > CONFIG_MAX_BYTES {
         return Err(ConfigRefused::TooLarge { len: bytes.len(), most: CONFIG_MAX_BYTES });
     }

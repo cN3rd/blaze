@@ -9,10 +9,9 @@
 //! "Floating-point types", lists `f32` and `f64` only; `f16` is the unstable feature `f16`.
 //! When blaze builds `f16`, pick another form the builder refuses by name.
 
-
-use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::crates::Inputs;
 use blaze_ladder::program_texts::ProgramTexts;
+use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::{NewFront, Ran, RunError, build_stubbed, ran_built, run};
 
 /// The stub run of `files` (root `src/main.rs`, package [`NEW`]) in this process, as the
@@ -25,7 +24,9 @@ fn stubbed(files: &[SourceFile<'_>]) -> Result<Ran, RunError> {
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).map_err(RunError::Crates)?;
     let crates = inputs.crates();
-    let names = inputs.resolve(&crates).map_err(|e| RunError::Names { shown: format!("{e}").into_boxed_str() })?;
+    let names = inputs
+        .resolve(&crates)
+        .map_err(|e| RunError::Names { shown: format!("{e}").into_boxed_str() })?;
     let built = build_stubbed(&names, files, &texts)?;
     ran_built(built, None)
 }
@@ -71,7 +72,12 @@ pub extern \"C\" fn main() -> i32 {
 }
 ";
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
 /// A crate whose root `fn main` takes a parameter and whose C entry is a `#[no_mangle]` fn in a
 /// module: the shape of every hosted program (the appended entry module's `bstd_hosted_start`
@@ -112,7 +118,8 @@ mod entry {
 #[test]
 fn a_no_mangle_fn_in_a_module_is_the_entry() {
     let files = [SourceFile { path: "src/main.rs", text: ENTRY_IN_A_MODULE }];
-    let status = run(&files, "src/main.rs", None, NEW).unwrap_or_else(|e| panic!("NO_MANGLE ENTRY: refused: {e}"));
+    let status = run(&files, "src/main.rs", None, NEW)
+        .unwrap_or_else(|e| panic!("NO_MANGLE ENTRY: refused: {e}"));
     println!("NO_MANGLE ENTRY: status {status}");
     assert_eq!(status, 42);
 }
@@ -131,12 +138,17 @@ fn a_function_not_built_and_never_called_costs_a_count() {
     let text = [HEAD, NEVER_CALLED].concat();
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let ran = stubbed(&files).unwrap_or_else(|e| panic!("the stub run stopped: {e}"));
-    println!("STUB RUN: status {}; {} of {} reachable functions are not built; none was called", ran.status, ran.not_built, ran.reached);
+    println!(
+        "STUB RUN: status {}; {} of {} reachable functions are not built; none was called",
+        ran.status, ran.not_built, ran.reached
+    );
     assert_eq!((ran.status, ran.not_built, ran.reached), (3, 1, 2));
     let strict = run(&files, "src/main.rs", None, NEW);
     let refused = match strict {
         Err(e) => format!("{e}"),
-        Ok(status) => panic!("the strict run built `half` (status {status}): this test needs a form the builder refuses"),
+        Ok(status) => panic!(
+            "the strict run built `half` (status {status}): this test needs a form the builder refuses"
+        ),
     };
     println!("STRICT: refused before the run: {refused}");
     assert!(refused.contains("half"), "the strict refusal names `half`: {refused}");
@@ -154,10 +166,14 @@ fn a_called_function_that_is_not_built_stops_the_program_by_name() {
     let files = [SourceFile { path: "src/main.rs", text: &text }];
     let stopped = match stubbed(&files) {
         Err(e) => e,
-        Ok(ran) => panic!("the program ran to status {} through a function that is not built", ran.status),
+        Ok(ran) => {
+            panic!("the program ran to status {} through a function that is not built", ran.status)
+        }
     };
     println!("STUB RUN: stopped: {stopped}");
-    let RunError::NotBuilt { refusal, not_built, reached } = &stopped else { panic!("not `NotBuilt`: {stopped}") };
+    let RunError::NotBuilt { refusal, not_built, reached } = &stopped else {
+        panic!("not `NotBuilt`: {stopped}")
+    };
     assert_eq!((*not_built, *reached), (1, 2));
     assert!(format!("{refusal}").contains("half"), "the refusal names `half`: {refusal}");
 }
@@ -216,11 +232,18 @@ fn main(go: i32) -> i32 {
 #[test]
 fn a_raised_unwind_stops_the_run_by_name() {
     // The entry is the exported `main` of a module (see `a_no_mangle_fn_in_a_module_is_the_entry`).
-    let program = |go: &str| [RAISES, "\nmod entry {\n    #[unsafe(no_mangle)]\n    pub extern \"C\" fn main() -> i32 {\n        super::main(", go, ")\n    }\n}\n"].concat();
+    let program = |go: &str| {
+        [RAISES, "\nmod entry {\n    #[unsafe(no_mangle)]\n    pub extern \"C\" fn main() -> i32 {\n        super::main(", go, ")\n    }\n}\n"].concat()
+    };
     let quiet = program("0");
     let files = [SourceFile { path: "src/main.rs", text: &quiet }];
-    let ran = stubbed(&files).unwrap_or_else(|e| panic!("the raise was never called, yet the run stopped: {e}"));
-    assert_eq!((ran.status, ran.not_built), (3, 0), "a raise not called changes nothing and is not counted");
+    let ran = stubbed(&files)
+        .unwrap_or_else(|e| panic!("the raise was never called, yet the run stopped: {e}"));
+    assert_eq!(
+        (ran.status, ran.not_built),
+        (3, 0),
+        "a raise not called changes nothing and is not counted"
+    );
     let raising = program("1");
     let files = [SourceFile { path: "src/main.rs", text: &raising }];
     let stopped = match stubbed(&files) {
@@ -228,14 +251,19 @@ fn a_raised_unwind_stops_the_run_by_name() {
         Ok(ran) => panic!("the raise ran to status {}", ran.status),
     };
     println!("RAISE: stopped: {stopped}");
-    let RunError::UnwindRaised { function } = &stopped else { panic!("not `UnwindRaised`: {stopped}") };
+    let RunError::UnwindRaised { function } = &stopped else {
+        panic!("not `UnwindRaised`: {stopped}")
+    };
     assert!(format!("{function}").contains("raise"), "the stop names `raise`: {function}");
     let strict = match run(&files, "src/main.rs", None, NEW) {
         Err(e) => e,
         Ok(status) => panic!("the strict run's raise ran to status {status}"),
     };
     println!("RAISE (strict): stopped: {strict}");
-    assert!(matches!(strict, RunError::UnwindRaised { .. }), "the strict run stops the same way: {strict}");
+    assert!(
+        matches!(strict, RunError::UnwindRaised { .. }),
+        "the strict run stops the same way: {strict}"
+    );
 }
 
 /// The rung x0-static-03-fn-pointers (its header cites the Reference), with one change: `main`
@@ -254,7 +282,8 @@ fn a_raised_unwind_stops_the_run_by_name() {
 /// `test a_static_of_fn_pointers_calls_through_its_words ... ok`
 #[test]
 fn a_static_of_fn_pointers_calls_through_its_words() {
-    let rung = include_str!("../../../blaze-cli/tests/ladder/front2/x0-static-03-fn-pointers/src/main.rs");
+    let rung =
+        include_str!("../../../blaze-cli/tests/ladder/front2/x0-static-03-fn-pointers/src/main.rs");
     let mut text = rung.replace("    let second = (PICK[1])();", "    let direct = forty() + two();\n    let second = (PICK[1])();\n    if direct != 42 {\n        return 3;\n    }");
     assert_ne!(text, rung, "the rung's `main` changed: this test's edit of it no longer applies");
     // The added `+` is checked where overflow checks are on (the strict run): a `no_core`
@@ -263,9 +292,13 @@ fn a_static_of_fn_pointers_calls_through_its_words() {
     // edit that adds the `+` adds its lang fn too.
     text.push_str("\n#[lang = \"panic_const_add_overflow\"]\nfn panic_const_add_overflow() -> ! {\n    loop {}\n}\n");
     let files = [SourceFile { path: "src/main.rs", text: &text }];
-    let strict = run(&files, "src/main.rs", None, NEW).unwrap_or_else(|e| panic!("STATIC FN POINTERS (strict): {e}"));
+    let strict = run(&files, "src/main.rs", None, NEW)
+        .unwrap_or_else(|e| panic!("STATIC FN POINTERS (strict): {e}"));
     let ran = stubbed(&files).unwrap_or_else(|e| panic!("STATIC FN POINTERS: {e}"));
-    println!("STATIC FN POINTERS: status {strict} (strict), status {}, {} not built", ran.status, ran.not_built);
+    println!(
+        "STATIC FN POINTERS: status {strict} (strict), status {}, {} not built",
+        ran.status, ran.not_built
+    );
     assert_eq!((strict, ran.status, ran.not_built), (42, 42, 0));
 }
 
@@ -304,8 +337,12 @@ pub extern \"C\" fn main() -> i32 {
 }
 ";
     let files = [SourceFile { path: "src/main.rs", text }];
-    let strict = run(&files, "src/main.rs", None, NEW).unwrap_or_else(|e| panic!("CONST FN POINTER (strict): {e}"));
+    let strict = run(&files, "src/main.rs", None, NEW)
+        .unwrap_or_else(|e| panic!("CONST FN POINTER (strict): {e}"));
     let ran = stubbed(&files).unwrap_or_else(|e| panic!("CONST FN POINTER: {e}"));
-    println!("CONST FN POINTER: status {strict} (strict), status {}, {} not built", ran.status, ran.not_built);
+    println!(
+        "CONST FN POINTER: status {strict} (strict), status {}, {} not built",
+        ran.status, ran.not_built
+    );
     assert_eq!((strict, ran.status, ran.not_built), (7, 7, 0));
 }

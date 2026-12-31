@@ -8,14 +8,12 @@
 //! Zero stored allocators; every pattern struct is `Copy` and all transient buffers live in the
 //! caller's explicit allocator.
 
-
-use std::vec::Vec;
 use blaze_typeck as tc;
 use blaze_typeck::drop_with::{
     BindingForm, BorrowState, ContextNeed, DropWithResolveError, ScopeBinding, TyId,
     resolve_drop_with_context,
 };
-
+use std::vec::Vec;
 
 /// Maximum number of generic parameters supported on a `DropWith` impl header.
 pub(crate) const MAX_IMPL_PARAMS: usize = 16;
@@ -112,9 +110,9 @@ pub(crate) fn extract_pattern(
     trait_args: tc::ArgsAfterSelf,
     clauses: &[tc::PClause],
 ) -> Result<ImplPattern, tc::CheckError> {
-    let malformed = |column: &'static str, list: tc::List| tc::CheckError::Malformed(tc::Malformed::List {
-        column, start: list.start, len: list.len,
-    });
+    let malformed = |column: &'static str, list: tc::List| {
+        tc::CheckError::Malformed(tc::Malformed::List { column, start: list.start, len: list.len })
+    };
     let args = trait_args.list();
     let &[ctx_ty] = store_tys.list(args)? else {
         return Err(malformed("DropWith context", args));
@@ -133,7 +131,8 @@ pub(crate) fn extract_pattern(
             let Some(slot) = slots.next() else {
                 return Err(tc::CheckError::Malformed(tc::Malformed::List {
                     column: "DropWith delegates",
-                    start: u32::try_from(MAX_DELEGATES).map_err(|_| tc::CheckError::Limit(tc::Limit::Table))?,
+                    start: u32::try_from(MAX_DELEGATES)
+                        .map_err(|_| tc::CheckError::Limit(tc::Limit::Table))?,
                     len: 1,
                 }));
             };
@@ -152,13 +151,34 @@ pub(crate) fn shape_of(tys: tc::PTys<'_>, ty: tc::PTy) -> Option<tc::Shape> {
         tc::PNode::Slice(_) => Some(tc::Shape::Slice),
         tc::PNode::Ref(m, _) => Some(tc::Shape::Ref(m)),
         tc::PNode::Ptr(m, _) => Some(tc::Shape::Ptr(m)),
-        tc::PNode::Bool | tc::PNode::Char | tc::PNode::Int(..) | tc::PNode::Uint(..)
-        | tc::PNode::Float(..) | tc::PNode::Str | tc::PNode::Never | tc::PNode::Record(..)
-        | tc::PNode::Union(..) | tc::PNode::OutRef(..) | tc::PNode::Pat(..) | tc::PNode::FnDef(..)
-        | tc::PNode::FnPtr(..) | tc::PNode::Closure { .. } | tc::PNode::Future(..) | tc::PNode::Coroutine { .. }
-        | tc::PNode::Param(..) | tc::PNode::Alias { .. } | tc::PNode::Opaque(..) | tc::PNode::Infer
-        | tc::PNode::Error | tc::PNode::ConstValue { .. } | tc::PNode::ConstParam(..) | tc::PNode::Dynamic(..)
-        | tc::PNode::ExTrait(..) | tc::PNode::ExProj { .. } | tc::PNode::ExAuto(..) | tc::PNode::Foreign(..) => None,
+        tc::PNode::Bool
+        | tc::PNode::Char
+        | tc::PNode::Int(..)
+        | tc::PNode::Uint(..)
+        | tc::PNode::Float(..)
+        | tc::PNode::Str
+        | tc::PNode::Never
+        | tc::PNode::Record(..)
+        | tc::PNode::Union(..)
+        | tc::PNode::OutRef(..)
+        | tc::PNode::Pat(..)
+        | tc::PNode::FnDef(..)
+        | tc::PNode::FnPtr(..)
+        | tc::PNode::Closure { .. }
+        | tc::PNode::Future(..)
+        | tc::PNode::Coroutine { .. }
+        | tc::PNode::Param(..)
+        | tc::PNode::Alias { .. }
+        | tc::PNode::Opaque(..)
+        | tc::PNode::Infer
+        | tc::PNode::Error
+        | tc::PNode::ConstValue { .. }
+        | tc::PNode::ConstParam(..)
+        | tc::PNode::Dynamic(..)
+        | tc::PNode::ExTrait(..)
+        | tc::PNode::ExProj { .. }
+        | tc::PNode::ExAuto(..)
+        | tc::PNode::Foreign(..) => None,
     }
 }
 
@@ -187,21 +207,58 @@ fn compare_nodes(
         return false;
     }
     let (la, lb) = match (a, b) {
-        (N::Ref(_, x), N::Ref(_, y)) | (N::Ptr(_, x), N::Ptr(_, y))
-        | (N::OutRef(x), N::OutRef(y)) | (N::Slice(x), N::Slice(y))
+        (N::Ref(_, x), N::Ref(_, y))
+        | (N::Ptr(_, x), N::Ptr(_, y))
+        | (N::OutRef(x), N::OutRef(y))
+        | (N::Slice(x), N::Slice(y))
         | (N::ConstValue { ty: x, .. }, N::ConstValue { ty: y, .. }) => return child(x, y),
         (N::Array(x, n), N::Array(y, m)) => return child(x, y) && child(n, m),
-        (N::Tuple(x), N::Tuple(y)) | (N::Adt(_, x), N::Adt(_, y))
-        | (N::Record(_, x), N::Record(_, y)) | (N::Union(x), N::Union(y))
-        | (N::FnPtr(x, _), N::FnPtr(y, _)) | (N::Opaque(_, x), N::Opaque(_, y)) => (x, y),
-        (N::Bool | N::Char | N::Str | N::Never | N::Int(_) | N::Uint(_)
-        | N::Float(_) | N::Param(_) | N::ConstParam(_), _) => return true,
-        (N::Tuple(..) | N::Record(..) | N::Union(..) | N::Ref(..) | N::OutRef(..)
-        | N::Ptr(..) | N::Array(..) | N::Slice(..) | N::Pat(..) | N::Adt(..)
-        | N::FnDef(..) | N::FnPtr(..) | N::Closure { .. } | N::Future(..)
-        | N::Coroutine { .. } | N::Alias { .. } | N::Opaque(..) | N::Infer | N::Error
-        | N::ConstValue { .. } | N::Dynamic(..) | N::ExTrait(..) | N::ExProj { .. }
-        | N::ExAuto(..) | N::Foreign(..), _) => return false,
+        (N::Tuple(x), N::Tuple(y))
+        | (N::Adt(_, x), N::Adt(_, y))
+        | (N::Record(_, x), N::Record(_, y))
+        | (N::Union(x), N::Union(y))
+        | (N::FnPtr(x, _), N::FnPtr(y, _))
+        | (N::Opaque(_, x), N::Opaque(_, y)) => (x, y),
+        (
+            N::Bool
+            | N::Char
+            | N::Str
+            | N::Never
+            | N::Int(_)
+            | N::Uint(_)
+            | N::Float(_)
+            | N::Param(_)
+            | N::ConstParam(_),
+            _,
+        ) => return true,
+        (
+            N::Tuple(..)
+            | N::Record(..)
+            | N::Union(..)
+            | N::Ref(..)
+            | N::OutRef(..)
+            | N::Ptr(..)
+            | N::Array(..)
+            | N::Slice(..)
+            | N::Pat(..)
+            | N::Adt(..)
+            | N::FnDef(..)
+            | N::FnPtr(..)
+            | N::Closure { .. }
+            | N::Future(..)
+            | N::Coroutine { .. }
+            | N::Alias { .. }
+            | N::Opaque(..)
+            | N::Infer
+            | N::Error
+            | N::ConstValue { .. }
+            | N::Dynamic(..)
+            | N::ExTrait(..)
+            | N::ExProj { .. }
+            | N::ExAuto(..)
+            | N::Foreign(..),
+            _,
+        ) => return false,
     };
     let (Ok(xs), Ok(ys)) = (left.list(la), right.list(lb)) else { return false };
     xs.iter().zip(ys).all(|(&x, &y)| child(x, y))
@@ -229,7 +286,11 @@ impl<'a> Env<'a> {
     }
 
     fn equal(
-        self, a: tc::PTy, other: Self, b: tc::PTy, depth: u32,
+        self,
+        a: tc::PTy,
+        other: Self,
+        b: tc::PTy,
+        depth: u32,
         renaming: &mut [Option<u32>; MAX_IMPL_PARAMS],
     ) -> bool {
         use tc::PNode::{ConstParam, Param};
@@ -259,7 +320,9 @@ impl<'a> Env<'a> {
             *slot = Some(j);
             return true;
         }
-        compare_nodes(left.tys, x, right.tys, y, |p, q| left.equal(p, right, q, depth + 1, renaming))
+        compare_nodes(left.tys, x, right.tys, y, |p, q| {
+            left.equal(p, right, q, depth + 1, renaming)
+        })
     }
 }
 
@@ -267,9 +330,14 @@ impl MatchedNeed {
     // Keep this need if it is an instance of the other pattern. Captures are
     // store handles in this need's environment, never body substitutions.
     fn refine(
-        &mut self, a: tc::PTy, other: &Self, b: tc::PTy,
-        store: tc::PTys<'_>, body: tc::PTys<'_>,
-        captures: &mut [Option<tc::PTy>; MAX_IMPL_PARAMS], depth: u32,
+        &mut self,
+        a: tc::PTy,
+        other: &Self,
+        b: tc::PTy,
+        store: tc::PTys<'_>,
+        body: tc::PTys<'_>,
+        captures: &mut [Option<tc::PTy>; MAX_IMPL_PARAMS],
+        depth: u32,
     ) -> bool {
         use tc::PNode::{ConstParam, Param};
         if depth > MAX_TY_DEPTH {
@@ -303,7 +371,12 @@ impl MatchedNeed {
         })
     }
 
-    pub(super) fn same_context(&self, other: &Self, store: tc::PTys<'_>, body: tc::PTys<'_>) -> bool {
+    pub(super) fn same_context(
+        &self,
+        other: &Self,
+        store: tc::PTys<'_>,
+        body: tc::PTys<'_>,
+    ) -> bool {
         if self.kind != other.kind {
             return false;
         }
@@ -320,7 +393,8 @@ impl MatchedNeed {
         }
         for (mut need, pattern) in [(self, other), (other, self)] {
             let mut captures = [None; MAX_IMPL_PARAMS];
-            if need.refine(need.base_pat, &pattern, pattern.base_pat, store, body, &mut captures, 0) {
+            if need.refine(need.base_pat, &pattern, pattern.base_pat, store, body, &mut captures, 0)
+            {
                 return Some(need);
             }
         }
@@ -390,7 +464,7 @@ fn push_unique(
     out: &mut Vec<MatchedNeed>,
     store_tys: tc::PTys<'_>,
     body_tys: tc::PTys<'_>,
-    need: MatchedNeed
+    need: MatchedNeed,
 ) {
     if !out.iter().any(|prev| prev.same_context(&need, store_tys, body_tys)) {
         out.push(need);
@@ -408,7 +482,6 @@ fn resolve_all_needs_depth<'p, F>(
 where
     F: Fn(tc::Shape) -> &'p [ImplPattern],
 {
-
     if depth > MAX_DELEGATE_DEPTH {
         return Err(tc::CheckError::Limit(tc::Limit::Solver));
     }
@@ -465,7 +538,14 @@ where
                 body_tys.copy_from(store_tys, del_pat, Some(&args))?
             };
             let mut inner = Vec::new();
-            resolve_all_needs_depth(lookup_impls, store_tys, body_tys, inner_ty, &mut inner, depth + 1)?;
+            resolve_all_needs_depth(
+                lookup_impls,
+                store_tys,
+                body_tys,
+                inner_ty,
+                &mut inner,
+                depth + 1,
+            )?;
             if common.is_empty() {
                 common = inner;
             } else {
@@ -516,7 +596,7 @@ pub(crate) fn select_need_for_candidates(
     candidates: &[CandidateBinding],
     store_tys: tc::PTys<'_>,
     body_tys: tc::PTys<'_>,
-    scratch: &mut Vec<ScopeBinding>
+    scratch: &mut Vec<ScopeBinding>,
 ) -> MultiResolveOutcome {
     select_need(needs, |need| {
         scratch.clear();
@@ -529,9 +609,10 @@ pub(crate) fn select_need_for_candidates(
 
 fn select_need(
     needs: &[MatchedNeed],
-    mut resolve: impl FnMut(&MatchedNeed) -> Result<tc::drop_with::ResolvedContext, DropWithResolveError>,
+    mut resolve: impl FnMut(
+        &MatchedNeed,
+    ) -> Result<tc::drop_with::ResolvedContext, DropWithResolveError>,
 ) -> MultiResolveOutcome {
-
     let mut ok_match: Option<(usize, u32)> = None;
     let mut ambig: Option<(u32, u32)> = None;
     let mut blocked: Option<u32> = None;
@@ -596,7 +677,6 @@ pub(crate) fn binding_matches(
     unify_pattern(store_tys, need.base_pat, body_tys, binding_base_ty, &mut subst, 0)
 }
 
-
 /// Resolve the contextual drop call emitted by Stage B using the ordinary
 /// trait-instance solver and its ground type table.
 pub(crate) fn resolve_instance<P: crate::seam::FrontEnd>(
@@ -608,11 +688,12 @@ pub(crate) fn resolve_instance<P: crate::seam::FrontEnd>(
 ) -> Result<blaze_build::Instance, blaze_build::BuildError> {
     use blaze_build::BuildError;
 
-    let method = program.lang_trait_fn(tc::LangItem::DropWith, "drop_with")
+    let method = program
+        .lang_trait_fn(tc::LangItem::DropWith, "drop_with")
         .ok_or(BuildError::NoLangFn { expr: None, name: "drop_with" })?;
-    let args = ground.intern_list(&[ty, context]).map_err(|_| BuildError::Malformed {
-        what: "the AIR DropWith instance arguments",
-    })?;
+    let args = ground
+        .intern_list(&[ty, context])
+        .map_err(|_| BuildError::Malformed { what: "the AIR DropWith instance arguments" })?;
     let (item, args) = program.resolve(row, method, args, ground).map_err(BuildError::Select)?;
     Ok(blaze_build::Instance { item, args })
 }
@@ -620,19 +701,30 @@ pub(crate) fn resolve_instance<P: crate::seam::FrontEnd>(
 #[cfg(test)]
 mod tests {
     use super::{
-        BindingForm, BorrowState, CandidateBinding, ImplPattern, MAX_DELEGATES, MultiResolveOutcome,
-        Vec, extract_pattern, resolve_all_needs, select_need_for_candidates, tc,
+        BindingForm, BorrowState, CandidateBinding, ImplPattern, MAX_DELEGATES,
+        MultiResolveOutcome, Vec, extract_pattern, resolve_all_needs, select_need_for_candidates,
+        tc,
     };
 
     #[test]
     fn g3_multi_impl_resolve_all_needs_and_select_for_candidates() {
-
         let mut store = tc::PortableTys::new();
-        let dual_buf = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xD001), tc::List::EMPTY)), "intern dual_buf");
-        let heap_a = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xA001), tc::List::EMPTY)), "intern heap_a");
-        let heap_b = crate::must_ok(store.intern(tc::PNode::Adt(tc::ItemKey(0xB001), tc::List::EMPTY)), "intern heap_b");
-        let ref_a = crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, heap_a)), "intern ref_a");
-        let ref_b = crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, heap_b)), "intern ref_b");
+        let dual_buf = crate::must_ok(
+            store.intern(tc::PNode::Adt(tc::ItemKey(0xD001), tc::List::EMPTY)),
+            "intern dual_buf",
+        );
+        let heap_a = crate::must_ok(
+            store.intern(tc::PNode::Adt(tc::ItemKey(0xA001), tc::List::EMPTY)),
+            "intern heap_a",
+        );
+        let heap_b = crate::must_ok(
+            store.intern(tc::PNode::Adt(tc::ItemKey(0xB001), tc::List::EMPTY)),
+            "intern heap_b",
+        );
+        let ref_a =
+            crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, heap_a)), "intern ref_a");
+        let ref_b =
+            crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, heap_b)), "intern ref_b");
 
         let pats = [
             ImplPattern {
@@ -649,19 +741,22 @@ mod tests {
             },
         ];
         let lookup = |shape: tc::Shape| -> &[ImplPattern] {
-            if shape == tc::Shape::Adt(tc::ItemKey(0xD001)) {
-                &pats
-            } else {
-                &[]
-            }
+            if shape == tc::Shape::Adt(tc::ItemKey(0xD001)) { &pats } else { &[] }
         };
 
         let mut needs = Vec::new();
         {
             let mut body = crate::must_ok(tc::PortableTys::over(&store), "body types");
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs), "dual buffer");
+            crate::must_ok(
+                resolve_all_needs(&lookup, store.view(), &mut body, dual_buf, &mut needs),
+                "dual buffer",
+            );
         }
-        assert_eq!(needs.len(), 2, "must collect ALL matching DropWith<C> impls, not stop at first");
+        assert_eq!(
+            needs.len(),
+            2,
+            "must collect ALL matching DropWith<C> impls, not stop at first"
+        );
 
         let cand_a = CandidateBinding {
             local: 1,
@@ -687,7 +782,13 @@ mod tests {
             MultiResolveOutcome::Resolved { need_idx: 1, local: 2 }
         );
         assert_eq!(
-            select_need_for_candidates(&needs, &[cand_a, cand_b], store.view(), store.view(), &mut scratch),
+            select_need_for_candidates(
+                &needs,
+                &[cand_a, cand_b],
+                store.view(),
+                store.view(),
+                &mut scratch
+            ),
             MultiResolveOutcome::Ambiguous { first: 1, second: 2 }
         );
         assert_eq!(
@@ -698,7 +799,6 @@ mod tests {
 
     #[test]
     fn g4_extract_pattern_supports_four_delegates() {
-
         let dw_tr = tc::ItemKey(0xD777);
         let mut store = tc::PortableTys::new();
         let p0 = crate::must_ok(store.intern(tc::PNode::Param(0)), "intern p0");
@@ -709,12 +809,27 @@ mod tests {
         let tup_list = crate::must_ok(store.intern_list(&[p0, p1, p2, p3]), "intern tup_list");
         let self_ty = crate::must_ok(store.intern(tc::PNode::Tuple(tup_list)), "intern self_ty");
         let with_self = crate::must_ok(store.intern_list(&[self_ty, pc]), "intern with_self");
-        let trait_args = crate::must_ok(tc::ArgsAfterSelf::split(store.view(), with_self, self_ty), "split Self from trait arguments");
+        let trait_args = crate::must_ok(
+            tc::ArgsAfterSelf::split(store.view(), with_self, self_ty),
+            "split Self from trait arguments",
+        );
         let clauses = [
-            tc::PClause::Trait { trait_: dw_tr, args: crate::must_ok(store.intern_list(&[p0, pc]), "intern delegate arguments") },
-            tc::PClause::Trait { trait_: dw_tr, args: crate::must_ok(store.intern_list(&[p1, pc]), "intern delegate arguments") },
-            tc::PClause::Trait { trait_: dw_tr, args: crate::must_ok(store.intern_list(&[p2, pc]), "intern delegate arguments") },
-            tc::PClause::Trait { trait_: dw_tr, args: crate::must_ok(store.intern_list(&[p3, pc]), "intern delegate arguments") },
+            tc::PClause::Trait {
+                trait_: dw_tr,
+                args: crate::must_ok(store.intern_list(&[p0, pc]), "intern delegate arguments"),
+            },
+            tc::PClause::Trait {
+                trait_: dw_tr,
+                args: crate::must_ok(store.intern_list(&[p1, pc]), "intern delegate arguments"),
+            },
+            tc::PClause::Trait {
+                trait_: dw_tr,
+                args: crate::must_ok(store.intern_list(&[p2, pc]), "intern delegate arguments"),
+            },
+            tc::PClause::Trait {
+                trait_: dw_tr,
+                args: crate::must_ok(store.intern_list(&[p3, pc]), "intern delegate arguments"),
+            },
         ];
         let pat = crate::must_ok(
             extract_pattern(dw_tr, store.view(), 5, self_ty, trait_args, &clauses),
@@ -725,10 +840,23 @@ mod tests {
         assert!(pat.delegates.starts_with(&[Some(p0), Some(p1), Some(p2), Some(p3)]));
 
         let [first, ..] = clauses;
-        assert!(extract_pattern(dw_tr, store.view(), 5, self_ty, trait_args, &[first; MAX_DELEGATES]).is_ok());
+        assert!(
+            extract_pattern(dw_tr, store.view(), 5, self_ty, trait_args, &[first; MAX_DELEGATES])
+                .is_ok()
+        );
         assert!(matches!(
-            extract_pattern(dw_tr, store.view(), 5, self_ty, trait_args, &[first; MAX_DELEGATES + 1]),
-            Err(tc::CheckError::Malformed(tc::Malformed::List { column: "DropWith delegates", .. }))
+            extract_pattern(
+                dw_tr,
+                store.view(),
+                5,
+                self_ty,
+                trait_args,
+                &[first; MAX_DELEGATES + 1]
+            ),
+            Err(tc::CheckError::Malformed(tc::Malformed::List {
+                column: "DropWith delegates",
+                ..
+            }))
         ));
     }
 
@@ -773,20 +901,29 @@ mod tests {
         let leaf = ItemKey(17);
         let one = List { start: 0, len: 1 };
         let store_nodes = [
-            PNode::Param(0), PNode::Param(1), PNode::Param(2),
-            PNode::Adt(leaf, one), PNode::Adt(ItemKey(18), one),
+            PNode::Param(0),
+            PNode::Param(1),
+            PNode::Param(2),
+            PNode::Adt(leaf, one),
+            PNode::Adt(ItemKey(18), one),
             PNode::Tuple(List { start: 0, len: 2 }),
             PNode::Ref(tc::Mutbl::Not, PTy(1)),
         ];
         let store = PTys::flat(&store_nodes, &[PTy(0), PTy(1)]);
         let body_nodes = [
-            PNode::Bool, PNode::Char,
-            PNode::Adt(leaf, one), PNode::Adt(leaf, List { start: 1, len: 1 }),
-            PNode::Tuple(List { start: 2, len: 2 }), PNode::Tuple(List { start: 3, len: 2 }),
+            PNode::Bool,
+            PNode::Char,
+            PNode::Adt(leaf, one),
+            PNode::Adt(leaf, List { start: 1, len: 1 }),
+            PNode::Tuple(List { start: 2, len: 2 }),
+            PNode::Tuple(List { start: 3, len: 2 }),
         ];
         let body = PTys::flat(&body_nodes, &[PTy(0), PTy(1), PTy(2), PTy(2), PTy(3)]);
         let leaves = [ImplPattern {
-            generics: 1, self_ty: PTy(3), ctx_ty: PTy(4), delegates: [None; MAX_DELEGATES],
+            generics: 1,
+            self_ty: PTy(3),
+            ctx_ty: PTy(4),
+            delegates: [None; MAX_DELEGATES],
         }];
         let mut delegates = [None; MAX_DELEGATES];
         let [a, b, ..] = &mut delegates;
@@ -794,27 +931,45 @@ mod tests {
         *b = Some(PTy(1));
         let pairs = [ImplPattern { generics: 3, self_ty: PTy(5), ctx_ty: PTy(2), delegates }];
         let lookup = |shape| -> &[ImplPattern] {
-            if shape == Shape::Adt(leaf) { &leaves } else if shape == Shape::Tuple(2) { &pairs } else { &[] }
+            if shape == Shape::Adt(leaf) {
+                &leaves
+            } else if shape == Shape::Tuple(2) {
+                &pairs
+            } else {
+                &[]
+            }
         };
         let mut needs = Vec::new();
         {
             let mut work = tc::PortableTys::new();
             let mixed = crate::must_ok(work.copy_from(body, PTy(5), None), "mixed pair");
             let same = crate::must_ok(work.copy_from(body, PTy(4), None), "same pair");
-            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs), "mixed pair");
+            crate::must_ok(
+                resolve_all_needs(&lookup, store, &mut work, mixed, &mut needs),
+                "mixed pair",
+            );
             assert!(needs.is_empty());
-            crate::must_ok(resolve_all_needs(&lookup, store, &mut work, same, &mut needs), "same pair");
+            crate::must_ok(
+                resolve_all_needs(&lookup, store, &mut work, same, &mut needs),
+                "same pair",
+            );
             assert_eq!(needs.len(), 1);
 
             // impl<T, C> DropWith<&C> for Leaf<T>. Each leaf has its own C.
             let generic = [ImplPattern {
-                generics: 2, self_ty: PTy(3), ctx_ty: PTy(6), delegates: [None; MAX_DELEGATES],
+                generics: 2,
+                self_ty: PTy(3),
+                ctx_ty: PTy(6),
+                delegates: [None; MAX_DELEGATES],
             }];
             let generic_lookup = |shape| -> &[ImplPattern] {
                 if shape == Shape::Adt(leaf) { &generic } else { lookup(shape) }
             };
             needs.clear();
-            crate::must_ok(resolve_all_needs(&generic_lookup, store, &mut work, mixed, &mut needs), "generic pair");
+            crate::must_ok(
+                resolve_all_needs(&generic_lookup, store, &mut work, mixed, &mut needs),
+                "generic pair",
+            );
             assert_eq!(needs.len(), 1);
             for need in needs.iter() {
                 assert_eq!(need.kind, super::NeedKind::Shared);
@@ -831,21 +986,34 @@ mod tests {
         // impl<T: DropWith<&Ctx<A>>, A> DropWith<&Ctx<A>> for Wrap<T>
         let first = List { start: 0, len: 1 };
         let nodes = [
-            PNode::Param(0), PNode::Param(1),
-            PNode::Adt(leaf, List::EMPTY), PNode::Adt(wrap, first),
-            PNode::Adt(ctx, first), PNode::Adt(ctx, List { start: 1, len: 1 }),
-            PNode::Ref(Mutbl::Not, PTy(4)), PNode::Ref(Mutbl::Not, PTy(5)),
+            PNode::Param(0),
+            PNode::Param(1),
+            PNode::Adt(leaf, List::EMPTY),
+            PNode::Adt(wrap, first),
+            PNode::Adt(ctx, first),
+            PNode::Adt(ctx, List { start: 1, len: 1 }),
+            PNode::Ref(Mutbl::Not, PTy(4)),
+            PNode::Ref(Mutbl::Not, PTy(5)),
         ];
         let store = PTys::flat(&nodes, &[PTy(0), PTy(1)]);
         let leaves = [ImplPattern {
-            generics: 1, self_ty: PTy(2), ctx_ty: PTy(6), delegates: [None; MAX_DELEGATES],
+            generics: 1,
+            self_ty: PTy(2),
+            ctx_ty: PTy(6),
+            delegates: [None; MAX_DELEGATES],
         }];
         let mut delegates = [None; MAX_DELEGATES];
         let [inner, ..] = &mut delegates;
         *inner = Some(PTy(0));
         let wrappers = [ImplPattern { generics: 2, self_ty: PTy(3), ctx_ty: PTy(7), delegates }];
         let lookup = |shape| -> &[ImplPattern] {
-            if shape == Shape::Adt(leaf) { &leaves } else if shape == Shape::Adt(wrap) { &wrappers } else { &[] }
+            if shape == Shape::Adt(leaf) {
+                &leaves
+            } else if shape == Shape::Adt(wrap) {
+                &wrappers
+            } else {
+                &[]
+            }
         };
         let mut body = tc::PortableTys::new();
         let value = body.intern(PNode::Adt(leaf, List::EMPTY))?;
@@ -855,8 +1023,11 @@ mod tests {
         let args = body.intern_list(&[byte])?;
         let base_ty = body.intern(PNode::Adt(ctx, args))?;
         let candidate = CandidateBinding {
-            local: 1, base_ty, form: BindingForm::SharedRef,
-            initialized: true, borrow: BorrowState::Unborrowed,
+            local: 1,
+            base_ty,
+            form: BindingForm::SharedRef,
+            initialized: true,
+            borrow: BorrowState::Unborrowed,
         };
         let mut needs = Vec::new();
         let mut scratch = Vec::new();
@@ -876,7 +1047,8 @@ mod tests {
         // impl<T, C> DropWith<C> for (T, C) where Option<T>: DropWith<C>
         // impl<T> DropWith<&T> for Option<T>
         let nodes = [
-            PNode::Param(0), PNode::Param(1),
+            PNode::Param(0),
+            PNode::Param(1),
             PNode::Tuple(List { start: 0, len: 2 }),
             PNode::Adt(option, List { start: 0, len: 1 }),
             PNode::Ref(Mutbl::Not, PTy(0)),
@@ -887,10 +1059,19 @@ mod tests {
         *first = Some(PTy(3));
         let pair = [ImplPattern { generics: 2, self_ty: PTy(2), ctx_ty: PTy(1), delegates }];
         let inner = [ImplPattern {
-            generics: 1, self_ty: PTy(3), ctx_ty: PTy(4), delegates: [None; MAX_DELEGATES],
+            generics: 1,
+            self_ty: PTy(3),
+            ctx_ty: PTy(4),
+            delegates: [None; MAX_DELEGATES],
         }];
         let lookup = |shape| -> &[ImplPattern] {
-            if shape == Shape::Tuple(2) { &pair } else if shape == Shape::Adt(option) { &inner } else { &[] }
+            if shape == Shape::Tuple(2) {
+                &pair
+            } else if shape == Shape::Adt(option) {
+                &inner
+            } else {
+                &[]
+            }
         };
         let mut work = tc::PortableTys::new();
         let t = work.intern(PNode::Bool)?;
@@ -913,7 +1094,6 @@ mod tests {
 
     #[test]
     fn g4_parametric_concrete_ctx_delegates_resolve_vec_buf_and_nested_vec_vec_buf() {
-
         let dw_tr = tc::ItemKey(0xD778);
         let vec_k = tc::ItemKey(0xE001);
         let buf_k = tc::ItemKey(0xE002);
@@ -922,31 +1102,47 @@ mod tests {
 
         let mut store = tc::PortableTys::new();
         let p0 = crate::must_ok(store.intern(tc::PNode::Param(0)), "intern p0");
-        let ctx_ty = crate::must_ok(store.intern(tc::PNode::Adt(ctx_k, tc::List::EMPTY)), "intern ctx_ty");
-        let ref_ctx = crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, ctx_ty)), "intern ref_ctx");
-        let buf_ty = crate::must_ok(store.intern(tc::PNode::Adt(buf_k, tc::List::EMPTY)), "intern buf_ty");
-        let txn_ty = crate::must_ok(store.intern(tc::PNode::Adt(txn_k, tc::List::EMPTY)), "intern txn_ty");
+        let ctx_ty =
+            crate::must_ok(store.intern(tc::PNode::Adt(ctx_k, tc::List::EMPTY)), "intern ctx_ty");
+        let ref_ctx =
+            crate::must_ok(store.intern(tc::PNode::Ref(tc::Mutbl::Not, ctx_ty)), "intern ref_ctx");
+        let buf_ty =
+            crate::must_ok(store.intern(tc::PNode::Adt(buf_k, tc::List::EMPTY)), "intern buf_ty");
+        let txn_ty =
+            crate::must_ok(store.intern(tc::PNode::Adt(txn_k, tc::List::EMPTY)), "intern txn_ty");
         let p0_list = crate::must_ok(store.intern_list(&[p0]), "intern p0_list");
         let vec_p0 = crate::must_ok(store.intern(tc::PNode::Adt(vec_k, p0_list)), "intern vec_p0");
         let buf_list = crate::must_ok(store.intern_list(&[buf_ty]), "intern buf_list");
-        let vec_buf = crate::must_ok(store.intern(tc::PNode::Adt(vec_k, buf_list)), "intern vec_buf");
+        let vec_buf =
+            crate::must_ok(store.intern(tc::PNode::Adt(vec_k, buf_list)), "intern vec_buf");
         let vec_buf_list = crate::must_ok(store.intern_list(&[vec_buf]), "intern vec_buf_list");
-        let vec_vec_buf = crate::must_ok(store.intern(tc::PNode::Adt(vec_k, vec_buf_list)), "intern vec_vec_buf");
+        let vec_vec_buf =
+            crate::must_ok(store.intern(tc::PNode::Adt(vec_k, vec_buf_list)), "intern vec_vec_buf");
         let txn_list = crate::must_ok(store.intern_list(&[txn_ty]), "intern txn_list");
-        let vec_txn = crate::must_ok(store.intern(tc::PNode::Adt(vec_k, txn_list)), "intern vec_txn");
+        let vec_txn =
+            crate::must_ok(store.intern(tc::PNode::Adt(vec_k, txn_list)), "intern vec_txn");
 
         // impl<'a> DropWith<&'a Ctx> for Buf
-        let buf_with_self = crate::must_ok(store.intern_list(&[buf_ty, ref_ctx]), "intern buf_with_self");
-        let buf_args = crate::must_ok(tc::ArgsAfterSelf::split(store.view(), buf_with_self, buf_ty), "split Self from trait arguments");
+        let buf_with_self =
+            crate::must_ok(store.intern_list(&[buf_ty, ref_ctx]), "intern buf_with_self");
+        let buf_args = crate::must_ok(
+            tc::ArgsAfterSelf::split(store.view(), buf_with_self, buf_ty),
+            "split Self from trait arguments",
+        );
         let buf_pat = crate::must_ok(
             extract_pattern(dw_tr, store.view(), 0, buf_ty, buf_args, &[]),
             "Buf pattern",
         );
 
         // impl<'a, T: DropWith<&'a Ctx>> DropWith<&'a Ctx> for Vec<T>
-        let vec_with_self = crate::must_ok(store.intern_list(&[vec_p0, ref_ctx]), "intern vec_with_self");
-        let vec_args = crate::must_ok(tc::ArgsAfterSelf::split(store.view(), vec_with_self, vec_p0), "split Self from trait arguments");
-        let vec_clause_args = crate::must_ok(store.intern_list(&[p0, ref_ctx]), "intern vec_clause_args");
+        let vec_with_self =
+            crate::must_ok(store.intern_list(&[vec_p0, ref_ctx]), "intern vec_with_self");
+        let vec_args = crate::must_ok(
+            tc::ArgsAfterSelf::split(store.view(), vec_with_self, vec_p0),
+            "split Self from trait arguments",
+        );
+        let vec_clause_args =
+            crate::must_ok(store.intern_list(&[p0, ref_ctx]), "intern vec_clause_args");
         let vec_clauses = [tc::PClause::Trait { trait_: dw_tr, args: vec_clause_args }];
         let vec_pat = crate::must_ok(
             extract_pattern(dw_tr, store.view(), 1, vec_p0, vec_args, &vec_clauses),
@@ -969,17 +1165,25 @@ mod tests {
         let mut needs = Vec::new();
         {
             let mut body = crate::must_ok(tc::PortableTys::over(&store), "body types");
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs), "Vec<Buf>");
+            crate::must_ok(
+                resolve_all_needs(&lookup, store.view(), &mut body, vec_buf, &mut needs),
+                "Vec<Buf>",
+            );
             assert_eq!(needs.len(), 1, "Vec<Buf> must resolve DropWith<&Ctx>");
 
             needs.clear();
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_vec_buf, &mut needs), "Vec<Vec<Buf>>");
+            crate::must_ok(
+                resolve_all_needs(&lookup, store.view(), &mut body, vec_vec_buf, &mut needs),
+                "Vec<Vec<Buf>>",
+            );
             assert_eq!(needs.len(), 1, "nested Vec<Vec<Buf>> must resolve DropWith<&Ctx>");
 
             needs.clear();
-            crate::must_ok(resolve_all_needs(&lookup, store.view(), &mut body, vec_txn, &mut needs), "Vec<Txn>");
+            crate::must_ok(
+                resolve_all_needs(&lookup, store.view(), &mut body, vec_txn, &mut needs),
+                "Vec<Txn>",
+            );
             assert!(needs.is_empty(), "Vec<Txn> (no DropWith on Txn) must NOT match");
         }
     }
-
 }

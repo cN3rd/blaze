@@ -54,13 +54,16 @@ pub mod rules;
 pub mod say;
 pub mod script;
 pub mod terminal;
-pub mod ui;
-pub mod witness;
 #[cfg(test)]
 mod tests;
+pub mod ui;
+pub mod witness;
 
 /// Maximal runs of adjacent items joined by the view's grouping rule.
-fn adjacent_runs<'a, T>(mut items: &'a [T], joined: impl Fn(&T, &T) -> bool) -> impl Iterator<Item = &'a [T]> {
+fn adjacent_runs<'a, T>(
+    mut items: &'a [T],
+    joined: impl Fn(&T, &T) -> bool,
+) -> impl Iterator<Item = &'a [T]> {
     core::iter::from_fn(move || {
         let (mut previous, tail) = items.split_first()?;
         let mut len = 1;
@@ -79,7 +82,9 @@ fn adjacent_runs<'a, T>(mut items: &'a [T], joined: impl Fn(&T, &T) -> bool) -> 
 
 pub use render::{Caps, Roots, json, json_message, render, render_agent, render_into, text_into};
 pub use say::say;
-pub use witness::{PatchEdit, PatchError, PatchRef, WitnessChain, WitnessKind, WitnessStep, WitnessStepRef};
+pub use witness::{
+    PatchEdit, PatchError, PatchRef, WitnessChain, WitnessKind, WitnessStep, WitnessStepRef,
+};
 
 /// How bad it is.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, serde::Serialize, serde::Deserialize)]
@@ -183,7 +188,7 @@ impl Report {
     /// An error that is words only: the headline `what` as it is (lines and all), `at` as
     /// plain words. For a caller not yet ported to a structured report; each such call is
     /// counted in docs/plan/design/structured-output.md's inventory.
-        pub fn text(what: impl Into<String>, at: Option<String>) -> Report {
+    pub fn text(what: impl Into<String>, at: Option<String>) -> Report {
         let mut report = Report::error(Text::plain(what));
         report.at = at.map(Text::plain);
         report
@@ -255,8 +260,16 @@ impl Report {
     pub fn subject(&self) -> Option<&str> {
         self.at.as_ref()?.0.iter().find_map(|span| match span {
             Span::Package { name, .. } => Some(name.as_str()),
-            Span::Plain(_) | Span::Code(_) | Span::Path(_) | Span::Version(_) | Span::Hash(_)
-            | Span::Var(_) | Span::Count(_) | Span::Took(_) | Span::Command(_) | Span::Strong(_) => None,
+            Span::Plain(_)
+            | Span::Code(_)
+            | Span::Path(_)
+            | Span::Version(_)
+            | Span::Hash(_)
+            | Span::Var(_)
+            | Span::Count(_)
+            | Span::Took(_)
+            | Span::Command(_)
+            | Span::Strong(_) => None,
         })
     }
 
@@ -422,7 +435,9 @@ impl Text {
                     out.push_str(code);
                     out.push('`');
                 }
-                Span::Path(it) | Span::Version(it) | Span::Hash(it) | Span::Strong(it) => out.push_str(it),
+                Span::Path(it) | Span::Version(it) | Span::Hash(it) | Span::Strong(it) => {
+                    out.push_str(it)
+                }
                 Span::Package { name, version } => {
                     out.push_str(name);
                     if let Some(version) = version {

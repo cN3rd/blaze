@@ -20,7 +20,8 @@ fn shelf_packs_are_mapped() {
     let home = std::env::var("HOME").must("HOME is set");
     let place = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
     let mut shelf = DirShelf::new(place.clone());
-    let manifest: ShelfFile = open_manifest(&mut shelf, PINNED).unwrap_or_else(|e| panic!("the manifest at {place}: {e}"));
+    let manifest: ShelfFile = open_manifest(&mut shelf, PINNED)
+        .unwrap_or_else(|e| panic!("the manifest at {place}: {e}"));
     let view = ToolchainView::open(manifest.as_ref(), PINNED).must("open_manifest checked it");
     let rows: Vec<_> = view.units(TRIPLE).must("the toolchain has the ladder's target").collect();
     let (mut packs, mut bytes) = (0usize, 0usize);
@@ -31,8 +32,14 @@ fn shelf_packs_are_mapped() {
         }
         seen.push(row.krate);
         let krate = view.krate(row.krate);
-        let pack: ShelfFile = open_pack(&mut shelf, PINNED, &krate).unwrap_or_else(|e| panic!("the pack of `{}`: {e}", krate.name));
-        assert_eq!(u64::try_from(pack.as_ref().len()).must("byte length"), krate.pack_len, "`{}`: the mapping is the whole pack", krate.name);
+        let pack: ShelfFile = open_pack(&mut shelf, PINNED, &krate)
+            .unwrap_or_else(|e| panic!("the pack of `{}`: {e}", krate.name));
+        assert_eq!(
+            u64::try_from(pack.as_ref().len()).must("byte length"),
+            krate.pack_len,
+            "`{}`: the mapping is the whole pack",
+            krate.name
+        );
         packs += 1;
         bytes += pack.as_ref().len();
     }

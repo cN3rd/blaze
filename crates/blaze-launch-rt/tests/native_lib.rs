@@ -12,17 +12,19 @@
 
 use blaze_code::record::Symbol as CodeSymbol;
 use blaze_launch::Slot;
+use blaze_launch::wire::List;
 use blaze_launch::wire::RecordId;
 use blaze_launch::wire::run::{Declared, Down, Symbol as WireSymbol};
-use blaze_launch::wire::List;
 use blaze_launch_rt::code_unwind::Step;
 use blaze_launch_rt::native_lib::{
-    self, DESCRIPTOR_LEN, Descriptor, Loaded, MAGIC, MAGIC_BNL1, NativeError, Natives, PATH_MOST, POINTER_ROW_LEN,
-    PointerRow,
+    self, DESCRIPTOR_LEN, Descriptor, Loaded, MAGIC, MAGIC_BNL1, NativeError, Natives, PATH_MOST,
+    POINTER_ROW_LEN, PointerRow,
 };
-use blaze_launch_rt::run_mode::{Act, Event, Memory, Outside, Placing, Room, RunMode, RunModeError, ThreadKey};
-use std::vec::Vec;
+use blaze_launch_rt::run_mode::{
+    Act, Event, Memory, Outside, Placing, Room, RunMode, RunModeError, ThreadKey,
+};
 use blaze_run::SlotId;
+use std::vec::Vec;
 
 const BASE: u64 = 0x1_0000_0000;
 const LIBRARY: RecordId = RecordId([0xab; 32]);
@@ -49,7 +51,9 @@ struct FakeMemory {
 impl Memory for FakeMemory {
     fn stub(&mut self, slot: SlotId) -> Result<(), RunModeError> {
         if self.stubbed.len() <= slot.index() {
-            {  self.stubbed.resize(slot.index() + 1, false); }
+            {
+                self.stubbed.resize(slot.index() + 1, false);
+            }
         }
         self.stubbed[slot.index()] = true;
         Ok(())
@@ -63,7 +67,13 @@ impl Memory for FakeMemory {
     fn thunk(&self, slot: SlotId) -> u64 {
         thunk_of(slot)
     }
-    fn outside(&mut self, _record: RecordId, symbol: CodeSymbol, _name: &str, _weak: bool) -> Result<Outside, RunModeError> {
+    fn outside(
+        &mut self,
+        _record: RecordId,
+        symbol: CodeSymbol,
+        _name: &str,
+        _weak: bool,
+    ) -> Result<Outside, RunModeError> {
         Err(RunModeError::NoNativeLibrary { symbol })
     }
     fn reserve(&mut self, _len: usize, _align: usize) -> Result<u64, RunModeError> {
@@ -81,7 +91,13 @@ impl Memory for FakeMemory {
     fn reserve_data(&mut self, _len: usize, _align: usize) -> Result<u64, RunModeError> {
         Err(RunModeError::NotBuilt { what: "these tests place no static" })
     }
-    fn publish_static(&mut self, _index: u32, _at: u64, _bytes: &[u8], _room: Room) -> Result<(), RunModeError> {
+    fn publish_static(
+        &mut self,
+        _index: u32,
+        _at: u64,
+        _bytes: &[u8],
+        _room: Room,
+    ) -> Result<(), RunModeError> {
         Err(RunModeError::NotBuilt { what: "these tests place no static" })
     }
     fn thread_key(&mut self, _ender: u64) -> Result<ThreadKey, RunModeError> {
@@ -116,20 +132,36 @@ impl Natives for FakeNatives {
         self.rows[row as usize]
     }
     fn write_word(&mut self, address: u64, value: u64) {
-        {  self.writes.push((address, value)); }
+        {
+            self.writes.push((address, value));
+        }
     }
     fn lookup(&mut self, name: &str) -> Option<u64> {
         self.names.iter().find(|(it, _)| *it == name).map(|&(_, at)| at)
     }
 }
 
-
 fn descriptor(words: u32, pointers: u32) -> Descriptor {
-    Descriptor { magic: MAGIC, words, inits: 1, pointers, word_at: 0x8000, init_at: 0x8010, pointer_at: 0x8100, name_at: 0x8030 }
+    Descriptor {
+        magic: MAGIC,
+        words,
+        inits: 1,
+        pointers,
+        word_at: 0x8000,
+        init_at: 0x8010,
+        pointer_at: 0x8100,
+        name_at: 0x8030,
+    }
 }
 
 fn fake(descriptor: Descriptor, rows: &'static [PointerRow]) -> FakeNatives {
-    FakeNatives { descriptor, rows, opened: 0, writes: test_vec(), names: &[("write", 0x1234_5678)] }
+    FakeNatives {
+        descriptor,
+        rows,
+        opened: 0,
+        writes: test_vec(),
+        names: &[("write", 0x1234_5678)],
+    }
 }
 
 /// Encodes one `Down` frame into `out` and delivers it to `mode`.
@@ -158,14 +190,22 @@ fn fills_words_with_thunks() {
     let mut mode = RunMode::new();
     let pairs = [Declared { symbol: A, slot: Slot(5) }, Declared { symbol: B, slot: Slot(9) }];
     let acts = declared(&mut mode, &pairs);
-    assert_eq!(acts.last(), Some(&Act::Native { record: LIBRARY }), "the load is asked of the driver: {:?}", acts.as_slice());
+    assert_eq!(
+        acts.last(),
+        Some(&Act::Native { record: LIBRARY }),
+        "the load is asked of the driver: {:?}",
+        acts.as_slice()
+    );
     static ROWS: [PointerRow; 1] = [PointerRow { at: 0x9000, word: 1, pad: 0 }];
     let mut natives = fake(descriptor(2, 1), &ROWS);
     let mut memory = FakeMemory { stubbed: test_vec() };
     let loaded = mode.load_native(&mut natives, &mut memory).expect("the library loads");
     // The entry is local slot 0; A and B are numbered next, in the pairs' order.
     let (a, b) = (SlotId(1), SlotId(2));
-    assert!(memory.stubbed.get(1) == Some(&true) && memory.stubbed.get(2) == Some(&true), "both slots stubbed");
+    assert!(
+        memory.stubbed.get(1) == Some(&true) && memory.stubbed.get(2) == Some(&true),
+        "both slots stubbed"
+    );
     assert_eq!(
         natives.writes.as_slice(),
         [(BASE + 0x8000, thunk_of(a)), (BASE + 0x8008, thunk_of(b)), (BASE + 0x9000, thunk_of(b))],
@@ -176,7 +216,9 @@ fn fills_words_with_thunks() {
     assert_eq!(natives.opened, 1);
 
     let mut again = test_vec();
-    Down::Native { library: LIBRARY, words: List::of(&pairs) }.encode(2, &mut again).expect("Native encodes");
+    Down::Native { library: LIBRARY, words: List::of(&pairs) }
+        .encode(2, &mut again)
+        .expect("Native encodes");
     let mut acts = test_vec();
     let twice = mode.on(Event::Frame(&again), &mut acts);
     assert_eq!(twice, Err(RunModeError::Native(NativeError::Twice { record: LIBRARY })));
@@ -209,14 +251,25 @@ fn refuses_word_count_mismatch() {
     declared(&mut mode, &pairs);
     let mut old = fake(Descriptor { magic: MAGIC_BNL1, ..descriptor(1, 0) }, &[]);
     let got = mode.load_native(&mut old, &mut memory);
-    assert_eq!(got, Err(RunModeError::Native(NativeError::Old { record: LIBRARY, tag: MAGIC_BNL1 })));
+    assert_eq!(
+        got,
+        Err(RunModeError::Native(NativeError::Old { record: LIBRARY, tag: MAGIC_BNL1 }))
+    );
 
     let mut mode = RunMode::new();
     declared(&mut mode, &pairs);
     static PAST: [PointerRow; 1] = [PointerRow { at: 0x9000, word: 3, pad: 0 }];
     let mut past = fake(descriptor(1, 1), &PAST);
     let got = mode.load_native(&mut past, &mut memory);
-    assert_eq!(got, Err(RunModeError::Native(NativeError::PointerWord { record: LIBRARY, row: 0, word: 3, words: 1 })));
+    assert_eq!(
+        got,
+        Err(RunModeError::Native(NativeError::PointerWord {
+            record: LIBRARY,
+            row: 0,
+            word: 3,
+            words: 1
+        }))
+    );
     assert!(past.writes.is_empty(), "the entire pointer table must validate before any write");
     assert_eq!(DESCRIPTOR_LEN, core::mem::size_of::<Descriptor>() as u64, "BNL2 is 48 bytes");
     assert_eq!(POINTER_ROW_LEN, core::mem::size_of::<PointerRow>() as u64);
@@ -240,12 +293,18 @@ fn outside_before_native_refused() {
     let weak_found = native_lib::bind(Some(&mut natives), LIBRARY, symbol, "write", true);
     assert_eq!(weak_found, Ok(0x1234_5678));
     let lacks = native_lib::bind(Some(&mut natives), LIBRARY, symbol, "not_there", false);
-    assert!(matches!(lacks, Err(RunModeError::Outside { record: LIBRARY, .. })), "the refusal names the record: {lacks:?}");
+    assert!(
+        matches!(lacks, Err(RunModeError::Outside { record: LIBRARY, .. })),
+        "the refusal names the record: {lacks:?}"
+    );
     let weak_lacks = native_lib::bind(Some(&mut natives), LIBRARY, symbol, "not_there", true);
     assert_eq!(weak_lacks, Ok(0), "missing weak symbol binds to 0");
     let nul = native_lib::bind(Some(&mut natives), LIBRARY, symbol, "a\0b", false);
     assert!(matches!(nul, Err(RunModeError::Outside { .. })), "{nul:?}");
-    println!("native_lib: NoNativeLibrary before the library; `write` at {:#x} after; a name it lacks is Outside", 0x1234_5678);
+    println!(
+        "native_lib: NoNativeLibrary before the library; `write` at {:#x} after; a name it lacks is Outside",
+        0x1234_5678
+    );
 }
 
 /// A record's file is `<folder>/<64 lowercase hex>` NUL-terminated; a folder too long is
@@ -259,7 +318,10 @@ fn record_path_is_folder_slash_hex() {
     assert!(out[3..len].chunks(2).all(|it| it == b"ab"));
     assert_eq!(out[len], 0);
     let long = [b'x'; PATH_MOST];
-    assert!(matches!(native_lib::record_path(&long, LIBRARY, &mut out), Err(RunModeError::StorePath { .. })));
+    assert!(matches!(
+        native_lib::record_path(&long, LIBRARY, &mut out),
+        Err(RunModeError::StorePath { .. })
+    ));
     println!("native_lib: record path /s/abab..abab ({len} bytes)");
 }
 
@@ -271,13 +333,8 @@ fn record_path_is_folder_slash_hex() {
 fn ns_get_args_exist() {
     // SAFETY: dyld initializes these slots before main. This test binary never mutates
     // the process arguments or environment, and we only copy the three slot values.
-    let (argc, argv, envp) = unsafe {
-        (
-            *libc::_NSGetArgc(),
-            *libc::_NSGetArgv(),
-            *libc::_NSGetEnviron(),
-        )
-    };
+    let (argc, argv, envp) =
+        unsafe { (*libc::_NSGetArgc(), *libc::_NSGetArgv(), *libc::_NSGetEnviron()) };
     assert!(argc >= 1 && !argv.is_null() && !envp.is_null());
     println!("native_lib: _NSGetArgc/_NSGetArgv/_NSGetEnviron answer (argc >= 1)");
 }
@@ -308,11 +365,23 @@ fn lazy_native_preserves_already_declared_slots_without_restubbing() {
     let mut memory = FakeMemory { stubbed: test_vec() };
     let loaded = mode.load_native(&mut natives, &mut memory).expect("lazy native loads");
     assert_eq!(loaded.record, LIBRARY);
-    assert_eq!(memory.stubbed.get(1).copied().unwrap_or(false), false, "already-declared slot A must NOT be re-stubbed");
-    assert_eq!(memory.stubbed.get(2).copied().unwrap_or(false), true, "newly declared slot B must be stubbed");
+    assert_eq!(
+        memory.stubbed.get(1).copied().unwrap_or(false),
+        false,
+        "already-declared slot A must NOT be re-stubbed"
+    );
+    assert_eq!(
+        memory.stubbed.get(2).copied().unwrap_or(false),
+        true,
+        "newly declared slot B must be stubbed"
+    );
     assert_eq!(
         natives.writes.as_slice(),
-        [(BASE + 0x8000, thunk_of(SlotId(1))), (BASE + 0x8008, thunk_of(SlotId(2))), (BASE + 0x9000, thunk_of(SlotId(1)))],
+        [
+            (BASE + 0x8000, thunk_of(SlotId(1))),
+            (BASE + 0x8008, thunk_of(SlotId(2))),
+            (BASE + 0x9000, thunk_of(SlotId(1)))
+        ],
         "both existing and new word slots get their thunks"
     );
 }
@@ -323,8 +392,9 @@ fn parse_native_start_distinguishes_eager_and_lazy() {
 
     let hex = b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     let expected = RecordId([
-        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
-        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
+        0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
+        0xcd, 0xef,
     ]);
     assert_eq!(parse_native_start(hex), Ok(NativeStart::Eager(expected)));
     let lazy = b"lazy:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

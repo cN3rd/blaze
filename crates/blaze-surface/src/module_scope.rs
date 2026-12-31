@@ -136,7 +136,6 @@ pub(crate) enum UnresolvedTag {
 }
 
 impl UnresolvedTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -450,7 +449,6 @@ pub(crate) enum ErrorTag {
 }
 
 impl ErrorTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -469,7 +467,6 @@ impl ErrorTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {
@@ -548,7 +545,6 @@ pub(crate) enum SiteTag {
 }
 
 impl SiteTag {
-
     /// The value whose byte is `byte`, if any.
     pub(crate) const fn from_byte(byte: u8) -> Option<Self> {
         match byte {
@@ -558,7 +554,6 @@ impl SiteTag {
             _ => None,
         }
     }
-
 
     /// Its name, as an error or a report prints it.
     pub(crate) const fn name(self) -> &'static str {

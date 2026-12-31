@@ -201,14 +201,17 @@ pub(crate) struct StableColumn<T: Copy> {
     count: Cell<usize>,
     /// Entries written: the first `len` of the last buffer.
     len: Cell<usize>,
-
 }
 
 impl<T: Copy> StableColumn<T> {
     /// An empty column in `alloc`: nothing is allocated until an entry is.
     pub(crate) fn new() -> StableColumn<T> {
         let empty = (NonNull::<T>::dangling(), Layout::new::<[T; 0]>());
-        StableColumn { bufs: RefCell::new([empty; BUFFERS]), count: Cell::new(0), len: Cell::new(0) }
+        StableColumn {
+            bufs: RefCell::new([empty; BUFFERS]),
+            count: Cell::new(0),
+            len: Cell::new(0),
+        }
     }
 
     /// The live buffer and its room; `(null, 0)` before the first entry.
@@ -232,7 +235,10 @@ impl<T: Copy> blaze_typeck::Stable<T> for StableColumn<T> {
     fn extend(&self, values: &[T]) -> Result<u32, blaze_typeck::Full> {
         let len = self.len.get();
         let first = u32::try_from(len).map_err(|_| blaze_typeck::Full)?;
-        let end = len.checked_add(values.len()).filter(|&end| end <= MOST_ENTRIES).ok_or(blaze_typeck::Full)?;
+        let end = len
+            .checked_add(values.len())
+            .filter(|&end| end <= MOST_ENTRIES)
+            .ok_or(blaze_typeck::Full)?;
         if values.is_empty() {
             return Ok(first);
         }
@@ -244,7 +250,8 @@ impl<T: Copy> blaze_typeck::Stable<T> for StableColumn<T> {
             }
             let grown = room.saturating_mul(2).max(end).max(FIRST_ROOM).min(MOST_ENTRIES);
             let layout = Layout::array::<T>(grown).map_err(|_| blaze_typeck::Full)?;
-            let made = ::std::alloc::Global.allocate(layout).map_err(|_| blaze_typeck::Full)?.cast::<T>();
+            let made =
+                ::std::alloc::Global.allocate(layout).map_err(|_| blaze_typeck::Full)?.cast::<T>();
             if self.len.get() != len {
                 // SAFETY: a reentrant extend published a newer prefix. This
                 // allocation has never been published and still belongs to us.
@@ -323,25 +330,31 @@ impl<T: Copy> Drop for StableColumn<T> {
 /// A type table over [`StableColumn`]s in `alloc` (blaze-typeck `PortableTys::new_stable`):
 /// interned through `&self` too, its columns in `alloc` (the module docs say whose).
 pub fn stable_tys() -> Result<blaze_typeck::PortableTys<'static>, blaze_typeck::CheckError> {
-
-    let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> = std::boxed::Box::new(StableColumn::new());
-    let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> = std::boxed::Box::new(StableColumn::new());
-    let record_schemas: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>> =
+    let nodes: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PNode>> =
         std::boxed::Box::new(StableColumn::new());
+    let lists: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::PTy>> =
+        std::boxed::Box::new(StableColumn::new());
+    let record_schemas: std::boxed::Box<
+        dyn blaze_typeck::Stable<(blaze_typeck::RecordSchema, blaze_typeck::List)>,
+    > = std::boxed::Box::new(StableColumn::new());
     let record_names: std::boxed::Box<dyn blaze_typeck::Stable<blaze_typeck::Name>> =
         std::boxed::Box::new(StableColumn::new());
     let record_defaults: std::boxed::Box<dyn blaze_typeck::Stable<(blaze_typeck::PTy, u64)>> =
         std::boxed::Box::new(StableColumn::new());
-    blaze_typeck::PortableTys::new_stable(nodes, lists, record_schemas, record_names, record_defaults)
+    blaze_typeck::PortableTys::new_stable(
+        nodes,
+        lists,
+        record_schemas,
+        record_names,
+        record_defaults,
+    )
 }
 
 #[cfg(test)]
 mod tests {
 
-
-    use std::vec::Vec;
     use blaze_typeck::{CheckError, List, Malformed, OwnTys, PNode, PTy, PTys, PortableTys};
-
+    use std::vec::Vec;
 
     use super::{Rows, RowsError, StableColumn, stable_tys};
 
@@ -386,14 +399,21 @@ mod tests {
             let n = PNode::Tuple(list);
             last = crate::must_ok(stable.intern_shared(n), "interned");
             assert_eq!(crate::must_ok(owned.intern(n), "interned"), last);
-            assert_eq!(crate::must_ok(stable.intern_shared(n), "again"), last, "hash-consed at {i}");
+            assert_eq!(
+                crate::must_ok(stable.intern_shared(n), "again"),
+                last,
+                "hash-consed at {i}"
+            );
         }
         assert!(stable == owned, "equal tables");
         // The view taken before 100,000 interns: its length and node as they were.
         assert_eq!(held.len(), held_len);
         assert_eq!(held.node(first).ok(), Some(unit));
         assert_eq!(stable.view().len(), 50_001);
-        assert!(matches!(owned.intern_shared(unit), Err(CheckError::Malformed(blaze_typeck::Malformed::SharedIntern))));
+        assert!(matches!(
+            owned.intern_shared(unit),
+            Err(CheckError::Malformed(blaze_typeck::Malformed::SharedIntern))
+        ));
         let _: PTy = last;
     }
 
@@ -422,7 +442,9 @@ mod tests {
             let t = crate::must_ok(stable.intern_shared(PNode::Tuple(list)), "interned");
             assert_eq!(crate::must_ok(owned.intern_list(&[last, first]), "a list"), list);
             assert_eq!(crate::must_ok(owned.intern(PNode::Tuple(list)), "interned"), t);
-            {  made.push((t, list)) };
+            {
+                made.push((t, list))
+            };
             last = t;
         }
         // (b) Dense and unique: the k-th type made is `PTy(k + 1)`, after `()`.
@@ -436,7 +458,11 @@ mod tests {
         for &(t, list) in made.iter() {
             assert_eq!(old.node(t).ok(), Some(PNode::Tuple(list)), "(a) read through the old view");
             assert_eq!(old.node(t).ok(), fresh.node(t).ok());
-            assert_eq!(body_view.node(t).ok(), fresh.node(t).ok(), "(a) through the seeded body's view");
+            assert_eq!(
+                body_view.node(t).ok(),
+                fresh.node(t).ok(),
+                "(a) through the seeded body's view"
+            );
             assert_eq!(old.list(list).ok(), fresh.list(list).ok());
             assert_eq!(body_view.list(list).ok(), fresh.list(list).ok());
             for i in list.range() {
@@ -449,14 +475,23 @@ mod tests {
         // (d) The control: the old snapshot without the column.
         let mut nodes = Vec::new();
         let mut lists = Vec::new();
-        { 
+        {
             nodes.extend(old.nodes().copied());
             lists.extend(old.lists().copied());
         }
         let snapshot = PTys::flat(nodes.as_slice(), lists.as_slice());
         assert_eq!(snapshot.node(first).ok(), Some(unit));
-        assert!(matches!(snapshot.node(made[0].0), Err(CheckError::Malformed(Malformed::TypeOrder { .. }))), "a late id past a snapshot is refused");
-        assert!(matches!(snapshot.list(made[0].1), Err(CheckError::Malformed(Malformed::List { .. }))), "a late list past a snapshot is refused");
+        assert!(
+            matches!(
+                snapshot.node(made[0].0),
+                Err(CheckError::Malformed(Malformed::TypeOrder { .. }))
+            ),
+            "a late id past a snapshot is refused"
+        );
+        assert!(
+            matches!(snapshot.list(made[0].1), Err(CheckError::Malformed(Malformed::List { .. }))),
+            "a late list past a snapshot is refused"
+        );
     }
 
     #[test]
@@ -489,9 +524,7 @@ mod tests {
                 crate::must_ok(rows.insert(k, <[_]>::to_vec(&[k])), "file row");
             }
         }
-        let replaced = {
-            rows.insert(1, <[_]>::to_vec(&[1u64]))
-        };
+        let replaced = { rows.insert(1, <[_]>::to_vec(&[1u64])) };
         let replaced = crate::must_some(crate::must_ok(replaced, "replace row"), "the old row");
         assert_eq!(core::ptr::from_ref(replaced), at);
         assert_eq!(rows.get(&1).map(|v| &v[..]), Some(&[1u64][..]));
@@ -504,7 +537,9 @@ mod tests {
         assert_eq!(rows.len(), 99_998);
         // Live rows only, in the order filed: the replaced row of 1 and the removed 5 are not.
         let mut keys = Vec::new();
-        {  keys.extend(rows.keys().copied().take(3)) };
+        {
+            keys.extend(rows.keys().copied().take(3))
+        };
         assert_eq!(&keys[..], &[2, 3, 4]);
         assert_eq!(rows.iter().count(), 99_998);
         // Control: a `Vec` grows, but the allocator may extend it in place.

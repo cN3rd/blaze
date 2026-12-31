@@ -60,16 +60,16 @@ use blaze_build_script::instr::{LinkTo, SearchKind};
 use blaze_build_script::outputs::OutputsRef;
 use blaze_export::native_dylib::{self, DylibError};
 use blaze_export::native_so::{self, SoError};
-use foldhash::fast::FixedState;
 use blaze_ids::producer::{Native, ProducerId};
 use blaze_ids::{ContentId, Hasher};
 use blaze_native::Platform;
-use blaze_native::descriptor::{Names, self, DescriptorError};
+use blaze_native::descriptor::{self, DescriptorError, Names};
 use blaze_native::layout::{self, LAYOUT_VERSION, Layout, LayoutError};
 use blaze_native::libraries::{self, Library, LibraryError, LibraryKind, Linked, Source};
 use blaze_native::resolve::{self, Input, InputKind, Origin, ResolveError, Wanted};
-use std::vec::Vec;
 use elsa::FrozenVec;
+use foldhash::fast::FixedState;
+use std::vec::Vec;
 
 use crate::front2::links::{CrateLinks, LinkKind};
 use crate::sorted::dedup_sorted;
@@ -126,26 +126,56 @@ pub(crate) struct CrateNative<'b, 'a> {
 #[derive(Debug)]
 pub enum NativeError<'a> {
     /// A `rustc-link-lib` text (or a `#[link]`'s name) not taken; `why` names the rule.
-    LinkLine { package: &'a str, line: &'a str, why: &'static str },
-    SearchOutsideOutDir { package: &'a str, path: &'a str },
-    StaticNotFound { package: &'a str, name: &'a str },
+    LinkLine {
+        package: &'a str,
+        line: &'a str,
+        why: &'static str,
+    },
+    SearchOutsideOutDir {
+        package: &'a str,
+        path: &'a str,
+    },
+    StaticNotFound {
+        package: &'a str,
+        name: &'a str,
+    },
     /// The crate's script record holds `requests` deferred C requests (a `check` run's
     /// `CMode::Deferred`, blaze-build-script outputs.rs): its compiles and its `ar` were answered
     /// as done and never ran, so the objects and archives its link lines name do not exist. The
     /// contract of a deferred record is that a link never takes it; `first` is the first request,
     /// its argv joined by NUL.
-    DeferredC { package: &'a str, requests: usize, first: &'a str },
+    DeferredC {
+        package: &'a str,
+        requests: usize,
+        first: &'a str,
+    },
     /// The archive the request names is a stored file of the record (a native script's
     /// `OUT_DIR` file) whose bytes could not be read from the home's file area.
-    StoredArchive { package: &'a str, file: &'a str, why: blaze_build_script::outputs::StoredError },
-    LinkArg { package: &'a str, arg: &'a str },
-    UnknownModifier { package: &'a str, text: &'a str },
+    StoredArchive {
+        package: &'a str,
+        file: &'a str,
+        why: blaze_build_script::outputs::StoredError,
+    },
+    LinkArg {
+        package: &'a str,
+        arg: &'a str,
+    },
+    UnknownModifier {
+        package: &'a str,
+        text: &'a str,
+    },
     /// A library `package` asks for that can have no install name on the platform (blaze-native
     /// libraries.rs `source`).
-    Library { package: &'a str, why: LibraryError<'a> },
+    Library {
+        package: &'a str,
+        why: LibraryError<'a>,
+    },
     /// A library named by an SDK stub that the caller did not hand back resolved
     /// ([`NativeInputs::installs`] must hold every one [`asked`] lists).
-    Unread { package: &'a str, library: Library<'a> },
+    Unread {
+        package: &'a str,
+        library: Library<'a>,
+    },
     Resolve(ResolveError<'a>),
     Layout(LayoutError<'a>),
     Write(DylibError<'a>),
@@ -159,7 +189,10 @@ pub enum NativeError<'a> {
 /// The record's word names in word order, read from its own descriptor (main's ruling (a),
 /// 2026-11-16: a record is its own index). On a store hit and after a build alike: the call site
 /// pairs name i with the slot it declares for word i (`Down::Native.words`).
-pub(crate) fn word_names<'r>(record: &'r [u8], platform: Platform) -> Result<Names<'r>, NativeError<'static>> {
+pub(crate) fn word_names<'r>(
+    record: &'r [u8],
+    platform: Platform,
+) -> Result<Names<'r>, NativeError<'static>> {
     descriptor::read(record, platform).map(|(_, names)| names).map_err(NativeError::Descriptor)
 }
 
@@ -191,8 +224,10 @@ pub(crate) fn asked<'a>(inputs: &NativeInputs<'_, 'a>) -> Result<Vec<Asked<'a>>,
 
 /// Each library asked, resolved: as it came (Linux's sonames) or from `installs` (an SDK
 /// stub's), deduplicated by install name, in link order.
-fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>]) -> Result<Vec<Linked<'a>>, NativeError<'a>>
-{
+fn bind<'a>(
+    asked: &[Asked<'a>],
+    installs: &[Linked<'a>],
+) -> Result<Vec<Linked<'a>>, NativeError<'a>> {
     let mut linked = Vec::<Linked<'a>>::new();
     linked.try_reserve_exact(asked.len()).map_err(|_| NativeError::Alloc)?;
     for one in asked {
@@ -200,7 +235,12 @@ fn bind<'a>(asked: &[Asked<'a>], installs: &[Linked<'a>]) -> Result<Vec<Linked<'
             Source::Linked(library) => library,
             Source::Stub(at) => match installs.iter().find(|l| l.library() == at.library()) {
                 Some(&library) => library,
-                None => return Err(NativeError::Unread { package: one.package, library: at.library() }),
+                None => {
+                    return Err(NativeError::Unread {
+                        package: one.package,
+                        library: at.library(),
+                    });
+                }
             },
         };
         if !linked.iter().any(|l| l.install() == library.install()) {
@@ -241,7 +281,13 @@ fn native_layout_parts<'a>(
         push(&mut objects, Input { from: entry.from, bytes: entry.bytes, kind: entry.kind() })?;
     }
 
-    let plan = resolve::plan(platform, &objects, Wanted { roots: &roots, rust: &rust, libraries: &linked }, seed).map_err(NativeError::Resolve)?;
+    let plan = resolve::plan(
+        platform,
+        &objects,
+        Wanted { roots: &roots, rust: &rust, libraries: &linked },
+        seed,
+    )
+    .map_err(NativeError::Resolve)?;
     let image = layout::lay(&plan, &objects, layout_of(platform)).map_err(NativeError::Layout)?;
     Ok((image, key, objects.len(), plan.objects.len()))
 }
@@ -259,8 +305,12 @@ pub(crate) fn native_library<'a>(
     let mut hex = [0u8; 64];
     let identifier = const_hex::encode_to_str(&key.0, &mut hex).expect("exact hex output buffer");
     match inputs.platform {
-        Platform::MacosArm64 => { native_dylib::write(&image, identifier, out) }.map_err(NativeError::Write)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => { native_so::write(&image, identifier, out) }.map_err(NativeError::WriteSo)?,
+        Platform::MacosArm64 => {
+            { native_dylib::write(&image, identifier, out) }.map_err(NativeError::Write)?
+        }
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => {
+            { native_so::write(&image, identifier, out) }.map_err(NativeError::WriteSo)?
+        }
     }
     Ok(NativeSummary {
         inputs: narrow("inputs", inputs_len)?,
@@ -295,7 +345,11 @@ struct LineInput<'a> {
 
 impl LineInput<'_> {
     fn kind(&self) -> InputKind {
-        if self.bytes.starts_with(AR_MAGIC) { InputKind::Archive { whole: self.whole } } else { InputKind::Object }
+        if self.bytes.starts_with(AR_MAGIC) {
+            InputKind::Archive { whole: self.whole }
+        } else {
+            InputKind::Object
+        }
     }
 }
 
@@ -310,7 +364,12 @@ fn push<'e, T>(v: &mut Vec<T>, value: T) -> Result<(), NativeError<'e>> {
 }
 
 fn narrow<'a>(what: &'static str, len: usize) -> Result<u32, NativeError<'a>> {
-    u32::try_from(len).map_err(|_| NativeError::Write(DylibError::TooLarge { what, len: u64::try_from(len).unwrap_or(u64::MAX) }))
+    u32::try_from(len).map_err(|_| {
+        NativeError::Write(DylibError::TooLarge {
+            what,
+            len: u64::try_from(len).unwrap_or(u64::MAX),
+        })
+    })
 }
 
 fn layout_of(platform: Platform) -> Layout {
@@ -342,7 +401,11 @@ fn link_line<'a>(inputs: &NativeInputs<'_, 'a>) -> Result<LinkLine<'a>, NativeEr
         let script = krate.outputs.as_ref().map(|(id, outputs)| (*id, outputs));
         if let Some((id, outputs)) = script {
             if let Some(first) = outputs.c_requests().next() {
-                return Err(NativeError::DeferredC { package, requests: outputs.c_requests().count(), first });
+                return Err(NativeError::DeferredC {
+                    package,
+                    requests: outputs.c_requests().count(),
+                    first,
+                });
             }
             {
                 search_dirs(package, outputs, &mut dirs)?;
@@ -376,7 +439,8 @@ fn parse_link_lib<'a>(package: &'a str, line: &'a str) -> Result<Request<'a>, Na
         Some((head, name)) => (Some(head), name),
         None => (None, line),
     };
-    let mut request = Request { kind: LinkKind::Dylib, whole: false, bundle: false, verbatim: false, name };
+    let mut request =
+        Request { kind: LinkKind::Dylib, whole: false, bundle: false, verbatim: false, name };
     if let Some(head) = head {
         let (kind, mods) = match head.split_once(':') {
             Some((kind, mods)) => (kind, Some(mods)),
@@ -386,8 +450,16 @@ fn parse_link_lib<'a>(package: &'a str, line: &'a str) -> Result<Request<'a>, Na
             "static" => LinkKind::Static,
             "dylib" => LinkKind::Dylib,
             "framework" => LinkKind::Framework,
-            "raw-dylib" => return Err(bad("`raw-dylib` is only valid for Windows targets (Reference, items.extern.attributes.link.raw-dylib)")),
-            _ => return Err(bad("the kind is not `static`, `dylib` or `framework` (Reference, items.extern.attributes.link)")),
+            "raw-dylib" => {
+                return Err(bad(
+                    "`raw-dylib` is only valid for Windows targets (Reference, items.extern.attributes.link.raw-dylib)",
+                ));
+            }
+            _ => {
+                return Err(bad(
+                    "the kind is not `static`, `dylib` or `framework` (Reference, items.extern.attributes.link)",
+                ));
+            }
         };
         for text in mods.into_iter().flat_map(|mods| mods.split(',')) {
             let (on, modifier) = if let Some(modifier) = text.strip_prefix('+') {
@@ -417,8 +489,11 @@ fn parse_link_lib<'a>(package: &'a str, line: &'a str) -> Result<Request<'a>, Na
 
 /// The crate's archive search directories, relative to its OUT_DIR, in print order; every
 /// search path of any kind must be under OUT_DIR.
-fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'a str>) -> Result<(), NativeError<'a>>
-{
+fn search_dirs<'a>(
+    package: &'a str,
+    outputs: &OutputsRef<'a>,
+    dirs: &mut Vec<&'a str>,
+) -> Result<(), NativeError<'a>> {
     let out_dir = outputs.out_dir();
     for (kind, path) in outputs.link_search() {
         let outside = NativeError::SearchOutsideOutDir { package, path };
@@ -435,7 +510,9 @@ fn search_dirs<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &mut Vec<&'
             path.get(out_dir.len() + 1..).ok_or(outside)?
         };
         match kind {
-            SearchKind::Native | SearchKind::All | SearchKind::Unspecified => push(dirs, relative.trim_end_matches('/'))?,
+            SearchKind::Native | SearchKind::All | SearchKind::Unspecified => {
+                push(dirs, relative.trim_end_matches('/'))?
+            }
             SearchKind::Dependency | SearchKind::Crate | SearchKind::Framework => {}
         }
     }
@@ -451,7 +528,11 @@ fn link_args<'a>(package: &'a str, outputs: &OutputsRef<'a>) -> Result<(), Nativ
         if binary.contains(&to)
             && !matches!(
                 arg,
-                "-pthread" | "-Wl,-dead_strip_dylibs" | "-dead_strip_dylibs" | "-Wl,--build-id=sha1" | "--build-id=sha1"
+                "-pthread"
+                    | "-Wl,-dead_strip_dylibs"
+                    | "-dead_strip_dylibs"
+                    | "-Wl,--build-id=sha1"
+                    | "--build-id=sha1"
             )
         {
             return Err(NativeError::LinkArg { package, arg });
@@ -469,7 +550,9 @@ fn names_file(file: &str, dir: &str, name: &str, verbatim: bool) -> bool {
     };
     match rest {
         Some(rest) if verbatim => rest == name,
-        Some(rest) => rest.strip_prefix("lib").and_then(|rest| rest.strip_suffix(".a")) == Some(name),
+        Some(rest) => {
+            rest.strip_prefix("lib").and_then(|rest| rest.strip_suffix(".a")) == Some(name)
+        }
         None => false,
     }
 }
@@ -477,9 +560,21 @@ fn names_file(file: &str, dir: &str, name: &str, verbatim: bool) -> bool {
 /// The first file under the crate's search directories that `request` names, inline or stored
 /// (a stored archive's bytes read from the file area the record was opened with, only this
 /// one), or why its bytes could not be had.
-fn find_static<'a>(package: &'a str, outputs: &OutputsRef<'a>, dirs: &[&'a str], request: &Request<'_>) -> Option<Result<(&'a str, &'a [u8]), NativeError<'a>>> {
-    let (file, found) = dirs.iter().find_map(|dir| outputs.all_files().find(|(file, _)| names_file(file, dir, request.name, request.verbatim)))?;
-    Some(outputs.bytes_of(found).map(|bytes| (file, bytes)).map_err(|why| NativeError::StoredArchive { package, file, why }))
+fn find_static<'a>(
+    package: &'a str,
+    outputs: &OutputsRef<'a>,
+    dirs: &[&'a str],
+    request: &Request<'_>,
+) -> Option<Result<(&'a str, &'a [u8]), NativeError<'a>>> {
+    let (file, found) = dirs.iter().find_map(|dir| {
+        outputs.all_files().find(|(file, _)| names_file(file, dir, request.name, request.verbatim))
+    })?;
+    Some(
+        outputs
+            .bytes_of(found)
+            .map(|bytes| (file, bytes))
+            .map_err(|why| NativeError::StoredArchive { package, file, why }),
+    )
 }
 
 /// Puts one request on the link line.
@@ -495,17 +590,32 @@ fn take<'a>(
     if (request.whole || request.bundle) && request.kind != LinkKind::Static {
         return Err(NativeError::LinkLine { package, line: written, why: STATIC_ONLY });
     }
-    let found = match script.and_then(|(id, outputs)| find_static(package, outputs, dirs, &request).map(|file| (id, file))) {
+    let found = match script.and_then(|(id, outputs)| {
+        find_static(package, outputs, dirs, &request).map(|file| (id, file))
+    }) {
         Some((id, found)) => Some((id, found?)),
         None => None,
     };
     match (request.kind, found) {
-        (LinkKind::Framework, _) => add_library(line, platform, package, Library { kind: LibraryKind::Framework, name: request.name }),
-        (LinkKind::Static, None) => Err(NativeError::StaticNotFound { package, name: request.name }),
-        (LinkKind::Static | LinkKind::Dylib, Some((id, (file, bytes)))) => {
-            add_input(line, LineInput { outputs: id, from: Origin { package, file }, bytes, whole: request.whole })
+        (LinkKind::Framework, _) => add_library(
+            line,
+            platform,
+            package,
+            Library { kind: LibraryKind::Framework, name: request.name },
+        ),
+        (LinkKind::Static, None) => {
+            Err(NativeError::StaticNotFound { package, name: request.name })
         }
-        (LinkKind::Dylib, None) => add_library(line, platform, package, Library { kind: LibraryKind::Dylib, name: request.name }),
+        (LinkKind::Static | LinkKind::Dylib, Some((id, (file, bytes)))) => add_input(
+            line,
+            LineInput { outputs: id, from: Origin { package, file }, bytes, whole: request.whole },
+        ),
+        (LinkKind::Dylib, None) => add_library(
+            line,
+            platform,
+            package,
+            Library { kind: LibraryKind::Dylib, name: request.name },
+        ),
     }
 }
 
@@ -514,7 +624,11 @@ fn take<'a>(
 /// bare package name and archive filename (e.g. `secp256k1-sys` 0.10 and 0.14 both producing
 /// `libsecp256k1.a`) have different `outputs` record IDs and must both stay on the link line.
 fn add_input<'a>(line: &mut LinkLine<'a>, input: LineInput<'a>) -> Result<(), NativeError<'a>> {
-    if let Some(first) = line.inputs.iter_mut().find(|first| first.outputs == input.outputs && first.from == input.from) {
+    if let Some(first) = line
+        .inputs
+        .iter_mut()
+        .find(|first| first.outputs == input.outputs && first.from == input.from)
+    {
         first.whole |= input.whole;
         return Ok(());
     }
@@ -524,11 +638,17 @@ fn add_input<'a>(line: &mut LinkLine<'a>, input: LineInput<'a>) -> Result<(), Na
 /// A library `package` asks for, once per name and kind (the first asker kept); refused when
 /// it can have no install name on the platform. Two names of one install name (`c` and `m` on
 /// macOS) are one library once resolved ([`bind`]).
-fn add_library<'a>(line: &mut LinkLine<'a>, platform: Platform, package: &'a str, library: Library<'a>) -> Result<(), NativeError<'a>> {
+fn add_library<'a>(
+    line: &mut LinkLine<'a>,
+    platform: Platform,
+    package: &'a str,
+    library: Library<'a>,
+) -> Result<(), NativeError<'a>> {
     if line.libraries.iter().any(|asked| asked.source.library() == library) {
         return Ok(());
     }
-    let source = libraries::source(platform, library).map_err(|why| NativeError::Library { package, why })?;
+    let source = libraries::source(platform, library)
+        .map_err(|why| NativeError::Library { package, why })?;
     Ok(line.libraries.push(Asked { source, package }))
 }
 
@@ -565,7 +685,11 @@ fn export_names<'a>(crates: &[CrateNative<'_, 'a>]) -> Result<Vec<&'a str>, Nati
 /// plan and image borrow the bytes from `symbols`. Sorted again AFTER mangling: a name
 /// marked exact (`\u{1}`, blaze-native `resolve::VERBATIM`) takes no prefix, so the prefix is not
 /// uniform, and `\u{1}_f` and `f` are one Mach-O symbol `_f`, one name.
-fn mangled<'a>(platform: Platform, names: &[&str], symbols: &'a FrozenVec<Box<[u8]>>) -> Result<Vec<&'a [u8]>, NativeError<'a>> {
+fn mangled<'a>(
+    platform: Platform,
+    names: &[&str],
+    symbols: &'a FrozenVec<Box<[u8]>>,
+) -> Result<Vec<&'a [u8]>, NativeError<'a>> {
     let mut out = Vec::new();
     out.try_reserve_exact(names.len()).map_err(|_| NativeError::Alloc)?;
     for &name in names {
@@ -582,7 +706,13 @@ fn count(h: &mut Hasher, len: usize) {
 }
 
 /// The key over the link line and the names (NATIVE.md 3.1).
-fn key_of(inputs: &NativeInputs<'_, '_>, line: &LinkLine<'_>, linked: &[Linked<'_>], roots: &[&str], rust: &[&str]) -> ContentId {
+fn key_of(
+    inputs: &NativeInputs<'_, '_>,
+    line: &LinkLine<'_>,
+    linked: &[Linked<'_>],
+    roots: &[&str],
+    rust: &[&str],
+) -> ContentId {
     let mut h = Hasher::new(KEY_DOMAIN);
     h.update(&NATIVE_FORMAT.to_le_bytes())
         .update(&LAYOUT_VERSION.to_le_bytes())
@@ -595,7 +725,10 @@ fn key_of(inputs: &NativeInputs<'_, '_>, line: &LinkLine<'_>, linked: &[Linked<'
             InputKind::Archive { whole: true } => 1,
             InputKind::Object => 2,
         };
-        h.id(&input.outputs).part(input.from.package.as_bytes()).part(input.from.file.as_bytes()).update(&[kind]);
+        h.id(&input.outputs)
+            .part(input.from.package.as_bytes())
+            .part(input.from.file.as_bytes())
+            .update(&[kind]);
     }
     for names in [roots, rust] {
         count(&mut h, names.len());
@@ -613,7 +746,11 @@ fn key_of(inputs: &NativeInputs<'_, '_>, line: &LinkLine<'_>, linked: &[Linked<'
 
 #[cfg(test)]
 mod tests {
-    use super::{ContentId, CrateLinks, CrateNative, InputKind, Library, LibraryKind, Linked, Native, NativeError, NativeInputs, Origin, OutputsRef, Platform, ProducerId, Source, Vec, libraries, link_line, mangled, native_key};
+    use super::{
+        ContentId, CrateLinks, CrateNative, InputKind, Library, LibraryKind, Linked, Native,
+        NativeError, NativeInputs, Origin, OutputsRef, Platform, ProducerId, Source, Vec,
+        libraries, link_line, mangled, native_key,
+    };
     use blaze_build_script::instr::{Malformed, OutputLimits};
     use blaze_build_script::outputs::{CRequest, CState, FileLimits, NoteKind, Outputs};
     use blaze_ids::producer::Producers;
@@ -627,7 +764,8 @@ mod tests {
 
     /// A build script's outputs record: `printed` as its standard output, `files` left in OUT_DIR.
     fn record(printed: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut outputs = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut outputs = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT)
+            .unwrap_or_else(|e| panic!("{e:?}"));
         for &(name, bytes) in files {
             outputs.add_file(name, bytes, FileLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
         }
@@ -651,7 +789,9 @@ mod tests {
     fn linked<'a>(stubs: &[(&'a str, &'a [u8])]) -> Vec<Linked<'a>> {
         let mut out = Vec::new();
         for &(name, bytes) in stubs {
-            let Ok(Source::Stub(at)) = libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name }) else {
+            let Ok(Source::Stub(at)) =
+                libraries::source(Platform::MacosArm64, Library { kind: LibraryKind::Dylib, name })
+            else {
                 panic!("`{name}` is named by its stub on macOS")
             };
             out.push(at.linked(bytes).unwrap_or_else(|e| panic!("the stub of `{name}`: {e}")));
@@ -659,13 +799,27 @@ mod tests {
         out
     }
 
-    fn key_with<'a>(text: &'a str, installs: &[Linked<'a>], producer: &ProducerId<Native>, bump: &'a elsa::FrozenVec<String>) -> Result<ContentId, NativeError<'a>> {
+    fn key_with<'a>(
+        text: &'a str,
+        installs: &[Linked<'a>],
+        producer: &ProducerId<Native>,
+        bump: &'a elsa::FrozenVec<String>,
+    ) -> Result<ContentId, NativeError<'a>> {
         let links = links(text, bump);
         let crates = [CrateNative { package: "t@0.1.0", outputs: None, links: &links }];
-        native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs })
+        native_key(&NativeInputs {
+            platform: Platform::MacosArm64,
+            producer,
+            crates: &crates,
+            installs,
+        })
     }
 
-    fn key_of_text<'a>(text: &'a str, producer: &ProducerId<Native>, bump: &'a elsa::FrozenVec<String>) -> ContentId {
+    fn key_of_text<'a>(
+        text: &'a str,
+        producer: &ProducerId<Native>,
+        bump: &'a elsa::FrozenVec<String>,
+    ) -> ContentId {
         let installs = linked(&[("c", LIBSYSTEM), ("z", LIBZ)]);
         key_with(text, &installs, producer, bump).unwrap_or_else(|e| panic!("key refused: {e:?}"))
     }
@@ -691,9 +845,16 @@ mod tests {
         let again = key_with(text, &linked(&[("c", LIBSYSTEM), ("z", LIBZ)]), &producer, bump);
         assert_eq!(one, crate::must_ok(again, "first stub again"), "one stub, two keys");
         let unread = key_with(text, &linked(&[("c", LIBSYSTEM)]), &producer, bump);
-        assert!(matches!(unread, Err(NativeError::Unread {
-            package: "t@0.1.0", library: Library { kind: LibraryKind::Dylib, name: "z" },
-        })), "{unread:?}");
+        assert!(
+            matches!(
+                unread,
+                Err(NativeError::Unread {
+                    package: "t@0.1.0",
+                    library: Library { kind: LibraryKind::Dylib, name: "z" },
+                })
+            ),
+            "{unread:?}"
+        );
         std::println!("natives: a stub's install name moves the key; an unread stub is refused");
     }
 
@@ -710,13 +871,22 @@ mod tests {
         let junk = [0u8; 64];
         assert!(matches!(
             super::word_names(&junk, blaze_native::Platform::MacosArm64),
-            Err(super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::NotDylib))
+            Err(super::NativeError::Descriptor(
+                blaze_native::descriptor::DescriptorError::NotDylib
+            ))
         ));
         // A BNL1 descriptor is refused by its tag: blaze-native's own reader test covers the walk;
         // here the error passes through by name.
-        let old = super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::Old { tag: 0x424e_4c31 });
-        assert!(matches!(old, super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::Old { .. })));
-        println!("natives: word_names refuses bytes that are no dylib (NotDylib) and a BNL1 tag (Old)");
+        let old = super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::Old {
+            tag: 0x424e_4c31,
+        });
+        assert!(matches!(
+            old,
+            super::NativeError::Descriptor(blaze_native::descriptor::DescriptorError::Old { .. })
+        ));
+        println!(
+            "natives: word_names refuses bytes that are no dylib (NotDylib) and a BNL1 tag (Old)"
+        );
     }
 
     #[test]
@@ -747,11 +917,13 @@ mod tests {
         let names = ["\u{1}_f", "\u{1}__ZL9UUID_NULL", "a", "f"];
         let mut sorted = names;
         sorted.sort_unstable();
-        let mac = mangled(Platform::MacosArm64, &sorted, &symbols).unwrap_or_else(|e| panic!("{e:?}"));
+        let mac =
+            mangled(Platform::MacosArm64, &sorted, &symbols).unwrap_or_else(|e| panic!("{e:?}"));
         let mac: [&[u8]; 3] = crate::must_ok(mac.try_into(), "three distinct Mach-O roots");
         let shown = mac.map(|name| crate::must_ok(core::str::from_utf8(name), "ASCII"));
         assert_eq!(shown, ["__ZL9UUID_NULL", "_a", "_f"]);
-        let linux = mangled(Platform::LinuxArm64, &sorted, &symbols).unwrap_or_else(|e| panic!("{e:?}"));
+        let linux =
+            mangled(Platform::LinuxArm64, &sorted, &symbols).unwrap_or_else(|e| panic!("{e:?}"));
         // An exact name is the symbol as written on every platform (bindgen writes the Mach-O
         // underscore into it for macOS and leaves it out for Linux): nothing is added or taken.
         assert_eq!(linux, [&b"__ZL9UUID_NULL"[..], &b"_f"[..], &b"a"[..], &b"f"[..]]);
@@ -772,28 +944,59 @@ mod tests {
         let producer = producers.get::<Native>();
         let links = links("", bump);
         let installs = linked(&[("c", LIBSYSTEM)]);
-        let printed = "cargo:rustc-link-search=native=/out\ncargo:rustc-link-lib=static=ring_core_0_17_14_\n";
+        let printed =
+            "cargo:rustc-link-search=native=/out\ncargo:rustc-link-lib=static=ring_core_0_17_14_\n";
         let first = "cc\0-c\0/package/crypto/mem.c\0-o\0/out/mem.o";
-        let mut deferred = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT).unwrap_or_else(|e| panic!("{e:?}"));
+        let mut deferred = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT)
+            .unwrap_or_else(|e| panic!("{e:?}"));
         deferred.c_requests.push(CRequest { argv: first.to_owned(), state: 0 });
-        deferred.c_requests.push(CRequest { argv: "ar\0cqD\0/out/libring_core_0_17_14_.a\0/out/mem.o".to_owned(), state: 0 });
+        deferred.c_requests.push(CRequest {
+            argv: "ar\0cqD\0/out/libring_core_0_17_14_.a\0/out/mem.o".to_owned(),
+            state: 0,
+        });
         deferred.c_states.push(CState { entries: Vec::new() });
         let mut bytes = Vec::new();
         deferred.encode_into(&mut bytes);
         let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
-        let crates = [CrateNative { package: "ring@0.17.14", outputs: Some((ContentId([3; 32]), outputs)), links: &links }];
-        let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs });
-        assert!(matches!(got, Err(NativeError::DeferredC {
+        let crates = [CrateNative {
+            package: "ring@0.17.14",
+            outputs: Some((ContentId([3; 32]), outputs)),
+            links: &links,
+        }];
+        let got = native_key(&NativeInputs {
+            platform: Platform::MacosArm64,
+            producer: &producer,
+            crates: &crates,
+            installs: &installs,
+        });
+        assert!(
+            matches!(got, Err(NativeError::DeferredC {
             package: "ring@0.17.14", requests: 2, first: request,
-        }) if request == first), "{got:?}");
+        }) if request == first),
+            "{got:?}"
+        );
         let built = record(printed, &[("libring_core_0_17_14_.a", ARCHIVE)]);
         let outputs = OutputsRef::open(&built).unwrap_or_else(|e| panic!("{e:?}"));
-        let crates = [CrateNative { package: "ring@0.17.14", outputs: Some((ContentId([3; 32]), outputs)), links: &links }];
-        let inputs = NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs };
+        let crates = [CrateNative {
+            package: "ring@0.17.14",
+            outputs: Some((ContentId([3; 32]), outputs)),
+            links: &links,
+        }];
+        let inputs = NativeInputs {
+            platform: Platform::MacosArm64,
+            producer: &producer,
+            crates: &crates,
+            installs: &installs,
+        };
         let line = link_line(&inputs).unwrap_or_else(|e| panic!("the built record refused: {e:?}"));
         assert_eq!(line.inputs.len(), 1);
-        assert_eq!(line.inputs[0].from, Origin { package: "ring@0.17.14", file: "libring_core_0_17_14_.a" });
-        std::println!("natives: a record with deferred C requests is refused: 2 requests, first cc");
+        assert_eq!(
+            line.inputs[0].from,
+            Origin { package: "ring@0.17.14", file: "libring_core_0_17_14_.a" }
+        );
+        std::println!(
+            "natives: a record with deferred C requests is refused: 2 requests, first cc"
+        );
     }
 
     /// c-kzg 2.1.8: cc's `try_compile("ckzg")` prints `cargo:rustc-link-lib=static=ckzg` and
@@ -811,15 +1014,27 @@ mod tests {
         let bytes = record(printed, &[("libckzg.a", ARCHIVE)]);
         let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
         let links = links("", bump);
-        let crates = [CrateNative { package: "c-kzg@2.1.8", outputs: Some((ContentId([7; 32]), outputs)), links: &links }];
-        let inputs = NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &[] };
+        let crates = [CrateNative {
+            package: "c-kzg@2.1.8",
+            outputs: Some((ContentId([7; 32]), outputs)),
+            links: &links,
+        }];
+        let inputs = NativeInputs {
+            platform: Platform::MacosArm64,
+            producer: &producer,
+            crates: &crates,
+            installs: &[],
+        };
         let line = link_line(&inputs).unwrap_or_else(|e| panic!("refused: {e:?}"));
         assert_eq!(line.inputs.len(), 1);
         assert_eq!(line.inputs[0].from, Origin { package: "c-kzg@2.1.8", file: "libckzg.a" });
         assert_eq!(line.inputs[0].kind(), InputKind::Archive { whole: false });
         assert_eq!(line.libraries.len(), 1);
         let asked = line.libraries[0];
-        assert_eq!((asked.source.library(), asked.package), (Library { kind: LibraryKind::Dylib, name: "c" }, "c-kzg@2.1.8"));
+        assert_eq!(
+            (asked.source.library(), asked.package),
+            (Library { kind: LibraryKind::Dylib, name: "c" }, "c-kzg@2.1.8")
+        );
     }
 
     /// NATIVE.md 3.2: "A search path is accepted only when `OutputsRef::file_at` answers for it
@@ -836,28 +1051,67 @@ mod tests {
         let links = links("", bump);
         let installs = linked(&[("c", LIBSYSTEM)]);
         let cases = [
-            ("/usr/lib", "cargo:rustc-link-search=native=/usr/lib\ncargo:rustc-link-lib=static=z\n", true),
-            ("/outside", "cargo:rustc-link-search=native=/outside\ncargo:rustc-link-lib=static=z\n", true),
-            ("/out/../etc", "cargo:rustc-link-search=native=/out/../etc\ncargo:rustc-link-lib=static=z\n", true),
-            ("/out/lib", "cargo:rustc-link-search=native=/out/lib\ncargo:rustc-link-lib=static=z\n", false),
+            (
+                "/usr/lib",
+                "cargo:rustc-link-search=native=/usr/lib\ncargo:rustc-link-lib=static=z\n",
+                true,
+            ),
+            (
+                "/outside",
+                "cargo:rustc-link-search=native=/outside\ncargo:rustc-link-lib=static=z\n",
+                true,
+            ),
+            (
+                "/out/../etc",
+                "cargo:rustc-link-search=native=/out/../etc\ncargo:rustc-link-lib=static=z\n",
+                true,
+            ),
+            (
+                "/out/lib",
+                "cargo:rustc-link-search=native=/out/lib\ncargo:rustc-link-lib=static=z\n",
+                false,
+            ),
         ];
         for (path, printed, refused) in cases {
             if path == "/out/../etc" {
                 let parsed = Outputs::read(printed.as_bytes(), OUT, OutputLimits::DEFAULT)
                     .unwrap_or_else(|e| panic!("invalid build-script output: {e:?}"));
-                assert!(parsed.notes.iter().any(|note| note.kind == NoteKind::Malformed(Malformed::LinkSearch)),
-                    "a traversal path must be rejected while parsing build-script output");
+                assert!(
+                    parsed
+                        .notes
+                        .iter()
+                        .any(|note| note.kind == NoteKind::Malformed(Malformed::LinkSearch)),
+                    "a traversal path must be rejected while parsing build-script output"
+                );
             }
             let bytes = record(printed, &[("lib/libz.a", ARCHIVE)]);
             let outputs = OutputsRef::open(&bytes).unwrap_or_else(|e| panic!("{e:?}"));
-            let crates = [CrateNative { package: "libz-sys@1.1.22", outputs: Some((ContentId([1; 32]), outputs)), links: &links }];
-            let got = native_key(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &installs });
+            let crates = [CrateNative {
+                package: "libz-sys@1.1.22",
+                outputs: Some((ContentId([1; 32]), outputs)),
+                links: &links,
+            }];
+            let got = native_key(&NativeInputs {
+                platform: Platform::MacosArm64,
+                producer: &producer,
+                crates: &crates,
+                installs: &installs,
+            });
             if path == "/out/../etc" {
-                assert!(matches!(got, Err(NativeError::StaticNotFound { package: "libz-sys@1.1.22", name: "z" })), "{got:?}");
+                assert!(
+                    matches!(
+                        got,
+                        Err(NativeError::StaticNotFound { package: "libz-sys@1.1.22", name: "z" })
+                    ),
+                    "{got:?}"
+                );
             } else if refused {
-                assert!(matches!(got, Err(NativeError::SearchOutsideOutDir {
+                assert!(
+                    matches!(got, Err(NativeError::SearchOutsideOutDir {
                     package: "libz-sys@1.1.22", path: rejected,
-                }) if rejected == path), "{got:?}");
+                }) if rejected == path),
+                    "{got:?}"
+                );
             } else {
                 assert!(got.is_ok(), "{path}: {got:?}");
             }
@@ -901,9 +1155,16 @@ mod tests {
             CrateNative { package: "dep@0.1.0", outputs: Some((ContentId([3; 32]), b)), links },
         ];
         let installs = linked(&[("c", LIBSYSTEM)]);
-        match native_key(&NativeInputs { platform: Platform::MacosArm64, producer, crates: &crates, installs: &installs }) {
+        match native_key(&NativeInputs {
+            platform: Platform::MacosArm64,
+            producer,
+            crates: &crates,
+            installs: &installs,
+        }) {
             Ok(_) => assert_eq!(expected, None),
-            Err(NativeError::LinkArg { package, arg }) => assert_eq!(expected, Some((package, arg))),
+            Err(NativeError::LinkArg { package, arg }) => {
+                assert_eq!(expected, Some((package, arg)))
+            }
             Err(other) => panic!("unexpected refusal: {other:?}"),
         }
     }
@@ -925,17 +1186,37 @@ mod tests {
         let out10 = OutputsRef::open(&v10).unwrap_or_else(|e| panic!("{e:?}"));
         let out14 = OutputsRef::open(&v14).unwrap_or_else(|e| panic!("{e:?}"));
         let crates = [
-            CrateNative { package: "secp256k1_sys", outputs: Some((ContentId([10; 32]), out10)), links: &links },
-            CrateNative { package: "secp256k1_sys", outputs: Some((ContentId([14; 32]), out14)), links: &links },
+            CrateNative {
+                package: "secp256k1_sys",
+                outputs: Some((ContentId([10; 32]), out10)),
+                links: &links,
+            },
+            CrateNative {
+                package: "secp256k1_sys",
+                outputs: Some((ContentId([14; 32]), out14)),
+                links: &links,
+            },
         ];
-        let line = link_line(&NativeInputs { platform: Platform::MacosArm64, producer: &producer, crates: &crates, installs: &[] })
-            .unwrap_or_else(|e| panic!("link_line refused: {e:?}"));
-        assert_eq!(line.inputs.len(), 2, "both secp256k1_sys versions' archives must stay on the link line");
+        let line = link_line(&NativeInputs {
+            platform: Platform::MacosArm64,
+            producer: &producer,
+            crates: &crates,
+            installs: &[],
+        })
+        .unwrap_or_else(|e| panic!("link_line refused: {e:?}"));
+        assert_eq!(
+            line.inputs.len(),
+            2,
+            "both secp256k1_sys versions' archives must stay on the link line"
+        );
         assert_eq!(line.inputs[0].outputs, ContentId([10; 32]));
         assert_eq!(line.inputs[0].bytes, b"!<arch>\nv10");
         assert!(!line.inputs[0].whole);
         assert_eq!(line.inputs[1].outputs, ContentId([14; 32]));
         assert_eq!(line.inputs[1].bytes, b"!<arch>\nv14");
-        assert!(line.inputs[1].whole, "duplicate mention from the same outputs record still merges +whole-archive");
+        assert!(
+            line.inputs[1].whole,
+            "duplicate mention from the same outputs record still merges +whole-archive"
+        );
     }
 }

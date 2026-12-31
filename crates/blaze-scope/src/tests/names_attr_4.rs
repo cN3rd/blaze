@@ -26,7 +26,12 @@ const WAIT: core::time::Duration = core::time::Duration::from_secs(60);
 /// The attribute calls of `names`' root named `path`, by call.
 fn attr_calls(names: &CrateNames<'_>, path: &str) -> Vec<ItemKey> {
     let decls = &names.decls.get(&names.root).expect("the root is lowered").1;
-    decls.calls.iter().filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == path).map(|c| c.call).collect()
+    decls
+        .calls
+        .iter()
+        .filter(|c| c.kind == CallShape::Attr && c.path.segments.join("::") == path)
+        .map(|c| c.call)
+        .collect()
 }
 
 /// The root's macro errors, as (path, why), sorted.
@@ -89,27 +94,47 @@ fn a_built_in_derive_s_helper_is_inert_on_its_item_alone_through_the_records() {
     let erased = crate::resolve::ScopeStorage::default();
     let bump = &erased;
     let crates = [input("user", "/user/lib.rs", &[("dep", 1)]), input("dep", "/dep/lib.rs", &[])];
-    let (all, _) = resolve_by_records(&crates, Sysroot::default(), &TEXTS, &Serial, &Ready::serial(WAIT), bump)
-        .unwrap_or_else(|e| panic!("by records: {e:?}"));
+    let (all, _) = resolve_by_records(
+        &crates,
+        Sysroot::default(),
+        &TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("by records: {e:?}"));
 
     // The record keeps the library's helper list.
-    let dep = read_record(aligned(&all[1].record, bump)).unwrap_or_else(|e| panic!("dep's record reads: {e:?}"));
-    let bodies: Vec<(&str, MacroBody<'_>)> = crate::resolve::by_item_key(&dep.macros).into_iter().map(|(_, m)| (m.name, m.body)).collect();
+    let dep = read_record(aligned(&all[1].record, bump))
+        .unwrap_or_else(|e| panic!("dep's record reads: {e:?}"));
+    let bodies: Vec<(&str, MacroBody<'_>)> = crate::resolve::by_item_key(&dep.macros)
+        .into_iter()
+        .map(|(_, m)| (m.name, m.body))
+        .collect();
     assert!(
-        bodies.iter().any(|(name, body)| *name == "Default" && matches!(body, MacroBody::BuiltinDerive { helpers: "default" })),
+        bodies.iter().any(|(name, body)| *name == "Default"
+            && matches!(body, MacroBody::BuiltinDerive { helpers: "default" })),
         "`Default`'s helpers are in dep's record: {bodies:?}"
     );
     assert!(
-        bodies.iter().any(|(name, body)| *name == "Clone" && matches!(body, MacroBody::BuiltinDerive { helpers: "" })),
+        bodies.iter().any(|(name, body)| *name == "Clone"
+            && matches!(body, MacroBody::BuiltinDerive { helpers: "" })),
         "`Clone` is a built-in derive with no helpers: {bodies:?}"
     );
 
     let user = all[0].names;
-    assert_eq!(attr_calls(user, "default").len(), 2, "each helper use reaches the cells, once per item");
+    assert_eq!(
+        attr_calls(user, "default").len(),
+        2,
+        "each helper use reaches the cells, once per item"
+    );
     assert_eq!(attr_calls(user, "defualt").len(), 1, "the misspelled helper reaches the cells");
     assert_eq!(
         macro_errors(user),
-        [(String::from("default"), Unresolved::NotFound), (String::from("defualt"), Unresolved::NotFound)],
+        [
+            (String::from("default"), Unresolved::NotFound),
+            (String::from("defualt"), Unresolved::NotFound)
+        ],
         "only `Plain`'s `#[default]` (Clone has no helper) and `#[defualt]` fail; notes {:?}",
         user.notes
     );
@@ -160,8 +185,15 @@ static PROC_TEXTS: Texts = Texts(&[&[("/user/lib.rs", PROC_USER)], &[("/macros/l
 /// `Lower::helper_checks` no `serde` or `serdr` call is lowered.
 #[test]
 fn a_proc_derive_s_helper_is_inert_on_its_item_fields_and_variants() {
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
-    let crates = [input("user", "/user/lib.rs", &[("macros", 1)]), CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }];
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
+    let crates = [
+        input("user", "/user/lib.rs", &[("macros", 1)]),
+        CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) },
+    ];
     let names = resolved(&crates, &PROC_TEXTS);
     let user = names.krate(0);
     for tool in ["xtool::before", "xtool::between", "xtool::adjacent", "xtool::after"] {

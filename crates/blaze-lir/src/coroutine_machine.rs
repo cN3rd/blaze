@@ -146,9 +146,7 @@ impl core::error::Error for DurableViolation {}
 
 /// Verifies that `layout` contains zero pinned stack slots, zero raw/ephemeral pointer SSA
 /// values, and unique [`SuspendPointId`] stamps for every reachable suspend point.
-pub fn check_durable_frame(
-    layout: &StateLayout,
-) -> Result<DurableFrameProof, DurableViolation> {
+pub fn check_durable_frame(layout: &StateLayout) -> Result<DurableFrameProof, DurableViolation> {
     check_durable_frame_with_handles(layout, 0)
 }
 
@@ -158,7 +156,6 @@ pub fn check_durable_frame_with_handles(
     layout: &StateLayout,
     ephemeral_handles_across_suspend: u32,
 ) -> Result<DurableFrameProof, DurableViolation> {
-
     if ephemeral_handles_across_suspend != 0 {
         return Err(DurableViolation::EphemeralHandleAcrossSuspend {
             count: ephemeral_handles_across_suspend,
@@ -415,10 +412,7 @@ impl MachineSplit {
 
 /// Lowers `body` into a verified zero-`Pin` sans-IO machine (`step`, `on_cancel`, `layout`, and
 /// `graph`), allocating all scratch and output buffers in `alloc`.
-pub fn split_machine(
-    body: View<'_>,
-    shape: MachineShape,
-) -> Result<MachineSplit, MachineError> {
+pub fn split_machine(body: View<'_>, shape: MachineShape) -> Result<MachineSplit, MachineError> {
     split_machine_with_plant(body, shape, MachinePlant::None)
 }
 
@@ -467,7 +461,6 @@ pub fn split_machine_with_plant(
     shape: MachineShape,
     plant: MachinePlant,
 ) -> Result<MachineSplit, MachineError> {
-
     // 1. Verify the input LIR body before any analysis.
     crate::verify::verify_in(body)
         .map_err(|err| MachineError::Inner(CoroutineError::Verify(err)))?;
@@ -554,7 +547,6 @@ fn collect_suspends(
     view: &View<'_>,
     in_poll: &[bool],
 ) -> Result<GuardedVec<SuspendAt>, CoroutineError> {
-
     let mut suspends = guard_vec(alloc::vec::Vec::new());
     for (b, &reachable) in in_poll.iter().enumerate() {
         if !reachable {
@@ -712,7 +704,6 @@ fn check_no_slot_addr_ssa_crossing(
     in_poll: &[bool],
     suspends: &[SuspendAt],
 ) -> Result<(), MachineError> {
-
     let blocks = view.blocks();
     let roots = suspends.len().checked_add(1).ok_or(CoroutineError::TooLarge)?;
     let mut drop_roots = try_scratch_vec(roots)?;
@@ -756,8 +747,7 @@ fn check_no_slot_addr_ssa_crossing(
     }
 
     // Build CSR predecessor table over held blocks.
-    let mut starts =
-        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
+    let mut starts = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
     for b in 0..blocks {
         if !(*in_poll.get(b).ok_or(CoroutineError::TooLarge)?
             || *in_drop.get(b).ok_or(CoroutineError::TooLarge)?)
@@ -882,7 +872,6 @@ fn extract_edges(
     shape: MachineShape,
     suspends: &[SuspendAt],
 ) -> Result<alloc::vec::Vec<MachineEdge>, CoroutineError> {
-
     let blocks = view.blocks();
     let mut seen = try_filled(blocks, false)?;
     let mut work = try_scratch_vec(blocks)?;

@@ -3,7 +3,6 @@
 //! over one store; every fn of a fixture must check clean, or the test prints each fn's outcome.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -22,7 +21,8 @@ const EDITION: &str = "2024";
 fn open_toolchain() -> Toolchain {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
+    Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"))
 }
 
 /// Each fn of `fns` in the crate `text`, lowered and checked in order over one store: its
@@ -31,22 +31,42 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let sources = [SourceFile { path: "src/main.rs", text }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-        let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let prepared = &Prepares::new();
     let mut store = Store::new(front.index.lang("sized"), front.frame);
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in fns {
-        let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let outcome = match lower_made(&mut records, prepared, LowerTarget::Free(k)) {
             Err(e) => format!("not lowered: {e}"),
             Ok(body) => {
@@ -56,7 +76,22 @@ fn check_fns(text: &str, fns: &[&str]) -> Vec<(String, String)> {
                 match check_body(&mut records, &body, &scope) {
                     Ok(done) if done.diags.is_empty() => "clean".to_string(),
                     Ok(done) => {
-                        let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}: `{}`", d.code.code(), d.at, text.get(usize::try_from(d.at.start).must("source offset")..usize::try_from(d.at.end).must("source offset")).unwrap_or("?"))).collect();
+                        let d: Vec<String> = done
+                            .diags
+                            .iter()
+                            .map(|d| {
+                                format!(
+                                    "{} at {:?}: `{}`",
+                                    d.code.code(),
+                                    d.at,
+                                    text.get(
+                                        usize::try_from(d.at.start).must("source offset")
+                                            ..usize::try_from(d.at.end).must("source offset")
+                                    )
+                                    .unwrap_or("?")
+                                )
+                            })
+                            .collect();
                         format!("diags {d:?}")
                     }
                     Err(e) => format!("not checked: {e}"),
@@ -385,7 +420,12 @@ fn main() {}
     let got = check_fns(TEXT, &["holds", "not_send"]);
     println!("negative: {got:?}");
     assert_eq!(got[0].1, "clean", "{got:?}");
-    assert!(got[1].1.contains("diagnostics") && got[1].1.contains("E0277") && got[1].1.contains("`S: Send`"), "{got:?}");
+    assert!(
+        got[1].1.contains("diagnostics")
+            && got[1].1.contains("E0277")
+            && got[1].1.contains("`S: Send`"),
+        "{got:?}"
+    );
 }
 
 /// A refused impl blocks only the goals whose crate it could be written in (the Reference,
@@ -423,7 +463,17 @@ fn local_inherent() -> u8 { S.s() }
 fn local_trait() { need(S) }
 fn main() {}
 ";
-    let got = check_fns(TEXT, &["foreign_inherent", "foreign_trait", "builtin_inherent", "bare_trait", "local_inherent", "local_trait"]);
+    let got = check_fns(
+        TEXT,
+        &[
+            "foreign_inherent",
+            "foreign_trait",
+            "builtin_inherent",
+            "bare_trait",
+            "local_inherent",
+            "local_trait",
+        ],
+    );
     println!("by crate: {got:?}");
     // CHANGED 2026-11-16 14:3x (front-end integrator, leg 4): the constants pieces (front2
     // consts.rs / const_open.rs) now evaluate `size_of::<..>()` in a header, so none of the three
@@ -575,7 +625,10 @@ fn main() {}
         println!("self in where: refused: {n}: {o}");
     }
     all_clean("self in where", &got);
-    assert!(refused[0].1.contains("has a refused header") && refused[0].1.contains("self type naming"), "{refused:?}");
+    assert!(
+        refused[0].1.contains("has a refused header") && refused[0].1.contains("self type naming"),
+        "{refused:?}"
+    );
 }
 
 /// A type alias's defaulted parameter left out of a path takes its default (the Reference,
@@ -629,7 +682,8 @@ impl core::fmt::Display for dyn Tr<W<{ core::mem::size_of::<u16>() }>> { fn fmt(
 fn calls() -> u8 { X.m() }
 fn main() {}
 ";
-    const BLOCK: &str = "trait HasF<Client, Field, const V: i128, const F: i128> { fn only(&self) -> u8 { 0 } }
+    const BLOCK: &str =
+        "trait HasF<Client, Field, const V: i128, const F: i128> { fn only(&self) -> u8 { 0 } }
 const SV: i128 = 2;
 macro_rules! id { ($f:ident) => { 7 } }
 struct M<T>(T);
@@ -683,7 +737,8 @@ fn main() {}
 ";
     let got = check_fns(TEXT, &["m", "z"]);
     all_clean("trait const parameters", &got);
-    const UNRESOLVED: &str = "trait HasF<Field, const V: i128, const F: i128> { fn f(&self) -> u8 { 0 } }
+    const UNRESOLVED: &str =
+        "trait HasF<Field, const V: i128, const F: i128> { fn f(&self) -> u8 { 0 } }
 struct M;
 impl HasF<Nope, 3, 4> for M {}
 fn m() -> u8 { M.f() }
@@ -691,7 +746,10 @@ fn main() {}
 ";
     let got = check_fns(UNRESOLVED, &["m"]);
     println!("trait const parameters: unresolved: {got:?}");
-    assert!(got[0].1.contains("has a refused header") && !got[0].1.contains("is a constant"), "{got:?}");
+    assert!(
+        got[0].1.contains("has a refused header") && !got[0].1.contains("is a constant"),
+        "{got:?}"
+    );
 }
 
 /// An UNREAD trait impl written with no type argument on its trait is judged by the bare home
@@ -752,13 +810,22 @@ fn foreign_display() { show(7u16) }
 fn inherent() -> u8 { S.s() }
 fn main() {}
 ";
-    let got = check_fns(TEXT, &["same_shape", "other_shape", "local_display", "foreign_display", "inherent"]);
+    let got = check_fns(
+        TEXT,
+        &["same_shape", "other_shape", "local_display", "foreign_display", "inherent"],
+    );
     for (n, o) in &got {
         println!("unbuildable header: {n}: {o}");
     }
-    assert!(got[0].1.contains("has a refused header") && got[0].1.contains("src/main.rs:5"), "{got:?}");
+    assert!(
+        got[0].1.contains("has a refused header") && got[0].1.contains("src/main.rs:5"),
+        "{got:?}"
+    );
     assert!(got[1].1.contains("E0277"), "{got:?}");
-    assert!(got[2].1.contains("has a refused header") && got[2].1.contains("src/main.rs:7"), "{got:?}");
+    assert!(
+        got[2].1.contains("has a refused header") && got[2].1.contains("src/main.rs:7"),
+        "{got:?}"
+    );
     all_clean("unbuildable header", &got[3..]);
 }
 
@@ -775,7 +842,14 @@ fn adt_rows(text: &str, adts: &[&str]) -> Vec<(String, String)> {
     let tc = open_toolchain();
     let files = [("/hello-world/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -787,10 +861,23 @@ fn adt_rows(text: &str, adts: &[&str]) -> Vec<(String, String)> {
     let (mut buckets, mut consts) = (None, Consts::new());
     let mut got = Vec::new();
     for &n in adts {
-        let found = names::path(&names, names.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &[n] })
-            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+        let found = names::path(
+            &names,
+            names.root(0),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &[n] },
+        )
+        .unwrap_or_else(|e| panic!("`{n}`: {e}"));
         let lib = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         let mut lens = 0;
         let refused = loop {
             match records.store.ensure(records.names, records.keys, Want::Adt(lib)) {
@@ -823,13 +910,24 @@ fn adt_rows(text: &str, adts: &[&str]) -> Vec<(String, String)> {
                                 };
                                 runs.push(format!("{}..={}", bits(pair[0]), bits(pair[1])));
                             }
-                            format!("{:?} is [{}]", view.node(base).must("the base"), runs.join(", "))
+                            format!(
+                                "{:?} is [{}]",
+                                view.node(base).must("the base"),
+                                runs.join(", ")
+                            )
                         }
                         // An array: its element's node and its length's value (`array of
                         // Uint(..) len 2`), the length a node only when it is not a value.
                         Ok(PNode::Array(elem, len)) => match view.value_u64(len) {
-                            Some(n) => format!("array of {:?} len {n}", view.node(elem).must("the element")),
-                            None => format!("array of {:?} len {:?}", view.node(elem).must("the element"), view.node(len)),
+                            Some(n) => format!(
+                                "array of {:?} len {n}",
+                                view.node(elem).must("the element")
+                            ),
+                            None => format!(
+                                "array of {:?} len {:?}",
+                                view.node(elem).must("the element"),
+                                view.node(len)
+                            ),
                         },
                         other => format!("{other:?}"),
                     });
@@ -987,8 +1085,14 @@ fn main() {}
     // [`CONST_PATH_ARGS_OWED`] (which still holds for a path inside a constant's body: the
     // test below). Never the trait's default taken for an impl that overrides it: the first
     // run of this test printed "Padded: .. len 6", 3 + 3.
-    assert!(got[0].1.starts_with("fields [array of ") && got[0].1.ends_with(" len 2] discrs []"), "{got:?}");
-    assert!(got[1].1.starts_with("fields [array of ") && got[1].1.ends_with(" len 8] discrs []"), "{got:?}");
+    assert!(
+        got[0].1.starts_with("fields [array of ") && got[0].1.ends_with(" len 2] discrs []"),
+        "{got:?}"
+    );
+    assert!(
+        got[1].1.starts_with("fields [array of ") && got[1].1.ends_with(" len 8] discrs []"),
+        "{got:?}"
+    );
 }
 
 /// What `modular_bitfield` writes for a bitfield struct's bytes (tempo's primitives, about 115
@@ -1033,12 +1137,25 @@ fn main() {}
     for (n, o) in &got {
         println!("qualified constants: {n}: {o}");
     }
-    assert!(got[0].1.starts_with("fields [array of ") && got[0].1.ends_with(" len 1] discrs []"), "{got:?}");
+    assert!(
+        got[0].1.starts_with("fields [array of ") && got[0].1.ends_with(" len 1] discrs []"),
+        "{got:?}"
+    );
     let missing = &got[1].1;
-    assert!(missing.starts_with("refused: ") && missing.contains("ConstPath") && missing.contains("<B9 as Spec>::BITS") && missing.contains("no impl of trait"), "{got:?}");
+    assert!(
+        missing.starts_with("refused: ")
+            && missing.contains("ConstPath")
+            && missing.contains("<B9 as Spec>::BITS")
+            && missing.contains("no impl of trait"),
+        "{got:?}"
+    );
     if CONST_PATH_ARGS_OWED {
         let inner = &got[2].1;
-        assert!(inner.starts_with("refused: ") && (inner.contains("TraitConstNoSelf") || inner.contains("with no `Self`")), "{got:?}");
+        assert!(
+            inner.starts_with("refused: ")
+                && (inner.contains("TraitConstNoSelf") || inner.contains("with no `Self`")),
+            "{got:?}"
+        );
     } else {
         assert!(got[2].1.ends_with(" len 4] discrs []"), "{got:?}");
     }
@@ -1090,7 +1207,10 @@ fn main() {}
         println!("struct size: {n}: {o}");
     }
     let row = &got[0].1;
-    let len: Option<u64> = row.strip_suffix("] discrs []").and_then(|r| r.rsplit_once(" len ")).and_then(|(_, n)| n.parse().ok());
+    let len: Option<u64> = row
+        .strip_suffix("] discrs []")
+        .and_then(|r| r.rsplit_once(" len "))
+        .and_then(|(_, n)| n.parse().ok());
     let n = len.unwrap_or_else(|| panic!("the row has no array length that is a value: {got:?}"));
     assert!(n >= 5 && n % 4 == 0, "size_of::<S>() = {n}: {got:?}");
 }

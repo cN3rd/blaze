@@ -36,7 +36,9 @@ use blaze_ids::ContentId;
 /// The cells one Heads job's tasks define, each task's (its name, and what it defines; `None`
 /// for one that failed), sorted by cell: what a head's read of a sibling head of its crate is
 /// recorded at (engine_heads.rs). Bounded by the job's heads, each a row of its crate's outline.
-pub(crate) fn job_cells<'d>(tasks: impl Iterator<Item = (Name, Option<&'d [(Cell, ContentId)]>)>) -> std::vec::Vec<(CellId, ContentId)> {
+pub(crate) fn job_cells<'d>(
+    tasks: impl Iterator<Item = (Name, Option<&'d [(Cell, ContentId)]>)>,
+) -> std::vec::Vec<(CellId, ContentId)> {
     let mut cells: std::vec::Vec<(CellId, ContentId)> = std::vec::Vec::new();
     for (of, defines) in tasks {
         for (cell, digest) in defines.unwrap_or(&[]).iter() {
@@ -337,7 +339,11 @@ impl core::fmt::Display for GrainsLine {
             Some(why) => write!(f, "made whole ({})", why.words())?,
             None => write!(f, "taken from the stored record")?,
         }
-        write!(f, "; facts read for {} crates in {} answer reads (floor: the crates whose names or tables task ran)", self.refreshed, self.answer_reads)
+        write!(
+            f,
+            "; facts read for {} crates in {} answer reads (floor: the crates whose names or tables task ran)",
+            self.refreshed, self.answer_reads
+        )
     }
 }
 
@@ -377,14 +383,22 @@ impl ReadGrains {
     /// this request puts for the next. `view` is today's digests and rows through the engine's
     /// read seam (`blaze_engine::CellDigests`): the phase engine's `View`, or the `Ready` host's
     /// (D187), the same answers either way.
-    pub(crate) fn new<V: ?Sized + blaze_engine::CellDigests>(list: blaze_world::crate_list::CrateList<'_>, graph: CellId, view: &V, from: GrainsIn<'_>) -> MadeGrains {
-
+    pub(crate) fn new<V: ?Sized + blaze_engine::CellDigests>(
+        list: blaze_world::crate_list::CrateList<'_>,
+        graph: CellId,
+        view: &V,
+        from: GrainsIn<'_>,
+    ) -> MadeGrains {
         use blaze_drive::key::{ABSENT, crate_scope_name};
-        use blaze_world::{PackOrigin, Side};
         use blaze_world::crate_list::CrateGraph;
+        use blaze_world::{PackOrigin, Side};
         let n = CrateGraph::len(&list);
         let stored = stored_facts(&from, n);
-        let mut line = GrainsLine { crates: u32::try_from(n).unwrap_or(u32::MAX), whole: stored.err(), ..GrainsLine::default() };
+        let mut line = GrainsLine {
+            crates: u32::try_from(n).unwrap_or(u32::MAX),
+            whole: stored.err(),
+            ..GrainsLine::default()
+        };
         let mut record = {
             let mut record = std::vec::Vec::with_capacity(GRAINS_HEAD + n);
             record.extend_from_slice(GRAINS_MAGIC);
@@ -398,29 +412,42 @@ impl ReadGrains {
             record.push(0);
             record
         };
-        let (mut settled, mut crates, mut prefixes) = {
-            (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n))
-        };
+        let (mut settled, mut crates, mut prefixes) =
+            { (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n)) };
         let no_entered = from.entered.is_empty();
         let copy_held = no_entered && stored.is_ok();
         if let (true, Ok((_, held))) = (copy_held, stored) {
-            {  record.extend_from_slice(held); }
+            {
+                record.extend_from_slice(held);
+            }
         }
         // Of the graph's record alone: whether the graph could settle crate `at`. Short-circuits
         // members, refused crates, build-script crates and proc macros before parsing the root
         // tree index string.
         let is_candidate = |at: usize, is_member: bool| -> bool {
-            !is_member && !list.refused(at) && list.script(at).is_none() && !list.proc_macro(at) && {
-                // A tree is one-based in the checked crate list. The pack's kind distinguishes
-                // registry archives from git records (both have PackOrigin::Source); it is the tree
-                // row's (crate_list.rs `TreeRow::kind`, version 7), so no pack is mapped here.
-                let tree = list.root(at).strip_prefix('/').and_then(|s| s.split_once('/'))
-                    .and_then(|(tree, _)| tree.parse::<usize>().ok());
-                let origin = tree.and_then(|k| list.tree(k)).map(|row| (row.origin, row.kind));
-                matches!((list.toolchain(at), origin),
-                    (true, Some((PackOrigin::Shelf { .. }, blaze_fetch::pack::Kind::Tree)))
-                    | (false, Some((PackOrigin::Source { .. }, blaze_fetch::pack::Kind::Crate))))
-            }
+            !is_member
+                && !list.refused(at)
+                && list.script(at).is_none()
+                && !list.proc_macro(at)
+                && {
+                    // A tree is one-based in the checked crate list. The pack's kind distinguishes
+                    // registry archives from git records (both have PackOrigin::Source); it is the tree
+                    // row's (crate_list.rs `TreeRow::kind`, version 7), so no pack is mapped here.
+                    let tree = list
+                        .root(at)
+                        .strip_prefix('/')
+                        .and_then(|s| s.split_once('/'))
+                        .and_then(|(tree, _)| tree.parse::<usize>().ok());
+                    let origin = tree.and_then(|k| list.tree(k)).map(|row| (row.origin, row.kind));
+                    matches!(
+                        (list.toolchain(at), origin),
+                        (true, Some((PackOrigin::Shelf { .. }, blaze_fetch::pack::Kind::Tree)))
+                            | (
+                                false,
+                                Some((PackOrigin::Source { .. }, blaze_fetch::pack::Kind::Crate))
+                            )
+                    )
+                }
         };
         let mut any_settled = false;
         for at in 0..n {
@@ -435,7 +462,9 @@ impl ReadGrains {
                     cached_names = Some((scope, tables));
                     let moved = |name: &Name| from.entered.binary_search(name).is_ok();
                     match stored {
-                        Ok((_, held)) if !moved(&scope) && !moved(&tables) => (held.get(at).copied().unwrap_or(0), None),
+                        Ok((_, held)) if !moved(&scope) && !moved(&tables) => {
+                            (held.get(at).copied().unwrap_or(0), None)
+                        }
                         Ok(_) | Err(_) => {
                             line.refreshed += 1;
                             let mut facts = 0u8;
@@ -468,12 +497,16 @@ impl ReadGrains {
                 }
             };
             if !copy_held {
-                {  record.push(facts); }
+                {
+                    record.push(facts);
+                }
             }
             let cells = facts & CELL_TABLE != 0;
-            let is_settled = !cells && facts & NAMES_STAND != 0 && candidate_opt.unwrap_or_else(|| is_candidate(at, is_member));
+            let is_settled = !cells
+                && facts & NAMES_STAND != 0
+                && candidate_opt.unwrap_or_else(|| is_candidate(at, is_member));
             any_settled |= is_settled;
-            { 
+            {
                 crates.push((key, cached_names, is_member, cells, facts & TABLES_STAND != 0));
                 settled.push(is_settled);
                 prefixes.push((u64::from_ne_bytes(key.prefix()), at));
@@ -485,7 +518,11 @@ impl ReadGrains {
         if any_settled {
             for _ in 0..n {
                 let mut changed = false;
-                let sysroot_settled = list.sysroot().into_iter().flatten().all(|dep| settled.get(dep).copied().unwrap_or(false));
+                let sysroot_settled = list
+                    .sysroot()
+                    .into_iter()
+                    .flatten()
+                    .all(|dep| settled.get(dep).copied().unwrap_or(false));
                 for at in 0..n {
                     if settled.get(at).copied().unwrap_or(false)
                         && (list.deps(at).any(|dep| !settled.get(dep).copied().unwrap_or(false))
@@ -497,7 +534,9 @@ impl ReadGrains {
                         changed = true;
                     }
                 }
-                if !changed { break }
+                if !changed {
+                    break;
+                }
             }
         }
         // Whether the graph defines a cell per crate (engine_units.rs `CRATE_CELLS`): a function
@@ -510,7 +549,8 @@ impl ReadGrains {
             Ok((held, _)) => held,
             Err(_) => {
                 line.answer_reads += 1;
-                view.cell(&CellId { of: graph.of, cell: crate::engine_units::CRATE_CELLS }) != ABSENT
+                view.cell(&CellId { of: graph.of, cell: crate::engine_units::CRATE_CELLS })
+                    != ABSENT
             }
         };
         if let Some(slot) = record.get_mut(GRAINS_HEAD - 1) {
@@ -521,16 +561,25 @@ impl ReadGrains {
         #[cfg(not(test))]
         let planted = false;
         let crate_cells = !planted && defined;
-        let coarse_count = crates.iter().enumerate().filter(|&(at, &(_, _, _, cells, _))| {
-            settled.get(at).copied().unwrap_or(false) || !cells
-        }).count();
-        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(coarse_count.saturating_mul(2), foldhash::fast::FixedState::default());
-        let (mut sig_targets, mut frozen_targets) = {
-            (Vec::with_capacity(n), Vec::with_capacity(n))
-        };
-        for (at, &(key, cached_names, is_member, cells, tables_stand)) in crates.iter().enumerate() {
+        let coarse_count = crates
+            .iter()
+            .enumerate()
+            .filter(|&(at, &(_, _, _, cells, _))| {
+                settled.get(at).copied().unwrap_or(false) || !cells
+            })
+            .count();
+        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(
+            coarse_count.saturating_mul(2),
+            foldhash::fast::FixedState::default(),
+        );
+        let (mut sig_targets, mut frozen_targets) =
+            { (Vec::with_capacity(n), Vec::with_capacity(n)) };
+        for (at, &(key, cached_names, is_member, cells, tables_stand)) in crates.iter().enumerate()
+        {
             let is_settled = settled.get(at).copied().unwrap_or(false);
-            let settled_cell = is_settled.then(|| if crate_cells { crate::engine_units::crate_cell(&key) } else { graph.cell });
+            let settled_cell = is_settled.then(|| {
+                if crate_cells { crate::engine_units::crate_cell(&key) } else { graph.cell }
+            });
             let grain = match settled_cell {
                 Some(cell) => ReadGrain::Graph(cell),
                 None if cells => ReadGrain::Cell,
@@ -539,7 +588,7 @@ impl ReadGrains {
             // Missing/failed tables may become available independently of a graph edit.
             let tables_grain = if is_settled && !tables_stand { ReadGrain::Record } else { grain };
             if grain == ReadGrain::Cell && tables_grain == ReadGrain::Cell {
-                { 
+                {
                     sig_targets.push(None);
                     frozen_targets.push(None);
                 }
@@ -547,7 +596,9 @@ impl ReadGrains {
             }
             let (scope, tables) = match cached_names {
                 Some(pair) => pair,
-                None => (crate_scope_name(&key), blaze_ladder::front2::buckets::impl_tables_name(key)),
+                None => {
+                    (crate_scope_name(&key), blaze_ladder::front2::buckets::impl_tables_name(key))
+                }
             };
             if grain != ReadGrain::Cell {
                 by_name.insert(scope, grain);
@@ -571,16 +622,20 @@ impl ReadGrains {
                 key16.copy_from_slice(&key.0.0[..16]);
                 (key16, CellId { of: graph.of, cell }, tables_stand)
             });
-            { 
+            {
                 sig_targets.push(sig_target);
                 frozen_targets.push(frozen_target);
             }
         }
         prefixes.sort_unstable_by_key(|&(prefix, _)| prefix);
-        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(coarse_count, foldhash::fast::FixedState::default());
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(
+            coarse_count,
+            foldhash::fast::FixedState::default(),
+        );
         let settled_count = frozen_targets.iter().filter(|t| t.is_some()).count();
         let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher(
-            settled_count, foldhash::fast::FixedState::default()
+            settled_count,
+            foldhash::fast::FixedState::default(),
         );
         let builtin_prefix = u64::from_ne_bytes(blaze_scope::BUILTIN_PREFIX);
         let mut frozen_count = 0u32;
@@ -594,16 +649,27 @@ impl ReadGrains {
             if let Some(Some(target)) = sig_targets.get(at) {
                 by_prefix.insert(prefix, *target);
             }
-            if let Some(Some((key16, graph_cell, tables_frozen))) = frozen_targets.get(at).filter(|_| prefix != builtin_prefix) {
+            if let Some(Some((key16, graph_cell, tables_frozen))) =
+                frozen_targets.get(at).filter(|_| prefix != builtin_prefix)
+            {
                 let index = frozen_count;
                 frozen_count = frozen_count.saturating_add(1);
                 frozen_by_prefix.insert(
                     prefix,
-                    FrozenCrate { index, key16: *key16, graph_cell: *graph_cell, tables_frozen: *tables_frozen },
+                    FrozenCrate {
+                        index,
+                        key16: *key16,
+                        graph_cell: *graph_cell,
+                        tables_frozen: *tables_frozen,
+                    },
                 );
             }
         }
-        MadeGrains { grains: Self { by_name, by_prefix, frozen_by_prefix, frozen_count, graph }, record, line }
+        MadeGrains {
+            grains: Self { by_name, by_prefix, frozen_by_prefix, frozen_count, graph },
+            record,
+            line,
+        }
     }
 
     /// Number of unique-prefix graph-settled frozen crates tracked by this snapshot.
@@ -632,9 +698,18 @@ impl ReadGrains {
         graph: CellId,
     ) -> Self {
         use blaze_drive::key::crate_scope_name;
-        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(frozen.len().saturating_mul(2), foldhash::fast::FixedState::default());
-        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(frozen.len(), foldhash::fast::FixedState::default());
-        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher(frozen.len(), foldhash::fast::FixedState::default());
+        let mut by_name = hashbrown::HashMap::with_capacity_and_hasher(
+            frozen.len().saturating_mul(2),
+            foldhash::fast::FixedState::default(),
+        );
+        let mut by_prefix = hashbrown::HashMap::with_capacity_and_hasher(
+            frozen.len(),
+            foldhash::fast::FixedState::default(),
+        );
+        let mut frozen_by_prefix = hashbrown::HashMap::with_capacity_and_hasher(
+            frozen.len(),
+            foldhash::fast::FixedState::default(),
+        );
         let mut frozen_count = 0u32;
         for &(key, graph_cell, tables_frozen) in frozen {
             let scope = crate_scope_name(&key);
@@ -648,10 +723,8 @@ impl ReadGrains {
             key16.copy_from_slice(&key.0.0[..16]);
             let index = frozen_count;
             frozen_count = frozen_count.saturating_add(1);
-            frozen_by_prefix.insert(
-                prefix_u64,
-                FrozenCrate { index, key16, graph_cell, tables_frozen },
-            );
+            frozen_by_prefix
+                .insert(prefix_u64, FrozenCrate { index, key16, graph_cell, tables_frozen });
         }
         Self { by_name, by_prefix, frozen_by_prefix, frozen_count, graph }
     }
@@ -677,7 +750,9 @@ impl ReadGrains {
         if id.of.kind == Kind::Signature {
             return self.place_signature(&id).unwrap_or(id);
         }
-        let bucket = id.of.kind == Kind::ImplBucket && !fine_buckets && id.of.subject != blaze_drive::key::ABSENT;
+        let bucket = id.of.kind == Kind::ImplBucket
+            && !fine_buckets
+            && id.of.subject != blaze_drive::key::ABSENT;
         if id.of.kind != Kind::CrateScope && !bucket {
             return id;
         }
@@ -730,10 +805,30 @@ impl CellKind {
             (_, Kind::CrateScope) => CellKind::NamesCell,
             (_, Kind::Signature) => CellKind::HeadCell,
             (_, Kind::ImplBucket) => CellKind::BucketCell,
-            (cell, Kind::UnitGraph) if cell != crate::engine_units::CRATE_CELLS => CellKind::GraphCrate,
-            (_, Kind::FileItems | Kind::UnitGraph | Kind::Units | Kind::Fetch | Kind::ModuleScope | Kind::Group
-                | Kind::Expansion | Kind::BodyCheck | Kind::Code | Kind::Test | Kind::MacroModule | Kind::Surface
-                | Kind::Owners | Kind::Script | Kind::Links | Kind::Native | Kind::Given | Kind::Lint) => CellKind::Other,
+            (cell, Kind::UnitGraph) if cell != crate::engine_units::CRATE_CELLS => {
+                CellKind::GraphCrate
+            }
+            (
+                _,
+                Kind::FileItems
+                | Kind::UnitGraph
+                | Kind::Units
+                | Kind::Fetch
+                | Kind::ModuleScope
+                | Kind::Group
+                | Kind::Expansion
+                | Kind::BodyCheck
+                | Kind::Code
+                | Kind::Test
+                | Kind::MacroModule
+                | Kind::Surface
+                | Kind::Owners
+                | Kind::Script
+                | Kind::Links
+                | Kind::Native
+                | Kind::Given
+                | Kind::Lint,
+            ) => CellKind::Other,
         }
     }
 
@@ -836,7 +931,10 @@ impl ScopeReads for Interface {
 ///   `Extensions`, `CfgAtoms`, `Exports`) -> `InterfaceCell::CrateMeta { krate }`
 /// - Item-grain cells (`Item`, `Members`, `Expansion`, `MemberOf`, `VariantOf`, `Variants`,
 ///   `Beginning`, `ImplRows`, `Whole`) return `None` and retain their exact `NameCell` key.
-pub(crate) fn project_interface_cell(own_prefix: [u8; 8], cell: blaze_scope::names_cells::NameCell) -> Option<Cell> {
+pub(crate) fn project_interface_cell(
+    own_prefix: [u8; 8],
+    cell: blaze_scope::names_cells::NameCell,
+) -> Option<Cell> {
     use blaze_scope::names_cells::{InterfaceCell, NameCell};
     let projected = match cell {
         NameCell::Binding { module, .. } | NameCell::Module { module } => {
@@ -1099,7 +1197,6 @@ mod tests {
 
     #[test]
     fn frozen_crate_bitset_inline_and_spilled_test_and_set() {
-
         // Inline (<= 512 frozen crates): zero allocation.
         let bits = FrozenCrateBitset::new(256);
         assert_eq!(bits.count_ones(), 0);
@@ -1133,7 +1230,6 @@ mod tests {
 
     #[test]
     fn read_grains_frozen_classifies_settled_and_excludes_members_and_path_deps() {
-
         // Row 0: toolchain `core` (Shelf + Tree, settled, tables stand) -> FROZEN (tables_frozen = true)
         // Row 1: locked registry crate `locked` (Source + Crate, depends on core, settled, tables stand) -> FROZEN (tables_frozen = true)
         // Row 2: locked registry crate `no_tables` (Source + Crate, settled, tables FAILED) -> FROZEN (tables_frozen = false)
@@ -1151,13 +1247,69 @@ mod tests {
             CrateItemKey(ContentId([0x70; 32])),
         ];
         let specs = [
-            CrateSpec { key: keys[0].0.0, name: "core", root: "/1/src/lib.rs", shown_from: "/1/", flags: 2, script_kind: 0, deps: &[] },
-            CrateSpec { key: keys[1].0.0, name: "locked", root: "/2/src/lib.rs", shown_from: "/2/", flags: 0, script_kind: 0, deps: &[0] },
-            CrateSpec { key: keys[2].0.0, name: "no_tables", root: "/2/src/lib.rs", shown_from: "/2/", flags: 0, script_kind: 0, deps: &[0] },
-            CrateSpec { key: keys[3].0.0, name: "app", root: "/0/app/src/lib.rs", shown_from: "/0/app/", flags: 4, script_kind: 0, deps: &[0, 1] },
-            CrateSpec { key: keys[4].0.0, name: "local_dep", root: "/0/dep/src/lib.rs", shown_from: "/0/dep/", flags: 0, script_kind: 0, deps: &[0] },
-            CrateSpec { key: keys[5].0.0, name: "overridden", root: "/2/src/lib.rs", shown_from: "/2/", flags: 0, script_kind: 0, deps: &[0, 4] },
-            CrateSpec { key: keys[6].0.0, name: "with_script", root: "/2/src/lib.rs", shown_from: "/2/", flags: 0, script_kind: 1, deps: &[0] },
+            CrateSpec {
+                key: keys[0].0.0,
+                name: "core",
+                root: "/1/src/lib.rs",
+                shown_from: "/1/",
+                flags: 2,
+                script_kind: 0,
+                deps: &[],
+            },
+            CrateSpec {
+                key: keys[1].0.0,
+                name: "locked",
+                root: "/2/src/lib.rs",
+                shown_from: "/2/",
+                flags: 0,
+                script_kind: 0,
+                deps: &[0],
+            },
+            CrateSpec {
+                key: keys[2].0.0,
+                name: "no_tables",
+                root: "/2/src/lib.rs",
+                shown_from: "/2/",
+                flags: 0,
+                script_kind: 0,
+                deps: &[0],
+            },
+            CrateSpec {
+                key: keys[3].0.0,
+                name: "app",
+                root: "/0/app/src/lib.rs",
+                shown_from: "/0/app/",
+                flags: 4,
+                script_kind: 0,
+                deps: &[0, 1],
+            },
+            CrateSpec {
+                key: keys[4].0.0,
+                name: "local_dep",
+                root: "/0/dep/src/lib.rs",
+                shown_from: "/0/dep/",
+                flags: 0,
+                script_kind: 0,
+                deps: &[0],
+            },
+            CrateSpec {
+                key: keys[5].0.0,
+                name: "overridden",
+                root: "/2/src/lib.rs",
+                shown_from: "/2/",
+                flags: 0,
+                script_kind: 0,
+                deps: &[0, 4],
+            },
+            CrateSpec {
+                key: keys[6].0.0,
+                name: "with_script",
+                root: "/2/src/lib.rs",
+                shown_from: "/2/",
+                flags: 0,
+                script_kind: 1,
+                deps: &[0],
+            },
         ];
         let trees = [
             // Tree 1: Shelf (1) + Tree (3)
@@ -1165,9 +1317,7 @@ mod tests {
             // Tree 2: Source (2) + Crate (1)
             TreeSpec { origin: 2, pack_kind: 1, name: [0xA2; 32], files: [0xB2; 32] },
         ];
-        let encoded = {
-            encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE])
-        };
+        let encoded = { encode_crate_list(&specs, &trees, [0, NONE, NONE, NONE, NONE]) };
         let opened = CrateList::open(encoded.as_slice());
         assert!(opened.is_ok(), "encoded test CrateList must open");
         let Ok(list) = opened else { return };
@@ -1176,10 +1326,19 @@ mod tests {
         let graph = CellId { of: graph_name, cell: WHOLE };
         let view = {
             let mut cells = std::vec::Vec::with_capacity(3);
-            cells.push((CellId { of: graph_name, cell: crate::engine_units::CRATE_CELLS }, ContentId([0xEE; 32])));
+            cells.push((
+                CellId { of: graph_name, cell: crate::engine_units::CRATE_CELLS },
+                ContentId([0xEE; 32]),
+            ));
             // Members and local path deps have `CELLS`.
-            cells.push((CellId { of: crate_scope_name(&keys[3]), cell: CELLS }, ContentId([0x33; 32])));
-            cells.push((CellId { of: crate_scope_name(&keys[4]), cell: CELLS }, ContentId([0x44; 32])));
+            cells.push((
+                CellId { of: crate_scope_name(&keys[3]), cell: CELLS },
+                ContentId([0x33; 32]),
+            ));
+            cells.push((
+                CellId { of: crate_scope_name(&keys[4]), cell: CELLS },
+                ContentId([0x44; 32]),
+            ));
             // All crates' names rows stand unfailed; `no_tables` has a failed impl-tables row.
             let mut failed = std::vec::Vec::with_capacity(keys.len() * 2);
             for (idx, &k) in keys.iter().enumerate() {
@@ -1213,16 +1372,35 @@ mod tests {
         assert_eq!(locked_f.graph_cell, crate::engine_units::crate_cell_id(&keys[1]));
 
         let no_tables_frozen = grains.frozen_by_prefix(keys[2].prefix());
-        assert!(no_tables_frozen.is_some(), "settled crate with failed impl tables is frozen for names/heads");
+        assert!(
+            no_tables_frozen.is_some(),
+            "settled crate with failed impl tables is frozen for names/heads"
+        );
         let Some(no_tables_f) = no_tables_frozen else { return };
         assert!(!no_tables_f.tables_frozen, "failed impl tables must NOT be marked tables_frozen");
 
         // Workspace members, path deps, transitive path-dep consumers, and build-script crates
         // MUST NEVER be classified as frozen (Rule #21).
-        assert_eq!(grains.frozen_by_prefix(keys[3].prefix()), None, "workspace member must not be frozen");
-        assert_eq!(grains.frozen_by_prefix(keys[4].prefix()), None, "local path dep must not be frozen");
-        assert_eq!(grains.frozen_by_prefix(keys[5].prefix()), None, "crate with transitive path dep must not be frozen");
-        assert_eq!(grains.frozen_by_prefix(keys[6].prefix()), None, "crate with build script must not be frozen");
+        assert_eq!(
+            grains.frozen_by_prefix(keys[3].prefix()),
+            None,
+            "workspace member must not be frozen"
+        );
+        assert_eq!(
+            grains.frozen_by_prefix(keys[4].prefix()),
+            None,
+            "local path dep must not be frozen"
+        );
+        assert_eq!(
+            grains.frozen_by_prefix(keys[5].prefix()),
+            None,
+            "crate with transitive path dep must not be frozen"
+        );
+        assert_eq!(
+            grains.frozen_by_prefix(keys[6].prefix()),
+            None,
+            "crate with build script must not be frozen"
+        );
 
         // Changing a frozen crate's `Graph(crate_cell)` digest invalidates a recorded read cleanly.
         let old_digest = ContentId::of("test graph cell", b"v1");

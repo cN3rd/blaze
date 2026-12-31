@@ -8,11 +8,17 @@
 //! (engine_check.rs, engine_lines.rs `not_checked_whole`). A child of main.rs's tests, over
 //! engine_check_tests.rs's helpers.
 
-use super::engine_check_tests::{TestWorld, engine_opts, entries, failed_dep, opts, said, stdout_world as stdout, three_crates, write_world as write};
 use super::engine_check;
+use super::engine_check_tests::{
+    TestWorld, engine_opts, entries, failed_dep, opts, said, stdout_world as stdout, three_crates,
+    write_world as write,
+};
 
 /// One request with `opts` as given: its whole printed text and its counts.
-fn printed_with(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std::string::String, engine_check::Checked) {
+fn printed_with(
+    io: &TestWorld,
+    opts: engine_check::Opts<'_>,
+) -> (std::string::String, engine_check::Checked) {
     let before = stdout(io).len();
     let (_, checked) = engine_opts(io, opts);
     (stdout(io).split_off(before), checked)
@@ -22,7 +28,10 @@ fn printed_with(io: &TestWorld, opts: engine_check::Opts<'_>) -> (std::string::S
 /// that count a body unchecked, whatever their rule.
 fn refused(io: &TestWorld) -> std::vec::Vec<super::world_run::Noted> {
     use blaze_report::frame::words::Kind;
-    super::world_run::noted(io).into_iter().filter(|one| matches!(one.kind, Kind::Unchecked | Kind::Grouped | Kind::Failure)).collect()
+    super::world_run::noted(io)
+        .into_iter()
+        .filter(|one| matches!(one.kind, Kind::Unchecked | Kind::Grouped | Kind::Failure))
+        .collect()
 }
 
 /// (a) A DEPENDENCY'S NAMES RECORD THAT CANNOT BE READ IS NAMED, WITH ITS ERROR: `a`'s names
@@ -45,20 +54,46 @@ fn an_unreadable_dependency_record_is_named_with_its_error() {
     // The records (D164): each refused body's cause key names `a` and the read error.
     let notes = refused(&io);
     for member in ["b/src/lib.rs", "c/src/lib.rs"] {
-        let mine: std::vec::Vec<&super::world_run::Noted> = notes.iter().filter(|one| one.file == member).collect();
-        assert!(!mine.is_empty(), "{member}'s bodies are refused (`a` is in its scope): {notes:?}\n{text}");
+        let mine: std::vec::Vec<&super::world_run::Noted> =
+            notes.iter().filter(|one| one.file == member).collect();
+        assert!(
+            !mine.is_empty(),
+            "{member}'s bodies are refused (`a` is in its scope): {notes:?}\n{text}"
+        );
         for one in mine {
-            assert!(one.of.contains("`a`") && one.of.contains("could not be read"), "{member}'s cause names `a` and the read error: {one:?}");
+            assert!(
+                one.of.contains("`a`") && one.of.contains("could not be read"),
+                "{member}'s cause names `a` and the read error: {one:?}"
+            );
         }
     }
-    assert!(notes.iter().all(|one| !one.of.contains("has no names record")), "a record that was there but did not read is not said as none: {notes:?}");
+    assert!(
+        notes.iter().all(|one| !one.of.contains("has no names record")),
+        "a record that was there but did not read is not said as none: {notes:?}"
+    );
     // (c) `a`'s own bodies, refused at planning: their subjects are their labels.
-    let own: std::vec::Vec<(&str, &str)> = notes.iter().filter(|one| one.file == "a/src/lib.rs" || one.file == "a/src/m.rs").map(|one| (one.file.as_str(), one.item.as_str())).collect();
-    assert!(!own.is_empty(), "`a`'s own bodies are refused (its own record did not read): {notes:?}");
-    assert!(own.iter().all(|(_, item)| !item.is_empty()), "a body refused at planning has its label: {own:?}");
-    assert!(own.contains(&("a/src/lib.rs", "f")) && own.contains(&("a/src/m.rs", "k")), "`a`'s bodies by their labels: {own:?}");
+    let own: std::vec::Vec<(&str, &str)> = notes
+        .iter()
+        .filter(|one| one.file == "a/src/lib.rs" || one.file == "a/src/m.rs")
+        .map(|one| (one.file.as_str(), one.item.as_str()))
+        .collect();
+    assert!(
+        !own.is_empty(),
+        "`a`'s own bodies are refused (its own record did not read): {notes:?}"
+    );
+    assert!(
+        own.iter().all(|(_, item)| !item.is_empty()),
+        "a body refused at planning has its label: {own:?}"
+    );
+    assert!(
+        own.contains(&("a/src/lib.rs", "f")) && own.contains(&("a/src/m.rs", "k")),
+        "`a`'s bodies by their labels: {own:?}"
+    );
     // The renderer's snapshot: the default view's line names a body by its label.
-    assert!(!text.contains("the body of `` ") && text.contains("`f` (a/src/lib.rs)"), "a body refused at planning prints its label:\n{text}");
+    assert!(
+        !text.contains("the body of `` ") && text.contains("`f` (a/src/lib.rs)"),
+        "a body refused at planning prints its label:\n{text}"
+    );
     // CONTROL: unplanted, the same project checks clean (the plant is the cause).
     let (clean, _) = printed_with(&io, opts(&io, 2, true));
     let after = refused(&io);
@@ -78,7 +113,9 @@ fn a_failed_names_task_is_named_in_its_dependents_notes() {
     let notes = refused(&io);
     for member in ["b/src/lib.rs", "c/src/lib.rs"] {
         assert!(
-            notes.iter().any(|one| one.file == member && one.of.contains("holds `p`") && one.of.contains("its `CrateScope` task failed")),
+            notes.iter().any(|one| one.file == member
+                && one.of.contains("holds `p`")
+                && one.of.contains("its `CrateScope` task failed")),
             "{member}'s cause names `p` and its failed task: {notes:?}\n{text}"
         );
     }
@@ -92,7 +129,11 @@ fn a_failed_names_task_is_named_in_its_dependents_notes() {
 #[test]
 fn a_head_constant_of_a_dependency_or_an_expansion_is_placed() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"heads\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         &io,
         "src/lib.rs",
@@ -103,13 +144,21 @@ fn a_head_constant_of_a_dependency_or_an_expansion_is_placed() {
     println!("{}\n{text}", entries(&checked));
     assert!(!text.contains("could not be frozen"), "both heads frozen:\n{text}");
     assert!(!text.contains("no crate of its scope"), "both constants placed:\n{text}");
-    assert!(checked.bodies.0.is_empty(), "every body checked clean: {:?}\n{text}", checked.bodies.0);
+    assert!(
+        checked.bodies.0.is_empty(),
+        "every body checked clean: {:?}\n{text}",
+        checked.bodies.0
+    );
 }
 
 /// One package `seeded`: `uses` calls the toolchain's `fixture_len`, whose head holds a
 /// constant (blaze-world fixture.rs `CORE`): a head the body's seed freezes, never a head task.
 pub(super) fn toolchain_constant(io: &TestWorld) {
-    write(io, "Cargo.toml", "[package]\nname = \"seeded\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        io,
+        "Cargo.toml",
+        "[package]\nname = \"seeded\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(io, "src/lib.rs", "pub fn uses() -> u8 {\n    ::core::fixture_len([1; 2])\n}\n");
 }
 
@@ -122,25 +171,39 @@ pub(super) fn toolchain_constant(io: &TestWorld) {
 fn the_seed_freezer_evaluates_a_constant_under_both_strategies() {
     let io = TestWorld::new();
     toolchain_constant(&io);
-    let statuses: std::vec::Vec<_> = [(crate::engine_seeds::HeadsFrom::Frozen, "Frozen"), (crate::engine_seeds::HeadsFrom::Lowered, "Lowered")]
-        .into_iter()
-        .map(|(from, shown)| {
-            let mut each = opts(&io, 2, true);
-            each.heads_from = from;
-            let (text, checked) = printed_with(&io, each);
-            println!("{shown}: {}\n{text}", entries(&checked));
-            assert!(!text.contains("no constant evaluator"), "{shown}: the freeze has its evaluator:\n{text}");
-            assert!(checked.bodies.0.is_empty(), "{shown}: `uses` checks clean: {:?}\n{text}", checked.bodies.0);
-            checked.status
-        })
-        .collect();
+    let statuses: std::vec::Vec<_> = [
+        (crate::engine_seeds::HeadsFrom::Frozen, "Frozen"),
+        (crate::engine_seeds::HeadsFrom::Lowered, "Lowered"),
+    ]
+    .into_iter()
+    .map(|(from, shown)| {
+        let mut each = opts(&io, 2, true);
+        each.heads_from = from;
+        let (text, checked) = printed_with(&io, each);
+        println!("{shown}: {}\n{text}", entries(&checked));
+        assert!(
+            !text.contains("no constant evaluator"),
+            "{shown}: the freeze has its evaluator:\n{text}"
+        );
+        assert!(
+            checked.bodies.0.is_empty(),
+            "{shown}: `uses` checks clean: {:?}\n{text}",
+            checked.bodies.0
+        );
+        checked.status
+    })
+    .collect();
     assert_eq!(statuses[0], statuses[1], "both strategies end with one status");
 }
 
 /// One package `again`: `bad`'s signature holds a constant with no value, and two other
 /// members of its impl call it, each body asking `bad`'s head in one stretch (one worker).
 pub(super) fn asked_twice(io: &TestWorld) {
-    write(io, "Cargo.toml", "[package]\nname = \"again\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        io,
+        "Cargo.toml",
+        "[package]\nname = \"again\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(
         io,
         "src/lib.rs",
@@ -163,11 +226,22 @@ fn a_head_asked_again_quotes_its_own_reason() {
     // The records (D164): each body that reads `bad`'s head is refused, its cause key quoting
     // the head's own reason.
     let notes = refused(&io);
-    let readers: std::vec::Vec<&super::world_run::Noted> = notes.iter().filter(|one| one.item == "one" || one.item == "two").collect();
-    assert!(!readers.is_empty(), "control: the bodies that call `bad` are refused: {notes:?}\n{text}");
+    let readers: std::vec::Vec<&super::world_run::Noted> =
+        notes.iter().filter(|one| one.item == "one" || one.item == "two").collect();
+    assert!(
+        !readers.is_empty(),
+        "control: the bodies that call `bad` are refused: {notes:?}\n{text}"
+    );
     for one in readers {
-        assert!(one.of.contains("the value of a constant its type holds") || one.of.contains("needs the value of constant `"), "the cause quotes `bad`'s own reason: {one:?}");
-        assert!(!one.of.contains("failed when first frozen"), "never only that it failed before: {one:?}");
+        assert!(
+            one.of.contains("the value of a constant its type holds")
+                || one.of.contains("needs the value of constant `"),
+            "the cause quotes `bad`'s own reason: {one:?}"
+        );
+        assert!(
+            !one.of.contains("failed when first frozen"),
+            "never only that it failed before: {one:?}"
+        );
     }
 }
 
@@ -197,26 +271,55 @@ fn not_checked(lines: &[std::string::String]) -> std::vec::Vec<std::string::Stri
 #[test]
 fn a_standing_refusal_keeps_its_stage_not_whole() {
     let io = TestWorld::new();
-    write(&io, "Cargo.toml", "[package]\nname = \"cover\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[package]\nname = \"cover\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "src/lib.rs", COVERAGE);
     let (_, cold_lines, cold) = said(&io, false);
     println!("cold: {}\n{}", entries(&cold), cold_lines.join("\n"));
     let cold_not = not_checked(&cold_lines);
-    assert!(!cold_not.is_empty(), "control: the cold request has a stage not checked whole:\n{}", cold_lines.join("\n"));
-    for (row, text) in [("(a) a blank line", Some(COVERAGE_BLANK)), ("(b) a literal edited", Some(COVERAGE_LITERAL)), ("(c) nothing changed", None)] {
+    assert!(
+        !cold_not.is_empty(),
+        "control: the cold request has a stage not checked whole:\n{}",
+        cold_lines.join("\n")
+    );
+    for (row, text) in [
+        ("(a) a blank line", Some(COVERAGE_BLANK)),
+        ("(b) a literal edited", Some(COVERAGE_LITERAL)),
+        ("(c) nothing changed", None),
+    ] {
         if let Some(text) = text {
             write(&io, "src/lib.rs", text);
         }
         let (_, now_lines, now) = said(&io, false);
         let (_, fresh_lines, fresh) = said(&io, true);
-        println!("{row}: {}\n{}\nfresh:\n{}", entries(&now), now_lines.join("\n"), fresh_lines.join("\n"));
-        assert!(now_lines.iter().any(|line| line.contains("calls_bad")), "{row}: `calls_bad`'s refusal stands:\n{}", now_lines.join("\n"));
-        assert_eq!(not_checked(&now_lines), not_checked(&fresh_lines), "{row}: the fresh run's NOT-checked lines, no fewer");
+        println!(
+            "{row}: {}\n{}\nfresh:\n{}",
+            entries(&now),
+            now_lines.join("\n"),
+            fresh_lines.join("\n")
+        );
+        assert!(
+            now_lines.iter().any(|line| line.contains("calls_bad")),
+            "{row}: `calls_bad`'s refusal stands:\n{}",
+            now_lines.join("\n")
+        );
+        assert_eq!(
+            not_checked(&now_lines),
+            not_checked(&fresh_lines),
+            "{row}: the fresh run's NOT-checked lines, no fewer"
+        );
         assert_eq!(now.status, fresh.status, "{row}: the fresh run's status");
     }
     // (c) after the fresh request: nothing changed is the certificate.
     let (_, cert_lines, cert) = said(&io, false);
-    assert_eq!(not_checked(&cert_lines), cold_not, "the certificate prints the cold request's NOT-checked lines");
+    assert_eq!(
+        not_checked(&cert_lines),
+        cold_not,
+        "the certificate prints the cold request's NOT-checked lines"
+    );
     println!("certificate: {} (certified {})", entries(&cert), cert.certified);
 }
 
@@ -252,18 +355,34 @@ fn a_failed_dependency_head_keeps_its_reason_for_every_reader() {
         let notes = refused(&io);
         for (member, body) in [("a/src/lib.rs", "first"), ("b/src/lib.rs", "second")] {
             // Its record (D164), said in its own words.
-            let note = notes.iter().find(|one| one.file == member && one.item == body).map(|one| one.words.as_str()).unwrap_or_else(|| panic!("{workers}: `{body}` is refused with a record: {notes:?}\n{text}"));
+            let note = notes
+                .iter()
+                .find(|one| one.file == member && one.item == body)
+                .map(|one| one.words.as_str())
+                .unwrap_or_else(|| {
+                    panic!("{workers}: `{body}` is refused with a record: {notes:?}\n{text}")
+                });
             // Since a body never freezes a member's head itself (lanes RU1..RU3), `first` is
             // refused for ITS OWN head (`a::first`, whose signature names `FixtureBad`: its head
             // task failed for the constant's reason), not for `core::FixtureBad` frozen by its
             // seed: the note names the member head and quotes the same reason. OWED: a row whose
             // body alone names `FixtureBad` (not its signature), so a dependency head frozen by a
             // seed and failing is exercised again (the path this test was written for).
-            assert!((note.contains("FixtureBad`") || note.contains(&std::format!("::{body}`"))) && note.contains("the value of a constant its type holds"), "{workers}: `{body}`'s note quotes the head's own reason: {note}");
+            assert!(
+                (note.contains("FixtureBad`") || note.contains(&std::format!("::{body}`")))
+                    && note.contains("the value of a constant its type holds"),
+                "{workers}: `{body}`'s note quotes the head's own reason: {note}"
+            );
         }
         assert!(!text.contains("was not kept"), "{workers}: no reason lost below the cap:\n{text}");
-        assert!(!text.contains("never told why"), "{workers}: every failure told the request:\n{text}");
-        let grouped: std::vec::Vec<&str> = text.lines().filter(|line| line.contains("heads: ") && line.contains("head(s) failed: ")).collect();
+        assert!(
+            !text.contains("never told why"),
+            "{workers}: every failure told the request:\n{text}"
+        );
+        let grouped: std::vec::Vec<&str> = text
+            .lines()
+            .filter(|line| line.contains("heads: ") && line.contains("head(s) failed: "))
+            .collect();
         assert_eq!(grouped.len(), 1, "{workers}: one grouped reason:\n{text}");
         // One reason, three heads: `core::FixtureBad` (frozen by the bodies' seeds) and the two
         // fns whose signatures name it (`a::first`, `b::second`: their head tasks fail for the
@@ -271,7 +390,14 @@ fn a_failed_dependency_head_keeps_its_reason_for_every_reader() {
         // `b::second`, `core::FixtureBad`".
         // Under the strict member-head rule the group is the two member heads (`a::first`,
         // `b::second`): no body's seed reaches `core::FixtureBad` any more (see above).
-        assert!(grouped[0].contains("head(s) failed: ") && grouped[0].contains("the value of a constant its type holds") && grouped[0].contains("`a::first`") && grouped[0].contains("`b::second`"), "{workers}: the group names each failed head once: {}", grouped[0]);
+        assert!(
+            grouped[0].contains("head(s) failed: ")
+                && grouped[0].contains("the value of a constant its type holds")
+                && grouped[0].contains("`a::first`")
+                && grouped[0].contains("`b::second`"),
+            "{workers}: the group names each failed head once: {}",
+            grouped[0]
+        );
     }
 }
 
@@ -279,7 +405,7 @@ fn a_failed_dependency_head_keeps_its_reason_for_every_reader() {
 /// distinct words separate.
 #[test]
 fn refusal_profile_groups_normalized_causes() {
-    use crate::engine_bodies::{refused_cause, Said};
+    use crate::engine_bodies::{Said, refused_cause};
 
     let notes = [
         Said::Refused("scope ItemKey(abcdef1234) at ExprId(3): PTy(4), bytes 12..24"),
@@ -302,23 +428,45 @@ fn refusal_profile_groups_normalized_causes() {
 fn refusal_profile_orders_counts_then_causes_and_names_the_first_file() {
     let io = TestWorld::new();
     failed_dep(&io);
-    write(&io, "Cargo.toml", "[workspace]\nmembers = [\"p\", \"b\", \"a\", \"c\"]\nresolver = \"2\"\n");
-    write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"p\", \"b\", \"a\", \"c\"]\nresolver = \"2\"\n",
+    );
+    write(
+        &io,
+        "a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "a/src/lib.rs", "pub fn a() {}\n");
-    write(&io, "c/Cargo.toml", "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\na = { path = \"../a\" }\n");
+    write(
+        &io,
+        "c/Cargo.toml",
+        "[package]\nname = \"c\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\na = { path = \"../a\" }\n",
+    );
     for (path, count) in [("b/src/lib.rs", 10), ("c/src/lib.rs", 2)] {
-        let bodies: std::string::String = (0..count).map(|i| std::format!("pub fn f{i}() {{}}\n")).collect();
+        let bodies: std::string::String =
+            (0..count).map(|i| std::format!("pub fn f{i}() {{}}\n")).collect();
         write(&io, path, &bodies);
     }
     let mut planted = opts(&io, 2, true);
     planted.unreadable = Some("a");
     let _ = engine_opts(&io, planted);
     let profile = super::engine_check_tests::profile(&io);
-    let lines: std::vec::Vec<_> = profile.lines().filter_map(|line| line.strip_prefix("bodies: refused by cause: ")).collect();
+    let lines: std::vec::Vec<_> = profile
+        .lines()
+        .filter_map(|line| line.strip_prefix("bodies: refused by cause: "))
+        .collect();
     assert_eq!(lines.len(), 4, "{profile}");
     for (line, (prefix, suffix)) in lines.iter().zip([
-        ("10 Refused: its member's check scope holds _, which has no names record", " (first: b/src/lib.rs)"),
-        ("2 Refused: its member's check scope holds _, whose names record could not be read", " (first: c/src/lib.rs)"),
+        (
+            "10 Refused: its member's check scope holds _, which has no names record",
+            " (first: b/src/lib.rs)",
+        ),
+        (
+            "2 Refused: its member's check scope holds _, whose names record could not be read",
+            " (first: c/src/lib.rs)",
+        ),
         ("1 Refused: its crate has no names record", " (first: p/src/lib.rs)"),
         ("1 Refused: its crate's check scope was not read", " (first: a/src/lib.rs)"),
     ]) {

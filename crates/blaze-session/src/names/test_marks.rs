@@ -30,7 +30,10 @@ pub(crate) const TEST_DUPLICATED: u16 = 27;
 /// The findings of `section` in crate `c`'s own files, each with its rule, sorted by (rule,
 /// message, range). A function whose place is not found is placed at the crate (an empty file
 /// piece), never dropped.
-pub(super) fn findings(c: &CrateNames<'_>, section: &TestsSection) -> std::vec::Vec<(u16, Unresolved)> {
+pub(super) fn findings(
+    c: &CrateNames<'_>,
+    section: &TestsSection,
+) -> std::vec::Vec<(u16, Unresolved)> {
     let mut own = std::vec::Vec::new();
     if !c.files.iter().any(|file| file.path.starts_with("/0/")) {
         return own;
@@ -38,10 +41,18 @@ pub(super) fn findings(c: &CrateNames<'_>, section: &TestsSection) -> std::vec::
     for refused in section.refused.iter() {
         let Some(item) = refused.item() else { continue };
         let why = match refused {
-            TestsRecordError::TestAndBench { .. } => std::string::String::from("it is marked both `#[test]` and `#[bench]`, and a function is one or the other"),
-            TestsRecordError::NotAFreeFn { .. } => std::string::String::from("`#[test]` marks a free function, and this one is a member of an impl or a trait"),
-            TestsRecordError::Form { attr, .. } => std::format!("its `#[{attr}]` is in a form not read"),
-            TestsRecordError::CfgUnread { .. } => std::string::String::from("a `cfg_attr` predicate on it did not read"),
+            TestsRecordError::TestAndBench { .. } => std::string::String::from(
+                "it is marked both `#[test]` and `#[bench]`, and a function is one or the other",
+            ),
+            TestsRecordError::NotAFreeFn { .. } => std::string::String::from(
+                "`#[test]` marks a free function, and this one is a member of an impl or a trait",
+            ),
+            TestsRecordError::Form { attr, .. } => {
+                std::format!("its `#[{attr}]` is in a form not read")
+            }
+            TestsRecordError::CfgUnread { .. } => {
+                std::string::String::from("a `cfg_attr` predicate on it did not read")
+            }
             other => std::format!("{other}"),
         };
         own.push((TEST_REFUSED, finding(c, item, Some(&why))));
@@ -49,7 +60,9 @@ pub(super) fn findings(c: &CrateNames<'_>, section: &TestsSection) -> std::vec::
     for item in section.duplicated.iter() {
         own.push((TEST_DUPLICATED, finding(c, *item, None)));
     }
-    own.sort_unstable_by(|a, b| (a.0, &a.1.message[..], a.1.at).cmp(&(b.0, &b.1.message[..], b.1.at)));
+    own.sort_unstable_by(|a, b| {
+        (a.0, &a.1.message[..], a.1.at).cmp(&(b.0, &b.1.message[..], b.1.at))
+    });
     own
 }
 
@@ -65,7 +78,8 @@ fn finding(c: &CrateNames<'_>, key: blaze_ids::id::ItemKey, why: Option<&str>) -
     let place = text.and_then(|(it, written)| match written {
         At::File(file) => {
             let file = *c.files.get(usize::try_from(*file).unwrap_or(usize::MAX))?;
-            let item = file.outline.items().get(usize::try_from(it.item.0).unwrap_or(usize::MAX))?;
+            let item =
+                file.outline.items().get(usize::try_from(it.item.0).unwrap_or(usize::MAX))?;
             let range = item.name.map_or((0, 0), |range| (range.start, range.end));
             Some((file, item, range))
         }
@@ -74,7 +88,12 @@ fn finding(c: &CrateNames<'_>, key: blaze_ids::id::ItemKey, why: Option<&str>) -
             let file = *c.files.get(usize::try_from(loc.file).unwrap_or(usize::MAX))?;
             let item = crate::work::item_holding(&file.outline, loc.offset)?;
             let from = loc.offset.saturating_sub(item.range.start);
-            let range = find_word(item.range.of(file.text), name, usize::try_from(from).unwrap_or(usize::MAX)).unwrap_or((from, from));
+            let range = find_word(
+                item.range.of(file.text),
+                name,
+                usize::try_from(from).unwrap_or(usize::MAX),
+            )
+            .unwrap_or((from, from));
             Some((file, item, range))
         }
     });

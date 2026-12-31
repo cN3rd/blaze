@@ -10,8 +10,8 @@
 use core::convert::Infallible;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use blaze_ids::{Hasher, b3};
 use alloc::vec::Vec;
+use blaze_ids::{Hasher, b3};
 
 use crate::error::{ExportError, RunnerError};
 
@@ -143,7 +143,12 @@ impl SliceOutputSink for MemSliceSink<'_> {
         {
             let mut cells = match crate::error::reserved(len) {
                 Ok(cells) => cells,
-                Err(cause) => return Ok(Err(ExportError::Allocation { what: "image staging", cause: cause.into() })),
+                Err(cause) => {
+                    return Ok(Err(ExportError::Allocation {
+                        what: "image staging",
+                        cause: cause.into(),
+                    }));
+                }
             };
             for _ in 0..len {
                 cells.push(AtomicU8::new(0));
@@ -153,7 +158,10 @@ impl SliceOutputSink for MemSliceSink<'_> {
                 let additional = len.saturating_sub(self.bytes.len());
                 if let Err(cause) = self.bytes.try_reserve_exact(additional) {
                     drop(cells);
-                    return Ok(Err(ExportError::Allocation { what: "published image", cause: cause.into() }));
+                    return Ok(Err(ExportError::Allocation {
+                        what: "published image",
+                        cause: cause.into(),
+                    }));
                 }
                 self.bytes.clear();
                 for cell in cells.iter_mut() {
@@ -208,10 +216,13 @@ impl ImageSink for VecImageSink<'_> {
         len: usize,
         write: impl FnOnce(&mut [u8]) -> Result<R, ExportError>,
     ) -> Result<Result<R, ExportError>, Self::Error> {
-        { 
+        {
             self.bytes.clear();
             if let Err(cause) = self.bytes.try_reserve_exact(len) {
-                return Ok(Err(ExportError::Allocation { what: "output image", cause: cause.into() }));
+                return Ok(Err(ExportError::Allocation {
+                    what: "output image",
+                    cause: cause.into(),
+                }));
             }
             if let Err(error) = resize_zero(self.bytes, len) {
                 return Ok(Err(error));
@@ -250,18 +261,36 @@ pub(crate) trait EmitImage {
     type Error;
 
     fn backend(&self) -> BulkIoBackend;
-    fn copy<R: ExportRunner>(&mut self, offset: u64, src: &[u8], runner: &R)
-        -> Result<(), EmitError<Self::Error>>;
+    fn copy<R: ExportRunner>(
+        &mut self,
+        offset: u64,
+        src: &[u8],
+        runner: &R,
+    ) -> Result<(), EmitError<Self::Error>>;
     fn read(&self, offset: u64, dst: &mut [u8]) -> Result<(), EmitError<Self::Error>>;
     fn text<R: ExportRunner>(
-        &mut self, plan: &crate::layout::TextEmitPlan, members: &[crate::layout::Member<'_>],
-        imports: &[crate::layout::Import<'_>], offset: u64, runner: &R,
+        &mut self,
+        plan: &crate::layout::TextEmitPlan,
+        members: &[crate::layout::Member<'_>],
+        imports: &[crate::layout::Import<'_>],
+        offset: u64,
+        runner: &R,
     ) -> Result<(), EmitError<Self::Error>>;
     fn digest<R: ExportRunner>(
-        &self, domain: &'static str, seed: &[u8; 32], len: usize, runner: &R,
+        &self,
+        domain: &'static str,
+        seed: &[u8; 32],
+        len: usize,
+        runner: &R,
     ) -> Result<[u8; 32], EmitError<Self::Error>>;
-    fn sign<R: ExportRunner>(&mut self, limit: usize, id: &str, text_len: u64, main: bool, runner: &R)
-        -> Result<(), EmitError<Self::Error>>;
+    fn sign<R: ExportRunner>(
+        &mut self,
+        limit: usize,
+        id: &str,
+        text_len: u64,
+        main: bool,
+        runner: &R,
+    ) -> Result<(), EmitError<Self::Error>>;
 }
 
 pub(crate) struct ContiguousSink<S>(pub S);
@@ -271,20 +300,35 @@ pub(crate) struct OffsetImage<'a, E>(&'a dyn BulkSliceWriter<Error = E>);
 
 impl<S: ImageSink + ?Sized> ImageSink for &mut S {
     type Error = S::Error;
-    fn write_image<T>(&mut self, len: usize, write: impl FnOnce(&mut [u8]) -> Result<T, ExportError>)
-        -> Result<Result<T, ExportError>, Self::Error> {
+    fn write_image<T>(
+        &mut self,
+        len: usize,
+        write: impl FnOnce(&mut [u8]) -> Result<T, ExportError>,
+    ) -> Result<Result<T, ExportError>, Self::Error> {
         (**self).write_image(len, write)
     }
 }
 
-impl<S: ImageSink> EmitSink for ContiguousSink<S> where S::Error: Send {
+impl<S: ImageSink> EmitSink for ContiguousSink<S>
+where
+    S::Error: Send,
+{
     type Error = S::Error;
 
-    fn emit<T>(&mut self, len: usize, emit: impl FnOnce(&mut OutputImage<'_, Self::Error>) -> Result<T, EmitError<Self::Error>>)
-        -> Result<Result<T, ExportError>, Self::Error> {
+    fn emit<T>(
+        &mut self,
+        len: usize,
+        emit: impl FnOnce(&mut OutputImage<'_, Self::Error>) -> Result<T, EmitError<Self::Error>>,
+    ) -> Result<Result<T, ExportError>, Self::Error> {
         let mut storage_error = None;
         let result = self.0.write_image(len, |bytes| {
-            reject_on_storage_error(emit(&mut OutputImage::Contiguous(ContiguousImage(bytes, core::marker::PhantomData))), &mut storage_error)
+            reject_on_storage_error(
+                emit(&mut OutputImage::Contiguous(ContiguousImage(
+                    bytes,
+                    core::marker::PhantomData,
+                ))),
+                &mut storage_error,
+            )
         });
         match storage_error {
             Some(error) => Err(error),
@@ -296,11 +340,17 @@ impl<S: ImageSink> EmitSink for ContiguousSink<S> where S::Error: Send {
 impl<S: SliceOutputSink> EmitSink for OffsetSink<&mut S> {
     type Error = S::Error;
 
-    fn emit<T>(&mut self, len: usize, emit: impl FnOnce(&mut OutputImage<'_, Self::Error>) -> Result<T, EmitError<Self::Error>>)
-        -> Result<Result<T, ExportError>, Self::Error> {
+    fn emit<T>(
+        &mut self,
+        len: usize,
+        emit: impl FnOnce(&mut OutputImage<'_, Self::Error>) -> Result<T, EmitError<Self::Error>>,
+    ) -> Result<Result<T, ExportError>, Self::Error> {
         let mut storage_error = None;
         let result = self.0.write_slices(len, |writer| {
-            reject_on_storage_error(emit(&mut OutputImage::Offset(OffsetImage(writer))), &mut storage_error)
+            reject_on_storage_error(
+                emit(&mut OutputImage::Offset(OffsetImage(writer))),
+                &mut storage_error,
+            )
         });
         match storage_error {
             Some(error) => Err(error),
@@ -309,7 +359,10 @@ impl<S: SliceOutputSink> EmitSink for OffsetSink<&mut S> {
     }
 }
 
-fn reject_on_storage_error<T, E>(result: Result<T, EmitError<E>>, error: &mut Option<E>) -> Result<T, ExportError> {
+fn reject_on_storage_error<T, E>(
+    result: Result<T, EmitError<E>>,
+    error: &mut Option<E>,
+) -> Result<T, ExportError> {
     match result {
         Ok(value) => Ok(value),
         Err(EmitError::Export(export)) => Err(export),
@@ -324,10 +377,16 @@ fn reject_on_storage_error<T, E>(result: Result<T, EmitError<E>>, error: &mut Op
 impl<E> EmitImage for ContiguousImage<'_, E> {
     type Error = E;
 
-    fn backend(&self) -> BulkIoBackend { BulkIoBackend::InMemory }
+    fn backend(&self) -> BulkIoBackend {
+        BulkIoBackend::InMemory
+    }
 
-    fn copy<R: ExportRunner>(&mut self, offset: u64, src: &[u8], runner: &R)
-        -> Result<(), EmitError<E>> {
+    fn copy<R: ExportRunner>(
+        &mut self,
+        offset: u64,
+        src: &[u8],
+        runner: &R,
+    ) -> Result<(), EmitError<E>> {
         let range = image_range(offset, src.len())?;
         let dst = self.0.get_mut(range).ok_or_else(|| bad_image_range(offset))?;
         parallel_copy(runner, src, dst)?;
@@ -341,22 +400,37 @@ impl<E> EmitImage for ContiguousImage<'_, E> {
     }
 
     fn text<R: ExportRunner>(
-        &mut self, plan: &crate::layout::TextEmitPlan, members: &[crate::layout::Member<'_>],
-        imports: &[crate::layout::Import<'_>], offset: u64, runner: &R,
+        &mut self,
+        plan: &crate::layout::TextEmitPlan,
+        members: &[crate::layout::Member<'_>],
+        imports: &[crate::layout::Import<'_>],
+        offset: u64,
+        runner: &R,
     ) -> Result<(), EmitError<E>> {
         let range = image_range(offset, plan.total_text_len())?;
         let dst = self.0.get_mut(range).ok_or_else(|| bad_image_range(offset))?;
         Ok(plan.emit_into_par(members, imports, dst, runner)?)
     }
 
-    fn digest<R: ExportRunner>(&self, domain: &'static str, seed: &[u8; 32], len: usize, runner: &R)
-        -> Result<[u8; 32], EmitError<E>> {
+    fn digest<R: ExportRunner>(
+        &self,
+        domain: &'static str,
+        seed: &[u8; 32],
+        len: usize,
+        runner: &R,
+    ) -> Result<[u8; 32], EmitError<E>> {
         let payload = self.0.get(..len).ok_or_else(|| bad_image_range(usize_to_u64(len)))?;
         Ok(parallel_blake3_seeded(domain, seed, payload, runner)?)
     }
 
-    fn sign<R: ExportRunner>(&mut self, limit: usize, id: &str, text_len: u64, main: bool, runner: &R)
-        -> Result<(), EmitError<E>> {
+    fn sign<R: ExportRunner>(
+        &mut self,
+        limit: usize,
+        id: &str,
+        text_len: u64,
+        main: bool,
+        runner: &R,
+    ) -> Result<(), EmitError<E>> {
         crate::sign::write_signature_into(self.0, limit, id, text_len, main, runner)?;
         Ok(())
     }
@@ -365,10 +439,16 @@ impl<E> EmitImage for ContiguousImage<'_, E> {
 impl<E: Send> EmitImage for OffsetImage<'_, E> {
     type Error = E;
 
-    fn backend(&self) -> BulkIoBackend { self.0.backend() }
+    fn backend(&self) -> BulkIoBackend {
+        self.0.backend()
+    }
 
-    fn copy<R: ExportRunner>(&mut self, offset: u64, src: &[u8], runner: &R)
-        -> Result<(), EmitError<E>> {
+    fn copy<R: ExportRunner>(
+        &mut self,
+        offset: u64,
+        src: &[u8],
+        runner: &R,
+    ) -> Result<(), EmitError<E>> {
         parallel_copy_to_writer(self.0, offset, src, runner)
     }
 
@@ -377,19 +457,34 @@ impl<E: Send> EmitImage for OffsetImage<'_, E> {
     }
 
     fn text<R: ExportRunner>(
-        &mut self, plan: &crate::layout::TextEmitPlan, members: &[crate::layout::Member<'_>],
-        imports: &[crate::layout::Import<'_>], offset: u64, runner: &R,
+        &mut self,
+        plan: &crate::layout::TextEmitPlan,
+        members: &[crate::layout::Member<'_>],
+        imports: &[crate::layout::Import<'_>],
+        offset: u64,
+        runner: &R,
     ) -> Result<(), EmitError<E>> {
         plan.emit_into_writer_par(members, imports, offset, self.0, runner)
     }
 
-    fn digest<R: ExportRunner>(&self, domain: &'static str, seed: &[u8; 32], len: usize, runner: &R)
-        -> Result<[u8; 32], EmitError<E>> {
+    fn digest<R: ExportRunner>(
+        &self,
+        domain: &'static str,
+        seed: &[u8; 32],
+        len: usize,
+        runner: &R,
+    ) -> Result<[u8; 32], EmitError<E>> {
         parallel_blake3_seeded_from_reader(domain, seed, len, self.0, runner)
     }
 
-    fn sign<R: ExportRunner>(&mut self, limit: usize, id: &str, text_len: u64, main: bool, runner: &R)
-        -> Result<(), EmitError<E>> {
+    fn sign<R: ExportRunner>(
+        &mut self,
+        limit: usize,
+        id: &str,
+        text_len: u64,
+        main: bool,
+        runner: &R,
+    ) -> Result<(), EmitError<E>> {
         crate::sign::write_signature_via_writer(self.0, limit, id, text_len, main, runner)
     }
 }
@@ -409,8 +504,12 @@ impl<E: Send> EmitImage for OutputImage<'_, E> {
         }
     }
 
-    fn copy<R: ExportRunner>(&mut self, offset: u64, src: &[u8], runner: &R)
-        -> Result<(), EmitError<E>> {
+    fn copy<R: ExportRunner>(
+        &mut self,
+        offset: u64,
+        src: &[u8],
+        runner: &R,
+    ) -> Result<(), EmitError<E>> {
         match self {
             Self::Contiguous(image) => image.copy(offset, src, runner),
             Self::Offset(image) => image.copy(offset, src, runner),
@@ -425,8 +524,12 @@ impl<E: Send> EmitImage for OutputImage<'_, E> {
     }
 
     fn text<R: ExportRunner>(
-        &mut self, plan: &crate::layout::TextEmitPlan, members: &[crate::layout::Member<'_>],
-        imports: &[crate::layout::Import<'_>], offset: u64, runner: &R,
+        &mut self,
+        plan: &crate::layout::TextEmitPlan,
+        members: &[crate::layout::Member<'_>],
+        imports: &[crate::layout::Import<'_>],
+        offset: u64,
+        runner: &R,
     ) -> Result<(), EmitError<E>> {
         match self {
             Self::Contiguous(image) => image.text(plan, members, imports, offset, runner),
@@ -434,16 +537,27 @@ impl<E: Send> EmitImage for OutputImage<'_, E> {
         }
     }
 
-    fn digest<R: ExportRunner>(&self, domain: &'static str, seed: &[u8; 32], len: usize, runner: &R)
-        -> Result<[u8; 32], EmitError<E>> {
+    fn digest<R: ExportRunner>(
+        &self,
+        domain: &'static str,
+        seed: &[u8; 32],
+        len: usize,
+        runner: &R,
+    ) -> Result<[u8; 32], EmitError<E>> {
         match self {
             Self::Contiguous(image) => image.digest(domain, seed, len, runner),
             Self::Offset(image) => image.digest(domain, seed, len, runner),
         }
     }
 
-    fn sign<R: ExportRunner>(&mut self, limit: usize, id: &str, text_len: u64, main: bool, runner: &R)
-        -> Result<(), EmitError<E>> {
+    fn sign<R: ExportRunner>(
+        &mut self,
+        limit: usize,
+        id: &str,
+        text_len: u64,
+        main: bool,
+        runner: &R,
+    ) -> Result<(), EmitError<E>> {
         match self {
             Self::Contiguous(image) => image.sign(limit, id, text_len, main, runner),
             Self::Offset(image) => image.sign(limit, id, text_len, main, runner),
@@ -456,31 +570,43 @@ fn bad_image_range(offset: u64) -> ExportError {
 }
 
 fn image_range(offset: u64, len: usize) -> Result<core::ops::Range<usize>, ExportError> {
-    let start = usize::try_from(offset).map_err(|cause| ExportError::Integer { what: "output image range", len: offset, cause })?;
+    let start = usize::try_from(offset).map_err(|cause| ExportError::Integer {
+        what: "output image range",
+        len: offset,
+        cause,
+    })?;
     let end = start.checked_add(len).ok_or_else(|| bad_image_range(offset))?;
     Ok(start..end)
 }
 
 pub(crate) fn for_each_job<R: ExportRunner, E: From<ExportError> + Send>(
-    runner: &R, jobs: usize, run: impl Fn(usize) -> Result<(), E> + Sync,
+    runner: &R,
+    jobs: usize,
+    run: impl Fn(usize) -> Result<(), E> + Sync,
 ) -> Result<(), E> {
-    let outcomes = crate::error::reserved(jobs)
-        .map_err(|cause| ExportError::Allocation { what: "image emission jobs", cause: cause.into() })?;
+    let outcomes = crate::error::reserved(jobs).map_err(|cause| ExportError::Allocation {
+        what: "image emission jobs",
+        cause: cause.into(),
+    })?;
     let mut outcomes = outcomes;
     for _ in 0..jobs {
         outcomes.push(None);
     }
-    runner.try_for_each_chunk_mut(outcomes.as_mut_slice(), 1, |start, chunk| {
-        for (i, outcome) in chunk.iter_mut().enumerate() {
-            let result = match start.checked_add(i).filter(|&idx| idx < jobs) {
-                Some(idx) => run(idx),
-                None => Err(E::from(bad_image_range(usize_to_u64(start)))),
-            };
-            let failed = result.is_err();
-            *outcome = Some(result);
-            if failed { break; }
-        }
-    }).map_err(|error| ExportError::Runner { what: "image emission jobs", error })?;
+    runner
+        .try_for_each_chunk_mut(outcomes.as_mut_slice(), 1, |start, chunk| {
+            for (i, outcome) in chunk.iter_mut().enumerate() {
+                let result = match start.checked_add(i).filter(|&idx| idx < jobs) {
+                    Some(idx) => run(idx),
+                    None => Err(E::from(bad_image_range(usize_to_u64(start)))),
+                };
+                let failed = result.is_err();
+                *outcome = Some(result);
+                if failed {
+                    break;
+                }
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "image emission jobs", error })?;
     outcomes.iter_mut().try_for_each(|outcome| {
         outcome.take().ok_or(ExportError::IncompleteWorker { what: "image emission job" })?
     })
@@ -493,19 +619,27 @@ const READ_BYTES: usize = 16 << 10;
 const PREFIX_BLOCK: usize = 512;
 
 fn parallel_copy_to_writer<R: ExportRunner, W: BulkSliceWriter + ?Sized>(
-    writer: &W, offset: u64, src: &[u8], runner: &R,
+    writer: &W,
+    offset: u64,
+    src: &[u8],
+    runner: &R,
 ) -> Result<(), EmitError<W::Error>> {
     offset.checked_add(usize_to_u64(src.len())).ok_or_else(|| bad_image_range(offset))?;
     if src.len() <= PAR_COPY_MIN_BYTES {
         return writer.write_slice_at(offset, src).map_err(EmitError::Storage);
     }
-    for_each_job(runner, src.len() / PAR_COPY_MIN_BYTES + usize::from(src.len() % PAR_COPY_MIN_BYTES != 0), |stripe| {
-        let start = stripe.checked_mul(PAR_COPY_MIN_BYTES).ok_or_else(|| bad_image_range(offset))?;
-        let part = src.get(start..start.saturating_add(PAR_COPY_MIN_BYTES).min(src.len()))
-            .ok_or_else(|| bad_image_range(offset))?;
-        writer.write_slice_at(offset + usize_to_u64(start), part)
-            .map_err(EmitError::Storage)
-    })
+    for_each_job(
+        runner,
+        src.len() / PAR_COPY_MIN_BYTES + usize::from(src.len() % PAR_COPY_MIN_BYTES != 0),
+        |stripe| {
+            let start =
+                stripe.checked_mul(PAR_COPY_MIN_BYTES).ok_or_else(|| bad_image_range(offset))?;
+            let part = src
+                .get(start..start.saturating_add(PAR_COPY_MIN_BYTES).min(src.len()))
+                .ok_or_else(|| bad_image_range(offset))?;
+            writer.write_slice_at(offset + usize_to_u64(start), part).map_err(EmitError::Storage)
+        },
+    )
 }
 
 static ZERO_CHUNK: [u8; 65_536] = [0u8; 65_536];
@@ -547,8 +681,10 @@ pub(crate) fn resize_zero(buf: &mut Vec<u8>, new_len: usize) -> Result<(), Expor
 
 /// Allocates an exact-size zero-filled byte buffer using bulk `memcpy` chunks.
 pub(crate) fn alloc_zeroed(len: usize) -> Result<Vec<u8>, ExportError> {
-    let out = crate::error::reserved(len)
-        .map_err(|cause| ExportError::Allocation { what: "zeroed text buffer", cause: cause.into() })?;
+    let out = crate::error::reserved(len).map_err(|cause| ExportError::Allocation {
+        what: "zeroed text buffer",
+        cause: cause.into(),
+    })?;
     let mut out = out;
     resize_zero(&mut out, len)?;
     Ok(out)
@@ -556,7 +692,11 @@ pub(crate) fn alloc_zeroed(len: usize) -> Result<Vec<u8>, ExportError> {
 
 /// Copies `src` into `dst[..src.len()]`, fanning out across `runner` in disjoint chunks when `src`
 /// is large enough to amortize synchronization.
-pub(crate) fn parallel_copy<R: ExportRunner>(runner: &R, src: &[u8], dst: &mut [u8]) -> Result<(), ExportError> {
+pub(crate) fn parallel_copy<R: ExportRunner>(
+    runner: &R,
+    src: &[u8],
+    dst: &mut [u8],
+) -> Result<(), ExportError> {
     let len = src.len();
     let target = dst.get_mut(..len).ok_or_else(|| bad_image_range(usize_to_u64(len)))?;
     if len < PAR_COPY_MIN_BYTES {
@@ -564,13 +704,15 @@ pub(crate) fn parallel_copy<R: ExportRunner>(runner: &R, src: &[u8], dst: &mut [
         return Ok(());
     }
     let invalid = AtomicBool::new(false);
-    runner.try_for_each_chunk_mut(target, PAR_COPY_MIN_BYTES, |start, chunk| {
-        if let Some(part) = src.get(start..).and_then(|tail| tail.get(..chunk.len())) {
-            chunk.copy_from_slice(part);
-        } else {
-            invalid.store(true, Ordering::Relaxed);
-        }
-    }).map_err(|error| ExportError::Runner { what: "image copy", error })?;
+    runner
+        .try_for_each_chunk_mut(target, PAR_COPY_MIN_BYTES, |start, chunk| {
+            if let Some(part) = src.get(start..).and_then(|tail| tail.get(..chunk.len())) {
+                chunk.copy_from_slice(part);
+            } else {
+                invalid.store(true, Ordering::Relaxed);
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "image copy", error })?;
     if invalid.load(Ordering::Relaxed) {
         return Err(ExportError::IncompleteWorker { what: "image copy range" });
     }
@@ -590,7 +732,10 @@ pub(crate) fn parallel_blake3_seeded<R: ExportRunner>(
     payload: &[u8],
     runner: &R,
 ) -> Result<[u8; 32], ExportError> {
-    let total = seed.len().checked_add(payload.len()).ok_or_else(|| bad_image_range(usize_to_u64(payload.len())))?;
+    let total = seed
+        .len()
+        .checked_add(payload.len())
+        .ok_or_else(|| bad_image_range(usize_to_u64(payload.len())))?;
     if total <= STRIPE_BYTES {
         let mut hasher = Hasher::new(domain);
         hasher.update(seed);
@@ -603,29 +748,31 @@ pub(crate) fn parallel_blake3_seeded<R: ExportRunner>(
         .map_err(|cause| ExportError::Allocation { what: "BLAKE3 image subtrees", cause })?;
     let mut cvs = cvs;
     let invalid = AtomicBool::new(false);
-    runner.try_for_each_chunk_mut(cvs.as_mut_slice(), 1, |start_stripe, chunk| {
-        if start_stripe > num_stripes || chunk.len() > num_stripes - start_stripe {
-            invalid.store(true, Ordering::Relaxed);
-            return;
-        }
-        for (k, slot) in chunk.iter_mut().enumerate() {
-            let stripe = start_stripe + k;
-            let start_chunk = usize_to_u64(stripe).saturating_mul(usize_to_u64(STRIPE_CHUNKS));
-            let mut sub = b3::SubtreeHasher::new_from_context_key(&ctx_key, start_chunk);
-            if stripe == 0 {
-                sub.update(seed);
-            }
-            let base = stripe * STRIPE_BYTES;
-            let lo = base.saturating_sub(seed.len());
-            let hi = base.saturating_add(STRIPE_BYTES).min(total) - seed.len();
-            let Some(part) = payload.get(lo..hi) else {
+    runner
+        .try_for_each_chunk_mut(cvs.as_mut_slice(), 1, |start_stripe, chunk| {
+            if start_stripe > num_stripes || chunk.len() > num_stripes - start_stripe {
                 invalid.store(true, Ordering::Relaxed);
                 return;
-            };
-            sub.update(part);
-            *slot = sub.finalize_non_root();
-        }
-    }).map_err(|error| ExportError::Runner { what: "BLAKE3 image digest", error })?;
+            }
+            for (k, slot) in chunk.iter_mut().enumerate() {
+                let stripe = start_stripe + k;
+                let start_chunk = usize_to_u64(stripe).saturating_mul(usize_to_u64(STRIPE_CHUNKS));
+                let mut sub = b3::SubtreeHasher::new_from_context_key(&ctx_key, start_chunk);
+                if stripe == 0 {
+                    sub.update(seed);
+                }
+                let base = stripe * STRIPE_BYTES;
+                let lo = base.saturating_sub(seed.len());
+                let hi = base.saturating_add(STRIPE_BYTES).min(total) - seed.len();
+                let Some(part) = payload.get(lo..hi) else {
+                    invalid.store(true, Ordering::Relaxed);
+                    return;
+                };
+                sub.update(part);
+                *slot = sub.finalize_non_root();
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "BLAKE3 image digest", error })?;
     if invalid.load(Ordering::Relaxed) {
         return Err(ExportError::IncompleteWorker { what: "BLAKE3 image range" });
     }
@@ -638,12 +785,21 @@ pub(crate) fn parallel_blake3_seeded<R: ExportRunner>(
     } else {
         (cvs.as_slice(), None)
     };
-    let digest = b3::finalize_subtrees_from_context_key(&ctx_key, usize_to_u64(STRIPE_CHUNKS), full_cvs, tail_cv);
+    let digest = b3::finalize_subtrees_from_context_key(
+        &ctx_key,
+        usize_to_u64(STRIPE_CHUNKS),
+        full_cvs,
+        tail_cv,
+    );
     Ok(digest)
 }
 
 fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Sized>(
-    domain: &'static str, seed: &[u8; 32], len: usize, writer: &W, runner: &R,
+    domain: &'static str,
+    seed: &[u8; 32],
+    len: usize,
+    writer: &W,
+    runner: &R,
 ) -> Result<[u8; 32], EmitError<W::Error>> {
     let total = len.checked_add(seed.len()).ok_or_else(|| bad_image_range(usize_to_u64(len)))?;
     let mut buffer = [0; READ_BYTES];
@@ -651,7 +807,8 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
         let mut hash = Hasher::new(domain);
         hash.update(seed);
         for start in (0..len).step_by(READ_BYTES) {
-            let bytes = buffer.get_mut(..READ_BYTES.min(len - start))
+            let bytes = buffer
+                .get_mut(..READ_BYTES.min(len - start))
                 .ok_or_else(|| bad_image_range(usize_to_u64(start)))?;
             writer.read_slice_at(usize_to_u64(start), bytes).map_err(EmitError::Storage)?;
             hash.update(bytes);
@@ -660,35 +817,50 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
     }
     let key = b3::context_key(domain);
     let count = total / STRIPE_BYTES + usize::from(total % STRIPE_BYTES != 0);
-    let mut outcomes = crate::error::reserved::<Option<Result<[u8; 32], EmitError<W::Error>>>>(count)
-        .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read outcomes", cause: cause.into() })?;
+    let mut outcomes =
+        crate::error::reserved::<Option<Result<[u8; 32], EmitError<W::Error>>>>(count).map_err(
+            |cause| ExportError::Allocation { what: "BLAKE3 read outcomes", cause: cause.into() },
+        )?;
     for _ in 0..count {
         outcomes.push(None);
     }
-    runner.try_for_each_chunk_mut(outcomes.as_mut_slice(), 1, |first, chunk| {
-        let mut scratch = [0; READ_BYTES];
-        for (i, outcome) in chunk.iter_mut().enumerate() {
-            *outcome = Some((|| {
-                let stripe = first.checked_add(i).filter(|&idx| idx < count)
-                    .ok_or_else(|| bad_image_range(usize_to_u64(first)))?;
-                let mut hash = b3::SubtreeHasher::new_from_context_key(&key, usize_to_u64(stripe) * usize_to_u64(STRIPE_CHUNKS));
-                if stripe == 0 {
-                    hash.update(seed);
-                }
-                let lo = (stripe * STRIPE_BYTES).saturating_sub(seed.len());
-                let hi = (stripe * STRIPE_BYTES).saturating_add(STRIPE_BYTES).min(total) - seed.len();
-                for start in (lo..hi).step_by(READ_BYTES) {
-                    let bytes = scratch.get_mut(..READ_BYTES.min(hi - start))
-                        .ok_or_else(|| bad_image_range(usize_to_u64(start)))?;
-                    writer.read_slice_at(usize_to_u64(start), bytes).map_err(EmitError::Storage)?;
-                    hash.update(bytes);
-                }
-                Ok(hash.finalize_non_root())
-            })());
-        }
-    }).map_err(|error| ExportError::Runner { what: "BLAKE3 image read", error })?;
-    let mut cvs = crate::error::reserved(count)
-        .map_err(|cause| ExportError::Allocation { what: "BLAKE3 read subtrees", cause: cause.into() })?;
+    runner
+        .try_for_each_chunk_mut(outcomes.as_mut_slice(), 1, |first, chunk| {
+            let mut scratch = [0; READ_BYTES];
+            for (i, outcome) in chunk.iter_mut().enumerate() {
+                *outcome = Some((|| {
+                    let stripe = first
+                        .checked_add(i)
+                        .filter(|&idx| idx < count)
+                        .ok_or_else(|| bad_image_range(usize_to_u64(first)))?;
+                    let mut hash = b3::SubtreeHasher::new_from_context_key(
+                        &key,
+                        usize_to_u64(stripe) * usize_to_u64(STRIPE_CHUNKS),
+                    );
+                    if stripe == 0 {
+                        hash.update(seed);
+                    }
+                    let lo = (stripe * STRIPE_BYTES).saturating_sub(seed.len());
+                    let hi = (stripe * STRIPE_BYTES).saturating_add(STRIPE_BYTES).min(total)
+                        - seed.len();
+                    for start in (lo..hi).step_by(READ_BYTES) {
+                        let bytes = scratch
+                            .get_mut(..READ_BYTES.min(hi - start))
+                            .ok_or_else(|| bad_image_range(usize_to_u64(start)))?;
+                        writer
+                            .read_slice_at(usize_to_u64(start), bytes)
+                            .map_err(EmitError::Storage)?;
+                        hash.update(bytes);
+                    }
+                    Ok(hash.finalize_non_root())
+                })());
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "BLAKE3 image read", error })?;
+    let mut cvs = crate::error::reserved(count).map_err(|cause| ExportError::Allocation {
+        what: "BLAKE3 read subtrees",
+        cause: cause.into(),
+    })?;
     let result = outcomes.iter_mut().try_for_each(|outcome| {
         let done = outcome.take().ok_or(EmitError::Export(ExportError::IncompleteWorker {
             what: "parallel BLAKE3 image digest",
@@ -699,7 +871,12 @@ fn parallel_blake3_seeded_from_reader<R: ExportRunner, W: BulkSliceWriter + ?Siz
     let digest = result.and_then(|()| {
         let full = total / STRIPE_BYTES;
         let head = cvs.get(..full).ok_or_else(|| bad_image_range(usize_to_u64(full)))?;
-        Ok(b3::finalize_subtrees_from_context_key(&key, usize_to_u64(STRIPE_CHUNKS), head, cvs.get(full).copied()))
+        Ok(b3::finalize_subtrees_from_context_key(
+            &key,
+            usize_to_u64(STRIPE_CHUNKS),
+            head,
+            cvs.get(full).copied(),
+        ))
     });
     drop(cvs);
     digest
@@ -748,19 +925,21 @@ fn parallel_prefix_sum<T: Copy + Send + Sync, R: ExportRunner>(
     let block_totals = crate::error::filled(None::<T>, num_blocks)
         .map_err(|cause| ExportError::Allocation { what: "prefix sum blocks", cause })?;
     let mut block_totals = block_totals;
-    runner.try_for_each_chunk_mut(block_totals.as_mut_slice(), 1, |start_b, chunk| {
-        if start_b > num_blocks || chunk.len() > num_blocks - start_b {
-            return;
-        }
-        for (k, slot) in chunk.iter_mut().enumerate() {
-            let b = start_b + k;
-            let lo = b * PREFIX_BLOCK;
-            let hi = lo.saturating_add(PREFIX_BLOCK).min(n);
-            *slot = values.get(lo..hi).and_then(|slice| {
-                slice.iter().try_fold(zero, |sum, &v| add(sum, v))
-            });
-        }
-    }).map_err(|error| ExportError::Runner { what: "prefix sum block totals", error })?;
+    runner
+        .try_for_each_chunk_mut(block_totals.as_mut_slice(), 1, |start_b, chunk| {
+            if start_b > num_blocks || chunk.len() > num_blocks - start_b {
+                return;
+            }
+            for (k, slot) in chunk.iter_mut().enumerate() {
+                let b = start_b + k;
+                let lo = b * PREFIX_BLOCK;
+                let hi = lo.saturating_add(PREFIX_BLOCK).min(n);
+                *slot = values
+                    .get(lo..hi)
+                    .and_then(|slice| slice.iter().try_fold(zero, |sum, &v| add(sum, v)));
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "prefix sum block totals", error })?;
     let mut total = zero;
     for slot in block_totals.iter_mut() {
         let v = (*slot).ok_or(overflow())?;
@@ -770,39 +949,41 @@ fn parallel_prefix_sum<T: Copy + Send + Sync, R: ExportRunner>(
     let bases = block_totals.as_slice();
     let out_slice = offsets.get_mut(..n).ok_or(overflow())?;
     let invalid = AtomicBool::new(false);
-    runner.try_for_each_chunk_mut(out_slice, PREFIX_BLOCK, |start, chunk| {
-        if chunk.is_empty() {
-            return;
-        }
-        let block = start / PREFIX_BLOCK;
-        let Some(mut acc) = bases.get(block).copied().flatten() else {
-            invalid.store(true, Ordering::Relaxed);
-            return;
-        };
-        let Some(lead) = values.get(block * PREFIX_BLOCK..start) else {
-            invalid.store(true, Ordering::Relaxed);
-            return;
-        };
-        let Some(part) = values.get(start..).and_then(|tail| tail.get(..chunk.len())) else {
-            invalid.store(true, Ordering::Relaxed);
-            return;
-        };
-        for &v in lead {
-            let Some(next) = add(acc, v) else {
+    runner
+        .try_for_each_chunk_mut(out_slice, PREFIX_BLOCK, |start, chunk| {
+            if chunk.is_empty() {
+                return;
+            }
+            let block = start / PREFIX_BLOCK;
+            let Some(mut acc) = bases.get(block).copied().flatten() else {
                 invalid.store(true, Ordering::Relaxed);
                 return;
             };
-            acc = next;
-        }
-        for (dst, &v) in chunk.iter_mut().zip(part) {
-            *dst = acc;
-            let Some(next) = add(acc, v) else {
+            let Some(lead) = values.get(block * PREFIX_BLOCK..start) else {
                 invalid.store(true, Ordering::Relaxed);
                 return;
             };
-            acc = next;
-        }
-    }).map_err(|error| ExportError::Runner { what: "prefix sum offsets", error })?;
+            let Some(part) = values.get(start..).and_then(|tail| tail.get(..chunk.len())) else {
+                invalid.store(true, Ordering::Relaxed);
+                return;
+            };
+            for &v in lead {
+                let Some(next) = add(acc, v) else {
+                    invalid.store(true, Ordering::Relaxed);
+                    return;
+                };
+                acc = next;
+            }
+            for (dst, &v) in chunk.iter_mut().zip(part) {
+                *dst = acc;
+                let Some(next) = add(acc, v) else {
+                    invalid.store(true, Ordering::Relaxed);
+                    return;
+                };
+                acc = next;
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "prefix sum offsets", error })?;
     if invalid.load(Ordering::Relaxed) {
         return Err(ExportError::IncompleteWorker { what: "prefix sum range" });
     }
@@ -851,7 +1032,10 @@ pub trait ExportRunner {
 
     /// On error all workers must have stopped borrowing the output. Its contents are invalid.
     fn try_for_each_chunk_mut<T: Send, F>(
-        &self, out: &mut [T], min_chunk: usize, f: F,
+        &self,
+        out: &mut [T],
+        min_chunk: usize,
+        f: F,
     ) -> Result<(), RunnerError>
     where
         F: Fn(usize, &mut [T]) + Sync,
@@ -862,17 +1046,24 @@ pub trait ExportRunner {
 
     /// On error the caller must discard both the buffer and any partial results.
     fn try_map_splits_mut<T: Send, R: Send, F>(
-        &self, buf: &mut [T], splits: &[usize], results: &mut [Option<R>], f: F,
+        &self,
+        buf: &mut [T],
+        splits: &[usize],
+        results: &mut [Option<R>],
+        f: F,
     ) -> Result<(), RunnerError>
     where
         F: Fn(usize, &mut [T]) -> R + Sync,
     {
-        if splits.first() != Some(&0) || splits.last() != Some(&buf.len())
+        if splits.first() != Some(&0)
+            || splits.last() != Some(&buf.len())
             || splits.iter().zip(splits.iter().skip(1)).any(|(a, b)| a > b)
             || results.len() < splits.len().saturating_sub(1)
         {
             return Err(RunnerError {
-                scope: "export", task: "invalid slice partition", kind: crate::RunnerErrorKind::Failed,
+                scope: "export",
+                task: "invalid slice partition",
+                kind: crate::RunnerErrorKind::Failed,
             });
         }
         self.map_splits_mut(buf, splits, results, f);
@@ -923,7 +1114,9 @@ impl ExportRunner for SequentialExportRunner {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExportRunner, SequentialExportRunner, parallel_prefix_sum_u64, parallel_prefix_sum_usize};
+    use super::{
+        ExportRunner, SequentialExportRunner, parallel_prefix_sum_u64, parallel_prefix_sum_usize,
+    };
 
     #[test]
     fn invalid_splits_are_rejected_before_dispatch() {
@@ -931,7 +1124,10 @@ mod tests {
         for splits in [[0, 5, 4], [1, 2, 4], [0, 2, 3]] {
             let mut results = [None; 2];
             let result = SequentialExportRunner.try_map_splits_mut(
-                &mut bytes, &splits, &mut results, |_, part| part.fill(1),
+                &mut bytes,
+                &splits,
+                &mut results,
+                |_, part| part.fill(1),
             );
             assert!(result.is_err());
             assert_eq!(bytes, [0; 4]);

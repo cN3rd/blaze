@@ -21,7 +21,6 @@
 //! The finding it is for is printed, not asserted: the fix's own rows are tests/front2_cast_infer.rs's.
 //! It needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -38,7 +37,7 @@ use blaze_scope::resolve::Names;
 use blaze_solve::Def;
 use blaze_solve::assembly::Source;
 use blaze_solve::term::{TyKind, UintTy};
-use blaze_solve::witness::{Fate, Trace, TraceAsk, TRACED_ARGS};
+use blaze_solve::witness::{Fate, TRACED_ARGS, Trace, TraceAsk};
 use blaze_typeck::ItemKey;
 
 const MAIN: &str = "fn main() {}\n";
@@ -50,9 +49,14 @@ const CANDS: u32 = 40;
 /// A definition the solver names, as a path with its key, and an impl's header as written.
 fn def_text<'n>(names: &'n Names<'n>, keys: &Keys, d: Def) -> String {
     let k = ItemKey(d.0);
-    let header = keys.library_in(names, k).and_then(|l| names.item_text(l)).and_then(|t| t.impl_header);
+    let header =
+        keys.library_in(names, k).and_then(|l| names.item_text(l)).and_then(|t| t.impl_header);
     match header {
-        Some(h) => format!("{} `{}`", ItemShown::of(names, keys, k), h.split_whitespace().collect::<Vec<_>>().join(" ")),
+        Some(h) => format!(
+            "{} `{}`",
+            ItemShown::of(names, keys, k),
+            h.split_whitespace().collect::<Vec<_>>().join(" ")
+        ),
         None => format!("{}", ItemShown::of(names, keys, k)),
     }
 }
@@ -65,8 +69,13 @@ fn kind_text<'n>(names: &'n Names<'n>, keys: &Keys, k: Option<TyKind>) -> String
     }
 }
 
-fn args_text<'n>(names: &'n Names<'n>, keys: &Keys, args: &[Option<TyKind>; TRACED_ARGS]) -> String {
-    let shown: Vec<String> = args.iter().filter(|a| a.is_some()).map(|a| kind_text(names, keys, *a)).collect();
+fn args_text<'n>(
+    names: &'n Names<'n>,
+    keys: &Keys,
+    args: &[Option<TyKind>; TRACED_ARGS],
+) -> String {
+    let shown: Vec<String> =
+        args.iter().filter(|a| a.is_some()).map(|a| kind_text(names, keys, *a)).collect();
     format!("[{}]", shown.join(", "))
 }
 
@@ -84,17 +93,26 @@ fn print_trace<'n>(names: &'n Names<'n>, keys: &Keys, t: &Trace) {
         for c in t.cands().iter().filter(|c| c.input == g.input) {
             let what = match c.choice.source {
                 Source::Impl(d) => def_text(names, keys, d),
-                Source::Builtin(_) | Source::ParamEnv { .. } | Source::AliasBound { .. } | Source::CoherenceUnknowable => {
+                Source::Builtin(_)
+                | Source::ParamEnv { .. }
+                | Source::AliasBound { .. }
+                | Source::CoherenceUnknowable => {
                     format!("def {:x}", c.choice.def.0)
                 }
             };
             let fate = match c.fate {
                 Fate::Refused(why) => format!("refused ({why:?})"),
                 Fate::NestedNo { trait_: Some(tr), self_kind } => {
-                    format!("nested no ({} for {})", def_text(names, keys, tr), kind_text(names, keys, self_kind))
+                    format!(
+                        "nested no ({} for {})",
+                        def_text(names, keys, tr),
+                        kind_text(names, keys, self_kind)
+                    )
                 }
                 Fate::NestedNo { trait_: None, .. } => "nested no (a goal of no trait)".to_string(),
-                Fate::Held { certainty, constrains } => format!("held {certainty:?}{}", if constrains { ", binds" } else { "" }),
+                Fate::Held { certainty, constrains } => {
+                    format!("held {certainty:?}{}", if constrains { ", binds" } else { "" })
+                }
             };
             println!("  cand {:?} {:?} {what}: {fate}", c.choice.source, c.choice.rule);
         }
@@ -103,7 +121,13 @@ fn print_trace<'n>(names: &'n Names<'n>, keys: &Keys, t: &Trace) {
         }
     }
     for r in t.roots() {
-        println!("root: {} -> {}: {:?} ({:?})", args_text(names, keys, &r.before), args_text(names, keys, &r.after), r.answer, r.how);
+        println!(
+            "root: {} -> {}: {:?} ({:?})",
+            args_text(names, keys, &r.before),
+            args_text(names, keys, &r.after),
+            r.answer,
+            r.how
+        );
     }
     println!("rows past the trace's caps: {}", t.dropped());
 }
@@ -115,13 +139,23 @@ fn core_from_prim_alone_with_the_trace() {
     // 32 GiB of address space (committed only as used): the whole toolchain's names are solved
     // into this one frame, and a frame of the default reserve refused a block part-way
     // (2026-11-17: "the allocator refused 86016 bytes .. for `OriginRow`").
-    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()));
+    let frame: &'static blaze_ladder::front2::locals::LocalSources = std::boxed::Box::leak(
+        std::boxed::Box::new(blaze_ladder::front2::locals::LocalSources::default()),
+    );
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/probe/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("2024 is an edition");
-    let user = UserCrate { name: "probe", dir: "/probe/", root: "/probe/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "probe",
+        dir: "/probe/",
+        root: "/probe/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -135,22 +169,47 @@ fn core_from_prim_alone_with_the_trace() {
     let imp = names
         .items(core)
         .map(|(k, _, _)| k)
-        .find(|&k| names.item_text(k).is_some_and(|t| t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for ")) && t.text.contains("fn from_prim")))
+        .find(|&k| {
+            names.item_text(k).is_some_and(|t| {
+                t.impl_header.is_some_and(|h| h.contains("ErrorKind") && !h.contains(" for "))
+                    && t.text.contains("fn from_prim")
+            })
+        })
         .must("core's `impl ErrorKind` with `from_prim`");
-    store.ensure(&names, &mut front.keys, Want::Impl(imp)).unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
-    let k = front.keys.filed_member(checker_of(imp), MemberKind::Fn, "from_prim").must("`from_prim` filed as a member of `impl ErrorKind`");
-    let body = lower_member(&names, prepared, &mut front.keys, &mut store, k).unwrap_or_else(|e| panic!("lowering `from_prim`: {e}"));
+    store
+        .ensure(&names, &mut front.keys, Want::Impl(imp))
+        .unwrap_or_else(|e| panic!("the impl's head: {e:?}"));
+    let k = front
+        .keys
+        .filed_member(checker_of(imp), MemberKind::Fn, "from_prim")
+        .must("`from_prim` filed as a member of `impl ErrorKind`");
+    let body = lower_member(&names, prepared, &mut front.keys, &mut store, k)
+        .unwrap_or_else(|e| panic!("lowering `from_prim`: {e}"));
     let eq = front.index.lang("eq").must("core's `eq` lang item (`PartialEq`)");
-    store.trace = Some(TraceAsk { trait_: Def(checker_of(eq).0), self_kind: Some(TyKind::Uint(UintTy::U32)), goals: GOALS, cands: CANDS });
+    store.trace = Some(TraceAsk {
+        trait_: Def(checker_of(eq).0),
+        self_kind: Some(TyKind::Uint(UintTy::U32)),
+        goals: GOALS,
+        cands: CANDS,
+    });
     let view = body.lowered.view();
     let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `from_prim`: {e:?}"));
     let scope = body.scope(&spell);
     let outcome = {
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: Some((&mut consts, prepared)),
+        };
         match check_body(&mut records, &body, &scope) {
             Ok(done) if done.diags.is_empty() => "clean".to_string(),
             Ok(done) => {
-                let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                let d: Vec<String> =
+                    done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
                 format!("diags {d:?}")
             }
             Err(CheckFail::Diags { diags, .. }) => format!("diags {diags:?}"),
@@ -160,5 +219,8 @@ fn core_from_prim_alone_with_the_trace() {
     println!("from_prim: {outcome}");
     let trace = store.traced.take().must("the check ran a round with the trace on");
     print_trace(&names, &front.keys, &trace);
-    assert!(!trace.goals().is_empty() || !trace.roots().is_empty(), "the check asked no goal `u32: PartialEq<_>`: the trace saw nothing");
+    assert!(
+        !trace.goals().is_empty() || !trace.roots().is_empty(),
+        "the check asked no goal `u32: PartialEq<_>`: the trace saw nothing"
+    );
 }

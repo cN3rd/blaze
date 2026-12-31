@@ -334,7 +334,11 @@ pub fn restarts(log: &AskLog, order: Order) -> Restarts {
         Order::Pull => true,
         Order::Kind | Order::KindWithGoals => a.kind == RecordKind::Body,
     };
-    let mut r = Restarts { total_steps: u64::from(log.end_step), total_ns: log.end_ns, ..Restarts::default() };
+    let mut r = Restarts {
+        total_steps: u64::from(log.end_step),
+        total_ns: log.end_ns,
+        ..Restarts::default()
+    };
     // Restarts cannot miss in an already fetched prefix. Hints become available
     // only when a run stops, so defer inserting them until its first miss.
     let mut pending = log.asks.iter().enumerate();

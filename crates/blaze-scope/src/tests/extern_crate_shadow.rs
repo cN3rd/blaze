@@ -10,7 +10,11 @@ use super::entry::{Texts, resolved};
 use crate::names::Written;
 use crate::resolve::CrateInput;
 
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+const RUST: Implicit = Implicit {
+    std: StdIs::Rust,
+    prelude: Prelude::Rust(edition::Edition::Edition2021),
+    proc_macro: false,
+};
 
 fn crate_with_key(
     name: &'static str,
@@ -48,10 +52,8 @@ const EXT_FOO: &str = "#![no_core]
 pub struct Marker;
 ";
 
-static SELF_SHADOW_TEXTS: Texts = Texts(&[
-    &[("/user/lib.rs", SELF_SHADOW_USER)],
-    &[("/ext_foo/lib.rs", EXT_FOO)],
-]);
+static SELF_SHADOW_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", SELF_SHADOW_USER)], &[("/ext_foo/lib.rs", EXT_FOO)]]);
 
 /// `extern crate self as foo;` at the crate root shadows a `--extern foo` dependency of the same
 /// name in both `ItemKey` orders (`ext_root < self_root` and `self_root < ext_root`).
@@ -85,7 +87,11 @@ fn root_extern_crate_self_shadows_extern_prelude_in_both_key_orders() {
             );
         }
         let abs_direct = names
-            .item_at(self_root, Namespace::Types, Written { kind: PathKind::Abs, segments: &["foo", "Marker"] })
+            .item_at(
+                self_root,
+                Namespace::Types,
+                Written { kind: PathKind::Abs, segments: &["foo", "Marker"] },
+            )
             .unwrap_or_else(|e| panic!("`::foo::Marker`: {e}"));
         assert_eq!(abs_direct.krate, 0, "`::foo::Marker` must resolve to self");
     }
@@ -125,7 +131,11 @@ fn root_extern_crate_rename_shadows_extern_prelude_in_both_key_orders() {
         let user_root = names.root(0);
         let ext_root = names.root(1);
         let other_root = names.root(2);
-        assert_eq!(ext_root < other_root, expect_ext_less, "must exercise both ItemKey sort orders");
+        assert_eq!(
+            ext_root < other_root,
+            expect_ext_less,
+            "must exercise both ItemKey sort orders"
+        );
 
         let at = |segments: &'static [&'static str]| {
             names
@@ -162,10 +172,8 @@ pub mod sibling {
 }
 ";
 
-static NO_SHADOW_TEXTS: Texts = Texts(&[
-    &[("/user/lib.rs", NO_SHADOW_USER)],
-    &[("/ext_foo/lib.rs", EXT_FOO)],
-]);
+static NO_SHADOW_TEXTS: Texts =
+    Texts(&[&[("/user/lib.rs", NO_SHADOW_USER)], &[("/ext_foo/lib.rs", EXT_FOO)]]);
 
 /// Negative controls:
 /// - Without an explicit crate-root `extern crate`, `foo` resolves to `plan.extern_prelude` (the
@@ -188,10 +196,26 @@ fn without_root_extern_crate_or_in_submodule_extern_prelude_is_not_shadowed() {
         };
         assert_eq!(at(&["FromRootPlain"]).krate, 1, "root `foo` stays external dep");
         assert_eq!(at(&["FromRootAbs"]).krate, 1, "root `::foo` stays external dep");
-        assert_eq!(at(&["local_shadow", "LocalPlain"]).krate, 0, "submodule's own `extern crate self as foo;` binds locally");
-        assert_eq!(at(&["local_shadow", "LocalAbs"]).krate, 1, "`::foo` still uses crate-root extern prelude");
-        assert_eq!(at(&["sibling", "SiblingPlain"]).krate, 1, "sibling module's `foo` is not shadowed by another submodule's `extern crate`");
-        assert_eq!(at(&["sibling", "SiblingAbs"]).krate, 1, "sibling module's `::foo` is not shadowed");
+        assert_eq!(
+            at(&["local_shadow", "LocalPlain"]).krate,
+            0,
+            "submodule's own `extern crate self as foo;` binds locally"
+        );
+        assert_eq!(
+            at(&["local_shadow", "LocalAbs"]).krate,
+            1,
+            "`::foo` still uses crate-root extern prelude"
+        );
+        assert_eq!(
+            at(&["sibling", "SiblingPlain"]).krate,
+            1,
+            "sibling module's `foo` is not shadowed by another submodule's `extern crate`"
+        );
+        assert_eq!(
+            at(&["sibling", "SiblingAbs"]).krate,
+            1,
+            "sibling module's `::foo` is not shadowed"
+        );
     }
 }
 
@@ -229,7 +253,15 @@ fn duplicate_root_extern_crate_keeps_first_declaration_in_both_key_orders() {
                 .item_at(root, Namespace::Types, Written { kind: PathKind::Plain, segments })
                 .unwrap_or_else(|e| panic!("{segments:?}: {e}"))
         };
-        assert_eq!(at(&["sub", "FromSubPlain"]).krate, 0, "first root `extern crate` wins for plain path");
-        assert_eq!(at(&["sub", "FromSubAbs"]).krate, 0, "first root `extern crate` wins for `::foo` path");
+        assert_eq!(
+            at(&["sub", "FromSubPlain"]).krate,
+            0,
+            "first root `extern crate` wins for plain path"
+        );
+        assert_eq!(
+            at(&["sub", "FromSubAbs"]).krate,
+            0,
+            "first root `extern crate` wins for `::foo` path"
+        );
     }
 }

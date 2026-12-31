@@ -47,18 +47,27 @@ fn encode_frame(
     prev: Option<(u64, [u8; 32])>,
     rows: impl Iterator<Item = (Key, ExtentLoc)>,
 ) -> Result<Vec<u8>, StoreError> {
-    let invalid = || StoreError::Manifest { generation, what: "invalid extent directory frame", at: 0 };
+    let invalid =
+        || StoreError::Manifest { generation, what: "invalid extent directory frame", at: 0 };
     let mut out = vec![0; PREFIX];
     for (_, loc) in rows {
         out.extend_from_slice(&loc.segment_digest.0);
         // fits: the 4 GiB BLPS cap includes the index and footer after the payload.
         let Ok(offset) = u32::try_from(loc.payload_at) else {
-            return Err(StoreError::Manifest { generation, what: "extent payload offset exceeds u32", at: loc.payload_at });
+            return Err(StoreError::Manifest {
+                generation,
+                what: "extent payload offset exceeds u32",
+                at: loc.payload_at,
+            });
         };
         out.extend_from_slice(&offset.to_le_bytes());
         // fits: the record length includes this payload and is a u32.
         let Ok(len) = u32::try_from(loc.payload_len) else {
-            return Err(StoreError::Manifest { generation, what: "extent payload length exceeds u32", at: loc.payload_at });
+            return Err(StoreError::Manifest {
+                generation,
+                what: "extent payload length exceeds u32",
+                at: loc.payload_at,
+            });
         };
         out.extend_from_slice(&len.to_le_bytes());
         out.push(loc.spec.family.tag());
@@ -70,7 +79,8 @@ fn encode_frame(
     let (header, rest) = prefix.split_at_mut(MANIFEST_HEADER_LEN);
     let (contract, table) = rest.split_at_mut(CONTRACT);
     contract.get_mut(..8).ok_or_else(invalid)?.copy_from_slice(&EXTENT_DIR_TAG);
-    *contract.get_mut(8).ok_or_else(invalid)? = if checkpoint { FRAME_CHECKPOINT } else { FRAME_DELTA };
+    *contract.get_mut(8).ok_or_else(invalid)? =
+        if checkpoint { FRAME_CHECKPOINT } else { FRAME_DELTA };
     contract.get_mut(9..17).ok_or_else(invalid)?.copy_from_slice(&generation.to_le_bytes());
     contract.get_mut(17..49).ok_or_else(invalid)?.copy_from_slice(&checksum);
     if let Some((prev_gen, prev_checksum)) = prev {
@@ -79,16 +89,26 @@ fn encode_frame(
     }
     let extent = ExtentRef::new(ExtentKind::Metadata, 1, records);
     table.copy_from_slice(&ExtentEntry { extent, startup: false }.encode());
-    header.copy_from_slice(&UnifiedExtentManifest::encode(
-        ExtentManifestMode::InlineStream, ManifestRole::StoreBundle, contract, table,
-    ).map_err(|why| {
-        let what = super::extent::manifest_problem(why);
-        StoreError::Manifest { generation, what, at: 0 }
-    })?);
+    header.copy_from_slice(
+        &UnifiedExtentManifest::encode(
+            ExtentManifestMode::InlineStream,
+            ManifestRole::StoreBundle,
+            contract,
+            table,
+        )
+        .map_err(|why| {
+            let what = super::extent::manifest_problem(why);
+            StoreError::Manifest { generation, what, at: 0 }
+        })?,
+    );
     Ok(out)
 }
 
-pub(super) fn try_encode(generation: u64, checksum: [u8; 32], rows: impl Iterator<Item = (Key, ExtentLoc)>) -> Result<Vec<u8>, StoreError> {
+pub(super) fn try_encode(
+    generation: u64,
+    checksum: [u8; 32],
+    rows: impl Iterator<Item = (Key, ExtentLoc)>,
+) -> Result<Vec<u8>, StoreError> {
     encode_frame(true, generation, checksum, None, rows)
 }
 
@@ -102,7 +122,11 @@ pub(super) fn try_encode_delta(
 }
 
 #[cfg(test)]
-pub(super) fn encode(generation: u64, checksum: [u8; 32], rows: impl Iterator<Item = (Key, ExtentLoc)>) -> Vec<u8> {
+pub(super) fn encode(
+    generation: u64,
+    checksum: [u8; 32],
+    rows: impl Iterator<Item = (Key, ExtentLoc)>,
+) -> Vec<u8> {
     crate::must_ok(try_encode(generation, checksum, rows), "valid checkpoint fixture")
 }
 
@@ -169,8 +193,11 @@ impl<'a> Frame<'a> {
 
     fn authenticated_head(&self) -> Option<FrameHead> {
         let Ok(view) = UnifiedExtentManifest::decode(self.prefix) else { return None };
-        if view.header.mode != ExtentManifestMode::InlineStream || view.header.role != ManifestRole::StoreBundle
-            || view.header.count != 1 || view.contract.len() != CONTRACT || view.contract.get(..8)? != EXTENT_DIR_TAG
+        if view.header.mode != ExtentManifestMode::InlineStream
+            || view.header.role != ManifestRole::StoreBundle
+            || view.header.count != 1
+            || view.contract.len() != CONTRACT
+            || view.contract.get(..8)? != EXTENT_DIR_TAG
         {
             return None;
         }
@@ -229,7 +256,10 @@ fn replay_inner(
                     // A delta tail reload MUST start with a delta frame cryptographically
                     // bound to the caller's exact previous head; a concurrent same-size
                     // checkpoint or unlinked frame forces a full replay from byte 0.
-                    if binding.checkpoint || binding.prev != Some(prev) || binding.generation <= prev.0 {
+                    if binding.checkpoint
+                        || binding.prev != Some(prev)
+                        || binding.generation <= prev.0
+                    {
                         return false;
                     }
                 } else if binding.prev.is_some() {
@@ -274,7 +304,12 @@ fn replay_inner(
 
 /// A torn tail must leave the caller's directory untouched. Check the entire
 /// immutable mapping before iterating the rows a second time without hashing it.
-pub(super) fn replay(bytes: &[u8], generation: u64, checksum: [u8; 32], visit: impl FnMut(Key, ExtentLoc)) -> bool {
+pub(super) fn replay(
+    bytes: &[u8],
+    generation: u64,
+    checksum: [u8; 32],
+    visit: impl FnMut(Key, ExtentLoc),
+) -> bool {
     replay_inner(bytes, None, generation, checksum, visit)
 }
 
@@ -314,7 +349,9 @@ fn a_bad_log_never_visits_even_a_whole_first_frame() {
     let mut seen = None;
     assert!(replay(&log, 2, [2; 32], |k, l| seen = Some((k, l))));
     assert_eq!(seen, Some((key, loc)));
-    let reject = |_: Key, _: ExtentLoc| -> () { panic!("visited a location from a stale or torn directory") };
+    let reject = |_: Key, _: ExtentLoc| -> () {
+        panic!("visited a location from a stale or torn directory")
+    };
     assert!(!replay(&log, 1, [2; 32], reject));
     assert!(!replay(&log, 2, [1; 32], reject));
     for stale in [2, 3] {
@@ -385,6 +422,9 @@ fn delta_replay_rejects_concurrent_same_size_checkpoint_and_unlinked_tail() {
     // Legitimate chained delta from (1, [1; 32]) -> (2, [2; 32]) succeeds on delta fast path.
     let delta = encode_delta(2, [2; 32], Some((1, [1; 32])), core::iter::once((k2, l2)));
     let mut expected = Some((k2, l2));
-    assert!(replay_delta(&delta, (1, [1; 32]), 2, [2; 32], |k, l| assert_eq!(expected.take(), Some((k, l)))));
+    assert!(replay_delta(&delta, (1, [1; 32]), 2, [2; 32], |k, l| assert_eq!(
+        expected.take(),
+        Some((k, l))
+    )));
     assert_eq!(expected, None);
 }

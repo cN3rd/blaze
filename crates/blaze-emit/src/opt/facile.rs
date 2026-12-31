@@ -27,8 +27,8 @@
 use blaze_tier::{Machine, Os};
 
 use super::mfunc::{
-    AddrMode, FpAluOp, LogicalKind, MBlock, MCond, MFunc, MInstFlags, MOp, MReg, NO_VFLAG,
-    PReg, VecAluOp,
+    AddrMode, FpAluOp, LogicalKind, MBlock, MCond, MFunc, MInstFlags, MOp, MReg, NO_VFLAG, PReg,
+    VecAluOp,
 };
 
 /// Maximum instructions in a model slice or scheduling window.
@@ -364,9 +364,10 @@ impl FacileTarget {
     /// Bitmask of port groups whose capacity is strictly positive.
     #[inline]
     fn active_port_mask(self) -> u8 {
-        self.port_caps.iter().enumerate().fold(0, |mask, (g, &cap)| {
-            mask | (u8::from(cap != 0) << g)
-        })
+        self.port_caps
+            .iter()
+            .enumerate()
+            .fold(0, |mask, (g, &cap)| mask | (u8::from(cap != 0) << g))
     }
 
     /// Maps a [`TargetModel`] to its calibrated [`FacileTarget`].
@@ -600,7 +601,14 @@ impl RegEffects {
     };
 
     #[inline]
-    fn add_reg(reg: MReg, gpr: &mut u32, fp: &mut u32, flags: &mut bool, ids: &mut [u32], len: &mut u8) {
+    fn add_reg(
+        reg: MReg,
+        gpr: &mut u32,
+        fp: &mut u32,
+        flags: &mut bool,
+        ids: &mut [u32],
+        len: &mut u8,
+    ) {
         match reg {
             MReg::P(PReg::Gpr(r)) if r <= 30 => *gpr |= 1u32 << r,
             MReg::P(PReg::Sp) => *gpr |= 1u32 << 31,
@@ -623,16 +631,24 @@ impl RegEffects {
     #[inline]
     fn add_def(&mut self, reg: MReg) {
         Self::add_reg(
-            reg, &mut self.phys_gpr_defs, &mut self.phys_fp_defs, &mut self.writes_flags,
-            &mut self.vreg_defs, &mut self.vreg_def_len,
+            reg,
+            &mut self.phys_gpr_defs,
+            &mut self.phys_fp_defs,
+            &mut self.writes_flags,
+            &mut self.vreg_defs,
+            &mut self.vreg_def_len,
         );
     }
 
     #[inline]
     pub(super) fn add_use(&mut self, reg: MReg) {
         Self::add_reg(
-            reg, &mut self.phys_gpr_uses, &mut self.phys_fp_uses, &mut self.reads_flags,
-            &mut self.vreg_uses, &mut self.vreg_use_len,
+            reg,
+            &mut self.phys_gpr_uses,
+            &mut self.phys_fp_uses,
+            &mut self.reads_flags,
+            &mut self.vreg_uses,
+            &mut self.vreg_use_len,
         );
     }
 
@@ -691,7 +707,12 @@ pub(super) enum OpClass {
     ParallelCopy,
 }
 
-pub(super) fn classify_op(op: MOp, vflag_def: u32, vflag_use: u32, info: &mut RegEffects) -> OpClass {
+pub(super) fn classify_op(
+    op: MOp,
+    vflag_def: u32,
+    vflag_use: u32,
+    info: &mut RegEffects,
+) -> OpClass {
     info.writes_flags = op.writes_flags() || vflag_def != NO_VFLAG;
     info.reads_flags = op.reads_flags() || vflag_use != NO_VFLAG;
     match op {
@@ -709,7 +730,8 @@ pub(super) fn classify_op(op: MOp, vflag_def: u32, vflag_use: u32, info: &mut Re
             info.add_use(rn);
             if dst == rn {
                 let delta = if shift12 { i32::from(imm12) << 12 } else { i32::from(imm12) };
-                let delta = if matches!(op, MOp::SubImm { .. }) { delta.saturating_neg() } else { delta };
+                let delta =
+                    if matches!(op, MOp::SubImm { .. }) { delta.saturating_neg() } else { delta };
                 OpClass::Step { reg: dst, delta }
             } else {
                 OpClass::Alu
@@ -757,9 +779,7 @@ pub(super) fn classify_op(op: MOp, vflag_def: u32, vflag_use: u32, info: &mut Re
             info.add_use(rm);
             OpClass::Alu
         }
-        MOp::Mul { dst, rn, rm, .. }
-        | MOp::Umulh { dst, rn, rm }
-        | MOp::Smulh { dst, rn, rm } => {
+        MOp::Mul { dst, rn, rm, .. } | MOp::Umulh { dst, rn, rm } | MOp::Smulh { dst, rn, rm } => {
             info.add_def(dst);
             info.add_use(rn);
             info.add_use(rm);
@@ -816,7 +836,11 @@ pub(super) fn classify_op(op: MOp, vflag_def: u32, vflag_use: u32, info: &mut Re
                 info.add_def(base);
             }
             OpClass::LoadPair {
-                base, off, post_idx, pre_idx, bytes: size.byte_size().saturating_mul(2),
+                base,
+                off,
+                post_idx,
+                pre_idx,
+                bytes: size.byte_size().saturating_mul(2),
             }
         }
         MOp::Stp { src0, src1, base, off, size, post_idx, pre_idx } => {
@@ -827,7 +851,11 @@ pub(super) fn classify_op(op: MOp, vflag_def: u32, vflag_use: u32, info: &mut Re
                 info.add_def(base);
             }
             OpClass::StorePair {
-                base, off, post_idx, pre_idx, bytes: size.byte_size().saturating_mul(2),
+                base,
+                off,
+                post_idx,
+                pre_idx,
+                bytes: size.byte_size().saturating_mul(2),
             }
         }
         MOp::FpAlu { op: fp_op, dst, rn, rm, ra, .. } => {
@@ -947,8 +975,13 @@ pub(super) fn classify_op(op: MOp, vflag_def: u32, vflag_use: u32, info: &mut Re
             info.add_def(status);
             OpClass::ExclusiveStore { base, bytes: size.byte_size() }
         }
-        MOp::Bl | MOp::BExt | MOp::B { .. } | MOp::BCond { .. } | MOp::Ret
-        | MOp::Brk { .. } | MOp::Udf => OpClass::Branch,
+        MOp::Bl
+        | MOp::BExt
+        | MOp::B { .. }
+        | MOp::BCond { .. }
+        | MOp::Ret
+        | MOp::Brk { .. }
+        | MOp::Udf => OpClass::Branch,
         MOp::Nop => OpClass::Nop,
         MOp::ParallelCopy { .. } => OpClass::ParallelCopy,
     }
@@ -982,11 +1015,7 @@ pub(super) fn is_cmp_br_fusible(op: &MOp) -> bool {
 /// Returns the tested register if `op` is `Cbz` or `Cbnz`.
 #[inline]
 pub(super) fn cbz_tested_reg(op: &MOp) -> Option<MReg> {
-    if let MOp::Cbz { rt, .. } | MOp::Cbnz { rt, .. } = *op {
-        Some(rt)
-    } else {
-        None
-    }
+    if let MOp::Cbz { rt, .. } | MOp::Cbnz { rt, .. } = *op { Some(rt) } else { None }
 }
 
 /// Returns `true` if `op` (`and` or `ubfm`) macro-op fuses with an adjacent `Cbz`/`Cbnz` testing `rt`.
@@ -1008,13 +1037,7 @@ struct MemAccess {
 }
 
 impl MemAccess {
-    const NONE: Self = Self {
-        is_load: false,
-        is_store: false,
-        base: None,
-        off: None,
-        bytes: 0,
-    };
+    const NONE: Self = Self { is_load: false, is_store: false, base: None, off: None, bytes: 0 };
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -1182,7 +1205,11 @@ fn classify_facile_op(
                 info.stride_update = Some((base, i32::from(off)));
             }
             info.mem = MemAccess {
-                is_load, is_store: !is_load, base: Some(base), off: Some(eff_off), bytes,
+                is_load,
+                is_store: !is_load,
+                base: Some(base),
+                off: Some(eff_off),
+                bytes,
             };
             let ops = if bytes >= 32 { 2 } else { 1 };
             info.issue_uops = ops;
@@ -1204,9 +1231,8 @@ fn classify_facile_op(
             (PORT_MASK_STORE, lat)
         }
         OpClass::AtomicRmw { base, bytes } => {
-            info.mem = MemAccess {
-                is_load: true, is_store: true, base: Some(base), off: Some(0), bytes,
-            };
+            info.mem =
+                MemAccess { is_load: true, is_store: true, base: Some(base), off: Some(0), bytes };
             (PORT_MASK_MEM, load_lat.saturating_add(2))
         }
     };
@@ -1421,9 +1447,7 @@ fn analyze_indexed_ops(
     is_loop: bool,
     target: FacileTarget,
 ) -> FacileCostVector {
-    (|| {
-        analyze_graph(func, inst_indices, is_loop, target)
-    })().unwrap_or(FacileCostVector {
+    (|| analyze_graph(func, inst_indices, is_loop, target))().unwrap_or(FacileCostVector {
         // Reserve saturated costs for an inconsistent internal graph. The
         // Pareto gate rejects this value for either side of a comparison.
         t_loop_millicycles: u32::MAX,
@@ -1528,18 +1552,21 @@ fn analyze_graph(
 
     // Parallel copies bypass the four-use/three-def RegEffects limit. Size
     // the sweep for both operands of every pair, including repeated sources.
-    let capacity = infos.get(..n)?.iter().zip(ops.get(..n)?).map(|(ci, &op)| {
-        ci.regs.vreg_uses_slice().len() + ci.regs.vreg_defs_slice().len()
-            + 2 * copy_operands(func, op).len()
-    }).sum::<usize>();
+    let capacity = infos
+        .get(..n)?
+        .iter()
+        .zip(ops.get(..n)?)
+        .map(|(ci, &op)| {
+            ci.regs.vreg_uses_slice().len()
+                + ci.regs.vreg_defs_slice().len()
+                + 2 * copy_operands(func, op).len()
+        })
+        .sum::<usize>();
     let mut stack_events = [(0u32, 0u8, false); 7 * FACILE_MAX_INSTS];
     let overflow_len = if capacity > stack_events.len() { capacity } else { 0 };
     let mut overflow = ::alloc::vec![(0u32, 0u8, false); overflow_len];
-    let events = if overflow_len == 0 {
-        stack_events.get_mut(..capacity)?
-    } else {
-        overflow.as_mut_slice()
-    };
+    let events =
+        if overflow_len == 0 { stack_events.get_mut(..capacity)? } else { overflow.as_mut_slice() };
     let mut count = 0usize;
     for (i, ci) in infos.iter_mut().take(n).enumerate() {
         let Ok(pos) = u8::try_from(i) else { return None }; // At most 128 instructions per window.
@@ -1660,7 +1687,9 @@ fn analyze_graph(
                 let u = if step < v { v - 1 - step } else { n - 1 - (step - v) };
                 let ci = infos.get(u).copied()?;
                 if let Some(base) = iv.mem.base {
-                    if matches!(ops.get(u).copied()?, MOp::ParallelCopy { .. }) && matches!(base, MReg::V(_)) {
+                    if matches!(ops.get(u).copied()?, MOp::ParallelCopy { .. })
+                        && matches!(base, MReg::V(_))
+                    {
                         delta = None;
                     }
                     delta = delta.and_then(|d| base_delta(ci, base, d));
@@ -1670,7 +1699,12 @@ fn analyze_graph(
                 }
                 if ci.mem.base == iv.mem.base {
                     if let (Some(so), Some(lo), Some(d)) = (ci.mem.off, iv.mem.off, delta) {
-                        if !intervals_overlap(i64::from(so), ci.mem.bytes, i64::from(lo) + d, iv.mem.bytes) {
+                        if !intervals_overlap(
+                            i64::from(so),
+                            ci.mem.bytes,
+                            i64::from(lo) + d,
+                            iv.mem.bytes,
+                        ) {
                             continue;
                         }
                     }
@@ -1780,7 +1814,10 @@ fn analyze_graph(
                     let end = events.partition_point(|&(id, pos, _)| {
                         id < vs.0 || (id == vs.0 && usize::from(pos) < p_idx)
                     });
-                    let producer = events.get(..end)?.iter().rev()
+                    let producer = events
+                        .get(..end)?
+                        .iter()
+                        .rev()
                         .take_while(|event| event.0 == vs.0)
                         .find(|event| event.2);
                     if let Some(&(_, pos, _)) = producer {
@@ -1813,7 +1850,8 @@ fn analyze_graph(
             // A register-only backedge costs its producer's latency (at least one).
             for u in 0..n {
                 if d1_reg_succs.get(u).copied()? != 0 {
-                    let path = crit_start.get(u).copied()? + u32::from(infos.get(u).copied()?.lat.max(1));
+                    let path =
+                        crit_start.get(u).copied()? + u32::from(infos.get(u).copied()?.lat.max(1));
                     rec_mii_reg_mc = rec_mii_reg_mc.max(path * 1000);
                 }
             }
@@ -1863,7 +1901,8 @@ fn analyze_graph(
                     while rmask != 0 {
                         let v = rmask.trailing_zeros() as usize;
                         rmask &= rmask - 1;
-                        let edge_w = if v == u + 1 && fused_zero_edge.get(v).copied()? { 0 } else { u_lat };
+                        let edge_w =
+                            if v == u + 1 && fused_zero_edge.get(v).copied()? { 0 } else { u_lat };
                         if dr >= 0 {
                             let cand = dr.saturating_add(edge_w);
                             let best = dist_reg.get_mut(v)?;
@@ -2012,14 +2051,18 @@ pub fn analyze_window_with_order(
 
     for &local in order.iter().take(body_len) {
         let g = w_start.saturating_add(local);
-        if g < n_ops && let Some(slot) = slots.next() {
+        if g < n_ops
+            && let Some(slot) = slots.next()
+        {
             *slot = g;
             count += 1;
         }
     }
     if include_tail_branch {
         let tail = w_start.saturating_add(order.len());
-        if tail < n_ops && let Some(slot) = slots.next() {
+        if tail < n_ops
+            && let Some(slot) = slots.next()
+        {
             *slot = tail;
             count += 1;
         }
@@ -2045,13 +2088,8 @@ mod tests {
         MemSize, PReg,
     };
 
-
     fn new_post_ra() -> MFunc {
-        MFunc::new(MFuncOpts {
-            os: Os::MacOs,
-            is_ssa: false,
-            ret_live_gprs: DEFAULT_RET_LIVE_GPRS,
-        })
+        MFunc::new(MFuncOpts { os: Os::MacOs, is_ssa: false, ret_live_gprs: DEFAULT_RET_LIVE_GPRS })
     }
 
     #[test]
@@ -2116,10 +2154,8 @@ mod tests {
                 MInstFlags::NONE,
             );
             f.set_vflag_def(i_subs, 0);
-            let i_br = f.push_inst(
-                MOp::BCond { cond: MCond::Ne, target: b },
-                MInstFlags::TERMINATOR,
-            );
+            let i_br =
+                f.push_inst(MOp::BCond { cond: MCond::Ne, target: b }, MInstFlags::TERMINATOR);
             f.set_vflag_use(i_br, 0);
             f.end_block(b);
 
@@ -2164,10 +2200,8 @@ mod tests {
                 MInstFlags::NONE,
             );
             f.set_vflag_def(i_subs, 0);
-            let i_br = f.push_inst(
-                MOp::BCond { cond: MCond::Ne, target: b },
-                MInstFlags::TERMINATOR,
-            );
+            let i_br =
+                f.push_inst(MOp::BCond { cond: MCond::Ne, target: b }, MInstFlags::TERMINATOR);
             f.set_vflag_use(i_br, 0);
             f.end_block(b);
 
@@ -2222,10 +2256,8 @@ mod tests {
                 MInstFlags::NONE,
             );
             f.set_vflag_def(i_subs, 0);
-            let i_br = f.push_inst(
-                MOp::BCond { cond: MCond::Ne, target: b },
-                MInstFlags::TERMINATOR,
-            );
+            let i_br =
+                f.push_inst(MOp::BCond { cond: MCond::Ne, target: b }, MInstFlags::TERMINATOR);
             f.set_vflag_use(i_br, 0);
             f.end_block(b);
 
@@ -2257,10 +2289,7 @@ mod tests {
                 f.push_inst(
                     MOp::Ldr {
                         dst: MReg::gpr(k + 10),
-                        addr: AddrMode::BaseOff {
-                            base: MReg::p(PReg::X1),
-                            off: i32::from(k) * 8,
-                        },
+                        addr: AddrMode::BaseOff { base: MReg::p(PReg::X1), off: i32::from(k) * 8 },
                         size: MemSize::X64,
                         signed: false,
                     },
@@ -2271,10 +2300,7 @@ mod tests {
                 f.push_inst(
                     MOp::Str {
                         src: MReg::p(PReg::X3),
-                        addr: AddrMode::BaseOff {
-                            base: MReg::p(PReg::X2),
-                            off: i32::from(k) * 8,
-                        },
+                        addr: AddrMode::BaseOff { base: MReg::p(PReg::X2), off: i32::from(k) * 8 },
                         size: MemSize::X64,
                     },
                     MInstFlags::MEM_WRITE,
@@ -2305,10 +2331,8 @@ mod tests {
                 MInstFlags::NONE,
             );
             f.set_vflag_def(i_subs, 0);
-            let i_br = f.push_inst(
-                MOp::BCond { cond: MCond::Ne, target: b },
-                MInstFlags::TERMINATOR,
-            );
+            let i_br =
+                f.push_inst(MOp::BCond { cond: MCond::Ne, target: b }, MInstFlags::TERMINATOR);
             f.set_vflag_use(i_br, 0);
             f.end_block(b);
 
@@ -2342,10 +2366,7 @@ mod tests {
             MInstFlags::NONE,
         );
         f.set_vflag_def(i_subs, 0);
-        let i_br = f.push_inst(
-            MOp::BCond { cond: MCond::Ne, target: b },
-            MInstFlags::TERMINATOR,
-        );
+        let i_br = f.push_inst(MOp::BCond { cond: MCond::Ne, target: b }, MInstFlags::TERMINATOR);
         f.set_vflag_use(i_br, 0);
         f.end_block(b);
 
@@ -2373,16 +2394,9 @@ mod tests {
             code_bytes: 36,
             binding_bottleneck: FacileBottleneck::Ports,
         };
-        assert_eq!(
-            pareto_strictly_better(base, strict_win, true),
-            ParetoVerdict::StrictlyBetter
-        );
+        assert_eq!(pareto_strictly_better(base, strict_win, true), ParetoVerdict::StrictlyBetter);
 
-        let uop_bloat = FacileCostVector {
-            t_loop_millicycles: 2000,
-            fused_uops: 11,
-            ..base
-        };
+        let uop_bloat = FacileCostVector { t_loop_millicycles: 2000, fused_uops: 11, ..base };
         assert_eq!(
             pareto_strictly_better(base, uop_bloat, true),
             ParetoVerdict::Rejected(ParetoRejectReason::FusedUopsRegressed {
@@ -2391,11 +2405,7 @@ mod tests {
             })
         );
 
-        let reg_bloat = FacileCostVector {
-            t_loop_millicycles: 2000,
-            peak_regs: 14,
-            ..base
-        };
+        let reg_bloat = FacileCostVector { t_loop_millicycles: 2000, peak_regs: 14, ..base };
         assert_eq!(
             pareto_strictly_better(base, reg_bloat, true),
             ParetoVerdict::Rejected(ParetoRejectReason::PeakRegsRegressed {

@@ -27,7 +27,10 @@ impl NameIndex {
         let sorted = self.sorted.call_once(|| {
             let mut rows: Vec<_> = (0..self.keys.len()).collect();
             rows.sort_unstable_by(|&a, &b| self.keys[a].as_bytes().cmp(self.keys[b].as_bytes()));
-            assert!(rows.windows(2).all(|pair| self.keys[pair[0]] != self.keys[pair[1]]), "duplicate lint name");
+            assert!(
+                rows.windows(2).all(|pair| self.keys[pair[0]] != self.keys[pair[1]]),
+                "duplicate lint name"
+            );
             rows
         });
         let at = sorted.binary_search_by(|&row| self.keys[row].as_bytes().cmp(name)).ok()?;
@@ -40,10 +43,14 @@ impl NameIndex {
 }
 
 const fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() { return false; }
+    if a.len() != b.len() {
+        return false;
+    }
     let mut at = 0;
     while at < a.len() {
-        if a[at] != b[at] { return false; }
+        if a[at] != b[at] {
+            return false;
+        }
         at += 1;
     }
     true

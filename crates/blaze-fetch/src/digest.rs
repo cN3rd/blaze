@@ -226,7 +226,6 @@ impl core::str::FromStr for Digest {
     }
 }
 
-
 /// `bytes` as lower-case hex in an inline string of `N` digits; every caller passes at most
 /// `N / 2` bytes (a digest's length), so it always fits.
 pub(crate) fn hex_inline<const N: usize>(bytes: &[u8]) -> ArrayString<N> {

@@ -4,7 +4,6 @@
 //! command unless [`Spawns::CMode`]. A proc macro's grants and a build script's are the two
 //! constructors of the one type ([`Grants::proc_macro`], [`Grants::build_script`]).
 
-
 use blaze_roots::{Mounts, Roots};
 
 /// The call's key: the expansion's or script's base key, computed before the run by the code
@@ -123,8 +122,14 @@ pub struct OutputCaps {
 }
 
 impl OutputCaps {
-    pub const MACRO: OutputCaps = OutputCaps { most_out: 1 << 28, most_log: 64 << 10, most_files: 0, most_file_bytes: 0 };
-    pub const SCRIPT: OutputCaps = OutputCaps { most_out: 16 << 20, most_log: 64 << 10, most_files: 4096, most_file_bytes: 64 << 20 };
+    pub const MACRO: OutputCaps =
+        OutputCaps { most_out: 1 << 28, most_log: 64 << 10, most_files: 0, most_file_bytes: 0 };
+    pub const SCRIPT: OutputCaps = OutputCaps {
+        most_out: 16 << 20,
+        most_log: 64 << 10,
+        most_files: 4096,
+        most_file_bytes: 64 << 20,
+    };
 }
 
 /// What the run is.
@@ -269,7 +274,11 @@ impl<'g> Grants<'g> {
     }
 }
 
-fn check_inputs(env: &[EnvGrant<'_>], roots: Roots<'_>, mounts: Mounts<'_>) -> Result<(), GrantsError> {
+fn check_inputs(
+    env: &[EnvGrant<'_>],
+    roots: Roots<'_>,
+    mounts: Mounts<'_>,
+) -> Result<(), GrantsError> {
     for (at, grant) in env.iter().enumerate() {
         if grant.name.is_empty() || grant.name.contains(&b'=') || grant.name.contains(&0) {
             return Err(GrantsError::EnvName { at });
@@ -289,7 +298,8 @@ fn check_inputs(env: &[EnvGrant<'_>], roots: Roots<'_>, mounts: Mounts<'_>) -> R
     // Mounts::new checks cwd inside its loop, which an empty table skips.
     if let ([], Some(cwd)) = (mounts.mounts(), mounts.cwd()) {
         let relative = cwd.strip_prefix(b"/").ok_or(GrantsError::InvalidCwd)?;
-        blaze_roots::RelPath::from_bytes(relative, u32::MAX).map_err(|_| GrantsError::InvalidCwd)?;
+        blaze_roots::RelPath::from_bytes(relative, u32::MAX)
+            .map_err(|_| GrantsError::InvalidCwd)?;
     }
     Ok(())
 }
@@ -303,9 +313,17 @@ mod tests {
     fn grants_validate_mounts_against_the_actual_roots() {
         let larger = Roots::new(&[Root { name: "out", kind: RootKind::Output }]).unwrap();
         let roots = Roots::new(&[]).unwrap();
-        let mounts = Mounts::new(&[Mount { spelling: b"/out", root: RootId(0) }], None, &larger).unwrap();
+        let mounts =
+            Mounts::new(&[Mount { spelling: b"/out", root: RootId(0) }], None, &larger).unwrap();
         let result = Grants::proc_macro(ProcMacroOpts {
-            key: CallKey([0; 32]), name: b"m", input: b"", attr: None, roots, mounts, env: &[], ..
+            key: CallKey([0; 32]),
+            name: b"m",
+            input: b"",
+            attr: None,
+            roots,
+            mounts,
+            env: &[],
+            ..
         });
         assert_eq!(result, Err(GrantsError::NoMountRoot { at: 0, root: RootId(0) }));
     }
@@ -313,13 +331,33 @@ mod tests {
     #[test]
     fn unmounted_working_directory_still_requires_a_canonical_spelling() {
         let roots = Roots::new(&[Root { name: "out", kind: RootKind::Output }]).unwrap();
-        for cwd in [&b"relative"[..], b"/.", b"//", b"/a/", b"/a/../b", b"/a\0", b"/\xff", b"/", b"/unmounted"] {
+        for cwd in [
+            &b"relative"[..],
+            b"/.",
+            b"//",
+            b"/a/",
+            b"/a/../b",
+            b"/a\0",
+            b"/\xff",
+            b"/",
+            b"/unmounted",
+        ] {
             if cwd == b"/" || cwd == b"/unmounted" {
                 let mounts = Mounts::new(&[], Some(cwd), &roots).unwrap();
-                let grant = Grants::build_script(BuildScriptOpts { key: CallKey([0; 32]), roots, mounts, env: &[], .. }).unwrap();
+                let grant = Grants::build_script(BuildScriptOpts {
+                    key: CallKey([0; 32]),
+                    roots,
+                    mounts,
+                    env: &[],
+                    ..
+                })
+                .unwrap();
                 assert_eq!(grant.mounts.cwd(), Some(cwd));
             } else {
-                assert_eq!(Mounts::new(&[], Some(cwd), &roots), Err(blaze_roots::MountsError::Spelling { at: 0 }));
+                assert_eq!(
+                    Mounts::new(&[], Some(cwd), &roots),
+                    Err(blaze_roots::MountsError::Spelling { at: 0 })
+                );
             }
         }
     }

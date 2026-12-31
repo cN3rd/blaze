@@ -17,9 +17,9 @@
 //! `StalledDecision`; suite/coroutine/stalled.rs `a_stalled_finding_chains_on_the_exact_interior`).
 //! The record's stalled row carries none: the superset's chain is not the exact one's.
 
-use std::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use super::{Items, world};
 use crate::body::Capture;
@@ -70,11 +70,17 @@ fn shown(fx: &Fx, c: &crate::columns::Checked<'_>, g: Option<UnmetGoal>) -> Stri
 #[test]
 fn a_moved_rc_chains_root_slot_clause_to_no_impl() {
     let (fx, fut, c) = moved_into_spawn("make_rc");
-    assert_eq!(c.diags.iter().map(|d| d.code).collect::<Vec<_>>(), std::vec![DiagCode::Unsatisfied], "{:?}", c.diags);
+    assert_eq!(
+        c.diags.iter().map(|d| d.code).collect::<Vec<_>>(),
+        std::vec![DiagCode::Unsatisfied],
+        "{:?}",
+        c.diags
+    );
     let d = c.diags[0];
     let why = d.why.expect("the finding carries the solver's chain");
     let steps: &[WhyStep] = c.why_of(why).expect("the chain's rows in the record");
-    let said: Vec<(WhyReached, String)> = steps.iter().map(|s| (s.reached, shown(&fx, &c, s.goal))).collect();
+    let said: Vec<(WhyReached, String)> =
+        steps.iter().map(|s| (s.reached, shown(&fx, &c, s.goal))).collect();
     assert_eq!(steps.len(), 3, "{said:?}");
     assert_eq!(steps[0].reached, WhyReached::Root, "{said:?}");
     assert!(said[0].1.ends_with(": Send"), "the root is the future's `Send`: {said:?}");
@@ -88,7 +94,9 @@ fn a_moved_rc_chains_root_slot_clause_to_no_impl() {
     assert_eq!(said[2].1, "Rc: Never", "{said:?}");
     assert_eq!(why.leaf, WhyLeaf::NoImpl, "no impl of `Never` names `Rc`: {said:?}");
     // The finding's leaf (what a person fixes) is the chain's last goal.
-    let Some(Because::Unmet { leaf, .. }) = d.because else { panic!("an unmet goal's finding: {d:?}") };
+    let Some(Because::Unmet { leaf, .. }) = d.because else {
+        panic!("an unmet goal's finding: {d:?}")
+    };
     assert_eq!(leaf, steps[2].goal, "{said:?}");
 }
 
@@ -123,10 +131,18 @@ fn a_moved_parameter_chains_to_its_own_send() {
     assert_eq!(c.diags.len(), 1, "{:?}", c.diags);
     let why = c.diags[0].why.expect("the finding carries the solver's chain");
     let steps = c.why_of(why).expect("the chain's rows in the record");
-    let said: Vec<(WhyReached, String)> = steps.iter().map(|s| (s.reached, shown(&fx, &c, s.goal))).collect();
+    let said: Vec<(WhyReached, String)> =
+        steps.iter().map(|s| (s.reached, shown(&fx, &c, s.goal))).collect();
     assert_eq!(steps.len(), 2, "{said:?}");
-    assert!(matches!(steps[1].reached, WhyReached::CoroutineSlot { coroutine: WhyDef::Expr(e), .. } if e == fut), "{said:?}");
+    assert!(
+        matches!(steps[1].reached, WhyReached::CoroutineSlot { coroutine: WhyDef::Expr(e), .. } if e == fut),
+        "{said:?}"
+    );
     assert_eq!(said[1].1, "P0: Send", "{said:?}");
     // No impl of `Send` is for a parameter: none at all, or only impls for other types.
-    assert!(matches!(why.leaf, WhyLeaf::NoImpl | WhyLeaf::Refused { .. }), "{:?} {said:?}", why.leaf);
+    assert!(
+        matches!(why.leaf, WhyLeaf::NoImpl | WhyLeaf::Refused { .. }),
+        "{:?} {said:?}",
+        why.leaf
+    );
 }

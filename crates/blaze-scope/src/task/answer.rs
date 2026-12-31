@@ -1,11 +1,9 @@
 //! Replay of name reads against dependency records.
 
-
-use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use alloc::vec::Vec;
+use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 use blaze_surface::{
-    BindingState, Def, DefKind, Globs, Namespace, Origin, Visibility,
-    globs_digest, textual_digest,
+    BindingState, Def, DefKind, Globs, Namespace, Origin, Visibility, globs_digest, textual_digest,
 };
 
 use crate::facts::Name;
@@ -69,12 +67,16 @@ pub fn answer<N: Name, R: Records<N>>(
     let own = match records.held(read.module()) {
         Held::Scope { scope, krate, chain } => match read {
             Read::Name { ns, name, .. } => Own::Name(NameAnswer::from(scope.get(ns, name))),
-            Read::Globs { module } => { globs(scope.globs(), krate, chain, module) },
-            Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest(scope.textual())),
+            Read::Globs { module } => globs(scope.globs(), krate, chain, module),
+            Read::TextualEntry { .. } | Read::TextualOut { .. } => {
+                Own::Digest(textual_digest(scope.textual()))
+            }
         },
         Held::Variants { variants, krate } => match read {
             Read::Name { ns, name, .. } => Own::Name(variant_answer(&variants, ns, name)),
-            Read::Globs { .. } | Read::TextualEntry { .. } | Read::TextualOut { .. } => empty(read, krate, None),
+            Read::Globs { .. } | Read::TextualEntry { .. } | Read::TextualOut { .. } => {
+                empty(read, krate, None)
+            }
         },
         Held::Failed { krate, chain } => empty(read, krate, chain),
         Held::Unknown => empty(read, here, None),
@@ -85,8 +87,10 @@ pub fn answer<N: Name, R: Records<N>>(
 fn empty<N: Name>(read: Read<N>, krate: CrateItemKey, chain: Option<&[ItemKey]>) -> Own {
     match read {
         Read::Name { .. } => Own::Name(NameAnswer::Absent),
-        Read::Globs { module } => { globs(Globs::of(&[]), krate, chain, module) },
-        Read::TextualEntry { .. } | Read::TextualOut { .. } => Own::Digest(textual_digest::<N>(&[])),
+        Read::Globs { module } => globs(Globs::of(&[]), krate, chain, module),
+        Read::TextualEntry { .. } | Read::TextualOut { .. } => {
+            Own::Digest(textual_digest::<N>(&[]))
+        }
     }
 }
 
@@ -99,7 +103,9 @@ fn globs(edges: Globs<'_>, krate: CrateItemKey, chain: Option<&[ItemKey]>, modul
 
 /// A `Name` read of an enum: its variant of the name (a record variant has no value).
 fn variant_answer<N: Name>(variants: &[Variant<N>], ns: Namespace, name: N) -> NameAnswer {
-    let hit = variants.iter().find(|v| v.name == name && (ns == Namespace::Types || (ns == Namespace::Values && !v.record)));
+    let hit = variants.iter().find(|v| {
+        v.name == name && (ns == Namespace::Types || (ns == Namespace::Values && !v.record))
+    });
     match hit {
         Some(v) => NameAnswer::Found {
             def: Def { key: v.key, kind: DefKind::Other },

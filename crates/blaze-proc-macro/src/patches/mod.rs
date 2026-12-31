@@ -4,10 +4,10 @@
 
 pub(crate) mod async_trait;
 pub mod build_scripts;
-#[cfg(feature = "runtime")]
-pub mod inproc_eval;
 pub(crate) mod clap_derive;
 pub(crate) mod derive_more;
+#[cfg(feature = "runtime")]
+pub mod inproc_eval;
 pub(crate) mod num_enum_derive;
 pub(crate) mod pin_project;
 pub(crate) mod strum_macros;
@@ -21,11 +21,17 @@ mod tests;
 // These attribute patches render their input as text. A nested macro can
 // observe its original span (line!, column!, or a user macro forwarding to
 // either), which the re-lexed wrapper no longer has.
-fn check_attribute_spans(stream: &blaze_expand::TokenStream) -> Result<(), crate::comptime_patch::Declined> {
+fn check_attribute_spans(
+    stream: &blaze_expand::TokenStream,
+) -> Result<(), crate::comptime_patch::Declined> {
     use crate::comptime_patch::{Declined, is_any_ident, is_punct};
     for at in 1..stream.len() {
-        if is_punct(stream, at, '!') && is_any_ident(stream, at - 1)
-            && matches!(stream.tokens().get(at + 1).map(|token| token.kind), Some(blaze_expand::TokenKind::Open(_)))
+        if is_punct(stream, at, '!')
+            && is_any_ident(stream, at - 1)
+            && matches!(
+                stream.tokens().get(at + 1).map(|token| token.kind),
+                Some(blaze_expand::TokenKind::Open(_))
+            )
         {
             return Err(Declined::HygieneSensitive);
         }
@@ -97,52 +103,352 @@ const fn entry(
     items_or_cfgs: &'static [&'static str],
 ) -> PatchEntry {
     PatchEntry {
-        kind, crate_name, aliases, items_or_cfgs,
+        kind,
+        crate_name,
+        aliases,
+        items_or_cfgs,
         semver: SemverRange { major, min_minor, min_patch, max_minor, max_patch },
     }
 }
 
 // Rows give a major version and inclusive (minor, patch) bounds in SemverRange::matches order.
 pub const PATCH_REGISTRY: &[PatchEntry] = &[
-    entry(PatchKind::ProcMacro, "multiversion_no_op", &[], 1, (0, 0), (0, Some(0)), &["multiversion"]),
-    entry(PatchKind::ProcMacro, "serde_derive", &[], 1, (0, 100), (0, Some(299)), &["Serialize", "Deserialize"]),
+    entry(
+        PatchKind::ProcMacro,
+        "multiversion_no_op",
+        &[],
+        1,
+        (0, 0),
+        (0, Some(0)),
+        &["multiversion"],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "serde_derive",
+        &[],
+        1,
+        (0, 100),
+        (0, Some(299)),
+        &["Serialize", "Deserialize"],
+    ),
     entry(PatchKind::ProcMacro, "thiserror-impl", &[], 1, (0, 0), (0, Some(99)), &["Error"]),
     entry(PatchKind::ProcMacro, "thiserror-impl", &[], 2, (0, 0), (0, Some(99)), &["Error"]),
-    entry(PatchKind::ProcMacro, "bytemuck_derive", &[], 1, (0, 0), (99, Some(99)), &["Zeroable", "Pod", "NoUninit", "AnyBitPattern", "TransparentWrapper"]),
+    entry(
+        PatchKind::ProcMacro,
+        "bytemuck_derive",
+        &[],
+        1,
+        (0, 0),
+        (99, Some(99)),
+        &["Zeroable", "Pod", "NoUninit", "AnyBitPattern", "TransparentWrapper"],
+    ),
     entry(PatchKind::ProcMacro, "paste", &[], 1, (0, 0), (0, Some(99)), &["paste"]),
-    entry(PatchKind::ProcMacro, "tokio-macros", &[], 2, (0, 0), (9, Some(99)), &["main", "test", "main_rt", "test_rt"]),
-    entry(PatchKind::ProcMacro, "clap_derive", &[], 4, (4, 0), (9, Some(99)), &["ValueEnum", "Parser", "Subcommand", "Args"]),
+    entry(
+        PatchKind::ProcMacro,
+        "tokio-macros",
+        &[],
+        2,
+        (0, 0),
+        (9, Some(99)),
+        &["main", "test", "main_rt", "test_rt"],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "clap_derive",
+        &[],
+        4,
+        (4, 0),
+        (9, Some(99)),
+        &["ValueEnum", "Parser", "Subcommand", "Args"],
+    ),
     entry(PatchKind::ProcMacro, "clap_derive", &[], 4, (0, 0), (3, None), &["ValueEnum"]),
-    entry(PatchKind::ProcMacro, "strum_macros", &[], 0, (26, 0), (28, Some(99)), &["AsRefStr", "IntoStaticStr", "EnumCount", "Display", "EnumString", "EnumIter", "VariantNames", "FromRepr"]),
-    entry(PatchKind::ProcMacro, "derive_more", &["derive_more-impl"], 1, (0, 0), (u32::MAX, None), &["From", "Into", "Deref", "DerefMut", "AsRef", "AsMut", "Constructor", "Display", "IsVariant", "Add", "Sub"]),
-    entry(PatchKind::ProcMacro, "derive_more", &["derive_more-impl"], 2, (0, 0), (9, Some(99)), &["From", "Into", "Deref", "DerefMut", "AsRef", "AsMut", "Constructor", "Display", "IsVariant", "Add", "Sub"]),
-    entry(PatchKind::ProcMacro, "zerocopy-derive", &[], 0, (8, 0), (8, Some(66)), &["FromBytes", "IntoBytes", "Immutable", "KnownLayout", "Unaligned"]),
-    entry(PatchKind::ProcMacro, "num_enum_derive", &[], 0, (7, 0), (7, Some(99)), &["TryFromPrimitive", "IntoPrimitive", "FromPrimitive"]),
-    entry(PatchKind::ProcMacro, "tracing-attributes", &[], 0, (1, 20), (1, Some(99)), &["instrument"]),
+    entry(
+        PatchKind::ProcMacro,
+        "strum_macros",
+        &[],
+        0,
+        (26, 0),
+        (28, Some(99)),
+        &[
+            "AsRefStr",
+            "IntoStaticStr",
+            "EnumCount",
+            "Display",
+            "EnumString",
+            "EnumIter",
+            "VariantNames",
+            "FromRepr",
+        ],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "derive_more",
+        &["derive_more-impl"],
+        1,
+        (0, 0),
+        (u32::MAX, None),
+        &[
+            "From",
+            "Into",
+            "Deref",
+            "DerefMut",
+            "AsRef",
+            "AsMut",
+            "Constructor",
+            "Display",
+            "IsVariant",
+            "Add",
+            "Sub",
+        ],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "derive_more",
+        &["derive_more-impl"],
+        2,
+        (0, 0),
+        (9, Some(99)),
+        &[
+            "From",
+            "Into",
+            "Deref",
+            "DerefMut",
+            "AsRef",
+            "AsMut",
+            "Constructor",
+            "Display",
+            "IsVariant",
+            "Add",
+            "Sub",
+        ],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "zerocopy-derive",
+        &[],
+        0,
+        (8, 0),
+        (8, Some(66)),
+        &["FromBytes", "IntoBytes", "Immutable", "KnownLayout", "Unaligned"],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "num_enum_derive",
+        &[],
+        0,
+        (7, 0),
+        (7, Some(99)),
+        &["TryFromPrimitive", "IntoPrimitive", "FromPrimitive"],
+    ),
+    entry(
+        PatchKind::ProcMacro,
+        "tracing-attributes",
+        &[],
+        0,
+        (1, 20),
+        (1, Some(99)),
+        &["instrument"],
+    ),
     entry(PatchKind::ProcMacro, "async-trait", &[], 0, (1, 50), (1, Some(99)), &["async_trait"]),
-    entry(PatchKind::ProcMacro, "pin-project-internal", &[], 1, (1, 0), (1, Some(13)), &["pin_project"]),
-    entry(PatchKind::BuildScript, "crossbeam-deque", &[], 0, (8, 8), (8, Some(8)), &["crossbeam_sanitize_thread"]),
-    entry(PatchKind::BuildScript, "crossbeam-epoch", &[], 0, (9, 21), (9, Some(21)), &["crossbeam_sanitize_thread"]),
-    entry(PatchKind::BuildScript, "zmij", &[], 1, (0, 23), (0, Some(23)), &["exhaustive", "opt_level", "zmij_no_select_unpredictable"]),
-    entry(PatchKind::BuildScript, "encoding_rs", &[], 0, (8, 44), (8, Some(44)), &["slow_mm_packus_epi16"]),
-    entry(PatchKind::BuildScript, "libc", &[], 0, (2, 177), (2, Some(177)), build_scripts::LIBC_177_CFGS),
-    entry(PatchKind::BuildScript, "libc", &[], 0, (2, 189), (2, Some(189)), build_scripts::LIBC_189_CFGS),
-    entry(PatchKind::BuildScript, "libc", &[], 0, (2, 190), (2, Some(190)), build_scripts::LIBC_190_CFGS),
-    entry(PatchKind::BuildScript, "libc", &[], 0, (2, 191), (2, Some(191)), build_scripts::LIBC_191_CFGS),
-    entry(PatchKind::BuildScript, "serde", &[], 1, (0, 228), (0, Some(229)), build_scripts::SERDE_CFGS),
-    entry(PatchKind::BuildScript, "serde_core", &[], 1, (0, 228), (0, Some(229)), build_scripts::SERDE_CORE_CFGS),
-    entry(PatchKind::BuildScript, "serde_json", &[], 1, (0, 140), (0, Some(154)), build_scripts::SERDE_JSON_CFGS),
-    entry(PatchKind::BuildScript, "anyhow", &[], 1, (0, 104), (0, Some(105)), build_scripts::ANYHOW_CFGS),
-    entry(PatchKind::BuildScript, "thiserror", &[], 1, (0, 69), (0, Some(69)), build_scripts::THISERROR_1_CFGS),
-    entry(PatchKind::BuildScript, "thiserror", &[], 2, (0, 18), (0, Some(21)), build_scripts::THISERROR_2_CFGS),
-    entry(PatchKind::BuildScript, "proc-macro2", &[], 1, (0, 101), (0, Some(107)), build_scripts::PROC_MACRO2_CFGS),
-    entry(PatchKind::BuildScript, "quote", &[], 1, (0, 41), (0, Some(47)), build_scripts::QUOTE_CFGS),
+    entry(
+        PatchKind::ProcMacro,
+        "pin-project-internal",
+        &[],
+        1,
+        (1, 0),
+        (1, Some(13)),
+        &["pin_project"],
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "crossbeam-deque",
+        &[],
+        0,
+        (8, 8),
+        (8, Some(8)),
+        &["crossbeam_sanitize_thread"],
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "crossbeam-epoch",
+        &[],
+        0,
+        (9, 21),
+        (9, Some(21)),
+        &["crossbeam_sanitize_thread"],
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "zmij",
+        &[],
+        1,
+        (0, 23),
+        (0, Some(23)),
+        &["exhaustive", "opt_level", "zmij_no_select_unpredictable"],
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "encoding_rs",
+        &[],
+        0,
+        (8, 44),
+        (8, Some(44)),
+        &["slow_mm_packus_epi16"],
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "libc",
+        &[],
+        0,
+        (2, 177),
+        (2, Some(177)),
+        build_scripts::LIBC_177_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "libc",
+        &[],
+        0,
+        (2, 189),
+        (2, Some(189)),
+        build_scripts::LIBC_189_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "libc",
+        &[],
+        0,
+        (2, 190),
+        (2, Some(190)),
+        build_scripts::LIBC_190_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "libc",
+        &[],
+        0,
+        (2, 191),
+        (2, Some(191)),
+        build_scripts::LIBC_191_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "serde",
+        &[],
+        1,
+        (0, 228),
+        (0, Some(229)),
+        build_scripts::SERDE_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "serde_core",
+        &[],
+        1,
+        (0, 228),
+        (0, Some(229)),
+        build_scripts::SERDE_CORE_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "serde_json",
+        &[],
+        1,
+        (0, 140),
+        (0, Some(154)),
+        build_scripts::SERDE_JSON_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "anyhow",
+        &[],
+        1,
+        (0, 104),
+        (0, Some(105)),
+        build_scripts::ANYHOW_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "thiserror",
+        &[],
+        1,
+        (0, 69),
+        (0, Some(69)),
+        build_scripts::THISERROR_1_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "thiserror",
+        &[],
+        2,
+        (0, 18),
+        (0, Some(21)),
+        build_scripts::THISERROR_2_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "proc-macro2",
+        &[],
+        1,
+        (0, 101),
+        (0, Some(107)),
+        build_scripts::PROC_MACRO2_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "quote",
+        &[],
+        1,
+        (0, 41),
+        (0, Some(47)),
+        build_scripts::QUOTE_CFGS,
+    ),
     entry(PatchKind::BuildScript, "semver", &[], 1, (0, 20), (0, Some(22)), NO_EMITTED_CFGS),
-    entry(PatchKind::BuildScript, "semver", &[], 1, (0, 23), (0, Some(23)), build_scripts::SEMVER_23_CFGS),
-    entry(PatchKind::BuildScript, "semver", &[], 1, (0, 24), (0, Some(26)), build_scripts::SEMVER_CFGS),
-    entry(PatchKind::BuildScript, "parking_lot_core", &[], 0, (9, 11), (9, Some(12)), build_scripts::PARKING_LOT_CORE_CFGS),
-    entry(PatchKind::BuildScript, "crossbeam-utils", &[], 0, (8, 21), (8, Some(21)), build_scripts::CROSSBEAM_UTILS_CFGS),
-    entry(PatchKind::BuildScript, "crossbeam-utils", &[], 0, (8, 23), (8, Some(23)), build_scripts::CROSSBEAM_UTILS_CFGS),
+    entry(
+        PatchKind::BuildScript,
+        "semver",
+        &[],
+        1,
+        (0, 23),
+        (0, Some(23)),
+        build_scripts::SEMVER_23_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "semver",
+        &[],
+        1,
+        (0, 24),
+        (0, Some(26)),
+        build_scripts::SEMVER_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "parking_lot_core",
+        &[],
+        0,
+        (9, 11),
+        (9, Some(12)),
+        build_scripts::PARKING_LOT_CORE_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "crossbeam-utils",
+        &[],
+        0,
+        (8, 21),
+        (8, Some(21)),
+        build_scripts::CROSSBEAM_UTILS_CFGS,
+    ),
+    entry(
+        PatchKind::BuildScript,
+        "crossbeam-utils",
+        &[],
+        0,
+        (8, 23),
+        (8, Some(23)),
+        build_scripts::CROSSBEAM_UTILS_CFGS,
+    ),
 ];
 
 impl PatchEntry {
@@ -170,9 +476,14 @@ pub fn supports_proc_macro_version(crate_name: &str, version: &str) -> bool {
         && proc_macro_version_entry(crate_name, version).is_some()
 }
 
-pub(crate) fn proc_macro_version_entry(crate_name: &str, version: &str) -> Option<&'static PatchEntry> {
+pub(crate) fn proc_macro_version_entry(
+    crate_name: &str,
+    version: &str,
+) -> Option<&'static PatchEntry> {
     PATCH_REGISTRY.iter().find(|entry| {
-        entry.kind == PatchKind::ProcMacro && entry.matches_name(crate_name) && entry.semver.matches(version)
+        entry.kind == PatchKind::ProcMacro
+            && entry.matches_name(crate_name)
+            && entry.semver.matches(version)
     })
 }
 

@@ -14,9 +14,14 @@
 //! - **A child never outlives its parent.** [`ParentDeath`] says how far that holds; see it.
 //!   On every path that returns or unwinds, the drop of [`LinkedChild`] kills and reaps it.
 
-use std::{ffi::OsStr, os::fd::{AsRawFd as _, OwnedFd, RawFd}};
+use std::{
+    ffi::OsStr,
+    os::fd::{AsRawFd as _, OwnedFd, RawFd},
+};
 
-use super::{BorrowedFd, Exit, LinkError, LinkOp, LinkedChild, MOST_INHERITED, Started, copy_past, os_of};
+use super::{
+    BorrowedFd, Exit, LinkError, LinkOp, LinkedChild, MOST_INHERITED, Started, copy_past, os_of,
+};
 use crate::{Command, Sandbox, wait::Monotonic};
 
 pub use crate::linked_types::{Input, Output, ParentDeath, Streams};
@@ -62,7 +67,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
         return Err(refuse(LinkOp::NoParentDeathSignal, 0));
     }
     let mut extra: [(RawFd, RawFd); MOST_INHERITED] = [(-1, -1); MOST_INHERITED];
-    let extra = extra.get_mut(..link.inherit.len()).ok_or_else(|| refuse(LinkOp::TooManyDescriptors, 0))?;
+    let extra =
+        extra.get_mut(..link.inherit.len()).ok_or_else(|| refuse(LinkOp::TooManyDescriptors, 0))?;
     // Every target past 2 and named once; the copies go past the highest, so no `dup2` in the
     // child lands on a source a later one still reads (`spawn_with`).
     let mut highest: RawFd = 2;
@@ -97,7 +103,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
         session: false,
         parent_death: link.parent_death == ParentDeath::Kernel,
     };
-    let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
+    let spawned = super::super::spawn::streams::spawn_streams(&program, &start)
+        .map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
     drop(copies);
     #[cfg(target_os = "macos")]
     let watch = match super::watch_exit(spawned.pid) {
@@ -113,7 +120,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
             return Err(refuse(LinkOp::Watch, os_of(&error)));
         }
     };
-    let interrupt_pgid = link.own_group.then(|| crate::interrupt::register_child_target(-spawned.pid));
+    let interrupt_pgid =
+        link.own_group.then(|| crate::interrupt::register_child_target(-spawned.pid));
     let child = LinkedChild {
         pid: spawned.pid,
         // clone: once per linked start, the program's path its errors name.
@@ -134,7 +142,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
 /// with `/dev/null` for stdin, stdout and stderr and every other descriptor closed on exec, so the
 /// parent never blocks on inherited pipes or descriptors and the child outlives the parent. Not
 /// registered among linked/reaped children; returns the started process id.
-#[cfg_attr(target_os = "linux", allow(dead_code))] pub(crate) fn start_detached(command: &Command) -> Result<u32, LinkError> {
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn start_detached(command: &Command) -> Result<u32, LinkError> {
     let refuse = |op: LinkOp, os: i32| refuse_command(command, op, os);
     if !matches!(command.sandbox, Sandbox::Off) {
         return Err(refuse(LinkOp::SandboxNotJoined, 0));
@@ -159,7 +168,8 @@ pub fn start_run(command: &Command, link: &RunLink<'_>) -> Result<Started, LinkE
         session: true,
         parent_death: false,
     };
-    let spawned = super::super::spawn::streams::spawn_streams(&program, &start).map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
+    let spawned = super::super::spawn::streams::spawn_streams(&program, &start)
+        .map_err(|error| refuse(LinkOp::Spawn, os_of(&error)))?;
     Ok(u32::try_from(spawned.pid).unwrap_or(0))
 }
 
@@ -235,7 +245,13 @@ mod tests {
     }
 
     fn link<'a>(inherit: &'a [(BorrowedFd<'a>, u32)], streams: Streams) -> RunLink<'a> {
-        RunLink { inherit, own_group: false, streams, arg0: None, parent_death: ParentDeath::DropOnly }
+        RunLink {
+            inherit,
+            own_group: false,
+            streams,
+            arg0: None,
+            parent_death: ParentDeath::DropOnly,
+        }
     }
 
     /// Prints "linked run: exit 7, signal 9, deadline then killed, a message on 3, stdout piped".
@@ -255,22 +271,36 @@ mod tests {
 
         let child = crate::ok(start_run(&sh("exec sleep 30"), &link(&[], null))).child;
         let soon = Deadline::after(child.clock().now(), Duration::from_millis(100));
-        let Waited::Running(child) = crate::ok(child.wait_until(soon)) else { panic!("it still runs") };
+        let Waited::Running(child) = crate::ok(child.wait_until(soon)) else {
+            panic!("it still runs")
+        };
         assert_eq!(crate::ok(child.kill_now()), Exit::Signaled(libc::SIGKILL));
 
         // A two-byte message "hi" behind its four-byte big-endian length, on descriptor 3.
         let (mut parent, end) = crate::ok(channel::pair());
         let given = [(end.as_fd(), channel::CHILD_FD)];
-        let child = crate::ok(start_run(&sh("printf '\\000\\000\\000\\002hi' >&3"), &link(&given, null))).child;
+        let child =
+            crate::ok(start_run(&sh("printf '\\000\\000\\000\\002hi' >&3"), &link(&given, null)))
+                .child;
         drop(end);
         let clock = Monotonic::new();
         let mut inbox = std::vec::Vec::new();
-        let got = parent.recv_message(&mut inbox, 64, Deadline::after(clock.now(), Duration::from_secs(20)), &clock);
+        let got = parent.recv_message(
+            &mut inbox,
+            64,
+            Deadline::after(clock.now(), Duration::from_secs(20)),
+            &clock,
+        );
         assert_eq!(crate::ok(got), Message::Whole { len: 6 });
         assert_eq!(&inbox[..], b"\0\0\0\x02hi");
         assert_eq!(ended(child, bound), Exit::Exited(0));
         inbox.clear();
-        let after = parent.recv_message(&mut inbox, 64, Deadline::after(clock.now(), Duration::from_secs(20)), &clock);
+        let after = parent.recv_message(
+            &mut inbox,
+            64,
+            Deadline::after(clock.now(), Duration::from_secs(20)),
+            &clock,
+        );
         assert_eq!(crate::ok(after), Message::Closed, "the child's end closed at its exit");
 
         let piped = Streams { stdin: Input::Null, stdout: Output::Pipe, stderr: Output::Null };
@@ -278,10 +308,16 @@ mod tests {
         let out = crate::ok(channel::DeadlineFd::new(crate::some(started.stdout), "its stdout"));
         assert_eq!(ended(started.child, bound), Exit::Exited(0));
         let mut buf = [0u8; 16];
-        let read = crate::ok(out.read_some(&mut buf, Deadline::after(clock.now(), Duration::from_secs(20)), &clock));
+        let read = crate::ok(out.read_some(
+            &mut buf,
+            Deadline::after(clock.now(), Duration::from_secs(20)),
+            &clock,
+        ));
         assert_eq!(read, channel::Read::Bytes(3));
         assert_eq!(&buf[..3], b"out");
-        println!("linked run: exit 7, signal 9, deadline then killed, a message on 3, stdout piped");
+        println!(
+            "linked run: exit 7, signal 9, deadline then killed, a message on 3, stdout piped"
+        );
     }
 
     #[test]
@@ -302,9 +338,7 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn open_fd_count() -> usize {
         // `F_GETFD` inspects descriptor existence without side effects; a closed number is EBADF.
-        (0..1024)
-            .filter(|&fd| crate::raw::unix::fd_exists(fd))
-            .count()
+        (0..1024).filter(|&fd| crate::raw::unix::fd_exists(fd)).count()
     }
 
     /// Spawning many linked children (piped stdout/stderr, channel on fd 3, own process group)
@@ -323,7 +357,7 @@ mod tests {
                 streams: Streams::PIPED,
                 arg0: None,
                 parent_death: ParentDeath::DropOnly,
-                    };
+            };
             let started = crate::ok(start_run(&sh("exit 0"), &run_link));
             drop(end);
             assert_eq!(ended(started.child, bound), Exit::Exited(0));

@@ -1,9 +1,10 @@
 //! Publication boundary between verification and execution. Unchanged executable bodies
 //! borrow both records. Compaction builds a new pair before replacing either original.
 
+use crate::zir::TypeckBody;
+use crate::{BodyView, CheckError, Checked, ExprId, FnMode, Malformed, PTys, PatId, StmtId};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use crate::zir::{TypeckBody};use crate::{BodyView, CheckError, Checked, ExprId, FnMode, Malformed, PTys, PatId, StmtId};
 
 mod metadata;
 mod nodes;
@@ -59,8 +60,11 @@ fn valid_source(body: &BodyView<'_>) -> bool {
 }
 
 fn clean(body: &BodyView<'_>, checked: &Checked<'_>) -> bool {
-    valid_source(body) && checked.diags.is_empty() && body.exprs.len() == checked.expr_ty.len()
-        && body.pats.len() == checked.pat_ty.len() && body.pats.len() == checked.local_ty.len()
+    valid_source(body)
+        && checked.diags.is_empty()
+        && body.exprs.len() == checked.expr_ty.len()
+        && body.pats.len() == checked.pat_ty.len()
+        && body.pats.len() == checked.local_ty.len()
 }
 
 impl<'a> CheckedExecBody<'a> {
@@ -108,8 +112,7 @@ fn compact<'a>(
     body: &BodyView<'_>,
     checked: &Checked<'_>,
     original: Option<&TypeckBody>,
-) -> Result<Option<Compact<'a>>, CheckError>
-{
+) -> Result<Option<Compact<'a>>, CheckError> {
     if body.fn_mode != FnMode::Exec {
         return Ok(None);
     }

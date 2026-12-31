@@ -27,23 +27,24 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
 
+use super::channel::{Channel, RecvError, SendError};
 use blaze_build::l1_tile::L1TileArena;
 use blaze_code::record::Symbol as CodeSymbol;
+use blaze_core::linked::channel::WakePipe;
 use blaze_engine::code_pool::Worker;
-use blaze_ladder::body_ids::{
-    EntryBuffer, LocalEnclosers, Make, Order, RowKind, WalkError,
-};
+use blaze_ladder::body_ids::{EntryBuffer, LocalEnclosers, Make, Order, RowKind, WalkError};
 use blaze_ladder::code_records::reads::Verdict;
 use blaze_ladder::code_records::{Builder, CodeKey, PolyCanonicalArtifact, content_key};
 use blaze_ladder::front2::buckets::ShelfSource;
+use blaze_ladder::front2::index::IndexIn;
 use blaze_ladder::front2::program::WorldImage;
+use blaze_ladder::front2::program::lazy::typed::TileTyping;
 use blaze_ladder::front2::program::lazy::world::SharedWorld;
 use blaze_ladder::front2::program::lazy::{
     BackingHeadsHandle, BackingPolyCodeHandle, SharedLazyFront, SharedLazyFrontHandle,
 };
-use blaze_ladder::front2::index::IndexIn;
 use blaze_ladder::front2::source::Records;
-use blaze_ladder::front2::program::lazy::typed::TileTyping;
+use blaze_ladder::run::RunError;
 use blaze_ladder::run::closure::{EpochReset, WorkerEpochBudget};
 use blaze_ladder::run::make_one::export_lto::{ExportLtoMachine, LtoProducerId};
 use blaze_ladder::run::make_one::{
@@ -51,32 +52,29 @@ use blaze_ladder::run::make_one::{
     RecordsProgram, Typing,
 };
 use blaze_ladder::run::special::{MakerKind, MakerStart};
-use blaze_ladder::run::RunError;
 use blaze_launch::Slot;
-use crossbeam_utils::CachePadded;
-use std::vec::Vec;
 use blaze_run::jit_sched::TierUpWorkerId;
 use blaze_typeck::ItemKey;
-use blaze_core::linked::channel::WakePipe;
+use crossbeam_utils::CachePadded;
 use std::path::Path;
 use std::sync::OnceLock as PublishOnce;
-use super::channel::{Channel, RecvError, SendError};
+use std::vec::Vec;
 
 use crate::body_types::TreesSeen;
+use crate::code_pool::progress::ActiveWorkerSlots;
 use crate::engine_body_record::{SnapshotTyped, SyncTypedFrom, WorkerTypedBatch};
 use crate::job_texts::Procs;
-use crate::code_pool::progress::ActiveWorkerSlots;
 use crate::run_ids::Runnable;
 use crate::run_names::{NamesStorage, RunCrates, names_in};
 use crate::run_parent::{CodeRefusal, CrossedSite, MOST_REFUSAL_WORDS};
 use crate::test_loop::SuiteId;
 
+use super::body_cache::{
+    BlzlirBodyCache, DepBodyIrPool, DepBodyIrRecord, DepBodyIrWriteback, LirKeyCtx,
+    MAX_DEP_AIR_ATTEMPTED, TierStorage, capture_built_lir_in, compile_blzlir_to_opt_with_cache_in,
+};
 use super::permit::PoolGrant;
 use super::procs::{PROCS_WAIT, PoolClock, ProcsSide, WorkerProcsRelay};
-use super::body_cache::{
-    BlzlirBodyCache, DepBodyIrPool, DepBodyIrRecord, DepBodyIrWriteback, LirKeyCtx, MAX_DEP_AIR_ATTEMPTED,
-    TierStorage, capture_built_lir_in, compile_blzlir_to_opt_with_cache_in,
-};
 
 /// Default per-suite resident maker cap on multi-suite test/bin workers (Rule 18).
 pub(crate) const SUITE_WORKER_MOST_MAKERS: usize = 2;
@@ -162,10 +160,7 @@ where
     }
 
     #[inline]
-    pub(crate) fn enable_lto_lir_only(
-        &mut self,
-        machine: ExportLtoMachine,
-    ) {
+    pub(crate) fn enable_lto_lir_only(&mut self, machine: ExportLtoMachine) {
         self.inner.enable_lto_lir_only(machine);
     }
 
@@ -200,10 +195,7 @@ where
     }
 
     #[inline]
-    pub(crate) fn encode_air_in(
-        &mut self,
-        item: ItemKey,
-    ) -> Option<Vec<u8>> {
+    pub(crate) fn encode_air_in(&mut self, item: ItemKey) -> Option<Vec<u8>> {
         self.inner.encode_air_in(item)
     }
 
@@ -329,7 +321,12 @@ where
     }
 
     fn verify_pinned(
-        &mut self, key: CodeKey, under: CodeKey, tabled: ItemKey, name: &[u8], entry: &[u8],
+        &mut self,
+        key: CodeKey,
+        under: CodeKey,
+        tabled: ItemKey,
+        name: &[u8],
+        entry: &[u8],
         proof: Option<blaze_tier::record::VerifiedRecordBytes<'_>>,
     ) -> Result<Option<Verdict>, Self::Error> {
         self.inner.verify_pinned(key, under, tabled, name, entry, proof)
@@ -340,9 +337,7 @@ where
 // Error / Refusal Crossing (one home shared by all 5 worker pools)
 // ---------------------------------------------------------------------------
 
-pub(in crate::code_pool) fn shared_fmt(
-    args: fmt::Arguments<'_>,
-) -> String {
+pub(in crate::code_pool) fn shared_fmt(args: fmt::Arguments<'_>) -> String {
     let mut s = String::new();
     if write!(s, "{args}").is_err() {
         s.push_str(" [code_pool diagnostic formatting failed]");
@@ -363,17 +358,16 @@ impl fmt::Write for CappedWords {
             return Ok(());
         }
         let mut end = room.min(text.len());
-        while !text.is_char_boundary(end) { end -= 1; }
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
         self.into.try_reserve(end).map_err(|_| fmt::Error)?;
         self.into.push_str(&text[..end]);
         Err(fmt::Error)
     }
 }
 
-fn capped_words(
-    shown: &dyn fmt::Display,
-    whole: &mut bool,
-) -> String {
+fn capped_words(shown: &dyn fmt::Display, whole: &mut bool) -> String {
     let mut words = CappedWords { into: String::new() };
     if write!(words, "{shown}").is_err() {
         *whole = false;
@@ -397,9 +391,7 @@ fn refused_byte(why: &RunError) -> u32 {
 /// Converts a non-`Send` [`WalkError<RunError>`] into a bounded, `Send` [`CodeRefusal`] for
 /// crossing from any worker thread back to the coordinator, preserving exact scope sorting
 /// (`Scope::One` vs `Scope::Suite`) and source-byte attribution.
-pub(crate) fn cross_walk_error(
-    why: WalkError<RunError>,
-) -> CodeRefusal {
+pub(crate) fn cross_walk_error(why: WalkError<RunError>) -> CodeRefusal {
     let mut whole = true;
     let walk = capped_words(&why, &mut whole);
     let cause = if let WalkError::Make { why, .. } = &why {
@@ -437,10 +429,7 @@ pub(crate) fn cross_walk_error(
 }
 
 /// Constructs a typed [`CodeRefusal`] for an isolated worker panic (Rule 20).
-pub(crate) fn panicked_refusal(
-    tabled: Option<ItemKey>,
-    msg: fmt::Arguments<'_>,
-) -> CodeRefusal {
+pub(crate) fn panicked_refusal(tabled: Option<ItemKey>, msg: fmt::Arguments<'_>) -> CodeRefusal {
     let mut whole = true;
     let walk = capped_words(&msg, &mut whole);
     CodeRefusal {
@@ -477,10 +466,10 @@ fn enrich_refusal_from_maker<'n, G, T>(
     if let Some(shown) = maker.instance_shown(tabled, name) {
         refusal.instance = Some(capped_words(&ShownInstance(&shown), &mut whole));
     }
-    if let Some((file, line, column)) = refusal.at.and_then(|(item, byte)| maker.site_shown(item, byte))
+    if let Some((file, line, column)) =
+        refusal.at.and_then(|(item, byte)| maker.site_shown(item, byte))
     {
-        refusal.site =
-            Some(CrossedSite { file: capped_words(&file, &mut whole), line, column });
+        refusal.site = Some(CrossedSite { file: capped_words(&file, &mut whole), line, column });
     }
     refusal.whole = whole;
 }
@@ -526,7 +515,9 @@ pub(crate) struct WorkerEpochParts<'w, T> {
 pub(crate) trait WorkerSource: Sync {
     type Grant: Copy + Send + 'static;
     type EpochScratch: Default;
-    type EpochStorage<'e> where Self: 'e;
+    type EpochStorage<'e>
+    where
+        Self: 'e;
     type Typing<'w>: Typing<RecordsProgram<'w>> + 'w
     where
         Self: 'w;
@@ -693,12 +684,7 @@ pub(in crate::code_pool) struct WorkerDone<B> {
 pub(crate) enum TierUpWork<'t, G> {
     /// Fast path: compile a pre-cached `BLZLIR03` byte slice directly to opt machine code
     /// without touching `NamesRecords` or `Maker`.
-    FromCachedLir {
-        slot: Slot,
-        symbol: [u8; 32],
-        base_key: [u8; 32],
-        blzlir_bytes: &'t [u8],
-    },
+    FromCachedLir { slot: Slot, symbol: [u8; 32], base_key: [u8; 32], blzlir_bytes: &'t [u8] },
     /// Lower `(tabled, name)` through the worker's persistent per-epoch `Maker` to `BLZLIR03`,
     /// then compile to opt machine code.
     LowerAndOptimize {
@@ -804,7 +790,8 @@ impl HitProgramAirLane {
                 }
             };
             let Some(slot) = slots.get(off) else { return false };
-            match self.written.compare_exchange(idx, idx + 1, Ordering::Relaxed, Ordering::Relaxed) {
+            match self.written.compare_exchange(idx, idx + 1, Ordering::Relaxed, Ordering::Relaxed)
+            {
                 Ok(_) => {
                     return slot.set(key).is_ok();
                 }
@@ -842,7 +829,6 @@ impl HitProgramAirLane {
 struct HitProgramAirLog {
     lanes: Vec<HitProgramAirLane>,
     count: CachePadded<AtomicUsize>,
-
 }
 
 impl HitProgramAirLog {
@@ -925,7 +911,6 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
         lto_lir_mode: Option<(ExportLtoMachine, EmitMode)>,
         persist_typed: bool,
     ) -> Self {
-
         Self {
             root,
             crates,
@@ -962,8 +947,12 @@ impl<'c, 'f, 't, 'b> RunCratesSource<'c, 'f, 't, 'b> {
 impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
     type Grant = Runnable;
     type EpochScratch = ();
-    type EpochStorage<'e> = TreesSeen where Self: 'e;
-    type Typing<'w> = TileTyping<'w, SnapshotTyped<'w>>
+    type EpochStorage<'e>
+        = TreesSeen
+    where
+        Self: 'e;
+    type Typing<'w>
+        = TileTyping<'w, SnapshotTyped<'w>>
     where
         Self: 'w;
     type PendingBatch = WorkerTypedBatch;
@@ -985,12 +974,10 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
     {
         let names = names_in(self.root, self.crates, procs, seen, self.impl_shelf, names_storage)
             .map_err(|why| {
-                WorkerInitError::of(shared_fmt(
-                    format_args!("code_pool worker names_in failed: {why}"),
-                ))
-            })?;
+            WorkerInitError::of(shared_fmt(format_args!("code_pool worker names_in failed: {why}")))
+        })?;
         let reader = if self.persist_typed {
-            self.sync_typed.reader_persisting(self.crates.snapshot(), )
+            self.sync_typed.reader_persisting(self.crates.snapshot())
         } else {
             self.sync_typed.reader(self.crates.snapshot())
         };
@@ -998,23 +985,29 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
         // also makes the lang crates' item columns resident before dispatch.
         names.records.name_lang_crates(names.lang_crates);
         if let Some(why) = names.records.first_failure() {
-            return Err(WorkerInitError::of(shared_fmt(
-                format_args!("code_pool worker language scope failed: {why}")
-            )));
+            return Err(WorkerInitError::of(shared_fmt(format_args!(
+                "code_pool worker language scope failed: {why}"
+            ))));
         }
-        let index = self.index.get_or_init(|| {
-            let result = IndexIn::from_source_in(names.records, names.lang_crates);
-            // each_lang logs unreadable records separately from duplicate lang items.
-            // Never lend siblings a partial index after an unsuccessful read.
-            if let Some(why) = names.records.first_failure() {
-                return Err(WorkerInitError::of(shared_fmt(
-                    format_args!("code_pool worker language records failed: {why}")
-                )));
-            }
-            result.map_err(|why| WorkerInitError::of(shared_fmt(
-                format_args!("code_pool worker language index failed: {why}")
-            )))
-        }).as_ref().map_err(|why| WorkerInitError::of(shared_fmt(format_args!("{why}"))))?;
+        let index = self
+            .index
+            .get_or_init(|| {
+                let result = IndexIn::from_source_in(names.records, names.lang_crates);
+                // each_lang logs unreadable records separately from duplicate lang items.
+                // Never lend siblings a partial index after an unsuccessful read.
+                if let Some(why) = names.records.first_failure() {
+                    return Err(WorkerInitError::of(shared_fmt(format_args!(
+                        "code_pool worker language records failed: {why}"
+                    ))));
+                }
+                result.map_err(|why| {
+                    WorkerInitError::of(shared_fmt(format_args!(
+                        "code_pool worker language index failed: {why}"
+                    )))
+                })
+            })
+            .as_ref()
+            .map_err(|why| WorkerInitError::of(shared_fmt(format_args!("{why}"))))?;
         let typing = TileTyping::new(reader, shared_front).with_index(index);
         Ok(WorkerEpochParts { names, typing })
     }
@@ -1064,10 +1057,12 @@ impl<'c, 'f, 't, 'b> WorkerSource for RunCratesSource<'c, 'f, 't, 'b> {
     where
         Self: 'w,
     {
-
-        match self.dep_air_pool?.keep(self.sync_typed.ids, self.crates.snapshot(), tabled, || {
-            maker.encode_air_in(tabled)
-        })? {
+        match self.dep_air_pool?.keep(
+            self.sync_typed.ids,
+            self.crates.snapshot(),
+            tabled,
+            || maker.encode_air_in(tabled),
+        )? {
             DepBodyIrWriteback::Root(key) => {
                 self.record_hit_program_air(key);
                 None
@@ -1104,7 +1099,16 @@ impl<'a, J, K, D> WorkerInbox<'a, J, K, D> {
         identify: fn(&J) -> K,
         reject: &'a dyn Fn(K, &str) -> D,
     ) -> Self {
-        Self { jobs, done, wake, identify, reject, active: None, batch: tile_worker::Batch::new(), failure: None }
+        Self {
+            jobs,
+            done,
+            wake,
+            identify,
+            reject,
+            active: None,
+            batch: tile_worker::Batch::new(),
+            failure: None,
+        }
     }
 
     fn accept(&mut self, job: J) -> J {
@@ -1169,10 +1173,10 @@ impl<J, K, D> Drop for WorkerInbox<'_, J, K, D> {
         // claimed its slot must publish before try_recv can report Closed.
         self.jobs.close();
         let active = self.active.take();
-        let why = self.failure.as_ref().map_or(
-            "worker exited before completing its request",
-            |err| err.message.as_str(),
-        );
+        let why = self
+            .failure
+            .as_ref()
+            .map_or("worker exited before completing its request", |err| err.message.as_str());
         let reject = |key| self.publish((self.reject)(key, why));
         let mut listening = active.map_or(true, reject);
         // A worker can exit with an active retry and a partially consumed
@@ -1193,12 +1197,7 @@ impl<J, K, D> Drop for WorkerInbox<'_, J, K, D> {
     }
 }
 
-fn failed_walk<B>(
-    worker: usize,
-    row: usize,
-    symbol: [u8; 32],
-    message: String,
-) -> WorkerDone<B> {
+fn failed_walk<B>(worker: usize, row: usize, symbol: [u8; 32], message: String) -> WorkerDone<B> {
     WorkerDone {
         worker,
         outcome: CompileOutcome {
@@ -1224,10 +1223,19 @@ fn failed_walk<B>(
 type WalkInbox<'a, G, B> = WorkerInbox<'a, CompileRequest<G>, (usize, [u8; 32]), WorkerDone<B>>;
 type TierTicket = (Slot, [u8; 32], [u8; 32]);
 
-fn cancelled_tier_up<'t>(worker: TierUpWorkerId, (slot, symbol, base_key): TierTicket) -> TierUpOutcome<'t> {
+fn cancelled_tier_up<'t>(
+    worker: TierUpWorkerId,
+    (slot, symbol, base_key): TierTicket,
+) -> TierUpOutcome<'t> {
     TierUpOutcome {
-        worker, slot, symbol, base_key, compiled: None, built_lir: None,
-        inlined_callees: &[], cancelled: true,
+        worker,
+        slot,
+        symbol,
+        base_key,
+        compiled: None,
+        built_lir: None,
+        inlined_callees: &[],
+        cancelled: true,
     }
 }
 
@@ -1245,7 +1253,12 @@ fn compile_cached_tier_up<'t>(
     }
     let opt = crate::work::unwinding(|| {
         compile_blzlir_to_opt_with_cache_in(
-            CodeSymbol(symbol), blzlir_bytes, cache, machine, storage, is_stopped,
+            CodeSymbol(symbol),
+            blzlir_bytes,
+            cache,
+            machine,
+            storage,
+            is_stopped,
         )
     });
     let (compiled, inlined_callees) = match opt {
@@ -1255,7 +1268,13 @@ fn compile_cached_tier_up<'t>(
         Err(_) => return cancelled_tier_up(worker, (slot, symbol, base_key)),
     };
     TierUpOutcome {
-        worker, slot, symbol, base_key, compiled, built_lir: None, inlined_callees,
+        worker,
+        slot,
+        symbol,
+        base_key,
+        compiled,
+        built_lir: None,
+        inlined_callees,
         cancelled: false,
     }
 }
@@ -1322,7 +1341,8 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
     };
     let lto_lir = source.lto_lir_mode().map(|(m, mode)| (m, mode, shared));
     let world = source.world_image();
-    let tile_failure = |why: tile_worker::TileError| WorkerInitError::of(shared_fmt(format_args!("{why}")));
+    let tile_failure =
+        |why: tile_worker::TileError| WorkerInitError::of(shared_fmt(format_args!("{why}")));
     let mut maker = construct_maker_of_start::<S::Grant, S::Typing<'w>>(
         parts.names,
         source.maker_entry(),
@@ -1359,7 +1379,11 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
         }
         let job = match carry.take() {
             Some(j) => j,
-            None => match jobs.next_tile_job(Some(clock.deadline_after(Duration::from_secs(86_400))), world.as_ref(), parts.names) {
+            None => match jobs.next_tile_job(
+                Some(clock.deadline_after(Duration::from_secs(86_400))),
+                world.as_ref(),
+                parts.names,
+            ) {
                 Ok(j) => j,
                 Err(tile_worker::TileError::Receive(_)) => return EpochEnd::Done,
                 Err(why) => {
@@ -1407,7 +1431,8 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                             cand.entry_bytes.as_slice(),
                         )
                     };
-                    let verdict = verified.map_err(|why| WalkError::Verify { tabled: job.order.tabled, why })?;
+                    let verdict = verified
+                        .map_err(|why| WalkError::Verify { tabled: job.order.tabled, why })?;
                     match verdict {
                         Some(Verdict::Holds) => {
                             return Ok(ExecOk::VerifiedHit { key: cand.key, under: cand.under });
@@ -1446,30 +1471,46 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                         *lir_only,
                         |entry| {
                             let _timer = WalkPhaseTimer::start(|| clock.now_ns(), &mut verify_ns);
-                            Make::verify(&mut **make.borrow_mut(), job.order.tabled, job.name.as_slice(), entry)
-                                .map(|verdict| matches!(verdict, Some(Verdict::Holds)))
-                                .map_err(|why| WalkError::Verify { tabled: job.order.tabled, why })
+                            Make::verify(
+                                &mut **make.borrow_mut(),
+                                job.order.tabled,
+                                job.name.as_slice(),
+                                entry,
+                            )
+                            .map(|verdict| matches!(verdict, Some(Verdict::Holds)))
+                            .map_err(|why| WalkError::Verify { tabled: job.order.tabled, why })
                         },
                         || {
                             let mut maker = make.borrow_mut();
                             {
                                 let _timer = WalkPhaseTimer::start(|| clock.now_ns(), &mut make_ns);
                                 tile_worker::make(
-                                    job.order, &mut **maker, &sealed, job.name.as_slice(), &mut scratch,
+                                    job.order,
+                                    &mut **maker,
+                                    &sealed,
+                                    job.name.as_slice(),
+                                    &mut scratch,
                                 )?;
                             }
                             lir_bytes = maker.take_captured_lir();
-                            Ok(CodeHandoff::from_record(scratch.as_slice(), lir_bytes.as_deref(), *lir_only))
+                            Ok(CodeHandoff::from_record(
+                                scratch.as_slice(),
+                                lir_bytes.as_deref(),
+                                *lir_only,
+                            ))
                         },
-                    ).map_err(|error| match error {
+                    )
+                    .map_err(|error| match error {
                         FlightRunError::Compile(why) => why,
-                        FlightRunError::Flight(_) => WalkError::Store(blaze_ladder::code_records::StoreError::Failed {
-                            key: *flight_key,
-                            what: "waiting for or publishing a CodeKey single-flight handoff",
-                        }),
+                        FlightRunError::Flight(_) => {
+                            WalkError::Store(blaze_ladder::code_records::StoreError::Failed {
+                                key: *flight_key,
+                                what: "waiting for or publishing a CodeKey single-flight handoff",
+                            })
+                        }
                     })?;
                     if let Some(handoff) = handed_off {
-                        { 
+                        {
                             scratch.extend_from_slice(&handoff.entry);
                         }
                         lir_bytes = handoff.lir.map(|lir| {
@@ -1481,7 +1522,13 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                     }
                 } else {
                     let _timer = WalkPhaseTimer::start(|| clock.now_ns(), &mut make_ns);
-                    tile_worker::make(job.order, &mut maker, &sealed, job.name.as_slice(), &mut scratch)?;
+                    tile_worker::make(
+                        job.order,
+                        &mut maker,
+                        &sealed,
+                        job.name.as_slice(),
+                        &mut scratch,
+                    )?;
                 }
                 Ok(ExecOk::Made)
             })
@@ -1536,14 +1583,17 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
                 let _ = maker.take_last_make();
                 if why.scope() == blaze_ladder::scope::Scope::One {
                     let mut refusal = cross_walk_error(why);
-                    if enrich_refusals && crate::work::unwinding(|| {
-                        enrich_refusal_from_maker(
-                            &maker,
-                            job.order.tabled,
-                            job.name.as_slice(),
-                            &mut refusal,
-                        );
-                    }).is_err() {
+                    if enrich_refusals
+                        && crate::work::unwinding(|| {
+                            enrich_refusal_from_maker(
+                                &maker,
+                                job.order.tabled,
+                                job.name.as_slice(),
+                                &mut refusal,
+                            );
+                        })
+                        .is_err()
+                    {
                         reset_after_reply = true;
                     }
                     Err(CompileError::Refused(refusal))
@@ -1563,7 +1613,8 @@ fn run_walk_worker_epoch<'w, 'e: 'w, S: WorkerSource>(
         let built_lir_key = match &result {
             Ok(CompileSuccess::Made(entry_bytes)) => {
                 let ck = content_key(entry_bytes.as_slice());
-                lir_bytes.as_ref()
+                lir_bytes
+                    .as_ref()
                     .and(job.lir_key_spec.as_ref())
                     .filter(|spec| !spec.reads.is_empty())
                     .map(|spec| spec.as_ctx().key_for(ck))
@@ -1659,9 +1710,7 @@ pub(in crate::code_pool) fn run_walk_worker_loop<S: WorkerSource>(
         }
         // This path also runs during unwinding after allocation failure.
         let mut whole = true;
-        let message = capped_words(
-            &format_args!("code_pool worker {worker}: {why}"), &mut whole,
-        );
+        let message = capped_words(&format_args!("code_pool worker {worker}: {why}"), &mut whole);
         failed_walk(worker, row, symbol, message)
     };
     let mut jobs = WorkerInbox::new(jobs, done, wake, |job| (job.row, job.symbol), &reject);
@@ -1723,8 +1772,7 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
     carry: &mut Option<TierUpWork<'t, S::Grant>>,
 ) -> EpochEnd<TierUpWork<'t, S::Grant>> {
     let is_stopped = || {
-        crate::check_cancelled().is_err()
-            || stop.map_or(false, |flag| flag.load(Ordering::Acquire))
+        crate::check_cancelled().is_err() || stop.map_or(false, |flag| flag.load(Ordering::Acquire))
     };
     let budget = WorkerEpochBudget::EXPORT_DEFAULT;
     // Lazily constructed on the FIRST `LowerAndOptimize` job of this epoch, then reused across
@@ -1751,8 +1799,12 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
         match job {
             TierUpWork::FromCachedLir { slot, symbol, base_key, blzlir_bytes } => {
                 let mut reply = compile_cached_tier_up(
-                    worker, CachedLirWork { slot, symbol, base_key, blzlir_bytes },
-                    blzlir_cache, machine, storage, &is_stopped,
+                    worker,
+                    CachedLirWork { slot, symbol, base_key, blzlir_bytes },
+                    blzlir_cache,
+                    machine,
+                    storage,
+                    &is_stopped,
                 );
                 reply.cancelled |= reply.compiled.is_none() && is_stopped();
                 if !inbox.complete(reply, is_stopped()) {
@@ -1775,18 +1827,13 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
                         return EpochEnd::Done;
                     }
                     let Ok(index) = usize::try_from(worker.0) else {
-                        inbox.failure = Some(WorkerInitError::of(shared_fmt(
-                            format_args!("Tier-1 worker index {} exceeds usize", worker.0)
-                        )));
+                        inbox.failure = Some(WorkerInitError::of(shared_fmt(format_args!(
+                            "Tier-1 worker index {} exceeds usize",
+                            worker.0
+                        ))));
                         return EpochEnd::Done;
                     };
-                    match source.open_epoch(
-                        index,
-                        epoch,
-                        names_storage,
-                        shared_front,
-                        procs,
-                    ) {
+                    match source.open_epoch(index, epoch, names_storage, shared_front, procs) {
                         Ok(parts) => {
                             let mut maker = construct_maker_of_start::<S::Grant, S::Typing<'w>>(
                                 parts.names,
@@ -1819,9 +1866,9 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
 
                 let outcome = {
                     let Some(maker) = maker_opt.as_mut() else {
-                        inbox.failure = Some(WorkerInitError::of(shared_fmt(
-                            format_args!("Tier-1 worker epoch opened without a maker")
-                        )));
+                        inbox.failure = Some(WorkerInitError::of(shared_fmt(format_args!(
+                            "Tier-1 worker epoch opened without a maker"
+                        ))));
                         return EpochEnd::Done;
                     };
                     crate::work::unwinding(|| {
@@ -1848,7 +1895,8 @@ fn run_tier_up_epoch<'w, 'e: 'w, 't, S: WorkerSource>(
                         if let Some(cache) = blzlir_cache {
                             cache.insert(CodeSymbol(symbol), lir_bytes);
                         }
-                        let built_lir = lir_cas_key.map(|k| (k, storage.keep_lir(lir_bytes.to_vec())));
+                        let built_lir =
+                            lir_cas_key.map(|k| (k, storage.keep_lir(lir_bytes.to_vec())));
                         // If the child already exited while `capture_built_lir_in` was running,
                         // skip opt codegen immediately and still deliver `built_lir` (`BLZLIR03`)
                         // with `cancelled: true` so the next run promotes via fast `FromCachedLir`.
@@ -1953,10 +2001,18 @@ pub(in crate::code_pool) fn run_tier_up_worker_loop<'t, S: WorkerSource>(
     machine: ExportLtoMachine,
 ) -> Result<(), core::convert::Infallible> {
     let reject = |ticket, _: &str| cancelled_tier_up(worker, ticket);
-    let mut inbox = WorkerInbox::new(inbox, done_ch, wake, |job| match job {
-        TierUpWork::FromCachedLir { slot, symbol, base_key, .. }
-        | TierUpWork::LowerAndOptimize { slot, symbol, base_key, .. } => (*slot, *symbol, *base_key),
-    }, &reject);
+    let mut inbox = WorkerInbox::new(
+        inbox,
+        done_ch,
+        wake,
+        |job| match job {
+            TierUpWork::FromCachedLir { slot, symbol, base_key, .. }
+            | TierUpWork::LowerAndOptimize { slot, symbol, base_key, .. } => {
+                (*slot, *symbol, *base_key)
+            }
+        },
+        &reject,
+    );
     let mut carry: Option<TierUpWork<'t, S::Grant>> = None;
     loop {
         if stop.map_or(false, |flag| flag.load(Ordering::Acquire)) {
@@ -2006,13 +2062,9 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
     machine: ExportLtoMachine,
 ) -> Result<(), core::convert::Infallible> {
     let reject = |ticket, _: &str| cancelled_tier_up(worker, ticket);
-    let mut inbox = WorkerInbox::new(
-        inbox, done_ch, wake, |job| (job.slot, job.symbol, job.base_key), &reject,
-    );
-    let is_stopped = || {
-        crate::check_cancelled().is_err()
-            || stop.load(Ordering::Acquire)
-    };
+    let mut inbox =
+        WorkerInbox::new(inbox, done_ch, wake, |job| (job.slot, job.symbol, job.base_key), &reject);
+    let is_stopped = || crate::check_cancelled().is_err() || stop.load(Ordering::Acquire);
     // A worker first scheduled by join must retire queued tickets through
     // WorkerInbox::drop without allocating for a cancelled compile.
     if is_stopped() {
@@ -2029,9 +2081,8 @@ pub(in crate::code_pool) fn run_cached_lir_worker_loop<'t>(
         if is_stopped() {
             return Ok(());
         }
-        let mut reply = compile_cached_tier_up(
-            worker, job, blzlir_cache, machine, storage, &is_stopped,
-        );
+        let mut reply =
+            compile_cached_tier_up(worker, job, blzlir_cache, machine, storage, &is_stopped);
         reply.cancelled |= reply.compiled.is_none() && is_stopped();
         if !inbox.complete(reply, is_stopped()) {
             return Ok(());
@@ -2058,10 +2109,8 @@ impl SuiteFront {
         backing_heads: Option<BackingHeadsHandle>,
         backing_poly_code: Option<BackingPolyCodeHandle>,
     ) -> Self {
-
         Self {
-            live: CachePadded::new(parking_lot::Mutex::new(None,
-            )),
+            live: CachePadded::new(parking_lot::Mutex::new(None)),
             backing_heads,
             backing_poly_code,
         }
@@ -2109,8 +2158,7 @@ pub(crate) struct SuiteRequest {
 }
 
 /// Completion sent back from a multi-suite worker to [`super::sched::MultiSuitePool`].
-pub(in crate::code_pool) type SuiteDone =
-    (Worker, Result<SuiteMade, CodeRefusal>);
+pub(in crate::code_pool) type SuiteDone = (Worker, Result<SuiteMade, CodeRefusal>);
 
 pub(crate) struct SuiteMade {
     pub(crate) entry: Vec<u8>,
@@ -2122,7 +2170,10 @@ impl blaze_engine::code_pool::relay::KeptEntry for SuiteMade {
 
     fn held_bytes(&self) -> usize {
         let poly_bytes = match self.poly_artifact.as_ref() {
-            Some(PolyCanonicalArtifact::Publish { bytes, .. } | PolyCanonicalArtifact::Retain { bytes, .. }) => bytes.len(),
+            Some(
+                PolyCanonicalArtifact::Publish { bytes, .. }
+                | PolyCanonicalArtifact::Retain { bytes, .. },
+            ) => bytes.len(),
             None => 0,
         };
         self.entry.len().saturating_add(poly_bytes)
@@ -2133,8 +2184,7 @@ impl blaze_engine::code_pool::relay::KeptEntry for SuiteMade {
     }
 }
 
-type SuiteWorkerMaker<'w> =
-    Maker<'w, PoolGrant<Runnable>, TileTyping<'w, SnapshotTyped<'w>>>;
+type SuiteWorkerMaker<'w> = Maker<'w, PoolGrant<Runnable>, TileTyping<'w, SnapshotTyped<'w>>>;
 
 const SUITE_NO_SUITE: &str =
     "the make names a suite this code_pool does not have (code_pool/worker.rs)";
@@ -2142,8 +2192,7 @@ const SUITE_NO_NAMES: &str =
     "its suite's names records could not be made on the code worker (code_pool/worker.rs)";
 const SUITE_ANOTHER_START: &str =
     "the make was handed a maker made for another entry or start (code_pool/worker.rs)";
-const SUITE_PANICKED: &str =
-    "the make of this instance panicked on its code worker; the worker forgot this suite's makers (code_pool/worker.rs)";
+const SUITE_PANICKED: &str = "the make of this instance panicked on its code worker; the worker forgot this suite's makers (code_pool/worker.rs)";
 
 fn suite_refused(tabled: ItemKey, why: &'static str) -> WalkError<RunError> {
     WalkError::Make { tabled, why: RunError::OneBody { key: tabled, why } }
@@ -2174,7 +2223,8 @@ impl<M> SuiteMakersCache<M> {
         retarget_direct: impl Fn(&mut M, Option<ItemKey>, MakerStart) -> bool,
     ) -> Result<&mut M, WalkError<RunError>> {
         let kind = MakerKind::of(entry, start);
-        let found = self.kept
+        let found = self
+            .kept
             .iter()
             .position(|(kept_suite, kept_kind, _)| *kept_suite == suite && *kept_kind == kind);
         let at = match found {
@@ -2189,7 +2239,7 @@ impl<M> SuiteMakersCache<M> {
                 if self.kept.len() >= self.cap {
                     drop(self.kept.remove(0));
                 }
-                { 
+                {
                     self.kept.push((suite, kind, maker));
                 }
                 self.kept.len() - 1
@@ -2243,7 +2293,6 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
     tile: &mut L1TileArena,
     carry: &mut Option<SuiteRequest>,
 ) -> EpochEnd<SuiteRequest> {
-
     let mut names_by_suite = {
         let mut names = std::vec::Vec::with_capacity(suites.len());
         names.resize(suites.len(), None);
@@ -2269,65 +2318,75 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
         scratch.clear();
         let was_warm = allow_retry && makes > 0;
         let outcome = {
-            crate::work::unwinding(|| -> Result<Option<PolyCanonicalArtifact>, WalkError<RunError>> {
-                let at = usize::try_from(job.suite.0)
-                    .map_err(|_| suite_refused(job.order.tabled, SUITE_NO_SUITE))?;
-                let side: &'w SuiteSource<'w> = suites
-                    .get(at)
-                    .and_then(|s| s.as_ref())
-                    .ok_or_else(|| suite_refused(job.order.tabled, SUITE_NO_SUITE))?;
-                let names = match names_by_suite.get(at).copied().flatten() {
-                    Some(n) => n,
-                    None => {
-                        let seen = trees.push_get(Box::default());
-                        let opened = names_in(
-                            root,
-                            side.crates,
-                            procs,
-                            seen,
-                            side.impl_shelf,
-                            names_storage,
-                        )
-                        .map_err(|_| suite_refused(job.order.tabled, SUITE_NO_NAMES))?;
-                        if let Some(slot) = names_by_suite.get_mut(at) {
-                            *slot = Some(opened);
+            crate::work::unwinding(
+                || -> Result<Option<PolyCanonicalArtifact>, WalkError<RunError>> {
+                    let at = usize::try_from(job.suite.0)
+                        .map_err(|_| suite_refused(job.order.tabled, SUITE_NO_SUITE))?;
+                    let side: &'w SuiteSource<'w> = suites
+                        .get(at)
+                        .and_then(|s| s.as_ref())
+                        .ok_or_else(|| suite_refused(job.order.tabled, SUITE_NO_SUITE))?;
+                    let names = match names_by_suite.get(at).copied().flatten() {
+                        Some(n) => n,
+                        None => {
+                            let seen = trees.push_get(Box::default());
+                            let opened = names_in(
+                                root,
+                                side.crates,
+                                procs,
+                                seen,
+                                side.impl_shelf,
+                                names_storage,
+                            )
+                            .map_err(|_| suite_refused(job.order.tabled, SUITE_NO_NAMES))?;
+                            if let Some(slot) = names_by_suite.get_mut(at) {
+                                *slot = Some(opened);
+                            }
+                            opened
                         }
-                        opened
-                    }
-                };
-                let maker = makers.get_or_insert_with(
-                    job.suite,
-                    job.entry,
-                    job.start,
-                    job.order.tabled,
-                    || {
-                        let shared_front = side.front.handle();
-                        let reader = typed.reader(side.crates.snapshot());
-                        let typing = TileTyping::new(reader, &shared_front);
-                        Ok(construct_maker_of_start::<Runnable, _>(
-                            names,
-                            job.entry,
-                            job.start,
-                            typing,
-                            &side.builder,
-                            Some(side.make_watch),
-                            Some(shared_front),
-                            None,
-                            None,
-                            None,
-                        ))
-                    },
-                    Maker::made_for,
-                    Maker::set_direct_entry,
-                )?;
-                maker.prepare_local(job.enclosers.locals(), job.enclosers.enclosers());
-                let sealed = PoolGrant::wrap(job.proof);
-                let res = tile_worker::make(job.order, maker, &sealed, job.name.as_slice(), &mut scratch)
+                    };
+                    let maker = makers.get_or_insert_with(
+                        job.suite,
+                        job.entry,
+                        job.start,
+                        job.order.tabled,
+                        || {
+                            let shared_front = side.front.handle();
+                            let reader = typed.reader(side.crates.snapshot());
+                            let typing = TileTyping::new(reader, &shared_front);
+                            Ok(construct_maker_of_start::<Runnable, _>(
+                                names,
+                                job.entry,
+                                job.start,
+                                typing,
+                                &side.builder,
+                                Some(side.make_watch),
+                                Some(shared_front),
+                                None,
+                                None,
+                                None,
+                            ))
+                        },
+                        Maker::made_for,
+                        Maker::set_direct_entry,
+                    )?;
+                    maker.prepare_local(job.enclosers.locals(), job.enclosers.enclosers());
+                    let sealed = PoolGrant::wrap(job.proof);
+                    let res = tile_worker::make(
+                        job.order,
+                        maker,
+                        &sealed,
+                        job.name.as_slice(),
+                        &mut scratch,
+                    )
                     .map(|()| maker.take_poly_artifact());
-                let (live_bodies, store_tys) = maker.program().map_or((0, 0), |p| p.worker_epoch_load());
-                reset_needed |= WorkerEpochBudget::EXPORT_DEFAULT.check(live_bodies, store_tys) == EpochReset::Hard;
-                res
-            })
+                    let (live_bodies, store_tys) =
+                        maker.program().map_or((0, 0), |p| p.worker_epoch_load());
+                    reset_needed |= WorkerEpochBudget::EXPORT_DEFAULT.check(live_bodies, store_tys)
+                        == EpochReset::Hard;
+                    res
+                },
+            )
         };
 
         tile.reset();
@@ -2341,9 +2400,8 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
             Ok(Err(why)) => {
                 makes = makes.saturating_add(1);
                 let mut refusal = cross_walk_error(why);
-                let enrich_panicked = makers
-                    .kept(job.suite, job.entry, job.start)
-                    .map_or(false, |maker| {
+                let enrich_panicked =
+                    makers.kept(job.suite, job.entry, job.start).map_or(false, |maker| {
                         crate::work::unwinding(|| {
                             enrich_refusal_from_maker(
                                 maker,
@@ -2356,7 +2414,9 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
                     });
                 if enrich_panicked {
                     makers.forget(job.suite);
-                    if let Some(slot) = usize::try_from(job.suite.0).ok().and_then(|at| names_by_suite.get_mut(at)) {
+                    if let Some(slot) =
+                        usize::try_from(job.suite.0).ok().and_then(|at| names_by_suite.get_mut(at))
+                    {
                         *slot = None;
                     }
                     reset_needed = true;
@@ -2365,7 +2425,9 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
             }
             Err(_panicked) => {
                 makers.forget(job.suite);
-                if let Some(slot) = usize::try_from(job.suite.0).ok().and_then(|at| names_by_suite.get_mut(at)) {
+                if let Some(slot) =
+                    usize::try_from(job.suite.0).ok().and_then(|at| names_by_suite.get_mut(at))
+                {
                     *slot = None;
                 }
                 reset_needed = true;
@@ -2387,10 +2449,7 @@ fn run_suite_worker_epoch<'w, 't: 'w>(
 }
 
 /// Top-level entry point for a multi-suite test / helper-binary worker thread.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "outer epoch loop for a multi-suite worker thread"
-)]
+#[expect(clippy::too_many_arguments, reason = "outer epoch loop for a multi-suite worker thread")]
 pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
     worker: Worker,
     clock: PoolClock,
@@ -2407,7 +2466,8 @@ pub(in crate::code_pool) fn run_suite_worker_loop<'s, 't>(
     // An infrastructure failure must not be attributed to a body.
     let reject = |(), why: &str| {
         let refusal = super::panicked_refusal(
-            None, format_args!("code_pool suite worker {}: {why}", worker.0)
+            None,
+            format_args!("code_pool suite worker {}: {why}", worker.0),
         );
         (worker, Err(refusal))
     };
@@ -2444,10 +2504,10 @@ mod tests {
     use blaze_ladder::run::Named;
 
     use super::{
-        CodeKey, CompileError, HitProgramAirLane, HitProgramAirLog, ItemKey, MakerKind,
-        MakerStart, Ordering, PublishOnce, RecvError, RunError, SendError, Slot, SuiteId,
-        SuiteMakersCache, TierUpWorkerId, WakePipe, WalkError, WorkerInbox, WorkerInitError,
-        cancelled_tier_up, cross_walk_error, failed_walk, shared_fmt,
+        CodeKey, CompileError, HitProgramAirLane, HitProgramAirLog, ItemKey, MakerKind, MakerStart,
+        Ordering, PublishOnce, RecvError, RunError, SendError, Slot, SuiteId, SuiteMakersCache,
+        TierUpWorkerId, WakePipe, WalkError, WorkerInbox, WorkerInitError, cancelled_tier_up,
+        cross_walk_error, failed_walk, shared_fmt,
     };
 
     #[test]
@@ -2469,8 +2529,10 @@ mod tests {
                     jobs.try_send(row).expect("dispatch");
                 }
                 let result = crate::work::unwinding(|| {
-                    let reject = |row, why: &str| failed_walk::<()>(3, row, [7; 32], why.to_owned());
-                    let mut inbox = WorkerInbox::new(&jobs, &done, wake.as_ref(), |row| *row, &reject);
+                    let reject =
+                        |row, why: &str| failed_walk::<()>(3, row, [7; 32], why.to_owned());
+                    let mut inbox =
+                        WorkerInbox::new(&jobs, &done, wake.as_ref(), |row| *row, &reject);
                     if accepted == 2 {
                         assert!(matches!(inbox.try_recv(), Ok(0)));
                         inbox.batch.push(jobs.try_recv().expect("buffer second job"));
@@ -2478,9 +2540,9 @@ mod tests {
                     if unwind {
                         panic!("injected worker unwind");
                     }
-                    inbox.failure = Some(WorkerInitError::of(shared_fmt(
-                        format_args!("injected epoch failure")
-                    )));
+                    inbox.failure = Some(WorkerInitError::of(shared_fmt(format_args!(
+                        "injected epoch failure"
+                    ))));
                 });
                 assert_eq!(result.is_err(), unwind);
                 if let Some(wake) = wake {
@@ -2676,7 +2738,11 @@ mod tests {
             panic!("make unwinds");
         });
         assert!(failed.is_err());
-        assert_eq!((verify_ns, make_ns), (10, 100), "make and inter-phase work never reach the verify timer");
+        assert_eq!(
+            (verify_ns, make_ns),
+            (10, 100),
+            "make and inter-phase work never reach the verify timer"
+        );
     }
 
     #[test]
@@ -2687,12 +2753,16 @@ mod tests {
         // Pause writer two between reserving its index and publishing its key.
         assert_eq!(lane.written.fetch_add(1, Ordering::Relaxed), 1);
         lane.push(key(3));
-        let mut out = {  std::vec::Vec::new() };
-        {  lane.drain(&mut out); }
+        let mut out = { std::vec::Vec::new() };
+        {
+            lane.drain(&mut out);
+        }
         assert_eq!(out.as_slice(), &[key(1)]);
         let chunk = lane.chunks.first().and_then(PublishOnce::get).expect("first chunk");
         assert!(chunk.get(1).expect("reserved slot").set(key(2)).is_ok());
-        {  lane.drain(&mut out); }
+        {
+            lane.drain(&mut out);
+        }
         assert_eq!(out.as_slice(), &[key(1), key(2), key(3)]);
     }
 
@@ -2723,7 +2793,9 @@ mod tests {
         for i in 300..500 {
             log.record(key_of(i));
         }
-        { log.drain(&mut empty); }
+        {
+            log.drain(&mut empty);
+        }
         assert_eq!(empty.len(), 200);
         drained.extend_from_slice(&empty);
         drained.sort_unstable_by_key(|k| k.0.0);

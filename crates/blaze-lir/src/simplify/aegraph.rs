@@ -299,7 +299,6 @@ struct ScopedGvn {
 
 impl ScopedGvn {
     fn new(hint_insts: usize) -> Self {
-
         // At most two bindings per instruction (original and reduced form)
         // keep the active load at or below 2/3, even in a straight-line block.
         // This cache can stop accepting new keys when full. Restrict its
@@ -562,7 +561,6 @@ struct ScopedCtxEq {
 
 impl ScopedCtxEq {
     fn new() -> Self {
-
         Self {
             active: ColorId::ROOT,
             frames: scratch_vec(0),
@@ -1197,7 +1195,6 @@ struct AeGraph {
 
 impl AeGraph {
     fn new(hint_insts: usize) -> Self {
-
         let cap = hint_insts.max(32).min((usize::MAX / 2) / 128);
         Self {
             uf_parent: scratch_vec(cap),
@@ -1921,11 +1918,7 @@ fn memory_action(view: &View<'_>, inst: usize) -> MemoryAction {
 /// edge escaping a previously scanned subtree that could reach this root's
 /// frontier was already marked by the deeper definition. Each block and
 /// outgoing edge therefore needs only one visit.
-fn memory_frontier(
-    view: &View<'_>,
-    dom: &CfgAnalysis,
-) -> Result<GuardedVec<bool>, SimplifyError> {
-
+fn memory_frontier(view: &View<'_>, dom: &CfgAnalysis) -> Result<GuardedVec<bool>, SimplifyError> {
     let blocks = view.blocks();
     let mut heads = scratch_filled(blocks, NONE);
     let mut next = scratch_filled(blocks, NONE);
@@ -2009,10 +2002,7 @@ pub(super) fn unstable_values(view: &View<'_>) -> bool {
 }
 
 /// Runs the single-pass Cranelift-style Acyclic E-Graph optimizer on `view`.
-pub fn aegraph_optimize(
-    view: View<'_>,
-    opts: AegraphOpts,
-) -> Result<AegraphOutput, SimplifyError> {
+pub fn aegraph_optimize(view: View<'_>, opts: AegraphOpts) -> Result<AegraphOutput, SimplifyError> {
     aegraph_optimize_with_laws(view, opts, AlgebraicLawTable::EMPTY)
 }
 
@@ -2023,7 +2013,6 @@ pub fn aegraph_optimize_with_laws(
     opts: AegraphOpts,
     laws: AlgebraicLawTable<'_>,
 ) -> Result<AegraphOutput, SimplifyError> {
-
     if view.blocks() == 0 {
         return Err(SimplifyError::Refused { inst: 0, what: "a function with no blocks" });
     }
@@ -2082,11 +2071,8 @@ pub fn aegraph_optimize_with_laws(
     let mut mem_known: GuardedVec<(u32, i32, u16, u8, u32, u32)> =
         scratch_vec(if has_loads { MAX_MEM_FACTS } else { 0 });
     let mut mem_saved: GuardedVec<(u32, i32, u16, u8, u32, u32)> = scratch_vec(0);
-    let mem_frontier = if has_loads && blocks > 1 {
-        memory_frontier(&view, &dom)?
-    } else {
-        scratch_vec(0)
-    };
+    let mem_frontier =
+        if has_loads && blocks > 1 { memory_frontier(&view, &dom)? } else { scratch_vec(0) };
 
     let mut prefixes = OrderSet::with_hasher(FixedState::default());
     let mut reorder_calls = false;
@@ -4606,7 +4592,6 @@ fn elaborate(
     trap_free: &[bool],
     stats: &mut AegraphStats,
 ) -> Result<Func, SimplifyError> {
-
     let blocks = view.blocks();
     let len = view.len();
     let ptr_bits = view.head.ptr_bits;
@@ -5011,10 +4996,7 @@ fn output_index(len: usize, count: usize) -> Result<u32, SimplifyError> {
 }
 
 #[inline]
-fn reserve_extra(
-    func: &mut Func,
-    count: usize,
-) -> Result<u32, SimplifyError> {
+fn reserve_extra(func: &mut Func, count: usize) -> Result<u32, SimplifyError> {
     let at = output_index(func.extra.len(), count)?;
     super::reserve_column(&mut func.extra, count, func.ops.len(), "aegraph operands")?;
     Ok(at)
@@ -5286,16 +5268,13 @@ fn emit_enode(
         ENode::MagicDiv64 { a, plan, is_rem } => {
             let (divisor, plan) = *eg.divisions.get(u32_ix(plan.0)).ok_or(BAD_POOL)?;
             let a_root = eg.find_const(a);
-            let push_bin = |func: &mut Func,
-                            op: Op,
-                            lhs: u32,
-                            rhs: u32|
-             -> Result<u32, SimplifyError> {
-                let at = output_index(func.extra.len(), 1)?;
-                push_extra(func, lhs)?;
-                push_extra(func, rhs)?;
-                push_raw_inst(func, op, Flags::NONE, Ty::I64, at, 0, loc)
-            };
+            let push_bin =
+                |func: &mut Func, op: Op, lhs: u32, rhs: u32| -> Result<u32, SimplifyError> {
+                    let at = output_index(func.extra.len(), 1)?;
+                    push_extra(func, lhs)?;
+                    push_extra(func, rhs)?;
+                    push_raw_inst(func, op, Flags::NONE, Ty::I64, at, 0, loc)
+                };
             let push_bin_fix = |func: &mut Func,
                                 fixups: &mut GuardedVec<ClassFixup>,
                                 op: Op,
@@ -5723,7 +5702,6 @@ mod tests {
     /// - Cmp / Select simplification: `icmp eq x, x -> 1`, `select(1, a, b) -> a`, `select(c, v, v) -> v`
     /// - Cross-block dominating CSE: `(x + y)` computed in entry and reused (commuted `y + x`) in a dominated block!
     fn build_torture_fn() -> VerifiedFunc {
-
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
@@ -5815,10 +5793,7 @@ mod tests {
 
     /// Builds a loop-bearing benchmark workload with redundant arithmetic, CSE, strength reduction,
     /// and constant reassociation for single-pass `aegraph_optimize` testing and timing.
-    fn build_bench_fn(
-        chain_len: usize,
-    ) -> VerifiedFunc {
-
+    fn build_bench_fn(chain_len: usize) -> VerifiedFunc {
         let mut b: Builder<Full> = Builder::new(64);
         let sig = b.sig(
             Conv::C,
@@ -6085,8 +6060,7 @@ mod tests {
         ];
         for &(x, y) in inputs {
             let args = [x, y].map(|n| Val::Int(u128::from(u64::from_ne_bytes(n.to_ne_bytes()))));
-            let ref_res =
-                must_ok_msg(eval::run_in(func.view(), &args, 10_000), "reference eval");
+            let ref_res = must_ok_msg(eval::run_in(func.view(), &args, 10_000), "reference eval");
             let opt_res = must_ok_msg(eval::run_in(opt_view, &args, 10_000), "aegraph eval");
             assert_eq!(ref_res, opt_res, "eval mismatch on ({x}, {y})");
         }
@@ -6135,7 +6109,6 @@ mod tests {
 
     #[test]
     fn aegraph_magic_udiv_urem_and_store_load_forwarding() {
-
         // Function with non-pow2 `udiv`/`urem` by 10 + stack-slot store-to-load forwarding.
         let func = {
             let mut b: Builder<Full> = Builder::new(64);
@@ -6183,8 +6156,7 @@ mod tests {
         let inputs: &[u64] =
             &[0, 1, 9, 10, 11, 99, 123_456_789, u64::MAX / 2, u64::MAX - 1, u64::MAX];
         for &x in inputs {
-            let ref_res =
-                must_ok(eval::run_in(func.view(), &[Val::Int(u128::from(x))], 10_000));
+            let ref_res = must_ok(eval::run_in(func.view(), &[Val::Int(u128::from(x))], 10_000));
             let opt_res = must_ok(eval::run_in(ov, &[Val::Int(u128::from(x))], 10_000));
             assert_eq!(ref_res, opt_res, "eval magic div mismatch for x={x}");
         }
@@ -6262,7 +6234,6 @@ mod tests {
 
     #[test]
     fn aegraph_opt_contextual_branch_eq_diseq_zero_merge_leakage() {
-
         // 1. Diamond branch `if a == b` with downstream checks in both arms + post-merge checks.
         let func = {
             let mut b: Builder<Full> = Builder::new(64);
@@ -6358,8 +6329,7 @@ mod tests {
             (u128::from(u64::MAX), 0),
         ] {
             let args = [Val::Int(av), Val::Int(bv_val)];
-            let before =
-                must_ok_msg(eval::run_in(func.view(), &args, 10_000), "eval before");
+            let before = must_ok_msg(eval::run_in(func.view(), &args, 10_000), "eval before");
             let after = must_ok_msg(eval::run_in(ov, &args, 10_000), "eval after");
             assert_eq!(after, before, "eval mismatch on ({av}, {bv_val})");
             let expected = if av == bv_val { 0b0101u128 } else { 0b1010u128 };
@@ -6442,8 +6412,7 @@ mod tests {
             [(1u128, 1u128, 2u128), (1, 2, 2), (1, 3, 2), (10, 10, 20), (10, 20, 20)]
         {
             let args = [Val::Int(av), Val::Int(bv_val), Val::Int(cv)];
-            let before =
-                must_ok_msg(eval::run_in(trans_fn.view(), &args, 10_000), "eval before");
+            let before = must_ok_msg(eval::run_in(trans_fn.view(), &args, 10_000), "eval before");
             let after = must_ok_msg(eval::run_in(tv, &args, 10_000), "eval after");
             assert_eq!(after, before, "transitive eval mismatch on ({av}, {bv_val}, {cv})");
         }
@@ -6451,7 +6420,6 @@ mod tests {
 
     #[test]
     fn aegraph_opt_assume_neq_zero_eliminates_redundant_check() {
-
         let func = {
             let mut b: Builder<Full> = Builder::new(64);
             let sig = b.sig(Conv::C, Variadic::No, &[Param::of(Ty::I64)], &[Param::of(Ty::I64)]);
@@ -6511,8 +6479,7 @@ mod tests {
 
         for xv in [1u64, 7, 42, u64::MAX] {
             let args = [Val::Int(u128::from(xv))];
-            let before =
-                must_ok_msg(eval::run_in(func.view(), &args, 10_000), "eval before");
+            let before = must_ok_msg(eval::run_in(func.view(), &args, 10_000), "eval before");
             let after = must_ok_msg(eval::run_in(ov, &args, 10_000), "eval after");
             assert_eq!(after, before, "eval mismatch at x={xv}");
             let expected = u128::from(xv.wrapping_add(1));
@@ -6523,15 +6490,13 @@ mod tests {
         }
         let ub_before =
             must_ok_msg(eval::run_in(func.view(), &[Val::Int(0)], 10_000), "eval ub before");
-        let ub_after =
-            must_ok_msg(eval::run_in(ov, &[Val::Int(0)], 10_000), "eval ub after");
+        let ub_after = must_ok_msg(eval::run_in(ov, &[Val::Int(0)], 10_000), "eval ub after");
         assert!(matches!(ub_before, Outcome::Undefined { .. }));
         assert!(matches!(ub_after, Outcome::Undefined { .. }));
     }
 
     #[test]
     fn aegraph_opt_diseq_distinct_non_zst_slots_and_zst_negative_control() {
-
         // 1. Positive control: distinct non-ZST stack slots, slot vs null (including ZST vs null),
         //    and deduplicated same-slot addresses all fold completely.
         let func = {

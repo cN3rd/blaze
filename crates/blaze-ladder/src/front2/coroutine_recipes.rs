@@ -55,7 +55,8 @@ pub(crate) fn recipes_of<'n, S: NamesSource<'n>>(
         // The WITNESS lowering (`one_call::Erased`), matching `exact_interior.rs`: what the state
         // stores needs no region, so a region refusal of the borrow lowering never leaves an async
         // block without its state recipe.
-        let recipe = lower_async_witness(&view, done, block, &nested).and_then(|w| w.state_recipe(&view));
+        let recipe =
+            lower_async_witness(&view, done, block, &nested).and_then(|w| w.state_recipe(&view));
         rows.push((owner, ordinal, recipe));
     }
     Ok(())
@@ -68,7 +69,11 @@ pub(crate) fn sort(rows: &mut Vec<RecipeRow>) {
 
 /// The row of block `ordinal` of `owner` in sorted `rows`: `None` when the owner has no such
 /// block or was not checked.
-pub(crate) fn find(rows: &[RecipeRow], owner: tc::ItemKey, ordinal: u32) -> Option<Result<&StateRecipe, Refusal>> {
+pub(crate) fn find(
+    rows: &[RecipeRow],
+    owner: tc::ItemKey,
+    ordinal: u32,
+) -> Option<Result<&StateRecipe, Refusal>> {
     let at = rows.binary_search_by_key(&(owner, ordinal), |r| (r.0, r.1)).ok()?;
     Some(rows.get(at)?.2.as_ref().map_err(|e| *e))
 }

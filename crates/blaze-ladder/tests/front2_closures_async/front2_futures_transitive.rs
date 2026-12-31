@@ -37,7 +37,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_ladder::crates::{DirShelf, Inputs, Texts, Toolchain, UserCrate};
 use blaze_ladder::front2::project::{BodyRef, ProjectWorld};
@@ -136,12 +135,19 @@ impl<'t> SourceTexts<'t> for WithDep<'t> {
 fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) -> Vec<Got> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/w3/src/main.rs";
     let files = [(root.to_owned(), user.to_owned())];
     let program = UserCrate {
-        name: "w3", dir: "/w3/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "w3",
+        dir: "/w3/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2024"), "Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&program, &tc), "fixture crate");
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
@@ -149,15 +155,30 @@ fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) 
     let names = match dep {
         None => crate::must_ok(inputs.resolve(&crates), "fixture names"),
         Some(_) => {
-            let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(crate::must_ok(u32::try_from(i), "crate index")));
-            let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
+            let at = |name: &str| {
+                crates
+                    .iter()
+                    .position(|c| c.name == name)
+                    .map(|i| CrateId(crate::must_ok(u32::try_from(i), "crate index")))
+            };
+            let sysroot = Sysroot {
+                core: at("core"),
+                alloc: at("alloc"),
+                std: at("std"),
+                proc_macro: at("proc_macro"),
+            };
             let dep_at = crates.len();
-            let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("w3dep", dep_at)].into_boxed_slice());
-            let (cfg, crate_edition, implicit) = (crates[0].cfg, crates[0].edition, crates[0].implicit);
+            let user_deps: &'static [(&'static str, usize)] =
+                Box::leak(vec![("w3dep", dep_at)].into_boxed_slice());
+            let (cfg, crate_edition, implicit) =
+                (crates[0].cfg, crates[0].edition, crates[0].implicit);
             crates[0].deps = user_deps;
             crates.push(CrateInput {
                 name: "w3dep",
-                key: CrateItemKey(ContentId::of("blaze-ladder W3 cross-crate test crate", b"w3dep")),
+                key: CrateItemKey(ContentId::of(
+                    "blaze-ladder W3 cross-crate test crate",
+                    b"w3dep",
+                )),
                 edition: crate_edition,
                 implicit,
                 root: "/w3dep/src/lib.rs",
@@ -168,13 +189,21 @@ fn check_bodies(user: &'static str, dep: Option<&'static str>, bodies: &[&str]) 
                 script: None,
             });
             let texts = WithDep { base: inputs.texts(), dep: dep_at, files: &dep_files };
-            resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"))
+            resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
+                .unwrap_or_else(|e| panic!("resolve_crates (two crates): {e}"))
         }
     };
     let sources = [SourceFile { path: "src/main.rs", text: user }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
-    let key_of = |name: &str| crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+    let key_of = |name: &str| {
+        crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        )
+    };
     let mut out = Vec::new();
     for &name in bodies {
         let v = world.check(BodyRef::Free(key_of(name)));
@@ -200,10 +229,18 @@ fn another_fns_future_is_decided_through_its_own() {
 
     // ORACLE (rustc accepts each): every asker is clean on a `Send` value, with a digest.
     for (name, got) in askers.iter().zip(small.iter()) {
-        assert!(got.clean && got.reads.is_some(), "`{name}` (u8): clean with a read list (rustc accepts it): {}", got.shown);
+        assert!(
+            got.clean && got.reads.is_some(),
+            "`{name}` (u8): clean with a read list (rustc accepts it): {}",
+            got.shown
+        );
     }
     for (name, got) in askers.iter().zip(wide.iter()) {
-        assert!(got.clean && got.reads.is_some(), "`{name}` (u16): clean with a read list: {}", got.shown);
+        assert!(
+            got.clean && got.reads.is_some(),
+            "`{name}` (u16): clean with a read list: {}",
+            got.shown
+        );
     }
     println!("u8 and u16 worlds: {} askers clean", askers.len());
 
@@ -211,19 +248,34 @@ fn another_fns_future_is_decided_through_its_own() {
     // about `Send`, its chain down to the value.
     for (name, got) in askers.iter().zip(rc.iter()) {
         if *name == "recursive" {
-            assert!(got.clean, "CONTROL: `recursive` never reaches `c`: clean in the Rc world too: {}", got.shown);
+            assert!(
+                got.clean,
+                "CONTROL: `recursive` never reaches `c`: clean in the Rc world too: {}",
+                got.shown
+            );
             continue;
         }
-        let [(code, text)] = got.diags.as_slice() else { panic!("TWIN: `{name}` must be one Send error: {}", got.shown) };
+        let [(code, text)] = got.diags.as_slice() else {
+            panic!("TWIN: `{name}` must be one Send error: {}", got.shown)
+        };
         assert_eq!(*code, "E0277", "TWIN: `{name}`: {}", got.shown);
         assert!(text.contains("Send"), "TWIN: `{name}` names `Send`: {text}");
         if *name == "two_levels" {
-            assert!(text.contains("Rc<u8"), "TWIN: `two_levels`' chain reaches `Rc<u8>: Send` in `c`: {text}");
+            assert!(
+                text.contains("Rc<u8"),
+                "TWIN: `two_levels`' chain reaches `Rc<u8>: Send` in `c`: {text}"
+            );
             // Each step through a future names it by its fn (check.rs `opaque_shown`). CONTROL:
             // printed by the opaque's own key, it read "the hidden type of an item the names
             // source holds no path for (key ..)", an opaque key being no item of the names.
-            assert!(text.contains("the future of `"), "`two_levels`' chain names each future by its fn: {text}");
-            assert!(!text.contains("holds no path for"), "no future is said by its bare key: {text}");
+            assert!(
+                text.contains("the future of `"),
+                "`two_levels`' chain names each future by its fn: {text}"
+            );
+            assert!(
+                !text.contains("holds no path for"),
+                "no future is said by its bare key: {text}"
+            );
         }
         println!("{name} (Rc): E0277: {text}");
     }
@@ -232,9 +284,16 @@ fn another_fns_future_is_decided_through_its_own() {
     // digest moves with what `c` stores; `recursive`'s does not.
     for ((name, s), w) in askers.iter().zip(small.iter()).zip(wide.iter()) {
         if *name == "recursive" {
-            assert_eq!(s.reads, w.reads, "`recursive` reads nothing of `c`: one digest in both worlds");
+            assert_eq!(
+                s.reads, w.reads,
+                "`recursive` reads nothing of `c`: one digest in both worlds"
+            );
         } else {
-            assert_ne!(s.reads, w.reads, "`{name}` reads `c`'s future: its digest moves with what `c` holds ({} / {})", s.shown, w.shown);
+            assert_ne!(
+                s.reads, w.reads,
+                "`{name}` reads `c`'s future: its digest moves with what `c` holds ({} / {})",
+                s.shown, w.shown
+            );
         }
     }
     println!("read digests: moved for {REACH_C:?}, equal for `recursive`");
@@ -247,10 +306,19 @@ fn another_crates_future_is_decided_through_its_own() {
     let small = check_bodies(USER, Some(dep(HELD_U8)), &["cross"]);
     let wide = check_bodies(USER, Some(dep(HELD_U16)), &["cross"]);
     let rc = check_bodies(USER, Some(dep(HELD_RC)), &["cross"]);
-    assert!(small[0].clean && small[0].reads.is_some(), "`cross` (u8): clean (rustc accepts it): {}", small[0].shown);
+    assert!(
+        small[0].clean && small[0].reads.is_some(),
+        "`cross` (u8): clean (rustc accepts it): {}",
+        small[0].shown
+    );
     assert!(wide[0].clean && wide[0].reads.is_some(), "`cross` (u16): clean: {}", wide[0].shown);
-    assert_ne!(small[0].reads, wide[0].reads, "`cross` reads the dependency's `leaf` future: its digest moves with what `leaf` holds");
-    let [(code, text)] = rc[0].diags.as_slice() else { panic!("TWIN: `cross` must be one Send error: {}", rc[0].shown) };
+    assert_ne!(
+        small[0].reads, wide[0].reads,
+        "`cross` reads the dependency's `leaf` future: its digest moves with what `leaf` holds"
+    );
+    let [(code, text)] = rc[0].diags.as_slice() else {
+        panic!("TWIN: `cross` must be one Send error: {}", rc[0].shown)
+    };
     assert_eq!(*code, "E0277", "TWIN: {}", rc[0].shown);
     assert!(text.contains("Send"), "TWIN: names `Send`: {text}");
     println!("cross (Rc): E0277: {text}");
@@ -268,14 +336,26 @@ fn a_recursive_future_holding_an_rc_across_its_await_is_not_send() {
         "async fn f(n: u32) { if n > 0 { Box::pin(f(n - 1)).await } }",
         "async fn f(n: u32) { let held = std::rc::Rc::new(1u8); if n > 0 { Box::pin(f(n - 1)).await } drop(held); }",
     ));
-    assert!(held_rc.contains("let held = std::rc::Rc::new(1u8); if n > 0"), "the fixture's `f` was replaced");
+    assert!(
+        held_rc.contains("let held = std::rc::Rc::new(1u8); if n > 0"),
+        "the fixture's `f` was replaced"
+    );
     let rc = check_bodies(held_rc, None, &["recursive"]);
-    let [(code, text)] = rc[0].diags.as_slice() else { panic!("TWIN: `recursive` must be one Send error: {}", rc[0].shown) };
+    let [(code, text)] = rc[0].diags.as_slice() else {
+        panic!("TWIN: `recursive` must be one Send error: {}", rc[0].shown)
+    };
     assert_eq!(*code, "E0277", "TWIN: {}", rc[0].shown);
-    assert!(text.contains("Send") && text.contains("Rc<u8"), "TWIN: names `Send` and the `Rc<u8>` held on the cycle: {text}");
+    assert!(
+        text.contains("Send") && text.contains("Rc<u8"),
+        "TWIN: names `Send` and the `Rc<u8>` held on the cycle: {text}"
+    );
     println!("recursive (Rc on the cycle): E0277: {text}");
     let small = check_bodies(one_crate(HELD_U8), None, &["recursive"]);
-    assert!(small[0].clean && small[0].reads.is_some(), "CONTROL: `recursive` holding nothing on the cycle is clean: {}", small[0].shown);
+    assert!(
+        small[0].clean && small[0].reads.is_some(),
+        "CONTROL: `recursive` holding nothing on the cycle is clean: {}",
+        small[0].shown
+    );
 }
 
 /// An opaque type outside its defining body is RIGID to the check: the Reference, "Abstract
@@ -312,15 +392,40 @@ fn use_fn() { let n: u32 = adder()(1); let _ = n; }
 
 fn main() {}
 "#;
-    let got = check_bodies(RIGID, None, &["use_eq", "use_method", "use_plain", "use_await", "use_iter", "use_fn"]);
-    for (name, g) in ["use_eq", "use_method", "use_plain", "use_await", "use_iter", "use_fn"].iter().zip(got.iter()) {
+    let got = check_bodies(
+        RIGID,
+        None,
+        &["use_eq", "use_method", "use_plain", "use_await", "use_iter", "use_fn"],
+    );
+    for (name, g) in ["use_eq", "use_method", "use_plain", "use_await", "use_iter", "use_fn"]
+        .iter()
+        .zip(got.iter())
+    {
         println!("opaque rigid: {name}: clean {} {:?}", g.clean, g.diags);
     }
     let codes = |i: usize| got[i].diags.iter().map(|(c, _)| *c).collect::<Vec<_>>();
-    assert_eq!(codes(0), ["E0308"], "`let x: u32 = make();`: the opaque is not `u32` (rustc E0308): {}", got[0].shown);
-    assert_eq!(codes(1), ["E0599"], "`make().count_ones()`: `impl Sized` has no such method (rustc E0599): {}", got[1].shown);
-    assert!(got[2].clean, "TWIN: the same uses of a fn returning `u32` are clean: {}", got[2].shown);
-    for (i, what) in [(3, "`a().await` is `u32` by its future's bound"), (4, "`it()` yields `&'static str` by its bound"), (5, "`adder()(1)` is `u32` by its bound")] {
+    assert_eq!(
+        codes(0),
+        ["E0308"],
+        "`let x: u32 = make();`: the opaque is not `u32` (rustc E0308): {}",
+        got[0].shown
+    );
+    assert_eq!(
+        codes(1),
+        ["E0599"],
+        "`make().count_ones()`: `impl Sized` has no such method (rustc E0599): {}",
+        got[1].shown
+    );
+    assert!(
+        got[2].clean,
+        "TWIN: the same uses of a fn returning `u32` are clean: {}",
+        got[2].shown
+    );
+    for (i, what) in [
+        (3, "`a().await` is `u32` by its future's bound"),
+        (4, "`it()` yields `&'static str` by its bound"),
+        (5, "`adder()(1)` is `u32` by its bound"),
+    ] {
         assert!(got[i].clean, "POSITIVE: {what}: {}", got[i].shown);
     }
 }
@@ -345,13 +450,25 @@ fn stays(x: &'static u8) -> &'static u8 { V.visit(x) }
 fn main() {}
 "#;
     let got = check_bodies(VISIT, None, &["escapes", "stays"]);
-    println!("self name through an impl with a lifetime: escapes {:?}; stays clean {}", got[0].diags, got[1].clean);
+    println!(
+        "self name through an impl with a lifetime: escapes {:?}; stays clean {}",
+        got[0].diags, got[1].clean
+    );
     // `check_bodies` is the TYPE check (and the witness decision); it never runs the move and
     // borrow check, so E0515 cannot be asked here (it was, and read as a soundness miss on
     // 2026-11-21). The borrow check's answer for these bodies is asked in
     // tests/front2_borrow_self_name.rs (`escapes` E0515; twins `stays`, `passes` clean).
-    assert!(got[0].clean && got[1].clean, "`V.visit(..)` through `Self::Value` type-checks: {} {}", got[0].shown, got[1].shown);
-    assert!(got[1].reads.is_some(), "TWIN: a `&'static u8` through the same call is checked: {}", got[1].shown);
+    assert!(
+        got[0].clean && got[1].clean,
+        "`V.visit(..)` through `Self::Value` type-checks: {} {}",
+        got[0].shown,
+        got[1].shown
+    );
+    assert!(
+        got[1].reads.is_some(),
+        "TWIN: a `&'static u8` through the same call is checked: {}",
+        got[1].shown
+    );
 }
 
 /// Case 6, W3 (a): `ping` and `pong` await each other's boxed futures and only `go` asks
@@ -373,16 +490,34 @@ fn a_cycle_of_two_futures_is_decided_through_both_witnesses() {
     let wide = check_bodies(one_crate(HELD_U16), None, &["go"]);
     let rc = check_bodies(one_crate(HELD_RC), None, &["go"]);
     let ping_text = "async fn ping(n: u32) { if n > 0 { Box::pin(pong(n - 1)).await } }";
-    let ping_holds = leak(one_crate(HELD_U8).replace(ping_text, "async fn ping(n: u32) { let h = 1u16; if n > 0 { Box::pin(pong(n - 1)).await } drop(h); }"));
+    let ping_holds = leak(one_crate(HELD_U8).replace(
+        ping_text,
+        "async fn ping(n: u32) { let h = 1u16; if n > 0 { Box::pin(pong(n - 1)).await } drop(h); }",
+    ));
     assert!(ping_holds.contains("let h = 1u16;"), "the fixture's `ping` was replaced");
     let other_ping = check_bodies(ping_holds, None, &["go"]);
     for (world, got) in [("u8", &small[0]), ("u16", &wide[0]), ("ping holds u16", &other_ping[0])] {
-        assert!(got.clean && got.reads.is_some(), "`go` ({world}): clean with a read list (rustc accepts it): {}", got.shown);
+        assert!(
+            got.clean && got.reads.is_some(),
+            "`go` ({world}): clean with a read list (rustc accepts it): {}",
+            got.shown
+        );
     }
-    assert_ne!(small[0].reads, wide[0].reads, "`go` reads `pong`'s witness: its digest moves with what `pong` holds");
-    assert_ne!(small[0].reads, other_ping[0].reads, "`go` reads `ping`'s witness: its digest moves with what `ping` holds");
-    let [(code, text)] = rc[0].diags.as_slice() else { panic!("TWIN: `go` must be one Send error: {}", rc[0].shown) };
+    assert_ne!(
+        small[0].reads, wide[0].reads,
+        "`go` reads `pong`'s witness: its digest moves with what `pong` holds"
+    );
+    assert_ne!(
+        small[0].reads, other_ping[0].reads,
+        "`go` reads `ping`'s witness: its digest moves with what `ping` holds"
+    );
+    let [(code, text)] = rc[0].diags.as_slice() else {
+        panic!("TWIN: `go` must be one Send error: {}", rc[0].shown)
+    };
     assert_eq!(*code, "E0277", "TWIN: {}", rc[0].shown);
-    assert!(text.contains("Send") && text.contains("Rc<u8"), "TWIN: names `Send` and the `Rc<u8>` `pong` holds: {text}");
+    assert!(
+        text.contains("Send") && text.contains("Rc<u8"),
+        "TWIN: names `Send` and the `Rc<u8>` `pong` holds: {text}"
+    );
     println!("go: clean (u8, u16), digests move with both bodies; Rc: E0277: {text}");
 }

@@ -21,7 +21,6 @@
 //! the merged rows beside `names.tables.impls`, and the items record's key takes
 //! [`merged_key`] in place of the names key alone.
 
-
 use blaze_ids::id::ItemKey;
 use blaze_ids::{ContentId, Hasher};
 
@@ -40,11 +39,18 @@ const KEY_DOMAIN: &str = "blaze-scope merged impl table 1";
 
 /// The impl rows of one body: each impl its blocks write, filed through the body's own blocks
 /// on top of the crate's finished names ([`BodyWorld`]), sorted by impl key.
-pub fn body_rows(c: &CrateNames<'_>, body: &BodyScope<'_>) -> Result<Vec<ImplRow>, ItemsRecordError> {
+pub fn body_rows(
+    c: &CrateNames<'_>,
+    body: &BodyScope<'_>,
+) -> Result<Vec<ImplRow>, ItemsRecordError> {
     let world = BodyWorld { krate: c, body };
     let mut rows: Vec<ImplRow> = Vec::with_capacity(body.solved.tables.impls.len());
     for i in body.solved.tables.impls.iter() {
-        rows.push(ImplRow { key: i.key, module: i.module, filing: impl_filing(&world, c.key, c.edition, i)? });
+        rows.push(ImplRow {
+            key: i.key,
+            module: i.module,
+            filing: impl_filing(&world, c.key, c.edition, i)?,
+        });
     }
     rows.sort_unstable_by_key(|r| r.key);
     Ok(rows)
@@ -61,7 +67,11 @@ pub fn body_rows_from_records<'a>(
     let edition = host.items.edition();
     let mut rows = Vec::with_capacity(body.solved.tables.impls.len());
     for i in body.solved.tables.impls.iter() {
-        rows.push(ImplRow { key: i.key, module: i.module, filing: impl_filing(&world, krate, edition, i)? });
+        rows.push(ImplRow {
+            key: i.key,
+            module: i.module,
+            filing: impl_filing(&world, krate, edition, i)?,
+        });
     }
     rows.sort_unstable_by_key(|r| r.key);
     Ok(rows)
@@ -138,7 +148,10 @@ pub struct SurfaceBody {
 /// caller's surface pass gives them so (surface_names.rs, one record per file, rows in order).
 pub fn merged_key(names_key: ContentId, bodies: &[SurfaceBody]) -> ContentId {
     let mut h = Hasher::new(KEY_DOMAIN);
-    h.update(&MERGED_VERSION.to_le_bytes()).update(&[BlockScopes::Bodies.key_byte()]).update(&names_key.0).update(&count(bodies.len()));
+    h.update(&MERGED_VERSION.to_le_bytes())
+        .update(&[BlockScopes::Bodies.key_byte()])
+        .update(&names_key.0)
+        .update(&count(bodies.len()));
     for b in bodies {
         h.update(&b.file.to_le_bytes()).update(&b.ordinal.to_le_bytes()).update(&b.impl_rows.0);
     }
@@ -149,7 +162,10 @@ pub fn merged_key(names_key: ContentId, bodies: &[SurfaceBody]) -> ContentId {
 /// them from the crate's own tables, which hold no body's impl under `Bodies`) and each surface
 /// body's rows, sorted by impl key. Two rows under one key is a typed refusal (rule 21: a body's
 /// impl key is derived under its body's key, so none can equal another's).
-pub fn merged_rows(module_rows: &[ImplRow], bodies: &[&[ImplRow]]) -> Result<Vec<ImplRow>, MergeError> {
+pub fn merged_rows(
+    module_rows: &[ImplRow],
+    bodies: &[&[ImplRow]],
+) -> Result<Vec<ImplRow>, MergeError> {
     // Borrowed slices may alias. If their combined size cannot even be
     // reserved, find the repeated key without allocating the claimed size.
     let count = bodies.iter().try_fold(module_rows.len(), |n, b| n.checked_add(b.len()));

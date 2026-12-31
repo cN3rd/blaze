@@ -5,9 +5,9 @@
 
 use std::path::Path;
 
-use blaze_core::{FileName};
-use crate::storage::{Faults};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 
@@ -45,7 +45,9 @@ fn key(n: u32) -> Key {
 }
 
 fn value(n: u32) -> Vec<u8> {
-    (0..40 + (n as usize) % 300).map(|i| (n as usize).wrapping_mul(7).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..40 + (n as usize) % 300)
+        .map(|i| (n as usize).wrapping_mul(7).wrapping_add(i).to_le_bytes()[0])
+        .collect()
 }
 
 /// Puts larger than a chunk: each takes a chunk of its own.
@@ -65,7 +67,10 @@ fn lent(seed: u64, plant: LentPlant, root: &std::alloc::Global) -> Lent<Sim, &st
         }
         must_ok(w.commit_with(&[]), "commit test values");
     }
-    let r = must_ok(Driven::with(w.into_driver(), Path::new("/sim"), cfg(1, root), root), "the reader opens");
+    let r = must_ok(
+        Driven::with(w.into_driver(), Path::new("/sim"), cfg(1, root), root),
+        "the reader opens",
+    );
     Lent::planted(r, root, plant)
 }
 
@@ -81,26 +86,54 @@ fn lends_keep_their_address_and_bytes_across_maps_and_chunks() {
     // Early lends: a small own put and a record of one segment.
     must_ok(lent.put(&key(1000), Namespace::LOCAL, TAG, &value(1000)), "write test value");
     let mut early = Vec::new();
-    early.push((key(1000), must_some(must_ok(lent.get(&key(1000)), "read held key"), "key is held"), value(1000)));
-    early.push((key(15), must_some(must_ok(lent.get(&key(15)), "read held key"), "key is held"), value(15)));
-    let addresses: Vec<usize> = early.iter().map(|(_, lend, _)| lend.bytes.as_ptr().addr()).collect();
+    early.push((
+        key(1000),
+        must_some(must_ok(lent.get(&key(1000)), "read held key"), "key is held"),
+        value(1000),
+    ));
+    early.push((
+        key(15),
+        must_some(must_ok(lent.get(&key(15)), "read held key"), "key is held"),
+        value(15),
+    ));
+    let addresses: Vec<usize> =
+        early.iter().map(|(_, lend, _)| lend.bytes.as_ptr().addr()).collect();
     // Later puts that add chunks, and gets that map the other segments.
     for n in 0..5 {
         must_ok(lent.put(&key(2000 + n), Namespace::LOCAL, TAG, &big(n)), "write test value");
-        early.push((key(2000 + n), must_some(must_ok(lent.get(&key(2000 + n)), "read held key"), "key is held"), big(n)));
+        early.push((
+            key(2000 + n),
+            must_some(must_ok(lent.get(&key(2000 + n)), "read held key"), "key is held"),
+            big(n),
+        ));
     }
     for n in (0..10).chain(30..60) {
-        early.push((key(n), must_some(must_ok(lent.get(&key(n)), "read held key"), "key is held"), value(n)));
+        early.push((
+            key(n),
+            must_some(must_ok(lent.get(&key(n)), "read held key"), "key is held"),
+            value(n),
+        ));
     }
     let (mapped, named) = lent.mapped_of_named();
     assert_eq!((mapped, named), (3, 3));
-    assert!(lent.counts().chunks >= 5, "the puts added fewer chunks than the test needs: {:?}", lent.counts());
+    assert!(
+        lent.counts().chunks >= 5,
+        "the puts added fewer chunks than the test needs: {:?}",
+        lent.counts()
+    );
     for (i, (k, lend, want)) in early.iter().enumerate() {
         assert_eq!(lend.bytes, &want[..], "lend {i} changed its bytes");
         assert_eq!(address(&lent, k), lend.bytes.as_ptr().addr(), "lend {i} moved");
     }
-    assert_eq!(addresses, early[..2].iter().map(|(_, lend, _)| lend.bytes.as_ptr().addr()).collect::<Vec<_>>());
-    println!("lent: {} lends kept their address and bytes across {mapped} maps and {} chunks", early.len(), lent.counts().chunks);
+    assert_eq!(
+        addresses,
+        early[..2].iter().map(|(_, lend, _)| lend.bytes.as_ptr().addr()).collect::<Vec<_>>()
+    );
+    println!(
+        "lent: {} lends kept their address and bytes across {mapped} maps and {} chunks",
+        early.len(),
+        lent.counts().chunks
+    );
 }
 
 #[test]
@@ -113,7 +146,11 @@ fn the_planted_one_buffer_arena_moves_a_lend() {
         must_ok(lent.put(&key(2000 + n), Namespace::LOCAL, TAG, &big(n)), "write test value");
     }
     let now = address(&lent, &key(1000));
-    assert_ne!(first.as_ptr().addr(), now, "the one growing buffer did not move: the plant was not exercised");
+    assert_ne!(
+        first.as_ptr().addr(),
+        now,
+        "the one growing buffer did not move: the plant was not exercised"
+    );
     assert_eq!(first, &value(1000)[..]);
     println!("lent, planted OneBuffer: caught (a lent address moved)");
 }
@@ -130,7 +167,16 @@ fn equal_bytes_under_one_key_are_kept_and_other_bytes_refused_by_offset() {
     let lent = lent(23, LentPlant::None, &root);
     // Committed by the first commit and by the second: equal bytes are the same value.
     for n in [5u32, 15] {
-        assert!(matches!(must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)), "equal bytes of a committed key refused"), Put::Same), "equal bytes of committed key {n} not the same value");
+        assert!(
+            matches!(
+                must_ok(
+                    lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)),
+                    "equal bytes of a committed key refused"
+                ),
+                Put::Same
+            ),
+            "equal bytes of committed key {n} not the same value"
+        );
     }
     let mut other = value(5);
     other[3] ^= 1;
@@ -155,17 +201,45 @@ fn equal_bytes_under_one_key_are_kept_and_other_bytes_refused_by_offset() {
     );
     assert!(refused.to_string().contains(words.as_str()), "{refused}");
     // This command's own put: once written, the same bytes again are the same value.
-    assert!(matches!(must_ok(lent.put(&key(1000), Namespace::LOCAL, TAG, &value(1000)), "a fresh own put refused"), Put::Written));
-    assert!(matches!(must_ok(lent.put(&key(1000), Namespace::LOCAL, TAG, &value(1000)), "equal bytes of an own key refused"), Put::Same));
+    assert!(matches!(
+        must_ok(
+            lent.put(&key(1000), Namespace::LOCAL, TAG, &value(1000)),
+            "a fresh own put refused"
+        ),
+        Put::Written
+    ));
+    assert!(matches!(
+        must_ok(
+            lent.put(&key(1000), Namespace::LOCAL, TAG, &value(1000)),
+            "equal bytes of an own key refused"
+        ),
+        Put::Same
+    ));
     let mut longer = value(1000);
     let own_len = longer.len();
     longer.push(0);
-    let refused = must_err(lent.put(&key(1000), Namespace::LOCAL, TAG, &longer), "a longer value under an own key was kept");
-    let LentError::TwoValues { two, .. } = refused else { panic!("not a two-values refusal: {refused}") };
-    assert_eq!((two.held, two.differs_at), (Holder::ThisProcess, Some(must_ok(u64::try_from(own_len), "byte count fits in u64"))), "{refused}");
-    let refused = must_err(lent.put(&key(1000), Namespace::LOCAL, Tag(2), &value(1000)), "equal bytes of another tag were kept");
-    let LentError::TwoValues { two: TwoValues { differs_at: None, .. }, .. } = refused else { panic!("equal bytes not said equal: {refused}") };
-    println!("lent, one key: equal bytes kept over two commits and the arena; refused at byte 3 (committed), at {own_len} (own), equal bytes of another tag refused");
+    let refused = must_err(
+        lent.put(&key(1000), Namespace::LOCAL, TAG, &longer),
+        "a longer value under an own key was kept",
+    );
+    let LentError::TwoValues { two, .. } = refused else {
+        panic!("not a two-values refusal: {refused}")
+    };
+    assert_eq!(
+        (two.held, two.differs_at),
+        (Holder::ThisProcess, Some(must_ok(u64::try_from(own_len), "byte count fits in u64"))),
+        "{refused}"
+    );
+    let refused = must_err(
+        lent.put(&key(1000), Namespace::LOCAL, Tag(2), &value(1000)),
+        "equal bytes of another tag were kept",
+    );
+    let LentError::TwoValues { two: TwoValues { differs_at: None, .. }, .. } = refused else {
+        panic!("equal bytes not said equal: {refused}")
+    };
+    println!(
+        "lent, one key: equal bytes kept over two commits and the arena; refused at byte 3 (committed), at {own_len} (own), equal bytes of another tag refused"
+    );
 }
 
 /// A put of parts is the put of their concatenation: the same bytes lent (split at every offset,
@@ -181,19 +255,52 @@ fn a_put_of_parts_is_the_put_of_their_concatenation() {
         let whole = value(n);
         let at = ((n as usize) - 2000) % whole.len();
         let (head, tail) = whole.split_at(at);
-        assert!(matches!(must_ok(lent.put_parts(&key(n), Namespace::LOCAL, TAG, &[head, tail]), "a fresh put of parts refused"), Put::Written), "parts split at {at}");
-        assert_eq!(must_some(must_ok(lent.get(&key(n)), "read held key"), "held").bytes, &whole[..], "the bytes lent are the parts joined (split at {at})");
-        assert!(matches!(must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &whole), "the joined bytes refused"), Put::Same), "the joined bytes are the same value (split at {at})");
+        assert!(
+            matches!(
+                must_ok(
+                    lent.put_parts(&key(n), Namespace::LOCAL, TAG, &[head, tail]),
+                    "a fresh put of parts refused"
+                ),
+                Put::Written
+            ),
+            "parts split at {at}"
+        );
+        assert_eq!(
+            must_some(must_ok(lent.get(&key(n)), "read held key"), "held").bytes,
+            &whole[..],
+            "the bytes lent are the parts joined (split at {at})"
+        );
+        assert!(
+            matches!(
+                must_ok(
+                    lent.put(&key(n), Namespace::LOCAL, TAG, &whole),
+                    "the joined bytes refused"
+                ),
+                Put::Same
+            ),
+            "the joined bytes are the same value (split at {at})"
+        );
         let mut other = whole.clone();
         other[whole.len() - 1] ^= 1;
         let (head, tail) = other.split_at(at);
-        let refused = must_err(lent.put_parts(&key(n), Namespace::LOCAL, TAG, &[head, tail]), "other parts under a held key were kept");
-        let LentError::TwoValues { two, .. } = refused else { panic!("not a two-values refusal: {refused}") };
+        let refused = must_err(
+            lent.put_parts(&key(n), Namespace::LOCAL, TAG, &[head, tail]),
+            "other parts under a held key were kept",
+        );
+        let LentError::TwoValues { two, .. } = refused else {
+            panic!("not a two-values refusal: {refused}")
+        };
         assert_eq!(two.differs_at, Some(whole.len() as u64 - 1), "{refused}");
     }
     // A committed key: parts of its bytes are the same value (the commit's segment).
     let whole = value(7);
-    assert!(matches!(must_ok(lent.put_parts(&key(7), Namespace::LOCAL, TAG, &[&whole[..5], &whole[5..]]), "parts of a committed key's bytes refused"), Put::Same));
+    assert!(matches!(
+        must_ok(
+            lent.put_parts(&key(7), Namespace::LOCAL, TAG, &[&whole[..5], &whole[5..]]),
+            "parts of a committed key's bytes refused"
+        ),
+        Put::Same
+    ));
 }
 
 /// THE ARENA HOLDS NO PUT PAST ITS COMMIT (rule 51): puts no get lent from are freed by the
@@ -218,7 +325,11 @@ fn a_commit_frees_every_put_no_get_lent() {
             must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &value(n)), "write test value");
         }
         let before = lent.counts();
-        assert!(before.held_bytes >= must_ok(u64::try_from(big(3001).len() + 98 * 40), "byte count fits in u64"), "the arena holds its puts before the commit: {before:?}");
+        assert!(
+            before.held_bytes
+                >= must_ok(u64::try_from(big(3001).len() + 98 * 40), "byte count fits in u64"),
+            "the arena holds its puts before the commit: {before:?}"
+        );
         must_ok(lent.commit(), "commit test values");
         let after = lent.counts();
         if plant == LentPlant::FreesLent {
@@ -227,33 +338,70 @@ fn a_commit_frees_every_put_no_get_lent() {
             continue;
         }
         // The lent chunk alone is kept: it holds key 3000 and nothing put after the lend.
-        assert!(after.held_bytes > 0 && after.held_bytes <= 1 << 20, "only the lent chunk is held: {after:?}");
-        assert!(after.freed_chunks >= 2, "the big put's chunk and the small puts' chunk freed: {after:?}");
+        assert!(
+            after.held_bytes > 0 && after.held_bytes <= 1 << 20,
+            "only the lent chunk is held: {after:?}"
+        );
+        assert!(
+            after.freed_chunks >= 2,
+            "the big put's chunk and the small puts' chunk freed: {after:?}"
+        );
         assert_eq!(early.bytes, &value(3000)[..], "the early lend stands");
         // The key lent before the commit is read from its segment after it, like every other
         // (aligned_tests.rs `a_get_before_the_commit_leaves_every_key_in_place_after_it`); the
         // early lend is still the kept chunk's bytes, at another address.
         let again = must_some(must_ok(lent.get(&key(3000)), "read held key"), "committed");
-        assert!(!again.own && again.bytes == &value(3000)[..], "the key lent before the commit is read from its segment after it");
-        assert_ne!(again.bytes.as_ptr(), early.bytes.as_ptr(), "the early lend is the kept chunk's, the later get the segment's");
+        assert!(
+            !again.own && again.bytes == &value(3000)[..],
+            "the key lent before the commit is read from its segment after it"
+        );
+        assert_ne!(
+            again.bytes.as_ptr(),
+            early.bytes.as_ptr(),
+            "the early lend is the kept chunk's, the later get the segment's"
+        );
         let gets = lent.counts().from_segments;
         for n in 3001u32..3100 {
             let want = if n == 3001 { big(n) } else { value(n) };
             let got = must_some(must_ok(lent.get(&key(n)), "read held key"), "committed");
             assert!(!got.own, "key {n} is read from the segment, not the arena");
             assert_eq!(got.bytes, &want[..], "key {n}'s bytes from the segment");
-            assert!(matches!(must_ok(lent.put(&key(n), Namespace::LOCAL, TAG, &want), "equal bytes of a freed put's key refused"), Put::Same), "key {n} again: the same value");
+            assert!(
+                matches!(
+                    must_ok(
+                        lent.put(&key(n), Namespace::LOCAL, TAG, &want),
+                        "equal bytes of a freed put's key refused"
+                    ),
+                    Put::Same
+                ),
+                "key {n} again: the same value"
+            );
         }
         assert_eq!(lent.counts().from_segments - gets, 99, "every freed put read from its segment");
         let mut other = value(3050);
         other[0] ^= 1;
-        let refused = must_err(lent.put(&key(3050), Namespace::LOCAL, TAG, &other), "other bytes under a freed put's key were kept");
-        let LentError::TwoValues { .. } = refused else { panic!("other bytes under a freed put's key: not a two-values refusal: {refused}") };
+        let refused = must_err(
+            lent.put(&key(3050), Namespace::LOCAL, TAG, &other),
+            "other bytes under a freed put's key were kept",
+        );
+        let LentError::TwoValues { .. } = refused else {
+            panic!("other bytes under a freed put's key: not a two-values refusal: {refused}")
+        };
         // A put after the commit goes to a fresh chunk, never into the lent one.
         must_ok(lent.put(&key(3100), Namespace::LOCAL, TAG, &value(3100)), "write test value");
         must_ok(lent.commit(), "commit test values");
-        assert_eq!(lent.counts().held_bytes, after.held_bytes, "the second commit frees the put after the first: {:?}", lent.counts());
-        println!("lent: {} bytes held before the commit, {} after (the lent chunk), {} chunks freed", before.held_bytes, after.held_bytes, lent.counts().freed_chunks);
+        assert_eq!(
+            lent.counts().held_bytes,
+            after.held_bytes,
+            "the second commit frees the put after the first: {:?}",
+            lent.counts()
+        );
+        println!(
+            "lent: {} bytes held before the commit, {} after (the lent chunk), {} chunks freed",
+            before.held_bytes,
+            after.held_bytes,
+            lent.counts().freed_chunks
+        );
     }
 }
 
@@ -275,12 +423,15 @@ fn reached_cfg(
 /// expired roots.
 #[test]
 fn renew_root_refreshes_ttl_preserves_held_names_and_misses_absent_or_expired() {
-    use core::time::Duration;
     use super::super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS, Renewed, TOUCH_NS};
+    use core::time::Duration;
 
     let root = super::super::test_root();
     let sim = Sim::new(401, Faults::default());
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, u64::MAX, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(1, u64::MAX, &root), &root),
+        "open",
+    );
     let k1 = key(4001);
     let k2 = key(4002);
     must_ok(store.put(k1, Namespace::LOCAL, TAG, &value(4001)), "put k1");
@@ -317,12 +468,21 @@ fn renew_root_refreshes_ttl_preserves_held_names_and_misses_absent_or_expired() 
     store.driver().advance(Duration::from_nanos(ROOT_LIFE_NS - TOUCH_NS * 4));
     let mut sim = store.into_driver();
     sim.advance(Duration::from_nanos(LEASE_NS.max(GRACE_NS)));
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, u64::MAX, &root), &root), "reopen");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(2, u64::MAX, &root), &root),
+        "reopen",
+    );
     must_ok(store.fold_slice(), "fold_slice");
     store.release_lease();
     must_ok(store.commit_with(&[]), "commit after fold");
-    assert!(must_ok(store.get(&k1), "get k1").is_some(), "renewed root preserves k1 past original TTL");
-    assert!(must_ok(store.get(&k2), "get k2").is_some(), "renewed root preserves k2 past original TTL");
+    assert!(
+        must_ok(store.get(&k1), "get k1").is_some(),
+        "renewed root preserves k1 past original TTL"
+    );
+    assert!(
+        must_ok(store.get(&k2), "get k2").is_some(),
+        "renewed root preserves k2 past original TTL"
+    );
     assert_eq!(store.core().root_named("answer"), Some(root_key), "root still live");
 
     // Advance past renewed expiry -> renew_root returns Missing (never resurrects expired root).
@@ -334,12 +494,15 @@ fn renew_root_refreshes_ttl_preserves_held_names_and_misses_absent_or_expired() 
 /// existing roots, while commits reusing an unrooted committed key still detect and protect it.
 #[test]
 fn reused_handles_fresh_and_reused_committed_keys_identically() {
-    use core::time::Duration;
     use super::super::core::{LEASE_NS, ROOT_LIFE_NS};
+    use core::time::Duration;
 
     let root = super::super::test_root();
     let sim = Sim::new(402, Faults::default());
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, u64::MAX, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(1, u64::MAX, &root), &root),
+        "open",
+    );
 
     // Commit an existing indexed root and an unrooted committed record.
     let existing_k = key(5001);
@@ -362,14 +525,20 @@ fn reused_handles_fresh_and_reused_committed_keys_identically() {
     // 2. Commit that reuses the unrooted committed key `unrooted_k`: `reused` lazily loads
     // `live_roots` on the `find_in` hit, finds it unreached, and keeps it intact across sweep.
     let sim = store.into_driver();
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, u64::MAX, &root), &root), "reopen");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(2, u64::MAX, &root), &root),
+        "reopen",
+    );
     must_ok(store.root_for("reuser", &[unrooted_k], ROOT_LIFE_NS), "root reuser");
     must_ok(store.commit_with(&[]), "commit reuser");
 
     store.driver().advance(Duration::from_nanos(LEASE_NS) + Duration::from_secs(1));
     store.release_lease();
     let sim = store.into_driver();
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(3, u64::MAX, &root), &root), "reopen after lease expiry");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(3, u64::MAX, &root), &root),
+        "reopen after lease expiry",
+    );
     must_ok(store.fold_slice(), "fold");
     store.release_lease();
     must_ok(store.commit_with(&[]), "commit after fold");
@@ -386,12 +555,15 @@ fn reused_handles_fresh_and_reused_committed_keys_identically() {
 /// committed key reused through a new index.
 #[test]
 fn reused_dedups_shared_indexes_across_many_roots() {
-    use core::time::Duration;
     use super::super::core::{LEASE_NS, ROOT_LIFE_NS};
+    use core::time::Duration;
 
     let root = super::super::test_root();
     let sim = Sim::new(404, Faults::default());
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, u64::MAX, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(1, u64::MAX, &root), &root),
+        "open",
+    );
 
     const INDEXES: usize = 32;
     const KEYS_PER_INDEX: usize = 64;
@@ -399,7 +571,8 @@ fn reused_dedups_shared_indexes_across_many_roots() {
     for (idx_i, slot) in shared_indexes.iter_mut().enumerate() {
         let mut keys = [key(0); KEYS_PER_INDEX];
         for (key_j, key_slot) in keys.iter_mut().enumerate() {
-            let id = 10_000 + must_ok(u32::try_from(idx_i * KEYS_PER_INDEX + key_j), "key index fits in u32");
+            let id = 10_000
+                + must_ok(u32::try_from(idx_i * KEYS_PER_INDEX + key_j), "key index fits in u32");
             let k = key(id);
             must_ok(store.put(k, Namespace::LOCAL, TAG, &value(id)), "put");
             *key_slot = k;
@@ -409,14 +582,20 @@ fn reused_dedups_shared_indexes_across_many_roots() {
     let unrooted_k = key(99_999);
     must_ok(store.put(unrooted_k, Namespace::LOCAL, TAG, &value(99_999)), "put unrooted");
     for r in 0..32u32 {
-        must_ok(store.root_through(&format!("shared-{r}"), &shared_indexes, ROOT_LIFE_NS), "root_through");
+        must_ok(
+            store.root_through(&format!("shared-{r}"), &shared_indexes, ROOT_LIFE_NS),
+            "root_through",
+        );
     }
     store.release_lease();
     must_ok(store.commit_with(&[]), "commit 1");
 
     // Reopen and commit a new indexed root sharing all 32 indexes plus a new index reusing `unrooted_k`.
     let sim = store.into_driver();
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, u64::MAX, &root), &root), "reopen");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(2, u64::MAX, &root), &root),
+        "reopen",
+    );
     let extra_idx = must_ok(store.index(&[unrooted_k]), "extra index");
     let mut new_indexes = [key(0); INDEXES + 1];
     new_indexes[..INDEXES].copy_from_slice(&shared_indexes);
@@ -445,7 +624,10 @@ fn needs_housekeeping_clean_and_each_trigger_condition() {
 
     let root = super::super::test_root();
     let sim = Sim::new(403, Faults::default());
-    let mut store = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, 10 << 20, &root), &root), "open");
+    let mut store = must_ok(
+        Driven::with(sim, Path::new("/sim"), reached_cfg(1, 10 << 20, &root), &root),
+        "open",
+    );
 
     let k0 = key(6000);
     must_ok(store.put(k0, Namespace::LOCAL, TAG, &value(6000)), "put k0");
@@ -461,7 +643,10 @@ fn needs_housekeeping_clean_and_each_trigger_condition() {
     let now = store.driver().wall_ns();
 
     // Clean sealed bounded store -> false.
-    assert!(!store.needs_housekeeping(now), "clean sealed store with 1 segment needs no housekeeping");
+    assert!(
+        !store.needs_housekeeping(now),
+        "clean sealed store with 1 segment needs no housekeeping"
+    );
 
     // Trigger 1: total bytes over cap -> true; back under cap -> false.
     store.core_mut().set_cap(1);
@@ -488,9 +673,15 @@ fn needs_housekeeping_clean_and_each_trigger_condition() {
         let t = store.driver().wall_ns();
         let segs = store.core().segments().len();
         if segs <= TIER_SEGMENTS_MOST {
-            assert!(!store.needs_housekeeping(t), "{segs} sealed segments in tier 0 (<= K) needs no housekeeping");
+            assert!(
+                !store.needs_housekeeping(t),
+                "{segs} sealed segments in tier 0 (<= K) needs no housekeeping"
+            );
         } else {
-            assert!(store.needs_housekeeping(t), "{segs} segments in tier 0 (> K) triggers housekeeping");
+            assert!(
+                store.needs_housekeeping(t),
+                "{segs} segments in tier 0 (> K) triggers housekeeping"
+            );
         }
     }
 
@@ -498,30 +689,36 @@ fn needs_housekeeping_clean_and_each_trigger_condition() {
     must_ok(store.compact(1), "compact");
     must_ok(store.seal(), "seal after compact");
     let after_compact = store.driver().wall_ns();
-    assert!(!store.needs_housekeeping(after_compact), "freshly compacted sealed store (retired within grace) needs no housekeeping");
+    assert!(
+        !store.needs_housekeeping(after_compact),
+        "freshly compacted sealed store (retired within grace) needs no housekeeping"
+    );
 
     // Trigger 4: expired retired file past GRACE_NS -> true.
-    assert!(store.needs_housekeeping(after_compact + GRACE_NS), "retired file past grace triggers housekeeping");
+    assert!(
+        store.needs_housekeeping(after_compact + GRACE_NS),
+        "retired file past grace triggers housekeeping"
+    );
 }
 
 mod batch_crc_and_presorted_tests {
-    use blaze_core::FileName;
-    use crate::storage::{Faults};
     use crate::storage::FaultIo as Sim;
+    use crate::storage::Faults;
+    use blaze_core::FileName;
     use blaze_ids::ContentId;
     use blaze_keyed::kind::{Namespace, ReservedTag, Tag};
     use std::alloc::Global;
 
     use std::vec::Vec;
 
-    use super::Path;
     use super::super::{Lent, LentError, Visibility, record_crc};
-    use crate::{Key, must_err, must_ok, must_some};
+    use super::Path;
     use crate::plain::core::{Liveness, LockStep, PlainConfig, TAGS, beside_key};
     use crate::plain::driven::Driven;
     use crate::plain::par::{Serial, ShuffledPar};
     use crate::plain::settings::Settings;
     use crate::plain::test_root;
+    use crate::{Key, must_err, must_ok, must_some};
 
     const TEST_TAG: Tag = ReservedTag::Drive.tag();
 
@@ -594,14 +791,20 @@ mod batch_crc_and_presorted_tests {
                 let bytes = &packed[range.clone()];
                 let crc = record_crc(&beside.0, index_tag, bytes);
                 if idx < 2 {
-                    let got = must_ok(fast_lent.index_beside_presorted(*beside, bytes, crc), "single presorted");
+                    let got = must_ok(
+                        fast_lent.index_beside_presorted(*beside, bytes, crc),
+                        "single presorted",
+                    );
                     assert_eq!(got, *beside);
                 } else {
                     batch_items.push((*beside, bytes, crc));
                 }
             }
             let shuffled = ShuffledPar::from_seed(4, 77);
-            must_ok(fast_lent.index_beside_presorted_batch_par(&batch_items, &shuffled), "batch presorted");
+            must_ok(
+                fast_lent.index_beside_presorted_batch_par(&batch_items, &shuffled),
+                "batch presorted",
+            );
 
             // Commit both and compare every beside index record byte-for-byte!
             must_ok(ref_lent.commit(), "ref commit");
@@ -611,18 +814,35 @@ mod batch_crc_and_presorted_tests {
                 let b = must_some(must_ok(fast_lent.get(beside), "fast get"), "fast present");
                 assert_eq!(a.tag, b.tag);
                 assert_eq!(a.namespace, b.namespace);
-                assert_eq!(a.bytes, b.bytes, "presorted index bytes must match index_beside byte-for-byte");
+                assert_eq!(
+                    a.bytes, b.bytes,
+                    "presorted index bytes must match index_beside byte-for-byte"
+                );
             }
 
             // Reject non-multiple-of-32 bytes and unsorted/duplicate bytes cleanly.
             let bad_beside = beside_key(make_key("bad owner", 1));
-            assert!((fast_lent.index_beside_presorted(bad_beside, &[1u8; 31], record_crc(&bad_beside.0, index_tag, &[1u8; 31]))).is_err());
+            assert!(
+                (fast_lent.index_beside_presorted(
+                    bad_beside,
+                    &[1u8; 31],
+                    record_crc(&bad_beside.0, index_tag, &[1u8; 31])
+                ))
+                .is_err()
+            );
             let dup_key = make_key("dup", 1);
             let mut dup_bytes = [0u8; 64];
             for chunk in dup_bytes.chunks_exact_mut(32) {
                 chunk.copy_from_slice(&dup_key.0.0);
             }
-            assert!((fast_lent.index_beside_presorted(bad_beside, &dup_bytes, record_crc(&bad_beside.0, index_tag, &dup_bytes))).is_err());
+            assert!(
+                (fast_lent.index_beside_presorted(
+                    bad_beside,
+                    &dup_bytes,
+                    record_crc(&bad_beside.0, index_tag, &dup_bytes)
+                ))
+                .is_err()
+            );
 
             // `TwoValues` conflict against already-committed beside index is refused cleanly.
             let clash_beside = indexes[2].0;
@@ -630,7 +850,13 @@ mod batch_crc_and_presorted_tests {
             let alt_bytes = &alt_key.0.0[..];
             let alt_crc = record_crc(&clash_beside.0, index_tag, alt_bytes);
             assert!((fast_lent.index_beside_presorted(clash_beside, alt_bytes, alt_crc)).is_err());
-            assert!((fast_lent.index_beside_presorted_batch_par(&[(clash_beside, alt_bytes, alt_crc)], &shuffled)).is_err());
+            assert!(
+                (fast_lent.index_beside_presorted_batch_par(
+                    &[(clash_beside, alt_bytes, alt_crc)],
+                    &shuffled
+                ))
+                .is_err()
+            );
         }
     }
 
@@ -648,7 +874,10 @@ mod batch_crc_and_presorted_tests {
             for i in 0..64u32 {
                 let start = payloads.len();
                 for j in 0..(64 + i) {
-                    payloads.push(must_ok(u8::try_from((i.wrapping_mul(31) ^ j) & 0xff), "masked payload byte"));
+                    payloads.push(must_ok(
+                        u8::try_from((i.wrapping_mul(31) ^ j) & 0xff),
+                        "masked payload byte",
+                    ));
                 }
                 records.push((make_key("batch crc", i), start..payloads.len()));
             }
@@ -659,27 +888,43 @@ mod batch_crc_and_presorted_tests {
             }
             let (key, tag, bytes, crc) = batch1[1];
             let invalid = [batch1[0], (key, tag, bytes, crc ^ 1)];
-            assert!(matches!(lent.put_batch_with_crc(Namespace::LOCAL, &invalid, &Serial), Err((1, LentError::Store { .. }))));
+            assert!(matches!(
+                lent.put_batch_with_crc(Namespace::LOCAL, &invalid, &Serial),
+                Err((1, LentError::Store { .. }))
+            ));
             assert_eq!(lent.uncommitted_bytes(), 0);
-            assert_eq!(must_ok(lent.put_batch_with_crc(Namespace::LOCAL, &batch1, &shuffled), "cold batch put"), 64);
+            assert_eq!(
+                must_ok(
+                    lent.put_batch_with_crc(Namespace::LOCAL, &batch1, &shuffled),
+                    "cold batch put"
+                ),
+                64
+            );
 
             // Re-putting identical batch against uncommitted arena deduplicates as `Put::Same`.
             let before_same = lent.counts().puts_same;
-            assert_eq!(must_ok(lent.put_batch_with_crc(Namespace::LOCAL, &batch1, &Serial), "same batch put"), 64);
+            assert_eq!(
+                must_ok(
+                    lent.put_batch_with_crc(Namespace::LOCAL, &batch1, &Serial),
+                    "same batch put"
+                ),
+                64
+            );
             assert_eq!(lent.counts().puts_same - before_same, 64);
 
             // Conflicting payload against uncommitted arena fails with `LentError::TwoValues` at exact index.
             let bad_bytes = b"conflicting-uncommitted-payload";
             let bad_crc = record_crc(&batch1[7].0.0, TEST_TAG, bad_bytes);
-            let conflict_uncommitted = [
-                batch1[0],
-                (batch1[7].0, TEST_TAG, bad_bytes.as_slice(), bad_crc),
-            ];
+            let conflict_uncommitted =
+                [batch1[0], (batch1[7].0, TEST_TAG, bad_bytes.as_slice(), bad_crc)];
             let conflict = must_err(
                 lent.put_batch_with_crc(Namespace::LOCAL, &conflict_uncommitted, &Serial),
                 "arena conflict accepted",
             );
-            assert!(matches!(conflict, (1, LentError::TwoValues { .. })), "expected TwoValues at index 1 against arena, got {conflict:?}");
+            assert!(
+                matches!(conflict, (1, LentError::TwoValues { .. })),
+                "expected TwoValues at index 1 against arena, got {conflict:?}"
+            );
 
             // Commit, map_all, then test parallel committed-segment probing (`ShuffledPar`) on a mixed
             // batch of 32 existing records + 32 new records.
@@ -697,17 +942,35 @@ mod batch_crc_and_presorted_tests {
                 mixed.push((*k, TEST_TAG, p.as_slice(), record_crc(&k.0, TEST_TAG, p.as_slice())));
             }
             let before_same2 = lent.counts().puts_same;
-            assert_eq!(must_ok(lent.put_batch_with_crc(Namespace::LOCAL, &mixed, &shuffled), "warm par batch put"), 64);
-            assert_eq!(lent.counts().puts_same - before_same2, 32, "32 committed records must deduplicate as Same");
+            assert_eq!(
+                must_ok(
+                    lent.put_batch_with_crc(Namespace::LOCAL, &mixed, &shuffled),
+                    "warm par batch put"
+                ),
+                64
+            );
+            assert_eq!(
+                lent.counts().puts_same - before_same2,
+                32,
+                "32 committed records must deduplicate as Same"
+            );
 
             // Conflicting payload against committed segment under parallel probing must fail with `TwoValues`.
             let clash_bytes = b"conflicting-committed-payload";
-            mixed[15] = (batch1[15].0, TEST_TAG, clash_bytes.as_slice(), record_crc(&batch1[15].0.0, TEST_TAG, clash_bytes));
+            mixed[15] = (
+                batch1[15].0,
+                TEST_TAG,
+                clash_bytes.as_slice(),
+                record_crc(&batch1[15].0.0, TEST_TAG, clash_bytes),
+            );
             let conflict = must_err(
                 lent.put_batch_with_crc(Namespace::LOCAL, &mixed, &shuffled),
                 "committed segment conflict accepted",
             );
-            assert!(matches!(conflict, (15, LentError::TwoValues { .. })), "expected TwoValues at index 15 against committed segment, got {conflict:?}");
+            assert!(
+                matches!(conflict, (15, LentError::TwoValues { .. })),
+                "expected TwoValues at index 15 against committed segment, got {conflict:?}"
+            );
 
             // Commit and reopen on a fresh boot to prove round-trip durability + scrub CRC integrity!
             must_ok(lent.commit_par(&shuffled), "commit 2");
@@ -718,7 +981,10 @@ mod batch_crc_and_presorted_tests {
                 assert_eq!(held.bytes, *bytes);
             }
             let corrupt = must_ok(reopened.into_store().scrub(), "scrub");
-            assert!(corrupt.is_empty(), "every pre-CRC'd record must pass scrub CRC verification: {corrupt:?}");
+            assert!(
+                corrupt.is_empty(),
+                "every pre-CRC'd record must pass scrub CRC verification: {corrupt:?}"
+            );
         }
     }
 }

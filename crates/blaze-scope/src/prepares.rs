@@ -6,9 +6,12 @@
 use alloc::boxed::Box;
 
 use crate::shards::{SHARDS, ShardedReadMap, shard_of_item_key};
-use blaze_expand::{Call, ExpandCx, ExpandError, Expanded, MacroDefinition, Prepared, expand, expand_prepared, prepare};
-use blaze_zir::nested::TextualEffect;
+use blaze_expand::{
+    Call, ExpandCx, ExpandError, Expanded, MacroDefinition, Prepared, expand, expand_prepared,
+    prepare,
+};
 use blaze_ids::id::ItemKey;
+use blaze_zir::nested::TextualEffect;
 use elsa::sync::FrozenMap;
 
 /// Cached static textual-transparency classification for one macro definition.
@@ -63,7 +66,10 @@ pub enum Kept<'d> {
     /// Its rules do not compile: the error [`prepare`] gave, kept once by the definition's key.
     /// Every call of it answers this error (what an unprepared [`expand`] gives first), never a
     /// compile tried again at each call.
-    Failed { def: &'d MacroDefinition, error: ExpandError },
+    Failed {
+        def: &'d MacroDefinition,
+        error: ExpandError,
+    },
 }
 
 impl<'d> Kept<'d> {
@@ -105,17 +111,25 @@ impl Prepares {
     /// name `name`, `local_inner` flag, and `body`) can emit a textual-scope entry
     /// (`macro_rules!`, `#[macro_use] mod`, or non-transparent item-position macro call).
     /// Cached once per definition `ItemKey` across crates (rule 21).
-    pub fn textual_effect(&self, item: ItemKey, name: &str, local_inner: bool, body: crate::task::MacroBody<'_>) -> CachedTextualEffect {
+    pub fn textual_effect(
+        &self,
+        item: ItemKey,
+        name: &str,
+        local_inner: bool,
+        body: crate::task::MacroBody<'_>,
+    ) -> CachedTextualEffect {
         if let Some(known) = self.textual_effects.get(item) {
             return known;
         }
         let answer = match body {
             crate::task::MacroBody::Rules(rules) => {
-                let (effect, bare_self_call) = blaze_zir::nested::textual_effect_rules_for(name, rules, local_inner);
+                let (effect, bare_self_call) =
+                    blaze_zir::nested::textual_effect_rules_for(name, rules, local_inner);
                 CachedTextualEffect { effect, bare_self_call }
             }
             crate::task::MacroBody::Macro2 { params, body } => {
-                let (effect, bare_self_call) = blaze_zir::nested::textual_effect_macro2_for(name, params, body);
+                let (effect, bare_self_call) =
+                    blaze_zir::nested::textual_effect_macro2_for(name, params, body);
                 CachedTextualEffect { effect, bare_self_call }
             }
             crate::task::MacroBody::BuiltinFn(builtin) => {
@@ -126,14 +140,12 @@ impl Prepares {
                 };
                 CachedTextualEffect { effect, bare_self_call: false }
             }
-            crate::task::MacroBody::BuiltinDerive { .. } => CachedTextualEffect {
-                effect: TextualEffect::Never,
-                bare_self_call: false,
-            },
-            crate::task::MacroBody::BuiltinOther(_) | crate::task::MacroBody::Proc { .. } => CachedTextualEffect {
-                effect: TextualEffect::Always,
-                bare_self_call: false,
-            },
+            crate::task::MacroBody::BuiltinDerive { .. } => {
+                CachedTextualEffect { effect: TextualEffect::Never, bare_self_call: false }
+            }
+            crate::task::MacroBody::BuiltinOther(_) | crate::task::MacroBody::Proc { .. } => {
+                CachedTextualEffect { effect: TextualEffect::Always, bare_self_call: false }
+            }
         };
         self.textual_effects.get_or_insert(item, answer)
     }
@@ -178,8 +190,13 @@ impl Prepares {
 
     /// Lex and prepare on the resolver's cold path.
     pub(crate) fn keep_source<'m>(
-        &self, item: ItemKey, mac: crate::task::MacroSrc<'m>, krate: blaze_ids::id::CrateItemKey,
-        runner: Option<blaze_ids::id::CrateItemKey>, edition: blaze_surface::Edition, shape: blaze_surface::CallShape,
+        &self,
+        item: ItemKey,
+        mac: crate::task::MacroSrc<'m>,
+        krate: blaze_ids::id::CrateItemKey,
+        runner: Option<blaze_ids::id::CrateItemKey>,
+        edition: blaze_surface::Edition,
+        shape: blaze_surface::CallShape,
         library_macro: bool,
     ) -> Result<Kept<'_>, crate::resolve::ExpandNote<'m>> {
         let def = crate::resolve::definition_of(mac, krate, runner, edition, shape)?
@@ -191,7 +208,10 @@ impl Prepares {
 #[cfg(all(test, feature = "parallel"))]
 mod tests {
     use super::{Kept, Prepares, prepare};
-    use blaze_expand::{Ctx, DefAt, DefSite, Delim, Edition, Export, LocalInner, MacroDefinition, ProcKind, TokenKind, TokenStream, lex};
+    use blaze_expand::{
+        Ctx, DefAt, DefSite, Delim, Edition, Export, LocalInner, MacroDefinition, ProcKind,
+        TokenKind, TokenStream, lex,
+    };
     use blaze_ids::id::{ContentId, ItemKey};
     use blaze_zir::nested::TextualEffect;
     use std::sync::{Arc, Barrier};
@@ -207,7 +227,8 @@ mod tests {
     }
 
     #[test]
-    fn stage_owns_streams_and_proc_names_after_input_drops() -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
+    fn stage_owns_streams_and_proc_names_after_input_drops()
+    -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
         let owner = Arc::new(Prepares::new());
         let stage = owner.clone();
         let key = ItemKey(ContentId([5; 32]));
@@ -217,14 +238,23 @@ mod tests {
             let input = alloc::string::String::from("$x:expr");
             let params = lex(&input, at.edition)?;
             let body = lex(&input[..2], at.edition)?;
-            owner.keep(key, MacroDefinition::macro2(Some(params), body, at).with_library_macro(true));
+            owner.keep(
+                key,
+                MacroDefinition::macro2(Some(params), body, at).with_library_macro(true),
+            );
             let derive = MacroDefinition::proc_macro(
-                at.site.krate, ProcKind::Derive, "Encode", &["skip", "rename"], at,
+                at.site.krate,
+                ProcKind::Derive,
+                "Encode",
+                &["skip", "rename"],
+                at,
             )?;
             owner.keep(proc_key, derive);
         }
         drop(owner);
-        let Some(Kept::Prepared(program)) = stage.get(key) else { panic!("missing prepared macro"); };
+        let Some(Kept::Prepared(program)) = stage.get(key) else {
+            panic!("missing prepared macro");
+        };
         let def = program.def();
         assert!(def.is_library_macro());
         assert_eq!(def.body(), &lex("$x", at.edition)?);
@@ -237,7 +267,8 @@ mod tests {
     }
 
     #[test]
-    fn cache_keeps_the_original_compile_refusal() -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
+    fn cache_keeps_the_original_compile_refusal()
+    -> Result<(), alloc::boxed::Box<dyn core::error::Error>> {
         let cache = Prepares::new();
         let at = def_at();
         let key = ItemKey(ContentId([7; 32]));
@@ -247,7 +278,9 @@ mod tests {
         let expected = prepare(&invalid).err().expect("unbalanced rules must fail preparation");
         let first = cache.keep(key, invalid);
         let next = cache.keep(key, MacroDefinition::rules(lex("() => {};", at.edition)?, at));
-        let Kept::Failed { def, error } = next else { panic!("compile refusal was replaced"); };
+        let Kept::Failed { def, error } = next else {
+            panic!("compile refusal was replaced");
+        };
         assert_eq!(error, expected);
         assert!(core::ptr::eq(def, first.def()));
         assert_eq!(cache.len(), 1);
@@ -268,7 +301,9 @@ mod tests {
             let body = alloc::format!("() => {{ {worker} }};");
             let def = MacroDefinition::rules(lex(&body, at.edition).unwrap(), at);
             barrier.wait();
-            let Kept::Prepared(compiled) = stage.keep(macro_key, def) else { panic!("expected compiled rules"); };
+            let Kept::Prepared(compiled) = stage.keep(macro_key, def) else {
+                panic!("expected compiled rules");
+            };
             for (idx, &key) in keys.iter().enumerate() {
                 let declares_struct = idx % 2 == 0;
                 let (body, expected) = if declares_struct {
@@ -277,18 +312,22 @@ mod tests {
                     ("($x:expr) => { $x + 1 };", TextualEffect::IfInputMay)
                 };
                 assert_eq!(stage.may_declare(key, &[body]), declares_struct);
-                let eff = stage.textual_effect(key, "m", false, crate::task::MacroBody::Rules(body));
+                let eff =
+                    stage.textual_effect(key, "m", false, crate::task::MacroBody::Rules(body));
                 assert_eq!(eff.effect, expected);
             }
             compiled
         };
         std::thread::scope(|scope| {
-            let mut workers = (0..8).map(|i| scope.spawn(move || check(i))).collect::<alloc::vec::Vec<_>>();
+            let mut workers =
+                (0..8).map(|i| scope.spawn(move || check(i))).collect::<alloc::vec::Vec<_>>();
             let first = workers.pop().unwrap().join().unwrap();
             for worker in workers {
                 assert!(core::ptr::eq(first, worker.join().unwrap()));
             }
-            let Some(Kept::Prepared(kept)) = stage.get(macro_key) else { panic!("missing shared program"); };
+            let Some(Kept::Prepared(kept)) = stage.get(macro_key) else {
+                panic!("missing shared program");
+            };
             assert!(core::ptr::eq(kept, first));
         });
         assert_eq!(stage.declares.len(), keys.len());

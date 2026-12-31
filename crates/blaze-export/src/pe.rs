@@ -16,8 +16,8 @@
 
 use core::num::TryFromIntError;
 
-use blaze_ids::Hasher;
 use alloc::vec::Vec;
+use blaze_ids::Hasher;
 
 use crate::bytes;
 use crate::error::ExportError;
@@ -354,12 +354,15 @@ impl core::fmt::Display for PeVerifyError {
         match self {
             Self::Integer { what, at, cause } => write!(f, "PE {what} at {at:#x}: {cause}"),
             Self::Field { what, value } => write!(f, "invalid PE {what} value {value:#x}"),
-            Self::BadChecksum { expected, actual } => write!(f, "PE checksum {actual:#x}, expected {expected:#x}"),
+            Self::BadChecksum { expected, actual } => {
+                write!(f, "PE checksum {actual:#x}, expected {expected:#x}")
+            }
             Self::Bounds { what, at } => write!(f, "PE {what} out of bounds at {at:#x}"),
             Self::Align { what, at } => write!(f, "misaligned PE {what} at {at:#x}"),
-            Self::InvalidImport { what, at } | Self::InvalidExport { what, at }
-            | Self::InvalidException { what, at } | Self::InvalidReloc { what, at } =>
-                write!(f, "invalid PE {what} at {at:#x}"),
+            Self::InvalidImport { what, at }
+            | Self::InvalidExport { what, at }
+            | Self::InvalidException { what, at }
+            | Self::InvalidReloc { what, at } => write!(f, "invalid PE {what} at {at:#x}"),
         }
     }
 }
@@ -465,7 +468,7 @@ fn write_data_directories(
     import: (u32, u32),
     exception: (u32, u32),
     reloc: (u32, u32),
-    iat: (u32, u32)
+    iat: (u32, u32),
 ) {
     for index in 0..NUM_DATA_DIRECTORIES {
         let (rva, size) = match index {
@@ -487,7 +490,8 @@ pub fn emit_pe32plus<'a>(
     out: &mut Vec<u8>,
 ) -> Result<PeEmitSummary, ExportError> {
     let mut sink = PeVecImageSink { out };
-    emit_pe32plus_into_sink(spec, &mut sink, &SequentialExportRunner).map_err(ExportError::PeEmit)?
+    emit_pe32plus_into_sink(spec, &mut sink, &SequentialExportRunner)
+        .map_err(ExportError::PeEmit)?
 }
 
 struct PeVecImageSink<'b> {
@@ -601,9 +605,9 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             let sec_len = match sym.section {
                 PeSectionKind::Text => text_len,
                 PeSectionKind::Rdata => rdata_len,
-                PeSectionKind::Data => data_len
-                    .checked_add(spec.bss_size)
-                    .ok_or(PeEmitError::ImageTooLarge)?,
+                PeSectionKind::Data => {
+                    data_len.checked_add(spec.bss_size).ok_or(PeEmitError::ImageTooLarge)?
+                }
             };
             if sym.offset >= sec_len {
                 return Err(PeEmitError::ExportTargetOutOfBounds);
@@ -613,9 +617,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
 
     // Sort unwind entries deterministically by `begin_offset` and validate.
     let mut sorted_unwind = Vec::<PeUnwindEntry>::new();
-    sorted_unwind
-        .try_reserve(spec.unwind.len())
-        .map_err(PeEmitError::Alloc)?;
+    sorted_unwind.try_reserve(spec.unwind.len()).map_err(PeEmitError::Alloc)?;
     for &u in spec.unwind {
         if u.begin_offset >= u.end_offset || u.end_offset > text_len {
             return Err(PeEmitError::UnwindOutOfBounds);
@@ -623,7 +625,9 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         if spec.arch == PeArch::X86_64 && u32::from(u.prolog_size) > u.end_offset - u.begin_offset {
             return Err(PeEmitError::UnwindOutOfBounds);
         }
-        if spec.arch == PeArch::Aarch64 && (((u.begin_offset & 3) != 0) || ((u.end_offset & 3) != 0)) {
+        if spec.arch == PeArch::Aarch64
+            && (((u.begin_offset & 3) != 0) || ((u.end_offset & 3) != 0))
+        {
             return Err(PeEmitError::UnwindMisaligned);
         }
         sorted_unwind.push(u);
@@ -651,9 +655,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     // Sort exports deterministically by ASCII name (required by PE Export Name Pointer Table).
     let mut sorted_exports = Vec::<PeExportSymbol<'a>>::new();
     if let Some(exports) = spec.exports {
-        sorted_exports
-            .try_reserve(exports.symbols.len())
-            .map_err(PeEmitError::Alloc)?;
+        sorted_exports.try_reserve(exports.symbols.len()).map_err(PeEmitError::Alloc)?;
         for &sym in exports.symbols {
             sorted_exports.push(sym);
         }
@@ -733,9 +735,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     next_rva = next_rva
         .checked_add(align_up_u32(text_len, SECTION_ALIGNMENT)?)
         .ok_or(PeEmitError::ImageTooLarge)?;
-    next_file = next_file
-        .checked_add(text_raw_size)
-        .ok_or(PeEmitError::ImageTooLarge)?;
+    next_file = next_file.checked_add(text_raw_size).ok_or(PeEmitError::ImageTooLarge)?;
 
     // .rdata
     let rdata_rva = if has_rdata {
@@ -753,9 +753,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         next_rva = next_rva
             .checked_add(align_up_u32(rdata_len, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(raw_size).ok_or(PeEmitError::ImageTooLarge)?;
         rva
     } else {
         0
@@ -784,29 +782,23 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             virtual_address: idata_rva,
             size_of_raw_data: raw_size,
             pointer_to_raw_data: next_file,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
+            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA
+                | IMAGE_SCN_MEM_READ
+                | IMAGE_SCN_MEM_WRITE,
         };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(vsize, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(raw_size).ok_or(PeEmitError::ImageTooLarge)?;
     }
 
     // Reserve `.edata` RVA and `.data` RVA (exports may reference `.data`, so compute `.data` RVA first or place `.data` before `.edata`!).
     // Placing `.data` right after `.idata` ensures `.edata` knows `.text`, `.rdata`, and `.data` RVAs immediately!
     let data_rva = if has_data {
         let rva = next_rva;
-        let vsize = data_len
-            .checked_add(spec.bss_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
-        let raw_size = if data_len > 0 {
-            align_up_u32(data_len, FILE_ALIGNMENT)?
-        } else {
-            0
-        };
+        let vsize = data_len.checked_add(spec.bss_size).ok_or(PeEmitError::ImageTooLarge)?;
+        let raw_size = if data_len > 0 { align_up_u32(data_len, FILE_ALIGNMENT)? } else { 0 };
         let raw_ptr = if raw_size > 0 { next_file } else { 0 };
         *sections.get_mut(sec_cursor).ok_or(PeEmitError::ImageTooLarge)? = PlannedSection {
             name: *b".data\0\0\0",
@@ -814,15 +806,15 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             virtual_address: rva,
             size_of_raw_data: raw_size,
             pointer_to_raw_data: raw_ptr,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
+            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA
+                | IMAGE_SCN_MEM_READ
+                | IMAGE_SCN_MEM_WRITE,
         };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(vsize, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(raw_size).ok_or(PeEmitError::ImageTooLarge)?;
         rva
     } else {
         0
@@ -859,9 +851,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         next_rva = next_rva
             .checked_add(align_up_u32(edata_size, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(raw_size).ok_or(PeEmitError::ImageTooLarge)?;
     }
 
     // .pdata and .xdata (Unwind tables)
@@ -876,10 +866,8 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             PeArch::X86_64 => 12,
             PeArch::Aarch64 => 8,
         };
-        let pdata_len_usize = sorted_unwind
-            .len()
-            .checked_mul(pdata_entry_len)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let pdata_len_usize =
+            sorted_unwind.len().checked_mul(pdata_entry_len).ok_or(PeEmitError::ImageTooLarge)?;
         pdata_size = u32::try_from(pdata_len_usize)
             .map_err(|cause| PeEmitError::Integer { what: ".pdata size", cause })?;
         let pdata_raw_size = align_up_u32(pdata_size, FILE_ALIGNMENT)?;
@@ -888,9 +876,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         next_rva = next_rva
             .checked_add(align_up_u32(pdata_size, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(pdata_raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(pdata_raw_size).ok_or(PeEmitError::ImageTooLarge)?;
 
         xdata_rva = next_rva;
         build_unwind_tables(
@@ -928,9 +914,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         next_rva = next_rva
             .checked_add(align_up_u32(xdata_size, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(xdata_raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(xdata_raw_size).ok_or(PeEmitError::ImageTooLarge)?;
     }
 
     // .reloc (Base Relocation Table — `IMAGE_REL_BASED_DIR64`)
@@ -939,13 +923,7 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     let mut reloc_size: u32 = 0;
     if has_reloc {
         reloc_rva = next_rva;
-        build_base_relocs(
-            spec.relocs,
-            text_rva,
-            rdata_rva,
-            data_rva,
-            &mut reloc_bytes,
-        )?;
+        build_base_relocs(spec.relocs, text_rva, rdata_rva, data_rva, &mut reloc_bytes)?;
         reloc_size = u32::try_from(reloc_bytes.len())
             .map_err(|cause| PeEmitError::Integer { what: ".reloc size", cause })?;
         let reloc_raw_size = align_up_u32(reloc_size, FILE_ALIGNMENT)?;
@@ -955,15 +933,15 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
             virtual_address: reloc_rva,
             size_of_raw_data: reloc_raw_size,
             pointer_to_raw_data: next_file,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE,
+            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA
+                | IMAGE_SCN_MEM_READ
+                | IMAGE_SCN_MEM_DISCARDABLE,
         };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(reloc_size, SECTION_ALIGNMENT)?)
             .ok_or(PeEmitError::ImageTooLarge)?;
-        next_file = next_file
-            .checked_add(reloc_raw_size)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        next_file = next_file.checked_add(reloc_raw_size).ok_or(PeEmitError::ImageTooLarge)?;
     }
 
     let size_of_image = next_rva;
@@ -977,7 +955,8 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     let mut size_of_init_data: u32 = 0;
     let sections = sections.get(..sec_cursor).ok_or(PeEmitError::ImageTooLarge)?;
     for sec in sections.iter().skip(1) {
-        size_of_init_data = size_of_init_data.checked_add(sec.size_of_raw_data)
+        size_of_init_data = size_of_init_data
+            .checked_add(sec.size_of_raw_data)
             .ok_or(PeEmitError::ImageTooLarge)?;
     }
 
@@ -1004,8 +983,11 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
     bytes::u32(out, 0); // Deterministic TimeDateStamp = 0
     bytes::u32(out, 0); // PointerToSymbolTable
     bytes::u32(out, 0); // NumberOfSymbols
-    bytes::u16(out, u16::try_from(OPTIONAL_HEADER_LEN)
-        .map_err(|cause| PeEmitError::Integer { what: "optional header size", cause })?);
+    bytes::u16(
+        out,
+        u16::try_from(OPTIONAL_HEADER_LEN)
+            .map_err(|cause| PeEmitError::Integer { what: "optional header size", cause })?,
+    );
     bytes::u16(out, file_chars);
 
     // PE32+ Optional Header (0x98..0x188)
@@ -1051,7 +1033,9 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         (iat_rva, iat_size),
     );
     // Sanity invariant: opt header is exactly 240 bytes and checksum is at opt_start + 64.
-    if out.len() - opt_start != OPTIONAL_HEADER_LEN || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET {
+    if out.len() - opt_start != OPTIONAL_HEADER_LEN
+        || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET
+    {
         return Err(PeEmitError::ImageTooLarge);
     }
 
@@ -1085,9 +1069,9 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         has_reloc.then_some(reloc_bytes.as_slice()),
     ];
     let mut regions: [(usize, &[u8]); 8] = [(0, &[]); 8];
-    for (region, (section, payload)) in regions.iter_mut().zip(
-        sections.iter().zip(payloads.into_iter().flatten())
-    ) {
+    for (region, (section, payload)) in
+        regions.iter_mut().zip(sections.iter().zip(payloads.into_iter().flatten()))
+    {
         let at = usize::try_from(section.pointer_to_raw_data)
             .map_err(|cause| PeEmitError::Integer { what: "section file offset", cause })?;
         let cap = usize::try_from(section.size_of_raw_data)
@@ -1109,14 +1093,13 @@ fn plan_and_emit_pe32plus<'a, R: ExportRunner, S: EmitSink>(
         let mut scratch = [0; 16 << 10];
         for start in (0..total_file_usize).step_by(scratch.len()) {
             let count = scratch.len().min(total_file_usize - start);
-            let block = scratch.get_mut(..count)
-                .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
+            let block =
+                scratch.get_mut(..count).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
             out.read(usize_to_u64(start), block)?;
             sum = checksum_words(sum, block, start, checksum_offset);
         }
-        let checksum = finish_checksum(sum, total_file_usize).ok_or(ExportError::TooLarge {
-            what: "PE32+ checksum", len: u64::from(next_file),
-        })?;
+        let checksum = finish_checksum(sum, total_file_usize)
+            .ok_or(ExportError::TooLarge { what: "PE32+ checksum", len: u64::from(next_file) })?;
         out.copy(usize_to_u64(checksum_offset), &checksum.to_le_bytes(), runner)?;
 
         Ok::<_, EmitError<S::Error>>(PeEmitSummary {
@@ -1163,9 +1146,7 @@ fn build_idata(
             .and_then(|v| v.checked_add(1))
             .ok_or(PeEmitError::ImageTooLarge)?;
     }
-    let iat_bytes = total_slots
-        .checked_mul(8)
-        .ok_or(PeEmitError::ImageTooLarge)?;
+    let iat_bytes = total_slots.checked_mul(8).ok_or(PeEmitError::ImageTooLarge)?;
     let idt_bytes = imports
         .len()
         .checked_add(1)
@@ -1174,7 +1155,8 @@ fn build_idata(
 
     let iat_off: usize = 0;
     let idt_off: usize = iat_bytes;
-    let ilt_off: usize = align_up_usize(idt_off.checked_add(idt_bytes).ok_or(PeEmitError::ImageTooLarge)?, 8)?;
+    let ilt_off: usize =
+        align_up_usize(idt_off.checked_add(idt_bytes).ok_or(PeEmitError::ImageTooLarge)?, 8)?;
     let strings_start: usize = ilt_off.checked_add(iat_bytes).ok_or(PeEmitError::ImageTooLarge)?;
     // Multiple descriptors can borrow the same symbol slice. Check the expanded
     // tables fit the RVA space before reserving any per-slot storage.
@@ -1189,12 +1171,15 @@ fn build_idata(
         for sym in dll.symbols {
             if let PeImportSymbol::ByName { name, .. } = *sym {
                 let entry = name.len().checked_add(3).ok_or(PeEmitError::ImageTooLarge)?;
-                tail_len = tail_len.checked_add(align_up_usize(entry, 2)?)
+                tail_len = tail_len
+                    .checked_add(align_up_usize(entry, 2)?)
                     .ok_or(PeEmitError::ImageTooLarge)?;
             }
         }
-        tail_len = tail_len.checked_add(dll.dll_name.len())
-            .and_then(|v| v.checked_add(1)).ok_or(PeEmitError::ImageTooLarge)?;
+        tail_len = tail_len
+            .checked_add(dll.dll_name.len())
+            .and_then(|v| v.checked_add(1))
+            .ok_or(PeEmitError::ImageTooLarge)?;
     }
     let total_len = strings_start.checked_add(tail_len).ok_or(PeEmitError::ImageTooLarge)?;
     let total_size = u32::try_from(total_len)
@@ -1205,13 +1190,9 @@ fn build_idata(
     let mut tail = Vec::<u8>::new();
     tail.try_reserve_exact(tail_len).map_err(PeEmitError::Alloc)?;
     let mut slot_values = Vec::<u64>::new();
-    slot_values
-        .try_reserve(total_slots)
-        .map_err(PeEmitError::Alloc)?;
+    slot_values.try_reserve(total_slots).map_err(PeEmitError::Alloc)?;
     let mut dll_name_rvas = Vec::<u32>::new();
-    dll_name_rvas
-        .try_reserve(imports.len())
-        .map_err(PeEmitError::Alloc)?;
+    dll_name_rvas.try_reserve(imports.len()).map_err(PeEmitError::Alloc)?;
 
     for dll in imports {
         for sym in dll.symbols {
@@ -1224,14 +1205,13 @@ fn build_idata(
                     if (tail.len() & 1) != 0 {
                         tail.push(0);
                     }
-                    let hn_off = strings_start
-                        .checked_add(tail.len())
-                        .ok_or(PeEmitError::ImageTooLarge)?;
-                    let hn_off_u32 = u32::try_from(hn_off)
-                        .map_err(|cause| PeEmitError::Integer { what: "hint/name offset", cause })?;
-                    let hn_rva = idata_rva
-                        .checked_add(hn_off_u32)
-                        .ok_or(PeEmitError::ImageTooLarge)?;
+                    let hn_off =
+                        strings_start.checked_add(tail.len()).ok_or(PeEmitError::ImageTooLarge)?;
+                    let hn_off_u32 = u32::try_from(hn_off).map_err(|cause| {
+                        PeEmitError::Integer { what: "hint/name offset", cause }
+                    })?;
+                    let hn_rva =
+                        idata_rva.checked_add(hn_off_u32).ok_or(PeEmitError::ImageTooLarge)?;
                     slot_values.push(u64::from(hn_rva));
                     bytes::u16(&mut tail, hint);
                     tail.extend_from_slice(name.as_bytes());
@@ -1246,14 +1226,10 @@ fn build_idata(
     }
 
     for dll in imports {
-        let name_off = strings_start
-            .checked_add(tail.len())
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let name_off = strings_start.checked_add(tail.len()).ok_or(PeEmitError::ImageTooLarge)?;
         let name_off_u32 = u32::try_from(name_off)
             .map_err(|cause| PeEmitError::Integer { what: "DLL name offset", cause })?;
-        let name_rva = idata_rva
-            .checked_add(name_off_u32)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let name_rva = idata_rva.checked_add(name_off_u32).ok_or(PeEmitError::ImageTooLarge)?;
         dll_name_rvas.push(name_rva);
         tail.extend_from_slice(dll.dll_name.as_bytes());
         tail.push(0);
@@ -1269,27 +1245,22 @@ fn build_idata(
     // 2. IDT (one 20-byte descriptor per DLL + 20-byte null terminator)
     let mut cur_slot: usize = 0;
     for (dll, &name_rva) in imports.iter().zip(dll_name_rvas.iter()) {
-        let slot_byte_off = cur_slot
-            .checked_mul(8)
-            .ok_or(PeEmitError::ImageTooLarge)?;
-        let dll_ilt_off = u32::try_from(
-            ilt_off
-                .checked_add(slot_byte_off)
-                .ok_or(PeEmitError::ImageTooLarge)?,
-        )
-        .map_err(|cause| PeEmitError::Integer { what: "import lookup table offset", cause })?;
-        let dll_iat_off = u32::try_from(
-            iat_off
-                .checked_add(slot_byte_off)
-                .ok_or(PeEmitError::ImageTooLarge)?,
-        )
-        .map_err(|cause| PeEmitError::Integer { what: "import address table offset", cause })?;
-        let original_first_thunk = idata_rva
-            .checked_add(dll_ilt_off)
-            .ok_or(PeEmitError::ImageTooLarge)?;
-        let first_thunk = idata_rva
-            .checked_add(dll_iat_off)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let slot_byte_off = cur_slot.checked_mul(8).ok_or(PeEmitError::ImageTooLarge)?;
+        let dll_ilt_off =
+            u32::try_from(ilt_off.checked_add(slot_byte_off).ok_or(PeEmitError::ImageTooLarge)?)
+                .map_err(|cause| PeEmitError::Integer {
+                    what: "import lookup table offset",
+                    cause,
+                })?;
+        let dll_iat_off =
+            u32::try_from(iat_off.checked_add(slot_byte_off).ok_or(PeEmitError::ImageTooLarge)?)
+                .map_err(|cause| PeEmitError::Integer {
+                    what: "import address table offset",
+                    cause,
+                })?;
+        let original_first_thunk =
+            idata_rva.checked_add(dll_ilt_off).ok_or(PeEmitError::ImageTooLarge)?;
+        let first_thunk = idata_rva.checked_add(dll_iat_off).ok_or(PeEmitError::ImageTooLarge)?;
 
         bytes::u32(out, original_first_thunk);
         bytes::u32(out, 0); // TimeDateStamp
@@ -1323,16 +1294,9 @@ fn build_idata(
         .map_err(|cause| PeEmitError::Integer { what: "import descriptor table offset", cause })?;
     let idt_size = u32::try_from(idt_bytes)
         .map_err(|cause| PeEmitError::Integer { what: "import descriptor table size", cause })?;
-    let idt_rva = idata_rva
-        .checked_add(idt_off_u32)
-        .ok_or(PeEmitError::ImageTooLarge)?;
+    let idt_rva = idata_rva.checked_add(idt_off_u32).ok_or(PeEmitError::ImageTooLarge)?;
 
-    Ok(BuiltIdata {
-        iat_rva: idata_rva,
-        iat_size,
-        idt_rva,
-        idt_size,
-    })
+    Ok(BuiltIdata { iat_rva: idata_rva, iat_size, idt_rva, idt_size })
 }
 
 fn build_edata(
@@ -1343,7 +1307,7 @@ fn build_edata(
     text_rva: u32,
     rdata_rva: u32,
     data_rva: u32,
-    out: &mut Vec<u8>
+    out: &mut Vec<u8>,
 ) -> Result<(), PeEmitError> {
     let count = sorted_exports.len();
     let ordinal_count = u16::try_from(count)
@@ -1357,30 +1321,38 @@ fn build_edata(
     let eat_bytes = count.checked_mul(4).ok_or(PeEmitError::ImageTooLarge)?;
     let name_ptrs_off = eat_off.checked_add(eat_bytes).ok_or(PeEmitError::ImageTooLarge)?;
     let name_ptrs_bytes = eat_bytes;
-    let ordinals_off = name_ptrs_off
-        .checked_add(name_ptrs_bytes)
-        .ok_or(PeEmitError::ImageTooLarge)?;
+    let ordinals_off =
+        name_ptrs_off.checked_add(name_ptrs_bytes).ok_or(PeEmitError::ImageTooLarge)?;
     let ordinals_bytes = count.checked_mul(2).ok_or(PeEmitError::ImageTooLarge)?;
-    let strings_off = ordinals_off
-        .checked_add(ordinals_bytes)
-        .ok_or(PeEmitError::ImageTooLarge)?;
+    let strings_off = ordinals_off.checked_add(ordinals_bytes).ok_or(PeEmitError::ImageTooLarge)?;
 
     let dll_name_rva = edata_rva
-        .checked_add(u32::try_from(strings_off)
-            .map_err(|cause| PeEmitError::Integer { what: "export strings offset", cause })?)
+        .checked_add(
+            u32::try_from(strings_off)
+                .map_err(|cause| PeEmitError::Integer { what: "export strings offset", cause })?,
+        )
         .ok_or(PeEmitError::ImageTooLarge)?;
-    let eat_rva = edata_rva
-        .checked_add(u32::try_from(eat_off)
-            .map_err(|cause| PeEmitError::Integer { what: "export address table offset", cause })?)
-        .ok_or(PeEmitError::ImageTooLarge)?;
-    let name_ptrs_rva = edata_rva
-        .checked_add(u32::try_from(name_ptrs_off)
-            .map_err(|cause| PeEmitError::Integer { what: "export name table offset", cause })?)
-        .ok_or(PeEmitError::ImageTooLarge)?;
-    let ordinals_rva = edata_rva
-        .checked_add(u32::try_from(ordinals_off)
-            .map_err(|cause| PeEmitError::Integer { what: "export ordinal table offset", cause })?)
-        .ok_or(PeEmitError::ImageTooLarge)?;
+    let eat_rva =
+        edata_rva
+            .checked_add(u32::try_from(eat_off).map_err(|cause| PeEmitError::Integer {
+                what: "export address table offset",
+                cause,
+            })?)
+            .ok_or(PeEmitError::ImageTooLarge)?;
+    let name_ptrs_rva =
+        edata_rva
+            .checked_add(u32::try_from(name_ptrs_off).map_err(|cause| PeEmitError::Integer {
+                what: "export name table offset",
+                cause,
+            })?)
+            .ok_or(PeEmitError::ImageTooLarge)?;
+    let ordinals_rva =
+        edata_rva
+            .checked_add(u32::try_from(ordinals_off).map_err(|cause| PeEmitError::Integer {
+                what: "export ordinal table offset",
+                cause,
+            })?)
+            .ok_or(PeEmitError::ImageTooLarge)?;
 
     out.try_reserve_exact(strings_off).map_err(PeEmitError::Alloc)?;
 
@@ -1404,9 +1376,7 @@ fn build_edata(
             PeSectionKind::Rdata => rdata_rva,
             PeSectionKind::Data => data_rva,
         };
-        let target_rva = base_rva
-            .checked_add(sym.offset)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let target_rva = base_rva.checked_add(sym.offset).ok_or(PeEmitError::ImageTooLarge)?;
         bytes::u32(out, target_rva);
     }
 
@@ -1417,8 +1387,10 @@ fn build_edata(
         .ok_or(PeEmitError::ImageTooLarge)?;
     for sym in sorted_exports {
         let rva = edata_rva
-            .checked_add(u32::try_from(cur_str_off)
-                .map_err(|cause| PeEmitError::Integer { what: "export name offset", cause })?)
+            .checked_add(
+                u32::try_from(cur_str_off)
+                    .map_err(|cause| PeEmitError::Integer { what: "export name offset", cause })?,
+            )
             .ok_or(PeEmitError::ImageTooLarge)?;
         bytes::u32(out, rva);
         cur_str_off = cur_str_off
@@ -1455,31 +1427,27 @@ fn build_unwind_tables(
     xdata_rva: u32,
     sorted_unwind: &[PeUnwindEntry],
     pdata_out: &mut Vec<u8>,
-    xdata_out: &mut Vec<u8>
+    xdata_out: &mut Vec<u8>,
 ) -> Result<(), PeEmitError> {
     let (pdata_stride, xdata_stride) = match arch {
         PeArch::X86_64 => (12, 4),
         PeArch::Aarch64 => (8, 8),
     };
-    let pdata_len = sorted_unwind.len().checked_mul(pdata_stride).ok_or(PeEmitError::ImageTooLarge)?;
-    let xdata_len = sorted_unwind.len().checked_mul(xdata_stride).ok_or(PeEmitError::ImageTooLarge)?;
+    let pdata_len =
+        sorted_unwind.len().checked_mul(pdata_stride).ok_or(PeEmitError::ImageTooLarge)?;
+    let xdata_len =
+        sorted_unwind.len().checked_mul(xdata_stride).ok_or(PeEmitError::ImageTooLarge)?;
     let xdata_size = u32::try_from(xdata_len)
         .map_err(|cause| PeEmitError::Integer { what: ".xdata size", cause })?;
     xdata_rva.checked_add(xdata_size).ok_or(PeEmitError::ImageTooLarge)?;
     pdata_out.try_reserve_exact(pdata_len).map_err(PeEmitError::Alloc)?;
     xdata_out.try_reserve_exact(xdata_len).map_err(PeEmitError::Alloc)?;
     for &u in sorted_unwind {
-        let begin_rva = text_rva
-            .checked_add(u.begin_offset)
-            .ok_or(PeEmitError::ImageTooLarge)?;
-        let end_rva = text_rva
-            .checked_add(u.end_offset)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let begin_rva = text_rva.checked_add(u.begin_offset).ok_or(PeEmitError::ImageTooLarge)?;
+        let end_rva = text_rva.checked_add(u.end_offset).ok_or(PeEmitError::ImageTooLarge)?;
         let stub_off = u32::try_from(xdata_out.len())
             .map_err(|cause| PeEmitError::Integer { what: "unwind stub offset", cause })?;
-        let stub_rva = xdata_rva
-            .checked_add(stub_off)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let stub_rva = xdata_rva.checked_add(stub_off).ok_or(PeEmitError::ImageTooLarge)?;
 
         match arch {
             PeArch::X86_64 => {
@@ -1530,9 +1498,7 @@ fn build_base_relocs(
             PeSectionKind::Rdata => rdata_rva,
             PeSectionKind::Data => data_rva,
         };
-        let rva = base_rva
-            .checked_add(r.offset)
-            .ok_or(PeEmitError::ImageTooLarge)?;
+        let rva = base_rva.checked_add(r.offset).ok_or(PeEmitError::ImageTooLarge)?;
         rvas.push(rva);
     }
     rvas.sort_unstable();
@@ -1545,12 +1511,14 @@ fn build_base_relocs(
     let mut remaining = rvas.as_slice();
     while let Some(&first) = remaining.first() {
         let page_rva = first & !(SECTION_ALIGNMENT - 1);
-        let count = remaining.iter()
+        let count = remaining
+            .iter()
             .take_while(|&&rva| (rva & !(SECTION_ALIGNMENT - 1)) == page_rva)
             .count();
         let pad_entry = count & 1;
         let entries_total = count + pad_entry;
-        let block_len = entries_total.checked_mul(2)
+        let block_len = entries_total
+            .checked_mul(2)
             .and_then(|n| n.checked_add(8))
             .ok_or(PeEmitError::ImageTooLarge)?;
         let block_size = u32::try_from(block_len)
@@ -1605,8 +1573,11 @@ impl VerifiedSection {
 
 /// Independently validates a PE32+ executable or DLL image without allocating.
 pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
-    let file_len_u32 = u32::try_from(file.len())
-        .map_err(|cause| PeVerifyError::Integer { what: "file", at: 0, cause })?;
+    let file_len_u32 = u32::try_from(file.len()).map_err(|cause| PeVerifyError::Integer {
+        what: "file",
+        at: 0,
+        cause,
+    })?;
 
     // 1. DOS Header
     let dos_magic = read_u16(file, 0, "dos.e_magic")?;
@@ -1630,10 +1601,8 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
     // 3. COFF File Header
     let coff_off = add_u32(e_lfanew, 4, "coff_header")?;
     let raw_machine = read_u16(file, coff_off, "coff.machine")?;
-    let arch = PeArch::from_machine(raw_machine).ok_or(PeVerifyError::Field {
-        what: "coff.machine",
-        value: u64::from(raw_machine),
-    })?;
+    let arch = PeArch::from_machine(raw_machine)
+        .ok_or(PeVerifyError::Field { what: "coff.machine", value: u64::from(raw_machine) })?;
     let section_count = read_u16(file, add_u32(coff_off, 2, "coff.sections")?, "coff.sections")?;
     if section_count == 0 || usize::from(section_count) > MAX_VERIFY_SECTIONS {
         return Err(PeVerifyError::Field {
@@ -1649,7 +1618,8 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
             value: u64::from(opt_hdr_size),
         });
     }
-    let file_chars = read_u16(file, add_u32(coff_off, 18, "coff.characteristics")?, "coff.characteristics")?;
+    let file_chars =
+        read_u16(file, add_u32(coff_off, 18, "coff.characteristics")?, "coff.characteristics")?;
     if (file_chars & IMAGE_FILE_EXECUTABLE_IMAGE) == 0 {
         return Err(PeVerifyError::Field {
             what: "coff.characteristics_missing_executable",
@@ -1677,25 +1647,27 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
     if file_align != FILE_ALIGNMENT {
         return Err(PeVerifyError::Align { what: "opt.file_alignment", at: file_align });
     }
-    let size_of_image = read_u32(file, add_u32(opt_off, 56, "opt.size_of_image")?, "opt.size_of_image")?;
+    let size_of_image =
+        read_u32(file, add_u32(opt_off, 56, "opt.size_of_image")?, "opt.size_of_image")?;
     if image_base.checked_add(u64::from(size_of_image)).is_none() {
         return Err(PeVerifyError::Field { what: "image_address_overflow", value: image_base });
     }
     if (size_of_image & (SECTION_ALIGNMENT - 1)) != 0 || size_of_image == 0 {
         return Err(PeVerifyError::Align { what: "opt.size_of_image", at: size_of_image });
     }
-    let size_of_headers = read_u32(file, add_u32(opt_off, 60, "opt.size_of_headers")?, "opt.size_of_headers")?;
+    let size_of_headers =
+        read_u32(file, add_u32(opt_off, 60, "opt.size_of_headers")?, "opt.size_of_headers")?;
     if (size_of_headers & (FILE_ALIGNMENT - 1)) != 0 || size_of_headers == 0 {
         return Err(PeVerifyError::Align { what: "opt.size_of_headers", at: size_of_headers });
     }
     let stored_checksum = read_u32(file, add_u32(opt_off, 64, "opt.checksum")?, "opt.checksum")?;
     let raw_subsystem = read_u16(file, add_u32(opt_off, 68, "opt.subsystem")?, "opt.subsystem")?;
-    let subsystem = PeSubsystem::from_u16(raw_subsystem).ok_or(PeVerifyError::Field {
-        what: "opt.subsystem",
-        value: u64::from(raw_subsystem),
-    })?;
-    let dll_characteristics = read_u16(file, add_u32(opt_off, 70, "opt.dll_chars")?, "opt.dll_chars")?;
-    let num_rva_sizes = read_u32(file, add_u32(opt_off, 108, "opt.num_rva_sizes")?, "opt.num_rva_sizes")?;
+    let subsystem = PeSubsystem::from_u16(raw_subsystem)
+        .ok_or(PeVerifyError::Field { what: "opt.subsystem", value: u64::from(raw_subsystem) })?;
+    let dll_characteristics =
+        read_u16(file, add_u32(opt_off, 70, "opt.dll_chars")?, "opt.dll_chars")?;
+    let num_rva_sizes =
+        read_u32(file, add_u32(opt_off, 108, "opt.num_rva_sizes")?, "opt.num_rva_sizes")?;
     if num_rva_sizes != NUM_DATA_DIRECTORIES_U32 {
         return Err(PeVerifyError::Field {
             what: "opt.number_of_rva_and_sizes",
@@ -1707,8 +1679,11 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
     for (idx, slot) in dirs.iter_mut().enumerate() {
         let dir_off = add_u32(
             opt_off,
-            u32::try_from(112 + idx * 8)
-                .map_err(|cause| PeVerifyError::Integer { what: "data_dir", at: opt_off, cause })?,
+            u32::try_from(112 + idx * 8).map_err(|cause| PeVerifyError::Integer {
+                what: "data_dir",
+                at: opt_off,
+                cause,
+            })?,
             "data_dir",
         )?;
         let rva = read_u32(file, dir_off, "data_dir.rva")?;
@@ -1741,8 +1716,11 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
     for (i, sec_slot) in sections.iter_mut().take(sec_n).enumerate() {
         let sh_off = add_u32(
             sec_table_off,
-            u32::try_from(i * SECTION_HEADER_LEN)
-                .map_err(|cause| PeVerifyError::Integer { what: "section_header", at: sec_table_off, cause })?,
+            u32::try_from(i * SECTION_HEADER_LEN).map_err(|cause| PeVerifyError::Integer {
+                what: "section_header",
+                at: sec_table_off,
+                cause,
+            })?,
             "section_header",
         )?;
         let virtual_size = read_u32(file, add_u32(sh_off, 8, "sh.vsize")?, "sh.vsize")?;
@@ -1752,10 +1730,16 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
         let characteristics = read_u32(file, add_u32(sh_off, 36, "sh.chars")?, "sh.chars")?;
 
         if (virtual_address & (SECTION_ALIGNMENT - 1)) != 0 || virtual_address != expected_va {
-            return Err(PeVerifyError::Align { what: "section.virtual_address", at: virtual_address });
+            return Err(PeVerifyError::Align {
+                what: "section.virtual_address",
+                at: virtual_address,
+            });
         }
         if (size_of_raw_data & (FILE_ALIGNMENT - 1)) != 0 {
-            return Err(PeVerifyError::Align { what: "section.size_of_raw_data", at: size_of_raw_data });
+            return Err(PeVerifyError::Align {
+                what: "section.size_of_raw_data",
+                at: size_of_raw_data,
+            });
         }
         if size_of_raw_data > 0 {
             if (pointer_to_raw_data & (FILE_ALIGNMENT - 1)) != 0 {
@@ -1772,7 +1756,10 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
             }
             let raw_end = add_u32(pointer_to_raw_data, size_of_raw_data, "section.raw_data")?;
             if raw_end > file_len_u32 {
-                return Err(PeVerifyError::Bounds { what: "section.raw_data", at: pointer_to_raw_data });
+                return Err(PeVerifyError::Bounds {
+                    what: "section.raw_data",
+                    at: pointer_to_raw_data,
+                });
             }
             prev_raw_end = raw_end;
         } else if pointer_to_raw_data != 0 {
@@ -1793,7 +1780,10 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
             .virtual_span()
             .ok_or(PeVerifyError::Bounds { what: "section.virtual_span", at: virtual_address })?;
         if span == 0 {
-            return Err(PeVerifyError::Field { what: "section.empty_span", value: u64::from(virtual_address) });
+            return Err(PeVerifyError::Field {
+                what: "section.empty_span",
+                value: u64::from(virtual_address),
+            });
         }
         expected_va = add_u32(virtual_address, span, "section.next_va")?;
         *sec_slot = sec;
@@ -1806,15 +1796,14 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
         });
     }
 
-    let secs = sections.get(..sec_n)
+    let secs = sections
+        .get(..sec_n)
         .ok_or(PeVerifyError::Bounds { what: "section_headers", at: sec_table_off })?;
 
     // Verify entry point falls inside an executable section (required for EXE; optional for DLL).
     if entry_rva != 0 {
-        let entry_sec = find_section_for_rva_range(secs, entry_rva, 1).ok_or(PeVerifyError::Bounds {
-            what: "opt.entry_rva",
-            at: entry_rva,
-        })?;
+        let entry_sec = find_section_for_rva_range(secs, entry_rva, 1)
+            .ok_or(PeVerifyError::Bounds { what: "opt.entry_rva", at: entry_rva })?;
         if !arch.valid_entry(
             entry_rva - entry_sec.virtual_address,
             entry_sec.virtual_size.min(entry_sec.size_of_raw_data),
@@ -1839,17 +1828,17 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
         if rva == 0 || size == 0 {
             return Err(PeVerifyError::Field { what: "data_dir.half_zero", value: u64::from(rva) });
         }
-        let _ = rva_range_to_file_offset(secs, rva, size).ok_or(PeVerifyError::Bounds {
-            what: "data_dir.range",
-            at: rva,
-        })?;
+        let _ = rva_range_to_file_offset(secs, rva, size)
+            .ok_or(PeVerifyError::Bounds { what: "data_dir.range", at: rva })?;
     }
 
-    let directory = |index: usize| dirs.get(index).copied()
-        .ok_or(PeVerifyError::Bounds { what: "data_dir", at: opt_off });
+    let directory = |index: usize| {
+        dirs.get(index).copied().ok_or(PeVerifyError::Bounds { what: "data_dir", at: opt_off })
+    };
 
     // 7. Verify Import Directory + ILT + IAT integrity.
-    let (import_dll_count, import_symbol_count) = verify_imports(file, secs, directory(DIR_IMPORT)?, directory(DIR_IAT)?)?;
+    let (import_dll_count, import_symbol_count) =
+        verify_imports(file, secs, directory(DIR_IMPORT)?, directory(DIR_IAT)?)?;
 
     // 8. Verify Export Directory integrity.
     let export_count = verify_exports(file, secs, directory(DIR_EXPORT)?, size_of_image)?;
@@ -1858,7 +1847,8 @@ pub fn verify_pe32plus(file: &[u8]) -> Result<VerifiedPeFacts, PeVerifyError> {
     let unwind_count = verify_exceptions(file, secs, arch, directory(DIR_EXCEPTION)?)?;
 
     // 10. Verify Base Relocation Table parity.
-    let (reloc_block_count, reloc_dir64_count) = verify_relocs(file, secs, directory(DIR_BASERELOC)?, size_of_image)?;
+    let (reloc_block_count, reloc_dir64_count) =
+        verify_relocs(file, secs, directory(DIR_BASERELOC)?, size_of_image)?;
 
     // 11. Verify PE32+ Checksum.
     let checksum_off = usize::try_from(add_u32(opt_off, 64, "opt.checksum")?)
@@ -1904,7 +1894,10 @@ fn verify_imports(
         return Ok((0, 0));
     }
     if idt_size < IMPORT_DESCRIPTOR_LEN_U32 || (idt_size % IMPORT_DESCRIPTOR_LEN_U32) != 0 {
-        return Err(PeVerifyError::InvalidImport { what: "idt_size_not_multiple_of_20", at: idt_rva });
+        return Err(PeVerifyError::InvalidImport {
+            what: "idt_size_not_multiple_of_20",
+            at: idt_rva,
+        });
     }
     let idt_file = rva_range_to_file_offset(secs, idt_rva, idt_size)
         .ok_or(PeVerifyError::InvalidImport { what: "idt_out_of_bounds", at: idt_rva })?;
@@ -1936,7 +1929,10 @@ fn verify_imports(
             break;
         }
         if ilt_rva == 0 || iat_rva == 0 || name_rva == 0 {
-            return Err(PeVerifyError::InvalidImport { what: "missing_idt_rva", at: idt_rva + i * 20 });
+            return Err(PeVerifyError::InvalidImport {
+                what: "missing_idt_rva",
+                at: idt_rva + i * 20,
+            });
         }
         if (ilt_rva & 7) != 0 || (iat_rva & 7) != 0 {
             return Err(PeVerifyError::InvalidImport { what: "unaligned_ilt_or_iat", at: iat_rva });
@@ -1951,8 +1947,10 @@ fn verify_imports(
         // Walk ILT and IAT in lockstep
         let mut slot: u32 = 0;
         loop {
-            thunk_budget = thunk_budget.checked_sub(1)
-                .ok_or(PeVerifyError::InvalidImport { what: "excess_thunk_references", at: iat_rva })?;
+            thunk_budget = thunk_budget.checked_sub(1).ok_or(PeVerifyError::InvalidImport {
+                what: "excess_thunk_references",
+                at: iat_rva,
+            })?;
             let byte_off = slot
                 .checked_mul(8)
                 .ok_or(PeVerifyError::InvalidImport { what: "thunk_overflow", at: iat_rva })?;
@@ -1963,20 +1961,28 @@ fn verify_imports(
                 .checked_add(byte_off)
                 .ok_or(PeVerifyError::InvalidImport { what: "iat_overflow", at: iat_rva })?;
 
-            let ilt_file = rva_range_to_file_offset(secs, cur_ilt_rva, 8)
-                .ok_or(PeVerifyError::InvalidImport { what: "ilt_entry_bounds", at: cur_ilt_rva })?;
-            let iat_file = rva_range_to_file_offset(secs, cur_iat_rva, 8)
-                .ok_or(PeVerifyError::InvalidImport { what: "iat_entry_bounds", at: cur_iat_rva })?;
+            let ilt_file = rva_range_to_file_offset(secs, cur_ilt_rva, 8).ok_or(
+                PeVerifyError::InvalidImport { what: "ilt_entry_bounds", at: cur_ilt_rva },
+            )?;
+            let iat_file = rva_range_to_file_offset(secs, cur_iat_rva, 8).ok_or(
+                PeVerifyError::InvalidImport { what: "iat_entry_bounds", at: cur_iat_rva },
+            )?;
 
             // Verify IAT slot lies within data directory 12 when present
             if iat_dir_size > 0 && (cur_iat_rva < iat_dir_rva || cur_iat_rva + 8 > iat_dir_end) {
-                return Err(PeVerifyError::InvalidImport { what: "iat_outside_iat_dir", at: cur_iat_rva });
+                return Err(PeVerifyError::InvalidImport {
+                    what: "iat_outside_iat_dir",
+                    at: cur_iat_rva,
+                });
             }
 
             let ilt_val = read_u64(file, ilt_file, "ilt.entry")?;
             let iat_val = read_u64(file, iat_file, "iat.entry")?;
             if ilt_val != iat_val {
-                return Err(PeVerifyError::InvalidImport { what: "ilt_iat_mismatch", at: cur_iat_rva });
+                return Err(PeVerifyError::InvalidImport {
+                    what: "ilt_iat_mismatch",
+                    at: cur_iat_rva,
+                });
             }
             if ilt_val == 0 {
                 break;
@@ -1984,20 +1990,33 @@ fn verify_imports(
             if (ilt_val & ORDINAL_IMPORT_FLAG_64) != 0 {
                 let low = ilt_val & !ORDINAL_IMPORT_FLAG_64;
                 if low > u64::from(u16::MAX) {
-                    return Err(PeVerifyError::InvalidImport { what: "ordinal_out_of_u16_range", at: cur_ilt_rva });
+                    return Err(PeVerifyError::InvalidImport {
+                        what: "ordinal_out_of_u16_range",
+                        at: cur_ilt_rva,
+                    });
                 }
             } else {
-                let hn_rva = u32::try_from(ilt_val)
-                    .map_err(|cause| PeVerifyError::Integer { what: "hint_name_rva_exceeds_u32", at: cur_ilt_rva, cause })?;
+                let hn_rva = u32::try_from(ilt_val).map_err(|cause| PeVerifyError::Integer {
+                    what: "hint_name_rva_exceeds_u32",
+                    at: cur_ilt_rva,
+                    cause,
+                })?;
                 let _ = rva_range_to_file_offset(secs, hn_rva, 2)
                     .ok_or(PeVerifyError::InvalidImport { what: "hint_bounds", at: hn_rva })?;
-                let sym_name_rva = hn_rva
-                    .checked_add(2)
-                    .ok_or(PeVerifyError::InvalidImport { what: "hint_name_overflow", at: hn_rva })?;
+                let sym_name_rva = hn_rva.checked_add(2).ok_or(PeVerifyError::InvalidImport {
+                    what: "hint_name_overflow",
+                    at: hn_rva,
+                })?;
                 let sym_name = read_ascii_cstr_at_rva(file, secs, sym_name_rva, &mut name_budget)
-                    .ok_or(PeVerifyError::InvalidImport { what: "invalid_import_name", at: sym_name_rva })?;
+                    .ok_or(PeVerifyError::InvalidImport {
+                    what: "invalid_import_name",
+                    at: sym_name_rva,
+                })?;
                 if sym_name.is_empty() {
-                    return Err(PeVerifyError::InvalidImport { what: "empty_import_name", at: sym_name_rva });
+                    return Err(PeVerifyError::InvalidImport {
+                        what: "empty_import_name",
+                        at: sym_name_rva,
+                    });
                 }
             }
             slot = slot
@@ -2009,13 +2028,19 @@ fn verify_imports(
         }
 
         if slot == 0 {
-            return Err(PeVerifyError::InvalidImport { what: "empty_import_dll_thunks", at: iat_rva });
+            return Err(PeVerifyError::InvalidImport {
+                what: "empty_import_dll_thunks",
+                at: iat_rva,
+            });
         }
         dll_count += 1;
     }
 
     if !saw_terminator {
-        return Err(PeVerifyError::InvalidImport { what: "missing_null_import_descriptor", at: idt_rva });
+        return Err(PeVerifyError::InvalidImport {
+            what: "missing_null_import_descriptor",
+            at: idt_rva,
+        });
     }
     Ok((dll_count, sym_count))
 }
@@ -2041,7 +2066,10 @@ fn verify_exports(
     let dll_name = read_ascii_cstr_at_rva(file, secs, dll_name_rva, &mut name_budget)
         .ok_or(PeVerifyError::InvalidExport { what: "export_dll_name", at: dll_name_rva })?;
     if dll_name.is_empty() {
-        return Err(PeVerifyError::InvalidExport { what: "empty_export_dll_name", at: dll_name_rva });
+        return Err(PeVerifyError::InvalidExport {
+            what: "empty_export_dll_name",
+            at: dll_name_rva,
+        });
     }
     let ordinal_base = read_u32(file, ed_file + 16, "export.base")?;
     if ordinal_base == 0 {
@@ -2086,18 +2114,27 @@ fn verify_exports(
             let name = read_ascii_cstr_at_rva(file, secs, str_rva, &mut name_budget)
                 .ok_or(PeVerifyError::InvalidExport { what: "export_name_cstr", at: str_rva })?;
             if name.is_empty() {
-                return Err(PeVerifyError::InvalidExport { what: "empty_export_name", at: str_rva });
+                return Err(PeVerifyError::InvalidExport {
+                    what: "empty_export_name",
+                    at: str_rva,
+                });
             }
             if let Some(prev) = prev_name {
                 if name <= prev {
-                    return Err(PeVerifyError::InvalidExport { what: "export_names_not_sorted", at: str_rva });
+                    return Err(PeVerifyError::InvalidExport {
+                        what: "export_names_not_sorted",
+                        at: str_rva,
+                    });
                 }
             }
             prev_name = Some(name);
 
             let ord = read_u16(file, ords_file + i * 2, "export.ordinal")?;
             if u32::from(ord) >= num_funcs {
-                return Err(PeVerifyError::InvalidExport { what: "export_ordinal_out_of_range", at: ords_rva + i * 2 });
+                return Err(PeVerifyError::InvalidExport {
+                    what: "export_ordinal_out_of_range",
+                    at: ords_rva + i * 2,
+                });
             }
         }
     }
@@ -2120,7 +2157,10 @@ fn verify_exceptions(
         PeArch::Aarch64 => 8,
     };
     if (exc_size % stride) != 0 {
-        return Err(PeVerifyError::InvalidException { what: "pdata_size_not_multiple_of_entry", at: exc_rva });
+        return Err(PeVerifyError::InvalidException {
+            what: "pdata_size_not_multiple_of_entry",
+            at: exc_rva,
+        });
     }
     let exc_file = rva_range_to_file_offset(secs, exc_rva, exc_size)
         .ok_or(PeVerifyError::InvalidException { what: "pdata_bounds", at: exc_rva })?;
@@ -2131,7 +2171,10 @@ fn verify_exceptions(
         let off = exc_file + i * stride;
         let begin = read_u32(file, off, "pdata.begin")?;
         if begin < prev_end {
-            return Err(PeVerifyError::InvalidException { what: "pdata_overlap_or_unsorted", at: begin });
+            return Err(PeVerifyError::InvalidException {
+                what: "pdata_overlap_or_unsorted",
+                at: begin,
+            });
         }
 
         let len = match arch {
@@ -2139,21 +2182,32 @@ fn verify_exceptions(
                 let end = read_u32(file, off + 4, "pdata.end")?;
                 let unwind_rva = read_u32(file, off + 8, "pdata.unwind")?;
                 if begin >= end {
-                    return Err(PeVerifyError::InvalidException { what: "pdata_begin_ge_end", at: begin });
+                    return Err(PeVerifyError::InvalidException {
+                        what: "pdata_begin_ge_end",
+                        at: begin,
+                    });
                 }
-                let _ = rva_range_to_file_offset(secs, unwind_rva, 4)
-                    .ok_or(PeVerifyError::InvalidException { what: "xdata_rva_bounds", at: unwind_rva })?;
+                let _ = rva_range_to_file_offset(secs, unwind_rva, 4).ok_or(
+                    PeVerifyError::InvalidException { what: "xdata_rva_bounds", at: unwind_rva },
+                )?;
                 end - begin
             }
             PeArch::Aarch64 => {
                 let unwind_data = read_u32(file, off + 4, "pdata.unwind_data")?;
                 if begin & 3 != 0 || unwind_data & 3 == 3 {
-                    return Err(PeVerifyError::InvalidException { what: "arm64_invalid_pdata", at: begin });
+                    return Err(PeVerifyError::InvalidException {
+                        what: "arm64_invalid_pdata",
+                        at: begin,
+                    });
                 }
                 let words = if (unwind_data & 0x3) == 0 {
                     // Full .xdata RVA (4-byte aligned, >= 8 bytes)
-                    let header = rva_range_to_file_offset(secs, unwind_data, 8)
-                        .ok_or(PeVerifyError::InvalidException { what: "arm64_xdata_rva_bounds", at: unwind_data })?;
+                    let header = rva_range_to_file_offset(secs, unwind_data, 8).ok_or(
+                        PeVerifyError::InvalidException {
+                            what: "arm64_xdata_rva_bounds",
+                            at: unwind_data,
+                        },
+                    )?;
                     read_u32(file, header, "arm64_xdata_header")? & 0x3_FFFF
                 } else {
                     (unwind_data >> 2) & 0x7FF
@@ -2163,7 +2217,8 @@ fn verify_exceptions(
         };
         let code = find_section_for_rva_range(secs, begin, len)
             .ok_or(PeVerifyError::InvalidException { what: "pdata_code_range", at: begin })?;
-        if len == 0 || code.characteristics & IMAGE_SCN_MEM_EXECUTE == 0
+        if len == 0
+            || code.characteristics & IMAGE_SCN_MEM_EXECUTE == 0
             || begin - code.virtual_address + len > code.virtual_size.min(code.size_of_raw_data)
         {
             return Err(PeVerifyError::InvalidException { what: "pdata_code_bounds", at: begin });
@@ -2194,18 +2249,27 @@ fn verify_relocs(
 
     while pos < reloc_size {
         if reloc_size - pos < 8 {
-            return Err(PeVerifyError::InvalidReloc { what: "truncated_reloc_block_header", at: reloc_rva + pos });
+            return Err(PeVerifyError::InvalidReloc {
+                what: "truncated_reloc_block_header",
+                at: reloc_rva + pos,
+            });
         }
         let block_file = base_file + pos;
         let page_rva = read_u32(file, block_file, "reloc.page_rva")?;
         let block_size = read_u32(file, block_file + 4, "reloc.block_size")?;
 
         if (page_rva & (SECTION_ALIGNMENT - 1)) != 0 || page_rva >= size_of_image {
-            return Err(PeVerifyError::InvalidReloc { what: "invalid_reloc_page_rva", at: page_rva });
+            return Err(PeVerifyError::InvalidReloc {
+                what: "invalid_reloc_page_rva",
+                at: page_rva,
+            });
         }
         if let Some(prev) = prev_page {
             if page_rva <= prev {
-                return Err(PeVerifyError::InvalidReloc { what: "reloc_pages_not_monotonic", at: page_rva });
+                return Err(PeVerifyError::InvalidReloc {
+                    what: "reloc_pages_not_monotonic",
+                    at: page_rva,
+                });
             }
             if page_rva - prev > SECTION_ALIGNMENT {
                 spill = 0;
@@ -2214,15 +2278,18 @@ fn verify_relocs(
         prev_page = Some(page_rva);
 
         if block_size < 8 || (block_size & 3) != 0 || block_size > reloc_size - pos {
-            return Err(PeVerifyError::InvalidReloc { what: "invalid_reloc_block_size", at: reloc_rva + pos });
+            return Err(PeVerifyError::InvalidReloc {
+                what: "invalid_reloc_block_size",
+                at: reloc_rva + pos,
+            });
         }
 
         let entry_count = (block_size - 8) / 2;
         // One bit per byte, plus a spill byte for unaligned slots crossing a page.
         let mut used = [0u8; 513];
-        *used.first_mut().ok_or(PeVerifyError::InvalidReloc {
-            what: "reloc_bitmap", at: page_rva,
-        })? = spill;
+        *used
+            .first_mut()
+            .ok_or(PeVerifyError::InvalidReloc { what: "reloc_bitmap", at: page_rva })? = spill;
         for e in 0..entry_count {
             let raw = read_u16(file, block_file + 8 + e * 2, "reloc.entry")?;
             let kind = raw >> 12;
@@ -2237,18 +2304,30 @@ fn verify_relocs(
                     }
                 }
                 IMAGE_REL_BASED_DIR64 => {
-                    let target_rva = page_rva
-                        .checked_add(page_off)
-                        .ok_or(PeVerifyError::InvalidReloc { what: "reloc_target_overflow", at: page_rva })?;
-                    let _ = rva_range_to_file_offset(secs, target_rva, 8)
-                        .ok_or(PeVerifyError::InvalidReloc { what: "reloc_dir64_target_out_of_bounds", at: target_rva })?;
+                    let target_rva =
+                        page_rva.checked_add(page_off).ok_or(PeVerifyError::InvalidReloc {
+                            what: "reloc_target_overflow",
+                            at: page_rva,
+                        })?;
+                    let _ = rva_range_to_file_offset(secs, target_rva, 8).ok_or(
+                        PeVerifyError::InvalidReloc {
+                            what: "reloc_dir64_target_out_of_bounds",
+                            at: target_rva,
+                        },
+                    )?;
                     let index = usize::from((raw & 0x0fff) / 8);
                     let [lo, hi] = (0xffu16 << (page_off & 7)).to_le_bytes();
                     let Some([low, high]) = used.get_mut(index..index + 2) else {
-                        return Err(PeVerifyError::InvalidReloc { what: "reloc_bitmap", at: target_rva });
+                        return Err(PeVerifyError::InvalidReloc {
+                            what: "reloc_bitmap",
+                            at: target_rva,
+                        });
                     };
                     if *low & lo != 0 || *high & hi != 0 {
-                        return Err(PeVerifyError::InvalidReloc { what: "overlapping_dir64", at: target_rva });
+                        return Err(PeVerifyError::InvalidReloc {
+                            what: "overlapping_dir64",
+                            at: target_rva,
+                        });
                     }
                     *low |= lo;
                     *high |= hi;
@@ -2263,9 +2342,9 @@ fn verify_relocs(
             }
         }
 
-        spill = *used.last().ok_or(PeVerifyError::InvalidReloc {
-            what: "reloc_bitmap", at: page_rva,
-        })?;
+        spill = *used
+            .last()
+            .ok_or(PeVerifyError::InvalidReloc { what: "reloc_bitmap", at: page_rva })?;
         pos += block_size;
         block_count += 1;
     }
@@ -2291,20 +2370,27 @@ pub fn plan_for() -> Plan {
 ///
 /// Supports explicit `"dll!symbol"` syntax; otherwise maps standard Win32/NT/Winsock/BCrypt/UCRT
 /// API families deterministically to their canonical Windows system DLL (`kernel32.dll` default).
-fn classify_windows_import<'a>(imp: crate::layout::Import<'a>) -> Result<(&'a str, &'a str), ExportError> {
+fn classify_windows_import<'a>(
+    imp: crate::layout::Import<'a>,
+) -> Result<(&'a str, &'a str), ExportError> {
     // The PE import directory has no optional lookup. A weak-only symbol
     // would otherwise become a mandatory load-time dependency.
     if imp.weak {
         return Err(ExportError::UnsupportedPlatform);
     }
-    let (dll, sym) = imp.name.split_once('!').unwrap_or_else(|| (default_windows_dll(imp.name), imp.name));
+    let (dll, sym) =
+        imp.name.split_once('!').unwrap_or_else(|| (default_windows_dll(imp.name), imp.name));
     validate_ascii_cstr(dll, PeEmitError::EmptyImportDllName).map_err(ExportError::PeEmit)?;
     validate_ascii_cstr(sym, PeEmitError::EmptyImportSymbolName).map_err(ExportError::PeEmit)?;
     Ok((dll, sym))
 }
 
 fn default_windows_dll(raw: &str) -> &'static str {
-    if raw.starts_with("Nt") || raw.starts_with("Zw") || raw.starts_with("Rtl") || raw.starts_with("Ldr") {
+    if raw.starts_with("Nt")
+        || raw.starts_with("Zw")
+        || raw.starts_with("Rtl")
+        || raw.starts_with("Ldr")
+    {
         return "ntdll.dll";
     }
     if raw.starts_with("BCrypt") {
@@ -2530,8 +2616,9 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
     let text_len = u32::try_from(text_len_usize)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".text size", cause }))?;
-    let rdata_len = u32::try_from(laid.konst.len())
-        .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".rdata size", cause }))?;
+    let rdata_len = u32::try_from(laid.konst.len()).map_err(|cause| {
+        ExportError::PeEmit(PeEmitError::Integer { what: ".rdata size", cause })
+    })?;
     let data_len = u32::try_from(laid.data.len())
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".data size", cause }))?;
     let data_vsize_u64 = if laid.zero_len > 0 {
@@ -2542,19 +2629,27 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     } else {
         u64::from(data_len)
     };
-    let text_end = laid.text_at.checked_add(laid.text_len_bytes())
+    let text_end = laid
+        .text_at
+        .checked_add(laid.text_len_bytes())
         .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
-    let const_end = laid.const_at.checked_add(u64::from(rdata_len))
+    let const_end = laid
+        .const_at
+        .checked_add(u64::from(rdata_len))
         .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
-    let data_end = laid.data_at.checked_add(u64::from(data_len))
+    let data_end = laid
+        .data_at
+        .checked_add(u64::from(data_len))
         .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
-    let virtual_data_end = laid.data_at.checked_add(data_vsize_u64)
+    let virtual_data_end = laid
+        .data_at
+        .checked_add(data_vsize_u64)
         .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
-    let data_vsize = u32::try_from(data_vsize_u64)
-        .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".data virtual size", cause }))?;
-    let bss_size = data_vsize
-        .checked_sub(data_len)
-        .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
+    let data_vsize = u32::try_from(data_vsize_u64).map_err(|cause| {
+        ExportError::PeEmit(PeEmitError::Integer { what: ".data virtual size", cause })
+    })?;
+    let bss_size =
+        data_vsize.checked_sub(data_len).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
 
     let entry_offset = match kind {
         PeKind::Executable => {
@@ -2562,8 +2657,9 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
                 .entry
                 .checked_sub(laid.text_at)
                 .ok_or(ExportError::PeEmit(PeEmitError::EntryOutOfBounds))?;
-            let off = u32::try_from(off_u64)
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "entry offset", cause }))?;
+            let off = u32::try_from(off_u64).map_err(|cause| {
+                ExportError::PeEmit(PeEmitError::Integer { what: "entry offset", cause })
+            })?;
             if !arch.valid_entry(off, text_len) {
                 return Err(ExportError::PeEmit(PeEmitError::EntryOutOfBounds));
             }
@@ -2614,16 +2710,16 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
                     s
                 }
             };
-            *import_slot_idx.get_mut(imp_idx)
+            *import_slot_idx
+                .get_mut(imp_idx)
                 .ok_or(ExportError::PeEmit(PeEmitError::RelocOutOfBounds))? = assigned_slot;
             g_i += 1;
         }
         let sym_end = flat_syms.len();
         dll_ranges.push((dll, sym_start, sym_end));
         // Account for the 8-byte null terminator after each DLL's IAT thunk list.
-        cur_slot = cur_slot
-            .checked_add(1)
-            .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
+        cur_slot =
+            cur_slot.checked_add(1).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
     }
     // Build sorted `.pdata`/`.xdata` unwind entries for every non-folded placed function.
     let mut unwind_entries = crate::error::reserved::<PeUnwindEntry>(laid.placed.len())
@@ -2632,17 +2728,18 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         if p.folded || p.len == 0 {
             continue;
         }
-        let begin_u64 = p
-            .at
-            .checked_sub(laid.text_at)
-            .ok_or(ExportError::PeEmit(PeEmitError::UnwindOutOfBounds))?;
+        let begin_u64 =
+            p.at.checked_sub(laid.text_at)
+                .ok_or(ExportError::PeEmit(PeEmitError::UnwindOutOfBounds))?;
         let end_u64 = begin_u64
             .checked_add(p.len)
             .ok_or(ExportError::PeEmit(PeEmitError::UnwindOutOfBounds))?;
-        let begin_offset = u32::try_from(begin_u64)
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "unwind start offset", cause }))?;
-        let end_offset = u32::try_from(end_u64)
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "unwind end offset", cause }))?;
+        let begin_offset = u32::try_from(begin_u64).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: "unwind start offset", cause })
+        })?;
+        let end_offset = u32::try_from(end_u64).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: "unwind end offset", cause })
+        })?;
         if end_offset > text_len {
             return Err(ExportError::PeEmit(PeEmitError::UnwindOutOfBounds));
         }
@@ -2678,7 +2775,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let mut relocs = crate::error::reserved::<PeBaseReloc>(laid.fixups.len())
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
 
-    let got_end = usize_to_u64(laid.imports.len()).checked_mul(8)
+    let got_end = usize_to_u64(laid.imports.len())
+        .checked_mul(8)
         .and_then(|size| laid.got_at.checked_add(size))
         .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
     for fix in laid.fixups.iter() {
@@ -2689,8 +2787,12 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         let target_rva = match fix.to {
             FixTo::Rebase { target } => target,
             FixTo::Bind { import } => {
-                let imp_idx = usize::try_from(import)
-                    .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "relocation import index", cause }))?;
+                let imp_idx = usize::try_from(import).map_err(|cause| {
+                    ExportError::PeEmit(PeEmitError::Integer {
+                        what: "relocation import index",
+                        cause,
+                    })
+                })?;
                 text_plan
                     .import_stub_at(imp_idx)
                     .ok_or(ExportError::PeEmit(PeEmitError::RelocOutOfBounds))?
@@ -2701,21 +2803,28 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
         if has_rdata && fix.at >= laid.const_at && fix.at < const_end {
             let rel_u64 = fix.at - laid.const_at;
-            let rel_usize = usize::try_from(rel_u64)
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".rdata relocation index", cause }))?;
+            let rel_usize = usize::try_from(rel_u64).map_err(|cause| {
+                ExportError::PeEmit(PeEmitError::Integer { what: ".rdata relocation index", cause })
+            })?;
             bytes::put64(&mut rdata_buf, rel_usize, va)
                 .ok_or(ExportError::PeEmit(PeEmitError::RelocOutOfBounds))?;
-            let offset = u32::try_from(rel_u64)
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".rdata relocation offset", cause }))?;
+            let offset = u32::try_from(rel_u64).map_err(|cause| {
+                ExportError::PeEmit(PeEmitError::Integer {
+                    what: ".rdata relocation offset",
+                    cause,
+                })
+            })?;
             relocs.push(PeBaseReloc { section: PeSectionKind::Rdata, offset });
         } else if has_data && fix.at >= laid.data_at && fix.at < data_end {
             let rel_u64 = fix.at - laid.data_at;
-            let rel_usize = usize::try_from(rel_u64)
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".data relocation index", cause }))?;
+            let rel_usize = usize::try_from(rel_u64).map_err(|cause| {
+                ExportError::PeEmit(PeEmitError::Integer { what: ".data relocation index", cause })
+            })?;
             bytes::put64(&mut data_buf, rel_usize, va)
                 .ok_or(ExportError::PeEmit(PeEmitError::RelocOutOfBounds))?;
-            let offset = u32::try_from(rel_u64)
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".data relocation offset", cause }))?;
+            let offset = u32::try_from(rel_u64).map_err(|cause| {
+                ExportError::PeEmit(PeEmitError::Integer { what: ".data relocation offset", cause })
+            })?;
             relocs.push(PeBaseReloc { section: PeSectionKind::Data, offset });
         } else {
             return Err(ExportError::PeEmit(PeEmitError::RelocOutOfBounds));
@@ -2730,7 +2839,8 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         let name = dll_name.ok_or(ExportError::PeEmit(PeEmitError::EmptyExportDllName))?;
         validate_ascii_cstr(name, PeEmitError::EmptyExportDllName).map_err(ExportError::PeEmit)?;
         for &(sym_name, at) in exports {
-            validate_ascii_cstr(sym_name, PeEmitError::EmptyExportSymbolName).map_err(ExportError::PeEmit)?;
+            validate_ascii_cstr(sym_name, PeEmitError::EmptyExportSymbolName)
+                .map_err(ExportError::PeEmit)?;
             let (section, rel_u64) = if at >= laid.text_at && at < text_end {
                 (PeSectionKind::Text, at - laid.text_at)
             } else if has_rdata && at >= laid.const_at && at < const_end {
@@ -2740,8 +2850,9 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             } else {
                 return Err(ExportError::PeEmit(PeEmitError::ExportTargetOutOfBounds));
             };
-            let offset = u32::try_from(rel_u64)
-                .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "export target offset", cause }))?;
+            let offset = u32::try_from(rel_u64).map_err(|cause| {
+                ExportError::PeEmit(PeEmitError::Integer { what: "export target offset", cause })
+            })?;
             sorted_exports.push(PeExportSymbol { name: sym_name, section, offset });
         }
         sorted_exports.sort_unstable_by_key(|symbol| symbol.name.as_bytes());
@@ -2773,19 +2884,23 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     if has_reloc {
         sec_count_usize += 1;
     }
-    let section_count = u16::try_from(sec_count_usize)
-        .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "section count", cause }))?;
+    let section_count = u16::try_from(sec_count_usize).map_err(|cause| {
+        ExportError::PeEmit(PeEmitError::Integer { what: "section count", cause })
+    })?;
 
     let raw_headers_end = DOS_HEADER_AND_STUB_LEN
         + PE_SIG_LEN
         + COFF_HEADER_LEN
         + OPTIONAL_HEADER_LEN
         + sec_count_usize * SECTION_HEADER_LEN;
-    let raw_headers_end_u32 = u32::try_from(raw_headers_end)
-        .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "header size", cause }))?;
-    let size_of_headers = align_up_u32(raw_headers_end_u32, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
+    let raw_headers_end_u32 = u32::try_from(raw_headers_end).map_err(|cause| {
+        ExportError::PeEmit(PeEmitError::Integer { what: "header size", cause })
+    })?;
+    let size_of_headers =
+        align_up_u32(raw_headers_end_u32, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
 
-    let mut next_rva = align_up_u32(size_of_headers, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?;
+    let mut next_rva =
+        align_up_u32(size_of_headers, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?;
     let mut next_file = size_of_headers;
 
     let mut sections: [PlannedSection; 8] = [PlannedSection {
@@ -2808,14 +2923,15 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
     let text_rva = next_rva;
     let text_raw_size = align_up_u32(text_len, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
-    *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-        name: *b".text\0\0\0",
-        virtual_size: text_len,
-        virtual_address: text_rva,
-        size_of_raw_data: text_raw_size,
-        pointer_to_raw_data: next_file,
-        characteristics: IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ,
-    };
+    *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+        PlannedSection {
+            name: *b".text\0\0\0",
+            virtual_size: text_len,
+            virtual_address: text_rva,
+            size_of_raw_data: text_raw_size,
+            pointer_to_raw_data: next_file,
+            characteristics: IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ,
+        };
     sec_cursor += 1;
     next_rva = next_rva
         .checked_add(align_up_u32(text_len, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?)
@@ -2835,14 +2951,15 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         }
         let rva = next_rva;
         let raw_size = align_up_u32(rdata_len, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".rdata\0\0",
-            virtual_size: rdata_len,
-            virtual_address: rva,
-            size_of_raw_data: raw_size,
-            pointer_to_raw_data: next_file,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
-        };
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".rdata\0\0",
+                virtual_size: rdata_len,
+                virtual_address: rva,
+                size_of_raw_data: raw_size,
+                pointer_to_raw_data: next_file,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
+            };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(rdata_len, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?)
@@ -2871,14 +2988,17 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             0
         };
         let raw_ptr = if raw_size > 0 { next_file } else { 0 };
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".data\0\0\0",
-            virtual_size: data_vsize,
-            virtual_address: rva,
-            size_of_raw_data: raw_size,
-            pointer_to_raw_data: raw_ptr,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
-        };
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".data\0\0\0",
+                virtual_size: data_vsize,
+                virtual_address: rva,
+                size_of_raw_data: raw_size,
+                pointer_to_raw_data: raw_ptr,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA
+                    | IMAGE_SCN_MEM_READ
+                    | IMAGE_SCN_MEM_WRITE,
+            };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(data_vsize, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?)
@@ -2906,11 +3026,13 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         for &(dll, s_start, s_end) in dll_ranges.iter() {
             pe_import_dlls.push(PeImportDll {
                 dll_name: dll,
-                symbols: flat_syms_slice.get(s_start..s_end)
+                symbols: flat_syms_slice
+                    .get(s_start..s_end)
                     .ok_or(ExportError::PeEmit(PeEmitError::EmptyImportList))?,
             });
         }
-        let built = build_idata(idata_rva, &pe_import_dlls, &mut idata_bytes).map_err(ExportError::PeEmit)?;
+        let built = build_idata(idata_rva, &pe_import_dlls, &mut idata_bytes)
+            .map_err(ExportError::PeEmit)?;
         iat_rva = built.iat_rva;
         iat_size = built.iat_size;
         idt_rva = built.idt_rva;
@@ -2919,24 +3041,29 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             .try_reserve(laid.imports.len())
             .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
         for &slot_idx in import_slot_idx.iter() {
-            let byte_off = usize_to_u64(slot_idx).checked_mul(8)
+            let byte_off = usize_to_u64(slot_idx)
+                .checked_mul(8)
                 .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
             let slot_rva = u64::from(iat_rva)
                 .checked_add(byte_off)
                 .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
             got_overrides.push(slot_rva);
         }
-        let vsize = u32::try_from(idata_bytes.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".idata size", cause }))?;
+        let vsize = u32::try_from(idata_bytes.len()).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: ".idata size", cause })
+        })?;
         let raw_size = align_up_u32(vsize, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".idata\0\0",
-            virtual_size: vsize,
-            virtual_address: idata_rva,
-            size_of_raw_data: raw_size,
-            pointer_to_raw_data: next_file,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
-        };
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".idata\0\0",
+                virtual_size: vsize,
+                virtual_address: idata_rva,
+                size_of_raw_data: raw_size,
+                pointer_to_raw_data: next_file,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA
+                    | IMAGE_SCN_MEM_READ
+                    | IMAGE_SCN_MEM_WRITE,
+            };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(vsize, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?)
@@ -2964,17 +3091,19 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             &mut edata_bytes,
         )
         .map_err(ExportError::PeEmit)?;
-        edata_size = u32::try_from(edata_bytes.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".edata size", cause }))?;
+        edata_size = u32::try_from(edata_bytes.len()).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: ".edata size", cause })
+        })?;
         let raw_size = align_up_u32(edata_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".edata\0\0",
-            virtual_size: edata_size,
-            virtual_address: edata_rva,
-            size_of_raw_data: raw_size,
-            pointer_to_raw_data: next_file,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
-        };
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".edata\0\0",
+                virtual_size: edata_size,
+                virtual_address: edata_rva,
+                size_of_raw_data: raw_size,
+                pointer_to_raw_data: next_file,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
+            };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(edata_size, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?)
@@ -2999,9 +3128,11 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             .len()
             .checked_mul(pdata_entry_len)
             .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
-        pdata_size = u32::try_from(pdata_len_usize)
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".pdata size", cause }))?;
-        let pdata_raw_size = align_up_u32(pdata_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
+        pdata_size = u32::try_from(pdata_len_usize).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: ".pdata size", cause })
+        })?;
+        let pdata_raw_size =
+            align_up_u32(pdata_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
         let pdata_file_ptr = next_file;
 
         next_rva = next_rva
@@ -3021,28 +3152,32 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
             &mut xdata_bytes,
         )
         .map_err(ExportError::PeEmit)?;
-        let xdata_size = u32::try_from(xdata_bytes.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".xdata size", cause }))?;
-        let xdata_raw_size = align_up_u32(xdata_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
+        let xdata_size = u32::try_from(xdata_bytes.len()).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: ".xdata size", cause })
+        })?;
+        let xdata_raw_size =
+            align_up_u32(xdata_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
         let xdata_file_ptr = next_file;
 
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".pdata\0\0",
-            virtual_size: pdata_size,
-            virtual_address: pdata_rva,
-            size_of_raw_data: pdata_raw_size,
-            pointer_to_raw_data: pdata_file_ptr,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
-        };
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".pdata\0\0",
+                virtual_size: pdata_size,
+                virtual_address: pdata_rva,
+                size_of_raw_data: pdata_raw_size,
+                pointer_to_raw_data: pdata_file_ptr,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
+            };
         sec_cursor += 1;
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".xdata\0\0",
-            virtual_size: xdata_size,
-            virtual_address: xdata_rva,
-            size_of_raw_data: xdata_raw_size,
-            pointer_to_raw_data: xdata_file_ptr,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
-        };
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".xdata\0\0",
+                virtual_size: xdata_size,
+                virtual_address: xdata_rva,
+                size_of_raw_data: xdata_raw_size,
+                pointer_to_raw_data: xdata_file_ptr,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
+            };
         sec_cursor += 1;
 
         next_rva = next_rva
@@ -3059,18 +3194,24 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     let mut reloc_size: u32 = 0;
     if has_reloc {
         reloc_rva = next_rva;
-        build_base_relocs(&relocs, text_rva, rdata_rva, data_rva, &mut reloc_bytes).map_err(ExportError::PeEmit)?;
-        reloc_size = u32::try_from(reloc_bytes.len())
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: ".reloc size", cause }))?;
-        let reloc_raw_size = align_up_u32(reloc_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
-        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? = PlannedSection {
-            name: *b".reloc\0\0",
-            virtual_size: reloc_size,
-            virtual_address: reloc_rva,
-            size_of_raw_data: reloc_raw_size,
-            pointer_to_raw_data: next_file,
-            characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE,
-        };
+        build_base_relocs(&relocs, text_rva, rdata_rva, data_rva, &mut reloc_bytes)
+            .map_err(ExportError::PeEmit)?;
+        reloc_size = u32::try_from(reloc_bytes.len()).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: ".reloc size", cause })
+        })?;
+        let reloc_raw_size =
+            align_up_u32(reloc_size, FILE_ALIGNMENT).map_err(ExportError::PeEmit)?;
+        *sections.get_mut(sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))? =
+            PlannedSection {
+                name: *b".reloc\0\0",
+                virtual_size: reloc_size,
+                virtual_address: reloc_rva,
+                size_of_raw_data: reloc_raw_size,
+                pointer_to_raw_data: next_file,
+                characteristics: IMAGE_SCN_CNT_INITIALIZED_DATA
+                    | IMAGE_SCN_MEM_READ
+                    | IMAGE_SCN_MEM_DISCARDABLE,
+            };
         sec_cursor += 1;
         next_rva = next_rva
             .checked_add(align_up_u32(reloc_size, SECTION_ALIGNMENT).map_err(ExportError::PeEmit)?)
@@ -3099,23 +3240,26 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
 
     let size_of_image = next_rva;
     let entry_rva = match entry_offset {
-        Some(off) => text_rva
-            .checked_add(off)
-            .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?,
+        Some(off) => {
+            text_rva.checked_add(off).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?
+        }
         None => 0,
     };
 
     let mut size_of_init_data: u32 = 0;
-    let sections = sections.get(..sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
+    let sections =
+        sections.get(..sec_cursor).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
     for sec in sections.iter().skip(1) {
-        size_of_init_data = size_of_init_data.checked_add(sec.size_of_raw_data)
+        size_of_init_data = size_of_init_data
+            .checked_add(sec.size_of_raw_data)
             .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
     }
 
     let total_file_usize = usize::try_from(next_file)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "file size", cause }))?;
     let mut header = Vec::new();
-    header.try_reserve_exact(raw_headers_end)
+    header
+        .try_reserve_exact(raw_headers_end)
         .map_err(|cause| ExportError::PeEmit(PeEmitError::Alloc(cause.into())))?;
     let out = &mut header;
 
@@ -3133,8 +3277,9 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     bytes::u32(out, 0); // NumberOfSymbols
     bytes::u16(
         out,
-        u16::try_from(OPTIONAL_HEADER_LEN)
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "optional header size", cause }))?,
+        u16::try_from(OPTIONAL_HEADER_LEN).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: "optional header size", cause })
+        })?,
     );
     bytes::u16(out, file_chars);
 
@@ -3178,7 +3323,9 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         (reloc_rva, reloc_size),
         (iat_rva, iat_size),
     );
-    if out.len() - opt_start != OPTIONAL_HEADER_LEN || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET {
+    if out.len() - opt_start != OPTIONAL_HEADER_LEN
+        || checksum_offset - opt_start != CHECKSUM_OPT_OFFSET
+    {
         return Err(ExportError::PeEmit(PeEmitError::ImageTooLarge));
     }
 
@@ -3194,8 +3341,9 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         bytes::u16(out, 0);
         bytes::u32(out, sec.characteristics);
     }
-    let headers_len = usize::try_from(size_of_headers)
-        .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "aligned header size", cause }))?;
+    let headers_len = usize::try_from(size_of_headers).map_err(|cause| {
+        ExportError::PeEmit(PeEmitError::Integer { what: "aligned header size", cause })
+    })?;
     if header.len() > headers_len {
         return Err(ExportError::PeEmit(PeEmitError::ImageTooLarge));
     }
@@ -3212,17 +3360,17 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         has_reloc.then_some(reloc_bytes.as_slice()),
     ];
     let mut regions: [(usize, &[u8]); 8] = [(0, &[]); 8];
-    for (region, (section, payload)) in regions
-        .iter_mut()
-        .zip(sections.iter().zip(payloads.into_iter().flatten()))
+    for (region, (section, payload)) in
+        regions.iter_mut().zip(sections.iter().zip(payloads.into_iter().flatten()))
     {
-        let at = usize::try_from(section.pointer_to_raw_data)
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "section file offset", cause }))?;
-        let cap = usize::try_from(section.size_of_raw_data)
-            .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "section raw size", cause }))?;
-        let end = at
-            .checked_add(payload.len())
-            .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
+        let at = usize::try_from(section.pointer_to_raw_data).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: "section file offset", cause })
+        })?;
+        let cap = usize::try_from(section.size_of_raw_data).map_err(|cause| {
+            ExportError::PeEmit(PeEmitError::Integer { what: "section raw size", cause })
+        })?;
+        let end =
+            at.checked_add(payload.len()).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
         if payload.len() > cap || end > total_file_usize {
             return Err(ExportError::PeEmit(PeEmitError::ImageTooLarge));
         }
@@ -3240,10 +3388,12 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
     }
     let full_id = id_hasher.finish().0;
     let mut identity = [0; 16];
-    identity.copy_from_slice(full_id.get(..16).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?);
+    identity
+        .copy_from_slice(full_id.get(..16).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?);
 
-    let unwind_count = u32::try_from(unwind_entries.len())
-        .map_err(|cause| ExportError::PeEmit(PeEmitError::Integer { what: "unwind entry count", cause }))?;
+    let unwind_count = u32::try_from(unwind_entries.len()).map_err(|cause| {
+        ExportError::PeEmit(PeEmitError::Integer { what: "unwind entry count", cause })
+    })?;
 
     let emitted = sink.emit(total_file_usize, |out| {
         times.aot_io_backend = out.backend();
@@ -3257,15 +3407,13 @@ fn write_laid_image_par_into_sink<R: ExportRunner, S: EmitSink>(
         let mut scratch = [0; 16 << 10];
         for start in (0..total_file_usize).step_by(scratch.len()) {
             let count = scratch.len().min(total_file_usize - start);
-            let block = scratch.get_mut(..count)
-                .ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
+            let block =
+                scratch.get_mut(..count).ok_or(ExportError::PeEmit(PeEmitError::ImageTooLarge))?;
             out.read(usize_to_u64(start), block)?;
             sum = checksum_words(sum, block, start, checksum_offset);
         }
-        let checksum = finish_checksum(sum, total_file_usize).ok_or(ExportError::TooLarge {
-            what: "PE32+ checksum",
-            len: u64::from(next_file),
-        })?;
+        let checksum = finish_checksum(sum, total_file_usize)
+            .ok_or(ExportError::TooLarge { what: "PE32+ checksum", len: u64::from(next_file) })?;
         out.copy(usize_to_u64(checksum_offset), &checksum.to_le_bytes(), runner)?;
         times.aot_full_relink_count = 1;
         Ok::<_, EmitError<S::Error>>((unwind_count, identity))
@@ -3305,9 +3453,7 @@ fn align_up_usize(val: usize, align: usize) -> Result<usize, PeEmitError> {
         return Err(PeEmitError::ImageTooLarge);
     }
     let mask = align - 1;
-    val.checked_add(mask)
-        .map(|v| v & !mask)
-        .ok_or(PeEmitError::ImageTooLarge)
+    val.checked_add(mask).map(|v| v & !mask).ok_or(PeEmitError::ImageTooLarge)
 }
 
 fn add_u32(a: u32, b: u32, what: &'static str) -> Result<u32, PeVerifyError> {
@@ -3329,7 +3475,11 @@ fn read_u64(file: &[u8], at: u32, what: &'static str) -> Result<u64, PeVerifyErr
     bytes::rd_u64(file, off).ok_or(PeVerifyError::Bounds { what, at })
 }
 
-fn find_section_for_rva_range(secs: &[VerifiedSection], rva: u32, len: u32) -> Option<VerifiedSection> {
+fn find_section_for_rva_range(
+    secs: &[VerifiedSection],
+    rva: u32,
+    len: u32,
+) -> Option<VerifiedSection> {
     let end = rva.checked_add(len)?;
     for &sec in secs {
         let sec_span = sec.virtual_span()?;
@@ -3352,7 +3502,10 @@ fn rva_range_to_file_offset(secs: &[VerifiedSection], rva: u32, len: u32) -> Opt
 }
 
 fn read_ascii_cstr_at_rva<'a>(
-    file: &'a [u8], secs: &[VerifiedSection], rva: u32, budget: &mut usize,
+    file: &'a [u8],
+    secs: &[VerifiedSection],
+    rva: u32,
+    budget: &mut usize,
 ) -> Option<&'a [u8]> {
     let sec = find_section_for_rva_range(secs, rva, 1)?;
     let rel = rva.checked_sub(sec.virtual_address)?;
@@ -3382,11 +3535,11 @@ mod tests {
     use super::{
         CHECKSUM_OPT_OFFSET, COFF_HEADER_LEN, DEFAULT_DLL_CHARACTERISTICS, DEFAULT_DLL_IMAGE_BASE,
         DEFAULT_EXE_IMAGE_BASE, DOS_HEADER_AND_STUB_LEN, ExportError, FILE_ALIGNMENT,
-        IMAGE_SCN_MEM_READ, OPTIONAL_HEADER_LEN, PE_SIG_LEN, PeArch, PeBaseReloc,
-        PeExportSymbol, PeExports, PeImportDll, PeImportSymbol, PeKind, PeSectionKind, PeSpec,
-        PeSubsystem, PeUnwindEntry, PeVerifyError, SECTION_ALIGNMENT, SECTION_HEADER_LEN, Vec,
-        VerifiedSection, align_up_u32_opt, align_up_usize, bytes, classify_windows_import,
-        compute_pe_checksum, emit_pe32plus, iat_slot_rva, rva_range_to_file_offset, verify_pe32plus,
+        IMAGE_SCN_MEM_READ, OPTIONAL_HEADER_LEN, PE_SIG_LEN, PeArch, PeBaseReloc, PeExportSymbol,
+        PeExports, PeImportDll, PeImportSymbol, PeKind, PeSectionKind, PeSpec, PeSubsystem,
+        PeUnwindEntry, PeVerifyError, SECTION_ALIGNMENT, SECTION_HEADER_LEN, Vec, VerifiedSection,
+        align_up_u32_opt, align_up_usize, bytes, classify_windows_import, compute_pe_checksum,
+        emit_pe32plus, iat_slot_rva, rva_range_to_file_offset, verify_pe32plus,
     };
 
     #[track_caller]
@@ -3428,14 +3581,18 @@ mod tests {
     #[test]
     fn pe_imports_require_strong_symbols_and_nonempty_explicit_names() {
         let import = crate::layout::Import {
-            symbol: blaze_code::record::Symbol([0; 32]), name: "a.dll!f", weak: false,
+            symbol: blaze_code::record::Symbol([0; 32]),
+            name: "a.dll!f",
+            weak: false,
         };
         let Ok(parts) = classify_windows_import(import) else {
             panic!("failed to classify a.dll!f");
         };
         assert_eq!(parts, ("a.dll", "f"));
-        assert!(matches!(classify_windows_import(crate::layout::Import { weak: true, ..import }),
-            Err(ExportError::UnsupportedPlatform)));
+        assert!(matches!(
+            classify_windows_import(crate::layout::Import { weak: true, ..import }),
+            Err(ExportError::UnsupportedPlatform)
+        ));
         for name in ["!f", "a.dll!"] {
             assert!(classify_windows_import(crate::layout::Import { name, ..import }).is_err());
         }
@@ -3462,8 +3619,8 @@ mod tests {
         {
             // Minimal x86_64 code (sub rsp, 0x28; xor ecx, ecx; ret; padding)
             let text: [u8; 16] = [
-                0x48, 0x83, 0xEC, 0x28, 0x31, 0xC9, 0x48, 0x83,
-                0xC4, 0x28, 0xC3, 0x90, 0x90, 0x90, 0x90, 0x90,
+                0x48, 0x83, 0xEC, 0x28, 0x31, 0xC9, 0x48, 0x83, 0xC4, 0x28, 0xC3, 0x90, 0x90, 0x90,
+                0x90, 0x90,
             ];
             // .rdata holding a 64-bit pointer subject to ASLR base relocation at offset 0
             let mut rdata = [0u8; 16];
@@ -3549,11 +3706,8 @@ mod tests {
                 PeExportSymbol { name: "alpha_fn", section: PeSectionKind::Text, offset: 0 },
                 PeExportSymbol { name: "mid_data", section: PeSectionKind::Rdata, offset: 0 },
             ];
-            let exports = PeExports {
-                dll_name: "blaze_demo.dll",
-                ordinal_base: 1,
-                symbols: &export_syms,
-            };
+            let exports =
+                PeExports { dll_name: "blaze_demo.dll", ordinal_base: 1, symbols: &export_syms };
             let unwind = [
                 PeUnwindEntry { begin_offset: 8, end_offset: 16, prolog_size: 0 },
                 PeUnwindEntry { begin_offset: 0, end_offset: 8, prolog_size: 0 },
@@ -3665,7 +3819,8 @@ mod tests {
             // Control 2: Unaligned section VirtualAddress
             let mut bad_align = Vec::<u8>::new();
             bad_align.extend_from_slice(&good);
-            let sec0_va_off = DOS_HEADER_AND_STUB_LEN + PE_SIG_LEN + COFF_HEADER_LEN + OPTIONAL_HEADER_LEN + 12;
+            let sec0_va_off =
+                DOS_HEADER_AND_STUB_LEN + PE_SIG_LEN + COFF_HEADER_LEN + OPTIONAL_HEADER_LEN + 12;
             bytes::set32(&mut bad_align, sec0_va_off, 0x1004);
             assert!(matches!(
                 verify_pe32plus(&bad_align),
@@ -3687,7 +3842,8 @@ mod tests {
             // Corrupt first relocation entry (offset +8 inside block) to type 0xF
             bad_reloc[reloc_raw + 8] = 0x00;
             bad_reloc[reloc_raw + 9] = 0xF0;
-            let csum_off = DOS_HEADER_AND_STUB_LEN + PE_SIG_LEN + COFF_HEADER_LEN + CHECKSUM_OPT_OFFSET;
+            let csum_off =
+                DOS_HEADER_AND_STUB_LEN + PE_SIG_LEN + COFF_HEADER_LEN + CHECKSUM_OPT_OFFSET;
             let Some(new_csum) = compute_pe_checksum(&bad_reloc, csum_off) else {
                 panic!("failed to recompute checksum after corrupting .reloc");
             };
@@ -3701,10 +3857,7 @@ mod tests {
             let mut bad_csum = Vec::<u8>::new();
             bad_csum.extend_from_slice(&good);
             bytes::set32(&mut bad_csum, csum_off, summary.checksum ^ 1);
-            assert!(matches!(
-                verify_pe32plus(&bad_csum),
-                Err(PeVerifyError::BadChecksum { .. })
-            ));
+            assert!(matches!(verify_pe32plus(&bad_csum), Err(PeVerifyError::BadChecksum { .. })));
 
             // Control 5: Mutated IAT without matching ILT caught by verify_pe32plus
             let mut bad_iat = Vec::<u8>::new();
@@ -3735,10 +3888,12 @@ mod tests {
         use blaze_code::record::{Space, Symbol, Target};
         use blaze_tier::record::{Emitted, encoded, read, seal, seal_x86_64};
 
-        use crate::input::{Data, DataPlace, DataWord, Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier};
         use crate::export::{export_records_dylib_inner, export_records_par_vec};
+        use crate::input::{
+            Data, DataPlace, DataWord, Entry, Panic, Platform, RecordFunction, RecordsProgramIn,
+            Tier,
+        };
         use crate::{ElfLinkMode, SequentialExportRunner};
-
 
         // Build minimal x86-64 (`mov eax, 42; ret`) and ARM64 (`mov w0, #42; ret`) `bzcode10` records.
         let main_sym = Symbol::of_name("main");
@@ -3822,7 +3977,14 @@ mod tests {
             let mut exe2 = Vec::new();
             let write_exe = |out: &mut Vec<u8>| {
                 export_records_par_vec(
-                    &prog, &[], None, platform, ElfLinkMode::DynamicGlibc, out, None, &SequentialExportRunner,
+                    &prog,
+                    &[],
+                    None,
+                    platform,
+                    ElfLinkMode::DynamicGlibc,
+                    out,
+                    None,
+                    &SequentialExportRunner,
                 )
             };
             let (sum1, _, _) = ok(write_exe(&mut exe1), "export windows exe #1");
@@ -3842,9 +4004,18 @@ mod tests {
 
             let mut dll = Vec::new();
             let (dll_sum, _) = {
-                ok(export_records_dylib_inner(
-                    &prog, &[], platform, &[("blaze_entry", main_sym)], "win_smoke.dll", &mut dll, &SequentialExportRunner,
-                ), "export windows dll")
+                ok(
+                    export_records_dylib_inner(
+                        &prog,
+                        &[],
+                        platform,
+                        &[("blaze_entry", main_sym)],
+                        "win_smoke.dll",
+                        &mut dll,
+                        &SequentialExportRunner,
+                    ),
+                    "export windows dll",
+                )
             };
             assert!(dll_sum.platform == platform);
             let dll_facts = ok(verify_pe32plus(dll.as_slice()), "verify windows dll");

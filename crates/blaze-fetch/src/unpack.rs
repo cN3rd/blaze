@@ -11,7 +11,6 @@
 //! - [`git_record_in`]: the tar `git archive` wrote for one pinned commit, placed as a crate's
 //!   entries are, the record keyed by the commit id.
 
-
 use alloc::collections::TryReserveError;
 use alloc::string::ToString as _;
 use alloc::{string::String as CapString, vec::Vec as CapVec};
@@ -387,12 +386,7 @@ pub(crate) struct TarInto<'t, S: Sink> {
 }
 
 impl<'t, S: Sink> TarInto<'t, S> {
-    pub(crate) fn new(
-        limits: TarLimits,
-        builder: Builder<S>,
-        top: Option<&'t str>,
-    ) -> Self {
-
+    pub(crate) fn new(limits: TarLimits, builder: Builder<S>, top: Option<&'t str>) -> Self {
         Self { limits, bytes: alloc::vec::Vec::new(), builder, top }
     }
 
@@ -473,7 +467,6 @@ fn walk_tar<E>(
     strip_first: bool,
     mut emit: impl FnMut(TarGzEvent<'_>) -> Result<(), E>,
 ) -> Result<Made, TarGzError<E>> {
-
     let unpack = TarGzError::Unpack;
     let malformed = |why: &'static str| unpack(UnpackError::Tar(alloc::string::String::from(why)));
     if input.len() < 1024 || input.len() % 512 != 0 || !input.ends_with(&[0u8; 1024]) {
@@ -707,7 +700,6 @@ pub fn stream_tar_gz_strip_first<E, F>(
 where
     F: FnMut(TarGzEvent<'_>) -> Result<(), E>,
 {
-
     let limits = &limits.bounded();
     let inflate = Inflate {
         most_out: limits.most_inflated,

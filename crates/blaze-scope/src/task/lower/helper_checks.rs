@@ -14,9 +14,9 @@
 //! (`InvocationCollector::take_first_attr`). Which one is the cells' answer, so the item is sent
 //! as calls ([`CallRole`]) and lowered by its keep call when no name took it.
 
-use hashbrown::HashSet as Set;
 use alloc::vec::Vec;
 use blaze_surface::{AttrKind, CallRole, CallShape, Item, ItemDetail, ItemIndex, MacroCallDecl};
+use hashbrown::HashSet as Set;
 
 use super::{AttrOrder, Attrs, CallSrc, Lower, LowerNoteKind, Walked, parse_path, unraw};
 
@@ -27,7 +27,14 @@ const KEEP_PATH: &str = "derive";
 impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     /// The derive calls `derives` of item `idx` (written at `at`), in order; `input` is the
     /// item's text (blaze-expand's `ItemAttrs::derives` takes the derives out of it).
-    pub(super) fn derive_calls(&mut self, idx: ItemIndex, item: &Item, at: u32, derives: &[&'t str], input: &'t str) {
+    pub(super) fn derive_calls(
+        &mut self,
+        idx: ItemIndex,
+        item: &Item,
+        at: u32,
+        derives: &[&'t str],
+        input: &'t str,
+    ) {
         if derives.is_empty() {
             return;
         }
@@ -43,8 +50,30 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
                 continue;
             };
             let pos = self.next_pos();
-            {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Derive, pos, item: Some(idx.0), role: CallRole::Call }); }
-            let src = CallSrc { module: self.module, owner: None, name: path, input, kind: CallShape::Derive, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on };
+            {
+                self.out.decls.calls.push(MacroCallDecl {
+                    call,
+                    path: parsed,
+                    kind: CallShape::Derive,
+                    pos,
+                    item: Some(idx.0),
+                    role: CallRole::Call,
+                });
+            }
+            let src = CallSrc {
+                module: self.module,
+                owner: None,
+                name: path,
+                input,
+                kind: CallShape::Derive,
+                loc: self.loc(at),
+                written: self.written,
+                depth: self.depth,
+                place,
+                tokens,
+                answered: 0,
+                on,
+            };
             self.out.calls.push((call, src));
         }
     }
@@ -58,11 +87,21 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     /// one-segment attribute that is no built-in takes the item (`Cfg::attr`), and a variant's or
     /// a field's is not sent (a stated limit: such an attribute with no derive on its item is not
     /// checked). A name written on the item itself is answered there, never again.
-    pub(super) fn helper_checks(&mut self, idx: ItemIndex, item: &Item, attrs: &Attrs<'t>, run: usize) {
-        if attrs.derives.len() <= run || !matches!(item.detail, ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union) {
+    pub(super) fn helper_checks(
+        &mut self,
+        idx: ItemIndex,
+        item: &Item,
+        attrs: &Attrs<'t>,
+        run: usize,
+    ) {
+        if attrs.derives.len() <= run
+            || !matches!(item.detail, ItemDetail::Struct | ItemDetail::Enum | ItemDetail::Union)
+        {
             return;
         }
-        {  self.member_checks(idx, item, &attrs.others); }
+        {
+            self.member_checks(idx, item, &attrs.others);
+        }
     }
 
     /// One stage of item `item` (at `idx`, a struct, an enum or a union) that has a derive and,
@@ -90,7 +129,15 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
     /// The item's own text is not lowered here, as for any item an attribute macro may take.
     /// Under [`AttrOrder::DerivesAtOnce`] (the planted bug) the first stage sends every derive
     /// and every name.
-    pub(super) fn after_derive_takers(&mut self, idx: ItemIndex, item: &Item, attrs: &Attrs<'t>, whole: &'t str, answered: usize, run: usize) {
+    pub(super) fn after_derive_takers(
+        &mut self,
+        idx: ItemIndex,
+        item: &Item,
+        attrs: &Attrs<'t>,
+        whole: &'t str,
+        answered: usize,
+        run: usize,
+    ) {
         let at = item.range.start;
         let at_once = self.order == AttrOrder::DerivesAtOnce;
         // The derives this stage sends: up to the stage's first name.
@@ -105,7 +152,9 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         let upto = if at_once { attrs.derives.len() } else { first };
         // The stage's names: from the first unanswered one to the next `#[derive]`.
         let end = answered + before.iter().take_while(|&&n| at_once || n == upto).count();
-        let (Some(derives), Some(names)) = (attrs.derives.get(run..upto), attrs.others.get(answered..end)) else {
+        let (Some(derives), Some(names)) =
+            (attrs.derives.get(run..upto), attrs.others.get(answered..end))
+        else {
             self.note(LowerNoteKind::ItemNotRead, at, "invalid after-derive range");
             return;
         };
@@ -116,7 +165,9 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         self.derive_calls(idx, item, at, derives, whole);
         let place = self.call_in_text(idx, item, whole);
         let tokens = self.call_tokens(whole, crate::nested_input::InputCut::Whole);
-        let mut takers = Set::<&'t str, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut takers = Set::<&'t str, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         for (&name, &derives_before) in names.iter().zip(before.iter()) {
             let first = { takers.insert(name) };
             if !first {
@@ -129,11 +180,37 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             // A derive this fragment sends written after the name's first place: only under the
             // planted order, where that derive would run here and on the macro's output; the
             // cells refuse it then (`Unresolved::DeriveAfterAttrMacro`).
-            let role = if derives_before < upto { CallRole::AfterDeriveBeforeDerive } else { CallRole::AfterDerive };
+            let role = if derives_before < upto {
+                CallRole::AfterDeriveBeforeDerive
+            } else {
+                CallRole::AfterDerive
+            };
             let call = self.key(self.owner, "attr after derive", name);
             let pos = self.next_pos();
-            {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role }); }
-            let src = CallSrc { module: self.module, owner: None, name, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: 0, on: None };
+            {
+                self.out.decls.calls.push(MacroCallDecl {
+                    call,
+                    path: parsed,
+                    kind: CallShape::Attr,
+                    pos,
+                    item: Some(idx.0),
+                    role,
+                });
+            }
+            let src = CallSrc {
+                module: self.module,
+                owner: None,
+                name,
+                input: whole,
+                kind: CallShape::Attr,
+                loc: self.loc(at),
+                written: self.written,
+                depth: self.depth,
+                place,
+                tokens,
+                answered: 0,
+                on: None,
+            };
             self.out.calls.push((call, src));
         }
         let Some(parsed) = parse_path(KEEP_PATH, self.krate) else {
@@ -142,11 +219,35 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         };
         let call = self.key(self.owner, "kept after derive", KEEP_PATH);
         let pos = self.next_pos();
-        {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Keep }); }
-        let src = CallSrc { module: self.module, owner: None, name: KEEP_PATH, input: whole, kind: CallShape::Attr, loc: self.loc(at), written: self.written, depth: self.depth, place, tokens, answered: answered_here, on: None };
+        {
+            self.out.decls.calls.push(MacroCallDecl {
+                call,
+                path: parsed,
+                kind: CallShape::Attr,
+                pos,
+                item: Some(idx.0),
+                role: CallRole::Keep,
+            });
+        }
+        let src = CallSrc {
+            module: self.module,
+            owner: None,
+            name: KEEP_PATH,
+            input: whole,
+            kind: CallShape::Attr,
+            loc: self.loc(at),
+            written: self.written,
+            depth: self.depth,
+            place,
+            tokens,
+            answered: answered_here,
+            on: None,
+        };
         self.out.calls.push((call, src));
         if upto == attrs.derives.len() {
-            {  self.member_checks(idx, item, &attrs.others); }
+            {
+                self.member_checks(idx, item, &attrs.others);
+            }
         }
     }
 
@@ -168,7 +269,11 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
         // entries written inside it (`end`), no recursion.
         while at < end {
             let Some(member) = outline.items().get(ItemIndex(at).at()) else {
-                self.note(LowerNoteKind::ItemNotRead, item.range.start, "member outside fragment outline");
+                self.note(
+                    LowerNoteKind::ItemNotRead,
+                    item.range.start,
+                    "member outside fragment outline",
+                );
                 return;
             };
             let past = member.end.0.max(at + 1);
@@ -206,10 +311,32 @@ impl<'t, 'a: 't, W: Walked + ?Sized> Lower<'_, 't, 'a, W> {
             };
             let call = self.key(self.owner, "helper check", name);
             let pos = self.next_pos();
-            {  self.out.decls.calls.push(MacroCallDecl { call, path: parsed, kind: CallShape::Attr, pos, item: Some(idx.0), role: CallRole::Call }); }
+            {
+                self.out.decls.calls.push(MacroCallDecl {
+                    call,
+                    path: parsed,
+                    kind: CallShape::Attr,
+                    pos,
+                    item: Some(idx.0),
+                    role: CallRole::Call,
+                });
+            }
             // No input: a check is never expanded (`Cells::called` refuses an attribute macro in
             // a helper's place); only its place is read, for an error's location.
-            let src = CallSrc { module: self.module, owner: None, name, input: "", kind: CallShape::Attr, loc: self.loc(offset), written: self.written, depth: self.depth, place: None, tokens: crate::nested_input::CallTokens::Text, answered: 0, on: None };
+            let src = CallSrc {
+                module: self.module,
+                owner: None,
+                name,
+                input: "",
+                kind: CallShape::Attr,
+                loc: self.loc(offset),
+                written: self.written,
+                depth: self.depth,
+                place: None,
+                tokens: crate::nested_input::CallTokens::Text,
+                answered: 0,
+                on: None,
+            };
             self.out.calls.push((call, src));
             // A check, not a call that can grow the textual scope (`Lower::attr_checks`' span).
             self.checks_sent += 1;

@@ -6,7 +6,7 @@ use std::{
 };
 
 use super::{Counts, FileTests, Hit, Tests};
-use crate::util::{fail, universal_newlines, read_text};
+use crate::util::{fail, read_text, universal_newlines};
 
 const TEST_DIRS: [&str; 2] = ["tests", "benches"];
 const TEST_FILES: [&str; 2] = ["tests.rs", "test.rs"];
@@ -37,12 +37,24 @@ pub(crate) struct File<'a> {
 /// Each crate's sites outside test code, in file and line order; a crate with none is absent.
 /// `scan` is given each file's text and returns its sites, as (line from 1, what), test code
 /// included: the sites on a test line or in a test file are dropped here.
-pub(crate) fn walk<T>(script: &str, root: &Path, tests: &Tests, mut scan: impl FnMut(&str) -> Vec<(usize, T)>) -> BTreeMap<String, Vec<Hit<T>>> {
-    walk_with(script, root, CrateScope::Members, tests, |_| false, |file, emit| {
-        for (line, what) in scan(file.text) {
-            emit(line, what);
-        }
-    })
+pub(crate) fn walk<T>(
+    script: &str,
+    root: &Path,
+    tests: &Tests,
+    mut scan: impl FnMut(&str) -> Vec<(usize, T)>,
+) -> BTreeMap<String, Vec<Hit<T>>> {
+    walk_with(
+        script,
+        root,
+        CrateScope::Members,
+        tests,
+        |_| false,
+        |file, emit| {
+            for (line, what) in scan(file.text) {
+                emit(line, what);
+            }
+        },
+    )
 }
 
 /// Walks `.rs` files under `crates/` according to `scope`, skips test files, any file for
@@ -65,7 +77,10 @@ pub(crate) fn walk_with<T>(
         // workspace, or a parked crate) is not built and not counted.
         CrateScope::Members => {
             let members = Workspaces::load(script, root);
-            rust_files(root).into_iter().filter(|parts| parts.len() < 2 || members.holds_file(parts)).collect()
+            rust_files(root)
+                .into_iter()
+                .filter(|parts| parts.len() < 2 || members.holds_file(parts))
+                .collect()
         }
         CrateScope::AllDirs => rust_files(root),
     };
@@ -77,7 +92,9 @@ pub(crate) fn walk_with<T>(
         let path = parts.join("/");
         let full = parts.iter().fold(root.to_path_buf(), |path, part| path.join(part));
         // What is not UTF-8 becomes U+FFFD.
-        let Ok(bytes) = std::fs::read(&full) else { fail(script, &format!("{} could not be read", full.display())) };
+        let Ok(bytes) = std::fs::read(&full) else {
+            fail(script, &format!("{} could not be read", full.display()))
+        };
         let text = universal_newlines(String::from_utf8_lossy(&bytes).into_owned());
         let found = tests.of(&text);
         let file = File { parts: &parts, text: &text, tests: &found };
@@ -99,7 +116,8 @@ pub(crate) fn walk_with<T>(
         let mut sites = Vec::new();
         if !is_skipped {
             scan(&file, &mut |line, what| {
-                let Some(is_test) = line.checked_sub(1).and_then(|index| found.test.get(index)) else {
+                let Some(is_test) = line.checked_sub(1).and_then(|index| found.test.get(index))
+                else {
                     fail(script, &format!("{path}: scanner emitted an invalid line number {line}"))
                 };
                 if !*is_test {
@@ -127,14 +145,19 @@ pub(crate) fn walk_with<T>(
             continue;
         }
         let krate = crate_of(root, &parts, &mut manifests);
-        out.entry(krate).or_default().extend(sites.into_iter().map(|(line, what)| Hit { path: path.clone(), line, what }));
+        out.entry(krate).or_default().extend(sites.into_iter().map(|(line, what)| Hit {
+            path: path.clone(),
+            line,
+            what,
+        }));
     }
     out
 }
 
 /// Whether the file `parts` is test code by its path.
 pub(crate) fn test_path(parts: &[String]) -> bool {
-    let (name, dirs) = parts.split_last().map_or(("", &[][..]), |(name, dirs)| (name.as_str(), dirs));
+    let (name, dirs) =
+        parts.split_last().map_or(("", &[][..]), |(name, dirs)| (name.as_str(), dirs));
     dirs.iter().any(|part| TEST_DIRS.contains(&part.as_str())) || TEST_FILES.contains(&name)
 }
 
@@ -201,9 +224,13 @@ impl Members {
         let Some(workspace) = table.get("workspace") else { return out };
         for key in ["members", "exclude"] {
             let Some(array) = workspace.get(key) else { continue };
-            let paths = array.as_array().unwrap_or_else(|| fail("ratchet", &format!("workspace.{key} must be an array")));
+            let paths = array
+                .as_array()
+                .unwrap_or_else(|| fail("ratchet", &format!("workspace.{key} must be an array")));
             'path: for value in paths {
-                let quoted = value.as_str().unwrap_or_else(|| fail("ratchet", &format!("workspace.{key} requires string paths")));
+                let quoted = value.as_str().unwrap_or_else(|| {
+                    fail("ratchet", &format!("workspace.{key} requires string paths"))
+                });
                 if quoted.starts_with('/') {
                     continue;
                 }
@@ -281,12 +308,14 @@ impl Members {
                 let seg_magic = seg.contains(['*', '?', '[']);
                 for base in &current {
                     if !seg_magic {
-                        let cand = if base.is_empty() { seg.to_owned() } else { format!("{base}/{seg}") };
+                        let cand =
+                            if base.is_empty() { seg.to_owned() } else { format!("{base}/{seg}") };
                         if root.join(&cand).is_dir() {
                             next.push(cand);
                         }
                     } else {
-                        let dir_path = if base.is_empty() { root.to_path_buf() } else { root.join(base) };
+                        let dir_path =
+                            if base.is_empty() { root.to_path_buf() } else { root.join(base) };
                         let entries = match std::fs::read_dir(&dir_path) {
                             Ok(entries) => entries,
                             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -298,13 +327,17 @@ impl Members {
                                 continue;
                             }
                             let name = entry.file_name().into_string().map_err(|s| {
-                                std::io::Error::new(std::io::ErrorKind::InvalidData, format!("non-UTF-8 filename {s:?}"))
+                                std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    format!("non-UTF-8 filename {s:?}"),
+                                )
                             })?;
                             if name.starts_with('.') && !seg.starts_with('.') {
                                 continue;
                             }
                             if crate::util::path::fnmatch(&name, seg) {
-                                let cand = if base.is_empty() { name } else { format!("{base}/{name}") };
+                                let cand =
+                                    if base.is_empty() { name } else { format!("{base}/{name}") };
                                 next.push(cand);
                             }
                         }
@@ -382,15 +415,17 @@ pub(crate) fn rust_files(root: &Path) -> Vec<Vec<String>> {
     while let Some(dir) = todo.pop() {
         let full: PathBuf = dir.iter().fold(root.to_path_buf(), |path, part| path.join(part));
         let error = |e: std::io::Error| format!("{}: {e}", full.display());
-        let metadata = std::fs::symlink_metadata(&full).unwrap_or_else(|e| fail("ratchet", &error(e)));
+        let metadata =
+            std::fs::symlink_metadata(&full).unwrap_or_else(|e| fail("ratchet", &error(e)));
         if !metadata.is_dir() {
             fail("ratchet", &format!("{} is not a directory", full.display()));
         }
         let listed = std::fs::read_dir(&full).unwrap_or_else(|e| fail("ratchet", &error(e)));
         for entry in listed {
             let entry = entry.unwrap_or_else(|e| fail("ratchet", &error(e)));
-            let name = entry.file_name().into_string()
-                .unwrap_or_else(|s| fail("ratchet", &format!("{}: non-UTF-8 filename {s:?}", full.display())));
+            let name = entry.file_name().into_string().unwrap_or_else(|s| {
+                fail("ratchet", &format!("{}: non-UTF-8 filename {s:?}", full.display()))
+            });
             let mut parts = dir.clone();
             parts.push(name.clone());
             let kind = entry.file_type().unwrap_or_else(|e| fail("ratchet", &error(e)));
@@ -398,7 +433,10 @@ pub(crate) fn rust_files(root: &Path) -> Vec<Vec<String>> {
                 todo.push(parts);
             } else if !kind.is_dir() && name.ends_with(".rs") {
                 if !kind.is_file() {
-                    fail("ratchet", &format!("{} is not a regular source file", entry.path().display()));
+                    fail(
+                        "ratchet",
+                        &format!("{} is not a regular source file", entry.path().display()),
+                    );
                 }
                 out.push(parts);
             }
@@ -411,11 +449,18 @@ pub(crate) fn rust_files(root: &Path) -> Vec<Vec<String>> {
 /// The crate directory of the file `parts` (normalized `/`-separated path from the checkout root,
 /// e.g. `"crates/blaze/front/blaze-scope"` or `"crates/a"`): the nearest directory above it with
 /// a `Cargo.toml`, or `None` when none has one.
-pub(crate) fn crate_dir_of(root: &Path, parts: &[String], manifests: &mut BTreeMap<Vec<String>, bool>) -> Option<String> {
+pub(crate) fn crate_dir_of(
+    root: &Path,
+    parts: &[String],
+    manifests: &mut BTreeMap<Vec<String>, bool>,
+) -> Option<String> {
     for end in (1..parts.len()).rev() {
         let dir = &parts[..end];
         let has = *manifests.entry(dir.to_vec()).or_insert_with(|| {
-            dir.iter().fold(root.to_path_buf(), |path, part| path.join(part)).join("Cargo.toml").is_file()
+            dir.iter()
+                .fold(root.to_path_buf(), |path, part| path.join(part))
+                .join("Cargo.toml")
+                .is_file()
         });
         if has {
             return Some(dir.join("/"));
@@ -441,7 +486,11 @@ pub(crate) fn package_name_of_manifest(text: &str) -> Option<String> {
             let val = val.trim();
             let quote = val.chars().next()?;
             if matches!(quote, '"' | '\'') {
-                return val.strip_prefix(quote)?.strip_suffix(quote).filter(|s| !s.is_empty()).map(str::to_owned);
+                return val
+                    .strip_prefix(quote)?
+                    .strip_suffix(quote)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
             }
             return None;
         }
@@ -454,11 +503,18 @@ pub(crate) fn package_name_of_manifest(text: &str) -> Option<String> {
 /// when `[package]` has no `name`), so nested crates (`crates/blaze/front/blaze-scope`,
 /// `crates/std/blaze-std`, `crates/apps/harness/harness`) always resolve to their stable crate
 /// name regardless of nesting depth.
-pub(crate) fn package_of(root: &Path, parts: &[String], manifests: &mut BTreeMap<Vec<String>, Option<String>>) -> String {
+pub(crate) fn package_of(
+    root: &Path,
+    parts: &[String],
+    manifests: &mut BTreeMap<Vec<String>, Option<String>>,
+) -> String {
     for end in (1..parts.len()).rev() {
         let dir = &parts[..end];
         let entry = manifests.entry(dir.to_vec()).or_insert_with(|| {
-            let manifest_path = dir.iter().fold(root.to_path_buf(), |path, part| path.join(part)).join("Cargo.toml");
+            let manifest_path = dir
+                .iter()
+                .fold(root.to_path_buf(), |path, part| path.join(part))
+                .join("Cargo.toml");
             if !manifest_path.is_file() {
                 return None;
             }
@@ -478,11 +534,18 @@ pub(crate) fn package_of(root: &Path, parts: &[String], manifests: &mut BTreeMap
 
 /// The crate of the file `parts`: the nearest directory above it, under crates/, with a
 /// Cargo.toml, by its path under crates/; the first directory under crates/ when none has one.
-pub(crate) fn crate_of(root: &Path, parts: &[String], manifests: &mut BTreeMap<Vec<String>, bool>) -> String {
+pub(crate) fn crate_of(
+    root: &Path,
+    parts: &[String],
+    manifests: &mut BTreeMap<Vec<String>, bool>,
+) -> String {
     for end in (2..parts.len()).rev() {
         let dir = &parts[..end];
         let has = *manifests.entry(dir.to_vec()).or_insert_with(|| {
-            dir.iter().fold(root.to_path_buf(), |path, part| path.join(part)).join("Cargo.toml").is_file()
+            dir.iter()
+                .fold(root.to_path_buf(), |path, part| path.join(part))
+                .join("Cargo.toml")
+                .is_file()
         });
         if has {
             return parts[1..end].join("/");

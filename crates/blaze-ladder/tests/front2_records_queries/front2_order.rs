@@ -6,7 +6,6 @@
 //! every body's outcome (clean, its findings, or its failure) must be equal in all four.
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`, as tests/front2_main.rs does.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::Front2;
@@ -29,10 +28,18 @@ const EDITION: &str = "2024";
 fn check_runs(text: &str, runs: &[&[&str]]) -> Vec<Vec<(String, String)>> {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/order/src/main.rs".to_string(), text.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "order", dir: "/order/", root: "/order/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "order",
+        dir: "/order/",
+        root: "/order/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -40,26 +47,45 @@ fn check_runs(text: &str, runs: &[&[&str]]) -> Vec<Vec<(String, String)>> {
     let mut out = Vec::new();
     for fns in runs {
         let frame = blaze_ladder::front2::locals::LocalSources::default();
-            let mut front = Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+        let mut front =
+            Front2::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
         let prepared = &Prepares::new();
         let mut store = Store::new(front.index.lang("sized"), front.frame);
         let (mut buckets, mut consts) = (None, Consts::new());
         let mut got = Vec::new();
         for &n in *fns {
-            let found = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[n] })
-                .unwrap_or_else(|e| panic!("`{n}`: {e}"));
+            let found = names::path(
+                &names,
+                names.root(0),
+                Namespace::Values,
+                Written { kind: PathKind::Plain, segments: &[n] },
+            )
+            .unwrap_or_else(|e| panic!("`{n}`: {e}"));
             let k = found.whole(1).unwrap_or_else(|| panic!("`{n}` not named")).key;
             let outcome = match lower_fn(&names, prepared, &mut front.keys, &mut store, k) {
                 Err(e) => format!("not lowered: {e}"),
                 Ok(body) => {
                     let view = body.lowered.view();
-                    let spell = Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
+                    let spell =
+                        Spelling::of(&view).unwrap_or_else(|e| panic!("spelling `{n}`: {e:?}"));
                     let scope = body.scope(&spell);
-                    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: Some((&mut consts, prepared)) };
+                    let mut records = Records {
+                        names: &names,
+                        keys: &mut front.keys,
+                        index: &front.index,
+                        store: &mut store,
+                        buckets: &mut buckets,
+                        order: BuildOrder::AsAsked,
+                        consts: Some((&mut consts, prepared)),
+                    };
                     match check_body(&mut records, &body, &scope) {
                         Ok(done) if done.diags.is_empty() => "clean".to_string(),
                         Ok(done) => {
-                            let d: Vec<String> = done.diags.iter().map(|d| format!("{} at {:?}", d.code.code(), d.at)).collect();
+                            let d: Vec<String> = done
+                                .diags
+                                .iter()
+                                .map(|d| format!("{} at {:?}", d.code.code(), d.at))
+                                .collect();
                             format!("diags {d:?}")
                         }
                         Err(e) => format!("not checked: {e}"),
@@ -93,7 +119,10 @@ fn shift_of_question_after_enumerate() {
         short(&before[1].1)
     );
     println!("{shown}");
-    assert!(alone[0].1 == after[1].1 && after[0].1 == before[1].1, "a body's outcome depends on what was checked before it:\n{shown}");
+    assert!(
+        alone[0].1 == after[1].1 && after[0].1 == before[1].1,
+        "a body's outcome depends on what was checked before it:\n{shown}"
+    );
 }
 
 /// Twelve small bodies of mixed kinds: a `?`, a shift, a `for` over an iterator adaptor, a
@@ -118,16 +147,34 @@ fn main() {}
 /// that a line of the report shows the refusal itself.
 fn short(o: &str) -> String {
     let o = o.find("Malformed(").map_or(o, |at| &o[at..]);
-    o.replace("Location { file: \"crates/", "").replace("Some(BadPred { kind: ", "(").chars().take(220).collect()
+    o.replace("Location { file: \"crates/", "")
+        .replace("Some(BadPred { kind: ", "(")
+        .chars()
+        .take(220)
+        .collect()
 }
 
-const BODIES: [&str; 12] = ["question", "chunks", "shl", "map_add", "slice_len", "arr", "arr_call", "pick", "q1", "index_mut", "digit", "total"];
+const BODIES: [&str; 12] = [
+    "question",
+    "chunks",
+    "shl",
+    "map_add",
+    "slice_len",
+    "arr",
+    "arr_call",
+    "pick",
+    "q1",
+    "index_mut",
+    "digit",
+    "total",
+];
 
 #[test]
 fn outcome_does_not_depend_on_order() {
     let forward: Vec<&str> = BODIES.to_vec();
     let backward: Vec<&str> = BODIES.iter().rev().copied().collect();
-    let evens_first: Vec<&str> = BODIES.iter().step_by(2).chain(BODIES.iter().skip(1).step_by(2)).copied().collect();
+    let evens_first: Vec<&str> =
+        BODIES.iter().step_by(2).chain(BODIES.iter().skip(1).step_by(2)).copied().collect();
     let mut runs: Vec<&[&str]> = BODIES.chunks(1).collect();
     runs.extend([&forward[..], &backward[..], &evens_first[..]]);
     let mut got = check_runs(MIXED, &runs);
@@ -138,7 +185,11 @@ fn outcome_does_not_depend_on_order() {
         for (n, got) in order {
             let want = &alone.iter().find(|(m, _)| *m == n).must("each body checked alone").1;
             if &got != want {
-                differ.push(format!("{label}: `{n}`: alone {:?}, here {:?}", short(want), short(&got)));
+                differ.push(format!(
+                    "{label}: `{n}`: alone {:?}, here {:?}",
+                    short(want),
+                    short(&got)
+                ));
             }
         }
     }
@@ -148,9 +199,22 @@ fn outcome_does_not_depend_on_order() {
     for d in &differ {
         println!("ORDER differs {d}");
     }
-    println!("ORDER {} bodies, 3 orders on one store, {} outcomes differ from alone", BODIES.len(), differ.len());
-    let alone_shown: Vec<String> = alone.iter().map(|(n, o)| format!("`{n}`: {}", o.chars().take(160).collect::<String>())).collect();
-    assert!(differ.is_empty(), "{} outcomes depend on what was checked before:\n{}\nalone:\n{}", differ.len(), differ.join("\n"), alone_shown.join("\n"));
+    println!(
+        "ORDER {} bodies, 3 orders on one store, {} outcomes differ from alone",
+        BODIES.len(),
+        differ.len()
+    );
+    let alone_shown: Vec<String> = alone
+        .iter()
+        .map(|(n, o)| format!("`{n}`: {}", o.chars().take(160).collect::<String>()))
+        .collect();
+    assert!(
+        differ.is_empty(),
+        "{} outcomes depend on what was checked before:\n{}\nalone:\n{}",
+        differ.len(),
+        differ.join("\n"),
+        alone_shown.join("\n")
+    );
 }
 
 /// Impls written in blocks (tests/front2_nested.rs): `via_const` and `via_fn` are answered by
@@ -187,15 +251,32 @@ fn an_impl_in_a_block_does_not_depend_on_order() {
     for (label, order) in ["forward", "backward"].into_iter().zip(orders) {
         for (n, got) in order {
             if got != of(&n) {
-                differ.push(format!("{label}: `{n}`: alone {:?}, here {:?}", short(&of(&n)), short(&got)));
+                differ.push(format!(
+                    "{label}: `{n}`: alone {:?}, here {:?}",
+                    short(&of(&n)),
+                    short(&got)
+                ));
             }
         }
     }
     for (n, o) in &alone {
         println!("NESTED ORDER alone `{n}`: {}", short(o));
     }
-    println!("NESTED ORDER {} bodies, 2 orders on one store, {} outcomes differ from alone", NESTED_BODIES.len(), differ.len());
-    assert!(differ.is_empty(), "{} outcomes depend on what was checked before:\n{}", differ.len(), differ.join("\n"));
+    println!(
+        "NESTED ORDER {} bodies, 2 orders on one store, {} outcomes differ from alone",
+        NESTED_BODIES.len(),
+        differ.len()
+    );
+    assert!(
+        differ.is_empty(),
+        "{} outcomes depend on what was checked before:\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
     let control = of("via_module");
-    assert_eq!((of("via_const"), of("via_fn")), (control.clone(), control), "an impl in a block answers as a module-level impl does");
+    assert_eq!(
+        (of("via_const"), of("via_fn")),
+        (control.clone(), control),
+        "an impl in a block answers as a module-level impl does"
+    );
 }

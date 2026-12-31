@@ -3,8 +3,7 @@
 use super::fixtures;
 use super::{Solved, solve};
 use crate::{
-    AmbiguityKind, BindingState, Def, Namespace, Origin, ScopeError, Site,
-    Unresolved, Visibility,
+    AmbiguityKind, BindingState, Def, Namespace, Origin, ScopeError, Site, Unresolved, Visibility,
 };
 
 use super::{N, World, crate_key};
@@ -102,10 +101,15 @@ fn private_item_invisible_through_glob_from_outside() {
     assert_eq!(s.def(k.root, VAL, "shown"), Some(k.shown));
     assert_eq!(s.def(k.root, VAL, "hidden"), None);
     assert_eq!(s.def(k.inner, VAL, "hidden"), Some(k.hidden));
-    
-    assert!(s.scope(k.root).globs.iter().any(|e| e.source.key == k.a), "the glob of `a` is an edge of the record");
-    assert!(s.scope(k.root).get(VAL, "shown").is_none(), "a name through a glob is not copied into the record");
-    
+
+    assert!(
+        s.scope(k.root).globs.iter().any(|e| e.source.key == k.a),
+        "the glob of `a` is an edge of the record"
+    );
+    assert!(
+        s.scope(k.root).get(VAL, "shown").is_none(),
+        "a name through a glob is not copied into the record"
+    );
 }
 
 /// Rule: `pub(crate)` is the crate, `pub(super)` and `pub(in path)` the named ancestor; an
@@ -136,7 +140,6 @@ fn extern_crate_and_extern_prelude() {
     assert_eq!(renamed.map(|b| b.def), Some(Def::module(k.dep_root)));
     assert_eq!(renamed.map(|b| b.origin), Some(Origin::ExternCrate));
     assert!(s.errors(k.a).iter().any(|e| matches!(e, ScopeError::ExternCrate { name: "nothere" })));
-    
 }
 
 /// Rule: the standard prelude is the last lexical layer, and `#[no_implicit_prelude]` takes
@@ -169,7 +172,11 @@ fn macro_rules_textual_order() {
         errors[0],
         ScopeError::Macro { call, why: Unresolved::NotFound, .. } if call == k.before_call
     ));
-    assert!(!errors.iter().any(|e| matches!(e, ScopeError::Macro { call, .. } if *call == k.after_call)));
+    assert!(
+        !errors
+            .iter()
+            .any(|e| matches!(e, ScopeError::Macro { call, .. } if *call == k.after_call))
+    );
 }
 
 /// Rule: `#[macro_use] mod a;` keeps `a`'s `macro_rules!` in scope after the line, in the
@@ -180,10 +187,7 @@ fn macro_use_mod_carries_to_later_siblings() {
     let s = solved(&w);
     assert!(s.errors(k.root).is_empty(), "{:?}", s.errors(k.root));
     assert!(s.errors(k.after).is_empty(), "{:?}", s.errors(k.after));
-    assert!(matches!(
-        s.errors(k.before),
-        [ScopeError::Macro { why: Unresolved::NotFound, .. }]
-    ));
+    assert!(matches!(s.errors(k.before), [ScopeError::Macro { why: Unresolved::NotFound, .. }]));
     assert!(s.scope(k.root).textual.iter().any(|d| d.def == k.m));
 }
 
@@ -250,11 +254,14 @@ fn expanded_item_shadowing_a_used_glob_is_ambiguous() {
     assert!(
         s.errors(k.root).iter().any(|e| matches!(
             e,
-            ScopeError::Ambiguous { site: Site::Import(_), kind: AmbiguityKind::GlobVsExpanded, name: "tools", .. }
+            ScopeError::Ambiguous {
+                site: Site::Import(_),
+                kind: AmbiguityKind::GlobVsExpanded,
+                name: "tools",
+                ..
+            }
         )),
         "{:?}",
         s.errors(k.root)
     );
 }
-
-

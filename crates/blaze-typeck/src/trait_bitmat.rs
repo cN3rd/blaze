@@ -2,13 +2,13 @@
 //! Admit only heads for which equality of Shape implies equality of Self.
 //! A fingerprint is never evidence for a semantic verdict.
 
-use hashbrown::HashMap as Map;
-use alloc::vec::Vec;
 use crate::error::table_alloc;
+use alloc::vec::Vec;
+use hashbrown::HashMap as Map;
 
 use crate::{
-    ImplPolarity, IntTy, ItemKey, LangItem, PNode, Question, Reads, ResolveError, Shape,
-    TraitDef, TraitFlags, UintTy, World,
+    ImplPolarity, IntTy, ItemKey, LangItem, PNode, Question, Reads, ResolveError, Shape, TraitDef,
+    TraitFlags, UintTy, World,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +87,10 @@ impl TraitBitRow<'_> {
         if mask & flag != 0 {
             // CSR rank: each earlier set bit contributes exactly one impl key.
             let rank = earlier + (mask & (flag - 1)).count_ones();
-            return self.base.checked_add(rank).map_or(BitMatVerdict::NeedFullSolver, BitMatVerdict::ProvenUnconditional);
+            return self
+                .base
+                .checked_add(rank)
+                .map_or(BitMatVerdict::NeedFullSolver, BitMatVerdict::ProvenUnconditional);
         }
         if flag & eligible & !present != 0 {
             return BitMatVerdict::ProvenUnsat;
@@ -128,13 +131,31 @@ pub(crate) fn head(node: PNode) -> Option<Shape> {
         PNode::Foreign(k) => Shape::Foreign(k),
         PNode::Tuple(l) if l == crate::List::EMPTY => Shape::Tuple(0),
         PNode::Adt(k, l) if l == crate::List::EMPTY => Shape::Adt(k),
-        PNode::Tuple(_) | PNode::Adt(..) | PNode::Record(..) | PNode::Union(_)
-        | PNode::Ref(..) | PNode::OutRef(_) | PNode::Ptr(..) | PNode::Array(..)
-        | PNode::Slice(_) | PNode::Pat(..) | PNode::FnDef(..) | PNode::FnPtr(..)
-        | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-        | PNode::Param(_) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
-        | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(_)
-        | PNode::Dynamic(_) | PNode::ExTrait(..) | PNode::ExProj { .. }
+        PNode::Tuple(_)
+        | PNode::Adt(..)
+        | PNode::Record(..)
+        | PNode::Union(_)
+        | PNode::Ref(..)
+        | PNode::OutRef(_)
+        | PNode::Ptr(..)
+        | PNode::Array(..)
+        | PNode::Slice(_)
+        | PNode::Pat(..)
+        | PNode::FnDef(..)
+        | PNode::FnPtr(..)
+        | PNode::Closure { .. }
+        | PNode::Future(..)
+        | PNode::Coroutine { .. }
+        | PNode::Param(_)
+        | PNode::Alias { .. }
+        | PNode::Opaque(..)
+        | PNode::Infer
+        | PNode::Error
+        | PNode::ConstValue { .. }
+        | PNode::ConstParam(_)
+        | PNode::Dynamic(_)
+        | PNode::ExTrait(..)
+        | PNode::ExProj { .. }
         | PNode::ExAuto(_) => return None,
     })
 }
@@ -144,17 +165,38 @@ pub(crate) fn head(node: PNode) -> Option<Shape> {
 fn ordinary(def: &TraitDef<'_>) -> bool {
     def.generics == 1
         && def.supertraits.is_empty()
-        && !def.flags.has(TraitFlags::AUTO | TraitFlags::MARKER | TraitFlags::LIFETIME_PARAMS
-            | TraitFlags::COINDUCTIVE | TraitFlags::DROP_WITH | TraitFlags::SELF_STATIC)
+        && !def.flags.has(
+            TraitFlags::AUTO
+                | TraitFlags::MARKER
+                | TraitFlags::LIFETIME_PARAMS
+                | TraitFlags::COINDUCTIVE
+                | TraitFlags::DROP_WITH
+                | TraitFlags::SELF_STATIC,
+        )
         && def.lang.is_none()
 }
 
 fn priority(def: &TraitDef<'_>) -> usize {
-    if matches!(def.lang, Some(LangItem::Copy | LangItem::Clone | LangItem::Send
-            | LangItem::Sync | LangItem::Sized | LangItem::Unpin | LangItem::Drop
-            | LangItem::DropWith | LangItem::FmtDebug | LangItem::PartialEq | LangItem::Eq
-            | LangItem::Hash | LangItem::From | LangItem::Deref | LangItem::DerefMut))
-    {
+    if matches!(
+        def.lang,
+        Some(
+            LangItem::Copy
+                | LangItem::Clone
+                | LangItem::Send
+                | LangItem::Sync
+                | LangItem::Sized
+                | LangItem::Unpin
+                | LangItem::Drop
+                | LangItem::DropWith
+                | LangItem::FmtDebug
+                | LangItem::PartialEq
+                | LangItem::Eq
+                | LangItem::Hash
+                | LangItem::From
+                | LangItem::Deref
+                | LangItem::DerefMut
+        )
+    ) {
         0
     } else if def.flags.has(TraitFlags::AUTO | TraitFlags::MARKER | TraitFlags::DROP_WITH) {
         1
@@ -173,16 +215,28 @@ impl Masks {
     /// Callers have already excluded blankets. Even an unusable candidate
     /// blocks an absence proof. Never deduplicate a competing exact row.
     fn record<W: World>(
-        &mut self, reads: &mut Reads<'_, W>, key: ItemKey, shape: Shape, bucket: &[ItemKey], slot: usize,
+        &mut self,
+        reads: &mut Reads<'_, W>,
+        key: ItemKey,
+        shape: Shape,
+        bucket: &[ItemKey],
+        slot: usize,
     ) -> Result<Option<ItemKey>, ResolveError> {
         let (word, flag) = bit(slot);
         if !bucket.is_empty() {
-            *self.present_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
+            *self
+                .present_mask
+                .get_mut(word)
+                .ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
         }
         let [imp] = bucket else { return Ok(None) };
-        let h = reads.impl_header(*imp)?.ok_or(ResolveError::Missing(Question::ImplHeader(*imp)))?;
-        if h.trait_ != Some(key) || h.polarity != ImplPolarity::Positive
-            || h.generics != 0 || h.regions.is_some() || !h.assoc_types.is_empty()
+        let h =
+            reads.impl_header(*imp)?.ok_or(ResolveError::Missing(Question::ImplHeader(*imp)))?;
+        if h.trait_ != Some(key)
+            || h.polarity != ImplPolarity::Positive
+            || h.generics != 0
+            || h.regions.is_some()
+            || !h.assoc_types.is_empty()
             || !h.types.list(h.trait_args.list())?.is_empty()
             || head(h.types.node(h.self_ty)?) != Some(shape)
         {
@@ -192,7 +246,10 @@ impl Masks {
         if predicates.regions.is_some() || !predicates.clauses.is_empty() || reads.holed() {
             return Ok(None);
         }
-        *self.unconditional_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
+        *self
+            .unconditional_mask
+            .get_mut(word)
+            .ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
         Ok(Some(*imp))
     }
 }
@@ -214,7 +271,9 @@ impl TraitBitMatrix {
     /// Supply non-lang traits in priority order (e.g. Default, Iterator,
     /// AsRef and Into have no dedicated LangItem). Never enumerate the world.
     pub fn compile<W: World>(
-        world: &W, traits: &[ItemKey], selves: &[PNode],
+        world: &W,
+        traits: &[ItemKey],
+        selves: &[PNode],
     ) -> Result<Self, ResolveError> {
         let mut reads = Reads::new_in(world);
         let mut heads = alloc::vec::Vec::new();
@@ -234,16 +293,21 @@ impl TraitBitMatrix {
             reads.lang_item(LangItem::FmtDebug)?,
         ];
         // Three stable buckets preserve caller order within each priority.
-        let mut definitions = core::array::from_fn::<_, 3, _>(|_| alloc::vec::Vec::<(ItemKey, bool)>::new());
+        let mut definitions =
+            core::array::from_fn::<_, 3, _>(|_| alloc::vec::Vec::<(ItemKey, bool)>::new());
         for &key in traits {
             if let Some(def) = reads.trait_def(key)? {
                 let builtin = builtins.contains(&Some(key));
                 let rank = if builtin { 0 } else { priority(&def) };
-                let bucket = definitions.get_mut(rank).ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
+                let bucket = definitions
+                    .get_mut(rank)
+                    .ok_or(crate::CheckError::Limit(crate::Limit::Table))?;
                 bucket.push((key, !builtin && ordinary(&def)));
             }
         }
-        let mut slots = Map::<ItemKey, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+        let mut slots = Map::<ItemKey, usize, foldhash::fast::FixedState>::with_hasher(
+            foldhash::fast::FixedState::with_seed(0),
+        );
         let mut columns = alloc::vec::Vec::<Column>::new();
         let mut tracked = [0; 2];
         let mut blanket_or_wildcard_mask = [0; 2];
@@ -259,9 +323,21 @@ impl TraitBitMatrix {
             let (word, flag) = bit(slot);
             *tracked.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             if !eligible {
-                *blanket_or_wildcard_mask.get_mut(word).ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
+                *blanket_or_wildcard_mask
+                    .get_mut(word)
+                    .ok_or(crate::CheckError::Limit(crate::Limit::Table))? |= flag;
             }
-            let _previous = { { let table = &mut slots; let key = key; let value = slot; let reserved = if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) }; reserved.map(|()| table.insert(key, value)) } }.map_err(table_alloc)?;
+            let _previous = {
+                {
+                    let table = &mut slots;
+                    let key = key;
+                    let value = slot;
+                    let reserved =
+                        if table.contains_key(&key) { Ok(()) } else { table.try_reserve(1) };
+                    reserved.map(|()| table.insert(key, value))
+                }
+            }
+            .map_err(table_alloc)?;
             columns.push(Column { key, eligible });
         }
         let mut rows = alloc::vec::Vec::new();
@@ -304,10 +380,13 @@ impl TraitBitMatrix {
 
     /// Unknown heads have no eligible bits, including for negative proofs.
     pub fn row(&self, node: PNode) -> TraitBitRow<'_> {
-        let unknown = TraitBitRow { masks: Masks::default(), eligible: [0; 2], base: 0, impls: &[] };
+        let unknown =
+            TraitBitRow { masks: Masks::default(), eligible: [0; 2], base: 0, impls: &[] };
         let Some(shape) = head(node) else { return unknown };
         let Ok(i) = self.heads.binary_search(&shape) else { return unknown };
-        let (Some(&masks), Some(&base)) = (self.rows.get(i), self.bases.get(i)) else { return unknown };
+        let (Some(&masks), Some(&base)) = (self.rows.get(i), self.bases.get(i)) else {
+            return unknown;
+        };
         let [lo, hi] = self.tracked;
         let [blocked_lo, blocked_hi] = self.blanket_or_wildcard_mask;
         let eligible = [lo & !blocked_lo, hi & !blocked_hi];
@@ -327,7 +406,10 @@ impl TraitBitMatrix {
     /// rules out blankets. Leave absence disabled. A semantic proof for
     /// `holds` would require extra world reads that can enqueue fills or gaps.
     pub(crate) fn single<'w, W: World>(
-        reads: &mut Reads<'w, W>, key: ItemKey, shape: Shape, bucket: &'w [ItemKey],
+        reads: &mut Reads<'w, W>,
+        key: ItemKey,
+        shape: Shape,
+        bucket: &'w [ItemKey],
     ) -> Result<Option<TraitBitRow<'w>>, ResolveError> {
         let mut masks = Masks::default();
         if masks.record(reads, key, shape, bucket, 0)?.is_none() {
@@ -345,14 +427,14 @@ impl TraitBitMatrix {
 
 #[cfg(test)]
 mod tests {
+    use super::BitMatVerdict::{NeedFullSolver, ProvenUnconditional, ProvenUnsat};
     use super::{
         ImplPolarity, ItemKey, LangItem, ObligationFilter, PNode, Question, ResolveError, Shape,
         TraitBitMatrix,
     };
-    use alloc::vec::Vec;
-    use super::BitMatVerdict::{NeedFullSolver, ProvenUnconditional, ProvenUnsat};
     use crate::fixture::Fx;
     use crate::{List, Name, PortableTys};
+    use alloc::vec::Vec;
 
     #[test]
     fn compare_with_unaccelerated_selection() -> Result<(), ResolveError> {
@@ -366,7 +448,8 @@ mod tests {
         for key in &mut traits {
             *key = fx.tr("Trait", 1, Default::default(), &[]);
         }
-        let [plain, absent, blanket, conditional, negative, reservation, duplicate, mixed, generic] = traits;
+        let [plain, absent, blanket, conditional, negative, reservation, duplicate, mixed, generic] =
+            traits;
         let plain_b = fx.imp("bool", 0, b, Some((plain, &[])), &[], Default::default());
         let plain_unit = fx.imp("Unit", 0, unit, Some((plain, &[])), &[], Default::default());
         fx.imp("inherent", 0, b, None, &[], Default::default());
@@ -374,9 +457,11 @@ mod tests {
         fx.imp("specific", 0, b, Some((blanket, &[])), &[], Default::default());
         let clause = fx.bound(absent, &[c]);
         fx.imp("where", 0, b, Some((conditional, &[])), &[], [clause].into());
-        for (tr, polarity) in [(negative, ImplPolarity::Negative), (reservation, ImplPolarity::Reservation),
-            (mixed, ImplPolarity::Negative)]
-        {
+        for (tr, polarity) in [
+            (negative, ImplPolarity::Negative),
+            (reservation, ImplPolarity::Reservation),
+            (mixed, ImplPolarity::Negative),
+        ] {
             let k = fx.imp("nonpositive", 0, b, Some((tr, &[])), &[], Default::default());
             fx.set_polarity(k, polarity);
         }
@@ -398,7 +483,9 @@ mod tests {
                 let verdict = matrix.verdict(tr, &[node]);
                 match verdict {
                     ProvenUnconditional(i) => {
-                        let Some(key) = row.impl_key(i) else { panic!("missing impl at ordinal {i}") };
+                        let Some(key) = row.impl_key(i) else {
+                            panic!("missing impl at ordinal {i}")
+                        };
                         assert_eq!(full, Ok(Some((key, List::EMPTY))));
                         assert_eq!(key, if node == PNode::Bool { plain_b } else { plain_unit });
                         assert!(crate::holds(&fx, tr, &[arg], &ground)?);
@@ -407,7 +494,9 @@ mod tests {
                         assert_eq!(full, Ok(None));
                         assert!(!crate::holds(&fx, tr, &[arg], &ground)?);
                     }
-                    NeedFullSolver => assert!(tr == blanket || (node == PNode::Bool && tr != plain && tr != absent)),
+                    NeedFullSolver => assert!(
+                        tr == blanket || (node == PNode::Bool && tr != plain && tr != absent)
+                    ),
                 }
             }
         }
@@ -434,9 +523,14 @@ mod tests {
         let list = fx.list(&[b]);
         fx.finish();
         let unknown = [
-            PNode::Infer, PNode::Param(0), PNode::Error, PNode::ConstParam(0),
+            PNode::Infer,
+            PNode::Param(0),
+            PNode::Error,
+            PNode::ConstParam(0),
             PNode::Alias { trait_: plain, name: Name::of("Out"), args: list },
-            PNode::Opaque(owner, list), PNode::Adt(owner, list), PNode::Slice(b),
+            PNode::Opaque(owner, list),
+            PNode::Adt(owner, list),
+            PNode::Slice(b),
         ];
         let traits = [plain, auto, sized, generic, plain];
         let mut nodes = Vec::new();
@@ -447,16 +541,20 @@ mod tests {
         assert_eq!(matrix.slot(plain), Some(2));
         for node in unknown {
             assert_eq!(matrix.verdict(plain, &[node]), NeedFullSolver);
-            assert_eq!(matrix.row(node).filter_obligations_mask128([!0, !0]),
-                ObligationFilter { unsat: [0; 2], residual: [!0; 2] });
+            assert_eq!(
+                matrix.row(node).filter_obligations_mask128([!0, !0]),
+                ObligationFilter { unsat: [0; 2], residual: [!0; 2] }
+            );
         }
         for tr in [auto, sized, generic] {
             assert_eq!(matrix.verdict(tr, &[PNode::Bool]), NeedFullSolver);
         }
         assert_eq!(matrix.verdict(plain, &[]), NeedFullSolver);
         assert_eq!(matrix.verdict(generic, &[PNode::Bool, PNode::Bool]), NeedFullSolver);
-        assert_eq!(matrix.row(PNode::Bool).filter_obligations_mask(!0),
-            ObligationFilter { unsat: 4, residual: !4 });
+        assert_eq!(
+            matrix.row(PNode::Bool).filter_obligations_mask(!0),
+            ObligationFilter { unsat: 4, residual: !4 }
+        );
         Ok(())
     }
 
@@ -494,9 +592,18 @@ mod tests {
         for _ in 0..130 {
             traits.push(fx.tr("Other", 1, Default::default(), &[]));
         }
-        for lang in [LangItem::Copy, LangItem::Clone, LangItem::Send, LangItem::Sync,
-            LangItem::Sized, LangItem::Unpin, LangItem::FmtDebug, LangItem::Eq, LangItem::Hash, LangItem::Drop]
-        {
+        for lang in [
+            LangItem::Copy,
+            LangItem::Clone,
+            LangItem::Send,
+            LangItem::Sync,
+            LangItem::Sized,
+            LangItem::Unpin,
+            LangItem::FmtDebug,
+            LangItem::Eq,
+            LangItem::Hash,
+            LangItem::Drop,
+        ] {
             let key = fx.tr("Builtin", 1, Default::default(), &[]);
             fx.lang(lang, key);
             traits.push(key);
@@ -507,8 +614,10 @@ mod tests {
             assert_eq!(matrix.slot(key), Some(slot));
             assert_eq!(matrix.verdict(key, &[PNode::Bool]), NeedFullSolver);
         }
-        assert_eq!(matrix.row(PNode::Bool).filter_obligations_mask(0x7ff),
-            ObligationFilter { unsat: 0x400, residual: 0x3ff });
+        assert_eq!(
+            matrix.row(PNode::Bool).filter_obligations_mask(0x7ff),
+            ObligationFilter { unsat: 0x400, residual: 0x3ff }
+        );
         Ok(())
     }
 
@@ -532,11 +641,14 @@ mod tests {
             }
         }
         fx.finish();
-        let matrix = TraitBitMatrix::compile(&fx, &traits, &[PNode::Char, PNode::Bool, PNode::Bool])?;
+        let matrix =
+            TraitBitMatrix::compile(&fx, &traits, &[PNode::Char, PNode::Bool, PNode::Bool])?;
         let all = matrix.row(PNode::Bool);
         assert_eq!(all.filter_obligations_mask(!0), ObligationFilter { unsat: 0, residual: 0 });
-        assert_eq!(all.filter_obligations_mask128([!0; 2]),
-            ObligationFilter { unsat: [0; 2], residual: [0; 2] });
+        assert_eq!(
+            all.filter_obligations_mask128([!0; 2]),
+            ObligationFilter { unsat: [0; 2], residual: [0; 2] }
+        );
         for ordinal in 0u32..128 {
             let i = ordinal as usize;
             assert_eq!(matrix.slot(traits[i]), Some(i));
@@ -552,9 +664,14 @@ mod tests {
         let high = 1u64 << 63;
         assert_eq!(mixed.verdict(63), ProvenUnconditional(128));
         assert_eq!(mixed.verdict(64), ProvenUnconditional(129));
-        assert_eq!(mixed.filter_obligations_mask128([!0; 2]),
-            ObligationFilter { unsat: [!(high | 1); 2], residual: [1, high] });
-        assert_eq!(mixed.filter_obligations_mask(high | 3), ObligationFilter { unsat: 2, residual: 1 });
+        assert_eq!(
+            mixed.filter_obligations_mask128([!0; 2]),
+            ObligationFilter { unsat: [!(high | 1); 2], residual: [1, high] }
+        );
+        assert_eq!(
+            mixed.filter_obligations_mask(high | 3),
+            ObligationFilter { unsat: 2, residual: 1 }
+        );
         Ok(())
     }
 
@@ -571,6 +688,9 @@ mod tests {
             Err(ResolveError::Missing(q)) if q == question));
         let mut ground = PortableTys::new();
         let arg = crate::tests::success(ground.intern(PNode::Bool));
-        assert_eq!(crate::select_impl(&fx, tr, &[arg], &mut ground), Err(ResolveError::Missing(question)));
+        assert_eq!(
+            crate::select_impl(&fx, tr, &[arg], &mut ground),
+            Err(ResolveError::Missing(question))
+        );
     }
 }

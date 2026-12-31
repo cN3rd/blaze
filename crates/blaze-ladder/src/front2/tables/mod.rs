@@ -27,11 +27,11 @@ mod local_fns_tests;
 pub mod owned_reads;
 #[cfg(test)]
 mod owned_reads_tests;
+#[cfg(test)]
+mod receiver_freeze_tests;
 pub mod recorder;
 #[cfg(test)]
 mod recorder_tests;
-#[cfg(test)]
-mod receiver_freeze_tests;
 pub mod seeds;
 pub mod task;
 pub mod view;

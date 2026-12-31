@@ -47,11 +47,17 @@ fn a_struct_under_a_prelude_path_derive_is_declared() {
 
 #[test]
 fn a_path_with_spaces_between_its_tokens_is_one_head() {
-    assert_eq!(head(":: core :: prelude :: v1 :: derive (:: core :: clone :: Clone)"), ":: core :: prelude :: v1 :: derive");
+    assert_eq!(
+        head(":: core :: prelude :: v1 :: derive (:: core :: clone :: Clone)"),
+        ":: core :: prelude :: v1 :: derive"
+    );
     assert_eq!(head("cfg (unix)"), "cfg");
     assert_eq!(head("doc = \"x\""), "doc");
     assert_eq!(crate::task::prelude_attr(":: core :: prelude :: v1 :: derive"), "derive");
-    assert_eq!(crate::task::prelude_attr("serde::prelude::v1::derive"), "serde::prelude::v1::derive");
+    assert_eq!(
+        crate::task::prelude_attr("serde::prelude::v1::derive"),
+        "serde::prelude::v1::derive"
+    );
 }
 
 /// Reduced from tower-http 0.6.11 (`src/lib.rs`: `#[cfg(any(feature = "compression-br", ...,
@@ -62,7 +68,10 @@ fn a_path_with_spaces_between_its_tokens_is_one_head() {
 #[test]
 fn a_comment_inside_a_cfg_predicate_is_whitespace() {
     let cfg = crate::task::Cfg::from_atoms(&[("feature", Some("fs"))]);
-    assert_eq!(cfg.eval("any(feature = \"gzip\", feature = \"fs\" // served as well\n)"), Some(true));
+    assert_eq!(
+        cfg.eval("any(feature = \"gzip\", feature = \"fs\" // served as well\n)"),
+        Some(true)
+    );
     assert_eq!(cfg.eval("all(/* a /* nested */ note */ feature = \"fs\")"), Some(true));
     assert_eq!(cfg.eval("not(feature = \"fs\") // off"), Some(false));
     assert_eq!(cfg.eval("all(feature = \"fs\" /* open"), None);
@@ -141,23 +150,60 @@ pub struct StackedSkipped;
         .iter()
         .filter(|n| matches!(n, NamesNote::Lower(l) if matches!(l.kind, LowerNoteKind::UnstableCfgVersion)))
         .count();
-    assert_eq!(gated_notes, 2, "expected 2 UnstableCfgVersion notes (both true and false predicates): {:?}", names_off.notes(0));
+    assert_eq!(
+        gated_notes,
+        2,
+        "expected 2 UnstableCfgVersion notes (both true and false predicates): {:?}",
+        names_off.notes(0)
+    );
 
     // 2. With `#![cfg_attr(rust_nightly, feature(cfg_version))]` active: zero gate notes, Kept + Escaped declared, Dropped stripped.
     static T_ON: Texts = Texts(&[&[("/on/lib.rs", GATED_ON)]]);
     let mut c_on = input("on", "/on/lib.rs", &[]);
     c_on.cfg = &[("rust_nightly", None)];
     let names_on = resolved(&[c_on], &T_ON);
-    assert!(names_on.notes(0).is_empty(), "expected no notes with feature(cfg_version): {:?}", names_on.notes(0));
-    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Kept"] }).is_ok());
-    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Escaped"] }).is_ok());
-    assert!(names_on.item_at(names_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Dropped"] }).is_err());
+    assert!(
+        names_on.notes(0).is_empty(),
+        "expected no notes with feature(cfg_version): {:?}",
+        names_on.notes(0)
+    );
+    assert!(
+        names_on
+            .item_at(
+                names_on.root(0),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["Kept"] }
+            )
+            .is_ok()
+    );
+    assert!(
+        names_on
+            .item_at(
+                names_on.root(0),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["Escaped"] }
+            )
+            .is_ok()
+    );
+    assert!(
+        names_on
+            .item_at(
+                names_on.root(0),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["Dropped"] }
+            )
+            .is_err()
+    );
 
     // 3. Inactive outer `#[cfg(rust_nightly)]` strips the inner `#[cfg(version("1.76"))]` before gate checking.
     static T_DIS: Texts = Texts(&[&[("/dis/lib.rs", DISABLED_OUTER)]]);
     let crates_dis = [input("dis", "/dis/lib.rs", &[])];
     let names_dis = resolved(&crates_dis, &T_DIS);
-    assert!(names_dis.notes(0).is_empty(), "disabled outer cfg must not trigger cfg_version gate: {:?}", names_dis.notes(0));
+    assert!(
+        names_dis.notes(0).is_empty(),
+        "disabled outer cfg must not trigger cfg_version gate: {:?}",
+        names_dis.notes(0)
+    );
 
     // 4. `#![cfg(version("1.76"))]` placed BEFORE `#![feature(cfg_version)]` (or before an active
     //    `#![cfg_attr(rust_nightly, feature(cfg_version))]`) is accepted and keeps the crate's items.
@@ -169,9 +215,25 @@ pub struct AfterOrder;
     static T_ORD: Texts = Texts(&[&[("/ord/lib.rs", CFG_BEFORE_FEATURE)]]);
     let crates_ord = [input("ord", "/ord/lib.rs", &[])];
     let names_ord = resolved(&crates_ord, &T_ORD);
-    assert!(names_ord.notes(0).is_empty(), "cfg(version) before feature(cfg_version) must be accepted: {:?}", names_ord.notes(0));
-    assert!(names_ord.krate(0).tree.notes.is_empty(), "expected no walk notes: {:?}", names_ord.krate(0).tree.notes);
-    assert!(names_ord.item_at(names_ord.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["AfterOrder"] }).is_ok());
+    assert!(
+        names_ord.notes(0).is_empty(),
+        "cfg(version) before feature(cfg_version) must be accepted: {:?}",
+        names_ord.notes(0)
+    );
+    assert!(
+        names_ord.krate(0).tree.notes.is_empty(),
+        "expected no walk notes: {:?}",
+        names_ord.krate(0).tree.notes
+    );
+    assert!(
+        names_ord
+            .item_at(
+                names_ord.root(0),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["AfterOrder"] }
+            )
+            .is_ok()
+    );
 
     // 5. `#![cfg(version("1.76"))]` before `#![cfg_attr(rust_nightly, feature(cfg_version))]`:
     //    accepted when `rust_nightly` is active, rejected with UnstableCfgVersion when inactive.
@@ -184,8 +246,20 @@ pub struct NightlyOrder;
     let mut c_nord_on = input("nord_on", "/nord/lib.rs", &[]);
     c_nord_on.cfg = &[("rust_nightly", None)];
     let names_nord_on = resolved(&[c_nord_on], &T_NORD);
-    assert!(names_nord_on.notes(0).is_empty(), "active cfg_attr(feature(cfg_version)) after cfg(version) must succeed: {:?}", names_nord_on.notes(0));
-    assert!(names_nord_on.item_at(names_nord_on.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["NightlyOrder"] }).is_ok());
+    assert!(
+        names_nord_on.notes(0).is_empty(),
+        "active cfg_attr(feature(cfg_version)) after cfg(version) must succeed: {:?}",
+        names_nord_on.notes(0)
+    );
+    assert!(
+        names_nord_on
+            .item_at(
+                names_nord_on.root(0),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["NightlyOrder"] }
+            )
+            .is_ok()
+    );
 
     let crates_nord_off = [input("nord_off", "/nord/lib.rs", &[])];
     let names_nord_off = resolved(&crates_nord_off, &T_NORD);
@@ -205,9 +279,25 @@ pub struct Stripped;
     static T_F_ORD: Texts = Texts(&[&[("/ford/lib.rs", FALSE_CFG_BEFORE_FEATURE)]]);
     let crates_f_ord = [input("ford", "/ford/lib.rs", &[])];
     let names_f_ord = resolved(&crates_f_ord, &T_F_ORD);
-    assert!(names_f_ord.notes(0).is_empty(), "false cfg(version) with feature(cfg_version) must not emit gate error: {:?}", names_f_ord.notes(0));
-    assert!(names_f_ord.krate(0).tree.notes.is_empty(), "expected no walk notes: {:?}", names_f_ord.krate(0).tree.notes);
-    assert!(names_f_ord.item_at(names_f_ord.root(0), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Stripped"] }).is_err());
+    assert!(
+        names_f_ord.notes(0).is_empty(),
+        "false cfg(version) with feature(cfg_version) must not emit gate error: {:?}",
+        names_f_ord.notes(0)
+    );
+    assert!(
+        names_f_ord.krate(0).tree.notes.is_empty(),
+        "expected no walk notes: {:?}",
+        names_f_ord.krate(0).tree.notes
+    );
+    assert!(
+        names_f_ord
+            .item_at(
+                names_f_ord.root(0),
+                Namespace::Types,
+                Written { kind: PathKind::Plain, segments: &["Stripped"] }
+            )
+            .is_err()
+    );
 }
 
 /// Regression test for `parquet 57.3.2` (`src/file/metadata/push_decoder.rs`):
@@ -221,7 +311,6 @@ pub struct Stripped;
 fn split_top_args_and_string_value_handle_raw_strings_and_char_literals() {
     use crate::task::{Attrs, Cfg, SplitTop, args, string_value};
 
-
     // 1. `SplitTop` keeps raw strings (`r##"..."##`, `br#"..."#`, raw C strings), char/byte literals
     //    (without misreading lifetimes), and `=>`/`<` inside parens intact.
     let raw_cfg = r###"feature = "arrow", doc = r##"
@@ -231,7 +320,11 @@ other => { panic!("expected DecodeResult::Data, got: {other:?}") }
 "##, allow(dead_code)"###;
     let mut parts = alloc::vec::Vec::new();
     parts.extend(SplitTop::new(raw_cfg).map(str::trim));
-    assert_eq!(parts.len(), 3, "raw string doc with quotes+commas must stay one cfg_attr entry: {parts:?}");
+    assert_eq!(
+        parts.len(),
+        3,
+        "raw string doc with quotes+commas must stay one cfg_attr entry: {parts:?}"
+    );
     assert_eq!(parts[0], r#"feature = "arrow""#);
     assert!(parts[1].starts_with(r###"doc = r##""###), "parts[1]={:?}", parts[1]);
     assert!(parts[1].ends_with(r###""##"###), "parts[1]={:?}", parts[1]);
@@ -240,7 +333,11 @@ other => { panic!("expected DecodeResult::Data, got: {other:?}") }
     let byte_c_raw = "all(), doc = br#\"a \"b, c\" d\"#, doc = cr##\"e \"f, g\" h\"##, attr(',', '\"', '\\'', b',', for<'a> fn(&'a u8)), other(a < b, c => d), allow(unused)";
     let mut bparts = alloc::vec::Vec::new();
     bparts.extend(SplitTop::new(byte_c_raw).map(str::trim));
-    assert_eq!(bparts.len(), 6, "br#/cr#/char literals/lifetimes/=> must split cleanly: {bparts:?}");
+    assert_eq!(
+        bparts.len(),
+        6,
+        "br#/cr#/char literals/lifetimes/=> must split cleanly: {bparts:?}"
+    );
     assert_eq!(bparts[0], "all()");
     assert_eq!(bparts[1], r###"doc = br#"a "b, c" d"#"###);
     assert_eq!(bparts[2], "doc = cr##\"e \"f, g\" h\"##");
@@ -249,7 +346,10 @@ other => { panic!("expected DecodeResult::Data, got: {other:?}") }
     assert_eq!(bparts[5], "allow(unused)");
 
     // 2. `args` and `string_value` respect comments, strings, and raw strings.
-    assert_eq!(args(r###"cfg_attr(feature = "arrow", doc = r##"a)b"##) /* trailing ) */"###), r###"feature = "arrow", doc = r##"a)b"##"###);
+    assert_eq!(
+        args(r###"cfg_attr(feature = "arrow", doc = r##"a)b"##) /* trailing ) */"###),
+        r###"feature = "arrow", doc = r##"a)b"##"###
+    );
     assert_eq!(args(r#"doc = "a(b)c""#), "");
     assert_eq!(string_value(r###"path = r#"dir/sub.rs"#"###), Some("dir/sub.rs"));
     assert_eq!(string_value(r#"path = /* "ignored" */ "real.rs""#), Some("real.rs"));
@@ -276,7 +376,11 @@ match decoder.try_decode() {
     cfg.attr(&mut attrs, "derive(Debug)", &mut stack);
     assert!(attrs.cfg_ok, "active cfg_attr must keep item");
     assert_eq!(attrs.attr_macro, None, "raw doc string must not invent an attribute macro");
-    assert!(attrs.others.is_empty(), "raw doc string must not leak unknown attributes: {:?}", attrs.others);
+    assert!(
+        attrs.others.is_empty(),
+        "raw doc string must not leak unknown attributes: {:?}",
+        attrs.others
+    );
     assert_eq!(attrs.derives.as_slice(), &["Debug"]);
 }
 
@@ -285,7 +389,6 @@ match decoder.try_decode() {
 /// `impl ParquetMetaDataPushDecoder`) and `#![blaze::sans_io]` after a raw-string `#![doc = ...]`.
 #[test]
 fn cfg_attr_raw_string_doc_with_quotes_and_commas_keeps_struct_and_impl() {
-
     static LIB: &str = "#![no_core]
 pub mod push_decoder;
 pub use push_decoder::ParquetMetaDataPushDecoder;
@@ -314,19 +417,31 @@ impl ParquetMetaDataPushDecoder {
     }
 }
 "####;
-    static FILES: Texts = Texts(&[&[("/parquet/lib.rs", LIB), ("/parquet/push_decoder.rs", PUSH_DECODER)]]);
+    static FILES: Texts =
+        Texts(&[&[("/parquet/lib.rs", LIB), ("/parquet/push_decoder.rs", PUSH_DECODER)]]);
     let mut krate = input("parquet", "/parquet/lib.rs", &[]);
     krate.cfg = &[("feature", Some("arrow"))];
-    let names = crate::resolve::resolve_crates(&[krate], crate::graph::Sysroot::default(), &FILES, &crate::task::Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names = crate::resolve::resolve_crates(
+        &[krate],
+        crate::graph::Sysroot::default(),
+        &FILES,
+        &crate::task::Serial,
+        crate::tests::retained(),
+    )
+    .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     assert!(names.notes(0).is_empty(), "expected zero resolution notes, got {:?}", names.notes(0));
     let struct_def = names
         .item_at(
             names.root(0),
             Namespace::Types,
-            Written { kind: PathKind::Plain, segments: &["push_decoder", "ParquetMetaDataPushDecoder"] },
+            Written {
+                kind: PathKind::Plain,
+                segments: &["push_decoder", "ParquetMetaDataPushDecoder"],
+            },
         )
-        .unwrap_or_else(|e| panic!("ParquetMetaDataPushDecoder must be declared in push_decoder: {e}"));
+        .unwrap_or_else(|e| {
+            panic!("ParquetMetaDataPushDecoder must be declared in push_decoder: {e}")
+        });
     let reexport_def = names
         .item_at(
             names.root(0),

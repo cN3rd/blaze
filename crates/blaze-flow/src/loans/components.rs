@@ -2,8 +2,8 @@
 //! that edge only between two origins live at its destination. Closing before that filter
 //! preserves paths through a dying intermediate origin.
 
-use std::vec::Vec;
 use core::ops::Range;
+use std::vec::Vec;
 
 use super::solver::{Exhausted, Meter};
 use crate::flow::Origin;
@@ -94,7 +94,13 @@ impl Components {
         }
         if self.by_origin[id] == NONE {
             self.by_origin[id] = self.vertices.len();
-            self.vertices.push(Vertex { origin, first_edge: NONE, preorder: NONE, low: NONE, component: NONE });
+            self.vertices.push(Vertex {
+                origin,
+                first_edge: NONE,
+                preorder: NONE,
+                low: NONE,
+                component: NONE,
+            });
         }
         Ok(self.by_origin[id])
     }
@@ -449,9 +455,14 @@ impl Components {
     /// Visit only reachable, distinct target origins. A sparse placeholder graph
     /// need not probe the Cartesian product of its placeholder endpoints.
     pub(super) fn for_each_target(
-        &self, from: Origin, meter: &mut Meter, mut visit: impl FnMut(Origin),
+        &self,
+        from: Origin,
+        meter: &mut Meter,
+        mut visit: impl FnMut(Origin),
     ) -> Result<(), Exhausted> {
-        let Some(c) = self.component(from) else { return Ok(()); };
+        let Some(c) = self.component(from) else {
+            return Ok(());
+        };
         let row = &self.reach[self.groups[c].reach.clone()];
         meter.charge(row.len())?;
         for word in row {
@@ -459,10 +470,13 @@ impl Components {
             while bits != 0 {
                 let bit = 64 * word.index + crate::wide(bits.trailing_zeros());
                 bits &= bits - 1;
-                let targets = &self.target_origins[self.target_offsets[bit]..self.target_offsets[bit + 1]];
+                let targets =
+                    &self.target_origins[self.target_offsets[bit]..self.target_offsets[bit + 1]];
                 meter.charge(targets.len())?;
                 for &into in targets {
-                    if from != into { visit(into); }
+                    if from != into {
+                        visit(into);
+                    }
                 }
             }
         }
@@ -480,10 +494,8 @@ mod tests {
         // Two disjoint long chains, a back edge in the first, and one branch into a
         // separate two-origin cycle. Subsets go down each chain. The back edge
         // makes three origins mutually reachable. The branch is one-way.
-        let mut edges: Vec<_> = (0..129)
-            .chain(132..195)
-            .map(|i| (Origin(i), Origin(i + 1)))
-            .collect();
+        let mut edges: Vec<_> =
+            (0..129).chain(132..195).map(|i| (Origin(i), Origin(i + 1))).collect();
         edges.extend([
             (Origin(66), Origin(64)),
             (Origin(2), Origin(130)),
@@ -503,13 +515,17 @@ mod tests {
         let mut expected = Vec::new();
         for from in 0..196 {
             for into in 0..196 {
-                let reachable = from != into && (
-                    (from < into && into < 130)
-                    || ((64..=66).contains(&from) && (64..=66).contains(&into))
-                    || ((from <= 2 || (130..132).contains(&from)) && (130..132).contains(&into))
-                    || (132 <= from && from < into)
+                let reachable = from != into
+                    && ((from < into && into < 130)
+                        || ((64..=66).contains(&from) && (64..=66).contains(&into))
+                        || ((from <= 2 || (130..132).contains(&from))
+                            && (130..132).contains(&into))
+                        || (132 <= from && from < into));
+                assert_eq!(
+                    graph.reaches(Origin(from), Origin(into)),
+                    reachable,
+                    "{from} -> {into}"
                 );
-                assert_eq!(graph.reaches(Origin(from), Origin(into)), reachable, "{from} -> {into}");
                 if reachable {
                     expected.push((Origin(from), Origin(into)));
                 }
@@ -535,7 +551,11 @@ mod tests {
             crate::bits::put(&mut live, i, true);
         }
         let mut generators = Vec::new();
-        assert!(graph.project(|o| crate::bits::test(&live, o.index()), &mut generators, &mut meter).is_ok());
+        assert!(
+            graph
+                .project(|o| crate::bits::test(&live, o.index()), &mut generators, &mut meter)
+                .is_ok()
+        );
         assert_eq!(generators.len(), 6);
         assert!(graph.build(&generators, &mut meter).is_ok());
         assert!(graph.index_targets(&targets, &mut meter).is_ok());

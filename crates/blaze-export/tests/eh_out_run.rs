@@ -21,7 +21,6 @@
 
 #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
 
-
 mod common;
 
 use common::{TestResult, guard_bytes};
@@ -34,12 +33,12 @@ use blaze_export::{
     Data, DataPlace, Entry, Panic, Platform, RecordFunction, RecordsProgramIn, Tier, TlsRuntime,
     export_records,
 };
-use std::vec::Vec;
-use core::fmt::Write as _;
 use blaze_tier::record::{
-    BasicDeclares, Declare, DeclaredKind, Declares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,
-    read, seal,
+    BasicDeclares, Declare, DeclaredKind, Declares, Emitted, RecordBytes, Reloc, RelocKind,
+    declare, encoded, read, seal,
 };
+use core::fmt::Write as _;
+use std::vec::Vec;
 
 const STP: u32 = 0xA9BF_7BFD; // stp x29, x30, [sp, #-16]!
 const MOV_FP: u32 = 0x9100_03FD; // mov x29, sp
@@ -53,9 +52,16 @@ fn sym(name: &str) -> Symbol {
 }
 
 fn push_got(r: &mut Emitted, at: u32, target: u32) {
-    { let alloc = r.allocator();
+    {
+        let alloc = r.allocator();
         r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-        r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+        r.relocs.push(Reloc {
+            at: at + 4,
+            in_relro: false,
+            kind: RelocKind::GotPageOff12,
+            target,
+            addend: 0,
+        });
     }
 }
 
@@ -65,7 +71,13 @@ fn seal_rec(mut r: Emitted, declares: &dyn Declares) -> TestResult<RecordBytes> 
     Ok(encoded(&seal(r)?))
 }
 
-fn rec(code: &[u32], sites: &[(u32, Target)], outside: &[(u32, &str)], frame: Option<Frame>, rows: &[Row]) -> TestResult<RecordBytes> {
+fn rec(
+    code: &[u32],
+    sites: &[(u32, Target)],
+    outside: &[(u32, &str)],
+    frame: Option<Frame>,
+    rows: &[Row],
+) -> TestResult<RecordBytes> {
     let mut r = Emitted::new();
     for &inst in code {
         r.code.extend_from_slice(&inst.to_le_bytes());
@@ -91,12 +103,17 @@ fn records() -> TestResult<[RecordBytes; 3]> {
     // main: call thrower (row: cleanup, landing 28); the normal path exits 1, the landing 42.
     let main = rec(
         &[
-            STP, MOV_FP, // 0, 4
-            ADRP_X16, LDR_X16, BLR_X16,     // 8: thrower (nop; nop; bl after layout)
+            STP,
+            MOV_FP, // 0, 4
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 8: thrower (nop; nop; bl after layout)
             0x5280_0020, // 20: mov w0, #1
             0x1400_0002, // 24: b 32
             0x5280_0540, // 28: mov w0, #42 (the landing)
-            ADRP_X16, LDR_X16, BLR_X16, // 32: exit
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16, // 32: exit
         ],
         &[(8, Target { space: Space::Func, symbol: sym("thrower") })],
         &[(32, "exit")],
@@ -106,12 +123,15 @@ fn records() -> TestResult<[RecordBytes; 3]> {
     // thrower: a zeroed 32-byte _Unwind_Exception on the stack, raised; `brk` if it returns.
     let thrower = rec(
         &[
-            STP, MOV_FP,     // 0, 4
+            STP,
+            MOV_FP,      // 0, 4
             0xD100_83FF, // 8: sub sp, sp, #32
             0xA900_7FFF, // 12: stp xzr, xzr, [sp]
             0xA901_7FFF, // 16: stp xzr, xzr, [sp, #16]
             0x9100_03E0, // 20: mov x0, sp
-            ADRP_X16, LDR_X16, BLR_X16, // 24: _Unwind_RaiseException
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 24: _Unwind_RaiseException
             0xD420_0000, // 36: brk #0
         ],
         &[],
@@ -128,13 +148,19 @@ fn records() -> TestResult<[RecordBytes; 3]> {
             0xA901_53F3, // 16: stp x19, x20, [sp, #16]
             0xAA04_03F3, // 20: mov x19, x4 (the context)
             0xAA04_03E0, // 24: mov x0, x4
-            ADRP_X16, LDR_X16, BLR_X16, // 28: _Unwind_GetLanguageSpecificData
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 28: _Unwind_GetLanguageSpecificData
             0xB940_0C14, // 40: ldr w20, [x0, #12] (cs_lpad of the first call site)
             0xAA13_03E0, // 44: mov x0, x19
-            ADRP_X16, LDR_X16, BLR_X16, // 48: _Unwind_GetRegionStart
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 48: _Unwind_GetRegionStart
             0x8B14_0001, // 60: add x1, x0, x20
             0xAA13_03E0, // 64: mov x0, x19
-            ADRP_X16, LDR_X16, BLR_X16, // 68: _Unwind_SetIP
+            ADRP_X16,
+            LDR_X16,
+            BLR_X16,     // 68: _Unwind_SetIP
             0x5280_00E0, // 80: mov w0, #7 (_URC_INSTALL_CONTEXT)
             0xA941_53F3, // 84: ldp x19, x20, [sp, #16]
             0xA8C2_7BFD, // 88: ldp x29, x30, [sp], #32
@@ -143,7 +169,11 @@ fn records() -> TestResult<[RecordBytes; 3]> {
             RET,         // 100
         ],
         &[],
-        &[(28, "_Unwind_GetLanguageSpecificData"), (48, "_Unwind_GetRegionStart"), (68, "_Unwind_SetIP")],
+        &[
+            (28, "_Unwind_GetLanguageSpecificData"),
+            (48, "_Unwind_GetRegionStart"),
+            (68, "_Unwind_SetIP"),
+        ],
         None,
         &[],
     )?;
@@ -165,7 +195,10 @@ fn run_exported(file: &[u8], name: &str) -> TestResult<Option<i32>> {
         if Instant::now() > deadline {
             child.kill()?;
             child.wait()?;
-            panic!("the exported program at {} did not exit within 20 s: a hang is a bug", path.display());
+            panic!(
+                "the exported program at {} did not exit within 20 s: a hang is a bug",
+                path.display()
+            );
         }
         std::thread::sleep(Duration::from_millis(20));
     };
@@ -179,8 +212,16 @@ fn run_exported(file: &[u8], name: &str) -> TestResult<Option<i32>> {
 fn eh_out_exported_program_lands_and_exits_42() -> TestResult<()> {
     let records = records()?;
     let names = ["main", "thrower", "personality"];
-    let functions = names.iter().zip(&records)
-        .map(|(name, bytes)| Ok(RecordFunction { symbol: sym(name), record: read(bytes.as_slice())?, tier: Tier::Fast }))
+    let functions = names
+        .iter()
+        .zip(&records)
+        .map(|(name, bytes)| {
+            Ok(RecordFunction {
+                symbol: sym(name),
+                record: read(bytes.as_slice())?,
+                tier: Tier::Fast,
+            })
+        })
         .collect::<Result<std::vec::Vec<_>, blaze_export::FormError>>()?;
     let program = RecordsProgramIn {
         name: "eh-out-run",
@@ -210,33 +251,33 @@ fn eh_out_exported_program_lands_and_exits_42() -> TestResult<()> {
 /// sequence: inline fast path via `tpidrro_el0 & ~7` + `DESC.root`, slow path calling `getter`.
 fn tls_addr_rec(desc: Symbol, getter: Symbol, tls_var: Target) -> TestResult<RecordBytes> {
     let code = [
-        STP,          // 0: stp x29, x30, [sp, #-16]!
-        MOV_FP,       // 4: mov x29, sp
-        0x9000_0009,  // 8: adrp x9, DESC
-        0xF940_0129,  // 12: ldr x9, [x9]
-        0xF940_052A,  // 16: ldr x10, [x9, #8] (DESC.root = key * 8)
-        0x9240_F94A,  // 20: and x10, x10, #~(1 << 63)
-        0xD53B_D06B,  // 24: mrs x11, tpidrro_el0
-        0x927D_F16B,  // 28: and x11, x11, #~7
-        0x8B0A_016B,  // 32: add x11, x11, x10 (root_at)
-        0xF940_016C,  // 36: ldr x12, [x11] (table)
-        0x9000_000D,  // 40: adrp x13, TLS
-        0xF940_01AD,  // 44: ldr x13, [x13] (index)
-        0xB400_00EC,  // 48: cbz x12, +28 (76: slow)
-        0xF940_018E,  // 52: ldr x14, [x12] (table.len)
-        0xEB0E_01BF,  // 56: cmp x13, x14
-        0x5400_0082,  // 60: b.hs +16 (76: slow)
-        0x9100_818E,  // 64: add x14, x12, #32 (table.slots)
-        0xF86D_79C0,  // 68: ldr x0, [x14, x13, lsl #3]
-        0xB500_00E0,  // 72: cbnz x0, +28 (100: done)
-        0xAA09_03E0,  // 76: mov x0, x9 (desc)
-        0xAA0D_03E1,  // 80: mov x1, x13 (index)
-        0xAA0B_03E2,  // 84: mov x2, x11 (root_at)
-        ADRP_X16,     // 88: adrp x16, GETTER
-        LDR_X16,      // 92: ldr x16, [x16]
-        BLR_X16,      // 96: blr x16
-        0xA8C1_7BFD,  // 100: ldp x29, x30, [sp], #16
-        RET,          // 104: ret
+        STP,         // 0: stp x29, x30, [sp, #-16]!
+        MOV_FP,      // 4: mov x29, sp
+        0x9000_0009, // 8: adrp x9, DESC
+        0xF940_0129, // 12: ldr x9, [x9]
+        0xF940_052A, // 16: ldr x10, [x9, #8] (DESC.root = key * 8)
+        0x9240_F94A, // 20: and x10, x10, #~(1 << 63)
+        0xD53B_D06B, // 24: mrs x11, tpidrro_el0
+        0x927D_F16B, // 28: and x11, x11, #~7
+        0x8B0A_016B, // 32: add x11, x11, x10 (root_at)
+        0xF940_016C, // 36: ldr x12, [x11] (table)
+        0x9000_000D, // 40: adrp x13, TLS
+        0xF940_01AD, // 44: ldr x13, [x13] (index)
+        0xB400_00EC, // 48: cbz x12, +28 (76: slow)
+        0xF940_018E, // 52: ldr x14, [x12] (table.len)
+        0xEB0E_01BF, // 56: cmp x13, x14
+        0x5400_0082, // 60: b.hs +16 (76: slow)
+        0x9100_818E, // 64: add x14, x12, #32 (table.slots)
+        0xF86D_79C0, // 68: ldr x0, [x14, x13, lsl #3]
+        0xB500_00E0, // 72: cbnz x0, +28 (100: done)
+        0xAA09_03E0, // 76: mov x0, x9 (desc)
+        0xAA0D_03E1, // 80: mov x1, x13 (index)
+        0xAA0B_03E2, // 84: mov x2, x11 (root_at)
+        ADRP_X16,    // 88: adrp x16, GETTER
+        LDR_X16,     // 92: ldr x16, [x16]
+        BLR_X16,     // 96: blr x16
+        0xA8C1_7BFD, // 100: ldp x29, x30, [sp], #16
+        RET,         // 104: ret
     ];
     let mut r = Emitted::new();
     for inst in code {
@@ -466,9 +507,9 @@ fn tls_main_rec(addr_init: Symbol, addr_zero: Symbol, worker: Symbol) -> TestRes
         0x8B14_0260, // 188: add x0, x19, x20 (42)
         0xD503_201F, // 192: nop
         // do_exit (196):
-        ADRP_X16,    // 196: exit(w0)
-        LDR_X16,     // 200
-        BLR_X16,     // 204
+        ADRP_X16, // 196: exit(w0)
+        LDR_X16,  // 200
+        BLR_X16,  // 204
     ];
     let mut r = Emitted::new();
     for inst in code {
@@ -497,7 +538,9 @@ impl Declares for TlsTestDeclares {
     fn declared(&self, t: Target) -> Option<Declare<'_>> {
         match t.space {
             Space::Func => Some(Declare { kind: DeclaredKind::Instance, item: 1, name: b"fn" }),
-            Space::Static => Some(Declare { kind: DeclaredKind::TlsDescriptor, item: 0, name: &[] }),
+            Space::Static => {
+                Some(Declare { kind: DeclaredKind::TlsDescriptor, item: 0, name: &[] })
+            }
             Space::Vtable => Some(Declare { kind: DeclaredKind::Vtable, item: 1, name: b"vt" }),
             Space::Tls => Some(Declare { kind: DeclaredKind::ThreadLocal, item: 1, name: &[] }),
             Space::Outside | Space::WeakOutside => None,
@@ -531,8 +574,22 @@ fn rust_tls_exported_program_runs_multithreaded_and_exits_42() -> TestResult<()>
 
     let init_bytes = 30u64.to_le_bytes();
     let data = [
-        Data { target: tls_init, bytes: &init_bytes, align: 8, words: &[], outside: &[], place: DataPlace::ReadOnly },
-        Data { target: tls_zero, bytes: &[], align: 8, words: &[], outside: &[], place: DataPlace::Zeroed { len: 8 } },
+        Data {
+            target: tls_init,
+            bytes: &init_bytes,
+            align: 8,
+            words: &[],
+            outside: &[],
+            place: DataPlace::ReadOnly,
+        },
+        Data {
+            target: tls_zero,
+            bytes: &[],
+            align: 8,
+            words: &[],
+            outside: &[],
+            place: DataPlace::Zeroed { len: 8 },
+        },
     ];
     let tls = Some(TlsRuntime { descriptor: desc_sym, ender: ender_sym });
 
@@ -544,11 +601,12 @@ fn rust_tls_exported_program_runs_multithreaded_and_exits_42() -> TestResult<()>
         (getter_sym, r_getter.as_slice()),
         (ender_sym, r_ender.as_slice()),
     ];
-    let funcs_v2 = pairs.into_iter().map(|(symbol, bytes)| Ok(RecordFunction {
-        symbol,
-        record: read(bytes)?,
-        tier: Tier::Fast,
-    })).collect::<Result<std::vec::Vec<_>, blaze_export::FormError>>()?;
+    let funcs_v2 = pairs
+        .into_iter()
+        .map(|(symbol, bytes)| {
+            Ok(RecordFunction { symbol, record: read(bytes)?, tier: Tier::Fast })
+        })
+        .collect::<Result<std::vec::Vec<_>, blaze_export::FormError>>()?;
     let prog_v2 = RecordsProgramIn {
         name: "rust-tls-run",
         functions: &funcs_v2,

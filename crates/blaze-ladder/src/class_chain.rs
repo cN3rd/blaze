@@ -63,11 +63,17 @@ mod tests {
     #[test]
     fn class_chain_names_the_inner_variants_and_no_field_values() {
         // Three levels, the third's fields (an item key) dropped.
-        assert_eq!(&*class_chain("Check(Solve(Overflow { depth: 7, item: ItemKey(1234) }))", 3), "Check(Solve(Overflow");
+        assert_eq!(
+            &*class_chain("Check(Solve(Overflow { depth: 7, item: ItemKey(1234) }))", 3),
+            "Check(Solve(Overflow"
+        );
         // A deeper chain stops at `depth` names.
         assert_eq!(&*class_chain("Check(Malformed(Node(Edge(3))))", 3), "Check(Malformed(Node");
         // A fixed text (`Unported(&'static str)`) is kept: it names the form.
-        assert_eq!(&*class_chain("Check(Unported(\"a `yield` \\\"here\\\"\"))", 3), "Check(Unported(\"a `yield` \\\"here\\\"\"");
+        assert_eq!(
+            &*class_chain("Check(Unported(\"a `yield` \\\"here\\\"\"))", 3),
+            "Check(Unported(\"a `yield` \\\"here\\\"\""
+        );
         // A struct variant at the top is its name only: two keys never make two classes.
         assert_eq!(&*class_chain("NoImpl { trait_: ItemKey(1), item: ItemKey(2) }", 3), "NoImpl");
         assert_eq!(&*class_chain("NoImpl { trait_: ItemKey(9), item: ItemKey(8) }", 3), "NoImpl");

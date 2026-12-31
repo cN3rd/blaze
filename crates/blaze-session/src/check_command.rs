@@ -30,8 +30,14 @@ use crate::CliError;
 /// The first flag given that the engine's check does not take, refused by name (rule 3: never
 /// quietly ignored).
 pub(crate) fn refuse_not_taken(flags: &crate::Flags<'_>) -> Result<(), CliError> {
-    if !flags.grants.is_empty() || !flags.raw_grants.is_empty() || !flags.grants_specs.is_empty() || !flags.program.is_empty() {
-        return Err(CliError::Usage("--grant, --grants and the words after -- are `blaze run`'s, `blaze test`'s, or `blaze build`'s"));
+    if !flags.grants.is_empty()
+        || !flags.raw_grants.is_empty()
+        || !flags.grants_specs.is_empty()
+        || !flags.program.is_empty()
+    {
+        return Err(CliError::Usage(
+            "--grant, --grants and the words after -- are `blaze run`'s, `blaze test`'s, or `blaze build`'s",
+        ));
     }
     if flags.select.bin.is_some() {
         return Err(CliError::Usage("--bin chooses `blaze run`'s or `blaze build`'s program"));
@@ -48,14 +54,10 @@ pub(crate) fn refuse_not_taken(flags: &crate::Flags<'_>) -> Result<(), CliError>
         ));
     }
     if flags.bundle.is_some() || flags.fast_dev {
-        return Err(CliError::Usage(
-            "--bundle and --fast-dev are `blaze build`'s",
-        ));
+        return Err(CliError::Usage("--bundle and --fast-dev are `blaze build`'s"));
     }
     if flags.failure_policy.is_some() {
-        return Err(CliError::Usage(
-            "--on-failure is `blaze build` / `blaze test`'s",
-        ));
+        return Err(CliError::Usage("--on-failure is `blaze build` / `blaze test`'s"));
     }
     if flags.open == blaze_run::viewer::OpenExplore::Open {
         return Err(CliError::Usage("--open is `blaze run`'s"));

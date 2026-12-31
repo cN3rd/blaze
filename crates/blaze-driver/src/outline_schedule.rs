@@ -24,11 +24,7 @@ pub struct OutlineCacheKey {
 impl OutlineCacheKey {
     #[inline]
     pub fn of(text: &str, edition: Edition, defaults: Extensions) -> Self {
-        Self {
-            text_digest: ContentId::of(OUTLINE_KEY_DOMAIN, text.as_bytes()),
-            edition,
-            defaults,
-        }
+        Self { text_digest: ContentId::of(OUTLINE_KEY_DOMAIN, text.as_bytes()), edition, defaults }
     }
 }
 
@@ -131,7 +127,8 @@ impl NamesParallelStats {
 
     /// Accumulates Wave-0 pre-pass and outline-cache counters across independent `run_phase` waves.
     pub fn add_preparse(&mut self, preparse: PreparseStats) {
-        self.names_parallel_preparse_ns = self.names_parallel_preparse_ns.saturating_add(preparse.preparse_ns);
+        self.names_parallel_preparse_ns =
+            self.names_parallel_preparse_ns.saturating_add(preparse.preparse_ns);
         self.preparsed_files = self.preparsed_files.saturating_add(preparse.preparsed_files);
         self.preparsed_bytes = self.preparsed_bytes.saturating_add(preparse.preparsed_bytes);
         self.outline_cache_hits = self.outline_cache_hits.saturating_add(preparse.hits);
@@ -250,7 +247,8 @@ impl KahnScheduler {
             // A deduplicated row contains at most node_count distinct dependencies.
             in_deg.push(u32::try_from(row.len()).map_err(|_| KahnError::TooManyNodes { count })?);
             for &dep_u32 in row.iter() {
-                if let Some(slot) = rev_deg.get_mut(usize::try_from(dep_u32).unwrap_or(usize::MAX)) {
+                if let Some(slot) = rev_deg.get_mut(usize::try_from(dep_u32).unwrap_or(usize::MAX))
+                {
                     *slot = slot.saturating_add(1);
                 }
             }
@@ -314,7 +312,8 @@ impl KahnScheduler {
         }
 
         // Exact Graham/Hu critical-path + LPT priority in reverse topological order.
-        let mut priorities = vec![KahnPriority { critical_height: 0, chain_height: 0, work: 0, id: 0 }; count];
+        let mut priorities =
+            vec![KahnPriority { critical_height: 0, chain_height: 0, work: 0, id: 0 }; count];
         for &u_u32 in topo.iter().rev() {
             let u = usize::try_from(u_u32).unwrap_or(usize::MAX);
             let from = dependents_offsets.get(u).copied().unwrap_or(0);
@@ -374,9 +373,7 @@ impl KahnScheduler {
     #[cfg(test)]
     #[inline]
     pub fn remaining_deps(&self, u: usize) -> u32 {
-        self.remaining_deps
-            .get(u)
-            .map_or(0, |counter| counter.load(Ordering::Acquire))
+        self.remaining_deps.get(u).map_or(0, |counter| counter.load(Ordering::Acquire))
     }
 
     #[cfg(test)]
@@ -466,7 +463,9 @@ pub fn reweight_critical_heights<'a>(
         let own_work = 1u64.saturating_add(source_kib).saturating_add(fanout.saturating_mul(4));
         let mut max_child = 0u64;
         for &v_u32 in dependents {
-            max_child = max_child.max(heights.get(usize::try_from(v_u32).unwrap_or(usize::MAX)).copied().unwrap_or(0));
+            max_child = max_child.max(
+                heights.get(usize::try_from(v_u32).unwrap_or(usize::MAX)).copied().unwrap_or(0),
+            );
         }
         if let Some(slot) = heights.get_mut(u) {
             *slot = own_work.saturating_add(max_child);
@@ -477,9 +476,12 @@ pub fn reweight_critical_heights<'a>(
 
 #[cfg(test)]
 mod tests {
-use alloc::{string::String, vec::Vec};
+    use alloc::{string::String, vec::Vec};
 
-    use super::{KahnCompleteError, KahnError, KahnScheduler, NamesParallelStats, OutlineCacheKey, PreparseStats};
+    use super::{
+        KahnCompleteError, KahnError, KahnScheduler, NamesParallelStats, OutlineCacheKey,
+        PreparseStats,
+    };
 
     const MS: u64 = 1_000_000;
 
@@ -550,11 +552,11 @@ use alloc::{string::String, vec::Vec};
         // Nodes: 0 = A (10ms), 1 = B (10ms, depends on A), 2 = C (100ms, independent root).
         let edges: [&[usize]; 3] = [&[], &[0], &[]];
         let durations: [u64; 3] = [10 * MS, 10 * MS, 100 * MS];
-        let Ok(mut sched) = KahnScheduler::new(
-            3,
-            |u| edges[u].iter().copied(),
-            |u| durations[u] / MS,
-        ) else { panic!("acyclic graph") };
+        let Ok(mut sched) =
+            KahnScheduler::new(3, |u| edges[u].iter().copied(), |u| durations[u] / MS)
+        else {
+            panic!("acyclic graph")
+        };
         assert_eq!(sched.remaining_deps(0), 0);
         assert_eq!(sched.remaining_deps(1), 1);
         assert_eq!(sched.remaining_deps(2), 0);
@@ -579,11 +581,11 @@ use alloc::{string::String, vec::Vec};
 
         while !running.is_empty() {
             // Advance virtual clock to the earliest completing worker (zero wavefront wait).
-            let Some((min_pos, _)) = running
-                .iter()
-                .enumerate()
-                .min_by_key(|&(_, &(u, _, end))| (end, u))
-            else { panic!("non-empty running") };
+            let Some((min_pos, _)) =
+                running.iter().enumerate().min_by_key(|&(_, &(u, _, end))| (end, u))
+            else {
+                panic!("non-empty running")
+            };
             let (u, start, end) = running.swap_remove(min_pos);
             now = end;
             ends[u] = end;
@@ -605,7 +607,10 @@ use alloc::{string::String, vec::Vec};
         assert_eq!(sched.completed(), 3);
         let kahn_makespan = ends.into_iter().max().unwrap_or(0);
         assert_eq!(starts[1], 10 * MS, "B must start at 10ms the instant A finishes");
-        assert!(starts[1] < ends[2], "B must start strictly BEFORE slow sibling C finishes (10ms < 100ms)");
+        assert!(
+            starts[1] < ends[2],
+            "B must start strictly BEFORE slow sibling C finishes (10ms < 100ms)"
+        );
         assert_eq!(kahn_makespan, 100 * MS, "Kahn forward-wake makespan must be 100ms");
 
         // Planted fixed-wavefront control (Rule 23): level 0 waits for max(A=10ms, C=100ms) = 100ms
@@ -613,10 +618,17 @@ use alloc::{string::String, vec::Vec};
         let wavefront_level0_end = durations[0].max(durations[2]);
         let wavefront_makespan = wavefront_level0_end + durations[1];
         assert_eq!(wavefront_makespan, 110 * MS);
-        assert!(kahn_makespan < wavefront_makespan, "Kahn forward-wake must beat fixed-wavefront barrier");
+        assert!(
+            kahn_makespan < wavefront_makespan,
+            "Kahn forward-wake must beat fixed-wavefront barrier"
+        );
 
         assert_eq!(stats.names_max_in_flight, 2);
-        assert!((stats.names_avg_parallelism - 1.20).abs() < 0.01, "avg parallelism = (10+10+100)/100 = 1.20x, got {}", stats.names_avg_parallelism);
+        assert!(
+            (stats.names_avg_parallelism - 1.20).abs() < 0.01,
+            "avg parallelism = (10+10+100)/100 = 1.20x, got {}",
+            stats.names_avg_parallelism
+        );
     }
 
     /// Critical-Path Longest-Remaining-Chain + LPT source-bytes priority test:
@@ -630,22 +642,13 @@ use alloc::{string::String, vec::Vec};
         // 1: core -> 2: alloc -> 3: std -> 4: syn -> 5: app (deep chain height 5)
         // 6: light (leaf, 2 KiB)
         // 7: heavy (leaf, 100 KiB)
-        let edges: [&[usize]; 8] = [
-            &[],
-            &[],
-            &[1],
-            &[2],
-            &[3],
-            &[4],
-            &[],
-            &[],
-        ];
+        let edges: [&[usize]; 8] = [&[], &[], &[1], &[2], &[3], &[4], &[], &[]];
         let work_kib: [u64; 8] = [1, 10, 10, 10, 10, 10, 2, 100];
-        let Ok(mut sched) = KahnScheduler::new(
-            edges.len(),
-            |u| edges[u].iter().copied(),
-            |u| work_kib[u],
-        ) else { panic!("acyclic") };
+        let Ok(mut sched) =
+            KahnScheduler::new(edges.len(), |u| edges[u].iter().copied(), |u| work_kib[u])
+        else {
+            panic!("acyclic")
+        };
 
         // Verify Graham/Hu critical heights & chain heights.
         let Some(core_p) = sched.priority_of(1) else { panic!("core prio") };
@@ -655,8 +658,16 @@ use alloc::{string::String, vec::Vec};
         assert_eq!(core_p.critical_height, 50);
 
         // With equal-work roots (all work = 1), deep chain `core` (height 5) pops strictly before leaf `tiny` (height 1).
-        let Ok(mut unit_sched) = KahnScheduler::new(edges.len(), |u| edges[u].iter().copied(), |_| 1) else { panic!("acyclic") };
-        assert_eq!(unit_sched.pop_ready(), Some(1), "deep chain root core (height 5) must pop FIRST over leaves");
+        let Ok(mut unit_sched) =
+            KahnScheduler::new(edges.len(), |u| edges[u].iter().copied(), |_| 1)
+        else {
+            panic!("acyclic")
+        };
+        assert_eq!(
+            unit_sched.pop_ready(),
+            Some(1),
+            "deep chain root core (height 5) must pop FIRST over leaves"
+        );
 
         // With LPT weights, `heavy` (100 KiB) > `core` (50 KiB chain) > `light` (2 KiB) > `tiny` (1 KiB).
         assert_eq!(sched.pop_ready(), Some(7), "heaviest LPT critical_height pops first");
@@ -709,7 +720,9 @@ use alloc::{string::String, vec::Vec};
                 n,
                 |u| edges[u].iter().copied(),
                 |u| u64::try_from((u % 7) + 1).unwrap_or(1),
-            ) else { panic!("acyclic 24-node DAG") };
+            ) else {
+                panic!("acyclic 24-node DAG")
+            };
 
             let mut running = Vec::new();
             let mut exec_count = [0u32; 24];
@@ -723,8 +736,14 @@ use alloc::{string::String, vec::Vec};
                     assert_eq!(exec_count[u], 0, "seed {seed}: node {u} dispatched twice");
                     // Topological invariant: every dependency must already have completed.
                     for &dep in edges[u].iter() {
-                        assert_eq!(exec_count[dep], 1, "seed {seed}: node {u} started before dep {dep} completed");
-                        assert!(finish_step[dep] <= step, "seed {seed}: dep {dep} finished after {u} started");
+                        assert_eq!(
+                            exec_count[dep], 1,
+                            "seed {seed}: node {u} started before dep {dep} completed"
+                        );
+                        assert!(
+                            finish_step[dep] <= step,
+                            "seed {seed}: dep {dep} finished after {u} started"
+                        );
                     }
                     start_step[u] = step;
                     running.push(u);
@@ -733,7 +752,8 @@ use alloc::{string::String, vec::Vec};
                     break;
                 }
                 // Pick an arbitrary shuffled completion from the in-flight set.
-                let pick = usize::try_from(next_u64() % u64::try_from(running.len()).unwrap_or(1)).unwrap_or(0);
+                let pick = usize::try_from(next_u64() % u64::try_from(running.len()).unwrap_or(1))
+                    .unwrap_or(0);
                 let done_u = running.swap_remove(pick);
                 step = step.saturating_add(1);
                 exec_count[done_u] = exec_count[done_u].saturating_add(1);
@@ -741,12 +761,20 @@ use alloc::{string::String, vec::Vec};
                 assert!(sched.complete(done_u).is_ok());
             }
 
-            assert!(sched.is_done(), "seed {seed}: scheduler deadlocked ({}/{n} completed)", sched.completed());
+            assert!(
+                sched.is_done(),
+                "seed {seed}: scheduler deadlocked ({}/{n} completed)",
+                sched.completed()
+            );
             assert_eq!(sched.in_flight(), 0);
             assert_eq!(sched.ready_len(), 0);
             for u in 0..n {
                 assert_eq!(exec_count[u], 1, "seed {seed}: node {u} must execute exactly once");
-                assert_eq!(sched.remaining_deps(u), 0, "seed {seed}: node {u} must have 0 remaining deps");
+                assert_eq!(
+                    sched.remaining_deps(u),
+                    0,
+                    "seed {seed}: node {u} must have 0 remaining deps"
+                );
                 assert!(start_step[u] < finish_step[u]);
             }
         }
@@ -765,10 +793,14 @@ use alloc::{string::String, vec::Vec};
     fn outline_identity_includes_source_and_edition() {
         let src_a = "pub fn alpha(x: u32) -> u32 { x + 1 }\npub struct S;\n";
         let src_b = "pub fn beta() {}\n";
-        let k_a_2021 = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
-        let k_a_2024 = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2024, blaze_zir::Extensions::NONE);
-        let k_a_same = OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
-        let k_b_2021 = OutlineCacheKey::of(src_b, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
+        let k_a_2021 =
+            OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
+        let k_a_2024 =
+            OutlineCacheKey::of(src_a, blaze_surface::Edition::E2024, blaze_zir::Extensions::NONE);
+        let k_a_same =
+            OutlineCacheKey::of(src_a, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
+        let k_b_2021 =
+            OutlineCacheKey::of(src_b, blaze_surface::Edition::E2021, blaze_zir::Extensions::NONE);
         assert_ne!(k_a_2021, k_a_2024, "edition must be part of outline cache key");
         assert_eq!(k_a_2021, k_a_same);
         assert_ne!(k_a_2021, k_b_2021, "source digest must be part of outline cache key");
@@ -789,7 +821,11 @@ use alloc::{string::String, vec::Vec};
         pstats.record_task(0, 100 * MS);
         pstats.record_task(10 * MS, 20 * MS);
         assert_eq!(pstats.min_start_ns, 0, "start_ns == 0 must not be overwritten by later tasks");
-        assert!((pstats.names_avg_parallelism - 1.10).abs() < 0.01, "expected (100+10)/100 = 1.10x, got {}", pstats.names_avg_parallelism);
+        assert!(
+            (pstats.names_avg_parallelism - 1.10).abs() < 0.01,
+            "expected (100+10)/100 = 1.10x, got {}",
+            pstats.names_avg_parallelism
+        );
         let mut line = String::new();
         assert_eq!(pstats.write_profile_line(&mut line), Ok(()));
         assert!(line.contains("names_parallel_preparse_ms=15"), "{line}");

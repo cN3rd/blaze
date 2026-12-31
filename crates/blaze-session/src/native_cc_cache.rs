@@ -215,7 +215,9 @@ fn normalize(
                     return Err(Why::InvalidArgument);
                 }
             }
-            _ if let Some((_, value)) = arg.split_once('=').filter(|(flag, _)| PREFIX_MAPS.contains(flag)) => {
+            _ if let Some((_, value)) =
+                arg.split_once('=').filter(|(flag, _)| PREFIX_MAPS.contains(flag)) =>
+            {
                 // The C task's canonical guest argv keys each complete map in compiler order.
                 let (from, _) = value.split_once('=').ok_or(Why::InvalidArgument)?;
                 let source = Path::new(output_path(from)?);
@@ -612,7 +614,12 @@ fn clone_stage(source_path: &Path, source: &File, staged: &Path) -> io::Result<(
         let dest = OpenOptions::new().read(true).write(true).create_new(true).open(staged)?;
         match rustix::fs::ioctl_ficlone(&dest, source) {
             Ok(()) => Ok((dest, true)),
-            Err(rustix::io::Errno::XDEV | rustix::io::Errno::OPNOTSUPP | rustix::io::Errno::INVAL | rustix::io::Errno::NOTTY) => {
+            Err(
+                rustix::io::Errno::XDEV
+                | rustix::io::Errno::OPNOTSUPP
+                | rustix::io::Errno::INVAL
+                | rustix::io::Errno::NOTTY,
+            ) => {
                 dest.set_len(0)?;
                 Ok((dest, false))
             }
@@ -632,10 +639,12 @@ mod tests {
         CC_OBJECTS_ROOT, Cacheability, CcCachePlant, CcObjectKey, CcRoots, OsCcCache, Stage,
         cc_object_rel_path, normalize_cc_request,
     };
+    use blaze_build_script::c_tasks::{
+        CompilerKind, GuestRoots, Request, Toolchain, pre_key, read, rooted,
+    };
+    use blaze_sim::{Broke, Config, Tape};
     use std::path::Path;
     use std::{fs, io};
-    use blaze_build_script::c_tasks::{CompilerKind, GuestRoots, Request, Toolchain, pre_key, read, rooted};
-    use blaze_sim::{Broke, Config, Tape};
 
     fn request(root: &str, unit: &str, plant: CcCachePlant) -> Option<String> {
         let target = format!("{root}/target");
@@ -695,9 +704,8 @@ mod tests {
             deps: "/deps",
             sysroot: "/sysroot",
         };
-        let Request::Object(unit) =
-            read(0, 0, recorded, &roots)
-                .map_err(|e| Broke::Harness(format!("native request: {e:?}")))?
+        let Request::Object(unit) = read(0, 0, recorded, &roots)
+            .map_err(|e| Broke::Harness(format!("native request: {e:?}")))?
         else {
             return Err(Broke::Harness("expected an object compile".into()));
         };
@@ -752,15 +760,22 @@ mod tests {
             let config = Config::cases(24);
             let run = cache_history;
             let expected = "equivalent worktrees missed";
-            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, CcCachePlant::None))
-                .expect("the clean run must pass");
-            let verdict = blaze_sim::search(config, |tape| match run(tape, CcCachePlant::SkipPathNormalization) {
-                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
-                result => result,
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+                run(tape, CcCachePlant::None)
+            })
+            .expect("the clean run must pass");
+            let verdict = blaze_sim::search(config, |tape| {
+                match run(tape, CcCachePlant::SkipPathNormalization) {
+                    Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                    result => result,
+                }
             });
-            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            assert!(
+                matches!(&verdict, blaze_sim::Verdict::Failed(failed)
                 if failed.failure.origin == blaze_sim::Origin::Oracle
-                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                    && failed.failure.text.contains(expected)),
+                "expected {expected:?}: {verdict:?}"
+            );
         };
     }
 
@@ -770,15 +785,22 @@ mod tests {
             let config = Config::cases(24);
             let run = cache_history;
             let expected = "a changed compiler reused";
-            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| run(tape, CcCachePlant::None))
-                .expect("the clean run must pass");
-            let verdict = blaze_sim::search(config, |tape| match run(tape, CcCachePlant::SkipCompilerIdInKey) {
-                Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
-                result => result,
+            blaze_sim::check_given(config.clone(), blaze_sim::Given::NOTHING, |tape| {
+                run(tape, CcCachePlant::None)
+            })
+            .expect("the clean run must pass");
+            let verdict = blaze_sim::search(config, |tape| {
+                match run(tape, CcCachePlant::SkipCompilerIdInKey) {
+                    Err(blaze_sim::Broke::Oracle(why)) if !why.contains(expected) => Ok(()),
+                    result => result,
+                }
             });
-            assert!(matches!(&verdict, blaze_sim::Verdict::Failed(failed)
+            assert!(
+                matches!(&verdict, blaze_sim::Verdict::Failed(failed)
                 if failed.failure.origin == blaze_sim::Origin::Oracle
-                    && failed.failure.text.contains(expected)), "expected {expected:?}: {verdict:?}");
+                    && failed.failure.text.contains(expected)),
+                "expected {expected:?}: {verdict:?}"
+            );
         };
     }
 

@@ -51,10 +51,18 @@ fn concrete() -> <Legacy>::Counter { 0 }
 fn qualified_path_with_no_trait_is_type_relative() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/qnt/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("Rust 2024");
-    let user = UserCrate { name: "qnt", dir: "/qnt/", root: "/qnt/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "qnt",
+        dir: "/qnt/",
+        root: "/qnt/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -77,20 +85,31 @@ fn qualified_path_with_no_trait_is_type_relative() {
     for (k, _, _) in names.items(0) {
         let Some(header) = names.item_text(k).and_then(|t| t.impl_header) else { continue };
         if header.contains("Backend") {
-            store.ensure(&names, &mut front.keys, Want::Impl(k)).unwrap_or_else(|e| panic!("impl `{header}`: no head: {e:?}"));
+            store
+                .ensure(&names, &mut front.keys, Want::Impl(k))
+                .unwrap_or_else(|e| panic!("impl `{header}`: no head: {e:?}"));
             backend = Some(k);
         }
     }
     let backend = backend.must("the impl of `Backend`");
-    let member = |keys: &Keys, name: &str| keys.filed_member(checker_of(backend), MemberKind::Fn, name).unwrap_or_else(|| panic!("`Backend::{name}` filed"));
+    let member = |keys: &Keys, name: &str| {
+        keys.filed_member(checker_of(backend), MemberKind::Fn, name)
+            .unwrap_or_else(|| panic!("`Backend::{name}` filed"))
+    };
 
     // The signature `fn keep(c: <V>::Counter) -> <V>::Counter`: `<V as Variant>::Counter` through
     // the impl header's `V: Variant`. Before the fix: "a qualified path with no trait".
     let keep = member(&front.keys, "keep");
     // An impl's fn's signature is its own want (heads.rs `Want::MemberFn`); its refusal is its
     // `fn_gaps` row.
-    store.ensure(&names, &mut front.keys, Want::MemberFn(backend, keep)).unwrap_or_else(|e| panic!("`keep`'s signature: {e:?}"));
-    assert_eq!(store.fn_gaps.get(&keep).map(|w| format!("{w:?}")), None, "`<V>::Counter` is `<V as Variant>::Counter`");
+    store
+        .ensure(&names, &mut front.keys, Want::MemberFn(backend, keep))
+        .unwrap_or_else(|e| panic!("`keep`'s signature: {e:?}"));
+    assert_eq!(
+        store.fn_gaps.get(&keep).map(|w| format!("{w:?}")),
+        None,
+        "`<V>::Counter` is `<V as Variant>::Counter`"
+    );
     line.push("keep: signature made".to_string());
 
     // Negative twins (rustc refuses each): no bound of `T` declares `Missing` (E0220); `HasX`
@@ -98,14 +117,22 @@ fn qualified_path_with_no_trait_is_type_relative() {
     // the first one found, would make these heads.
     for (name, want) in [("missing", "AssocNotFound"), ("two", "AssocAmbiguous")] {
         let k = item(Namespace::Values, name);
-        let e = store.ensure(&names, &mut front.keys, Want::Fn(k)).err().map(|e| format!("{e:?}")).unwrap_or_else(|| panic!("`{name}` must be refused"));
+        let e = store
+            .ensure(&names, &mut front.keys, Want::Fn(k))
+            .err()
+            .map(|e| format!("{e:?}"))
+            .unwrap_or_else(|| panic!("`{name}` must be refused"));
         assert!(e.contains(want), "`{name}` is refused as {want}: {e}");
         line.push(format!("{name}: refused: {e}"));
     }
     // `<Legacy>::Counter`: a concrete self type looks up an inherent associated type (rustc's
     // E0223 without `inherent_associated_types`), never `Variant`'s through the impl.
     let k = item(Namespace::Values, "concrete");
-    let e = store.ensure(&names, &mut front.keys, Want::Fn(k)).err().map(|e| format!("{e:?}")).must("`concrete` must be refused");
+    let e = store
+        .ensure(&names, &mut front.keys, Want::Fn(k))
+        .err()
+        .map(|e| format!("{e:?}"))
+        .must("`concrete` must be refused");
     assert!(e.contains("inherent associated type"), "`<Legacy>::Counter` is refused by name: {e}");
     line.push(format!("concrete: refused: {e}"));
 
@@ -115,13 +142,28 @@ fn qualified_path_with_no_trait_is_type_relative() {
     let mut buckets = None;
     for name in ["width", "direct", "shorthand"] {
         let mk = member(&front.keys, name);
-        store.ensure(&names, &mut front.keys, Want::MemberFn(backend, mk)).unwrap_or_else(|e| panic!("`{name}`'s signature: {e:?}"));
-        assert_eq!(store.fn_gaps.get(&mk).map(|w| format!("{w:?}")), None, "`{name}` has its signature");
-        let body = lower_member(&names, prepared, &mut front.keys, &mut store, mk).unwrap_or_else(|e| panic!("{name}: does not lower: {e}"));
+        store
+            .ensure(&names, &mut front.keys, Want::MemberFn(backend, mk))
+            .unwrap_or_else(|e| panic!("`{name}`'s signature: {e:?}"));
+        assert_eq!(
+            store.fn_gaps.get(&mk).map(|w| format!("{w:?}")),
+            None,
+            "`{name}` has its signature"
+        );
+        let body = lower_member(&names, prepared, &mut front.keys, &mut store, mk)
+            .unwrap_or_else(|e| panic!("{name}: does not lower: {e}"));
         let view = body.lowered.view();
         let spell = Spelling::of(&view).must("spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         match check_body(&mut records, &body, &scope) {
             Ok(done) if done.diags.is_empty() => {}
             Ok(done) => panic!("{name}: Ok with {} diagnostics", done.diags.len()),

@@ -2,8 +2,8 @@
 //! built from a body the checker types, run natively, the result compared.
 
 use super::{
-    BinOp, BodyBuf, CtorKind, Expr, ItemKey, Mutbl, PNode, PortableTys, Stmt, TestWorld, U32, U8, build,
-    build_instance, fixture_ok,
+    BinOp, BodyBuf, CtorKind, Expr, ItemKey, Mutbl, PNode, PortableTys, Stmt, TestWorld, U8, U32,
+    build, build_instance, fixture_ok,
 };
 #[cfg(target_arch = "aarch64")]
 use super::{MAIN, run_native};
@@ -30,7 +30,10 @@ fn wide_pointers_enums_and_fn_items_cast() {
     let mut w = TestWorld::new();
     w.func(1, "main", &[], U32);
     w.func(3, "id", &[U32], U32);
-    w.enum_(40, &[("X", CtorKind::Unit, &[]), ("Y", CtorKind::Unit, &[]), ("Z", CtorKind::Unit, &[])]);
+    w.enum_(
+        40,
+        &[("X", CtorKind::Unit, &[]), ("Y", CtorKind::Unit, &[]), ("Z", CtorKind::Unit, &[])],
+    );
     let mut b = BodyBuf::new();
     let u8_ty = fixture_ok(b.types.intern(U8), "a type interns");
     let u32_ty = fixture_ok(b.types.intern(U32), "a type interns");
@@ -39,8 +42,12 @@ fn wide_pointers_enums_and_fn_items_cast() {
     let raw_slice = fixture_ok(b.types.intern(PNode::Ptr(Mutbl::Not, slice)), "a type interns");
     let raw_u8 = fixture_ok(b.types.intern(PNode::Ptr(Mutbl::Not, u8_ty)), "a type interns");
     let fl = fixture_ok(b.types.intern_list(&[u32_ty, u32_ty]), "a list interns");
-    let fn_ty = fixture_ok(b.types.intern(PNode::FnPtr(fl, blaze_typeck::FnPtrHeader::RUST)), "a type interns");
-    let (a, s, p, q, f, z) = (b.bind("a"), b.bind("s"), b.bind("p"), b.bind("q"), b.bind("f"), b.bind("z"));
+    let fn_ty = fixture_ok(
+        b.types.intern(PNode::FnPtr(fl, blaze_typeck::FnPtrHeader::RUST)),
+        "a type interns",
+    );
+    let (a, s, p, q, f, z) =
+        (b.bind("a"), b.bind("s"), b.bind("p"), b.bind("q"), b.bind("f"), b.bind("z"));
     let e5 = b.int(5, None);
     let e6 = b.int(6, None);
     let e9 = b.int(9, None);
@@ -85,13 +92,14 @@ fn wide_pointers_enums_and_fn_items_cast() {
     let built = build(&w, &b, root).unwrap_or_else(|e| panic!("{e}"));
     let mut callee = BodyBuf::new();
     let x = callee.bind("x");
-    { 
+    {
         callee.params.push(x);
     }
     let x_e = callee.local(x);
     let root = callee.block(&[], Some(x_e));
     let mut g = PortableTys::new();
-    let id = build_instance(&w, &callee, ItemKey(3), root, &[], &mut g).unwrap_or_else(|e| panic!("{e}"));
+    let id = build_instance(&w, &callee, ItemKey(3), root, &[], &mut g)
+        .unwrap_or_else(|e| panic!("{e}"));
     #[cfg(target_arch = "aarch64")]
     assert_eq!(run_native(&[(ItemKey(3), &id), (MAIN, &built)]) & u64::from(u32::MAX), 2507);
     let _ = (built, id);

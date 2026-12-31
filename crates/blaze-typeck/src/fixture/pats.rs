@@ -38,7 +38,11 @@ impl Bb {
     pub fn path_pat(&mut self, segments: &[&str]) -> PatId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let path = ordinal(self.paths.len());
         self.paths.push(BodyPath {
@@ -76,13 +80,28 @@ impl Bb {
     }
 
     /// As in ZIR, `rest` is the insertion point of `..` among the explicit patterns.
-    pub(crate) fn variant_pat_rest(&mut self, segments: &[&str], elems: &[PatId], rest: Option<u32>) -> PatId {
+    pub(crate) fn variant_pat_rest(
+        &mut self,
+        segments: &[&str],
+        elems: &[PatId],
+        rest: Option<u32>,
+    ) -> PatId {
         let start = ordinal(self.segments.len());
         for s in segments {
-            self.segments.push(Segment { name: Name::of(s), generic_args: List::EMPTY, has_args: false });
+            self.segments.push(Segment {
+                name: Name::of(s),
+                generic_args: List::EMPTY,
+                has_args: false,
+            });
         }
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: ordinal(segments.len()) }, lang: None, anchor: None, inferred_enum: false });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: ordinal(segments.len()) },
+            lang: None,
+            anchor: None,
+            inferred_enum: false,
+        });
         let elems = self.pat_list(elems);
         self.push_pat(Pat::TupleStruct { path, elems, rest })
     }
@@ -90,28 +109,63 @@ impl Bb {
     /// Leading-dot inferred enum unit variant pattern `.Variant`.
     pub fn inferred_variant_pat(&mut self, variant: &str) -> PatId {
         let start = ordinal(self.segments.len());
-        self.segments.push(Segment { name: Name::of(variant), generic_args: List::EMPTY, has_args: false });
+        self.segments.push(Segment {
+            name: Name::of(variant),
+            generic_args: List::EMPTY,
+            has_args: false,
+        });
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: true });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: true,
+        });
         self.push_pat(Pat::Path(path))
     }
 
     /// Leading-dot inferred enum tuple variant pattern `.Variant(elems..)`.
     pub fn inferred_variant_tuple_pat(&mut self, variant: &str, elems: &[PatId]) -> PatId {
         let start = ordinal(self.segments.len());
-        self.segments.push(Segment { name: Name::of(variant), generic_args: List::EMPTY, has_args: false });
+        self.segments.push(Segment {
+            name: Name::of(variant),
+            generic_args: List::EMPTY,
+            has_args: false,
+        });
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: true });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: true,
+        });
         let elems = self.pat_list(elems);
         self.push_pat(Pat::TupleStruct { path, elems, rest: None })
     }
 
     /// Leading-dot inferred enum struct variant pattern `.Variant { fields.., .. }`.
-    pub fn inferred_variant_struct_pat(&mut self, variant: &str, fields: &[(&str, PatId)], rest: bool) -> PatId {
+    pub fn inferred_variant_struct_pat(
+        &mut self,
+        variant: &str,
+        fields: &[(&str, PatId)],
+        rest: bool,
+    ) -> PatId {
         let start = ordinal(self.segments.len());
-        self.segments.push(Segment { name: Name::of(variant), generic_args: List::EMPTY, has_args: false });
+        self.segments.push(Segment {
+            name: Name::of(variant),
+            generic_args: List::EMPTY,
+            has_args: false,
+        });
         let path = PathIdx(ordinal(self.paths.len()));
-        self.paths.push(BodyPath { scope: ScopeId(0), segments: List { start, len: 1 }, lang: None, anchor: None, inferred_enum: true });
+        self.paths.push(BodyPath {
+            scope: ScopeId(0),
+            segments: List { start, len: 1 },
+            lang: None,
+            anchor: None,
+            inferred_enum: true,
+        });
         let fstart = ordinal(self.field_pats.len());
         for &(name, pat) in fields {
             self.field_pats.push(crate::body::FieldPat { name: Name::of(name), pat });
@@ -126,7 +180,12 @@ impl Bb {
     }
 
     /// A union member binding with an optional payload pattern.
-    pub fn bind_typed_sub(&mut self, name: &str, ty: crate::portable::PTy, sub: Option<PatId>) -> PatId {
+    pub fn bind_typed_sub(
+        &mut self,
+        name: &str,
+        ty: crate::portable::PTy,
+        sub: Option<PatId>,
+    ) -> PatId {
         self.push_pat(Pat::Bind {
             ann: BindAnn { by_ref: None, mutable: false },
             name: Name::of(name),
@@ -137,7 +196,12 @@ impl Bb {
 
     /// A `mut name` binding.
     pub fn bind_mut(&mut self, name: &str) -> PatId {
-        self.push_pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: true }, name: Name::of(name), sub: None, ty: None })
+        self.push_pat(Pat::Bind {
+            ann: BindAnn { by_ref: None, mutable: true },
+            name: Name::of(name),
+            sub: None,
+            ty: None,
+        })
     }
 
     /// `&inner` (`m` is `Not`) or `&mut inner` (`Mut`).
@@ -147,11 +211,20 @@ impl Bb {
 
     /// A `ref name` (`m` is `Not`) or `ref mut name` (`Mut`) binding.
     pub fn bind_ref(&mut self, name: &str, m: Mutbl) -> PatId {
-        self.push_pat(Pat::Bind { ann: BindAnn { by_ref: Some(m), mutable: false }, name: Name::of(name), sub: None, ty: None })
+        self.push_pat(Pat::Bind {
+            ann: BindAnn { by_ref: Some(m), mutable: false },
+            name: Name::of(name),
+            sub: None,
+            ty: None,
+        })
     }
 
     /// `match scrutinee { pat if guard => body, .. }`: each arm's guard, if any.
-    pub fn match_guarded(&mut self, scrutinee: ExprId, arms: &[(PatId, Option<ExprId>, ExprId)]) -> ExprId {
+    pub fn match_guarded(
+        &mut self,
+        scrutinee: ExprId,
+        arms: &[(PatId, Option<ExprId>, ExprId)],
+    ) -> ExprId {
         let start = ordinal(self.arms.len());
         for &(pat, guard, body) in arms {
             self.arms.push(Arm { pat, guard, body });

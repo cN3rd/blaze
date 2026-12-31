@@ -105,7 +105,11 @@ fn a_projection_field_unsizes_to_its_bound_object() {
 fn control_without_the_bound_the_projection_is_refused() {
     let fx = world(false);
     let (c, _) = check(&fx);
-    assert!(c.diags.iter().any(|d| d.code == DiagCode::Mismatch), "no E0308 without the bound: {:?}", c.diags);
+    assert!(
+        c.diags.iter().any(|d| d.code == DiagCode::Mismatch),
+        "no E0308 without the bound: {:?}",
+        c.diags
+    );
 }
 
 /// Indexing a container whose `Index::Output` is `[u8; 32]` or `[u8; 16]` (as `Vec<[u8; 32]>` in
@@ -130,9 +134,30 @@ fn an_indexed_array_projection_unsizes_to_a_slice() {
     let h16_k = fx.strukt("Holder16", 0, &[]);
     let h_bad_k = fx.strukt("HolderU16", 0, &[]);
     let (h32, h16, h_bad) = (fx.adt(h32_k, &[]), fx.adt(h16_k, &[]), fx.adt(h_bad_k, &[]));
-    fx.imp("impl Index<usize> for Holder32", 0, h32, Some((idx_tr, &[usize_])), &[("Output", arr32)], Vec::new());
-    fx.imp("impl Index<usize> for Holder16", 0, h16, Some((idx_tr, &[usize_])), &[("Output", arr16)], Vec::new());
-    fx.imp("impl Index<usize> for HolderU16", 0, h_bad, Some((idx_tr, &[usize_])), &[("Output", arr_u16)], Vec::new());
+    fx.imp(
+        "impl Index<usize> for Holder32",
+        0,
+        h32,
+        Some((idx_tr, &[usize_])),
+        &[("Output", arr32)],
+        Vec::new(),
+    );
+    fx.imp(
+        "impl Index<usize> for Holder16",
+        0,
+        h16,
+        Some((idx_tr, &[usize_])),
+        &[("Output", arr16)],
+        Vec::new(),
+    );
+    fx.imp(
+        "impl Index<usize> for HolderU16",
+        0,
+        h_bad,
+        Some((idx_tr, &[usize_])),
+        &[("Output", arr_u16)],
+        Vec::new(),
+    );
     fx.func("take_bytes", 0, &[r_slice_u8], u8_, Vec::new());
     let f32 = fx.func("f32", 0, &[h32, usize_], u8_, Vec::new());
     let f16 = fx.func("f16", 0, &[h16, usize_], u8_, Vec::new());

@@ -81,12 +81,6 @@ pub(crate) struct Phases {
     pub(crate) multi_target: Option<crate::multi_target::MultiTargetStats>,
 }
 
-
-
-
-
-
-
 /// Nanoseconds spent performing each kind of effect, and the machine's own steps.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Effects {
@@ -169,8 +163,6 @@ impl Phases {
         self.multi_target = None;
     }
 
-
-
     pub(crate) fn now(&self) -> Instant {
         Instant::now()
     }
@@ -194,17 +186,17 @@ impl Phases {
         }
     }
 
-
     /// Nanoseconds since `main` began.
     pub(crate) fn in_main(&self) -> u64 {
         self.since(self.began)
     }
 
-
-
     /// Prints `blaze run` / `blaze jit-exec` runtime JIT statistics and bounded top-10 compiled
     /// function tables to `err` when `--stats` is active.
-    pub(crate) fn write_run_stats(&self, err: &mut dyn std::io::Write) -> Result<(), crate::CliError> {
+    pub(crate) fn write_run_stats(
+        &self,
+        err: &mut dyn std::io::Write,
+    ) -> Result<(), crate::CliError> {
         if let Some(stats) = self.test_stats {
             writeln!(err, "{stats}").map_err(crate::CliError::Out)?;
         }
@@ -226,8 +218,9 @@ impl Phases {
         }
         if let Some(top) = self.top_compile.as_ref().filter(|top| !top.is_empty()) {
             let mut tables = std::string::String::new();
-            crate::compile_stats::format_top_fn_tables(&mut tables, top)
-                .map_err(|_| crate::CliError::Text { what: "formatting the top functions by compile time" })?;
+            crate::compile_stats::format_top_fn_tables(&mut tables, top).map_err(|_| {
+                crate::CliError::Text { what: "formatting the top functions by compile time" }
+            })?;
             for line in tables.as_str().lines() {
                 writeln!(err, "{line}").map_err(crate::CliError::Out)?;
             }
@@ -235,7 +228,10 @@ impl Phases {
         Ok(())
     }
 
-    pub(crate) fn write_multi_target_stats(&self, err: &mut dyn std::io::Write) -> Result<(), crate::CliError> {
+    pub(crate) fn write_multi_target_stats(
+        &self,
+        err: &mut dyn std::io::Write,
+    ) -> Result<(), crate::CliError> {
         if let Some(stats) = self.multi_target.filter(|stats| stats.multi_target_count > 1) {
             writeln!(err, "{stats}").map_err(crate::CliError::Out)?;
         }
@@ -302,8 +298,16 @@ impl fmt::Display for Phases {
             writeln!(f, "{stats}")?;
         }
         match self.before_runtime {
-            Some(ns) => write!(f, "phases       process start to runtime start {ns} · runtime start to main {}", self.before_main)?,
-            None => write!(f, "phases       process start unknown · runtime start to main {}", self.before_main)?,
+            Some(ns) => write!(
+                f,
+                "phases       process start to runtime start {ns} · runtime start to main {}",
+                self.before_main
+            )?,
+            None => write!(
+                f,
+                "phases       process start unknown · runtime start to main {}",
+                self.before_main
+            )?,
         }
         for (name, ns) in &self.rows[..self.len] {
             write!(f, " · {name} {ns}")?;
@@ -322,7 +326,11 @@ impl fmt::Display for Phases {
             r.steps, r.gets, r.puts, r.runs, r.publish, r.prints, r.write_last
         )?;
         let p = r.print_parts;
-        writeln!(f, "prints       listing {} grouping {} notes {} findings {} roots {} (ns)", p.listing, p.grouping, p.notes, p.findings, p.roots)?;
+        writeln!(
+            f,
+            "prints       listing {} grouping {} notes {} findings {} roots {} (ns)",
+            p.listing, p.grouping, p.notes, p.findings, p.roots
+        )?;
         if let Some(h) = self.frames {
             writeln!(
                 f,
@@ -353,9 +361,7 @@ impl fmt::Display for Phases {
             writeln!(
                 f,
                 "run phases   pre_front_ms={} jit_loop_ms={} post_boot_image_ms={}",
-                tally.pre_front_ms,
-                tally.jit_loop_ms,
-                tally.post_boot_image_ms,
+                tally.pre_front_ms, tally.jit_loop_ms, tally.post_boot_image_ms,
             )?;
             writeln!(f, "run          {}", tally.lowerings)?;
             if let Some(walk) = tally.walk {
@@ -462,9 +468,6 @@ impl fmt::Display for Phases {
     }
 }
 
-
-
-
 #[cfg(test)]
 mod tests {
     use super::Phases;
@@ -475,8 +478,17 @@ mod tests {
     #[test]
     fn run_stats_and_profile_print_lowerings_and_cache_outcomes() {
         let mut phases = Phases::new();
-        let start = StartTally { placed: 5, answered: 7, data: 0, positioned: 0, resolved: 2, built: Built::Head, held: ListHeld::None };
-        let lowerings = LoweringCounts { bodies_lowered: 7, lower_again: 2, forks: 1, typing: None };
+        let start = StartTally {
+            placed: 5,
+            answered: 7,
+            data: 0,
+            positioned: 0,
+            resolved: 2,
+            built: Built::Head,
+            held: ListHeld::None,
+        };
+        let lowerings =
+            LoweringCounts { bodies_lowered: 7, lower_again: 2, forks: 1, typing: None };
         let mut codes = Tally::default();
         codes.found = 5;
         codes.made = 2;
@@ -548,11 +560,18 @@ mod tests {
         phases.top_compile = Some(top);
 
         let profile = std::format!("{phases}");
-        assert!(profile.lines().any(|line| line == "run          bodies lowered 7, lower_again calls 2, forks 1"), "{profile}");
+        assert!(
+            profile
+                .lines()
+                .any(|line| line == "run          bodies lowered 7, lower_again calls 2, forks 1"),
+            "{profile}"
+        );
         let reused = "opt_hits=3 opt_promoted=0 opt_preloaded=3 opt_cas_replayed=0 opt_compiled=0 \
                       opt_rejected_target=0 opt_rejected_dependency=0 opt_malformed=0 \
                       boot_image_hit=true boot_image=reused boot_miss=none boot_omitted=1 boot_first_omission=missing_vtable boot_publish=unchanged quotient_hits=11";
-        let profile_line = std::format!("run jit      need_rpcs=4 placed=5 found=5 made=2 make_ms=12 verify_ms=3 serve_ms=15 {reused}");
+        let profile_line = std::format!(
+            "run jit      need_rpcs=4 placed=5 found=5 made=2 make_ms=12 verify_ms=3 serve_ms=15 {reused}"
+        );
         assert!(profile.lines().any(|line| line == profile_line.as_str()), "{profile}");
         assert!(profile.contains("build phases mode=aot front=10ms walk=50ms (verify=20ms) lto=30ms assemble=5ms link=15ms io=2ms"), "{profile}");
         assert!(profile.contains("lto phases   bfs=0ms"), "{profile}");
@@ -563,9 +582,14 @@ mod tests {
         let mut output = std::vec::Vec::new();
         phases.write_run_stats(&mut output).unwrap();
         let stderr = std::string::String::from_utf8(output).expect("UTF-8 stats");
-        let stats_line = std::format!("run jit: need_rpcs=4 placed=5 found=5 made=2 unkeyed=0 make=12ms verify=3ms serve=15ms {reused}");
+        let stats_line = std::format!(
+            "run jit: need_rpcs=4 placed=5 found=5 made=2 unkeyed=0 make=12ms verify=3ms serve=15ms {reused}"
+        );
         assert!(stderr.lines().any(|line| line == stats_line.as_str()), "{stderr}");
-        assert!(stderr.contains("blaze: bodies lowered 7, lower_again calls 2, forks 1\n"), "{stderr}");
+        assert!(
+            stderr.contains("blaze: bodies lowered 7, lower_again calls 2, forks 1\n"),
+            "{stderr}"
+        );
         assert!(stderr.contains("demo::hot_fn"), "{stderr}");
 
         let tally = phases.code_records.as_mut().expect("run tally");
@@ -591,7 +615,6 @@ mod tests {
              boot_image_hit=false boot_image=rebuilt boot_miss=missing_manifest boot_omitted=0 boot_first_omission=none boot_publish=published quotient_hits=0 wave_resumed_jobs=8",
         );
     }
-
 
     #[test]
     fn start_phases_past_twenty_four_are_recorded_individually() {
@@ -622,6 +645,9 @@ mod tests {
         let before = phases.in_main();
         std::thread::sleep(core::time::Duration::from_millis(5));
         let after = phases.in_main();
-        assert!(after >= before.saturating_add(5_000_000), "expected >= 5ms elapsed, got {before} -> {after}");
+        assert!(
+            after >= before.saturating_add(5_000_000),
+            "expected >= 5ms elapsed, got {before} -> {after}"
+        );
     }
 }

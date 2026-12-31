@@ -10,8 +10,8 @@
 
 use blaze_ids::id::ItemKey;
 use blaze_surface::{
-    Binding, CrateRootBuilder, CrateRootHead, CrateRootView, DefKind, Globs, MacroShapes, Namespace, RefusedWhy, ScopeBuilder,
-    ScopeError, ScopeView, Visibility,
+    Binding, CrateRootBuilder, CrateRootHead, CrateRootView, DefKind, Globs, MacroShapes,
+    Namespace, RefusedWhy, ScopeBuilder, ScopeError, ScopeView, Visibility,
 };
 
 use crate::facts::Name;
@@ -78,7 +78,10 @@ pub struct VariantHit {
 
 /// `name` among a working form's variants.
 pub fn variant_in<N: Name>(variants: &[Variant<N>], name: N) -> Option<VariantHit> {
-    variants.iter().find(|v| v.name.as_ref() == name.as_ref()).map(|v| VariantHit { key: v.key, record: v.record })
+    variants
+        .iter()
+        .find(|v| v.name.as_ref() == name.as_ref())
+        .map(|v| VariantHit { key: v.key, record: v.record })
 }
 
 impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<N> {
@@ -93,10 +96,15 @@ impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<N> {
     fn refused(self) -> Option<(ItemKey, RefusedWhy)> {
         self.errors.iter().find_map(|e| match e {
             ScopeError::Refused { call, why, .. } => Some((*call, *why)),
-            ScopeError::Import { .. } | ScopeError::Macro { .. } | ScopeError::ExternCrate { .. }
-            | ScopeError::RestrictedNotAncestor { .. } | ScopeError::Duplicate { .. }
-            | ScopeError::WiderReexport { .. } | ScopeError::Ambiguous { .. }
-            | ScopeError::Inconsistent { .. } | ScopeError::RecursionLimit { .. } => None,
+            ScopeError::Import { .. }
+            | ScopeError::Macro { .. }
+            | ScopeError::ExternCrate { .. }
+            | ScopeError::RestrictedNotAncestor { .. }
+            | ScopeError::Duplicate { .. }
+            | ScopeError::WiderReexport { .. }
+            | ScopeError::Ambiguous { .. }
+            | ScopeError::Inconsistent { .. }
+            | ScopeError::RecursionLimit { .. } => None,
         })
     }
 
@@ -105,7 +113,11 @@ impl<'w, N: Name> ScopeRead<'w, N> for &'w ScopeBuilder<N> {
             None => self.textual.len(),
             Some(c) => self.mark(c).map_or(0, |i| i as usize),
         };
-        self.textual[..end.min(self.textual.len())].iter().rev().find(|d| d.name == name).map(|d| (d.def, d.shapes))
+        self.textual[..end.min(self.textual.len())]
+            .iter()
+            .rev()
+            .find(|d| d.name == name)
+            .map(|d| (d.def, d.shapes))
     }
 
     fn marked(self, child: ItemKey) -> bool {
@@ -155,7 +167,12 @@ impl<'w, N: Name> ScopeRead<'w, N> for ScopeView<'w> {
         if (len as usize) > defs.len() {
             return None;
         }
-        Some(defs.take(len as usize).filter(|d| d.name == name.as_ref()).last().map(|d| (d.def, d.shapes)))
+        Some(
+            defs.take(len as usize)
+                .filter(|d| d.name == name.as_ref())
+                .last()
+                .map(|d| (d.def, d.shapes)),
+        )
     }
 
     fn each_trait(self, each: &mut dyn FnMut(TraitEntry<'w>)) {
@@ -176,7 +193,8 @@ impl<'w, N: Name> RootRead<N> for &'w CrateRootBuilder<N> {
     }
 
     fn extern_crate(self, name: N) -> Option<ItemKey> {
-        let at = self.extern_prelude.binary_search_by(|(n, _)| n.as_ref().cmp(name.as_ref())).ok()?;
+        let at =
+            self.extern_prelude.binary_search_by(|(n, _)| n.as_ref().cmp(name.as_ref())).ok()?;
         Some(self.extern_prelude[at].1)
     }
 
@@ -190,7 +208,8 @@ impl<'w, N: Name> RootRead<N> for &'w CrateRootBuilder<N> {
     }
 
     fn macro_export(self, name: N) -> Option<(ItemKey, MacroShapes)> {
-        let at = self.macro_exports.binary_search_by(|(n, _, _)| n.as_ref().cmp(name.as_ref())).ok()?;
+        let at =
+            self.macro_exports.binary_search_by(|(n, _, _)| n.as_ref().cmp(name.as_ref())).ok()?;
         let (_, key, shapes) = self.macro_exports[at];
         Some((key, shapes))
     }

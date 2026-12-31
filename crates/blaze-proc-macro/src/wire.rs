@@ -32,10 +32,16 @@ pub enum Malformed {
 impl core::fmt::Display for Malformed {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Malformed::Short(what) => write!(f, "a request cut short in {what}, which the pinned bridge never sends"),
+            Malformed::Short(what) => {
+                write!(f, "a request cut short in {what}, which the pinned bridge never sends")
+            }
             Malformed::Field { what, cause } => write!(f, "{what} {cause}"),
-            Malformed::CountOffset { at, len } => write!(f, "no eight-byte count at byte {at} in a {len}-byte reply"),
-            Malformed::Tag(what, value) => write!(f, "{what} {value}, which the server does not support"),
+            Malformed::CountOffset { at, len } => {
+                write!(f, "no eight-byte count at byte {at} in a {len}-byte reply")
+            }
+            Malformed::Tag(what, value) => {
+                write!(f, "{what} {value}, which the server does not support")
+            }
             Malformed::ForcedKeyword => f.write_str("a forced keyword in a macro identifier"),
             Malformed::ZeroHandle => f.write_str("the handle 0, which no handle is"),
             Malformed::NotUtf8 => f.write_str("a string that is not UTF-8"),
@@ -123,7 +129,10 @@ impl Writer<'_> {
     /// counts is written.
     pub(crate) fn set_usize(&mut self, at: usize, value: u64) -> Result<(), Malformed> {
         let len = self.out.len();
-        let slot = self.out.get_mut(at..).and_then(|tail| tail.get_mut(..8))
+        let slot = self
+            .out
+            .get_mut(at..)
+            .and_then(|tail| tail.get_mut(..8))
             .ok_or(Malformed::CountOffset { at, len })?;
         slot.copy_from_slice(&value.to_le_bytes());
         Ok(())
@@ -167,7 +176,7 @@ impl Writer<'_> {
 
 #[cfg(test)]
 mod tests {
-use super::{Bound, Reader, Writer};
+    use super::{Bound, Reader, Writer};
     #[test]
     fn what_is_written_is_read_back_in_the_bridges_encoding() {
         let mut out = Vec::new();

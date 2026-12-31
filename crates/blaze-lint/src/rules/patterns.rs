@@ -22,19 +22,30 @@ pub(super) fn prefixed_block_open(view: &View<'_, '_>, at: usize) -> Option<usiz
 }
 
 /// Visit each pattern and its exclusive arm end, including any guard in the scope.
-pub(super) fn each_arm(view: &View<'_, '_>, at: usize, to: usize, visit: impl FnMut(usize, usize, usize)) {
+pub(super) fn each_arm(
+    view: &View<'_, '_>,
+    at: usize,
+    to: usize,
+    visit: impl FnMut(usize, usize, usize),
+) {
     let open = if view.match_receiver_end(at).is_some() {
         at + 1
     } else {
         // In `match x.match { ... } { ... }` only the second group belongs to us.
-        let Some(body) = find_loop_body_open(view, at + 1).filter(|&body| body < to) else { return };
+        let Some(body) = find_loop_body_open(view, at + 1).filter(|&body| body < to) else {
+            return;
+        };
         body
     };
     each_arm_at_open(view, open, visit);
 }
 
 /// Visit arms from the opening brace, excluding guards from each pattern.
-pub(crate) fn each_arm_at_open(view: &View<'_, '_>, open: usize, mut visit: impl FnMut(usize, usize, usize)) {
+pub(crate) fn each_arm_at_open(
+    view: &View<'_, '_>,
+    open: usize,
+    mut visit: impl FnMut(usize, usize, usize),
+) {
     let Some(close) = view.closing(open) else { return };
     let mut k = open + 1;
     // Bounded: each turn passes one arm (its pattern, then its body).
@@ -55,11 +66,14 @@ pub(crate) fn each_arm_at_open(view: &View<'_, '_>, open: usize, mut visit: impl
         let pattern_end = find_word(view, k, arrow, "if").unwrap_or(arrow);
         // The body: a block (then an optional `,`) or an expression to the top-level `,`.
         let mut body = arrow + 2;
-        if view.kind(body) == Some(K::Life) && view.punct(body + 1, b':') && !view.colons(body + 1) {
+        if view.kind(body) == Some(K::Life) && view.punct(body + 1, b':') && !view.colons(body + 1)
+        {
             body += 2;
         }
         let mut b = prefixed_block_open(view, body).unwrap_or(body);
-        if view.punct(b, b'{') || matches!(view.ident(b), Some("if" | "match" | "loop" | "while" | "for")) {
+        if view.punct(b, b'{')
+            || matches!(view.ident(b), Some("if" | "match" | "loop" | "while" | "for"))
+        {
             // Each `else if` continues the same arm. Jump over its entire header and block.
             while b < close {
                 let open = if view.punct(b, b'{') {
@@ -84,7 +98,9 @@ pub(crate) fn each_arm_at_open(view: &View<'_, '_>, open: usize, mut visit: impl
                     let Some(inner) = view.closing(b) else { return };
                     b = inner;
                 } else if view.colons(b) && view.punct(b + 2, b'<') {
-                    let Some(inner) = super::scope_track::matching_angle_close(view, b + 2) else { return };
+                    let Some(inner) = super::scope_track::matching_angle_close(view, b + 2) else {
+                        return;
+                    };
                     b = inner;
                 } else if let Some(body) = super::closure_expression_start(view, b, close) {
                     b = body - 1;
@@ -100,19 +116,39 @@ pub(crate) fn each_arm_at_open(view: &View<'_, '_>, open: usize, mut visit: impl
     }
 }
 
-
-
 /// Include raw and uppercase names when an uncertain binding must withhold an edit.
-pub(super) fn each_pattern_name(view: &View<'_, '_>, from: usize, to: usize, mut found: impl FnMut(usize)) {
+pub(super) fn each_pattern_name(
+    view: &View<'_, '_>,
+    from: usize,
+    to: usize,
+    mut found: impl FnMut(usize),
+) {
     for k in from..to {
         if view.tok(k).is_some_and(|tok| tok.in_attr()) {
             continue;
         }
         let Some(word) = view.path_ident(k) else { continue };
         let keyword = !view.str_at(k).starts_with("r#")
-            && matches!(word, "mut" | "ref" | "box" | "_" | "true" | "false" | "in" | "if" | "let" | "self" | "crate" | "super");
+            && matches!(
+                word,
+                "mut"
+                    | "ref"
+                    | "box"
+                    | "_"
+                    | "true"
+                    | "false"
+                    | "in"
+                    | "if"
+                    | "let"
+                    | "self"
+                    | "crate"
+                    | "super"
+            );
         let head = k + 1 < to
-            && (view.punct(k + 1, b'(') || view.punct(k + 1, b'{') || view.punct(k + 1, b'!') || view.colons(k + 1));
+            && (view.punct(k + 1, b'(')
+                || view.punct(k + 1, b'{')
+                || view.punct(k + 1, b'!')
+                || view.colons(k + 1));
         let segment = k > from && view.colons(k.wrapping_sub(2)) && view.touching(k - 1);
         let field = k + 1 < to && view.punct(k + 1, b':') && !view.colons(k + 1);
         if !keyword && !head && !segment && !field {
@@ -122,7 +158,12 @@ pub(super) fn each_pattern_name(view: &View<'_, '_>, from: usize, to: usize, mut
 }
 
 /// Each top-level comma-separated part of `from..to` (a parameter, a generic, a bound).
-pub(super) fn each_part(view: &View<'_, '_>, from: usize, to: usize, mut part: impl FnMut(usize, usize)) {
+pub(super) fn each_part(
+    view: &View<'_, '_>,
+    from: usize,
+    to: usize,
+    mut part: impl FnMut(usize, usize),
+) {
     let mut start = from;
     let mut k = from;
     let mut angle = 0usize;
@@ -130,7 +171,10 @@ pub(super) fn each_part(view: &View<'_, '_>, from: usize, to: usize, mut part: i
     while k < to {
         if view.punct(k, b'<') {
             angle += 1;
-        } else if view.punct(k, b'>') && !view.after_pipe(k + 1) && !view.punct(k.wrapping_sub(1), b'-') {
+        } else if view.punct(k, b'>')
+            && !view.after_pipe(k + 1)
+            && !view.punct(k.wrapping_sub(1), b'-')
+        {
             angle = angle.saturating_sub(1);
         } else if view.punct(k, b',') && angle == 0 {
             if start < k {
@@ -185,4 +229,3 @@ fn find_word(view: &View<'_, '_>, from: usize, to: usize, word: &str) -> Option<
     }
     None
 }
-

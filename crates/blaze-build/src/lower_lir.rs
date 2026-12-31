@@ -1,23 +1,25 @@
 //! Lower checked Rust AIR to verified, target-layout LIR.
 
-
 use crate::layout::{PtrBytes, TargetLayout};
-use blaze_typeck::typed_body::{
-    AggregateKind, AirTy, AsmArch, BinOp, Block as AirBlock, BlockKind as AirBlockKind, Callee, CalleeId,
-    CastKind, ConstId, ConstKind, Local, LocalKind, Operand, PlaceId, PortableTy, PortableTys, Proj, Range,
-    LoweringHints, LoweringView, Span, StmtKind, SuspendKind, UnOp, Unwind, Value, VerifiedLowering,
-};
+use alloc::collections::TryReserveError;
+use alloc::vec::Vec;
 use blaze_format::SpanRef;
 use blaze_lir::builder::{FuncSink, LirSink, MemAttrs, Param, Sink, To, Variadic};
 use blaze_lir::coroutine::{self, OwnedLayout, Panics, Region, Shape, SlotName, StateLayout};
 use blaze_lir::coroutine_machine::{self, MachineShape};
-use blaze_lir::func::{Conv, Ext, FnAttrs, LirTablesView, ParamKind, RefId, RefKind, SigId, SlotId, SlotKind};
-use blaze_lir::{
-    Block, BlockKind, BuildError, Builder, Flags, FloatCond, IntCond, Op, Ty, Value as Ssa, Verified,
-    VerifiedFunc, VerifyError, View,
+use blaze_lir::func::{
+    Conv, Ext, FnAttrs, LirTablesView, ParamKind, RefId, RefKind, SigId, SlotId, SlotKind,
 };
-use alloc::vec::Vec;
-use alloc::collections::TryReserveError;
+use blaze_lir::{
+    Block, BlockKind, BuildError, Builder, Flags, FloatCond, IntCond, Op, Ty, Value as Ssa,
+    Verified, VerifiedFunc, VerifyError, View,
+};
+use blaze_typeck::typed_body::{
+    AggregateKind, AirTy, AsmArch, BinOp, Block as AirBlock, BlockKind as AirBlockKind, Callee,
+    CalleeId, CastKind, ConstId, ConstKind, Local, LocalKind, LoweringHints, LoweringView, Operand,
+    PlaceId, PortableTy, PortableTys, Proj, Range, Span, StmtKind, SuspendKind, UnOp, Unwind,
+    Value, VerifiedLowering,
+};
 
 /// Exact bit placement of a field inside a bit-packed struct (`#[repr(packed)]` / `#[repr(wire)]`
 /// with arbitrary bit-width integer fields).
@@ -79,7 +81,12 @@ impl FieldLayout {
     /// Bit-packed field at exact LSB-first `bit_offset` and `bit_width`.
     #[cfg(test)]
     #[inline]
-    pub const fn bitfield(ty: Option<AirTy>, bit_offset: u32, bit_width: u16, signed: bool) -> Self {
+    pub const fn bitfield(
+        ty: Option<AirTy>,
+        bit_offset: u32,
+        bit_width: u16,
+        signed: bool,
+    ) -> Self {
         Self {
             ty,
             offset: ((bit_offset / 8) as u64),
@@ -90,7 +97,10 @@ impl FieldLayout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnumTag<'a> {
-    Single { variant: u32, discriminant: u128 },
+    Single {
+        variant: u32,
+        discriminant: u128,
+    },
     Explicit {
         offset: u64,
         ty: Ty,
@@ -122,14 +132,23 @@ pub struct EnumLayout<'a> {
 pub enum LayoutKind<'a> {
     Scalar(Ty),
     WidePointer(Ty),
-    Unsized { metadata: Ty },
+    Unsized {
+        metadata: Ty,
+    },
     Aggregate,
-    Array { count: u64 },
+    Array {
+        count: u64,
+    },
     Enum(EnumLayout<'a>),
     /// Enum variant fields in a flat caller-owned table.
-    FlatEnum { tag: EnumTag<'a>, variants: &'a [core::ops::Range<usize>] },
+    FlatEnum {
+        tag: EnumTag<'a>,
+        variants: &'a [core::ops::Range<usize>],
+    },
     /// The entry pointer and captures have independently specified offsets.
-    Closure { entry_offset: u64 },
+    Closure {
+        entry_offset: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,7 +180,9 @@ impl<'a> TypeLayout<'a> {
             LayoutKind::FlatEnum { tag: EnumTag::Single { variant, .. }, .. } => {
                 (index == variant).then_some(self.fields)
             }
-            LayoutKind::FlatEnum { variants, .. } => self.fields.get(variants.get(index as usize)?.clone()),
+            LayoutKind::FlatEnum { variants, .. } => {
+                self.fields.get(variants.get(index as usize)?.clone())
+            }
             LayoutKind::Scalar(_)
             | LayoutKind::WidePointer(_)
             | LayoutKind::Unsized { .. }
@@ -245,10 +266,8 @@ impl UnionStageBLayout {
 
         if count == 1 {
             let mask = max_payload_align - 1;
-            let size = max_payload_size
-                .checked_add(mask)
-                .ok_or(StageBError::Layout { ty })?
-                & !mask;
+            let size =
+                max_payload_size.checked_add(mask).ok_or(StageBError::Layout { ty })? & !mask;
             fields.push(FieldLayout::byte(Some(member_ids[0]), 0));
             return Ok(Self {
                 size,
@@ -275,7 +294,8 @@ impl UnionStageBLayout {
             payload_offset.checked_add(max_payload_size).ok_or(StageBError::Layout { ty })?
         };
         let align_mask = align - 1;
-        let size = raw_size.checked_add(align_mask).ok_or(StageBError::Layout { ty })? & !align_mask;
+        let size =
+            raw_size.checked_add(align_mask).ok_or(StageBError::Layout { ty })? & !align_mask;
 
         for (index, &member) in member_ids.iter().enumerate() {
             fields.push(FieldLayout::byte(Some(member), payload_offset));
@@ -347,11 +367,8 @@ impl UnionStageBLayout {
             });
         }
 
-        let (size, align, tag_ty) = if variant_count <= 256 {
-            (1u64, 1u64, Ty::I8)
-        } else {
-            (2u64, 2u64, Ty::I16)
-        };
+        let (size, align, tag_ty) =
+            if variant_count <= 256 { (1u64, 1u64, Ty::I8) } else { (2u64, 2u64, Ty::I16) };
         for index in 0..variant_count {
             variants.push(0..0);
             let Ok(disc) = u128::try_from(index) else {
@@ -469,9 +486,17 @@ pub enum WitnessPlan {
         conv: Conv,
     },
     /// An erased entry reads the method through its hidden witness parameter.
-    ErasedMethod { method_offset: u32, conv: Conv },
-    Dynamic { method_offset: i32, by_value: bool },
-    Indirect { conv: Conv },
+    ErasedMethod {
+        method_offset: u32,
+        conv: Conv,
+    },
+    Dynamic {
+        method_offset: i32,
+        by_value: bool,
+    },
+    Indirect {
+        conv: Conv,
+    },
     Unavailable,
 }
 
@@ -602,14 +627,21 @@ pub struct StageBIntrinsic<'a> {
 impl StageBIntrinsic<'_> {
     /// Catch an unwind from the try callback before it reaches the enclosing AIR body.
     pub fn catch_unwind<S: Sink>(
-        &self, builder: &mut Builder<S>, unwind: bool, result: Ty,
+        &self,
+        builder: &mut Builder<S>,
+        unwind: bool,
+        result: Ty,
     ) -> Result<IntrinsicResult, StageBError> {
         let error = || StageBError::Unsupported {
             statement: self.statement,
             operation: "catch_unwind requires three thin pointers",
         };
-        let [(_, IntrinsicValue::Scalar(try_fn)), (_, IntrinsicValue::Scalar(data)),
-            (_, IntrinsicValue::Scalar(catch_fn))] = *self.inputs else {
+        let [
+            (_, IntrinsicValue::Scalar(try_fn)),
+            (_, IntrinsicValue::Scalar(data)),
+            (_, IntrinsicValue::Scalar(catch_fn)),
+        ] = *self.inputs
+        else {
             return Err(error());
         };
         if [try_fn, data, catch_fn].iter().any(|&value| builder.ty(value) != Ty::PTR) {
@@ -674,7 +706,9 @@ impl CallPass {
                     facts: blaze_lir::builder::Facts { size, align, ..ptr.facts },
                     ..ptr
                 },
-                none, none, none,
+                none,
+                none,
+                none,
             ],
             Self::Scalar { ty, ext, .. } => [Param { ext, ..Param::of(ty) }, none, none, none],
             Self::Wide(metadata) => [ptr, Param::of(metadata), none, none],
@@ -682,8 +716,12 @@ impl CallPass {
             Self::Pair { first, second, .. } => [Param::of(first), Param::of(second), none, none],
             Self::Hfa { ty, count, .. } => {
                 let p = Param::of(ty);
-                [p, if count >= 2 { p } else { none },
-                    if count >= 3 { p } else { none }, if count >= 4 { p } else { none }]
+                [
+                    p,
+                    if count >= 2 { p } else { none },
+                    if count >= 3 { p } else { none },
+                    if count >= 4 { p } else { none },
+                ]
             }
         }
     }
@@ -707,9 +745,15 @@ impl CallPass {
         [0u16, 1, 2, 3].map(|i| match self {
             Self::Wide(_) => (i * u16::from(pointer_bytes), None),
             Self::Word(bytes) => (0, Some(bytes)),
-            Self::Pair { second_offset, last_bytes, .. } if i == 1 => (u16::from(second_offset), last_bytes),
+            Self::Pair { second_offset, last_bytes, .. } if i == 1 => {
+                (u16::from(second_offset), last_bytes)
+            }
             Self::Hfa { stride, .. } => (i * u16::from(stride), None),
-            Self::Ignore | Self::Scalar { .. } | Self::Indirect | Self::Memory { .. } | Self::Pair { .. } => (0, None),
+            Self::Ignore
+            | Self::Scalar { .. }
+            | Self::Indirect
+            | Self::Memory { .. }
+            | Self::Pair { .. } => (0, None),
         })
     }
 }
@@ -778,7 +822,9 @@ impl CAbiRegisters {
             }
             CallPass::Hfa { ty, .. } if self.fpr == 8 && ty.bits(ptr_bits) >= 64 => {}
             CallPass::Hfa { count, .. } if count <= 8 - self.fpr => self.fpr += count,
-            CallPass::Hfa { .. } => return Err("C homogeneous float argument crosses the register boundary"),
+            CallPass::Hfa { .. } => {
+                return Err("C homogeneous float argument crosses the register boundary");
+            }
         }
         Ok(CAbiGprAction::Direct)
     }
@@ -823,7 +869,11 @@ pub trait StageBLowerCx {
 
     /// Query one field without requiring a directory of its siblings.
     fn field_at(
-        &mut self, ty: AirTy, variant: Option<u32>, index: u32, tys: &PortableTys,
+        &mut self,
+        ty: AirTy,
+        variant: Option<u32>,
+        index: u32,
+        tys: &PortableTys,
     ) -> Result<Option<FieldAt>, StageBError> {
         let layout = self.layout_of(ty, tys)?;
         let fields = if layout.enum_tag().is_some() {
@@ -832,12 +882,19 @@ pub trait StageBLowerCx {
         } else {
             layout.fields
         };
-        Ok(fields.get(index as usize).copied().map(|field| FieldAt { field, container_size: layout.size }))
+        Ok(fields
+            .get(index as usize)
+            .copied()
+            .map(|field| FieldAt { field, container_size: layout.size }))
     }
 
     /// Return the sole present variant index when `ty` is a single-variant enum, without
     /// enumerating any fields.
-    fn single_enum_variant(&mut self, ty: AirTy, tys: &PortableTys) -> Result<Option<u32>, StageBError> {
+    fn single_enum_variant(
+        &mut self,
+        ty: AirTy,
+        tys: &PortableTys,
+    ) -> Result<Option<u32>, StageBError> {
         Ok(match self.layout_of(ty, tys)?.enum_tag() {
             Some(EnumTag::Single { variant, .. }) => Some(variant),
             Some(EnumTag::Explicit { .. } | EnumTag::Niche { .. }) | None => None,
@@ -845,19 +902,29 @@ pub trait StageBLowerCx {
     }
 
     /// Storage representation without the aggregate's field directory.
-    fn storage_layout(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+    fn storage_layout(
+        &mut self,
+        ty: AirTy,
+        tys: &PortableTys,
+    ) -> Result<TypeLayout<'_>, StageBError> {
         self.layout_of(ty, tys)
     }
     fn box_pointer_offset(&mut self, ty: AirTy) -> Result<u64, StageBError> {
         Err(StageBError::Layout { ty })
     }
 
-    fn dynamic_receiver_plan(&mut self, _ty: AirTy) -> Result<DynamicReceiverPlan<'_>, StageBError> {
+    fn dynamic_receiver_plan(
+        &mut self,
+        _ty: AirTy,
+    ) -> Result<DynamicReceiverPlan<'_>, StageBError> {
         Ok(DynamicReceiverPlan { wide_pointer_offset: 0, indirect: None, copies: &[] })
     }
 
     fn dyn_tail_offset<S: Sink>(
-        &mut self, _builder: &mut Builder<S>, ty: AirTy, _vtable: Ssa,
+        &mut self,
+        _builder: &mut Builder<S>,
+        ty: AirTy,
+        _vtable: Ssa,
     ) -> Result<Ssa, StageBError> {
         Err(StageBError::Layout { ty })
     }
@@ -873,7 +940,12 @@ pub trait StageBLowerCx {
         Ok(CallAbi::rust(conv))
     }
 
-    fn call_pass(&mut self, ty: AirTy, tys: &PortableTys, _abi: CallAbi) -> Result<CallPass, StageBError> {
+    fn call_pass(
+        &mut self,
+        ty: AirTy,
+        tys: &PortableTys,
+        _abi: CallAbi,
+    ) -> Result<CallPass, StageBError> {
         let layout = self.layout_of(ty, tys)?;
         match layout.kind {
             LayoutKind::Unsized { .. } => Err(StageBError::Layout { ty }),
@@ -883,7 +955,11 @@ pub trait StageBLowerCx {
             | LayoutKind::Array { .. }
             | LayoutKind::Enum(_)
             | LayoutKind::FlatEnum { .. }
-            | LayoutKind::Closure { .. } if layout.size == 0 => Ok(CallPass::Ignore),
+            | LayoutKind::Closure { .. }
+                if layout.size == 0 =>
+            {
+                Ok(CallPass::Ignore)
+            }
             LayoutKind::Scalar(ty) => Ok(CallPass::Scalar { ty, ext: Ext::None, aggregate: false }),
             LayoutKind::WidePointer(metadata) => Ok(CallPass::Wide(metadata)),
             LayoutKind::Aggregate
@@ -955,7 +1031,9 @@ pub trait StageBLowerCx {
     }
 
     fn untouched_drop_call(
-        &mut self, ty: AirTy, _: DropProjection,
+        &mut self,
+        ty: AirTy,
+        _: DropProjection,
     ) -> Result<Option<BoxDropCall>, StageBError> {
         Err(StageBError::MissingDropTarget { ty })
     }
@@ -1010,7 +1088,10 @@ pub trait StageBLowerCx {
         _builder: &mut Builder<S>,
         request: StageBIntrinsic<'_>,
     ) -> Result<IntrinsicResult, StageBError> {
-        Err(StageBError::Unsupported { statement: request.statement, operation: "intrinsic emission" })
+        Err(StageBError::Unsupported {
+            statement: request.statement,
+            operation: "intrinsic emission",
+        })
     }
 
     /// Initialize the entry's trailing VaList, which has no ABI parameter of its own.
@@ -1040,20 +1121,54 @@ pub struct StageBStats {
 
 #[derive(Debug)]
 pub enum StageBError {
-    MissingScalarConstant { constant: ConstId },
-    MissingConstantData { constant: ConstId },
-    MissingDropState { statement: u32 },
-    MissingDropTarget { ty: AirTy },
-    Layout { ty: AirTy },
-    Place { place: PlaceId },
+    MissingScalarConstant {
+        constant: ConstId,
+    },
+    MissingConstantData {
+        constant: ConstId,
+    },
+    MissingDropState {
+        statement: u32,
+    },
+    MissingDropTarget {
+        ty: AirTy,
+    },
+    Layout {
+        ty: AirTy,
+    },
+    Place {
+        place: PlaceId,
+    },
     /// Attempted to form a direct byte-aligned reference/address to a bit-packed field.
-    UnalignedBitfieldRef { place: PlaceId },
-    TailCallResultAbi { statement: u32, caller: CallPass, callee: CallPass },
-    Unsupported { statement: u32, operation: &'static str },
-    Allocation { statement: u32, operation: &'static str, cause: TryReserveError },
-    LayoutAllocation { ty: AirTy, cause: TryReserveError },
-    InvalidUtf8 { statement: u32, operation: &'static str, cause: core::str::Utf8Error },
-    Witness { callee: CalleeId },
+    UnalignedBitfieldRef {
+        place: PlaceId,
+    },
+    TailCallResultAbi {
+        statement: u32,
+        caller: CallPass,
+        callee: CallPass,
+    },
+    Unsupported {
+        statement: u32,
+        operation: &'static str,
+    },
+    Allocation {
+        statement: u32,
+        operation: &'static str,
+        cause: TryReserveError,
+    },
+    LayoutAllocation {
+        ty: AirTy,
+        cause: TryReserveError,
+    },
+    InvalidUtf8 {
+        statement: u32,
+        operation: &'static str,
+        cause: core::str::Utf8Error,
+    },
+    Witness {
+        callee: CalleeId,
+    },
     Coroutine(coroutine::CoroutineError),
     Machine(coroutine_machine::MachineError),
     CoroutineLayout,
@@ -1062,7 +1177,10 @@ pub enum StageBError {
 }
 
 impl StageBError {
-    fn allocation(statement: u32, operation: &'static str) -> impl Fn(TryReserveError) -> Self + Copy {
+    fn allocation(
+        statement: u32,
+        operation: &'static str,
+    ) -> impl Fn(TryReserveError) -> Self + Copy {
         move |cause| Self::Allocation { statement, operation, cause }
     }
 }
@@ -1082,11 +1200,17 @@ impl core::error::Error for StageBError {
             Self::Machine(cause) => Some(cause),
             Self::Build(cause) => Some(cause),
             Self::Verify(cause) => Some(cause),
-            Self::MissingScalarConstant { .. } | Self::MissingConstantData { .. }
-            | Self::MissingDropState { .. } | Self::MissingDropTarget { .. }
-            | Self::Layout { .. } | Self::Place { .. } | Self::UnalignedBitfieldRef { .. }
-            | Self::TailCallResultAbi { .. } | Self::Unsupported { .. }
-            | Self::Witness { .. } | Self::CoroutineLayout => None,
+            Self::MissingScalarConstant { .. }
+            | Self::MissingConstantData { .. }
+            | Self::MissingDropState { .. }
+            | Self::MissingDropTarget { .. }
+            | Self::Layout { .. }
+            | Self::Place { .. }
+            | Self::UnalignedBitfieldRef { .. }
+            | Self::TailCallResultAbi { .. }
+            | Self::Unsupported { .. }
+            | Self::Witness { .. }
+            | Self::CoroutineLayout => None,
         }
     }
 }
@@ -1169,7 +1293,8 @@ impl BlockLiveness<'_> {
         if self.words == 0 {
             return Ok(());
         }
-        let row = block.checked_mul(self.words)
+        let row = block
+            .checked_mul(self.words)
             .and_then(|base| self.live_in.get(base..))
             .and_then(|tail| tail.get(..self.words))
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA block" })?;
@@ -1179,7 +1304,9 @@ impl BlockLiveness<'_> {
                 let bit = word.trailing_zeros() as usize;
                 word &= word - 1;
                 let ssa_idx = w_idx * 64 + bit;
-                let local = self.ssa_locals.get(ssa_idx)
+                let local = self
+                    .ssa_locals
+                    .get(ssa_idx)
                     .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })?;
                 visit((*local) as usize)?;
             }
@@ -1226,16 +1353,25 @@ enum DropBlock {
 // continuation reached only by a skipped drop can use its predecessor's
 // SSA values directly, even when AIR block numbers are out of order.
 fn blocks_after_elision(
-    view: LoweringView<'_>, skipped: &[bool], affected: &[Range], plan: Option<CoroutinePlan>,
+    view: LoweringView<'_>,
+    skipped: &[bool],
+    affected: &[Range],
+    plan: Option<CoroutinePlan>,
 ) -> Result<Vec<DropBlock>, StageBError> {
     let allocation = StageBError::allocation(0, "drop cleanup reachability");
-    let mut seen = crate::reserve::filled(DropBlock::Unreachable, view.blocks.len()).map_err(allocation)?;
+    let mut seen =
+        crate::reserve::filled(DropBlock::Unreachable, view.blocks.len()).map_err(allocation)?;
     let mut pending = crate::reserve::exact(view.blocks.len()).map_err(allocation)?;
     let mut invalid = false;
     let mut visit = |target: u32, fold: bool, pending: &mut Vec<usize>| {
         if let Some(mark) = seen.get_mut(target as usize) {
             if *mark == DropBlock::Unreachable {
-                *mark = if fold && view.blocks.get(target as usize).map_or(false, |b| b.kind == AirBlockKind::Normal) {
+                *mark = if fold
+                    && view
+                        .blocks
+                        .get(target as usize)
+                        .map_or(false, |b| b.kind == AirBlockKind::Normal)
+                {
                     DropBlock::Inline
                 } else {
                     DropBlock::Separate
@@ -1250,14 +1386,19 @@ fn blocks_after_elision(
     };
     visit(0, false, &mut pending);
     if let Some(plan) = plan {
-        for root in [Some(plan.unresumed), plan.panic_returned, plan.panic_panicked].into_iter().flatten() {
+        for root in
+            [Some(plan.unresumed), plan.panic_returned, plan.panic_panicked].into_iter().flatten()
+        {
             visit(root.0, false, &mut pending);
         }
     }
     while let Some(index) = pending.pop() {
         let block = view.blocks.get(index).ok_or(StageBError::CoroutineLayout)?;
-        let fold = block.stmts.end.checked_sub(1).and_then(|last| skipped.get(last as usize)) == Some(&true);
-        for_each_air_block_succ(view, block.stmts, skipped, |target, _| visit(target, fold, &mut pending));
+        let fold = block.stmts.end.checked_sub(1).and_then(|last| skipped.get(last as usize))
+            == Some(&true);
+        for_each_air_block_succ(view, block.stmts, skipped, |target, _| {
+            visit(target, fold, &mut pending)
+        });
     }
     if invalid {
         return Err(StageBError::Unsupported { statement: 0, operation: "drop cleanup successor" });
@@ -1282,17 +1423,22 @@ fn blocks_after_elision(
             }
             let block = view.blocks.get(current).ok_or_else(error)?;
             let stmts = block.stmts;
-            if current == 0 || block.kind != AirBlockKind::Normal
+            if current == 0
+                || block.kind != AirBlockKind::Normal
                 || stmts.end.checked_sub(stmts.start) != Some(1)
                 || skipped.get(stmts.start as usize) != Some(&true)
                 || plan.map_or(false, |p| {
                     [Some(p.unresumed), p.panic_returned, p.panic_panicked]
-                        .into_iter().flatten().any(|root| root.index() == current)
+                        .into_iter()
+                        .flatten()
+                        .any(|root| root.index() == current)
                 })
             {
                 break current;
             }
-            let StmtKind::DropWith { place, next, .. } = view.statement_at(stmts.start as usize).kind else {
+            let StmtKind::DropWith { place, next, .. } =
+                view.statement_at(stmts.start as usize).kind
+            else {
                 return Err(error());
             };
             // Redirecting this edge would bypass the flag stores on the drop path.
@@ -1330,12 +1476,14 @@ fn compute_block_liveness(
     let allocation = StageBError::allocation(0, "SSA liveness allocation");
     let mut local_to_ssa = crate::reserve::filled(NO_SSA, view.locals.len()).map_err(allocation)?;
     for (ssa_idx, &local_idx) in ssa_locals.iter().enumerate() {
-        let slot = local_to_ssa.get_mut(local_idx as usize)
+        let slot = local_to_ssa
+            .get_mut(local_idx as usize)
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })?;
         *slot = u32::try_from(ssa_idx)
             .map_err(|_| StageBError::Unsupported { statement: 0, operation: "SSA index" })?;
     }
-    let total_words = num_blocks.checked_mul(words)
+    let total_words = num_blocks
+        .checked_mul(words)
         .filter(|&n| n <= (usize::MAX >> 1) / core::mem::size_of::<u64>())
         .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA bitset size" })?;
     let mut use_bits = crate::reserve::filled(0u64, total_words).map_err(allocation)?;
@@ -1345,19 +1493,30 @@ fn compute_block_liveness(
     #[inline]
     fn bit_word(bits: &mut [u64], base: usize, ssa_idx: u32) -> Result<&mut u64, StageBError> {
         let i = ssa_idx as usize;
-        base.checked_add(i >> 6).and_then(|index| bits.get_mut(index))
+        base.checked_add(i >> 6)
+            .and_then(|index| bits.get_mut(index))
             .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA bitset word" })
     }
 
-    let row_of = |place: PlaceId| view.places.get(place.index()).ok_or(StageBError::Place { place });
-    let ssa_of = |local: Local| local_to_ssa.get(local.index()).copied()
-        .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" });
-    let operands_of = |range: Range| view.operands.get(range.range())
-        .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA operands" });
+    let row_of =
+        |place: PlaceId| view.places.get(place.index()).ok_or(StageBError::Place { place });
+    let ssa_of = |local: Local| {
+        local_to_ssa
+            .get(local.index())
+            .copied()
+            .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA local" })
+    };
+    let operands_of = |range: Range| {
+        view.operands
+            .get(range.range())
+            .ok_or(StageBError::Unsupported { statement: 0, operation: "SSA operands" })
+    };
     for (b, block) in view.blocks.iter().copied().enumerate() {
         let base = b * words;
-        let kill = resume_kill.get_mut(b)
-            .ok_or(StageBError::Unsupported { statement: block.stmts.start, operation: "SSA resume block" })?;
+        let kill = resume_kill.get_mut(b).ok_or(StageBError::Unsupported {
+            statement: block.stmts.start,
+            operation: "SSA resume block",
+        })?;
         let mark_use_local = |local: Local, use_bits: &mut [u64]| -> Result<(), StageBError> {
             let ssa = ssa_of(local)?;
             if ssa != NO_SSA {
@@ -1396,11 +1555,13 @@ fn compute_block_liveness(
             Operand::Const(_) => Ok(()),
         };
         let mark_use_callee = |callee: CalleeId, use_bits: &mut [u64]| {
-            let row = view.callees.get(callee.index()).copied()
-                .ok_or(StageBError::Witness { callee })?;
+            let row =
+                view.callees.get(callee.index()).copied().ok_or(StageBError::Witness { callee })?;
             match row {
                 Callee::FnItem { .. } | Callee::Method { .. } | Callee::Intrinsic { .. } => Ok(()),
-                Callee::Value(op) | Callee::WitnessMethod { witness: op, .. } => mark_use_operand(op, use_bits),
+                Callee::Value(op) | Callee::WitnessMethod { witness: op, .. } => {
+                    mark_use_operand(op, use_bits)
+                }
             }
         };
         let mark_use_value = |value: Value, use_bits: &mut [u64]| match value {
@@ -1421,11 +1582,17 @@ fn compute_block_liveness(
                 }
                 Ok(())
             }
-            Value::SizeOf(_) | Value::AlignOf(_) | Value::ThreadLocalAddr(_) | Value::OffsetOf { .. } => Ok(()),
+            Value::SizeOf(_)
+            | Value::AlignOf(_)
+            | Value::ThreadLocalAddr(_)
+            | Value::OffsetOf { .. } => Ok(()),
         };
 
         if (block.stmts.end as usize) > view.stmt_len() || block.stmts.start > block.stmts.end {
-            return Err(StageBError::Unsupported { statement: block.stmts.start, operation: "SSA statements" });
+            return Err(StageBError::Unsupported {
+                statement: block.stmts.start,
+                operation: "SSA statements",
+            });
         }
         for stmt_idx in block.stmts.range().rev() {
             match executable_stmt(view.statement_at(stmt_idx).kind, stmt_idx, skipped) {
@@ -1450,7 +1617,15 @@ fn compute_block_liveness(
                         mark_use_operand(op, use_bits.as_mut_slice())?;
                     }
                 }
-                StmtKind::CallPoly { callee, witness_args, using_args, args, dest, next, unwind } => {
+                StmtKind::CallPoly {
+                    callee,
+                    witness_args,
+                    using_args,
+                    args,
+                    dest,
+                    next,
+                    unwind,
+                } => {
                     if let Some(dest) = dest {
                         if next.is_some() {
                             if matches!(unwind, Unwind::Cleanup(_)) {
@@ -1464,7 +1639,11 @@ fn compute_block_liveness(
                                     mark_use_place(dest, use_bits.as_mut_slice())?;
                                 }
                             } else {
-                                mark_dest_write(dest, use_bits.as_mut_slice(), def_bits.as_mut_slice())?;
+                                mark_dest_write(
+                                    dest,
+                                    use_bits.as_mut_slice(),
+                                    def_bits.as_mut_slice(),
+                                )?;
                             }
                         } else if row_of(dest)?.parent.is_some() {
                             mark_use_place(dest, use_bits.as_mut_slice())?;
@@ -1501,7 +1680,11 @@ fn compute_block_liveness(
                                     mark_use_place(dest, use_bits.as_mut_slice())?;
                                 }
                             } else {
-                                mark_dest_write(dest, use_bits.as_mut_slice(), def_bits.as_mut_slice())?;
+                                mark_dest_write(
+                                    dest,
+                                    use_bits.as_mut_slice(),
+                                    def_bits.as_mut_slice(),
+                                )?;
                             }
                         } else if row_of(dest)?.parent.is_some() {
                             mark_use_place(dest, use_bits.as_mut_slice())?;
@@ -1514,8 +1697,12 @@ fn compute_block_liveness(
                 }
                 StmtKind::InlineAsm { operands, outputs, next, unwind, .. } => {
                     if next.is_some() {
-                        let outputs = view.asm_outputs.get(outputs.range())
-                            .ok_or(StageBError::Unsupported { statement: block.stmts.start, operation: "SSA outputs" })?;
+                        let outputs = view.asm_outputs.get(outputs.range()).ok_or(
+                            StageBError::Unsupported {
+                                statement: block.stmts.start,
+                                operation: "SSA outputs",
+                            },
+                        )?;
                         for &out in outputs.iter().rev() {
                             if let Some(dest) = out {
                                 if matches!(unwind, Unwind::Cleanup(_)) {
@@ -1523,7 +1710,11 @@ fn compute_block_liveness(
                                         mark_use_place(dest, use_bits.as_mut_slice())?;
                                     }
                                 } else {
-                                    mark_dest_write(dest, use_bits.as_mut_slice(), def_bits.as_mut_slice())?;
+                                    mark_dest_write(
+                                        dest,
+                                        use_bits.as_mut_slice(),
+                                        def_bits.as_mut_slice(),
+                                    )?;
                                 }
                             }
                         }
@@ -1532,20 +1723,28 @@ fn compute_block_liveness(
                         mark_use_operand(op, use_bits.as_mut_slice())?;
                     }
                 }
-                StmtKind::DropPlace { place, .. } => mark_use_place(place, use_bits.as_mut_slice())?,
+                StmtKind::DropPlace { place, .. } => {
+                    mark_use_place(place, use_bits.as_mut_slice())?
+                }
                 StmtKind::DropWith { place, ctx, .. } => {
                     mark_use_place(place, use_bits.as_mut_slice())?;
                     mark_use_local(ctx, use_bits.as_mut_slice())?;
                 }
-                StmtKind::SetDiscriminant { place, .. } => mark_use_place(place, use_bits.as_mut_slice())?,
+                StmtKind::SetDiscriminant { place, .. } => {
+                    mark_use_place(place, use_bits.as_mut_slice())?
+                }
                 StmtKind::SwitchInt { on, cases, .. } => {
                     if view.cases.get(cases.range()).is_none() {
-                        return Err(StageBError::Unsupported { statement: block.stmts.start, operation: "SSA cases" });
+                        return Err(StageBError::Unsupported {
+                            statement: block.stmts.start,
+                            operation: "SSA cases",
+                        });
                     }
                     mark_use_operand(on, use_bits.as_mut_slice())?;
                 }
-                StmtKind::Assume(on)
-                | StmtKind::RefineCheck { cond: on, .. } => mark_use_operand(on, use_bits.as_mut_slice())?,
+                StmtKind::Assume(on) | StmtKind::RefineCheck { cond: on, .. } => {
+                    mark_use_operand(on, use_bits.as_mut_slice())?
+                }
                 StmtKind::Assert { cond, msg, .. } => {
                     mark_use_operand(cond, use_bits.as_mut_slice())?;
                     for &op in operands_of(msg)? {
@@ -1588,12 +1787,14 @@ fn compute_block_liveness(
         }
     }
 
-    let offsets_len = num_blocks.checked_add(1)
+    let offsets_len = num_blocks
+        .checked_add(1)
         .ok_or(StageBError::Unsupported { statement: 0, operation: "predecessor count" })?;
     let mut pred_offsets = crate::reserve::filled(0u32, offsets_len).map_err(allocation)?;
     // Each offset is a prefix of the edge count. Bound both the u32 prefix
     // sum and the byte size of the eventual predecessor allocation.
-    let edge_limit = (u32::MAX as usize).min((usize::MAX >> 1) / core::mem::size_of::<(u32, u32)>());
+    let edge_limit =
+        (u32::MAX as usize).min((usize::MAX >> 1) / core::mem::size_of::<(u32, u32)>());
     let mut total_edges = 0usize;
     for block in view.blocks {
         let mut error = None;
@@ -1620,12 +1821,15 @@ fn compute_block_liveness(
     // A normal return defines its destination. An unwind edge from the same
     // statement carries the old value, so keep the kill on the edge.
     let mut pred_edges = crate::reserve::filled((0u32, NO_SSA), total_edges).map_err(allocation)?;
-    let edge_error = || StageBError::Unsupported { statement: 0, operation: "SSA predecessor edge" };
+    let edge_error =
+        || StageBError::Unsupported { statement: 0, operation: "SSA predecessor edge" };
     let starts = pred_offsets.get(..num_blocks).ok_or_else(edge_error)?;
     let mut cursor = crate::reserve::copied(starts).map_err(allocation)?;
     for (b, block) in view.blocks.iter().enumerate() {
-        let pred = u32::try_from(b)
-            .map_err(|_| StageBError::Unsupported { statement: 0, operation: "predecessor block" })?;
+        let pred = u32::try_from(b).map_err(|_| StageBError::Unsupported {
+            statement: 0,
+            operation: "predecessor block",
+        })?;
         let kill = *resume_kill.get(b).ok_or_else(edge_error)?;
         let mut error = None;
         for_each_air_block_succ(view, block.stmts, skipped, |succ, is_resume| {
@@ -1659,7 +1863,8 @@ fn compute_block_liveness(
     while let Some(index) = worklist.pop() {
         let block = index / words;
         let word = index % words;
-        let word_error = || StageBError::Unsupported { statement: 0, operation: "SSA worklist word" };
+        let word_error =
+            || StageBError::Unsupported { statement: 0, operation: "SSA worklist word" };
         let delta = core::mem::take(pending.get_mut(index).ok_or_else(word_error)?);
         let start = (*pred_offsets.get(block).ok_or_else(edge_error)?) as usize;
         let end = (*pred_offsets.get(block + 1).ok_or_else(edge_error)?) as usize;
@@ -1719,15 +1924,12 @@ struct Blocks {
     body: Block,
 }
 
-
 #[cfg(test)]
 pub(crate) fn lower_stage_a_to_b(
     body: &blaze_typeck::typed_body::VerifiedAirBody<'_>,
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
-) -> Result<VerifiedStageB, StageBError>
-{
-
+) -> Result<VerifiedStageB, StageBError> {
     lower_lowering_to_b_with_allocator(body.as_lowering(), LoweringHints::default(), cx, opts)
 }
 
@@ -1738,7 +1940,6 @@ pub fn lower_lowering_to_b_with_allocator(
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
 ) -> Result<VerifiedStageB, StageBError> {
-
     let mut slot_names = Vec::new();
     let PreparedStageB { builder, coroutine, mut stats } = {
         emit_stage_a(
@@ -1754,13 +1955,17 @@ pub fn lower_lowering_to_b_with_allocator(
     stats.verified_func_materializations += 1;
     if let Some((shape, plan, panics)) = coroutine {
         let (poll, drop, layout) = if let Some(machine) = plan.do_machine {
-            let machine = coroutine_machine::split_machine(func.view(), MachineShape {
-                state_param: shape.state_param,
-                prefix_size: shape.prefix_size,
-                prefix_align: shape.prefix_align,
-                unresumed: shape.unresumed,
-                grace_max_steps: machine.grace_max_steps,
-            }).map_err(StageBError::Machine)?;
+            let machine = coroutine_machine::split_machine(
+                func.view(),
+                MachineShape {
+                    state_param: shape.state_param,
+                    prefix_size: shape.prefix_size,
+                    prefix_align: shape.prefix_align,
+                    unresumed: shape.unresumed,
+                    grace_max_steps: machine.grace_max_steps,
+                },
+            )
+            .map_err(StageBError::Machine)?;
             machine.into_parts()
         } else if let Some(region) = plan.region {
             let region = Region {
@@ -1771,13 +1976,9 @@ pub fn lower_lowering_to_b_with_allocator(
                 size: region.size,
                 align: region.align,
             };
-            let split = coroutine::split_in(
-                func.view(),
-                shape,
-                panics,
-                region,
-                slot_names.as_slice(),
-            ).map_err(StageBError::Coroutine)?;
+            let split =
+                coroutine::split_in(func.view(), shape, panics, region, slot_names.as_slice())
+                    .map_err(StageBError::Coroutine)?;
             split.into_parts()
         } else {
             let split = coroutine::split_with(func.view(), shape, panics)
@@ -1815,8 +2016,7 @@ fn emit_stage_a<S: Sink>(
     opts: StageBOpts,
     builder: Builder<S>,
     slot_names: Option<&mut Vec<SlotName>>,
-) -> Result<PreparedStageB<S>, StageBError>
-{
+) -> Result<PreparedStageB<S>, StageBError> {
     body.with_tys(|tys| emit_lowering(body.view(), tys, hints, cx, opts, builder, slot_names))
 }
 
@@ -1828,9 +2028,7 @@ fn emit_lowering<S: Sink>(
     opts: StageBOpts,
     mut builder: Builder<S>,
     mut slot_names: Option<&mut Vec<SlotName>>,
-) -> Result<PreparedStageB<S>, StageBError>
-{
-
+) -> Result<PreparedStageB<S>, StageBError> {
     let target = TargetLayout::new(if opts.ptr_bits == u32::BITS {
         PtrBytes::B4
     } else if opts.ptr_bits == u64::BITS {
@@ -1839,7 +2037,7 @@ fn emit_lowering<S: Sink>(
         return Err(StageBError::Unsupported { statement: 0, operation: "pointer width" });
     });
     let mut locals = crate::reserve::filled(LocalState::default(), view.locals.len())
-            .map_err(StageBError::allocation(0, "local state allocation"))?;
+        .map_err(StageBError::allocation(0, "local state allocation"))?;
     if let Some(roots) = hints.root_places {
         if roots.len() != locals.len() {
             return Err(StageBError::Unsupported { statement: 0, operation: "root place count" });
@@ -1847,15 +2045,22 @@ fn emit_lowering<S: Sink>(
     } else {
         for (index, place) in view.places.iter().enumerate() {
             if place.parent.is_none() {
-                let id = PlaceId(u32::try_from(index)
-                    .map_err(|_| StageBError::Unsupported { statement: 0, operation: "place index" })?);
-                let state = locals.get_mut(place.local.index()).ok_or(StageBError::Place { place: id })?;
+                let id = PlaceId(u32::try_from(index).map_err(|_| StageBError::Unsupported {
+                    statement: 0,
+                    operation: "place index",
+                })?);
+                let state =
+                    locals.get_mut(place.local.index()).ok_or(StageBError::Place { place: id })?;
                 state.root_place.get_or_insert(id);
             }
         }
     }
-    let return_local = view.locals.iter().position(|row| row.kind == LocalKind::Return)
-        .map(u32::try_from).transpose()
+    let return_local = view
+        .locals
+        .iter()
+        .position(|row| row.kind == LocalKind::Return)
+        .map(u32::try_from)
+        .transpose()
         .map_err(|_| StageBError::Unsupported { statement: 0, operation: "return local" })?
         .map(Local);
     let mut drop_cleanup = false;
@@ -1889,22 +2094,35 @@ fn emit_lowering<S: Sink>(
             }
             StmtKind::DropWith { place, unwind, .. } => {
                 let statement = u32::try_from(index).map_err(|_| StageBError::Unsupported {
-                    statement: 0, operation: "contextual drop index",
+                    statement: 0,
+                    operation: "contextual drop index",
                 })?;
                 let bump = if let Some(owner) = crate::drop_lower::bump_drop_candidate(row.kind) {
-                    let ty = view.places.get(owner.index()).ok_or(StageBError::Place { place: owner })?.ty;
+                    let ty = view
+                        .places
+                        .get(owner.index())
+                        .ok_or(StageBError::Place { place: owner })?
+                        .ty;
                     crate::drop_lower::elides_bump_drop(row.kind, cx.needs_drop(ty, tys))
                 } else {
                     false
                 };
                 if bump || cx.drop_state(statement)? == DropState::Uninit {
                     if skipped.is_empty() {
-                        { let length = view.stmt_len(); let values = &mut skipped; values.try_reserve_exact(length.saturating_sub(values.len())).map(|()| values.resize(length, false)) }
-                            .map_err(StageBError::allocation(statement, "skipped drops"))?;
+                        {
+                            let length = view.stmt_len();
+                            let values = &mut skipped;
+                            values
+                                .try_reserve_exact(length.saturating_sub(values.len()))
+                                .map(|()| values.resize(length, false))
+                        }
+                        .map_err(StageBError::allocation(statement, "skipped drops"))?;
                     }
-                    *skipped.get_mut(index).ok_or(StageBError::MissingDropState { statement })? = true;
-                    elided_bump_drops = elided_bump_drops.checked_add(u32::from(bump))
-                        .ok_or(StageBError::Unsupported { statement, operation: "elided bump drop count" })?;
+                    *skipped.get_mut(index).ok_or(StageBError::MissingDropState { statement })? =
+                        true;
+                    elided_bump_drops = elided_bump_drops.checked_add(u32::from(bump)).ok_or(
+                        StageBError::Unsupported { statement, operation: "elided bump drop count" },
+                    )?;
                     None
                 } else {
                     drop_cleanup |= matches!(unwind, Unwind::Cleanup(_));
@@ -1950,7 +2168,10 @@ fn emit_lowering<S: Sink>(
                 if let Some(parent) = row.parent {
                     place = parent;
                 } else {
-                    locals.get_mut(row.local.index()).ok_or(StageBError::Place { place })?.address_taken = true;
+                    locals
+                        .get_mut(row.local.index())
+                        .ok_or(StageBError::Place { place })?
+                        .address_taken = true;
                     break;
                 }
             }
@@ -1963,13 +2184,13 @@ fn emit_lowering<S: Sink>(
             return Err(StageBError::Unsupported { statement: 0, operation: "drop flag range" });
         }
         let affected = crate::reserve::copied(flags.affected)
-                .map_err(StageBError::allocation(0, "drop range allocation"))?;
+            .map_err(StageBError::allocation(0, "drop range allocation"))?;
         let places = crate::reserve::copied(flags.places)
-                .map_err(StageBError::allocation(0, "drop place allocation"))?;
+            .map_err(StageBError::allocation(0, "drop place allocation"))?;
         (affected, places)
     };
     let mut drop_slots = crate::reserve::exact(flag_places.len())
-            .map_err(StageBError::allocation(0, "drop slot allocation"))?;
+        .map_err(StageBError::allocation(0, "drop slot allocation"))?;
     let has_region = matches!(plan, Some(plan) if plan.region.is_some());
     for &place in flag_places.iter() {
         let row = view.places.get(place.index()).ok_or(StageBError::Place { place })?;
@@ -1990,7 +2211,7 @@ fn emit_lowering<S: Sink>(
     };
     let mut has_landing = skipped.is_empty() && (drop_cleanup || hints.has_landing == Some(true));
     let mut blocks = crate::reserve::exact(view.blocks.len())
-            .map_err(StageBError::allocation(0, "block allocation"))?;
+        .map_err(StageBError::allocation(0, "block allocation"))?;
     for (index, block) in view.blocks.iter().enumerate() {
         if placement.get(index).map_or(false, |p| *p != DropBlock::Separate) {
             blocks.push(None);
@@ -2065,19 +2286,14 @@ fn emit_lowering<S: Sink>(
                 unresumed: lower.unresumed_lir.ok_or(StageBError::CoroutineLayout)?,
             },
             plan,
-            Panics {
-                returned: lower.panic_returned_lir,
-                panicked: lower.panic_panicked_lir,
-            },
+            Panics { returned: lower.panic_returned_lir, panicked: lower.panic_panicked_lir },
         )),
         None => None,
     };
     Ok(PreparedStageB { builder: lower.builder, coroutine: coroutine_shape, stats })
 }
 
-fn finish_verified(
-    builder: Builder<FuncSink>,
-) -> Result<VerifiedFunc, StageBError> {
+fn finish_verified(builder: Builder<FuncSink>) -> Result<VerifiedFunc, StageBError> {
     let func = builder.finish_sink().map_err(StageBError::Build)?;
     VerifiedFunc::new(func).map_err(|error| StageBError::Build(BuildError::Verify(error)))
 }
@@ -2090,18 +2306,21 @@ pub fn lower_lowering_to_sink_in<O, S: LirSink<Out = O> + Sink<State = S>>(
     opts: StageBOpts,
     sink: S,
 ) -> Result<(O, StageBStats), StageBError> {
-
     let view = body.view();
-    if opts.coroutine_ty.is_some() || hints.has_suspend.unwrap_or_else(|| {
-        (0..view.stmt_len()).any(|index| matches!(
-            view.statement_at(index).kind, StmtKind::Suspend { .. } | StmtKind::Cancelled
-        ))
-    }) {
+    if opts.coroutine_ty.is_some()
+        || hints.has_suspend.unwrap_or_else(|| {
+            (0..view.stmt_len()).any(|index| {
+                matches!(
+                    view.statement_at(index).kind,
+                    StmtKind::Suspend { .. } | StmtKind::Cancelled
+                )
+            })
+        })
+    {
         return Err(StageBError::CoroutineLayout);
     }
-    let PreparedStageB { builder, stats, .. } = {
-        emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, sink), None)
-    }?;
+    let PreparedStageB { builder, stats, .. } =
+        { emit_stage_a(body, hints, cx, opts, Builder::with_sink(opts.ptr_bits, sink), None) }?;
     Ok((builder.finish_sink().map_err(StageBError::Build)?, stats))
 }
 
@@ -2112,7 +2331,6 @@ pub fn lower_do_machine_to_lir_with_allocator(
     cx: &mut impl StageBLowerCx,
     opts: StageBOpts,
 ) -> Result<(VerifiedFunc, MachineShape), StageBError> {
-
     {
         let PreparedStageB { builder, coroutine, .. } = emit_stage_a(
             body,
@@ -2125,25 +2343,33 @@ pub fn lower_do_machine_to_lir_with_allocator(
         let func = finish_verified(builder)?;
         let (shape, plan, _) = coroutine.ok_or(StageBError::CoroutineLayout)?;
         let machine = plan.do_machine.ok_or(StageBError::CoroutineLayout)?;
-        Ok((func, MachineShape {
-            state_param: shape.state_param,
-            prefix_size: shape.prefix_size,
-            prefix_align: shape.prefix_align,
-            unresumed: shape.unresumed,
-            grace_max_steps: machine.grace_max_steps,
-        }))
+        Ok((
+            func,
+            MachineShape {
+                state_param: shape.state_param,
+                prefix_size: shape.prefix_size,
+                prefix_align: shape.prefix_align,
+                unresumed: shape.unresumed,
+                grace_max_steps: machine.grace_max_steps,
+            },
+        ))
     }
 }
 
 fn seal(func: &VerifiedFunc) -> Result<(), StageBError> {
     // AIR uses 0x80 for source operations. LIR is a separate opcode space:
     // only its pre-split coroutine operations need an additional stage check.
-    if let Some(statement) = func.view().ops.iter().position(|&op| {
-        matches!(Op::from_byte(op), Some(Op::Suspend | Op::Cancelled))
-    }) {
+    if let Some(statement) = func
+        .view()
+        .ops
+        .iter()
+        .position(|&op| matches!(Op::from_byte(op), Some(Op::Suspend | Op::Cancelled)))
+    {
         return Err(StageBError::Unsupported {
-            statement: u32::try_from(statement)
-                .map_err(|_| StageBError::Unsupported { statement: 0, operation: "LIR statement index" })?,
+            statement: u32::try_from(statement).map_err(|_| StageBError::Unsupported {
+                statement: 0,
+                operation: "LIR statement index",
+            })?,
             operation: "unsplit coroutine",
         });
     }
@@ -2159,11 +2385,7 @@ fn normalize_const_bits(bits: u128, storage_bits: u32, signed: bool, width: u8) 
         let shift = 128 - w;
         let signed_bits = i128::from_le_bytes((bits << shift).to_le_bytes());
         let sext = u128::from_le_bytes((signed_bits >> shift).to_le_bytes());
-        if storage_bits >= 128 {
-            sext
-        } else {
-            sext & ((1u128 << storage_bits) - 1)
-        }
+        if storage_bits >= 128 { sext } else { sext & ((1u128 << storage_bits) - 1) }
     } else {
         bits & ((1u128 << w) - 1)
     }
@@ -2255,7 +2477,7 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let slot = self.builder.slot(size, align, SlotKind::Temp);
         if self.plan.is_some() {
             self.builder.slot_live(slot);
-            { 
+            {
                 self.stmt_temps.push(slot);
             }
         }
@@ -2294,7 +2516,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             | LayoutKind::Array { .. }
             | LayoutKind::Enum(_)
             | LayoutKind::FlatEnum { .. }
-            | LayoutKind::Closure { .. } if layout.size == 0 => Some(Ty::NONE),
+            | LayoutKind::Closure { .. }
+                if layout.size == 0 =>
+            {
+                Some(Ty::NONE)
+            }
             LayoutKind::WidePointer(_)
             | LayoutKind::Aggregate
             | LayoutKind::Array { .. }
@@ -2317,10 +2543,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         if u32::try_from(self.view.locals.len()).is_err() {
             return Err(self.unsupported("local count"));
         }
-        let param_locals = self.view.locals.iter()
-            .filter(|row| matches!(row.kind, LocalKind::Param(_)))
-            .count();
-        let param_capacity = param_locals.checked_mul(4).and_then(|n| n.checked_add(2))
+        let param_locals =
+            self.view.locals.iter().filter(|row| matches!(row.kind, LocalKind::Param(_))).count();
+        let param_capacity = param_locals
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(2))
             .ok_or_else(|| self.unsupported("entry parameter count"))?;
         let mut params = crate::reserve::exact(param_capacity)
             .map_err(StageBError::allocation(self.statement, "entry parameter allocation"))?;
@@ -2335,7 +2562,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let return_pass = if do_machine {
             CallPass::Ignore
         } else if let Some(ret_local) = self.return_local {
-            let local = self.view.locals.get(ret_local.index()).ok_or_else(|| self.unsupported("return local"))?;
+            let local = self
+                .view
+                .locals
+                .get(ret_local.index())
+                .ok_or_else(|| self.unsupported("return local"))?;
             self.cx.call_pass(local.ty, self.tys, abi)?
         } else {
             CallPass::Ignore
@@ -2362,8 +2593,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             let local_index = u32::try_from(index).map_err(|_| self.unsupported("local index"))?;
             let layout = self.local_layout(local.ty)?;
             let pass = match local.kind {
-                LocalKind::Param(ordinal) if abi.variadic != Some(ordinal) =>
-                    Some(self.cx.call_pass(local.ty, self.tys, abi)?),
+                LocalKind::Param(ordinal) if abi.variadic != Some(ordinal) => {
+                    Some(self.cx.call_pass(local.ty, self.tys, abi)?)
+                }
                 LocalKind::Param(_)
                 | LocalKind::Return
                 | LocalKind::Var(_)
@@ -2371,7 +2603,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 | LocalKind::DropFlag(_) => None,
             };
             let state = self.locals.get_mut(index).ok_or(StageBError::Unsupported {
-                statement: self.statement, operation: "entry local",
+                statement: self.statement,
+                operation: "entry local",
             })?;
             state.ty = layout.ty;
             state.align_log = layout.align_log;
@@ -2384,13 +2617,27 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 return Err(StageBError::CoroutineLayout);
             }
             // The caller already owns and passes a private by-value copy under the Rust ABI.
-            let incoming_copy = !abi.c_abi && pass == Some(CallPass::Indirect)
-                && layout.ty.is_none() && self.plan.is_none() && !throw_storage;
-            if !naked && !incoming_copy && !(self.plan.is_some() && layout.size == 0) && (state.address_taken || layout.ty.is_none()
-                || ((throw_storage || (self.plan.is_some() && !do_machine)) && layout.size != 0 && !coro_param)
-            ) {
-                let size = u32::try_from(layout.size).map_err(|_| StageBError::Layout { ty: local.ty })?;
-                let kind = if matches!(local.kind, LocalKind::Var(_)) { SlotKind::Named } else { SlotKind::Temp };
+            let incoming_copy = !abi.c_abi
+                && pass == Some(CallPass::Indirect)
+                && layout.ty.is_none()
+                && self.plan.is_none()
+                && !throw_storage;
+            if !naked
+                && !incoming_copy
+                && !(self.plan.is_some() && layout.size == 0)
+                && (state.address_taken
+                    || layout.ty.is_none()
+                    || ((throw_storage || (self.plan.is_some() && !do_machine))
+                        && layout.size != 0
+                        && !coro_param))
+            {
+                let size =
+                    u32::try_from(layout.size).map_err(|_| StageBError::Layout { ty: local.ty })?;
+                let kind = if matches!(local.kind, LocalKind::Var(_)) {
+                    SlotKind::Named
+                } else {
+                    SlotKind::Temp
+                };
                 let slot = self.builder.slot(size.max(1), layout.align_log, kind);
                 state.slot = Some(slot);
                 let local_id = Local(local_index);
@@ -2409,8 +2656,13 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 if is_coro_param {
                     self.stats.ssa_promoted_locals += 1;
                 } else {
-                    let size = u32::try_from(layout.size).map_err(|_| StageBError::Layout { ty: local.ty })?;
-                    let kind = if matches!(local.kind, LocalKind::Var(_)) { SlotKind::Named } else { SlotKind::Temp };
+                    let size = u32::try_from(layout.size)
+                        .map_err(|_| StageBError::Layout { ty: local.ty })?;
+                    let kind = if matches!(local.kind, LocalKind::Var(_)) {
+                        SlotKind::Named
+                    } else {
+                        SlotKind::Temp
+                    };
                     ssa_candidates.push((local_index, size, layout.align_log, kind));
                 }
             }
@@ -2427,7 +2679,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     continue;
                 }
                 let pad_gpr = if abi.c_abi {
-                    match registers.advance(pass, self.target.ptr_bits()).map_err(|msg| self.unsupported(msg))? {
+                    match registers
+                        .advance(pass, self.target.ptr_bits())
+                        .map_err(|msg| self.unsupported(msg))?
+                    {
                         CAbiGprAction::Direct => false,
                         CAbiGprAction::PadX7ThenSpill => true,
                     }
@@ -2444,24 +2699,26 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             }
         }
         let num_blocks = self.view.blocks.len();
-        let candidate_count = u32::try_from(ssa_candidates.len()).map_err(|_| self.unsupported("SSA local count"))?;
-        let liveness_return_local = if do_machine {
-            Some(0u32)
-        } else {
-            self.return_local.map(|local| local.0)
-        };
+        let candidate_count =
+            u32::try_from(ssa_candidates.len()).map_err(|_| self.unsupported("SSA local count"))?;
+        let liveness_return_local =
+            if do_machine { Some(0u32) } else { self.return_local.map(|local| local.0) };
         let (ssa_locals, live_in_storage, liveness_words) = if ssa_candidates.is_empty() {
             (Vec::new(), Vec::new(), 0)
         } else {
-            let candidate_words = ssa_candidates.len() / 64 + usize::from(ssa_candidates.len() % 64 != 0);
+            let candidate_words =
+                ssa_candidates.len() / 64 + usize::from(ssa_candidates.len() % 64 != 0);
             let spill_before_liveness = self.plan.is_none()
                 && num_blocks > 1
                 && num_blocks.saturating_mul(candidate_words) > MAX_LIVENESS_WORDS;
             let spill_candidates = |lower: &mut Self| -> Result<(), StageBError> {
                 for &(index, size, align_log, kind) in ssa_candidates.iter() {
-                    let state = lower.locals.get_mut(Local(index).index()).ok_or(StageBError::Unsupported {
-                        statement: lower.statement, operation: "SSA spill local",
-                    })?;
+                    let state = lower.locals.get_mut(Local(index).index()).ok_or(
+                        StageBError::Unsupported {
+                            statement: lower.statement,
+                            operation: "SSA spill local",
+                        },
+                    )?;
                     state.slot = Some(lower.builder.slot(size.max(1), align_log, kind));
                 }
                 Ok(())
@@ -2478,11 +2735,18 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 for &(index, _, _, _) in ssa_candidates.iter() {
                     ssa_locals.push(index);
                 }
-                let computed = compute_block_liveness(self.view, self.skipped, ssa_locals.as_slice(), liveness_return_local, &mut self.stats)?;
+                let computed = compute_block_liveness(
+                    self.view,
+                    self.skipped,
+                    ssa_locals.as_slice(),
+                    liveness_return_local,
+                    &mut self.stats,
+                )?;
                 // The entry block receives the function arguments, not live-in parameters.
-                let total_params = computed.iter().skip(candidate_words).fold(0u32, |sum, word| {
-                    sum.saturating_add(word.count_ones())
-                });
+                let total_params = computed
+                    .iter()
+                    .skip(candidate_words)
+                    .fold(0u32, |sum, word| sum.saturating_add(word.count_ones()));
                 if self.plan.is_none() && total_params > MAX_BLOCK_PARAM_MATRIX {
                     spill_candidates(self)?;
                     (Vec::new(), Vec::new(), 0)
@@ -2504,20 +2768,27 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         }
         if do_machine {
             if self.plan.map_or(true, |plan| plan.state_param != 0)
-                || params.len() != 3 || params.iter().any(|param| param.ty != Ty::PTR)
+                || params.len() != 3
+                || params.iter().any(|param| param.ty != Ty::PTR)
             {
                 return Err(StageBError::CoroutineLayout);
             }
             result_regs.get_mut(..2).ok_or(StageBError::CoroutineLayout)?.fill(Param::of(Ty::I64));
             result_count = 2;
         }
-        let returns = result_regs.get(..result_count).ok_or_else(|| self.unsupported("return register count"))?;
+        let returns = result_regs
+            .get(..result_count)
+            .ok_or_else(|| self.unsupported("return register count"))?;
         let caller_location_at = if tracks_caller {
             let witnesses = usize::try_from(self.cx.entry_witnesses())
                 .map_err(|_| self.unsupported("entry witness count"))?;
-            let param = params.len().checked_sub(witnesses)
+            let param = params
+                .len()
+                .checked_sub(witnesses)
                 .ok_or_else(|| self.unsupported("tracked entry witness parameters"))?;
-            let argument = arguments.len().checked_sub(witnesses)
+            let argument = arguments
+                .len()
+                .checked_sub(witnesses)
                 .ok_or_else(|| self.unsupported("tracked entry witness arguments"))?;
             params.insert(param, Param::of(Ty::PTR));
             Some(argument)
@@ -2528,7 +2799,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         self.builder.set_signature(sig);
         self.builder.set_attrs(attrs);
         for (i, row) in self.view.blocks.iter().copied().enumerate() {
-            let Some(block) = *self.blocks.get(i).ok_or_else(|| self.unsupported("entry block"))? else {
+            let Some(block) = *self.blocks.get(i).ok_or_else(|| self.unsupported("entry block"))?
+            else {
                 // A skipped drop removed this block or inlined it into its predecessor.
                 continue;
             };
@@ -2553,7 +2825,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             self.builder.begin(block.entry);
             if block.entry != block.body {
                 let exception = self.builder.param(Ty::PTR);
-                let slot = self.exception.ok_or_else(|| self.unsupported("missing exception slot"))?;
+                let slot =
+                    self.exception.ok_or_else(|| self.unsupported("missing exception slot"))?;
                 let addr = self.builder.slot_addr(slot);
                 self.store_mem(exception, addr, 0);
                 self.builder.jump((block.body, &[]));
@@ -2569,8 +2842,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     self.return_address = Some(self.builder.param(Ty::PTR));
                 }
                 // Emit all block parameters before any instructions in the entry.
-                let mut received = crate::reserve::exact(arguments.len())
-                    .map_err(StageBError::allocation(self.statement, "entry register allocation"))?;
+                let mut received = crate::reserve::exact(arguments.len()).map_err(
+                    StageBError::allocation(self.statement, "entry register allocation"),
+                )?;
                 for (index, &(_, pass, pad_gpr)) in arguments.iter().enumerate() {
                     if caller_location_at == Some(index) {
                         self.caller_location = Some(self.builder.param(Ty::PTR));
@@ -2590,13 +2864,14 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     self.store_drop_flag(slot, initialized);
                 }
                 for (&(local, pass, _), &words) in arguments.iter().zip(received.iter()) {
-                    let state = self.locals.get_mut(local.index()).ok_or(StageBError::Unsupported {
-                        statement: self.statement, operation: "entry argument local",
-                    })?;
+                    let state =
+                        self.locals.get_mut(local.index()).ok_or(StageBError::Unsupported {
+                            statement: self.statement,
+                            operation: "entry argument local",
+                        })?;
                     let [first, ..] = words;
                     state.param = Some(first);
-                    if pass == CallPass::Indirect && state.slot.is_none() && state.ty.is_none()
-                    {
+                    if pass == CallPass::Indirect && state.slot.is_none() && state.ty.is_none() {
                         continue;
                     }
                     let place = self.root(local)?;
@@ -2604,7 +2879,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 }
                 if let Some((local, ty)) = va_list {
                     let place = self.root(local)?;
-                    let dest = if self.local_layout(ty)?.ty.is_none() { Some(self.address(place)?) } else { None };
+                    let dest = if self.local_layout(ty)?.ty.is_none() {
+                        Some(self.address(place)?)
+                    } else {
+                        None
+                    };
                     if let Some(value) = self.cx.va_start(&mut self.builder, ty, dest)? {
                         self.write(place, value)?;
                     }
@@ -2627,9 +2906,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 }
                 if liveness.has_params() {
                     liveness.try_for_each_live_in(i, |local_idx| {
-                        let state = self.locals.get_mut(local_idx).ok_or(StageBError::Unsupported {
-                            statement: self.statement, operation: "live-in local",
-                        })?;
+                        let state =
+                            self.locals.get_mut(local_idx).ok_or(StageBError::Unsupported {
+                                statement: self.statement,
+                                operation: "live-in local",
+                            })?;
                         if let Some(ty) = state.ty {
                             state.value = Some(self.builder.param(ty));
                             state.value_gen = self.current_gen;
@@ -2646,7 +2927,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             let mut statements = row.stmts.start..row.stmts.end;
             while let Some(index) = statements.next() {
                 self.statement = index;
-                let index = usize::try_from(index).map_err(|_| self.unsupported("statement index"))?;
+                let index =
+                    usize::try_from(index).map_err(|_| self.unsupported("statement index"))?;
                 let mut row = *self.view.statement_at(index);
                 self.builder.set_loc(self.cx.span_ref(row.span));
                 if self.skipped.get(index) == Some(&true) {
@@ -2656,7 +2938,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         if self.placement.get(next.index()) == Some(&DropBlock::Inline) {
                             // Reachable successors without a block have exactly this
                             // incoming edge. No entry or cycle can be inlined twice.
-                            let target = self.view.blocks.get(next.index())
+                            let target = self
+                                .view
+                                .blocks
+                                .get(next.index())
                                 .ok_or_else(|| self.unsupported("drop continuation"))?;
                             statements = target.stmts.start..target.stmts.end;
                             continue;
@@ -2665,9 +2950,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 }
                 row.kind = executable_stmt(row.kind, index, self.skipped);
                 let constructor = match row.kind {
-                    StmtKind::Assign { value: Value::Aggregate { kind: AggregateKind::Adt(variant), ty, .. }, .. } => {
-                        Some((ty, variant))
-                    }
+                    StmtKind::Assign {
+                        value: Value::Aggregate { kind: AggregateKind::Adt(variant), ty, .. },
+                        ..
+                    } => Some((ty, variant)),
                     StmtKind::SetDiscriminant { place, variant } => {
                         Some((self.place(place)?.ty, variant))
                     }
@@ -2703,7 +2989,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     | StmtKind::TailCall { .. } => None,
                 };
                 if let Some((ty, variant)) = constructor {
-                    if self.cx.single_enum_variant(ty, self.tys)?.map_or(false, |present| present != variant) {
+                    if self
+                        .cx
+                        .single_enum_variant(ty, self.tys)?
+                        .map_or(false, |present| present != variant)
+                    {
                         // Specialization removed a variant with an uninhabited payload.
                         self.builder.unreachable();
                         break;
@@ -2732,7 +3022,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             };
             if let Some(Proj::Downcast(variant)) = row.projection {
                 let base_ty = self.place(parent)?.ty;
-                if self.cx.single_enum_variant(base_ty, self.tys)?.map_or(false, |present| present != variant) {
+                if self
+                    .cx
+                    .single_enum_variant(base_ty, self.tys)?
+                    .map_or(false, |present| present != variant)
+                {
                     return Ok(true);
                 }
             }
@@ -2743,7 +3037,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
 
     fn operand_uses_absent_single_variant(&mut self, op: Operand) -> Result<bool, StageBError> {
         match op {
-            Operand::Copy(place) | Operand::Move(place) => self.place_uses_absent_single_variant(place),
+            Operand::Copy(place) | Operand::Move(place) => {
+                self.place_uses_absent_single_variant(place)
+            }
             Operand::Const(_) => Ok(false),
         }
     }
@@ -2925,7 +3221,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn write_passed(
-        &mut self, place: PlaceId, pass: CallPass, values: [Ssa; 4],
+        &mut self,
+        place: PlaceId,
+        pass: CallPass,
+        values: [Ssa; 4],
     ) -> Result<(), StageBError> {
         if pass == CallPass::Ignore {
             return Ok(());
@@ -2978,21 +3277,32 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
 
     fn root(&self, local: Local) -> Result<PlaceId, StageBError> {
         if let Some(roots) = self.root_places {
-            let place = roots.get(local.index()).copied().flatten()
+            let place = roots
+                .get(local.index())
+                .copied()
+                .flatten()
                 .ok_or_else(|| self.unsupported("local root place"))?;
-            if !self.view.places.get(place.index()).map_or(false, |row| row.parent.is_none() && row.local == local) {
+            if !self
+                .view
+                .places
+                .get(place.index())
+                .map_or(false, |row| row.parent.is_none() && row.local == local)
+            {
                 return Err(StageBError::Place { place });
             }
             return Ok(place);
         }
-        self.locals.get(local.index())
+        self.locals
+            .get(local.index())
             .and_then(|state| state.root_place)
             .ok_or_else(|| self.unsupported("local root place"))
     }
 
     fn slice_words(&mut self, place: PlaceId) -> Result<[Ssa; 2], StageBError> {
         let address = self.place_address(place)?;
-        let metadata = address.metadata.filter(|&value| self.builder.ty(value) == self.builder.usize_ty())
+        let metadata = address
+            .metadata
+            .filter(|&value| self.builder.ty(value) == self.builder.usize_ty())
             .ok_or(StageBError::Place { place })?;
         Ok([address.data, metadata])
     }
@@ -3011,9 +3321,17 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         Ok(Some((elem, count)))
     }
 
-    fn projection_offset(&self, place: PlaceId, stride: u64, index: u64) -> Result<u64, StageBError> {
-        stride.checked_mul(index)
-            .filter(|&offset| self.target.ptr_bytes == PtrBytes::B8 || u32::try_from(offset).is_ok())
+    fn projection_offset(
+        &self,
+        place: PlaceId,
+        stride: u64,
+        index: u64,
+    ) -> Result<u64, StageBError> {
+        stride
+            .checked_mul(index)
+            .filter(|&offset| {
+                self.target.ptr_bytes == PtrBytes::B8 || u32::try_from(offset).is_ok()
+            })
             .ok_or(StageBError::Place { place })
     }
 
@@ -3045,7 +3363,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn field_projection(
-        &mut self, id: PlaceId, parent: PlaceId, index: u32,
+        &mut self,
+        id: PlaceId,
+        parent: PlaceId,
+        index: u32,
     ) -> Result<(AirTy, FieldAt), StageBError> {
         let parent_row = self.place(parent)?;
         let (base_ty, variant) = match parent_row.projection {
@@ -3065,14 +3386,19 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             ) => (parent_row.ty, None),
         };
         let ty = self.place(id)?.ty;
-        let at = self.cx.field_at(base_ty, variant, index, self.tys)?
+        let at = self
+            .cx
+            .field_at(base_ty, variant, index, self.tys)?
             .filter(|at| at.field.ty == Some(ty))
             .ok_or(StageBError::Place { place: id })?;
         Ok((base_ty, at))
     }
 
     /// Resolve a read or write to byte storage and an optional bit span within it.
-    fn bitfield_of(&mut self, mut id: PlaceId) -> Result<(BytePlace, Option<(BitFieldLayout, u64)>), StageBError> {
+    fn bitfield_of(
+        &mut self,
+        mut id: PlaceId,
+    ) -> Result<(BytePlace, Option<(BitFieldLayout, u64)>), StageBError> {
         let mut span: Option<(BitFieldLayout, u64)> = None;
         let mut child_end = 0;
         for _ in 0..self.view.places.len() {
@@ -3082,7 +3408,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             };
             let (base_ty, at) = self.field_projection(id, parent, index)?;
             let Some(bf) = at.field.bit else {
-                return Ok((BytePlace::Field { id, parent, base_ty, offset: at.field.offset }, span));
+                return Ok((
+                    BytePlace::Field { id, parent, base_ty, offset: at.field.offset },
+                    span,
+                ));
             };
             // Validate the whole immediate child, even when the requested leaf is narrower.
             if child_end > u64::from(bf.bit_width) {
@@ -3092,7 +3421,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             let field = match span {
                 None => bf,
                 Some((leaf, _)) => {
-                    let bit_offset = bf.bit_offset.checked_add(leaf.bit_offset)
+                    let bit_offset = bf
+                        .bit_offset
+                        .checked_add(leaf.bit_offset)
                         .ok_or(StageBError::Place { place: id })?;
                     BitFieldLayout { bit_offset, ..leaf }
                 }
@@ -3123,7 +3454,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             17..=32 => Ty::I32,
             33..=64 => Ty::I64,
             65..=128 => Ty::I128,
-            0 | 129..=u32::MAX => return Err(self.unsupported("bitfield spanning more than 128 bits")),
+            0 | 129..=u32::MAX => {
+                return Err(self.unsupported("bitfield spanning more than 128 bits"));
+            }
         })
     }
 
@@ -3141,12 +3474,7 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         }
     }
 
-    fn load_bit_window(
-        &mut self,
-        base_addr: Ssa,
-        window: BitWindow,
-        work_ty: Ty,
-    ) -> Ssa {
+    fn load_bit_window(&mut self, base_addr: Ssa, window: BitWindow, work_ty: Ty) -> Ssa {
         let BitWindow { first: first_byte, bytes: span_bytes, .. } = window;
         let work_bytes = u64::from(work_ty.bits(self.target.ptr_bits()) / 8);
         if work_bytes == span_bytes {
@@ -3169,13 +3497,7 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         acc
     }
 
-    fn store_bit_window(
-        &mut self,
-        base_addr: Ssa,
-        window: BitWindow,
-        work_ty: Ty,
-        value: Ssa,
-    ) {
+    fn store_bit_window(&mut self, base_addr: Ssa, window: BitWindow, work_ty: Ty, value: Ssa) {
         let BitWindow { first: first_byte, bytes: span_bytes, .. } = window;
         let work_bytes = u64::from(work_ty.bits(self.target.ptr_bits()) / 8);
         if work_bytes == span_bytes {
@@ -3203,7 +3525,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         bf: BitFieldLayout,
         dst_ty: Ty,
     ) -> Result<Ssa, StageBError> {
-        let window = bf.window(container_size).ok_or_else(|| self.unsupported("invalid bitfield window"))?;
+        let window =
+            bf.window(container_size).ok_or_else(|| self.unsupported("invalid bitfield window"))?;
         let local_bit = window.shift;
         let work_ty = self.work_int_ty(local_bit + u32::from(bf.bit_width))?;
         let raw = self.load_bit_window(base_addr, window, work_ty);
@@ -3228,7 +3551,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         bf: BitFieldLayout,
         value: Ssa,
     ) -> Result<(), StageBError> {
-        let window = bf.window(container_size).ok_or_else(|| self.unsupported("invalid bitfield window"))?;
+        let window =
+            bf.window(container_size).ok_or_else(|| self.unsupported("invalid bitfield window"))?;
         let local_bit = window.shift;
         let work_ty = self.work_int_ty(local_bit + u32::from(bf.bit_width))?;
         let work_bits = work_ty.bits(self.target.ptr_bits());
@@ -3253,12 +3577,18 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn field_place_address(
-        &mut self, id: PlaceId, parent: PlaceId, base_ty: AirTy, offset: u64,
+        &mut self,
+        id: PlaceId,
+        parent: PlaceId,
+        base_ty: AirTy,
+        offset: u64,
     ) -> Result<PlaceAddress, StageBError> {
         let place = self.place(id)?;
         let base = self.place_address(parent)?;
         let metadata = match self.cx.storage_layout(place.ty, self.tys)?.kind {
-            LayoutKind::Unsized { .. } => Some(base.metadata.ok_or(StageBError::Place { place: id })?),
+            LayoutKind::Unsized { .. } => {
+                Some(base.metadata.ok_or(StageBError::Place { place: id })?)
+            }
             LayoutKind::Scalar(_)
             | LayoutKind::WidePointer(_)
             | LayoutKind::Aggregate
@@ -3267,7 +3597,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             | LayoutKind::FlatEnum { .. }
             | LayoutKind::Closure { .. } => None,
         };
-        let data = if let Some(vtable) = metadata.filter(|&value| offset != 0 && self.builder.ty(value).is_ptr()) {
+        let data = if let Some(vtable) =
+            metadata.filter(|&value| offset != 0 && self.builder.ty(value).is_ptr())
+        {
             let offset = self.cx.dyn_tail_offset(&mut self.builder, base_ty, vtable)?;
             self.builder.ptr_add(Flags::NONE, base.data, offset)
         } else {
@@ -3290,7 +3622,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     fn project_address(&mut self, id: PlaceId) -> Result<PlaceAddress, StageBError> {
         let place = self.place(id)?;
         let Some(parent) = place.parent else {
-            return self.slot_address(place.local).map(PlaceAddress::thin).ok_or(StageBError::Place { place: id });
+            return self
+                .slot_address(place.local)
+                .map(PlaceAddress::thin)
+                .ok_or(StageBError::Place { place: id });
         };
         let parent_ty = self.place(parent)?.ty;
         let projection = place.projection.ok_or(StageBError::Place { place: id })?;
@@ -3349,7 +3684,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                             return Err(StageBError::Place { place: id });
                         }
                         let index = if from_end {
-                            len.checked_sub(u64::from(offset)).ok_or(StageBError::Place { place: id })?
+                            len.checked_sub(u64::from(offset))
+                                .ok_or(StageBError::Place { place: id })?
                         } else {
                             u64::from(offset)
                         };
@@ -3360,7 +3696,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         let base = self.address(parent)?;
                         Ok(PlaceAddress::thin(self.add_offset(base, offset)))
                     }
-                    None if matches!(self.tys.get(parent_ty), Some(PortableTy::Slice(_) | PortableTy::Str)) => {
+                    None if matches!(
+                        self.tys.get(parent_ty),
+                        Some(PortableTy::Slice(_) | PortableTy::Str)
+                    ) =>
+                    {
                         let [data, len] = self.slice_words(parent)?;
                         if from_end {
                             let index = self.from_end(len, offset);
@@ -3377,8 +3717,14 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 let word_ty = self.builder.usize_ty();
                 match self.array_shape(parent_ty)? {
                     Some((elem, len)) => {
-                        let end = if from_end { len.checked_sub(u64::from(to)) } else { Some(u64::from(to)) };
-                        let count = end.filter(|end| *end <= len).and_then(|end| end.checked_sub(u64::from(from)))
+                        let end = if from_end {
+                            len.checked_sub(u64::from(to))
+                        } else {
+                            Some(u64::from(to))
+                        };
+                        let count = end
+                            .filter(|end| *end <= len)
+                            .and_then(|end| end.checked_sub(u64::from(from)))
                             .ok_or(StageBError::Place { place: id })?;
                         if self.array_shape(place.ty)? != Some((elem, count)) {
                             return Err(StageBError::Place { place: id });
@@ -3389,7 +3735,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         Ok(PlaceAddress::thin(self.add_offset(base, offset)))
                     }
                     None => {
-                        let Some(slice @ (PortableTy::Slice(_) | PortableTy::Str)) = self.tys.get(parent_ty) else {
+                        let Some(slice @ (PortableTy::Slice(_) | PortableTy::Str)) =
+                            self.tys.get(parent_ty)
+                        else {
                             return Err(StageBError::Place { place: id });
                         };
                         if self.tys.get(place.ty) != Some(slice) {
@@ -3400,10 +3748,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         let [data, len] = self.slice_words(parent)?;
                         let data = self.add_offset(data, offset);
                         let len = if from_end {
-                            let fixed = from.checked_add(to).ok_or(StageBError::Place { place: id })?;
+                            let fixed =
+                                from.checked_add(to).ok_or(StageBError::Place { place: id })?;
                             self.from_end(len, fixed)
                         } else {
-                            let count = to.checked_sub(from).ok_or(StageBError::Place { place: id })?;
+                            let count =
+                                to.checked_sub(from).ok_or(StageBError::Place { place: id })?;
                             self.builder.iconst(word_ty, u128::from(count))
                         };
                         Ok(PlaceAddress { data, metadata: Some(len) })
@@ -3440,7 +3790,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         match layout.ty {
             Some(Ty::NONE) => Ok(ZST),
             Some(ty) => {
-                let state = self.locals.get(row.local.index()).ok_or(StageBError::Place { place })?;
+                let state =
+                    self.locals.get(row.local.index()).ok_or(StageBError::Place { place })?;
                 if row.parent.is_none() && state.slot.is_none() {
                     return self.local_value(row.local.index()).ok_or(StageBError::Place { place });
                 }
@@ -3496,15 +3847,19 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 Ok(value)
             }
             Operand::Const(id) => {
-                let row = self.view.consts.get(id.index()).copied()
+                let row = self
+                    .view
+                    .consts
+                    .get(id.index())
+                    .copied()
                     .ok_or_else(|| self.unsupported("constant index"))?;
                 match row.kind {
                     ConstKind::Scalar { bits } => self.constant(row.ty, bits),
                     ConstKind::FnItem { .. } if self.local_layout(row.ty)?.size == 0 => Ok(ZST),
-                    ConstKind::Item { .. } | ConstKind::Anon(_) => self.symbolic_constant(id, row.ty),
-                    ConstKind::Promoted(_) => {
-                        self.cx.constant_address(&mut self.builder, id)
+                    ConstKind::Item { .. } | ConstKind::Anon(_) => {
+                        self.symbolic_constant(id, row.ty)
                     }
+                    ConstKind::Promoted(_) => self.cx.constant_address(&mut self.builder, id),
                     ConstKind::StaticAddr(_) => {
                         let addr = self.cx.constant_address(&mut self.builder, id)?;
                         let layout = self.local_layout(row.ty)?;
@@ -3514,7 +3869,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                             Some(ty)
                                 if !ty.is_float()
                                     && !ty.is_vector()
-                                    && ty.bits(self.target.ptr_bits()) == self.target.ptr_bits() =>
+                                    && ty.bits(self.target.ptr_bits())
+                                        == self.target.ptr_bits() =>
                             {
                                 Ok(self.builder.convert(Op::Expose, Flags::NONE, ty, addr))
                             }
@@ -3530,12 +3886,17 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         }
                     }
                     ConstKind::Bytes(bytes) | ConstKind::CStr(bytes) => {
-                        let data = self.view.data.get(bytes.range())
+                        let data = self
+                            .view
+                            .data
+                            .get(bytes.range())
                             .ok_or_else(|| self.unsupported("constant byte range"))?;
                         let kind = self.cx.storage_layout(row.ty, self.tys)?.kind;
                         let length = match kind {
                             LayoutKind::Scalar(Ty::PTR) => None,
-                            LayoutKind::WidePointer(metadata) if metadata == self.builder.usize_ty() => {
+                            LayoutKind::WidePointer(metadata)
+                                if metadata == self.builder.usize_ty() =>
+                            {
                                 Some(self.builder.iconst(metadata, data.len() as u128))
                             }
                             LayoutKind::Scalar(_)
@@ -3546,7 +3907,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                             | LayoutKind::Enum(_)
                             | LayoutKind::FlatEnum { .. }
                             | LayoutKind::Closure { .. } => {
-                                return Err(self.unsupported("byte constant without pointer layout"));
+                                return Err(
+                                    self.unsupported("byte constant without pointer layout")
+                                );
                             }
                         };
                         let reference = self.builder.data(data, 0, &[]);
@@ -3556,7 +3919,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                             None => pointer,
                         })
                     }
-                    ConstKind::FnItem { .. } => Err(self.unsupported("function item with nonzero size")),
+                    ConstKind::FnItem { .. } => {
+                        Err(self.unsupported("function item with nonzero size"))
+                    }
                     ConstKind::Param(_) => Err(self.unsupported("ungrounded constant parameter")),
                 }
             }
@@ -3608,7 +3973,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
 
     fn set_drop_flags(&mut self, place: PlaceId, initialized: bool) -> Result<(), StageBError> {
         if let Some(range) = self.drop_affected.get(place.index()) {
-            let slots = self.drop_slots.get(range.range())
+            let slots = self
+                .drop_slots
+                .get(range.range())
                 .ok_or_else(|| self.unsupported("drop flag range"))?;
             for &(slot, _) in slots {
                 self.store_drop_flag(slot, initialized);
@@ -3622,9 +3989,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             Some(Ty::NONE) => Ok(ZST),
             Some(lir_ty) if lir_ty.is_int() => {
                 let bits = match self.bit_int_spec(ty) {
-                    Some((signed, width)) => {
-                        normalize_const_bits(bits, lir_ty.bits(self.target.ptr_bits()), signed, width)
-                    }
+                    Some((signed, width)) => normalize_const_bits(
+                        bits,
+                        lir_ty.bits(self.target.ptr_bits()),
+                        signed,
+                        width,
+                    ),
                     None => bits,
                 };
                 Ok(self.builder.iconst(lir_ty, bits))
@@ -3638,13 +4008,14 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     fn append_edge_args(
         &mut self,
         target: AirBlock,
-        liveness: BlockLiveness<'_>
+        liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         if !liveness.has_params() {
             return Ok(());
         }
         liveness.try_for_each_live_in(target.index(), |local_idx| {
-            let value = self.local_value(local_idx)
+            let value = self
+                .local_value(local_idx)
                 .ok_or_else(|| self.unsupported("missing live-in SSA local value"))?;
             self.edge_args.push(value);
             Ok(())
@@ -3717,11 +4088,18 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         while let Some(PortableTy::Pattern { base, .. }) = self.tys.get(ty) {
             ty = base;
         }
-        matches!(self.tys.get(ty), Some(
-            PortableTy::I8 | PortableTy::I16 | PortableTy::I32
-            | PortableTy::I64 | PortableTy::I128 | PortableTy::Isize
-            | PortableTy::BitInt { signed: true, .. }
-        ))
+        matches!(
+            self.tys.get(ty),
+            Some(
+                PortableTy::I8
+                    | PortableTy::I16
+                    | PortableTy::I32
+                    | PortableTy::I64
+                    | PortableTy::I128
+                    | PortableTy::Isize
+                    | PortableTy::BitInt { signed: true, .. }
+            )
+        )
     }
 
     fn binary(&mut self, op: BinOp, lhs: Operand, rhs: Operand) -> Result<Ssa, StageBError> {
@@ -3779,8 +4157,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 BinOp::Le => return Ok(self.builder.fcmp(FloatCond::Ole, lhs, rhs)),
                 BinOp::Gt => return Ok(self.builder.fcmp(FloatCond::Ogt, lhs, rhs)),
                 BinOp::Ge => return Ok(self.builder.fcmp(FloatCond::Oge, lhs, rhs)),
-                BinOp::Add => Op::Fadd, BinOp::Sub => Op::Fsub, BinOp::Mul => Op::Fmul,
-                BinOp::Div => Op::Fdiv, BinOp::Rem => Op::Frem,
+                BinOp::Add => Op::Fadd,
+                BinOp::Sub => Op::Fsub,
+                BinOp::Mul => Op::Fmul,
+                BinOp::Div => Op::Fdiv,
+                BinOp::Rem => Op::Frem,
                 BinOp::BitXor
                 | BinOp::BitAnd
                 | BinOp::BitOr
@@ -3815,12 +4196,34 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             return Ok(self.builder.icmp(cond, lhs, rhs));
         }
         let lir_op = match op {
-            BinOp::Add => Op::Add, BinOp::Sub => Op::Sub, BinOp::Mul => Op::Mul,
-            BinOp::Div => if signed { Op::Sdiv } else { Op::Udiv },
-            BinOp::Rem => if signed { Op::Srem } else { Op::Urem },
-            BinOp::BitXor => Op::Xor, BinOp::BitAnd => Op::And, BinOp::BitOr => Op::Or,
+            BinOp::Add => Op::Add,
+            BinOp::Sub => Op::Sub,
+            BinOp::Mul => Op::Mul,
+            BinOp::Div => {
+                if signed {
+                    Op::Sdiv
+                } else {
+                    Op::Udiv
+                }
+            }
+            BinOp::Rem => {
+                if signed {
+                    Op::Srem
+                } else {
+                    Op::Urem
+                }
+            }
+            BinOp::BitXor => Op::Xor,
+            BinOp::BitAnd => Op::And,
+            BinOp::BitOr => Op::Or,
             BinOp::Shl => Op::Shl,
-            BinOp::Shr => if signed { Op::Ashr } else { Op::Lshr },
+            BinOp::Shr => {
+                if signed {
+                    Op::Ashr
+                } else {
+                    Op::Lshr
+                }
+            }
             BinOp::Eq
             | BinOp::Ne
             | BinOp::Lt
@@ -3831,7 +4234,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             | BinOp::Offset => return Err(self.unsupported("binary operation")),
         };
         let res = self.builder.binary(lir_op, Flags::NONE, lhs, rhs);
-        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Shl | BinOp::Div | BinOp::Rem) {
+        if matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Shl | BinOp::Div | BinOp::Rem)
+        {
             if let Some((bi_signed, bits)) = self.bit_int_spec(operand_ty) {
                 return Ok(self.normalize_bit_int(res, bi_signed, bits));
             }
@@ -3840,7 +4244,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn checked_binary(
-        &mut self, dest: PlaceId, op: BinOp, lhs: Operand, rhs: Operand,
+        &mut self,
+        dest: PlaceId,
+        op: BinOp,
+        lhs: Operand,
+        rhs: Operand,
     ) -> Result<(), StageBError> {
         let lhs_ty = self.operand_ty(lhs)?;
         let signed = self.signed(lhs_ty);
@@ -3894,7 +4302,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         self.write_field(address, overflow, flag)
     }
 
-    fn write_field(&mut self, address: Ssa, field: FieldLayout, value: Ssa) -> Result<(), StageBError> {
+    fn write_field(
+        &mut self,
+        address: Ssa,
+        field: FieldLayout,
+        value: Ssa,
+    ) -> Result<(), StageBError> {
         let ty = field.ty.ok_or_else(|| self.unsupported("field type outside the AIR body"))?;
         let layout = self.local_layout(ty)?;
         if layout.size == 0 {
@@ -3927,13 +4340,20 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     fn operand_ty(&self, operand: Operand) -> Result<AirTy, StageBError> {
         match operand {
             Operand::Copy(place) | Operand::Move(place) => Ok(self.place(place)?.ty),
-            Operand::Const(id) => self.view.consts.get(id.index()).map(|row| row.ty)
+            Operand::Const(id) => self
+                .view
+                .consts
+                .get(id.index())
+                .map(|row| row.ty)
                 .ok_or_else(|| self.unsupported("constant index")),
         }
     }
 
     fn local_ty(&self, local: Local) -> Result<AirTy, StageBError> {
-        self.view.locals.get(local.index()).map(|row| row.ty)
+        self.view
+            .locals
+            .get(local.index())
+            .map(|row| row.ty)
             .ok_or_else(|| self.unsupported("local index"))
     }
 
@@ -3947,12 +4367,19 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let tag = layout.enum_tag().ok_or(StageBError::Layout { ty: air_ty })?;
         let (offset, ty, values) = match tag {
             EnumTag::Single { variant: present, .. } => {
-                return if variant == present { Ok(()) } else { Err(StageBError::Layout { ty: air_ty }) };
+                return if variant == present {
+                    Ok(())
+                } else {
+                    Err(StageBError::Layout { ty: air_ty })
+                };
             }
             EnumTag::Explicit { offset, ty, values, .. } => (offset, ty, values),
             EnumTag::Niche { data_variant, .. } if data_variant == variant => return Ok(()),
             EnumTag::Niche { offset, ty, values, first_tagged, last_tagged, .. }
-                if (first_tagged..=last_tagged).contains(&variant) => (offset, ty, values),
+                if (first_tagged..=last_tagged).contains(&variant) =>
+            {
+                (offset, ty, values)
+            }
             EnumTag::Niche { .. } => return Err(StageBError::Layout { ty: air_ty }),
         };
         let bits = *values.get(variant as usize).ok_or(StageBError::Layout { ty: air_ty })?;
@@ -3970,17 +4397,32 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let (offset, tag_ty, signed, table) = match tag {
             EnumTag::Single { discriminant, .. } => return self.tag_bits(result, discriminant),
             EnumTag::Explicit { offset, ty, signed, .. } => (offset, ty, signed, None),
-            EnumTag::Niche { offset, ty, data_variant, first_tagged, last_tagged, values, discriminants } => {
+            EnumTag::Niche {
+                offset,
+                ty,
+                data_variant,
+                first_tagged,
+                last_tagged,
+                values,
+                discriminants,
+            } => {
                 if values.len() != discriminants.len() || first_tagged > last_tagged {
                     return Err(StageBError::Layout { ty: air_ty });
                 }
-                let default = *discriminants.get(data_variant as usize).ok_or(StageBError::Layout { ty: air_ty })?;
+                let default = *discriminants
+                    .get(data_variant as usize)
+                    .ok_or(StageBError::Layout { ty: air_ty })?;
                 let tagged = (first_tagged as usize)..=(last_tagged as usize);
-                let physical = values.get(tagged.clone()).ok_or(StageBError::Layout { ty: air_ty })?;
-                let logical = discriminants.get(tagged).ok_or(StageBError::Layout { ty: air_ty })?;
-                let mut comparisons = crate::reserve::exact(physical.len())
-                    .map_err(StageBError::allocation(self.statement, "niche comparison allocation"))?;
-                for (index, (&bits, &value)) in (first_tagged..=last_tagged).zip(physical.iter().zip(logical)) {
+                let physical =
+                    values.get(tagged.clone()).ok_or(StageBError::Layout { ty: air_ty })?;
+                let logical =
+                    discriminants.get(tagged).ok_or(StageBError::Layout { ty: air_ty })?;
+                let mut comparisons = crate::reserve::exact(physical.len()).map_err(
+                    StageBError::allocation(self.statement, "niche comparison allocation"),
+                )?;
+                for (index, (&bits, &value)) in
+                    (first_tagged..=last_tagged).zip(physical.iter().zip(logical))
+                {
                     if index != data_variant {
                         comparisons.push((bits, value));
                     }
@@ -4016,7 +4458,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn aggregate(
-        &mut self, dest: PlaceId, kind: AggregateKind, ty: AirTy, operands: Range,
+        &mut self,
+        dest: PlaceId,
+        kind: AggregateKind,
+        ty: AirTy,
+        operands: Range,
     ) -> Result<(), StageBError> {
         let layout = self.cx.layout_of(ty, self.tys)?;
         let size = layout.size;
@@ -4027,10 +4473,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             return Ok(());
         }
         let variant = match kind {
-            AggregateKind::Adt(variant) if layout.enum_tag().is_some() => Some((
-                variant,
-                layout.variant_fields(variant).ok_or(StageBError::Layout { ty })?,
-            )),
+            AggregateKind::Adt(variant) if layout.enum_tag().is_some() => {
+                Some((variant, layout.variant_fields(variant).ok_or(StageBError::Layout { ty })?))
+            }
             AggregateKind::Adt(_)
             | AggregateKind::Tuple
             | AggregateKind::Array
@@ -4065,10 +4510,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         if let Some(variant) = variant_index {
             self.set_tag(dest, variant)?;
         } else if kind == AggregateKind::Coroutine {
-            let (tag_offset, tag_ty) = self
-                .cx
-                .coroutine_tag(ty, self.tys)?
-                .ok_or(StageBError::CoroutineLayout)?;
+            let (tag_offset, tag_ty) =
+                self.cx.coroutine_tag(ty, self.tys)?.ok_or(StageBError::CoroutineLayout)?;
             let unresumed = self.builder.iconst(tag_ty, u128::from(coroutine::UNRESUMED));
             let offset = i32::try_from(tag_offset).map_err(|_| StageBError::Layout { ty })?;
             self.builder.store(Flags::NONE, unresumed, addr, offset, MemAttrs::aligned(0));
@@ -4131,7 +4574,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 self.builder.data_addr(reference)
             }
             UnsizeMetadata::Upcast(offset) => {
-                let table = old_metadata.ok_or_else(|| self.unsupported("missing source vtable for upcast"))?;
+                let table = old_metadata
+                    .ok_or_else(|| self.unsupported("missing source vtable for upcast"))?;
                 match offset {
                     Some(offset) => self.load_mem(Ty::PTR, table, offset),
                     None => table,
@@ -4150,17 +4594,21 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
 
     fn repeat_byte(&self, operand: Operand, elem: LocalLayout) -> Result<Option<u8>, StageBError> {
         let Operand::Const(id) = operand else { return Ok(None) };
-        let row = self.view.consts.get(id.index()).ok_or_else(|| self.unsupported("constant index"))?;
+        let row =
+            self.view.consts.get(id.index()).ok_or_else(|| self.unsupported("constant index"))?;
         let ConstKind::Scalar { bits } = row.kind else { return Ok(None) };
         let Some(ty) = elem.ty else { return Ok(None) };
-        if !ty.is_scalar() || ty.is_ptr() && bits != 0
+        if !ty.is_scalar()
+            || ty.is_ptr() && bits != 0
             || Some(u64::from(ty.bits(self.target.ptr_bits()))) != elem.size.checked_mul(8)
         {
             return Ok(None);
         }
         // The fill byte must match the scalar store, including iN's sign bits.
         let bits = match self.bit_int_spec(row.ty) {
-            Some((signed, width)) => normalize_const_bits(bits, ty.bits(self.target.ptr_bits()), signed, width),
+            Some((signed, width)) => {
+                normalize_const_bits(bits, ty.bits(self.target.ptr_bits()), signed, width)
+            }
             None => bits,
         };
         let bytes = bits.to_le_bytes();
@@ -4171,14 +4619,26 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         Ok(rest.iter().all(|&byte| byte == first).then_some(first))
     }
 
-    fn repeat(&mut self, dest: PlaceId, operand: Operand, count: ConstId) -> Result<(), StageBError> {
+    fn repeat(
+        &mut self,
+        dest: PlaceId,
+        operand: Operand,
+        count: ConstId,
+    ) -> Result<(), StageBError> {
         let ty = self.place(dest)?.ty;
         let layout = self.local_layout(ty)?;
         let (elem, array_count) = self.array_shape(ty)?.ok_or(StageBError::Layout { ty })?;
         let elem_layout = self.local_layout(elem)?;
-        let count = match self.view.consts.get(count.index())
-            .ok_or(StageBError::MissingScalarConstant { constant: count })?.kind {
-            ConstKind::Scalar { bits } => u64::try_from(bits).map_err(|_| StageBError::Layout { ty })?,
+        let count = match self
+            .view
+            .consts
+            .get(count.index())
+            .ok_or(StageBError::MissingScalarConstant { constant: count })?
+            .kind
+        {
+            ConstKind::Scalar { bits } => {
+                u64::try_from(bits).map_err(|_| StageBError::Layout { ty })?
+            }
             ConstKind::Param(index) => {
                 // A specialized array may no longer carry the parameter's identity.
                 // When both are still symbolic, the layout must resolve this parameter.
@@ -4197,7 +4657,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             | ConstKind::FnItem { .. }
             | ConstKind::StaticAddr(_)
             | ConstKind::Anon(_)
-            | ConstKind::CStr(_) => return Err(self.unsupported("repeat length without a constant value")),
+            | ConstKind::CStr(_) => {
+                return Err(self.unsupported("repeat length without a constant value"));
+            }
         };
         if count != array_count || elem_layout.size.checked_mul(count) != Some(layout.size) {
             return Err(StageBError::Layout { ty });
@@ -4223,7 +4685,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let field = FieldLayout::byte(Some(elem), 0);
         if count <= 16 && elem_layout.ty.is_some() {
             for index in 0..count {
-                self.write_field(dest, FieldLayout::byte(field.ty, index * elem_layout.size), value)?;
+                self.write_field(
+                    dest,
+                    FieldLayout::byte(field.ty, index * elem_layout.size),
+                    value,
+                )?;
             }
             return Ok(());
         }
@@ -4255,7 +4721,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             Value::Use(operand) => self.operand(operand)?,
             Value::RawAddress { place, .. } => self.reference_value(place)?,
             Value::Binary { op, lhs, rhs } => self.binary(op, lhs, rhs)?,
-            Value::CheckedBinary { op, lhs, rhs } => return self.checked_binary(dest, op, lhs, rhs),
+            Value::CheckedBinary { op, lhs, rhs } => {
+                return self.checked_binary(dest, op, lhs, rhs);
+            }
             Value::Repeat { operand, count } => return self.repeat(dest, operand, count),
             Value::ThreadLocalAddr(id) => self.cx.constant_address(&mut self.builder, id)?,
             Value::Unary { op: UnOp::PtrMetadata, operand } => {
@@ -4273,7 +4741,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     | LayoutKind::Enum(_)
                     | LayoutKind::FlatEnum { .. }
                     | LayoutKind::Closure { .. } => {
-                        return Err(self.unsupported("pointer metadata on a value without pointer layout"));
+                        return Err(
+                            self.unsupported("pointer metadata on a value without pointer layout")
+                        );
                     }
                 };
                 let pointer = self.operand(operand)?;
@@ -4300,17 +4770,27 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     UnOp::Not => Op::Not,
                     UnOp::Neg if self.builder.ty(value).is_float() => Op::Fneg,
                     UnOp::Neg => Op::Neg,
-                    UnOp::PtrMetadata => return Err(self.unsupported("pointer metadata as a scalar unary operation")),
+                    UnOp::PtrMetadata => {
+                        return Err(
+                            self.unsupported("pointer metadata as a scalar unary operation")
+                        );
+                    }
                 };
                 let res = self.builder.unary(lir_op, Flags::NONE, value);
                 match self.bit_int_spec(operand_ty) {
-                    Some((signed, bits)) if matches!(op, UnOp::Neg) || (matches!(op, UnOp::Not) && !signed) => {
+                    Some((signed, bits))
+                        if matches!(op, UnOp::Neg) || (matches!(op, UnOp::Not) && !signed) =>
+                    {
                         self.normalize_bit_int(res, signed, bits)
                     }
                     Some(_) | None => res,
                 }
             }
-            Value::Cast { kind: CastKind::ReifyFnPointer | CastKind::ClosureFnPointer, operand, .. } => {
+            Value::Cast {
+                kind: CastKind::ReifyFnPointer | CastKind::ClosureFnPointer,
+                operand,
+                ..
+            } => {
                 let ty = self.operand_ty(operand)?;
                 self.operand(operand)?;
                 let place = self.cx.reify_function(ty)?;
@@ -4320,7 +4800,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             Value::Cast { kind: CastKind::Unsize, operand, .. } => {
                 return self.unsize(operand, dest);
             }
-            Value::Cast { kind: CastKind::PtrToPtr | CastKind::MutToConstPointer | CastKind::ArrayToPointer, operand, ty } => {
+            Value::Cast {
+                kind: CastKind::PtrToPtr | CastKind::MutToConstPointer | CastKind::ArrayToPointer,
+                operand,
+                ty,
+            } => {
                 let source_ty = self.operand_ty(operand)?;
                 let source = match self.cx.storage_layout(source_ty, self.tys)?.kind {
                     LayoutKind::Scalar(Ty::PTR) => None,
@@ -4354,7 +4838,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     (Some(a), Some(b)) if a == b => value,
                     (Some(_), None) => self.load_mem(Ty::PTR, value, 0),
                     (None, Some(_)) | (Some(_), Some(_)) => {
-                        return Err(self.unsupported("pointer cast changing metadata representation"));
+                        return Err(
+                            self.unsupported("pointer cast changing metadata representation")
+                        );
                     }
                 }
             }
@@ -4370,7 +4856,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     CastKind::IntToInt => {
                         let converted = if from == to {
                             operand
-                        } else if from.bits(self.target.ptr_bits()) > to.bits(self.target.ptr_bits()) {
+                        } else if from.bits(self.target.ptr_bits())
+                            > to.bits(self.target.ptr_bits())
+                        {
                             self.builder.convert(Op::Trunc, Flags::NONE, to, operand)
                         } else if self.signed(from_air) {
                             self.builder.convert(Op::Sext, Flags::NONE, to, operand)
@@ -4390,7 +4878,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     CastKind::FloatToInt if self.signed(ty) => Op::FptoSi,
                     CastKind::FloatToInt => Op::FptoUi,
                     CastKind::FloatToFloat if from == to => return self.write(dest, operand),
-                    CastKind::FloatToFloat if from.bits(self.target.ptr_bits()) > to.bits(self.target.ptr_bits()) => Op::Fptrunc,
+                    CastKind::FloatToFloat
+                        if from.bits(self.target.ptr_bits()) > to.bits(self.target.ptr_bits()) =>
+                    {
+                        Op::Fptrunc
+                    }
                     CastKind::FloatToFloat => Op::Fpext,
                     CastKind::ExposeAddr => Op::Expose,
                     CastKind::FromExposedAddr => Op::FromExposed,
@@ -4406,7 +4898,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     | CastKind::ReifyFnPointer
                     | CastKind::ClosureFnPointer
                     | CastKind::MutToConstPointer
-                    | CastKind::ArrayToPointer => return Err(self.unsupported("unsupported cast ABI")),
+                    | CastKind::ArrayToPointer => {
+                        return Err(self.unsupported("unsupported cast ABI"));
+                    }
                 };
                 let mut converted = self.builder.convert(op, Flags::NONE, to, operand);
                 if kind == CastKind::FloatToInt {
@@ -4417,7 +4911,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         if bits != 0 && u32::from(bits) < storage {
                             let bound = 1u128 << (bits - u8::from(signed));
                             if signed {
-                                let min = self.builder.iconst(to, normalize_const_bits(bound, storage, true, bits));
+                                let min = self
+                                    .builder
+                                    .iconst(to, normalize_const_bits(bound, storage, true, bits));
                                 let below = self.builder.icmp(IntCond::Slt, converted, min);
                                 converted = self.builder.select(Flags::NONE, below, min, converted);
                             }
@@ -4430,7 +4926,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 }
                 converted
             }
-            Value::Aggregate { kind, ty, operands } => return self.aggregate(dest, kind, ty, operands),
+            Value::Aggregate { kind, ty, operands } => {
+                return self.aggregate(dest, kind, ty, operands);
+            }
             Value::Discriminant(place) => {
                 let result = self.local_layout(ty)?.ty.ok_or(StageBError::Layout { ty })?;
                 self.discriminant(place, result)?
@@ -4439,7 +4937,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 let source = self.place(place)?.ty;
                 match self.array_shape(source)? {
                     Some((_, count)) => self.constant(ty, u128::from(count))?,
-                    None if matches!(self.tys.get(source), Some(PortableTy::Slice(_) | PortableTy::Str)) => {
+                    None if matches!(
+                        self.tys.get(source),
+                        Some(PortableTy::Slice(_) | PortableTy::Str)
+                    ) =>
+                    {
                         let [_, length] = self.slice_words(place)?;
                         length
                     }
@@ -4452,17 +4954,26 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             }
             Value::AlignOf(of) => {
                 let align_log = self.local_layout(of)?.align_log;
-                let align = 1u128.checked_shl(u32::from(align_log)).ok_or(StageBError::Layout { ty: of })?;
+                let align = 1u128
+                    .checked_shl(u32::from(align_log))
+                    .ok_or(StageBError::Layout { ty: of })?;
                 self.constant(ty, align)?
             }
-            Value::OffsetOf { .. } => return Err(self.unsupported("unresolved offset_of field path")),
-            Value::FormatArgs { .. } => return Err(self.unsupported("unresolved format argument template")),
+            Value::OffsetOf { .. } => {
+                return Err(self.unsupported("unresolved offset_of field path"));
+            }
+            Value::FormatArgs { .. } => {
+                return Err(self.unsupported("unresolved format argument template"));
+            }
         };
         self.write(dest, value)
     }
 
     fn make_closure(
-        &mut self, dest: PlaceId, callee: CalleeId, captures: Range,
+        &mut self,
+        dest: PlaceId,
+        callee: CalleeId,
+        captures: Range,
     ) -> Result<(), StageBError> {
         let ty = self.place(dest)?.ty;
         let layout = self.cx.layout_of(ty, self.tys)?;
@@ -4475,7 +4986,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         if captures.len() != fields.len() {
             return Err(StageBError::Layout { ty });
         }
-        let WitnessPlan::Monomorphic { reference, .. } = self.cx.witness_for(callee, self.tys) else {
+        let WitnessPlan::Monomorphic { reference, .. } = self.cx.witness_for(callee, self.tys)
+        else {
             return Err(StageBError::Witness { callee });
         };
         let mut values = crate::reserve::exact(captures.len())
@@ -4508,27 +5020,41 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         if let Some(unwind) = unwind {
             let next = self.builder.create_block(BlockKind::Normal);
             let value = match target {
-                Target::Direct(callee) => self.builder.invoke(Flags::NONE, callee, sig, args, next, unwind),
-                Target::Indirect(callee) => self.builder.invoke_indirect(Flags::NONE, callee, sig, args, next, unwind),
+                Target::Direct(callee) => {
+                    self.builder.invoke(Flags::NONE, callee, sig, args, next, unwind)
+                }
+                Target::Indirect(callee) => {
+                    self.builder.invoke_indirect(Flags::NONE, callee, sig, args, next, unwind)
+                }
             };
             self.builder.begin(next);
             value
         } else {
             match target {
                 Target::Direct(callee) => self.builder.call(Flags::NONE, callee, sig, args),
-                Target::Indirect(callee) => self.builder.call_indirect(Flags::NONE, callee, sig, args),
+                Target::Indirect(callee) => {
+                    self.builder.call_indirect(Flags::NONE, callee, sig, args)
+                }
             }
         }
     }
 
     fn intrinsic(
-        &mut self, callee: CalleeId, witness_args: Range, using_args: Range, args: Range,
-        dest: Option<PlaceId>, next: Option<AirBlock>, liveness: BlockLiveness<'_>
+        &mut self,
+        callee: CalleeId,
+        witness_args: Range,
+        using_args: Range,
+        args: Range,
+        dest: Option<PlaceId>,
+        next: Option<AirBlock>,
+        liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         let witnesses = self.operand_range(witness_args)?;
         let using = self.operand_range(using_args)?;
         let regular = self.operand_range(args)?;
-        let total_inputs = witnesses.len().checked_add(using.len())
+        let total_inputs = witnesses
+            .len()
+            .checked_add(using.len())
             .and_then(|len| len.checked_add(regular.len()))
             .ok_or_else(|| self.unsupported("intrinsic input count"))?;
         self.intrinsic_inputs.clear();
@@ -4545,14 +5071,17 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             self.intrinsic_inputs.push((ty, value));
         }
         let result = dest.map(|place| self.place(place).map(|row| row.ty)).transpose()?;
-        let out = self.cx.intrinsic(&mut self.builder, StageBIntrinsic {
-            callee,
-            inputs: self.intrinsic_inputs.as_slice(),
-            result,
-            diverges: next.is_none(),
-            statement: self.statement,
-            inherited: self.caller_location,
-        })?;
+        let out = self.cx.intrinsic(
+            &mut self.builder,
+            StageBIntrinsic {
+                callee,
+                inputs: self.intrinsic_inputs.as_slice(),
+                result,
+                diverges: next.is_none(),
+                statement: self.statement,
+                inherited: self.caller_location,
+            },
+        )?;
         if matches!(out, IntrinsicResult::Diverges) {
             return Ok(());
         }
@@ -4606,7 +5135,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn dynamic_receiver(
-        &mut self, receiver: Operand, method_offset: i32, by_value: bool,
+        &mut self,
+        receiver: Operand,
+        method_offset: i32,
+        by_value: bool,
     ) -> Result<(Ssa, Ssa), StageBError> {
         let [argument, table] = if by_value {
             let Operand::Move(place) = receiver else {
@@ -4614,7 +5146,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             };
             let address = self.place_address(place)?;
             self.set_drop_flags(place, false)?;
-            [address.data, address.metadata.ok_or_else(|| self.unsupported("a trait receiver without vtable metadata"))?]
+            [
+                address.data,
+                address
+                    .metadata
+                    .ok_or_else(|| self.unsupported("a trait receiver without vtable metadata"))?,
+            ]
         } else {
             let ty = self.operand_ty(receiver)?;
             let value = self.operand(receiver)?;
@@ -4624,8 +5161,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             }
             let plan = self.cx.dynamic_receiver_plan(ty)?;
             let word = self.target.ptr_bytes.bytes();
-            let offset = i32::try_from(plan.wide_pointer_offset).map_err(|_| StageBError::Layout { ty })?;
-            let end = plan.wide_pointer_offset.checked_add(u64::from(word) * 2).ok_or(StageBError::Layout { ty })?;
+            let offset =
+                i32::try_from(plan.wide_pointer_offset).map_err(|_| StageBError::Layout { ty })?;
+            let end = plan
+                .wide_pointer_offset
+                .checked_add(u64::from(word) * 2)
+                .ok_or(StageBError::Layout { ty })?;
             if end > size {
                 return Err(StageBError::Layout { ty });
             }
@@ -4633,28 +5174,45 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             let meta_offset = offset.checked_add(word).ok_or(StageBError::Layout { ty })?;
             let indirect = match plan.indirect {
                 Some(layout) => {
-                    let copies = crate::reserve::copied(plan.copies)
-                        .map_err(StageBError::allocation(self.statement, "receiver copy allocation"))?;
-                    let pointer_end = layout.pointer_offset.checked_add(self.target.ptr_bytes.bytes_u64())
+                    let copies = crate::reserve::copied(plan.copies).map_err(
+                        StageBError::allocation(self.statement, "receiver copy allocation"),
+                    )?;
+                    let pointer_end = layout
+                        .pointer_offset
+                        .checked_add(self.target.ptr_bytes.bytes_u64())
                         .ok_or(StageBError::Layout { ty })?;
                     if pointer_end > u64::from(layout.size) {
                         return Err(StageBError::Layout { ty });
                     }
                     let slot = self.temp_slot(layout.size, layout.align);
                     let address = self.builder.slot_addr(slot);
-                    let offset = i32::try_from(layout.pointer_offset).map_err(|_| StageBError::Layout { ty })?;
+                    let offset = i32::try_from(layout.pointer_offset)
+                        .map_err(|_| StageBError::Layout { ty })?;
                     for copy in copies.iter() {
                         if copy.dest.checked_add(copy.size).map_or(true, |end| end > size)
-                            || copy.source.checked_add(copy.size).map_or(true, |end| end > u64::from(layout.size))
+                            || copy
+                                .source
+                                .checked_add(copy.size)
+                                .map_or(true, |end| end > u64::from(layout.size))
                         {
                             return Err(StageBError::Layout { ty });
                         }
-                        let source = self.builder.iconst(self.builder.usize_ty(), u128::from(copy.dest));
+                        let source =
+                            self.builder.iconst(self.builder.usize_ty(), u128::from(copy.dest));
                         let source = self.builder.ptr_add(Flags::NONE, value, source);
-                        let dest = self.builder.iconst(self.builder.usize_ty(), u128::from(copy.source));
+                        let dest =
+                            self.builder.iconst(self.builder.usize_ty(), u128::from(copy.source));
                         let dest = self.builder.ptr_add(Flags::NONE, address, dest);
-                        let bytes = self.builder.iconst(self.builder.usize_ty(), u128::from(copy.size));
-                        self.builder.bulk(Op::Memmove, Flags::NONE, dest, source, bytes, MemAttrs::default());
+                        let bytes =
+                            self.builder.iconst(self.builder.usize_ty(), u128::from(copy.size));
+                        self.builder.bulk(
+                            Op::Memmove,
+                            Flags::NONE,
+                            dest,
+                            source,
+                            bytes,
+                            MemAttrs::default(),
+                        );
                     }
                     Some((address, offset))
                 }
@@ -4676,8 +5234,15 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn call_poly(
-        &mut self, callee: CalleeId, witness_args: Range, using_args: Range, args: Range,
-        dest: Option<PlaceId>, next: Option<AirBlock>, unwind: Unwind, tail: Option<CallPass>,
+        &mut self,
+        callee: CalleeId,
+        witness_args: Range,
+        using_args: Range,
+        args: Range,
+        dest: Option<PlaceId>,
+        next: Option<AirBlock>,
+        unwind: Unwind,
+        tail: Option<CallPass>,
         liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         let row = self.view.callees.get(callee.index()).ok_or(StageBError::Witness { callee })?;
@@ -4707,12 +5272,21 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let mut dynamic_receiver = None;
         let (target, conv, pass_witnesses) = match plan {
             WitnessPlan::Monomorphic { reference, pass_witnesses, conv } => {
-                self.stats.specialized_calls = self.stats.specialized_calls.checked_add(1)
+                self.stats.specialized_calls = self
+                    .stats
+                    .specialized_calls
+                    .checked_add(1)
                     .ok_or_else(|| self.unsupported("specialized call count"))?;
-                (Target::Direct(self.builder.reference(RefKind::Func, reference)), conv, pass_witnesses)
+                (
+                    Target::Direct(self.builder.reference(RefKind::Func, reference)),
+                    conv,
+                    pass_witnesses,
+                )
             }
             WitnessPlan::Shared { table_arg, method_offset, conv } => {
-                let table_arg = witnesses.get(table_arg as usize).copied()
+                let table_arg = witnesses
+                    .get(table_arg as usize)
+                    .copied()
                     .ok_or(StageBError::Witness { callee })?;
                 let table = self.operand(table_arg)?;
                 if table == ZST || !self.builder.ty(table).is_ptr() {
@@ -4720,7 +5294,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 }
                 let address = self.add_offset(table, u64::from(method_offset));
                 let method = self.load_mem(Ty::PTR, address, 0);
-                self.stats.shared_witness_calls = self.stats.shared_witness_calls.checked_add(1)
+                self.stats.shared_witness_calls = self
+                    .stats
+                    .shared_witness_calls
+                    .checked_add(1)
                     .ok_or_else(|| self.unsupported("shared witness call count"))?;
                 (Target::Indirect(method), conv, true)
             }
@@ -4744,7 +5321,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 }
                 let address = self.add_offset(table, u64::from(method_offset));
                 let method = self.load_mem(Ty::PTR, address, 0);
-                self.stats.shared_witness_calls = self.stats.shared_witness_calls.checked_add(1)
+                self.stats.shared_witness_calls = self
+                    .stats
+                    .shared_witness_calls
+                    .checked_add(1)
                     .ok_or_else(|| self.unsupported("shared witness call count"))?;
                 (Target::Indirect(method), conv, false)
             }
@@ -4766,7 +5346,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         let fixed = abi.variadic.map_or(regular.len(), |count| count as usize);
         let tracked = self.cx.call_tracks_caller(callee)?;
         if fixed > regular.len()
-            || abi.variadic.is_some() && (!abi.nounwind || !using.is_empty() || tracked || pass_witnesses)
+            || abi.variadic.is_some()
+                && (!abi.nounwind || !using.is_empty() || tracked || pass_witnesses)
         {
             return Err(self.unsupported("variadic call signature"));
         }
@@ -4782,19 +5363,33 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             Some(ty) => self.cx.call_pass(ty, self.tys, abi)?,
             None => CallPass::Ignore,
         };
-        if let Some(caller) = tail && caller != pass {
-            return Err(StageBError::TailCallResultAbi { statement: self.statement, caller, callee: pass });
+        if let Some(caller) = tail
+            && caller != pass
+        {
+            return Err(StageBError::TailCallResultAbi {
+                statement: self.statement,
+                caller,
+                callee: pass,
+            });
         }
         let (result_regs, result_count, hidden) = pass.result_registers();
-        let returns = result_regs.get(..result_count).ok_or_else(|| self.unsupported("result register count"))?;
-        let mut direct_result = hidden.is_some() && tail.is_none() && dynamic_receiver.is_none()
-            && witnesses.is_empty() && using.is_empty();
+        let returns = result_regs
+            .get(..result_count)
+            .ok_or_else(|| self.unsupported("result register count"))?;
+        let mut direct_result = hidden.is_some()
+            && tail.is_none()
+            && dynamic_receiver.is_none()
+            && witnesses.is_empty()
+            && using.is_empty();
         let mut destination_local = None;
         if let Some(place) = dest {
             let row = self.place(place)?;
             destination_local = Some(row.local);
             direct_result &= row.parent.is_none()
-                && matches!(self.view.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Var(_) | LocalKind::Temp(_)));
+                && matches!(
+                    self.view.locals.get(row.local.index()).map(|local| local.kind),
+                    Some(LocalKind::Var(_) | LocalKind::Temp(_))
+                );
         } else {
             direct_result = false;
         }
@@ -4807,12 +5402,19 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     CallPass::Indirect | CallPass::Memory { .. } => match arg {
                         Operand::Copy(place) | Operand::Move(place) => {
                             let row = self.place(place)?;
-                            row.parent.is_none() && destination_local != Some(row.local)
-                                && matches!(self.view.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Temp(_)))
+                            row.parent.is_none()
+                                && destination_local != Some(row.local)
+                                && matches!(
+                                    self.view.locals.get(row.local.index()).map(|local| local.kind),
+                                    Some(LocalKind::Temp(_))
+                                )
                         }
                         Operand::Const(_) => false,
                     },
-                    CallPass::Wide(_) | CallPass::Word(_) | CallPass::Pair { .. } | CallPass::Hfa { .. } => false,
+                    CallPass::Wide(_)
+                    | CallPass::Word(_)
+                    | CallPass::Pair { .. }
+                    | CallPass::Hfa { .. } => false,
                 };
             }
         }
@@ -4850,7 +5452,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             }
             if index >= fixed && abi.variadic.is_some() {
                 let value = self.operand(arg)?;
-                if value == ZST || !matches!(self.builder.ty(value), Ty::PTR | Ty::I32 | Ty::I64 | Ty::F64)
+                if value == ZST
+                    || !matches!(self.builder.ty(value), Ty::PTR | Ty::I32 | Ty::I64 | Ty::F64)
                     || self.local_layout(self.operand_ty(arg)?)?.ty.is_none()
                 {
                     return Err(self.unsupported("C variadic argument without default promotion"));
@@ -4868,7 +5471,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 continue;
             }
             if abi.c_abi {
-                match registers.advance(pass, self.target.ptr_bits()).map_err(|msg| self.unsupported(msg))? {
+                match registers
+                    .advance(pass, self.target.ptr_bits())
+                    .map_err(|msg| self.unsupported(msg))?
+                {
                     CAbiGprAction::Direct => {}
                     CAbiGprAction::PadX7ThenSpill => {
                         self.call_params.push(Param::of(Ty::I64));
@@ -4881,7 +5487,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     Operand::Copy(place) | Operand::Move(place) => {
                         let row = self.place(place)?;
                         row.parent.is_none()
-                            && matches!(self.view.locals.get(row.local.index()).map(|local| local.kind), Some(LocalKind::Temp(_)))
+                            && matches!(
+                                self.view.locals.get(row.local.index()).map(|local| local.kind),
+                                Some(LocalKind::Temp(_))
+                            )
                     }
                     Operand::Const(_) => false,
                 }
@@ -4893,7 +5502,8 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             } else {
                 self.operand(arg)?
             };
-            self.call_params.extend(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
+            self.call_params
+                .extend(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
             let words = self.read_passed(value, pass)?;
             self.call_args.extend(words.into_iter().filter(|&value| value != ZST));
         }
@@ -4932,8 +5542,15 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         if tail.is_some() {
             self.stmt_temps.clear();
             match target {
-                Target::Direct(callee) => self.builder.tail_call(Flags::NONE, callee, sig, self.call_args.as_slice()),
-                Target::Indirect(callee) => self.builder.tail_call_indirect(Flags::NONE, callee, sig, self.call_args.as_slice()),
+                Target::Direct(callee) => {
+                    self.builder.tail_call(Flags::NONE, callee, sig, self.call_args.as_slice())
+                }
+                Target::Indirect(callee) => self.builder.tail_call_indirect(
+                    Flags::NONE,
+                    callee,
+                    sig,
+                    self.call_args.as_slice(),
+                ),
             }
             return Ok(());
         }
@@ -4968,11 +5585,17 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn drop_step(
-        &mut self, step: DropStep, plan: DropPlan<'_>, context: Option<Local>, unwind: DropUnwind,
+        &mut self,
+        step: DropStep,
+        plan: DropPlan<'_>,
+        context: Option<Local>,
+        unwind: DropUnwind,
         active: &mut [bool],
     ) -> Result<(), StageBError> {
         let field = match step {
-            DropStep::Field(field) | DropStep::BoxFree(field) | DropStep::Match { field, .. } => field,
+            DropStep::Field(field) | DropStep::BoxFree(field) | DropStep::Match { field, .. } => {
+                field
+            }
             DropStep::Untouched { owner, .. } => owner,
         };
         let place = field.place;
@@ -4984,11 +5607,16 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             None
         };
         let join = if field.flagged {
-            let range = self.drop_affected.get(place.index())
+            let range = self
+                .drop_affected
+                .get(place.index())
                 .filter(|range| range.start < range.end)
                 .ok_or_else(|| self.unsupported("missing runtime drop flag"))?;
-            let slot = self.drop_slots.get(range.start as usize)
-                .ok_or_else(|| self.unsupported("drop flag index"))?.0;
+            let slot = self
+                .drop_slots
+                .get(range.start as usize)
+                .ok_or_else(|| self.unsupported("drop flag index"))?
+                .0;
             let condition = self.load_drop_flag(slot);
             let drop = self.builder.create_block(BlockKind::Normal);
             let join = self.builder.create_block(BlockKind::Normal);
@@ -5014,32 +5642,43 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             }
             DropStep::Untouched { .. } => {
                 let base = self.address(place)?;
-                let call = untouched.ok_or_else(|| self.unsupported("missing untouched field drop call"))?;
+                let call = untouched
+                    .ok_or_else(|| self.unsupported("missing untouched field drop call"))?;
                 self.drop_at_offset(base, call, unwind.landing)?;
             }
             DropStep::Match { variants, .. } => {
                 let tag = self.discriminant(place, Ty::I128)?;
                 let indices = variants.range();
-                let variants = plan.variants.get(indices.clone())
+                let variants = plan
+                    .variants
+                    .get(indices.clone())
                     .ok_or_else(|| self.unsupported("drop variant range"))?;
                 let after = self.builder.create_block(BlockKind::Normal);
                 let mut cases: Vec<(u128, To<'_>)> = crate::reserve::exact(variants.len())
-                        .map_err(StageBError::allocation(self.statement, "drop case allocation"))?;
+                    .map_err(StageBError::allocation(self.statement, "drop case allocation"))?;
                 for variant in variants {
-                    cases.push((variant.discriminant, (self.builder.create_block(BlockKind::Normal), &[])));
+                    cases.push((
+                        variant.discriminant,
+                        (self.builder.create_block(BlockKind::Normal), &[]),
+                    ));
                 }
                 self.builder.switch(tag, (after, &[]), &cases);
                 // Each descent uses a distinct variant on this path. Sibling
                 // arms and cleanup suffixes may reuse the same subplan.
-                for (index, (&(_, (block, _)), variant)) in indices.zip(cases.iter().zip(variants)) {
-                    let flag = active.get_mut(index).ok_or_else(|| self.unsupported("drop variant index"))?;
+                for (index, (&(_, (block, _)), variant)) in indices.zip(cases.iter().zip(variants))
+                {
+                    let flag = active
+                        .get_mut(index)
+                        .ok_or_else(|| self.unsupported("drop variant index"))?;
                     if *flag {
                         return Err(self.unsupported("cyclic drop plan"));
                     }
                     self.builder.begin(block);
                     *flag = true;
                     let result = self.drop_steps(plan, variant.steps, context, unwind, active);
-                    *active.get_mut(index).ok_or_else(|| self.unsupported("drop variant index"))? = false;
+                    *active
+                        .get_mut(index)
+                        .ok_or_else(|| self.unsupported("drop variant index"))? = false;
                     result?;
                     self.builder.jump((after, &[]));
                 }
@@ -5055,7 +5694,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn drop_at_offset(
-        &mut self, base: Ssa, call: BoxDropCall, unwind: Option<Block>
+        &mut self,
+        base: Ssa,
+        call: BoxDropCall,
+        unwind: Option<Block>,
     ) -> Result<(), StageBError> {
         let data = self.add_offset(base, call.offset);
         let reference = self.builder.reference(RefKind::Func, call.target.reference);
@@ -5070,7 +5712,10 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn drop_one(
-        &mut self, place: PlaceId, context: Option<Local>, unwind: Option<Block>
+        &mut self,
+        place: PlaceId,
+        context: Option<Local>,
+        unwind: Option<Block>,
     ) -> Result<(), StageBError> {
         let ty = self.place(place)?.ty;
         if context.is_none() && self.cx.needs_drop(ty, self.tys) == NeedsDrop::No {
@@ -5091,7 +5736,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     let value = self.read(place)?;
                     let words = self.read_passed(value, pass)?;
                     self.call_args.extend(words.into_iter().filter(|&value| value != ZST));
-                    self.call_params.extend(pass.registers(false).into_iter().filter(|param| !param.ty.is_none()));
+                    self.call_params.extend(
+                        pass.registers(false).into_iter().filter(|param| !param.ty.is_none()),
+                    );
                 }
             }
         } else {
@@ -5112,17 +5759,24 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn drop_steps(
-        &mut self, plan: DropPlan<'_>, range: Range, context: Option<Local>, unwind: DropUnwind,
+        &mut self,
+        plan: DropPlan<'_>,
+        range: Range,
+        context: Option<Local>,
+        unwind: DropUnwind,
         active: &mut [bool],
     ) -> Result<(), StageBError> {
-        let steps = plan.steps.get(range.range()).ok_or_else(|| self.unsupported("drop step range"))?;
+        let steps =
+            plan.steps.get(range.range()).ok_or_else(|| self.unsupported("drop step range"))?;
         self.drop_chain(steps, unwind, |this, step, handler| {
             this.drop_step(step, plan, context, handler, active)
         })
     }
 
     fn drop_chain<T: Copy>(
-        &mut self, steps: &[T], unwind: DropUnwind,
+        &mut self,
+        steps: &[T],
+        unwind: DropUnwind,
         mut emit: impl FnMut(&mut Self, T, DropUnwind) -> Result<(), StageBError>,
     ) -> Result<(), StageBError> {
         // A panic after one of several field drops must still drop the
@@ -5144,7 +5798,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         }
         for (i, &step) in steps.iter().enumerate() {
             let handler = suffix.get(i).map_or(unwind, |&(landing, body)| DropUnwind {
-                landing: Some(landing), forward: DropForward::Local(body), clean_remaining: true,
+                landing: Some(landing),
+                forward: DropForward::Local(body),
+                clean_remaining: true,
             });
             emit(self, step, handler)?;
         }
@@ -5168,7 +5824,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 match unwind.forward {
                     DropForward::Local(next) => self.builder.jump((next, &[raised])),
                     DropForward::Air(target) => {
-                        let slot = self.exception.ok_or_else(|| self.unsupported("partial drop unwind storage"))?;
+                        let slot = self
+                            .exception
+                            .ok_or_else(|| self.unsupported("partial drop unwind storage"))?;
                         let addr = self.builder.slot_addr(slot);
                         self.store_mem(raised, addr, 0);
                         self.builder.jump((self.block(target)?.body, &[]));
@@ -5190,8 +5848,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn drop_place(
-        &mut self, place: PlaceId, context: Option<Local>,
-        next: AirBlock, unwind: Unwind, liveness: BlockLiveness<'_>,
+        &mut self,
+        place: PlaceId,
+        context: Option<Local>,
+        next: AirBlock,
+        unwind: Unwind,
+        liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         let ty = self.place(place)?.ty;
         if context.is_none() && self.cx.needs_drop(ty, self.tys) == NeedsDrop::No {
@@ -5239,8 +5901,13 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn assertion(
-        &mut self, cond: Operand, expected: bool, args: Range, next: AirBlock, unwind: Unwind,
-        liveness: BlockLiveness<'_>
+        &mut self,
+        cond: Operand,
+        expected: bool,
+        args: Range,
+        next: AirBlock,
+        unwind: Unwind,
+        liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         let condition = self.operand(cond)?;
         let next_body = self.block(next)?.body;
@@ -5257,7 +5924,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
         self.call_args.clear();
         for &operand in msg_operands {
             let value = self.operand(operand)?;
-            if value != ZST { self.call_args.push(value); }
+            if value != ZST {
+                self.call_args.push(value);
+            }
         }
         let target = self.cx.assert_target(self.statement)?;
         if target.tracks_caller {
@@ -5281,47 +5950,61 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn inline_asm(
-        &mut self, asm: u32, arch: AsmArch, operands: Range, outputs: Range,
-        next: Option<AirBlock>, unwind: Unwind, liveness: BlockLiveness<'_>
+        &mut self,
+        asm: u32,
+        arch: AsmArch,
+        operands: Range,
+        outputs: Range,
+        next: Option<AirBlock>,
+        unwind: Unwind,
+        liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         let arguments = self.operand_range(operands)?;
         self.call_args.clear();
         for &arg in arguments {
             let ty = self.asm_register_type(self.operand_ty(arg)?)?;
             let value = self.operand(arg)?;
-            let value = if ty.is_vector() {
-                self.load_mem(ty, value, 0)
-            } else { value };
+            let value = if ty.is_vector() { self.load_mem(ty, value, 0) } else { value };
             self.call_args.push(value);
         }
-        let destinations = self.view.asm_outputs.get(outputs.range())
+        let destinations = self
+            .view
+            .asm_outputs
+            .get(outputs.range())
             .ok_or_else(|| self.unsupported("assembly output range"))?;
         self.asm_outputs.clear();
         for &dest in destinations {
-            let output = dest.map(|place| {
-                self.asm_register_type(self.place(place)?.ty)
-            }).transpose()?;
+            let output =
+                dest.map(|place| self.asm_register_type(self.place(place)?.ty)).transpose()?;
             self.asm_outputs.push(output);
         }
-        let result = self.cx.inline_asm(&mut self.builder, StageBAsm {
-            tables: self.view.lir,
-            descriptor: asm,
-            arch,
-            inputs: self.call_args.as_slice(),
-            outputs: self.asm_outputs.as_slice(),
-            statement: self.statement,
-            has_next: next.is_some(),
-            unwind,
-        })?;
+        let result = self.cx.inline_asm(
+            &mut self.builder,
+            StageBAsm {
+                tables: self.view.lir,
+                descriptor: asm,
+                arch,
+                inputs: self.call_args.as_slice(),
+                outputs: self.asm_outputs.as_slice(),
+                statement: self.statement,
+                has_next: next.is_some(),
+                unwind,
+            },
+        )?;
         if let Some(next) = next {
             for (index, &dest) in destinations.iter().enumerate() {
-                let ty = *self.asm_outputs.get(index).ok_or_else(|| self.unsupported("assembly output index"))?;
+                let ty = *self
+                    .asm_outputs
+                    .get(index)
+                    .ok_or_else(|| self.unsupported("assembly output index"))?;
                 if let Some((dest, ty)) = dest.zip(ty) {
-                    let value = if destinations.len() == 1 { result }
-                        else {
-                            let index = u32::try_from(index).map_err(|_| self.unsupported("assembly output count"))?;
-                            self.builder.project(result, index)
-                        };
+                    let value = if destinations.len() == 1 {
+                        result
+                    } else {
+                        let index = u32::try_from(index)
+                            .map_err(|_| self.unsupported("assembly output count"))?;
+                        self.builder.project(result, index)
+                    };
                     if ty.is_vector() {
                         let address = self.address(dest)?;
                         self.store_mem(value, address, 0);
@@ -5348,7 +6031,11 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
     }
 
     fn emit_statement(
-        &mut self, stmt: StmtKind, returns: &[Param], return_pass: CallPass, liveness: BlockLiveness<'_>,
+        &mut self,
+        stmt: StmtKind,
+        returns: &[Param],
+        return_pass: CallPass,
+        liveness: BlockLiveness<'_>,
     ) -> Result<(), StageBError> {
         match stmt {
             StmtKind::Assign { dest, value } => {
@@ -5381,7 +6068,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 if !self.drop_slots.is_empty() {
                     self.set_drop_flags(self.root(local)?, false)?;
                 }
-                if let Some(slot) = self.locals.get(local.index()).ok_or_else(|| self.unsupported("storage local"))?.slot {
+                if let Some(slot) = self
+                    .locals
+                    .get(local.index())
+                    .ok_or_else(|| self.unsupported("storage local"))?
+                    .slot
+                {
                     self.builder.slot_live(slot);
                 }
             }
@@ -5389,7 +6081,12 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 if !self.drop_slots.is_empty() {
                     self.set_drop_flags(self.root(local)?, false)?;
                 }
-                if let Some(slot) = self.locals.get(local.index()).ok_or_else(|| self.unsupported("storage local"))?.slot {
+                if let Some(slot) = self
+                    .locals
+                    .get(local.index())
+                    .ok_or_else(|| self.unsupported("storage local"))?
+                    .slot
+                {
                     self.builder.slot_dead(slot);
                 }
             }
@@ -5400,14 +6097,32 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 self.drop_place(place, Some(ctx), next, unwind, liveness)?;
             }
             StmtKind::CallPoly { callee, witness_args, using_args, args, dest, next, unwind } => {
-                self.call_poly(callee, witness_args, using_args, args, dest, next, unwind, None, liveness)?;
+                self.call_poly(
+                    callee,
+                    witness_args,
+                    using_args,
+                    args,
+                    dest,
+                    next,
+                    unwind,
+                    None,
+                    liveness,
+                )?;
             }
             StmtKind::TailCall { callee, args } => {
                 if self.plan.is_some() {
                     return Err(StageBError::CoroutineLayout);
                 }
                 self.call_poly(
-                    callee, Range::EMPTY, Range::EMPTY, args, None, None, Unwind::Continue, Some(return_pass), liveness,
+                    callee,
+                    Range::EMPTY,
+                    Range::EMPTY,
+                    args,
+                    None,
+                    None,
+                    Unwind::Continue,
+                    Some(return_pass),
+                    liveness,
                 )?;
             }
             StmtKind::Intrinsic { callee, args, dest, next, .. } => {
@@ -5426,12 +6141,16 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             StmtKind::SwitchInt { on, cases, otherwise } => {
                 let on = self.operand(on)?;
                 let otherwise_body = self.block(otherwise)?.body;
-                let cases_slice = self.view.cases.get(cases.range())
+                let cases_slice = self
+                    .view
+                    .cases
+                    .get(cases.range())
                     .ok_or_else(|| self.unsupported("switch case range"))?;
                 self.edge_args.clear();
                 self.case_ranges.clear();
-                self.case_ranges.try_reserve(cases_slice.len())
-                    .map_err(StageBError::allocation(self.statement, "switch case range allocation"))?;
+                self.case_ranges.try_reserve(cases_slice.len()).map_err(
+                    StageBError::allocation(self.statement, "switch case range allocation"),
+                )?;
                 self.append_edge_args(otherwise, liveness)?;
                 let default_end = self.edge_args.len();
                 for case in cases_slice {
@@ -5446,22 +6165,33 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                 let pool = self.edge_args.as_slice();
                 let mut inline: [(u128, To<'_>); 8] = [(0, (otherwise_body, &[])); 8];
                 let mut large: Vec<(u128, To<'_>)> = Vec::new();
-                let choices: &[(u128, To<'_>)] = if let Some(slots) = inline.get_mut(..cases_slice.len()) {
-                    for (slot, (value, body, range)) in slots.iter_mut().zip(self.case_ranges.iter()) {
-                        let args = pool.get(range.clone()).ok_or_else(|| self.unsupported("switch edge range"))?;
-                        *slot = (*value, (*body, args));
-                    }
-                    slots
-                } else {
-                    large.try_reserve(cases_slice.len())
-                        .map_err(StageBError::allocation(self.statement, "switch target allocation"))?;
-                    for (value, body, range) in self.case_ranges.iter() {
-                        let args = pool.get(range.clone()).ok_or_else(|| self.unsupported("switch edge range"))?;
-                        large.push((*value, (*body, args)));
-                    }
-                    large.as_slice()
-                };
-                let default = pool.get(..default_end).ok_or_else(|| self.unsupported("switch default range"))?;
+                let choices: &[(u128, To<'_>)] =
+                    if let Some(slots) = inline.get_mut(..cases_slice.len()) {
+                        for (slot, (value, body, range)) in
+                            slots.iter_mut().zip(self.case_ranges.iter())
+                        {
+                            let args = pool
+                                .get(range.clone())
+                                .ok_or_else(|| self.unsupported("switch edge range"))?;
+                            *slot = (*value, (*body, args));
+                        }
+                        slots
+                    } else {
+                        large.try_reserve(cases_slice.len()).map_err(StageBError::allocation(
+                            self.statement,
+                            "switch target allocation",
+                        ))?;
+                        for (value, body, range) in self.case_ranges.iter() {
+                            let args = pool
+                                .get(range.clone())
+                                .ok_or_else(|| self.unsupported("switch edge range"))?;
+                            large.push((*value, (*body, args)));
+                        }
+                        large.as_slice()
+                    };
+                let default = pool
+                    .get(..default_end)
+                    .ok_or_else(|| self.unsupported("switch default range"))?;
                 self.builder.switch(on, (otherwise_body, default), choices);
             }
             StmtKind::Return => {
@@ -5477,12 +6207,15 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     self.end_stmt_temps();
                     self.builder.ret(&[]);
                 } else {
-                    let ret_local = self.return_local
+                    let ret_local = self
+                        .return_local
                         .ok_or_else(|| self.unsupported("missing return local"))?;
                     let place = self.root(ret_local)?;
                     let result = self.read(place)?;
                     if return_pass.indirect() {
-                        let address = self.return_address.ok_or_else(|| self.unsupported("missing result pointer"))?;
+                        let address = self
+                            .return_address
+                            .ok_or_else(|| self.unsupported("missing result pointer"))?;
                         let size = self.local_layout(self.place(place)?.ty)?.size;
                         self.copy_aggregate(address, result, size);
                         self.end_stmt_temps();
@@ -5490,7 +6223,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                     } else {
                         let values = self.read_passed(result, return_pass)?;
                         self.end_stmt_temps();
-                        let values = values.get(..returns.len()).ok_or_else(|| self.unsupported("return register count"))?;
+                        let values = values
+                            .get(..returns.len())
+                            .ok_or_else(|| self.unsupported("return register count"))?;
                         self.builder.ret(values);
                     }
                 }
@@ -5522,8 +6257,13 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         self.write_machine_out(value, self.operand_ty(operand)?)?;
                         if let Operand::Move(place) = operand {
                             let local = self.place(place)?.local;
-                            if matches!(self.view.locals.get(local.index()).map(|row| row.kind), Some(LocalKind::Temp(_))) {
-                                if let Some(slot) = self.locals.get(local.index()).and_then(|state| state.slot) {
+                            if matches!(
+                                self.view.locals.get(local.index()).map(|row| row.kind),
+                                Some(LocalKind::Temp(_))
+                            ) {
+                                if let Some(slot) =
+                                    self.locals.get(local.index()).and_then(|state| state.slot)
+                                {
                                     self.builder.slot_dead(slot);
                                 }
                             }
@@ -5565,14 +6305,23 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
                         self.set_drop_flags(dest, true)?;
                         return self.jump(resume, liveness);
                     }
-                    SuspendKind::Await | SuspendKind::Do { .. } => return Err(StageBError::CoroutineLayout),
+                    SuspendKind::Await | SuspendKind::Do { .. } => {
+                        return Err(StageBError::CoroutineLayout);
+                    }
                 }
                 self.end_stmt_temps();
                 let pending = pending.get(..returns.len()).ok_or(StageBError::CoroutineLayout)?;
-                self.builder.suspend(point, self.block(resume)?.body, self.block(drop)?.body, pending);
+                self.builder.suspend(
+                    point,
+                    self.block(resume)?.body,
+                    self.block(drop)?.body,
+                    pending,
+                );
             }
             StmtKind::Cancelled => {
-                if self.plan.is_none() { return Err(StageBError::CoroutineLayout); }
+                if self.plan.is_none() {
+                    return Err(StageBError::CoroutineLayout);
+                }
                 self.end_stmt_temps();
                 self.builder.cancelled();
             }
@@ -5590,7 +6339,9 @@ impl<'b, C: StageBLowerCx, S: Sink> Lower<'_, 'b, C, S> {
             }
             StmtKind::Deinit(place) => self.set_drop_flags(place, false)?,
             StmtKind::TwoPhaseActivate(_) | StmtKind::FakeRead(_) | StmtKind::Nop => {}
-            StmtKind::Defer(_) => return Err(self.unsupported("defer must be expanded before stage B")),
+            StmtKind::Defer(_) => {
+                return Err(self.unsupported("defer must be expanded before stage B"));
+            }
         }
         Ok(())
     }
@@ -5604,22 +6355,24 @@ enum Target {
 #[cfg(test)]
 mod tests {
     use super::{
-        AggregateKind, AirBlock, AirBlockKind, AirTy, BinOp, BitFieldLayout,
-        BitWindow, Block, BlockKind, Builder, CAbiGprAction, CAbiRegisters, CallAbi, CallPass,
-        Callee, CalleeId, CastKind, ConstKind, Conv, CoroutinePlan, DropField, DropFlags,
-        DropPlan, DropState, DropStep, DropTarget, EnumLayout, EnumTag, Ext, FieldAt,
-        FieldLayout, Flags, LayoutKind, Local, LocalKind, LoweringHints, NeedsDrop,
-        Op, Operand, Param, PlaceId, PortableTy, PortableTys, Proj, Range, RefId, RefKind, Sink,
-        Span, Ssa, StageBError, StageBLowerCx, StageBOpts, StageBStats, StmtKind, SuspendKind,
-        Ty, TypeLayout, UnOp, UnionStageBLayout, Unwind, Value, Variadic, Vec, View, WitnessPlan,
-        compute_block_liveness, coroutine, lower_lowering_to_b_with_allocator,
-        lower_stage_a_to_b,
+        AggregateKind, AirBlock, AirBlockKind, AirTy, BinOp, BitFieldLayout, BitWindow, Block,
+        BlockKind, Builder, CAbiGprAction, CAbiRegisters, CallAbi, CallPass, Callee, CalleeId,
+        CastKind, ConstKind, Conv, CoroutinePlan, DropField, DropFlags, DropPlan, DropState,
+        DropStep, DropTarget, EnumLayout, EnumTag, Ext, FieldAt, FieldLayout, Flags, LayoutKind,
+        Local, LocalKind, LoweringHints, NeedsDrop, Op, Operand, Param, PlaceId, PortableTy,
+        PortableTys, Proj, Range, RefId, RefKind, Sink, Span, Ssa, StageBError, StageBLowerCx,
+        StageBOpts, StageBStats, StmtKind, SuspendKind, Ty, TypeLayout, UnOp, UnionStageBLayout,
+        Unwind, Value, Variadic, Vec, View, WitnessPlan, compute_block_liveness, coroutine,
+        lower_lowering_to_b_with_allocator, lower_stage_a_to_b,
     };
-    use blaze_typeck::typed_body::{AirBodyBuilder, BlockDecl, ClosureKind, ConstDecl, ConstId, ItemId, LocalDecl, Place, RefEntry, Statement};
+    use crate::test_fixtures::assert_oracle_failure;
     use blaze_lir::body::{Bodies, BodyId, Datum, DatumId, DatumReloc, Target as BodyTarget};
     use blaze_lir::eval::{Outcome, Val, run_calls_in, run_in};
     use blaze_sim::{Broken, Config, Tape, check};
-    use crate::test_fixtures::assert_oracle_failure;
+    use blaze_typeck::typed_body::{
+        AirBodyBuilder, BlockDecl, ClosureKind, ConstDecl, ConstId, ItemId, LocalDecl, Place,
+        RefEntry, Statement,
+    };
 
     fn fixture_index(index: usize) -> u32 {
         match u32::try_from(index) {
@@ -5687,21 +6440,32 @@ mod tests {
                     return layout;
                 }
             }
-            if matches!(ty.0, 0 | 6) { NeedsDrop::No }
-            else { NeedsDrop::Yes }
+            if matches!(ty.0, 0 | 6) { NeedsDrop::No } else { NeedsDrop::Yes }
         }
 
         fn witness_for(&mut self, _: CalleeId, _: &PortableTys) -> WitnessPlan {
             WitnessPlan::Unavailable
         }
 
-        fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+        fn coroutine_layout(
+            &mut self,
+            _: AirTy,
+            _: &PortableTys,
+        ) -> Result<CoroutinePlan, StageBError> {
             Err(StageBError::CoroutineLayout)
         }
 
-        fn drop_target(&mut self, ty: AirTy, context: Option<AirTy>, _: &PortableTys)
-            -> Result<DropTarget, StageBError> {
-            Ok(DropTarget { reference: ty.0 + if context.is_some() { 100 } else { 0 }, conv: Conv::C, tracks_caller: false })
+        fn drop_target(
+            &mut self,
+            ty: AirTy,
+            context: Option<AirTy>,
+            _: &PortableTys,
+        ) -> Result<DropTarget, StageBError> {
+            Ok(DropTarget {
+                reference: ty.0 + if context.is_some() { 100 } else { 0 },
+                conv: Conv::C,
+                tracks_caller: false,
+            })
         }
 
         fn drop_state(&mut self, statement: u32) -> Result<DropState<'_>, StageBError> {
@@ -5721,11 +6485,14 @@ mod tests {
         }
     }
 
-    fn add_local(builder: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind) -> PlaceId
-{
+    fn add_local(builder: &mut AirBodyBuilder, ty: AirTy, kind: LocalKind) -> PlaceId {
         let local = Local(fixture_index(builder.locals.len()));
         builder.locals.push(LocalDecl {
-            ty, kind, mutable: true, drop_context: None, region_alloc: false,
+            ty,
+            kind,
+            mutable: true,
+            drop_context: None,
+            region_alloc: false,
         });
         let place = PlaceId(fixture_index(builder.places.len()));
         builder.places.push(Place { local, parent: None, projection: None, ty });
@@ -5744,7 +6511,9 @@ mod tests {
     }
 
     fn trace_drops(
-        view: View<'_>, raise: Option<u32>, events: &mut [u32; 8],
+        view: View<'_>,
+        raise: Option<u32>,
+        events: &mut [u32; 8],
     ) -> Result<(usize, bool), Broken<DropOracle>> {
         let mut block = Block(0);
         let mut len = 0;
@@ -5799,7 +6568,8 @@ mod tests {
             let aggregate = add_local(&mut body, aggregate_ty, LocalKind::Var(0));
             let mut live = [DropStep::Field(DropField { place: PlaceId(0), flagged: false }); 4];
             let include_third = tape.coin("third field initialized");
-            let raise = if tape.coin("unwind from first drop") && !(plant == DropPlant::SkipContext)
+            let raise = if tape.coin("unwind from first drop")
+                && !(plant == DropPlant::SkipContext)
                 && !(plant == DropPlant::ElideDroppable)
             {
                 Some(if include_third { 3 } else { 2 })
@@ -5810,31 +6580,55 @@ mod tests {
             for (index, ty) in field_tys.into_iter().enumerate() {
                 let place = PlaceId(fixture_index(body.places.len()));
                 body.places.push(Place {
-                    local: Local(4), parent: Some(aggregate), projection: Some(Proj::Field(fixture_index(index))), ty,
+                    local: Local(4),
+                    parent: Some(aggregate),
+                    projection: Some(Proj::Field(fixture_index(index))),
+                    ty,
                 });
                 if index < 2 || (index == 2 && include_third) {
                     live[live_len] = DropStep::Field(DropField { place, flagged: false });
                     live_len += 1;
                     let value = ConstId(fixture_index(body.consts.len()));
-                    body.consts.push(ConstDecl { ty, kind: ConstKind::Scalar { bits: (index as u128) + 1 } });
-                    add_statement(&mut body, StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(value)) });
+                    body.consts.push(ConstDecl {
+                        ty,
+                        kind: ConstKind::Scalar { bits: (index as u128) + 1 },
+                    });
+                    add_statement(
+                        &mut body,
+                        StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(value)) },
+                    );
                 }
             }
             let drop_row = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::DropPlace {
-                place: aggregate, next: AirBlock(1),
-                unwind: if raise.is_some() { Unwind::Continue } else { Unwind::Unreachable },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::DropPlace {
+                    place: aggregate,
+                    next: AirBlock(1),
+                    unwind: if raise.is_some() { Unwind::Continue } else { Unwind::Unreachable },
+                },
+            );
             end_block(&mut body, 0);
             for (i, (place, bump, needs_drop)) in [
-                (contextual, true, false), (heap, false, false),
+                (contextual, true, false),
+                (heap, false, false),
                 (bump_droppable, true, !(plant == DropPlant::ElideDroppable)),
-            ].into_iter().enumerate() {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let start = fixture_index(body.statements.len());
-                add_statement(&mut body, StmtKind::DropWith {
-                    place, ctx: context, is_bump_alloc: bump, needs_drop,
-                    next: AirBlock(fixture_index(i) + 2), unwind: Unwind::Unreachable,
-                });
+                add_statement(
+                    &mut body,
+                    StmtKind::DropWith {
+                        place,
+                        ctx: context,
+                        is_bump_alloc: bump,
+                        needs_drop,
+                        next: AirBlock(fixture_index(i) + 2),
+                        unwind: Unwind::Unreachable,
+                    },
+                );
                 end_block(&mut body, start);
             }
             let start = fixture_index(body.statements.len());
@@ -5844,10 +6638,16 @@ mod tests {
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DropFacts {
                 flags: DropFlags::default(),
-                fields: core::array::from_fn(|i| FieldLayout::byte(Some(field_tys[i]), [0, 2, 4, 8][i])),
-                live, live_len, drop_row, heap_row: drop_row + 2,
+                fields: core::array::from_fn(|i| {
+                    FieldLayout::byte(Some(field_tys[i]), [0, 2, 4, 8][i])
+                }),
+                live,
+                live_len,
+                drop_row,
+                heap_row: drop_row + 2,
                 skip_context: (plant == DropPlant::SkipContext),
-                layout_override: (plant == DropPlant::ElideDroppable).then_some((nontrivial, NeedsDrop::No)),
+                layout_override: (plant == DropPlant::ElideDroppable)
+                    .then_some((nontrivial, NeedsDrop::No)),
             };
             if !(plant == DropPlant::Reverse) {
                 facts.live[..live_len].reverse();
@@ -5856,7 +6656,9 @@ mod tests {
                 facts.live_len -= 1;
             }
             let result = match lower_stage_a_to_b(
-                &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                &checked,
+                &mut facts,
+                StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
             ) {
                 Ok(result) => result,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
@@ -5865,14 +6667,26 @@ mod tests {
             let (count, unwound) = trace_drops(result.view(), raise, &mut events)?;
             let n = events[..count].iter().take_while(|&&ref_id| ref_id < 100).count();
             let fail = |violation| Err(Broken::Oracle(violation));
-            if n != live_len { return fail(DropOracle::Partial); }
-            let expected = if include_third { & [3, 2, 1][..] } else { & [2, 1][..] };
-            if &events[..n] != expected { return fail(DropOracle::Order); }
-            if unwound != raise.is_some() { return fail(DropOracle::Exit); }
-            if result.stats().elided_bump_drops != 1 { return fail(DropOracle::Bump); }
+            if n != live_len {
+                return fail(DropOracle::Partial);
+            }
+            let expected = if include_third { &[3, 2, 1][..] } else { &[2, 1][..] };
+            if &events[..n] != expected {
+                return fail(DropOracle::Order);
+            }
+            if unwound != raise.is_some() {
+                return fail(DropOracle::Exit);
+            }
+            if result.stats().elided_bump_drops != 1 {
+                return fail(DropOracle::Bump);
+            }
             if !unwound {
-                if events.get(n) != Some(&106) { return fail(DropOracle::Context); }
-                if &events[n + 1..count] != [107] { return fail(DropOracle::Bump); }
+                if events.get(n) != Some(&106) {
+                    return fail(DropOracle::Context);
+                }
+                if &events[n + 1..count] != [107] {
+                    return fail(DropOracle::Bump);
+                }
             }
             Ok(())
         }
@@ -5912,22 +6726,36 @@ mod tests {
             add_local(&mut body, scalar, LocalKind::Param(1));
             let start = u32::from(shared);
             if shared {
-                body.cases.push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) });
-                add_statement(&mut body, StmtKind::SwitchInt {
-                    on: Operand::Copy(value), cases: Range { start: 0, end: 1 }, otherwise: AirBlock(2),
-                });
+                body.cases
+                    .push(blaze_typeck::typed_body::SwitchCase { value: 1, target: AirBlock(1) });
+                add_statement(
+                    &mut body,
+                    StmtKind::SwitchInt {
+                        on: Operand::Copy(value),
+                        cases: Range { start: 0, end: 1 },
+                        otherwise: AirBlock(2),
+                    },
+                );
                 end_block(&mut body, 0);
             }
-            add_statement(&mut body, StmtKind::DropWith {
-                place: value, ctx: Local(2), is_bump_alloc: bump, needs_drop: false,
-                next: AirBlock(start + 1), unwind: Unwind::Cleanup(AirBlock(start + 2)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::DropWith {
+                    place: value,
+                    ctx: Local(2),
+                    is_bump_alloc: bump,
+                    needs_drop: false,
+                    next: AirBlock(start + 1),
+                    unwind: Unwind::Cleanup(AirBlock(start + 2)),
+                },
+            );
             end_block(&mut body, start);
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, start + 1);
             add_statement(&mut body, StmtKind::Resume);
             body.blocks.push(BlockDecl {
-                stmts: Range { start: start + 2, end: start + 3 }, kind: AirBlockKind::Cleanup,
+                stmts: Range { start: start + 2, end: start + 3 },
+                kind: AirBlockKind::Cleanup,
             });
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid contextual drop fixture") };
@@ -5935,11 +6763,16 @@ mod tests {
                 flags: DropFlags::default(),
                 fields: [FieldLayout::byte(Some(scalar), 0); 4],
                 live: [DropStep::Field(DropField { place: value, flagged: false }); 4],
-                live_len: 0, drop_row: u32::MAX, heap_row: start,
-                skip_context: consumed, layout_override: Some((scalar, layout)),
+                live_len: 0,
+                drop_row: u32::MAX,
+                heap_row: start,
+                skip_context: consumed,
+                layout_override: Some((scalar, layout)),
             };
             let lowered = match lower_stage_a_to_b(
-                &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                &checked,
+                &mut facts,
+                StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
             ) {
                 Ok(lir) => lir,
                 Err(error) => panic!("contextual drop lowering failed: {error:?}"),
@@ -5967,8 +6800,12 @@ mod tests {
                     affected: &[Range { start: 0, end: 0 }, Range { start: 0, end: 1 }],
                 };
                 let Ok(flagged) = lower_stage_a_to_b(
-                    &checked, &mut facts, StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
-                ) else { panic!("flagged contextual drop lowering failed") };
+                    &checked,
+                    &mut facts,
+                    StageBOpts { ptr_bits: 64, conv: Conv::C, coroutine_ty: None },
+                ) else {
+                    panic!("flagged contextual drop lowering failed")
+                };
                 let view = flagged.view();
                 assert!(view.refs.is_empty());
                 assert_eq!(view.blocks(), if shared { 3 } else { 1 });
@@ -6017,10 +6854,20 @@ mod tests {
     }
 
     impl StageBLowerCx for DispatchFacts<'_> {
-        fn layout_of(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+        fn layout_of(
+            &mut self,
+            ty: AirTy,
+            tys: &PortableTys,
+        ) -> Result<TypeLayout<'_>, StageBError> {
             let kind = tys.get(ty).ok_or(StageBError::Layout { ty })?;
             if matches!(kind, PortableTy::Slice(_)) {
-                return Ok(TypeLayout { size: 0, align: 1, stride: 1, kind: LayoutKind::Unsized { metadata: Ty::I64 }, fields: &[] });
+                return Ok(TypeLayout {
+                    size: 0,
+                    align: 1,
+                    stride: 1,
+                    kind: LayoutKind::Unsized { metadata: Ty::I64 },
+                    fields: &[],
+                });
             }
             let (size, align, kind, fields) = if kind == PortableTy::Bool {
                 (1, 1, LayoutKind::Scalar(Ty::I1), &[][..])
@@ -6041,7 +6888,8 @@ mod tests {
                 (16, 8, LayoutKind::Closure { entry_offset: 0 }, self.captures)
             } else if matches!(kind, PortableTy::Adt { .. }) {
                 (
-                    if self.niche { 1 } else { 2 }, 1,
+                    if self.niche { 1 } else { 2 },
+                    1,
                     LayoutKind::Enum(self.enum_.ok_or(StageBError::Layout { ty })?),
                     &[][..],
                 )
@@ -6059,7 +6907,11 @@ mod tests {
             self.witness
         }
 
-        fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+        fn coroutine_layout(
+            &mut self,
+            _: AirTy,
+            _: &PortableTys,
+        ) -> Result<CoroutinePlan, StageBError> {
             self.coroutine.ok_or(StageBError::CoroutineLayout)
         }
     }
@@ -6079,14 +6931,22 @@ mod tests {
             let dest = add_local(&mut body, boolean, LocalKind::Return);
             let lhs = add_local(&mut body, wide, LocalKind::Param(0));
             let rhs = add_local(&mut body, wide, LocalKind::Param(1));
-            add_statement(&mut body, StmtKind::Assign {
-                dest, value: Value::Binary { op, lhs: Operand::Copy(lhs), rhs: Operand::Copy(rhs) },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest,
+                    value: Value::Binary { op, lhs: Operand::Copy(lhs), rhs: Operand::Copy(rhs) },
+                },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
             let body = body.finish();
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+                enum_: None,
+                niche: false,
+                witness: WitnessPlan::Unavailable,
+                captures: &[],
+                coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
@@ -6108,11 +6968,25 @@ mod tests {
                     BinOp::Le => lhs <= rhs,
                     BinOp::Gt => lhs > rhs,
                     BinOp::Ge => lhs >= rhs,
-                    BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
-                    | BinOp::BitXor | BinOp::BitAnd | BinOp::BitOr | BinOp::Shl | BinOp::Shr
-                    | BinOp::Cmp | BinOp::Offset => unreachable!(),
+                    BinOp::Add
+                    | BinOp::Sub
+                    | BinOp::Mul
+                    | BinOp::Div
+                    | BinOp::Rem
+                    | BinOp::BitXor
+                    | BinOp::BitAnd
+                    | BinOp::BitOr
+                    | BinOp::Shl
+                    | BinOp::Shr
+                    | BinOp::Cmp
+                    | BinOp::Offset => unreachable!(),
                 };
-                let args = [ptr(lhs.0), Val::Int(u128::from(lhs.1)), ptr(rhs.0), Val::Int(u128::from(rhs.1))];
+                let args = [
+                    ptr(lhs.0),
+                    Val::Int(u128::from(lhs.1)),
+                    ptr(rhs.0),
+                    Val::Int(u128::from(rhs.1)),
+                ];
                 let result = match run_in(lowered.view(), &args, 256) {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
@@ -6131,7 +7005,9 @@ mod tests {
         let sret = CallPass::Memory { size: 24, align: 3 };
         for (result, action) in [(sret, Direct), (CallPass::Indirect, PadX7ThenSpill)] {
             let mut regs = CAbiRegisters::default();
-            let Some(hidden) = result.result_registers().2 else { panic!("missing hidden result parameter") };
+            let Some(hidden) = result.result_registers().2 else {
+                panic!("missing hidden result parameter")
+            };
             regs.note_hidden_param(hidden);
             for _ in 0..6 {
                 assert_eq!(regs.advance(CallPass::Word(8), 64), Ok(Direct));
@@ -6141,7 +7017,8 @@ mod tests {
         }
 
         let mut regs = CAbiRegisters::default();
-        let mixed = CallPass::Pair { first: Ty::F64, second: Ty::I64, second_offset: 8, last_bytes: None };
+        let mixed =
+            CallPass::Pair { first: Ty::F64, second: Ty::I64, second_offset: 8, last_bytes: None };
         for _ in 0..7 {
             assert_eq!(regs.advance(mixed, 64), Ok(Direct));
         }
@@ -6155,8 +7032,18 @@ mod tests {
         // Partial second-word C aggregates (`9..=15` bytes, e.g. 3x `u32`) fit in registers
         // up through `ngrn == 6`, and refuse explicit stack spill rather than silently
         // misplacing packed trailing stack arguments on Apple ARM64.
-        let partial = CallPass::Pair { first: Ty::I64, second: Ty::I64, second_offset: 8, last_bytes: Some(4) };
-        let full = CallPass::Pair { first: Ty::I64, second: Ty::I64, second_offset: 8, last_bytes: Some(8) };
+        let partial = CallPass::Pair {
+            first: Ty::I64,
+            second: Ty::I64,
+            second_offset: 8,
+            last_bytes: Some(4),
+        };
+        let full = CallPass::Pair {
+            first: Ty::I64,
+            second: Ty::I64,
+            second_offset: 8,
+            last_bytes: Some(8),
+        };
         let mut regs = CAbiRegisters::default();
         for _ in 0..3 {
             assert_eq!(regs.advance(partial, 64), Ok(Direct));
@@ -6185,22 +7072,48 @@ mod tests {
                 self.entry_abi(conv)
             }
 
-            fn layout_of(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+            fn layout_of(
+                &mut self,
+                ty: AirTy,
+                tys: &PortableTys,
+            ) -> Result<TypeLayout<'_>, StageBError> {
                 if tys.get(ty) == Some(PortableTy::U64) {
-                    Ok(TypeLayout { size: 8, align: 8, stride: 8, kind: LayoutKind::Scalar(Ty::I64), fields: &[] })
+                    Ok(TypeLayout {
+                        size: 8,
+                        align: 8,
+                        stride: 8,
+                        kind: LayoutKind::Scalar(Ty::I64),
+                        fields: &[],
+                    })
                 } else if matches!(tys.get(ty), Some(PortableTy::Adt { .. })) {
                     // #[repr(C)] struct Pair { a: u64, b: u64 }
-                    Ok(TypeLayout { size: 16, align: 8, stride: 16, kind: LayoutKind::Aggregate, fields: &self.fields })
+                    Ok(TypeLayout {
+                        size: 16,
+                        align: 8,
+                        stride: 16,
+                        kind: LayoutKind::Aggregate,
+                        fields: &self.fields,
+                    })
                 } else {
                     Err(StageBError::Layout { ty })
                 }
             }
 
-            fn call_pass(&mut self, ty: AirTy, tys: &PortableTys, _: CallAbi) -> Result<CallPass, StageBError> {
+            fn call_pass(
+                &mut self,
+                ty: AirTy,
+                tys: &PortableTys,
+                _: CallAbi,
+            ) -> Result<CallPass, StageBError> {
                 if tys.get(ty) == Some(PortableTy::U64) {
                     Ok(CallPass::Scalar { ty: Ty::I64, ext: Ext::None, aggregate: false })
                 } else if matches!(tys.get(ty), Some(PortableTy::Adt { .. })) {
-                    Ok(CallPass::Pair { first: Ty::I64, second: Ty::I64, second_offset: 8, last_bytes: Some(8) })
+                    Ok(CallPass::Pair {
+                        first: Ty::I64,
+                        second: Ty::I64,
+                        second_offset: 8,
+                        last_bytes: Some(8),
+                    })
                 } else {
                     Err(StageBError::Layout { ty })
                 }
@@ -6214,7 +7127,11 @@ mod tests {
                 WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C }
             }
 
-            fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+            fn coroutine_layout(
+                &mut self,
+                _: AirTy,
+                _: &PortableTys,
+            ) -> Result<CoroutinePlan, StageBError> {
                 Err(StageBError::CoroutineLayout)
             }
         }
@@ -6243,9 +7160,20 @@ mod tests {
                 let word = types.push(PortableTy::U64);
                 let pair = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
                 let mut body = AirBodyBuilder::new(types);
-                for (index, kind) in [blaze_typeck::typed_body::ref_kind::ADT, blaze_typeck::typed_body::ref_kind::FN].into_iter().enumerate() {
+                for (index, kind) in [
+                    blaze_typeck::typed_body::ref_kind::ADT,
+                    blaze_typeck::typed_body::ref_kind::FN,
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     body.refs.push(RefEntry {
-                        key: [fixture_index(index + 1), 0, 0, 0], name_start: 0, name_end: 0, arity: 0, kind, flags: 0,
+                        key: [fixture_index(index + 1), 0, 0, 0],
+                        name_start: 0,
+                        name_end: 0,
+                        arity: 0,
+                        kind,
+                        flags: 0,
                     });
                 }
                 body.callees.push(Callee::FnItem { item: ItemId(1), args: EMPTY });
@@ -6259,32 +7187,52 @@ mod tests {
                         for field in 0..2 {
                             let dest = PlaceId(fixture_index(body.places.len()));
                             body.places.push(Place {
-                                local: Local(i + 1), parent: Some(place), projection: Some(Proj::Field(field)), ty: word,
+                                local: Local(i + 1),
+                                parent: Some(place),
+                                projection: Some(Proj::Field(field)),
+                                ty: word,
                             });
                             let index = (i - prefix) * 2 + field;
                             let bits = u128::from(index + 1) * 100;
-                            body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits } });
-                            add_statement(&mut body, StmtKind::Assign {
-                                dest, value: Value::Binary {
-                                    op: BinOp::Add, lhs: Operand::Copy(dest), rhs: Operand::Const(ConstId(index)),
+                            body.consts
+                                .push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits } });
+                            add_statement(
+                                &mut body,
+                                StmtKind::Assign {
+                                    dest,
+                                    value: Value::Binary {
+                                        op: BinOp::Add,
+                                        lhs: Operand::Copy(dest),
+                                        rhs: Operand::Const(ConstId(index)),
+                                    },
                                 },
-                            });
+                            );
                         }
                     }
                 }
-                add_statement(&mut body, StmtKind::CallPoly {
-                    callee: CalleeId(0), witness_args: EMPTY, using_args: EMPTY, args: Range { start: 0, end: count },
-                    dest: Some(ret), next: Some(AirBlock(1)), unwind: Unwind::Unreachable,
-                });
+                add_statement(
+                    &mut body,
+                    StmtKind::CallPoly {
+                        callee: CalleeId(0),
+                        witness_args: EMPTY,
+                        using_args: EMPTY,
+                        args: Range { start: 0, end: count },
+                        dest: Some(ret),
+                        next: Some(AirBlock(1)),
+                        unwind: Unwind::Unreachable,
+                    },
+                );
                 end_block(&mut body, 0);
                 let next = fixture_index(body.statements.len());
                 add_statement(&mut body, StmtKind::Return);
                 end_block(&mut body, next);
                 let body = body.finish();
                 let mut facts = PairFacts {
-                    c_abi, fields: [FieldLayout::byte(Some(word), 0), FieldLayout::byte(Some(word), 8)],
+                    c_abi,
+                    fields: [FieldLayout::byte(Some(word), 0), FieldLayout::byte(Some(word), 8)],
                 };
-                let checked = body.verify().unwrap_or_else(|error| panic!("invalid fixture AIR: {error:?}"));
+                let checked =
+                    body.verify().unwrap_or_else(|error| panic!("invalid fixture AIR: {error:?}"));
                 let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
@@ -6302,7 +7250,9 @@ mod tests {
                     let mut selected = None;
                     for i in 0..expected.len() {
                         let param = b.param(Ty::I64);
-                        if i == slot { selected = Some(param); }
+                        if i == slot {
+                            selected = Some(param);
+                        }
                     }
                     let Some(selected) = selected else { panic!("missing probe parameter {slot}") };
                     b.ret(&[selected]);
@@ -6310,12 +7260,22 @@ mod tests {
                         Ok(value) => value,
                         Err(err) => panic!("invalid fixture LIR: {err:?}"),
                     };
-                    let out = match run_calls_in(view, WRAPPER, &input[..expected.len()], 512, &Probe(probe.view())) {
+                    let out = match run_calls_in(
+                        view,
+                        WRAPPER,
+                        &input[..expected.len()],
+                        512,
+                        &Probe(probe.view()),
+                    ) {
                         Ok(value) => value,
                         Err(err) => panic!("LIR evaluation failed: {err:?}"),
                     };
                     let Outcome::Returned(values) = out else { panic!("probe did not return") };
-                    assert_eq!(values.as_slice(), &[Val::Int(want)], "C={c_abi} prefix={prefix} pairs={pairs} slot={slot}");
+                    assert_eq!(
+                        values.as_slice(),
+                        &[Val::Int(want)],
+                        "C={c_abi} prefix={prefix} pairs={pairs} slot={slot}"
+                    );
                 }
             }
         }
@@ -6332,10 +7292,19 @@ mod tests {
             let arg = add_local(&mut body, int, LocalKind::Param(0));
             let (callee, witness, expected) = if indirect {
                 let pointer = add_local(&mut body, ptr, LocalKind::Param(1));
-                (Callee::Value(Operand::Copy(pointer)), WitnessPlan::Indirect { conv: Conv::C }, Op::TailCallIndirect)
+                (
+                    Callee::Value(Operand::Copy(pointer)),
+                    WitnessPlan::Indirect { conv: Conv::C },
+                    Op::TailCallIndirect,
+                )
             } else {
                 body.refs.push(RefEntry {
-                    key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
+                    key: [0; 4],
+                    name_start: 0,
+                    name_end: 0,
+                    arity: 0,
+                    kind: 0,
+                    flags: 0,
                 });
                 (
                     Callee::FnItem { item: ItemId(0), args: EMPTY },
@@ -6345,10 +7314,19 @@ mod tests {
             };
             body.callees.push(callee);
             body.operands.push(Operand::Copy(arg));
-            add_statement(&mut body, StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } });
+            add_statement(
+                &mut body,
+                StmtKind::TailCall { callee: CalleeId(0), args: Range { start: 0, end: 1 } },
+            );
             end_block(&mut body, 0);
             let body = body.finish();
-            let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
+            let mut facts = DispatchFacts {
+                enum_: None,
+                niche: false,
+                witness,
+                captures: &[],
+                coroutine: None,
+            };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
@@ -6381,17 +7359,26 @@ mod tests {
             let result = add_local(&mut body, boolean, LocalKind::Return);
             let parameter = add_local(&mut body, boolean, LocalKind::Param(0));
             let address = add_local(&mut body, raw, LocalKind::Var(0));
-            add_statement(&mut body, StmtKind::Assign {
-                dest: address, value: Value::RawAddress { place: parameter, mutable: false },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: result, value: Value::Use(Operand::Copy(parameter)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: address,
+                    value: Value::RawAddress { place: parameter, mutable: false },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: result, value: Value::Use(Operand::Copy(parameter)) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
             let body = body.finish();
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+                enum_: None,
+                niche: false,
+                witness: WitnessPlan::Unavailable,
+                captures: &[],
+                coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
@@ -6442,35 +7429,96 @@ mod tests {
             let reborrowed = PlaceId(7);
             let last = PlaceId(8);
             body.places.extend_from_slice(&[
-                Place { local: Local(1), parent: Some(source), projection: Some(Proj::Deref), ty: slice },
-                Place { local: Local(1), parent: Some(whole), projection: Some(Proj::Subslice { from: 1, to: 1, from_end: true }), ty: slice },
-                Place { local: Local(2), parent: Some(borrowed), projection: Some(Proj::Deref), ty: slice },
-                Place { local: Local(2), parent: Some(reborrowed), projection: Some(Proj::ConstIndex { offset: 1, min_length: 1, from_end: true }), ty: byte },
+                Place {
+                    local: Local(1),
+                    parent: Some(source),
+                    projection: Some(Proj::Deref),
+                    ty: slice,
+                },
+                Place {
+                    local: Local(1),
+                    parent: Some(whole),
+                    projection: Some(Proj::Subslice { from: 1, to: 1, from_end: true }),
+                    ty: slice,
+                },
+                Place {
+                    local: Local(2),
+                    parent: Some(borrowed),
+                    projection: Some(Proj::Deref),
+                    ty: slice,
+                },
+                Place {
+                    local: Local(2),
+                    parent: Some(reborrowed),
+                    projection: Some(Proj::ConstIndex { offset: 1, min_length: 1, from_end: true }),
+                    ty: byte,
+                },
             ]);
             body.data.extend_from_slice(b"abyz");
-            body.consts.push(ConstDecl { ty: reference, kind: ConstKind::Bytes(Range { start: 0, end: 4 }) });
-            add_statement(&mut body, StmtKind::Assign { dest: source, value: Value::Use(Operand::Const(ConstId(0))) });
+            body.consts.push(ConstDecl {
+                ty: reference,
+                kind: ConstKind::Bytes(Range { start: 0, end: 4 }),
+            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: source, value: Value::Use(Operand::Const(ConstId(0))) },
+            );
             let kind = blaze_typeck::typed_body::BorrowKind::Shared;
             body.origins = 1;
-            body.loans.push(blaze_typeck::typed_body::LoanDecl { place: middle, kind, origin: 0, statement: 1 });
-            add_statement(&mut body, StmtKind::BorrowPlace { dest: borrowed, place: middle, kind, loan: 0 });
-            add_statement(&mut body, StmtKind::Assign { dest: length, value: Value::Len(reborrowed) });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: result, value: Value::Unary { op: UnOp::PtrMetadata, operand: Operand::Copy(borrowed) },
+            body.loans.push(blaze_typeck::typed_body::LoanDecl {
+                place: middle,
+                kind,
+                origin: 0,
+                statement: 1,
             });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: byte_value, value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(last), ty: word },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::BorrowPlace { dest: borrowed, place: middle, kind, loan: 0 },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: length, value: Value::Len(reborrowed) },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: result,
+                    value: Value::Unary { op: UnOp::PtrMetadata, operand: Operand::Copy(borrowed) },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: byte_value,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(last),
+                        ty: word,
+                    },
+                },
+            );
             for rhs in [length, byte_value] {
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: result, value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(result), rhs: Operand::Copy(rhs) },
-                });
+                add_statement(
+                    &mut body,
+                    StmtKind::Assign {
+                        dest: result,
+                        value: Value::Binary {
+                            op: BinOp::Add,
+                            lhs: Operand::Copy(result),
+                            rhs: Operand::Copy(rhs),
+                        },
+                    },
+                );
             }
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
             let body = body.finish();
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+                enum_: None,
+                niche: false,
+                witness: WitnessPlan::Unavailable,
+                captures: &[],
+                coroutine: None,
             };
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
@@ -6488,28 +7536,48 @@ mod tests {
 
     fn niche_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
         {
-            let Ok(variant) = u32::try_from(tape.below(3, "constructed variant")) else { panic!("bounded choice") };
+            let Ok(variant) = u32::try_from(tape.below(3, "constructed variant")) else {
+                panic!("bounded choice")
+            };
             let payload = tape.range(2..256, "niche-valid payload");
             let mut types = PortableTys::new();
             let byte = types.push(PortableTy::U8);
             let enum_ty = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
-                key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
+                key: [0; 4],
+                name_start: 0,
+                name_end: 0,
+                arity: 0,
+                kind: 0,
+                flags: 0,
             });
             let result = add_local(&mut body, byte, LocalKind::Return);
             let place = add_local(&mut body, enum_ty, LocalKind::Var(0));
             let mut operands = EMPTY;
             if variant == 1 {
-                body.consts.push(ConstDecl { ty: byte, kind: ConstKind::Scalar { bits: u128::from(payload) } });
+                body.consts.push(ConstDecl {
+                    ty: byte,
+                    kind: ConstKind::Scalar { bits: u128::from(payload) },
+                });
                 body.operands.push(Operand::Const(ConstId(0)));
                 operands.end = 1;
             }
-            add_statement(&mut body, StmtKind::Assign {
-                dest: place,
-                value: Value::Aggregate { kind: AggregateKind::Adt(variant), ty: enum_ty, operands },
-            });
-            add_statement(&mut body, StmtKind::Assign { dest: result, value: Value::Discriminant(place) });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: place,
+                    value: Value::Aggregate {
+                        kind: AggregateKind::Adt(variant),
+                        ty: enum_ty,
+                        operands,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: result, value: Value::Discriminant(place) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
             let body = body.finish();
@@ -6517,12 +7585,18 @@ mod tests {
             let field = [FieldLayout::byte(Some(byte), 0)];
             let variants = [&[][..], &field[..], &[][..]];
             let discriminants = [3, 7, 9];
-            let niche_disc = if plant == DispatchPlant::BadDiscriminant { [4, 8, 10] } else { discriminants };
+            let niche_disc =
+                if plant == DispatchPlant::BadDiscriminant { [4, 8, 10] } else { discriminants };
             let tags = [
                 EnumTag::Explicit { offset: 1, ty: Ty::I8, signed: false, values: &discriminants },
                 EnumTag::Niche {
-                    offset: 0, ty: Ty::I8, data_variant: 1, first_tagged: 0, last_tagged: 2,
-                    values: &[0, 0, 1], discriminants: &niche_disc,
+                    offset: 0,
+                    ty: Ty::I8,
+                    data_variant: 1,
+                    first_tagged: 0,
+                    last_tagged: 2,
+                    values: &[0, 0, 1],
+                    discriminants: &niche_disc,
                 },
             ];
             for (i, tag) in tags.into_iter().enumerate() {
@@ -6544,7 +7618,8 @@ mod tests {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
-                if stores != wanted_stores || !matches!(output, Outcome::Returned(values)
+                if stores != wanted_stores
+                    || !matches!(output, Outcome::Returned(values)
                     if values.as_slice() == [Val::Int(discriminants[variant as usize])])
                 {
                     return Err(Broken::Oracle(DispatchOracle::Niche));
@@ -6609,7 +7684,12 @@ mod tests {
         }
 
         fn datum(&self, id: DatumId) -> Option<Datum<'_>> {
-            (id == VWT).then_some(Datum { bytes: &[0; 48], align: 3, relocs: &self.relocs, writable: false })
+            (id == VWT).then_some(Datum {
+                bytes: &[0; 48],
+                align: 3,
+                relocs: &self.relocs,
+                writable: false,
+            })
         }
 
         fn body(&self, id: BodyId) -> Option<View<'_>> {
@@ -6626,7 +7706,9 @@ mod tests {
     fn witness_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
         {
             let value = tape.below(1024, "witness result");
-            let Ok(method) = u32::try_from(tape.below(2, "witness method slot")) else { panic!("bounded choice") };
+            let Ok(method) = u32::try_from(tape.below(2, "witness method slot")) else {
+                panic!("bounded choice")
+            };
             let slot = 32 + 8 * method;
             let other = 72 - slot;
             let mut types = PortableTys::new();
@@ -6640,10 +7722,18 @@ mod tests {
             let witness = Operand::Copy(table);
             body.operands.push(witness);
             body.callees.push(Callee::WitnessMethod { witness, method: 0 });
-            add_statement(&mut body, StmtKind::CallPoly {
-                callee: CalleeId(0), witness_args: Range { start: 0, end: 1 }, using_args: EMPTY, args: EMPTY,
-                dest: Some(ret), next: Some(AirBlock(1)), unwind: Unwind::Unreachable,
-            });
+            add_statement(
+                &mut body,
+                StmtKind::CallPoly {
+                    callee: CalleeId(0),
+                    witness_args: Range { start: 0, end: 1 },
+                    using_args: EMPTY,
+                    args: EMPTY,
+                    dest: Some(ret),
+                    next: Some(AirBlock(1)),
+                    unwind: Unwind::Unreachable,
+                },
+            );
             end_block(&mut body, 0);
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 1);
@@ -6684,13 +7774,24 @@ mod tests {
             };
             let plans = [
                 WitnessPlan::Shared {
-                    table_arg: 0, method_offset: if plant == DispatchPlant::WrongVwtOffset { other } else { slot },
+                    table_arg: 0,
+                    method_offset: if plant == DispatchPlant::WrongVwtOffset {
+                        other
+                    } else {
+                        slot
+                    },
                     conv: Conv::C,
                 },
                 WitnessPlan::Monomorphic { reference: 0, pass_witnesses: true, conv: Conv::C },
             ];
             for (i, witness) in plans.into_iter().enumerate() {
-                let mut facts = DispatchFacts { enum_: None, niche: false, witness, captures: &[], coroutine: None };
+                let mut facts = DispatchFacts {
+                    enum_: None,
+                    niche: false,
+                    witness,
+                    captures: &[],
+                    coroutine: None,
+                };
                 let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS) {
                     Ok(lowered) => lowered,
                     Err(err) => panic!("Stage B lowering failed: {err:?}"),
@@ -6700,7 +7801,9 @@ mod tests {
                 assert_eq!(stats.specialized_calls, u32::from(i == 1));
                 let (low, high) = if slot < other { (GOOD, WRONG) } else { (WRONG, GOOD) };
                 let program = WitnessProgram {
-                    dispatch: lowered.view(), good: good.view(), wrong: wrong.view(),
+                    dispatch: lowered.view(),
+                    good: good.view(),
+                    wrong: wrong.view(),
                     relocs: [
                         DatumReloc { offset: 32, target: BodyTarget::Func(low), addend: 0 },
                         DatumReloc { offset: 40, target: BodyTarget::Func(high), addend: 0 },
@@ -6710,7 +7813,8 @@ mod tests {
                     Ok(value) => value,
                     Err(err) => panic!("LIR evaluation failed: {err:?}"),
                 };
-                if !matches!(output, Outcome::Returned(values) if values.as_slice() == [Val::Int(u128::from(value))]) {
+                if !matches!(output, Outcome::Returned(values) if values.as_slice() == [Val::Int(u128::from(value))])
+                {
                     return Err(Broken::Oracle(DispatchOracle::Witness));
                 }
             }
@@ -6720,16 +7824,24 @@ mod tests {
 
     fn closure_case(tape: &Tape, plant: DispatchPlant) -> Result<(), Broken<DispatchOracle>> {
         {
-            let Ok(index) = usize::try_from(tape.below(3, "closure kind")) else { panic!("bounded choice") };
+            let Ok(index) = usize::try_from(tape.below(3, "closure kind")) else {
+                panic!("bounded choice")
+            };
             let kind = [ClosureKind::Fn, ClosureKind::FnMut, ClosureKind::FnOnce][index];
             let lhs = tape.range(16..256, "first capture");
             let rhs = tape.below(16, "second capture");
             let mut types = PortableTys::new();
             let int = types.push(PortableTy::I32);
-            let closure_ty = types.push(PortableTy::Closure { item: ItemId(0), ordinal: 0, args: EMPTY });
+            let closure_ty =
+                types.push(PortableTy::Closure { item: ItemId(0), ordinal: 0, args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
-                key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
+                key: [0; 4],
+                name_start: 0,
+                name_end: 0,
+                arity: 0,
+                kind: 0,
+                flags: 0,
             });
             let ret = add_local(&mut body, int, LocalKind::Return);
             let first = add_local(&mut body, int, LocalKind::Param(0));
@@ -6737,7 +7849,10 @@ mod tests {
             let env = add_local(&mut body, closure_ty, LocalKind::Var(0));
             for index in 0..2 {
                 body.places.push(Place {
-                    local: Local(3), parent: Some(env), projection: Some(Proj::Field(index)), ty: int,
+                    local: Local(3),
+                    parent: Some(env),
+                    projection: Some(Proj::Field(index)),
+                    ty: int,
                 });
             }
             body.operands.extend_from_slice(&[Operand::Copy(first), Operand::Copy(second)]);
@@ -6745,24 +7860,43 @@ mod tests {
                 body.operands.swap(0, 1);
             }
             body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY });
-            add_statement(&mut body, StmtKind::MakeClosure {
-                dest: env, callee: CalleeId(0), captures: Range { start: 0, end: 2 }, kind,
-            });
+            add_statement(
+                &mut body,
+                StmtKind::MakeClosure {
+                    dest: env,
+                    callee: CalleeId(0),
+                    captures: Range { start: 0, end: 2 },
+                    kind,
+                },
+            );
             add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
             end_block(&mut body, 0);
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret, value: Value::Binary {
-                    op: BinOp::Sub, lhs: Operand::Copy(PlaceId(4)), rhs: Operand::Copy(PlaceId(5)),
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::Binary {
+                        op: BinOp::Sub,
+                        lhs: Operand::Copy(PlaceId(4)),
+                        rhs: Operand::Copy(PlaceId(5)),
+                    },
                 },
-            });
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 2);
             let body = body.finish();
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
             let captures = [FieldLayout::byte(Some(int), 8), FieldLayout::byte(Some(int), 12)];
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, captures: &captures, coroutine: None,
-                witness: WitnessPlan::Monomorphic { reference: 0, pass_witnesses: false, conv: Conv::C },
+                enum_: None,
+                niche: false,
+                captures: &captures,
+                coroutine: None,
+                witness: WitnessPlan::Monomorphic {
+                    reference: 0,
+                    pass_witnesses: false,
+                    conv: Conv::C,
+                },
             };
             let lowered = match lower_stage_a_to_b(&body, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
@@ -6772,7 +7906,9 @@ mod tests {
             assert_eq!(view.slots.len(), 1);
             assert_eq!(lowered.stats().ssa_promoted_locals, 3);
             let program = WitnessProgram {
-                dispatch: view, good: view, wrong: view,
+                dispatch: view,
+                good: view,
+                wrong: view,
                 relocs: [
                     DatumReloc { offset: 32, target: BodyTarget::Func(GOOD), addend: 0 },
                     DatumReloc { offset: 40, target: BodyTarget::Func(WRONG), addend: 0 },
@@ -6783,7 +7919,8 @@ mod tests {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };
-            if !matches!(output, Outcome::Returned(values) if values.as_slice() == [Val::Int(u128::from(lhs - rhs))]) {
+            if !matches!(output, Outcome::Returned(values) if values.as_slice() == [Val::Int(u128::from(lhs - rhs))])
+            {
                 return Err(Broken::Oracle(DispatchOracle::Closure));
             }
             Ok(())
@@ -6804,14 +7941,31 @@ mod tests {
                 kind: ConstKind::Scalar { bits: u128::from(tape.below(1024, "spilled local")) },
             });
             let use_kept = Value::Use(Operand::Copy(kept));
-            add_statement(&mut body, StmtKind::Assign { dest: kept, value: Value::Use(Operand::Const(ConstId(0))) });
-            add_statement(&mut body, StmtKind::Suspend { kind: SuspendKind::Await, resume: AirBlock(1), drop: AirBlock(3) });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: kept, value: Value::Use(Operand::Const(ConstId(0))) },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Suspend {
+                    kind: SuspendKind::Await,
+                    resume: AirBlock(1),
+                    drop: AirBlock(3),
+                },
+            );
             end_block(&mut body, 0);
-            add_statement(&mut body, if plant == DispatchPlant::MissingSuspend {
-                StmtKind::Goto(AirBlock(2))
-            } else {
-                StmtKind::Suspend { kind: SuspendKind::Await, resume: AirBlock(2), drop: AirBlock(3) }
-            });
+            add_statement(
+                &mut body,
+                if plant == DispatchPlant::MissingSuspend {
+                    StmtKind::Goto(AirBlock(2))
+                } else {
+                    StmtKind::Suspend {
+                        kind: SuspendKind::Await,
+                        resume: AirBlock(2),
+                        drop: AirBlock(3),
+                    }
+                },
+            );
             end_block(&mut body, 2);
             add_statement(&mut body, StmtKind::Assign { dest: ret, value: use_kept });
             add_statement(&mut body, StmtKind::Return);
@@ -6823,21 +7977,41 @@ mod tests {
             let body = body.finish();
             let Ok(body) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, captures: &[], witness: WitnessPlan::Unavailable,
+                enum_: None,
+                niche: false,
+                captures: &[],
+                witness: WitnessPlan::Unavailable,
                 coroutine: Some(CoroutinePlan {
-                    state_param: 0, prefix_size: 0, prefix_align: 0, unresumed: AirBlock(4),
-                    do_machine: None, pending_bits: 0, expected_tag: None,
-                    region: None, panic_returned: None, panic_panicked: None,
+                    state_param: 0,
+                    prefix_size: 0,
+                    prefix_align: 0,
+                    unresumed: AirBlock(4),
+                    do_machine: None,
+                    pending_bits: 0,
+                    expected_tag: None,
+                    region: None,
+                    panic_returned: None,
+                    panic_panicked: None,
                 }),
             };
-            let lowered = match lower_stage_a_to_b(&body, &mut facts, StageBOpts { coroutine_ty: Some(ptr), ..OPTS }) {
+            let lowered = match lower_stage_a_to_b(
+                &body,
+                &mut facts,
+                StageBOpts { coroutine_ty: Some(ptr), ..OPTS },
+            ) {
                 Ok(lowered) => lowered,
                 Err(err) => panic!("Stage B lowering failed: {err:?}"),
             };
-            let Some(layout) = lowered.state_layout() else { panic!("missing coroutine state layout") };
+            let Some(layout) = lowered.state_layout() else {
+                panic!("missing coroutine state layout")
+            };
             let Some(glue) = lowered.drop_glue() else { panic!("missing coroutine drop glue") };
             let drop = glue.view();
-            if layout.points != 2 || !layout.fields.iter().any(|field| matches!(field.what, coroutine::Saved::Slot(_)))
+            if layout.points != 2
+                || !layout
+                    .fields
+                    .iter()
+                    .any(|field| matches!(field.what, coroutine::Saved::Slot(_)))
                 || !drop.ops.contains(&Op::Switch.to_byte())
             {
                 return Err(Broken::Oracle(DispatchOracle::Coroutine));
@@ -6859,12 +8033,20 @@ mod tests {
         }
 
         impl StageBLowerCx for WideFacts {
-            fn layout_of(&mut self, ty: AirTy, _: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+            fn layout_of(
+                &mut self,
+                ty: AirTy,
+                _: &PortableTys,
+            ) -> Result<TypeLayout<'_>, StageBError> {
                 self.layout_of_calls += 1;
                 Err(StageBError::Layout { ty })
             }
 
-            fn storage_layout(&mut self, ty: AirTy, _: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+            fn storage_layout(
+                &mut self,
+                ty: AirTy,
+                _: &PortableTys,
+            ) -> Result<TypeLayout<'_>, StageBError> {
                 let (size, kind) = if ty == self.wide {
                     (SIZE, LayoutKind::Aggregate)
                 } else if ty == self.word {
@@ -6876,7 +8058,11 @@ mod tests {
             }
 
             fn field_at(
-                &mut self, ty: AirTy, variant: Option<u32>, index: u32, _: &PortableTys,
+                &mut self,
+                ty: AirTy,
+                variant: Option<u32>,
+                index: u32,
+                _: &PortableTys,
             ) -> Result<Option<FieldAt>, StageBError> {
                 self.field_at_calls += 1;
                 assert_eq!(ty, self.wide);
@@ -6887,7 +8073,12 @@ mod tests {
                 }))
             }
 
-            fn call_pass(&mut self, ty: AirTy, _: &PortableTys, _: CallAbi) -> Result<CallPass, StageBError> {
+            fn call_pass(
+                &mut self,
+                ty: AirTy,
+                _: &PortableTys,
+                _: CallAbi,
+            ) -> Result<CallPass, StageBError> {
                 assert_eq!(ty, self.word);
                 Ok(CallPass::Scalar { ty: Ty::I32, ext: Ext::None, aggregate: false })
             }
@@ -6900,7 +8091,11 @@ mod tests {
                 WitnessPlan::Unavailable
             }
 
-            fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+            fn coroutine_layout(
+                &mut self,
+                _: AirTy,
+                _: &PortableTys,
+            ) -> Result<CoroutinePlan, StageBError> {
                 Err(StageBError::CoroutineLayout)
             }
         }
@@ -6911,32 +8106,52 @@ mod tests {
             let wide = types.push(PortableTy::Adt { item: ItemId(0), args: EMPTY });
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
-                key: [1, 0, 0, 0], name_start: 0, name_end: 0, arity: 0,
-                kind: blaze_typeck::typed_body::ref_kind::ADT, flags: 0,
+                key: [1, 0, 0, 0],
+                name_start: 0,
+                name_end: 0,
+                arity: 0,
+                kind: blaze_typeck::typed_body::ref_kind::ADT,
+                flags: 0,
             });
             let sum = add_local(&mut body, word, LocalKind::Return);
             let record = add_local(&mut body, wide, LocalKind::Var(0));
             let first = fixture_index(body.places.len());
             for index in 0..N {
                 body.places.push(Place {
-                    local: Local(1), parent: Some(record), projection: Some(Proj::Field(index)), ty: word,
+                    local: Local(1),
+                    parent: Some(record),
+                    projection: Some(Proj::Field(index)),
+                    ty: word,
                 });
-                body.consts.push(ConstDecl { ty: word, kind: ConstKind::Scalar { bits: u128::from(index + 1) } });
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: PlaceId(first + index), value: Value::Use(Operand::Const(ConstId(index))),
+                body.consts.push(ConstDecl {
+                    ty: word,
+                    kind: ConstKind::Scalar { bits: u128::from(index + 1) },
                 });
+                add_statement(
+                    &mut body,
+                    StmtKind::Assign {
+                        dest: PlaceId(first + index),
+                        value: Value::Use(Operand::Const(ConstId(index))),
+                    },
+                );
             }
             // Finish every store before loading, so aliasing offsets would corrupt the sum.
-            add_statement(&mut body, StmtKind::Assign {
-                dest: sum, value: Value::Use(Operand::Copy(PlaceId(first))),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: sum, value: Value::Use(Operand::Copy(PlaceId(first))) },
+            );
             for index in 1..N {
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: sum,
-                    value: Value::Binary {
-                        op: BinOp::Add, lhs: Operand::Copy(sum), rhs: Operand::Copy(PlaceId(first + index)),
+                add_statement(
+                    &mut body,
+                    StmtKind::Assign {
+                        dest: sum,
+                        value: Value::Binary {
+                            op: BinOp::Add,
+                            lhs: Operand::Copy(sum),
+                            rhs: Operand::Copy(PlaceId(first + index)),
+                        },
                     },
-                });
+                );
             }
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
@@ -6965,7 +8180,11 @@ mod tests {
     }
 
     impl StageBLowerCx for BitfieldFacts<'_> {
-        fn layout_of(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+        fn layout_of(
+            &mut self,
+            ty: AirTy,
+            tys: &PortableTys,
+        ) -> Result<TypeLayout<'_>, StageBError> {
             let kind = tys.get(ty).ok_or(StageBError::Layout { ty })?;
             let (size, align, kind, fields) = if kind == PortableTy::Unit {
                 (0, 1, LayoutKind::Scalar(Ty::NONE), &[][..])
@@ -6989,7 +8208,13 @@ mod tests {
                     33..=64 => (8, 8, LayoutKind::Scalar(Ty::I64), &[][..]),
                     0 | 65.. => (16, 16, LayoutKind::Scalar(Ty::I128), &[][..]),
                 }
-            } else if matches!(kind, PortableTy::RawConst(_) | PortableTy::RawMut(_) | PortableTy::SharedRef(_) | PortableTy::MutRef(_)) {
+            } else if matches!(
+                kind,
+                PortableTy::RawConst(_)
+                    | PortableTy::RawMut(_)
+                    | PortableTy::SharedRef(_)
+                    | PortableTy::MutRef(_)
+            ) {
                 (8, 8, LayoutKind::Scalar(Ty::PTR), &[][..])
             } else if matches!(kind, PortableTy::Adt { .. }) {
                 (2, 1, LayoutKind::Aggregate, self.header_fields)
@@ -7009,7 +8234,11 @@ mod tests {
             WitnessPlan::Unavailable
         }
 
-        fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+        fn coroutine_layout(
+            &mut self,
+            _: AirTy,
+            _: &PortableTys,
+        ) -> Result<CoroutinePlan, StageBError> {
             Err(StageBError::CoroutineLayout)
         }
     }
@@ -7062,13 +8291,33 @@ mod tests {
             let acc3 = add_local(&mut body, u32_ty, LocalKind::Temp(6));
 
             let p_version = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(0)), ty: u4 });
+            body.places.push(Place {
+                local: Local(1),
+                parent: Some(h),
+                projection: Some(Proj::Field(0)),
+                ty: u4,
+            });
             let p_ihl = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(1)), ty: u4 });
+            body.places.push(Place {
+                local: Local(1),
+                parent: Some(h),
+                projection: Some(Proj::Field(1)),
+                ty: u4,
+            });
             let p_dscp = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 });
+            body.places.push(Place {
+                local: Local(1),
+                parent: Some(h),
+                projection: Some(Proj::Field(2)),
+                ty: u6,
+            });
             let p_ecn = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(3)), ty: u2 });
+            body.places.push(Place {
+                local: Local(1),
+                parent: Some(h),
+                projection: Some(Proj::Field(3)),
+                ty: u2,
+            });
 
             // Constants: 4u4, 5u4, 46u6, 1u2, 3u2, 12u32, 8u32, 2u32
             body.consts.extend_from_slice(&[
@@ -7089,56 +8338,136 @@ mod tests {
                 Operand::Const(ConstId(2)),
                 Operand::Const(ConstId(3)),
             ]);
-            add_statement(&mut body, StmtKind::Assign {
-                dest: h,
-                value: Value::Aggregate { kind: AggregateKind::Adt(0), ty: header_ty, operands: agg_ops },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: h,
+                    value: Value::Aggregate {
+                        kind: AggregateKind::Adt(0),
+                        ty: header_ty,
+                        operands: agg_ops,
+                    },
+                },
+            );
             // Mutate h.ecn = 3u2 (must leave version=4, ihl=5, dscp=46 untouched!).
-            add_statement(&mut body, StmtKind::Assign {
-                dest: p_ecn,
-                value: Value::Use(Operand::Const(ConstId(4))),
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: v_u32,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_version), ty: u32_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: i_u32,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_ihl), ty: u32_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: d_u32,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_dscp), ty: u32_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: e_u32,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(p_ecn), ty: u32_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: v_u32,
-                value: Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(v_u32), rhs: Operand::Const(ConstId(5)) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: i_u32,
-                value: Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(i_u32), rhs: Operand::Const(ConstId(6)) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: d_u32,
-                value: Value::Binary { op: BinOp::Shl, lhs: Operand::Copy(d_u32), rhs: Operand::Const(ConstId(7)) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: acc1,
-                value: Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(v_u32), rhs: Operand::Copy(i_u32) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: acc2,
-                value: Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(acc1), rhs: Operand::Copy(d_u32) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: acc3,
-                value: Value::Binary { op: BinOp::BitOr, lhs: Operand::Copy(acc2), rhs: Operand::Copy(e_u32) },
-            });
-            add_statement(&mut body, StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(acc3)) });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: p_ecn, value: Value::Use(Operand::Const(ConstId(4))) },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: v_u32,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(p_version),
+                        ty: u32_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: i_u32,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(p_ihl),
+                        ty: u32_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: d_u32,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(p_dscp),
+                        ty: u32_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: e_u32,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(p_ecn),
+                        ty: u32_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: v_u32,
+                    value: Value::Binary {
+                        op: BinOp::Shl,
+                        lhs: Operand::Copy(v_u32),
+                        rhs: Operand::Const(ConstId(5)),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: i_u32,
+                    value: Value::Binary {
+                        op: BinOp::Shl,
+                        lhs: Operand::Copy(i_u32),
+                        rhs: Operand::Const(ConstId(6)),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: d_u32,
+                    value: Value::Binary {
+                        op: BinOp::Shl,
+                        lhs: Operand::Copy(d_u32),
+                        rhs: Operand::Const(ConstId(7)),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: acc1,
+                    value: Value::Binary {
+                        op: BinOp::BitOr,
+                        lhs: Operand::Copy(v_u32),
+                        rhs: Operand::Copy(i_u32),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: acc2,
+                    value: Value::Binary {
+                        op: BinOp::BitOr,
+                        lhs: Operand::Copy(acc1),
+                        rhs: Operand::Copy(d_u32),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: acc3,
+                    value: Value::Binary {
+                        op: BinOp::BitOr,
+                        lhs: Operand::Copy(acc2),
+                        rhs: Operand::Copy(e_u32),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(acc3)) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
@@ -7177,10 +8506,17 @@ mod tests {
             let mut body = AirBodyBuilder::new(types);
             let ret = add_local(&mut body, narrow, LocalKind::Return);
             let param = add_local(&mut body, float, LocalKind::Param(0));
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Cast { kind: CastKind::FloatToInt, operand: Operand::Copy(param), ty: narrow },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::Cast {
+                        kind: CastKind::FloatToInt,
+                        operand: Operand::Copy(param),
+                        ty: narrow,
+                    },
+                },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
             let body = body.finish();
@@ -7195,7 +8531,9 @@ mod tests {
                 let args = [SimVal::Scalar(u128::from(input.to_bits()))];
                 let report = eval(lowered.view(), &args, &mut mem, &NoCallees);
                 let expected = if signed { i5 } else { u5 };
-                assert!(matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val & 0xff == expected));
+                assert!(
+                    matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val & 0xff == expected)
+                );
             }
         }
     }
@@ -7217,18 +8555,39 @@ mod tests {
             let narrow = add_local(&mut body, i5_ty, LocalKind::Temp(0));
             let sum = add_local(&mut body, i5_ty, LocalKind::Temp(1));
             body.consts.push(ConstDecl { ty: i5_ty, kind: ConstKind::Scalar { bits: 1 } });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: narrow,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(param), ty: i5_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: sum,
-                value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(narrow), rhs: Operand::Const(ConstId(0)) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(sum), ty: i32_ty },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: narrow,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(param),
+                        ty: i5_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: sum,
+                    value: Value::Binary {
+                        op: BinOp::Add,
+                        lhs: Operand::Copy(narrow),
+                        rhs: Operand::Const(ConstId(0)),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(sum),
+                        ty: i32_ty,
+                    },
+                },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
@@ -7241,7 +8600,12 @@ mod tests {
             };
             for (input, expected_i32) in [(0u32, 1i32), (14, 15), (15, -16), (16, -15), (31, 0)] {
                 let mut mem = EvalMem::new();
-                let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees);
+                let report = eval(
+                    lowered.view(),
+                    &[SimVal::Scalar(u128::from(input))],
+                    &mut mem,
+                    &NoCallees,
+                );
                 let expected_bits = u128::from(u32::from_ne_bytes(expected_i32.to_ne_bytes()));
                 assert!(
                     matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if (val & 0xFFFF_FFFF) == expected_bits),
@@ -7261,18 +8625,39 @@ mod tests {
             let narrow = add_local(&mut body, u5_ty, LocalKind::Temp(0));
             let sum = add_local(&mut body, u5_ty, LocalKind::Temp(1));
             body.consts.push(ConstDecl { ty: u5_ty, kind: ConstKind::Scalar { bits: 1 } });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: narrow,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(param), ty: u5_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: sum,
-                value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(narrow), rhs: Operand::Const(ConstId(0)) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(sum), ty: u32_ty },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: narrow,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(param),
+                        ty: u5_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: sum,
+                    value: Value::Binary {
+                        op: BinOp::Add,
+                        lhs: Operand::Copy(narrow),
+                        rhs: Operand::Const(ConstId(0)),
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(sum),
+                        ty: u32_ty,
+                    },
+                },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
@@ -7284,7 +8669,12 @@ mod tests {
             };
             for (input, expected_u32) in [(0u32, 1u32), (30, 31), (31, 0), (0xFF, 0)] {
                 let mut mem = EvalMem::new();
-                let report = eval(lowered.view(), &[SimVal::Scalar(u128::from(input))], &mut mem, &NoCallees);
+                let report = eval(
+                    lowered.view(),
+                    &[SimVal::Scalar(u128::from(input))],
+                    &mut mem,
+                    &NoCallees,
+                );
                 assert!(
                     matches!(report.outcome, EvalOutcome::Returned([val, _], 1) if val == u128::from(expected_u32)),
                     "u5 input={input}: expected {expected_u32}, got {:?}",
@@ -7315,11 +8705,19 @@ mod tests {
             let ret = add_local(&mut body, ptr_u6, LocalKind::Return);
             let h = add_local(&mut body, header_ty, LocalKind::Var(0));
             let p_dscp = PlaceId(fixture_index(body.places.len()));
-            body.places.push(Place { local: Local(1), parent: Some(h), projection: Some(Proj::Field(2)), ty: u6 });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::RawAddress { place: p_dscp, mutable: false },
+            body.places.push(Place {
+                local: Local(1),
+                parent: Some(h),
+                projection: Some(Proj::Field(2)),
+                ty: u6,
             });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::RawAddress { place: p_dscp, mutable: false },
+                },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
@@ -7352,7 +8750,11 @@ mod tests {
         }
 
         impl StageBLowerCx for UnionFacts<'_> {
-            fn layout_of(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+            fn layout_of(
+                &mut self,
+                ty: AirTy,
+                tys: &PortableTys,
+            ) -> Result<TypeLayout<'_>, StageBError> {
                 if ty == self.union_ab.0 {
                     return Ok(self.union_ab.1.as_type_layout());
                 }
@@ -7376,7 +8778,12 @@ mod tests {
                 Ok(TypeLayout { size, align, stride: size, kind, fields: &[] })
             }
 
-            fn call_pass(&mut self, ty: AirTy, tys: &PortableTys, _: CallAbi) -> Result<CallPass, StageBError> {
+            fn call_pass(
+                &mut self,
+                ty: AirTy,
+                tys: &PortableTys,
+                _: CallAbi,
+            ) -> Result<CallPass, StageBError> {
                 let kind = tys.get(ty).ok_or(StageBError::Layout { ty })?;
                 if kind == PortableTy::Unit {
                     Ok(CallPass::Ignore)
@@ -7401,7 +8808,11 @@ mod tests {
                 WitnessPlan::Unavailable
             }
 
-            fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+            fn coroutine_layout(
+                &mut self,
+                _: AirTy,
+                _: &PortableTys,
+            ) -> Result<CoroutinePlan, StageBError> {
                 Err(StageBError::CoroutineLayout)
             }
         }
@@ -7493,34 +8904,54 @@ mod tests {
             let start = fixture_index(body.operands.len());
             let ops = Range { start, end: start + 1 };
             body.operands.push(Operand::Const(ConstId(0)));
-            add_statement(&mut body, StmtKind::Assign {
-                dest: slot,
-                value: Value::Aggregate { kind: AggregateKind::Adt(1), ty: u_ab, operands: ops },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: tag_local,
-                value: Value::Discriminant(slot),
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: shifted,
-                value: Value::Binary {
-                    op: BinOp::Shl,
-                    lhs: Operand::Copy(tag_local),
-                    rhs: Operand::Const(ConstId(1)),
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: slot,
+                    value: Value::Aggregate {
+                        kind: AggregateKind::Adt(1),
+                        ty: u_ab,
+                        operands: ops,
+                    },
                 },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: pay_u64,
-                value: Value::Cast { kind: CastKind::IntToInt, operand: Operand::Copy(pay_field), ty: u64_ty },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Binary {
-                    op: BinOp::BitOr,
-                    lhs: Operand::Copy(shifted),
-                    rhs: Operand::Copy(pay_u64),
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: tag_local, value: Value::Discriminant(slot) },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: shifted,
+                    value: Value::Binary {
+                        op: BinOp::Shl,
+                        lhs: Operand::Copy(tag_local),
+                        rhs: Operand::Const(ConstId(1)),
+                    },
                 },
-            });
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: pay_u64,
+                    value: Value::Cast {
+                        kind: CastKind::IntToInt,
+                        operand: Operand::Copy(pay_field),
+                        ty: u64_ty,
+                    },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::Binary {
+                        op: BinOp::BitOr,
+                        lhs: Operand::Copy(shifted),
+                        rhs: Operand::Copy(pay_u64),
+                    },
+                },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
 
@@ -7574,11 +9005,19 @@ mod tests {
     struct StaticAddrFacts;
 
     impl StageBLowerCx for StaticAddrFacts {
-        fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+        fn coroutine_layout(
+            &mut self,
+            _: AirTy,
+            _: &PortableTys,
+        ) -> Result<CoroutinePlan, StageBError> {
             Err(StageBError::CoroutineLayout)
         }
 
-        fn layout_of(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+        fn layout_of(
+            &mut self,
+            ty: AirTy,
+            tys: &PortableTys,
+        ) -> Result<TypeLayout<'_>, StageBError> {
             let kind = tys.get(ty).ok_or(StageBError::Layout { ty })?;
             let (size, align, kind) = if kind == PortableTy::U8 {
                 (1, 1, LayoutKind::Scalar(Ty::I8))
@@ -7598,10 +9037,19 @@ mod tests {
             NeedsDrop::No
         }
 
-        fn call_pass(&mut self, ty: AirTy, tys: &PortableTys, _: CallAbi) -> Result<CallPass, StageBError> {
+        fn call_pass(
+            &mut self,
+            ty: AirTy,
+            tys: &PortableTys,
+            _: CallAbi,
+        ) -> Result<CallPass, StageBError> {
             let kind = tys.get(ty).ok_or(StageBError::Layout { ty })?;
             if matches!(kind, PortableTy::Adt { .. } | PortableTy::Usize) {
-                Ok(CallPass::Scalar { ty: Ty::I64, ext: Ext::None, aggregate: kind != PortableTy::Usize })
+                Ok(CallPass::Scalar {
+                    ty: Ty::I64,
+                    ext: Ext::None,
+                    aggregate: kind != PortableTy::Usize,
+                })
             } else if matches!(kind, PortableTy::RawConst(_)) {
                 Ok(CallPass::Scalar { ty: Ty::PTR, ext: Ext::None, aggregate: false })
             } else {
@@ -7641,13 +9089,20 @@ mod tests {
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry::new(blaze_ids::Fingerprint(1), EMPTY, 0, ref_kind::STATIC, 0));
             if expected == Op::Store {
-                body.refs.push(RefEntry::new(blaze_ids::Fingerprint(2), EMPTY, 0, ref_kind::ADT, 0));
+                body.refs.push(RefEntry::new(
+                    blaze_ids::Fingerprint(2),
+                    EMPTY,
+                    0,
+                    ref_kind::ADT,
+                    0,
+                ));
             }
             let ret = add_local(&mut body, ty, LocalKind::Return);
             body.consts.push(ConstDecl { ty, kind: ConstKind::StaticAddr(ItemId(0)) });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret, value: Value::Use(Operand::Const(ConstId(0))),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: ret, value: Value::Use(Operand::Const(ConstId(0))) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, 0);
             let body = body.finish();
@@ -7700,35 +9155,49 @@ mod tests {
             end_block(&mut body, 0);
             for arm in 1..EXIT {
                 body.cases.push(blaze_typeck::typed_body::SwitchCase {
-                    value: u128::from(arm), target: AirBlock(arm),
+                    value: u128::from(arm),
+                    target: AirBlock(arm),
                 });
                 let start = fixture_index(body.statements.len());
                 add_statement(&mut body, StmtKind::Assign { dest: temp, value: Value::Use(one) });
                 for rhs in [one, one, one, Operand::Copy(temp)] {
-                    add_statement(&mut body, StmtKind::Assign {
-                        dest: temp,
-                        value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(temp), rhs },
-                    });
+                    add_statement(
+                        &mut body,
+                        StmtKind::Assign {
+                            dest: temp,
+                            value: Value::Binary { op: BinOp::Add, lhs: Operand::Copy(temp), rhs },
+                        },
+                    );
                 }
                 add_statement(&mut body, StmtKind::Goto(AirBlock(arm + 1)));
                 end_block(&mut body, start);
             }
             let exit = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(input)) });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(input)) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, exit);
             let dispatch = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::SwitchInt {
-                on: Operand::Copy(input),
-                cases: Range { start: 0, end: EXIT - 1 },
-                otherwise: AirBlock(EXIT),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::SwitchInt {
+                    on: Operand::Copy(input),
+                    cases: Range { start: 0, end: EXIT - 1 },
+                    otherwise: AirBlock(EXIT),
+                },
+            );
             end_block(&mut body, dispatch);
 
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+                enum_: None,
+                niche: false,
+                witness: WitnessPlan::Unavailable,
+                captures: &[],
+                coroutine: None,
             };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
@@ -7771,73 +9240,89 @@ mod tests {
 
             // Block 0 (entry): initialize 8 entry-only temps + loop state, jump to header.
             for place in dead {
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: place,
-                    value: Value::Use(Operand::Const(ConstId(2))),
-                });
+                add_statement(
+                    &mut body,
+                    StmtKind::Assign { dest: place, value: Value::Use(Operand::Const(ConstId(2))) },
+                );
             }
-            add_statement(&mut body, StmtKind::Assign {
-                dest: acc,
-                value: Value::Use(Operand::Const(ConstId(0))),
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: counter,
-                value: Value::Use(Operand::Copy(input)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: acc, value: Value::Use(Operand::Const(ConstId(0))) },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: counter, value: Value::Use(Operand::Copy(input)) },
+            );
             add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
             end_block(&mut body, 0);
 
             // Block 1 (header): live_in = {acc, counter} (2 params; cond is local, dead* & input & ret are dead).
             let b1_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: cond,
-                value: Value::Binary {
-                    op: BinOp::Gt,
-                    lhs: Operand::Copy(counter),
-                    rhs: Operand::Const(ConstId(0)),
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: cond,
+                    value: Value::Binary {
+                        op: BinOp::Gt,
+                        lhs: Operand::Copy(counter),
+                        rhs: Operand::Const(ConstId(0)),
+                    },
                 },
-            });
-            add_statement(&mut body, StmtKind::SwitchInt {
-                on: Operand::Copy(cond),
-                cases: Range { start: 0, end: 1 },
-                otherwise: AirBlock(3),
-            });
+            );
+            add_statement(
+                &mut body,
+                StmtKind::SwitchInt {
+                    on: Operand::Copy(cond),
+                    cases: Range { start: 0, end: 1 },
+                    otherwise: AirBlock(3),
+                },
+            );
             end_block(&mut body, b1_start);
 
             // Block 2 (body): live_in = {acc, counter} (2 params).
             let b2_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: acc,
-                value: Value::Binary {
-                    op: BinOp::Add,
-                    lhs: Operand::Copy(acc),
-                    rhs: Operand::Copy(counter),
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: acc,
+                    value: Value::Binary {
+                        op: BinOp::Add,
+                        lhs: Operand::Copy(acc),
+                        rhs: Operand::Copy(counter),
+                    },
                 },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: counter,
-                value: Value::Binary {
-                    op: BinOp::Sub,
-                    lhs: Operand::Copy(counter),
-                    rhs: Operand::Const(ConstId(1)),
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: counter,
+                    value: Value::Binary {
+                        op: BinOp::Sub,
+                        lhs: Operand::Copy(counter),
+                        rhs: Operand::Const(ConstId(1)),
+                    },
                 },
-            });
+            );
             add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
             end_block(&mut body, b2_start);
 
             // Block 3 (exit): live_in = {acc} (1 param; heterogeneous vs Block 2 in SwitchInt!).
             let b3_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Use(Operand::Copy(acc)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(acc)) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, b3_start);
 
             let body = body.finish();
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let mut facts = DispatchFacts {
-                enum_: None, niche: false, witness: WitnessPlan::Unavailable, captures: &[], coroutine: None,
+                enum_: None,
+                niche: false,
+                witness: WitnessPlan::Unavailable,
+                captures: &[],
+                coroutine: None,
             };
             let lowered = match lower_stage_a_to_b(&checked, &mut facts, OPTS) {
                 Ok(lowered) => lowered,
@@ -7847,9 +9332,8 @@ mod tests {
             let ssa_locals = lowered.stats().ssa_promoted_locals as usize;
             assert_eq!(ssa_locals, 13);
             assert_eq!(view.blocks(), 4);
-            let non_entry_params: usize = (1..view.blocks())
-                .map(|b| view.params(Block(fixture_index(b))).len())
-                .sum();
+            let non_entry_params: usize =
+                (1..view.blocks()).map(|b| view.params(Block(fixture_index(b))).len()).sum();
             assert_eq!(view.params(Block(1)).len(), 2);
             assert_eq!(view.params(Block(2)).len(), 2);
             assert_eq!(view.params(Block(3)).len(), 1);
@@ -7879,12 +9363,11 @@ mod tests {
             let Ok(verified) = blaze_typeck::typed_body::verify_lowering(direct) else {
                 panic!("invalid reordered AIR");
             };
-            let reordered = match lower_lowering_to_b_with_allocator(
-                verified, hints, &mut facts, OPTS
-            ) {
-                Ok(result) => result,
-                Err(err) => panic!("reordered lowering failed: {err:?}"),
-            };
+            let reordered =
+                match lower_lowering_to_b_with_allocator(verified, hints, &mut facts, OPTS) {
+                    Ok(result) => result,
+                    Err(err) => panic!("reordered lowering failed: {err:?}"),
+                };
             assert_eq!(reordered.view(), view);
 
             for (n, expected) in [(0u32, 0u128), (1, 1), (5, 15), (10, 55)] {
@@ -7902,7 +9385,11 @@ mod tests {
     fn backward_liveness_preserves_deref_and_index_uses_on_non_root_writes() {
         struct ArrayPtrFacts;
         impl StageBLowerCx for ArrayPtrFacts {
-            fn layout_of(&mut self, ty: AirTy, tys: &PortableTys) -> Result<TypeLayout<'_>, StageBError> {
+            fn layout_of(
+                &mut self,
+                ty: AirTy,
+                tys: &PortableTys,
+            ) -> Result<TypeLayout<'_>, StageBError> {
                 let kind = tys.get(ty).ok_or(StageBError::Layout { ty })?;
                 let (size, align, stride, kind) = if kind == PortableTy::I32 {
                     (4, 4, 4, LayoutKind::Scalar(Ty::I32))
@@ -7926,7 +9413,11 @@ mod tests {
                 WitnessPlan::Unavailable
             }
 
-            fn coroutine_layout(&mut self, _: AirTy, _: &PortableTys) -> Result<CoroutinePlan, StageBError> {
+            fn coroutine_layout(
+                &mut self,
+                _: AirTy,
+                _: &PortableTys,
+            ) -> Result<CoroutinePlan, StageBError> {
                 Err(StageBError::CoroutineLayout)
             }
         }
@@ -7978,46 +9469,58 @@ mod tests {
             ]);
 
             // Block 0: initialize array, take raw ptr to arr[0], assign dead temps, jump to Block 1.
-            add_statement(&mut body, StmtKind::Assign {
-                dest: arr,
-                value: Value::Repeat { operand: Operand::Const(ConstId(0)), count: ConstId(1) },
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ptr,
-                value: Value::RawAddress { place: p_elem_0, mutable: true },
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: arr,
+                    value: Value::Repeat { operand: Operand::Const(ConstId(0)), count: ConstId(1) },
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ptr,
+                    value: Value::RawAddress { place: p_elem_0, mutable: true },
+                },
+            );
             for dead in [unused_a, unused_b, unused_c] {
-                add_statement(&mut body, StmtKind::Assign {
-                    dest: dead,
-                    value: Value::Use(Operand::Const(ConstId(3))),
-                });
+                add_statement(
+                    &mut body,
+                    StmtKind::Assign { dest: dead, value: Value::Use(Operand::Const(ConstId(3))) },
+                );
             }
             add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
             end_block(&mut body, 0);
 
             // Block 1: non-root writes `*ptr = 100` and `arr[idx] = val` MUST keep ptr, idx, val live-in.
             let b1_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: p_deref_ptr,
-                value: Value::Use(Operand::Const(ConstId(2))),
-            });
-            add_statement(&mut body, StmtKind::Assign {
-                dest: p_elem_idx,
-                value: Value::Use(Operand::Copy(val)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: p_deref_ptr,
+                    value: Value::Use(Operand::Const(ConstId(2))),
+                },
+            );
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: p_elem_idx, value: Value::Use(Operand::Copy(val)) },
+            );
             add_statement(&mut body, StmtKind::Goto(AirBlock(2)));
             end_block(&mut body, b1_start);
 
             // Block 2: reads `*ptr + arr[idx]` -> live_in = {idx, ptr} (val and dead* omitted).
             let b2_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Binary {
-                    op: BinOp::Add,
-                    lhs: Operand::Copy(p_deref_ptr),
-                    rhs: Operand::Copy(p_elem_idx),
+            add_statement(
+                &mut body,
+                StmtKind::Assign {
+                    dest: ret,
+                    value: Value::Binary {
+                        op: BinOp::Add,
+                        lhs: Operand::Copy(p_deref_ptr),
+                        rhs: Operand::Copy(p_elem_idx),
+                    },
                 },
-            });
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, b2_start);
 
@@ -8033,14 +9536,19 @@ mod tests {
             assert_eq!(view.params(Block(1)).len(), 3);
             assert_eq!(view.params(Block(2)).len(), 2);
             let non_entry_params = view.params(Block(1)).len() + view.params(Block(2)).len();
-            assert!(non_entry_params < (view.blocks() - 1) * (lowered.stats().ssa_promoted_locals as usize));
+            assert!(
+                non_entry_params
+                    < (view.blocks() - 1) * (lowered.stats().ssa_promoted_locals as usize)
+            );
 
             // idx = 2 -> arr[0] = 100, arr[2] = 42 -> 142
             let r1 = match run_in(view, &[Val::Int(2), Val::Int(42)], 256) {
                 Ok(value) => value,
                 Err(err) => panic!("LIR evaluation failed: {err:?}"),
             };
-            assert!(matches!(r1, Outcome::Returned(values) if values.as_slice() == [Val::Int(142)]));
+            assert!(
+                matches!(r1, Outcome::Returned(values) if values.as_slice() == [Val::Int(142)])
+            );
             // idx = 0 -> arr[0] overwritten by 42 -> 42 + 42 = 84
             let r2 = match run_in(view, &[Val::Int(0), Val::Int(42)], 256) {
                 Ok(value) => value,
@@ -8057,7 +9565,12 @@ mod tests {
             let int = types.push(PortableTy::I32);
             let mut body = AirBodyBuilder::new(types);
             body.refs.push(RefEntry {
-                key: [0; 4], name_start: 0, name_end: 0, arity: 0, kind: 0, flags: 0,
+                key: [0; 4],
+                name_start: 0,
+                name_end: 0,
+                arity: 0,
+                kind: 0,
+                flags: 0,
             });
             let ret = add_local(&mut body, int, LocalKind::Return);
             let x = add_local(&mut body, int, LocalKind::Var(0));
@@ -8065,41 +9578,44 @@ mod tests {
             body.callees.push(Callee::FnItem { item: ItemId(0), args: EMPTY });
 
             // Block 0: initialize `x = 7`, jump to Block 1.
-            add_statement(&mut body, StmtKind::Assign {
-                dest: x,
-                value: Value::Use(Operand::Const(ConstId(0))),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: x, value: Value::Use(Operand::Const(ConstId(0))) },
+            );
             add_statement(&mut body, StmtKind::Goto(AirBlock(1)));
             end_block(&mut body, 0);
 
             // Block 1: `x = call()` with normal return to Block 2 and `Unwind::Cleanup` to Block 3.
             let b1_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::CallPoly {
-                callee: CalleeId(0),
-                witness_args: EMPTY,
-                using_args: EMPTY,
-                args: EMPTY,
-                dest: Some(x),
-                next: Some(AirBlock(2)),
-                unwind: Unwind::Cleanup(AirBlock(3)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::CallPoly {
+                    callee: CalleeId(0),
+                    witness_args: EMPTY,
+                    using_args: EMPTY,
+                    args: EMPTY,
+                    dest: Some(x),
+                    next: Some(AirBlock(2)),
+                    unwind: Unwind::Cleanup(AirBlock(3)),
+                },
+            );
             end_block(&mut body, b1_start);
 
             // Block 2 (normal return): returns newly written `x`.
             let b2_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Use(Operand::Copy(x)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(x)) },
+            );
             add_statement(&mut body, StmtKind::Return);
             end_block(&mut body, b2_start);
 
             // Block 3 (unwind cleanup): reads previous `x` (call never wrote `dest` on unwind!).
             let b3_start = fixture_index(body.statements.len());
-            add_statement(&mut body, StmtKind::Assign {
-                dest: ret,
-                value: Value::Use(Operand::Copy(x)),
-            });
+            add_statement(
+                &mut body,
+                StmtKind::Assign { dest: ret, value: Value::Use(Operand::Copy(x)) },
+            );
             add_statement(&mut body, StmtKind::Resume);
             body.blocks.push(BlockDecl {
                 stmts: Range { start: b3_start, end: fixture_index(body.statements.len()) },
@@ -8110,13 +9626,21 @@ mod tests {
             let Ok(checked) = body.verify() else { panic!("invalid fixture AIR") };
             let ssa_locals = [1u32]; // local 1 == `x`
             let live_in = match compute_block_liveness(
-                checked.as_lowering().view(), &[], &ssa_locals, Some(0), &mut StageBStats::default(),
+                checked.as_lowering().view(),
+                &[],
+                &ssa_locals,
+                Some(0),
+                &mut StageBStats::default(),
             ) {
                 Ok(bits) => bits,
                 Err(err) => panic!("liveness analysis failed: {err:?}"),
             };
             // `x` (bit 0) MUST remain live-in to Block 1 because Block 3 reads the pre-call `x`.
-            assert_eq!(live_in[1] & 1, 1, "unwinding CallPoly must not kill dest along Unwind::Cleanup edge");
+            assert_eq!(
+                live_in[1] & 1,
+                1,
+                "unwinding CallPoly must not kill dest along Unwind::Cleanup edge"
+            );
             assert_eq!(live_in[2] & 1, 1);
             assert_eq!(live_in[3] & 1, 1);
         }

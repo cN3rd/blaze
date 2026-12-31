@@ -96,7 +96,9 @@ impl RunMeta {
                     if let Ok(at) = value.trim().parse::<u64>() {
                         meta.started_ms = at;
                     }
-                } else if let Some((id, name)) = line.strip_prefix("slot=").and_then(|value| value.split_once(':')) {
+                } else if let Some((id, name)) =
+                    line.strip_prefix("slot=").and_then(|value| value.split_once(':'))
+                {
                     if let Ok(id) = id.trim().parse::<u32>() {
                         slots.push((id, line_no, name.trim()));
                     }
@@ -213,10 +215,17 @@ impl core::fmt::Display for PumpError {
                 write!(f, "blaze viewer: {stem}.telem did not attach in {tries} tries: {why}")
             }
             PumpError::WatchRefused { stem, pid, errno, name } => {
-                write!(f, "blaze viewer: run {stem}: cannot watch process {pid} for its exit: {name} ({errno})")
+                write!(
+                    f,
+                    "blaze viewer: run {stem}: cannot watch process {pid} for its exit: {name} ({errno})"
+                )
             }
-            PumpError::TooManyRuns { stem } => write!(f, "blaze viewer: run {stem}: over the bound of runs tracked"),
-            PumpError::TooManyBuilds { name } => write!(f, "blaze viewer: build {name}: over the bound of builds read"),
+            PumpError::TooManyRuns { stem } => {
+                write!(f, "blaze viewer: run {stem}: over the bound of runs tracked")
+            }
+            PumpError::TooManyBuilds { name } => {
+                write!(f, "blaze viewer: build {name}: over the bound of builds read")
+            }
         }
     }
 }
@@ -303,7 +312,7 @@ impl<R: Ring> Pump<R> {
     /// Emit each full snapshot once after its batch of changes. Queuing every
     /// intermediate prefix would retain quadratic bytes until the next take.
     pub(super) fn take_actions(&mut self) -> Vec<Action> {
-        { 
+        {
             if self.runs_changed {
                 let text = self.runs_json();
                 self.actions.push(Action::BroadcastText { text });
@@ -369,7 +378,7 @@ impl<R: Ring> Pump<R> {
 
     /// The clock is at `now`: what is due runs (attach retries, the tick, collection, expiry).
     pub(super) fn advance(&mut self, now: Duration) {
-        { 
+        {
             self.woke(now);
             let now = self.now;
             for attaching in self.attaching.iter_mut() {
@@ -406,7 +415,7 @@ impl<R: Ring> Pump<R> {
     /// first viewer drops what the rings hold, so a view starts live, as the viewer always
     /// has (with nobody watching the events went nowhere).
     pub(super) fn viewer_joined(&mut self, conn: ConnId) {
-        { 
+        {
             if self.viewers.is_empty() {
                 for run in self.runs.iter_mut().filter(|run| !run.ended) {
                     let cap = usize::try_from(run.ring.stats().cap).unwrap_or(usize::MAX);
@@ -441,7 +450,7 @@ impl<R: Ring> Pump<R> {
 
     /// The runs directory changed: one listing is asked, or, with one out, one more after it.
     pub(super) fn dir_changed(&mut self) {
-        { 
+        {
             self.listing = match self.listing {
                 Listing::Idle => {
                     self.actions.push(Action::ListDir);
@@ -454,21 +463,26 @@ impl<R: Ring> Pump<R> {
 
     /// The listing asked: new and changed builds are read, new rings attached.
     pub(super) fn listed(&mut self, entries: &[Listed<'_>]) {
-        { 
+        {
             // Reads are answered only after this listing returns.
             let mut room = self.config.builds_most.saturating_sub(self.builds.len());
             for entry in entries {
                 if entry.name.ends_with(".build.json") {
-                    let found = self.builds.binary_search_by(|build| build.name.as_str().cmp(entry.name));
+                    let found =
+                        self.builds.binary_search_by(|build| build.name.as_str().cmp(entry.name));
                     let read = match found {
-                        Ok(at) => self.builds.get(at).is_some_and(|build| build.modified != entry.modified),
+                        Ok(at) => self
+                            .builds
+                            .get(at)
+                            .is_some_and(|build| build.modified != entry.modified),
                         Err(_) if room != 0 => {
                             room -= 1;
                             true
                         }
                         Err(_) => {
                             let name = String::from(entry.name);
-                            self.actions.push(Action::Report { error: PumpError::TooManyBuilds { name } });
+                            self.actions
+                                .push(Action::Report { error: PumpError::TooManyBuilds { name } });
                             false
                         }
                     };
@@ -481,7 +495,9 @@ impl<R: Ring> Pump<R> {
                 let Some(stem) = entry.name.strip_suffix(".telem") else {
                     continue;
                 };
-                if self.run_at(stem).is_ok() || self.attaching.iter().any(|it| it.stem.as_str() == stem) {
+                if self.run_at(stem).is_ok()
+                    || self.attaching.iter().any(|it| it.stem.as_str() == stem)
+                {
                     continue;
                 }
                 if self.runs.len() + self.attaching.len() >= self.config.runs_most {
@@ -508,7 +524,7 @@ impl<R: Ring> Pump<R> {
     /// file read half-written is not kept, and is read again at the next change (the writer,
     /// `own_process.rs`, publishes by rename, so a reader sees all or nothing).
     pub(super) fn build_read(&mut self, name: &str, modified: u64, bytes: &[u8]) {
-        { 
+        {
             let Ok(text) = core::str::from_utf8(bytes) else {
                 return;
             };
@@ -529,7 +545,8 @@ impl<R: Ring> Pump<R> {
                     // A reply from an earlier listing can arrive after a later
                     // listing filled the last slot. Updates still fit above.
                     if self.builds.len() >= self.config.builds_most {
-                        self.actions.push(Action::Report { error: PumpError::TooManyBuilds { name } });
+                        self.actions
+                            .push(Action::Report { error: PumpError::TooManyBuilds { name } });
                         return;
                     }
                     self.builds.insert(at, Build { name, modified, json });
@@ -552,7 +569,8 @@ impl<R: Ring> Pump<R> {
                 self.actions.push(Action::WatchExit { pid: meta.pid });
             }
             let id = String::from(stem);
-            self.runs.insert(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None });
+            self.runs
+                .insert(at, Run { id, meta, ring, alive: true, ended: false, dead_since: None });
             let mut text = String::new();
             text.push_str(r#"{"type":"run_started","run":"#);
             if let Some(run) = self.runs.get(at) {
@@ -568,7 +586,7 @@ impl<R: Ring> Pump<R> {
     /// `<stem>.telem` did not attach (`why`): tried again after [`Config::attach_wait`], or
     /// reported after [`Config::attach_tries`] (and tried again at the next listing).
     pub(super) fn attach_failed(&mut self, stem: &str, why: &str) {
-        { 
+        {
             let Some(at) = self.attaching.iter().position(|it| it.stem.as_str() == stem) else {
                 return;
             };
@@ -610,10 +628,12 @@ impl<R: Ring> Pump<R> {
 
     /// Process `pid` could not be watched (`errno`, named `name`): reported for each of its runs.
     pub(super) fn watch_failed(&mut self, pid: u32, errno: u16, name: &'static str) {
-        { 
+        {
             for run in self.runs.iter().filter(|run| run.meta.pid == pid) {
                 let stem = String::from(run.id.as_str());
-                self.actions.push(Action::Report { error: PumpError::WatchRefused { stem, pid, errno, name } });
+                self.actions.push(Action::Report {
+                    error: PumpError::WatchRefused { stem, pid, errno, name },
+                });
             }
         }
     }
@@ -636,7 +656,7 @@ impl<R: Ring> Pump<R> {
 
     /// `{"type":"builds","builds":[...]}`, what `/api/builds` answers.
     pub(super) fn builds_json(&self) -> String {
-        { 
+        {
             let mut out = String::new();
             out.push_str(r#"{"type":"builds","builds":["#);
             for (at, build) in self.builds.iter().enumerate() {
@@ -691,7 +711,7 @@ impl<R: Ring> Pump<R> {
     /// The tick armed exactly while a viewer watches a run that may have events, and the idle
     /// expiry run.
     fn settle(&mut self) {
-        { 
+        {
             let watched = !self.viewers.is_empty() && self.runs.iter().any(|run| !run.ended);
             if !watched {
                 self.next_tick = None;
@@ -732,17 +752,20 @@ fn write_run<R: Ring>(out: &mut String, run: &Run<R>) {
     push_json_text(out, run.id.as_str());
     write_fmt(out, format_args!(r#"","pid":{},"package":""#, run.meta.pid));
     push_json_text(out, run.meta.package.as_str());
-    write_fmt(out, format_args!(
-        r#"","alive":{},"started_ms":{},"stats":{{"cap":{},"pushed":{},"popped":{},"dropped":{},"shadow_overflows":{},"unwound_spans":{}}},"slots":{{"#,
-        run.alive,
-        run.meta.started_ms,
-        stats.cap,
-        stats.pushed,
-        stats.popped,
-        stats.dropped,
-        stats.shadow_overflows,
-        stats.unwound_spans,
-    ));
+    write_fmt(
+        out,
+        format_args!(
+            r#"","alive":{},"started_ms":{},"stats":{{"cap":{},"pushed":{},"popped":{},"dropped":{},"shadow_overflows":{},"unwound_spans":{}}},"slots":{{"#,
+            run.alive,
+            run.meta.started_ms,
+            stats.cap,
+            stats.pushed,
+            stats.popped,
+            stats.dropped,
+            stats.shadow_overflows,
+            stats.unwound_spans,
+        ),
+    );
     for (at, (id, name)) in run.meta.slots.iter().enumerate() {
         if at > 0 {
             out.push(',');

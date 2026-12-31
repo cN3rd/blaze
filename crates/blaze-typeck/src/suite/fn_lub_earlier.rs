@@ -85,7 +85,15 @@ fn source(b: &mut Bb, p: PatId, q: PatId, s: Src) -> ExprId {
     }
 }
 
-fn finish(fx: &Fx, b: &Bb, main: ItemKey, root: ExprId, x: PatId, srcs: Vec<ExprId>, plant: Plant) -> Got {
+fn finish(
+    fx: &Fx,
+    b: &Bb,
+    main: ItemKey,
+    root: ExprId,
+    x: PatId,
+    srcs: Vec<ExprId>,
+    plant: Plant,
+) -> Got {
     let c = check_body(fx, b, main, root, plant, InferPlant::None);
     Got {
         diags: c.diags.iter().map(|d| (d.code, d.at.start)).collect(),

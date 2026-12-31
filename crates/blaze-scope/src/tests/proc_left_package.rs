@@ -24,13 +24,15 @@
 //! answers: `macros::sol!` reads /0/crates/sibling/x.json; `#[derive(Abi)]` reads
 //! /0/crates/sibling/y.json".
 
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::string::{String, ToString};
 use std::sync::Mutex;
-use core::sync::atomic::{AtomicUsize, Ordering};
 use std::vec::Vec;
 
 use blaze_expand::seen::SeenRoot;
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced, ReadAnswer, ReadKind, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, Produced, ReadAnswer, ReadKind, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::CallShape;
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -93,12 +95,24 @@ impl SourceTexts<'static> for Workspace {
         (krate == 1).then_some(RUNNER)
     }
 
-    fn run_proc_macro(&self, _: usize, def: &MacroDefinition, _: ProcCall<'_>) -> Result<Produced, HostError> {
+    fn run_proc_macro(
+        &self,
+        _: usize,
+        def: &MacroDefinition,
+        _: ProcCall<'_>,
+    ) -> Result<Produced, HostError> {
         let refused = HostError { ask: HostAsk::ProcMacro, why: HostWhy::Refused };
         let name = def.proc_name().ok_or(refused)?;
         let (text, made): (&str, &[(&str, &[u8])]) = match name {
             // `$CARGO_MANIFEST_DIR/abi/own.json` (the member's own) and `/../sibling/x.json`.
-            "sol" => ("pub struct Sol;", &[("env:CARGO_MANIFEST_DIR", b"/workspace/crates/m"), ("file:crates/m/abi/own.json", b"{}"), ("file:crates/sibling/x.json", b"[]")]),
+            "sol" => (
+                "pub struct Sol;",
+                &[
+                    ("env:CARGO_MANIFEST_DIR", b"/workspace/crates/m"),
+                    ("file:crates/m/abi/own.json", b"{}"),
+                    ("file:crates/sibling/x.json", b"[]"),
+                ],
+            ),
             "Abi" => ("pub struct AbiMade;", &[("file:crates/sibling/y.json", b"[1]")]),
             _ => return Err(refused),
         };
@@ -109,14 +123,25 @@ impl SourceTexts<'static> for Workspace {
             Some(_) => Vec::new(),
             None => {
                 self.runs.fetch_add(1, Ordering::Relaxed);
-                let list: Vec<(String, Option<ContentId>)> = made.iter().map(|(subject, bytes)| (subject.to_string(), Some(ContentId::of("test read", bytes)))).collect();
+                let list: Vec<(String, Option<ContentId>)> = made
+                    .iter()
+                    .map(|(subject, bytes)| {
+                        (subject.to_string(), Some(ContentId::of("test read", bytes)))
+                    })
+                    .collect();
                 kept.push((name.to_string(), list.clone()));
                 list
             }
         };
         let mut reads = Reads::new();
         for (subject, digest) in &list {
-            reads.push(ReadKind::ProcMacro, subject, digest.map_or(ReadAnswer::Absent, ReadAnswer::Digest)).expect("record proc macro fixture read");
+            reads
+                .push(
+                    ReadKind::ProcMacro,
+                    subject,
+                    digest.map_or(ReadAnswer::Absent, ReadAnswer::Digest),
+                )
+                .expect("record proc macro fixture read");
         }
         Ok(super::procs::transparent_output(text, reads))
     }
@@ -126,7 +151,13 @@ impl SourceTexts<'static> for Workspace {
     }
 
     fn left_package(&self, _krate: usize, left: LeftPackage<'_>) {
-        let told = (left.from.to_string(), left.at, left.call.to_string(), left.shape, left.path.to_string());
+        let told = (
+            left.from.to_string(),
+            left.at,
+            left.call.to_string(),
+            left.shape,
+            left.path.to_string(),
+        );
         self.told.lock().unwrap_or_else(|p| panic!("told: {p}")).push(told);
     }
 }
@@ -134,17 +165,26 @@ impl SourceTexts<'static> for Workspace {
 fn crates() -> [CrateInput<'static>; 2] {
     let mut user = input("user", "/0/crates/m/src/lib.rs", &[("macros", 1)]);
     user.shown_from = "/0/crates/m/";
-    let implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true };
+    let implicit = Implicit {
+        std: StdIs::Rust,
+        prelude: Prelude::Rust(edition::Edition::Edition2021),
+        proc_macro: true,
+    };
     [user, CrateInput { implicit, ..input("macros", "/macros/lib.rs", &[]) }]
 }
 
 /// One solve: the findings told during it, sorted by macro and file read (the order calls are
 /// expanded in is the solve's, not the rule's) and without repeats (the host may be asked
 /// twice for one call; blaze-cli's `include_outside::findings` drops repeats the same way).
-fn solve(sources: &'static Workspace, alloc: &'static crate::resolve::ScopeStorage<'static>) -> Vec<Told> {
+fn solve(
+    sources: &'static Workspace,
+    alloc: &'static crate::resolve::ScopeStorage<'static>,
+) -> Vec<Told> {
     let crates = crates();
-    resolve_crates(&crates, Sysroot::default(), sources, &Serial, alloc).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
-    let mut told = core::mem::take(&mut *sources.told.lock().unwrap_or_else(|p| panic!("told: {p}")));
+    resolve_crates(&crates, Sysroot::default(), sources, &Serial, alloc)
+        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let mut told =
+        core::mem::take(&mut *sources.told.lock().unwrap_or_else(|p| panic!("told: {p}")));
     told.sort_by(|a, b| (&a.2, &a.4, &a.0, a.1, a.3).cmp(&(&b.2, &b.4, &b.0, b.1, b.3)));
     told.dedup();
     told
@@ -167,20 +207,38 @@ fn a_member_macro_s_read_outside_its_dir_is_a_finding_the_same_from_a_kept_answe
         meta: None,
     };
     let env = CrateEnv::of(facts).unwrap_or_else(|e| panic!("the member's environment: {e:?}"));
-    let sources: &'static Workspace = std::boxed::Box::leak(std::boxed::Box::new(Workspace { env, runs: AtomicUsize::new(0), kept: Mutex::new(Vec::new()), told: Mutex::new(Vec::new()) }));
+    let sources: &'static Workspace = std::boxed::Box::leak(std::boxed::Box::new(Workspace {
+        env,
+        runs: AtomicUsize::new(0),
+        kept: Mutex::new(Vec::new()),
+        told: Mutex::new(Vec::new()),
+    }));
 
     let ran = solve(sources, bump);
     assert_eq!(sources.runs.load(Ordering::Relaxed), 2, "the first solve runs both macros");
-    let paths: Vec<(&str, CallShape, &str)> = ran.iter().map(|(_, _, call, shape, path)| (call.as_str(), *shape, path.as_str())).collect();
+    let paths: Vec<(&str, CallShape, &str)> = ran
+        .iter()
+        .map(|(_, _, call, shape, path)| (call.as_str(), *shape, path.as_str()))
+        .collect();
     assert_eq!(
         paths,
-        [("Abi", CallShape::Derive, "/0/crates/sibling/y.json"), ("macros::sol", CallShape::FnLike, "/0/crates/sibling/x.json")],
+        [
+            ("Abi", CallShape::Derive, "/0/crates/sibling/y.json"),
+            ("macros::sol", CallShape::FnLike, "/0/crates/sibling/x.json")
+        ],
         "the run's read outside the member is a finding, named by the macro as written; its own file is not"
     );
-    assert!(ran.iter().all(|(from, _, _, _, _)| from == "/0/crates/m/src/lib.rs"), "placed in the calling file: {ran:?}");
+    assert!(
+        ran.iter().all(|(from, _, _, _, _)| from == "/0/crates/m/src/lib.rs"),
+        "placed in the calling file: {ran:?}"
+    );
 
     let kept = solve(sources, bump);
-    assert_eq!(sources.runs.load(Ordering::Relaxed), 2, "the second solve runs nothing: both answers are kept");
+    assert_eq!(
+        sources.runs.load(Ordering::Relaxed),
+        2,
+        "the second solve runs nothing: both answers are kept"
+    );
     assert_eq!(kept, ran, "a kept answer gives the finding the run gave");
 
     std::println!(

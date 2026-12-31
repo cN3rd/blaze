@@ -32,14 +32,20 @@ use crate::facts::Portable;
 use crate::fold::Scratch;
 use crate::fulfill::{Fulfill, Rescan, State, Strategy, Wake};
 use crate::prefilter::{self, Columns, Fingerprint, WIDTH};
-use crate::term::{children, Children, List, Mutbl, Ty, TyKind, TypingMode};
+use crate::term::{Children, List, Mutbl, Ty, TyKind, TypingMode, children};
 use crate::testing::run::{Report, run_all};
 use crate::testing::stagger::staggered;
 use crate::tys::Tys;
 use plant::Plant;
 
 fn print(r: &Report) {
-    std::println!("solve cases: {} cases, {} goals, {} passed, {} failed", r.cases, r.goals, r.passed, r.failures.len());
+    std::println!(
+        "solve cases: {} cases, {} goals, {} passed, {} failed",
+        r.cases,
+        r.goals,
+        r.passed,
+        r.failures.len()
+    );
     for f in &r.failures {
         std::println!("FAIL {f}");
     }
@@ -102,7 +108,6 @@ fn truth(g: &Fingerprint, cols: Columns<'_>) -> Vec<u32> {
 /// One prefilter case: random columns at a random offset into their buffer (every alignment),
 /// bytes from a small alphabet so matches and wildcards are common.
 fn prefilter_case(t: &Tape) -> Result<(), Broke> {
-
     let len = t.index(300, "impls");
     let alphabet = 1 + t.below(4, "alphabet");
     let byte = |t: &Tape| -> u8 { t.below(alphabet + 1, "byte") as u8 };
@@ -131,12 +136,31 @@ fn prefilter_case(t: &Tape) -> Result<(), Broke> {
         out.iter().copied().collect()
     };
     let scalar = got(&|o| prefilter::filter_scalar(&g, c, o));
-    let v16 = got(&|o| assert_eq!(prefilter::filter_n::<16, _>(&g, c, |i| { o.push(i); Ok::<(), core::convert::Infallible>(()) }), Ok(())));
-    let v32 = got(&|o| assert_eq!(prefilter::filter_n::<32, _>(&g, c, |i| { o.push(i); Ok::<(), core::convert::Infallible>(()) }), Ok(())));
+    let v16 = got(&|o| {
+        assert_eq!(
+            prefilter::filter_n::<16, _>(&g, c, |i| {
+                o.push(i);
+                Ok::<(), core::convert::Infallible>(())
+            }),
+            Ok(())
+        )
+    });
+    let v32 = got(&|o| {
+        assert_eq!(
+            prefilter::filter_n::<32, _>(&g, c, |i| {
+                o.push(i);
+                Ok::<(), core::convert::Infallible>(())
+            }),
+            Ok(())
+        )
+    });
     let auto = got(&|o| prefilter::filter(&g, c, o));
-    for (name, have) in [("scalar", &scalar), ("simd16", &v16), ("simd32", &v32), ("filter", &auto)] {
+    for (name, have) in [("scalar", &scalar), ("simd16", &v16), ("simd32", &v32), ("filter", &auto)]
+    {
         if *have != want {
-            return Err(Broke::Oracle(format!("the prefilter ({name}) keeps {have:?}, the truth is {want:?} (offset {off})")));
+            return Err(Broke::Oracle(format!(
+                "the prefilter ({name}) keeps {have:?}, the truth is {want:?} (offset {off})"
+            )));
         }
     }
     Ok(())
@@ -179,10 +203,9 @@ fn old_params_reached(
         let mut mark = |c: Ty| -> Result<(), crate::error::SolveError> {
             let ci = crate::index(c.0);
             if ci >= i {
-                return Err(crate::error::SolveError::Malformed(crate::error::Malformed::PortableIndex {
-                    node: c.0,
-                    len: i as u32,
-                }));
+                return Err(crate::error::SolveError::Malformed(
+                    crate::error::Malformed::PortableIndex { node: c.0, len: i as u32 },
+                ));
             }
             reach[ci] = true;
             Ok(())
@@ -191,10 +214,12 @@ fn old_params_reached(
             for j in 0..l.len {
                 let at = crate::index(l.start + j);
                 let Some(&c) = p.lists.get(at) else {
-                    return Err(crate::error::SolveError::Malformed(crate::error::Malformed::PortableIndex {
-                        node: at as u32,
-                        len: (p.lists.len() as u32),
-                    }));
+                    return Err(crate::error::SolveError::Malformed(
+                        crate::error::Malformed::PortableIndex {
+                            node: at as u32,
+                            len: (p.lists.len() as u32),
+                        },
+                    ));
                 };
                 mark(c)?;
             }
@@ -248,7 +273,9 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
             nodes.push(kind);
         }
         let roots_len = 1 + t.index(4, "portable roots");
-        let roots: Vec<Ty> = (0..roots_len).map(|_| Ty(t.below(crate::len64(len), "portable root") as u32)).collect();
+        let roots: Vec<Ty> = (0..roots_len)
+            .map(|_| Ty(t.below(crate::len64(len), "portable root") as u32))
+            .collect();
         let p = Portable { nodes: &nodes, lists: &lists };
         let which = |k: TyKind| {
             if let TyKind::Param(x) | TyKind::ConstParam(x) = k { Some(x) } else { None }
@@ -259,16 +286,20 @@ fn params_reached_case(t: &Tape, plant: Plant) -> Result<(), Broke> {
 
         let mut scratch = Scratch::new();
         let (_, work) = scratch.params_buffers();
-        let new = {  crate::builtin::params_reached(p, &roots, which, &mut actual, work) };
+        let new = { crate::builtin::params_reached(p, &roots, which, &mut actual, work) };
         if format!("{old:?}") != format!("{new:?}") || old.is_ok() && expected != actual {
-            return Err(Broke::Oracle(format!("portable reachability differs: old {old:?} {expected:?}, new {new:?} {actual:?}")));
+            return Err(Broke::Oracle(format!(
+                "portable reachability differs: old {old:?} {expected:?}, new {new:?} {actual:?}"
+            )));
         }
 
         let bad = [Ty(len as u32)];
         let old_bad = old_params_reached(p, &bad, which, &mut expected);
-        let new_bad = {  crate::builtin::params_reached(p, &bad, which, &mut actual, work) };
+        let new_bad = { crate::builtin::params_reached(p, &bad, which, &mut actual, work) };
         if format!("{old_bad:?}") != format!("{new_bad:?}") {
-            return Err(Broke::Oracle(format!("malformed portable index differs: old {old_bad:?}, new {new_bad:?}")));
+            return Err(Broke::Oracle(format!(
+                "malformed portable index differs: old {old_bad:?}, new {new_bad:?}"
+            )));
         }
         Ok(())
     })
@@ -281,9 +312,13 @@ fn params_reached_equals_old_oracle_on_portable_dags() {
 
 /// Runs the staggered load under strategy `S`; returns each obligation's state and every
 /// chain variable's value.
-fn run_load<S: Strategy>(n: u32, waves: u32, picks: &[u32]) -> Result<(Vec<State>, Vec<u32>, u64), String> {
-
-    let mut s = staggered(n, waves, |i| picks[crate::index(i) % picks.len()]).map_err(|e| format!("{e}"))?;
+fn run_load<S: Strategy>(
+    n: u32,
+    waves: u32,
+    picks: &[u32],
+) -> Result<(Vec<State>, Vec<u32>, u64), String> {
+    let mut s = staggered(n, waves, |i| picks[crate::index(i) % picks.len()])
+        .map_err(|e| format!("{e}"))?;
     let mut solver = Solver::new();
     let mut reads = std::vec::Vec::new();
     let env = solver.env(&mut s.tys, &s.world, &[], &mut reads).map_err(|e| format!("{e:?}"))?;
@@ -291,7 +326,8 @@ fn run_load<S: Strategy>(n: u32, waves: u32, picks: &[u32]) -> Result<(Vec<State
     for &p in &s.goals {
         f.register(Goal { env, pred: p, bound: 0 }).map_err(|e| format!("{e:?}"))?;
     }
-    f.select(&mut solver, &mut s.tys, &s.world, TypingMode::Analysis, &mut reads).map_err(|e| format!("{e:?}"))?;
+    f.select(&mut solver, &mut s.tys, &s.world, TypingMode::Analysis, &mut reads)
+        .map_err(|e| format!("{e:?}"))?;
     let vals = s.vars.iter().map(|&v| s.tys.shallow_resolve(v).0).collect();
     Ok((f.state.iter().copied().collect(), vals, f.evaluations))
 }
@@ -301,11 +337,15 @@ fn fulfill_wake_equals_rescan() {
     blaze_sim::check(Config::cases(40), |t: &Tape| -> Result<(), Broke> {
         let n = 1 + (t.below(60, "obligations") as u32);
         let waves = 1 + (t.below(12, "waves") as u32);
-        let picks: Vec<u32> = (0..n).map(|_| t.below(u64::from(waves) + 2, "wave") as u32).collect();
+        let picks: Vec<u32> =
+            (0..n).map(|_| t.below(u64::from(waves) + 2, "wave") as u32).collect();
         let a = run_load::<Wake>(n, waves, &picks).map_err(Broke::Harness)?;
         let b = run_load::<Rescan>(n, waves, &picks).map_err(Broke::Harness)?;
         if a.0 != b.0 || a.1 != b.1 {
-            return Err(Broke::Oracle(format!("wake {:?} / {:?}, rescan {:?} / {:?}", a.0, a.1, b.0, b.1)));
+            return Err(Broke::Oracle(format!(
+                "wake {:?} / {:?}, rescan {:?} / {:?}",
+                a.0, a.1, b.0, b.1
+            )));
         }
         if a.0.iter().any(|&s| s != State::Holds) {
             return Err(Broke::Oracle(format!("an obligation did not hold: {:?}", a.0)));
@@ -313,8 +353,6 @@ fn fulfill_wake_equals_rescan() {
         Ok(())
     });
 }
-
-
 
 /// The Reference, "Dynamically sized types": trait objects are DSTs, so `dyn Tr: Sized` fails;
 /// with the bug (an object is `Sized`) `sized_dyn_no` answers yes.
@@ -328,7 +366,6 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
     use crate::term::{IntTy, Shape, UintTy, VarKind, shape_of_kind};
     use crate::testing::tys::TestTys;
     use crate::tys::Relate;
-
 
     let mut tys = TestTys::new();
     let mut deferred = std::vec::Vec::new();
@@ -390,11 +427,12 @@ fn record_union_tuple_distinct_unification_and_shapes() -> Result<(), crate::Sol
 /// A higher-ranked region bound (`for<'s> From<&'s str>`) on an impl's where-clause must reject
 /// `impl From<&'static str> for Bytes` while still accepting `impl<'a> From<&'a str> for Owned`.
 #[test]
-fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() -> Result<(), crate::Stop> {
+fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl()
+-> Result<(), crate::Stop> {
     use crate::eval::Answer;
     use crate::facts::{
-        AdtDef, AssocDef, ConstHolds, Facts, Fetch, FnSigDef, ImplFlags, ImplHeader, ImplPolarity, ImplSet, Missing,
-        OpaqueDef, Seal, TraitDef, TraitFlags,
+        AdtDef, AssocDef, ConstHolds, Facts, Fetch, FnSigDef, ImplFlags, ImplHeader, ImplPolarity,
+        ImplSet, Missing, OpaqueDef, Seal, TraitDef, TraitFlags,
     };
     use crate::term::{Def, Lang, Polarity, Pred, Shape};
     use crate::testing::tys::TestTys;
@@ -476,7 +514,11 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
                 TR_PICK => &IMPLS_PICK,
                 _ => &[],
             };
-            Ok(ImplSet { impls, columns: Columns::EMPTY, digest: t.0 as u64 ^ crate::len64(impls.len()) })
+            Ok(ImplSet {
+                impls,
+                columns: Columns::EMPTY,
+                digest: t.0 as u64 ^ crate::len64(impls.len()),
+            })
         }
 
         fn impl_header(&self, _: Seal, i: Def) -> Fetch<ImplHeader<'_>> {
@@ -521,16 +563,31 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
             }
         }
 
-        fn adt(&self, _: Seal, _: Def) -> Fetch<AdtDef<'_>> { Err(Missing) }
-        fn fn_sig(&self, _: Seal, _: Def) -> Fetch<FnSigDef<'_>> { Err(Missing) }
-        fn assoc(&self, _: Seal, _: Def) -> Fetch<AssocDef> { Err(Missing) }
-        fn opaque(&self, _: Seal, _: Def) -> Fetch<OpaqueDef<'_>> { Err(Missing) }
-        fn lang(&self, _: Seal, _: Lang) -> Fetch<Option<Def>> { Ok(None) }
-        fn is_local(&self, _: Seal, _: Def) -> Fetch<bool> { Ok(true) }
-        fn const_holds(&self, _: Seal, _: Def, _: &[Ty]) -> Fetch<ConstHolds> { Err(Missing) }
-        fn specializes(&self, _: Seal, _: Def, _: Def) -> Fetch<bool> { Ok(false) }
+        fn adt(&self, _: Seal, _: Def) -> Fetch<AdtDef<'_>> {
+            Err(Missing)
+        }
+        fn fn_sig(&self, _: Seal, _: Def) -> Fetch<FnSigDef<'_>> {
+            Err(Missing)
+        }
+        fn assoc(&self, _: Seal, _: Def) -> Fetch<AssocDef> {
+            Err(Missing)
+        }
+        fn opaque(&self, _: Seal, _: Def) -> Fetch<OpaqueDef<'_>> {
+            Err(Missing)
+        }
+        fn lang(&self, _: Seal, _: Lang) -> Fetch<Option<Def>> {
+            Ok(None)
+        }
+        fn is_local(&self, _: Seal, _: Def) -> Fetch<bool> {
+            Ok(true)
+        }
+        fn const_holds(&self, _: Seal, _: Def, _: &[Ty]) -> Fetch<ConstHolds> {
+            Err(Missing)
+        }
+        fn specializes(&self, _: Seal, _: Def, _: Def) -> Fetch<bool> {
+            Ok(false)
+        }
     }
-
 
     let mut tys = TestTys::new();
     let mut solver = Solver::new();
@@ -545,8 +602,13 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
         pred: Pred::Trait { trait_: TR_PICK, args: bytes_args, polarity: Polarity::Positive },
         bound: 0,
     };
-    let ans_bytes = solver.evaluate(&mut tys, &MiniWorld, TypingMode::Analysis, bytes_goal, &mut reads)?;
-    assert_eq!(ans_bytes, Answer::No, "Bytes with only From<&'static str> must not satisfy for<'s> From<&'s str>");
+    let ans_bytes =
+        solver.evaluate(&mut tys, &MiniWorld, TypingMode::Analysis, bytes_goal, &mut reads)?;
+    assert_eq!(
+        ans_bytes,
+        Answer::No,
+        "Bytes with only From<&'static str> must not satisfy for<'s> From<&'s str>"
+    );
 
     // Owned has `impl<'a> From<&'a str>`: MUST satisfy `Pick` (`for<'s> From<&'s str>`).
     let owned = tys.mk(TyKind::Adt(ADT_OWNED, List::EMPTY))?;
@@ -556,8 +618,13 @@ fn higher_ranked_region_clause_rejects_static_impl_and_accepts_universal_impl() 
         pred: Pred::Trait { trait_: TR_PICK, args: owned_args, polarity: Polarity::Positive },
         bound: 0,
     };
-    let ans_owned = solver.evaluate(&mut tys, &MiniWorld, TypingMode::Analysis, owned_goal, &mut reads)?;
-    assert_eq!(ans_owned, Answer::Yes, "Owned with impl<'a> From<&'a str> must satisfy for<'s> From<&'s str>");
+    let ans_owned =
+        solver.evaluate(&mut tys, &MiniWorld, TypingMode::Analysis, owned_goal, &mut reads)?;
+    assert_eq!(
+        ans_owned,
+        Answer::Yes,
+        "Owned with impl<'a> From<&'a str> must satisfy for<'s> From<&'s str>"
+    );
     Ok(())
 }
 
@@ -582,8 +649,13 @@ mod predicate_regressions {
         }
     }
 
-    fn check(tys: &mut TestTys, facts: &World, assumptions: &[Clause], goal: Clause, expected: Answer) -> Result<(), crate::Stop> {
-
+    fn check(
+        tys: &mut TestTys,
+        facts: &World,
+        assumptions: &[Clause],
+        goal: Clause,
+        expected: Answer,
+    ) -> Result<(), crate::Stop> {
         let mut solver = Solver::new();
         let mut reads = std::vec::Vec::new();
         let env = solver.env(tys, facts, assumptions, &mut reads)?;
@@ -616,12 +688,26 @@ mod predicate_regressions {
             // Reuse the same summary with the negative impl in opposite slots.
             for (a, b, expected) in [(byte, local, Answer::No), (local, byte, Answer::Yes)] {
                 for name in ["Second", "Outer"] {
-                    let params = if name == "Second" { tys.mk_list(&[lifetime, a, b])? } else { tys.mk_list(&[a, b])? };
+                    let params = if name == "Second" {
+                        tys.mk_list(&[lifetime, a, b])?
+                    } else {
+                        tys.mk_list(&[a, b])?
+                    };
                     let ty = tys.mk(TyKind::Adt(def_of("adt", name), params))?;
                     let args = tys.mk_list(&[ty])?;
-                    let pred = Pred::Trait { trait_: def_of("trait", "Send"), args, polarity: Polarity::Positive };
+                    let pred = Pred::Trait {
+                        trait_: def_of("trait", "Send"),
+                        args,
+                        polarity: Polarity::Positive,
+                    };
                     let goal = Goal { env, pred, bound: 0 };
-                    let answer = solver.evaluate(&mut tys, &facts, TypingMode::Analysis, goal, &mut reads)?;
+                    let answer = solver.evaluate(
+                        &mut tys,
+                        &facts,
+                        TypingMode::Analysis,
+                        goal,
+                        &mut reads,
+                    )?;
                     assert_eq!(answer, expected, "{name}, summaries disabled: {summaries}");
                 }
             }
@@ -642,7 +728,14 @@ mod predicate_regressions {
             let regions = tys.mk_list(&[first, second])?;
             let ty = tys.mk(TyKind::Adt(def_of("adt", "Pair"), regions))?;
             let args = tys.mk_list(&[ty])?;
-            Ok(Clause { pred: Pred::Trait { trait_: def_of("trait", "Tr"), args, polarity: Polarity::Positive }, bound })
+            Ok(Clause {
+                pred: Pred::Trait {
+                    trait_: def_of("trait", "Tr"),
+                    args,
+                    polarity: Polarity::Positive,
+                },
+                bound,
+            })
         };
         let repeated = pair(a, a, 1)?;
         let separate = pair(a, b, 2)?;
@@ -687,7 +780,8 @@ mod predicate_regressions {
     }
 
     #[test]
-    fn array_lengths_require_usize_and_pattern_endpoints_are_well_formed() -> Result<(), crate::Stop> {
+    fn array_lengths_require_usize_and_pattern_endpoints_are_well_formed() -> Result<(), crate::Stop>
+    {
         let facts = world("lang(sized) trait Sized");
         let mut tys = TestTys::new();
         let byte = tys.mk(TyKind::Uint(UintTy::U8))?;
@@ -716,14 +810,19 @@ mod predicate_regressions {
 
     #[test]
     fn host_effect_checks_trait_impl_and_assumption_constness() -> Result<(), crate::Stop> {
-        let facts = world("trait Sized\nconst trait Tr\nimpl Tr for u8\nconst impl Tr for bool\ntrait Plain\nconst impl Plain for bool");
+        let facts = world(
+            "trait Sized\nconst trait Tr\nimpl Tr for u8\nconst impl Tr for bool\ntrait Plain\nconst impl Plain for bool",
+        );
         let mut tys = TestTys::new();
         let byte = tys.mk(TyKind::Uint(UintTy::U8))?;
         let boolean = tys.mk(TyKind::Bool)?;
         let param = tys.mk(TyKind::Param(0))?;
         let mut effect = |name, ty, constness| -> Result<Clause, crate::SolveError> {
             let args = tys.mk_list(&[ty])?;
-            Ok(Clause { pred: Pred::HostEffect { trait_: def_of("trait", name), args, constness }, bound: 0 })
+            Ok(Clause {
+                pred: Pred::HostEffect { trait_: def_of("trait", name), args, constness },
+                bound: 0,
+            })
         };
         let ordinary = effect("Tr", byte, Constness::Const)?;
         let constant = effect("Tr", boolean, Constness::Const)?;

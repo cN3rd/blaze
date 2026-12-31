@@ -66,7 +66,11 @@ impl Package {
         for (name, given) in env.vars() {
             if let Some(row) = row_value(files.seen(), name) {
                 if row != given {
-                    return Err(SeenMismatch { name: name.to_owned(), given: given.to_owned(), row });
+                    return Err(SeenMismatch {
+                        name: name.to_owned(),
+                        given: given.to_owned(),
+                        row,
+                    });
                 }
             }
         }
@@ -98,27 +102,29 @@ pub(super) mod tests {
     //! Expected (`lanecheck.sh blaze-proc-macro test seen_env`): "test blaze-proc-macro: exit 0;
     //! 4 passed, 0 failed".
 
+    use core::sync::atomic::{AtomicU32, Ordering};
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
-    use core::sync::atomic::{AtomicU32, Ordering};
 
-    use blaze_expand::ProcLimit;
     use crate::TestValue as _;
     use crate::vfs::{Open, ROOT_FD, System};
+    use blaze_expand::ProcLimit;
 
     use super::super::{Files, Package, Sandbox, ScriptRoot};
     use super::SeenMismatch;
     use crate::package_env::PackageEnv;
 
     /// `path_open` as wasi-libc asks for `O_RDONLY`: the right `fd_read`, no `oflags`.
-    const READ_ONLY: Open = Open { dirflags: 1, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
+    const READ_ONLY: Open =
+        Open { dirflags: 1, oflags: 0, rights_base: 1 << 1, rights_inheriting: 0, fdflags: 0 };
 
     /// A workspace on disk: the member `crates/m` with `abi/x.json` ("member"), its sibling
     /// `crates/sibling` with `x.json` ("sibling").
     pub(in crate::sandbox) fn workspace() -> PathBuf {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let n = COUNT.fetch_add(1, Ordering::Relaxed);
-        let ws = std::env::temp_dir().join(format!("blaze-proc-macro-seen-env-{}-{n}", std::process::id()));
+        let ws = std::env::temp_dir()
+            .join(format!("blaze-proc-macro-seen-env-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&ws);
         for (path, bytes) in [
             ("Cargo.toml", "[workspace]\nmembers = [\"crates/m\", \"crates/sibling\"]\n"),
@@ -128,7 +134,8 @@ pub(super) mod tests {
             ("crates/sibling/x.json", "sibling"),
         ] {
             let at = ws.join(path);
-            std::fs::create_dir_all(at.parent().required("a file has a folder")).required("a temporary folder");
+            std::fs::create_dir_all(at.parent().required("a file has a folder"))
+                .required("a temporary folder");
             std::fs::write(&at, bytes).required("a temporary file");
         }
         ws
@@ -137,20 +144,30 @@ pub(super) mod tests {
     /// The member `crates/m` as the real command serves it (D96 (3)): its workspace at
     /// `/workspace`, the member at its dir.
     fn member_files(ws: &Path) -> Files {
-        Files::Member { workspace: ws.to_path_buf(), root: ScriptRoot::member("crates/m").unwrap_or_else(|e| panic!("{e}")) }
+        Files::Member {
+            workspace: ws.to_path_buf(),
+            root: ScriptRoot::member("crates/m").unwrap_or_else(|e| panic!("{e}")),
+        }
     }
 
     fn env_of(pairs: &[(&str, &str)]) -> PackageEnv {
-        PackageEnv::set_only(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()).unwrap_or_else(|e| panic!("{e}"))
+        PackageEnv::set_only(
+            pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// The member's environment as its crate's `CrateEnv` gives it (blaze-scope crate_env.rs
     /// `CrateEnv::of`: `CARGO_MANIFEST_DIR` is the seen root, `/workspace/<dir>`).
-    const MEMBER_ENV: [(&str, &str); 3] =
-        [("CARGO_MANIFEST_DIR", "/workspace/crates/m"), ("CARGO_MANIFEST_PATH", "/workspace/crates/m/Cargo.toml"), ("CARGO_PKG_NAME", "m")];
+    const MEMBER_ENV: [(&str, &str); 3] = [
+        ("CARGO_MANIFEST_DIR", "/workspace/crates/m"),
+        ("CARGO_MANIFEST_PATH", "/workspace/crates/m/Cargo.toml"),
+        ("CARGO_PKG_NAME", "m"),
+    ];
 
     fn member_sandbox(ws: &Path) -> Sandbox {
-        let package = Package::new(member_files(ws), env_of(&MEMBER_ENV)).unwrap_or_else(|e| panic!("a member's package: {e}"));
+        let package = Package::new(member_files(ws), env_of(&MEMBER_ENV))
+            .unwrap_or_else(|e| panic!("a member's package: {e}"));
         Sandbox::new(Arc::new(package))
     }
 
@@ -199,11 +216,18 @@ pub(super) mod tests {
         let mut sandbox = member_sandbox(&ws);
         assert_eq!(var(&mut sandbox, "CARGO_MANIFEST_DIR"), "/workspace/crates/m");
         assert_eq!(var(&mut sandbox, "CARGO_MANIFEST_PATH"), "/workspace/crates/m/Cargo.toml");
-        let bytes = read_joined(&mut sandbox, "abi/x.json").unwrap_or_else(|why| panic!("the member's own file: {why}"));
+        let bytes = read_joined(&mut sandbox, "abi/x.json")
+            .unwrap_or_else(|why| panic!("the member's own file: {why}"));
         assert_eq!(bytes, b"member");
         let subjects = read_subjects(&sandbox);
-        assert!(subjects.contains(&"env:CARGO_MANIFEST_DIR"), "the variable's read is listed: {subjects:?}");
-        assert!(subjects.contains(&"file:crates/m/abi/x.json"), "the file's read is listed from the workspace: {subjects:?}");
+        assert!(
+            subjects.contains(&"env:CARGO_MANIFEST_DIR"),
+            "the variable's read is listed: {subjects:?}"
+        );
+        assert!(
+            subjects.contains(&"file:crates/m/abi/x.json"),
+            "the file's read is listed from the workspace: {subjects:?}"
+        );
         let _ = std::fs::remove_dir_all(&ws);
     }
 
@@ -216,9 +240,14 @@ pub(super) mod tests {
     fn the_sibling_s_file_is_read_and_listed() {
         let ws = workspace();
         let mut sandbox = member_sandbox(&ws);
-        let bytes = read_joined(&mut sandbox, "../sibling/x.json").unwrap_or_else(|why| panic!("the sibling's file: {why}"));
+        let bytes = read_joined(&mut sandbox, "../sibling/x.json")
+            .unwrap_or_else(|why| panic!("the sibling's file: {why}"));
         assert_eq!(bytes, b"sibling");
-        assert!(read_subjects(&sandbox).contains(&"file:crates/sibling/x.json"), "the read is listed: {:?}", read_subjects(&sandbox));
+        assert!(
+            read_subjects(&sandbox).contains(&"file:crates/sibling/x.json"),
+            "the read is listed: {:?}",
+            read_subjects(&sandbox)
+        );
         assert!(sandbox.refused.is_none(), "a read inside the workspace is not refused (D111)");
         let _ = std::fs::remove_dir_all(&ws);
     }
@@ -229,15 +258,28 @@ pub(super) mod tests {
     #[test]
     fn a_fetched_package_s_climb_is_refused_by_name() {
         let files: Vec<(String, crate::sandbox::ListedBytes)> = vec![
-            ("Cargo.toml".to_owned(), crate::sandbox::ListedBytes::Static(&b"[package]\nname = \"dep\"\n"[..])),
+            (
+                "Cargo.toml".to_owned(),
+                crate::sandbox::ListedBytes::Static(&b"[package]\nname = \"dep\"\n"[..]),
+            ),
             ("x".to_owned(), crate::sandbox::ListedBytes::Static(&b"inside"[..])),
         ];
-        let package = Package::new(Files::Listed(Arc::from(files)), env_of(&[("CARGO_MANIFEST_DIR", "/package")])).unwrap_or_else(|e| panic!("a fetched package: {e}"));
+        let package = Package::new(
+            Files::Listed(Arc::from(files)),
+            env_of(&[("CARGO_MANIFEST_DIR", "/package")]),
+        )
+        .unwrap_or_else(|e| panic!("a fetched package: {e}"));
         let mut sandbox = Sandbox::new(Arc::new(package));
         assert_eq!(read_joined(&mut sandbox, "x").as_deref(), Ok(&b"inside"[..]));
         let why = read_joined(&mut sandbox, "../x").expect_err("a read above /package is refused");
-        assert!(why.contains("../x") && why.contains("outside /package"), "the refusal names the path and the tree: {why}");
-        assert!(matches!(sandbox.refused, Some((ProcLimit::Paths, _))), "the run stops on the path limit");
+        assert!(
+            why.contains("../x") && why.contains("outside /package"),
+            "the refusal names the path and the tree: {why}"
+        );
+        assert!(
+            matches!(sandbox.refused, Some((ProcLimit::Paths, _))),
+            "the run stops on the path limit"
+        );
     }
 
     /// An environment entry that differs from the row is refused at construction, naming the
@@ -248,16 +290,26 @@ pub(super) mod tests {
     #[test]
     fn an_env_entry_that_differs_from_the_row_is_refused() {
         let ws = PathBuf::from("/nonexistent-ws");
-        let folder = Package::new(Files::Folder(ws.join("crates/m")), env_of(&MEMBER_ENV)).expect_err("a member served at /package");
-        assert_eq!(folder, SeenMismatch { name: "CARGO_MANIFEST_DIR".to_owned(), given: "/workspace/crates/m".to_owned(), row: "/package".to_owned() });
+        let folder = Package::new(Files::Folder(ws.join("crates/m")), env_of(&MEMBER_ENV))
+            .expect_err("a member served at /package");
+        assert_eq!(
+            folder,
+            SeenMismatch {
+                name: "CARGO_MANIFEST_DIR".to_owned(),
+                given: "/workspace/crates/m".to_owned(),
+                row: "/package".to_owned()
+            }
+        );
         let mut pairs = MEMBER_ENV;
         pairs[1].1 = "/package/Cargo.toml";
-        let path = Package::new(member_files(&ws), env_of(&pairs)).expect_err("CARGO_MANIFEST_PATH under /package for a member");
+        let path = Package::new(member_files(&ws), env_of(&pairs))
+            .expect_err("CARGO_MANIFEST_PATH under /package for a member");
         assert_eq!(path.name, "CARGO_MANIFEST_PATH");
         assert_eq!(path.row, "/workspace/crates/m/Cargo.toml");
         assert!(path.to_string().contains("decision D96"), "the refusal names its rule: {path}");
         // Not set in the list: answered from the row all the same.
-        let bare = Package::new(member_files(&ws), PackageEnv::default()).unwrap_or_else(|e| panic!("{e}"));
+        let bare = Package::new(member_files(&ws), PackageEnv::default())
+            .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(bare.row_var("CARGO_MANIFEST_DIR").as_deref(), Some("/workspace/crates/m"));
         let mut sandbox = Sandbox::new(Arc::new(bare));
         assert_eq!(var(&mut sandbox, "CARGO_MANIFEST_DIR"), "/workspace/crates/m");

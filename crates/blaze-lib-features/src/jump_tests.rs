@@ -4,13 +4,16 @@ use core::{fmt, marker::PhantomData};
 
 use blaze_sim::{Broken, Config, Tape, check};
 
-use super::{FeatureCfg, FeatureSources, Jump, Lex, LibFeatures, Listed, ScanError, Scalar, Vector};
+use super::{
+    FeatureCfg, FeatureSources, Jump, Lex, LibFeatures, Listed, Scalar, ScanError, Vector,
+};
 
 /// The bytes that start, end or escape a comment, a string, a char or a lifetime, and the
 /// forms they make together; between them a drawn run of filler, so a search crosses a
 /// long stretch (blaze-memchr's vector loop runs on 16 bytes and more) as well as a short.
 const MARKS: &[&str] = &[
-    "/", "*", "\"", "\\", "'", "#", "r", "b", "c", "\n", " ", "{", "}", "é", "//", "/*", "*/", "r#\"", "\"#", "br\"", "b'", "'a", "'\\''", "\\\"",
+    "/", "*", "\"", "\\", "'", "#", "r", "b", "c", "\n", " ", "{", "}", "é", "//", "/*", "*/",
+    "r#\"", "\"#", "br\"", "b'", "'a", "'\\''", "\\\"",
 ];
 
 /// A text of drawn marks and filler runs, up to about 2,500 bytes.
@@ -39,7 +42,9 @@ enum LexBroken {
 impl fmt::Display for LexBroken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LexBroken::Parts { step, len } => write!(f, "a {len}-byte text lexes otherwise by the vector search at step {step}"),
+            LexBroken::Parts { step, len } => {
+                write!(f, "a {len}-byte text lexes otherwise by the vector search at step {step}")
+            }
         }
     }
 }

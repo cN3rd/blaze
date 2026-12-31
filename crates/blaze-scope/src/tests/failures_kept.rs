@@ -9,7 +9,9 @@
 
 use std::format;
 
-use blaze_expand::{DefAt, DefSite, Edition, ExpandError, Export, LocalInner, MacroDefinition, RulesLimit, lex};
+use blaze_expand::{
+    DefAt, DefSite, Edition, ExpandError, Export, LocalInner, MacroDefinition, RulesLimit, lex,
+};
 use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
 use crate::prepares::{Kept, Prepares};
@@ -33,11 +35,18 @@ fn a_definition_that_does_not_compile_is_kept_with_its_error() {
     let error = match prepares.keep(item, MacroDefinition::rules(body, at)) {
         Kept::Failed { error, .. } => error,
         Kept::Prepared(_) => panic!("a template nested {depth} deep compiled"),
-        Kept::Written(_) => panic!("a definition that does not compile was kept as written: every call compiles it again"),
+        Kept::Written(_) => panic!(
+            "a definition that does not compile was kept as written: every call compiles it again"
+        ),
     };
-    assert!(matches!(error, ExpandError::RulesBound { bound: RulesLimit::Depth, call: None, .. }), "the depth bound by name: {error:?}");
+    assert!(
+        matches!(error, ExpandError::RulesBound { bound: RulesLimit::Depth, call: None, .. }),
+        "the depth bound by name: {error:?}"
+    );
     match prepares.get(item) {
-        Some(Kept::Failed { error: again, .. }) => assert_eq!(again, error, "the one error kept is the one every call answers"),
+        Some(Kept::Failed { error: again, .. }) => {
+            assert_eq!(again, error, "the one error kept is the one every call answers")
+        }
         _ => panic!("the failed definition is held under its item's key"),
     }
 }
@@ -47,9 +56,9 @@ fn a_definition_that_does_not_compile_is_kept_with_its_error() {
 #[cfg(feature = "records")]
 #[test]
 fn a_column_that_could_not_be_made_is_refused_not_stored_empty() {
-    use blaze_expand::origin_column::ColumnError;
     use crate::expansion_origins::OriginsError;
     use crate::expansion_records::{ExpansionRecordsError, stored_parts};
+    use blaze_expand::origin_column::ColumnError;
 
     let call = ItemKey(ContentId([7; 32]));
     let error = OriginsError::Column { call: Some(call), error: ColumnError::TooLarge { at: 1 } };
@@ -60,7 +69,12 @@ fn a_column_that_could_not_be_made_is_refused_not_stored_empty() {
         }
         other => panic!("a column that could not be made was stored: {other:?}"),
     }
-    for none in [OriginsError::Rewritten { what: "a block's module text" }, OriginsError::Unplaced { call }] {
-        assert!(matches!(stored_parts(call, Err(none)), Ok(([], []))), "{none:?} keeps no origins, stored empty");
+    for none in
+        [OriginsError::Rewritten { what: "a block's module text" }, OriginsError::Unplaced { call }]
+    {
+        assert!(
+            matches!(stored_parts(call, Err(none)), Ok(([], []))),
+            "{none:?} keeps no origins, stored empty"
+        );
     }
 }

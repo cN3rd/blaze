@@ -21,7 +21,9 @@
 use std::format;
 use std::vec::Vec;
 
-use blaze_expand::{HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads};
+use blaze_expand::{
+    HostAsk, HostError, HostWhy, MacroDefinition, ProcCall, ProcKind, Produced, Reads,
+};
 use blaze_ids::id::{ContentId, CrateItemKey};
 use blaze_surface::{Namespace, PathKind};
 use blaze_unit_graph::{Implicit, Prelude, StdIs};
@@ -131,8 +133,10 @@ impl SourceTexts<'static> for WorldSources {
 
 fn errors(names: &Names<'static>, krate: usize) -> Vec<std::string::String> {
     let c = names.krate(krate);
-    crate::resolve::by_item_key(&c.done).into_iter()
-        .flat_map(|(_, done)| done.scope.errors.iter().map(|e| format!("{e:?}"))).collect()
+    crate::resolve::by_item_key(&c.done)
+        .into_iter()
+        .flat_map(|(_, done)| done.scope.errors.iter().map(|e| format!("{e:?}")))
+        .collect()
 }
 
 #[test]
@@ -151,7 +155,11 @@ fn include_from_core_and_call_site_proc_macro_keep_caller_dollar_crate() {
     let dep_in = input("dep", "/dep/src/lib.rs", &[("core", 0)]);
     let macros_base = input("macros", "/macros/src/lib.rs", &[]);
     let macros_in = CrateInput {
-        implicit: Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: true },
+        implicit: Implicit {
+            std: StdIs::Rust,
+            prelude: Prelude::Rust(edition::Edition::Edition2021),
+            proc_macro: true,
+        },
         ..macros_base
     };
     let mut app_in = input("app", "/app/build.rs", &[("core", 0), ("dep", 1), ("macros", 2)]);
@@ -159,32 +167,52 @@ fn include_from_core_and_call_site_proc_macro_keep_caller_dollar_crate() {
     let consumer_in = input("consumer", "/consumer/src/lib.rs", &[("app", 3)]);
     let crates = [core_in, dep_in, macros_in, app_in, consumer_in];
 
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names =
+        resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, crate::tests::retained())
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     // 1. `app`: `mod triple { core::include!("src/triple.rs"); } pub use self::triple::Triple;`
     //    succeeds with no `ForeignDollarCrate` error and resolves `Triple` and `check::Checked`.
     let app_errors = errors(&names, 3);
     assert!(app_errors.is_empty(), "app errors: {app_errors:?}\nnotes: {:?}", names.notes(3));
     let app_notes = format!("{:?}", names.notes(3));
-    assert!(!app_notes.contains("ForeignDollarCrate"), "app must not hit ForeignDollarCrate: {app_notes}");
+    assert!(
+        !app_notes.contains("ForeignDollarCrate"),
+        "app must not hit ForeignDollarCrate: {app_notes}"
+    );
 
     let triple_in_app = names
-        .item_at(names.root(3), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Triple"] })
+        .item_at(
+            names.root(3),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["Triple"] },
+        )
         .unwrap_or_else(|e| panic!("app::Triple must resolve: {e:?}; notes: {app_notes}"));
     assert_eq!(triple_in_app.krate, 3);
 
     let checked_in_app = names
-        .item_at(names.root(3), Namespace::Types, Written { kind: PathKind::Plain, segments: &["check", "Checked"] })
+        .item_at(
+            names.root(3),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["check", "Checked"] },
+        )
         .unwrap_or_else(|e| panic!("app::check::Checked must resolve: {e:?}; notes: {app_notes}"));
     assert_eq!(checked_in_app.krate, 3);
 
     // 2. Downstream `consumer` calling `app::triple!("aarch64")`: `$crate` in the included
     //    `macro_rules! triple` resolves to `app` (NOT `core` and NOT `consumer`).
     let consumer_errors = errors(&names, 4);
-    assert!(consumer_errors.is_empty(), "consumer errors: {consumer_errors:?}\nnotes: {:?}", names.notes(4));
+    assert!(
+        consumer_errors.is_empty(),
+        "consumer errors: {consumer_errors:?}\nnotes: {:?}",
+        names.notes(4)
+    );
     let checked_in_consumer = names
-        .item_at(names.root(4), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Checked"] })
+        .item_at(
+            names.root(4),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["Checked"] },
+        )
         .unwrap_or_else(|e| panic!("consumer::Checked must resolve: {e:?}"));
     assert_eq!(checked_in_consumer.krate, 4);
     // Verify the `crate` root written for `$crate` in `consumer`'s expansion of `app::triple!`
@@ -192,41 +220,58 @@ fn include_from_core_and_call_site_proc_macro_keep_caller_dollar_crate() {
     let app_key = names.krate(3).key;
     let core_key = names.krate(0).key;
     let consumer_exp_roots = super::expansion_roots(names.krate(4));
-    assert!(consumer_exp_roots.contains(&app_key), "consumer's expansion of `app::triple!` must attribute `$crate` to `app`: {consumer_exp_roots:?}");
-    assert!(!consumer_exp_roots.contains(&core_key), "consumer's expansion of `app::triple!` must NOT attribute `$crate` to `core`: {consumer_exp_roots:?}");
+    assert!(
+        consumer_exp_roots.contains(&app_key),
+        "consumer's expansion of `app::triple!` must attribute `$crate` to `app`: {consumer_exp_roots:?}"
+    );
+    assert!(
+        !consumer_exp_roots.contains(&core_key),
+        "consumer's expansion of `app::triple!` must NOT attribute `$crate` to `core`: {consumer_exp_roots:?}"
+    );
 
     // 3. Proc-macro emitting `macro_rules! from_proc { () => { pub type ViaProc = $crate::Triple; }; }`
     //    with `Span::call_site()` (`Transparency::Transparent`): resolves cleanly in `app`.
     let via_proc = names
-        .item_at(names.root(3), Namespace::Types, Written { kind: PathKind::Plain, segments: &["check_proc", "ViaProc"] })
-        .unwrap_or_else(|e| panic!("app::check_proc::ViaProc must resolve: {e:?}; notes: {app_notes}"));
+        .item_at(
+            names.root(3),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["check_proc", "ViaProc"] },
+        )
+        .unwrap_or_else(|e| {
+            panic!("app::check_proc::ViaProc must resolve: {e:?}; notes: {app_notes}")
+        });
     assert_eq!(via_proc.krate, 3);
 
     // 4. Control: `SemiOpaque` macro `dep::make_dep_alias!()` STILL attributes `$crate` to `dep`.
     let dep_key = names.krate(1).key;
     let from_dep = names
-        .item_at(names.root(3), Namespace::Types, Written { kind: PathKind::Plain, segments: &["FromDep"] })
+        .item_at(
+            names.root(3),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["FromDep"] },
+        )
         .unwrap_or_else(|e| panic!("app::FromDep must resolve: {e:?}"));
     assert_eq!(from_dep.krate, 3);
     let app_exp_roots = super::expansion_roots(names.krate(3));
-    assert!(app_exp_roots.contains(&dep_key), "`dep::make_dep_alias!()` must still attribute `$crate` to `dep`: {app_exp_roots:?}");
+    assert!(
+        app_exp_roots.contains(&dep_key),
+        "`dep::make_dep_alias!()` must still attribute `$crate` to `dep`: {app_exp_roots:?}"
+    );
 }
 
 #[test]
 fn semi_opaque_macro_emitting_macro_rules_with_uniform_dollar_crate_preserves_foreign_crate() {
     static FILES: WorldSources = WorldSources(
-        &[
-            &[("/dep/src/lib.rs", DEP)],
-            &[("/bad_app/src/lib.rs", BAD_APP)],
-        ],
+        &[&[("/dep/src/lib.rs", DEP)], &[("/bad_app/src/lib.rs", BAD_APP)]],
         usize::MAX,
     );
     let dep_in = input("dep", "/dep/src/lib.rs", &[]);
     let bad_app_in = input("bad_app", "/bad_app/src/lib.rs", &[("dep", 0)]);
     let crates = [dep_in, bad_app_in];
 
-    let names = resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, crate::tests::retained())
-        .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
+    let names =
+        resolve_crates(&crates, Sysroot::default(), &FILES, &Serial, crate::tests::retained())
+            .unwrap_or_else(|e| panic!("resolve_crates: {e}"));
     let dep_key = names.krate(0).key;
     assert!(
         names.notes(1).is_empty(),
@@ -246,7 +291,11 @@ fn semi_opaque_macro_emitting_macro_rules_with_uniform_dollar_crate_preserves_fo
         "emitted `foreign_m` must preserve `dollar_crate = Some(dep)`"
     );
     let bad_ty = names
-        .item_at(names.root(1), Namespace::Types, Written { kind: PathKind::Plain, segments: &["Bad"] })
+        .item_at(
+            names.root(1),
+            Namespace::Types,
+            Written { kind: PathKind::Plain, segments: &["Bad"] },
+        )
         .unwrap_or_else(|e| panic!("bad_app::Bad must resolve: {e:?}"));
     assert_eq!(bad_ty.krate, 1);
     let app_exp_roots = super::expansion_roots(names.krate(1));

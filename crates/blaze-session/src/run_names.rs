@@ -29,26 +29,28 @@ use blaze_ladder::front2::body_host::Sourced;
 use blaze_ladder::front2::locals::LocalSources;
 use blaze_ladder::front2::source::{Load, Log, Records, RecordsStorage};
 use blaze_ladder::run::make_one::NamesRecords;
-use std::vec::Vec;
-use hashbrown::HashMap as Map;
-use hashbrown::HashSet as Set;
-use papaya::HashSet as SharedSet;
 use blaze_scope::items_record::ItemsRecordError;
 use blaze_scope::tests_record::{ShouldPanic, TestRow, TestsRecord, TestsRecordError};
 use blaze_world::crate_list::{CrateGraph, CrateList};
-use std::path::Path;
 use core::cell::RefCell;
+use hashbrown::HashMap as Map;
+use hashbrown::HashSet as Set;
+use papaya::HashSet as SharedSet;
+use std::path::Path;
+use std::vec::Vec;
 
 use crate::CliError;
-use crate::guarded::dedup_sorted;
-use crate::body_types::{EnvStorage, Kept, PackHome, SharedTrees, SyncLazyTrees, SyncPackDirs, TreesSeen};
+use crate::body_types::{
+    EnvStorage, Kept, PackHome, SharedTrees, SyncLazyTrees, SyncPackDirs, TreesSeen,
+};
 use crate::engine_records::{EngineRecords, ReadCounts, ReadError};
 use crate::front_load::{CrateRecords, StoreLoad, StoreLoadStorage};
+use crate::guarded::dedup_sorted;
 use crate::job_texts::{JobTextStorage, JobTexts, Packs};
-use elsa::FrozenVec;
 #[cfg(test)]
 use crate::proc_runner::ProcRunner;
 use crate::store::{SharedSnapshot, Store, StoreSnapshot};
+use elsa::FrozenVec;
 
 #[cfg(test)]
 #[path = "run_names_tests.rs"]
@@ -97,7 +99,13 @@ impl<'n> NamesStorage<'n> {
     #[cfg(test)]
     pub(crate) fn empty_test_records(&'n self, load: &'n dyn Load<'n>) -> NamesRecords<'n> {
         let records = self.records_of(&[], &[], load);
-        NamesRecords { records, frame: self.locals(), lang_crates: &[], body_sources: None, impl_shelf: None }
+        NamesRecords {
+            records,
+            frame: self.locals(),
+            lang_crates: &[],
+            body_sources: None,
+            impl_shelf: None,
+        }
     }
 
     pub(crate) fn locals(&self) -> &LocalSources {
@@ -140,7 +148,6 @@ pub(crate) enum NamesError {
     Items { at: usize, why: ItemsRecordError },
 }
 
-
 #[cfg(test)]
 /// THE ONE WAY names records are made (rule 30): over `crates` in reader order (the owner at 0),
 /// each crate a proc-macro caller by its place and its items record's edition, the texts served
@@ -154,7 +161,10 @@ pub(crate) enum NamesError {
 /// crate's items record once, at its first question.
 /// The worker borrows its phase's snapshot for expansion texts and its planner's outlines
 /// for current file ranges.
-#[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the names records' edge: each argument one input of them"
+)]
 pub(crate) fn names_records_with_snapshot<'n>(
     root: &'n Path,
     crates: &[Crate<'n>],
@@ -167,7 +177,18 @@ pub(crate) fn names_records_with_snapshot<'n>(
     expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
     storage: &'n NamesStorage<'n>,
 ) -> Result<Opened<'n>, NamesError> {
-    names_records_over(root, ScopeCrates::Opened(crates), files, corrected, procs, read, env, snapshot, expansion_keys, storage)
+    names_records_over(
+        root,
+        ScopeCrates::Opened(crates),
+        files,
+        corrected,
+        procs,
+        read,
+        env,
+        snapshot,
+        expansion_keys,
+        storage,
+    )
 }
 
 /// The crates names records are read over, in reader order (the owner at 0): THE SEAM of piece C
@@ -231,7 +252,10 @@ impl<'n> ScopeCrates<'_, 'n> {
 /// (rule 21), so it is the same whichever job asks for it. `env!` is still read for the owner
 /// only: a dependency's `env!` is refused by name (job_texts.rs `crate_env`); a run's names
 /// records ([`names_in`]) give every crate its own ([`RunEnvs`], through [`names_records_envs`]).
-#[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the names records' edge: each argument one input of them"
+)]
 pub(crate) fn names_records_over<'n>(
     root: &'n Path,
     crates: ScopeCrates<'_, 'n>,
@@ -244,7 +268,18 @@ pub(crate) fn names_records_over<'n>(
     expansion_keys: Option<&'n SharedSet<Key, foldhash::fast::FixedState>>,
     storage: &'n NamesStorage<'n>,
 ) -> Result<Opened<'n>, NamesError> {
-    names_records_envs(root, crates, files, corrected, crate::job_texts::Procs::of(procs), read, Envs { owner: env, rest: None }, snapshot, expansion_keys, storage)
+    names_records_envs(
+        root,
+        crates,
+        files,
+        corrected,
+        crate::job_texts::Procs::of(procs),
+        read,
+        Envs { owner: env, rest: None },
+        snapshot,
+        expansion_keys,
+        storage,
+    )
 }
 
 /// The environments a names records' texts serve ([`JobTexts::env`], [`JobTexts::envs`]): the
@@ -256,7 +291,10 @@ pub(crate) struct Envs<'n> {
 }
 
 /// [`names_records_over`] with the environments of [`Envs`]: THE ONE BODY of the names records.
-#[expect(clippy::too_many_arguments, reason = "the names records' edge: each argument one input of them")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the names records' edge: each argument one input of them"
+)]
 pub(crate) fn names_records_envs<'n>(
     root: &'n Path,
     crates: ScopeCrates<'_, 'n>,
@@ -277,7 +315,10 @@ pub(crate) fn names_records_envs<'n>(
     let mut callers = Vec::with_capacity(count);
     // On a scope opened by need, every crate past the owner is a caller whose edition is read at
     // its first call (job_texts.rs `JobTexts::caller`).
-    let mut by_need: Option<(&'n [crate::front_load::Unopened], &'n dyn crate::front_load::OpenByNeed)> = None;
+    let mut by_need: Option<(
+        &'n [crate::front_load::Unopened],
+        &'n dyn crate::front_load::OpenByNeed,
+    )> = None;
     let from = match crates {
         ScopeCrates::Opened(crates) => {
             let mut records = Vec::with_capacity(count);
@@ -300,36 +341,47 @@ pub(crate) fn names_records_envs<'n>(
                 crate_names.push(one.name);
                 packages.push(one.package);
             }
-            crate::front_load::CratesFrom::ByNeed { own: scope.own.records, own_world_at: scope.own.world_at, rest: scope.rest, records: scope.records }
+            crate::front_load::CratesFrom::ByNeed {
+                own: scope.own.records,
+                own_world_at: scope.own.world_at,
+                rest: scope.rest,
+                records: scope.records,
+            }
         }
     };
     let crate_names = storage.names_and_packages.push_get(crate_names);
     let packages = storage.names_and_packages.push_get(packages);
     let callers = storage.callers.push_get(callers);
     let texts = storage.texts.push_get(Box::new(JobTexts {
-            root,
-            storage: &storage.text_storage,
-            packs: files.0.into(),
-            outlined: files.1,
-            corrected,
-            // The first crate's environment (a body job's owner): what its bodies' `env!` reads;
-            // every other crate's made at its first ask, when the caller gave a maker.
-            env: envs.owner.map(|env| (0, env)),
-            envs: envs.rest,
-            read: RefCell::new(read),
-            unread: RefCell::new(Vec::new()),
-            data: RefCell::new(std::vec::Vec::new()),
-            left: RefCell::new(std::vec::Vec::new()),
-            procs,
-            own: None,
-            callers,
-            by_need,
-            run_stopped: core::cell::Cell::new(None),
-            proc_exports_cache: core::cell::OnceCell::new(),
-            activity: None,
+        root,
+        storage: &storage.text_storage,
+        packs: files.0.into(),
+        outlined: files.1,
+        corrected,
+        // The first crate's environment (a body job's owner): what its bodies' `env!` reads;
+        // every other crate's made at its first ask, when the caller gave a maker.
+        env: envs.owner.map(|env| (0, env)),
+        envs: envs.rest,
+        read: RefCell::new(read),
+        unread: RefCell::new(Vec::new()),
+        data: RefCell::new(std::vec::Vec::new()),
+        left: RefCell::new(std::vec::Vec::new()),
+        procs,
+        own: None,
+        callers,
+        by_need,
+        run_stopped: core::cell::Cell::new(None),
+        proc_exports_cache: core::cell::OnceCell::new(),
+        activity: None,
     }));
     let load = storage.loads.push_get(Box::new(StoreLoad::from_crates(
-        from, packages, texts, snapshot, expansion_keys, files.1, &storage.load_storage,
+        from,
+        packages,
+        texts,
+        snapshot,
+        expansion_keys,
+        files.1,
+        &storage.load_storage,
     )));
     let keys = storage.keys.push_get(load.keys());
     Ok(storage.open(keys, crate_names, load, load, texts))
@@ -376,12 +428,15 @@ impl<'b> TestsDeltaCache<'b> {
         if version != TEST_INVENTORY_VERSION {
             return None;
         }
-        let count = usize::try_from(u32::from_le_bytes(<[u8; 4]>::try_from(bytes.get(8..12)?).ok()?)).ok()?;
+        let count =
+            usize::try_from(u32::from_le_bytes(<[u8; 4]>::try_from(bytes.get(8..12)?).ok()?))
+                .ok()?;
         let reserved = u32::from_le_bytes(<[u8; 4]>::try_from(bytes.get(12..16)?).ok()?);
         if reserved != 0 || count > MOST_ROWS {
             return None;
         }
-        let dir_end = count.checked_mul(TEST_INVENTORY_ENTRY)?.checked_add(TEST_INVENTORY_HEADER)?;
+        let dir_end =
+            count.checked_mul(TEST_INVENTORY_ENTRY)?.checked_add(TEST_INVENTORY_HEADER)?;
         if dir_end > bytes.len() {
             return None;
         }
@@ -390,8 +445,14 @@ impl<'b> TestsDeltaCache<'b> {
             let base = TEST_INVENTORY_HEADER + i * TEST_INVENTORY_ENTRY;
             let scope_at = <[u8; 32]>::try_from(bytes.get(base..base + 32)?).ok()?;
             let crate_key = <[u8; 32]>::try_from(bytes.get(base + 32..base + 64)?).ok()?;
-            let offset = usize::try_from(u32::from_le_bytes(<[u8; 4]>::try_from(bytes.get(base + 64..base + 68)?).ok()?)).ok()?;
-            let len = usize::try_from(u32::from_le_bytes(<[u8; 4]>::try_from(bytes.get(base + 68..base + 72)?).ok()?)).ok()?;
+            let offset = usize::try_from(u32::from_le_bytes(
+                <[u8; 4]>::try_from(bytes.get(base + 64..base + 68)?).ok()?,
+            ))
+            .ok()?;
+            let len = usize::try_from(u32::from_le_bytes(
+                <[u8; 4]>::try_from(bytes.get(base + 68..base + 72)?).ok()?,
+            ))
+            .ok()?;
             if bytes.get(base + 72..base + 80) != Some([0u8; 8].as_slice()) {
                 return None;
             }
@@ -418,13 +479,23 @@ impl<'b> TestsDeltaCache<'b> {
 
     fn entry_slice(&self, i: usize) -> Option<&'b [u8]> {
         let base = TEST_INVENTORY_HEADER + i * TEST_INVENTORY_ENTRY;
-        let offset = usize::try_from(u32::from_le_bytes(<[u8; 4]>::try_from(self.bytes.get(base + 64..base + 68)?).ok()?)).ok()?;
-        let len = usize::try_from(u32::from_le_bytes(<[u8; 4]>::try_from(self.bytes.get(base + 68..base + 72)?).ok()?)).ok()?;
+        let offset = usize::try_from(u32::from_le_bytes(
+            <[u8; 4]>::try_from(self.bytes.get(base + 64..base + 68)?).ok()?,
+        ))
+        .ok()?;
+        let len = usize::try_from(u32::from_le_bytes(
+            <[u8; 4]>::try_from(self.bytes.get(base + 68..base + 72)?).ok()?,
+        ))
+        .ok()?;
         self.bytes.get(offset..offset.checked_add(len)?)
     }
 
     /// Looks up the 16-byte-aligned raw `TestsRecord` slice for `(scope_at, crate_key)` in O(log N).
-    pub(crate) fn get(&self, scope_at: Key, crate_key: blaze_ids::id::CrateItemKey) -> Option<&'b [u8]> {
+    pub(crate) fn get(
+        &self,
+        scope_at: Key,
+        crate_key: blaze_ids::id::CrateItemKey,
+    ) -> Option<&'b [u8]> {
         let target = (scope_at.0.0, crate_key.0.0);
         let mut lo = 0usize;
         let mut hi = self.count;
@@ -441,19 +512,23 @@ impl<'b> TestsDeltaCache<'b> {
     }
 
     /// Iterates `(scope_at, crate_key, raw_tests_record)` in sorted order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (Key, blaze_ids::id::CrateItemKey, &'b [u8])> + '_ {
+    pub(crate) fn iter(
+        &self,
+    ) -> impl Iterator<Item = (Key, blaze_ids::id::CrateItemKey, &'b [u8])> + '_ {
         (0..self.count).filter_map(|i| {
             let (scope_at, crate_key) = self.entry_keys(i)?;
             let slice = self.entry_slice(i)?;
-            Some((Key(ContentId(scope_at)), blaze_ids::id::CrateItemKey(ContentId(crate_key)), slice))
+            Some((
+                Key(ContentId(scope_at)),
+                blaze_ids::id::CrateItemKey(ContentId(crate_key)),
+                slice,
+            ))
         })
     }
 
     /// Deterministically encodes `(scope_at, crate_key, tests_bytes)` entries into a `BZTI` record
     /// with every payload slice padded to a 16-byte boundary (rule 25).
-    pub(crate) fn encode(
-        entries: &[(Key, blaze_ids::id::CrateItemKey, &[u8])],
-    ) -> Option<Vec<u8>> {
+    pub(crate) fn encode(entries: &[(Key, blaze_ids::id::CrateItemKey, &[u8])]) -> Option<Vec<u8>> {
         let mut sorted = {
             let mut sorted = Vec::with_capacity(entries.len());
             sorted.extend_from_slice(entries);
@@ -473,10 +548,12 @@ impl<'b> TestsDeltaCache<'b> {
             return None;
         }
         let count_u32 = u32::try_from(sorted.len()).ok()?;
-        let dir_end = TEST_INVENTORY_HEADER.checked_add(sorted.len().checked_mul(TEST_INVENTORY_ENTRY)?)?;
+        let dir_end =
+            TEST_INVENTORY_HEADER.checked_add(sorted.len().checked_mul(TEST_INVENTORY_ENTRY)?)?;
         let mut total = dir_end;
         for &(_, _, slice) in sorted.iter() {
-            let padded = slice.len().checked_add(TEST_INVENTORY_ALIGN - 1)? & !(TEST_INVENTORY_ALIGN - 1);
+            let padded =
+                slice.len().checked_add(TEST_INVENTORY_ALIGN - 1)? & !(TEST_INVENTORY_ALIGN - 1);
             total = total.checked_add(padded)?;
         }
         if isize::try_from(total).is_err() {
@@ -497,7 +574,8 @@ impl<'b> TestsDeltaCache<'b> {
                 out.extend_from_slice(&off_u32.to_le_bytes());
                 out.extend_from_slice(&len_u32.to_le_bytes());
                 out.extend_from_slice(&[0u8; 8]);
-                let padded = slice.len().checked_add(TEST_INVENTORY_ALIGN - 1)? & !(TEST_INVENTORY_ALIGN - 1);
+                let padded = slice.len().checked_add(TEST_INVENTORY_ALIGN - 1)?
+                    & !(TEST_INVENTORY_ALIGN - 1);
                 offset = offset.checked_add(padded)?;
             }
             for &(_, _, slice) in sorted.iter() {
@@ -560,11 +638,20 @@ impl Answered for FromEngine<'_> {
 /// Why a record's bytes are not one of this form.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FormError {
-    Short { len: usize },
+    Short {
+        len: usize,
+    },
     Magic,
-    Rows { count: usize },
-    Length { len: usize, want: usize },
-    Unsorted { row: usize },
+    Rows {
+        count: usize,
+    },
+    Length {
+        len: usize,
+        want: usize,
+    },
+    Unsorted {
+        row: usize,
+    },
     /// A crates' build-script rows over another graph row than the crates' rows
     /// ([`Stood::with_scripts`]).
     Graph,
@@ -575,10 +662,18 @@ impl fmt::Display for FormError {
         match self {
             FormError::Short { len } => write!(f, "{len} bytes, shorter than the head's {HEAD}"),
             FormError::Magic => write!(f, "its first 16 bytes are not `blaze run names1`"),
-            FormError::Rows { count } => write!(f, "it names {count} crates, more than the {MOST_ROWS} a record may"),
-            FormError::Length { len, want } => write!(f, "{len} bytes where its count makes {want}"),
-            FormError::Unsorted { row } => write!(f, "row {row}'s crate index is not above the row before it"),
-            FormError::Graph => f.write_str("its build-script rows are over another `UnitGraph` row than its crates' rows"),
+            FormError::Rows { count } => {
+                write!(f, "it names {count} crates, more than the {MOST_ROWS} a record may")
+            }
+            FormError::Length { len, want } => {
+                write!(f, "{len} bytes where its count makes {want}")
+            }
+            FormError::Unsorted { row } => {
+                write!(f, "row {row}'s crate index is not above the row before it")
+            }
+            FormError::Graph => f.write_str(
+                "its build-script rows are over another `UnitGraph` row than its crates' rows",
+            ),
         }
     }
 }
@@ -603,7 +698,11 @@ fn row_at(rows: &[u8], at: usize, name: Name) -> Option<Input> {
         let here = u32_at(rows, mid * ROW)?;
         if here == want {
             let row = mid * ROW;
-            return Some(Input { name, at: Key(ContentId(word(rows, row + 4)?)), out: ContentId(word(rows, row + 36)?) });
+            return Some(Input {
+                name,
+                at: Key(ContentId(word(rows, row + 4)?)),
+                out: ContentId(word(rows, row + 36)?),
+            });
         }
         if here < want {
             low = mid + 1;
@@ -623,9 +722,11 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 }
 
 fn mapped_unit(bytes: &[u8], index: usize) -> Result<usize, RunNamesError> {
-    let raw = index.checked_mul(4).and_then(|at| u32_at(bytes, at))
-        .ok_or_else(|| RunNamesError::TestMap { unit: index, why: "unit outside the crate index map" })?;
-    usize::try_from(raw).map_err(|_| RunNamesError::TestMap { unit: index, why: "crate index exceeds usize" })
+    let raw = index.checked_mul(4).and_then(|at| u32_at(bytes, at)).ok_or_else(|| {
+        RunNamesError::TestMap { unit: index, why: "unit outside the crate index map" }
+    })?;
+    usize::try_from(raw)
+        .map_err(|_| RunNamesError::TestMap { unit: index, why: "crate index exceeds usize" })
 }
 
 impl<'b> Stood<'b> {
@@ -649,7 +750,9 @@ impl<'b> Stood<'b> {
         }
         let rows = &bytes[HEAD..];
         for row in 1..count {
-            if u32_at(rows, row * ROW).ok_or_else(short)? <= u32_at(rows, (row - 1) * ROW).ok_or_else(short)? {
+            if u32_at(rows, row * ROW).ok_or_else(short)?
+                <= u32_at(rows, (row - 1) * ROW).ok_or_else(short)?
+            {
                 return Err(FormError::Unsorted { row });
             }
         }
@@ -739,13 +842,26 @@ impl Program {
             let key = self.list.key(at);
             let mut prefix = [0u8; 8];
             prefix.copy_from_slice(&key.0.0[..8]);
-            crate::engine_seeds::CrateAt { prefix, key, names_at, member: self.list.member(at), closed: false, toolchain: CrateGraph::toolchain(&self.list, at) }
+            crate::engine_seeds::CrateAt {
+                prefix,
+                key,
+                names_at,
+                member: self.list.member(at),
+                closed: false,
+                toolchain: CrateGraph::toolchain(&self.list, at),
+            }
         };
         {
             let mut closure = Vec::with_capacity(self.crates.len() + 1);
-            let own = self.crates.iter().find(|(at, _)| *at == self.owner).map(|(_, input)| input.at);
+            let own =
+                self.crates.iter().find(|(at, _)| *at == self.owner).map(|(_, input)| input.at);
             closure.push(at_of(self.owner, own));
-            closure.extend(self.crates.iter().filter(|(at, _)| *at != self.owner).map(|(at, input)| at_of(*at, Some(input.at))));
+            closure.extend(
+                self.crates
+                    .iter()
+                    .filter(|(at, _)| *at != self.owner)
+                    .map(|(at, input)| at_of(*at, Some(input.at))),
+            );
             closure
         }
     }
@@ -763,28 +879,59 @@ pub enum RunNamesError {
     WorldNotMade,
     /// No member crate of a `Bin` unit has its root at `root`, the picked program's crate root
     /// (run_package.rs `Program::root`; [`program_row`]).
-    NoProgramCrate { root: std::boxed::Box<str> },
+    NoProgramCrate {
+        root: std::boxed::Box<str>,
+    },
     /// Two `Bin` units' member crates have their root at `root` ([`program_row`]).
-    TwoProgramCrates { root: std::boxed::Box<str>, first: &'static str, second: &'static str },
+    TwoProgramCrates {
+        root: std::boxed::Box<str>,
+        first: &'static str,
+        second: &'static str,
+    },
     /// No member crate is at place `at` of the list ([`Owner::At`]).
-    NoMemberAt { at: usize },
+    NoMemberAt {
+        at: usize,
+    },
     TestGraph(blaze_unit_graph::record::RecordRefused),
-    TestMap { unit: usize, why: &'static str },
-    TestTarget { package: &'static str, crate_name: &'static str, why: &'static str },
-    TestRecord { package: &'static str, crate_name: &'static str, why: TestsRecordError },
+    TestMap {
+        unit: usize,
+        why: &'static str,
+    },
+    TestTarget {
+        package: &'static str,
+        crate_name: &'static str,
+        why: &'static str,
+    },
+    TestRecord {
+        package: &'static str,
+        crate_name: &'static str,
+        why: TestsRecordError,
+    },
     /// The answer holds no `CrateScope` row for a crate the program's check reads.
-    NotAnswered { crate_name: &'static str },
+    NotAnswered {
+        crate_name: &'static str,
+    },
     /// A crate's `CrateScope` record could not be read in place as its names, items and
     /// expansion texts (engine_records.rs: not in the store, not of this form, from the arena, or
     /// misaligned), by the record. Boxed, as `Store` is: the error holds a `LoadError`, whose
     /// `Store` holds a `CliError`, which holds this type.
-    Records { crate_name: &'static str, error: std::boxed::Box<ReadError> },
+    Records {
+        crate_name: &'static str,
+        error: std::boxed::Box<ReadError>,
+    },
     /// The program's check scope was refused (blaze-world check_scope.rs), by its rule.
-    Scope { rule: &'static str },
+    Scope {
+        rule: &'static str,
+    },
     /// The list's packs could not be opened (body_types.rs `open_trees`).
-    Trees { why: &'static str },
+    Trees {
+        why: &'static str,
+    },
     /// A crate's items record could not be opened for its edition ([`NamesError::Items`]).
-    Items { crate_name: &'static str, why: ItemsRecordError },
+    Items {
+        crate_name: &'static str,
+        why: ItemsRecordError,
+    },
     /// The record of the certificate is not of this form.
     Form(FormError),
 }
@@ -793,22 +940,56 @@ impl fmt::Display for RunNamesError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let at = "blaze-cli run_names.rs";
         match self {
-            RunNamesError::NoGraph => write!(f, "the answer holds no `UnitGraph` row (no lock file matched), so the program's crates are not known ({at})"),
+            RunNamesError::NoGraph => write!(
+                f,
+                "the answer holds no `UnitGraph` row (no lock file matched), so the program's crates are not known ({at})"
+            ),
             RunNamesError::Store(error) => write!(f, "the program's names records: {error}"),
-            RunNamesError::WorldNotMade => write!(f, "the `UnitGraph` record holds no crate list: the crates' world could not be made (its finding says why; {at})"),
-            RunNamesError::NoProgramCrate { root } => write!(f, "no binary unit's member crate has its root at `{root}`, the program `blaze run` starts ({at})"),
-            RunNamesError::TwoProgramCrates { root, first, second } => write!(f, "two binary units' crates, `{first}` and `{second}`, have their root at `{root}` ({at})"),
-            RunNamesError::NoMemberAt { at: place } => write!(f, "the crate list has no member crate at place {place} ({at})"),
+            RunNamesError::WorldNotMade => write!(
+                f,
+                "the `UnitGraph` record holds no crate list: the crates' world could not be made (its finding says why; {at})"
+            ),
+            RunNamesError::NoProgramCrate { root } => write!(
+                f,
+                "no binary unit's member crate has its root at `{root}`, the program `blaze run` starts ({at})"
+            ),
+            RunNamesError::TwoProgramCrates { root, first, second } => write!(
+                f,
+                "two binary units' crates, `{first}` and `{second}`, have their root at `{root}` ({at})"
+            ),
+            RunNamesError::NoMemberAt { at: place } => {
+                write!(f, "the crate list has no member crate at place {place} ({at})")
+            }
             RunNamesError::TestGraph(why) => write!(f, "the start's unit graph: {why}"),
-            RunNamesError::TestMap { unit, why } => write!(f, "the start's map of units to crates, at graph unit {unit}: {why} ({at})"),
-            RunNamesError::TestTarget { package, crate_name, why } => write!(f, "package `{package}`, test target crate `{crate_name}`: {why} ({at})"),
-            RunNamesError::TestRecord { package, crate_name, why } => write!(f, "package `{package}`, target crate `{crate_name}` tests record: {why} ({at})"),
-            RunNamesError::NotAnswered { crate_name } => write!(f, "the answer holds no `CrateScope` row for crate `{crate_name}`, which the program's check reads ({at})"),
-            RunNamesError::Records { crate_name, error } => write!(f, "crate `{crate_name}`: {error} ({at})"),
-            RunNamesError::Scope { rule } => write!(f, "the program's check scope was refused: {rule}"),
+            RunNamesError::TestMap { unit, why } => {
+                write!(f, "the start's map of units to crates, at graph unit {unit}: {why} ({at})")
+            }
+            RunNamesError::TestTarget { package, crate_name, why } => {
+                write!(f, "package `{package}`, test target crate `{crate_name}`: {why} ({at})")
+            }
+            RunNamesError::TestRecord { package, crate_name, why } => write!(
+                f,
+                "package `{package}`, target crate `{crate_name}` tests record: {why} ({at})"
+            ),
+            RunNamesError::NotAnswered { crate_name } => write!(
+                f,
+                "the answer holds no `CrateScope` row for crate `{crate_name}`, which the program's check reads ({at})"
+            ),
+            RunNamesError::Records { crate_name, error } => {
+                write!(f, "crate `{crate_name}`: {error} ({at})")
+            }
+            RunNamesError::Scope { rule } => {
+                write!(f, "the program's check scope was refused: {rule}")
+            }
             RunNamesError::Trees { why } => write!(f, "{why}"),
-            RunNamesError::Items { crate_name, why } => write!(f, "the program's names records: the items record of `{crate_name}`: {why:?}"),
-            RunNamesError::Form(error) => write!(f, "the record of the program's names rows at the certificate: {error} ({at})"),
+            RunNamesError::Items { crate_name, why } => write!(
+                f,
+                "the program's names records: the items record of `{crate_name}`: {why:?}"
+            ),
+            RunNamesError::Form(error) => write!(
+                f,
+                "the record of the program's names rows at the certificate: {error} ({at})"
+            ),
         }
     }
 }
@@ -825,7 +1006,10 @@ pub enum NamesInError {
 impl fmt::Display for NamesInError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            NamesInError::Items { crate_name, why } => write!(f, "the program's names records: the items record of `{crate_name}`: {why:?}"),
+            NamesInError::Items { crate_name, why } => write!(
+                f,
+                "the program's names records: the items record of `{crate_name}`: {why:?}"
+            ),
         }
     }
 }
@@ -896,7 +1080,13 @@ impl<'m> TestRows<'m> {
     pub(crate) fn row(self, at: usize) -> Result<Option<TestRow<'m>>, TestsRecordError> {
         match self {
             Self::Harness(tests) => tests.row(at),
-            Self::Main(key) => Ok((at == 0).then_some(TestRow { key, path: "main", ignore: None, should_panic: ShouldPanic::No, bench: false })),
+            Self::Main(key) => Ok((at == 0).then_some(TestRow {
+                key,
+                path: "main",
+                ignore: None,
+                should_panic: ShouldPanic::No,
+                bench: false,
+            })),
         }
     }
 }
@@ -946,7 +1136,8 @@ fn unit_map<'f, 'm>(
         return Ok(Cow::Borrowed(held.bytes));
     }
     crate::body_types::names_world(root, store, facts, graph)
-        .map_err(stored)?.map_err(|why| RunNamesError::Scope { rule: why })?;
+        .map_err(stored)?
+        .map_err(|why| RunNamesError::Scope { rule: why })?;
     let names = facts.names.as_ref().ok_or_else(|| RunNamesError::WorldNotMade)?;
     let made = test_map(names, list)?;
     store.put(map_key, &made).map_err(stored)?;
@@ -998,9 +1189,12 @@ pub(crate) fn unit_member_sig<'a>(unit: &'a blaze_unit_graph::Unit) -> Option<Me
         test: unit.cfg.iter().any(|c| c.name == "test" && c.value.is_none()),
         bin: match &unit.kind {
             blaze_unit_graph::UnitKind::Bin(name) => Some(name.as_str()),
-            blaze_unit_graph::UnitKind::Lib | blaze_unit_graph::UnitKind::ProcMacro
-            | blaze_unit_graph::UnitKind::BuildScript | blaze_unit_graph::UnitKind::Test { .. }
-            | blaze_unit_graph::UnitKind::IntegrationTest(_) | blaze_unit_graph::UnitKind::Example(_)
+            blaze_unit_graph::UnitKind::Lib
+            | blaze_unit_graph::UnitKind::ProcMacro
+            | blaze_unit_graph::UnitKind::BuildScript
+            | blaze_unit_graph::UnitKind::Test { .. }
+            | blaze_unit_graph::UnitKind::IntegrationTest(_)
+            | blaze_unit_graph::UnitKind::Example(_)
             | blaze_unit_graph::UnitKind::Bench(_) => None,
         },
         test_or_bench: matches!(
@@ -1012,7 +1206,9 @@ pub(crate) fn unit_member_sig<'a>(unit: &'a blaze_unit_graph::Unit) -> Option<Me
     })
 }
 
-pub(crate) fn scanned_unit_member_sig<'a>(unit: &blaze_unit_graph::record::ScannedUnit<'a>) -> Option<MemberUnitSig<'a>> {
+pub(crate) fn scanned_unit_member_sig<'a>(
+    unit: &blaze_unit_graph::record::ScannedUnit<'a>,
+) -> Option<MemberUnitSig<'a>> {
     use blaze_unit_graph::record::ScannedKind;
     if unit.for_host || matches!(unit.kind, ScannedKind::BuildScript) {
         return None;
@@ -1025,18 +1221,28 @@ pub(crate) fn scanned_unit_member_sig<'a>(unit: &blaze_unit_graph::record::Scann
         test: unit.has_test_cfg,
         bin: match unit.kind {
             ScannedKind::Bin(name) => Some(name),
-            ScannedKind::Lib | ScannedKind::ProcMacro | ScannedKind::BuildScript
-            | ScannedKind::Test { .. } | ScannedKind::IntegrationTest { .. }
-            | ScannedKind::Example { .. } | ScannedKind::Bench { .. } => None,
+            ScannedKind::Lib
+            | ScannedKind::ProcMacro
+            | ScannedKind::BuildScript
+            | ScannedKind::Test { .. }
+            | ScannedKind::IntegrationTest { .. }
+            | ScannedKind::Example { .. }
+            | ScannedKind::Bench { .. } => None,
         },
-        test_or_bench: matches!(unit.kind, ScannedKind::IntegrationTest { .. } | ScannedKind::Bench { .. }),
+        test_or_bench: matches!(
+            unit.kind,
+            ScannedKind::IntegrationTest { .. } | ScannedKind::Bench { .. }
+        ),
         proc_macro: matches!(unit.kind, ScannedKind::ProcMacro),
         build_script: unit.has_build_script,
     })
 }
 
 fn list_member_sig<'a>(list: &'a CrateList<'_>, r: usize) -> Option<MemberUnitSig<'a>> {
-    if !list.member(r) || CrateGraph::toolchain(list, r) || CrateGraph::side(list, r) != blaze_world::Side::Target {
+    if !list.member(r)
+        || CrateGraph::toolchain(list, r)
+        || CrateGraph::side(list, r) != blaze_world::Side::Target
+    {
         return None;
     }
     let env = list.env_facts(r);
@@ -1056,14 +1262,18 @@ fn list_member_sig<'a>(list: &'a CrateList<'_>, r: usize) -> Option<MemberUnitSi
 }
 
 impl<'k> MemberUnitIndex<'k> {
-
     #[cfg(test)]
     pub(crate) fn build_from_rows(
         units: &'k [blaze_unit_graph::Unit],
         rows: impl IntoIterator<Item = (usize, MemberUnitSig<'k>)>,
         rows_cap: usize,
     ) -> Self {
-        let mut unit_counts = { Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()) };
+        let mut unit_counts = {
+            Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(
+                units.len(),
+                foldhash::fast::FixedState::default(),
+            )
+        };
         for unit in units {
             if let Some(sig) = unit_member_sig(unit) {
                 match unit_counts.get_mut(&sig) {
@@ -1074,7 +1284,9 @@ impl<'k> MemberUnitIndex<'k> {
                 }
             }
         }
-        let mut by_sig = { Map::<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>::with_capacity_and_hasher(rows_cap, foldhash::fast::FixedState::default()) };
+        let mut by_sig = {
+            Map::<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>::with_capacity_and_hasher(rows_cap, foldhash::fast::FixedState::default())
+        };
         for (r, sig) in rows {
             match by_sig.get_mut(&sig) {
                 Some(slot) => *slot = MemberRowSlot::Ambiguous,
@@ -1098,8 +1310,16 @@ impl<'k> MemberUnitIndex<'k> {
         }
     }
 
-    pub(crate) fn build_scanned(units: &[blaze_unit_graph::record::ScannedUnit<'k>], list: &'k CrateList<'_>) -> Self {
-        let mut unit_counts = { Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(units.len(), foldhash::fast::FixedState::default()) };
+    pub(crate) fn build_scanned(
+        units: &[blaze_unit_graph::record::ScannedUnit<'k>],
+        list: &'k CrateList<'_>,
+    ) -> Self {
+        let mut unit_counts = {
+            Map::<MemberUnitSig<'k>, u32, foldhash::fast::FixedState>::with_capacity_and_hasher(
+                units.len(),
+                foldhash::fast::FixedState::default(),
+            )
+        };
         for unit in units {
             if let Some(sig) = scanned_unit_member_sig(unit) {
                 match unit_counts.get_mut(&sig) {
@@ -1111,7 +1331,9 @@ impl<'k> MemberUnitIndex<'k> {
             }
         }
         let rows_cap = CrateGraph::len(list);
-        let mut by_sig = { Map::<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>::with_capacity_and_hasher(rows_cap, foldhash::fast::FixedState::default()) };
+        let mut by_sig = {
+            Map::<MemberUnitSig<'k>, MemberRowSlot, foldhash::fast::FixedState>::with_capacity_and_hasher(rows_cap, foldhash::fast::FixedState::default())
+        };
         for r in 0..rows_cap {
             if let Some(sig) = list_member_sig(list, r) {
                 match by_sig.get_mut(&sig) {
@@ -1125,7 +1347,10 @@ impl<'k> MemberUnitIndex<'k> {
         Self { unit_counts, by_sig }
     }
 
-    pub(crate) fn resolve_scanned(&self, unit: &blaze_unit_graph::record::ScannedUnit<'k>) -> Option<usize> {
+    pub(crate) fn resolve_scanned(
+        &self,
+        unit: &blaze_unit_graph::record::ScannedUnit<'k>,
+    ) -> Option<usize> {
         let sig = scanned_unit_member_sig(unit)?;
         if self.unit_counts.get(&sig).copied() != Some(1) {
             return None;
@@ -1153,9 +1378,15 @@ pub(crate) fn program_row<'f, 'm>(
     program_root: &str,
 ) -> Result<usize, RunNamesError> {
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
-    let list = facts.bodies.list(store, &graph).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
+    let list = facts
+        .bodies
+        .list(store, &graph)
+        .map_err(stored)?
+        .ok_or_else(|| RunNamesError::WorldNotMade)?;
     let bytes = crate::work::payload(store, &graph).map_err(stored)?;
-    let units = blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph).map_err(RunNamesError::TestGraph)?;
+    let units =
+        blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph)
+            .map_err(RunNamesError::TestGraph)?;
     let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list);
     let mut mapping = None;
     let mut owner: Option<usize> = None;
@@ -1166,17 +1397,25 @@ pub(crate) fn program_row<'f, 'm>(
         }
         let at = match direct.resolve_scanned(unit) {
             Some(at) => at,
-            None => {
-                mapped_unit(cached_unit_map(&mut mapping, root, store, facts, &graph, &list, units.len())?, index)?
-            }
+            None => mapped_unit(
+                cached_unit_map(&mut mapping, root, store, facts, &graph, &list, units.len())?,
+                index,
+            )?,
         };
         // `u32::MAX`: a unit that is no crate of the list.
-        if at >= CrateGraph::len(&list) || !list.member(at) || list.root(at).strip_prefix("/0/") != Some(program_root) {
+        if at >= CrateGraph::len(&list)
+            || !list.member(at)
+            || list.root(at).strip_prefix("/0/") != Some(program_root)
+        {
             continue;
         }
         match owner {
             Some(first) if first != at => {
-                return Err(RunNamesError::TwoProgramCrates { root: std::boxed::Box::from(program_root), first: CrateGraph::name(&list, first), second: CrateGraph::name(&list, at) });
+                return Err(RunNamesError::TwoProgramCrates {
+                    root: std::boxed::Box::from(program_root),
+                    first: CrateGraph::name(&list, first),
+                    second: CrateGraph::name(&list, at),
+                });
             }
             Some(_) | None => owner = Some(at),
         }
@@ -1196,7 +1435,10 @@ fn cached_unit_map<'a, 'm>(
     if cached.is_none() {
         let bytes = unit_map(root, store, facts, graph, list)?;
         if bytes.len() != units * 4 {
-            return Err(RunNamesError::TestMap { unit: units, why: "the number of indices differs from the unit graph" });
+            return Err(RunNamesError::TestMap {
+                unit: units,
+                why: "the number of indices differs from the unit graph",
+            });
         }
         *cached = Some(bytes);
     }
@@ -1208,17 +1450,37 @@ fn test_map(
     list: &CrateList<'_>,
 ) -> Result<Vec<u8>, RunNamesError> {
     let world = names.made().ok_or_else(|| RunNamesError::WorldNotMade)?.world();
-    let capacity = world.crate_of_unit.len().checked_mul(4)
-        .ok_or_else(|| RunNamesError::TestMap { unit: world.crate_of_unit.len(), why: "unit map byte length overflows usize" })?;
+    let capacity =
+        world.crate_of_unit.len().checked_mul(4).ok_or_else(|| RunNamesError::TestMap {
+            unit: world.crate_of_unit.len(),
+            why: "unit map byte length overflows usize",
+        })?;
     let mut bytes = { Vec::with_capacity(capacity) };
     for (unit, krate) in world.crate_of_unit.iter().enumerate() {
         let row = match krate {
             None => u32::MAX,
             Some(at) => {
-                let index = usize::try_from(*at).map_err(|_| RunNamesError::TestMap { unit, why: "its crate index exceeds usize" })?;
-                let key = world.crates.get(index).ok_or_else(|| RunNamesError::TestMap { unit, why: "its crate index is outside the world" })?.input.key;
-                let row = list.find(key).ok_or_else(|| RunNamesError::TestMap { unit, why: "the world's crate key is absent from its crate list" })?;
-                u32::try_from(row).map_err(|_| RunNamesError::TestMap { unit, why: "its crate index exceeds u32" })?
+                let index = usize::try_from(*at).map_err(|_| RunNamesError::TestMap {
+                    unit,
+                    why: "its crate index exceeds usize",
+                })?;
+                let key = world
+                    .crates
+                    .get(index)
+                    .ok_or_else(|| RunNamesError::TestMap {
+                        unit,
+                        why: "its crate index is outside the world",
+                    })?
+                    .input
+                    .key;
+                let row = list.find(key).ok_or_else(|| RunNamesError::TestMap {
+                    unit,
+                    why: "the world's crate key is absent from its crate list",
+                })?;
+                u32::try_from(row).map_err(|_| RunNamesError::TestMap {
+                    unit,
+                    why: "its crate index exceeds u32",
+                })?
             }
         };
         bytes.extend_from_slice(&row.to_le_bytes());
@@ -1227,7 +1489,9 @@ fn test_map(
 }
 
 /// Cargo's runnable targets over a zero-copy [`blaze_unit_graph::record::ScannedUnit`].
-fn scanned_test_target<'a>(unit: &blaze_unit_graph::record::ScannedUnit<'a>) -> Option<(&'static str, &'a str, bool)> {
+fn scanned_test_target<'a>(
+    unit: &blaze_unit_graph::record::ScannedUnit<'a>,
+) -> Option<(&'static str, &'a str, bool)> {
     use blaze_unit_graph::record::ScannedKind;
     let (kind, name, harness, test, met) = match unit.kind {
         ScannedKind::Test { bin: None } => {
@@ -1235,10 +1499,19 @@ fn scanned_test_target<'a>(unit: &blaze_unit_graph::record::ScannedUnit<'a>) -> 
             return Some(("lib", target, true));
         }
         ScannedKind::Test { bin: Some(name) } => return Some(("bin", name, true)),
-        ScannedKind::IntegrationTest { name, harness, test, required_features_met } => ("test", name, harness, test, required_features_met),
-        ScannedKind::Example { name, harness, test, required_features_met } => ("example", name, harness, test, required_features_met),
-        ScannedKind::Bench { name, harness, test, required_features_met } => ("bench", name, harness, test, required_features_met),
-        ScannedKind::Lib | ScannedKind::ProcMacro | ScannedKind::BuildScript | ScannedKind::Bin(_) => return None,
+        ScannedKind::IntegrationTest { name, harness, test, required_features_met } => {
+            ("test", name, harness, test, required_features_met)
+        }
+        ScannedKind::Example { name, harness, test, required_features_met } => {
+            ("example", name, harness, test, required_features_met)
+        }
+        ScannedKind::Bench { name, harness, test, required_features_met } => {
+            ("bench", name, harness, test, required_features_met)
+        }
+        ScannedKind::Lib
+        | ScannedKind::ProcMacro
+        | ScannedKind::BuildScript
+        | ScannedKind::Bin(_) => return None,
     };
     (test && met).then_some((kind, name, harness))
 }
@@ -1246,19 +1519,29 @@ fn scanned_test_target<'a>(unit: &blaze_unit_graph::record::ScannedUnit<'a>) -> 
 /// Find the user-written main by the same item facts as the program entry. An associated
 /// function named main is not the program's entry.
 fn main_test(
-    records: CrateRecords<'_>, package: &'static str, crate_name: &'static str,
+    records: CrateRecords<'_>,
+    package: &'static str,
+    crate_name: &'static str,
 ) -> Result<blaze_ids::id::ItemKey, RunNamesError> {
     let items_error = |why| RunNamesError::Items { crate_name, why };
     let items = blaze_scope::items_record::ItemsRecord::open(records.items).map_err(items_error)?;
     for row in 0..items.items() {
-        let Some(item) = items.identity_at(row).map_err(|why| items_error(why.into()))? else { continue };
-        if item.module == items.root_module() && item.name == Some("main") && item.kind == blaze_surface::ItemKind::Function
+        let Some(item) = items.identity_at(row).map_err(|why| items_error(why.into()))? else {
+            continue;
+        };
+        if item.module == items.root_module()
+            && item.name == Some("main")
+            && item.kind == blaze_surface::ItemKind::Function
             && items.member_owner(item.key).map_err(items_error)?.is_none()
         {
             return Ok(item.key);
         }
     }
-    Err(RunNamesError::TestTarget { package, crate_name, why: "the harnessless target has no main function in its crate root" })
+    Err(RunNamesError::TestTarget {
+        package,
+        crate_name,
+        why: "the harnessless target has no main function in its crate root",
+    })
 }
 
 /// [`found_tests_answered`] using an optional 16-byte-aligned `BZTI` delta cache (`prev_cache`)
@@ -1281,7 +1564,19 @@ pub(crate) fn found_tests_answered_cached<'s, 'm: 's, 'c: 's>(
     storage: &'s RunStorage<'m>,
 ) -> Result<(TestInventory<'s>, Option<Vec<u8>>), RunNamesError> {
     let (answer, list) = rows_of(answered, store, facts, storage)?;
-    tests_of(root, answer, list, store, facts, read, selected, bin, target_roots, prev_cache, storage)
+    tests_of(
+        root,
+        answer,
+        list,
+        store,
+        facts,
+        read,
+        selected,
+        bin,
+        target_roots,
+        prev_cache,
+        storage,
+    )
 }
 
 /// The graph's row and each listed crate's row of `answered`, in [`Stood`]'s form,
@@ -1293,14 +1588,20 @@ fn rows_of<'s, 'm>(
     storage: &'s RunStorage<'m>,
 ) -> Result<(Stood<'s>, CrateList<'static>), RunNamesError> {
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
-    let list = facts.bodies.list(store, &graph).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
+    let list = facts
+        .bodies
+        .list(store, &graph)
+        .map_err(stored)?
+        .ok_or_else(|| RunNamesError::WorldNotMade)?;
     let mut rows = Vec::new();
     // Each crate's build-script row too: what its environment joins when one of its bodies is
     // lowered by need ([`RunEnvs`]). A row naming a script of no kind is skipped here and
     // refused by name at that crate's first `env!` (body_types.rs `owner_script`).
     let mut scripts = Vec::new();
     for at in 0..CrateGraph::len(&list) {
-        if let Some(input) = answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))) {
+        if let Some(input) =
+            answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at)))
+        {
             rows.push((at, input));
         }
         if let Ok(Some(script)) = crate::body_types::owner_script(&list, at) {
@@ -1310,9 +1611,12 @@ fn rows_of<'s, 'm>(
         }
     }
     let encoded = storage.answer_rows.push_get(encode(graph, &rows).map_err(RunNamesError::Form)?);
-    let encoded_scripts = storage.answer_rows.push_get(encode(graph, &scripts).map_err(RunNamesError::Form)?);
+    let encoded_scripts =
+        storage.answer_rows.push_get(encode(graph, &scripts).map_err(RunNamesError::Form)?);
     let stood = Stood::open(encoded).map_err(RunNamesError::Form)?;
-    let stood = stood.with_scripts(Stood::open(encoded_scripts).map_err(RunNamesError::Form)?).map_err(RunNamesError::Form)?;
+    let stood = stood
+        .with_scripts(Stood::open(encoded_scripts).map_err(RunNamesError::Form)?)
+        .map_err(RunNamesError::Form)?;
     Ok((stood, list))
 }
 
@@ -1335,7 +1639,9 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
 ) -> Result<(TestInventory<'s>, Option<Vec<u8>>), RunNamesError> {
     let graph = answer.graph;
     let bytes = crate::work::payload(store, &graph).map_err(stored)?;
-    let units = blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph).map_err(RunNamesError::TestGraph)?;
+    let units =
+        blaze_unit_graph::record::scan_units(bytes.unit_graph(graph.name).map_err(stored)?.graph)
+            .map_err(RunNamesError::TestGraph)?;
     let direct = MemberUnitIndex::build_scanned(units.as_slice(), &list);
     let mut mapping = None;
     let snapshot = run_snapshot(store)?;
@@ -1358,47 +1664,75 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
         let at = match direct.resolve_scanned(unit) {
             Some(at) => at,
             None => {
-                let map_bytes = cached_unit_map(&mut mapping, root, store, facts, &graph, &list, units.len())?;
+                let map_bytes =
+                    cached_unit_map(&mut mapping, root, store, facts, &graph, &list, units.len())?;
                 mapped_unit(map_bytes, index)?
             }
         };
         if at >= CrateGraph::len(&list) || !list.member(at) {
-            return Err(RunNamesError::TestMap { unit: index, why: "the selected target has no member crate at its mapped index" });
+            return Err(RunNamesError::TestMap {
+                unit: index,
+                why: "the selected target has no member crate at its mapped index",
+            });
         }
         if !target_roots.is_empty()
-            && !list.root(at).strip_prefix("/0/").map_or(false, |r| target_roots.binary_search(&r).is_ok())
+            && !list
+                .root(at)
+                .strip_prefix("/0/")
+                .map_or(false, |r| target_roots.binary_search(&r).is_ok())
         {
             continue;
         }
         let name = CrateGraph::name(&list, at);
         let key = list.key(at);
-        let input = answer.crate_input(at, blaze_drive::key::crate_scope_name(&key)).ok_or_else(|| RunNamesError::NotAnswered { crate_name: name })?;
+        let input = answer
+            .crate_input(at, blaze_drive::key::crate_scope_name(&key))
+            .ok_or_else(|| RunNamesError::NotAnswered { crate_name: name })?;
         let Some((package, version)) = list.env_facts(at).package else {
-            return Err(RunNamesError::TestMap { unit: index, why: "the selected target's crate has no package" });
+            return Err(RunNamesError::TestMap {
+                unit: index,
+                why: "the selected target's crate has no package",
+            });
         };
         if package != unit.name || version != unit.version || name != unit.crate_name {
-            return Err(RunNamesError::TestMap { unit: index, why: "the mapped crate does not belong to this unit" });
+            return Err(RunNamesError::TestMap {
+                unit: index,
+                why: "the mapped crate does not belong to this unit",
+            });
         }
         // Harnessed suites first probe the `BZTI` delta cache by `(input.at, key)` (zero
         // `CrateScope` store reads for unchanged suites); misses read ONLY the `tests` section
         // (`1` store get per changed suite) and take their edition directly from
         // `unit.edition.syntax`. Only harnessless targets open `records` to locate `fn main`.
         let (tests, edition) = if harness {
-            let bytes: &'s [u8] = if let Some(cached) = delta.as_ref().and_then(|c| c.get(input.at, key)) {
-                cached
-            } else {
-                let bytes = read.tests(store, &input).map_err(|why| unread(name, why))?;
-                if bytes.is_empty() {
-                    return Err(RunNamesError::TestTarget { package, crate_name: name, why: "the harnessed target's scope has no tests record" });
-                }
-                delta_dirty = true;
-                bytes
-            };
-            let rows = TestsRecord::open(bytes).map_err(|why| RunNamesError::TestRecord { package, crate_name: name, why })?;
+            let bytes: &'s [u8] =
+                if let Some(cached) = delta.as_ref().and_then(|c| c.get(input.at, key)) {
+                    cached
+                } else {
+                    let bytes = read.tests(store, &input).map_err(|why| unread(name, why))?;
+                    if bytes.is_empty() {
+                        return Err(RunNamesError::TestTarget {
+                            package,
+                            crate_name: name,
+                            why: "the harnessed target's scope has no tests record",
+                        });
+                    }
+                    delta_dirty = true;
+                    bytes
+                };
+            let rows = TestsRecord::open(bytes).map_err(|why| RunNamesError::TestRecord {
+                package,
+                crate_name: name,
+                why,
+            })?;
             if rows.key() != key {
-                return Err(RunNamesError::TestTarget { package, crate_name: name, why: "the tests record belongs to a different unit" });
+                return Err(RunNamesError::TestTarget {
+                    package,
+                    crate_name: name,
+                    why: "the tests record belongs to a different unit",
+                });
             }
-            { 
+            {
                 delta_entries.push((input.at, key, bytes));
             }
             (TestRows::Harness(rows), crate::units::syntax_of(unit.edition.syntax))
@@ -1413,7 +1747,8 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
         };
         let expose_bins = matches!(
             unit.kind,
-            blaze_unit_graph::record::ScannedKind::IntegrationTest { .. } | blaze_unit_graph::record::ScannedKind::Bench { .. }
+            blaze_unit_graph::record::ScannedKind::IntegrationTest { .. }
+                | blaze_unit_graph::record::ScannedKind::Bench { .. }
         );
         if expose_bins {
             bin_packages.insert(package);
@@ -1438,22 +1773,41 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
             let at = match direct.resolve_scanned(unit) {
                 Some(at) => at,
                 None => {
-                    let map_bytes = cached_unit_map(&mut mapping, root, store, facts, &graph, &list, units.len())?;
+                    let map_bytes = cached_unit_map(
+                        &mut mapping,
+                        root,
+                        store,
+                        facts,
+                        &graph,
+                        &list,
+                        units.len(),
+                    )?;
                     mapped_unit(map_bytes, index)?
                 }
             };
             if at >= CrateGraph::len(&list) || !list.member(at) {
-                return Err(RunNamesError::TestMap { unit: index, why: "the advertised binary target has no member crate at its mapped index" });
+                return Err(RunNamesError::TestMap {
+                    unit: index,
+                    why: "the advertised binary target has no member crate at its mapped index",
+                });
             }
             let name = CrateGraph::name(&list, at);
             let key = list.key(at);
-            let input = answer.crate_input(at, blaze_drive::key::crate_scope_name(&key)).ok_or_else(|| RunNamesError::NotAnswered { crate_name: name })?;
+            let input = answer
+                .crate_input(at, blaze_drive::key::crate_scope_name(&key))
+                .ok_or_else(|| RunNamesError::NotAnswered { crate_name: name })?;
             let records = read.records(store, &input, key).map_err(|why| unread(name, why))?;
             let Some((package, version)) = list.env_facts(at).package else {
-                return Err(RunNamesError::TestMap { unit: index, why: "the advertised binary target's crate has no package" });
+                return Err(RunNamesError::TestMap {
+                    unit: index,
+                    why: "the advertised binary target's crate has no package",
+                });
             };
             if package != unit.name || version != unit.version || name != unit.crate_name {
-                return Err(RunNamesError::TestMap { unit: index, why: "the mapped binary crate does not belong to this unit" });
+                return Err(RunNamesError::TestMap {
+                    unit: index,
+                    why: "the mapped binary crate does not belong to this unit",
+                });
             }
             let bin_name = storage.labels.push_get(bin_name.to_owned());
             bins.push((
@@ -1462,12 +1816,19 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
             ));
         }
     }
-    suites.sort_unstable_by(|(_, a), (_, b)| (a.package, a.target, a.key).cmp(&(b.package, b.target, b.key)));
-    bins.sort_unstable_by(|(_, a), (_, b)| (a.package, a.bin_name, a.key).cmp(&(b.package, b.bin_name, b.key)));
+    suites.sort_unstable_by(|(_, a), (_, b)| {
+        (a.package, a.target, a.key).cmp(&(b.package, b.target, b.key))
+    });
+    bins.sort_unstable_by(|(_, a), (_, b)| {
+        (a.package, a.bin_name, a.key).cmp(&(b.package, b.bin_name, b.key))
+    });
     // Keep the first sorted target per package and binary, dropping duplicate snapshots once.
     let mut kept = 0;
     for read in 0..bins.len() {
-        if kept == 0 || bins[kept - 1].1.package != bins[read].1.package || bins[kept - 1].1.bin_name != bins[read].1.bin_name {
+        if kept == 0
+            || bins[kept - 1].1.package != bins[read].1.package
+            || bins[kept - 1].1.bin_name != bins[read].1.bin_name
+        {
             bins.swap(kept, read);
             kept += 1;
         }
@@ -1487,7 +1848,7 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
             dedup_sorted(&mut refreshed_keys);
             for (scope_at, ck, raw) in prev.iter() {
                 if refreshed_keys.binary_search(&ck).is_err() {
-                    { 
+                    {
                         delta_entries.push((scope_at, ck, raw));
                     }
                 }
@@ -1506,7 +1867,10 @@ fn tests_of<'s, 'm: 's, 'c: 's>(
 /// record's `no_core`, and its check scope's crates, each by its row.
 /// COST: the list's read and the program's records once a command (in place, through `read`:
 /// engine_records.rs); the scope, O(crates + edges).
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the StartProgram site's edge: each argument one thing it holds"
+)]
 pub(crate) fn program_of<'m>(
     answered: &dyn Answered,
     owner: Owner,
@@ -1515,17 +1879,28 @@ pub(crate) fn program_of<'m>(
     read: &mut EngineRecords<'m>,
 ) -> Result<Program, RunNamesError> {
     let graph = answered.graph().ok_or_else(|| RunNamesError::NoGraph)?;
-    let list = kept.list(store, &graph).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
+    let list =
+        kept.list(store, &graph).map_err(stored)?.ok_or_else(|| RunNamesError::WorldNotMade)?;
     let owner = match owner {
         Owner::At(at) if at < CrateGraph::len(&list) && list.member(at) => at,
         Owner::At(at) => return Err(RunNamesError::NoMemberAt { at }),
     };
-    let input_of = |at: usize| answered.crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at))).ok_or_else(|| RunNamesError::NotAnswered { crate_name: CrateGraph::name(&list, at) });
+    let input_of = |at: usize| {
+        answered
+            .crate_input(at, blaze_drive::key::crate_scope_name(&list.key(at)))
+            .ok_or_else(|| RunNamesError::NotAnswered { crate_name: CrateGraph::name(&list, at) })
+    };
     let own = input_of(owner)?;
-    let records = read.records(store, &own, list.key(owner)).map_err(|error| unread(CrateGraph::name(&list, owner), error))?;
+    let records = read
+        .records(store, &own, list.key(owner))
+        .map_err(|error| unread(CrateGraph::name(&list, owner), error))?;
     // A `#![no_core]` program links no sysroot crate (body_types.rs `prepare`, the same read).
-    let no_core = blaze_scope::names_record::NamesRecord::open(records.names_proof).crate_root().head().no_core;
-    let scope = blaze_world::check_scope::check_scope_in(&list, owner, no_core).map_err(|refused| RunNamesError::Scope { rule: refused.rule() })?;
+    let no_core = blaze_scope::names_record::NamesRecord::open(records.names_proof)
+        .crate_root()
+        .head()
+        .no_core;
+    let scope = blaze_world::check_scope::check_scope_in(&list, owner, no_core)
+        .map_err(|refused| RunNamesError::Scope { rule: refused.rule() })?;
     let mut crates = { Vec::with_capacity(scope.readers().len()) };
     let mut scripts = Vec::new();
     for at in scope.crates() {
@@ -1541,7 +1916,7 @@ pub(crate) fn program_of<'m>(
     }
     scripts.sort_unstable_by_key(|(at, _)| *at);
     let mut lang = Vec::new();
-    crate::front_load::lang_places_of(&scope, &list, |place| { lang.push(place) });
+    crate::front_load::lang_places_of(&scope, &list, |place| lang.push(place));
     Ok(Program { graph, list, crates, scripts, lang, owner })
 }
 
@@ -1554,7 +1929,11 @@ pub(crate) enum Found<'b> {
 }
 
 fn run_snapshot(store: &dyn Store<'_>) -> Result<SharedSnapshot, RunNamesError> {
-    store.lazy_snapshot().map_err(stored)?.ok_or_else(|| stored(CliError::Text { what: "the run names reader needs a committed store snapshot for expansion text" }))
+    store.lazy_snapshot().map_err(stored)?.ok_or_else(|| {
+        stored(CliError::Text {
+            what: "the run names reader needs a committed store snapshot for expansion text",
+        })
+    })
 }
 
 impl Found<'_> {
@@ -1589,7 +1968,6 @@ impl Found<'_> {
 /// since the next start reads the same answer. COST: as [`program_of`].
 #[expect(clippy::too_many_arguments, reason = "the start's edge: each argument one thing it holds")]
 pub(crate) fn found_answered<'m>(
-
     answered: &dyn Answered,
     owner: Owner,
     store: &mut dyn Store<'m>,
@@ -1603,7 +1981,10 @@ pub(crate) fn found_answered<'m>(
 /// [`names_of`], opening every dependency crate past the owner on demand through `by_need`
 /// (`front_load::ScopeRecords`, rule 77) instead of eagerly reading and mapping every crate in
 /// the check scope upfront.
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the StartProgram site's edge: each argument one thing it holds"
+)]
 pub(crate) fn names_of_by_need<'n, 'm: 'n>(
     root: &'n Path,
     found: &'n Found<'_>,
@@ -1619,13 +2000,17 @@ pub(crate) fn names_of_by_need<'n, 'm: 'n>(
     run_storage: &'n RunStorage<'m>,
     storage: &'n NamesStorage<'n>,
 ) -> Result<NamesRecords<'n>, RunNamesError> {
-    let crates = crates_of_by_need(found, owner, store, kept, read, by_need, env, dirs, run_storage)?;
+    let crates =
+        crates_of_by_need(found, owner, store, kept, read, by_need, env, dirs, run_storage)?;
     Ok(names_in(root, crates, procs, seen, None, storage)?)
 }
 
 /// The [`RunCrates`] of `found` ([`names_of`]'s first half, on the command thread): what every
 /// names records of the program are made of, each code worker's too (test_drive.rs `CodePool`).
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the StartProgram site's edge: each argument one thing it holds"
+)]
 pub(crate) fn crates_of<'n, 'm: 'n>(
     found: &'n Found<'_>,
     owner: Owner,
@@ -1637,7 +2022,9 @@ pub(crate) fn crates_of<'n, 'm: 'n>(
     storage: &'n RunStorage<'m>,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     match found {
-        Found::Walked(program, snapshot) => read_crates(program, snapshot, store, kept, read, env, dirs, storage),
+        Found::Walked(program, snapshot) => {
+            read_crates(program, snapshot, store, kept, read, env, dirs, storage)
+        }
         Found::Stood(rows, snapshot) => {
             let program = program_of(rows, owner, store, kept, read)?;
             read_crates(&program, snapshot, store, kept, read, env, dirs, storage)
@@ -1649,7 +2036,10 @@ pub(crate) fn crates_of<'n, 'm: 'n>(
 /// check scope (`core`, `alloc`, `std`, deps) to `by_need` (`front_load::ScopeRecords`, shared
 /// across all suites and `CodePool` workers so each touched crate, module bitmap, and pack
 /// `FileItems` is opened at most once per command; rules 74 and 77).
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the StartProgram site's edge: each argument one thing it holds"
+)]
 pub(crate) fn crates_of_by_need<'n, 'm: 'n>(
     found: &'n Found<'_>,
     owner: Owner,
@@ -1662,7 +2052,9 @@ pub(crate) fn crates_of_by_need<'n, 'm: 'n>(
     storage: &'n RunStorage<'m>,
 ) -> Result<RunCrates<'n>, RunNamesError> {
     match found {
-        Found::Walked(program, snapshot) => read_crates_by_need(program, snapshot, store, kept, read, by_need, env, dirs, storage),
+        Found::Walked(program, snapshot) => {
+            read_crates_by_need(program, snapshot, store, kept, read, by_need, env, dirs, storage)
+        }
         Found::Stood(rows, snapshot) => {
             let program = program_of(rows, owner, store, kept, read)?;
             read_crates_by_need(&program, snapshot, store, kept, read, by_need, env, dirs, storage)
@@ -1744,7 +2136,14 @@ pub(crate) struct RunEnvs<'n> {
 }
 
 impl<'n> RunEnvs<'n> {
-    pub(crate) fn new(list: &'n CrateList<'static>, rows: &'n [usize], scripts: &'n [(usize, Input)], snapshot: &'n StoreSnapshot, home_root: Option<crate::store::HomeRoot<'n>>, storage: &'n EnvStorage<'n>) -> RunEnvs<'n> {
+    pub(crate) fn new(
+        list: &'n CrateList<'static>,
+        rows: &'n [usize],
+        scripts: &'n [(usize, Input)],
+        snapshot: &'n StoreSnapshot,
+        home_root: Option<crate::store::HomeRoot<'n>>,
+        storage: &'n EnvStorage<'n>,
+    ) -> RunEnvs<'n> {
         let made = (0..rows.len()).map(|_| core::cell::OnceCell::new()).collect();
         RunEnvs { list, rows, scripts, snapshot, home_root, storage, made }
     }
@@ -1754,17 +2153,27 @@ impl<'n> RunEnvs<'n> {
         let script = match crate::body_types::owner_script(self.list, at)? {
             None => None,
             Some(name) => {
-                let found = self.scripts.binary_search_by_key(&at, |(row, _)| *row).ok().and_then(|i| self.scripts.get(i)).filter(|(_, input)| input.name == name);
+                let found = self
+                    .scripts
+                    .binary_search_by_key(&at, |(row, _)| *row)
+                    .ok()
+                    .and_then(|i| self.scripts.get(i))
+                    .filter(|(_, input)| input.name == name);
                 let (_, input) = found.ok_or("its build-script run has no row in the answer, or a row that failed (run_names.rs `Program::scripts`)")?;
                 let bytes = self.snapshot.get(input.at).map_err(|why| {
                     drop(why);
                     "its build-script record could not be read from the store's snapshot (the snapshot refused the read)"
                 })?;
-                let bytes = bytes.ok_or("its build-script record is not in the store's snapshot")?;
+                let bytes =
+                    bytes.ok_or("its build-script record is not in the store's snapshot")?;
                 match blaze_drive::record::open(bytes) {
                     Ok(blaze_drive::record::Stored::Whole(view)) => Some(view.payload),
-                    Ok(blaze_drive::record::Stored::Shape(_)) => return Err("its build-script record is a shape, with no payload"),
-                    Err(_) => return Err("its build-script record is not one of this tool's records"),
+                    Ok(blaze_drive::record::Stored::Shape(_)) => {
+                        return Err("its build-script record is a shape, with no payload");
+                    }
+                    Err(_) => {
+                        return Err("its build-script record is not one of this tool's records");
+                    }
                 }
             }
         };
@@ -1828,7 +2237,10 @@ pub(crate) struct RunCrates<'n> {
 
 impl<'n> RunCrates<'n> {
     /// Names-world crate indexes belonging to the selected package.
-    pub(crate) fn package_crates<'a>(&'a self, package: &'a str) -> impl Iterator<Item = usize> + 'a {
+    pub(crate) fn package_crates<'a>(
+        &'a self,
+        package: &'a str,
+    ) -> impl Iterator<Item = usize> + 'a {
         self.rows.iter().enumerate().filter_map(move |(reader, &world)| {
             (self.list.package(world) == package).then_some(reader)
         })
@@ -1871,7 +2283,10 @@ impl RunStorage<'_> {
 
 /// The [`RunCrates`] of `program`, in `storage`: each crate's records read IN PLACE from the
 /// store's mapping through `read` (engine_records.rs, the one reader of `blaze check` too).
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the StartProgram site's edge: each argument one thing it holds"
+)]
 pub(crate) fn read_crates<'n, 'm: 'n>(
     program: &Program,
     snapshot: &'n StoreSnapshot,
@@ -1882,28 +2297,47 @@ pub(crate) fn read_crates<'n, 'm: 'n>(
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
 ) -> Result<RunCrates<'n>, RunNamesError> {
-
     let inputs = storage.keep_inputs(program);
     let list = &inputs.list;
     let mut crates = Vec::with_capacity(program.crates.len());
     for (at, input) in program.crates.iter() {
         let crate_name = CrateGraph::name(list, *at);
-        let records: CrateRecords<'m> = read.records(store, input, list.key(*at)).map_err(|error| RunNamesError::Records { crate_name, error: std::boxed::Box::new(error) })?;
-        crates.push(Crate { records, name: crate_name, package: list.shown_from(*at), world_at: *at });
+        let records: CrateRecords<'m> =
+            read.records(store, input, list.key(*at)).map_err(|error| RunNamesError::Records {
+                crate_name,
+                error: std::boxed::Box::new(error),
+            })?;
+        crates.push(Crate {
+            records,
+            name: crate_name,
+            package: list.shown_from(*at),
+            world_at: *at,
+        });
     }
     let (packs, corrected) = env.locks.keep_run_trees(
-        kept.lazy_trees(env, program.graph.out, program.list).map_err(|why| RunNamesError::Trees { why })?,
+        kept.lazy_trees(env, program.graph.out, program.list)
+            .map_err(|why| RunNamesError::Trees { why })?,
     );
     Ok(RunCrates {
-        list, crates: RunScope::Opened(storage.opened.push_get(crates)),
-        rows: &inputs.rows, scripts: &inputs.scripts, lang: &inputs.lang,
-        corrected, packs, dirs, snapshot, from: PackHome::of(env)
+        list,
+        crates: RunScope::Opened(storage.opened.push_get(crates)),
+        rows: &inputs.rows,
+        scripts: &inputs.scripts,
+        lang: &inputs.lang,
+        corrected,
+        packs,
+        dirs,
+        snapshot,
+        from: PackHome::of(env),
     })
 }
 
 /// Like [`read_crates`], opening only the owner crate upfront (typically already cached in `read`
 /// from `program_of` / `tests_of`) and deferring all dependency/toolchain crates to `by_need`.
-#[expect(clippy::too_many_arguments, reason = "the StartProgram site's edge: each argument one thing it holds")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the StartProgram site's edge: each argument one thing it holds"
+)]
 pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
     program: &Program,
     snapshot: &'n StoreSnapshot,
@@ -1915,7 +2349,6 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
     dirs: &'n SyncPackDirs,
     storage: &'n RunStorage<'m>,
 ) -> Result<RunCrates<'n>, RunNamesError> {
-
     let inputs = storage.keep_inputs(program);
     let list = &inputs.list;
     let scope = match program.crates.split_first() {
@@ -1924,20 +2357,31 @@ pub(crate) fn read_crates_by_need<'n, 'm: 'n>(
             let own_records: CrateRecords<'m> = read
                 .records(store, &own_input, list.key(own_at))
                 .map_err(|error| unread(own_name, error))?;
-            let own = Crate { records: own_records, name: own_name, package: list.shown_from(own_at), world_at: own_at };
-            let rest = storage.unopened.push_get(rest_rows.iter().map(|&(at, input)| crate::front_load::Unopened {
-                input,
-                key: list.key(at),
-                world_at: at,
-                name: CrateGraph::name(list, at),
-                package: list.shown_from(at),
-            }).collect());
+            let own = Crate {
+                records: own_records,
+                name: own_name,
+                package: list.shown_from(own_at),
+                world_at: own_at,
+            };
+            let rest = storage.unopened.push_get(
+                rest_rows
+                    .iter()
+                    .map(|&(at, input)| crate::front_load::Unopened {
+                        input,
+                        key: list.key(at),
+                        world_at: at,
+                        name: CrateGraph::name(list, at),
+                        package: list.shown_from(at),
+                    })
+                    .collect(),
+            );
             RunScope::ByNeed(ByNeedScope { own, rest, records: by_need })
         }
         None => RunScope::Opened(&[]),
     };
     let (packs, corrected) = env.locks.keep_run_trees(
-        kept.lazy_trees(env, program.graph.out, program.list).map_err(|why| RunNamesError::Trees { why })?,
+        kept.lazy_trees(env, program.graph.out, program.list)
+            .map_err(|why| RunNamesError::Trees { why })?,
     );
     Ok(RunCrates {
         list,
@@ -1966,30 +2410,70 @@ pub(crate) fn names_in<'n>(
     impl_shelf: Option<&'n dyn blaze_ladder::front2::buckets::ShelfSource>,
     storage: &'n NamesStorage<'n>,
 ) -> Result<NamesRecords<'n>, NamesInError> {
-    let RunCrates { list, crates: opened, rows, scripts, lang, corrected, packs, dirs, snapshot, from, .. } = crates;
+    let RunCrates {
+        list,
+        crates: opened,
+        rows,
+        scripts,
+        lang,
+        corrected,
+        packs,
+        dirs,
+        snapshot,
+        from,
+        ..
+    } = crates;
     // The trees: shared command-wide mapping cache and command-scoped pack directories, so
     // multi-suite `blaze test` never leaks per-suite drivers/FDs or duplicate pack mappings.
     let trees = SharedTrees::new(packs, dirs, seen);
     // Every crate's environment, each made at its first ask ([`RunEnvs`]): a body lowered by
     // need reads its own crate's, as `blaze check` gives a body its owner's.
-    let envs = storage.run_envs.push_get(Box::new(RunEnvs::new(list, rows, scripts, snapshot, from.home_root, &storage.env_storage)));
+    let envs = storage.run_envs.push_get(Box::new(RunEnvs::new(
+        list,
+        rows,
+        scripts,
+        snapshot,
+        from.home_root,
+        &storage.env_storage,
+    )));
     let envs = Envs { owner: None, rest: Some(envs) };
     let trees = (trees, None);
     let scope = match opened {
         RunScope::Opened(crates) => ScopeCrates::Opened(crates),
         RunScope::ByNeed(scope) => ScopeCrates::ByNeed(scope),
     };
-    let made = names_records_envs(root, scope, trees, corrected, procs, Vec::new(), envs, Some(snapshot), None, storage).map_err(|error| match error {
-        NamesError::Items { at, why } => NamesInError::Items { crate_name: rows.get(at).map_or("?", |&world_at| CrateGraph::name(list, world_at)), why },
+    let made = names_records_envs(
+        root,
+        scope,
+        trees,
+        corrected,
+        procs,
+        Vec::new(),
+        envs,
+        Some(snapshot),
+        None,
+        storage,
+    )
+    .map_err(|error| match error {
+        NamesError::Items { at, why } => NamesInError::Items {
+            crate_name: rows.get(at).map_or("?", |&world_at| CrateGraph::name(list, world_at)),
+            why,
+        },
     })?;
-    Ok(NamesRecords { records: made.records, frame: &storage.locals, lang_crates: lang, body_sources: Some(made.sources), impl_shelf })
+    Ok(NamesRecords {
+        records: made.records,
+        frame: &storage.locals,
+        lang_crates: lang,
+        body_sources: Some(made.sources),
+        impl_shelf,
+    })
 }
 
 #[cfg(test)]
 mod delta_tests {
     use blaze_drive::Key;
-    use blaze_ids::id::CrateItemKey;
     use blaze_ids::ContentId;
+    use blaze_ids::id::CrateItemKey;
 
     use blaze_scope::tests_record::TestsRecord;
 
@@ -2025,9 +2509,17 @@ mod delta_tests {
         let tr1 = { make_bzts(ck1) };
 
         // Unsorted input must encode deterministically in sorted order.
-        let enc_a = TestsDeltaCache::encode(&[(s1, ck1, tr1.as_slice()), (s0, ck0, tr0.as_slice())]).expect("encode a");
-        let enc_b = TestsDeltaCache::encode(&[(s0, ck0, tr0.as_slice()), (s1, ck1, tr1.as_slice())]).expect("encode b");
-        assert_eq!(enc_a.as_slice(), enc_b.as_slice(), "BZTI encoding must be deterministic (rule 25)");
+        let enc_a =
+            TestsDeltaCache::encode(&[(s1, ck1, tr1.as_slice()), (s0, ck0, tr0.as_slice())])
+                .expect("encode a");
+        let enc_b =
+            TestsDeltaCache::encode(&[(s0, ck0, tr0.as_slice()), (s1, ck1, tr1.as_slice())])
+                .expect("encode b");
+        assert_eq!(
+            enc_a.as_slice(),
+            enc_b.as_slice(),
+            "BZTI encoding must be deterministic (rule 25)"
+        );
 
         let aligned = blaze_scope::resolve::aligned(enc_a.as_slice(), bump);
         let opened = TestsDeltaCache::open(aligned).expect("open BZTI");
@@ -2045,14 +2537,25 @@ mod delta_tests {
 
         let empty = TestsDeltaCache::encode(&[]).expect("encode empty");
         assert_eq!(&empty[0..4], &TEST_INVENTORY_MAGIC);
-        assert_eq!(u32::from_le_bytes([empty[4], empty[5], empty[6], empty[7]]), TEST_INVENTORY_VERSION);
+        assert_eq!(
+            u32::from_le_bytes([empty[4], empty[5], empty[6], empty[7]]),
+            TEST_INVENTORY_VERSION
+        );
 
         let mut old_magic = { <[_]>::to_vec(empty.as_slice()) };
         old_magic[3] = b'0';
-        assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_magic.as_slice(), bump)).is_none(), "old magic must be refused");
+        assert!(
+            TestsDeltaCache::open(blaze_scope::resolve::aligned(old_magic.as_slice(), bump))
+                .is_none(),
+            "old magic must be refused"
+        );
 
         let mut old_ver = { <[_]>::to_vec(empty.as_slice()) };
         old_ver[4..8].copy_from_slice(&0u32.to_le_bytes());
-        assert!(TestsDeltaCache::open(blaze_scope::resolve::aligned(old_ver.as_slice(), bump)).is_none(), "previous version 0 must be refused");
+        assert!(
+            TestsDeltaCache::open(blaze_scope::resolve::aligned(old_ver.as_slice(), bump))
+                .is_none(),
+            "previous version 0 must be refused"
+        );
     }
 }

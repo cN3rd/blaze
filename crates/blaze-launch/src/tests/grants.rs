@@ -16,9 +16,8 @@ fn part(tape: &Tape, label: &'static str) -> String {
 #[test]
 fn the_longest_grant_list_preserves_the_last_span() {
     let kind = "k".repeat(MOST_PART);
-    let names: Vec<String> = (0..MOST_GRANTS)
-        .map(|index| format!("{index:0width$}", width = MOST_PART))
-        .collect();
+    let names: Vec<String> =
+        (0..MOST_GRANTS).map(|index| format!("{index:0width$}", width = MOST_PART)).collect();
     let pairs: Vec<_> = names.iter().map(|name| (kind.as_str(), name.as_str())).collect();
     let mut out = [0u8; MOST_BYTES];
     let text = format(&pairs, &mut out).expect("all parts fit");
@@ -45,10 +44,13 @@ fn grants_round_trip() {
             }
             owned.push((kind, name));
         }
-        let pairs: Vec<(&str, &str)> = owned.iter().map(|(k, n)| (k.as_str(), n.as_str())).collect();
+        let pairs: Vec<(&str, &str)> =
+            owned.iter().map(|(k, n)| (k.as_str(), n.as_str())).collect();
         let mut out = [0u8; MOST_BYTES];
-        let text = format(&pairs, &mut out).unwrap_or_else(|why| panic!("{pairs:?} was refused: {why}"));
-        let read = parse(text.as_bytes()).unwrap_or_else(|why| panic!("`{text}` did not read: {why}"));
+        let text =
+            format(&pairs, &mut out).unwrap_or_else(|why| panic!("{pairs:?} was refused: {why}"));
+        let read =
+            parse(text.as_bytes()).unwrap_or_else(|why| panic!("`{text}` did not read: {why}"));
         let back: Vec<(&str, &str)> = read.iter().collect();
         assert_eq!(back, pairs, "`{text}` read back as other pairs");
         assert_eq!(read.len(), pairs.len());
@@ -62,7 +64,10 @@ fn the_form_is_kind_equals_name_joined_by_commas() {
     let mut out = [0u8; MOST_BYTES];
     assert_eq!(format(&[], &mut out), Ok(""));
     assert!(parse(b"").expect("no grant").is_empty());
-    assert_eq!(format(&[("whole", "files"), ("whole", "net_2")], &mut out), Ok("whole=files,whole=net_2"));
+    assert_eq!(
+        format(&[("whole", "files"), ("whole", "net_2")], &mut out),
+        Ok("whole=files,whole=net_2")
+    );
 }
 
 /// Each malformed value is refused whole, naming the grant (from 1) and the part; and the
@@ -78,10 +83,18 @@ fn a_malformed_value_is_refused_by_name() {
         (b"whole=a,who le=b", GrantsError::Character { nth: 2, part: Part::Kind, byte: b' ' }),
         (b"whole=a,whole=a", GrantsError::Twice { nth: 2, first: 1 }),
         (b"whole=\xff", GrantsError::NotText),
-        ("whole=caf\u{e9}".as_bytes(), GrantsError::Character { nth: 1, part: Part::Name, byte: 0xc3 }),
+        (
+            "whole=caf\u{e9}".as_bytes(),
+            GrantsError::Character { nth: 1, part: Part::Name, byte: 0xc3 },
+        ),
     ];
     for (value, refusal) in refusals {
-        assert_eq!(parse(value).map(|it| it.len()), Err(refusal), "{:?}", String::from_utf8_lossy(value));
+        assert_eq!(
+            parse(value).map(|it| it.len()),
+            Err(refusal),
+            "{:?}",
+            String::from_utf8_lossy(value)
+        );
     }
     let long = "a".repeat(MOST_PART + 1);
     let mut out = [0u8; MOST_BYTES];
@@ -89,13 +102,25 @@ fn a_malformed_value_is_refused_by_name() {
         format(&[("whole", &long)], &mut out),
         Err(GrantsError::PartTooLong { nth: 1, part: Part::Name, len: MOST_PART + 1 })
     );
-    assert_eq!(format(&[("whole", "a"), ("whole", "a")], &mut out), Err(GrantsError::Twice { nth: 2, first: 1 }));
-    assert_eq!(format(&[("whole", "a,b")], &mut out), Err(GrantsError::Character { nth: 1, part: Part::Name, byte: b',' }));
+    assert_eq!(
+        format(&[("whole", "a"), ("whole", "a")], &mut out),
+        Err(GrantsError::Twice { nth: 2, first: 1 })
+    );
+    assert_eq!(
+        format(&[("whole", "a,b")], &mut out),
+        Err(GrantsError::Character { nth: 1, part: Part::Name, byte: b',' })
+    );
     let many: Vec<String> = (0..=MOST_GRANTS).map(|at| format!("p{at}")).collect();
     let pairs: Vec<(&str, &str)> = many.iter().map(|name| ("whole", name.as_str())).collect();
     assert_eq!(format(&pairs, &mut out), Err(GrantsError::TooMany { most: MOST_GRANTS }));
     let joined = pairs.iter().map(|(k, n)| format!("{k}={n}")).collect::<Vec<_>>().join(",");
-    assert_eq!(parse(joined.as_bytes()).map(|it| it.len()), Err(GrantsError::TooMany { most: MOST_GRANTS }));
+    assert_eq!(
+        parse(joined.as_bytes()).map(|it| it.len()),
+        Err(GrantsError::TooMany { most: MOST_GRANTS })
+    );
     let too_long = vec![b'a'; MOST_BYTES + 1];
-    assert_eq!(parse(&too_long).map(|it| it.len()), Err(GrantsError::TooLong { len: MOST_BYTES + 1, most: MOST_BYTES }));
+    assert_eq!(
+        parse(&too_long).map(|it| it.len()),
+        Err(GrantsError::TooLong { len: MOST_BYTES + 1, most: MOST_BYTES })
+    );
 }

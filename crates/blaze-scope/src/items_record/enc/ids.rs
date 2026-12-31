@@ -20,7 +20,10 @@ use super::{EncError, len32, read8, read32};
 const KIND_IDS: u8 = 3;
 
 /// Appends `rows` as a column of ids and returns the bytes written.
-pub(crate) fn encode_ids<const W: usize>(rows: &[[u8; W]], out: &mut Vec<u8>) -> Result<usize, EncError> {
+pub(crate) fn encode_ids<const W: usize>(
+    rows: &[[u8; W]],
+    out: &mut Vec<u8>,
+) -> Result<usize, EncError> {
     let start = out.len();
     let Ok(width) = u8::try_from(W) else {
         return Err(EncError::TooLong { what: "an id's width", len: W });
@@ -29,9 +32,9 @@ pub(crate) fn encode_ids<const W: usize>(rows: &[[u8; W]], out: &mut Vec<u8>) ->
     let (distinct, codes) = super::dictionary(rows)?;
     out.extend_from_slice(&[KIND_IDS, width]);
     out.extend_from_slice(&len32(distinct.len(), "an id column's table")?.to_le_bytes());
-    let bytes = W.checked_mul(distinct.len()).ok_or(EncError::TooLong {
-        what: "an id column's table bytes", len: usize::MAX,
-    })?;
+    let bytes = W
+        .checked_mul(distinct.len())
+        .ok_or(EncError::TooLong { what: "an id column's table bytes", len: usize::MAX })?;
     out.reserve(bytes);
     for id in &distinct {
         out.extend_from_slice(id);
@@ -68,12 +71,16 @@ impl<'a, const W: usize> IdView<'a, W> {
         if W == 0 && distinct > 1 {
             return Err(EncError::Corrupt { what: "multiple distinct zero-width ids", at: 2 });
         }
-        let encoded = bytes.get(table_end..).ok_or(EncError::Corrupt {
-            what: "missing id codes", at: table_end,
-        })?;
+        let encoded = bytes
+            .get(table_end..)
+            .ok_or(EncError::Corrupt { what: "missing id codes", at: table_end })?;
         let codes = IntView::open(encoded).map_err(|e| match e {
-            EncError::Corrupt { what, at } => EncError::Corrupt { what, at: at.saturating_add(table_end) },
-            other @ (EncError::TooLong { .. } | EncError::AddressSpace { .. } | EncError::Buffer { .. }) => other,
+            EncError::Corrupt { what, at } => {
+                EncError::Corrupt { what, at: at.saturating_add(table_end) }
+            }
+            other @ (EncError::TooLong { .. }
+            | EncError::AddressSpace { .. }
+            | EncError::Buffer { .. }) => other,
         })?;
         // Verify once: no code past the table, so `get` indexes without a check that can fail.
         let mut block = [0u64; super::bits::BLOCK];
@@ -90,7 +97,6 @@ impl<'a, const W: usize> IdView<'a, W> {
         self.codes.len()
     }
 
-
     /// The distinct ids, in order of first use, borrowed from the encoded bytes.
     pub(crate) fn table(&self) -> impl ExactSizeIterator<Item = &'a [u8; W]> {
         (0..self.distinct).map(|i| self.id(i))
@@ -104,13 +110,19 @@ impl<'a, const W: usize> IdView<'a, W> {
             return &[0; W];
         }
         let code = usize::try_from(self.codes.get(i)).unwrap_or(usize::MAX);
-        if code >= self.distinct { return &[0; W] }
+        if code >= self.distinct {
+            return &[0; W];
+        }
         self.id(code)
     }
 
     fn id(&self, index: usize) -> &'a [u8; W] {
-        if W == 0 { return &[0; W] }
-        self.table.get(index * W..index * W + W)
-            .and_then(|bytes| bytes.try_into().ok()).unwrap_or(&[0; W])
+        if W == 0 {
+            return &[0; W];
+        }
+        self.table
+            .get(index * W..index * W + W)
+            .and_then(|bytes| bytes.try_into().ok())
+            .unwrap_or(&[0; W])
     }
 }

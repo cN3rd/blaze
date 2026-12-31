@@ -19,15 +19,14 @@
 
 use core::fmt::Write as _;
 
-use hashbrown::HashMap as Map;
-use std::string::String;
-use std::vec::Vec;
-use std::string::String as OwnString;
 use blaze_surface::{Attr, AttrKind, Item, ItemDetail, ItemIndex, ItemKind};
 use blaze_zir::file_items::{Outline, outline_with_extensions};
 use blaze_zir::{Bodies, Extensions};
 use edition::PackageEdition;
-
+use hashbrown::HashMap as Map;
+use std::string::String;
+use std::string::String as OwnString;
+use std::vec::Vec;
 
 use super::inspect::{
     Hint, InspectError, InspectOpts, LineIndex, clamp_char_boundary, decimal_digits,
@@ -215,11 +214,7 @@ pub(crate) struct FileView {
 
 /// Extracts `mod` declarations and expanded `use` paths from `source` so the CLI driver can load
 /// referenced workspace/sibling files through `bstd::fs`.
-pub(crate) fn collect_import_hints(
-    source: &str,
-    edition: PackageEdition,
-) -> ImportHints {
-
+pub(crate) fn collect_import_hints(source: &str, edition: PackageEdition) -> ImportHints {
     let mut mods = Vec::new();
     let mut use_paths = Vec::new();
 
@@ -228,7 +223,9 @@ pub(crate) fn collect_import_hints(
 
     // Iterative stack over outline children (`None` = top-level, plus inline `mod` bodies).
     let mut parents = Vec::new();
-    {  parents.push(None) };
+    {
+        parents.push(None)
+    };
     let mut steps = 0usize;
     while let Some(parent) = parents.pop() {
         if steps >= MAX_SCAN_STEPS {
@@ -241,7 +238,9 @@ pub(crate) fn collect_import_hints(
             }
             match item.detail {
                 ItemDetail::Mod { inline: true, .. } => {
-                    {  parents.push(Some(idx)) };
+                    {
+                        parents.push(Some(idx))
+                    };
                 }
                 ItemDetail::Mod { inline: false, path } => {
                     if let Some(name_r) = item.name {
@@ -267,12 +266,26 @@ pub(crate) fn collect_import_hints(
                         }
                     }
                 }
-                ItemDetail::Use { tree: None } | ItemDetail::Fn { .. } | ItemDetail::Struct
-                | ItemDetail::Enum | ItemDetail::Union | ItemDetail::Trait | ItemDetail::TraitAlias
-                | ItemDetail::Impl | ItemDetail::Const { .. } | ItemDetail::Static { .. } | ItemDetail::TypeAlias
-                | ItemDetail::ExternCrate { .. } | ItemDetail::ExternBlock { .. } | ItemDetail::MacroRules { .. }
-                | ItemDetail::MacroDef | ItemDetail::MacroCall { .. } | ItemDetail::Variant { .. }
-                | ItemDetail::Field { .. } | ItemDetail::Error | ItemDetail::Unhandled { .. } => {}
+                ItemDetail::Use { tree: None }
+                | ItemDetail::Fn { .. }
+                | ItemDetail::Struct
+                | ItemDetail::Enum
+                | ItemDetail::Union
+                | ItemDetail::Trait
+                | ItemDetail::TraitAlias
+                | ItemDetail::Impl
+                | ItemDetail::Const { .. }
+                | ItemDetail::Static { .. }
+                | ItemDetail::TypeAlias
+                | ItemDetail::ExternCrate { .. }
+                | ItemDetail::ExternBlock { .. }
+                | ItemDetail::MacroRules { .. }
+                | ItemDetail::MacroDef
+                | ItemDetail::MacroCall { .. }
+                | ItemDetail::Variant { .. }
+                | ItemDetail::Field { .. }
+                | ItemDetail::Error
+                | ItemDetail::Unhandled { .. } => {}
             }
         }
     }
@@ -290,16 +303,15 @@ pub(crate) fn inspect_file_view(
     context_files: &[ContextFile<'_>],
     opts: ViewOpts,
 ) -> Result<FileView, InspectError> {
-
     crate::front2::locals::LocalSources::default();
 
     let line_index = LineIndex::new(source);
     let total_lines = line_index.line_count(source);
     let outline = outline_for_edition(source, edition);
 
-    let module_doc = {
-        extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS)
-    }.map(|doc| (doc.as_str()).to_owned());
+    let module_doc =
+        { extract_doc_from_slice(source, None, outline.file_attrs(), MAX_APPENDIX_DOC_CHARS) }
+            .map(|doc| (doc.as_str()).to_owned());
 
     // 1. Collect all outline items & local symbols from the target file.
     let mut all_outline = Vec::new();
@@ -324,7 +336,8 @@ pub(crate) fn inspect_file_view(
     let (view_range, item_filter_for_typeck) = match target {
         InspectTarget::Lines(r) => (r.clamp(total_lines), None),
         InspectTarget::Item(wanted) => {
-            let found = find_outline_item(all_outline.as_slice(), wanted).ok_or(InspectError::ItemNotFound)?;
+            let found = find_outline_item(all_outline.as_slice(), wanted)
+                .ok_or(InspectError::ItemNotFound)?;
             let range = LineRange { start: found.line, end: found.end_line }.clamp(total_lines);
             let fn_filter = if matches!(found.kind, "fn" | "method") { Some(wanted) } else { None };
             (range, fn_filter)
@@ -365,10 +378,10 @@ pub(crate) fn inspect_file_view(
                         .unwrap_or_else(|| ("unresolved dependency").to_owned());
                     SemanticStatus::Partial { checked, skipped: detailed.skipped, reason }
                 } else {
-                    let reason = detailed
-                        .first_failure
-                        .map(|m| shorten_reason(m.as_str()))
-                        .unwrap_or_else(|| ("no checkable functions in single-file scope").to_owned());
+                    let reason =
+                        detailed.first_failure.map(|m| shorten_reason(m.as_str())).unwrap_or_else(
+                            || ("no checkable functions in single-file scope").to_owned(),
+                        );
                     SemanticStatus::Unavailable { reason }
                 }
             }
@@ -494,7 +507,13 @@ pub(crate) fn render_llm_view(view: &FileView) -> OwnString {
             if entry.line == entry.end_line {
                 let _ = write!(out, "- L{} `{}`", entry.line, entry.signature.as_str());
             } else {
-                let _ = write!(out, "- L{}-{} `{}`", entry.line, entry.end_line, entry.signature.as_str());
+                let _ = write!(
+                    out,
+                    "- L{}-{} `{}`",
+                    entry.line,
+                    entry.end_line,
+                    entry.signature.as_str()
+                );
             }
             if let Some(summary) = &entry.doc_summary {
                 if !summary.is_empty() {
@@ -648,7 +667,10 @@ pub(crate) fn render_llm_json(view: &FileView) -> OwnString {
             let _ = write!(out, "{{\"state\": \"complete\", \"checked\": {checked}}}");
         }
         SemanticStatus::Partial { checked, skipped, reason } => {
-            let _ = write!(out, "{{\"state\": \"partial\", \"checked\": {checked}, \"skipped\": {skipped}, \"reason\": ");
+            let _ = write!(
+                out,
+                "{{\"state\": \"partial\", \"checked\": {checked}, \"skipped\": {skipped}, \"reason\": "
+            );
             write_json_str(reason.as_str(), &mut out);
             out.push('}');
         }
@@ -676,7 +698,11 @@ pub(crate) fn render_llm_json(view: &FileView) -> OwnString {
             Some(s) => write_json_str(s.as_str(), &mut out),
             None => out.push_str("null"),
         }
-        let _ = write!(out, ", \"line\": {}, \"end_line\": {}, \"depth\": {}}}", entry.line, entry.end_line, entry.depth);
+        let _ = write!(
+            out,
+            ", \"line\": {}, \"end_line\": {}, \"depth\": {}}}",
+            entry.line, entry.end_line, entry.depth
+        );
     }
     if !view.outline.is_empty() {
         out.push_str("\n  ");
@@ -781,9 +807,8 @@ fn collect_file_items<'src>(
     out_imports: &mut Vec<UseBinding<'src>>,
     out_use_ranges: &mut Vec<(usize, usize)>,
 ) {
-
     let mut work = Vec::new();
-    { 
+    {
         work.push(FrameItem { parent: None, container: None, container_kind: None, depth: 0 });
     }
     let mut children = Vec::new();
@@ -796,7 +821,7 @@ fn collect_file_items<'src>(
         }
         // Collect children in order so pushing nested containers preserves source order.
         children.clear();
-        { 
+        {
             children.extend(outline.children(frame.parent).map(|(idx, item)| (idx, *item)));
         }
 
@@ -809,7 +834,8 @@ fn collect_file_items<'src>(
             let byte_start = usize::try_from(item.range.start).unwrap_or(0).min(source.len());
             let byte_end = usize::try_from(item.range.end).unwrap_or(byte_start).min(source.len());
             let (line, _) = line_index.line_col(source, byte_start);
-            let (end_line, _) = line_index.line_col(source, byte_end.saturating_sub(1).max(byte_start));
+            let (end_line, _) =
+                line_index.line_col(source, byte_end.saturating_sub(1).max(byte_start));
             let decl_byte = item
                 .name
                 .map(|nr| usize::try_from(item.in_file(nr).start).unwrap_or(byte_start))
@@ -819,7 +845,9 @@ fn collect_file_items<'src>(
 
             if kind == ItemKind::Use {
                 if is_local {
-                    {  out_use_ranges.push((byte_start, byte_end)) };
+                    {
+                        out_use_ranges.push((byte_start, byte_end))
+                    };
                     if let ItemDetail::Use { tree: Some(tree_r) } = item.detail {
                         expand_use_tree(item.text(source, tree_r), out_imports);
                     }
@@ -827,25 +855,49 @@ fn collect_file_items<'src>(
                 continue;
             }
 
-            if matches!(kind, ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled | ItemKind::ExternCrate) {
+            if matches!(
+                kind,
+                ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled | ItemKind::ExternCrate
+            ) {
                 continue;
             }
 
             let (sig, doc_opt) = {
                 (
                     extract_clean_signature(source, &item, outline.attrs(&item)),
-                    extract_doc_from_slice(source, Some(&item), outline.attrs(&item), MAX_APPENDIX_DOC_CHARS),
+                    extract_doc_from_slice(
+                        source,
+                        Some(&item),
+                        outline.attrs(&item),
+                        MAX_APPENDIX_DOC_CHARS,
+                    ),
                 )
             };
-            let summary_opt = doc_opt.as_ref().map(|d| first_summary_line(d.as_str(), max_inline_doc_chars));
+            let summary_opt =
+                doc_opt.as_ref().map(|d| first_summary_line(d.as_str(), max_inline_doc_chars));
 
             let short_name = match kind {
                 ItemKind::Impl => short_impl_target_type(sig.as_str()),
                 ItemKind::ExternBlock => "extern",
-                ItemKind::Function | ItemKind::Struct | ItemKind::Enum | ItemKind::Union | ItemKind::Trait
-                | ItemKind::Const | ItemKind::Static | ItemKind::TypeAlias | ItemKind::Module | ItemKind::MacroRules
-                | ItemKind::Use | ItemKind::ExternCrate | ItemKind::Variant | ItemKind::Field | ItemKind::Macro2
-                | ItemKind::TraitAlias | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => match item.name {
+                ItemKind::Function
+                | ItemKind::Struct
+                | ItemKind::Enum
+                | ItemKind::Union
+                | ItemKind::Trait
+                | ItemKind::Const
+                | ItemKind::Static
+                | ItemKind::TypeAlias
+                | ItemKind::Module
+                | ItemKind::MacroRules
+                | ItemKind::Use
+                | ItemKind::ExternCrate
+                | ItemKind::Variant
+                | ItemKind::Field
+                | ItemKind::Macro2
+                | ItemKind::TraitAlias
+                | ItemKind::MacroCall
+                | ItemKind::Error
+                | ItemKind::Unhandled => match item.name {
                     Some(nr) => item.text(source, nr).trim(),
                     None => continue,
                 },
@@ -853,11 +905,23 @@ fn collect_file_items<'src>(
 
             let is_member = matches!(
                 frame.container_kind,
-                Some(ItemKind::Impl | ItemKind::Trait | ItemKind::Enum | ItemKind::Struct | ItemKind::Union)
+                Some(
+                    ItemKind::Impl
+                        | ItemKind::Trait
+                        | ItemKind::Enum
+                        | ItemKind::Struct
+                        | ItemKind::Union
+                )
             );
             let qualified = {
-                if let Some(cont) = frame.container.as_ref().filter(|cont| !cont.is_empty() && kind != ItemKind::Impl) {
-                    let mut q = String::with_capacity(cont.len().saturating_add(short_name.len()).min(4096) + 2);
+                if let Some(cont) = frame
+                    .container
+                    .as_ref()
+                    .filter(|cont| !cont.is_empty() && kind != ItemKind::Impl)
+                {
+                    let mut q = String::with_capacity(
+                        cont.len().saturating_add(short_name.len()).min(4096) + 2,
+                    );
                     q.push_str(cont.as_str());
                     q.push_str("::");
                     q.push_str(short_name);
@@ -870,8 +934,9 @@ fn collect_file_items<'src>(
             let kind_str = display_kind(kind, is_member);
 
             // Outline includes top-level items plus methods/associated items inside impl/trait/mod (not struct fields).
-            if is_local && !matches!(kind, ItemKind::Field | ItemKind::Variant) && frame.depth <= 1 {
-                { 
+            if is_local && !matches!(kind, ItemKind::Field | ItemKind::Variant) && frame.depth <= 1
+            {
+                {
                     out_outline.push(OutlineEntry {
                         kind: kind_str,
                         name: (qualified.as_str()).to_owned(),
@@ -886,15 +951,15 @@ fn collect_file_items<'src>(
 
             // Index into DocIndex when it has a doc comment OR is a named cross-file type/fn/trait/method.
             let has_doc = doc_opt.as_ref().is_some_and(|d| !d.is_empty());
-            let indexable_kind = !matches!(kind, ItemKind::Impl | ItemKind::ExternBlock | ItemKind::Field);
+            let indexable_kind =
+                !matches!(kind, ItemKind::Impl | ItemKind::ExternBlock | ItemKind::Field);
             let index_item = indexable_kind && (has_doc || !is_local) && !short_name.is_empty();
 
             if matches!(kind, ItemKind::Impl | ItemKind::Trait | ItemKind::Enum | ItemKind::Module)
                 && frame.depth < 2
             {
                 {
-                    let container = (kind != ItemKind::Module)
-                        .then(|| String::from(short_name));
+                    let container = (kind != ItemKind::Module).then(|| String::from(short_name));
                     next_frames.push(FrameItem {
                         parent: Some(idx),
                         container,
@@ -920,7 +985,11 @@ fn collect_file_items<'src>(
                         def_byte_start: byte_start,
                         def_byte_end: byte_end,
                         is_local,
-                        is_method: kind == ItemKind::Function && matches!(frame.container_kind, Some(ItemKind::Impl | ItemKind::Trait)),
+                        is_method: kind == ItemKind::Function
+                            && matches!(
+                                frame.container_kind,
+                                Some(ItemKind::Impl | ItemKind::Trait)
+                            ),
                     });
                 }
             }
@@ -928,7 +997,9 @@ fn collect_file_items<'src>(
 
         // Push nested frames in reverse so popping visits them in source order.
         while let Some(nf) = next_frames.pop() {
-            {  work.push(nf) };
+            {
+                work.push(nf)
+            };
         }
     }
 
@@ -937,10 +1008,7 @@ fn collect_file_items<'src>(
     }
 }
 
-fn find_outline_item<'a>(
-    outline: &'a [OutlineEntry],
-    wanted: &str,
-) -> Option<&'a OutlineEntry> {
+fn find_outline_item<'a>(outline: &'a [OutlineEntry], wanted: &str) -> Option<&'a OutlineEntry> {
     // 1. Exact match on qualified or short name (`Type::method` or `foo`).
     for entry in outline {
         if entry.name.as_str() == wanted {
@@ -970,7 +1038,6 @@ fn resolve_slice_docs(
     out_inline: &mut Vec<InlineDoc>,
     out_symbols: &mut Vec<SymbolDoc>,
 ) {
-
     if defs.is_empty() {
         return;
     }
@@ -979,16 +1046,24 @@ fn resolve_slice_docs(
     // - `by_qualified`: exact `"Type::method"` or `"Enum::Variant"` or top-level name -> def index
     // - `by_short`: non-method top-level item name -> best def index (local beats external)
     // - `method_by_name`: method name -> Some(idx) if unambiguous across indexed defs, None if ambiguous
-    let mut by_qualified = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
-    let mut by_short = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
-    let mut method_by_name = Map::<&str, Option<usize>, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut by_qualified = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
+    let mut by_short = Map::<&str, usize, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
+    let mut method_by_name = Map::<&str, Option<usize>, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
 
     for (idx, def) in defs.iter().enumerate() {
         let q = def.qualified_name.as_str();
         match by_qualified.get(q).and_then(|&idx| defs.get(idx)) {
             Some(prev) if !should_prefer_def(def, prev) => {}
             Some(_) | None => {
-                { by_qualified.insert(q, idx) };
+                {
+                    by_qualified.insert(q, idx)
+                };
             }
         }
         if !def.is_method && def.kind != "variant" {
@@ -996,20 +1071,26 @@ fn resolve_slice_docs(
             match by_short.get(s).and_then(|&idx| defs.get(idx)) {
                 Some(prev) if !should_prefer_def(def, prev) => {}
                 Some(_) | None => {
-                    { by_short.insert(s, idx) };
+                    {
+                        by_short.insert(s, idx)
+                    };
                 }
             }
         } else if def.is_method {
             let m = def.short_name.as_str();
             match method_by_name.get(m).copied() {
                 None => {
-                    { method_by_name.insert(m, Some(idx)) };
+                    {
+                        method_by_name.insert(m, Some(idx))
+                    };
                 }
                 Some(Some(prev)) => {
                     // Two methods with the same name: prefer local if only one is local, else mark ambiguous.
                     let Some(prev_def) = defs.get(prev) else { return };
                     if def.is_local && !prev_def.is_local {
-                        { method_by_name.insert(m, Some(idx)) };
+                        {
+                            method_by_name.insert(m, Some(idx))
+                        };
                     } else if !def.is_local && prev_def.is_local {
                         // keep local
                     } else if def.defined_file == prev_def.defined_file
@@ -1017,7 +1098,9 @@ fn resolve_slice_docs(
                     {
                         // same definition
                     } else {
-                        { method_by_name.insert(m, None) };
+                        {
+                            method_by_name.insert(m, None)
+                        };
                     }
                 }
                 Some(None) => {}
@@ -1034,17 +1117,19 @@ fn resolve_slice_docs(
             .len()
             .checked_sub(2)
             .and_then(|i| imp.path.as_slice().get(i))
-            .and_then(|prev| {
-                qualified_index(&by_qualified, prev, last)
-            })
+            .and_then(|prev| qualified_index(&by_qualified, prev, last))
             .or_else(|| by_short.get(last).copied());
         if let Some(def_idx) = candidate {
-            { import_alias.insert(imp.alias, def_idx) };
+            {
+                import_alias.insert(imp.alias, def_idx)
+            };
         }
     }
 
     // Track `def_idx -> output symbol_index` so each symbol is deduplicated.
-    let mut emitted_map = Map::<usize, usize, foldhash::fast::FixedState>::with_hasher(foldhash::fast::FixedState::with_seed(0));
+    let mut emitted_map = Map::<usize, usize, foldhash::fast::FixedState>::with_hasher(
+        foldhash::fast::FixedState::with_seed(0),
+    );
 
     let Some((slice_start, _)) = line_index.line_bounds(source, view_range.start) else { return };
     let Some((_, slice_end)) = line_index.line_bounds(source, view_range.end) else { return };
@@ -1114,7 +1199,9 @@ fn resolve_slice_docs(
                 while i < slice_end && bytes.get(i).copied().is_some_and(is_ident_cont) {
                     i += 1;
                 }
-                {  segs.push((s_start, i)) };
+                {
+                    segs.push((s_start, i))
+                };
                 // Check for `::` chaining (ignoring spaces only? standard Rust paths rarely split `::`, check exact `::`).
                 if bytes.get(i) == Some(&b':')
                     && bytes.get(i + 1) == Some(&b':')
@@ -1126,8 +1213,12 @@ fn resolve_slice_docs(
                 break;
             }
             let tok_end = i;
-            let followed_by_paren = skip_spaces(bytes, tok_end, slice_end)
-                .is_some_and(|p| bytes.get(p) == Some(&b'(') || (bytes.get(p) == Some(&b':') && bytes.get(p + 1) == Some(&b':') && bytes.get(p + 2) == Some(&b'<')));
+            let followed_by_paren = skip_spaces(bytes, tok_end, slice_end).is_some_and(|p| {
+                bytes.get(p) == Some(&b'(')
+                    || (bytes.get(p) == Some(&b':')
+                        && bytes.get(p + 1) == Some(&b':')
+                        && bytes.get(p + 2) == Some(&b'<'))
+            });
 
             // Skip tokens inside `use ...;` statements and declared item names right after `fn`/`struct`/etc.
             let in_use = use_ranges.iter().any(|&(us, ue)| tok_start >= us && tok_start < ue);
@@ -1150,7 +1241,10 @@ fn resolve_slice_docs(
                     let is_self_def = def.defined_file == target_path
                         && tok_start >= def.def_byte_start
                         && tok_start < def.def_byte_end;
-                    if !is_self_def && (out_symbols.len() < MAX_REFERENCED_SYMBOLS || emitted_map.contains_key(&def_idx)) {
+                    if !is_self_def
+                        && (out_symbols.len() < MAX_REFERENCED_SYMBOLS
+                            || emitted_map.contains_key(&def_idx))
+                    {
                         let (line_num, _) = line_index.line_col(source, tok_start);
                         if let Some(&sym_idx) = emitted_map.get(&def_idx) {
                             if let Some(sym) = out_symbols.as_mut_slice().get_mut(sym_idx) {
@@ -1161,7 +1255,9 @@ fn resolve_slice_docs(
                             }
                         } else {
                             let sym_idx = out_symbols.len();
-                            { emitted_map.insert(def_idx, sym_idx) };
+                            {
+                                emitted_map.insert(def_idx, sym_idx)
+                            };
                             let mut ref_lines = Vec::new();
                             ref_lines.push(line_num);
                             out_symbols.push(SymbolDoc {
@@ -1182,7 +1278,17 @@ fn resolve_slice_docs(
             prev_was_dot = false;
             prev_was_decl_kw = segs.len() == 1
                 && source.get(tok_start..tok_end).is_some_and(|w| {
-                    matches!(w, "fn" | "struct" | "enum" | "union" | "trait" | "type" | "const" | "static" | "mod")
+                    matches!(
+                        w,
+                        "fn" | "struct"
+                            | "enum"
+                            | "union"
+                            | "trait"
+                            | "type"
+                            | "const"
+                            | "static"
+                            | "mod"
+                    )
                 });
             continue;
         }
@@ -1247,8 +1353,11 @@ fn resolve_token_path(
     by_short.get(last).copied()
 }
 
-fn qualified_index(by_qualified: &Map<&str, usize, foldhash::fast::FixedState>, parent: &str, name: &str) -> Option<usize>
-{
+fn qualified_index(
+    by_qualified: &Map<&str, usize, foldhash::fast::FixedState>,
+    parent: &str,
+    name: &str,
+) -> Option<usize> {
     let mut pair = String::with_capacity(parent.len().saturating_add(name.len()).min(4096) + 2);
     pair.push_str(parent);
     pair.push_str("::");
@@ -1281,24 +1390,19 @@ fn display_kind(kind: ItemKind, is_member: bool) -> &'static str {
         ItemKind::Variant => "variant",
         ItemKind::Field => "field",
         ItemKind::ExternBlock => "extern",
-        ItemKind::Use | ItemKind::ExternCrate | ItemKind::MacroCall | ItemKind::Error | ItemKind::Unhandled => "item",
+        ItemKind::Use
+        | ItemKind::ExternCrate
+        | ItemKind::MacroCall
+        | ItemKind::Error
+        | ItemKind::Unhandled => "item",
     }
 }
 
-fn extract_clean_signature(
-    source: &str,
-    item: &Item,
-    attrs: &[Attr],
-) -> String {
+fn extract_clean_signature(source: &str, item: &Item, attrs: &[Attr]) -> String {
     let sig_file = item.in_file(item.signature);
     let sig_start = usize::try_from(sig_file.start).unwrap_or(0).min(source.len());
     let sig_end = usize::try_from(sig_file.end).unwrap_or(sig_start).min(source.len());
-    let outer_end_rel = attrs
-        .iter()
-        .filter(|a| !a.inner)
-        .map(|a| a.range.end)
-        .max()
-        .unwrap_or(0);
+    let outer_end_rel = attrs.iter().filter(|a| !a.inner).map(|a| a.range.end).max().unwrap_or(0);
     let body_start = usize::try_from(item.range.start.saturating_add(outer_end_rel))
         .unwrap_or(sig_start)
         .max(sig_start)
@@ -1319,11 +1423,7 @@ fn extract_clean_signature(
             break;
         }
     }
-    let trimmed = raw
-        .trim_end_matches('{')
-        .trim_end_matches(';')
-        .trim_end_matches('=')
-        .trim();
+    let trimmed = raw.trim_end_matches('{').trim_end_matches(';').trim_end_matches('=').trim();
 
     // Collapse multi-line signatures into one clean readable line.
     let mut out = String::with_capacity(trimmed.len().min(160));
@@ -1388,7 +1488,7 @@ fn append_cleaned_doc_attr(
     out: &mut String,
     chars: &mut usize,
     max_chars: usize,
-    truncated: &mut bool
+    truncated: &mut bool,
 ) {
     if let Some(rest) = raw.strip_prefix("///").or_else(|| raw.strip_prefix("//!")) {
         let line = rest.strip_prefix(' ').unwrap_or(rest).trim_end();
@@ -1399,7 +1499,8 @@ fn append_cleaned_doc_attr(
         let inner = rest.strip_suffix("*/").unwrap_or(rest);
         for raw_line in inner.lines() {
             let t = raw_line.trim_start();
-            let stripped = t.strip_prefix('*').map_or(t, |s| s.strip_prefix(' ').unwrap_or(s)).trim_end();
+            let stripped =
+                t.strip_prefix('*').map_or(t, |s| s.strip_prefix(' ').unwrap_or(s)).trim_end();
             push_doc_line(stripped, out, chars, max_chars, truncated);
             if *truncated {
                 return;
@@ -1425,7 +1526,7 @@ fn push_doc_line(
     out: &mut String,
     chars: &mut usize,
     max_chars: usize,
-    truncated: &mut bool
+    truncated: &mut bool,
 ) {
     if line.is_empty() && out.is_empty() {
         return;
@@ -1471,11 +1572,7 @@ struct UseTreeEntry<'src> {
 }
 
 /// Iteratively expands a Rust `use` tree (`foo::{a, b::{c as d, self}}`) into `(path, alias)`.
-fn expand_use_tree<'src>(
-    tree: &'src str,
-    out: &mut Vec<UseBinding<'src>>,
-) {
-
+fn expand_use_tree<'src>(tree: &'src str, out: &mut Vec<UseBinding<'src>>) {
     let mut stack = Vec::new();
     {
         stack.push(UseTreeEntry { prefix: Vec::new(), rest_start: 0, rest_end: tree.len() });
@@ -1493,7 +1590,9 @@ fn expand_use_tree<'src>(
         let s = trimmed.trim_end();
         if s.is_empty() || s == "*" {
             if !entry.prefix.is_empty() {
-                {  out.push(UseBinding { path: entry.prefix, alias: "*" }) };
+                {
+                    out.push(UseBinding { path: entry.prefix, alias: "*" })
+                };
             }
             continue;
         }
@@ -1507,7 +1606,7 @@ fn expand_use_tree<'src>(
                     base.extend_from_slice(entry.prefix.as_slice());
                     base
                 };
-                { 
+                {
                     base.extend(head.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()));
                 }
                 let Some(inner) = s.get(open + 1..close) else { return };
@@ -1521,13 +1620,17 @@ fn expand_use_tree<'src>(
                         b'{' => depth = depth.saturating_add(1),
                         b'}' => depth = depth.saturating_sub(1),
                         b',' if depth == 0 => {
-                            {  parts.push((part_start, idx)) };
+                            {
+                                parts.push((part_start, idx))
+                            };
                             part_start = idx + 1;
                         }
                         _ => {}
                     }
                 }
-                {  parts.push((part_start, inner.len())) };
+                {
+                    parts.push((part_start, inner.len()))
+                };
                 for &(ps, pe) in parts.iter().rev() {
                     {
                         stack.push(UseTreeEntry {
@@ -1549,12 +1652,16 @@ fn expand_use_tree<'src>(
         let mut full = entry.prefix;
         for seg in path_part.split("::").map(|seg| seg.trim()).filter(|p| !p.is_empty()) {
             if seg != "self" {
-                {  full.push(seg) };
+                {
+                    full.push(seg)
+                };
             }
         }
         let alias_str = explicit_alias.or_else(|| full.last().copied()).unwrap_or("");
         if !full.is_empty() && !alias_str.is_empty() && alias_str != "_" {
-            {  out.push(UseBinding { path: full, alias: alias_str }) };
+            {
+                out.push(UseBinding { path: full, alias: alias_str })
+            };
         }
     }
 }
@@ -1764,35 +1871,156 @@ fn skip_char_or_lifetime(bytes: &[u8], start: usize, end: usize) -> usize {
 fn is_ignored_ident(s: &str) -> bool {
     matches!(
         s,
-        "as" | "async" | "await" | "break" | "const" | "continue" | "crate" | "dyn" | "else"
-            | "enum" | "extern" | "false" | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop"
-            | "match" | "mod" | "move" | "mut" | "pub" | "ref" | "return" | "self" | "Self"
-            | "static" | "struct" | "super" | "trait" | "true" | "type" | "unsafe" | "use"
-            | "where" | "while" | "bool" | "char" | "str" | "u8" | "u16" | "u32" | "u64"
-            | "u128" | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "f32"
-            | "f64" | "Ok" | "Err" | "Some" | "None" | "Option" | "Result" | "Vec" | "String"
-            | "Box" | "Arc" | "Copy" | "Clone" | "Debug" | "Default" | "PartialEq" | "Eq"
-            | "PartialOrd" | "Ord" | "Hash" | "Send" | "Sync" | "Sized" | "Drop" | "From"
-            | "Into" | "Iterator" | "IntoIterator" | "Fn" | "FnMut" | "FnOnce"
+        "as" | "async"
+            | "await"
+            | "break"
+            | "const"
+            | "continue"
+            | "crate"
+            | "dyn"
+            | "else"
+            | "enum"
+            | "extern"
+            | "false"
+            | "fn"
+            | "for"
+            | "if"
+            | "impl"
+            | "in"
+            | "let"
+            | "loop"
+            | "match"
+            | "mod"
+            | "move"
+            | "mut"
+            | "pub"
+            | "ref"
+            | "return"
+            | "self"
+            | "Self"
+            | "static"
+            | "struct"
+            | "super"
+            | "trait"
+            | "true"
+            | "type"
+            | "unsafe"
+            | "use"
+            | "where"
+            | "while"
+            | "bool"
+            | "char"
+            | "str"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "f32"
+            | "f64"
+            | "Ok"
+            | "Err"
+            | "Some"
+            | "None"
+            | "Option"
+            | "Result"
+            | "Vec"
+            | "String"
+            | "Box"
+            | "Arc"
+            | "Copy"
+            | "Clone"
+            | "Debug"
+            | "Default"
+            | "PartialEq"
+            | "Eq"
+            | "PartialOrd"
+            | "Ord"
+            | "Hash"
+            | "Send"
+            | "Sync"
+            | "Sized"
+            | "Drop"
+            | "From"
+            | "Into"
+            | "Iterator"
+            | "IntoIterator"
+            | "Fn"
+            | "FnMut"
+            | "FnOnce"
     )
 }
 
 fn is_generic_method_name(s: &str) -> bool {
     matches!(
         s,
-        "new" | "len" | "is_empty" | "push" | "pop" | "get" | "get_mut" | "iter" | "iter_mut"
-            | "into_iter" | "clone" | "as_str" | "as_bytes" | "as_slice" | "unwrap" | "expect"
-            | "map" | "and_then" | "or_else" | "ok" | "err" | "copied" | "cloned" | "clear"
-            | "truncate" | "drain" | "extend" | "insert" | "remove" | "contains" | "first"
-            | "last" | "next" | "collect" | "count" | "min" | "max" | "trim" | "split"
-            | "starts_with" | "ends_with" | "fmt" | "write" | "read" | "to_string" | "into"
-            | "from" | "default" | "eq" | "cmp" | "hash"
+        "new"
+            | "len"
+            | "is_empty"
+            | "push"
+            | "pop"
+            | "get"
+            | "get_mut"
+            | "iter"
+            | "iter_mut"
+            | "into_iter"
+            | "clone"
+            | "as_str"
+            | "as_bytes"
+            | "as_slice"
+            | "unwrap"
+            | "expect"
+            | "map"
+            | "and_then"
+            | "or_else"
+            | "ok"
+            | "err"
+            | "copied"
+            | "cloned"
+            | "clear"
+            | "truncate"
+            | "drain"
+            | "extend"
+            | "insert"
+            | "remove"
+            | "contains"
+            | "first"
+            | "last"
+            | "next"
+            | "collect"
+            | "count"
+            | "min"
+            | "max"
+            | "trim"
+            | "split"
+            | "starts_with"
+            | "ends_with"
+            | "fmt"
+            | "write"
+            | "read"
+            | "to_string"
+            | "into"
+            | "from"
+            | "default"
+            | "eq"
+            | "cmp"
+            | "hash"
     )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ContextFile, InspectTarget, LineRange, OwnString, SemanticStatus, Vec, ViewOpts, collect_import_hints, expand_use_tree, inspect_file_view, render_llm_json, render_llm_view};
+    use super::{
+        ContextFile, InspectTarget, LineRange, OwnString, SemanticStatus, Vec, ViewOpts,
+        collect_import_hints, expand_use_tree, inspect_file_view, render_llm_json, render_llm_view,
+    };
     use crate::front2::inspect::RUST_2024;
 
     fn test_alloc() -> std::alloc::Global {
@@ -1867,7 +2095,10 @@ pub fn step_once(limit: Deadline, now: u64) -> bool {
         );
 
         assert_eq!(view.view_range, LineRange { start: 4, end: 8 });
-        assert_eq!(view.module_doc.as_ref().map(OwnString::as_str), Some("Driver scheduler module."));
+        assert_eq!(
+            view.module_doc.as_ref().map(OwnString::as_str),
+            Some("Driver scheduler module.")
+        );
         assert_eq!(view.outline.len(), 1);
         assert_eq!(view.outline[0].name.as_str(), "step_once");
 
@@ -1919,7 +2150,10 @@ fn bump(v: u32) -> u32 {
         let rendered = render_llm_view(&view);
         let text = rendered.as_str();
         assert!(text.contains("let twice/*: u32*/ = double(v);"), "text:\n{text}");
-        assert!(text.contains("// @doc double (src/lib.rs:2): Computes twice the input value."), "text:\n{text}");
+        assert!(
+            text.contains("// @doc double (src/lib.rs:2): Computes twice the input value."),
+            "text:\n{text}"
+        );
     }
 
     #[test]

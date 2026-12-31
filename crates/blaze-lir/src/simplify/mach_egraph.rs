@@ -761,7 +761,6 @@ impl SuperoptCache {
     /// BLAKE3 integrity seal (Rule 25: sorted by digest so output bytes never depend on map order).
     /// Release the returned bytes with the same allocator.
     pub fn encode_bytes(&self) -> Result<Vec<u8>, CacheEncodeError> {
-
         let len = self.entries.len();
         if len > MAX_CACHE_ENTRIES {
             return Err(CacheEncodeError::TooManyEntries(len));
@@ -1084,7 +1083,6 @@ pub(super) struct UnionFind {
 
 impl UnionFind {
     pub(super) fn new(cap: usize) -> Self {
-
         let cap = cap.min(usize::MAX / 2 / core::mem::size_of::<EId>());
         Self { parent: scratch_vec(cap), size: scratch_vec(cap) }
     }
@@ -1187,8 +1185,6 @@ struct MachEGraph {
 
 impl MachEGraph {
     fn new(max_nodes: u32) -> Self {
-
-
         Self {
             uf: UnionFind::new(64),
             classes: scratch_vec(64),
@@ -1856,7 +1852,6 @@ fn extract_best(
     limit_classes: usize,
     model: &AppleM5PortModel,
 ) -> GuardedVec<Option<BestChoice>> {
-
     let n = limit_classes.min(eg.classes.len());
     let mut best = scratch_filled(n, None);
 
@@ -3504,7 +3499,6 @@ fn extract_canonical_dag(
     best: &[Option<BestChoice>],
     root_cid: EId,
 ) -> Option<CanonicalDag> {
-
     let (root_ty, bits) = eg.class_ty_bits(root_cid)?;
     if root_ty != Ty::I32 && root_ty != Ty::I64 {
         return None;
@@ -3999,7 +3993,6 @@ type FastSig = [u64; 4];
 struct MitmEntry {
     sig: FastSig,
     inst: SynthInst,
-
 }
 
 #[inline]
@@ -4109,8 +4102,7 @@ fn synthesize_dag(
         return Some(CachedRewrite::NoImprovement);
     }
 
-    let mut mitm =
-        [MitmEntry { sig: [0; 4], inst: SynthInst::NOP,  }; MAX_MITM_STATES];
+    let mut mitm = [MitmEntry { sig: [0; 4], inst: SynthInst::NOP }; MAX_MITM_STATES];
     let mut mitm_len = 0usize;
 
     let push_mitm = |mitm: &mut [MitmEntry; MAX_MITM_STATES],
@@ -4125,7 +4117,7 @@ fn synthesize_dag(
                 return;
             }
         }
-        set_at(mitm, *mitm_len, MitmEntry { sig, inst,  });
+        set_at(mitm, *mitm_len, MitmEntry { sig, inst });
         *mitm_len += 1;
     };
 
@@ -4634,13 +4626,7 @@ fn is_egraph_op(op: Op, ty: Ty, flags: Flags, ptr_bits: u32) -> Option<u32> {
     }
 }
 
-fn push_const(
-    func: &mut Func,
-    ty: Ty,
-    ptr_bits: u32,
-    raw_value: u64,
-    loc: u32,
-) -> u32 {
+fn push_const(func: &mut Func, ty: Ty, ptr_bits: u32, raw_value: u64, loc: u32) -> u32 {
     let bits = ty.bits(ptr_bits);
     let value = raw_value & mask_of(bits);
     let idx = to_u32(func.ops.len());
@@ -4700,7 +4686,6 @@ fn materialize_class(
     ptr_bits: u32,
     loc: u32,
 ) -> Option<u32> {
-
     let mut frames = scratch_vec(32);
     let mut results = { alloc::vec::Vec::with_capacity(32) };
     let mut active = scratch_vec(32);
@@ -5012,15 +4997,11 @@ pub fn optimize_mach_egraph_hot(
     mut cache: Option<&mut SuperoptCache>,
     mut is_hot: impl FnMut(u32) -> bool,
 ) -> Result<MachEGraphOutput, SimplifyError> {
-
     let len = view.len();
     let ptr_bits = view.head.ptr_bits;
     // Hash-consing and extraction require repeated uses of a value to agree.
     if view.blocks() == 0 || super::aegraph::unstable_values(&view) {
-        return Ok(MachEGraphOutput {
-            func: view.to_func_in(),
-            stats: MachEGraphStats::default(),
-        });
+        return Ok(MachEGraphOutput { func: view.to_func_in(), stats: MachEGraphStats::default() });
     }
 
     let mut hot_blocks = { alloc::vec::Vec::new() };
@@ -5439,7 +5420,6 @@ mod tests {
     };
 
     fn collect_ops(view: View<'_>) -> GuardedVec<Op> {
-
         let mut ops = scratch_vec(view.len());
         for i in 0..view.len() {
             ops.push(view.op(i));
@@ -5478,8 +5458,7 @@ mod tests {
             b.ret(&[sel]);
 
             let func = must_ok(b.finish_checked());
-            let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
+            let out = must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
 
             assert!(
                 out.stats.cost_after < out.stats.cost_before,
@@ -5524,7 +5503,6 @@ mod tests {
 
     #[test]
     fn mach_egraph_discovers_rotr_bic_and_shift_add_mul9() {
-
         // 1. `(x >> 13) | (x << 51)` -> `Rotr(x, 13)`
         {
             let mut b = Builder::<Full>::new(64);
@@ -5541,8 +5519,7 @@ mod tests {
             b.ret(&[rot]);
 
             let func = must_ok(b.finish_checked());
-            let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
+            let out = must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
             let ops = collect_ops(out.func.view());
             assert!(
@@ -5585,8 +5562,7 @@ mod tests {
             b.ret(&[bic]);
 
             let func = must_ok(b.finish_checked());
-            let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
+            let out = must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
             let ops = collect_ops(out.func.view());
             assert!(
@@ -5626,8 +5602,7 @@ mod tests {
             b.ret(&[prod]);
 
             let func = must_ok(b.finish_checked());
-            let out =
-                must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
+            let out = must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), None));
             assert!(out.stats.cost_after < out.stats.cost_before, "{:?}", out.stats);
             let ops = collect_ops(out.func.view());
             assert!(
@@ -5673,11 +5648,8 @@ mod tests {
         };
 
         let f1 = build_or_minus_and();
-        let out1 = must_ok(optimize_mach_egraph(
-            f1.view(),
-            MachEGraphOpts::apple_m5(),
-            Some(&mut cache),
-        ));
+        let out1 =
+            must_ok(optimize_mach_egraph(f1.view(), MachEGraphOpts::apple_m5(), Some(&mut cache)));
         assert!(out1.stats.synth_wins >= 1, "expected synthesizer win: {:?}", out1.stats);
         assert_eq!(out1.stats.cache_hits, 0);
         assert!(out1.stats.cost_after < out1.stats.cost_before, "{:?}", out1.stats);
@@ -5789,11 +5761,7 @@ mod tests {
         b.ret(&[d]);
         let func = must_ok(b.finish_checked());
 
-        must_ok(optimize_mach_egraph(
-            func.view(),
-            MachEGraphOpts::apple_m5(),
-            Some(&mut cache),
-        ));
+        must_ok(optimize_mach_egraph(func.view(), MachEGraphOpts::apple_m5(), Some(&mut cache)));
         cache.insert([0x42u8; 32], CachedRewrite::NoImprovement);
         assert!(cache.len() >= 2);
 
@@ -5810,8 +5778,7 @@ mod tests {
 
         // Decoded cache must serve O(1) cache hit with synthesis disabled.
         let opts_cache_only = MachEGraphOpts { enable_synth: false, ..MachEGraphOpts::apple_m5() };
-        let out =
-            must_ok(optimize_mach_egraph(func.view(), opts_cache_only, Some(&mut decoded)));
+        let out = must_ok(optimize_mach_egraph(func.view(), opts_cache_only, Some(&mut decoded)));
         assert!(out.stats.cache_hits >= 1, "decoded cache should hit: {:?}", out.stats);
         assert!(out.stats.cost_after < out.stats.cost_before);
 

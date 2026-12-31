@@ -13,10 +13,12 @@
 //!   field's reference itself ([`Lower::place_capture_use`]); a use of a place only partly held
 //!   (`x` when `x.a` and `x.b` are the fields) is refused by name.
 
-use blaze_flow::flow::{Local, Place, Proj};
 use alloc::collections::BTreeMap;
+use blaze_flow::flow::{Local, Place, Proj};
 use blaze_typeck::env_fields::{Cover, Step, UsePath, use_path};
-use blaze_typeck::{AdjustKind, CaptureKind, CaptureProj, ClosureKind, EnvField, ExprId, Mutbl, PNode, PatId};
+use blaze_typeck::{
+    AdjustKind, CaptureKind, CaptureProj, ClosureKind, EnvField, ExprId, Mutbl, PNode, PatId,
+};
 
 use crate::lower::{Facts, Form, Lower, Refusal, TyD};
 
@@ -53,7 +55,9 @@ impl CaptureIndex {
         let mut edge = Edge::Root(f.base);
         for i in 0..f.len {
             let next = self.0.len();
-            let Node::Prefix(parent) = *self.0.entry(edge).or_insert(Node::Prefix(next)) else { return None };
+            let Node::Prefix(parent) = *self.0.entry(edge).or_insert(Node::Prefix(next)) else {
+                return None;
+            };
             edge = match f.proj(ck, i)?.0 {
                 CaptureProj::Deref => Edge::Deref(parent),
                 CaptureProj::Field { variant, field } => Edge::Field(parent, variant, field),
@@ -73,19 +77,31 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
             (CaptureKind::ByValue, ClosureKind::FnOnce) => (None, false),
             (CaptureKind::ByValue, ClosureKind::FnMut) => (Some(Mutbl::Mut), true),
             (CaptureKind::ByValue, ClosureKind::Fn) => (Some(Mutbl::Not), true),
-            (CaptureKind::ByRef, ClosureKind::Fn | ClosureKind::FnMut | ClosureKind::FnOnce) => (Some(Mutbl::Not), false),
+            (CaptureKind::ByRef, ClosureKind::Fn | ClosureKind::FnMut | ClosureKind::FnOnce) => {
+                (Some(Mutbl::Not), false)
+            }
             (CaptureKind::ByMutRef, ClosureKind::FnOnce) => (Some(Mutbl::Mut), false),
-            (CaptureKind::ByMutRef, ClosureKind::Fn | ClosureKind::FnMut) => (Some(Mutbl::Mut), true),
+            (CaptureKind::ByMutRef, ClosureKind::Fn | ClosureKind::FnMut) => {
+                (Some(Mutbl::Mut), true)
+            }
         }
     }
 
     /// Whole bindings use the pattern table when owned, or a dereferenced upvar when borrowed.
-    pub(super) fn bind_upvar(&mut self, closure: ExprId, k: u32, f: EnvField, through: Option<Mutbl>) -> Result<(), Refusal> {
+    pub(super) fn bind_upvar(
+        &mut self,
+        closure: ExprId,
+        k: u32,
+        f: EnvField,
+        through: Option<Mutbl>,
+    ) -> Result<(), Refusal> {
         if !f.is_whole() {
             return self.place_upvar(closure, k, f, through);
         }
         let p = f.base;
-        let Some(&pt) = self.ck.local_ty.get(p.ix()) else { return self.refuse_pat(Form::Malformed, p) };
+        let Some(&pt) = self.ck.local_ty.get(p.ix()) else {
+            return self.refuse_pat(Form::Malformed, p);
+        };
         let Some(id) = k.checked_add(1) else { return self.refuse(Form::Bound, closure) };
         let l = Local(id);
         let place = self.upvar_local(closure, l, TyD { wrap: through, ty: pt })?;
@@ -108,9 +124,19 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     }
 
     /// Projected captures live in the field table, indexed by environment position.
-    pub(crate) fn place_upvar(&mut self, closure: ExprId, k: u32, f: EnvField, through: Option<Mutbl>) -> Result<(), Refusal> {
-        let (Ok(index), Some(id)) = (usize::try_from(k), k.checked_add(1)) else { return self.refuse(Form::Bound, closure) };
-        if f.start.checked_add(f.len).is_none() || self.captures_index.insert(self.ck, f, index).is_none() {
+    pub(crate) fn place_upvar(
+        &mut self,
+        closure: ExprId,
+        k: u32,
+        f: EnvField,
+        through: Option<Mutbl>,
+    ) -> Result<(), Refusal> {
+        let (Ok(index), Some(id)) = (usize::try_from(k), k.checked_add(1)) else {
+            return self.refuse(Form::Bound, closure);
+        };
+        if f.start.checked_add(f.len).is_none()
+            || self.captures_index.insert(self.ck, f, index).is_none()
+        {
             return self.refuse(Form::Malformed, closure);
         }
         let Some(pt) = f.place_ty(self.ck) else { return self.refuse(Form::Malformed, closure) };
@@ -157,10 +183,14 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
         if let Some(&Node::Leaf(j)) = index.get(&Edge::Deref(parent)) {
             let Some(&f) = self.env_now.get(j) else { return Cover::Above };
             if let Some(ty) = f.ty_before(self.ck, taken) {
-                if matches!((self.tys.node(ty), f.how),
+                if matches!(
+                    (self.tys.node(ty), f.how),
                     (Ok(PNode::Ref(Mutbl::Not, _)), CaptureKind::ByRef)
-                    | (Ok(PNode::Ref(Mutbl::Mut, _)), CaptureKind::ByRef | CaptureKind::ByMutRef))
-                {
+                        | (
+                            Ok(PNode::Ref(Mutbl::Mut, _)),
+                            CaptureKind::ByRef | CaptureKind::ByMutRef
+                        )
+                ) {
                     return Cover::RefOf(j);
                 }
             }
@@ -189,7 +219,9 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
         }
         let (lo, hi) = self.adjust_rows(e);
         let mut max_derefs = 0u32;
-        if let (Some(kinds), Some(targets)) = (self.ck.adjusts.column::<1>().get(lo..hi), self.ck.adjusts.column::<2>().get(lo..hi)) {
+        if let (Some(kinds), Some(targets)) =
+            (self.ck.adjusts.column::<1>().get(lo..hi), self.ck.adjusts.column::<2>().get(lo..hi))
+        {
             let mut before = self.expr_ty(e)?;
             for (&kind, &target) in kinds.iter().zip(targets.iter()) {
                 match kind {
@@ -197,16 +229,24 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                         max_derefs = max_derefs.saturating_add(1);
                     }
                     AdjustKind::Deref { overloaded: Some(_) } => {
-                        if matches!(self.node(before, e)?, PNode::Adt(k, _) if self.adt_facts(k, e)?.is_box) {
+                        if matches!(self.node(before, e)?, PNode::Adt(k, _) if self.adt_facts(k, e)?.is_box)
+                        {
                             max_derefs = max_derefs.saturating_add(1);
                         } else {
                             break;
                         }
                     }
-                    AdjustKind::NeverToAny | AdjustKind::Borrow { .. } | AdjustKind::ReifyFnPointer
-                    | AdjustKind::ClosureFnPointer | AdjustKind::UnsafeFnPointer | AdjustKind::MutToConstPointer
-                    | AdjustKind::Unsize | AdjustKind::UnionInject { .. } | AdjustKind::UnionWiden
-                    | AdjustKind::RecordProject | AdjustKind::UniformityWiden => break,
+                    AdjustKind::NeverToAny
+                    | AdjustKind::Borrow { .. }
+                    | AdjustKind::ReifyFnPointer
+                    | AdjustKind::ClosureFnPointer
+                    | AdjustKind::UnsafeFnPointer
+                    | AdjustKind::MutToConstPointer
+                    | AdjustKind::Unsize
+                    | AdjustKind::UnionInject { .. }
+                    | AdjustKind::UnionWiden
+                    | AdjustKind::RecordProject
+                    | AdjustKind::UniformityWiden => break,
                 }
                 before = target;
             }
@@ -235,8 +275,12 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                 // argument local itself (`&T` / `&mut T` as the lowering lays a reference, `wrap`).
                 Cover::RefOf(j) => match self.field_places.get(j).copied().flatten() {
                     Some((_, ty, Some(m))) => {
-                        let Ok(j32) = u32::try_from(j) else { return self.refuse(Form::Malformed, e) };
-                        let Some(id) = j32.checked_add(1) else { return self.refuse(Form::Bound, e) };
+                        let Ok(j32) = u32::try_from(j) else {
+                            return self.refuse(Form::Malformed, e);
+                        };
+                        let Some(id) = j32.checked_add(1) else {
+                            return self.refuse(Form::Bound, e);
+                        };
                         let l = Local(id);
                         let at = self.place_of(l);
                         self.push_place(at, TyD { wrap: Some(m), ty: ty.ty });
@@ -258,7 +302,11 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
     ///
     /// For a nested closure, start at the enclosing capture and project
     /// only the suffix. Missing projection rows cannot prove a prefix.
-    pub(crate) fn capture_source(&mut self, f: EnvField, e: ExprId) -> Result<(Place, TyD), Refusal> {
+    pub(crate) fn capture_source(
+        &mut self,
+        f: EnvField,
+        e: ExprId,
+    ) -> Result<(Place, TyD), Refusal> {
         let ck = self.ck;
         if f.start.checked_add(f.len).is_none() {
             return self.refuse(Form::Malformed, e);
@@ -274,11 +322,14 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                     let Some((place, pty, _)) = self.field_places.get(j).copied().flatten() else {
                         return self.refuse(Form::Malformed, e);
                     };
-                    let Some(field) = self.env_now.get(j) else { return self.refuse(Form::Malformed, e) };
+                    let Some(field) = self.env_now.get(j) else {
+                        return self.refuse(Form::Malformed, e);
+                    };
                     (place, pty, field.len)
                 }
                 Cover::RefOf(j) => {
-                    let Some((_, pty, Some(mutbl))) = self.field_places.get(j).copied().flatten() else {
+                    let Some((_, pty, Some(mutbl))) = self.field_places.get(j).copied().flatten()
+                    else {
                         return self.refuse(Form::CapturePlace, e);
                     };
                     let Ok(k) = u32::try_from(j) else { return self.refuse(Form::Bound, e) };
@@ -308,7 +359,7 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                             }
                             self.project(at, ty, Proj::DerefBox, child, false, e)?
                         } else {
-                            return self.refuse(Form::Malformed, e)
+                            return self.refuse(Form::Malformed, e);
                         }
                     }
                 }
@@ -327,13 +378,38 @@ impl<F: Facts, R: crate::lower::one_call::CallRule> Lower<'_, '_, F, R> {
                             is_union = facts.union;
                             facts.drop_impl
                         }
-                        PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str
-                        | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..) | PNode::Ref(..)
-                        | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..) | PNode::Pat(..)
-                        | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..)
-                        | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Alias { .. } | PNode::Opaque(..)
-                        | PNode::Infer | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(..)
-                        | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. } | PNode::ExAuto(..)
+                        PNode::Bool
+                        | PNode::Char
+                        | PNode::Int(..)
+                        | PNode::Uint(..)
+                        | PNode::Float(..)
+                        | PNode::Str
+                        | PNode::Never
+                        | PNode::Tuple(..)
+                        | PNode::Record(..)
+                        | PNode::Union(..)
+                        | PNode::Ref(..)
+                        | PNode::OutRef(..)
+                        | PNode::Ptr(..)
+                        | PNode::Array(..)
+                        | PNode::Slice(..)
+                        | PNode::Pat(..)
+                        | PNode::FnDef(..)
+                        | PNode::FnPtr(..)
+                        | PNode::Closure { .. }
+                        | PNode::Future(..)
+                        | PNode::Coroutine { .. }
+                        | PNode::Param(..)
+                        | PNode::Alias { .. }
+                        | PNode::Opaque(..)
+                        | PNode::Infer
+                        | PNode::Error
+                        | PNode::ConstValue { .. }
+                        | PNode::ConstParam(..)
+                        | PNode::Dynamic(..)
+                        | PNode::ExTrait(..)
+                        | PNode::ExProj { .. }
+                        | PNode::ExAuto(..)
                         | PNode::Foreign(..) => return self.refuse(Form::Malformed, e),
                     };
                     let proj = if is_union {

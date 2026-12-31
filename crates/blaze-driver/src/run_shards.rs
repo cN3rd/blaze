@@ -137,7 +137,12 @@ impl CrateDigestRow {
         }
         let prefix = field(b, 0)?;
         let body_count = u32::from_le_bytes(field(b, 8)?);
-        let acc = [u64::from_le_bytes(field(b, 16)?), u64::from_le_bytes(field(b, 24)?), u64::from_le_bytes(field(b, 32)?), u64::from_le_bytes(field(b, 40)?)];
+        let acc = [
+            u64::from_le_bytes(field(b, 16)?),
+            u64::from_le_bytes(field(b, 24)?),
+            u64::from_le_bytes(field(b, 32)?),
+            u64::from_le_bytes(field(b, 40)?),
+        ];
         Ok(CrateDigestRow { prefix, body_count, acc })
     }
 }

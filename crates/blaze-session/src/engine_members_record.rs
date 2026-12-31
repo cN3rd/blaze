@@ -26,7 +26,10 @@ impl OpenedMembers {
 }
 
 /// Resolve the signature while the borrowed record path is still available.
-#[cfg_attr(not(test), expect(dead_code, reason = "eager subject constructor for non-'static views"))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "eager subject constructor for non-'static views")
+)]
 pub(crate) fn subject(held: &Held<'_>, prefix: [u8; 8]) -> Subject {
     Subject {
         prefix,

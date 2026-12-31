@@ -850,8 +850,7 @@ pub fn resolve_credential(
                         Protocol::Stdout => CredentialSource::token_from_stdout(program),
                         Protocol::Cargo => CredentialSource::credential_process(program),
                     };
-                    let token =
-                        run_provider(input, *protocol, program, args.as_slice(), process)?;
+                    let token = run_provider(input, *protocol, program, args.as_slice(), process)?;
                     return Ok(ResolveOutcome::Found(ResolvedCredential {
                         registry,
                         token,
@@ -1065,11 +1064,7 @@ fn extract_global_providers(
             // Cargo evaluates `global-credential-providers` in reverse order (last wins).
             out.reserve(list.len());
             for s in list.iter().rev() {
-                out.push(parse_provider_str(
-                    file,
-                    "global-credential-providers",
-                    s.as_str(),
-                )?);
+                out.push(parse_provider_str(file, "global-credential-providers", s.as_str())?);
             }
         }
     }
@@ -1601,10 +1596,7 @@ impl<'t> TomlCursor<'t> {
         Ok(parts)
     }
 
-    fn assignment_path(
-        &mut self,
-        prefix: &[CapString],
-    ) -> Result<CapVec<CapString>, AuthError> {
+    fn assignment_path(&mut self, prefix: &[CapString]) -> Result<CapVec<CapString>, AuthError> {
         let parts = self.parse_dotted_key()?;
         self.skip_hws();
         if self.peek() != Some(b'=') {
@@ -1790,8 +1782,7 @@ impl<'t> TomlCursor<'t> {
                                     Some(TomlFrame::Array { .. }) => (CapVec::new(), false),
                                 };
                                 let table_prefix = table_prefix;
-                                let full_path =
-                                    self.assignment_path(table_prefix.as_slice())?;
+                                let full_path = self.assignment_path(table_prefix.as_slice())?;
                                 frames.push(TomlFrame::InlineTable {
                                     prefix: table_prefix,
                                     emit,
@@ -1912,8 +1903,7 @@ impl<'t> TomlCursor<'t> {
                                     self.at += 1;
                                     state = ParseValState::AfterValue(None);
                                 } else {
-                                    let full_path =
-                                        self.assignment_path(prefix.as_slice())?;
+                                    let full_path = self.assignment_path(prefix.as_slice())?;
                                     frames.push(TomlFrame::InlineTable {
                                         prefix: prefix,
                                         emit,
@@ -1935,10 +1925,7 @@ impl<'t> TomlCursor<'t> {
     }
 }
 
-fn parse_cargo_toml(
-    file: &'static str,
-    text: &str,
-) -> Result<CapVec<TomlEntry>, AuthError> {
+fn parse_cargo_toml(file: &'static str, text: &str) -> Result<CapVec<TomlEntry>, AuthError> {
     if text.len() > MAX_CREDENTIALS_BYTES {
         return Err(AuthError::InvalidConfig {
             file,

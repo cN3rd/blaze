@@ -58,7 +58,12 @@ fn compare_bytes_orders_unsigned_bytes() {
     let usize_ = w.fx.ty(PNode::Uint(UintTy::Usize));
     let i32_ = w.ty("i32");
     w.intrinsic("compare_bytes", 0, &[r3, r3, usize_], i32_, Intrinsic::CompareBytes);
-    w.const_fn("cmp", &[("a", "&[u8; 3]"), ("b", "&[u8; 3]"), ("n", "usize")], "i32", "{ compare_bytes(a, b, n) }");
+    w.const_fn(
+        "cmp",
+        &[("a", "&[u8; 3]"), ("b", "&[u8; 3]"), ("n", "usize")],
+        "i32",
+        "{ compare_bytes(a, b, n) }",
+    );
     w.konst("LESS", "i32", "cmp(&[1, 2, 3], &[1, 0xff, 0], 3)");
     w.konst("GREATER", "i32", "cmp(&[0x80, 0, 0], &[0x7f, 9, 9], 3)");
     w.konst("EQUAL", "i32", "cmp(&[5, 6, 7], &[5, 6, 8], 2)");
@@ -67,7 +72,11 @@ fn compare_bytes_orders_unsigned_bytes() {
     assert_eq!(eval_int(&mut w, "LESS"), Ok(0xffff_ffff), "negative: 2 < 0xff");
     assert_eq!(eval_int(&mut w, "GREATER"), Ok(1), "unsigned: 0x80 > 0x7f");
     assert_eq!(eval_int(&mut w, "EQUAL"), Ok(0), "the first two bytes only");
-    assert!(refusal(&mut w, "PAST").contains("OutOfBounds"), "a range past the arrays is refused: {}", refusal(&mut w, "PAST"));
+    assert!(
+        refusal(&mut w, "PAST").contains("OutOfBounds"),
+        "a range past the arrays is refused: {}",
+        refusal(&mut w, "PAST")
+    );
 }
 
 #[test]
@@ -78,20 +87,32 @@ fn wrapping_offset_preserves_provenance_but_does_not_grant_access() {
     let count = w.ty("isize");
     w.intrinsic("arith_offset", 1, &[ptr, count], ptr, Intrinsic::ArithOffset);
     w.intrinsic("offset", 1, &[ptr, count], ptr, Intrinsic::Offset);
-    w.konst("BACK", "u32", "{
+    w.konst(
+        "BACK",
+        "u32",
+        "{
         let a = [7u32, 11];
         let before = arith_offset(&raw const a[0], -1isize);
         unsafe { *arith_offset(before, 2isize) }
-    }");
-    w.konst("OUTSIDE", "u32", "{
+    }",
+    );
+    w.konst(
+        "OUTSIDE",
+        "u32",
+        "{
         let a = 7u32;
         unsafe { *arith_offset(&raw const a, -1isize) }
-    }");
-    w.konst("CHECKED", "u32", "{
+    }",
+    );
+    w.konst(
+        "CHECKED",
+        "u32",
+        "{
         let a = 7u32;
         let past = arith_offset(&raw const a, 2isize);
         unsafe { *offset(past, -2isize) }
-    }");
+    }",
+    );
     w.assert_build();
     assert_eq!(eval_int(&mut w, "BACK"), Ok(11));
     for name in ["OUTSIDE", "CHECKED"] {

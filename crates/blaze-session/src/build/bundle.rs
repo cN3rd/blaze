@@ -11,9 +11,9 @@ use blaze_ladder::run::make_one::NamesRecords;
 use blaze_ladder::run::special::{EntryForm, Roots, Special, make_special};
 use blaze_launch::bundle_archive::{NativeArtifactInput, NativeArtifactKind};
 use blaze_launch::wire::run::Symbol as ExportWord;
-use std::vec::Vec;
 use foldhash::fast::FixedState;
 use hashbrown::HashSet as Set;
+use std::vec::Vec;
 
 use crate::CliError;
 use crate::boot_image::{
@@ -43,9 +43,7 @@ fn read_entry<'a>(
 ) -> Result<(CodeKey, &'a [u8]), CliError> {
     entry_under(store, key)
         .map_err(|why| {
-            refused(
-                format_args!("reading {}: {}", const_hex::display(&symbol.0), &why),
-            )
+            refused(format_args!("reading {}: {}", const_hex::display(&symbol.0), &why))
         })?
         .ok_or_else(|| box_err(ExportCliError::MissingEntry { symbol: symbol.0 }))
 }
@@ -59,9 +57,7 @@ fn native_archive_name(hex: &str, platform: Platform) -> String {
     format!("lib{hex}{ext}")
 }
 
-fn validate_bundle_slots(
-    mut slots: impl Iterator<Item = SlotEntry>,
-) -> Result<(), [u8; 32]> {
+fn validate_bundle_slots(mut slots: impl Iterator<Item = SlotEntry>) -> Result<(), [u8; 32]> {
     slots.find(|slot| slot.code_off == NONE_U32).map_or(Ok(()), |slot| Err(slot.symbol))
 }
 
@@ -174,9 +170,10 @@ pub(super) fn boot_image(
             | RowOutcome::UnbuiltStub(_)
             | RowOutcome::DeadStripped
             | RowOutcome::Failed => {
-                walk_error = Some(refused(
-                    format_args!("no executable record for {}", const_hex::display(&symbol.0)),
-                ));
+                walk_error = Some(refused(format_args!(
+                    "no executable record for {}",
+                    const_hex::display(&symbol.0)
+                )));
                 break;
             }
         };
@@ -240,9 +237,8 @@ pub(super) fn boot_image(
                 if let Some(later) = walk_error {
                     drop(later);
                 }
-                let failure = refused(
-                    format_args!("decoding {}: {}", const_hex::display(&symbol.0), &why),
-                );
+                let failure =
+                    refused(format_args!("decoding {}: {}", const_hex::display(&symbol.0), &why));
                 return Err(failure);
             }
         };
@@ -264,18 +260,19 @@ pub(super) fn boot_image(
     let mut made = Vec::new();
     for special in specials {
         let name = special.name();
-        made.push(make_special(special, builder, &mut special_store).map_err(|why| {
-            refused(
-                format_args!("generating {}: {:?}", name, &why),
-            )
-        })?);
+        made.push(
+            make_special(special, builder, &mut special_store)
+                .map_err(|why| refused(format_args!("generating {}: {:?}", name, &why)))?,
+        );
     }
     for special in made {
         let (under, entry) = read_entry(&special_store, special.key, special.symbol)?;
         let view = special_store.read_entry(under, entry).map_err(|why| {
-            refused(
-                format_args!("decoding generated {}: {}", const_hex::display(&special.symbol.0), &why),
-            )
+            refused(format_args!(
+                "decoding generated {}: {}",
+                const_hex::display(&special.symbol.0),
+                &why
+            ))
         })?;
         records.push(BundleRecord::new(special.symbol, &view, no_personality));
     }
@@ -297,9 +294,10 @@ pub(super) fn boot_image(
         }
         .map_err(|why| box_err(ExportCliError::BundleRecord { symbol: symbol.0, why }))?;
         if needs_personality {
-            return Err(refused(
-                format_args!("{} requires a panic personality", const_hex::display(&symbol.0)),
-            ));
+            return Err(refused(format_args!(
+                "{} requires a panic personality",
+                const_hex::display(&symbol.0)
+            )));
         }
         values.push(row);
     }
@@ -322,12 +320,8 @@ pub(super) fn boot_image(
     let mut boot_bytes = Vec::new();
     build_image_par(head, groups.as_slice(), geometry, false, &mut boot_bytes)
         .map_err(image_error)?;
-    crate::boot_image::set_bundle_flags(
-        boot_bytes.as_mut_slice(),
-        roots.form,
-        false,
-    )
-    .map_err(image_error)?;
+    crate::boot_image::set_bundle_flags(boot_bytes.as_mut_slice(), roots.form, false)
+        .map_err(image_error)?;
     let image = ImageView::read(boot_bytes.as_slice()).map_err(image_error)?;
     let slots = || (0..image.slot_count()).map(|i| image.slot(i));
     validate_bundle_slots(slots()).map_err(|symbol| {
@@ -336,43 +330,41 @@ pub(super) fn boot_image(
 
     if let Some(send) = native_send {
         validate_native_exports(slots(), send.words).map_err(|symbol| {
-            refused(
-                format_args!("native library export word {} has no placed body in BZEX01", const_hex::display(&symbol)),
-            )
+            refused(format_args!(
+                "native library export word {} has no placed body in BZEX01",
+                const_hex::display(&symbol)
+            ))
         })?;
         let platform = crate::native_image::platform_for(target).ok_or_else(|| {
-            refused(
-                format_args!("unsupported target for embedded native library: {}", target.as_str()),
-            )
+            refused(format_args!(
+                "unsupported target for embedded native library: {}",
+                target.as_str()
+            ))
         })?;
         let home_root = native_ask.home_root.ok_or_else(|| {
-            refused(
-                format_args!("BLAZE_HOME and HOME are unset; cannot read native library record"),
-            )
+            refused(format_args!(
+                "BLAZE_HOME and HOME are unset; cannot read native library record"
+            ))
         })?;
-        let dir = home_root.open_subpath(crate::run_parent::RECORDS).map_err(|why| {
-            refused(
-                format_args!("opening native records folder: {}", &why),
-            )
-        })?;
+        let dir = home_root
+            .open_subpath(crate::run_parent::RECORDS)
+            .map_err(|why| refused(format_args!("opening native records folder: {}", &why)))?;
         if send.hex.len() != 64 || !send.hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(CliError::Usage("invalid native record identifier"));
         }
         let native_bytes = std::fs::read(dir.join(send.hex)).map_err(|why| {
-            refused(
-                format_args!("reading native library {}: {}", send.hex, &why),
-            )
+            refused(format_args!("reading native library {}: {}", send.hex, &why))
         })?;
         let (descriptor, _) =
             blaze_native::descriptor::read(&native_bytes, platform).map_err(|why| {
-                refused(
-                    format_args!("verifying embedded BNL2 descriptor: {:?}", &why),
-                )
+                refused(format_args!("verifying embedded BNL2 descriptor: {:?}", &why))
             })?;
         if usize::try_from(descriptor.words) != Ok(send.words.len()) {
-            return Err(refused(
-                format_args!("BNL2 descriptor word count ({}) disagrees with NativeSend words ({})", descriptor.words, send.words.len()),
-            ));
+            return Err(refused(format_args!(
+                "BNL2 descriptor word count ({}) disagrees with NativeSend words ({})",
+                descriptor.words,
+                send.words.len()
+            )));
         }
         let mut word_syms = Vec::with_capacity(send.words.len());
         for word in send.words {
@@ -388,45 +380,23 @@ pub(super) fn boot_image(
             words: word_syms.as_slice(),
             payload: &native_bytes,
         }];
-        blaze_launch::bundle_archive::encode(boot_bytes.as_slice(), &entry, out).map_err(
-            |why| {
-                refused(
-                    format_args!("encoding BZBA01 archive: {}", &why),
-                )
-            },
-        )?;
+        blaze_launch::bundle_archive::encode(boot_bytes.as_slice(), &entry, out)
+            .map_err(|why| refused(format_args!("encoding BZBA01 archive: {}", &why)))?;
     } else {
-        blaze_launch::bundle_archive::encode(boot_bytes.as_slice(), &[], out).map_err(|why| {
-            refused(
-                format_args!("encoding BZBA01 archive: {}", &why),
-            )
-        })?;
+        blaze_launch::bundle_archive::encode(boot_bytes.as_slice(), &[], out)
+            .map_err(|why| refused(format_args!("encoding BZBA01 archive: {}", &why)))?;
     }
     Ok(())
 }
 
-pub(super) fn publish(
-    output: &str,
-    image: &[u8],
-) -> Result<u64, CliError> {
-    let exe = std::env::current_exe().map_err(|why| {
-        refused(
-            format_args!("finding blaze executable: {}", &why),
-        )
-    })?;
+pub(super) fn publish(output: &str, image: &[u8]) -> Result<u64, CliError> {
+    let exe = std::env::current_exe()
+        .map_err(|why| refused(format_args!("finding blaze executable: {}", &why)))?;
     let path = exe.with_file_name(crate::own_process::LAUNCHER);
-    let launcher = std::fs::read(&path).map_err(|why| {
-        refused(
-            format_args!("reading {}: {}", &path.display(), &why),
-        )
-    })?;
-    let bundle = {
-        blaze_export::bundle::assemble(launcher.as_slice(), image)
-    }
-    .map_err(|why| {
-        refused(
-            format_args!("embedding BZBA01 in {}: {}", &path.display(), &why),
-        )
+    let launcher = std::fs::read(&path)
+        .map_err(|why| refused(format_args!("reading {}: {}", &path.display(), &why)))?;
+    let bundle = { blaze_export::bundle::assemble(launcher.as_slice(), image) }.map_err(|why| {
+        refused(format_args!("embedding BZBA01 in {}: {}", &path.display(), &why))
     })?;
     let bundle = bundle;
     super::link::write_executable(output, bundle.as_slice())?;
@@ -436,8 +406,8 @@ pub(super) fn publish(
 #[cfg(test)]
 mod tests {
     use super::{
-        ExportWord, NONE_U32, Platform, SlotEntry, native_archive_name,
-        validate_bundle_slots, validate_native_exports,
+        ExportWord, NONE_U32, Platform, SlotEntry, native_archive_name, validate_bundle_slots,
+        validate_native_exports,
     };
 
     fn slot(symbol: [u8; 32], code_off: u32) -> SlotEntry {
@@ -468,8 +438,7 @@ mod tests {
         let placed = ExportWord([1; 32]);
         let skipped = ExportWord([2; 32]);
         let absent = ExportWord([3; 32]);
-        let validate =
-            |words: &[ExportWord]| validate_native_exports(slots.iter().copied(), words);
+        let validate = |words: &[ExportWord]| validate_native_exports(slots.iter().copied(), words);
         assert_eq!(validate(&[]), Ok(()));
         assert_eq!(validate(&[placed, placed]), Ok(()));
         assert_eq!(validate(&[placed, absent, skipped]), Err(absent.0));

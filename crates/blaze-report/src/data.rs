@@ -61,9 +61,9 @@ impl<'de> Deserialize<'de> for Report {
         while let Some((report, depth)) = pending.pop() {
             if depth > MAX_CAUSE_DEPTH {
                 let path = "causes[0]".repeat(MAX_CAUSE_DEPTH);
-                return Err(serde::de::Error::custom(
-                    format!("{path}: cause nesting exceeds the report depth limit"),
-                ));
+                return Err(serde::de::Error::custom(format!(
+                    "{path}: cause nesting exceeds the report depth limit"
+                )));
             }
             pending.extend(report.causes.iter().map(|cause| (cause, depth + 1)));
         }

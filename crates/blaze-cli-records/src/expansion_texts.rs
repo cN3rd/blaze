@@ -28,11 +28,16 @@ impl<'s> ExpansionTexts<'s> {
         self.directory.entry(call)
     }
 
-    pub fn call(&self, call: ItemKey) -> Result<Option<Option<CallView<'s>>>, ExpansionRecordsError> {
+    pub fn call(
+        &self,
+        call: ItemKey,
+    ) -> Result<Option<Option<CallView<'s>>>, ExpansionRecordsError> {
         let Some(entry) = self.entry(call)? else { return Ok(None) };
         if entry.call_part.is_empty() {
             return Ok(Some(None));
         }
-        CallView::open(entry.call_part).map(|view| Some(Some(view))).map_err(|error| ExpansionRecordsError::Origins { call, error })
+        CallView::open(entry.call_part)
+            .map(|view| Some(Some(view)))
+            .map_err(|error| ExpansionRecordsError::Origins { call, error })
     }
 }

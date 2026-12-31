@@ -1,7 +1,7 @@
 use blaze_lint_defs::LintId;
 
-use crate::wave1_tests::{Case, case_lints};
 use super::check;
+use crate::wave1_tests::{Case, case_lints};
 
 #[test]
 fn overflow_uses_magnitude_and_unary_sign() {
@@ -12,14 +12,18 @@ fn overflow_uses_magnitude_and_unary_sign() {
         "fn f(xs: &[i8]) -> i8 { xs[0] - 128i8 }",
         "fn f() { let x = 340282366920938463463374607431768211456_u128; }",
     ] {
-        check("overflowing_literals", text, &[
-            "fn f() { let x = 0xff_u8; }",
-            "fn f() { let x = -1_28i8; }",
-            "fn f() -> i8 { return -128i8; }",
-            "fn f() -> i8 { #[cfg(all())] -128i8 }",
-            "fn f() -> i8 { #![cfg(all())] -128i8 }",
-            "fn f() { let x = 340282366920938463463374607431768211455_u128; }",
-        ]);
+        check(
+            "overflowing_literals",
+            text,
+            &[
+                "fn f() { let x = 0xff_u8; }",
+                "fn f() { let x = -1_28i8; }",
+                "fn f() -> i8 { return -128i8; }",
+                "fn f() -> i8 { #[cfg(all())] -128i8 }",
+                "fn f() -> i8 { #![cfg(all())] -128i8 }",
+                "fn f() { let x = 340282366920938463463374607431768211455_u128; }",
+            ],
+        );
     }
 }
 

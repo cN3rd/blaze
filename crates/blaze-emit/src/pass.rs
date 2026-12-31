@@ -2,10 +2,11 @@
 //! as it comes, branch and PC-relative fields patched once everything is placed from the list
 //! of patches the pass kept (no second walk of the input).
 
-
 use blaze_lir::{
     Block, Flags, IntCond, Op, Scalar, Ty, Value, View,
-    func::{Conv, DataId, Ext, NONE, ParamKind, ParamRec, RefId, RefKind, Sig, SigId, SigRec, SlotId},
+    func::{
+        Conv, DataId, Ext, NONE, ParamKind, ParamRec, RefId, RefKind, Sig, SigId, SigRec, SlotId,
+    },
     op::{Operands, Target},
 };
 
@@ -103,31 +104,85 @@ enum WideOp {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WideAlu { Add, Sub, Mul, And, Or, Xor }
+enum WideAlu {
+    Add,
+    Sub,
+    Mul,
+    And,
+    Or,
+    Xor,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WideShift { Shl, Lshr, Ashr }
+enum WideShift {
+    Shl,
+    Lshr,
+    Ashr,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum WideSat { Uadd, Usub, Sadd, Ssub }
+enum WideSat {
+    Uadd,
+    Usub,
+    Sadd,
+    Ssub,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Div128Op { Udiv, Sdiv, Urem, Srem }
+enum Div128Op {
+    Udiv,
+    Sdiv,
+    Urem,
+    Srem,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum IntBinary { Rotl, Rotr, Umulhi, Smulhi, UaddSat, SaddSat, UsubSat, SsubSat, MinMax(Cond) }
+enum IntBinary {
+    Rotl,
+    Rotr,
+    Umulhi,
+    Smulhi,
+    UaddSat,
+    SaddSat,
+    UsubSat,
+    SsubSat,
+    MinMax(Cond),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum OverflowOp { Uadd, Sadd, Usub, Ssub, Umul, Smul }
+enum OverflowOp {
+    Uadd,
+    Sadd,
+    Usub,
+    Ssub,
+    Umul,
+    Smul,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BitOp { Clz, Ctz, Popcnt, Bswap, Bitrev }
+enum BitOp {
+    Clz,
+    Ctz,
+    Popcnt,
+    Bswap,
+    Bitrev,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AtomicOp { Load, Store, Rmw, Cmpxchg, Fence }
+enum AtomicOp {
+    Load,
+    Store,
+    Rmw,
+    Cmpxchg,
+    Fence,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BulkOp { Memcpy, Memmove, Memset }
+enum BulkOp {
+    Memcpy,
+    Memmove,
+    Memset,
+}
 
 /// `brk` immediates of the traps the pass makes itself; a LIR `trap`'s code is its own `brk`
 /// immediate, so codes from here up are refused. Their one home is blaze-code trap.rs, which
@@ -163,7 +218,8 @@ const MOST_SLOT_ALIGN: u8 = 12;
 /// tier's compose/emit.rs `place_rows`).
 pub(crate) const MOST_DATA_ALIGN: u32 = blaze_code::record::MOST_PART_ALIGN as u32;
 /// The refusal of a row aligned past [`MOST_DATA_ALIGN`].
-pub(crate) const DATA_ALIGN_PAST: &str = "data aligned past a 4 KiB page (the most a code record's part asks of its placement)";
+pub(crate) const DATA_ALIGN_PAST: &str =
+    "data aligned past a 4 KiB page (the most a code record's part asks of its placement)";
 
 /// What a patched field reaches.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -219,27 +275,30 @@ fn word_key(to: RelocTo) -> u64 {
         RelocTo::Code(p) => (3, p),
         RelocTo::Func(p) => (4, p),
         RelocTo::SlotStub(p) => (5, p),
-        RelocTo::Routine(r) => (6, match r {
-            crate::Routine::Memcpy => 0,
-            crate::Routine::Memmove => 1,
-            crate::Routine::Memset => 2,
-            crate::Routine::Memcmp => 3,
-            crate::Routine::Fmod => 4,
-            crate::Routine::Fmodf => 5,
-            crate::Routine::Udivti3 => 6,
-            crate::Routine::Umodti3 => 7,
-            crate::Routine::Divti3 => 8,
-            crate::Routine::Modti3 => 9,
-            crate::Routine::Floattidf => 10,
-            crate::Routine::Floatuntidf => 11,
-            crate::Routine::Floattisf => 12,
-            crate::Routine::Floatuntisf => 13,
-            crate::Routine::Fixdfti => 14,
-            crate::Routine::Fixunsdfti => 15,
-            crate::Routine::Fixsfti => 16,
-            crate::Routine::Fixunssfti => 17,
-            crate::Routine::UnwindResume => 18,
-        }),
+        RelocTo::Routine(r) => (
+            6,
+            match r {
+                crate::Routine::Memcpy => 0,
+                crate::Routine::Memmove => 1,
+                crate::Routine::Memset => 2,
+                crate::Routine::Memcmp => 3,
+                crate::Routine::Fmod => 4,
+                crate::Routine::Fmodf => 5,
+                crate::Routine::Udivti3 => 6,
+                crate::Routine::Umodti3 => 7,
+                crate::Routine::Divti3 => 8,
+                crate::Routine::Modti3 => 9,
+                crate::Routine::Floattidf => 10,
+                crate::Routine::Floatuntidf => 11,
+                crate::Routine::Floattisf => 12,
+                crate::Routine::Floatuntisf => 13,
+                crate::Routine::Fixdfti => 14,
+                crate::Routine::Fixunsdfti => 15,
+                crate::Routine::Fixsfti => 16,
+                crate::Routine::Fixunssfti => 17,
+                crate::Routine::UnwindResume => 18,
+            },
+        ),
         RelocTo::TlsDesc => (7, 0),
         RelocTo::TlsGetter => (8, 0),
         RelocTo::TlsIndex(p) => (9, p),
@@ -386,19 +445,21 @@ pub(crate) struct A64MemOperands {
 
 impl Drop for A64MemOperands {
     fn drop(&mut self) {
-        { 
-            self.ops.clear(); self.ops.shrink_to_fit();
-            self.data.clear(); self.data.shrink_to_fit();
-            self.extra.clear(); self.extra.shrink_to_fit();
+        {
+            self.ops.clear();
+            self.ops.shrink_to_fit();
+            self.data.clear();
+            self.data.shrink_to_fit();
+            self.extra.clear();
+            self.extra.shrink_to_fit();
         }
     }
 }
 
 impl A64MemOperands {
     pub(crate) fn new(view: View<'_>, kept_values: &[u32]) -> Option<Self> {
-        let mut matches = (0..view.len()).filter_map(|inst| {
-            tbi_mem_operand(view, inst).map(|operand| (inst, operand))
-        });
+        let mut matches = (0..view.len())
+            .filter_map(|inst| tbi_mem_operand(view, inst).map(|operand| (inst, operand)));
         let first = matches.next()?;
         let mut rewrites = Self {
             ops: alloc::vec::Vec::new(),
@@ -440,10 +501,17 @@ impl A64MemOperands {
                 let index = value.index();
                 let count = uses.as_mut_slice().get_mut(index)?;
                 *count = count.checked_sub(1)?;
-                if *count == 0 && matches!(
-                    view.op(index),
-                    Op::PtrAdd | Op::FromExposed | Op::And | Op::PtrAddr | Op::Iconst | Op::IconstWide
-                ) {
+                if *count == 0
+                    && matches!(
+                        view.op(index),
+                        Op::PtrAdd
+                            | Op::FromExposed
+                            | Op::And
+                            | Op::PtrAddr
+                            | Op::Iconst
+                            | Op::IconstWide
+                    )
+                {
                     *rewrites.ops.get_mut(index)? = Op::Uninit.to_byte();
                     view.try_each_value(index, |v| {
                         pending.push(Value(v));
@@ -459,9 +527,7 @@ impl A64MemOperands {
     }
 }
 
-impl Pass<'_, '_> {
-    
-}
+impl Pass<'_, '_> {}
 
 /// Runs the pass (see [`crate::emit`]).
 pub(crate) fn run(
@@ -486,8 +552,7 @@ pub(crate) fn run(
     let entry_carry = if is_naked {
         false
     } else {
-        let carry = check_sig(view, isa, sig)
-            .map_err(|why| EmitError::Signature { why })?;
+        let carry = check_sig(view, isa, sig).map_err(|why| EmitError::Signature { why })?;
         if let Err(why) = check_return_widths(sig.rets) {
             // A non-returning body has no instruction to blame for its signature.
             for inst in 0..view.len() {
@@ -567,7 +632,7 @@ pub(crate) fn run(
         incoming_stack_bytes: 0,
     };
     let pass = &mut guarded_pass;
-    { 
+    {
         pass.block_at.resize(view.blocks(), NONE);
         pass.data_index.resize(view.datas.len(), NONE);
     }
@@ -578,7 +643,11 @@ pub(crate) fn run(
         // for the `noreturn` LIR terminator, and no unreachable post-`noreturn` dead blocks
         // (`dead_block()` in `blaze-build` may place a dummy `uninit` coercion value there).
         pass.reach_point()?;
-        *pass.block_at.first_mut().ok_or(EmitError::Signature { why: "a naked function without an entry block" })? = pass.here();
+        *pass
+            .block_at
+            .first_mut()
+            .ok_or(EmitError::Signature { why: "a naked function without an entry block" })? =
+            pass.here();
         pass.block = Block(0);
         let range = view.block(Block(0));
         for inst in view.params(Block(0)).end..range.end {
@@ -656,7 +725,9 @@ pub(crate) fn run(
                     continue;
                 }
                 None => {
-                    let slot = nsaa.place(ty).ok_or(EmitError::Signature { why: "a stacked entry parameter that is not a scalar" })?;
+                    let slot = nsaa.place(ty).ok_or(EmitError::Signature {
+                        why: "a stacked entry parameter that is not a scalar",
+                    })?;
                     pass.stacked_in(inst, ty, slot)?;
                     continue;
                 }
@@ -702,7 +773,8 @@ pub(crate) fn run(
         let block_id = Block(id);
         pass.block = block_id;
         pass.block_entry();
-        let next = if block + 1 < view.blocks() { Some(id.checked_add(1).ok_or(bounds())?) } else { None };
+        let next =
+            if block + 1 < view.blocks() { Some(id.checked_add(1).ok_or(bounds())?) } else { None };
         let range = view.block(block_id);
         for inst in view.params(block_id).end..range.end {
             if view.ops.get(inst).ok_or(bounds())? != original.ops.get(inst).ok_or(bounds())? {
@@ -745,7 +817,8 @@ fn check_sig(view: View<'_>, isa: Isa, sig: Sig<'_>) -> Result<bool, &'static st
     // A variadic signature's `params` are its declared ones, checked below as any; a call's
     // values past them are placed by pass/variadic.rs; a variadic definition is refused in
     // `emit` (`variadic::VARIADIC_DEFINITION`).
-    let srets = params.iter().filter(|it| ParamKind::from_byte(it.kind) == Some(ParamKind::Sret)).count();
+    let srets =
+        params.iter().filter(|it| ParamKind::from_byte(it.kind) == Some(ParamKind::Sret)).count();
     if srets > 1 {
         return Err("more than one `sret` parameter");
     }
@@ -767,7 +840,9 @@ fn check_sig(view: View<'_>, isa: Isa, sig: Sig<'_>) -> Result<bool, &'static st
             Some(Loc::Pair(0)) => {}
             Some(Loc::V(v, _)) if v < 4 => {}
             Some(Loc::X(_) | Loc::Pair(_) | Loc::V(_, _)) | None => {
-                return Err("returns past `x0:x1` and `v0..v3` (a composite past 16 bytes returns through `sret`)");
+                return Err(
+                    "returns past `x0:x1` and `v0..v3` (a composite past 16 bytes returns through `sret`)",
+                );
             }
         }
     }
@@ -793,10 +868,18 @@ fn check_sig(view: View<'_>, isa: Isa, sig: Sig<'_>) -> Result<bool, &'static st
             && (FloatWidth::of(ty).is_some()
                 || matches!(
                     ty.elem(),
-                    Scalar::I1 | Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 | Scalar::I128 | Scalar::Ptr
+                    Scalar::I1
+                        | Scalar::I8
+                        | Scalar::I16
+                        | Scalar::I32
+                        | Scalar::I64
+                        | Scalar::I128
+                        | Scalar::Ptr
                 ));
         if !fits {
-            return Err("a parameter or return that is not an integer, a pointer or a scalar float");
+            return Err(
+                "a parameter or return that is not an integer, a pointer or a scalar float",
+            );
         }
     }
     Ok(carry)
@@ -870,7 +953,9 @@ fn byval_range(area: u32, size: u32, align: u8) -> Result<core::ops::Range<u32>,
 
 /// A `byval` parameter's pointee: its size and log2 alignment, from its facts.
 fn byval_of(view: View<'_>, param: &ParamRec) -> Result<(u32, u8), &'static str> {
-    let Some(facts) = view.facts(param) else { return Err("a `byval` parameter whose size is not told") };
+    let Some(facts) = view.facts(param) else {
+        return Err("a `byval` parameter whose size is not told");
+    };
     if facts.align > MOST_BYVAL_ALIGN {
         return Err("a `byval` parameter aligned past 16 bytes");
     }
@@ -956,13 +1041,19 @@ impl Pass<'_, '_> {
     }
 
     fn word_at(&self, at: u32) -> Result<u32, EmitError> {
-        let bytes = self.out.bytes.get((at as usize)..).and_then(|tail| tail.first_chunk::<4>())
-            .ok_or(EmitError::TooLarge { what: "an instruction read outside the code buffer" })?;
+        let bytes =
+            self.out.bytes.get((at as usize)..).and_then(|tail| tail.first_chunk::<4>()).ok_or(
+                EmitError::TooLarge { what: "an instruction read outside the code buffer" },
+            )?;
         Ok(u32::from_le_bytes(*bytes))
     }
 
     fn set(&mut self, at: u32, word: u32) -> Result<(), EmitError> {
-        let bytes = self.out.bytes.get_mut((at as usize)..).and_then(|tail| tail.first_chunk_mut::<4>())
+        let bytes = self
+            .out
+            .bytes
+            .get_mut((at as usize)..)
+            .and_then(|tail| tail.first_chunk_mut::<4>())
             .ok_or(EmitError::TooLarge { what: "an instruction patch outside the code buffer" })?;
         *bytes = word.to_le_bytes();
         Ok(())
@@ -971,7 +1062,9 @@ impl Pass<'_, '_> {
     /// `word`, its `field` patched to reach `to` once that is placed.
     fn put_to(&mut self, word: u32, field: Field, to: Label) {
         let index = self.offset(self.patches.len(), "an index outside the u32 range in patches");
-        {  self.patches.push(Patch { at: self.here(), field, to }); }
+        {
+            self.patches.push(Patch { at: self.here(), field, to });
+        }
         // A short field whose target is not placed yet waits for its block or an island.
         self.note_pending(index, field, to);
         self.put(word);
@@ -979,9 +1072,10 @@ impl Pass<'_, '_> {
 
     /// Points the forward branch at `at` (an `Imm19` field) here.
     fn land(&mut self, at: u32) -> Result<(), EmitError> {
-        let word = Field::Imm19
-            .patch(self.word_at(at)?, i64::from(self.here()) - i64::from(at))
-            .ok_or(EmitError::TooLarge { what: "a branch inside one instruction's code (1 MiB)" })?;
+        let word =
+            Field::Imm19.patch(self.word_at(at)?, i64::from(self.here()) - i64::from(at)).ok_or(
+                EmitError::TooLarge { what: "a branch inside one instruction's code (1 MiB)" },
+            )?;
         self.set(at, word)?;
         Ok(())
     }
@@ -1085,7 +1179,9 @@ impl Pass<'_, '_> {
     /// scaled immediate's reach through [`FAR`], which never holds the value stored.
     fn st_sp(&mut self, rt: Reg, off: u32) {
         if rt == FAR {
-            self.fail(EmitError::Record { why: "a stack store uses the reserved address register" });
+            self.fail(EmitError::Record {
+                why: "a stack store uses the reserved address register",
+            });
             return;
         }
         match off / 8 < 4096 {
@@ -1182,13 +1278,17 @@ impl Pass<'_, '_> {
 
     /// Data row `row`'s index among the rows placed after the code, placed once.
     fn place_data(&mut self, row: u32) -> Result<u32, EmitError> {
-        let entry = self.data_index.get_mut(row as usize)
+        let entry = self
+            .data_index
+            .get_mut(row as usize)
             .ok_or(EmitError::Data { row, why: "a row outside the data table" })?;
         if *entry == NONE {
             let Ok(index) = u32::try_from(self.placed.len()) else {
                 return Err(EmitError::TooLarge { what: "a data index outside the u32 range" });
             };
-            {  self.placed.push(row); }
+            {
+                self.placed.push(row);
+            }
             *entry = index;
         }
         Ok(*entry)
@@ -1213,7 +1313,9 @@ impl Pass<'_, '_> {
                 let child = if bits & 1 == 0 { left } else { right };
                 if *child == 0 {
                     let Ok(index) = u32::try_from(fresh) else {
-                        self.fail(EmitError::TooLarge { what: "a literal pool index outside the u32 range" });
+                        self.fail(EmitError::TooLarge {
+                            what: "a literal pool index outside the u32 range",
+                        });
                         return next;
                     };
                     *child = index;
@@ -1223,7 +1325,7 @@ impl Pass<'_, '_> {
                 bits >>= 1;
             }
         }
-        { 
+        {
             self.pool.push(PoolNode { key, index: next, children: [0; 2] });
         }
         next
@@ -1233,7 +1335,11 @@ impl Pass<'_, '_> {
     fn literal(&mut self, inst: usize, op: Op, r: RefId) -> Result<(u32, Via), EmitError> {
         let rec = self.view.reference(r);
         if RefKind::from_word(rec.kind) != Some(RefKind::Func) {
-            return Err(unsupported(inst, op, "a reference to a static or thread-local (only functions are reached by literal words)"));
+            return Err(unsupported(
+                inst,
+                op,
+                "a reference to a static or thread-local (only functions are reached by literal words)",
+            ));
         }
         let place = rec.place;
         let via = *self.via.get(place as usize).ok_or(EmitError::NoVia { place })?;
@@ -1254,7 +1360,9 @@ impl Pass<'_, '_> {
         let next = self.offset(self.words.len(), "an index outside the u32 range in words");
         let index = self.pool_index(word_key(to), next);
         if index == next {
-            {  self.words.push(to); }
+            {
+                self.words.push(to);
+            }
         }
         self.put_to(enc::ldr_lit(rt, 0), Field::Imm19, Label::Word(index));
     }
@@ -1275,7 +1383,9 @@ impl Pass<'_, '_> {
     /// 64 bits (lib.rs, "Pairs").
     fn is_pair(&self, ty: Ty) -> bool {
         let members = self.view.members(ty);
-        ty.compound_row().is_some() && members.len() == 2 && members.iter().all(|&it| self.width(Ty(it)).is_some())
+        ty.compound_row().is_some()
+            && members.len() == 2
+            && members.iter().all(|&it| self.width(Ty(it)).is_some())
     }
 
     /// How many 8-byte words a value takes: 3 for a wide pair, `bytes / 8` for a multi-float HFA
@@ -1323,9 +1433,13 @@ impl Pass<'_, '_> {
         if !to.args.is_empty() && self.edge_writes.is_empty() {
             let bytes_per_chunk = 8 * 64;
             let Ok(chunks) = usize::try_from(self.cells_end.div_ceil(bytes_per_chunk)) else {
-                return Err(EmitError::TooLarge { what: "an edge bitmap outside the host address space" });
+                return Err(EmitError::TooLarge {
+                    what: "an edge bitmap outside the host address space",
+                });
             };
-            {  self.edge_writes.resize(chunks, 0); }
+            {
+                self.edge_writes.resize(chunks, 0);
+            }
         }
         let bounds = || EmitError::TooLarge { what: "an edge copy outside the stack cells" };
         let mut clobbered = false;
@@ -1334,8 +1448,11 @@ impl Pass<'_, '_> {
                 let src = self.value_word_at(arg.index(), w) / 8;
                 let dst = self.value_word_at(start + k, w) / 8;
                 if src != dst {
-                    clobbered |= *self.edge_writes.get((src / 64) as usize).ok_or(bounds())? & (1u64 << (src % 64)) != 0;
-                    *self.edge_writes.get_mut((dst / 64) as usize).ok_or(bounds())? |= 1u64 << (dst % 64);
+                    clobbered |= *self.edge_writes.get((src / 64) as usize).ok_or(bounds())?
+                        & (1u64 << (src % 64))
+                        != 0;
+                    *self.edge_writes.get_mut((dst / 64) as usize).ok_or(bounds())? |=
+                        1u64 << (dst % 64);
                 }
             }
         }
@@ -1362,7 +1479,10 @@ impl Pass<'_, '_> {
             }
             true => {
                 // Pack only the words actually moved. The total bounds both cursors.
-                let words = to.args.iter().try_fold(0u32, |n, arg| n.checked_add(self.words_of(arg)))
+                let words = to
+                    .args
+                    .iter()
+                    .try_fold(0u32, |n, arg| n.checked_add(self.words_of(arg)))
                     .ok_or(EmitError::TooLarge { what: "a block's arguments" })?;
                 if u64::from(self.staging_at) + 8 * u64::from(words) >= FRAME_LIMIT {
                     return Err(EmitError::TooLarge { what: "the frame (16 MiB)" });
@@ -1418,7 +1538,11 @@ impl Pass<'_, '_> {
             0
         };
         if op.info().flags.meanings_only(flags).0 & !honoured != 0 {
-            return Err(unsupported(inst, op, "a flag that is a meaning it does not honour (`volatile` on a bulk operation)"));
+            return Err(unsupported(
+                inst,
+                op,
+                "a flag that is a meaning it does not honour (`volatile` on a bulk operation)",
+            ));
         }
         // `f16` and `f128` values, only moved after legalize (pass/float_width.rs).
         if let Some((kind, w)) = float_width::moved_of(view, inst, op) {
@@ -1462,7 +1586,9 @@ impl Pass<'_, '_> {
             Op::SitoFp => return self.float(inst, FloatOp::SitoFp),
             Op::Bitcast => return self.float(inst, FloatOp::Bitcast),
             Op::Load if Self::float_ty(result).is_some() => return self.float(inst, FloatOp::Load),
-            Op::Store if Self::float_ty(view.ty(first(view))).is_some() => return self.float(inst, FloatOp::Store),
+            Op::Store if Self::float_ty(view.ty(first(view))).is_some() => {
+                return self.float(inst, FloatOp::Store);
+            }
             Op::Load if Self::is_wide(result) => return self.wide(inst, WideOp::Load),
             Op::Iconst if Self::is_wide(result) => return self.wide(inst, WideOp::Iconst),
             Op::IconstWide if Self::is_wide(result) => return self.wide(inst, WideOp::IconstWide),
@@ -1474,28 +1600,64 @@ impl Pass<'_, '_> {
             Op::Xor if Self::is_wide(result) => return self.wide(inst, WideOp::Alu(WideAlu::Xor)),
             Op::Neg if Self::is_wide(result) => return self.wide(inst, WideOp::Neg),
             Op::Not if Self::is_wide(result) => return self.wide(inst, WideOp::Not),
-            Op::Shl if Self::is_wide(result) => return self.wide(inst, WideOp::Shift(WideShift::Shl)),
-            Op::Lshr if Self::is_wide(result) => return self.wide(inst, WideOp::Shift(WideShift::Lshr)),
-            Op::Ashr if Self::is_wide(result) => return self.wide(inst, WideOp::Shift(WideShift::Ashr)),
-            Op::Udiv if Self::is_wide(result) => return self.wide(inst, WideOp::Div(Div128Op::Udiv)),
-            Op::Sdiv if Self::is_wide(result) => return self.wide(inst, WideOp::Div(Div128Op::Sdiv)),
-            Op::Urem if Self::is_wide(result) => return self.wide(inst, WideOp::Div(Div128Op::Urem)),
-            Op::Srem if Self::is_wide(result) => return self.wide(inst, WideOp::Div(Div128Op::Srem)),
+            Op::Shl if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Shift(WideShift::Shl));
+            }
+            Op::Lshr if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Shift(WideShift::Lshr));
+            }
+            Op::Ashr if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Shift(WideShift::Ashr));
+            }
+            Op::Udiv if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Div(Div128Op::Udiv));
+            }
+            Op::Sdiv if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Div(Div128Op::Sdiv));
+            }
+            Op::Urem if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Div(Div128Op::Urem));
+            }
+            Op::Srem if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Div(Div128Op::Srem));
+            }
             Op::Zext if Self::is_wide(result) => return self.wide(inst, WideOp::Zext),
             Op::Sext if Self::is_wide(result) => return self.wide(inst, WideOp::Sext),
             Op::Freeze if Self::is_wide(result) => return self.wide(inst, WideOp::Freeze),
             Op::Select if Self::is_wide(result) => return self.wide(inst, WideOp::Select),
-            Op::UaddSat if Self::is_wide(result) => return self.wide(inst, WideOp::Sat(WideSat::Uadd)),
-            Op::UsubSat if Self::is_wide(result) => return self.wide(inst, WideOp::Sat(WideSat::Usub)),
-            Op::SaddSat if Self::is_wide(result) => return self.wide(inst, WideOp::Sat(WideSat::Sadd)),
-            Op::SsubSat if Self::is_wide(result) => return self.wide(inst, WideOp::Sat(WideSat::Ssub)),
-            Op::Store if Self::is_wide(view.ty(first(view))) => return self.wide(inst, WideOp::Store),
-            Op::Trunc if Self::is_wide(view.ty(first(view))) => return self.wide(inst, WideOp::Trunc),
-            Op::Clz if Self::is_wide(view.ty(first(view))) => return self.wide_bits(inst, BitOp::Clz),
-            Op::Ctz if Self::is_wide(view.ty(first(view))) => return self.wide_bits(inst, BitOp::Ctz),
-            Op::Popcnt if Self::is_wide(view.ty(first(view))) => return self.wide_bits(inst, BitOp::Popcnt),
-            Op::Bswap if Self::is_wide(view.ty(first(view))) => return self.wide_bits(inst, BitOp::Bswap),
-            Op::Bitrev if Self::is_wide(view.ty(first(view))) => return self.wide_bits(inst, BitOp::Bitrev),
+            Op::UaddSat if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Sat(WideSat::Uadd));
+            }
+            Op::UsubSat if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Sat(WideSat::Usub));
+            }
+            Op::SaddSat if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Sat(WideSat::Sadd));
+            }
+            Op::SsubSat if Self::is_wide(result) => {
+                return self.wide(inst, WideOp::Sat(WideSat::Ssub));
+            }
+            Op::Store if Self::is_wide(view.ty(first(view))) => {
+                return self.wide(inst, WideOp::Store);
+            }
+            Op::Trunc if Self::is_wide(view.ty(first(view))) => {
+                return self.wide(inst, WideOp::Trunc);
+            }
+            Op::Clz if Self::is_wide(view.ty(first(view))) => {
+                return self.wide_bits(inst, BitOp::Clz);
+            }
+            Op::Ctz if Self::is_wide(view.ty(first(view))) => {
+                return self.wide_bits(inst, BitOp::Ctz);
+            }
+            Op::Popcnt if Self::is_wide(view.ty(first(view))) => {
+                return self.wide_bits(inst, BitOp::Popcnt);
+            }
+            Op::Bswap if Self::is_wide(view.ty(first(view))) => {
+                return self.wide_bits(inst, BitOp::Bswap);
+            }
+            Op::Bitrev if Self::is_wide(view.ty(first(view))) => {
+                return self.wide_bits(inst, BitOp::Bitrev);
+            }
             // Choose zero for unspecified bits so reused cells also have zero padding.
             Op::Uninit => {
                 for word in 0..self.words_of(value) {
@@ -1699,7 +1861,8 @@ impl Pass<'_, '_> {
                 if self.wide_pair(pair.index()).is_some() {
                     return self.wide_project(inst, pair, k);
                 }
-                if let Some((member_off, w)) = frame::float_compound_member(view, view.ty(pair), k) {
+                if let Some((member_off, w)) = frame::float_compound_member(view, view.ty(pair), k)
+                {
                     let src = self.cell_of(pair.index()) + member_off;
                     match w {
                         FloatWidth::Quad => {
@@ -1718,7 +1881,11 @@ impl Pass<'_, '_> {
                 }
                 self.result_width(inst, op)?;
                 if !self.is_pair(view.ty(pair)) || k > 1 {
-                    return Err(unsupported(inst, op, "a member of a compound that is not a pair of integers or pointers"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a member of a compound that is not a pair of integers or pointers",
+                    ));
                 }
                 self.ld_sp(X9, self.cell_of(pair.index()) + 8 * k);
                 self.st(X9, inst);
@@ -1769,7 +1936,14 @@ impl Pass<'_, '_> {
             Op::SlotAddr => {
                 self.result_width(inst, op)?;
                 let slot: SlotId = o.slot();
-                self.sp_addr(X9, *self.slot_at.get(slot.index()).ok_or(unsupported(inst, op, "an unknown stack slot"))?);
+                self.sp_addr(
+                    X9,
+                    *self.slot_at.get(slot.index()).ok_or(unsupported(
+                        inst,
+                        op,
+                        "an unknown stack slot",
+                    ))?,
+                );
                 self.st(X9, inst);
             }
             // A slot's bytes are its own from the prologue to the epilogue.
@@ -1786,8 +1960,11 @@ impl Pass<'_, '_> {
             }
             Op::Load => {
                 let width = self.result_width(inst, op)?;
-                let size = size_of_width(width)
-                    .ok_or(unsupported(inst, op, "a load of an `i1` (memory holds whole bytes)"))?;
+                let size = size_of_width(width).ok_or(unsupported(
+                    inst,
+                    op,
+                    "a load of an `i1` (memory holds whole bytes)",
+                ))?;
                 let (ptr, off) = (o.value(), o.offset());
                 self.ld(X9, ptr);
                 self.mem(true, size, X9, X9, off);
@@ -1796,8 +1973,11 @@ impl Pass<'_, '_> {
             Op::Store => {
                 let (value, ptr, off) = (o.value(), o.value(), o.offset());
                 let width = self.width_of(inst, op, value)?;
-                let size = size_of_width(width)
-                    .ok_or(unsupported(inst, op, "a store of an `i1` (memory holds whole bytes)"))?;
+                let size = size_of_width(width).ok_or(unsupported(
+                    inst,
+                    op,
+                    "a store of an `i1` (memory holds whole bytes)",
+                ))?;
                 self.ld(X9, value);
                 self.ld(X10, ptr);
                 self.mem(false, size, X9, X10, off);
@@ -1818,10 +1998,18 @@ impl Pass<'_, '_> {
                     return Ok(());
                 }
                 if RefKind::from_word(rec.kind) != Some(RefKind::Data) {
-                    return Err(unsupported(inst, op, "`data_addr` of other than a static, a vtable or the function's own data"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "`data_addr` of other than a static, a vtable or the function's own data",
+                    ));
                 }
                 let row = rec.place;
-                let data = view.datas.get(row as usize).ok_or(unsupported(inst, op, "an unknown data row"))?;
+                let data = view.datas.get(row as usize).ok_or(unsupported(
+                    inst,
+                    op,
+                    "an unknown data row",
+                ))?;
                 if data.align > MOST_DATA_ALIGN {
                     return Err(unsupported(inst, op, DATA_ALIGN_PAST));
                 }
@@ -1853,7 +2041,9 @@ impl Pass<'_, '_> {
                 }
                 self.st(X9, inst);
             }
-            Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect => self.call(inst, op, result, next)?,
+            Op::Call | Op::CallIndirect | Op::Invoke | Op::InvokeIndirect => {
+                self.call(inst, op, result, next)?
+            }
             Op::Jump => self.edge(o.target(), next)?,
             Op::Br => {
                 let cond = o.value();
@@ -1881,7 +2071,11 @@ impl Pass<'_, '_> {
                         // `b` leaves `x9` and `x11`, the scrutinee halves, as they are.
                         self.reach_point()?;
                         let &[a, b, c, d] = words else {
-                            return Err(unsupported(inst, op, "a 128-bit switch case of other than four words"));
+                            return Err(unsupported(
+                                inst,
+                                op,
+                                "a 128-bit switch case of other than four words",
+                            ));
                         };
                         let lo = u64::from(a) | (u64::from(b) << 32);
                         let hi = u64::from(c) | (u64::from(d) << 32);
@@ -1905,7 +2099,11 @@ impl Pass<'_, '_> {
                         self.put(enc::cmp_imm(X10, 0));
                         match to.args.is_empty() {
                             // `b.ne +8; b to` when `to` is placed more than 1 MiB back.
-                            true => self.branch_if(enc::b_cond(Cond::Eq, 0), enc::b_cond(Cond::Ne, 2), to.block.0),
+                            true => self.branch_if(
+                                enc::b_cond(Cond::Eq, 0),
+                                enc::b_cond(Cond::Ne, 2),
+                                to.block.0,
+                            ),
                             false => {
                                 let at = self.here();
                                 self.put(enc::b_cond(Cond::Ne, 0));
@@ -1922,7 +2120,8 @@ impl Pass<'_, '_> {
                         // A safe point between cases (pass/reach.rs): an island's fall-through
                         // `b` leaves `x9`, the scrutinee, as it is.
                         self.reach_point()?;
-                        let value = words.iter().rev().fold(0u64, |it, &word| (it << 32) | u64::from(word));
+                        let value =
+                            words.iter().rev().fold(0u64, |it, &word| (it << 32) | u64::from(word));
                         match value < 4096 {
                             true => self.put(enc::cmp_imm(X9, value as u32)),
                             false => {
@@ -1932,7 +2131,11 @@ impl Pass<'_, '_> {
                         }
                         match to.args.is_empty() {
                             // `b.ne +8; b to` when `to` is placed more than 1 MiB back.
-                            true => self.branch_if(enc::b_cond(Cond::Eq, 0), enc::b_cond(Cond::Ne, 2), to.block.0),
+                            true => self.branch_if(
+                                enc::b_cond(Cond::Eq, 0),
+                                enc::b_cond(Cond::Ne, 2),
+                                to.block.0,
+                            ),
                             false => {
                                 let at = self.here();
                                 self.put(enc::b_cond(Cond::Ne, 0));
@@ -1948,7 +2151,11 @@ impl Pass<'_, '_> {
                 let values = o.values();
                 let rets = self.sig.rets;
                 if values.len() != rets.len() {
-                    return Err(unsupported(inst, op, "a return of other than the signature's values"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a return of other than the signature's values",
+                    ));
                 }
                 let mut regs = Regs::new(self.isa.os);
                 for (index, (value, ret)) in values.iter().zip(rets).enumerate() {
@@ -1985,7 +2192,11 @@ impl Pass<'_, '_> {
             Op::Trap => {
                 let code = o.imm();
                 if code >= BRK_DIV_ZERO {
-                    return Err(unsupported(inst, op, "a trap code from 0xff00 up (the emitter's own `brk` codes)"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a trap code from 0xff00 up (the emitter's own `brk` codes)",
+                    ));
                 }
                 self.put(enc::brk(code));
             }
@@ -1999,7 +2210,9 @@ impl Pass<'_, '_> {
                     }
                 }
             }
-            Op::Param => return Err(unsupported(inst, op, "a parameter after a block's first instruction")),
+            Op::Param => {
+                return Err(unsupported(inst, op, "a parameter after a block's first instruction"));
+            }
             // A promise only allows UB, so it is dropped (as `Freeze`'s flags are).
             Op::Assume => {}
             Op::Vconst
@@ -2029,18 +2242,36 @@ impl Pass<'_, '_> {
             Op::Resume => self.resume(inst),
             Op::TailCall | Op::TailCallIndirect => self.tail_call(inst, op)?,
             Op::Asm => self.asm(inst, op)?,
-            Op::AsmBr => return Err(unsupported(inst, op, "an `asm!` block with `label` operands (`asm_br`)")),
+            Op::AsmBr => {
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "an `asm!` block with `label` operands (`asm_br`)",
+                ));
+            }
             // A coroutine body is split by `blaze_lir::coroutine::split` before any backend
             // (decision D73); its two outputs hold neither operation.
             Op::Suspend | Op::Cancelled => {
-                return Err(unsupported(inst, op, "a suspend reached the emitter: the coroutine pass did not run"));
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "a suspend reached the emitter: the coroutine pass did not run",
+                ));
             }
             Op::TargetIntrinsic => self.target_intrinsic(inst, op)?,
             Op::FrameAddress | Op::ReturnAddress | Op::StackPointer => {
-                return Err(unsupported(inst, op, "a machine register read (frame or return address, stack pointer)"));
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "a machine register read (frame or return address, stack pointer)",
+                ));
             }
             Op::DynAlloca | Op::StackSave | Op::StackRestore => {
-                return Err(unsupported(inst, op, "dynamic stack allocation on the CPU baseline emitter"));
+                return Err(unsupported(
+                    inst,
+                    op,
+                    "dynamic stack allocation on the CPU baseline emitter",
+                ));
             }
             Op::Memcmp => self.memcmp(inst, op)?,
             Op::AddrSpaceCast
@@ -2050,7 +2281,9 @@ impl Pass<'_, '_> {
             | Op::GpuDiscard
             | Op::GpuDeriv
             | Op::TexSample
-            | Op::RayQuery => return Err(unsupported(inst, op, "a GPU operation on the CPU baseline emitter")),
+            | Op::RayQuery => {
+                return Err(unsupported(inst, op, "a GPU operation on the CPU baseline emitter"));
+            }
         }
         Ok(())
     }
@@ -2083,7 +2316,9 @@ impl Pass<'_, '_> {
             Callee::Indirect(pointer) => self.ld_sp(X16, self.cell_of(pointer.index()) + area),
             // A tail call branches after the epilogue. Only a contiguous `blr` completes
             // an import call site, so the tail form must use a load site.
-            Callee::Import(place) if op == Op::TailCall => self.import_load(X16, RelocTo::Func(place)),
+            Callee::Import(place) if op == Op::TailCall => {
+                self.import_load(X16, RelocTo::Func(place))
+            }
             Callee::Import(place) => self.import_callee(RelocTo::Func(place)),
             Callee::Literal(literal, via) => {
                 self.put_to(enc::ldr_lit(X16, 0), Field::Imm19, Label::Literal(literal));
@@ -2099,7 +2334,13 @@ impl Pass<'_, '_> {
     /// zero-extended to 64 bits). An `sret` argument goes in x8; a `byval` one is copied into
     /// the frame first (a copy may itself call `memcpy`, so every copy is made before any
     /// argument register is loaded) and its copy's address passed.
-    fn call(&mut self, inst: usize, op: Op, result: Ty, next: Option<u32>) -> Result<(), EmitError> {
+    fn call(
+        &mut self,
+        inst: usize,
+        op: Op,
+        result: Ty,
+        next: Option<u32>,
+    ) -> Result<(), EmitError> {
         let view = self.view;
         let mut o = view.operands(inst);
         let callee = self.callee(inst, op, &mut o)?;
@@ -2118,7 +2359,7 @@ impl Pass<'_, '_> {
             return Err(unsupported(inst, op, "arguments other than the signature's parameters"));
         }
         // The copies, each at its alignment in this call's stretch of the frame.
-        let mut copies = {  alloc::vec::Vec::<u32>::new() };
+        let mut copies = { alloc::vec::Vec::<u32>::new() };
         let mut area = 0u32;
         for (arg, param) in args.iter().zip(sig.params) {
             if ParamKind::from_byte(param.kind) != Some(ParamKind::Byval) {
@@ -2126,7 +2367,9 @@ impl Pass<'_, '_> {
             }
             let (size, align) = byval_of(view, param).map_err(|why| unsupported(inst, op, why))?;
             let copy = byval_range(area, size, align)?;
-            {  copies.push(copy.start); }
+            {
+                copies.push(copy.start);
+            }
             self.byval_addr(X9, copy.start);
             self.ld(X10, arg);
             self.copy(X9, X10, u64::from(size));
@@ -2135,7 +2378,7 @@ impl Pass<'_, '_> {
         self.byval_most = self.byval_most.max(area);
         let mut regs = Regs::new(isa.os);
         let mut nsaa = stack::Nsaa::new(isa.os);
-        let mut stacked = {  alloc::vec::Vec::<stack::StackedArg>::new() };
+        let mut stacked = { alloc::vec::Vec::<stack::StackedArg>::new() };
         let mut copy = copies.as_slice().iter();
         for (arg, param) in args.iter().zip(sig.params) {
             let byval = match ParamKind::from_byte(param.kind) {
@@ -2154,18 +2397,28 @@ impl Pass<'_, '_> {
             };
             let Some(at) = regs.next(Ty(param.ty)) else {
                 // Past the registers: stored once the area is open (pass/stack.rs).
-                let slot = nsaa.place(Ty(param.ty)).ok_or(unsupported(inst, op, "a stacked argument that is not a scalar"))?;
+                let slot = nsaa.place(Ty(param.ty)).ok_or(unsupported(
+                    inst,
+                    op,
+                    "a stacked argument that is not a scalar",
+                ))?;
                 let sext = match Ext::from_byte(param.ext) == Some(Ext::Sext) && byval.is_none() {
                     true => self.width_of(inst, op, arg)?,
                     false => 0,
                 };
-                {  stacked.push(stack::StackedArg { value: arg, slot, sext, byval }); }
+                {
+                    stacked.push(stack::StackedArg { value: arg, slot, sext, byval });
+                }
                 continue;
             };
             match (byval, at) {
                 (Some(off), Loc::X(gpr)) => self.byval_addr(gpr, off),
                 (Some(_), Loc::Pair(_) | Loc::V(_, _)) => {
-                    return Err(unsupported(inst, op, "a `byval` pointer outside a general register"));
+                    return Err(unsupported(
+                        inst,
+                        op,
+                        "a `byval` pointer outside a general register",
+                    ));
                 }
                 (None, Loc::X(gpr)) => {
                     self.ld(gpr, arg);
@@ -2184,10 +2437,21 @@ impl Pass<'_, '_> {
         // has nothing between its words (pass/sites.rs, `import_callee`). While the area is
         // open every cell is `area` bytes higher above `sp`.
         let extra = match variadic {
-            true => args.0.get(sig.params.len()..).ok_or(unsupported(inst, op, "missing named call arguments"))?,
+            true => args.0.get(sig.params.len()..).ok_or(unsupported(
+                inst,
+                op,
+                "missing named call arguments",
+            ))?,
             false => &[],
         };
-        let area = self.place_varargs(inst, op, regs, blaze_lir::op::Values(extra), stacked.as_slice(), nsaa.end())?;
+        let area = self.place_varargs(
+            inst,
+            op,
+            regs,
+            blaze_lir::op::Values(extra),
+            stacked.as_slice(),
+            nsaa.end(),
+        )?;
         self.load_callee(op, callee, area);
         self.call_row(self.here(), blocks);
         self.put(enc::blr(X16));
@@ -2210,9 +2474,17 @@ impl Pass<'_, '_> {
             match regs.next(ty).ok_or(unsupported(inst, op, "a return past the registers"))? {
                 Loc::X(reg) => {
                     if sig.rets.len() > 1 && !self.is_pair(result) {
-                        return Err(unsupported(inst, op, "an integer return mixed with a non-integer return"));
+                        return Err(unsupported(
+                            inst,
+                            op,
+                            "an integer return mixed with a non-integer return",
+                        ));
                     }
-                    let width = self.width(ty).ok_or(unsupported(inst, op, "a return wider than 64 bits"))?;
+                    let width = self.width(ty).ok_or(unsupported(
+                        inst,
+                        op,
+                        "a return wider than 64 bits",
+                    ))?;
                     self.narrow(reg, width);
                     self.st_sp(reg, self.cell_of(inst) + off);
                     off += 8;
@@ -2223,12 +2495,18 @@ impl Pass<'_, '_> {
                 }
                 Loc::V(v, w) => {
                     if sig.rets.len() > 1 && frame::float_compound_bytes(view, result).is_none() {
-                        return Err(unsupported(inst, op, "a float return outside a homogeneous float aggregate"));
+                        return Err(unsupported(
+                            inst,
+                            op,
+                            "a float return outside a homogeneous float aggregate",
+                        ));
                     }
                     self.v_in_at(v, self.cell_of(inst) + off, w);
                     off += 8 * w.words();
                 }
-                Loc::Pair(_) => return Err(unsupported(inst, op, "an `i128` return beside another return")),
+                Loc::Pair(_) => {
+                    return Err(unsupported(inst, op, "an `i128` return beside another return"));
+                }
             }
         }
         if let Some((normal, _)) = blocks {
@@ -2263,15 +2541,23 @@ impl Pass<'_, '_> {
         }
         if carry != self.entry_carry
             || sig.rets.len() != self.sig.rets.len()
-            || !sig.rets.iter().zip(self.sig.rets).all(|(a, b)| a.ty == b.ty && a.kind == b.kind && a.ext == b.ext)
+            || !sig
+                .rets
+                .iter()
+                .zip(self.sig.rets)
+                .all(|(a, b)| a.ty == b.ty && a.kind == b.kind && a.ext == b.ext)
         {
-            return Err(unsupported(inst, op, "a tail call whose return signature differs from the caller"));
+            return Err(unsupported(
+                inst,
+                op,
+                "a tail call whose return signature differs from the caller",
+            ));
         }
         let mut regs = Regs::new(isa.os);
         let mut nsaa = stack::Nsaa::new(isa.os);
         let mut sret_arg: Option<Value> = None;
-        let mut reg_args = {  alloc::vec::Vec::<(Value, Loc, u32)>::with_capacity(args.len()) };
-        let mut stacked_args = {  alloc::vec::Vec::<stack::StackedArg>::new() };
+        let mut reg_args = { alloc::vec::Vec::<(Value, Loc, u32)>::with_capacity(args.len()) };
+        let mut stacked_args = { alloc::vec::Vec::<stack::StackedArg>::new() };
         for (arg, param) in args.iter().zip(sig.params) {
             match ParamKind::from_byte(param.kind) {
                 Some(ParamKind::Sret) => {
@@ -2280,7 +2566,9 @@ impl Pass<'_, '_> {
                 }
                 // A caller-owned copy dies when we pop this frame. Forwarding the
                 // source pointer instead would let the callee mutate the original.
-                Some(ParamKind::Byval) => return Err(unsupported(inst, op, "byval tail call argument")),
+                Some(ParamKind::Byval) => {
+                    return Err(unsupported(inst, op, "byval tail call argument"));
+                }
                 Some(ParamKind::Value) => {}
                 None => return Err(unsupported(inst, op, "an unknown parameter kind")),
             }
@@ -2290,12 +2578,21 @@ impl Pass<'_, '_> {
                 0
             };
             match regs.next(Ty(param.ty)) {
-                Some(at) => {  reg_args.push((arg, at, sext)); },
+                Some(at) => {
+                    reg_args.push((arg, at, sext));
+                }
                 None => {
                     let Some(slot) = nsaa.place(Ty(param.ty)) else {
                         return Err(unsupported(inst, op, "a stacked tail-call argument"));
                     };
-                    {  stacked_args.push(stack::StackedArg { value: arg, slot, sext, byval: None }); }
+                    {
+                        stacked_args.push(stack::StackedArg {
+                            value: arg,
+                            slot,
+                            sext,
+                            byval: None,
+                        });
+                    }
                 }
             }
         }
@@ -2311,7 +2608,9 @@ impl Pass<'_, '_> {
                 .checked_add(sarg.slot.at)
                 .ok_or(EmitError::TooLarge { what: "a stacked tail-call argument's offset" })?;
             let Ok(from) = i32::try_from(from_u32) else {
-                return Err(EmitError::TooLarge { what: "a stacked tail-call argument's offset exceeds i32" });
+                return Err(EmitError::TooLarge {
+                    what: "a stacked tail-call argument's offset exceeds i32",
+                });
             };
             let cell = self.cell_of(sarg.value.index());
             if sarg.slot.bytes == 16 {
@@ -2361,14 +2660,19 @@ impl Pass<'_, '_> {
     /// `rd = ` the address of byte `off` of the frame's stretch for `byval` copies, two `add`s
     /// patched once the stretch's place is known.
     fn byval_addr(&mut self, rd: Reg, off: u32) {
-        {  self.byval_fixes.push((self.here(), rd, off)); }
+        {
+            self.byval_fixes.push((self.here(), rd, off));
+        }
         self.put(enc::add_imm(rd, SP, 0, true));
         self.put(enc::add_imm(rd, rd, 0, false));
     }
 
     /// Bound the whole region before forming any of its 32-bit offsets.
     fn code_end(&self, extra: usize) -> Result<usize, EmitError> {
-        self.out.bytes.len().checked_add(extra)
+        self.out
+            .bytes
+            .len()
+            .checked_add(extra)
             .filter(|&end| end <= (u32::MAX as usize) / 2)
             .ok_or(EmitError::TooLarge { what: "the code (2 GiB)" })
     }
@@ -2394,7 +2698,11 @@ impl Pass<'_, '_> {
             return self.finish_record();
         }
         self.pad_to(8);
-        let pool_bytes = self.out.fixups.len().checked_add(self.words.len())
+        let pool_bytes = self
+            .out
+            .fixups
+            .len()
+            .checked_add(self.words.len())
             .and_then(|len| len.checked_mul(8))
             .ok_or(EmitError::TooLarge { what: "the literal pool" })?;
         let pool_end = self.code_end(pool_bytes)?;
@@ -2414,31 +2722,48 @@ impl Pass<'_, '_> {
         }
         self.out.bytes.resize(pool_end, 0);
         // Data rows, then the rows their relocations reach (the list grows as it is walked).
-        let mut data_at = {  alloc::vec::Vec::with_capacity(self.placed.len()) };
+        let mut data_at = { alloc::vec::Vec::with_capacity(self.placed.len()) };
         // (word, index of the data row it reaches, addend), resolved once every row is placed.
-        let mut inner = {  alloc::vec::Vec::<(u32, u32, i64)>::new() };
+        let mut inner = { alloc::vec::Vec::<(u32, u32, i64)>::new() };
         let mut at = 0;
         while let Some(&row) = self.placed.get(at) {
-            let rec = self.view.datas.get(row as usize).ok_or(EmitError::Data { row, why: "an unknown placed row" })?;
+            let rec = self
+                .view
+                .datas
+                .get(row as usize)
+                .ok_or(EmitError::Data { row, why: "an unknown placed row" })?;
             if rec.align > MOST_DATA_ALIGN {
                 return Err(EmitError::Data { row, why: DATA_ALIGN_PAST });
             }
             self.pad_to(8usize.max(1 << rec.align));
             self.code_end(rec.bytes_len as usize)?;
             let start = self.here();
-            {  data_at.push(start); }
+            {
+                data_at.push(start);
+            }
             self.out.bytes.extend_from_slice(self.view.data_bytes_of(DataId(row)));
             for p in self.view.data_positions_of(DataId(row)) {
                 if u64::from(p.offset) + 4 > u64::from(rec.bytes_len) {
-                    return Err(EmitError::Data { row, why: "a source position past its row's end" });
+                    return Err(EmitError::Data {
+                        row,
+                        why: "a source position past its row's end",
+                    });
                 }
                 let Some(field) = blaze_lir::PositionField::from_word(p.field) else {
-                    return Err(EmitError::Data { row, why: "a source position of no known field" });
+                    return Err(EmitError::Data {
+                        row,
+                        why: "a source position of no known field",
+                    });
                 };
                 let at = start + p.offset;
                 // Placement writes the field: the code's bytes there are zero whatever the row held.
                 self.set(at, 0)?;
-                self.out.positions.push(PositionFix { at, item: p.item_key(), site: p.site, field });
+                self.out.positions.push(PositionFix {
+                    at,
+                    item: p.item_key(),
+                    site: p.site,
+                    field,
+                });
             }
             for r in self.view.data_relocs_of(DataId(row)) {
                 if u64::from(r.offset) + 8 > u64::from(rec.bytes_len) {
@@ -2451,7 +2776,9 @@ impl Pass<'_, '_> {
                     Some(RefKind::Vtable) => RelocTo::Vtable(target.place),
                     Some(RefKind::Data) => {
                         let index = self.place_data(target.place)?;
-                        {  inner.push((word, index, r.addend)); }
+                        {
+                            inner.push((word, index, r.addend));
+                        }
                         continue;
                     }
                     Some(RefKind::Func) => match self.via.get(target.place as usize) {
@@ -2461,7 +2788,10 @@ impl Pass<'_, '_> {
                         None => return Err(EmitError::NoVia { place: target.place }),
                     },
                     Some(RefKind::Tls) | None => {
-                        return Err(EmitError::Data { row, why: "the address of a thread-local in data (it differs per thread)" });
+                        return Err(EmitError::Data {
+                            row,
+                            why: "the address of a thread-local in data (it differs per thread)",
+                        });
                     }
                 };
                 self.out.relocs.push(Reloc { at: word, to, addend: r.addend });
@@ -2469,7 +2799,9 @@ impl Pass<'_, '_> {
             at += 1;
         }
         for &(word, index, addend) in inner.as_slice().iter() {
-            let &offset = data_at.as_slice().get(index as usize)
+            let &offset = data_at
+                .as_slice()
+                .get(index as usize)
                 .ok_or(EmitError::TooLarge { what: "an unknown data relocation target" })?;
             self.out.relocs.push(Reloc { at: word, to: RelocTo::Code(offset), addend });
         }
@@ -2480,15 +2812,21 @@ impl Pass<'_, '_> {
     /// from `literals_at` and `words_at`, data row `i` of the placed at `data_at[i]` (the record
     /// form has no literal word and patches none). The frame's size was written by
     /// `place_frame`, first in `finish`.
-    fn settle(&mut self, literals_at: u32, words_at: u32, data_at: &[u32]) -> Result<(), EmitError> {
-        let too_far = || EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
+    fn settle(
+        &mut self,
+        literals_at: u32,
+        words_at: u32,
+        data_at: &[u32],
+    ) -> Result<(), EmitError> {
+        let too_far =
+            || EmitError::TooLarge { what: "a branch or PC-relative reference past its reach" };
         self.code_end(0)?;
-        let patches = {
-            core::mem::replace(&mut self.patches, alloc::vec::Vec::new())
-        };
+        let patches = { core::mem::replace(&mut self.patches, alloc::vec::Vec::new()) };
         for patch in patches.as_slice().iter() {
             let to = match patch.to {
-                Label::Block(block) => *self.block_at.get(block as usize).filter(|&&at| at != NONE).ok_or(too_far())?,
+                Label::Block(block) => {
+                    *self.block_at.get(block as usize).filter(|&&at| at != NONE).ok_or(too_far())?
+                }
                 Label::Literal(index) => literals_at + 8 * index,
                 Label::Data(index) => *data_at.get(index as usize).ok_or(too_far())?,
                 Label::Word(index) => words_at + 8 * index,
@@ -2496,7 +2834,8 @@ impl Pass<'_, '_> {
             };
             if patch.field == Field::Far32 {
                 // The far own-data form: its two offset words after the `adr` (pass/reach.rs).
-                let (lo, hi) = enc::far32_words(i64::from(to) - i64::from(patch.at)).ok_or(too_far())?;
+                let (lo, hi) =
+                    enc::far32_words(i64::from(to) - i64::from(patch.at)).ok_or(too_far())?;
                 self.set(patch.at + 4, lo)?;
                 self.set(patch.at + 8, hi)?;
                 continue;
@@ -2528,7 +2867,12 @@ const fn mask(width: u32) -> u64 {
 mod tests {
     use crate::test_support::{must_ok, must_ok_msg};
 
-    fn assert_zeroed_before_load(view: super::View<'_>, inst: usize, reg: super::Reg, bytes: &[u8]) {
+    fn assert_zeroed_before_load(
+        view: super::View<'_>,
+        inst: usize,
+        reg: super::Reg,
+        bytes: &[u8],
+    ) {
         use super::{SP, Size, ZR, enc, frame};
 
         let cells = must_ok(frame::layout_cells(view));
@@ -2578,7 +2922,11 @@ mod tests {
         });
         let code = must_ok(crate::tests::emitted(func.view(), &[]));
         assert_zeroed_before_load(func.view(), 1, X10, &code.bytes);
-        assert!(code.bytes.chunks_exact(4).any(|word| word == enc::mul(enc::X13, X10, X11).to_le_bytes()));
+        assert!(
+            code.bytes
+                .chunks_exact(4)
+                .any(|word| word == enc::mul(enc::X13, X10, X11).to_le_bytes())
+        );
     }
 
     #[test]
@@ -2652,13 +3000,20 @@ mod tests {
         let code = must_ok(crate::tests::emitted(func.view(), &[Via::Address; 2]));
         assert!(code.fixups.iter().map(|f| f.place).eq([1, 0]));
         assert!(code.relocs.iter().map(|r| r.to).eq([
-            RelocTo::Static(1), RelocTo::Vtable(1), RelocTo::Static(0), RelocTo::Vtable(0),
+            RelocTo::Static(1),
+            RelocTo::Vtable(1),
+            RelocTo::Static(0),
+            RelocTo::Vtable(0),
         ]));
     }
 
     #[test]
     fn back_edge_reads_both_sources_before_overwriting_either() {
-        use super::{Block, Flags, IntCond, Ty, enc::{self, SP, Size, X9}, frame};
+        use super::{
+            Block, Flags, IntCond, Ty,
+            enc::{self, SP, Size, X9},
+            frame,
+        };
         use blaze_lir::func::BlockKind;
 
         let func = crate::tests::one(&[Ty::I64, Ty::I64], Ty::I64, |b, args| {
@@ -2682,8 +3037,14 @@ mod tests {
         let load = |i| enc::ldr(Size::X, X9, SP, i);
         let store = |i| enc::str(Size::X, X9, SP, i);
         let moves = [
-            load(y), store(tmp), load(x), store(tmp + 1),
-            load(tmp), store(x), load(tmp + 1), store(y),
+            load(y),
+            store(tmp),
+            load(x),
+            store(tmp + 1),
+            load(tmp),
+            store(x),
+            load(tmp + 1),
+            store(y),
         ];
         let code = must_ok(crate::tests::emitted(view, &[]));
         assert!(code.bytes.windows(4 * moves.len()).step_by(4).any(|window| {
@@ -2694,8 +3055,12 @@ mod tests {
     #[test]
     fn x7_padding_keeps_both_pair_words_and_tail_on_the_stack() {
         use super::{Conv, Flags, Loc, RefKind, Regs, Ty, Via, stack};
+        use crate::{
+            Isa, Os,
+            enc::{self, FP, SP, Size, X9},
+            tests,
+        };
         use blaze_lir::builder::{Param, Variadic};
-        use crate::{Isa, Os, enc::{self, FP, SP, Size, X9}, tests};
 
         // Forward the lowered C signature so one body exercises entry and call placement.
         // a0..a6, the explicit x7 pad, Pair.a, Pair.b, tail.
@@ -2714,19 +3079,26 @@ mod tests {
             assert_eq!(regs.next(params[7]), Some(Loc::X(7)));
 
             let via = &[Via::Address];
-            let code = must_ok_msg(if os == tests::HOST_OS {
-                tests::emitted(func.view(), via)
-            } else {
-                tests::emitted_for(func.view(), via, Isa { os, ..tests::ISA })
-            }, "emit the padded pair forwarder");
-            let words = code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+            let code = must_ok_msg(
+                if os == tests::HOST_OS {
+                    tests::emitted(func.view(), via)
+                } else {
+                    tests::emitted_for(func.view(), via, Isa { os, ..tests::ISA })
+                },
+                "emit the padded pair forwarder",
+            );
+            let words =
+                code.bytes.chunks_exact(4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
             let mut incoming = words.clone();
             let mut outgoing = words.clone();
             // Three slots round up to 32 bytes, possibly reserved as a paired pad and a 16-byte subtraction.
             let paired_pad = words.clone().any(|w| w == enc::stp_pre(31, 31, SP, -16));
             let sub_16 = words.clone().any(|w| w == enc::sub_imm(SP, SP, 16, false));
-            assert!(words.clone().any(|w| w == enc::sub_imm(SP, SP, 32, false)) || (paired_pad && sub_16),
-                "{os:?}: the outgoing call area must reserve 32 bytes");
+            assert!(
+                words.clone().any(|w| w == enc::sub_imm(SP, SP, 32, false))
+                    || (paired_pad && sub_16),
+                "{os:?}: the outgoing call area must reserve 32 bytes"
+            );
             for (ty, at) in params[8..].iter().zip([0, 8, 16]) {
                 assert_eq!(regs.next(*ty), None);
                 assert_eq!(nsaa.place(*ty), Some(stack::Stacked { at, bytes: 8 }));
@@ -2740,7 +3112,10 @@ mod tests {
     #[test]
     fn blaze_result_forwards_carry_without_copying_the_cold_payload() {
         use super::{Cond, Conv, FP, Flags, LR, RefKind, SP, Ty, Via, X9, X16, enc};
-        use blaze_lir::{BlockKind, Builder, Full, builder::{Param, Variadic}};
+        use blaze_lir::{
+            BlockKind, Builder, Full,
+            builder::{Param, Variadic},
+        };
 
         let tag = Param::of(Ty::I1);
         let pair = [Param::of(Ty::I32), tag];

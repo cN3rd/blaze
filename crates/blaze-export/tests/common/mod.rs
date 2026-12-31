@@ -8,7 +8,7 @@ pub(crate) type TestGuard<T> = T;
 
 pub(crate) type TestBytes = Vec<u8>;
 
-pub(crate) fn guard_bytes( bytes: Vec<u8>) -> TestBytes {
+pub(crate) fn guard_bytes(bytes: Vec<u8>) -> TestBytes {
     bytes
 }
 

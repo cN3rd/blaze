@@ -23,19 +23,26 @@
 //! header, ELF's first load), which the loader slides as a whole. The layout's bytes depend on
 //! nothing but its input: no map order, no machine.
 
-use blaze_code::a64::{self, ADRP, B_OR_BL, BLR, BR_X16, LDR64, NOP, add_lo12, adrp, expect, ldr_lo12, read32, write32};
+use alloc::vec::Vec as CapVec;
+use blaze_code::a64::{
+    self, ADRP, B_OR_BL, BLR, BR_X16, LDR64, NOP, add_lo12, adrp, expect, ldr_lo12, read32, write32,
+};
 use blaze_code::image::ImageError;
 use blaze_code::place::PlaceError;
 use blaze_code::record::{OWN_CODE, OWN_RELRO, Space, Symbol, Target, Word};
-use blaze_code::tls::{CAP as TLS_CAP, DESC_VARS, ROW_BYTES as TLS_ROW_BYTES, ROW_INIT, descriptor as tls_descriptor, var_row as tls_var_row};
+use blaze_code::tls::{
+    CAP as TLS_CAP, DESC_VARS, ROW_BYTES as TLS_ROW_BYTES, ROW_INIT, descriptor as tls_descriptor,
+    var_row as tls_var_row,
+};
 use blaze_ids::Hasher;
-use alloc::vec::Vec as CapVec;
 use blaze_tier::record::stencil::{StencilDigest, stencil_digest};
 use blaze_tier::record::{RecordView, Reloc, RelocKind, calls, page_offset};
 
 use crate::error::{ExportError, aligned};
 use crate::icf::{self, DataDedupPlan, IcfStats};
-use crate::input::{Data, DataPlace, InitStatic, Platform, Profile, RecordsProgramIn, SectionStatic, Tier};
+use crate::input::{
+    Data, DataPlace, InitStatic, Platform, Profile, RecordsProgramIn, SectionStatic, Tier,
+};
 use crate::par::{
     ExportLinkTimes, ExportRunner, SequentialExportRunner, alloc_zeroed, extend_zeros,
     parallel_prefix_sum_u64, parallel_prefix_sum_usize, resize_zero, usize_to_u64,
@@ -133,7 +140,10 @@ pub struct PlacedSection<'r> {
 ///   comma-separated section type/attributes (e.g. `"__DATA,__linkme,regular,no_dead_strip"`),
 ///   validating that both `<SEG>` and `<SEC>` are non-empty and fit Mach-O's 16-byte fields.
 /// - On ELF (`Platform::LinuxArm64`), returns `("", raw)` after validating non-empty, NUL-free.
-pub fn parse_link_section<'r>(platform: Platform, raw: &'r str) -> Result<(&'r str, &'r str), &'static str> {
+pub fn parse_link_section<'r>(
+    platform: Platform,
+    raw: &'r str,
+) -> Result<(&'r str, &'r str), &'static str> {
     if raw.is_empty() || raw.as_bytes().contains(&0) {
         return Err("section name is empty or contains a NUL byte");
     }
@@ -231,9 +241,8 @@ pub struct IncrementalLayoutConfig {
 }
 
 impl IncrementalLayoutConfig {
-    pub const COMPACT: Self = Self {
-        enabled: false, min_slot_cap: 0, overflow_pool_bytes: 0, fixed_padding: None,
-    };
+    pub const COMPACT: Self =
+        Self { enabled: false, min_slot_cap: 0, overflow_pool_bytes: 0, fixed_padding: None };
     pub const PADDED: Self = Self { enabled: true, min_slot_cap: 64, ..Self::COMPACT };
 
     /// One independently replaceable slot per function, without a pool or local GOT.
@@ -259,10 +268,12 @@ impl IncrementalLayoutConfig {
             None if self.enabled => pow2_capacity(len, self.min_slot_cap),
             None => return len,
         };
-        capacity.and_then(|n| {
-            let need = if self.enabled { n.max(STUB_LEN) } else { n };
-            aligned(need, self.slot_alignment(record))
-        }).unwrap_or(u64::MAX)
+        capacity
+            .and_then(|n| {
+                let need = if self.enabled { n.max(STUB_LEN) } else { n };
+                aligned(need, self.slot_alignment(record))
+            })
+            .unwrap_or(u64::MAX)
     }
 
     // An empty independent body still needs a distinct address. Keep the gap
@@ -346,11 +357,7 @@ impl Laid<'_> {
     /// Byte length of `__text` (whether materialized in `self.text` or deferred to direct-write).
     #[inline]
     pub(crate) fn text_len_bytes(&self) -> u64 {
-        if self.text.is_empty() {
-            self.deferred_text_len
-        } else {
-            usize_to_u64(self.text.len())
-        }
+        if self.text.is_empty() { self.deferred_text_len } else { usize_to_u64(self.text.len()) }
     }
 
     /// The end of the code.
@@ -388,8 +395,13 @@ impl Laid<'_> {
             Synthetic::DylibHeader => is_dylib.then_some(0),
             Synthetic::OtherHeader { kind } => (!is_dylib && kind == "an executable").then_some(0),
             Synthetic::Section { segment, section, end } => {
-                if let (Ok(seg), Ok(sec)) = (core::str::from_utf8(segment), core::str::from_utf8(section)) {
-                    if let Ok(idx) = self.placed_sections.binary_search_by(|p| (p.segment, p.section).cmp(&(seg, sec))) {
+                if let (Ok(seg), Ok(sec)) =
+                    (core::str::from_utf8(segment), core::str::from_utf8(section))
+                {
+                    if let Ok(idx) = self
+                        .placed_sections
+                        .binary_search_by(|p| (p.segment, p.section).cmp(&(seg, sec)))
+                    {
                         if let Some(p) = self.placed_sections.get(idx) {
                             return if end { p.at.checked_add(p.len) } else { Some(p.at) };
                         }
@@ -397,24 +409,36 @@ impl Laid<'_> {
                     if platform == Platform::MacosArm64 {
                         let builtin = match (seg, sec) {
                             ("__TEXT", "__text") => Some((self.text_at, self.text_end())),
-                            ("__DATA_CONST", "__got") if !self.imports.is_empty() => {
-                                Some((self.got_at, self.got_at.checked_add(8 * usize_to_u64(self.imports.len()))?))
+                            ("__DATA_CONST", "__got") if !self.imports.is_empty() => Some((
+                                self.got_at,
+                                self.got_at.checked_add(8 * usize_to_u64(self.imports.len()))?,
+                            )),
+                            ("__DATA_CONST", "__mod_init_func") => {
+                                self.inits.and_then(|(at, len)| Some((at, at.checked_add(len)?)))
                             }
-                            ("__DATA_CONST", "__mod_init_func") => self.inits.and_then(|(at, len)| Some((at, at.checked_add(len)?))),
                             ("__DATA_CONST", "__const") => {
                                 let got_end = if self.fn_got_count > 0 {
-                                    self.fn_got_at.checked_add(usize_to_u64(self.fn_got_count).checked_mul(8)?)?
+                                    self.fn_got_at.checked_add(
+                                        usize_to_u64(self.fn_got_count).checked_mul(8)?,
+                                    )?
                                 } else {
-                                    self.got_at.checked_add(usize_to_u64(self.imports.len()).checked_mul(8)?)?
+                                    self.got_at.checked_add(
+                                        usize_to_u64(self.imports.len()).checked_mul(8)?,
+                                    )?
                                 };
-                                let cursor = self.inits.map_or(Some(got_end), |(at, len)| at.checked_add(len))?;
+                                let cursor = self
+                                    .inits
+                                    .map_or(Some(got_end), |(at, len)| at.checked_add(len))?;
                                 let start = aligned(cursor, 16)?;
-                                (self.regular_const_end > start).then_some((start, self.regular_const_end))
+                                (self.regular_const_end > start)
+                                    .then_some((start, self.regular_const_end))
                             }
                             ("__DATA", "__data") if self.regular_data_end > self.data_at => {
                                 Some((self.data_at, self.regular_data_end))
                             }
-                            ("__DATA", "__bss") if self.zero_len > 0 => Some((self.zero_at, self.zero_at.checked_add(self.zero_len)?)),
+                            ("__DATA", "__bss") if self.zero_len > 0 => {
+                                Some((self.zero_at, self.zero_at.checked_add(self.zero_len)?))
+                            }
                             _ => None,
                         };
                         if let Some((lo, hi)) = builtin {
@@ -431,7 +455,9 @@ impl Laid<'_> {
                 let (lo, hi) = match segment {
                     b"__TEXT" => (0, self.const_at),
                     b"__DATA_CONST" if !self.konst.is_empty() => (self.const_at, self.const_end()),
-                    b"__DATA" if !self.data.is_empty() || self.zero_len > 0 => (self.data_at, self.zero_at.checked_add(self.zero_len)?),
+                    b"__DATA" if !self.data.is_empty() || self.zero_len > 0 => {
+                        (self.data_at, self.zero_at.checked_add(self.zero_len)?)
+                    }
                     _ => return None,
                 };
                 Some(if end { hi } else { lo })
@@ -471,7 +497,11 @@ fn call_triple(r: &RecordView<'_>, k: usize) -> bool {
     let code = r.code();
     let page = r.reloc(k);
     let Some(off) = (k + 1 < r.relocs()).then(|| r.reloc(k + 1)) else { return false };
-    if off.kind != RelocKind::GotPageOff12 || off.in_relro || Some(off.at) != page.at.checked_add(4) || off.target != page.target {
+    if off.kind != RelocKind::GotPageOff12
+        || off.in_relro
+        || Some(off.at) != page.at.checked_add(4)
+        || off.target != page.target
+    {
         return false;
     }
     let rd = read32(code, u64::from(page.at)) & 0x1F;
@@ -500,24 +530,35 @@ fn x64_is_got_branch(code: &[u8], at: u32) -> bool {
 /// Computes `to + addend - pc` as a signed 32-bit x86-64 PC-relative displacement.
 fn x64_disp32(pc: u64, to: u64, addend: i64, symbol: Symbol) -> Result<u32, ExportError> {
     let delta = i128::from(to) + i128::from(addend) - i128::from(pc);
-    i32::try_from(delta)
-        .map(|value| u32::from_le_bytes(value.to_le_bytes()))
-        .map_err(|cause| ExportError::Displacement { cause, symbol, at: pc, what: "x86-64 pc32 (±2 GiB)" })
+    i32::try_from(delta).map(|value| u32::from_le_bytes(value.to_le_bytes())).map_err(|cause| {
+        ExportError::Displacement { cause, symbol, at: pc, what: "x86-64 pc32 (±2 GiB)" }
+    })
 }
 
 pub(crate) fn emit_got_stub(
-    bytes: &mut [u8], offset: u64, at: u64, got: u64, symbol: Symbol, x86: bool,
+    bytes: &mut [u8],
+    offset: u64,
+    at: u64,
+    got: u64,
+    symbol: Symbol,
+    x86: bool,
 ) -> Result<(), ExportError> {
     if !x86 && (at % 4 != 0 || got % 8 != 0) {
-        return Err(ExportError::Patch(ImageError::OutOfReach { symbol, at, what: "unaligned ARM64 GOT stub or word" }));
+        return Err(ExportError::Patch(ImageError::OutOfReach {
+            symbol,
+            at,
+            what: "unaligned ARM64 GOT stub or word",
+        }));
     }
     let len = if x86 { 6 } else { 12 };
     let start = usize::try_from(offset).ok();
-    let slot = start.and_then(|start| bytes.get_mut(start..start.checked_add(len)?))
+    let slot = start
+        .and_then(|start| bytes.get_mut(start..start.checked_add(len)?))
         .ok_or(ExportError::TooLarge { what: "GOT stub", len: offset })?;
     if x86 {
         let disp = x64_disp32(at, got, -6, symbol)?;
-        slot.get_mut(..2).ok_or(ExportError::TooLarge { what: "GOT stub opcode", len: offset })?
+        slot.get_mut(..2)
+            .ok_or(ExportError::TooLarge { what: "GOT stub opcode", len: offset })?
             .copy_from_slice(&[0xFF, 0x25]);
         write32(slot, 2, disp);
     } else {
@@ -544,9 +585,10 @@ fn branch(inst: u32, pc: u64, to: u64, symbol: Symbol) -> Result<u32, ExportErro
             cause: a64::OutOfReach { what: "b/bl (128 MiB)", from: pc, to },
         }));
     }
-    let shifted = i32::try_from(delta >> 2)
-        .map(|value| u32::from_le_bytes(value.to_le_bytes()))
-        .map_err(|cause| ExportError::Displacement { cause, symbol, at: pc, what: "b/bl (128 MiB)" })?;
+    let shifted =
+        i32::try_from(delta >> 2).map(|value| u32::from_le_bytes(value.to_le_bytes())).map_err(
+            |cause| ExportError::Displacement { cause, symbol, at: pc, what: "b/bl (128 MiB)" },
+        )?;
     Ok((inst & 0xFC00_0000) | (shifted & 0x03FF_FFFF))
 }
 
@@ -569,7 +611,8 @@ fn find_veneer(veneers: &[PlacedVeneer], pc: u64, target_addr: u64) -> Option<u6
     // All A64 veneers are aligned. Only the two neighbors of pc can win.
     let i = veneers.partition_point(|v| (v.target_addr, v.at) < (target_addr, pc));
     let left = i.checked_sub(1).and_then(|j| veneers.get(j));
-    left.into_iter().chain(veneers.get(i))
+    left.into_iter()
+        .chain(veneers.get(i))
         .filter(|v| v.target_addr == target_addr && branch_in_reach(pc, v.at))
         .min_by_key(|v| v.at.abs_diff(pc))
         .map(|v| v.at)
@@ -578,7 +621,12 @@ fn find_veneer(veneers: &[PlacedVeneer], pc: u64, target_addr: u64) -> Option<u6
 /// Finds a synthesized veneer in `veneers` (sorted ascending by `(target_addr, at)`) targeting
 /// `target_addr` within x86-64 `Pc32` (`±2 GiB`) reach of `pc`, choosing the nearest reachable one.
 #[inline]
-fn find_veneer_x64(veneers: &[PlacedVeneer], pc: u64, addend: i64, target_addr: u64) -> Option<u64> {
+fn find_veneer_x64(
+    veneers: &[PlacedVeneer],
+    pc: u64,
+    addend: i64,
+    target_addr: u64,
+) -> Option<u64> {
     if veneers.is_empty() {
         return None;
     }
@@ -646,8 +694,10 @@ impl Member<'_> {
 
     fn relro_alignment(&self) -> Result<u64, ExportError> {
         let shift = u32::from(self.record.relro_align());
-        1u64.checked_shl(shift).map(|align| align.max(16))
-            .ok_or(ExportError::TooLarge { what: "RELRO alignment exponent", len: u64::from(shift) })
+        1u64.checked_shl(shift).map(|align| align.max(16)).ok_or(ExportError::TooLarge {
+            what: "RELRO alignment exponent",
+            len: u64::from(shift),
+        })
     }
     #[inline]
     fn relro(&self) -> &[u8] {
@@ -688,7 +738,10 @@ impl Member<'_> {
                 RelocKind::Page21 => true,
                 RelocKind::Pc32 => !x64_is_pc32_branch(code, reloc.at),
                 RelocKind::GotPc32 => !x64_is_got_branch(code, reloc.at),
-                RelocKind::Branch26 | RelocKind::PageOff12 { .. } | RelocKind::GotPage21 | RelocKind::Abs64 => false,
+                RelocKind::Branch26
+                | RelocKind::PageOff12 { .. }
+                | RelocKind::GotPage21
+                | RelocKind::Abs64 => false,
             };
             if is_load {
                 if let Some(t) = named(&r, reloc.target).filter(|t| t.space == Space::Func) {
@@ -732,10 +785,15 @@ pub fn for_each_direct_call(r: RecordView<'_>, mut f: impl FnMut(Target)) {
             RelocKind::GotPageOff12 => calls(code, reloc.at),
             RelocKind::Pc32 => x64_is_pc32_branch(code, reloc.at),
             RelocKind::GotPc32 => x64_is_got_branch(code, reloc.at),
-            RelocKind::Page21 | RelocKind::PageOff12 { .. } | RelocKind::GotPage21 | RelocKind::Abs64 => false,
+            RelocKind::Page21
+            | RelocKind::PageOff12 { .. }
+            | RelocKind::GotPage21
+            | RelocKind::Abs64 => false,
         };
         if is_call {
-            if let Some(t) = named(&r, reloc.target).filter(|t| t.space == Space::Func || t.space.is_outside()) {
+            if let Some(t) =
+                named(&r, reloc.target).filter(|t| t.space == Space::Func || t.space.is_outside())
+            {
                 f(t);
             }
         }
@@ -743,13 +801,21 @@ pub fn for_each_direct_call(r: RecordView<'_>, mut f: impl FnMut(Target)) {
 }
 
 /// Finds `symbol` in `members` through `by_symbol` (member indices sorted by symbol).
-pub(crate) fn find_member(members: &[Member<'_>], by_symbol: &[u32], symbol: Symbol) -> Option<usize> {
-    let pos = by_symbol.binary_search_by_key(&Some(symbol), |&i| members.get(to_idx(i)).map(|row| row.symbol)).ok()?;
+pub(crate) fn find_member(
+    members: &[Member<'_>],
+    by_symbol: &[u32],
+    symbol: Symbol,
+) -> Option<usize> {
+    let pos = by_symbol
+        .binary_search_by_key(&Some(symbol), |&i| members.get(to_idx(i)).map(|row| row.symbol))
+        .ok()?;
     by_symbol.get(pos).copied().map(to_idx)
 }
 
 fn find_data(data: &[Data<'_>], by_target: &[u32], target: Target) -> Option<usize> {
-    let pos = by_target.binary_search_by_key(&Some(target), |&i| data.get(to_idx(i)).map(|row| row.target)).ok()?;
+    let pos = by_target
+        .binary_search_by_key(&Some(target), |&i| data.get(to_idx(i)).map(|row| row.target))
+        .ok()?;
     by_target.get(pos).copied().map(to_idx)
 }
 
@@ -812,7 +878,8 @@ impl<'a, 'r> InitPlan<'a, 'r> {
             }
         }
         #[cfg(feature = "native")]
-        let native_inits_len = program.natives
+        let native_inits_len = program
+            .natives
             .and_then(|image| image.region(blaze_native::image::Region::Inits))
             .map_or(0, |region| region.len);
         #[cfg(not(feature = "native"))]
@@ -840,7 +907,11 @@ impl<'a, 'r> InitPlan<'a, 'r> {
     pub(crate) fn native_tail_len(&self) -> u64 {
         match self.platform {
             Platform::LinuxArm64 | Platform::LinuxX86_64 => {
-                if self.has_rust_inits() { self.native_inits_len } else { 0 }
+                if self.has_rust_inits() {
+                    self.native_inits_len
+                } else {
+                    0
+                }
             }
             Platform::MacosArm64 | Platform::WindowsArm64 | Platform::WindowsX86_64 => 0,
         }
@@ -856,7 +927,12 @@ impl<'a, 'r> InitPlan<'a, 'r> {
 fn rebase_target_i128(from: Symbol, at: u64, target: i128, end: u64) -> Result<FixTo, ExportError> {
     // `<=`: a pointer one past a region's last byte (a slice's end) is an address too.
     if target >= 0 && target <= i128::from(end) {
-        let target = u64::try_from(target).map_err(|cause| ExportError::FunctionOffset { symbol: from, at, what: "word target", cause })?;
+        let target = u64::try_from(target).map_err(|cause| ExportError::FunctionOffset {
+            symbol: from,
+            at,
+            what: "word target",
+            cause,
+        })?;
         Ok(FixTo::Rebase { target })
     } else {
         Err(ExportError::WordOutside { from, at })
@@ -903,7 +979,12 @@ impl ConstAndData<'_> {
 
     /// Writes an 8-byte little-endian value directly into `konst` at image offset `at` (for
     /// relro words naming a `Space::Tls` index, which is an integer rather than a pointer).
-    pub(crate) fn write_const_word(&mut self, from: Symbol, at: u64, value: u64) -> Result<(), ExportError> {
+    pub(crate) fn write_const_word(
+        &mut self,
+        from: Symbol,
+        at: u64,
+        value: u64,
+    ) -> Result<(), ExportError> {
         let Some(rel) = at.checked_sub(self.const_at).and_then(|o| usize::try_from(o).ok()) else {
             return Err(ExportError::WordOutside { from, at });
         };
@@ -933,7 +1014,6 @@ struct DatumSections<'r> {
     total_inits_bytes: u64,
 }
 
-
 fn plan_datum_sections<'r>(
     data: &[Data<'r>],
     by_target: &[u32],
@@ -943,8 +1023,9 @@ fn plan_datum_sections<'r>(
     // `.init_array.<N>` priority, then unsuffixed `.init_array` / `__mod_init_func`, tie-broken
     // by symbol for byte-exact determinism).
     let mut is_init = CapVec::from_iter(core::iter::repeat_n(false, data.len()));
-    let mut sorted_inits = crate::error::reserved(init_plan.statics.len())
-        .map_err(|cause| ExportError::Allocation { what: "initializer indices", cause: cause.into() })?;
+    let mut sorted_inits = crate::error::reserved(init_plan.statics.len()).map_err(|cause| {
+        ExportError::Allocation { what: "initializer indices", cause: cause.into() }
+    })?;
     let mut rust_inits_bytes = 0u64;
     if !init_plan.statics.is_empty() {
         let mut raw_inits = crate::error::copied(init_plan.statics)
@@ -970,31 +1051,47 @@ fn plan_datum_sections<'r>(
                 return Err(ExportError::InitNotPlaced { symbol: init.symbol });
             };
             if matches!(datum.place, DataPlace::Zeroed { .. }) {
-                return Err(ExportError::InitBadDatum { symbol: init.symbol, why: "zeroed initializer static has no function pointers" });
+                return Err(ExportError::InitBadDatum {
+                    symbol: init.symbol,
+                    why: "zeroed initializer static has no function pointers",
+                });
             }
             if datum.bytes.is_empty() || datum.bytes.len() % 8 != 0 {
-                return Err(ExportError::InitBadDatum { symbol: init.symbol, why: "initializer static length must be a non-zero multiple of 8 bytes" });
+                return Err(ExportError::InitBadDatum {
+                    symbol: init.symbol,
+                    why: "initializer static length must be a non-zero multiple of 8 bytes",
+                });
             }
-            let d_u32 = u32::try_from(d).map_err(|cause| ExportError::Integer { cause, what: "an initializer datum index", len: u64::try_from(d).unwrap_or(u64::MAX) })?;
+            let d_u32 = u32::try_from(d).map_err(|cause| ExportError::Integer {
+                cause,
+                what: "an initializer datum index",
+                len: u64::try_from(d).unwrap_or(u64::MAX),
+            })?;
             if let Some(flag) = is_init.get_mut(d) {
                 *flag = true;
             }
             sorted_inits.push(d_u32);
-            rust_inits_bytes = rust_inits_bytes.saturating_add(u64::try_from(datum.bytes.len()).unwrap_or(u64::MAX));
+            rust_inits_bytes = rust_inits_bytes
+                .saturating_add(u64::try_from(datum.bytes.len()).unwrap_or(u64::MAX));
         }
     }
     let native_tail_len = init_plan.native_tail_len();
     if native_tail_len % 8 != 0 {
-        return Err(ExportError::TooLarge { what: "unaligned native Inits tail", len: native_tail_len });
+        return Err(ExportError::TooLarge {
+            what: "unaligned native Inits tail",
+            len: native_tail_len,
+        });
     }
-    let total_inits_bytes = init_plan.fixed_slot_bytes()
+    let total_inits_bytes = init_plan
+        .fixed_slot_bytes()
         .saturating_add(rust_inits_bytes)
         .saturating_add(native_tail_len);
     // Validate, deduplicate, and deterministically group custom `#[link_section]` statics by
     // `(segment, section)` with elements ordered by ascending `Symbol` (Rule 25).
     let mut is_custom = CapVec::from_iter(core::iter::repeat_n(false, data.len()));
-    let mut custom_entries = crate::error::reserved(init_plan.sections.len())
-        .map_err(|cause| ExportError::Allocation { what: "custom section entries", cause: cause.into() })?;
+    let mut custom_entries = crate::error::reserved(init_plan.sections.len()).map_err(|cause| {
+        ExportError::Allocation { what: "custom section entries", cause: cause.into() }
+    })?;
     let mut custom_groups = CapVec::<CustomGroup<'r>>::new();
     if !init_plan.sections.is_empty() {
         for sec in init_plan.sections {
@@ -1010,13 +1107,15 @@ fn plan_datum_sections<'r>(
                     why: "static is already placed in an initializer section",
                 });
             }
-            let d_u32 = u32::try_from(d).map_err(|cause| ExportError::Integer { cause,
+            let d_u32 = u32::try_from(d).map_err(|cause| ExportError::Integer {
+                cause,
                 what: "a custom section datum index",
                 len: u64::try_from(d).unwrap_or(u64::MAX),
             })?;
             custom_entries.push((seg, name, sec.symbol, d_u32));
         }
-        custom_entries.sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| (a.0, a.1).cmp(&(b.0, b.1))));
+        custom_entries
+            .sort_unstable_by(|a, b| a.2.cmp(&b.2).then_with(|| (a.0, a.1).cmp(&(b.0, b.1))));
         for pair in custom_entries.windows(2) {
             if let (Some(a), Some(b)) = (pair.first(), pair.get(1)) {
                 if a.2 == b.2 && (a.0, a.1) != (b.0, b.1) {
@@ -1043,8 +1142,12 @@ fn plan_datum_sections<'r>(
             }
             let mut group_align = 1u32;
             let mut writable = init_plan.platform == Platform::MacosArm64 && seg == "__DATA";
-            for &(_, _, _, d) in custom_entries.get(g_start..g_end)
-                .ok_or(ExportError::TooLarge { what: "custom section group", len: usize_to_u64(g_end) })? {
+            for &(_, _, _, d) in
+                custom_entries.get(g_start..g_end).ok_or(ExportError::TooLarge {
+                    what: "custom section group",
+                    len: usize_to_u64(g_end),
+                })?
+            {
                 if let Some(datum) = data.get(to_idx(d)) {
                     group_align = group_align.max(datum.align);
                     if datum.place == DataPlace::Writable {
@@ -1052,7 +1155,14 @@ fn plan_datum_sections<'r>(
                     }
                 }
             }
-            custom_groups.push(CustomGroup { segment: seg, section: name, start: g_start, end: g_end, align: group_align, writable });
+            custom_groups.push(CustomGroup {
+                segment: seg,
+                section: name,
+                start: g_start,
+                end: g_end,
+                align: group_align,
+                writable,
+            });
             g_start = g_end;
         }
     }
@@ -1086,7 +1196,12 @@ fn lay_out_const_and_data<'r>(
     let n = members.len();
     let page = plan.page;
     let DatumSections {
-        is_init, is_custom, sorted_inits, custom_entries, custom_groups, total_inits_bytes,
+        is_init,
+        is_custom,
+        sorted_inits,
+        custom_entries,
+        custom_groups,
+        total_inits_bytes,
     } = datum_sections;
     let total_inits_bytes = *total_inits_bytes;
     // Gather all `Space::Tls` data in deterministic symbol order (already sorted in `by_target`).
@@ -1095,7 +1210,10 @@ fn lay_out_const_and_data<'r>(
         let datum = layout_row(data, to_idx(d), "TLS datum")?;
         if datum.target.space == Space::Tls {
             if usize_to_u64(tls_targets.len()) >= TLS_CAP {
-                return Err(ExportError::TooLarge { what: "the thread-local table's CAP (65536)", len: TLS_CAP + 1 });
+                return Err(ExportError::TooLarge {
+                    what: "the thread-local table's CAP (65536)",
+                    len: TLS_CAP + 1,
+                });
             }
             tls_targets.push((datum.target.symbol, d));
         }
@@ -1105,7 +1223,8 @@ fn lay_out_const_and_data<'r>(
     // TLS `VarRow` table, relro parts, read-only data and TLS templates.
     let const_at = image_end(text_end, tail, page)?;
     // Pre-compute exact `konst` and `data` byte sizes so neither vector reallocates on large binaries.
-    let got_len = usize_to_u64(imports_len).saturating_add(usize_to_u64(fn_got_count)).saturating_mul(8);
+    let got_len =
+        usize_to_u64(imports_len).saturating_add(usize_to_u64(fn_got_count)).saturating_mul(8);
     if got_len > IMAGE_LIMIT.saturating_sub(const_at) {
         return Err(ExportError::TooLarge { what: "the GOT", len: got_len });
     }
@@ -1135,12 +1254,16 @@ fn lay_out_const_and_data<'r>(
     let mut est_data = 0u64;
     for &d in by_target.iter() {
         let idx = to_idx(d);
-        if *layout_row(&is_init, idx, "initializer flag")? || *layout_row(&is_custom, idx, "custom section flag")? {
+        if *layout_row(&is_init, idx, "initializer flag")?
+            || *layout_row(&is_custom, idx, "custom section flag")?
+        {
             continue;
         }
         let datum = layout_row(data, idx, "datum")?;
         let in_const = match datum.target.space {
-            Space::Tls => !matches!(datum.place, DataPlace::Zeroed { .. }) && !datum.bytes.is_empty(),
+            Space::Tls => {
+                !matches!(datum.place, DataPlace::Zeroed { .. }) && !datum.bytes.is_empty()
+            }
             Space::Static | Space::Vtable => datum.place == DataPlace::ReadOnly,
             Space::Func | Space::Outside | Space::WeakOutside => false,
         };
@@ -1166,8 +1289,10 @@ fn lay_out_const_and_data<'r>(
     for g in custom_groups.iter() {
         let target_est = if g.writable { &mut est_data } else { &mut est_konst };
         *target_est = image_end(*target_est, 0, u64::from(g.align))?;
-        for &(_, _, _, d) in custom_entries.get(g.start..g.end)
-                .ok_or(ExportError::TooLarge { what: "custom section group", len: usize_to_u64(g.end) })? {
+        for &(_, _, _, d) in custom_entries.get(g.start..g.end).ok_or(ExportError::TooLarge {
+            what: "custom section group",
+            len: usize_to_u64(g.end),
+        })? {
             let datum = layout_row(data, to_idx(d), "custom section datum")?;
             let len = match datum.place {
                 DataPlace::Zeroed { len } => len,
@@ -1178,33 +1303,49 @@ fn lay_out_const_and_data<'r>(
     }
     image_end(image_end(est_konst, 0, page)?, est_data, 16)?;
     let const_len = est_konst - const_at;
-    let const_capacity = usize::try_from(const_len)
-        .map_err(|cause| ExportError::Integer { cause, what: "const region", len: const_len })?;
-    let mut konst = crate::error::reserved(const_capacity).map_err(|cause| ExportError::Allocation { what: "const region", cause: cause.into() })?;
-    let const_head = usize::try_from(plan.const_head)
-        .map_err(|cause| ExportError::Integer { cause, what: "const region header", len: plan.const_head })?;
+    let const_capacity = usize::try_from(const_len).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "const region",
+        len: const_len,
+    })?;
+    let mut konst = crate::error::reserved(const_capacity)
+        .map_err(|cause| ExportError::Allocation { what: "const region", cause: cause.into() })?;
+    let const_head = usize::try_from(plan.const_head).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "const region header",
+        len: plan.const_head,
+    })?;
     resize_zero(&mut konst, const_head)?;
     pad_to(&mut konst, const_at, 8)?;
-    let got_len = usize::try_from(got_len).map_err(|cause| ExportError::Integer { cause, what: "the GOT", len: got_len })?;
+    let got_len = usize::try_from(got_len).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "the GOT",
+        len: got_len,
+    })?;
     extend_zeros(&mut konst, got_len)?;
     let mut data_home = CapVec::from_iter(core::iter::repeat_n(0, data.len()));
     let fixed_bytes = init_plan.fixed_slot_bytes();
     let tls_init_at = init_plan.tls_init_fn.map(|_| inits_start);
     let bootstrap_init_at = init_plan.bootstrap_init_fn.map(|_| inits_start + (fixed_bytes - 8));
-    let fixed_len = usize::try_from(fixed_bytes)
-        .map_err(|cause| ExportError::Integer { cause, what: "initializer slots", len: fixed_bytes })?;
+    let fixed_len = usize::try_from(fixed_bytes).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "initializer slots",
+        len: fixed_bytes,
+    })?;
     extend_zeros(&mut konst, fixed_len)?;
     for &d in sorted_inits.iter() {
         let idx = to_idx(d);
         let datum = layout_row(data, idx, "initializer datum")?;
-        *layout_row_mut(&mut data_home, idx, "initializer home")? = const_at + usize_to_u64(konst.len());
+        *layout_row_mut(&mut data_home, idx, "initializer home")? =
+            const_at + usize_to_u64(konst.len());
         konst.extend_from_slice(datum.bytes);
     }
     let native_tail_len = init_plan.native_tail_len();
     let native_inits_at = if native_tail_len > 0 {
         let at = const_at + u64::try_from(konst.len()).unwrap_or(u64::MAX);
-        let tail_usize = usize::try_from(native_tail_len)
-            .map_err(|cause| ExportError::Integer { cause, what: "native Inits tail", len: native_tail_len })?;
+        let tail_usize = usize::try_from(native_tail_len).map_err(|cause| {
+            ExportError::Integer { cause, what: "native Inits tail", len: native_tail_len }
+        })?;
         extend_zeros(&mut konst, tail_usize)?;
         Some(at)
     } else {
@@ -1239,17 +1380,22 @@ fn lay_out_const_and_data<'r>(
             continue;
         }
         pad_to(&mut konst, const_at, member.relro_alignment()?)?;
-        *layout_row_mut(&mut relro_at, to_idx(i), "RELRO home")? = const_at + usize_to_u64(konst.len());
+        *layout_row_mut(&mut relro_at, to_idx(i), "RELRO home")? =
+            const_at + usize_to_u64(konst.len());
         konst.extend_from_slice(relro);
     }
     for &d in by_target.iter() {
         let idx = to_idx(d);
-        if *layout_row(&is_init, idx, "initializer flag")? || *layout_row(&is_custom, idx, "custom section flag")? {
+        if *layout_row(&is_init, idx, "initializer flag")?
+            || *layout_row(&is_custom, idx, "custom section flag")?
+        {
             continue;
         }
         let datum = layout_row(data, idx, "datum")?;
         let in_const = match datum.target.space {
-            Space::Tls => !matches!(datum.place, DataPlace::Zeroed { .. }) && !datum.bytes.is_empty(),
+            Space::Tls => {
+                !matches!(datum.place, DataPlace::Zeroed { .. }) && !datum.bytes.is_empty()
+            }
             Space::Static | Space::Vtable => datum.place == DataPlace::ReadOnly,
             Space::Func | Space::Outside | Space::WeakOutside => false,
         };
@@ -1269,28 +1415,37 @@ fn lay_out_const_and_data<'r>(
                 None => datum.align,
             };
             pad_to(&mut konst, const_at, u64::from(align))?;
-            *layout_row_mut(&mut data_home, idx, "data home")? = const_at + usize_to_u64(konst.len());
+            *layout_row_mut(&mut data_home, idx, "data home")? =
+                const_at + usize_to_u64(konst.len());
             konst.extend_from_slice(datum.bytes);
         }
     }
     let regular_const_end = const_at + usize_to_u64(konst.len());
-    let mut placed_sections = crate::error::reserved(custom_groups.len())
-        .map_err(|cause| ExportError::Allocation { what: "placed sections", cause: cause.into() })?;
+    let mut placed_sections = crate::error::reserved(custom_groups.len()).map_err(|cause| {
+        ExportError::Allocation { what: "placed sections", cause: cause.into() }
+    })?;
     for g in custom_groups.iter() {
         if g.writable {
             continue;
         }
         pad_to(&mut konst, const_at, u64::from(g.align))?;
         let sec_start = const_at + usize_to_u64(konst.len());
-        for &(_, _, _, d) in custom_entries.get(g.start..g.end)
-                .ok_or(ExportError::TooLarge { what: "custom section group", len: usize_to_u64(g.end) })? {
+        for &(_, _, _, d) in custom_entries.get(g.start..g.end).ok_or(ExportError::TooLarge {
+            what: "custom section group",
+            len: usize_to_u64(g.end),
+        })? {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "datum")?;
             pad_to(&mut konst, const_at, u64::from(datum.align))?;
-            *layout_row_mut(&mut data_home, idx, "data home")? = const_at + usize_to_u64(konst.len());
+            *layout_row_mut(&mut data_home, idx, "data home")? =
+                const_at + usize_to_u64(konst.len());
             match datum.place {
                 DataPlace::Zeroed { len } => {
-                    let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
+                    let add = usize::try_from(len).map_err(|cause| ExportError::Integer {
+                        cause,
+                        what: "a custom section datum",
+                        len,
+                    })?;
                     extend_zeros(&mut konst, add)?;
                 }
                 DataPlace::ReadOnly | DataPlace::Writable => konst.extend_from_slice(datum.bytes),
@@ -1321,24 +1476,33 @@ fn lay_out_const_and_data<'r>(
         let row = tls_var_row(size, align, 0, init_len);
         // TLS_CAP bounds k and the full table already fits the const region.
         let start = tls_rows_offset + k * TLS_ROW_BYTES;
-        let dst = konst.get_mut(start..).and_then(|tail| tail.get_mut(..TLS_ROW_BYTES))
+        let dst = konst
+            .get_mut(start..)
+            .and_then(|tail| tail.get_mut(..TLS_ROW_BYTES))
             .ok_or(ExportError::TooLarge { what: "TLS row offset", len: usize_to_u64(start) })?;
         dst.copy_from_slice(&row);
     }
     // The data region: writable data, optional TLS `Desc`, then zeroed data with no file bytes.
     let data_at = image_end(const_at, usize_to_u64(konst.len()), page)?;
-    let data_capacity = usize::try_from(est_data)
-        .map_err(|cause| ExportError::Integer { cause, what: "data region", len: est_data })?;
-    let mut bytes = crate::error::reserved(data_capacity).map_err(|cause| ExportError::Allocation { what: "data region", cause: cause.into() })?;
+    let data_capacity = usize::try_from(est_data).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "data region",
+        len: est_data,
+    })?;
+    let mut bytes = crate::error::reserved(data_capacity)
+        .map_err(|cause| ExportError::Allocation { what: "data region", cause: cause.into() })?;
     for &d in by_target.iter() {
         let idx = to_idx(d);
-        if *layout_row(&is_init, idx, "initializer flag")? || *layout_row(&is_custom, idx, "custom section flag")? {
+        if *layout_row(&is_init, idx, "initializer flag")?
+            || *layout_row(&is_custom, idx, "custom section flag")?
+        {
             continue;
         }
         let datum = layout_row(data, idx, "datum")?;
         if datum.target.space != Space::Tls && datum.place == DataPlace::Writable {
             pad_to(&mut bytes, data_at, u64::from(datum.align))?;
-            *layout_row_mut(&mut data_home, idx, "data home")? = data_at + usize_to_u64(bytes.len());
+            *layout_row_mut(&mut data_home, idx, "data home")? =
+                data_at + usize_to_u64(bytes.len());
             bytes.extend_from_slice(datum.bytes);
         }
     }
@@ -1358,15 +1522,22 @@ fn lay_out_const_and_data<'r>(
         }
         pad_to(&mut bytes, data_at, u64::from(g.align))?;
         let sec_start = data_at + usize_to_u64(bytes.len());
-        for &(_, _, _, d) in custom_entries.get(g.start..g.end)
-                .ok_or(ExportError::TooLarge { what: "custom section group", len: usize_to_u64(g.end) })? {
+        for &(_, _, _, d) in custom_entries.get(g.start..g.end).ok_or(ExportError::TooLarge {
+            what: "custom section group",
+            len: usize_to_u64(g.end),
+        })? {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "datum")?;
             pad_to(&mut bytes, data_at, u64::from(datum.align))?;
-            *layout_row_mut(&mut data_home, idx, "data home")? = data_at + usize_to_u64(bytes.len());
+            *layout_row_mut(&mut data_home, idx, "data home")? =
+                data_at + usize_to_u64(bytes.len());
             match datum.place {
                 DataPlace::Zeroed { len } => {
-                    let add = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "a custom section datum", len })?;
+                    let add = usize::try_from(len).map_err(|cause| ExportError::Integer {
+                        cause,
+                        what: "a custom section datum",
+                        len,
+                    })?;
                     extend_zeros(&mut bytes, add)?;
                 }
                 DataPlace::ReadOnly | DataPlace::Writable => bytes.extend_from_slice(datum.bytes),
@@ -1387,7 +1558,9 @@ fn lay_out_const_and_data<'r>(
     let mut zero_end = zero_at;
     for &d in by_target.iter() {
         let idx = to_idx(d);
-        if *layout_row(&is_init, idx, "initializer flag")? || *layout_row(&is_custom, idx, "custom section flag")? {
+        if *layout_row(&is_init, idx, "initializer flag")?
+            || *layout_row(&is_custom, idx, "custom section flag")?
+        {
             continue;
         }
         let datum = layout_row(data, idx, "datum")?;
@@ -1443,12 +1616,48 @@ struct TargetSlot {
 
 #[inline]
 fn hash_symbol_bytes(b: &[u8; 32]) -> usize {
-    let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31] = *b;
+    let [
+        b0,
+        b1,
+        b2,
+        b3,
+        b4,
+        b5,
+        b6,
+        b7,
+        b8,
+        b9,
+        b10,
+        b11,
+        b12,
+        b13,
+        b14,
+        b15,
+        b16,
+        b17,
+        b18,
+        b19,
+        b20,
+        b21,
+        b22,
+        b23,
+        b24,
+        b25,
+        b26,
+        b27,
+        b28,
+        b29,
+        b30,
+        b31,
+    ] = *b;
     let w0 = u64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]);
     let w1 = u64::from_le_bytes([b8, b9, b10, b11, b12, b13, b14, b15]);
     let w2 = u64::from_le_bytes([b16, b17, b18, b19, b20, b21, b22, b23]);
     let w3 = u64::from_le_bytes([b24, b25, b26, b27, b28, b29, b30, b31]);
-    let mut h = w0.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ w1.rotate_left(17) ^ w2.rotate_left(33) ^ w3.rotate_left(49);
+    let mut h = w0.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ w1.rotate_left(17)
+        ^ w2.rotate_left(33)
+        ^ w3.rotate_left(49);
     h = (h ^ (h >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     h = (h ^ (h >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     // The probe mask needs only the low pointer-width bits of the hash.
@@ -1461,7 +1670,8 @@ fn hash_symbol_bytes(b: &[u8; 32]) -> usize {
 
 #[inline]
 fn hash_target(t: Target) -> usize {
-    hash_symbol_bytes(&t.symbol.0).wrapping_add(usize::from(t.space.wire_byte()).wrapping_mul(0x517C_C1B7))
+    hash_symbol_bytes(&t.symbol.0)
+        .wrapping_add(usize::from(t.space.wire_byte()).wrapping_mul(0x517C_C1B7))
 }
 
 fn table_cap(len: usize) -> Result<usize, ExportError> {
@@ -1470,9 +1680,12 @@ fn table_cap(len: usize) -> Result<usize, ExportError> {
     }
     // Every stored index must fit below the empty-slot sentinel.
     u32::try_from(len).map_err(|cause| ExportError::Integer {
-        cause, what: "lookup table entries", len: usize_to_u64(len),
+        cause,
+        what: "lookup table entries",
+        len: usize_to_u64(len),
     })?;
-    len.checked_mul(2).and_then(usize::checked_next_power_of_two)
+    len.checked_mul(2)
+        .and_then(usize::checked_next_power_of_two)
         .map(|cap| cap.max(8))
         .ok_or(ExportError::TooLarge { what: "lookup table capacity", len: usize_to_u64(len) })
 }
@@ -1502,7 +1715,9 @@ impl FastIndices {
         let sym_cap = table_cap(members.len())?;
         let data_cap = table_cap(data.len())?;
         let imp_cap = table_cap(imports.len())?;
-        let mut sym_to_member = crate::error::filled(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, sym_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?;
+        let mut sym_to_member =
+            crate::error::filled(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, sym_cap)
+                .map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?;
         if sym_cap > 0 {
             let mask = sym_cap - 1;
             let slots = sym_to_member.as_mut_slice();
@@ -1518,7 +1733,14 @@ impl FastIndices {
             }
         }
 
-        let mut target_to_data = crate::error::filled(TargetSlot { target: Target { space: Space::Func, symbol: Symbol([0; 32]) }, idx: EMPTY_SLOT }, data_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?;
+        let mut target_to_data = crate::error::filled(
+            TargetSlot {
+                target: Target { space: Space::Func, symbol: Symbol([0; 32]) },
+                idx: EMPTY_SLOT,
+            },
+            data_cap,
+        )
+        .map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?;
         if data_cap > 0 {
             let mask = data_cap - 1;
             let slots = target_to_data.as_mut_slice();
@@ -1533,7 +1755,9 @@ impl FastIndices {
             }
         }
 
-        let mut import_to_idx = crate::error::filled(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, imp_cap).map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?;
+        let mut import_to_idx =
+            crate::error::filled(SymSlot { symbol: Symbol([0; 32]), idx: EMPTY_SLOT }, imp_cap)
+                .map_err(|cause| ExportError::Allocation { what: "layout lookup table", cause })?;
         if imp_cap > 0 {
             let mask = imp_cap - 1;
             let slots = import_to_idx.as_mut_slice();
@@ -1634,7 +1858,9 @@ impl FastIndicesView<'_> {
         t: Target,
     ) -> Option<u64> {
         match t.space {
-            Space::Func => Self::lookup_sym(self.sym_to_member, t.symbol).and_then(|i| home.get(i).copied()),
+            Space::Func => {
+                Self::lookup_sym(self.sym_to_member, t.symbol).and_then(|i| home.get(i).copied())
+            }
             Space::Static | Space::Vtable => {
                 if t.space == Space::Static {
                     if let Some((sym, at)) = tls_desc {
@@ -1655,7 +1881,7 @@ impl<'r> ConstAndData<'r> {
     /// `VarRow` `init` and `__mod_init_func` fixups into `fixups`, sorts them by offset, and
     /// assembles the final [`Laid`] image alongside tables for
     /// [`TextEmitPlan`] direct-write emission.
-    
+
     fn finish_with_indices(
         self,
         members: &[Member<'_>],
@@ -1733,14 +1959,20 @@ impl<'r> ConstAndData<'r> {
         let mut additional_fixups = tls_targets.len().checked_add(3).ok_or(overflow())?;
         for (pos, &i) in order.iter().enumerate() {
             if to_idx(*layout_row(rep, pos, "representative")?) == pos {
-                additional_fixups = additional_fixups.checked_add(layout_row(members, to_idx(i), "member")?.words()).ok_or(overflow())?;
+                additional_fixups = additional_fixups
+                    .checked_add(layout_row(members, to_idx(i), "member")?.words())
+                    .ok_or(overflow())?;
             }
         }
         for &d in by_target.iter() {
-            additional_fixups = additional_fixups.checked_add(layout_row(data, to_idx(d), "data")?.words.len()).ok_or(overflow())?;
+            additional_fixups = additional_fixups
+                .checked_add(layout_row(data, to_idx(d), "data")?.words.len())
+                .ok_or(overflow())?;
         }
-        fixups.try_reserve(additional_fixups)
-            .map_err(|cause| ExportError::Allocation { what: "image fixups", cause: cause.into() })?;
+        fixups.try_reserve(additional_fixups).map_err(|cause| ExportError::Allocation {
+            what: "image fixups",
+            cause: cause.into(),
+        })?;
         // Emit `__mod_init_func` rebase (macOS TLS startup initializer).
         if let (Some(at), Some(init_sym)) = (tls_init_at, tls_init_fn) {
             if let Some(target) = home_of(Target { space: Space::Func, symbol: init_sym }) {
@@ -1756,7 +1988,10 @@ impl<'r> ConstAndData<'r> {
         // Emit `DESC.vars` and each `VarRow.init` rebase.
         if let Some((_, desc_at)) = tls_desc.filter(|_| !tls_targets.is_empty()) {
             let desc_vars_off = u64::try_from(DESC_VARS).unwrap_or(0);
-            fixups.push(Fixup { at: desc_at + desc_vars_off, to: FixTo::Rebase { target: tls_rows_at } });
+            fixups.push(Fixup {
+                at: desc_at + desc_vars_off,
+                to: FixTo::Rebase { target: tls_rows_at },
+            });
             let row_init_off = u64::try_from(ROW_INIT).unwrap_or(0);
             let row_bytes = u64::try_from(TLS_ROW_BYTES).unwrap_or(0);
             for (k, &(_, d)) in tls_targets.iter().enumerate() {
@@ -1765,7 +2000,8 @@ impl<'r> ConstAndData<'r> {
                     .ok()
                     .and_then(|idx| data.get(idx).zip(data_home.get(idx)))
                     .map_or(desc_at, |(datum, &h)| {
-                        if matches!(datum.place, DataPlace::Zeroed { .. }) || datum.bytes.is_empty() {
+                        if matches!(datum.place, DataPlace::Zeroed { .. }) || datum.bytes.is_empty()
+                        {
                             desc_at
                         } else {
                             h
@@ -1784,38 +2020,79 @@ impl<'r> ConstAndData<'r> {
                 let word = m.word(w);
                 let at = *layout_row(&relro_at, to_idx(i), "RELRO home")? + u64::from(word.at);
                 let to = match word.target {
-                    OWN_CODE => rebase_target_i128(symbol, at, i128::from(*layout_row(home, to_idx(i), "function home")?) + i128::from(word.addend), end)?,
-                    OWN_RELRO => rebase_target_i128(symbol, at, i128::from(*layout_row(&relro_at, to_idx(i), "RELRO home")?) + i128::from(word.addend), end)?,
+                    OWN_CODE => rebase_target_i128(
+                        symbol,
+                        at,
+                        i128::from(*layout_row(home, to_idx(i), "function home")?)
+                            + i128::from(word.addend),
+                        end,
+                    )?,
+                    OWN_RELRO => rebase_target_i128(
+                        symbol,
+                        at,
+                        i128::from(*layout_row(&relro_at, to_idx(i), "RELRO home")?)
+                            + i128::from(word.addend),
+                        end,
+                    )?,
                     index => {
                         let t = m.target(to_idx(index));
                         match t.space {
                             Space::Tls => {
                                 let Some(idx) = tls_index_of(t.symbol) else {
-                                    return Err(ExportError::OutOfReach { from: symbol, target: t });
+                                    return Err(ExportError::OutOfReach {
+                                        from: symbol,
+                                        target: t,
+                                    });
                                 };
-                                let value = u64::from(idx).checked_add_signed(word.addend)
+                                let value = u64::from(idx)
+                                    .checked_add_signed(word.addend)
                                     .ok_or(ExportError::WordOutside { from: symbol, at })?;
-                                let Some(rel) = at.checked_sub(const_at).and_then(|o| usize::try_from(o).ok()) else {
+                                let Some(rel) =
+                                    at.checked_sub(const_at).and_then(|o| usize::try_from(o).ok())
+                                else {
                                     return Err(ExportError::WordOutside { from: symbol, at });
                                 };
-                                let Some(slot) = rel.checked_add(8).and_then(|e| konst.get_mut(rel..e)) else {
+                                let Some(slot) =
+                                    rel.checked_add(8).and_then(|e| konst.get_mut(rel..e))
+                                else {
                                     return Err(ExportError::WordOutside { from: symbol, at });
                                 };
                                 slot.copy_from_slice(&value.to_le_bytes());
                                 continue;
                             }
-                            Space::Outside | Space::WeakOutside if word.addend != 0 => return Err(ExportError::OutsideAddend { from: symbol, target: t }),
+                            Space::Outside | Space::WeakOutside if word.addend != 0 => {
+                                return Err(ExportError::OutsideAddend { from: symbol, target: t });
+                            }
                             Space::Outside | Space::WeakOutside => match import_of(t.symbol) {
                                 Some(import) => FixTo::Bind {
-                                    import: u32::try_from(import).map_err(|cause| ExportError::Integer {
-                                        cause, what: "GOT import index", len: usize_to_u64(import),
+                                    import: u32::try_from(import).map_err(|cause| {
+                                        ExportError::Integer {
+                                            cause,
+                                            what: "GOT import index",
+                                            len: usize_to_u64(import),
+                                        }
                                     })?,
                                 },
-                                None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                                None => {
+                                    return Err(ExportError::OutOfReach {
+                                        from: symbol,
+                                        target: t,
+                                    });
+                                }
                             },
                             Space::Func | Space::Static | Space::Vtable => match home_of(t) {
-                                Some(to) => rebase_target_i128(symbol, at, i128::from(to) + i128::from(word.addend), end)?,
-                                None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                                Some(to) => rebase_target_i128(
+                                    symbol,
+                                    at,
+                                    i128::from(to) + i128::from(word.addend),
+                                    end,
+                                )?,
+                                None => {
+                                    return Err(ExportError::OutOfReach {
+                                        from: symbol,
+                                        target: t,
+                                    });
+                                }
                             },
                         }
                     }
@@ -1835,19 +2112,47 @@ impl<'r> ConstAndData<'r> {
                     // `OWN_DATUM` (`target: None`) inside a `Space::Tls` template points to an
                     // immutable `'static` sub-allocation packed in the read-only template tail
                     // (`make_template_entry` already refuses self-pointers into the TLS slot).
-                    None => rebase_target_i128(datum.target.symbol, at, i128::from(base) + i128::from(w.addend), end)?,
+                    None => rebase_target_i128(
+                        datum.target.symbol,
+                        at,
+                        i128::from(base) + i128::from(w.addend),
+                        end,
+                    )?,
                     Some(t) => match t.space {
-                        Space::Tls => return Err(ExportError::DataTlsTarget { from: datum.target, target: t }),
+                        Space::Tls => {
+                            return Err(ExportError::DataTlsTarget {
+                                from: datum.target,
+                                target: t,
+                            });
+                        }
                         Space::Outside | Space::WeakOutside => {
                             let Some(import) = import_of(t.symbol).filter(|_| w.addend == 0) else {
-                                return Err(ExportError::DataOutOfReach { from: datum.target, target: t });
+                                return Err(ExportError::DataOutOfReach {
+                                    from: datum.target,
+                                    target: t,
+                                });
                             };
-                            let import = u32::try_from(import).map_err(|cause| ExportError::Integer { cause, what: "a datum bind import index", len: usize_to_u64(import) })?;
+                            let import =
+                                u32::try_from(import).map_err(|cause| ExportError::Integer {
+                                    cause,
+                                    what: "a datum bind import index",
+                                    len: usize_to_u64(import),
+                                })?;
                             FixTo::Bind { import }
                         }
                         Space::Func | Space::Static | Space::Vtable => match home_of(t) {
-                            Some(to) => rebase_target_i128(datum.target.symbol, at, i128::from(to) + i128::from(w.addend), end)?,
-                            None => return Err(ExportError::DataOutOfReach { from: datum.target, target: t }),
+                            Some(to) => rebase_target_i128(
+                                datum.target.symbol,
+                                at,
+                                i128::from(to) + i128::from(w.addend),
+                                end,
+                            )?,
+                            None => {
+                                return Err(ExportError::DataOutOfReach {
+                                    from: datum.target,
+                                    target: t,
+                                });
+                            }
                         },
                     },
                 };
@@ -1858,10 +2163,18 @@ impl<'r> ConstAndData<'r> {
 
         let entry_at = *layout_row(home, entry_member, "function home")?;
         let tls_count = u32::try_from(tls_targets.len()).map_err(|cause| ExportError::Integer {
-            cause, what: "TLS target count", len: usize_to_u64(tls_targets.len()),
+            cause,
+            what: "TLS target count",
+            len: usize_to_u64(tls_targets.len()),
         })?;
         let has_tls = tls_desc.is_some();
-        let mut placed_data = crate::error::reserved(by_target.len().checked_add(usize::from(has_tls)).ok_or(ExportError::TooLarge { what: "data count", len: u64::MAX })?).map_err(|cause| ExportError::Allocation { what: "placed data", cause: cause.into() })?;
+        let mut placed_data = crate::error::reserved(
+            by_target
+                .len()
+                .checked_add(usize::from(has_tls))
+                .ok_or(ExportError::TooLarge { what: "data count", len: u64::MAX })?,
+        )
+        .map_err(|cause| ExportError::Allocation { what: "placed data", cause: cause.into() })?;
         for &d in by_target.iter() {
             let idx = to_idx(d);
             let datum = layout_row(data, idx, "placed datum")?;
@@ -1911,15 +2224,7 @@ impl<'r> ConstAndData<'r> {
             tls_count,
             veneers: 0,
         };
-        Ok((
-            laid,
-            relro_at,
-            data_home,
-            tls_targets,
-            tls_indices_at,
-            tls_desc,
-            got_at,
-        ))
+        Ok((laid, relro_at, data_home, tls_targets, tls_indices_at, tls_desc, got_at))
     }
 }
 
@@ -1928,25 +2233,45 @@ fn image_end(at: u64, len: u64, align: u64) -> Result<u64, ExportError> {
     if !align.is_power_of_two() {
         return Err(ExportError::TooLarge { what: "a power-of-two image alignment", len: align });
     }
-    let end = at.checked_add(len).and_then(|n| aligned(n, align))
+    let end = at
+        .checked_add(len)
+        .and_then(|n| aligned(n, align))
         .ok_or(ExportError::TooLarge { what: "an aligned image offset", len: u64::MAX })?;
     if end > IMAGE_LIMIT {
-        return Err(ExportError::TooLarge { what: "adrp's 4 GiB and a chained fixup's 36-bit target", len: end });
+        return Err(ExportError::TooLarge {
+            what: "adrp's 4 GiB and a chained fixup's 36-bit target",
+            len: end,
+        });
     }
     Ok(end)
 }
 
 /// Pads `bytes` with zeros until `region_at + bytes.len()` is a multiple of `align`.
-pub(crate) fn pad_to(bytes: &mut CapVec<u8>, region_at: u64, align: u64) -> Result<(), ExportError> {
+pub(crate) fn pad_to(
+    bytes: &mut CapVec<u8>,
+    region_at: u64,
+    align: u64,
+) -> Result<(), ExportError> {
     let len = image_end(region_at, usize_to_u64(bytes.len()), align)? - region_at;
-    let size = usize::try_from(len).map_err(|cause| ExportError::Integer { cause, what: "padded image region", len })?;
-    crate::error::resize(bytes, size, 0).map_err(|cause| ExportError::Allocation { what: "image region padding", cause })
+    let size = usize::try_from(len).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "padded image region",
+        len,
+    })?;
+    crate::error::resize(bytes, size, 0)
+        .map_err(|cause| ExportError::Allocation { what: "image region padding", cause })
 }
 
 /// Checks every datum's form and returns their indices sorted by target.
-pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64) -> Result<CapVec<u32>, ExportError> {
+pub(crate) fn check_data(
+    data: &[Data<'_>],
+    tls_desc: Option<Symbol>,
+    page: u64,
+) -> Result<CapVec<u32>, ExportError> {
     u32::try_from(data.len()).map_err(|cause| ExportError::Integer {
-        cause, what: "datum count", len: usize_to_u64(data.len()),
+        cause,
+        what: "datum count",
+        len: usize_to_u64(data.len()),
     })?;
     let mut by_target = CapVec::with_capacity(data.len());
     for (i, d) in data.iter().enumerate() {
@@ -1964,18 +2289,25 @@ pub(crate) fn check_data(data: &[Data<'_>], tls_desc: Option<Symbol>, page: u64)
         if !d.align.is_power_of_two() || u64::from(d.align) > page {
             return Err(ExportError::DataAlign { target: d.target, align: d.align });
         }
-        if matches!(d.place, DataPlace::Zeroed { .. }) && (!d.bytes.is_empty() || !d.words.is_empty()) {
+        if matches!(d.place, DataPlace::Zeroed { .. })
+            && (!d.bytes.is_empty() || !d.words.is_empty())
+        {
             return Err(ExportError::ZeroedWithBytes { target: d.target });
         }
         let mut prev = None;
         for w in d.words {
-            if w.at % 8 != 0 || u64::from(w.at) + 8 > usize_to_u64(d.bytes.len()) || prev.map_or(false, |at| at >= w.at) {
+            if w.at % 8 != 0
+                || u64::from(w.at) + 8 > usize_to_u64(d.bytes.len())
+                || prev.map_or(false, |at| at >= w.at)
+            {
                 return Err(ExportError::DataWordOutside { target: d.target, at: w.at });
             }
             prev = Some(w.at);
         }
         by_target.push(u32::try_from(i).map_err(|cause| ExportError::Integer {
-            cause, what: "datum index", len: usize_to_u64(i),
+            cause,
+            what: "datum index",
+            len: usize_to_u64(i),
         })?);
     }
     by_target.sort_unstable_by_key(|&i| data.get(to_idx(i)).map(|row| row.target));
@@ -1999,12 +2331,20 @@ fn data_representative(plan: Option<&DataDedupPlan>, index: u32) -> Result<u32, 
 }
 
 #[inline]
-fn layout_row<'a, T>(rows: &'a [T], index: usize, what: &'static str) -> Result<&'a T, ExportError> {
+fn layout_row<'a, T>(
+    rows: &'a [T],
+    index: usize,
+    what: &'static str,
+) -> Result<&'a T, ExportError> {
     rows.get(index).ok_or_else(|| ExportError::TooLarge { what, len: usize_to_u64(index) })
 }
 
 #[inline]
-fn layout_row_mut<'a, T>(rows: &'a mut [T], index: usize, what: &'static str) -> Result<&'a mut T, ExportError> {
+fn layout_row_mut<'a, T>(
+    rows: &'a mut [T],
+    index: usize,
+    what: &'static str,
+) -> Result<&'a mut T, ExportError> {
     rows.get_mut(index).ok_or_else(|| ExportError::TooLarge { what, len: usize_to_u64(index) })
 }
 
@@ -2061,10 +2401,16 @@ enum Reach {
     Callback,
 }
 
-fn callee_range<'a>(offsets: &[usize], callees: &'a [u32], caller: usize) -> Result<&'a [u32], ExportError> {
+fn callee_range<'a>(
+    offsets: &[usize],
+    callees: &'a [u32],
+    caller: usize,
+) -> Result<&'a [u32], ExportError> {
     let start = *layout_row(offsets, caller, "callee start")?;
     let end = *layout_row(offsets, caller.saturating_add(1), "callee end")?;
-    callees.get(start..end).ok_or(ExportError::TooLarge { what: "callee range", len: usize_to_u64(end) })
+    callees
+        .get(start..end)
+        .ok_or(ExportError::TooLarge { what: "callee range", len: usize_to_u64(end) })
 }
 
 /// Keep member indices throughout reachability and placement. Only the induced
@@ -2095,7 +2441,8 @@ fn order_members<R: ExportRunner>(
         }
         // export_flat_pic supplies an explicit permutation through Profile.
         // Even a strong direct call must respect its requested entry offset.
-        if queue.len() == n && profile.digest == [0; 32]
+        if queue.len() == n
+            && profile.digest == [0; 32]
             && plan.page == crate::flat_pic::FLAT_PIC_PAGE
             && plan.text_at == crate::flat_pic::ENTRY_STUB_LEN
             && plan.const_head == 0
@@ -2110,23 +2457,25 @@ fn order_members<R: ExportRunner>(
     // Parallel count and fill over disjoint CSR ranges. Keep only the target
     // index here, since each range already identifies its caller.
     let mut scan = CapVec::from_iter(core::iter::repeat_n((usize::MAX, Reach::Unseen), n));
-    runner.try_for_each_chunk_mut(scan.as_mut_slice(), CALLEE_CHUNK, |start, chunk| {
-        for (k, (count, state)) in chunk.iter_mut().enumerate() {
-            let Some(u) = start.checked_add(k) else {
-                *count = usize::MAX;
-                return;
-            };
-            let Some(m) = members.get(u) else {
-                *count = usize::MAX;
-                return;
-            };
-            if u != entry && !m.is_made_start() && is_trap_stub(m, is_x86_64) {
-                *state = Reach::Trap;
+    runner
+        .try_for_each_chunk_mut(scan.as_mut_slice(), CALLEE_CHUNK, |start, chunk| {
+            for (k, (count, state)) in chunk.iter_mut().enumerate() {
+                let Some(u) = start.checked_add(k) else {
+                    *count = usize::MAX;
+                    return;
+                };
+                let Some(m) = members.get(u) else {
+                    *count = usize::MAX;
+                    return;
+                };
+                if u != entry && !m.is_made_start() && is_trap_stub(m, is_x86_64) {
+                    *state = Reach::Trap;
+                }
+                *count = 0;
+                lookup.for_each_callee(m, u, |_| *count += 1);
             }
-            *count = 0;
-            lookup.for_each_callee(m, u, |_| *count += 1);
-        }
-    }).map_err(|error| ExportError::Runner { what: "callee counts", error })?;
+        })
+        .map_err(|error| ExportError::Runner { what: "callee counts", error })?;
     if scan.iter().any(|&(count, _)| count == usize::MAX) {
         return Err(ExportError::IncompleteWorker { what: "callee counts" });
     }
@@ -2142,7 +2491,8 @@ fn order_members<R: ExportRunner>(
     drop(counts);
     let total = total?;
     *layout_row_mut(&mut offsets, n, "callee limit")? = total;
-    let mut callees = crate::error::filled(0u32, total).map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?;
+    let mut callees = crate::error::filled(0u32, total)
+        .map_err(|cause| ExportError::Allocation { what: "callee ranges", cause })?;
     if total != 0 {
         let parts = n / CALLEE_CHUNK + usize::from(n % CALLEE_CHUNK != 0);
         let mut splits = CapVec::with_capacity(parts + 1);
@@ -2151,22 +2501,25 @@ fn order_members<R: ExportRunner>(
         }
         splits.push(total);
         let mut done = CapVec::<Option<bool>>::from_iter(core::iter::repeat_n(None, parts));
-        let filled = runner.try_map_splits_mut(callees.as_mut_slice(), &splits, &mut done, |part, slice| {
-            let Some(start) = part.checked_mul(CALLEE_CHUNK).filter(|&u| u < n) else { return false };
-            let mut output = slice.iter_mut();
-            let mut filled = true;
-            for u in start..start.saturating_add(CALLEE_CHUNK).min(n) {
-                let Some(m) = members.get(u) else { return false };
-                lookup.for_each_callee(m, u, |v| {
-                    if let Some(slot) = output.next() {
-                        *slot = to_u32(v);
-                    } else {
-                        filled = false;
-                    }
-                });
-            }
-            filled && output.next().is_none()
-        });
+        let filled =
+            runner.try_map_splits_mut(callees.as_mut_slice(), &splits, &mut done, |part, slice| {
+                let Some(start) = part.checked_mul(CALLEE_CHUNK).filter(|&u| u < n) else {
+                    return false;
+                };
+                let mut output = slice.iter_mut();
+                let mut filled = true;
+                for u in start..start.saturating_add(CALLEE_CHUNK).min(n) {
+                    let Some(m) = members.get(u) else { return false };
+                    lookup.for_each_callee(m, u, |v| {
+                        if let Some(slot) = output.next() {
+                            *slot = to_u32(v);
+                        } else {
+                            filled = false;
+                        }
+                    });
+                }
+                filled && output.next().is_none()
+            });
         let complete = done.iter().all(|result| *result == Some(true));
         drop(done);
         drop(splits);
@@ -2188,7 +2541,11 @@ fn order_members<R: ExportRunner>(
 
     // A start wrapper can pass main by address. Other address-taken
     // callbacks and their callees form a second tier only without a profile.
-    let enqueue_loads = |u: usize, kind: Reach, reach: &mut [Reach], queue: &mut CapVec<usize>| -> Result<(), ExportError> {
+    let enqueue_loads = |u: usize,
+                         kind: Reach,
+                         reach: &mut [Reach],
+                         queue: &mut CapVec<usize>|
+     -> Result<(), ExportError> {
         let mut result = Ok(());
         layout_row(members, u, "callback member")?.for_each_code_func_load(|sym| {
             if let Some(v) = lookup.member_of(sym) {
@@ -2211,7 +2568,12 @@ fn order_members<R: ExportRunner>(
                 break;
             }
             for i in 0..head {
-                enqueue_loads(*layout_row(&queue, i, "member queue")?, kind, &mut reach, &mut queue)?;
+                enqueue_loads(
+                    *layout_row(&queue, i, "member queue")?,
+                    kind,
+                    &mut reach,
+                    &mut queue,
+                )?;
             }
         }
         while head < queue.len() {
@@ -2224,7 +2586,9 @@ fn order_members<R: ExportRunner>(
                     queue.push(v);
                 }
             }
-            if kind == Reach::Direct && (u == entry || layout_row(members, u, "member")?.is_made_start()) {
+            if kind == Reach::Direct
+                && (u == entry || layout_row(members, u, "member")?.is_made_start())
+            {
                 enqueue_loads(u, kind, &mut reach, &mut queue)?;
             }
         }
@@ -2236,7 +2600,9 @@ fn order_members<R: ExportRunner>(
     for &raw in by_symbol {
         let u = to_idx(raw);
         match *layout_row(&reach, u, "reachability")? {
-            Reach::Direct if profiled && *layout_row(&ranks, u, "profile rank")? == 0 => warm.push(raw),
+            Reach::Direct if profiled && *layout_row(&ranks, u, "profile rank")? == 0 => {
+                warm.push(raw)
+            }
             Reach::Direct => hot.push(raw),
             Reach::Callback => warm.push(raw),
             Reach::Trap | Reach::Unseen => cold.push(raw),
@@ -2257,7 +2623,11 @@ fn order_members<R: ExportRunner>(
             *layout_row_mut(&mut pending, to_idx(raw), "cold member")? = true;
         }
         cold.reverse();
-        let push_refs = |u: usize, root: bool, stack: &mut CapVec<u32>, pending: &[bool]| -> Result<(), ExportError> {
+        let push_refs = |u: usize,
+                         root: bool,
+                         stack: &mut CapVec<u32>,
+                         pending: &[bool]|
+         -> Result<(), ExportError> {
             let base = stack.len();
             for &raw in callee_range(&offsets, &callees, u)? {
                 if *layout_row(pending, to_idx(raw), "pending member")? {
@@ -2277,7 +2647,10 @@ fn order_members<R: ExportRunner>(
                 member.for_each_relro_func_ref(&mut push);
                 member.for_each_code_func_load(&mut push);
             }
-            stack.get_mut(base..).ok_or(ExportError::TooLarge { what: "cold stack", len: usize_to_u64(base) })?.reverse();
+            stack
+                .get_mut(base..)
+                .ok_or(ExportError::TooLarge { what: "cold stack", len: usize_to_u64(base) })?
+                .reverse();
             Ok(())
         };
         for &raw in order.iter().rev() {
@@ -2326,7 +2699,19 @@ pub(crate) fn lay_out_with_tls<'r>(
 ) -> Result<Laid<'r>, ExportError> {
     let mut times = ExportLinkTimes::default();
     let is_x86_64 = plan.page == crate::elf::PAGE_X86_64;
-    lay_out_with_tls_par(members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, &SequentialExportRunner, &mut times)
+    lay_out_with_tls_par(
+        members,
+        data,
+        entry,
+        profile,
+        plan,
+        tail,
+        tls_plan,
+        init_plan,
+        is_x86_64,
+        &SequentialExportRunner,
+        &mut times,
+    )
 }
 
 #[inline]
@@ -2382,7 +2767,10 @@ pub(crate) fn emit_function(
 ) -> Result<(), ExportError> {
     let code = r.code();
     if slice.len() != code.len() || at_home.checked_add(usize_to_u64(code.len())).is_none() {
-        return Err(ExportError::TooLarge { what: "relocation code range", len: usize_to_u64(code.len()) });
+        return Err(ExportError::TooLarge {
+            what: "relocation code range",
+            len: usize_to_u64(code.len()),
+        });
     }
     slice.copy_from_slice(code);
     let word_of = |sym: Symbol| {
@@ -2398,16 +2786,20 @@ pub(crate) fn emit_function(
             index => {
                 let t = r.target(to_idx(index));
                 match t.space {
-                    Space::Tls => return Err(ExportError::TlsAddress { from: symbol, at: reloc.at }),
+                    Space::Tls => {
+                        return Err(ExportError::TlsAddress { from: symbol, at: reloc.at });
+                    }
                     Space::Outside | Space::WeakOutside => {
-                        return Err(ExportError::AddressOfOutside { from: symbol, target: t, at: reloc.at });
+                        return Err(ExportError::AddressOfOutside {
+                            from: symbol,
+                            target: t,
+                            at: reloc.at,
+                        });
                     }
-                    Space::Func | Space::Static | Space::Vtable => {
-                        match (sites.target)(t) {
-                            Some(to) => to,
-                            None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
-                        }
-                    }
+                    Space::Func | Space::Static | Space::Vtable => match (sites.target)(t) {
+                        Some(to) => to,
+                        None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                    },
                 }
             }
         };
@@ -2449,10 +2841,11 @@ pub(crate) fn emit_function(
                     None => address(reloc)?,
                     Some(t) => match t.space {
                         Space::Func => address(reloc)?,
-                        Space::Outside | Space::WeakOutside => match (sites.stub)(t.symbol)
-                        {
+                        Space::Outside | Space::WeakOutside => match (sites.stub)(t.symbol) {
                             Some(at) => at,
-                            None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                            None => {
+                                return Err(ExportError::OutOfReach { from: symbol, target: t });
+                            }
                         },
                         Space::Static | Space::Vtable | Space::Tls => {
                             return Err(ExportError::CallOfData { from: symbol, at: reloc.at });
@@ -2476,7 +2869,12 @@ pub(crate) fn emit_function(
             RelocKind::PageOff12 { scale } => {
                 let inst = read32(slice, x);
                 let to = address(reloc)?;
-                write32(slice, x, page_offset(inst, scale, to, u64::from(reloc.at), symbol).map_err(ExportError::Place)?);
+                write32(
+                    slice,
+                    x,
+                    page_offset(inst, scale, to, u64::from(reloc.at), symbol)
+                        .map_err(ExportError::Place)?,
+                );
             }
             RelocKind::GotPage21 => {
                 let inst = expect(slice, x, ADRP, symbol, "adrp")?;
@@ -2507,12 +2905,10 @@ pub(crate) fn emit_function(
                     Space::Static | Space::Vtable if triple => {
                         return Err(ExportError::CallOfData { from: symbol, at: reloc.at });
                     }
-                    Space::Func | Space::Static | Space::Vtable => {
-                        match (sites.target)(t) {
-                            Some(to) => to,
-                            None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
-                        }
-                    }
+                    Space::Func | Space::Static | Space::Vtable => match (sites.target)(t) {
+                        Some(to) => to,
+                        None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                    },
                 };
                 write32(slice, x, adrp(inst, pc, to, symbol)?);
             }
@@ -2521,7 +2917,9 @@ pub(crate) fn emit_function(
                 let t = r.target(to_idx(reloc.target));
                 let call = calls(code, reloc.at);
                 match t.space {
-                    Space::Outside | Space::WeakOutside => write32(slice, x, ldr_lo12(inst, word_of(t.symbol)?)),
+                    Space::Outside | Space::WeakOutside => {
+                        write32(slice, x, ldr_lo12(inst, word_of(t.symbol)?))
+                    }
                     Space::Tls => {
                         if call {
                             return Err(ExportError::CallOfData { from: symbol, at: reloc.at });
@@ -2529,7 +2927,7 @@ pub(crate) fn emit_function(
                         let Some(word) = (sites.tls)(t.symbol) else {
                             return Err(ExportError::OutOfReach { from: symbol, target: t });
                         };
-                                                write32(slice, x, ldr_lo12(inst, word));
+                        write32(slice, x, ldr_lo12(inst, word));
                     }
                     Space::Func | Space::Static | Space::Vtable => {
                         let Some(to) = (sites.target)(t) else {
@@ -2545,7 +2943,9 @@ pub(crate) fn emit_function(
                                     write32(slice, x, add_lo12(inst, to));
                                 }
                             }
-                            true => return Err(ExportError::CallOfData { from: symbol, at: reloc.at }),
+                            true => {
+                                return Err(ExportError::CallOfData { from: symbol, at: reloc.at });
+                            }
                             false => write32(slice, x, add_lo12(inst, to)),
                         }
                     }
@@ -2562,19 +2962,28 @@ pub(crate) fn emit_function(
                 let disp = match named(&r, reloc.target) {
                     Some(t) if t.space.is_outside() => {
                         if !x64_is_pc32_branch(code, reloc.at) {
-                            return Err(ExportError::AddressOfOutside { from: symbol, target: t, at: reloc.at });
+                            return Err(ExportError::AddressOfOutside {
+                                from: symbol,
+                                target: t,
+                                at: reloc.at,
+                            });
                         }
-                        let stub = match (sites.stub)(t.symbol)
-                        {
+                        let stub = match (sites.stub)(t.symbol) {
                             Some(at) => at,
-                            None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                            None => {
+                                return Err(ExportError::OutOfReach { from: symbol, target: t });
+                            }
                         };
                         match x64_disp32(pc, stub, reloc.addend, symbol) {
                             Ok(disp) => disp,
-                            Err(err) if reloc.addend == -4 => match find_veneer_x64(sites.veneers, pc, reloc.addend, stub) {
-                                Some(veneer_at) => x64_disp32(pc, veneer_at, reloc.addend, symbol)?,
-                                None => return Err(err),
-                            },
+                            Err(err) if reloc.addend == -4 => {
+                                match find_veneer_x64(sites.veneers, pc, reloc.addend, stub) {
+                                    Some(veneer_at) => {
+                                        x64_disp32(pc, veneer_at, reloc.addend, symbol)?
+                                    }
+                                    None => return Err(err),
+                                }
+                            }
                             Err(err) => return Err(err),
                         }
                     }
@@ -2582,8 +2991,9 @@ pub(crate) fn emit_function(
                         let is_branch = x64_is_pc32_branch(code, reloc.at);
                         if is_branch
                             && (reloc.target == OWN_RELRO
-                                || named(&r, reloc.target)
-                                    .map_or(false, |t| matches!(t.space, Space::Static | Space::Vtable | Space::Tls)))
+                                || named(&r, reloc.target).map_or(false, |t| {
+                                    matches!(t.space, Space::Static | Space::Vtable | Space::Tls)
+                                }))
                         {
                             return Err(ExportError::CallOfData { from: symbol, at: reloc.at });
                         }
@@ -2591,8 +3001,11 @@ pub(crate) fn emit_function(
                         match x64_disp32(pc, target_entry, reloc.addend, symbol) {
                             Ok(disp) => disp,
                             Err(err) if is_branch && reloc.addend == -4 => {
-                                match find_veneer_x64(sites.veneers, pc, reloc.addend, target_entry) {
-                                    Some(veneer_at) => x64_disp32(pc, veneer_at, reloc.addend, symbol)?,
+                                match find_veneer_x64(sites.veneers, pc, reloc.addend, target_entry)
+                                {
+                                    Some(veneer_at) => {
+                                        x64_disp32(pc, veneer_at, reloc.addend, symbol)?
+                                    }
                                     None => return Err(err),
                                 }
                             }
@@ -2611,7 +3024,11 @@ pub(crate) fn emit_function(
                     })));
                 }
                 let t = r.target(to_idx(reloc.target));
-                let x_idx = usize::try_from(x).map_err(|cause| ExportError::Integer { cause, what: "x86-64 text offset", len: x })?;
+                let x_idx = usize::try_from(x).map_err(|cause| ExportError::Integer {
+                    cause,
+                    what: "x86-64 text offset",
+                    len: x,
+                })?;
                 match t.space {
                     Space::Outside | Space::WeakOutside => {
                         let disp = x64_disp32(pc, word_of(t.symbol)?, reloc.addend, symbol)?;
@@ -2624,7 +3041,7 @@ pub(crate) fn emit_function(
                         let Some(word) = (sites.tls)(t.symbol) else {
                             return Err(ExportError::OutOfReach { from: symbol, target: t });
                         };
-                                                let disp = x64_disp32(pc, word, reloc.addend, symbol)?;
+                        let disp = x64_disp32(pc, word, reloc.addend, symbol)?;
                         write32(slice, x, disp);
                     }
                     Space::Func | Space::Static | Space::Vtable => {
@@ -2640,7 +3057,9 @@ pub(crate) fn emit_function(
                             }
                             let disp = x64_disp32(pc, to, reloc.addend, symbol)?;
                             write32(slice, x, disp);
-                        } else if x_idx >= 2 && matches!(slice.get(x_idx - 2..x_idx), Some([0xFF, 0x25])) {
+                        } else if x_idx >= 2
+                            && matches!(slice.get(x_idx - 2..x_idx), Some([0xFF, 0x25]))
+                        {
                             if t.space != Space::Func {
                                 return Err(ExportError::CallOfData { from: symbol, at: reloc.at });
                             }
@@ -2660,11 +3079,13 @@ pub(crate) fn emit_function(
                             let disp = x64_disp32(pc, to, reloc.addend, symbol)?;
                             write32(slice, x, disp);
                         } else {
-                            return Err(ExportError::Place(PlaceError::Site(ImageError::NotInstruction {
-                                symbol,
-                                at: u64::from(reloc.at),
-                                want: "x86-64 GOTPCRELX call/jmp/mov [rip + disp32]",
-                            })));
+                            return Err(ExportError::Place(PlaceError::Site(
+                                ImageError::NotInstruction {
+                                    symbol,
+                                    at: u64::from(reloc.at),
+                                    want: "x86-64 GOTPCRELX call/jmp/mov [rip + disp32]",
+                                },
+                            )));
                         }
                     }
                 }
@@ -2678,16 +3099,24 @@ pub(crate) fn emit_function(
         // instruction pair below is specific to AArch64.
         if sites.is_x86_64 || r.is_x86_64() || px + 8 > usize_to_u64(slice.len()) {
             return Err(ExportError::Patch(ImageError::NotInstruction {
-                symbol, at: px, want: "complete AArch64 poll pair",
+                symbol,
+                at: px,
+                want: "complete AArch64 poll pair",
             }));
         }
         expect(slice, px, ADRP_X16_FORM, symbol, "adrp x16 (a poll's first instruction)")?;
-        expect(slice, px + 4, LDR_XZR_X16_FORM, symbol, "ldr xzr, [x16] (a poll's second instruction)")?;
+        expect(
+            slice,
+            px + 4,
+            LDR_XZR_X16_FORM,
+            symbol,
+            "ldr xzr, [x16] (a poll's second instruction)",
+        )?;
         write32(slice, px, NOP);
         write32(slice, px + 4, NOP);
     }
     Ok(())
-} 
+}
 
 /// Function placements and relocation lookups for direct parallel text emission.
 pub(crate) struct TextEmitPlan {
@@ -2740,7 +3169,11 @@ impl TextEmitPlan {
     }
 
     fn emit_slot(
-        &self, members: &[Member<'_>], index: u32, start: usize, dst: &mut [u8],
+        &self,
+        members: &[Member<'_>],
+        index: u32,
+        start: usize,
+        dst: &mut [u8],
     ) -> Result<(), ExportError> {
         self.emit_slot_with_got(members, index, start, None, dst)
     }
@@ -2755,23 +3188,35 @@ impl TextEmitPlan {
     ) -> Result<(), ExportError> {
         let i = to_idx(index);
         let m = members.get(i).ok_or(ExportError::TooLarge {
-            what: "partition code member", len: u64::from(index),
+            what: "partition code member",
+            len: u64::from(index),
         })?;
         let len = m.record.code().len();
         let capacity = self.slot_capacity(m.record);
-        let capacity = usize::try_from(capacity)
-            .map_err(|cause| ExportError::Integer { cause, what: "partition code slot", len: capacity })?;
-        let end = start.checked_add(capacity).ok_or(ExportError::TooLarge {
-            what: "partition code slot", len: u64::MAX,
+        let capacity = usize::try_from(capacity).map_err(|cause| ExportError::Integer {
+            cause,
+            what: "partition code slot",
+            len: capacity,
         })?;
-        let slot = dst.get_mut(start..end).ok_or(ExportError::TooLarge {
-            what: "partition code slot", len: usize_to_u64(end),
-        })?;
-        let invalid_slot = || ExportError::TooLarge { what: "code in partition slot", len: usize_to_u64(len) };
+        let end = start
+            .checked_add(capacity)
+            .ok_or(ExportError::TooLarge { what: "partition code slot", len: u64::MAX })?;
+        let slot = dst
+            .get_mut(start..end)
+            .ok_or(ExportError::TooLarge { what: "partition code slot", len: usize_to_u64(end) })?;
+        let invalid_slot =
+            || ExportError::TooLarge { what: "code in partition slot", len: usize_to_u64(len) };
         let code = slot.get_mut(..len).ok_or(invalid_slot())?;
         let indices = self.indices.view();
         let sites = RelocationSites {
-            target: &|t| indices.target_home(self.home.as_slice(), self.data_home.as_slice(), self.tls_desc, t),
+            target: &|t| {
+                indices.target_home(
+                    self.home.as_slice(),
+                    self.data_home.as_slice(),
+                    self.tls_desc,
+                    t,
+                )
+            },
             got: &|sym| {
                 indices.import_of(sym).map(|i| {
                     got_overrides
@@ -2779,25 +3224,45 @@ impl TextEmitPlan {
                         .unwrap_or(self.got_at + 8 * usize_to_u64(i))
                 })
             },
-            stub: &|sym| indices.import_of(sym)
-                .and_then(|i| self.stub_at.get(i).copied()).filter(|&at| at != NO_STUB),
-            tls: &|sym| self.tls_targets.binary_search_by_key(&sym, |&(s, _)| s)
-                .ok().map(|i| self.tls_indices_at + 8 * usize_to_u64(i)),
+            stub: &|sym| {
+                indices
+                    .import_of(sym)
+                    .and_then(|i| self.stub_at.get(i).copied())
+                    .filter(|&at| at != NO_STUB)
+            },
+            tls: &|sym| {
+                self.tls_targets
+                    .binary_search_by_key(&sym, |&(s, _)| s)
+                    .ok()
+                    .map(|i| self.tls_indices_at + 8 * usize_to_u64(i))
+            },
             veneers: self.veneers.as_slice(),
             is_x86_64: self.is_x86_64,
         };
-        emit_function(m.symbol, m.record, *layout_row(&self.home, i, "function home")?, *layout_row(&self.relro_at, i, "RELRO home")?, code, &sites)?;
+        emit_function(
+            m.symbol,
+            m.record,
+            *layout_row(&self.home, i, "function home")?,
+            *layout_row(&self.relro_at, i, "RELRO home")?,
+            code,
+            &sites,
+        )?;
         fill_traps(slot.get_mut(len..).ok_or(invalid_slot())?, self.is_x86_64);
         Ok(())
     }
 
     pub(crate) fn emit_into_writer_par<R: ExportRunner, W: crate::par::BulkSliceWriter + ?Sized>(
-        &self, members: &[Member<'_>], imports: &[Import<'_>], text_at: u64, writer: &W, runner: &R,
+        &self,
+        members: &[Member<'_>],
+        imports: &[Import<'_>],
+        text_at: u64,
+        writer: &W,
+        runner: &R,
     ) -> Result<(), crate::par::EmitError<W::Error>> {
         use crate::par::{EmitError, for_each_job};
-        text_at.checked_add(usize_to_u64(self.total_text_len)).ok_or(ExportError::TooLarge {
-            what: "positioned text range", len: text_at,
-        })?;
+        text_at
+            .checked_add(usize_to_u64(self.total_text_len))
+            .ok_or(ExportError::TooLarge { what: "positioned text range", len: text_at })?;
         let functions = self.unique_placed.as_slice();
         let target = self.fns_text_len.div_ceil(TEXT_WRITER_PARTS).max(TEXT_SLAB_BYTES);
         let mut parts = CapVec::new();
@@ -2805,21 +3270,35 @@ impl TextEmitPlan {
         splits.push(0usize);
         let mut first = 0;
         while first < functions.len() {
-            let remaining = functions.get(first..).ok_or(ExportError::IncompleteWorker { what: "text functions" })?;
+            let remaining = functions
+                .get(first..)
+                .ok_or(ExportError::IncompleteWorker { what: "text functions" })?;
             let base = layout_row(remaining, 0, "text partition")?.1;
-            let end = first + remaining.partition_point(|&(_, at)| at.saturating_sub(base) < target);
+            let end =
+                first + remaining.partition_point(|&(_, at)| at.saturating_sub(base) < target);
             let mut room = TEXT_SLAB_BYTES;
-            for &(idx, _) in functions.get(first..end).ok_or(ExportError::IncompleteWorker { what: "text partition" })? {
+            for &(idx, _) in functions
+                .get(first..end)
+                .ok_or(ExportError::IncompleteWorker { what: "text partition" })?
+            {
                 let member = members.get(to_idx(idx)).ok_or(ExportError::TooLarge {
-                    what: "text worker member", len: u64::from(idx),
+                    what: "text worker member",
+                    len: u64::from(idx),
                 })?;
                 let cap = self.slot_capacity(member.record);
-                let cap = usize::try_from(cap)
-                    .map_err(|cause| ExportError::Integer { cause, what: "text worker buffer", len: cap })?;
+                let cap = usize::try_from(cap).map_err(|cause| ExportError::Integer {
+                    cause,
+                    what: "text worker buffer",
+                    len: cap,
+                })?;
                 room = room.max(cap);
             }
             parts.push(first..end);
-            let next = splits.last().copied().unwrap_or(0).checked_add(room)
+            let next = splits
+                .last()
+                .copied()
+                .unwrap_or(0)
+                .checked_add(room)
                 .ok_or(ExportError::TooLarge { what: "text scratch slabs", len: u64::MAX })?;
             splits.push(next);
             first = end;
@@ -2831,37 +3310,64 @@ impl TextEmitPlan {
             results.push(None);
         }
         let ranges = parts.as_slice();
-        runner.try_map_splits_mut(scratch.as_mut_slice(), splits.as_slice(), results.as_mut_slice(), |part, slab| {
-            let mut base = 0usize;
-            let mut filled = 0usize;
-            let missing = || ExportError::IncompleteWorker { what: "positioned text partition" };
-            let range = ranges.get(part).ok_or(missing())?;
-            for &(index, at) in functions.get(range.clone()).ok_or(missing())? {
-                let member = members.get(to_idx(index)).ok_or(missing())?;
-                let cap = self.slot_capacity(member.record);
-                let cap = usize::try_from(cap)
-                    .map_err(|cause| ExportError::Integer { cause, what: "text worker buffer", len: cap })?;
-                if filled != 0 && at.checked_sub(base).and_then(|n| n.checked_add(cap)).ok_or(missing())? > slab.len() {
-                    writer.write_slice_at(text_at + usize_to_u64(base), slab.get(..filled).ok_or(missing())?)
-                        .map_err(EmitError::Storage)?;
-                    filled = 0;
-                }
-                if filled == 0 {
-                    base = at;
-                }
-                let start = at - base;
-                slab.get_mut(filled..start).ok_or(missing())?.fill(0);
-                self.emit_slot(members, index, start, slab)?;
-                filled = start + cap;
-            }
-            if filled != 0 {
-                writer.write_slice_at(text_at + usize_to_u64(base), slab.get(..filled).ok_or(missing())?)
-                    .map_err(EmitError::Storage)?;
-            }
-            Ok::<(), EmitError<W::Error>>(())
-        }).map_err(|error| ExportError::Runner { what: "positioned text emission", error })?;
+        runner
+            .try_map_splits_mut(
+                scratch.as_mut_slice(),
+                splits.as_slice(),
+                results.as_mut_slice(),
+                |part, slab| {
+                    let mut base = 0usize;
+                    let mut filled = 0usize;
+                    let missing =
+                        || ExportError::IncompleteWorker { what: "positioned text partition" };
+                    let range = ranges.get(part).ok_or(missing())?;
+                    for &(index, at) in functions.get(range.clone()).ok_or(missing())? {
+                        let member = members.get(to_idx(index)).ok_or(missing())?;
+                        let cap = self.slot_capacity(member.record);
+                        let cap = usize::try_from(cap).map_err(|cause| ExportError::Integer {
+                            cause,
+                            what: "text worker buffer",
+                            len: cap,
+                        })?;
+                        if filled != 0
+                            && at
+                                .checked_sub(base)
+                                .and_then(|n| n.checked_add(cap))
+                                .ok_or(missing())?
+                                > slab.len()
+                        {
+                            writer
+                                .write_slice_at(
+                                    text_at + usize_to_u64(base),
+                                    slab.get(..filled).ok_or(missing())?,
+                                )
+                                .map_err(EmitError::Storage)?;
+                            filled = 0;
+                        }
+                        if filled == 0 {
+                            base = at;
+                        }
+                        let start = at - base;
+                        slab.get_mut(filled..start).ok_or(missing())?.fill(0);
+                        self.emit_slot(members, index, start, slab)?;
+                        filled = start + cap;
+                    }
+                    if filled != 0 {
+                        writer
+                            .write_slice_at(
+                                text_at + usize_to_u64(base),
+                                slab.get(..filled).ok_or(missing())?,
+                            )
+                            .map_err(EmitError::Storage)?;
+                    }
+                    Ok::<(), EmitError<W::Error>>(())
+                },
+            )
+            .map_err(|error| ExportError::Runner { what: "positioned text emission", error })?;
         let result = results.iter_mut().try_for_each(|result| {
-            result.take().ok_or(ExportError::IncompleteWorker { what: "positioned text emission" })?
+            result
+                .take()
+                .ok_or(ExportError::IncompleteWorker { what: "positioned text emission" })?
         });
         drop(results);
         result?;
@@ -2869,35 +3375,62 @@ impl TextEmitPlan {
         for v in self.veneers.iter() {
             let words = [
                 adrp(STUB_ADRP_X16, v.at, v.target_addr, v.symbol).map_err(ExportError::from)?,
-                add_lo12(VENEER_ADD_X16, v.target_addr), BR_X16, NOP,
+                add_lo12(VENEER_ADD_X16, v.target_addr),
+                BR_X16,
+                NOP,
             ];
             let mut bytes = [0; 16];
             for (dst, word) in bytes.chunks_exact_mut(4).zip(words) {
                 dst.copy_from_slice(&word.to_le_bytes());
             }
-            writer.write_slice_at(text_at + (v.at - self.text_at), &bytes).map_err(EmitError::Storage)?;
+            writer
+                .write_slice_at(text_at + (v.at - self.text_at), &bytes)
+                .map_err(EmitError::Storage)?;
         }
         for (k, (imp, &at)) in imports.iter().zip(self.stub_at.iter()).enumerate() {
             if at == NO_STUB {
                 continue;
             }
             let mut bytes = [0; 16];
-            emit_got_stub(&mut bytes, 0, at, self.got_at + 8 * usize_to_u64(k), imp.symbol, self.is_x86_64)?;
+            emit_got_stub(
+                &mut bytes,
+                0,
+                at,
+                self.got_at + 8 * usize_to_u64(k),
+                imp.symbol,
+                self.is_x86_64,
+            )?;
             if self.is_x86_64 {
-                fill_traps(bytes.get_mut(6..).ok_or(ExportError::IncompleteWorker { what: "stub padding" })?, true);
+                fill_traps(
+                    bytes
+                        .get_mut(6..)
+                        .ok_or(ExportError::IncompleteWorker { what: "stub padding" })?,
+                    true,
+                );
             } else {
                 write32(&mut bytes, 12, NOP);
             }
-            writer.write_slice_at(text_at + (at - self.text_at), &bytes).map_err(EmitError::Storage)?;
+            writer
+                .write_slice_at(text_at + (at - self.text_at), &bytes)
+                .map_err(EmitError::Storage)?;
         }
-        let len = usize::try_from(self.overflow_len)
-            .map_err(|cause| ExportError::Integer { cause, what: "overflow arena size", len: self.overflow_len })?;
+        let len = usize::try_from(self.overflow_len).map_err(|cause| ExportError::Integer {
+            cause,
+            what: "overflow arena size",
+            len: self.overflow_len,
+        })?;
         for_each_job(runner, len.div_ceil(TEXT_SLAB_BYTES), |job| {
             let start = job * TEXT_SLAB_BYTES;
             let mut slab = [0; TEXT_SLAB_BYTES];
-            let bytes = slab.get_mut(..TEXT_SLAB_BYTES.min(len - start)).ok_or(ExportError::IncompleteWorker { what: "overflow slab" })?;
+            let bytes = slab
+                .get_mut(..TEXT_SLAB_BYTES.min(len - start))
+                .ok_or(ExportError::IncompleteWorker { what: "overflow slab" })?;
             fill_trap_chunk(bytes, start, self.is_x86_64);
-            writer.write_slice_at(text_at + (self.overflow_at - self.text_at) + usize_to_u64(start), bytes)
+            writer
+                .write_slice_at(
+                    text_at + (self.overflow_at - self.text_at) + usize_to_u64(start),
+                    bytes,
+                )
                 .map_err(EmitError::Storage)
         })
     }
@@ -2910,7 +3443,7 @@ impl TextEmitPlan {
         members: &[Member<'_>],
         imports: &[Import<'_>],
         dst: &mut [u8],
-        runner: &R
+        runner: &R,
     ) -> Result<(), ExportError> {
         self.emit_into_par_with_got(members, imports, None, dst, runner)
     }
@@ -2923,7 +3456,7 @@ impl TextEmitPlan {
         imports: &[Import<'_>],
         got_overrides: Option<&[u64]>,
         dst: &mut [u8],
-        runner: &R
+        runner: &R,
     ) -> Result<(), ExportError> {
         let Some(text) = dst.get_mut(..self.total_text_len) else {
             return Err(ExportError::TooLarge {
@@ -2963,27 +3496,47 @@ impl TextEmitPlan {
         }
 
         let num_parts = part_fn_ranges.len();
-        let mut part_results = CapVec::from_iter(core::iter::repeat_n(None::<Result<(), ExportError>>, num_parts));
+        let mut part_results =
+            CapVec::from_iter(core::iter::repeat_n(None::<Result<(), ExportError>>, num_parts));
         let splits_slice = splits.as_slice();
         let ranges_slice = part_fn_ranges.as_slice();
 
         let result = if let Some(fns_text_mut) = text.get_mut(..fns_text_len) {
-            runner.try_map_splits_mut(fns_text_mut, splits_slice, part_results.as_mut_slice(), |part_idx, slice| {
-                let missing = || ExportError::IncompleteWorker { what: "contiguous text partition" };
-                let &base_rel = splits_slice.get(part_idx).ok_or(missing())?;
-                let &(fn_start, fn_end) = ranges_slice.get(part_idx).ok_or(missing())?;
-                let part_fns = unique_slice.get(fn_start..fn_end).ok_or(missing())?;
-                for &(i, rel_off) in part_fns {
-                    self.emit_slot_with_got(members, i, rel_off.checked_sub(base_rel).ok_or(missing())?, got_overrides, slice)?;
-                }
-                Ok(())
-            }).map_err(|error| ExportError::Runner { what: "contiguous text emission", error })
+            runner
+                .try_map_splits_mut(
+                    fns_text_mut,
+                    splits_slice,
+                    part_results.as_mut_slice(),
+                    |part_idx, slice| {
+                        let missing =
+                            || ExportError::IncompleteWorker { what: "contiguous text partition" };
+                        let &base_rel = splits_slice.get(part_idx).ok_or(missing())?;
+                        let &(fn_start, fn_end) = ranges_slice.get(part_idx).ok_or(missing())?;
+                        let part_fns = unique_slice.get(fn_start..fn_end).ok_or(missing())?;
+                        for &(i, rel_off) in part_fns {
+                            self.emit_slot_with_got(
+                                members,
+                                i,
+                                rel_off.checked_sub(base_rel).ok_or(missing())?,
+                                got_overrides,
+                                slice,
+                            )?;
+                        }
+                        Ok(())
+                    },
+                )
+                .map_err(|error| ExportError::Runner { what: "contiguous text emission", error })
         } else {
-            Err(ExportError::TooLarge { what: "function text output slice", len: usize_to_u64(fns_text_len) })
+            Err(ExportError::TooLarge {
+                what: "function text output slice",
+                len: usize_to_u64(fns_text_len),
+            })
         };
         let result = result.and_then(|()| {
             part_results.iter_mut().try_for_each(|result| {
-                result.take().ok_or(ExportError::IncompleteWorker { what: "contiguous text emission" })?
+                result
+                    .take()
+                    .ok_or(ExportError::IncompleteWorker { what: "contiguous text emission" })?
             })
         });
         drop(part_results);
@@ -3011,7 +3564,9 @@ impl TextEmitPlan {
             let x = at - self.text_at;
             emit_got_stub(text, x, at, word, imp.symbol, is_x86_64)?;
             if is_x86_64 {
-                let padding = usize::try_from(x).ok().and_then(|start| text.get_mut(start..))
+                let padding = usize::try_from(x)
+                    .ok()
+                    .and_then(|start| text.get_mut(start..))
                     .and_then(|stub| stub.get_mut(6..16))
                     .ok_or(ExportError::TooLarge { what: "x86-64 stub padding", len: x })?;
                 fill_traps(padding, true);
@@ -3021,17 +3576,29 @@ impl TextEmitPlan {
         }
         if self.overflow_len != 0 {
             let offset = self.overflow_at - self.text_at;
-            let start = usize::try_from(offset)
-                .map_err(|cause| ExportError::Integer { cause, what: "overflow arena offset", len: offset })?;
+            let start = usize::try_from(offset).map_err(|cause| ExportError::Integer {
+                cause,
+                what: "overflow arena offset",
+                len: offset,
+            })?;
             let end = offset + self.overflow_len;
-            let end = usize::try_from(end)
-                .map_err(|cause| ExportError::Integer { cause, what: "overflow arena end", len: end })?;
-            let arena = text.get_mut(start..end)
+            let end = usize::try_from(end).map_err(|cause| ExportError::Integer {
+                cause,
+                what: "overflow arena end",
+                len: end,
+            })?;
+            let arena = text
+                .get_mut(start..end)
                 .ok_or(ExportError::TooLarge { what: "overflow arena", len: usize_to_u64(end) })?;
             if arena.len() >= MIN_PAR_TEXT_BYTES {
-                runner.try_for_each_chunk_mut(arena, 16 << 10, |start, chunk| {
-                    fill_trap_chunk(chunk, start, is_x86_64);
-                }).map_err(|error| ExportError::Runner { what: "overflow arena trap fill", error })?;
+                runner
+                    .try_for_each_chunk_mut(arena, 16 << 10, |start, chunk| {
+                        fill_trap_chunk(chunk, start, is_x86_64);
+                    })
+                    .map_err(|error| ExportError::Runner {
+                        what: "overflow arena trap fill",
+                        error,
+                    })?;
             } else {
                 fill_traps(arena, is_x86_64);
             }
@@ -3084,7 +3651,8 @@ fn plan_a64_veneers(
     for (pos, &i) in order.iter().enumerate() {
         let r = to_idx(*layout_row(rep, pos, "representative")?);
         let canonical = to_idx(*layout_row(order, r, "veneer representative")?);
-        *layout_row_mut(&mut rep_sym, to_idx(i), "veneer alias")? = layout_row(members, canonical, "veneer member")?.symbol;
+        *layout_row_mut(&mut rep_sym, to_idx(i), "veneer alias")? =
+            layout_row(members, canonical, "veneer member")?.symbol;
     }
 
     // Partition `unique_placed` into chunks of at most `A64_VENEER_CHUNK_BYTES` (`64 MiB`),
@@ -3096,7 +3664,8 @@ fn plan_a64_veneers(
     for (u_idx, &(member, _)) in unique_placed.iter().enumerate() {
         let member_idx = to_idx(member);
         let record = layout_row(members, member_idx, "member")?.record;
-        let aligned_len = image_end(0, incremental.placement_bytes(record), incremental.slot_alignment(record))?;
+        let aligned_len =
+            image_end(0, incremental.placement_bytes(record), incremental.slot_alignment(record))?;
         if chunk_bytes > 0 && chunk_bytes.saturating_add(aligned_len) > A64_VENEER_CHUNK_BYTES {
             chunk_ranges.push((chunk_start, u_idx));
             chunk_start = u_idx;
@@ -3130,13 +3699,18 @@ fn plan_a64_veneers(
         }
 
         for (c, &(u_start, u_end)) in chunk_ranges.iter().enumerate() {
-            for item in unique_placed.get_mut(u_start..u_end).ok_or(ExportError::TooLarge { what: "veneer placement", len: usize_to_u64(u_end) })? {
+            for item in unique_placed.get_mut(u_start..u_end).ok_or(ExportError::TooLarge {
+                what: "veneer placement",
+                len: usize_to_u64(u_end),
+            })? {
                 let member_idx = item.0;
                 let record = layout_row(members, to_idx(member_idx), "member")?.record;
-                let aligned = image_end(text_at, cursor, incremental.slot_alignment(record))? - text_at;
+                let aligned =
+                    image_end(text_at, cursor, incremental.slot_alignment(record))? - text_at;
                 let at = text_at + aligned;
-                let aligned_usize = usize::try_from(aligned)
-                    .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: aligned })?;
+                let aligned_usize = usize::try_from(aligned).map_err(|cause| {
+                    ExportError::Integer { cause, what: "the code region", len: aligned }
+                })?;
                 *item = (member_idx, aligned_usize);
                 *layout_row_mut(home, to_idx(member_idx), "veneer home")? = at;
                 cursor = aligned + incremental.placement_bytes(record);
@@ -3146,13 +3720,15 @@ fn plan_a64_veneers(
             let start = image_end(text_at, cursor, VENEER_LEN)?;
             *layout_row_mut(&mut island_at, isl, "veneer island")? = start;
             if count > 0 {
-                cursor = image_end(start, usize_to_u64(count).saturating_mul(VENEER_LEN), 1)? - text_at;
+                cursor =
+                    image_end(start, usize_to_u64(count).saturating_mul(VENEER_LEN), 1)? - text_at;
             }
         }
 
         for (pos, &i) in order.iter().enumerate() {
             let r = to_idx(*layout_row(rep, pos, "representative")?);
-            let at = *layout_row(home, to_idx(*layout_row(order, r, "veneer order")?), "veneer home")?;
+            let at =
+                *layout_row(home, to_idx(*layout_row(order, r, "veneer order")?), "veneer home")?;
             *layout_row_mut(home, to_idx(i), "veneer home")? = at;
             layout_row_mut(placed, pos, "placed function")?.at = at;
         }
@@ -3173,7 +3749,8 @@ fn plan_a64_veneers(
                 cur_isl = isl;
                 slot_in_isl = 0;
             }
-            ev.at = *layout_row(&island_at, isl, "veneer island")? + slot_in_isl.saturating_mul(VENEER_LEN);
+            ev.at = *layout_row(&island_at, isl, "veneer island")?
+                + slot_in_isl.saturating_mul(VENEER_LEN);
             slot_in_isl = slot_in_isl.saturating_add(1);
         }
 
@@ -3181,51 +3758,79 @@ fn plan_a64_veneers(
         let mut added = false;
         for (c, &(u_start, u_end)) in chunk_ranges.iter().enumerate() {
             let own_trailing_isl = c + 1;
-            for &(i, _) in unique_placed.get(u_start..u_end).ok_or(ExportError::TooLarge { what: "veneer members", len: usize_to_u64(u_end) })? {
+            for &(i, _) in unique_placed
+                .get(u_start..u_end)
+                .ok_or(ExportError::TooLarge { what: "veneer members", len: usize_to_u64(u_end) })?
+            {
                 let m = layout_row(members, to_idx(i), "member")?;
                 let r = m.record;
                 let at_home = *layout_row(home, to_idx(i), "function home")?;
                 for k in 0..r.relocs() {
                     let reloc = r.reloc(k);
-                    if reloc.kind != RelocKind::Branch26 || reloc.in_relro || in_poll(&r, reloc.at) {
+                    if reloc.kind != RelocKind::Branch26 || reloc.in_relro || in_poll(&r, reloc.at)
+                    {
                         continue;
                     }
                     let pc = at_home + u64::from(reloc.at);
                     let Some((to, key, target_idx)) = (match named(&r, reloc.target) {
                         None if reloc.target == OWN_CODE => {
-                            let to = at_home.checked_add_signed(reloc.addend).ok_or(ExportError::Patch(
-                                ImageError::OutOfReach { symbol: m.symbol, at: pc, what: "branch target" },
-                            ))?;
+                            let to = at_home.checked_add_signed(reloc.addend).ok_or(
+                                ExportError::Patch(ImageError::OutOfReach {
+                                    symbol: m.symbol,
+                                    at: pc,
+                                    what: "branch target",
+                                }),
+                            )?;
                             Some((
                                 to,
-                                VeneerKey { is_import: false, symbol: *layout_row(&rep_sym, to_idx(i), "representative symbol")?, addend: reloc.addend },
+                                VeneerKey {
+                                    is_import: false,
+                                    symbol: *layout_row(
+                                        &rep_sym,
+                                        to_idx(i),
+                                        "representative symbol",
+                                    )?,
+                                    addend: reloc.addend,
+                                },
                                 i,
                             ))
                         }
                         None => None,
                         Some(t) => match t.space {
                             Space::Func => {
-                                let target_m = indices_view.member_of(t.symbol)
+                                let target_m = indices_view
+                                    .member_of(t.symbol)
                                     .ok_or(ExportError::OutOfReach { from: m.symbol, target: t })?;
-                                let to = layout_row(home, target_m, "function home")?.checked_add_signed(reloc.addend)
+                                let to = layout_row(home, target_m, "function home")?
+                                    .checked_add_signed(reloc.addend)
                                     .ok_or(ExportError::OutOfReach { from: m.symbol, target: t })?;
                                 Some((
                                     to,
-                                    VeneerKey { is_import: false, symbol: *layout_row(&rep_sym, target_m, "representative symbol")?, addend: reloc.addend },
+                                    VeneerKey {
+                                        is_import: false,
+                                        symbol: *layout_row(
+                                            &rep_sym,
+                                            target_m,
+                                            "representative symbol",
+                                        )?,
+                                        addend: reloc.addend,
+                                    },
                                     to_u32(target_m),
                                 ))
                             }
-                            Space::Outside | Space::WeakOutside => indices_view.import_of(t.symbol).and_then(|imp| {
-                                let stub = *stub_at.get(imp)?;
-                                let symbol = imports.get(imp)?.symbol;
-                                (stub != NO_STUB).then(|| {
-                                    (
-                                        stub,
-                                        VeneerKey { is_import: true, symbol, addend: 0 },
-                                        to_u32(imp),
-                                    )
+                            Space::Outside | Space::WeakOutside => {
+                                indices_view.import_of(t.symbol).and_then(|imp| {
+                                    let stub = *stub_at.get(imp)?;
+                                    let symbol = imports.get(imp)?.symbol;
+                                    (stub != NO_STUB).then(|| {
+                                        (
+                                            stub,
+                                            VeneerKey { is_import: true, symbol, addend: 0 },
+                                            to_u32(imp),
+                                        )
+                                    })
                                 })
-                            }),
+                            }
                             Space::Static | Space::Vtable | Space::Tls => None,
                         },
                     }) else {
@@ -3240,7 +3845,8 @@ fn plan_a64_veneers(
                     let island_fits = |isl: usize| -> Result<bool, ExportError> {
                         let base = *layout_row(&island_at, isl, "veneer island")?;
                         let count = *layout_row(&island_count, isl, "veneer count")?;
-                        let end = image_end(base, usize_to_u64(count).saturating_mul(VENEER_LEN), 1)?;
+                        let end =
+                            image_end(base, usize_to_u64(count).saturating_mul(VENEER_LEN), 1)?;
                         Ok(branch_in_reach(pc, base) && branch_in_reach(pc, end))
                     };
                     let chosen_isl = if island_fits(own_trailing_isl)? {
@@ -3260,7 +3866,12 @@ fn plan_a64_veneers(
                     let Some(isl) = chosen_isl else {
                         continue;
                     };
-                    let already = entries.get(..old_len).ok_or(ExportError::TooLarge { what: "veneer entries", len: usize_to_u64(old_len) })?
+                    let already = entries
+                        .get(..old_len)
+                        .ok_or(ExportError::TooLarge {
+                            what: "veneer entries",
+                            len: usize_to_u64(old_len),
+                        })?
                         .binary_search_by(|&(e_isl, ref ev)| (e_isl, ev.key).cmp(&(isl, key)))
                         .is_ok();
                     if !already {
@@ -3284,15 +3895,20 @@ fn plan_a64_veneers(
     }
 
     veneers_out.clear();
-    veneers_out.try_reserve(entries.len())
+    veneers_out
+        .try_reserve(entries.len())
         .map_err(|cause| ExportError::Allocation { what: "veneer entries", cause: cause.into() })?;
     for &(_, ev) in entries.iter() {
         let target_addr = if ev.key.is_import {
             *layout_row(stub_at, to_idx(ev.target_idx), "veneer stub")?
         } else {
-            layout_row(home, to_idx(ev.target_idx), "function home")?.checked_add_signed(ev.key.addend).ok_or(ExportError::Patch(
-                ImageError::OutOfReach { symbol: ev.key.symbol, at: ev.at, what: "veneer target" },
-            ))?
+            layout_row(home, to_idx(ev.target_idx), "function home")?
+                .checked_add_signed(ev.key.addend)
+                .ok_or(ExportError::Patch(ImageError::OutOfReach {
+                    symbol: ev.key.symbol,
+                    at: ev.at,
+                    what: "veneer target",
+                }))?
         };
         veneers_out.push(PlacedVeneer { at: ev.at, target_addr, symbol: ev.key.symbol });
     }
@@ -3323,7 +3939,9 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     let n = members.len();
     // u32::MAX is reserved for an empty lookup slot.
     u32::try_from(n).map_err(|cause| ExportError::Integer {
-        cause, what: "function count", len: usize_to_u64(n),
+        cause,
+        what: "function count",
+        len: usize_to_u64(n),
     })?;
     let page = plan.page;
     let mut stronger_alignment = false;
@@ -3336,15 +3954,24 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
             }
             if !is_x86_64 && record.code().len() % 4 != 0 {
                 return Err(ExportError::TooLarge {
-                    what: "unaligned AArch64 code slot", len: usize_to_u64(record.code().len()),
+                    what: "unaligned AArch64 code slot",
+                    len: usize_to_u64(record.code().len()),
                 });
             }
         }
         stronger_alignment |= incremental.slot_alignment(member.record) > CODE_ALIGN_BYTES;
         if member.record.position_slots() != 0 {
-            return Err(ImageError::UnresolvedPosition { symbol: member.symbol, row: member.record.position_slot(0) }.into());
+            return Err(ImageError::UnresolvedPosition {
+                symbol: member.symbol,
+                row: member.record.position_slot(0),
+            }
+            .into());
         }
-        let idx = u32::try_from(i).map_err(|cause| ExportError::Integer { cause, what: "function count", len: usize_to_u64(i) })?;
+        let idx = u32::try_from(i).map_err(|cause| ExportError::Integer {
+            cause,
+            what: "function count",
+            len: usize_to_u64(i),
+        })?;
         by_symbol.push(idx);
     }
     by_symbol.sort_unstable_by_key(|&i| members.get(to_idx(i)).map(|row| row.symbol));
@@ -3358,7 +3985,16 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     let Some(entry_member) = find_member(members, &by_symbol, entry) else {
         return Err(ExportError::NoEntry { symbol: entry });
     };
-    let order = order_members(members, &by_symbol, entry_member, profile, plan, incremental, is_x86_64, runner)?;
+    let order = order_members(
+        members,
+        &by_symbol,
+        entry_member,
+        profile,
+        plan,
+        incremental,
+        is_x86_64,
+        runner,
+    )?;
     times.order_ns = runner.now_ns().saturating_sub(t_order);
 
     let t_fold = runner.now_ns();
@@ -3366,7 +4002,13 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     let data_dedup_plan = if incremental.independent_slots() {
         None
     } else {
-        Some(icf::dedup_readonly_data(data, by_target.as_slice(), datum_sections.is_init.as_slice(), datum_sections.is_custom.as_slice(), init_plan.pinned_exports)?)
+        Some(icf::dedup_readonly_data(
+            data,
+            by_target.as_slice(),
+            datum_sections.is_init.as_slice(),
+            datum_sections.is_custom.as_slice(),
+            init_plan.pinned_exports,
+        )?)
     };
     let data_dedup = data_dedup_plan.as_ref();
     let (rep, icf_stats) = if incremental.independent_slots() {
@@ -3377,8 +4019,15 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
         (ids, IcfStats::default())
     } else {
         let icf_plan = icf::fold_records_fixed_point_par(
-            members, order.as_slice(), by_symbol.as_slice(), data, by_target.as_slice(),
-            data_dedup, init_plan.pinned_exports, is_x86_64, runner,
+            members,
+            order.as_slice(),
+            by_symbol.as_slice(),
+            data,
+            by_target.as_slice(),
+            data_dedup,
+            init_plan.pinned_exports,
+            is_x86_64,
+            runner,
         )?;
         drop(icf_plan.param_groups);
         (icf_plan.rep, icf_plan.stats)
@@ -3391,16 +4040,20 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     let order_slice = order.as_slice();
     let rep_slice = rep.as_slice();
     let mut aligned_sizes = CapVec::from_iter(core::iter::repeat_n(0u64, n));
-    runner.try_for_each_chunk_mut(aligned_sizes.as_mut_slice(), 256, |start, chunk| {
-        for (k, slot) in chunk.iter_mut().enumerate() {
-            let pos = start + k;
-            if rep_slice.get(pos).map_or(false, |&r| to_idx(r) == pos) {
-                if let Some(m) = order_slice.get(pos).and_then(|&idx| members.get(to_idx(idx))) {
-                    *slot = aligned(incremental.placement_bytes(m.record), CODE_ALIGN_BYTES).unwrap_or(u64::MAX);
+    runner
+        .try_for_each_chunk_mut(aligned_sizes.as_mut_slice(), 256, |start, chunk| {
+            for (k, slot) in chunk.iter_mut().enumerate() {
+                let pos = start + k;
+                if rep_slice.get(pos).map_or(false, |&r| to_idx(r) == pos) {
+                    if let Some(m) = order_slice.get(pos).and_then(|&idx| members.get(to_idx(idx)))
+                    {
+                        *slot = aligned(incremental.placement_bytes(m.record), CODE_ALIGN_BYTES)
+                            .unwrap_or(u64::MAX);
+                    }
                 }
             }
-        }
-    }).map_err(|error| ExportError::Runner { what: "aligned function sizes", error })?;
+        })
+        .map_err(|error| ExportError::Runner { what: "aligned function sizes", error })?;
     let mut aligned_offsets = CapVec::from_iter(core::iter::repeat_n(0u64, n));
     let first_at = aligned(plan.text_at, CODE_ALIGN_BYTES)
         .filter(|&at| at <= IMAGE_LIMIT)
@@ -3413,7 +4066,8 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
             if to_idx(*layout_row(rep_slice, pos, "representative")?) != pos {
                 continue;
             }
-            let align = incremental.slot_alignment(layout_row(members, to_idx(idx), "member")?.record);
+            let align =
+                incremental.slot_alignment(layout_row(members, to_idx(idx), "member")?.record);
             cursor = aligned(cursor, align).unwrap_or(u64::MAX);
             *layout_row_mut(&mut aligned_offsets, pos, "aligned offset")? = cursor - first_at;
             cursor = cursor.saturating_add(*layout_row(&aligned_sizes, pos, "aligned size")?);
@@ -3431,48 +4085,60 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     // Parallel `pos_home` for every unique position, then parallel `Placed` for every position.
     let mut pos_home = CapVec::from_iter(core::iter::repeat_n(0u64, n));
     let aligned_offsets_slice = aligned_offsets.as_slice();
-    runner.try_for_each_chunk_mut(pos_home.as_mut_slice(), 256, |start, chunk| {
-        for (k, slot) in chunk.iter_mut().enumerate() {
-            let pos = start + k;
-            if rep_slice.get(pos).map_or(false, |&r| to_idx(r) == pos) {
-                if let Some(&off) = aligned_offsets_slice.get(pos) {
-                    *slot = plan.text_at + first_pad + off;
+    runner
+        .try_for_each_chunk_mut(pos_home.as_mut_slice(), 256, |start, chunk| {
+            for (k, slot) in chunk.iter_mut().enumerate() {
+                let pos = start + k;
+                if rep_slice.get(pos).map_or(false, |&r| to_idx(r) == pos) {
+                    if let Some(&off) = aligned_offsets_slice.get(pos) {
+                        *slot = plan.text_at + first_pad + off;
+                    }
                 }
             }
-        }
-    }).map_err(|error| ExportError::Runner { what: "function addresses", error })?;
+        })
+        .map_err(|error| ExportError::Runner { what: "function addresses", error })?;
     drop(aligned_offsets);
     let pos_home_slice = pos_home.as_slice();
-    let mut placed = CapVec::from_iter(core::iter::repeat_n(Placed { symbol: Symbol([0; 32]), at: 0, len: 0, tier: None, folded: false }, n));
-    runner.try_for_each_chunk_mut(placed.as_mut_slice(), 256, |start, chunk| {
-        for (k, slot) in chunk.iter_mut().enumerate() {
-            let pos = start + k;
-            let Some(m) = order_slice.get(pos).and_then(|&i| members.get(to_idx(i))) else {
-                continue;
-            };
-            let Some(&r_u32) = rep_slice.get(pos) else {
-                continue;
-            };
-            let r = to_idx(r_u32);
-            let folded = r != pos;
-            let at = pos_home_slice.get(r).copied().unwrap_or(0);
-            let len = usize_to_u64(m.record.code().len());
-            *slot = Placed { symbol: m.symbol, at, len, tier: m.tier, folded };
-        }
-    }).map_err(|error| ExportError::Runner { what: "function placement", error })?;
+    let mut placed = CapVec::from_iter(core::iter::repeat_n(
+        Placed { symbol: Symbol([0; 32]), at: 0, len: 0, tier: None, folded: false },
+        n,
+    ));
+    runner
+        .try_for_each_chunk_mut(placed.as_mut_slice(), 256, |start, chunk| {
+            for (k, slot) in chunk.iter_mut().enumerate() {
+                let pos = start + k;
+                let Some(m) = order_slice.get(pos).and_then(|&i| members.get(to_idx(i))) else {
+                    continue;
+                };
+                let Some(&r_u32) = rep_slice.get(pos) else {
+                    continue;
+                };
+                let r = to_idx(r_u32);
+                let folded = r != pos;
+                let at = pos_home_slice.get(r).copied().unwrap_or(0);
+                let len = usize_to_u64(m.record.code().len());
+                *slot = Placed { symbol: m.symbol, at, len, tier: m.tier, folded };
+            }
+        })
+        .map_err(|error| ExportError::Runner { what: "function placement", error })?;
 
     let mut home = CapVec::from_iter(core::iter::repeat_n(0u64, n));
     let mut unique_placed = CapVec::with_capacity(n);
-    let mut text_cursor = if incremental.independent_slots() { first_pad + total_aligned } else { 0 };
+    let mut text_cursor =
+        if incremental.independent_slots() { first_pad + total_aligned } else { 0 };
     for (pos, (&i, &r_u32)) in order.iter().zip(rep.iter()).enumerate() {
         let r = to_idx(r_u32);
         let at = *layout_row(&pos_home, r, "representative address")?;
         *layout_row_mut(&mut home, to_idx(i), "member address")? = at;
         if r == pos {
-            let aligned = at.checked_sub(plan.text_at)
+            let aligned = at
+                .checked_sub(plan.text_at)
                 .ok_or(ExportError::IncompleteWorker { what: "function addresses" })?;
-            let aligned_usize = usize::try_from(aligned)
-                .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: aligned })?;
+            let aligned_usize = usize::try_from(aligned).map_err(|cause| ExportError::Integer {
+                cause,
+                what: "the code region",
+                len: aligned,
+            })?;
             unique_placed.push((i, aligned_usize));
             if !incremental.independent_slots() {
                 text_cursor = aligned + layout_row(&placed, pos, "placed function")?.len;
@@ -3480,8 +4146,11 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
         }
     }
     drop(pos_home);
-    let mut fns_text_len = usize::try_from(text_cursor)
-        .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: text_cursor })?;
+    let mut fns_text_len = usize::try_from(text_cursor).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "the code region",
+        len: text_cursor,
+    })?;
 
     // Every target a placed record actually USES (loop polls are NOP-ed and never bound; dead
     // strong targets not referenced by any word or reloc are ignored so they cannot override a
@@ -3516,7 +4185,11 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
                     let Some(name) = r.name(t.symbol) else {
                         return Err(ExportError::OutsideNameMissing { from: m.symbol, target: t });
                     };
-                    imports.push(Import { symbol: t.symbol, name, weak: t.space == Space::WeakOutside });
+                    imports.push(Import {
+                        symbol: t.symbol,
+                        name,
+                        weak: t.space == Space::WeakOutside,
+                    });
                 }
                 Space::Func | Space::Static | Space::Vtable => {}
             }
@@ -3531,7 +4204,9 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
         };
         // Data::outside need not be sorted. Preserve first-name wins for duplicate keys.
         let mut names = CapVec::<(usize, (Symbol, &str))>::new();
-        if !datum.words.is_empty() && datum.outside.iter().zip(datum.outside.iter().skip(1)).any(|(a, b)| a.0 > b.0) {
+        if !datum.words.is_empty()
+            && datum.outside.iter().zip(datum.outside.iter().skip(1)).any(|(a, b)| a.0 > b.0)
+        {
             names.extend(datum.outside.iter().copied().enumerate());
             names.sort_unstable_by_key(|&(i, (sym, _))| (sym, i));
         }
@@ -3540,17 +4215,25 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
                 let row = if names.is_empty() {
                     datum.outside.get(datum.outside.partition_point(|&(sym, _)| sym < t.symbol))
                 } else {
-                    names.get(names.partition_point(|&(_, (sym, _))| sym < t.symbol)).map(|row| &row.1)
+                    names
+                        .get(names.partition_point(|&(_, (sym, _))| sym < t.symbol))
+                        .map(|row| &row.1)
                 };
                 if let Some(&(_, name)) = row.filter(|row| row.0 == t.symbol) {
-                    imports.push(Import { symbol: t.symbol, name, weak: t.space == Space::WeakOutside });
+                    imports.push(Import {
+                        symbol: t.symbol,
+                        name,
+                        weak: t.space == Space::WeakOutside,
+                    });
                 }
             }
         }
     }
     dedup_imports(&mut imports);
     u32::try_from(imports.len()).map_err(|cause| ExportError::Integer {
-        cause, what: "import count", len: usize_to_u64(imports.len()),
+        cause,
+        what: "import count",
+        len: usize_to_u64(imports.len()),
     })?;
     let indices = FastIndices::build(members, data, &imports)?;
 
@@ -3573,8 +4256,12 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
                 let needs_stub = match reloc.kind {
                     RelocKind::Branch26 => !is_x86_64,
                     RelocKind::Pc32 => is_x86_64 && x64_is_pc32_branch(r.code(), reloc.at),
-                    RelocKind::Page21 | RelocKind::PageOff12 { .. } | RelocKind::GotPage21
-                    | RelocKind::GotPageOff12 | RelocKind::GotPc32 | RelocKind::Abs64 => false,
+                    RelocKind::Page21
+                    | RelocKind::PageOff12 { .. }
+                    | RelocKind::GotPage21
+                    | RelocKind::GotPageOff12
+                    | RelocKind::GotPc32
+                    | RelocKind::Abs64 => false,
                 };
                 if !needs_stub {
                     continue;
@@ -3621,7 +4308,8 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
             }
             for datum in data {
                 for word in datum.words {
-                    if let Some(slot) = word.target
+                    if let Some(slot) = word
+                        .target
                         .filter(|t| t.space.is_outside())
                         .and_then(|t| indices_view.import_of(t.symbol))
                         .and_then(|index| stub_at.get_mut(index))
@@ -3659,8 +4347,11 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
         if let Some(&(i, rel_off)) = unique_placed.last() {
             let len = incremental.slot_capacity(layout_row(members, to_idx(i), "member")?.record);
             let end = usize_to_u64(rel_off).saturating_add(len);
-            fns_text_len = usize::try_from(end)
-                .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: end })?;
+            fns_text_len = usize::try_from(end).map_err(|cause| ExportError::Integer {
+                cause,
+                what: "the code region",
+                len: end,
+            })?;
         }
     }
     let (overflow_at, overflow_len) = if incremental.enabled {
@@ -3679,10 +4370,16 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     } else {
         (0, 0)
     };
-    let veneer_count = u32::try_from(veneers.len())
-        .map_err(|cause| ExportError::Integer { cause, what: "AArch64 range-extension veneers", len: usize_to_u64(veneers.len()) })?;
-    let total_text_len = usize::try_from(text_cursor)
-        .map_err(|cause| ExportError::Integer { cause, what: "the code region", len: text_cursor })?;
+    let veneer_count = u32::try_from(veneers.len()).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "AArch64 range-extension veneers",
+        len: usize_to_u64(veneers.len()),
+    })?;
+    let total_text_len = usize::try_from(text_cursor).map_err(|cause| ExportError::Integer {
+        cause,
+        what: "the code region",
+        len: text_cursor,
+    })?;
     let text_end = plan.text_at + text_cursor;
     if text_end > IMAGE_LIMIT {
         return Err(ExportError::TooLarge { what: "the code region", len: text_end });
@@ -3690,18 +4387,44 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
     let fn_got_count = if incremental.enabled { n } else { 0 };
 
     let mut regions = lay_out_const_and_data(
-        members, &order, &rep, data, &by_target, &datum_sections, data_dedup, imports.len(),
-        fn_got_count, tls_plan, init_plan, text_end, plan, tail,
+        members,
+        &order,
+        &rep,
+        data,
+        &by_target,
+        &datum_sections,
+        data_dedup,
+        imports.len(),
+        fn_got_count,
+        tls_plan,
+        init_plan,
+        text_end,
+        plan,
+        tail,
     )?;
     drop(datum_sections);
     times.reloc_ns = runner.now_ns().saturating_sub(t_reloc);
 
     // Every word the loader fixes: the GOT's, `Abs64` relro relocs, `words()`, and data's.
     let t_fixups = runner.now_ns();
-    let mut fixups = crate::error::reserved(imports.len().checked_add(fn_got_count).ok_or(ExportError::TooLarge { what: "fixup count", len: u64::MAX })?).map_err(|cause| ExportError::Allocation { what: "fixups", cause: cause.into() })?;
+    let mut fixups = crate::error::reserved(
+        imports
+            .len()
+            .checked_add(fn_got_count)
+            .ok_or(ExportError::TooLarge { what: "fixup count", len: u64::MAX })?,
+    )
+    .map_err(|cause| ExportError::Allocation { what: "fixups", cause: cause.into() })?;
     for k in 0..imports.len() {
-        let k_u64 = u64::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "GOT import index", len: u64::MAX })?;
-        let k_u32 = u32::try_from(k).map_err(|cause| ExportError::Integer { cause, what: "GOT import index", len: k_u64 })?;
+        let k_u64 = u64::try_from(k).map_err(|cause| ExportError::Integer {
+            cause,
+            what: "GOT import index",
+            len: u64::MAX,
+        })?;
+        let k_u32 = u32::try_from(k).map_err(|cause| ExportError::Integer {
+            cause,
+            what: "GOT import index",
+            len: k_u64,
+        })?;
         fixups.push(Fixup { at: regions.got_at + 8 * k_u64, to: FixTo::Bind { import: k_u32 } });
     }
     let fn_got_at = if fn_got_count > 0 {
@@ -3737,7 +4460,8 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
                         let Some(index) = regions.tls_index_of(t.symbol) else {
                             return Err(ExportError::OutOfReach { from: symbol, target: t });
                         };
-                        let value = u64::from(index).checked_add_signed(reloc.addend)
+                        let value = u64::from(index)
+                            .checked_add_signed(reloc.addend)
                             .ok_or(ExportError::WordOutside { from: symbol, at })?;
                         regions.write_const_word(symbol, at, value)?;
                     }
@@ -3746,8 +4470,16 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
                             return Err(ExportError::OutsideAddend { from: symbol, target: t });
                         }
                         let import = match indices_view.import_of(t.symbol) {
-                            Some(idx) => u32::try_from(idx).map_err(|cause| ExportError::Integer { cause, what: "bind import index", len: usize_to_u64(idx) })?,
-                            None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                            Some(idx) => {
+                                u32::try_from(idx).map_err(|cause| ExportError::Integer {
+                                    cause,
+                                    what: "bind import index",
+                                    len: usize_to_u64(idx),
+                                })?
+                            }
+                            None => {
+                                return Err(ExportError::OutOfReach { from: symbol, target: t });
+                            }
                         };
                         fixups.push(Fixup { at, to: FixTo::Bind { import } });
                     }
@@ -3757,9 +4489,19 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
                             OWN_RELRO => own_relro,
                             index => {
                                 let t = r.target(to_idx(index));
-                                match indices_view.target_home(home_slice, &regions.data_home, regions.tls_desc, t) {
+                                match indices_view.target_home(
+                                    home_slice,
+                                    &regions.data_home,
+                                    regions.tls_desc,
+                                    t,
+                                ) {
                                     Some(to) => to,
-                                    None => return Err(ExportError::OutOfReach { from: symbol, target: t }),
+                                    None => {
+                                        return Err(ExportError::OutOfReach {
+                                            from: symbol,
+                                            target: t,
+                                        });
+                                    }
                                 }
                             }
                         };
@@ -3771,24 +4513,25 @@ pub(crate) fn lay_out_plan_par<'r, R: ExportRunner>(
             }
         }
     }
-    let (mut laid, relro_at, data_home, tls_targets, tls_indices_at, tls_desc, got_at) = regions.finish_with_indices(
-        members,
-        &indices,
-        &order,
-        &rep,
-        home.as_slice(),
-        data,
-        &by_target,
-        data_dedup,
-        entry_member,
-        plan,
-        tail,
-        CapVec::new(),
-        text_cursor,
-        imports,
-        fixups,
-        placed,
-    )?;
+    let (mut laid, relro_at, data_home, tls_targets, tls_indices_at, tls_desc, got_at) = regions
+        .finish_with_indices(
+            members,
+            &indices,
+            &order,
+            &rep,
+            home.as_slice(),
+            data,
+            &by_target,
+            data_dedup,
+            entry_member,
+            plan,
+            tail,
+            CapVec::new(),
+            text_cursor,
+            imports,
+            fixups,
+            placed,
+        )?;
     laid.veneers = veneer_count;
     laid.overflow_at = overflow_at;
     laid.overflow_len = overflow_len;
@@ -3839,7 +4582,18 @@ pub(crate) fn lay_out_with_tls_par<'r, R: ExportRunner>(
 ) -> Result<Laid<'r>, ExportError> {
     {
         let (laid, text_plan) = lay_out_plan_par(
-            members, data, entry, profile, plan, tail, tls_plan, init_plan, is_x86_64, IncrementalLayoutConfig::COMPACT, runner, times,
+            members,
+            data,
+            entry,
+            profile,
+            plan,
+            tail,
+            tls_plan,
+            init_plan,
+            is_x86_64,
+            IncrementalLayoutConfig::COMPACT,
+            runner,
+            times,
         )?;
         let laid = laid;
         let text_plan = text_plan;
@@ -3918,27 +4672,48 @@ fn default_symbol_abi_hash(symbol: Symbol, is_x86_64: bool) -> [u8; 32] {
 pub enum SlotTableCodecError {
     /// Reserving the output buffer failed before encoding began.
     Alloc(alloc::collections::TryReserveError),
-    Integer { what: &'static str, cause: core::num::TryFromIntError },
+    Integer {
+        what: &'static str,
+        cause: core::num::TryFromIntError,
+    },
     /// Input buffer is shorter than the fixed header + checksum, or shorter than its declared tables.
-    Truncated { need: usize, have: usize },
+    Truncated {
+        need: usize,
+        have: usize,
+    },
     /// Input buffer contains unconsumed trailing bytes after the checksummed payload.
-    TrailingBytes { extra: usize },
+    TrailingBytes {
+        extra: usize,
+    },
     /// First 8 bytes do not match [`SLOT_TABLE_MAGIC`] (`BLZSLT01`).
     BadMagic,
     /// Trailing BLAKE3 checksum does not match the payload bytes.
     ChecksumMismatch,
     /// Format version is not supported by this decoder.
-    UnsupportedVersion { version: u32 },
+    UnsupportedVersion {
+        version: u32,
+    },
     /// Header flags or per-entry flag/reserved bytes contain unknown bits.
-    InvalidFlags { what: &'static str, value: u32 },
+    InvalidFlags {
+        what: &'static str,
+        value: u32,
+    },
     /// A `PlacedData` target space tag is not `Space::Static` or `Space::Vtable`.
-    InvalidSpaceTag { tag: u8 },
+    InvalidSpaceTag {
+        tag: u8,
+    },
     /// A table expected to be strictly sorted ascending had an out-of-order or duplicate key.
-    UnsortedOrDuplicate { table: &'static str },
+    UnsortedOrDuplicate {
+        table: &'static str,
+    },
     /// Arena, hole or slot geometry is inconsistent with the image.
-    InvalidRange { what: &'static str },
+    InvalidRange {
+        what: &'static str,
+    },
     /// A table count or encoded byte length overflowed `u32` / `usize`.
-    TooLarge { what: &'static str },
+    TooLarge {
+        what: &'static str,
+    },
 }
 
 impl core::fmt::Display for SlotTableCodecError {
@@ -3950,8 +4725,12 @@ impl core::fmt::Display for SlotTableCodecError {
             SlotTableCodecError::TrailingBytes { extra } => {
                 write!(f, "BLZSLT01 slot table has {extra} unexpected trailing bytes")
             }
-            SlotTableCodecError::BadMagic => write!(f, "BLZSLT01 slot table has invalid magic header"),
-            SlotTableCodecError::ChecksumMismatch => write!(f, "BLZSLT01 slot table checksum mismatch"),
+            SlotTableCodecError::BadMagic => {
+                write!(f, "BLZSLT01 slot table has invalid magic header")
+            }
+            SlotTableCodecError::ChecksumMismatch => {
+                write!(f, "BLZSLT01 slot table checksum mismatch")
+            }
             SlotTableCodecError::UnsupportedVersion { version } => {
                 write!(f, "BLZSLT01 slot table version {version} is not supported")
             }
@@ -3967,7 +4746,9 @@ impl core::fmt::Display for SlotTableCodecError {
             SlotTableCodecError::InvalidRange { what } => {
                 write!(f, "BLZSLT01 slot table has an invalid {what} range")
             }
-            SlotTableCodecError::Integer { what, cause } => write!(f, "BLZSLT01 slot table {what}: {cause}"),
+            SlotTableCodecError::Integer { what, cause } => {
+                write!(f, "BLZSLT01 slot table {what}: {cause}")
+            }
             SlotTableCodecError::Alloc(cause) => write!(f, "BLZSLT01 slot table output: {cause}"),
             SlotTableCodecError::TooLarge { what } => {
                 write!(f, "BLZSLT01 slot table {what} exceeds representable size")
@@ -3985,7 +4766,10 @@ pub use crate::commands::CommandsError;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum PatchSkipReason {
     Segment(CommandsError),
-    Integer { what: &'static str, cause: core::num::TryFromIntError },
+    Integer {
+        what: &'static str,
+        cause: core::num::TryFromIntError,
+    },
     Relocation(DeltaSlotRelocError),
     /// No previous Mach-O image bytes were provided (empty buffer).
     MissingExistingImage,
@@ -3996,7 +4780,11 @@ pub enum PatchSkipReason {
     /// The set of placed functions changed (added or removed function).
     FunctionSetChanged,
     /// A changed function's code (`need` bytes) outgrew its aligned slot (`have` bytes).
-    FunctionGrewPastSlot { symbol: Symbol, need: u64, have: u64 },
+    FunctionGrewPastSlot {
+        symbol: Symbol,
+        need: u64,
+        have: u64,
+    },
     /// A patched function's address, fold sharing, instruction alignment, relro, or relocation
     /// targets changed.
     RelocLayoutChanged,
@@ -4012,16 +4800,31 @@ impl core::fmt::Display for PatchSkipReason {
             PatchSkipReason::Segment(cause) => write!(f, "invalid Mach-O segment: {cause:?}"),
             PatchSkipReason::Integer { what, cause } => write!(f, "Mach-O {what}: {cause}"),
             PatchSkipReason::Relocation(cause) => write!(f, "slot relocation failed: {cause:?}"),
-            PatchSkipReason::MissingExistingImage => write!(f, "no existing Mach-O image bytes to patch"),
-            PatchSkipReason::HeaderOrLoadCommandMismatch => write!(f, "existing Mach-O header or load commands do not match"),
-            PatchSkipReason::TextOffsetMismatch => write!(f, "__TEXT,__text file offset or size changed"),
+            PatchSkipReason::MissingExistingImage => {
+                write!(f, "no existing Mach-O image bytes to patch")
+            }
+            PatchSkipReason::HeaderOrLoadCommandMismatch => {
+                write!(f, "existing Mach-O header or load commands do not match")
+            }
+            PatchSkipReason::TextOffsetMismatch => {
+                write!(f, "__TEXT,__text file offset or size changed")
+            }
             PatchSkipReason::FunctionSetChanged => write!(f, "placed function set changed"),
             PatchSkipReason::FunctionGrewPastSlot { symbol, need, have } => {
-                write!(f, "function {symbol} grew to {need} bytes, exceeding aligned slot capacity {have}")
+                write!(
+                    f,
+                    "function {symbol} grew to {need} bytes, exceeding aligned slot capacity {have}"
+                )
             }
-            PatchSkipReason::RelocLayoutChanged => write!(f, "patched function relocation, alignment, or slot layout changed"),
-            PatchSkipReason::DataOrSymtabChanged => write!(f, "non-text section, fixup, unwind, or symtab digest changed"),
-            PatchSkipReason::SignatureMissing => write!(f, "existing Mach-O lacks a valid SHA-256 LC_CODE_SIGNATURE CodeDirectory"),
+            PatchSkipReason::RelocLayoutChanged => {
+                write!(f, "patched function relocation, alignment, or slot layout changed")
+            }
+            PatchSkipReason::DataOrSymtabChanged => {
+                write!(f, "non-text section, fixup, unwind, or symtab digest changed")
+            }
+            PatchSkipReason::SignatureMissing => {
+                write!(f, "existing Mach-O lacks a valid SHA-256 LC_CODE_SIGNATURE CodeDirectory")
+            }
         }
     }
 }
@@ -4209,13 +5012,7 @@ struct SlotRows {
 }
 
 impl SlotRows {
-    fn with_capacity(
-        slots: usize,
-        meta: usize,
-        got: usize,
-        data: usize,
-        tls: usize,
-    ) -> Self {
+    fn with_capacity(slots: usize, meta: usize, got: usize, data: usize, tls: usize) -> Self {
         Self {
             slots: CapVec::with_capacity(slots),
             slot_meta: CapVec::with_capacity(meta),
@@ -4240,7 +5037,6 @@ impl SlotRows {
             }
         }
     }
-
 }
 
 impl PartialEq for SlotTable {
@@ -4329,14 +5125,19 @@ pub(crate) fn hash_record_unwind(record: RecordView<'_>) -> [u8; 32] {
 
 pub(crate) fn record_has_lsda(record: RecordView<'_>) -> bool {
     record.unwind_frame().is_some()
-        && (0..record.unwind_rows()).any(|i| record.unwind_row(i).action != blaze_code::unwind::Action::Continue)
+        && (0..record.unwind_rows())
+            .any(|i| record.unwind_row(i).action != blaze_code::unwind::Action::Continue)
 }
 
 pub(crate) fn hash_record_relro(record: RecordView<'_>) -> [u8; 32] {
     fn hash_target(h: &mut Hasher, record: RecordView<'_>, idx: u32) {
         match idx {
-            OWN_RELRO => { h.update(&[0]); }
-            OWN_CODE => { h.update(&[1]); }
+            OWN_RELRO => {
+                h.update(&[0]);
+            }
+            OWN_CODE => {
+                h.update(&[1]);
+            }
             _ => {
                 let target = record.target(to_idx(idx));
                 h.update(&[2]);
@@ -4448,7 +5249,8 @@ impl<'a> SlotReader<'a> {
     }
 
     fn take(&mut self, len: usize) -> Result<&'a [u8], SlotTableCodecError> {
-        let end = self.pos.checked_add(len).ok_or(SlotTableCodecError::TooLarge { what: "cursor" })?;
+        let end =
+            self.pos.checked_add(len).ok_or(SlotTableCodecError::TooLarge { what: "cursor" })?;
         let Some(slice) = self.bytes.get(self.pos..end) else {
             return Err(SlotTableCodecError::Truncated { need: end, have: self.bytes.len() });
         };
@@ -4458,7 +5260,9 @@ impl<'a> SlotReader<'a> {
 
     fn u8(&mut self) -> Result<u8, SlotTableCodecError> {
         let s = self.take(1)?;
-        s.first().copied().ok_or(SlotTableCodecError::Truncated { need: self.pos, have: self.bytes.len() })
+        s.first()
+            .copied()
+            .ok_or(SlotTableCodecError::Truncated { need: self.pos, have: self.bytes.len() })
     }
 
     fn fixed<const N: usize>(&mut self) -> Result<[u8; N], SlotTableCodecError> {
@@ -4534,7 +5338,11 @@ fn slot_address_counts(placed: &[Placed]) -> CapVec<(u64, u32)> {
     counts
 }
 
-fn mark_interior_incoming(laid: &Laid<'_>, members: &[Member<'_>], paired: &mut [(SlotEntry, SlotMeta)]) {
+fn mark_interior_incoming(
+    laid: &Laid<'_>,
+    members: &[Member<'_>],
+    paired: &mut [(SlotEntry, SlotMeta)],
+) {
     // Compact layouts can interleave folded aliases with distinct homes. Only a unique
     // slot can be patched, so marking one alias is sufficient for a shared address.
     // The mark is serialized, so always select the greatest symbol at that address.
@@ -4557,10 +5365,15 @@ fn mark_interior_incoming(laid: &Laid<'_>, members: &[Member<'_>], paired: &mut 
         let record = member.record;
         for i in 0..record.relocs() {
             let reloc = record.reloc(i);
-            let entry_addend = if matches!(reloc.kind, RelocKind::Pc32 | RelocKind::GotPc32) { -4 } else { 0 };
+            let entry_addend =
+                if matches!(reloc.kind, RelocKind::Pc32 | RelocKind::GotPc32) { -4 } else { 0 };
             if reloc.addend != entry_addend {
-                if let Some(target) = named(&record, reloc.target).filter(|target| target.space == Space::Func) {
-                    if let Ok(i) = paired.binary_search_by_key(&target.symbol, |(entry, _)| entry.symbol) {
+                if let Some(target) =
+                    named(&record, reloc.target).filter(|target| target.space == Space::Func)
+                {
+                    if let Ok(i) =
+                        paired.binary_search_by_key(&target.symbol, |(entry, _)| entry.symbol)
+                    {
                         if let Some((_, meta)) = paired.get_mut(i) {
                             meta.has_interior_incoming = true;
                         }
@@ -4576,8 +5389,11 @@ impl SlotTable {
     /// `aux_digest` covers writer-owned non-text metadata (EH tables, symbol table / names,
     /// code-signature identifier, and merged native image if any).
     pub fn from_laid(laid: &Laid<'_>, aux_digest: [u8; 32]) -> Result<SlotTable, ExportError> {
-        let text_len = u64::try_from(laid.text.len())
-            .map_err(|cause| ExportError::Integer { cause, what: "SlotTable __text length", len: u64::MAX })?;
+        let text_len = u64::try_from(laid.text.len()).map_err(|cause| ExportError::Integer {
+            cause,
+            what: "SlotTable __text length",
+            len: u64::MAX,
+        })?;
         let text_end = laid.text_at.saturating_add(text_len);
 
         // Sort unique physical slot addresses so each slot's aligned capacity is exact up to the
@@ -4586,17 +5402,31 @@ impl SlotTable {
         let unique_ats = unique_ats;
 
         let mut rows = {
-            SlotRows::with_capacity(laid.placed.len(), 0, laid.imports.len(), laid.placed_data.len(), 0)
+            SlotRows::with_capacity(
+                laid.placed.len(),
+                0,
+                laid.imports.len(),
+                laid.placed_data.len(),
+                0,
+            )
         };
         for p in laid.placed.iter() {
-            let rel_u64 = p
-                .at
-                .checked_sub(laid.text_at)
-                .ok_or(ExportError::WordOutside { from: p.symbol, at: p.at })?;
-            let rel = usize::try_from(rel_u64)
-                .map_err(|cause| ExportError::FunctionOffset { symbol: p.symbol, at: p.at, what: "relative offset", cause })?;
-            let len_usize = usize::try_from(p.len)
-                .map_err(|cause| ExportError::FunctionOffset { symbol: p.symbol, at: p.at, what: "code length", cause })?;
+            let rel_u64 =
+                p.at.checked_sub(laid.text_at)
+                    .ok_or(ExportError::WordOutside { from: p.symbol, at: p.at })?;
+            let rel = usize::try_from(rel_u64).map_err(|cause| ExportError::FunctionOffset {
+                symbol: p.symbol,
+                at: p.at,
+                what: "relative offset",
+                cause,
+            })?;
+            let len_usize =
+                usize::try_from(p.len).map_err(|cause| ExportError::FunctionOffset {
+                    symbol: p.symbol,
+                    at: p.at,
+                    what: "code length",
+                    cause,
+                })?;
             let end_usize = rel
                 .checked_add(len_usize)
                 .ok_or(ExportError::WordOutside { from: p.symbol, at: p.at })?;
@@ -4605,15 +5435,18 @@ impl SlotTable {
                 .get(rel..end_usize)
                 .ok_or(ExportError::WordOutside { from: p.symbol, at: p.at })?;
 
-            let idx = unique_ats
-                .binary_search_by_key(&p.at, |&(at, _)| at)
-                .map_err(|insertion| ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion })?;
-            let count = unique_ats.get(idx).ok_or(ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion: idx })?.1;
-            let next_at = unique_ats
-                .get(idx.saturating_add(1))
-                .map_or(text_end, |&(at, _)| at);
+            let idx =
+                unique_ats.binary_search_by_key(&p.at, |&(at, _)| at).map_err(|insertion| {
+                    ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion }
+                })?;
+            let count = unique_ats
+                .get(idx)
+                .ok_or(ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion: idx })?
+                .1;
+            let next_at = unique_ats.get(idx.saturating_add(1)).map_or(text_end, |&(at, _)| at);
             // Without the text plan, neither island nor final stub offsets are known.
-            let slot_cap = if laid.veneers != 0 || (next_at == text_end && !laid.imports.is_empty()) {
+            let slot_cap = if laid.veneers != 0 || (next_at == text_end && !laid.imports.is_empty())
+            {
                 p.len
             } else {
                 next_at.saturating_sub(p.at)
@@ -4676,10 +5509,8 @@ impl SlotTable {
         let text_len = usize_to_u64(text_plan.total_text_len());
         let mut scratch = [0; 16 << 10];
         let text_end = laid.text_at.saturating_add(text_len);
-        let functions_end = text_plan.stub_at.iter().copied()
-            .filter(|&at| at != NO_STUB)
-            .min()
-            .unwrap_or(text_end);
+        let functions_end =
+            text_plan.stub_at.iter().copied().filter(|&at| at != NO_STUB).min().unwrap_or(text_end);
         let mut veneer_ats = CapVec::new();
         if !text_plan.incremental.independent_slots() {
             for veneer in text_plan.veneers.iter() {
@@ -4690,14 +5521,21 @@ impl SlotTable {
 
         let unique_ats = slot_address_counts(&laid.placed);
         let unique_ats = unique_ats;
-        let paired = crate::error::reserved::<(SlotEntry, SlotMeta)>(laid.placed.len())
-            .map_err(|cause| ExportError::Allocation { what: "slot metadata", cause: cause.into() })?;
+        let paired = crate::error::reserved::<(SlotEntry, SlotMeta)>(laid.placed.len()).map_err(
+            |cause| ExportError::Allocation { what: "slot metadata", cause: cause.into() },
+        )?;
         let mut paired = paired;
         let mut user_fn_count = 0u32;
         for (p, &member_idx_u32) in laid.placed.iter().zip(laid.placed_member.iter()) {
-            let member_idx = usize::try_from(member_idx_u32)
-                .map_err(|cause| ExportError::FunctionOffset { symbol: p.symbol, at: p.at, what: "member index", cause })?;
-            let member = members.get(member_idx).ok_or(ExportError::EhNoRecord { symbol: p.symbol })?;
+            let member_idx =
+                usize::try_from(member_idx_u32).map_err(|cause| ExportError::FunctionOffset {
+                    symbol: p.symbol,
+                    at: p.at,
+                    what: "member index",
+                    cause,
+                })?;
+            let member =
+                members.get(member_idx).ok_or(ExportError::EhNoRecord { symbol: p.symbol })?;
             if p.at < laid.text_at || p.at.checked_add(p.len).map_or(true, |end| end > text_end) {
                 return Err(ExportError::WordOutside { from: p.symbol, at: p.at }.into());
             }
@@ -4706,26 +5544,39 @@ impl SlotTable {
             let mut pos = 0;
             while pos < p.len {
                 let count = usize::try_from((p.len - pos).min(usize_to_u64(scratch.len())))
-                    .map_err(|cause| ExportError::FunctionOffset { symbol: p.symbol, at: p.at, what: "code chunk", cause })?;
-                let bytes = scratch.get_mut(..count).ok_or(ExportError::WordOutside { from: p.symbol, at: p.at })?;
+                    .map_err(|cause| ExportError::FunctionOffset {
+                        symbol: p.symbol,
+                        at: p.at,
+                        what: "code chunk",
+                        cause,
+                    })?;
+                let bytes = scratch
+                    .get_mut(..count)
+                    .ok_or(ExportError::WordOutside { from: p.symbol, at: p.at })?;
                 read(p.at + pos, bytes)?;
                 hash.update(bytes);
                 pos += usize_to_u64(count);
             }
             let code_digest = hash.finish().0;
 
-            let idx = unique_ats
-                .binary_search_by_key(&p.at, |&(at, _)| at)
-                .map_err(|insertion| ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion })?;
-            let count = unique_ats.get(idx).ok_or(ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion: idx })?.1;
+            let idx =
+                unique_ats.binary_search_by_key(&p.at, |&(at, _)| at).map_err(|insertion| {
+                    ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion }
+                })?;
+            let count = unique_ats
+                .get(idx)
+                .ok_or(ExportError::MissingSlot { symbol: p.symbol, at: p.at, insertion: idx })?
+                .1;
             let slot_cap = if text_plan.incremental.independent_slots() {
                 text_plan.slot_capacity(member.record)
             } else {
                 // In compact images, the body may end at an island or an import stub before
                 // the next function. Never count that executable island as spare capacity.
                 let next_at = unique_ats.get(idx.saturating_add(1)).map_or(text_end, |&(at, _)| at);
-                let next_veneer = veneer_ats.get(veneer_ats.partition_point(|&at| at <= p.at))
-                    .copied().unwrap_or(text_end);
+                let next_veneer = veneer_ats
+                    .get(veneer_ats.partition_point(|&at| at <= p.at))
+                    .copied()
+                    .unwrap_or(text_end);
                 next_at.min(next_veneer).min(functions_end).saturating_sub(p.at)
             };
 
@@ -4759,15 +5610,20 @@ impl SlotTable {
                 .and_then(|digests| digests.get(member_idx).copied())
                 .unwrap_or_else(|| hash_raw_record(member.record.bytes()));
             let meta = SlotMeta {
-                reloc_count: u32::try_from(member.record.relocs()).map_err(|cause| ExportError::Integer { cause,
-                    what: "slot relocation count", len: usize_to_u64(member.record.relocs()),
+                reloc_count: u32::try_from(member.record.relocs()).map_err(|cause| {
+                    ExportError::Integer {
+                        cause,
+                        what: "slot relocation count",
+                        len: usize_to_u64(member.record.relocs()),
+                    }
                 })?,
                 record_digest,
                 unwind_digest: hash_record_unwind(member.record),
                 relro_digest: hash_record_relro(member.record),
                 baseline_code_len: p.len,
                 has_lsda: record_has_lsda(member.record),
-                has_unwind: member.record.unwind_frame().is_some() || member.record.unwind_rows() != 0,
+                has_unwind: member.record.unwind_frame().is_some()
+                    || member.record.unwind_rows() != 0,
                 has_interior_incoming: false,
                 is_user_fn,
             };
@@ -4776,7 +5632,11 @@ impl SlotTable {
         mark_interior_incoming(laid, members, &mut paired);
 
         let mut rows = SlotRows::with_capacity(
-            paired.len(), paired.len(), laid.imports.len(), laid.placed_data.len(), ctx.tls_symbols.len(),
+            paired.len(),
+            paired.len(),
+            laid.imports.len(),
+            laid.placed_data.len(),
+            ctx.tls_symbols.len(),
         );
         for (i, (entry, meta)) in paired.iter().enumerate() {
             let mut entry = *entry;
@@ -4836,24 +5696,64 @@ impl SlotTable {
         if has_meta && self.rows.slot_meta.len() != self.rows.slots.len() {
             return Err(SlotTableCodecError::InvalidFlags { what: "slot_meta count", value: 1 });
         }
-        let slots_len = u32::try_from(self.rows.slots.len()).map_err(|cause| SlotTableCodecError::Integer { cause, what: "slots count" })?;
-        let got_len = u32::try_from(self.rows.got_imports.len()).map_err(|cause| SlotTableCodecError::Integer { cause, what: "GOT count" })?;
-        let data_len = u32::try_from(self.rows.data_homes.len()).map_err(|cause| SlotTableCodecError::Integer { cause, what: "data homes count" })?;
-        let tls_len = u32::try_from(self.rows.tls_symbols.len()).map_err(|cause| SlotTableCodecError::Integer { cause, what: "TLS count" })?;
-        let holes_len = u32::try_from(self.rows.free_holes.len()).map_err(|cause| SlotTableCodecError::Integer { cause, what: "free holes count" })?;
-        let stubs_len = u32::try_from(self.rows.stub_homes.len()).map_err(|cause| SlotTableCodecError::Integer { cause, what: "stub homes count" })?;
+        let slots_len = u32::try_from(self.rows.slots.len())
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "slots count" })?;
+        let got_len = u32::try_from(self.rows.got_imports.len())
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "GOT count" })?;
+        let data_len = u32::try_from(self.rows.data_homes.len())
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "data homes count" })?;
+        let tls_len = u32::try_from(self.rows.tls_symbols.len())
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "TLS count" })?;
+        let holes_len = u32::try_from(self.rows.free_holes.len())
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "free holes count" })?;
+        let stubs_len = u32::try_from(self.rows.stub_homes.len())
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "stub homes count" })?;
 
-        let slots_bytes = self.rows.slots.len().checked_mul(SLOT_ENTRY_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "slots bytes" })?;
+        let slots_bytes = self
+            .rows
+            .slots
+            .len()
+            .checked_mul(SLOT_ENTRY_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "slots bytes" })?;
         let meta_bytes = if has_meta {
-            self.rows.slot_meta.len().checked_mul(SLOT_META_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "slot_meta bytes" })?
+            self.rows
+                .slot_meta
+                .len()
+                .checked_mul(SLOT_META_WIRE_LEN)
+                .ok_or(SlotTableCodecError::TooLarge { what: "slot_meta bytes" })?
         } else {
             0
         };
-        let got_bytes = self.rows.got_imports.len().checked_mul(GOT_SLOT_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "GOT bytes" })?;
-        let data_bytes = self.rows.data_homes.len().checked_mul(DATA_HOME_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "data bytes" })?;
-        let tls_bytes = self.rows.tls_symbols.len().checked_mul(TLS_SYM_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "TLS bytes" })?;
-        let holes_bytes = self.rows.free_holes.len().checked_mul(FREE_HOLE_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "free holes bytes" })?;
-        let stubs_bytes = self.rows.stub_homes.len().checked_mul(STUB_HOME_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "stub homes bytes" })?;
+        let got_bytes = self
+            .rows
+            .got_imports
+            .len()
+            .checked_mul(GOT_SLOT_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "GOT bytes" })?;
+        let data_bytes = self
+            .rows
+            .data_homes
+            .len()
+            .checked_mul(DATA_HOME_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "data bytes" })?;
+        let tls_bytes = self
+            .rows
+            .tls_symbols
+            .len()
+            .checked_mul(TLS_SYM_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "TLS bytes" })?;
+        let holes_bytes = self
+            .rows
+            .free_holes
+            .len()
+            .checked_mul(FREE_HOLE_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "free holes bytes" })?;
+        let stubs_bytes = self
+            .rows
+            .stub_homes
+            .len()
+            .checked_mul(STUB_HOME_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "stub homes bytes" })?;
         let total = SLOT_TABLE_HEADER_LEN
             .checked_add(slots_bytes)
             .and_then(|n| n.checked_add(meta_bytes))
@@ -5046,10 +5946,14 @@ impl SlotTable {
         let user_fn_count = r.u32()?;
         let bound_imports = r.u32()?;
         let eh_functions = r.u32()?;
-        let slots_len = usize::try_from(r.u32()?).map_err(|cause| SlotTableCodecError::Integer { cause, what: "slots count" })?;
-        let got_len = usize::try_from(r.u32()?).map_err(|cause| SlotTableCodecError::Integer { cause, what: "GOT count" })?;
-        let data_len = usize::try_from(r.u32()?).map_err(|cause| SlotTableCodecError::Integer { cause, what: "data count" })?;
-        let tls_len = usize::try_from(r.u32()?).map_err(|cause| SlotTableCodecError::Integer { cause, what: "TLS count" })?;
+        let slots_len = usize::try_from(r.u32()?)
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "slots count" })?;
+        let got_len = usize::try_from(r.u32()?)
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "GOT count" })?;
+        let data_len = usize::try_from(r.u32()?)
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "data count" })?;
+        let tls_len = usize::try_from(r.u32()?)
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "TLS count" })?;
         let platform = match r.u32()? {
             0 => Platform::MacosArm64,
             1 => Platform::LinuxArm64,
@@ -5084,20 +5988,33 @@ impl SlotTable {
             fn_got_at: r.u64()?,
             fn_got_rela_at: r.u64()?,
         };
-        let holes_len = usize::try_from(r.u32()?).map_err(|cause| SlotTableCodecError::Integer { cause, what: "free holes count" })?;
-        let stubs_len = usize::try_from(r.u32()?).map_err(|cause| SlotTableCodecError::Integer { cause, what: "stub homes count" })?;
-        let text_end = text_at.checked_add(text_len).ok_or(SlotTableCodecError::InvalidRange { what: "text" })?;
-        if text_end > IMAGE_LIMIT || (has_meta && !platform.is_windows() && text_end > incremental.image_len) {
+        let holes_len = usize::try_from(r.u32()?)
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "free holes count" })?;
+        let stubs_len = usize::try_from(r.u32()?)
+            .map_err(|cause| SlotTableCodecError::Integer { cause, what: "stub homes count" })?;
+        let text_end = text_at
+            .checked_add(text_len)
+            .ok_or(SlotTableCodecError::InvalidRange { what: "text" })?;
+        if text_end > IMAGE_LIMIT
+            || (has_meta && !platform.is_windows() && text_end > incremental.image_len)
+        {
             return Err(SlotTableCodecError::InvalidRange { what: "text" });
         }
-        if text_end > const_at || const_at > data_at || data_at > zero_at || end > IMAGE_LIMIT
+        if text_end > const_at
+            || const_at > data_at
+            || data_at > zero_at
+            || end > IMAGE_LIMIT
             || zero_at.checked_add(zero_len).map_or(true, |after| after > end)
         {
             return Err(SlotTableCodecError::InvalidRange { what: "image regions" });
         }
         let valid_words = |at: u64, count: usize| {
-            count == 0 || (at >= const_at && at % 8 == 0
-                && at.checked_add(8 * usize_to_u64(count)).map_or(false, |after| after <= data_at))
+            count == 0
+                || (at >= const_at
+                    && at % 8 == 0
+                    && at
+                        .checked_add(8 * usize_to_u64(count))
+                        .map_or(false, |after| after <= data_at))
         };
         if !valid_words(got_at, got_len) || !valid_words(tls_indices_at, tls_len) {
             return Err(SlotTableCodecError::InvalidRange { what: "GOT or TLS index words" });
@@ -5110,28 +6027,49 @@ impl SlotTable {
                 || incremental.overflow_at > incremental.overflow_cursor
                 || incremental.overflow_cursor > incremental.overflow_end
                 || incremental.overflow_end != text_end
-                || (incremental.overflow_at | incremental.overflow_cursor | incremental.overflow_end) % 16 != 0
+                || (incremental.overflow_at
+                    | incremental.overflow_cursor
+                    | incremental.overflow_end)
+                    % 16
+                    != 0
             {
                 return Err(SlotTableCodecError::InvalidRange { what: "overflow arena" });
             }
-        } else if incremental.overflow_at != 0 || incremental.overflow_cursor != 0
-            || incremental.overflow_end != 0 || incremental.fn_got_at != 0
-            || incremental.fn_got_rela_at != 0 || holes_len != 0
+        } else if incremental.overflow_at != 0
+            || incremental.overflow_cursor != 0
+            || incremental.overflow_end != 0
+            || incremental.fn_got_at != 0
+            || incremental.fn_got_rela_at != 0
+            || holes_len != 0
         {
             return Err(SlotTableCodecError::InvalidRange { what: "compact overflow metadata" });
         }
 
-        let slots_bytes = slots_len.checked_mul(SLOT_ENTRY_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "slots bytes" })?;
+        let slots_bytes = slots_len
+            .checked_mul(SLOT_ENTRY_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "slots bytes" })?;
         let meta_bytes = if has_meta {
-            slots_len.checked_mul(SLOT_META_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "slot_meta bytes" })?
+            slots_len
+                .checked_mul(SLOT_META_WIRE_LEN)
+                .ok_or(SlotTableCodecError::TooLarge { what: "slot_meta bytes" })?
         } else {
             0
         };
-        let got_bytes = got_len.checked_mul(GOT_SLOT_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "GOT bytes" })?;
-        let data_bytes = data_len.checked_mul(DATA_HOME_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "data bytes" })?;
-        let tls_bytes = tls_len.checked_mul(TLS_SYM_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "TLS bytes" })?;
-        let holes_bytes = holes_len.checked_mul(FREE_HOLE_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "free holes bytes" })?;
-        let stubs_bytes = stubs_len.checked_mul(STUB_HOME_WIRE_LEN).ok_or(SlotTableCodecError::TooLarge { what: "stub homes bytes" })?;
+        let got_bytes = got_len
+            .checked_mul(GOT_SLOT_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "GOT bytes" })?;
+        let data_bytes = data_len
+            .checked_mul(DATA_HOME_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "data bytes" })?;
+        let tls_bytes = tls_len
+            .checked_mul(TLS_SYM_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "TLS bytes" })?;
+        let holes_bytes = holes_len
+            .checked_mul(FREE_HOLE_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "free holes bytes" })?;
+        let stubs_bytes = stubs_len
+            .checked_mul(STUB_HOME_WIRE_LEN)
+            .ok_or(SlotTableCodecError::TooLarge { what: "stub homes bytes" })?;
         let expected_payload = SLOT_TABLE_HEADER_LEN
             .checked_add(slots_bytes)
             .and_then(|n| n.checked_add(meta_bytes))
@@ -5149,11 +6087,19 @@ impl SlotTable {
             return Err(SlotTableCodecError::Truncated { need, have: bytes.len() });
         }
         if payload_len > expected_payload {
-            return Err(SlotTableCodecError::TrailingBytes { extra: payload_len.saturating_sub(expected_payload) });
+            return Err(SlotTableCodecError::TrailingBytes {
+                extra: payload_len.saturating_sub(expected_payload),
+            });
         }
 
         let mut rows = {
-            SlotRows::with_capacity(slots_len, if has_meta { slots_len } else { 0 }, got_len, data_len, tls_len)
+            SlotRows::with_capacity(
+                slots_len,
+                if has_meta { slots_len } else { 0 },
+                got_len,
+                data_len,
+                tls_len,
+            )
         };
         let mut prev_slot_sym: Option<Symbol> = None;
         for i in 0..slots_len {
@@ -5174,7 +6120,8 @@ impl SlotTable {
                 at >= start && at.checked_add(cap).map_or(false, |after| after <= end)
             };
             if (relro_at != 0 && (relro_at < const_at || relro_at >= data_at))
-                || code_len > slot_cap || (has_meta && slot_cap.max(home_cap) > u64::from(u32::MAX))
+                || code_len > slot_cap
+                || (has_meta && slot_cap.max(home_cap) > u64::from(u32::MAX))
                 || (at | home_at) % CODE_ALIGN_BYTES != 0
                 || (has_meta && !platform.is_x86_64() && (code_len | slot_cap | home_cap) % 4 != 0)
                 || !valid_slot(home_at, home_cap, text_at, text_end)
@@ -5189,18 +6136,34 @@ impl SlotTable {
                 } else {
                     incremental.fn_got_rela_at.checked_add(24 * usize_to_u64(i))
                 };
-                if slot_cap < STUB_LEN || home_cap < STUB_LEN
-                    || got_at == 0 || Some(got_at) != expected_got || Some(rela_at) != expected_rela
-                    || got_at < const_at || got_at % 8 != 0
+                if slot_cap < STUB_LEN
+                    || home_cap < STUB_LEN
+                    || got_at == 0
+                    || Some(got_at) != expected_got
+                    || Some(rela_at) != expected_rela
+                    || got_at < const_at
+                    || got_at % 8 != 0
                     || got_at.checked_add(8).map_or(true, |end| end > incremental.image_len)
-                    || (platform.is_linux() && (rela_at == 0 || rela_at.checked_add(24).map_or(true, |end| end > incremental.image_len)))
+                    || (platform.is_linux()
+                        && (rela_at == 0
+                            || rela_at
+                                .checked_add(24)
+                                .map_or(true, |end| end > incremental.image_len)))
                     || (!platform.is_linux() && rela_at != 0)
                     || !valid_slot(home_at, home_cap, text_at, incremental.overflow_at)
                     || (at == home_at && slot_cap != home_cap)
-                    || (at != home_at && !valid_slot(at, slot_cap, incremental.overflow_at, incremental.overflow_cursor))
+                    || (at != home_at
+                        && !valid_slot(
+                            at,
+                            slot_cap,
+                            incremental.overflow_at,
+                            incremental.overflow_cursor,
+                        ))
                     || (at | slot_cap | home_at | home_cap) % 16 != 0
                 {
-                    return Err(SlotTableCodecError::InvalidRange { what: "incremental function slot" });
+                    return Err(SlotTableCodecError::InvalidRange {
+                        what: "incremental function slot",
+                    });
                 }
             } else if at != home_at || slot_cap != home_cap || got_at != 0 || rela_at != 0 {
                 return Err(SlotTableCodecError::InvalidRange { what: "compact function slot" });
@@ -5239,7 +6202,12 @@ impl SlotTable {
                 let unwind_digest = r.fixed::<32>()?;
                 let relro_digest = r.fixed::<32>()?;
                 let baseline_code_len = r.u64()?;
-                if baseline_code_len > rows.slots.get(i).ok_or(SlotTableCodecError::InvalidRange { what: "baseline slot" })?.home_cap
+                if baseline_code_len
+                    > rows
+                        .slots
+                        .get(i)
+                        .ok_or(SlotTableCodecError::InvalidRange { what: "baseline slot" })?
+                        .home_cap
                     || (!platform.is_x86_64() && baseline_code_len % 4 != 0)
                 {
                     return Err(SlotTableCodecError::InvalidRange { what: "baseline code length" });
@@ -5271,7 +6239,9 @@ impl SlotTable {
             }
         }
 
-        { rows.index_relocs(); }
+        {
+            rows.index_relocs();
+        }
 
         let mut prev_got: Option<Symbol> = None;
         for _ in 0..got_len {
@@ -5284,7 +6254,12 @@ impl SlotTable {
             let weak = match weak_byte {
                 0 => false,
                 1 => true,
-                other => return Err(SlotTableCodecError::InvalidFlags { what: "GOT weak", value: u32::from(other) }),
+                other => {
+                    return Err(SlotTableCodecError::InvalidFlags {
+                        what: "GOT weak",
+                        value: u32::from(other),
+                    });
+                }
             };
             rows.got_imports.push(GotSlot { symbol, weak });
         }
@@ -5302,7 +6277,9 @@ impl SlotTable {
             if at < const_at || at > end {
                 return Err(SlotTableCodecError::InvalidRange { what: "data home" });
             }
-            { rows.data_homes.push(PlacedData { target, at }); }
+            {
+                rows.data_homes.push(PlacedData { target, at });
+            }
         }
 
         let mut prev_tls: Option<Symbol> = None;
@@ -5323,9 +6300,13 @@ impl SlotTable {
         for _ in 0..holes_len {
             let at = r.u64()?;
             let cap = r.u64()?;
-            let end = at.checked_add(cap).ok_or(SlotTableCodecError::InvalidRange { what: "free hole" })?;
-            if cap == 0 || (at | cap) % 16 != 0
-                || at < incremental.overflow_at || end > incremental.overflow_cursor
+            let end = at
+                .checked_add(cap)
+                .ok_or(SlotTableCodecError::InvalidRange { what: "free hole" })?;
+            if cap == 0
+                || (at | cap) % 16 != 0
+                || at < incremental.overflow_at
+                || end > incremental.overflow_cursor
                 || previous_end.map_or(false, |previous| at <= previous)
             {
                 return Err(SlotTableCodecError::InvalidRange { what: "free hole" });
@@ -5340,7 +6321,9 @@ impl SlotTable {
             if previous_stub.map_or(false, |previous| symbol <= previous) {
                 return Err(SlotTableCodecError::UnsortedOrDuplicate { table: "stub homes" });
             }
-            if at < text_at || at % STUB_LEN != 0 || !at.checked_add(STUB_LEN).map_or(false, |end| end <= text_end)
+            if at < text_at
+                || at % STUB_LEN != 0
+                || !at.checked_add(STUB_LEN).map_or(false, |end| end <= text_end)
                 || rows.got_imports.binary_search_by_key(&symbol, |got| got.symbol).is_err()
             {
                 return Err(SlotTableCodecError::InvalidRange { what: "stub home" });
@@ -5355,7 +6338,9 @@ impl SlotTable {
             let mut ranges = CapVec::new();
             for slot in rows.slots.iter() {
                 if incremental.incremental_padded && (slot.folded || slot.shared_slot) {
-                    return Err(SlotTableCodecError::InvalidRange { what: "incremental function home" });
+                    return Err(SlotTableCodecError::InvalidRange {
+                        what: "incremental function home",
+                    });
                 }
                 ranges.push((slot.home_at, slot.home_at + slot.home_cap, slot.shared_slot));
                 if slot.at != slot.home_at {
@@ -5367,13 +6352,18 @@ impl SlotTable {
             }
             for &(_, at) in rows.stub_homes.iter() {
                 if incremental.incremental_padded && at + STUB_LEN > incremental.overflow_at {
-                    return Err(SlotTableCodecError::InvalidRange { what: "incremental stub home" });
+                    return Err(SlotTableCodecError::InvalidRange {
+                        what: "incremental stub home",
+                    });
                 }
                 ranges.push((at, at + STUB_LEN, false));
             }
             ranges.sort_unstable();
-            if ranges.iter().zip(ranges.iter().skip(1)).any(|(a, b)| a.1 > b.0 && !(a.2 && a == b)) {
-                return Err(SlotTableCodecError::InvalidRange { what: "overlapping incremental ranges" });
+            if ranges.iter().zip(ranges.iter().skip(1)).any(|(a, b)| a.1 > b.0 && !(a.2 && a == b))
+            {
+                return Err(SlotTableCodecError::InvalidRange {
+                    what: "overlapping incremental ranges",
+                });
             }
         }
 
@@ -5530,7 +6520,8 @@ impl SlotTable {
             if hole.cap == cap {
                 let _ = holes.remove(i);
             } else {
-                *holes.get_mut(i)? = FreeHole { at: hole.at.checked_add(cap)?, cap: hole.cap - cap };
+                *holes.get_mut(i)? =
+                    FreeHole { at: hole.at.checked_add(cap)?, cap: hole.cap - cap };
             }
             return Some((hole.at, cap));
         }
@@ -5547,8 +6538,10 @@ impl SlotTable {
     #[must_use]
     pub fn free_relocated_slot(&mut self, at: u64, cap: u64) -> bool {
         let Some(end) = at.checked_add(cap) else { return false };
-        if cap == 0 || (at | cap) % 16 != 0
-            || at < self.incremental.overflow_at || end > self.incremental.overflow_cursor
+        if cap == 0
+            || (at | cap) % 16 != 0
+            || at < self.incremental.overflow_at
+            || end > self.incremental.overflow_cursor
         {
             return false;
         }
@@ -5556,7 +6549,9 @@ impl SlotTable {
         let i = holes.partition_point(|hole| hole.at < at);
         let prev = i.checked_sub(1).and_then(|j| holes.get(j)).copied();
         let next = holes.get(i).copied();
-        if prev.map_or(false, |hole| hole.at + hole.cap > at) || next.map_or(false, |hole| hole.at < end) {
+        if prev.map_or(false, |hole| hole.at + hole.cap > at)
+            || next.map_or(false, |hole| hole.at < end)
+        {
             return false;
         }
         let left = prev.filter(|hole| hole.at + hole.cap == at);
@@ -5567,7 +6562,9 @@ impl SlotTable {
         };
         match (left, right) {
             (Some(_), neighbor) => {
-                let Some(slot) = i.checked_sub(1).and_then(|j| holes.get_mut(j)) else { return false };
+                let Some(slot) = i.checked_sub(1).and_then(|j| holes.get_mut(j)) else {
+                    return false;
+                };
                 *slot = merged;
                 if neighbor.is_some() {
                     let _ = holes.remove(i);
@@ -5594,8 +6591,13 @@ impl SlotTable {
     ) -> Result<(), ExportError> {
         let count = usize_to_u64(self.rows.slots.len());
         if platform.is_linux() && incremental_padded && count != 0 {
-            if fn_got_rela_at == 0 || fn_got_rela_at.checked_add(24 * count).map_or(true, |end| end > image_len) {
-                return Err(ExportError::TooLarge { what: "local GOT RELA table", len: fn_got_rela_at });
+            if fn_got_rela_at == 0
+                || fn_got_rela_at.checked_add(24 * count).map_or(true, |end| end > image_len)
+            {
+                return Err(ExportError::TooLarge {
+                    what: "local GOT RELA table",
+                    len: fn_got_rela_at,
+                });
             }
             for (i, slot) in self.rows.slots.iter_mut().enumerate() {
                 slot.rela_at = fn_got_rela_at + 24 * usize_to_u64(i);
@@ -5844,7 +6846,11 @@ pub fn apply_patch_batch_to_slice(image: &mut [u8], batch: &PatchBatch) -> Resul
     apply_patch_writes(image, &batch.writes, batch.updated_slots.image_len())
 }
 
-pub(crate) fn apply_patch_writes(image: &mut [u8], batch: &PatchWrites, expected_len: u64) -> Result<(), ExportError> {
+pub(crate) fn apply_patch_writes(
+    image: &mut [u8],
+    batch: &PatchWrites,
+    expected_len: u64,
+) -> Result<(), ExportError> {
     let image_len = usize_to_u64(image.len());
     if image_len != expected_len {
         return Err(ExportError::Remeasured {
@@ -5855,7 +6861,8 @@ pub(crate) fn apply_patch_writes(image: &mut [u8], batch: &PatchWrites, expected
     }
     let mut previous_end = 0;
     for &span in batch.spans() {
-        let error = || ExportError::TooLarge { what: "incremental patch span", len: span.file_offset };
+        let error =
+            || ExportError::TooLarge { what: "incremental patch span", len: span.file_offset };
         let (dst, src) = span.ranges().ok_or(error())?;
         if dst.start < previous_end || dst.end > image.len() || src.end > batch.bytes().len() {
             return Err(error());
@@ -5863,7 +6870,8 @@ pub(crate) fn apply_patch_writes(image: &mut [u8], batch: &PatchWrites, expected
         previous_end = dst.end;
     }
     for &span in batch.spans() {
-        let error = || ExportError::TooLarge { what: "incremental patch span", len: span.file_offset };
+        let error =
+            || ExportError::TooLarge { what: "incremental patch span", len: span.file_offset };
         let (dst, src) = span.ranges().ok_or(error())?;
         // Both ranges have exactly span.data_len bytes by construction.
         image.get_mut(dst).ok_or(error())?.copy_from_slice(batch.bytes().get(src).ok_or(error())?);
@@ -5984,7 +6992,8 @@ impl DeltaPlan {
             let Some(rel_u64) = p.at.checked_sub(next.text_at) else {
                 return Err(PatchSkipReason::TextOffsetMismatch);
             };
-            let (Ok(rel), Ok(len_usize)) = (usize::try_from(rel_u64), usize::try_from(p.len)) else {
+            let (Ok(rel), Ok(len_usize)) = (usize::try_from(rel_u64), usize::try_from(p.len))
+            else {
                 return Err(PatchSkipReason::TextOffsetMismatch);
             };
             let Some(end_usize) = rel.checked_add(len_usize) else {
@@ -6136,8 +7145,8 @@ impl DeltaPlan {
     pub(crate) fn from_parts(
         text_at: u64,
         text_len: u64,
-         patches: CapVec<PatchedSlot>,
-         patch_bytes: CapVec<u8>,
+        patches: CapVec<PatchedSlot>,
+        patch_bytes: CapVec<u8>,
     ) -> DeltaPlan {
         DeltaPlan { text_at, text_len, patches, patch_bytes }
     }
@@ -6218,7 +7227,10 @@ fn relocate_a64_record_in_slot(
     resolve_tls_index: impl Fn(Symbol) -> Option<u64>,
 ) -> Result<[u8; 32], DeltaSlotRelocError> {
     let raw_code = record.code();
-    if record.is_x86_64() || 1u64.checked_shl(u32::from(record.code_align())).map_or(true, |align| at_home % align != 0)
+    if record.is_x86_64()
+        || 1u64
+            .checked_shl(u32::from(record.code_align()))
+            .map_or(true, |align| at_home % align != 0)
         || at_home.checked_add(usize_to_u64(raw_code.len())).is_none()
     {
         return Err(DeltaSlotRelocError::BadInstructionOrSite);
@@ -6239,9 +7251,14 @@ fn relocate_a64_record_in_slot(
 
     let resolve_in_image = |t: Target| -> Result<u64, DeltaSlotRelocError> {
         match t.space {
-            Space::Func => resolve_fn(t.symbol).ok_or(DeltaSlotRelocError::FunctionMissing { symbol: t.symbol }),
-            Space::Static | Space::Vtable => resolve_data(t).ok_or(DeltaSlotRelocError::DataMissing { target: t }),
-            Space::Tls | Space::Outside | Space::WeakOutside => Err(DeltaSlotRelocError::BadInstructionOrSite),
+            Space::Func => resolve_fn(t.symbol)
+                .ok_or(DeltaSlotRelocError::FunctionMissing { symbol: t.symbol }),
+            Space::Static | Space::Vtable => {
+                resolve_data(t).ok_or(DeltaSlotRelocError::DataMissing { target: t })
+            }
+            Space::Tls | Space::Outside | Space::WeakOutside => {
+                Err(DeltaSlotRelocError::BadInstructionOrSite)
+            }
         }
     };
 
@@ -6272,9 +7289,12 @@ fn relocate_a64_record_in_slot(
         match reloc.kind {
             RelocKind::Branch26 => {
                 let inst = expect(dst, x, B_OR_BL, symbol, "b or bl")
-                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Patch)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 let to = match named(&record, reloc.target) {
-                    None if reloc.target == OWN_RELRO => return Err(DeltaSlotRelocError::RelroSite),
+                    None if reloc.target == OWN_RELRO => {
+                        return Err(DeltaSlotRelocError::RelroSite);
+                    }
                     None => resolve_address(reloc)?,
                     Some(t) => match t.space {
                         Space::Func => resolve_address(reloc)?,
@@ -6282,31 +7302,37 @@ fn relocate_a64_record_in_slot(
                             // Direct branch to a C import requires a PLT stub in `__text`.
                             return Err(DeltaSlotRelocError::ImportChanged { symbol: t.symbol });
                         }
-                        Space::Static | Space::Vtable | Space::Tls => return Err(DeltaSlotRelocError::BadInstructionOrSite),
+                        Space::Static | Space::Vtable | Space::Tls => {
+                            return Err(DeltaSlotRelocError::BadInstructionOrSite);
+                        }
                     },
                 };
-                let patched = branch(inst, pc, to, symbol)
-                    .map_err(DeltaSlotRelocError::Encoding)?;
+                let patched =
+                    branch(inst, pc, to, symbol).map_err(DeltaSlotRelocError::Encoding)?;
                 write32(dst, x, patched);
             }
             RelocKind::Page21 => {
                 let inst = expect(dst, x, ADRP, symbol, "adrp")
-                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Patch)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 let to = resolve_address(reloc)?;
                 let patched = adrp(inst, pc, to, symbol)
-                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Patch)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 write32(dst, x, patched);
             }
             RelocKind::PageOff12 { scale } => {
                 let inst = read32(dst, x);
                 let to = resolve_address(reloc)?;
                 let patched = page_offset(inst, scale, to, u64::from(reloc.at), symbol)
-                    .map_err(ExportError::Place).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Place)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 write32(dst, x, patched);
             }
             RelocKind::GotPage21 => {
                 let inst = expect(dst, x, ADRP, symbol, "adrp")
-                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Patch)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 let Some(t) = named(&record, reloc.target) else {
                     return Err(DeltaSlotRelocError::BadInstructionOrSite);
                 };
@@ -6336,7 +7362,8 @@ fn relocate_a64_record_in_slot(
                             write32(dst, x, NOP);
                         } else {
                             let enc_adrp = adrp(inst, pc, to, symbol)
-                                .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                                .map_err(ExportError::Patch)
+                                .map_err(DeltaSlotRelocError::Encoding)?;
                             write32(dst, x, enc_adrp);
                         }
                         continue;
@@ -6347,12 +7374,14 @@ fn relocate_a64_record_in_slot(
                     Space::Func | Space::Static | Space::Vtable => resolve_in_image(t)?,
                 };
                 let enc_adrp = adrp(inst, pc, to, symbol)
-                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Patch)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 write32(dst, x, enc_adrp);
             }
             RelocKind::GotPageOff12 => {
                 let inst = expect(dst, x, LDR64, symbol, "ldr")
-                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                    .map_err(ExportError::Patch)
+                    .map_err(DeltaSlotRelocError::Encoding)?;
                 let Some(t) = named(&record, reloc.target) else {
                     return Err(DeltaSlotRelocError::BadInstructionOrSite);
                 };
@@ -6387,7 +7416,8 @@ fn relocate_a64_record_in_slot(
                         match is_call {
                             true if t.space == Space::Func => {
                                 expect(dst, x.saturating_add(4), BLR, symbol, "blr")
-                                    .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+                                    .map_err(ExportError::Patch)
+                                    .map_err(DeltaSlotRelocError::Encoding)?;
                                 if let Ok(branch_word) = branch(a64::BL.1, pc + 4, to, symbol) {
                                     write32(dst, x, NOP);
                                     write32(dst, x.saturating_add(4), branch_word);
@@ -6410,9 +7440,11 @@ fn relocate_a64_record_in_slot(
     for p in 0..record.polls() {
         let px = u64::from(record.poll(p).at);
         expect(dst, px, ADRP_X16_FORM, symbol, "adrp x16")
-            .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+            .map_err(ExportError::Patch)
+            .map_err(DeltaSlotRelocError::Encoding)?;
         expect(dst, px.saturating_add(4), LDR_XZR_X16_FORM, symbol, "ldr xzr, [x16]")
-            .map_err(ExportError::Patch).map_err(DeltaSlotRelocError::Encoding)?;
+            .map_err(ExportError::Patch)
+            .map_err(DeltaSlotRelocError::Encoding)?;
         write32(dst, px, NOP);
         write32(dst, px.saturating_add(4), NOP);
     }
@@ -6460,15 +7492,15 @@ impl PatchedSlot {
 
 #[cfg(test)]
 mod bolt_tests {
-use blaze_code::record::{Space, Symbol, Target, Word};
+    use blaze_code::record::{Space, Symbol, Target, Word};
     use blaze_tier::record::{
-        BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded,
-        read as read_v2, seal,
+        BasicDeclares, Emitted, RecordBytes, Reloc, RelocKind, declare, encoded, read as read_v2,
+        seal,
     };
 
     use super::{Member, lay_out};
-    use crate::macho::PAGE as APPLE_PAGE_BYTES;
     use crate::input::{Profile, Tier};
+    use crate::macho::PAGE as APPLE_PAGE_BYTES;
     use crate::{TestResult, elf, macho};
 
     use blaze_code::a64::{self, BLR_X16, LDP_FP_LR, MOV_FP_SP, NOP, RET, Reg, STP_FP_LR};
@@ -6495,11 +7527,15 @@ use blaze_code::record::{Space, Symbol, Target, Word};
     fn arm64_stub_and_branch_require_aligned_addresses() {
         let symbol = sym("stub");
         let cause = a64::OutOfReach { what: "b/bl (128 MiB)", from: 1, to: 5 };
-        let error = crate::ExportError::Patch(blaze_code::image::ImageError::A64Reach { symbol, cause });
+        let error =
+            crate::ExportError::Patch(blaze_code::image::ImageError::A64Reach { symbol, cause });
         assert_eq!(super::branch(a64::BL.1, 1, 5, symbol), Err(error.clone()));
         assert_eq!(error.relocation_range(), Some((symbol, cause.from, cause.what)));
         assert_eq!(
-            crate::RelinkRequired::from(crate::DeltaRefusal::Relocation { symbol, error: error.clone() }),
+            crate::RelinkRequired::from(crate::DeltaRefusal::Relocation {
+                symbol,
+                error: error.clone()
+            }),
             crate::RelinkRequired::RelocationOutOfRange { error },
         );
         let mut stub = [0u8; 12];
@@ -6544,16 +7580,40 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             push_inst(&mut r, LDR_X16);
             push_inst(&mut r, BLR_X16);
             let target = r.target(func(callee));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            r.relocs.push(Reloc {
+                at,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target,
+                addend: 0,
+            });
+            r.relocs.push(Reloc {
+                at: at + 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target,
+                addend: 0,
+            });
         }
         for &loaded in loads {
             let at = u32::try_from(r.code.len())?;
             push_inst(&mut r, ADRP_X0);
             push_inst(&mut r, LDR_X0);
             let target = r.target(func(loaded));
-            r.relocs.push(Reloc { at, in_relro: false, kind: RelocKind::GotPage21, target, addend: 0 });
-            r.relocs.push(Reloc { at: at + 4, in_relro: false, kind: RelocKind::GotPageOff12, target, addend: 0 });
+            r.relocs.push(Reloc {
+                at,
+                in_relro: false,
+                kind: RelocKind::GotPage21,
+                target,
+                addend: 0,
+            });
+            r.relocs.push(Reloc {
+                at: at + 4,
+                in_relro: false,
+                kind: RelocKind::GotPageOff12,
+                target,
+                addend: 0,
+            });
         }
         let epilogue_bytes = if trap_stub { 4 } else { 8 };
         while r.code.len() + epilogue_bytes < target_bytes {
@@ -6598,7 +7658,17 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             make_fn(
                 "hot_loop",
                 5,
-                &["cold_panic_1", "hot_a", "hot_a", "hot_a", "hot_b", "hot_b", "hot_b", "hot_c", "hot_c"],
+                &[
+                    "cold_panic_1",
+                    "hot_a",
+                    "hot_a",
+                    "hot_a",
+                    "hot_b",
+                    "hot_b",
+                    "hot_b",
+                    "hot_c",
+                    "hot_c",
+                ],
                 &[],
                 &["cold_vtable_0", "cold_vtable_1", "cold_vtable_2", "cold_vtable_3"],
                 false,
@@ -6606,7 +7676,15 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             )?,
             make_fn("cold_fmt_1", 6, &["cold_fmt_2"], &[], &[], false, 4_096)?,
             make_fn("cold_vtable_1", 7, &[], &[], &[], false, 4_096)?,
-            make_fn("hot_a", 8, &["cold_panic_2", "hot_d", "hot_d", "hot_d"], &[], &[], false, 1_536)?,
+            make_fn(
+                "hot_a",
+                8,
+                &["cold_panic_2", "hot_d", "hot_d", "hot_d"],
+                &[],
+                &[],
+                false,
+                1_536,
+            )?,
             make_fn("cold_fmt_2", 9, &[], &[], &[], false, 4_096)?,
             make_fn("cold_panic_1", 10, &["cold_err_0"], &[], &[], true, 4_096)?,
             make_fn("cold_vtable_2", 11, &[], &[], &[], false, 4_096)?,
@@ -6622,7 +7700,10 @@ use blaze_code::record::{Space, Symbol, Target, Word};
         ])
     }
 
-    fn members_of<'r>(graph: &'r SynthGraph<'_>, perm: &[usize; 20]) -> TestResult<[Member<'r>; 20]> {
+    fn members_of<'r>(
+        graph: &'r SynthGraph<'_>,
+        perm: &[usize; 20],
+    ) -> TestResult<[Member<'r>; 20]> {
         let member = |i: usize| -> TestResult<Member<'r>> {
             let (name, record) = graph.get(i).ok_or("invalid graph permutation")?;
             Ok(Member {
@@ -6641,7 +7722,12 @@ use blaze_code::record::{Space, Symbol, Target, Word};
 
     /// Naive DFS walk from `entry` (pre-BOLT baseline) to measure how many 16 KB pages the hot
     /// call graph would span without 16 KB page packing.
-    fn naive_dfs_pages(members: &[Member<'_>], entry: Symbol, hot_syms: &[Symbol], text_at: u64) -> TestResult<usize> {
+    fn naive_dfs_pages(
+        members: &[Member<'_>],
+        entry: Symbol,
+        hot_syms: &[Symbol],
+        text_at: u64,
+    ) -> TestResult<usize> {
         let n = members.len();
         let find = |s: Symbol| members.iter().position(|m| m.symbol == s);
         let mut visited = super::CapVec::from_iter(core::iter::repeat_n(false, n));
@@ -6673,7 +7759,9 @@ use blaze_code::record::{Space, Symbol, Target, Word};
                 }
                 for k in (0..r.relocs()).rev() {
                     let reloc = r.reloc(k);
-                    if let Some(t) = super::named(&r, reloc.target).filter(|t| t.space == Space::Func) {
+                    if let Some(t) =
+                        super::named(&r, reloc.target).filter(|t| t.space == Space::Func)
+                    {
                         if let Some(j) = find(t.symbol).filter(|&j| !visited[j]) {
                             stack.push(j);
                         }
@@ -6733,8 +7821,17 @@ use blaze_code::record::{Space, Symbol, Target, Word};
         let mut times = crate::par::ExportLinkTimes::default();
         let laid = {
             super::lay_out_with_tls_par(
-                &members, &[], sym("entry"), Some(profile), plan, 0, None,
-                super::InitPlan::default(), false, &super::SequentialExportRunner, &mut times,
+                &members,
+                &[],
+                sym("entry"),
+                Some(profile),
+                plan,
+                0,
+                None,
+                super::InitPlan::default(),
+                false,
+                &super::SequentialExportRunner,
+                &mut times,
             )?
         };
         assert_eq!(laid.placed.len(), hot.len());
@@ -6759,7 +7856,13 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             assert_eq!(laid.text.as_slice(), again.text.as_slice());
             assert_eq!(laid.placed.len(), members.len());
             assert_eq!(laid.placed_member.len(), members.len());
-            let home = |s| laid.placed.iter().find(|p| p.symbol == s).map(|p| p.at).ok_or("missing placed symbol");
+            let home = |s| {
+                laid.placed
+                    .iter()
+                    .find(|p| p.symbol == s)
+                    .map(|p| p.at)
+                    .ok_or("missing placed symbol")
+            };
             assert_eq!(laid.entry, home(sym("entry"))?);
             let mut seen = [false; 20];
             for (placed, &index) in laid.placed.iter().zip(laid.placed_member.iter()) {
@@ -6773,7 +7876,9 @@ use blaze_code::record::{Space, Symbol, Target, Word};
                 let record = members[i].record;
                 for k in 0..record.relocs() {
                     let reloc = record.reloc(k);
-                    if reloc.kind == RelocKind::GotPageOff12 && super::calls(record.code(), reloc.at) {
+                    if reloc.kind == RelocKind::GotPageOff12
+                        && super::calls(record.code(), reloc.at)
+                    {
                         let pc = placed.at + u64::from(reloc.at) + 4;
                         let target = record.target(super::to_idx(reloc.target));
                         let word = a64::read32(&laid.text, pc - laid.text_at);
@@ -6792,7 +7897,8 @@ use blaze_code::record::{Space, Symbol, Target, Word};
         let id_perm: [usize; 20] = core::array::from_fn(|i| i);
         let rev_perm: [usize; 20] = core::array::from_fn(|i| 19 - i);
         let rot_perm: [usize; 20] = core::array::from_fn(|i| (i * 7 + 3) % 20);
-        let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_b"), sym("hot_c"), sym("hot_d"), sym("hot_e")];
+        let hot =
+            [sym("hot_loop"), sym("hot_a"), sym("hot_b"), sym("hot_c"), sym("hot_d"), sym("hot_e")];
         let profile = Profile { digest: [0x42; 32], hot: &hot };
 
         for prof in [None, Some(profile)] {
@@ -6802,10 +7908,26 @@ use blaze_code::record::{Space, Symbol, Target, Word};
             let l0 = lay_out(&m0, &[], sym("entry"), prof, macho::plan(), 0)?;
             let l1 = lay_out(&m1, &[], sym("entry"), prof, macho::plan(), 0)?;
             let l2 = lay_out(&m2, &[], sym("entry"), prof, macho::plan(), 0)?;
-            assert_eq!(l0.placed.as_slice(), l1.placed.as_slice(), "reversed input permutation must yield identical placement");
-            assert_eq!(l0.placed.as_slice(), l2.placed.as_slice(), "rotated input permutation must yield identical placement");
-            assert_eq!(l0.text.as_slice(), l1.text.as_slice(), "reversed input permutation must yield identical text bytes");
-            assert_eq!(l0.text.as_slice(), l2.text.as_slice(), "rotated input permutation must yield identical text bytes");
+            assert_eq!(
+                l0.placed.as_slice(),
+                l1.placed.as_slice(),
+                "reversed input permutation must yield identical placement"
+            );
+            assert_eq!(
+                l0.placed.as_slice(),
+                l2.placed.as_slice(),
+                "rotated input permutation must yield identical placement"
+            );
+            assert_eq!(
+                l0.text.as_slice(),
+                l1.text.as_slice(),
+                "reversed input permutation must yield identical text bytes"
+            );
+            assert_eq!(
+                l0.text.as_slice(),
+                l2.text.as_slice(),
+                "rotated input permutation must yield identical text bytes"
+            );
             assert_eq!(l0.konst.as_slice(), l1.konst.as_slice());
             assert_eq!(l0.fixups.as_slice(), l2.fixups.as_slice());
         }
@@ -6819,7 +7941,8 @@ use blaze_code::record::{Space, Symbol, Target, Word};
         let members = members_of(&graph, &perm)?;
         let plan = macho::plan();
 
-        let hot_syms = [sym("hot_loop"), sym("hot_a"), sym("hot_b"), sym("hot_c"), sym("hot_d"), sym("hot_e")];
+        let hot_syms =
+            [sym("hot_loop"), sym("hot_a"), sym("hot_b"), sym("hot_c"), sym("hot_d"), sym("hot_e")];
         let cold_syms = [
             sym("cold_panic_0"),
             sym("cold_fmt_0"),
@@ -6837,14 +7960,20 @@ use blaze_code::record::{Space, Symbol, Target, Word};
         ];
 
         let baseline_pages = { naive_dfs_pages(&members, sym("entry"), &hot_syms, plan.text_at) }?;
-        assert!(baseline_pages >= 3, "naive DFS scatters hot call graph across >= 3 16KB pages (got {baseline_pages})");
+        assert!(
+            baseline_pages >= 3,
+            "naive DFS scatters hot call graph across >= 3 16KB pages (got {baseline_pages})"
+        );
 
         let profile = Profile { digest: [0x99; 32], hot: &hot_syms };
         for prof in [None, Some(profile)] {
             let laid = lay_out(&members, &[], sym("entry"), prof, plan, 0)?;
             assert_eq!(laid.placed.len(), 20);
             let packed_pages = { hot_pages_of(&laid.placed, &hot_syms) };
-            assert_eq!(packed_pages, 1, "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page");
+            assert_eq!(
+                packed_pages, 1,
+                "BOLT 16KB packing must fit all 6 hot functions onto 1 single 16KB page"
+            );
             assert!(
                 packed_pages < baseline_pages,
                 "BOLT packing ({packed_pages} pages) must strictly beat naive DFS ({baseline_pages} pages)"
@@ -6879,7 +8008,8 @@ use blaze_code::record::{Space, Symbol, Target, Word};
         let perm: [usize; 20] = core::array::from_fn(|i| i);
         let members = members_of(&graph, &perm)?;
 
-        let hot = [sym("hot_loop"), sym("hot_a"), sym("hot_b"), sym("hot_c"), sym("hot_d"), sym("hot_e")];
+        let hot =
+            [sym("hot_loop"), sym("hot_a"), sym("hot_b"), sym("hot_c"), sym("hot_d"), sym("hot_e")];
         let profile = Profile { digest: [0xAB; 32], hot: &hot };
 
         for plan in [macho::plan(), elf::plan()] {

@@ -21,11 +21,11 @@
 use core::fmt;
 
 use blaze_build::type_name::MAX_TEXT;
+use blaze_surface::ItemKind;
+use blaze_typeck::{FloatTy, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PTys, UintTy};
 use blaze_zir::body::{form as lf, head};
 use std::string::String;
 use std::vec::Vec;
-use blaze_surface::ItemKind;
-use blaze_typeck::{FloatTy, IntTy, ItemKey, Mutbl, Name, PNode, PTy, PTys, UintTy};
 
 use super::heads::Store;
 use super::item_shown::{shown_segments, write_impl_shown};
@@ -37,7 +37,7 @@ struct ImplWriter<'s>(&'s mut String, std::alloc::Global);
 
 impl fmt::Write for ImplWriter<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        { 
+        {
             self.0.push_str(text);
         }
         Ok(())
@@ -54,7 +54,10 @@ enum Piece<'a> {
     Ty(PTy),
     Text(&'a str),
     /// A module path with anonymous scopes omitted.
-    ModPath { module: blaze_ids::id::ItemKey, trailing_sep: bool },
+    ModPath {
+        module: blaze_ids::id::ItemKey,
+        trailing_sep: bool,
+    },
     /// Fallback impl header text formatted as a single-line `<...>` segment.
     ImplHeader(&'a str),
 }
@@ -153,9 +156,7 @@ pub(crate) fn item_path<'a, 'n: 'a, S: NamesSource<'n>>(
     item: ItemKey,
     out: &mut dyn FnMut(&str),
 ) -> bool {
-    {
-        write_item_path(names, keys, store, item, out)
-    }
+    { write_item_path(names, keys, store, item, out) }
 }
 
 fn write_item_path<'a, 'n: 'a, S: NamesSource<'n>>(
@@ -230,7 +231,7 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
     store: &'a Store<'n>,
     tys: PTys<'_>,
     at: ItemKey,
-    stack: &mut Vec<Piece<'a>>
+    stack: &mut Vec<Piece<'a>>,
 ) -> bool {
     // 1. A member filed in `keys` (associated fn/const/type, struct ctor, anonymous const).
     if let Some(Origin::Member { container, kind, name }) = keys.origin(at) {
@@ -287,7 +288,10 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
 
     // 3. A body-local item (`fn`, `const`, `static`, or unfiled `impl` declared in a block).
     if let Some(local) = store.locals.head(at) {
-        let declared = store.locals.body(local.enclosing).and_then(|b| b.rows.iter().find(|r| r.key == local.lib).map(|r| r.name));
+        let declared = store
+            .locals
+            .body(local.enclosing)
+            .and_then(|b| b.rows.iter().find(|r| r.key == local.lib).map(|r| r.name));
         match declared {
             Some(name) if !name.is_empty() => {
                 stack.push(Piece::Text(name));
@@ -322,7 +326,10 @@ fn expand_path<'a, 'n: 'a, S: NamesSource<'n>>(
         return true;
     }
     if let Some((enum_, index)) = names.variant_of(lib) {
-        let Some(variant) = names.variants(enum_).and_then(|vs| usize::try_from(index).ok().and_then(|i| vs.get(i))) else {
+        let Some(variant) = names
+            .variants(enum_)
+            .and_then(|vs| usize::try_from(index).ok().and_then(|i| vs.get(i)))
+        else {
             return false;
         };
         stack.push(Piece::Text("::{{constructor}}"));
@@ -520,7 +527,10 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
                     PNode::ExTrait(item, al) => {
                         let Ok(a) = tys.list(al) else { return false };
                         seq.push(Piece::Path(item));
-                        let binds = preds.iter().skip(1).any(|&q| matches!(tys.get(q), Some(PNode::ExProj { .. })));
+                        let binds = preds
+                            .iter()
+                            .skip(1)
+                            .any(|&q| matches!(tys.get(q), Some(PNode::ExProj { .. })));
                         if !a.is_empty() || binds {
                             seq.push(Piece::Text("<"));
                             for (k, &x) in a.iter().enumerate() {
@@ -535,7 +545,9 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
                                     if k > 0 {
                                         seq.push(Piece::Text(", "));
                                     }
-                                    let Some(assoc) = assoc_type_name_str(names, keys, *trait_, *name) else {
+                                    let Some(assoc) =
+                                        assoc_type_name_str(names, keys, *trait_, *name)
+                                    else {
                                         return false;
                                     };
                                     seq.push(Piece::Text(assoc));
@@ -560,13 +572,36 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
                         seq.push(Piece::Path(item));
                         first = false;
                     }
-                    PNode::Bool | PNode::Char | PNode::Int(..) | PNode::Uint(..) | PNode::Float(..) | PNode::Str
-                    | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
-                    | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..)
-                    | PNode::Slice(..) | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..)
-                    | PNode::FnPtr(..) | PNode::Closure { .. } | PNode::Future(..) | PNode::Coroutine { .. }
-                    | PNode::Param(..) | PNode::Alias { .. } | PNode::Opaque(..) | PNode::Infer
-                    | PNode::Error | PNode::ConstValue { .. } | PNode::ConstParam(..) | PNode::Dynamic(..)
+                    PNode::Bool
+                    | PNode::Char
+                    | PNode::Int(..)
+                    | PNode::Uint(..)
+                    | PNode::Float(..)
+                    | PNode::Str
+                    | PNode::Never
+                    | PNode::Tuple(..)
+                    | PNode::Record(..)
+                    | PNode::Union(..)
+                    | PNode::Ref(..)
+                    | PNode::OutRef(..)
+                    | PNode::Ptr(..)
+                    | PNode::Array(..)
+                    | PNode::Slice(..)
+                    | PNode::Pat(..)
+                    | PNode::Adt(..)
+                    | PNode::FnDef(..)
+                    | PNode::FnPtr(..)
+                    | PNode::Closure { .. }
+                    | PNode::Future(..)
+                    | PNode::Coroutine { .. }
+                    | PNode::Param(..)
+                    | PNode::Alias { .. }
+                    | PNode::Opaque(..)
+                    | PNode::Infer
+                    | PNode::Error
+                    | PNode::ConstValue { .. }
+                    | PNode::ConstParam(..)
+                    | PNode::Dynamic(..)
                     | PNode::Foreign(..) => return false,
                 }
             }
@@ -581,41 +616,81 @@ fn expand_ty<'a, 'n: 'a, S: NamesSource<'n>>(
                 let [b0, b1, b2, b3, b4, b5, b6, b7, ..] = b;
                 match i {
                     IntTy::I8 => {
-                        std::fmt::write(out, format_args!("{}", i8::from_le_bytes([b0]))).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("{}", i8::from_le_bytes([b0])))
+                            .expect("formatting into a String");
                     }
                     IntTy::I16 => {
-                        std::fmt::write(out, format_args!("{}", i16::from_le_bytes([b0, b1]))).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("{}", i16::from_le_bytes([b0, b1])))
+                            .expect("formatting into a String");
                     }
                     IntTy::I32 => {
-                        std::fmt::write(out, format_args!("{}", i32::from_le_bytes([b0, b1, b2, b3]))).expect("formatting into a String");
+                        std::fmt::write(
+                            out,
+                            format_args!("{}", i32::from_le_bytes([b0, b1, b2, b3])),
+                        )
+                        .expect("formatting into a String");
                     }
                     IntTy::Isize | IntTy::I64 => {
-                        std::fmt::write(out, format_args!("{}", i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7]))).expect("formatting into a String");
+                        std::fmt::write(
+                            out,
+                            format_args!(
+                                "{}",
+                                i64::from_le_bytes([b0, b1, b2, b3, b4, b5, b6, b7])
+                            ),
+                        )
+                        .expect("formatting into a String");
                     }
                     IntTy::I128 => {
-                        std::fmt::write(out, format_args!("{}", i128::from_le_bytes(b))).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("{}", i128::from_le_bytes(b)))
+                            .expect("formatting into a String");
                     }
                     IntTy::Bits(w) => {
                         let shift = 128 - u32::from(w.get());
                         let v = i128::from_le_bytes((bits << shift).to_le_bytes()) >> shift;
-                        std::fmt::write(out, format_args!("{v}")).expect("formatting into a String");
+                        std::fmt::write(out, format_args!("{v}"))
+                            .expect("formatting into a String");
                     }
                 }
             }
             Some(PNode::Char) => match u32::try_from(bits).ok().and_then(char::from_u32) {
                 Some(c) => {
-                    std::fmt::write(out, format_args!("'{}'", c.escape_debug())).expect("formatting into a String");
+                    std::fmt::write(out, format_args!("'{}'", c.escape_debug()))
+                        .expect("formatting into a String");
                 }
                 None => out.push_str("_"),
             },
-            None | Some(
-                PNode::Float(..) | PNode::Str | PNode::Never | PNode::Tuple(..) | PNode::Record(..) | PNode::Union(..)
-                | PNode::Ref(..) | PNode::OutRef(..) | PNode::Ptr(..) | PNode::Array(..) | PNode::Slice(..)
-                | PNode::Pat(..) | PNode::Adt(..) | PNode::FnDef(..) | PNode::FnPtr(..) | PNode::Closure { .. }
-                | PNode::Future(..) | PNode::Coroutine { .. } | PNode::Param(..) | PNode::Alias { .. }
-                | PNode::Opaque(..) | PNode::Infer | PNode::Error | PNode::ConstValue { .. }
-                | PNode::ConstParam(..) | PNode::Dynamic(..) | PNode::ExTrait(..) | PNode::ExProj { .. }
-                | PNode::ExAuto(..) | PNode::Foreign(..)
+            None
+            | Some(
+                PNode::Float(..)
+                | PNode::Str
+                | PNode::Never
+                | PNode::Tuple(..)
+                | PNode::Record(..)
+                | PNode::Union(..)
+                | PNode::Ref(..)
+                | PNode::OutRef(..)
+                | PNode::Ptr(..)
+                | PNode::Array(..)
+                | PNode::Slice(..)
+                | PNode::Pat(..)
+                | PNode::Adt(..)
+                | PNode::FnDef(..)
+                | PNode::FnPtr(..)
+                | PNode::Closure { .. }
+                | PNode::Future(..)
+                | PNode::Coroutine { .. }
+                | PNode::Param(..)
+                | PNode::Alias { .. }
+                | PNode::Opaque(..)
+                | PNode::Infer
+                | PNode::Error
+                | PNode::ConstValue { .. }
+                | PNode::ConstParam(..)
+                | PNode::Dynamic(..)
+                | PNode::ExTrait(..)
+                | PNode::ExProj { .. }
+                | PNode::ExAuto(..)
+                | PNode::Foreign(..),
             ) => out.push_str("_"),
         },
         PNode::Foreign(item) => seq.push(Piece::Path(item)),
@@ -653,7 +728,12 @@ pub(crate) fn assoc_type_name<'n, S: NamesSource<'n>>(
 
 /// Finds the written name of associated type `name` declared by `trait_` without opening any
 /// member text (records `NameCell::Members { owner }` over records).
-fn assoc_type_name_str<'n, S: NamesSource<'n>>(names: S, keys: &Keys, trait_: ItemKey, name: Name) -> Option<&'n str> {
+fn assoc_type_name_str<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    trait_: ItemKey,
+    name: Name,
+) -> Option<&'n str> {
     let lib = keys.library_in(names, trait_)?;
     let mut found = None;
     names.each_member_matching(
@@ -678,7 +758,8 @@ pub(crate) fn local_impl_header(text: &str) -> Option<&str> {
     let at = head.match_indices("impl").map(|(i, _)| i).find(|&i| {
         let before = head.get(..i).and_then(|s| s.chars().next_back());
         let after = head.get(i + 4..).and_then(|s| s.chars().next());
-        before.map_or(true, |c| !(c.is_alphanumeric() || c == '_')) && after.map_or(true, |c| !(c.is_alphanumeric() || c == '_'))
+        before.map_or(true, |c| !(c.is_alphanumeric() || c == '_'))
+            && after.map_or(true, |c| !(c.is_alphanumeric() || c == '_'))
     })?;
     head.get(at..)
 }
@@ -691,7 +772,9 @@ fn push_int_name(out: &mut String, i: IntTy) {
         IntTy::I32 => out.push_str("i32"),
         IntTy::I64 => out.push_str("i64"),
         IntTy::I128 => out.push_str("i128"),
-        IntTy::Bits(w) => std::fmt::write(out, format_args!("i{}", w.get())).expect("formatting into a String"),
+        IntTy::Bits(w) => {
+            std::fmt::write(out, format_args!("i{}", w.get())).expect("formatting into a String")
+        }
     }
 }
 
@@ -703,7 +786,9 @@ fn push_uint_name(out: &mut String, u: UintTy) {
         UintTy::U32 => out.push_str("u32"),
         UintTy::U64 => out.push_str("u64"),
         UintTy::U128 => out.push_str("u128"),
-        UintTy::Bits(w) => std::fmt::write(out, format_args!("u{}", w.get())).expect("formatting into a String"),
+        UintTy::Bits(w) => {
+            std::fmt::write(out, format_args!("u{}", w.get())).expect("formatting into a String")
+        }
     }
 }
 

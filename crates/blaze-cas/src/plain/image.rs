@@ -78,12 +78,26 @@ pub enum ImageError {
 impl core::fmt::Display for ImageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            ImageError::Short { len, wanted } => write!(f, "a startup image of {len} bytes, which needs {wanted}"),
-            ImageError::Alloc { rows, why } => write!(f, "could not allocate {rows} startup image placements: {why}"),
-            ImageError::Magic => write!(f, "a record under the startup image's tag that does not start with `BLSI`"),
-            ImageError::Format { found, wanted } => write!(f, "a startup image of format {found}, not {wanted}: the next run writes it again"),
-            ImageError::NotZero { at } => write!(f, "a startup image whose zero word at byte {at} is not zero"),
-            ImageError::Manifest { found, wanted } => write!(f, "the startup image under the key of manifest {wanted:x} names manifest {found:x}"),
+            ImageError::Short { len, wanted } => {
+                write!(f, "a startup image of {len} bytes, which needs {wanted}")
+            }
+            ImageError::Alloc { rows, why } => {
+                write!(f, "could not allocate {rows} startup image placements: {why}")
+            }
+            ImageError::Magic => {
+                write!(f, "a record under the startup image's tag that does not start with `BLSI`")
+            }
+            ImageError::Format { found, wanted } => write!(
+                f,
+                "a startup image of format {found}, not {wanted}: the next run writes it again"
+            ),
+            ImageError::NotZero { at } => {
+                write!(f, "a startup image whose zero word at byte {at} is not zero")
+            }
+            ImageError::Manifest { found, wanted } => write!(
+                f,
+                "the startup image under the key of manifest {wanted:x} names manifest {found:x}"
+            ),
         }
     }
 }
@@ -99,7 +113,11 @@ impl StartupImage {
     pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return };
-        let Some(size) = ROW.checked_mul(self.placed.len()).and_then(|rows| HEADER.checked_add(rows)) else { return };
+        let Some(size) =
+            ROW.checked_mul(self.placed.len()).and_then(|rows| HEADER.checked_add(rows))
+        else {
+            return;
+        };
         if out.try_reserve_exact(size).is_err() {
             return;
         }
@@ -152,7 +170,9 @@ impl StartupImage {
             return Err(ImageError::Short { len: (bytes.len() as u64), wanted });
         }
         let mut placed = Vec::new();
-        placed.try_reserve_exact(n).map_err(|why| ImageError::Alloc { rows: n, why: why.into() })?;
+        placed
+            .try_reserve_exact(n)
+            .map_err(|why| ImageError::Alloc { rows: n, why: why.into() })?;
         for i in 0..n {
             let at = HEADER + ROW * i;
             if u32_at(at + 4)? != 0 {
@@ -170,9 +190,11 @@ impl StartupImage {
     /// beside each. Rows the store does not hold are left out: the child asks for them as it
     /// would with no image. Into `out`, cleared first (the caller's frame).
     /// An unencodable row count yields no hint.
-    pub fn read_order(&self, mut locate: impl FnMut(&Key) -> Option<Placed>, out: &mut Vec<(u32, Placed)>)
-        -> Result<(), AllocFailure>
-    {
+    pub fn read_order(
+        &self,
+        mut locate: impl FnMut(&Key) -> Option<Placed>,
+        out: &mut Vec<(u32, Placed)>,
+    ) -> Result<(), AllocFailure> {
         out.clear();
         let Ok(count) = u32::try_from(self.placed.len()) else { return Ok(()) };
         for (i, it) in (0..count).zip(self.placed.iter()) {
@@ -182,7 +204,9 @@ impl StartupImage {
         }
         // Equal places (a record placed in two slots) keep the image's order: the row's index
         // breaks the tie, so the unstable sort (no buffer of its own) is deterministic.
-        out.sort_unstable_by(|(i, a), (j, b)| a.segment.0.cmp(&b.segment.0).then(a.at.cmp(&b.at)).then(i.cmp(j)));
+        out.sort_unstable_by(|(i, a), (j, b)| {
+            a.segment.0.cmp(&b.segment.0).then(a.at.cmp(&b.at)).then(i.cmp(j))
+        });
         Ok(())
     }
 }

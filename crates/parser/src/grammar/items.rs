@@ -11,17 +11,18 @@ pub(crate) use self::{
 };
 use super::{
     BlockLike, Marker, Parser, Sink, TokenSet, abi, assoc_name, assoc_name_r, attributes,
-    depth_limit_error, error_block, error_let_stmt, expressions, generic_params, name, name_r, name_ref_or_self, opt_no_arrow_ret_type, opt_rename, opt_ret_type, opt_visibility,
+    depth_limit_error, error_block, error_let_stmt, expressions, generic_params, name, name_r,
+    name_ref_or_self, opt_no_arrow_ret_type, opt_rename, opt_ret_type, opt_visibility,
     opt_visibility_inner, params, paths, types,
 };
 use crate::SyntaxKind::{
-    self, ASYNC_KW, AUTO_KW, BANG, BLOCK_EXPR, BUILTIN_KW, COLON, COLON2, CONST_KW, CRATE_KW, DEFAULT_KW, ENUM_KW, EOF, EQ, ERROR, EXTERN_BLOCK,
-    EXTERN_CRATE, EXTERN_ITEM_LIST, EXTERN_KW, FINAL_KW, FN, FN_KW,
-    GEN_KW, GLOBAL_ASM_KW, IDENT, IMPL_KW, IMPL_RESTRICTION, IN_KW, ITEM_LIST,
-    LAZY_BODY, LET_KW, L_BRACK, L_CURLY, L_PAREN, MACRO_CALL, MACRO_DEF, MACRO_KW, MACRO_RULES, MACRO_RULES_KW, MODULE,
-    MOD_KW, MOVE_KW, MUT_KW, PIPE, PIPE2, POUND, PUB_KW, R_ANGLE, R_BRACK, R_CURLY,
-    R_PAREN, SAFE_KW, SELF_KW, SEMICOLON, STATIC_KW, STRUCT_KW, SUPER_KW, TOKEN_TREE, TRAIT_KW, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION_KW,
-    UNSAFE_KW, USE_KW,
+    self, ASYNC_KW, AUTO_KW, BANG, BLOCK_EXPR, BUILTIN_KW, COLON, COLON2, CONST_KW, CRATE_KW,
+    DEFAULT_KW, ENUM_KW, EOF, EQ, ERROR, EXTERN_BLOCK, EXTERN_CRATE, EXTERN_ITEM_LIST, EXTERN_KW,
+    FINAL_KW, FN, FN_KW, GEN_KW, GLOBAL_ASM_KW, IDENT, IMPL_KW, IMPL_RESTRICTION, IN_KW, ITEM_LIST,
+    L_BRACK, L_CURLY, L_PAREN, LAZY_BODY, LET_KW, MACRO_CALL, MACRO_DEF, MACRO_KW, MACRO_RULES,
+    MACRO_RULES_KW, MOD_KW, MODULE, MOVE_KW, MUT_KW, PIPE, PIPE2, POUND, PUB_KW, R_ANGLE, R_BRACK,
+    R_CURLY, R_PAREN, SAFE_KW, SELF_KW, SEMICOLON, STATIC_KW, STRUCT_KW, SUPER_KW, TOKEN_TREE,
+    TRAIT_KW, TYPE_ALIAS, TYPE_KW, UNDERSCORE, UNION_KW, UNSAFE_KW, USE_KW,
 };
 
 // test mod_contents
@@ -39,23 +40,8 @@ pub(super) fn mod_contents<S: Sink>(p: &mut Parser<'_, S>, stop_on_r_curly: bool
 }
 
 pub(super) const ITEM_RECOVERY_SET: TokenSet = TokenSet::new(&[
-    FN_KW,
-    STRUCT_KW,
-    ENUM_KW,
-    IMPL_KW,
-    TRAIT_KW,
-    CONST_KW,
-    ASYNC_KW,
-    UNSAFE_KW,
-    EXTERN_KW,
-    STATIC_KW,
-    LET_KW,
-    MOD_KW,
-    PUB_KW,
-    CRATE_KW,
-    USE_KW,
-    MACRO_KW,
-    SEMICOLON,
+    FN_KW, STRUCT_KW, ENUM_KW, IMPL_KW, TRAIT_KW, CONST_KW, ASYNC_KW, UNSAFE_KW, EXTERN_KW,
+    STATIC_KW, LET_KW, MOD_KW, PUB_KW, CRATE_KW, USE_KW, MACRO_KW, SEMICOLON,
 ]);
 
 pub(super) fn item_or_macro<S: Sink>(
@@ -375,7 +361,11 @@ fn opt_item_without_modifiers<S: Sink>(p: &mut Parser<'_, S>, m: Marker) -> Resu
         adt::union(p, m);
     } else if kind == MACRO_KW {
         macro_def(p, m);
-    } else if kind == IDENT && p.at_contextual_kw(MACRO_RULES_KW) && la == BANG && p.nth_at(2, IDENT) {
+    } else if kind == IDENT
+        && p.at_contextual_kw(MACRO_RULES_KW)
+        && la == BANG
+        && p.nth_at(2, IDENT)
+    {
         macro_rules(p, m);
     } else if kind == CONST_KW
         && matches!(la, IDENT | UNDERSCORE | MUT_KW)
@@ -477,12 +467,9 @@ pub(crate) fn item_list<S: Sink>(p: &mut Parser<'_, S>) {
 /// Parses an item/module-level `comptime for <binding> in <type_list_or_const> { <item>* }`
 /// block (Blaze edition / `blaze_comptime` extension gated; reuses `FOR_EXPR` + `ITEM_LIST`).
 
-
 /// Parses a tuple binding `(A, B, ...)` in `comptime for (A, B) in [(u8, i8), ...] { ... }`.
 
-
 /// Parses an inline compile-time type list `[Ty1, Ty2, ...]` in item-level `comptime for`.
-
 
 pub(crate) fn extern_item_list<S: Sink>(p: &mut Parser<'_, S>) {
     assert!(p.at(L_CURLY));
@@ -602,7 +589,9 @@ fn eat_fn_contextual_mods<S: Sink>(
     while let Some((kind, modifier)) = p.contextual_fn_modifier(0) {
         let qualifier = modifier.is_verification();
         if qualifier && *has_qualifier {
-            p.err_and_bump("expected at most one verification qualifier (`ghost`, `spec` or `proof`)");
+            p.err_and_bump(
+                "expected at most one verification qualifier (`ghost`, `spec` or `proof`)",
+            );
         } else {
             *has_qualifier |= qualifier;
             p.bump_remap(kind);
@@ -611,13 +600,6 @@ fn eat_fn_contextual_mods<S: Sink>(
 }
 
 /// Verified state-machine item (`machine Name { state Idle { on Ev => Next, } state Done; }`).
-
-
-
-
-
-
-
 
 fn macro_call<S: Sink>(p: &mut Parser<'_, S>, m: Marker) {
     assert!(p.at(BANG));

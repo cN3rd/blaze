@@ -30,19 +30,16 @@ impl Reverse {
     }
 
     fn fans_out_both_phases(&self) -> bool {
-        self.entered.get() == 2 && self.phases.iter().all(|phase| {
-            let phase = phase.get();
-            phase.jobs > 1 && phase.callbacks == phase.jobs
-        })
+        self.entered.get() == 2
+            && self.phases.iter().all(|phase| {
+                let phase = phase.get();
+                phase.jobs > 1 && phase.callbacks == phase.jobs
+            })
     }
 }
 
 impl OutlinePar for Reverse {
-    fn for_each_mut<T: Send>(
-        &self,
-        jobs: &mut [T],
-        work: impl Fn(&mut T) + Sync,
-    ) {
+    fn for_each_mut<T: Send>(&self, jobs: &mut [T], work: impl Fn(&mut T) + Sync) {
         let phase = self.entered.get();
         assert!(phase < self.phases.len(), "unexpected third scheduling phase");
         self.entered.set(phase + 1);
@@ -60,8 +57,14 @@ fn assert_ranges(text: &str, ranges: &[Range]) -> Result<(), alloc::string::Stri
     for range in ranges {
         assert_eq!(range.start, end, "ranges must cover the source without gaps");
         assert!(range.start <= range.end);
-        assert!(text.is_char_boundary(usize::try_from(range.start).map_err(|err| std::format!("{err}"))?));
-        assert!(text.is_char_boundary(usize::try_from(range.end).map_err(|err| std::format!("{err}"))?));
+        assert!(
+            text.is_char_boundary(
+                usize::try_from(range.start).map_err(|err| std::format!("{err}"))?
+            )
+        );
+        assert!(
+            text.is_char_boundary(usize::try_from(range.end).map_err(|err| std::format!("{err}"))?)
+        );
         end = range.end;
     }
     assert_eq!(usize::try_from(end), Ok(text.len()));
@@ -91,15 +94,23 @@ fn assert_parity(
     }
     assert!(parallel.children(None).eq(serial.children(None)));
     let file = crate::part_digest(text.as_bytes());
-    let expected = serial.to_file_items(text, file)
+    let expected = serial
+        .to_file_items(text, file)
         .map_err(|err| std::format!("serial FileItems: {err:?}"))?;
-    let actual = parallel.to_file_items(text, file)
+    let actual = parallel
+        .to_file_items(text, file)
         .map_err(|err| std::format!("parallel FileItems: {err:?}"))?;
     assert_eq!(&actual[..], &expected[..], "serialized FileItems must be byte-identical");
     Ok(())
 }
 
-fn check_case(text: &str, edition: Edition, bodies: Bodies, extensions: Extensions, chunks: &[usize]) -> Result<(), alloc::string::String> {
+fn check_case(
+    text: &str,
+    edition: Edition,
+    bodies: Bodies,
+    extensions: Extensions,
+    chunks: &[usize],
+) -> Result<(), alloc::string::String> {
     let serial = file_items::outline_with_extensions(text, edition, bodies, extensions);
     let serial_ranges = { crate::split_top_level(text) };
     assert_ranges(text, &serial_ranges)?;
@@ -133,7 +144,13 @@ fn trailing_trivia_at_a_part_boundary_allows_assembly() -> Result<(), alloc::str
     let serial = file_items::outline(text, Edition::E2024);
     let parallel = {
         super::try_outline_parts(
-            text, Edition::E2024, Bodies::Skipped, Extensions::NONE, 2, &Reverse::new(), &ranges,
+            text,
+            Edition::E2024,
+            Bodies::Skipped,
+            Extensions::NONE,
+            2,
+            &Reverse::new(),
+            &ranges,
         )
     }
     .ok_or("trivia after a complete item is safe at a cut")?;
@@ -180,7 +197,8 @@ fn large_file() -> String {
 }
 
 #[test]
-fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> Result<(), alloc::string::String> {
+fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out()
+-> Result<(), alloc::string::String> {
     let text = { large_file() };
     let serial = file_items::outline(&text, Edition::E2024);
     assert!(serial.errors().is_empty(), "{:?}", serial.errors());
@@ -190,12 +208,13 @@ fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> 
         check_case(&text, Edition::E2024, bodies, Extensions::NONE, &[1, 2, 7, 32])?;
         let driver = Reverse::new();
         let parallel = {
-            super::outline_parallel(
-                &text, Edition::E2024, bodies, Extensions::NONE, 32, &driver,
-            )
+            super::outline_parallel(&text, Edition::E2024, bodies, Extensions::NONE, 32, &driver)
         };
-        assert!(driver.fans_out_both_phases(), "both scanning and outlining must fan out: {:?}",
-            [driver.phases[0].get(), driver.phases[1].get()]);
+        assert!(
+            driver.fans_out_both_phases(),
+            "both scanning and outlining must fan out: {:?}",
+            [driver.phases[0].get(), driver.phases[1].get()]
+        );
         let expected = file_items::outline_with(&text, Edition::E2024, bodies);
         assert_parity(&text, &expected, &parallel)?;
     }
@@ -203,13 +222,19 @@ fn large_file_is_identical_in_reverse_completion_order_and_really_fans_out() -> 
 }
 
 #[test]
-fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -> Result<(), alloc::string::String> {
+fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle()
+-> Result<(), alloc::string::String> {
     let text = { large_file() };
     let expected = file_items::outline(&text, Edition::E2024);
     let healthy = Reverse::new();
     let good = {
         super::outline_parallel(
-            &text, Edition::E2024, Bodies::Skipped, Extensions::NONE, 32, &healthy,
+            &text,
+            Edition::E2024,
+            Bodies::Skipped,
+            Extensions::NONE,
+            32,
+            &healthy,
         )
     };
     assert_parity(&text, &expected, &good)?;
@@ -219,7 +244,12 @@ fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -
     let planted = Reverse::new();
     let bad = {
         super::outline_parallel(
-            &text, Edition::E2024, Bodies::Skipped, Extensions::NONE, 1, &planted,
+            &text,
+            Edition::E2024,
+            Bodies::Skipped,
+            Extensions::NONE,
+            1,
+            &planted,
         )
     };
     assert_parity(&text, &expected, &bad)?;
@@ -228,16 +258,20 @@ fn serial_scheduling_plant_keeps_bytes_but_is_rejected_by_the_fan_out_oracle() -
 }
 
 #[test]
-fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), alloc::string::String> {
+fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts()
+-> Result<(), alloc::string::String> {
     for (open, line, close) in [
         ("const RAW: &str = r###\"\n", "fn decoy_λ() { } ; 🦀\n", "\"###;\n"),
         ("/* outer block comment\n", "fn decoy_λ() { /* nested */ } ; 🦀\n", "*/\n"),
         ("const COOKED: &str = \"\n", "fn decoy_λ() {} ; 🦀\n", "\";\n"),
     ] {
         let mut text = { String::from(open) };
-        for _ in 0..128 { text.push_str(line); }
+        for _ in 0..128 {
+            text.push_str(line);
+        }
         let token_end = text.len();
-        text.push_str(close); text.push_str("fn real_é() {}\n");
+        text.push_str(close);
+        text.push_str("fn real_é() {}\n");
         let starts = { crate::chunk_starts(&text, 16) };
         let mut inside = false;
         for &start in starts.iter() {
@@ -249,13 +283,13 @@ fn speculative_starts_inside_tokens_preserve_utf8_and_real_cuts() -> Result<(), 
         for bodies in [Bodies::Skipped, Bodies::Parsed] {
             check_case(&text, Edition::E2024, bodies, Extensions::NONE, &[0, 1, 2, 16, 257])?;
         }
-
     }
     Ok(())
 }
 
 #[test]
-fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics() -> Result<(), alloc::string::String> {
+fn inner_attributes_errors_empty_and_single_huge_items_keep_serial_semantics()
+-> Result<(), alloc::string::String> {
     let cases = [
         "",
         " \n// only trivia é 🦀\n/* nested /* comment */ */\n",

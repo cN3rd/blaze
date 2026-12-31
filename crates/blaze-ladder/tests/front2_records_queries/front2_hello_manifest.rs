@@ -35,7 +35,6 @@
 //! checked: static `static MANIFEST: ..`". Needs `$HOME/.blaze/toolchain`. NOT RUN by the
 //! writer (a write-only lane).
 
-
 use crate::test_assert::Must;
 use blaze_build::data::DataTarget;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
@@ -102,10 +101,18 @@ fn le8(bytes: &[u8], at: usize) -> u64 {
 fn manifest_statics_evaluate() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/manifest/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest("2024").must("a known edition");
-    let user = UserCrate { name: "manifest", dir: "/manifest/", root: "/manifest/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "manifest",
+        dir: "/manifest/",
+        root: "/manifest/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -117,15 +124,30 @@ fn manifest_statics_evaluate() {
     let prepared = &Prepares::new();
     let root = names.root(0);
     let lib = |name: &str| {
-        names::path(&names, root, Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|f| f.whole(1))
-            .map(|d| d.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"))
+        names::path(
+            &names,
+            root,
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|f| f.whole(1))
+        .map(|d| d.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"))
     };
-    const ORDER: [&str; 6] = ["OUT_KIND", "CLOCK_KIND", "SELECTED", "PARAM", "PARAM_SELECTED", "MANIFEST"];
-    let keys = ORDER.map(|n| front.keys.item(lib(n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")));
-    let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+    const ORDER: [&str; 6] =
+        ["OUT_KIND", "CLOCK_KIND", "SELECTED", "PARAM", "PARAM_SELECTED", "MANIFEST"];
+    let keys =
+        ORDER.map(|n| front.keys.item(lib(n)).unwrap_or_else(|e| panic!("{n}'s key: {e:?}")));
+    let mut records = Records {
+        names: &names,
+        keys: &mut front.keys,
+        index: &front.index,
+        store: &mut store,
+        buckets: &mut buckets,
+        order: BuildOrder::AsAsked,
+        consts: None,
+    };
     let mut consts = Consts::new();
 
     // Each static evaluated in order; a refusal is kept whole (one line) and every static is
@@ -137,46 +159,87 @@ fn manifest_statics_evaluate() {
                 .data
                 .allocs
                 .iter()
-                .map(|a| Alloc1 { bytes: a.bytes.iter().copied().collect(), relocs: a.relocs.iter().map(|r| (r.offset, r.target)).collect() })
+                .map(|a| Alloc1 {
+                    bytes: a.bytes.iter().copied().collect(),
+                    relocs: a.relocs.iter().map(|r| (r.offset, r.target)).collect(),
+                })
                 .collect::<Vec<_>>()),
             Err(e) => Err(format!("{e}").replace('\n', " ")),
         };
         match &made {
             Ok(allocs) => {
-                let relocs: Vec<String> = allocs[0].relocs.iter().map(|(o, t)| format!("{o}->{t:?}")).collect();
-                note(&format!("{name}: {} allocs, root {} bytes, relocs [{}]", allocs.len(), allocs[0].bytes.len(), relocs.join(", ")));
+                let relocs: Vec<String> =
+                    allocs[0].relocs.iter().map(|(o, t)| format!("{o}->{t:?}")).collect();
+                note(&format!(
+                    "{name}: {} allocs, root {} bytes, relocs [{}]",
+                    allocs.len(),
+                    allocs[0].bytes.len(),
+                    relocs.join(", ")
+                ));
             }
             Err(why) => note(&format!("{name}: refused: {why}")),
         }
         got.push(made);
     }
-    let refused: Vec<String> = ORDER.iter().zip(&got).filter_map(|(n, g)| g.as_ref().err().map(|w| format!("{n}: {w}"))).collect();
-    assert!(refused.is_empty(), "every static of MAIN has a value (the Reference, \"Static items\"); refused: {refused:#?}");
+    let refused: Vec<String> = ORDER
+        .iter()
+        .zip(&got)
+        .filter_map(|(n, g)| g.as_ref().err().map(|w| format!("{n}: {w}")))
+        .collect();
+    assert!(
+        refused.is_empty(),
+        "every static of MAIN has a value (the Reference, \"Static items\"); refused: {refused:#?}"
+    );
     let all: Vec<Vec<Alloc1>> = got.into_iter().map(|g| g.unwrap_or_default()).collect();
-    let [out_kind, clock_kind, selected, param, param_selected, manifest] = &all[..] else { unreachable!() };
+    let [out_kind, clock_kind, selected, param, param_selected, manifest] = &all[..] else {
+        unreachable!()
+    };
 
     // `<Out as Grant>::KIND` is the impl for `Out`'s `Kind::Out`, not another impl's constant.
-    assert_eq!(selected[0].bytes, out_kind[0].bytes, "SELECTED is `Kind::Out` (impl Grant for Out)");
-    assert_ne!(out_kind[0].bytes, clock_kind[0].bytes, "`Kind::Out` and `Kind::Clock` differ, so the check above can fail");
+    assert_eq!(
+        selected[0].bytes, out_kind[0].bytes,
+        "SELECTED is `Kind::Out` (impl Grant for Out)"
+    );
+    assert_ne!(
+        out_kind[0].bytes, clock_kind[0].bytes,
+        "`Kind::Out` and `Kind::Clock` differ, so the check above can fail"
+    );
     // `Param::new("out", <Out as Grant>::KIND)` is `Param::new("out", Kind::Out)`.
     assert_eq!(param_selected[0].bytes, param[0].bytes, "PARAM_SELECTED is PARAM");
     let offsets = |a: &Alloc1| a.relocs.iter().map(|(o, _)| *o).collect::<Vec<u32>>();
-    assert_eq!(offsets(&param_selected[0]), offsets(&param[0]), "PARAM_SELECTED's name pointer is where PARAM's is");
+    assert_eq!(
+        offsets(&param_selected[0]),
+        offsets(&param[0]),
+        "PARAM_SELECTED's name pointer is where PARAM's is"
+    );
 
     // `Manifest { params: &[Param; 1] as &'static [Param], defaults: &[] }`: two slice
     // references of 16 bytes each, in an order the Rust representation does not fix.
     let root = &manifest[0];
-    assert_eq!(root.bytes.len(), 32, "MANIFEST is a `Manifest`: two `&'static [_]` fields (params, defaults), four words");
+    assert_eq!(
+        root.bytes.len(),
+        32,
+        "MANIFEST is a `Manifest`: two `&'static [_]` fields (params, defaults), four words"
+    );
     // The `params` half: the relocation whose target is the one-`Param` array (PARAM's bytes).
     let params_reloc = root.relocs.iter().copied().find_map(|(at, target)| {
         let DataTarget::Local(n) = target else { return None };
         let array = manifest.get(usize::try_from(n).must("manifest offset"))?;
         (array.bytes == param[0].bytes).then_some((at, array))
     });
-    let (at, array) = params_reloc.unwrap_or_else(|| panic!("MANIFEST's root points at an array holding PARAM's bytes; relocs at {:?}", offsets(root)));
+    let (at, array) = params_reloc.unwrap_or_else(|| {
+        panic!(
+            "MANIFEST's root points at an array holding PARAM's bytes; relocs at {:?}",
+            offsets(root)
+        )
+    });
     let half = at - at % 16;
     let len_at = half + if at % 16 == 0 { 8 } else { 0 };
-    assert_eq!(le8(&root.bytes, usize::try_from(len_at).must("manifest offset")), 1, "MANIFEST's `params` slice holds one `Param`");
+    assert_eq!(
+        le8(&root.bytes, usize::try_from(len_at).must("manifest offset")),
+        1,
+        "MANIFEST's `params` slice holds one `Param`"
+    );
     // The `defaults` half: `&[]`, length 0 (whichever of its two words is the length).
     let other = if half == 0 { 16usize } else { 0 };
     assert!(
@@ -201,10 +264,17 @@ fn manifest_statics_evaluate() {
 fn hello_d104_gets_past_the_manifest() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [SourceFile { path: "src/main.rs", text: HELLO }];
-    let new = NewFront { package: "hello", edition: "2024", shelf: Some(&shelf), overflow: blaze_build::OverflowChecks::On };
-    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind).unwrap_or_else(|e| panic!("the program's texts: {e}"));
+    let new = NewFront {
+        package: "hello",
+        edition: "2024",
+        shelf: Some(&shelf),
+        overflow: blaze_build::OverflowChecks::On,
+    };
+    let texts = ProgramTexts::new(&files, "src/main.rs", new, &tc, blaze_build::Panic::Unwind)
+        .unwrap_or_else(|e| panic!("the program's texts: {e}"));
     let user = texts.user();
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
@@ -214,5 +284,8 @@ fn hello_d104_gets_past_the_manifest() {
         Err(e) => format!("stopped: {e}").replace('\n', " "),
     };
     note(&format!("HELLO D104: past the manifest: {outcome}"));
-    assert!(!outcome.contains("is not checked: static"), "the expansion's `static MANIFEST` is checked and evaluated: {outcome}");
+    assert!(
+        !outcome.contains("is not checked: static"),
+        "the expansion's `static MANIFEST` is checked and evaluated: {outcome}"
+    );
 }

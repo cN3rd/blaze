@@ -62,17 +62,23 @@
 //! Floor (rule 67): per test this adds one message each way and one sort of a wake's batch to the
 //! fork the design needs anyway (0.3 ms Linux, 1 ms macOS): ratio about 1.0.
 
-#![cfg_attr(not(test), allow(dead_code, reason = "wired by the driver's lane: main.rs `command`'s test arm hands the loop's runs to a `Runner` over `Unbuilt`"))]
+#![cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "wired by the driver's lane: main.rs `command`'s test arm hands the loop's runs to a `Runner` over `Unbuilt`"
+    )
+)]
 
 use core::fmt;
 
-use std::vec::Vec as CapVec;
 use blaze_run::head::ReadDigest;
 use blaze_run::plan::{Address, Config, Exit, NotKept, Ran};
 use blaze_run::postings::{Ask, FnName, ReadName};
 use blaze_run::result::{AtAddress, Captured};
 use blaze_run::zygote::{Finished, GRACE, How, Said, Status as ZygoteExit};
 use blaze_run::{Nanos, TestId};
+use std::vec::Vec as CapVec;
 
 use crate::test_loop::{CannotRun, Detail, Effect, Event, LoopError, SuiteId, TestEnded, TestLoop};
 
@@ -167,9 +173,13 @@ impl<'e> ChildEnd<'e> {
     fn detail(&self) -> Detail<'e> {
         let mut detail = match self.how {
             How::Reported(Said::Panicked { at }) => Detail { place: at, ..Detail::NONE },
-            How::Reported(Said::Refused { refusal }) => Detail { refusal: Some((refusal, self.text)), ..Detail::NONE },
+            How::Reported(Said::Refused { refusal }) => {
+                Detail { refusal: Some((refusal, self.text)), ..Detail::NONE }
+            }
             How::NoReport { torn, .. } => Detail { torn, ..Detail::NONE },
-            How::Reported(Said::Returned) | How::Signal { .. } | How::TimedOut { .. } => Detail::NONE,
+            How::Reported(Said::Returned) | How::Signal { .. } | How::TimedOut { .. } => {
+                Detail::NONE
+            }
         };
         detail.not_kept_detail = self.not_kept_detail;
         detail
@@ -185,7 +195,11 @@ pub(crate) enum Heard<'e> {
     /// blaze could not finish the child's run (its process was stopped and reaped): a first call
     /// whose instance the parent could not build, or a workspace binary it started that blaze
     /// could not serve. The test's own NOT RUN (rule 20), never a pass, never the suite's stop.
-    NotRun { row: u32, test: TestId, why: crate::test_drive::NotRunCause<'e> },
+    NotRun {
+        row: u32,
+        test: TestId,
+        why: crate::test_drive::NotRunCause<'e>,
+    },
     /// The zygote's channel reached its end.
     Closed,
     /// The zygote process was reaped.
@@ -310,52 +324,109 @@ pub(crate) enum RunPlant {
 pub enum RunError {
     Loop(LoopError),
     /// An effect of the loop that is not the runner's was handed to it.
-    NotMine { effect: &'static str },
+    NotMine {
+        effect: &'static str,
+    },
     /// A zygote's work was asked of [`Unbuilt`], which starts none.
-    NotStarted { call: &'static str },
+    NotStarted {
+        call: &'static str,
+    },
     /// A row asked while it runs: nothing runs twice (rule 3).
-    TwoRuns { suite: SuiteId, row: u32 },
+    TwoRuns {
+        suite: SuiteId,
+        row: u32,
+    },
     /// The loop asked to kill a test that is not running.
-    KillUnasked { suite: SuiteId, test: TestId },
+    KillUnasked {
+        suite: SuiteId,
+        test: TestId,
+    },
     /// The zygote answered a row no run is out for.
-    Unasked { suite: SuiteId, row: u32 },
+    Unasked {
+        suite: SuiteId,
+        row: u32,
+    },
     /// The zygote answered a row with another test.
-    WrongTest { suite: SuiteId, row: u32 },
+    WrongTest {
+        suite: SuiteId,
+        row: u32,
+    },
     /// The pool killed a run at its allowance, and the plan's tick at the run's deadline asked
     /// no kill of it: the two deadlines disagree.
-    NotKilled { suite: SuiteId, row: u32 },
+    NotKilled {
+        suite: SuiteId,
+        row: u32,
+    },
     /// The zygote said it was ready twice.
-    ReadyTwice { suite: SuiteId },
+    ReadyTwice {
+        suite: SuiteId,
+    },
     /// The process seam gave no `at`th thing of its batch although it counted it.
-    HeardPast { at: usize },
+    HeardPast {
+        at: usize,
+    },
     /// A wait was asked with nothing owed.
     NothingOwed,
     /// The suite was ended with runs still out.
-    EndWithRuns { suite: SuiteId, runs: usize },
+    EndWithRuns {
+        suite: SuiteId,
+        runs: usize,
+    },
     /// The zygote exited (or its channel ended and it exited) with runs not answered, or with a
     /// failing status after the suite was over. `first`: the lowest row still out, and its test.
-    ZygoteDied { suite: SuiteId, status: Option<ZygoteExit>, waiting: usize, first: Option<(u32, TestId)> },
+    ZygoteDied {
+        suite: SuiteId,
+        status: Option<ZygoteExit>,
+        waiting: usize,
+        first: Option<(u32, TestId)>,
+    },
     /// The zygote did not say it was ready within [`START_DEADLINE`]; it was killed.
-    ZygoteNotReady { suite: SuiteId, waited: Nanos },
+    ZygoteNotReady {
+        suite: SuiteId,
+        waited: Nanos,
+    },
     /// The zygote did not answer a run within its allowance and [`ANSWER_SLACK`]; it was killed.
-    ZygoteSilent { suite: SuiteId, row: u32, test: TestId },
+    ZygoteSilent {
+        suite: SuiteId,
+        row: u32,
+        test: TestId,
+    },
     /// The zygote exited and its channel stayed open past [`CHANNEL_GRACE`]; it was killed.
-    ChannelHeld { suite: SuiteId },
+    ChannelHeld {
+        suite: SuiteId,
+    },
     /// The zygote did not exit within [`END_DEADLINE`] after the suite was over; it was killed.
-    ZygoteStayed { suite: SuiteId, waited: Nanos },
+    ZygoteStayed {
+        suite: SuiteId,
+        waited: Nanos,
+    },
     /// A call of the process seam failed.
-    Seam { call: &'static str, errno: i32, suite: Option<SuiteId> },
+    Seam {
+        call: &'static str,
+        errno: i32,
+        suite: Option<SuiteId>,
+    },
     /// The store failed to read `test`'s result record in `slot` (test_cache.rs `answer`): the
     /// store's error by name, never "no result here" (which would run the test again over it).
-    ResultStore { test: TestId, slot: blaze_run::result::Slot, why: blaze_cas::plain::LentError },
+    ResultStore {
+        test: TestId,
+        slot: blaze_run::result::Slot,
+        why: blaze_cas::plain::LentError,
+    },
     /// `test`'s result record in `slot` does not read as a result record.
-    ResultRecord { test: TestId, slot: blaze_run::result::Slot, why: blaze_run::result::ResultError },
+    ResultRecord {
+        test: TestId,
+        slot: blaze_run::result::Slot,
+        why: blaze_run::result::ResultError,
+    },
     /// The record under `test`'s `slot` key is not a test result, or is the other slot's verdict.
-    ResultMisfiled { test: TestId, slot: blaze_run::result::Slot },
+    ResultMisfiled {
+        test: TestId,
+        slot: blaze_run::result::Slot,
+    },
 }
 
-impl RunError {
-}
+impl RunError {}
 
 impl From<LoopError> for RunError {
     fn from(error: LoopError) -> RunError {
@@ -385,21 +456,45 @@ impl fmt::Display for RunError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             RunError::Loop(error) => write!(f, "{error}"),
-            RunError::NotMine { effect } => write!(f, "the test runner was handed the loop's `{effect}`, which is not a run's"),
-            RunError::NotStarted { call } => write!(f, "the test runner asked `{call}` of a zygote this build cannot start (test.md, piece 8)"),
-            RunError::TwoRuns { suite, row } => write!(f, "suite {}: test row {row} asked to run while it runs; nothing runs twice (rule 3)", suite.0),
-            RunError::KillUnasked { suite, test } => write!(f, "suite {}: a kill of test {}, which is not running", suite.0, Short(*test)),
-            RunError::Unasked { suite, row } => write!(f, "suite {}: the test zygote answered row {row}, which no run is out for", suite.0),
-            RunError::WrongTest { suite, row } => write!(f, "suite {}: the test zygote answered row {row} with another test", suite.0),
+            RunError::NotMine { effect } => {
+                write!(f, "the test runner was handed the loop's `{effect}`, which is not a run's")
+            }
+            RunError::NotStarted { call } => write!(
+                f,
+                "the test runner asked `{call}` of a zygote this build cannot start (test.md, piece 8)"
+            ),
+            RunError::TwoRuns { suite, row } => write!(
+                f,
+                "suite {}: test row {row} asked to run while it runs; nothing runs twice (rule 3)",
+                suite.0
+            ),
+            RunError::KillUnasked { suite, test } => write!(
+                f,
+                "suite {}: a kill of test {}, which is not running",
+                suite.0,
+                Short(*test)
+            ),
+            RunError::Unasked { suite, row } => write!(
+                f,
+                "suite {}: the test zygote answered row {row}, which no run is out for",
+                suite.0
+            ),
+            RunError::WrongTest { suite, row } => {
+                write!(f, "suite {}: the test zygote answered row {row} with another test", suite.0)
+            }
             RunError::NotKilled { suite, row } => write!(
                 f,
                 "suite {}: test row {row} was killed at its allowance, and the plan's deadline for it asked no kill",
                 suite.0
             ),
-            RunError::ReadyTwice { suite } => write!(f, "suite {}: the test zygote said it was ready twice", suite.0),
+            RunError::ReadyTwice { suite } => {
+                write!(f, "suite {}: the test zygote said it was ready twice", suite.0)
+            }
             RunError::HeardPast { at } => write!(f, "the test zygote's batch has no message {at}"),
             RunError::NothingOwed => write!(f, "the test runner was asked to wait with no run out"),
-            RunError::EndWithRuns { suite, runs } => write!(f, "suite {}: ended with {runs} runs still out", suite.0),
+            RunError::EndWithRuns { suite, runs } => {
+                write!(f, "suite {}: ended with {runs} runs still out", suite.0)
+            }
             RunError::ZygoteDied { suite, status, waiting, first } => {
                 write!(f, "suite {}: the test zygote ", suite.0)?;
                 match status {
@@ -408,12 +503,21 @@ impl fmt::Display for RunError {
                     None => write!(f, "closed its channel and was not reaped")?,
                 }
                 match first {
-                    Some((row, test)) => write!(f, " with {waiting} runs not answered (the first: row {row}, test {})", Short(*test)),
+                    Some((row, test)) => write!(
+                        f,
+                        " with {waiting} runs not answered (the first: row {row}, test {})",
+                        Short(*test)
+                    ),
                     None => write!(f, " with no run out"),
                 }
             }
             RunError::ZygoteNotReady { suite, waited } => {
-                write!(f, "suite {}: the test zygote did not place the suite within {}; it was killed", suite.0, Secs(*waited))
+                write!(
+                    f,
+                    "suite {}: the test zygote did not place the suite within {}; it was killed",
+                    suite.0,
+                    Secs(*waited)
+                )
             }
             RunError::ZygoteSilent { suite, row, test } => write!(
                 f,
@@ -429,13 +533,34 @@ impl fmt::Display for RunError {
                 Secs(CHANNEL_GRACE)
             ),
             RunError::ZygoteStayed { suite, waited } => {
-                write!(f, "suite {}: the test zygote did not exit within {} after its suite ended; it was killed", suite.0, Secs(*waited))
+                write!(
+                    f,
+                    "suite {}: the test zygote did not exit within {} after its suite ended; it was killed",
+                    suite.0,
+                    Secs(*waited)
+                )
             }
-            RunError::Seam { call, errno, suite: Some(suite) } => write!(f, "suite {}: the test zygote's `{call}` failed: errno {errno}", suite.0),
-            RunError::Seam { call, errno, suite: None } => write!(f, "the test zygote's `{call}` failed: errno {errno}"),
-            RunError::ResultStore { test, slot, why } => write!(f, "test {}: the store failed to read its {slot:?} result record: {why} (test_cache.rs `answer`)", Short(*test)),
-            RunError::ResultRecord { test, slot, why } => write!(f, "test {}: its {slot:?} result record does not read: {why} (test_cache.rs `answer`)", Short(*test)),
-            RunError::ResultMisfiled { test, slot } => write!(f, "test {}: the record under its {slot:?} result key is not a {slot:?} test result (test_cache.rs `answer`)", Short(*test)),
+            RunError::Seam { call, errno, suite: Some(suite) } => {
+                write!(f, "suite {}: the test zygote's `{call}` failed: errno {errno}", suite.0)
+            }
+            RunError::Seam { call, errno, suite: None } => {
+                write!(f, "the test zygote's `{call}` failed: errno {errno}")
+            }
+            RunError::ResultStore { test, slot, why } => write!(
+                f,
+                "test {}: the store failed to read its {slot:?} result record: {why} (test_cache.rs `answer`)",
+                Short(*test)
+            ),
+            RunError::ResultRecord { test, slot, why } => write!(
+                f,
+                "test {}: its {slot:?} result record does not read: {why} (test_cache.rs `answer`)",
+                Short(*test)
+            ),
+            RunError::ResultMisfiled { test, slot } => write!(
+                f,
+                "test {}: the record under its {slot:?} result key is not a {slot:?} test result (test_cache.rs `answer`)",
+                Short(*test)
+            ),
         }
     }
 }
@@ -542,7 +667,6 @@ pub(crate) struct Runner<Z: Zygotes> {
 
 impl<Z: Zygotes> Runner<Z> {
     pub(crate) fn new(zygotes: Z, plan: &Config<'_>, host: Host) -> Runner<Z> {
-
         Runner {
             zygotes,
             width: plan.width,
@@ -589,8 +713,12 @@ impl<Z: Zygotes> Runner<Z> {
 
     /// At [`Effect::Done`]: the last zygote is told the suite is over and waited for (bounded).
     pub(crate) fn finish(&mut self) -> Result<(), RunError> {
-        if let (Some(suite), false) = (self.suite, self.owed.is_empty() && self.flights.is_empty()) {
-            return Err(RunError::EndWithRuns { suite, runs: self.owed.len() + self.flights.len() });
+        if let (Some(suite), false) = (self.suite, self.owed.is_empty() && self.flights.is_empty())
+        {
+            return Err(RunError::EndWithRuns {
+                suite,
+                runs: self.owed.len() + self.flights.len(),
+            });
         }
         self.end_zygote()
     }
@@ -621,7 +749,13 @@ impl<Z: Zygotes> Runner<Z> {
         Ok(stopped)
     }
 
-    fn run(&mut self, suite: SuiteId, test: TestId, row: u32, deadline: Nanos) -> Result<(), RunError> {
+    fn run(
+        &mut self,
+        suite: SuiteId,
+        test: TestId,
+        row: u32,
+        deadline: Nanos,
+    ) -> Result<(), RunError> {
         if self.suite != Some(suite) {
             self.end_zygote()?;
             self.begin_suite(suite)?;
@@ -688,8 +822,17 @@ impl<Z: Zygotes> Runner<Z> {
     }
 
     fn died(&self, suite: SuiteId) -> RunError {
-        let first = self.flights.iter().min_by_key(|flight| flight.row).map(|flight| (flight.row, flight.test));
-        RunError::ZygoteDied { suite, status: self.exited.map(|(status, _)| status), waiting: self.flights.len(), first }
+        let first = self
+            .flights
+            .iter()
+            .min_by_key(|flight| flight.row)
+            .map(|flight| (flight.row, flight.test));
+        RunError::ZygoteDied {
+            suite,
+            status: self.exited.map(|(status, _)| status),
+            waiting: self.flights.len(),
+            first,
+        }
     }
 
     /// The earliest bound the runner keeps.
@@ -699,7 +842,10 @@ impl<Z: Zygotes> Runner<Z> {
             Phase::Starting { at } => wake = earliest(wake, at.after(START_DEADLINE)),
             Phase::Ready { at } => {
                 for flight in self.flights.iter().filter(|flight| !flight.expired) {
-                    wake = earliest(wake, answer_due(at, flight, self.budget, self.zygotes.parked(flight.row)));
+                    wake = earliest(
+                        wake,
+                        answer_due(at, flight, self.budget, self.zygotes.parked(flight.row)),
+                    );
                 }
             }
             Phase::Ending { at } => wake = earliest(wake, at.after(END_DEADLINE)),
@@ -713,7 +859,12 @@ impl<Z: Zygotes> Runner<Z> {
 
     /// Answers what is owed, or waits (bounded) on the zygote and steps the loop with what it
     /// heard. The loop's new effects go to `out`, in order, for the driver.
-    pub(crate) fn step<'a, 'r>(&mut self, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>) -> Result<(), RunError> {
+    pub(crate) fn step<'a, 'r>(
+        &mut self,
+        machine: &mut TestLoop<'a, 'r>,
+        answers: &mut dyn Answers,
+        out: &mut Vec<Effect>,
+    ) -> Result<(), RunError> {
         if !self.owed.is_empty() {
             let now = self.zygotes.now();
             let empty = Vec::new();
@@ -729,7 +880,9 @@ impl<Z: Zygotes> Runner<Z> {
             }
             return Ok(());
         }
-        let (Some(suite), Some(until)) = (self.suite, self.next_wake()) else { return Err(RunError::NothingOwed) };
+        let (Some(suite), Some(until)) = (self.suite, self.next_wake()) else {
+            return Err(RunError::NothingOwed);
+        };
         if self.flights.is_empty() {
             return Err(RunError::NothingOwed);
         }
@@ -764,22 +917,36 @@ impl<Z: Zygotes> Runner<Z> {
     fn any_silent(&self, now: Nanos) -> bool {
         let Phase::Ready { at } = self.phase else { return false };
         let budget = self.budget;
-        self.flights
-            .iter()
-            .any(|flight| !flight.expired && now >= answer_due(at, flight, budget, self.zygotes.parked(flight.row)))
+        self.flights.iter().any(|flight| {
+            !flight.expired
+                && now >= answer_due(at, flight, budget, self.zygotes.parked(flight.row))
+        })
     }
 
     /// One wake's batch: ready first, then the results by row (a timed-out one after the
     /// others, by its plan deadline), then the channel's end, then the exit.
-    fn take<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>, now: Nanos) -> Result<(), RunError> {
+    fn take<'a, 'r>(
+        &mut self,
+        suite: SuiteId,
+        machine: &mut TestLoop<'a, 'r>,
+        answers: &mut dyn Answers,
+        out: &mut Vec<Effect>,
+        now: Nanos,
+    ) -> Result<(), RunError> {
         self.order.clear();
         for at in 0..self.zygotes.heard_len() {
-            let Some(heard) = self.zygotes.heard(at) else { return Err(RunError::HeardPast { at }) };
+            let Some(heard) = self.zygotes.heard(at) else {
+                return Err(RunError::HeardPast { at });
+            };
             let (rank, deadline, row) = match heard {
                 Heard::Ready => (0, 0, 0),
                 Heard::Ended(end) => match end.how {
                     How::TimedOut { .. } => {
-                        let deadline = self.flights.iter().find(|flight| flight.row == end.row).map_or(u64::MAX, |flight| flight.deadline.0);
+                        let deadline = self
+                            .flights
+                            .iter()
+                            .find(|flight| flight.row == end.row)
+                            .map_or(u64::MAX, |flight| flight.deadline.0);
                         (2, deadline, end.row)
                     }
                     How::Reported(_) | How::Signal { .. } | How::NoReport { .. } => (1, 0, end.row),
@@ -788,7 +955,7 @@ impl<Z: Zygotes> Runner<Z> {
                 Heard::Closed => (3, 0, 0),
                 Heard::Exited(_) => (4, 0, 0),
             };
-            { 
+            {
                 self.order.push((rank, deadline, row, at));
             }
         }
@@ -798,14 +965,20 @@ impl<Z: Zygotes> Runner<Z> {
         }
         for k in 0..self.order.len() {
             let at = self.order[k].3;
-            let Some(heard) = self.zygotes.heard(at) else { return Err(RunError::HeardPast { at }) };
+            let Some(heard) = self.zygotes.heard(at) else {
+                return Err(RunError::HeardPast { at });
+            };
             match heard {
                 Heard::Ready => match self.phase {
                     Phase::Starting { .. } => self.phase = Phase::Ready { at: now },
-                    Phase::Idle | Phase::Ready { .. } | Phase::Cannot(_) | Phase::Ending { .. } => return Err(RunError::ReadyTwice { suite }),
+                    Phase::Idle | Phase::Ready { .. } | Phase::Cannot(_) | Phase::Ending { .. } => {
+                        return Err(RunError::ReadyTwice { suite });
+                    }
                 },
                 Heard::Ended(end @ ChildEnd { how: How::TimedOut { after }, .. }) => {
-                    let Some(flight) = self.flights.iter_mut().find(|f| f.row == end.row && !f.expired) else {
+                    let Some(flight) =
+                        self.flights.iter_mut().find(|f| f.row == end.row && !f.expired)
+                    else {
                         return Err(RunError::Unasked { suite, row: end.row });
                     };
                     if flight.test != end.test {
@@ -813,13 +986,29 @@ impl<Z: Zygotes> Runner<Z> {
                     }
                     flight.expired = true;
                     self.timeouts.push(Timeout {
-                        row: end.row, test: end.test, deadline: flight.deadline, after, keep: end.keep,
-                        micros: end.micros, digest: end.output.digest, total: end.output.total,
+                        row: end.row,
+                        test: end.test,
+                        deadline: flight.deadline,
+                        after,
+                        keep: end.keep,
+                        micros: end.micros,
+                        digest: end.output.digest,
+                        total: end.output.total,
                         tail: <[_]>::to_vec(end.output.tail),
                     });
                 }
                 Heard::Ended(end) => {
-                    ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now)?;
+                    ended(
+                        &end,
+                        &mut self.flights,
+                        &mut self.asks,
+                        &mut self.digests,
+                        suite,
+                        machine,
+                        answers,
+                        out,
+                        now,
+                    )?;
                     self.answered += 1;
                 }
                 Heard::NotRun { row, test, why } => {
@@ -850,9 +1039,24 @@ impl<Z: Zygotes> Runner<Z> {
     /// have that same deadline even when their real forks are apart. Apply the tick only
     /// once every such flight has either returned or reported its own timeout. After EOF
     /// there can be no more child reports; drain the last receipts before reporting a death.
-    fn flush_timeouts<'a, 'r>(&mut self, suite: SuiteId, machine: &mut TestLoop<'a, 'r>, answers: &mut dyn Answers, out: &mut Vec<Effect>, now: Nanos) -> Result<(), RunError> {
-        while let Some((at, due)) = self.timeouts.iter().enumerate().min_by_key(|(_, due)| (due.deadline, due.row)) {
-            if !self.closed && self.plant != RunPlant::TickBeforeSibling && self.flights.iter().any(|flight| !flight.expired && flight.deadline <= due.deadline) {
+    fn flush_timeouts<'a, 'r>(
+        &mut self,
+        suite: SuiteId,
+        machine: &mut TestLoop<'a, 'r>,
+        answers: &mut dyn Answers,
+        out: &mut Vec<Effect>,
+        now: Nanos,
+    ) -> Result<(), RunError> {
+        while let Some((at, due)) =
+            self.timeouts.iter().enumerate().min_by_key(|(_, due)| (due.deadline, due.row))
+        {
+            if !self.closed
+                && self.plant != RunPlant::TickBeforeSibling
+                && self
+                    .flights
+                    .iter()
+                    .any(|flight| !flight.expired && flight.deadline <= due.deadline)
+            {
                 break;
             }
             let due = self.timeouts.swap_remove(at);
@@ -861,10 +1065,32 @@ impl<Z: Zygotes> Runner<Z> {
             };
             flight.expired = false;
             let end = ChildEnd {
-                row: due.row, test: due.test, micros: due.micros, how: How::TimedOut { after: due.after }, keep: due.keep,
-                not_kept_detail: None, text: "", entered: &[], reads: &[], output: Captured { digest: due.digest, total: due.total, tail: due.tail.as_slice() },
+                row: due.row,
+                test: due.test,
+                micros: due.micros,
+                how: How::TimedOut { after: due.after },
+                keep: due.keep,
+                not_kept_detail: None,
+                text: "",
+                entered: &[],
+                reads: &[],
+                output: Captured {
+                    digest: due.digest,
+                    total: due.total,
+                    tail: due.tail.as_slice(),
+                },
             };
-            ended(&end, &mut self.flights, &mut self.asks, &mut self.digests, suite, machine, answers, out, now)?;
+            ended(
+                &end,
+                &mut self.flights,
+                &mut self.asks,
+                &mut self.digests,
+                suite,
+                machine,
+                answers,
+                out,
+                now,
+            )?;
             self.answered += 1;
         }
         Ok(())
@@ -874,16 +1100,23 @@ impl<Z: Zygotes> Runner<Z> {
     fn watch(&mut self, suite: SuiteId, now: Nanos) -> Result<(), RunError> {
         let budget = self.budget;
         let mut due = match self.phase {
-            Phase::Starting { at } if now >= at.after(START_DEADLINE) => Some(RunError::ZygoteNotReady { suite, waited: START_DEADLINE }),
+            Phase::Starting { at } if now >= at.after(START_DEADLINE) => {
+                Some(RunError::ZygoteNotReady { suite, waited: START_DEADLINE })
+            }
             Phase::Ready { at } => self
                 .flights
                 .iter()
-                .filter(|flight| !flight.expired && now >= answer_due(at, flight, budget, self.zygotes.parked(flight.row)))
+                .filter(|flight| {
+                    !flight.expired
+                        && now >= answer_due(at, flight, budget, self.zygotes.parked(flight.row))
+                })
                 .min_by_key(|flight| flight.row)
                 .map(|flight| RunError::ZygoteSilent { suite, row: flight.row, test: flight.test }),
             Phase::Idle | Phase::Starting { .. } | Phase::Cannot(_) | Phase::Ending { .. } => None,
         };
-        if let (None, Some(_), false) = (&due, self.exited.filter(|(_, at)| now >= at.after(CHANNEL_GRACE)), self.closed) {
+        if let (None, Some(_), false) =
+            (&due, self.exited.filter(|(_, at)| now >= at.after(CHANNEL_GRACE)), self.closed)
+        {
             due = Some(RunError::ChannelHeld { suite });
         }
         match due {
@@ -926,7 +1159,12 @@ impl<Z: Zygotes> Runner<Z> {
                 self.reset();
                 return match status {
                     ZygoteExit::Exited { code: 0 } => Ok(()),
-                    status => Err(RunError::ZygoteDied { suite, status: Some(status), waiting: 0, first: None }),
+                    status => Err(RunError::ZygoteDied {
+                        suite,
+                        status: Some(status),
+                        waiting: 0,
+                        first: None,
+                    }),
                 };
             }
             if self.zygotes.now() >= until {
@@ -943,8 +1181,12 @@ impl<Z: Zygotes> Runner<Z> {
                     Some(Heard::Ready) => {}
                     Some(Heard::Closed) => self.closed = true,
                     Some(Heard::Exited(status)) => self.exited = Some((status, now)),
-                    Some(Heard::Ended(end)) => heard_end = Some(RunError::Unasked { suite, row: end.row }),
-                    Some(Heard::NotRun { row, .. }) => heard_end = Some(RunError::Unasked { suite, row }),
+                    Some(Heard::Ended(end)) => {
+                        heard_end = Some(RunError::Unasked { suite, row: end.row })
+                    }
+                    Some(Heard::NotRun { row, .. }) => {
+                        heard_end = Some(RunError::Unasked { suite, row })
+                    }
                     None => heard_end = Some(RunError::HeardPast { at }),
                 }
             }
@@ -956,8 +1198,15 @@ impl<Z: Zygotes> Runner<Z> {
     }
 }
 
-fn take_flight(flights: &mut CapVec<Flight>, suite: SuiteId, row: u32, test: TestId) -> Result<Flight, RunError> {
-    let Some(at) = flights.iter().position(|flight| flight.row == row && !flight.expired) else { return Err(RunError::Unasked { suite, row }) };
+fn take_flight(
+    flights: &mut CapVec<Flight>,
+    suite: SuiteId,
+    row: u32,
+    test: TestId,
+) -> Result<Flight, RunError> {
+    let Some(at) = flights.iter().position(|flight| flight.row == row && !flight.expired) else {
+        return Err(RunError::Unasked { suite, row });
+    };
     if flights[at].test != test {
         return Err(RunError::WrongTest { suite, row });
     }
@@ -965,7 +1214,10 @@ fn take_flight(flights: &mut CapVec<Flight>, suite: SuiteId, row: u32, test: Tes
 }
 
 /// One run's end, stepped into the loop.
-#[expect(clippy::too_many_arguments, reason = "the runner's fields, borrowed apart from the zygote's batch")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the runner's fields, borrowed apart from the zygote's batch"
+)]
 fn ended<'a, 'r>(
     end: &ChildEnd<'_>,
     flights: &mut CapVec<Flight>,
@@ -977,22 +1229,28 @@ fn ended<'a, 'r>(
     out: &mut Vec<Effect>,
     now: Nanos,
 ) -> Result<(), RunError> {
-
     let flight = take_flight(flights, suite, end.row, end.test)?;
     let mut killed = flight.killed;
     if !killed && matches!(end.how, How::TimedOut { .. }) {
         // The pool kept the allowance from the fork; the plan kills at its own deadline.
-        let mut kills = { machine.alloc(); Vec::new() };
+        let mut kills = {
+            machine.alloc();
+            Vec::new()
+        };
         machine.step(Event::Tick, flight.deadline, &mut kills)?;
         kills.reverse();
         while let Some(effect) = kills.pop() {
             match effect {
                 Effect::Kill { test, .. } if test == end.test => killed = true,
-                Effect::Kill { test, .. } => match flights.iter_mut().find(|flight| flight.test == test) {
-                    Some(other) => other.killed = true,
-                    None => return Err(RunError::KillUnasked { suite, test }),
-                },
-                other => {  out.push(other); },
+                Effect::Kill { test, .. } => {
+                    match flights.iter_mut().find(|flight| flight.test == test) {
+                        Some(other) => other.killed = true,
+                        None => return Err(RunError::KillUnasked { suite, test }),
+                    }
+                }
+                other => {
+                    out.push(other);
+                }
             }
         }
         if !killed {
@@ -1006,9 +1264,7 @@ fn ended<'a, 'r>(
     if !killed && matches!(end.how, How::Reported(_)) {
         asks.extend(end.entered.iter().copied().map(Ask::Fn));
         asks.extend(end.reads.iter().copied().map(Ask::Read));
-        let (address, held) = {
-            answers.answer(suite, end.test, end.entered, end.reads, digests)?
-        };
+        let (address, held) = { answers.answer(suite, end.test, end.entered, end.reads, digests)? };
         let ended = TestEnded {
             test: end.test,
             ran,
@@ -1024,7 +1280,16 @@ fn ended<'a, 'r>(
     }
     // Its marks were not read (killed, a signal, no whole report): reported, not filed.
     let detail = if killed { Detail::NONE } else { end.detail() };
-    let ended = TestEnded { test: end.test, ran, detail, asks: &[], reads: &[], address: None, held: AtAddress::EMPTY, output: end.output };
+    let ended = TestEnded {
+        test: end.test,
+        ran,
+        detail,
+        asks: &[],
+        reads: &[],
+        address: None,
+        held: AtAddress::EMPTY,
+        output: end.output,
+    };
     machine.step(Event::Ended(ended), now, out)?;
     Ok(())
 }
@@ -1035,7 +1300,9 @@ mod tests;
 
 #[cfg(test)]
 mod host_sandbox_tests {
-    use super::{Config, Effect, Heard, Host, Nanos, RunError, Runner, Start, SuiteId, TestId, Zygotes};
+    use super::{
+        Config, Effect, Heard, Host, Nanos, RunError, Runner, Start, SuiteId, TestId, Zygotes,
+    };
     use crate::test_loop::CannotRun;
 
     /// Counts how many times `Runner` starts a suite zygote on a given `Host`.
@@ -1110,6 +1377,10 @@ mod host_sandbox_tests {
         if let Err(err) = other_runner.effect(&effect) {
             panic!("Other host queues CannotRun::NoRunner: {err}");
         }
-        assert_eq!(other_runner.zygotes().starts, 0, "unsupported host must never start without sandbox");
+        assert_eq!(
+            other_runner.zygotes().starts,
+            0,
+            "unsupported host must never start without sandbox"
+        );
     }
 }

@@ -40,10 +40,8 @@ use core::fmt;
 
 use alloc::vec::Vec;
 
-
-
-use crate::atoms::wide;
 use crate::GuardedVec;
+use crate::atoms::wide;
 
 use crate::literal::Buf;
 use blaze_tokens::{BuildError, NewToken, Origin, TokenRange, TokensBuilder};
@@ -80,11 +78,14 @@ impl OriginMaps<'static> {
 impl OriginMaps<'_> {
     fn validate(&self, origins: &[TokenOrigin]) -> Result<(), TokenRecordError> {
         for (source, map) in [
-            ("input", self.input), ("attribute arguments", self.attr_args),
-            ("definition", self.body), ("parameters", self.params),
+            ("input", self.input),
+            ("attribute arguments", self.attr_args),
+            ("definition", self.body),
+            ("parameters", self.params),
         ] {
             if let Some(rows) = map {
-                if rows.first() != Some(&0) || rows.len().saturating_sub(1) > wide(u32::MAX)
+                if rows.first() != Some(&0)
+                    || rows.len().saturating_sub(1) > wide(u32::MAX)
                     || rows.iter().zip(rows.iter().skip(1)).any(|(&a, &b)| b < a || b - a > 1)
                 {
                     return Err(TokenRecordError::InvalidMap { source });
@@ -187,7 +188,9 @@ impl From<BuildError> for TokenRecordError {
 impl fmt::Display for TokenRecordError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TokenRecordError::InvalidMap { source } => write!(f, "invalid {source} stream-to-record map"),
+            TokenRecordError::InvalidMap { source } => {
+                write!(f, "invalid {source} stream-to-record map")
+            }
             TokenRecordError::Build(error) => write!(f, "an expansion's token record: {error}"),
             TokenRecordError::NoSource { token, origin } => write!(
                 f,
@@ -243,7 +246,10 @@ pub fn token_record(
     }
     let mut spelled = Buf::new();
     for (k, range) in parser.source_tokens(stream).enumerate() {
-        let invalid = TokenRecordError::Group { token: index(range.start), what: "invalid parser word projection" };
+        let invalid = TokenRecordError::Group {
+            token: index(range.start),
+            what: "invalid parser word projection",
+        };
         let word = *parser.words.get(k).ok_or(invalid)?;
         let source = *origins.get(range.start).ok_or(invalid)?;
         let tokens = stream.tokens().get(range).ok_or(invalid)?;
@@ -322,11 +328,15 @@ pub(crate) fn verify_projection(
     use crate::record::{RecordColumn, RecordError};
     let invalid_projection = |error| {
         let (column, at, what) = match error {
-            TokenRecordError::Group { token, what } => (RecordColumn::Tokens, wide(token).saturating_mul(4), what),
+            TokenRecordError::Group { token, what } => {
+                (RecordColumn::Tokens, wide(token).saturating_mul(4), what)
+            }
             TokenRecordError::NoSource { .. } => (RecordColumn::Origins, 0, "missing source map"),
             TokenRecordError::PastSource { .. } => (RecordColumn::Origins, 0, "origin past source"),
             TokenRecordError::InvalidMap { .. } => (RecordColumn::Origins, 0, "invalid source map"),
-            TokenRecordError::OriginCount { .. } => (RecordColumn::Origins, 0, "wrong origin count"),
+            TokenRecordError::OriginCount { .. } => {
+                (RecordColumn::Origins, 0, "wrong origin count")
+            }
             TokenRecordError::Build(_) => (RecordColumn::Tokens, 0, "token record build failed"),
         };
         RecordError::Invalid { column, at, what }
@@ -337,21 +347,32 @@ pub(crate) fn verify_projection(
     }
 
     let parser = crate::body::parser_words(stream);
-    let words = parser.words.len().checked_sub(parser::Tokens::PAD).ok_or(RecordError::Invalid {
-        column: RecordColumn::Tokens, at: 0, what: "missing parser word padding",
-    })?;
+    let words =
+        parser.words.len().checked_sub(parser::Tokens::PAD).ok_or(RecordError::Invalid {
+            column: RecordColumn::Tokens,
+            at: 0,
+            what: "missing parser word padding",
+        })?;
     if record.len() != words {
         return Err(RecordError::TokenCount { tokens: index(record.len()), words: index(words) });
     }
     let nodes = record.nodes().map(|node| (node.parent.raw(), node.mark));
     let expected = stream.contexts().iter().map(|node| (node.parent.raw(), record_mark(node.mark)));
     if !nodes.eq(expected) {
-        return Err(RecordError::Invalid { column: RecordColumn::Contexts, at: 0, what: "different token record contexts" });
+        return Err(RecordError::Invalid {
+            column: RecordColumn::Contexts,
+            at: 0,
+            what: "different token record contexts",
+        });
     }
     let groups = { record_groups(stream, &parser) };
     let groups = groups.map_err(invalid_projection)?;
     if !record.groups().eq(groups.iter().copied()) {
-        return Err(RecordError::Invalid { column: RecordColumn::Tokens, at: 0, what: "different invisible groups" });
+        return Err(RecordError::Invalid {
+            column: RecordColumn::Tokens,
+            at: 0,
+            what: "different invisible groups",
+        });
     }
     let mut spelled = Buf::new();
     // Without the external sources, the observed indexes must still be a
@@ -360,7 +381,9 @@ pub(crate) fn verify_projection(
     for (k, range) in parser.source_tokens(stream).enumerate() {
         let first = range.start;
         let invalid = || RecordError::Invalid {
-            column: RecordColumn::Tokens, at: first.saturating_mul(4), what: "invalid parser word projection",
+            column: RecordColumn::Tokens,
+            at: first.saturating_mul(4),
+            what: "invalid parser word projection",
         };
         let tokens = stream.tokens().get(range).ok_or_else(invalid)?;
         let token = tokens.last().ok_or_else(invalid)?;
@@ -373,12 +396,20 @@ pub(crate) fn verify_projection(
             at < u32::MAX && word <= at
         };
         let agrees = match maps {
-            Some(maps) => mapped_origin(source, maps, OriginPosition::Record(index(k))) == Ok(stored),
+            Some(maps) => {
+                mapped_origin(source, maps, OriginPosition::Record(index(k))) == Ok(stored)
+            }
             None => match source {
-                TokenOrigin::Input(at) => matches!(stored, Origin::Input(word) if observe(at, word)),
-                TokenOrigin::AttrArgs(at) => matches!(stored, Origin::AttrArgs(word) if observe(at, word)),
+                TokenOrigin::Input(at) => {
+                    matches!(stored, Origin::Input(word) if observe(at, word))
+                }
+                TokenOrigin::AttrArgs(at) => {
+                    matches!(stored, Origin::AttrArgs(word) if observe(at, word))
+                }
                 TokenOrigin::Def(at) => matches!(stored, Origin::Def(word) if observe(at, word)),
-                TokenOrigin::Params(at) => matches!(stored, Origin::Params(word) if observe(at, word)),
+                TokenOrigin::Params(at) => {
+                    matches!(stored, Origin::Params(word) if observe(at, word))
+                }
                 TokenOrigin::Made(mode) => stored == Origin::Made(mode),
             },
         };
@@ -389,7 +420,9 @@ pub(crate) fn verify_projection(
             || record.lexeme(k) != lexeme(stream, tokens, word, &mut spelled)
         {
             return Err(RecordError::Invalid {
-                column: RecordColumn::Tokens, at: first.saturating_mul(4), what: "stream token disagrees with token record",
+                column: RecordColumn::Tokens,
+                at: first.saturating_mul(4),
+                what: "stream token disagrees with token record",
             });
         }
     }
@@ -397,7 +430,9 @@ pub(crate) fn verify_projection(
     for (&(kind, from, left), &(next, to, right)) in observed.iter().zip(observed.iter().skip(1)) {
         if kind == next && (right < left || right - left > to - from) {
             return Err(RecordError::Invalid {
-                column: RecordColumn::Origins, at: 0, what: "inconsistent source-to-record indexes",
+                column: RecordColumn::Origins,
+                at: 0,
+                what: "inconsistent source-to-record indexes",
             });
         }
     }
@@ -454,8 +489,6 @@ fn mapped_origin(
 #[cfg(test)]
 #[test]
 fn invisible_delimiters_and_lifetime_names_still_need_source_tokens() {
-
-
     let ctx = crate::Ctx::root(crate::Edition::E2021);
     let mut expansion = Expansion::new();
     crate::ok(expansion.tokens.open(Delim::Invisible, ctx));
@@ -471,10 +504,10 @@ fn invisible_delimiters_and_lifetime_names_still_need_source_tokens() {
     let short = OriginMaps { input: Some(&[0, 0]), ..OriginMaps::NONE };
     for at in [0, 2, 3] {
         expansion.origins[at] = TokenOrigin::Input(1);
-        let bytes = crate::ok(expansion.write_record( &maps));
+        let bytes = crate::ok(expansion.write_record(&maps));
         assert_eq!(crate::ok(Expansion::read_record_with_maps(&bytes, &maps)), expansion);
         for invalid in [&short, &OriginMaps::NONE] {
-            assert!(expansion.write_record( invalid).is_err());
+            assert!(expansion.write_record(invalid).is_err());
             assert!(Expansion::read_record_with_maps(&bytes, invalid).is_err());
         }
         expansion.origins[at] = made;
@@ -484,20 +517,18 @@ fn invisible_delimiters_and_lifetime_names_still_need_source_tokens() {
 #[cfg(test)]
 #[test]
 fn source_indexes_are_bounded_and_exact_when_mapped() {
-
-
     let mut expansion = Expansion::new();
     crate::ok(expansion.tokens.ident("x", crate::Ctx::root(crate::Edition::E2021)));
     expansion.origins.push(TokenOrigin::Input(1));
     let plain = OriginMaps { input: Some(&[0, 1, 2]), ..OriginMaps::NONE };
     let joined = OriginMaps { input: Some(&[0, 0, 1]), ..OriginMaps::NONE };
-    let bytes = crate::ok(expansion.write_record( &plain));
+    let bytes = crate::ok(expansion.write_record(&plain));
     assert_eq!(crate::ok(Expansion::read_record_with_maps(&bytes, &plain)), expansion);
     assert!(Expansion::read_record_with_maps(&bytes, &joined).is_err());
     let invalid = OriginMaps { input: Some(&[0, 2, 3]), ..OriginMaps::NONE };
-    assert!(expansion.write_record( &invalid).is_err());
+    assert!(expansion.write_record(&invalid).is_err());
     let end = OriginMaps { input: Some(&[0, 1, 1]), ..OriginMaps::NONE };
-    assert!(expansion.write_record( &end).is_err());
+    assert!(expansion.write_record(&end).is_err());
     expansion.origins[0] = TokenOrigin::Input(0);
     let record = crate::ok(crate::expansion_tokens(&bytes));
     assert!(verify_projection(&expansion, record, None).is_err());

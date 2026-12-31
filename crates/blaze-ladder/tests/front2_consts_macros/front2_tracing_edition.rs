@@ -126,10 +126,14 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
     let scope_storage = blaze_scope::resolve::ScopeStorage::default();
     let home = std::env::var("HOME").must("HOME");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let root = "/user/src/main.rs";
     let user_files = [(root.to_owned(), USER.to_owned())];
-    let lib_files = [("/t/src/lib.rs".to_owned(), LIB.to_owned()), ("/t24/src/lib.rs".to_owned(), LIB.to_owned())];
+    let lib_files = [
+        ("/t/src/lib.rs".to_owned(), LIB.to_owned()),
+        ("/t24/src/lib.rs".to_owned(), LIB.to_owned()),
+    ];
     let user = UserCrate {
         name: "user",
         dir: "/user/",
@@ -140,25 +144,44 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
     };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let mut crates: Vec<CrateInput<'_>> = inputs.crates();
-    let at = |name: &str| crates.iter().position(|c| c.name == name).map(|i| CrateId(u32::try_from(i).must("crate index")));
-    let sysroot = Sysroot { core: at("core"), alloc: at("alloc"), std: at("std"), proc_macro: at("proc_macro") };
+    let at = |name: &str| {
+        crates
+            .iter()
+            .position(|c| c.name == name)
+            .map(|i| CrateId(u32::try_from(i).must("crate index")))
+    };
+    let sysroot = Sysroot {
+        core: at("core"),
+        alloc: at("alloc"),
+        std: at("std"),
+        proc_macro: at("proc_macro"),
+    };
     assert!(sysroot.core.is_some(), "the toolchain at {shelf} has a `core` unit");
     let first = crates.len();
-    let user_deps: &'static [(&'static str, usize)] = Box::leak(vec![("t", first), ("t24", first + 1)].into_boxed_slice());
+    let user_deps: &'static [(&'static str, usize)] =
+        Box::leak(vec![("t", first), ("t24", first + 1)].into_boxed_slice());
     // The user's own deps (the sysroot's) stay; the two libraries are added.
     let mut deps: Vec<(&str, usize)> = crates[0].deps.to_vec();
     deps.extend_from_slice(user_deps);
     crates[0].deps = Box::leak(deps.into_boxed_slice());
-    let (cfg, user_implicit, user_deps_base) = (crates[0].cfg, crates[0].implicit, inputs.crates()[0].deps);
+    let (cfg, user_implicit, user_deps_base) =
+        (crates[0].cfg, crates[0].implicit, inputs.crates()[0].deps);
     for (name, root, ed, prelude) in [
         ("t", "/t/src/lib.rs", Edition::E2018, edition::Edition::Edition2018),
         ("t24", "/t24/src/lib.rs", Edition::E2024, edition::Edition::Edition2024),
     ] {
         crates.push(CrateInput {
             name,
-            key: CrateItemKey(ContentId::of("blaze-ladder tracing edition test crate", name.as_bytes())),
+            key: CrateItemKey(ContentId::of(
+                "blaze-ladder tracing edition test crate",
+                name.as_bytes(),
+            )),
             edition: ed,
-            implicit: Implicit { prelude: Prelude::Rust(prelude), proc_macro: false, ..user_implicit },
+            implicit: Implicit {
+                prelude: Prelude::Rust(prelude),
+                proc_macro: false,
+                ..user_implicit
+            },
             root,
             shown_from: if name == "t" { "/t/" } else { "/t24/" },
             features: &[],
@@ -169,13 +192,22 @@ fn verdicts() -> Vec<(&'static str, Option<usize>)> {
         });
     }
     let texts = WithLibs { base: inputs.texts(), first, files: &lib_files };
-    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage).unwrap_or_else(|e| panic!("resolve_crates (three crates): {e}"));
+    let names = resolve_crates(&crates, sysroot, &texts, &Serial, &scope_storage)
+        .unwrap_or_else(|e| panic!("resolve_crates (three crates): {e}"));
     let sources = [SourceFile { path: "src/main.rs", text: USER }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("the body checker: {e}"));
-    let key_of = |name: &str| names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)).must(name);
+    let mut world = ProjectWorld::new(&names, &frame, &sources)
+        .unwrap_or_else(|e| panic!("the body checker: {e}"));
+    let key_of = |name: &str| {
+        names
+            .items(0)
+            .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key))
+            .must(name)
+    };
     let mut out = Vec::new();
-    for name in ["closure_2018", "call_2018", "closure_2024", "call_2024", "call_direct", "owned_2018"] {
+    for name in
+        ["closure_2018", "call_2018", "closure_2024", "call_2024", "call_direct", "owned_2018"]
+    {
         let (types, v) = world.check_borrows(BodyRef::Free(key_of(name)));
         println!("user {name}: types clean {}, {types:?}; borrows {v:?}", types.is_clean());
         assert!(types.is_clean(), "`{name}`'s types: {types:?}");
@@ -194,8 +226,16 @@ fn a_2018_macros_block_keeps_its_tail_temporaries_in_a_2024_body() {
     println!("verdicts: {got:?}");
     assert_eq!(got[0], ("closure_2018", Some(0)), "the 2018 block passed to the closure is clean");
     assert_eq!(got[1], ("call_2018", Some(0)), "the 2018 block borrowed for a call is clean");
-    assert!(matches!(got[2], ("closure_2024", Some(n)) if n > 0), "TWIN: the 2024 block passed to the closure is E0716: {:?}", got[2]);
-    assert!(matches!(got[3], ("call_2024", Some(n)) if n > 0), "TWIN: the 2024 block borrowed for a call is E0716: {:?}", got[3]);
+    assert!(
+        matches!(got[2], ("closure_2024", Some(n)) if n > 0),
+        "TWIN: the 2024 block passed to the closure is E0716: {:?}",
+        got[2]
+    );
+    assert!(
+        matches!(got[3], ("call_2024", Some(n)) if n > 0),
+        "TWIN: the 2024 block borrowed for a call is E0716: {:?}",
+        got[3]
+    );
 }
 
 /// Which part of `call_2018`'s shape (c0010 run: 2 findings, the closure shape 0) the loss is
@@ -211,6 +251,10 @@ fn a_2018_macros_block_keeps_its_tail_temporaries_in_a_2024_body() {
 fn the_call_shapes_parts_are_each_clean() {
     let got = verdicts();
     println!("verdicts: {got:?}");
-    assert_eq!(got[4], ("call_direct", Some(0)), "the value set borrowed for a call, no block, is clean");
+    assert_eq!(
+        got[4],
+        ("call_direct", Some(0)),
+        "the value set borrowed for a call, no block, is clean"
+    );
     assert_eq!(got[5], ("owned_2018", Some(0)), "the 2018 block passed by value to a fn is clean");
 }

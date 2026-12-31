@@ -1,9 +1,10 @@
-
 #[allow(dead_code)]
 pub(crate) fn pinned_library(workspace: &std::path::Path) -> Result<std::path::PathBuf, String> {
     let pin = std::fs::read_to_string(workspace.join("toolchain/UPSTREAM"))
         .map_err(|err| format!("reading pinned rust-src: {err}"))?;
-    let nightly = pin.lines().find_map(|line| line.strip_prefix("nightly "))
+    let nightly = pin
+        .lines()
+        .find_map(|line| line.strip_prefix("nightly "))
         .ok_or("toolchain/UPSTREAM has no nightly")?;
     let home = std::env::var_os("HOME").ok_or("HOME is missing")?;
     let sources = std::path::PathBuf::from(&home).join(".blaze/store/sources");
@@ -21,8 +22,9 @@ pub(crate) fn pinned_library(workspace: &std::path::Path) -> Result<std::path::P
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(home).join(".rustup"));
     let toolchains = rustup.join("toolchains");
-    let entries = std::fs::read_dir(&toolchains)
-        .map_err(|err| format!("{}: {err}; install rust-src for {nightly}", toolchains.display()))?;
+    let entries = std::fs::read_dir(&toolchains).map_err(|err| {
+        format!("{}: {err}; install rust-src for {nightly}", toolchains.display())
+    })?;
     for entry in entries {
         let entry = entry.map_err(|err| format!("{}: {err}", toolchains.display()))?;
         if entry.file_name().to_string_lossy().starts_with(&format!("{nightly}-")) {
@@ -43,6 +45,9 @@ pub(crate) fn assert_oracle_failure<O: blaze_sim::Outcome>(
 ) {
     use blaze_sim::{Origin, Verdict};
     let verdict = blaze_sim::search(config, run);
-    assert!(matches!(&verdict, Verdict::Failed(f)
-        if f.failure.origin == Origin::Oracle && f.failure.text.starts_with(expected)), "{verdict:?}");
+    assert!(
+        matches!(&verdict, Verdict::Failed(f)
+        if f.failure.origin == Origin::Oracle && f.failure.text.starts_with(expected)),
+        "{verdict:?}"
+    );
 }

@@ -13,8 +13,8 @@
 
 use std::time::Duration;
 
-use crate::storage::{Faults};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
 use std::alloc::Global;
 
 use blaze_keyed::kind::ReservedTag;
@@ -45,24 +45,36 @@ fn history(beside: bool, root: &Global) -> Result<Vec<String>, String> {
     w.command(
         &puts,
         |store| {
-            let at = store.index_beside(key(OWNER), &extras).map_err(|why| format!("the index beside: {why}"))?;
-            let own = store.index(&[key(OWNER)]).map_err(|why| format!("the owner's index: {why}"))?;
+            let at = store
+                .index_beside(key(OWNER), &extras)
+                .map_err(|why| format!("the index beside: {why}"))?;
+            let own =
+                store.index(&[key(OWNER)]).map_err(|why| format!("the owner's index: {why}"))?;
             let indexes = [own, at];
             let indexes = if beside { indexes.as_slice() } else { &indexes[..1] };
-            store.root_through("answer", indexes, ROOT_LIFE_NS).map_err(|why| format!("the root: {why}"))?;
+            store
+                .root_through("answer", indexes, ROOT_LIFE_NS)
+                .map_err(|why| format!("the root: {why}"))?;
             filed = Some(at);
             Ok(())
         },
         false,
     )?;
     if filed != Some(beside_key(key(OWNER))) {
-        problems.push(format!("the index beside was filed under {filed:?}, not the owner's beside key"));
+        problems.push(format!(
+            "the index beside was filed under {filed:?}, not the owner's beside key"
+        ));
     }
     {
         let r = w.open(Plant::None)?;
         match r.get(&beside_key(key(OWNER))) {
-            Some(got) if ReservedTag::Index.is(got.tag) &&got.bytes.len() == BESIDE.len() * 32 => {}
-            other => problems.push(format!("the index beside does not read as an index of {} keys: {:?}", BESIDE.len(), other.map(|it| (it.tag, it.bytes.len())))),
+            Some(got) if ReservedTag::Index.is(got.tag) && got.bytes.len() == BESIDE.len() * 32 => {
+            }
+            other => problems.push(format!(
+                "the index beside does not read as an index of {} keys: {:?}",
+                BESIDE.len(),
+                other.map(|it| (it.tag, it.bytes.len()))
+            )),
         }
     }
     for g in 0..6u32 {
@@ -78,7 +90,11 @@ fn history(beside: bool, root: &Global) -> Result<Vec<String>, String> {
     }
     let left = readable(&mut w, core::iter::once(OWNER).chain(BESIDE))?;
     if left.len() != 1 + BESIDE.len() {
-        problems.push(format!("{} of the owner and its {} records beside it read back after the sweep", left.len(), BESIDE.len()));
+        problems.push(format!(
+            "{} of the owner and its {} records beside it read back after the sweep",
+            left.len(),
+            BESIDE.len()
+        ));
     }
     let dead = readable(&mut w, DEAD)?;
     if !dead.is_empty() {

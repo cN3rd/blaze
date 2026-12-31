@@ -15,9 +15,9 @@
 
 use std::path::Path;
 
-use blaze_core::{FileName};
-use crate::storage::{Faults};
 use crate::storage::FaultIo as Sim;
+use crate::storage::Faults;
+use blaze_core::FileName;
 use blaze_ids::ContentId;
 use blaze_keyed::kind::{Namespace, Tag};
 use std::alloc::Global;
@@ -47,8 +47,8 @@ fn settle(
     store: &mut super::core::Plain<&Global>,
     effects: &mut super::core::EffectList,
 ) {
+    use crate::instructions::Executor;
     use blaze_core::wait::Deadline;
-use crate::instructions::{Executor};
     use core::time::Duration;
 
     let mut done = core::iter::empty().collect();
@@ -116,7 +116,9 @@ fn completion_indices_are_relative_to_the_entire_tag_base() {
 
 /// A record's bytes: some larger than a block, one empty.
 fn value(n: u32) -> Vec<u8> {
-    (0..((n as usize) * 37) % 300).map(|i| (n as usize).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0]).collect()
+    (0..((n as usize) * 37) % 300)
+        .map(|i| (n as usize).wrapping_mul(13).wrapping_add(i).to_le_bytes()[0])
+        .collect()
 }
 
 fn answer_name() -> Key {
@@ -175,15 +177,23 @@ fn read(lent: &Store<'_>) -> Result<Read, LentError> {
 fn broken(read: &Read, reached: bool) -> Option<&'static str> {
     let (records, pointed, answer_read) = read;
     let all = PHASES.iter().flat_map(|phase| phase.clone());
-    if records.iter().zip(all.clone()).any(|(got, n)| got.as_ref().is_some_and(|bytes| *bytes != value(n))) {
+    if records
+        .iter()
+        .zip(all.clone())
+        .any(|(got, n)| got.as_ref().is_some_and(|bytes| *bytes != value(n)))
+    {
         return Some("a record read other bytes than its key was put with");
     }
     match pointed {
         None if reached => Some("the command returned, and its answer's pointer reads nothing"),
         None => None,
         Some(key) if *key != answer().0 => Some("the pointer reads a key no commit pointed it at"),
-        Some(_) if answer_read.as_deref() != Some(&answer().1[..]) => Some("the pointer reads an answer the store does not hold"),
-        Some(_) if records.iter().any(Option::is_none) => Some("the answer stands and a phase's record is gone"),
+        Some(_) if answer_read.as_deref() != Some(&answer().1[..]) => {
+            Some("the pointer reads an answer the store does not hold")
+        }
+        Some(_) if records.iter().any(Option::is_none) => {
+            Some("the answer stands and a phase's record is gone")
+        }
         Some(_) => None,
     }
 }
@@ -199,7 +209,10 @@ fn torn(early: bool, fresh: &Read) -> (u32, u32) {
             let root = test_root();
             let first = process(Sim::new(53, Faults::default()), 1, &root);
             first.cut(Some(Cut::After(at)));
-            let reached = must_ok(super::lent::reached_or_cut(command(&first, early)), "the command refused by more than the cut");
+            let reached = must_ok(
+                super::lent::reached_or_cut(command(&first, early)),
+                "the command refused by more than the cut",
+            );
             let mut sim = first.into_store().into_driver();
             // The process is gone either way, and its flip lock with it.
             if power {
@@ -211,7 +224,9 @@ fn torn(early: bool, fresh: &Read) -> (u32, u32) {
             let why = match read(&after) {
                 Ok(home) => broken(&home, reached),
                 Err(error) => {
-                    eprintln!("phase commit: a reopen after a cut at {at} (power {power}) refused a read: {error}");
+                    eprintln!(
+                        "phase commit: a reopen after a cut at {at} (power {power}) refused a read: {error}"
+                    );
                     drop(error);
                     Some("a reopen refused a read")
                 }
@@ -257,10 +272,14 @@ fn a_commit_after_each_phase_leaves_a_home_the_next_request_finishes() {
     let (bad, cuts) = torn(false, &fresh);
     assert_eq!(bad, 0, "a cut left a home that breaks the claim");
     assert!(cuts > 8, "the command was cut at too few points ({cuts}) to reach its three commits");
-    println!("phase commit: {cuts} cuts (process death and power cut, through three commits); every home read its records by their keys, the answer only with every record, and the next request read as a fresh build");
+    println!(
+        "phase commit: {cuts} cuts (process death and power cut, through three commits); every home read its records by their keys, the answer only with every record, and the next request read as a fresh build"
+    );
     let (bad, _) = torn(true, &fresh);
     assert!(bad > 0, "the planted pointer written by a phase's commit went unseen");
-    println!("phase commit, planted pointer in a phase's commit: caught ({bad} homes held an answer without its records)");
+    println!(
+        "phase commit, planted pointer in a phase's commit: caught ({bad} homes held an answer without its records)"
+    );
 }
 
 fn reached_cfg(n: u64, root: &Global) -> PlainConfig<&Global> {
@@ -316,18 +335,31 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
             // open segments reach `AUTO_TIER_MERGE_BG` (24), even while the live lease is held.
             let (_, named_now) = lent.mapped_of_named();
             if named_now >= bg_threshold {
-                assert!(lent.needs_housekeeping(lent.wall_ns()), "phase {phase}: {named_now} segments must flag background GC");
-                let _ = must_ok(lent.compact_foreground(4), "background GC compact under live lease");
+                assert!(
+                    lent.needs_housekeeping(lent.wall_ns()),
+                    "phase {phase}: {named_now} segments must flag background GC"
+                );
+                let _ =
+                    must_ok(lent.compact_foreground(4), "background GC compact under live lease");
             }
             let (_, named) = lent.mapped_of_named();
             let most = lent.named_most();
             peak_named = peak_named.max(named);
-            assert!(named <= most, "phase {phase}: named {named} segments exceeded named_most {most}");
+            assert!(
+                named <= most,
+                "phase {phase}: named {named} segments exceeded named_most {most}"
+            );
         }
-        assert!(peak_named <= 140, "expected background GC compaction to keep open segments well below named_most (peak_named={peak_named})");
+        assert!(
+            peak_named <= 140,
+            "expected background GC compaction to keep open segments well below named_most (peak_named={peak_named})"
+        );
         // Every single phase record must read back intact while the lease is still live.
         for &(n, k) in all_keys.iter() {
-            let got = must_some(must_ok(lent.get(&k), "get"), "phase record must survive lossless leased tier merge");
+            let got = must_some(
+                must_ok(lent.get(&k), "get"),
+                "phase record must survive lossless leased tier merge",
+            );
             assert_eq!(got.bytes, value(n).as_slice(), "corrupt bytes for record {n}");
         }
         // Root all keys, release lease, commit, and verify reopen reads every record cleanly.
@@ -345,7 +377,8 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
             &root,
         );
         for &(n, k) in all_keys.iter() {
-            let got = must_some(must_ok(reopen.get(&k), "reopen get"), "rooted record must survive");
+            let got =
+                must_some(must_ok(reopen.get(&k), "reopen get"), "rooted record must survive");
             assert_eq!(got.bytes, value(n).as_slice());
         }
     }
@@ -356,8 +389,8 @@ fn consecutive_phase_commits_keep_segment_count_bounded_under_named_most() {
 /// remain intact until `LEASE_NS` expires and MUST be swept once it expires.
 #[test]
 fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_until_expiry() {
-    use core::time::Duration;
     use super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
+    use core::time::Duration;
 
     let root = test_root();
     {
@@ -368,7 +401,10 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
         let mut dead_keys = Vec::new();
         dead_keys.extend((100_000..100_400u32).map(|n| (n, record(n))));
         let sim = {
-            let p1 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root), "p1 open");
+            let p1 = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root),
+                "p1 open",
+            );
             let lent1 = Lent::new(p1, &root);
             for &(n, k) in dead_keys.iter() {
                 must_ok(lent1.put(&k, Namespace::LOCAL, TAG, &value(n)), "dead put");
@@ -385,14 +421,21 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
         live_keys.extend((0..260u32).map(|n| (n, record(n))));
         let sim = {
             let lent2 = Lent::new(
-                must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "p2 open"),
+                must_ok(
+                    Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root),
+                    "p2 open",
+                ),
                 &root,
             );
             for &(n, k) in live_keys.iter() {
                 must_ok(lent2.put(&k, Namespace::LOCAL, TAG, &value(n)), "p2 put");
                 must_ok(lent2.commit(), "p2 phase commit");
                 let (_, named) = lent2.mapped_of_named();
-                assert!(named <= lent2.named_most(), "phase {n}: stale lease caused {named} > named_most {}", lent2.named_most());
+                assert!(
+                    named <= lent2.named_most(),
+                    "phase {n}: stale lease caused {named} > named_most {}",
+                    lent2.named_most()
+                );
             }
             let mut rooted = Vec::with_capacity(live_keys.len());
             rooted.extend(live_keys.iter().map(|&(_, k)| k));
@@ -404,9 +447,15 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
             let _ = must_ok(lent2.compact_foreground(32), "compact under stale lease");
             let _ = must_ok(lent2.seal_foreground(), "seal after compact");
             let (_, after_named) = lent2.mapped_of_named();
-            assert!(after_named <= 8, "tiered compaction under stale lease should collapse segments (got {after_named})");
+            assert!(
+                after_named <= 8,
+                "tiered compaction under stale lease should collapse segments (got {after_named})"
+            );
             for &(n, k) in dead_keys.iter() {
-                let got = must_some(must_ok(lent2.get(&k), "get dead"), "leased dead record must be kept before LEASE_NS");
+                let got = must_some(
+                    must_ok(lent2.get(&k), "get dead"),
+                    "leased dead record must be kept before LEASE_NS",
+                );
                 assert_eq!(got.bytes, value(n).as_slice());
             }
             lent2.into_store().into_driver()
@@ -417,22 +466,35 @@ fn stale_lease_does_not_block_tiered_compaction_and_preserves_leased_records_unt
         let mut sim = sim;
         sim.advance(Duration::from_nanos(GRACE_NS + 1_000_000_000));
         let mut sim = {
-            let mut check = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(3, &root), &root), "check open");
+            let mut check = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(3, &root), &root),
+                "check open",
+            );
             let now = check.driver().wall_ns();
-            assert!(!check.needs_housekeeping(now), "retired files held by active lease must not trigger spurious housekeeping");
+            assert!(
+                !check.needs_housekeeping(now),
+                "retired files held by active lease must not trigger spurious housekeeping"
+            );
             check.into_driver()
         };
 
         // Advance past LEASE_NS: p1's lease expires and compact sweeps p1's unrooted records cleanly.
         sim.advance(Duration::from_nanos(LEASE_NS));
-        let mut gc = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(4, &root), &root), "gc open");
+        let mut gc =
+            must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(4, &root), &root), "gc open");
         let _ = must_ok(gc.compact_foreground(32), "post-expiry gc");
         for &(n, k) in live_keys.iter() {
-            let got = must_some(must_ok(gc.get(&k), "get live"), "rooted record must survive post-expiry gc");
+            let got = must_some(
+                must_ok(gc.get(&k), "get live"),
+                "rooted record must survive post-expiry gc",
+            );
             assert_eq!(gc.got(got).bytes, value(n).as_slice());
         }
         for &(_, k) in dead_keys.iter() {
-            assert!(must_ok(gc.get(&k), "get dead after expiry").is_none(), "expired dead lease's unrooted records must be swept");
+            assert!(
+                must_ok(gc.get(&k), "get dead after expiry").is_none(),
+                "expired dead lease's unrooted records must be swept"
+            );
         }
     }
 }
@@ -474,7 +536,10 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
         assert!(gc.compact(&mut geffects), "gc compact starts");
         settle(&mut sim, &mut gc, &mut geffects);
         let sliced = must_some(gc.take_sliced(), "gc sliced");
-        assert!(sliced.segments > 0 && sliced.merged && !sliced.aborted, "gc must merge leased segments: {sliced:?}");
+        assert!(
+            sliced.segments > 0 && sliced.merged && !sliced.aborted,
+            "gc must merge leased segments: {sliced:?}"
+        );
         assert_eq!(gc.segments().len(), 1, "12 leased segments must merge into 1");
 
         // Writer (still holding its old pre-merge view!) now sets its answer root referencing all 12
@@ -491,10 +556,17 @@ fn concurrent_gc_merging_leased_segments_does_not_trigger_carry_or_swept_under()
             Some(Ok(_)) => {}
             other => panic!("writer final commit failed: {other:?}"),
         }
-        assert_eq!(writer.carried(), 0, "segments covered by writer's own live lease must not trigger redundant carry");
+        assert_eq!(
+            writer.carried(),
+            0,
+            "segments covered by writer's own live lease must not trigger redundant carry"
+        );
 
         // Fresh reader verifies every rooted key reads back cleanly from the merged store.
-        let mut reader = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(3, &root), &root), "reader open");
+        let mut reader = must_ok(
+            Driven::with(sim, Path::new("/sim"), reached_cfg(3, &root), &root),
+            "reader open",
+        );
         for &(n, k) in keys.iter() {
             let got = must_some(must_ok(reader.get(&k), "get"), "record must be present");
             assert_eq!(reader.got(got).bytes, value(n).as_slice());
@@ -538,7 +610,8 @@ fn auto_tier_merge_during_commit_is_lossless_for_unleased_records() {
 
         // Process 2 performs 130 foreground phase commits under Liveness::Reached, crossing
         // `AUTO_TIER_MERGE_FG` (128) with ZERO synchronous tier merging (`merged_bytes == 0`).
-        let mut p2 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "p2 open");
+        let mut p2 =
+            must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "p2 open");
         for i in 0..130u32 {
             let n = 90_000 + i;
             let k = record(n);
@@ -550,19 +623,32 @@ fn auto_tier_merge_during_commit_is_lossless_for_unleased_records() {
             0,
             "foreground commits must never synchronously tier-merge even past AUTO_TIER_MERGE_FG"
         );
-        assert_eq!(p2.core().segments().len(), 136, "all 136 segments stay unmerged until explicit/bg GC");
+        assert_eq!(
+            p2.core().segments().len(),
+            136,
+            "all 136 segments stay unmerged until explicit/bg GC"
+        );
         let now = p2.driver().wall_ns();
         assert!(p2.needs_bg_gc(now), "open segments past threshold must wake bg GC");
 
         // Explicit lossless tiered merge (`fold_tiered_slice` + flip) folds tiers off the foreground
         // commit path without dropping Process 1's unleased, unrooted records.
-        assert!(must_ok(p2.fold_tiered_slice(), "explicit lossless fold_tiered_slice"), "tiered fold should park a slice");
+        assert!(
+            must_ok(p2.fold_tiered_slice(), "explicit lossless fold_tiered_slice"),
+            "tiered fold should park a slice"
+        );
         must_ok(p2.commit_with(&[]), "flip folded tiered slice");
-        assert!(p2.core().segments().len() < 130, "expected explicit lossless fold_tiered_slice to fold segments");
+        assert!(
+            p2.core().segments().len() < 130,
+            "expected explicit lossless fold_tiered_slice to fold segments"
+        );
 
         // Every single unleased, unrooted record from Process 1 MUST still be intact!
         for &(n, k) in p1_keys.iter() {
-            let got = must_some(must_ok(p2.get(&k), "get"), "lossless fold_tiered_slice must never drop unleased records");
+            let got = must_some(
+                must_ok(p2.get(&k), "get"),
+                "lossless fold_tiered_slice must never drop unleased records",
+            );
             assert_eq!(p2.got(got).bytes, value(n).as_slice());
         }
     }
@@ -627,16 +713,42 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
             let segs_after_hk = store.core().segments().len();
             let sim = store.into_driver();
 
-            let mut reopen = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "reopen");
+            let mut reopen = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root),
+                "reopen",
+            );
             for &(n, k) in keys.iter() {
-                let got = must_some(must_ok(reopen.get(&k), "reopen get"), "record must survive deferred housekeeping fold");
-                assert_eq!(reopen.got(got).bytes, value(n).as_slice(), "byte mismatch for record {n}");
+                let got = must_some(
+                    must_ok(reopen.get(&k), "reopen get"),
+                    "record must survive deferred housekeeping fold",
+                );
+                assert_eq!(
+                    reopen.got(got).bytes,
+                    value(n).as_slice(),
+                    "byte mismatch for record {n}"
+                );
             }
-            (segs_before_hk, sync_folded, merged_before_hk, needs_fg, needs_bg, needs_hk, segs_after_hk)
+            (
+                segs_before_hk,
+                sync_folded,
+                merged_before_hk,
+                needs_fg,
+                needs_bg,
+                needs_hk,
+                segs_after_hk,
+            )
         }
     };
 
-    let (segs_before_hk, sync_folded, merged_before_hk, needs_fg, needs_bg, needs_hk, segs_after_hk) = run(Plant::None);
+    let (
+        segs_before_hk,
+        sync_folded,
+        merged_before_hk,
+        needs_fg,
+        needs_bg,
+        needs_hk,
+        segs_after_hk,
+    ) = run(Plant::None);
     assert!(!sync_folded, "foreground commits must not synchronously fold");
     assert_eq!(merged_before_hk, 0, "foreground commits must have merged_bytes == 0");
     assert_eq!(
@@ -645,7 +757,10 @@ fn foreground_commits_defer_tiered_fold_below_ceiling_and_housekeeping_folds_cle
     );
     assert!(!needs_fg, "40 segments must remain below high-water diagnostic threshold");
     assert!(needs_bg && needs_hk, "40 segments must flag background housekeeping");
-    assert!(segs_after_hk <= 4, "post-answer housekeeping must fold 40 tier-0 segments down (got {segs_after_hk})");
+    assert!(
+        segs_after_hk <= 4,
+        "post-answer housekeeping must fold 40 tier-0 segments down (got {segs_after_hk})"
+    );
 
     // Planted-bug control: reproducing the old 24-segment foreground stall is caught by the oracle.
     let (planted_segs, planted_folded, planted_merged, _, _, _, _) =
@@ -730,7 +845,15 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
         for cut_at in 0..256u32 {
             for power in [false, true] {
                 let cut_root = test_root();
-                let mut p2 = must_ok(Driven::with(seed_sim(&cut_root), Path::new("/sim"), durable_reached(2, &cut_root), &cut_root), "p2 open");
+                let mut p2 = must_ok(
+                    Driven::with(
+                        seed_sim(&cut_root),
+                        Path::new("/sim"),
+                        durable_reached(2, &cut_root),
+                        &cut_root,
+                    ),
+                    "p2 open",
+                );
                 must_ok(p2.map_all_for_maintenance(), "map_all");
                 must_ok(p2.put(trigger_k, Namespace::LOCAL, TAG, &value(trigger_n)), "trigger put");
                 p2.cut(Some(Cut::After(cut_at)));
@@ -741,23 +864,48 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
                 } else {
                     sim.processes_died();
                 }
-                let mut after = must_ok(Driven::with(sim, Path::new("/sim"), durable_reached(3, &cut_root), &cut_root), "reopen after crash");
+                let mut after = must_ok(
+                    Driven::with(sim, Path::new("/sim"), durable_reached(3, &cut_root), &cut_root),
+                    "reopen after crash",
+                );
                 for &(n, k) in base_keys.iter() {
-                    let got = must_some(must_ok(after.get(&k), "get base"), "base record must survive tiered fold crash");
-                    assert_eq!(after.got(got).bytes, value(n).as_slice(), "corrupt base record {n} at cut {cut_at} (power={power})");
+                    let got = must_some(
+                        must_ok(after.get(&k), "get base"),
+                        "base record must survive tiered fold crash",
+                    );
+                    assert_eq!(
+                        after.got(got).bytes,
+                        value(n).as_slice(),
+                        "corrupt base record {n} at cut {cut_at} (power={power})"
+                    );
                 }
                 if reached {
-                    let got = must_some(must_ok(after.get(&trigger_k), "get trigger"), "committed trigger record must be readable");
+                    let got = must_some(
+                        must_ok(after.get(&trigger_k), "get trigger"),
+                        "committed trigger record must be readable",
+                    );
                     assert_eq!(after.got(got).bytes, value(trigger_n).as_slice());
-                    assert!(after.core().segments().len() < ceiling as usize, "explicit fold must have reduced segment count");
+                    assert!(
+                        after.core().segments().len() < ceiling as usize,
+                        "explicit fold must have reduced segment count"
+                    );
                 } else {
                     // Next request completes cleanly and converges to exact full state.
-                    must_ok(after.put(trigger_k, Namespace::LOCAL, TAG, &value(trigger_n)), "retry put");
+                    must_ok(
+                        after.put(trigger_k, Namespace::LOCAL, TAG, &value(trigger_n)),
+                        "retry put",
+                    );
                     must_ok(after.commit_with(&[]), "retry commit");
                     let _ = must_ok(after.compact_foreground(8), "post-crash housekeeping");
-                    let got = must_some(must_ok(after.get(&trigger_k), "get after retry"), "retry record must be readable");
+                    let got = must_some(
+                        must_ok(after.get(&trigger_k), "get after retry"),
+                        "retry record must be readable",
+                    );
                     assert_eq!(after.got(got).bytes, value(trigger_n).as_slice());
-                    assert!(after.core().segments().len() <= 8, "housekeeping must fold store cleanly after crash recovery");
+                    assert!(
+                        after.core().segments().len() <= 8,
+                        "housekeeping must fold store cleanly after crash recovery"
+                    );
                 }
                 cuts += 1;
                 if reached && power {
@@ -769,7 +917,10 @@ fn emergency_foreground_fold_survives_crashes_at_every_cut() {
                 break;
             }
         }
-        assert!(reached_once && cuts > 8, "expected crash cuts across explicit fold + commit (cuts={cuts}, reached={reached_once})");
+        assert!(
+            reached_once && cuts > 8,
+            "expected crash cuts across explicit fold + commit (cuts={cuts}, reached={reached_once})"
+        );
     }
 }
 
@@ -816,7 +967,10 @@ fn post_reboot_foreground_commit_only_maps_ribbon_matching_segments_and_refuses_
     let run_disjoint = |plant: Plant| {
         let root = test_root();
         let sim = seed_boot1(&root);
-        let mut w2 = must_ok(Driven::planted(sim, Path::new("/sim"), boot_cfg(2, 2, &root), &root, plant), "boot2 open");
+        let mut w2 = must_ok(
+            Driven::planted(sim, Path::new("/sim"), boot_cfg(2, 2, &root), &root, plant),
+            "boot2 open",
+        );
         assert_eq!(w2.mapped_of_named(), (0, SEGS), "lazy open maps nothing");
         assert_eq!(w2.core().checks().full, 0, "lazy open hashes nothing");
 
@@ -847,13 +1001,19 @@ fn post_reboot_foreground_commit_only_maps_ribbon_matching_segments_and_refuses_
     //    caught and refused while STILL leaving unrelated prior-boot segments unmapped/unhashed.
     {
         let root = test_root();
-        let mut w3 = must_ok(Driven::with(sim_after, Path::new("/sim"), boot_cfg(3, 2, &root), &root), "boot2 reopen");
+        let mut w3 = must_ok(
+            Driven::with(sim_after, Path::new("/sim"), boot_cfg(3, 2, &root), &root),
+            "boot2 reopen",
+        );
         assert_eq!(w3.mapped_of_named(), (0, SEGS + 1));
         let target_n = 300_007u32;
         let target_k = record(target_n);
         let mut bad_bytes = value(target_n);
         bad_bytes.push(0xfe);
-        must_ok(w3.put(target_k, Namespace::LOCAL, TAG, &bad_bytes), "conflicting put buffered before map");
+        must_ok(
+            w3.put(target_k, Namespace::LOCAL, TAG, &bad_bytes),
+            "conflicting put buffered before map",
+        );
         let refused = w3.commit_with(&[]);
         assert!(
             matches!(refused, Err(StoreError::TwoValues(_))),
@@ -872,18 +1032,28 @@ fn post_reboot_foreground_commit_only_maps_ribbon_matching_segments_and_refuses_
         let root = test_root();
         let mut sim = seed_boot1(&root);
         sim.delete(&must_some(FileName::new("plain/ribbon"), "ribbon name"));
-        let mut w4 = must_ok(Driven::with(sim, Path::new("/sim"), boot_cfg(4, 2, &root), &root), "boot2 open without sidecar");
+        let mut w4 = must_ok(
+            Driven::with(sim, Path::new("/sim"), boot_cfg(4, 2, &root), &root),
+            "boot2 open without sidecar",
+        );
         let target_n = 300_011u32;
         let target_k = record(target_n);
         let mut bad_bytes = value(target_n);
         bad_bytes.push(0xaa);
-        must_ok(w4.put(target_k, Namespace::LOCAL, TAG, &bad_bytes), "conflicting put without sidecar");
+        must_ok(
+            w4.put(target_k, Namespace::LOCAL, TAG, &bad_bytes),
+            "conflicting put without sidecar",
+        );
         let refused = w4.commit_with(&[]);
         assert!(
             matches!(refused, Err(StoreError::TwoValues(_))),
             "without Ribbon sidecar, conflicting foreground commit must still map and refuse TwoValues: {refused:?}"
         );
-        assert_eq!(w4.core().checks().full, u64::from(SEGS), "all unfiltered prior-boot segments checked");
+        assert_eq!(
+            w4.core().checks().full,
+            u64::from(SEGS),
+            "all unfiltered prior-boot segments checked"
+        );
     }
 }
 
@@ -894,8 +1064,8 @@ fn post_reboot_foreground_commit_only_maps_ribbon_matching_segments_and_refuses_
 /// Control (`Plant::LeaseNeverExpires`): expired lease still pins retired files forever (`retired_ready == 0`).
 #[test]
 fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() {
-    use core::time::Duration;
     use super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
+    use core::time::Duration;
 
     assert!(GRACE_NS <= 120 * 1_000_000_000, "GRACE_NS must stay bounded (got {GRACE_NS} ns)");
     assert!(LEASE_NS <= 30 * 60 * 1_000_000_000, "LEASE_NS must stay bounded (got {LEASE_NS} ns)");
@@ -907,7 +1077,10 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
         // Process 1 writes a live rooted record and releases its lease.
         let live_k = record(400_001);
         let sim = {
-            let mut p1 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root), "p1 open");
+            let mut p1 = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(1, &root), &root),
+                "p1 open",
+            );
             must_ok(p1.put(live_k, Namespace::LOCAL, TAG, &value(400_001)), "live put");
             must_ok(p1.root_for("live.root", &[live_k], ROOT_LIFE_NS), "live root");
             p1.release_lease();
@@ -918,7 +1091,10 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
         // Process 2 opens and commits 6 small unrooted segments (creating a tier-0 merge candidate
         // AND leaving a live lease when it dies).
         let sim = {
-            let mut p2 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "p2 open");
+            let mut p2 = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root),
+                "p2 open",
+            );
             for i in 0..6u32 {
                 let n = 400_100 + i;
                 must_ok(p2.put(record(n), Namespace::LOCAL, TAG, &value(n)), "dead put");
@@ -931,16 +1107,25 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
 
         // GC compacts the 6 tier-0 segments into 1 merged segment, retiring the 6 originals.
         let mut sim = {
-            let mut gc = must_ok(Driven::planted(sim, Path::new("/sim"), reached_cfg(3, &root), &root, plant), "gc1 open");
+            let mut gc = must_ok(
+                Driven::planted(sim, Path::new("/sim"), reached_cfg(3, &root), &root, plant),
+                "gc1 open",
+            );
             let ran = must_ok(gc.compact_foreground(4), "gc1 compact");
-            assert!(ran.iter().any(|s| s.segments >= 5 && !s.aborted), "tier-0 merge must retire originals: {ran:?}");
+            assert!(
+                ran.iter().any(|s| s.segments >= 5 && !s.aborted),
+                "tier-0 merge must retire originals: {ran:?}"
+            );
             gc.into_driver()
         };
 
         // Advance past GRACE_NS (still inside LEASE_NS): p2's live lease protects the retired files!
         sim.advance(Duration::from_nanos(GRACE_NS + 1_000_000_000));
         let (ready_during_lease, removed_during_lease, mut sim) = {
-            let mut gc = must_ok(Driven::planted(sim, Path::new("/sim"), reached_cfg(4, &root), &root, plant), "gc2 open");
+            let mut gc = must_ok(
+                Driven::planted(sim, Path::new("/sim"), reached_cfg(4, &root), &root, plant),
+                "gc2 open",
+            );
             let scanned_ns = gc.driver().wall_ns();
             gc.set_external_reader_since(None, scanned_ns);
             let plan = must_ok(gc.plan_gc(), "plan during lease");
@@ -952,7 +1137,10 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
         // Advance past LEASE_NS: p2's lease expires -> retired files become immediately unlinkable.
         sim.advance(Duration::from_nanos(LEASE_NS + 1_000_000_000));
         let (ready_after_expiry, removed_after_expiry, bytes_out_unlink, sim) = {
-            let mut gc = must_ok(Driven::planted(sim, Path::new("/sim"), reached_cfg(5, &root), &root, plant), "gc3 open");
+            let mut gc = must_ok(
+                Driven::planted(sim, Path::new("/sim"), reached_cfg(5, &root), &root, plant),
+                "gc3 open",
+            );
             let scanned_ns = gc.driver().wall_ns();
             gc.set_external_reader_since(None, scanned_ns);
             let plan = must_ok(gc.plan_gc(), "plan after expiry");
@@ -966,23 +1154,42 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
         };
 
         // Live rooted record must read back intact.
-        let mut reader = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(6, &root), &root), "reader open");
+        let mut reader = must_ok(
+            Driven::with(sim, Path::new("/sim"), reached_cfg(6, &root), &root),
+            "reader open",
+        );
         let got = must_some(must_ok(reader.get(&live_k), "get live"), "live record must survive");
         assert_eq!(reader.got(got).bytes, value(400_001).as_slice());
 
-        (ready_during_lease, removed_during_lease, ready_after_expiry, removed_after_expiry, bytes_out_unlink)
+        (
+            ready_during_lease,
+            removed_during_lease,
+            ready_after_expiry,
+            removed_after_expiry,
+            bytes_out_unlink,
+        )
     };
 
     let (ready_live, removed_live, ready_exp, removed_exp, bytes_out_unlink) = run(Plant::None);
     assert_eq!(ready_live, 0, "live lease must keep retired_ready == 0 past GRACE_NS");
     assert_eq!(removed_live, 0, "live lease must prevent unlinking retired segments");
-    assert!(ready_exp >= 5, "expired lease must expose all retired segments as ready (got {ready_exp})");
-    assert!(removed_exp >= 5, "first post-expiry slice must unlink retired segments immediately (got {removed_exp})");
+    assert!(
+        ready_exp >= 5,
+        "expired lease must expose all retired segments as ready (got {ready_exp})"
+    );
+    assert!(
+        removed_exp >= 5,
+        "first post-expiry slice must unlink retired segments immediately (got {removed_exp})"
+    );
     assert_eq!(bytes_out_unlink, 0, "post-expiry retired unlink must be zero-copy metadata-only");
 
     // Planted-bug control: `Plant::LeaseNeverExpires` pins retired segments forever.
     let (_, _, planted_ready, planted_removed, _) = run(Plant::LeaseNeverExpires);
-    assert_eq!((planted_ready, planted_removed), (0, 0), "oracle must catch non-expiring lease pinning retired segments");
+    assert_eq!(
+        (planted_ready, planted_removed),
+        (0, 0),
+        "oracle must catch non-expiring lease pinning retired segments"
+    );
 }
 
 /// On a compaction conflict (`slice.aborted`), `Plain` refreshes its manifest in-place and maps
@@ -990,10 +1197,10 @@ fn live_lease_protects_retired_segments_and_expired_lease_unlinks_immediately() 
 /// `ReachCache` so the next `compact` slice on the SAME handle succeeds without reopening the store.
 #[test]
 fn compaction_conflict_refreshes_manifest_in_place_without_reopen() {
-    use core::time::Duration;
-    use blaze_core::wait::Deadline;
-use crate::instructions::{Executor};
     use super::core::{Plain, ROOT_LIFE_NS};
+    use crate::instructions::Executor;
+    use blaze_core::wait::Deadline;
+    use core::time::Duration;
 
     let root = test_root();
     {
@@ -1067,7 +1274,10 @@ use crate::instructions::{Executor};
                 }
             }
         }
-        assert!(parked_lock && sim.in_flight() == 0, "gc1 must pause right before acquiring flip lock");
+        assert!(
+            parked_lock && sim.in_flight() == 0,
+            "gc1 must pause right before acquiring flip lock"
+        );
 
         // `gc2` runs to completion while `gc1`'s flip lock is parked, merging all 7 segments into 1!
         assert!(gc2.compact(&mut g2_effects));
@@ -1080,11 +1290,22 @@ use crate::instructions::{Executor};
         settle(&mut sim, &mut gc1, &mut g1_effects);
         let s1 = must_some(gc1.take_sliced(), "gc1 sliced");
         assert!(s1.aborted, "gc1 must detect conflict and abort: {s1:?}");
-        assert_eq!(gc1.generation(), gc2.generation(), "aborted compaction must refresh generation in-place without reopen");
+        assert_eq!(
+            gc1.generation(),
+            gc2.generation(),
+            "aborted compaction must refresh generation in-place without reopen"
+        );
         assert!(gc1.generation() > gen_before);
-        assert_eq!(gc1.segments().len(), gc2.segments().len(), "refreshed manifest must match latest segments");
+        assert_eq!(
+            gc1.segments().len(),
+            gc2.segments().len(),
+            "refreshed manifest must match latest segments"
+        );
         let (mapped_after, named_after) = gc1.mapped_of_named();
-        assert_eq!(mapped_after, named_after, "refreshed eager handle must have every latest segment mapped");
+        assert_eq!(
+            mapped_after, named_after,
+            "refreshed eager handle must have every latest segment mapped"
+        );
         assert!(maps_before >= 6, "pre-conflict mappings existed");
 
         // Subsequent read & plan on the SAME `gc1` handle work cleanly without reopening!
@@ -1115,15 +1336,19 @@ fn park_effect(
     effects: &mut super::core::EffectList,
     target: impl Fn(&super::core::Plain<&Global>, &crate::instructions::Effect) -> bool,
 ) -> crate::instructions::Tag {
+    use crate::instructions::Executor;
     use blaze_core::wait::Deadline;
-use crate::instructions::{Executor};
 
     let mut done = Vec::new();
     loop {
         if let Some(effect) = effects.iter().find(|effect| target(store, effect)) {
             return effect.tag();
         }
-        assert!(!effects.is_empty() || sim.in_flight() != 0, "missing effect: {:?}", store.broken());
+        assert!(
+            !effects.is_empty() || sim.in_flight() != 0,
+            "missing effect: {:?}",
+            store.broken()
+        );
         sim.submit(effects);
         sim.poll(&mut done, Deadline::NEVER);
         for completion in done.drain(..) {
@@ -1134,9 +1359,9 @@ use crate::instructions::{Executor};
 
 #[test]
 fn opening_cannot_acknowledge_directory_sync_before_writing_cache_tag() {
+    use super::core::{EffectList, HEAD_MAKE, Plain};
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, HEAD_MAKE, Plain};
 
     let root = test_root();
     let mut sim = Sim::new(170, Faults::default());
@@ -1162,8 +1387,8 @@ fn opening_cannot_acknowledge_directory_sync_before_writing_cache_tag() {
 
 #[test]
 fn replayed_initial_head_read_cannot_complete_the_post_creation_read() {
-    use crate::instructions::{Completion, Done, Effect};
     use super::core::{EffectList, HEAD_READ, Plain};
+    use crate::instructions::{Completion, Done, Effect};
 
     let root = test_root();
     let mut sim = Sim::new(174, Faults::default());
@@ -1178,11 +1403,17 @@ fn replayed_initial_head_read_cannot_complete_the_post_creation_read() {
     assert_eq!(first.done, Done::Read(Vec::new()));
     store.complete(first, sim.wall_ns(), &mut effects);
     let pending = park_flip(&mut sim, &mut store, &mut effects, HEAD_READ, 1);
-    assert!(matches!(effects.as_slice(), [Effect::ReadAll { file, .. }] if file == store.head_file()));
+    assert!(
+        matches!(effects.as_slice(), [Effect::ReadAll { file, .. }] if file == store.head_file())
+    );
 
     // The original read saw no head. Replaying it must leave the new read pending.
     let mut emitted = EffectList::new();
-    store.complete(Completion { tag: initial, done: Done::Read(Vec::new()) }, sim.wall_ns(), &mut emitted);
+    store.complete(
+        Completion { tag: initial, done: Done::Read(Vec::new()) },
+        sim.wall_ns(),
+        &mut emitted,
+    );
     assert!(store.broken().is_none() && !store.ready() && emitted.is_empty());
     let reread = run_parked(&mut sim, &mut effects, pending);
     store.complete(reread, sim.wall_ns(), &mut effects);
@@ -1240,7 +1471,13 @@ fn last_map_serial_cannot_wrap_to_a_retired_request() {
     store.open(&mut effects);
     settle(&mut sim, &mut store, &mut effects);
 
-    assert_eq!(must_ok(store.find_newest(Namespace::LOCAL, &record(1), sim.wall_ns(), &mut effects), "first probe"), Probe::Map);
+    assert_eq!(
+        must_ok(
+            store.find_newest(Namespace::LOCAL, &record(1), sim.wall_ns(), &mut effects),
+            "first probe"
+        ),
+        Probe::Map
+    );
     let [Effect::Map { tag, .. }] = effects.as_slice() else { panic!("expected one map") };
     let first = *tag;
     assert_eq!(first.0 & u64::from(u32::MAX), 0);
@@ -1252,7 +1489,13 @@ fn last_map_serial_cannot_wrap_to_a_retired_request() {
 
     // Leave just enough room for one single-row probe in the already open view.
     store.set_map_serial_for_test(u64::from(u32::MAX));
-    assert_eq!(must_ok(store.find_newest(Namespace::PUBLIC, &record(2), sim.wall_ns(), &mut effects), "last probe"), Probe::Map);
+    assert_eq!(
+        must_ok(
+            store.find_newest(Namespace::PUBLIC, &record(2), sim.wall_ns(), &mut effects),
+            "last probe"
+        ),
+        Probe::Map
+    );
     let [Effect::Map { tag, .. }] = effects.as_slice() else { panic!("expected final map") };
     let last = *tag;
     assert_eq!(last.0, first.0 + u64::from(u32::MAX));
@@ -1268,8 +1511,8 @@ fn last_map_serial_cannot_wrap_to_a_retired_request() {
 
 #[test]
 fn exhausted_map_queue_rejects_a_probe_even_after_ready() {
-    use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
+    use blaze_keyed::store::StoreError;
 
     let root = test_root();
     let mut sim = seed_two_segments(&root);
@@ -1281,7 +1524,10 @@ fn exhausted_map_queue_rejects_a_probe_even_after_ready() {
 
     // Bypass the Ready transition's headroom check to exercise the queue itself.
     store.set_map_serial_for_test(u64::from(u32::MAX) + 1);
-    must_ok(store.find_newest(Namespace::LOCAL, &record(1), sim.wall_ns(), &mut effects), "probe dispatch");
+    must_ok(
+        store.find_newest(Namespace::LOCAL, &record(1), sim.wall_ns(), &mut effects),
+        "probe dispatch",
+    );
     assert!(matches!(store.broken(), Some(StoreError::Other { what: "map tag space exhausted" })));
     assert!(matches!(
         store.find_newest(Namespace::LOCAL, &record(1), sim.wall_ns(), &mut effects),
@@ -1297,7 +1543,8 @@ fn replayed_map_cannot_settle_the_other_segment() {
 
     let root = test_root();
     let (mut sim, mut store, mut effects) = reopen_two_segments(&root);
-    let first = park_effect(&mut sim, &mut store, &mut effects, |_, e| matches!(e, Effect::Map { .. }));
+    let first =
+        park_effect(&mut sim, &mut store, &mut effects, |_, e| matches!(e, Effect::Map { .. }));
     assert!(matches!(effects.as_slice(), [Effect::Map { .. }, Effect::Map { .. }]));
     let tag = must_some(effects.last(), "second map").tag();
     let mapped = run_parked(&mut sim, &mut effects, tag);
@@ -1307,13 +1554,15 @@ fn replayed_map_cannot_settle_the_other_segment() {
     assert!(store.broken().is_none() && !store.ready());
     store.complete(replay, sim.wall_ns(), &mut effects);
     assert!(matches!(store.broken(), Some(StoreError::Unasked { .. })));
-    assert!(matches!(effects.as_slice(), [Effect::Map { tag: pending, .. }] if *pending == first && first != tag));
+    assert!(
+        matches!(effects.as_slice(), [Effect::Map { tag: pending, .. }] if *pending == first && first != tag)
+    );
 }
 
 #[test]
 fn segment_map_requires_the_issued_serial_and_kind() {
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_core::IoError;
-use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     let root = test_root();
@@ -1321,27 +1570,33 @@ use crate::instructions::{Completion, Done, Effect};
         let (mut sim, mut store, mut effects) = reopen_two_segments(&root);
         // Segment writes can exhaust their packed serials without blocking MAP.
         store.exhaust_segment_tags_for_test();
-        let first = park_effect(&mut sim, &mut store, &mut effects, |_, e| matches!(e, Effect::Map { .. }));
+        let first =
+            park_effect(&mut sim, &mut store, &mut effects, |_, e| matches!(e, Effect::Map { .. }));
         let second = must_some(effects.last(), "second map").tag();
         assert_ne!(first, second);
         let bad = if wrong_serial {
-            Completion { tag: crate::instructions::Tag(second.0.wrapping_add(1)), done: Done::Failed(IoError("unissued map".into())) }
+            Completion {
+                tag: crate::instructions::Tag(second.0.wrapping_add(1)),
+                done: Done::Failed(IoError("unissued map".into())),
+            }
         } else {
             Completion { tag: first, done: Done::Synced }
         };
         store.complete(bad, sim.wall_ns(), &mut effects);
         assert!(matches!(store.broken(), Some(StoreError::Unasked { .. })));
-        assert!(matches!(effects.as_slice(), [Effect::Map { tag: a, .. }, Effect::Map { tag: b, .. }]
-            if *a == first && *b == second));
+        assert!(
+            matches!(effects.as_slice(), [Effect::Map { tag: a, .. }, Effect::Map { tag: b, .. }]
+            if *a == first && *b == second)
+        );
     }
 }
 
 #[test]
 fn sidecar_map_requires_the_issued_index_and_kind() {
-    use blaze_core::IoError;
-use crate::instructions::{Completion, Done, Effect};
-    use blaze_keyed::store::StoreError;
     use super::core::{EffectList, Plain};
+    use crate::instructions::{Completion, Done, Effect};
+    use blaze_core::IoError;
+    use blaze_keyed::store::StoreError;
 
     let root = test_root();
     for wrong_index in [false, true] {
@@ -1350,7 +1605,10 @@ use crate::instructions::{Completion, Done, Effect};
         store.open_whole(&mut effects);
         let Some(Effect::Map { tag, .. }) = effects.last() else { panic!("missing sidecar map") };
         let bad = if wrong_index {
-            Completion { tag: crate::instructions::Tag(tag.0.wrapping_add(1)), done: Done::Failed(IoError("wrong index".into())) }
+            Completion {
+                tag: crate::instructions::Tag(tag.0.wrapping_add(1)),
+                done: Done::Failed(IoError("wrong index".into())),
+            }
         } else {
             Completion { tag: *tag, done: Done::Synced }
         };
@@ -1363,13 +1621,14 @@ use crate::instructions::{Completion, Done, Effect};
 fn park_orphan_listing(
     root: &Global,
 ) -> (Sim, super::core::Plain<&Global>, super::core::EffectList, crate::instructions::Tag) {
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_core::IoError;
-use crate::instructions::{Completion, Done, Effect};
 
     // Lose the only generation's log. Its absence starts a separate scan
     // for orphaned segments, even though both requests list the same dir.
     let (mut sim, mut store, mut effects) = reopen_two_segments(root);
-    let read = park_effect(&mut sim, &mut store, &mut effects, |_, e| matches!(e, Effect::Read { .. }));
+    let read =
+        park_effect(&mut sim, &mut store, &mut effects, |_, e| matches!(e, Effect::Read { .. }));
     assert!(matches!(effects.pop(), Some(Effect::Read { tag, .. }) if tag == read));
     let failed = Done::Failed(IoError("missing manifest log".into()));
     store.complete(Completion { tag: read, done: failed }, sim.wall_ns(), &mut effects);
@@ -1381,9 +1640,9 @@ use crate::instructions::{Completion, Done, Effect};
 
 #[test]
 fn orphan_footers_require_an_outstanding_read() {
+    use super::core::FOOTER_READ;
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::FOOTER_READ;
 
     let root = test_root();
     for listed in [false, true] {
@@ -1394,13 +1653,21 @@ fn orphan_footers_require_an_outstanding_read() {
             store.complete(listing, sim.wall_ns(), &mut effects);
             assert!(matches!(effects.as_slice(), [Effect::Read { .. }, Effect::Read { .. }]));
             let tag = must_some(effects.pop(), "second footer").tag();
-            store.complete(Completion { tag, done: Done::Read(Vec::new()) }, sim.wall_ns(), &mut effects);
+            store.complete(
+                Completion { tag, done: Done::Read(Vec::new()) },
+                sim.wall_ns(),
+                &mut effects,
+            );
             assert!(store.broken().is_none() && !store.ready());
             tag
         } else {
             store.tag(FOOTER_READ, 0)
         };
-        store.complete(Completion { tag, done: Done::Read(Vec::new()) }, sim.wall_ns(), &mut effects);
+        store.complete(
+            Completion { tag, done: Done::Read(Vec::new()) },
+            sim.wall_ns(),
+            &mut effects,
+        );
         assert!(matches!(store.broken(), Some(StoreError::Unasked { op: FOOTER_READ, .. })));
         assert_eq!(effects.len(), 1);
     }
@@ -1408,9 +1675,9 @@ fn orphan_footers_require_an_outstanding_read() {
 
 #[test]
 fn replayed_log_check_cannot_complete_orphan_enumeration() {
+    use super::core::EffectList;
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::EffectList;
 
     let root = test_root();
     let (sim, mut store, effects, tag) = park_orphan_listing(&root);
@@ -1423,9 +1690,9 @@ fn replayed_log_check_cannot_complete_orphan_enumeration() {
 
 #[test]
 fn replayed_listing_cannot_complete_a_second_no_op_compaction() {
+    use super::core::{EffectList, Plain};
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, Plain};
 
     let root = test_root();
     let mut sim = Sim::new(177, Faults::default());
@@ -1450,9 +1717,9 @@ fn replayed_listing_cannot_complete_a_second_no_op_compaction() {
 
 #[test]
 fn replayed_sealing_barrier_cannot_settle_another_segment() {
+    use super::core::{EffectList, Plain};
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, Plain};
 
     let root = test_root();
     let mut sim = Sim::new(171, Faults::default());
@@ -1468,7 +1735,9 @@ fn replayed_sealing_barrier_cannot_settle_another_segment() {
     }
     let generation = store.generation();
     assert!(store.seal(&mut effects));
-    let [Effect::Barrier { tag: pending, .. }, Effect::Barrier { tag: first, .. }] = effects.as_slice() else {
+    let [Effect::Barrier { tag: pending, .. }, Effect::Barrier { tag: first, .. }] =
+        effects.as_slice()
+    else {
         panic!("expected two segment barriers");
     };
     let (pending, first) = (*pending, *first);
@@ -1490,9 +1759,9 @@ fn replayed_sealing_barrier_cannot_settle_another_segment() {
 
 #[test]
 fn replayed_sealing_barrier_cannot_seal_a_compacted_replacement() {
+    use super::core::{EffectList, Plain};
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, Plain};
 
     let root = test_root();
     let mut sim = Sim::new(173, Faults::default());
@@ -1564,11 +1833,23 @@ fn exhausted_segment_tags_release_the_completed_private_write() {
         let generation = store.generation();
         must_ok(store.put(record(1), Namespace::LOCAL, TAG, b"one"), "put");
         if stage {
-            must_ok(store.commit_scoped_par(CommitScope::StagePayloads, &[], &[], sim.wall_ns(), &Serial, &mut effects), "stage");
+            must_ok(
+                store.commit_scoped_par(
+                    CommitScope::StagePayloads,
+                    &[],
+                    &[],
+                    sim.wall_ns(),
+                    &Serial,
+                    &mut effects,
+                ),
+                "stage",
+            );
         } else {
             must_ok(store.commit(&[], sim.wall_ns(), &mut effects), "commit");
         }
-        let pending = park_effect(&mut sim, &mut store, &mut effects, |_, effect| matches!(effect, Effect::WriteUnsynced { .. }));
+        let pending = park_effect(&mut sim, &mut store, &mut effects, |_, effect| {
+            matches!(effect, Effect::WriteUnsynced { .. })
+        });
         let [Effect::WriteUnsynced { file, .. }] = effects.as_slice() else {
             panic!("expected one private write");
         };
@@ -1577,7 +1858,10 @@ fn exhausted_segment_tags_release_the_completed_private_write() {
         assert_eq!(written.done, Done::Written);
         store.exhaust_segment_tags_for_test();
         store.complete(written, sim.wall_ns(), &mut effects);
-        assert!(matches!(store.broken(), Some(StoreError::Other { what: "segment tag space exhausted" })));
+        assert!(matches!(
+            store.broken(),
+            Some(StoreError::Other { what: "segment tag space exhausted" })
+        ));
         assert!(matches!(effects.as_slice(), [Effect::Remove { file, tag }]
             if file == &private && *tag == store.tag(SIDECAR_CLEANUP, 1)));
         finish_drain(&mut sim, &mut store, &mut effects, generation);
@@ -1609,7 +1893,9 @@ fn exhausted_second_segment_tags_remove_the_first_staged_file() {
         must_ok(store.put(record(1), Namespace::LOCAL, TAG, &[41; 1024]), "local");
         must_ok(store.put(record(2), Namespace::PUBLIC, TAG, &[42; 1024]), "public");
         must_ok(store.commit(&[], sim.wall_ns(), &mut effects), "commit");
-        let pending = park_effect(&mut sim, &mut store, &mut effects, |_, effect| matches!(effect, Effect::Barrier { .. }));
+        let pending = park_effect(&mut sim, &mut store, &mut effects, |_, effect| {
+            matches!(effect, Effect::Barrier { .. })
+        });
         let [Effect::Barrier { file, .. }] = effects.as_slice() else {
             panic!("expected the first segment's barrier");
         };
@@ -1618,7 +1904,10 @@ fn exhausted_second_segment_tags_remove_the_first_staged_file() {
         assert_eq!(ordered.done, Done::Ordered);
         store.exhaust_segment_tags_for_test();
         store.complete(ordered, sim.wall_ns(), &mut effects);
-        assert!(matches!(store.broken(), Some(StoreError::Other { what: "segment tag space exhausted" })));
+        assert!(matches!(
+            store.broken(),
+            Some(StoreError::Other { what: "segment tag space exhausted" })
+        ));
         assert!(matches!(effects.as_slice(), [Effect::Remove { file, tag }]
             if file == &private && *tag == store.tag(SIDECAR_CLEANUP, 1)));
         finish_drain(&mut sim, &mut store, &mut effects, generation);
@@ -1636,8 +1925,8 @@ fn failed_issued_rename_removes_both_private_commit_files() {
 }
 
 fn check_rename_cleanup(exhaust_tags: bool) {
+    use crate::instructions::{Completion, Done, Effect};
     use blaze_core::IoError;
-use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
 
     use super::core::{EffectList, Plain, SIDECAR_CLEANUP};
@@ -1660,7 +1949,9 @@ use crate::instructions::{Completion, Done, Effect};
     // barrier should attempt the planted rename outside the lock.
     let mut files = Vec::new();
     for second in [false, true] {
-        let pending = park_effect(&mut sim, &mut store, &mut effects, |_, effect| matches!(effect, Effect::Barrier { .. }));
+        let pending = park_effect(&mut sim, &mut store, &mut effects, |_, effect| {
+            matches!(effect, Effect::Barrier { .. })
+        });
         let [Effect::Barrier { file, .. }] = effects.as_slice() else {
             panic!("expected a private segment barrier");
         };
@@ -1676,13 +1967,20 @@ use crate::instructions::{Completion, Done, Effect};
         store.complete(ordered, sim.wall_ns(), &mut effects);
     }
     if exhaust_tags {
-        assert!(matches!(store.broken(), Some(StoreError::Other { what: "segment tag space exhausted" })));
+        assert!(matches!(
+            store.broken(),
+            Some(StoreError::Other { what: "segment tag space exhausted" })
+        ));
     } else {
-        let Some(Effect::RenameUnsynced { from, tag, .. }) = effects.pop() else { panic!("expected rename") };
+        let Some(Effect::RenameUnsynced { from, tag, .. }) = effects.pop() else {
+            panic!("expected rename")
+        };
         assert_eq!(files.last(), Some(&from));
         let done = Done::Failed(IoError("injected rename failure".into()));
         store.complete(Completion { tag, done }, sim.wall_ns(), &mut effects);
-        assert!(matches!(store.broken(), Some(StoreError::Io { error, .. }) if error.contains("injected rename failure")));
+        assert!(
+            matches!(store.broken(), Some(StoreError::Io { error, .. }) if error.contains("injected rename failure"))
+        );
     }
     assert_eq!(effects.len(), 2);
     for private in files {
@@ -1694,9 +1992,12 @@ use crate::instructions::{Completion, Done, Effect};
 
 #[test]
 fn staged_barrier_zero_cannot_acknowledge_barrier_one() {
+    use super::{
+        core::{CommitScope, EffectList, Plain, SIDECAR_CLEANUP},
+        par::Serial,
+    };
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::{core::{CommitScope, EffectList, Plain, SIDECAR_CLEANUP}, par::Serial};
 
     for (index, done) in [(0, Done::Ordered), (1, Done::Written), (1, Done::Synced)] {
         let root = test_root();
@@ -1708,12 +2009,24 @@ fn staged_barrier_zero_cannot_acknowledge_barrier_one() {
         let generation = store.generation();
         for n in 0..2 {
             must_ok(store.put(record(n), Namespace::LOCAL, TAG, &value(n)), "put");
-            must_ok(store.commit_scoped_par(CommitScope::StagePayloads, &[], &[], sim.wall_ns(), &Serial, &mut effects), "stage");
+            must_ok(
+                store.commit_scoped_par(
+                    CommitScope::StagePayloads,
+                    &[],
+                    &[],
+                    sim.wall_ns(),
+                    &Serial,
+                    &mut effects,
+                ),
+                "stage",
+            );
             settle(&mut sim, &mut store, &mut effects);
             assert!(matches!(store.take_committed(), Some(Ok(_))));
         }
         must_ok(store.commit(&[], sim.wall_ns(), &mut effects), "order staged files");
-        let [Effect::Barrier { tag: first, .. }, Effect::Barrier { tag: second, .. }] = effects.as_slice() else {
+        let [Effect::Barrier { tag: first, .. }, Effect::Barrier { tag: second, .. }] =
+            effects.as_slice()
+        else {
             panic!("expected two staged barriers");
         };
         let (zero, one) = (*first, *second);
@@ -1734,7 +2047,9 @@ fn staged_barrier_zero_cannot_acknowledge_barrier_one() {
         assert_eq!(second.done, Done::Ordered);
         store.complete(second, sim.wall_ns(), &mut emitted);
         assert_eq!(emitted.len(), 2);
-        assert!(emitted.iter().all(|e| matches!(e, Effect::Remove { tag, .. } if *tag == store.tag(SIDECAR_CLEANUP, 1))));
+        assert!(emitted.iter().all(
+            |e| matches!(e, Effect::Remove { tag, .. } if *tag == store.tag(SIDECAR_CLEANUP, 1))
+        ));
         assert_eq!(store.generation(), generation);
         assert!(store.take_committed().is_none());
         // Ordering precedes lock acquisition, so only private cleanup is legal.
@@ -1744,9 +2059,9 @@ fn staged_barrier_zero_cannot_acknowledge_barrier_one() {
 
 #[test]
 fn streamed_segment_header_cannot_acknowledge_a_payload_piece() {
+    use super::core::{EffectList, Plain};
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, Plain};
 
     let root = test_root();
     let mut sim = Sim::new(168, Faults::default());
@@ -1758,7 +2073,9 @@ fn streamed_segment_header_cannot_acknowledge_a_payload_piece() {
     store.set_commit_piece_bytes(64);
     must_ok(store.put(record(1), Namespace::LOCAL, TAG, &[42; 1024]), "stream a segment");
     must_ok(store.commit(&[], sim.wall_ns(), &mut effects), "commit");
-    let tag = park_effect(&mut sim, &mut store, &mut effects, |_, effect| matches!(effect, Effect::WriteAt { at: 0, .. }));
+    let tag = park_effect(&mut sim, &mut store, &mut effects, |_, effect| {
+        matches!(effect, Effect::WriteAt { at: 0, .. })
+    });
     assert!(effects.iter().any(|effect| matches!(effect, Effect::WriteAt { at, .. } if *at > 0)));
     let mut emitted = EffectList::new();
     let header = must_some(effects.iter().position(|e| e.tag() == tag), "header");
@@ -1789,9 +2106,9 @@ fn streamed_segment_header_cannot_acknowledge_a_payload_piece() {
 
 #[test]
 fn segment_completion_requires_current_tag_and_kind() {
+    use super::core::{EffectList, Plain};
     use crate::instructions::{Completion, Done, Effect};
     use blaze_keyed::store::StoreError;
-    use super::core::{EffectList, Plain};
 
     for (barrier, stale, done) in [
         (false, true, Done::Written),
@@ -1800,10 +2117,12 @@ fn segment_completion_requires_current_tag_and_kind() {
         (true, false, Done::Written),
         (true, false, Done::Synced),
     ] {
-        let target = |_: &Plain<&Global>, effect: &Effect| if barrier {
-            matches!(effect, Effect::Barrier { .. })
-        } else {
-            matches!(effect, Effect::WriteUnsynced { .. })
+        let target = |_: &Plain<&Global>, effect: &Effect| {
+            if barrier {
+                matches!(effect, Effect::Barrier { .. })
+            } else {
+                matches!(effect, Effect::WriteUnsynced { .. })
+            }
         };
         let root = test_root();
         let mut sim = Sim::new(167, Faults::default());
@@ -1841,8 +2160,8 @@ fn segment_completion_requires_current_tag_and_kind() {
 
 #[test]
 fn sidecar_append_and_seal_barrier_drain_before_unlock() {
-    use crate::instructions::{Completion, Done, Effect};
     use super::core::{EffectList, Plain};
+    use crate::instructions::{Completion, Done, Effect};
 
     for (seal, done) in [(false, Done::Written), (true, Done::Written), (true, Done::Synced)] {
         let root = test_root();
@@ -1858,14 +2177,24 @@ fn sidecar_append_and_seal_barrier_drain_before_unlock() {
             assert!(matches!(store.take_committed(), Some(Ok(_))));
             assert!(store.seal(&mut effects));
         }
-        let tag = park_effect(&mut sim, &mut store, &mut effects, |_, effect| if seal {
-            matches!(effect, Effect::Barrier { file, .. } if file.as_str().ends_with("/ribbon"))
-        } else {
-            matches!(effect, Effect::Append { file, .. } if file.as_str().ends_with("/ribbon"))
+        let tag = park_effect(&mut sim, &mut store, &mut effects, |_, effect| {
+            if seal {
+                matches!(effect, Effect::Barrier { file, .. } if file.as_str().ends_with("/ribbon"))
+            } else {
+                matches!(effect, Effect::Append { file, .. } if file.as_str().ends_with("/ribbon"))
+            }
         });
         let terminal: fn() -> Done = if seal { || Done::Ordered } else { || Done::Appended };
         let prior = store.generation();
-        let reopened = assert_flip_drain(&mut sim, &mut store, &mut effects, terminal, tag, Completion { tag, done }, prior);
+        let reopened = assert_flip_drain(
+            &mut sim,
+            &mut store,
+            &mut effects,
+            terminal,
+            tag,
+            Completion { tag, done },
+            prior,
+        );
         if seal {
             assert_eq!(must_some(reopened.get(&record(1)), "prior sealed input").bytes, b"one");
         } else {
@@ -1881,8 +2210,8 @@ fn run_parked(
     effects: &mut super::core::EffectList,
     tag: crate::instructions::Tag,
 ) -> crate::instructions::Completion {
+    use crate::instructions::Executor;
     use blaze_core::wait::Deadline;
-use crate::instructions::{Executor};
 
     assert_eq!(sim.in_flight(), 0);
     let effect = must_some(effects.pop(), "parked request");
@@ -1911,7 +2240,8 @@ fn finish_drain<'f>(
     let mut extra = Vec::new();
     while let Some(effect) = effects.last() {
         let tag = effect.tag();
-        let expected_done = if matches!(effect, Effect::Unlock { .. }) { Done::Unlocked } else { Done::Removed };
+        let expected_done =
+            if matches!(effect, Effect::Unlock { .. }) { Done::Unlocked } else { Done::Removed };
         let completion = run_parked(sim, effects, tag);
         assert_eq!(completion.done, expected_done);
         store.complete(completion, sim.wall_ns(), &mut extra);
@@ -1924,7 +2254,9 @@ fn finish_drain<'f>(
     if expected == 0 {
         assert!(matches!(disk, super::format::HeadRead::Fresh { torn: None }));
     } else {
-        assert!(matches!(disk, super::format::HeadRead::Committed(slot, _, None) if slot.generation == expected));
+        assert!(
+            matches!(disk, super::format::HeadRead::Committed(slot, _, None) if slot.generation == expected)
+        );
     }
     let root = *store.alloc();
     let mut reopened = Plain::new(cfg(3, root), root);
@@ -1976,7 +2308,10 @@ fn assert_flip_drain<'f>(
         store.complete(completion, sim.wall_ns(), &mut emitted);
         assert!(emitted.iter().all(|effect| matches!(effect, Effect::Unlock { .. })
             || matches!(effect, Effect::Remove { tag, .. } if *tag == store.tag(SIDECAR_CLEANUP, 1))));
-        assert_eq!(emitted.iter().filter(|e| matches!(e, Effect::Unlock { .. })).count(), usize::from(!already_unlocking));
+        assert_eq!(
+            emitted.iter().filter(|e| matches!(e, Effect::Unlock { .. })).count(),
+            usize::from(!already_unlocking)
+        );
         assert!(matches!(store.broken(), Some(StoreError::Unasked { .. })));
         assert_eq!(store.generation(), generation);
         assert!(store.take_committed().is_none());
@@ -1986,8 +2321,8 @@ fn assert_flip_drain<'f>(
 
 #[test]
 fn full_commit_keeps_head_sync_across_policy_changes() {
-    use crate::instructions::{Effect};
     use super::core::{CommitDurability, EffectList, HEAD_SYNC, Plain, SLOT_WRITE};
+    use crate::instructions::Effect;
 
     for at_slot in [false, true] {
         let root = test_root();
@@ -2004,7 +2339,9 @@ fn full_commit_keeps_head_sync_across_policy_changes() {
         }
         store.set_commit_durability(CommitDurability::Unsynced);
         let sync = park_flip(&mut sim, &mut store, &mut effects, HEAD_SYNC, 0);
-        assert!(matches!(effects.as_slice(), [Effect::Sync { file, tag }] if *tag == sync && file == store.head_file()));
+        assert!(
+            matches!(effects.as_slice(), [Effect::Sync { file, tag }] if *tag == sync && file == store.head_file())
+        );
         assert!(store.take_committed().is_none());
         settle(&mut sim, &mut store, &mut effects);
         assert!(matches!(store.take_committed(), Some(Ok(_))));
@@ -2013,8 +2350,10 @@ fn full_commit_keeps_head_sync_across_policy_changes() {
 
 #[test]
 fn flip_rejects_wrong_kind_step_and_order() {
+    use super::core::{
+        CommitDurability, EffectList, HEAD_SYNC, Plain, RETIRE_FILE, SLOT_WRITE, UNLOCK,
+    };
     use crate::instructions::{Completion, Done};
-    use super::core::{CommitDurability, EffectList, HEAD_SYNC, Plain, RETIRE_FILE, SLOT_WRITE, UNLOCK};
 
     for (mode, stage, injected, index, done) in [
         (CommitDurability::Full, SLOT_WRITE, SLOT_WRITE, 0, Done::Synced),
@@ -2053,15 +2392,23 @@ fn flip_rejects_wrong_kind_step_and_order() {
             || Done::Unlocked
         };
         let next = store.generation().saturating_add(1);
-        let reopened = assert_flip_drain(&mut sim, &mut store, &mut effects, terminal, pending, Completion { tag, done }, next);
+        let reopened = assert_flip_drain(
+            &mut sim,
+            &mut store,
+            &mut effects,
+            terminal,
+            pending,
+            Completion { tag, done },
+            next,
+        );
         assert_eq!(must_some(reopened.get(&record(1)), "published record").bytes, b"one");
     }
 }
 
 #[test]
 fn fresh_head_cannot_skip_or_repeat_preparation_writes() {
-    use crate::instructions::{Completion, Done};
     use super::core::{EffectList, Plain, SLOT_WRITE};
+    use crate::instructions::{Completion, Done};
 
     for (step, injected) in [(1, 2), (1, 0), (2, 1), (2, 0)] {
         let root = test_root();
@@ -2075,15 +2422,23 @@ fn fresh_head_cannot_skip_or_repeat_preparation_writes() {
         let pending = park_flip(&mut sim, &mut store, &mut effects, SLOT_WRITE, step);
         let tag = store.tag(SLOT_WRITE, injected);
         let prior = store.generation();
-        let reopened = assert_flip_drain(&mut sim, &mut store, &mut effects, || Done::Written, pending, Completion { tag, done: Done::Written }, prior);
+        let reopened = assert_flip_drain(
+            &mut sim,
+            &mut store,
+            &mut effects,
+            || Done::Written,
+            pending,
+            Completion { tag, done: Done::Written },
+            prior,
+        );
         assert!(reopened.get(&record(1)).is_none());
     }
 }
 
 #[test]
 fn previous_flip_cannot_acknowledge_the_next_slot() {
-    use crate::instructions::{Completion, Done};
     use super::core::{EffectList, Plain, SLOT_WRITE};
+    use crate::instructions::{Completion, Done};
 
     let root = test_root();
     let mut sim = Sim::new(163, Faults::default());
@@ -2101,16 +2456,24 @@ fn previous_flip_cannot_acknowledge_the_next_slot() {
     let current = park_flip(&mut sim, &mut store, &mut effects, SLOT_WRITE, 0);
     assert_ne!(stale, current);
     let next = store.generation().saturating_add(1);
-    let reopened = assert_flip_drain(&mut sim, &mut store, &mut effects, || Done::Written, current, Completion { tag: stale, done: Done::Written }, next);
+    let reopened = assert_flip_drain(
+        &mut sim,
+        &mut store,
+        &mut effects,
+        || Done::Written,
+        current,
+        Completion { tag: stale, done: Done::Written },
+        next,
+    );
     assert_eq!(must_some(reopened.get(&record(1)), "first record").bytes, b"one");
     assert_eq!(must_some(reopened.get(&record(2)), "second record").bytes, b"two");
 }
 
 #[test]
 fn retirement_consumes_each_index_once_before_unlock() {
-    use core::time::Duration;
-    use crate::instructions::{Completion, Done, Effect};
     use super::core::{EffectList, GRACE_NS, HEAD_SYNC, LEASE_NS, Plain, RETIRE_FILE, UNLOCK};
+    use crate::instructions::{Completion, Done, Effect};
+    use core::time::Duration;
 
     for (op, index, done) in [
         (RETIRE_FILE, 0, Done::Removed), // replay index zero
@@ -2120,7 +2483,12 @@ fn retirement_consumes_each_index_once_before_unlock() {
     ] {
         let root = test_root();
         let mut writer = must_ok(
-            Driven::with(Sim::new(164, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root),
+            Driven::with(
+                Sim::new(164, Faults::default()),
+                Path::new("/sim"),
+                reached_cfg(1, &root),
+                &root,
+            ),
             "writer",
         );
         for n in 0..6 {
@@ -2161,7 +2529,15 @@ fn retirement_consumes_each_index_once_before_unlock() {
         }
         let tag = store.tag(op, index);
         let next = store.generation().saturating_add(1);
-        assert_flip_drain(&mut sim, &mut store, &mut effects, || Done::Removed, pending, Completion { tag, done }, next);
+        assert_flip_drain(
+            &mut sim,
+            &mut store,
+            &mut effects,
+            || Done::Removed,
+            pending,
+            Completion { tag, done },
+            next,
+        );
     }
 }
 
@@ -2178,8 +2554,8 @@ fn retirement_consumes_each_index_once_before_unlock() {
 ///    caught by the crash oracle under `Sim::crash()`.
 #[test]
 fn barrier_ordered_commits_cut_full_syncs_and_survive_power_cuts_at_every_step() {
-    use blaze_sim::Config;
     use super::core::CommitDurability;
+    use blaze_sim::Config;
 
     // 1. Verify Full durability uses `Effect::Barrier` (not `Effect::Sync`) on segments & logs.
     let fresh = {
@@ -2207,7 +2583,16 @@ fn barrier_ordered_commits_cut_full_syncs_and_survive_power_cuts_at_every_step()
     let mut skip_barrier_caught = false;
     for seed in 0..32u64 {
         let root = test_root();
-        let mut w = must_ok(Driven::planted(Sim::new(seed, Faults::default()), Path::new("/sim"), cfg(1, &root), &root, Plant::SkipDataSync), "open");
+        let mut w = must_ok(
+            Driven::planted(
+                Sim::new(seed, Faults::default()),
+                Path::new("/sim"),
+                cfg(1, &root),
+                &root,
+                Plant::SkipDataSync,
+            ),
+            "open",
+        );
         for n in 0..8u32 {
             must_ok(w.put(record(600_000 + n), Namespace::LOCAL, TAG, &value(600_000 + n)), "put");
         }
@@ -2229,7 +2614,10 @@ fn barrier_ordered_commits_cut_full_syncs_and_survive_power_cuts_at_every_step()
             break;
         }
     }
-    assert!(skip_barrier_caught, "oracle must catch Plant::SkipDataSync (omitted segment Effect::Barrier)");
+    assert!(
+        skip_barrier_caught,
+        "oracle must catch Plant::SkipDataSync (omitted segment Effect::Barrier)"
+    );
 
     // 3. Randomized DST for `CommitDurability::Barrier` (pure F_BARRIERFSYNC, zero F_FULLFSYNC).
     blaze_sim::check(Config::cases(48), |tape| {
@@ -2239,11 +2627,17 @@ fn barrier_ordered_commits_cut_full_syncs_and_survive_power_cuts_at_every_step()
         let root = test_root();
         let mut base_cfg = cfg(1, &root);
         base_cfg.durable = false;
-        let mut driven = must_ok(Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), base_cfg, &root), "open");
+        let mut driven = must_ok(
+            Driven::with(Sim::new(seed, Faults::default()), Path::new("/sim"), base_cfg, &root),
+            "open",
+        );
         driven.set_commit_durability(CommitDurability::Barrier);
         let lent = Lent::new(driven, &root);
         lent.cut(Some(Cut::After(cut_at)));
-        let _reached = must_ok(super::lent::reached_or_cut(command(&lent, false)), "the command refused by more than the cut");
+        let _reached = must_ok(
+            super::lent::reached_or_cut(command(&lent, false)),
+            "the command refused by more than the cut",
+        );
         let tally = lent.put_tally();
         assert_eq!(tally.disk.syncs, 0, "Barrier mode must issue zero Effect::Sync");
         let mut sim = lent.into_store().into_driver();
@@ -2257,20 +2651,31 @@ fn barrier_ordered_commits_cut_full_syncs_and_survive_power_cuts_at_every_step()
         let mut reopen_cfg = cfg(2, &root);
         reopen_cfg.boot = next_boot;
         reopen_cfg.durable = false;
-        let mut after_driven = must_ok(Driven::with(sim, Path::new("/sim"), reopen_cfg, &root), "reopen after barrier crash");
+        let mut after_driven = must_ok(
+            Driven::with(sim, Path::new("/sim"), reopen_cfg, &root),
+            "reopen after barrier crash",
+        );
         after_driven.set_commit_durability(CommitDurability::Barrier);
         let after = Lent::new(after_driven, &root);
         // Every readable record must match its exact put bytes (never torn/corrupt).
         let (records, pointed, answer_read) = must_ok(read(&after), "reads after barrier crash");
         for (got, n) in records.iter().zip(PHASES.iter().flat_map(|p| p.clone())) {
             if let Some(bytes) = got {
-                assert_eq!(bytes.as_slice(), value(n).as_slice(), "torn record {n} after barrier crash");
+                assert_eq!(
+                    bytes.as_slice(),
+                    value(n).as_slice(),
+                    "torn record {n} after barrier crash"
+                );
             }
         }
         if let Some(ans_key) = pointed {
             assert_eq!(ans_key, answer().0, "pointer must name the real answer key");
             if let Some(ans_bytes) = answer_read {
-                assert_eq!(ans_bytes.as_slice(), answer().1.as_slice(), "torn answer record after barrier crash");
+                assert_eq!(
+                    ans_bytes.as_slice(),
+                    answer().1.as_slice(),
+                    "torn answer record after barrier crash"
+                );
             }
         }
         // Next request converges byte-for-byte to a fresh build.
@@ -2307,9 +2712,9 @@ impl super::core::PidCheck for SimPidCheck<'_> {
 /// (d) ALWAYS preserve every live rooted record byte-for-byte.
 #[test]
 fn dead_pid_same_boot_lease_reclamation_dst() {
-    use core::time::Duration;
-    use blaze_sim::Config;
     use super::core::{GRACE_NS, LEASE_NS, ROOT_LIFE_NS};
+    use blaze_sim::Config;
+    use core::time::Duration;
 
     const DEAD_PID: u32 = 10_001;
     const LIVE_PID: u32 = 10_002;
@@ -2340,7 +2745,10 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
         // 1. Live rooted record (must always survive).
         let rooted_k = record(700_001);
         let sim = {
-            let mut w = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(1, gc_boot), &root), "root writer");
+            let mut w = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(1, gc_boot), &root),
+                "root writer",
+            );
             w.set_pid(20_001);
             must_ok(w.put(rooted_k, Namespace::LOCAL, TAG, &value(700_001)), "put rooted");
             must_ok(w.root_for("live.root", &[rooted_k], ROOT_LIFE_NS), "root");
@@ -2352,7 +2760,10 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
         // 2. Dead same-boot process (`DEAD_PID` on `gc_boot`): commits 6 tier-0 segments and dies
         //    holding a lease (would pin retired segments for 30 min without dead-PID reclamation).
         let sim = {
-            let mut dead = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(2, gc_boot), &root), "dead writer");
+            let mut dead = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(2, gc_boot), &root),
+                "dead writer",
+            );
             dead.set_pid(DEAD_PID);
             for i in 0..6u32 {
                 let n = 700_100 + i;
@@ -2366,10 +2777,16 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
 
         // Merge those 6 tier-0 segments into 1 segment, retiring the 6 originals.
         let sim = {
-            let mut comp = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(3, gc_boot), &root), "comp open");
+            let mut comp = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(3, gc_boot), &root),
+                "comp open",
+            );
             comp.set_pid(20_002);
             let ran = must_ok(comp.compact_foreground(4), "merge tier 0");
-            assert!(ran.iter().any(|s| s.segments >= 5 && !s.aborted), "tier-0 merge must retire originals");
+            assert!(
+                ran.iter().any(|s| s.segments >= 5 && !s.aborted),
+                "tier-0 merge must retire originals"
+            );
             comp.into_driver()
         };
 
@@ -2386,30 +2803,54 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
         let unknown_state_nonce = reached_cfg(7, &root).nonce;
 
         let sim = {
-            let mut live_p = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(4, gc_boot), &root), "live p");
+            let mut live_p = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(4, gc_boot), &root),
+                "live p",
+            );
             live_p.set_pid(LIVE_PID);
-            must_ok(live_p.put(record(700_201), Namespace::LOCAL, TAG, &value(700_201)), "live put");
+            must_ok(
+                live_p.put(record(700_201), Namespace::LOCAL, TAG, &value(700_201)),
+                "live put",
+            );
             must_ok(live_p.commit_with(&[]), "live commit");
             live_p.into_driver()
         };
         let sim = {
-            let mut other_b = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(5, gc_boot + 1), &root), "other boot");
+            let mut other_b = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(5, gc_boot + 1), &root),
+                "other boot",
+            );
             other_b.set_pid(OTHER_BOOT_PID);
-            must_ok(other_b.put(record(700_202), Namespace::LOCAL, TAG, &value(700_202)), "other boot put");
+            must_ok(
+                other_b.put(record(700_202), Namespace::LOCAL, TAG, &value(700_202)),
+                "other boot put",
+            );
             must_ok(other_b.commit_with(&[]), "other boot commit");
             other_b.into_driver()
         };
         let sim = {
-            let mut zero_p = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(6, gc_boot), &root), "zero pid");
+            let mut zero_p = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(6, gc_boot), &root),
+                "zero pid",
+            );
             // pid left at 0 (unknown PID).
-            must_ok(zero_p.put(record(700_203), Namespace::LOCAL, TAG, &value(700_203)), "zero pid put");
+            must_ok(
+                zero_p.put(record(700_203), Namespace::LOCAL, TAG, &value(700_203)),
+                "zero pid put",
+            );
             must_ok(zero_p.commit_with(&[]), "zero pid commit");
             zero_p.into_driver()
         };
         let sim = {
-            let mut unk_p = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(7, gc_boot), &root), "unk state");
+            let mut unk_p = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(7, gc_boot), &root),
+                "unk state",
+            );
             unk_p.set_pid(UNKNOWN_STATE_PID);
-            must_ok(unk_p.put(record(700_204), Namespace::LOCAL, TAG, &value(700_204)), "unk state put");
+            must_ok(
+                unk_p.put(record(700_204), Namespace::LOCAL, TAG, &value(700_204)),
+                "unk state put",
+            );
             must_ok(unk_p.commit_with(&[]), "unk state commit");
             unk_p.into_driver()
         };
@@ -2417,8 +2858,20 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
         // 4. Run GC on `gc_boot` with injected `SimPidCheck`:
         //    `LIVE_PID` is Alive, `UNKNOWN_STATE_PID` is Unknown, `DEAD_PID` and `OTHER_BOOT_PID` are Dead.
         let check = SimPidCheck { alive: &[LIVE_PID], unknown: &[UNKNOWN_STATE_PID] };
-        let (dead_retired_ready, dead_removed, dead_reclaimed_count, live_lease_kept, other_boot_lease_kept, unknown_pid_zero_kept, unknown_liveness_kept, mut sim) = {
-            let mut gc = must_ok(Driven::planted(sim, Path::new("/sim"), boot_reached(8, gc_boot), &root, plant), "gc open");
+        let (
+            dead_retired_ready,
+            dead_removed,
+            dead_reclaimed_count,
+            live_lease_kept,
+            other_boot_lease_kept,
+            unknown_pid_zero_kept,
+            unknown_liveness_kept,
+            mut sim,
+        ) = {
+            let mut gc = must_ok(
+                Driven::planted(sim, Path::new("/sim"), boot_reached(8, gc_boot), &root, plant),
+                "gc open",
+            );
             gc.set_pid(20_008);
             let reclaimed_count = gc.reclaim_dead_leases(&check);
             let scanned_ns = gc.driver().wall_ns();
@@ -2443,12 +2896,16 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
         // 5. Advance past LEASE_NS: remaining leases expire normally by wall clock.
         sim.advance(Duration::from_nanos(LEASE_NS + 1_000_000_000));
         let all_expired_after_lease_ns = {
-            let mut gc2 = must_ok(Driven::with(sim, Path::new("/sim"), boot_reached(9, gc_boot), &root), "gc2 open");
+            let mut gc2 = must_ok(
+                Driven::with(sim, Path::new("/sim"), boot_reached(9, gc_boot), &root),
+                "gc2 open",
+            );
             let scanned_ns = gc2.driver().wall_ns();
             gc2.set_external_reader_since(None, scanned_ns);
             let _ = must_ok(gc2.compact_foreground(4), "post-expiry compact");
             // Live rooted record MUST still read back byte-for-byte intact.
-            let got = must_some(must_ok(gc2.get(&rooted_k), "get rooted"), "rooted record must survive");
+            let got =
+                must_some(must_ok(gc2.get(&rooted_k), "get rooted"), "rooted record must survive");
             assert_eq!(gc2.got(got).bytes, value(700_001).as_slice());
             gc2.core().leases_len() == 0
         };
@@ -2470,14 +2927,28 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
         let seed = tape.next_u64("sim seed");
         let gc_boot = tape.int_in(1..=100, "gc boot");
         let out = run(seed, gc_boot, Plant::None);
-        assert_eq!(out.dead_reclaimed_count, 1, "only the single dead same-boot PID lease must be reclaimed");
-        assert!(out.dead_retired_ready >= 5, "dead same-boot lease must unblock retired files immediately (got {})", out.dead_retired_ready);
-        assert!(out.dead_removed >= 5, "GC must immediately unlink retired files after dead-PID reclaim (got {})", out.dead_removed);
+        assert_eq!(
+            out.dead_reclaimed_count, 1,
+            "only the single dead same-boot PID lease must be reclaimed"
+        );
+        assert!(
+            out.dead_retired_ready >= 5,
+            "dead same-boot lease must unblock retired files immediately (got {})",
+            out.dead_retired_ready
+        );
+        assert!(
+            out.dead_removed >= 5,
+            "GC must immediately unlink retired files after dead-PID reclaim (got {})",
+            out.dead_removed
+        );
         assert!(out.live_lease_kept, "live same-boot PID lease must NEVER be reaped early");
         assert!(out.other_boot_lease_kept, "different-boot lease must NEVER be reaped early");
         assert!(out.unknown_pid_zero_kept, "unknown-PID (pid=0) lease must NEVER be reaped early");
         assert!(out.unknown_liveness_kept, "Unknown-liveness PID lease must NEVER be reaped early");
-        assert!(out.all_expired_after_lease_ns, "all leases must expire cleanly once LEASE_NS passes");
+        assert!(
+            out.all_expired_after_lease_ns,
+            "all leases must expire cleanly once LEASE_NS passes"
+        );
     });
 
     // Planted-bug control 1: `Plant::IgnoreDeadPid` keeps retired segments pinned for 30 min.
@@ -2490,16 +2961,25 @@ fn dead_pid_same_boot_lease_reclamation_dst() {
 
     // Planted-bug control 2: `Plant::ReapLivePid` falsely reaps the live PID's lease.
     let reaped_live = run(202, 1, Plant::ReapLivePid);
-    assert!(!reaped_live.live_lease_kept, "oracle must catch Plant::ReapLivePid reaping a live process's lease");
+    assert!(
+        !reaped_live.live_lease_kept,
+        "oracle must catch Plant::ReapLivePid reaping a live process's lease"
+    );
 
     // Planted-bug control 3: `Plant::ReapOtherBootPid` falsely reaps a different boot's lease.
     let reaped_boot = run(203, 1, Plant::ReapOtherBootPid);
-    assert!(!reaped_boot.other_boot_lease_kept, "oracle must catch Plant::ReapOtherBootPid reaping another boot's lease");
+    assert!(
+        !reaped_boot.other_boot_lease_kept,
+        "oracle must catch Plant::ReapOtherBootPid reaping another boot's lease"
+    );
 }
 
 /// Submit each batch once in its original order, parking only the first lock.
-fn submit_before_lock(sim: &mut Sim, effects: &mut super::core::EffectList) -> Option<crate::instructions::Effect> {
-    use crate::instructions::{Executor, Effect};
+fn submit_before_lock(
+    sim: &mut Sim,
+    effects: &mut super::core::EffectList,
+) -> Option<crate::instructions::Effect> {
+    use crate::instructions::{Effect, Executor};
     let position = effects.iter().position(|e| matches!(e, Effect::Lock { .. }));
     let parked = position.map(|index| effects.remove(index));
     if !effects.is_empty() {
@@ -2534,8 +3014,8 @@ fn submit_before_lock(sim: &mut Sim, effects: &mut super::core::EffectList) -> O
 fn slow_commit_unlink_safety_invariant_and_planted_controls() {
     use core::time::Duration;
 
+    use crate::instructions::{Effect, Executor};
     use blaze_core::wait::Deadline;
-use crate::instructions::{Executor, Effect};
     use blaze_keyed::store::StoreError;
     use blaze_sim::Config;
 
@@ -2543,28 +3023,30 @@ use crate::instructions::{Executor, Effect};
 
     // Drive `store` until it submits `Effect::Lock`, leaving all segment writes completed on disk
     // while holding the `Lock` effect back so another actor can interleave GC/flips.
-    let run_until_lock = |sim: &mut Sim,
-                          store: &mut Plain<&Global>,
-                          effects: &mut EffectList|
-     -> Effect {
-        let mut done = core::iter::empty().collect();
-        for _ in 0..100_000u32 {
-            if let Some(lock) = submit_before_lock(sim, effects) {
-                return lock;
-            }
-            assert!(sim.in_flight() > 0, "expected effects in flight before Lock (phase={})", store.what());
-            let now = sim.now();
-            sim.poll(&mut done, Deadline::after(now, Duration::from_secs(1)));
-            let wall = sim.wall_ns();
-            for c in done.drain(..) {
-                if store.owns(c.tag) {
-                    store.complete(c, wall, effects);
+    let run_until_lock =
+        |sim: &mut Sim, store: &mut Plain<&Global>, effects: &mut EffectList| -> Effect {
+            let mut done = core::iter::empty().collect();
+            for _ in 0..100_000u32 {
+                if let Some(lock) = submit_before_lock(sim, effects) {
+                    return lock;
                 }
+                assert!(
+                    sim.in_flight() > 0,
+                    "expected effects in flight before Lock (phase={})",
+                    store.what()
+                );
+                let now = sim.now();
+                sim.poll(&mut done, Deadline::after(now, Duration::from_secs(1)));
+                let wall = sim.wall_ns();
+                for c in done.drain(..) {
+                    if store.owns(c.tag) {
+                        store.complete(c, wall, effects);
+                    }
+                }
+                assert!(store.broken().is_none(), "store broke before Lock: {:?}", store.broken());
             }
-            assert!(store.broken().is_none(), "store broke before Lock: {:?}", store.broken());
-        }
-        panic!("store never reached Effect::Lock");
-    };
+            panic!("store never reached Effect::Lock");
+        };
 
     fn open_plain<'a>(
         sim: &mut Sim,
@@ -2595,7 +3077,10 @@ use crate::instructions::{Executor, Effect};
         if reader.broken().is_some() {
             return Err("fresh reader broke during open");
         }
-        must_ok(reader.map_all_for_maintenance(sim.wall_ns(), &mut effects), "fresh reader map_all");
+        must_ok(
+            reader.map_all_for_maintenance(sim.wall_ns(), &mut effects),
+            "fresh reader map_all",
+        );
         settle(sim, &mut reader, &mut effects);
         if reader.broken().is_some() {
             return Err("fresh reader broke while mapping committed segments");
@@ -2618,7 +3103,10 @@ use crate::instructions::{Executor, Effect};
     }
 
     // Scenario A: single-writer slow commit (`base_gen == own_gen`, elapsed > GRACE_NS / 2).
-    let run_single_writer = |seed: u64, delay_s: u64, plant: Plant| -> (Result<(), StoreError>, Result<(), &'static str>) {
+    let run_single_writer = |seed: u64,
+                             delay_s: u64,
+                             plant: Plant|
+     -> (Result<(), StoreError>, Result<(), &'static str>) {
         let root = test_root();
         let mut sim = Sim::new(seed, Faults::default());
         let mut w = open_plain(&mut sim, 1, plant, &root);
@@ -2635,7 +3123,10 @@ use crate::instructions::{Executor, Effect};
     };
 
     // Scenario B: metadata/root-only slow commit (`segs.is_empty()`) across 2 concurrent flips.
-    let run_empty_segs = |seed: u64, delay_s: u64, plant: Plant| -> (Result<(), StoreError>, Result<(), &'static str>) {
+    let run_empty_segs = |seed: u64,
+                          delay_s: u64,
+                          plant: Plant|
+     -> (Result<(), StoreError>, Result<(), &'static str>) {
         let root = test_root();
         let mut sim = Sim::new(seed, Faults::default());
         let mut w = open_plain(&mut sim, 1, plant, &root);
@@ -2653,7 +3144,15 @@ use crate::instructions::{Executor, Effect};
 
         for flip_n in 0..2u32 {
             let mut other = open_plain(&mut sim, 20 + u64::from(flip_n), Plant::None, &root);
-            must_ok(other.put(record(800_020 + flip_n), Namespace::LOCAL, TAG, &value(800_020 + flip_n)), "other put");
+            must_ok(
+                other.put(
+                    record(800_020 + flip_n),
+                    Namespace::LOCAL,
+                    TAG,
+                    &value(800_020 + flip_n),
+                ),
+                "other put",
+            );
             let mut oe = EffectList::new();
             must_ok(other.commit(&[], sim.wall_ns(), &mut oe), "other commit");
             settle(&mut sim, &mut other, &mut oe);
@@ -2669,7 +3168,10 @@ use crate::instructions::{Executor, Effect};
 
     // Scenario C: multi-phase slow commit with an active lease while concurrent GC adopts the
     // new segment as an orphan and runs again past `GRACE_NS` (Unlink Rule keeps it in `m.retired`).
-    let run_leased_with_gc = |seed: u64, delay_s: u64, plant: Plant| -> (Result<(), StoreError>, Result<(), &'static str>) {
+    let run_leased_with_gc = |seed: u64,
+                              delay_s: u64,
+                              plant: Plant|
+     -> (Result<(), StoreError>, Result<(), &'static str>) {
         let root = test_root();
         let mut sim = Sim::new(seed, Faults::default());
         let mut w = open_plain(&mut sim, 1, plant, &root);
@@ -2681,7 +3183,10 @@ use crate::instructions::{Executor, Effect};
 
         // Commit 2 writes seg-2 to disk while `w` already holds a live lease in `m.leases`.
         must_ok(w.put(record(800_102), Namespace::LOCAL, TAG, &value(800_102)), "put 2");
-        must_ok(w.root_for("leased.ans", &[record(800_101), record(800_102)], ROOT_LIFE_NS), "root");
+        must_ok(
+            w.root_for("leased.ans", &[record(800_101), record(800_102)], ROOT_LIFE_NS),
+            "root",
+        );
         w.release_lease();
         must_ok(w.commit(&[], sim.wall_ns(), &mut effects), "commit 2");
         let lock = run_until_lock(&mut sim, &mut w, &mut effects);
@@ -2715,7 +3220,10 @@ use crate::instructions::{Executor, Effect};
     };
 
     // Scenario D: unleased slow commit with only ONE concurrent flip (`base_gen == own_gen + 1`).
-    let run_one_concurrent_flip = |seed: u64, delay_s: u64, plant: Plant| -> (Result<(), StoreError>, Result<(), &'static str>) {
+    let run_one_concurrent_flip = |seed: u64,
+                                   delay_s: u64,
+                                   plant: Plant|
+     -> (Result<(), StoreError>, Result<(), &'static str>) {
         let root = test_root();
         let mut sim = Sim::new(seed, Faults::default());
         // Seed generation 1 first so `w` opens on gen 1 without a lease.
@@ -2737,7 +3245,10 @@ use crate::instructions::{Executor, Effect};
         // One concurrent flip (`base_gen == own_gen + 1`), not unlinking `w`'s segment.
         {
             let mut other = open_plain(&mut sim, 2, Plant::None, &root);
-            must_ok(other.put(record(800_202), Namespace::LOCAL, TAG, &value(800_202)), "other put");
+            must_ok(
+                other.put(record(800_202), Namespace::LOCAL, TAG, &value(800_202)),
+                "other put",
+            );
             other.release_lease();
             let mut oe = EffectList::new();
             must_ok(other.commit(&[], sim.wall_ns(), &mut oe), "other commit");
@@ -2748,13 +3259,21 @@ use crate::instructions::{Executor, Effect};
         effects.push(lock);
         settle(&mut sim, &mut w, &mut effects);
         let res = must_some(w.take_committed(), "w c").map(|_| ());
-        let oracle = check_reader(&mut sim, 50, &[(800_200, true), (800_201, res.is_ok()), (800_202, true)], &root);
+        let oracle = check_reader(
+            &mut sim,
+            50,
+            &[(800_200, true), (800_201, res.is_ok()), (800_202, true)],
+            &root,
+        );
         (res, oracle)
     };
 
     // Scenario E: GENUINELY UNSAFE unleased slow commit where concurrent GC adopts the new
     // segment as an orphan in flip #1 and unlinks it past `GRACE_NS` in flip #2.
-    let run_unleased_unlinked = |seed: u64, extra_s: u64, plant: Plant| -> (Result<(), StoreError>, Result<(), &'static str>) {
+    let run_unleased_unlinked = |seed: u64,
+                                 extra_s: u64,
+                                 plant: Plant|
+     -> (Result<(), StoreError>, Result<(), &'static str>) {
         let root = test_root();
         let mut sim = Sim::new(seed, Faults::default());
         {
@@ -2791,7 +3310,10 @@ use crate::instructions::{Executor, Effect};
             assert!(gc2.compact(&mut ge), "gc2 starts");
             settle(&mut sim, &mut gc2, &mut ge);
             let sliced = must_some(gc2.take_sliced(), "gc2 sliced");
-            assert!(sliced.removed >= 1, "gc2 must unlink w's unleased orphan past GRACE_NS: {sliced:?}");
+            assert!(
+                sliced.removed >= 1,
+                "gc2 must unlink w's unleased orphan past GRACE_NS: {sliced:?}"
+            );
         }
 
         effects.push(lock);
@@ -2806,32 +3328,41 @@ use crate::instructions::{Executor, Effect};
 
     // Scenario F: `stamp_commit_write_start` excludes pre-write CPU/mmap delay across concurrent
     // flips that happened BEFORE the segment file was submitted to the driver.
-    let run_pre_write_delay = |seed: u64, pre_delay_s: u64| -> (Result<(), StoreError>, Result<(), &'static str>) {
-        let root = test_root();
-        let mut sim = Sim::new(seed, Faults::default());
-        let mut w = open_plain(&mut sim, 1, Plant::None, &root);
-        must_ok(w.put(record(800_401), Namespace::LOCAL, TAG, &value(800_401)), "w put");
-        let mut effects = EffectList::new();
-        must_ok(w.commit(&[], sim.wall_ns(), &mut effects), "w commit");
-        // Simulate 40s+ of pre-write CPU/mmap time while 2 other writers flip BEFORE `effects`
-        // (containing the segment file write) are even submitted to `sim`.
-        for flip_n in 0..2u32 {
-            let mut other = open_plain(&mut sim, 70 + u64::from(flip_n), Plant::None, &root);
-            must_ok(other.put(record(800_410 + flip_n), Namespace::LOCAL, TAG, &value(800_410 + flip_n)), "other put");
-            other.release_lease();
-            let mut oe = EffectList::new();
-            must_ok(other.commit(&[], sim.wall_ns(), &mut oe), "other commit");
-            settle(&mut sim, &mut other, &mut oe);
-            must_ok(must_some(other.take_committed(), "oc"), "oc ok");
-        }
-        sim.advance(Duration::from_secs(pre_delay_s));
-        // Stamp right before submitting write effects, as `Driven::commit_records_par` does.
-        w.stamp_commit_write_start(sim.wall_ns());
-        settle(&mut sim, &mut w, &mut effects);
-        let res = must_some(w.take_committed(), "w c").map(|_| ());
-        let oracle = check_reader(&mut sim, 80, &[(800_401, true)], &root);
-        (res, oracle)
-    };
+    let run_pre_write_delay =
+        |seed: u64, pre_delay_s: u64| -> (Result<(), StoreError>, Result<(), &'static str>) {
+            let root = test_root();
+            let mut sim = Sim::new(seed, Faults::default());
+            let mut w = open_plain(&mut sim, 1, Plant::None, &root);
+            must_ok(w.put(record(800_401), Namespace::LOCAL, TAG, &value(800_401)), "w put");
+            let mut effects = EffectList::new();
+            must_ok(w.commit(&[], sim.wall_ns(), &mut effects), "w commit");
+            // Simulate 40s+ of pre-write CPU/mmap time while 2 other writers flip BEFORE `effects`
+            // (containing the segment file write) are even submitted to `sim`.
+            for flip_n in 0..2u32 {
+                let mut other = open_plain(&mut sim, 70 + u64::from(flip_n), Plant::None, &root);
+                must_ok(
+                    other.put(
+                        record(800_410 + flip_n),
+                        Namespace::LOCAL,
+                        TAG,
+                        &value(800_410 + flip_n),
+                    ),
+                    "other put",
+                );
+                other.release_lease();
+                let mut oe = EffectList::new();
+                must_ok(other.commit(&[], sim.wall_ns(), &mut oe), "other commit");
+                settle(&mut sim, &mut other, &mut oe);
+                must_ok(must_some(other.take_committed(), "oc"), "oc ok");
+            }
+            sim.advance(Duration::from_secs(pre_delay_s));
+            // Stamp right before submitting write effects, as `Driven::commit_records_par` does.
+            w.stamp_commit_write_start(sim.wall_ns());
+            settle(&mut sim, &mut w, &mut effects);
+            let res = must_some(w.take_committed(), "w c").map(|_| ());
+            let oracle = check_reader(&mut sim, 80, &[(800_401, true)], &root);
+            (res, oracle)
+        };
 
     // Randomized DST across seeds and delays (31..=300 s).
     blaze_sim::check(Config::cases(16), |tape| {
@@ -2840,19 +3371,31 @@ use crate::instructions::{Executor, Effect};
         let extra_s = tape.int_in(1..=120, "extra_s");
 
         let (res_a, oracle_a) = run_single_writer(seed, delay_s, Plant::None);
-        assert!(res_a.is_ok(), "Scenario A (single-writer slow commit, {delay_s}s) must succeed: {res_a:?}");
+        assert!(
+            res_a.is_ok(),
+            "Scenario A (single-writer slow commit, {delay_s}s) must succeed: {res_a:?}"
+        );
         assert!(oracle_a.is_ok(), "Scenario A oracle: {oracle_a:?}");
 
         let (res_b, oracle_b) = run_empty_segs(seed.wrapping_add(1), delay_s, Plant::None);
-        assert!(res_b.is_ok(), "Scenario B (empty-segs slow commit, {delay_s}s) must succeed: {res_b:?}");
+        assert!(
+            res_b.is_ok(),
+            "Scenario B (empty-segs slow commit, {delay_s}s) must succeed: {res_b:?}"
+        );
         assert!(oracle_b.is_ok(), "Scenario B oracle: {oracle_b:?}");
 
         let (res_c, oracle_c) = run_leased_with_gc(seed.wrapping_add(2), delay_s, Plant::None);
-        assert!(res_c.is_ok(), "Scenario C (leased slow commit with concurrent GC, {delay_s}s) must succeed: {res_c:?}");
+        assert!(
+            res_c.is_ok(),
+            "Scenario C (leased slow commit with concurrent GC, {delay_s}s) must succeed: {res_c:?}"
+        );
         assert!(oracle_c.is_ok(), "Scenario C oracle: {oracle_c:?}");
 
         let (res_d, oracle_d) = run_one_concurrent_flip(seed.wrapping_add(3), delay_s, Plant::None);
-        assert!(res_d.is_ok(), "Scenario D (single concurrent flip, {delay_s}s) must succeed: {res_d:?}");
+        assert!(
+            res_d.is_ok(),
+            "Scenario D (single concurrent flip, {delay_s}s) must succeed: {res_d:?}"
+        );
         assert!(oracle_d.is_ok(), "Scenario D oracle: {oracle_d:?}");
 
         let (res_e, oracle_e) = run_unleased_unlinked(seed.wrapping_add(4), extra_s, Plant::None);
@@ -2860,10 +3403,16 @@ use crate::instructions::{Executor, Effect};
             matches!(res_e, Err(StoreError::CommitTooSlow { .. })),
             "Scenario E (unleased segment actually unlinked by GC) MUST fail with CommitTooSlow: {res_e:?}"
         );
-        assert!(oracle_e.is_ok(), "Scenario E oracle (store remains healthy after refusal): {oracle_e:?}");
+        assert!(
+            oracle_e.is_ok(),
+            "Scenario E oracle (store remains healthy after refusal): {oracle_e:?}"
+        );
 
         let (res_f, oracle_f) = run_pre_write_delay(seed.wrapping_add(5), delay_s);
-        assert!(res_f.is_ok(), "Scenario F (pre-write delay stamped at write start, {delay_s}s) must succeed: {res_f:?}");
+        assert!(
+            res_f.is_ok(),
+            "Scenario F (pre-write delay stamped at write start, {delay_s}s) must succeed: {res_f:?}"
+        );
         assert!(oracle_f.is_ok(), "Scenario F oracle: {oracle_f:?}");
     });
 
@@ -2883,7 +3432,8 @@ use crate::instructions::{Executor, Effect};
 
     // Planted-bug control 2: `Plant::CommitSkipsUnlinkGuard` flips an unlinked segment in scenario E,
     // leaving a corrupt manifest on disk that the fresh reader oracle MUST catch!
-    let (res_unsound, oracle_unsound) = run_unleased_unlinked(305, 10, Plant::CommitSkipsUnlinkGuard);
+    let (res_unsound, oracle_unsound) =
+        run_unleased_unlinked(305, 10, Plant::CommitSkipsUnlinkGuard);
     assert!(
         !matches!(res_unsound, Err(StoreError::CommitTooSlow { .. })),
         "Plant::CommitSkipsUnlinkGuard must skip CommitTooSlow refusal: {res_unsound:?}"
@@ -2900,8 +3450,8 @@ use crate::instructions::{Executor, Effect};
 /// Once the session lease clears, GC immediately unlinks the retired segments.
 #[test]
 fn unscanned_commit_and_gc_with_live_session_preserve_lazy_snapshot_until_release() {
-    use core::time::Duration;
     use super::core::{EffectList, GRACE_NS, Plain, Probe, ROOT_LIFE_NS};
+    use core::time::Duration;
 
     let root = test_root();
     let mut sim = Sim::new(457, Faults::default());
@@ -2964,14 +3514,20 @@ fn unscanned_commit_and_gc_with_live_session_preserve_lazy_snapshot_until_releas
     // absence of a manifest lease must not let its commit unlink the reader's files.
     sim.advance(Duration::from_nanos(GRACE_NS + 30_000_000_000));
     let mut sim = {
-        let mut writer = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(6, &root), &root), "writer open");
+        let mut writer = must_ok(
+            Driven::with(sim, Path::new("/sim"), reached_cfg(6, &root), &root),
+            "writer open",
+        );
         must_ok(writer.put(record(457_200), Namespace::LOCAL, TAG, &value(457_200)), "writer put");
         writer.release_lease();
         must_ok(writer.commit_with(&[]), "unscanned commit");
         writer.into_driver()
     };
     for (id, _) in reader.segments() {
-        assert!(sim.exists(&reader.segment_file(id)), "unscanned commit unlinked reader segment {id:016x}");
+        assert!(
+            sim.exists(&reader.segment_file(id)),
+            "unscanned commit unlinked reader segment {id:016x}"
+        );
     }
 
     // A scan that missed the reader predates the retirement. A fresh scan sees the reader.
@@ -2987,7 +3543,10 @@ fn unscanned_commit_and_gc_with_live_session_preserve_lazy_snapshot_until_releas
         assert_eq!(stale.retired_ready, 0, "a scan must never authorize later retirements");
         gc.set_external_reader_since(Some(reader_opened_ns), sim.wall_ns());
         let plan = must_ok(gc.plan_gc(sim.wall_ns()), "plan while pinned");
-        assert_eq!(plan.retired_ready, 0, "external session lease must keep retired_ready == 0 past GRACE_NS");
+        assert_eq!(
+            plan.retired_ready, 0,
+            "external session lease must keep retired_ready == 0 past GRACE_NS"
+        );
         let mut removed_pinned = 0u32;
         for _ in 0..2u32 {
             if !gc.compact(&mut ge) {
@@ -2998,13 +3557,19 @@ fn unscanned_commit_and_gc_with_live_session_preserve_lazy_snapshot_until_releas
                 removed_pinned += s.removed;
             }
         }
-        assert_eq!(removed_pinned, 0, "external session lease must prevent unlinking retired segments");
+        assert_eq!(
+            removed_pinned, 0,
+            "external session lease must prevent unlinking retired segments"
+        );
     }
 
     // 5. The pinned lazy reader maps and reads its original segment cleanly past `GRACE_NS`.
     let target = record(457_100);
     let found = loop {
-        match must_ok(reader.find_read(&target, sim.wall_ns(), &mut re), "pinned lazy read past GRACE_NS must succeed") {
+        match must_ok(
+            reader.find_read(&target, sim.wall_ns(), &mut re),
+            "pinned lazy read past GRACE_NS must succeed",
+        ) {
             Probe::Hit(hit) => break Some(hit),
             Probe::Absent => break None,
             Probe::Map => settle(&mut sim, &mut reader, &mut re),
@@ -3024,7 +3589,11 @@ fn unscanned_commit_and_gc_with_live_session_preserve_lazy_snapshot_until_releas
         settle(&mut sim, &mut gc, &mut ge);
         gc.set_external_reader_since(None, sim.wall_ns());
         let plan = must_ok(gc.plan_gc(sim.wall_ns()), "plan after release");
-        assert!(plan.retired_ready >= 5, "dropping external session lease must expose retired segments (got {})", plan.retired_ready);
+        assert!(
+            plan.retired_ready >= 5,
+            "dropping external session lease must expose retired segments (got {})",
+            plan.retired_ready
+        );
         let mut removed_after = 0u32;
         for _ in 0..2u32 {
             if !gc.compact(&mut ge) {
@@ -3035,7 +3604,10 @@ fn unscanned_commit_and_gc_with_live_session_preserve_lazy_snapshot_until_releas
                 removed_after += s.removed;
             }
         }
-        assert!(removed_after >= 5, "GC must unlink retired segments once external session lease drops (got {removed_after})");
+        assert!(
+            removed_after >= 5,
+            "GC must unlink retired segments once external session lease drops (got {removed_after})"
+        );
     }
 }
 
@@ -3064,10 +3636,18 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
         let mut other_keys = Vec::with_capacity(OTHER_KEYS as usize);
         let mut ws_indexes = Vec::with_capacity(LEAF_SEGS as usize);
 
-// 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
+        // 1. Seed 150 unmerged segments under `Liveness::Reached` (148 leaf segments + 1 sibling
         //    `other.reach` indexed root segment + 1 `ws.reach` indexed root segment).
         let sim = {
-            let mut w = must_ok(Driven::with(Sim::new(501, Faults::default()), Path::new("/sim"), reached_cfg(1, &root), &root), "seed open");
+            let mut w = must_ok(
+                Driven::with(
+                    Sim::new(501, Faults::default()),
+                    Path::new("/sim"),
+                    reached_cfg(1, &root),
+                    &root,
+                ),
+                "seed open",
+            );
             for i in 0..LEAF_SEGS {
                 let n = 500_000 + i;
                 let k = record(n);
@@ -3083,18 +3663,32 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
                 other_indexes.push(must_ok(w.index(&[k]), "seed other index"));
                 other_keys.push((n, k));
             }
-            must_ok(w.root_through("other.reach", other_indexes.as_slice(), ROOT_LIFE_NS), "seed other root");
+            must_ok(
+                w.root_through("other.reach", other_indexes.as_slice(), ROOT_LIFE_NS),
+                "seed other root",
+            );
             must_ok(w.commit_with(&[]), "seed other commit");
 
             for &(_, k) in leaf_keys.iter() {
                 ws_indexes.push(must_ok(w.index(&[k]), "seed ws index"));
             }
-            must_ok(w.root_through("ws.reach", ws_indexes.as_slice(), ROOT_LIFE_NS), "seed ws root");
+            must_ok(
+                w.root_through("ws.reach", ws_indexes.as_slice(), ROOT_LIFE_NS),
+                "seed ws root",
+            );
             w.release_lease();
             must_ok(w.commit_with(&[]), "seed ws commit");
 
-            assert_eq!(w.core().segments().len(), 150, "expected 150 unmerged segments (> AUTO_TIER_MERGE_FG)");
-            assert_eq!(w.core().put_path().merged_bytes, 0, "150 foreground commits must never synchronously tier-merge");
+            assert_eq!(
+                w.core().segments().len(),
+                150,
+                "expected 150 unmerged segments (> AUTO_TIER_MERGE_FG)"
+            );
+            assert_eq!(
+                w.core().put_path().merged_bytes,
+                0,
+                "150 foreground commits must never synchronously tier-merge"
+            );
             let now = w.driver().wall_ns();
             assert!(w.needs_bg_gc(now), "150 open segments must wake detached background GC");
             w.into_driver()
@@ -3107,21 +3701,46 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
         let fresh_n = 520_001u32;
         let fresh_k = record(fresh_n);
         let sim = {
-            let mut w2 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "lazy reopen");
+            let mut w2 = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root),
+                "lazy reopen",
+            );
             assert_eq!(w2.mapped_of_named(), (0, 150), "lazy reopen must map 0 of 150 segments");
-            assert!(w2.has_unmapped_or_unsealed_segments(), "lazy reopen with unmapped/unsealed segments must not take &Serial");
+            assert!(
+                w2.has_unmapped_or_unsealed_segments(),
+                "lazy reopen with unmapped/unsealed segments must not take &Serial"
+            );
 
             must_ok(w2.put(fresh_k, Namespace::LOCAL, TAG, &value(fresh_n)), "inc put");
-            let idx_new = must_ok(w2.index(&[leaf_keys[0].1, fresh_k, leaf_keys[42].1]), "inc index");
+            let idx_new =
+                must_ok(w2.index(&[leaf_keys[0].1, fresh_k, leaf_keys[42].1]), "inc index");
             ws_indexes[0] = idx_new;
-            must_ok(w2.root_through("ws.reach", ws_indexes.as_slice(), ROOT_LIFE_NS), "inc root_through");
+            must_ok(
+                w2.root_through("ws.reach", ws_indexes.as_slice(), ROOT_LIFE_NS),
+                "inc root_through",
+            );
             w2.release_lease();
             let par = ShuffledPar::from_seed(8, 0x5150);
             let inc = must_ok(w2.commit_with_par(&[], &par), "inc commit");
-            assert_eq!(inc.segments.len(), 1, "incremental commit writes only its own delta segment");
-            assert_eq!(w2.core().put_path().merged_bytes, 0, "foreground commit over 150 segments must have merged_bytes == 0");
-            assert!(!w2.core().whole(), "CommitRootMap must resolve via Ribbon sidecars without NeedAll / map_all_par");
-            assert_eq!(w2.unsettled_root_maps(), 0, "targeted commit-root map must settle within bounded rounds");
+            assert_eq!(
+                inc.segments.len(),
+                1,
+                "incremental commit writes only its own delta segment"
+            );
+            assert_eq!(
+                w2.core().put_path().merged_bytes,
+                0,
+                "foreground commit over 150 segments must have merged_bytes == 0"
+            );
+            assert!(
+                !w2.core().whole(),
+                "CommitRootMap must resolve via Ribbon sidecars without NeedAll / map_all_par"
+            );
+            assert_eq!(
+                w2.unsettled_root_maps(),
+                0,
+                "targeted commit-root map must settle within bounded rounds"
+            );
             let (mapped_after, named_after) = w2.mapped_of_named();
             assert_eq!(named_after, 151);
             // True-positive mapped segments = 3 (seg 149 prior root+indexes, seg 42 reused leaf,
@@ -3139,7 +3758,10 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
         // 3. Explicit background GC compacts all 151 segments with parallel `StreamHasher` hashing and
         //    preserves 100% reachability across every `TagReach::Indexes` root.
         let sim = {
-            let mut gc = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(3, &root), &root), "gc open");
+            let mut gc = must_ok(
+                Driven::with(sim, Path::new("/sim"), reached_cfg(3, &root), &root),
+                "gc open",
+            );
             let par = ShuffledPar::from_seed(8, 0xCAFE);
             let _ = must_ok(gc.compact_foreground_par(64, &par), "parallel bg gc compact");
             for _ in 0..2u8 {
@@ -3147,19 +3769,38 @@ fn foreground_commit_is_constant_work_over_150_segment_indexed_store_and_bg_gc_c
                     break;
                 }
             }
-            assert!(gc.core().put_path().merged_bytes > 0, "explicit GC must merge tiered segments");
-            assert!(gc.core().segments().len() <= 8, "explicit GC must compact 151 segments down (got {})", gc.core().segments().len());
+            assert!(
+                gc.core().put_path().merged_bytes > 0,
+                "explicit GC must merge tiered segments"
+            );
+            assert!(
+                gc.core().segments().len() <= 8,
+                "explicit GC must compact 151 segments down (got {})",
+                gc.core().segments().len()
+            );
             gc.into_driver()
         };
 
         // 4. Reopen and scrub: every single record across `ws.reach` and `other.reach` survives intact.
-        let mut verify = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(4, &root), &root), "verify open");
-        assert!(must_ok(verify.scrub(), "scrub").is_empty(), "scrub after parallel GC compaction must find zero corruption");
+        let mut verify = must_ok(
+            Driven::with(sim, Path::new("/sim"), reached_cfg(4, &root), &root),
+            "verify open",
+        );
+        assert!(
+            must_ok(verify.scrub(), "scrub").is_empty(),
+            "scrub after parallel GC compaction must find zero corruption"
+        );
         for &(n, k) in leaf_keys.iter().chain(other_keys.iter()) {
-            let got = must_some(must_ok(verify.get(&k), "verify get"), "every indexed root key must survive GC compaction");
+            let got = must_some(
+                must_ok(verify.get(&k), "verify get"),
+                "every indexed root key must survive GC compaction",
+            );
             assert_eq!(verify.got(got).bytes, value(n).as_slice(), "byte mismatch for key {n}");
         }
-        let got_fresh = must_some(must_ok(verify.get(&fresh_k), "verify fresh"), "fresh incremental key must survive GC compaction");
+        let got_fresh = must_some(
+            must_ok(verify.get(&fresh_k), "verify fresh"),
+            "fresh incremental key must survive GC compaction",
+        );
         assert_eq!(verify.got(got_fresh).bytes, value(fresh_n).as_slice());
     }
 }
@@ -3196,7 +3837,8 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
             let split1 = len.min(128);
             let split2 = len.saturating_sub(16).max(split1);
             let mid = split1 + (split2 - split1) / 3;
-            let parts: [&[u8]; 4] = [&data[..split1], &data[split1..mid], &data[mid..split2], &data[split2..]];
+            let parts: [&[u8]; 4] =
+                [&data[..split1], &data[split1..mid], &data[mid..split2], &data[split2..]];
             let got_serial = stream_hasher_digest_par(domain, &parts, &Serial, &root);
             let got_par = stream_hasher_digest_par(domain, &parts, &par, &root);
             assert_eq!(got_serial, expected, "serial StreamHasher mismatch at len={len}");
@@ -3223,7 +3865,10 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
             for s in 0..6u32 {
                 let tag_byte = must_ok(u8::try_from(s), "six segments");
                 big[0] = tag_byte;
-                must_ok(w.put(record(600_000 + s), Namespace::LOCAL, TAG, big.as_slice()), "put big");
+                must_ok(
+                    w.put(record(600_000 + s), Namespace::LOCAL, TAG, big.as_slice()),
+                    "put big",
+                );
                 must_ok(w.commit_with(&[]), "commit big");
             }
             if use_par {
@@ -3232,7 +3877,10 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
             } else {
                 let _ = must_ok(w.compact_foreground_par(8, &Serial), "serial compact");
             }
-            assert!(must_ok(w.scrub(), "scrub").is_empty(), "scrub must pass after streamed compaction");
+            assert!(
+                must_ok(w.scrub(), "scrub").is_empty(),
+                "scrub must pass after streamed compaction"
+            );
             let rows = w.core().named_rows();
             assert_eq!(rows.len(), 1, "6 tier-0 segments (~336 KiB) must merge into 1 segment");
             let merged = (rows[0].id, rows[0].count, rows[0].digest);
@@ -3243,15 +3891,24 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
             c2.boot = 2;
             let mut reopen = must_ok(Driven::with(sim, Path::new("/sim"), c2, &r), "boot 2 reopen");
             must_ok(reopen.map_all_for_maintenance(), "boot 2 full BLAKE3 verify");
-            assert!(reopen.core().checks().full >= 1, "boot 2 reopen must full-hash the unsealed merged segment");
-            assert!(reopen.core().report().lost.is_empty(), "streamed merged segment must pass full BLAKE3 verification");
+            assert!(
+                reopen.core().checks().full >= 1,
+                "boot 2 reopen must full-hash the unsealed merged segment"
+            );
+            assert!(
+                reopen.core().report().lost.is_empty(),
+                "streamed merged segment must pass full BLAKE3 verification"
+            );
             merged
         }
     };
 
     let serial_seg = run_compact(false);
     let par_seg = run_compact(true);
-    assert_eq!(serial_seg, par_seg, "parallel streamed compaction must produce the exact same segment (id, count, digest) as serial");
+    assert_eq!(
+        serial_seg, par_seg,
+        "parallel streamed compaction must produce the exact same segment (id, count, digest) as serial"
+    );
 }
 
 /// Regression + causal Rule-23 test for the live `~/.blaze/store/f7s4` P0 compaction bug:
@@ -3267,8 +3924,8 @@ fn stream_hasher_and_parallel_compact_match_serial_bit_for_bit() {
 ///    merging (`merged_bytes > 0`).
 #[test]
 fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification() {
-    use blaze_keyed::store::SEGMENT_MOST;
     use super::core::{ROOT_LIFE_NS, SEGMENTS_MOST, TIER_FLOOR_BYTES, TierPlant, TierRow, Tiers};
+    use blaze_keyed::store::SEGMENT_MOST;
 
     let root = test_root();
     {
@@ -3282,7 +3939,8 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
         }
 
         // Planted control: pre-fix `TierPlant::UnboundedSlice` merges >3 GiB in ONE slice!
-        let planted_tiers = Tiers::capped(TIER_FLOOR_BYTES, SEGMENT_MOST, TierPlant::UnboundedSlice);
+        let planted_tiers =
+            Tiers::capped(TIER_FLOOR_BYTES, SEGMENT_MOST, TierPlant::UnboundedSlice);
         let planted_first = planted_tiers.merge(rows.as_slice(), &root);
         assert!(
             planted_first.out_len > 3 << 30,
@@ -3302,7 +3960,8 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
             if m.rows.is_empty() {
                 break;
             }
-            let max_in_tier = m.rows.iter().map(|&idx| tiers.tier(rows[idx].len)).max().unwrap_or(0);
+            let max_in_tier =
+                m.rows.iter().map(|&idx| tiers.tier(rows[idx].len)).max().unwrap_or(0);
             let bound = tiers.slice_cap(max_in_tier);
             assert!(
                 m.out_len <= bound,
@@ -3379,7 +4038,10 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
     };
     let fg_key = record(799_999);
     let sim = {
-        let mut w2 = must_ok(Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root), "fg reopen");
+        let mut w2 = must_ok(
+            Driven::with(sim, Path::new("/sim"), reached_cfg(2, &root), &root),
+            "fg reopen",
+        );
         must_ok(w2.put(fg_key, Namespace::LOCAL, TAG, &value(799_999)), "fg put");
         must_ok(w2.root_for("fg.check", &[fg_key], ROOT_LIFE_NS), "fg root");
         w2.release_lease();
@@ -3396,7 +4058,13 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
 
     // Planted foreground control: `Plant::ForegroundFoldsAtBgThreshold` triggers synchronous merge!
     let mut planted_fg = must_ok(
-        Driven::planted(sim, Path::new("/sim"), reached_cfg(3, &root), &root, Plant::ForegroundFoldsAtBgThreshold),
+        Driven::planted(
+            sim,
+            Path::new("/sim"),
+            reached_cfg(3, &root),
+            &root,
+            Plant::ForegroundFoldsAtBgThreshold,
+        ),
         "planted fg reopen",
     );
     must_ok(planted_fg.put(record(799_998), Namespace::LOCAL, TAG, &value(799_998)), "planted put");
@@ -3421,14 +4089,17 @@ fn bounded_tier_slices_drain_284_segment_backlog_without_multi_gb_amplification(
 ///    and simulated power cuts (`sim.crash()` + boot-2 reopen).
 #[test]
 fn concurrent_lossless_tier_compaction_drains_without_livelock_under_tiny_caps_and_faults() {
-    use std::alloc::Global;
-    use foldhash::fast::FixedState as BuildKeyHasher;
-use hashbrown::HashSet as Set;
-    use core::time::Duration;
+    use super::core::{
+        EffectList, INDEX_CHUNK, MERGE_BUFFER, Plain, ROOT_LIFE_NS, TIER_SEGMENTS_MOST, TierPlant,
+        Tiers, WINDOW,
+    };
+    use crate::instructions::{Effect, Executor};
     use blaze_core::wait::Deadline;
-use crate::instructions::{Executor, Effect};
     use blaze_sim::Config as SimConfig;
-    use super::core::{EffectList, INDEX_CHUNK, MERGE_BUFFER, Plain, ROOT_LIFE_NS, TIER_SEGMENTS_MOST, TierPlant, Tiers, WINDOW};
+    use core::time::Duration;
+    use foldhash::fast::FixedState as BuildKeyHasher;
+    use hashbrown::HashSet as Set;
+    use std::alloc::Global;
 
     const TINY_FLOOR: u64 = 512;
     const TINY_CAP: u64 = 32 << 10;
@@ -3441,10 +4112,7 @@ use crate::instructions::{Executor, Effect};
     }
 
     // If the output reused a candidate id, bound the slice by the largest open tier.
-    fn max_input_tier(
-        before: &[(u64, u64, bool)],
-        after: &Set<u64, BuildKeyHasher>,
-    ) -> usize {
+    fn max_input_tier(before: &[(u64, u64, bool)], after: &Set<u64, BuildKeyHasher>) -> usize {
         let mut removed = None;
         let mut open = 0;
         for &(id, len, local) in before {
@@ -3537,7 +4205,7 @@ use crate::instructions::{Executor, Effect};
             let mut durable_keys = Vec::with_capacity(seed_rows + 6);
             let mut committed_roots = Vec::with_capacity(7);
 
-// Seed `WINDOW + extra_segs` aged segments (~payload_len each) so they cross tier
+            // Seed `WINDOW + extra_segs` aged segments (~payload_len each) so they cross tier
             // boundaries under `TINY_TIERS` AND exceed `WINDOW` (the exact condition where pre-fix
             // `Liveness::Reached` switched tiered merges to `SliceMode::Pruned`!).
             for i in 0..total_seed {
@@ -3546,20 +4214,35 @@ use crate::instructions::{Executor, Effect};
                 let id = 810_000 + i;
                 let k = record(id);
                 let row = payloads.len();
-                payloads.push((0..payload_len).map(|b| {
-                    must_ok(u8::try_from((id as usize).wrapping_mul(31).wrapping_add(b) & 0xff), "masked to one byte")
-                }).collect());
-                w.put(k, Namespace::LOCAL, TAG, &payloads[row]).map_err(|e| format!("seed put: {e}"))?;
+                payloads.push(
+                    (0..payload_len)
+                        .map(|b| {
+                            must_ok(
+                                u8::try_from((id as usize).wrapping_mul(31).wrapping_add(b) & 0xff),
+                                "masked to one byte",
+                            )
+                        })
+                        .collect(),
+                );
+                w.put(k, Namespace::LOCAL, TAG, &payloads[row])
+                    .map_err(|e| format!("seed put: {e}"))?;
                 if i == 0 {
-                    w.root_for("keep.0", &[k], ROOT_LIFE_NS).map_err(|e| format!("root keep.0: {e}"))?;
+                    w.root_for("keep.0", &[k], ROOT_LIFE_NS)
+                        .map_err(|e| format!("root keep.0: {e}"))?;
                     committed_roots.push("keep.0".to_owned());
                 }
                 w.release_lease();
                 let mut fx = EffectList::new();
                 w.commit(&[], sim.wall_ns(), &mut fx).map_err(|e| format!("seed commit: {e}"))?;
                 settle(&mut sim, &mut w, &mut fx)?;
-                w.take_committed().ok_or("missing committed")?.map_err(|e| format!("commit err: {e}"))?;
-                assert_eq!(w.put_path().merged_bytes, 0, "foreground seed commit must have merged_bytes == 0");
+                w.take_committed()
+                    .ok_or("missing committed")?
+                    .map_err(|e| format!("commit err: {e}"))?;
+                assert_eq!(
+                    w.put_path().merged_bytes,
+                    0,
+                    "foreground seed commit must have merged_bytes == 0"
+                );
                 durable_keys.push((id, k, row));
             }
 
@@ -3651,21 +4334,34 @@ use crate::instructions::{Executor, Effect};
                     let fg_id = 850_000 + round;
                     let fg_k = record(fg_id);
                     let row = payloads.len();
-                    payloads.push((0..128usize).map(|b| {
-                        must_ok(u8::try_from((fg_id as usize).wrapping_mul(17).wrapping_add(b) & 0xff), "masked to one byte")
-                    }).collect());
-                    fg.put(fg_k, Namespace::LOCAL, TAG, &payloads[row]).map_err(|e| format!("fg put: {e}"))?;
+                    payloads.push(
+                        (0..128usize)
+                            .map(|b| {
+                                must_ok(
+                                    u8::try_from(
+                                        (fg_id as usize).wrapping_mul(17).wrapping_add(b) & 0xff,
+                                    ),
+                                    "masked to one byte",
+                                )
+                            })
+                            .collect(),
+                    );
+                    fg.put(fg_k, Namespace::LOCAL, TAG, &payloads[row])
+                        .map_err(|e| format!("fg put: {e}"))?;
                     if touch_only_no_new_root {
                         // Re-publish keep.0 with the same key plus a new one, bumping seg0.touched.
-                        fg.root_for("keep.0", &[reused_k, fg_k], ROOT_LIFE_NS).map_err(|e| format!("fg root keep.0: {e}"))?;
+                        fg.root_for("keep.0", &[reused_k, fg_k], ROOT_LIFE_NS)
+                            .map_err(|e| format!("fg root keep.0: {e}"))?;
                     } else {
                         let root_name = format!("fg.live.{round}");
-                        fg.root_for(&root_name, &[fg_k, reused_k], ROOT_LIFE_NS).map_err(|e| format!("fg root: {e}"))?;
+                        fg.root_for(&root_name, &[fg_k, reused_k], ROOT_LIFE_NS)
+                            .map_err(|e| format!("fg root: {e}"))?;
                         committed_roots.push(root_name);
                     }
                     fg.release_lease();
                     let mut fg_fx = EffectList::new();
-                    fg.commit(&[], sim.wall_ns(), &mut fg_fx).map_err(|e| format!("fg commit: {e}"))?;
+                    fg.commit(&[], sim.wall_ns(), &mut fg_fx)
+                        .map_err(|e| format!("fg commit: {e}"))?;
                     settle(&mut sim, &mut fg, &mut fg_fx)?;
                     fg.take_committed().ok_or("fg missing")?.map_err(|e| format!("fg err: {e}"))?;
                     fg_merged_bytes = fg_merged_bytes.saturating_add(fg.put_path().merged_bytes);
@@ -3694,12 +4390,19 @@ use crate::instructions::{Executor, Effect};
                         let after = local_ids(after_rows);
                         // If `seg0` was replaced by this lossless merge after being touched concurrently,
                         // verify the replacement segment inherited `touched >= seg0_touched_after`!
-                        if let Some((_, bumped_touched)) = touched_seg_after
-                            .filter(|&(seg0_id, _)| !after.contains(&seg0_id))
+                        if let Some((_, bumped_touched)) =
+                            touched_seg_after.filter(|&(seg0_id, _)| !after.contains(&seg0_id))
                         {
                             touched_candidate = true;
-                            let mut before = Set::with_capacity_and_hasher(before_segs.len(), BuildKeyHasher::default());
-                            before.extend(before_segs.iter().filter_map(|&(id, _, local)| local.then_some(id)));
+                            let mut before = Set::with_capacity_and_hasher(
+                                before_segs.len(),
+                                BuildKeyHasher::default(),
+                            );
+                            before.extend(
+                                before_segs
+                                    .iter()
+                                    .filter_map(|&(id, _, local)| local.then_some(id)),
+                            );
                             let max_new_touched = after_rows
                                 .iter()
                                 .filter(|r| r.local && !before.contains(&r.id))
@@ -3773,18 +4476,27 @@ use crate::instructions::{Executor, Effect};
             next_nonce += 1;
             let reader = open_tiny(&mut sim, next_nonce, boot, Plant::None, do_crash, &root)?;
             if !reader.report().lost.is_empty() {
-                return Err(format!("reader lost segments after recovery: {:?}", reader.report().lost));
+                return Err(format!(
+                    "reader lost segments after recovery: {:?}",
+                    reader.report().lost
+                ));
             }
             for name in committed_roots.iter() {
                 if reader.root_named(name.as_str()).is_none() {
-                    return Err(format!("committed root {name} missing after concurrent compaction/crash"));
+                    return Err(format!(
+                        "committed root {name} missing after concurrent compaction/crash"
+                    ));
                 }
             }
             for &(id, k, row) in durable_keys.iter() {
                 if id == 810_000 || id >= 850_000 {
-                    let got = reader.get(&k).ok_or_else(|| format!("rooted record {id} missing after concurrent compaction/crash"))?;
+                    let got = reader.get(&k).ok_or_else(|| {
+                        format!("rooted record {id} missing after concurrent compaction/crash")
+                    })?;
                     if got.bytes != payloads[row].as_slice() {
-                        return Err(format!("rooted record {id} corrupted after concurrent compaction/crash"));
+                        return Err(format!(
+                            "rooted record {id} corrupted after concurrent compaction/crash"
+                        ));
                     }
                 }
             }
@@ -3795,8 +4507,12 @@ use crate::instructions::{Executor, Effect};
                         open_counts[TINY_TIERS.tier(seg.file_len())] += 1;
                     }
                 }
-                if let Some((t, c)) = open_counts.iter().copied().enumerate().find(|&(_, c)| c > TIER_SEGMENTS_MOST) {
-                    return Err(format!("tier {t} still holds {c} open segments > K={TIER_SEGMENTS_MOST} after drain: {open_counts:?}"));
+                if let Some((t, c)) =
+                    open_counts.iter().copied().enumerate().find(|&(_, c)| c > TIER_SEGMENTS_MOST)
+                {
+                    return Err(format!(
+                        "tier {t} still holds {c} open segments > K={TIER_SEGMENTS_MOST} after drain: {open_counts:?}"
+                    ));
                 }
             }
             Ok(ScenarioOutcome {
@@ -3819,10 +4535,24 @@ use crate::instructions::{Executor, Effect};
         let do_crash = tape.coin("crash mid compaction");
         let do_sync_fault = tape.coin("sync fault mid compaction");
         let touch_only = tape.coin("touch existing root only");
-        let out = run_scenario(seed, payload_len, extra_segs, do_crash, do_sync_fault, touch_only, Plant::None)
-            .unwrap_or_else(|why| panic!("seed {seed}: {why}"));
-        assert_eq!(out.fg_merged_bytes, 0, "seed {seed}: foreground commits must never merge bytes");
-        assert!(out.tier_slices > 0, "seed {seed}: expected at least one lossless tiered merge slice to land");
+        let out = run_scenario(
+            seed,
+            payload_len,
+            extra_segs,
+            do_crash,
+            do_sync_fault,
+            touch_only,
+            Plant::None,
+        )
+        .unwrap_or_else(|why| panic!("seed {seed}: {why}"));
+        assert_eq!(
+            out.fg_merged_bytes, 0,
+            "seed {seed}: foreground commits must never merge bytes"
+        );
+        assert!(
+            out.tier_slices > 0,
+            "seed {seed}: expected at least one lossless tiered merge slice to land"
+        );
         assert_eq!(
             out.tier_aborts, 0,
             "seed {seed}: lossless tiered merge must never livelock/abort on concurrent root commits or .touched bumps"
@@ -3838,5 +4568,4 @@ use crate::instructions::{Executor, Effect};
             tape.reached("sync_fault_recovered");
         }
     });
-
 }

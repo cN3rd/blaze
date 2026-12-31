@@ -1,17 +1,23 @@
 //! Small biased capacities and named reach points used in storage simulations.
 
+use crate::tape::{Int, SIGN, Tape};
 use core::fmt::Debug;
-use crate::tape::{Int, Tape, SIGN};
 
 pub trait Limits: Copy + Debug {
     const SHIPPED: Self;
     fn draw(tape: &Tape) -> Self;
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PointId { path: &'static str }
+pub struct PointId {
+    path: &'static str,
+}
 impl PointId {
-    pub const fn from_points_macro(path: &'static str) -> Self { Self { path } }
-    pub const fn path(self) -> &'static str { self.path }
+    pub const fn from_points_macro(path: &'static str) -> Self {
+        Self { path }
+    }
+    pub const fn path(self) -> &'static str {
+        self.path
+    }
 }
 pub trait Point: Copy + Eq + Debug + 'static {
     const ALL: &'static [Self];
@@ -53,7 +59,11 @@ pub(crate) fn limit_of_kind(kind: u64, min: u128, max: u128) -> Option<u128> {
     }
 }
 pub(crate) const TINY_CAP_KINDS: u64 = 16;
-pub(crate) enum TinyCapChoice { Fixed(u128), LogScale, Uniform }
+pub(crate) enum TinyCapChoice {
+    Fixed(u128),
+    LogScale,
+    Uniform,
+}
 pub(crate) fn tiny_cap_of_kind<T: Int>(kind: u64, min: u128, max: u128) -> TinyCapChoice {
     match kind {
         0..=4 => TinyCapChoice::Fixed(min),
@@ -80,12 +90,19 @@ pub struct SimLimits {
     pub cache_slots: usize,
 }
 impl SimLimits {
-    pub const HOSTILE_MIN: Self = Self { segment_bytes: 64, max_segments: 1, batch_items: 1, cache_slots: 1 };
-    pub const HOSTILE_MAX: Self = Self { segment_bytes: 4096, max_segments: 4, batch_items: 4, cache_slots: 4 };
+    pub const HOSTILE_MIN: Self =
+        Self { segment_bytes: 64, max_segments: 1, batch_items: 1, cache_slots: 1 };
+    pub const HOSTILE_MAX: Self =
+        Self { segment_bytes: 4096, max_segments: 4, batch_items: 4, cache_slots: 4 };
     pub const SHIPPED: Self = Self {
-        segment_bytes: 4 * 1024 * 1024 * 1024, max_segments: 64, batch_items: 1024, cache_slots: 4096,
+        segment_bytes: 4 * 1024 * 1024 * 1024,
+        max_segments: 64,
+        batch_items: 1024,
+        cache_slots: 4096,
     };
-    pub fn draw_hostile(tape: &Tape) -> Self { Self::draw_between(tape, Self::HOSTILE_MIN, Self::HOSTILE_MAX) }
+    pub fn draw_hostile(tape: &Tape) -> Self {
+        Self::draw_between(tape, Self::HOSTILE_MIN, Self::HOSTILE_MAX)
+    }
     pub fn draw_between(tape: &Tape, min: Self, max: Self) -> Self {
         Self {
             segment_bytes: tape.tiny_cap(min.segment_bytes, max.segment_bytes, "segment bytes"),
@@ -99,14 +116,26 @@ impl Limits for SimLimits {
     const SHIPPED: Self = SimLimits::SHIPPED;
     fn draw(tape: &Tape) -> Self {
         Self {
-            segment_bytes: tape.tiny_cap_or_shipped(Self::SHIPPED.segment_bytes, 64, 4096, "segment bytes").unwrap(),
-            max_segments: tape.tiny_cap_or_shipped(Self::SHIPPED.max_segments, 1, 4, "max segments").unwrap(),
-            batch_items: tape.tiny_cap_or_shipped(Self::SHIPPED.batch_items, 1, 4, "batch items").unwrap(),
-            cache_slots: tape.tiny_cap_or_shipped(Self::SHIPPED.cache_slots, 1, 4, "cache slots").unwrap(),
+            segment_bytes: tape
+                .tiny_cap_or_shipped(Self::SHIPPED.segment_bytes, 64, 4096, "segment bytes")
+                .unwrap(),
+            max_segments: tape
+                .tiny_cap_or_shipped(Self::SHIPPED.max_segments, 1, 4, "max segments")
+                .unwrap(),
+            batch_items: tape
+                .tiny_cap_or_shipped(Self::SHIPPED.batch_items, 1, 4, "batch items")
+                .unwrap(),
+            cache_slots: tape
+                .tiny_cap_or_shipped(Self::SHIPPED.cache_slots, 1, 4, "cache slots")
+                .unwrap(),
         }
     }
 }
-pub(crate) struct CapRange<T> { shipped: T, min: T, max: T }
+pub(crate) struct CapRange<T> {
+    shipped: T,
+    min: T,
+    max: T,
+}
 impl<T: Int> CapRange<T> {
     pub(crate) fn new(shipped: T, min: T, max: T) -> Option<Self> {
         (min.to_ordered() <= max.to_ordered() && max.to_ordered() <= shipped.to_ordered())
@@ -115,6 +144,8 @@ impl<T: Int> CapRange<T> {
     pub(crate) fn draw(self, tape: &Tape, label: &'static str) -> T {
         if self.min.to_ordered() == self.shipped.to_ordered() || tape.below(8, label) == 7 {
             self.shipped
-        } else { tape.tiny_cap(self.min, self.max, label) }
+        } else {
+            tape.tiny_cap(self.min, self.max, label)
+        }
     }
 }

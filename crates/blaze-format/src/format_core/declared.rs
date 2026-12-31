@@ -35,11 +35,13 @@
 //! which is identity, not soundness: a wrong one refuses buffers, it never misreads one.
 
 use core::any::TypeId;
-use core::mem::{align_of, size_of};
 use core::mem::type_info::{self, TypeKind};
+use core::mem::{align_of, size_of};
 
-use crate::format_core::{ColumnError, FormatError, Record, SchemaHash, WordTables, check_field, check_field_shallow,
-field_columns, raw,};
+use crate::format_core::{
+    ColumnError, FormatError, Record, SchemaHash, WordTables, check_field, check_field_shallow,
+    field_columns, raw,
+};
 
 /// A record declared in safe code: its schema, and its layout, which the format checks against
 /// the type itself (the module's comment says how). [`crate::record!`] implements it; so may a
@@ -167,7 +169,9 @@ pub unsafe trait Layout<S>: sealed::Sealed<S> {
     fn check(bytes: &[u8], buffer: &[u8]) -> Result<(), FormatError>;
     fn check_shallow(bytes: &[u8], buffer: &[u8]) -> Result<(), FormatError>;
     fn columns<O: WordTables + ?Sized>(
-        bytes: &[u8], buffer: &[u8], out: &mut O,
+        bytes: &[u8],
+        buffer: &[u8],
+        out: &mut O,
     ) -> Result<(), ColumnError>;
 }
 
@@ -194,7 +198,9 @@ pub unsafe trait FieldList<S>: sealed::List<S> {
     fn check(record: &[u8], buffer: &[u8]) -> Result<(), FormatError>;
     fn check_shallow(record: &[u8], buffer: &[u8]) -> Result<(), FormatError>;
     fn columns<O: WordTables + ?Sized>(
-        record: &[u8], buffer: &[u8], out: &mut O,
+        record: &[u8],
+        buffer: &[u8],
+        out: &mut O,
     ) -> Result<(), ColumnError>;
 }
 
@@ -288,7 +294,9 @@ unsafe impl<S: 'static, F: Record, R: FieldList<S>> FieldList<S> for (F, R) {
     }
     #[inline]
     fn columns<O: WordTables + ?Sized>(
-        record: &[u8], buffer: &[u8], out: &mut O,
+        record: &[u8],
+        buffer: &[u8],
+        out: &mut O,
     ) -> Result<(), ColumnError> {
         if !<Self as FieldList<S>>::COLUMNS {
             return Ok(());
@@ -339,7 +347,9 @@ unsafe impl<S: 'static, L: FieldList<S>> Layout<S> for Fields<L> {
     }
     #[inline]
     fn columns<O: WordTables + ?Sized>(
-        bytes: &[u8], buffer: &[u8], out: &mut O,
+        bytes: &[u8],
+        buffer: &[u8],
+        out: &mut O,
     ) -> Result<(), ColumnError> {
         L::columns(bytes, buffer, out)
     }
@@ -442,7 +452,9 @@ unsafe impl<T: Declared> Record for T {
 
     #[inline]
     fn columns<O: WordTables + ?Sized>(
-        bytes: &[u8], buffer: &[u8], out: &mut O,
+        bytes: &[u8],
+        buffer: &[u8],
+        out: &mut O,
     ) -> Result<(), ColumnError> {
         if !<T as Record>::COLUMNS {
             return Ok(());

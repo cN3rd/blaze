@@ -37,10 +37,11 @@ pub mod prelude {
 }
 ";
 
-
-
-
-const RUST: Implicit = Implicit { std: StdIs::Rust, prelude: Prelude::Rust(edition::Edition::Edition2021), proc_macro: false };
+const RUST: Implicit = Implicit {
+    std: StdIs::Rust,
+    prelude: Prelude::Rust(edition::Edition::Edition2021),
+    proc_macro: false,
+};
 
 fn input(name: &'static str, root: &'static str, implicit: Implicit) -> CrateInput<'static> {
     CrateInput {
@@ -75,15 +76,22 @@ fn root_without_implicit_preludes_can_still_use_absolute_paths() {
     let bump = crate::tests::retained();
     let inputs = [input("core", "/core/lib.rs", RUST), input("isolated", "/isolated/lib.rs", RUST)];
     let sys = Sysroot { core: Some(CrateId(0)), ..Sysroot::default() };
-    let (solved, _) = resolve_by_records(&inputs, sys, &ISOLATED, &Serial, &Ready::serial(WAIT), bump)
-        .unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) =
+        resolve_by_records(&inputs, sys, &ISOLATED, &Serial, &Ready::serial(WAIT), bump)
+            .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
     let fresh = Names::of_crates(&inputs, sys, &all).unwrap_or_else(|e| panic!("names: {e:?}"));
     let root = fresh.root(1);
     let bare = Written { kind: PathKind::Plain, segments: &["core"] };
     let absolute = Written { kind: PathKind::Abs, ..bare };
-    assert!(matches!(path(&fresh, root, Namespace::Types, bare), Err(crate::names::PathError { why: crate::names::Why::NotFound, .. })));
-    assert_eq!(path(&fresh, root, Namespace::Types, absolute).map(|r| r.def.key), Ok(fresh.root(0)));
+    assert!(matches!(
+        path(&fresh, root, Namespace::Types, bare),
+        Err(crate::names::PathError { why: crate::names::Why::NotFound, .. })
+    ));
+    assert_eq!(
+        path(&fresh, root, Namespace::Types, absolute).map(|r| r.def.key),
+        Ok(fresh.root(0))
+    );
 }
 
 const EXT: &str = "#![no_core]
@@ -104,10 +112,22 @@ static EXT_TEXTS: Texts = Texts(&[&[("/ext/lib.rs", EXT)]]);
 fn a_macro_written_root_extern_crate_is_in_the_records_extern_prelude() {
     let bump = crate::tests::retained();
     let inputs = [input("ext", "/ext/lib.rs", RUST)];
-    let (solved, _) = resolve_by_records(&inputs, Sysroot::default(), &EXT_TEXTS, &Serial, &Ready::serial(WAIT), bump).unwrap_or_else(|e| panic!("solve: {e:?}"));
+    let (solved, _) = resolve_by_records(
+        &inputs,
+        Sysroot::default(),
+        &EXT_TEXTS,
+        &Serial,
+        &Ready::serial(WAIT),
+        bump,
+    )
+    .unwrap_or_else(|e| panic!("solve: {e:?}"));
     let all: Vec<&'static CrateNames<'static>> = solved.iter().map(|s| s.names).collect();
-    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all).unwrap_or_else(|e| panic!("names: {e:?}"));
-    let records: Vec<&'static [u8]> = all.iter().map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump)).collect();
+    let fresh = Names::of_crates(&inputs, Sysroot::default(), &all)
+        .unwrap_or_else(|e| panic!("names: {e:?}"));
+    let records: Vec<&'static [u8]> = all
+        .iter()
+        .map(|n| aligned(&encode(n).unwrap_or_else(|e| panic!("encode: {e:?}")), bump))
+        .collect();
     let keys: Vec<CrateItemKey> = all.iter().map(|n| n.key).collect();
     let read = RecordNames::new(&keys, Loaded(records));
     let root: ItemKey = fresh.root(0);
@@ -117,4 +137,3 @@ fn a_macro_written_root_extern_crate_is_in_the_records_extern_prelude() {
     let b = path(&read, root, Namespace::Types, written);
     assert!(a.is_ok() && a == b, "`::here::Tr`: fresh {a:?}, record {b:?}");
 }
-

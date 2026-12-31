@@ -210,7 +210,10 @@ impl<'a> Cause<'a> {
         let of = match *self {
             Cause::Task { error } => error,
             Cause::FrameUsedUp { what, .. } => what,
-            Cause::Refused { why } | Cause::PlanRefused { why } | Cause::NotWhole { why } | Cause::BorrowsRefused { why } => why,
+            Cause::Refused { why }
+            | Cause::PlanRefused { why }
+            | Cause::NotWhole { why }
+            | Cause::BorrowsRefused { why } => why,
             Cause::RefusedCall { call } => call,
             Cause::Panicked | Cause::StretchFilled { .. } | Cause::Silent => "",
         };
@@ -224,7 +227,10 @@ impl<'a> Cause<'a> {
             Cause::Panicked | Cause::Silent => ([Arg::Count(0), Arg::Count(0)], 0),
             Cause::StretchFilled { reserve } => ([Arg::Count(reserve), Arg::Count(0)], 1),
             Cause::FrameUsedUp { what, reserve } => ([Arg::Text(what), Arg::Count(reserve)], 2),
-            Cause::Refused { why } | Cause::PlanRefused { why } | Cause::NotWhole { why } | Cause::BorrowsRefused { why } => ([Arg::Text(why), Arg::Count(0)], 1),
+            Cause::Refused { why }
+            | Cause::PlanRefused { why }
+            | Cause::NotWhole { why }
+            | Cause::BorrowsRefused { why } => ([Arg::Text(why), Arg::Count(0)], 1),
             Cause::RefusedCall { call } => ([Arg::Text(call), Arg::Count(0)], 1),
         }
     }
@@ -235,7 +241,9 @@ impl<'a> Cause<'a> {
             Cause::Task { error } => Cause::Task { error: keep(error) },
             Cause::Panicked => Cause::Panicked,
             Cause::StretchFilled { reserve } => Cause::StretchFilled { reserve },
-            Cause::FrameUsedUp { what, reserve } => Cause::FrameUsedUp { what: keep(what), reserve },
+            Cause::FrameUsedUp { what, reserve } => {
+                Cause::FrameUsedUp { what: keep(what), reserve }
+            }
             Cause::Refused { why } => Cause::Refused { why: keep(why) },
             Cause::PlanRefused { why } => Cause::PlanRefused { why: keep(why) },
             Cause::Silent => Cause::Silent,
@@ -281,7 +289,9 @@ impl fmt::Display for SayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SayError::Words(why) => fmt::Display::fmt(why, f),
-            SayError::Write => f.write_str("blaze_report::finding: the writer refused a finding's words"),
+            SayError::Write => {
+                f.write_str("blaze_report::finding: the writer refused a finding's words")
+            }
         }
     }
 }
@@ -294,12 +304,20 @@ const MOST_ARGS: usize = 8;
 impl<'a> Finding<'a> {
     /// A note of `subject` for `cause`: its rule is the cause's, about the subject whole.
     pub fn of_cause(subject: Subject<'a>, cause: Cause<'a>) -> Finding<'a> {
-        Finding { area: Area::Cli, rule: cause.kind().rule(), subject, at: None, args: &[], cause: Some(cause) }
+        Finding {
+            area: Area::Cli,
+            rule: cause.kind().rule(),
+            subject,
+            at: None,
+            args: &[],
+            cause: Some(cause),
+        }
     }
 
     /// Its rule's row.
     pub fn wording(&self) -> Result<&'static Wording, WordsError> {
-        words::wording(self.area, self.rule).ok_or(WordsError::NoWording { area: self.area, number: self.rule })
+        words::wording(self.area, self.rule)
+            .ok_or(WordsError::NoWording { area: self.area, number: self.rule })
     }
 
     /// What it is to the command: its rule's [`Kind`] column.
@@ -319,9 +337,14 @@ impl<'a> Finding<'a> {
         let mut args = [Arg::Count(0); MOST_ARGS];
         let mut n = 0;
         let (subject, given) = self.subject.args();
-        let (cause, caused) = self.cause.map_or(([Arg::Count(0), Arg::Count(0)], 0), |cause| cause.args());
-        let wrong_count = |given| SayError::Words(WordsError::Arguments { name: row.name, given, takes: row.args });
-        for arg in subject.iter().take(given).chain(cause.iter().take(caused)).chain(self.args.iter()) {
+        let (cause, caused) =
+            self.cause.map_or(([Arg::Count(0), Arg::Count(0)], 0), |cause| cause.args());
+        let wrong_count = |given| {
+            SayError::Words(WordsError::Arguments { name: row.name, given, takes: row.args })
+        };
+        for arg in
+            subject.iter().take(given).chain(cause.iter().take(caused)).chain(self.args.iter())
+        {
             *args.get_mut(n).ok_or_else(|| wrong_count(n + 1))? = *arg;
             n += 1;
         }
@@ -336,9 +359,18 @@ impl<'a> Finding<'a> {
     /// none of them (only a note of a cause is copied so: [`Finding::of_cause`]).
     pub fn map<'b>(self, keep: &mut impl FnMut(&str) -> &'b str) -> Result<Finding<'b>, Unnamed> {
         if !self.args.is_empty() {
-            return Err(Unnamed { what: "a finding with arguments of its own is copied only with them (blaze_report::finding `map`)" });
+            return Err(Unnamed {
+                what: "a finding with arguments of its own is copied only with them (blaze_report::finding `map`)",
+            });
         }
-        Ok(Finding { area: self.area, rule: self.rule, subject: self.subject.map(keep), at: self.at, args: &[], cause: self.cause.map(|cause| cause.map(keep)) })
+        Ok(Finding {
+            area: self.area,
+            rule: self.rule,
+            subject: self.subject.map(keep),
+            at: self.at,
+            args: &[],
+            cause: self.cause.map(|cause| cause.map(keep)),
+        })
     }
 }
 
@@ -351,7 +383,11 @@ pub struct DecodeError {
 
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "a stored finding at byte {}: {} (blaze_report::finding `decode`)", self.at, self.what)
+        write!(
+            f,
+            "a stored finding at byte {}: {} (blaze_report::finding `decode`)",
+            self.at, self.what
+        )
     }
 }
 
@@ -385,7 +421,12 @@ pub fn encode(subject: Subject<'_>, cause: Cause<'_>, put: &mut dyn FnMut(&[u8])
     }
     put(&[cause.kind().codes().0]);
     match cause {
-        Cause::Task { error: words } | Cause::Refused { why: words } | Cause::PlanRefused { why: words } | Cause::NotWhole { why: words } | Cause::BorrowsRefused { why: words } | Cause::RefusedCall { call: words } => text(put, words),
+        Cause::Task { error: words }
+        | Cause::Refused { why: words }
+        | Cause::PlanRefused { why: words }
+        | Cause::NotWhole { why: words }
+        | Cause::BorrowsRefused { why: words }
+        | Cause::RefusedCall { call: words } => text(put, words),
         Cause::Panicked | Cause::Silent => {}
         Cause::StretchFilled { reserve } => put(&reserve.to_le_bytes()),
         Cause::FrameUsedUp { what, reserve } => {
@@ -424,8 +465,10 @@ impl<'a> Reader<'a> {
         let mut b = [0u8; 4];
         b.copy_from_slice(self.take(4, what)?);
         let at = self.at;
-        let len = usize::try_from(u32::from_le_bytes(b))
-            .map_err(|_overflow| DecodeError { at, what: "a stored text length exceeds address space" })?;
+        let len = usize::try_from(u32::from_le_bytes(b)).map_err(|_overflow| DecodeError {
+            at,
+            what: "a stored text length exceeds address space",
+        })?;
         let bytes = self.take(len, what)?;
         core::str::from_utf8(bytes).map_err(|error| DecodeError {
             at: at + error.valid_up_to(),
@@ -445,24 +488,38 @@ pub fn decode(bytes: &[u8]) -> Result<Finding<'_>, DecodeError> {
             Subject::Item { file, item: reader.text("an item subject's item")? }
         }
         CRATE => Subject::Crate { name: reader.text("a crate subject's name")? },
-        _ => return Err(DecodeError { at: 0, what: "a stored finding's subject tag is none of file, item and crate" }),
+        _ => {
+            return Err(DecodeError {
+                at: 0,
+                what: "a stored finding's subject tag is none of file, item and crate",
+            });
+        }
     };
     let at = reader.at;
-    let kind = CauseKind::of_byte(reader.byte("a stored finding's cause tag")?).ok_or(DecodeError { at, what: "a stored finding's cause tag is no CauseKind" })?;
+    let kind = CauseKind::of_byte(reader.byte("a stored finding's cause tag")?)
+        .ok_or(DecodeError { at, what: "a stored finding's cause tag is no CauseKind" })?;
     let cause = match kind {
         CauseKind::Task => Cause::Task { error: reader.text("a task fault's words")? },
         CauseKind::Panicked => Cause::Panicked,
-        CauseKind::StretchFilled => Cause::StretchFilled { reserve: reader.count("a filled stretch's bytes")? },
+        CauseKind::StretchFilled => {
+            Cause::StretchFilled { reserve: reader.count("a filled stretch's bytes")? }
+        }
         CauseKind::FrameUsedUp => {
             let what = reader.text("a used-up frame's use")?;
             Cause::FrameUsedUp { what, reserve: reader.count("a used-up frame's bytes")? }
         }
         CauseKind::Refused => Cause::Refused { why: reader.text("a refusal's words")? },
-        CauseKind::PlanRefused => Cause::PlanRefused { why: reader.text("a plan refusal's words")? },
+        CauseKind::PlanRefused => {
+            Cause::PlanRefused { why: reader.text("a plan refusal's words")? }
+        }
         CauseKind::Silent => Cause::Silent,
         CauseKind::NotWhole => Cause::NotWhole { why: reader.text("a verdict's causes")? },
-        CauseKind::RefusedCall => Cause::RefusedCall { call: reader.text("a refused call's failure")? },
-        CauseKind::BorrowsRefused => Cause::BorrowsRefused { why: reader.text("a borrow check's refusal")? },
+        CauseKind::RefusedCall => {
+            Cause::RefusedCall { call: reader.text("a refused call's failure")? }
+        }
+        CauseKind::BorrowsRefused => {
+            Cause::BorrowsRefused { why: reader.text("a borrow check's refusal")? }
+        }
     };
     if reader.at != bytes.len() {
         return Err(DecodeError { at: reader.at, what: "bytes follow a stored finding's cause" });

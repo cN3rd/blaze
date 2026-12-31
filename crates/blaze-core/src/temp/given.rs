@@ -36,7 +36,8 @@ pub fn platform() -> PathBuf {
     // PATH_MAX on macOS: the longest path `confstr` can answer.
     let mut buffer = [0u8; 1024];
     // SAFETY: c_char has byte alignment and the buffer is writable for the given byte count.
-    let needed = unsafe { confstr(_CS_DARWIN_USER_TEMP_DIR, buffer.as_mut_ptr().cast(), buffer.len()) };
+    let needed =
+        unsafe { confstr(_CS_DARWIN_USER_TEMP_DIR, buffer.as_mut_ptr().cast(), buffer.len()) };
     match buffer.get(..needed) {
         Some([path @ .., 0]) if !path.is_empty() => PathBuf::from(OsStr::from_bytes(path)),
         Some(_) | None => PathBuf::from("/\0confstr(_CS_DARWIN_USER_TEMP_DIR) failed"),

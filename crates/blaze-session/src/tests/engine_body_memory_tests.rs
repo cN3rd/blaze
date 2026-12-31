@@ -11,8 +11,10 @@
 
 use core::fmt::Write as _;
 
-
-use super::engine_check_tests::{TestWorld, engine_from, engine_opts, opts, profile, said, stdout_world as stdout, write_world as write};
+use super::engine_check_tests::{
+    TestWorld, engine_from, engine_opts, opts, profile, said, stdout_world as stdout,
+    write_world as write,
+};
 use super::{MANIFEST, engine_check, work};
 
 /// Bodies in the fixture, and every how-many-th one holding one type error.
@@ -56,10 +58,17 @@ struct HeldLine {
 
 /// Read the numbers the stage actually printed, including the independently rounded means.
 fn held_line(profile: &str) -> HeldLine {
-    let line = profile.lines().find(|line| line.starts_with("bodies: held per body ")).unwrap_or_else(|| panic!("no `bodies: held per body` line in the profile:\n{profile}"));
+    let line = profile
+        .lines()
+        .find(|line| line.starts_with("bodies: held per body "))
+        .unwrap_or_else(|| panic!("no `bodies: held per body` line in the profile:\n{profile}"));
     let number_after = |key: &str| -> u64 {
         let at = line.find(key).unwrap_or_else(|| panic!("`{key}` not in {line:?}")) + key.len();
-        line[at..].split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no number after `{key}` in {line:?}"))
+        line[at..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no number after `{key}` in {line:?}"))
     };
     HeldLine {
         per_body: number_after("held per body "),
@@ -81,26 +90,56 @@ fn the_bodies_stage_holds_a_body_its_row_and_findings_alone() {
     many_bodies(&io);
     let (_, lines, _) = said(&io, true);
     let errors = lines.iter().filter(|line| line.contains("error[")).count();
-    assert_eq!(errors, BODIES / EVERY + usize::from(BODIES % EVERY != 0), "every planted E0308 printed:\n{}", lines.join("\n"));
+    assert_eq!(
+        errors,
+        BODIES / EVERY + usize::from(BODIES % EVERY != 0),
+        "every planted E0308 printed:\n{}",
+        lines.join("\n")
+    );
     for i in (0..BODIES).step_by(EVERY) {
         let path = format!("src/lib.rs:{}:", i + 1);
-        assert!(lines.iter().any(|line| line.contains(&path) && line.contains("error[types]") && line.contains("found `u8`, expected `u16`")),
-            "missing the tail type mismatch for f{i} at {path}");
+        assert!(
+            lines.iter().any(|line| line.contains(&path)
+                && line.contains("error[types]")
+                && line.contains("found `u8`, expected `u16`")),
+            "missing the tail type mismatch for f{i} at {path}"
+        );
     }
     let profile = profile(&io);
     let HeldLine { per_body, floor, row, label, findings, words } = held_line(&profile);
-    assert_eq!(floor, u64::try_from(crate::engine_bodies::HELD_FLOOR).expect("floor fits"), "the line's floor is the stage's");
-    assert_eq!(row, u64::try_from(core::mem::size_of::<crate::engine_bodies::Ran<'_>>()).expect("row size fits"));
-    assert_eq!(label, 1090 / u64::try_from(BODIES).expect("body count fits"), "the labels are f0 through f299");
+    assert_eq!(
+        floor,
+        u64::try_from(crate::engine_bodies::HELD_FLOOR).expect("floor fits"),
+        "the line's floor is the stage's"
+    );
+    assert_eq!(
+        row,
+        u64::try_from(core::mem::size_of::<crate::engine_bodies::Ran<'_>>())
+            .expect("row size fits")
+    );
+    assert_eq!(
+        label,
+        1090 / u64::try_from(BODIES).expect("body count fits"),
+        "the labels are f0 through f299"
+    );
     assert!(findings > 0, "the stage must account for the planted findings");
     assert_eq!(words, 0, "the type mismatches have findings and every body was checked");
     // Only label and findings have a fractional part here. Their two discarded fractions
     // can contribute at most one byte to the independently rounded total.
     let parts = row + label + findings + words;
     assert!((parts..=parts + 1).contains(&per_body), "parts and total disagree:\n{profile}");
-    assert!(per_body >= floor, "a body held under its floor ({per_body} < {floor}): the count misses its row");
-    assert!(per_body <= HELD_MOST, "the stage holds {per_body} bytes a body, over {HELD_MOST} (a finding's words name its code, rule 19; every holder checks, D191):\n{profile}");
-    println!("BODIES HELD: {per_body} bytes a body (floor {floor}, {:.1}x) over {BODIES} bodies, {errors} findings", crate::metric(per_body) / crate::metric(floor));
+    assert!(
+        per_body >= floor,
+        "a body held under its floor ({per_body} < {floor}): the count misses its row"
+    );
+    assert!(
+        per_body <= HELD_MOST,
+        "the stage holds {per_body} bytes a body, over {HELD_MOST} (a finding's words name its code, rule 19; every holder checks, D191):\n{profile}"
+    );
+    println!(
+        "BODIES HELD: {per_body} bytes a body (floor {floor}, {:.1}x) over {BODIES} bodies, {errors} findings",
+        crate::metric(per_body) / crate::metric(floor)
+    );
 }
 
 const ONE_LIB: &str = "[package]\nname = \"scratch\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[lib]\ntest = false\n";
@@ -127,7 +166,8 @@ fn lpt_body_workspace() -> TestWorld {
     write(&io, "heavy/Cargo.toml", &ONE_LIB.replace("scratch", "heavy"));
     // The body's written span exceeds SLICE_BYTES (4 KiB), but each small crate's
     // total predicted work (32 bodies at the 256-byte floor) exceeds this crate's.
-    let heavy = format!("pub fn target(x: u8) -> u8 {{ let _ = [\n{}]; x }}\n", "x,\n".repeat(1600));
+    let heavy =
+        format!("pub fn target(x: u8) -> u8 {{ let _ = [\n{}]; x }}\n", "x,\n".repeat(1600));
     assert!((4096..8192).contains(&heavy.len()));
     write(&io, "heavy/src/lib.rs", &heavy);
     io
@@ -175,24 +215,39 @@ fn fault_world() -> TestWorld {
 
 fn target_name(path: &[u8], source: &str) -> blaze_drive::Name {
     let outline = blaze_zir::file_items::outline(source, blaze_surface::Edition::E2024);
-    let target = outline.items().iter().find(|item| item.name.is_some_and(|range| item.text(source, range) == "target")).expect("the target fn");
+    let target = outline
+        .items()
+        .iter()
+        .find(|item| item.name.is_some_and(|range| item.text(source, range) == "target"))
+        .expect("the target fn");
     work::body_name(blaze_drive::Name::file(path), &outline, target, source)
 }
 
 fn stored(io: &TestWorld) -> blaze_engine::pages::Kept<'static> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("answer filed").expect("valid pointer");
-        crate::engine_answer::load_answer(store, pointer.root).expect("read rows").expect("valid rows").0
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("read pointer")
+            .expect("answer filed")
+            .expect("valid pointer");
+        crate::engine_answer::load_answer(store, pointer.root)
+            .expect("read rows")
+            .expect("valid rows")
+            .0
     })
 }
 
 fn stored_note(io: &TestWorld, body: blaze_drive::Name) -> std::vec::Vec<u8> {
     super::engine_answer_rows_tests::with_store(io, |store, opts, _| {
         let root = crate::engine_answer::root_name(opts.place.checkout);
-        let pointer = crate::engine_answer::load_pointer(store, &root).expect("read pointer").expect("answer filed").expect("valid pointer");
+        let pointer = crate::engine_answer::load_pointer(store, &root)
+            .expect("read pointer")
+            .expect("answer filed")
+            .expect("valid pointer");
         let storage = crate::engine_lines::LineStorage::new();
-        let lines = crate::engine_answer::load_lines(store, pointer.lines, &storage).expect("read lines").expect("valid lines");
+        let lines = crate::engine_answer::load_lines(store, pointer.lines, &storage)
+            .expect("read lines")
+            .expect("valid lines");
         lines.block(body).expect("stored body note").to_vec()
     })
 }
@@ -211,23 +266,48 @@ fn check_isolation(fault: crate::engine_bodies::BodyFault, reason: &str) {
     let (fresh_ids, fresh_lines, fresh) = said(&fresh_world, true);
     let fresh_rows = stored(&fresh_world);
     let target = target_name(b"src/lib.rs", FAULT_WORLD);
-    let warning = |id: &&(std::string::String, std::string::String)| id.0 == "unsafe-op-in-unsafe-fn";
+    let warning =
+        |id: &&(std::string::String, std::string::String)| id.0 == "unsafe-op-in-unsafe-fn";
     assert_eq!(fresh_ids.iter().filter(warning).count(), 1, "one warning in read");
-    assert!(fresh_lines.iter().any(|line| line.contains("src/lib.rs:2:") && line.contains("found `u8`, expected `u16`")), "one tail mismatch in target: {fresh_lines:?}");
+    assert!(
+        fresh_lines
+            .iter()
+            .any(|line| line.contains("src/lib.rs:2:")
+                && line.contains("found `u8`, expected `u16`")),
+        "one tail mismatch in target: {fresh_lines:?}"
+    );
 
     let io = fault_world();
     let (ids, _, partial) = with_fault(fault, || said(&io, true));
     let text = stdout(&io);
-    let note = partial.bodies.0.iter().find(|note| note.contains(reason)).expect("typed fault in the body notes");
-    assert!(note.contains("src/lib.rs") && note.contains("`target`") && text.contains(note.as_str()), "{note}\n{text}");
+    let note = partial
+        .bodies
+        .0
+        .iter()
+        .find(|note| note.contains(reason))
+        .expect("typed fault in the body notes");
+    assert!(
+        note.contains("src/lib.rs") && note.contains("`target`") && text.contains(note.as_str()),
+        "{note}\n{text}"
+    );
     let report = profile(&io);
     assert_eq!(partial.status, crate::UNCHECKED_ITEMS, "{text}");
     assert!(text.contains("the check is incomplete: blaze could not check 1 item"), "{text}");
-    assert!(!text.contains("error[types]"), "the partially checked target leaked a finding: {text}");
-    assert_eq!(ids.iter().filter(warning).collect::<std::vec::Vec<_>>(), fresh_ids.iter().filter(warning).collect::<std::vec::Vec<_>>());
+    assert!(
+        !text.contains("error[types]"),
+        "the partially checked target leaked a finding: {text}"
+    );
+    assert_eq!(
+        ids.iter().filter(warning).collect::<std::vec::Vec<_>>(),
+        fresh_ids.iter().filter(warning).collect::<std::vec::Vec<_>>()
+    );
     // D191: every unit that holds a body checks it, a row each; the library and its test build
     // hold all four bodies, so 8 rows planned, entered and done.
-    assert_eq!(super::engine_status_tests::counts(&report, blaze_engine::Stage::Bodies), (8, 8, 8), "4 bodies in 2 units' rows each (D191)\n{report}");
+    assert_eq!(
+        super::engine_status_tests::counts(&report, blaze_engine::Stage::Bodies),
+        (8, 8, 8),
+        "4 bodies in 2 units' rows each (D191)\n{report}"
+    );
 
     let partial_rows = stored(&io);
     let stopped = &partial_rows.answer.rows[&target];
@@ -235,15 +315,27 @@ fn check_isolation(fault: crate::engine_bodies::BodyFault, reason: &str) {
     // D191: the planted fault is met by target's every row (the library's and its test
     // build's), so both are owed, the plain name among them.
     assert_eq!(partial_rows.answer.owed_tasks.len(), 2, "target's 2 units' rows panicked (D191)");
-    assert!(partial_rows.answer.owed_tasks.contains_key(&target), "only the panicked target is owed");
+    assert!(
+        partial_rows.answer.owed_tasks.contains_key(&target),
+        "only the panicked target is owed"
+    );
     assert!(stopped.reads.is_empty());
     assert_eq!(stopped.findings, 1, "only the refusal itself");
     // D191: 4 bodies, each in its 2 units' rows (the library's and its test build's).
-    let bodies: std::vec::Vec<_> = fresh_rows.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck).collect();
+    let bodies: std::vec::Vec<_> = fresh_rows
+        .answer
+        .rows
+        .iter()
+        .filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck)
+        .collect();
     assert_eq!(bodies.len(), 8, "4 bodies, 2 units' rows each (D191)");
     // The failed rows are target's two (D191: the fault is met by each row of it); every other
     // row equals the fresh one.
-    let failed: std::vec::Vec<_> = bodies.iter().filter(|(name, _)| partial_rows.answer.rows[*name].failed).map(|(name, _)| **name).collect();
+    let failed: std::vec::Vec<_> = bodies
+        .iter()
+        .filter(|(name, _)| partial_rows.answer.rows[*name].failed)
+        .map(|(name, _)| **name)
+        .collect();
     assert_eq!(failed.len(), 2, "target's 2 units' rows failed, no other (D191): {failed:?}");
     assert!(failed.contains(&target), "target's plain row is one of the failed: {failed:?}");
     for &(name, row) in &bodies {
@@ -254,8 +346,16 @@ fn check_isolation(fault: crate::engine_bodies::BodyFault, reason: &str) {
 
     let (ids, lines, next) = said(&io, false);
     // D191: the owed body is owed in its 2 units' rows, and each is entered.
-    assert_eq!(next.entered, 2, "only the owed body was entered, in its 2 units' rows (D191): {:?}", next.because);
-    assert_eq!(next.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "the owed body's 2 rows (D191)");
+    assert_eq!(
+        next.entered, 2,
+        "only the owed body was entered, in its 2 units' rows (D191): {:?}",
+        next.because
+    );
+    assert_eq!(
+        next.stages[blaze_engine::Stage::Bodies.index()].entered,
+        2,
+        "the owed body's 2 rows (D191)"
+    );
     assert_eq!((ids, lines, next.status), (fresh_ids, fresh_lines, fresh.status));
     let mut recovered = stored(&io);
     assert!(recovered.answer.owed_tasks.is_empty());
@@ -269,7 +369,9 @@ fn check_isolation(fault: crate::engine_bodies::BodyFault, reason: &str) {
         }
         assert_eq!(&*row, expected, "recovered row {name:?}");
     }
-    println!("{reason}: target owed, 3 sibling rows preserved, target alone re-entered; fresh findings restored");
+    println!(
+        "{reason}: target owed, 3 sibling rows preserved, target alone re-entered; fresh findings restored"
+    );
 }
 
 /// The invariant: a body that fails or panics is not left standing and is re-entered on the next request.
@@ -295,29 +397,52 @@ fn fact_world(data: &str) -> TestWorld {
     write(&io, "a/Cargo.toml", super::engine_edit_rows_tests::A_MANIFEST);
     write(&io, "a/src/lib.rs", FACT_LIB);
     write(&io, FACT_PATH, data);
-    write(&io, "b/Cargo.toml", "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    write(
+        &io,
+        "b/Cargo.toml",
+        "[package]\nname = \"b\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
     write(&io, "b/src/lib.rs", "#![no_core]\npub struct Before;\n");
     io
 }
 
-fn fact_request(io: &TestWorld, fault: crate::engine_bodies::BodyFault) -> (std::string::String, engine_check::Checked) {
+fn fact_request(
+    io: &TestWorld,
+    fault: crate::engine_bodies::BodyFault,
+) -> (std::string::String, engine_check::Checked) {
     let (_, lines, checked) = with_fault(fault, || said(io, false));
     // The refusal is two lines (front2/item_shown.rs `FactDefinition`): the note naming the body,
     // then the fact it asked for and why no head cell holds it.
-    let mut notes = lines.iter().enumerate().filter(|(_, line)| line.contains("`target` was not checked") && line.contains("definition lookup refused"));
-    let (at, note) = notes.next().unwrap_or_else(|| panic!("expected the failed fact of target: {lines:?}"));
+    let mut notes = lines.iter().enumerate().filter(|(_, line)| {
+        line.contains("`target` was not checked") && line.contains("definition lookup refused")
+    });
+    let (at, note) =
+        notes.next().unwrap_or_else(|| panic!("expected the failed fact of target: {lines:?}"));
     let cause = lines.get(at + 1).unwrap_or_else(|| panic!("the refusal's cause line: {lines:?}"));
-    assert!(cause.contains("the body requested Head") && cause.contains("UnknownKey"), "{note}\n{cause}");
+    assert!(
+        cause.contains("the body requested Head") && cause.contains("UnknownKey"),
+        "{note}\n{cause}"
+    );
     assert!(notes.next().is_none(), "target prints one refusal");
     assert_eq!(checked.status, 1, "a typed task error remains a failure when its note is replayed");
     (format!("{note}\n{cause}"), checked)
 }
 
 fn assert_refusal_stands(checked: &engine_check::Checked) {
-    assert_eq!(checked.stages[blaze_engine::Stage::Bodies.index()].entered, 0, "unchanged refusal must enter zero bodies");
+    assert_eq!(
+        checked.stages[blaze_engine::Stage::Bodies.index()].entered,
+        0,
+        "unchanged refusal must enter zero bodies"
+    );
 }
 
-fn assert_fresh_refusal(io: &TestWorld, fresh: &TestWorld, target: blaze_drive::Name, printed: &str, data: &str) {
+fn assert_fresh_refusal(
+    io: &TestWorld,
+    fresh: &TestWorld,
+    target: blaze_drive::Name,
+    printed: &str,
+    data: &str,
+) {
     let (fresh_note, _) = fact_request(fresh, crate::engine_bodies::BodyFault::MissingFact);
     let replayed_block = stored_note(io, target);
     let fresh_block = stored_note(fresh, target);
@@ -327,20 +452,34 @@ fn assert_fresh_refusal(io: &TestWorld, fresh: &TestWorld, target: blaze_drive::
         let fresh_tail = std::string::String::from_utf8_lossy(&fresh_block[at..]);
         format!("stored refusal for `a/src/lib.rs::target` first differs at byte {at}\nreplayed tail: {replayed_tail:?}\nfresh tail: {fresh_tail:?}")
     });
-    assert_eq!(printed, fresh_note, "refusal must equal a fresh check of the input read before the stop\n{}",
-        difference.as_deref().unwrap_or("the stored refusal blocks are identical"));
+    assert_eq!(
+        printed,
+        fresh_note,
+        "refusal must equal a fresh check of the input read before the stop\n{}",
+        difference.as_deref().unwrap_or("the stored refusal blocks are identical")
+    );
     if let Some(difference) = difference {
         panic!("{difference}");
     }
     let digest = crate::data_include::data_out(data.as_bytes());
     let key = u128::from_be_bytes(digest.0[..16].try_into().expect("a digest prefix"));
     let ask = format!("the body requested Head, key {key:032x}, attempted holder {key:032x}:");
-    assert!(fresh_note.contains(&ask), "the fresh refusal for {FACT_PATH} must name its input's key and holder: {fresh_note}");
+    assert!(
+        fresh_note.contains(&ask),
+        "the fresh refusal for {FACT_PATH} must name its input's key and holder: {fresh_note}"
+    );
     let mut warm = stored(io);
     let fresh = stored(fresh);
     let row = warm.answer.rows.get_mut(&target).expect("restored refusal row");
-    let data_cell = blaze_engine::CellId { of: blaze_drive::Name::file(FACT_PATH.as_bytes()), cell: crate::engine_tasks::WHOLE };
-    assert_eq!(row.read_of(&data_cell).0, Some(digest), "the refusal must stand on the include it expanded");
+    let data_cell = blaze_engine::CellId {
+        of: blaze_drive::Name::file(FACT_PATH.as_bytes()),
+        cell: crate::engine_tasks::WHOLE,
+    };
+    assert_eq!(
+        row.read_of(&data_cell).0,
+        Some(digest),
+        "the refusal must stand on the include it expanded"
+    );
     row.serial = fresh.answer.rows[&target].serial;
     assert_eq!(&*row, &fresh.answer.rows[&target], "restored dependency proof differs from fresh");
 }
@@ -351,11 +490,17 @@ fn a_failed_fact_read_replays_until_its_input_changes() {
     use crate::engine_bodies::BodyFault::MissingFact;
     let io = fact_world(FACT_FIRST);
     let target = target_name(b"a/src/lib.rs", FACT_LIB);
-    let data = blaze_engine::CellId { of: blaze_drive::Name::file(FACT_PATH.as_bytes()), cell: crate::engine_tasks::WHOLE };
+    let data = blaze_engine::CellId {
+        of: blaze_drive::Name::file(FACT_PATH.as_bytes()),
+        cell: crate::engine_tasks::WHOLE,
+    };
     let (first, _) = fact_request(&io, MissingFact);
     let before = stored(&io);
     let row = &before.answer.rows[&target];
-    assert!(row.failed && row.read_of(&data).0.is_some(), "the failed check must retain the include it expanded");
+    assert!(
+        row.failed && row.read_of(&data).0.is_some(),
+        "the failed check must retain the include it expanded"
+    );
     assert!(!before.answer.owed_tasks.contains_key(&target));
 
     let (replayed, same) = fact_request(&io, MissingFact);
@@ -363,11 +508,20 @@ fn a_failed_fact_read_replays_until_its_input_changes() {
     assert_eq!(replayed, first);
     assert_fresh_refusal(&io, &fact_world(FACT_FIRST), target, &replayed, FACT_FIRST);
     let why = super::engine_check_tests::why(&io, "a/src/lib.rs::target");
-    assert!(why.contains("stands refused:") && why.contains("UnknownKey") && why.contains(&format!("reads {}", row.reads.len())) && why.contains("would be entered if"), "{why}");
+    assert!(
+        why.contains("stands refused:")
+            && why.contains("UnknownKey")
+            && why.contains(&format!("reads {}", row.reads.len()))
+            && why.contains("would be entered if"),
+        "{why}"
+    );
 
     write(&io, "b/src/lib.rs", UNRELATED_EDIT);
     let (unrelated, edited) = fact_request(&io, MissingFact);
-    assert!(edited.stages[blaze_engine::Stage::Outlines.index()].entered > 0, "the unrelated edit was seen");
+    assert!(
+        edited.stages[blaze_engine::Stage::Outlines.index()].entered > 0,
+        "the unrelated edit was seen"
+    );
     assert_refusal_stands(&edited);
     assert_eq!(unrelated, first);
     assert_eq!(&stored(&io).answer.rows[&target], row);
@@ -378,12 +532,18 @@ fn a_failed_fact_read_replays_until_its_input_changes() {
 
     write(&io, FACT_PATH, FACT_EDIT);
     let (changed, edited) = fact_request(&io, MissingFact);
-    assert_eq!(edited.stages[blaze_engine::Stage::Bodies.index()].entered, 2, "target is the only body, entered in its 2 units' rows (D191: the library's and its test build's)");
+    assert_eq!(
+        edited.stages[blaze_engine::Stage::Bodies.index()].entered,
+        2,
+        "target is the only body, entered in its 2 units' rows (D191: the library's and its test build's)"
+    );
     assert_ne!(changed, first, "the missing fact's key depends on the included bytes");
     let fresh = fact_world(FACT_EDIT);
     write(&fresh, "b/src/lib.rs", UNRELATED_EDIT);
     assert_fresh_refusal(&io, &fresh, target, &changed, FACT_EDIT);
-    println!("failed fact: 0 bodies on replay, 0 on unrelated edit, 1 on input edit; refusal bytes equal fresh");
+    println!(
+        "failed fact: 0 bodies on replay, 0 on unrelated edit, 1 on input edit; refusal bytes equal fresh"
+    );
 }
 
 // A COMPUTED DATA INCLUDE. The rule, the pinned core `macros/mod.rs` `include_str!`: "Includes
@@ -407,7 +567,8 @@ fn bodies_entered(checked: &engine_check::Checked) -> u32 {
 /// The file's `Given` cell and the answer a body handed `text` keeps (engine_script_reads.rs
 /// `file_read`).
 fn given_of(text: &str) -> (blaze_engine::CellId, blaze_ids::ContentId) {
-    let (given, answer) = crate::engine_script_reads::file_read(FACT_PATH, Some(text.as_bytes())).expect("a checkout-relative path");
+    let (given, answer) = crate::engine_script_reads::file_read(FACT_PATH, Some(text.as_bytes()))
+        .expect("a checkout-relative path");
     (blaze_engine::CellId { of: given, cell: crate::engine_tasks::WHOLE }, answer)
 }
 
@@ -418,7 +579,11 @@ fn a_computed_data_read_is_followed_as_a_checkout_read() {
     write(&io, "a/src/lib.rs", COMPUTED);
     let target = target_name(b"a/src/lib.rs", COMPUTED);
     let (data, first) = given_of(FACT_FIRST);
-    let noted = |lines: &[std::string::String]| lines.iter().any(|line| line.contains("without an available FileItems record") || line.contains("`target`"));
+    let noted = |lines: &[std::string::String]| {
+        lines.iter().any(|line| {
+            line.contains("without an available FileItems record") || line.contains("`target`")
+        })
+    };
 
     // 1. Discovery: checked, no note, not owed; the body makes the Given row that defines
     //    the cell it read, so compact storage retains its full observed digest.
@@ -426,7 +591,11 @@ fn a_computed_data_read_is_followed_as_a_checkout_read() {
     assert!(!noted(&lines), "the body is checked, with no note: {lines:?}");
     let cold = stored(&io);
     assert!(!cold.answer.rows[&target].failed, "the computed include is read as a literal one is");
-    assert_eq!(cold.answer.rows[&target].read_of(&data).0, Some(first), "the row holds what the body read");
+    assert_eq!(
+        cold.answer.rows[&target].read_of(&data).0,
+        Some(first),
+        "the row holds what the body read"
+    );
     assert!(!cold.answer.owed_tasks.contains_key(&target), "the leaf, not an owe, covers the read");
     assert!(cold.answer.rows.contains_key(&data.of), "the first reader makes its Given cell");
 
@@ -461,8 +630,13 @@ fn a_computed_data_read_is_followed_as_a_checkout_read() {
     said(&io, false);
     write(&io, FACT_PATH, FACT_FIRST);
     let (_, _, unfollowed) = said(&io, false);
-    assert!(unfollowed.certified, "a file no row reads is followed no more: its edit moves no leaf");
-    println!("computed include: no note on discovery; 0 bodies from the second request on; 2 rows when the file is edited; unfollowed once no row reads it");
+    assert!(
+        unfollowed.certified,
+        "a file no row reads is followed no more: its edit moves no leaf"
+    );
+    println!(
+        "computed include: no note on discovery; 0 bodies from the second request on; 2 rows when the file is edited; unfollowed once no row reads it"
+    );
 }
 
 #[test]
@@ -485,7 +659,13 @@ fn a_computed_data_read_without_its_given_maker_cannot_be_published() {
 /// reads, findings): what a body's verdict, read list and record bytes are.
 fn body_rows(io: &TestWorld) -> std::vec::Vec<std::string::String> {
     let kept = stored(io);
-    let mut rows: std::vec::Vec<std::string::String> = kept.answer.rows.iter().filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck).map(|(name, row)| format!("{name:?} {row:?}")).collect();
+    let mut rows: std::vec::Vec<std::string::String> = kept
+        .answer
+        .rows
+        .iter()
+        .filter(|(name, _)| name.kind == blaze_drive::Kind::BodyCheck)
+        .map(|(name, row)| format!("{name:?} {row:?}"))
+        .collect();
     rows.sort();
     rows
 }
@@ -494,11 +674,25 @@ fn body_rows(io: &TestWorld) -> std::vec::Vec<std::string::String> {
 fn the_world_opened_by_need_answers_as_the_world_opened_whole() {
     let fixture = || {
         let io = TestWorld::new();
-        write(&io, "Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n");
-        write(&io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+        write(
+            &io,
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\", \"c\"]\nresolver = \"2\"\n",
+        );
+        write(
+            &io,
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        );
         write(&io, "a/src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n");
         for member in ["b", "c"] {
-            write(&io, &format!("{member}/Cargo.toml"), &format!("[package]\nname = \"{member}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = {{ path = \"../a\" }}\n"));
+            write(
+                &io,
+                &format!("{member}/Cargo.toml"),
+                &format!(
+                    "[package]\nname = \"{member}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = {{ path = \"../a\" }}\n"
+                ),
+            );
         }
         write(&io, "b/src/lib.rs", "pub fn two() -> u8 {\n    a::one()\n}\n");
         write(&io, "c/src/lib.rs", "pub fn three() -> u8 {\n    a::one()\n}\n");
@@ -511,17 +705,28 @@ fn the_world_opened_by_need_answers_as_the_world_opened_whole() {
         let (ids, lines, checked) = said(io, false);
         crate::engine_bodies::PLANT_OPEN_WHOLE.with(|plant| plant.set(false));
         let text = profile(io);
-        let line = text.lines().find(|line| line.starts_with("bodies: world opened by need: "))
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("bodies: world opened by need: "))
             .expect("scope counts");
         let count = |key: &str| -> u64 {
-            line.split_once(key).expect("count label").1.split(|ch: char| !ch.is_ascii_digit())
-                .next().expect("number").parse().expect("numeric count")
+            line.split_once(key)
+                .expect("count label")
+                .1
+                .split(|ch: char| !ch.is_ascii_digit())
+                .next()
+                .expect("number")
+                .parse()
+                .expect("numeric count")
         };
         (ids, lines, checked.status, body_rows(io), (count("scopes opened "), count(" of ")))
     };
     let need_cold = side(&need, false);
     let whole_cold = side(&whole, true);
-    assert_eq!((&need_cold.0, &need_cold.1, need_cold.2, &need_cold.3), (&whole_cold.0, &whole_cold.1, whole_cold.2, &whole_cold.3));
+    assert_eq!(
+        (&need_cold.0, &need_cold.1, need_cold.2, &need_cold.3),
+        (&whole_cold.0, &whole_cold.1, whole_cold.2, &whole_cold.3)
+    );
     let units = need_cold.4.1 / 3;
     assert!(units >= 1);
     assert_eq!(need_cold.4, (3 * units, 3 * units));
@@ -530,8 +735,18 @@ fn the_world_opened_by_need_answers_as_the_world_opened_whole() {
     }
     let need_edit = side(&need, false);
     let whole_edit = side(&whole, true);
-    assert!(need_edit.1.iter().any(|line| line.contains("b/src/lib.rs:") && line.contains("error[types]")), "{:?}", need_edit.1);
-    assert_eq!((&need_edit.0, &need_edit.1, need_edit.2, &need_edit.3), (&whole_edit.0, &whole_edit.1, whole_edit.2, &whole_edit.3));
+    assert!(
+        need_edit
+            .1
+            .iter()
+            .any(|line| line.contains("b/src/lib.rs:") && line.contains("error[types]")),
+        "{:?}",
+        need_edit.1
+    );
+    assert_eq!(
+        (&need_edit.0, &need_edit.1, need_edit.2, &need_edit.3),
+        (&whole_edit.0, &whole_edit.1, whole_edit.2, &whole_edit.3)
+    );
     assert_eq!(need_edit.4, (units, 3 * units), "by-need opens only b");
     assert_eq!(whole_edit.4, (3 * units, 3 * units), "whole opens all three");
 }
@@ -554,11 +769,21 @@ fn fan(io: &TestWorld, n: usize) {
     for i in 0..n {
         write!(members, ", \"b{i}\"").expect("a string takes text");
     }
-    write(io, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.as_str()));
+    write(
+        io,
+        "Cargo.toml",
+        &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", members.as_str()),
+    );
     write(io, "a/Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write(io, "a/src/lib.rs", OPEN_A);
     for i in 0..n {
-        write(io, &format!("b{i}/Cargo.toml"), &format!("[package]\nname = \"b{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = {{ path = \"../a\" }}\n"));
+        write(
+            io,
+            &format!("b{i}/Cargo.toml"),
+            &format!(
+                "[package]\nname = \"b{i}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\na = {{ path = \"../a\" }}\n"
+            ),
+        );
         write(io, &format!("b{i}/src/lib.rs"), FAN_B);
     }
 }
@@ -566,20 +791,39 @@ fn fan(io: &TestWorld, n: usize) {
 /// The profile's `bodies: read grains of <C> crates: <how>; facts read for <R> crates in <A>
 /// answer reads` line: (C, R, A, taken from the record).
 fn grains_line(profile: &str) -> (u64, u64, u64, bool) {
-    let line = profile.lines().find(|line| line.starts_with("bodies: read grains of ")).unwrap_or_else(|| panic!("no `bodies: read grains` line in the profile:\n{profile}"));
+    let line = profile
+        .lines()
+        .find(|line| line.starts_with("bodies: read grains of "))
+        .unwrap_or_else(|| panic!("no `bodies: read grains` line in the profile:\n{profile}"));
     let number_after = |key: &str| -> u64 {
         let at = line.find(key).unwrap_or_else(|| panic!("`{key}` not in {line:?}")) + key.len();
-        line[at..].split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no number after `{key}` in {line:?}"))
+        line[at..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no number after `{key}` in {line:?}"))
     };
-    (number_after("read grains of "), number_after("facts read for "), number_after(" crates in "), line.contains("taken from the stored record"))
+    (
+        number_after("read grains of "),
+        number_after("facts read for "),
+        number_after(" crates in "),
+        line.contains("taken from the stored record"),
+    )
 }
 
 /// The profile's `stored answer pages read through publication: <T> task, <H> producer header`.
 fn pages_read(profile: &str) -> (u64, u64) {
-    let line = profile.lines().find(|line| line.starts_with("stored answer pages read through publication: ")).unwrap_or_else(|| panic!("no pages-read line in the profile:\n{profile}"));
+    let line = profile
+        .lines()
+        .find(|line| line.starts_with("stored answer pages read through publication: "))
+        .unwrap_or_else(|| panic!("no pages-read line in the profile:\n{profile}"));
     let number_after = |key: &str| -> u64 {
         let at = line.find(key).unwrap_or_else(|| panic!("`{key}` not in {line:?}")) + key.len();
-        line[at..].split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("no number after `{key}` in {line:?}"))
+        line[at..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok())
+            .unwrap_or_else(|| panic!("no number after `{key}` in {line:?}"))
     };
     (number_after("publication: "), number_after(" task, "))
 }
@@ -598,7 +842,8 @@ fn the_read_grains_are_a_stored_row_and_an_edit_reads_no_crate_facts() {
         o.driver = None;
         let (ids, checked) = engine_opts(io, o);
         let text = stdout(io).split_off(before);
-        let mut lines: std::vec::Vec<std::string::String> = text.lines().map(str::to_owned).collect();
+        let mut lines: std::vec::Vec<std::string::String> =
+            text.lines().map(str::to_owned).collect();
         lines.pop();
         (ids, lines, checked)
     };
@@ -612,32 +857,86 @@ fn the_read_grains_are_a_stored_row_and_an_edit_reads_no_crate_facts() {
         let (ids, lines, checked) = run_auto(&io);
         crate::engine_bodies::PLANT_GRAINS_REBUILT.with(|plant| plant.set(false));
         let text = profile(&io);
-        let asked = text.lines().find(|line| line.starts_with("stored answer rows asked ")).map_or_else(|| std::string::String::from("(no `stored answer rows asked` line)"), std::string::String::from);
-        (cold, grains_line(&text), pages_read(&text), ids, lines, checked.status, body_rows(&io), asked)
+        let asked =
+            text.lines().find(|line| line.starts_with("stored answer rows asked ")).map_or_else(
+                || std::string::String::from("(no `stored answer rows asked` line)"),
+                std::string::String::from,
+            );
+        (
+            cold,
+            grains_line(&text),
+            pages_read(&text),
+            ids,
+            lines,
+            checked.status,
+            body_rows(&io),
+            asked,
+        )
     };
     let distinct_rows = |line: &str| -> u64 {
         let after = line.split('(').nth(1).unwrap_or("");
-        after.split_whitespace().next().and_then(|w| w.parse().ok()).unwrap_or_else(|| panic!("distinct count in `{line}`"))
+        after
+            .split_whitespace()
+            .next()
+            .and_then(|w| w.parse().ok())
+            .unwrap_or_else(|| panic!("distinct count in `{line}`"))
     };
     let mut distinct = std::vec::Vec::new();
     let mut fact_reads = std::vec::Vec::new();
     let mut asked_at = std::vec::Vec::new();
     for n in [2usize, 8] {
         let (cold, edit, _kept_pages, ids, lines, status, rows, asked) = run(n, false);
-        let (_, control, _control_pages, control_ids, control_lines, control_status, control_rows, control_asked) = run(n, true);
+        let (
+            _,
+            control,
+            _control_pages,
+            control_ids,
+            control_lines,
+            control_status,
+            control_rows,
+            control_asked,
+        ) = run(n, true);
         let kept_d = distinct_rows(&asked);
         let ctrl_d = distinct_rows(&control_asked);
         asked_at.push((n, asked, control_asked));
-        assert!(!cold.3 && cold.1 == cold.0, "cold, no record is kept: every crate's facts are read ({cold:?})");
+        assert!(
+            !cold.3 && cold.1 == cold.0,
+            "cold, no record is kept: every crate's facts are read ({cold:?})"
+        );
         assert!(edit.3, "the edit takes the grains from the record ({edit:?})");
-        assert_eq!((edit.1, edit.2), (0, 0), "the edit entered no names or tables task: no crate's facts are read ({edit:?})");
-        assert!(!control.3 && control.1 == control.0 && control.0 > u64::try_from(n).expect("crate count fits"), "the planted control reads every crate's facts ({control:?})");
-        assert_eq!((&ids, &lines, status, &rows), (&control_ids, &control_lines, control_status, &control_rows), "a record taken and the list read whole answer alike at {n}");
+        assert_eq!(
+            (edit.1, edit.2),
+            (0, 0),
+            "the edit entered no names or tables task: no crate's facts are read ({edit:?})"
+        );
+        assert!(
+            !control.3
+                && control.1 == control.0
+                && control.0 > u64::try_from(n).expect("crate count fits"),
+            "the planted control reads every crate's facts ({control:?})"
+        );
+        assert_eq!(
+            (&ids, &lines, status, &rows),
+            (&control_ids, &control_lines, control_status, &control_rows),
+            "a record taken and the list read whole answer alike at {n}"
+        );
         distinct.push((kept_d, ctrl_d));
         fact_reads.push((edit.2, control.2));
     }
-    assert_eq!(distinct[0].0, distinct[1].0, "taken from the record, the edit's distinct stored-answer row reads do not grow with the crates: {distinct:?}; asked: {asked_at:?}");
-    assert!(distinct[1].1 > distinct[0].1, "the planted control's distinct stored-answer row reads grow with the crates: {distinct:?}; asked: {asked_at:?}");
-    assert!(fact_reads[1].1 > fact_reads[0].1, "the planted control's crate-fact answer reads grow with the crates: {fact_reads:?}");
-    println!("READ GRAINS: edit distinct rows {} at 2, {} at 8 dependents; rebuilt {}, {}", distinct[0].0, distinct[1].0, distinct[0].1, distinct[1].1);
+    assert_eq!(
+        distinct[0].0, distinct[1].0,
+        "taken from the record, the edit's distinct stored-answer row reads do not grow with the crates: {distinct:?}; asked: {asked_at:?}"
+    );
+    assert!(
+        distinct[1].1 > distinct[0].1,
+        "the planted control's distinct stored-answer row reads grow with the crates: {distinct:?}; asked: {asked_at:?}"
+    );
+    assert!(
+        fact_reads[1].1 > fact_reads[0].1,
+        "the planted control's crate-fact answer reads grow with the crates: {fact_reads:?}"
+    );
+    println!(
+        "READ GRAINS: edit distinct rows {} at 2, {} at 8 dependents; rebuilt {}, {}",
+        distinct[0].0, distinct[1].0, distinct[0].1, distinct[1].1
+    );
 }

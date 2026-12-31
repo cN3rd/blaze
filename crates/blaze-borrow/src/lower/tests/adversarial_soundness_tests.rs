@@ -23,11 +23,12 @@ use std::string::String;
 use std::vec;
 
 use blaze_typeck::fixture::{Bb, Fx};
-use blaze_typeck::{ExprId, FnPtrHeader, IntSuffix, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, UintTy};
+use blaze_typeck::{
+    ExprId, FnPtrHeader, IntSuffix, ItemKey, LangItem, List, Mutbl, Name, PNode, PTy, UintTy,
+};
 
-use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Region, Variance};
 use super::region_fixture::{Decls, FnHead, P0, P1, checked, findings};
-
+use crate::lower::{AdtFacts, CalleeFacts, Facts, Plant, Region, Variance};
 
 #[derive(Default)]
 pub(super) struct AdvFacts {
@@ -45,7 +46,8 @@ pub(super) struct AdvFacts {
 impl crate::lower::LowerFacts for AdvFacts {}
 
 #[test]
-fn callable_coercion_keeps_capture_loans_and_exclusive_ownership() -> Result<(), crate::lower::Refusal> {
+fn callable_coercion_keeps_capture_loans_and_exclusive_ownership()
+-> Result<(), crate::lower::Refusal> {
     let mut fx = Fx::new();
     let key = fx.strukt("Token", 0, &[]);
     let token = fx.adt(key, &[]);
@@ -53,11 +55,26 @@ fn callable_coercion_keeps_capture_loans_and_exclusive_ownership() -> Result<(),
     let owner = fx.func("owner", 0, &[token, token], unit, Default::default());
     fx.finish();
     let mut decls = Decls::new();
-    decls.func(owner, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[token, token], output: unit, slots: &[] });
+    decls.func(
+        owner,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[token, token],
+            output: unit,
+            slots: &[],
+        },
+    );
 
     // let c = || { &mut x; }; x = y; c; c;
     // The signature has no regions. Only the environment can keep x borrowed.
-    for (mode, owned) in [(None, false), (Some(Mutbl::Not), false), (Some(Mutbl::Mut), false), (Some(Mutbl::Not), true)] {
+    for (mode, owned) in [
+        (None, false),
+        (Some(Mutbl::Not), false),
+        (Some(Mutbl::Mut), false),
+        (Some(Mutbl::Not), true),
+    ] {
         let mut b = Bb::new();
         let x = b.param_mut("x");
         let y = b.param("y");
@@ -93,9 +110,26 @@ fn callable_coercion_keeps_capture_loans_and_exclusive_ownership() -> Result<(),
         for expr in [first, second] {
             *crate::must_some(ck.expr_ty.get_mut(expr.ix()), "read") = ptr;
         }
-        let run = super::region_fixture::lower(&fx, &view, &mut ck, &AdvFacts::default(), &decls, Plant::None)?;
-        assert_eq!(run.lines.iter().any(|s| s.starts_with("borrow Invalidated")), mode.is_some() && !owned, "{:?}", run.lines);
-        assert_eq!(run.lines.iter().any(|s| s.contains("UseOfMoved")), owned || mode == Some(Mutbl::Mut), "{:?}", run.lines);
+        let run = super::region_fixture::lower(
+            &fx,
+            &view,
+            &mut ck,
+            &AdvFacts::default(),
+            &decls,
+            Plant::None,
+        )?;
+        assert_eq!(
+            run.lines.iter().any(|s| s.starts_with("borrow Invalidated")),
+            mode.is_some() && !owned,
+            "{:?}",
+            run.lines
+        );
+        assert_eq!(
+            run.lines.iter().any(|s| s.contains("UseOfMoved")),
+            owned || mode == Some(Mutbl::Mut),
+            "{:?}",
+            run.lines
+        );
         assert!(mode.is_some() || run.lines.is_empty(), "{:?}", run.lines);
     }
     Ok(())
@@ -172,11 +206,7 @@ impl Facts for AdvFacts {
         })
     }
     fn drop_args(&self, k: ItemKey) -> Option<&[bool]> {
-        if self.cell_adt == Some(k) {
-            Some(&[false])
-        } else {
-            Some(&[])
-        }
+        if self.cell_adt == Some(k) { Some(&[false]) } else { Some(&[]) }
     }
     fn inst_needs_drop(&self, _: PTy) -> Option<bool> {
         Some(false)
@@ -209,7 +239,10 @@ impl Facts for AdvFacts {
         if self.error_slot == Some(k) {
             return (v == 1 && name == Name::of_index(0)).then_some(0);
         }
-        if self.cell_adt == Some(k) && self.drop_adts.contains(&Some(k)) && name == Name::of_index(0) {
+        if self.cell_adt == Some(k)
+            && self.drop_adts.contains(&Some(k))
+            && name == Name::of_index(0)
+        {
             return Some(0);
         }
         if self.solve_result == Some(k) {
@@ -239,11 +272,7 @@ impl Facts for AdvFacts {
         if self.solve_result == Some(k) {
             return [2, 1].get(crate::index32(v)).copied();
         }
-        if self.pair_adt == Some(k) || self.s_adt == Some(k) {
-            Some(2)
-        } else {
-            Some(0)
-        }
+        if self.pair_adt == Some(k) || self.s_adt == Some(k) { Some(2) } else { Some(0) }
     }
     fn param_copy(&self, _: u32) -> bool {
         false
@@ -274,17 +303,27 @@ fn shared_container_view_shortens_elements_only_in_covariant_storage() {
     let mut decls = Decls::new();
     decls.adt(storage, 0);
     for (owner, slots) in [(shorten, [P0, P1, P0, P0]), (extend, [P0, P0, P0, P1])] {
-        decls.func(owner, FnHead {
-            lifetimes: 2, late: &[], outlives: &[(P1, P0)],
-            inputs: &[view], output: view, slots: &slots,
-        });
+        decls.func(
+            owner,
+            FnHead {
+                lifetimes: 2,
+                late: &[],
+                outlives: &[(P1, P0)],
+                inputs: &[view],
+                output: view,
+                slots: &slots,
+            },
+        );
     }
     let mut b = Bb::new();
     let x = b.param("x");
     let value = b.local(x);
     let root = b.block(&[], Some(value));
     let check = |owner, facts: &AdvFacts| {
-        crate::must_ok(findings(&fx, &b, owner, root, facts, &decls, Plant::None), "storage view lowered")
+        crate::must_ok(
+            findings(&fx, &b, owner, root, facts, &decls, Plant::None),
+            "storage view lowered",
+        )
     };
     let owned = AdvFacts { covariant_adt: Some(storage), ..Default::default() };
     let cell = AdvFacts { cell_adt: Some(storage), ..Default::default() };
@@ -293,7 +332,10 @@ fn shared_container_view_shortens_elements_only_in_covariant_storage() {
     assert!(has_unproven_outlives(&check(shorten, &cell)));
     // An unknown variance makes the relation coarse. A finding then refuses
     // the body instead of reporting a definitive lifetime error.
-    let refusal = crate::must_err(findings(&fx, &b, shorten, root, &AdvFacts::default(), &decls, Plant::None), "missing storage variance cannot prove shortening");
+    let refusal = crate::must_err(
+        findings(&fx, &b, shorten, root, &AdvFacts::default(), &decls, Plant::None),
+        "missing storage variance cannot prove shortening",
+    );
     assert!(matches!(refusal.form, crate::lower::Form::Unified {
         why: crate::lower::Unified::VarianceUnknown { adt }
     } if adt == storage));
@@ -419,7 +461,10 @@ fn adversarial_variance_mut_ref_cell_fn_ptr_and_out_ref() {
     );
 
     let fn_ok = crate::must_ok(run_id(f_fn_contra), "fn_contra lowered");
-    assert!(fn_ok.is_empty(), "contravariant fn(&'a S) -> fn(&'b S) must be accepted, got {fn_ok:?}");
+    assert!(
+        fn_ok.is_empty(),
+        "contravariant fn(&'a S) -> fn(&'b S) must be accepted, got {fn_ok:?}"
+    );
 
     let out_bad = {
         let mut b = Bb::new();
@@ -432,7 +477,10 @@ fn adversarial_variance_mut_ref_cell_fn_ptr_and_out_ref() {
         let st = b.semi(asgn);
         let lx2 = b.local(x);
         let root = b.block(&[st], Some(lx2));
-        crate::must_ok(findings(&fx, &b, f_out_cov, root, &facts, &decls, Plant::None), "out_cov lowered without Form::Malformed")
+        crate::must_ok(
+            findings(&fx, &b, f_out_cov, root, &facts, &decls, Plant::None),
+            "out_cov lowered without Form::Malformed",
+        )
     };
     assert!(
         has_unproven_outlives(&out_bad),
@@ -473,9 +521,23 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
     let box_ty = fx.adt(box_k, &[]);
     let ref_box = fx.r(Mutbl::Not, box_ty);
     let mut_box = fx.r(Mutbl::Mut, box_ty);
-    let imp_deref = fx.imp("impl Deref for MyBox", 0, box_ty, Some((deref_tr, &[])), &[("Target", s_ty)], vec::Vec::new());
+    let imp_deref = fx.imp(
+        "impl Deref for MyBox",
+        0,
+        box_ty,
+        Some((deref_tr, &[])),
+        &[("Target", s_ty)],
+        vec::Vec::new(),
+    );
     let deref_fn = fx.impl_fn(imp_deref, "deref", true, &[ref_box], ref_s);
-    let imp_deref_mut = fx.imp("impl DerefMut for MyBox", 0, box_ty, Some((deref_mut_tr, &[])), &[], vec::Vec::new());
+    let imp_deref_mut = fx.imp(
+        "impl DerefMut for MyBox",
+        0,
+        box_ty,
+        Some((deref_mut_tr, &[])),
+        &[],
+        vec::Vec::new(),
+    );
     let deref_mut_fn = fx.impl_fn(imp_deref_mut, "deref_mut", true, &[mut_box], mut_s);
 
     let imp_s = fx.imp("impl S", 0, s_ty, None, &[], vec::Vec::new());
@@ -502,23 +564,176 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
     decls.adt(s_k, 0);
     decls.adt(pair_k, 0);
     decls.adt(box_k, 0);
-    decls.func(deref_fn, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_box], output: ref_s, slots: &[P0, P0] });
-    decls.func(deref_mut_fn, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[mut_box], output: mut_s, slots: &[P0, P0] });
-    decls.func(s_push, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[mut_s, u32_t], output: unit, slots: &[P0] });
-    decls.func(take_mut_s, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[mut_s], output: u32_t, slots: &[P0] });
-    decls.func(use_ref_s, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_s], output: unit, slots: &[P0] });
-    decls.func(use_mut_s, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[mut_s], output: unit, slots: &[P0] });
-    decls.func(use_s, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[s_ty], output: unit, slots: &[] });
-    decls.func(use_pair, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[pair_ty], output: unit, slots: &[] });
-    decls.func(use_ref_u32, FnHead { lifetimes: 1, late: &[0], outlives: &[], inputs: &[ref_u32], output: unit, slots: &[P0] });
-    decls.func(make_s, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: s_ty, slots: &[] });
+    decls.func(
+        deref_fn,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[ref_box],
+            output: ref_s,
+            slots: &[P0, P0],
+        },
+    );
+    decls.func(
+        deref_mut_fn,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[mut_box],
+            output: mut_s,
+            slots: &[P0, P0],
+        },
+    );
+    decls.func(
+        s_push,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[mut_s, u32_t],
+            output: unit,
+            slots: &[P0],
+        },
+    );
+    decls.func(
+        take_mut_s,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[mut_s],
+            output: u32_t,
+            slots: &[P0],
+        },
+    );
+    decls.func(
+        use_ref_s,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[ref_s],
+            output: unit,
+            slots: &[P0],
+        },
+    );
+    decls.func(
+        use_mut_s,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[mut_s],
+            output: unit,
+            slots: &[P0],
+        },
+    );
+    decls.func(
+        use_s,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[s_ty],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        use_pair,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[pair_ty],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        use_ref_u32,
+        FnHead {
+            lifetimes: 1,
+            late: &[0],
+            outlives: &[],
+            inputs: &[ref_u32],
+            output: unit,
+            slots: &[P0],
+        },
+    );
+    decls.func(
+        make_s,
+        FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[], output: s_ty, slots: &[] },
+    );
 
-    decls.func(f_two_phase, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[s_ty], output: unit, slots: &[] });
-    decls.func(f_reborrow, FnHead { lifetimes: 2, late: &[], outlives: &[], inputs: &[mut_mut_s], output: mut_s, slots: &[P0, P1, P1] });
-    decls.func(f_partial, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[pair_ty], output: unit, slots: &[] });
-    decls.func(f_deref_mut, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[box_ty], output: unit, slots: &[] });
-    decls.func(f_closure, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[s_ty], output: unit, slots: &[] });
-    decls.func(f_uninit, FnHead { lifetimes: 0, late: &[], outlives: &[], inputs: &[bool_t], output: unit, slots: &[] });
+    decls.func(
+        f_two_phase,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[s_ty],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        f_reborrow,
+        FnHead {
+            lifetimes: 2,
+            late: &[],
+            outlives: &[],
+            inputs: &[mut_mut_s],
+            output: mut_s,
+            slots: &[P0, P1, P1],
+        },
+    );
+    decls.func(
+        f_partial,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[pair_ty],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        f_deref_mut,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[box_ty],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        f_closure,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[s_ty],
+            output: unit,
+            slots: &[],
+        },
+    );
+    decls.func(
+        f_uninit,
+        FnHead {
+            lifetimes: 0,
+            late: &[],
+            outlives: &[],
+            inputs: &[bool_t],
+            output: unit,
+            slots: &[],
+        },
+    );
 
     let facts = AdvFacts {
         s_adt: Some(s_k),
@@ -537,7 +752,10 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
         let fn_t = b.path(&["take_mut_s"]);
         let arg = b.call(fn_t, &[mv2]);
         let call = b.method(v1, "push", &[arg]);
-        let fs = crate::must_ok(findings(&fx, &b, f_two_phase, call, &facts, &decls, Plant::None), "lowered");
+        let fs = crate::must_ok(
+            findings(&fx, &b, f_two_phase, call, &facts, &decls, Plant::None),
+            "lowered",
+        );
         assert!(
             !fs.is_empty(),
             "two-phase borrow aliasing `v.push(take_mut_s(&mut v))` MUST be rejected, got {fs:?}"
@@ -552,7 +770,10 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
         let d1 = b.deref_expr(lr);
         let d2 = b.deref_expr(d1);
         let rb = b.borrow(Mutbl::Mut, d2);
-        let fs = crate::must_ok(findings(&fx, &b, f_reborrow, rb, &facts, &decls, Plant::None), "lowered");
+        let fs = crate::must_ok(
+            findings(&fx, &b, f_reborrow, rb, &facts, &decls, Plant::None),
+            "lowered",
+        );
         assert!(
             has_unproven_outlives(&fs),
             "reborrow `&mut **r` outliving parent `'b` MUST fail with UnprovenOutlives, got {fs:?}"
@@ -573,7 +794,10 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
         let c2 = b.call(f2, &[p2]);
         let s2 = b.semi(c2);
         let root = b.block(&[s1, s2], None);
-        let fs = crate::must_ok(findings(&fx, &b, f_partial, root, &facts, &decls, Plant::None), "lowered");
+        let fs = crate::must_ok(
+            findings(&fx, &b, f_partial, root, &facts, &decls, Plant::None),
+            "lowered",
+        );
         assert!(
             !fs.is_empty(),
             "partial move `use_s(p.a); use_pair(p);` MUST be rejected, got {fs:?}"
@@ -600,7 +824,10 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
         let c_ref = b.call(f_ref, &[lr]);
         let s3 = b.semi(c_ref);
         let root = b.block(&[s1, s2, s3], None);
-        let fs = crate::must_ok(findings(&fx, &b, f_deref_mut, root, &facts, &decls, Plant::None), "lowered");
+        let fs = crate::must_ok(
+            findings(&fx, &b, f_deref_mut, root, &facts, &decls, Plant::None),
+            "lowered",
+        );
         assert!(
             !fs.is_empty(),
             "DerefMut while shared ref `&*bx` is live MUST be rejected, got {fs:?}"
@@ -630,7 +857,10 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
         let c_call = b.call(lc, &[]);
         let s3 = b.semi(c_call);
         let root = b.block(&[s1, s2, s3], None);
-        let fs = crate::must_ok(findings(&fx, &b, f_closure, root, &facts, &decls, Plant::None), "lowered");
+        let fs = crate::must_ok(
+            findings(&fx, &b, f_closure, root, &facts, &decls, Plant::None),
+            "lowered",
+        );
         assert!(
             !fs.is_empty(),
             "closure holding `&mut s.a` while outer uses `&s.a` MUST be rejected, got {fs:?}"
@@ -658,7 +888,10 @@ fn adversarial_borrowck_two_phase_reborrow_partial_move_deref_mut_closure_and_un
         let call_u = b.call(us, &[lx2]);
         let s3 = b.semi(call_u);
         let root = b.block(&[s1, s2, s3], None);
-        let fs = crate::must_ok(findings(&fx, &b, f_uninit, root, &facts, &decls, Plant::None), "lowered");
+        let fs = crate::must_ok(
+            findings(&fx, &b, f_uninit, root, &facts, &decls, Plant::None),
+            "lowered",
+        );
         assert!(
             !fs.is_empty(),
             "reading possibly-uninitialized local `x` after branch merge MUST be rejected, got {fs:?}"

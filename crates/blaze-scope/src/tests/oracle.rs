@@ -23,8 +23,8 @@ use blaze_sim::{Broke, Config, Tape};
 use super::{N, Solved, V, World, solve, solve_planted};
 use crate::cells::CellPlant as Plant;
 use crate::{
-    CallShape, Def, DefKind, Edition, Namespace, PathKind, Rename, ScopeError, Unresolved, UseForm, Visibility,
-    WrittenVis,
+    CallShape, Def, DefKind, Edition, Namespace, PathKind, Rename, ScopeError, Unresolved, UseForm,
+    Visibility, WrittenVis,
 };
 
 const NSS: [Namespace; 3] = [Namespace::Types, Namespace::Values, Namespace::Macros];
@@ -42,17 +42,40 @@ fn leak(s: String) -> &'static str {
 
 /// One declaration of a module's text, in text order.
 enum Ev {
-    Item { name: N, ns: Namespace, vis: V },
-    Use { path: &'static str, to: Option<N>, vis: V },
-    Glob { path: &'static str, vis: V },
-    Rules { name: N, export: bool },
+    Item {
+        name: N,
+        ns: Namespace,
+        vis: V,
+    },
+    Use {
+        path: &'static str,
+        to: Option<N>,
+        vis: V,
+    },
+    Glob {
+        path: &'static str,
+        vis: V,
+    },
+    Rules {
+        name: N,
+        export: bool,
+    },
     /// A call `name!()`; its expansion is empty, or holds `mod` of the child named, and (the
     /// wide distribution) an item; (the deep distribution) `body`, more of the expansion's text:
     /// imports, items, `extern crate`, and calls, which nest.
-    Call { name: N, child: Option<usize>, item: Option<(N, Namespace)>, body: Vec<Ev> },
-    Mod { child: usize },
+    Call {
+        name: N,
+        child: Option<usize>,
+        item: Option<(N, Namespace)>,
+        body: Vec<Ev>,
+    },
+    Mod {
+        child: usize,
+    },
     /// `extern crate e3 as name;` (the deep distribution, in a root call's expansion only).
-    Extern { name: N },
+    Extern {
+        name: N,
+    },
 }
 
 /// The deep distribution's second dependency: crate 3, named `e3` (`pub struct y; pub mod m2 {
@@ -207,7 +230,9 @@ fn draw_import(
     path.push_str(leaf);
     let to = if tape.bool("rename") { pick(tape, &TARGETS, "to") } else { leaf };
     // One binding per name: no import names what the module declares or another binds.
-    let declared = ITEMS.contains(&to) && items.iter().any(|(nm, _)| *nm == to) || MODS.contains(&to) || exported.contains(&to) && i == 0;
+    let declared = ITEMS.contains(&to) && items.iter().any(|(nm, _)| *nm == to)
+        || MODS.contains(&to)
+        || exported.contains(&to) && i == 0;
     if declared || !targets.insert(to) {
         return None;
     }
@@ -240,7 +265,8 @@ fn draw_body(
     }
     if tape.bool("mk item") {
         let name = pick(tape, &ITEMS, "mk item name");
-        let (ns, nsb) = if tape.bool("mk item value") { (Namespace::Values, 1) } else { (Namespace::Types, 0) };
+        let (ns, nsb) =
+            if tape.bool("mk item value") { (Namespace::Values, 1) } else { (Namespace::Types, 0) };
         if !items.iter().any(|(nm, _)| *nm == name) && !targets.contains(&name) {
             items.insert((name, nsb));
             body.push(Ev::Item { name, ns, vis: V::Pub });
@@ -274,7 +300,9 @@ fn emit(w: &mut World, at: ItemKey, e: &Ev, plan: &[PlanMod], keys: &mut [Option
             let def = w.rules_with(at, name, export);
             if export {
                 let root = keys[0].expect("the root");
-                {  w.cr(root).macro_exports.push((name, def, crate::MacroShapes::FN_LIKE)); }
+                {
+                    w.cr(root).macro_exports.push((name, def, crate::MacroShapes::FN_LIKE));
+                }
             }
         }
         Ev::Call { name, child, item, ref body } => {
@@ -290,9 +318,17 @@ fn emit(w: &mut World, at: ItemKey, e: &Ev, plan: &[PlanMod], keys: &mut [Option
             }
         }
         Ev::Mod { child } => {
-            keys[child] = Some(w.module_with(at, plan[child].name, plan[child].vis, plan[child].macro_use, false));
+            keys[child] = Some(w.module_with(
+                at,
+                plan[child].name,
+                plan[child].vis,
+                plan[child].macro_use,
+                false,
+            ));
         }
-        Ev::Extern { name } => w.extern_crate(at, crate::ExternTarget::Dep(E3), Rename::To(name), V::Priv),
+        Ev::Extern { name } => {
+            w.extern_crate(at, crate::ExternTarget::Dep(E3), Rename::To(name), V::Priv)
+        }
     }
 }
 
@@ -310,7 +346,13 @@ fn draw_dist(tape: &Tape, wide: bool, calls: bool, deep: bool) -> (World, ItemKe
                 V::Priv
             }
         };
-        plan.push(PlanMod { parent, name: MODS[i], vis, macro_use: tape.bool("macro_use"), evs: Vec::new() });
+        plan.push(PlanMod {
+            parent,
+            name: MODS[i],
+            vis,
+            macro_use: tape.bool("macro_use"),
+            evs: Vec::new(),
+        });
     }
     let mut exported: BTreeSet<N> = BTreeSet::new();
     let mut externs: BTreeSet<N> = BTreeSet::new();
@@ -331,7 +373,8 @@ fn draw_dist(tape: &Tape, wide: bool, calls: bool, deep: bool) -> (World, ItemKe
         let mut items: BTreeSet<(N, u8)> = BTreeSet::new();
         for _ in 0..tape.below(4, "items") {
             let name = pick(tape, &ITEMS, "item name");
-            let (ns, nsb) = if tape.bool("value") { (Namespace::Values, 1) } else { (Namespace::Types, 0) };
+            let (ns, nsb) =
+                if tape.bool("value") { (Namespace::Values, 1) } else { (Namespace::Types, 0) };
             if !items.insert((name, nsb)) {
                 continue;
             }
@@ -346,20 +389,32 @@ fn draw_dist(tape: &Tape, wide: bool, calls: bool, deep: bool) -> (World, ItemKe
         }
         for _ in 0..tape.below(3, "rules") {
             let name = pick(tape, &MACROS[..2], "rules name");
-            let export = tape.below(3, "export") == 0 && !exported.contains(&name) && !targets.contains(&name);
+            let export = tape.below(3, "export") == 0
+                && !exported.contains(&name)
+                && !targets.contains(&name);
             if export {
                 exported.insert(name);
             }
             evs.push(Ev::Rules { name, export });
         }
         for _ in 0..if calls { tape.below(3, "calls") } else { 0 } {
-            evs.push(Ev::Call { name: pick(tape, &MACROS, "call name"), child: None, item: None, body: Vec::new() });
+            evs.push(Ev::Call {
+                name: pick(tape, &MACROS, "call name"),
+                child: None,
+                item: None,
+                body: Vec::new(),
+            });
         }
         if wide && calls && tape.bool("mk writes an item") {
             let name = pick(tape, &ITEMS, "expanded item");
             let ns = if tape.bool("expanded value") { Namespace::Values } else { Namespace::Types };
             if !items.iter().any(|(nm, _)| *nm == name) && !targets.contains(&name) {
-                evs.push(Ev::Call { name: "mk", child: None, item: Some((name, ns)), body: Vec::new() });
+                evs.push(Ev::Call {
+                    name: "mk",
+                    child: None,
+                    item: Some((name, ns)),
+                    body: Vec::new(),
+                });
             }
         }
         if deep {
@@ -375,7 +430,17 @@ fn draw_dist(tape: &Tape, wide: bool, calls: bool, deep: bool) -> (World, ItemKe
             for e in evs.iter_mut() {
                 let Ev::Call { child: Some(_), body, .. } = e else { continue };
                 if tape.bool("child mk writes more") {
-                    *body = draw_body(tape, &plan, i, n, &mut items, &mut targets, &exported, &mut externs, 1);
+                    *body = draw_body(
+                        tape,
+                        &plan,
+                        i,
+                        n,
+                        &mut items,
+                        &mut targets,
+                        &exported,
+                        &mut externs,
+                        1,
+                    );
                 }
             }
             for e in evs.iter_mut() {
@@ -385,16 +450,32 @@ fn draw_dist(tape: &Tape, wide: bool, calls: bool, deep: bool) -> (World, ItemKe
                 }
             }
             for _ in 0..tape.below(3, "deep calls") {
-                let body = draw_body(tape, &plan, i, n, &mut items, &mut targets, &exported, &mut externs, 1);
+                let body = draw_body(
+                    tape,
+                    &plan,
+                    i,
+                    n,
+                    &mut items,
+                    &mut targets,
+                    &exported,
+                    &mut externs,
+                    1,
+                );
                 evs.push(Ev::Call { name: "mk", child: None, item: None, body });
             }
             // R9: `str` bound to a module, or a struct of the name.
             match tape.below(3, "builtin name") {
                 1 if targets.insert(BUILTIN) => {
                     let path = leak(format!("crate::{}", pick(tape, &MODS[..n], "builtin module")));
-                    evs.push(Ev::Use { path, to: Some(BUILTIN), vis: any_vis(tape, &plan, i, "builtin vis") });
+                    evs.push(Ev::Use {
+                        path,
+                        to: Some(BUILTIN),
+                        vis: any_vis(tape, &plan, i, "builtin vis"),
+                    });
                 }
-                2 if targets.insert(BUILTIN) => evs.push(Ev::Item { name: BUILTIN, ns: Namespace::Types, vis: V::Pub }),
+                2 if targets.insert(BUILTIN) => {
+                    evs.push(Ev::Item { name: BUILTIN, ns: Namespace::Types, vis: V::Pub })
+                }
                 _ => {}
             }
         }
@@ -467,7 +548,6 @@ pub(crate) struct B {
     pub(crate) vis: Visibility,
     pub(crate) amb: bool,
 }
-
 
 /// The reference's outcome of one import.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -582,7 +662,17 @@ fn ns_at(ns: Namespace) -> usize {
 
 impl<'w> Ref<'w> {
     fn new(w: &'w World, root: ItemKey) -> Ref<'w> {
-        Ref { w, root, krate: w.modules[&root].krate, imports: BTreeMap::new(), partial: BTreeMap::new(), calls: BTreeMap::new(), behind_spared: BTreeSet::new(), middle_stalled: BTreeSet::new(), bug: None }
+        Ref {
+            w,
+            root,
+            krate: w.modules[&root].krate,
+            imports: BTreeMap::new(),
+            partial: BTreeMap::new(),
+            calls: BTreeMap::new(),
+            behind_spared: BTreeSet::new(),
+            middle_stalled: BTreeSet::new(),
+            bug: None,
+        }
     }
 
     /// The outer candidate of a lexical first segment `s0` (R6, R8): the extern prelude, then
@@ -590,12 +680,20 @@ impl<'w> Ref<'w> {
     fn outer(&self, s0: N) -> Option<B> {
         let cr = &self.w.roots[&self.krate];
         let dep = cr.extern_prelude.iter().find(|(n, _)| *n == s0).map(|&(_, k)| k);
-        let ext = if self.bug == Some(Bug::R8MacroReplaces) { self.extern_added(s0).or(dep) } else { dep.or_else(|| self.extern_added(s0)) };
+        let ext = if self.bug == Some(Bug::R8MacroReplaces) {
+            self.extern_added(s0).or(dep)
+        } else {
+            dep.or_else(|| self.extern_added(s0))
+        };
         let ext = ext.map(|k| B { def: Def::module(k), vis: Visibility::Public, amb: false });
         let std = cr.head.prelude.and_then(|p| {
             let d = &self.w.decls[&p];
             let m = d.mods.iter().find(|c| c.name == s0).map(|c| Def::module(c.module));
-            let it = d.items.iter().find(|it| it.ns == Namespace::Types && it.name == s0).map(|it| it.def);
+            let it = d
+                .items
+                .iter()
+                .find(|it| it.ns == Namespace::Types && it.name == s0)
+                .map(|it| it.def);
             m.or(it).map(|def| B { def, vis: Visibility::Public, amb: false })
         });
         if self.bug == Some(Bug::R8StdBeforeExtern) { std.or(ext) } else { ext.or(std) }
@@ -616,13 +714,18 @@ impl<'w> Ref<'w> {
                 return Some(b.def);
             }
         }
-        self.outer(name).filter(|o| o.def.kind != DefKind::Module).map(|o| o.def).or_else(|| crate::builtin_type(name))
+        self.outer(name)
+            .filter(|o| o.def.kind != DefKind::Module)
+            .map(|o| o.def)
+            .or_else(|| crate::builtin_type(name))
     }
 
     /// The root of the dependency an `extern crate` names.
     fn extern_target(&self, t: crate::ExternTarget<N>) -> Option<ItemKey> {
         match t {
-            crate::ExternTarget::Dep(d) => self.w.roots[&self.krate].deps.iter().find(|x| x.name == d).map(|x| x.root),
+            crate::ExternTarget::Dep(d) => {
+                self.w.roots[&self.krate].deps.iter().find(|x| x.name == d).map(|x| x.root)
+            }
             crate::ExternTarget::SelfCrate => Some(self.root),
         }
     }
@@ -645,7 +748,10 @@ impl<'w> Ref<'w> {
     /// `def`.
     fn extern_item(&self, m: ItemKey, name: N, def: Def) -> bool {
         self.frags(m).iter().any(|&f| {
-            self.w.decls[&f].extern_crates.iter().any(|ec| Ref::extern_binds(ec.target, ec.rename) == Some(name) && self.extern_target(ec.target) == Some(def.key))
+            self.w.decls[&f].extern_crates.iter().any(|ec| {
+                Ref::extern_binds(ec.target, ec.rename) == Some(name)
+                    && self.extern_target(ec.target) == Some(def.key)
+            })
         })
     }
 
@@ -680,7 +786,13 @@ impl<'w> Ref<'w> {
     /// waits; else the binding or why it failed.
     /// `stall`: the import is failed in a sink of the wait graph (R5), so what is undecided in
     /// the inner scope is taken as absent and the outer candidate, if any, is used.
-    fn first_plain(&self, m: ItemKey, s0: N, me: Option<Bk>, stall: bool) -> Result<Result<B, Unresolved>, Vec<Bk>> {
+    fn first_plain(
+        &self,
+        m: ItemKey,
+        s0: N,
+        me: Option<Bk>,
+        stall: bool,
+    ) -> Result<Result<B, Unresolved>, Vec<Bk>> {
         let outer = self.outer(s0);
         // An item, a child module or a resolved named import shadows the outer candidate; a
         // pending named import of `s0` is waited for (R7, `...imports.shadowing`).
@@ -714,12 +826,16 @@ impl<'w> Ref<'w> {
             },
             Ok(None) => match outer {
                 // Growth by expansion only does not hold the lookup (R6, D56).
-                Some(_) if self.bug == Some(Bug::R6WaitsForExpansion) && !calls.is_empty() => Err(calls),
+                Some(_) if self.bug == Some(Bug::R6WaitsForExpansion) && !calls.is_empty() => {
+                    Err(calls)
+                }
                 Some(o) => Ok(Ok(o)),
                 None if !calls.is_empty() => Err(calls),
                 // No candidate yet, and the extern prelude can still grow: a root call may
                 // write `extern crate .. as s0;` (R6 for the extern prelude, R8).
-                None if !stall && !self.calls_of(self.root, me).is_empty() => Err(self.calls_of(self.root, me)),
+                None if !stall && !self.calls_of(self.root, me).is_empty() => {
+                    Err(self.calls_of(self.root, me))
+                }
                 None => Ok(Err(Unresolved::NotFound)),
             },
         }
@@ -761,31 +877,43 @@ impl<'w> Ref<'w> {
                     let e = &self.w.decls[&g];
                     e.mods.iter().any(|d| d.name == s0)
                         || e.items.iter().any(|it| it.ns == Namespace::Types && it.name == s0)
-                        || e.extern_crates.iter().any(|ec| ec.rename == Rename::To(s0) || (ec.rename == Rename::Same && ec.target == crate::ExternTarget::Dep(s0)))
+                        || e.extern_crates.iter().any(|ec| {
+                            ec.rename == Rename::To(s0)
+                                || (ec.rename == Rename::Same
+                                    && ec.target == crate::ExternTarget::Dep(s0))
+                        })
                 });
                 if stood && self.bug != Some(Bug::R6IgnoresStanding) {
                     continue;
                 }
-                let by_expansion = frags.iter().filter(|&&g| g != m && !self.encloses(g, f)).any(|&g| {
-                    let e = &self.w.decls[&g];
-                    let defined = e.mods.iter().any(|d| d.name == s0)
-                        || e.items.iter().any(|it| it.ns == Namespace::Types && it.name == s0)
-                        || e.extern_crates.iter().any(|ec| ec.rename == Rename::To(s0));
-                    let imported = e.uses.iter().enumerate().any(|(j, v)| match (v.leaf, self.imports.get(&(g, u32::try_from(j).expect("fixture fits u32")))) {
-                        (UseForm::Named { rename, .. }, Some(Imp::Named(bs))) => {
-                            let to = match rename {
-                                Rename::To(t) => t,
-                                _ => *v.path.segments.last().expect("a leaf"),
-                            };
-                            to == s0 && other(bs[0])
-                        }
-                        (UseForm::Glob, Some(&Imp::Glob(src))) => {
-                            other(self.lookup_parts(src, Namespace::Types, s0, None, m, true).0.filter(|b| self.visible(b.vis, m)))
-                        }
-                        _ => false,
+                let by_expansion =
+                    frags.iter().filter(|&&g| g != m && !self.encloses(g, f)).any(|&g| {
+                        let e = &self.w.decls[&g];
+                        let defined = e.mods.iter().any(|d| d.name == s0)
+                            || e.items.iter().any(|it| it.ns == Namespace::Types && it.name == s0)
+                            || e.extern_crates.iter().any(|ec| ec.rename == Rename::To(s0));
+                        let imported = e.uses.iter().enumerate().any(|(j, v)| {
+                            match (
+                                v.leaf,
+                                self.imports.get(&(g, u32::try_from(j).expect("fixture fits u32"))),
+                            ) {
+                                (UseForm::Named { rename, .. }, Some(Imp::Named(bs))) => {
+                                    let to = match rename {
+                                        Rename::To(t) => t,
+                                        _ => *v.path.segments.last().expect("a leaf"),
+                                    };
+                                    to == s0 && other(bs[0])
+                                }
+                                (UseForm::Glob, Some(&Imp::Glob(src))) => other(
+                                    self.lookup_parts(src, Namespace::Types, s0, None, m, true)
+                                        .0
+                                        .filter(|b| self.visible(b.vis, m)),
+                                ),
+                                _ => false,
+                            }
+                        });
+                        defined || imported
                     });
-                    defined || imported
-                });
                 if by_expansion {
                     out.push((m, f, i, s0));
                 }
@@ -812,7 +940,9 @@ impl<'w> Ref<'w> {
         while at < out.len() {
             let f = out[at];
             for c in self.w.decls[&f].calls.iter() {
-                if self.calls.get(&c.call) == Some(&Call::Done) && (f == m || self.bug != Some(Bug::NestedNotWalked)) {
+                if self.calls.get(&c.call) == Some(&Call::Done)
+                    && (f == m || self.bug != Some(Bug::NestedNotWalked))
+                {
                     out.push(c.call);
                 }
             }
@@ -823,7 +953,12 @@ impl<'w> Ref<'w> {
 
     /// The fragment call `c` is written in.
     fn written_in(&self, c: ItemKey) -> ItemKey {
-        self.w.decls.iter().find(|(_, d)| d.calls.iter().any(|x| x.call == c)).map(|(&f, _)| f).expect("a call is written somewhere")
+        self.w
+            .decls
+            .iter()
+            .find(|(_, d)| d.calls.iter().any(|x| x.call == c))
+            .map(|(&f, _)| f)
+            .expect("a call is written somewhere")
     }
 
     /// Whether the expansion of call `e` encloses fragment `f`: `f` is `e` or was written,
@@ -906,13 +1041,21 @@ impl<'w> Ref<'w> {
             WrittenVis::WithoutIn(_) => unreachable!("the generator writes no `pub(path)`"),
             WrittenVis::Pub => Visibility::Public,
             WrittenVis::Crate => Visibility::Crate(self.krate),
-            WrittenVis::Super => Visibility::Restricted(self.parent(m).expect("the generator writes pub(super) below the root")),
+            WrittenVis::Super => Visibility::Restricted(
+                self.parent(m).expect("the generator writes pub(super) below the root"),
+            ),
             WrittenVis::In(p) => {
                 // The Reference, `vis.scoped.edition2018`: "The 2015 edition may also use paths
                 // starting with `::` or modules from the crate root."
-                let from_root = matches!(p.kind, PathKind::Plain | PathKind::Abs) && self.w.roots[&self.krate].head.edition == crate::Edition::E2015;
-                assert!(p.kind == PathKind::Crate || from_root, "the generator writes pub(in crate::..)");
-                Visibility::Restricted(self.in_path(&p.segments).expect("pub(in ..) names an ancestor"))
+                let from_root = matches!(p.kind, PathKind::Plain | PathKind::Abs)
+                    && self.w.roots[&self.krate].head.edition == crate::Edition::E2015;
+                assert!(
+                    p.kind == PathKind::Crate || from_root,
+                    "the generator writes pub(in crate::..)"
+                );
+                Visibility::Restricted(
+                    self.in_path(&p.segments).expect("pub(in ..) names an ancestor"),
+                )
             }
         }
     }
@@ -956,7 +1099,14 @@ impl<'w> Ref<'w> {
     /// resolved named import. Else `None` and the pending named imports of `m` that can bind
     /// it and that `from` may see. `skip` is the asker, which never sees itself wherever the
     /// walk meets it.
-    fn own(&self, m: ItemKey, ns: Namespace, name: N, skip: Option<Bk>, from: ItemKey) -> (Option<B>, Vec<Bk>) {
+    fn own(
+        &self,
+        m: ItemKey,
+        ns: Namespace,
+        name: N,
+        skip: Option<Bk>,
+        from: ItemKey,
+    ) -> (Option<B>, Vec<Bk>) {
         // Items of `m`'s text and of every expanded call's text standing in it (`mk!`), and its
         // `extern crate`s: each binds its crate's root in the type namespace
         // (`items.extern-crate`).
@@ -964,7 +1114,10 @@ impl<'w> Ref<'w> {
         for &f in frags.iter() {
             for it in self.w.decls[&f].items.iter() {
                 if it.ns == ns && it.name == name {
-                    return (Some(B { def: it.def, vis: self.vis_of(m, &it.vis), amb: false }), Vec::new());
+                    return (
+                        Some(B { def: it.def, vis: self.vis_of(m, &it.vis), amb: false }),
+                        Vec::new(),
+                    );
                 }
             }
             if ns != Namespace::Types {
@@ -974,9 +1127,18 @@ impl<'w> Ref<'w> {
                 // The Reference, `items.extern-crate`: "The external crate is then bound into
                 // the declaring scope as the identifier provided in the extern crate
                 // declaration": the renamed form and the plain `extern crate x;` both.
-                if let (Some(n), Some(k)) = (Ref::extern_binds(ec.target, ec.rename), self.extern_target(ec.target)) {
+                if let (Some(n), Some(k)) =
+                    (Ref::extern_binds(ec.target, ec.rename), self.extern_target(ec.target))
+                {
                     if n == name {
-                        return (Some(B { def: Def::module(k), vis: self.vis_of(m, &ec.vis), amb: false }), Vec::new());
+                        return (
+                            Some(B {
+                                def: Def::module(k),
+                                vis: self.vis_of(m, &ec.vis),
+                                amb: false,
+                            }),
+                            Vec::new(),
+                        );
                     }
                 }
             }
@@ -984,14 +1146,24 @@ impl<'w> Ref<'w> {
         if ns == Namespace::Types {
             for (n, k, v) in self.children(m) {
                 if n == name {
-                    return (Some(B { def: Def::module(k), vis: self.vis_of(m, v), amb: false }), Vec::new());
+                    return (
+                        Some(B { def: Def::module(k), vis: self.vis_of(m, v), amb: false }),
+                        Vec::new(),
+                    );
                 }
             }
         }
         if ns == Namespace::Macros && m == self.root {
             for &(n, def, shapes) in self.w.roots[&self.krate].macro_exports.iter() {
                 if n == name {
-                    return (Some(B { def: Def { key: def, kind: DefKind::Macro(shapes) }, vis: Visibility::Public, amb: false }), Vec::new());
+                    return (
+                        Some(B {
+                            def: Def { key: def, kind: DefKind::Macro(shapes) },
+                            vis: Visibility::Public,
+                            amb: false,
+                        }),
+                        Vec::new(),
+                    );
                 }
             }
         }
@@ -1034,7 +1206,12 @@ impl<'w> Ref<'w> {
         let mut out = Vec::new();
         for f in self.frags(m) {
             let d = &self.w.decls[&f];
-            out.extend(d.calls.iter().filter(|c| Some(Bk::Call(c.call)) != skip && self.pending_call(c.call)).map(|c| Bk::Call(c.call)));
+            out.extend(
+                d.calls
+                    .iter()
+                    .filter(|c| Some(Bk::Call(c.call)) != skip && self.pending_call(c.call))
+                    .map(|c| Bk::Call(c.call)),
+            );
         }
         out
     }
@@ -1049,13 +1226,24 @@ impl<'w> Ref<'w> {
             if f != m && self.bug == Some(Bug::ExpansionImportsIgnored) {
                 continue;
             }
-            out.extend(w.decls[&f].uses.iter().enumerate().map(|(i, u)| (f, u32::try_from(i).expect("fixture fits u32"), u)));
+            out.extend(
+                w.decls[&f]
+                    .uses
+                    .iter()
+                    .enumerate()
+                    .map(|(i, u)| (f, u32::try_from(i).expect("fixture fits u32"), u)),
+            );
         }
         out
     }
 
     /// The decided glob edges of `m`, and its pending globs that `from` may see.
-    fn globs(&self, m: ItemKey, skip: Option<Bk>, from: ItemKey) -> (Vec<(ItemKey, Visibility)>, Vec<Bk>) {
+    fn globs(
+        &self,
+        m: ItemKey,
+        skip: Option<Bk>,
+        from: ItemKey,
+    ) -> (Vec<(ItemKey, Visibility)>, Vec<Bk>) {
         let mut out = Vec::new();
         let mut pending = Vec::new();
         for (f, i, u) in self.uses_of(m) {
@@ -1086,23 +1274,45 @@ impl<'w> Ref<'w> {
     }
 
     /// `lookup`; `own_calls` false leaves out `m`'s own pending calls (R6 weighs them apart).
-    fn lookup_in(&self, m: ItemKey, ns: Namespace, name: N, skip: Option<Bk>, from: ItemKey, own_calls: bool) -> Look {
+    fn lookup_in(
+        &self,
+        m: ItemKey,
+        ns: Namespace,
+        name: N,
+        skip: Option<Bk>,
+        from: ItemKey,
+        own_calls: bool,
+    ) -> Look {
         let (v, wait) = self.lookup_parts(m, ns, name, skip, from, own_calls);
         if wait.is_empty() { Ok(v) } else { Err(wait) }
     }
 
     /// `lookup` in a stalled try (R5): what is undecided is taken as absent, so the answer is
     /// the value the current facts give (a pending import or call writes nothing).
-    fn lookup_absent(&self, m: ItemKey, ns: Namespace, name: N, skip: Option<Bk>, from: ItemKey) -> Option<B> {
+    fn lookup_absent(
+        &self,
+        m: ItemKey,
+        ns: Namespace,
+        name: N,
+        skip: Option<Bk>,
+        from: ItemKey,
+    ) -> Option<B> {
         if self.bug == Some(Bug::R5StallFailsMiddle) {
             return self.lookup(m, ns, name, skip, from).ok().flatten();
         }
         self.lookup_parts(m, ns, name, skip, from, true).0
     }
 
-
     /// `lookup_in`'s value from the current facts and what it waits on.
-    fn lookup_parts(&self, m: ItemKey, ns: Namespace, name: N, skip: Option<Bk>, from: ItemKey, own_calls: bool) -> (Option<B>, Vec<Bk>) {
+    fn lookup_parts(
+        &self,
+        m: ItemKey,
+        ns: Namespace,
+        name: N,
+        skip: Option<Bk>,
+        from: ItemKey,
+        own_calls: bool,
+    ) -> (Option<B>, Vec<Bk>) {
         let (bound, named) = self.own(m, ns, name, skip, from);
         if let Some(b) = bound {
             return (Some(b), Vec::new());
@@ -1113,7 +1323,8 @@ impl<'w> Ref<'w> {
         // no value and no edges.
         let (edges, mut open) = self.globs(m, skip, from);
         let mut todo: Vec<ItemKey> = edges.iter().map(|e| e.0).collect();
-        let mut nodes: Vec<(ItemKey, Option<B>, Vec<(ItemKey, Visibility)>)> = vec![(m, None, edges)];
+        let mut nodes: Vec<(ItemKey, Option<B>, Vec<(ItemKey, Visibility)>)> =
+            vec![(m, None, edges)];
         while let Some(s) = todo.pop() {
             if nodes.iter().any(|(k, _, _)| *k == s) {
                 continue;
@@ -1148,15 +1359,24 @@ impl<'w> Ref<'w> {
                 for &(src, evis) in nodes[i].2.iter() {
                     let j = nodes.iter().position(|n| n.0 == src).expect("every source was walked");
                     let Some(b) = vals[j] else { continue };
-                    if !self.visible(b.vis, importer) && self.bug != Some(Bug::R4GlobIgnoresPrivacy) {
+                    if !self.visible(b.vis, importer) && self.bug != Some(Bug::R4GlobIgnoresPrivacy)
+                    {
                         continue;
                     }
                     let b = B { vis: self.narrower(evis, b.vis, importer), ..b };
                     let clash = self.bug != Some(Bug::R2GlobsNeverClash);
                     acc = Some(match acc {
                         None => b,
-                        Some(a) if a.def == b.def => B { def: a.def, vis: self.wider(a.vis, b.vis, importer), amb: a.amb || b.amb },
-                        Some(a) => B { def: if a.def < b.def { a.def } else { b.def }, vis: a.vis, amb: clash },
+                        Some(a) if a.def == b.def => B {
+                            def: a.def,
+                            vis: self.wider(a.vis, b.vis, importer),
+                            amb: a.amb || b.amb,
+                        },
+                        Some(a) => B {
+                            def: if a.def < b.def { a.def } else { b.def },
+                            vis: a.vis,
+                            amb: clash,
+                        },
                     });
                 }
                 if acc != vals[i] {
@@ -1197,7 +1417,12 @@ impl<'w> Ref<'w> {
     /// One try at import `i` of `m`: `Err` with what it waits on while undecided. `stall`: it
     /// is failed in a sink of the wait graph, so what is undecided is taken as absent.
     /// `Err` also carries what the leaf found so far in each namespace.
-    fn try_import(&self, f: ItemKey, i: u32, stall: bool) -> Result<Imp, (Vec<Bk>, [Option<B>; 3])> {
+    fn try_import(
+        &self,
+        f: ItemKey,
+        i: u32,
+        stall: bool,
+    ) -> Result<Imp, (Vec<Bk>, [Option<B>; 3])> {
         let u = &self.w.decls[&f].uses[i as usize];
         let m = self.module_of(f);
         let mut cur = match u.path.kind {
@@ -1219,36 +1444,56 @@ impl<'w> Ref<'w> {
             // identifiers resolve from the "crate root"" and "Beginning with the 2018 Edition,
             // paths starting with `::` resolve from crates in the extern prelude. That is, they
             // must be followed by the name of a crate."
-            PathKind::Abs if self.w.roots[&self.krate].head.edition == crate::Edition::E2015 => self.root,
+            PathKind::Abs if self.w.roots[&self.krate].head.edition == crate::Edition::E2015 => {
+                self.root
+            }
             PathKind::Abs => {
                 let s0 = u.path.segments[0];
-                let dep = self.w.roots[&self.krate].extern_prelude.iter().find(|(n, _)| *n == s0).map(|&(_, k)| k);
-                let Some(k) = dep.or_else(|| self.extern_added(s0)) else { return Ok(Imp::Failed(Unresolved::NotFound)) };
+                let dep = self.w.roots[&self.krate]
+                    .extern_prelude
+                    .iter()
+                    .find(|(n, _)| *n == s0)
+                    .map(|&(_, k)| k);
+                let Some(k) = dep.or_else(|| self.extern_added(s0)) else {
+                    return Ok(Imp::Failed(Unresolved::NotFound));
+                };
                 if u.path.segments.len() == 1 && u.leaf != UseForm::Glob {
                     // `use ::name;`: the crate itself, in the type namespace.
-                    return Ok(Imp::Named([Some(B { def: Def::module(k), vis: self.vis_of(m, &u.vis), amb: false }), None, None]));
+                    return Ok(Imp::Named([
+                        Some(B { def: Def::module(k), vis: self.vis_of(m, &u.vis), amb: false }),
+                        None,
+                        None,
+                    ]));
                 }
                 k
             }
-            PathKind::DollarCrate(_) => unreachable!("the generator writes crate, self, super, plain and `::` paths"),
+            PathKind::DollarCrate(_) => {
+                unreachable!("the generator writes crate, self, super, plain and `::` paths")
+            }
         };
         let me = Some(Bk::Imp(f, i));
         let segs = &u.path.segments[..];
         let steps = if u.leaf == UseForm::Glob { segs.len() } else { segs.len() - 1 };
         let mut first = 0;
-        if u.path.kind == PathKind::Abs && self.w.roots[&self.krate].head.edition != crate::Edition::E2015 {
+        if u.path.kind == PathKind::Abs
+            && self.w.roots[&self.krate].head.edition != crate::Edition::E2015
+        {
             first = 1; // segment 0 named the crate `cur` is the root of
         }
         // The Reference, `items.use.path.edition2018`: "In the 2015 edition, `use` paths are
         // relative to the crate root." and "The 2015 edition does not allow use declarations to
         // reference the extern prelude.": a 2015 plain path is walked from `self.root` (set
         // above), every segment by `lookup`, with no lexical first segment and no outer scope.
-        let lexical = u.path.kind == PathKind::Plain && self.w.roots[&self.krate].head.edition != crate::Edition::E2015;
+        let lexical = u.path.kind == PathKind::Plain
+            && self.w.roots[&self.krate].head.edition != crate::Edition::E2015;
         if lexical && steps == 0 {
             return self.try_one_segment(f, i, stall);
         }
         if lexical {
-            assert!(steps >= 1, "the generator writes a plain path with a module segment before its leaf");
+            assert!(
+                steps >= 1,
+                "the generator writes a plain path with a module segment before its leaf"
+            );
             let b = match self.first_plain(m, segs[0], me, stall) {
                 Err(wait) => return Err((wait, [None; 3])),
                 Ok(Err(why)) => return Ok(Imp::Failed(why)),
@@ -1282,7 +1527,9 @@ impl<'w> Ref<'w> {
                         return Ok(Imp::Failed(Unresolved::Private));
                     }
                     if b.amb {
-                        return Ok(Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsGlob)));
+                        return Ok(Imp::Failed(Unresolved::Ambiguous(
+                            crate::AmbiguityKind::GlobVsGlob,
+                        )));
                     }
                     if b.def.kind != DefKind::Module {
                         return Ok(Imp::Failed(Unresolved::NotAModule));
@@ -1318,8 +1565,15 @@ impl<'w> Ref<'w> {
                     // PUB_USE_OF_PRIVATE_EXTERN_CRATE, capped in a dependency: `pub use core as
                     // core_;` over the private injected `extern crate core;`). Only a fully
                     // public `use`: any narrower one keeps the binding's visibility.
-                    let reexported = ns == Namespace::Types && ivis == Visibility::Public && self.w.decls.contains_key(&cur) && self.extern_item(cur, leaf, b.def);
-                    let vis = if reexported && self.bug != Some(Bug::ExternReexportNarrowed) { ivis } else { self.narrower(ivis, b.vis, m) };
+                    let reexported = ns == Namespace::Types
+                        && ivis == Visibility::Public
+                        && self.w.decls.contains_key(&cur)
+                        && self.extern_item(cur, leaf, b.def);
+                    let vis = if reexported && self.bug != Some(Bug::ExternReexportNarrowed) {
+                        ivis
+                    } else {
+                        self.narrower(ivis, b.vis, m)
+                    };
                     out[ns_at(ns)] = Some(B { def: b.def, vis, amb: false });
                 }
             }
@@ -1347,7 +1601,12 @@ impl<'w> Ref<'w> {
     /// `pub(crate)`. `#[macro_export]` changes the implicit visibility to `pub`." Else the
     /// module's own scope, then for a type the outer candidate (the extern prelude, R8). This
     /// states no R6 finding for the leaf: the generator writes no such import.
-    fn try_one_segment(&self, f: ItemKey, i: u32, stall: bool) -> Result<Imp, (Vec<Bk>, [Option<B>; 3])> {
+    fn try_one_segment(
+        &self,
+        f: ItemKey,
+        i: u32,
+        stall: bool,
+    ) -> Result<Imp, (Vec<Bk>, [Option<B>; 3])> {
         let u = &self.w.decls[&f].uses[i as usize];
         let m = self.module_of(f);
         let me = Some(Bk::Imp(f, i));
@@ -1357,10 +1616,15 @@ impl<'w> Ref<'w> {
         let (mut found, mut hidden, mut amb) = (false, false, false);
         let mut waits: Vec<Bk> = Vec::new();
         for ns in NSS {
-            let textual = if ns == Namespace::Macros { self.textual(f, u.pos, leaf) } else { Ok(None) };
+            let textual =
+                if ns == Namespace::Macros { self.textual(f, u.pos, leaf) } else { Ok(None) };
             let look = match textual {
                 Ok(Some(b)) => {
-                    let exported = self.w.decls.values().any(|d| d.macro_rules.iter().any(|r| r.def == b.def.key && r.export));
+                    let exported = self
+                        .w
+                        .decls
+                        .values()
+                        .any(|d| d.macro_rules.iter().any(|r| r.def == b.def.key && r.export));
                     Ok(Some(B { vis: if exported { Visibility::Public } else { b.vis }, ..b }))
                 }
                 Ok(None) => self.lookup(m, ns, leaf, me, m),
@@ -1381,7 +1645,8 @@ impl<'w> Ref<'w> {
                 Ok(Some(b)) if b.amb => amb = true,
                 Ok(Some(b)) => {
                     found = true;
-                    out[ns_at(ns)] = Some(B { def: b.def, vis: self.narrower(ivis, b.vis, m), amb: false });
+                    out[ns_at(ns)] =
+                        Some(B { def: b.def, vis: self.narrower(ivis, b.vis, m), amb: false });
                 }
             }
         }
@@ -1416,7 +1681,8 @@ impl<'w> Ref<'w> {
         let mut cur = m;
         let mut end = pos;
         loop {
-            let mut stack: Vec<Vec<(u32, Slot)>> = vec![self.slots(cur).into_iter().filter(|s| s.0 < end).collect()];
+            let mut stack: Vec<Vec<(u32, Slot)>> =
+                vec![self.slots(cur).into_iter().filter(|s| s.0 < end).collect()];
             while let Some(top) = stack.last_mut() {
                 let Some((_, slot)) = top.pop() else {
                     stack.pop();
@@ -1424,7 +1690,14 @@ impl<'w> Ref<'w> {
                 };
                 match slot {
                     Slot::Rules(n, def) if n == name => {
-                        return Ok(Some(B { def: Def { key: def, kind: DefKind::Macro(crate::MacroShapes::FN_LIKE) }, vis: Visibility::Crate(self.krate), amb: false }));
+                        return Ok(Some(B {
+                            def: Def {
+                                key: def,
+                                kind: DefKind::Macro(crate::MacroShapes::FN_LIKE),
+                            },
+                            vis: Visibility::Crate(self.krate),
+                            amb: false,
+                        }));
                     }
                     Slot::Rules(..) | Slot::Mod(_, false) => {}
                     Slot::Mod(child, true) => stack.push(self.slots(child)),
@@ -1437,7 +1710,12 @@ impl<'w> Ref<'w> {
             }
             if self.w.owner.contains_key(&cur) {
                 let at = self.written_in(cur);
-                end = self.w.decls[&at].calls.iter().find(|c| c.call == cur).expect("written there").pos;
+                end = self.w.decls[&at]
+                    .calls
+                    .iter()
+                    .find(|c| c.call == cur)
+                    .expect("written there")
+                    .pos;
                 cur = at;
                 continue;
             }
@@ -1460,7 +1738,9 @@ impl<'w> Ref<'w> {
         Ok(match self.lookup(m, Namespace::Macros, name, Some(Bk::Call(call)), m)? {
             None => Call::Failed(Unresolved::NotFound),
             Some(b) if !self.visible(b.vis, m) => Call::Failed(Unresolved::Private),
-            Some(b) if b.amb => Call::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsGlob)),
+            Some(b) if b.amb => {
+                Call::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsGlob))
+            }
             Some(_) => Call::Done,
         })
     }
@@ -1489,14 +1769,18 @@ impl<'w> Ref<'w> {
                         (Imp::Pending, Err((wait, found))) => {
                             // Only grows: a namespace once found stays found.
                             let old = self.partial.get(&(m, i)).copied().unwrap_or([None; 3]);
-                            let new = [old[0].or(found[0]), old[1].or(found[1]), old[2].or(found[2])];
+                            let new =
+                                [old[0].or(found[0]), old[1].or(found[1]), old[2].or(found[2])];
                             if new != old {
                                 self.partial.insert((m, i), new);
                                 changed = true;
                             }
                             pending.push((Bk::Imp(m, i), wait));
                         }
-                        (Imp::Named(_) | Imp::Glob(_), Ok(Imp::Failed(Unresolved::Ambiguous(k)))) => {
+                        (
+                            Imp::Named(_) | Imp::Glob(_),
+                            Ok(Imp::Failed(Unresolved::Ambiguous(k))),
+                        ) => {
                             self.imports.insert((m, i), Imp::Failed(Unresolved::Ambiguous(k)));
                             changed = true;
                         }
@@ -1541,10 +1825,11 @@ impl<'w> Ref<'w> {
             let reaches: Vec<BTreeSet<Bk>> = pending.iter().map(|p| reach(p.0)).collect();
             let mut sinks = Vec::new();
             for (k, p) in pending.iter().enumerate() {
-                let back = reaches[k].iter().all(|u| match pending.iter().position(|q| q.0 == *u) {
-                    Some(j) => reaches[j].contains(&p.0),
-                    None => false,
-                });
+                let back =
+                    reaches[k].iter().all(|u| match pending.iter().position(|q| q.0 == *u) {
+                        Some(j) => reaches[j].contains(&p.0),
+                        None => false,
+                    });
                 if back {
                     sinks.push(p.0);
                 }
@@ -1556,7 +1841,11 @@ impl<'w> Ref<'w> {
                 Bk::Call(_) if self.bug == Some(Bug::R5SparesAll) => true,
                 Bk::Call(call) => {
                     let m = self.written_in(call);
-                    let c = self.w.decls[&m].calls.iter().find(|c| c.call == call).expect("a call of m");
+                    let c = self.w.decls[&m]
+                        .calls
+                        .iter()
+                        .find(|c| c.call == call)
+                        .expect("a call of m");
                     matches!(self.textual(m, c.pos, c.path.segments[0]), Err(w) if w.iter().all(|u| sinks.contains(u)))
                 }
                 Bk::Imp(..) => false,
@@ -1575,19 +1864,30 @@ impl<'w> Ref<'w> {
                 for &v in spared.iter() {
                     let Bk::Call(call) = v else { continue };
                     let m = self.written_in(call);
-                    let c = self.w.decls[&m].calls.iter().find(|c| c.call == call).expect("a call of m");
+                    let c = self.w.decls[&m]
+                        .calls
+                        .iter()
+                        .find(|c| c.call == call)
+                        .expect("a call of m");
                     if let Err(w) = self.textual(m, c.pos, c.path.segments[0]) {
-                        first.extend(w.into_iter().filter(|u| matches!(u, Bk::Call(_)) && sinks.contains(u)));
+                        first.extend(
+                            w.into_iter().filter(|u| matches!(u, Bk::Call(_)) && sinks.contains(u)),
+                        );
                     }
                 }
                 self.behind_spared.extend(sinks.iter().copied().filter(|v| !first.contains(v)));
                 sinks.retain(|v| first.contains(v));
             }
-            assert!(!sinks.is_empty(), "text order leaves every sink a member that reads no call of it");
+            assert!(
+                !sinks.is_empty(),
+                "text order leaves every sink a member that reads no call of it"
+            );
             let failed: Vec<(Bk, Option<Imp>)> = sinks
                 .iter()
                 .map(|&v| match v {
-                    Bk::Imp(m, i) => (v, Some(self.try_import(m, i, true).expect("a stalled try decides"))),
+                    Bk::Imp(m, i) => {
+                        (v, Some(self.try_import(m, i, true).expect("a stalled try decides")))
+                    }
                     Bk::Call(_) => (v, None),
                 })
                 .collect();
@@ -1608,9 +1908,13 @@ impl<'w> Ref<'w> {
                 }
             }
             self.bug = was;
-            let resolved = failed.iter().any(|(_, r)| matches!(r, Some(Imp::Named(_) | Imp::Glob(_))));
+            let resolved =
+                failed.iter().any(|(_, r)| matches!(r, Some(Imp::Named(_) | Imp::Glob(_))));
             let failed: Vec<(Bk, Option<Imp>)> = if resolved {
-                failed.into_iter().filter(|(_, r)| matches!(r, Some(Imp::Named(_) | Imp::Glob(_)))).collect()
+                failed
+                    .into_iter()
+                    .filter(|(_, r)| matches!(r, Some(Imp::Named(_) | Imp::Glob(_))))
+                    .collect()
             } else {
                 failed
             };
@@ -1634,7 +1938,13 @@ impl<'w> Ref<'w> {
 
 /// The reference's answer a fixture checks besides the solver's (name_rules.rs): what `name` in
 /// `ns` names at `m`, and the number of R6 errors and R8 errors it finds.
-pub(super) fn reference_says(w: &World, root: ItemKey, m: ItemKey, ns: Namespace, name: N) -> (Option<ItemKey>, usize, usize) {
+pub(super) fn reference_says(
+    w: &World,
+    root: ItemKey,
+    m: ItemKey,
+    ns: Namespace,
+    name: N,
+) -> (Option<ItemKey>, usize, usize) {
     let mut r = Ref::new(w, root);
     r.run();
     let def = r.lookup(m, ns, name, None, m).ok().flatten().filter(|b| !b.amb).map(|b| b.def.key);
@@ -1642,7 +1952,13 @@ pub(super) fn reference_says(w: &World, root: ItemKey, m: ItemKey, ns: Namespace
 }
 
 /// R9 for a fixture: `name` in type position at `m`, by the reference and by the solver.
-pub(super) fn type_position(w: &World, root: ItemKey, s: &Solved, m: ItemKey, name: N) -> (Option<Def>, Option<Def>) {
+pub(super) fn type_position(
+    w: &World,
+    root: ItemKey,
+    s: &Solved,
+    m: ItemKey,
+    name: N,
+) -> (Option<Def>, Option<Def>) {
     let mut r = Ref::new(w, root);
     r.run();
     (r.type_path(m, name), solver_type_path(w, s, m, name))
@@ -1679,7 +1995,10 @@ impl crate::names::World<N> for Records<'_> {
         None
     }
     fn no_implicit_prelude(&self, module: ItemKey) -> bool {
-        self.s.chain.get(&module).map_or(false, |c| c.iter().any(|m| self.w.modules[m].no_implicit_prelude))
+        self.s
+            .chain
+            .get(&module)
+            .map_or(false, |c| c.iter().any(|m| self.w.modules[m].no_implicit_prelude))
     }
     fn anonymous(&self, module: ItemKey) -> bool {
         self.w.blocks.contains(&module)
@@ -1691,7 +2010,9 @@ impl crate::names::World<N> for Records<'_> {
 fn solver_type_path(w: &World, s: &Solved, m: ItemKey, name: N) -> Option<Def> {
     let segments = [name];
     let written = crate::names::Written { kind: PathKind::Plain, segments: &segments[..] };
-    crate::names::path(&Records { w, s }, m, Namespace::Types, written).ok().and_then(|r| r.whole(1))
+    crate::names::path(&Records { w, s }, m, Namespace::Types, written)
+        .ok()
+        .and_then(|r| r.whole(1))
 }
 
 /// A binding as both sides are compared: an ambiguous one by that alone.
@@ -1714,7 +2035,9 @@ fn compare(w: &World, root: ItemKey, s: &Solved) -> Result<(), String> {
 /// An early-resolution ambiguity of `name` reported in `m`'s errors (R6, R7).
 fn early_ambiguity(s: &Solved, m: ItemKey, name: N) -> bool {
     s.errors(m).iter().any(|e| match e {
-        ScopeError::Ambiguous { name: n, .. } | ScopeError::Inconsistent { name: n, .. } => *n == name,
+        ScopeError::Ambiguous { name: n, .. } | ScopeError::Inconsistent { name: n, .. } => {
+            *n == name
+        }
         _ => false,
     })
 }
@@ -1730,8 +2053,14 @@ fn compare_with(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resul
 /// resolves the import through the glob candidate (the rule: the import fails, binds nothing).
 fn known_import(want: Imp, got: Option<Unresolved>, early: bool) -> Option<&'static str> {
     let name = match (want, got) {
-        (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter)), Some(b)) if same_why(Unresolved::NotFound, b) => "r7d",
-        (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter)), None) if early => "r7f",
+        (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter)), Some(b))
+            if same_why(Unresolved::NotFound, b) =>
+        {
+            "r7d"
+        }
+        (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter)), None) if early => {
+            "r7f"
+        }
         // A wrong accept: the import kept and no ambiguity reported anywhere.
         (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsOuter)), None) => "r7g",
         // A wrong accept of R2: two globs bring different items, one through an `extern crate`
@@ -1739,7 +2068,11 @@ fn known_import(want: Imp, got: Option<Unresolved>, early: bool) -> Option<&'sta
         (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsGlob)), None) => "r2c",
         // The same false NotFound upstream, the ambiguous name used at a middle segment
         // (`self::m2::m0::*`): the solver answers NotFound at `m0` (deep tape, r16-deep2.txt).
-        (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsGlob)), Some(b)) if same_why(Unresolved::NotFound, b) => "r2c",
+        (Imp::Failed(Unresolved::Ambiguous(crate::AmbiguityKind::GlobVsGlob)), Some(b))
+            if same_why(Unresolved::NotFound, b) =>
+        {
+            "r2c"
+        }
         _ => return None,
     };
     super::name_rules::KNOWN.iter().any(|(n, _)| *n == name).then_some(name)
@@ -1748,7 +2081,12 @@ fn known_import(want: Imp, got: Option<Unresolved>, early: bool) -> Option<&'sta
 /// `compare_with`, also returning the `KNOWN` classes it met and skipped (`known_import`). An
 /// import of a known class is not compared, and neither are the case's bindings, which follow
 /// from it.
-fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Result<Vec<&'static str>, String> {
+fn compare_known(
+    w: &World,
+    root: ItemKey,
+    s: &Solved,
+    bug: Option<Bug>,
+) -> Result<Vec<&'static str>, String> {
     let mut skipped: Vec<&'static str> = Vec::new();
     let mut r = Ref::new(w, root);
     r.bug = bug;
@@ -1761,12 +2099,19 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
         let on_import = s.errors(m).iter().any(|e| matches!(e, ScopeError::Import { site: t, why: Unresolved::Ambiguous(_), .. } if *t == site));
         // r6e (name_rules.rs `KNOWN`): the solver fails the import further on instead.
         let later = s.errors(m).iter().any(|e| matches!(e, ScopeError::Import { site: t, why, .. } if *t == site && same_why(Unresolved::NotFound, *why)));
-        if !on_import && !early_ambiguity(s, m, s0) && later && super::name_rules::KNOWN.iter().any(|(n, _)| *n == "r6e") {
+        if !on_import
+            && !early_ambiguity(s, m, s0)
+            && later
+            && super::name_rules::KNOWN.iter().any(|(n, _)| *n == "r6e")
+        {
             skipped.push("r6e");
             continue;
         }
         if !on_import && !early_ambiguity(s, m, s0) {
-            return Err(format!("import {i} of {m:x}: R6 says `{s0}` is ambiguous (outer, then written by an expansion), the solver reports nothing: {:?}", s.errors(m)));
+            return Err(format!(
+                "import {i} of {m:x}: R6 says `{s0}` is ambiguous (outer, then written by an expansion), the solver reports nothing: {:?}",
+                s.errors(m)
+            ));
         }
     }
     let live: BTreeSet<ItemKey> = r.live().into_iter().collect();
@@ -1774,7 +2119,11 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
     // The test driver solves every module of the world, one a failed call would have declared
     // too: only the live ones are compared.
     if !live.is_subset(&solved) {
-        return Err(format!("modules: the reference has {} live, the solver finished {} of them", live.len(), live.intersection(&solved).count()));
+        return Err(format!(
+            "modules: the reference has {} live, the solver finished {} of them",
+            live.len(),
+            live.intersection(&solved).count()
+        ));
     }
     let mut names: Vec<N> = Vec::new();
     names.extend_from_slice(&ITEMS);
@@ -1790,7 +2139,10 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
         if !named && super::name_rules::KNOWN.iter().any(|(k, _)| *k == "r8d") {
             skipped.push("r8d");
         } else if !named {
-            return Err(format!("R8: `extern crate .. as {n};` would replace a dependency's name: the solver reports nothing naming it: {:?}", s.errors(root)));
+            return Err(format!(
+                "R8: `extern crate .. as {n};` would replace a dependency's name: the solver reports nothing naming it: {:?}",
+                s.errors(root)
+            ));
         }
         skipped.push("R8 error, recovery not compared");
     }
@@ -1798,8 +2150,11 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
     // (an expansion's import is the module's, `UseSite { expansion: Some(call) }`).
     for &m in live.iter() {
         let errors = s.errors(m);
-        let uses: Vec<(ItemKey, usize, &crate::UseDecl<N, crate::Path<N>>)> =
-            r.frags(m).into_iter().flat_map(|f| w.decls[&f].uses.iter().enumerate().map(move |(i, u)| (f, i, u))).collect();
+        let uses: Vec<(ItemKey, usize, &crate::UseDecl<N, crate::Path<N>>)> = r
+            .frags(m)
+            .into_iter()
+            .flat_map(|f| w.decls[&f].uses.iter().enumerate().map(move |(i, u)| (f, i, u)))
+            .collect();
         for (f, i, u) in uses {
             let i = u32::try_from(i).expect("fixture import index");
             let site = crate::UseSite { expansion: (f != m).then_some(f), index: i };
@@ -1814,7 +2169,11 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
                 // The solver reports the import's plain first segment ambiguous (R7's
                 // glob-vs-outer, reported early: r7f) where the reference resolved it: the
                 // reference broke R7 (the planted `R7GlobBeatsOuter` is caught here).
-                (Imp::Named(_) | Imp::Glob(_), None) if u.path.kind == PathKind::Plain && !r6 && early_ambiguity(s, m, first) => false,
+                (Imp::Named(_) | Imp::Glob(_), None)
+                    if u.path.kind == PathKind::Plain && !r6 && early_ambiguity(s, m, first) =>
+                {
+                    false
+                }
                 (Imp::Named(_) | Imp::Glob(_), None) => true,
                 // R6's ambiguity may stand on the import itself.
                 (Imp::Named(_) | Imp::Glob(_), Some(Unresolved::Ambiguous(_))) => r6,
@@ -1895,10 +2254,13 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
         if let Some(want) = r.type_path(m, BUILTIN) {
             let got = solver_type_path(w, s, m, BUILTIN);
             if Some(want) != got {
-                return Err(format!("R9: `{BUILTIN}` in type position in {m:x}: the reference {want:?}, the solver {got:?}"));
+                return Err(format!(
+                    "R9: `{BUILTIN}` in type position in {m:x}: the reference {want:?}, the solver {got:?}"
+                ));
             }
         }
-        let calls: Vec<&crate::MacroCallDecl<crate::Path<N>>> = r.frags(m).into_iter().flat_map(|f| w.decls[&f].calls.iter()).collect();
+        let calls: Vec<&crate::MacroCallDecl<crate::Path<N>>> =
+            r.frags(m).into_iter().flat_map(|f| w.decls[&f].calls.iter()).collect();
         for c in calls {
             let got = errors.iter().find_map(|e| match e {
                 ScopeError::Macro { call, why, .. } if *call == c.call => Some(*why),
@@ -1941,12 +2303,16 @@ fn compare_known(w: &World, root: ItemKey, s: &Solved, bug: Option<Bug>) -> Resu
 
 fn cold_case(tape: &Tape, plant: Plant) -> Result<(), Broke> {
     let (w, root) = draw(tape);
-    let s = solve_planted(&w, plant).map_err(|e| Broke::Oracle(format!("the solver failed: {e}")))?;
+    let s =
+        solve_planted(&w, plant).map_err(|e| Broke::Oracle(format!("the solver failed: {e}")))?;
     compare(&w, root, &s).map_err(|e| Broke::Oracle(format!("differs from the reference: {e}")))
 }
 
 /// The failed imports and calls the reference gives, and the comparison with the solver.
-fn failures(w: &World, root: ItemKey) -> (Vec<(ItemKey, u32, Unresolved)>, Vec<(ItemKey, Unresolved)>) {
+fn failures(
+    w: &World,
+    root: ItemKey,
+) -> (Vec<(ItemKey, u32, Unresolved)>, Vec<(ItemKey, Unresolved)>) {
     let s = solve(w, None).expect("solves");
     compare(w, root, &s).expect("equals the reference");
     let mut r = Ref::new(w, root);
@@ -2039,13 +2405,18 @@ fn rust_of(w: &World, root: ItemKey) -> String {
             WrittenVis::Pub => "pub ".to_string(),
             WrittenVis::Crate => "pub(crate) ".to_string(),
             WrittenVis::Super => "pub(super) ".to_string(),
-            WrittenVis::In(p) => format!("pub(in crate{}) ", p.segments.iter().map(|s| format!("::{s}")).collect::<String>()),
+            WrittenVis::In(p) => format!(
+                "pub(in crate{}) ",
+                p.segments.iter().map(|s| format!("::{s}")).collect::<String>()
+            ),
             WrittenVis::WithoutIn(_) => unreachable!("the generator writes no `pub(path)`"),
         }
     };
     // This lint level belongs to the generated reproducer.
     let mut out = String::from(concat!(
-        "#![", "allow(unused, non_camel_case_types, unused_macros)", "]\n",
+        "#![",
+        "allow(unused, non_camel_case_types, unused_macros)",
+        "]\n",
         "macro_rules! mk { ($($t:tt)*) => { $($t)* } }\n",
     ));
     let cr = &w.roots[&w.modules[&root].krate];
@@ -2075,13 +2446,18 @@ fn rust_of(w: &World, root: ItemKey) -> String {
             evs.push((0, vec![Job::Line(s)]));
         }
         for ec in d.extern_crates.iter() {
-            let (crate::ExternTarget::Dep(t), Rename::To(n)) = (ec.target, ec.rename) else { continue };
+            let (crate::ExternTarget::Dep(t), Rename::To(n)) = (ec.target, ec.rename) else {
+                continue;
+            };
             evs.push((0, vec![Job::Line(format!("{}extern crate {t} as {n};\n", vis(&ec.vis)))]));
         }
         for c in d.mods.iter() {
             let attr = if c.macro_use { "#[macro_use] " } else { "" };
             let head = format!("{attr}{}mod {} {{\n", vis(&c.vis), c.name);
-            evs.push((c.pos, vec![Job::Line(head), Job::Body(c.module), Job::Line("}\n".to_string())]));
+            evs.push((
+                c.pos,
+                vec![Job::Line(head), Job::Body(c.module), Job::Line("}\n".to_string())],
+            ));
         }
         for u in d.uses.iter() {
             let mut p = match u.path.kind {
@@ -2122,12 +2498,19 @@ fn rust_of(w: &World, root: ItemKey) -> String {
                 continue;
             }
             let attr = if r.export { "#[macro_export] " } else { "" };
-            evs.push((r.pos, vec![Job::Line(format!("{attr}macro_rules! {} {{ () => {{}} }}\n", r.name))]));
+            evs.push((
+                r.pos,
+                vec![Job::Line(format!("{attr}macro_rules! {} {{ () => {{}} }}\n", r.name))],
+            ));
         }
         for c in d.calls.iter() {
             let name = c.path.segments.last().copied().unwrap_or("?");
             let job = if w.decls.contains_key(&c.call) {
-                vec![Job::Line(format!("{name}! {{\n")), Job::Body(c.call), Job::Line("}\n".to_string())]
+                vec![
+                    Job::Line(format!("{name}! {{\n")),
+                    Job::Body(c.call),
+                    Job::Line("}\n".to_string()),
+                ]
             } else {
                 vec![Job::Line(format!("{name}!();\n"))]
             };
@@ -2237,7 +2620,10 @@ fn replay_one_tape() {
     let mut report = String::new();
     for (m, d) in w.decls.iter() {
         let d = &d;
-        report.push_str(&format!("decls {m:x}: mods {:?}\n uses {:?}\n items {:?}\n rules {:?}\n calls {:?}\n", d.mods, d.uses, d.items, d.macro_rules, d.calls));
+        report.push_str(&format!(
+            "decls {m:x}: mods {:?}\n uses {:?}\n items {:?}\n rules {:?}\n calls {:?}\n",
+            d.mods, d.uses, d.items, d.macro_rules, d.calls
+        ));
     }
     report.push_str(&format!("rust:\n{}", rust_of(&w, root)));
     let mut r = Ref::new(&w, root);
@@ -2300,10 +2686,14 @@ fn world_case((w, root): (World, ItemKey), bug: Option<Bug>) -> Result<(), Broke
     let s = match solve(&w, None) {
         Ok(s) => s,
         // r3b (`known_run`): no answer to compare a planted reference against.
-        Err(e) if e.contains(R3B) && super::name_rules::KNOWN.iter().any(|(n, _)| *n == "r3b") => return Ok(()),
+        Err(e) if e.contains(R3B) && super::name_rules::KNOWN.iter().any(|(n, _)| *n == "r3b") => {
+            return Ok(());
+        }
         Err(e) => return Err(Broke::Oracle(format!("the solver failed: {e}"))),
     };
-    compare_known(&w, root, &s, bug).map(|_| ()).map_err(|e| Broke::Oracle(format!("differs from the reference: {e}")))
+    compare_known(&w, root, &s, bug)
+        .map(|_| ())
+        .map_err(|e| Broke::Oracle(format!("differs from the reference: {e}")))
 }
 
 /// The wide distribution (a dependency, the extern and standard preludes, lexical first
@@ -2333,17 +2723,21 @@ fn known_run(label: &str, calls: bool) {
     // A search, not `check`: a failure prints its text and its least tape as `ORACLE_TAPE`
     // takes it, for `replay_one_tape` (with `ORACLE_DIST={label}`).
     let verdict = blaze_sim::search(Config::cases(CASES), |tape| {
-        let (w, root) = if label == "deep" { draw_deep(tape) } else { reference_world(tape, true, calls) };
+        let (w, root) =
+            if label == "deep" { draw_deep(tape) } else { reference_world(tape, true, calls) };
         let s = match solve(&w, None) {
             Ok(s) => s,
             // r3b (name_rules.rs `KNOWN`): the solver's own group check fails, no answer.
-            Err(e) if e.contains(R3B) && super::name_rules::KNOWN.iter().any(|(n, _)| *n == "r3b") => {
+            Err(e)
+                if e.contains(R3B) && super::name_rules::KNOWN.iter().any(|(n, _)| *n == "r3b") =>
+            {
                 *seen.entry("r3b").or_default() += 1;
                 return Ok(());
             }
             Err(e) => return Err(Broke::Oracle(format!("the solver failed: {e}"))),
         };
-        let k = compare_known(&w, root, &s, None).map_err(|e| Broke::Oracle(format!("differs from the reference: {e}")))?;
+        let k = compare_known(&w, root, &s, None)
+            .map_err(|e| Broke::Oracle(format!("differs from the reference: {e}")))?;
         for c in k.into_iter().collect::<BTreeSet<_>>() {
             *seen.entry(c).or_default() += 1;
         }
@@ -2357,7 +2751,9 @@ fn known_run(label: &str, calls: bool) {
         }
         panic!("{label}: {}\nORACLE_TAPE='{}'", f.failure.text, tape.join(" "));
     }
-    keep(&std::format!("{label}: {CASES} cases; cases with a KNOWN difference, by class: {seen:?}"));
+    keep(&std::format!(
+        "{label}: {CASES} cases; cases with a KNOWN difference, by class: {seen:?}"
+    ));
 }
 
 /// Prints a proof line and, with `ORACLE_OUT=<file>`, appends it there (a checker cuts a passing
@@ -2366,7 +2762,11 @@ pub(super) fn keep(line: &str) {
     std::println!("{line}");
     if let Ok(out) = std::env::var("ORACLE_OUT") {
         use std::io::Write as _;
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&out).expect("ORACLE_OUT is writable");
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&out)
+            .expect("ORACLE_OUT is writable");
         core::writeln!(f, "{line}").expect("ORACLE_OUT is writable");
     }
 }
@@ -2405,21 +2805,36 @@ fn every_planted_reference_bug_is_caught() {
         // where the old solver is right: R7's glob-vs-outer is mostly a KNOWN class of the old
         // solver (r7d, r7f, r7g), so the no-calls distribution is searched too. The first catch
         // is printed, for quoting which difference caught which bug.
-        let cases: [(&str, fn(&Tape, Option<Bug>) -> Result<(), Broke>); 3] = [("wide", wide_case), ("no calls", nocalls_case), ("deep", deep_case)];
-        let caught = cases.iter().find_map(|&(label, case)| match blaze_sim::search(Config::cases(CASES).shrink_runs(0), |tape| case(tape, Some(bug))) {
-            blaze_sim::Verdict::Failed(f) if f.failure.text.contains("differs from the reference") => {
-                Some(std::format!("{label}: {}", f.failure.text.lines().next().unwrap_or("")))
+        let cases: [(&str, fn(&Tape, Option<Bug>) -> Result<(), Broke>); 3] =
+            [("wide", wide_case), ("no calls", nocalls_case), ("deep", deep_case)];
+        let caught = cases.iter().find_map(|&(label, case)| {
+            match blaze_sim::search(Config::cases(CASES).shrink_runs(0), |tape| {
+                case(tape, Some(bug))
+            }) {
+                blaze_sim::Verdict::Failed(f)
+                    if f.failure.text.contains("differs from the reference") =>
+                {
+                    Some(std::format!("{label}: {}", f.failure.text.lines().next().unwrap_or("")))
+                }
+                _ => None,
             }
-            _ => None,
         });
         match caught {
             Some(line) => keep(&std::format!("planted {bug:?} caught by the {line}")),
-            None => panic!("the comparison missed the planted {bug:?} in {CASES} cases of either distribution"),
+            None => panic!(
+                "the comparison missed the planted {bug:?} in {CASES} cases of either distribution"
+            ),
         }
     }
 }
 
 #[test]
 fn a_glob_that_brings_in_private_items_is_caught() {
-    crate::tests::assert_control(Config::cases(CASES), Plant::None, Plant::GlobLeaksPrivate, "differs from the reference", cold_case);
+    crate::tests::assert_control(
+        Config::cases(CASES),
+        Plant::None,
+        Plant::GlobLeaksPrivate,
+        "differs from the reference",
+        cold_case,
+    );
 }

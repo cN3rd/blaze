@@ -32,7 +32,13 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
     /// is not; the caller then makes the error type instead of a projection goal.
     ///
     /// A world that keeps no count ([`World::assoc_generics`]'s default) is not checked.
-    pub(crate) fn alias_arity(&mut self, trait_: ItemKey, name: Name, written: u32, cause: Cause) -> Result<bool, Stop> {
+    pub(crate) fn alias_arity(
+        &mut self,
+        trait_: ItemKey,
+        name: Name,
+        written: u32,
+        cause: Cause,
+    ) -> Result<bool, Stop> {
         let Some(g) = self.reads.assoc_generics(trait_, name)? else { return Ok(true) };
         let declared = g.parent.checked_add(g.own).ok_or(CheckError::Limit(Limit::Table))?;
         if written == declared {
@@ -45,7 +51,8 @@ impl<W: World, C: TypeCtx> Machine<'_, '_, '_, W, C> {
         };
         self.diag(DiagCode::GenericArgCount, at, About::name(name));
         if let Some(d) = self.diags.last_mut() {
-            d.because = Some(Because::ArgCount { item: ItemKey(assoc_def(trait_, name)), expected, got });
+            d.because =
+                Some(Because::ArgCount { item: ItemKey(assoc_def(trait_, name)), expected, got });
         }
         Ok(false)
     }

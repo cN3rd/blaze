@@ -4,7 +4,8 @@ use blaze_ids::ContentId;
 
 /// The words of an entry a unit holds the file of, but whose records hold no body at the entry
 /// (engine_bodies.rs `groups`): not that unit's body ([`BodyIs::Absent`]), never a refusal.
-pub const ENTRY_ABSENT: &str = "no body of its crate's records is at this entry (a `cfg` left it out, or a macro replaced it)";
+pub const ENTRY_ABSENT: &str =
+    "no body of its crate's records is at this entry (a `cfg` left it out, or a macro replaced it)";
 
 /// The refusal of a planned body whose file a unit holds, but whose records' walk of the file
 /// listed no entry at its name: a fault of the plan or the records, named (rule 3).

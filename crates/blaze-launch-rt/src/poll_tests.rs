@@ -115,7 +115,9 @@ fn a_poll_fault_resumes_in_the_variant_with_the_loop_map() {
             match place_of(i) {
                 Place::Reg(r) if r.0 < 32 => regs.x[usize::from(r.hw())] = word,
                 Place::Reg(r) => regs.d[usize::from(r.hw())] = word,
-                Place::Cell { sp_offset } => stack.write(sp + u64::from(sp_offset), word).expect("in the stack"),
+                Place::Cell { sp_offset } => {
+                    stack.write(sp + u64::from(sp_offset), word).expect("in the stack")
+                }
                 Place::Slot { .. } => {}
             }
             expected[i as usize] = match place_of(i) {
@@ -154,8 +156,14 @@ fn a_fault_off_a_polls_load_is_refused() {
     let mut regs = ThreadRegs { sp: LOW + 1024, pc: BASE + 8, ..ThreadRegs::default() };
     regs.x[29] = regs.sp + 256;
     let before = regs;
-    assert_eq!(on_poll_fault(BASE + 8, &mut regs, &records), Err(PollError::NotAPoll { offset: 8 }));
-    assert_eq!(on_poll_fault(BASE + 64, &mut regs, &records), Err(PollError::NotPlaced { pc: BASE + 64 }));
+    assert_eq!(
+        on_poll_fault(BASE + 8, &mut regs, &records),
+        Err(PollError::NotAPoll { offset: 8 })
+    );
+    assert_eq!(
+        on_poll_fault(BASE + 64, &mut regs, &records),
+        Err(PollError::NotPlaced { pc: BASE + 64 })
+    );
     assert_eq!(regs, before);
     println!("poll: a fault off a poll's load refused");
 }

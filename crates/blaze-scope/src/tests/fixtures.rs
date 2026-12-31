@@ -2,7 +2,7 @@
 //! property runs all of them.
 
 use super::{V, World};
-use crate::{DefKind, Edition, ExternTarget, CallShape, Namespace, Rename};
+use crate::{CallShape, DefKind, Edition, ExternTarget, Namespace, Rename};
 use blaze_ids::id::ItemKey;
 use std::vec::Vec;
 
@@ -244,7 +244,7 @@ pub(crate) fn macro_export() -> (World, Export) {
     let dep_root = w.root(2, Edition::E2021);
     let inner = w.module(dep_root, "inner", V::Priv);
     let exp = w.rules(inner, "exp");
-    { 
+    {
         w.cr(dep_root).macro_exports.push(("exp", exp, crate::MacroShapes::FN_LIKE));
     }
     let root = w.root(1, Edition::E2021);
@@ -295,11 +295,7 @@ pub(crate) fn glob_vs_expanded() -> (World, GlobExpanded) {
     (w, GlobExpanded { root, tools_expanded })
 }
 
-pub(crate) struct Negative {
-
-
-
-}
+pub(crate) struct Negative {}
 
 /// A `#[macro_use]` crate `dep` with no `pm`, and a prelude with a bang macro `pm`; the main
 /// crate: `pm!();`.
@@ -313,13 +309,10 @@ pub(crate) fn negative() -> (World, Negative) {
     w.cr(root).macro_use.push_all(dep_root);
     w.cr(root).head.prelude = Some(prelude);
     w.call(root, "pm", CallShape::FnLike);
-    (w, Negative {    })
+    (w, Negative {})
 }
 
-pub(crate) struct FailedImport {
-
-
-}
+pub(crate) struct FailedImport {}
 
 /// The edit property's least failing case (tape `1`):
 /// `mod a { pub fn x; mod a_child { use super::fresh as got; } }`, and with `fresh`, a private
@@ -335,7 +328,7 @@ pub(crate) fn failed_import(fresh: bool) -> (World, FailedImport) {
     if fresh {
         w.fun(a, "fresh", V::Priv);
     }
-    (w, FailedImport {  })
+    (w, FailedImport {})
 }
 
 /// Every fixture's world: what the determinism property permutes.

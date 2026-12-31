@@ -58,21 +58,37 @@ pub(super) fn call_decision<'n>(
 
 /// Missing authority to interpret a call is a failed head read. Propagate
 /// it through the same infrastructure path as an unreadable persisted head.
-pub(super) fn missing_metadata<'n, S: NamesSource<'n>>(r: &Records<'_, 'n, S>, item: ItemKey) -> ConstFail {
+pub(super) fn missing_metadata<'n, S: NamesSource<'n>>(
+    r: &Records<'_, 'n, S>,
+    item: ItemKey,
+) -> ConstFail {
     use super::head_record::HeadAt;
     use super::heads::HeadError;
     let want = super::heads::member_head_want(r.names, r.keys, item).unwrap_or_else(|| {
         Want::Fn(r.keys.library_in(r.names, item).unwrap_or_else(|| super::anon::need_key(item)))
     });
-    let error = HeadError::filed(want, HeadAt::Fn(item), "missing function signature or defining unit for const purity");
+    let error = HeadError::filed(
+        want,
+        HeadAt::Fn(item),
+        "missing function signature or defining unit for const purity",
+    );
     ConstFail::Body { item, error: super::body::BodyError::Head { item: want.key(), error } }
 }
 
 /// What a call of `item` does in a constant, from front2's facts; a missing fact is
 /// `FnKind::Missing` naming it. A made head carries the qualifiers needed here.
-pub fn fn_fact<'n, S: NamesSource<'n>>(names: S, keys: &Keys, index: &Index<'n>, store: &Store<'n>, item: ItemKey) -> FnKind {
+pub fn fn_fact<'n, S: NamesSource<'n>>(
+    names: S,
+    keys: &Keys,
+    index: &Index<'n>,
+    store: &Store<'n>,
+    item: ItemKey,
+) -> FnKind {
     if let Some(c) = store.ctors.get(&item) {
-        let variant = keys.library_in(names, item).and_then(|lib| names.variant_of(lib)).map_or(0, |(_, i)| i);
+        let variant = keys
+            .library_in(names, item)
+            .and_then(|lib| names.variant_of(lib))
+            .map_or(0, |(_, i)| i);
         return FnKind::Ctor { adt: c.adt, variant };
     }
     if let Some(Origin::Member { container, kind, .. }) = keys.origin(item) {
@@ -90,9 +106,21 @@ pub fn fn_fact<'n, S: NamesSource<'n>>(names: S, keys: &Keys, index: &Index<'n>,
         use super::locals::LocalKind;
         return match local.kind {
             LocalKind::Fn => FnKind::Missing(Fact::Signature),
-            LocalKind::Const | LocalKind::Static | LocalKind::Struct | LocalKind::Enum | LocalKind::Union | LocalKind::Trait
-            | LocalKind::TypeAlias | LocalKind::Impl | LocalKind::Use | LocalKind::Mod | LocalKind::ExternBlock
-            | LocalKind::ExternCrate | LocalKind::MacroRules | LocalKind::MacroDef | LocalKind::Other => FnKind::Missing(Fact::NotAFn),
+            LocalKind::Const
+            | LocalKind::Static
+            | LocalKind::Struct
+            | LocalKind::Enum
+            | LocalKind::Union
+            | LocalKind::Trait
+            | LocalKind::TypeAlias
+            | LocalKind::Impl
+            | LocalKind::Use
+            | LocalKind::Mod
+            | LocalKind::ExternBlock
+            | LocalKind::ExternCrate
+            | LocalKind::MacroRules
+            | LocalKind::MacroDef
+            | LocalKind::Other => FnKind::Missing(Fact::NotAFn),
         };
     }
     match keys.library_in(names, item) {
@@ -124,7 +152,9 @@ fn member_fact<'n, S: NamesSource<'n>>(
         // not made: the struct's one variant.
         MemberKind::Ctor => return FnKind::Ctor { adt: container, variant: 0 },
         MemberKind::Fn => {}
-        MemberKind::Const | MemberKind::Type | MemberKind::Anon => return FnKind::Missing(Fact::NotAFn),
+        MemberKind::Const | MemberKind::Type | MemberKind::Anon => {
+            return FnKind::Missing(Fact::NotAFn);
+        }
     }
     if let Some(f) = store.fns.get(&item) {
         return f.const_call(names, index);
@@ -136,7 +166,9 @@ fn member_fact<'n, S: NamesSource<'n>>(
         return FnKind::Missing(Fact::Signature);
     }
     match keys.library_in(names, container) {
-        Some(trait_) if matches!(names.detail_of(trait_), Some(ItemDetail::Trait)) => FnKind::Missing(Fact::TraitMembers),
+        Some(trait_) if matches!(names.detail_of(trait_), Some(ItemDetail::Trait)) => {
+            FnKind::Missing(Fact::TraitMembers)
+        }
         Some(_) | None => FnKind::Missing(Fact::Container),
     }
 }
@@ -148,14 +180,27 @@ fn member_fact<'n, S: NamesSource<'n>>(
 /// (blaze-consteval machine/late.rs). `made` holds the callees made in this evaluation: each
 /// is made at most once (rule 18), so a fact still missing after its record is made is named
 /// ([`ConstFail::FnFact`] with `made`), never made again. Any other fact is the refusal.
-pub(super) fn answer<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, made: &mut Vec<ItemKey>, callee: ItemKey, fact: Fact) -> Result<(), ConstFail> {
+pub(super) fn answer<'n, S: NamesSource<'n>>(
+    r: &mut Records<'_, 'n, S>,
+    made: &mut Vec<ItemKey>,
+    callee: ItemKey,
+    fact: Fact,
+) -> Result<(), ConstFail> {
     let want = match fact {
         Fact::Signature => super::heads::member_fn_want(r.names, &*r.keys, callee),
         Fact::TraitMembers => match r.keys.origin(callee) {
-            Some(Origin::Member { container, .. }) => r.keys.library_in(r.names, *container).map(Want::Members),
+            Some(Origin::Member { container, .. }) => {
+                r.keys.library_in(r.names, *container).map(Want::Members)
+            }
             Some(Origin::Item(_)) | None => None,
         },
-        Fact::Text | Fact::Crate | Fact::Head | Fact::IntrinsicName | Fact::SignatureRefused | Fact::Container | Fact::NotAFn
+        Fact::Text
+        | Fact::Crate
+        | Fact::Head
+        | Fact::IntrinsicName
+        | Fact::SignatureRefused
+        | Fact::Container
+        | Fact::NotAFn
         | Fact::Origin => None,
     };
     let Some(want) = want else {
@@ -164,8 +209,17 @@ pub(super) fn answer<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, made: &
         }
         // The store's own words for a signature it refused (its `fn_gaps` row).
         let why = match fact {
-            Fact::SignatureRefused => r.store.fn_gaps.get(&callee).map(|w| format!("{w:?}").into_boxed_str()),
-            Fact::Text | Fact::Crate | Fact::Head | Fact::IntrinsicName | Fact::Signature | Fact::TraitMembers | Fact::Container | Fact::NotAFn
+            Fact::SignatureRefused => {
+                r.store.fn_gaps.get(&callee).map(|w| format!("{w:?}").into_boxed_str())
+            }
+            Fact::Text
+            | Fact::Crate
+            | Fact::Head
+            | Fact::IntrinsicName
+            | Fact::Signature
+            | Fact::TraitMembers
+            | Fact::Container
+            | Fact::NotAFn
             | Fact::Origin => None,
         };
         return Err(ConstFail::FnFact { callee, shown: shown(r, callee), fact, made: None, why });
@@ -174,8 +228,16 @@ pub(super) fn answer<'n, S: NamesSource<'n>>(r: &mut Records<'_, 'n, S>, made: &
         if fact == Fact::Signature {
             return Err(missing_metadata(r, callee));
         }
-        let why = Some(Box::from("it was made once in this evaluation already and the fact is still missing"));
-        return Err(ConstFail::FnFact { callee, shown: shown(r, callee), fact, made: Some(want), why });
+        let why = Some(Box::from(
+            "it was made once in this evaluation already and the fact is still missing",
+        ));
+        return Err(ConstFail::FnFact {
+            callee,
+            shown: shown(r, callee),
+            fact,
+            made: Some(want),
+            why,
+        });
     }
     made.push(callee);
     match r.store.ensure(r.names, &mut *r.keys, want) {
@@ -233,9 +295,7 @@ pub(crate) fn const_unstable_denied<'n, S: NamesSource<'n>>(
         if names.has_feature(body_crate, &u.feature) == Some(true) {
             return None;
         }
-        if u.implied_by
-            .as_deref()
-            .is_some_and(|by| names.has_feature(body_crate, by) == Some(true))
+        if u.implied_by.as_deref().is_some_and(|by| names.has_feature(body_crate, by) == Some(true))
         {
             return None;
         }
@@ -281,10 +341,12 @@ pub(crate) fn const_call_status<'n, S: NamesSource<'n>>(
     let callee_head = store.fns.get(&callee)?;
     match callee_head.const_call(names, index) {
         FnKind::Panic | FnKind::Ctor { .. } | FnKind::Missing(_) => Some(ConstCallStatus::Allowed),
-        FnKind::Const | FnKind::Intrinsic(_) => match const_unstable_denied(names, store, owner, caller_module, callee_head) {
-            Some(feat) => Some(ConstCallStatus::Unstable(feat)),
-            None => Some(ConstCallStatus::Allowed),
-        },
+        FnKind::Const | FnKind::Intrinsic(_) => {
+            match const_unstable_denied(names, store, owner, caller_module, callee_head) {
+                Some(feat) => Some(ConstCallStatus::Unstable(feat)),
+                None => Some(ConstCallStatus::Allowed),
+            }
+        }
         FnKind::UnknownIntrinsic
             if callee_head.qualifiers.is_const()
                 || callee_head.qualifiers.is_const_stable()
@@ -327,7 +389,10 @@ mod tests {
             let mut keys = Keys::new_in();
             let mut store = Store::new(sized, frame);
             crate::must_ok(store.ensure(names, &mut keys, Want::Fn(present)), "present head");
-            assert_eq!(super::call_decision(names, &store, checker_of(caller), checker_of(callee)), Err(checker_of(missing)));
+            assert_eq!(
+                super::call_decision(names, &store, checker_of(caller), checker_of(callee)),
+                Err(checker_of(missing))
+            );
         }
     }
 
@@ -346,19 +411,33 @@ mod tests {
         let mut store = Store::new(sized, frame);
         crate::must_ok(store.ensure(names, &mut keys, Want::Fn(caller)), "const head");
         let key = crate::must_ok(keys.item(callee), "callee key");
-        assert_eq!(super::fn_fact(names, &keys, &index, &store, key), FnKind::Missing(Fact::Signature));
+        assert_eq!(
+            super::fn_fact(names, &keys, &index, &store, key),
+            FnKind::Missing(Fact::Signature)
+        );
         assert_eq!(super::call_decision(names, &store, checker_of(caller), key), Err(key));
         let mut buckets = None;
         let mut records = Records {
-            names, keys: &mut keys, index: &index, store: &mut store, buckets: &mut buckets,
-            order: BuildOrder::AsAsked, consts: None,
+            names,
+            keys: &mut keys,
+            index: &index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
         };
         let mut made = std::vec::Vec::new();
-        let failure = crate::must_err(super::answer(&mut records, &mut made, key, Fact::Signature), "unfiled signature");
+        let failure = crate::must_err(
+            super::answer(&mut records, &mut made, key, Fact::Signature),
+            "unfiled signature",
+        );
         assert!(matches!(failure.infra_head_error(), Some(HeadError::Filed { .. })));
         crate::must_ok(store.ensure(names, &mut keys, Want::Fn(callee)), "callee head");
         assert_eq!(super::fn_fact(names, &keys, &index, &store, key), FnKind::Const);
-        assert!(super::call_decision(names, &store, checker_of(caller), key).is_ok_and(|d| !d.const_purity_denied()));
+        assert!(
+            super::call_decision(names, &store, checker_of(caller), key)
+                .is_ok_and(|d| !d.const_purity_denied())
+        );
     }
 
     #[test]
@@ -401,7 +480,8 @@ pub const fn allowed_unstable_call() -> u32 { unstable_helper() }
 pub const fn unchecked_const_fn() -> u32 { non_const() }
 "#;
         let (names, _, frame) = world_of(SRC);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
+        let mut world =
+            crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
 
         for bad in ["bad_call", "bad_method", "BAD_CONST", "BAD_STATIC", "bad_const_block"] {
             let v = world.check(BodyRef::Free(find_item(names, bad)));
@@ -413,7 +493,13 @@ pub const fn unchecked_const_fn() -> u32 { non_const() }
             );
         }
 
-        for good in ["good_calls", "GOOD_CONST", "GOOD_STATIC", "allowed_unstable_call", "unchecked_const_fn"] {
+        for good in [
+            "good_calls",
+            "GOOD_CONST",
+            "GOOD_STATIC",
+            "allowed_unstable_call",
+            "unchecked_const_fn",
+        ] {
             let v = world.check(BodyRef::Free(find_item(names, good)));
             assert!(
                 v.refused.is_none() && v.gaps.is_empty() && v.diagnostics.is_empty(),
@@ -442,7 +528,8 @@ pub const fn unstable_helper() -> u32 { 3 }
 pub const fn caller_with_feature() -> u32 { unstable_helper() }
 "#;
         let (names, _, frame) = world_of(SRC);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
+        let mut world =
+            crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
         let v = world.check(BodyRef::Free(find_item(names, "caller_with_feature")));
         assert!(
             v.refused.is_none() && v.gaps.is_empty() && v.diagnostics.is_empty(),
@@ -464,7 +551,8 @@ pub fn type_id_generics_stub() -> u32;
 pub fn caller() -> u32 { type_id_generics_stub() }
 "#;
         let (names, _, frame) = world_of(SRC);
-        let mut world = crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
+        let mut world =
+            crate::must_ok(ProjectWorld::from_records(names, frame, &[1]), "project world");
         let v = world.check(BodyRef::Free(find_item(names, "caller")));
         assert!(
             v.refused.is_none() && v.gaps.is_empty() && v.diagnostics.is_empty(),

@@ -10,24 +10,30 @@
 use alloc::string::String;
 use blaze_ids::{ContentId, Hasher};
 use blaze_typeck::LangItem;
-use blaze_zir::body::form::{
-    ExprId as LExprId, Field as LField, Param, SegKind, Segment, SelfKind, Shape, TypeId, TypeRef, Variant as LVariant,
-};
-use blaze_typeck::zir::{Refused, TypeckBody, Types, to_typeck};
-use core::fmt::Write;
-use blaze_zir::body::{Cfg, CfgAnswer, Edition, Range as ZirRange, ZirBodyView as View, head, lower_body};
 use blaze_typeck::fixture::Fx;
+use blaze_typeck::zir::{Refused, TypeckBody, Types, to_typeck};
 use blaze_typeck::{
-    Adt, AdtKind, Checked, CtorKind, Def, FloatTy, Field, Fetch, InferCtx, IntTy, ItemKey, List, Missing, Mutbl, Name,
-    Needs, PNode, PTy, PortableTys, UintTy, Variant, check, ExprId, PatId, Range,
+    Adt, AdtKind, Checked, CtorKind, Def, ExprId, Fetch, Field, FloatTy, InferCtx, IntTy, ItemKey,
+    List, Missing, Mutbl, Name, Needs, PNode, PTy, PatId, PortableTys, Range, UintTy, Variant,
+    check,
 };
+use blaze_zir::body::form::{
+    ExprId as LExprId, Field as LField, Param, SegKind, Segment, SelfKind, Shape, TypeId, TypeRef,
+    Variant as LVariant,
+};
+use blaze_zir::body::{
+    Cfg, CfgAnswer, Edition, Range as ZirRange, ZirBodyView as View, head, lower_body,
+};
+use core::fmt::Write;
 
 use crate::machine::{Answer, Codes, Need, NeedKind, Settle};
 use crate::record::{ConstRecord, RecordKey};
-use crate::{ConstError, Refusal, ConstWorld, FnKind, FnTraitMethod, IntRepr, Intrinsic, LayoutFacts, Layouts, Limits, ReprAttrs, Typed, ValidRange};
+use crate::{
+    ConstError, ConstWorld, FnKind, FnTraitMethod, IntRepr, Intrinsic, LayoutFacts, Layouts,
+    Limits, Refusal, ReprAttrs, Typed, ValidRange,
+};
 use blaze_build::instance_key;
 use blaze_typeck::PTys;
-
 
 #[cfg(test)]
 #[derive(Debug)]
@@ -48,7 +54,7 @@ fn heap() -> alloc::alloc::Global {
 pub struct FixtureIter<T>(alloc::vec::Vec<T>);
 
 impl<T> FixtureIter<T> {
-    fn new( mut rows: alloc::vec::Vec<T>) -> Self {
+    fn new(mut rows: alloc::vec::Vec<T>) -> Self {
         rows.reverse();
         Self(rows)
     }
@@ -67,7 +73,6 @@ impl<T> Iterator for FixtureIter<T> {
     }
 }
 
-
 #[cfg(test)]
 #[test]
 fn fixture_iterator_drops_only_unconsumed_rows() {
@@ -75,7 +80,7 @@ fn fixture_iterator_drops_only_unconsumed_rows() {
 
     let token = Rc::new(());
     let mut rows = alloc::vec::Vec::new();
-    { 
+    {
         rows.push(Rc::clone(&token));
         rows.push(Rc::clone(&token));
     }
@@ -172,11 +177,14 @@ impl Types for Names<'_> {
         // A lowered type tree has at most one visit per type row.
         let mut remaining = v.types.len();
         let mut charge = |n: usize| -> Result<(), Refused> {
-            remaining = remaining.checked_sub(n).ok_or(refuse("cyclic or oversized fixture type"))?;
+            remaining =
+                remaining.checked_sub(n).ok_or(refuse("cyclic or oversized fixture type"))?;
             Ok(())
         };
         charge(1)?;
-        {  work.push(Step::Visit(t)); }
+        {
+            work.push(Step::Visit(t));
+        }
         while let Some(step) = work.pop() {
             match step {
                 Step::Visit(cur) => {
@@ -184,64 +192,97 @@ impl Types for Names<'_> {
                         TypeRef::Path(p) => {
                             let path = v.path(p)?;
                             let segs = v.segments(path)?;
-                            let last = Segment::decode(*segs.last().ok_or(refuse("an empty type path"))?)?;
+                            let last =
+                                Segment::decode(*segs.last().ok_or(refuse("an empty type path"))?)?;
                             if last.kind != SegKind::Ident {
                                 return Err(refuse("a type path segment that is not a name"));
                             }
-                            let name = v.name_text(last.name.ok_or(refuse("a nameless segment"))?)?;
+                            let name =
+                                v.name_text(last.name.ok_or(refuse("a nameless segment"))?)?;
                             match prim(name) {
                                 Some(n) => n,
                                 None => match self.adts.iter().find(|(n, _)| n == name) {
                                     Some(&(_, k)) => PNode::Adt(k, List::EMPTY),
-                                    None => return Err(refuse("a type name the fixture does not know")),
+                                    None => {
+                                        return Err(refuse(
+                                            "a type name the fixture does not know",
+                                        ));
+                                    }
                                 },
                             }
                         }
                         TypeRef::Ref { mutbl, inner, .. } => {
                             charge(1)?;
-                            {  work.push(Step::FinishRef(mutbl)); }
-                            {  work.push(Step::Visit(inner)); }
+                            {
+                                work.push(Step::FinishRef(mutbl));
+                            }
+                            {
+                                work.push(Step::Visit(inner));
+                            }
                             continue;
                         }
                         TypeRef::OutRef { inner, .. } => {
                             charge(1)?;
-                            {  work.push(Step::FinishOutRef); }
-                            {  work.push(Step::Visit(inner)); }
+                            {
+                                work.push(Step::FinishOutRef);
+                            }
+                            {
+                                work.push(Step::Visit(inner));
+                            }
                             continue;
                         }
                         TypeRef::Ptr { mutbl, inner } => {
                             charge(1)?;
-                            {  work.push(Step::FinishPtr(mutbl)); }
-                            {  work.push(Step::Visit(inner)); }
+                            {
+                                work.push(Step::FinishPtr(mutbl));
+                            }
+                            {
+                                work.push(Step::Visit(inner));
+                            }
                             continue;
                         }
                         TypeRef::Tuple(l) => {
                             let ids = v.ids(l)?;
                             charge(ids.len())?;
-                            {  work.push(Step::FinishTuple(ids.len())); }
+                            {
+                                work.push(Step::FinishTuple(ids.len()));
+                            }
                             for &i in ids.iter().rev() {
-                                {  work.push(Step::Visit(TypeId(i))); }
+                                {
+                                    work.push(Step::Visit(TypeId(i)));
+                                }
                             }
                             continue;
                         }
                         TypeRef::Array { elem, len } => {
                             let r = v.const_range(len)?;
-                            let n = int_text(v.text_at(r)?).ok_or(refuse("an array length that is not a literal"))?;
+                            let n = int_text(v.text_at(r)?)
+                                .ok_or(refuse("an array length that is not a literal"))?;
                             charge(1)?;
-                            {  work.push(Step::FinishArray(n)); }
-                            {  work.push(Step::Visit(elem)); }
+                            {
+                                work.push(Step::FinishArray(n));
+                            }
+                            {
+                                work.push(Step::Visit(elem));
+                            }
                             continue;
                         }
                         TypeRef::Slice(e) => {
                             charge(1)?;
-                            {  work.push(Step::FinishSlice); }
-                            {  work.push(Step::Visit(e)); }
+                            {
+                                work.push(Step::FinishSlice);
+                            }
+                            {
+                                work.push(Step::Visit(e));
+                            }
                             continue;
                         }
                         TypeRef::Never => PNode::Never,
                         // `[unsafe] [extern "abi"] fn(A, B) -> R`: the inputs, then the output last (unit when none is
                         // written), as blaze-ladder's front reads one (`front2/types.rs`).
-                        TypeRef::FnPtr { params, ret, abi, unsafety, extern_, variadic, .. } => {
+                        TypeRef::FnPtr {
+                            params, ret, abi, unsafety, extern_, variadic, ..
+                        } => {
                             let abi = match (abi, extern_) {
                                 (None, false) => blaze_typeck::Abi::Rust,
                                 (None, true) => blaze_typeck::Abi::C,
@@ -252,11 +293,17 @@ impl Types for Names<'_> {
                                         .strip_prefix('"')
                                         .and_then(|t| t.strip_suffix('"'))
                                         .ok_or(refuse("an ABI that is no plain string"))?;
-                                    blaze_typeck::Abi::of_name(name).ok_or(refuse("an unknown fn pointer ABI"))?
+                                    blaze_typeck::Abi::of_name(name)
+                                        .ok_or(refuse("an unknown fn pointer ABI"))?
                                 }
                             };
-                            let safety = if unsafety { blaze_typeck::Safety::Unsafe } else { blaze_typeck::Safety::Safe };
-                            let header = blaze_typeck::FnPtrHeader { abi, safety, c_variadic: variadic };
+                            let safety = if unsafety {
+                                blaze_typeck::Safety::Unsafe
+                            } else {
+                                blaze_typeck::Safety::Safe
+                            };
+                            let header =
+                                blaze_typeck::FnPtrHeader { abi, safety, c_variadic: variadic };
                             let rows = v.rows(params)?;
                             // The parameter rows are nonzero-sized nodes, so both the
                             // named count and that count plus one return slot fit usize.
@@ -273,66 +320,106 @@ impl Types for Names<'_> {
                             }
                             let count = named + usize::from(ret.is_some());
                             charge(count)?;
-                            {  work.push(Step::FinishFnPtr { count, has_ret: ret.is_some(), header }); }
+                            {
+                                work.push(Step::FinishFnPtr {
+                                    count,
+                                    has_ret: ret.is_some(),
+                                    header,
+                                });
+                            }
                             if let Some(r) = ret {
-                                {  work.push(Step::Visit(r)); }
+                                {
+                                    work.push(Step::Visit(r));
+                                }
                             }
                             for &n in rows.iter().rev() {
                                 let p = Param::decode(n)?;
                                 if p.variadic {
                                     continue;
                                 }
-                                let pt = p.ty.ok_or(refuse("a fn pointer parameter with no type"))?;
-                                {  work.push(Step::Visit(pt)); }
+                                let pt =
+                                    p.ty.ok_or(refuse("a fn pointer parameter with no type"))?;
+                                {
+                                    work.push(Step::Visit(pt));
+                                }
                             }
                             continue;
                         }
-                        TypeRef::Dyn(_) | TypeRef::Impl(_) | TypeRef::Infer | TypeRef::Macro(_)
-                        | TypeRef::For { .. } | TypeRef::Pat { .. } | TypeRef::Record(_)
-                        | TypeRef::Union(_) | TypeRef::InRegion { .. } | TypeRef::Refined { .. }
-                        | TypeRef::Error => return Err(refuse("a written type the fixture does not resolve")),
+                        TypeRef::Dyn(_)
+                        | TypeRef::Impl(_)
+                        | TypeRef::Infer
+                        | TypeRef::Macro(_)
+                        | TypeRef::For { .. }
+                        | TypeRef::Pat { .. }
+                        | TypeRef::Record(_)
+                        | TypeRef::Union(_)
+                        | TypeRef::InRegion { .. }
+                        | TypeRef::Refined { .. }
+                        | TypeRef::Error => {
+                            return Err(refuse("a written type the fixture does not resolve"));
+                        }
                     };
-                    {  vals.push(tys.intern(leaf)?); }
+                    {
+                        vals.push(tys.intern(leaf)?);
+                    }
                 }
                 Step::FinishRef(mutbl) => {
                     let inner = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    {  vals.push(tys.intern(PNode::Ref(mutbl, inner))?); }
+                    {
+                        vals.push(tys.intern(PNode::Ref(mutbl, inner))?);
+                    }
                 }
                 Step::FinishOutRef => {
                     let inner = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    {  vals.push(tys.intern(PNode::OutRef(inner))?); }
+                    {
+                        vals.push(tys.intern(PNode::OutRef(inner))?);
+                    }
                 }
                 Step::FinishPtr(mutbl) => {
                     let inner = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    {  vals.push(tys.intern(PNode::Ptr(mutbl, inner))?); }
+                    {
+                        vals.push(tys.intern(PNode::Ptr(mutbl, inner))?);
+                    }
                 }
                 Step::FinishTuple(len) => {
-                    let start = vals.len().checked_sub(len).ok_or(refuse("type stack underflow"))?;
+                    let start =
+                        vals.len().checked_sub(len).ok_or(refuse("type stack underflow"))?;
                     let slice = vals.get(start..).ok_or(refuse("type stack underflow"))?;
                     let list = tys.intern_list(slice)?;
                     vals.truncate(start);
-                    {  vals.push(tys.intern(PNode::Tuple(list))?); }
+                    {
+                        vals.push(tys.intern(PNode::Tuple(list))?);
+                    }
                 }
                 Step::FinishArray(n) => {
                     let elem = vals.pop().ok_or(refuse("type stack underflow"))?;
                     let len = tys.usize_value(n)?;
-                    {  vals.push(tys.intern(PNode::Array(elem, len))?); }
+                    {
+                        vals.push(tys.intern(PNode::Array(elem, len))?);
+                    }
                 }
                 Step::FinishSlice => {
                     let elem = vals.pop().ok_or(refuse("type stack underflow"))?;
-                    {  vals.push(tys.intern(PNode::Slice(elem))?); }
+                    {
+                        vals.push(tys.intern(PNode::Slice(elem))?);
+                    }
                 }
                 Step::FinishFnPtr { count, has_ret, header } => {
                     if !has_ret {
                         let unit = tys.intern(PNode::Tuple(List::EMPTY))?;
-                        {  vals.push(unit); }
+                        {
+                            vals.push(unit);
+                        }
                     }
                     let total = count + usize::from(!has_ret);
-                    let start = vals.len().checked_sub(total).ok_or(refuse("type stack underflow"))?;
+                    let start =
+                        vals.len().checked_sub(total).ok_or(refuse("type stack underflow"))?;
                     let slice = vals.get(start..).ok_or(refuse("type stack underflow"))?;
                     let list = tys.intern_list(slice)?;
                     vals.truncate(start);
-                    {  vals.push(tys.intern(PNode::FnPtr(list, header))?); }
+                    {
+                        vals.push(tys.intern(PNode::FnPtr(list, header))?);
+                    }
                 }
             }
         }
@@ -340,10 +427,16 @@ impl Types for Names<'_> {
     }
 
     fn repeat_len(&mut self, v: &View<'_>, len: LExprId) -> Result<u64, Refused> {
-        int_text(v.text_at(v.expr_range(len)?)?).ok_or(refuse("a repeat length that is not a literal"))
+        int_text(v.text_at(v.expr_range(len)?)?)
+            .ok_or(refuse("a repeat length that is not a literal"))
     }
 
-    fn const_arg(&mut self, v: &View<'_>, c: blaze_zir::body::ConstIdx, _: &mut PortableTys<'_>) -> Result<PTy, Refused> {
+    fn const_arg(
+        &mut self,
+        v: &View<'_>,
+        c: blaze_zir::body::ConstIdx,
+        _: &mut PortableTys<'_>,
+    ) -> Result<PTy, Refused> {
         Err(blaze_typeck::zir::no_const_arg(v, c))
     }
 }
@@ -367,9 +460,10 @@ fn build_retains_failures_until_taken() {
     world.invalid_declaration(Skip::Duplicate);
     world.invalid_declaration(Skip::Generic);
     assert!(matches!(world.build(), Err((ItemKey(0), Skip::Duplicate))));
-    assert!(matches!(world.eval("GOOD"), Err(ConstError {
-        refusal: Refusal::Malformed { what: "fixture declarations failed" }, ..
-    })));
+    assert!(matches!(
+        world.eval("GOOD"),
+        Err(ConstError { refusal: Refusal::Malformed { what: "fixture declarations failed" }, .. })
+    ));
 
     let mut failed = world.try_build();
     assert!(matches!(failed.next(), Some((ItemKey(0), Skip::Duplicate))));
@@ -387,8 +481,16 @@ fn constant_range_bound_requests_its_checked_instance() -> Result<(), alloc::str
     world.build().map_err(|(key, why)| alloc::format!("body {:#x}: {why:?}", key.0))?;
     // The fixture declares free constants. Supply the row an inherent constant
     // on a generic impl would have, then inspect the request before settlement.
-    let checked = &mut world.tables.bodies.iter_mut().find(|b| b.key == item).ok_or("missing MATCH body")?.checked;
-    let &[pat] = checked.pat_defs.column::<0>() else { return Err("expected one constant bound".into()) };
+    let checked = &mut world
+        .tables
+        .bodies
+        .iter_mut()
+        .find(|b| b.key == item)
+        .ok_or("missing MATCH body")?
+        .checked;
+    let &[pat] = checked.pat_defs.column::<0>() else {
+        return Err("expected one constant bound".into());
+    };
     let type_error = |e: blaze_typeck::CheckError| alloc::format!("{e:?}");
     let arg = checked.types.intern(PNode::Bool).map_err(type_error)?;
     let args = checked.types.intern_list(&[arg]).map_err(type_error)?;
@@ -398,14 +500,24 @@ fn constant_range_bound_requests_its_checked_instance() -> Result<(), alloc::str
     let mut ground = PortableTys::new();
     let mut layouts = Layouts::new();
     let mut codes = Codes::new();
-    let result = crate::value_of(&world, &mut layouts, &mut codes, item, List::EMPTY, &mut ground, Limits::DEFAULT)
-        .map_err(|e| alloc::format!("{e:?}"))?;
+    let result = crate::value_of(
+        &world,
+        &mut layouts,
+        &mut codes,
+        item,
+        List::EMPTY,
+        &mut ground,
+        Limits::DEFAULT,
+    )
+    .map_err(|e| alloc::format!("{e:?}"))?;
     let Answer::Need(Need { kind: NeedKind::Value, item, args }) = result else {
         return Err("expected a constant request".into());
     };
     assert_eq!(item, bound);
     let view = ground.view();
-    let &[ty] = view.list(args).map_err(type_error)? else { return Err("expected one grounded argument".into()) };
+    let &[ty] = view.list(args).map_err(type_error)? else {
+        return Err("expected one grounded argument".into());
+    };
     assert_eq!(view.node(ty).map_err(type_error)?, PNode::Bool);
     Ok(())
 }
@@ -424,7 +536,6 @@ struct LitTable {
     exprs: (alloc::vec::Vec<ExprId>, alloc::vec::Vec<Range>),
     pats: (alloc::vec::Vec<PatId>, alloc::vec::Vec<Range>),
 }
-
 
 impl LitTable {
     /// Every literal of `body` read from `view`, where it was written: the item's text or an
@@ -445,30 +556,50 @@ impl LitTable {
         for (i, e) in body.exprs.iter().enumerate() {
             if let blaze_typeck::Expr::Lit(_) = e {
                 let id = ExprId(u32::try_from(i).ok().ok_or(Skip::Open)?);
-                let source = if body.source_exprs.is_empty() { id } else { *body.source_exprs.get(i).ok_or(Skip::Open)? };
+                let source = if body.source_exprs.is_empty() {
+                    id
+                } else {
+                    *body.source_exprs.get(i).ok_or(Skip::Open)?
+                };
                 let range = view.expr_range(source).map_err(|e| Skip::Convert(Refused::Bad(e)))?;
                 let s = view.text_at(range).map_err(|e| Skip::Convert(Refused::Text(e)))?;
                 let r = put(&mut t.text, s)?;
-                {  t.exprs.0.push(id); }
-                {  t.exprs.1.push(r); }
+                {
+                    t.exprs.0.push(id);
+                }
+                {
+                    t.exprs.1.push(r);
+                }
             }
         }
         for (i, p) in body.pats.iter().enumerate() {
             if let blaze_typeck::Pat::Lit(_) | blaze_typeck::Pat::NegLit(_) = p {
                 let id = PatId(u32::try_from(i).ok().ok_or(Skip::Open)?);
-                let source = if body.source_pats.is_empty() { id } else { *body.source_pats.get(i).ok_or(Skip::Open)? };
+                let source = if body.source_pats.is_empty() {
+                    id
+                } else {
+                    *body.source_pats.get(i).ok_or(Skip::Open)?
+                };
                 let range = view.pat_range(source).map_err(|e| Skip::Convert(Refused::Bad(e)))?;
                 let s = view.text_at(range).map_err(|e| Skip::Convert(Refused::Text(e)))?;
                 let r = put(&mut t.text, s)?;
-                {  t.pats.0.push(id); }
-                {  t.pats.1.push(r); }
+                {
+                    t.pats.0.push(id);
+                }
+                {
+                    t.pats.1.push(r);
+                }
             }
         }
         Ok(t)
     }
 
     fn lend(&self) -> crate::Lits<'_> {
-        crate::Lits { text: &self.text, exprs: (&self.exprs.0, &self.exprs.1), pats: (&self.pats.0, &self.pats.1) }
+        crate::Lits {
+            text: &self.text,
+            exprs: (&self.exprs.0, &self.exprs.1),
+            pats: (&self.pats.0, &self.pats.1),
+        }
     }
 }
 
@@ -478,7 +609,6 @@ struct AdtRow {
     variants: alloc::vec::Vec<Variant>,
     fields: alloc::vec::Vec<Field>,
 }
-
 
 /// Private ownership keeps the fixture's public fields independently movable.
 struct WorldTables {
@@ -513,7 +643,6 @@ struct WorldTables {
     crate_features: alloc::vec::Vec<Name>,
     failures: alloc::vec::Vec<(ItemKey, Skip)>,
 }
-
 
 /// The test world (see the module).
 pub struct World {
@@ -631,7 +760,8 @@ impl World {
     /// Register a concrete `Try::branch` and its `ControlFlow<Break, Continue>` patterns.
     pub fn try_branch(&mut self, branch: ItemKey, control_flow: ItemKey) {
         self.fx.lang_def(LangItem::TryTraitBranch, Def::Fn(branch));
-        for (lang, variant) in [(LangItem::ControlFlowContinue, 0), (LangItem::ControlFlowBreak, 1)] {
+        for (lang, variant) in [(LangItem::ControlFlowContinue, 0), (LangItem::ControlFlowBreak, 1)]
+        {
             self.fx.lang_def(lang, Def::Ctor { adt: control_flow, variant, kind: CtorKind::Tuple });
         }
     }
@@ -644,7 +774,7 @@ impl World {
         let imp = self.fx.imp("impl str", 0, string, None, &[], no_clauses());
         let item = self.fx.impl_fn(imp, name, true, &[receiver], output);
         self.declare(name, item);
-        { 
+        {
             self.tables.kinds.push((item, FnKind::NotConst));
             self.tables.texts.push((item, alloc::format!("fn {name}(raw: &str) -> {out} {body}")));
         }
@@ -654,19 +784,25 @@ impl World {
     fn name_text_known(&mut self, text: &str) {
         let name = Name::of(text);
         if !self.tables.name_texts.iter().any(|(n, _)| *n == name) {
-            {  self.tables.name_texts.push((name, String::from(text))); }
+            {
+                self.tables.name_texts.push((name, String::from(text)));
+            }
         }
     }
 
     /// ADT `adt` has a `Drop` impl (`impl Drop for ADT`; by E0367 an impl for the ADT's
     /// generic parameters, so it applies at every argument).
     pub fn drop_impl_on(&mut self, adt: ItemKey) {
-        {  self.tables.drop_impls.push(adt); }
+        {
+            self.tables.drop_impls.push(adt);
+        }
     }
 
     /// Give a fixture struct byte-packed fields, as in core's unaligned pointer wrapper.
     pub fn packed_is(&mut self, adt: ItemKey) {
-        {  self.tables.packed.push(adt); }
+        {
+            self.tables.packed.push(adt);
+        }
     }
 
     /// ADT `adt` is core's `ManuallyDrop` (`#[lang = "manually_drop"]`) in this world.
@@ -677,19 +813,25 @@ impl World {
     /// Marks `callee` with `#[rustc_const_unstable(feature = feature, implied_by = implied_by)]`.
     pub fn set_const_unstable(&mut self, callee: ItemKey, feature: &str, implied_by: Option<&str>) {
         self.tables.const_unstable.retain_mut(|(k, _, _)| *k != callee);
-        {  self.tables.const_unstable.push((callee, Name::of(feature), implied_by.map(Name::of))); }
+        {
+            self.tables.const_unstable.push((callee, Name::of(feature), implied_by.map(Name::of)));
+        }
     }
 
     /// Adds `#[rustc_allow_const_fn_unstable(feature)]` to `caller`.
     pub fn allow_const_fn_unstable(&mut self, caller: ItemKey, feature: &str) {
-        {  self.tables.allow_const_fn_unstable.push((caller, Name::of(feature))); }
+        {
+            self.tables.allow_const_fn_unstable.push((caller, Name::of(feature)));
+        }
     }
 
     /// Enables `#![feature(feature)]` on this world's crate.
     pub fn enable_feature(&mut self, feature: &str) {
         let n = Name::of(feature);
         if !self.tables.crate_features.contains(&n) {
-            {  self.tables.crate_features.push(n); }
+            {
+                self.tables.crate_features.push(n);
+            }
         }
     }
 
@@ -701,7 +843,9 @@ impl World {
     /// ADT `adt` is core's `UnsafeCell` (`#[lang = "unsafe_cell"]`) in this world: its repr
     /// hides its field's niche, and a type holding it by value is not `Freeze`.
     pub fn unsafe_cell_is(&mut self, adt: ItemKey) {
-        {  self.tables.cells.push(adt); }
+        {
+            self.tables.cells.push(adt);
+        }
     }
 
     /// Item `item` is `FnOnce::call_once` in this world ([`ConstWorld::fn_trait_method`]).
@@ -719,7 +863,9 @@ impl World {
 
     /// Records that `trait_fn` resolved at `Self = self_adt` runs `impl_fn`.
     pub fn resolve_to(&mut self, trait_fn: ItemKey, self_adt: ItemKey, impl_fn: ItemKey) {
-        {  self.tables.resolves.push((trait_fn, self_adt, impl_fn)); }
+        {
+            self.tables.resolves.push((trait_fn, self_adt, impl_fn));
+        }
     }
 
     /// The item declared as `name`, or the invalid key zero (Fx assigns only positive keys).
@@ -730,7 +876,9 @@ impl World {
     // Hand-written fixture builders retain their infallible signatures. Invalid declarations
     // become checker error nodes and prevent evaluation, with the cause retained for build().
     fn invalid_declaration(&mut self, why: Skip) -> ItemKey {
-        {  self.tables.failures.push((ItemKey(0), why)); }
+        {
+            self.tables.failures.push((ItemKey(0), why));
+        }
         ItemKey(0)
     }
 
@@ -749,11 +897,14 @@ impl World {
         heap();
         // A written type is lowered in a body: a `let`'s.
         let probe = alloc::format!("const T: () = {{ let _x: {text}; }};");
-        let lowered = lower_body(&probe, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule).map_err(|_| Skip::Open)?;
+        let lowered =
+            lower_body(&probe, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule)
+                .map_err(|_| Skip::Open)?;
         let view = lowered.view();
         let mut tys = PortableTys::new();
         let body = {
-            to_typeck(&view, ItemKey(0), &mut tys, &mut Names { adts: &self.tables.adt_names }).map_err(Skip::Convert)?
+            to_typeck(&view, ItemKey(0), &mut tys, &mut Names { adts: &self.tables.adt_names })
+                .map_err(Skip::Convert)?
         };
         let t = body
             .stmts
@@ -767,7 +918,9 @@ impl World {
     }
 
     fn declare(&mut self, name: &str, k: ItemKey) {
-        {  self.tables.names.push((String::from(name), k)); }
+        {
+            self.tables.names.push((String::from(name), k));
+        }
     }
 
     /// `const NAME: TY = BODY;`
@@ -777,8 +930,12 @@ impl World {
         self.fx.set_const_initializer(k);
         self.fx.use_path(name, Def::Const(k));
         self.declare(name, k);
-        {  self.tables.kinds.push((k, FnKind::NotConst)); }
-        {  self.tables.texts.push((k, alloc::format!("const {name}: {ty} = {body};"))); }
+        {
+            self.tables.kinds.push((k, FnKind::NotConst));
+        }
+        {
+            self.tables.texts.push((k, alloc::format!("const {name}: {ty} = {body};")));
+        }
         k
     }
 
@@ -786,7 +943,13 @@ impl World {
     /// has one generic parameter, a const one, at index 0, which `PARAM` in the body names
     /// (`const LAP: usize = CAP + 1;` of `impl<T, const CAP: usize>`, with the type parameter
     /// left out). Evaluated at an argument with [`World::eval_at`].
-    pub fn generic_konst(&mut self, name: &str, ty: &str, param: (&str, &str), body: &str) -> ItemKey {
+    pub fn generic_konst(
+        &mut self,
+        name: &str,
+        ty: &str,
+        param: (&str, &str),
+        body: &str,
+    ) -> ItemKey {
         let t = self.ty(ty);
         let pt = self.ty(param.1);
         let k = self.fx.func(&alloc::format!("const {name}"), 1, &[], t, no_clauses());
@@ -795,8 +958,12 @@ impl World {
         self.fx.use_path(param.0, Def::TyParam(0));
         self.fx.use_path(name, Def::Const(k));
         self.declare(name, k);
-        {  self.tables.kinds.push((k, FnKind::NotConst)); }
-        {  self.tables.texts.push((k, alloc::format!("const {name}: {ty} = {body};"))); }
+        {
+            self.tables.kinds.push((k, FnKind::NotConst));
+        }
+        {
+            self.tables.texts.push((k, alloc::format!("const {name}: {ty} = {body};")));
+        }
         k
     }
 
@@ -807,9 +974,15 @@ impl World {
         self.fx.set_const_initializer(k);
         self.fx.use_path(name, Def::Static(k, Mutbl::Not));
         self.declare(name, k);
-        {  self.tables.statics.push(k); }
-        {  self.tables.kinds.push((k, FnKind::NotConst)); }
-        {  self.tables.texts.push((k, alloc::format!("static {name}: {ty} = {body};"))); }
+        {
+            self.tables.statics.push(k);
+        }
+        {
+            self.tables.kinds.push((k, FnKind::NotConst));
+        }
+        {
+            self.tables.texts.push((k, alloc::format!("static {name}: {ty} = {body};")));
+        }
         k
     }
 
@@ -820,29 +993,58 @@ impl World {
         self.fx.set_const_initializer(k);
         self.fx.use_path(name, Def::Static(k, Mutbl::Mut));
         self.declare(name, k);
-        {  self.tables.statics.push(k); }
-        {  self.tables.kinds.push((k, FnKind::NotConst)); }
-        {  self.tables.texts.push((k, alloc::format!("static mut {name}: {ty} = {body};"))); }
+        {
+            self.tables.statics.push(k);
+        }
+        {
+            self.tables.kinds.push((k, FnKind::NotConst));
+        }
+        {
+            self.tables.texts.push((k, alloc::format!("static mut {name}: {ty} = {body};")));
+        }
         k
     }
 
     /// `const fn NAME(PARAMS) -> OUT BODY`, `params` as `(name, type)`.
-    pub fn const_fn(&mut self, name: &str, params: &[(&str, &str)], out: &str, body: &str) -> ItemKey {
+    pub fn const_fn(
+        &mut self,
+        name: &str,
+        params: &[(&str, &str)],
+        out: &str,
+        body: &str,
+    ) -> ItemKey {
         self.any_fn(name, params, out, body, FnKind::Const)
     }
 
     /// `fn NAME(PARAMS) -> OUT BODY`: no explicit const qualifier.
-    pub fn plain_fn(&mut self, name: &str, params: &[(&str, &str)], out: &str, body: &str) -> ItemKey {
+    pub fn plain_fn(
+        &mut self,
+        name: &str,
+        params: &[(&str, &str)],
+        out: &str,
+        body: &str,
+    ) -> ItemKey {
         self.any_fn(name, params, out, body, FnKind::NotConst)
     }
 
-    fn any_fn(&mut self, name: &str, params: &[(&str, &str)], out: &str, body: &str, kind: FnKind) -> ItemKey {
+    fn any_fn(
+        &mut self,
+        name: &str,
+        params: &[(&str, &str)],
+        out: &str,
+        body: &str,
+        kind: FnKind,
+    ) -> ItemKey {
         let mut inputs = alloc::vec::Vec::new();
-        {  inputs.extend(params.iter().map(|&(_, t)| self.ty(t))); }
+        {
+            inputs.extend(params.iter().map(|&(_, t)| self.ty(t)));
+        }
         let o = self.ty(out);
         let k = self.fx.func(name, 0, &inputs, o, no_clauses());
         self.declare(name, k);
-        {  self.tables.kinds.push((k, kind)); }
+        {
+            self.tables.kinds.push((k, kind));
+        }
         let c = if kind == FnKind::Const { "const " } else { "" };
         let mut text = alloc::format!("{c}fn {name}(");
         for (i, &(n, t)) in params.iter().enumerate() {
@@ -850,13 +1052,22 @@ impl World {
             write!(&mut text, "{sep}{n}: {t}").expect("writing to a String cannot fail");
         }
         write!(&mut text, ") -> {out} {body}").expect("writing to a String cannot fail");
-        {  self.tables.texts.push((k, text)); }
+        {
+            self.tables.texts.push((k, text));
+        }
         k
     }
 
     /// `const fn NAME(PARAMS) -> OUT BODY` whose kind the world does not hold yet
     /// (`FnKind::Missing(fact)`): a call of it is refused as `Refusal::FnFact`.
-    pub fn unread_fn(&mut self, name: &str, params: &[(&str, &str)], out: &str, body: &str, fact: crate::Fact) -> ItemKey {
+    pub fn unread_fn(
+        &mut self,
+        name: &str,
+        params: &[(&str, &str)],
+        out: &str,
+        body: &str,
+        fact: crate::Fact,
+    ) -> ItemKey {
         let k = self.any_fn(name, params, out, body, FnKind::Const);
         self.set_kind(name, FnKind::Missing(fact));
         k
@@ -867,15 +1078,26 @@ impl World {
         let k = self.key(name);
         match self.tables.kinds.iter_mut().find(|(x, _)| *x == k) {
             Some(row) => row.1 = kind,
-            None => {  self.tables.kinds.push((k, kind)); },
+            None => {
+                self.tables.kinds.push((k, kind));
+            }
         }
     }
 
     /// An intrinsic `name` with `own` type parameters (`size_of::<T>()`), its inputs and output.
-    pub fn intrinsic(&mut self, name: &str, own: u32, inputs: &[PTy], out: PTy, what: Intrinsic) -> ItemKey {
+    pub fn intrinsic(
+        &mut self,
+        name: &str,
+        own: u32,
+        inputs: &[PTy],
+        out: PTy,
+        what: Intrinsic,
+    ) -> ItemKey {
         let k = self.fx.func(name, own, inputs, out, no_clauses());
         self.declare(name, k);
-        {  self.tables.kinds.push((k, FnKind::Intrinsic(what))); }
+        {
+            self.tables.kinds.push((k, FnKind::Intrinsic(what)));
+        }
         k
     }
 
@@ -883,7 +1105,9 @@ impl World {
     pub fn unknown_intrinsic(&mut self, name: &str, own: u32, inputs: &[PTy], out: PTy) -> ItemKey {
         let k = self.fx.func(name, own, inputs, out, no_clauses());
         self.declare(name, k);
-        {  self.tables.kinds.push((k, FnKind::UnknownIntrinsic)); }
+        {
+            self.tables.kinds.push((k, FnKind::UnknownIntrinsic));
+        }
         k
     }
 
@@ -894,14 +1118,18 @@ impl World {
         let never = self.fx.ty(PNode::Never);
         let k = self.fx.func(name, 0, &[a], never, no_clauses());
         self.declare(name, k);
-        {  self.tables.kinds.push((k, FnKind::Panic)); }
+        {
+            self.tables.kinds.push((k, FnKind::Panic));
+        }
         k
     }
 
     /// `struct NAME { fields }`, fields as `(name, type)`.
     pub fn strukt(&mut self, name: &str, fields: &[(&str, &str)]) -> ItemKey {
         let mut tys = alloc::vec::Vec::new();
-        {  tys.extend(fields.iter().map(|&(n, t)| (n, self.ty(t)))); }
+        {
+            tys.extend(fields.iter().map(|&(n, t)| (n, self.ty(t))));
+        }
         self.strukt_typed(name, &tys).unwrap_or_else(|why| self.invalid_declaration(why))
     }
 
@@ -911,30 +1139,52 @@ impl World {
         for &(n, _) in tys {
             self.name_text_known(n);
         }
-        let v = Variant { key: k, name: Name::of(name), ctor: CtorKind::Braces, is_cold: false, fields: List { start: 0, len } };
-        let mut row = AdtRow { key: k, kind: AdtKind::Struct, variants: alloc::vec::Vec::new(), fields: alloc::vec::Vec::new() };
-        { 
+        let v = Variant {
+            key: k,
+            name: Name::of(name),
+            ctor: CtorKind::Braces,
+            is_cold: false,
+            fields: List { start: 0, len },
+        };
+        let mut row = AdtRow {
+            key: k,
+            kind: AdtKind::Struct,
+            variants: alloc::vec::Vec::new(),
+            fields: alloc::vec::Vec::new(),
+        };
+        {
             row.fields.extend(tys.iter().map(|&(n, ty)| Field { name: Name::of(n), ty }));
             row.variants.push(v);
             self.tables.adts.push(row);
         }
-        {  self.tables.adt_names.push((String::from(name), k)); }
+        {
+            self.tables.adt_names.push((String::from(name), k));
+        }
         self.declare(name, k);
         Ok(k)
     }
 
     /// `#[repr(REPR)] enum NAME { V(fields) = DISC, .. }`: each variant `(name, field types,
     /// explicit discriminant text)`.
-    pub fn enum_(&mut self, name: &str, repr: Option<&str>, variants: &[(&str, &[&str], Option<&str>)]) -> ItemKey {
+    pub fn enum_(
+        &mut self,
+        name: &str,
+        repr: Option<&str>,
+        variants: &[(&str, &[&str], Option<&str>)],
+    ) -> ItemKey {
         let mut shaped = alloc::vec::Vec::new();
-        { 
+        {
             for &(n, fs, _) in variants {
                 let mut ts = alloc::vec::Vec::new();
                 ts.extend(fs.iter().map(|t| self.ty(t)));
                 shaped.push((n, ts));
             }
         }
-        let k = match repr.map(integer_repr).transpose().and_then(|r| self.enum_typed(name, r, &shaped)) {
+        let k = match repr
+            .map(integer_repr)
+            .transpose()
+            .and_then(|r| self.enum_typed(name, r, &shaped))
+        {
             Ok(k) => k,
             Err(why) => return self.invalid_declaration(why),
         };
@@ -943,7 +1193,9 @@ impl World {
             if let Some(d) = disc {
                 let rt = repr.unwrap_or("isize");
                 let dk = self.konst(&alloc::format!("{name}_{vname}_DISC"), rt, d);
-                {  self.tables.discs.push(((k, i), dk)); }
+                {
+                    self.tables.discs.push(((k, i), dk));
+                }
             }
         }
         k
@@ -951,47 +1203,76 @@ impl World {
 
     /// An enum of variants `(name, field types)` (tuple variants), its `repr` integer.
     fn enum_typed(
-        &mut self, name: &str, repr: Option<IntRepr>, variants: &[(&str, alloc::vec::Vec<PTy>)],
+        &mut self,
+        name: &str,
+        repr: Option<IntRepr>,
+        variants: &[(&str, alloc::vec::Vec<PTy>)],
     ) -> Result<ItemKey, Skip> {
         // Fx also uses u32 list coordinates. Bound both dimensions before handing it the rows.
         u32::try_from(variants.len()).ok().ok_or(Skip::Signature("too many variants"))?;
         let mut count = 0u32;
         for (_, ts) in variants {
-            let len = u32::try_from(ts.len()).ok().ok_or(Skip::Signature("too many variant fields"))?;
+            let len =
+                u32::try_from(ts.len()).ok().ok_or(Skip::Signature("too many variant fields"))?;
             count = count.checked_add(len).ok_or(Skip::Signature("too many enum fields"))?;
         }
         let mut shaped = alloc::vec::Vec::new();
-        {  shaped.extend(variants.iter().map(|(n, t)| (*n, t.as_slice()))); }
+        {
+            shaped.extend(variants.iter().map(|(n, t)| (*n, t.as_slice())));
+        }
         let (k, vkeys) = self.fx.enum_(name, 0, &shaped);
-        let mut row = AdtRow { key: k, kind: AdtKind::Enum, variants: alloc::vec::Vec::new(), fields: alloc::vec::Vec::new() };
+        let mut row = AdtRow {
+            key: k,
+            kind: AdtKind::Enum,
+            variants: alloc::vec::Vec::new(),
+            fields: alloc::vec::Vec::new(),
+        };
         if vkeys.len() != variants.len() {
             return Err(Skip::WorldMissed);
         }
         for (i, ((vname, ts), key)) in (0..u32::MAX).zip(variants.iter().zip(vkeys)) {
             self.name_text_known(vname);
-            let Ok(start) = u32::try_from(row.fields.len()) else { return Err(Skip::Signature("too many enum fields")) };
-            let Ok(len) = u32::try_from(ts.len()) else { return Err(Skip::Signature("too many variant fields")) };
+            let Ok(start) = u32::try_from(row.fields.len()) else {
+                return Err(Skip::Signature("too many enum fields"));
+            };
+            let Ok(len) = u32::try_from(ts.len()) else {
+                return Err(Skip::Signature("too many variant fields"));
+            };
             let ctor = if ts.is_empty() { CtorKind::Unit } else { CtorKind::Tuple };
-            { 
+            {
                 for (j, &ty) in (0..len).zip(ts.iter()) {
                     row.fields.push(Field { name: Name::of_index(j), ty });
                 }
-                row.variants.push(Variant { key, name: Name::of(vname), ctor, is_cold: false, fields: List { start, len } });
+                row.variants.push(Variant {
+                    key,
+                    name: Name::of(vname),
+                    ctor,
+                    is_cold: false,
+                    fields: List { start, len },
+                });
             }
             if !ts.is_empty() {
-                {  self.tables.kinds.push((key, FnKind::Ctor { adt: k, variant: i })); }
+                {
+                    self.tables.kinds.push((key, FnKind::Ctor { adt: k, variant: i }));
+                }
             }
         }
         if let Some(r) = repr {
-            {  self.tables.reprs.push((k, r)); }
+            {
+                self.tables.reprs.push((k, r));
+            }
         }
         if name == "Option" {
             self.option_adt = Some(k);
         } else if name == "Result" {
             self.result_adt = Some(k);
         }
-        {  self.tables.adts.push(row); }
-        {  self.tables.adt_names.push((String::from(name), k)); }
+        {
+            self.tables.adts.push(row);
+        }
+        {
+            self.tables.adt_names.push((String::from(name), k));
+        }
         self.declare(name, k);
         Ok(k)
     }
@@ -1025,9 +1306,10 @@ impl World {
         heap();
         self.tables.texts.reverse();
         while let Some((key, text)) = self.tables.texts.pop() {
-            let checked = lower_body(&text, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule)
-                .map_err(|_| Skip::Open)
-                .and_then(|lowered| self.check_body(key, &lowered.view()));
+            let checked =
+                lower_body(&text, Edition::E2024, &mut NoCfg, &mut blaze_zir::body::NoModule)
+                    .map_err(|_| Skip::Open)
+                    .and_then(|lowered| self.check_body(key, &lowered.view()));
             if let Err(why) = checked {
                 self.tables.failures.push((key, why));
             }
@@ -1050,7 +1332,8 @@ impl World {
         let text = String::from(view.item());
         let mut tys = PortableTys::new();
         let body = {
-            to_typeck(view, key, &mut tys, &mut Names { adts: &self.tables.adt_names }).map_err(Skip::Convert)?
+            to_typeck(view, key, &mut tys, &mut Names { adts: &self.tables.adt_names })
+                .map_err(Skip::Convert)?
         };
         let lits = LitTable::of(view, &body)?;
         Ok(PendingBody { text, body, tys, lits })
@@ -1071,9 +1354,15 @@ impl World {
         if let Some(d) = checked.diags.first() {
             return Err(Skip::Diag(d.code, d.at));
         }
-        { 
+        {
             self.tables.bodies.push(Body {
-                key, hash: hash_text(&text), text, body, tys, checked, lits,
+                key,
+                hash: hash_text(&text),
+                text,
+                body,
+                tys,
+                checked,
+                lits,
             });
         }
         Ok(())
@@ -1092,7 +1381,12 @@ impl World {
 
     /// Declares the const or static whose lowered signature is `sig`: its value is attached
     /// later ([`World::attach`]).
-    pub fn declare_value(&mut self, value: Value, name: &str, sig: &View<'_>) -> Result<ItemKey, Skip> {
+    pub fn declare_value(
+        &mut self,
+        value: Value,
+        name: &str,
+        sig: &View<'_>,
+    ) -> Result<ItemKey, Skip> {
         if sig.list(head::GENERICS).len != 0 {
             return Err(Skip::Generic);
         }
@@ -1102,7 +1396,9 @@ impl World {
         if named {
             self.fresh(name)?;
         }
-        let t = sig.head_opt(head::TY).ok_or(Skip::Signature("a const or static with no written type"))?;
+        let t = sig
+            .head_opt(head::TY)
+            .ok_or(Skip::Signature("a const or static with no written type"))?;
         let t = self.written(sig, TypeId(t))?;
         let (label, def) = match value {
             Value::Const => ("const", None),
@@ -1111,13 +1407,17 @@ impl World {
         let k = self.fx.func(&alloc::format!("{label} {name}"), 0, &[], t, no_clauses());
         self.fx.set_const_initializer(k);
         if def.is_some() {
-            {  self.tables.statics.push(k); }
+            {
+                self.tables.statics.push(k);
+            }
         }
         if named {
             self.fx.use_path(name, def.map_or(Def::Const(k), |m| Def::Static(k, m)));
             self.declare(name, k);
         }
-        {  self.tables.kinds.push((k, FnKind::NotConst)); }
+        {
+            self.tables.kinds.push((k, FnKind::NotConst));
+        }
         Ok(k)
     }
 
@@ -1128,7 +1428,9 @@ impl World {
         let n = self.tables.kinds.len();
         let k = self.fx.func(&alloc::format!("anon const {n}"), 0, &[], t, no_clauses());
         self.fx.set_const_initializer(k);
-        {  self.tables.kinds.push((k, FnKind::NotConst)); }
+        {
+            self.tables.kinds.push((k, FnKind::NotConst));
+        }
         k
     }
 
@@ -1145,7 +1447,9 @@ impl World {
                 return Err(Skip::Signature("a `self` parameter"));
             }
             let t = p.ty.ok_or(Skip::Signature("a parameter with no type"))?;
-            {  inputs.push(self.written(sig, t)?); }
+            {
+                inputs.push(self.written(sig, t)?);
+            }
         }
         let out = match sig.head_opt(head::TY) {
             Some(t) => self.written(sig, TypeId(t))?,
@@ -1154,17 +1458,26 @@ impl World {
                 self.fx.ty(PNode::Tuple(unit))
             }
         };
-        let konst = *sig.head.get(head::FLAGS).ok_or(Skip::Open)? & blaze_zir::body::machine::sig::CONST != 0;
+        let konst = *sig.head.get(head::FLAGS).ok_or(Skip::Open)?
+            & blaze_zir::body::machine::sig::CONST
+            != 0;
         let k = self.fx.func(name, 0, &inputs, out, no_clauses());
         self.declare(name, k);
-        {  self.tables.kinds.push((k, if konst { FnKind::Const } else { FnKind::NotConst })); }
+        {
+            self.tables.kinds.push((k, if konst { FnKind::Const } else { FnKind::NotConst }));
+        }
         Ok(k)
     }
 
     /// Declares the struct or enum whose lowered signature is `sig`: for an enum, each
     /// explicit discriminant's range in the item's text and the constant declared for it, whose
     /// value is attached later.
-    pub fn declare_adt(&mut self, name: &str, is_enum: bool, sig: &View<'_>) -> Result<FixtureIter<(ZirRange, ItemKey)>, Skip> {
+    pub fn declare_adt(
+        &mut self,
+        name: &str,
+        is_enum: bool,
+        sig: &View<'_>,
+    ) -> Result<FixtureIter<(ZirRange, ItemKey)>, Skip> {
         if sig.list(head::GENERICS).len != 0 {
             return Err(Skip::Generic);
         }
@@ -1179,17 +1492,23 @@ impl World {
                     Some(n) => String::from(sig.name_text(n).map_err(|_| Skip::Open)?),
                     None => alloc::format!("{i}"),
                 };
-                {  fs.push((n, self.written(sig, f.ty)?)); }
+                {
+                    fs.push((n, self.written(sig, f.ty)?));
+                }
             }
             let mut fields = alloc::vec::Vec::new();
-            {  fields.extend(fs.iter().map(|(n, t)| (n.as_str(), *t))); }
+            {
+                fields.extend(fs.iter().map(|(n, t)| (n.as_str(), *t)));
+            }
             self.strukt_typed(name, &fields)?;
             return Ok(FixtureIter::new(alloc::vec::Vec::new()));
         }
         let repr = match sig.head_opt(head::REPR) {
             None => None,
             Some(r) => {
-                let a = sig.attr(sig.row(blaze_zir::body::form::RowIdx(r)).map_err(bad)?).map_err(bad)?;
+                let a = sig
+                    .attr(sig.row(blaze_zir::body::form::RowIdx(r)).map_err(bad)?)
+                    .map_err(bad)?;
                 let args = sig.text_at(a.args).map_err(|_| Skip::Open)?;
                 let inner = args.trim().trim_start_matches('(').trim_end_matches(')').trim();
                 Some(integer_repr(inner)?)
@@ -1204,9 +1523,11 @@ impl World {
             }
             let mut ts = alloc::vec::Vec::new();
             for &f in sig.rows(v.fields).map_err(bad)? {
-                {  ts.push(self.written(sig, LField::decode(f).map_err(bad)?.ty)?); }
+                {
+                    ts.push(self.written(sig, LField::decode(f).map_err(bad)?.ty)?);
+                }
             }
-            { 
+            {
                 variants.push((sig.name_text(v.name).map_err(|_| Skip::Open)?, ts));
                 discs.push(v.discriminant.map(|c| sig.const_range(c)));
             }
@@ -1222,10 +1543,16 @@ impl World {
             let Some(r) = d else { continue };
             // The range is given to `lower_anon_const` with the item's text: one of it, never of
             // an expansion (a signature expands nothing in place).
-            let r = sig.item_relative(r.map_err(bad)?).ok_or(Skip::Signature("a discriminant made by a macro expansion"))?;
+            let r = sig
+                .item_relative(r.map_err(bad)?)
+                .ok_or(Skip::Signature("a discriminant made by a macro expansion"))?;
             let dk = self.declare_anon(disc_ty);
-            {  self.tables.discs.push(((k, u32::try_from(i).ok().ok_or(Skip::Open)?), dk)); }
-            {  out.push((r, dk)); }
+            {
+                self.tables.discs.push(((k, u32::try_from(i).ok().ok_or(Skip::Open)?), dk));
+            }
+            {
+                out.push((r, dk));
+            }
         }
         Ok(FixtureIter::new(out))
     }
@@ -1234,7 +1561,9 @@ impl World {
     /// by the next [`World::try_build`].
     pub fn attach(&mut self, key: ItemKey, body: &View<'_>) {
         let pending = self.convert_body(key, body);
-        {  self.tables.lowered.push((key, pending)); }
+        {
+            self.tables.lowered.push((key, pending));
+        }
     }
 
     /// Evaluates `name` and everything it needs, storing each record: its record, or the
@@ -1257,22 +1586,29 @@ impl World {
 
     fn eval_item_at(&mut self, item: ItemKey, usizes: &[u64]) -> Result<&ConstRecord, ConstError> {
         let malformed = |what: &'static str| ConstError {
-            constant: item, at: None, refusal: Refusal::Malformed { what },
+            constant: item,
+            at: None,
+            refusal: Refusal::Malformed { what },
         };
         if !self.tables.failures.is_empty() {
             return Err(malformed("fixture declarations failed"));
         }
         if item == ItemKey(0) {
             return Err(ConstError {
-                constant: item, at: None, refusal: Refusal::Missing { what: "fixture item", item },
+                constant: item,
+                at: None,
+                refusal: Refusal::Missing { what: "fixture item", item },
             });
         }
         heap();
         // Restore the same ground table on every exit, including interning failures.
-        let (mut ground, mut layout, mut codes) =
-            self.unit.take().unwrap_or_else(|| (PortableTys::new(), Layouts::with_ptr_bytes_in(self.ptr_bytes), Codes::new()));
+        let (mut ground, mut layout, mut codes) = self.unit.take().unwrap_or_else(|| {
+            (PortableTys::new(), Layouts::with_ptr_bytes_in(self.ptr_bytes), Codes::new())
+        });
         let ground_error = |error| ConstError {
-            constant: item, at: None, refusal: crate::machine::ground_failure(error),
+            constant: item,
+            at: None,
+            refusal: crate::machine::ground_failure(error),
         };
         let result = (|| {
             let mut values = alloc::vec::Vec::new();
@@ -1287,13 +1623,15 @@ impl World {
             let mut remaining = self.limits.steps;
             while settle.next().is_some() {
                 remaining = remaining.checked_sub(1).ok_or(ConstError {
-                    constant: item, at: None, refusal: Refusal::StepLimit { limit: self.limits.steps },
+                    constant: item,
+                    at: None,
+                    refusal: Refusal::StepLimit { limit: self.limits.steps },
                 })?;
                 match settle.evaluate(&*self, &mut layout, &mut codes, &mut ground, self.limits)? {
                     Answer::Done(rec) => {
                         let key = rec.key;
                         if !self.tables.store.iter().any(|r| r.key == key) {
-                            { 
+                            {
                                 self.tables.store.push(rec);
                             }
                         }
@@ -1307,23 +1645,39 @@ impl World {
         })();
         self.unit = Some((ground, layout, codes));
         let key = result?;
-        self.tables.store.iter().find(|r| r.key == key).ok_or_else(|| malformed("missing settled fixture record"))
+        self.tables
+            .store
+            .iter()
+            .find(|r| r.key == key)
+            .ok_or_else(|| malformed("missing settled fixture record"))
     }
 
     /// Constant `name`'s record as code the builder emits reads it back (blaze-build's
     /// `read_back`): its record placed in memory, every scalar leaf of `ty` (a type of this
     /// world's table) loaded through the unit's `Layouts`, depth first.
     #[cfg(test)]
-    pub fn read_back<T>(&mut self, name: &str, ty: PTy, inspect: impl FnOnce(&[u64]) -> T) -> Result<T, ReadBackFailure> {
+    pub fn read_back<T>(
+        &mut self,
+        name: &str,
+        ty: PTy,
+        inspect: impl FnOnce(&[u64]) -> T,
+    ) -> Result<T, ReadBackFailure> {
         heap();
         let key = self.eval(name).map_err(ReadBackFailure::Eval)?.key;
-        let (mut ground, mut layouts, codes) = self.unit.take().ok_or(ReadBackFailure::MissingUnit)?;
+        let (mut ground, mut layouts, codes) =
+            self.unit.take().ok_or(ReadBackFailure::MissingUnit)?;
         let got = (|| {
             let g = blaze_build::ground(self.fx.t.view(), ty, &[], &mut ground, &*self)
                 .map_err(ReadBackFailure::Ground)?;
-            let rec = self.tables.store.iter().find(|r| r.key == key).ok_or(ReadBackFailure::MissingRecord(key))?;
+            let rec = self
+                .tables
+                .store
+                .iter()
+                .find(|r| r.key == key)
+                .ok_or(ReadBackFailure::MissingRecord(key))?;
             let mut cx = blaze_build::layout::LayoutCx { ground: &mut ground, facts: &*self };
-            blaze_build::read_back::read_back(g, &rec.data, &mut layouts, &mut cx).map_err(ReadBackFailure::Read)
+            blaze_build::read_back::read_back(g, &rec.data, &mut layouts, &mut cx)
+                .map_err(ReadBackFailure::Read)
         })();
         self.unit = Some((ground, layouts, codes));
         got.map(|v| inspect(&v))
@@ -1351,8 +1705,13 @@ impl World {
 
 /// The root's bytes as a little-endian integer (at most 16 bytes).
 pub fn int_of(r: &ConstRecord) -> Result<u128, Refusal> {
-    let root = r.data.allocs.first().ok_or(Refusal::Malformed { what: "fixture record without a root" })?;
-    integer_bytes(&root.bytes).ok_or(Refusal::Malformed { what: "fixture integer wider than 128 bits" })
+    let root = r
+        .data
+        .allocs
+        .first()
+        .ok_or(Refusal::Malformed { what: "fixture record without a root" })?;
+    integer_bytes(&root.bytes)
+        .ok_or(Refusal::Malformed { what: "fixture integer wider than 128 bits" })
 }
 
 fn integer_bytes(bytes: &[u8]) -> Option<u128> {
@@ -1375,15 +1734,29 @@ impl LayoutFacts for World {
     fn repr(&self, key: ItemKey) -> Result<ReprAttrs, blaze_build::layout::Missing> {
         let int = self.tables.reprs.iter().find(|(k, _)| *k == key).map(|&(_, n)| n);
         let packed = self.tables.packed.contains(&key).then_some(0);
-        Ok(ReprAttrs { int, packed, hide_niche: self.tables.cells.contains(&key), ..ReprAttrs::RUST })
+        Ok(ReprAttrs {
+            int,
+            packed,
+            hide_niche: self.tables.cells.contains(&key),
+            ..ReprAttrs::RUST
+        })
     }
 
     /// From the explicit discriminant's record (the machine makes it a need before it asks).
-    fn discriminant(&self, key: ItemKey, variant: u32) -> Result<Option<i128>, blaze_build::layout::Missing> {
+    fn discriminant(
+        &self,
+        key: ItemKey,
+        variant: u32,
+    ) -> Result<Option<i128>, blaze_build::layout::Missing> {
         self.discriminant_for_target(key, variant, u64::from(self.ptr_bytes))
     }
 
-    fn discriminant_for_target(&self, key: ItemKey, variant: u32, ptr_bytes: u64) -> Result<Option<i128>, blaze_build::layout::Missing> {
+    fn discriminant_for_target(
+        &self,
+        key: ItemKey,
+        variant: u32,
+        ptr_bytes: u64,
+    ) -> Result<Option<i128>, blaze_build::layout::Missing> {
         let Some(d) = self.explicit_discriminant(key, variant) else { return Ok(None) };
         // The value read is the discriminant's: its item is the need.
         let missing = blaze_build::layout::Missing { item: d };
@@ -1397,7 +1770,11 @@ impl LayoutFacts for World {
         let bits = 8 * bytes.len();
         let v = integer_bytes(bytes).ok_or(missing)?;
         let signed = !matches!(self.repr(key)?.int, Some(IntRepr::Unsigned(_)));
-        Ok(Some(if signed && bits < 128 { i128::from_ne_bytes((v << (128 - bits)).to_ne_bytes()) >> (128 - bits) } else { i128::from_ne_bytes(v.to_ne_bytes()) }))
+        Ok(Some(if signed && bits < 128 {
+            i128::from_ne_bytes((v << (128 - bits)).to_ne_bytes()) >> (128 - bits)
+        } else {
+            i128::from_ne_bytes(v.to_ne_bytes())
+        }))
     }
 
     fn valid_range(&self, _: ItemKey) -> Result<ValidRange, blaze_build::layout::Missing> {
@@ -1435,7 +1812,8 @@ impl blaze_build::type_name::TypeNames for World {
     }
 
     fn variant_name(&self, adt: ItemKey, variant: u32, out: &mut dyn FnMut(&str)) -> bool {
-        let Some(row) = self.tables.adts.iter().find(|r| r.key == adt && r.kind == AdtKind::Enum) else {
+        let Some(row) = self.tables.adts.iter().find(|r| r.key == adt && r.kind == AdtKind::Enum)
+        else {
             return false;
         };
         let Some(v) = row.variants.get(crate::host_index(variant)) else {
@@ -1444,7 +1822,13 @@ impl blaze_build::type_name::TypeNames for World {
         self.lookup_name_text(v.name, out)
     }
 
-    fn field_name(&self, adt: ItemKey, variant: u32, field: u32, out: &mut dyn FnMut(&str)) -> bool {
+    fn field_name(
+        &self,
+        adt: ItemKey,
+        variant: u32,
+        field: u32,
+        out: &mut dyn FnMut(&str),
+    ) -> bool {
         if !self.field_names_known {
             return false;
         }
@@ -1489,7 +1873,11 @@ impl ConstWorld for World {
         self.result_adt
     }
 
-    fn requires_predicate(&self, callee: ItemKey, pred_expr: ExprId) -> Option<crate::const_requires::RequiresPredicate> {
+    fn requires_predicate(
+        &self,
+        callee: ItemKey,
+        pred_expr: ExprId,
+    ) -> Option<crate::const_requires::RequiresPredicate> {
         let (owner, expr, predicate) = self.requires?;
         (owner == callee && expr == pred_expr).then_some(crate::const_requires::RequiresPredicate {
             item: predicate,
@@ -1499,16 +1887,13 @@ impl ConstWorld for World {
     }
 
     fn const_unstable_denied(&self, caller: ItemKey, callee: ItemKey) -> Option<Name> {
-        let &(_, feat, implied) = self.tables.const_unstable.iter().find(|(k, _, _)| *k == callee)?;
+        let &(_, feat, implied) =
+            self.tables.const_unstable.iter().find(|(k, _, _)| *k == callee)?;
         let allows_owner = self.tables.allow_const_fn_unstable.contains(&(caller, feat))
             || implied.is_some_and(|g| self.tables.allow_const_fn_unstable.contains(&(caller, g)));
         let allows_crate = self.tables.crate_features.contains(&feat)
             || implied.is_some_and(|g| self.tables.crate_features.contains(&g));
-        if allows_owner || allows_crate || self.staged_api {
-            None
-        } else {
-            Some(feat)
-        }
+        if allows_owner || allows_crate || self.staged_api { None } else { Some(feat) }
     }
 
     fn type_names(&self) -> Option<&dyn blaze_build::type_name::TypeNames> {
@@ -1540,9 +1925,15 @@ impl ConstWorld for World {
 
     /// The fixture builds no `drop` fn: the ADT's own key stands for it (only whether an impl
     /// exists is read).
-    fn drop_impl(&self, ty: PTy, ground: &mut PortableTys<'_>) -> Option<Result<Option<ItemKey>, blaze_build::BuildError>> {
+    fn drop_impl(
+        &self,
+        ty: PTy,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<Result<Option<ItemKey>, blaze_build::BuildError>> {
         let Ok(PNode::Adt(k, _)) = ground.view().node(ty) else {
-            return Some(Err(blaze_build::BuildError::Malformed { what: "a `Drop` impl asked of a type that is not an ADT" }));
+            return Some(Err(blaze_build::BuildError::Malformed {
+                what: "a `Drop` impl asked of a type that is not an ADT",
+            }));
         };
         Some(Ok(self.tables.drop_impls.contains(&k).then_some(k)))
     }
@@ -1565,11 +1956,20 @@ impl ConstWorld for World {
         }
     }
 
-    fn resolve(&self, item: ItemKey, args: List, ground: &mut PortableTys<'_>) -> Option<(ItemKey, List)> {
+    fn resolve(
+        &self,
+        item: ItemKey,
+        args: List,
+        ground: &mut PortableTys<'_>,
+    ) -> Option<(ItemKey, List)> {
         if let Ok(list) = ground.view().list(args) {
             if let Some(&first) = list.first() {
                 if let Ok(PNode::Adt(adt, _)) = ground.view().node(first) {
-                    let resolved = self.tables.resolves.iter().find(|&&(tr_fn, a, _)| tr_fn == item && a == adt);
+                    let resolved = self
+                        .tables
+                        .resolves
+                        .iter()
+                        .find(|&&(tr_fn, a, _)| tr_fn == item && a == adt);
                     if let Some(&(_, _, impl_fn)) = resolved {
                         return Some((impl_fn, List::EMPTY));
                     }

@@ -2,25 +2,24 @@
 //! old rendered text lexes back to, a `999.try_into()` kept as its tokens, `$crate` kept as a
 //! mark with no crate spelled, and one digest whatever the spaces of the text it came from.
 
-
 extern crate alloc;
 
 mod support;
 
-use support::ScratchText;
 use alloc::{string::String, vec};
 use blaze_expand::{
-    Call, CallSite, Ctx, DefAt, DefSite, Edition, ExpandCx, Expanded, Expansion, Export, HostAsk, HostError,
-    HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, OriginMaps, Place, PlaceOf, ProcCall, Produced,
-    SourceIndexes, TokenKind, TokenOrigin, TokenStream, Transparency, expand, glued_in_text, lex, token_record,
-    spell_token,
+    Call, CallSite, Ctx, DefAt, DefSite, Edition, ExpandCx, Expanded, Expansion, Export, HostAsk,
+    HostError, HostWhy, IncludeAs, Included, LocalInner, MacroDefinition, OriginMaps, Place,
+    PlaceOf, ProcCall, Produced, SourceIndexes, TokenKind, TokenOrigin, TokenStream, Transparency,
+    expand, glued_in_text, lex, spell_token, token_record,
 };
 use blaze_format::Aligned;
 use blaze_ids::id::{ContentId, CrateItemKey};
+use support::ScratchText;
 
-use std::string::String as CapString;
 use blaze_tokens::{MarkOf, Origin, Tokens};
 use parser::SyntaxKind;
+use std::string::String as CapString;
 
 /// The outside: nothing the macros here ask for.
 struct Cx;
@@ -67,15 +66,15 @@ fn tokens(text: &str) -> TokenStream {
 }
 
 fn site() -> CallSite {
-    CallSite { edition: Edition::E2021, panic_edition: Edition::E2021, ctx: Ctx::root(Edition::E2021) }
+    CallSite {
+        edition: Edition::E2021,
+        panic_edition: Edition::E2021,
+        ctx: Ctx::root(Edition::E2021),
+    }
 }
 
 #[test]
 fn source_indexes_distinguish_empty_and_absent_sources() {
-
-
-
-
     let def = rules("() => {}", 1);
     let item = tokens("struct S;");
     let empty = tokens("");
@@ -102,7 +101,7 @@ fn expanded(def: &MacroDefinition, input: &str) -> (Expansion, Aligned) {
         Expanded::NeedsExpanded(_) => panic!("the call is not eager"),
     };
     let sources = SourceIndexes::of(def, &call);
-    let record = ok(expansion.token_record( &sources.maps()), "its tokens make a token record");
+    let record = ok(expansion.token_record(&sources.maps()), "its tokens make a token record");
     (expansion, Aligned::copy_from(&record))
 }
 
@@ -112,7 +111,11 @@ fn expanded(def: &MacroDefinition, input: &str) -> (Expansion, Aligned) {
 fn render(stream: &TokenStream, out: &mut CapString) {
     let mut prev: Option<TokenKind> = None;
     for token in stream.tokens() {
-        if matches!(token.kind, TokenKind::Open(blaze_expand::Delim::Invisible) | TokenKind::Close(blaze_expand::Delim::Invisible)) {
+        if matches!(
+            token.kind,
+            TokenKind::Open(blaze_expand::Delim::Invisible)
+                | TokenKind::Close(blaze_expand::Delim::Invisible)
+        ) {
             continue;
         }
         if prev.is_some_and(|prev| !glued_in_text(prev, token.kind)) {
@@ -135,16 +138,25 @@ fn same_as_rendered(def: &MacroDefinition, input: &str) -> usize {
     render(&expansion.tokens, &mut rendered.0);
     let stream = ok(lex(rendered.0.as_str(), Edition::E2021), "the rendered expansion lexes");
     let origins = vec![TokenOrigin::Made(Transparency::Transparent); stream.len()];
-    let encoded = ok(token_record( &stream, &origins, &OriginMaps::NONE), "a lexed text makes a token record");
+    let encoded =
+        ok(token_record(&stream, &origins, &OriginMaps::NONE), "a lexed text makes a token record");
     let back_bytes = Aligned::copy_from(&encoded);
     let back = ok(Tokens::open(&back_bytes), "the record opens");
     assert_eq!(record.len(), back.len(), "token counts differ for input `{input}`");
     let mask = !(parser::FRAGMENT | parser::JOINT);
     for i in 0..record.len() {
-        assert_eq!(record.word(i) & mask, back.word(i) & mask, "token {i} for input `{input}`: other words");
+        assert_eq!(
+            record.word(i) & mask,
+            back.word(i) & mask,
+            "token {i} for input `{input}`: other words"
+        );
         assert_eq!(record.text(i), back.text(i), "token {i} for input `{input}`: other texts");
         if i + 1 < record.len() && record.kind(i).is_punct() && record.kind(i + 1).is_punct() {
-            assert_eq!(record.is_joined(i), back.is_joined(i), "token {i} for input `{input}`: other joins");
+            assert_eq!(
+                record.is_joined(i),
+                back.is_joined(i),
+                "token {i} for input `{input}`: other joins"
+            );
         }
     }
     record.len()
@@ -158,7 +170,10 @@ fn same_as_rendered(def: &MacroDefinition, input: &str) -> usize {
 #[test]
 fn a_token_record_holds_what_the_rendered_text_lexes_back_to() {
     let cases = [
-        (rules("($($x:ident: $t:ty),*) => { $(let $x: $t = Default::default();)* }", 1), "a: u8, b: Vec<u8>"),
+        (
+            rules("($($x:ident: $t:ty),*) => { $(let $x: $t = Default::default();)* }", 1),
+            "a: u8, b: Vec<u8>",
+        ),
         (rules("($e:expr) => { foo!($e); bar! { 1 } }", 1), "1 + 2"),
         (rules("($l:lifetime) => { struct S<$l>(&$l u8); fn f<'b>(x: &'b u8) {} }", 1), "'a"),
         (rules("() => { const X: (u64, f64) = (5u64, 1.5e3f64 + 2.); }", 1), ""),
@@ -169,7 +184,10 @@ fn a_token_record_holds_what_the_rendered_text_lexes_back_to() {
     for (def, input) in &cases {
         total += same_as_rendered(def, input);
     }
-    println!("token record oracle: {} cases, {total} tokens as the rendered text lexes", cases.len());
+    println!(
+        "token record oracle: {} cases, {total} tokens as the rendered text lexes",
+        cases.len()
+    );
 }
 
 /// The old text wrote `999.try_into()` as `999 .try_into()` only by its renderer's rule; the
@@ -185,7 +203,12 @@ fn an_integer_before_a_dot_stays_two_tokens() {
     assert_eq!((record.kind(at + 2), record.text(at + 2)), (SyntaxKind::IDENT, "try_into"));
     let mut shown = String::new();
     ok(record.shown(record.all(), &mut shown), "shown to a string");
-    println!("999.try_into: {} | {} | {}, shown `{shown}`", record.text(at), record.text(at + 1), record.text(at + 2));
+    println!(
+        "999.try_into: {} | {} | {}, shown `{shown}`",
+        record.text(at),
+        record.text(at + 1),
+        record.text(at + 2)
+    );
 }
 
 /// A `$crate` is one token spelled `$crate`, its crate the mark's definition site: no crate's
@@ -197,7 +220,10 @@ fn a_dollar_crate_carries_its_mark_and_spells_no_crate() {
     let record = ok(Tokens::open(&bytes), "the record opens");
     let at = some((0..record.len()).find(|&i| record.text(i) == "$crate"), "`$crate` is one token");
     assert_eq!(record.lexeme(at), Some("$crate"));
-    assert!((0..record.len()).all(|i| record.text(i) != "crate"), "no `crate` is spelled in its place");
+    assert!(
+        (0..record.len()).all(|i| record.text(i) != "crate"),
+        "no `crate` is spelled in its place"
+    );
     let mark = some(record.mark(at), "a token the macro wrote has a mark");
     assert_eq!(mark.site.krate, krate(7));
     assert_eq!(mark.of, MarkOf::This);

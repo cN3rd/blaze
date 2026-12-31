@@ -30,10 +30,18 @@ fn missing_value() -> u8 { MISSING() }
 fn block_values_written_by_macros_through_front2() {
     let home = crate::must_ok(std::env::var("HOME"), "HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/eb3/src/main.rs".to_string(), MAIN.to_string())];
     let edition = crate::must_ok(edition::PackageEdition::of_manifest("2024"), "a known edition");
-    let user = UserCrate { name: "eb3", dir: "/eb3/", root: "/eb3/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "eb3",
+        dir: "/eb3/",
+        root: "/eb3/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
@@ -49,17 +57,33 @@ fn block_values_written_by_macros_through_front2() {
         ("macro_block_mod", true),
         ("missing_value", false),
     ] {
-        let key = names::path(&names, names.root(0), Namespace::Values, Written { kind: PathKind::Plain, segments: &[name] })
-            .ok()
-            .and_then(|path| path.whole(1))
-            .map(|def| def.key)
-            .unwrap_or_else(|| panic!("`{name}` from the crate root"));
-        store.ensure(&names, &mut front.keys, Want::Fn(key)).unwrap_or_else(|e| panic!("{name}: no head: {e}"));
-        let body = lower_fn(&names, prepared, &mut front.keys, &mut store, key).unwrap_or_else(|e| panic!("{name}: does not lower: {e}"));
+        let key = names::path(
+            &names,
+            names.root(0),
+            Namespace::Values,
+            Written { kind: PathKind::Plain, segments: &[name] },
+        )
+        .ok()
+        .and_then(|path| path.whole(1))
+        .map(|def| def.key)
+        .unwrap_or_else(|| panic!("`{name}` from the crate root"));
+        store
+            .ensure(&names, &mut front.keys, Want::Fn(key))
+            .unwrap_or_else(|e| panic!("{name}: no head: {e}"));
+        let body = lower_fn(&names, prepared, &mut front.keys, &mut store, key)
+            .unwrap_or_else(|e| panic!("{name}: does not lower: {e}"));
         let view = body.lowered.view();
         let spell = crate::must_ok(Spelling::of(&view), "body spelling");
         let scope = body.scope(&spell);
-        let mut records = Records { names: &names, keys: &mut front.keys, index: &front.index, store: &mut store, buckets: &mut buckets, order: BuildOrder::AsAsked, consts: None };
+        let mut records = Records {
+            names: &names,
+            keys: &mut front.keys,
+            index: &front.index,
+            store: &mut store,
+            buckets: &mut buckets,
+            order: BuildOrder::AsAsked,
+            consts: None,
+        };
         let result = check_body(&mut records, &body, &scope);
         match (clean, result) {
             (true, Ok(done)) if done.diags.is_empty() => println!("{name}: clean"),

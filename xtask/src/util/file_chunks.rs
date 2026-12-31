@@ -1,5 +1,9 @@
 //! Stream large artifacts through one fixed buffer for the script hashers.
-use std::{fs::File, io::{ErrorKind, Read}, path::Path};
+use std::{
+    fs::File,
+    io::{ErrorKind, Read},
+    path::Path,
+};
 
 pub(crate) fn visit(
     path: &Path,
@@ -14,7 +18,8 @@ pub(crate) fn visit(
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) => return Err(format!("reading {}: {e}", path.display())),
         };
-        let chunk = buffer.get(..n)
+        let chunk = buffer
+            .get(..n)
             .ok_or_else(|| format!("reading {}: invalid byte count {n}", path.display()))?;
         consume(chunk)?;
     }

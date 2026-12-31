@@ -54,15 +54,15 @@ fn byte_rows<const N: usize>(bytes: &[u8]) -> (&[[u8; N]], &[u8]) {
 
 pub mod elias_fano;
 pub mod iblt;
+pub mod instructions;
 pub mod lthash;
 pub mod machine;
 pub mod plain;
 pub mod ptrhash;
-pub mod re_pgm;
 pub mod rans;
+pub mod re_pgm;
 pub mod ribbon;
 pub mod storage;
-pub mod instructions;
 
 pub use re_pgm::{RePgm, RePgmView};
 
@@ -99,10 +99,7 @@ mod frontier_tests;
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_ok<T, E: core::fmt::Debug>(
-    result: Result<T, E>,
-    msg: &str,
-) -> T {
+pub(crate) fn must_ok<T, E: core::fmt::Debug>(result: Result<T, E>, msg: &str) -> T {
     match result {
         Ok(value) => value,
         Err(error) => panic!("{msg}: {error:?}"),
@@ -111,10 +108,7 @@ pub(crate) fn must_ok<T, E: core::fmt::Debug>(
 
 #[cfg(test)]
 #[track_caller]
-pub(crate) fn must_err<T: core::fmt::Debug, E>(
-    result: Result<T, E>,
-    msg: &str,
-) -> E {
+pub(crate) fn must_err<T: core::fmt::Debug, E>(result: Result<T, E>, msg: &str) -> E {
     match result {
         Err(error) => error,
         Ok(value) => panic!("{msg}: unexpected success {value:?}"),
@@ -216,7 +210,10 @@ impl fmt::Display for CorruptWhy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CorruptWhy::Entry(what) => f.write_str(what),
-            CorruptWhy::Crc { len, at, crc } => write!(f, "its {len} bytes at {at} fail their CRC-32C {crc:08x}: changed on the disk after the segment was proved"),
+            CorruptWhy::Crc { len, at, crc } => write!(
+                f,
+                "its {len} bytes at {at} fail their CRC-32C {crc:08x}: changed on the disk after the segment was proved"
+            ),
         }
     }
 }

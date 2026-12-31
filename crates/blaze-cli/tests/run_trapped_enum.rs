@@ -4,7 +4,6 @@
 //! walk.rs `subject_of`; the registers from the child's handler, run_mode/fault_report.rs
 //! `thread_state`).
 
-
 pub mod support;
 
 use std::path::Path;
@@ -44,20 +43,34 @@ fn a_bad_discriminant_is_said_by_its_value_and_the_enum() -> std::io::Result<()>
     let output = run_with_deadline(command, module_path!(), DEADLINE);
     let said = String::from_utf8_lossy(&output.stderr);
     assert_exited_code(output.status.code(), 128 + 5, &said);
-    let line = said.lines().find(|line| line.contains("it struck at")).unwrap_or_else(|| panic!("no named line: {said}"));
-    assert!(line.contains("the read of the enum's discriminant") && line.contains("found no variant's discriminant"), "{line}");
+    let line = said
+        .lines()
+        .find(|line| line.contains("it struck at"))
+        .unwrap_or_else(|| panic!("no named line: {said}"));
+    assert!(
+        line.contains("the read of the enum's discriminant")
+            && line.contains("found no variant's discriminant"),
+        "{line}"
+    );
     assert!(line.contains("it read 0x3 (x9)"), "the value read is not said: {line}");
-    assert!(line.contains("`Two` has discriminants 0x1, 0x2"), "the enum and its discriminants are not said: {line}");
+    assert!(
+        line.contains("`Two` has discriminants 0x1, 0x2"),
+        "the enum and its discriminants are not said: {line}"
+    );
     println!("run trapped enum: {line}");
     // The callers (run schema 3, the child's frame-pointer walk): the trap is in `make` (or
     // `pass`), two or more calls under `main` through `build` and `run`; the line names at least
     // two callers by their paths, `run` and `main` among them, innermost first. With the walk
     // left out of the child (fault_report.rs `on_signal`'s `fault.callers = ..`), no
     // "called from" is said and this fails.
-    let called = line.find("; called from ").unwrap_or_else(|| panic!("no callers are said: {line}"));
+    let called =
+        line.find("; called from ").unwrap_or_else(|| panic!("no callers are said: {line}"));
     let callers = &line[called..];
     assert!(callers.matches("from fn `").count() >= 2, "fewer than two callers named: {callers}");
     let (run, main) = (callers.find("run`"), callers.find("main`"));
-    assert!(matches!((run, main), (Some(r), Some(m)) if r < m), "`run` then `main` are not named, innermost first: {callers}");
+    assert!(
+        matches!((run, main), (Some(r), Some(m)) if r < m),
+        "`run` then `main` are not named, innermost first: {callers}"
+    );
     Ok(())
 }

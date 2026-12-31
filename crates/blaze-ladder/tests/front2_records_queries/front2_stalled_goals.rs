@@ -26,7 +26,6 @@
 //! "stalled dropped_before (plain check): clean; held_across (plain check): E0277".
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain`.
 
-
 use crate::test_assert::Must;
 use blaze_ladder::crates::{DirShelf, Inputs, Toolchain, UserCrate};
 use blaze_ladder::front2::check::CheckFail;
@@ -86,17 +85,26 @@ fn dropped_before() {
 fn an_rc_across_an_await_is_not_send() {
     let home = std::env::var("HOME").must("HOME is set");
     let shelf = format!("{home}/{}", blaze_paths::home::TOOLCHAIN);
-    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone())).unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
+    let tc = Toolchain::open(&mut DirShelf::new(shelf.clone()))
+        .unwrap_or_else(|e| panic!("the toolchain at {shelf}: {e}"));
     let files = [("/hello-world/src/main.rs".to_string(), MAIN.to_string())];
     let edition = edition::PackageEdition::of_manifest(EDITION).must("a known edition");
-    let user = UserCrate { name: "hello_world", dir: "/hello-world/", root: "/hello-world/src/main.rs", files: &files, edition, panic: blaze_build::Panic::Unwind };
+    let user = UserCrate {
+        name: "hello_world",
+        dir: "/hello-world/",
+        root: "/hello-world/src/main.rs",
+        files: &files,
+        edition,
+        panic: blaze_build::Panic::Unwind,
+    };
     let inputs = Inputs::new(&user, &tc).unwrap_or_else(|e| panic!("the crates: {e}"));
     let crates = inputs.crates();
     let names = inputs.resolve(&crates).unwrap_or_else(|e| panic!("resolve_crates: {e}"));
 
     let sources = [SourceFile { path: "src/main.rs", text: MAIN }];
     let frame = blaze_ladder::front2::locals::LocalSources::default();
-    let mut world = ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
+    let mut world =
+        ProjectWorld::new(&names, &frame, &sources).unwrap_or_else(|e| panic!("front2: {e}"));
     let bodies = world.bodies();
     let name_of = |b: &BodyRef<'_>| -> String {
         match b {
@@ -104,7 +112,13 @@ fn an_rc_across_an_await_is_not_send() {
             BodyRef::Member { name, .. } => name.to_string(),
         }
     };
-    let find = |n: &str| bodies.iter().find(|(b, _)| name_of(b) == n).map(|(b, _)| *b).unwrap_or_else(|| panic!("`{n}` listed"));
+    let find = |n: &str| {
+        bodies
+            .iter()
+            .find(|(b, _)| name_of(b) == n)
+            .map(|(b, _)| *b)
+            .unwrap_or_else(|| panic!("`{n}` listed"))
+    };
     let text_of = |b: BodyRef<'_>| {
         let k = match b {
             BodyRef::Free(k) => k,
@@ -117,26 +131,50 @@ fn an_rc_across_an_await_is_not_send() {
     let held = find("held_across");
     let (types, borrows) = world.check_borrows(held);
     let item = text_of(held);
-    assert!(types.refused.is_none() && types.gaps.is_empty(), "held_across: decided, not refused: {types:?} (borrows {borrows:?})");
+    assert!(
+        types.refused.is_none() && types.gaps.is_empty(),
+        "held_across: decided, not refused: {types:?} (borrows {borrows:?})"
+    );
     assert_eq!(types.diagnostics.len(), 1, "held_across: one diagnostic: {types:?}");
     let d = &types.diagnostics[0];
     assert_eq!(d.code, "E0277", "held_across: {types:?}");
     let call = u32::try_from(item.find("spawn(").must("the call")).must("source offset");
     let call_end = u32::try_from(item.rfind(");").must("the call's end")).must("source offset") + 1;
-    let covered = item.get(usize::try_from(d.start).must("source offset")..usize::try_from(d.end).must("source offset")).unwrap_or("<out of range>");
-    assert!(d.start >= call && d.end <= call_end && d.end > d.start, "the E0277 at {}..{} ({covered:?}) is not inside the `spawn(..)` call {call}..{call_end} of {item:?}", d.start, d.end);
+    let covered = item
+        .get(
+            usize::try_from(d.start).must("source offset")
+                ..usize::try_from(d.end).must("source offset"),
+        )
+        .unwrap_or("<out of range>");
+    assert!(
+        d.start >= call && d.end <= call_end && d.end > d.start,
+        "the E0277 at {}..{} ({covered:?}) is not inside the `spawn(..)` call {call}..{call_end} of {item:?}",
+        d.start,
+        d.end
+    );
     assert!(d.text.contains("Send"), "the E0277 names the unmet `Send` goal: {:?}", d.text);
     // The why-chain's held-slot step (src/front2/stalled_goals.rs `held_slots`): "`r`
     // (`Rc<u8, ..>`) is held across `async {}.await`".
-    assert!(d.text.contains("`r` (`Rc<u8") && d.text.contains("is held across `async {}.await`"), "the saved binding and suspension: {:?}", d.text);
-    assert!(!d.text.contains("`gone` ("), "a moved binding of the same type is absent from the saved state: {:?}", d.text);
+    assert!(
+        d.text.contains("`r` (`Rc<u8") && d.text.contains("is held across `async {}.await`"),
+        "the saved binding and suspension: {:?}",
+        d.text
+    );
+    assert!(
+        !d.text.contains("`gone` ("),
+        "a moved binding of the same type is absent from the saved state: {:?}",
+        d.text
+    );
     println!("stalled held_across: E0277 at {covered:?}");
 
     // Dropped before the `.await`: the exact interior holds no `Rc`: clean.
     let dropped = find("dropped_before");
     let (types, borrows) = world.check_borrows(dropped);
     assert!(types.is_clean(), "dropped_before: types {types:?} (borrows {borrows:?})");
-    assert!(types.reads.is_some(), "dropped_before: a clean verdict has its read list's digest: {types:?}");
+    assert!(
+        types.reads.is_some(),
+        "dropped_before: a clean verdict has its read list's digest: {types:?}"
+    );
     println!("stalled dropped_before: clean");
 
     // The exact state asks Send of a user ADT. Plant a non-Send stored
@@ -148,7 +186,11 @@ fn an_rc_across_an_await_is_not_send() {
     assert_eq!(rc_packet.diagnostics.len(), 1, "{rc_packet:?}");
     let finding = &rc_packet.diagnostics[0];
     assert_eq!(finding.code, "E0277");
-    assert!(finding.text.contains("`packet` (`") && finding.text.contains("is held across `async {}.await`"), "{finding:?}");
+    assert!(
+        finding.text.contains("`packet` (`")
+            && finding.text.contains("is held across `async {}.await`"),
+        "{finding:?}"
+    );
     println!("stalled stored Packet: clean; stored Rc<Packet>: E0277 at packet");
 
     // The plain check (types only) takes the production path too (project.rs `check`:
@@ -160,10 +202,19 @@ fn an_rc_across_an_await_is_not_send() {
         Some(Refused::Check(CheckFail::Check { error: blaze_typeck::CheckError::FutureWitness { reason, .. }, .. }))
             if *reason == blaze_typeck::INTERIOR_GAP
     );
-    assert!(!gap, "dropped_before under the plain check must be decided, not the old path's interior gap: {plain:?}");
-    assert!(plain.is_clean(), "dropped_before under the plain check: clean, as under check_borrows: {plain:?}");
+    assert!(
+        !gap,
+        "dropped_before under the plain check must be decided, not the old path's interior gap: {plain:?}"
+    );
+    assert!(
+        plain.is_clean(),
+        "dropped_before under the plain check: clean, as under check_borrows: {plain:?}"
+    );
     let held = world.check(find("held_across"));
-    assert!(held.diagnostics.iter().any(|d| d.code == "E0277"), "CONTROL: held_across under the plain check is the same E0277: {held:?}");
+    assert!(
+        held.diagnostics.iter().any(|d| d.code == "E0277"),
+        "CONTROL: held_across under the plain check is the same E0277: {held:?}"
+    );
     println!("stalled dropped_before (plain check): clean; held_across (plain check): E0277");
 }
 
@@ -182,11 +233,17 @@ fn control() { need_send(outer_rc()); }
 fn main() {}
 "#;
     let home = std::env::var("HOME").must("HOME");
-    let tc = Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))).must("open the installed toolchain");
+    let tc =
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN)))
+            .must("open the installed toolchain");
     let files = [("/nested/src/main.rs".to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "nested", dir: "/nested/", root: "/nested/src/main.rs", files: &files,
-        edition: edition::PackageEdition::of_manifest(EDITION).must("Rust 2024"), panic: blaze_build::Panic::Unwind,
+        name: "nested",
+        dir: "/nested/",
+        root: "/nested/src/main.rs",
+        files: &files,
+        edition: edition::PackageEdition::of_manifest(EDITION).must("Rust 2024"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = Inputs::new(&user, &tc).must("toolchain and test crate");
     let crates = inputs.crates();
@@ -200,12 +257,20 @@ fn main() {}
             matches!(b, BodyRef::Free(k) if names.item_text(*k).and_then(|t| t.name) == Some(name))
         }).must("fixture function");
         let (types, _) = world.check_borrows(*body);
-        assert!(types.refused.is_none() && types.gaps.is_empty() && types.undecided.is_empty(), "{name}: {types:?}");
+        assert!(
+            types.refused.is_none() && types.gaps.is_empty() && types.undecided.is_empty(),
+            "{name}: {types:?}"
+        );
         if name == "pass" {
-            assert!(types.is_clean() && types.findings.is_empty() && types.reads.is_some(), "{name}: {types:?}");
+            assert!(
+                types.is_clean() && types.findings.is_empty() && types.reads.is_some(),
+                "{name}: {types:?}"
+            );
             println!("opaque stored future: pass: clean");
         } else {
-            let [d] = types.diagnostics.as_slice() else { panic!("one error for the Rc stored in the awaited future: {types:?}") };
+            let [d] = types.diagnostics.as_slice() else {
+                panic!("one error for the Rc stored in the awaited future: {types:?}")
+            };
             assert_eq!(d.code, "E0277", "{types:?}");
             assert!(d.text.contains("Send") && d.start < d.end, "{types:?}");
             println!("opaque stored future: control: E0277 Send");

@@ -43,7 +43,11 @@ fn write_call(out: &mut std::vec::Vec<u8>, shape: blaze_surface::CallShape, name
 /// name it), sorted by (message, range) and without repeats (the host may be asked twice for
 /// one call). A call whose file or item is not found is placed at the crate (an empty file
 /// piece), never dropped.
-pub(super) fn findings(c: &CrateNames<'_>, left: &[Left<'_>], package: &str) -> std::vec::Vec<Unresolved> {
+pub(super) fn findings(
+    c: &CrateNames<'_>,
+    left: &[Left<'_>],
+    package: &str,
+) -> std::vec::Vec<Unresolved> {
     let mut own = std::vec::Vec::new();
     let cut = |path: &str| -> std::string::String {
         match path.trim_end_matches('/') {
@@ -54,7 +58,11 @@ pub(super) fn findings(c: &CrateNames<'_>, left: &[Left<'_>], package: &str) -> 
     for &(from, at, shape, call, path) in left {
         let mut message = std::vec::Vec::new();
         let mut range = (0u32, 0u32);
-        let place = c.files.iter().find(|file| file.path == from).and_then(|file| Some((*file, crate::work::item_holding(&file.outline, at)?)));
+        let place = c
+            .files
+            .iter()
+            .find(|file| file.path == from)
+            .and_then(|file| Some((*file, crate::work::item_holding(&file.outline, at)?)));
         match place {
             Some((file, item)) => {
                 let start = at.saturating_sub(item.range.start);

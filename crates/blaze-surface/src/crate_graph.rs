@@ -589,10 +589,12 @@ fn build_graph(crates: &[CrateInput<'_>]) -> Result<RecordBytes, GraphError> {
         }
     }
     let mut prefix_rows: Vec<PrefixRow> = Vec::with_capacity(n);
-    prefix_rows.extend(by_key.iter().map(|&p| PrefixRow {
-        prefix: crates[p as usize].key.prefix(),
-        index: index[p as usize],
-    }));
+    prefix_rows.extend(
+        by_key.iter().map(|&p| PrefixRow {
+            prefix: crates[p as usize].key.prefix(),
+            index: index[p as usize],
+        }),
+    );
 
     let mut out =
         Writer::new(WriterOpts { schema: GRAPH_SCHEMA, alloc: blaze_format::Own, capacity: None });
@@ -753,9 +755,8 @@ impl<'a> CrateGraphView<'a> {
             if (krate.edges_at as usize) != next_edge {
                 return Err(bad("crate runs do not partition the edges"));
             }
-            let end = next_edge
-                .checked_add(krate.edges_len as usize)
-                .ok_or(bad("edge run overflow"))?;
+            let end =
+                next_edge.checked_add(krate.edges_len as usize).ok_or(bad("edge run overflow"))?;
             let edges = view.edges.get(next_edge..end).ok_or(bad("edge run past the table"))?;
             next_edge = end;
             let mut previous: Option<&[u8]> = None;
@@ -815,8 +816,7 @@ impl<'a> CrateGraphView<'a> {
         if next_edge != view.edges.len() || next_name != view.names.len() {
             return Err(bad("unclaimed edges or extern name bytes"));
         }
-        if loaded != view.dependents.iter().map(|word| word.count_ones() as usize).sum::<usize>()
-        {
+        if loaded != view.dependents.iter().map(|word| word.count_ones() as usize).sum::<usize>() {
             return Err(bad("an extra dependent in the transpose"));
         }
         for pair in view.prefixes.windows(2) {

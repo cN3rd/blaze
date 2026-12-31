@@ -1,13 +1,16 @@
 //! Shared operations on engine tokens and the complexity pass's proof-annotated tokens.
 
-
 use crate::Span;
 use crate::engine::{K, NO_MATCH_POS, Tok};
 use crate::rules::{View, macro_input_end, scope_track};
 
 /// Constructor targets shared by allocation and pattern compilation. A pipe
 /// supplies the argument even when the target has no argument list.
-pub(crate) fn constructor_target(view: &View<'_, '_>, owner: usize, alternate: u16) -> Option<usize> {
+pub(crate) fn constructor_target(
+    view: &View<'_, '_>,
+    owner: usize,
+    alternate: u16,
+) -> Option<usize> {
     if !view.colons(owner + 1) {
         return None;
     }
@@ -24,7 +27,8 @@ pub(crate) fn constructor_target(view: &View<'_, '_>, owner: usize, alternate: u
         return None;
     }
     (view.punct(method + 1, b'(')
-        || (terminal_target(view, method) && scope_track::piped_path(view, owner))).then_some(method)
+        || (terminal_target(view, method) && scope_track::piped_path(view, owner)))
+    .then_some(method)
 }
 
 /// A path prefix or a macro name isn't a bare function target.
@@ -72,7 +76,10 @@ pub(crate) fn is_punct(tok: impl Token, ch: u8) -> bool {
 #[inline]
 pub(crate) fn is_pipe(toks: &[impl Token], at: usize) -> bool {
     let Some(&bar) = toks.get(at) else { return false };
-    is_punct(bar, b'|') && toks.get(at + 1).is_some_and(|&gt| is_punct(gt, b'>') && bar.span().end == gt.span().start)
+    is_punct(bar, b'|')
+        && toks
+            .get(at + 1)
+            .is_some_and(|&gt| is_punct(gt, b'>') && bar.span().end == gt.span().start)
 }
 
 #[inline]
@@ -90,13 +97,7 @@ pub(crate) fn match_delim(match_pos: &[u32], idx: usize) -> Option<usize> {
 pub(crate) fn is_linear_seq_type_name(name: &str) -> bool {
     matches!(
         name,
-        "Vec"
-            | "StdVec"
-            | "CompactVec"
-            | "SmallVec"
-            | "FixedVec"
-            | "VecDeque"
-            | "ADeque"
+        "Vec" | "StdVec" | "CompactVec" | "SmallVec" | "FixedVec" | "VecDeque" | "ADeque"
     )
 }
 
@@ -154,7 +155,9 @@ pub(crate) fn parse_uint_lit(raw: &str) -> Option<u64> {
         .or_else(|| raw.strip_suffix("u8"))
         .or_else(|| raw.strip_suffix("i8"))
         .unwrap_or(raw);
-    let (radix, digits) = if let Some(h) = stripped.strip_prefix("0x").or_else(|| stripped.strip_prefix("0X")) {
+    let (radix, digits) = if let Some(h) =
+        stripped.strip_prefix("0x").or_else(|| stripped.strip_prefix("0X"))
+    {
         (16u64, h)
     } else if let Some(b) = stripped.strip_prefix("0b").or_else(|| stripped.strip_prefix("0B")) {
         (2u64, b)
@@ -187,13 +190,22 @@ pub(crate) fn parse_uint_lit(raw: &str) -> Option<u64> {
 /// A repeat count must be one integer literal. Skip groups so a nested array or block
 /// contributes one element regardless of its own commas or semicolons.
 pub(crate) fn small_array(
-    text: &str, toks: &[impl Token], match_pos: &[u32], open: usize, close: usize, bound: u64,
+    text: &str,
+    toks: &[impl Token],
+    match_pos: &[u32],
+    open: usize,
+    close: usize,
+    bound: u64,
 ) -> bool {
     array_len(text, toks, match_pos, open, close).is_some_and(|n| n <= bound)
 }
 
 pub(crate) fn array_len(
-    text: &str, toks: &[impl Token], match_pos: &[u32], open: usize, close: usize,
+    text: &str,
+    toks: &[impl Token],
+    match_pos: &[u32],
+    open: usize,
+    close: usize,
 ) -> Option<u64> {
     let mut count = 0u64;
     let mut i = open + 1;
@@ -203,11 +215,21 @@ pub(crate) fn array_len(
                 i = match_delim(match_pos, i)?;
             }
             K::P(b';') => {
-                if i + 2 != close || toks.get(i + 1)?.kind() != K::Int { return None; }
+                if i + 2 != close || toks.get(i + 1)?.kind() != K::Int {
+                    return None;
+                }
                 return parse_uint_lit(tok_str(text, *toks.get(i + 1)?));
             }
             K::P(b',') => count += 1,
-            K::Ident | K::Raw | K::Life | K::Int | K::Float | K::Lit | K::P(_) | K::Hole | K::Other => {}
+            K::Ident
+            | K::Raw
+            | K::Life
+            | K::Int
+            | K::Float
+            | K::Lit
+            | K::P(_)
+            | K::Hole
+            | K::Other => {}
         }
         i += 1;
     }
@@ -219,7 +241,11 @@ pub(crate) fn array_len(
 
 /// Distinguish a small array literal from indexing into an arbitrary collection.
 pub(crate) fn receiver_is_small_array(
-    text: &str, toks: &[impl Token], match_pos: &[u32], dot_idx: usize, bound: u64,
+    text: &str,
+    toks: &[impl Token],
+    match_pos: &[u32],
+    dot_idx: usize,
+    bound: u64,
 ) -> bool {
     let Some(close) = dot_idx.checked_sub(1) else { return false };
     if !toks.get(close).is_some_and(|&tok| is_punct(tok, b']')) {
@@ -229,11 +255,26 @@ pub(crate) fn receiver_is_small_array(
     if let Some(&prev) = open.checked_sub(1).and_then(|i| toks.get(i)) {
         match prev.kind() {
             K::Raw | K::Int | K::Float | K::Lit | K::P(b')' | b']' | b'}') => return false,
-            K::Ident if !matches!(
-                tok_str(text, prev),
-                "return" | "break" | "in" | "if" | "else" | "while" | "match" | "let"
-                    | "mut" | "ref" | "uniq" | "const" | "static"
-            ) => return false,
+            K::Ident
+                if !matches!(
+                    tok_str(text, prev),
+                    "return"
+                        | "break"
+                        | "in"
+                        | "if"
+                        | "else"
+                        | "while"
+                        | "match"
+                        | "let"
+                        | "mut"
+                        | "ref"
+                        | "uniq"
+                        | "const"
+                        | "static"
+                ) =>
+            {
+                return false;
+            }
             K::Ident | K::Life | K::P(_) | K::Hole | K::Other => {}
         }
     }
@@ -243,7 +284,11 @@ pub(crate) fn receiver_is_small_array(
 /// Walk back through zero-argument adapters to an iterator constructor. Only the
 /// position checks also recognize a direct call on an arbitrary iterator.
 pub(crate) fn preceding_iter_chain_dot(
-    text: &str, toks: &[impl Token], match_pos: &[u32], dot: usize, direct: bool,
+    text: &str,
+    toks: &[impl Token],
+    match_pos: &[u32],
+    dot: usize,
+    direct: bool,
 ) -> Option<usize> {
     let mut cursor = dot;
     // Every adapter strictly decreases the cursor past its method name and dot.

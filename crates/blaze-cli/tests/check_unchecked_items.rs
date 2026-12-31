@@ -26,7 +26,6 @@
 //!
 //! Needs the installed toolchain under `$HOME/.blaze/toolchain` (linked into a fresh home).
 
-
 pub mod support;
 
 use std::fs::File;
@@ -43,7 +42,8 @@ const DEADLINE: Duration = Duration::from_secs(300);
 const REAP: Duration = Duration::from_secs(10);
 
 const ERROR: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    let m: u8 = \"x\";\n    out.line(cx, \"x\")?;\n    Ok(())\n}\n";
-const CLEAN: &str = "fn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"x\")?;\n    Ok(())\n}\n";
+const CLEAN: &str =
+    "fn main(cx: &Cx, out: Out) -> Result<(), Error> {\n    out.line(cx, \"x\")?;\n    Ok(())\n}\n";
 const UNCHECKED: &str = "#[cfg(blaze_unknown(form))]\nfn g() {}\n";
 
 const SUMMARY: &str = "the check is incomplete: blaze could not check";
@@ -58,12 +58,21 @@ const E0308: &str = "(E0308 Mismatch)";
 fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
     let dir = base.join(name);
     std::fs::create_dir_all(dir.join("src")).expect("the package's folders");
-    std::fs::write(dir.join("Cargo.toml"), format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")).expect("the manifest");
-    std::fs::write(dir.join("Cargo.lock"), format!("version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n")).expect("the lock");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+    )
+    .expect("the manifest");
+    std::fs::write(
+        dir.join("Cargo.lock"),
+        format!("version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
+    )
+    .expect("the lock");
     std::fs::write(dir.join("src/main.rs"), main).expect("src/main.rs");
     let home = base.join("home");
     let said = dir.with_extension("said");
-    let file = File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
+    let file =
+        File::create(&said).unwrap_or_else(|error| panic!("making {}: {error}", said.display()));
     let file_err = file.try_clone().expect("the output file, twice");
     let mut child = Command::new(env!("CARGO_BIN_EXE_blaze"))
         .arg("check")
@@ -89,7 +98,10 @@ fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
                 while child.try_wait().ok().flatten().is_none() && reaped.elapsed() < REAP {
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                panic!("`blaze check` in {} did not end within {DEADLINE:?} (rule 18)", dir.display());
+                panic!(
+                    "`blaze check` in {} did not end within {DEADLINE:?} (rule 18)",
+                    dir.display()
+                );
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => {
@@ -99,7 +111,8 @@ fn check(base: &Path, name: &str, main: &str) -> (Option<i32>, String) {
             }
         }
     };
-    let text = std::fs::read_to_string(&said).unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
+    let text = std::fs::read_to_string(&said)
+        .unwrap_or_else(|error| panic!("reading {}: {error}", said.display()));
     (status.code(), text)
 }
 
@@ -120,11 +133,22 @@ fn an_item_not_checked_fails_the_check_with_its_own_status_and_line() {
     assert_eq!(*status, Some(4), "only unchecked: status {status:?}:\n{said}");
     assert!(said.contains(SUMMARY), "only unchecked: its summary line:\n{said}");
     assert!(said.contains(CAUSE), "only unchecked: the item under its cause:\n{said}");
-    assert!(!said.contains("0 errors") && !said.contains("no errors in") && !said.contains(E0308), "only unchecked: nothing reads like the code's verdict:\n{said}");
+    assert!(
+        !said.contains("0 errors") && !said.contains("no errors in") && !said.contains(E0308),
+        "only unchecked: nothing reads like the code's verdict:\n{said}"
+    );
 
     let (status, said) = &both;
     assert_eq!(*status, Some(1), "both: the user's errors' status wins: {status:?}:\n{said}");
-    assert!(said.contains(E0308) && said.contains(SUMMARY) && said.contains(CAUSE), "both: both lines and the item:\n{said}");
+    assert!(
+        said.contains(E0308) && said.contains(SUMMARY) && said.contains(CAUSE),
+        "both: both lines and the item:\n{said}"
+    );
 
-    println!("UNCHECKED ITEMS: errors-only {}, unchecked-only {}, both {}", errors_only.0.unwrap_or(-1), unchecked_only.0.unwrap_or(-1), both.0.unwrap_or(-1));
+    println!(
+        "UNCHECKED ITEMS: errors-only {}, unchecked-only {}, both {}",
+        errors_only.0.unwrap_or(-1),
+        unchecked_only.0.unwrap_or(-1),
+        both.0.unwrap_or(-1)
+    );
 }

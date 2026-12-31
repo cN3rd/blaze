@@ -22,7 +22,6 @@
 use super::def_block_of;
 use core::cmp::Reverse;
 
-
 use super::{
     at_u16, at_u32,
     dce::{NONE, for_each_use},
@@ -228,7 +227,6 @@ fn color_saved_values(
     prefix_align: u32,
     can_sync_complete: bool,
 ) -> Result<CoroFramePlan, CoroutineError> {
-
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -294,8 +292,7 @@ fn color_saved_values(
     }
 
     // Group saved value ordinals by defining block in a flat CSR.
-    let mut def_off =
-        try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
+    let mut def_off = try_filled(blocks.checked_add(1).ok_or(CoroutineError::TooLarge)?, 0u32)?;
     for (ord, &db) in def_blks.iter().enumerate() {
         let dbi = to_idx(db);
         let Some(count) = dbi.checked_add(1).and_then(|index| def_off.get_mut(index)) else {
@@ -558,10 +555,7 @@ fn color_saved_values(
     finish(&offsets, total_bytes)
 }
 
-fn frame_cfg(
-    view: &View<'_>,
-) -> Result<(CfgAnalysis, crate::GuardedVec<u32>), CoroutineError> {
-
+fn frame_cfg(view: &View<'_>) -> Result<(CfgAnalysis, crate::GuardedVec<u32>), CoroutineError> {
     let dom = CfgAnalysis::build(view);
     // An incomplete graph would hide uses and let interfering spills share a slot.
     if !dom.dom_settled {
@@ -592,7 +586,6 @@ pub(crate) fn pack_coroutine_frame_colored_for(
     prefix_bytes: u32,
     prefix_align: u32,
 ) -> Result<CoroFramePlan, CoroutineError> {
-
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -622,15 +615,7 @@ pub(crate) fn pack_coroutine_frame_colored_for(
 
     let (dom, block_of) = frame_cfg(&view)?;
 
-    color_saved_values(
-        &view,
-        &dom,
-        &block_of,
-        saved_insts,
-        prefix_bytes,
-        prefix_align,
-        false,
-    )
+    color_saved_values(&view, &dom, &block_of, saved_insts, prefix_bytes, prefix_align, false)
 }
 
 /// Computes exact per-`Op::Suspend` liveness, builds the cross-suspend spill-slot interference
@@ -640,7 +625,6 @@ pub fn pack_coroutine_frame_colored(
     prefix_bytes: u32,
     prefix_align: u32,
 ) -> Result<CoroFramePlan, CoroutineError> {
-
     if prefix_align != 0 && !prefix_align.is_power_of_two() {
         return Err(CoroutineError::FramePacking {
             inst: 0,
@@ -819,8 +803,7 @@ mod tests {
 
         let seq_coro = must_ok(b.finish_checked());
 
-        let plan =
-            must_ok(pack_coroutine_frame_colored(seq_coro.view(), 16, 8));
+        let plan = must_ok(pack_coroutine_frame_colored(seq_coro.view(), 16, 8));
         assert_eq!(
             plan.stats.saved_values, 4,
             "all 4 phase locals cross their respective suspends"
@@ -885,8 +868,7 @@ mod tests {
         sb.cancelled();
 
         let sync_coro = must_ok(sb.finish_checked());
-        let sync_plan =
-            must_ok(pack_coroutine_frame_colored(sync_coro.view(), 0, 8));
+        let sync_plan = must_ok(pack_coroutine_frame_colored(sync_coro.view(), 0, 8));
         assert!(sync_plan.stats.can_sync_complete, "fast path reaches Return with zero suspends");
         assert_eq!(sync_plan.stats.saved_values, 1);
         assert_eq!(sync_plan.stats.colored_bytes, 8);
@@ -929,8 +911,7 @@ mod tests {
         b.cancelled();
         let branch_coro = must_ok(b.finish_checked());
 
-        let plan =
-            must_ok(pack_coroutine_frame_colored(branch_coro.view(), 16, 8));
+        let plan = must_ok(pack_coroutine_frame_colored(branch_coro.view(), 16, 8));
         assert_eq!(plan.stats.saved_values, 2);
         assert_eq!(plan.slots().len(), 2);
         assert_ne!(
@@ -970,11 +951,7 @@ mod tests {
         b2.cancelled();
         let def_before_use = must_ok(b2.finish_checked());
 
-        let plan2 = must_ok(pack_coroutine_frame_colored(
-            def_before_use.view(),
-            16,
-            8,
-        ));
+        let plan2 = must_ok(pack_coroutine_frame_colored(def_before_use.view(), 16, 8));
         assert_eq!(plan2.stats.saved_values, 2);
         assert_eq!(plan2.slots().len(), 2);
         assert_ne!(

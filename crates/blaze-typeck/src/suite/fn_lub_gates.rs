@@ -130,7 +130,15 @@ fn fn_u8(bb: &mut Bb, safety: Safety) -> PTy {
     bb.ty(PNode::FnPtr(io, FnPtrHeader { safety, ..FnPtrHeader::RUST }))
 }
 
-fn finish(w: &World, bb: &Bb, owner: ItemKey, root: ExprId, x: PatId, srcs: Vec<ExprId>, plant: Plant) -> Got {
+fn finish(
+    w: &World,
+    bb: &Bb,
+    owner: ItemKey,
+    root: ExprId,
+    x: PatId,
+    srcs: Vec<ExprId>,
+    plant: Plant,
+) -> Got {
     let c = check_body(&w.fx, bb, owner, root, plant, InferPlant::None);
     Got {
         diags: c.diags.iter().map(|d| (d.code, d.at.start)).collect(),
@@ -283,7 +291,11 @@ fn a_target_feature_fn_is_never_a_safe_fn_pointer() {
     let g = match_case(main_of, &[Src::Item("f"), Src::Item("tf")], Plant::None);
     assert_eq!(g.diags, std::vec![(DiagCode::TargetFeatureToSafeFnPointer, g.srcs[1].0)], "f, tf");
     let g = let_case(feat_of, "tf", Safety::Safe);
-    assert_eq!(g.diags, std::vec![(DiagCode::TargetFeatureContextUnread, g.srcs[0].0)], "feat: let tf");
+    assert_eq!(
+        g.diags,
+        std::vec![(DiagCode::TargetFeatureContextUnread, g.srcs[0].0)],
+        "feat: let tf"
+    );
 }
 
 /// Case 1's control: `tf` to an `unsafe fn` pointer reifies with no finding; `tf` and `tf2`
@@ -291,7 +303,11 @@ fn a_target_feature_fn_is_never_a_safe_fn_pointer() {
 #[test]
 fn control_a_target_feature_fn_is_an_unsafe_fn_pointer() {
     let g = let_case(main_of, "tf", Safety::Unsafe);
-    assert_eq!((g.diags.len(), g.adj[0].as_str()), (0, "ReifyFnPointer -> unsafe fn(u8) -> u8"), "let tf: unsafe");
+    assert_eq!(
+        (g.diags.len(), g.adj[0].as_str()),
+        (0, "ReifyFnPointer -> unsafe fn(u8) -> u8"),
+        "let tf: unsafe"
+    );
     let g = match_case(main_of, &[Src::Item("tf"), Src::Item("tf2")], Plant::None);
     assert_eq!(g.diags, Vec::new(), "tf, tf2");
     assert_eq!(g.x, "unsafe fn(u8) -> u8", "tf, tf2");

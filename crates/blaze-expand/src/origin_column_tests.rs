@@ -4,20 +4,18 @@
 //! The calling texts are real Rust and are lexed by the expander's own lexer (`lex_placed`);
 //! only the expansions' texts are written by hand, token by token, as a renderer writes them.
 
-
-use alloc::vec::Vec;
 use crate::atoms::wide;
+use alloc::vec::Vec;
 
-
-use crate::literal::Buf;
-use crate::origin_column::{InputShape, Mapped, NotInput, OriginColumn, OriginsRef, TextOrigin, input_places, map_range};
 use crate::Edition;
+use crate::literal::Buf;
+use crate::origin_column::{
+    InputShape, Mapped, NotInput, OriginColumn, OriginsRef, TextOrigin, input_places, map_range,
+};
 
 fn encode(column: &OriginColumn) -> Vec<u8> {
     let mut bytes = Vec::<u8>::new();
-    crate::ok(column.write_in(|part| {
-        bytes.extend_from_slice(part)
-    }));
+    crate::ok(column.write_in(|part| bytes.extend_from_slice(part)));
     bytes
 }
 
@@ -65,30 +63,27 @@ const MAIN: &str = "fn main(cx: &Cx, io: Io) {}";
 fn launcher() -> (Buf, Vec<u8>) {
     let at = |t| TextOrigin::Input(index_of(MAIN, InputShape::Whole, t));
     let made = TextOrigin::Made;
-    render(
-        &[
-            ("fn", made),
-            ("bstd_hosted_start", made),
-            ("(", made),
-            (")", made),
-            ("{", made),
-            ("let", made),
-            ("io", at("io")),
-            (":", TextOrigin::Input(index_of(MAIN, InputShape::Whole, "io") + 1)),
-            ("Io", at("Io")),
-            ("=", made),
-            ("grant", made),
-            ("(", made),
-            (")", made),
-            (";", made),
-            ("}", made),
-        ],
-    )
+    render(&[
+        ("fn", made),
+        ("bstd_hosted_start", made),
+        ("(", made),
+        (")", made),
+        ("{", made),
+        ("let", made),
+        ("io", at("io")),
+        (":", TextOrigin::Input(index_of(MAIN, InputShape::Whole, "io") + 1)),
+        ("Io", at("Io")),
+        ("=", made),
+        ("grant", made),
+        ("(", made),
+        (")", made),
+        (";", made),
+        ("}", made),
+    ])
 }
 
 #[test]
 fn io_parameter_is_reported_at_io_io() {
-
     let (text, bytes) = launcher();
     let (column, rest) = crate::ok(OriginsRef::open(&bytes));
     assert!(rest.is_empty());
@@ -112,30 +107,27 @@ fn sol_expansion() -> (Buf, Vec<u8>) {
     let (input, _) = sol_input();
     let at = |t| TextOrigin::Input(index_of(input, InputShape::Inside, t));
     let made = TextOrigin::Made;
-    render(
-        &[
-            ("pub", made),
-            ("struct", made),
-            ("transferCall", made),
-            ("{", made),
-            ("pub", made),
-            ("to", at("to")),
-            (":", made),
-            ("Address", made),
-            (",", made),
-            ("pub", made),
-            ("amount", at("amount")),
-            (":", made),
-            ("uint256", at("uint256")),
-            (",", made),
-            ("}", made),
-        ],
-    )
+    render(&[
+        ("pub", made),
+        ("struct", made),
+        ("transferCall", made),
+        ("{", made),
+        ("pub", made),
+        ("to", at("to")),
+        (":", made),
+        ("Address", made),
+        (",", made),
+        ("pub", made),
+        ("amount", at("amount")),
+        (":", made),
+        ("uint256", at("uint256")),
+        (",", made),
+        ("}", made),
+    ])
 }
 
 #[test]
 fn sol_input_error_is_reported_inside_the_braces() {
-
     let (text, bytes) = sol_expansion();
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
     let (start, end) = range_of(text.as_str(), "uint256");
@@ -151,12 +143,21 @@ fn sol_input_error_is_reported_inside_the_braces() {
 /// A macro whose finding is wholly in its own tokens: `-> u8` from the definition.
 fn def_expansion() -> (Buf, Vec<u8>) {
     let made = TextOrigin::Made;
-    render(&[("fn", TextOrigin::Def(0)), ("helper", made), ("(", made), (")", made), ("->", TextOrigin::Def(3)), ("u8", TextOrigin::Def(4)), ("{", made), ("0", made), ("}", made)])
+    render(&[
+        ("fn", TextOrigin::Def(0)),
+        ("helper", made),
+        ("(", made),
+        (")", made),
+        ("->", TextOrigin::Def(3)),
+        ("u8", TextOrigin::Def(4)),
+        ("{", made),
+        ("0", made),
+        ("}", made),
+    ])
 }
 
 #[test]
 fn own_tokens_are_reported_at_the_call() {
-
     let (text, bytes) = def_expansion();
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
     let (start, end) = range_of(text.as_str(), "u8");
@@ -172,9 +173,10 @@ fn own_tokens_are_reported_at_the_call() {
 /// Control: with the origin column dropped, all three findings are filed at the call.
 #[test]
 fn control_without_the_column_all_three_are_at_the_call() {
-
     let mut at_call = 0;
-    for (text, needle) in [(launcher().0, "io : Io"), (sol_expansion().0, "uint256"), (def_expansion().0, "u8")] {
+    for (text, needle) in
+        [(launcher().0, "io : Io"), (sol_expansion().0, "uint256"), (def_expansion().0, "u8")]
+    {
         let (start, end) = range_of(text.as_str(), needle);
         if map_range(OriginsRef::EMPTY, start, end) == Mapped::Call(NotInput::NoToken) {
             at_call += 1;
@@ -197,8 +199,15 @@ fn shared_places_are_one_row_each() {
     let column = crate::ok(OriginColumn::input_identity(&places, |_| None));
     let bytes = encode(&column);
     let (read, _) = crate::ok(OriginsRef::open(&bytes));
-    assert!(read.len() < places.len(), "tokens share places: {} rows for {} tokens", read.len(), places.len());
-    for (needle, from) in [("/// Doc.", 0), ("'a", crate::some(text.find("n:"))), ("#[derive(Show)]", 0)] {
+    assert!(
+        read.len() < places.len(),
+        "tokens share places: {} rows for {} tokens",
+        read.len(),
+        places.len()
+    );
+    for (needle, from) in
+        [("/// Doc.", 0), ("'a", crate::some(text.find("n:"))), ("#[derive(Show)]", 0)]
+    {
         let at = from + crate::some(text[from..].find(needle));
         let start = crate::ok(u32::try_from(at));
         let end = crate::ok(u32::try_from(at + needle.len()));
@@ -210,7 +219,10 @@ fn shared_places_are_one_row_each() {
     let refused = places.iter().enumerate().try_for_each(|(i, &(s, e))| {
         per_token.push(wide(s), wide(e), TextOrigin::Input(crate::ok(u32::try_from(i))), None)
     });
-    assert_eq!(refused, Err(ColumnError::Unsorted { row: 1, start: 0, end: 8, previous_start: 0, previous_end: 8 }));
+    assert_eq!(
+        refused,
+        Err(ColumnError::Unsorted { row: 1, start: 0, end: 8, previous_start: 0, previous_end: 8 })
+    );
 }
 
 /// The same column keeps each token's mark (drive.md, "A token keeps its mark", ruled 21:27): two
@@ -222,9 +234,24 @@ fn marks_ride_in_the_same_column() {
     use crate::{DefSite, Transparency};
     use blaze_ids::id::{ContentId, CrateItemKey, ItemKey};
 
-    let site = DefSite { krate: CrateItemKey(ContentId([7; 32])), module: Some(ItemKey(ContentId([9; 32]))) };
-    let opaque = TextMark { site, transparency: Transparency::Opaque, edition: Edition::E2021, local_inner: false, hygiene: 0x1111_2222_3333_4445 };
-    let other = TextMark { site: DefSite { krate: CrateItemKey(ContentId([3; 32])), module: None }, transparency: Transparency::SemiOpaque, edition: Edition::E2024, local_inner: true, hygiene: 0x5555_6666_7777_8889 };
+    let site = DefSite {
+        krate: CrateItemKey(ContentId([7; 32])),
+        module: Some(ItemKey(ContentId([9; 32]))),
+    };
+    let opaque = TextMark {
+        site,
+        transparency: Transparency::Opaque,
+        edition: Edition::E2021,
+        local_inner: false,
+        hygiene: 0x1111_2222_3333_4445,
+    };
+    let other = TextMark {
+        site: DefSite { krate: CrateItemKey(ContentId([3; 32])), module: None },
+        transparency: Transparency::SemiOpaque,
+        edition: Edition::E2024,
+        local_inner: true,
+        hygiene: 0x5555_6666_7777_8889,
+    };
     let bytes_of = |marks: [Option<TextMark>; 3]| {
         let mut column = OriginColumn::new();
         crate::ok(column.push(0, 2, TextOrigin::Def(0), marks[0]));
@@ -234,14 +261,26 @@ fn marks_ride_in_the_same_column() {
     };
     let bytes = bytes_of([Some(opaque), None, Some(opaque)]);
     let (column, _) = crate::ok(OriginsRef::open(&bytes));
-    assert_eq!((column.mark(0), column.mark(1), column.mark(2)), (Some(opaque), None, Some(opaque)));
-    assert_eq!(bytes.len(), 8 + crate::origin_column::MARK + 3 * crate::origin_column::ROW, "one mark kept once");
+    assert_eq!(
+        (column.mark(0), column.mark(1), column.mark(2)),
+        (Some(opaque), None, Some(opaque))
+    );
+    assert_eq!(
+        bytes.len(),
+        8 + crate::origin_column::MARK + 3 * crate::origin_column::ROW,
+        "one mark kept once"
+    );
     // Two marks met in either order: equal bytes.
-    let (a, b) = (bytes_of([Some(opaque), None, Some(other)]), bytes_of([Some(other), None, Some(opaque)]));
+    let (a, b) =
+        (bytes_of([Some(opaque), None, Some(other)]), bytes_of([Some(other), None, Some(opaque)]));
     let (ra, _) = crate::ok(OriginsRef::open(&a));
     assert_eq!((ra.mark(0), ra.mark(2)), (Some(opaque), Some(other)));
     assert_eq!(a[..8 + 2 * crate::origin_column::MARK], b[..8 + 2 * crate::origin_column::MARK]);
-    assert_eq!(crate::origin_column::MARK, 84, "TextMark is 76 bytes plus 8-byte little-endian hygiene");
+    assert_eq!(
+        crate::origin_column::MARK,
+        84,
+        "TextMark is 76 bytes plus 8-byte little-endian hygiene"
+    );
     assert!(other.as_outer_mark().local_inner, "as_outer_mark preserves local_inner");
     assert!(!opaque.as_outer_mark().local_inner, "as_outer_mark preserves local_inner = false");
     // Same `(site, transparency, edition, local_inner)` with distinct `hygiene` produces distinct
@@ -260,12 +299,22 @@ fn marks_ride_in_the_same_column() {
     let mut even_hygiene = other.to_bytes();
     even_hygiene[76..84].copy_from_slice(&0x1234_5678u64.to_le_bytes());
     assert_eq!(TextMark::from_bytes(&even_hygiene), None, "non-zero even hygiene is refused");
-    let trans_zero = TextMark { site, transparency: Transparency::Transparent, edition: Edition::E2021, local_inner: false, hygiene: 0 };
+    let trans_zero = TextMark {
+        site,
+        transparency: Transparency::Transparent,
+        edition: Edition::E2021,
+        local_inner: false,
+        hygiene: 0,
+    };
     assert_eq!(TextMark::from_bytes(&trans_zero.to_bytes()), Some(trans_zero));
     assert_eq!(trans_zero.local_hygiene(), 0);
     let mut trans_nonzero = trans_zero.to_bytes();
     trans_nonzero[76..84].copy_from_slice(&0x1234_5679u64.to_le_bytes());
-    assert_eq!(TextMark::from_bytes(&trans_nonzero), None, "Transparent mark with non-zero hygiene is refused");
+    assert_eq!(
+        TextMark::from_bytes(&trans_nonzero),
+        None,
+        "Transparent mark with non-zero hygiene is refused"
+    );
     // Synthetic non-transparent marks with `hygiene == 0` (e.g. `root_mark`) round-trip cleanly.
     let zero_opaque = TextMark { hygiene: 0, ..opaque };
     assert_eq!(TextMark::from_bytes(&zero_opaque.to_bytes()), Some(zero_opaque));

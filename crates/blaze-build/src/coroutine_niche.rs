@@ -120,10 +120,16 @@ impl NicheRefused {
     /// What was refused, for `layout::Refusal::Malformed`.
     pub const fn what(self) -> &'static str {
         match self {
-            NicheRefused::OtherTag => "a coroutine's tag niche about another tag than its state's (ASYNC.md D-A7)",
+            NicheRefused::OtherTag => {
+                "a coroutine's tag niche about another tag than its state's (ASYNC.md D-A7)"
+            }
             NicheRefused::TagType => "a coroutine's tag that is not i8, i16 or i32 (ASYNC.md D-A7)",
-            NicheRefused::TagOutside => "a coroutine's tag outside its state's bytes (ASYNC.md D-A7)",
-            NicheRefused::RangePastWidth => "a coroutine's tag range missing mandatory states or past its tag's width (ASYNC.md D-A7)",
+            NicheRefused::TagOutside => {
+                "a coroutine's tag outside its state's bytes (ASYNC.md D-A7)"
+            }
+            NicheRefused::RangePastWidth => {
+                "a coroutine's tag range missing mandatory states or past its tag's width (ASYNC.md D-A7)"
+            }
         }
     }
 }
@@ -137,7 +143,8 @@ impl fmt::Display for NicheRefused {
 #[test]
 fn niche_includes_all_mandatory_states() {
     let state = StateShape { size: 1, align: 0, tag_offset: 0, tag_ty: Ty::I8 };
-    let niche = |valid_end| state_row_niche(StateNiche { tag_offset: 0, tag_ty: Ty::I8, valid_end }, state);
+    let niche =
+        |valid_end| state_row_niche(StateNiche { tag_offset: 0, tag_ty: Ty::I8, valid_end }, state);
     assert!(matches!(niche(1), Err(NicheRefused::RangePastWidth)));
     let incomplete = row_niche(StateNiche { tag_offset: 0, tag_ty: Ty::I8, valid_end: 1 });
     assert_eq!(incomplete.available(crate::layout::DEFAULT_PTR_BYTES), 0);

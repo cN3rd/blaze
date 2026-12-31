@@ -6,10 +6,10 @@ use super::{
 };
 use crate::SyntaxKind::{
     ASYNC_KW, BANG, BY_KW, COLON, COMMA, COMPTIME_KW, CONST_KW, CONST_PARAM, EQ, ERROR, FOR_KW,
-    GENERIC_PARAM_LIST, IDENT, IMPL_KW, IN_KW, LIFETIME_IDENT, LIFETIME_PARAM, L_ANGLE, L_BRACK, L_CURLY,
-    L_PAREN, PLUS, QUESTION, R_ANGLE, R_BRACK, R_PAREN, SELF_TYPE_KW, SEMICOLON, SLASH, TILDE,
-    TYPE_BOUND, TYPE_BOUND_LIST, TYPE_KW, TYPE_PARAM, USE_BOUND_GENERIC_ARGS, USE_KW, WHERE_CLAUSE,
-    WHERE_KW, WHERE_PRED,
+    GENERIC_PARAM_LIST, IDENT, IMPL_KW, IN_KW, L_ANGLE, L_BRACK, L_CURLY, L_PAREN, LIFETIME_IDENT,
+    LIFETIME_PARAM, PLUS, QUESTION, R_ANGLE, R_BRACK, R_PAREN, SELF_TYPE_KW, SEMICOLON, SLASH,
+    TILDE, TYPE_BOUND, TYPE_BOUND_LIST, TYPE_KW, TYPE_PARAM, USE_BOUND_GENERIC_ARGS, USE_KW,
+    WHERE_CLAUSE, WHERE_KW, WHERE_PRED,
 };
 
 pub(super) fn opt_generic_param_list<S: Sink>(p: &mut Parser<'_, S>) {
@@ -52,8 +52,6 @@ fn generic_param_list_here<S: Sink>(p: &mut Parser<'_, S>) {
 }
 
 const GENERIC_PARAM_FIRST: TokenSet = TokenSet::new(&[IDENT, IN_KW, LIFETIME_IDENT, CONST_KW]);
-
-
 
 pub(super) fn variance<S: Sink>(p: &Parser<'_, S>, at: usize) -> bool {
     let _ = (p, at);
@@ -161,7 +159,10 @@ pub(super) fn bounds_without_colon<S: Sink>(p: &mut Parser<'_, S>) {
     bounds_without_colon_m(p, m);
 }
 
-pub(super) fn bounds_without_colon_m<S: Sink>(p: &mut Parser<'_, S>, marker: Marker) -> CompletedMarker {
+pub(super) fn bounds_without_colon_m<S: Sink>(
+    p: &mut Parser<'_, S>,
+    marker: Marker,
+) -> CompletedMarker {
     while type_bound(p) {
         if !p.eat(PLUS) {
             break;
@@ -216,11 +217,8 @@ fn type_bound_here<S: Sink>(p: &mut Parser<'_, S>) -> bool {
             // fn foo<T: for<'a> [const] async Trait>() {}
             types::for_binder(p);
         }
-        let bound = if has_paren {
-            p.without_cast_type(path_type_bound)
-        } else {
-            path_type_bound(p)
-        };
+        let bound =
+            if has_paren { p.without_cast_type(path_type_bound) } else { path_type_bound(p) };
         if bound.is_err() {
             m.abandon(p);
             return false;
@@ -312,10 +310,7 @@ pub(super) fn opt_where_clause<S: Sink>(p: &mut Parser<'_, S>) {
     opt_where_clause_with_delegation(p, false);
 }
 
-pub(super) fn opt_where_clause_with_delegation<S: Sink>(
-    p: &mut Parser<'_, S>,
-    can_delegate: bool,
-) {
+pub(super) fn opt_where_clause_with_delegation<S: Sink>(p: &mut Parser<'_, S>, can_delegate: bool) {
     if !p.at(WHERE_KW) {
         return;
     }
@@ -344,8 +339,8 @@ pub(super) fn opt_where_clause_with_delegation<S: Sink>(
 
     fn at_where_tail<S: Sink>(p: &Parser<'_, S>) -> bool {
         p.at_contextual_kw(BY_KW)
-                && expressions::EXPR_FIRST.contains(p.nth(1))
-                && !matches!(p.nth(1), COLON | L_ANGLE)
+            && expressions::EXPR_FIRST.contains(p.nth(1))
+            && !matches!(p.nth(1), COLON | L_ANGLE)
     }
 
     fn is_where_predicate<S: Sink>(p: &mut Parser<'_, S>) -> bool {

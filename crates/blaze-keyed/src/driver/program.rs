@@ -109,18 +109,29 @@ use blaze_format::Aligned;
 use blaze_ids::{ContentId, Hasher};
 
 use super::{
-    Bodies, BodyAt, Demand, Done, Driver, Effect, Failure, Input, MakerRows, NO_UNIT, Phase, SlotState, StoreFault, TableRef, Task, TaskFailed, Waiter, Work,
-    ZERO, add_count, copy_in, first_difference, malformed, ordinal, put_bytes,
+    Bodies, BodyAt, Demand, Done, Driver, Effect, Failure, Input, MakerRows, NO_UNIT, Phase,
+    SlotState, StoreFault, TableRef, Task, TaskFailed, Waiter, Work, ZERO, add_count, copy_in,
+    first_difference, malformed, ordinal, put_bytes,
 };
 use crate::{
-    Plant, index,
+    Plant,
     exec::Executor,
-    kind::{Body, CodeRecord, Key, Kind, PlanRecord, ProgramInputs, ProgramManifest, Shape, SpanTable, Tag, UnitChunk, UnitManifest},
+    index,
+    kind::{
+        Body, CodeRecord, Key, Kind, PlanRecord, ProgramInputs, ProgramManifest, Shape, SpanTable,
+        Tag, UnitChunk, UnitManifest,
+    },
     memo::Memo,
     planted,
     pool::Ticket,
-    program::{Kept, PlanAt, Planned, ProgramPlan, Row, RowChange, SpanAt, SpanRecordAt, WalkAsk, Walker, changes},
-    record::{self, Fact, FactKind, KeptParts, KeptRow, KeptSpan, Owner, RecordError, Route, StableId, Traced, adjacent},
+    program::{
+        Kept, PlanAt, Planned, ProgramPlan, Row, RowChange, SpanAt, SpanRecordAt, WalkAsk, Walker,
+        changes,
+    },
+    record::{
+        self, Fact, FactKind, KeptParts, KeptRow, KeptSpan, Owner, RecordError, Route, StableId,
+        Traced, adjacent,
+    },
     store::Put,
 };
 
@@ -437,13 +448,7 @@ impl Progs {
                 patched: false,
             });
         }
-        Progs {
-            list,
-            every: Vec::new(),
-            owners: Vec::new(),
-            roots: Vec::new(),
-            chunks: Vec::new(),
-        }
+        Progs { list, every: Vec::new(), owners: Vec::new(), roots: Vec::new(), chunks: Vec::new() }
     }
 }
 
@@ -507,29 +512,47 @@ impl Prog {
         Some((i, self.insts.get(index(i))?))
     }
 
-    fn validate_walk(&self, kept: Option<KeptParts<'_>>, rows: &[Row], gone: &[Key<PlanRecord>]) -> Result<(), TaskFailed> {
+    fn validate_walk(
+        &self,
+        kept: Option<KeptParts<'_>>,
+        rows: &[Row],
+        gone: &[Key<PlanRecord>],
+    ) -> Result<(), TaskFailed> {
         for row in rows {
             let Some((_, inst)) = self.instance(row.instance.id()) else {
-                return Err(TaskFailed::Refused { what: "a walk returned a row it never asked for" });
+                return Err(TaskFailed::Refused {
+                    what: "a walk returned a row it never asked for",
+                });
             };
             if !inst.walked || inst.code_state != CState::Done || inst.code != row.code {
-                return Err(TaskFailed::Refused { what: "a walk returned a row without matching settled code" });
+                return Err(TaskFailed::Refused {
+                    what: "a walk returned a row without matching settled code",
+                });
             }
             if gone.binary_search_by_key(&row.instance.id(), |key| key.id()).is_ok() {
-                return Err(TaskFailed::Refused { what: "a walk both kept and removed an instance" });
+                return Err(TaskFailed::Refused {
+                    what: "a walk both kept and removed an instance",
+                });
             }
         }
         if let Some(parts) = kept {
             for inst in self.insts.iter().filter(|inst| inst.examined) {
-                let Some(r) = inst.kept else { return Err(TaskFailed::Refused { what: "an examined plan has no kept row" }) };
-                let row = parts.rows.get(index(r)).ok_or(TaskFailed::Refused { what: "an examined plan names an invalid row" })?;
+                let Some(r) = inst.kept else {
+                    return Err(TaskFailed::Refused { what: "an examined plan has no kept row" });
+                };
+                let row = parts
+                    .rows
+                    .get(index(r))
+                    .ok_or(TaskFailed::Refused { what: "an examined plan names an invalid row" })?;
                 if inst.state == IState::Settled && row.result == inst.result {
                     continue;
                 }
                 if rows.binary_search_by_key(&inst.key.id(), |row| row.instance.id()).is_err()
                     && gone.binary_search_by_key(&inst.key.id(), |key| key.id()).is_err()
                 {
-                    return Err(TaskFailed::Refused { what: "a walk left a moved plan's old code in place" });
+                    return Err(TaskFailed::Refused {
+                        what: "a walk left a moved plan's old code in place",
+                    });
                 }
             }
         }
@@ -539,9 +562,15 @@ impl Prog {
 
 /// A kept program's parts, from the payload a [`Prog`] holds (checked when it was read).
 fn kept_parts(kept: &Option<(ContentId, Aligned)>) -> Result<Option<KeptParts<'_>>, Failure> {
-    kept.as_ref().map(|(key, bytes)| {
-        record::kept_slices(bytes).map_err(|why| Failure::Record { tag: ProgramManifest::TAG, key: *key, why })
-    }).transpose()
+    kept.as_ref()
+        .map(|(key, bytes)| {
+            record::kept_slices(bytes).map_err(|why| Failure::Record {
+                tag: ProgramManifest::TAG,
+                key: *key,
+                why,
+            })
+        })
+        .transpose()
 }
 
 fn kept_of(parts: Option<KeptParts<'_>>) -> Kept<'_> {
@@ -552,7 +581,10 @@ fn kept_of(parts: Option<KeptParts<'_>>) -> Kept<'_> {
 enum MirNow {
     /// Nothing of its unit moved: the digest read stands (only for the kept dictionary).
     Stands,
-    Known { result: ContentId, address: Option<Key<Body>> },
+    Known {
+        result: ContentId,
+        address: Option<Key<Body>>,
+    },
     /// Asked (a demand, a unit record's read); the waiter is resumed.
     Pending,
 }
@@ -572,10 +604,25 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             Step::Run(..) => self.ran.plans += 1,
             Step::RunCode(..) => self.ran.codes += 1,
             Step::SpanRun(..) => self.ran.spans += 1,
-            Step::GetKept(_) | Step::Rows(_) | Step::Probe(..) | Step::Address(..) | Step::Node(..) | Step::PutNode(..)
-            | Step::PutPlan(..) | Step::GetCode(..) | Step::PutCode(..) | Step::BodyRoot(_) | Step::BodyChunk(..)
-            | Step::SpanNode(..) | Step::SpanGet(..) | Step::SpanPutNode(..) | Step::SpanPut(..)
-            | Step::Link(_) | Step::Image(_) | Step::PutKept(_) | Step::Place(_) => {}
+            Step::GetKept(_)
+            | Step::Rows(_)
+            | Step::Probe(..)
+            | Step::Address(..)
+            | Step::Node(..)
+            | Step::PutNode(..)
+            | Step::PutPlan(..)
+            | Step::GetCode(..)
+            | Step::PutCode(..)
+            | Step::BodyRoot(_)
+            | Step::BodyChunk(..)
+            | Step::SpanNode(..)
+            | Step::SpanGet(..)
+            | Step::SpanPutNode(..)
+            | Step::SpanPut(..)
+            | Step::Link(_)
+            | Step::Image(_)
+            | Step::PutKept(_)
+            | Step::Place(_) => {}
         }
     }
 
@@ -616,99 +663,235 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     pub(super) fn program_get(&self, step: Step) -> Option<(u32, Tag, ContentId)> {
         let progs = &self.progs;
         Some(match step {
-            Step::GetKept(p) => (NO_UNIT, ProgramManifest::TAG, progs.list.get(index(p))?.plan.last?.id()),
-            Step::Address(p, i) => (NO_UNIT, PlanRecord::TAG, progs.list.get(index(p))?.insts.get(index(i))?.asked),
-            Step::Node(p, i) => (NO_UNIT, Shape::TAG, progs.list.get(index(p))?.insts.get(index(i))?.node?.id()),
-            Step::GetCode(p, i) => (NO_UNIT, CodeRecord::TAG, progs.list.get(index(p))?.insts.get(index(i))?.code.id()),
-            Step::SpanNode(p, s) => (NO_UNIT, Shape::TAG, progs.list.get(index(p))?.spans.get(index(s))?.node.id()),
-            Step::SpanGet(p, s) => (NO_UNIT, SpanTable::TAG, progs.list.get(index(p))?.spans.get(index(s))?.address.id()),
+            Step::GetKept(p) => {
+                (NO_UNIT, ProgramManifest::TAG, progs.list.get(index(p))?.plan.last?.id())
+            }
+            Step::Address(p, i) => {
+                (NO_UNIT, PlanRecord::TAG, progs.list.get(index(p))?.insts.get(index(i))?.asked)
+            }
+            Step::Node(p, i) => {
+                (NO_UNIT, Shape::TAG, progs.list.get(index(p))?.insts.get(index(i))?.node?.id())
+            }
+            Step::GetCode(p, i) => {
+                (NO_UNIT, CodeRecord::TAG, progs.list.get(index(p))?.insts.get(index(i))?.code.id())
+            }
+            Step::SpanNode(p, s) => {
+                (NO_UNIT, Shape::TAG, progs.list.get(index(p))?.spans.get(index(s))?.node.id())
+            }
+            Step::SpanGet(p, s) => (
+                NO_UNIT,
+                SpanTable::TAG,
+                progs.list.get(index(p))?.spans.get(index(s))?.address.id(),
+            ),
             Step::BodyRoot(u) => (u, UnitManifest::TAG, self.units.get(index(u))?.manifest?.id()),
             Step::BodyChunk(u, f) => {
                 let at = progs.chunks.binary_search_by_key(&(u, f), |(at, _, _)| *at).ok()?;
                 (u, UnitChunk::TAG, progs.chunks.get(at)?.1.id())
             }
-            Step::Rows(_) | Step::Probe(..) | Step::Run(..) | Step::PutNode(..) | Step::PutPlan(..) | Step::RunCode(..)
-            | Step::PutCode(..) | Step::SpanRun(..) | Step::SpanPutNode(..) | Step::SpanPut(..)
-            | Step::Link(_) | Step::Image(_) | Step::PutKept(_) | Step::Place(_) => return None,
+            Step::Rows(_)
+            | Step::Probe(..)
+            | Step::Run(..)
+            | Step::PutNode(..)
+            | Step::PutPlan(..)
+            | Step::RunCode(..)
+            | Step::PutCode(..)
+            | Step::SpanRun(..)
+            | Step::SpanPutNode(..)
+            | Step::SpanPut(..)
+            | Step::Link(_)
+            | Step::Image(_)
+            | Step::PutKept(_)
+            | Step::Place(_) => return None,
         })
     }
 
     /// Resolve the key before queuing a chunk read, so an invalid root cannot issue a get.
     fn chunk_key(&self, u: u32, f: u32, bytes: &[u8]) -> Result<Key<UnitChunk>, Failure> {
-        let key = self.units.get(index(u)).and_then(|unit| unit.manifest)
+        let key = self
+            .units
+            .get(index(u))
+            .and_then(|unit| unit.manifest)
             .ok_or(Failure::Misused("a held body root has no unit manifest"))?;
         let invalid = |why| Failure::Record { tag: UnitManifest::TAG, key: key.id(), why };
         let root = record::open::<UnitManifest>(bytes, &key).map_err(invalid)?;
         let files = root.files.follow(bytes).map_err(RecordError::Format).map_err(invalid)?;
-        let file = files.get(index(f)).ok_or(Failure::Misused("a kept body's file is none its unit manifest lists"))?;
+        let file = files
+            .get(index(f))
+            .ok_or(Failure::Misused("a kept body's file is none its unit manifest lists"))?;
         Ok(Key::from_id(file.chunk))
     }
 
-    pub(super) fn program_effect<'a>(progs: &'a Progs, demanded: &'a [Fact], step: Step, ticket: Ticket) -> Result<Effect<'a>, Failure> {
+    pub(super) fn program_effect<'a>(
+        progs: &'a Progs,
+        demanded: &'a [Fact],
+        step: Step,
+        ticket: Ticket,
+    ) -> Result<Effect<'a>, Failure> {
         let invalid = || Failure::Misused("a program effect names an invalid index");
         Ok(match step {
-            Step::Rows(p) => {
-                Effect::Answer { ticket, unit: NO_UNIT, asks: &progs.list.get(index(p)).ok_or_else(invalid)?.rows_ids, universe: &progs.every, made: demanded }
-            }
+            Step::Rows(p) => Effect::Answer {
+                ticket,
+                unit: NO_UNIT,
+                asks: &progs.list.get(index(p)).ok_or_else(invalid)?.rows_ids,
+                universe: &progs.every,
+                made: demanded,
+            },
             Step::Probe(p, i) => {
-                let inst = progs.list.get(index(p)).ok_or_else(invalid)?.insts.get(index(i)).ok_or_else(invalid)?;
-                Effect::Answer { ticket, unit: NO_UNIT, asks: &inst.host_asks, universe: &progs.every, made: demanded }
+                let inst = progs
+                    .list
+                    .get(index(p))
+                    .ok_or_else(invalid)?
+                    .insts
+                    .get(index(i))
+                    .ok_or_else(invalid)?;
+                Effect::Answer {
+                    ticket,
+                    unit: NO_UNIT,
+                    asks: &inst.host_asks,
+                    universe: &progs.every,
+                    made: demanded,
+                }
             }
             Step::Run(p, i) => {
-                let inst = progs.list.get(index(p)).ok_or_else(invalid)?.insts.get(index(i)).ok_or_else(invalid)?;
+                let inst = progs
+                    .list
+                    .get(index(p))
+                    .ok_or_else(invalid)?
+                    .insts
+                    .get(index(i))
+                    .ok_or_else(invalid)?;
                 let task = Task::Plan { program: p, key: inst.key };
                 let (universe, made) = (&progs.every[..], demanded);
-                Effect::Run { ticket, task, remote: false, universe, made, bytes: &inst.ask, plans: &[], bodies: &inst.given }
+                Effect::Run {
+                    ticket,
+                    task,
+                    remote: false,
+                    universe,
+                    made,
+                    bytes: &inst.ask,
+                    plans: &[],
+                    bodies: &inst.given,
+                }
             }
             Step::RunCode(p, i) => {
                 // The plan's universe and the bodies its plan read: the code task opens the
                 // snapshot its plan task opened (`Front::code`).
-                let inst = progs.list.get(index(p)).ok_or_else(invalid)?.insts.get(index(i)).ok_or_else(invalid)?;
+                let inst = progs
+                    .list
+                    .get(index(p))
+                    .ok_or_else(invalid)?
+                    .insts
+                    .get(index(i))
+                    .ok_or_else(invalid)?;
                 let task = Task::Code { program: p, key: inst.code };
-                let bytes = inst.bytes.as_deref().ok_or(Failure::Misused("a code task has no plan bytes"))?;
+                let bytes = inst
+                    .bytes
+                    .as_deref()
+                    .ok_or(Failure::Misused("a code task has no plan bytes"))?;
                 let (universe, made) = (&progs.every[..], demanded);
-                Effect::Run { ticket, task, remote: false, universe, made, bytes, plans: &inst.callee_plans, bodies: &inst.given }
+                Effect::Run {
+                    ticket,
+                    task,
+                    remote: false,
+                    universe,
+                    made,
+                    bytes,
+                    plans: &inst.callee_plans,
+                    bodies: &inst.given,
+                }
             }
             Step::PutNode(p, i) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let inst = prog.insts.get(index(i)).ok_or_else(invalid)?;
                 let key = inst.node.ok_or(Failure::Misused("a plan node has no key"))?.id();
-                Effect::Put { ticket, tag: Shape::TAG, key, namespace: prog.plan.namespace, bytes: put_bytes(inst.node_bytes.as_deref(), "missing plan shape")? }
+                Effect::Put {
+                    ticket,
+                    tag: Shape::TAG,
+                    key,
+                    namespace: prog.plan.namespace,
+                    bytes: put_bytes(inst.node_bytes.as_deref(), "missing plan shape")?,
+                }
             }
             Step::PutPlan(p, i) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let inst = prog.insts.get(index(i)).ok_or_else(invalid)?;
                 let bytes = put_bytes(inst.bytes.as_deref(), "missing plan record")?;
-                Effect::Put { ticket, tag: PlanRecord::TAG, key: inst.address, namespace: prog.plan.namespace, bytes }
+                Effect::Put {
+                    ticket,
+                    tag: PlanRecord::TAG,
+                    key: inst.address,
+                    namespace: prog.plan.namespace,
+                    bytes,
+                }
             }
             Step::PutCode(p, i) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let inst = prog.insts.get(index(i)).ok_or_else(invalid)?;
                 let bytes = put_bytes(inst.code_bytes.as_deref(), "missing code record")?;
-                Effect::Put { ticket, tag: CodeRecord::TAG, key: inst.code.id(), namespace: prog.plan.namespace, bytes }
+                Effect::Put {
+                    ticket,
+                    tag: CodeRecord::TAG,
+                    key: inst.code.id(),
+                    namespace: prog.plan.namespace,
+                    bytes,
+                }
             }
             Step::SpanRun(p, o) => {
-                let owner = progs.list.get(index(p)).ok_or_else(invalid)?.owners.get(index(o)).ok_or_else(invalid)?;
+                let owner = progs
+                    .list
+                    .get(index(p))
+                    .ok_or_else(invalid)?
+                    .owners
+                    .get(index(o))
+                    .ok_or_else(invalid)?;
                 let task = Task::Spans { program: p, unit: owner.unit, owner: owner.owner };
                 let (universe, made) = (&progs.every[..], demanded);
-                Effect::Run { ticket, task, remote: false, universe, made, bytes: &[], plans: &[], bodies: &[] }
+                Effect::Run {
+                    ticket,
+                    task,
+                    remote: false,
+                    universe,
+                    made,
+                    bytes: &[],
+                    plans: &[],
+                    bodies: &[],
+                }
             }
             Step::SpanPutNode(p, s) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let span = prog.spans.get(index(s)).ok_or_else(invalid)?;
                 let bytes = put_bytes(span.node_bytes.as_deref(), "missing span table shape")?;
-                Effect::Put { ticket, tag: Shape::TAG, key: span.node.id(), namespace: prog.plan.namespace, bytes }
+                Effect::Put {
+                    ticket,
+                    tag: Shape::TAG,
+                    key: span.node.id(),
+                    namespace: prog.plan.namespace,
+                    bytes,
+                }
             }
             Step::SpanPut(p, s) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let span = prog.spans.get(index(s)).ok_or_else(invalid)?;
                 let bytes = put_bytes(span.bytes.as_deref(), "missing span table")?;
-                Effect::Put { ticket, tag: SpanTable::TAG, key: span.address.id(), namespace: prog.plan.namespace, bytes }
+                Effect::Put {
+                    ticket,
+                    tag: SpanTable::TAG,
+                    key: span.address.id(),
+                    namespace: prog.plan.namespace,
+                    bytes,
+                }
             }
             Step::Link(p) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let payload = kept_parts(&prog.kept)?.map_or(&[][..], |parts| parts.linker);
-                Effect::Link { ticket, program: p, changes: &prog.changes, plans: &prog.link_plans, spans: &prog.link_spans, payload }
+                Effect::Link {
+                    ticket,
+                    program: p,
+                    changes: &prog.changes,
+                    plans: &prog.link_plans,
+                    spans: &prog.link_spans,
+                    payload,
+                }
             }
             Step::Image(p) => {
                 // From the image of the kept manifest read (none for a first build, or under
@@ -718,11 +901,26 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 let to = prog.key.ok_or(Failure::Misused("a program effect has no image key"))?;
                 Effect::Image { ticket, program: p, from, to, patched: prog.patched }
             }
-            Step::Place(p) => Effect::Place { ticket, program: p, image: progs.list.get(index(p)).ok_or_else(invalid)?.key.ok_or(Failure::Misused("a program effect has no image key"))? },
+            Step::Place(p) => Effect::Place {
+                ticket,
+                program: p,
+                image: progs
+                    .list
+                    .get(index(p))
+                    .ok_or_else(invalid)?
+                    .key
+                    .ok_or(Failure::Misused("a program effect has no image key"))?,
+            },
             Step::PutKept(p) => {
                 let prog = progs.list.get(index(p)).ok_or_else(invalid)?;
                 let key = prog.key.ok_or(Failure::Misused("a kept manifest has no key"))?.id();
-                Effect::Put { ticket, tag: ProgramManifest::TAG, key, namespace: prog.plan.namespace, bytes: put_bytes(prog.out.as_deref(), "missing program manifest")? }
+                Effect::Put {
+                    ticket,
+                    tag: ProgramManifest::TAG,
+                    key,
+                    namespace: prog.plan.namespace,
+                    bytes: put_bytes(prog.out.as_deref(), "missing program manifest")?,
+                }
             }
             // Every get was answered by `get_of`; none is asked here.
             Step::GetKept(_)
@@ -739,7 +937,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     }
 
     pub(super) fn program_give(&mut self, step: Step, input: Input<'_>) {
-        if matches!(step, Step::Run(..) | Step::RunCode(..) | Step::SpanRun(..)) != matches!(input, Input::Ran { .. }) {
+        if matches!(step, Step::Run(..) | Step::RunCode(..) | Step::SpanRun(..))
+            != matches!(input, Input::Ran { .. })
+        {
             return self.fail(Failure::Misused("a program task answer does not match its ticket"));
         }
         if let Input::Ran { .. } = input {
@@ -755,7 +955,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             (Step::Probe(p, i), Input::Answers { now, .. }) => self.plan_probed(p, i, now),
             (Step::Run(p, i), Input::Ran { outcome, .. }) => match outcome {
                 Ok(Done::Wrote { record }) => self.plan_ran(p, i, record),
-                Ok(Done::Keyed { .. } | Done::Spans { .. }) => self.fail(Failure::Misused("a plan task that keyed")),
+                Ok(Done::Keyed { .. } | Done::Spans { .. }) => {
+                    self.fail(Failure::Misused("a plan task that keyed"))
+                }
                 Err(TaskFailed::NoBody { item }) => self.plan_wants_body(p, i, item),
                 Err(failed) => {
                     let unit = self.progs.list[index(p)].insts[index(i)].unit;
@@ -764,14 +966,18 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             },
             (Step::RunCode(p, i), Input::Ran { outcome, .. }) => match outcome {
                 Ok(Done::Wrote { record }) => self.code_ran(p, i, record),
-                Ok(Done::Keyed { .. } | Done::Spans { .. }) => self.fail(Failure::Misused("a code task that keyed")),
+                Ok(Done::Keyed { .. } | Done::Spans { .. }) => {
+                    self.fail(Failure::Misused("a code task that keyed"))
+                }
                 Err(TaskFailed::NoBody { item }) => self.code_wants_body(p, i, item),
                 Err(failed) => {
                     let unit = self.progs.list[index(p)].insts[index(i)].unit;
                     self.plan_failed(p, i, Failure::Task { tag: CodeRecord::TAG, unit, failed });
                 }
             },
-            (Step::PutNode(p, i) | Step::PutPlan(p, i), Input::Put { put, .. }) => self.plan_put(p, i, step, put),
+            (Step::PutNode(p, i) | Step::PutPlan(p, i), Input::Put { put, .. }) => {
+                self.plan_put(p, i, step, put)
+            }
             (Step::PutCode(p, i), Input::Put { put, .. }) => match put {
                 Err(fault) => self.fail(Failure::Store(fault)),
                 Ok(Put::Other) => {
@@ -782,7 +988,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             },
             (Step::SpanRun(p, o), Input::Ran { outcome, .. }) => match outcome {
                 Ok(Done::Spans { reads, tables }) => self.span_owner_ran(p, o, reads, tables),
-                Ok(Done::Keyed { .. } | Done::Wrote { .. }) => self.fail(Failure::Misused("a span task that keyed or wrote one record")),
+                Ok(Done::Keyed { .. } | Done::Wrote { .. }) => {
+                    self.fail(Failure::Misused("a span task that keyed or wrote one record"))
+                }
                 Err(failed) => {
                     let unit = self.progs.list[index(p)].owners[index(o)].unit;
                     self.program_failed(p, Failure::Task { tag: SpanTable::TAG, unit, failed });
@@ -814,7 +1022,10 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             },
             (Step::Link(p), Input::Linked { outcome, .. }) => match outcome {
                 Ok(linker) => self.linked(p, linker, true),
-                Err(failed) => self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed }),
+                Err(failed) => self.program_failed(
+                    p,
+                    Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+                ),
             },
             // The image is durable: the kept manifest naming it may be put. The plant places the
             // path now, before that manifest is durable.
@@ -823,13 +1034,20 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     self.ready.push_back(Work::Program(Step::Place(p)));
                 }
                 Ok(()) => self.ready.push_back(Work::Program(Step::PutKept(p))),
-                Err(failed) => self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed }),
+                Err(failed) => self.program_failed(
+                    p,
+                    Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+                ),
             },
             (Step::Place(p), Input::Placed { outcome, .. }) => match outcome {
                 // The plant's early place: the kept manifest is put after it.
-                Ok(()) if self.placing.is_none() => self.ready.push_back(Work::Program(Step::PutKept(p))),
+                Ok(()) if self.placing.is_none() => {
+                    self.ready.push_back(Work::Program(Step::PutKept(p)))
+                }
                 Ok(()) => self.placed(),
-                Err(failed) => self.fail(Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed }),
+                Err(failed) => {
+                    self.fail(Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed })
+                }
             },
             (Step::PutKept(p), Input::Put { put, .. }) => match put {
                 Err(fault) => self.fail(Failure::Store(fault)),
@@ -845,9 +1063,16 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     prog.out = None;
                 }
             },
-            (_, Input::Answers { .. } | Input::Ran { .. } | Input::Put { .. } | Input::Reads { .. }
-                | Input::Linked { .. } | Input::Imaged { .. } | Input::Placed { .. }) =>
-                self.fail(Failure::Misused("an answer of another form than its program effect")),
+            (
+                _,
+                Input::Answers { .. }
+                | Input::Ran { .. }
+                | Input::Put { .. }
+                | Input::Reads { .. }
+                | Input::Linked { .. }
+                | Input::Imaged { .. }
+                | Input::Placed { .. },
+            ) => self.fail(Failure::Misused("an answer of another form than its program effect")),
         }
         self.program_progress();
     }
@@ -868,10 +1093,15 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 Some(bytes) => {
                     let key = self.progs.list[index(p)].insts[index(i)].code;
                     if let Err(why) = open_code(bytes, &key) {
-                        return self.fail(Failure::Record { tag: CodeRecord::TAG, key: key.id(), why });
+                        return self.fail(Failure::Record {
+                            tag: CodeRecord::TAG,
+                            key: key.id(),
+                            why,
+                        });
                     }
                     if M::AUDIT {
-                        self.progs.list[index(p)].insts[index(i)].audit = Some(Aligned::copy_from(bytes));
+                        self.progs.list[index(p)].insts[index(i)].audit =
+                            Some(Aligned::copy_from(bytes));
                         self.ran.checks.audits += 1;
                         return self.code_run(p, i);
                     }
@@ -888,20 +1118,36 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 // `chunk_key` reads only a root proved here.
                 if let Step::BodyRoot(_) = step {
                     let Some(key) = self.units.get(index(u)).and_then(|unit| unit.manifest) else {
-                        return self.fail(Failure::Misused("a body's unit manifest given for a unit that names none"));
+                        return self.fail(Failure::Misused(
+                            "a body's unit manifest given for a unit that names none",
+                        ));
                     };
-                    let opened = record::open::<UnitManifest>(bytes, &key).and_then(|root| root.files.follow(bytes).map(|_| ()).map_err(RecordError::Format));
+                    let opened = record::open::<UnitManifest>(bytes, &key).and_then(|root| {
+                        root.files.follow(bytes).map(|_| ()).map_err(RecordError::Format)
+                    });
                     if let Err(why) = opened {
-                        return self.fail(Failure::Record { tag: UnitManifest::TAG, key: key.id(), why });
+                        return self.fail(Failure::Record {
+                            tag: UnitManifest::TAG,
+                            key: key.id(),
+                            why,
+                        });
                     }
                 }
                 let held = Holding::Held(Aligned::copy_from(bytes));
                 let holding = if let Step::BodyChunk(_, f) = step {
-                    self.progs.chunks.binary_search_by_key(&(u, f), |(at, _, _)| *at).ok()
-                        .and_then(|at| self.progs.chunks.get_mut(at)).map(|(_, _, state)| state)
+                    self.progs
+                        .chunks
+                        .binary_search_by_key(&(u, f), |(at, _, _)| *at)
+                        .ok()
+                        .and_then(|at| self.progs.chunks.get_mut(at))
+                        .map(|(_, _, state)| state)
                 } else {
-                    self.progs.roots.binary_search_by_key(&u, |(unit, _)| *unit).ok()
-                        .and_then(|at| self.progs.roots.get_mut(at)).map(|(_, state)| state)
+                    self.progs
+                        .roots
+                        .binary_search_by_key(&u, |(unit, _)| *unit)
+                        .ok()
+                        .and_then(|at| self.progs.roots.get_mut(at))
+                        .map(|(_, state)| state)
                 };
                 let Some(holding) = holding else {
                     return self.fail(Failure::Misused("an unrequested body record was given"));
@@ -909,10 +1155,22 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 *holding = held;
                 self.bodies_moved();
             }
-            Step::Rows(_) | Step::Probe(..) | Step::Run(..) | Step::PutNode(..) | Step::PutPlan(..) | Step::RunCode(..)
-            | Step::PutCode(..) | Step::SpanRun(..) | Step::SpanPutNode(..) | Step::SpanPut(..)
-            | Step::Link(_) | Step::Image(_) | Step::PutKept(_) | Step::Place(_) =>
-                self.fail(Failure::Misused("a record given to a program step that reads none")),
+            Step::Rows(_)
+            | Step::Probe(..)
+            | Step::Run(..)
+            | Step::PutNode(..)
+            | Step::PutPlan(..)
+            | Step::RunCode(..)
+            | Step::PutCode(..)
+            | Step::SpanRun(..)
+            | Step::SpanPutNode(..)
+            | Step::SpanPut(..)
+            | Step::Link(_)
+            | Step::Image(_)
+            | Step::PutKept(_)
+            | Step::Place(_) => {
+                self.fail(Failure::Misused("a record given to a program step that reads none"))
+            }
         }
     }
 
@@ -928,15 +1186,28 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             let what = "the kept manifest of a program the last certificate names: the store does not hold it";
             return self.fail(Failure::Store(StoreFault { what }));
         };
-        let opened = record::open::<ProgramManifest>(bytes, &key).and_then(|root| root.payload.follow(bytes).map_err(RecordError::Format));
+        let opened = record::open::<ProgramManifest>(bytes, &key)
+            .and_then(|root| root.payload.follow(bytes).map_err(RecordError::Format));
         let payload = match opened {
             Ok(payload) => Aligned::copy_from(payload),
-            Err(why) => return self.fail(Failure::Record { tag: ProgramManifest::TAG, key: key.id(), why }),
+            Err(why) => {
+                return self.fail(Failure::Record {
+                    tag: ProgramManifest::TAG,
+                    key: key.id(),
+                    why,
+                });
+            }
         };
         let plan = &self.progs.list[index(p)].plan;
         let parts = match record::read_kept(&payload) {
             Ok(parts) => parts,
-            Err(why) => return self.fail(Failure::Record { tag: ProgramManifest::TAG, key: key.id(), why }),
+            Err(why) => {
+                return self.fail(Failure::Record {
+                    tag: ProgramManifest::TAG,
+                    key: key.id(),
+                    why,
+                });
+            }
         };
         let wanted = manifest_key(plan, &payload);
         if parts.program != plan.program {
@@ -960,11 +1231,15 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         prog.changed.resize(count, false);
         for (ord, fact) in parts.dictionary.iter().enumerate() {
             // A body is answered by the driver (rows_bodies).
-            if record::kind_of(&fact.id) == Some(FactKind::Mir) || planted(Plant::PlanKeptAfterLayoutMoved) {
+            if record::kind_of(&fact.id) == Some(FactKind::Mir)
+                || planted(Plant::PlanKeptAfterLayoutMoved)
+            {
                 continue;
             }
             let Ok(ord) = u32::try_from(ord) else {
-                return self.fail(Failure::Misused("a dictionary ordinal exceeds the kept manifest's offset range"));
+                return self.fail(Failure::Misused(
+                    "a dictionary ordinal exceeds the kept manifest's offset range",
+                ));
             };
             prog.rows_ord.push(ord);
             prog.rows_ids.push(fact.id);
@@ -983,7 +1258,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     fn kept_rows_answered(&mut self, p: u32, now: &[ContentId]) {
         let prog = &mut self.progs.list[index(p)];
         if now.len() != prog.rows_ids.len() {
-            return self.fail(Failure::Misused("a program's rows answered with another number of facts than asked"));
+            return self.fail(Failure::Misused(
+                "a program's rows answered with another number of facts than asked",
+            ));
         }
         let Some(parts) = (match kept_parts(&prog.kept) {
             Ok(parts) => parts,
@@ -1022,10 +1299,14 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             let Some(fact) = match kept_parts(&self.progs.list[index(p)].kept) {
                 Ok(parts) => parts,
                 Err(why) => return self.fail(why),
-            }.and_then(|parts| parts.dictionary.get(ord)).copied() else {
+            }
+            .and_then(|parts| parts.dictionary.get(ord))
+            .copied() else {
                 return self.fail(Failure::Misused("a program row has no dictionary entry"));
             };
-            if record::kind_of(&fact.id) != Some(FactKind::Mir) || self.progs.list[index(p)].changed[ord] {
+            if record::kind_of(&fact.id) != Some(FactKind::Mir)
+                || self.progs.list[index(p)].changed[ord]
+            {
                 continue;
             }
             match self.mir_now(p, ROWS, &fact.id, true) {
@@ -1055,13 +1336,17 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         prog.state = PState::Examining;
         let parts = match kept_parts(&prog.kept) {
             Ok(Some(parts)) => parts,
-            Ok(None) => return self.fail(Failure::Misused("examining rows without a kept manifest")),
+            Ok(None) => {
+                return self.fail(Failure::Misused("examining rows without a kept manifest"));
+            }
             Err(why) => return self.fail(why),
         };
         let mut rows = Vec::new();
         for (ord, &moved) in prog.changed.iter().enumerate() {
             if moved {
-                let Some(&[start, end]) = parts.posting_at.get(ord..).and_then(|tail| tail.get(..2)) else {
+                let Some(&[start, end]) =
+                    parts.posting_at.get(ord..).and_then(|tail| tail.get(..2))
+                else {
                     return self.fail(Failure::Misused("invalid program posting offsets"));
                 };
                 let Some(postings) = parts.postings.get(index(start)..index(end)) else {
@@ -1093,7 +1378,14 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             // A row of no body keeps `ZERO` as its item.
             let item = (row.item != ZERO).then_some(StableId(row.item));
             let unit = item.map_or(Some(NO_UNIT), |item| self.unit_of_item(&item));
-            let i = match self.new_inst(p, Key::from_id(row.instance), unit.unwrap_or(NO_UNIT), item, &[], Some(r)) {
+            let i = match self.new_inst(
+                p,
+                Key::from_id(row.instance),
+                unit.unwrap_or(NO_UNIT),
+                item,
+                &[],
+                Some(r),
+            ) {
                 Ok(i) => i,
                 Err(why) => return self.fail(why),
             };
@@ -1124,7 +1416,11 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         };
         if let Some(parts) = kept {
             for inst in prog.insts.iter().filter(|inst| inst.examined) {
-                let stood = inst.state == IState::Settled && inst.kept.and_then(|r| parts.rows.get(index(r))).is_some_and(|row| row.result == inst.result);
+                let stood = inst.state == IState::Settled
+                    && inst
+                        .kept
+                        .and_then(|r| parts.rows.get(index(r)))
+                        .is_some_and(|row| row.result == inst.result);
                 if !stood {
                     moved.push(inst.key);
                 }
@@ -1135,7 +1431,10 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         // all filled.
         let begun = self.walker.begin(p, kept_of(kept), &moved, &self.manifests);
         if let Err(failed) = begun {
-            self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed });
+            self.program_failed(
+                p,
+                Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+            );
         }
     }
 
@@ -1170,8 +1469,18 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
 
     fn insts_out(&self, p: u32) -> bool {
         self.progs.list[index(p)].insts.iter().any(|inst| {
-            matches!(inst.state, IState::Body | IState::Asking | IState::Getting | IState::Walking | IState::Running | IState::Putting)
-                || matches!(inst.code_state, CState::Body | CState::Getting | CState::Running | CState::Putting)
+            matches!(
+                inst.state,
+                IState::Body
+                    | IState::Asking
+                    | IState::Getting
+                    | IState::Walking
+                    | IState::Running
+                    | IState::Putting
+            ) || matches!(
+                inst.code_state,
+                CState::Body | CState::Getting | CState::Running | CState::Putting
+            )
         })
     }
 
@@ -1191,18 +1500,29 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             };
             match ask {
                 Ok((ask, key, bytes, body)) => self.ask_plan(p, ask, body, key, bytes),
-                Err((code, callees, statics, spans)) => self.ask_code(p, code, callees, statics, spans),
+                Err((code, callees, statics, spans)) => {
+                    self.ask_code(p, code, callees, statics, spans)
+                }
             }
             if self.done() || self.progs.list[index(p)].state != PState::Walking {
                 return;
             }
         }
-        if !self.insts_out(p) && self.progs.list[index(p)].insts.iter().all(|inst| inst.asks.is_empty()) {
+        if !self.insts_out(p)
+            && self.progs.list[index(p)].insts.iter().all(|inst| inst.asks.is_empty())
+        {
             self.walk_end(p);
         }
     }
 
-    fn ask_plan(&mut self, p: u32, ask: u32, item: Option<StableId>, key: Key<PlanRecord>, bytes: Option<Vec<u8>>) {
+    fn ask_plan(
+        &mut self,
+        p: u32,
+        ask: u32,
+        item: Option<StableId>,
+        key: Key<PlanRecord>,
+        bytes: Option<Vec<u8>>,
+    ) {
         // No bytes: the kept row's ask (crate::program, `WalkAsk::Plan`), else a refusal.
         let bytes = match bytes {
             Some(bytes) => bytes,
@@ -1220,8 +1540,13 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                         copy_in(ask)
                     }
                     None => {
-                        let failed = TaskFailed::Refused { what: "a plan asked with no ask bytes of an instance no kept row holds" };
-                        return self.program_failed(p, Failure::Task { tag: PlanRecord::TAG, unit: NO_UNIT, failed });
+                        let failed = TaskFailed::Refused {
+                            what: "a plan asked with no ask bytes of an instance no kept row holds",
+                        };
+                        return self.program_failed(
+                            p,
+                            Failure::Task { tag: PlanRecord::TAG, unit: NO_UNIT, failed },
+                        );
                     }
                 }
             }
@@ -1235,8 +1560,13 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     Some(item) => match self.unit_of_item(&item) {
                         Some(unit) => unit,
                         None => {
-                            let failed = TaskFailed::Refused { what: "a plan asked of a body no unit of the request owns" };
-                            return self.program_failed(p, Failure::Task { tag: PlanRecord::TAG, unit: NO_UNIT, failed });
+                            let failed = TaskFailed::Refused {
+                                what: "a plan asked of a body no unit of the request owns",
+                            };
+                            return self.program_failed(
+                                p,
+                                Failure::Task { tag: PlanRecord::TAG, unit: NO_UNIT, failed },
+                            );
                         }
                     },
                 };
@@ -1244,7 +1574,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     Ok(parts) => parts,
                     Err(why) => return self.fail(why),
                 }
-                    .and_then(|parts| parts.rows.binary_search_by(|row| row.instance.cmp(&key.id())).ok());
+                .and_then(|parts| {
+                    parts.rows.binary_search_by(|row| row.instance.cmp(&key.id())).ok()
+                });
                 let Ok(kept) = row.map(u32::try_from).transpose() else {
                     return self.fail(Failure::Misused("a kept row index exceeds u32"));
                 };
@@ -1272,7 +1604,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     Ok(parts) => parts,
                     Err(why) => return self.fail(why),
                 }
-                    .and_then(|parts| parts.rows.get(index(r))).map(|row| row.plan) else {
+                .and_then(|parts| parts.rows.get(index(r)))
+                .map(|row| row.plan) else {
                     return self.fail(Failure::Misused("a kept plan has no row"));
                 };
                 let inst = &mut self.progs.list[index(p)].insts[index(i)];
@@ -1283,23 +1616,47 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             }
             (IState::Idle, None) => self.try_plan(p, i),
             // On its way: answered when it settles.
-            (IState::Body | IState::Asking | IState::Getting | IState::Walking | IState::Running | IState::Putting | IState::Failed, _) => {}
+            (
+                IState::Body
+                | IState::Asking
+                | IState::Getting
+                | IState::Walking
+                | IState::Running
+                | IState::Putting
+                | IState::Failed,
+                _,
+            ) => {}
         }
     }
 
-    fn ask_code(&mut self, p: u32, code: CodeAsk, mut callees: Vec<Key<PlanRecord>>, mut statics: Vec<Key<PlanRecord>>, spans: Vec<SpanAt>) {
+    fn ask_code(
+        &mut self,
+        p: u32,
+        code: CodeAsk,
+        mut callees: Vec<Key<PlanRecord>>,
+        mut statics: Vec<Key<PlanRecord>>,
+        spans: Vec<SpanAt>,
+    ) {
         let CodeAsk { ask, instance, key, tier } = code;
         if adjacent(&spans).any(|(a, b)| a.anchor >= b.anchor) {
-            let failed = TaskFailed::Refused { what: "a code ask whose span tables are not sorted by anchor, each once" };
-            return self.program_failed(p, Failure::Task { tag: CodeRecord::TAG, unit: NO_UNIT, failed });
+            let failed = TaskFailed::Refused {
+                what: "a code ask whose span tables are not sorted by anchor, each once",
+            };
+            return self
+                .program_failed(p, Failure::Task { tag: CodeRecord::TAG, unit: NO_UNIT, failed });
         }
         let prog = &self.progs.list[index(p)];
-        let Some((i, inst)) = prog.instance(instance.id()).filter(|(_, inst)| inst.state == IState::Settled) else {
-            return self.fail(Failure::Misused("code asked of an instance whose plan was not answered"));
+        let Some((i, inst)) =
+            prog.instance(instance.id()).filter(|(_, inst)| inst.state == IState::Settled)
+        else {
+            return self
+                .fail(Failure::Misused("code asked of an instance whose plan was not answered"));
         };
         let unit = inst.unit;
         if inst.code_ask.is_some() {
-            let failed = TaskFailed::Refused { what: "code of one instance asked twice in one walk (one tier per instance per request)" };
+            let failed = TaskFailed::Refused {
+                what: "code of one instance asked twice in one walk (one tier per instance per request)",
+            };
             return self.program_failed(p, Failure::Task { tag: CodeRecord::TAG, unit, failed });
         }
         callees.sort_unstable_by_key(|key| key.id());
@@ -1317,7 +1674,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             Err(why) => return self.fail(why),
         };
         let Some(callee_plans) = Self::plans_at(prog, parts, &read) else {
-            let failed = TaskFailed::Refused { what: "code asked naming a callee whose plan is not in yet (not answered in this walk, nor a kept row unmoved)" };
+            let failed = TaskFailed::Refused {
+                what: "code asked naming a callee whose plan is not in yet (not answered in this walk, nor a kept row unmoved)",
+            };
             return self.program_failed(p, Failure::Task { tag: CodeRecord::TAG, unit, failed });
         };
         let kept = inst.kept.and_then(|r| parts?.rows.get(index(r)).map(|row| row.code));
@@ -1340,7 +1699,11 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     /// Where each of `instances` (sorted, each once) has its plan filed now: an instance of this
     /// walk at the address it settled at, else a kept row not examined at its kept address.
     /// `None` when one is neither (asked and not answered yet, or examined and moved).
-    fn plans_at(prog: &Prog, parts: Option<KeptParts<'_>>, instances: &[Key<PlanRecord>]) -> Option<Vec<PlanAt>> {
+    fn plans_at(
+        prog: &Prog,
+        parts: Option<KeptParts<'_>>,
+        instances: &[Key<PlanRecord>],
+    ) -> Option<Vec<PlanAt>> {
         let mut out = Vec::with_capacity(instances.len());
         for instance in instances {
             let inst = prog.instance(instance.id()).map(|(_, inst)| inst);
@@ -1349,7 +1712,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 Some(inst) if inst.examined || inst.walked => return None,
                 None | Some(_) => {
                     let parts = parts.as_ref()?;
-                    let r = parts.rows.binary_search_by(|row| row.instance.cmp(&instance.id())).ok()?;
+                    let r =
+                        parts.rows.binary_search_by(|row| row.instance.cmp(&instance.id())).ok()?;
                     parts.rows.get(r)?.plan
                 }
             };
@@ -1365,10 +1729,18 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         self.progs.list[index(p)].ended = true;
         let (rows, gone) = match self.walker.end(p) {
             Ok(end) => (copy_in(end.rows), copy_in(end.gone)),
-            Err(failed) => return self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed }),
+            Err(failed) => {
+                return self.program_failed(
+                    p,
+                    Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+                );
+            }
         };
-        if adjacent(&rows).any(|(a, b)| a.instance.id() >= b.instance.id()) || adjacent(&gone).any(|(a, b)| a.id() >= b.id()) {
-            return self.fail(Failure::Misused("a walk ended with rows or gone instances out of order"));
+        if adjacent(&rows).any(|(a, b)| a.instance.id() >= b.instance.id())
+            || adjacent(&gone).any(|(a, b)| a.id() >= b.id())
+        {
+            return self
+                .fail(Failure::Misused("a walk ended with rows or gone instances out of order"));
         }
         let prog = &mut self.progs.list[index(p)];
         let kept = match kept_parts(&prog.kept) {
@@ -1376,7 +1748,10 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             Err(why) => return self.fail(why),
         };
         if let Err(failed) = prog.validate_walk(kept, &rows, &gone) {
-            return self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed });
+            return self.program_failed(
+                p,
+                Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+            );
         }
         let mut out = Vec::new();
         changes(kept_of(kept), &rows, &gone, &mut out);
@@ -1397,8 +1772,12 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let mut span_moved = false;
         for span in prog.spans.iter() {
             match span.kept {
-                Some(kept) if kept.digest == span.digest => span_moved |= kept.address != span.address.id(),
-                None | Some(_) => link_spans.push(SpanRecordAt { anchor: span.anchor, address: span.address }),
+                Some(kept) if kept.digest == span.digest => {
+                    span_moved |= kept.address != span.address.id()
+                }
+                None | Some(_) => {
+                    link_spans.push(SpanRecordAt { anchor: span.anchor, address: span.address })
+                }
             }
         }
         // A kept table no row names any more: the kept manifest must stop naming it.
@@ -1420,10 +1799,19 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             // A unit manifest that moved with no row is not a reason: that write is `O(rows)` on an
             // edit no plan reads (module doc, "Durability"). The plant files it again.
             let moved_plan = prog.insts.iter().any(|inst| {
-                inst.examined && inst.state == IState::Settled && inst.kept.and_then(|r| parts.rows.get(index(r))).is_some_and(|row| row.plan != inst.address)
+                inst.examined
+                    && inst.state == IState::Settled
+                    && inst
+                        .kept
+                        .and_then(|r| parts.rows.get(index(r)))
+                        .is_some_and(|row| row.plan != inst.address)
             });
             let units_moved = planted(Plant::KeptRefiledForUnits)
-                && self.units.iter().filter_map(|unit| unit.manifest).any(|key| parts.manifests.binary_search(&key.id()).is_err());
+                && self
+                    .units
+                    .iter()
+                    .filter_map(|unit| unit.manifest)
+                    .any(|key| parts.manifests.binary_search(&key.id()).is_err());
             let refile = moved_plan || units_moved || span_moved || !prog.link_spans.is_empty();
             if !refile {
                 prog.state = PState::Done;
@@ -1438,7 +1826,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         for change in prog.changes.iter().filter(|change| change.now.is_some()) {
             wanted.push(change.instance);
             if let Ok(at) = prog.index.binary_search_by_key(&change.instance.id(), |(id, _)| *id) {
-                let Some(inst) = prog.index.get(at).and_then(|&(_, i)| prog.insts.get(index(i))) else {
+                let Some(inst) = prog.index.get(at).and_then(|&(_, i)| prog.insts.get(index(i)))
+                else {
                     return self.fail(Failure::Misused("invalid link instance"));
                 };
                 wanted.extend_from_slice(&inst.callees);
@@ -1448,7 +1837,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         wanted.sort_unstable_by_key(|key| key.id());
         wanted.dedup();
         let Some(plans) = Self::plans_at(prog, kept, &wanted) else {
-            return self.fail(Failure::Misused("a link step of a row or callee whose plan is not filed"));
+            return self
+                .fail(Failure::Misused("a link step of a row or callee whose plan is not filed"));
         };
         let prog = &mut self.progs.list[index(p)];
         prog.link_plans = plans;
@@ -1469,14 +1859,18 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     }
 
     fn try_linked(&mut self, p: u32, linker: &[u8], wrote: bool) -> Result<(), Failure> {
-        let prog = self.progs.list.get(index(p)).ok_or(Failure::Misused("invalid program index"))?;
+        let prog =
+            self.progs.list.get(index(p)).ok_or(Failure::Misused("invalid program index"))?;
         let kept = kept_parts(&prog.kept)?;
         // Each new row with the facts its plan read, what it refers to (its callees, then its
         // statics: `row.call_len` says where they part) and its ask.
         let mut rows: Vec<(KeptRow, Vec<Fact>, Vec<ContentId>, Vec<u8>)> = Vec::new();
         if let Some(parts) = kept {
             for row in parts.rows {
-                let walked = prog.rows.binary_search_by(|walked| walked.instance.id().cmp(&row.instance)).is_ok();
+                let walked = prog
+                    .rows
+                    .binary_search_by(|walked| walked.instance.id().cmp(&row.instance))
+                    .is_ok();
                 let went = prog.gone.binary_search_by(|gone| gone.id().cmp(&row.instance)).is_ok();
                 if walked || went {
                     continue;
@@ -1492,25 +1886,35 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                         kept.plan = inst.address;
                     }
                     None => {
-                        let ords = parts.shape(row)
-                            .ok_or(Failure::Misused("invalid kept shape range"))?;
+                        let ords =
+                            parts.shape(row).ok_or(Failure::Misused("invalid kept shape range"))?;
                         for &ord in ords {
-                            reads.push(*parts.dictionary.get(index(ord)).ok_or(Failure::Misused("invalid dictionary ordinal"))?);
+                            reads.push(
+                                *parts
+                                    .dictionary
+                                    .get(index(ord))
+                                    .ok_or(Failure::Misused("invalid dictionary ordinal"))?,
+                            );
                         }
                     }
                 }
                 let view = Kept::of(&parts);
-                let targets = view.targets_of(row).ok_or(Failure::Misused("invalid kept targets"))?;
+                let targets =
+                    view.targets_of(row).ok_or(Failure::Misused("invalid kept targets"))?;
                 let ask = view.ask_of(row).ok_or(Failure::Misused("invalid kept ask"))?;
                 rows.push((kept, reads, copy_in(targets), copy_in(ask)));
             }
         }
         for walked in prog.rows.iter() {
             let Some((_, inst)) = prog.instance(walked.instance.id()) else {
-                return Err(Failure::Misused("a walk's row of an instance it never asked the plan of"));
+                return Err(Failure::Misused(
+                    "a walk's row of an instance it never asked the plan of",
+                ));
             };
             if inst.state != IState::Settled {
-                return Err(Failure::Misused("a walk's row of an instance whose plan was not answered"));
+                return Err(Failure::Misused(
+                    "a walk's row of an instance whose plan was not answered",
+                ));
             }
             let mut targets = Vec::with_capacity(inst.callees.len() + inst.statics.len());
             targets.extend(inst.callees.iter().chain(inst.statics.iter()).map(|key| key.id()));
@@ -1538,7 +1942,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             dictionary.extend_from_slice(reads);
         }
         dictionary.sort_unstable_by_key(|fact: &Fact| fact.id);
-        if let Some((fact, _)) = adjacent(&dictionary).find(|(a, b)| a.id == b.id && a.digest != b.digest) {
+        if let Some((fact, _)) =
+            adjacent(&dictionary).find(|(a, b)| a.id == b.id && a.digest != b.digest)
+        {
             return Err(Failure::TwoDigests { unit: NO_UNIT, id: fact.id });
         }
         dictionary.dedup_by_key(|fact| fact.id);
@@ -1546,8 +1952,13 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let (mut targets, mut shapes, mut asks) = (Vec::new(), Vec::new(), Vec::new());
         let mut posted: Vec<(u32, u32)> = Vec::new();
         for (r, (row, reads, row_targets, ask)) in rows.iter().enumerate() {
-            if !fits_offset(shapes.len(), reads.len()) || !fits_offset(targets.len(), row_targets.len()) || !fits_offset(asks.len(), ask.len()) {
-                return Err(Failure::Misused("a program's shapes, targets or asks exceed the kept manifest's offset range"));
+            if !fits_offset(shapes.len(), reads.len())
+                || !fits_offset(targets.len(), row_targets.len())
+                || !fits_offset(asks.len(), ask.len())
+            {
+                return Err(Failure::Misused(
+                    "a program's shapes, targets or asks exceed the kept manifest's offset range",
+                ));
             }
             let mut row = *row;
             row.shape_at = ordinal(shapes.len())?;
@@ -1590,12 +2001,18 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let mut last: Option<(StableId, usize)> = None;
         for &(owner, s) in by_owner.iter() {
             let reads = &prog.spans.get(s).ok_or(Failure::Misused("invalid span index"))?.reads;
-            let shared = last.filter(|&(was, first)| was == owner && prog.spans.get(first).is_some_and(|span| span.reads == *reads));
+            let shared = last.filter(|&(was, first)| {
+                was == owner && prog.spans.get(first).is_some_and(|span| span.reads == *reads)
+            });
             let range = match shared {
-                Some((_, first)) => *ranges.get(first).ok_or(Failure::Misused("invalid shared span range"))?,
+                Some((_, first)) => {
+                    *ranges.get(first).ok_or(Failure::Misused("invalid shared span range"))?
+                }
                 None => {
                     if !fits_offset(span_reads.len(), reads.len()) {
-                        return Err(Failure::Misused("span reads exceed the kept manifest's offset range"));
+                        return Err(Failure::Misused(
+                            "span reads exceed the kept manifest's offset range",
+                        ));
                     }
                     let at = ordinal(span_reads.len())?;
                     span_reads.extend_from_slice(reads);
@@ -1623,31 +2040,54 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         for row in out_rows.iter() {
             row_span_at.push(ordinal(row_spans.len())?);
             let start = row_spans.len();
-            let walked = prog.rows.binary_search_by(|walked| walked.instance.id().cmp(&row.instance)).is_ok();
+            let walked = prog
+                .rows
+                .binary_search_by(|walked| walked.instance.id().cmp(&row.instance))
+                .is_ok();
             let inst = prog.instance(row.instance).map(|(_, inst)| inst);
             let mut anchors = Vec::new();
             match (walked, inst, kept.as_ref()) {
                 (true, Some(inst), _) => anchors.extend(inst.spans.iter().map(|span| span.anchor)),
                 (false, _, Some(parts)) => {
-                    let Ok(r) = parts.rows.binary_search_by(|kept| kept.instance.cmp(&row.instance)) else {
+                    let Ok(r) =
+                        parts.rows.binary_search_by(|kept| kept.instance.cmp(&row.instance))
+                    else {
                         return Err(Failure::Misused("a kept row the kept manifest does not hold"));
                     };
-                    for &ord in parts.spans_of_row(r).ok_or(Failure::Misused("invalid kept row spans"))? {
-                        anchors.push(parts.spans.get(index(ord)).ok_or(Failure::Misused("invalid kept span ordinal"))?.anchor);
+                    for &ord in
+                        parts.spans_of_row(r).ok_or(Failure::Misused("invalid kept row spans"))?
+                    {
+                        anchors.push(
+                            parts
+                                .spans
+                                .get(index(ord))
+                                .ok_or(Failure::Misused("invalid kept span ordinal"))?
+                                .anchor,
+                        );
                     }
                 }
-                (true, None, _) | (false, _, None) => return Err(Failure::Misused("a walk's row of an instance it never asked the plan of")),
+                (true, None, _) | (false, _, None) => {
+                    return Err(Failure::Misused(
+                        "a walk's row of an instance it never asked the plan of",
+                    ));
+                }
             }
             if !fits_offset(row_spans.len(), anchors.len()) {
                 return Err(Failure::Misused("row spans exceed the kept manifest's offset range"));
             }
             for anchor in anchors.iter() {
-                let Ok(ord) = spans.binary_search_by(|span: &KeptSpan| span.anchor.cmp(anchor)) else {
-                    return Err(Failure::Misused("a row's span table not settled in its program's span phase"));
+                let Ok(ord) = spans.binary_search_by(|span: &KeptSpan| span.anchor.cmp(anchor))
+                else {
+                    return Err(Failure::Misused(
+                        "a row's span table not settled in its program's span phase",
+                    ));
                 };
                 row_spans.push(ordinal(ord)?);
             }
-            row_spans.get_mut(start..).ok_or(Failure::Misused("invalid span start"))?.sort_unstable();
+            row_spans
+                .get_mut(start..)
+                .ok_or(Failure::Misused("invalid span start"))?
+                .sort_unstable();
         }
         row_span_at.push(ordinal(row_spans.len())?);
         // The unit manifests every body read was answered against now: each unit's, as this
@@ -1675,7 +2115,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         });
         let key = manifest_key(&prog.plan, &payload);
         let bytes = record::write_opaque(&key, &payload);
-        let prog = self.progs.list.get_mut(index(p)).ok_or(Failure::Misused("invalid program index"))?;
+        let prog =
+            self.progs.list.get_mut(index(p)).ok_or(Failure::Misused("invalid program index"))?;
         prog.key = Some(key);
         prog.out = Some(Aligned::copy_from(&bytes));
         prog.state = PState::Filing;
@@ -1698,7 +2139,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let mut wanted: Vec<SpanAt> = Vec::new();
         for row in prog.rows.iter() {
             if let Ok(at) = prog.index.binary_search_by_key(&row.instance.id(), |(id, _)| *id) {
-                let Some(inst) = prog.index.get(at).and_then(|&(_, i)| prog.insts.get(index(i))) else {
+                let Some(inst) = prog.index.get(at).and_then(|&(_, i)| prog.insts.get(index(i)))
+                else {
                     return self.fail(Failure::Misused("invalid span instance"));
                 };
                 wanted.extend_from_slice(&inst.spans);
@@ -1706,7 +2148,10 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         }
         if let Some(parts) = parts.as_ref() {
             for (r, row) in parts.rows.iter().enumerate() {
-                let walked = prog.rows.binary_search_by(|walked| walked.instance.id().cmp(&row.instance)).is_ok();
+                let walked = prog
+                    .rows
+                    .binary_search_by(|walked| walked.instance.id().cmp(&row.instance))
+                    .is_ok();
                 let went = prog.gone.binary_search_by(|gone| gone.id().cmp(&row.instance)).is_ok();
                 if walked || went {
                     continue;
@@ -1718,24 +2163,39 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     let Some(span) = parts.spans.get(index(ord)) else {
                         return self.fail(Failure::Misused("invalid kept span ordinal"));
                     };
-                    wanted.push(SpanAt { anchor: span.anchor, key: Key::from_id(span.key), owner: StableId(span.owner) });
+                    wanted.push(SpanAt {
+                        anchor: span.anchor,
+                        key: Key::from_id(span.key),
+                        owner: StableId(span.owner),
+                    });
                 }
             }
         }
         wanted.sort_unstable_by_key(|span| (span.anchor, span.key.id(), span.owner));
         wanted.dedup();
         if adjacent(&wanted).any(|(a, b)| a.anchor == b.anchor) {
-            let failed = TaskFailed::Refused { what: "one span anchor named under two keys or two owners (rule keys-cover-every-input)" };
-            return self.program_failed(p, Failure::Task { tag: SpanTable::TAG, unit: NO_UNIT, failed });
+            let failed = TaskFailed::Refused {
+                what: "one span anchor named under two keys or two owners (rule keys-cover-every-input)",
+            };
+            return self
+                .program_failed(p, Failure::Task { tag: SpanTable::TAG, unit: NO_UNIT, failed });
         }
         let mut spans = Vec::with_capacity(wanted.len());
         for at in wanted.iter() {
             let Some(unit) = self.unit_of_item(&at.owner) else {
-                let failed = TaskFailed::Refused { what: "a span table whose owner no unit of the request owns" };
-                return self.program_failed(p, Failure::Task { tag: SpanTable::TAG, unit: NO_UNIT, failed });
+                let failed = TaskFailed::Refused {
+                    what: "a span table whose owner no unit of the request owns",
+                };
+                return self.program_failed(
+                    p,
+                    Failure::Task { tag: SpanTable::TAG, unit: NO_UNIT, failed },
+                );
             };
             // A kept span stands for this anchor only under the same key and owner.
-            let kept = parts.as_ref().and_then(|parts| parts.span(&at.anchor)).filter(|kept| kept.key == at.key.id() && kept.owner == at.owner.0);
+            let kept = parts
+                .as_ref()
+                .and_then(|parts| parts.span(&at.anchor))
+                .filter(|kept| kept.key == at.key.id() && kept.owner == at.owner.0);
             spans.push(Span {
                 anchor: at.anchor,
                 key: at.key,
@@ -1777,7 +2237,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         if record::kind_of(id) != Some(FactKind::SpanFile) {
             return None;
         }
-        let Ok(at) = self.progs.owners.binary_search_by_key(&Owner::of_id(id), |(owner, _)| *owner) else {
+        let Ok(at) = self.progs.owners.binary_search_by_key(&Owner::of_id(id), |(owner, _)| *owner)
+        else {
             return Some(record::GONE);
         };
         let files = &self.units.get(index(self.progs.owners.get(at)?.1))?.span_files;
@@ -1815,7 +2276,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             return self.fail(Failure::Misused("invalid kept span reads"));
         };
         let Some(now) = self.span_reads_now(was.iter().map(|read| read.id)) else {
-            return self.fail(Failure::Misused("a kept span table that read a fact other than a file"));
+            return self
+                .fail(Failure::Misused("a kept span table that read a fact other than a file"));
         };
         self.ran.checks.read_lists += 1;
         if let Err(why) = add_count(&mut self.ran.checks.facts_compared, now.len()) {
@@ -1843,7 +2305,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let Some(bytes) = record else {
             return self.span_needs_owner(p, s);
         };
-        let ids = match record::open::<Shape>(bytes, &node).and_then(|root| root.ids.follow(bytes).map_err(RecordError::Format)) {
+        let ids = match record::open::<Shape>(bytes, &node)
+            .and_then(|root| root.ids.follow(bytes).map_err(RecordError::Format))
+        {
             Ok(ids) => ids,
             Err(why) => return self.fail(Failure::Record { tag: Shape::TAG, key: node.id(), why }),
         };
@@ -1879,11 +2343,15 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 let why = RecordError::Address { found: at.id(), wanted: address.id() };
                 return self.fail(Failure::Record { tag: SpanTable::TAG, key: address.id(), why });
             }
-            Err(why) => return self.fail(Failure::Record { tag: SpanTable::TAG, key: address.id(), why }),
+            Err(why) => {
+                return self.fail(Failure::Record { tag: SpanTable::TAG, key: address.id(), why });
+            }
         };
         let digest = match record::result_digest(root, bytes) {
             Ok(digest) => digest,
-            Err(why) => return self.fail(Failure::Record { tag: SpanTable::TAG, key: address.id(), why }),
+            Err(why) => {
+                return self.fail(Failure::Record { tag: SpanTable::TAG, key: address.id(), why });
+            }
         };
         if M::AUDIT {
             self.progs.list[index(p)].spans[index(s)].audit = Some(Aligned::copy_from(bytes));
@@ -1911,7 +2379,13 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 let Ok(o) = u32::try_from(prog.owners.len()) else {
                     return self.fail(Failure::Misused("span owner index exceeds u32"));
                 };
-                prog.owners.push(SpanOwner { owner, unit, ran: false, reads: Vec::new(), tables: Vec::new() });
+                prog.owners.push(SpanOwner {
+                    owner,
+                    unit,
+                    ran: false,
+                    reads: Vec::new(),
+                    tables: Vec::new(),
+                });
                 self.runs.push_back(Work::Program(Step::SpanRun(p, o)));
             }
         }
@@ -1922,9 +2396,16 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     /// filed at an address no lookup makes), and every table waiting for it is filed.
     fn span_owner_ran(&mut self, p: u32, o: u32, reads: &[Fact], tables: &[(ContentId, &[u8])]) {
         let unit = self.progs.list[index(p)].owners[index(o)].unit;
-        let refuse = |what| Failure::Task { tag: SpanTable::TAG, unit, failed: TaskFailed::Refused { what } };
+        let refuse = |what| Failure::Task {
+            tag: SpanTable::TAG,
+            unit,
+            failed: TaskFailed::Refused { what },
+        };
         if adjacent(reads).any(|(a, b)| a.id >= b.id) || adjacent(tables).any(|(a, b)| a.0 >= b.0) {
-            return self.program_failed(p, refuse("a span task whose reads or tables are not sorted, each once"));
+            return self.program_failed(
+                p,
+                refuse("a span task whose reads or tables are not sorted, each once"),
+            );
         }
         if reads.iter().any(|read| self.span_file_now(&read.id) != Some(read.digest)) {
             return self.program_failed(p, refuse("a span task read a file other than as the driver answers it now (its printed name or its image key)"));
@@ -1956,8 +2437,11 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let prog = &self.progs.list[index(p)];
         let (span, owner) = (&prog.spans[index(s)], &prog.owners[index(o)]);
         let Ok(at) = owner.tables.binary_search_by(|(anchor, _)| anchor.cmp(&span.anchor)) else {
-            let failed = TaskFailed::Refused { what: "a span table a row names that its owner's span task did not make" };
-            return self.program_failed(p, Failure::Task { tag: SpanTable::TAG, unit: span.unit, failed });
+            let failed = TaskFailed::Refused {
+                what: "a span table a row names that its owner's span task did not make",
+            };
+            return self
+                .program_failed(p, Failure::Task { tag: SpanTable::TAG, unit: span.unit, failed });
         };
         let Some((_, table)) = owner.tables.get(at) else {
             return self.fail(Failure::Misused("invalid owner table"));
@@ -1972,7 +2456,11 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         if let Some(found) = span.audit.take() {
             if *found != *bytes {
                 let first = first_difference(&found, &bytes);
-                return self.fail(Failure::Audit { tag: SpanTable::TAG, address: address.id(), first });
+                return self.fail(Failure::Audit {
+                    tag: SpanTable::TAG,
+                    address: address.id(),
+                    first,
+                });
             }
         }
         span.reads = reads;
@@ -1986,8 +2474,17 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
 
     // ---- an instance's plan ----
 
-    fn new_inst(&mut self, p: u32, key: Key<PlanRecord>, unit: u32, item: Option<StableId>, ask: &[u8], kept: Option<u32>) -> Result<u32, Failure> {
-        let prog = self.progs.list.get_mut(index(p)).ok_or(Failure::Misused("invalid program index"))?;
+    fn new_inst(
+        &mut self,
+        p: u32,
+        key: Key<PlanRecord>,
+        unit: u32,
+        item: Option<StableId>,
+        ask: &[u8],
+        kept: Option<u32>,
+    ) -> Result<u32, Failure> {
+        let prog =
+            self.progs.list.get_mut(index(p)).ok_or(Failure::Misused("invalid program index"))?;
         let i = ordinal(prog.insts.len())?;
         if i == ROWS {
             return Err(Failure::Misused("instance index collides with the dictionary waiter"));
@@ -2067,9 +2564,15 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let mut host = Vec::new();
         for id in probe.iter() {
             if !plan_fact(id) {
-                let failed = TaskFailed::Refused { what: "a plan's shape reads outside the crate tables and MIR" };
+                let failed = TaskFailed::Refused {
+                    what: "a plan's shape reads outside the crate tables and MIR",
+                };
                 let unit = self.progs.list[index(p)].insts[index(i)].unit;
-                return self.plan_failed(p, i, Failure::Task { tag: PlanRecord::TAG, unit, failed });
+                return self.plan_failed(
+                    p,
+                    i,
+                    Failure::Task { tag: PlanRecord::TAG, unit, failed },
+                );
             }
             if record::kind_of(id) != Some(FactKind::Mir) {
                 now.push(ZERO);
@@ -2099,7 +2602,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     fn plan_probed(&mut self, p: u32, i: u32, answers: &[ContentId]) {
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
         if answers.len() != inst.host_asks.len() || inst.probe.len() != inst.now.len() {
-            return self.fail(Failure::Misused("a plan's shape answered with another number of facts than asked"));
+            return self.fail(Failure::Misused(
+                "a plan's shape answered with another number of facts than asked",
+            ));
         }
         let mut host = answers.iter();
         let mut facts = Vec::with_capacity(inst.probe.len());
@@ -2108,7 +2613,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 true => *now,
                 false => match host.next() {
                     Some(&answer) => answer,
-                    None => return self.fail(Failure::Misused("a plan probe is missing an answer")),
+                    None => {
+                        return self.fail(Failure::Misused("a plan probe is missing an answer"));
+                    }
                 },
             };
             facts.push(Fact { id: *id, digest });
@@ -2131,7 +2638,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let Some(bytes) = record else {
             return match probing {
                 Probing::Kept => {
-                    let what = "a plan the kept program names at its address: the store does not hold it";
+                    let what =
+                        "a plan the kept program names at its address: the store does not hold it";
                     self.fail(Failure::Store(StoreFault { what }))
                 }
                 Probing::Old => self.plan_root(p, i),
@@ -2154,7 +2662,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 let why = RecordError::Address { found: at.id(), wanted: asked };
                 return self.fail(Failure::Record { tag: PlanRecord::TAG, key: asked, why });
             }
-            Err(why) => return self.fail(Failure::Record { tag: PlanRecord::TAG, key: asked, why }),
+            Err(why) => {
+                return self.fail(Failure::Record { tag: PlanRecord::TAG, key: asked, why });
+            }
         }
         if M::AUDIT {
             inst.audit = Some(Aligned::copy_from(bytes));
@@ -2172,7 +2682,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let Some(bytes) = record else {
             return self.plan_run(p, i);
         };
-        let ids = match record::open::<Shape>(bytes, &node).and_then(|root| root.ids.follow(bytes).map_err(RecordError::Format)) {
+        let ids = match record::open::<Shape>(bytes, &node)
+            .and_then(|root| root.ids.follow(bytes).map_err(RecordError::Format))
+        {
             Ok(ids) => ids,
             Err(why) => return self.fail(Failure::Record { tag: Shape::TAG, key: node.id(), why }),
         };
@@ -2278,13 +2790,19 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let unit = inst.unit;
         let id = record::mir_id(&item);
         if !inst.reads.iter().any(|read| read.id == id) {
-            let failed = TaskFailed::Refused { what: "a code task read a body its plan did not read (code is a function of its plan and the bodies it read)" };
+            let failed = TaskFailed::Refused {
+                what: "a code task read a body its plan did not read (code is a function of its plan and the bodies it read)",
+            };
             return self.plan_failed(p, i, Failure::Task { tag: CodeRecord::TAG, unit, failed });
         }
         let asked = inst.item == Some(item) || inst.also.contains(&item);
         let past = inst.also.len().saturating_add(1) >= index(super::BODIES_MOST);
         if asked || past {
-            return self.plan_failed(p, i, Failure::Task { tag: CodeRecord::TAG, unit, failed: TaskFailed::NoBody { item } });
+            return self.plan_failed(
+                p,
+                i,
+                Failure::Task { tag: CodeRecord::TAG, unit, failed: TaskFailed::NoBody { item } },
+            );
         }
         self.progs.list[index(p)].insts[index(i)].also.push(item);
         self.code_run(p, i);
@@ -2299,7 +2817,11 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let (unit, asked) = (inst.unit, inst.item == Some(item) || inst.also.contains(&item));
         let past = inst.also.len().saturating_add(1) >= index(super::BODIES_MOST);
         if asked || past || self.unit_of_item(&item).is_none() {
-            return self.plan_failed(p, i, Failure::Task { tag: PlanRecord::TAG, unit, failed: TaskFailed::NoBody { item } });
+            return self.plan_failed(
+                p,
+                i,
+                Failure::Task { tag: PlanRecord::TAG, unit, failed: TaskFailed::NoBody { item } },
+            );
         }
         self.progs.list[index(p)].insts[index(i)].also.push(item);
         self.plan_run(p, i);
@@ -2312,7 +2834,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let (key, asked) = (inst.key, inst.asked);
         let (address, root) = match record::check_read::<PlanRecord>(record, key) {
             Ok((at, root)) => (at.id(), root),
-            Err(why) => return self.fail(Failure::Record { tag: PlanRecord::TAG, key: key.id(), why }),
+            Err(why) => {
+                return self.fail(Failure::Record { tag: PlanRecord::TAG, key: key.id(), why });
+            }
         };
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
         if let Some(found) = inst.audit.take() {
@@ -2324,15 +2848,27 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         }
         let reads = match root.reads.follow(record) {
             Ok(reads) => reads,
-            Err(error) => return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why: RecordError::Format(error) }),
+            Err(error) => {
+                return self.fail(Failure::Record {
+                    tag: PlanRecord::TAG,
+                    key: address,
+                    why: RecordError::Format(error),
+                });
+            }
         };
         if let Err(why) = validate_plan_reads(reads) {
             return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why });
         }
         if let Err(error) = root.payload.follow(record) {
-            return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why: RecordError::Format(error) });
+            return self.fail(Failure::Record {
+                tag: PlanRecord::TAG,
+                key: address,
+                why: RecordError::Format(error),
+            });
         }
-        let same = inst.probing == Probing::Node && inst.probe.len() == reads.len() && inst.probe.iter().zip(reads).all(|(id, read)| *id == read.id);
+        let same = inst.probing == Probing::Node
+            && inst.probe.len() == reads.len()
+            && inst.probe.iter().zip(reads).all(|(id, read)| *id == read.id);
         inst.address = address;
         inst.bytes = Some(Aligned::copy_from(record));
         inst.state = IState::Putting;
@@ -2377,12 +2913,27 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     fn plan_settle(&mut self, p: u32, i: u32, address: ContentId, bytes: &[u8]) {
         let root = match blaze_format::open::<Traced>(bytes) {
             Ok(root) => root,
-            Err(error) => return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why: RecordError::Format(error) }),
+            Err(error) => {
+                return self.fail(Failure::Record {
+                    tag: PlanRecord::TAG,
+                    key: address,
+                    why: RecordError::Format(error),
+                });
+            }
         };
-        let (reads, result) = match (root.reads.follow(bytes), root.payload.follow(bytes), record::result_digest(root, bytes)) {
+        let (reads, result) = match (
+            root.reads.follow(bytes),
+            root.payload.follow(bytes),
+            record::result_digest(root, bytes),
+        ) {
             (Ok(reads), Ok(_), Ok(result)) => (reads, result),
-            (Err(_), _, _) | (_, Err(_), _) | (_, _, Err(_)) =>
-                return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why: malformed(0, "a plan record's root") }),
+            (Err(_), _, _) | (_, Err(_), _) | (_, _, Err(_)) => {
+                return self.fail(Failure::Record {
+                    tag: PlanRecord::TAG,
+                    key: address,
+                    why: malformed(0, "a plan record's root"),
+                });
+            }
         };
         if let Err(why) = validate_plan_reads(reads) {
             return self.fail(Failure::Record { tag: PlanRecord::TAG, key: address, why });
@@ -2398,7 +2949,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
 
     /// Gives the walker the plan for each of its asks this instance answers.
     fn answer_plan(&mut self, p: u32, i: u32) {
-        let asks = core::mem::replace(&mut self.progs.list[index(p)].insts[index(i)].asks, Vec::new());
+        let asks =
+            core::mem::replace(&mut self.progs.list[index(p)].insts[index(i)].asks, Vec::new());
         let mut failed = None;
         {
             // `inst` borrows `self.progs` and the walker `self.walker`: disjoint fields, so the
@@ -2409,10 +2961,17 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             let Some(bytes) = inst.bytes.as_deref() else {
                 return self.fail(Failure::Misused("a settled plan with no record held"));
             };
-            let payload = blaze_format::open::<Traced>(bytes).and_then(|traced| traced.payload.follow(bytes));
+            let payload =
+                blaze_format::open::<Traced>(bytes).and_then(|traced| traced.payload.follow(bytes));
             let payload = match payload {
                 Ok(payload) => payload,
-                Err(error) => return self.fail(Failure::Record { tag: PlanRecord::TAG, key: inst.address, why: RecordError::Format(error) }),
+                Err(error) => {
+                    return self.fail(Failure::Record {
+                        tag: PlanRecord::TAG,
+                        key: inst.address,
+                        why: RecordError::Format(error),
+                    });
+                }
             };
             for &ask in asks.iter() {
                 let planned = Planned { instance: inst.key, result: inst.result, payload };
@@ -2423,7 +2982,10 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
             }
         }
         if let Some(failed) = failed {
-            self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed });
+            self.program_failed(
+                p,
+                Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+            );
         }
     }
 
@@ -2435,7 +2997,11 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let inst = &mut self.progs.list[index(p)].insts[index(i)];
         if let Some(found) = inst.audit.take() {
             if *found != *record {
-                return self.fail(Failure::Audit { tag: CodeRecord::TAG, address: code.id(), first: super::First::Payload });
+                return self.fail(Failure::Audit {
+                    tag: CodeRecord::TAG,
+                    address: code.id(),
+                    first: super::First::Payload,
+                });
             }
             return self.code_settled(p, i);
         }
@@ -2450,7 +3016,10 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         inst.code_bytes = None;
         let (Some(ask), code) = (inst.code_ask, inst.code) else { return };
         if let Err(failed) = self.walker.coded(p, ask, code) {
-            self.program_failed(p, Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed });
+            self.program_failed(
+                p,
+                Failure::Task { tag: ProgramManifest::TAG, unit: NO_UNIT, failed },
+            );
         }
     }
 
@@ -2460,7 +3029,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
     /// body nothing of whose unit moved stands; else (a shape answered, a run) its result and
     /// address are needed, read from its unit's records when its unit kept it.
     fn mir_now(&mut self, p: u32, i: u32, id: &ContentId, rows: bool) -> MirNow {
-        let Ok(at) = self.progs.owners.binary_search_by_key(&Owner::of_id(id), |(owner, _)| *owner) else {
+        let Ok(at) = self.progs.owners.binary_search_by_key(&Owner::of_id(id), |(owner, _)| *owner)
+        else {
             // Its crate left the request.
             return MirNow::Known { result: record::GONE, address: None };
         };
@@ -2470,13 +3040,14 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         // manifest now is one they were answered against: a mark says nothing moved since the
         // unit's last manifest, which a request killed before it filed this kept manifest may
         // have made (module doc, "Durability").
-        let against = rows && match self.answered_against(p, u) {
-            Ok(against) => against,
-            Err(why) => {
-                self.fail(why);
-                return MirNow::Pending;
-            }
-        };
+        let against = rows
+            && match self.answered_against(p, u) {
+                Ok(against) => against,
+                Err(why) => {
+                    self.fail(why);
+                    return MirNow::Pending;
+                }
+            };
         // A surface-only manifest does not cover a demanded body's dependency
         // reads. A newer mark can name that same manifest after those reads moved.
         if bodies == Bodies::Asked && against && marked {
@@ -2488,7 +3059,9 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                 // of the subject gives (the slots are the key task's, by text id).
                 let text = match self.text_of(u, id, Waiter::Plan(p, i)) {
                     Text::Pending => return MirNow::Pending,
-                    Text::None => return MirNow::Known { result: record::absent(id), address: None },
+                    Text::None => {
+                        return MirNow::Known { result: record::absent(id), address: None };
+                    }
                     Text::Is(text) => text,
                 };
                 let unit = &self.units[index(u)];
@@ -2496,11 +3069,13 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
                     self.fail(Failure::MakerNotKeyed { unit: u, item: text });
                     return MirNow::Pending;
                 };
-                let Some(slot) = unit.index.get(at).and_then(|&(_, s)| unit.slots.get(index(s))) else {
+                let Some(slot) = unit.index.get(at).and_then(|&(_, s)| unit.slots.get(index(s)))
+                else {
                     self.fail(Failure::MakerNotKeyed { unit: u, item: text });
                     return MirNow::Pending;
                 };
-                let (state, file, result, address) = (slot.state, slot.file, slot.result, slot.address);
+                let (state, file, result, address) =
+                    (slot.state, slot.file, slot.result, slot.address);
                 if state == SlotState::Settled {
                     MirNow::Known { result, address: Some(Key::from_id(address)) }
                 } else if against {
@@ -2533,9 +3108,13 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         if planted(Plant::KeptRowsTrustUnitMarks) {
             return Ok(true);
         }
-        let Some(manifest) = self.units.get(index(u)).and_then(|unit| unit.manifest) else { return Ok(false) };
-        let prog = self.progs.list.get(index(p)).ok_or(Failure::Misused("invalid program index"))?;
-        Ok(kept_parts(&prog.kept)?.is_some_and(|parts| parts.manifests.binary_search(&manifest.id()).is_ok()))
+        let Some(manifest) = self.units.get(index(u)).and_then(|unit| unit.manifest) else {
+            return Ok(false);
+        };
+        let prog =
+            self.progs.list.get(index(p)).ok_or(Failure::Misused("invalid program index"))?;
+        Ok(kept_parts(&prog.kept)?
+            .is_some_and(|parts| parts.manifests.binary_search(&manifest.id()).is_ok()))
     }
 
     /// The text id of the body fact `id` is about, by unit `u`'s surface's maker row of its
@@ -2571,7 +3150,8 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let MakerRows::Read(rows) = &self.units[index(u)].maker_rows else { return absent };
         let Ok(at) = rows.binary_search_by(|fact| fact.id.cmp(&row)) else { return absent };
         let text = StableId(rows[at].digest);
-        let found = self.demands.iter().find(|demand: &&Demand| demand.unit == u && demand.item == text);
+        let found =
+            self.demands.iter().find(|demand: &&Demand| demand.unit == u && demand.item == text);
         match found {
             Some(demand) => {
                 let slot = &self.units[index(u)].slots[index(demand.slot)];
@@ -2613,21 +3193,25 @@ impl<'s, 'm, M: Memo, X: Executor, W: Walker> Driver<'s, 'm, M, X, W> {
         let Some((_, key, Holding::Held(bytes))) = self.progs.chunks.get(chunk_at) else {
             return MirNow::Pending;
         };
-        let entry = record::open::<UnitChunk>(bytes, key).and_then(|root| root.entries.follow(bytes).map_err(RecordError::Format)).map(
-            |entries| match entries.binary_search_by(|entry| entry.item.cmp(&item.0)) {
+        let entry = record::open::<UnitChunk>(bytes, key)
+            .and_then(|root| root.entries.follow(bytes).map_err(RecordError::Format))
+            .map(|entries| match entries.binary_search_by(|entry| entry.item.cmp(&item.0)) {
                 Ok(at) => entries.get(at).map(|entry| (entry.result, entry.address)),
                 Err(_) => None,
-            },
-        );
+            });
         match entry {
             // A named body's entry cannot be silent after reachability is reconciled.
             Ok(Some((_, address))) if address == record::SILENT => {
                 self.fail(Failure::Misused("a plan reads a body its surface names that its unit filed silent (not examined since)"));
                 MirNow::Pending
             }
-            Ok(Some((result, address))) => MirNow::Known { result, address: Some(Key::from_id(address)) },
+            Ok(Some((result, address))) => {
+                MirNow::Known { result, address: Some(Key::from_id(address)) }
+            }
             Ok(None) => {
-                self.fail(Failure::Misused("a body its unit keeps that the chunk of its file does not name"));
+                self.fail(Failure::Misused(
+                    "a body its unit keeps that the chunk of its file does not name",
+                ));
                 MirNow::Pending
             }
             Err(why) => {
@@ -2700,8 +3284,11 @@ mod tests {
 
     use blaze_format::Aligned;
 
+    use super::{
+        CState, Driver, Failure, Key, NO_UNIT, Phase, ProgramPlan, Progs, Row, Step, ZERO,
+        manifest_key,
+    };
     use crate::index;
-    use super::{CState, Driver, Failure, Key, NO_UNIT, Phase, ProgramPlan, Progs, Row, Step, ZERO, manifest_key};
     use crate::{
         driver::{Outcome, Plan},
         exec::Local,
@@ -2729,18 +3316,46 @@ mod tests {
             let id = record::mir_id(&record::StableId(blaze_ids::ContentId([1; 32])));
             let owner = record::Owner::of_id(&id);
             let units = [crate::driver::UnitPlan {
-                deps: &[], last: None, namespace: Namespace::LOCAL, owner, bodies: super::Bodies::NotAsked,
+                deps: &[],
+                last: None,
+                namespace: Namespace::LOCAL,
+                owner,
+                bodies: super::Bodies::NotAsked,
             }];
-            let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &units };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
+            let plan = Plan {
+                certificate: Key::from_id(ZERO),
+                namespace: Namespace::LOCAL,
+                units: &units,
+            };
+            let mut driver = Driver::build(
+                snap,
+                &mut memo,
+                Local { workers: 1 },
+                plan,
+                &[program()],
+                NoWalk,
+                None,
+            )
+            .unwrap();
             driver.units[0].state = super::super::UnitState::Complete;
             driver.units[0].marked = true;
             driver.units[0].manifest = Some(Key::from_id(ZERO));
             driver.progs.owners.push((owner, 0));
             let kept = record::write_kept(&record::KeptParts {
-                program: ZERO, manifests: &[ZERO], rows: &[], targets: &[], asks: &[], shapes: &[],
-                dictionary: &[], postings: &[], posting_at: &[0], spans: &[], span_reads: &[],
-                row_spans: &[], row_span_at: &[0], linker: &[],
+                program: ZERO,
+                manifests: &[ZERO],
+                rows: &[],
+                targets: &[],
+                asks: &[],
+                shapes: &[],
+                dictionary: &[],
+                postings: &[],
+                posting_at: &[0],
+                spans: &[],
+                span_reads: &[],
+                row_spans: &[],
+                row_span_at: &[0],
+                linker: &[],
             });
             driver.progs.list[0].kept = Some((ZERO, Aligned::copy_from(&kept)));
             assert_eq!(driver.answered_against(0, 0), Ok(true));
@@ -2794,12 +3409,28 @@ mod tests {
     fn a_task_answer_for_a_read_cannot_decrement_running() {
         proof::scope(|snap| {
             let mut memo = Audit;
-            let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
+            let plan =
+                Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
+            let mut driver = Driver::build(
+                snap,
+                &mut memo,
+                Local { workers: 1 },
+                plan,
+                &[program()],
+                NoWalk,
+                None,
+            )
+            .unwrap();
             let failed = super::TaskFailed::Refused { what: "unexpected answer" };
-            driver.program_give(Step::GetKept(0), super::Input::Ran { ticket: super::Ticket(0), outcome: Err(failed) });
+            driver.program_give(
+                Step::GetKept(0),
+                super::Input::Ran { ticket: super::Ticket(0), outcome: Err(failed) },
+            );
             assert_eq!(driver.running, 0);
-            assert!(matches!(driver.phase, Phase::Done(Outcome::Failed { why: Failure::Misused(_), .. })));
+            assert!(matches!(
+                driver.phase,
+                Phase::Done(Outcome::Failed { why: Failure::Misused(_), .. })
+            ));
         });
     }
 
@@ -2807,19 +3438,32 @@ mod tests {
     fn conflicting_plan_digests_cannot_be_collapsed_into_a_dictionary() {
         proof::scope(|snap| {
             let mut memo = Audit;
-            let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
+            let plan =
+                Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
+            let mut driver = Driver::build(
+                snap,
+                &mut memo,
+                Local { workers: 1 },
+                plan,
+                &[program()],
+                NoWalk,
+                None,
+            )
+            .unwrap();
             let id = record::digest(b"shared");
             for digest in [record::digest(b"first"), record::digest(b"second")] {
                 let instance = Key::from_id(digest);
-                let i = driver.new_inst(0, instance, NO_UNIT, None, &[], None).expect("test instance");
+                let i =
+                    driver.new_inst(0, instance, NO_UNIT, None, &[], None).expect("test instance");
                 let prog = &mut driver.progs.list[0];
                 prog.insts[index(i)].state = super::IState::Settled;
                 prog.insts[index(i)].reads.push(record::Fact { id, digest });
                 prog.rows.push(Row { instance, code: Key::from_id(digest) });
             }
             driver.linked(0, &[], true);
-            assert!(matches!(driver.phase, Phase::Done(Outcome::Failed { why: Failure::TwoDigests { id: found, .. }, .. }) if found == id));
+            assert!(
+                matches!(driver.phase, Phase::Done(Outcome::Failed { why: Failure::TwoDigests { id: found, .. }, .. }) if found == id)
+            );
         });
     }
 
@@ -2827,9 +3471,21 @@ mod tests {
     fn audit_rebuilds_code_and_rejects_different_bytes_at_the_same_key() {
         proof::scope(|snap| {
             let mut memo = Audit;
-            let plan = Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
-            let mut driver = Driver::build(snap, &mut memo, Local { workers: 1 }, plan, &[program()], NoWalk, None).unwrap();
-            let i = driver.new_inst(0, Key::from_id(ZERO), NO_UNIT, None, &[], None).expect("test instance");
+            let plan =
+                Plan { certificate: Key::from_id(ZERO), namespace: Namespace::LOCAL, units: &[] };
+            let mut driver = Driver::build(
+                snap,
+                &mut memo,
+                Local { workers: 1 },
+                plan,
+                &[program()],
+                NoWalk,
+                None,
+            )
+            .unwrap();
+            let i = driver
+                .new_inst(0, Key::from_id(ZERO), NO_UNIT, None, &[], None)
+                .expect("test instance");
             let code = Key::<CodeRecord>::from_id(record::digest(b"template"));
             driver.progs.list[0].insts[index(i)].code = code;
             let found = Aligned::copy_from(&record::write_opaque(&code, b"old"));
@@ -2837,8 +3493,10 @@ mod tests {
             assert_eq!(driver.progs.list[0].insts[index(i)].code_state, CState::Running);
             let made = Aligned::copy_from(&record::write_opaque(&code, b"new"));
             driver.code_ran(0, i, &made);
-            assert!(matches!(driver.phase, Phase::Done(Outcome::Failed { why: Failure::Audit { tag, address, .. }, .. })
-                if tag == CodeRecord::TAG && address == code.id()));
+            assert!(
+                matches!(driver.phase, Phase::Done(Outcome::Failed { why: Failure::Audit { tag, address, .. }, .. })
+                if tag == CodeRecord::TAG && address == code.id())
+            );
         });
     }
 }

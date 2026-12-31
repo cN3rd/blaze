@@ -245,8 +245,7 @@ pub const fn can_supply(binding: &ScopeBinding, need: ContextNeed) -> bool {
     match need {
         ContextNeed::Shared(x) => binding.ty.0 == x.0,
         ContextNeed::Exclusive(x) => {
-            binding.ty.0 == x.0
-                && matches!(binding.form, BindingForm::Owned | BindingForm::MutRef)
+            binding.ty.0 == x.0 && matches!(binding.form, BindingForm::Owned | BindingForm::MutRef)
         }
         ContextNeed::ByValue(x) => {
             binding.ty.0 == x.0 && matches!(binding.form, BindingForm::Owned)
@@ -405,7 +404,9 @@ impl DropItem {
         match path {
             "blaze_own::alloc_ref::Bump" => Self::Bump,
             "blaze_own::brand::BrandedBump" => Self::BrandedBump,
-            "blaze_own::cap::Box" | "blaze_own::cap::Soa" | "blaze_own::cap::Lists"
+            "blaze_own::cap::Box"
+            | "blaze_own::cap::Soa"
+            | "blaze_own::cap::Lists"
             | "blaze_own::cap::RawBuf" => Self::Buffer,
             "blaze_own::cap::VecIdx" => Self::IndexedVec,
             "blaze_own::cap::StringIdx" => Self::IndexedString,

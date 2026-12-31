@@ -574,7 +574,11 @@ pub(super) fn sweep_aux_with_limits_for_test(
         summary: AuxSummary::default(),
     };
     for &dir in dirs {
-        let cap = if dir == BUILD_SCRIPT_FILES_DIR { limits.caps.build_script_files } else { limits.caps.run_records };
+        let cap = if dir == BUILD_SCRIPT_FILES_DIR {
+            limits.caps.build_script_files
+        } else {
+            limits.caps.run_records
+        };
         sweep.expire(&[dir], u64::MAX, cap);
     }
     sweep.summary

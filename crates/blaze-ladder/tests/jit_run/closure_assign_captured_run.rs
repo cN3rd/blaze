@@ -17,9 +17,15 @@
 use blaze_ladder::refusal::SourceFile;
 use blaze_ladder::run::NewFront;
 
-const NEW: NewFront<'static> = NewFront { package: "ladder", edition: "2024", shelf: None, overflow: blaze_build::OverflowChecks::On };
+const NEW: NewFront<'static> = NewFront {
+    package: "ladder",
+    edition: "2024",
+    shelf: None,
+    overflow: blaze_build::OverflowChecks::On,
+};
 
-const PRELUDE: &str = include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
+const PRELUDE: &str =
+    include_str!("../../../blaze-cli/tests/ladder/front2/x0-async-01/src/prelude.rs");
 
 const HEAD: &str = "#![feature(no_core, lang_items, intrinsics, rustc_attrs, unboxed_closures)]
 #![no_core]
@@ -47,8 +53,12 @@ impl Drop for Counted {
 /// Builds and runs `HEAD` + `rest`: the status, or the refusal on one line.
 fn run(rest: &str) -> Result<u8, String> {
     let text = [HEAD, rest].concat();
-    let files = [SourceFile { path: "src/main.rs", text: &text }, SourceFile { path: "src/prelude.rs", text: PRELUDE }];
-    blaze_ladder::run::run(&files, "src/main.rs", None, NEW).map_err(|e| format!("{e}").replace('\n', " "))
+    let files = [
+        SourceFile { path: "src/main.rs", text: &text },
+        SourceFile { path: "src/prelude.rs", text: PRELUDE },
+    ];
+    blaze_ladder::run::run(&files, "src/main.rs", None, NEW)
+        .map_err(|e| format!("{e}").replace('\n', " "))
 }
 
 /// The site's shape: `r` captured by `&mut` in an `FnOnce(&mut u8)` closure handed to a fn

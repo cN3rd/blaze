@@ -45,15 +45,17 @@ use std::io::Write as _;
 
 use blaze_drive::record::Stored;
 use blaze_drive::{Input, Key, Kind, Name};
-use blaze_ids::id::CrateItemKey;
 use blaze_ids::ContentId;
+use blaze_ids::id::CrateItemKey;
 use blaze_ids::producer::{Native, ProducerId};
-use blaze_ladder::native_links::{self, Asked, LibraryKind, Linked, Platform, ProgramCrate, Source, Table, TableError, TbdError};
-use std::vec::Vec as CapVec;
-use std::vec::Vec;
+use blaze_ladder::native_links::{
+    self, Asked, LibraryKind, Linked, Platform, ProgramCrate, Source, Table, TableError, TbdError,
+};
 use blaze_world::crate_list::CrateGraph;
 use elsa::FrozenVec;
 use std::borrow::Cow;
+use std::vec::Vec as CapVec;
+use std::vec::Vec;
 
 use crate::CliError;
 use crate::engine_check::Standing;
@@ -81,11 +83,24 @@ const EMPTY_LINK_TABLE: [u8; 24] = [
     native_links::TABLE_MAGIC[3],
     native_links::TABLE_FORM.to_le_bytes()[0],
     native_links::TABLE_FORM.to_le_bytes()[1],
-    0, 0, // state = 0 (table), reserved = 0
-    0, 0, 0, 0, // decls = 0
-    0, 0, 0, 0, // foreign = 0
-    0, 0, 0, 0, // exports = 0
-    0, 0, 0, 0, // inits = 0
+    0,
+    0, // state = 0 (table), reserved = 0
+    0,
+    0,
+    0,
+    0, // decls = 0
+    0,
+    0,
+    0,
+    0, // foreign = 0
+    0,
+    0,
+    0,
+    0, // exports = 0
+    0,
+    0,
+    0,
+    0, // inits = 0
 ];
 
 /// Whether `c` contributes to the native image: a build script, or a link table other than the
@@ -106,8 +121,9 @@ fn decode_image_payload<'a, 'w>(
     key: Key,
     payload: &'a [u8],
 ) -> Result<crate::store::record_codec::Decoded<'a>, NativeError<'w>> {
-    crate::store::record_codec::decode_if_envelope_in(payload, NATIVE_IMAGE_MAX_BYTES)
-        .map_err(|_| NativeError::Damaged { key, why: "its BZR1 native image envelope did not decode" })
+    crate::store::record_codec::decode_if_envelope_in(payload, NATIVE_IMAGE_MAX_BYTES).map_err(
+        |_| NativeError::Damaged { key, why: "its BZR1 native image envelope did not decode" },
+    )
 }
 
 /// Validates a stored `BNL2` native image payload header without decompressing its `BZR1` body,
@@ -115,18 +131,28 @@ fn decode_image_payload<'a, 'w>(
 fn check_image_payload_header<'w>(key: Key, payload: &[u8]) -> Result<usize, NativeError<'w>> {
     if crate::store::record_codec::is_envelope(payload) {
         let Some(head) = payload.get(..crate::store::record_codec::HEADER_LEN) else {
-            return Err(NativeError::Damaged { key, why: "its BZR1 native image envelope header is truncated" });
+            return Err(NativeError::Damaged {
+                key,
+                why: "its BZR1 native image envelope header is truncated",
+            });
         };
         if head[4] != crate::store::record_codec::VERSION
             || (head[5] != 0 && head[5] != 1)
             || head[6] != 0
             || head[7] != 0
         {
-            return Err(NativeError::Damaged { key, why: "its BZR1 native image envelope header is malformed" });
+            return Err(NativeError::Damaged {
+                key,
+                why: "its BZR1 native image envelope header is malformed",
+            });
         }
-        let raw_len = usize::try_from(u32::from_le_bytes([head[8], head[9], head[10], head[11]])).unwrap_or(usize::MAX);
+        let raw_len = usize::try_from(u32::from_le_bytes([head[8], head[9], head[10], head[11]]))
+            .unwrap_or(usize::MAX);
         if raw_len == 0 || raw_len > NATIVE_IMAGE_MAX_BYTES {
-            return Err(NativeError::Damaged { key, why: "its BZR1 native image declares an invalid uncompressed length" });
+            return Err(NativeError::Damaged {
+                key,
+                why: "its BZR1 native image declares an invalid uncompressed length",
+            });
         }
         Ok(raw_len)
     } else {
@@ -308,9 +334,7 @@ pub(crate) struct ExportNative<'a> {
 /// Keep the first initializer of each adjacent run for the same library item.
 fn sort_inits(inits: &mut CapVec<(blaze_ids::id::ItemKey, Option<u32>)>) {
     inits.sort_unstable_by(|a, b| {
-        a.1.unwrap_or(u32::MAX)
-            .cmp(&b.1.unwrap_or(u32::MAX))
-            .then_with(|| a.0.cmp(&b.0))
+        a.1.unwrap_or(u32::MAX).cmp(&b.1.unwrap_or(u32::MAX)).then_with(|| a.0.cmp(&b.0))
     });
     crate::engine_listing_record::dedup_sorted_by_key(inits, |init| init.0);
 }
@@ -333,10 +357,14 @@ enum ElfNativeRead {
 impl fmt::Display for ElfNativeRead {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
-            ElfNativeRead::NotElf => f.write_str("the record is not a 64-bit little-endian ELF file"),
+            ElfNativeRead::NotElf => {
+                f.write_str("the record is not a 64-bit little-endian ELF file")
+            }
             ElfNativeRead::Bounds(what) => write!(f, "{what} runs past the ELF file's end"),
             ElfNativeRead::BadPhEntSize => f.write_str("unexpected e_phentsize in ELF header"),
-            ElfNativeRead::StrtabOutsideLoads => f.write_str("DT_STRTAB lies outside every PT_LOAD"),
+            ElfNativeRead::StrtabOutsideLoads => {
+                f.write_str("DT_STRTAB lies outside every PT_LOAD")
+            }
         }
     }
 }
@@ -345,9 +373,24 @@ impl fmt::Display for ElfNativeRead {
 /// of `.text`, or a `DT_NEEDED` library besides `libc.so.6` / `libm.so.6` (which the launcher
 /// already has).
 fn elf_holds_native(file: &[u8]) -> Result<bool, ElfNativeRead> {
-    let u16_at = |at: usize| file.get(at..at + 2).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes).ok_or(ElfNativeRead::Bounds("an ELF header field"));
-    let u32_at = |at: usize| file.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes).ok_or(ElfNativeRead::Bounds("an ELF field"));
-    let u64_at = |at: usize| file.get(at..at + 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes).ok_or(ElfNativeRead::Bounds("an ELF field"));
+    let u16_at = |at: usize| {
+        file.get(at..at + 2)
+            .and_then(|b| b.try_into().ok())
+            .map(u16::from_le_bytes)
+            .ok_or(ElfNativeRead::Bounds("an ELF header field"))
+    };
+    let u32_at = |at: usize| {
+        file.get(at..at + 4)
+            .and_then(|b| b.try_into().ok())
+            .map(u32::from_le_bytes)
+            .ok_or(ElfNativeRead::Bounds("an ELF field"))
+    };
+    let u64_at = |at: usize| {
+        file.get(at..at + 8)
+            .and_then(|b| b.try_into().ok())
+            .map(u64::from_le_bytes)
+            .ok_or(ElfNativeRead::Bounds("an ELF field"))
+    };
     if file.get(0..6) != Some(&[0x7F, b'E', b'L', b'F', 2, 1][..]) {
         return Err(ElfNativeRead::NotElf);
     }
@@ -361,12 +404,17 @@ fn elf_holds_native(file: &[u8]) -> Result<bool, ElfNativeRead> {
             return Err(ElfNativeRead::Bounds("section headers"));
         }
         let shstr_hdr = shoff + shstrndx * 64;
-        let shstr_off = usize::try_from(u64_at(shstr_hdr + 24)?).map_err(|_| ElfNativeRead::Bounds(".shstrtab offset"))?;
-        let shstr_len = usize::try_from(u64_at(shstr_hdr + 32)?).map_err(|_| ElfNativeRead::Bounds(".shstrtab size"))?;
-        let shstr = file.get(shstr_off..shstr_off.saturating_add(shstr_len)).ok_or(ElfNativeRead::Bounds(".shstrtab"))?;
+        let shstr_off = usize::try_from(u64_at(shstr_hdr + 24)?)
+            .map_err(|_| ElfNativeRead::Bounds(".shstrtab offset"))?;
+        let shstr_len = usize::try_from(u64_at(shstr_hdr + 32)?)
+            .map_err(|_| ElfNativeRead::Bounds(".shstrtab size"))?;
+        let shstr = file
+            .get(shstr_off..shstr_off.saturating_add(shstr_len))
+            .ok_or(ElfNativeRead::Bounds(".shstrtab"))?;
         for k in 0..shnum {
             let s = shoff + k * 64;
-            let name_off = usize::try_from(u32_at(s)?).map_err(|_| ElfNativeRead::Bounds("sh_name"))?;
+            let name_off =
+                usize::try_from(u32_at(s)?).map_err(|_| ElfNativeRead::Bounds("sh_name"))?;
             if let Some(rest) = shstr.get(name_off..) {
                 let name = rest.split(|b| *b == 0).next().unwrap_or(rest);
                 if name == b".text" && u64_at(s + 32)? > 0 {
@@ -389,8 +437,10 @@ fn elf_holds_native(file: &[u8]) -> Result<bool, ElfNativeRead> {
     for k in 0..phnum {
         let p = phoff + k * 56;
         if u32_at(p)? == 2 {
-            let off = usize::try_from(u64_at(p + 8)?).map_err(|_| ElfNativeRead::Bounds("PT_DYNAMIC offset"))?;
-            let len = usize::try_from(u64_at(p + 32)?).map_err(|_| ElfNativeRead::Bounds("PT_DYNAMIC size"))?;
+            let off = usize::try_from(u64_at(p + 8)?)
+                .map_err(|_| ElfNativeRead::Bounds("PT_DYNAMIC offset"))?;
+            let len = usize::try_from(u64_at(p + 32)?)
+                .map_err(|_| ElfNativeRead::Bounds("PT_DYNAMIC size"))?;
             dynamic = Some((off, len));
             break;
         }
@@ -422,16 +472,24 @@ fn elf_holds_native(file: &[u8]) -> Result<bool, ElfNativeRead> {
             let p_off = u64_at(p + 8)?;
             let p_vaddr = u64_at(p + 16)?;
             let p_filesz = u64_at(p + 32)?;
-            if strtab_va >= p_vaddr && strsz <= p_filesz && strtab_va - p_vaddr <= p_filesz - strsz {
-                let offset = p_off.checked_add(strtab_va - p_vaddr).ok_or(ElfNativeRead::Bounds("DT_STRTAB offset"))?;
-                strtab_off = Some(usize::try_from(offset).map_err(|_| ElfNativeRead::Bounds("DT_STRTAB offset"))?);
+            if strtab_va >= p_vaddr && strsz <= p_filesz && strtab_va - p_vaddr <= p_filesz - strsz
+            {
+                let offset = p_off
+                    .checked_add(strtab_va - p_vaddr)
+                    .ok_or(ElfNativeRead::Bounds("DT_STRTAB offset"))?;
+                strtab_off = Some(
+                    usize::try_from(offset)
+                        .map_err(|_| ElfNativeRead::Bounds("DT_STRTAB offset"))?,
+                );
                 break;
             }
         }
     }
     let Some(strtab_off) = strtab_off else { return Err(ElfNativeRead::StrtabOutsideLoads) };
     let strsz_usize = usize::try_from(strsz).map_err(|_| ElfNativeRead::Bounds("DT_STRSZ"))?;
-    let strtab = file.get(strtab_off..strtab_off.saturating_add(strsz_usize)).ok_or(ElfNativeRead::Bounds("DT_STRTAB"))?;
+    let strtab = file
+        .get(strtab_off..strtab_off.saturating_add(strsz_usize))
+        .ok_or(ElfNativeRead::Bounds("DT_STRTAB"))?;
     let mut off = 0usize;
     while off + 16 <= dyn_len {
         let tag = u64_at(dyn_off + off)?;
@@ -440,9 +498,13 @@ fn elf_holds_native(file: &[u8]) -> Result<bool, ElfNativeRead> {
             break;
         }
         if tag == 1 {
-            let name_off = usize::try_from(val).map_err(|_| ElfNativeRead::Bounds("DT_NEEDED offset"))?;
+            let name_off =
+                usize::try_from(val).map_err(|_| ElfNativeRead::Bounds("DT_NEEDED offset"))?;
             let rest = strtab.get(name_off..).ok_or(ElfNativeRead::Bounds("DT_NEEDED"))?;
-            let end = rest.iter().position(|&byte| byte == 0).ok_or(ElfNativeRead::Bounds("DT_NEEDED terminator"))?;
+            let end = rest
+                .iter()
+                .position(|&byte| byte == 0)
+                .ok_or(ElfNativeRead::Bounds("DT_NEEDED terminator"))?;
             let name = &rest[..end];
             if name != LIBC_LINUX && name != LIBM_LINUX {
                 return Ok(true);
@@ -458,18 +520,25 @@ fn elf_holds_native(file: &[u8]) -> Result<bool, ElfNativeRead> {
 /// initializers live in that text, so an image with neither holds nothing a start would load.
 fn macho_holds_native(file: &[u8]) -> Result<bool, &'static str> {
     let u32_at = |bytes: &[u8], at: usize| {
-        bytes.get(at..).and_then(|rest| rest.get(..4)).and_then(|b| b.try_into().ok())
-            .map(u32::from_le_bytes).ok_or("a load command field past its end")
+        bytes
+            .get(at..)
+            .and_then(|rest| rest.get(..4))
+            .and_then(|b| b.try_into().ok())
+            .map(u32::from_le_bytes)
+            .ok_or("a load command field past its end")
     };
     if u32_at(file, 0)? != 0xfeed_facf {
         return Err("the record is not a 64-bit Mach-O file");
     }
     let ncmds = u32_at(file, 16)?;
-    let len = usize::try_from(u32_at(file, 20)?).map_err(|_| "load command length exceeds usize")?;
-    let mut commands = file.get(32..).and_then(|rest| rest.get(..len)).ok_or("truncated Mach-O load commands")?;
+    let len =
+        usize::try_from(u32_at(file, 20)?).map_err(|_| "load command length exceeds usize")?;
+    let mut commands =
+        file.get(32..).and_then(|rest| rest.get(..len)).ok_or("truncated Mach-O load commands")?;
     for _ in 0..ncmds {
         let cmd = u32_at(commands, 0)?;
-        let size = usize::try_from(u32_at(commands, 4)?).map_err(|_| "a load command size exceeds usize")?;
+        let size = usize::try_from(u32_at(commands, 4)?)
+            .map_err(|_| "a load command size exceeds usize")?;
         if size < 8 {
             return Err("a load command shorter than its header");
         }
@@ -477,12 +546,17 @@ fn macho_holds_native(file: &[u8]) -> Result<bool, &'static str> {
         match cmd {
             // LC_SEGMENT_64: its sections, 80 bytes each from +72 (<mach-o/loader.h>).
             0x19 => {
-                let count = usize::try_from(u32_at(command, 64)?).map_err(|_| "a section count exceeds usize")?;
+                let count = usize::try_from(u32_at(command, 64)?)
+                    .map_err(|_| "a section count exceeds usize")?;
                 let len = count.checked_mul(80).ok_or("section table length overflow")?;
-                let sections = command.get(72..).and_then(|rest| rest.get(..len)).ok_or("sections past the load command")?;
+                let sections = command
+                    .get(72..)
+                    .and_then(|rest| rest.get(..len))
+                    .ok_or("sections past the load command")?;
                 for section in sections.chunks_exact(80) {
                     if section.starts_with(b"__text\0") && section[16..].starts_with(b"__TEXT\0") {
-                        let size = <[u8; 8]>::try_from(&section[40..48]).map_err(|_| "a truncated section size")?;
+                        let size = <[u8; 8]>::try_from(&section[40..48])
+                            .map_err(|_| "a truncated section size")?;
                         if u64::from_le_bytes(size) > 0 {
                             return Ok(true);
                         }
@@ -491,9 +565,13 @@ fn macho_holds_native(file: &[u8]) -> Result<bool, &'static str> {
             }
             // LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB: the name from name.offset.
             0xc | 0x8000_0018 => {
-                let offset = usize::try_from(u32_at(command, 8)?).map_err(|_| "a library name offset exceeds usize")?;
+                let offset = usize::try_from(u32_at(command, 8)?)
+                    .map_err(|_| "a library name offset exceeds usize")?;
                 let end = command.get(offset..).ok_or("a library name past its command")?;
-                let nul = end.iter().position(|&byte| byte == 0).ok_or("unterminated Mach-O library name")?;
+                let nul = end
+                    .iter()
+                    .position(|&byte| byte == 0)
+                    .ok_or("unterminated Mach-O library name")?;
                 let name = &end[..nul];
                 if name != LIB_SYSTEM {
                     return Ok(true);
@@ -511,9 +589,7 @@ fn macho_holds_native(file: &[u8]) -> Result<bool, &'static str> {
 /// Fails closed (`true`, forcing eager loading) on truncated headers or absent `LC_SYMTAB`.
 fn macho_exports_pure_symbol(file: &[u8]) -> bool {
     let u32_at = |at: usize| {
-        file.get(at..at.saturating_add(4))
-            .and_then(|b| b.try_into().ok())
-            .map(u32::from_le_bytes)
+        file.get(at..at.saturating_add(4)).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
     };
     if u32_at(0) != Some(0xfeed_facf) {
         return true;
@@ -531,20 +607,34 @@ fn macho_exports_pure_symbol(file: &[u8]) -> bool {
         }
         // LC_SYMTAB (0x2): symoff (+8), nsyms (+12), stroff (+16), strsize (+20).
         if cmd == 0x2 {
-            if size < 24 { return true; }
+            if size < 24 {
+                return true;
+            }
             saw_symtab = true;
-            let Some(symoff) = u32_at(at + 8).and_then(|v| usize::try_from(v).ok()) else { return true };
-            let Some(nsyms) = u32_at(at + 12).and_then(|v| usize::try_from(v).ok()) else { return true };
-            let Some(stroff) = u32_at(at + 16).and_then(|v| usize::try_from(v).ok()) else { return true };
-            let Some(strsize) = u32_at(at + 20).and_then(|v| usize::try_from(v).ok()) else { return true };
+            let Some(symoff) = u32_at(at + 8).and_then(|v| usize::try_from(v).ok()) else {
+                return true;
+            };
+            let Some(nsyms) = u32_at(at + 12).and_then(|v| usize::try_from(v).ok()) else {
+                return true;
+            };
+            let Some(stroff) = u32_at(at + 16).and_then(|v| usize::try_from(v).ok()) else {
+                return true;
+            };
+            let Some(strsize) = u32_at(at + 20).and_then(|v| usize::try_from(v).ok()) else {
+                return true;
+            };
             let Some(str_end) = stroff.checked_add(strsize) else { return true };
             let Some(strtab) = file.get(stroff..str_end) else { return true };
-            if file.get(symoff..).map_or(true, |rest| nsyms > rest.len() / 16) { return true; }
+            if file.get(symoff..).map_or(true, |rest| nsyms > rest.len() / 16) {
+                return true;
+            }
             for k in 0..nsyms {
                 let Some(row) = k.checked_mul(16).and_then(|off| symoff.checked_add(off)) else {
                     return true;
                 };
-                let Some(n_strx) = u32_at(row).and_then(|v| usize::try_from(v).ok()) else { return true };
+                let Some(n_strx) = u32_at(row).and_then(|v| usize::try_from(v).ok()) else {
+                    return true;
+                };
                 let Some(&n_type) = file.get(row + 4) else { return true };
                 // Non-STAB (`n_type & 0xe0 == 0`), defined in a section (`N_SECT = 0x0e`), external (`N_EXT = 0x01`).
                 if (n_type & 0xef) == 0x0f {
@@ -570,19 +660,13 @@ fn macho_exports_pure_symbol(file: &[u8]) -> bool {
 /// headers or absent `.dynsym`/`.dynstr`.
 fn elf_exports_pure_symbol(file: &[u8]) -> bool {
     let u16_at = |at: usize| {
-        file.get(at..at.saturating_add(2))
-            .and_then(|b| b.try_into().ok())
-            .map(u16::from_le_bytes)
+        file.get(at..at.saturating_add(2)).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes)
     };
     let u32_at = |at: usize| {
-        file.get(at..at.saturating_add(4))
-            .and_then(|b| b.try_into().ok())
-            .map(u32::from_le_bytes)
+        file.get(at..at.saturating_add(4)).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes)
     };
     let u64_at = |at: usize| {
-        file.get(at..at.saturating_add(8))
-            .and_then(|b| b.try_into().ok())
-            .map(u64::from_le_bytes)
+        file.get(at..at.saturating_add(8)).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes)
     };
     if file.get(0..6) != Some(&[0x7F, b'E', b'L', b'F', 2, 1][..]) {
         return true;
@@ -590,7 +674,11 @@ fn elf_exports_pure_symbol(file: &[u8]) -> bool {
     let Some(shoff) = u64_at(40).and_then(|v| usize::try_from(v).ok()) else { return true };
     let Some(shentsize) = u16_at(58).map(usize::from) else { return true };
     let Some(shnum) = u16_at(60).map(usize::from) else { return true };
-    if shoff == 0 || shnum == 0 || shentsize != 64 || file.get(shoff..).map_or(true, |rest| shnum > rest.len() / 64) {
+    if shoff == 0
+        || shnum == 0
+        || shentsize != 64
+        || file.get(shoff..).map_or(true, |rest| shnum > rest.len() / 64)
+    {
         return true;
     }
     for k in 0..shnum {
@@ -600,24 +688,42 @@ fn elf_exports_pure_symbol(file: &[u8]) -> bool {
         if sh_type != 11 {
             continue;
         }
-        let Some(dynsym_off) = u64_at(s + 24).and_then(|v| usize::try_from(v).ok()) else { return true };
-        let Some(dynsym_size) = u64_at(s + 32).and_then(|v| usize::try_from(v).ok()) else { return true };
+        let Some(dynsym_off) = u64_at(s + 24).and_then(|v| usize::try_from(v).ok()) else {
+            return true;
+        };
+        let Some(dynsym_size) = u64_at(s + 32).and_then(|v| usize::try_from(v).ok()) else {
+            return true;
+        };
         let Some(link) = u32_at(s + 40).and_then(|v| usize::try_from(v).ok()) else { return true };
-        let Some(entsize) = u64_at(s + 56).and_then(|v| usize::try_from(v).ok()) else { return true };
-        if link >= shnum || entsize < 24 || file.get(dynsym_off..).map_or(true, |rest| dynsym_size > rest.len()) {
+        let Some(entsize) = u64_at(s + 56).and_then(|v| usize::try_from(v).ok()) else {
+            return true;
+        };
+        if link >= shnum
+            || entsize < 24
+            || file.get(dynsym_off..).map_or(true, |rest| dynsym_size > rest.len())
+        {
             return true;
         }
-        let Some(str_sh) = link.checked_mul(64).and_then(|off| shoff.checked_add(off)) else { return true };
-        let Some(str_off) = u64_at(str_sh + 24).and_then(|v| usize::try_from(v).ok()) else { return true };
-        let Some(str_size) = u64_at(str_sh + 32).and_then(|v| usize::try_from(v).ok()) else { return true };
+        let Some(str_sh) = link.checked_mul(64).and_then(|off| shoff.checked_add(off)) else {
+            return true;
+        };
+        let Some(str_off) = u64_at(str_sh + 24).and_then(|v| usize::try_from(v).ok()) else {
+            return true;
+        };
+        let Some(str_size) = u64_at(str_sh + 32).and_then(|v| usize::try_from(v).ok()) else {
+            return true;
+        };
         let Some(str_end) = str_off.checked_add(str_size) else { return true };
         let Some(dynstr) = file.get(str_off..str_end) else { return true };
         let nsyms = dynsym_size / entsize;
         for i in 0..nsyms {
-            let Some(row) = i.checked_mul(entsize).and_then(|off| dynsym_off.checked_add(off)) else {
+            let Some(row) = i.checked_mul(entsize).and_then(|off| dynsym_off.checked_add(off))
+            else {
                 return true;
             };
-            let Some(st_name) = u32_at(row).and_then(|v| usize::try_from(v).ok()) else { return true };
+            let Some(st_name) = u32_at(row).and_then(|v| usize::try_from(v).ok()) else {
+                return true;
+            };
             let Some(&st_info) = file.get(row + 4) else { return true };
             let Some(st_shndx) = u16_at(row + 6) else { return true };
             // Defined (`st_shndx != SHN_UNDEF`) and global/weak (`bind != STB_LOCAL`).
@@ -640,13 +746,26 @@ fn elf_exports_pure_symbol(file: &[u8]) -> bool {
 /// ([`macho_holds_native`]); on Linux by its descriptor and ELF headers ([`elf_holds_native`]).
 /// The file is put at `<HOME>/` [`crate::run_parent::RECORDS`]`/<the key's hex>` when it is not
 /// there.
-fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platform, ask: &NativeAsk<'w>) -> Result<Option<NativeSend<'w>>, NativeError<'w>> {
+fn send_of<'w>(
+    key: Key,
+    payload: &[u8],
+    crates: &[CrateIn<'_>],
+    platform: Platform,
+    ask: &NativeAsk<'w>,
+) -> Result<Option<NativeSend<'w>>, NativeError<'w>> {
     let refused = |words: &str| NativeError::Send { words: held(words, ask) };
-    let (descriptor, names) = blaze_native::descriptor::read(payload, platform).map_err(|why| refused(std::fmt::format(core::format_args!("its descriptor: {why:?}")).as_str()))?;
+    let (descriptor, names) = blaze_native::descriptor::read(payload, platform).map_err(|why| {
+        refused(std::fmt::format(core::format_args!("its descriptor: {why:?}")).as_str())
+    })?;
     let described = descriptor.words > 0 || descriptor.inits > 0 || descriptor.pointers > 0;
     let holds = match platform {
         Platform::MacosArm64 => described || macho_holds_native(payload).map_err(refused)?,
-        Platform::LinuxArm64 | Platform::LinuxX86_64 => described || elf_holds_native(payload).map_err(|why| refused(std::fmt::format(core::format_args!("{why}")).as_str()))?,
+        Platform::LinuxArm64 | Platform::LinuxX86_64 => {
+            described
+                || elf_holds_native(payload).map_err(|why| {
+                    refused(std::fmt::format(core::format_args!("{why}")).as_str())
+                })?
+        }
     };
     if !holds {
         return Ok(None);
@@ -666,9 +785,14 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
         // Each word's Rust function: the export of that name among the crates' tables.
         // Index only requested spellings, preserving the first matching export in link order.
         let mut exports = {
-            let mut requested = hashbrown::HashMap::with_capacity_and_hasher(names.len(), foldhash::fast::FixedState::default());
+            let mut requested = hashbrown::HashMap::with_capacity_and_hasher(
+                names.len(),
+                foldhash::fast::FixedState::default(),
+            );
             for i in 0..names.len() {
-                let Some(name) = names.get(i) else { return Err(refused("a word's name is past its table")) };
+                let Some(name) = names.get(i) else {
+                    return Err(refused("a word's name is past its table"));
+                };
                 requested.insert(name, None::<blaze_ids::id::ItemKey>);
             }
             requested
@@ -676,25 +800,55 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
         for c in crates.iter() {
             let links = match native_links::open_table(c.table) {
                 Ok(Table::Links(links)) => links,
-                Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
-                Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
+                Ok(Table::Refused(words)) => {
+                    return Err(NativeError::TableRefused {
+                        package: held(c.package, ask),
+                        words: held(words, ask),
+                    });
+                }
+                Err(why) => {
+                    return Err(NativeError::TableForm { package: held(c.package, ask), why });
+                }
             };
             for export in links.exports.iter() {
-                let mangled = blaze_native::resolve::mangle(platform, export.name).map_err(|why| refused(std::fmt::format(core::format_args!("the export `{}`: {why:?}", export.name)).as_str()))?;
+                let mangled =
+                    blaze_native::resolve::mangle(platform, export.name).map_err(|why| {
+                        refused(
+                            std::fmt::format(core::format_args!(
+                                "the export `{}`: {why:?}",
+                                export.name
+                            ))
+                            .as_str(),
+                        )
+                    })?;
                 if let Some(slot) = exports.get_mut(mangled.as_slice()) {
                     slot.get_or_insert(export.item);
                 }
             }
         }
         for i in 0..names.len() {
-            let Some(name) = names.get(i) else { return Err(refused("a word's name is past its table")) };
+            let Some(name) = names.get(i) else {
+                return Err(refused("a word's name is past its table"));
+            };
             let found = exports.get(name).copied().flatten();
             let Some(item) = found else {
-                return Err(refused(std::fmt::format(core::format_args!("word {i} `{}` is no crate's export", core::str::from_utf8(name).unwrap_or("(not UTF-8)"))).as_str()));
+                return Err(refused(
+                    std::fmt::format(core::format_args!(
+                        "word {i} `{}` is no crate's export",
+                        core::str::from_utf8(name).unwrap_or("(not UTF-8)")
+                    ))
+                    .as_str(),
+                ));
             };
             let checker = blaze_ladder::front2::keys::checker_of(item);
-            let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY)
-                .map_err(|why| refused(std::fmt::format(core::format_args!("word {i}'s symbol: {why:?}")).as_str()))?;
+            let symbol = blaze_ladder::symbols::fn_symbol(
+                checker,
+                blaze_typeck::List::EMPTY,
+                blaze_typeck::PTys::EMPTY,
+            )
+            .map_err(|why| {
+                refused(std::fmt::format(core::format_args!("word {i}'s symbol: {why:?}")).as_str())
+            })?;
             words.push(blaze_launch::wire::run::Symbol(symbol.0));
             items.push(item);
         }
@@ -704,20 +858,34 @@ fn send_of<'w>(key: Key, payload: &[u8], crates: &[CrateIn<'_>], platform: Platf
     let Some(home_root) = ask.home_root else {
         return Err(refused("BLAZE_HOME and HOME are not set, so the records folder has no place"));
     };
-    let dir = home_root
-        .open_subpath(crate::run_parent::RECORDS)
-        .map_err(|why| refused(std::fmt::format(core::format_args!("the records folder: {why}")).as_str()))?;
+    let dir = home_root.open_subpath(crate::run_parent::RECORDS).map_err(|why| {
+        refused(std::fmt::format(core::format_args!("the records folder: {why}")).as_str())
+    })?;
     let hex = std::fmt::format(core::format_args!("{}", const_hex::display(&key.0.0)));
     let path = dir.join(hex.as_str());
     if !path.exists() {
         use std::io::Write;
-        let mut pending = tempfile::NamedTempFile::new_in(&dir)
-            .map_err(|why| refused(std::fmt::format(core::format_args!("the library's temporary file: {why}")).as_str()))?;
-        pending.write_all(payload).map_err(|why| refused(std::fmt::format(core::format_args!("the library's file: {why}")).as_str()))?;
+        let mut pending = tempfile::NamedTempFile::new_in(&dir).map_err(|why| {
+            refused(
+                std::fmt::format(core::format_args!("the library's temporary file: {why}"))
+                    .as_str(),
+            )
+        })?;
+        pending.write_all(payload).map_err(|why| {
+            refused(std::fmt::format(core::format_args!("the library's file: {why}")).as_str())
+        })?;
         match pending.persist_noclobber(&path) {
             Ok(_) => {}
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(refused(std::fmt::format(core::format_args!("publishing the library's file: {}", error.error)).as_str())),
+            Err(error) => {
+                return Err(refused(
+                    std::fmt::format(core::format_args!(
+                        "publishing the library's file: {}",
+                        error.error
+                    ))
+                    .as_str(),
+                ));
+            }
         }
     }
     Ok(Some(NativeSend {
@@ -733,28 +901,82 @@ impl fmt::Display for NativeError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             NativeError::Store(error) => write!(f, "the program's native image: {error} ({RULE})"),
-            NativeError::Platform { triple } => write!(f, "no native image is made for the target `{triple}`: only arm64 macOS, arm64 Linux, and x86_64 Linux (blaze-native `Platform`, {RULE})"),
-            NativeError::NoProgram => write!(f, "the native image was asked for no crate: the closure handed in is empty ({RULE} `image_for`)"),
-            NativeError::Graph { name, why } => write!(f, "the unit graph {name}, read for the program's crates: {why} ({RULE})"),
-            NativeError::NoWorld { name } => write!(f, "the unit graph {name} made no world, so the program has no crates (the graph's record says why; {RULE})"),
-            NativeError::NotListed { krate } => write!(f, "the program's crate {krate:?} is not a row of the unit graph's crate list ({RULE})"),
-            NativeError::NotAProgram { package } => write!(f, "`{package}` is not a program of the checkout: no linked crate rooted under it ({RULE})"),
-            NativeError::NotHanded { package } => write!(f, "the program links `{package}`, which the closure handed in does not hold ({RULE} `image_for`)"),
-            NativeError::NoNames { package } => write!(f, "the program links `{package}`, whose names failed: it has no `CrateScope` record, so no link table ({RULE})"),
-            NativeError::NoTable { package, why } => write!(f, "the `CrateScope` record of `{package}` holds no link table: {why} ({RULE})"),
-            NativeError::TableForm { package, why } => write!(f, "the link table of `{package}` does not open: {why:?} (blaze-ladder native_links.rs `open_table`, {RULE})"),
-            NativeError::TableRefused { package, words } => write!(f, "the link table of `{package}` was refused: {words} ({RULE})"),
-            NativeError::ScriptKind { package } => write!(f, "the crate list row of `{package}` names a build-script run of no kind (crate_list.rs `script`, {RULE})"),
-            NativeError::NoScript { package, script } => write!(f, "the build script of `{package}` has no run record ({script}): it failed or was not run ({RULE})"),
-            NativeError::Script { package, script, why } => write!(f, "the build script run {script} of `{package}` is not a script's outputs: {why:?} (native_image.rs `script_outputs`, {RULE})"),
-            NativeError::Link { what, words } => write!(f, "{what}: {words} ({RULE})"),
-            NativeError::Sdk { words } => write!(f, "the program's native image names each library by the macOS SDK's stub, and {words} ({RULE})"),
-            NativeError::Stub { package, library, path, why } => {
-                write!(f, "`{package}` links {library}, whose SDK stub {path} {why}; its install name is read from that stub, never made from the name (blaze-native libraries.rs, rule 3; {RULE})")
+            NativeError::Platform { triple } => write!(
+                f,
+                "no native image is made for the target `{triple}`: only arm64 macOS, arm64 Linux, and x86_64 Linux (blaze-native `Platform`, {RULE})"
+            ),
+            NativeError::NoProgram => write!(
+                f,
+                "the native image was asked for no crate: the closure handed in is empty ({RULE} `image_for`)"
+            ),
+            NativeError::Graph { name, why } => {
+                write!(f, "the unit graph {name}, read for the program's crates: {why} ({RULE})")
             }
-            NativeError::Damaged { key, why } => write!(f, "the record at the native image's key {key:?} is {why} ({RULE})"),
-            NativeError::CTasks { package, words } => write!(f, "the build script of `{package}` deferred its C compiles to the program's image: {words} (native_runner_c.rs, {RULE})"),
-            NativeError::Send { words } => write!(f, "the program's native image could not be handed to its start: {words} ({RULE} `send_of`, blaze-launch wire/run.rs `Down::Native`)"),
+            NativeError::NoWorld { name } => write!(
+                f,
+                "the unit graph {name} made no world, so the program has no crates (the graph's record says why; {RULE})"
+            ),
+            NativeError::NotListed { krate } => write!(
+                f,
+                "the program's crate {krate:?} is not a row of the unit graph's crate list ({RULE})"
+            ),
+            NativeError::NotAProgram { package } => write!(
+                f,
+                "`{package}` is not a program of the checkout: no linked crate rooted under it ({RULE})"
+            ),
+            NativeError::NotHanded { package } => write!(
+                f,
+                "the program links `{package}`, which the closure handed in does not hold ({RULE} `image_for`)"
+            ),
+            NativeError::NoNames { package } => write!(
+                f,
+                "the program links `{package}`, whose names failed: it has no `CrateScope` record, so no link table ({RULE})"
+            ),
+            NativeError::NoTable { package, why } => write!(
+                f,
+                "the `CrateScope` record of `{package}` holds no link table: {why} ({RULE})"
+            ),
+            NativeError::TableForm { package, why } => write!(
+                f,
+                "the link table of `{package}` does not open: {why:?} (blaze-ladder native_links.rs `open_table`, {RULE})"
+            ),
+            NativeError::TableRefused { package, words } => {
+                write!(f, "the link table of `{package}` was refused: {words} ({RULE})")
+            }
+            NativeError::ScriptKind { package } => write!(
+                f,
+                "the crate list row of `{package}` names a build-script run of no kind (crate_list.rs `script`, {RULE})"
+            ),
+            NativeError::NoScript { package, script } => write!(
+                f,
+                "the build script of `{package}` has no run record ({script}): it failed or was not run ({RULE})"
+            ),
+            NativeError::Script { package, script, why } => write!(
+                f,
+                "the build script run {script} of `{package}` is not a script's outputs: {why:?} (native_image.rs `script_outputs`, {RULE})"
+            ),
+            NativeError::Link { what, words } => write!(f, "{what}: {words} ({RULE})"),
+            NativeError::Sdk { words } => write!(
+                f,
+                "the program's native image names each library by the macOS SDK's stub, and {words} ({RULE})"
+            ),
+            NativeError::Stub { package, library, path, why } => {
+                write!(
+                    f,
+                    "`{package}` links {library}, whose SDK stub {path} {why}; its install name is read from that stub, never made from the name (blaze-native libraries.rs, rule 3; {RULE})"
+                )
+            }
+            NativeError::Damaged { key, why } => {
+                write!(f, "the record at the native image's key {key:?} is {why} ({RULE})")
+            }
+            NativeError::CTasks { package, words } => write!(
+                f,
+                "the build script of `{package}` deferred its C compiles to the program's image: {words} (native_runner_c.rs, {RULE})"
+            ),
+            NativeError::Send { words } => write!(
+                f,
+                "the program's native image could not be handed to its start: {words} ({RULE} `send_of`, blaze-launch wire/run.rs `Down::Native`)"
+            ),
         }
     }
 }
@@ -841,13 +1063,17 @@ fn image_key(target: ImageTarget, producer: &ProducerId<Native>, crates: &[Crate
         // Only the root crate's own build script has `rustc-link-arg` validated (natives.rs `link_line`).
         h.update(&[u8::from(idx == 0 && c.script.is_some())]);
         h.update(&(c.package.len() as u64).to_le_bytes()).update(c.package.as_bytes());
-        h.update(&[c.links.kind.wire_byte()]).update(&c.links.subject.0).update(&native_links::table_digest(c.table).0);
+        h.update(&[c.links.kind.wire_byte()])
+            .update(&c.links.subject.0)
+            .update(&native_links::table_digest(c.table).0);
         match c.script {
             None => {
                 h.update(&[0]);
             }
             Some(script) => {
-                h.update(&[1, script.name.kind.wire_byte()]).update(&script.name.subject.0).update(&script.out.0);
+                h.update(&[1, script.name.kind.wire_byte()])
+                    .update(&script.name.subject.0)
+                    .update(&script.out.0);
             }
         }
     }
@@ -915,10 +1141,7 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     // or resolving `BLAZE_SYSROOT_AARCH64_APPLE_DARWIN` / `~/.blaze/sysroots/aarch64-apple-darwin`
     // when cross-compiling from Linux!) instead of eagerly during `Standing` construction.
     let use_pinned_darwin = !target.is_host()
-        || standing
-            .place
-            .darwin_sysroot_env
-            .map_or(false, |v| !v.trim_end_matches('/').is_empty());
+        || standing.place.darwin_sysroot_env.map_or(false, |v| !v.trim_end_matches('/').is_empty());
     // The returned SDK lives for the command. Only the C tasks borrow the digest cache.
     let sdk: Option<blaze_apple_sdk::Sdk<'r>> = match platform {
         Platform::MacosArm64 => Some(standing.resolve_sdk().map_err(|why| NativeError::Sdk {
@@ -927,10 +1150,16 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
         Platform::LinuxArm64 | Platform::LinuxX86_64 => None,
     };
     let target_sdk: crate::native_runner_c::TargetSdk<'task> = match sdk {
-        Some(sdk) if use_pinned_darwin => crate::native_runner_c::TargetSdk::PinnedDarwin(sdk, &standing.native.sdk_tree),
+        Some(sdk) if use_pinned_darwin => {
+            crate::native_runner_c::TargetSdk::PinnedDarwin(sdk, &standing.native.sdk_tree)
+        }
         Some(sdk) => crate::native_runner_c::TargetSdk::Macos(sdk, &standing.native.sdk_tree),
-        None if target.is_host() => crate::native_runner_c::TargetSdk::LinuxHost(standing.linux_sysroot_resolver()),
-        None => crate::native_runner_c::TargetSdk::PinnedCross { env_override: standing.place.target_sysroot_env },
+        None if target.is_host() => {
+            crate::native_runner_c::TargetSdk::LinuxHost(standing.linux_sysroot_resolver())
+        }
+        None => crate::native_runner_c::TargetSdk::PinnedCross {
+            env_override: standing.place.target_sysroot_env,
+        },
     };
     // Disjoint fields: the ask and the readers are shared, the store is the one mutable borrow.
     let (ask, names, graph) = (&standing.native, standing.names, standing.graph);
@@ -952,16 +1181,23 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
 
     // The crate list, in place from the unit graph's record.
     let payload = native_image::payload_in_place(store, &graph).map_err(NativeError::Store)?;
-    let sections = crate::graph_payload::sections(payload).map_err(|why| NativeError::Graph { name: graph.name, why })?;
-    let Some(list) = sections.crates().map_err(|why| NativeError::Graph { name: graph.name, why })? else {
+    let sections = crate::graph_payload::sections(payload)
+        .map_err(|why| NativeError::Graph { name: graph.name, why })?;
+    let Some(list) =
+        sections.crates().map_err(|why| NativeError::Graph { name: graph.name, why })?
+    else {
         return Err(NativeError::NoWorld { name: graph.name });
     };
     let Some(root) = (0..list.len()).find(|r| list.key(*r) == first.key) else {
         return Err(NativeError::NotListed { krate: first.key });
     };
     let _program = match list.root(root).strip_prefix("/0/") {
-        Some(path) if native_image::linked(&list, root) => native_image::program_name_for(path, target),
-        Some(_) | None => return Err(NativeError::NotAProgram { package: held(list.name(root), ask) }),
+        Some(path) if native_image::linked(&list, root) => {
+            native_image::program_name_for(path, target)
+        }
+        Some(_) | None => {
+            return Err(NativeError::NotAProgram { package: held(list.name(root), ask) });
+        }
     };
 
     // The crates handed in, by key, to check each crate the walk reaches against.
@@ -976,29 +1212,33 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     // Each crate's script as it ran (the deferred record, when its C was deferred), read in
     // place before any crate's C runs: a reader's `OUT_DIR` spellings are found among them
     // (native_runner_c.rs `dep_out`).
-    let mut ran: std::vec::Vec<(usize, ScriptIn<'m>)> = {
-        std::vec::Vec::with_capacity(order.len())
-    };
+    let mut ran: std::vec::Vec<(usize, ScriptIn<'m>)> =
+        { std::vec::Vec::with_capacity(order.len()) };
     for r in order.iter().copied() {
         let package = list.name(r);
         if handed.binary_search(&list.key(r).0.0).is_err() {
             return Err(NativeError::NotHanded { package: held(package, ask) });
         }
         let Some(bytes) = list.script(r) else { continue };
-        let Some(name) = native_image::script_name(bytes) else { return Err(NativeError::ScriptKind { package: held(package, ask) }) };
-        let Some(run) = names(name) else { return Err(NativeError::NoScript { package: held(package, ask), script: name }) };
+        let Some(name) = native_image::script_name(bytes) else {
+            return Err(NativeError::ScriptKind { package: held(package, ask) });
+        };
+        let Some(run) = names(name) else {
+            return Err(NativeError::NoScript { package: held(package, ask), script: name });
+        };
         let payload = native_image::payload_in_place(store, &run).map_err(NativeError::Store)?;
         ran.push((r, ScriptIn { name, out: run.out, payload }));
     }
-    let mut done: std::vec::Vec<(usize, ScriptIn<'s>)> = {
-        std::vec::Vec::with_capacity(ran.len())
-    };
+    let mut done: std::vec::Vec<(usize, ScriptIn<'s>)> =
+        { std::vec::Vec::with_capacity(ran.len()) };
     let deferred_total: u32 = if c_tasks.is_some() {
         let count = ran
             .iter()
             .filter(|(_, script)| {
                 crate::scripts::payload_parts(script.payload)
-                    .and_then(|(_, record)| blaze_build_script::outputs::OutputsRef::open(record).ok())
+                    .and_then(|(_, record)| {
+                        blaze_build_script::outputs::OutputsRef::open(record).ok()
+                    })
                     .map_or(false, |o| o.c_requests().next().is_some())
             })
             .count();
@@ -1013,28 +1253,53 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
             None => script,
             Some(c) => {
                 let package = list.name(r);
-                let defers = crate::scripts::payload_parts(script.payload).and_then(|(_, record)| blaze_build_script::outputs::OutputsRef::open(record).ok()).map_or(false, |o| o.c_requests().next().is_some());
+                let defers = crate::scripts::payload_parts(script.payload)
+                    .and_then(|(_, record)| {
+                        blaze_build_script::outputs::OutputsRef::open(record).ok()
+                    })
+                    .map_or(false, |o| o.c_requests().next().is_some());
                 if defers {
                     use core::fmt::Write as _;
-                    let mut label = arrayvec::ArrayString::<{ blaze_cli_core::status::ITEM_LABEL_BYTES }>::new();
+                    let mut label = arrayvec::ArrayString::<
+                        { blaze_cli_core::status::ITEM_LABEL_BYTES },
+                    >::new();
                     let _ = write!(label, "{package} · cc/c++");
-                    let items = [blaze_cli_core::status::ActiveItemRef { label: label.as_str(), elapsed_ms: 0 }];
+                    let items = [blaze_cli_core::status::ActiveItemRef {
+                        label: label.as_str(),
+                        elapsed_ms: 0,
+                    }];
                     let remaining = deferred_total.saturating_sub(deferred_done).saturating_sub(1);
                     let groups = [blaze_cli_core::status::ActiveGroupRef {
                         kind: blaze_cli_core::status::WorkKind::BuildScript,
                         items: &items,
                         extra: u16::try_from(remaining).unwrap_or(u16::MAX),
                     }];
-                    watch.see(blaze_cli_core::status::Step::Activity(blaze_cli_core::status::Activity {
-                        verb: "building",
-                        progress: (deferred_total > 0).then_some((deferred_done, deferred_total)),
-                        active: 1,
-                        hint: None,
-                        groups: &groups,
-                    }));
+                    watch.see(blaze_cli_core::status::Step::Activity(
+                        blaze_cli_core::status::Activity {
+                            verb: "building",
+                            progress: (deferred_total > 0)
+                                .then_some((deferred_done, deferred_total)),
+                            active: 1,
+                            hint: None,
+                            groups: &groups,
+                        },
+                    ));
                 }
-                let producers = crate::native_runner_c::Producers { scripts: &ran, done: &done, graph: sections.graph };
-                let built = crate::native_runner_c::built_for(c, store, &list, r, package, script, &producers, &inputs.c_tasks);
+                let producers = crate::native_runner_c::Producers {
+                    scripts: &ran,
+                    done: &done,
+                    graph: sections.graph,
+                };
+                let built = crate::native_runner_c::built_for(
+                    c,
+                    store,
+                    &list,
+                    r,
+                    package,
+                    script,
+                    &producers,
+                    &inputs.c_tasks,
+                );
                 if defers {
                     deferred_done = deferred_done.saturating_add(1);
                 }
@@ -1042,7 +1307,12 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
                     Ok((script, report)) => {
                         if let Some(report) = report {
                             watch.see(blaze_cli_core::status::Step::Says);
-                            writeln!(err, "{}", crate::native_runner_c::Said { package, report: &report }).map_err(|e| NativeError::Store(CliError::Out(e)))?;
+                            writeln!(
+                                err,
+                                "{}",
+                                crate::native_runner_c::Said { package, report: &report }
+                            )
+                            .map_err(|e| NativeError::Store(CliError::Out(e)))?;
                         }
                         script
                     }
@@ -1051,7 +1321,15 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
                     // rebuild (c37a1429e4, "not a merge candidate"), never a decided design (D174
                     // decides only that the C is compiled lazily, here), and it hid the failure
                     // (CI run 46051980331: psm, ring, corosensei) until a call into its C names.
-                    Err(why) => return Err(NativeError::CTasks { package: held(package, ask), words: held(std::fmt::format(core::format_args!("{why}")).as_str(), ask) }),
+                    Err(why) => {
+                        return Err(NativeError::CTasks {
+                            package: held(package, ask),
+                            words: held(
+                                std::fmt::format(core::format_args!("{why}")).as_str(),
+                                ask,
+                            ),
+                        });
+                    }
                 }
             }
         };
@@ -1059,11 +1337,14 @@ fn prepare_crates<'task, 'r: 'task, 'm: 's, 's>(
     }
     // done was filled in reverse order, skipping crates without scripts.
     let mut scripts = done.iter().rev().copied().peekable();
-    let mut crates: blaze_run::guarded::GuardedVec<CrateIn<'s>> = blaze_run::guarded::GuardedVec::with_capacity(order.len());
+    let mut crates: blaze_run::guarded::GuardedVec<CrateIn<'s>> =
+        blaze_run::guarded::GuardedVec::with_capacity(order.len());
     for r in order.iter().copied() {
         let (package, key) = (list.name(r), list.key(r));
         let scope = blaze_drive::key::crate_scope_name(&key);
-        let Some(scope_in) = names(scope) else { return Err(NativeError::NoNames { package: held(package, ask) }) };
+        let Some(scope_in) = names(scope) else {
+            return Err(NativeError::NoNames { package: held(package, ask) });
+        };
         let table = table_of(store, &scope_in, package, ask)?;
         let script = scripts.next_if(|(at, _)| *at == r).map(|(_, script)| script);
         crates.push(CrateIn { package, links: Name::links_of(scope), table, script });
@@ -1120,14 +1401,34 @@ pub(crate) fn image_for_mode<'r>(
     let store: &mut dyn Store<'_> = &mut *standing.store;
     let sdk = match prepared.sdk {
         Some(sdk) => {
-            let tree = ask.sdk_tree.get_or_init(|| crate::sdk::darwin_tree_digest(sdk.folder())).as_ref().map_err(|error| NativeError::Sdk {
-                words: held(std::fmt::format(core::format_args!("hashing Darwin SDK {}: {error}", sdk.folder())).as_str(), ask),
-            })?;
+            let tree = ask
+                .sdk_tree
+                .get_or_init(|| crate::sdk::darwin_tree_digest(sdk.folder()))
+                .as_ref()
+                .map_err(|error| NativeError::Sdk {
+                    words: held(
+                        std::fmt::format(core::format_args!(
+                            "hashing Darwin SDK {}: {error}",
+                            sdk.folder()
+                        ))
+                        .as_str(),
+                        ask,
+                    ),
+                })?;
             Some((sdk, *tree))
         }
         None => None,
     };
-    let (image, payload) = image_in_with_payload(&mut OnStore(store), &prepared.crates, prepared.platform, sdk, ask, need_send, need_send, &inputs)?;
+    let (image, payload) = image_in_with_payload(
+        &mut OnStore(store),
+        &prepared.crates,
+        prepared.platform,
+        sdk,
+        ask,
+        need_send,
+        need_send,
+        &inputs,
+    )?;
     let send = match payload {
         Some(decoded) => send_of(image.key, &decoded, &prepared.crates, prepared.platform, ask)?,
         None => None,
@@ -1151,7 +1452,12 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     for c in crates.iter() {
         match native_links::open_table(c.table) {
             Ok(Table::Links(links)) => tables.push(links),
-            Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
+            Ok(Table::Refused(words)) => {
+                return Err(NativeError::TableRefused {
+                    package: held(c.package, ask),
+                    words: held(words, ask),
+                });
+            }
             Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
         }
         match c.script {
@@ -1161,7 +1467,13 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
                     let area = inputs.files.push_get(Box::new(area));
                     outputs.push(Some((script.out, opened.with_area(area))));
                 }
-                Err(why) => return Err(NativeError::Script { package: held(c.package, ask), script: script.name, why }),
+                Err(why) => {
+                    return Err(NativeError::Script {
+                        package: held(c.package, ask),
+                        script: script.name,
+                        why,
+                    });
+                }
             },
         }
     }
@@ -1172,7 +1484,9 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     for table in tables.iter() {
         for init in table.inits.iter() {
             let matches_platform = match prepared.platform {
-                Platform::LinuxArm64 | Platform::LinuxX86_64 => init.section == ".init_array" || init.section.starts_with(".init_array."),
+                Platform::LinuxArm64 | Platform::LinuxX86_64 => {
+                    init.section == ".init_array" || init.section.starts_with(".init_array.")
+                }
                 Platform::MacosArm64 => {
                     init.section == "__DATA,__mod_init_func"
                         || init.section == "__DATA_CONST,__mod_init_func"
@@ -1194,26 +1508,57 @@ pub(crate) fn export_native_for<'r, 'm: 's, 's>(
     let producer = &ask.producer;
     let installs = match native_links::program_libraries(&linked, prepared.platform, producer) {
         Ok(asked) => stubs_read(&asked, prepared.sdk, ask, inputs)?.installs,
-        Err(error) => return Err(NativeError::Link { what: "the program's libraries", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
+        Err(error) => {
+            return Err(NativeError::Link {
+                what: "the program's libraries",
+                words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask),
+            });
+        }
     };
-    let image = match native_links::program_layout(&linked, &installs, prepared.platform, producer, foldhash::fast::FixedState::default(), &inputs.symbols) {
+    let image = match native_links::program_layout(
+        &linked,
+        &installs,
+        prepared.platform,
+        producer,
+        foldhash::fast::FixedState::default(),
+        &inputs.symbols,
+    ) {
         Ok(image) => image,
-        Err(error) => return Err(NativeError::Link { what: "the program's native image", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
+        Err(error) => {
+            return Err(NativeError::Link {
+                what: "the program's native image",
+                words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask),
+            });
+        }
     };
     let has_text = image.region(blaze_native::image::Region::Text).map_or(false, |r| r.len > 0);
     let has_extra_lib = image.libraries.iter().any(|l| {
         let install = l.install().as_bytes();
         install != LIB_SYSTEM && install != LIBC_LINUX && install != LIBM_LINUX
     });
-    if !has_text && image.words.is_empty() && image.inits == 0 && image.tls.is_empty() && !has_extra_lib {
-        return Ok(ExportNative { image: None, exports: CapVec::new(), items: CapVec::new(), inits });
+    if !has_text
+        && image.words.is_empty()
+        && image.inits == 0
+        && image.tls.is_empty()
+        && !has_extra_lib
+    {
+        return Ok(ExportNative {
+            image: None,
+            exports: CapVec::new(),
+            items: CapVec::new(),
+            inits,
+        });
     }
     // Collect only the Rust C exports referenced by `image.words` (matching `send_of`), sorted by
     // name for `native_merge`. Unreferenced `#[no_mangle]` items in the closure (such as Linux
     // `compiler_builtins` outline-atomic helpers like `__aarch64_cas16_acq`) are never called by
     // the native image and must not be forced as mandatory export roots.
-    referenced_exports(&linked, image, inits)
-        .map_err(|(name, why)| NativeError::Send { words: held(std::fmt::format(core::format_args!("export `{name}` symbol: {why:?}")).as_str(), ask) })
+    referenced_exports(&linked, image, inits).map_err(|(name, why)| NativeError::Send {
+        words: held(
+            std::fmt::format(core::format_args!("export `{name}` symbol: {why:?}")).as_str(),
+            ask,
+        ),
+    })
 }
 
 /// Index native words once and retain each Rust root in first-observed order.
@@ -1227,11 +1572,15 @@ fn referenced_exports<'s>(
     if !image.words.is_empty() {
         let strip_underscore = image.platform == Platform::MacosArm64;
         let mut needed = {
-            hashbrown::HashSet::with_capacity_and_hasher(image.words.len(), foldhash::fast::FixedState::default())
+            hashbrown::HashSet::with_capacity_and_hasher(
+                image.words.len(),
+                foldhash::fast::FixedState::default(),
+            )
         };
         let mut seen = hashbrown::HashSet::with_hasher(foldhash::fast::FixedState::with_seed(0));
         for &word in image.words.iter() {
-            let name = if strip_underscore { word.strip_prefix(b"_").unwrap_or(word) } else { word };
+            let name =
+                if strip_underscore { word.strip_prefix(b"_").unwrap_or(word) } else { word };
             needed.insert(name);
         }
         for krate in linked {
@@ -1241,8 +1590,12 @@ fn referenced_exports<'s>(
                     continue;
                 }
                 let checker = blaze_ladder::front2::keys::checker_of(export.item);
-                let symbol = blaze_ladder::symbols::fn_symbol(checker, blaze_typeck::List::EMPTY, blaze_typeck::PTys::EMPTY)
-                    .map_err(|why| (export.name, why))?;
+                let symbol = blaze_ladder::symbols::fn_symbol(
+                    checker,
+                    blaze_typeck::List::EMPTY,
+                    blaze_typeck::PTys::EMPTY,
+                )
+                .map_err(|why| (export.name, why))?;
                 exports.push(blaze_export::CExport { name: raw_name, symbol });
                 if seen.insert(export.item) {
                     items.push(export.item);
@@ -1268,7 +1621,10 @@ pub(crate) struct NativeModuleCrate<'a> {
 ///
 /// Returns `Ok(None)` immediately when no crate carries build-script outputs or a non-empty link
 /// table (zero overhead for pure-Rust modules).
-#[expect(clippy::too_many_arguments, reason = "explicit capability parameters for native module archive layout")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "explicit capability parameters for native module archive layout"
+)]
 pub(crate) fn layout_native_module_crates<'s>(
     platform: Platform,
     producer: ProducerId<Native>,
@@ -1292,9 +1648,9 @@ pub(crate) fn layout_native_module_crates<'s>(
             }
             Err(why) => {
                 return Err(std::fmt::format(core::format_args!(
-                        "malformed native link table for {}: {why:?}",
-                        c.package
-                    ))
+                    "malformed native link table for {}: {why:?}",
+                    c.package
+                ))
                 .as_str()
                 .to_owned());
             }
@@ -1304,7 +1660,9 @@ pub(crate) fn layout_native_module_crates<'s>(
     for table in tables.iter() {
         for init in table.inits.iter() {
             let matches_platform = match platform {
-                Platform::LinuxArm64 | Platform::LinuxX86_64 => init.section == ".init_array" || init.section.starts_with(".init_array."),
+                Platform::LinuxArm64 | Platform::LinuxX86_64 => {
+                    init.section == ".init_array" || init.section.starts_with(".init_array.")
+                }
                 Platform::MacosArm64 => {
                     init.section == "__DATA,__mod_init_func"
                         || init.section == "__DATA_CONST,__mod_init_func"
@@ -1323,12 +1681,11 @@ pub(crate) fn layout_native_module_crates<'s>(
     for (c, table) in crates.iter().zip(tables.iter()) {
         linked.push(ProgramCrate { package: c.package, outputs: c.outputs, links: table });
     }
-    let asked = native_links::program_libraries(&linked, platform, &producer)
-        .map_err(|error| {
-            std::fmt::format(core::format_args!("resolving native module libraries: {error:?}"))
-                .as_str()
-                .to_owned()
-        })?;
+    let asked = native_links::program_libraries(&linked, platform, &producer).map_err(|error| {
+        std::fmt::format(core::format_args!("resolving native module libraries: {error:?}"))
+            .as_str()
+            .to_owned()
+    })?;
     let mut installs = Vec::with_capacity(asked.len());
     for one in asked.iter() {
         let Source::Stub(at) = one.source else { continue };
@@ -1336,25 +1693,30 @@ pub(crate) fn layout_native_module_crates<'s>(
             Some(Ok(sdk)) => sdk,
             Some(Err(why)) => {
                 return Err(std::fmt::format(core::format_args!(
-                        "macOS SDK required to link native module library for {}: {why}",
-                        one.package
-                    ))
+                    "macOS SDK required to link native module library for {}: {why}",
+                    one.package
+                ))
                 .as_str()
                 .to_owned());
             }
             None => {
-                let mut msg = std::string::String::from("macOS SDK unavailable to link native module library for ");
+                let mut msg = std::string::String::from(
+                    "macOS SDK unavailable to link native module library for ",
+                );
                 msg.push_str(one.package);
                 return Err(msg);
             }
         };
         let file_name = std::fmt::format(core::format_args!("{}", at.file()));
-        let bytes = std::fs::read(std::path::Path::new(sdk.folder()).join(at.folder()).join(file_name.as_str())).map_err(|e| {
+        let bytes = std::fs::read(
+            std::path::Path::new(sdk.folder()).join(at.folder()).join(file_name.as_str()),
+        )
+        .map_err(|e| {
             std::fmt::format(core::format_args!(
-                    "reading SDK stub {}/{at} for {}: {e}",
-                    sdk.folder().trim_end_matches('/'),
-                    one.package
-                ))
+                "reading SDK stub {}/{at} for {}: {e}",
+                sdk.folder().trim_end_matches('/'),
+                one.package
+            ))
             .as_str()
             .to_owned()
         })?;
@@ -1366,18 +1728,30 @@ pub(crate) fn layout_native_module_crates<'s>(
         })?;
         installs.push(linked_stub);
     }
-    let image = native_links::program_layout(&linked, &installs, platform, &producer, foldhash::fast::FixedState::default(), &inputs.symbols)
-        .map_err(|error| {
-            std::fmt::format(core::format_args!("laying out native module C archives: {error:?}"))
-                .as_str()
-                .to_owned()
-        })?;
+    let image = native_links::program_layout(
+        &linked,
+        &installs,
+        platform,
+        &producer,
+        foldhash::fast::FixedState::default(),
+        &inputs.symbols,
+    )
+    .map_err(|error| {
+        std::fmt::format(core::format_args!("laying out native module C archives: {error:?}"))
+            .as_str()
+            .to_owned()
+    })?;
     let has_text = image.region(blaze_native::image::Region::Text).map_or(false, |r| r.len > 0);
     let has_extra_lib = image.libraries.iter().any(|l| {
         let install = l.install().as_bytes();
         install != LIB_SYSTEM && install != LIBC_LINUX && install != LIBM_LINUX
     });
-    if !has_text && image.words.is_empty() && image.inits == 0 && image.tls.is_empty() && !has_extra_lib {
+    if !has_text
+        && image.words.is_empty()
+        && image.inits == 0
+        && image.tls.is_empty()
+        && !has_extra_lib
+    {
         if inits.is_empty() {
             return Ok(None);
         }
@@ -1388,22 +1762,35 @@ pub(crate) fn layout_native_module_crates<'s>(
             inits,
         }));
     }
-    referenced_exports(&linked, image, inits)
-        .map(Some)
-        .map_err(|(name, why)| std::fmt::format(core::format_args!("resolving native export symbol {name}: {why:?}")).as_str().to_owned())
+    referenced_exports(&linked, image, inits).map(Some).map_err(|(name, why)| {
+        std::fmt::format(core::format_args!("resolving native export symbol {name}: {why:?}"))
+            .as_str()
+            .to_owned()
+    })
 }
 
 /// The link table of the crate whose `CrateScope` record `scope` names: that record's `links`
 /// section, in place.
-fn table_of<'m, 'w>(store: &mut dyn Store<'m>, scope: &Input, package: &str, ask: &NativeAsk<'w>) -> Result<&'m [u8], NativeError<'w>> {
+fn table_of<'m, 'w>(
+    store: &mut dyn Store<'m>,
+    scope: &Input,
+    package: &str,
+    ask: &NativeAsk<'w>,
+) -> Result<&'m [u8], NativeError<'w>> {
     let payload = native_image::payload_in_place(store, scope).map_err(NativeError::Store)?;
     // A crate refused before its names were resolved files no sections.
     if payload.is_empty() {
-        return Err(NativeError::NoTable { package: held(package, ask), why: "it holds no sections (its names were not resolved)" });
+        return Err(NativeError::NoTable {
+            package: held(package, ask),
+            why: "it holds no sections (its names were not resolved)",
+        });
     }
     match crate::names::sections::sections(payload) {
         Ok(sections) => Ok(sections.links),
-        Err(_) => Err(NativeError::NoTable { package: held(package, ask), why: "its payload does not open as a `CrateScope` payload (names/sections.rs `sections`)" }),
+        Err(_) => Err(NativeError::NoTable {
+            package: held(package, ask),
+            why: "its payload does not open as a `CrateScope` payload (names/sections.rs `sections`)",
+        }),
     }
 }
 
@@ -1421,10 +1808,14 @@ pub(crate) fn image_in<'w>(
     ask: &NativeAsk<'w>,
     inputs: &NativeInputs,
 ) -> Result<Image, NativeError<'w>> {
-    image_in_with_payload(store, crates, platform, sdk, ask, false, true, inputs).map(|(image, _)| image)
+    image_in_with_payload(store, crates, platform, sdk, ask, false, true, inputs)
+        .map(|(image, _)| image)
 }
 
-#[expect(clippy::too_many_arguments, reason = "each is one input of the image or of its key, named at the call")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is one input of the image or of its key, named at the call"
+)]
 fn image_in_with_payload<'m, 'w>(
     store: &mut dyn ImageStore<'m>,
     crates: &[CrateIn<'_>],
@@ -1450,7 +1841,9 @@ fn image_in_with_payload<'m, 'w>(
             }
             Lookup::Miss(key)
         }
-        None => Lookup::Pending(sdk.ok_or_else(|| NativeError::Sdk { words: "none was handed to the image (engine_native.rs `image_in`)" })?),
+        None => Lookup::Pending(sdk.ok_or_else(|| NativeError::Sdk {
+            words: "none was handed to the image (engine_native.rs `image_in`)",
+        })?),
     };
     let sdk = match &lookup {
         Lookup::Miss(_) => None,
@@ -1462,18 +1855,33 @@ fn image_in_with_payload<'m, 'w>(
     };
     for c in crates.iter() {
         match native_links::open_table(c.table) {
-            Ok(Table::Links(links)) => { tables.push(links); },
-            Ok(Table::Refused(words)) => return Err(NativeError::TableRefused { package: held(c.package, ask), words: held(words, ask) }),
+            Ok(Table::Links(links)) => {
+                tables.push(links);
+            }
+            Ok(Table::Refused(words)) => {
+                return Err(NativeError::TableRefused {
+                    package: held(c.package, ask),
+                    words: held(words, ask),
+                });
+            }
             Err(why) => return Err(NativeError::TableForm { package: held(c.package, ask), why }),
         }
         match c.script {
-            None => { outputs.push(None); },
+            None => {
+                outputs.push(None);
+            }
             Some(script) => match native_image::script_outputs(script.payload, ask.home_root) {
                 Ok((opened, area)) => {
                     let area = inputs.files.push_get(Box::new(area));
                     outputs.push(Some((script.out, opened.with_area(area))));
                 }
-                Err(why) => return Err(NativeError::Script { package: held(c.package, ask), script: script.name, why }),
+                Err(why) => {
+                    return Err(NativeError::Script {
+                        package: held(c.package, ask),
+                        script: script.name,
+                        why,
+                    });
+                }
             },
         }
     }
@@ -1486,7 +1894,12 @@ fn image_in_with_payload<'m, 'w>(
     };
     let resolved = match native_links::program_libraries(&linked, platform, &ask.producer) {
         Ok(asked) => stubs_read(&asked, sdk, ask, inputs)?,
-        Err(error) => return Err(NativeError::Link { what: "the program's libraries", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
+        Err(error) => {
+            return Err(NativeError::Link {
+                what: "the program's libraries",
+                words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask),
+            });
+        }
     };
     let key = match lookup {
         Lookup::Miss(key) => key,
@@ -1503,11 +1916,27 @@ fn image_in_with_payload<'m, 'w>(
     let installs = resolved.installs;
     let out = match native_links::program_key(&linked, &installs, platform, &ask.producer) {
         Ok(out) => out,
-        Err(error) => return Err(NativeError::Link { what: "the program's native key", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) }),
+        Err(error) => {
+            return Err(NativeError::Link {
+                what: "the program's native key",
+                words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask),
+            });
+        }
     };
     let mut image = CapVec::new();
-    if let Err(error) = native_links::program_image(&linked, &installs, platform, &ask.producer, foldhash::fast::FixedState::default(), &mut image, &inputs.symbols) {
-        return Err(NativeError::Link { what: "the program's native image", words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask) });
+    if let Err(error) = native_links::program_image(
+        &linked,
+        &installs,
+        platform,
+        &ask.producer,
+        foldhash::fast::FixedState::default(),
+        &mut image,
+        &inputs.symbols,
+    ) {
+        return Err(NativeError::Link {
+            what: "the program's native image",
+            words: held(std::fmt::format(core::format_args!("{error:?}")).as_str(), ask),
+        });
     }
     // What it read, in link order: each native-contributing crate's table (by its digest) and
     // its script's run. Pure-Rust crates with empty link tables and no build script are omitted
@@ -1523,11 +1952,22 @@ fn image_in_with_payload<'m, 'w>(
         }
         reads
     };
-    let encoded = crate::store::record_codec::encode_selective_in(image.as_slice(), NATIVE_IMAGE_MAX_BYTES)
-        .map_err(|why| NativeError::Link { what: "compressing the program's native image", words: held(std::fmt::format(core::format_args!("{why}")).as_str(), ask) })?;
+    let encoded =
+        crate::store::record_codec::encode_selective_in(image.as_slice(), NATIVE_IMAGE_MAX_BYTES)
+            .map_err(|why| NativeError::Link {
+            what: "compressing the program's native image",
+            words: held(std::fmt::format(core::format_args!("{why}")).as_str(), ask),
+        })?;
     let stored_payload = encoded.as_slice();
-    let head = blaze_drive::record::write_plain_head(record_name, key.0, out, &reads, stored_payload.len());
-    let head = head.try_as_slice().map_err(|error| NativeError::Store(CliError::RecordEncode(error)))?;
+    let head = blaze_drive::record::write_plain_head(
+        record_name,
+        key.0,
+        out,
+        &reads,
+        stored_payload.len(),
+    );
+    let head =
+        head.try_as_slice().map_err(|error| NativeError::Store(CliError::RecordEncode(error)))?;
     store.put_parts(key, &[head, stored_payload]).map_err(NativeError::Store)?;
     let bytes = image.len();
     let payload = need_payload.then_some(Cow::Owned(image));
@@ -1544,20 +1984,36 @@ fn cached_image<'m, 'w>(
     if let Some(bytes) = store.get(key).map_err(NativeError::Store)? {
         let view = match blaze_drive::record::open(bytes) {
             Ok(Stored::Whole(view)) => view,
-            Ok(Stored::Shape(_)) => return Err(NativeError::Damaged { key, why: "a shape record, which holds no image" }),
-            Err(_) => return Err(NativeError::Damaged { key, why: "bytes that are no drive record" }),
+            Ok(Stored::Shape(_)) => {
+                return Err(NativeError::Damaged {
+                    key,
+                    why: "a shape record, which holds no image",
+                });
+            }
+            Err(_) => {
+                return Err(NativeError::Damaged { key, why: "bytes that are no drive record" });
+            }
         };
         if view.name != record_name || view.source != key.0 {
-            return Err(NativeError::Damaged { key, why: "the record of another native image or of other inputs" });
+            return Err(NativeError::Damaged {
+                key,
+                why: "the record of another native image or of other inputs",
+            });
         }
         if view.payload.is_empty() {
-            return Err(NativeError::Damaged { key, why: "an empty image (a program with no C input still has one)" });
+            return Err(NativeError::Damaged {
+                key,
+                why: "an empty image (a program with no C input still has one)",
+            });
         }
         if need_payload || validate_payload {
             let decoded = decode_image_payload(key, view.payload)?;
             let len = decoded.as_slice().len();
             if len == 0 {
-                return Err(NativeError::Damaged { key, why: "an empty image (a program with no C input still has one)" });
+                return Err(NativeError::Damaged {
+                    key,
+                    why: "an empty image (a program with no C input still has one)",
+                });
             }
             let payload = if need_payload {
                 Some(match decoded {
@@ -1584,33 +2040,58 @@ struct ResolvedStubs<'s> {
 /// Each library `asked` names by an SDK stub (macOS), linked as its stub states: the stub read
 /// from the SDK's folder and retained while the link reads its install name.
 /// Linux asks for none. A stub missing or unread is refused by name ([`NativeError::Stub`]).
-fn stubs_read<'s, 'w>(asked: &[Asked<'s>], sdk: Option<blaze_apple_sdk::Sdk<'_>>, ask: &NativeAsk<'w>, inputs: &'s NativeInputs) -> Result<ResolvedStubs<'s>, NativeError<'w>> {
-    let mut entries = {  std::vec::Vec::with_capacity(asked.len()) };
+fn stubs_read<'s, 'w>(
+    asked: &[Asked<'s>],
+    sdk: Option<blaze_apple_sdk::Sdk<'_>>,
+    ask: &NativeAsk<'w>,
+    inputs: &'s NativeInputs,
+) -> Result<ResolvedStubs<'s>, NativeError<'w>> {
+    let mut entries = { std::vec::Vec::with_capacity(asked.len()) };
     let mut installs = Vec::with_capacity(asked.len());
     for one in asked {
         let Source::Stub(at) = one.source else { continue };
-        let Some(sdk) = sdk else { return Err(NativeError::Sdk { words: "none was handed to the image (engine_native.rs `stubs_read`)" }) };
+        let Some(sdk) = sdk else {
+            return Err(NativeError::Sdk {
+                words: "none was handed to the image (engine_native.rs `stubs_read`)",
+            });
+        };
         let library = at.library();
         let refused = |why: StubWhy<'w>| {
             let named = match library.kind {
                 LibraryKind::Dylib => std::fmt::format(core::format_args!("`-l{}`", library.name)),
-                LibraryKind::Framework => std::fmt::format(core::format_args!("`-framework {}`", library.name)),
+                LibraryKind::Framework => {
+                    std::fmt::format(core::format_args!("`-framework {}`", library.name))
+                }
             };
-            let path = std::fmt::format(core::format_args!("{}/{at}", sdk.folder().trim_end_matches('/')));
-            NativeError::Stub { package: held(one.package, ask), library: held(named.as_str(), ask), path: held(path.as_str(), ask), why }
+            let path =
+                std::fmt::format(core::format_args!("{}/{at}", sdk.folder().trim_end_matches('/')));
+            NativeError::Stub {
+                package: held(one.package, ask),
+                library: held(named.as_str(), ask),
+                path: held(path.as_str(), ask),
+                why,
+            }
         };
         let unread = |words: &str| refused(StubWhy::Unread { words: held(words, ask) });
         let file_name = std::fmt::format(core::format_args!("{}", at.file()));
-        let bytes = match std::fs::read(std::path::Path::new(sdk.folder()).join(at.folder()).join(file_name.as_str())) {
+        let bytes = match std::fs::read(
+            std::path::Path::new(sdk.folder()).join(at.folder()).join(file_name.as_str()),
+        ) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(refused(StubWhy::Missing)),
-            Err(error) => return Err(unread(std::fmt::format(core::format_args!("{error}")).as_str())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(refused(StubWhy::Missing));
+            }
+            Err(error) => {
+                return Err(unread(std::fmt::format(core::format_args!("{error}")).as_str()));
+            }
         };
         let bytes = inputs.stubs.push_get(bytes);
         installs.push(at.linked(bytes).map_err(|why| refused(StubWhy::Form(why)))?);
         let mut entry = blaze_ids::Hasher::new("blaze-cli Darwin SDK relative stub and content 1");
         entry.part(at.folder().as_bytes()).part(file_name.as_str().as_bytes()).part(bytes);
-        {  entries.push(entry.finish()); }
+        {
+            entries.push(entry.finish());
+        }
     }
     // program_libraries deduplicates by kind and name. Sort only the fixed-width hashes,
     // preserving the link order of the borrowed install names.
@@ -1637,10 +2118,11 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        CliError, ContentId, CrateIn, ElfNativeRead, Image, ImageStore, ImageTarget, NativeInputs, NativeReplies,
-        Key, Kind, NATIVE_IMAGE_MAX_BYTES, Name, Native, NativeAsk, NativeError, Platform,
-        ProducerId, ScriptIn, Stored, StubFreePlatform, StubWhy, Table, decode_image_payload,
-        elf_holds_native, image_in, image_key, macho_exports_pure_symbol, native_links,
+        CliError, ContentId, CrateIn, ElfNativeRead, Image, ImageStore, ImageTarget, Key, Kind,
+        NATIVE_IMAGE_MAX_BYTES, Name, Native, NativeAsk, NativeError, NativeInputs, NativeReplies,
+        Platform, ProducerId, ScriptIn, Stored, StubFreePlatform, StubWhy, Table,
+        decode_image_payload, elf_holds_native, image_in, image_key, macho_exports_pure_symbol,
+        native_links,
     };
 
     /// The store of one home: records by key, each put once (equal bytes again are the same
@@ -1672,7 +2154,11 @@ mod tests {
     impl Model {
         /// The raw stored payload bytes inside the `Whole` record at `key` (may be `BZR1`-compressed).
         fn raw_payload(&self, key: Key) -> &'static [u8] {
-            let (_, bytes) = self.held.iter().find(|(at, _)| *at == key).unwrap_or_else(|| panic!("no record at {key:?}"));
+            let (_, bytes) = self
+                .held
+                .iter()
+                .find(|(at, _)| *at == key)
+                .unwrap_or_else(|| panic!("no record at {key:?}"));
             match blaze_drive::record::open(bytes) {
                 Ok(Stored::Whole(view)) => view.payload,
                 Ok(Stored::Shape(_)) => panic!("expected a whole record at {key:?}, got a shape"),
@@ -1687,7 +2173,9 @@ mod tests {
                 .unwrap_or_else(|why| panic!("the record at {key:?} failed BZR1 decode: {why}"))
             {
                 crate::store::record_codec::Decoded::Borrowed(bytes) => bytes,
-                crate::store::record_codec::Decoded::Owned(bytes) => leak(bytes.as_slice().to_vec()),
+                crate::store::record_codec::Decoded::Owned(bytes) => {
+                    leak(bytes.as_slice().to_vec())
+                }
             }
         }
     }
@@ -1714,7 +2202,8 @@ mod tests {
     /// A `Script` payload (scripts.rs `payload_parts`: the run's kind, then its outputs record)
     /// of a script that printed `printed`.
     fn script_payload(printed: &[u8]) -> std::vec::Vec<u8> {
-        let outputs = Outputs::read(printed, "/out", OutputLimits::DEFAULT).expect("the script's lines read");
+        let outputs =
+            Outputs::read(printed, "/out", OutputLimits::DEFAULT).expect("the script's lines read");
         let mut record = Vec::new();
         outputs.encode_into(&mut record);
         let mut payload = std::vec![crate::scripts::RanAs::Native.wire_byte()];
@@ -1727,7 +2216,11 @@ mod tests {
     }
 
     fn script(n: u8, payload: &'static [u8]) -> ScriptIn<'static> {
-        ScriptIn { name: Name::new(Kind::Script, ContentId([n; 32])), out: ContentId::of("engine_native tests script out", payload), payload }
+        ScriptIn {
+            name: Name::new(Kind::Script, ContentId([n; 32])),
+            out: ContentId::of("engine_native tests script out", payload),
+            payload,
+        }
     }
 
     fn leak(bytes: std::vec::Vec<u8>) -> &'static [u8] {
@@ -1745,7 +2238,9 @@ mod tests {
 
     /// A text stub of the SDK's form (tbd v4, as the macOS 27.2 SDK's), naming `install`.
     fn stub(install: &str) -> std::string::String {
-        std::format!("--- !tapi-tbd\ntbd-version:     4\ntargets:         [ x86_64-macos, arm64e-macos ]\ninstall-name:    '{install}'\nexports:\n  - targets: [ x86_64-macos, arm64e-macos ]\n    symbols: [ _f ]\n...\n")
+        std::format!(
+            "--- !tapi-tbd\ntbd-version:     4\ntargets:         [ x86_64-macos, arm64e-macos ]\ninstall-name:    '{install}'\nexports:\n  - targets: [ x86_64-macos, arm64e-macos ]\n    symbols: [ _f ]\n...\n"
+        )
     }
 
     /// The fake SDK at `/sdk`: `libc.tbd` (libSystem's), `libz.tbd`, Foundation under
@@ -1753,8 +2248,14 @@ mod tests {
     const SDK_STUBS: &[(&str, &str)] = &[
         ("sdk/usr/lib/libc.tbd", "/usr/lib/libSystem.B.dylib"),
         ("sdk/usr/lib/libz.tbd", "/usr/lib/libz.1.dylib"),
-        ("sdk/System/Library/Frameworks/Foundation.framework/Foundation.tbd", "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"),
-        ("sdk/System/Library/Frameworks/IOKit.framework/IOKit.tbd", "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"),
+        (
+            "sdk/System/Library/Frameworks/Foundation.framework/Foundation.tbd",
+            "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+        ),
+        (
+            "sdk/System/Library/Frameworks/IOKit.framework/IOKit.tbd",
+            "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+        ),
     ];
 
     fn put(root: &Path, path: &str, text: &str) {
@@ -1765,10 +2266,16 @@ mod tests {
 
     /// The SDK at `folder` whose settings name a version and whose build file names `build`, as
     /// the edge resolves one.
-    fn sdk_at(folder: &'static str, settings: &'static str, build: &'static str) -> blaze_apple_sdk::Sdk<'static> {
+    fn sdk_at(
+        folder: &'static str,
+        settings: &'static str,
+        build: &'static str,
+    ) -> blaze_apple_sdk::Sdk<'static> {
         blaze_apple_sdk::resolve(
             Some(folder),
-            || -> Result<&'static str, blaze_apple_sdk::XcrunFailed<'static>> { panic!("SDKROOT is set") },
+            || -> Result<&'static str, blaze_apple_sdk::XcrunFailed<'static>> {
+                panic!("SDKROOT is set")
+            },
             |_| -> Result<&'static str, blaze_apple_sdk::Unread<'static>> { Ok(settings) },
             |_| -> Result<&'static str, blaze_apple_sdk::Unread<'static>> { Ok(build) },
         )
@@ -1782,7 +2289,9 @@ mod tests {
         for (path, install) in SDK_STUBS {
             put(root.path(), path, &stub(install));
         }
-        let folder: &'static str = std::boxed::Box::leak(root.path().join("sdk").to_str().expect("UTF-8 SDK path").to_owned().into_boxed_str());
+        let folder: &'static str = std::boxed::Box::leak(
+            root.path().join("sdk").to_str().expect("UTF-8 SDK path").to_owned().into_boxed_str(),
+        );
         Fixture {
             root,
             replies: NativeReplies::default(),
@@ -1796,7 +2305,11 @@ mod tests {
         }
     }
 
-    fn try_image<'f>(f: &'f Fixture, store: &mut Model, crates: &[CrateIn<'_>]) -> Result<Image, NativeError<'f>> {
+    fn try_image<'f>(
+        f: &'f Fixture,
+        store: &mut Model,
+        crates: &[CrateIn<'_>],
+    ) -> Result<Image, NativeError<'f>> {
         let ask = NativeAsk {
             sdk_tree: std::sync::OnceLock::new(),
             producer: f.producer,
@@ -1824,7 +2337,9 @@ mod tests {
     fn the_fixture_tables_open() {
         let bytes = table(&["z"]);
         match native_links::open_table(&bytes) {
-            Ok(Table::Links(links)) => assert_eq!(links.decls.iter().map(|d| d.name).collect::<std::vec::Vec<_>>(), ["z"]),
+            Ok(Table::Links(links)) => {
+                assert_eq!(links.decls.iter().map(|d| d.name).collect::<std::vec::Vec<_>>(), ["z"])
+            }
             Ok(Table::Refused(why)) => panic!("the fixture's links were refused: {why}"),
             Err(error) => panic!("cannot open the fixture's table: {error:?}"),
         }
@@ -1845,12 +2360,23 @@ mod tests {
         let first = image(&f, &mut store, &crates);
         assert!(first.made && store.puts == 1, "the first start makes the image: {first:?}");
         assert!(first.bytes > 0, "no empty case: the image is written");
-        assert!(!contains(store.image(first.key), b"libz"), "a program with no C input links no libz");
+        assert!(
+            !contains(store.image(first.key), b"libz"),
+            "a program with no C input links no libz"
+        );
         let again = image(&f, &mut store, &crates);
-        assert_eq!((again.key, again.made, store.puts), (first.key, false, 1), "the repeat is a hit: 0 made");
-        let with_z = [CrateIn { package: "app", links: links(1), table: leak(table(&["z"])), script: None }];
+        assert_eq!(
+            (again.key, again.made, store.puts),
+            (first.key, false, 1),
+            "the repeat is a hit: 0 made"
+        );
+        let with_z =
+            [CrateIn { package: "app", links: links(1), table: leak(table(&["z"])), script: None }];
         let moved = image(&f, &mut store, &with_z);
-        assert!(moved.made && moved.key != first.key, "control: a table that moved is another key, made");
+        assert!(
+            moved.made && moved.key != first.key,
+            "control: a table that moved is another key, made"
+        );
         std::println!("engine_native: no C input: made 1 then 0, {} bytes", first.bytes);
     }
 
@@ -1863,14 +2389,22 @@ mod tests {
     fn a_link_block_is_in_the_image() {
         let f = fixture(b"engine_native link block");
         let (app, zl) = (leak(table(&[])), leak(table(&["z"])));
-        let crates = [CrateIn { package: "app", links: links(1), table: app, script: None }, CrateIn { package: "zl", links: links(2), table: zl, script: None }];
+        let crates = [
+            CrateIn { package: "app", links: links(1), table: app, script: None },
+            CrateIn { package: "zl", links: links(2), table: zl, script: None },
+        ];
         let mut store = Model::default();
         let made = image(&f, &mut store, &crates);
         assert!(contains(store.image(made.key), b"libz"), "the image does not name libz");
         let (_, bytes) = store.held.iter().find(|(at, _)| *at == made.key).expect("the record");
-        let Ok(Stored::Whole(view)) = blaze_drive::record::open(bytes) else { panic!("no whole record") };
+        let Ok(Stored::Whole(view)) = blaze_drive::record::open(bytes) else {
+            panic!("no whole record")
+        };
         let reads: std::vec::Vec<(Name, ContentId)> = view.reads().collect();
-        assert!(reads.contains(&(links(2), native_links::table_digest(zl))), "the record's reads do not list `zl`'s table: {reads:?}");
+        assert!(
+            reads.contains(&(links(2), native_links::table_digest(zl))),
+            "the record's reads do not list `zl`'s table: {reads:?}"
+        );
         std::println!("engine_native: #[link(name = \"z\")] in a dependency: the image names libz");
     }
 
@@ -1885,14 +2419,27 @@ mod tests {
         let empty = leak(table(&[]));
         let linking = leak(script_payload(b"cargo::rustc-link-lib=z\n"));
         let cfg_only = leak(script_payload(b"cargo::rustc-cfg=has_z\n"));
-        let program = |run: ScriptIn<'static>| [CrateIn { package: "app", links: links(1), table: empty, script: None }, CrateIn { package: "zsys", links: links(2), table: empty, script: Some(run) }];
+        let program = |run: ScriptIn<'static>| {
+            [
+                CrateIn { package: "app", links: links(1), table: empty, script: None },
+                CrateIn { package: "zsys", links: links(2), table: empty, script: Some(run) },
+            ]
+        };
         let mut store = Model::default();
         let linked = image(&f, &mut store, &program(script(3, linking)));
-        assert!(contains(store.image(linked.key), b"libz"), "the script's link line is not in the image");
+        assert!(
+            contains(store.image(linked.key), b"libz"),
+            "the script's link line is not in the image"
+        );
         let plain = image(&f, &mut store, &program(script(3, cfg_only)));
         assert!(plain.made && plain.key != linked.key, "control: another run is another key");
-        assert!(!contains(store.image(plain.key), b"libz"), "control: a cfg-only script links no libz");
-        std::println!("engine_native: a build script's link line: the image names libz; a cfg-only script does not");
+        assert!(
+            !contains(store.image(plain.key), b"libz"),
+            "control: a cfg-only script links no libz"
+        );
+        std::println!(
+            "engine_native: a build script's link line: the image names libz; a cfg-only script does not"
+        );
     }
 
     /// RESTORE EQUALS FRESH (rule 26): the image made in two homes of the same inputs is the same
@@ -1905,15 +2452,25 @@ mod tests {
         let f = fixture(b"engine_native restore");
         let (app, zl) = (leak(table(&[])), leak(table(&["z"])));
         let run = script(3, leak(script_payload(b"cargo::rustc-link-lib=z\n")));
-        let crates = [CrateIn { package: "app", links: links(1), table: app, script: None }, CrateIn { package: "zl", links: links(2), table: zl, script: Some(run) }];
+        let crates = [
+            CrateIn { package: "app", links: links(1), table: app, script: None },
+            CrateIn { package: "zl", links: links(2), table: zl, script: Some(run) },
+        ];
         let (mut one, mut two) = (Model::default(), Model::default());
         let (a, b) = (image(&f, &mut one, &crates), image(&f, &mut two, &crates));
         assert_eq!(a.key, b.key, "two homes, two keys");
         assert_eq!(one.held[0].1, two.held[0].1, "two homes, two records");
         let hit = image(&f, &mut two, &crates);
-        assert!(!hit.made && hit.key == a.key && two.image(hit.key) == one.image(a.key), "the hit's image is not the fresh one");
+        assert!(
+            !hit.made && hit.key == a.key && two.image(hit.key) == one.image(a.key),
+            "the hit's image is not the fresh one"
+        );
         let other = fixture(b"engine_native restore: another producer");
-        assert_ne!(image(&other, &mut one, &crates).key, a.key, "control: the producer is not in the key");
+        assert_ne!(
+            image(&other, &mut one, &crates).key,
+            a.key,
+            "control: the producer is not in the key"
+        );
         std::println!("engine_native: two homes, one key, equal bytes ({})", a.bytes);
     }
 
@@ -1922,7 +2479,8 @@ mod tests {
     #[test]
     fn a_damaged_record_is_refused_by_its_key() {
         let f = fixture(b"engine_native damaged");
-        let crates = [CrateIn { package: "app", links: links(1), table: leak(table(&[])), script: None }];
+        let crates =
+            [CrateIn { package: "app", links: links(1), table: leak(table(&[])), script: None }];
         let key = image(&f, &mut Model::default(), &crates).key;
         let mut store = Model::default();
         store.held.push((key, &b"not a record"[..]));
@@ -1939,7 +2497,15 @@ mod tests {
     /// `printed`.
     fn over_script(printed: &[u8]) -> [CrateIn<'static>; 2] {
         let empty = leak(table(&[]));
-        [CrateIn { package: "app", links: links(1), table: empty, script: None }, CrateIn { package: "ksys", links: links(2), table: empty, script: Some(script(3, leak(script_payload(printed)))) }]
+        [
+            CrateIn { package: "app", links: links(1), table: empty, script: None },
+            CrateIn {
+                package: "ksys",
+                links: links(2),
+                table: empty,
+                script: Some(script(3, leak(script_payload(printed)))),
+            },
+        ]
     }
 
     /// macOS: each framework's load command names the install name its SDK stub states, read from
@@ -1955,16 +2521,38 @@ mod tests {
         let mut store = Model::default();
         let made = image(&f, &mut store, &over_script(b"cargo::rustc-link-lib=framework=Foundation\ncargo::rustc-link-lib=framework=IOKit\n"));
         let bytes = store.image(made.key);
-        assert!(contains(bytes, b"/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"), "Foundation's stub's install name is not in the image");
-        assert!(contains(bytes, b"/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"), "IOKit's stub's install name is not in the image");
+        assert!(
+            contains(
+                bytes,
+                b"/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"
+            ),
+            "Foundation's stub's install name is not in the image"
+        );
+        assert!(
+            contains(bytes, b"/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"),
+            "IOKit's stub's install name is not in the image"
+        );
         let mut empty = Model::default();
-        let refused = try_image(&f, &mut empty, &over_script(b"cargo::rustc-link-lib=framework=Kernel\n"));
+        let refused =
+            try_image(&f, &mut empty, &over_script(b"cargo::rustc-link-lib=framework=Kernel\n"));
         let words = match refused {
-            Err(error @ NativeError::Stub { package: "ksys", library: "`-framework Kernel`", path: "/sdk/System/Library/Frameworks/Kernel.framework/Kernel.tbd", why: StubWhy::Missing }) => std::format!("{error}"),
-            other => panic!("a framework with no stub was not refused by name: {:?}", other.map(|image| image.key)),
+            Err(
+                error @ NativeError::Stub {
+                    package: "ksys",
+                    library: "`-framework Kernel`",
+                    path: "/sdk/System/Library/Frameworks/Kernel.framework/Kernel.tbd",
+                    why: StubWhy::Missing,
+                },
+            ) => std::format!("{error}"),
+            other => panic!(
+                "a framework with no stub was not refused by name: {:?}",
+                other.map(|image| image.key)
+            ),
         };
         assert_eq!(empty.puts, 0, "nothing was put for a refused image");
-        std::println!("engine_native: Foundation is Versions/C and IOKit Versions/A, read from the SDK; Kernel refused: {words}");
+        std::println!(
+            "engine_native: Foundation is Versions/C and IOKit Versions/A, read from the SDK; Kernel refused: {words}"
+        );
     }
 
     #[test]
@@ -1976,8 +2564,13 @@ mod tests {
         let id = sdk_at("/sdk", settings, BUILD_26B118).identity();
         let files = ["usr/include/z.h", "usr/lib/libz.tbd", "usr/lib/libz.a"];
         let key = |folder: &std::path::Path| {
-            let tree = crate::sdk::darwin_tree_digest(folder.to_str().expect("SDK path")).expect("complete SDK");
-            image_key(ImageTarget::Darwin { sdk: id, tree, stubs: ContentId([42; 32]) }, &producer, &[])
+            let tree = crate::sdk::darwin_tree_digest(folder.to_str().expect("SDK path"))
+                .expect("complete SDK");
+            image_key(
+                ImageTarget::Darwin { sdk: id, tree, stubs: ContentId([42; 32]) },
+                &producer,
+                &[],
+            )
         };
         let first = base.path().join("first");
         let second = base.path().join("second");
@@ -2005,7 +2598,8 @@ mod tests {
     fn darwin_requires_resolved_stub_contents_even_on_a_cache_hit() {
         assert!(StubFreePlatform::of(Platform::MacosArm64).is_none());
         let f = fixture(b"Darwin stub contents");
-        let crates = over_script(b"cargo::rustc-link-lib=z\ncargo::rustc-link-lib=framework=Foundation\n");
+        let crates =
+            over_script(b"cargo::rustc-link-lib=z\ncargo::rustc-link-lib=framework=Foundation\n");
         let mut store = Model::default();
         let first = image(&f, &mut store, &crates);
 
@@ -2030,11 +2624,15 @@ mod tests {
 
         let gets = store.gets;
         put(f.root.path(), SDK_STUBS[1].0, "malformed");
-        let Err(error) = try_image(&f, &mut store, &crates) else { panic!("accepted malformed stub") };
+        let Err(error) = try_image(&f, &mut store, &crates) else {
+            panic!("accepted malformed stub")
+        };
         assert!(matches!(&error, NativeError::Stub { why: StubWhy::Form(_), .. }), "{error}");
         drop(error);
         std::fs::remove_file(f.root.path().join(SDK_STUBS[1].0)).expect("remove libz stub");
-        let Err(error) = try_image(&f, &mut store, &crates) else { panic!("accepted missing stub") };
+        let Err(error) = try_image(&f, &mut store, &crates) else {
+            panic!("accepted missing stub")
+        };
         assert!(matches!(&error, NativeError::Stub { why: StubWhy::Missing, .. }), "{error}");
         drop(error);
         assert_eq!(store.gets, gets, "a bad stub must fail before lookup");
@@ -2051,10 +2649,13 @@ mod tests {
     #[test]
     fn a_stubs_install_name_moves_the_images_key() {
         let f = fixture(b"engine_native stub control");
-        let crates = [CrateIn { package: "app", links: links(1), table: leak(table(&["z"])), script: None }];
+        let crates =
+            [CrateIn { package: "app", links: links(1), table: leak(table(&["z"])), script: None }];
         let out = |store: &Model, key: Key| {
             let (_, bytes) = store.held.iter().find(|(at, _)| *at == key).expect("the record");
-            let Ok(Stored::Whole(view)) = blaze_drive::record::open(bytes) else { panic!("no whole record") };
+            let Ok(Stored::Whole(view)) = blaze_drive::record::open(bytes) else {
+                panic!("no whole record")
+            };
             view.out
         };
         let mut one = Model::default();
@@ -2063,24 +2664,56 @@ mod tests {
         put(f.root.path(), "sdk/usr/lib/libz.tbd", &stub("/usr/lib/libz.2.dylib"));
         let mut two = Model::default();
         let second = image(&f, &mut two, &crates);
-        assert_ne!(out(&one, first.key), out(&two, second.key), "the image's own key does not hold the stub's install name");
-        assert!(contains(two.image(second.key), b"/usr/lib/libz.2.dylib"), "the image does not name the stub's install name");
+        assert_ne!(
+            out(&one, first.key),
+            out(&two, second.key),
+            "the image's own key does not hold the stub's install name"
+        );
+        assert!(
+            contains(two.image(second.key), b"/usr/lib/libz.2.dylib"),
+            "the image does not name the stub's install name"
+        );
         put(f.root.path(), "sdk/usr/lib/libz.tbd", "not a stub");
         match try_image(&f, &mut Model::default(), &crates) {
-            Err(NativeError::Stub { package: "app", library: "`-lz`", why: StubWhy::Form(_), .. }) => {}
-            other => panic!("a stub of no form was not refused: {:?}", other.map(|image| image.key)),
+            Err(NativeError::Stub {
+                package: "app",
+                library: "`-lz`",
+                why: StubWhy::Form(_),
+                ..
+            }) => {}
+            other => {
+                panic!("a stub of no form was not refused: {:?}", other.map(|image| image.key))
+            }
         }
         let key = |sdk: blaze_apple_sdk::Sdk<'static>| {
-            let target = ImageTarget::Darwin { sdk: sdk.identity(), tree: ContentId([1; 32]), stubs: ContentId([42; 32]) };
+            let target = ImageTarget::Darwin {
+                sdk: sdk.identity(),
+                tree: ContentId([1; 32]),
+                stubs: ContentId([42; 32]),
+            };
             image_key(target, &f.producer, &crates)
         };
-        let tools = sdk_at("/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk", r#"{"Version":"27.2"}"#, BUILD_26B118);
-        let older = sdk_at("/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk", r#"{"Version":"26.5"}"#, "<key>ProductBuildVersion</key><string>25F70</string>");
-        let beta = sdk_at("/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk", r#"{"Version":"27.2"}"#, "<key>ProductBuildVersion</key><string>26B5044k</string>");
+        let tools = sdk_at(
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk",
+            r#"{"Version":"27.2"}"#,
+            BUILD_26B118,
+        );
+        let older = sdk_at(
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk",
+            r#"{"Version":"26.5"}"#,
+            "<key>ProductBuildVersion</key><string>25F70</string>",
+        );
+        let beta = sdk_at(
+            "/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk",
+            r#"{"Version":"27.2"}"#,
+            "<key>ProductBuildVersion</key><string>26B5044k</string>",
+        );
         assert_eq!(key(f.sdk), key(tools), "one SDK build in two folders keyed two images");
         assert_ne!(key(f.sdk), key(older), "two SDK versions keyed one image");
         assert_ne!(key(f.sdk), key(beta), "two builds of one SDK version keyed one image");
-        std::println!("engine_native: a stub's install name moves the image's own key; the SDK's version and build move its key, its folder does not");
+        std::println!(
+            "engine_native: a stub's install name moves the image's own key; the SDK's version and build move its key, its folder does not"
+        );
     }
 
     /// Linux ELF shared objects: `elf_holds_native` reports `false` for a bare
@@ -2110,20 +2743,32 @@ mod tests {
             &f.scratch,
         )
         .expect("bare linux image");
-        assert_eq!(elf_holds_native(store.image(bare.key)), Ok(false), "empty .text + libc.so.6/libm.so.6 alone holds no native code");
+        assert_eq!(
+            elf_holds_native(store.image(bare.key)),
+            Ok(false),
+            "empty .text + libc.so.6/libm.so.6 alone holds no native code"
+        );
         let mut damaged = store.image(bare.key).to_vec();
         for field in [40usize, 32] {
             damaged[field..field + 8].copy_from_slice(&u64::MAX.to_le_bytes());
             assert!(matches!(elf_holds_native(&damaged), Err(ElfNativeRead::Bounds(_))));
             damaged.copy_from_slice(store.image(bare.key));
         }
-        let phoff = usize::try_from(u64::from_le_bytes(damaged[32..40].try_into().expect("e_phoff"))).expect("offset");
+        let phoff =
+            usize::try_from(u64::from_le_bytes(damaged[32..40].try_into().expect("e_phoff")))
+                .expect("offset");
         let phnum = usize::from(u16::from_le_bytes(damaged[56..58].try_into().expect("e_phnum")));
-        let dynamic = damaged[phoff..].chunks_exact_mut(56).take(phnum)
-            .find(|header| header.starts_with(&2u32.to_le_bytes())).expect("PT_DYNAMIC");
+        let dynamic = damaged[phoff..]
+            .chunks_exact_mut(56)
+            .take(phnum)
+            .find(|header| header.starts_with(&2u32.to_le_bytes()))
+            .expect("PT_DYNAMIC");
         dynamic[8..16].copy_from_slice(&u64::MAX.to_le_bytes());
         assert!(blaze_native::descriptor::read(&damaged, Platform::LinuxArm64).is_ok());
-        assert!(matches!(elf_holds_native(&damaged), Err(ElfNativeRead::Bounds("PT_DYNAMIC" | "PT_DYNAMIC offset"))));
+        assert!(matches!(
+            elf_holds_native(&damaged),
+            Err(ElfNativeRead::Bounds("PT_DYNAMIC" | "PT_DYNAMIC offset"))
+        ));
         let linked_m = image_in(
             &mut store,
             &[CrateIn { package: "app", links: links(1), table: with_m, script: None }],
@@ -2133,7 +2778,11 @@ mod tests {
             &f.scratch,
         )
         .expect("linux image linking libm");
-        assert_eq!(elf_holds_native(store.image(linked_m.key)), Ok(false), "DT_NEEDED libm.so.6 is already provided by the launcher");
+        assert_eq!(
+            elf_holds_native(store.image(linked_m.key)),
+            Ok(false),
+            "DT_NEEDED libm.so.6 is already provided by the launcher"
+        );
         let linked_gcc_s = image_in(
             &mut store,
             &[CrateIn { package: "app", links: links(1), table: with_gcc_s, script: None }],
@@ -2143,7 +2792,11 @@ mod tests {
             &f.scratch,
         )
         .expect("linux image linking libgcc_s");
-        assert_eq!(elf_holds_native(store.image(linked_gcc_s.key)), Ok(true), "DT_NEEDED libgcc_s.so.1 holds native dependency");
+        assert_eq!(
+            elf_holds_native(store.image(linked_gcc_s.key)),
+            Ok(true),
+            "DT_NEEDED libgcc_s.so.1 holds native dependency"
+        );
 
         // Linux x86-64: distinct content key from arm64, EM_X86_64 (62) header, BNL2 descriptor readable.
         let bare_x64 = image_in(
@@ -2155,9 +2808,16 @@ mod tests {
             &f.scratch,
         )
         .expect("bare linux x86_64 image");
-        assert_ne!(bare_x64.key, bare.key, "LinuxX86_64 image key must be disjoint from LinuxArm64");
+        assert_ne!(
+            bare_x64.key, bare.key,
+            "LinuxX86_64 image key must be disjoint from LinuxArm64"
+        );
         let x64_bytes = store.image(bare_x64.key);
-        assert_eq!(u16::from_le_bytes([x64_bytes[18], x64_bytes[19]]), 62, "LinuxX86_64 native .so must stamp EM_X86_64");
+        assert_eq!(
+            u16::from_le_bytes([x64_bytes[18], x64_bytes[19]]),
+            62,
+            "LinuxX86_64 native .so must stamp EM_X86_64"
+        );
         assert_eq!(elf_holds_native(x64_bytes), Ok(false));
         assert!(blaze_native::descriptor::read(x64_bytes, Platform::LinuxX86_64).is_ok());
         let gcc_s_x64 = image_in(
@@ -2207,14 +2867,19 @@ mod tests {
                 file.extend_from_slice(&symoff.to_le_bytes());
                 file.extend_from_slice(&u32::try_from(exports.len()).expect("nsyms").to_le_bytes());
                 file.extend_from_slice(&stroff.to_le_bytes());
-                file.extend_from_slice(&u32::try_from(strtab.len()).expect("strsize").to_le_bytes());
+                file.extend_from_slice(
+                    &u32::try_from(strtab.len()).expect("strsize").to_le_bytes(),
+                );
                 file.extend_from_slice(&nlists);
                 file.extend_from_slice(&strtab);
             }
             file
         };
 
-        let safe = build_macho(&[b"___blaze_native_v1", b"_blst_p1_mult", b"_secp256k1_ecdsa_verify"], true);
+        let safe = build_macho(
+            &[b"___blaze_native_v1", b"_blst_p1_mult", b"_secp256k1_ecdsa_verify"],
+            true,
+        );
         assert!(!macho_exports_pure_symbol(&safe), "regular C library exports allow lazy loading");
 
         let overriding = build_macho(&[b"___blaze_native_v1", b"_malloc"], true);
@@ -2227,7 +2892,8 @@ mod tests {
     #[test]
     fn bnl2_record_compresses_large_images_with_bzr1_round_trips_and_rejects_corruption() {
         let f = fixture(b"engine_native bzr1 roundtrip");
-        let crates = [CrateIn { package: "app", links: links(1), table: leak(table(&["z"])), script: None }];
+        let crates =
+            [CrateIn { package: "app", links: links(1), table: leak(table(&["z"])), script: None }];
         let mut store = Model::default();
 
         // 1. Real Mach-O BNL2 image (>= 4 KiB) compresses into BZR1 envelope and round-trips byte-exact.
@@ -2256,7 +2922,9 @@ mod tests {
         // 2. Small (< 4 KiB) raw payload stays zero-copy (Decoded::Borrowed, not compressed).
         let mut small_raw = std::vec![0xcf, 0xfa, 0xed, 0xfe];
         small_raw.resize(1024, 0xab);
-        let enc_small = crate::store::record_codec::encode_selective_in(&small_raw, NATIVE_IMAGE_MAX_BYTES).expect("encode small");
+        let enc_small =
+            crate::store::record_codec::encode_selective_in(&small_raw, NATIVE_IMAGE_MAX_BYTES)
+                .expect("encode small");
         assert!(!enc_small.is_compressed(), "small payloads stay raw");
         let dec_small = decode_image_payload(made.key, enc_small.as_slice()).expect("decode small");
         assert!(!dec_small.was_compressed(), "raw payloads borrow zero-copy");
@@ -2264,14 +2932,18 @@ mod tests {
 
         // 3. Corrupted BZR1 envelope is refused loudly as NativeError::Damaged with 0 re-puts.
         let mut corrupted_store = Model::default();
-        let (_, whole_bytes) = store.held.iter().find(|(at, _)| *at == made.key).expect("stored record");
+        let (_, whole_bytes) =
+            store.held.iter().find(|(at, _)| *at == made.key).expect("stored record");
         let mut flipped = whole_bytes.to_vec();
         let last = flipped.len() - 1;
         flipped[last] ^= 0x01;
         corrupted_store.held.push((made.key, leak(flipped)));
         match try_image(&f, &mut corrupted_store, &crates) {
             Err(NativeError::Damaged { key, .. }) => assert_eq!(key, made.key),
-            other => panic!("corrupted BZR1 BNL2 record must be refused as Damaged, got {:?}", other.map(|img| img.key)),
+            other => panic!(
+                "corrupted BZR1 BNL2 record must be refused as Damaged, got {:?}",
+                other.map(|img| img.key)
+            ),
         }
         assert_eq!(corrupted_store.puts, 0, "must not overwrite corrupted record");
     }
@@ -2289,7 +2961,12 @@ mod tests {
         let run = script(3, leak(script_payload(b"cargo::rustc-link-lib=z\n")));
         let crates_a = [
             CrateIn { package: "bin_alpha@0.1.0", links: links(10), table: empty, script: None },
-            CrateIn { package: "pure_helper_a@0.1.0", links: links(11), table: empty, script: None },
+            CrateIn {
+                package: "pure_helper_a@0.1.0",
+                links: links(11),
+                table: empty,
+                script: None,
+            },
             CrateIn { package: "zsys@1.0.0", links: links(2), table: with_z, script: Some(run) },
         ];
         let crates_b = [
@@ -2302,14 +2979,24 @@ mod tests {
         let first = image(&f, &mut shared, &crates_a);
         assert!(first.made && shared.puts == 1);
         let second = image(&f, &mut shared, &crates_b);
-        assert_eq!((second.key, second.made, second.bytes, shared.puts), (first.key, false, first.bytes, 1));
+        assert_eq!(
+            (second.key, second.made, second.bytes, shared.puts),
+            (first.key, false, first.bytes, 1)
+        );
 
         // Fresh store rule 21/25: both programs emit byte-identical records (header + LC_ID_DYLIB + payload).
         let mut fresh_b = Model::default();
         let made_b = image(&f, &mut fresh_b, &crates_b);
         assert_eq!(made_b.key, first.key);
-        assert_eq!(shared.held[0].1, fresh_b.held[0].1, "records under one native key must be byte-equal");
-        assert_eq!(shared.image(first.key), fresh_b.image(made_b.key), "dylib bytes including LC_ID_DYLIB must be identical");
+        assert_eq!(
+            shared.held[0].1, fresh_b.held[0].1,
+            "records under one native key must be byte-equal"
+        );
+        assert_eq!(
+            shared.image(first.key),
+            fresh_b.image(made_b.key),
+            "dylib bytes including LC_ID_DYLIB must be identical"
+        );
 
         // CONTROL: a program crate that itself contributes a native link decl or build script moves the key.
         let crates_native_prog = [

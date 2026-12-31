@@ -26,8 +26,9 @@
 //! it) fails.
 
 use super::{
-    Arm, BinOp, BindAnn, BodyBuf, Edition, Expr, ExprId, FieldInit, Global, ItemKey, List, Mutbl, Name, PNode, Pat,
-    PatId, Scrut, Stmt, TestWorld, U32, g_drops, g_lit, match_world, scrut_value, variant_pat,
+    Arm, BinOp, BindAnn, BodyBuf, Edition, Expr, ExprId, FieldInit, Global, ItemKey, List, Mutbl,
+    Name, PNode, Pat, PatId, Scrut, Stmt, TestWorld, U32, g_drops, g_lit, match_world, scrut_value,
+    variant_pat,
 };
 
 /// `G { x: <value> }`.
@@ -49,7 +50,12 @@ fn let_g(b: &mut BodyBuf, name: &str, v: u128) -> Stmt {
 
 /// A mutable binding.
 fn bind_mut(b: &mut BodyBuf, name: &str) -> PatId {
-    b.pat(Pat::Bind { ann: BindAnn { by_ref: None, mutable: true }, name: Name::of(name), sub: None, ty: None })
+    b.pat(Pat::Bind {
+        ann: BindAnn { by_ref: None, mutable: true },
+        name: Name::of(name),
+        sub: None,
+        ty: None,
+    })
 }
 
 /// `A(<name>, _)` as a pattern.
@@ -87,7 +93,11 @@ fn place_scrutinee(taken: bool) -> Vec<i32> {
         b.field_inits.0.push(FieldInit { name: Name::of("failed"), expr: p5 });
         b.field_inits.0.push(FieldInit { name: Name::of("len"), expr: one });
     }
-    let s_init = b.e(Expr::Struct { path: s_path, fields: List { start, len: 2 }, base: blaze_typeck::StructBase::None });
+    let s_init = b.e(Expr::Struct {
+        path: s_path,
+        fields: List { start, len: 2 },
+        base: blaze_typeck::StructBase::None,
+    });
     let s = bind_mut(&mut b, "s");
     let s_l = b.local(s);
     let r_init = b.e(Expr::Ref { mutbl: Mutbl::Mut, operand: s_l });
@@ -227,7 +237,14 @@ fn while_let(stop: u128) -> Vec<i32> {
         b.set(brk, Expr::Break { value: None, target: lp });
     }
     let k = let_g(&mut b, "k", 9);
-    let root = b.block(&[Stmt::Let { pat: i, ty: None, init: Some(i_init), else_: None }, Stmt::Expr { expr: lp, semi: true }, k], None);
+    let root = b.block(
+        &[
+            Stmt::Let { pat: i, ty: None, init: Some(i_init), else_: None },
+            Stmt::Expr { expr: lp, semi: true },
+            k,
+        ],
+        None,
+    );
     g_drops(&w, &b, root, [g, n, e]).unwrap_or_else(|e| panic!("{e}"))
 }
 
@@ -359,7 +376,11 @@ fn assert_while_let_e2021(stop: u128, use_continue: bool, expected: &[i32], labe
     }
     let k = let_g(&mut b, "k", 9);
     let root = b.block(
-        &[Stmt::Let { pat: i, ty: None, init: Some(i_init), else_: None }, Stmt::Expr { expr: lp, semi: true }, k],
+        &[
+            Stmt::Let { pat: i, ty: None, init: Some(i_init), else_: None },
+            Stmt::Expr { expr: lp, semi: true },
+            k,
+        ],
         None,
     );
     let seen = g_drops(&w, &b, root, [g, n, e]).unwrap_or_else(|e| panic!("{e}"));
@@ -419,7 +440,11 @@ fn an_edition_2021_while_let_drops_borrowed_scrutinee_temp_on_miss() {
     let lp = b.while_(cond, &[Stmt::Expr { expr: inc, semi: true }]);
     let k = let_g(&mut b, "k", 9);
     let root = b.block(
-        &[Stmt::Let { pat: i, ty: None, init: Some(i_init), else_: None }, Stmt::Expr { expr: lp, semi: true }, k],
+        &[
+            Stmt::Let { pat: i, ty: None, init: Some(i_init), else_: None },
+            Stmt::Expr { expr: lp, semi: true },
+            k,
+        ],
         None,
     );
     let seen = g_drops(&w, &b, root, [g, n, e]).unwrap_or_else(|e| panic!("{e}"));

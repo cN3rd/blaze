@@ -74,12 +74,19 @@ struct Said {
 
 fn verdicts(wanted: &[&str], borrows: bool) -> Vec<Said> {
     let home = crate::must_ok(std::env::var("HOME"), "HOME");
-    let tc = crate::must_ok(Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))), "installed toolchain");
+    let tc = crate::must_ok(
+        Toolchain::open(&mut DirShelf::new(format!("{home}/{}", blaze_paths::home::TOOLCHAIN))),
+        "installed toolchain",
+    );
     let root = "/kinds/src/main.rs";
     let files = [(root.to_owned(), SOURCE.to_owned())];
     let user = UserCrate {
-        name: "kinds", dir: "/kinds/", root, files: &files,
-        edition: crate::must_ok(edition::PackageEdition::of_manifest("2021"), "Rust 2021"), panic: blaze_build::Panic::Unwind,
+        name: "kinds",
+        dir: "/kinds/",
+        root,
+        files: &files,
+        edition: crate::must_ok(edition::PackageEdition::of_manifest("2021"), "Rust 2021"),
+        panic: blaze_build::Panic::Unwind,
     };
     let inputs = crate::must_ok(Inputs::new(&user, &tc), "fixture crate");
     let crates = inputs.crates();
@@ -89,7 +96,12 @@ fn verdicts(wanted: &[&str], borrows: bool) -> Vec<Said> {
     let mut world = crate::must_ok(ProjectWorld::new(&names, &frame, &sources), "body checker");
     let mut out = Vec::new();
     for &name in wanted {
-        let key = crate::must_some(names.items(0).find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)), name);
+        let key = crate::must_some(
+            names
+                .items(0)
+                .find_map(|(key, _, _)| (names.item_text(key)?.name == Some(name)).then_some(key)),
+            name,
+        );
         let said = if borrows {
             let (v, b) = world.check_borrows(BodyRef::Free(key));
             Said {
@@ -98,7 +110,8 @@ fn verdicts(wanted: &[&str], borrows: bool) -> Vec<Said> {
                 codes: v.diagnostics.iter().map(|d| d.code).collect(),
                 texts: v.diagnostics.iter().map(|d| d.text.to_string()).collect(),
                 borrow_codes: b.findings.iter().map(|d| d.code).collect(),
-                stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none()) || b.refused.is_some(),
+                stopped: !(v.gaps.is_empty() && v.undecided.is_empty() && v.refused.is_none())
+                    || b.refused.is_some(),
             }
         } else {
             let v = world.check(BodyRef::Free(key));
@@ -112,7 +125,10 @@ fn verdicts(wanted: &[&str], borrows: bool) -> Vec<Said> {
             }
         };
         // The verdicts first, every one, before any assertion.
-        println!("{}: types clean {} codes {:?} borrow codes {:?} stopped {} {:?}", said.name, said.types_clean, said.codes, said.borrow_codes, said.stopped, said.texts);
+        println!(
+            "{}: types clean {} codes {:?} borrow codes {:?} stopped {} {:?}",
+            said.name, said.types_clean, said.codes, said.borrow_codes, said.stopped, said.texts
+        );
         out.push(said);
     }
     out
@@ -127,16 +143,32 @@ fn a_moving_closure_called_twice_is_a_use_after_move() {
     let rows = verdicts(&["call_twice", "call_twice_ref"], true);
     let twice = of(&rows, "call_twice");
     assert!(twice.types_clean && !twice.stopped, "TWIN `call_twice` types check: {twice:?}");
-    assert!(twice.borrow_codes.contains(&"E0382"), "TWIN `call_twice`: rustc reports E0382: {twice:?}");
+    assert!(
+        twice.borrow_codes.contains(&"E0382"),
+        "TWIN `call_twice`: rustc reports E0382: {twice:?}"
+    );
     let ok = of(&rows, "call_twice_ref");
-    assert!(ok.types_clean && !ok.stopped && !ok.borrow_codes.contains(&"E0382"), "`call_twice_ref`: an `Fn` called twice: {ok:?}");
+    assert!(
+        ok.types_clean && !ok.stopped && !ok.borrow_codes.contains(&"E0382"),
+        "`call_twice_ref`: an `Fn` called twice: {ok:?}"
+    );
 }
 
 #[test]
 fn the_kind_is_the_strongest_use_of_a_place() {
-    let rows = verdicts(&[
-        "need_fn_once", "need_fn_ref", "match_moves", "match_refs", "fru_moves", "fru_copies", "child_moves", "child_copies",
-    ], false);
+    let rows = verdicts(
+        &[
+            "need_fn_once",
+            "need_fn_ref",
+            "match_moves",
+            "match_refs",
+            "fru_moves",
+            "fru_copies",
+            "child_moves",
+            "child_copies",
+        ],
+        false,
+    );
     for n in ["need_fn_ref", "match_refs", "fru_copies", "child_copies"] {
         let s = of(&rows, n);
         assert!(s.types_clean && !s.stopped, "`{n}`: rustc accepts it (`Fn`): {s:?}");
@@ -145,6 +177,9 @@ fn the_kind_is_the_strongest_use_of_a_place() {
         let s = of(&rows, n);
         assert!(!s.stopped, "TWIN `{n}`: a gap where rustc decides E0525: {s:?}");
         assert_eq!(s.codes.len(), 1, "TWIN `{n}`: rustc reports one error (E0525): {s:?}");
-        assert!(s.texts[0].contains("Fn"), "TWIN `{n}`: the error names the `Fn` the closure is not: {s:?}");
+        assert!(
+            s.texts[0].contains("Fn"),
+            "TWIN `{n}`: the error names the `Fn` the closure is not: {s:?}"
+        );
     }
 }

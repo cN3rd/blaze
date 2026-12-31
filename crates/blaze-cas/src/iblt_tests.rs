@@ -85,8 +85,17 @@ fn iblt_exact_difference_and_symbol_overhead() {
             } else {
                 let delta = delta as usize;
                 assert!(symbols >= delta);
-                let max_ratio_percent = if delta < 100 { 250 } else if delta < 5_000 { 200 } else { 172 };
-                assert!(100 * symbols <= max_ratio_percent * delta, "delta {delta} needed {symbols} symbols");
+                let max_ratio_percent = if delta < 100 {
+                    250
+                } else if delta < 5_000 {
+                    200
+                } else {
+                    172
+                };
+                assert!(
+                    100 * symbols <= max_ratio_percent * delta,
+                    "delta {delta} needed {symbols} symbols"
+                );
             }
         }
     }
@@ -97,7 +106,11 @@ fn iblt_disjoint_and_both_one_sided_differences() {
     {
         let local = keys(0, 64, 1);
         let remote = keys(64, 64, 1);
-        for (a, b) in [(local.as_slice(), remote.as_slice()), (&[], remote.as_slice()), (local.as_slice(), &[])] {
+        for (a, b) in [
+            (local.as_slice(), remote.as_slice()),
+            (&[], remote.as_slice()),
+            (local.as_slice(), &[]),
+        ] {
             let diff = exchange(a, b, a.len() + b.len(), || 9);
             same_keys(&diff.local_only, a);
             same_keys(&diff.remote_only, b);
@@ -203,11 +216,7 @@ fn iblt_corrupt_symbol_and_truncated_stream_are_refused() {
 
 #[test]
 fn iblt_wire_exact_layout_and_sizing() {
-    let symbol = CodedSymbol {
-        count: -2,
-        key_sum: [0x5c; 32],
-        hash_sum: 0x1234_5678_aabb_ccdd,
-    };
+    let symbol = CodedSymbol { count: -2, key_sum: [0x5c; 32], hash_sum: 0x1234_5678_aabb_ccdd };
     let mut out = Vec::new();
     must_ok(encode_batch(&[symbol, CodedSymbol::default()], &mut out), "encode batch");
     assert_eq!(out.len(), must_ok(batch_len(2), "size batch"));
@@ -245,7 +254,9 @@ fn iblt_simulated_overlap_chunking_and_faults() {
             let mut remote = keys(0, overlap, salt);
             let remote_tail = keys(overlap + deleted, added, salt);
             remote.extend_from_slice(&remote_tail);
-            let diff = exchange(&local, &remote, (added + deleted) as usize, || tape.int_in(1..=16usize, "stream batch size"));
+            let diff = exchange(&local, &remote, (added + deleted) as usize, || {
+                tape.int_in(1..=16usize, "stream batch size")
+            });
             same_keys(&diff.local_only, &local[(overlap as usize)..]);
             same_keys(&diff.remote_only, &remote_tail);
 

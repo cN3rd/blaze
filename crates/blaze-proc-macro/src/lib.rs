@@ -118,7 +118,12 @@ pub(crate) trait ShareArc {
     fn share_arc(&self) -> Self;
 }
 #[cfg(feature = "runtime")]
-impl<T: ?Sized> ShareArc for std::sync::Arc<T> { #[inline] fn share_arc(&self) -> Self { std::sync::Arc::clone(self) } }
+impl<T: ?Sized> ShareArc for std::sync::Arc<T> {
+    #[inline]
+    fn share_arc(&self) -> Self {
+        std::sync::Arc::clone(self)
+    }
+}
 
 // With `runtime`: running a module (the bridge, the host, the hook, build scripts).
 #[cfg(feature = "runtime")]
@@ -176,21 +181,25 @@ fn assert_plant<E: core::fmt::Display>(
 ) {
     use blaze_sim::{Origin, Verdict};
     let verdict = blaze_sim::search(config, run);
-    assert!(matches!(&verdict, Verdict::Failed(failure)
+    assert!(
+        matches!(&verdict, Verdict::Failed(failure)
         if failure.failure.origin == Origin::Oracle && failure.failure.text.contains(expected)),
-        "unexpected verdict: {verdict:?}");
+        "unexpected verdict: {verdict:?}"
+    );
 }
 
 #[cfg(all(test, feature = "runtime"))]
 mod clang_shelf_tests;
 #[cfg(all(test, feature = "runtime"))]
 mod comptime_script_tests;
+#[cfg(feature = "runtime")]
+mod confinement;
 #[cfg(all(test, feature = "runtime"))]
 mod fact_pins_tests;
 #[cfg(all(test, feature = "runtime"))]
-mod native_setting_tests;
-#[cfg(all(test, feature = "runtime"))]
 mod native_setting_nm_tests;
+#[cfg(all(test, feature = "runtime"))]
+mod native_setting_tests;
 #[cfg(all(test, feature = "runtime"))]
 mod script_probes_tests;
 #[cfg(all(test, feature = "runtime"))]
@@ -199,5 +208,3 @@ mod script_tests;
 mod spawn_route_tests;
 #[cfg(all(test, feature = "runtime"))]
 mod tests;
-#[cfg(feature = "runtime")]
-mod confinement;

@@ -74,9 +74,7 @@ struct FuncWriter {
 
 impl FuncWriter {
     fn from_tables(view: View<'_>) -> Self {
-
-        let func =
-            view.tables().with_ops(&[], &[], &[], &[], &[], &[], &[], &[], &[]).to_func_in();
+        let func = view.tables().with_ops(&[], &[], &[], &[], &[], &[], &[], &[], &[]).to_func_in();
         Self { func }
     }
 
@@ -300,8 +298,7 @@ impl FuncWriter {
         for len in [self.func.ops.len(), self.func.block_starts.len(), self.func.extra.len()] {
             let _ = rule_int::<u32>(len)?;
         }
-        verify_in(self.func.view())
-            .map_err(|error| RuleError::Verify { pass, error })?;
+        verify_in(self.func.view()).map_err(|error| RuleError::Verify { pass, error })?;
         Ok(self.func)
     }
 }
@@ -834,7 +831,6 @@ fn promote_enum_slot_tags(
     cfg: &CfgAnalysis,
     limit: u32,
 ) -> Result<Option<(Func, u32)>, RuleError> {
-
     if limit == 0 || view.slots.is_empty() || !view.ops.contains(&Op::Load.to_byte()) {
         return Ok(None);
     }
@@ -845,8 +841,7 @@ fn promote_enum_slot_tags(
     let mut phi_count = 0;
     let mut inputs =
         guard_vec({ Vec::from_iter(core::iter::repeat_n([NONE_U32; MAX_TAG_PHIS], n)) });
-    let mut replacements =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(u8::MAX, view.len())) });
+    let mut replacements = guard_vec({ Vec::from_iter(core::iter::repeat_n(u8::MAX, view.len())) });
     let mut writes =
         guard_vec({ Vec::from_iter(core::iter::repeat_n((usize::MAX, None::<Value>), n)) });
     let mut dirty = guard_vec({ Vec::from_iter(core::iter::repeat_n(false, n)) });
@@ -963,8 +958,7 @@ fn promote_enum_slot_tags(
 
     let mut writer = FuncWriter::from_tables(view);
     let mut blocks = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n)) });
-    let mut values =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, view.len())) });
+    let mut values = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, view.len())) });
     let mut params = [NONE_U32; MAX_TAG_PHIS];
     let phis = phis.get(..phi_count).ok_or(RULE_BOUNDS)?;
     let mut val_fixups =
@@ -1169,7 +1163,6 @@ impl ColoredBranchLayer {
         slots: &[SlotTagHistory],
         fact_cap: usize,
     ) -> Result<Self, RuleError> {
-
         let n_blocks = view.blocks();
         let mut color_parent =
             guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) });
@@ -1338,8 +1331,7 @@ impl ColoredBranchLayer {
             *counts.get_mut(to_idx(blk)).ok_or(RULE_BOUNDS)? += 1;
         }
         let offsets = n_blocks.checked_add(1).ok_or(RULE_BOUNDS)?;
-        let mut block_start =
-            guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, offsets)) });
+        let mut block_start = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u32, offsets)) });
         let mut running = 0u32;
         for (start, &count) in block_start.iter_mut().zip(counts.iter()) {
             *start = running;
@@ -1347,14 +1339,12 @@ impl ColoredBranchLayer {
         }
         *block_start.last_mut().ok_or(RULE_BOUNDS)? = running;
 
-        let mut write_pos =
-            guard_vec({ Vec::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) });
+        let mut write_pos = guard_vec({ Vec::with_capacity(n_blocks.min(MAX_INITIAL_ROWS)) });
         for &start in block_start.iter().take(n_blocks) {
             write_pos.push(start);
         }
         let dummy = ColoredFact::EqVar { a: 0, b: 0 };
-        let mut facts =
-            guard_vec({ Vec::from_iter(core::iter::repeat_n(dummy, to_idx(running))) });
+        let mut facts = guard_vec({ Vec::from_iter(core::iter::repeat_n(dummy, to_idx(running))) });
         for &(blk, fact) in raw.as_slice() {
             let pos = write_pos.get_mut(to_idx(blk)).ok_or(RULE_BOUNDS)?;
             *facts.get_mut(to_idx(*pos)).ok_or(RULE_BOUNDS)? = fact;
@@ -1643,7 +1633,6 @@ fn collect_relational_facts<P: RulePlantPolicy>(
     colored: &ColoredBranchLayer,
     fact_cap: usize,
 ) -> Vec<RelFact> {
-
     let mut out = Vec::new();
 
     for &b_u32 in &cfg.rpo {
@@ -2438,8 +2427,7 @@ fn lower_dense_switch_luts(
     } else {
         let span = writer.iconst(ty, u128::from(lut.span), loc)?;
         let in_bounds = writer.icmp(IntCond::Ult, idx, span, loc)?;
-        let mut args =
-            guard_vec({ Vec::with_capacity(default.args.len().min(MAX_INITIAL_ROWS)) });
+        let mut args = guard_vec({ Vec::with_capacity(default.args.len().min(MAX_INITIAL_ROWS)) });
         for arg in default.args.iter() {
             let value = map_value(arg)?;
             args.push(value);
@@ -3110,7 +3098,6 @@ fn solve_component_treewidth_dp(
     comp: &[u16],
     global_to_local: &[u8; MAX_BLOCK_CLASSES],
 ) -> Option<([bool; MAX_COMP_CLASSES], [u8; MAX_COMP_CLASSES], u32)> {
-
     let n = comp.len();
     if n == 0 || n > MAX_COMP_CLASSES {
         return None;
@@ -3238,8 +3225,7 @@ fn solve_component_treewidth_dp(
     }
 
     // 5. Bottom-Up Statewalk DP in elimination order `step = 0..n` (valid post-order since `parent > step`).
-    let mut dp =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n([INF_COST; MAX_BAG_STATES], n)) });
+    let mut dp = guard_vec({ Vec::from_iter(core::iter::repeat_n([INF_COST; MAX_BAG_STATES], n)) });
     let mut child_best_bit =
         guard_vec({ Vec::from_iter(core::iter::repeat_n([0u8; MAX_SEP_STATES], n)) });
 
@@ -3473,15 +3459,13 @@ fn build_and_extract_block_dp(
     used_outside_block: &[bool],
     stats: &mut RuleStats,
 ) -> Result<Option<BlockDpPlan>, RuleError> {
-
     let range = view.block(Block(b_u32));
     let b_len = range.len();
     if b_len < 2 {
         return Ok(None);
     }
 
-    let mut inst_to_class =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U16, b_len)) });
+    let mut inst_to_class = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U16, b_len)) });
     let mut classes = guard_vec(Vec::<DpEClass>::new());
 
     let resolve_opnd = |old_v: u32, inst_to_class: &[u16]| -> DpOperand {
@@ -4018,8 +4002,7 @@ fn build_and_extract_block_dp(
         }
     }
 
-    let mut in_dp_component =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(false, n_classes)) });
+    let mut in_dp_component = guard_vec({ Vec::from_iter(core::iter::repeat_n(false, n_classes)) });
     let mut selected = guard_vec({ Vec::from_iter(core::iter::repeat_n(false, n_classes)) });
     let mut chosen_alt = guard_vec({ Vec::from_iter(core::iter::repeat_n(0u8, n_classes)) });
     let mut comp_visited = [false; MAX_BLOCK_CLASSES];
@@ -4281,18 +4264,12 @@ fn emit_dp_class(
 
 /// Apply verified rewrites and extract shared expressions under a bounded cost model.
 /// An unchanged function stays borrowed by the caller.
-pub fn apply_rules(
-    view: View<'_>,
-    fuel: RuleFuel,
-) -> Result<Option<Func>, RuleError> {
+pub fn apply_rules(view: View<'_>, fuel: RuleFuel) -> Result<Option<Func>, RuleError> {
     egraph_changes::<NoBcePlant>(view, fuel).map(|(replacement, _)| replacement)
 }
 
 #[cfg(test)]
-fn apply_rules_owned(
-    view: View<'_>,
-    fuel: RuleFuel,
-) -> Result<RuleOutput, RuleError> {
+fn apply_rules_owned(view: View<'_>, fuel: RuleFuel) -> Result<RuleOutput, RuleError> {
     apply_rules_with_policy::<NoBcePlant>(view, fuel)
 }
 
@@ -4302,7 +4279,6 @@ fn apply_rules_with_policy<P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<RuleOutput, RuleError> {
-
     let (output, stats) = egraph_changes::<P>(view, fuel)?;
     Ok(RuleOutput {
         changed: output.is_some(),
@@ -4315,7 +4291,6 @@ fn egraph_changes<P: RulePlantPolicy>(
     view: View<'_>,
     fuel: RuleFuel,
 ) -> Result<(Option<Func>, RuleStats), RuleError> {
-
     verify_in(view).map_err(|error| RuleError::Verify { pass: "rules_entry", error })?;
 
     // Branch facts and shared expressions require stable SSA values. Resume
@@ -4325,11 +4300,8 @@ fn egraph_changes<P: RulePlantPolicy>(
     }
     let cpu = !Conv::from_byte(view.sig(SigId(view.head.sig)).conv).is_some_and(Conv::is_gpu);
     let initial_cfg = CfgAnalysis::build(&view);
-    let promoted = if cpu {
-        promote_enum_slot_tags(view, &initial_cfg, fuel.max_rewrites)?
-    } else {
-        None
-    };
+    let promoted =
+        if cpu { promote_enum_slot_tags(view, &initial_cfg, fuel.max_rewrites)? } else { None };
     let tagphi_promoted = promoted.as_ref().map_or(0, |(_, count)| *count);
     let view = promoted.as_ref().map_or(view, |(func, _)| func.view());
     let promoted_cfg = promoted.as_ref().map(|_| CfgAnalysis::build(&view));
@@ -4351,7 +4323,6 @@ fn rewrite_with_facts<P: RulePlantPolicy>(
     tagphi_promoted: u32,
     fuel: RuleFuel,
 ) -> Result<(Option<Func>, RuleStats), RuleError> {
-
     let n_insts = view.len();
     let n_blocks = view.blocks();
     if n_insts == 0 || n_blocks == 0 {
@@ -4373,22 +4344,17 @@ fn rewrite_with_facts<P: RulePlantPolicy>(
     let fact_cap = (n_blocks.saturating_mul(6)).min(to_idx(fuel.max_facts));
     let slots = guard_vec(slot_tag_history(view));
     let colored = ColoredBranchLayer::build(view, cfg, slots.as_slice(), fact_cap)?;
-    let rel_facts = guard_vec(
-        collect_relational_facts::<P>(view, cfg, facts, &colored, fact_cap),
-    );
+    let rel_facts = guard_vec(collect_relational_facts::<P>(view, cfg, facts, &colored, fact_cap));
     let mut rel_fuel = to_idx(fuel.max_rewrites).saturating_mul(16).max(256);
 
-    let mut plans =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(RewritePlan::Keep, n_insts)) });
+    let mut plans = guard_vec({ Vec::from_iter(core::iter::repeat_n(RewritePlan::Keep, n_insts)) });
     // Branch fold decisions: `NONE_U32` = keep `Br`, `0` = fold to `then`, `1` = fold to `else`.
-    let mut br_fold =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) });
+    let mut br_fold = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) });
 
     let mut stats = RuleStats { tagphi_promoted, ..RuleStats::default() };
     let mut rewrites_left = fuel.max_rewrites - tagphi_promoted;
     let mut slot_fuel = to_idx(fuel.max_rewrites).saturating_mul(16);
-    let mut bumps =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(None::<(Value, i32)>, 0)) });
+    let mut bumps = guard_vec({ Vec::from_iter(core::iter::repeat_n(None::<(Value, i32)>, 0)) });
     let mut luts = [None; 8];
     let mut lut_count = 0;
     let mut slicecmp_count = 0;
@@ -4398,9 +4364,9 @@ fn rewrite_with_facts<P: RulePlantPolicy>(
         && view.data_relocs.len() <= to_idx(u32::MAX) - luts.len() * 256
         && view.data_positions.len() <= to_idx(u32::MAX)
         && view.datas.len().max(view.refs.len()) <= to_idx(u32::MAX) - luts.len();
-    let mut live_out = guard_vec(
-        { Vec::from_iter(core::iter::repeat_n(false, if lut_enabled { n_blocks } else { 0 })) },
-    );
+    let mut live_out = guard_vec({
+        Vec::from_iter(core::iter::repeat_n(false, if lut_enabled { n_blocks } else { 0 }))
+    });
     if lut_enabled {
         for inst in 0..n_insts {
             let mut invalid = false;
@@ -5001,11 +4967,9 @@ fn rewrite_with_facts<P: RulePlantPolicy>(
 
     // 6. Rebuild verified `Func` in layout order over reachable blocks with fixups.
     let mut writer = FuncWriter::from_tables(view);
-    let mut block_map =
-        guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) });
+    let mut block_map = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_blocks)) });
     let mut val_map = guard_vec({ Vec::from_iter(core::iter::repeat_n(NONE_U32, n_insts)) });
-    let mut val_fixups =
-        guard_vec({ Vec::with_capacity((n_insts / 4 + 8).min(MAX_INITIAL_ROWS)) });
+    let mut val_fixups = guard_vec({ Vec::with_capacity((n_insts / 4 + 8).min(MAX_INITIAL_ROWS)) });
     let mut blk_fixups =
         guard_vec({ Vec::with_capacity(n_blocks.saturating_add(8).min(MAX_INITIAL_ROWS)) });
 
@@ -5037,12 +5001,10 @@ fn rewrite_with_facts<P: RulePlantPolicy>(
                 let t1 = o.target();
                 let chosen = if *br_fold.get(b).ok_or(RULE_BOUNDS)? == 0 { t0 } else { t1 };
                 let target_old = chosen.block.0;
-                let mut mapped_args = guard_vec(
-                    { Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) },
-                );
-                let mut arg_old_ids = guard_vec(
-                    { Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) },
-                );
+                let mut mapped_args =
+                    guard_vec({ Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) });
+                let mut arg_old_ids =
+                    guard_vec({ Vec::with_capacity(chosen.args.len().min(MAX_INITIAL_ROWS)) });
                 for arg in chosen.args.iter() {
                     let ra = resolve_alias(arg.0, &plans);
                     let mapped = *val_map.get(to_idx(ra)).ok_or(RULE_BOUNDS)?;

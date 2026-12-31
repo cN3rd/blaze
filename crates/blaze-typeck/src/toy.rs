@@ -8,8 +8,8 @@ use crate::error::CheckError;
 use crate::ids::{ItemKey, LangItem, List, Name, PathIdx, ScopeId};
 use crate::portable::{PNode, PTy, PTys, PortableTys};
 use crate::world::{
-    Adt, AdtKind, AssocItem, CtorKind, Def, Fetch, Field, FnSig, Hidden, ImplHeader, Missing, PathRes,
-    Predicates, Question, Seal, Shape, TypeAttrs, Variant, World,
+    Adt, AdtKind, AssocItem, CtorKind, Def, Fetch, Field, FnSig, Hidden, ImplHeader, Missing,
+    PathRes, Predicates, Question, Seal, Shape, TypeAttrs, Variant, World,
 };
 
 /// A field's type among the toy's few.
@@ -85,7 +85,11 @@ fn field_pty(t: &mut PortableTys<'_>, f: FieldTy) -> Result<PTy, CheckError> {
 
 impl ToyWorld {
     /// A world whose owner takes one parameter of each type in `params` and returns `output`.
-    pub(crate) fn new(structs: &[ToyStruct], params: &[FieldTy], output: FieldTy) -> Result<ToyWorld, CheckError> {
+    pub(crate) fn new(
+        structs: &[ToyStruct],
+        params: &[FieldTy],
+        output: FieldTy,
+    ) -> Result<ToyWorld, CheckError> {
         let mut sig = PortableTys::new();
         let mut sig_inputs = Vec::new();
         for &p in params {
@@ -216,7 +220,13 @@ impl World for ToyWorld {
         Ok(&[])
     }
 
-    fn resolve_path(&self, _: Seal, scope: ScopeId, path: PathIdx, segments: &[Name]) -> Fetch<crate::path_miss::PathAnswer> {
+    fn resolve_path(
+        &self,
+        _: Seal,
+        scope: ScopeId,
+        path: PathIdx,
+        segments: &[Name],
+    ) -> Fetch<crate::path_miss::PathAnswer> {
         self.held(Question::Path(scope, path))?;
         // `S<i>` names struct `i`, by the name `Name(i)` its variant has; a one-segment name
         // that is none is its first segment's miss. The toy names no longer path.
@@ -248,9 +258,18 @@ impl World for ToyWorld {
 
     fn opaque_hidden(&self, _: Seal, item: ItemKey) -> Fetch<Option<Hidden<'_>>> {
         self.held(Question::Opaque(item))?;
-        Ok(self.revealed.iter().find(|(k, _)| *k == item).map(|(_, t)| Hidden { ty: PTy(0), types: t.view() }))
+        Ok(self
+            .revealed
+            .iter()
+            .find(|(k, _)| *k == item)
+            .map(|(_, t)| Hidden { ty: PTy(0), types: t.view() }))
     }
-    fn closure(&self, _: Seal, owner: ItemKey, ordinal: u32) -> Fetch<Option<crate::world::ClosureFacts<'_>>> {
+    fn closure(
+        &self,
+        _: Seal,
+        owner: ItemKey,
+        ordinal: u32,
+    ) -> Fetch<Option<crate::world::ClosureFacts<'_>>> {
         self.held(Question::Closure(owner, ordinal))?;
         Ok(None)
     }
@@ -270,7 +289,13 @@ impl World for ToyWorld {
     }
 
     /// The toy declares no `where const` condition: one asked about is an evaluation error.
-    fn const_holds(&self, _: Seal, cond: ItemKey, args: &[PTy], types: PTys<'_>) -> Fetch<crate::world::ConstHolds> {
+    fn const_holds(
+        &self,
+        _: Seal,
+        cond: ItemKey,
+        args: &[PTy],
+        types: PTys<'_>,
+    ) -> Fetch<crate::world::ConstHolds> {
         self.held(Question::ConstHolds(cond, crate::world::ground_args_digest(args, types)))?;
         Ok(crate::world::ConstHolds::Error)
     }
